@@ -42,7 +42,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "aiverse-xr skill in X10.",
+      "note": "nemi-xr skill in X10.",
       "evidence": []
     },
     "mcp": {
@@ -134,7 +134,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [],
     "studio_panels": [],

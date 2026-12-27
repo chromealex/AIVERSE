@@ -1,10 +1,10 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "UiLinear.h"
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/markup/MarkupUiAlphaReadback.h"
 #endif
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 namespace {
 
@@ -43,7 +43,7 @@ void main() {
     }
 }
 )";
-const char* kMSL = AIVERSE_MSL_SOURCE(R"(
+const char* kMSL = NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 { float4 p; };
@@ -147,7 +147,7 @@ bool UiLinearComposite::beginLayer(int w, int h) {
     return true;
 }
 
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 std::shared_ptr<markup::UiAlphaEvidence> UiLinearComposite::captureMarkupAlpha(markup::FrameKey frame) {
     if(!dev_||w_!=int(frame.width)||h_!=int(frame.height))return {};
     return markup::scheduleUiAlphaReadback(*dev_,frame,layer_);
@@ -176,4 +176,4 @@ void UiLinearComposite::composite(gfx::TextureHandle color, gfx::TextureHandle d
     dev_->draw(3);
 }
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

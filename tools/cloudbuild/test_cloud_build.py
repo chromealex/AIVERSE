@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of tools/cloudbuild/cloud_build.py without the network: a fake `gh` (AIVERSE_GH) answers from
+"""Tests of tools/cloudbuild/cloud_build.py without the network: a fake `gh` (NEMI_GH) answers from
 recorded GitHub REST shapes and logs every call; real `git` repositories in a temp folder."""
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ class PureTests(unittest.TestCase):
         self.assertIsNone(cb.parse_github_remote('https://gitlab.com/octo/space-game.git'))
 
     def test_stub(self):
-        template = (HERE.parents[1] / 'platform' / 'cloud-build' / 'aiverse-build.yml').read_text(encoding='utf-8')
+        template = (HERE.parents[1] / 'platform' / 'cloud-build' / 'nemi-build.yml').read_text(encoding='utf-8')
         text = cb.render_stub(template, 'v4.2.0', 'games/space', '{"macos": ["self-hosted", "macOS"]}')
         self.assertIn('uses: chromealex/AIVERSE/.github/workflows/game-build.yml@v4.2.0', text)
         self.assertIn('project-path: games/space', text)
@@ -142,7 +142,7 @@ class PureTests(unittest.TestCase):
         self.assertEqual(ios['errors'], ['The run was canceled by @someone.'])
 
     def test_title(self):
-        self.assertEqual(cb.requested_from_title('AIVERSE build android,web studio-1'), ['android', 'web'])
+        self.assertEqual(cb.requested_from_title('Nemi build android,web studio-1'), ['android', 'web'])
         self.assertIsNone(cb.requested_from_title('Something else'))
 
 
@@ -158,18 +158,18 @@ class FakeGhTests(unittest.TestCase):
         self.fixtures = {
             'GET user': {'login': 'octo'},
             f'GET repos/{REPO}': {'full_name': REPO, 'private': True, 'default_branch': 'main', 'html_url': 'https://github.com/' + REPO},
-            f'GET repos/{REPO}/contents/.github/workflows/aiverse-build.yml': {'sha': 'abc'},
+            f'GET repos/{REPO}/contents/.github/workflows/nemi-build.yml': {'sha': 'abc'},
             f'GET repos/{REPO}/actions/secrets': {'secrets': [{'name': 'APPLE_TEAM_ID'}, {'name': 'OTHER'}]},
-            f'POST repos/{REPO}/actions/workflows/aiverse-build.yml/dispatches': '',
-            f'GET repos/{REPO}/actions/workflows/aiverse-build.yml/runs': {'workflow_runs': []},
-            f'GET repos/{REPO}/actions/runs/77': {'id': 77, 'display_title': 'AIVERSE build android,macos,ios,web studio-x',
+            f'POST repos/{REPO}/actions/workflows/nemi-build.yml/dispatches': '',
+            f'GET repos/{REPO}/actions/workflows/nemi-build.yml/runs': {'workflow_runs': []},
+            f'GET repos/{REPO}/actions/runs/77': {'id': 77, 'display_title': 'Nemi build android,macos,ios,web studio-x',
                                                   'status': 'in_progress', 'html_url': 'u'},
             f'GET repos/{REPO}/actions/runs/77/jobs': {'jobs': jobs_fixture()},
             f'GET repos/{REPO}/check-runs/2/annotations': [{'annotation_level': 'warning', 'message': 'No ANDROID_KEYSTORE_BASE64 secret: debug key'}],
             f'GET repos/{REPO}/check-runs/3/annotations': [],
             f'GET repos/{REPO}/actions/runs/77/artifacts': {'artifacts': [
-                {'id': 9, 'name': 'aiverse-android', 'size_in_bytes': 1048576, 'expired': False},
-                {'id': 10, 'name': 'aiverse-web', 'size_in_bytes': 5, 'expired': True}]},
+                {'id': 9, 'name': 'nemi-android', 'size_in_bytes': 1048576, 'expired': False},
+                {'id': 10, 'name': 'nemi-web', 'size_in_bytes': 5, 'expired': True}]},
             f'POST repos/{REPO}/actions/runs/77/cancel': '',
             'GET repos/chromealex/AIVERSE/contents/.github/workflows/game-build.yml': {'sha': 'def'},
         }
@@ -179,7 +179,7 @@ class FakeGhTests(unittest.TestCase):
         if os.name == 'nt':   # a Python script is not a Win32 executable; cloud_build runs *.py with Python
             # (a .cmd wrapper broke on `&` in query strings: cmd.exe split the command line there)
             gh = gh.rename(gh.with_suffix('.py'))
-        os.environ['AIVERSE_GH'] = str(gh)
+        os.environ['NEMI_GH'] = str(gh)
         os.environ['FAKE_GH_STATE'] = str(self.state)
         # the game repository: games/space inside a Git checkout with a GitHub origin and an upstream
         self.remote = t / 'remote.git'
@@ -199,7 +199,7 @@ class FakeGhTests(unittest.TestCase):
         self.git('remote', 'set-url', '--push', 'origin', str(self.remote))
 
     def tearDown(self):
-        os.environ.pop('AIVERSE_GH', None)
+        os.environ.pop('NEMI_GH', None)
         cb.find_run = self._find
         self.tmp.cleanup()
 
@@ -259,7 +259,7 @@ class FakeGhTests(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         log = subprocess.run(['git', '--git-dir', str(self.remote), 'log', '--name-only', '--format=%s', '-1', 'main'],
                              capture_output=True, text=True).stdout
-        self.assertIn('Add AIVERSE cloud build workflow', log)
+        self.assertIn('Add Nemi cloud build workflow', log)
         self.assertIn(cb.WORKFLOW_PATH, log)
         self.assertNotIn('other.txt', log)
 
@@ -287,13 +287,13 @@ class FakeGhTests(unittest.TestCase):
         r = out['result']
         self.assertEqual(r['platforms']['android']['warnings'], ['No ANDROID_KEYSTORE_BASE64 secret: debug key'])
         self.assertEqual(r['platforms']['ios']['state'], 'failure')
-        self.assertEqual([a['name'] for a in r['artifacts']], ['aiverse-android', 'aiverse-web'])
+        self.assertEqual([a['name'] for a in r['artifacts']], ['nemi-android', 'nemi-web'])
         rc, out = self.run_cmd('cancel', '--project', str(self.game), '--run', '77')
         self.assertTrue(out['result']['cancelled'])
         rc, out = self.run_cmd('download', '--project', str(self.game), '--run', '77')
         self.assertEqual(rc, 0, out)
         self.assertEqual(list(out['result']['files']), ['android'])   # the expired web artifact is skipped
-        self.assertTrue((self.game / 'Builds' / 'cloud' / '77' / 'android' / 'aiverse-android.zip').is_file())
+        self.assertTrue((self.game / 'Builds' / 'cloud' / '77' / 'android' / 'nemi-android.zip').is_file())
 
     def test_secret_set(self):
         f = Path(self.tmp.name) / 'v.txt'

@@ -1,4 +1,4 @@
-// AIVERSE LENS: optional native runtime host for project-authored ECS cameras.
+// Nemi LENS: optional native runtime host for project-authored ECS cameras.
 // The game owns scene submission and gfx frame lifecycle; no game-specific dependency.
 #pragma once
 #include "../sim/CameraSceneAsset.h"
@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class CameraRuntimeHost {
     World cameras_;
     SceneHierarchy hierarchy_;
@@ -81,4 +81,4 @@ public:
         pipeline_.reset();device_=nullptr;rigs_.reset();scheduler_.reset();
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

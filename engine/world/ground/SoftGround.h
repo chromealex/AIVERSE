@@ -18,7 +18,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::ground {
+namespace nemi::ground {
 
 struct GroundMaterial {
     const char* name;
@@ -118,4 +118,4 @@ private:
 bool groundSlide(std::span<const int32_t> old, std::array<int, 2> size, std::array<int32_t, 4> area, int32_t straight, int32_t corner,
                  std::span<int32_t> height, std::span<int32_t> top, simd::SimdBackend backend = simd::SimdBackend::Auto, std::vector<uint8_t>* rows = nullptr);
 
-} // namespace aiverse::ground
+} // namespace nemi::ground

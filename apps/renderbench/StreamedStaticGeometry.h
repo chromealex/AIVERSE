@@ -17,7 +17,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 
 struct StreamedStaticGeometry {
     render::StaticShadowGeometry casters, collision;

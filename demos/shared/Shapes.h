@@ -8,7 +8,7 @@
 #include <numbers>
 #include <vector>
 
-namespace aiverse::demo {
+namespace nemi::demo {
 using render::float3;
 using render::mat4;
 inline constexpr float kPi = std::numbers::pi_v<float>;
@@ -106,4 +106,4 @@ private:
     void add(Solid s, const mat4& m, Paint p, float3 size = {1, 1, 1}, float detail = 0) { pieces.push_back({s, at_ * m, size, detail, p}); }
     mat4 at_;
 };
-} // namespace aiverse::demo
+} // namespace nemi::demo

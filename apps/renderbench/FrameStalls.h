@@ -1,8 +1,8 @@
-// Frame-stall profiler for renderbench --walk (and AIVERSE_FRAME_STALLS=1 in other modes).
+// Frame-stall profiler for renderbench --walk (and NEMI_FRAME_STALLS=1 in other modes).
 //
 // Owner-thread only. Every frame interval (draw start -> next draw start: the frame body plus the
 // platform's endFrame / present / acquire / events) is put into a histogram; a frame longer than
-// thresholdMs (default 25, AIVERSE_STALL_MS) is logged to stderr with the named owner-thread
+// thresholdMs (default 25, NEMI_STALL_MS) is logged to stderr with the named owner-thread
 // scopes that ran in it (stream publish per resource, release, VIVID / range uploads, light grid,
 // GI, encode, pipeline/shader creation from Device::pipelineBuildStats) and the worker-side times
 // the publishes report as notes (prepare, cooked read, build: they ran on workers, not in the frame).
@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 
 // Process start (dynamic initialisation of the program, before main): startup timings are relative to it.
 inline const std::chrono::steady_clock::time_point kProcessStart = std::chrono::steady_clock::now();
@@ -49,7 +49,7 @@ struct FrameStalls {
     std::map<std::string, Totals> totals;
     std::vector<std::pair<double, Json>> worst;   // (ms, record), kept sorted, maxStallRecords
     std::vector<float> intervals;                 // every non-startup interval (percentiles)
-    // AIVERSE_FRAME_TRACE=<file>: one JSON line per frame (interval, body, scopes, the host's context such as
+    // NEMI_FRAME_TRACE=<file>: one JSON line per frame (interval, body, scopes, the host's context such as
     // the camera pose, the device frame serial) for offline analysis; GPU pass lines are added by the host.
     FILE* trace = nullptr;
     // Every finished non-startup frame: interval and merged scopes (walk stats overlay, WalkStats.h).
@@ -60,11 +60,11 @@ struct FrameStalls {
     void traceLine(const std::string& line) { if(trace) { std::fputs(line.c_str(), trace); std::fputc('\n', trace); } }
 
     void configure(bool walk) {
-        const char* env = std::getenv("AIVERSE_FRAME_STALLS");
+        const char* env = std::getenv("NEMI_FRAME_STALLS");
         enabled = walk || (env && *env == '1');
         if(env && *env == '0') enabled = false;
-        if(const char* path = std::getenv("AIVERSE_FRAME_TRACE"); enabled && path && *path && !trace) trace = std::fopen(path, "w");
-        if(const char* t = std::getenv("AIVERSE_STALL_MS")) { const double v = std::atof(t); if(v > 1) thresholdMs = v; }
+        if(const char* path = std::getenv("NEMI_FRAME_TRACE"); enabled && path && *path && !trace) trace = std::fopen(path, "w");
+        if(const char* t = std::getenv("NEMI_STALL_MS")) { const double v = std::atof(t); if(v > 1) thresholdMs = v; }
     }
     // Named owner-thread work of this frame. Several adds of one name are summed in the breakdown.
     void add(const std::string& name, double ms, std::string note = {}) {
@@ -229,4 +229,4 @@ struct FrameStalls {
     }
 };
 
-} // namespace aiverse::bench
+} // namespace nemi::bench

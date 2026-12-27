@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace detail;
 
@@ -152,4 +152,4 @@ void loadEnvironment(EnvDef& d, const Rules& r, const Json& rulesJ, const Json& 
 
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

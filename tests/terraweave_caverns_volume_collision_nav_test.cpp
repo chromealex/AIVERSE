@@ -4,7 +4,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static CaveMesh threeSurfaceMesh() {
     CaveMesh m;m.key={-1,-2,0};
     // Three nondegenerate triangles with independent winding: a cave floor,
@@ -19,11 +19,11 @@ static CaveMesh threeSurfaceMesh() {
 }
 int main(){
     // The portal cut yields nearly parallel, distinct Q16 edges.
-    using aiverse::Real;
-    const aiverse::Vec3 a{aiverse::fromQ16(17821),aiverse::fromQ16(-57),aiverse::fromQ16(-11862)};
-    const aiverse::Vec3 b{aiverse::fromQ16(17793),aiverse::fromQ16(-57),aiverse::fromQ16(-11889)};
-    assert(aiverse::world::SpatialWorld::validTriangle({{},a,b}));
-    assert(!aiverse::world::SpatialWorld::validTriangle({{},a,a}));
+    using nemi::Real;
+    const nemi::Vec3 a{nemi::fromQ16(17821),nemi::fromQ16(-57),nemi::fromQ16(-11862)};
+    const nemi::Vec3 b{nemi::fromQ16(17793),nemi::fromQ16(-57),nemi::fromQ16(-11889)};
+    assert(nemi::world::SpatialWorld::validTriangle({{},a,b}));
+    assert(!nemi::world::SpatialWorld::validTriangle({{},a,a}));
     const auto mesh=threeSurfaceMesh();
     const auto payload=prepareCaveVolumeCollision(mesh,4,100,42,17);
     assert(payload.revision==42);
@@ -66,7 +66,7 @@ int main(){
     navConfig.verticalStepCm=25;navConfig.agentHeightCm=100;
     auto source=makeCaveAuthoredNavSource(carve,navConfig,
         [](int64_t,int64_t){return int64_t(0);});
-    std::vector<aiverse::nav::Span> spans;
+    std::vector<nemi::nav::Span> spans;
     source.spans(0,0,spans);
     assert(!spans.empty()); // authored carve created a walkable underground span
 

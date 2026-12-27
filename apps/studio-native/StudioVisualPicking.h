@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 inline float studioRayMesh(render::float3 origin,render::float3 direction,const render::MeshBuilder& geometry){
     float nearest=std::numeric_limits<float>::infinity();
@@ -58,7 +58,7 @@ inline float studioRayProxyBox(const StudioDocumentProxy& proxy,
     const auto half=proxy.half;
     if(!(half.x>0&&half.y>0&&half.z>0))return infinity;
     float nearT=0,farT=0;
-    if(!aiverse::spatial::rayAabbPickInterval<aiverse::spatial::RaySlabArithmetic::Divide>(
+    if(!nemi::spatial::rayAabbPickInterval<nemi::spatial::RaySlabArithmetic::Divide>(
         std::array<float,3>{-half.x,-half.y,-half.z},std::array<float,3>{half.x,half.y,half.z},
         std::array<float,3>{localOrigin.x,localOrigin.y,localOrigin.z},
         std::array<float,3>{localDirection.x,localDirection.y,localDirection.z},
@@ -84,4 +84,4 @@ inline StudioVisualPick studioPickVisibleProxy(
     return nearest;
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

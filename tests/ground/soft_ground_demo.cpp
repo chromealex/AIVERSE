@@ -2,8 +2,8 @@
 #include "demos/soft-ground/Beds.h"
 #include <cmath>
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::tracksdemo;
+using namespace nemi;
+using namespace nemi::tracksdemo;
 static int failed = 0;
 #define CHECK(x, ...) do { if (!(x)) { ++failed; std::printf("FAIL line %d: %s ", __LINE__, #x); std::printf(__VA_ARGS__); std::puts(""); } } while (0)
 int main() {

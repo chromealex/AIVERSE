@@ -32,7 +32,7 @@ python3 "$CAPTURE_SCRIPT" "$BUILD_ROOT/capture.cpp"
 The helper reads the old driver from Git and inserts only a file write at
 its existing disk save. Compile the generated source in place of
 `tests/libraries/mechanics520_actions_tests.cpp` with that revision's
-`aiverse_mechanics520_actions_tests` compile and link inputs. Keep its
+`nemi_mechanics520_actions_tests` compile and link inputs. Keep its
 includes, native module, GameCore libraries and numeric mode consistent.
 Set `$CAPTURE_BINARY` to the external test executable and run in a new
 empty directory so existing captures cannot be overwritten.

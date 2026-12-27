@@ -119,7 +119,7 @@ class Plant:
         return np.asarray(pos),np.asarray(norm),np.asarray(uv),np.asarray(faces)
 
 def save_glb(path,parts,kind):
-    doc={'asset':{'version':'2.0','generator':'AIVERSE authored vegetation prototype'},'scene':0,'scenes':[{'nodes':[0]}],'nodes':[{'mesh':0}],'meshes':[{'primitives':[]}],'buffers':[],'bufferViews':[],'accessors':[],'materials':[],'images':[],'textures':[],'samplers':[{'magFilter':9729,'minFilter':9987,'wrapS':10497,'wrapT':10497}]};binary=bytearray()
+    doc={'asset':{'version':'2.0','generator':'Nemi authored vegetation prototype'},'scene':0,'scenes':[{'nodes':[0]}],'nodes':[{'mesh':0}],'meshes':[{'primitives':[]}],'buffers':[],'bufferViews':[],'accessors':[],'materials':[],'images':[],'textures':[],'samplers':[{'magFilter':9729,'minFilter':9987,'wrapS':10497,'wrapT':10497}]};binary=bytearray()
     def accessor(arr,ctype,typ,target):
         arr=np.asarray(arr,dtype='<f4' if ctype==5126 else '<u4');data=arr.tobytes();idx=len(doc['accessors']);view=len(doc['bufferViews']);doc['bufferViews'].append({'buffer':0,'byteOffset':len(binary),'byteLength':len(data),'target':target});binary.extend(data)
         a={'bufferView':view,'componentType':ctype,'count':len(arr),'type':typ}

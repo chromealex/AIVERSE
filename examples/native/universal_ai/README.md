@@ -31,8 +31,8 @@ From the repository root, using the designated build volume:
 ~~~sh
 cmake -S . -B "$BUILD_ROOT/universal-ai/demo" \
   -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_CONTENT_DIR="$PWD/examples/native/universal_ai"
-cmake --build "$BUILD_ROOT/universal-ai/demo" --target aiverse_client aiverse_headless
+  -DNEMI_CONTENT_DIR="$PWD/examples/native/universal_ai"
+cmake --build "$BUILD_ROOT/universal-ai/demo" --target nemi_client nemi_headless
 ~~~
 
 Open this project in Studio built with its native modules (Build → Project
@@ -46,7 +46,7 @@ the embedded authored graph, not an automatic binding to the Studio
 For acceptance in the normal test build:
 
 ~~~sh
-cmake --build "$BUILD_ROOT/universal-ai/all-tests" --target aiverse_ecs_ai_waypoints_gamecore_test
+cmake --build "$BUILD_ROOT/universal-ai/all-tests" --target nemi_ecs_ai_waypoints_gamecore_test
 ctest --test-dir "$BUILD_ROOT/universal-ai/all-tests" -R '^ecs_ai_waypoints_gamecore_test$' --output-on-failure
 ~~~
 

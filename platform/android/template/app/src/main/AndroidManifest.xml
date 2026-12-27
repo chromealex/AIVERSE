@@ -5,8 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Haptic feedback (engine/platform/Haptics.h). A normal permission: granted at install, no prompt. -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- phone AR (aiversebuild option "ar" / game.json "xr.ar") -->
-@AR_MANIFEST_ROOT@    <!-- native plugins (aiversebuild) -->
+    <!-- phone AR (nemibuild option "ar" / game.json "xr.ar") -->
+@AR_MANIFEST_ROOT@    <!-- native plugins (nemibuild) -->
 @PLUGIN_MANIFEST_ROOT@    <application
         android:label="@APP_NAME@"
         android:icon="@mipmap/ic_launcher"
@@ -15,7 +15,7 @@
         android:appCategory="game"
         android:isGame="true">
         <activity
-            android:name="com.aiverse.platform.AiverseActivity"
+            android:name="software.nemi.platform.NemiActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="@ORIENTATION@"
@@ -28,6 +28,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 @PLUGIN_MANIFEST_ACTIVITY@        </activity>
-@AR_MANIFEST_APPLICATION@        <!-- native plugins (aiversebuild) -->
+@AR_MANIFEST_APPLICATION@        <!-- native plugins (nemibuild) -->
 @PLUGIN_MANIFEST_APPLICATION@    </application>
 </manifest>

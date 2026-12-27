@@ -1,32 +1,32 @@
 # Cloud build
 
-Build an AIVERSE game for iOS, Android, Windows, macOS, Linux and the web from one computer, without a Mac,
+Build a Nemi game for iOS, Android, Windows, macOS, Linux and the web from one computer, without a Mac,
 Xcode, the Android SDK or Windows. Studio's **Build in the cloud** button (Build panel → **Cloud build**) runs
 the build on GitHub Actions in your game's own repository, shows progress per platform and downloads the
 finished `.ipa`, `.apk`/`.aab`, `.exe`, `.app` and web build into `Builds/cloud/<run>/`.
 
 **Who pays.** The build runs on your repository's GitHub Actions minutes: standard GitHub-hosted runners are
 free for public repositories; private repositories use the account's monthly quota, where a macOS minute counts
-×10 and a Windows minute ×2. Your own runner (for example a Mac you already have) costs nothing. AIVERSE runs no
+×10 and a Windows minute ×2. Your own runner (for example a Mac you already have) costs nothing. Nemi runs no
 servers and sees neither your code nor your secrets.
 
 ## How it works
 
 1. The game folder lives in a GitHub repository (`origin` on github.com).
-2. Studio writes `.github/workflows/aiverse-build.yml` into it (from `platform/cloud-build/aiverse-build.yml`).
+2. Studio writes `.github/workflows/nemi-build.yml` into it (from `platform/cloud-build/nemi-build.yml`).
    That small file calls the engine's reusable workflow
    `chromealex/AIVERSE/.github/workflows/game-build.yml@v<engine>`, so build logic stays in one place and
    a new engine version comes in by changing the tag.
 3. **Build in the cloud** dispatches it for the pushed state of your branch. Each platform is a job: it checks
-   out the game (Git LFS on) and the engine at the version your `.aiverse` file names (`engine`: tag
-   `v<engine>`; `engine-ref` overrides it), builds `aiversebuild` and packages that platform.
+   out the game (Git LFS on) and the engine at the version your `.nemi` file names (`engine`: tag
+   `v<engine>`; `engine-ref` overrides it), builds `nemibuild` and packages that platform.
    macOS and iOS share one Mac job.
 4. Studio polls the jobs (current step, progress, warnings such as "signed with the debug key") and downloads
-   the artifacts `aiverse-<platform>`. A tag `v1.2.3` pushed to the repository builds everything and attaches
+   the artifacts `nemi-<platform>`. A tag `v1.2.3` pushed to the repository builds everything and attaches
    it to a GitHub Release.
 
 Studio talks to GitHub only through the GitHub CLI (`gh`), which keeps your sign-in and encrypts secrets.
-Studio installs it into `~/.aiverse/toolchains/gh` if it is missing (or `brew install gh`, `winget install
+Studio installs it into `~/.nemi/toolchains/gh` if it is missing (or `brew install gh`, `winget install
 GitHub.cli`); sign in with the browser flow (a one-time code) or a personal access token with `repo` and
 `workflow` scopes.
 
@@ -39,7 +39,7 @@ for iOS a Simulator app plus the Xcode project. Add the repository secrets to si
 
 | Platform | Secrets | Result |
 |---|---|---|
-| Android | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Release-signed APK and AAB for Google Play. Studio can create the keystore (kept in `~/.aiverse/keystores`; back it up — updates must use the same key). |
+| Android | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Release-signed APK and AAB for Google Play. Studio can create the keystore (kept in `~/.nemi/keystores`; back it up — updates must use the same key). |
 | iOS | `APPLE_TEAM_ID`, `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` | Signed `.ipa` (automatic signing with an App Store Connect API key); optional TestFlight upload. Needs an Apple Developer account, not a Mac. |
 | macOS | `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD` (+ the App Store Connect key to notarize) | Developer ID signed and notarized `.app`. |
 | Windows | `WINDOWS_CERT_PFX_BASE64`, `WINDOWS_CERT_PASSWORD` | Authenticode-signed `.exe`. |
@@ -70,7 +70,7 @@ shows what a Mac needs.
 | `cloud_build_login` / `cloud_build_install_gh` | Sign in (browser flow or token); install the GitHub CLI |
 
 All of them run `tools/cloudbuild/cloud_build.py --json <command>`; it works on its own too
-(`python3 tools/cloudbuild/cloud_build.py status --project <game> --run <id>`). Skill: `aiverse-cloud-build`.
+(`python3 tools/cloudbuild/cloud_build.py status --project <game> --run <id>`). Skill: `nemi-cloud-build`.
 
 ## Workflow inputs (`game-build.yml`)
 

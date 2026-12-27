@@ -4,8 +4,8 @@
 #include <cstdio>
 #include <cstdlib>
 
-using namespace aiverse;
-using namespace aiverse::fluid;
+using namespace nemi;
+using namespace nemi::fluid;
 
 static int g_failures = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { ++g_failures; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)

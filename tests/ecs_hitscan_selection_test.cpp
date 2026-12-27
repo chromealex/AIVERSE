@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 
 static void check(bool ok,const char* reason) {
     if(!ok)throw std::runtime_error(reason);

@@ -1,4 +1,4 @@
-// aiverse_graphcheck FILE...: compiles Shader Graph JSON with the engine compiler (GLSL + MSL statements, no GPU).
+// nemi_graphcheck FILE...: compiles Shader Graph JSON with the engine compiler (GLSL + MSL statements, no GPU).
 // A file holds one graph, or {"graphs": {name: graph, ...}} (written by tools/importers/unity_materials/cli.py).
 // Prints one JSON line per graph: {"name", "ok", "error"?, "nodes", "samples", "glsl", "msl"} and exits 1 on any failure.
 #include "engine/render/graph/ShaderGraph.h"
@@ -6,7 +6,7 @@
 #include <iostream>
 #include <sstream>
 
-using aiverse::Json;
+using nemi::Json;
 
 int main(int argc, char** argv) {
     int failed = 0, total = 0;
@@ -32,12 +32,12 @@ int main(int argc, char** argv) {
             Json r = Json::object();
             r.set("name", Json::string(name));
             try {
-                auto p = aiverse::render::graph::compile(g, g.getStr("domain"));
+                auto p = nemi::render::graph::compile(g, g.getStr("domain"));
                 r.set("ok", Json::fromBool(true));
                 r.set("nodes", Json::number(int64_t(p.nodes)));
                 r.set("samples", Json::number(int64_t(p.samples)));
-                r.set("glsl", Json::number(int64_t(aiverse::render::graph::statements(p, false).size())));
-                r.set("msl", Json::number(int64_t(aiverse::render::graph::statements(p, true).size())));
+                r.set("glsl", Json::number(int64_t(nemi::render::graph::statements(p, false).size())));
+                r.set("msl", Json::number(int64_t(nemi::render::graph::statements(p, true).size())));
                 r.set("vertex", Json::fromBool(!p.vertexGlsl.empty()));
             } catch (const std::exception& e) {
                 r.set("ok", Json::fromBool(false));

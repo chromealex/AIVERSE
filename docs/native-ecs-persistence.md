@@ -7,7 +7,7 @@ in native C++ GameModule and RTS NativeModule setup without modifying engine cor
 ```cpp
 namespace mygame {
 struct Ammo {int32_t rounds=30;};
-void io(aiverse::Archive& a,Ammo& v){a(v.rounds);}
+void io(nemi::Archive& a,Ammo& v){a(v.rounds);}
 }
 // During setup:
 sim.registerPersistentComponent<mygame::Ammo>("mygame.ammo",1);
@@ -47,7 +47,7 @@ A native component's current `io(Archive&, T&)` always writes the latest schema.
 ```cpp
 sim.registerPersistentComponent<mygame::Ammo>("mygame.ammo", 2);
 sim.registerPersistentComponentMigration<mygame::Ammo>("mygame.ammo", 1,
-    [](aiverse::Archive& old, mygame::Ammo& upgraded) {
+    [](nemi::Archive& old, mygame::Ammo& upgraded) {
         old(upgraded.rounds); // v1 had only rounds
         // initialize any new v2 fields explicitly
     });

@@ -35,7 +35,7 @@ def _read_line():
     line, buf = buf.split(b"\n", 1)
     return line
 def _hello():
-    path = os.path.expanduser("~/.aiverse/agent-link/%d.token" % port)
+    path = os.path.expanduser("~/.nemi/agent-link/%d.token" % port)
     for _ in range(120):
         if os.path.exists(path): break
         time.sleep(1)

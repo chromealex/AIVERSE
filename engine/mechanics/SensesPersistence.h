@@ -7,7 +7,7 @@
 #include "engine/mechanics/Persistence.h"
 #include "engine/core/Hash.h"
 #include <string>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline void io(Archive& a,AwarenessRecord& r){a(r.meter,r.level,r.lastKnown,r.lastKnownTick,r.lastStimulus,r.lastSense);}
 inline void io(Archive& a,SearchPoint& p){a(p.candidate,p.spot,p.position);}
 inline void io(Archive& a,SearchState& s){a(s.active,s.target,s.lastKnown,s.points,s.next,s.startedAt,s.deadline);}

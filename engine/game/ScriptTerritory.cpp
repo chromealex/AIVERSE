@@ -3,7 +3,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 namespace {
 bool flatGrid(Vm& vm) {
     if (vm.sim->world().resourceConst<GameState>()->grid.surf) { vm.err = "territory brush/formation API requires a flat map"; return false; }
@@ -130,4 +130,4 @@ void openTerritoryApi(Vm& vm) {
     luaL_setfuncs(vm.L, queries, 0);
     if (vm.mode == Mode::Sim) luaL_setfuncs(vm.L, actions, 0);
 }
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

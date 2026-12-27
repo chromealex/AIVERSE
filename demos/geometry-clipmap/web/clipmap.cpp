@@ -1,7 +1,7 @@
 #include "engine/render/GeometryClipmap.h"
 #include <emscripten/emscripten.h>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 
 namespace {
 const GeometryClipmapTemplates mesh{8};

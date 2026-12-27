@@ -9,10 +9,10 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::client {
+namespace nemi::client {
 
-using namespace aiverse::render;
-using namespace aiverse::game;
+using namespace nemi::render;
+using namespace nemi::game;
 
 class Minimap {
 public:
@@ -42,10 +42,10 @@ private:
     gfx::TextureHandle tex_;
     int w_ = 0, h_ = 0, gridW_ = 0, gridH_ = 0;
     float cellsPerPx_ = 1;
-    ::aiverse::view::MapProjection bounds_;
+    ::nemi::view::MapProjection bounds_;
     bool rectangle_ = false;
     std::vector<uint32_t> base_, pixels_;
     game::minimap::Raster raster_;   // planar maps: shared with the Studio overlay preview
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

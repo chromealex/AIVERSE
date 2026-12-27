@@ -35,10 +35,10 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 
 namespace range_detail {
-namespace lg = aiverse::lib::mechanics;
+namespace lg = nemi::lib::mechanics;
 inline Real fx(float v) { return fromQ16(int64_t(std::llround(double(v) * double(kQ16One)))); }
 inline Vec3 fx3(render::float3 v) { return {fx(v.x), fx(v.y), fx(v.z)}; }
 inline float fl(Real v) { return float(v.toDouble()); }
@@ -475,7 +475,7 @@ struct WalkRange {
         const render::float3 right = render::normalize(render::float3{camToWorld.at(0, 0), camToWorld.at(1, 0), camToWorld.at(2, 0)});
         const render::float3 up = render::cross(right, forward);
         render::float3 feet = eye - render::float3{0, walk.eyeHeight, 0};
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
         if (!walk.flying) feet = {walk.state.position.x, walk.state.position.y, walk.state.position.z};
 #endif
         {
@@ -496,7 +496,7 @@ struct WalkRange {
             const render::float3 dir = render::normalize(forward + right * (fl(s.x) * spread) + up * (fl(s.y) * spread));
             float fraction = 1;
             render::float3 wallNormal{0, 0, 0};
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
             if (walk.world) {
                 const auto hit = walk.world->raycast({eye.x, eye.y, eye.z}, {dir.x * maxDistance, dir.y * maxDistance, dir.z * maxDistance},
                                                     physics::QueryFilter{~0ull, walk.self, false});
@@ -527,7 +527,7 @@ struct WalkRange {
         if (heldWeapon >= 0) {
             auto& wp = weapons[size_t(heldWeapon)];
             if (held) {
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
                 const float speed = std::hypot(walk.state.velocity.x, walk.state.velocity.z);
 #else
                 const float speed = 0;

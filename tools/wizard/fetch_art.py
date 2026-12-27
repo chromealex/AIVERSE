@@ -92,7 +92,7 @@ def fetch(url, stage):
     target = stage / 'content'
     target.mkdir()
     payload = stage / 'download'
-    req = Request(url, headers={'User-Agent': 'AIVERSE-Studio'})
+    req = Request(url, headers={'User-Agent': 'Nemi-Studio'})
     deadline = time.monotonic() + 600
     with build_opener(HttpRedirects).open(req, timeout=60) as response:
         name = PurePosixPath(unquote(urlsplit(response.geturl()).path)).name or 'art'

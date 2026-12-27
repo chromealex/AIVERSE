@@ -2,7 +2,7 @@
 #include "UiLayer.h"
 #include "engine/render/Animation.h"
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 bool UiModelView::init(gfx::Device& device, UiLayer& ui, const std::string& name,
                        int width, int height) {
@@ -69,4 +69,4 @@ void UiModelView::shutdown() {
     color_=depth_={}; device_=nullptr; ui_=nullptr;
     name_.clear(); width_=height_=0;
 }
-} // namespace aiverse::ui
+} // namespace nemi::ui

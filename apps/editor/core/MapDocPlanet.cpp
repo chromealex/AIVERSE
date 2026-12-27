@@ -9,7 +9,7 @@
 #include "engine/nav/MapGrid.h"
 #include "engine/spatial/CubeSphere.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 void MapDoc::loadWorld(const Json& w, MapData& d) {
     d.bodies.clear();
@@ -182,4 +182,4 @@ void MapDoc::validateWorld(const game::Rules& rules, std::vector<Issue>& out) co
     (void)rules;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

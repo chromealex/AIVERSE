@@ -40,7 +40,7 @@
 
 typedef struct lua_State lua_State;
 
-namespace aiverse::online {
+namespace nemi::online {
 
 struct OnlineHostConfig {
     std::string url;                 // game.json online.url
@@ -106,4 +106,4 @@ private:
 // Adds the `online` global; `alive` turning false (Lua state closed) drops pending callbacks.
 void openOnlineLua(lua_State* L, OnlineHost& host, std::shared_ptr<bool> alive);
 
-} // namespace aiverse::online
+} // namespace nemi::online

@@ -5,7 +5,7 @@ complete transformed bounds of each nearby caster that can shadow the patch.
 Keep off-camera casters in the shadow draw list. Before scene submission use
 
 ```cpp
-using namespace aiverse::render;
+using namespace nemi::render;
 SunShadowFit fit{receiverMin, receiverMax};
 fit.sunward = lightDepth;
 if (!fit.includeCaster(localMin, localMax, world) || !renderer.setSunShadowFit(fit))

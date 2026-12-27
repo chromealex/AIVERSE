@@ -6,8 +6,8 @@
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::building;
+using namespace nemi;
+using namespace nemi::building;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 
 class AuthoredModule final {
@@ -201,9 +201,9 @@ int main(int argc,char** argv){
         CHECK(!rt.unload(1)&&!rt.retireActor(game->actor));
         CHECK(rt.authoredTripPhase(1,game->actor)==Phase::Ride);
         // Dispatch requests destination on its own fixed-tick barrier.
-        aiverse::runtime_test::traceAccess(sim);
+        nemi::runtime_test::traceAccess(sim);
         for(int i=0;i<21;++i)sim.step();
-        aiverse::runtime_test::checkAccess(sim, {"building.world"});
+        nemi::runtime_test::checkAccess(sim, {"building.world"});
         CHECK(rt.ready());
         const auto refresh=game->navigation.lastRefreshTelemetry();
         CHECK(refresh&&refresh->rebuiltTiles<game->navigation.tileCount());

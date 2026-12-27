@@ -1,7 +1,7 @@
 // The online backend client (engine/net/online/Online.h) against a running reference server (tools/online/server.py),
 // started by tests/online/online_backend_test.py with a real battle server behind its matchmaker.
-//   aiverse_online_tests --url http://127.0.0.1:PORT --authority TOKEN --server-key-file F --queue duel [--voice-key-file K]
-//   aiverse_online_tests --unit       (no server: save header and mode rules only)
+//   nemi_online_tests --url http://127.0.0.1:PORT --authority TOKEN --server-key-file F --queue duel [--voice-key-file K]
+//   nemi_online_tests --unit       (no server: save header and mode rules only)
 #include <iostream>
 #include "engine/net/BattleJoin.h"
 #include "engine/net/SimNet.h"
@@ -31,7 +31,7 @@ extern "C" {
 #include <lualib.h>
 }
 
-using namespace aiverse;
+using namespace nemi;
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { ++failures; std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -594,7 +594,7 @@ void partyScenario(const std::string& url, const std::string& voiceKeyFile) {
 
 // Two real secure UDP peers. The harness kills their relay between phases.
 struct Progress { uint64_t value = 0; };
-// Loopback only. Keep both AiverseGame processes unmodified, including their
+// Loopback only. Keep both NemiGame processes unmodified, including their
 // signed tickets. Distinct sockets preserve the relay's per-client UDP paths.
 static volatile std::sig_atomic_t stopLink = 0;
 static int recoveryLink(const char* preset, int backend, int seed) {

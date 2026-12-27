@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <map>
 
-namespace aiverse::social {
+namespace nemi::social {
 namespace {
 namespace json = plugins::json;
 
@@ -143,4 +143,4 @@ void reset() {
     s = State{};
 }
 
-} // namespace aiverse::social
+} // namespace nemi::social

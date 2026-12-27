@@ -1,8 +1,8 @@
 #include "tests/NumericCheck.h"
-// aiverse_tests part 2: Bunker Wars skills, terrain rendering, FBX / IK / morph models, fog of war,
+// nemi_tests part 2: Bunker Wars skills, terrain rendering, FBX / IK / morph models, fog of war,
 // lighting, native plugins, overlays, particle modules, cube-sphere, map generator, planet view,
 // sound groups, splash and icons, sprite shadows, MCP setup (registered after part 1).
-#define AIVERSE_TEST_PART 2
+#define NEMI_TEST_PART 2
 #include "UnitTests.h"
 #include "../engine/data/JsonCompose.h"
 #include "engine/ui/UiSpareBuffers.h"
@@ -17,7 +17,7 @@
 #include "engine/fx/FxModelMesh.h"
 #include "engine/game/ScriptInternal.h"
 #include "tools/branding/BrandImage.h"
-using namespace aiverse::render;   // as from this point of the former single tests.cpp
+using namespace nemi::render;   // as from this point of the former single tests.cpp
 #include "UnitTestsFiles.h"
 #include "UnitTestsAudio.h"
 #include "UnitTestsModels.h"
@@ -386,7 +386,7 @@ TEST(terrain_incremental_clearance_matches_full) {
 }
 
 TEST(terrain_heightfield_match_is_deterministic) {
-    const std::string dir = std::string(AIVERSE_TEMPLATES_DIR) + "/metaltide";
+    const std::string dir = std::string(NEMI_TEMPLATES_DIR) + "/metaltide";
     Json rules = readComposedJson(dir + "/rules.json", fileReader()), map = Json::parseFile(dir + "/maps/twin_craters.json");
     CHECK(game::loadRules(rules).terrain.heightfield());
     auto run = [&] {
@@ -494,7 +494,7 @@ TEST(terrain_view_grid_corner_from_levels) {
 #include "third_party/zstd/zstd.h"
 #include <cstring>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 
 namespace ktxtest {
 std::vector<uint8_t> be64(uint32_t hi, uint32_t lo) {
@@ -723,13 +723,13 @@ TEST(ktx2_rejects_bad_files) {
 }
 
 // ---------------- models (models agent): FBX loader ----------------
-// FBX decoding requires the optional ufbx runtime. With AIVERSE_FBX=OFF,
+// FBX decoding requires the optional ufbx runtime. With NEMI_FBX=OFF,
 // verify its explicit diagnostic instead of invoking a disabled importer.
-#if !defined(AIVERSE_NO_FBX)
+#if !defined(NEMI_NO_FBX)
 TEST(models_fbx_skinned_cube) {
     using namespace modeltest;
     std::vector<std::string> warn;
-    const std::string path = std::string(AIVERSE_SOURCE_DIR) + "/tests/data/models/cube.fbx";
+    const std::string path = std::string(NEMI_SOURCE_DIR) + "/tests/data/models/cube.fbx";
     auto m = loadModel(path, diskReader(), &warn);
     for (auto& w : warn) std::printf("  warning: %s\n", w.c_str());
     CHECK(warn.empty());
@@ -795,13 +795,13 @@ TEST(models_fbx_readable_errors) {
 #else
 TEST(models_fbx_disabled_gives_actionable_error) {
     using namespace modeltest;
-    const std::string path=std::string(AIVERSE_SOURCE_DIR)+"/tests/data/models/cube.fbx";
+    const std::string path=std::string(NEMI_SOURCE_DIR)+"/tests/data/models/cube.fbx";
     bool rejected=false;
     try { (void)loadModel(path,diskReader(),nullptr); }
     catch(const std::exception& e) {
         const std::string reason=e.what();
         rejected=reason.find(path)!=std::string::npos &&
-                 reason.find("AIVERSE_FBX=OFF")!=std::string::npos &&
+                 reason.find("NEMI_FBX=OFF")!=std::string::npos &&
                  reason.find("convert to .glb")!=std::string::npos;
     }
     CHECK(rejected);
@@ -865,7 +865,7 @@ TEST(models_additive_and_blend_space) {
 
 TEST(models_morph_targets_and_weights) {
     using namespace modeltest;
-    const std::string dir = std::string(AIVERSE_TEMPLATES_DIR) + "/showcase/models/";
+    const std::string dir = std::string(NEMI_TEMPLATES_DIR) + "/showcase/models/";
     auto m = loadModel(dir + "slime.glb", diskReader(), nullptr);
     const Primitive& p = m->meshes[0].primitives[0];
     CHECK(p.morphTargets == 2 && p.vertexCount > 0 && p.morphDeltas.size() == size_t(2) * p.vertexCount * 6);
@@ -879,12 +879,12 @@ TEST(models_morph_targets_and_weights) {
     CHECK(m->morphTex.valid() && m->morphTexWidth == 2048);
     const auto& tex = dev.textures[m->morphTex.id - 1];
     const size_t texel = p.morphTexel + 2 * 5;    // target 0, vertex 5: position delta
-    CHECK(tex.desc.format == aiverse::gfx::PixelFormat::RGBA32F && tex.data.size() > texel * 4 + 2);
+    CHECK(tex.desc.format == nemi::gfx::PixelFormat::RGBA32F && tex.data.size() > texel * 4 + 2);
 }
 
 TEST(models_baked_clips_match_the_pose) {
     using namespace modeltest;
-    const std::string dir = std::string(AIVERSE_TEMPLATES_DIR) + "/showcase/models/";
+    const std::string dir = std::string(NEMI_TEMPLATES_DIR) + "/showcase/models/";
     auto m = loadModel(dir + "golem.glb", diskReader(), nullptr);
     NullDevice dev;
     CHECK(bakeAnimations(dev, *m, 30));
@@ -1293,7 +1293,7 @@ TEST(vision_fast_equals_reference_planet) {
         }, 420, seed, &passes));
         CHECK(passes > 60);
         // and the shipped planet maps over a stretch of a match
-        auto big = [&] { return makeSim(std::string(AIVERSE_TEMPLATES_DIR) + "/planets", "maps/two_worlds.json", seed); };
+        auto big = [&] { return makeSim(std::string(NEMI_TEMPLATES_DIR) + "/planets", "maps/two_worlds.json", seed); };
         auto ptBig = [&](Simulation& s, VisionLcg& rr) { const game::Surface* S = mod(s).surface(s); const int b = S->startBody, M = S->bodies[size_t(b)].faceSize; return S->cellCenter(S->gridCell(b, rr.below(6), rr.below(M), rr.below(M))); };
         if (seed == 1) CHECK(visionMatches(big, ptBig, [](Simulation&, VisionLcg&) {}, 300, seed, &passes));
     }
@@ -1483,7 +1483,7 @@ TEST(lighting_type_and_map_data) {
     const auto& cat = L.typeLights(uint16_t(sk.findType("catapult")));
     CHECK(!cat.projectile.on && cat.hit.on);                     // data: "projectileLight": false
     // abilities: one light per ability, colour from what it does (artillery = damage -> orange)
-    const std::string fc = std::string(AIVERSE_TEMPLATES_DIR) + "/frostcrown/rules.json";
+    const std::string fc = std::string(NEMI_TEMPLATES_DIR) + "/frostcrown/rules.json";
     if (std::filesystem::exists(fc)) {
         const game::Rules fr = game::loadRules(Json::parseFile(fc));
         game::GameLights F;
@@ -1595,7 +1595,7 @@ TEST(gl_pending_program_bind) {
     CHECK(bindMaySkipPendingProgram(skip));
     PendingProgramBindState s = skip; s.deferredBuild = false;   CHECK(!bindMaySkipPendingProgram(s));
     s = skip; s.parallelCompile = false;                          CHECK(!bindMaySkipPendingProgram(s));
-    s = skip; s.blockingBinds = true;                             CHECK(!bindMaySkipPendingProgram(s)); // AIVERSE_BLOCKING_SHADERS
+    s = skip; s.blockingBinds = true;                             CHECK(!bindMaySkipPendingProgram(s)); // NEMI_BLOCKING_SHADERS
     s = skip; s.shaderRequiresLinked = true;                      CHECK(!bindMaySkipPendingProgram(s)); // ShaderDesc::requireLinkedProgram
     s = skip; s.passRequiresLinked = true;                        CHECK(!bindMaySkipPendingProgram(s)); // one-shot pass
     s = skip; s.shaderRequiresLinked = s.passRequiresLinked = true; CHECK(!bindMaySkipPendingProgram(s));
@@ -1963,19 +1963,19 @@ TEST(lighting_quality_governor_strata_triangle_budget) {
     CHECK(!b.pinned && !b.target && b.scale == 1.f && b.lastTotal == 0);
     b.setAdaptive(reduced, 0);
     CHECK(b.target == reduced);
-    const char* setting = std::getenv("AIVERSE_ADAPTIVE");
+    const char* setting = std::getenv("NEMI_ADAPTIVE");
     const std::string saved = setting ? setting : "";
 #ifdef _WIN32
-    _putenv_s("AIVERSE_ADAPTIVE", "off");
+    _putenv_s("NEMI_ADAPTIVE", "off");
 #else
-    setenv("AIVERSE_ADAPTIVE", "off", 1);
+    setenv("NEMI_ADAPTIVE", "off", 1);
 #endif
     g.reset(1, 1, 0);
 #ifdef _WIN32
-    _putenv_s("AIVERSE_ADAPTIVE", saved.c_str());
+    _putenv_s("NEMI_ADAPTIVE", saved.c_str());
 #else
-    if (setting) setenv("AIVERSE_ADAPTIVE", saved.c_str(), 1);
-    else unsetenv("AIVERSE_ADAPTIVE");
+    if (setting) setenv("NEMI_ADAPTIVE", saved.c_str(), 1);
+    else unsetenv("NEMI_ADAPTIVE");
 #endif
     feed(g, 240, 0.095);
     CHECK(g.resolutionLevel() == 0 && adaptiveTriangleTarget(g, 800, 360) == 0);
@@ -2090,12 +2090,12 @@ TEST(lighting_quality_governor_sun_vsm_budget) {
 }
 
 // The WebGPU pack recorder (tools/webgpu/record_pack.sh) has ladder runs under a fake frame load
-// (?adaptive-fake-ms -> AIVERSE_ADAPTIVE_FAKE_MS). They must walk the governor's whole ladder down from any start
+// (?adaptive-fake-ms -> NEMI_ADAPTIVE_FAKE_MS). They must walk the governor's whole ladder down from any start
 // tier the client passes (GameClientMatch: reset(shadows, lights, materials), no resolution rung on the web) within
 // the run, or a phone that steps down meets programs the pack lacks and reloads on WebGL2 (Nord 2, Mali-G77).
 TEST(lighting_quality_governor_pack_ladder) {
     using render::QualityGovernor;
-    std::ifstream f(std::string(AIVERSE_SOURCE_DIR) + "/tools/webgpu/record_pack.sh");
+    std::ifstream f(std::string(NEMI_SOURCE_DIR) + "/tools/webgpu/record_pack.sh");
     const std::string sh((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     auto value = [&](const char* key) {   // `key=<number>` in the script, -1 when missing
         const size_t at = sh.find(key);
@@ -2107,9 +2107,9 @@ TEST(lighting_quality_governor_pack_ladder) {
     if (loadMs <= 0 || seconds <= 0) return;
     const std::string fake = std::to_string(loadMs);
 #ifdef _WIN32
-    _putenv_s("AIVERSE_ADAPTIVE_FAKE_MS", fake.c_str());
+    _putenv_s("NEMI_ADAPTIVE_FAKE_MS", fake.c_str());
 #else
-    setenv("AIVERSE_ADAPTIVE_FAKE_MS", fake.c_str(), 1);
+    setenv("NEMI_ADAPTIVE_FAKE_MS", fake.c_str(), 1);
 #endif
     const double matchSeconds = seconds - 60.0;   // page, wasm and map loading of a headless run
     for (int s = 1; s <= 3; ++s)
@@ -2124,9 +2124,9 @@ TEST(lighting_quality_governor_pack_ladder) {
                     CHECK(g.stepsUp() == 0);
                 }
 #ifdef _WIN32
-    _putenv_s("AIVERSE_ADAPTIVE_FAKE_MS", "");
+    _putenv_s("NEMI_ADAPTIVE_FAKE_MS", "");
 #else
-    unsetenv("AIVERSE_ADAPTIVE_FAKE_MS");
+    unsetenv("NEMI_ADAPTIVE_FAKE_MS");
 #endif
 }
 
@@ -2175,7 +2175,7 @@ TEST(plugin_bridge_calls_replies_events) {
     plugins::registerPlugin("echo", echo);
     CHECK(plugins::available("echo") && !plugins::available("no-such-plugin"));
     // desktop mocks exist only when the game lists them (a shipped build must not offer fake purchases)
-    if (!std::getenv("AIVERSE_MOCK_PLUGINS")) CHECK(!plugins::available("mock-store") && !plugins::available("mock-ads"));
+    if (!std::getenv("NEMI_MOCK_PLUGINS")) CHECK(!plugins::available("mock-store") && !plugins::available("mock-ads"));
     std::vector<std::string> got;
     plugins::pump();
     CHECK(echo->updates == 0); // no per-frame work before "init"
@@ -2225,14 +2225,14 @@ TEST(store_and_ads_through_mock_plugins) {
 
     std::vector<store::Purchase> done, async;
     store::onPurchase([&](const store::Purchase& p) { async.push_back(p); });
-    setEnvVar("AIVERSE_MOCK_STORE", "purchased");
+    setEnvVar("NEMI_MOCK_STORE", "purchased");
     store::purchase("noads", [&](const store::Purchase& p) { done.push_back(p); });
-    setEnvVar("AIVERSE_MOCK_STORE", "cancelled");
+    setEnvVar("NEMI_MOCK_STORE", "cancelled");
     store::purchase("gems", [&](const store::Purchase& p) { done.push_back(p); });
-    setEnvVar("AIVERSE_MOCK_STORE", "pending");
+    setEnvVar("NEMI_MOCK_STORE", "pending");
     store::purchase("gems", [&](const store::Purchase& p) { done.push_back(p); });
     plugins::pump();
-    setEnvVar("AIVERSE_MOCK_STORE", "purchased");
+    setEnvVar("NEMI_MOCK_STORE", "purchased");
     CHECK(done.size() == 3);
     CHECK(done[0].state == store::PurchaseState::Purchased && done[0].productId == "noads" && !done[0].token.empty());
     CHECK(done[1].state == store::PurchaseState::Cancelled);
@@ -2253,9 +2253,9 @@ TEST(store_and_ads_through_mock_plugins) {
     int pauses = 0;
     int l = plugins::addListener("*", [&](const std::string& ev, const std::string&) { pauses += ev == "app.pause"; });
     ads::show(ads::Format::Rewarded, [&](const ads::ShowResult& r) { shown.push_back(r); }, "double_reward");
-    setEnvVar("AIVERSE_MOCK_ADS", "noreward");
+    setEnvVar("NEMI_MOCK_ADS", "noreward");
     ads::show(ads::Format::Rewarded, [&](const ads::ShowResult& r) { shown.push_back(r); });
-    setEnvVar("AIVERSE_MOCK_ADS", "ok");
+    setEnvVar("NEMI_MOCK_ADS", "ok");
     ads::setEnabled(false);
     ads::show(ads::Format::Interstitial, [&](const ads::ShowResult& r) { shown.push_back(r); });
     ads::setEnabled(true);
@@ -2613,8 +2613,8 @@ TEST(fx_unity_importer_output_is_valid) {
         std::printf("    (skipped: python3 not found)\n");
         return;
     }
-    const std::string src = std::string(AIVERSE_SOURCE_DIR);
-    const std::string out = (std::filesystem::temp_directory_path() / "aiverse_unity_vfx_test").string();
+    const std::string src = std::string(NEMI_SOURCE_DIR);
+    const std::string out = (std::filesystem::temp_directory_path() / "nemi_unity_vfx_test").string();
     std::filesystem::remove_all(out);
     std::filesystem::create_directories(out);
     const std::string cmd = "python3 \"" + src + "/tools/importers/unity_vfx/import.py\" --source \"" + src +
@@ -2930,8 +2930,8 @@ TEST(fx_unity_importer_all_modules_play) {
         std::printf("    (skipped: python3 not found)\n");
         return;
     }
-    const std::string src = std::string(AIVERSE_SOURCE_DIR);
-    const std::string out = (std::filesystem::temp_directory_path() / "aiverse_unity_vfx_modules").string();
+    const std::string src = std::string(NEMI_SOURCE_DIR);
+    const std::string out = (std::filesystem::temp_directory_path() / "nemi_unity_vfx_modules").string();
     std::filesystem::remove_all(out);
     std::filesystem::create_directories(out);
     const std::string cmd = "python3 \"" + src + "/tools/importers/unity_vfx/import.py\" --source \"" + src +
@@ -2975,7 +2975,7 @@ TEST(fx_unity_importer_all_modules_play) {
 
 // ---------------- Cube-sphere (RtsSphere) ----------------
 TEST(sphere_cells_and_dirs_round_trip) {
-    using namespace aiverse::game;
+    using namespace nemi::game;
     for (int N : {1, 4, 7, 16}) {
         spatial::CubeSphere s(N);
         int bad = 0;
@@ -2995,7 +2995,7 @@ TEST(sphere_cells_and_dirs_round_trip) {
 }
 
 TEST(sphere_neighbors_symmetric_and_adjacent) {
-    using namespace aiverse::game;
+    using namespace nemi::game;
     for (int N : {1, 2, 5, 8}) {
         spatial::CubeSphere s(N);
         int asym = 0, far = 0, cornerCells = 0, total = 0;
@@ -3032,7 +3032,7 @@ TEST(sphere_neighbors_symmetric_and_adjacent) {
 }
 
 TEST(sphere_corner_duplicates_and_seams) {
-    using namespace aiverse::game;
+    using namespace nemi::game;
     for (int N : {1, 3, 8}) {
         spatial::CubeSphere s(N);
         int bad = 0, dup2 = 0, dup3 = 0;
@@ -3064,7 +3064,7 @@ TEST(sphere_corner_duplicates_and_seams) {
 }
 
 TEST(sphere_great_circle_steps) {
-    using namespace aiverse::game;
+    using namespace nemi::game;
     spatial::CubeSphere s(16);
     const Vec3 a = s.cellCenterDir(s.cellId(0, 3, 4)), b = s.cellCenterDir(s.cellId(5, 12, 9));
     const Real arc0 = spatial::sphereArcTurns(a, b);
@@ -3138,7 +3138,7 @@ TEST(gen_noise_deterministic) {
         h = (h ^ uint64_t(uint32_t(gen::valueNoise2(int64_t(i) * 70001, int64_t(i) * 3, 3)))) * 1099511628211ull;
     }
     std::printf("  noise hash %016llx\n", (unsigned long long)h);
-    CHECK(aiverse::test::goldenEq(h, GEN_GOLD_NOISE));
+    CHECK(nemi::test::goldenEq(h, GEN_GOLD_NOISE));
     // ranges
     int lo = 0, hi = 0;
     for (int i = 0; i < 2000; ++i) { int v = gen::gradNoise2(int64_t(i) * 9973, int64_t(i) * 5003, 1); lo = std::min(lo, v); hi = std::max(hi, v); }
@@ -3176,7 +3176,7 @@ TEST(gen_golden_maps) {
     for (auto& g : gold) {
         const uint64_t h = genHash(g.preset, 7, g.players);
         std::printf("  %s/%d %016llx\n", g.preset, g.players, (unsigned long long)h);
-        CHECK(aiverse::test::goldenEq(h, g.gold));
+        CHECK(nemi::test::goldenEq(h, g.gold));
     }
 }
 
@@ -3190,7 +3190,7 @@ TEST(gen_fair_and_connected) {
                 CHECK(g.getBool("connected"));
                 if (!g.getBool("connected")) {
                     std::printf("  not connected: %s seed %d players %d %s\n", preset, int(seed), np, g["warnings"].dump(-1).c_str());
-                    if (const char* dbg = std::getenv("AIVERSE_GEN_DUMP")) { FILE* f = std::fopen(dbg, "w"); if (f) { std::fputs(m.dump().c_str(), f); std::fclose(f); } }
+                    if (const char* dbg = std::getenv("NEMI_GEN_DUMP")) { FILE* f = std::fopen(dbg, "w"); if (f) { std::fputs(m.dump().c_str(), f); std::fclose(f); } }
                 }
                 CHECK(int(m["players"].size()) == np);
                 // symmetric layouts: every start is an image of player 1's start, objects per owner equal
@@ -3235,7 +3235,7 @@ TEST(gen_caves_and_heightfield) {
     Json m;
     const uint64_t h = genHash("caves", 5, 2, caveRules, "auto", &m);
     std::printf("  caves %016llx\n", (unsigned long long)h);
-    CHECK(aiverse::test::goldenEq(h, GEN_GOLD_CAVES));
+    CHECK(nemi::test::goldenEq(h, GEN_GOLD_CAVES));
     std::string rows;
     for (auto& r : m["terrain"]["rows"].items()) rows += r.str();
     CHECK(rows.find('D') != std::string::npos && rows.find('G') != std::string::npos);
@@ -3244,7 +3244,7 @@ TEST(gen_caves_and_heightfield) {
     Json hm;
     const uint64_t hh = genHash("metal", 5, 2, hfRules, "auto", &hm);
     std::printf("  metal %016llx\n", (unsigned long long)hh);
-    CHECK(aiverse::test::goldenEq(hh, GEN_GOLD_METAL));
+    CHECK(nemi::test::goldenEq(hh, GEN_GOLD_METAL));
     CHECK(hm["terrain"]["corners"].size() == size_t(49 * 49));   // the map's own size wins over the preset size
     CHECK(hm["generated"].getBool("connected"));
 }
@@ -3279,18 +3279,18 @@ TEST(gen_planet_seams) {
     CHECK(gen::applyGenerate(again, rules, rj, 99, 3, &err));
     CHECK(gen::mapHash(again) == gen::mapHash(map));
     std::printf("  planet %016llx\n", (unsigned long long)gen::mapHash(map));
-    CHECK(aiverse::test::goldenEq(gen::mapHash(map), GEN_GOLD_PLANET));
+    CHECK(nemi::test::goldenEq(gen::mapHash(map), GEN_GOLD_PLANET));
 }
 
 // ---- planet view (agent-planet-render): float cube-sphere surface of GamePlanet.h
 #include "engine/view/game/GamePlanet.h"
 TEST(planet_view_surface_seams_and_picking) {
-    using namespace aiverse::render;
-    aiverse::game::PlanetBody b;
+    using namespace nemi::render;
+    nemi::game::PlanetBody b;
     b.radius = 40; b.faceSize = 16;
     const int N = 16, S = (N + 1) * (N + 1);
     b.corners.assign(size_t(6 * S), 0);
-    aiverse::spatial::CubeSphere cs(N);
+    nemi::spatial::CubeSphere cs(N);
     // heights as a function of the corner direction: duplicates on seams get equal values
     for (int f = 0; f < 6; ++f)
         for (int j = 0; j <= N; ++j)
@@ -3298,7 +3298,7 @@ TEST(planet_view_surface_seams_and_picking) {
                 const Vec3 d = cs.cornerDir(f, i, j);
                 b.corners[size_t(cs.cornerId(f, i, j))] = int16_t((d.x.toDouble() * 3 + d.y.toDouble() * 2) * 16);
             }
-    aiverse::game::PlanetSurface s;
+    nemi::game::PlanetSurface s;
     s.init(b);
     bool seamsShared = true;   // every duplicated corner has the same position on all its faces
     for (int f = 0; f < 6; ++f)
@@ -3331,11 +3331,11 @@ TEST(planet_view_surface_seams_and_picking) {
         {"id": "p", "kind": "planet", "radius": 20, "faceSize": 4, "orbit": {"around": "sun", "radius": 100, "period": 10, "phase": 0.25}}],
         "start": "p"}})");
     std::vector<std::string> warn;
-    aiverse::game::PlanetWorld w = aiverse::game::loadPlanetWorld(map, &warn);
+    nemi::game::PlanetWorld w = nemi::game::loadPlanetWorld(map, &warn);
     CHECK(w.bodies.size() == 2 && w.start == 1 && w.bodies[1].parent == 0 && warn.empty()); // no corners: a smooth sphere
     const float3 c0 = w.center(1, 0), c5 = w.center(1, 5);   // quarter turn, then half a period later
     CHECK(std::fabs(c0.x) < 1e-3f && std::fabs(c0.z - 100) < 1e-3f && std::fabs(c5.z + 100) < 1e-2f);
-    CHECK(aiverse::game::loadPlanetWorld(Json::parse("{}")).empty());
+    CHECK(nemi::game::loadPlanetWorld(Json::parse("{}")).empty());
 }
 
 // ---------------- Sound groups and steal modes ----------------
@@ -3587,7 +3587,7 @@ TEST(icons_ico_icns_png_writers) {
 
 TEST(icons_generate_platform_sets) {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / "aiverse_icons_test";
+    const fs::path dir = fs::temp_directory_path() / "nemi_icons_test";
     fs::remove_all(dir);
     fs::create_directories(dir / "game");
     branding::Image master = branding::makeImage(512, 384, {0.9f, 0.6f, 0.1f, 0.5f});   // too small, not square, alpha
@@ -3639,10 +3639,10 @@ TEST(icons_generate_platform_sets) {
     branding::generateIOSLaunch(n, (dir / "game").string(), (dir / "ios" / "Assets.xcassets").string(), (dir / "ios").string(), g);
     CHECK(fs::exists(dir / "ios" / "LaunchScreen.storyboard") && fs::exists(dir / "ios" / "Assets.xcassets" / "LaunchImage.imageset" / "launch@3x.png"));
     branding::generateAndroidLaunch(n, (dir / "game").string(), (dir / "res").string(), g);
-    std::ifstream tv31(dir / "res" / "values-v31" / "aiverse_themes.xml");
+    std::ifstream tv31(dir / "res" / "values-v31" / "nemi_themes.xml");
     std::string themes((std::istreambuf_iterator<char>(tv31)), {});
-    CHECK(themes.find("windowSplashScreenBackground") != std::string::npos && themes.find("aiverse_splash_icon") != std::string::npos);
-    CHECK(fs::exists(dir / "res" / "drawable" / "aiverse_launch.xml") && fs::exists(dir / "res" / "drawable-xxhdpi" / "aiverse_splash_logo.png"));
+    CHECK(themes.find("windowSplashScreenBackground") != std::string::npos && themes.find("nemi_splash_icon") != std::string::npos);
+    CHECK(fs::exists(dir / "res" / "drawable" / "nemi_launch.xml") && fs::exists(dir / "res" / "drawable-xxhdpi" / "nemi_splash_logo.png"));
     CHECK(branding::splashBaseFiles(game).size() == 1);
     CHECK(g.warnings.empty());
     // previews render (agents look at them through MCP)
@@ -3761,37 +3761,37 @@ TEST(sprite_shadow_caster_faces_camera_unless_sun_grazes) {
 
 
 // ---------------- one-click MCP setup (editor Agent window) ----------------
-#if defined(AIVERSE_TESTS_EDITOR_CORE)
+#if defined(NEMI_TESTS_EDITOR_CORE)
 #include "apps/editor/core/McpInstall.h"
 TEST(mcp_install_patches_configs_as_text) {
-    using namespace aiverse::editor;
-    McpServerSpec sp; sp.command = "/opt/rts/aiversemcp"; sp.args = {"--engine", "/opt/rts"};
+    using namespace nemi::editor;
+    McpServerSpec sp; sp.command = "/opt/rts/nemimcp"; sp.args = {"--engine", "/opt/rts"};
     const std::string entry = mcpEntryJson(sp);
     std::string err, t;
-    CHECK(mcpPatchJson(t, "aiverse", entry, &err));                        // empty file -> fresh config
-    CHECK(Json::parse(t)["mcpServers"]["aiverse"]["command"].str() == "/opt/rts/aiversemcp");
+    CHECK(mcpPatchJson(t, "nemi", entry, &err));                        // empty file -> fresh config
+    CHECK(Json::parse(t)["mcpServers"]["nemi"]["command"].str() == "/opt/rts/nemimcp");
     // unrelated content stays byte for byte, including numbers our reader would round
     std::string user = "{\n  \"numStartups\": 123456789012345,\n  \"ratio\": 0.123456789,\n  \"theme\": \"dark\"\n}\n";
     t = user;
-    CHECK(mcpPatchJson(t, "aiverse", entry, &err));
+    CHECK(mcpPatchJson(t, "nemi", entry, &err));
     CHECK(t.find("123456789012345") != std::string::npos && t.find("0.123456789") != std::string::npos && t.find("\"theme\": \"dark\"") != std::string::npos);
-    CHECK(Json::parse(t)["mcpServers"]["aiverse"]["args"].size() == 2);
+    CHECK(Json::parse(t)["mcpServers"]["nemi"]["args"].size() == 2);
     // existing servers: added next to them, replaced in place on update, removed cleanly
     t = R"({"mcpServers": {"other": {"command": "x"}}, "z": 1})";
-    CHECK(mcpPatchJson(t, "aiverse", entry, &err));
+    CHECK(mcpPatchJson(t, "nemi", entry, &err));
     Json j = Json::parse(t);
-    CHECK(j["mcpServers"]["other"]["command"].str() == "x" && j["mcpServers"]["aiverse"]["command"].str() == "/opt/rts/aiversemcp");
-    sp.command = "/new/aiversemcp";
-    CHECK(mcpPatchJson(t, "aiverse", mcpEntryJson(sp), &err));
-    CHECK(Json::parse(t)["mcpServers"]["aiverse"]["command"].str() == "/new/aiversemcp" && t.find("/opt/rts/aiversemcp") == std::string::npos);
-    CHECK(mcpPatchJson(t, "aiverse", "", &err));
+    CHECK(j["mcpServers"]["other"]["command"].str() == "x" && j["mcpServers"]["nemi"]["command"].str() == "/opt/rts/nemimcp");
+    sp.command = "/new/nemimcp";
+    CHECK(mcpPatchJson(t, "nemi", mcpEntryJson(sp), &err));
+    CHECK(Json::parse(t)["mcpServers"]["nemi"]["command"].str() == "/new/nemimcp" && t.find("/opt/rts/nemimcp") == std::string::npos);
+    CHECK(mcpPatchJson(t, "nemi", "", &err));
     j = Json::parse(t);
-    CHECK(!j["mcpServers"].has("aiverse") && j["mcpServers"]["other"]["command"].str() == "x" && j["z"].integer() == 1);
-    t = R"({"mcpServers": {"a": {}, "aiverse": {"command": "y"}}})";       // last member: the comma before it goes
-    CHECK(mcpPatchJson(t, "aiverse", "", &err));
-    CHECK(!Json::parse(t)["mcpServers"].has("aiverse") && Json::parse(t)["mcpServers"].has("a"));
+    CHECK(!j["mcpServers"].has("nemi") && j["mcpServers"]["other"]["command"].str() == "x" && j["z"].integer() == 1);
+    t = R"({"mcpServers": {"a": {}, "nemi": {"command": "y"}}})";       // last member: the comma before it goes
+    CHECK(mcpPatchJson(t, "nemi", "", &err));
+    CHECK(!Json::parse(t)["mcpServers"].has("nemi") && Json::parse(t)["mcpServers"].has("a"));
     t = "[1, 2]";
-    CHECK(!mcpPatchJson(t, "aiverse", entry, &err) && !err.empty());   // not an object: refused, untouched
+    CHECK(!mcpPatchJson(t, "nemi", entry, &err) && !err.empty());   // not an object: refused, untouched
     CHECK(t == "[1, 2]");
 }
 #endif
@@ -3803,7 +3803,7 @@ TEST(mcp_install_patches_configs_as_text) {
 TEST(models_converted_sidecar_loads_for_the_source_path) {
     using namespace modeltest;
     std::string glb;
-    CHECK(diskReader()(std::string(AIVERSE_TEMPLATES_DIR) + "/showcase/models/sword.glb", glb));
+    CHECK(diskReader()(std::string(NEMI_TEMPLATES_DIR) + "/showcase/models/sword.glb", glb));
     CHECK(isNativeModelFormat("a/b.MDX") && isNativeModelFormat("x.vox") && !isNativeModelFormat("ship.lwo") && !isNativeModelFormat("noext"));
     auto m = loadModel("units/ship.lwo", mapReader({{"units/ship.lwo", "LWO source"}, {"units/ship.lwo.glb", glb}}), nullptr);
     CHECK(m && m->path == "units/ship.lwo" && !m->meshes.empty());
@@ -3813,13 +3813,13 @@ TEST(models_converted_sidecar_loads_for_the_source_path) {
     CHECK(threw);
 }
 
-#if defined(AIVERSE_TEST_MODELCONV)
+#if defined(NEMI_TEST_MODELCONV)
 #include "tools/models/ModelConvert.h"
 TEST(models_pack_step_ships_sidecars_not_sources) {
-    using namespace aiverse::models;
+    using namespace nemi::models;
     CHECK(needsConversion("m/a.blend") && needsConversion("m/A.LWO") && !needsConversion("m/a.glb") && !needsConversion("m/a.mdx") &&
           !needsConversion("m/a.png") && sidecarPath("m/a.x") == "m/a.x.glb");
-    aiverse::pack::PackWriter w;
+    nemi::pack::PackWriter w;
     CHECK(w.addData("models/ship.lwo", "source"));
     CHECK(w.addData("models/ship.lwo.glb", "converted"));
     CHECK(w.addData("models/broken.x", "not a model at all"));
@@ -3856,7 +3856,7 @@ TEST(field_view_unusable_colors_keep_preset) {
 #include "engine/world/nereid/NereidMapWaterLevel.h"
 #define SEASON_CHECK(c, why) CHECK(c)
 TEST(game_season_cover) {
-    using namespace aiverse::game;
+    using namespace nemi::game;
     // 1. Look keys: cover block with ice, the highest NEREID map water rise.
     {
         TerrainLook look;

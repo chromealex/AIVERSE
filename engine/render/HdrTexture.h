@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct RadianceImage {
     int width = 0, height = 0;
@@ -211,4 +211,4 @@ inline gfx::TextureHandle loadRadianceHdr(gfx::Device& device,
     return uploadRadianceHdr(device, source, error);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

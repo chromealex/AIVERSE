@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace aiverse::game::view_adapter {
+namespace nemi::game::view_adapter {
 
 class GamePreviewRenderProvider {
 public:
@@ -32,4 +32,4 @@ public:
     }
 };
 
-} // namespace aiverse::game::view_adapter
+} // namespace nemi::game::view_adapter

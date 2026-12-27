@@ -3,9 +3,9 @@
 #include <cmath>
 #include <stdexcept>
 #include <type_traits>
-using namespace aiverse;
-using namespace aiverse::render;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::render;
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string&){return false;}
 }
 int main() {
@@ -27,24 +27,24 @@ int main() {
     // node visits, independent of copied presentation candidates.
     AnimationGraphInstance probe;
     probe.reset(graph);
-    AIVERSE_TEST_CHECK(!probe.executionProfileReport().getBool("available"));
+    NEMI_TEST_CHECK(!probe.executionProfileReport().getBool("available"));
     probe.enableExecutionProfile(true);
     probe.beginExecutionTrace();
     Pose probePose;
     probe.update(.016f);probe.evaluate(probePose);
     auto measured=probe.executionProfileReport();
-    AIVERSE_TEST_CHECK(measured.getBool("available"));
-    AIVERSE_TEST_CHECK(measured["nodes"][size_t(0)]["update"].getStr("calls")=="1");
-    AIVERSE_TEST_CHECK(measured["nodes"][size_t(0)]["evaluate"].getStr("calls")=="1");
-    AIVERSE_TEST_CHECK(measured["events"].size()==2);
-    AIVERSE_TEST_CHECK(!probe.cloneForPreparation()->executionProfileReport().getBool("available"));
+    NEMI_TEST_CHECK(measured.getBool("available"));
+    NEMI_TEST_CHECK(measured["nodes"][size_t(0)]["update"].getStr("calls")=="1");
+    NEMI_TEST_CHECK(measured["nodes"][size_t(0)]["evaluate"].getStr("calls")=="1");
+    NEMI_TEST_CHECK(measured["events"].size()==2);
+    NEMI_TEST_CHECK(!probe.cloneForPreparation()->executionProfileReport().getBool("available"));
     probe.beginExecutionTrace();probe.update(.016f);probe.evaluate(probePose);
-    AIVERSE_TEST_CHECK(probe.executionProfileReport()["nodes"][size_t(0)]["evaluate"].getStr("calls")=="2");
-    AIVERSE_TEST_CHECK(probe.executionProfileReport()["events"].size()==2);
+    NEMI_TEST_CHECK(probe.executionProfileReport()["nodes"][size_t(0)]["evaluate"].getStr("calls")=="2");
+    NEMI_TEST_CHECK(probe.executionProfileReport()["events"].size()==2);
     probe.resetExecutionProfile();
-    AIVERSE_TEST_CHECK(probe.executionProfileReport()["nodes"][size_t(0)]["update"].getStr("calls")=="0");
+    NEMI_TEST_CHECK(probe.executionProfileReport()["nodes"][size_t(0)]["update"].getStr("calls")=="0");
     probe.reset(graph);
-    AIVERSE_TEST_CHECK(!probe.executionProfileReport().getBool("available"));
+    NEMI_TEST_CHECK(!probe.executionProfileReport().getBool("available"));
     View view(0);
     view::Object animated;
     animated.id=101;animated.generation=7;animated.draw.model=&m;
@@ -54,35 +54,35 @@ int main() {
     unanimated.id=202;unanimated.draw.model=&m;
     std::vector<view::Object> objects{animated,unanimated};
     auto result=view.update(objects,.016f);
-    AIVERSE_TEST_CHECK(result.source.created==1);
-    AIVERSE_TEST_CHECK(result.drawable==2);
-    AIVERSE_TEST_CHECK(result.animated==1);
+    NEMI_TEST_CHECK(result.source.created==1);
+    NEMI_TEST_CHECK(result.drawable==2);
+    NEMI_TEST_CHECK(result.animated==1);
     auto id=view.presentationEntity(101);
-    AIVERSE_TEST_CHECK(view.presentation().alive(id));
-    AIVERSE_TEST_CHECK(view.presentation().get<lib::animation::AnimationPoseComponent>(id).valid);
-    AIVERSE_TEST_CHECK(view.presentation().get<lib::animation::AnimationInputsComponent>(id)
+    NEMI_TEST_CHECK(view.presentation().alive(id));
+    NEMI_TEST_CHECK(view.presentation().get<lib::animation::AnimationPoseComponent>(id).valid);
+    NEMI_TEST_CHECK(view.presentation().get<lib::animation::AnimationInputsComponent>(id)
         .overrides.values.at("intensity")==.5f);
     graph_telemetry::History graphHistory;
     auto first=view.animationTelemetry(101,42);
-    AIVERSE_TEST_CHECK(first.has_value());
-    AIVERSE_TEST_CHECK(first->value.getStr("sourceGeneration")=="7");
-    AIVERSE_TEST_CHECK(first->value.getStr("graphPublication")=="1");
-    AIVERSE_TEST_CHECK(first->value.getStr("updates")=="1");
-    AIVERSE_TEST_CHECK(view.captureAnimationTelemetry(101,42,graphHistory));
-    AIVERSE_TEST_CHECK(!view.captureAnimationTelemetry(101,42,graphHistory));
-    AIVERSE_TEST_CHECK(!view.animationTelemetry(202,42));
-    AIVERSE_TEST_CHECK(!view.animationTelemetry(101,0));
-    AIVERSE_TEST_CHECK(view.enableAnimationProfile(101,42));
+    NEMI_TEST_CHECK(first.has_value());
+    NEMI_TEST_CHECK(first->value.getStr("sourceGeneration")=="7");
+    NEMI_TEST_CHECK(first->value.getStr("graphPublication")=="1");
+    NEMI_TEST_CHECK(first->value.getStr("updates")=="1");
+    NEMI_TEST_CHECK(view.captureAnimationTelemetry(101,42,graphHistory));
+    NEMI_TEST_CHECK(!view.captureAnimationTelemetry(101,42,graphHistory));
+    NEMI_TEST_CHECK(!view.animationTelemetry(202,42));
+    NEMI_TEST_CHECK(!view.animationTelemetry(101,0));
+    NEMI_TEST_CHECK(view.enableAnimationProfile(101,42));
     auto candidate=view.prepareUpdate(objects,.016f);
-    AIVERSE_TEST_CHECK(candidate->animationProfileReport(101,42)["nodes"][size_t(0)]["update"].getStr("calls")=="1");
-    AIVERSE_TEST_CHECK(view.animationProfileReport(101,42)["nodes"][size_t(0)]["update"].getStr("calls")=="0");
+    NEMI_TEST_CHECK(candidate->animationProfileReport(101,42)["nodes"][size_t(0)]["update"].getStr("calls")=="1");
+    NEMI_TEST_CHECK(view.animationProfileReport(101,42)["nodes"][size_t(0)]["update"].getStr("calls")=="0");
     auto candidate2=candidate->prepareUpdate(objects,.016f);
-    AIVERSE_TEST_CHECK(candidate2->animationProfileReport(101,42)["nodes"][size_t(0)]["update"].getStr("calls")=="2");
-    AIVERSE_TEST_CHECK(!candidate2->animationProfileReport(101,43).getBool("available"));
-    AIVERSE_TEST_CHECK(candidate2->resetAnimationProfile(101,42));
-    AIVERSE_TEST_CHECK(candidate2->animationProfileReport(101,42)["nodes"][size_t(0)]["update"].getStr("calls")=="0");
+    NEMI_TEST_CHECK(candidate2->animationProfileReport(101,42)["nodes"][size_t(0)]["update"].getStr("calls")=="2");
+    NEMI_TEST_CHECK(!candidate2->animationProfileReport(101,43).getBool("available"));
+    NEMI_TEST_CHECK(candidate2->resetAnimationProfile(101,42));
+    NEMI_TEST_CHECK(candidate2->animationProfileReport(101,42)["nodes"][size_t(0)]["update"].getStr("calls")=="0");
     candidate2->clearAnimationProfile();
-    AIVERSE_TEST_CHECK(!candidate2->animationProfileReport(101,42).getBool("available"));
+    NEMI_TEST_CHECK(!candidate2->animationProfileReport(101,42).getBool("available"));
     // A rejected batch (duplicate animated source ID) must leave the View
     // untouched: no stats reset, no frame stamp / LOD hysteresis advance.
     {
@@ -90,35 +90,35 @@ int main() {
         bool threw=false;
         try {(void)view.update(invalid,.016f);}
         catch(const std::invalid_argument&) {threw=true;}
-        AIVERSE_TEST_CHECK(threw);
-        AIVERSE_TEST_CHECK(view.stats().drawable==2);
-        AIVERSE_TEST_CHECK(view.stats().animated==1);
-        AIVERSE_TEST_CHECK(view.stats().source.created==1);
-        AIVERSE_TEST_CHECK(view.presentation().alive(view.presentationEntity(101)));
+        NEMI_TEST_CHECK(threw);
+        NEMI_TEST_CHECK(view.stats().drawable==2);
+        NEMI_TEST_CHECK(view.stats().animated==1);
+        NEMI_TEST_CHECK(view.stats().source.created==1);
+        NEMI_TEST_CHECK(view.presentation().alive(view.presentationEntity(101)));
     }
     animated.generation++;
     objects[0]=animated;
     result=view.update(objects,.016f);
-    AIVERSE_TEST_CHECK(result.source.restarted==1);
+    NEMI_TEST_CHECK(result.source.restarted==1);
     auto replacement=view.animationTelemetry(101,42);
-    AIVERSE_TEST_CHECK(replacement.has_value());
-    AIVERSE_TEST_CHECK(!view.animationProfileReport(101,42).getBool("available"));
-    AIVERSE_TEST_CHECK(replacement->value.getStr("sourceGeneration")=="8");
-    AIVERSE_TEST_CHECK(replacement->value.getStr("graphPublication")=="2");
-    AIVERSE_TEST_CHECK(graphHistory.read(replacement->identity).size()==0);
+    NEMI_TEST_CHECK(replacement.has_value());
+    NEMI_TEST_CHECK(!view.animationProfileReport(101,42).getBool("available"));
+    NEMI_TEST_CHECK(replacement->value.getStr("sourceGeneration")=="8");
+    NEMI_TEST_CHECK(replacement->value.getStr("graphPublication")=="2");
+    NEMI_TEST_CHECK(graphHistory.read(replacement->identity).size()==0);
     objects.erase(objects.begin());
     result=view.update(objects,.016f);
-    AIVERSE_TEST_CHECK(result.source.removed==1);
-    AIVERSE_TEST_CHECK(!view.presentation().alive(id));
-    AIVERSE_TEST_CHECK(!view.animationTelemetry(101,42));
+    NEMI_TEST_CHECK(result.source.removed==1);
+    NEMI_TEST_CHECK(!view.presentation().alive(id));
+    NEMI_TEST_CHECK(!view.animationTelemetry(101,42));
     // A generic View also accepts ordinary mesh render packets without
     // adding RTS/FPS-specific components or behavior.
     view::MeshObject mesh;
     mesh.visible=false;mesh.mesh=nullptr;
     view::LineObject line{{0,0,0},{1,0,0},0xff0000ffu};
     view::TriangleObject tri{{0,0,0},{1,0,0},{0,1,0},0xffffffffu};
-    AIVERSE_TEST_CHECK(line.end.x==1.f && tri.c.y==1.f);
-    AIVERSE_TEST_CHECK(!mesh.visible && mesh.mesh==nullptr);
+    NEMI_TEST_CHECK(line.end.x==1.f && tri.c.y==1.f);
+    NEMI_TEST_CHECK(!mesh.visible && mesh.mesh==nullptr);
     // RTS presentation-owner regression: an imported model has real clips
     // AND a pure graph. MotionWeave must integrate its graph clock once
     // per update; the dormant legacy Animator clock must remain stationary.
@@ -154,58 +154,58 @@ int main() {
     dormantLegacy.update(.125f); // a clock from an earlier legacy frame
     const float legacyClock=dormantLegacy.time(0);
     auto firstRts=view.update(rtsPackets,.1f);
-    AIVERSE_TEST_CHECK(firstRts.source.created==1);
-    AIVERSE_TEST_CHECK(firstRts.animated==1);
+    NEMI_TEST_CHECK(firstRts.source.created==1);
+    NEMI_TEST_CHECK(firstRts.animated==1);
     const Entity rtsEntity=view.presentationEntity(303);
-    AIVERSE_TEST_CHECK(view.presentation().alive(rtsEntity));
+    NEMI_TEST_CHECK(view.presentation().alive(rtsEntity));
     auto* player=view.presentation().tryGetConst<
         lib::animation::AnimationPlayerComponent>(rtsEntity);
-    AIVERSE_TEST_CHECK(player && player->instance);
-    AIVERSE_TEST_CHECK(std::abs(player->instance->stateTime()-.1f)<.0001f);
+    NEMI_TEST_CHECK(player && player->instance);
+    NEMI_TEST_CHECK(std::abs(player->instance->stateTime()-.1f)<.0001f);
     const auto& firstPose=view.presentation().get<
         lib::animation::AnimationPoseComponent>(rtsEntity);
-    AIVERSE_TEST_CHECK(firstPose.valid && firstPose.local.size()==1);
+    NEMI_TEST_CHECK(firstPose.valid && firstPose.local.size()==1);
     const float firstX=firstPose.local[0].t.x;
-    AIVERSE_TEST_CHECK(std::abs(firstX-.2f)<.005f);
+    NEMI_TEST_CHECK(std::abs(firstX-.2f)<.005f);
     auto nextRts=view.update(rtsPackets,.1f);
-    AIVERSE_TEST_CHECK(nextRts.source.updated==1 && nextRts.source.restarted==0);
+    NEMI_TEST_CHECK(nextRts.source.updated==1 && nextRts.source.restarted==0);
     player=view.presentation().tryGetConst<
         lib::animation::AnimationPlayerComponent>(rtsEntity);
-    AIVERSE_TEST_CHECK(player && player->instance);
-    AIVERSE_TEST_CHECK(std::abs(player->instance->stateTime()-.2f)<.0001f);
+    NEMI_TEST_CHECK(player && player->instance);
+    NEMI_TEST_CHECK(std::abs(player->instance->stateTime()-.2f)<.0001f);
     const auto& secondPose=view.presentation().get<
         lib::animation::AnimationPoseComponent>(rtsEntity);
-    AIVERSE_TEST_CHECK(secondPose.valid && std::abs(secondPose.local[0].t.x-.4f)<.005f);
-    AIVERSE_TEST_CHECK(std::abs(dormantLegacy.time(0)-legacyClock)<.0001f);
+    NEMI_TEST_CHECK(secondPose.valid && std::abs(secondPose.local[0].t.x-.4f)<.005f);
+    NEMI_TEST_CHECK(std::abs(dormantLegacy.time(0)-legacyClock)<.0001f);
     // RTS switches to legacy when custom graph/control/contact features
     // become active. Reinitialize legacy clocks instead of continuing
     // the old clip at its pre-MotionWeave timestamp.
     rtsPackets.clear();
     auto absent=view.update(rtsPackets,.1f);
-    AIVERSE_TEST_CHECK(absent.source.removed==1);
-    AIVERSE_TEST_CHECK(!view.presentation().alive(rtsEntity));
+    NEMI_TEST_CHECK(absent.source.removed==1);
+    NEMI_TEST_CHECK(!view.presentation().alive(rtsEntity));
     dormantLegacy.setModel(nullptr);
     dormantLegacy.setModel(&animatedModel);
-    AIVERSE_TEST_CHECK(dormantLegacy.clip(0)<0);
+    NEMI_TEST_CHECK(dormantLegacy.clip(0)<0);
     AnimationGraphInstance fallbackGraph;
     fallbackGraph.reset(pureGraph);
     fallbackGraph.update(.1f);
     Pose legacyPose;
     fallbackGraph.evaluate(legacyPose);
-    AIVERSE_TEST_CHECK(std::abs(fallbackGraph.stateTime()-.1f)<.0001f);
-    AIVERSE_TEST_CHECK(std::abs(legacyPose[0].t.x-firstX)<.005f);
+    NEMI_TEST_CHECK(std::abs(fallbackGraph.stateTime()-.1f)<.0001f);
+    NEMI_TEST_CHECK(std::abs(legacyPose[0].t.x-firstX)<.005f);
     // Returning to generic View after a legacy period starts a fresh
     // player, rather than resuming the discarded presentation entity.
     auto resumed=view.update(rtsPackets,.1f);
-    AIVERSE_TEST_CHECK(resumed.animated==0);
+    NEMI_TEST_CHECK(resumed.animated==0);
     rtsPackets.add(rtsObject);
     resumed=view.update(rtsPackets,.1f);
-    AIVERSE_TEST_CHECK(resumed.source.created==1);
+    NEMI_TEST_CHECK(resumed.source.created==1);
     const Entity resumedEntity=view.presentationEntity(303);
     const auto* resumedPlayer=view.presentation().tryGetConst<
         lib::animation::AnimationPlayerComponent>(resumedEntity);
-    AIVERSE_TEST_CHECK(resumedPlayer && resumedPlayer->instance);
-    AIVERSE_TEST_CHECK(std::abs(resumedPlayer->instance->stateTime()-.1f)<.0001f);
+    NEMI_TEST_CHECK(resumedPlayer && resumedPlayer->instance);
+    NEMI_TEST_CHECK(std::abs(resumedPlayer->instance->stateTime()-.1f)<.0001f);
 
     // Scene compositor is now invoked through canonical View rather
     // than the historical GameView host. Keep submitted order and exactly
@@ -219,14 +219,14 @@ int main() {
     layers.append("overlay",view::LayerPhase::Overlay,
                   [&]{drawOrder.push_back(2);});
     const auto queued=View::submitLayers(layers);
-    AIVERSE_TEST_CHECK(queued.scheduled==3 && queued.executed==2 && queued.disabled==1);
-    AIVERSE_TEST_CHECK((drawOrder==std::vector<int>{1,2}));
-    AIVERSE_TEST_CHECK(layers.empty());
-    AIVERSE_TEST_CHECK(View::submitLayers(layers).scheduled==0);
+    NEMI_TEST_CHECK(queued.scheduled==3 && queued.executed==2 && queued.disabled==1);
+    NEMI_TEST_CHECK((drawOrder==std::vector<int>{1,2}));
+    NEMI_TEST_CHECK(layers.empty());
+    NEMI_TEST_CHECK(View::submitLayers(layers).scheduled==0);
 
     view::ViewLayerProviders providers;
     providers.add("surface",[&](auto& q,const auto& frame) {
-        AIVERSE_TEST_CHECK(frame.revision==42);
+        NEMI_TEST_CHECK(frame.revision==42);
         q.append("path",view::LayerPhase::Geometry,
                  [&]{drawOrder.push_back(3);});
     });
@@ -235,9 +235,9 @@ int main() {
                  [&]{drawOrder.push_back(-1);});
     },false);
     const auto provided=View::submitLayers(providers,{1.0,.016f,42});
-    AIVERSE_TEST_CHECK(provided.scheduled==1 && provided.executed==1);
-    AIVERSE_TEST_CHECK((drawOrder==std::vector<int>{1,2,3}));
+    NEMI_TEST_CHECK(provided.scheduled==1 && provided.executed==1);
+    NEMI_TEST_CHECK((drawOrder==std::vector<int>{1,2,3}));
 
     view.clear();
-    AIVERSE_TEST_CHECK(view.presentation().countExisting<lib::animation::AnimationPlayerComponent>()==0);
+    NEMI_TEST_CHECK(view.presentation().countExisting<lib::animation::AnimationPlayerComponent>()==0);
 }

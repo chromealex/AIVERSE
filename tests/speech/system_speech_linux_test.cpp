@@ -17,7 +17,7 @@ static int g_fail = 0, g_pass = 0;
 
 int main() {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / ("aiverse_spd_" + std::to_string(::getpid()));
+    const fs::path dir = fs::temp_directory_path() / ("nemi_spd_" + std::to_string(::getpid()));
     fs::create_directories(dir);
     const fs::path log = dir / "log.txt";
     {
@@ -26,7 +26,7 @@ int main() {
     }
     fs::permissions(dir / "spd-say", fs::perms::owner_all);
     setenv("PATH", dir.c_str(), 1);
-    using namespace aiverse::platform;
+    using namespace nemi::platform;
     CHECK(systemSpeechAvailable());
     CHECK(!systemScreenReaderActive());
     CHECK(systemSpeak("Привет; rm -rf / $(x)", "ru-RU", false));

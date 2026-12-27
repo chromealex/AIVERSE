@@ -2,11 +2,11 @@
 // docs/api-versioning.md): the native module ABI, Lua, MCP operations, Studio plugins and the project format.
 // The major follows the engine major and changes only in a major release; the minor grows when something is
 // added. A surface never carries its own independent number: it reports this one (MCP serverInfo.apiVersion,
-// studio.apiVersion, aiversebuild --version, the project file's "format").
+// studio.apiVersion, nemibuild --version, the project file's "format").
 #pragma once
 #include <cstdint>
 
-namespace aiverse {
+namespace nemi {
 
 inline constexpr int kApiVersionMajor = 5;
 inline constexpr int kApiVersionMinor = 0;
@@ -14,7 +14,7 @@ inline constexpr int kApiVersionMinor = 0;
 inline constexpr int kApiVersion = kApiVersionMajor * 100 + kApiVersionMinor;
 inline constexpr const char* kApiVersionString = "5.0";
 
-// Oldest API major whose projects this engine still opens after `aiversebuild migrate` (docs/api-versioning.md:
+// Oldest API major whose projects this engine still opens after `nemibuild migrate` (docs/api-versioning.md:
 // a major reads the previous major's projects only through the migration).
 inline constexpr int kApiOldestMigratableMajor = 4;
 
@@ -24,4 +24,4 @@ constexpr bool apiCompatible(int major, int minor) {
     return major == kApiVersionMajor && minor >= 0 && minor <= kApiVersionMinor;
 }
 
-} // namespace aiverse
+} // namespace nemi

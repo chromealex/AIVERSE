@@ -2,14 +2,14 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
-using aiverse::studio::StudioMarkupAgentJournal;
+using nemi::studio::StudioMarkupAgentJournal;
 using State=StudioMarkupAgentJournal::State;
 namespace fs=std::filesystem;
 static unsigned count=0;
 static void check(bool ok){if(!ok){std::cerr<<"MARKUP agent journal check "<<count+1<<" failed\n";std::abort();}++count;}
 template<class F>static void rejects(F&& f){bool rejected=false;try{f();}catch(const std::runtime_error&){rejected=true;}check(rejected);}
 int main(){
-    const auto dir=fs::temp_directory_path()/("aiverse-markup-runs-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto dir=fs::temp_directory_path()/("nemi-markup-runs-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     check(fs::create_directory(dir));
     struct Cleanup{fs::path dir;~Cleanup(){std::error_code ec;fs::remove_all(dir,ec);}}cleanup{dir};
     StudioMarkupAgentJournal store(dir);
@@ -113,7 +113,7 @@ int main(){
     check(StudioMarkupAgentJournal::decode(StudioMarkupAgentJournal::encode(reopened.load(third))).references.empty());
     rejects([&]{(void)StudioMarkupAgentJournal::parseVerdict("success");});
     using Fresh=StudioMarkupAgentJournal::FreshCapture;
-    const aiverse::markup::FrameKey key{5,17,640,480};
+    const nemi::markup::FrameKey key{5,17,640,480};
     const std::string fresh(64,'f'),fifth(32,'5');
     check(StudioMarkupAgentJournal::parseFrameStamp(StudioMarkupAgentJournal::frameStamp(key))==key);
     for(const std::string bad:{"0:1:640:480","1:0:640:480","1:1:0:480","1:1:640:16385","01:1:640:480","1:1:640:480:1","1:1:640","1:1:4294967296:480","1:1:640:-1","1:1:640:480x"})

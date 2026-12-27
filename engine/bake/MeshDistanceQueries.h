@@ -12,7 +12,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::bake {
+namespace nemi::bake {
 struct MeshDistanceQueryStats {
     uint64_t nodeVisits=0,distanceTests=0,rayTests=0,solidAngleTests=0;
     uint64_t rayRetries=0,exactFallbacks=0;
@@ -223,4 +223,4 @@ public:
     }
 };
 } // distance_detail
-} // aiverse::bake
+} // nemi::bake

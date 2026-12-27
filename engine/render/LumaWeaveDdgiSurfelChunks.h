@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiSurfelProducer.h"
 #include <map>
 #include <memory>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class DdgiSurfelChunks {
  struct Entry {
   std::shared_ptr<const StaticShadowGeometry> source;

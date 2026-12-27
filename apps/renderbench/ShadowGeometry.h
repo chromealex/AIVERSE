@@ -4,7 +4,7 @@
 #include <string>
 #include <span>
 #include <stdexcept>
-namespace aiverse::bench {
+namespace nemi::bench {
 inline void appendShadowGeometry(render::StaticShadowGeometry& out,const render::Model& model,
                                  const render::mat4& transform={}) {
     auto next=render::giModelGeometry(model,transform);

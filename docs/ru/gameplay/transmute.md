@@ -18,10 +18,10 @@
 Подключите engine/game/TransmuteMap.h и engine/mechanics/EcsTransmuteHost.h. В примере источник и цель находятся под индексами 2 и 3 на карте. После передачи их массы составят 6 и 4 кг. До возврата обе массы заблокированы, упругость остаётся доступной. Номер операции начинается с 1 и возрастает после каждого успеха у того же источника и свойства. Для досрочной отмены отправьте BodyAction::Cancel с исходной парой и номером, нулевым количеством и сроком. Удаление участника не переносит его состояние на новую сущность.
 
 ```cpp
-using namespace aiverse;
-namespace tx = aiverse::lib::mechanics::transmute;
-const auto& live = aiverse::game::mapPlaced(sim.world());
-sim.submit(tx::bodyCommand(aiverse::game::kCmdTransmute, 1, tx::BodyField::Mass,
+using namespace nemi;
+namespace tx = nemi::lib::mechanics::transmute;
+const auto& live = nemi::game::mapPlaced(sim.world());
+sim.submit(tx::bodyCommand(nemi::game::kCmdTransmute, 1, tx::BodyField::Mass,
     tx::BodyAction::Transfer, {live.at(2), live.at(3), 3_fx, 1}, 2));
 ```
 

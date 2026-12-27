@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveSdfIndexConfig {
     int32_t cellCm=4096;
     uint32_t maxCellsPerInfluence=256;
@@ -143,4 +143,4 @@ inline CaveMesh generateCaveIndexedSnapshotMesh(
     return generateCaveMeshSampled(index.snapshot().settings,key,
         resolution,spacingCm,[&index](PointCm p){return index.field(p);});
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

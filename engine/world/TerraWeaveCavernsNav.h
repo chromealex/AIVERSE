@@ -5,7 +5,7 @@
 #include "engine/world/TerraWeaveCavernsEntrances.h"
 #include "engine/world/TerraWeaveNavMeshBridge.h"
 #include <span>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // Build immutable snapshot callback BEFORE constructing EarthworksNavSource.
 // Preserve any other authored / NEREID blockers by combining with their
 // existing callback in the host. Entrances must remain alive and unchanged
@@ -36,4 +36,4 @@ inline bool refreshCavernsSurfaceNav(nav::Mesh& mesh,
         edits.push_back({d.minX,d.minZ,d.maxX,d.maxZ});
     return terraweave::refreshEarthworksNav(mesh,source,edits,error);
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

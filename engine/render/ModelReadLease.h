@@ -14,7 +14,7 @@
 #include <thread>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct Model;
 class ModelResourceCache;
@@ -126,4 +126,4 @@ private:
     std::shared_ptr<ModelReadLeaseState> state_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -1,4 +1,4 @@
-// AIVERSE XR stage X2: OpenXR binding table checks (always) and a live run against an OpenXR runtime with
+// Nemi XR stage X2: OpenXR binding table checks (always) and a live run against an OpenXR runtime with
 // XR_MND_headless (Monado on Linux CI/containers). Without such a runtime the live part exits 77 (CTest SKIP).
 #include "engine/xr/OpenXrInput.h"
 
@@ -14,8 +14,8 @@
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #endif
 
-namespace ax = aiverse::xr;
-namespace ei = aiverse::lib::gameplay::enhanced;
+namespace ax = nemi::xr;
+namespace ei = nemi::lib::gameplay::enhanced;
 #define CHECK(x) do { if (!(x)) { std::cerr << "OpenXR input failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 
 static bool endsWith(std::string_view s, std::string_view tail) { return s.size() >= tail.size() && s.substr(s.size() - tail.size()) == tail; }
@@ -70,8 +70,8 @@ static int liveRun() {
     std::vector<const char*> names{"XR_MND_headless"};
     for (const auto& e : enabled) names.push_back(e.c_str());
     XrInstanceCreateInfo ci{XR_TYPE_INSTANCE_CREATE_INFO};
-    std::strcpy(ci.applicationInfo.applicationName, "aiverse_openxr_input_tests");
-    std::strcpy(ci.applicationInfo.engineName, "AIVERSE");
+    std::strcpy(ci.applicationInfo.applicationName, "nemi_openxr_input_tests");
+    std::strcpy(ci.applicationInfo.engineName, "Nemi");
     ci.applicationInfo.apiVersion = XR_MAKE_VERSION(1, 0, 0);
     ci.enabledExtensionCount = uint32_t(names.size());
     ci.enabledExtensionNames = names.data();

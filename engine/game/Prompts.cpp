@@ -3,7 +3,7 @@
 #include <algorithm>
 #include "Systems.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 PromptStore* promptStore(Simulation& sim) { return sim.world().resource<PromptStore>(); }
 
@@ -99,4 +99,4 @@ void ioPrompts(Simulation& sim, Archive& a) {
     for (auto& k : st->picks) a(k.tick, k.player, k.id, k.option);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

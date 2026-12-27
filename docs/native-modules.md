@@ -56,7 +56,7 @@ For a local controller register `makeAIController<State, update, archive>("kind"
 State must copy independently and accept a slot and seed. The two callbacks receive
 `(Simulation&, State&)` and `(Archive&, State&, uint8_t)`. The optional load function receives
 a null World for validation and the match World during setup. Read settings from that World on
-each decision. See [the controller test](../tests/libraries/bots/aiverse_tests.cpp).
+each decision. See [the controller test](../tests/libraries/bots/nemi_tests.cpp).
 
 For existing modules whose v1 data was entirely immutable configuration, see
 [ResourceGoal](../examples/genres/rts/idle/native/GameRules.cpp). `configured<Logic>()` reads the settings
@@ -79,16 +79,16 @@ the running configuration. Typed systems require a rebuild for code changes. Use
 3. Build the engine for the project:
 
 ```sh
-cmake -S /path/to/AIVERSE -B build/my-game -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_CONTENT_DIR=/path/to/project
-cmake --build build/my-game --target aiverse_client aiverse_headless
-build/my-game/aiverse_headless --project /path/to/project --seed 3
+cmake -S /path/to/Nemi -B build/my-game -DCMAKE_BUILD_TYPE=Release \
+  -DNEMI_CONTENT_DIR=/path/to/project
+cmake --build build/my-game --target nemi_client nemi_headless
+build/my-game/nemi_headless --project /path/to/project --seed 3
 ```
 
-`aiversebuild --target <target> --project /path/to/project` picks up `native/` too. When sources are exported, the C++
+`nemibuild --target <target> --project /path/to/project` picks up `native/` too. When sources are exported, the C++
 travels with the project even if the data is packed into `.rpak`: the sources sit in `native/` next to the root
 CMakeLists. C++ is not included in the resource pack. To develop several games you can build a shared set of modules with
-`-DAIVERSE_NATIVE_DIR=/path/to/modules`. An empty value restores picking `native/` from `AIVERSE_CONTENT_DIR`. For the HTML Studio build, use **Build → Project C++ modules** as described below.
+`-DNEMI_NATIVE_DIR=/path/to/modules`. An empty value restores picking `native/` from `NEMI_CONTENT_DIR`. For the HTML Studio build, use **Build → Project C++ modules** as described below.
 
 ### Choosing an Income factory
 
@@ -148,10 +148,10 @@ rules.json change, carried over by the agent.
 
 ### Hot reload on desktop Debug builds
 
-With `-DAIVERSE_NATIVE_HOT_RELOAD=ON` each module is also built as `<build>/livepatch-modules/<id>.<ext>`; a running
+With `-DNEMI_NATIVE_HOT_RELOAD=ON` each module is also built as `<build>/livepatch-modules/<id>.<ext>`; a running
 desktop Debug client swaps to a rebuilt version through the LivePatch Logic target `code:<id>` (docs/livepatch.md,
 Stage 35). State stays in NativeState; implement `adoptState` when a new version renames or adds state values.
-Generated modules already contain the `AIVERSE_NATIVE_MODULE_EXPORT` entry. iOS, Android and Web never load code:
+Generated modules already contain the `NEMI_NATIVE_MODULE_EXPORT` entry. iOS, Android and Web never load code:
 they use the next build or the Stage 36 hot relaunch, or the module's Lua twin below.
 
 ### Lua twins (LivePatch, Debug builds)
@@ -163,7 +163,7 @@ fields, inspection and presentation stay C++. Keep the twin equal to the C++: th
 and compares `Simulation::stateChecksum()` every tick (example and harness: `tests/livepatch/lua_twin.cpp`,
 `tests/livepatch/twins/pulse.twin.lua`). A logic edit changes both files in the same project patch. Contract, hook
 signatures and the state proxy `s`: `engine/game/NativeLua.h` and docs/livepatch.md Stage 39. Check a whole project
-with `aiverse_headless --project DIR --lua-twin-parity` (both sides played by the same computer players; exit 0 when
+with `nemi_headless --project DIR --lua-twin-parity` (both sides played by the same computer players; exit 0 when
 equal on every tick). `tools/agent_bridge/native_module.py new` writes the twin next to each generated module;
 `examples/native/income/income.twin.lua` is the twin of the income example.
 
@@ -180,16 +180,16 @@ end
 
 On macOS, Windows and Linux, open **Build → Project C++ modules** in HTML Studio. The list shows each module required by the open project's rules and whether the running Studio contains it. Choose **Build Studio with project modules** to start a background build. Follow the output in the Build window. Choose **Show log file** to locate the active transcript in the engine's `logs/native-editor-*.log`.
 
-The build configures the engine with `-DAIVERSE_CONTENT_DIR=<project>` in
+The build configures the engine with `-DNEMI_CONTENT_DIR=<project>` in
 `<project>/Builds/.temp/editor-<platform>` and builds the Release targets
-`aiverse_studio`, `aiverse_headless` and `aiverse_client`. Each receives the project's
-native modules. Set `AIVERSE_NATIVE_BUILD_JOBS` to control compilation parallelism.
-On Linux the project editor is built at `apps/studio-native/AiverseStudio` inside the build directory.
+`nemi_studio`, `nemi_headless` and `nemi_client`. Each receives the project's
+native modules. Set `NEMI_NATIVE_BUILD_JOBS` to control compilation parallelism.
+On Linux the project editor is built at `apps/studio-native/NemiStudio` inside the build directory.
 
 When the build is ready, save any project changes and choose **Open project Studio** to open the same project in a new window. The button tooltip contains the executable or bundle path. To open the project
-on macOS, run `open -n "<path to AiverseStudioHTML5.app>" --args --project "<project directory>"`.
-On Windows, run `"<path to AiverseStudio.exe>" --project "<project directory>"`.
-The Mac project bundle uses the identifier `com.aiverse.studio.html5.project`.
+on macOS, run `open -n "<path to NemiStudioHTML5.app>" --args --project "<project directory>"`.
+On Windows, run `"<path to NemiStudio.exe>" --project "<project directory>"`.
+The Mac project bundle uses the identifier `software.nemi.studio.html5.project`.
 
 Over MCP, use `native_status` to inspect the required, compiled and missing modules
 and the project build paths. Start the build with `native_build` and poll `build_status`.
@@ -200,17 +200,17 @@ For a standalone MCP process, `native_build` with `{"wait": true}` waits for com
 `native/CMakeLists.txt`:
 
 ```cmake
-aiverse_native_module(ID income VERSION 1 ENTRY createIncomeModule SOURCES Income.cpp)
+nemi_native_module(ID income VERSION 1 ENTRY createIncomeModule SOURCES Income.cpp)
 ```
 
 ID is a unique identifier of lowercase Latin letters, digits and `_`, starting with a letter. VERSION is a positive
 uint32; change it when behaviour or the state schema changes. ENTRY is a unique factory in the global namespace:
 
 ```cpp
-std::unique_ptr<aiverse::game::NativeModule> createIncomeModule();
+std::unique_ptr<nemi::game::NativeModule> createIncomeModule();
 ```
 
-One CMakeLists can register several modules; SOURCES accepts several files. An object target `aiverse_native_<id>` is
+One CMakeLists can register several modules; SOURCES accepts several files. An object target `nemi_native_<id>` is
 created: you can add include directories and compile definitions to it. The registry is generated with direct references
 to the factories, so linker optimization will not remove the registration. Settings and sources must be self-contained
 inside `native/` so that the export works on another machine. Registration order does not affect execution order: that
@@ -218,30 +218,30 @@ is set by the array in rules.json. Modules that are compiled but not listed in r
 
 ### Engine libraries
 
-`native/CMakeLists.txt` is loaded at the end of the engine's configure (`aiverse_native_configure()` in the top-level
-CMakeLists): every engine target exists by then — `aiverse_net` (sockets, secure battle transport, `NetClient`),
-`aiverse_grpc` / `aiverse_protobuf`, `aiverse_plugins`, the meta libraries, `aiverse_net_server` / `aiverse_server` /
-`aiverse_battle_units` when the server is built, the executables (`aiverse_client`, `aiverse_headless`, ...) — and so is
-`aiverse_protobuf_generate()`. Two helpers attach them to a module:
+`native/CMakeLists.txt` is loaded at the end of the engine's configure (`nemi_native_configure()` in the top-level
+CMakeLists): every engine target exists by then — `nemi_net` (sockets, secure battle transport, `NetClient`),
+`nemi_grpc` / `nemi_protobuf`, `nemi_plugins`, the meta libraries, `nemi_net_server` / `nemi_server` /
+`nemi_battle_units` when the server is built, the executables (`nemi_client`, `nemi_headless`, ...) — and so is
+`nemi_protobuf_generate()`. Two helpers attach them to a module:
 
 ```cmake
-aiverse_native_module(ID online VERSION 1 ENTRY createOnline SOURCES Online.cpp Plugin.cpp)
-aiverse_native_use_grpc(ID online IMPORT_ROOT "${CMAKE_CURRENT_LIST_DIR}/proto" PROTOS api.proto auth.proto)  # messages + stubs
-aiverse_native_link(ID online LIBRARIES aiverse_net aiverse_plugins)
+nemi_native_module(ID online VERSION 1 ENTRY createOnline SOURCES Online.cpp Plugin.cpp)
+nemi_native_use_grpc(ID online IMPORT_ROOT "${CMAKE_CURRENT_LIST_DIR}/proto" PROTOS api.proto auth.proto)  # messages + stubs
+nemi_native_link(ID online LIBRARIES nemi_net nemi_plugins)
 ```
 
-`aiverse_native_link` gives the module's objects the libraries' include paths / definitions and links them into
-`AIVERSE::native_modules`. That target is project code above the engine: it carries the module objects, the generated
-`NativeRegistry.cpp` (one `aiverse::game::NativeRegistrar` with every module of the project) and every library the
-modules use (`aiverse_native_use_libraries`, `_mechanics`, `_bots`, `_session`, `_meta`, `_link`). At the end of
-configuration every executable that directly links a gameplay host (`aiverse_game`, `aiverse_game_view`,
-`aiverse_net_game`, `aiverse_authority`, `aiverse_editor_core`, `aiverse_hosted_client`) links `AIVERSE::native_modules`.
-Renderer/platform-only targets (`aiverse_runtime`, `aiverse_client_runtime`) are not gameplay hosts and do not
+`nemi_native_link` gives the module's objects the libraries' include paths / definitions and links them into
+`NEMI::native_modules`. That target is project code above the engine: it carries the module objects, the generated
+`NativeRegistry.cpp` (one `nemi::game::NativeRegistrar` with every module of the project) and every library the
+modules use (`nemi_native_use_libraries`, `_mechanics`, `_bots`, `_session`, `_meta`, `_link`). At the end of
+configuration every executable that directly links a gameplay host (`nemi_game`, `nemi_game_view`,
+`nemi_net_game`, `nemi_authority`, `nemi_editor_core`, `nemi_hosted_client`) links `NEMI::native_modules`.
+Renderer/platform-only targets (`nemi_runtime`, `nemi_client_runtime`) are not gameplay hosts and do not
 receive project module objects. Empty projects do not generate or attach a registry translation unit; engine targets
 never link library packages (docs/architecture-layers.md). A binary without modules gets an empty
-`compiledNativeModules()`. `aiverse_native_use_grpc` runs
-`aiverse_protobuf_generate(... GRPC)` on the module target (`NO_STUBS`: messages only; no `PROTOS`: only the link) and
-links `aiverse_grpc`. Developer tools and tests of the project can be plain `add_executable` targets in the same file.
+`compiledNativeModules()`. `nemi_native_use_grpc` runs
+`nemi_protobuf_generate(... GRPC)` on the module target (`NO_STUBS`: messages only; no `PROTOS`: only the link) and
+links `nemi_grpc`. Developer tools and tests of the project can be plain `add_executable` targets in the same file.
 
 ## API and execution order
 
@@ -257,7 +257,7 @@ links `aiverse_grpc`. Developer tools and tests of the project can be plain `add
   types; `None`: only its own state, `sim.rng()`); add the module's own components and resources:
 
   ```cpp
-  // In aiverse::game, with the project component FieldCrop in scope.
+  // In nemi::game, with the project component FieldCrop in scope.
   struct Harvest {
       static void setup(GameCore&, Simulation&, NativeState&, const Json&);
       static void tick(GameCore&, Simulation&, NativeState&);
@@ -269,7 +269,7 @@ links `aiverse_grpc`. Developer tools and tests of the project can be plain `add
   ```
 
   A module that declares nothing runs with `NativeOps::All` (every GameCore operation, the widest access).
-  `AIVERSE_ECS_ACCESS_DISCOVERY=<file>` plus `tools/ecs/declare_access.py <file> --system native.<id>` prints what a
+  `NEMI_ECS_ACCESS_DISCOVERY=<file>` plus `tools/ecs/declare_access.py <file> --system native.<id>` prints what a
   tick really touched; `Simulation::setAccessAudit(true)` reports writes outside the declaration (see
   `tests/lua_port_parity_test.cpp`).
 - `command(game, sim, state, cmd)` — when a command executes, before the tick systems.
@@ -281,11 +281,11 @@ shared world.
 ### Read committed Lua entity data
 
 Include `engine/game/Script.h`. In a system ordered after `scripts`, declare
-`.read<aiverse::game::ScriptData>()`. The query needs only a const world and an entity handle.
+`.read<nemi::game::ScriptData>()`. The query needs only a const world and an entity handle.
 
 ```cpp
-bool marked(const aiverse::World& world, aiverse::Entity e) {
-    return aiverse::game::hasScriptDataKey(world, e, "marked");
+bool marked(const nemi::World& world, nemi::Entity e) {
+    return nemi::game::hasScriptDataKey(world, e, "marked");
 }
 ```
 
@@ -296,11 +296,11 @@ table. Inside a Lua handler `game.has_data` also sees edits made since publicati
 ### Read a player seat
 
 Include `engine/sim/Simulation.h` and `engine/game/Script.h`. Declare
-`.readResource<aiverse::PlayerRoster>().read<aiverse::PlayerInfo>()`. Pass the original integer slot.
+`.readResource<nemi::PlayerRoster>().read<nemi::PlayerInfo>()`. Pass the original integer slot.
 
 ```cpp
-bool activeSeat(const aiverse::World& world, int64_t slot) {
-    const auto* info = aiverse::game::playerInfoAt(world, slot);
+bool activeSeat(const nemi::World& world, int64_t slot) {
+    const auto* info = nemi::game::playerInfoAt(world, slot);
     return info && info->alive;
 }
 ```
@@ -525,8 +525,8 @@ MyGame/
 ```
 
 ```cmake
-aiverse_native_module(ID quests VERSION 1 ENTRY createQuests SOURCES Quests.cpp)
-aiverse_native_module(ID factions VERSION 1 ENTRY createFactions SOURCES Factions.cpp)
+nemi_native_module(ID quests VERSION 1 ENTRY createQuests SOURCES Quests.cpp)
+nemi_native_module(ID factions VERSION 1 ENTRY createFactions SOURCES Factions.cpp)
 ```
 
 In the `rules.json` of that game:
@@ -540,10 +540,10 @@ In the `rules.json` of that game:
 
 Each factory returns its own `NativeModule` implementation. The config values are defined by the module itself; the
 example does not require a universal schema for quests or factions. Other projects do not compile these sources and do
-not run the modules. Different projects may use the same IDs: they belong to separate builds. `aiversebuild --project ...`
-resets a stored `AIVERSE_NATIVE_DIR` and picks the current game's `native/`. A shared library can be added explicitly
+not run the modules. Different projects may use the same IDs: they belong to separate builds. `nemibuild --project ...`
+resets a stored `NEMI_NATIVE_DIR` and picks the current game's `native/`. A shared library can be added explicitly
 through `add_subdirectory` in the project's CMakeLists. For a manual CMake build, when switching projects also reset the
-previous override with `-DAIVERSE_NATIVE_DIR=` or use a separate build folder. A finished executable cannot load another
+previous override with `-DNEMI_NATIVE_DIR=` or use a separate build folder. A finished executable cannot load another
 game's C++ without a rebuild; this applies to the editor too.
 
 ## Shared algorithm libraries from a project's native code
@@ -551,26 +551,26 @@ game's C++ without a rebuild; this applies to the editor too.
 C++20 packages are available to external games through a public target:
 
 ```cmake
-aiverse_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
-target_link_libraries(aiverse_native_my_game PRIVATE AIVERSE::libraries)
+nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
+target_link_libraries(nemi_native_my_game PRIVATE NEMI::libraries)
 ```
 
-Use `#include "engine/core/Graphs.h"` (and other headers from `libraries/include/aiverselib`). Do not copy algorithms and do
+Use `#include "engine/core/Graphs.h"` (and other headers from `libraries/include/nemilib`). Do not copy algorithms and do
 not edit the engine CMake for a specific game: the target is already declared before the native project is loaded.
-`aiversebuild` carries the libraries into source exports. Full example: `examples/native/libraries`; API and limits:
+`nemibuild` carries the libraries into source exports. Full example: `examples/native/libraries`; API and limits:
 [libraries.md](libraries.md). Library containers are not saved automatically: persistent state lives in NativeState, and
 temporary structures are rebuilt locally.
 
 ## Meta library from native code
 
-For a shop, offers, rewards, quests, leaderboards and chats, use `aiverse::meta`. After `aiverse_native_module(...)` call
-`aiverse_native_use_meta(aiverse_native_<id> CLIENT)` for client requests, or pass the selected server kit target instead
+For a shop, offers, rewards, quests, leaderboards and chats, use `nemi::meta`. After `nemi_native_module(...)` call
+`nemi_native_use_meta(nemi_native_<id> CLIENT)` for client requests, or pass the selected server kit target instead
 of CLIENT: the helper links the object target and the final library, so dependencies
 are not lost. Meta services live outside the simulation tick; being available from native code does not allow feeding
 non-deterministic data into a match. Full contract and an external example: [meta-game.md](meta-game.md),
 `examples/meta/`. The needed definitions can be generated without changing the engine.
 
-`NativeModule` modules are deterministic mechanics, not a network/UI lifecycle. For a meta client in AiverseGame use the
+`NativeModule` modules are deterministic mechanics, not a network/UI lifecycle. For a meta client in NemiGame use the
 project's `plugins::NativePlugin` (`engine/platform/Plugins.h`, [plugins.md](plugins.md)) or the project's existing UI host;
 Client::pump is called outside the sim. Linking through CMake alone does not install any UI. Calling the helper without a
 side keeps the old behaviour and links every meta policy.
@@ -584,11 +584,11 @@ engine gives it (all covered by `tests/remote_tests.cpp` with a synthetic backen
 
 | Need | Engine piece |
 |---|---|
-| MessagePack, base64 / hex / SHA-256 / HMAC-SHA256 | `engine/meta/MsgPack.h`, `engine/meta/Encoding.h`; target `AIVERSE::meta_codec` |
-| HTTPS from the client (libcurl / NSURLSession / HttpURLConnection / WinHTTP / fetch) | `pack::httpRequest(HttpCall, done)` in `engine/pack/http/HttpRequest.h` (target `aiverse_pack`); `done` runs on a worker thread natively, on the main loop on the web |
-| Plain HTTP inside a cluster and in tests (no TLS, no threads, native only) | `net::HttpServer`, `net::HttpClient`, `net::parseUrl` in `engine/net/PlainHttp.h` (target `aiverse_net`) |
+| MessagePack, base64 / hex / SHA-256 / HMAC-SHA256 | `engine/meta/MsgPack.h`, `engine/meta/Encoding.h`; target `NEMI::meta_codec` |
+| HTTPS from the client (libcurl / NSURLSession / HttpURLConnection / WinHTTP / fetch) | `pack::httpRequest(HttpCall, done)` in `engine/pack/http/HttpRequest.h` (target `nemi_pack`); `done` runs on a worker thread natively, on the main loop on the web |
+| Plain HTTP inside a cluster and in tests (no TLS, no threads, native only) | `net::HttpServer`, `net::HttpClient`, `net::parseUrl` in `engine/net/PlainHttp.h` (target `nemi_net`) |
 | TCP / UDP / WebSocket | `engine/net/Socket.h`, `Udp.h`, `WebSocket.h` |
-| `meta::Backend` for the meta screens | `engine/meta/Client.h` (`aiverse_native_use_meta(... CLIENT)`, section above) |
+| `meta::Backend` for the meta screens | `engine/meta/Client.h` (`nemi_native_use_meta(... CLIENT)`, section above) |
 | Host a match the backend's matchmaker formed | `net::Server::reserve(Reservation)`; players join the queue `"ticket:<ticket>"`; `ServerConfig::ticketCheck` turns a ticket into `TicketInfo {externalId, userId, spectator, name}` |
 | Spectators of such a match | a ticket with `spectator = true`: joins before or after the start, never takes a seat |
 | Start / result reports, statistics | `ServerConfig::onExternalMatchStarted(id)`, `onExternalMatchEnd(ExternalMatchEnd)`: winner, end tick and hash, seats, replay file, and the confirmed input (`gameId`, `mapFile`, `seed`, `tickRate`, `inputDelay`, `commands`) so the host can re-simulate the match and observe anything it wants to report |
@@ -600,36 +600,36 @@ engine gives it (all covered by `tests/remote_tests.cpp` with a synthetic backen
 ```cpp
 #include "engine/net/server/ServerExtension.h"
 
-class MyBackend final : public aiverse::net::ServerExtension {
+class MyBackend final : public nemi::net::ServerExtension {
 public:
-    void configure(const aiverse::Json& config, aiverse::net::ServerConfig& sc) override {
+    void configure(const nemi::Json& config, nemi::net::ServerConfig& sc) override {
         // before the Server exists: sc.ticketCheck, sc.onExternalMatchStarted, sc.onExternalMatchEnd...
         // throw std::runtime_error("readable message") to refuse to start
     }
-    bool start(aiverse::net::Server& server, std::string* error) override { server_ = &server; return true; }   // listening
+    bool start(nemi::net::Server& server, std::string* error) override { server_ = &server; return true; }   // listening
     void update(uint64_t nowMs) override {}   // after every Server::update, on the server thread
 private:
-    aiverse::net::Server* server_ = nullptr;
+    nemi::net::Server* server_ = nullptr;
 };
-AIVERSE_SERVER_EXTENSION("my-backend", MyBackend);
+NEMI_SERVER_EXTENSION("my-backend", MyBackend);
 ```
 
-`aiverse_server --extension my-backend=config.json` (repeatable; the file is optional, `config` is then
+`nemi_server --extension my-backend=config.json` (repeatable; the file is optional, `config` is then
 null). An unknown name stops the server and lists the extensions in the build. The registration is a
 static object, so compile the file into the executable itself, not into a static library the linker may
 drop:
 
 ```cmake
 # native/CMakeLists.txt (configured after the engine's targets, § Engine libraries)
-if(TARGET aiverse_server)
-    target_sources(aiverse_server PRIVATE ${CMAKE_CURRENT_LIST_DIR}/MyServerExtension.cpp)
-    target_link_libraries(aiverse_server PRIVATE my_backend_core)
+if(TARGET nemi_server)
+    target_sources(nemi_server PRIVATE ${CMAKE_CURRENT_LIST_DIR}/MyServerExtension.cpp)
+    target_link_libraries(nemi_server PRIVATE my_backend_core)
 endif()
 ```
 
 ### Client side: a native plugin, Lua on top
 
-Register a `plugins::NativePlugin` (`AIVERSE_PLUGIN("mybackend", MyPlugin)`, [plugins.md](plugins.md)) in a
+Register a `plugins::NativePlugin` (`NEMI_PLUGIN("mybackend", MyPlugin)`, [plugins.md](plugins.md)) in a
 source added to the client targets the same way. Lua reaches it with
 `plugins.call("mybackend", method, args, function(ok, data) end)`; `update()` runs every frame (pump the
 HTTP client there); the plugin talks back with `plugins::emit("mybackend", event, json)`, which UI scripts
@@ -670,8 +670,8 @@ Include `engine/game/GameQueries.h` and `engine/sim/Simulation.h`. Use a configu
 The roster and economy components are authoritative. Reacquire borrowed definitions after restore.
 
 ```cpp
-bool enemies(const aiverse::World& world, uint8_t a, uint8_t b) {
-    return aiverse::game::hostileSides(world, a, b);
+bool enemies(const nemi::World& world, uint8_t a, uint8_t b) {
+    return nemi::game::hostileSides(world, a, b);
 }
 ```
 

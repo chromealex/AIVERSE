@@ -1,14 +1,14 @@
 #include "FurBuild.h"
-#include <aiverselib/modeling/Generators.h>
-#include <aiverselib/modeling/Inspector.h>
-#include <aiverselib/modeling/Joints.h>
+#include <nemilib/modeling/Generators.h>
+#include <nemilib/modeling/Inspector.h>
+#include <nemilib/modeling/Joints.h>
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/Subsurface.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
 #include <map>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 void require(bool c, const std::string &s) {
     if (!c)
         throw std::runtime_error("modeling: " + s);
@@ -596,4 +596,4 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
     report.set("ok", Json::fromBool(true));
     return {std::move(m), report};
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

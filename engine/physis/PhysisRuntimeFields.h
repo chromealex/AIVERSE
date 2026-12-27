@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct RuntimeFieldBinding {
     std::string id;
@@ -116,4 +116,4 @@ inline void reconcileTrackedRuntimeFields(
     world = std::move(staged);
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

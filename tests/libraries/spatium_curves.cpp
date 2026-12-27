@@ -5,7 +5,7 @@
 #include <random>
 #include <vector>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM curves failure: "<<what<<"\n";std::exit(1);}}
 template<std::size_t N>
 static void exhaustive(unsigned bits){

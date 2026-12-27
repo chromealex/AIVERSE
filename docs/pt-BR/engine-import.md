@@ -2,25 +2,25 @@
 
 ## CLI e dados intermediários
 
-Python 3.8+; nenhum pacote Python é necessário. O lançador executável é `tools/importers/port/aiverse_port` (ou a forma
+Python 3.8+; nenhum pacote Python é necessário. O lançador executável é `tools/importers/port/nemi_port` (ou a forma
 explícita com Python abaixo):
 
 ```sh
-python3 tools/importers/port/aiverse_port.py scan /path/to/UnityProject
-python3 tools/importers/port/aiverse_port.py extract /path/to/UnityProject --out /tmp/port.json
-python3 tools/importers/port/aiverse_port.py emit /tmp/port.json --out /path/to/Imported
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
-python3 tools/importers/port/aiverse_port.py report /path/to/Imported
-python3 tools/importers/port/aiverse_port.py item /path/to/Imported --id ITEM_ID
-python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
+python3 tools/importers/port/nemi_port.py scan /path/to/UnityProject
+python3 tools/importers/port/nemi_port.py extract /path/to/UnityProject --out /tmp/port.json
+python3 tools/importers/port/nemi_port.py emit /tmp/port.json --out /path/to/Imported
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
+python3 tools/importers/port/nemi_port.py report /path/to/Imported
+python3 tools/importers/port/nemi_port.py item /path/to/Imported --id ITEM_ID
+python3 tools/importers/port/nemi_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
 ```
 
 Cada comando imprime JSON; em caso de falha, sai com status 2. `scan` não escreve nada. As pastas de entrada e saída não podem
 se sobrepor. Não rode importações simultâneas para o mesmo destino. `extract` registra caminhos de origem, componentes
 serializados completos, campos, código-fonte dos scripts e seu uso. `emit` escreve um manifesto do jogo, regras, mapas,
-`.aiverse`, assets copiados, opcionalmente sprites/tiles/áudio/efeitos, `port.json` e relatórios JSON/Markdown. `sourceRoot`
+`.nemi`, assets copiados, opcionalmente sprites/tiles/áudio/efeitos, `port.json` e relatórios JSON/Markdown. `sourceRoot`
 ainda precisa existir ao escrever os assets copiados. O `.rpakignore` gerado exclui dos pacotes de execução o índice
-intermediário de scripts e os relatórios. O manifesto marca o conteúdo importado com `external: true`, e o aiversebuild
+intermediário de scripts e os relatórios. O manifesto marca o conteúdo importado com `external: true`, e o nemibuild
 propaga isso para os pacotes de recursos.
 
 `--scale` é células por metro; `--mode auto|2d|3d` escolhe o plano da cena e a câmera. Unity 3D inverte o Z; Unity 2D projeta
@@ -58,7 +58,7 @@ Operações registradas (as configurações de importação também podem ficar 
 - `port_item {path?,id}`: item de origem, componentes, scripts vinculados e tipos gerados.
 - `port_resolve {path?,id,how,reason}`: anotar trabalho verificado (`rules`, `lua`, `native`, `dropped`).
 
-A importação via MCP é síncrona, como o importador VFX existente; projetos grandes podem demorar. `AIVERSE_PYTHON` escolhe o
+A importação via MCP é síncrona, como o importador VFX existente; projetos grandes podem demorar. `NEMI_PYTHON` escolhe o
 interpretador. Metacaracteres do shell do Windows `%`, `!`, aspas e quebras de linha nos argumentos são rejeitados, não
 interpolados.
 
@@ -100,14 +100,14 @@ CC0 já existente, escrito à mão. Nenhum asset de jogo baixado foi commitado.
 - 34 testes existentes do importador VFX passam após a mudança do código comum.
 - 15 testes do importador de projetos cobrem a rejeição de serialização, sobrescritas de prefabs, unidades, edições
   protegidas, idempotência (inclusive a reescrita de `port.json`), invalidação ao mudar a origem, segurança de caminhos,
-  sprites/tiles e resolução pela CLI. Com `AIVERSE_PORT_HEADLESS`, os cinco projetos carregam na engine real e o projeto de
+  sprites/tiles e resolução pela CLI. Com `NEMI_PORT_HEADLESS`, os cinco projetos carregam na engine real e o projeto de
   combate do Unity termina com a vitória do jogador 1.
 - Suíte C++: 5857 verificações, uma falha de listener de localhost própria do sandbox; esse teste passou separadamente fora
   do sandbox de rede (27 verificações). Um teste adicional da ponte MCP passou (5 verificações).
 - Aviso de compilador preexistente, fora desta mudança: `fb` não usado em `engine/fx/FxEffect.cpp:1058`.
 
 Dois repositórios públicos de RTS foram baixados apenas em `/tmp` e importados; **cada mapa gerado foi carregado
-individualmente com `aiverse_headless --max-seconds 0`**, não só o primeiro/padrão:
+individualmente com `nemi_headless --max-seconds 0`**, não só o primeiro/padrão:
 
 | Origem | Revisão | Resultado | Relatório |
 |---|---|---|---|
@@ -127,11 +127,11 @@ republicar os pacotes do editor após integrar e verificar esta branch; esta bra
 
 Verificação final após o merge do master e a correção de compatibilidade:
 
-- Editor do macOS (Metal), aiversemcp, aiverse_headless e aiverse_tests recompilados com sucesso.
+- Editor do macOS (Metal), nemimcp, nemi_headless e nemi_tests recompilados com sucesso.
 - Suíte C++ completa fora do sandbox com sockets restritos: **5930 verificações, 0 falhas**.
 - CTest: os alvos existentes dos importadores VFX e de projetos passam (34 + 15 testes Python).
 - Ponte MCP específica: 5 verificações; utilitários de build do editor nativo: 42 verificações, todas passam.
-- A importação de ponta a ponta via `aiversemcp --no-editor` aceita `options` aninhadas, aplica scale=2 e trata um caminho de
+- A importação de ponta a ponta via `nemimcp --no-editor` aceita `options` aninhadas, aplica scale=2 e trata um caminho de
   saída com espaços e apóstrofo.
 - `skirmish --seed 3`: o azul vence aos 470 segundos de jogo; `mushrooms --seed 3`: o vermelho vence aos 92 segundos.
 <!-- internal:end -->

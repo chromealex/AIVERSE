@@ -15,7 +15,7 @@ python3 tools/libraries/native_codegen.py \
 Output must not already exist. For updates generate beside the old module and review the diff;
 never overwrite custom Module.cpp handlers. Output includes:
 
-- `CMakeLists.txt`: registered object module linked to `AIVERSE::gameplay_native`.
+- `CMakeLists.txt`: registered object module linked to `NEMI::gameplay_native`.
 - `State.h`: typed fields, checked load/store, initial values and transactional migrations.
 - `Commands.h`: typed action payloads, checked encode/decode and dispatch to the host handler.
 - `Module.cpp` registers the typed State resource through NativeSystem::encoded. The project supplies command behavior.
@@ -70,7 +70,7 @@ See [native module contracts](native-modules.md).
 | work-budget | `runtime/WorkBudget.h` | Sorted unique work IDs, round-robin bounded operation count, caller-owned cursor/progress. One callback must have bounded cost; it must not mutate the span/cursor. |
 | state-diff | `runtime/StateDiff.h` | First differing scalar/array entry in NativeState-compatible ordered containers, including missing fields. |
 
-Link `AIVERSE::libraries`. Store gameplay-relevant pool state, handles, work cursors and counters
+Link `NEMI::libraries`. Store gameplay-relevant pool state, handles, work cursors and counters
 through the engine's persistent state mechanisms; these classes do not automatically register
 serialization/hashing. Scratch-only data can be rebuilt. Hot reload and file watchers must not
 change simulation outcomes based on local wall time. Deterministic gameplay updates require
@@ -106,7 +106,7 @@ JSON comments and duplicate-key rejection reuse the existing gameplay tool's rea
 python3 tools/libraries/project_checks.py desync --input expected.json --other actual.json
 ```
 
-Use `runtime/NativeTrace.h` with `AIVERSE::gameplay_native` and `aiverse_engine` to export a tick and named NativeState pointers as a canonical JSON row. Collect rows into an array from matching ticks in both runs.
+Use `runtime/NativeTrace.h` with `NEMI::gameplay_native` and `nemi_engine` to export a tick and named NativeState pointers as a canonical JSON row. Collect rows into an array from matching ticks in both runs.
 
 Export matching canonical snapshots from both runs. The report identifies the first differing
 tick and JSON path (module and field), values, or mismatched coverage. Tick order must increase.
@@ -136,9 +136,9 @@ counts, tick, save verification, result and profile gold. Buttons start/pause/re
 
 ```sh
 python3 tools/libraries/showcase_project.py --output /absolute/showcase-content
-cmake -S . -B build/.temp/showcase -DAIVERSE_BUILD_LIBRARY_SHOWCASE=ON
-cmake --build build/.temp/showcase --target aiverse_library_showcase
-AIVERSE_CONTENT=/absolute/showcase-content build/.temp/showcase/aiverse_library_showcase \
+cmake -S . -B build/.temp/showcase -DNEMI_BUILD_LIBRARY_SHOWCASE=ON
+cmake --build build/.temp/showcase --target nemi_library_showcase
+NEMI_CONTENT=/absolute/showcase-content build/.temp/showcase/nemi_library_showcase \
   --auto --output /absolute/showcase-report
 ```
 
@@ -151,7 +151,7 @@ C++; no Lua document script is added. The screen is a demonstration and currentl
 A windowless acceptance mode uses the same simulation/reward/save code:
 
 ```sh
-build/.temp/showcase/aiverse_library_showcase --verify \
+build/.temp/showcase/nemi_library_showcase --verify \
   --project /absolute/showcase-content --output /absolute/showcase-verification
 ```
 

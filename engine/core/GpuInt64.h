@@ -8,7 +8,7 @@
 // Users: lib Noise.h twin (libraries/.../GpuNoise.h), map generator noise twin (engine/game/gen/GpuGenNoise.h).
 #pragma once
 
-namespace aiverse {
+namespace nemi {
 
 inline constexpr char kGpuInt64Functions[] = R"S(
 uvec2 L(int v){return uvec2(uint(v),v<0?0xffffffffu:0u);}
@@ -38,4 +38,4 @@ uvec2 lDiv(uvec2 a,uvec2 b){uvec2 q=uvec2(0u,0u),r=uvec2(0u,0u);xDivMod(a,b,q,r)
 uvec2 lMod(uvec2 a,uvec2 b){uvec2 q=uvec2(0u,0u),r=uvec2(0u,0u);xDivMod(a,b,q,r);return r;}
 )S";
 
-} // namespace aiverse
+} // namespace nemi

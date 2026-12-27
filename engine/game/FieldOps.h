@@ -29,9 +29,9 @@
 #include "../core/Fixed.h"
 #include "GameData.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; class Json; struct Command; }
+namespace nemi { class Simulation; class Hasher; class Archive; class Json; struct Command; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 struct Order;
@@ -97,4 +97,4 @@ int fieldOpsStockpile(Simulation& sim, Entity e);                         // cha
 uint32_t fieldOpsSelfDestructAt(Simulation& sim, Entity e);               // 0: not armed
 Real fieldOpsWind(Simulation& sim);
 
-} // namespace aiverse::game
+} // namespace nemi::game

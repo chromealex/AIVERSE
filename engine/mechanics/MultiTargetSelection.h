@@ -4,7 +4,7 @@
 #include "engine/spatial/BoundedRanking.h"
 #include <cstddef>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr size_t kMaxExtraWeaponTargets = 16;
 struct RankedWeaponTarget { Entity entity = kNullEntity; Real distance{}; };
 
@@ -24,6 +24,6 @@ public:
     const RankedWeaponTarget* end()const{return ranking_.end();}
     size_t size()const{return ranking_.size();}
 private:
-    aiverse::spatial::BoundedRanking<RankedWeaponTarget,kMaxExtraWeaponTargets> ranking_;
+    nemi::spatial::BoundedRanking<RankedWeaponTarget,kMaxExtraWeaponTargets> ranking_;
 };
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

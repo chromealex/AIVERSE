@@ -13,7 +13,7 @@
 
 ## Окна ImGui удалены в 5.0
 
-Редактор Dear ImGui (`aiverse_editor`, `apps/editor/*.cpp`, `apps/editor/windows/`) удалён в 5.0. Новые окна
+Редактор Dear ImGui (`nemi_editor`, `apps/editor/*.cpp`, `apps/editor/windows/`) удалён в 5.0. Новые окна
 редактора делайте панелями HTML Studio: создайте заготовку командой `python3 tools/studio/new_panel.py` и следуйте
 руководствам выше. Операции редактора для агентов добавляйте в `apps/editor/core/<Subsystem>Ops.cpp` (см.
 [покрытие MCP](../agents/mcp-coverage.md)). Прежние идентификаторы окон открывают соответствующие панели Studio;

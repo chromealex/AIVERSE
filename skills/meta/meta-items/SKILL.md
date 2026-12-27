@@ -1,6 +1,6 @@
 ---
 name: meta-items
-description: Add persistent item instances, collection, equipment slots, upgrades, merging and duplicate salvage with AIVERSE meta policies.
+description: Add persistent item instances, collection, equipment slots, upgrades, merging and duplicate salvage with Nemi meta policies.
 ---
 
 1. Read the items RPC/config sections in `docs/meta-service.md` and `engine/meta/Service.h`.
@@ -10,8 +10,8 @@ description: Add persistent item instances, collection, equipment slots, upgrade
 5. Let Service own the atomic instance+currency transaction and dedupe. UI previews never charge separately.
 6. Test insufficient balances, occupied/incompatible slots, repeated input IDs, cap failures, duplicate operations and reload. Use `tests/meta/service_tests.cpp` as a compiling example.
 
-Server library: `AIVERSE::meta_items`. Select `items` in
-`aiverse_add_meta_server(game_meta MODULES ...)`, include `game_meta.h`, and construct
+Server library: `NEMI::meta_items`. Select `items` in
+`nemi_add_meta_server(game_meta MODULES ...)`, include `game_meta.h`, and construct
 `Service(kits::game_meta(), config, state, commit, draw)`. Native OBJECT modules use
-`aiverse_native_use_meta(target game_meta)`. Client callers link only `AIVERSE::meta_client`;
+`nemi_native_use_meta(target game_meta)`. Client callers link only `NEMI::meta_client`;
 SQL and private definitions remain server-side. Dependencies: economy.

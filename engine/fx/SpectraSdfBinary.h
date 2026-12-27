@@ -9,7 +9,7 @@
 #include <string_view>
 #include <utility>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 using SdfResourceReader=std::function<bool(const std::string&,std::string&)>;
 inline bool validSdfResourcePath(std::string_view path){
     if(path.size()<16||path.size()>512||path.substr(0,8)!="content/"||

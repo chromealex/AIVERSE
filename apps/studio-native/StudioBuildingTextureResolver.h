@@ -8,7 +8,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 // Host-supplied texture importer reads a catalog entry through its existing
 // project content sandbox and produces a render::Image CPU representation.
@@ -35,4 +35,4 @@ studioBuildingTextureResolver(const StudioAssetCatalog& catalog,
     };
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

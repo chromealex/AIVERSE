@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 template <typename Handle>
 class PrismaGpuRetirementQueue {
@@ -61,4 +61,4 @@ private:
     std::vector<Pending> pending_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

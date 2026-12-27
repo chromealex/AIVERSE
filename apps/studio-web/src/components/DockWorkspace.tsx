@@ -9,7 +9,7 @@ import type { DockArea, DockLayout, DockPanel } from '../dockLayout';
 import './DockWorkspace.css';
 
 type UpdateDock = Dispatch<SetStateAction<DockLayout>>;
-const DRAG_MIME = 'application/x-aiverse-studio-panel';
+const DRAG_MIME = 'application/x-nemi-studio-panel';
 const AREA_NAMES: Record<DockArea, string> = {
   left: 'Left', center: 'Center', right: 'Right', bottom: 'Bottom'
 };

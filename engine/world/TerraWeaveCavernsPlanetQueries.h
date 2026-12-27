@@ -3,7 +3,7 @@
 #include "engine/world/TerraWeaveCavernsNavigationData.h"
 #include "engine/physis/PhysisGravity.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetGravitySample {
     Vec3 simulationAcceleration{};
     Vec3 chartAcceleration{};
@@ -97,4 +97,4 @@ private:
     CavePlanetFrame frame_;
     std::shared_ptr<const CaveSnapshotSpatialIndex> index_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

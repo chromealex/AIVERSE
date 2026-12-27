@@ -4,7 +4,7 @@
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
 
-namespace aiverse::lib::mechanics::polaris {
+namespace nemi::lib::mechanics::polaris {
 
 namespace detail {
 inline std::string source(bool metal, bool exact) {
@@ -62,4 +62,4 @@ public:
         return kernel_.encode(d, 0, {pairs, forces}, params.data(), sizeof params, count);
     }
 };
-} // namespace aiverse::lib::mechanics::polaris
+} // namespace nemi::lib::mechanics::polaris

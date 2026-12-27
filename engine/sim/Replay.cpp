@@ -4,7 +4,7 @@
 #include <fstream>
 #include <iterator>
 
-namespace aiverse {
+namespace nemi {
 
 std::string Replay::encode() const {
     ByteWriter w;
@@ -60,8 +60,8 @@ bool Replay::decode(const std::string& bytes, std::string* err) {
     return true;
 }
 
-#ifndef AIVERSE_ENGINE_VERSION
-#define AIVERSE_ENGINE_VERSION "dev"
+#ifndef NEMI_ENGINE_VERSION
+#define NEMI_ENGINE_VERSION "dev"
 #endif
 
 std::string Replay::currentBuildId() {
@@ -96,7 +96,7 @@ std::string Replay::currentBuildId() {
 #else
     const char* arch = "other";
 #endif
-    std::string id = std::string("aiverse-") + AIVERSE_ENGINE_VERSION + "|" + compiler + "|" + os + "-" + arch + "|" +
+    std::string id = std::string("nemi-") + NEMI_ENGINE_VERSION + "|" + compiler + "|" + os + "-" + arch + "|" +
                      numericModeName(kNumericMode);
     for (char& ch : id) if (ch == ' ') ch = '_';
     return id;
@@ -130,4 +130,4 @@ uint64_t hashGameData(const std::string& rulesPath, const std::string& mapPath) 
     return hashFileContents(files);
 }
 
-} // namespace aiverse
+} // namespace nemi

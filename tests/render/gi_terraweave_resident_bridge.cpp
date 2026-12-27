@@ -6,9 +6,9 @@
 #include <memory>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::world;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::world;
 
 static Vec3 metres(int x,int y,int z) {return {Real::fromInt(x),Real::fromInt(y),Real::fromInt(z)};}
 struct Dirty {Cell cell{};uint64_t sourceRevision=0;};
@@ -46,30 +46,30 @@ int main() {
                      {metres(16,1,32),metres(18,1,34),metres(16,1,34)}};
     // No dirty notification for this revision: nothing is published.
     auto r=bridge.syncPublishedPatch(resident,patch,scene,gpu);
-    AIVERSE_TEST_CHECK(!r.staged && !r.published && gpu.calls==0);
+    NEMI_TEST_CHECK(!r.staged && !r.published && gpu.calls==0);
     // A worker patch for another revision is never published.
     resident.dirty={{cell,1}};
     resident.rev=2;
     r=bridge.syncPublishedPatch(resident,patch,scene,gpu);
-    AIVERSE_TEST_CHECK(!r.staged && gpu.calls==0);
+    NEMI_TEST_CHECK(!r.staged && gpu.calls==0);
     resident.rev=1;
     gpu.reject=true;
     r=bridge.syncPublishedPatch(resident,patch,scene,gpu);
-    AIVERSE_TEST_CHECK(r.hasNotification && r.staged && !r.published && r.blocked);
-    AIVERSE_TEST_CHECK(!bridge.safeToBind());
+    NEMI_TEST_CHECK(r.hasNotification && r.staged && !r.published && r.blocked);
+    NEMI_TEST_CHECK(!bridge.safeToBind());
     RendererLike renderer;
     bridge.guardRenderer(renderer);
-    AIVERSE_TEST_CHECK(renderer.cleared==1);
+    NEMI_TEST_CHECK(renderer.cleared==1);
     // Retry after the notification was consumed elsewhere still publishes.
     resident.dirty.clear();
     gpu.reject=false;
     r=bridge.syncPublishedPatch(resident,patch,scene,gpu);
-    AIVERSE_TEST_CHECK(r.published && bridge.safeToBind() && bridge.committedCount()==1);
-    AIVERSE_TEST_CHECK(gpu.snapshot && gpu.snapshot->chunkCount()==1);
+    NEMI_TEST_CHECK(r.published && bridge.safeToBind() && bridge.committedCount()==1);
+    NEMI_TEST_CHECK(gpu.snapshot && gpu.snapshot->chunkCount()==1);
     r=bridge.syncPublishedPatch(resident,patch,scene,gpu);
-    AIVERSE_TEST_CHECK(r.alreadyCurrent);
+    NEMI_TEST_CHECK(r.alreadyCurrent);
     r=bridge.unloadPatch(cell.x,cell.z,scene,gpu);
-    AIVERSE_TEST_CHECK(r.published && bridge.committedCount()==0);
-    AIVERSE_TEST_CHECK(gpu.snapshot->chunkCount()==0);
+    NEMI_TEST_CHECK(r.published && bridge.committedCount()==0);
+    NEMI_TEST_CHECK(gpu.snapshot->chunkCount()==0);
     return 0;
 }

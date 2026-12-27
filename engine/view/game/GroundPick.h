@@ -5,7 +5,7 @@
 #include <algorithm>
 #include "engine/render/Math3D.h"
 
-namespace aiverse {
+namespace nemi {
 
 // plane: where the ray meets y = 0. heightAt(x, z): height of the drawn ground. Relief that never rises above y = 0
 // gives the plane point back.
@@ -33,4 +33,4 @@ inline render::float3 pickGround(const render::float3& origin, const render::flo
     return plane;
 }
 
-} // namespace aiverse
+} // namespace nemi

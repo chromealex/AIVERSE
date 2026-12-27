@@ -8,7 +8,7 @@ extern "C" {
 #include "lstate.h" // same vendored 5.4 VM as Script.cpp, for the free-slot guard
 }
 
-namespace aiverse::pulse {
+namespace nemi::pulse {
 
 inline bool luaSourceName(std::string_view path) noexcept {
     if (path.size() > 256 || !path.ends_with(".lua") || path.find_first_of("\\:") != path.npos) return false;
@@ -59,4 +59,4 @@ inline int uiEventCall(lua_State* state) {
     return lua_gettop(state);
 }
 
-} // namespace aiverse::pulse
+} // namespace nemi::pulse

@@ -5,7 +5,7 @@
 #include <functional>
 #include <optional>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // One wire command = one stamp operation. The owning GameModule reserves
 // its own command type. Split unsigned IDs/revisions into two uint32 words
 // so the signed int64 argument transport never narrows an identity.
@@ -68,4 +68,4 @@ inline std::optional<CaveAuthorityChange> applyPlanetCaveSimulationCommand(
     catch(const std::out_of_range&){return std::nullopt;}
     catch(const std::length_error&){return std::nullopt;}
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

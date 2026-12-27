@@ -7,7 +7,7 @@
 #include "engine/render/ModelHostRigidLod.h"
 #include <algorithm>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace detail {
 inline bool appendLumaModelDrawCastersImpl(const ModelDraw& d,bool modelLodEnabled,
         uint32_t visibilityMask,std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit,
@@ -148,4 +148,4 @@ bool captureLumaRigidModelDraws(Renderer3D& renderer,Submit&& submit,
         std::vector<GeometryClipmapLumaSceneCaster>& out,size_t limit){
     return captureLumaModelDraws(renderer,std::forward<Submit>(submit),out,limit,false);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

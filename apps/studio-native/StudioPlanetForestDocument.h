@@ -1,7 +1,7 @@
 // Compatibility names for the existing native Studio panel and snapshot code.
 #pragma once
 #include "apps/editor/core/PlanetForestDocument.h"
-namespace aiverse::studio {
+namespace nemi::studio {
 using editor::planetForestModuleConfig;
 using editor::studioPlanetForestDocument;
 using editor::validateStudioPlanetForest;

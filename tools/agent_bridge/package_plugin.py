@@ -16,20 +16,20 @@ def package(endpoint, output):
     manifest = {
         "$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
         "name":"aiverse-agent-bridge","version":"0.1.0",
-        "description":"Inspect paired AIVERSE Debug feedback and propose scoped LivePatch changes."
+        "description":"Inspect paired Nemi Debug feedback and propose scoped LivePatch changes."
     }
     config = {
         "$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
-        "mcpServers":{"aiverse":{"type":"streamable-http","url":endpoint,
+        "mcpServers":{"nemi":{"type":"streamable-http","url":endpoint,
             "extensions":{"com.openai":{"auth":{"type":"api_key","headerScheme":"bearer"}}}}}
     }
     for name,value in (("plugin.json",manifest),("mcp.json",config)):
         (root/name).write_text(json.dumps(value,indent=2)+"\n",encoding="utf-8")
-    skill = root/"skills"/"aiverse-feedback"
+    skill = root/"skills"/"nemi-feedback"
     skill.mkdir(parents=True)
     (skill/"SKILL.md").write_text("""---
-name: aiverse-feedback
-description: Inspect feedback from a paired AIVERSE development session and propose verified LivePatch corrections.
+name: nemi-feedback
+description: Inspect feedback from a paired Nemi development session and propose verified LivePatch corrections.
 ---
 
 Use bridge_session first and verify the build/project context. Retrieve markup_list_feedback,

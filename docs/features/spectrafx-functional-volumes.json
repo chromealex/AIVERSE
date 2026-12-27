@@ -99,7 +99,7 @@
     "engine/fx/SpectraFX.h",
     "examples/spectrafx/functional_fire.h",
     "tests/spectrafx_functional_volume_test.cpp",
-    "skills/visuals/aiverse-spectrafx/SKILL.md",
+    "skills/visuals/nemi-spectrafx/SKILL.md",
     "engine/fx/SpectraFunctionalSheet.h",
     "engine/fx/SpectraFunctionalLighting.h",
     "CMakeLists.txt",
@@ -176,7 +176,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-spectrafx"
+      "nemi-spectrafx"
     ],
     "mcp_tools": [],
     "studio_panels": [],

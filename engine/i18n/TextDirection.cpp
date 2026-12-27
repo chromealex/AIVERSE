@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace aiverse::i18n {
+namespace nemi::i18n {
 
 namespace {
 
@@ -283,4 +283,4 @@ std::string toVisual(std::string_view utf8, Direction base) {
     return encodeUtf8(visualOrder(shapeArabic(decodeUtf8(utf8)), base));
 }
 
-} // namespace aiverse::i18n
+} // namespace nemi::i18n

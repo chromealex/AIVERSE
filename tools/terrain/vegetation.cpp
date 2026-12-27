@@ -13,9 +13,9 @@
 #include <fstream>
 #include <iostream>
 namespace fs=std::filesystem;
-using aiverse::Json;
-using namespace aiverse::terraweave;
-using namespace aiverse::terrain_export;
+using nemi::Json;
+using namespace nemi::terraweave;
+using namespace nemi::terrain_export;
 
 static int photoOption(const std::string& value) {
     int result = 0;
@@ -57,7 +57,7 @@ int main(int argc,char** argv){try{
         if (std::string_view(argv[i]) == "--photo") return photoCommand(argc, argv);
     fs::path out,materials,groundFile,placementFile;int64_t placementSpacing=550;uint64_t seed=42;std::string catalogKind="conifers",season="summer";uint32_t variants=4;PlantEnvironment environment;environment.ageTicks=100;environment.matureTicks=100;
     for(int i=1;i<argc;++i){const std::string k=argv[i];if(i+1==argc)throw std::runtime_error("missing value");const std::string v=argv[++i];if(k=="--out")out=v;else if(k=="--materials")materials=v;else if(k=="--ground")groundFile=v;else if(k=="--placements")placementFile=v;else if(k=="--placement-spacing-cm")placementSpacing=std::stoll(v);else if(k=="--seed")seed=std::stoull(v);else if(k=="--catalog")catalogKind=v;else if(k=="--season")season=v;else if(k=="--variants"){const auto n=std::stoull(v);if(n<1||n>8)throw std::runtime_error("variants1..8");variants=uint32_t(n);}else if(k=="--age-ticks")environment.ageTicks=std::stoull(v);else if(k=="--mature-ticks")environment.matureTicks=std::stoull(v);else if(k=="--lifespan-ticks")environment.lifespanTicks=std::stoull(v);else throw std::runtime_error("unknown option: "+k);}
-    if(out.empty() || materials.empty())throw std::runtime_error("usage: aiverse_terraweave_vegetation --out NEW_DIR --materials VEGETATION_TEXTURES [--ground HEIGHT_GRID_JSON --seed N] or --photo IMAGE --out NEW_DIR [--height-cm N --threshold N]");
+    if(out.empty() || materials.empty())throw std::runtime_error("usage: nemi_terraweave_vegetation --out NEW_DIR --materials VEGETATION_TEXTURES [--ground HEIGHT_GRID_JSON --seed N] or --photo IMAGE --out NEW_DIR [--height-cm N --threshold N]");
     if(fs::exists(out))throw std::runtime_error("output exists; refusing overwrite");
     if((catalogKind!="conifers"&&catalogKind!="botanical")||(season!="summer"&&season!="winter")||variants<1||variants>8)throw std::runtime_error("catalog conifers|botanical; season summer|winter; variants1..8");
     (void)plantAppearance(environment);
@@ -103,7 +103,7 @@ int main(int argc,char** argv){try{
         const uint64_t instanceSeed=detail::mix64(seed^i);
         auto model=makeArborModel(p,instanceSeed,mesh);
         model->materials[0].baseColor={.68f,.62f,.53f,1};model->materials[0].roughness=1;
-        model->materials[1].baseColor={.65f,.80f,.62f,1};model->materials[1].roughness=1;model->materials[1].alpha=aiverse::render::AlphaMode::Mask;model->materials[1].alphaCutoff=.38f;
+        model->materials[1].baseColor={.65f,.80f,.62f,1};model->materials[1].roughness=1;model->materials[1].alpha=nemi::render::AlphaMode::Mask;model->materials[1].alphaCutoff=.38f;
         const std::string name="tree-"+std::to_string(i);save(out,name,*model,{bark,leaves});
         auto e=Json::object(),tri=Json::array();e.set("file",Json::string(name+".gltf"));e.set("kind",Json::string(kind));
         e.set("speciesId",Json::number(int64_t(p.speciesId)));e.set("seed",Json::string(std::to_string(instanceSeed)));e.set("season",Json::string(season));e.set("ageTicks",Json::number(int64_t(environment.ageTicks)));e.set("matureTicks",Json::number(int64_t(environment.matureTicks)));e.set("lifespanTicks",Json::number(int64_t(environment.lifespanTicks)));e.set("foliagePermille",Json::number(int64_t(mesh.leafCoveragePermille)));

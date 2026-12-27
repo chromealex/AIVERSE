@@ -1,8 +1,8 @@
 // SpectraFX showcase host: a static GeometryScene plus fx::ParticleSystem (the CPU particle
 // backend) playing JSON effects, advanced to a chosen moment and then frozen, so a frame can be
 // captured with the platform hook:
-//   AIVERSE_CONTENT=<dir>  AIVERSE_SCREENSHOT=out.ppm  AIVERSE_EXIT_AFTER_FRAMES=N
-//   FX_SCENE=scene.json         GeometryScene JSON relative to AIVERSE_CONTENT (optional)
+//   NEMI_CONTENT=<dir>  NEMI_SCREENSHOT=out.ppm  NEMI_EXIT_AFTER_FRAMES=N
+//   FX_SCENE=scene.json         GeometryScene JSON relative to NEMI_CONTENT (optional)
 //   FX_PLAY="name@x,y,z,scale,start[,dx,dy,dz];..."  effects from <content>/fx/<name>.json; start in
 //                               seconds; optional direction = the effect's Y axis
 //   FX_ADVANCE=1.2              simulated seconds before the frame is frozen
@@ -29,8 +29,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 const char* env(const char* k, const char* d) { const char* v = std::getenv(k); return v && *v ? v : d; }
@@ -204,9 +204,9 @@ struct Host {
 std::unique_ptr<Host> g;
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE SpectraFX showcase";
+    cfg.title = "Nemi SpectraFX showcase";
     cfg.width = std::atoi(env("FX_W", "1920"));
     cfg.height = std::atoi(env("FX_H", "1080"));
     cfg.highDpi = false;

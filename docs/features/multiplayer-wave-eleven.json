@@ -17,7 +17,7 @@
     "engine/net/server/Server.h",
     "engine/net/server/ServerHosted.cpp",
     "engine/net/server/ServerMatch.cpp",
-    "skills/network/aiverse-online-backend/SKILL.md",
+    "skills/network/nemi-online-backend/SKILL.md",
     "tests/ecs_cow_rollback_session_test.cpp",
     "tests/net_mobile/battle_tests.cpp",
     "tests/online/online_backend_test.py",
@@ -57,7 +57,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-online-backend describes recovery and fallback.",
+      "note": "nemi-online-backend describes recovery and fallback.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-eleven.md",
         "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
@@ -180,7 +180,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-online-backend"
+      "nemi-online-backend"
     ],
     "mcp_tools": [
       "online_server_config_get",

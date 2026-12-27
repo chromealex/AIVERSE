@@ -12,18 +12,18 @@ User supplied the first native macOS build error after Stage 45.2:
 
 ```
 engine/render/NereidWaterRenderer.h:6:10: fatal error:
-'aiverselib/water/NereidWaterSurfaceMesh.h' file not found
-  in engine/world/WorldScene.cpp.o, target aiverse_runtime
+'nemilib/water/NereidWaterSurfaceMesh.h' file not found
+  in engine/world/WorldScene.cpp.o, target nemi_runtime
 ```
 
 ## Root cause and fix
 
-The actual file is `libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h`. `NereidWaterRenderer.h` includes it using the public `<aiverselib/...>` package prefix. CMake's `aiverse_runtime` OBJECT target compiles `engine/world/WorldScene.cpp`, but previously linked only engine/model/postfx/etc. It did **not** consume the NEREID header-only interface library and its `libraries/include` usage requirement. Merely linking the final editor or client executable does not supply compiler includes while an OBJECT library compiles its own sources.
+The actual file is `libraries/include/nemilib/water/NereidWaterSurfaceMesh.h`. `NereidWaterRenderer.h` includes it using the public `<nemilib/...>` package prefix. CMake's `nemi_runtime` OBJECT target compiles `engine/world/WorldScene.cpp`, but previously linked only engine/model/postfx/etc. It did **not** consume the NEREID header-only interface library and its `libraries/include` usage requirement. Merely linking the final editor or client executable does not supply compiler includes while an OBJECT library compiles its own sources.
 
-`libraries/CMakeLists.txt` creates `AIVERSE::lib_nereid_water` from the catalog before `aiverse_runtime`; the generated target exports `libraries/include` and root include dirs and links `aiverse_engine`. Fixed `CMakeLists.txt` at `aiverse_runtime` definition:
+`libraries/CMakeLists.txt` creates `NEMI::lib_nereid_water` from the catalog before `nemi_runtime`; the generated target exports `libraries/include` and root include dirs and links `nemi_engine`. Fixed `CMakeLists.txt` at `nemi_runtime` definition:
 
 ```cmake
-target_link_libraries(aiverse_runtime PUBLIC AIVERSE::lib_nereid_water)
+target_link_libraries(nemi_runtime PUBLIC NEMI::lib_nereid_water)
 ```
 
 This is an ownership-safe target-level dependency, not a hard-coded include path in arbitrary C++ files. PUBLIC is intentional: the headers of `WorldScene` and NEREID are consumed from editor/client and other hosts, and an OBJECT target's public interface must carry the include usage requirement.
@@ -42,10 +42,10 @@ This is an ownership-safe target-level dependency, not a hard-coded include path
 ## Immediate next command on macOS
 
 ```sh
-cd ~/Projects/AIVERSE
+cd ~/Projects/Nemi
 git switch feature/nereid-water-core
 git pull --ff-only origin feature/nereid-water-core
-cmake -S . -B build/nereid-test -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=ON
+cmake -S . -B build/nereid-test -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=ON
 cmake --build build/nereid-test --parallel 4 2>&1 | tee build/nereid-test/logs/build-retry.log
 ```
 

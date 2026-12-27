@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 const Renderer3D::SharedMaterialEntry* StaticModelCaches::sharedMaterialState(
     const Model& model, const ModelDraw& draw,
@@ -168,13 +168,13 @@ void StaticModelCaches::clear() {
 
 void StaticModelCaches::beginScene() {
     static const bool enableCpuStaticCache = [] {
-        const char* value = std::getenv("AIVERSE_PERSISTENT_CPU_MODEL_CACHE");
+        const char* value = std::getenv("NEMI_PERSISTENT_CPU_MODEL_CACHE");
         return value && std::strcmp(value, "1") == 0;
     }();
     staticModelCacheEnabled_ = enableCpuStaticCache;
     staticModelCacheStats_ = {};
     static const bool enablePackets = [] {
-        const char* value = std::getenv("AIVERSE_PERSISTENT_CPU_PACKETS");
+        const char* value = std::getenv("NEMI_PERSISTENT_CPU_PACKETS");
         return value && std::strcmp(value, "1") == 0;
     }();
     staticRenderPacketsEnabled_ = enablePackets;
@@ -237,4 +237,4 @@ void StaticModelCaches::beginScene() {
     }
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

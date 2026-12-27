@@ -10,7 +10,7 @@
 #pragma once
 #include <string>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 // file: full path of the crash record (Telemetry storage folder + telemetry::kCrashFileName). session: id of this run,
 // written into the record so the crash links to the run's interval reports. Idempotent; returns false where crash
@@ -25,4 +25,4 @@ bool takePendingCrash(const std::string& file, std::string& text);
 // Writes a record exactly as the handler would and returns without crashing (tests).
 bool writeCrashRecordForTests(const std::string& file, const std::string& session, const char* type, const char* name, const char* message);
 
-}  // namespace aiverse::platform
+}  // namespace nemi::platform

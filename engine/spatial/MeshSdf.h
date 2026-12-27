@@ -4,7 +4,7 @@
 #include <map>
 #include <stdexcept>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Signed distance to a closed triangle mesh and dense SDF volumes (SPATIUM
 // stage 45). Distance: closest point over a FloatBoxHierarchy of triangles
@@ -174,4 +174,4 @@ struct SdfVolume {
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

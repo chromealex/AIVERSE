@@ -6,7 +6,7 @@
 #include <memory>
 #include <set>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CavePlanetExteriorCollision {
     using Key=CavePlanetSurfaceSlotKey;
     using Baseline=CavePlanetBaselineCollision;
@@ -181,4 +181,4 @@ private:
     CellSource cells_;OwnershipProof unowned_;size_t maxLeaves_;
     std::map<LeafId,Leaf> leaves_;bool recovery_=false;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

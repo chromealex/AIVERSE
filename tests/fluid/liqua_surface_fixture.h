@@ -2,7 +2,7 @@
 #include "engine/fluid/GpuLiquaSurface.h"
 #include <cstdio>
 
-namespace aiverse::fluid::test {
+namespace nemi::fluid::test {
 // Read back the actual vertex and index streams consumed by View, including
 // the unused slots. Exercise growth and then shrink on the same buffers.
 inline bool checkLiquaSurface(gfx::Device& d) {
@@ -55,4 +55,4 @@ inline bool checkLiquaSurface(gfx::Device& d) {
     }
     return true;
 }
-} // namespace aiverse::fluid::test
+} // namespace nemi::fluid::test

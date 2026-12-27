@@ -29,7 +29,7 @@
 #endif
 #endif
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 namespace {
@@ -87,8 +87,8 @@ std::string sysctlString(const char* name) {
 
 #if defined(__EMSCRIPTEN__)
 // clang-format off
-EM_JS(double, aiverse_vitals_device_memory_gib, (), { return (typeof navigator !== 'undefined' && navigator.deviceMemory) ? navigator.deviceMemory : 0; });
-EM_JS(double, aiverse_vitals_heap_bytes, (), { return (typeof HEAPU8 !== 'undefined' && HEAPU8) ? HEAPU8.length : 0; });
+EM_JS(double, nemi_vitals_device_memory_gib, (), { return (typeof navigator !== 'undefined' && navigator.deviceMemory) ? navigator.deviceMemory : 0; });
+EM_JS(double, nemi_vitals_heap_bytes, (), { return (typeof HEAPU8 !== 'undefined' && HEAPU8) ? HEAPU8.length : 0; });
 // clang-format on
 #endif
 
@@ -96,7 +96,7 @@ MemoryVitals memoryVitals() {
     MemoryVitals m;
 #if defined(__EMSCRIPTEN__)
     // the wasm heap is the process footprint the page controls; the browser reports no available memory
-    m.rssMiB = aiverse_vitals_heap_bytes() / (1024.0 * 1024.0);
+    m.rssMiB = nemi_vitals_heap_bytes() / (1024.0 * 1024.0);
 #elif defined(_WIN32)
     using GetInfo = BOOL(WINAPI*)(HANDLE, void*, DWORD);
     struct Counters { DWORD cb; DWORD faults; SIZE_T peakWs, ws, a, b, c, d, pagefile, peakPagefile; } pmc{};
@@ -163,7 +163,7 @@ DeviceDescription deviceDescription() {
     DeviceDescription d;
     d.cpuCores = int(std::thread::hardware_concurrency());
 #if defined(__EMSCRIPTEN__)
-    d.ramMiB = int64_t(aiverse_vitals_device_memory_gib() * 1024.0);
+    d.ramMiB = int64_t(nemi_vitals_device_memory_gib() * 1024.0);
 #elif defined(_WIN32)
     MEMORYSTATUSEX st{};
     st.dwLength = sizeof st;
@@ -202,4 +202,4 @@ DeviceDescription deviceDescription() {
     return d;
 }
 
-}  // namespace aiverse::platform
+}  // namespace nemi::platform

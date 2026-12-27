@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <unordered_set>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 constexpr std::size_t kMaxTargets = 4096;
 constexpr std::size_t kMaxVertices = 16'000'000;
@@ -190,4 +190,4 @@ bool SparseMorphLibrary::evaluateGather(std::span<const MorphVertex> base,
     return true;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

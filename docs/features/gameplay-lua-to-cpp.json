@@ -88,9 +88,9 @@
     "examples/genres/rts/tower-defense/native/GameRules.cpp",
     "examples/genres/rts/tower-defense/rules.json",
     "examples/genres/rts/tower-defense/scripts/game.lua",
-    "skills/ai/aiverse-bots-configure/SKILL.md",
-    "skills/core/aiverse-big-numbers/SKILL.md",
-    "skills/workflow/aiverse-lua-gameplay/SKILL.md",
+    "skills/ai/nemi-bots-configure/SKILL.md",
+    "skills/core/nemi-big-numbers/SKILL.md",
+    "skills/workflow/nemi-lua-gameplay/SKILL.md",
     "tests/agent_bridge/test_carry_over.py",
     "tests/editor/selection_targeting_mcp.py",
     "tests/lua_port/baseline.txt",
@@ -142,9 +142,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/workflow/aiverse-lua-gameplay rewritten to the rule and porting recipe; aiverse-bots-configure director section; catalog check passes.",
+      "note": "skills/workflow/nemi-lua-gameplay rewritten to the rule and porting recipe; nemi-bots-configure director section; catalog check passes.",
       "evidence": [
-        "skills/workflow/aiverse-lua-gameplay/SKILL.md"
+        "skills/workflow/nemi-lua-gameplay/SKILL.md"
       ]
     },
     "mcp": {
@@ -215,7 +215,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac shared API regression on c084059162 passed 25 CTests, the ECS checks, layer checks and compute catalog. Original coverage follows. E5.3 wave entities change the unit identifiers in the digest. The Lua source at 601497adf is the independent reference for the refreshed six rows. Earlier port checks. Mac: 33/33 outcomes equal to the Lua baseline, restore checks, native-command load error; aiverse_tests script (401 checks) and lua (221 checks) 0 failed; lua_lab/triggerlab checksums unchanged; ctest 4/4 (MCP fixtures, ecs_native_rts_integration_test); policy tests. E8 reran the deterministic Mac native parity executable on 11 projects and three seeds. All 33 current post-E1.1 C++ reference rows and fresh-world per-tick restores passed. Other suites above are historical. E4.4 and E4.5 focused Mac arm64 rerun at 59baff53cd covers typed controllers, v19/v20, 33 outcomes and eight cross-load pairs. Structured v4 and v8 module checks and the combined E4 focused rerun at fbe5d12ecd.",
+      "note": "Mac shared API regression on c084059162 passed 25 CTests, the ECS checks, layer checks and compute catalog. Original coverage follows. E5.3 wave entities change the unit identifiers in the digest. The Lua source at 601497adf is the independent reference for the refreshed six rows. Earlier port checks. Mac: 33/33 outcomes equal to the Lua baseline, restore checks, native-command load error; nemi_tests script (401 checks) and lua (221 checks) 0 failed; lua_lab/triggerlab checksums unchanged; ctest 4/4 (MCP fixtures, ecs_native_rts_integration_test); policy tests. E8 reran the deterministic Mac native parity executable on 11 projects and three seeds. All 33 current post-E1.1 C++ reference rows and fresh-world per-tick restores passed. Other suites above are historical. E4.4 and E4.5 focused Mac arm64 rerun at 59baff53cd covers typed controllers, v19/v20, 33 outcomes and eight cross-load pairs. Structured v4 and v8 module checks and the combined E4 focused rerun at fbe5d12ecd.",
       "evidence": [
         "docs/evidence/lua2cpp-mac-783cc5f72.json",
         "docs/evidence/ecs-e8-native-port-parity-mac.json",
@@ -258,7 +258,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lua-gameplay"
+      "nemi-lua-gameplay"
     ],
     "mcp_tools": [],
     "studio_panels": [],

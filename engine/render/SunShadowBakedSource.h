@@ -6,7 +6,7 @@
 #include "SunShadowSkinSource.h"
 #include <atomic>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct SunVsmBakedCatalog {
     const Model* owner=nullptr;
     uint64_t geometryRevision=0,generation=0;
@@ -194,4 +194,4 @@ inline bool sunVsmBakedMorphBounds(const Model& m,const BakedSample& sample,
     const float3 margin{e,e,e};
     out={base.lo-margin,base.hi+margin};return out.valid();
 }
-} // namespace aiverse::render
+} // namespace nemi::render

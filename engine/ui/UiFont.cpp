@@ -16,7 +16,7 @@
 #include "stb_truetype.h"
 #include "engine/i18n/TextDirection.h"
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 struct UiFontEngine::File {
     std::string data;
@@ -440,4 +440,4 @@ int UiFontEngine::GetVersion(Rml::FontFaceHandle handle) {
 void UiFontEngine::ReleaseFontResources() { faces_.clear(); }
 void UiFontEngine::Shutdown() { faces_.clear(); }
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

@@ -5,15 +5,15 @@
     const status = text => (window.Module && Module.setStatus ? Module.setStatus(text) : console.log(text));
     try {
         if (!crossOriginIsolated) {
-            if (!navigator.serviceWorker || sessionStorage.getItem("aiverse-isolation-retry"))
+            if (!navigator.serviceWorker || sessionStorage.getItem("nemi-isolation-retry"))
                 throw Error("This page needs cross-origin isolation (threads). Serve it over HTTPS with COOP and COEP headers, or allow the service worker.");
             await navigator.serviceWorker.register("isolation.js");
             await navigator.serviceWorker.ready;
-            sessionStorage.setItem("aiverse-isolation-retry", "1");
+            sessionStorage.setItem("nemi-isolation-retry", "1");
             location.reload();
             return;
         }
-        sessionStorage.removeItem("aiverse-isolation-retry");
+        sessionStorage.removeItem("nemi-isolation-retry");
         // Match the script and Emscripten fetch credentials. The browser
         // coalesces in-flight requests; no second JS heap copy of the wasm.
         // Do this only after isolation, never on a page about to reload.
@@ -28,7 +28,7 @@
         preload("index.js", "script");
         preload("index.wasm", "fetch");
         async function manifest() {
-            const embedded = document.getElementById("aiverse-startup");
+            const embedded = document.getElementById("nemi-startup");
             if (embedded) return JSON.parse(embedded.textContent);
             const response = await fetch("startup.json", {cache: "no-cache"});
             if (!response.ok) throw Error("Could not load startup.json.");

@@ -19,7 +19,7 @@
 #include <bit>
 #include <cstdint>
 
-namespace aiverse::render::nereidsea {
+namespace nemi::render::nereidsea {
 
 struct SeaModel {
     double radius=6371000;              // of the body, m; a plane is a body of 1e9 m (SeaModel::plane)
@@ -338,4 +338,4 @@ void mean(int band,out vec4 x,out vec4 y){ ivec2 p=ivec2(gl_FragCoord.xy), o=ive
     static constexpr const char* kLevelOne="void main(){ mean(uAt.x,a,b); }\n";
 };
 
-} // namespace aiverse::render::nereidsea
+} // namespace nemi::render::nereidsea

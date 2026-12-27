@@ -1,4 +1,4 @@
-// AIVERSE LENS — one-frame owned snapshot of finalized ModelDraw calls.
+// Nemi LENS — one-frame owned snapshot of finalized ModelDraw calls.
 // Record after a single animation/View update. Secondary cameras replay
 // models and attachments but NEVER advance animation or redispatch events.
 #pragma once
@@ -9,7 +9,7 @@
 #include <vector>
 #include <unordered_set>
 
-namespace aiverse::render {
+namespace nemi::render {
 class CameraModelSnapshot {
     struct Entry {
         ModelDraw draw;
@@ -250,4 +250,4 @@ public:
         });
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

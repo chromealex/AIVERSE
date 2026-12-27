@@ -2,7 +2,7 @@
 #include "DurableComponentTransaction.h"
 #include "UnifiedCheckpointSections.h"
 #include <set>
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedComponentSection {
 public:
     using Record=DurableComponentTransaction::Record;

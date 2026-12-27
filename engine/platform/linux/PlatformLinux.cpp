@@ -1,6 +1,6 @@
 // Linux: X11 window + EGL + OpenGL ES 3, or Vulkan on request (GraphicsSettings.h). Used for development and CI
 // (works under Xvfb with Mesa: llvmpipe for GL, lavapipe for Vulkan).
-// Debug hooks (env):  AIVERSE_SCREENSHOT=out.ppm  AIVERSE_EXIT_AFTER_FRAMES=N  -> capture frame N and exit.
+// Debug hooks (env):  NEMI_SCREENSHOT=out.ppm  NEMI_EXIT_AFTER_FRAMES=N  -> capture frame N and exit.
 #include "LinuxKey.h"
 #include "../PlatformCommon.h"
 #include "../../pulse/PlatformTiming.h"
@@ -8,7 +8,7 @@
 #include "GpuOffload.h"
 #include "../WindowPresence.h"
 #include "../../gfx/Gfx.h"
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
 #include "../../gfx/vulkan/Vulkan.h"
 #endif
 
@@ -16,7 +16,7 @@
 #include <GLES3/gl3.h>
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
-#if defined(AIVERSE_WITH_XCURSOR)
+#if defined(NEMI_WITH_XCURSOR)
 #include <X11/Xcursor/Xcursor.h>
 #endif
 #include <vector>
@@ -33,7 +33,7 @@
 #include <unistd.h>
 #include <vector>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 using detail::state;
 
 namespace {
@@ -119,7 +119,7 @@ static void applySizeHints(const AppConfig& c) {
 
 void resolveContentRoot() {
     auto& S = state();
-    if (const char* c = std::getenv("AIVERSE_CONTENT")) S.contentRoot = c;
+    if (const char* c = std::getenv("NEMI_CONTENT")) S.contentRoot = c;
     else {
         char exe[4096] = {};
         ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
@@ -134,12 +134,12 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     S.cfg = cfgIn; S.cb = std::move(cb);
     const AppConfig& cfg = S.cfg;   // configure (below) may change it
     resolveContentRoot();
-    if (const char* h = std::getenv("HOME")) S.userDir = std::string(h) + "/.local/share/aiverse";
-    // AIVERSE_TOUCH_EMULATE=1 (tests): the left button is a finger (TouchBegin / Move / End, no hover) on a touch device,
+    if (const char* h = std::getenv("HOME")) S.userDir = std::string(h) + "/.local/share/nemi";
+    // NEMI_TOUCH_EMULATE=1 (tests): the left button is a finger (TouchBegin / Move / End, no hover) on a touch device,
     // so the mobile input paths can be driven by XTEST on a desktop / Xvfb
     // With Ctrl held at the press, the left button is two fingers (pinch, as the iOS Simulator's Option key): finger 1
     // at the pointer, finger 2 mirrored around the window centre.
-    const char* touchEnv = std::getenv("AIVERSE_TOUCH_EMULATE");
+    const char* touchEnv = std::getenv("NEMI_TOUCH_EMULATE");
     const bool touchEmu = touchEnv && touchEnv[0] == '1';
     bool touchPinch = false;
     auto pinchTwin = [&](float x, float y, Event& t) { t.touchId = 2; t.x = S.winW - x; t.y = S.winH - y; };
@@ -158,7 +158,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     g_wmDelete = XInternAtom(g_dpy, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(g_dpy, g_win, &g_wmDelete, 1);
     applySizeHints(cfg);
-    // AIVERSE_NO_FOCUS / AIVERSE_BACKGROUND (WindowPresence.h): agent and test runs map the window without focus.
+    // NEMI_NO_FOCUS / NEMI_BACKGROUND (WindowPresence.h): agent and test runs map the window without focus.
     // EWMH _NET_WM_USER_TIME 0 asks the window manager not to focus it on map; background windows also refuse
     // keyboard focus (WM_HINTS input = False). Window modes are not applied: they would cover the screen.
     const WindowPresence presence = windowPresenceFromEnv();
@@ -186,7 +186,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
 
     const gfx::GpuPreference gpu = resolveGpuPreference(cfg);
     std::unique_ptr<gfx::Device> device;
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
     if (wantVulkan(cfg)) {   // GraphicsSettings.h; GL when the machine has no Vulkan
         gfx::VulkanWindow vw;
         vw.kind = gfx::VulkanWindow::Kind::Xlib;
@@ -207,9 +207,9 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
             std::fprintf(stderr, "[gfx] discrete GPU %s (%s=%s)\n", offload.address.c_str(), offload.variable.c_str(), offload.value.c_str());
         ed = eglGetDisplay(reinterpret_cast<EGLNativeDisplayType>(g_dpy));
         eglInitialize(ed, nullptr, nullptr);
-        // AIVERSE_GL=desktop: desktop GL 3.3 core through EGL (the GL33 backend used on Windows) - for Mesa
+        // NEMI_GL=desktop: desktop GL 3.3 core through EGL (the GL33 backend used on Windows) - for Mesa
         // builds without GLES (dev VMs, CI images); the default stays GLES3 like Android/web.
-        const char* glEnv = std::getenv("AIVERSE_GL");
+        const char* glEnv = std::getenv("NEMI_GL");
         const bool desktopGL = glEnv && std::strcmp(glEnv, "desktop") == 0;
         eglBindAPI(desktopGL ? EGL_OPENGL_API : EGL_OPENGL_ES_API);
         const EGLint attrs[] = {EGL_RENDERABLE_TYPE, desktopGL ? EGL_OPENGL_BIT : EGL_OPENGL_ES3_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
@@ -326,16 +326,16 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
                 if (!detail::writePPM(path, w, h, up.data())) std::fprintf(stderr, "screenshot: cannot write %s\n", path.c_str());
             });
         }
-        aiverse::pulse::timed(aiverse::pulse::Phase::Begin, [&] { device->beginFrame(S.fbW, S.fbH); });
+        nemi::pulse::timed(nemi::pulse::Phase::Begin, [&] { device->beginFrame(S.fbW, S.fbH); });
         if (S.cb.frame) S.cb.frame(*device, dt);
-        aiverse::pulse::timed(aiverse::pulse::Phase::End, [&] { device->endFrame(); });
+        nemi::pulse::timed(nemi::pulse::Phase::End, [&] { device->endFrame(); });
         if (S.cb.afterFrame) S.cb.afterFrame(*device);
         ++frameNo;
         if (capture.active() && frameNo >= capture.frames) {
             if (!capture.path.empty() && !vulkan) saveScreenshot(capture.path, S.fbW, S.fbH);
             S.quit = true;
         }
-        if (!vulkan) aiverse::pulse::timed(aiverse::pulse::Phase::Present, [&] { eglSwapBuffers(ed, surf); });
+        if (!vulkan) nemi::pulse::timed(nemi::pulse::Phase::Present, [&] { eglSwapBuffers(ed, surf); });
     }
     if (S.cb.shutdown) S.cb.shutdown();
     device.reset();
@@ -352,7 +352,7 @@ bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
     if (!pixels) { XUndefineCursor(g_dpy, g_win); return true; }
     if (w < 1 || h < 1 || w > 256 || h > 256 || x < 0 || y < 0 || x >= w || y >= h) return false;
     Cursor cursor = None;
-#if defined(AIVERSE_WITH_XCURSOR)
+#if defined(NEMI_WITH_XCURSOR)
     XcursorImage* image = XcursorImageCreate(w,h);
     if (!image) return false;
     image->xhot = x; image->yhot = y;
@@ -399,6 +399,6 @@ bool setPointerLock(bool enabled) {
     } else XUngrabPointer(g_dpy,CurrentTime);
     g_pointerLocked=enabled;return true;
 }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 
-int main(int argc, char** argv) { return aiverseMain(argc, argv); }
+int main(int argc, char** argv) { return nemiMain(argc, argv); }

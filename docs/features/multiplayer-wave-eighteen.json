@@ -14,7 +14,7 @@
     "engine/net/server/BattleControl.h",
     "engine/net/server/Server.h",
     "engine/net/server/ServerHosted.cpp",
-    "skills/network/aiverse-online-backend/SKILL.md",
+    "skills/network/nemi-online-backend/SKILL.md",
     "tests/online/online_backend_test.py",
     "tests/online_mcp.py",
     "tools/online/server.py",
@@ -53,7 +53,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Updated aiverse-online-backend deployment and failure tests.",
+      "note": "Updated nemi-online-backend deployment and failure tests.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-eighteen.md",
         "docs/evidence/multiplayer-wave-eighteen-58f92d11d9.json"
@@ -172,7 +172,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-online-backend"
+      "nemi-online-backend"
     ],
     "mcp_tools": [
       "online_rooms_get",

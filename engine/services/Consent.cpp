@@ -3,7 +3,7 @@
 #include "Privacy.h"
 #include "ServiceProvider.h"
 
-namespace aiverse::consent {
+namespace nemi::consent {
 namespace {
 namespace json = plugins::json;
 
@@ -77,4 +77,4 @@ const char* name(Status s) {
 
 void reset() { S() = State{}; }
 
-} // namespace aiverse::consent
+} // namespace nemi::consent

@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Exact 2D Delaunay triangulation and Voronoi cells (SPATIUM stage 45) of
 // integer points with |coordinate| <= kDelaunayCoordLimit. Bowyer-Watson
@@ -26,7 +26,7 @@ namespace aiverse::spatial {
 // Equal to the triangulation for points in general position; a repeated
 // point is represented by its first copy.
 // For float sites and approximate Voronoi on a grid see JumpFlood.h; the
-// aiverselib `delaunay` is the floating-point variant kept for its callers.
+// nemilib `delaunay` is the floating-point variant kept for its callers.
 inline constexpr int32_t kDelaunayCoordLimit=1<<20;
 inline constexpr int32_t kGpuDelaunayCoordLimit=1<<13;
 using DelaunayPoint=std::array<int32_t,2>;
@@ -227,4 +227,4 @@ inline std::vector<DelaunayTriangle> delaunayFanReference(std::span<const Delaun
     return out;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

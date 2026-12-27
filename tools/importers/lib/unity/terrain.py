@@ -2,7 +2,7 @@
 
 Reads the binary .asset through its type tree (serialized.py). Coordinates stay in Unity terrain
 space: heights[z * res + x] in 0..1 of size[1]; tree positions are 0..1 of the terrain size.
-If the asset cannot be decoded, the Unity editor exporter (unity_project/editor/AiverseTerrainExport.cs)
+If the asset cannot be decoded, the Unity editor exporter (unity_project/editor/NemiTerrainExport.cs)
 writes the same data as JSON + raw files, read by load_export().
 """
 import json
@@ -218,7 +218,7 @@ def load_export(json_path):
             raw = f.read()
         n = t.alpha_res * t.alpha_res
         t.alpha = [raw[i * n:(i + 1) * n] for i in range(len(t.layers))]
-    root = os.path.dirname(os.path.dirname(base))  # <project>/AiverseExport/terrain -> <project>
+    root = os.path.dirname(os.path.dirname(base))  # <project>/NemiExport/terrain -> <project>
 
     def absolute(p):
         return os.path.join(root, p) if p else None

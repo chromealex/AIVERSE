@@ -1,7 +1,7 @@
 #pragma once
 #include "SceneAssets.h"
 #include "engine/render/GiChunkedGeometry.h"
-namespace aiverse::bench {
+namespace nemi::bench {
 // One immutable geometry source shared by direct shadows and indirect transport.
 struct AnimatedLightingGeometry {
     render::GiChunkedGeometryBuilder builder;

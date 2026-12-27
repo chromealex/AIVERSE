@@ -18,7 +18,7 @@
     "engine/view/game/GameTerrainRender.h",
     "engine/view/game/GameTerrainShaders.h",
     "engine/world/TerrainControlMap.h",
-    "skills/world/aiverse-terrain/SKILL.md",
+    "skills/world/nemi-terrain/SKILL.md",
     "tests/render/TilePeriodMetric.h",
     "tests/render/stochastic_tile_frame.cpp",
     "tests/render/stochastic_tile_glsl_test.cpp",
@@ -35,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Mac (M3 Ultra, Metal) at 85a5a8c84a: all feature targets and consumers (aiverse_game_view, aiverse_editor_core, aiversemcp) built; stochastic_tile, terrain_control_map, stochastic_tile_frame and stochastic_tile_metal_compile pass.",
+      "note": "Mac (M3 Ultra, Metal) at 85a5a8c84a: all feature targets and consumers (nemi_game_view, nemi_editor_core, nemimcp) built; stochastic_tile, terrain_control_map, stochastic_tile_frame and stochastic_tile_metal_compile pass.",
       "evidence": [
         "docs/evidence/sediment-tiling-mac-stage1b.json"
       ]
@@ -56,14 +56,14 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/world/aiverse-terrain/SKILL.md documents when and how to enable stochastic tiling.",
+      "note": "skills/world/nemi-terrain/SKILL.md documents when and how to enable stochastic tiling.",
       "evidence": [
-        "skills/world/aiverse-terrain/SKILL.md"
+        "skills/world/nemi-terrain/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Built aiversemcp audit on the Mac: tools/list == mcp_registry; feature registration \"registered\", tools [terrain_layer_tiling], missing []. Live authoring through a project not exercised.",
+      "note": "Built nemimcp audit on the Mac: tools/list == mcp_registry; feature registration \"registered\", tools [terrain_layer_tiling], missing []. Live authoring through a project not exercised.",
       "evidence": [
         "apps/editor/core/TerrainDetailOps.cpp"
       ]
@@ -130,7 +130,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac ctest 4/4 (terrain_control_map, stochastic_tile, stochastic_tile_frame, stochastic_tile_metal_compile). stochastic_tile_glsl needs aiverse_glslang (Vulkan configurations only) and was not built on the Mac: GLSL compile is NOT verified.",
+      "note": "Mac ctest 4/4 (terrain_control_map, stochastic_tile, stochastic_tile_frame, stochastic_tile_metal_compile). stochastic_tile_glsl needs nemi_glslang (Vulkan configurations only) and was not built on the Mac: GLSL compile is NOT verified.",
       "evidence": [
         "docs/evidence/sediment-tiling-mac-stage1b.json"
       ]
@@ -161,7 +161,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terrain"
+      "nemi-terrain"
     ],
     "mcp_tools": [
       "terrain_layer_tiling"

@@ -8,7 +8,7 @@
 #include <cmath>
 #include <map>
 #include <set>
-namespace aiverse::voxelgame::view {
+namespace nemi::voxelgame::view {
 struct Look{
     float yaw=0,pitch=0; // turns, the same convention as the simulation input
     void motion(float dx,float dy,float sensitivity=0.0004f){

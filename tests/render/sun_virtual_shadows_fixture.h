@@ -9,8 +9,8 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::test {
-using namespace aiverse::gfx;
+namespace nemi::render::test {
+using namespace nemi::gfx;
 
 struct SunVirtualShadowsFixture {
     static constexpr int W = 320, H = 180;
@@ -180,7 +180,7 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
     }
 
     void compare(const Shot& s, const std::vector<uint8_t>& px) {
-        AIVERSE_TEST_CHECK(px.size() == size_t(W) * H * 4);
+        NEMI_TEST_CHECK(px.size() == size_t(W) * H * 4);
         const double t = std::tan(kFov / 2), pixel = 2 * t / H;
         std::vector<int> id(size_t(W) * H, -1); std::vector<Vec> hit(id.size()), nor(id.size()); std::vector<double> far(id.size());
         for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
@@ -224,9 +224,9 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         }
         std::printf("%-28s tested %5d dark %4d wrong %3d holes %d of %d\n", s.what, tested, dark, wrong, holes, seen);
         std::fflush(stdout);
-        AIVERSE_TEST_CHECK(tested > 2000 && dark > (small ? 5 : 40));
-        AIVERSE_TEST_CHECK(wrong <= tested * s.wrong);
-        AIVERSE_TEST_CHECK(holes <= seen * s.holes);
+        NEMI_TEST_CHECK(tested > 2000 && dark > (small ? 5 : 40));
+        NEMI_TEST_CHECK(wrong <= tested * s.wrong);
+        NEMI_TEST_CHECK(holes <= seen * s.holes);
         ++checked;
     }
 
@@ -247,7 +247,7 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         const Box* added = nullptr;
         switch (phase) {
         case 0:                                             // stand: every page comes in, then nothing is drawn
-            if (quiet > 12) { AIVERSE_TEST_CHECK(calls == lastCalls); shot = "stand"; wrong = .002; next(); if (small) { AIVERSE_TEST_CHECK(st.coarser > 0); phase = 8; } }
+            if (quiet > 12) { NEMI_TEST_CHECK(calls == lastCalls); shot = "stand"; wrong = .002; next(); if (small) { NEMI_TEST_CHECK(st.coarser > 0); phase = 8; } }
             break;
         case 1: {                                           // a thing that moves: its shadow is where it is, every frame
             if (inPhase == 1) boxes.push_back({{-1.5, .8, 8}, {.3, .8, .3}, true});
@@ -265,7 +265,7 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
             break;
         case 4:                                             // the time of day is dragged: no holes on the way
             if (inPhase <= 60) { sunSide += .4; sunHeight += .1; if (inPhase % 10 == 0) { shot = "drag the sun"; wrong = .004; holes = .01; } }
-            else if (quiet > 12) { AIVERSE_TEST_CHECK(st.steps > 2); shot = "sun stands"; wrong = .002; next(); }
+            else if (quiet > 12) { NEMI_TEST_CHECK(st.steps > 2); shot = "sun stands"; wrong = .002; next(); }
             break;
         case 5:                                             // a walk of 20 m/s, then far from where it began
             if (inPhase <= 120) { eye = add(eye, {.02, .01, .35}); heading += .002; if (inPhase % 20 == 0) { shot = "walk"; wrong = .002; holes = .01; } }
@@ -273,15 +273,15 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
             break;
         case 6:                                             // a jump: the anchor follows
             if (inPhase == 1) { for (auto& b : boxes) b.c.x += 2100; eye.x += 2100; shadows_jump = true; }
-            else if (quiet > 12) { AIVERSE_TEST_CHECK(shadows.stats().cuts == 1); shot = "jump"; wrong = .002; next(); }
+            else if (quiet > 12) { NEMI_TEST_CHECK(shadows.stats().cuts == 1); shot = "jump"; wrong = .002; next(); }
             break;
         case 7:                                             // a hill with a view: far pages alone are more than the pool holds
             if (inPhase == 1) { eye.y = 60; pitch = -.05; horizon = 9000; }
-            else if (inPhase == 200) { std::printf("horizon: %zu requests, %.1f levels coarser\n", st.requests, st.coarser); AIVERSE_TEST_CHECK(st.coarser < 3); shot = "horizon"; wrong = .002; holes = .01; next(); }
+            else if (inPhase == 200) { std::printf("horizon: %zu requests, %.1f levels coarser\n", st.requests, st.coarser); NEMI_TEST_CHECK(st.coarser < 3); shot = "horizon"; wrong = .002; holes = .01; next(); }
             break;
         default: break;
         }
-        if (inPhase > 500) { std::printf("phase %d: missing %zu requests %zu\n", phase, st.missing, st.requests); AIVERSE_TEST_CHECK(!"did not settle"); }
+        if (inPhase > 500) { std::printf("phase %d: missing %zu requests %zu\n", phase, st.missing, st.requests); NEMI_TEST_CHECK(!"did not settle"); }
         lastCalls = calls;
 
         const auto a = axes();
@@ -293,7 +293,7 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         fr.pixel = 2 * std::tan(kFov / 2) / H; fr.unit = kUnit;
         const auto point = [&](Vec p) { const Vec w = add(place, world(p)); return SunVirtualShadowPoint{w.x, w.y, w.z}; };
         const auto t0 = std::chrono::steady_clock::now();
-        AIVERSE_TEST_CHECK(shadows.begin(gpu, fr));
+        NEMI_TEST_CHECK(shadows.begin(gpu, fr));
         if (added) shadows.changed(point(added->c), std::sqrt(dotd(added->h, added->h)));
         if (shadows_jump) { shadows.changedAll(); shadows_jump = false; }
         std::vector<SunVirtualShadowMover> movers;
@@ -310,23 +310,23 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         const float3 fw = turn(a, world(forward)), upv = turn(a, up);
         const mat4 vp = mat4::perspective(kFov, float(W) / H, .01f, horizon, gpu.info().clipDepthZeroToOne) * mat4::lookAt({0, 0, 0}, fw, upv);
         RenderTargetPassDesc pass; pass.colorCount = 1; pass.colors[0].texture = color; pass.depth.texture = depth; pass.requireLinkedPrograms = true;
-        AIVERSE_TEST_CHECK(gpu.beginRenderTargets(pass));
+        NEMI_TEST_CHECK(gpu.beginRenderTargets(pass));
         gpu.setViewport({0, 0, W, H}); gpu.setScissor({});
-        AIVERSE_TEST_CHECK(gpu.setPipelineChecked(mainPipe));
+        NEMI_TEST_CHECK(gpu.setPipelineChecked(mainPipe));
         shadows.bind(gpu, 3, 5, 1); gpu.setVertexBuffer(vb); gpu.setIndexBuffer(ib);
         const bool drew = drawBoxes(gpu, a, vp * mat4::scale({kSqueeze, kSqueeze, kSqueeze}), true, true, nullptr);
         gpu.endPass();
-        AIVERSE_TEST_CHECK(drew);
+        NEMI_TEST_CHECK(drew);
         shadows.request(gpu, depth, vp);
         if (shot) {
             const float3 w = shadows.shownSun(); const Vec wd{w.x, w.y, w.z};
             const Vec right = unit(crossd(forward, {0, 1, 0}));
             Shot s{boxes, eye, forward, right, crossd(right, forward), unit({dotd(wd, east), dotd(wd, up), dotd(wd, north)}), shot, wrong, holes, st.coarser};
             ++pending;
-            AIVERSE_TEST_CHECK(gpu.readTextureAsync(color, {}, [this, s](TextureReadbackResult r) { --pending; compare(s, r.pixels); }));
+            NEMI_TEST_CHECK(gpu.readTextureAsync(color, {}, [this, s](TextureReadbackResult r) { --pending; compare(s, r.pixels); }));
         }
         gpu.endFrame();
-        AIVERSE_TEST_CHECK(gpu.gpuHealthy());
+        NEMI_TEST_CHECK(gpu.gpuHealthy());
         if (phase == 8 && !pending) finished = true;
         return !finished;
     }
@@ -343,4 +343,4 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         gpu.destroyBuffer(vb); gpu.destroyBuffer(ib); gpu.destroyTexture(color); gpu.destroyTexture(depth);
     }
 };
-} // namespace aiverse::render::test
+} // namespace nemi::render::test

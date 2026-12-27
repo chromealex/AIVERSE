@@ -4,7 +4,7 @@
 #include "../gfx/Gfx.h"
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct Lighting {
     float3 sunDir{0.55f, 1.0f, 0.35f};    // towards the sun
@@ -59,4 +59,4 @@ inline constexpr bool kMobileShadowFilterDefault = true;
 inline constexpr bool kMobileShadowFilterDefault = false;
 #endif
 
-} // namespace aiverse::render
+} // namespace nemi::render

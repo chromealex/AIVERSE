@@ -4,7 +4,7 @@
 #include <cmath>
 #include <limits>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 bool fail(std::string* error,const char* message) {
     if(error)*error=message;
@@ -188,4 +188,4 @@ bool validateVulkanIndirectSubmission(
         return fail(error,"Vulkan GPU indirect packet stale, incomplete or not single-instance safe");
     return true;
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

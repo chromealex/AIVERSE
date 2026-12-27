@@ -7,7 +7,7 @@
 #include "MacroAdaptiveReplay.h"
 #include <cstdint>
 #include <algorithm>
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr uint64_t defaultSurfaceRayRasterSites=8ull*1024*1024;
 inline constexpr uint64_t maxSurfaceRayRasterSites=32ull*1024*1024;
 inline constexpr uint32_t maxSurfaceRayRasterDraws=64;
@@ -129,4 +129,4 @@ private:
     uint64_t remainingSites_=0;
     uint32_t remainingDraws_=0;
 };
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ForestNutrientCellClimate {
     uint32_t rainfallPermille=0;       // from PHYSIS, 0..1000
@@ -345,4 +345,4 @@ inline uint64_t exportForestDissolvedNutrients(
     return exported;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -2,7 +2,7 @@
 #include "engine/game/GameData.h"
 #include "engine/render/Model.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 inline render::mat4 modelPlacement(const UnitType& t,const Json& v,const render::Model& m,bool isShape){
     using namespace render;
     constexpr float kDeg=3.14159265358979f/180.f;
@@ -25,4 +25,4 @@ inline render::mat4 modelPlacement(const UnitType& t,const Json& v,const render:
     }
     return mat4::translate(vec3(v["offset"], {0, 0, 0})) * mat4::scale({fit, fit, fit}) * mat4::rotateY(yaw) * center;
 }
-} // namespace aiverse::game
+} // namespace nemi::game

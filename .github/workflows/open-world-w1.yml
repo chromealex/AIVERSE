@@ -40,7 +40,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 80
     env:
-      AIVERSE_TEMPLATES_DIR: ${{ github.workspace }}/.aiverse-templates
+      NEMI_TEMPLATES_DIR: ${{ github.workspace }}/.nemi-templates
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,36 +49,36 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/pkg/fetch_templates.py --out "$AIVERSE_TEMPLATES_DIR" --only mushrooms
-          test -f "$AIVERSE_TEMPLATES_DIR/mushrooms/rules.json"
-          test -f "$AIVERSE_TEMPLATES_DIR/mushrooms/maps/duel.json"
+          python3 tools/pkg/fetch_templates.py --out "$NEMI_TEMPLATES_DIR" --only mushrooms
+          test -f "$NEMI_TEMPLATES_DIR/mushrooms/rules.json"
+          test -f "$NEMI_TEMPLATES_DIR/mushrooms/maps/duel.json"
       - name: Configure W1 native feature targets
         shell: bash
         run: |
           set -euo pipefail
           cmake -S . -B build/open-world-w1 -DCMAKE_BUILD_TYPE=Debug \
-            -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_TOOLS=ON \
-            -DAIVERSE_FETCH_TEMPLATES=OFF \
+            -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_TOOLS=ON \
+            -DNEMI_FETCH_TEMPLATES=OFF \
             2>&1 | tee w1-configure.log
       - name: Build all W1 source and integration fixtures
         shell: bash
         run: |
           set -euo pipefail
           cmake --build build/open-world-w1 --parallel 4 --target \
-            aiverse_region_entity_ledger_test \
-            aiverse_region_ecs_bridge_test \
-            aiverse_region_cold_store_test \
-            aiverse_region_gamecore_integration_test \
-            aiverse_vehicle_region_group_test \
-            aiverse_actor_vehicle_region_group_test \
-            aiverse_actor_region_position_test \
-            aiverse_actor_region_lifecycle_test \
-            aiverse_actor_region_admission_test \
-            aiverse_race_region_respawn_gate_test \
-            aiverse_region_dirty_queue_test \
-            aiverse_actor_tests aiverse_world_operator_jobs_tests aiversemcp \
+            nemi_region_entity_ledger_test \
+            nemi_region_ecs_bridge_test \
+            nemi_region_cold_store_test \
+            nemi_region_gamecore_integration_test \
+            nemi_vehicle_region_group_test \
+            nemi_actor_vehicle_region_group_test \
+            nemi_actor_region_position_test \
+            nemi_actor_region_lifecycle_test \
+            nemi_actor_region_admission_test \
+            nemi_race_region_respawn_gate_test \
+            nemi_region_dirty_queue_test \
+            nemi_actor_tests nemi_world_operator_jobs_tests nemimcp \
             2>&1 | tee w1-build.log
       - name: Run all W1 tests with explicit no-tests-error
         shell: bash

@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 enum class CaveTraversal : uint8_t {
     Ground, Flying, Swimming, Climbing, Custom
@@ -270,4 +270,4 @@ private:
     CaveResidencyCheck residency_;
     uint64_t scopeId_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

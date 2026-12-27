@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 enum class WaterSurfaceLod : uint8_t { Near, Medium, Far };
 inline constexpr uint8_t kDiscGeomorphSteps=8;
@@ -622,4 +622,4 @@ inline WaterSurfaceMesh buildWaterSurfaceMesh(
     return mesh;
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

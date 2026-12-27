@@ -4,16 +4,16 @@
 #include "RtGeometryShaders.h"
 #include "RtTraversalShaders.h"
 #include "RtHitShading.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 #if defined(__EMSCRIPTEN__)
 inline std::string hybridMaterialQueryGLSL(uint32_t){return {};}
 inline std::string hybridMaterialQueryMetal(uint32_t){return {};}
 #else
 inline std::string hybridMaterialQueryGLSL(uint32_t capacity){
  std::string s="#extension GL_EXT_nonuniform_qualifier : require\n#extension GL_EXT_buffer_reference : require\n#extension GL_EXT_buffer_reference_uvec2 : require\n";
- s+="layout(set=1,binding=0) uniform sampler2D aiverseTextureTable["+std::to_string(capacity)+"];\n";
+ s+="layout(set=1,binding=0) uniform sampler2D nemiTextureTable["+std::to_string(capacity)+"];\n";
  s+=R"S(
-#define RT_TEXTURE_LOD(i,uv,l) textureLod(aiverseTextureTable[nonuniformEXT(i)],uv,l)
+#define RT_TEXTURE_LOD(i,uv,l) textureLod(nemiTextureTable[nonuniformEXT(i)],uv,l)
 layout(local_size_x=64) in;
 layout(binding=17) uniform accelerationStructureEXT scene;
 layout(std140,binding=16) uniform Params{vec4 glass;vec4 ao;uvec4 counts;} cb;
@@ -35,17 +35,17 @@ void main(){
 )S";return s;
 }
 inline std::string hybridMaterialQueryMetal(uint32_t capacity){
- std::string s="#include <metal_stdlib>\n#include <metal_raytracing>\nusing namespace metal;\nusing namespace metal::raytracing;\n#define AIVERSE_TEXTURE_TABLE_CAPACITY "+std::to_string(capacity)+"\n";
+ std::string s="#include <metal_stdlib>\n#include <metal_raytracing>\nusing namespace metal;\nusing namespace metal::raytracing;\n#define NEMI_TEXTURE_TABLE_CAPACITY "+std::to_string(capacity)+"\n";
  s+=rt::kRtHitMsl;
  s+=R"S(
-#define RTR_TRACE instance_acceleration_structure tlas, const device RtMaterial* materials, const device RtInstance* instances, constant AiverseTextureTable& table, sampler smp, uint2 rtrBounds
+#define RTR_TRACE instance_acceleration_structure tlas, const device RtMaterial* materials, const device RtInstance* instances, constant NemiTextureTable& table, sampler smp, uint2 rtrBounds
 #define RTR_TRACE_ARGS tlas,materials,instances,table,smp,rtrBounds
 )S";
  s+=rtrefl::kRtGeometryMsl;s+=rtrefl::kRtTraversalMsl;
  s+=R"S(
 struct Ray{float4 originMax,directionEpsilon;};struct Hit{float4 distanceBary;uint4 status;};
 struct Params{float4 glass,ao;uint4 counts;};
-kernel void materialQuery(const device RtMaterial* materials [[buffer(0)]],const device RtInstance* instances [[buffer(1)]],const device Ray* rays [[buffer(2)]],device Hit* hits [[buffer(3)]],constant Params& cb [[buffer(8)]],constant AiverseTextureTable& table [[buffer(10)]],instance_acceleration_structure tlas [[buffer(11)]],uint i [[thread_position_in_grid]]){
+kernel void materialQuery(const device RtMaterial* materials [[buffer(0)]],const device RtInstance* instances [[buffer(1)]],const device Ray* rays [[buffer(2)]],device Hit* hits [[buffer(3)]],constant Params& cb [[buffer(8)]],constant NemiTextureTable& table [[buffer(10)]],instance_acceleration_structure tlas [[buffer(11)]],uint i [[thread_position_in_grid]]){
  if(i>=cb.counts.x)return;
  constexpr sampler smp(coord::normalized,address::repeat,filter::linear,mip_filter::linear);
  uint2 rtrBounds=uint2(uint(cb.glass.w),uint(cb.ao.w));

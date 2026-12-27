@@ -8,7 +8,7 @@
 #include "apps/editor/core/BuildFixes.h"
 #include "StudioOrientedCollider.h"
 #include "StudioEntityNesting.h"
-#include "aiverselib/world/EvolveAreaScaleMath.h"
+#include "nemilib/world/EvolveAreaScaleMath.h"
 #include <regex>
 #include "apps/editor/core/GraphAssetTransaction.h"
 #include <fstream>
@@ -20,11 +20,11 @@
 #include "engine/platform/WindowSettings.h"
 #include "engine/actor/ActorModule.h"
 #include "StudioPlanetForestDocument.h"
-#include "libraries/include/aiverselib/world/WorldProcessesAuthoring.h"
-#include "libraries/include/aiverselib/world/WorldProcessesLinkedAuthoring.h"
-#include "libraries/include/aiverselib/world/WorldProcessesExtendedAuthoring.h"
-#include "libraries/include/aiverselib/world/WorldProcessesExtendedLinks.h"
-#include "libraries/include/aiverselib/world/GranularDocument.h"
+#include "libraries/include/nemilib/world/WorldProcessesAuthoring.h"
+#include "libraries/include/nemilib/world/WorldProcessesLinkedAuthoring.h"
+#include "libraries/include/nemilib/world/WorldProcessesExtendedAuthoring.h"
+#include "libraries/include/nemilib/world/WorldProcessesExtendedLinks.h"
+#include "libraries/include/nemilib/world/GranularDocument.h"
 #include "apps/editor/core/TerraWeavePlanetCavernsDoc.h"
 #include "engine/world/NereidFlowAuthoring.h"
 #include "apps/editor/core/ProjectFile.h"
@@ -71,7 +71,7 @@
 #include "engine/world/WorldPersistenceDiagnostics.h"
 #include "engine/mechanics/world/SimulationLod.h"
 #include "engine/render/splat/SplatSceneDocument.h"
-#include "libraries/include/aiverselib/mechanics/SpectraSourceDocument.h"
+#include "libraries/include/nemilib/mechanics/SpectraSourceDocument.h"
 #include <cctype>
 #include <cmath>
 #include <functional>
@@ -84,7 +84,7 @@
 #include <utility>
 #include <tuple>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
 Json num(int64_t n) { return Json::number(n); }
@@ -187,7 +187,7 @@ StudioSession::StudioSession(const std::string& engineRoot, const std::string& p
         for(const bool redo:{false,true})bind(redo?"collab_redo":"collab_undo",[this,redo](const Json&){
             if(!collab_.active())throw std::runtime_error("Not in a collaborative session");
             if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
-            Json r=redo?collab_.redo(ws_.map,aiverse::net::nowMs(),1):collab_.undo(ws_.map,aiverse::net::nowMs(),1);
+            Json r=redo?collab_.redo(ws_.map,nemi::net::nowMs(),1):collab_.undo(ws_.map,nemi::net::nowMs(),1);
             dropOrdinalFlags();
             if(!selected_.empty()&&!documentHas(selected_))clearSelection();
             return r;
@@ -1812,7 +1812,7 @@ int StudioSession::selectedEntityIndex() const {
     catch (const std::exception&) { return -1; }
 }
 namespace {
-// Build panel targets (aiversebuild --target); "all" is left to the command line.
+// Build panel targets (nemibuild --target); "all" is left to the command line.
 const char* const kBuildTargets[][2] = {
     {"macos", "macOS (.app)"}, {"ios", "iOS"}, {"android", "Android"}, {"web", "Web (HTML5)"},
     {"windows", "Windows (.exe)"}, {"linux", "Linux"}};
@@ -1821,7 +1821,7 @@ bool knownBuildTarget(const std::string& target) {
     return false;
 }
 }
-// Publish / Build: aiversebuild runs in the background through the Workspace build runner (the same
+// Publish / Build: nemibuild runs in the background through the Workspace build runner (the same
 // one the legacy Build window and the MCP build_start use); the panel polls the log by offset.
 namespace {
 std::string shellQuote(const std::string& s) {
@@ -2106,7 +2106,7 @@ Json StudioSession::agentLinkedCall(const std::string& name,const Json& args){
     }catch(const std::exception& e){Json out=Json::object();out.set("error",str(e.what()));return out;}
 }
 // Agent link, protocol 2 (docs/mcp-agent-link.md): hello + token, then {"method":"call"} lines from
-// aiversemcp. Every call runs through ws_.call with source "agent": validated, logged, undoable; each
+// nemimcp. Every call runs through ws_.call with source "agent": validated, logged, undoable; each
 // MapDoc snapshot it adds becomes a History step "Agent · <op>" and an entry of the panel's change list.
 Json StudioSession::collabRequest(const std::string& method,const Json& params){
     // Session-wide changes of the shared map would reach every participant: refused while in a session.
@@ -2164,7 +2164,7 @@ Json StudioSession::collabRequest(const std::string& method,const Json& params){
     if(method=="studio.collabPresence"){collab_.mergePresence(params["state"]);return Json::object();}   // keeps camera/selection
     if(method=="studio.undo"||method=="studio.redo"){
         if(stroking_)throw std::runtime_error("Finish the active Scene stroke first");
-        Json r=method=="studio.redo"?collab_.redo(ws_.map,aiverse::net::nowMs()):collab_.undo(ws_.map,aiverse::net::nowMs());
+        Json r=method=="studio.redo"?collab_.redo(ws_.map,nemi::net::nowMs()):collab_.undo(ws_.map,nemi::net::nowMs());
         dropOrdinalFlags();
         if(!selected_.empty()&&!documentHas(selected_))clearSelection();
         Json out=snapshot();out.set("collab",std::move(r));
@@ -2180,7 +2180,7 @@ bool StudioSession::publishCollabView(const float eye[3], const float target[3])
 
 bool StudioSession::pollCollab() {
     if(!collab_.active())return false;
-    if(!collab_.sync(ws_.map,!stroking_,"Scene edit",aiverse::net::nowMs()))return false;
+    if(!collab_.sync(ws_.map,!stroking_,"Scene edit",nemi::net::nowMs()))return false;
     dropOrdinalFlags();
     if(!selected_.empty()&&!documentHas(selected_))clearSelection();
     return true;
@@ -2327,7 +2327,7 @@ bool StudioSession::pollAgentLink() {
         const Json result=agentLinkedCall(name,args);
         // In a session the agent's map edits go out as its own changes (own undo stack, its name on them).
         if(collab_.active()&&name.rfind("collab_",0)!=0)
-            changed|=collab_.sync(ws_.map,!stroking_,"Agent · "+studioToolLabel(name),aiverse::net::nowMs(),1);
+            changed|=collab_.sync(ws_.map,!stroking_,"Agent · "+studioToolLabel(name),nemi::net::nowMs(),1);
         agentBatchOwnerVersion_=batchOwnerVersion();
         if(name=="studio_agent_history_step"||name=="studio_agent_batch_apply"||name=="studio_owner_history_step"){
             const bool ownerChanged=ws_.map.historyMark()!=before||ws_.project.documentHistory.version()!=projectBefore||
@@ -3134,7 +3134,7 @@ Json StudioSession::agentRequest(const std::string& method, const Json& params) 
         if(prompt.empty()||(!wizard && prompt.size()>20000))throw std::runtime_error("Write a request for the agent (up to 20000 characters)");
         if(agentRun_.running())throw std::runtime_error("The agent is still working");
         if(agentLaunchSerial_==UINT64_MAX)throw std::runtime_error("Agent launch identity exhausted");
-        if(mcpTool_.empty()||!fs::exists(mcpTool_))throw std::runtime_error("aiversemcp was not found next to Studio (build the aiversemcp target)");
+        if(mcpTool_.empty()||!fs::exists(mcpTool_))throw std::runtime_error("nemimcp was not found next to Studio (build the nemimcp target)");
         if(editor::agentCliPath(client).empty())throw std::runtime_error("Selected agent CLI unavailable");
         agentSession_.clear();
         if(!wizard && client=="claude-code" && agentRun_.client()==client && agentRunStart_>=0 && agentHistoryProject_==ws_.project.dir)
@@ -3147,21 +3147,21 @@ Json StudioSession::agentRequest(const std::string& method, const Json& params) 
         }
         const fs::path dir=fs::path(ws_.logsDir())/"studio-agent";
         std::error_code ec;fs::create_directories(dir,ec);
-        // aiversemcp of this build, pointed at this Studio's port; strict: the user's global "aiverse" entry
+        // nemimcp of this build, pointed at this Studio's port; strict: the user's global "nemi" entry
         // (the ImGui editor's port) is not loaded for this run.
         Json server=Json::object(),argv=Json::array(),servers=Json::object(),config=Json::object();
         server.set("command",str(mcpTool_));
         for(const std::string& a:{std::string("--no-editor"),std::string("--engine"),ws_.engineDir,std::string("--port"),std::to_string(agentServer_.port())})argv.push(str(a));
-        server.set("args",argv);servers.set("aiverse",server);config.set("mcpServers",servers);
+        server.set("args",argv);servers.set("nemi",server);config.set("mcpServers",servers);
         const fs::path configFile=dir/"mcp.json",taskFile=dir/"task.md",logFile=dir/"run.log";
         {std::ofstream(configFile)<<config.dump(2);}
         {
             std::ofstream task(taskFile);
-            if(wizard) task<<"Use the aiverse MCP tools connected to this Studio project. Follow its generated game brief and report instructions.\n";
+            if(wizard) task<<"Use the nemi MCP tools connected to this Studio project. Follow its generated game brief and report instructions.\n";
             else if(agentSession_.empty())
-                task<<"You are the agent inside AIVERSE Studio. The user is looking at the open project and map.\n"
+                task<<"You are the agent inside Nemi Studio. The user is looking at the open project and map.\n"
                       "Project: "<<ws_.project.dir<<"\nMap: "<<(ws_.map.path.empty()?std::string("(unsaved)"):ws_.map.path)<<"\n"
-                      "Change the game only through the aiverse MCP tools (mcp__aiverse__*): they act on this Studio session, "
+                      "Change the game only through the nemi MCP tools (mcp__nemi__*): they act on this Studio session, "
                       "every map edit is one undo step in the History panel and shows in the Scene at once. The project is "
                       "already open: do not call open_game, map_open or map_new unless asked. Do not save the map; the user "
                       "decides. Keep edits small and say at the end, in two or three sentences, what you changed.\n\n";
@@ -3187,8 +3187,8 @@ Json StudioSession::agentRequest(const std::string& method, const Json& params) 
         if(!agentSession_.empty())extra+=" --resume "+shellQuote(agentSession_);
         std::string err;
         if(client=="codex"){
-            extra="--ignore-user-config -c "+shellQuote("mcp_servers.aiverse.command="+str(mcpTool_).dump())+
-                  " -c "+shellQuote("mcp_servers.aiverse.args="+argv.dump());
+            extra="--ignore-user-config -c "+shellQuote("mcp_servers.nemi.command="+str(mcpTool_).dump())+
+                  " -c "+shellQuote("mcp_servers.nemi.args="+argv.dump());
         }
         if(!agentRun_.start(client,ws_.project.dir,taskFile.string(),logFile.string(),&err,extra))throw std::runtime_error(err);
         ++agentLaunchSerial_;
@@ -4077,7 +4077,7 @@ Json StudioSession::dispatch(const Json& request) {
     const auto before=ws_.map.historyMark();
     const auto beforeEpoch=ws_.map.historyEpoch();
     Json reply=dispatchImpl(request);
-    if(collab_.active()&&!reply.has("error"))collab_.sync(ws_.map,!stroking_,historyLabel(method,request["params"]),aiverse::net::nowMs());
+    if(collab_.active()&&!reply.has("error"))collab_.sync(ws_.map,!stroking_,historyLabel(method,request["params"]),nemi::net::nowMs());
     if(!reply.has("error")&&beforeEpoch==ws_.map.historyEpoch()&&method!="studio.undo"&&method!="studio.redo"&&
        method!="studio.openMap"&&method!="studio.newMap"&&method!="studio.openProject")
         labelNewHistory(before,historyLabel(method,request["params"]));
@@ -4215,7 +4215,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             return reply;
         }
         if (method == "studio.hub") {
-            // Project hub: recent projects (shared with the ImGui editor and aiversemcp) and the engine templates.
+            // Project hub: recent projects (shared with the ImGui editor and nemimcp) and the engine templates.
             Json out=Json::object(),recent=Json::array(),templates=Json::array();
             for (const auto& p:editor::recentProjects()) {
                 // Test fixtures and other temporary folders are not projects anyone wants to reopen.
@@ -7177,7 +7177,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
     return reply;
 }
 // Template packages of the catalog: {all, query, refresh}. all=false: the start-screen list (official catalog
-// templates + engine templates the catalog does not replace). Runs aiverse_pkg.py (network): call off the UI thread.
+// templates + engine templates the catalog does not replace). Runs nemi_pkg.py (network): call off the UI thread.
 Json hubTemplatesJson(const std::string& engineDir, const Json& params) {
     std::string error;
     Json list=Json::array();

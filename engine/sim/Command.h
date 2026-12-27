@@ -7,7 +7,7 @@
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
 
-namespace aiverse {
+namespace nemi {
 
 enum CommandFlags : uint8_t {
     kCmdQueue = 1 << 0, // shift-queue: append instead of replacing current orders
@@ -94,4 +94,4 @@ private:
 void writeCommand(ByteWriter& w, const Command& c);
 Command readCommand(ByteReader& r);
 
-} // namespace aiverse
+} // namespace nemi

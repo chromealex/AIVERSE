@@ -96,7 +96,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "aiverse_online_tests --unit gains oddReplyNumbers(): matchmaking poll, party, save load and Lua save list replies with 1e2 / 1E1 / 99999999999999999999 through a fake Transport. A local Windows MSVC Release run fails on the unfixed code (exceptions out of pump(), matchmaking polling stops) and passes with the fix (output in the handoff); no recorded test report under docs/evidence yet, Linux CI (gcc) online_backend passed.",
+      "note": "nemi_online_tests --unit gains oddReplyNumbers(): matchmaking poll, party, save load and Lua save list replies with 1e2 / 1E1 / 99999999999999999999 through a fake Transport. A local Windows MSVC Release run fails on the unfixed code (exceptions out of pump(), matchmaking polling stops) and passes with the fix (output in the handoff); no recorded test report under docs/evidence yet, Linux CI (gcc) online_backend passed.",
       "evidence": [
         "tests/online/online_client_tests.cpp",
         "docs/agent-handoffs/online-reply-int-no-throw-initial.md"

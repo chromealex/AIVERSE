@@ -5,7 +5,7 @@
 #include <map>
 #include <tuple>
 #include <limits>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfBrickKey {
  uint64_t world{};
  uint32_t level{};

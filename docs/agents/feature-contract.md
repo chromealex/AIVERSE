@@ -13,7 +13,7 @@ Run:
 python3 tools/agents/check_feature.py docs/features/<id>.json --ready
 ```
 
-The integrator must run this for each new/changed feature manifest before main, and reject feature PRs with no manifest. Run Mac quick on the merged tree except for [documentation and site metadata only](contracts/build-testing.md#documentation-and-site-metadata-only). No automatic waiver for unavailable platforms; explicitly document scope and blockers. See docs/agents/mcp-coverage.md, AGENTS.md, and skills/workflow/aiverse-new-feature/SKILL.md.
+The integrator must run this for each new/changed feature manifest before main, and reject feature PRs with no manifest. Run Mac quick on the merged tree except for [documentation and site metadata only](contracts/build-testing.md#documentation-and-site-metadata-only). No automatic waiver for unavailable platforms; explicitly document scope and blockers. See docs/agents/mcp-coverage.md, AGENTS.md, and skills/workflow/nemi-new-feature/SKILL.md.
 
 ## Pull request coverage
 
@@ -58,7 +58,7 @@ Run `python3 tools/agents/capability_inventory.py --system nereid` or omit --sys
 
 Run `python3 tools/agents/graph_inventory.py --owner spectrafx` or `python3 tools/agents/feature_registry.py --graphs --format markdown`. Known graph-related entries are curated in docs/agents/graph-inventory.json; distinguish authoring graphs, gameplay/data topology, internal execution graphs and algorithms. Static references and literal source operation matches are not runtime verification. A node editor is mandatory only for applicable user-authored graph workflows; a generic operation form does not prove node editing parity. Confirm schema, stable IDs, validation (including cycles where prohibited), serialization, undo/redo, actual evaluation, native API, MCP/Studio and skill before promoting to a strict manifest. Investigate unsupported graph families rather than inventing them. The initial inventory is not exhaustive; owners extend it when introducing or discovering graph capabilities.
 
-For new Studio graph authoring workflows, read `docs/agents/graph-framework.md` and `skills/workflow/aiverse-graph-authoring/SKILL.md`. Reuse the shared graph projection and canvas where applicable; preserve native ownership and existing graph formats.
+For new Studio graph authoring workflows, read `docs/agents/graph-framework.md` and `skills/workflow/nemi-graph-authoring/SKILL.md`. Reuse the shared graph projection and canvas where applicable; preserve native ownership and existing graph formats.
 
 ## Reviewed capability coverage and implementation queue
 

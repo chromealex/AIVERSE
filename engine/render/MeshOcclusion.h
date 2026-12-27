@@ -1,7 +1,7 @@
 #pragma once
 #include "Model.h"
 #include "StaticPointShadows.h"
-namespace aiverse::render {
+namespace nemi::render {
 // Deterministic, camera-independent local visibility. Radius is in mesh-local units.
 inline float localDiffuseVisibility(const StaticShadowGeometry& geometry,float3 position,float3 normal,float radius,int samples) {
     if(!std::isfinite(radius)||radius<=.01f||radius>100||samples<16||samples>256)

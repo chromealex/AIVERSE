@@ -2,7 +2,7 @@
 #pragma once
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct float2 { float x = 0, y = 0; };
 struct float3 {
@@ -23,4 +23,4 @@ inline float3 lerp(float3 a, float3 b, float t) { return a + (b - a) * t; }
 inline float3 mul(float3 a, float3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 inline float3 min3(float3 a, float3 b) { return {a.x < b.x ? a.x : b.x, a.y < b.y ? a.y : b.y, a.z < b.z ? a.z : b.z}; }
 inline float3 max3(float3 a, float3 b) { return {a.x > b.x ? a.x : b.x, a.y > b.y ? a.y : b.y, a.z > b.z ? a.z : b.z}; }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace aiverse::bake {
+namespace nemi::bake {
 inline uint16_t floatToHalf(float f) {
     uint32_t x; std::memcpy(&x, &f, 4);
     const uint32_t sign = (x >> 16) & 0x8000u;
@@ -36,4 +36,4 @@ inline float halfToFloat(uint16_t h) {
     float f; std::memcpy(&f, &x, 4);
     return f;
 }
-} // namespace aiverse::bake
+} // namespace nemi::bake

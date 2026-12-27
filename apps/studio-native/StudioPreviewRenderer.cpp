@@ -6,7 +6,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioPreviewRenderer::Slot {
     std::unique_ptr<StudioScene> scene;
     std::optional<StudioSceneDocument> cachedDocument;

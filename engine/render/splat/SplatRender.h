@@ -14,7 +14,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 // Draw texture: RGBA32F, two texels per splat (SplatProjected a, b), rows of kSplatDrawTexWidth texels.
 inline constexpr uint32_t kSplatDrawTexWidth = 4096;
@@ -111,4 +111,4 @@ inline void splatAlphaDepthCpu(std::span<const SplatProjected> gathered, uint32_
     }
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

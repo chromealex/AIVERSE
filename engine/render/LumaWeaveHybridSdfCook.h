@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfFingerprint.h"
 #include "LumaWeaveHybridSdfCertificateStore.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfCookResult {
  SdfBvh tree;
  double sourceError{};

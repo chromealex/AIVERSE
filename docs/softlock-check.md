@@ -5,7 +5,7 @@ It looks at every situation the player can bring about, not at a few played matc
 everywhere the player can get, the goal can still be reached") or a dead end with the exact steps into it, a picture,
 the closed gates and what is missing there. Since 5.2.0.
 
-Skill: `skills/verification/aiverse-softlock-check/SKILL.md`.
+Skill: `skills/verification/nemi-softlock-check/SKILL.md`.
 
 ## Three ways to run it
 
@@ -13,7 +13,7 @@ Skill: `skills/verification/aiverse-softlock-check/SKILL.md`.
 |---|---|
 | MCP / Studio | `map_softlock_check {}` on the open map; Studio panel **Playtest** |
 | Agent playtest | `playtest_run` adds the section "Can a player get stuck?" to its report (`"softlock": false` leaves it out) |
-| Terminal | `aiverse_headless --project <game> --map maps/x.json --softlock out/`: exit code 0 safe, 1 stuck or no way to win, 2 no verdict |
+| Terminal | `nemi_headless --project <game> --map maps/x.json --softlock out/`: exit code 0 safe, 1 stuck or no way to win, 2 no verdict |
 
 Nothing is simulated and game data is not changed. The report (`softlock.json`) and one frame per finding go to `out`
 (default `playtest/softlock` in the project).

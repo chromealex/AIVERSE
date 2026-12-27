@@ -4,7 +4,7 @@
 #include <optional>
 #include <span>
 #include <vector>
-namespace aiverse::lib::gameplay {
+namespace nemi::lib::gameplay {
 enum class InputPhase { Press,Release,Repeat,Axis };
 struct InputEvent { std::int64_t code=0,modifiers=0,context=0,value=0; InputPhase phase=InputPhase::Press; };
 struct Binding { std::int64_t id=0,action=0,code=0,modifiers=0,context=0,priority=0; InputPhase phase=InputPhase::Press; bool enabled=true; };

@@ -11,8 +11,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-using namespace aiverse::lib::systems;
+using namespace nemi;
+using namespace nemi::lib::systems;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(std::string(__FILE__)+":" + std::to_string(__LINE__)+": " #x); } while(false)
 
 int main(int argc,char** argv) {
@@ -100,27 +100,27 @@ int main(int argc,char** argv) {
         RuntimeBuildingRequest damageRequest;damageRequest.style="scifi";
         damageRequest.composeFeatures=true;damageRequest.size={16,8,12};
         const auto initial=generator.generate(damageRequest);CHECK(initial);
-        auto damage=aiverse::building::beginBuildingDestruction(initial.structureGraph,nullptr,aiverse::building::BuildingSupportMode::DamageOnly);
+        auto damage=nemi::building::beginBuildingDestruction(initial.structureGraph,nullptr,nemi::building::BuildingSupportMode::DamageOnly);
         CHECK(damage&&damage->structure.pieces.size()==initial.structureGraph.solids.size());
         const auto previous=damage->structure.pieces.size();
-        aiverse::lib::mechanics::StructureDamage hit;
+        nemi::lib::mechanics::StructureDamage hit;
         hit.id=1;hit.center={Real::fromRatio(8,1),Real::fromRatio(2,1),Real::fromRatio(18,100)};
         hit.radius=Real::fromRatio(3,2);hit.amount=220;
-        auto frame=aiverse::building::stageBuildingDestruction(*damage,1,Real::fromRatio(1,60),std::span<const aiverse::lib::mechanics::StructureDamage>(&hit,1));
+        auto frame=nemi::building::stageBuildingDestruction(*damage,1,Real::fromRatio(1,60),std::span<const nemi::lib::mechanics::StructureDamage>(&hit,1));
         CHECK(frame&&damage->structure.pieces.size()==previous);
         CHECK(!frame->removed.empty()&&!frame->next.structure.debris.empty());
         CHECK(frame->next.structure.lastTick==1);
         for(const auto& piece:frame->added)CHECK(piece.source.sourceId>0);
-        CHECK(aiverse::building::validBuildingDestruction(frame->next));
+        CHECK(nemi::building::validBuildingDestruction(frame->next));
         std::string save;Archive write(&save);write(frame->next);CHECK(write.ok());
-        aiverse::building::BuildingDestructionState restored;Archive read(save);read(restored);
+        nemi::building::BuildingDestructionState restored;Archive read(save);read(restored);
         CHECK(read.ok()&&read.remaining()==0&&restored.fingerprint==damage->fingerprint);
-        CHECK(!aiverse::building::stageBuildingDestruction(restored,1,Real::fromRatio(1,60),{}));
-        CHECK(aiverse::building::commitBuildingDestruction(*damage,*frame));
-        CHECK(!aiverse::building::commitBuildingDestruction(*damage,*frame));
+        CHECK(!nemi::building::stageBuildingDestruction(restored,1,Real::fromRatio(1,60),{}));
+        CHECK(nemi::building::commitBuildingDestruction(*damage,*frame));
+        CHECK(!nemi::building::commitBuildingDestruction(*damage,*frame));
         // A minimal supported stack: roof and upper wall fall when the
         // only load-bearing wall is removed; terminal glass cannot bridge.
-        using namespace aiverse::building;
+        using namespace nemi::building;
         using Part=BuildingGraphPart;
         BuildingStructureGraph stack;
         stack.solids={{Part::Floor,0,0,0,8,.24f,8},
@@ -130,13 +130,13 @@ int main(int argc,char** argv) {
             {Part::WindowPane,1.45f,.24f,1,1.50f,3,5}};
         auto supported=beginBuildingDestruction(stack);CHECK(supported);
         CHECK(buildingSupportedPieces(supported->structure,supported->sources).size()==5);
-        aiverse::lib::mechanics::StructureDamage cut;
+        nemi::lib::mechanics::StructureDamage cut;
         cut.id=1;cut.center={Real::fromRatio(118,100),Real::fromRatio(16,10),Real::fromRatio(3,1)};
         cut.radius=Real::fromRatio(2,1);cut.amount=10000;
-        auto collapse=stageBuildingDestruction(*supported,1,Real::fromRatio(1,60),std::span<const aiverse::lib::mechanics::StructureDamage>(&cut,1));
+        auto collapse=stageBuildingDestruction(*supported,1,Real::fromRatio(1,60),std::span<const nemi::lib::mechanics::StructureDamage>(&cut,1));
         CHECK(collapse);
         CHECK(std::any_of(collapse->events.begin(),collapse->events.end(),[](const auto& e){
-            return e.kind==aiverse::lib::mechanics::StructureEventKind::Collapsed&&e.piece==4;
+            return e.kind==nemi::lib::mechanics::StructureEventKind::Collapsed&&e.piece==4;
         }));
         CHECK(!collapse->next.structure.pieces.contains(4));
         CHECK(buildingSupportedPieces(collapse->next.structure,collapse->next.sources).size()==collapse->next.structure.pieces.size());

@@ -1,7 +1,7 @@
 # 「ゲームを作る」ウィザード
 
 1 つのウィンドウ（プロジェクトハブ → **ゲームを作る**、または **プロジェクト → ゲームを作る…**）か、1 回の MCP 呼び出し（`game_make`）で、
-`.aiverse` を備えたゲームプロジェクト一式ができあがります。アイデアから選ばれたテンプレートのゲーム、ユーザーのアート / モデル / 音楽 /
+`.nemi` を備えたゲームプロジェクト一式ができあがります。アイデアから選ばれたテンプレートのゲーム、ユーザーのアート / モデル / 音楽 /
 効果音、強制チュートリアルのマップ、対戦中のさりげないヒント、生成されたレベル、メタゲーム（メニュー、アップグレード、ショップ、
 デイリー報酬、プロフィール、設定、リザルト）、希望に応じた課金と広告、言語、ブランディング、そしてボットによる検証です。書き出される
 ものはすべて通常のゲームデータなので、あとから自由に編集できます。
@@ -13,7 +13,7 @@
 
 | グループ | キー |
 |---|---|
-| コンテンツ | `artDir`（フォルダ：png/jpg/tga、glb/gltf/obj/fbx、wav/ogg/mp3/flac、ttf/otf、md/txt）、`artUrl`（ファイルまたは .zip / .tar.gz。システムの curl で `~/.aiverse/wizard/<時刻>` にダウンロード） |
+| コンテンツ | `artDir`（フォルダ：png/jpg/tga、glb/gltf/obj/fbx、wav/ogg/mp3/flac、ttf/otf、md/txt）、`artUrl`（ファイルまたは .zip / .tar.gz。システムの curl で `~/.nemi/wizard/<時刻>` にダウンロード） |
 | アイデア | `idea`（任意の言語。フォルダ内の .md/.txt も読み込む）、`genre`（テンプレート ID または `auto`）、`features`（economy base army garrison lanes waves territory heroes spells survival planets 2d casual portrait scifi modern） |
 | プロジェクト | `title`、`location`、`studio`（bundle id `com.<studio>.<slug>`）、`version`、`orientation`、`languages`、`platforms`、`seed` |
 | チュートリアル | `tutorial`（`both` / `hard` / `soft` / `none`）、`tutorialForced`、`tutorialSkippable`、`tutorialDim`、`hints` |
@@ -58,9 +58,9 @@
 `match_run` で確認し、WIZARD.md に「## Агент: что сделано」を書き込みます。
 
 - 接続：ウィザードには Agent ウィンドウと同じ「AI エージェントを接続」パネルが表示されます（`EditorMcpConnect.*`、`core/McpInstall.h`）。
-  1 クリックで aiversemcp がクライアントの設定に書き込まれ、その 1 つの接続を両方で使います。
+  1 クリックで nemimcp がクライアントの設定に書き込まれ、その 1 つの接続を両方で使います。
 - エディターからの起動（`core/WizardAgent.*`、CLI が見つかるようにユーザーのログインシェル経由）：Claude Code
-  `claude -p --output-format stream-json --allowedTools mcp__aiverse` と Codex CLI `codex exec --full-auto`。タスクは stdin に渡され、
+  `claude -p --output-format stream-json --allowedTools mcp__nemi` と Codex CLI `codex exec --full-auto`。タスクは stdin に渡され、
   作業ディレクトリはプロジェクトフォルダです。CLI は PATH、一般的なインストール先、ユーザーのシェル、デスクトップアプリ内
   （Claude Code は `~/Library/Application Support/Claude/claude-code/<version>/…/claude.app`、Codex は
   `ChatGPT.app/Contents/Resources/codex-cli`）から探します。進捗はアクティビティフィード（Agent ウィンドウ）、ステータスバー、ウィザードの
@@ -74,7 +74,7 @@
   呼ぶエージェントがゲームの名前やテキストを渡せます。
 
 エディターの Game ビューでのチュートリアル：エディターにはステップパネルを表示するゲーム UI がないため、ビュースクリプトが `wiz_tut_off` を
-送り、チュートリアルマップは通常の対戦として遊ばれます。パネル、矢印、コマンドの絞り込みはゲームクライアント（AiverseGame、ビルド）で
+送り、チュートリアルマップは通常の対戦として遊ばれます。パネル、矢印、コマンドの絞り込みはゲームクライアント（NemiGame、ビルド）で
 動作します。エディターが開くのはチュートリアルではなく最初のレベルです。
 
 ## 検証

@@ -1,4 +1,4 @@
-// Entry point of the game client (AiverseGame): command line, window settings, splash -> GameClient.
+// Entry point of the game client (NemiGame): command line, window settings, splash -> GameClient.
 // The client itself (GameClient*.cpp, Client*.cpp) is also hosted by the editor's Game window.
 #include <cstdio>
 #include <fstream>
@@ -14,24 +14,24 @@
 #include "HostBoot.h"
 #include "engine/platform/EngineDir.h"
 #include "GameClient.h"
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "MarkupDebugHost.h"
-#if defined(__EMSCRIPTEN__) && AIVERSE_NATIVE_HOT_RELOAD
+#if defined(__EMSCRIPTEN__) && NEMI_NATIVE_HOT_RELOAD
 #include "engine/game/NativeHotReload.h"
 #endif
 #endif
 
-using namespace aiverse;
+using namespace nemi;
 using platform::Event;
 
-namespace aiverse::client {
+namespace nemi::client {
 GameClient* g_client = nullptr;
 }
 
-#if defined(AIVERSE_CLIENT_ACTOR)
+#if defined(NEMI_CLIENT_ACTOR)
 int actorClientMain(int argc, char** argv);   // apps/actor/client.cpp
 #endif
-#if defined(AIVERSE_CLIENT_VOXEL)
+#if defined(NEMI_CLIENT_VOXEL)
 int voxelClientMain(int argc, char** argv);   // games/voxel-sandbox/apps/client.cpp
 #endif
 
@@ -49,27 +49,27 @@ std::string projectModule(const std::string& project) {
 }
 }
 
-int aiverseMain(int argc, char** argv) {
-    using namespace aiverse::client;
+int nemiMain(int argc, char** argv) {
+    using namespace nemi::client;
     // One client for every project: the project's data picks the host, not the executable.
     std::string project;
     for (int i = 1; i + 1 < argc; ++i)
         if (std::string(argv[i]) == "--project") project = argv[++i];
-#if defined(AIVERSE_CLIENT_ACTOR) || defined(AIVERSE_CLIENT_VOXEL)
+#if defined(NEMI_CLIENT_ACTOR) || defined(NEMI_CLIENT_VOXEL)
     platform::resolveContentRoot();   // an exported game: its game.json is there, before run() looks for it
 #endif
     const std::string module = projectModule(project);
-#if defined(AIVERSE_CLIENT_ACTOR)
+#if defined(NEMI_CLIENT_ACTOR)
     if (module == "actor") return actorClientMain(argc, argv);
-#elif defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+#elif defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
     if (module == "actor") {
         std::fprintf(stderr, "Actor systems are not in this build; add actor-systems to packaging.engineModules\n");
         return 1;
     }
 #endif
-#if defined(AIVERSE_CLIENT_VOXEL)
+#if defined(NEMI_CLIENT_VOXEL)
     if (module == "voxel") return voxelClientMain(argc, argv);
-#elif defined(AIVERSE_GAME_NO_VOXEL_SYSTEMS)
+#elif defined(NEMI_GAME_NO_VOXEL_SYSTEMS)
     if (module == "voxel") {
         std::fprintf(stderr, "Voxel systems are not in this build; add voxel-systems to packaging.engineModules\n");
         return 1;
@@ -78,14 +78,14 @@ int aiverseMain(int argc, char** argv) {
     // The desktop platform resolves its content root during run(), before window configuration.
     if (!project.empty()) {
 #ifdef _WIN32
-        const int error = _putenv_s("AIVERSE_CONTENT", project.c_str());
+        const int error = _putenv_s("NEMI_CONTENT", project.c_str());
 #else
-        const int error = setenv("AIVERSE_CONTENT", project.c_str(), 1);
+        const int error = setenv("NEMI_CONTENT", project.c_str(), 1);
 #endif
         if (error) { std::fprintf(stderr, "Could not select the project content directory\n"); return 1; }
     }
-#if defined(AIVERSE_SOURCE_DIR)
-    useEngineAssets(platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argv[0]), platform::hostExecutablePath(argv[0]));   // the engine's loading screen art in dev runs on a project folder
+#if defined(NEMI_SOURCE_DIR)
+    useEngineAssets(platform::resolveEngineDir(NEMI_SOURCE_DIR, argv[0]), platform::hostExecutablePath(argv[0]));   // the engine's loading screen art in dev runs on a project folder
 #endif
     static GameClient client;
     static ClientBoot boot;   // splash / loading screen (ClientSplash.h)
@@ -94,20 +94,20 @@ int aiverseMain(int argc, char** argv) {
     static bool replayFailed = false;
     g_client = &client;
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE";
+    cfg.title = "Nemi";
     cfg.width = 1280; cfg.height = 760;
-#ifdef AIVERSE_SPLASH_BACKGROUND   // aiversebuild: game.json splash.background, the window colour before the first frame
-    cfg.clearColor[0] = float((AIVERSE_SPLASH_BACKGROUND >> 16) & 0xff) / 255.0f;
-    cfg.clearColor[1] = float((AIVERSE_SPLASH_BACKGROUND >> 8) & 0xff) / 255.0f;
-    cfg.clearColor[2] = float(AIVERSE_SPLASH_BACKGROUND & 0xff) / 255.0f;
+#ifdef NEMI_SPLASH_BACKGROUND   // nemibuild: game.json splash.background, the window colour before the first frame
+    cfg.clearColor[0] = float((NEMI_SPLASH_BACKGROUND >> 16) & 0xff) / 255.0f;
+    cfg.clearColor[1] = float((NEMI_SPLASH_BACKGROUND >> 8) & 0xff) / 255.0f;
+    cfg.clearColor[2] = float(NEMI_SPLASH_BACKGROUND & 0xff) / 255.0f;
 #endif
     platform::AppCallbacks cb;
     cb.frame = [](gfx::Device& d, double dt) { boot.frame(d, dt); };
-    if (const char* path = std::getenv("AIVERSE_PULSE_CAPTURE"); path && *path)
+    if (const char* path = std::getenv("NEMI_PULSE_CAPTURE"); path && *path)
         cb.afterFrame = [](gfx::Device&) { client.pulseAfterFrame(); };
     cb.event = [](const Event& e) { boot.event(e); };
     cb.shutdown = [] { boot.shutdown(); };
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     // Packaged Debug uses the same standalone entry point. No Studio bridge
     // or development machine connection is necessary.
     static MarkupDebugHost markup;
@@ -129,42 +129,42 @@ int aiverseMain(int argc, char** argv) {
         [] { return g_client->pausedPresentationFault(); },
         {} // MARKUP owns and guards its own LivePatch session.
         ,[] { return g_client->markupReproPoint(); }
-        ,[]() -> std::optional<aiverse::markup::PerfFrame> { return g_client->markupPerfSnapshot(); }
-        ,[](const std::filesystem::path& dir,const aiverse::markup::ReproPoint& at,std::string& error) {
+        ,[]() -> std::optional<nemi::markup::PerfFrame> { return g_client->markupPerfSnapshot(); }
+        ,[](const std::filesystem::path& dir,const nemi::markup::ReproPoint& at,std::string& error) {
             return g_client->writeMarkupRepro(dir,at,error);
         }
-#if defined(AIVERSE_BRIDGE_ORIGIN)
-        ,[](aiverse::livepatch::Kind kind) {return g_client->makeLivePatchMaterialAdapter(kind);}
-        ,[](const aiverse::markup::Annotation& a,const aiverse::markup::SceneContext* scene) {
+#if defined(NEMI_BRIDGE_ORIGIN)
+        ,[](nemi::livepatch::Kind kind) {return g_client->makeLivePatchMaterialAdapter(kind);}
+        ,[](const nemi::markup::Annotation& a,const nemi::markup::SceneContext* scene) {
             return g_client->livePatchMaterialContext(a,scene);
         }
-        ,[](std::optional<std::uint64_t> target) -> std::optional<aiverse::markup::EditSchema> {
+        ,[](std::optional<std::uint64_t> target) -> std::optional<nemi::markup::EditSchema> {
             // Read model of the running simulation's registered LivePatch
             // Object readers and writers. Keep the complete ECS generation.
             const auto* sim=g_client->simulation();
             if(!sim)return std::nullopt;
-            const aiverse::Entity entity=target?aiverse::Entity{std::uint32_t(*target),std::uint32_t(*target>>32)}:aiverse::Entity{};
+            const nemi::Entity entity=target?nemi::Entity{std::uint32_t(*target),std::uint32_t(*target>>32)}:nemi::Entity{};
             if(target&&!sim->world().alive(entity))return std::nullopt;
-            aiverse::markup::EditSchema schema;
+            nemi::markup::EditSchema schema;
             for(const auto& f:sim->liveEditFields()) {
-                if(!aiverse::markup::editName(f.component)||!aiverse::markup::editName(f.field))continue;
-                aiverse::markup::EditableField field{f.component,f.field,f.title,
-                    f.kind==aiverse::LiveEditValue::Integer?aiverse::markup::FieldKind::Integer:
-                    f.kind==aiverse::LiveEditValue::Vec3?aiverse::markup::FieldKind::Vec3:aiverse::markup::FieldKind::Number};
+                if(!nemi::markup::editName(f.component)||!nemi::markup::editName(f.field))continue;
+                nemi::markup::EditableField field{f.component,f.field,f.title,
+                    f.kind==nemi::LiveEditValue::Integer?nemi::markup::FieldKind::Integer:
+                    f.kind==nemi::LiveEditValue::Vec3?nemi::markup::FieldKind::Vec3:nemi::markup::FieldKind::Number};
                 std::vector<std::int64_t> raw;
-                if(target&&f.read&&f.read(*sim,entity,raw)&&raw.size()==aiverse::liveEditArity(f.kind)) {
+                if(target&&f.read&&f.read(*sim,entity,raw)&&raw.size()==nemi::liveEditArity(f.kind)) {
                     std::array<double,3> value{};
                     for(std::size_t i=0;i<raw.size();++i)
-                        value[i]=f.kind==aiverse::LiveEditValue::Integer?double(raw[i]):aiverse::fromQ16(raw[i]).toDouble();
-                    field.current=aiverse::markup::checkedFieldValue(field.kind,std::span<const double>(value.data(),raw.size()));
+                        value[i]=f.kind==nemi::LiveEditValue::Integer?double(raw[i]):nemi::fromQ16(raw[i]).toDouble();
+                    field.current=nemi::markup::checkedFieldValue(field.kind,std::span<const double>(value.data(),raw.size()));
                 }
                 schema.fields.push_back(std::move(field));
             }
             schema.spawn=sim->liveEditCanSpawn();schema.remove=sim->liveEditCanRemove();
             return schema;
         }
-        ,[](const aiverse::livepatch::Envelope& e,const std::vector<std::uint8_t>& payload,std::string& why) {
-            return g_client->livePatchRelaunchBundle(e,payload,AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,why);
+        ,[](const nemi::livepatch::Envelope& e,const std::vector<std::uint8_t>& payload,std::string& why) {
+            return g_client->livePatchRelaunchBundle(e,payload,NEMI_BRIDGE_BUILD,NEMI_BRIDGE_PROJECT,why);
         }
 #endif
         ,[] { return g_client->takeMarkupUiCoverage(); }
@@ -179,11 +179,11 @@ int aiverseMain(int argc, char** argv) {
         ,[] { return g_client->simulation(); }
         ,[]() -> const i18n::Localization& { return g_client->markupLanguage(); }
     });
-#if defined(AIVERSE_BRIDGE_ORIGIN) && defined(__EMSCRIPTEN__) && AIVERSE_NATIVE_HOT_RELOAD
+#if defined(NEMI_BRIDGE_ORIGIN) && defined(__EMSCRIPTEN__) && NEMI_NATIVE_HOT_RELOAD
     // livepatch-web-code: a browser has no build folder; the module of a code:<id> proposal comes from the bridge by
     // hash into the in-memory module folder the code: target scans (GameClientLivePatch.cpp).
     markup.setCodeSink([](const std::string& id,const std::string& sha,const std::string& bytes,std::string* why) {
-        return aiverse::game::stageNativeCode(aiverse::game::nativeCodeFolder(),id,sha,bytes,why);
+        return nemi::game::stageNativeCode(nemi::game::nativeCodeFolder(),id,sha,bytes,why);
     });
 #endif
     markup.setPauseAsync([] { return g_client && g_client->markupPauseAsync(); });   // network match: pause for everyone
@@ -200,8 +200,8 @@ int aiverseMain(int argc, char** argv) {
                 if(prepared)device.setScreenReadable(g_client&&g_client->markupUiReadsScreen());
             }
         } readback{d,std::exchange(preparingReadback,false)};
-#if defined(AIVERSE_BRIDGE_ORIGIN)
-        if(g_client)g_client->setLivePatchBuild(AIVERSE_BRIDGE_BUILD);
+#if defined(NEMI_BRIDGE_ORIGIN)
+        if(g_client)g_client->setLivePatchBuild(NEMI_BRIDGE_BUILD);
 #endif
         if (markup.frame(d,dt)) {
             if (g_client) g_client->markupNetKeepAlive();   // network match: pings and pause messages go on
@@ -268,19 +268,19 @@ int aiverseMain(int argc, char** argv) {
         // --shader-warmup all|visible|after-first-frame (web URL ?shader-warmup=visible): overrides the build option
         if (a == "--shader-warmup" && i + 1 < argc) {
 #ifdef _WIN32
-            _putenv_s("AIVERSE_SHADER_WARMUP", argv[++i]);
+            _putenv_s("NEMI_SHADER_WARMUP", argv[++i]);
 #else
-            setenv("AIVERSE_SHADER_WARMUP", argv[++i], 1);
+            setenv("NEMI_SHADER_WARMUP", argv[++i], 1);
 #endif
         }
-        // --adaptive-fake-ms <ms> (web URL ?adaptive-fake-ms=40): AIVERSE_ADAPTIVE_FAKE_MS, extra load the quality
+        // --adaptive-fake-ms <ms> (web URL ?adaptive-fake-ms=40): NEMI_ADAPTIVE_FAKE_MS, extra load the quality
         // governor sees on every frame (testing). tools/webgpu/record_pack.sh uses it to walk the whole quality ladder,
         // so the WGSL pack also holds the programs of the lower tiers a slow phone steps down to.
         if (a == "--adaptive-fake-ms" && i + 1 < argc) {
 #ifdef _WIN32
-            _putenv_s("AIVERSE_ADAPTIVE_FAKE_MS", argv[++i]);
+            _putenv_s("NEMI_ADAPTIVE_FAKE_MS", argv[++i]);
 #else
-            setenv("AIVERSE_ADAPTIVE_FAKE_MS", argv[++i], 1);
+            setenv("NEMI_ADAPTIVE_FAKE_MS", argv[++i], 1);
 #endif
         }
         // --gfx vulkan|gl: RHI backend on Windows, Linux, Android (game.json "graphics", GraphicsSettings.h)
@@ -298,15 +298,15 @@ int aiverseMain(int argc, char** argv) {
         code += previewLua;
         g_client->previewScreen(code);
     }
-    // AIVERSE_SPLASH=off: load in the init callback (old behaviour); full: the whole splash even with --map
+    // NEMI_SPLASH=off: load in the init callback (old behaviour); full: the whole splash even with --map
     ClientBoot::Mode mode = autostartMap != size_t(-1) ? ClientBoot::Mode::LoadingOnly : ClientBoot::Mode::Full;
-    if (const char* s = std::getenv("AIVERSE_SPLASH")) {
+    if (const char* s = std::getenv("NEMI_SPLASH")) {
         if (std::string(s) == "off") mode = ClientBoot::Mode::Off;
         else if (std::string(s) == "full") mode = ClientBoot::Mode::Full;
     }
     if (!previewScreen.empty()) mode = ClientBoot::Mode::Off;   // previews show the screen at once
     // game.json "window": size and mode of the desktop window (WindowSettings.h). Screenshot / CI runs
-    // (AIVERSE_EXIT_AFTER_FRAMES) and --size stay windowed at the asked size, so captures are the same on every machine.
+    // (NEMI_EXIT_AFTER_FRAMES) and --size stay windowed at the asked size, so captures are the same on every machine.
     cb.configure = [](platform::AppConfig& c) {
         std::string text;
         if (!platform::readContentFile("game.json", text)) return;
@@ -315,7 +315,7 @@ int aiverseMain(int argc, char** argv) {
             platform::applyGraphicsSettings(c, game["graphics"], platform::name());
             platform::applyGpuSettings(c, game, platform::name());
             const Json& window = game["window"];
-            const bool capture = std::getenv("AIVERSE_EXIT_AFTER_FRAMES") != nullptr;
+            const bool capture = std::getenv("NEMI_EXIT_AFTER_FRAMES") != nullptr;
             platform::applyWindowSettings(c, window, platform::name(), sizeFromArgs || capture);
             if (capture || sizeFromArgs) c.windowMode = platform::AppConfig::WindowMode::Windowed;
         } catch (const std::exception&) {}   // a broken game.json is reported by the game itself later

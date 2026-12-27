@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::meta::enc {
+namespace nemi::meta::enc {
 
 std::string base64(const uint8_t* p, size_t n, bool url = false, bool pad = true);
 inline std::string base64(std::string_view s, bool url = false, bool pad = true) {
@@ -27,4 +27,4 @@ std::array<uint8_t, 32> hmacSha256(std::string_view key, std::string_view messag
 // Constant-time equality for signatures.
 bool equalBytes(const uint8_t* a, size_t an, const uint8_t* b, size_t bn);
 
-} // namespace aiverse::meta::enc
+} // namespace nemi::meta::enc

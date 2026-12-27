@@ -3,7 +3,7 @@
 #include "engine/nav/NavMeshGeneration.h"
 #include <vector>
 
-namespace aiverse::nav::genscene {
+namespace nemi::nav::genscene {
 inline Real q(int64_t quarters) { return Real::fromRatio(quarters, 4); }   // world units in quarters
 inline void quad(std::vector<GenTriangle>& t, Vec3 a, Vec3 b, Vec3 c, Vec3 d, uint8_t area = 1) {
     t.push_back({a, b, c, area});
@@ -55,4 +55,4 @@ inline Courtyard courtyard(uint64_t seed = 1, int32_t radius = 1) {
     s.areas.push_back({{q(4), q(-4), q(4)}, {q(30), q(4), q(30)}, 2});     // area 2 patch on the floor
     return s;
 }
-} // namespace aiverse::nav::genscene
+} // namespace nemi::nav::genscene

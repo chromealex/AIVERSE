@@ -4,7 +4,7 @@
 #include <limits>
 #include <random>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM clip envelope failure\n";std::abort();}}
 static void identity(float (&m)[16]){
     for(size_t i=0;i<16;++i)m[i]=i%5==0?1.f:0.f;

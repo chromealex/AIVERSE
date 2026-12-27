@@ -15,7 +15,7 @@
 #include <mutex>
 #include <thread>
 
-namespace aiverse::bake {
+namespace nemi::bake {
 using namespace detail;
 
 namespace detail {
@@ -550,4 +550,4 @@ bool bakeLightingWith(const BakeScene& scene, const BakeSettings& settingsIn, Li
     return true;
 }
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

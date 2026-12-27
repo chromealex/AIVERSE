@@ -128,11 +128,11 @@ int main() {
             return 77;
         }
         std::printf("[spectrafx-metal-gpu] device=%s\n",device.name.UTF8String);
-        auto evolution=compile(device,aiverse::fx::kSpectraFxComputeMetal,
+        auto evolution=compile(device,nemi::fx::kSpectraFxComputeMetal,
                                "evolution");
-        auto sorting=compile(device,aiverse::fx::kSpectraFxAlphaSortMetal,
+        auto sorting=compile(device,nemi::fx::kSpectraFxAlphaSortMetal,
                              "alpha-sort");
-        auto compaction=compile(device,aiverse::fx::kSpectraFxCompactMetal,
+        auto compaction=compile(device,nemi::fx::kSpectraFxCompactMetal,
                                 "compaction");
         if(!evolution||!sorting||!compaction) return 1;
 

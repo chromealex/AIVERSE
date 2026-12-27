@@ -1,7 +1,7 @@
 #include "engine/render/MacroAnalyticShaders.h"
 #include <emscripten/emscripten.h>
 
-namespace macro = aiverse::render::macro;
+namespace macro = nemi::render::macro;
 
 // Both the ray kernel and the packed material parameters are shared with the
 // native model renderer. The browser host supplies a flat metric test chart.

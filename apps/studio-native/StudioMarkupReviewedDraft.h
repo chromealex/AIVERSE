@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioMarkupReviewBinding {
     std::string project, lease, previewId;
     markup::FrameKey frame{};
@@ -43,4 +43,4 @@ public:
 private:
     std::optional<Review> review_;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

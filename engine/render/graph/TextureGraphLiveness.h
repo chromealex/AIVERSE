@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 struct DagLifetimeStep {
     size_t node=0;
     std::vector<size_t> releaseAfter;
@@ -54,4 +54,4 @@ inline DagLifetimePlan planDagLifetime(const std::vector<std::vector<size_t>>& i
     if(live!=plan.retainedOutputs)throw std::logic_error("texture DAG lifetime mismatch");
     return plan;
 }
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

@@ -13,7 +13,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 template<class T> class PrefabStaticInspector {
 public:
@@ -139,4 +139,4 @@ private:
     bool sealed_=false;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

@@ -59,11 +59,11 @@
 
 ## Интеграция с native-кодом и хостом
 
-Подключите `<aiverselib/mechanics/Configured.h>`, нужный заголовок политики и `genre/Persistence.h`.
-Исполняемые хосты линкуют `AIVERSE::genre`; зарегистрированные OBJECT-модули вызывают
-`aiverse_native_use_genre(aiverse_native_<id>)` после `aiverse_native_module(...)`. Эта функция вешает зависимости
-бэкенда коллизий на владеющую цель aiverse_game, избегая циклов линковки объектных библиотек.
-Для политик только из заголовков без коллизий снарядов достаточно `AIVERSE::gameplay_native`.
+Подключите `<nemilib/mechanics/Configured.h>`, нужный заголовок политики и `genre/Persistence.h`.
+Исполняемые хосты линкуют `NEMI::genre`; зарегистрированные OBJECT-модули вызывают
+`nemi_native_use_genre(nemi_native_<id>)` после `nemi_native_module(...)`. Эта функция вешает зависимости
+бэкенда коллизий на владеющую цель nemi_game, избегая циклов линковки объектных библиотек.
+Для политик только из заголовков без коллизий снарядов достаточно `NEMI::gameplay_native`.
 
 Проверенные настройки и хранение в NativeState см. в `examples/native/libraries/ActionBotsConsumer.cpp`.
 Native-модуль library_demo теперь инициализирует эти записи в setup (модуль VERSION 7: добавлены жанровые записи этапов 1–4, включая головоломки, карты/тактику, транспорт/спорт и поселение/выживание).
@@ -206,7 +206,7 @@ ProjectileState, MatchState, CaptureState и StoryState. Каждой подси
 чтобы переносить записи в массивы NativeState. Сохранение ботов использует тот же байтовый мост.
 
 Запустите catalog.py check, generate_gameplay.py --check, tests/libraries/run.py и native_consumer.py.
-Запустите корневой `aiverse_library_action_bots_tests` и автономный тест под ASan/UBSan. Для подключения к движку добавьте
+Запустите корневой `nemi_library_action_bots_tests` и автономный тест под ASan/UBSan. Для подключения к движку добавьте
 настоящие приёмочные проверки геймплея, а также проверки реплея и сохранений. Текущие тесты проверяют политики C++ и настоящие
 коллизии; это не заявление о том, что поставляется законченный UI платформера, файтинга или сюжетной игры. В этом наборе нет изменений
 рендеринга. Пути выполнения Windows, подачи на Metal, мобильных платформ и веба остаются непроверенными.
@@ -227,8 +227,8 @@ ProjectileState, MatchState, CaptureState и StoryState. Каждой подси
 ## Боевые действия (combat-actions 0.1.0)
 
 Заголовок `genre/CombatActions.h` (+ адаптеры настроек `CombatConfigured.h`, JSON хитбоксов `CombatData.h`).
-Цель `AIVERSE::lib_combat_actions` (зависит от `lib_melee_combat`, `aiverse_engine`); native OBJECT-модули
-вызывают `aiverse_native_use_libraries(target combat-actions)`. Навык: `skills/gameplay/aiverse-combat-actions`.
+Цель `NEMI::lib_combat_actions` (зависит от `lib_melee_combat`, `nemi_engine`); native OBJECT-модули
+вызывают `nemi_native_use_libraries(target combat-actions)`. Навык: `skills/gameplay/nemi-combat-actions`.
 
 **Формы и попадания:** метры в Fixed; yaw в оборотах вокруг +Y (yaw 0 смотрит на +Z, +X — вправо). `CombatShape` — это
 сфера (центр a), капсула (отрезок a..b) или бокс (центр a, половинные размеры, вращение только по yaw, радиус 0).
@@ -271,8 +271,8 @@ lockRangeMilli/lockBreakMilli (миллиметры), lockHalfAngleMilli (мил
 хешируют канонические байты для контрольной суммы симуляции. Все шаговые функции отвергают повторные и идущие назад тики.
 `ActionBotsConsumer.cpp` проводит один взмах по защищающемуся, разрешает контакт, применяет стойкость и сохраняет
 `genre.combat`, `genre.combat_swing` и `genre.combat_hash` в NativeState. Проверено только с g++ 11
-(Linux VM): проверки синтаксиса заголовков, исходники `aiverse_library_action_bots_tests`, собранные вручную (также ASan/UBSan), и
-функция-потребитель в автономном драйвере. Полная сборка движка, aiverse_tests, тесты изоляции CMake,
+(Linux VM): проверки синтаксиса заголовков, исходники `nemi_library_action_bots_tests`, собранные вручную (также ASan/UBSan), и
+функция-потребитель в автономном драйвере. Полная сборка движка, nemi_tests, тесты изоляции CMake,
 экспорт native-модуля и headless-матчи с восстановлением для этого пакета не запускались.
 
 ## Оружие и баллистика (weapon-policies 0.2.0)
@@ -350,7 +350,7 @@ lockRangeMilli/lockBreakMilli (миллиметры), lockHalfAngleMilli (мил
 (также под ASan/UBSan), покрывающий цепочки пробития, порядок/затухание/перекрытие взрывов, последовательности питания/перезарядки/
 перегрева, уровни заряда, сложение обвесов, точность прицеливания, сохранение/восстановление и недопустимые данные, а также
 автономный запуск функции ActionBotsConsumer. В том изменении не проверено: CMake/полная сборка движка,
-`aiverse_tests`, headless-матчи, MSVC/clang, выполнение на платформах.
+`nemi_tests`, headless-матчи, MSVC/clang, выполнение на платформах.
 
 ## Цели матча (match-rules 0.2.0)
 
@@ -434,14 +434,14 @@ capture/hill/extraction/bombSite, путь груза + контрольные �
 `action_bots_tests.cpp`, собранный вручную и запущенный (также под ASan/UBSan), покрывающий каждый режим, граничные случаи оспаривания/затухания/
 прерывания, многорежимный матч на 80 тиков, восстановленный на середине с идентичными хешами, недопустимые
 записи/настройки/раскладки и цепочку ActionBotsConsumer в автономном драйвере. Не проверено: CMake/полная сборка движка,
-`aiverse_tests`, экспорт native-модуля, headless-матчи, clang/MSVC, выполнение на платформах.
+`nemi_tests`, экспорт native-модуля, headless-матчи, clang/MSVC, выполнение на платформах.
 
 ## Скрытность и органы чувств (stealth-senses 0.1.0)
 
 Заголовки `genre/Senses.h` (политика), `genre/SensesConfigured.h` (адаптеры настроек), `genre/SensesData.h`
-(JSON маскировок/укрытий) и `genre/SensesPersistence.h` (сохранение/загрузка, хеширование). Цель `AIVERSE::lib_stealth_senses`
-(зависит от `aiverse_engine`); native OBJECT-модули вызывают `aiverse_native_use_libraries(target stealth-senses)`.
-Навык: `skills/gameplay/aiverse-stealth-senses`. Это общая политика восприятия для каждого агента — стражников, монстров и
+(JSON маскировок/укрытий) и `genre/SensesPersistence.h` (сохранение/загрузка, хеширование). Цель `NEMI::lib_stealth_senses`
+(зависит от `nemi_engine`); native OBJECT-модули вызывают `nemi_native_use_libraries(target stealth-senses)`.
+Навык: `skills/gameplay/nemi-stealth-senses`. Это общая политика восприятия для каждого агента — стражников, монстров и
 ботов; туман войны RTS остаётся в `modules/rts` (RtsVision). Долговременная память и ранжирование угроз могут строиться на `ai-perception`.
 
 **Тик.** `stepSenses(config, defs, state, tick, input, los, occlusion)` один раз за авторитетный тик, строго
@@ -527,15 +527,15 @@ trail*, пороги/приросты/затухание подозрения, a
 `action_bots_tests.cpp`, собранный вручную (также под ASan/UBSan), покрывающий конусы/дальности, порядок и бюджет LOS, перекрытие и бюджет
 шума, пороги и затухание подозрения, задержку и ретрансляцию тревог, планирование/прекращение/перепланирование поиска, маскировки,
 укрытия и раскрытие, следы, детерминизм сохранения/восстановления и недопустимые данные, а также цепочку ActionBotsConsumer в автономном
-драйвере. Не запускались: CMake/изоляция, `aiverse_tests`, экспорт native-модуля, headless-матчи с восстановлением, clang/MSVC.
+драйвере. Не запускались: CMake/изоляция, `nemi_tests`, экспорт native-модуля, headless-матчи с восстановлением, clang/MSVC.
 
 ## Жанровые боты (action-bots 0.1.0)
 
 Заголовки в `bots/`: `ActionBotCommon.h` (сложность, запись восприятия, выбор цели), `MeleeBot.h`, `RangedBot.h`,
 `ObjectivePolicy.h`, `SquadRoles.h`, `ActionBotPersistence.h`, общий `ActionBots.h`, адаптеры настроек
-`ActionBotConfig.h`. Цель `AIVERSE::lib_action_bots` (зависит от `combat-actions`, `weapon-policies`,
-`configuration`); native OBJECT-модули вызывают `aiverse_native_use_libraries(target action-bots)`. Навык:
-`skills/ai/aiverse-action-bots`. Пространство имён `aiverse::lib::bots`; политики не зависят от жанровых меток.
+`ActionBotConfig.h`. Цель `NEMI::lib_action_bots` (зависит от `combat-actions`, `weapon-policies`,
+`configuration`); native OBJECT-модули вызывают `nemi_native_use_libraries(target action-bots)`. Навык:
+`skills/ai/nemi-action-bots`. Пространство имён `nemi::lib::bots`; политики не зависят от жанровых меток.
 
 **Контракт.** Каждая политика — чистый шаг принятия решения: один вызов на бота (или отряд) за строго возрастающий тик
 (повторные/идущие назад тики и недопустимый ввод возвращают nullopt, не меняя состояние). Она читает снимок,
@@ -619,7 +619,7 @@ allies,enemies,active}`. Целочисленная оценка: ценност
 упреждение, перезарядку, гистерезис нагрева, контроль очереди, укрытия, стабильность ролей, построения, оценку целей,
 сохранение и недопустимые настройки/данные. Проверено только с g++ 11 (Linux VM): проверки синтаксиса заголовков, тесты genre,
 собранные вручную (также ASan/UBSan), и автономный запуск функции ActionBotsConsumer. Не проверено: CMake/полная сборка
-движка, `aiverse_tests`, изоляция CMake, экспорт native-модуля, headless-матчи с восстановлением, MSVC/clang, выполнение на платформах.
+движка, `nemi_tests`, изоляция CMake, экспорт native-модуля, headless-матчи с восстановлением, MSVC/clang, выполнение на платформах.
 
 **Восприятие из stealth-senses.** `bots/SensesPerception.h` `perceivedFromSenses(records, observer, facts,
 filter)` преобразует `genre::PerceivedTarget` (stealth-senses) в `PerceivedTarget` бота. Цель, которая
@@ -712,12 +712,12 @@ slots с unit, level, opened, inTeam, perks). `battleDeckError` проверяе
 `progressionConfigHash` в конверте сохранения. `examples/native/libraries/ProgressionConsumer.cpp` прогоняет цепочку убийство ->
 сфера -> подбор -> предложение -> выбор и сохраняет `genre.perks`, `genre.pickups`, `genre.summons`.
 
-**Проверка.** `tests/libraries/perks_tests.cpp` (`aiverse_library_progression_tests <repo>`) покрывает ошибки
+**Проверка.** `tests/libraries/perks_tests.cpp` (`nemi_library_progression_tests <repo>`) покрывает ошибки
 JSON, ограничения колоды и количество вариантов выбора, порядок конвейера/ограничения/носителей/улучшения/пересчёт здоровья, таблицу/кривую/
 рост опыта/остаток подбора, предложения (уровни только с наймом при заблокированных слотах, предпочтение новых наймов, явные выборы,
 перебросы, устаревшие ревизии, хуки, исчерпанные пулы, выбор бота), подбор (приземление, владение, магнит, лимит слияния,
 истечение, наведение/освобождение), призыв (прогресс/сброс, восстановление/подтверждение, одноразовость, перезарядка, полный отряд, отмена,
-истечение, заряды, удаление владельца), сохранение и настройки. `aiverse_progression --root <repo> --verify` проигрывает
+истечение, заряды, удаление владельца), сохранение и настройки. `nemi_progression --root <repo> --verify` проигрывает
 скриптовый забег бота на 5400 тиков (убийства, сферы, предложения, найм, смерти, восстановление призывом) и требует одинаковых
 контрольных сумм для повтора и для сохранения/восстановления посреди матча. Проверено только с g++ 11 на Linux VM (заголовки с
 -Wall -Wextra -Werror -pedantic, тесты и безголовый прогон собраны вручную). Не проверено: MSVC/clang, изоляция CMake,
@@ -733,7 +733,7 @@ JSON, ограничения колоды и количество вариант
 
 Заголовки `genre/NarrativeScenes.h` (политика), `genre/NarrativeCues.h` (запись `CueRequest`, общая с владельцами кинематографии),
 `genre/NarrativeSceneData.h` (JSON), `genre/NarrativeScenePersistence.h` (сохранение/загрузка, хеширование) и `genre/NarrativeConfigured.h`
-(настройки). Цель `AIVERSE::lib_narrative_graphs` (теперь объявляет `aiverse_engine`). Старый API `Story` / `readStory` /
+(настройки). Цель `NEMI::lib_narrative_graphs` (теперь объявляет `nemi_engine`). Старый API `Story` / `readStory` /
 `chooseStory` / `StoryState` и вид записи 7 не изменились; `readNarrativeWorld` также загружает старый
 `examples/libraries/genre/story.json` (без `facts` упомянутые ключи становятся постоянными целочисленными фактами на всём диапазоне int64
 с начальным значением 0; без `scenes` сцена 1 входит в первый узел; старые изменения add ограничиваются, а не отклоняют переполнение).
@@ -805,11 +805,11 @@ tick, input)` вызывается один раз за авторитетный
 по сценам и тикам, сброс локального состояния сцены против постоянного состояния мира, главы/акты, порядок и последовательности сигналов, приоритет
 барков/перезарядки/once/разрешение равенства, ограничения журнала, пропуск прочитанного и автопродвижение, сохранение/восстановление посреди сцены с идентичным
 продолжением, отклонённые тики/команды и пути неверных данных, а также цепочку ActionBotsConsumer в отдельном драйвере.
-Не запускалось: CMake/изоляция, `aiverse_tests`, экспорт нативного модуля, безголовые матчи с восстановлением, clang/MSVC.
+Не запускалось: CMake/изоляция, `nemi_tests`, экспорт нативного модуля, безголовые матчи с восстановлением, clang/MSVC.
 
 ## FOLD · складки пространства
 
-Подключите `<aiverselib/mechanics/portals-rewind/Fold.h>` из пакета
+Подключите `<nemilib/mechanics/portals-rewind/Fold.h>` из пакета
 `portals-rewind`. Вызовите `mapFoldPoint(portals, id, local)` для точки
 на плоскости проёма. Координаты в метрах задаются вправо и вверх от центра,
 третья координата равна нулю. Результат содержит идентификатор связанной
@@ -830,9 +830,9 @@ tick, input)` вызывается один раз за авторитетный
 Заголовки в `genre/`: `PhysicalInteractions.h` (общий заголовок + `InteractionDefinitions`), `Carry.h`, `Push.h`, `Ropes.h`,
 `Doors.h`, `Platforms.h`, `Breakables.h`, общий `PhysicalCommon.h` (события, `WorldCollision`, перемещение с заметанием) и
 `InteractionConfig.h`, адаптер настроек `InteractionConfigured.h`, JSON `InteractionData.h`, записи
-`InteractionPersistence.h`. Цель `AIVERSE::lib_physical_interactions` (зависит от `configuration`, `aiverse_engine`,
-`aiverse_world`); нативные OBJECT-модули вызывают `aiverse_native_use_libraries(target physical-interactions)`. Навык:
-`skills/gameplay/aiverse-physical-interactions`. Отделён от `object-interactions` (меню действий и встроенные команды
+`InteractionPersistence.h`. Цель `NEMI::lib_physical_interactions` (зависит от `configuration`, `nemi_engine`,
+`nemi_world`); нативные OBJECT-модули вызывают `nemi_native_use_libraries(target physical-interactions)`. Навык:
+`skills/gameplay/nemi-physical-interactions`. Отделён от `object-interactions` (меню действий и встроенные команды
 взаимодействия движка): предпросмотр там никогда не разрешает эти изменения.
 
 **Предпросмотр PARALLAX.** В `Parallax.h` функция
@@ -948,7 +948,7 @@ grounded`); отчёт перечисляет `RiderCarry{rider, platform, delta
 в течение 90 тиков (точное смещение в покое, относительная ходьба), порядок пассажиров по возрастанию, ожидания, восстановление; пороги разрушаемых объектов,
 иммунитет, повторы, стадии, зёрна обломков; неверные JSON/настройки/ввод. Проверено только с g++ 11 (Linux VM): синтаксические
 проверки заголовков, жанровые тесты, собранные вручную, физические тесты также под ASan/UBSan и полная цепочка ActionBotsConsumer
-в отдельном драйвере. Не проверено: CMake/изоляция, `aiverse_tests`, экспорт нативного модуля, безголовые матчи
+в отдельном драйвере. Не проверено: CMake/изоляция, `nemi_tests`, экспорт нативного модуля, безголовые матчи
 с восстановлением, MSVC/clang, платформенные среды выполнения, любое отображение обломков Box3D.
 
 ## Кинематографичный геймплей (cinematic-gameplay 0.1.0)
@@ -956,9 +956,9 @@ grounded`); отчёт перечисляет `RiderCarry{rider, platform, delta
 Заголовки `genre/CinematicTime.h` (домены масштаба времени), `genre/CinematicQte.h` (оценка QTE),
 `genre/CinematicScene.h` (определения, состояние, проверка), `genre/CinematicRunner.h` (`stepScene`), общий заголовок
 `genre/Cinematic.h`, `genre/CinematicData.h` (JSON сцен), `genre/CinematicConfigured.h` (адаптеры настроек) и
-`genre/CinematicPersistence.h` (сохранение/загрузка, хеширование). Цель `AIVERSE::lib_cinematic_gameplay` (зависит от
-`aiverse_engine`); нативные OBJECT-модули вызывают `aiverse_native_use_libraries(target cinematic-gameplay)`. Навык:
-`skills/gameplay/aiverse-cinematic-gameplay`. Сочетается с системой анимации (клипы/маркеры указываются по ID, а их состояние
+`genre/CinematicPersistence.h` (сохранение/загрузка, хеширование). Цель `NEMI::lib_cinematic_gameplay` (зависит от
+`nemi_engine`); нативные OBJECT-модули вызывают `nemi_native_use_libraries(target cinematic-gameplay)`. Навык:
+`skills/gameplay/nemi-cinematic-gameplay`. Сочетается с системой анимации (клипы/маркеры указываются по ID, а их состояние
 сообщается обратно; `docs/animation-graphs.md` остаётся владельцем воспроизведения) и с `narrative-graphs` (триггеры по сигналам).
 
 **Модель детерминизма.** Авторитетны, сохраняются и хешируются: запросы масштаба времени и накопители по доменам
@@ -1051,7 +1051,7 @@ value 2 по завершении. После загрузки любого со
 порядок сигналов при пропуске/перемотке, тайм-ауты синхронизации/паузу/замороженные домены, оценку QTE каждого вида со сложностью и
 доступностью, ветвления внутри сцены, запасные варианты расстановки и блокировки ввода, возобновление с контрольной точки, очередь повествовательных триггеров,
 сохранение/восстановление посреди сцены на примере библиотеки и неверные данные; кинематографические тесты также под ASan/UBSan, а
-функция ActionBotsConsumer — в отдельном драйвере. Не запускалось: CMake/изоляция, `aiverse_tests`, экспорт нативного модуля,
+функция ActionBotsConsumer — в отдельном драйвере. Не запускалось: CMake/изоляция, `nemi_tests`, экспорт нативного модуля,
 безголовые матчи с восстановлением, clang/MSVC.
 
 **Повествовательные сигналы.** `genre/NarrativeCinematicBridge.h` соединяет narrative-graphs со сценами. Каждый тик владелец передаёт
@@ -1065,13 +1065,13 @@ nextCommandSeq, bindings)`. Сигналы наступают в `tick + delayTi
 ## Решатели головоломок (puzzle-solvers 0.1.0)
 
 `genre/PuzzleSolvers.h` (заголовки `Puzzle{Common,Match3,Flood,Sliding,Constraints,Sokoban,Data,Persistence}.h`) и
-политика бота `bots/PuzzleBot.h`; цель `AIVERSE::lib_puzzle_solvers` (зависит от `grid-puzzles`, чей
+политика бота `bots/PuzzleBot.h`; цель `NEMI::lib_puzzle_solvers` (зависит от `grid-puzzles`, чей
 `strategy/Puzzles.h` 0.2.0 добавляет `pushDeadCells`, `pushDeadlocked`, `solvePushAStar` и `pushHint`). Исполняемый
 пример: `examples/libraries/genre/puzzles` (CTest `library_puzzles_example`).
 
 **Модель детерминизма.** Только целые числа; клетки идут построчно; соседи обходятся влево, вправо, вверх, вниз; ходы-кандидаты,
 цвета, фигуры и значения перебираются по возрастанию; при равенстве всегда выигрывает более ранний кандидат. Случайность —
-только через `aiverse::Random&` вызывающей стороны (генерация/дозаполнение/перемешивание match-3, `puzzleTilesShuffle`, ошибки
+только через `nemi::Random&` вызывающей стороны (генерация/дозаполнение/перемешивание match-3, `puzzleTilesShuffle`, ошибки
 бота). Каждая головоломка с состоянием принимает одну структуру команды с номером `move`, строго большим
 `state.lastMove`; `*Apply` заново проверяет команду по уровню и при отклонении не трогает состояние,
 поэтому ввод игрока и вывод бота идут одним авторитетным путём.
@@ -1108,7 +1108,7 @@ nextCommandSeq, bindings)`. Сигналы наступают в `tick + delayTi
 в конверте сохранения. `examples/native/libraries/PuzzlesConsumer.cpp` играет в match-3 и Сокобан командами бота,
 доказывает единственность судоку 4x4, применяет подсказку и сохраняет `genre.puzzles.*` вместе с `genre.puzzles_hash`.
 
-**Результаты примера** (`aiverse_puzzles_example levels.json`, оба запуска идентичны): match-3 выигран за 20 ходов (очки
+**Результаты примера** (`nemi_puzzles_example levels.json`, оба запуска идентичны): match-3 выигран за 20 ходов (очки
 2520, 4 спецфишки, 14 ходов с каскадами), Сокобан решён A* за 14 ходов / 9 толчков (165 узлов) и воспроизведён
 командами, включая undo/redo, судоку единственно (30 подсказок) и заполнено ботом за 51 ход; итоговый хеш
 `0b6d45dc43315a37`.
@@ -1116,7 +1116,7 @@ nextCommandSeq, bindings)`. Сигналы наступают в `tick + delayTi
 Проверено только с g++ 11 (Linux VM): синтаксические проверки заголовков, все заголовки genre/bots в одной единице трансляции,
 CTest `library_puzzles` и `library_puzzles_example` (также под ASan/UBSan), `strategy_libraries`
 и потребитель в отдельном драйвере. Не запускалось: полный `tests/libraries/run.py`, экспорт нативного модуля,
-`aiverse_tests`, безголовые матчи, clang/MSVC.
+`nemi_tests`, безголовые матчи, clang/MSVC.
 
 ## Карты и пошаговая стратегия (card-games 0.1.0, tactics-grid 0.1.0, cards-turns-bots 0.1.0)
 
@@ -1124,9 +1124,9 @@ CTest `library_puzzles` и `library_puzzles_example` (также под ASan/UBS
 (`cardGameSetup`, `stepCardGame`), `genre/CardGameData.h`, `genre/CardGameConfigured.h`, `genre/CardGamePersistence.h`;
 `genre/TacticsGrid.h` (сетки, передвижение, укрытия, линия огня), `genre/TacticsTurns.h` (ходы с ОД/инициативой, представления),
 `genre/TacticsWeGo.h`, `genre/TacticsData.h`, `genre/TacticsConfigured.h`, `genre/TacticsPersistence.h`; боты
-`bots/CardBot.h`, `bots/TacticsBot.h`. Цели `AIVERSE::lib_card_games` (зависит от `lib_card_runtime`),
-`AIVERSE::lib_tactics_grid`, `AIVERSE::lib_cards_turns_bots` (зависит от обеих); навыки `aiverse-card-games`,
-`aiverse-tactics-grid`, `aiverse-cards-turns-bots`.
+`bots/CardBot.h`, `bots/TacticsBot.h`. Цели `NEMI::lib_card_games` (зависит от `lib_card_runtime`),
+`NEMI::lib_tactics_grid`, `NEMI::lib_cards_turns_bots` (зависит от обеих); навыки `nemi-card-games`,
+`nemi-tactics-grid`, `nemi-cards-turns-bots`.
 
 **Связь со стратегическими средами выполнения.** `card-runtime` (`strategy/Cards.h`) и `turn-scheduler` (`strategy/Turns.h`)
 не изменились, включая их записи `strategy/Persistence.h` (виды 3 и 4). card-games переиспользует словарь зон card-runtime
@@ -1136,7 +1136,7 @@ CTest `library_puzzles` и `library_puzzles_example` (также под ASan/UBS
 задержка) и сам разрешает передвижение, укрытия и выстрелы, поэтому расширение планировщика на месте изменило бы его
 сохраняемый формат и контракт.
 
-**Модель детерминизма.** Всё состояние целочисленное; случайность — только из переданного `aiverse::Random` (перемешивание карт при
+**Модель детерминизма.** Всё состояние целочисленное; случайность — только из переданного `nemi::Random` (перемешивание карт при
 подготовке и муллигане, одно вытягивание на выстрел). Каждое изменение проходит через одну функцию, принимающую команду со
 строго возрастающим порядковым номером (`CardCommand`, `TacticsCommand`, `seq` в WeGo), и проверяется по
 списку допустимых действий; неверная, повторная или сделанная вне своего хода команда возвращает nullopt без изменения состояния и ГСЧ.
@@ -1237,8 +1237,8 @@ buff, counter, reveal, mill), применяемые к выбранной це�
 Заголовки `genre/VehicleControllers.h` (контроллеры), `genre/VehicleDamage.h` (зоны повреждений), `genre/VehicleSeats.h`
 (места), `genre/RaceCourse.h` (чекпоинты, круги, позиции), `bots/RaceBot.h` (гоночный бот), `genre/RaceSession.h` (от стартовой решётки до результатов), общий заголовок `genre/Vehicles.h`,
 `genre/VehicleData.h` (JSON), `genre/VehicleConfigured.h` (адаптеры настроек), `genre/VehiclePersistence.h` (записи,
-хеширование). Цель `AIVERSE::lib_vehicle_controllers` (зависит от `match-rules`, `configuration`, `aiverse_engine`); нативные
-OBJECT-модули вызывают `aiverse_native_use_libraries(target vehicle-controllers)`. Скилл: `skills/gameplay/aiverse-vehicle-controllers`.
+хеширование). Цель `NEMI::lib_vehicle_controllers` (зависит от `match-rules`, `configuration`, `nemi_engine`); нативные
+OBJECT-модули вызывают `nemi_native_use_libraries(target vehicle-controllers)`. Скилл: `skills/gameplay/nemi-vehicle-controllers`.
 
 **Детерминизм и сетевая модель.** Контроллеры кинематические и являются авторитетным игровым состоянием: математика Fixed, целые
 тики, порядок по возрастанию id, никакой плавающей точки и физического бэкенда в цикле. Владелец коллизий сообщает контакты
@@ -1324,7 +1324,7 @@ state, tick, samples, respawnRequests)` после коллизий хоста (
 
 Заголовки `genre/SportsRules.h` (правила), `genre/SportsFormation.h` (построения), `bots/SportsBot.h` (бот позиционирования),
 общий заголовок `genre/Sports.h`, `genre/SportsData.h`, `genre/SportsConfigured.h`, `genre/SportsPersistence.h`. Цель
-`AIVERSE::lib_sports_rules` (зависит от `configuration`, `aiverse_engine`). Скилл: `skills/genres/aiverse-sports-rules`.
+`NEMI::lib_sports_rules` (зависит от `configuration`, `nemi_engine`). Скилл: `skills/genres/nemi-sports-rules`.
 
 **Контракт.** `stepSports(rules, field, state, tick, dt, players, actions, rng)` один раз на строго возрастающий тик.
 Владелец двигает тела и сообщает каждого `SportsPlayer{id, team, position, velocity, tackle/control/accuracy skills,
@@ -1380,7 +1380,7 @@ active}`; действия (`Pass` с целевой точкой или пол�
 (`tests/libraries/vehicles_sports_example.cmake`) и требует победителя гонки, победителя матча и равенства хешей;
 `library_vehicles_sports` запускает `tests/libraries/vehicles_sports_tests.cpp`. `VehiclesSportsConsumer.cpp` —
 нативный потребитель library_demo. Проверено только с g++ (Linux): проверки синтаксиса заголовков, все заголовки genre/bots в одной единице трансляции,
-тесты и пример, собранные вручную (также ASan/UBSan). Не проверено: CMake/изоляция, `aiverse_tests`, экспорт нативного
+тесты и пример, собранные вручную (также ASan/UBSan). Не проверено: CMake/изоляция, `nemi_tests`, экспорт нативного
 модуля, headless-матчи с восстановлением, MSVC/clang, рантаймы платформ.
 
 ## Поселение и производство (settlement-production 0.1.0)
@@ -1389,8 +1389,8 @@ active}`; действия (`Pass` с целевой точкой или пол�
 `colonyAddColonist/Stockpile/Workstation`, `colonySchedule`), `genre/ColonyPower.h` (`stepPower`, `powerAddNode`,
 `powerLink`, `powerComponents`), `genre/ColonyData.h` (JSON), `genre/ColonyConfigured.h` (настройки `colony`),
 `genre/ColonyPersistence.h`, общий заголовок `genre/Colony.h`; бот `bots/ColonyPlanner.h` + `bots/ColonyPlannerData.h`.
-Цель `AIVERSE::lib_settlement_production` (tasks, reservations, graphs, configuration, `aiverse_engine`); нативные OBJECT-модули
-вызывают `aiverse_native_use_libraries(target settlement-production)`. Скилл: `skills/genres/aiverse-settlement-production`.
+Цель `NEMI::lib_settlement_production` (tasks, reservations, graphs, configuration, `nemi_engine`); нативные OBJECT-модули
+вызывают `nemi_native_use_libraries(target settlement-production)`. Скилл: `skills/genres/nemi-settlement-production`.
 
 **Разделение ответственности.** Авторитетны, сохраняются и хешируются: колонисты (потребности, настроение, уровень настроения, занятие, работа, расписание, приоритеты,
 навыки), склады с их книгами резервирования, рабочие места и заказы, работы (lib::Task + прогресс), тревоги, счётчики id
@@ -1452,8 +1452,8 @@ AlertWorked; тревога, все работы реагирования кот
 Заголовки `genre/Survival.h` (модель тела, `survivalWeatherEffects`, `survivalMood`), `genre/Ecology.h` (популяции),
 `genre/EcologyAnimals.h` (поведение), `genre/EcologyResources.h` (возобновление), `genre/EcologyData.h` (JSON),
 `genre/SurvivalConfigured.h` (настройки `survival`), `genre/SurvivalPersistence.h`, общий заголовок `genre/SurvivalEcology.h`.
-Цель `AIVERSE::lib_survival_ecology` (stealth-senses для `PerceivedTarget`, configuration, `aiverse_engine`); нативные OBJECT-модули
-вызывают `aiverse_native_use_libraries(target survival-ecology)`. Скилл: `skills/genres/aiverse-survival-ecology`.
+Цель `NEMI::lib_survival_ecology` (stealth-senses для `PerceivedTarget`, configuration, `nemi_engine`); нативные OBJECT-модули
+вызывают `nemi_native_use_libraries(target survival-ecology)`. Скилл: `skills/genres/nemi-survival-ecology`.
 
 **Модель тела (`stepSurvival`).** Для каждого тела и тика: влажность (вода выставляет её на максимум; осадки на открытые тела, умноженные на
 (1 - waterproof); высыхание на `dryPerTick` плюс тепло выше комфорта); ощущаемая температура = воздух, укрытие подтягивает её к
@@ -1523,10 +1523,10 @@ clang/MSVC.
 
 Заголовки в `genre/`: `Telegraphs.h` (наземные области + телеграфируемые атаки), `StatusEffects.h`, `BossEncounter.h`,
 `BossSchedule.h`, `MobBehaviour.h`, `EncounterData.h` (JSON), `EncounterPersistence.h`, `TelegraphDecals.h`
-(отображение), `EncounterScenario.h` (эталонный бой без графики). Цель `AIVERSE::lib_boss_encounters` (зависит от
+(отображение), `EncounterScenario.h` (эталонный бой без графики). Цель `NEMI::lib_boss_encounters` (зависит от
 `combat-actions` ради соглашения о рыскании и `AttackPhase`); нативные OBJECT-модули вызывают
-`aiverse_native_use_libraries(target boss-encounters)`. Скилл: `skills/gameplay/aiverse-boss-encounters`. Инструмент:
-`aiverse_encounter validate|simulate <file>`. Сделано для порта Drone Fall (ME.BECS `DelayedAttackSystem`,
+`nemi_native_use_libraries(target boss-encounters)`. Скилл: `skills/gameplay/nemi-boss-encounters`. Инструмент:
+`nemi_encounter validate|simulate <file>`. Сделано для порта Drone Fall (ME.BECS `DelayedAttackSystem`,
 `TelegraphSystem`, `BossAttackUtils`, `MobsHuntSystem`, `MobAvoidanceJob`, `BossRotationUtils`, запросы персонального
 босса); универсально для любой экшен-игры с видом сверху.
 
@@ -1616,7 +1616,7 @@ Ground или ModelTop.
 позднее срабатывание, отмену, ограничение/отслеживание прицела, периодические удары и удары рывком, наложение/иммунитет/тайминг горения, вход в фазу по
 HP и по времени, чередование, перезарядки от окончания атаки, переходы, ярость, ограничения подкреплений, детерминизм взвешенного выбора, порядок
 ротации, персональные запросы / передышки / истечение, каждый режим мобов и разведение роя, ошибки данных, сохранение/загрузку каждого
-состояния и эталонный бой. `aiverse_encounter simulate examples/libraries/genre/boss-encounter.json` запускает
+состояния и эталонный бой. `nemi_encounter simulate examples/libraries/genre/boss-encounter.json` запускает
 его: с реакцией по умолчанию в 4 тика герой побеждает великана во всех трёх фазах (тик 1897, 15 увернутых
 телеграфов); с `--reaction 100000` (без уклонений) герой погибает — исход боя решают телеграфы.
 
@@ -1631,8 +1631,8 @@ HUD-баннеры и сетевая авторитетность (подклю�
 
 Заголовки в `engine/mechanics/laststanding/` (первый пакет в собственной папке, без агрегирующих
 включений): `SafeZone.h`, `Bombardment.h`, `SupplyDrops.h`, `Insertion.h`, `Standings.h`, `Lobby.h`, `Data.h`
-(JSON), `Persistence.h` (записи), `LastStanding.h` (всё). Цель `AIVERSE::lib_last_standing` (только aiverse_engine).
-Рецепт: `skills/gameplay/aiverse-last-standing/SKILL.md`; пример данных: `examples/libraries/mechanics/last-standing/last-standing.json`.
+(JSON), `Persistence.h` (записи), `LastStanding.h` (всё). Цель `NEMI::lib_last_standing` (только nemi_engine).
+Рецепт: `skills/gameplay/nemi-last-standing/SKILL.md`; пример данных: `examples/libraries/mechanics/last-standing/last-standing.json`.
 
 **Безопасная зона.** `SafeZoneDef` = игровые границы, начальный круг, стартовый тик, `centerPull` (0 — концентрически .. 1 — где угодно,
 где помещается) и до 32 фаз (`wait`, `shrink`, целевой `radius`, `damage` каждые `interval` тиков, необязательный заданный
@@ -1681,7 +1681,7 @@ HUD-баннеры и сетевая авторитетность (подклю�
 ## CHRONOS · временные двойники
 
 В пакете `portals-rewind` версии 0.4.0 подключите
-`<aiverselib/mechanics/portals-rewind/Chronos.h>`.
+`<nemilib/mechanics/portals-rewind/Chronos.h>`.
 Каждый тик передавайте в `recordChronos` одну подтверждённую команду
 с одной сущностью или паузу. Кольцевой буфер хранит последние 30 секунд
 при частоте от 1 до 120 тиков в секунду. Скопируйте запись на другую
@@ -1690,7 +1690,7 @@ HUD-баннеры и сетевая авторитетность (подклю�
 Хост проверяет каждую предложенную команду перед исполнением.
 Запись 176 сохраняет `ChronosClip` в пределах одного числового режима.
 
-Для ECS подключите `<aiverselib/mechanics/portals-rewind/ChronosEcs.h>`.
+Для ECS подключите `<nemilib/mechanics/portals-rewind/ChronosEcs.h>`.
 При настройке вызовите `addChronosPlayback` перед обработчиками движения и
 `addChronosCleanup` после всех потребителей действий. Передайте обычный
 обработчик команд и функцию освобождения устройств вместе с их правами
@@ -1714,7 +1714,7 @@ HUD-баннеры и сетевая авторитетность (подклю�
 ## PALIMPSEST · история детали
 
 В пакете `portals-rewind` подключите заголовок
-`<aiverselib/mechanics/portals-rewind/Palimpsest.h>`. На сущности с
+`<nemilib/mechanics/portals-rewind/Palimpsest.h>`. На сущности с
 `StructureState` установите `PalimpsestHistory{owner, pieceId, windowTicks}`.
 Выберите устойчивый идентификатор детали и окно от 1 до 3600 тиков.
 

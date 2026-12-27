@@ -1,9 +1,9 @@
 #include "tests/ecs_library_access_check.h"
-#include "aiverselib/systems/OathInventory.h"
+#include "nemilib/systems/OathInventory.h"
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::lib::systems;
-namespace m=aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib::systems;
+namespace m=nemi::lib::mechanics;
 static void check(bool result,const char* why){if(!result)throw std::runtime_error(why);}
 
 struct Consequences { int count=0; };

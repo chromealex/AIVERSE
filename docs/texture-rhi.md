@@ -1,4 +1,4 @@
-# AIVERSE texture resource unification — implementation stages
+# Nemi texture resource unification — implementation stages
 
 Base: `feature/universal-entity-inspector-fps` at `dd711f5e2a7f66ed25bd7330875e6e87b7109e55`.
 Implementation branch: `feature/texture-rhi-unification`.
@@ -219,14 +219,14 @@ verification and should not be assumed to run on every device.
 #include "engine/render/TextureAsset.h"
 
 // ktx2Bytes are the encoded KTX2 container bytes read by the caller.
-aiverse::render::CompressedImage source;
+nemi::render::CompressedImage source;
 std::string error;
-if (aiverse::render::parseKtx2(ktx2Bytes, source, error)) {
-    aiverse::render::TextureUploadOptions opt;
+if (nemi::render::parseKtx2(ktx2Bytes, source, error)) {
+    nemi::render::TextureUploadOptions opt;
     // For native compressed sRGB GPU paths ONLY when the material shader
     // explicitly decodes sRGB; otherwise use the RGBA8_sRGB CPU fallback.
     opt.trustShaderSrgbDecode = false;
-    auto tex = aiverse::render::uploadKtx2Image(device, source, opt, error);
+    auto tex = nemi::render::uploadKtx2Image(device, source, opt, error);
     if (tex.valid()) {
         // Bind only with a shader sampler matching the imported dimension.
         // Destroy the texture when the consuming resource ends its lifetime.
@@ -247,14 +247,14 @@ array/cubemap shader. Native SDK builds and GPU tests are still pending.
 #include "engine/render/DdsTexture.h"
 #include "engine/render/TextureAsset.h"
 
-aiverse::render::CompressedImage dds;
+nemi::render::CompressedImage dds;
 std::string err;
-if (aiverse::render::parseDdsTexture(ddsBytes, dds, err)) {
-    aiverse::render::TextureUploadOptions options;
+if (nemi::render::parseDdsTexture(ddsBytes, dds, err)) {
+    nemi::render::TextureUploadOptions options;
     // BC5 default: CPU reconstructs normal Z into RGBA8.
     // Opt in to native BC5 ONLY if the texture shader reconstructs Z.
     options.shaderReconstructsBc5NormalZ = false;
-    auto handle = aiverse::render::uploadDdsImage(device, dds, options, err);
+    auto handle = nemi::render::uploadDdsImage(device, dds, options, err);
     if (handle.valid()) {
         // Bind a matching shader sampler; release after GPU usage ends.
         device.destroyTexture(handle);
@@ -424,7 +424,7 @@ This standalone callback is only an integration boundary. To use a
 `libktx` adapter in `engine/render/Ktx2Libktx.h`:
 
 ```sh
-cmake -S . -B build/texture-rhi -DAIVERSE_TEXTURE_WITH_LIBKTX=ON
+cmake -S . -B build/texture-rhi -DNEMI_TEXTURE_WITH_LIBKTX=ON
 ```
 
 Install the matching system `ktx.h` / `libktx` development package
@@ -446,7 +446,7 @@ Test source: `tests/render/ktx2_transcode.cpp` (`ktx2_transcode`).
 
 ## Optional OpenEXR 3 compressed HDR import
 
-With `-DAIVERSE_TEXTURE_WITH_OPENEXR=ON` and a compatible
+With `-DNEMI_TEXTURE_WITH_OPENEXR=ON` and a compatible
 system OpenEXR 3 package, include `engine/render/ExrOpenExr.h`
 and use `parseOpenExrWithLibrary(bytes,image,error)` or
 `loadOpenExrWithLibrary(device,bytes,error)`. The external
@@ -511,25 +511,25 @@ claiming real storage-image validation.
 ```sh
 git switch feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
-cmake -S . -B build/texture-rhi -DAIVERSE_BUILD_TESTS=ON
+cmake -S . -B build/texture-rhi -DNEMI_BUILD_TESTS=ON
 cmake --build build/texture-rhi --target \
-  aiverse_texture_contract_test aiverse_render_target_set_test \
-  aiverse_ktx2_layers_test aiverse_ktx2_transcode_test \
-  aiverse_dds_layers_test \
-  aiverse_texture_asset_test aiverse_texture_streaming_test \
-  aiverse_texture_mip_residency_test aiverse_texture_resident_streamer_test \
-  aiverse_virtual_texture_pages_test aiverse_virtual_texture_page_table_test \
-  aiverse_virtual_texture_streamer_test \
-  aiverse_virtual_texture_disk_queue_test aiverse_virtual_texture_file_streamer_test \
-  aiverse_virtual_texture_prefetch_test aiverse_virtual_texture_feedback_test \
-  aiverse_virtual_texture_feedback_pass_test \
-  aiverse_hdr_texture_test aiverse_exr_texture_test
+  nemi_texture_contract_test nemi_render_target_set_test \
+  nemi_ktx2_layers_test nemi_ktx2_transcode_test \
+  nemi_dds_layers_test \
+  nemi_texture_asset_test nemi_texture_streaming_test \
+  nemi_texture_mip_residency_test nemi_texture_resident_streamer_test \
+  nemi_virtual_texture_pages_test nemi_virtual_texture_page_table_test \
+  nemi_virtual_texture_streamer_test \
+  nemi_virtual_texture_disk_queue_test nemi_virtual_texture_file_streamer_test \
+  nemi_virtual_texture_prefetch_test nemi_virtual_texture_feedback_test \
+  nemi_virtual_texture_feedback_pass_test \
+  nemi_hdr_texture_test nemi_exr_texture_test
 ctest --test-dir build/texture-rhi --output-on-failure \
   -R '^(texture_contract|render_target_set|ktx2_layers|ktx2_transcode|dds_layers|texture_asset|texture_streaming|texture_mip_residency|texture_resident_streamer|virtual_texture_pages|virtual_texture_page_table|virtual_texture_streamer|virtual_texture_disk_queue|virtual_texture_file_streamer|virtual_texture_prefetch|virtual_texture_feedback|virtual_texture_feedback_pass|hdr_texture|exr_texture)$'
 ```
 
-Build `aiverse_editor` and a native client to detect editor/renderer
-ABI regressions. Build and run `aiverse_vulkan_tests`/`vulkan_backend`
+Build `nemi_editor` and a native client to detect editor/renderer
+ABI regressions. Build and run `nemi_vulkan_tests`/`vulkan_backend`
 with Vulkan SDK and a working GPU or Lavapipe; distinguish a real GPU
 run from driver-unavailable skips. Metal, GL33, Android GLES3 and WebGL2
 need separate native builds and visual/readback validation.
@@ -882,8 +882,8 @@ Both resources are selected at each draw, not cached by material
 pointer across Horizon revisions.
 
 The primary fragment shader's normal `tex1` base-colour sample
-becomes `aiverseSampleVirtual(tex13,tex14,uv,layer,gutter,tex1Fallback)`
-in GLSL or `aiverse_sample_virtual(...)` in Metal. It retains
+becomes `nemiSampleVirtual(tex13,tex14,uv,layer,gutter,tex1Fallback)`
+in GLSL or `nemi_sample_virtual(...)` in Metal. It retains
 the original material texture `tex1` as fallback if no virtual
 page is resident, so regular materials, alpha masking, lighting,
 team-colour blending, tint and LOD coverage remain unchanged
@@ -1152,10 +1152,10 @@ shader or unavailable Metal ICB PBR argument-buffer pipeline is
 still a safe rejection, not a partial virtual draw.
 
 **Experimental enabling:** the existing model batching switches and
-`AIVERSE_GPU_AUTHORED_DRAWS=1`,
-`AIVERSE_GPU_ENCODED_ICB=1` and
-`AIVERSE_EXPERIMENTAL_METAL_ICB=1` (plus
-`AIVERSE_METAL_CPU_MDI=1` for an independent CPU MDI experiment)
+`NEMI_GPU_AUTHORED_DRAWS=1`,
+`NEMI_GPU_ENCODED_ICB=1` and
+`NEMI_EXPERIMENTAL_METAL_ICB=1` (plus
+`NEMI_METAL_CPU_MDI=1` for an independent CPU MDI experiment)
 remain in effect. GPU-authored draws also require the renderer's
 `setGpuAuthoredDrawEnabled(true)`, Metal compute support, and
 supported Apple GPU argument buffers. Do not enable these options
@@ -1481,7 +1481,7 @@ ClampToEdge/Repeat/MirrorRepeat addressing used by physical VT sampling.
 `gfx::virtualTextureFeedbackPageAtUV(u,v,mip,layer,tilesX,tilesY,
 addressU,addressV)` is the CPU selection equivalent; its historical
 six-argument overload retains normalized-only rejection for backward
-compatibility. Both GLSL and Metal `aiverseMaterialFeedback` helpers
+compatibility. Both GLSL and Metal `nemiMaterialFeedback` helpers
 also retain their original five-argument functions while adding
 per-axis address-mode arguments.
 
@@ -1711,7 +1711,7 @@ the original `prepareGpuEncodedIndexedIcb` signature and path
 remain unchanged.
 
 The Metal backend implements a source-level **opt-in** variant gated by
-`AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT=1`, in addition to the
+`NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT=1`, in addition to the
 existing GPU ICB/Metal experimental safety flags. A compute-encoded
 ICB command now supports a per-command PBR argument-buffer offset
 (4096-byte aligned stride) and a per-command U6 offset (256-byte
@@ -1748,13 +1748,13 @@ geometry buffers, shader variant, and render flags. Two independent
 experimental flags are required:
 
 ```sh
-AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT=1
-AIVERSE_EXPERIMENTAL_ICB_MIXED_VT=1
+NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT=1
+NEMI_EXPERIMENTAL_ICB_MIXED_VT=1
 ```
 
 These flags do not replace the existing
-`AIVERSE_GPU_AUTHORED_DRAWS`, `AIVERSE_GPU_ENCODED_ICB` and
-`AIVERSE_EXPERIMENTAL_METAL_ICB` safety gates. **The feature is
+`NEMI_GPU_AUTHORED_DRAWS`, `NEMI_GPU_ENCODED_ICB` and
+`NEMI_EXPERIMENTAL_METAL_ICB` safety gates. **The feature is
 disabled by default.** Ordinary CPU MDI/instancing and direct draw
 paths retain exact VT resource compatibility.
 
@@ -1899,9 +1899,9 @@ in the ordinary draw path, since GPU ICB eligibility excludes
 are resolved with the same white/black/flat-normal fallbacks
 as normal Renderer3D drawing.
 
-**Explicit experimental flags**: `AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR=1`
-requires both `AIVERSE_EXPERIMENTAL_ICB_MIXED_VT=1` and
-`AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT=1`, in addition to
+**Explicit experimental flags**: `NEMI_EXPERIMENTAL_ICB_MIXED_PBR=1`
+requires both `NEMI_EXPERIMENTAL_ICB_MIXED_VT=1` and
+`NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT=1`, in addition to
 the pre-existing GPU-authored/Metal ICB flags. Only built-in
 opaque PBR materials with matching structural pipeline traits
 and valid VT bindings are eligible. A grouping hash intentionally
@@ -1954,7 +1954,7 @@ resources, though both paths reuse the same experimental Metal
 ICB argument-buffer machinery.
 
 On Metal, the opt-in flag
-`AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR=1`
+`NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR=1`
 permits source-level preparation of a non-VT per-command PBR
 group. The backend converts these descriptors into internal
 records with `hasVirtualTexture=false`, stages independent
@@ -1978,8 +1978,8 @@ are NOT RUN. This is not production-ready.
 opaque built-in PBR materials with different U2 and fragment
 source textures even when **none** of the draws use a virtual
 texture. This path requires the two opt-ins
-`AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR=1` and
-`AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR=1`, in addition
+`NEMI_EXPERIMENTAL_ICB_MIXED_PBR=1` and
+`NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR=1`, in addition
 to the existing Metal GPU ICB enable/safety flags.
 
 The six source handles and 144-byte U2 are staged for each
@@ -2030,7 +2030,7 @@ compiler and GPU tests have **NOT RUN**.
 
 ## Stage 10AI — Metal Shader Graph ICB fragment argument ABI
 
-`ModelShaders.h` has a dedicated `AIVERSE_SG_ICB_GRAPH`
+`ModelShaders.h` has a dedicated `NEMI_SG_ICB_GRAPH`
 `IcbPbrTextures` argument-buffer layout for fragment-only graphs.
 It encodes up to four graph textures in IDs 26/28/30/32 (normal
 texture index 13..16) and samplers in IDs 27/29/31 for 13..15.
@@ -2043,9 +2043,9 @@ The original non-graph ICB layout is kept.
 
 `Renderer3DModels.cpp` marks opaque, fragment-only compatible
 graph shader variants with
-`AIVERSE_SG_ICB_GRAPH` and `AIVERSE_SG_TEXTURE_COUNT`.
+`NEMI_SG_ICB_GRAPH` and `NEMI_SG_TEXTURE_COUNT`.
 It generates conditional direct Metal fragment parameters,
-which are absent from the `AIVERSE_ICB_PBR` shader variant.
+which are absent from the `NEMI_ICB_PBR` shader variant.
 Fragment graph sample macros alias normal texture slots to
 `icbTextures` within the opt-in ICB code path, without
 touching the ordinary non-ICB shader.
@@ -2068,9 +2068,9 @@ MSL and GPU shader compilation/tests have **NOT RUN**.
 
 `Renderer3D` now admits bounded fragment-only, opaque material
 graphs to the experimental GPU-authored Metal ICB path **only**
-when `AIVERSE_EXPERIMENTAL_ICB_SHADER_GRAPH=1`, the existing
-`AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR=1` and
-`AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR=1` gates, plus
+when `NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH=1`, the existing
+`NEMI_EXPERIMENTAL_ICB_MIXED_PBR=1` and
+`NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR=1` gates, plus
 the platform GPU ICB safety gates, are enabled. VT graph materials
 also require the existing per-command VT opt-in. All flags remain
 off by default.
@@ -2164,7 +2164,7 @@ GPU execution or visual/performance test was run.
 
 ### Stage 10AM — Vulkan MSAA image format query loader repair
 
-The Linux arm64 GCC GitHub Actions job 135396475446 in run 44475967180 failed compiling `engine/gfx/vulkan/VkResources.cpp:577` because `vkGetPhysicalDeviceImageFormatProperties` was not declared under `VK_NO_PROTOTYPES`. The runtime Vulkan loader uses `AIVERSE_VK_INSTANCE_FUNCS` to declare, define, and obtain instance-level function pointers. This entry was missing.
+The Linux arm64 GCC GitHub Actions job 135396475446 in run 44475967180 failed compiling `engine/gfx/vulkan/VkResources.cpp:577` because `vkGetPhysicalDeviceImageFormatProperties` was not declared under `VK_NO_PROTOTYPES`. The runtime Vulkan loader uses `NEMI_VK_INSTANCE_FUNCS` to declare, define, and obtain instance-level function pointers. This entry was missing.
 
 `engine/gfx/vulkan/VkApi.h` now lists `vkGetPhysicalDeviceImageFormatProperties` alongside the other physical-device format queries. The existing `VkApi.cpp` macros automatically declare the runtime pointer, define it and require it during instance initialization. No unconditional Vulkan SDK symbol linkage is introduced.
 
@@ -2182,11 +2182,11 @@ The fourth independently authored Shader Graph fragment texture occupies tex16. 
 
 ### Stage 10AO — portable GPU ICB material resource CTest
 
-Added `tests/render/gpu_icb_material_contract.cpp` and registered `aiverse_gpu_icb_material_contract_test` / CTest `gpu_icb_material_contract` under the existing `AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN` test target section. The test compiles against actual public engine headers `GpuMaterialResourceTable.h`, `GpuMaterialState.h` and their RHI dependencies.
+Added `tests/render/gpu_icb_material_contract.cpp` and registered `nemi_gpu_icb_material_contract_test` / CTest `gpu_icb_material_contract` under the existing `NEMI_BUILD_TESTS AND NOT EMSCRIPTEN` test target section. The test compiles against actual public engine headers `GpuMaterialResourceTable.h`, `GpuMaterialState.h` and their RHI dependencies.
 
 The executable checks bounded exact deduplication; per-frame generation invalidation, even when a frame serial repeats; source/VT table/wrap/U2 identity changes; graph source counts, missing/tail handles, finite U2; native RHI descriptor validation; conservative opaque/masked/normalmap pipeline grouping; and fragment-only graph equivalence, including different authored source paths with byte-identical shader source. The test uses `std::numeric_limits<float>::quiet_NaN()` instead of a compiler-specific builtin.
 
-**Actual check:** code added to GitHub and verified CMake registration exists. **The test was NOT built or executed in this environment** (the local container cannot resolve github.com and cannot clone the complete AIVERSE source tree); no pass count should be claimed.
+**Actual check:** code added to GitHub and verified CMake registration exists. **The test was NOT built or executed in this environment** (the local container cannot resolve github.com and cannot clone the complete Nemi source tree); no pass count should be claimed.
 
 
 ### Stage 10AP — focus verifier executes GPU ICB material and MSL layout tests
@@ -2198,7 +2198,7 @@ source count N=0..4 (atlas at 13+N, table at 14+N), and that tex16
 does **not** declare dynamic Metal sampler 16.
 
 The focused verification script `tools/verify-texture-rhi.sh` now
-explicitly builds `aiverse_gpu_icb_material_contract_test` and includes
+explicitly builds `nemi_gpu_icb_material_contract_test` and includes
 `gpu_icb_material_contract` in **both** normal and `--vulkan` CTest
 filters. Merely registering a CMake test did not cause this targeted
 verification script to execute it; this is fixed. The existing Texture
@@ -2297,7 +2297,7 @@ a `std::string` type, split the two declarations, and use a separate
 two-byte RLE helper. This preserves the engine API and source asset data.
 
 **Actual evidence:** user's macOS build/CTest logs from
-`aiverse-texture-logs.tar.gz` for commit `ddd096979`; fix commits exist
+`nemi-texture-logs.tar.gz` for commit `ddd096979`; fix commits exist
 on the feature branch. **Post-fix macOS compile/CTest NOT YET RUN**.
 Verify in isolated worktree with
 `bash tools/verify-texture-rhi.sh --editor --jobs 4`.
@@ -2328,7 +2328,7 @@ examine `ctest.log` for `virtual_texture_file_streamer`.
 ### Stage 10AX — macOS editor and remaining CPU CTest regression fixes
 
 The second real macOS verifier run of the previous texture branch successfully
-compiled all 20 focused texture targets, but failed `aiverse_editor` in
+compiled all 20 focused texture targets, but failed `nemi_editor` in
 `Renderer3DModels.cpp:2137` (undeclared
 `pipelineMaterialCompatible`) and three of 23 CTests:
 `texture_asset`, `virtual_texture_file_streamer`, and
@@ -2367,7 +2367,7 @@ texture verification worktree after pulling the latest feature branch.
 ### Stage 10AZ — Metal Texture3D upload Objective-C selector correction
 
 The Mac Studio verification run passed **23/23 focused CTests** but
-`aiverse_editor` still failed compiling
+`nemi_editor` still failed compiling
 `engine/gfx/metal/GfxMetal.mm` at lines 654 and 723. Both Texture3D
 CPU upload paths used an Objective-C selector that does not exist:
 `replaceRegion:mipmapLevel:withBytes:bytesPerRow:bytesPerImage:`.
@@ -2394,7 +2394,7 @@ format/copy parity remains a separate requirement.
 In the independent macOS worktree:
 ```bash
 git pull --ff-only origin feature/texture-rhi-unification
-cmake --build build/texture-rhi --target aiverse_editor --parallel 4
+cmake --build build/texture-rhi --target nemi_editor --parallel 4
 # Once the editor builds:
 bash tools/verify-texture-rhi.sh --editor --jobs 4
 ```
@@ -2406,11 +2406,11 @@ bash tools/verify-texture-rhi.sh --editor --jobs 4
 after pulling `feature/texture-rhi-unification` (source fix checkpoint
 `79e8c04fc10074fc5c8723cbe47d77113d9025ba`):
 
-- `cmake --build build/texture-rhi --target aiverse_editor --parallel 4`:
-  `[100%] Built target aiverse_editor`.
+- `cmake --build build/texture-rhi --target nemi_editor --parallel 4`:
+  `[100%] Built target nemi_editor`.
 - `bash tools/verify-texture-rhi.sh --editor --jobs 4`:
   `CONFIGURE PASS`; every one of the **20** named texture test
-  executable targets reported `BUILD PASS`; `BUILD PASS aiverse_editor`;
+  executable targets reported `BUILD PASS`; `BUILD PASS nemi_editor`;
   GLSL validator and Metal `xcrun` reported present; `CTEST PASS`;
   final line `OVERALL SOURCE TESTS PASS (GPU validation remains separate)`.
 - A preceding Mac CTest log explicitly showed **23/23 PASS**, including
@@ -2446,7 +2446,7 @@ A real macOS GPU test now lives at `tests/render/metal_texture_gpu.mm`.
 It directly creates the **production** `gfx::createMetalDevice` from
 `engine/gfx/metal/GfxMetal.mm` using a small `CAMetalLayer`; it does not
 substitute a mock texture device. The standalone CMake target is
-`aiverse_metal_texture_gpu_test`, and CTest name is `metal_texture_gpu`
+`nemi_metal_texture_gpu_test`, and CTest name is `metal_texture_gpu`
 (labels `METAL;GPU;TEXTURE_RHI`, timeout 60 seconds).
 
 The test covers:
@@ -2463,7 +2463,7 @@ The test covers:
 
 It is deliberately excluded from the standard 23 focused CTests and
 from **all default CTest registration**. CMake option
-`AIVERSE_TEXTURE_METAL_GPU_TESTS` defaults to `OFF`; the verifier's
+`NEMI_TEXTURE_METAL_GPU_TESTS` defaults to `OFF`; the verifier's
 `--metal` switch turns it `ON` and builds/runs the hardware test.
 Opt in on a Mac with a working Metal GPU:
 
@@ -2476,8 +2476,8 @@ cat build/texture-rhi/verify-logs/metal-gpu.log
 Alternatively, explicitly configure GPU testing first:
 
 ```bash
-cmake -S . -B build/texture-rhi -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_TEXTURE_METAL_GPU_TESTS=ON
-cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
+cmake -S . -B build/texture-rhi -DNEMI_BUILD_TESTS=ON -DNEMI_TEXTURE_METAL_GPU_TESTS=ON
+cmake --build build/texture-rhi --target nemi_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
 ```
 
@@ -2504,8 +2504,8 @@ commit, not this new GPU test source.
 ### Stage 10BD — repair truncated `--metal` verifier footer after macOS run
 
 The first Mac Studio `--metal` attempt based on `a81fdbad9`
-**compiled** the 20 focused texture targets, `aiverse_editor`, and the
-new `aiverse_metal_texture_gpu_test`; focused source CTest also exited
+**compiled** the 20 focused texture targets, `nemi_editor`, and the
+new `nemi_metal_texture_gpu_test`; focused source CTest also exited
 0. However, the verifier reached a malformed shell footer:
 line 171 contained only `-R '^metal_texture_gpu`, with a missing
 closing quote, output redirect, and a duplicated final block. Mac Bash
@@ -2543,7 +2543,7 @@ A native GPU PASS must be based on measured readback bytes, not
 ### Stage 10BE — on-device Metal texture GPU CTest PASS (2026-11-19)
 
 **Actual user-run Mac Studio CTest result:** in the isolated
-`AIVERSE-texture-verify-20261119-150819` worktree, the explicit
+`Nemi-texture-verify-20261119-150819` worktree, the explicit
 `metal_texture_gpu` test (CTest #122, labels `GPU`, `METAL`,
 `TEXTURE_RHI`) completed **Passed** in **1.53 seconds**.
 The CTest summary reported **1/1 test passed; 0 failed**,
@@ -2584,7 +2584,7 @@ engine source modifications were needed for the reported PASS.
 Previously the user measured a **1.53 s CTest total** for the native
 `metal_texture_gpu` test and asked why. The wall-clock CTest time is
 **not** the duration of GPU texture uploads: it includes test process
-launch, `MTLCreateSystemDefaultDevice`, `CAMetalLayer`, AIVERSE
+launch, `MTLCreateSystemDefaultDevice`, `CAMetalLayer`, Nemi
 `MetalDevice` construction, texture allocation and uploads, one or
 more queued command buffers, `beginFrame/endFrame`/drawable/semaphore
 overhead, asynchronous readback completion, CPU comparisons and sleeps.
@@ -2613,7 +2613,7 @@ For a focused rerun in the isolated Mac Studio worktree:
 
 ```bash
 git pull --ff-only origin feature/texture-rhi-unification
-cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
+cmake --build build/texture-rhi --target nemi_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
 ```
 
@@ -2635,7 +2635,7 @@ The fixture now tests three independent sampled colors:
 the original volume Z=0 texel, a partial XY patch in Z=2 of
 mip 0, and the user-authored Z=1 plane in mip 1. The
 rendered `RGBA8` pixels are read back using the same asynchronous
-AIVERSE RHI path and checked against expected colors. Existing
+Nemi RHI path and checked against expected colors. Existing
 blit-level byte comparisons retain **zero tolerance**; shader
 float-normalization/output UNORM conversions permit only **1 LSB
 per channel**. All shader setup, pass failures, GPU device errors,
@@ -2654,7 +2654,7 @@ build and run only the opt-in target:
 
 ```bash
 git pull --ff-only origin feature/texture-rhi-unification
-cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
+cmake --build build/texture-rhi --target nemi_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
 ```
 
@@ -2744,7 +2744,7 @@ PASS in 1.14 s), but this is not a PASS for the new feedback test.
 
 ```bash
 git pull --ff-only origin feature/texture-rhi-unification
-cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
+cmake --build build/texture-rhi --target nemi_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
 ```
 
@@ -2817,7 +2817,7 @@ publication ordering**, not disk file IO, an application-level
 shader sampling through page-table indirection, hardware sparse
 residency or Shader Graph ICB. Existing public RHI and native GPU
 backend are unmodified. The acceptance remains behind
-`AIVERSE_TEXTURE_METAL_GPU_TESTS=ON` / verifier `--metal` only.
+`NEMI_TEXTURE_METAL_GPU_TESTS=ON` / verifier `--metal` only.
 
 **Source commits:** `d8b498d31d3b421261825048ab313bfefa13c6ee`
 and `3ca4b1cf872bab4a06d533aa75c4052d036ea41b`.
@@ -2827,7 +2827,7 @@ fixture without this physical atlas test.
 
 ```bash
 git pull --ff-only origin feature/texture-rhi-unification
-cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
+cmake --build build/texture-rhi --target nemi_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
 ```
 
@@ -2917,7 +2917,7 @@ Source commits:
 (independent fixture failure handling).
 No native production RHI, virtual texture format, user asset
 or ECS behavior changed. Hardware test remains opt-in with
-`AIVERSE_TEXTURE_METAL_GPU_TESTS=ON` / `--metal`.
+`NEMI_TEXTURE_METAL_GPU_TESTS=ON` / `--metal`.
 
 **Verification:** source changes committed to GitHub; this new
 disk-backed stage has NOT been compiled or executed on the Mac.
@@ -2926,8 +2926,8 @@ does not cover these new lines. In the isolated macOS worktree:
 
 ```bash
 git pull --ff-only origin feature/texture-rhi-unification
-cmake -S . -B build/texture-rhi -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_TEXTURE_METAL_GPU_TESTS=ON
-cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
+cmake -S . -B build/texture-rhi -DNEMI_BUILD_TESTS=ON -DNEMI_TEXTURE_METAL_GPU_TESTS=ON
+cmake --build build/texture-rhi --target nemi_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
 ```
 
@@ -2978,9 +2978,9 @@ Extend the opt-in Mac `metal_texture_gpu` fixture with
 after each real `VirtualTextureFileStreamer` publication
 transition. Instead of checking only the atlas and page-table
 subresources independently via blit, it draws through an
-ordinary AIVERSE Metal fragment shader and the **canonical**
+ordinary Nemi Metal fragment shader and the **canonical**
 `gfx::kVirtualTextureMSL` helper
-`aiverse_sample_virtual`. The source of physical atlas
+`nemi_sample_virtual`. The source of physical atlas
 pages is still the real asynchronous disk worker; no
 fake backend or separate page-table lookup implementation.
 
@@ -3012,7 +3012,7 @@ sampling test has **NOT YET been compiled/run on macOS**.
 Run after pulling the feature branch:
 ```bash
 git pull --ff-only origin feature/texture-rhi-unification
-cmake --build build/texture-rhi --target aiverse_metal_texture_gpu_test --parallel 4
+cmake --build build/texture-rhi --target nemi_metal_texture_gpu_test --parallel 4
 ctest --test-dir build/texture-rhi --verbose --output-on-failure --no-tests=error -R '^metal_texture_gpu$'
 ```
 
@@ -3066,10 +3066,10 @@ registered during normal source CTest or the already-green
 `--metal` acceptance.
 
 The fixture uses the production Metal backend and explicit flags:
-`AIVERSE_EXPERIMENTAL_METAL_ICB=1`,
-`AIVERSE_GPU_ENCODED_ICB=1`,
-`AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR=1`.
-CMake `AIVERSE_TEXTURE_METAL_ICB_GPU_TESTS=ON` registers
+`NEMI_EXPERIMENTAL_METAL_ICB=1`,
+`NEMI_GPU_ENCODED_ICB=1`,
+`NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR=1`.
+CMake `NEMI_TEXTURE_METAL_ICB_GPU_TESTS=ON` registers
 `metal_texture_icb_graph_gpu` (default **OFF**). CTest supplies
 these opt-in flags via the test environment.
 
@@ -3153,18 +3153,18 @@ Metal shader compilation, execution and pixel parity have **NOT RUN**
 for Stage 10BR. Earlier Stage 10BP VT shader PASS is unrelated.
 
 In the **isolated** Mac Studio worktree, not the primary
-AIVERSE checkout (which has an unrelated unfinished rebase), use:
+Nemi checkout (which has an unrelated unfinished rebase), use:
 
 ```bash
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 # Do not modify the already-green build/texture-rhi CMake cache.
 cmake -S . -B build/texture-icb-gpu \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_ICB_GPU_TESTS=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_ICB_GPU_TESTS=ON
 cmake --build build/texture-icb-gpu \
-  --target aiverse_metal_texture_icb_graph_gpu_test --parallel 4
+  --target nemi_metal_texture_icb_graph_gpu_test --parallel 4
 ctest --test-dir build/texture-icb-gpu \
   --verbose --output-on-failure --no-tests=error \
   -R '^metal_texture_icb_graph_gpu$'
@@ -3210,7 +3210,7 @@ set -euo pipefail
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake --build build/texture-icb-gpu \
-  --target aiverse_metal_texture_icb_graph_gpu_test --parallel 4
+  --target nemi_metal_texture_icb_graph_gpu_test --parallel 4
 ctest --test-dir build/texture-icb-gpu \
   --verbose --output-on-failure --no-tests=error \
   -R '^metal_texture_icb_graph_gpu$'
@@ -3285,7 +3285,7 @@ for both commands, CPU fallback or stale images must fail.
 
 **Source changes:** `tests/render/metal_renderer_graph_icb_gpu.cpp`
 (new standalone production integration executable),
-`CMakeLists.txt` (opt-in `AIVERSE_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=OFF`
+`CMakeLists.txt` (opt-in `NEMI_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=OFF`
 by default; isolated `metal_renderer_graph_icb_gpu` CTest).
 Only this test receives the experimental GPU/Shader Graph
 environment flags. The previous low-level `metal_texture_icb_graph_gpu`
@@ -3305,12 +3305,12 @@ set -euo pipefail
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake -S . -B build/texture-renderer-graph-icb \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_ICB_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_ICB_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=ON
 cmake --build build/texture-renderer-graph-icb \
-  --target aiverse_metal_renderer_graph_icb_gpu_test --parallel 4
+  --target nemi_metal_renderer_graph_icb_gpu_test --parallel 4
 ctest --test-dir build/texture-renderer-graph-icb \
   --verbose --output-on-failure --no-tests=error \
   -R '^metal_renderer_graph_icb_gpu$'
@@ -3328,7 +3328,7 @@ green default texture suite.
 ### Stage 10BV — production Shader Graph + Renderer3D mixed GPU ICB PASS on Apple M3 Ultra (2026-11-19)
 
 **Real user-supplied Mac Studio test evidence for the source added in Stage 10BU**:
-the native target `aiverse_metal_renderer_graph_icb_gpu_test` completed its build and
+the native target `nemi_metal_renderer_graph_icb_gpu_test` completed its build and
 `metal_renderer_graph_icb_gpu` **PASSED 1/1 CTest, 0 failed** in **3.73 s**
 (total CTest real elapsed: **3.74 s**). Unlike Stage 10BT's low-level minimal
 MSL ABI test, this fixture used the actual authored JSON material graph compiled by
@@ -3361,7 +3361,7 @@ graph + virtual-texture atlas/page-table sampling together, vertex graph
 displacement, alpha blend/masking, other permutations or content sizes,
 mobile/WebGL, or Vulkan/GL. A single passing hardware fixture is not
 driver/stress certification. Experimental ICB flags and
-`AIVERSE_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS` stay **OFF by default**;
+`NEMI_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS` stay **OFF by default**;
 do not merge Draft PR #21 until the broader acceptance matrix passes.
 
 **Next stage:** test graph + VT simultaneously on real Metal:
@@ -3422,9 +3422,9 @@ remain on the existing file streamer; only its render-thread
 at fixture shutdown.
 
 **Build:** new default-`OFF` flag
-`AIVERSE_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS`. When enabled
+`NEMI_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS`. When enabled
 on macOS with tests, executable
-`aiverse_metal_renderer_graph_vt_icb_gpu_test` is registered as
+`nemi_metal_renderer_graph_vt_icb_gpu_test` is registered as
 `metal_renderer_graph_vt_icb_gpu`. This is completely separate
 from the Stage 10BT low-level ABI and Stage 10BV scene tests
 and is **not** included in default or ordinary `--metal` CTests.
@@ -3450,7 +3450,7 @@ This new experimental test may expose an integration defect;
 do not claim it has passed based on static API review.
 
 Run explicitly on the **isolated texture worktree** on Mac Studio
-(primary `AIVERSE` worktree has unrelated unfinished rebase).
+(primary `Nemi` worktree has unrelated unfinished rebase).
 Use a fresh build directory to preserve the last green CMake caches:
 
 ```bash
@@ -3458,13 +3458,13 @@ set -euo pipefail
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake -S . -B build/texture-graph-vt-icb \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_ICB_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_ICB_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS=ON
 cmake --build build/texture-graph-vt-icb \
-  --target aiverse_metal_renderer_graph_vt_icb_gpu_test --parallel 4
+  --target nemi_metal_renderer_graph_vt_icb_gpu_test --parallel 4
 ctest --test-dir build/texture-graph-vt-icb \
   --verbose --output-on-failure --no-tests=error \
   -R '^metal_renderer_graph_vt_icb_gpu$'
@@ -3605,7 +3605,7 @@ page-table, RHI, gameplay, or mesh API.
   not accepted as a PASS.
 
 The new CMake option
-`AIVERSE_TEXTURE_METAL_GRAPH_VT_SEAM_GPU_TESTS=OFF`
+`NEMI_TEXTURE_METAL_GRAPH_VT_SEAM_GPU_TESTS=OFF`
 (default) registers the separate process
 `metal_renderer_graph_vt_seam_gpu` only on explicit macOS
 opt-in; it is not run by ordinary texture or Metal acceptance.
@@ -3632,14 +3632,14 @@ set -euo pipefail
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake -S . -B build/texture-graph-vt-seam \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_ICB_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_SEAM_GPU_TESTS=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_ICB_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_SEAM_GPU_TESTS=ON
 cmake --build build/texture-graph-vt-seam \
-  --target aiverse_metal_renderer_graph_vt_seam_gpu_test --parallel 4
+  --target nemi_metal_renderer_graph_vt_seam_gpu_test --parallel 4
 ctest --test-dir build/texture-graph-vt-seam \
   --verbose --output-on-failure --no-tests=error \
   -R '^metal_renderer_graph_vt_seam_gpu$'
@@ -3669,8 +3669,8 @@ The first real Stage 10BY macOS compilation **FAILED** (4 errors) in
 Clang reported `reference to 'detail' is ambiguous` at lines
 387, 490, 523 and 578. The test's unqualified helper
 `detail(int)` collided with the existing namespace
-`aiverse::detail` from `engine/core/Fixed.h`, brought into
-scope by `using namespace aiverse;`. No test execution
+`nemi::detail` from `engine/core/Fixed.h`, brought into
+scope by `using namespace nemi;`. No test execution
 occurred after this failed build.
 
 **Fix:** source commit `8fe7265f2124539a36e388255acd1d9fc5ee3887`
@@ -3690,7 +3690,7 @@ set -euo pipefail
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake --build build/texture-graph-vt-seam \
-  --target aiverse_metal_renderer_graph_vt_seam_gpu_test --parallel 4
+  --target nemi_metal_renderer_graph_vt_seam_gpu_test --parallel 4
 ctest --test-dir build/texture-graph-vt-seam \
   --verbose --output-on-failure --no-tests=error \
   -R '^metal_renderer_graph_vt_seam_gpu$'
@@ -3835,9 +3835,9 @@ cannot accidentally pass this fixture.
 
 **CMake opt-in:** commit
 `f2778b19f29817b94c48e73ed65c6465fbf86a27`
-adds `AIVERSE_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS`
+adds `NEMI_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS`
 (default **OFF**) to build only
-`aiverse_metal_vt_bilinear_gpu_test` and register
+`nemi_metal_vt_bilinear_gpu_test` and register
 `metal_vt_bilinear_gpu` on macOS when explicitly enabled.
 This precision shader test is separate from the already
 hardware-proven `Renderer3D` + mixed graph/VT ICB suites.
@@ -3856,22 +3856,22 @@ shader compile, disk worker test, readback, pixel oracle,
 and CTest have not been run** for this stage.
 
 Run fail-fast in the isolated Mac Studio texture worktree
-(primary AIVERSE remains untouched):
+(primary Nemi remains untouched):
 
 ```bash
 set -euo pipefail
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 cmake -S . -B build/texture-vt-bilinear-gpu \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_ICB_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_SEAM_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_ICB_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_SEAM_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS=ON
 cmake --build build/texture-vt-bilinear-gpu \
-  --target aiverse_metal_vt_bilinear_gpu_test --parallel 4
+  --target nemi_metal_vt_bilinear_gpu_test --parallel 4
 ctest --test-dir build/texture-vt-bilinear-gpu \
   --verbose --output-on-failure --no-tests=error \
   -R '^metal_vt_bilinear_gpu$'
@@ -3962,13 +3962,13 @@ git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 
 cmake --build build/texture-graph-vt-icb \
-  --target aiverse_metal_renderer_graph_vt_icb_gpu_test --parallel 4
+  --target nemi_metal_renderer_graph_vt_icb_gpu_test --parallel 4
 ctest --test-dir build/texture-graph-vt-icb \
   --verbose --output-on-failure --no-tests=error \
   -R '^metal_renderer_graph_vt_icb_gpu$'
 
 cmake --build build/texture-graph-vt-seam \
-  --target aiverse_metal_renderer_graph_vt_seam_gpu_test --parallel 4
+  --target nemi_metal_renderer_graph_vt_seam_gpu_test --parallel 4
 ctest --test-dir build/texture-graph-vt-seam \
   --verbose --output-on-failure --no-tests=error \
   -R '^metal_renderer_graph_vt_seam_gpu$'
@@ -4042,7 +4042,7 @@ RGBA8 against the original logical texels.
 
 **CMake source commit:**
 `ed9a707e0f48102bd60c1b0640fd408cfb384325`
-adds `AIVERSE_TEXTURE_METAL_GRAPH_VT_GUTTER_GPU_TESTS`
+adds `NEMI_TEXTURE_METAL_GRAPH_VT_GUTTER_GPU_TESTS`
 (**OFF by default**) to register the standalone process
 `metal_renderer_graph_vt_gutter_gpu` only on explicit
 native macOS opt-in. Other Metal GPU and Shader Graph
@@ -4059,7 +4059,7 @@ The script configures a **safe** build with all experimental
 ICB options OFF, compiles/runs **21 portable texture, VT and
 Shader Graph CTests**, plus optional on-host registered
 VT pack and shader syntax checks. With `--full-engine`,
-it additionally builds and runs the full default AIVERSE
+it additionally builds and runs the full default Nemi
 CTest suite. In a separate **explicit opt-in** GPU build,
 it compiles all **seven** independent native Metal GPU
 test targets before running any GPU test. It then runs
@@ -4088,7 +4088,7 @@ set -euo pipefail
 git fetch origin feature/texture-rhi-unification
 git pull --ff-only origin feature/texture-rhi-unification
 bash tools/texture-rhi-final-verify.sh --jobs 4
-# Add --full-engine to include every nonexperimental AIVERSE test as well.
+# Add --full-engine to include every nonexperimental Nemi test as well.
 ```
 
 **Native status:** The Stage 10CC canonical bilinear
@@ -4167,7 +4167,7 @@ CMake or CTest with:
 The user had successfully fetched and fast-forwarded to
 `67cd9a4214309a3614f492efb79e980311d553a4` but the
 existing isolated validation worktree was in **detached HEAD**,
-as previously used by concurrent AIVERSE agent workflows.
+as previously used by concurrent Nemi agent workflows.
 `git branch --show-current` is blank in detached HEAD.
 This was a **runner preflight false rejection**, not
 a texture/shader/compiler or GPU test failure.
@@ -4283,7 +4283,7 @@ has **not yet passed its full independent CPU oracle**.
 
 CTest incorrectly printed `1/1 Passed` despite these
 FAIL lines; macOS `NSApplication::terminate` exits the
-app process, bypassing the `aiverseMain()` return code.
+app process, bypassing the `nemiMain()` return code.
 The one-shot shell runner **correctly rejected** the
 missing mandatory final PASS marker. The user therefore
 did not find `build/texture-final-logs/acceptance.txt`.
@@ -4487,7 +4487,7 @@ production `engine/gfx/VirtualTextureSampling.h` and extracts exactly
 the two `R"AVT(... )AVT"` canonical shader strings. It fails if a
 symbol is missing/ambiguous or a compiler is missing for the explicitly
 requested backend. It compiles a **complete fragment shader** embedding
-all overloaded `aiverseLookupVirtual/aiverseSampleVirtual` functions
+all overloaded `nemiLookupVirtual/nemiSampleVirtual` functions
 for OpenGL **GLSL 330 core** and OpenGL ES **GLSL 300 es** through
 `glslangValidator -S frag`. Both the full address-mode path and the
 legacy clamp overload are used so none can be accidentally excluded.
@@ -4560,7 +4560,7 @@ bash tools/texture-rhi-final-verify.sh --jobs 4 --full-engine
 ```
 
 `--full-engine` compiles and tests **the complete default
-nonexperimental AIVERSE CTest suite**, before a separate GPU
+nonexperimental Nemi CTest suite**, before a separate GPU
 build runs all seven risky Metal tests in serial. Its full
 engine acceptance is not recorded until actual fresh logs
 and the final `result=PASS` manifest are observed. On Linux
@@ -4591,7 +4591,7 @@ The existing 136 nonuniform logical-texel/gutter probes remain in the same gate.
 This isolates canonical shader sampling. It does not certify indexed
 Renderer3D/ICB integration, physical mip-chain filtering, nonuniform
 anisotropic quality, streaming stress, other backends or performance.
-Use the existing `AIVERSE_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS=ON` option
+Use the existing `NEMI_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS=ON` option
 and a Debug build; run via
 `run-tests.sh --no-build --build-dir <external-build> --filter '^metal_vt_bilinear_gpu$'`.
 Exact results and code SHA are recorded in the stage handoff.
@@ -4619,7 +4619,7 @@ All eight native Metal tests are serial in CTest, including full-suite runs.
 
 The final verifier accepts a clean main/feature checkout, an optional
 `--expected-ref` revision and an explicit absolute `--build-root` (or
-`AIVERSE_TEXTURE_FINAL_BUILD_ROOT`). Safe/GPU builds, logs, temporary files
+`NEMI_TEXTURE_FINAL_BUILD_ROOT`). Safe/GPU builds, logs, temporary files
 and the Clang module cache live beneath this root; both caches are Debug.
 Set BUILD_ROOT to the directory for this build.
 

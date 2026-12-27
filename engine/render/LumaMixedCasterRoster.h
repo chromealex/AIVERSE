@@ -11,7 +11,7 @@
 #include <iterator>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct LumaMixedCasterRosterStats {
     size_t modelDraws=0,skipped=0,cpuDraws=0,overrideDraws=0,deformedDraws=0;
     size_t triangles=0,posedVertices=0,inspectionWork=0;
@@ -443,4 +443,4 @@ private:
     std::vector<GiGpuClusterCasterBatch> clusters_;
     std::vector<GiGpuDeformedCasterBatch> deformed_;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

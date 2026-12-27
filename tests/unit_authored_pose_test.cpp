@@ -10,8 +10,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace g = aiverse::game;
+using namespace nemi;
+namespace g = nemi::game;
 static void check(bool yes, const std::string& what) { if (!yes) throw std::runtime_error(what); }
 static Json baseMap(const std::string& base) { return Json::parseFile(base + "maps/duel.json"); }
 static std::unique_ptr<Simulation> make(const Json& map, const std::string& base) {
@@ -31,9 +31,9 @@ static Entity findAt(Simulation& sim, float x, float z) {
     });
     return found;
 }
-// aiverse_runtime (renderer, platform) supplies main() and calls aiverseMain, like tests/deferred_loading.cpp.
+// nemi_runtime (renderer, platform) supplies main() and calls nemiMain, like tests/deferred_loading.cpp.
 static void checkPlanetSeaPose() {
-    namespace nw = aiverse::lib::nereid;
+    namespace nw = nemi::lib::nereid;
     const auto rules = Json::parse(R"({"victory":{"mode":"survive","seconds":300},
         "types":{"boat":{"health":{"max":100},"move":{"speed":3,"layer":"naval"}}}})");
     const auto map = Json::parse(R"({
@@ -64,14 +64,14 @@ static void checkPlanetSeaPose() {
     }
 }
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     checkPlanetSeaPose();
-    const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms/";
+    const std::string base = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms/";
     // Plain map: no pose component registered, save format unchanged (v9).
     {
         auto plain = make(baseMap(base), base);
         const std::string bytes = plain->serialize();
-        check(bytes.size() > 8 && uint8_t(bytes[4])==(aiverse::kDeterministicSimulation?9:15), "map without Transform changed the save version");
+        check(bytes.size() > 8 && uint8_t(bytes[4])==(nemi::kDeterministicSimulation?9:15), "map without Transform changed the save version");
     }
     Json map = baseMap(base);
     auto& entities = map.member("entities");

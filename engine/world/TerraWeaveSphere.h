@@ -6,7 +6,7 @@
 
 #include "TerraWeave.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct SphereSettings {
     int64_t radiusCm = 8000;        // sphere the fields are sampled on (not the rendered radius)
@@ -116,4 +116,4 @@ inline SpherePlacement placeOnSphere(const SphereSettings& sph, const BiomeSetti
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

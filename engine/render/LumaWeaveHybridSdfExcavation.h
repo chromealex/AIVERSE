@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfCavernProvider.h"
 #include "LumaWeaveHybridSdfGeometryChanges.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline std::optional<SdfDirtyRegion> sdfExcavationBounds(uint64_t world,uint64_t region,const SdfVolumeEdit& e){
  if(e.operation==SdfCsgOp::Intersection||!std::isfinite(e.error)||e.error<0)return std::nullopt;
  SdfVec3 lo=e.a,hi=e.a;

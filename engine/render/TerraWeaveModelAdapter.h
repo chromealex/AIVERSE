@@ -1,4 +1,4 @@
-// TerraWeave Arbor -> standard AIVERSE render::Model adapter.
+// TerraWeave Arbor -> standard Nemi render::Model adapter.
 // Render-only conversion. CPU-safe; call render::uploadModel(dev, model) on
 // the owning render thread. Uses existing model LOD/instancing/RHI pipeline.
 #pragma once
@@ -14,7 +14,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 namespace arbor_model_detail {
 inline void addArborMaterials(render::Model& m, const ArborMeshSettings& meshSettings) {
@@ -404,4 +404,4 @@ inline std::unique_ptr<render::Model> makeArborTreeLodModel(
     return model;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

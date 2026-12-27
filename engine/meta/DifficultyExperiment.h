@@ -2,7 +2,7 @@
 #include "Meta.h"
 #include "engine/core/HashPrimitives.h"
 
-namespace aiverse::meta {
+namespace nemi::meta {
 
 // Server-only routing of a reviewed game.json plan. Keep player keys on the host.
 // An empty arm means no assignment or telemetry (including ranked play).
@@ -77,4 +77,4 @@ class DifficultyWindow {
     std::map<std::pair<int, std::string>, DifficultyAttempts> samples_;
 };
 
-} // namespace aiverse::meta
+} // namespace nemi::meta

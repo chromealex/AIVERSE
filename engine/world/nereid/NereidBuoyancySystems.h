@@ -1,4 +1,4 @@
-// AIVERSE NEREID stage 2 -- shared fixed-point buoyancy/drag force policy.
+// Nemi NEREID stage 2 -- shared fixed-point buoyancy/drag force policy.
 // Force output is consumed by the host physics/movement system; NEREID does
 // not duplicate position, velocity, collider or integrator ownership.
 #pragma once
@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 // Acceleration includes buoyancy and drag but NOT ordinary gravity.
 // The host keeps its canonical velocity and supplies a per-tick input.
@@ -87,4 +87,4 @@ inline void io(Archive& a,WaterForceComponent& f) {
     a(f.acceleration,f.immersedFraction,f.sampledTick);
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

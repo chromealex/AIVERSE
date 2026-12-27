@@ -48,8 +48,8 @@
     "docs/release-5.0-plan.md",
     "examples/libraries/app/difficulty-profiles.json",
     "examples/libraries/app/difficulty-search.json",
-    "libraries/include/aiverselib/BehaviorAdaptive.h",
-    "skills/verification/aiverse-balance-lab/SKILL.md",
+    "libraries/include/nemilib/BehaviorAdaptive.h",
+    "skills/verification/nemi-balance-lab/SKILL.md",
     "tests/detail_curve_checks.py",
     "tests/difficulty_curve_mcp.py",
     "tests/libraries/behavior_adaptive_tests.cpp",
@@ -86,7 +86,7 @@
       "status": "pass",
       "note": "Bounded native checkpoint advice and project-supplied power metric pairs.",
       "evidence": [
-        "libraries/include/aiverselib/BehaviorAdaptive.h",
+        "libraries/include/nemilib/BehaviorAdaptive.h",
         "tests/libraries/behavior_adaptive_tests.cpp"
       ]
     },
@@ -94,7 +94,7 @@
       "status": "pass",
       "note": "Existing catalog verification workflow updated. Catalog validation succeeded.",
       "evidence": [
-        "skills/verification/aiverse-balance-lab/SKILL.md"
+        "skills/verification/nemi-balance-lab/SKILL.md"
       ]
     },
     "mcp": {
@@ -232,7 +232,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-balance-lab"
+      "nemi-balance-lab"
     ],
     "mcp_tools": [
       "balance_curve_get",

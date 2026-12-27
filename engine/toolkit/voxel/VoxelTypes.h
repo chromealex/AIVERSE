@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 using BlockId=std::uint16_t;
 inline constexpr int kVoxelChunk=16;
 inline constexpr int kVoxelChunkVolume=16*16*16;

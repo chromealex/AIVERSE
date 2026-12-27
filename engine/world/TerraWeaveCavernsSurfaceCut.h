@@ -7,7 +7,7 @@
 #include <array>
 #include <utility>
 #include <tuple>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CutVertexCm {double x=0,y=0,z=0;};
 struct CutTriangleCm {CutVertexCm a{},b{},c{};};
 struct CutSurface {
@@ -297,4 +297,4 @@ inline TerrainPatch cutCaveTerrainPatch(TerrainPatch patch,
     for(const auto& e:accepted){const auto b=entranceBounds(e);patch.surfaceHoles.push_back({b.minX,b.minZ,b.maxX,b.maxZ});}
     return patch;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

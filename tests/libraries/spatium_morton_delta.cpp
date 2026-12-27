@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok) { if (!ok) std::abort(); }
 int main() {
     std::vector<MortonOrdinalIdentity> ids;

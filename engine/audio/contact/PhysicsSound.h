@@ -6,7 +6,7 @@
 #include "engine/physics/Scene.h"
 #include <memory>
 
-namespace aiverse::audio::contact {
+namespace nemi::audio::contact {
 
 struct PhysicsSoundConfig {
     int impactsPerTick = 6;       // the loudest blows of a tick are played
@@ -49,4 +49,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace aiverse::audio::contact
+} // namespace nemi::audio::contact

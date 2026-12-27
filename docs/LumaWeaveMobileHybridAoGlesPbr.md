@@ -127,7 +127,7 @@ performance or physical-device claim.
 ## Acceptance commands (Linux EGL)
 
 ```bash
-cmake --build "$BUILD_DIR" --target aiverse_gles_compute_source_test aiverse_lumaweave_gles_compute_test aiverse_lumaweave_gles_pbr_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_gles_compute_source_test nemi_lumaweave_gles_compute_test nemi_lumaweave_gles_pbr_test --parallel
 EGL_PLATFORM=surfaceless ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^(gles_compute_source|lumaweave_gles_compute|lumaweave_gles_pbr)$'
 ```
 

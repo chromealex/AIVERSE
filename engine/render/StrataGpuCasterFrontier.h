@@ -9,7 +9,7 @@
 #include <array>
 #include <limits>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 inline constexpr uint32_t kGpuCasterFrontierMaxClusters=kGiGpuClusterCasterMaxClusters;
 using GpuCasterFrontierUniforms=GiGpuClusterCasterUniforms;
 static_assert(sizeof(GpuSelectedCluster)==32&&sizeof(GpuSelectionCounters)==16&&sizeof(ModelVertex)==60);
@@ -148,4 +148,4 @@ inline bool encodeGpuCasterFrontierMetal(gfx::Device& dev,gfx::ComputeHandle sca
     return frontier.clusterCasterBatch().encodeMetal(dev,scan,expand,sceneToken,revision,
                                                      triangles,status,firstTriangle,totalTriangles);
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

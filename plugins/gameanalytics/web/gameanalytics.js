@@ -21,7 +21,7 @@
   function list(v) { return Array.isArray(v) ? v.map(String) : []; }
   function need() { if (!started) throw new Error("gameanalytics: not initialized (gameKey / secretKey missing?)"); return GA(); }
 
-  window.AiversePlugins.register(NAME, {
+  window.NemiPlugins.register(NAME, {
     init: function (cfg) {
       cfg = cfg || {};
       if (!cfg.gameKey || !cfg.secretKey) throw new Error("gameanalytics: gameKey and secretKey are required");

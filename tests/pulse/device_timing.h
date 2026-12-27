@@ -16,7 +16,7 @@
 #include <string>
 #include <thread>
 
-namespace aiverse::pulse_test {
+namespace nemi::pulse_test {
 
 inline int fail(const char* reason) {
     std::fprintf(stderr, "PULSE device timing failed at %s\n", reason);
@@ -160,4 +160,4 @@ void main() {
     return frames == callbacks - 1 && positive >= 4 ? 0 : fail("positive timer coverage");
 }
 
-} // namespace aiverse::pulse_test
+} // namespace nemi::pulse_test

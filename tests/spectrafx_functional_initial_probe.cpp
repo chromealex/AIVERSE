@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
-using namespace aiverse::spectra::functional;
+using namespace nemi::spectra::functional;
 
 int main(){
     Definition d;

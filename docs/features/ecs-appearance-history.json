@@ -58,7 +58,7 @@
     "engine/view/game/caverns/TerraWeaveCavernsPlanetNativeHost.h",
     "examples/world/terraweave_native/PlanetCavernsDemo.cpp",
     "tests/terraweave_caverns_planet_collision_test.cpp",
-    "skills/world/aiverse-terraweave-caverns/SKILL.md",
+    "skills/world/nemi-terraweave-caverns/SKILL.md",
     "docs/evidence/ecs-view-position-access.json",
     "docs/evidence/ecs-view-position-access.log.txt",
     "docs/agent-handoffs/ecs-view-objects.md",
@@ -133,7 +133,7 @@
       "status": "pass",
       "note": "The Caverns native setup now explains component and resource declarations for position callbacks.",
       "evidence": [
-        "skills/world/aiverse-terraweave-caverns/SKILL.md"
+        "skills/world/nemi-terraweave-caverns/SKILL.md"
       ]
     },
     "mcp": {
@@ -265,7 +265,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terraweave-caverns"
+      "nemi-terraweave-caverns"
     ],
     "mcp_tools": [],
     "studio_panels": [],

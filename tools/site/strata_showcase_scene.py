@@ -5,12 +5,12 @@ Writes rock.gltf (81,920 triangles), ground.gltf (104,882 triangles) and scene.j
 (ground + 20 rocks) into the current directory. Triangles are Morton-ordered so
 STRATA clusters are spatially local, as in DCC-exported meshes.
 
-Usage (Linux, software GL; any desktop with AIVERSE_BUILD_SITE_SHOWCASE=ON):
+Usage (Linux, software GL; any desktop with NEMI_BUILD_SITE_SHOWCASE=ON):
   mkdir /tmp/strata-scene && cd /tmp/strata-scene && python3 <repo>/tools/site/strata_showcase_scene.py
   for v in normal cluster lod; do
-    AIVERSE_CONTENT=/tmp/strata-scene STRATA_SCENE=scene.json STRATA_VIEW=$v STRATA_ALPHA=0.72 \
-    STRATA_CAM="0,0,-8,19,200,24,50" AIVERSE_SCREENSHOT=strata-$v.ppm AIVERSE_EXIT_AFTER_FRAMES=30 \
-    <build>/aiverse_strata_showcase
+    NEMI_CONTENT=/tmp/strata-scene STRATA_SCENE=scene.json STRATA_VIEW=$v STRATA_ALPHA=0.72 \
+    STRATA_CAM="0,0,-8,19,200,24,50" NEMI_SCREENSHOT=strata-$v.ppm NEMI_EXIT_AFTER_FRAMES=30 \
+    <build>/nemi_strata_showcase
   done
 """
 import numpy as np, json, struct, math, sys

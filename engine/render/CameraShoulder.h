@@ -2,7 +2,7 @@
 #include "CameraBehavior.h"
 #include "engine/gameplay/ThirdPersonCamera.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 // LENS adapter. Target and obstacle query share the current view origin.
 // Angles use turns like CameraLook, positive pitch looks up.
 struct CameraShoulder {
@@ -79,4 +79,4 @@ private:
     }
 public:
 };
-} // namespace aiverse::render
+} // namespace nemi::render

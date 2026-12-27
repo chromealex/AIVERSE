@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class StaticModelCaches {
@@ -139,4 +139,4 @@ private:
     StaticEligibilityStats staticEligibilityStats_{};
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

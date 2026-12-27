@@ -2,7 +2,7 @@
 #pragma once
 #include "SpectraFunctionalTimingQuality.h"
 #include <array>
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 class ScopeQualityClient {
 public:
     struct Entry {
@@ -58,4 +58,4 @@ public:
 private:
     std::array<Entry,8> entries_{};
 };
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

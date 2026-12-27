@@ -3,7 +3,7 @@
 #include "Systems.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 namespace {
 const RaidRules kNoRaid{};
@@ -43,4 +43,4 @@ int RaidRules::findPoint(const std::string& id) const {
     return -1;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

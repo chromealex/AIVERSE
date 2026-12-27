@@ -1,8 +1,8 @@
 #pragma once
 #include <optional>
-#include <aiverselib/strategy/Persistence.h>
+#include <nemilib/strategy/Persistence.h>
 namespace strategy_demo {
-using namespace aiverse::lib::strategy;
+using namespace nemi::lib::strategy;
 struct State {
     int64_t rate = 1;
     std::optional<int64_t> rhythmOrigin, runReward;

@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveDdgiLightingRuntime.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class DdgiLightingResources {
  gfx::Device* d_{};DdgiLightingPipelines p_{};DdgiLightingBuffers b_{};
  uint64_t fence_{},frame_{},pairsLeft_{},stepsLeft_{};bool unknown_{},frameOpen_{};

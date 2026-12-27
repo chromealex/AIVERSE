@@ -10,7 +10,7 @@ mkdir -p "$LOGS"
 exec > >(tee "$LOGS/run.log") 2>&1
 echo "== start $(date) root=$ROOT commit=$(git -C "$ROOT" log -1 --format=%h)"
 . "$ROOT/tools/env/build_volume.sh"   # BUILD_VOLUME, ~/.config/aiverse/build-volume or the only mounted volume with AIVERSE-builds/
-V="$(aiverse_build_volume || true)"
+V="$(nemi_build_volume || true)"
 OUT="$V/AIVERSE-builds/perf-verify-$(basename "$ROOT")"   # one build tree per source tree
 if [[ -z "$V" || ! -d "$V" || ! -w "$V" ]]; then OUT="$ROOT/build/perf-verify"; fi
 mkdir -p "$OUT"
@@ -26,32 +26,32 @@ if [[ ! -f "$WEB/index.html" ]]; then
   WEB="$OUT/web"
   (cd "$ROOT/apps/studio-web" && npm install --no-audit --no-fund && ./node_modules/.bin/vite build --outDir "$WEB") > "$LOGS/studio-web.log" 2>&1 || note "STUDIO WEB BUILD FAILED (logs/perf-verify/studio-web.log)"
 fi
-cmake -S "$ROOT" -B "$OUT/studio" $GEN -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON \
-  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_STUDIO_WEB_DIST="$WEB" -DCMAKE_BUILD_TYPE=RelWithDebInfo > "$LOGS/studio-configure.log" 2>&1 \
-  && cmake --build "$OUT/studio" --parallel "$JOBS" --target aiverse_studio aiverse_studio_render_thread_tests \
-     aiverse_studio_metal_lighting_tests aiverse_studio_session_tests aiverse_studio_viewport_layout_tests \
-     aiverse_studio_document_visuals_tests aiverse_studio_scene_nodes_tests > "$LOGS/studio-build.log" 2>&1
+cmake -S "$ROOT" -B "$OUT/studio" $GEN -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON \
+  -DNEMI_BUILD_TESTS=ON -DNEMI_STUDIO_WEB_DIST="$WEB" -DCMAKE_BUILD_TYPE=RelWithDebInfo > "$LOGS/studio-configure.log" 2>&1 \
+  && cmake --build "$OUT/studio" --parallel "$JOBS" --target nemi_studio nemi_studio_render_thread_tests \
+     nemi_studio_metal_lighting_tests nemi_studio_session_tests nemi_studio_viewport_layout_tests \
+     nemi_studio_document_visuals_tests nemi_studio_scene_nodes_tests > "$LOGS/studio-build.log" 2>&1
 note "studio build rc=$? (logs/perf-verify/studio-build.log)"
 ctest --test-dir "$OUT/studio" --output-on-failure -R '^studio_(render_thread|metal_lighting|session|viewport_layout|document_visuals|scene_nodes)$' > "$LOGS/studio-tests.log" 2>&1
 note "studio tests rc=$? $(grep -E 'tests passed|tests failed' "$LOGS/studio-tests.log" | tail -1)"
 
 # ---- 2. Game client (Release) on each project folder, like the editor's native build
-for PROJECT in "$V/AIVERSE-builds/studio-html5-completion/qa-lua-lab" "${AIVERSE_GTA2_PROJECT:-$V/GTA2}"; do
+for PROJECT in "$V/AIVERSE-builds/studio-html5-completion/qa-lua-lab" "${NEMI_GTA2_PROJECT:-$V/GTA2}"; do
   [[ -f "$PROJECT/rules.json" && -d "$PROJECT/maps" ]] || { note "skip $PROJECT (no rules.json/maps)"; continue; }
   P=$(basename "$PROJECT")
   note "== project $PROJECT"
   CITY=ON
-  cmake -S "$ROOT" -B "$OUT/client-$P" $GEN -DCMAKE_BUILD_TYPE=Release -DAIVERSE_CONTENT_DIR="$PROJECT" -DAIVERSE_NATIVE_DIR= \
-    -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_CLIENT_BUNDLE_CONTENT=OFF \
-    -DAIVERSE_CLIENT_WITH_CITY=$CITY -DAIVERSE_GAME_EXECUTABLE=AiverseGame > "$LOGS/$P-client-configure.log" 2>&1 \
-    && cmake --build "$OUT/client-$P" --parallel "$JOBS" --target aiverse_client > "$LOGS/$P-client-build.log" 2>&1
+  cmake -S "$ROOT" -B "$OUT/client-$P" $GEN -DCMAKE_BUILD_TYPE=Release -DNEMI_CONTENT_DIR="$PROJECT" -DNEMI_NATIVE_DIR= \
+    -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_SERVER=OFF -DNEMI_BUILD_CLIENT=ON -DNEMI_CLIENT_BUNDLE_CONTENT=OFF \
+    -DNEMI_CLIENT_WITH_CITY=$CITY -DNEMI_GAME_EXECUTABLE=NemiGame > "$LOGS/$P-client-configure.log" 2>&1 \
+    && cmake --build "$OUT/client-$P" --parallel "$JOBS" --target nemi_client > "$LOGS/$P-client-build.log" 2>&1
   note "client build rc=$? city=$CITY (logs/perf-verify/$P-client-build.log)"
-  BIN="$OUT/client-$P/AiverseGame.app/Contents/MacOS/AiverseGame"
+  BIN="$OUT/client-$P/NemiGame.app/Contents/MacOS/NemiGame"
   run_mode() { # name, then env assignments
     local name=$P-$1; shift
     rm -f "$LOGS/$name.ppm"
-    ( cd "$PROJECT" && env "$@" AIVERSE_CONTENT="$PROJECT" AIVERSE_SEED=7 AIVERSE_SPLASH=off AIVERSE_FRAME_TRACE=1 \
-        AIVERSE_BENCH_UNCAPPED=1 AIVERSE_EXIT_AFTER_FRAMES=1500 AIVERSE_SCREENSHOT="$LOGS/$name.ppm" \
+    ( cd "$PROJECT" && env "$@" NEMI_CONTENT="$PROJECT" NEMI_SEED=7 NEMI_SPLASH=off NEMI_FRAME_TRACE=1 \
+        NEMI_BENCH_UNCAPPED=1 NEMI_EXIT_AFTER_FRAMES=1500 NEMI_SCREENSHOT="$LOGS/$name.ppm" \
         "$BIN" --map 0 --size 1280x800 > "$LOGS/$name.log" 2>&1 ) &
     local pid=$!
     ( sleep 400; kill $pid 2>/dev/null ) & local guard=$!
@@ -64,11 +64,11 @@ for PROJECT in "$V/AIVERSE-builds/studio-html5-completion/qa-lua-lab" "${AIVERSE
   }
   if [[ -x "$BIN" ]]; then
     # Order alternates so shader-cache warmup and desktop noise do not favour one mode.
-    OLDENV="AIVERSE_RTS_VIEW_CULL=0 AIVERSE_RTS_PLACEMENT_CACHE=0 AIVERSE_RTS_STATIC_ANIMATE_FAST=0 AIVERSE_RTS_GROUND_CACHE=0"
+    OLDENV="NEMI_RTS_VIEW_CULL=0 NEMI_RTS_PLACEMENT_CACHE=0 NEMI_RTS_STATIC_ANIMATE_FAST=0 NEMI_RTS_GROUND_CACHE=0"
     run_mode warmup
     run_mode new
     run_mode old $OLDENV
-    run_mode late AIVERSE_METAL_LATE_DRAWABLE=1
+    run_mode late NEMI_METAL_LATE_DRAWABLE=1
     run_mode old2 $OLDENV
     run_mode new2
     python3 - "$LOGS/$P-new.ppm" "$LOGS/$P-old.ppm" >> "$SUMMARY" 2>&1 <<'PY'

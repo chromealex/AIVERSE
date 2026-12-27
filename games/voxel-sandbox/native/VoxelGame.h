@@ -13,7 +13,7 @@
 #include <engine/bots/voxelnav/VoxelNav.h>
 #include <array>
 #include <functional>
-namespace aiverse::voxelgame {
+namespace nemi::voxelgame {
 using lib::systems::BlockId;using lib::systems::BlockPos;using lib::systems::ChunkPos;using lib::systems::BlockRegistry;using lib::systems::VoxelWorld;
 constexpr uint16_t kInputCommand=1;
 enum Buttons:uint32_t{Jump=1,Sneak=2,Sprint=4,Break=8,Place=16};

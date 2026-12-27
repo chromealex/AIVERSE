@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::building {
+namespace nemi::building {
 // Geometry is authored at (0,0,0); use buildingLiftPlatformWorldBounds or
 // buildingLocalToWorld(pose.x0, yMm/1000, pose.z0, ...) to place its instance.
 // Never regenerate/upload the platform per tick. Keep this model resident
@@ -85,4 +85,4 @@ inline std::unique_ptr<render::Model> runtimeLiftCabinModel(
     // Low service lifts keep their bare deck rather than reducing clearance.
     return detail::makeLiftMesh(pose,style,name,height>=2.15f?height:0.f);
 }
-} // namespace aiverse::building
+} // namespace nemi::building

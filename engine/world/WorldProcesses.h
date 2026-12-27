@@ -8,7 +8,7 @@
 #include <queue>
 #include <vector>
 #include <utility>
-namespace aiverse::lib::worldprocess {
+namespace nemi::lib::worldprocess {
 using I=std::int64_t;
 struct Edge{std::size_t a=0,b=0;I strength=0;};
 inline std::vector<bool> supported(std::size_t n,const std::vector<bool>& anchor,const std::vector<Edge>& bonds){
@@ -164,4 +164,4 @@ inline std::vector<bool> shareKnowledge(std::vector<bool> known,
  for(auto [src,dst]:contacts){if(src>=known.size()||dst>=known.size())return {};if(start[src])known[dst]=true;}
  return known;
 }
-} // namespace aiverse::lib::worldprocess
+} // namespace nemi::lib::worldprocess

@@ -14,7 +14,7 @@ extern "C" {
 #include <memory>
 #include "engine/pulse/LuaScopes.h"
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 namespace {
 
@@ -268,4 +268,4 @@ int luaCallAcross(lua_State* V, lua_State* U) {
     return results + 1;
 }
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

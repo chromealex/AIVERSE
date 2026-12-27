@@ -2,7 +2,7 @@
 
 #include <cmath>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 namespace {
 GamepadState g_pads[kMaxGamepads];
 void (*g_backend)(GamepadState (&)[kMaxGamepads]) = nullptr;
@@ -49,4 +49,4 @@ namespace detail {
 void setGamepadBackend(void (*poll)(GamepadState (&)[kMaxGamepads])) { g_backend = poll; }
 } // namespace detail
 
-} // namespace aiverse::platform
+} // namespace nemi::platform

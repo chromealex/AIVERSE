@@ -8,7 +8,7 @@
 #include "engine/mechanics/RaceCourse.h"
 #include "engine/bots/RaceBot.h"
 #include "engine/mechanics/RaceSession.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct VehicleDefinition{int64_t id=0;VehicleControllerDef controller;VehicleDamageDef damage;VehicleSeatsDef seats;};
 inline bool valid(const VehicleDefinition& d){return d.id>0&&valid(d.controller)&&valid(d.damage)&&valid(d.seats);}
 }

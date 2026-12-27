@@ -10,7 +10,7 @@
 #include "StudioOverlayImages.h"
 #include <set>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 inline void registerStudioOverlayPlan(StudioSession& session, StudioPngEncoder encode, std::function<void(const Json&, bool)> notify) {
     auto& ws = session.workspace();
@@ -214,4 +214,4 @@ inline void registerStudioOverlayPlan(StudioSession& session, StudioPngEncoder e
         }, true});
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

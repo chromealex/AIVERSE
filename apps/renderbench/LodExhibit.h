@@ -23,7 +23,7 @@
 #include <vector>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct LodExhibit {
     static constexpr uint64_t kIdBase = 0x4C4F4400000000ull;   // "LOD" + object index
     struct Object {

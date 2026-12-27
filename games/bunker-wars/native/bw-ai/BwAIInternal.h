@@ -4,7 +4,7 @@
 #include "BwAI.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 constexpr Real kBwInf = Real::fromInt(int64_t(1) << 30);
 constexpr int kBwRowUnits = 6;    // AI6Shared.maxUnitsInOneRow
@@ -84,4 +84,4 @@ struct BwImpl {
     static void resetBot(Ctx& c);                                  // AIBase.Reset
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

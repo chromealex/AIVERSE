@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 struct HttpCall {
     std::string method = "GET";
@@ -64,4 +64,4 @@ inline void parseHeaderBlock(const std::string& raw, std::vector<std::pair<std::
     }
 }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

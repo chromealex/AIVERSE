@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <thread>
 
-using namespace aiverse;
+using namespace nemi;
 namespace fs=std::filesystem;
 using Preview=studio::StudioPreviewRenderer;
 namespace {
@@ -81,9 +81,9 @@ void writeTexture(const fs::path& file,bool blue=false){
     require(bool(out),"Failed to write texture fixture");
 }
 }
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     try{
-        const auto root=fs::temp_directory_path()/("aiverse-preview-gpu-"+std::to_string(
+        const auto root=fs::temp_directory_path()/("nemi-preview-gpu-"+std::to_string(
             std::chrono::steady_clock::now().time_since_epoch().count()));
         fs::create_directories(root/"content");fs::create_directories(root/"maps");
         struct Cleanup{fs::path path;~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}} cleanup{root};

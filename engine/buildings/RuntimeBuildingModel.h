@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 inline std::unique_ptr<render::Model> runtimeBuildingModel(
     const lib::systems::StyledStructure& building,
@@ -115,4 +115,4 @@ inline std::unique_ptr<render::Model> runtimeBuildingModel(
     return model;
 }
 
-} // namespace aiverse::building
+} // namespace nemi::building

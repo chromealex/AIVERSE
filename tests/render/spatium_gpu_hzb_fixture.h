@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void hzbRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -96,4 +96,4 @@ inline void runHzb(gfx::Device& d){
     runHzbConvention(d,HzbConvention::halving(),"halving");
     runHzbConvention(d,HzbConvention::metalTiled(),"tiled");
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

@@ -14,7 +14,7 @@
 #include <tuple>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 class PostProcess;
 class Renderer3D;
 
@@ -130,4 +130,4 @@ private:
     gfx::PipelineHandle objectMotionReactiveBakedPipeline_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

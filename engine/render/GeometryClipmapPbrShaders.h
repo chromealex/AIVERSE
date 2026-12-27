@@ -10,7 +10,7 @@
 #include <string>
 #include <stdexcept>
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 
 inline constexpr const char* kGeometryClipmapPbrFragmentGLSL=R"GLSL(
 layout(std140) uniform U2 {
@@ -100,7 +100,7 @@ void main() {
 }
 )GLSL";
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kGeometryClipmapPbrFragmentMSL="";
 #else
 inline constexpr const char* kGeometryClipmapPbrFragmentMSL=R"MSL(
@@ -194,11 +194,11 @@ inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transi
         size_t pos=0;
         while((pos=s.vertex.find("tex0",pos))!=std::string::npos){s.vertex.replace(pos,4,"tex1");pos+=4;}
     }
-    s.fragment=std::string(AIVERSE_GLSL_FRAME)+AIVERSE_GLSL_SHADOW+
-        AIVERSE_GLSL_TERRAIN_PBR+kTerrainControlGLSL+kGeometryClipmapPbrFragmentGLSL;
+    s.fragment=std::string(NEMI_GLSL_FRAME)+NEMI_GLSL_SHADOW+
+        NEMI_GLSL_TERRAIN_PBR+kTerrainControlGLSL+kGeometryClipmapPbrFragmentGLSL;
 #if !defined(__EMSCRIPTEN__)
     s.metal=transition?kGeometryClipmapTransitionMSL:kGeometryClipmapMSL;
-    const auto fragment=s.metal.find("#ifndef AIVERSE_CLIPMAP_DEPTH_ONLY");
+    const auto fragment=s.metal.find("#ifndef NEMI_CLIPMAP_DEPTH_ONLY");
     if(fragment==std::string::npos)throw std::logic_error("Clipmap PBR vertex source marker");
     s.metal.resize(fragment);
     if(!transition){
@@ -206,9 +206,9 @@ inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transi
         if(pos==std::string::npos)throw std::logic_error("Clipmap PBR height slot marker");
         s.metal.replace(pos,14,"[[texture(1)]]");
     }
-    s.metal+=std::string(AIVERSE_MSL_FRAME)+AIVERSE_MSL_SHADOW+
-        AIVERSE_MSL_TERRAIN_PBR+kTerrainControlMSL+kGeometryClipmapPbrFragmentMSL;
+    s.metal+=std::string(NEMI_MSL_FRAME)+NEMI_MSL_SHADOW+
+        NEMI_MSL_TERRAIN_PBR+kTerrainControlMSL+kGeometryClipmapPbrFragmentMSL;
 #endif
     return s;
 }
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

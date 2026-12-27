@@ -19,9 +19,9 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::game { struct SceneObject; }
+namespace nemi::game { struct SceneObject; }
 
-namespace aiverse::client {
+namespace nemi::client {
 
 // Presentation components (client World only; not persistent, not hashed).
 struct SplatViewSource {
@@ -68,4 +68,4 @@ private:
     std::unordered_map<std::string, Asset> assets_;
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

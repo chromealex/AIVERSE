@@ -13,7 +13,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::artifact {
+namespace nemi::artifact {
 using demo::Paint;
 using demo::Solid;
 using render::float2;
@@ -111,7 +111,7 @@ inline void bounds(const std::vector<Part>& parts, float3& centre, float3& half)
 
 class Game {
 public:
-    aiverse::World world;
+    nemi::World world;
     std::unique_ptr<physics::Scene> scene;
     std::vector<Event> events;
     // What the page reads: position, turn, velocity, flags, yaw, ground. 16 numbers for each id.
@@ -389,4 +389,4 @@ private:
     std::vector<Entity> ids_;
     std::set<std::pair<uint32_t, uint32_t>> touching_;
 };
-} // namespace aiverse::artifact
+} // namespace nemi::artifact

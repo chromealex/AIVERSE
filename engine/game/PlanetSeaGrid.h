@@ -5,7 +5,7 @@
 #include "PlanetSeaVolume.h"
 #include "engine/nav/MapGrid.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 inline bool refreshPlanetSeaGrid(const World& world,const Surface& surface,MapGrid& grid){
     using namespace lib::nereid;
     if(grid.w!=surface.W||grid.h!=surface.H||grid.flags.size()!=size_t(grid.w)*size_t(grid.h))return false;
@@ -49,4 +49,4 @@ inline Vec3 placePlanetNaval(const Surface& surface,const MapGrid& grid,Vec3 pos
     // below the surface, but not below the actual terrain.
     return surface.toShell(pos,fxMax(ground,radius-Real::fromRatio(1,256)));
 }
-} // namespace aiverse::game
+} // namespace nemi::game

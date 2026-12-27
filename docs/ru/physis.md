@@ -32,8 +32,8 @@ PHYSIS — **независимая от жанра** симуляция при�
 
 ```cpp
 #include "engine/physis/PhysisIntegration.h"
-void MyGame::setup(aiverse::Simulation& sim, const aiverse::Json&, const aiverse::Json&) {
-    aiverse::physis::InstallOptions options;
+void MyGame::setup(nemi::Simulation& sim, const nemi::Json&, const nemi::Json&) {
+    nemi::physis::InstallOptions options;
     options.climate.seed = sim.config().seed;
     options.climate.width = 32;
     options.climate.height = 32;
@@ -43,11 +43,11 @@ void MyGame::setup(aiverse::Simulation& sim, const aiverse::Json&, const aiverse
     options.enableWindZones = true;     // persist WindZone/WindShelter when used
     options.enableGravityFields = true; // persist GravityField/GravitySettings when used
     // When NEREID owns water: options.floodMode = physis::FloodMode::ExternalAuthority;
-    aiverse::physis::install(sim, options);
+    nemi::physis::install(sim, options);
 }
 
 // After committed Simulation::step() (e.g. from renderer/editor):
-aiverse::physis::forEachPresentationCell(sim.world(), [](const auto& cell) {
+nemi::physis::forEachPresentationCell(sim.world(), [](const auto& cell) {
     // cell.environment.wind / wetness / rain / snow / ice
     // cell.hasHazards ? cell.hazards.fire / waterDepth / quake : none
 });
@@ -153,25 +153,25 @@ PHYSIS владеет **климатом/погодой, полями приро
 
 ```cpp
 #include "engine/physis/PhysisIntegration.h"
-#include "engine/physics/PhysisBox3D.h" // link AIVERSE::physics, if enabled
+#include "engine/physics/PhysisBox3D.h" // link NEMI::physics, if enabled
 
 // During GameModule::setup:
-aiverse::physis::InstallOptions options;
+nemi::physis::InstallOptions options;
 options.enableStorms = true;
 options.enableForces = true; // only if generic ECS force outputs are required
-aiverse::physis::install(sim, options);
+nemi::physis::install(sim, options);
 
-aiverse::physis::StormEvent tornado;
-tornado.kind = aiverse::physis::StormKind::Tornado;
+nemi::physis::StormEvent tornado;
+tornado.kind = nemi::physis::StormKind::Tornado;
 tornado.center = {10_fx, 0_fx, 10_fx};
 tornado.eyeRadiusMeters = 20_fx;
 tornado.outerRadiusMeters = 150_fx;
 tornado.heightMeters = 500_fx;
-sim.world().add<aiverse::physis::StormEvent>(sim.world().create(), tornado);
+sim.world().add<nemi::physis::StormEvent>(sim.world().create(), tornado);
 
 // Physics owner: after the authoritative PHYSIS tick, just before Box3D Scene::step:
-for (aiverse::physics::BodyHandle body : optedInBodies)
-    aiverse::physics::applyPhysisToBody(box3dScene, sim.world(), body);
+for (nemi::physics::BodyHandle body : optedInBodies)
+    nemi::physics::applyPhysisToBody(box3dScene, sim.world(), body);
 box3dScene.step();
 ```
 
@@ -184,7 +184,7 @@ box3dScene.step();
 `CharacterParams::gravity`, ни нативное движение Body.
 
 Физика включается по желанию. Запустите `./run-tests.sh --filter '^physis_'` и, с
-`-DAIVERSE_ENABLE_PHYSICS=ON`, CTest `physis_box3d` и существующие
+`-DNEMI_ENABLE_PHYSICS=ON`, CTest `physis_box3d` и существующие
 `physics_runtime` / `physics_scene`. Эти тесты **написаны, но НЕ ЗАПУЩЕНЫ**.
 В текущей реализации нет физически точных ураганов по Навье–Стоксу, разрушения обломками
 от торнадо, решателей орбит N тел, деформации растительности Terra ветром или нагонной волны.
@@ -194,8 +194,8 @@ box3dScene.step();
 ```cpp
 #include "engine/physis/PhysisPresentation.h"
 
-aiverse::physis::NatureFieldSample nature;
-if (aiverse::physis::sampleNatureField(sim.world(), queryPosition, nature)) {
+nemi::physis::NatureFieldSample nature;
+if (nemi::physis::sampleNatureField(sim.world(), queryPosition, nature)) {
     const auto wind = nature.windVelocity; // 3D Fixed metres per second
     const auto gravity = nature.gravityAcceleration; // m/s squared
     if (nature.hasAtmosphere) {
@@ -230,13 +230,13 @@ Terra должна потреблять её как read-only оверлей о�
 
 ```cpp
 #include "engine/physis/PhysisDiagnostics.h"
-aiverse::physis::DiagnosticRequest query;
+nemi::physis::DiagnosticRequest query;
 query.originX = -16; query.originZ = -16;
 query.width = 32; query.height = 32;
 query.stride = 1;
-query.layer = aiverse::physis::DiagnosticLayer::WindSpeedMetersPerSecond;
-aiverse::physis::DiagnosticRaster raster;
-if (aiverse::physis::sampleDiagnosticRaster(sim.world(), query, raster)) {
+query.layer = nemi::physis::DiagnosticLayer::WindSpeedMetersPerSecond;
+nemi::physis::DiagnosticRaster raster;
+if (nemi::physis::sampleDiagnosticRaster(sim.world(), query, raster)) {
     // raster.rawValues = Fixed::raw data; raster.valid = inside PHYSIS grid
     // diagnosticNormalized(raster, i) = 0..65535 for view/shader coloring
 }
@@ -261,21 +261,21 @@ if (aiverse::physis::sampleDiagnosticRaster(sim.world(), query, raster)) {
 ```cpp
 #include "engine/physis/PhysisSpatialIndex.h"
 #include "engine/physis/PhysisDiagnostics.h"
-aiverse::physis::FieldSpatialIndex index(sim.world(),
+nemi::physis::FieldSpatialIndex index(sim.world(),
     {.tileSizeMeters = 256, .maxTilesPerVolume = 1024});
 
 // Stable values pinned to the index's original COW world snapshot:
-aiverse::physis::NatureFieldSample nature;
+nemi::physis::NatureFieldSample nature;
 if (index.sample(queryPosition, nature)) {
     const auto wind = nature.windVelocity;
     const auto gravity = nature.gravityAcceleration;
 }
 
 // Optional accelerated debug raster for vector field layers:
-aiverse::physis::DiagnosticRequest request;
-request.layer = aiverse::physis::DiagnosticLayer::WindSpeedMetersPerSecond;
-aiverse::physis::DiagnosticRaster image;
-aiverse::physis::sampleDiagnosticRasterIndexed(index, request, image);
+nemi::physis::DiagnosticRequest request;
+request.layer = nemi::physis::DiagnosticLayer::WindSpeedMetersPerSecond;
+nemi::physis::DiagnosticRaster image;
+nemi::physis::sampleDiagnosticRasterIndexed(index, request, image);
 ```
 
 Временный индекс группирует ограниченные зоны ветра, укрытия, поля гравитации и
@@ -295,7 +295,7 @@ copy-on-write снимок World; удержание в памяти многи�
 ## Этап 17 — отладочное окно PHYSIS в редакторе
 
 Редактор теперь автоматически находит `apps/editor/windows/PhysisWindow.cpp`
-через существующий реестр `AIVERSE_EDITOR_WINDOW` и glob в CMake.
+через существующий реестр `NEMI_EDITOR_WINDOW` и glob в CMake.
 Откройте **Мир → PHYSIS · Природа**. Панель **по умолчанию закрыта**.
 
 - Когда в активном `Editor::sim()` инициализирован PHYSIS, панель показывает
@@ -358,10 +358,10 @@ Undo/Redo общие с другими правками карты. Невали
 ```cpp
 #include "engine/physis/PhysisProjectConfig.h"
 
-void MyGame::setup(aiverse::Simulation& sim,
-                   const aiverse::Json& rules,
-                   const aiverse::Json& map) {
-    aiverse::physis::installFromMap(sim, map);
+void MyGame::setup(nemi::Simulation& sim,
+                   const nemi::Json& rules,
+                   const nemi::Json& map) {
+    nemi::physis::installFromMap(sim, map);
 }
 ```
 
@@ -378,7 +378,7 @@ ID из редактируемого JSON сам по себе не являет
 
 **Проверка:** исходные тесты этапа 18 `physis_scene_geometry`,
 `physis_project_config` и `physis_authoring` написаны и зарегистрированы
-в CTest. Последнему нужен `aiverse_editor_core`, и он запускается в сборке редактора /
+в CTest. Последнему нужен `nemi_editor_core`, и он запускается в сборке редактора /
 единой сборке; headless CI, сфокусированный на PHYSIS, компилирует два других.
 Проверка Studio обновлена, чтобы собирать/запускать все три и компилировать редактор.
 На момент этого коммита **сборка C++, CTest, CI PASS, взаимодействие с редактором и
@@ -658,7 +658,7 @@ docs/agent-handoffs/physis-field-runtime-reconciliation-2026-11-18.md.<!-- inter
 Окно PHYSIS теперь содержит панель Live Editing. Её кнопка применения к работающей
 симуляции включается по желанию и работает только для ЛОКАЛЬНОЙ Simulation с
 ресурсом FieldRuntimeState, без CommandSink и с GameModule, который явно
-реализует aiverse::editor::physis_live::FieldEditHost. Ни открытие
+реализует nemi::editor::physis_live::FieldEditHost. Ни открытие
 карты PHYSIS, ни независимый отладочный World не дают полномочий. Обычные
 хосты RTS/FPS НЕ включаются автоматически.
 
@@ -785,7 +785,7 @@ RuntimeFieldRegistry / FieldCommandHost, параллельно введённы
   секреты, не открывает анонимные сетевые соединения и не выдаёт административных прав.
 
 Пример нативной настройки:
-    aiverse::physis::remote::admin::LoopbackAdminEndpoint endpoint(
+    nemi::physis::remote::admin::LoopbackAdminEndpoint endpoint(
         privateJournalFile);
     endpoint.open(localPort, reservedFieldCommandType,
                   serverKeyLookup, canRead, canWrite, &error);
@@ -928,14 +928,14 @@ Handoff:
 Это покрывает headless-набор PHYSIS с Box3D, полями природы,
 сетью, безопасностью и сохранением. Цели только для редактора
 `physis_authoring` и `physis_field_authoring`
-регистрируются, только когда существует `aiverse_editor_core`; для них по-прежнему
+регистрируются, только когда существует `nemi_editor_core`; для них по-прежнему
 требуются конфигурация CMake с включённым editor-core и CTest.
 Не утверждайте, что эти тесты редактора или проверка GUI пройдены. <!-- internal:start -->См. handoff:
 `docs/agent-handoffs/physis-stage67-headless-green-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 68 — нативные тесты редактирования PHYSIS в редакторе PASS
 
-При наличии `aiverse_editor_core` пользователь сообщил о нативном macOS
+При наличии `nemi_editor_core` пользователь сообщил о нативном macOS
 `physis_authoring` PASS (3,28 с) и `physis_field_authoring`
 PASS (2,70 с), **2/2, ноль провалов**, с меткой EDITOR/PHYSIS
 5,99 sec*proc. Вместе с предыдущими headless/Box3D 24/24 это
@@ -946,12 +946,12 @@ PASS (2,70 с), **2/2, ноль провалов**, с меткой EDITOR/PHYSI
 
 ### Этап 69 — исправление пространства имён в настоящей сборке редактора
 
-В `aiverse::editor` `net::` может означать `aiverse::editor::net`,
-а не сетевое `aiverse::net` движка. Первая сборка GUI-редактора на macOS
+В `nemi::editor` `net::` может означать `nemi::editor::net`,
+а не сетевое `nemi::net` движка. Первая сборка GUI-редактора на macOS
 выявила ошибки для `Key`, `Conn`, `Bytes`, `ConnState`,
 `wipe` и `nowMs` в удалённом мосте/окне PHYSIS. Этот этап
 полностью квалифицирует реальные ссылки на транспорт через
-`::aiverse::net::` и добавляет регрессию компиляции в существующий
+`::nemi::net::` и добавляет регрессию компиляции в существующий
 исходник нативного теста `physis_remote_edit`. Нет изменений в сети,
 правах, геймплее, схеме сохранения, Box3D, NEREID или TerraWeave.
 Полная пересборка GUI и новый исходный тест ещё НЕ ЗАПУЩЕНЫ. <!-- internal:start -->Handoff:
@@ -961,7 +961,7 @@ PASS (2,70 с), **2/2, ноль провалов**, с меткой EDITOR/PHYSI
 
 Компиляция на macOS обнаружила `expected ':'` и `expected unqualified-id`
 в `apps/editor/PhysisRemoteEdit.h:169`, потому что явный
-`::aiverse::net::Bytes{}` слился с предшествующим
+`::nemi::net::Bytes{}` слился с предшествующим
 `:` тернарного оператора в три двоеточия. Коммит
 `4817aaadebe20dd9f77e2d057d3ff275848e1416` отделяет
 оператор пробелами. Квалифицированное пространство имён транспорта движка
@@ -974,7 +974,7 @@ PASS (2,70 с), **2/2, ноль провалов**, с меткой EDITOR/PHYSI
 После квалификации пространства имён на этапе 69 и исправления тернарного оператора на этапе 70
 пользователь пересобрал настоящий редактор на macOS. CTest PHYSIS
 `physis_remote_edit` **PASSED 1/1**, 0,08 с, затем
-полная сборка `aiverse_editor` до **100%** с ядром редактора,
+полная сборка `nemi_editor` до **100%** с ядром редактора,
 сетью, игровым видом и средой выполнения. Это реальное свидетельство компиляции,
 а не тест GUI во время выполнения. О прохождении PHYSIS headless 24/24 и редактирования в редакторе
 2/2 пользователь также сообщал в более ранних отдельных сборках.
@@ -1036,14 +1036,14 @@ CTest по всему репозиторию и явный дымовой тес
 
 ### Этап 75 — видимость сборки/тестов и продолжение по производительности Place
 
-Общий монитор сборки движка `tools/aiverse-progress.py`
+Общий монитор сборки движка `tools/nemi-progress.py`
 закоммичен в ветку PHYSIS; он оборачивает CMake/CTest, показывает
 живое время активных тестов и сигнал активности для долгих молчащих тестов,
 предоставляет панель TTY и простой резервный вывод для CI и сохраняет
 логи/JSON. Протестирован на автономной фикстуре CMake для Linux (2/2
 PASS; отсутствие тестов и намеренный провал возвращают 8; сигнал активности 15 с).
 Полное тестирование нового инструмента на Nemi Engine для macOS НЕ ЗАПУЩЕНО.
-См. `docs/aiverse-build-monitor.md`.
+См. `docs/nemi-build-monitor.md`.
 
 Изолированный повторный запуск CTest этапа 74 на macOS у пользователя подтвердил
 `skill_audit` PASS, но `place` по-прежнему FAIL со средним 8,110 мс
@@ -1054,18 +1054,18 @@ Place, а не проверка симуляции PHYSIS/Water.
 
 ### Этап 76 — живые предупреждения/ошибки в терминале и результат Place в Release
 
-Монитор сборки Nemi Engine (`tools/aiverse-progress.py`) теперь имеет
+Монитор сборки Nemi Engine (`tools/nemi-progress.py`) теперь имеет
 закреплённый раздел предупреждений/ошибок, приоритетный показ ошибок,
 цветные предупреждения и полный `diagnostics.log` со счётчиками по этапам
 в `summary.json`. Автономные тесты Python 3/3 и
-зарегистрированная в CMake регрессия `tool_aiverse_progress` 1/1 PASS;
+зарегистрированная в CMake регрессия `tool_nemi_progress` 1/1 PASS;
 весь исходный код тестировался на изолированных фикстурах, а не в нативных сборках
 Nemi Engine на macOS. Реальный бенчмарк Place в Release у пользователя через
 *предыдущий* монитор сборки сообщил PASS за 1:41; фактическое
 среднее время тика не вошло в краткую сводку, а
 изолированный тест производительности Debug всё ещё провалился с 8,110 мс. Код
 геймплея, сети или физики PHYSIS/NEREID не менялся.
-Руководство: `docs/aiverse-build-monitor.md`.
+Руководство: `docs/nemi-build-monitor.md`.
 
 ## PHYSIS этап 78 — необязательные Nature Contacts для отдельных сущностей (2026-11-19)
 
@@ -1142,13 +1142,13 @@ PHYSIS/NEREID/SpectraFX предшествует этим коммитам, и �
 
 - Первоначальная нативная компиляция AppleClang у пользователя ПРОВАЛИЛАСЬ в `tests/physis_nereid_nature_contacts_test.cpp:103–104` с двумя ошибками `no matching member function for call to 'get'`. Тест связывал `const auto& world=sim->world()`, тогда как `World::get<T>(Entity)` в `engine/core/ECS.h` не является константным.
 - Коммит реализации `4d9c1adb94f88c7aefef58e3320afda9297e0b48`: два чтения заменены на `world.tryGetConst<T>(entity)`, проверяются оба указателя, значения их компонентов копируются. Существующая изменяемая подготовка теста по-прежнему использует `get<T>`. Нет изменений в ECS времени выполнения, PHYSIS, NEREID, Box3D, схеме сохранения или рендерере.
-- **Нативный монитор на macOS после исправления, по сообщению пользователя: `AIVERSE: PASS`, 00:00:20, 0 предупреждений, 0 ошибок**. Отчёт: `build/physis-nereid-validation/aiverse-reports/20261119-181448-67558`. Вставленный вывод не содержит построчных результатов тестов CTest: точное число выполненных тестов нужно взять из `ctest.log`/`summary.json` этого отчёта.
+- **Нативный монитор на macOS после исправления, по сообщению пользователя: `Nemi: PASS`, 00:00:20, 0 предупреждений, 0 ошибок**. Отчёт: `build/physis-nereid-validation/nemi-reports/20261119-181448-67558`. Вставленный вывод не содержит построчных результатов тестов CTest: точное число выполненных тестов нужно взять из `ctest.log`/`summary.json` этого отчёта.
 - Прежний совместный PHYSIS/NEREID/SpectraFX 40/40 был на более старом исходном коде. Полные тесты текущей ветки по всему репозиторию, интерактивный редактор, передача разрушения в Box3D/TerraWeave и CI не проверены. <!-- internal:start -->PR #25 остаётся черновиком.<!-- internal:end -->
 <!-- internal:start -->- Отдельный handoff: `docs/agent-handoffs/physis-stage80-const-world-native-2026-11-19.md`.<!-- internal:end -->
 
 ### Этап 81 — подтверждён нативный CTest на macOS для этапов 78/79: 2/2 PASS (2026-11-19)
 
-<!-- internal:start -->Пользователь предоставил полный JSON монитора сборки AIVERSE и нативный
+<!-- internal:start -->Пользователь предоставил полный JSON монитора сборки Nemi и нативный
 `ctest.log` из `build/physis-nereid-validation`,
 отчёт `20261119-181448-67558`, на коммите исходников
 `4d9c1adb94f88c7aefef58e3320afda9297e0b48`:
@@ -1203,8 +1203,8 @@ TerraWeave `feature/terraweave` уже владеет
 
 ## Конфигурация карты через MCP
 
-Навык движка `skills/world/aiverse-physis-authoring/SKILL.md` описывает
-`physis_get`, `physis_validate` и `physis_set` в `aiversemcp`.
+Навык движка `skills/world/nemi-physis-authoring/SKILL.md` описывает
+`physis_get`, `physis_validate` и `physis_set` в `nemimcp`.
 Прочитайте текущую конфигурацию/значения по умолчанию и ревизию документа, проверьте полного
 кандидата, затем задайте его с `expectedRevision`. Устаревшие правки завершаются ошибкой без
 изменений. Явный `config:null` удаляет блок; отсутствующий config приводит к ошибке.

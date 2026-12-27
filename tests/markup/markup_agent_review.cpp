@@ -1,7 +1,7 @@
 #include "apps/studio-native/StudioMarkupAgentRequest.h"
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::studio;
+using namespace nemi::studio;
 static unsigned count=0;
 static void check(bool ok){if(!ok){std::cerr<<"MARKUP agent review check "<<count+1<<" failed\n";std::abort();}++count;}
 int main(){

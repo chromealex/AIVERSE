@@ -11,7 +11,7 @@
 #include <utility>
 #include <limits>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr uint32_t maxSurfaceRayInstructions=24,maxSurfaceRayMorphs=6;
 inline constexpr uint32_t maxSurfaceRayIntervals=128,maxSurfaceRayStack=24;
 enum class SurfaceRayOp:uint8_t{
@@ -275,4 +275,4 @@ private:
     uint8_t output_=0;int periodU_=1,periodV_=1;float minFeature_=0,maxMorphFeature_=0;
     bool farPositive_=false;
 };
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

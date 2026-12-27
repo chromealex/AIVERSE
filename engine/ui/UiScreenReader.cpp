@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 namespace {
 struct Words { const char* role; const char* en; const char* ru; };
@@ -241,4 +241,4 @@ void ScreenReader::update(Rml::Context* c) {
     primed_ = true;
 }
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

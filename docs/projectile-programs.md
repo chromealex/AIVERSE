@@ -152,11 +152,11 @@ projectile defaults; loading one into rules that enable `flight` is explicitly r
 the old save has no program state. Old JSON games continue to load and preserve their baseline
 simulation checksums.
 
-`aiverse_tests projectile_program` exercises real ability/weapon commands, sorted swept contacts,
+`nemi_tests projectile_program` exercises real ability/weapon commands, sorted swept contacts,
 walls, prefix/suffix semantics, ricochet target ordering, timed split budgets, filters, range/life,
 restore after branching and checksum sensitivity. Run the full suite and sample matches after
-simulation changes. The demo can be launched with `AIVERSE_CONTENT=examples/projectiles` and
-`AiverseGame --map 0 --spectate`; new projectiles use the existing projectile rendering.
+simulation changes. The demo can be launched with `NEMI_CONTENT=examples/projectiles` and
+`NemiGame --map 0 --spectate`; new projectiles use the existing projectile rendering.
 
 ### Initial flat-map implementation verification (2026-11-12)
 

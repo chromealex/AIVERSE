@@ -1,4 +1,4 @@
-// AIVERSE — scene/prefab lifecycle adapter for game-independent cosmetic
+// Nemi — scene/prefab lifecycle adapter for game-independent cosmetic
 // presentation ECS attachment instances.
 //
 // This header deliberately does NOT include SceneLoadCoordinator: the
@@ -13,7 +13,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 class SceneAttachmentHost final {
 public:
@@ -194,4 +194,4 @@ private:
     std::map<Key,EcsAttachmentScene::Instance,KeyLess> instances_;
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

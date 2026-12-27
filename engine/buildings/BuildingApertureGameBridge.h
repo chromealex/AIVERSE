@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE procedural building command-to-render boundary. This is a native
+// Nemi procedural building command-to-render boundary. This is a native
 // owner-phase adapter, not a new game scheduler, graphics device or network
 // transport. Host supplies existing ECS, SpatialWorld and graph router.
 #include "engine/buildings/BuildingApertureTextureAssets.h"
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BuildingApertureSceneTick {
     BuildingApertureFixedTickFrame authoritative;
@@ -179,4 +179,4 @@ private:
     bool attached_=false;
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

@@ -105,7 +105,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "aiverse_game_view builds and genre_free_engine passes on Linux; no automated check of the clip overlay, not looked at on screen; Mac not run.",
+      "note": "nemi_game_view builds and genre_free_engine passes on Linux; no automated check of the clip overlay, not looked at on screen; Mac not run.",
       "evidence": [
         "docs/agent-handoffs/game-view-host-queries-initial.md"
       ]
@@ -132,7 +132,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-action-bots"
+      "nemi-action-bots"
     ],
     "mcp_tools": [],
     "studio_panels": [],

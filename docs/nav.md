@@ -1,11 +1,11 @@
 # NAV — pathfinding and navigation library (`engine/nav`)
 
-NAV is the engine's one pathfinding and navigation library: `engine/nav`, namespace `aiverse::nav`, built on SPATIUM
+NAV is the engine's one pathfinding and navigation library: `engine/nav`, namespace `nemi::nav`, built on SPATIUM
 (`engine/spatial`, spatial structures and queries only). It knows no game genre: callers describe walkability (cells,
 graphs, spans, circles) and NAV does the rest. It is integer / Q47.16 fixed-point code with fixed iteration orders and
 tie breaks, so every result is the same on every machine of a match. Every algorithm has a GPU twin (Vulkan, OpenGL ES
-and Metal from one shader body) that is checked against the CPU bit for bit (`aiverse_nav_gpu_vulkan`,
-`aiverse_nav_gpu_gles`, `aiverse_nav_gpu_metal`).
+and Metal from one shader body) that is checked against the CPU bit for bit (`nemi_nav_gpu_vulkan`,
+`nemi_nav_gpu_gles`, `nemi_nav_gpu_metal`).
 
 ## Algorithms
 
@@ -181,8 +181,8 @@ NAV stage 2d. All three take off-mesh links where they search and are determinis
 - **GPU** (`GpuNavGroups.h`): kernels Flock (one thread per agent), Slots (one thread per member, sin / cos from the
   same table as `fxSinTurns`) and Conflicts (every agent pair in parallel). The CBS tree and space-time A* are
   sequential best-first searches and stay on the CPU; their heuristic fields are `GpuGridNavigation`'s.
-- Verify: `aiverse_nav_groups_tests` (moved code equals the former code; CBS conflict-free, valid and never costlier
-  than cooperative A*; links), GPU parity in `aiverse_nav_gpu_vulkan` / `_gles` / `_metal`.
+- Verify: `nemi_nav_groups_tests` (moved code equals the former code; CBS conflict-free, valid and never costlier
+  than cooperative A*; links), GPU parity in `nemi_nav_gpu_vulkan` / `_gles` / `_metal`.
 
 ## Large sparse 3D volumes
 
@@ -215,9 +215,9 @@ cutting), off-mesh links included.
 - **GPU**: hierarchy (one thread per cluster for entrance costs, one per query), flow fields (parallel relaxation to
   the Dijkstra fixed point, then directions), any angle (one thread per segment / query). All bit-identical with the
   CPU. Limits: a GPU flow field holds about 8191 bricks and needs a bounded region.
-- Verify: `aiverse_nav_sparse_hierarchy_tests`, `aiverse_nav_sparse_flow_tests`, `aiverse_nav_sparse_anyangle_tests`
+- Verify: `nemi_nav_sparse_hierarchy_tests`, `nemi_nav_sparse_flow_tests`, `nemi_nav_sparse_anyangle_tests`
   (against brute-force Dijkstra on the dense equivalent, update == rebuild, links, 4096^3 scenes); GPU parity in
-  `aiverse_nav_gpu_vulkan` / `_gles` / `_metal`.
+  `nemi_nav_gpu_vulkan` / `_gles` / `_metal`.
 
 ## Planets
 
@@ -250,8 +250,8 @@ Paths on a sphere surface for any project, without the game map grid. `SphereNav
   GPU-TWIN: exempt for `followSphereRoute` (per-agent control logic); sampling and clearance walks have twins.
 - GPU: `GpuSphereNavigationLod.h` (coarse costs, corridor rings, corridor step tables; searches on `GpuCellSearch`),
   `GpuSphereRoute.h` (route samples, fillet clearance walks with SPATIUM's shader cellFromDir inline).
-- Verify: `aiverse_nav_sphere_lod_tests`, `aiverse_nav_sphere_route_tests`, `aiverse_nav_sphere_tests` (both topologies, A* == Dijkstra, seams and 7-neighbour corners, flow fields,
-  smoothing), GPU parity in `aiverse_nav_gpu_*`.
+- Verify: `nemi_nav_sphere_lod_tests`, `nemi_nav_sphere_route_tests`, `nemi_nav_sphere_tests` (both topologies, A* == Dijkstra, seams and 7-neighbour corners, flow fields,
+  smoothing), GPU parity in `nemi_nav_gpu_*`.
 
 ## Path requests: scheduler and cache
 
@@ -271,7 +271,7 @@ priority, tick)`, `cancel`, `setPriority`) and answers them in `tick(tick)`:
 
 GPU: `takeBatch(tick, max, hits)` hands the next requests in the same order to a batch backend (the AStar kernel of
 `GpuGridPathQueries.h`, one thread per request) and `finishBatch` records each result; the completions equal the CPU
-scheduler's (`tests/render/nav_gpu_scheduler_fixture.h`). Verify: `aiverse_nav_scheduler_tests`.
+scheduler's (`tests/render/nav_gpu_scheduler_fixture.h`). Verify: `nemi_nav_scheduler_tests`.
 
 Asynchronous requests for any caller use `PathRequestQueue<Key, Result, Job>` (`PathRequestQueue.h`): the same order
 (priority with aging, submit tick, id), `status(id)` (Pending / Running / Unknown), `cancel`, `setPriority`, and a
@@ -287,14 +287,14 @@ composite, HPA*, planets run whole there) and continues its plain A* stage with 
 `block` / `cellChanged` / reload restarts searches in flight and drops the cache, so every completion equals a direct
 `findPath` on its completion tick, bit for bit. Soft requests run whole when they start and are never cached. GPU
 batch: `pathStepTable(job)` bakes the grid's steps for a begun job, `GpuCellSearch` runs the A* stages, and
-`finishPathCells` pulls the string (`tests/render/nav_gpu_cells_fixture.h`). Verify: `aiverse_tests
+`finishPathCells` pulls the string (`tests/render/nav_gpu_cells_fixture.h`). Verify: `nemi_tests
 map_path_requests`.
 
 Unit paths of a game (rules `movement.pathRequests: "async"`, docs/game-format.md) use the same queue for the
 simulation: waiting requests are kept on the units (`Mobile::pathWait`, submit tick, priority), and each tick a fresh
 `PathRequestQueue` built from them in request order runs `movement.pathBudget` whole `findPath` searches
 (`GameCore::servePathWaits`). Nothing of the queue lives outside ECS, so saves, replays and checksums stay exact; the
-default `"sync"` runs the searches when asked, bit for bit as before. Verify: `aiverse_tests async_unit_paths`.
+default `"sync"` runs the searches when asked, bit for bit as before. Verify: `nemi_tests async_unit_paths`.
 
 ## Navigation mesh (`NavMesh.h`)
 
@@ -362,7 +362,7 @@ links to them change); `refresh(source)` rebuilds the dirty tiles and the portal
 The `hybrid` column was measured with the former hybrid (HPA* route + per-cluster solver) before it moved onto the
 composite planner; re-measure with `--bench-nav` before relying on it.
 
-`aiverse_headless --project DIR --map maps/X.json --bench-nav N [--bench-clear C] [--bench-ratio R]` runs the same N
+`nemi_headless --project DIR --map maps/X.json --bench-nav N [--bench-clear C] [--bench-ratio R]` runs the same N
 random ground queries with `grid`, `navmesh` and `hybrid` (time for found / unreachable goals, waypoints, length) and,
 per 16x16 tile, times paths inside the tile with grid A* and with the rectangles, bucketed by rectangles per cell.
 VM, 2026-11 (numbers are wall clock, diagnostics only):
@@ -392,7 +392,7 @@ Links become stale after NavMesh::refresh, and dynamic platform collider
 changes mark dirty native mesh tiles. See docs/building-runtime-circulation.md.
 
 Tests: `navmesh_core_*` and the map-grid tests `navmesh_rts_*` in `tests/tests_navmesh.inc`; bots library:
-`aiverse_library_navmesh_tests`.
+`nemi_library_navmesh_tests`.
 
 ## Game map grid (`engine/game/MapGrid`)
 
@@ -510,7 +510,7 @@ cluster (16x16, at any map size):
   than the classic search): a path to a goal inside a structure / obstacle aims at the free cell around it nearest to
   the start, instead of A* exploring the whole reachable area for the closest cell (chasing a building).
 
-#### Measured (VM, headless `--bench-group N --bench-flow on|off`, one group move across the map; `AIVERSE_BENCH_HIST=1`
+#### Measured (VM, headless `--bench-group N --bench-flow on|off`, one group move across the map; `NEMI_BENCH_HIST=1`
 prints where the entities ended up)
 
 See the table in the agent-flowfield report / `docs/planets.md`. On flat 256² / 1024² and a faceSize-128 planet the
@@ -528,31 +528,31 @@ writer). Stage log and binding rules: [docs/agents/caverns.md](agents/caverns.md
 
 ## Verify
 
-- `aiverse_nav_links_tests`: every grid search with links against a brute-force Dijkstra over cells + links, sliced A*
+- `nemi_nav_links_tests`: every grid search with links against a brute-force Dijkstra over cells + links, sliced A*
   against whole A*, LPA* / D* Lite with cell changes and link switches, mesh routes (one-way / two-way / teleport /
   toggles / area filter), and the moved nav-links planner against a verbatim copy of the old code.
-- `aiverse_nav_gpu_vulkan`, `aiverse_nav_gpu_gles`, `aiverse_nav_gpu_metal`: the link fixtures
+- `nemi_nav_gpu_vulkan`, `nemi_nav_gpu_gles`, `nemi_nav_gpu_metal`: the link fixtures
   (`tests/render/nav_gpu_links_fixture.h`).
-- `aiverse_nav_generation_tests`: exact raster bounds against brute force, scene expectations (floors, stacked
+- `nemi_nav_generation_tests`: exact raster bounds against brute force, scene expectations (floors, stacked
   floors, slopes, low ceilings, erosion), paths through the generated mesh, obstacle and geometry updates against fresh
   builds, contours and agent classes; GPU: `tests/render/nav_gpu_generation_fixture.h`.
-- `aiverse_nav_corridor_tests`: corners equal findPath, following with steering to the goal, local correction,
+- `nemi_nav_corridor_tests`: corners equal findPath, following with steering to the goal, local correction,
   wall slide, links on the corridor both ways, raycasts against the rectangle union, smoothing, steering rules; GPU:
   `tests/render/nav_gpu_corridor_fixture.h`.
-- `aiverse_nav_circles_tests`: no obstacle = straight line, one circle = analytic tangent + arc length, every route
+- `nemi_nav_circles_tests`: no obstacle = straight line, one circle = analytic tangent + arc length, every route
   feasible, A* equals Dijkstra on random scenes, links (teleport through a wall of circles, disabled, one-way); GPU:
   `tests/render/nav_gpu_circles_fixture.h`.
-- `aiverse_nav_composite_tests`: grid quadrants by grid A*, JPS, Theta* and the navigation mesh (reachability equals a
+- `nemi_nav_composite_tests`: grid quadrants by grid A*, JPS, Theta* and the navigation mesh (reachability equals a
   whole-grid A*, every segment walkable, abstract A* = Dijkstra), a grid next to a field of circles, links, dirty
   region == fresh planner; GPU: `tests/render/nav_gpu_composite_fixture.h`.
-- `aiverse_nav_groups_tests`: formation offsets / slots and flocking against the former code, CBS and cooperative A*
+- `nemi_nav_groups_tests`: formation offsets / slots and flocking against the former code, CBS and cooperative A*
   on random scenes (conflict-free, valid, CBS never costlier), links in transit; GPU:
   `tests/render/nav_gpu_groups_fixture.h`.
-- `aiverse_nav_volume_tests`: 26-neighbour A* with links against a brute-force Dijkstra (no links: golden
+- `nemi_nav_volume_tests`: 26-neighbour A* with links against a brute-force Dijkstra (no links: golden
   `nav_path_migration` "volume"); GPU: `tests/render/nav_gpu_volume_fixture.h` (search, partial paths, line tests).
 - Caller-rule cell searches on the GPU: `tests/render/nav_gpu_cells_fixture.h` (cell A* with octile and table
   heuristics and budgets, flat and stitched HPA* costs and routes, flow values, entrance D, descent).
-- `aiverse_nav_scheduler_tests`: completions equal fresh searches under grid edits, budget per tick, priorities, aging,
+- `nemi_nav_scheduler_tests`: completions equal fresh searches under grid edits, budget per tick, priorities, aging,
   cancel, cache modes and LRU, determinism; GPU: `tests/render/nav_gpu_scheduler_fixture.h`.
-- Without links: `aiverse_nav_search_tests`, `aiverse_nav_path_migration_tests`, `aiverse_tests
+- Without links: `nemi_nav_search_tests`, `nemi_nav_path_migration_tests`, `nemi_tests
   nav_path_search_migration_golden`.

@@ -12,8 +12,8 @@
 #include <memory>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::terraweave::caverns;
+using namespace nemi;
+using namespace nemi::terraweave::caverns;
 namespace {
 constexpr uint64_t regionId=1;
 constexpr int tickRate=60;
@@ -513,7 +513,7 @@ struct Demo {
 // Retain a failed/quarantined owner until process exit, not unsafe teardown.
 std::unique_ptr<Demo> demo;
 }
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     demo=std::make_unique<Demo>();
     for(int i=1;i<argc;++i){
         const std::string arg=argv[i];
@@ -525,7 +525,7 @@ int aiverseMain(int argc,char** argv){
         else if(arg=="--fixed-step")demo->fixedStep=true;
         else{std::fprintf(stderr,"Unknown argument: %s\n",arg.c_str());return 2;}
     }
-    platform::AppConfig cfg;cfg.title="AIVERSE Caverns — native chamber";cfg.width=1280;cfg.height=800;
+    platform::AppConfig cfg;cfg.title="Nemi Caverns — native chamber";cfg.width=1280;cfg.height=800;
     double delta=0;platform::AppCallbacks cb;
     cb.init=[](gfx::Device& d){try{demo->init(d);}catch(const std::exception& e){demo->fail(e.what());}};
     cb.frame=[&](gfx::Device& d,double dt){delta=dt;demo->draw(d,dt);};

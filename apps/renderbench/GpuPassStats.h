@@ -1,8 +1,8 @@
-// GPU pass timeline statistics for renderbench (AIVERSE_GPU_PASSES=1): reads the device's per-encoder GPU
+// GPU pass timeline statistics for renderbench (NEMI_GPU_PASSES=1): reads the device's per-encoder GPU
 // timeline (gfx::Device::takeGpuPassTimeline, Metal stage-boundary timestamps) every frame, sums the encoders
 // of one label per frame and reports per label the mean / p50 / p95 / max GPU milliseconds over the frames
 // in which the label ran, plus the frame span (first encoder start .. last encoder end). With
-// AIVERSE_FRAME_TRACE every completed frame is also written as a {"gpu":serial,...} line next to the CPU
+// NEMI_FRAME_TRACE every completed frame is also written as a {"gpu":serial,...} line next to the CPU
 // frame lines (FrameStalls), so an offline script can join them by device frame serial.
 // Diagnostics only: no stall, no effect on rendering.
 #pragma once
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 
 struct GpuPassStats {
     bool requested = false, enabled = false, tried = false;
@@ -28,7 +28,7 @@ struct GpuPassStats {
     std::function<void(const std::map<std::string, float>&)> onFrame;   // walk stats overlay
 
     void configure() {
-        const char* env = std::getenv("AIVERSE_GPU_PASSES");
+        const char* env = std::getenv("NEMI_GPU_PASSES");
         requested = requested || (env && *env == '1');   // the walk stats overlay may have asked already
     }
     void poll(gfx::Device& d, FrameStalls& stalls, bool count) {
@@ -103,4 +103,4 @@ struct GpuPassStats {
     }
 };
 
-} // namespace aiverse::bench
+} // namespace nemi::bench

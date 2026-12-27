@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdlib>
 
-namespace aiverse::spatial::test48 {
+namespace nemi::spatial::test48 {
 using test45::Buffers;using test45::Rng;using test45::require;using test45::submit;
 
 inline std::array<int32_t,3> dirOf(Rng& r){
@@ -52,7 +52,7 @@ inline void sphereCase(gfx::Device& d,GpuSphereIndex& g,int faceSize,uint32_t n,
         GpuSphereParams pc{};pc.info={m,cap,cellCount,0};
         GpuSphereParams pn{};pn.info={m,k,cellCount,0};
         GpuSphereParams bad=pn;bad.info[1]=kGpuSphereMaxK+1;
-        if(std::getenv("AIVERSE_GPU_DUMP"))std::cout<<"DUMP sphere index faceSize "<<faceSize<<" points "<<n<<" queries "<<q0<<"+"<<m<<" cells "<<cellCount<<std::endl;
+        if(std::getenv("NEMI_GPU_DUMP"))std::cout<<"DUMP sphere index faceSize "<<faceSize<<" points "<<n<<" queries "<<q0<<"+"<<m<<" cells "<<cellCount<<std::endl;
         submit(d,[&]{return g.cap(d,{cells,first,points,qb,capOut},pc)&&!g.nearest(d,{cells,first,points,qb,nearOut},bad)&&
                             g.nearest(d,{cells,first,points,qb,nearOut},pn);});
         const auto c=b.read<uint32_t>(capOut,size_t(m)*(cap+1));gotCap.insert(gotCap.end(),c.begin(),c.end());
@@ -120,4 +120,4 @@ inline void runCubeSphere(gfx::Device& d){
     std::cout<<"SPATIUM GPU cube-sphere cellFromDir parity PASS ("<<total<<" directions, bit-identical)\n";
 }
 inline void runStage48(gfx::Device& d){runCubeSphere(d);runSphereIndex(d);}
-} // namespace aiverse::spatial::test48
+} // namespace nemi::spatial::test48

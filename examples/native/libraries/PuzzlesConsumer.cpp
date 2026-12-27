@@ -1,18 +1,18 @@
-#include <aiverselib/mechanics/PuzzleSolvers.h>
-#include <aiverselib/bots/PuzzleBot.h>
+#include <nemilib/mechanics/PuzzleSolvers.h>
+#include <nemilib/bots/PuzzleBot.h>
 #include "engine/game/Native.h"
 // puzzle-solvers in a native module: validated level data, the authoritative command path shared by the player
 // and the puzzle bot, then per-puzzle records in NativeState (record kinds 112..119) plus their checksums.
 // A real game routes Match3Swap / PuzzleSokobanCommand / PuzzleCspAssign from its command handler instead.
-bool libraryPuzzlesConsumerExample(aiverse::game::NativeState& state){
-    using namespace aiverse::lib::mechanics;namespace bots=aiverse::lib::bots;
-    const auto levels=aiverse::Json::parse(R"({
+bool libraryPuzzlesConsumerExample(nemi::game::NativeState& state){
+    using namespace nemi::lib::mechanics;namespace bots=nemi::lib::bots;
+    const auto levels=nemi::Json::parse(R"({
         "match3":{"rows":["......","......","......","......","......","......"],"colors":4,
             "specials":[{"shape":"line4","special":"stripe"},{"shape":"corner","special":"bomb"}],"goals":{"moves":12,"score":200}},
         "sokoban":{"rows":["######","#@$ .#","######"]},
         "sudoku":{"box":[2,2],"rows":[".2..","3..2","..4.","4..1"]}})");
     const auto match3=readMatch3Level(levels["match3"]);const auto sokoban=readSokobanLevel(levels["sokoban"]);const auto sudoku=readSudoku(levels["sudoku"]);
-    aiverse::Random rng(42,1);auto board=match3Begin(match3,rng);if(!board)return false;
+    nemi::Random rng(42,1);auto board=match3Begin(match3,rng);if(!board)return false;
     const auto skill=*bots::puzzleBotSkillPreset(2);
     for(int i=0;i<3&&board->status==Match3Status::Playing;++i){auto cmd=bots::puzzleBotMatch3(match3,*board,skill,rng);if(!cmd||!match3Apply(match3,*board,*cmd,rng))return false;}
     auto session=puzzleSokobanBegin(sokoban);

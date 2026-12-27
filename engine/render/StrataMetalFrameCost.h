@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Process-local cost identity. The host epoch must additionally change with
 // non-probed draws, lighting, render policy, build and other workload state.
@@ -108,4 +108,4 @@ private:
     double cpuRatio_=0,gpuRatio_=0;
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

@@ -6,11 +6,11 @@
 при импорте модели**. Во время рендера кадра упрощение не выполняется.
 
 ```sh
-cmake -S . -B build/.temp/autolod -DAIVERSE_BUILD_AUTOLOD=ON
-cmake --build build/.temp/autolod --target aiverse_lod_simplify
+cmake -S . -B build/.temp/autolod -DNEMI_BUILD_AUTOLOD=ON
+cmake --build build/.temp/autolod --target nemi_lod_simplify
 python3 tools/models/autolod.py input.gltf output.gltf \
-  --worker build/.temp/autolod/aiverse_lod_simplify
-AUTOLOD_WORKER="$PWD/build/.temp/autolod/aiverse_lod_simplify" \
+  --worker build/.temp/autolod/nemi_lod_simplify
+AUTOLOD_WORKER="$PWD/build/.temp/autolod/nemi_lod_simplify" \
   python3 tools/models/test_autolod.py
 ```
 
@@ -54,7 +54,7 @@ Low, BLEND/transparent-материалы, dissolve и geometry-streaming сох
 Отсечение здесь — по frustum, не occlusion culling. Инстансинг использует существующий
 RHI-путь GL/Metal, без обязательных compute/mesh shaders.
 
-Для объединённых свечей Sponza инструмент `aiverse_reinstance` восстанавливает
+Для объединённых свечей Sponza инструмент `nemi_reinstance` восстанавливает
 общий прототип, сопоставляя группы геометрии с узлами по положению. Перед записью
 проверяет каждый угол треугольника: позицию, нормаль и UV. Он принимает только
 одну статическую нетекстурированную сетку с POSITION/NORMAL/TEXCOORD_0 и не является
@@ -69,11 +69,11 @@ https://github.com/zeux/meshoptimizer/blob/v1.3/LICENSE.md.
 
 ```sh
 python3 tools/renderbench/optimize_sponza.py --assets /path/to/Sponza \
-  --reinstance /path/to/aiverse_reinstance --worker /path/to/aiverse_lod_simplify
-/path/to/aiverse_renderbench --scene /path/to/Sponza/scene-autolod.json \
+  --reinstance /path/to/nemi_reinstance --worker /path/to/nemi_lod_simplify
+/path/to/nemi_renderbench --scene /path/to/Sponza/scene-autolod.json \
   --profile full --camera 0 --warmup 60 --samples 120 --output autolod.json
 # scene-instanced.json: те же ассеты, инстансинг и отсечение, но LOD выключен.
-# aiverse_renderbench_gl: OpenGL вместо Metal.
+# nemi_renderbench_gl: OpenGL вместо Metal.
 ```
 
 Производные файлы имеют собственный `optimized/manifest.json` с SHA-256.
@@ -85,7 +85,7 @@ python3 tools/renderbench/optimize_sponza.py --assets /path/to/Sponza \
 Если у импортированного GLB/FBX/OBJ и других поддерживаемых файлов **нет**
 `meshes[].extras.rtsLods`, общий путь `prepareModelUpload()` создаёт
 LOD1/2/3 через `meshoptimizer` до выделения GPU буферов. Параметр сборки
-`AIVERSE_RUNTIME_AUTOLOD=ON` включён по умолчанию. Это выполняется
+`NEMI_RUNTIME_AUTOLOD=ON` включён по умолчанию. Это выполняется
 **один раз для загруженного объекта `Model`**, а не каждый кадр. Изменения
 отдельно сохранять в исходном GLB не нужно: полученные индексы включаются
 в общий GPU буфер модели. При полной выгрузке/повторном импорте ассета
@@ -107,11 +107,11 @@ LOD1/2/3 через `meshoptimizer` до выделения GPU буферов. 
 это будет указано в диагностике, а не скрыто.
 
 Для A/B на тех же ассетах можно выключить генерацию без пересборки:
-`AIVERSE_AUTOLOD=off`. Параметр `AIVERSE_AUTOLOD_TRACE=1`
+`NEMI_AUTOLOD=off`. Параметр `NEMI_AUTOLOD_TRACE=1`
 выводит `[auto-lod] model=... generated=... reason=...`.
 Отдельный файл рядом с ассетом `<filename>.batching.json` может задать
 `{"autoLod": false}`; при этом LOD, уже содержащиеся в GLB, не удаляются.
-CMake `-DAIVERSE_RUNTIME_AUTOLOD=OFF` вообще исключает runtime
+CMake `-DNEMI_RUNTIME_AUTOLOD=OFF` вообще исключает runtime
 simplifier из сборки. В редакторе **Модели → LOD модели** теперь виден
 источник/результат генерации; `model_info` возвращает поле `autoLod`.
 Кнопка Scene → LOD продолжает показывать *реально выбранные* уровни.
@@ -119,8 +119,8 @@ simplifier из сборки. В редакторе **Модели → LOD мо�
 Проверка CPU-алгоритма:
 ```sh
 cmake -S . -B build/.temp/auto-lod -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_BUILD_EDITOR=ON -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_RUNTIME_AUTOLOD=ON
-cmake --build build/.temp/auto-lod --target aiverse_auto_lod_tests aiverse_editor -j8
+  -DNEMI_BUILD_EDITOR=ON -DNEMI_BUILD_TESTS=ON -DNEMI_RUNTIME_AUTOLOD=ON
+cmake --build build/.temp/auto-lod --target nemi_auto_lod_tests nemi_editor -j8
 ctest --test-dir build/.temp/auto-lod -R '^auto_lod_runtime
 
 В **Сцена → LOD** есть переключатель Model LOD и ширина плавного
@@ -188,8 +188,8 @@ mushrooms (seed 3) завершились победителем. GL и Metal с
 
 ### LOD transition verification
 
-Build `aiverse_model_lod_transition_test` and `aiverse_model_visibility_test` with
-`AIVERSE_BUILD_AUTOLOD=ON`; run both. `python3 tests/render/check_model_lod_shaders.py`
+Build `nemi_model_lod_transition_test` and `nemi_model_visibility_test` with
+`NEMI_BUILD_AUTOLOD=ON`; run both. `python3 tests/render/check_model_lod_shaders.py`
 requires glslangValidator and compiles/links 32 GLSL 330/GLES 300 variants.
 Use modelview `--lod-report --lod-fade 0.15 --shadows off|high` to compare against
 `--lod-fade 0` and `--no-lod`. The report includes `transitions`.
@@ -201,7 +201,7 @@ with enlarged threshold was used for close-up colour/shadow inspection. Mixed
 transition/full-detail instances rendered correctly; low quality disables fading.
 GLSL variants were compiler-validated; OpenGL/WebGL/Android devices were not run.
  --output-on-failure
-AIVERSE_AUTOLOD_TRACE=1 ./build/.temp/auto-lod/AiverseEditor.app/Contents/MacOS/AiverseEditor
+NEMI_AUTOLOD_TRACE=1 ./build/.temp/auto-lod/NemiEditor.app/Contents/MacOS/NemiEditor
 ```
 
 ## Диагностика LOD в редакторе
@@ -271,8 +271,8 @@ mushrooms (seed 3) завершились победителем. GL и Metal с
 
 ### LOD transition verification
 
-Build `aiverse_model_lod_transition_test` and `aiverse_model_visibility_test` with
-`AIVERSE_BUILD_AUTOLOD=ON`; run both. `python3 tests/render/check_model_lod_shaders.py`
+Build `nemi_model_lod_transition_test` and `nemi_model_visibility_test` with
+`NEMI_BUILD_AUTOLOD=ON`; run both. `python3 tests/render/check_model_lod_shaders.py`
 requires glslangValidator and compiles/links 32 GLSL 330/GLES 300 variants.
 Use modelview `--lod-report --lod-fade 0.15 --shadows off|high` to compare against
 `--lod-fade 0` and `--no-lod`. The report includes `transitions`.

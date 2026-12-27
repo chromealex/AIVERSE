@@ -27,7 +27,7 @@
 #include <span>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 using renderer3d_detail::DrawUniforms;
 
@@ -118,7 +118,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         tris_.empty()&&lines_.empty()&&mirrors_.planarMirrors_.empty()&&
         macro::temporalReceiverBudget(sw,sh,modelItems_.size());
     bool markupInventory=false;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     // Refuse when arming the shared receipt could change native HiZ/LOD
     // selection or interfere with another opaque replay consumer.
     markupInventory=markupOpaqueRequest_.epoch&&markupOpaqueRequest_.world&&
@@ -293,7 +293,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
             return it.inView&&it.model&&it.mat&&it.mat->macroSurfaceRay&&!it.gpuIndexed.valid()&&
                 (!it.model->hasPortableImageAlias()||(receiverInventory&&macro_.portableReceiverCandidate(*this, it)));
         });
-    const char* receiverMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
+    const char* receiverMrt=std::getenv("NEMI_MACRO_TEMPORAL_MRT");
     if(receiverMrt&&std::strcmp(receiverMrt,"1")==0&&receiverInventory&&!rigidInventory&&!graphTemporalView&&
        !gbufferPass&&!surfaces_.surfaceGBufferStatus_.requested&&mainPass.clearColorEnabled)
         macro_.macroReceiverMrtPass_=&mainPass;
@@ -342,7 +342,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         if(surfaceLights.valid()&&!gbufferPass&&
            !surfaces_.surfaceGBufferStatus_.requested&&!hiZPass)
             virtualShadows_.localVsmSurfaceModelPacket_=&surfaceLights;
-        const char* prepassEnv=std::getenv("AIVERSE_DEPTH_PREPASS");
+        const char* prepassEnv=std::getenv("NEMI_DEPTH_PREPASS");
         const bool prepass=prepassEnv&&(prepassEnv[0]=='0'||prepassEnv[0]=='1')?prepassEnv[0]=='1':depthPrepassEnabled_;
         if(prepass&&geometryMainView_&&!auxiliaryModelPass_){
             depthPrepass_=true;renderModels(1);depthPrepass_=false;
@@ -478,7 +478,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         macro_.macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::Mirror);
     mirrors_.drawSurface(*this);   // opaque: before translucent meshes, so glass in front stays on top
     const bool macroCommandsComplete=macro_.macroSelectedCommands_.seal();
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(markupInventory&&macroCommandsComplete)captureMarkupOpaque(mainPass,sw,sh);
     markupOpaqueRequest_={};
 #endif
@@ -575,4 +575,4 @@ void Renderer3D::drawMainMeshItem(MainViewFrame& frame, const DrawItem& it, uint
     profile_.cameraMeshTriangles += uint64_t(drawCount) / 3;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

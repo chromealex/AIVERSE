@@ -9,7 +9,7 @@
 #include <limits>
 #include <span>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr uint32_t maxSurfaceRayVirtualFaces=128;
 inline constexpr uint32_t maxSurfaceRayVirtualNodes=2u*maxSurfaceRayVirtualFaces-1u;
 inline constexpr uint32_t maxSurfaceRayVirtualNodeVisits=64,maxSurfaceRayVirtualFaceVisits=16;
@@ -96,4 +96,4 @@ inline bool surfaceRayVirtualLineCouldHit(const SurfaceRayVirtualBounds& b,Virtu
     for(uint32_t k=0;k<3;++k){const uint32_t i=(k+1)%3,j=(k+2)%3;const double r=half[i]*std::abs(toward[j])+half[j]*std::abs(toward[i]);if(std::abs(separation[k])>r+slack)return false;}
     return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

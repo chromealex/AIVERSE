@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 
 // Descriptor set 0: uniform block U<slot> at binding <slot>, sampler tex<slot> at kTextureBinding0 + slot.
 constexpr int kUniformSlots = 8;
@@ -23,4 +23,4 @@ std::string scaleUByte4Inputs(const std::string& vertexBody, uint32_t locations)
 // FNV-1a 64 of a final GLSL text: the shader corpus file name and the WGSL pack key (docs/webgpu.md).
 uint64_t glslTextHash(const std::string& glsl);
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 void requireXr(XrResult result, const char* operation) {
     if (XR_FAILED(result))
@@ -57,8 +57,8 @@ struct OpenXrStereo::State {
         std::vector<const char*> extensions{XR_KHR_OPENGL_ENABLE_EXTENSION_NAME};
         for(const auto& name:inputExtensions)extensions.push_back(name.c_str());
         XrInstanceCreateInfo create{XR_TYPE_INSTANCE_CREATE_INFO};
-        std::memcpy(create.applicationInfo.applicationName,"AIVERSE LENS",sizeof("AIVERSE LENS"));
-        std::memcpy(create.applicationInfo.engineName,"AIVERSE",sizeof("AIVERSE"));
+        std::memcpy(create.applicationInfo.applicationName,"Nemi LENS",sizeof("Nemi LENS"));
+        std::memcpy(create.applicationInfo.engineName,"Nemi",sizeof("Nemi"));
         create.applicationInfo.apiVersion=XR_MAKE_VERSION(1,0,0);
         create.enabledExtensionCount=uint32_t(extensions.size());
         create.enabledExtensionNames=extensions.data();
@@ -285,4 +285,4 @@ OpenXrStereo::Result OpenXrStereo::frame(const Camera& camera,const std::array<u
     requireXr(xrEndFrame(s.session,&end),"submit frame");
     return end.layerCount?Result::Submitted:Result::Idle;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

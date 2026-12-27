@@ -8,7 +8,7 @@
 #include <fstream>
 #include <iterator>
 #include <vector>
-using namespace aiverse::video;
+using namespace nemi::video;
 static VideoFrameReader reader;
 static std::vector<uint8_t> ref;
 static int frames = 0, waits = 0;

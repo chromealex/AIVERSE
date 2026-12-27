@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfClusterProvider.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfClusterNode {SdfClusterProxy proxy;std::vector<uint32_t> children;};
 struct SdfClusterCut {std::vector<uint32_t> indices;uint64_t triangles{};double error{};};
 // Trusted hierarchy: roots cover the region, children partition parent

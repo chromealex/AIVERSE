@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 constexpr double kWindow = 2.0;        // seconds per measurement window
@@ -32,11 +32,11 @@ void QualityGovernor::reset(int shadows, int lights, int materials, int sunVsmPa
     ladderBaselineMs_ = relativeHoldMs_ = recoveryBeforeMs_ = 0;
     noGainTime_ = noGainSumMs_ = 0; restoringNoGain_ = false; missWindows_ = gainWindows_ = 0;
     for (float& v : failedRecoveryMs_) v = 0;
-    const char* off = std::getenv("AIVERSE_ADAPTIVE");
+    const char* off = std::getenv("NEMI_ADAPTIVE");
     disabled_ = off && (std::strcmp(off, "off") == 0 || std::strcmp(off, "0") == 0);
-    const char* fake = std::getenv("AIVERSE_ADAPTIVE_FAKE_MS");
+    const char* fake = std::getenv("NEMI_ADAPTIVE_FAKE_MS");
     fakeMs_ = fake ? float(std::atof(fake)) : 0.0f;
-    const char* minFps = std::getenv("AIVERSE_ADAPTIVE_MIN_FPS");
+    const char* minFps = std::getenv("NEMI_ADAPTIVE_MIN_FPS");
     envMinFps_ = minFps && *minFps ? float(std::atof(minFps)) : -1.0f;
     setMinFps(minFps_);
 }
@@ -216,9 +216,9 @@ bool QualityGovernor::update(double dt) {
     return false;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 constexpr double kRtEma = 0.15;          // smoothing of the GPU time samples
@@ -296,4 +296,4 @@ bool RtQualityGovernor::update(double gpuMs, double budgetMs) {
     return false;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

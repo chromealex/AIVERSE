@@ -9,14 +9,14 @@
 // GPU-TWIN: exempt — layout here is control code (a few hundred elements decided by branching rules); the bulk
 // meshing of the emitted elements has its twin in GpuGenerators.h (modeling.generator_mesh), rocks reuse the
 // modeling.sdf_field / modeling.volume_mesh twins and conifer / canopy roughness the modeling.mesh_displace twin.
-#include <aiverselib/modeling/Generators.h>
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Generators.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <map>
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 constexpr float kPi = 3.14159265358979323846f;
 using render::float3;
@@ -1053,4 +1053,4 @@ bool generatorGeometry(const Json& s, Mesh& m) {
     return false;
 }
 
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

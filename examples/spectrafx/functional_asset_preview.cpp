@@ -5,8 +5,8 @@
 #include <iostream>
 #include <vector>
 #include <cstdlib>
-using namespace aiverse;
-using namespace aiverse::spectra::functional;
+using namespace nemi;
+using namespace nemi::spectra::functional;
 int main(int argc,char** argv){
     if(argc!=5)return 2;
     const float t=std::atof(argv[2]);const int w=std::atoi(argv[4]),h=w;
@@ -31,7 +31,7 @@ int main(int argc,char** argv){
     for(int py=0;py<h;++py)for(int px=0;px<w;++px){
         const float x=(px+.5f-w*.5f)/w*span,y=(h*.5f-py-.5f)/h*span;
         const auto eye=center+right*x+float3{0,y,0}-dir*depth;
-        aiverse::spectra::volume::RayResult ray;
+        nemi::spectra::volume::RayResult ray;
         if(!field.marchContinuous(eye,dir,0,depth*2,t,asset.level,128,3.8f,ray,light,asset.filtered)){++bad;continue;}
         const float bg=.006f+.008f*std::exp(-2.f*(x*x+y*y)/(span*span));const float3 color=ray.radiance+float3{bg,bg,bg*1.15f}*(1-ray.alpha);
         const size_t k=(size_t(py)*w+px)*3;img[k]=ton(color.x);img[k+1]=ton(color.y);img[k+2]=ton(color.z);

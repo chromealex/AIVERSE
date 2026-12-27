@@ -2,7 +2,7 @@
 #include "engine/sim/Simulation.h"
 #include <stdexcept>
 
-namespace aiverse::test {
+namespace nemi::test {
 // Include const reads and structural edits as well as Simulation's mutable access checks.
 // These host fixtures also contain their own setup/observation callbacks.
 inline void auditedLibraryStep(Simulation& sim) {
@@ -35,4 +35,4 @@ inline void auditedLibraryStep(Simulation& sim) {
     }
     if (!checked) throw std::runtime_error("No declared systems ran");
 }
-} // namespace aiverse::test
+} // namespace nemi::test

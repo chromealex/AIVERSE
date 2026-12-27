@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
-namespace aiverse::editor {
+namespace nemi::editor {
 inline std::string publicationFileSha256(const std::filesystem::path& path) {
     namespace fs=std::filesystem;
     constexpr size_t limit=32*1024*1024;
@@ -21,4 +21,4 @@ inline std::string publicationFileSha256(const std::filesystem::path& path) {
     if(stream.bad()||!stream.eof())throw std::runtime_error("Cannot read publication file");
     const auto bytes=hash.finish();return pack::toHex(bytes.data(),bytes.size());
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

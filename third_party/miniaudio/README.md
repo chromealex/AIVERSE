@@ -8,4 +8,4 @@
 Compiled once, in `engine/audio/MiniaudioImpl.c`. Do not include the implementation anywhere else.
 
 
-AIVERSE carries a local Web Audio change in ma_device_start__webaudio. A pending autoplay resume can reject after device teardown during WebGL restoration. Ignore that rejection only for the closed context and report live-context failures.
+Nemi carries a local Web Audio change in ma_device_start__webaudio. A pending autoplay resume can reject after device teardown during WebGL restoration. Ignore that rejection only for the closed context and report live-context failures.

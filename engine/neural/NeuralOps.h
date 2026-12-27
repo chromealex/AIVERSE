@@ -20,7 +20,7 @@
 #include <cstring>
 #include <limits>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 inline constexpr int kMaxRank = 8;
 inline constexpr uint32_t kSlotConst = 0x80000000u;
@@ -975,6 +975,6 @@ inline constexpr const char* kernelTwinId(Kernel k) {
     }
 }
 
-}  // namespace aiverse::neural
+}  // namespace nemi::neural
 
 #include "NeuralQuant.h"

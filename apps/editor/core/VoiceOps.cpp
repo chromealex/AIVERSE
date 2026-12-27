@@ -25,9 +25,9 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
-namespace vc = aiverse::voice;
+namespace vc = nemi::voice;
 
 void needProject(const Workspace& ws) {
     if (ws.project.dir.empty()) throw std::runtime_error("no game is open: call open_game first");
@@ -41,7 +41,7 @@ bool oneOf(const std::string& v, const char* const* list, size_t n) {
     return false;
 }
 
-// The block as the client and aiversebuild read it.
+// The block as the client and nemibuild read it.
 Json resolved(const Json& block) {
     Json r = Json::object();
     const bool on = block.isObject() ? block["enabled"].boolean(true) : block.boolean(false);
@@ -269,7 +269,7 @@ void registerVoiceOps(Workspace& ws) {
             r.set("actions", actions);
             Json needs = Json::array();
             needs.push(Json::string("match / lobby server: config \"voice\": true (or {\"proximityRadius\": 30, ...})"));
-            needs.push(Json::string("party voice outside a match: aiverse_voicerelay + tickets from the game's backend"));
+            needs.push(Json::string("party voice outside a match: nemi_voicerelay + tickets from the game's backend"));
             needs.push(Json::string("UI: Lua table voice.* (speakers, mute, mode, permission)"));
             r.set("needs", needs);
             const bool on = resolved(block)["enabled"].boolean(false);
@@ -326,4 +326,4 @@ void registerVoiceOps(Workspace& ws) {
         [](const Json& p) { return simulate(p); });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

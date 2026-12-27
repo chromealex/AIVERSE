@@ -4,8 +4,8 @@
 #include <stdexcept>
 #include <array>
 #include <utility>
-namespace aiverse::studio {
-namespace shortcut_input=aiverse::lib::gameplay::inputflow;
+namespace nemi::studio {
+namespace shortcut_input=nemi::lib::gameplay::inputflow;
 
 // Snapshot-based shortcut resolver. Shells forward physical keys and modifiers;
 // action precedence is defined here, not in OS or DOM handlers.

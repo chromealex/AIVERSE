@@ -130,7 +130,7 @@ TEST(projectile_program_incompatible_delivery_and_changed_config_save) {
     CHECK(error.find("checksum")!=std::string::npos);
 }
 TEST(projectile_program_loads_real_v4_projectile_save) {
-    const std::string dir=std::string(AIVERSE_SOURCE_DIR)+"/tests/data/projectiles/";
+    const std::string dir=std::string(NEMI_SOURCE_DIR)+"/tests/data/projectiles/";
     auto rules=Json::parseFile(dir+"v4-rules.json");auto map=Json::parseFile(dir+"v4-map.json");
     SimConfig cfg;cfg.seed=1;
     Simulation restored(cfg,std::make_unique<game::GameCore>());restored.setup(rules,map);

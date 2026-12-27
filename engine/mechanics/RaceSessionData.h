@@ -8,7 +8,7 @@
 #include "engine/gameplay/Configuration.h"
 #include "engine/data/Json.h"
 #include <string>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 template<class Json> uint32_t raceSessionTicks(const Json& j,const std::string& path,const char* key,uint32_t fallback){
     if(!j.has(key))return fallback;
     const auto& v=j[key];if(!v.isNumber())throw JsonError(path+"."+key+": expected ticks");
@@ -42,7 +42,7 @@ template<class Json> RaceRules readRaceRules(const Json& j,const std::string& pa
     return r;
 }
 }
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 // The track of a race in the project's own map units, the same block for every host (map "race"):
 //   {"laps": 3,
 //    "checkpoints": [{"x": 30, "z": 20, "yaw": 0, "width": 16, "respawn": [x, z]}],   // in driving order; last = finish

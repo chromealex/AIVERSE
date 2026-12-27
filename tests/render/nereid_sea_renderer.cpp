@@ -19,8 +19,8 @@
 #include <cstring>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace {
 void require(bool ok,const std::string& why){if(!ok)throw std::runtime_error(why);}
 #ifdef NEREID_SEA_GLES
@@ -373,7 +373,7 @@ void checks(gfx::Device& d) {
 }
 } // namespace
 
-int aiverseMain(int argc,char** argv) try {
+int nemiMain(int argc,char** argv) try {
 #if defined(NEREID_SEA_GLES)
     Context context;
     if(!context.init()){std::fprintf(stderr,"no GLES 3 context\n");return 77;}

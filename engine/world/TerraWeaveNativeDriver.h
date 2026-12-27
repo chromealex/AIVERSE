@@ -18,7 +18,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct NativeTerrainPublishResult {
     uint64_t ecsStateRevision=0;
@@ -184,4 +184,4 @@ inline caverns::CaveRimWorldProgress publishNativeTerraWeaveRimFrame(
 }
 #endif
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

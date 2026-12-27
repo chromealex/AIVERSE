@@ -4,9 +4,9 @@
   "systems": {
     "terraweave": {
       "skills": [
-        "aiverse-terrain",
-        "aiverse-terraweave",
-        "aiverse-terra-vegetation"
+        "nemi-terrain",
+        "nemi-terraweave",
+        "nemi-terra-vegetation"
       ],
       "mcp": [
         "terrain_sculpt",
@@ -19,8 +19,8 @@
     },
     "physis": {
       "skills": [
-        "aiverse-physis",
-        "aiverse-physis-authoring"
+        "nemi-physis",
+        "nemi-physis-authoring"
       ],
       "mcp": [
         "physis_get",
@@ -34,12 +34,12 @@
     },
     "nereid": {
       "skills": [
-        "aiverse-nereid-buoyancy",
-        "aiverse-nereid-cascades",
-        "aiverse-nereid-currents",
-        "aiverse-nereid-interactions",
-        "aiverse-nereid-vortices",
-        "aiverse-nereid-water"
+        "nemi-nereid-buoyancy",
+        "nemi-nereid-cascades",
+        "nemi-nereid-currents",
+        "nemi-nereid-interactions",
+        "nemi-nereid-vortices",
+        "nemi-nereid-water"
       ],
       "studio": [
         "water",
@@ -55,7 +55,7 @@
     },
     "strata": {
       "skills": [
-        "aiverse-strata"
+        "nemi-strata"
       ],
       "mcp": [
         "geometry_catalog",
@@ -67,8 +67,8 @@
     },
     "lens": {
       "skills": [
-        "aiverse-lens",
-        "aiverse-lens-native"
+        "nemi-lens",
+        "nemi-lens-native"
       ],
       "mcp": [
         "lens_scene_get",
@@ -81,7 +81,7 @@
     },
     "vivid": {
       "skills": [
-        "aiverse-human-creator"
+        "nemi-human-creator"
       ],
       "mcp": [
         "human_schema",
@@ -95,7 +95,7 @@
     },
     "lighting": {
       "skills": [
-        "aiverse-lighting"
+        "nemi-lighting"
       ],
       "mcp": [
         "light_list",
@@ -107,7 +107,7 @@
     },
     "prisma": {
       "skills": [
-        "aiverse-prisma"
+        "nemi-prisma"
       ],
       "mcp": [
         "postfx_get"
@@ -118,7 +118,7 @@
     },
     "spectrafx": {
       "skills": [
-        "aiverse-spectrafx"
+        "nemi-spectrafx"
       ],
       "mcp": [
         "fx_graph_list",
@@ -132,7 +132,7 @@
     },
     "motionweave": {
       "skills": [
-        "aiverse-motionweave"
+        "nemi-motionweave"
       ],
       "mcp": [
         "animation_graph_list",
@@ -147,17 +147,17 @@
     },
     "navigation": {
       "skills": [
-        "aiverse-navmesh"
+        "nemi-navmesh"
       ]
     },
     "physics": {
       "skills": [
-        "aiverse-physics"
+        "nemi-physics"
       ]
     },
     "shadergraph": {
       "skills": [
-        "aiverse-shader-graph"
+        "nemi-shader-graph"
       ],
       "studio": [
         "shader_graph"
@@ -186,8 +186,8 @@
         "roads"
       ],
       "skills": [
-        "aiverse-roads",
-        "aiverse-building-gen"
+        "nemi-roads",
+        "nemi-building-gen"
       ],
       "mcp": [
         "road_network",
@@ -198,7 +198,7 @@
     },
     "planets": {
       "skills": [
-        "aiverse-planets"
+        "nemi-planets"
       ],
       "studio": [
         "generate"
@@ -209,14 +209,14 @@
     },
     "voxel": {
       "skills": [
-        "aiverse-voxel-game",
-        "aiverse-voxel-gen",
-        "aiverse-voxel-light",
-        "aiverse-voxel-mesh",
-        "aiverse-voxel-nav",
-        "aiverse-voxel-replication",
-        "aiverse-voxel-ticks",
-        "aiverse-voxel-world"
+        "nemi-voxel-game",
+        "nemi-voxel-gen",
+        "nemi-voxel-light",
+        "nemi-voxel-mesh",
+        "nemi-voxel-nav",
+        "nemi-voxel-replication",
+        "nemi-voxel-ticks",
+        "nemi-voxel-world"
       ]
     },
     "inputflow": {
@@ -224,7 +224,7 @@
         "input"
       ],
       "skills": [
-        "aiverse-input"
+        "nemi-input"
       ]
     },
     "studio": {
@@ -238,7 +238,7 @@
     },
     "agents": {
       "skills": [
-        "aiverse-new-feature"
+        "nemi-new-feature"
       ],
       "mcp": [
         "mcp_registry"
@@ -252,8 +252,8 @@
         "build"
       ],
       "skills": [
-        "aiverse-native-scaffold",
-        "aiverse-release-build"
+        "nemi-native-scaffold",
+        "nemi-release-build"
       ],
       "mcp": [
         "native_status",
@@ -266,8 +266,8 @@
         "project_import"
       ],
       "skills": [
-        "aiverse-port-game",
-        "aiverse-assets-import"
+        "nemi-port-game",
+        "nemi-assets-import"
       ]
     },
     "render": {
@@ -289,7 +289,7 @@
     },
     "network": {
       "skills": [
-        "aiverse-network-session"
+        "nemi-network-session"
       ],
       "mcp": [
         "battle_net_simulate"
@@ -297,8 +297,8 @@
     },
     "ui": {
       "skills": [
-        "aiverse-ui-binding",
-        "aiverse-ui-patterns"
+        "nemi-ui-binding",
+        "nemi-ui-patterns"
       ],
       "mcp": [
         "ui_api",
@@ -310,7 +310,7 @@
     },
     "audio": {
       "skills": [
-        "aiverse-audio"
+        "nemi-audio"
       ]
     },
     "meta": {

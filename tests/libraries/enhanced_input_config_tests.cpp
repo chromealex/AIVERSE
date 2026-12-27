@@ -4,13 +4,13 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
-namespace p=aiverse::platform;
-namespace ei=aiverse::lib::gameplay::inputflow;
-namespace conf=aiverse::platform::inputflow_config;
+namespace p=nemi::platform;
+namespace ei=nemi::lib::gameplay::inputflow;
+namespace conf=nemi::platform::inputflow_config;
 #define CHECK(x) do { if(!(x)){ std::cerr<<"InputFlow JSON failed line "<<__LINE__<<": " #x "\n";std::abort();} } while(false)
 
 int main() {
-    const auto data=aiverse::Json::parse(R"JSON({
+    const auto data=nemi::Json::parse(R"JSON({
        "version":1,
        "actions":[
           {"name":"Move","type":"axis2D","modifiers":[{"type":"normalize"}]},
@@ -38,7 +38,7 @@ int main() {
     CHECK(asset.contexts[0].context.mappings[1].modifiers[0].threshold>0.12f);
     const auto serialized=conf::writeAsset(asset);
     conf::Asset duplicate;
-    CHECK(conf::readAsset(aiverse::Json::parse(serialized.dump()),duplicate,&err));
+    CHECK(conf::readAsset(nemi::Json::parse(serialized.dump()),duplicate,&err));
     CHECK(duplicate.contexts[0].context.mappings[0].id==3);
     ei::InputFlow input;
     CHECK(conf::installAsset(input,duplicate,&err));
@@ -58,7 +58,7 @@ int main() {
     input.update(0.016f);
     CHECK(input.state("Fire")->triggered);
 
-    const auto profileData=aiverse::Json::parse(R"JSON({
+    const auto profileData=nemi::Json::parse(R"JSON({
        "version":1,"rebindings":[
          {"context":"Gameplay","id":3,"control":{"device":"keyboard","code":"Up"}}
        ]
@@ -69,10 +69,10 @@ int main() {
     CHECK(input.context("Gameplay")->mappings[0].control.code==int(p::Key::Up));
     CHECK(conf::writeProfile(profile).dump()==profileData.dump());
 
-    const auto bad=aiverse::Json::parse(R"({"version":2,"actions":[],"contexts":[]})");
+    const auto bad=nemi::Json::parse(R"({"version":2,"actions":[],"contexts":[]})");
     CHECK(!conf::readAsset(bad,duplicate,&err));
     {   // context names published before the engine dropped genre names load under the current names
-        auto legacy=aiverse::Json::parse(R"JSON({"version":1,"actions":[{"name":"Fire","type":"bool"}],
+        auto legacy=nemi::Json::parse(R"JSON({"version":1,"actions":[{"name":"Fire","type":"bool"}],
            "contexts":[{"name":"FPS","mappings":[{"id":1,"action":"Fire","control":{"device":"mouseButton","code":"left"}}]},
                        {"name":"RTS.Gameplay","mappings":[]},{"name":"RTS.TopDown","mappings":[]}]})JSON");
         conf::Asset migrated;
@@ -85,7 +85,7 @@ int main() {
     // Full assets may use forward references, but a transitive chord / inverted
     // chord loop is invalid. On failure the output Asset must stay unchanged.
     const auto beforeCycle=conf::writeAsset(duplicate).dump();
-    const auto cyclicAsset=aiverse::Json::parse(R"JSON({
+    const auto cyclicAsset=nemi::Json::parse(R"JSON({
        "version":1,
        "actions":[
           {"name":"A","type":"bool","triggers":[{"type":"chord","action":"B"}]},
@@ -99,14 +99,14 @@ int main() {
     CHECK(!conf::readAsset(cyclicAsset,duplicate,&err));
     CHECK(err.find("cyclic")!=std::string::npos);
     CHECK(conf::writeAsset(duplicate).dump()==beforeCycle);
-    const auto dupBindings=aiverse::Json::parse(R"JSON({
+    const auto dupBindings=nemi::Json::parse(R"JSON({
         "version":1,"rebindings":[
           {"context":"Gameplay","id":1,"control":{"device":"keyboard","code":"A"}},
           {"context":"Gameplay","id":1,"control":{"device":"keyboard","code":"B"}}
         ]
     })JSON");
     CHECK(!conf::readProfile(dupBindings,profile,&err));
-    const auto unknown=aiverse::Json::parse(R"JSON({
+    const auto unknown=nemi::Json::parse(R"JSON({
         "version":1,"rebindings":[
           {"context":"Gameplay","id":999,"control":{"device":"keyboard","code":"B"}}
         ]
@@ -115,7 +115,7 @@ int main() {
     const int before=input.context("Gameplay")->mappings[0].control.code;
     CHECK(!conf::applyProfile(input,profile,&err));
     CHECK(input.context("Gameplay")->mappings[0].control.code==before);
-    const auto invalidCode=aiverse::Json::parse(R"JSON({
+    const auto invalidCode=nemi::Json::parse(R"JSON({
         "version":1,"rebindings":[
           {"context":"Gameplay","id":3,"control":{"device":"gamepadAxis","code":"NotAnAxis"}}
         ]
@@ -144,7 +144,7 @@ int main() {
     // Host profile persistence: disk roundtrip, invalid writes do not replace prior state.
     const auto unique=std::chrono::steady_clock::now().time_since_epoch().count();
     const auto file=std::filesystem::temp_directory_path()/
-        ("aiverse-input-profile-"+std::to_string(unique)+".json");
+        ("nemi-input-profile-"+std::to_string(unique)+".json");
     conf::Profile profileOnDisk;
     CHECK(conf::saveProfileFile(file,conf::Profile{{{"Gameplay",3,{ei::Device::Keyboard,int(p::Key::Up)}}}},&err));
     CHECK(conf::loadProfileFile(file,profileOnDisk,&err));
@@ -194,7 +194,7 @@ int main() {
     CHECK(!nextRun.profile(0));
     // Haptic preference rides in the same profile: saved, reloaded, kept by a bindings reset;
     // a profile without it is written back without it; a bad value leaves the profile untouched.
-    aiverse::platform::haptics::Settings feel;feel.strength=0.4f;feel.phone=false;
+    nemi::platform::haptics::Settings feel;feel.strength=0.4f;feel.phone=false;
     CHECK(nextRun.setHaptics(1,feel,&err));
     CHECK(nextRun.reset(1,reloaded,p0,&err));
     CHECK(reloaded.context("Character")->mappings[0].control.code==originalCode);
@@ -203,10 +203,10 @@ int main() {
     thirdRun.setScope(userRoot,"demo-project");
     ei::InputFlow again=p0;
     CHECK(thirdRun.load(1,again,&err)&&thirdRun.hapticSettings(1)==feel);
-    CHECK(thirdRun.hapticSettings(0)==aiverse::platform::haptics::Settings{});
+    CHECK(thirdRun.hapticSettings(0)==nemi::platform::haptics::Settings{});
     CHECK(!conf::writeProfile(conf::Profile{}).has("haptics"));
     conf::Profile kept;
-    CHECK(!conf::readProfile(aiverse::Json::parse(R"({"version":1,"rebindings":[],"haptics":{"strength":9}})"),kept,&err));
+    CHECK(!conf::readProfile(nemi::Json::parse(R"({"version":1,"rebindings":[],"haptics":{"strength":9}})"),kept,&err));
     CHECK(err.find("strength")!=std::string::npos&&!kept.haptics);
     std::error_code cleanup;
     std::filesystem::remove_all(userRoot,cleanup);

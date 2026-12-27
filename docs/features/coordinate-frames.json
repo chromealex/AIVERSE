@@ -110,7 +110,7 @@
     "docs/evidence/vivid-window-mac.log.txt",
     "docs/features/coordinate-frames.json",
     "engine/core/CoordinateFrames.h",
-    "skills/core/aiverse-math/SKILL.md",
+    "skills/core/nemi-math/SKILL.md",
     "tests/coordinate_frames_test.cpp"
   ],
   "traits": {
@@ -147,9 +147,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Extended aiverse-math with world units, axes, history and failure handling. Catalog checks passed.",
+      "note": "Extended nemi-math with world units, axes, history and failure handling. Catalog checks passed.",
       "evidence": [
-        "skills/core/aiverse-math/SKILL.md",
+        "skills/core/nemi-math/SKILL.md",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -218,7 +218,7 @@
       "status": "pass",
       "note": "Device, object and anisotropic image examples tested with physical lengths and reflected axes.",
       "evidence": [
-        "skills/core/aiverse-math/SKILL.md",
+        "skills/core/nemi-math/SKILL.md",
         "tests/coordinate_frames_test.cpp"
       ]
     },
@@ -293,7 +293,7 @@
       "status": "pass",
       "note": "Documented unit landmarks, bounds, archive ownership and error tolerances.",
       "evidence": [
-        "skills/core/aiverse-math/SKILL.md",
+        "skills/core/nemi-math/SKILL.md",
         "engine/core/CoordinateFrames.h"
       ]
     },
@@ -305,7 +305,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-math"
+      "nemi-math"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -4,11 +4,11 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-namespace aiverse::platform {bool readContentFile(const std::string&,std::string&){return false;}}
+namespace nemi::platform {bool readContentFile(const std::string&,std::string&){return false;}}
 int main(int argc,char** argv){
-    using namespace aiverse;
+    using namespace nemi;
     try{
-        if(argc!=4)throw std::runtime_error("usage: aiverse_sdf_bake MODEL DIMENSION OUT.json|OUT.sdfbin");
+        if(argc!=4)throw std::runtime_error("usage: nemi_sdf_bake MODEL DIMENSION OUT.json|OUT.sdfbin");
         size_t parsed=0;const auto n=std::stoul(argv[2],&parsed);
         if(parsed!=std::string(argv[2]).size()||n<4||n>bake::kMeshDistanceMaxDimension)throw std::runtime_error("dimension must be 4..128");
         const std::string path=argv[3];

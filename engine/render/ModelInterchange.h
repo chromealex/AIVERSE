@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::interchange {
+namespace nemi::render::interchange {
 
 inline std::string dirOf(const std::string& p) {
     size_t s = p.find_last_of("/\\");
@@ -146,4 +146,4 @@ private:
     size_t pos_, end_;
 };
 
-} // namespace aiverse::render::interchange
+} // namespace nemi::render::interchange

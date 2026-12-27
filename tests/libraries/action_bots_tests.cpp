@@ -1,18 +1,18 @@
 #include "tests/NumericCheck.h"
-#include <aiverselib/mechanics/NarrativeCinematicBridge.h>
-#include <aiverselib/mechanics/Configured.h>
+#include <nemilib/mechanics/NarrativeCinematicBridge.h>
+#include <nemilib/mechanics/Configured.h>
 #include "engine/mechanics/Persistence.h"
-#include <aiverselib/mechanics/Data.h>
+#include <nemilib/mechanics/Data.h>
 #include "engine/mechanics/LocomotionModes.h"
-#include <aiverselib/mechanics/CombatConfigured.h>
-#include <aiverselib/mechanics/CombatData.h>
-#include <aiverselib/mechanics/NarrativeConfigured.h>
-#include <aiverselib/mechanics/NarrativeSceneData.h>
-#include <aiverselib/mechanics/NarrativeScenePersistence.h>
+#include <nemilib/mechanics/CombatConfigured.h>
+#include <nemilib/mechanics/CombatData.h>
+#include <nemilib/mechanics/NarrativeConfigured.h>
+#include <nemilib/mechanics/NarrativeSceneData.h>
+#include <nemilib/mechanics/NarrativeScenePersistence.h>
 #include <array>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;using namespace aiverse::lib::mechanics;
+using namespace nemi;using namespace nemi::lib::mechanics;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 template<class State> void roundtrip(const State& s){auto bytes=save(s);CHECK(!bytes.empty());State copy;CHECK(load(bytes,copy));CHECK(save(copy)==bytes);CHECK(!load(bytes+"x",copy));CHECK(!load(bytes.substr(0,bytes.size()-1),copy));CHECK(save(copy)==bytes);}
 void movement(){
@@ -33,7 +33,7 @@ void combat(){
     MeleeState refused;CHECK(stepMelee(defs,refused,0,1,[](auto){return false;}));CHECK(stepMelee(defs,refused,9,0,yes));CHECK(refused.attack==0&&refused.queued==0);
 }
 void weapons(){
-    RecoilState s;RecoilConfig c;CHECK(stepRecoil(c,s,true)&&s.pitch>Real{});for(int i=0;i<100;++i)CHECK(stepRecoil(c,s,false));CHECK(aiverse::test::realNear(s.pitch,Real{}));roundtrip(s);
+    RecoilState s;RecoilConfig c;CHECK(stepRecoil(c,s,true)&&s.pitch>Real{});for(int i=0;i<100;++i)CHECK(stepRecoil(c,s,false));CHECK(nemi::test::realNear(s.pitch,Real{}));roundtrip(s);
     Random a(3),b(3);for(int i=0;i<100;++i){auto x=sampleSpread(a,Real::fromRatio(1,100)),y=sampleSpread(b,Real::fromRatio(1,100));CHECK(x&&y&&x->x==y->x&&x->y==y->y);}auto rng=a.state();CHECK(!sampleSpread(a,-1_fx)&&a.state()==rng);
     world::SpatialWorld world;CHECK(world.add({1,{{-5_fx,-5_fx,5_fx},{5_fx,5_fx,6_fx}}}));ProjectileConfig pc;pc.gravity={};pc.maxBounces=1;
     ProjectileState p;p.velocity={0_fx,0_fx,600_fx};auto hit=stepProjectile(pc,p,world,Real::fromRatio(1,60));CHECK(hit.accepted&&hit.impact&&hit.impact->bounced&&p.velocity.z<Real{}&&p.alive);roundtrip(p);
@@ -52,7 +52,7 @@ void narrative(const std::string& root){
     s=beginStory(graph,1,{{1,1}});CHECK(s&&chooseStory(graph,*s,1,1)&&s->node==2&&s->facts.at(2)==1);CHECK(!chooseStory(graph,*s,1,1));roundtrip(*s);CHECK(chooseStory(graph,*s,1,2)&&s->complete);roundtrip(*s);
     auto bad=graph;bad[1].choices[0].next=99;CHECK(!valid(bad));
     auto overflow=graph;overflow[1].choices[0].changes={{2,1,true}};auto initial=beginStory(overflow,1,{{1,1},{2,INT64_MAX}});auto before=save(*initial);CHECK(!chooseStory(overflow,*initial,1,1)&&save(*initial)==before);
-    auto settings=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/settings.json"));CHECK(settings.value&&motionConfig(*settings.value).maxJumps==2&&matchConfig(*settings.value).roundsToWin==2);
+    auto settings=nemi::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/settings.json"));CHECK(settings.value&&motionConfig(*settings.value).maxJumps==2&&matchConfig(*settings.value).roundsToWin==2);
 }
 // Locomotion mode machine: each mode's trajectory, save/restore and invalid-data rejection.
 namespace loco {
@@ -79,17 +79,17 @@ void compatibilityAndSlopes(){
     r=step(c,s,in,60);CHECK(r.sliding&&(r.events&LocoSlideStart)&&!r.jumped&&r.mode==M::Ground);in.jumpPressed=false;
     for(uint32_t t=61;t<400;++t){r=step(c,s,in,t);CHECK(!r.jumped&&r.velocity.length()<=c.slideSpeed+Real::fromRatio(1,100));}
     CHECK(r.velocity.y< -5_fx&&r.velocity.x>Real{});roundtrip(s);
-    r=step(c,s,grounded(),400);CHECK(!r.sliding&&(r.events&LocoSlideEnd)&&aiverse::test::realNear(r.velocity.y,Real{}));
+    r=step(c,s,grounded(),400);CHECK(!r.sliding&&(r.events&LocoSlideEnd)&&nemi::test::realNear(r.velocity.y,Real{}));
 }
 void ledges(){
     LocomotionModeConfig c;LocomotionState s;LocomotionInput in;in.env.ledge=true;in.env.ledgeHeight=Real::fromRatio(3,2);in.env.ledgeNormal={{},{},-1_fx};
     auto r=step(c,s,in,0);CHECK(r.mode==M::Air); // first airborne tick: was grounded
     r=step(c,s,in,1);CHECK(r.mode==M::Ledge&&(r.events&LocoLedgeGrab)&&r.velocity==Vec3{});roundtrip(s);
-    in.wish={1_fx,{}};r=step(c,s,in,2);CHECK(r.mode==M::Ledge&&near(r.velocity.x,-c.shimmySpeed,fromQ16(4))&&aiverse::test::realNear(r.velocity.y,Real{}));
+    in.wish={1_fx,{}};r=step(c,s,in,2);CHECK(r.mode==M::Ledge&&near(r.velocity.x,-c.shimmySpeed,fromQ16(4))&&nemi::test::realNear(r.velocity.y,Real{}));
     in.wish={};in.jumpPressed=true;Vec3 p{};r=step(c,s,in,3);CHECK(r.mode==M::Mantle&&(r.events&LocoLedgeClimb));in.jumpPressed=false;
     uint32_t t=3;while(r.mode==M::Mantle){p+=r.velocity*dt;in.env.grounded=t+1-3>=c.ledgeClimbTicks;r=step(c,s,in,++t);if(r.mode==M::Mantle)roundtrip(s);}
     CHECK(t==3+c.ledgeClimbTicks&&(r.events&LocoMantleEnd)&&r.mode==M::Ground);
-    CHECK(near(p.y,Real::fromRatio(3,2),Real::fromRatio(1,100))&&near(p.z,c.ledgeClimbDepth,Real::fromRatio(1,100))&&aiverse::test::realNear(p.x,Real{}));
+    CHECK(near(p.y,Real::fromRatio(3,2),Real::fromRatio(1,100))&&near(p.z,c.ledgeClimbDepth,Real::fromRatio(1,100))&&nemi::test::realNear(p.x,Real{}));
     // Drop, regrab cooldown, missing ledge and out-of-range heights.
     LocomotionState d;in=LocomotionInput{};in.env.ledge=true;in.env.ledgeHeight=Real::fromRatio(3,2);in.env.ledgeNormal={{},{},-1_fx};step(c,d,in,0);CHECK(step(c,d,in,1).mode==M::Ledge);
     in.dropPressed=true;r=step(c,d,in,2);CHECK(r.mode==M::Air&&(r.events&LocoLedgeRelease));in.dropPressed=false;
@@ -151,7 +151,7 @@ void mantles(){
     for(uint32_t t=0;t<60;++t)r=step(c,s,in,t);
     CHECK(r.velocity.x==c.motion.groundSpeed);
     in.jumpPressed=true;in.env.obstacle=true;in.env.obstacleHeight=Real::fromRatio(4,5);in.env.obstacleDepth=Real::fromRatio(3,5);in.env.obstacleNormal={-1_fx,{},{}};
-    r=step(c,s,in,60);CHECK(r.mode==M::Mantle&&(r.events&LocoVaultStart)&&s.mantle==MantleKind::Vault&&aiverse::test::realNear(r.velocity.x,Real{})&&r.velocity.y>Real{});in.jumpPressed=false;in.env.grounded=false;
+    r=step(c,s,in,60);CHECK(r.mode==M::Mantle&&(r.events&LocoVaultStart)&&s.mantle==MantleKind::Vault&&nemi::test::realNear(r.velocity.x,Real{})&&r.velocity.y>Real{});in.jumpPressed=false;in.env.grounded=false;
     Vec3 p{};uint32_t t=60;while(r.mode==M::Mantle){p+=r.velocity*dt;CHECK(t-60<c.vaultTicks);if(t-60>=c.vaultTicks/2)CHECK(r.velocity.x==c.motion.groundSpeed);in.env.grounded=t+1-60>=c.vaultTicks;r=step(c,s,in,++t);}
     CHECK(t==60+c.vaultTicks&&(r.events&LocoMantleEnd)&&r.mode==M::Ground&&r.velocity.x==c.motion.groundSpeed&&near(p.y,Real::fromRatio(4,5),Real::fromRatio(1,100)));
     // From rest: a full mantle; too high: an ordinary jump; ceiling aborts the rise.
@@ -192,14 +192,14 @@ void rejection(const std::string& root){
     bad=c;bad.mantleTicks=1;CHECK(!valid(bad));bad=c;bad.vaultMaxHeight=2_fx;CHECK(locomotionModeError(bad).find("vaultMaxHeight")!=std::string::npos);
     LocomotionState broken=s;broken.mode=LocomotionMode(12);CHECK(save(broken).empty());broken=s;broken.mode=M::Mantle;CHECK(save(broken).empty());
     auto bytes=before;CHECK(bytes.size()>49);bytes[49]=char(12);LocomotionState copy;CHECK(!load(bytes,copy));MotionState other;CHECK(!load(before,other));
-    auto parse=[](const char* text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
+    auto parse=[](const char* text){return nemi::lib::gameplay::readGameplaySettings(Json::parse(text));};
     auto defaults=parse("{\"schemaVersion\":1}");CHECK(defaults.value&&locomotionConfigHash(locomotionModeConfig(*defaults.value))==locomotionConfigHash(c));
     auto relation=parse("{\"schemaVersion\":1,\"locomotion\":{\"swimExitDepthMilli\":1500}}");CHECK(!relation.value&&relation.errors.at(0)=="locomotion.swimExitDepthMilli: must not exceed swimEnterDepthMilli");
     auto unknown=parse("{\"schemaVersion\":1,\"locomotion\":{\"ladderSpeed\":3}}");CHECK(!unknown.value&&unknown.errors.at(0)=="locomotion.ladderSpeed: unknown field");
     auto range=parse("{\"schemaVersion\":1,\"locomotion\":{\"mantleTicks\":1}}");CHECK(!range.value&&range.errors.at(0)=="locomotion.mantleTicks: integer out of range");
     auto type=parse("{\"schemaVersion\":1,\"locomotion\":{\"climbEnabled\":1}}");CHECK(!type.value&&type.errors.at(0)=="locomotion.climbEnabled: expected boolean");
-    auto example=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/settings.json"));CHECK(example.value);
-    auto configured=locomotionModeConfig(*example.value);CHECK(valid(configured)&&configured.motion.maxJumps==2&&configured.staminaMax==240&&aiverse::test::realNear(configured.maxSlope,Real::fromRatio(50000,360000))&&!configured.autoLedgeGrab);
+    auto example=nemi::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/settings.json"));CHECK(example.value);
+    auto configured=locomotionModeConfig(*example.value);CHECK(valid(configured)&&configured.motion.maxJumps==2&&configured.staminaMax==240&&nemi::test::realNear(configured.maxSlope,Real::fromRatio(50000,360000))&&!configured.autoLedgeGrab);
 }
 // 0.3.0 moves: dash, wall slide, wall run, grapple (pull and swing), one-way drop-through.
 LocomotionInput air(){return {};}
@@ -209,7 +209,7 @@ void dashes(){
     auto r=step(c,s,in,0);CHECK((r.mode==M::Dash&&(r.events&LocoDashStart)&&r.velocity==Vec3{14_fx,{},{}}));
     in.dashPressed=false;
     for(uint32_t t=1;t<10;++t){r=step(c,s,in,t);CHECK((r.mode==M::Dash&&r.velocity==Vec3{14_fx,{},{}}));}
-    r=step(c,s,in,10);CHECK(r.mode==M::Ground&&(r.events&LocoDashEnd)&&aiverse::test::realNear(r.velocity.x,6_fx)&&aiverse::test::realNear(r.velocity.y,Real{}));
+    r=step(c,s,in,10);CHECK(r.mode==M::Ground&&(r.events&LocoDashEnd)&&nemi::test::realNear(r.velocity.x,6_fx)&&nemi::test::realNear(r.velocity.y,Real{}));
     in.dashPressed=true;r=step(c,s,in,11);CHECK(r.mode==M::Ground&&!(r.events&LocoDashStart)); // cooldown: ready at 0+10+30
     r=step(c,s,in,40);CHECK(r.mode==M::Dash);
     // Air dashes: one per airborne stretch, facing is used without wish, landing refills.
@@ -228,7 +228,7 @@ void dashes(){
 void wallSlides(){
     LocomotionModeConfig c;LocomotionState s;step(c,s,air(),0);
     auto in=air();in.env.wallContact=true;in.env.contactNormal=wallAtPlusX();in.wish={1_fx,{}}; // pushing into the wall
-    auto r=step(c,s,in,1);CHECK(r.mode==M::WallSlide&&(r.events&LocoWallSlideStart)&&aiverse::test::realNear(r.velocity.x,Real{}));
+    auto r=step(c,s,in,1);CHECK(r.mode==M::WallSlide&&(r.events&LocoWallSlideStart)&&nemi::test::realNear(r.velocity.x,Real{}));
     for(uint32_t t=2;t<200;++t){r=step(c,s,in,t);CHECK(r.mode==M::WallSlide&&r.velocity.y>=Real{}-c.wallSlideSpeed);}
     CHECK(r.velocity.y==Real{}-c.wallSlideSpeed);
     in.jumpPressed=true;r=step(c,s,in,200);CHECK((r.mode==M::Air&&(r.events&LocoWallJump)&&(r.events&LocoWallSlideEnd)&&r.jumped&&r.velocity==Vec3{Real{}-4_fx,7_fx,{}}));
@@ -238,11 +238,11 @@ void wallSlides(){
 void wallRuns(){
     LocomotionModeConfig c;LocomotionState s;auto run=grounded();run.wish={{},1_fx};
     for(uint32_t t=0;t<60;++t)step(c,s,run,t);
-    auto in=air();in.wish={{},1_fx};auto r=step(c,s,in,60);CHECK(r.mode==M::Air&&aiverse::test::realNear(r.velocity.z,6_fx));
+    auto in=air();in.wish={{},1_fx};auto r=step(c,s,in,60);CHECK(r.mode==M::Air&&nemi::test::realNear(r.velocity.z,6_fx));
     in.env.wallContact=true;in.env.contactNormal=wallAtPlusX();
-    r=step(c,s,in,61);CHECK(r.mode==M::WallRun&&(r.events&LocoWallRunStart)&&aiverse::test::realNear(r.velocity.z,8_fx)&&aiverse::test::realNear(r.velocity.y,Real{}));
+    r=step(c,s,in,61);CHECK(r.mode==M::WallRun&&(r.events&LocoWallRunStart)&&nemi::test::realNear(r.velocity.z,8_fx)&&nemi::test::realNear(r.velocity.y,Real{}));
     Real last=r.velocity.y;
-    for(uint32_t t=62;t<151;++t){r=step(c,s,in,t);CHECK(r.mode==M::WallRun&&aiverse::test::realNear(r.velocity.z,8_fx)&&r.velocity.y<last);last=r.velocity.y;}
+    for(uint32_t t=62;t<151;++t){r=step(c,s,in,t);CHECK(r.mode==M::WallRun&&nemi::test::realNear(r.velocity.z,8_fx)&&r.velocity.y<last);last=r.velocity.y;}
     CHECK(last> -8_fx&&last< -7_fx); // a quarter of gravity (5 m/s^2) for 89 ticks: about -7.42 m/s, full gravity would give -29.7
     r=step(c,s,in,151);CHECK(r.mode==M::Air&&(r.events&LocoWallRunEnd));
     r=step(c,s,in,152);CHECK(r.mode==M::Air); // cooldown until 151+12
@@ -260,7 +260,7 @@ void grapples(){
     auto far=air();far.grapplePressed=true;far.env.grappleAnchor=true;far.env.grappleOffset={{},40_fx,{}};CHECK(step(c,s,far,1).mode==M::Air);
     auto r=step(c,s,at(true),2);CHECK(r.mode==M::Grapple&&(r.events&LocoGrappleAttach)&&s.ropeLength>14_fx&&s.ropeLength<15_fx);
     uint32_t t=3;for(;t<80&&r.mode==M::Grapple;++t){p+=r.velocity*dt;r=step(c,s,at(false),t);}
-    CHECK((r.mode==M::Air&&(r.events&LocoGrappleRelease)&&aiverse::test::realNear(s.ropeLength,Real{})&&(anchor-p).length()<=c.grappleArrive+Real::fromRatio(1,10)&&t<60));
+    CHECK((r.mode==M::Air&&(r.events&LocoGrappleRelease)&&nemi::test::realNear(s.ropeLength,Real{})&&(anchor-p).length()<=c.grappleArrive+Real::fromRatio(1,10)&&t<60));
     // Swing: the rope holds the length (small stretch is corrected), reeling shortens it, jump/release/timeout let go.
     auto sc=c;sc.grappleSwing=true;sc.grappleTicks=400;LocomotionState w;p={};const Vec3 pivot{5_fx,5_fx,{}};step(sc,w,air(),0);
     auto hang=[&](bool press){LocomotionInput in;in.env.grappleAnchor=true;in.env.grappleOffset=pivot-p;in.grapplePressed=press;return in;};
@@ -269,7 +269,7 @@ void grapples(){
     CHECK(excess<Real::fromRatio(1,4)&&lowest< -1_fx&&maxX-minX>5_fx);
     auto reel=hang(false);reel.vertical=1_fx;for(uint32_t k=0;k<30;++k,++t){p+=r.velocity*dt;reel.env.grappleOffset=pivot-p;r=step(sc,w,reel,t);}
     CHECK(fxAbs(w.ropeLength-(rope-2_fx))<Real::fromRatio(1,100));
-    auto jump=hang(false);jump.jumpPressed=true;r=step(sc,w,jump,t++);CHECK(r.mode==M::Air&&r.jumped&&(r.events&LocoGrappleRelease)&&r.velocity.y>=7_fx&&aiverse::test::realNear(w.ropeLength,Real{}));
+    auto jump=hang(false);jump.jumpPressed=true;r=step(sc,w,jump,t++);CHECK(r.mode==M::Air&&r.jumped&&(r.events&LocoGrappleRelease)&&r.velocity.y>=7_fx&&nemi::test::realNear(w.ropeLength,Real{}));
     LocomotionState u;p={};step(sc,u,air(),0);step(sc,u,hang(true),1);auto let=hang(false);let.grappleReleased=true;r=step(sc,u,let,2);CHECK(r.mode==M::Air&&(r.events&LocoGrappleRelease));
     auto brief=sc;brief.grappleTicks=20;LocomotionState v;p={};step(brief,v,air(),0);step(brief,v,hang(true),1);
     for(t=2;t<21;++t)CHECK(step(brief,v,hang(false),t).mode==M::Grapple);CHECK(step(brief,v,hang(false),21).mode==M::Air);
@@ -354,15 +354,15 @@ void movesRestore(){
 void movesConfig(){
     LocomotionModeConfig c;CHECK(valid(c));
     // The 0.2.0 configuration identity is unchanged while the moves keep their defaults.
-    CHECK(aiverse::test::goldenEq(locomotionConfigHash(c),0x7e07c990976bcb22ULL)); // value of character-locomotion 0.2.0
+    CHECK(nemi::test::goldenEq(locomotionConfigHash(c),0x7e07c990976bcb22ULL)); // value of character-locomotion 0.2.0
     auto changed=c;changed.dashSpeed=15_fx;CHECK(locomotionConfigHash(changed)!=locomotionConfigHash(c));
     auto bad=c;bad.dashEndSpeed=20_fx;CHECK(locomotionModeError(bad).find("dashEndSpeed")!=std::string::npos);
     bad=c;bad.wallRunMinSpeed=9_fx;CHECK(locomotionModeError(bad).find("wallRunMinSpeed")!=std::string::npos);
     bad=c;bad.grappleArrive=2_fx;bad.grappleMaxLength=1_fx;CHECK(locomotionModeError(bad).find("grappleArrive")!=std::string::npos);
     bad=c;bad.airDashes=17;CHECK(!valid(bad));bad=c;bad.dashTicks=0;CHECK(!valid(bad));
-    auto parse=[](const char* text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
+    auto parse=[](const char* text){return nemi::lib::gameplay::readGameplaySettings(Json::parse(text));};
     auto set=parse("{\"schemaVersion\":1,\"locomotion\":{\"dashSpeedMilli\":20000,\"airDashes\":2,\"grappleSwing\":true,\"wallRunTicks\":45,\"oneWayDropTicks\":6}}");
-    CHECK(set.value);auto m=locomotionModeConfig(*set.value);CHECK(valid(m)&&aiverse::test::realNear(m.dashSpeed,20_fx)&&m.airDashes==2&&m.grappleSwing&&m.wallRunTicks==45&&m.oneWayDropTicks==6);
+    CHECK(set.value);auto m=locomotionModeConfig(*set.value);CHECK(valid(m)&&nemi::test::realNear(m.dashSpeed,20_fx)&&m.airDashes==2&&m.grappleSwing&&m.wallRunTicks==45&&m.oneWayDropTicks==6);
     auto rel=parse("{\"schemaVersion\":1,\"locomotion\":{\"dashEndSpeedMilli\":15000}}");CHECK(!rel.value&&rel.errors.at(0)=="locomotion.dashEndSpeedMilli: must not exceed dashSpeedMilli");
 }
 }
@@ -460,11 +460,11 @@ void combatPersistence(){
     roundtrip(actor.dodge);roundtrip(actor.poise);roundtrip(actor.lock);
 }
 void combatData(const std::string& root){
-    auto settings=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/settings.json"));CHECK(settings.value);
-    CHECK(dodgeConfig(*settings.value).cooldown==24&&guardConfig(*settings.value).parryTicks==5&&aiverse::test::realNear(lockOnConfig(*settings.value).range,12_fx));
+    auto settings=nemi::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/settings.json"));CHECK(settings.value);
+    CHECK(dodgeConfig(*settings.value).cooldown==24&&guardConfig(*settings.value).parryTicks==5&&nemi::test::realNear(lockOnConfig(*settings.value).range,12_fx));
     CHECK(valid(dodgeConfig(*settings.value))&&valid(guardConfig(*settings.value))&&valid(poiseConfig(*settings.value))&&valid(lockOnConfig(*settings.value)));
-    auto defaults=aiverse::lib::gameplay::readGameplaySettings(Json::parse(R"({"schemaVersion":1})"));CHECK(defaults.value&&poiseConfig(*defaults.value).maximum==100000&&aiverse::test::realNear(lockOnConfig(*defaults.value).halfAngle,Real::fromRatio(1,4)));
-    auto error=[&](const char* text,const std::string& expected){auto r=aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));if(r.value)return false;for(const auto& e:r.errors)if(e.find(expected)!=std::string::npos)return true;return false;};
+    auto defaults=nemi::lib::gameplay::readGameplaySettings(Json::parse(R"({"schemaVersion":1})"));CHECK(defaults.value&&poiseConfig(*defaults.value).maximum==100000&&nemi::test::realNear(lockOnConfig(*defaults.value).halfAngle,Real::fromRatio(1,4)));
+    auto error=[&](const char* text,const std::string& expected){auto r=nemi::lib::gameplay::readGameplaySettings(Json::parse(text));if(r.value)return false;for(const auto& e:r.errors)if(e.find(expected)!=std::string::npos)return true;return false;};
     CHECK(error(R"({"schemaVersion":1,"combat":{"dodgeTicks":4,"dodgeInvulnTo":8}})","combat.dodgeInvulnTo: must not exceed dodgeTicks"));
     CHECK(error(R"({"schemaVersion":1,"combat":{"parryTicks":5000}})","combat.parryTicks: integer out of range"));
     CHECK(error(R"({"schemaVersion":1,"combat":{"stamina":1}})","combat.stamina: unknown field"));
@@ -482,8 +482,8 @@ void combatData(const std::string& root){
 }
 void combatActions(const std::string& root){combatShapes();combatHitboxes();combatDefense();combatPoise();combatLockOn();combatPersistence();combatData(root);}
 // ---- weapon-policies 0.2: penetration, explosions, feeds, charge, attachments, aiming ----
-#include <aiverselib/mechanics/WeaponData.h>
-#include <aiverselib/mechanics/WeaponPersistence.h>
+#include <nemilib/mechanics/WeaponData.h>
+#include <nemilib/mechanics/WeaponPersistence.h>
 bool weaponNear(Real a,Real b,Real eps){return fxAbs(a-b)<=eps;}
 bool weaponNearV(Vec3 a,Vec3 b,Real eps){return weaponNear(a.x,b.x,eps)&&weaponNear(a.y,b.y,eps)&&weaponNear(a.z,b.z,eps);}
 WeaponDefinitions weaponDefs(const std::string& root){return readWeaponDefinitions(Json::parseFile(root+"/examples/libraries/mechanics/weapons.json"));}
@@ -496,7 +496,7 @@ void weaponPenetration(const std::string& root){
     auto eps=Real::fromRatio(1,500);CHECK(weaponNear((*layers)[0].thickness,1_fx,eps)&&weaponNear((*layers)[1].thickness,Real::fromRatio(1,10),eps)&&weaponNear((*layers)[2].thickness,2_fx,eps));
     CHECK(weaponNearV((*layers)[1].point,{{},{},5_fx},eps)&&(*layers)[1].normal.z==-1_fx);
     PenetrationConfig c;auto r=resolvePenetration(defs.materials,c,*layers,100_fx,800_fx);
-    CHECK(r&&r->stop==PenetrationStop::Material&&r->layers.size()==3&&aiverse::test::realNear(r->damage,Real{}));
+    CHECK(r&&r->stop==PenetrationStop::Material&&r->layers.size()==3&&nemi::test::realNear(r->damage,Real{}));
     CHECK(weaponNear(r->layers[0].damageOut,90_fx,Real::fromRatio(1,10))&&weaponNear(r->layers[1].damageOut,72_fx,Real::fromRatio(1,10))&&weaponNear(r->layers[2].damageIn,72_fx,Real::fromRatio(1,10)));
     CHECK(weaponNear(r->layers[1].powerOut,Real::fromRatio(3,10),eps)&&r->layers[0].passed&&r->layers[1].passed&&!r->layers[2].passed);
     CHECK(weaponNear(r->layers[1].speedOut,648_fx,1_fx));
@@ -514,7 +514,7 @@ void weaponPenetration(const std::string& root){
 }
 void weaponExplosions(){
     ExplosionConfig c;c.innerRadius=1_fx;c.outerRadius=5_fx;c.damage=100_fx;c.edgeScale=Real::fromRatio(1,5);c.impulse=10_fx;c.maxTargets=3;
-    CHECK(aiverse::test::realNear(explosionFalloff(c,Real::fromRatio(1,2)),1_fx)&&aiverse::test::realNear(explosionFalloff(c,1_fx),1_fx)&&aiverse::test::realNear(explosionFalloff(c,5_fx),Real::fromRatio(1,5))&&aiverse::test::realNear(explosionFalloff(c,Real::fromRatio(501,100)),Real{}));
+    CHECK(nemi::test::realNear(explosionFalloff(c,Real::fromRatio(1,2)),1_fx)&&nemi::test::realNear(explosionFalloff(c,1_fx),1_fx)&&nemi::test::realNear(explosionFalloff(c,5_fx),Real::fromRatio(1,5))&&nemi::test::realNear(explosionFalloff(c,Real::fromRatio(501,100)),Real{}));
     CHECK(weaponNear(explosionFalloff(c,3_fx),Real::fromRatio(3,5),fromQ16(2)));
     std::vector<ExplosionTarget> targets{{9,{10_fx,{},{}},{}},{4,{6_fx,{},{}},Real::fromRatio(3,2)},{3,{3_fx,{},{}},{}},{5,{Real::fromRatio(1,2),{},{}},{}},{2,{{},3_fx,{}},{}}};
     std::vector<int64_t> calls;auto exposure=[&](const ExplosionTarget& t){calls.push_back(t.id);return t.id==2?Real{}:t.id==3?Real::fromRatio(1,2):1_fx;};
@@ -568,9 +568,9 @@ void weaponFeeds(){
 void weaponCharge(){
     ChargeConfig c;ChargeState s;auto step=[&](uint32_t tick,bool held,bool cancel=false){auto r=stepCharge(c,s,tick,{held,cancel});CHECK(r);return *r;};
     CHECK(step(0,true).started);auto early=step(5,false);CHECK(early.cancelled&&!early.release);
-    CHECK(step(6,true).started);auto mid=step(46,false);CHECK(mid.release&&mid.release->tier==2&&aiverse::test::realNear(mid.release->scale,Real::fromRatio(3,2))&&aiverse::test::realNear(mid.release->fraction,Real::fromRatio(3,5))&&!mid.release->automatic);
-    CHECK(step(50,true).started);auto full=step(200,false);CHECK(full.release&&full.release->tier==3&&full.release->heldTicks==60&&aiverse::test::realNear(full.release->fraction,1_fx)&&aiverse::test::realNear(full.release->scale,2_fx));
-    c.fireBelowMin=true;CHECK(step(201,true).started);auto tap=step(203,false);CHECK(tap.release&&tap.release->belowMin&&tap.release->tier==0&&aiverse::test::realNear(tap.release->scale,1_fx)&&aiverse::test::realNear(tap.release->fraction,Real{}));
+    CHECK(step(6,true).started);auto mid=step(46,false);CHECK(mid.release&&mid.release->tier==2&&nemi::test::realNear(mid.release->scale,Real::fromRatio(3,2))&&nemi::test::realNear(mid.release->fraction,Real::fromRatio(3,5))&&!mid.release->automatic);
+    CHECK(step(50,true).started);auto full=step(200,false);CHECK(full.release&&full.release->tier==3&&full.release->heldTicks==60&&nemi::test::realNear(full.release->fraction,1_fx)&&nemi::test::realNear(full.release->scale,2_fx));
+    c.fireBelowMin=true;CHECK(step(201,true).started);auto tap=step(203,false);CHECK(tap.release&&tap.release->belowMin&&tap.release->tier==0&&nemi::test::realNear(tap.release->scale,1_fx)&&nemi::test::realNear(tap.release->fraction,Real{}));
     c.autoReleaseTicks=70;CHECK(step(210,true).started);CHECK(!step(279,true).release);auto autoFire=step(280,true);CHECK(autoFire.release&&autoFire.release->automatic&&autoFire.release->tier==3);
     CHECK(!step(281,true).started&&s.latched);CHECK(!step(282,false).release&&!s.latched);CHECK(step(283,true).started);
     auto cancelled=step(290,true,true);CHECK(cancelled.cancelled&&!s.charging&&s.latched);CHECK(!step(291,true).started);
@@ -581,11 +581,11 @@ void weaponAttachments(const std::string& root){
     auto d=weaponDefs(root);CHECK(valid(d.frame,d.attachments));LoadoutState l;
     CHECK(equipAttachment(d.frame,d.attachments,l,30)==0);CHECK(equipAttachment(d.frame,d.attachments,l,20)==0);CHECK(equipAttachment(d.frame,d.attachments,l,10)==0);
     auto stats=resolveStats(d.frame,d.attachments,l);CHECK(stats);auto eps=Real::fromRatio(1,1000);
-    CHECK(weaponNear(stats->at(1),Real::fromRatio(324,10),eps)&&weaponNear(stats->at(2),Real::fromRatio(3,2),eps)&&aiverse::test::realNear(stats->at(3),45_fx));
+    CHECK(weaponNear(stats->at(1),Real::fromRatio(324,10),eps)&&weaponNear(stats->at(2),Real::fromRatio(3,2),eps)&&nemi::test::realNear(stats->at(3),45_fx));
     LoadoutState other;for(auto id:{10,30,20})CHECK(equipAttachment(d.frame,d.attachments,other,id));CHECK(*resolveStats(d.frame,d.attachments,other)==*stats);
     CHECK(save(other)==save(l)&&weaponHash(l)==weaponHash(other));
     CHECK(equipAttachment(d.frame,d.attachments,l,11)==10);stats=resolveStats(d.frame,d.attachments,l);CHECK(weaponNear(stats->at(2),Real::fromRatio(3,4),eps)&&weaponNear(stats->at(1),Real::fromRatio(45,2),eps));
-    CHECK(equipAttachment(d.frame,d.attachments,l,31)==30);CHECK(aiverse::test::realNear(resolveStats(d.frame,d.attachments,l)->at(3),100_fx));  // 300 clamped to maximum
+    CHECK(equipAttachment(d.frame,d.attachments,l,31)==30);CHECK(nemi::test::realNear(resolveStats(d.frame,d.attachments,l)->at(3),100_fx));  // 300 clamped to maximum
     CHECK(removeAttachment(d.frame,d.attachments,l,3)==31);CHECK(!removeAttachment(d.frame,d.attachments,l,3));CHECK(!equipAttachment(d.frame,d.attachments,l,99));
     LoadoutState wrong;wrong.slots[2]=10;CHECK(!valid(d.frame,d.attachments,wrong)&&!resolveStats(d.frame,d.attachments,wrong)&&!equipAttachment(d.frame,d.attachments,wrong,20)&&wrong.slots.size()==1);
     auto broken=d.attachments;broken[10].modifiers.push_back({77,StatOp::Add,1_fx});CHECK(!valid(d.frame,broken));broken=d.attachments;broken[10].slot=9;CHECK(!valid(d.frame,broken));
@@ -643,11 +643,11 @@ void weaponData(const std::string& root){
     expectError(R"({"frame":{"slots":[1],"stats":[{"id":1,"baseMilli":5}]},"attachments":[{"id":2,"slot":1,"modifiers":[{"stat":4,"op":"add","valueMilli":1}]}]})","modifiers[0].stat: unknown frame stat 4");
     expectError(R"({"frame":{"slots":[1],"stats":[{"id":1,"baseMilli":5}]},"attachments":[{"id":2,"slot":1,"modifiers":[{"stat":1,"op":"pow","valueMilli":1}]}]})","modifiers[0].op: expected \"add\" or \"mul\"");
     expectError(R"({"frame":{"slots":[1],"stats":[{"id":1,"baseMilli":5}]},"attachments":[{"id":2,"slot":1,"modifiers":[{"stat":1,"op":"mul","valueMilli":-1}]}]})","valueMilli: integer out of range");
-    auto parsed=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/weapon-settings.json"));CHECK(parsed.value&&weaponSettingsErrors(*parsed.value).empty());
+    auto parsed=nemi::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/weapon-settings.json"));CHECK(parsed.value&&weaponSettingsErrors(*parsed.value).empty());
     auto feed=feedConfig(*parsed.value);auto charge=chargeConfig(*parsed.value);auto blast=explosionConfig(*parsed.value);
-    CHECK(feed.kind==FeedKind::PerShell&&feed.capacity==6&&valid(feed)&&charge.tiers.size()==3&&charge.tiers[1].ticks==35&&aiverse::test::realNear(charge.tiers[1].scale,Real::fromRatio(3,2))&&valid(charge));
-    CHECK(aiverse::test::realNear(blast.edgeScale,Real::fromRatio(1,5))&&valid(blast)&&valid(penetrationConfig(*parsed.value))&&aiverse::test::realNear(aimConfig(*parsed.value).tolerance,Real::fromRatio(5,1000)));
-    auto settings=[](const char* text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
+    CHECK(feed.kind==FeedKind::PerShell&&feed.capacity==6&&valid(feed)&&charge.tiers.size()==3&&charge.tiers[1].ticks==35&&nemi::test::realNear(charge.tiers[1].scale,Real::fromRatio(3,2))&&valid(charge));
+    CHECK(nemi::test::realNear(blast.edgeScale,Real::fromRatio(1,5))&&valid(blast)&&valid(penetrationConfig(*parsed.value))&&nemi::test::realNear(aimConfig(*parsed.value).tolerance,Real::fromRatio(5,1000)));
+    auto settings=[](const char* text){return nemi::lib::gameplay::readGameplaySettings(Json::parse(text));};
     auto r=settings(R"({"schemaVersion":1,"ammoFeed":{"capacity":-1}})");CHECK(!r.value&&r.errors.at(0)=="ammoFeed.capacity: integer out of range");
     r=settings(R"({"schemaVersion":1,"explosion":{"innerRadiusMilli":6000}})");CHECK(!r.value&&r.errors.at(0)=="explosion.innerRadiusMilli: must not exceed outerRadiusMilli");
     r=settings(R"({"schemaVersion":1,"charge":{"blast":1}})");CHECK(!r.value&&r.errors.at(0)=="charge.blast: unknown field");
@@ -658,8 +658,8 @@ void weaponData(const std::string& root){
 void weaponBallistics(const std::string& root){weaponPenetration(root);weaponExplosions();weaponFeeds();weaponCharge();weaponAttachments(root);weaponAiming();weaponRestore();weaponData(root);}
 // Match objective modes: zones/KotH, payload, elimination, extraction, bomb, route, clock, spectator,
 // scoring through the match owner, save/restore mid-match and invalid data.
-#include <aiverselib/mechanics/MatchObjectivesConfigured.h>
-#include <aiverselib/mechanics/MatchObjectivesData.h>
+#include <nemilib/mechanics/MatchObjectivesConfigured.h>
+#include <nemilib/mechanics/MatchObjectivesData.h>
 namespace objectives {
 using K=ObjectiveEventKind;
 template<class F> ObjectiveEvents ok(F&& f){auto r=f();CHECK(r);return *r;}
@@ -696,21 +696,21 @@ void zones(){
 PayloadTrack track(){auto t=makePayloadTrack({{},{10_fx,{},{}},{10_fx,{},10_fx}},{10_fx});CHECK(t);return *t;}
 PayloadConfig payloadRules(){PayloadConfig c;c.pushSpeed=1_fx;c.extraPusher=Real::fromRatio(1,2);c.reverseSpeed=Real::fromRatio(1,4);c.maxPushers=2;c.reverseDelayTicks=2;c.checkpointBonusTicks=100;return c;}
 void payload(){
-    auto t=track();auto c=payloadRules();auto s=makePayload(1);CHECK(aiverse::test::realNear(t.length,20_fx)&&*payloadPoint(t,15_fx)==(Vec3{10_fx,{},5_fx}));
+    auto t=track();auto c=payloadRules();auto s=makePayload(1);CHECK(nemi::test::realNear(t.length,20_fx)&&*payloadPoint(t,15_fx)==(Vec3{10_fx,{},5_fx}));
     auto step=[&](PayloadState& st,uint32_t a,uint32_t d,uint32_t tick){return ok([&]{return stepPayload(c,t,st,a,d,tick);});};
-    step(s,1,0,0);CHECK(aiverse::test::realNear(s.progress,1_fx));step(s,3,0,1);CHECK(aiverse::test::realNear(s.progress,Real::fromRatio(5,2)));
-    step(s,1,1,2);CHECK(s.contested&&aiverse::test::realNear(s.progress,Real::fromRatio(5,2)));step(s,0,0,3);CHECK(aiverse::test::realNear(s.progress,Real::fromRatio(5,2)));
-    step(s,0,0,4);CHECK(aiverse::test::realNear(s.progress,Real::fromRatio(9,4)));
+    step(s,1,0,0);CHECK(nemi::test::realNear(s.progress,1_fx));step(s,3,0,1);CHECK(nemi::test::realNear(s.progress,Real::fromRatio(5,2)));
+    step(s,1,1,2);CHECK(s.contested&&nemi::test::realNear(s.progress,Real::fromRatio(5,2)));step(s,0,0,3);CHECK(nemi::test::realNear(s.progress,Real::fromRatio(5,2)));
+    step(s,0,0,4);CHECK(nemi::test::realNear(s.progress,Real::fromRatio(9,4)));
     ObjectiveEvents e;for(uint32_t tick=5;tick<=10;++tick)e=step(s,2,0,tick);
-    CHECK(e.size()==1&&e[0]==(ObjectiveEvent{K::PayloadCheckpoint,1,1,100})&&s.reached==1&&aiverse::test::realNear(s.progress,Real::fromRatio(45,4)));
+    CHECK(e.size()==1&&e[0]==(ObjectiveEvent{K::PayloadCheckpoint,1,1,100})&&s.reached==1&&nemi::test::realNear(s.progress,Real::fromRatio(45,4)));
     auto mid=save(s);
     for(uint32_t tick=11;tick<=30;++tick)step(s,0,0,tick);
-    CHECK(aiverse::test::realNear(s.progress,10_fx));  // locked at the checkpoint
+    CHECK(nemi::test::realNear(s.progress,10_fx));  // locked at the checkpoint
     for(uint32_t tick=31;tick<=37;++tick)e=step(s,2,0,tick);
-    CHECK(s.delivered&&aiverse::test::realNear(s.progress,20_fx)&&has(e,K::PayloadDelivered,1));
+    CHECK(s.delivered&&nemi::test::realNear(s.progress,20_fx)&&has(e,K::PayloadDelivered,1));
     CHECK(step(s,2,0,38).empty());roundtrip(s);
-    PayloadState restored;CHECK(load(mid,restored)&&aiverse::test::realNear(restored.progress,Real::fromRatio(45,4)));
-    c.checkpointLock=false;for(uint32_t tick=11;tick<=80;++tick)step(restored,0,0,tick);CHECK(aiverse::test::realNear(restored.progress,Real{}));
+    PayloadState restored;CHECK(load(mid,restored)&&nemi::test::realNear(restored.progress,Real::fromRatio(45,4)));
+    c.checkpointLock=false;for(uint32_t tick=11;tick<=80;++tick)step(restored,0,0,tick);CHECK(nemi::test::realNear(restored.progress,Real{}));
     CHECK(!stepPayload(c,t,restored,1,0,80)&&!makePayloadTrack({{},{}},{})&&!makePayloadTrack({{},{1_fx,{},{}}},{1_fx}));
     auto broken=t;broken.length=19_fx;CHECK(!valid(broken)&&!stepPayload(c,broken,restored,1,0,81));
 }
@@ -861,11 +861,11 @@ void data(const std::string& root){
     expectError(R"({"payload":{"path":[[0,0,0],[5000,0,0]],"checkpointsMilli":[6000]}})","checkpoints must ascend strictly inside the path length");
     expectError(R"({"route":{"gates":[{"id":2,"center":[0,0,0],"normal":[0,0,1000],"radiusMilli":5},{"id":1,"center":[0,0,0],"normal":[0,0,1000],"radiusMilli":5}]}})","objectives.route.gates[1].id: gate ids must ascend");
     expectError(R"({"route":{"gates":[{"id":1,"center":[0,0,0],"normal":[0,0,0],"radiusMilli":5}]}})","objectives.route.gates[0].normal: needs a length of at least 100 milli-units");
-    auto parsed=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/objective-settings.json"));CHECK(parsed.value&&objectiveSettingsErrors(*parsed.value).empty());
+    auto parsed=nemi::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/objective-settings.json"));CHECK(parsed.value&&objectiveSettingsErrors(*parsed.value).empty());
     const auto& v=*parsed.value;auto zc=zoneConfig(v);auto pc=payloadConfig(v);auto bc=bombConfig(v);auto cc=objectiveClockConfig(v);
-    CHECK(valid(zc)&&zc.contest==ContestRule::Majority&&zc.holdScoreInterval==60&&valid(pc)&&aiverse::test::realNear(pc.pushSpeed,Real::fromRatio(80,1000))&&valid(bc)&&bc.kitDefuseTicks==150);
+    CHECK(valid(zc)&&zc.contest==ContestRule::Majority&&zc.holdScoreInterval==60&&valid(pc)&&nemi::test::realNear(pc.pushSpeed,Real::fromRatio(80,1000))&&valid(bc)&&bc.kitDefuseTicks==150);
     CHECK(valid(cc)&&cc.limitTicks==v.matchRules.roundTicks&&valid(eliminationConfig(v))&&eliminationConfig(v).respawnWaveTicks==600&&valid(extractionConfig(v))&&valid(spectatorConfig(v))&&valid(routeConfig(v,3))&&hillRotation(v).count==3);
-    auto settings=[](const char* text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
+    auto settings=[](const char* text){return nemi::lib::gameplay::readGameplaySettings(Json::parse(text));};
     auto r=settings(R"({"schemaVersion":1,"objectives":{"bombKitDefuseTicks":700}})");CHECK(!r.value&&r.errors.at(0)=="objectives.bombKitDefuseTicks: must not exceed bombDefuseTicks");
     r=settings(R"({"schemaVersion":1,"objectives":{"flagTicks":1}})");CHECK(!r.value&&r.errors.at(0)=="objectives.flagTicks: unknown field");
     r=settings(R"({"schemaVersion":1,"objectives":{"zoneContestRule":2}})");CHECK(!r.value&&r.errors.at(0)=="objectives.zoneContestRule: integer out of range");
@@ -875,8 +875,8 @@ void data(const std::string& root){
 }
 void matchObjectives(const std::string& root){objectives::zones();objectives::payload();objectives::elimination();objectives::extraction();objectives::bomb();objectives::route();objectives::clock();objectives::spectator();objectives::scoring();objectives::restore();objectives::data(root);}
 // ---- Stealth and senses (stealth-senses package).
-#include <aiverselib/mechanics/SensesConfigured.h>
-#include <aiverselib/mechanics/SensesData.h>
+#include <nemilib/mechanics/SensesConfigured.h>
+#include <nemilib/mechanics/SensesData.h>
 #include <engine/mechanics/SensesPersistence.h>
 // Brace initializers contain commas, so the checks forward variadic arguments.
 #define SCHECK(...) CHECK((__VA_ARGS__))
@@ -1173,15 +1173,15 @@ void rejection(const std::string& root){
     auto wrong=c;wrong.suspicion.searchingAt=wrong.suspicion.suspiciousAt;SCHECK(sensesConfigError(wrong).find("suspiciousAt")!=std::string::npos&&!stepSensesOpen(wrong,d,s,6,in));
     wrong=c;wrong.sight.halfAngle=Real::fromRatio(1,2);SCHECK(sensesConfigError(wrong).find("halfAngle")!=std::string::npos);
     wrong=c;wrong.alert.delay=0;SCHECK(sensesConfigError(wrong).find("alert.delay")!=std::string::npos);SCHECK(save(s)==before);
-    auto parse=[](const char* text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
+    auto parse=[](const char* text){return nemi::lib::gameplay::readGameplaySettings(Json::parse(text));};
     auto defaults=parse("{\"schemaVersion\":1}");SCHECK(defaults.value&&sensesSettingsErrors(*defaults.value).empty()&&sensesConfigHash(sensesConfig(*defaults.value))==sensesConfigHash(c));
     auto relation=parse("{\"schemaVersion\":1,\"senses\":{\"sightNearMilli\":30000}}");SCHECK(!relation.value&&relation.errors.at(0)=="senses.sightNearMilli: must not exceed sightRangeMilli");
     auto unknown=parse("{\"schemaVersion\":1,\"senses\":{\"sightRange\":3}}");SCHECK(!unknown.value&&unknown.errors.at(0)=="senses.sightRange: unknown field");
     auto range=parse("{\"schemaVersion\":1,\"senses\":{\"searchMaxPoints\":65}}");SCHECK(!range.value&&range.errors.at(0)=="senses.searchMaxPoints: integer out of range");
     auto type=parse("{\"schemaVersion\":1,\"senses\":{\"alertRelay\":1}}");SCHECK(!type.value&&type.errors.at(0)=="senses.alertRelay: expected boolean");
     auto strict=parse("{\"schemaVersion\":1,\"senses\":{\"suspiciousAtMilli\":500}}");SCHECK(strict.value&&sensesSettingsErrors(*strict.value).at(0)=="senses.suspiciousAtMilli: must be below searchingAtMilli");
-    auto example=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/senses-settings.json"));SCHECK(example.value&&sensesSettingsErrors(*example.value).empty());
-    auto configured=sensesConfig(*example.value);SCHECK(valid(configured)&&aiverse::test::realNear(configured.sight.range,25_fx)&&aiverse::test::realNear(configured.sight.halfAngle,Real::fromRatio(1,10))&&configured.alert.relay&&configured.alert.delay==20&&configured.trail.lifetime==900);
+    auto example=nemi::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/senses-settings.json"));SCHECK(example.value&&sensesSettingsErrors(*example.value).empty());
+    auto configured=sensesConfig(*example.value);SCHECK(valid(configured)&&nemi::test::realNear(configured.sight.range,25_fx)&&nemi::test::realNear(configured.sight.halfAngle,Real::fromRatio(1,10))&&configured.alert.relay&&configured.alert.delay==20&&configured.trail.lifetime==900);
     auto rejects=[](const std::string& text,const std::string& expected){try{readSenseDefinitions(Json::parse(text));}catch(const JsonError& e){return std::string(e.what()).find(expected)!=std::string::npos;}return false;};
     SCHECK(rejects(R"({"disguise":[]})","senses: unknown key 'disguise'"));
     SCHECK(rejects(R"({"disguises":[{"id":1,"factions":[1]},{"id":1,"factions":[2]}]})","senses.disguise 1: duplicate id"));
@@ -1196,10 +1196,10 @@ void rejection(const std::string& root){
 #undef SCHECK
 void stealthSenses(const std::string& root){senses::coneAndRange();senses::losOrder();senses::hearing();senses::suspicionThresholds();senses::propagation();senses::searchGiveUp();senses::disguises(root);senses::hiding(root);senses::trails();senses::indexedHearingTrailsAlerts();senses::restore();senses::rejection(root);}
 // ---- action-bots: melee/shooter bot policies, squad roles, objective choice (record kinds 56..58) ----
-#include <aiverselib/bots/SensesPerception.h>
-#include <aiverselib/bots/ActionBotConfig.h>
+#include <nemilib/bots/SensesPerception.h>
+#include <nemilib/bots/ActionBotConfig.h>
 namespace gbots {
-using namespace aiverse::lib::bots;using aiverse::lib::bots::PerceivedTarget; // mechanics::PerceivedTarget (stealth-senses) is a different record
+using namespace nemi::lib::bots;using nemi::lib::bots::PerceivedTarget; // mechanics::PerceivedTarget (stealth-senses) is a different record
 uint64_t mix(uint64_t running,uint64_t value){Hasher h;h.u64(running);h.u64(value);return h.value();}
 const AttackSet& duelAttacks(){static const AttackSet defs{{1,{1,8,4,10,14,6,{2}}},{2,{2,6,4,12,22,6,{}}}};return defs;}
 const HitboxSet& duelBoxes(){
@@ -1540,16 +1540,16 @@ void persistence(){
     CHECK(actionBotHash(m)==actionBotHash(m)&&actionBotHash(m)!=actionBotHash(MeleeBotState{}));
 }
 void settings(const std::string& root){
-    auto parsed=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/bot-settings.json"));
+    auto parsed=nemi::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/bot-settings.json"));
     CHECK(parsed.value&&actionBotSettingsErrors(*parsed.value).empty());
     auto melee=meleeBotConfig(*parsed.value);auto shooter=rangedBotConfig(*parsed.value);auto squad=squadConfig(*parsed.value);auto weights=objectiveWeights(*parsed.value);
     CHECK(valid(melee)&&valid(shooter)&&valid(squad)&&valid(weights));
-    CHECK(melee.difficulty.reactionTicks==6&&aiverse::test::realNear(melee.attackRange,Real::fromRatio(19,10))&&melee.dodgeMilli==700&&aiverse::test::realNear(shooter.projectileSpeed,80_fx)&&shooter.aim.maxIterations==6);
-    CHECK(squad.attackShape==FormationShape::Line&&squad.offense[3]==300&&weights.stickiness==250&&aiverse::test::realNear(shooter.difficulty.aimError,Real::fromRatio(2000,1000000)));
-    auto defaults=aiverse::lib::gameplay::readGameplaySettings(Json::parse(R"({"schemaVersion":1})"));CHECK(defaults.value&&actionBotSettingsErrors(*defaults.value).empty());
+    CHECK(melee.difficulty.reactionTicks==6&&nemi::test::realNear(melee.attackRange,Real::fromRatio(19,10))&&melee.dodgeMilli==700&&nemi::test::realNear(shooter.projectileSpeed,80_fx)&&shooter.aim.maxIterations==6);
+    CHECK(squad.attackShape==FormationShape::Line&&squad.offense[3]==300&&weights.stickiness==250&&nemi::test::realNear(shooter.difficulty.aimError,Real::fromRatio(2000,1000000)));
+    auto defaults=nemi::lib::gameplay::readGameplaySettings(Json::parse(R"({"schemaVersion":1})"));CHECK(defaults.value&&actionBotSettingsErrors(*defaults.value).empty());
     auto m=meleeBotConfig(*defaults.value);MeleeBotConfig d;CHECK(m.minRange==d.minRange&&m.maxRange==d.maxRange&&m.attackRange==d.attackRange&&m.strafeTicks==d.strafeTicks);
     auto sd=rangedBotConfig(*defaults.value);RangedBotConfig sdef;CHECK(sd.turnPerTick==sdef.turnPerTick&&sd.fireTolerance==sdef.fireTolerance&&sd.recoilTolerance==sdef.recoilTolerance&&sd.maxRange==sdef.maxRange);
-    auto read=[](const char* text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
+    auto read=[](const char* text){return nemi::lib::gameplay::readGameplaySettings(Json::parse(text));};
     auto r=read(R"({"schemaVersion":1,"actionBots":{"meleeMinRangeMilli":3000}})");CHECK(!r.value&&r.errors.at(0)=="actionBots.meleeMinRangeMilli: must not exceed meleeMaxRangeMilli");
     r=read(R"({"schemaVersion":1,"actionBots":{"heatResumeMilli":950}})");CHECK(!r.value&&r.errors.at(0)=="actionBots.heatResumeMilli: must not exceed heatStopMilli");
     r=read(R"({"schemaVersion":1,"actionBots":{"aimbot":1}})");CHECK(!r.value&&r.errors.at(0)=="actionBots.aimbot: unknown field");
@@ -1565,7 +1565,7 @@ void settings(const std::string& root){
 void actionBots(const std::string& root){gbots::meleePolicy();gbots::shooterPolicy();gbots::squadRoles();gbots::objectives();gbots::persistence();gbots::settings(root);gbots::meleeDuels();gbots::gunDuels();}
 // ---- senses -> bots bridge: awareness gating, remembered vs visible, owner facts, ordering.
 void sensesBotBridge(){
-    using A=aiverse::lib::mechanics::Awareness;namespace sb=aiverse::lib::bots;namespace sg=aiverse::lib::mechanics;
+    using A=nemi::lib::mechanics::Awareness;namespace sb=nemi::lib::bots;namespace sg=nemi::lib::mechanics;
     std::vector<sg::PerceivedTarget> seen(5);
     seen[0].observer=1;seen[0].target=9;seen[0].level=A::Alert;seen[0].visibleNow=true;seen[0].lastKnown={1_fx,{},{}};
     seen[1].observer=1;seen[1].target=4;seen[1].level=A::Searching;seen[1].lastKnown={{},{},3_fx};
@@ -1718,8 +1718,8 @@ void rejection(const std::string& root){
     w2=w;w2.barks[1].speaker=9;CHECK(narrativeWorldError(w2)=="barks[id=1].speaker: unknown character 9");
 }
 void settings(const std::string& root){
-    auto read=[](const std::string& text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
-    auto s=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/narrative-settings.json"));CHECK(s.value&&narrativeSettingsErrors(*s.value).empty());
+    auto read=[](const std::string& text){return nemi::lib::gameplay::readGameplaySettings(Json::parse(text));};
+    auto s=nemi::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/narrative-settings.json"));CHECK(s.value&&narrativeSettingsErrors(*s.value).empty());
     auto c=narrativeConfig(*s.value);CHECK(c.autoAdvanceTicks==120&&c.skipLinesPerTick==8&&c.backlogLimit==64&&c.maxPending==256&&c.maxBarkRequests==16&&c.speakerCooldownTicks==60&&valid(c));
     auto defaults=read(R"({"schemaVersion":1})");CHECK(defaults.value&&narrativeConfigHash(narrativeConfig(*defaults.value))==narrativeConfigHash(NarrativeConfig{}));
     auto r=read(R"({"schemaVersion":1,"narrative":{"meterInitial":200}})");CHECK(!r.value&&r.errors.at(0)=="narrative.meterInitial: must not exceed meterMaximum");
@@ -1733,9 +1733,9 @@ void narrativeScenes(const std::string& root){narr::legacy(root);narr::relations
 // Physical interactions (physical-interactions): carry/throw arc vs simulation, push/pull blocking, rope
 // convergence and breaking, door locks and auto-reverse, platform rider deltas through LocomotionModes,
 // breakable stages/debris, mid-interaction save/restore and invalid data.
-#include <aiverselib/mechanics/InteractionConfigured.h>
-#include <aiverselib/mechanics/InteractionData.h>
-#include <aiverselib/mechanics/InteractionPersistence.h>
+#include <nemilib/mechanics/InteractionConfigured.h>
+#include <nemilib/mechanics/InteractionData.h>
+#include <nemilib/mechanics/InteractionPersistence.h>
 namespace physical {
 using K=InteractionEventKind;
 const Real dt=Real::fromRatio(1,60);
@@ -1886,7 +1886,7 @@ void platforms(const InteractionDefinitions& all){
         auto r=ride(t,{},{{3,41},{1,40},{2,0}});                         // shuffled; rider 2 stands on the ground
         CHECK(r.carry.size()==2&&r.carry[0].rider==1&&r.carry[1].rider==3&&r.carry[1].platform==41);
         if(t==0)CHECK(has(r.events,K::RiderBoarded)&&s.platforms.at(40).riders==std::vector<int64_t>{1});
-        CHECK(aiverse::test::vecNear(rider-s.platforms.at(40).position,offset,1e-9));
+        CHECK(nemi::test::vecNear(rider-s.platforms.at(40).position,offset,1e-9));
     }
     CHECK(near(s.platforms.at(40).position.x,2_fx,Real::fromRatio(1,20))&&s.platforms.at(40).velocity.x>Real{});
     for(uint32_t t=60;t<90;++t)ride(t,{1_fx,{}},{{1,40}});
@@ -1941,7 +1941,7 @@ void invalidData(const std::string& root){
     CHECK(fails(R"({"breakables":[{"id":1,"health":100,"damage":[{"type":1},{"type":1}]}]})","interaction.breakables[0].damage[1].type: duplicate damage type 1"));
     auto settings=lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/interaction-settings.json"));
     CHECK(settings.value&&interactionSettingsErrors(*settings.value).empty());auto c=interactionConfig(*settings.value);
-    CHECK(valid(c)&&aiverse::test::realNear(c.maxMass,25_fx)&&c.ropeIterations==12&&c.gridMoveTicks==16&&aiverse::test::realNear(c.throwMaxImpulse,90_fx)&&interactionConfigHash(c)!=interactionConfigHash(InteractionConfig{}));
+    CHECK(valid(c)&&nemi::test::realNear(c.maxMass,25_fx)&&c.ropeIterations==12&&c.gridMoveTicks==16&&nemi::test::realNear(c.throwMaxImpulse,90_fx)&&interactionConfigHash(c)!=interactionConfigHash(InteractionConfig{}));
     auto bad=lib::gameplay::readGameplaySettings(Json::parse(R"({"schemaVersion":1,"interaction":{"throwMinImpulseMilli":5000,"throwMaxImpulseMilli":1000,"spin":1}})"));
     CHECK(!bad.value&&std::find(bad.errors.begin(),bad.errors.end(),"interaction.throwMinImpulseMilli: must not exceed throwMaxImpulseMilli")!=bad.errors.end()
         &&std::find(bad.errors.begin(),bad.errors.end(),"interaction.spin: unknown field")!=bad.errors.end());
@@ -1956,10 +1956,10 @@ void physicalInteractions(const std::string& root){
     physical::carryThrow(defs);physical::pushPull();physical::ropes();physical::doors(defs);physical::platforms(defs);physical::breakables(defs);physical::invalidData(root);
 }
 // ---- cinematic-gameplay: time-scale domains, scene timelines, sync waits, QTE, staging, checkpoints (kinds 72..75) ----
-#include <aiverselib/mechanics/Cinematic.h>
-#include <aiverselib/mechanics/CinematicData.h>
-#include <aiverselib/mechanics/CinematicConfigured.h>
-#include <aiverselib/mechanics/CinematicPersistence.h>
+#include <nemilib/mechanics/Cinematic.h>
+#include <nemilib/mechanics/CinematicData.h>
+#include <nemilib/mechanics/CinematicConfigured.h>
+#include <nemilib/mechanics/CinematicPersistence.h>
 #define CCHECK(...) CHECK((__VA_ARGS__))
 namespace cine {
 using K=SceneEventKind;using C=SceneCommandKind;using Ids=std::vector<int64_t>;
@@ -2245,7 +2245,7 @@ void invalidData(const std::string& root){
     auto l=readSceneLibrary(Json::parseFile(root+"/examples/libraries/mechanics/scene.json"));
     CCHECK(l.scenes.size()==2&&sceneForCue(l,5001)==10&&sceneForCue(l,5002)==11&&l.presets.at(3).request.blend==TimeBlend::Multiply&&l.time.domains.size()==4);
     const auto& s10=l.scenes.at(10);CCHECK(s10.cues.front().id==1&&s10.cues[1].id==2&&s10.cues[4].essential&&!s10.cues[0].essential&&s10.qtes[0].perfectClose==18);
-    CCHECK(aiverse::test::realNear(s10.marks.at(2).tolerance,Real::fromRatio(3,4))&&s10.participants.at(2).fallback==StagingFallback::Proceed&&s10.syncs[0].waits.size()==3);
+    CCHECK(nemi::test::realNear(s10.marks.at(2).tolerance,Real::fromRatio(3,4))&&s10.participants.at(2).fallback==StagingFallback::Proceed&&s10.syncs[0].waits.size()==3);
     auto rejects=[](const std::string& text,const std::string& expected){
         try{readSceneLibrary(Json::parse(text));}catch(const JsonError& e){if(std::string(e.what()).find(expected)!=std::string::npos)return true;std::cerr<<"got: "<<e.what()<<'\n';return false;}
         std::cerr<<"accepted: "<<text<<'\n';return false;
@@ -2281,14 +2281,14 @@ void invalidData(const std::string& root){
     CCHECK(rejects(R"({"domains":[{"id":1,"parent":2},{"id":2}]})","cinematic.time.domain 1.parent: must be 0 or a declared domain with a smaller id"));
     CCHECK(rejects(R"({"scenes":[{"id":1}]})","cinematic.scenes[0].length: expected integer"));
     // Settings section.
-    auto parse=[](const char* text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
+    auto parse=[](const char* text){return nemi::lib::gameplay::readGameplaySettings(Json::parse(text));};
     auto defaults=parse("{\"schemaVersion\":1}");CCHECK(defaults.value&&cinematicSettingsErrors(*defaults.value).empty());
     auto o=qteOptions(*defaults.value);CCHECK(o.windowScaleMilli==1000&&!o.autoSucceed&&hitStopRequest(*defaults.value).duration==6&&slowMotionRequest(*defaults.value).scale.den==4);
     auto relation=parse("{\"schemaVersion\":1,\"cinematic\":{\"slowMotionNumerator\":5}}");CCHECK(!relation.value&&relation.errors.at(0)=="cinematic.slowMotionNumerator: must not exceed slowMotionDenominator");
     auto unknown=parse("{\"schemaVersion\":1,\"cinematic\":{\"hitStop\":3}}");CCHECK(!unknown.value&&unknown.errors.at(0)=="cinematic.hitStop: unknown field");
     auto range=parse("{\"schemaVersion\":1,\"cinematic\":{\"hitStopTicks\":0}}");CCHECK(!range.value&&range.errors.at(0)=="cinematic.hitStopTicks: integer out of range");
     auto type=parse("{\"schemaVersion\":1,\"cinematic\":{\"qteAutoSucceed\":1}}");CCHECK(!type.value&&type.errors.at(0)=="cinematic.qteAutoSucceed: expected boolean");
-    auto example=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/cinematic-settings.json"));
+    auto example=nemi::lib::gameplay::readGameplaySettings(Json::parseFile(root+"/examples/libraries/mechanics/cinematic-settings.json"));
     CCHECK(example.value&&cinematicSettingsErrors(*example.value).empty());
     auto slow=slowMotionRequest(*example.value,kDomainCinematic);o=qteOptions(*example.value);
     CCHECK(hitStopRequest(*example.value).duration==4&&slow.scale.num==1&&slow.scale.den==3&&slow.duration==120&&slow.domain==kDomainCinematic&&o.accessibleWindowMilli==2000&&o.mashScaleMilli==500);

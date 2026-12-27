@@ -20,12 +20,12 @@ with tempfile.TemporaryDirectory(prefix='rts-toolkit-') as tmp:
 #include "Module.cpp"
 #include "engine/core/Archive.h"
 int main(){
- aiverse::game::NativeState raw;if(!generated_demo::initialize(raw))return 1;
+ nemi::game::NativeState raw;if(!generated_demo::initialize(raw))return 1;
  auto state=generated_demo::load(raw);if(!state||state->credits!=100)return 2;
  state->credits=-1;if(generated_demo::store(raw,*state)||raw.values["credits"]!=100)return 3;
- aiverse::game::NativeState old;old.values={{"schema_version",1},{"gold",77}};
+ nemi::game::NativeState old;old.values={{"schema_version",1},{"gold",77}};
  if(!generated_demo::migrate(old)||generated_demo::load(old)->credits!=77)return 4;
- aiverse::game::NativeState bad;bad.values={{"schema_version",1},{"gold",-1}};auto before=bad.values;
+ nemi::game::NativeState bad;bad.values={{"schema_version",1},{"gold",-1}};auto before=bad.values;
  if(generated_demo::migrate(bad)||bad.values!=before)return 5;
  auto cmd=generated_demo::encode(1,generated_demo::build{2});if(!cmd||!generated_demo::decode_build(*cmd))return 6;
  cmd->args.push_back(1);if(generated_demo::decode_build(*cmd))return 7;
@@ -34,12 +34,12 @@ int main(){
  auto module=create_generated_demo();
  const auto* typed=module->typed();
  if(!typed||!typed->project_||!typed->restore_)return 10;
- aiverse::World world;
+ nemi::World world;
  world.setResource<generated_demo::State>();
- if(world.resourceConst<aiverse::game::NativeStore>())return 11;
+ if(world.resourceConst<nemi::game::NativeStore>())return 11;
  auto projected=typed->project_(world);
  std::string expected,actual;
- aiverse::Archive legacy(&expected),current(&actual);
+ nemi::Archive legacy(&expected),current(&actual);
  legacy(raw.values,raw.arrays);current(projected.values,projected.arrays);
  if(expected!=actual)return 12;
  if(!typed->restore_(world,old)||world.resourceConst<generated_demo::State>()->credits!=77)return 13;
@@ -87,7 +87,7 @@ int main(){
     project=tmp/'game';project.mkdir();(project/'game.json').write_text('{}');(project/'native').mkdir()
     import shutil
     for file in native.iterdir():shutil.copy2(file,project/'native'/file.name)
-    flags=['-DAIVERSE_BUILD_CLIENT=OFF','-DAIVERSE_BUILD_EDITOR=OFF','-DAIVERSE_BUILD_TESTS=OFF','-DAIVERSE_BUILD_TOOLS=OFF','-DAIVERSE_BUILD_HEADLESS=OFF','-DAIVERSE_BUILD_SERVER=OFF']
-    subprocess.run(['cmake','-S',str(ROOT),'-B',str(tmp/'build'),'-DAIVERSE_CONTENT_DIR='+str(project),*flags],check=True,stdout=subprocess.DEVNULL)
-    subprocess.run(['cmake','--build',str(tmp/'build'),'--target','aiverse_native_generated_demo','--parallel','2'],check=True)
+    flags=['-DNEMI_BUILD_CLIENT=OFF','-DNEMI_BUILD_EDITOR=OFF','-DNEMI_BUILD_TESTS=OFF','-DNEMI_BUILD_TOOLS=OFF','-DNEMI_BUILD_HEADLESS=OFF','-DNEMI_BUILD_SERVER=OFF']
+    subprocess.run(['cmake','-S',str(ROOT),'-B',str(tmp/'build'),'-DNEMI_CONTENT_DIR='+str(project),*flags],check=True,stdout=subprocess.DEVNULL)
+    subprocess.run(['cmake','--build',str(tmp/'build'),'--target','nemi_native_generated_demo','--parallel','2'],check=True)
 print('Generator, typed state/commands, references, trace diff, upgrades and external native build: OK')

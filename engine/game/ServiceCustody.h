@@ -5,19 +5,19 @@
 #include "engine/game/Arsenal.h"
 #include "engine/game/DirectControl.h"
 #include "engine/game/ServiceState.h"
-namespace aiverse::game {
+namespace nemi::game {
 // Custody (traffic.services.<id>.custody): who counts as an officer, whether an offender is armed, and the
 // stand-in body a fallen hero leaves for the officers to take away. State: ServiceState.h.
-inline bool custodyOfficer(aiverse::Simulation& s,aiverse::Entity e){
- using namespace aiverse;using namespace game;const TrafficData*t=trafficData(s.world());
+inline bool custodyOfficer(nemi::Simulation& s,nemi::Entity e){
+ using namespace nemi;using namespace game;const TrafficData*t=trafficData(s.world());
  if(t&&trafficStore(s))for(const auto&c:byIndex<TrafficCar>(s.world()))if(c.service>=0&&t->rules.services[size_t(c.service)].answers==kIncidentCrime)
   if(std::find(c.crew.begin(),c.crew.end(),e)!=c.crew.end())return true;
  const auto*u=s.world().tryGet<Unit>(e);if(!u||!t)return false;
  for(const auto&sv:t->rules.services)if(sv.custody&&(sv.crew==u->type||std::find(sv.officers.begin(),sv.officers.end(),u->type)!=sv.officers.end()))return true;
  return false;
 }
-inline bool offenderArmed(aiverse::Simulation&s,aiverse::Entity e){
- using namespace aiverse;using namespace game;auto&m=hostOf(s);auto*u=s.world().tryGet<Unit>(e);if(!u)return false;
+inline bool offenderArmed(nemi::Simulation&s,nemi::Entity e){
+ using namespace nemi;using namespace game;auto&m=hostOf(s);auto*u=s.world().tryGet<Unit>(e);if(!u)return false;
  static const std::vector<std::string> none;const auto&bare=trafficData(s.world())?trafficData(s.world())->rules.incidents.unarmed:none;
  auto unarmed=[&](const std::string&id){return std::find(bare.begin(),bare.end(),id)!=bare.end();};
  if(const auto*a=arsenalRules(s.world()))if(auto*st=arsenalStore(s))for(const auto&hand:st->hands)if(hand.hero==e){
@@ -28,15 +28,15 @@ inline bool offenderArmed(aiverse::Simulation&s,aiverse::Entity e){
  for(const auto&weapon:m.rules().types[u->type].weapons)if(!unarmed(weapon.id))return true;
  return false;
 }
-inline uint8_t victimPilot(aiverse::Simulation&s,aiverse::Entity victim){
+inline uint8_t victimPilot(nemi::Simulation&s,nemi::Entity victim){
  if(directControlRules(s.world()))if(trafficStore(s))for(size_t i=1;i<sideCount<DirectControlPilot>(s.world());++i)if(sideOf<DirectControlPilot>(s.world(), i).hero==victim)return uint8_t(i);return 0;
 }
-inline bool custodyVictim(aiverse::Simulation&s,aiverse::Entity victim){
- bool standIn=false;s.world().each<StandIn>([&](aiverse::Entity,const StandIn&b){standIn=standIn||b.victim==victim;});
+inline bool custodyVictim(nemi::Simulation&s,nemi::Entity victim){
+ bool standIn=false;s.world().each<StandIn>([&](nemi::Entity,const StandIn&b){standIn=standIn||b.victim==victim;});
  return victimPilot(s,victim)>0||standIn;
 }
-inline aiverse::Entity custodyBody(aiverse::Simulation&s,aiverse::Entity victim,uint16_t type,uint8_t owner,aiverse::Vec3 at){
- using namespace aiverse;using namespace game;auto&m=hostOf(s);World&w=s.world();
+inline nemi::Entity custodyBody(nemi::Simulation&s,nemi::Entity victim,uint16_t type,uint8_t owner,nemi::Vec3 at){
+ using namespace nemi;using namespace game;auto&m=hostOf(s);World&w=s.world();
  Entity existing=kNullEntity;w.each<StandIn>([&](Entity e,const StandIn&b){if(b.victim==victim&&!existing.valid())existing=e;});
  if(existing.valid())return existing;
  const uint16_t proxy=trafficData(s.world())?trafficData(s.world())->rules.incidents.patient:UINT16_MAX;auto body=m.spawn(s,proxy!=UINT16_MAX?proxy:type,owner,at);if(!body.valid())return body;
@@ -48,8 +48,8 @@ inline aiverse::Entity custodyBody(aiverse::Simulation&s,aiverse::Entity victim,
  return body;
 }
 // A prisoner whose custody vehicle is destroyed is free again (a hero gets his controls back).
-inline void custodyGuard(aiverse::Simulation&s){
- using namespace aiverse;using namespace game;World&w=s.world();
+inline void custodyGuard(nemi::Simulation&s){
+ using namespace nemi;using namespace game;World&w=s.world();
  std::vector<Entity> freed;
  w.each<InCustody>([&](Entity e,const InCustody&c){const auto*car=w.tryGet<Unit>(c.car);if(!w.alive(c.car)||!car||car->hp <= Real{})freed.push_back(e);});
  for(Entity e:freed){

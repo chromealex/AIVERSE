@@ -1,4 +1,4 @@
-// AIVERSE opt-in virtual texture GPU feedback runtime coordinator.
+// Nemi opt-in virtual texture GPU feedback runtime coordinator.
 // Requests a completed RGBA8 feedback render target through the existing
 // async Device readback contract and forwards decoded tile visibility into
 // the game-independent file-backed prefetch planner. Render-thread only.
@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 class VirtualTextureFeedbackRuntime {
 public:
@@ -173,4 +173,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

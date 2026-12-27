@@ -27,7 +27,7 @@
 // The production backend's optional shader-archive loader only needs this
 // platform file-reader symbol. In a standalone headless test no game bundle
 // or resource pack exists, so compile runtime Metal sources from MSL.
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&, std::string&) { return false; }
 }
 
@@ -45,22 +45,22 @@ uint8_t red(const std::vector<uint8_t>& rgba,int x,int y) {
     if (rgba.size()!=size_t(kWidth)*kHeight*4u) return 0;
     return rgba[(size_t(y)*kWidth+size_t(x))*4u];
 }
-aiverse::gfx::TextureHandle texture(aiverse::gfx::Device& device,
-                                    aiverse::gfx::PixelFormat format) {
-    aiverse::gfx::TextureDesc desc{};
+nemi::gfx::TextureHandle texture(nemi::gfx::Device& device,
+                                    nemi::gfx::PixelFormat format) {
+    nemi::gfx::TextureDesc desc{};
     desc.width=kWidth;desc.height=kHeight;desc.format=format;
     desc.renderTarget=true;
     desc.label="SpectraFX RHI offscreen test";
     return device.createTexture(desc);
 }
-aiverse::fx::SpectraFxGpuSeed seed(float x) {
-    aiverse::fx::SpectraFxGpuSeed s;
+nemi::fx::SpectraFxGpuSeed seed(float x) {
+    nemi::fx::SpectraFxGpuSeed s;
     s.position={x,0,0.5f};s.velocity={0,0,0};
     s.age=0;s.lifetime=10;
     return s;
 }
 struct Retiring {
-    std::unique_ptr<aiverse::fx::SpectraFxGpuEvolution> particles;
+    std::unique_ptr<nemi::fx::SpectraFxGpuEvolution> particles;
     uint64_t lastDrawSerial=0;
 };
 } // namespace
@@ -75,7 +75,7 @@ int main() {
         CAMetalLayer* layer=[CAMetalLayer layer];
         layer.device=metal;
         layer.frame=CGRectMake(0,0,kWidth,kHeight);
-        auto device=aiverse::gfx::createMetalDevice((__bridge void*)layer);
+        auto device=nemi::gfx::createMetalDevice((__bridge void*)layer);
         if (!device || !device->supportsCompute()) {
             std::puts("SKIP [spectrafx-metal-rhi] RHI compute unavailable");
             return 77;
@@ -84,8 +84,8 @@ int main() {
                     device->info().name.c_str());
         // Real RHI transfer budget: accepted staging remains charged until
         // completion; rejection must not mark the device unhealthy.
-        auto transfer=device->createBuffer({aiverse::gfx::BufferType::Storage,
-            aiverse::gfx::Usage::Immutable,16,nullptr,"transient budget test"});
+        auto transfer=device->createBuffer({nemi::gfx::BufferType::Storage,
+            nemi::gfx::Usage::Immutable,16,nullptr,"transient budget test"});
         const uint32_t transferWords[4]={1,2,3,4};
         device->setGpuTransferBudget(16);
         device->beginFrame(kWidth,kHeight);
@@ -102,9 +102,9 @@ int main() {
         check(device->waitForSubmittedGpuWork(),"transfer recovery completion");
         device->destroyBuffer(transfer);
         device->setGpuTransferBudget(0);
-        auto colorA=texture(*device,aiverse::gfx::PixelFormat::RGBA8);
-        auto colorB=texture(*device,aiverse::gfx::PixelFormat::RGBA8);
-        auto depth=texture(*device,aiverse::gfx::PixelFormat::Depth);
+        auto colorA=texture(*device,nemi::gfx::PixelFormat::RGBA8);
+        auto colorB=texture(*device,nemi::gfx::PixelFormat::RGBA8);
+        auto depth=texture(*device,nemi::gfx::PixelFormat::Depth);
         check(colorA.valid() && colorB.valid() && depth.valid(),
               "two render-to-texture color targets and depth");
         if (failures) return 1;
@@ -112,8 +112,8 @@ int main() {
         // Inspector graph-v2 compatibility: real checked storage upload and
         // bounded ranged readback must preserve offsets and owner-thread delivery.
         const uint32_t storageWords[4]={11,22,33,44};
-        auto storage=device->createBuffer({aiverse::gfx::BufferType::Storage,
-            aiverse::gfx::Usage::Dynamic,sizeof(storageWords),nullptr,"graph-v2 RHI test"});
+        auto storage=device->createBuffer({nemi::gfx::BufferType::Storage,
+            nemi::gfx::Usage::Dynamic,sizeof(storageWords),nullptr,"graph-v2 RHI test"});
         check(storage.valid(),"graph-v2 storage allocation");
         check(!device->updateStorageBufferChecked(storage,storageWords,sizeof(storageWords)),
               "checked upload rejects missing frame");
@@ -139,10 +139,10 @@ int main() {
         device->destroyBuffer(storage);
 
         const auto sharedCompute=device->createCompute(
-            {aiverse::fx::kSpectraFxComputeMetal,nullptr,
+            {nemi::fx::kSpectraFxComputeMetal,nullptr,
              "SpectraFX RHI shared GPU evolution"});
         check(sharedCompute.valid(),"production Metal compute pipeline");
-        aiverse::fx::SpectraFxGpuBillboardRenderer renderer;
+        nemi::fx::SpectraFxGpuBillboardRenderer renderer;
         check(renderer.init(*device),"production gfx::Device billboard pipelines");
         if (failures) {
             std::fprintf(stderr,"[spectrafx-metal-rhi] RHI init: %s / %s\n",
@@ -151,28 +151,28 @@ int main() {
         }
 
         check(device->supportsStorageTexture(
-                  aiverse::gfx::PixelFormat::RGBA32F,
-                  aiverse::gfx::TextureDimension::Texture2D),
+                  nemi::gfx::PixelFormat::RGBA32F,
+                  nemi::gfx::TextureDimension::Texture2D),
               "SpectraFX RGBA32F 2D writable storage capability");
-        aiverse::fx::SpectraFxGpuEvolution particles;
+        nemi::fx::SpectraFxGpuEvolution particles;
         check(particles.init(*device,{seed(-0.45f)},false,sharedCompute),
               "production GPU particle buffers and RGBA32F storage");
         if (failures) return 1;
-        aiverse::fx::SpectraFxGpuEnvironment env{};
+        nemi::fx::SpectraFxGpuEnvironment env{};
         env.acceleration={0,0,0};env.damping=1;
 
-        aiverse::fx::SpectraFxView cameraA;
+        nemi::fx::SpectraFxView cameraA;
         cameraA.eye={0,0,2};cameraA.forward={0,0,-1};
         cameraA.projectionYScale=1;cameraA.width=kWidth;cameraA.height=kHeight;
-        aiverse::fx::SpectraFxView cameraB=cameraA;
-        cameraB.viewProj=aiverse::render::mat4::translate({0.9f,0,0});
+        nemi::fx::SpectraFxView cameraB=cameraA;
+        cameraB.viewProj=nemi::render::mat4::translate({0.9f,0,0});
         cameraB.right={0,1,0};cameraB.up={-1,0,0}; // 90-degree camera roll
         check(cameraA.valid() && cameraB.valid(),"two arbitrary camera packets");
 
-        const aiverse::fx::SpectraFxGpuBillboardRenderer::Appearance appearance{
+        const nemi::fx::SpectraFxGpuBillboardRenderer::Appearance appearance{
             {0.9f,0.2f,0.05f},0.2f,false};
-        auto pass=[&](aiverse::gfx::TextureHandle target) {
-            aiverse::gfx::PassDesc d{};
+        auto pass=[&](nemi::gfx::TextureHandle target) {
+            nemi::gfx::PassDesc d{};
             d.colorTarget=target;d.depthTarget=depth;
             d.clearColor[0]=d.clearColor[1]=d.clearColor[2]=0;
             d.clearColor[3]=0;
@@ -212,22 +212,22 @@ int main() {
         // Stage 20H1: native shared analytical solid, actual gaps, depth
         // (front intersection, NOT the proxy plane), and CPU twin parity.
         {
-            using Shape=aiverse::fx::SpectraFxGpuBillboardRenderer::Shape;
-            using namespace aiverse::render;
+            using Shape=nemi::fx::SpectraFxGpuBillboardRenderer::Shape;
+            using namespace nemi::render;
             auto snow=appearance;snow.color={1,1,1};snow.radius=.70f;
             snow.shape=Shape::Snowflake;snow.crystalThicknessRatio=.20f;
             auto hex=snow;hex.shape=Shape::HexCrystal;
             auto plain=snow;plain.shape=Shape::Billboard;
             check(renderer.prepareAppearance(snow),"analytic crystal pipelines admitted at safe point");
             if(failures)return 1;
-            aiverse::fx::SpectraFxGpuEvolution twin;
+            nemi::fx::SpectraFxGpuEvolution twin;
             check(twin.init(*device,{seed(-.45f)},false,{},true),"CPU twin uses same crystal draw path");
             if(failures)return 1;
             device->beginFrame(kWidth,kHeight);
             check(twin.step(.01f,env),"CPU twin position upload");
             device->endFrame();
             const auto centered=mat4::translate({.45f,0,0});
-            const auto capture=[&](const aiverse::fx::SpectraFxGpuEvolution& source,
+            const auto capture=[&](const nemi::fx::SpectraFxGpuEvolution& source,
                                    const auto& a,const mat4& vp,float z){
                 device->beginFrame(kWidth,kHeight);
                 auto desc=pass(colorA);desc.clearDepth=z;
@@ -302,8 +302,8 @@ int main() {
         // Stage 20H2: two nonoverlapping crystals keep their shape and
         // orientation across source-slot remapping and same-frame CPU repacks.
         {
-            using namespace aiverse::fx;
-            using namespace aiverse::render;
+            using namespace nemi::fx;
+            using namespace nemi::render;
             auto moving=appearance;moving.color={1,1,1};moving.radius=.37f;
             moving.shape=SpectraFxGpuBillboardRenderer::Shape::Snowflake;
             moving.crystalThicknessRatio=.12f;moving.crystalVariation=.9f;
@@ -322,7 +322,7 @@ int main() {
             check(sort.init(*device,2),"native alpha remapping for crystal identity");
             if(failures)return 1;
             const auto vp=mat4::identity();
-            const auto drawPass=[&](aiverse::gfx::TextureHandle target,const SpectraFxGpuEvolution& source,
+            const auto drawPass=[&](nemi::gfx::TextureHandle target,const SpectraFxGpuEvolution& source,
                                     const SpectraFxGpuAlphaSort* order=nullptr){
                 device->beginPass(pass(target));
                 device->setViewport({0,0,kWidth,kHeight});
@@ -330,7 +330,7 @@ int main() {
                       "animated crystal draws with published birth identity");
                 device->endPass();
             };
-            const auto read=[&](aiverse::gfx::TextureHandle target){
+            const auto read=[&](nemi::gfx::TextureHandle target){
                 std::vector<uint8_t> pixels;
                 check(device->readColorRGBA8(target,pixels)&&pixels.size()==size_t(kWidth*kHeight*4),
                       "animated crystal native capture");
@@ -421,9 +421,9 @@ int main() {
                 ?int(value):fallback;
         };
         const int kChurnFrames=envInt(
-            "AIVERSE_SPECTRAFX_RHI_STRESS_FRAMES",24,24,2048);
+            "NEMI_SPECTRAFX_RHI_STRESS_FRAMES",24,24,2048);
         const int kChurnCapacity=envInt(
-            "AIVERSE_SPECTRAFX_RHI_STRESS_CAPACITY",1,1,4096);
+            "NEMI_SPECTRAFX_RHI_STRESS_CAPACITY",1,1,4096);
         uint64_t maxOutstandingBytes=0;
         // These measurements are a diagnostic whole-frame GPU timeline,
         // NOT a SpectraFX-exclusive shader dispatch benchmark. Backend
@@ -458,8 +458,8 @@ int main() {
             if(device->timeGpuFrame(kGpuTimingTagBase+uint64_t(i)))
                 ++timedFrames;
             retire();
-            auto next=std::make_unique<aiverse::fx::SpectraFxGpuEvolution>();
-            std::vector<aiverse::fx::SpectraFxGpuSeed> seeds;
+            auto next=std::make_unique<nemi::fx::SpectraFxGpuEvolution>();
+            std::vector<nemi::fx::SpectraFxGpuSeed> seeds;
             seeds.reserve(size_t(kChurnCapacity));
             for(int j=0;j<kChurnCapacity;++j) {
                 auto instance=seed((i%2==0)?-0.45f:0.45f);
@@ -528,8 +528,8 @@ int main() {
         // directions in ONE Metal frame. This is a test-only diagnostic
         // shader: it visualizes the first GPU-sorted source index in RGBA8,
         // without CPU mapping or reading particle positions.
-        aiverse::fx::SpectraFxGpuAlphaSort viewSort;
-        aiverse::fx::SpectraFxGpuEvolution alphaParticles;
+        nemi::fx::SpectraFxGpuAlphaSort viewSort;
+        nemi::fx::SpectraFxGpuEvolution alphaParticles;
         auto first=seed(0),second=seed(0);
         first.position={0,0,0.5f};second.position={0,0,-0.5f};
         check(alphaParticles.init(*device,{first,second},false,sharedCompute),
@@ -556,18 +556,18 @@ fragment half4 fs_main(VOut i [[stage_in]],
             "SpectraFX alpha-sort index map diagnostic"});
         const float fullscreenTriangle[]={-1,-1,3,-1,-1,3};
         const auto fullscreenVB=device->createBuffer({
-            aiverse::gfx::BufferType::Vertex,
-            aiverse::gfx::Usage::Immutable,sizeof(fullscreenTriangle),
+            nemi::gfx::BufferType::Vertex,
+            nemi::gfx::Usage::Immutable,sizeof(fullscreenTriangle),
             fullscreenTriangle,"SpectraFX sorted-index probe quad"});
-        aiverse::gfx::PipelineDesc indexDesc{};
+        nemi::gfx::PipelineDesc indexDesc{};
         indexDesc.shader=indexShader;
-        indexDesc.attrs[0]={0,aiverse::gfx::VertexFormat::Float2,0};
+        indexDesc.attrs[0]={0,nemi::gfx::VertexFormat::Float2,0};
         indexDesc.attrCount=1;
         indexDesc.stride=sizeof(float)*2;
         indexDesc.depthTest=false;
         indexDesc.depthWrite=false;
-        indexDesc.cull=aiverse::gfx::CullMode::None;
-        indexDesc.indexType=aiverse::gfx::IndexType::None;
+        indexDesc.cull=nemi::gfx::CullMode::None;
+        indexDesc.indexType=nemi::gfx::IndexType::None;
         indexDesc.label="SpectraFX sorted index visual probe";
         const auto indexPipeline=device->createPipeline(indexDesc);
         check(indexShader.valid() && fullscreenVB.valid() &&
@@ -577,8 +577,8 @@ fragment half4 fs_main(VOut i [[stage_in]],
             device->beginFrame(kWidth,kHeight);
             check(alphaParticles.step(0.0f,env),
                   "GPU position texture initialized before sorting");
-            const auto probeSort=[&](aiverse::gfx::TextureHandle target,
-                                     aiverse::render::float3 forward) {
+            const auto probeSort=[&](nemi::gfx::TextureHandle target,
+                                     nemi::render::float3 forward) {
                 check(viewSort.prepare(alphaParticles,{0,0,0},forward),
                       "per-camera GPU bitonic sort encoding");
                 check(viewSort.preparedFor(alphaParticles),
@@ -614,11 +614,11 @@ fragment half4 fs_main(VOut i [[stage_in]],
         // Stage 100: exercise the real asynchronous Metal impact callback,
         // including an invalidated scene epoch and recycled particle handles.
         // Callback data stays presentation-only; neither path writes ECS.
-        aiverse::fx::SpectraFxGpuParticleSlots impactSlots;
+        nemi::fx::SpectraFxGpuParticleSlots impactSlots;
         check(impactSlots.init(*device,1,true,sharedCompute),
               "GPU impact slots allocated with real RHI");
-        aiverse::fx::SpectraFxGpuImpactFeedback feedback;
-        aiverse::fx::SpectraFxGpuEnvironment collision{};
+        nemi::fx::SpectraFxGpuImpactFeedback feedback;
+        nemi::fx::SpectraFxGpuEnvironment collision{};
         collision.acceleration={0,0,0};
         collision.damping=1;
         collision.collideGround=true;
@@ -626,7 +626,7 @@ fragment half4 fs_main(VOut i [[stage_in]],
         collision.groundHeight=0;
         collision.restitution=0;
         collision.tangentRetention=1;
-        aiverse::fx::SpectraFxGpuSeed falling;
+        nemi::fx::SpectraFxGpuSeed falling;
         falling.position={0,0.05f,0.5f};
         falling.velocity={0,-4,0};
         falling.age=0;falling.lifetime=5;
@@ -650,7 +650,7 @@ fragment half4 fs_main(VOut i [[stage_in]],
             }
             int delivered=0;
             feedback.drain(impactSlots,
-                           [&](const aiverse::fx::SpectraFxGpuImpact&) {
+                           [&](const nemi::fx::SpectraFxGpuImpact&) {
                                ++delivered;
                            });
             check(feedback.pending()==0 && delivered==0,
@@ -686,7 +686,7 @@ fragment half4 fs_main(VOut i [[stage_in]],
                   "new entity generation cannot alias queued GPU feedback");
             const auto discardedBefore=feedback.stats().discarded;
             feedback.drain(impactSlots,
-                           [&](const aiverse::fx::SpectraFxGpuImpact&) {
+                           [&](const nemi::fx::SpectraFxGpuImpact&) {
                                ++delivered;
                            });
             check(delivered==0 && feedback.pending()==0 &&
@@ -711,14 +711,14 @@ fragment half4 fs_main(VOut i [[stage_in]],
         // ranges at the next step, never over slots it did not write, and the
         // GPU state matches per-slot results (read back from the real buffer).
         {
-            aiverse::fx::SpectraFxGpuParticleSlots batch;
+            nemi::fx::SpectraFxGpuParticleSlots batch;
             check(batch.init(*device,64,false,sharedCompute),"batched slots allocated");
-            aiverse::fx::SpectraFxGpuEnvironment still{};
+            nemi::fx::SpectraFxGpuEnvironment still{};
             still.acceleration={0,0,0};still.damping=1;
-            std::vector<aiverse::fx::SpectraFxGpuParticleHandle> handles;
+            std::vector<nemi::fx::SpectraFxGpuParticleHandle> handles;
             device->beginFrame(kWidth,kHeight);
             for(int i=0;i<32;++i) {
-                aiverse::fx::SpectraFxGpuSeed seed;
+                nemi::fx::SpectraFxGpuSeed seed;
                 seed.position={float(i),1.f,0.f};seed.velocity={0,0,0};
                 seed.age=0;seed.lifetime=10;
                 handles.push_back(batch.emit(seed));
@@ -735,7 +735,7 @@ fragment half4 fs_main(VOut i [[stage_in]],
             device->beginFrame(kWidth,kHeight);
             for(int i=0;i<32;i+=2) batch.kill(handles[size_t(i)]);
             for(int i=0;i<16;++i) {
-                aiverse::fx::SpectraFxGpuSeed seed;
+                nemi::fx::SpectraFxGpuSeed seed;
                 seed.position={100.f+float(i),2.f,0.f};seed.velocity={0,0,0};
                 seed.age=0;seed.lifetime=10;
                 check(batch.emit(seed).valid(),"re-emit into a freed slot");
@@ -744,17 +744,17 @@ fragment half4 fs_main(VOut i [[stage_in]],
             auto bytes=std::make_shared<std::vector<uint8_t>>();
             auto done=std::make_shared<bool>(false);
             check(device->readBufferRangeAsync(batch.evolution().positionBuffer(),0,
-                      32*sizeof(aiverse::render::float4),
+                      32*sizeof(nemi::render::float4),
                       [bytes,done](auto data){*bytes=std::move(data);*done=true;}),
                   "batched position readback queued");
             device->endFrame();
             check(device->waitIdle(),"batched readback idle barrier");
             device->beginFrame(kWidth,kHeight);
             device->endFrame();
-            bool agesOk=*done && bytes->size()==32*sizeof(aiverse::render::float4);
+            bool agesOk=*done && bytes->size()==32*sizeof(nemi::render::float4);
             int reemitted=0;
             if(agesOk) {
-                const auto* p=reinterpret_cast<const aiverse::render::float4*>(bytes->data());
+                const auto* p=reinterpret_cast<const nemi::render::float4*>(bytes->data());
                 for(int i=0;i<32;++i) {
                     const bool odd=i%2==1;
                     if(odd) agesOk=agesOk && std::fabs(p[i].x-float(i))<1e-4f &&

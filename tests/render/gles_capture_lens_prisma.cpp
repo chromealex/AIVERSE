@@ -18,8 +18,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace {
 void require(bool ok,const char* why,const gfx::Device* d=nullptr) {
     if(!ok)throw std::runtime_error(std::string(why)+(d?": "+d->lastError():""));
@@ -82,7 +82,7 @@ void visible(const Image& a) {
     require(n>100,"nonuniform scene");
 }
 Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& water,bool atlas=false) {
-    setenv("AIVERSE_NEREID_RIPPLE_ATLAS",atlas?"1":"0",1);
+    setenv("NEMI_NEREID_RIPPLE_ATLAS",atlas?"1":"0",1);
     Renderer3D r;Prisma post;CameraRenderTargetPool targets;CameraModelSnapshot snapshot;
     require(r.init(d),"production renderer init",&d);
     r.setShadowQuality(ShadowQuality::Low);r.setMaterialQuality(MaterialQuality::Low);
@@ -203,12 +203,12 @@ Result run(gfx::Device& d,bool native,bool hdr,const Mesh& ground,const Mesh& wa
 }
 int main(){
     // Freeze candidate selection independently of external environment.
-    setenv("AIVERSE_NEREID_CAPTURE_OPT","1",1);setenv("AIVERSE_NEREID_WAVE_LOD","0",1);
-    setenv("AIVERSE_NEREID_OPTICS_LOD","0",1);unsetenv("AIVERSE_NEREID_DIAGNOSTIC");
-    unsetenv("AIVERSE_SHADOW_TAPS");
-    setenv("AIVERSE_NEREID_RIPPLE_GPU_SELECTION","0",1);
-    setenv("AIVERSE_NEREID_RIPPLE_GPU_CULL","0",1);
-    setenv("AIVERSE_PRISMA_DOF","1",1);
+    setenv("NEMI_NEREID_CAPTURE_OPT","1",1);setenv("NEMI_NEREID_WAVE_LOD","0",1);
+    setenv("NEMI_NEREID_OPTICS_LOD","0",1);unsetenv("NEMI_NEREID_DIAGNOSTIC");
+    unsetenv("NEMI_SHADOW_TAPS");
+    setenv("NEMI_NEREID_RIPPLE_GPU_SELECTION","0",1);
+    setenv("NEMI_NEREID_RIPPLE_GPU_CULL","0",1);
+    setenv("NEMI_PRISMA_DOF","1",1);
     Context context;if(!context.init()){std::fprintf(stderr,"FAIL EGL ES3 context unavailable\n");return 2;}
     try{
         GLint version=0;glGetIntegerv(GL_MAJOR_VERSION,&version);require(version>=3,"expected GLES3");

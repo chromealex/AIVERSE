@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 namespace {
 void check(bool valid, const char* message) {
     if (!valid) throw std::runtime_error(message);
@@ -118,8 +118,8 @@ void partialLegacyCube() {
 } // namespace
 int main() {
     {
-        using namespace aiverse::render;
-        using namespace aiverse::render::bc_encode;
+        using namespace nemi::render;
+        using namespace nemi::render::bc_encode;
         std::vector<uint8_t> pixels(8*8*4);
         for(size_t i=0;i<pixels.size();i+=4){pixels[i]=128;pixels[i+1]=64;pixels[i+2]=255;pixels[i+3]=255;}
         for(auto format:{Format::BC1,Format::BC3,Format::BC4,Format::BC5}){

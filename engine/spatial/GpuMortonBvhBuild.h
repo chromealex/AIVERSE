@@ -5,7 +5,7 @@
 #include "GpuWideBvhQuery.h"
 #include "GpuRadixSort.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 namespace gpu_morton_detail {
 enum class Pass : uint32_t { Keys,Merge,Scatter,Leaves,Roots,Count };
 inline constexpr char kMath[]=R"S(
@@ -124,7 +124,7 @@ struct WideNode { Bounds bounds; uvec4 info; };
 )S";
 inline std::string source(Pass pass,bool metal){
     const auto n=uint32_t(pass);
-    std::string s=metal?AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+    std::string s=metal?NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4
@@ -269,4 +269,4 @@ public:
         owner_=nullptr;
     }
 };
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

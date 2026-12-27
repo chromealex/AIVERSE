@@ -5,7 +5,7 @@
 #include "../roads/RoadNet.h"
 #include "engine/mechanics/Traffic.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Curved pieces per drivable edge, junctions per node (arms on the four sides by direction), the cell maps, and the
 // sidewalk mask (cells of sidewalks / shoulders) for the pedestrians. `decks` (the map's bridges and tunnels, centre
@@ -17,4 +17,4 @@ lib::mechanics::TrafficNet buildTrafficNetFromRoads(int w, int h, const roads::R
                                                 std::vector<uint8_t>& sidewalk,
                                                 const std::vector<std::vector<Vec2>>& decks = {});
 
-} // namespace aiverse::game
+} // namespace nemi::game

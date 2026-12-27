@@ -18,7 +18,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 
@@ -522,4 +522,4 @@ std::string sizeReport(const WriteStats& st, size_t top) {
     return o.str();
 }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

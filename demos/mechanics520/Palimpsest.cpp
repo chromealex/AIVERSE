@@ -1,6 +1,6 @@
 #include "Lab.h"
-#include <aiverselib/mechanics/PhysicalCommon.h>
-#include <aiverselib/mechanics/portals-rewind/Palimpsest.h>
+#include <nemilib/mechanics/PhysicalCommon.h>
+#include <nemilib/mechanics/portals-rewind/Palimpsest.h>
 #include <cmath>
 
 namespace lab {

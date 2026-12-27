@@ -14,7 +14,7 @@
 #include <string_view>
 #include <system_error>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 namespace archive_manifest_detail {
 inline bool unsignedValue(const Json& j, uint64_t& out) {
     if (!j.isNumber()) return false;
@@ -268,4 +268,4 @@ inline bool loadVirtualTextureArchiveManifest(
         return false;
     }
 }
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

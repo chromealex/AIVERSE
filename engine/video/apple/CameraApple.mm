@@ -14,14 +14,14 @@
 #include <algorithm>
 #include <cstdlib>
 
-@interface AiverseReelCameraDelegate : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
-@property(nonatomic, assign) aiverse::video::CameraFrameSink* sink;
+@interface NemiReelCameraDelegate : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
+@property(nonatomic, assign) nemi::video::CameraFrameSink* sink;
 @end
 
-@implementation AiverseReelCameraDelegate
+@implementation NemiReelCameraDelegate
 - (void)captureOutput:(AVCaptureOutput*)output didOutputSampleBuffer:(CMSampleBufferRef)buffer fromConnection:(AVCaptureConnection*)connection {
     (void)output; (void)connection;
-    using namespace aiverse::video;
+    using namespace nemi::video;
     CameraFrameSink* sink = self.sink;
     CVImageBufferRef pb = CMSampleBufferGetImageBuffer(buffer);
     if (!sink || !pb) return;
@@ -42,7 +42,7 @@
 }
 @end
 
-namespace aiverse::video {
+namespace nemi::video {
 namespace {
 
 NSArray<AVCaptureDevice*>* videoDevices() {
@@ -131,7 +131,7 @@ public:
         AVCaptureVideoDataOutput* output = [[AVCaptureVideoDataOutput alloc] init];
         output.alwaysDiscardsLateVideoFrames = YES;
         output.videoSettings = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)};
-        delegate_ = [[AiverseReelCameraDelegate alloc] init];
+        delegate_ = [[NemiReelCameraDelegate alloc] init];
         delegate_.sink = &sink;
         queue_ = dispatch_queue_create("aiverse.reel.camera", DISPATCH_QUEUE_SERIAL);
         [output setSampleBufferDelegate:delegate_ queue:queue_];
@@ -152,7 +152,7 @@ public:
 
 private:
     AVCaptureSession* session_ = nil;
-    AiverseReelCameraDelegate* delegate_ = nil;
+    NemiReelCameraDelegate* delegate_ = nil;
     dispatch_queue_t queue_ = nil;
     int w_ = 0, h_ = 0, fps_ = 0;
 };
@@ -196,4 +196,4 @@ std::unique_ptr<CameraStream> appleCameraOpen(std::string_view localId, const Ca
     }
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

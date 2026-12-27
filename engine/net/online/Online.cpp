@@ -11,7 +11,7 @@
 #include "engine/meta/Encoding.h"
 #include "engine/net/Crypto.h"
 
-namespace aiverse::online {
+namespace nemi::online {
 
 namespace {
 
@@ -597,4 +597,4 @@ meta::RemoteBackend::Transport OnlineClient::metaTransport() {
     };
 }
 
-} // namespace aiverse::online
+} // namespace nemi::online

@@ -13,7 +13,7 @@
 #include "engine/core/Fixed.h"
 #include "engine/core/FixedMath.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 enum FormationShape : int { kFormationLine = 0, kFormationBox = 1, kFormationWedge = 2, kFormationLoose = 3 };
 
@@ -64,4 +64,4 @@ inline Vec3 formationSlot3D(Vec3 leader, Real yawTurns, Real pitchTurns, Vec3 of
     return leader + Vec3{p.x * cy + p.z * sy, p.y, p.z * cy - p.x * sy};
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

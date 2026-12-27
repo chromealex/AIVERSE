@@ -22,7 +22,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "No behaviour change: the attribute only silences clang -Wunneeded-internal-declaration when AIVERSE_GAME_NO_USER_SCRIPTS discards the registration branch.",
+      "note": "No behaviour change: the attribute only silences clang -Wunneeded-internal-declaration when NEMI_GAME_NO_USER_SCRIPTS discards the registration branch.",
       "evidence": [
         "docs/agent-handoffs/gamecore-no-user-scripts-unneeded-initial.md"
       ]

@@ -3,18 +3,18 @@
   "id": "ai-emergent-story",
   "owner": "shared behavior / narrative and quest owner adapters",
   "changed_paths": [
-    "libraries/include/aiverselib/BehaviorEmergentStory.h",
-    "libraries/include/aiverselib/BehaviorEmergentStoryEcs.h",
-    "libraries/include/aiverselib/BehaviorStoryOwners.h",
-    "libraries/include/aiverselib/BehaviorAdmission.h",
-    "libraries/include/aiverselib/BehaviorBudgetEcs.h",
-    "libraries/include/aiverselib/BehaviorData.h",
-    "libraries/include/aiverselib/BehaviorDiagnostics.h",
+    "libraries/include/nemilib/BehaviorEmergentStory.h",
+    "libraries/include/nemilib/BehaviorEmergentStoryEcs.h",
+    "libraries/include/nemilib/BehaviorStoryOwners.h",
+    "libraries/include/nemilib/BehaviorAdmission.h",
+    "libraries/include/nemilib/BehaviorBudgetEcs.h",
+    "libraries/include/nemilib/BehaviorData.h",
+    "libraries/include/nemilib/BehaviorDiagnostics.h",
     "docs/schemas/ai-authoring.schema.json",
     "apps/studio-web/src/graphs/aiRuntimeSettings.ts",
     "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
     "libraries/catalog.json",
-    "skills/ai/aiverse-behavior/SKILL.md",
+    "skills/ai/nemi-behavior/SKILL.md",
     "docs/genre-mechanics-roadmap.md",
     "docs/features/ai-emergent-story.json",
     "docs/agent-handoffs/ai-emergent-story-stage1-20261205.md"
@@ -123,8 +123,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-behavior",
-      "aiverse-narrative-graphs"
+      "nemi-behavior",
+      "nemi-narrative-graphs"
     ],
     "mcp_tools": [
       "ai_graph_validate",

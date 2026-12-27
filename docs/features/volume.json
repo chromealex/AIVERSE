@@ -129,7 +129,7 @@
     "engine/pack/VolumeFormat.h",
     "engine/pack/VolumeWriter.cpp",
     "engine/pack/VolumeWriter.h",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/volume_test.cpp",
     "tools/mcp/audit_registry.py"
   ],
@@ -168,7 +168,7 @@
       "note": "Modeling authoring workflow and catalog.",
       "status": "pass",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md",
+        "skills/visuals/nemi-modeling/SKILL.md",
         "docs/evidence/medical-viewer-mac.log.txt"
       ]
     },
@@ -330,7 +330,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "studio_methods": [
       "studio.op"

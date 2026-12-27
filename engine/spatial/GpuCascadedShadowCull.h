@@ -2,7 +2,7 @@
 #include "CascadedShadowCulling.h"
 #include "GpuComputeKernel.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of CascadedShadowCull::casterMask (SPATIUM stage 45): one thread
 // per caster box tests every cascade with the same far-extent test and 2D
@@ -106,4 +106,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

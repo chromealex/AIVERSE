@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct EarthworksNavConfig {
     int32_t width=0,depth=0; // walkable columns
@@ -175,4 +175,4 @@ inline bool refreshEarthworksNav(nav::Mesh& mesh,
     return mesh.refresh(source,error);
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

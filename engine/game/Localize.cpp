@@ -1,6 +1,6 @@
 #include "Localize.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 static void localize(std::string& name, const std::string& key, const i18n::Localization& loc) {
     if (name.size() > 1 && name[0] == '@') name = loc.text(name);
@@ -24,4 +24,4 @@ std::string localizedPlayerName(const i18n::Localization& loc, const std::string
     return loc.trOr(key, dataName);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

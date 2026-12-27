@@ -5,7 +5,7 @@
 #include "engine/render/Animation.h"
 #include "engine/render/Renderer3D.h"
 
-namespace aiverse::ui {
+namespace nemi::ui {
 class UiLayer;
 
 // One 3D image in RmlUi. Render before the main scene pass, then use
@@ -37,4 +37,4 @@ private:
     render::Renderer3D renderer_;
     gfx::TextureHandle color_, depth_;
 };
-} // namespace aiverse::ui
+} // namespace nemi::ui

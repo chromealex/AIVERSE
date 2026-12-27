@@ -2,8 +2,8 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::physics;
+using namespace nemi;
+using namespace nemi::physics;
 void check(bool value,const char* why){if(!value)throw std::runtime_error(why);}
 int main(){
     World w;PersistentEcsRegistry registry;

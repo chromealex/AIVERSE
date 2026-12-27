@@ -8,7 +8,7 @@
 #include <memory>
 #include <set>
 
-namespace aiverse::world {
+namespace nemi::world {
 class LocomotionMap {
     World water_;
     std::set<uint32_t> ledges_;
@@ -18,4 +18,4 @@ public:
     void sample(lib::mechanics::LocomotionEnvironment& env, const SpatialWorld& collision,
                 const lib::mechanics::LocomotionModeConfig& config, Vec3 feet, Real radius) const;
 };
-} // namespace aiverse::world
+} // namespace nemi::world

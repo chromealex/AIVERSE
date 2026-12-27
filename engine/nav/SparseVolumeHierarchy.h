@@ -62,7 +62,7 @@
 #include "SparseNavVolume.h"
 #include "VolumeNavigation.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 inline constexpr uint32_t kSparseInf = 0xffffffffu;
 inline constexpr uint32_t kSparseNoAnchor = 0xffffffffu;
@@ -667,4 +667,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

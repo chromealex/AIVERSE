@@ -5,7 +5,7 @@
 #include "VirtualShadowLocalSampling.h"
 #include <string>
 
-namespace aiverse::render::local_vsm_sampling_shader {
+namespace nemi::render::local_vsm_sampling_shader {
 inline constexpr char glslStruct[]=R"(
 struct LocalVsmFace { vec4 right,up,forward,params; };
 struct LocalVsmSampleU {
@@ -149,4 +149,4 @@ constexpr sampler localVsmNearest(coord::normalized,address::clamp_to_edge,filte
 #undef ivec4
 )";
 }
-} // namespace aiverse::render::local_vsm_sampling_shader
+} // namespace nemi::render::local_vsm_sampling_shader

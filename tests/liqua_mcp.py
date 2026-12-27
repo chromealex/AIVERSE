@@ -1,4 +1,4 @@
-"""liqua_* operations through the standalone MCP server (aiversemcp) on a copied game: presets, add a volume to
+"""liqua_* operations through the standalone MCP server (nemimcp) on a copied game: presets, add a volume to
 the open map, list/get read-back, validation errors that change nothing, headless preview (deterministic hash),
 undo/redo, save and reload from disk, delete.
 Usage: liqua_mcp.py MCP ENGINE"""
@@ -45,7 +45,7 @@ VESSEL = {"id": "vessel", "box": {"lo": [0, 0, 0], "hi": [0.8, 0.6, 0.4]},
           "fills": [{"lo": [0, 0, 0], "hi": [0.3, 0.3, 0.4]}],
           "emitters": [{"position": [0.7, 0.45, 0.2], "velocity": [-1, 0, 0], "radius": 0.05, "material": 1, "temperature": 1150}]}
 
-templates = os.environ.get("AIVERSE_TEMPLATES_DIR") or str(Path.home() / ".aiverse/packages/templates")
+templates = os.environ.get("NEMI_TEMPLATES_DIR") or str(Path.home() / ".nemi/packages/templates")
 if not (Path(templates) / "skirmish").is_dir():
     print("SKIP no skirmish template")
     sys.exit(77)

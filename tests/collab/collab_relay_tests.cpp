@@ -9,10 +9,10 @@
 #include "engine/collab/Relay.h"
 #include "tests/TestCheck.h"
 
-using namespace aiverse;
-using namespace aiverse::collab;
+using namespace nemi;
+using namespace nemi::collab;
 
-#define CHECK AIVERSE_TEST_CHECK
+#define CHECK NEMI_TEST_CHECK
 
 namespace {
 const char* kScene = R"({"name":"Map","entities":[{"id":"e1","x":1},{"id":"e2","x":2}]})";

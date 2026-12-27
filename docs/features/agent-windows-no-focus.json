@@ -25,7 +25,7 @@
     "engine/platform/macos/PlatformMac.mm",
     "engine/platform/windows/PlatformWin32.cpp",
     "run-tests.sh",
-    "skills/verification/aiverse-visual-qa/SKILL.md",
+    "skills/verification/nemi-visual-qa/SKILL.md",
     "tests/tests_editor.cpp",
     "tools/flags/runtime_flags.json",
     "tools/importers/unity_ui/test_import.py",
@@ -43,7 +43,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "WindowPresence.h parses AIVERSE_NO_FOCUS / AIVERSE_BACKGROUND / --no-focus; the macOS, Windows and Linux platform layers and the macOS, Windows and Linux Studio shells show their window without activation in no-focus mode.",
+      "note": "WindowPresence.h parses NEMI_NO_FOCUS / NEMI_BACKGROUND / --no-focus; the macOS, Windows and Linux platform layers and the macOS, Windows and Linux Studio shells show their window without activation in no-focus mode.",
       "evidence": [
         "engine/platform/WindowPresence.h",
         "engine/platform/macos/PlatformMac.mm",
@@ -56,14 +56,14 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "One shared header owns the parsing; the existing macOS AIVERSE_BACKGROUND mode is folded into it, no second focus policy per app. Platform code only chooses OS calls.",
+      "note": "One shared header owns the parsing; the existing macOS NEMI_BACKGROUND mode is folded into it, no second focus policy per app. Platform code only chooses OS calls.",
       "evidence": [
         "engine/platform/WindowPresence.h"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverse::platform::WindowPresence, windowPresenceFromEnv, windowTakesFocus, windowPresenceArgument.",
+      "note": "nemi::platform::WindowPresence, windowPresenceFromEnv, windowTakesFocus, windowPresenceArgument.",
       "evidence": [
         "engine/platform/WindowPresence.h"
       ]
@@ -72,12 +72,12 @@
       "status": "pass",
       "note": "The visual QA skill tells agents to run windows without focus and lists where it is already on by default.",
       "evidence": [
-        "skills/verification/aiverse-visual-qa/SKILL.md"
+        "skills/verification/nemi-visual-qa/SKILL.md"
       ]
     },
     "mcp": {
       "status": "not_applicable",
-      "note": "No new MCP tool or operation. aiversemcp only starts the editor with AIVERSE_NO_FOCUS=1 (opt out: --focus or an explicit AIVERSE_NO_FOCUS) in tools/mcp/main.cpp.",
+      "note": "No new MCP tool or operation. nemimcp only starts the editor with NEMI_NO_FOCUS=1 (opt out: --focus or an explicit NEMI_NO_FOCUS) in tools/mcp/main.cpp.",
       "evidence": []
     },
     "studio": {
@@ -168,7 +168,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-visual-qa"
+      "nemi-visual-qa"
     ],
     "mcp_tools": [],
     "studio_panels": [],

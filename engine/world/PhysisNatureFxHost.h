@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 class PhysisNatureFxHost {
 public:
@@ -163,4 +163,4 @@ private:
     std::map<std::uint64_t, fx::FxHandle> tornadoHandles_[kTornadoFxLayers];
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

@@ -44,7 +44,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "No new API: the bound lives in the shared sun shadow filter (AIVERSE_GLSL_SHADOW / AIVERSE_MSL_SHADOW) used by Renderer3D's lit and model shaders.",
+      "note": "No new API: the bound lives in the shared sun shadow filter (NEMI_GLSL_SHADOW / NEMI_MSL_SHADOW) used by Renderer3D's lit and model shaders.",
       "evidence": [
         "engine/render/Shaders.h"
       ]
@@ -95,7 +95,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new dependencies; the test links the vendored aiverse_glslang already used by light_shaders_glsl.",
+      "note": "No new dependencies; the test links the vendored nemi_glslang already used by light_shaders_glsl.",
       "evidence": [
         "CMakeLists.txt"
       ]

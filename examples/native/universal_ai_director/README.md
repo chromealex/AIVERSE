@@ -19,6 +19,6 @@ adapter remains for projects with the DiplomacyState owner; GameCore's
 alliance command cannot represent trade, peace or open-border treaties.
 
 Open this project in native Studio with its C++ module built or configure
-AIVERSE_CONTENT_DIR to this project for the native client/headless build.
+NEMI_CONTENT_DIR to this project for the native client/headless build.
 Source only: compilation, playable scene, UI and deterministic save/replay
 acceptance have NOT RUN.

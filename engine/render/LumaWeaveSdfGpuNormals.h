@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveSdfGpuTrace.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline std::string sdfGpuNormalSource(bool metal){
  auto s=sdfGpuTraceSource(metal);
  s+=metal?R"S(

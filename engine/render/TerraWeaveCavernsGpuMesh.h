@@ -27,7 +27,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 struct alignas(16) GpuCaveParams {
     std::array<uint32_t, 4> info{};    // count (points / samples / cubes), cellCm, tunnelRadiusCm, chamberRadiusCm
@@ -515,4 +515,4 @@ public:
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
 };
 
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

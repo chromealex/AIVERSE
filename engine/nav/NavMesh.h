@@ -24,7 +24,7 @@
 #include "engine/nav/BestFirstSearch.h"
 #include "engine/spatial/IntegerCellRange.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct Span {
     Real y;               // surface height
@@ -187,9 +187,9 @@ public:
         x0 = std::max(0, x0); z0 = std::max(0, z0); x1 = std::min(cfg_.width - 1, x1); z1 = std::min(cfg_.depth - 1, z1);
         if (x0 > x1 || z0 > z1) return;
         std::array<int64_t,2> lo{},hi{};
-        if(!aiverse::spatial::boundedCellRange(std::array<int64_t,2>{x0,z0},
+        if(!nemi::spatial::boundedCellRange(std::array<int64_t,2>{x0,z0},
                 std::array<int64_t,2>{x1,z1},cfg_.tile,tiles_.size(),lo,hi))return;
-        aiverse::spatial::visitCellRange(lo,hi,[&](const auto& cell){
+        nemi::spatial::visitCellRange(lo,hi,[&](const auto& cell){
             tiles_[size_t(cell[1])*size_t(tw_)+size_t(cell[0])].dirty=true;
         });
         anyDirty_ = true;
@@ -288,8 +288,8 @@ public:
     std::optional<uint32_t> locate(Vec3 p, Real yTolerance = Real::fromInt(1)) const {
         if (!built_ || anyDirty_ || base_.empty()) return {};
         int32_t cx=0,cz=0;
-        if(!aiverse::spatial::boundedOriginCell(q16(p.x),q16(cfg_.originX),q16(cfg_.cell),cfg_.width,cx)||
-           !aiverse::spatial::boundedOriginCell(q16(p.z),q16(cfg_.originZ),q16(cfg_.cell),cfg_.depth,cz))return {};
+        if(!nemi::spatial::boundedOriginCell(q16(p.x),q16(cfg_.originX),q16(cfg_.cell),cfg_.width,cx)||
+           !nemi::spatial::boundedOriginCell(q16(p.z),q16(cfg_.originZ),q16(cfg_.cell),cfg_.depth,cz))return {};
         const uint32_t ti = tileIndex(cx,cz);
         const Tile& t = tiles_[ti];
         const uint32_t col = uint32_t((int32_t(cz) - t.z0) * t.w + (int32_t(cx) - t.x0));
@@ -531,8 +531,8 @@ public:
         const Tile& t = tiles_[ti];
         const Rect& r = t.rects[local];
         int32_t cx = 0, cz = 0;
-        if (!aiverse::spatial::boundedOriginCell(q16(p.x), q16(cfg_.originX), q16(cfg_.cell), cfg_.width, cx) ||
-            !aiverse::spatial::boundedOriginCell(q16(p.y), q16(cfg_.originZ), q16(cfg_.cell), cfg_.depth, cz))
+        if (!nemi::spatial::boundedOriginCell(q16(p.x), q16(cfg_.originX), q16(cfg_.cell), cfg_.width, cx) ||
+            !nemi::spatial::boundedOriginCell(q16(p.y), q16(cfg_.originZ), q16(cfg_.cell), cfg_.depth, cz))
             return r.y;
         cx = std::clamp(cx, r.x0, r.x1); cz = std::clamp(cz, r.z0, r.z1);
         const uint32_t col = uint32_t((cz - t.z0) * t.w + (cx - t.x0));
@@ -1017,4 +1017,4 @@ private:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

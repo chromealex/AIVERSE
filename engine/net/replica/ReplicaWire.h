@@ -7,7 +7,7 @@
 #include "engine/net/replica/Replica.h"
 #include "engine/sim/Command.h"
 
-namespace aiverse::net::replica::wire {
+namespace nemi::net::replica::wire {
 
 constexpr uint32_t kMagic = 0x43504C52;   // "RLPC"
 constexpr size_t kMaxStringBytes = 4096;
@@ -146,4 +146,4 @@ inline bool readBytes(ByteReader& r, Bytes& out, size_t limit) {
     return r.ok();
 }
 
-} // namespace aiverse::net::replica::wire
+} // namespace nemi::net::replica::wire

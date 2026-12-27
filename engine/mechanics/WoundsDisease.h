@@ -8,7 +8,7 @@
 // results do not depend on iteration order. Outputs: blood loss, pain, speed/work penalty, death and events.
 // Survival.h's body model stays the owner of temperature and food; feed `bloodMilli`/`painMilli` into it. Record kind 208.
 #include "engine/mechanics/PolicyCommon.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 enum TreatmentBits:uint32_t {TreatBandage=1,TreatSplint=2,TreatDisinfect=4,TreatSurgery=8};
 struct WoundTypeDef {int64_t id=0;int64_t bleedPerTickMilli=0,painPerSeverity=1;uint32_t healTicksPerSeverity=60;uint32_t stopsBleeding=TreatBandage,needsToHeal=0;
     int64_t infectionPerTickMicro=0;uint32_t preventsInfection=TreatDisinfect;int64_t disease=0;};   // infection starts `disease` (0 = none)

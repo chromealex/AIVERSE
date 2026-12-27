@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveGeometrySwapOwner {
 public:
     static constexpr size_t kMaxRetainedScenes=8;
@@ -245,4 +245,4 @@ private:
     };
     std::vector<RetiredScene> retired_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

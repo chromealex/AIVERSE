@@ -1,7 +1,7 @@
 #pragma once
 #include "../sim/Simulation.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 // The local client may need the built-in policy, even for an authored map
 // without explicit computer seats. Network/replay hosts have other contracts.
 // Called only for a grid host using the built-in controller.

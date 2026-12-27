@@ -1,7 +1,7 @@
 #include "Reliable.h"
 #include <algorithm>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 void writePacketHeader(ByteWriter& w, PacketKind kind, uint32_t token) {
     w.u16(kPacketMagic); w.u8(uint8_t(kind)); w.u32(token);
@@ -128,4 +128,4 @@ void ReliableChannel::flush(uint64_t now, uint32_t token, const std::function<vo
     } while (i < out_.size() && ++packets < 64);
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net

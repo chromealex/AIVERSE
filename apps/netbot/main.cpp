@@ -1,9 +1,9 @@
 // Network bot client: plays matches on a real server with the built-in AI. Doubles as a load test
 // and as a way to watch bots play through the whole network stack.
-//   aiverse_netbot --server HOST[:PORT] | ws://HOST:PORT  --project templates/skirmish
+//   nemi_netbot --server HOST[:PORT] | ws://HOST:PORT  --project templates/skirmish
 //              [--queue 1v1 | --create NAME [--map maps/x.json] [--bots N] | --join ROOM | --spectate ROOM]
 //              [--clients N] [--name Bot] [--matches N] [--quiet] [--engine-assets engine/assets]
-// Messages are printed in the system language (AIVERSE_LANG=ru to force one), like the game does.
+// Messages are printed in the system language (NEMI_LANG=ru to force one), like the game does.
 #include "engine/platform/TemplatesDir.h"
 #include <algorithm>
 #include <chrono>
@@ -24,10 +24,10 @@
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 
-using namespace aiverse;
+using namespace nemi;
 
 struct Args {
-    std::string server = "127.0.0.1", project = aiverse::platform::templatesDir(".") + "/skirmish", name = "Bot", queue, create, map, engineAssets = "engine/assets";
+    std::string server = "127.0.0.1", project = nemi::platform::templatesDir(".") + "/skirmish", name = "Bot", queue, create, map, engineAssets = "engine/assets";
     uint32_t join = 0, spectate = 0, clients = 1, matches = 1, bots = 0;
     bool quiet = false;
 };

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-/** AIVERSE Studio UI: stable, genre-independent visual building blocks.
+/** Nemi Studio UI: stable, genre-independent visual building blocks.
  * Import from "../ui" (path relative to panel). UI state lives in React;
  * engine data/actions MUST go via typed ../bridge, never via these components.
  */

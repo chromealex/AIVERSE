@@ -18,7 +18,7 @@
 
 ## API фазы 1
 
-Пространство имён: `aiverse::terraweave`.
+Пространство имён: `nemi::terraweave`.
 
 - `heightAtCm(TerrainSettings, worldXcm, worldZcm) -> int32_t`: знаковая высота рельефа в см.
 - `climateAt(TerrainSettings, BiomeSettings, xCm, zCm) -> ClimateSample`: температура,
@@ -42,7 +42,7 @@
 
 ```cpp
 #include "engine/world/TerraWeave.h"
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 TerrainSettings terrain;
 BiomeSettings climate;
@@ -106,8 +106,8 @@ auto trees = scatter(terrain, climate, {}, {0, 0, 3200, 3200},
 ## Тесты
 
 ```sh
-cmake -S . -B build/terraweave-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/terraweave-test --target aiverse_terraweave_test -j
+cmake -S . -B build/terraweave-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/terraweave-test --target nemi_terraweave_test -j
 ctest --test-dir build/terraweave-test --output-on-failure -R '^terraweave$'
 ```
 
@@ -139,7 +139,7 @@ headless, повторов и представления редактора со
 
 ```cpp
 #include "engine/world/TerraWeaveArborMesh.h"
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 TreeProfile oak;
 oak.speciesId = 1001;
@@ -186,7 +186,7 @@ float-вершин рендеринга. Выбор LOD представлени
 
 ```cpp
 #include "engine/world/TerraWeaveFlora.h"
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 FloraView view;
 view.cameraXcm = cameraXcm;
 view.cameraZcm = cameraZcm;
@@ -233,10 +233,10 @@ for (const FloraBatch& batch : batches) {
 
 ```cpp
 #include "engine/render/TerraWeaveModelAdapter.h"
-auto tree = aiverse::terraweave::makeArborModel(profile, instance.key);
+auto tree = nemi::terraweave::makeArborModel(profile, instance.key);
 // On the render-owning thread:
-aiverse::render::prepareModelUpload(*tree);
-aiverse::render::uploadModel(device, *tree);
+nemi::render::prepareModelUpload(*tree);
+nemi::render::uploadModel(device, *tree);
 ```
 
 Адаптер строит явные варианты мешей High/Medium/Low в одном
@@ -255,7 +255,7 @@ aiverse::render::uploadModel(device, *tree);
 
 `tests/terraweave_model_test.cpp` проверяет три меша LOD,
 корректность диапазонов и индексов, границы и стабильную топологию. Он линкуется с
-`aiverse_models`; цель `aiverse_terraweave_model_test` и
+`nemi_models`; цель `nemi_terraweave_model_test` и
 CTest `terraweave_model` зарегистрированы в CMake.
 Все четыре тестовые цели TerraWeave явно отменяют определение `NDEBUG`
 на GCC/Clang, чтобы их проверки выполнялись в сборках Release.
@@ -278,12 +278,12 @@ LegacyHeightfieldOptions)`. Входные данные задаются в са
 `apps/editor/core/TerraWeaveMapAdapter.h` предоставляет:
 ```cpp
 #include "apps/editor/core/TerraWeaveMapAdapter.h"
-aiverse::editor::bakeTerraWeaveTerrain(
+nemi::editor::bakeTerraWeaveTerrain(
     mapDoc, terrainSettings, {0, 0, 100});
 // For intentional regeneration replacing authored corner data:
-aiverse::editor::bakeTerraWeaveTerrain(
+nemi::editor::bakeTerraWeaveTerrain(
     mapDoc, terrainSettings, {0, 0, 100},
-    aiverse::editor::TerraWeaveExistingTerrain::ReplaceExplicitly);
+    nemi::editor::TerraWeaveExistingTerrain::ReplaceExplicitly);
 ```
 
 Адаптер редактора записывает через `MapDoc::beginEdit()` и
@@ -303,7 +303,7 @@ aiverse::editor::bakeTerraWeaveTerrain(
 ## Stage 2f — общий адаптер отправки моделей леса (мост CPU / RHI)
 
 `engine/render/TerraWeaveForestAdapter.h` предоставляет
-`aiverse::terraweave::ArborForestAdapter`. Он связывает детерминированные
+`nemi::terraweave::ArborForestAdapter`. Он связывает детерминированные
 экземпляры `FloraBatch` с **существующим** путём `render::Renderer3D::drawModel`.
 Он не владеет Renderer3D, ECS, стримингом или шейдерами и не заменяет их.
 
@@ -334,7 +334,7 @@ aiverse::editor::bakeTerraWeaveTerrain(
 
 ```cpp
 #include "engine/render/TerraWeaveForestAdapter.h"
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 ArborForestAdapter forest;
 TreeProfile pine;
@@ -974,7 +974,7 @@ Horizon наследует seed рельефа и биомов ближнего 
   и фактические измерения на GPU.
 
 Добавлены тесты: `tests/terraweave_horizon_test.cpp`
-(`aiverse_terraweave_horizon_test`, CTest `terraweave_horizon`).
+(`nemi_terraweave_horizon_test`, CTest `terraweave_horizon`).
 Тесты охватывают детерминированное запекание, содержимое атласа, границы мешей карточек и рельефа,
 топологию и бюджет, неверные настройки и создание
 асинхронного хоста без инициализированного GPU. **Тесты написаны, но их прохождение
@@ -1258,11 +1258,11 @@ HorizonScene. По умолчанию допускается до 4 096 реги
 отсутствующие ассеты генерируются заново. Инструмент никогда не обращается к GPU или
 к авторитетному ECS.
 
-`aiverse_horizon_bake` — CMake-цель только для хоста, собирается с
-`AIVERSE_BUILD_TOOLS=ON` и отключена для Emscripten. Пример:
+`nemi_horizon_bake` — CMake-цель только для хоста, собирается с
+`NEMI_BUILD_TOOLS=ON` и отключена для Emscripten. Пример:
 
 ```sh
-aiverse_horizon_bake \
+nemi_horizon_bake \
   --manifest content/world.json \
   --out content/world/horizon-cache \
   --cells -4 -4 4 4
@@ -1632,7 +1632,7 @@ terrainResolution)`. Поэтому соседние регионы камеры
 **Формат архива:** TWH3 (версия/magic 3) хранит и глобальные
 уклоны, и глубину юбки; его отпечаток также меняется, отражая
 новую решётку. Прежние бинарники TWH1/TWH2 сознательно
-отклоняются. Используйте `aiverse_horizon_bake`, чтобы пересобрать
+отклоняются. Используйте `nemi_horizon_bake`, чтобы пересобрать
 ассеты `.twh` статического мира, или положитесь на существующий запасной путь
 регенерации в runtime. Более ранние упоминания TWH1/TWH2 в этом документе описывают
 исторические этапы, **а не текущий формат на диске**.
@@ -1728,7 +1728,7 @@ Balanced/High — 4. Когда дальний рельеф включён,
 его отпечаток включает
 `terrainGridSnapSteps` и глубину внутреннего бортика.
 Старые файлы TWH1, TWH2 и TWH3 **не**
-совместимы; пересоберите их с `aiverse_horizon_bake`
+совместимы; пересоберите их с `nemi_horizon_bake`
 или положитесь на существующий запасной путь runtime-воркера.
 Более ранние разделы этого документа, описывающие
 TWH1–TWH3, отражают прошлые фазы реализации.
@@ -1816,7 +1816,7 @@ Horizon. `AuthoredWorldHeightSnapshot::coveredRectsIn`
 `nearClipRects` и `maxNearClipTriangles`;
 отпечаток генератора включает бюджет треугольников отсечения
 и версию архива. Существующие ассеты TWH1–TWH4 нужно
-сгенерировать заново офлайн-инструментом `aiverse_horizon_bake`
+сгенерировать заново офлайн-инструментом `nemi_horizon_bake`
 или через существующий асинхронный запасной путь runtime.
 
 **Ограничения:** это точное **горизонтальное покрытие по X/Z**
@@ -1881,7 +1881,7 @@ Horizon. `AuthoredWorldHeightSnapshot::coveredRectsIn`
 генератора. TWH6 включает ограниченный счётчик и Q16 X/Z + i32 ближнюю высоту
 на каждый сэмпл (по 20 байт; до 4096 сэмплов, ~80KiB без накладных расходов
 контейнера в памяти). Существующие файлы **TWH1–TWH5** несовместимы и
-должны быть сгенерированы заново с помощью `aiverse_horizon_bake` или запасного пути воркера.
+должны быть сгенерированы заново с помощью `nemi_horizon_bake` или запасного пути воркера.
 Более ранние разделы о TWH1–TWH5 в этом документе сохранены как
 исторические фазы реализации, а не как руководство по текущему формату.
 
@@ -1940,7 +1940,7 @@ CPU-воркер, офлайн-запекание и runtime Model исполь�
 флаг отката по крутизне для каждого запекания.
 Отпечаток включает обе настройки конфигурации.
 Более ранние файлы `.twh` TWH1–TWH6 намеренно отклоняются
-и должны быть сгенерированы заново через `aiverse_horizon_bake` или
+и должны быть сгенерированы заново через `nemi_horizon_bake` или
 существующий запасной путь runtime.
 
 **Известные ограничения:** 2500 промилле по умолчанию — это *защита от
@@ -2022,7 +2022,7 @@ CPU-воркер, офлайн-запекание и runtime Model исполь�
 с TWH7; нового выделения GPU-памяти сверх
 существующих атрибутов вершин модели не требуется. TWH1–TWH7
 архивы намеренно считаются устаревшими, и их следует
-перезапечь с помощью `aiverse_horizon_bake` или сгенерировать заново
+перезапечь с помощью `nemi_horizon_bake` или сгенерировать заново
 через существующий запасной путь воркера. Разделы о старых версиях
 ниже и выше носят только исторический характер.
 
@@ -2162,7 +2162,7 @@ struct ForestRegrowthSchedule {
 
 ```cpp
 #include "engine/world/TerraWeaveForestScene.h"
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 // Use an existing configured scene and a stable ID obtained from foliage.
 ForestTreeIdentity oak{stableTreeKey, 1001};
@@ -2206,7 +2206,7 @@ const std::vector<terraweave::RectCm>& vegetationClearings() const;
 Вырубки — это **полуоткрытые прямоугольники X/Z в знаковых мировых сантиметрах**, а не единицы сетки RTS-карты. Игра может использовать их, чтобы очищать целые строительные площадки, зоны лесозаготовки или участки ландшафта (в отличие от индивидуального `ForestRegrowthSchedule` для каждого дерева из этапа 24). Все входные прямоугольники должны быть непустыми и находиться в пределах протяжённости TerraWeave `+/-kWorldLimitCm`; принимается не более 4096. Сеттер нормализует порядок и удаляет точные дубликаты; передача идентичного канонического набора ничего не делает. Возвращаемый список подходит для сохранения и репликации на стороне вызывающего; движок **не** создаёт авторитетных игровых событий, правок коллизий или новой схемы сохранений.
 
 ```cpp
-using aiverse::terraweave::RectCm;
+using nemi::terraweave::RectCm;
 worldScene.setVegetationClearings({
     RectCm{siteX0cm,siteZ0cm,siteX1cm,siteZ1cm}
 });
@@ -2258,7 +2258,7 @@ const auto trees=forest.treesInRect(
 ```cpp
 #include "engine/world/TerraWeavePhenology.h"
 // A non-default fall/autumn profile; choose values in the host.
-aiverse::terraweave::CanopyPhenology autumn;
+nemi::terraweave::CanopyPhenology autumn;
 autumn.broadleafCoverPermille = 480;
 autumn.evergreenCoverPermille = 960;
 autumn.tintRPermille = 1350;
@@ -2299,7 +2299,7 @@ ForestLeanMilliDegrees forestTreeLean(
 Обе компоненты ветра задаются в знаковых **мировых сантиметрах в секунду по X/Z**. Состояние корректно, если горизонтальная величина не превышает 5000cm/s (50m/s), `gustPermille` лежит в 0..1000, `cycleTicks` — в 8..4096, а `maxLeanMilliDegrees` — в 0..3000. Хелпер вычисляет ограниченную целочисленную фазу треугольной волны с помощью `mix64(stableTreeKey)`; у каждого дерева стабильное смещение, поэтому лес не наклоняется синхронно целиком. Значение по умолчанию с нулевым ветром сохраняет трансформы моделей без изменений.
 
 ```cpp
-aiverse::terraweave::ForestWindState wind;
+nemi::terraweave::ForestWindState wind;
 wind.xCmPerSec = 900;   // 9 m/s toward +X
 wind.zCmPerSec = -300;
 worldScene.setVegetationWind(wind);
@@ -2351,7 +2351,7 @@ worldScene.setVegetationPresentationTick(gameplayTick);
 if(auto* forest = worldScene.forestScene()) {
     forest->setBranchPoseBudgetBytes(4u * 1024u * 1024u);
 }
-aiverse::terraweave::ForestWindState wind;
+nemi::terraweave::ForestWindState wind;
 wind.xCmPerSec=700;
 wind.gustPermille=450;
 wind.branchFlexPermille=850; // optional, 0 = whole-tree-only
@@ -2390,7 +2390,7 @@ worldScene.setVegetationPresentationTick(gameplayTick);
 **Пример API:**
 
 ```cpp
-aiverse::terraweave::ForestWindState wind;
+nemi::terraweave::ForestWindState wind;
 wind.xCmPerSec = 650;
 wind.zCmPerSec = -250;
 wind.branchFlexPermille = 700; // 0 restores root-only sway
@@ -2409,7 +2409,7 @@ worldScene.setVegetationPresentationTick(gameplayTick);
 Нативные игры/PHYSIS могут публиковать один ограниченный, **неизменяемый пространственный снимок ветра** для ближних деревьев Arbor и дальнего Horizon, не связывая PHYSIS с рендерером леса. Новый `engine/world/TerraWeaveWindField.h` определяет `ForestWindField` как регулярную решётку по X/Z из `ForestWindSample {xCmPerSec,zCmPerSec,gustPermille}`, всё в знаковых **мировых сантиметрах** и cm/sec. Вызывающая сторона отвечает за выборку из своего реального поля ветра/погоды PHYSIS; TerraWeave выполняет только интерполяцию на стороне рендеринга:
 
 ```cpp
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 auto mutableField=std::make_shared<ForestWindField>();
 mutableField->originXcm=-12800;
 mutableField->originZcm=-12800;
@@ -2554,7 +2554,7 @@ std::optional<HorizonForestWindUploadPlan> planHorizonForestWindUpload(
 или напрямую в необязательном `TerraWeaveHorizonScene`:
 
 ```cpp
-aiverse::terraweave::HorizonWindUploadPolicy policy;
+nemi::terraweave::HorizonWindUploadPolicy policy;
 policy.maxBytesPerUpdate = 256u * 1024u; // e.g. mobile: 256 KiB/update
 policy.maxSparseRanges = 4;              // <= 4 runs per region
 policy.fullFallbackPercent = 85;         // full range if >=85% dirty
@@ -2612,7 +2612,7 @@ CPU-кэша: каждая резидентная на GPU модель по-п�
 `<engine/world/TerraWeaveWindShadowCachePolicy.h>`:
 
 ```cpp
-aiverse::terraweave::HorizonWindShadowCachePolicy cpuPolicy{};
+nemi::terraweave::HorizonWindShadowCachePolicy cpuPolicy{};
 cpuPolicy.maxCachedShadowBytes=1u*1024u*1024u;
 worldScene.setVegetationHorizonWindShadowCachePolicy(cpuPolicy);
 auto configured=worldScene.vegetationHorizonWindShadowCachePolicy();
@@ -2691,7 +2691,7 @@ CPU-запеканий по-прежнему может занимать пам�
 Используйте публичную политику **этапа 37** из нативного проекта:
 
 ```cpp
-aiverse::terraweave::HorizonWindShadowCachePolicy policy;
+nemi::terraweave::HorizonWindShadowCachePolicy policy;
 policy.maxCachedShadowBytes=2u*1024u*1024u;
 policy.compressCachedShadows=true;  // Stage38 optional; default false
 worldScene.setVegetationHorizonWindShadowCachePolicy(policy);
@@ -2817,7 +2817,7 @@ GPU/CPU-ресурсов, никакой перегенерации атласа
 ### API нативного проекта
 
 ```cpp
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 worldScene.setVegetationHorizonPresentationQualityPreset(
     HorizonPresentationQualityPreset::Mobile);
 
@@ -2895,7 +2895,7 @@ LOD и профилирование памяти устройств **НЕ ЗА�
 **микросекундах** вместе с монотонно возрастающим номером кадра:
 
 ```cpp
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 HorizonAdaptiveQualityConfig adaptive;
 adaptive.enabled=true;
 adaptive.minimum=HorizonPresentationQualityPreset::Mobile;
@@ -3177,7 +3177,7 @@ NEREID остаётся единственным владельцем ECS, те�
 эрозии или физики скал. Опора пика, сдвиг, высота и защита долин сохраняют
 прежние пределы.
 
-Нативный экспортёр `aiverse_terraweave_landscape` принимает для каждого пика
+Нативный экспортёр `nemi_terraweave_landscape` принимает для каждого пика
 `"morphology":"ridged_massif"`, `"cragged_massif"` или `"legacy"`. Неизвестные имена отвергаются.
 `CraggedMassif` сохраняет ту же ограниченную опору, но переносит умеренный рельеф
 на масштабы в треть радиуса со спадом амплитуды октав .42 и более высокой широкой
@@ -3188,8 +3188,8 @@ NEREID остаётся единственным владельцем ECS, те�
 рекой NEREID. Экспортируйте в новый каталог на внешнем диске сборок:
 
 ```sh
-aiverse_terraweave_landscape --recipe examples/terraweave/alpine-valley.json \
-  --out NEW_PACK --materials "$(python3 tools/pkg/aiverse_pkg.py fetch terrain-pbr)/textures"
+nemi_terraweave_landscape --recipe examples/terraweave/alpine-valley.json \
+  --out NEW_PACK --materials "$(python3 tools/pkg/nemi_pkg.py fetch terrain-pbr)/textures"
 python3 tests/terrain/check_landscape_export.py NEW_PACK
 ```
 

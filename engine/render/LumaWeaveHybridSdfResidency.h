@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSparseSdfPolicy.h"
 #include <vector>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfResidencyToken {uint32_t slot=UINT32_MAX;uint64_t generation{};};
 struct SdfEviction {SdfResidencyToken token;SdfBrickKey key;uint32_t page;};
 class SdfResidencyManager {

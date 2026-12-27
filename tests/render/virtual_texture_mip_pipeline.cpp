@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 void check(bool condition,const char* description) {
     if(!condition) throw std::runtime_error(description);

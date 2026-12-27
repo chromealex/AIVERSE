@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "provenance": "Original AIVERSE presets; no external textures or code.",
+  "provenance": "Original Nemi presets; no external textures or code.",
   "materials": [
     {
       "id": "sg_limestone",

@@ -3,7 +3,7 @@
 #include "engine/data/Json.h"
 #include "engine/platform/Platform.h"
 
-#ifndef AIVERSE_CLIENT_NO_VOICE
+#ifndef NEMI_CLIENT_NO_VOICE
 #include "engine/net/Conn.h"
 #include "engine/net/MatchTicket.h"
 #include "engine/platform/EnhancedInputAdapter.h"
@@ -21,9 +21,9 @@
 #include <sstream>
 #endif
 
-namespace aiverse::client {
+namespace nemi::client {
 
-#ifdef AIVERSE_CLIENT_NO_VOICE
+#ifdef NEMI_CLIENT_NO_VOICE
 struct ClientVoice::Impl { std::string status; };
 ClientVoice::ClientVoice() : impl_(std::make_unique<Impl>()) {}
 ClientVoice::~ClientVoice() = default;
@@ -205,4 +205,4 @@ voice::VoiceChat* ClientVoice::session() { return impl_->chat.get(); }
 const std::string& ClientVoice::status() const { return impl_->status; }
 #endif
 
-} // namespace aiverse::client
+} // namespace nemi::client

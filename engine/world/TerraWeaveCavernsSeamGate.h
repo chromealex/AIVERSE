@@ -11,7 +11,7 @@
 #include <set>
 #include <stdexcept>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveCertifiedChunk {
     CaveMesh mesh{};
     uint32_t resolution=0;
@@ -206,4 +206,4 @@ private:
     std::map<ChunkKey3,CaveRebuildRequest,KeyLess> pending_;
     std::map<CaveFaceKey,CaveFaceLease,CaveFaceKeyLess> certificates_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

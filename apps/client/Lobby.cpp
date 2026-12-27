@@ -23,7 +23,7 @@
 #include "engine/game/LiveRules.h"
 #include <RmlUi/Core/Input.h>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 using i18n::Args;
 
@@ -368,7 +368,7 @@ bool GameClient::netMatchData(Json& rules, Json& map, std::string& mapText, std:
 
 // The server reported a desync at `tick`: keep this machine's confirmed recording and its state sections at that
 // tick (engine/net/lockstep), so the reports of two players name the part of the world that diverged
-// (aiverse_headless --desync-diff a.desync b.desync). Replays the match from the start once, on the desync only.
+// (nemi_headless --desync-diff a.desync b.desync). Replays the match from the start once, on the desync only.
 void GameClient::saveDesyncDiagnosis(uint32_t tick) {
     if (!net_ || !net_->session() || !sim_ || desyncSaved_) return;
     desyncSaved_ = true;
@@ -442,7 +442,7 @@ void GameClient::startNetMatch() {
         return;
     }
     net_->attach(*sim_);
-    if (m.resumed && net_->matchPayload() && std::getenv("AIVERSE_FRAME_TRACE"))
+    if (m.resumed && net_->matchPayload() && std::getenv("NEMI_FRAME_TRACE"))
         std::fprintf(stderr, "[battle] resumed from tick %u\n", unsigned(sim_->tick()));
     if (net_->matchPayload())   // hosted battles: the frozen outcome bytes every client must agree on
         net_->setResultReporter([this] { return sim_ ? mod().outcomeBlob(*sim_) : std::vector<uint8_t>{}; });
@@ -607,4 +607,4 @@ void GameClient::buildLobby(UiState& s) {
     if (!s.canStart) s.waitHint = tr("lobby.waiting");
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

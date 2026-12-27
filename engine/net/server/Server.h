@@ -23,9 +23,9 @@
 #include "../SecureUdp.h"
 #endif
 
-namespace aiverse { class Json; }
+namespace nemi { class Json; }
 
-namespace aiverse::net {
+namespace nemi::net {
 
 struct QueueConfig {
     std::string id = "1v1", title = "@net.queue.default";   // shown to players: "@key" or literal text
@@ -189,7 +189,7 @@ public:
 using ConfirmedSystemInputFactory=std::function<std::unique_ptr<ConfirmedSystemInput>(const ConfirmedInputContext&)>;
 
 struct ServerConfig {
-    std::string name = "AIVERSE server";
+    std::string name = "Nemi server";
     uint16_t udpPort = kDefaultUdpPort;   // 0 = disabled
     uint16_t wsPort = kDefaultWsPort;     // 0 = disabled
     std::string replayDir;                // empty = do not save replays
@@ -277,4 +277,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace aiverse::net
+} // namespace nemi::net

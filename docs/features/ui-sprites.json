@@ -92,9 +92,9 @@
     "site/docs.json",
     "site/manifest.json",
     "skills/catalog.json",
-    "skills/ui/aiverse-game-screens/SKILL.md",
-    "skills/ui/aiverse-ui-constructor/SKILL.md",
-    "skills/ui/aiverse-ui-constructor/scripts/compare.py",
+    "skills/ui/nemi-game-screens/SKILL.md",
+    "skills/ui/nemi-ui-constructor/SKILL.md",
+    "skills/ui/nemi-ui-constructor/scripts/compare.py",
     "tests/editor/ui_sprites_mcp.py",
     "tests/ui_constructor.py",
     "tests/ui_controls.inc",
@@ -162,9 +162,9 @@
       "status": "pass",
       "note": "Constructor review and selection tested with the CLI. Both scoped audits and the generated catalog check passed.",
       "evidence": [
-        "skills/ui/aiverse-game-screens/SKILL.md",
-        "skills/ui/aiverse-ui-constructor/SKILL.md",
-        "skills/ui/aiverse-ui-constructor/scripts/compare.py",
+        "skills/ui/nemi-game-screens/SKILL.md",
+        "skills/ui/nemi-ui-constructor/SKILL.md",
+        "skills/ui/nemi-ui-constructor/scripts/compare.py",
         "tests/ui_constructor.py"
       ]
     },
@@ -335,8 +335,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-game-screens",
-      "aiverse-ui-constructor"
+      "nemi-game-screens",
+      "nemi-ui-constructor"
     ],
     "mcp_tools": [
       "ui_sprites_preview",

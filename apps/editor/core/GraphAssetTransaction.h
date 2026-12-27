@@ -11,7 +11,7 @@
 #include "Workspace.h"
 #include "ProjectAssetWriteLock.h"
 
-namespace aiverse::editor::graph_asset {
+namespace nemi::editor::graph_asset {
 namespace fs = std::filesystem;
 
 // Web clients can reorder object members when returning an original document.
@@ -88,4 +88,4 @@ private:
     ProjectAssetWriteLock projectLock_;
     fs::path target_, lock_;
 };
-} // namespace aiverse::editor::graph_asset
+} // namespace nemi::editor::graph_asset

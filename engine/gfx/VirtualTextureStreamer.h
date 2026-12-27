@@ -1,4 +1,4 @@
-// AIVERSE portable physical virtual-texture page streaming coordinator.
+// Nemi portable physical virtual-texture page streaming coordinator.
 // Composes the existing CPU page cache, RGBA8Array page table, and owned
 // frame-budgeted GPU upload queue. No GPU feedback or disk IO worker here.
 #pragma once
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 struct VirtualTextureStreamConfig {
     int tilesX = 0, tilesY = 0;
@@ -395,4 +395,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

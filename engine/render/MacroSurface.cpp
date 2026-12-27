@@ -3,7 +3,7 @@
 #include <cmath>
 #include <utility>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 namespace {
 
 constexpr uint32_t hardCandidates=1u<<20;
@@ -175,4 +175,4 @@ bool buildGranularRegion(const Patch& p,const MaterialProfile& profile,
     out=std::move(next);if(error)error->clear();return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

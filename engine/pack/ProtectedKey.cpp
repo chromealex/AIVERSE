@@ -32,23 +32,23 @@
 #include <mutex>
 #include <cctype>
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 // Fixed in-code secret. Not a secret from a determined reverse engineer (it is in the binary); its
 // job is only to keep the scrambled key from being a usable constant that a scanner can lift whole.
 // Bytes (little-endian words): 9e3779b97f4a7c15 f39cc0605cedc834 8d2e1b6a51a400ff 6213d729448be105. In a
-// protected build the words are hidden (AIVERSE_OBF_U64), so the array is not a findable constant.
+// protected build the words are hidden (NEMI_OBF_U64), so the array is not a findable constant.
 struct ScrambleSecret {
     uint8_t bytes[32];
     ScrambleSecret() {
-        const uint64_t w[4] = {AIVERSE_OBF_U64(0x157c4a7fb9793799ull), AIVERSE_OBF_U64(0x34c8ed5c60c09cf3ull),
-                               AIVERSE_OBF_U64(0xff00a4516a1b2e8dull), AIVERSE_OBF_U64(0x05e18b4429d71362ull)};
+        const uint64_t w[4] = {NEMI_OBF_U64(0x157c4a7fb9793799ull), NEMI_OBF_U64(0x34c8ed5c60c09cf3ull),
+                               NEMI_OBF_U64(0xff00a4516a1b2e8dull), NEMI_OBF_U64(0x05e18b4429d71362ull)};
         for (int i = 0; i < 32; ++i) bytes[i] = uint8_t(w[i / 8] >> (8 * (i % 8)));
     }
     ~ScrambleSecret() { crypto_wipe(bytes, sizeof bytes); }
 };
-// msg = domain | tail (domains are AIVERSE_OBF strings: invisible to `strings` in a protected build).
+// msg = domain | tail (domains are NEMI_OBF strings: invisible to `strings` in a protected build).
 std::string domainMessage(const std::string& domain, const uint8_t* tail, size_t size) {
     std::string msg = domain;
     msg.append(reinterpret_cast<const char*>(tail), size);
@@ -67,7 +67,7 @@ Key scrambleKey(const Key& k) {
 
 namespace {
 Key layoutPad(const Key& share) {
-    std::string msg = domainMessage(AIVERSE_OBF("aiverse-protect-layout-v1"), share.data(), share.size());
+    std::string msg = domainMessage(NEMI_OBF("aiverse-protect-layout-v1"), share.data(), share.size());
     const ScrambleSecret secret;
     Key pad{};
     crypto_blake2b_keyed(pad.data(), pad.size(), secret.bytes, sizeof secret.bytes,
@@ -75,14 +75,14 @@ Key layoutPad(const Key& share) {
     wipeString(msg);
     return pad;
 }
-#if defined(AIVERSE_PROTECTED_KEY)
-#if !defined(AIVERSE_PROTECT_SHARE) || !defined(AIVERSE_PROTECT_PERM)
-#error "AIVERSE_PROTECTED_KEY needs AIVERSE_PROTECT_SHARE and AIVERSE_PROTECT_PERM (aiversebuild sets all three)"
+#if defined(NEMI_PROTECTED_KEY)
+#if !defined(NEMI_PROTECT_SHARE) || !defined(NEMI_PROTECT_PERM)
+#error "NEMI_PROTECTED_KEY needs NEMI_PROTECT_SHARE and NEMI_PROTECT_PERM (nemibuild sets all three)"
 #endif
 // Compiled-in key material, read through volatile so the bytes stay data the optimizer cannot fold.
-const volatile uint8_t kStored[] = {AIVERSE_PROTECTED_KEY};
-const volatile uint8_t kShare[] = {AIVERSE_PROTECT_SHARE};
-const volatile uint8_t kPerm[] = {AIVERSE_PROTECT_PERM};
+const volatile uint8_t kStored[] = {NEMI_PROTECTED_KEY};
+const volatile uint8_t kShare[] = {NEMI_PROTECT_SHARE};
+const volatile uint8_t kPerm[] = {NEMI_PROTECT_PERM};
 static_assert(sizeof kStored == 32 && sizeof kShare == 32 && sizeof kPerm == 32, "protected key layout must be 32 bytes each");
 bool compiledKey(Key& out) {
     KeyLayout layout;
@@ -140,7 +140,7 @@ void maskWithLayout(uint8_t* data, size_t size, const KeyLayout& layout) {
     Key block{};
     for (size_t i = 0; i < size; ++i) {
         if (i % 32 == 0) {   // BLAKE2b-256(key = share, "aiverse-protect-mask-v1" | block index)
-            std::string msg = AIVERSE_OBF("aiverse-protect-mask-v1");
+            std::string msg = NEMI_OBF("aiverse-protect-mask-v1");
             msg.push_back('\0');   // 24-byte domain field, as before
             const uint64_t n = i / 32;
             for (int b = 0; b < 8; ++b) msg.push_back(char(uint8_t(n >> (8 * b))));
@@ -152,7 +152,7 @@ void maskWithLayout(uint8_t* data, size_t size, const KeyLayout& layout) {
 }
 
 bool protectedBuildKey(Key& out) {
-#if defined(AIVERSE_PROTECTED_KEY) && !defined(AIVERSE_PROTECT_SERVER_URL)
+#if defined(NEMI_PROTECTED_KEY) && !defined(NEMI_PROTECT_SERVER_URL)
     return compiledKey(out);
 #else
     (void)out;
@@ -161,7 +161,7 @@ bool protectedBuildKey(Key& out) {
 }
 
 bool isProtectedBuild() {
-#if defined(AIVERSE_PROTECTED_KEY)
+#if defined(NEMI_PROTECTED_KEY)
     return true;
 #else
     return false;
@@ -171,9 +171,9 @@ bool isProtectedBuild() {
 bool acceptProtectedPack(Pack& pack, std::string* why) {
     if (!isProtectedBuild()) return true;
     if (!pack.encrypted()) { if (why) *why = "this protected game refuses unencrypted content"; return false; }
-#if defined(AIVERSE_PROTECT_CONTENT)
-    const uint8_t expected[] = {AIVERSE_PROTECT_CONTENT};
-    static_assert(sizeof expected == 32, "AIVERSE_PROTECT_CONTENT must be 32 bytes");
+#if defined(NEMI_PROTECT_CONTENT)
+    const uint8_t expected[] = {NEMI_PROTECT_CONTENT};
+    static_assert(sizeof expected == 32, "NEMI_PROTECT_CONTENT must be 32 bytes");
     if (crypto_verify32(expected, pack.tocDigest().data()) != 0) {
         if (why) *why = "content does not belong to this build";
         return false;
@@ -184,8 +184,8 @@ bool acceptProtectedPack(Pack& pack, std::string* why) {
 }
 
 bool protectedAntiDebug() {
-#if defined(AIVERSE_PROTECT_ANTIDEBUG) && defined(AIVERSE_PROTECTED_KEY)
-    return AIVERSE_PROTECT_ANTIDEBUG != 0;
+#if defined(NEMI_PROTECT_ANTIDEBUG) && defined(NEMI_PROTECTED_KEY)
+    return NEMI_PROTECT_ANTIDEBUG != 0;
 #else
     return false;
 #endif
@@ -237,7 +237,7 @@ void fail(std::string* error, const std::string& why) { if (error) *error = why;
 } // namespace
 
 Key wrapServerKey(const Key& buildSecret, const BuildId& build, const GrantNonce& nonce, const Key& k) {
-    std::string msg = domainMessage(AIVERSE_OBF("aiverse-protect-grant-v1"), build.data(), build.size());
+    std::string msg = domainMessage(NEMI_OBF("aiverse-protect-grant-v1"), build.data(), build.size());
     msg.append(reinterpret_cast<const char*>(nonce.data()), nonce.size());
     uint8_t pad[32];
     crypto_blake2b_keyed(pad, sizeof pad, buildSecret.data(), buildSecret.size(), reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
@@ -248,7 +248,7 @@ Key wrapServerKey(const Key& buildSecret, const BuildId& build, const GrantNonce
 }
 
 KeyCheck keyCheck(const Key& k) {
-    std::string msg = domainMessage(AIVERSE_OBF("aiverse-protect-kcv-v1"), k.data(), k.size());
+    std::string msg = domainMessage(NEMI_OBF("aiverse-protect-kcv-v1"), k.data(), k.size());
     uint8_t h[32];
     crypto_blake2b(h, sizeof h, reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
     wipeString(msg);
@@ -304,18 +304,18 @@ bool validKeyServerUrl(const std::string& url) {
 }
 
 const ServerConfig* protectedServerConfig() {
-#if defined(AIVERSE_PROTECT_SERVER_URL) && defined(AIVERSE_PROTECTED_KEY) && defined(AIVERSE_PROTECT_BUILD_ID) && defined(AIVERSE_PROTECT_KCV)
+#if defined(NEMI_PROTECT_SERVER_URL) && defined(NEMI_PROTECTED_KEY) && defined(NEMI_PROTECT_BUILD_ID) && defined(NEMI_PROTECT_KCV)
     static const ServerConfig config = [] {
         ServerConfig c;
-        static const volatile uint8_t url[] = {AIVERSE_PROTECT_SERVER_URL};   // masked with the layout
-        const uint8_t secret[] = {AIVERSE_PROTECTED_KEY};
-        const uint8_t build[] = {AIVERSE_PROTECT_BUILD_ID};
-        const uint8_t check[] = {AIVERSE_PROTECT_KCV};
+        static const volatile uint8_t url[] = {NEMI_PROTECT_SERVER_URL};   // masked with the layout
+        const uint8_t secret[] = {NEMI_PROTECTED_KEY};
+        const uint8_t build[] = {NEMI_PROTECT_BUILD_ID};
+        const uint8_t check[] = {NEMI_PROTECT_KCV};
         static_assert(sizeof secret == 32 && sizeof build == 16 && sizeof check == 8, "protected server settings");
         c.secretInLayout = true;
         std::memcpy(c.secret.data(), secret, 32);   // stays in the per-build layout until unlockGrant
-        const uint8_t share[] = {AIVERSE_PROTECT_SHARE};
-        const uint8_t perm[] = {AIVERSE_PROTECT_PERM};
+        const uint8_t share[] = {NEMI_PROTECT_SHARE};
+        const uint8_t perm[] = {NEMI_PROTECT_PERM};
         std::memcpy(c.layout.share.data(), share, 32);
         std::memcpy(c.layout.perm.data(), perm, 32);
         std::string u(sizeof url, '\0');
@@ -324,8 +324,8 @@ const ServerConfig* protectedServerConfig() {
         c.url = std::move(u);
         std::memcpy(c.build.data(), build, 16);
         std::memcpy(c.check.data(), check, 8);
-#ifdef AIVERSE_PROTECT_CACHE
-        c.cache = AIVERSE_PROTECT_CACHE != 0;
+#ifdef NEMI_PROTECT_CACHE
+        c.cache = NEMI_PROTECT_CACHE != 0;
 #endif
         return c;
     }();
@@ -371,18 +371,18 @@ bool unlockGrant(const ServerConfig& config, const ServerGrant& grant, Key& out,
 namespace {
 // Web: platform/web/protect-activate.js (--pre-js) activates before main() and leaves the key server's
 // reply in Module.aiverseGrant, or the reason in Module.aiverseGrantError. Both are read once and cleared.
-EM_JS_DEPS(aiverse_protect_grant, "$stringToNewUTF8,$UTF8ToString");
-EM_JS(char*, aiverse_take_grant, (int wantError), {
+EM_JS_DEPS(nemi_protect_grant, "$stringToNewUTF8,$UTF8ToString");
+EM_JS(char*, nemi_take_grant, (int wantError), {
     var key = wantError ? "aiverseGrantError" : "aiverseGrant";
     var v = (typeof Module !== "undefined" && typeof Module[key] === "string") ? Module[key] : "";
     if (Module) Module[key] = undefined;
     return stringToNewUTF8(v);
 });
-EM_JS(void, aiverse_forget_grant, (const char* build), {
+EM_JS(void, nemi_forget_grant, (const char* build), {
     try { localStorage.removeItem("aiverse-grant-" + UTF8ToString(build)); } catch (e) {}
 });
 std::string takeGrant(bool error) {
-    char* s = aiverse_take_grant(error ? 1 : 0);
+    char* s = nemi_take_grant(error ? 1 : 0);
     std::string out = s ? s : "";
     std::free(s);
     return out;
@@ -392,7 +392,7 @@ std::string takeGrant(bool error) {
 
 void forgetWebGrant(const ServerConfig& config) {
 #if defined(__EMSCRIPTEN__)
-    aiverse_forget_grant(toHex(config.build.data(), config.build.size()).c_str());
+    nemi_forget_grant(toHex(config.build.data(), config.build.size()).c_str());
 #else
     (void)config;
 #endif
@@ -438,4 +438,4 @@ bool fetchServerGrant(const ServerConfig& config, const std::string& gameId, uin
 #endif
 }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

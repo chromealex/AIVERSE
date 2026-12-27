@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::compute {
+namespace nemi::compute {
 
 inline const char* computePathName(ComputePath p) { return p == ComputePath::Gpu ? "gpu" : "cpu"; }
 
@@ -126,4 +126,4 @@ inline Json computeReportJson(ComputeRuntime* rt) {
     return out;
 }
 
-}  // namespace aiverse::compute
+}  // namespace nemi::compute

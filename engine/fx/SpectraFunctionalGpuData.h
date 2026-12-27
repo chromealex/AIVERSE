@@ -2,7 +2,7 @@
 #pragma once
 #include "SpectraFunctionalVolume.h"
 #include <type_traits>
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 struct GpuPart {
     render::float4 centerShape{}, radiusStrength{}, optical{}, emission{};
     render::float4 motion{}, sheet0{}, sheet1{};
@@ -112,4 +112,4 @@ inline bool compileGpuProgramContinuous(const Definition& d,float seconds,float 
     GpuProgram p;if(!compileGpuProgram(d,seconds,uint32_t(std::ceil(level)),p))return false;
     p.detailLevel=level;out=p;return true;
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

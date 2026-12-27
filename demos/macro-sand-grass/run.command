@@ -7,7 +7,7 @@ MODE="${1:-review}"
 case "$MODE" in assets|review|tree|crown|ground-shadow|sediment|backlight|transmission|distance|tour|stills|shadows|all) ;; *) echo "usage: bash $0 [assets|review|tree|crown|ground-shadow|sediment|backlight|transmission|distance|tour|stills|shadows|all]"; exit 2;; esac
 K=""
 . "$SRC/tools/env/build_volume.sh"   # BUILD_VOLUME, ~/.config/aiverse/build-volume or the only mounted volume with AIVERSE-builds/
-v="$(aiverse_build_volume || true)"
+v="$(nemi_build_volume || true)"
 if [ -n "$v" ] && [ -d "$v" ] && [ -w "$v" ]; then K="$v"; fi
 if [ -z "$K" ]; then echo "The build volume is not mounted/writable (set BUILD_VOLUME); no internal-disk fallback"; exit 1; fi
 OUT="$K/AIVERSE-builds/macro-sand-grass"
@@ -26,28 +26,28 @@ exec > >(tee -a "$OUT/run.log") 2>&1
 # Reuse the isolated environment created for the first demo launch.
 DEFAULT_PYTHON="python3"
 [ ! -x "$K/AIVERSE-builds/macro-python/bin/python" ] || DEFAULT_PYTHON="$K/AIVERSE-builds/macro-python/bin/python"
-PYTHON="${AIVERSE_PYTHON:-$DEFAULT_PYTHON}"
-"$PYTHON" -c 'import numpy, PIL' || { echo "Install numpy and Pillow in your Python environment, or set AIVERSE_PYTHON"; exit 1; }
+PYTHON="${NEMI_PYTHON:-$DEFAULT_PYTHON}"
+"$PYTHON" -c 'import numpy, PIL' || { echo "Install numpy and Pillow in your Python environment, or set NEMI_PYTHON"; exit 1; }
 echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 "$PYTHON" "$SRC/tools/renderbench/macro_sand_grass.py" "$SCENE" --tree "$SPECIES" --season "$SEASON"
 "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE"
 if [ "$MODE" = assets ]; then exit 0; fi
-if [ -n "${AIVERSE_RENDERBENCH:-}" ]; then
-  BIN="$AIVERSE_RENDERBENCH"
+if [ -n "${NEMI_RENDERBENCH:-}" ]; then
+  BIN="$NEMI_RENDERBENCH"
 else
-  cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DAIVERSE_BUILD_RENDERBENCH=ON
-  cmake --build "$BUILD" --config Release --target aiverse_renderbench --parallel "${AIVERSE_JOBS:-8}"
-  BIN="$BUILD/aiverse_renderbench"
-  [ -x "$BIN" ] || BIN="$BUILD/Release/aiverse_renderbench"
+  cmake -S "$SRC" -B "$BUILD" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DNEMI_BUILD_RENDERBENCH=ON
+  cmake --build "$BUILD" --config Release --target nemi_renderbench --parallel "${NEMI_JOBS:-8}"
+  BIN="$BUILD/nemi_renderbench"
+  [ -x "$BIN" ] || BIN="$BUILD/Release/nemi_renderbench"
 fi
 [ -x "$BIN" ] || { echo "renderbench binary missing: $BIN"; exit 1; }
 # Use native HDR forward PBR with LumaWeave indirect probes.
 # Direct LUMA MRT, SSR and reflection probes remain separate incompatible routes.
-export AIVERSE_MODEL_SSR=0 AIVERSE_REFLECTION_PROBES=0
-export AIVERSE_PRISMA_TEMPORAL=1 AIVERSE_PRISMA_JITTER=1 AIVERSE_PRISMA_AUTO_EXPOSURE=1
-export AIVERSE_PRISMA_UPSCALE=0 AIVERSE_PRISMA_ADAPTIVE=0
+export NEMI_MODEL_SSR=0 NEMI_REFLECTION_PROBES=0
+export NEMI_PRISMA_TEMPORAL=1 NEMI_PRISMA_JITTER=1 NEMI_PRISMA_AUTO_EXPOSURE=1
+export NEMI_PRISMA_UPSCALE=0 NEMI_PRISMA_ADAPTIVE=0
 # Mixed-scene metadata replay remains independently gated; thin sheets use the canonical fallback.
-export AIVERSE_MACRO_TEMPORAL_RECEIVERS=0 AIVERSE_MACRO_LOCAL_TILES=0
+export NEMI_MACRO_TEMPORAL_RECEIVERS=0 NEMI_MACRO_LOCAL_TILES=0
 if [ "$MODE" = stills ] || [ "$MODE" = all ]; then
   for ((i=0;i<8;i++)); do
     for m in auto off; do
@@ -69,7 +69,7 @@ if [ "$MODE" = shadows ] || [ "$MODE" = all ]; then
     for m in 1 0; do
       stem="$SHADOW_CAP/$(printf '%02d' "$i")-$m"
       echo "--- shadow camera $i sampling=$m"
-      AIVERSE_SHADOW_SAMPLE="$m" "$BIN" --scene "$SCENE/scene-shadows.json" --profile hdr \
+      NEMI_SHADOW_SAMPLE="$m" "$BIN" --scene "$SCENE/scene-shadows.json" --profile hdr \
         --camera "$i" --warmup 60 --samples 30 --freeze-time 0 \
         --output "$stem.json" --capture "$stem.ppm"
       sips -s format png "$stem.ppm" --out "$stem.png" >/dev/null
@@ -79,7 +79,7 @@ if [ "$MODE" = shadows ] || [ "$MODE" = all ]; then
     for i in 0 1; do
       for sample in 1 0; do
         stem="$SHADOW_CAP/leaf-$variant-$i-$sample"
-        AIVERSE_SHADOW_SAMPLE="$sample" AIVERSE_PRISMA_AUTO_EXPOSURE=0 AIVERSE_PRISMA_TEMPORAL=0 \
+        NEMI_SHADOW_SAMPLE="$sample" NEMI_PRISMA_AUTO_EXPOSURE=0 NEMI_PRISMA_TEMPORAL=0 \
           "$BIN" --scene "$SCENE/scene-close-shadows-$variant.json" --profile hdr --camera "$i" \
           --warmup 8 --samples 30 --freeze-time 0 --output "$stem.json" --capture "$stem.ppm"
       done
@@ -91,11 +91,11 @@ if [ "$MODE" = transmission ] || [ "$MODE" = all ]; then
   SSS_CAP="$OUT/transmission-captures"
   mkdir -p "$SSS_CAP"
   for side in on off; do
-    AIVERSE_PRISMA_AUTO_EXPOSURE=0 AIVERSE_PRISMA_TEMPORAL=0 "$BIN" \
+    NEMI_PRISMA_AUTO_EXPOSURE=0 NEMI_PRISMA_TEMPORAL=0 "$BIN" \
       --scene "$SCENE/scene-backlight-$side.json" --profile hdr --camera 0 \
       --warmup 35 --samples 30 --freeze-time 0 --output "$SSS_CAP/$side.json" --capture "$SSS_CAP/$side.ppm"
   done
-  AIVERSE_SHADOW_SAMPLE=0 AIVERSE_PRISMA_AUTO_EXPOSURE=0 AIVERSE_PRISMA_TEMPORAL=0 "$BIN" \
+  NEMI_SHADOW_SAMPLE=0 NEMI_PRISMA_AUTO_EXPOSURE=0 NEMI_PRISMA_TEMPORAL=0 "$BIN" \
     --scene "$SCENE/scene-backlight-on.json" --profile hdr --camera 0 \
     --warmup 35 --samples 30 --freeze-time 0 --output "$SSS_CAP/unshadowed.json" --capture "$SSS_CAP/unshadowed.ppm"
   "$PYTHON" "$SRC/tools/renderbench/verify_macro_sand_grass.py" "$SCENE" --transmission-captures "$SSS_CAP"

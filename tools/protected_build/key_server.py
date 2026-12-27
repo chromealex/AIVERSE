@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference key server for AIVERSE protected builds with the online key source.
+"""Reference key server for Nemi protected builds with the online key source.
 
 A protected build with game.json "protection": {"keySource": "server", "keyServer": URL} writes one
 grant file per build to <Builds>/protected-keys/*.json. This server answers the game's activation
@@ -48,7 +48,7 @@ def load_grants(folder: Path) -> dict:
 
 def make_handler(grants: dict, revoked: set, path: str, origins: list):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "aiverse-key-server/1"
+        server_version = "nemi-key-server/1"
 
         def cors(self) -> None:
             origin = self.headers.get("Origin")

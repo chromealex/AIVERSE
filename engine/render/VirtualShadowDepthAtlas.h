@@ -13,7 +13,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct VirtualShadowAtlasLayout {
     int capacity = 0, columns = 0, rows = 0;
     static VirtualShadowAtlasLayout make(int count) {
@@ -398,4 +398,4 @@ private:
     uint64_t timingTag_ = 0,timingFence_ = 0,lastUpdateFence_ = 0;
     bool ready_ = false,atlasInitialized_ = false;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

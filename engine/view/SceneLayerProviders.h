@@ -9,7 +9,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-namespace aiverse::view {
+namespace nemi::view {
 struct ViewFrameInfo {double seconds=0;float dt=0;uint64_t revision=0;};
 class ViewLayerProviders final {
 public:
@@ -40,4 +40,4 @@ private:
     struct Entry {std::string name;bool enabled;Provider emit;};
     std::vector<Entry> items_;
 };
-} // namespace aiverse::view
+} // namespace nemi::view

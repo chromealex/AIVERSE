@@ -71,7 +71,7 @@
             e.type=E::KeyUp;const bool up=event(e);
             return down&&up;
         };
-        const bool remap=std::getenv("AIVERSE_MARKUP_REMAP")!=nullptr;
+        const bool remap=std::getenv("NEMI_MARKUP_REMAP")!=nullptr;
         const auto toggle=remap?K::F8:K::F9,clip=remap?K::F7:K::F10,close=remap?K::F6:K::Escape;
         if(!authority_.controllable())return;
         if(hostPhase_==0) {
@@ -90,7 +90,7 @@
                     ++hostSamples_;
                 }
             }
-            if(seconds<(std::getenv("AIVERSE_MARKUP_MEASURE")?30.:1.))return;
+            if(seconds<(std::getenv("NEMI_MARKUP_MEASURE")?30.:1.))return;
             std::fprintf(stderr,"[host-test] clip=%d frames=%d seconds=%.3f frame_ms=%.3f render_cpu_ms=%.3f gpu_ms=%.3f\n",
                          int(clipOn_),hostFrames_,seconds,1000.*seconds/hostFrames_,hostSamples_?hostCpu_/hostSamples_:-1.,
                          hostGpuSamples_?hostGpu_/hostGpuSamples_:-1.);

@@ -30,7 +30,7 @@
 #include "ParticleSystem.h"
 #include "../sim/Simulation.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 struct Rules;
 
 struct SceneObject;
@@ -155,4 +155,4 @@ private:
     int played_ = 0, rejected_ = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

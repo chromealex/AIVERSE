@@ -18,9 +18,9 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 
 class Recorder final : public gfx::Device {
 public:
@@ -54,7 +54,7 @@ public:
     }
     void updateBuffer(gfx::BufferHandle h,const void* bytes,size_t length,
                       size_t offset=0) override {
-        AIVERSE_TEST_CHECK(data_.count(h.id)&&offset<=data_[h.id].size()&&
+        NEMI_TEST_CHECK(data_.count(h.id)&&offset<=data_[h.id].size()&&
                length<=data_[h.id].size()-offset);
         std::memcpy(data_[h.id].data()+offset,bytes,length);
     }
@@ -145,7 +145,7 @@ static void testBackend(gfx::Backend backend,bool mdi){
     Recorder dev(backend,mdi);
     Model original=makeModel();
     const auto asset=makeAsset();
-    if(mdi)AIVERSE_TEST_CHECK(uploadModelToGeometryPool(dev,original));
+    if(mdi)NEMI_TEST_CHECK(uploadModelToGeometryPool(dev,original));
     else {
         gfx::BufferDesc v{};v.type=gfx::BufferType::Vertex;
         v.size=original.vertices.size()*sizeof(ModelVertex);
@@ -155,7 +155,7 @@ static void testBackend(gfx::Backend backend,bool mdi){
         i.size=original.indices.size()*sizeof(uint32_t);
         i.data=original.indices.data();
         original.ib=dev.createBuffer(i);
-        AIVERSE_TEST_CHECK(original.vb.valid()&&original.ib.valid());
+        NEMI_TEST_CHECK(original.vb.valid()&&original.ib.valid());
     }
     const auto vb=original.vb;
     const auto ib=original.ib;
@@ -166,111 +166,111 @@ static void testBackend(gfx::Backend backend,bool mdi){
     auto incomplete=makeAsset();
     incomplete.primitives[0].geometry.nodes[1].indexCount=6;
     PortableSource rejected;
-    AIVERSE_TEST_CHECK(!rejected.stage(dev,original,incomplete,&error));
-    AIVERSE_TEST_CHECK(dev.allocs==initialAllocations);
+    NEMI_TEST_CHECK(!rejected.stage(dev,original,incomplete,&error));
+    NEMI_TEST_CHECK(dev.allocs==initialAllocations);
     auto badBounds=makeAsset();
     badBounds.primitives[0].geometry.bounds[0].min[0]=0.f;
-    AIVERSE_TEST_CHECK(!rejected.stage(dev,original,badBounds,&error));
-    AIVERSE_TEST_CHECK(dev.allocs==initialAllocations);
+    NEMI_TEST_CHECK(!rejected.stage(dev,original,badBounds,&error));
+    NEMI_TEST_CHECK(dev.allocs==initialAllocations);
     PortableSource staged;
-    AIVERSE_TEST_CHECK(staged.stage(dev,original,asset,&error));
-    AIVERSE_TEST_CHECK(error.empty());
-    AIVERSE_TEST_CHECK(staged.validFor(original));
-    AIVERSE_TEST_CHECK(staged.stats().pooledIndices == mdi);
-    AIVERSE_TEST_CHECK(staged.stats().dedicatedIndices == !mdi);
-    AIVERSE_TEST_CHECK(dev.allocs==initialAllocations+(!mdi?1u:0u));
-    AIVERSE_TEST_CHECK(staged.indexBuffer().valid());
-    if(mdi)AIVERSE_TEST_CHECK(staged.indexBuffer()==ib);
-    else AIVERSE_TEST_CHECK(staged.indexBuffer()!=ib);
+    NEMI_TEST_CHECK(staged.stage(dev,original,asset,&error));
+    NEMI_TEST_CHECK(error.empty());
+    NEMI_TEST_CHECK(staged.validFor(original));
+    NEMI_TEST_CHECK(staged.stats().pooledIndices == mdi);
+    NEMI_TEST_CHECK(staged.stats().dedicatedIndices == !mdi);
+    NEMI_TEST_CHECK(dev.allocs==initialAllocations+(!mdi?1u:0u));
+    NEMI_TEST_CHECK(staged.indexBuffer().valid());
+    if(mdi)NEMI_TEST_CHECK(staged.indexBuffer()==ib);
+    else NEMI_TEST_CHECK(staged.indexBuffer()!=ib);
     PortablePassView fine{mat4::identity(),800,600,true,.01f};
     PortablePassView coarse{mat4::identity(),800,600,true,10000.f};
     Model renderModel;
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{coarse,fine},false,
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{coarse,fine},false,
                                renderModel,&error));
-    AIVERSE_TEST_CHECK(renderModel.vb==vb);
-    AIVERSE_TEST_CHECK(renderModel.ib==staged.indexBuffer());
-    AIVERSE_TEST_CHECK(renderModel.gpuFirstIndex==staged.firstIndex());
-    AIVERSE_TEST_CHECK(renderModel.meshes.size()==1);
-    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
-    AIVERSE_TEST_CHECK(renderModel.materials.size()==original.materials.size());
+    NEMI_TEST_CHECK(renderModel.vb==vb);
+    NEMI_TEST_CHECK(renderModel.ib==staged.indexBuffer());
+    NEMI_TEST_CHECK(renderModel.gpuFirstIndex==staged.firstIndex());
+    NEMI_TEST_CHECK(renderModel.meshes.size()==1);
+    NEMI_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(renderModel.materials.size()==original.materials.size());
     {
         const auto fineIndices=staged.preparedCpuIndices(renderModel,0,0);
-        AIVERSE_TEST_CHECK(fineIndices.size()==3&&fineIndices.data()==asset.primitives[0].geometry.indices.data()+6);
+        NEMI_TEST_CHECK(fineIndices.size()==3&&fineIndices.data()==asset.primitives[0].geometry.indices.data()+6);
         std::vector<GeometryClipmapLumaSceneCaster> casters;
         const auto placement=mat4::translate({10,20,30});
-        AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,renderModel,placement,casters,2));
-        AIVERSE_TEST_CHECK(casters.size()==2&&casters[0].triangle.a.x==9.5f&&casters[0].triangle.a.y==19.5f);
-        AIVERSE_TEST_CHECK(!appendLumaPortableStrataCasters(staged,renderModel,placement,casters,3)&&casters.size()==2);
+        NEMI_TEST_CHECK(appendLumaPortableStrataCasters(staged,renderModel,placement,casters,2));
+        NEMI_TEST_CHECK(casters.size()==2&&casters[0].triangle.a.x==9.5f&&casters[0].triangle.a.y==19.5f);
+        NEMI_TEST_CHECK(!appendLumaPortableStrataCasters(staged,renderModel,placement,casters,3)&&casters.size()==2);
         // No second selection and no borrowing from an unrelated GPU buffer.
         auto saved=renderModel.ib;renderModel.ib={saved.id+999};
-        AIVERSE_TEST_CHECK(!appendLumaPortableStrataCasters(staged,renderModel,placement,casters,4)&&casters.size()==2);
+        NEMI_TEST_CHECK(!appendLumaPortableStrataCasters(staged,renderModel,placement,casters,4)&&casters.size()==2);
         renderModel.ib=saved;
     }
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{coarse},false,
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{coarse},false,
                                renderModel,&error));
-    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==1);
-    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives[0].indexCount==6);
+    NEMI_TEST_CHECK(renderModel.meshes[0].primitives.size()==1);
+    NEMI_TEST_CHECK(renderModel.meshes[0].primitives[0].indexCount==6);
     {
         const auto coarseIndices=staged.preparedCpuIndices(renderModel,0,0);
-        AIVERSE_TEST_CHECK(coarseIndices.size()==6&&coarseIndices.data()==asset.primitives[0].geometry.indices.data());
+        NEMI_TEST_CHECK(coarseIndices.size()==6&&coarseIndices.data()==asset.primitives[0].geometry.indices.data());
         std::vector<GeometryClipmapLumaSceneCaster> casters;
-        AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,renderModel,mat4::identity(),casters,2)&&casters.size()==2);
+        NEMI_TEST_CHECK(appendLumaPortableStrataCasters(staged,renderModel,mat4::identity(),casters,2)&&casters.size()==2);
         auto& p=renderModel.meshes[0].primitives[0];const auto saved=p.firstIndex;
         p.firstIndex=uint32_t(asset.primitives[0].geometry.indices.size()-3);
-        AIVERSE_TEST_CHECK(!appendLumaPortableStrataCasters(staged,renderModel,mat4::identity(),casters,4)&&casters.size()==2);
+        NEMI_TEST_CHECK(!appendLumaPortableStrataCasters(staged,renderModel,mat4::identity(),casters,4)&&casters.size()==2);
         p.firstIndex=saved;
     }
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{},true,
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{},true,
                                renderModel,&error));
-    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
     // Independent auxiliary selection must not invalidate the main view's
     // CPU capture, mutate its frontier/debug publication or upload indices.
     {
         staged.setDebugCaptureEnabled(true);
         PortableCpuIndexCapture mainCapture;
-        AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,
+        NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,
             renderModel,&error,nullptr,0,nullptr,&mainCapture));
-        AIVERSE_TEST_CHECK(mainCapture.valid()&&mainCapture.indexCount()==6);
+        NEMI_TEST_CHECK(mainCapture.valid()&&mainCapture.indexCount()==6);
         const auto primaryIndices=staged.capturedCpuIndices(renderModel,mat4::identity(),mainCapture,0,0);
-        AIVERSE_TEST_CHECK(primaryIndices.size()==3);
+        NEMI_TEST_CHECK(primaryIndices.size()==3);
         const auto primaryFirst=renderModel.meshes[0].primitives[0].firstIndex;
         const auto primaryDebug=staged.debugSelection();
         const auto before=staged.stats();
         const auto allocations=dev.allocs,releases=dev.releases;
         const auto bytes=dev.data_;
         Model auxiliary;
-        AIVERSE_TEST_CHECK(staged.prepareResidentViewAlias(mat4::identity(),{coarse},false,auxiliary,&error));
-        AIVERSE_TEST_CHECK(auxiliary.vb==renderModel.vb&&auxiliary.ib==renderModel.ib&&
+        NEMI_TEST_CHECK(staged.prepareResidentViewAlias(mat4::identity(),{coarse},false,auxiliary,&error));
+        NEMI_TEST_CHECK(auxiliary.vb==renderModel.vb&&auxiliary.ib==renderModel.ib&&
             auxiliary.gpuFirstIndex==renderModel.gpuFirstIndex&&staged.ownsAlias(auxiliary));
-        AIVERSE_TEST_CHECK(auxiliary.meshes[0].primitives.size()==1&&
+        NEMI_TEST_CHECK(auxiliary.meshes[0].primitives.size()==1&&
             renderModel.meshes[0].primitives.size()==2&&
             renderModel.meshes[0].primitives[0].firstIndex==primaryFirst);
-        AIVERSE_TEST_CHECK(staged.capturedCpuIndices(renderModel,mat4::identity(),mainCapture,0,0).data()==primaryIndices.data());
-        AIVERSE_TEST_CHECK(staged.debugSelection().size()==primaryDebug.size());
+        NEMI_TEST_CHECK(staged.capturedCpuIndices(renderModel,mat4::identity(),mainCapture,0,0).data()==primaryIndices.data());
+        NEMI_TEST_CHECK(staged.debugSelection().size()==primaryDebug.size());
         for(size_t k=0;k<primaryDebug.size();++k)
-            AIVERSE_TEST_CHECK(staged.debugSelection()[k].primitive==primaryDebug[k].primitive&&
+            NEMI_TEST_CHECK(staged.debugSelection()[k].primitive==primaryDebug[k].primitive&&
                 staged.debugSelection()[k].node==primaryDebug[k].node);
-        AIVERSE_TEST_CHECK(!auxiliary.macroSurfaceRayStrataAliasCatalog);
+        NEMI_TEST_CHECK(!auxiliary.macroSurfaceRayStrataAliasCatalog);
         const std::vector<PortablePassView> views{coarse};
         const auto world=mat4::identity();
-        AIVERSE_TEST_CHECK(!staged.prepareResidentViewPacket(9,world,views,false,&error));
+        NEMI_TEST_CHECK(!staged.prepareResidentViewPacket(9,world,views,false,&error));
         dev.testSubmissionFence_=12;dev.testCompletedFence_=11;
         auto packet=staged.prepareResidentViewPacket(9,world,views,false,&error);
-        AIVERSE_TEST_CHECK(packet&&packet->view()==9&&packet->fence()==12&&
+        NEMI_TEST_CHECK(packet&&packet->view()==9&&packet->fence()==12&&
             packet->matches(dev,9,world,views,false)&&packet->model().ib==auxiliary.ib);
-        AIVERSE_TEST_CHECK(!packet->matches(dev,10,world,views,false)&&
+        NEMI_TEST_CHECK(!packet->matches(dev,10,world,views,false)&&
             !packet->matches(dev,9,world,views,true)&&
             !packet->matches(dev,9,mat4::translate({1,0,0}),views,false));
         auto changed=views;changed[0].width++;
-        AIVERSE_TEST_CHECK(!packet->matches(dev,9,world,changed,false));
+        NEMI_TEST_CHECK(!packet->matches(dev,9,world,changed,false));
         changed=views;changed[0].viewProjection.m[0]=NAN;
-        AIVERSE_TEST_CHECK(!staged.prepareResidentViewPacket(9,world,changed,false,&error));
+        NEMI_TEST_CHECK(!staged.prepareResidentViewPacket(9,world,changed,false,&error));
         Recorder foreign(backend,mdi);foreign.testSubmissionFence_=12;
-        AIVERSE_TEST_CHECK(!packet->current(foreign));
+        NEMI_TEST_CHECK(!packet->current(foreign));
         const auto originalVB=original.vb;original.vb={originalVB.id+1000};
-        AIVERSE_TEST_CHECK(!packet->current(dev));original.vb=originalVB;
-        dev.testCompletedFence_=12;AIVERSE_TEST_CHECK(!packet->current(dev));
-        dev.testSubmissionFence_=13;AIVERSE_TEST_CHECK(!packet->current(dev));
+        NEMI_TEST_CHECK(!packet->current(dev));original.vb=originalVB;
+        dev.testCompletedFence_=12;NEMI_TEST_CHECK(!packet->current(dev));
+        dev.testSubmissionFence_=13;NEMI_TEST_CHECK(!packet->current(dev));
         packet.reset();
         // Fence completion and CPU detachment are independent conditions.
         // Ticket identity must not alias a later packet at a recycled address.
@@ -278,37 +278,37 @@ static void testBackend(gfx::Backend backend,bool mdi){
         auto a=staged.prepareResidentViewPacket(9,world,views,false,&error);
         auto b=staged.prepareResidentViewPacket(10,world,views,false,&error);
         auto spare=staged.prepareResidentViewPacket(11,world,views,false,&error);
-        AIVERSE_TEST_CHECK(a&&b&&spare&&tiny.adopt(spare)==0&&spare&&
+        NEMI_TEST_CHECK(a&&b&&spare&&tiny.adopt(spare)==0&&spare&&
             foreignPool.adopt(spare)==0&&spare);
         const auto first=pool.adopt(a),second=pool.adopt(b);
-        AIVERSE_TEST_CHECK(first&&second&&first!=second&&!a&&!b&&pool.size()==2&&
+        NEMI_TEST_CHECK(first&&second&&first!=second&&!a&&!b&&pool.size()==2&&
             pool.records()>0&&pool.retainsSource(original));
-        AIVERSE_TEST_CHECK(pool.current(first)&&pool.current(second)&&pool.adopt(spare)==0&&spare);
-        AIVERSE_TEST_CHECK(pool.markCpuDetached(first)&&!pool.markCpuDetached(first)&&
+        NEMI_TEST_CHECK(pool.current(first)&&pool.current(second)&&pool.adopt(spare)==0&&spare);
+        NEMI_TEST_CHECK(pool.markCpuDetached(first)&&!pool.markCpuDetached(first)&&
             !pool.current(first)&&pool.collect()==0);
         dev.testCompletedFence_=13;
-        dev.healthy_=false;AIVERSE_TEST_CHECK(pool.collect()==0);dev.healthy_=true;
-        AIVERSE_TEST_CHECK(pool.collect()==1&&pool.size()==1&&pool.retainsSource(original)&&
+        dev.healthy_=false;NEMI_TEST_CHECK(pool.collect()==0);dev.healthy_=true;
+        NEMI_TEST_CHECK(pool.collect()==1&&pool.size()==1&&pool.retainsSource(original)&&
             !pool.current(second)&&pool.collect()==0);
-        AIVERSE_TEST_CHECK(pool.markCpuDetached(second)&&pool.collect()==1&&
+        NEMI_TEST_CHECK(pool.markCpuDetached(second)&&pool.collect()==1&&
             pool.empty()&&pool.records()==0&&!pool.retainsSource(original));
-        AIVERSE_TEST_CHECK(pool.adopt(spare)==0&&spare);
+        NEMI_TEST_CHECK(pool.adopt(spare)==0&&spare);
         spare.reset();dev.testSubmissionFence_=14;
         auto next=staged.prepareResidentViewPacket(9,world,views,false,&error);
         const auto third=pool.adopt(next);
-        AIVERSE_TEST_CHECK(third>second&&!pool.current(first)&&pool.current(third));
-        AIVERSE_TEST_CHECK(pool.markCpuDetached(third)&&pool.collect()==0);
-        dev.testCompletedFence_=14;AIVERSE_TEST_CHECK(pool.collect()==1&&pool.empty());
+        NEMI_TEST_CHECK(third>second&&!pool.current(first)&&pool.current(third));
+        NEMI_TEST_CHECK(pool.markCpuDetached(third)&&pool.collect()==0);
+        dev.testCompletedFence_=14;NEMI_TEST_CHECK(pool.collect()==1&&pool.empty());
         dev.testSubmissionFence_=dev.testCompletedFence_=0;
-        AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{},false,auxiliary,&error));
-        AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,original,&error));
-        AIVERSE_TEST_CHECK(auxiliary.meshes[0].primitives.size()==1);
-        AIVERSE_TEST_CHECK(staged.stats().drawPreparations==before.drawPreparations&&
+        NEMI_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{},false,auxiliary,&error));
+        NEMI_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,original,&error));
+        NEMI_TEST_CHECK(auxiliary.meshes[0].primitives.size()==1);
+        NEMI_TEST_CHECK(staged.stats().drawPreparations==before.drawPreparations&&
             staged.stats().fallbackPreparations==before.fallbackPreparations&&
             staged.stats().selectedClusters==before.selectedClusters&&
             staged.stats().forcedFinest==before.forcedFinest);
-        AIVERSE_TEST_CHECK(dev.allocs==allocations&&dev.releases==releases&&dev.data_==bytes);
-        AIVERSE_TEST_CHECK(staged.capturedCpuIndices(renderModel,mat4::identity(),mainCapture,0,0).size()==3);
+        NEMI_TEST_CHECK(dev.allocs==allocations&&dev.releases==releases&&dev.data_==bytes);
+        NEMI_TEST_CHECK(staged.capturedCpuIndices(renderModel,mat4::identity(),mainCapture,0,0).size()==3);
         staged.setDebugCaptureEnabled(false);
     }
     // A source Model can be reuploaded without an explicit revision bump.
@@ -316,51 +316,51 @@ static void testBackend(gfx::Backend backend,bool mdi){
     // old page offsets, leaving the current output alias unchanged.
     const auto savedVB=original.vb;
     original.vb=gfx::BufferHandle{savedVB.id+1000};
-    AIVERSE_TEST_CHECK(!staged.validFor(original));
-    AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,renderModel,&error));
-    AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
+    NEMI_TEST_CHECK(!staged.validFor(original));
+    NEMI_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,renderModel,&error));
+    NEMI_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
                                 renderModel,&error));
-    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
     original.vb=savedVB;
     const uint32_t savedFirstIndex=original.gpuFirstIndex;
     original.gpuFirstIndex=savedFirstIndex+1;
-    AIVERSE_TEST_CHECK(!staged.validFor(original));
+    NEMI_TEST_CHECK(!staged.validFor(original));
     original.gpuFirstIndex=savedFirstIndex;
-    AIVERSE_TEST_CHECK(staged.validFor(original));
+    NEMI_TEST_CHECK(staged.validFor(original));
     // Ownership is device-local: a foreign device's matching numeric handles
     // must not release this staged source. On device loss, fail closed and
     // leave the caller's last prepared alias unchanged for Legacy fallback.
     Recorder foreign(backend,mdi);
     staged.shutdown(foreign);
-    AIVERSE_TEST_CHECK(staged.validFor(original));
-    AIVERSE_TEST_CHECK(foreign.releases==0);
+    NEMI_TEST_CHECK(staged.validFor(original));
+    NEMI_TEST_CHECK(foreign.releases==0);
     dev.healthy_=false;
-    AIVERSE_TEST_CHECK(!staged.validFor(original));
-    AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
+    NEMI_TEST_CHECK(!staged.validFor(original));
+    NEMI_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
                                 renderModel,&error));
-    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
     dev.healthy_=true;
-    AIVERSE_TEST_CHECK(staged.validFor(original));
+    NEMI_TEST_CHECK(staged.validFor(original));
     // A material swap that disables the opaque source is a strict fallback:
     // rejected prepare does not clobber the last valid alias.
     original.materials[0].alpha=AlphaMode::Blend;
-    AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
+    NEMI_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
                                 renderModel,&error));
-    AIVERSE_TEST_CHECK(!error.empty());
-    AIVERSE_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(!error.empty());
+    NEMI_TEST_CHECK(renderModel.meshes[0].primitives.size()==2);
     original.materials[0].alpha=AlphaMode::Opaque;
     original.markMaterialChanged();
-    AIVERSE_TEST_CHECK(!staged.validFor(original));
-    AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
+    NEMI_TEST_CHECK(!staged.validFor(original));
+    NEMI_TEST_CHECK(!staged.prepareModel(mat4::identity(),{fine},false,
                                 renderModel,&error));
     // Renderer consumes the alias and never submits original alongside it.
     dev.drawIndexed(renderModel.meshes[0].primitives[0].indexCount);
-    AIVERSE_TEST_CHECK(dev.draws==1);
+    NEMI_TEST_CHECK(dev.draws==1);
     renderModel=Model{}; // borrow released before source/page shutdown
     staged.shutdown(dev);
     if(mdi)releaseModelGeometryPool(dev,original);
     else {dev.destroyBuffer(vb);dev.destroyBuffer(ib);}
-    AIVERSE_TEST_CHECK(dev.data_.empty());
+    NEMI_TEST_CHECK(dev.data_.empty());
 }
 // GeometryScene may already have legacy cluster/occluder metadata before
 // staging Strata. It is NOT a second geometry source in the prepared alias:
@@ -369,7 +369,7 @@ static void testLegacyClusteredSource(gfx::Backend backend) {
     Recorder dev(backend,false);
     Model source=makeModel();
     prepareGeometry(source);
-    AIVERSE_TEST_CHECK(source.geometry);
+    NEMI_TEST_CHECK(source.geometry);
     const ModelAsset asset=makeAsset();
     gfx::BufferDesc vb{};
     vb.type=gfx::BufferType::Vertex;
@@ -383,15 +383,15 @@ static void testLegacyClusteredSource(gfx::Backend backend) {
     source.ib=dev.createBuffer(ib);
     PortableSource staged;
     std::string error;
-    AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error));
-    AIVERSE_TEST_CHECK(staged.stats().dedicatedIndices);
+    NEMI_TEST_CHECK(staged.stage(dev,source,asset,&error));
+    NEMI_TEST_CHECK(staged.stats().dedicatedIndices);
     Model alias;
     PortablePassView fine{mat4::identity(),640,480,true,.01f};
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    AIVERSE_TEST_CHECK(!alias.geometry);
-    AIVERSE_TEST_CHECK(source.geometry);
-    AIVERSE_TEST_CHECK(alias.vb==source.vb);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    NEMI_TEST_CHECK(!alias.geometry);
+    NEMI_TEST_CHECK(source.geometry);
+    NEMI_TEST_CHECK(alias.vb==source.vb);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==2);
     {   // Opt-in merge: the two adjacent leaves become ONE primitive that
         // covers exactly the same indices (fewer draws, same geometry).
         const uint32_t first=alias.meshes[0].primitives[0].firstIndex;
@@ -401,17 +401,17 @@ static void testLegacyClusteredSource(gfx::Backend backend) {
             alias.meshes[0].primitives[0].indexCount==alias.meshes[0].primitives[1].firstIndex;
         staged.setMergeAdjacentClusters(true);
         Model merged;
-        AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,merged,&error));
+        NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,merged,&error));
         if(adjacent){
-            AIVERSE_TEST_CHECK(merged.meshes[0].primitives.size()==1);
-            AIVERSE_TEST_CHECK(merged.meshes[0].primitives[0].firstIndex==first);
-            AIVERSE_TEST_CHECK(merged.meshes[0].primitives[0].indexCount==total);
+            NEMI_TEST_CHECK(merged.meshes[0].primitives.size()==1);
+            NEMI_TEST_CHECK(merged.meshes[0].primitives[0].firstIndex==first);
+            NEMI_TEST_CHECK(merged.meshes[0].primitives[0].indexCount==total);
             const auto indices=staged.preparedCpuIndices(merged,0,0);
-            AIVERSE_TEST_CHECK(indices.size()==total);
+            NEMI_TEST_CHECK(indices.size()==total);
             std::vector<GeometryClipmapLumaSceneCaster> casters;
-            AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,merged,mat4::identity(),casters,total/3)&&casters.size()==total/3);
+            NEMI_TEST_CHECK(appendLumaPortableStrataCasters(staged,merged,mat4::identity(),casters,total/3)&&casters.size()==total/3);
         }else{
-            AIVERSE_TEST_CHECK(merged.meshes[0].primitives.size()==2);
+            NEMI_TEST_CHECK(merged.meshes[0].primitives.size()==2);
         }
         staged.setMergeAdjacentClusters(false);
     }
@@ -419,7 +419,7 @@ static void testLegacyClusteredSource(gfx::Backend backend) {
     staged.shutdown(dev);
     dev.destroyBuffer(source.vb);
     dev.destroyBuffer(source.ib);
-    AIVERSE_TEST_CHECK(dev.data_.empty());
+    NEMI_TEST_CHECK(dev.data_.empty());
 }
 
 static void testStreamedPortable(gfx::Backend backend) {
@@ -440,53 +440,53 @@ static void testStreamedPortable(gfx::Backend backend) {
     PortableSource staged;
     // Root requires six uint32 indices = 24 bytes. Insufficient budgets
     // refuse staged Strata, retaining source Legacy geometry unchanged.
-    AIVERSE_TEST_CHECK(!staged.stage(dev,source,asset,&error,23));
-    AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error,48));
-    AIVERSE_TEST_CHECK(staged.streamingEnabled());
+    NEMI_TEST_CHECK(!staged.stage(dev,source,asset,&error,23));
+    NEMI_TEST_CHECK(staged.stage(dev,source,asset,&error,48));
+    NEMI_TEST_CHECK(staged.streamingEnabled());
     Model refusedAuxiliary;
-    AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,refusedAuxiliary,&error));
-    AIVERSE_TEST_CHECK(!refusedAuxiliary.vb.valid());
-    AIVERSE_TEST_CHECK(staged.stats().residentIndexBytes==24);
+    NEMI_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{fine},false,refusedAuxiliary,&error));
+    NEMI_TEST_CHECK(!refusedAuxiliary.vb.valid());
+    NEMI_TEST_CHECK(staged.stats().residentIndexBytes==24);
     const auto rootBuffer=staged.indexBuffer();
     Model alias;
     PortableCpuIndexCapture capture;
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&capture));
-    AIVERSE_TEST_CHECK(capture.valid()&&capture.indexCount()==6);
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&capture));
+    NEMI_TEST_CHECK(capture.valid()&&capture.indexCount()==6);
     std::vector<GeometryClipmapLumaSceneCaster> casters;
-    AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2));
-    AIVERSE_TEST_CHECK(casters.size()==2);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives[0].indexCount==6);
+    NEMI_TEST_CHECK(appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2));
+    NEMI_TEST_CHECK(casters.size()==2);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==1);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives[0].indexCount==6);
     std::vector<IndexDemand> demands;
-    AIVERSE_TEST_CHECK(staged.collectResidencyDemands(mat4::identity(),{fine},false,demands));
-    AIVERSE_TEST_CHECK(demands.size()==2);
+    NEMI_TEST_CHECK(staged.collectResidencyDemands(mat4::identity(),{fine},false,demands));
+    NEMI_TEST_CHECK(demands.size()==2);
     // Failure must NOT publish half-loaded children, or destroy root VB/IB.
     dev.failNextIndex_=true;
-    AIVERSE_TEST_CHECK(!staged.updateResidency(demands,&error));
-    AIVERSE_TEST_CHECK(staged.indexBuffer()==rootBuffer);
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
-    AIVERSE_TEST_CHECK(staged.updateResidency(demands,&error));
-    AIVERSE_TEST_CHECK(staged.indexBuffer()!=rootBuffer);
-    AIVERSE_TEST_CHECK(staged.stats().residentIndexBytes==48);
+    NEMI_TEST_CHECK(!staged.updateResidency(demands,&error));
+    NEMI_TEST_CHECK(staged.indexBuffer()==rootBuffer);
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==1);
+    NEMI_TEST_CHECK(staged.updateResidency(demands,&error));
+    NEMI_TEST_CHECK(staged.indexBuffer()!=rootBuffer);
+    NEMI_TEST_CHECK(staged.stats().residentIndexBytes==48);
     casters.clear();
-    AIVERSE_TEST_CHECK(!appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2)&&casters.empty());
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&capture));
-    AIVERSE_TEST_CHECK(capture.valid()&&capture.indexCount()==6);
-    AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2)&&casters.size()==2);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
-    AIVERSE_TEST_CHECK(alias.ib==staged.indexBuffer());
-    AIVERSE_TEST_CHECK(alias.vb==source.vb);
-    AIVERSE_TEST_CHECK(staged.updateResidency({},&error));
-    AIVERSE_TEST_CHECK(staged.stats().residentIndexBytes==24);
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
-    AIVERSE_TEST_CHECK(dev.data_.size()==3); // source VB+IB and exactly one active sidecar
+    NEMI_TEST_CHECK(!appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2)&&casters.empty());
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&capture));
+    NEMI_TEST_CHECK(capture.valid()&&capture.indexCount()==6);
+    NEMI_TEST_CHECK(appendLumaPortableStrataCasters(staged,alias,mat4::identity(),capture,casters,2)&&casters.size()==2);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(alias.ib==staged.indexBuffer());
+    NEMI_TEST_CHECK(alias.vb==source.vb);
+    NEMI_TEST_CHECK(staged.updateResidency({},&error));
+    NEMI_TEST_CHECK(staged.stats().residentIndexBytes==24);
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==1);
+    NEMI_TEST_CHECK(dev.data_.size()==3); // source VB+IB and exactly one active sidecar
     alias=Model{}; // renderer must finish before source/sidecar destruction
     staged.shutdown(dev);
     dev.destroyBuffer(source.vb);
     dev.destroyBuffer(source.ib);
-    AIVERSE_TEST_CHECK(dev.data_.empty());
+    NEMI_TEST_CHECK(dev.data_.empty());
 }
 
 // End-to-end CPU LOD model alias + stable Metal/Vulkan Storage/INDEX
@@ -507,50 +507,50 @@ static void testIncrementalPortable(gfx::Backend backend) {
     source.ib=dev.createBuffer(desc);
     PortableSource staged;
     std::string error;
-    AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error,48,true,24));
-    AIVERSE_TEST_CHECK(staged.streamingEnabled());
-    AIVERSE_TEST_CHECK(staged.residencyStats() && staged.residencyStats()->incremental);
+    NEMI_TEST_CHECK(staged.stage(dev,source,asset,&error,48,true,24));
+    NEMI_TEST_CHECK(staged.streamingEnabled());
+    NEMI_TEST_CHECK(staged.residencyStats() && staged.residencyStats()->incremental);
     const auto indexBuffer=staged.indexBuffer();
-    AIVERSE_TEST_CHECK(staged.residencyStats()->arenaBytes==48);
-    AIVERSE_TEST_CHECK(staged.residencyStats()->activeBytes==24);
+    NEMI_TEST_CHECK(staged.residencyStats()->arenaBytes==48);
+    NEMI_TEST_CHECK(staged.residencyStats()->activeBytes==24);
     PortablePassView fine{mat4::identity(),800,600,true,.01f};
     Model alias;
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    AIVERSE_TEST_CHECK(alias.ib==indexBuffer);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    NEMI_TEST_CHECK(alias.ib==indexBuffer);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==1);
     std::vector<IndexDemand> demands;
-    AIVERSE_TEST_CHECK(staged.collectResidencyDemands(mat4::identity(),{fine},false,demands));
-    AIVERSE_TEST_CHECK(staged.updateResidency(demands,&error));
-    AIVERSE_TEST_CHECK(staged.indexBuffer()==indexBuffer);
-    AIVERSE_TEST_CHECK(staged.residencyStats()->activeBytes==48);
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    AIVERSE_TEST_CHECK(alias.ib==indexBuffer && alias.vb==source.vb);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives[0].firstIndex==6);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives[1].firstIndex==9);
+    NEMI_TEST_CHECK(staged.collectResidencyDemands(mat4::identity(),{fine},false,demands));
+    NEMI_TEST_CHECK(staged.updateResidency(demands,&error));
+    NEMI_TEST_CHECK(staged.indexBuffer()==indexBuffer);
+    NEMI_TEST_CHECK(staged.residencyStats()->activeBytes==48);
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    NEMI_TEST_CHECK(alias.ib==indexBuffer && alias.vb==source.vb);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives[0].firstIndex==6);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives[1].firstIndex==9);
     PortableCpuIndexCapture captured;
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&captured));
-    AIVERSE_TEST_CHECK(captured.valid());
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&captured));
+    NEMI_TEST_CHECK(captured.valid());
     const auto leaf=staged.capturedCpuIndices(alias,mat4::identity(),captured,0,1);
-    AIVERSE_TEST_CHECK(leaf.size()==3&&leaf[0]==1&&leaf[1]==3&&leaf[2]==2);
+    NEMI_TEST_CHECK(leaf.size()==3&&leaf[0]==1&&leaf[1]==3&&leaf[2]==2);
     // Unknown frame serial: keep GPU-visible children resident.
-    AIVERSE_TEST_CHECK(staged.updateResidency({},&error));
-    AIVERSE_TEST_CHECK(staged.residencyStats()->activeBytes==48);
-    AIVERSE_TEST_CHECK(staged.residencyStats()->fenceReuseDeferrals>0);
+    NEMI_TEST_CHECK(staged.updateResidency({},&error));
+    NEMI_TEST_CHECK(staged.residencyStats()->activeBytes==48);
+    NEMI_TEST_CHECK(staged.residencyStats()->fenceReuseDeferrals>0);
     // Valid serial: retire children without reusing in-flight slots.
     dev.testFrameSerial_=1;
-    AIVERSE_TEST_CHECK(staged.updateResidency({},&error));
-    AIVERSE_TEST_CHECK(staged.residencyStats()->activeBytes==24);
-    AIVERSE_TEST_CHECK(staged.indexBuffer()==indexBuffer);
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives[0].firstIndex==0);
-    AIVERSE_TEST_CHECK(dev.allocs==3); // source VB, source IB, one stable index arena
+    NEMI_TEST_CHECK(staged.updateResidency({},&error));
+    NEMI_TEST_CHECK(staged.residencyStats()->activeBytes==24);
+    NEMI_TEST_CHECK(staged.indexBuffer()==indexBuffer);
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==1);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives[0].firstIndex==0);
+    NEMI_TEST_CHECK(dev.allocs==3); // source VB, source IB, one stable index arena
     alias=Model{};
     staged.shutdown(dev);
     dev.destroyBuffer(source.vb);
     dev.destroyBuffer(source.ib);
-    AIVERSE_TEST_CHECK(dev.data_.empty());
+    NEMI_TEST_CHECK(dev.data_.empty());
 }
 
 static void testStreamedTemporalDemands() {
@@ -568,46 +568,46 @@ static void testStreamedTemporalDemands() {
     model.ib=dev.createBuffer(desc);
     PortableSource source;
     std::string error;
-    AIVERSE_TEST_CHECK(source.stage(dev,model,asset,&error,48));
-    AIVERSE_TEST_CHECK(source.streamingEnabled());
+    NEMI_TEST_CHECK(source.stage(dev,model,asset,&error,48));
+    NEMI_TEST_CHECK(source.streamingEnabled());
     const auto& b=asset.primitives[0].geometry.bounds[0];
     const float projected=geometryErrorPixels(mat4::identity(),
         {b.min[0],b.min[1],b.min[2]},
         {b.max[0],b.max[1],b.max[2]},
         asset.primitives[0].geometry.nodes[0].geometricError,
         800,600,true);
-    AIVERSE_TEST_CHECK(std::isfinite(projected) && projected>0);
+    NEMI_TEST_CHECK(std::isfinite(projected) && projected>0);
     PortablePassView pass{mat4::identity(),800,600,true,projected*.95f};
     PortableLodHistory history;
     std::vector<IndexDemand> demands;
-    AIVERSE_TEST_CHECK(source.collectResidencyDemands(mat4::identity(),{pass},false,
+    NEMI_TEST_CHECK(source.collectResidencyDemands(mat4::identity(),{pass},false,
                                           demands,&history,.2f));
-    AIVERSE_TEST_CHECK(demands.size()==2);
-    AIVERSE_TEST_CHECK(source.updateResidency(demands,&error));
+    NEMI_TEST_CHECK(demands.size()==2);
+    NEMI_TEST_CHECK(source.updateResidency(demands,&error));
     Model alias;
-    AIVERSE_TEST_CHECK(source.prepareModel(mat4::identity(),{pass},false,alias,
+    NEMI_TEST_CHECK(source.prepareModel(mat4::identity(),{pass},false,alias,
                                &error,&history,.2f));
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==2);
     pass.errorThresholdPixels=projected*1.08f;
     std::vector<IndexDemand> retained,unstable;
-    AIVERSE_TEST_CHECK(source.collectResidencyDemands(mat4::identity(),{pass},false,
+    NEMI_TEST_CHECK(source.collectResidencyDemands(mat4::identity(),{pass},false,
                                           retained,&history,.2f));
-    AIVERSE_TEST_CHECK(retained.size()==2);
-    AIVERSE_TEST_CHECK(retained[0].node!=0 && retained[1].node!=0);
+    NEMI_TEST_CHECK(retained.size()==2);
+    NEMI_TEST_CHECK(retained[0].node!=0 && retained[1].node!=0);
     // Unmodified CPU selection would have requested only the parent,
     // potentially evicting the children this frame still uses.
-    AIVERSE_TEST_CHECK(source.collectResidencyDemands(mat4::identity(),{pass},false,
+    NEMI_TEST_CHECK(source.collectResidencyDemands(mat4::identity(),{pass},false,
                                           unstable));
-    AIVERSE_TEST_CHECK(unstable.size()==1 && unstable[0].node==0);
-    AIVERSE_TEST_CHECK(source.updateResidency(retained,&error));
-    AIVERSE_TEST_CHECK(source.prepareModel(mat4::identity(),{pass},false,alias,
+    NEMI_TEST_CHECK(unstable.size()==1 && unstable[0].node==0);
+    NEMI_TEST_CHECK(source.updateResidency(retained,&error));
+    NEMI_TEST_CHECK(source.prepareModel(mat4::identity(),{pass},false,alias,
                                &error,&history,.2f));
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==2);
     alias=Model{};
     source.shutdown(dev);
     dev.destroyBuffer(model.vb);
     dev.destroyBuffer(model.ib);
-    AIVERSE_TEST_CHECK(dev.data_.empty());
+    NEMI_TEST_CHECK(dev.data_.empty());
 }
 
 static void testPortableTemporalHysteresis(gfx::Backend backend) {
@@ -625,7 +625,7 @@ static void testPortableTemporalHysteresis(gfx::Backend backend) {
     original.ib=dev.createBuffer(desc);
     std::string error;
     PortableSource staged;
-    AIVERSE_TEST_CHECK(staged.stage(dev,original,asset,&error));
+    NEMI_TEST_CHECK(staged.stage(dev,original,asset,&error));
     PortableLodHistory cameraA,cameraB;
     PortablePassView pass{mat4::identity(),800,600,true,1.f};
     const auto& bounds=asset.primitives[0].geometry.bounds[0];
@@ -635,63 +635,63 @@ static void testPortableTemporalHysteresis(gfx::Backend backend) {
         {bounds.max[0],bounds.max[1],bounds.max[2]},
         asset.primitives[0].geometry.nodes[0].geometricError,
         pass.width,pass.height,pass.clipDepthZeroToOne);
-    AIVERSE_TEST_CHECK(std::isfinite(errorPixels) && errorPixels>0.f);
+    NEMI_TEST_CHECK(std::isfinite(errorPixels) && errorPixels>0.f);
     Model alias;
     auto drawAt=[&](PortableLodHistory& state,float threshold) {
         pass.errorThresholdPixels=errorPixels*threshold;
-        AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{pass},false,
+        NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{pass},false,
             alias,&error,&state,.2f));
         return alias.meshes[0].primitives.size();
     };
     // Camera A remembers fine frontier when the noisy error crosses
     // the ordinary threshold but NOT the wider coarsening threshold.
-    AIVERSE_TEST_CHECK(drawAt(cameraA,.95f)==2);
-    AIVERSE_TEST_CHECK(cameraA.states.size()==1);
-    AIVERSE_TEST_CHECK(drawAt(cameraA,1.08f)==2);
-    AIVERSE_TEST_CHECK(drawAt(cameraA,.99f)==2);
-    AIVERSE_TEST_CHECK(drawAt(cameraA,1.30f)==1); // true coarsening threshold
-    AIVERSE_TEST_CHECK(drawAt(cameraA,.94f)==1); // true refinement threshold
-    AIVERSE_TEST_CHECK(drawAt(cameraA,.70f)==2);
-    AIVERSE_TEST_CHECK(staged.stats().hysteresisTransitions>=2);
+    NEMI_TEST_CHECK(drawAt(cameraA,.95f)==2);
+    NEMI_TEST_CHECK(cameraA.states.size()==1);
+    NEMI_TEST_CHECK(drawAt(cameraA,1.08f)==2);
+    NEMI_TEST_CHECK(drawAt(cameraA,.99f)==2);
+    NEMI_TEST_CHECK(drawAt(cameraA,1.30f)==1); // true coarsening threshold
+    NEMI_TEST_CHECK(drawAt(cameraA,.94f)==1); // true refinement threshold
+    NEMI_TEST_CHECK(drawAt(cameraA,.70f)==2);
+    NEMI_TEST_CHECK(staged.stats().hysteresisTransitions>=2);
 
     // Independent scene instance with same source and pass: cold-start
     // selects coarse despite camera A remaining fine.
-    AIVERSE_TEST_CHECK(drawAt(cameraB,1.08f)==1);
-    AIVERSE_TEST_CHECK(drawAt(cameraA,1.08f)==2);
+    NEMI_TEST_CHECK(drawAt(cameraB,1.08f)==1);
+    NEMI_TEST_CHECK(drawAt(cameraA,1.08f)==2);
     const auto snapshot=cameraA.states;
     const auto previousAlias=alias.meshes[0].primitives.size();
 
     // Mid-epoch RHI/source loss is transactional: last alias and history
     // are unchanged, so no spurious next-frame LOD oscillation.
     dev.healthy_=false;
-    AIVERSE_TEST_CHECK(!staged.prepareModel(mat4::identity(),{pass},false,
+    NEMI_TEST_CHECK(!staged.prepareModel(mat4::identity(),{pass},false,
         alias,&error,&cameraA,.2f));
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==previousAlias);
-    AIVERSE_TEST_CHECK(cameraA.states==snapshot);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==previousAlias);
+    NEMI_TEST_CHECK(cameraA.states==snapshot);
     dev.healthy_=true;
 
     // A different pass count (main+sun) creates independent camera slots;
     // force-finest reflection resets all retained view histories.
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{pass,pass},false,
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{pass,pass},false,
         alias,&error,&cameraA,.2f));
-    AIVERSE_TEST_CHECK(cameraA.passCount==2 && cameraA.states.size()==2);
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{},true,alias,
+    NEMI_TEST_CHECK(cameraA.passCount==2 && cameraA.states.size()==2);
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{},true,alias,
         &error,&cameraA,.2f));
-    AIVERSE_TEST_CHECK(cameraA.states.empty() && cameraA.source==nullptr);
-    AIVERSE_TEST_CHECK(drawAt(cameraA,1.08f)==1); // reset -> true cold start
+    NEMI_TEST_CHECK(cameraA.states.empty() && cameraA.source==nullptr);
+    NEMI_TEST_CHECK(drawAt(cameraA,1.08f)==1); // reset -> true cold start
 
     // Old direct API remains zero-hysteresis even with a history supplied;
     // disabling the feature invalidates temporal state.
     pass.errorThresholdPixels=errorPixels*.99f;
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{pass},false,
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{pass},false,
         alias,&error,&cameraA,0.f));
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==2);
-    AIVERSE_TEST_CHECK(cameraA.states.empty());
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==2);
+    NEMI_TEST_CHECK(cameraA.states.empty());
     alias=Model{};
     staged.shutdown(dev);
     dev.destroyBuffer(original.vb);
     dev.destroyBuffer(original.ib);
-    AIVERSE_TEST_CHECK(dev.data_.empty());
+    NEMI_TEST_CHECK(dev.data_.empty());
 }
 
 static void testStreamingFrameTelemetryDelta() {
@@ -710,21 +710,21 @@ static void testStreamingFrameTelemetryDelta() {
     after.deferredDemands=6;
     after.failedUploads=3;
     auto delta=indexResidencyFrameDelta(before,after);
-    AIVERSE_TEST_CHECK(delta.gpuTransferBytes==32 && delta.uploadedBytes==0);
-    AIVERSE_TEST_CHECK(delta.promotions==0 && delta.evictions==0);
-    AIVERSE_TEST_CHECK(delta.deferredDemands==2 && delta.failedUploads==1);
+    NEMI_TEST_CHECK(delta.gpuTransferBytes==32 && delta.uploadedBytes==0);
+    NEMI_TEST_CHECK(delta.promotions==0 && delta.evictions==0);
+    NEMI_TEST_CHECK(delta.deferredDemands==2 && delta.failedUploads==1);
     const auto unchanged=indexResidencyFrameDelta(after,after);
-    AIVERSE_TEST_CHECK(unchanged.gpuTransferBytes==0 && unchanged.failedUploads==0);
+    NEMI_TEST_CHECK(unchanged.gpuTransferBytes==0 && unchanged.failedUploads==0);
     IndexResidencyStats reset{};
     delta=indexResidencyFrameDelta(after,reset);
-    AIVERSE_TEST_CHECK(delta.gpuTransferBytes==0 && delta.evictions==0);
+    NEMI_TEST_CHECK(delta.gpuTransferBytes==0 && delta.evictions==0);
     reset.gpuTransferBytes=300;
     reset.uploadedBytes=100;
     reset.uploads=5;
     reset.evictions=2;
     delta=indexResidencyFrameDelta(after,reset);
-    AIVERSE_TEST_CHECK(delta.gpuTransferBytes==148 && delta.uploadedBytes==20);
-    AIVERSE_TEST_CHECK(delta.promotions==2 && delta.evictions==1);
+    NEMI_TEST_CHECK(delta.gpuTransferBytes==148 && delta.uploadedBytes==20);
+    NEMI_TEST_CHECK(delta.promotions==2 && delta.evictions==1);
 }
 
 static void testPortableReliefProvenance(){
@@ -743,36 +743,36 @@ static void testPortableReliefProvenance(){
         normal.sourcePixelGeneration,mat.normalScale,mat.macro.tileMetresU,mat.macro.tileMetresV,mat.macro.maxDisplacementMetres});
     const auto asset=makeAsset();PortableSource portable;std::string error;
     const PortablePassView pass{mat4::identity(),128,128,true,1000.f};Model alias;
-    AIVERSE_TEST_CHECK(portable.stage(dev,*source,asset,&error));
-    AIVERSE_TEST_CHECK(portable.prepareModel(mat4::identity(),{pass},false,alias,&error));
-    AIVERSE_TEST_CHECK(macro::resolvedHeightReliefTexture(alias,mat,&dev).id==102);
-    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(alias,mat,&foreign).valid());
+    NEMI_TEST_CHECK(portable.stage(dev,*source,asset,&error));
+    NEMI_TEST_CHECK(portable.prepareModel(mat4::identity(),{pass},false,alias,&error));
+    NEMI_TEST_CHECK(macro::resolvedHeightReliefTexture(alias,mat,&dev).id==102);
+    NEMI_TEST_CHECK(!macro::resolvedHeightReliefTexture(alias,mat,&foreign).valid());
     Model fake;fake.images=alias.images;
-    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(fake,mat,&dev).valid());
+    NEMI_TEST_CHECK(!macro::resolvedHeightReliefTexture(fake,mat,&dev).valid());
     Model changed=alias;changed.images[1].width=3;
-    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(changed,mat,&dev).valid());
+    NEMI_TEST_CHECK(!macro::resolvedHeightReliefTexture(changed,mat,&dev).valid());
     // Source copies cannot keep the original address epoch alive.
     Model copy=*source;const auto savedMat=mat;
-    AIVERSE_TEST_CHECK(!copy.hasPortableImageAlias());
+    NEMI_TEST_CHECK(!copy.hasPortableImageAlias());
     const auto retainedProof=alias.portableImageAliasProof.lock();
-    AIVERSE_TEST_CHECK(retainedProof&&retainedProof->source(&dev)==source.get());
+    NEMI_TEST_CHECK(retainedProof&&retainedProof->source(&dev)==source.get());
     portable.shutdown(dev);
-    AIVERSE_TEST_CHECK(!retainedProof->source(&dev));
-    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(alias,savedMat,&dev).valid());
-    AIVERSE_TEST_CHECK(portable.stage(dev,*source,asset,&error));
-    Model current;AIVERSE_TEST_CHECK(portable.prepareModel(mat4::identity(),{pass},false,current,&error));
-    AIVERSE_TEST_CHECK(macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
-    source->markMaterialChanged();AIVERSE_TEST_CHECK(!portable.validFor(*source));
-    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
-    portable.shutdown(dev);AIVERSE_TEST_CHECK(portable.stage(dev,*source,asset,&error));
-    AIVERSE_TEST_CHECK(portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    NEMI_TEST_CHECK(!retainedProof->source(&dev));
+    NEMI_TEST_CHECK(!macro::resolvedHeightReliefTexture(alias,savedMat,&dev).valid());
+    NEMI_TEST_CHECK(portable.stage(dev,*source,asset,&error));
+    Model current;NEMI_TEST_CHECK(portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    NEMI_TEST_CHECK(macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    source->markMaterialChanged();NEMI_TEST_CHECK(!portable.validFor(*source));
+    NEMI_TEST_CHECK(!macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    portable.shutdown(dev);NEMI_TEST_CHECK(portable.stage(dev,*source,asset,&error));
+    NEMI_TEST_CHECK(portable.prepareModel(mat4::identity(),{pass},false,current,&error));
     // Diagnostic CPU-only source destruction: manually retire the fake RHI
     // buffers after sidecar shutdown; do not draw from an invalid source.
     const auto vb=source->vb,ib=source->ib;source.reset();
-    AIVERSE_TEST_CHECK(!macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
-    AIVERSE_TEST_CHECK(!portable.prepareModel(mat4::identity(),{pass},false,current,&error));
+    NEMI_TEST_CHECK(!macro::resolvedHeightReliefTexture(current,savedMat,&dev).valid());
+    NEMI_TEST_CHECK(!portable.prepareModel(mat4::identity(),{pass},false,current,&error));
     portable.shutdown(dev);dev.destroyBuffer(vb);dev.destroyBuffer(ib);
-    AIVERSE_TEST_CHECK(dev.data_.empty());
+    NEMI_TEST_CHECK(dev.data_.empty());
 }
 
 static void testCompactedCasterCapture(){
@@ -784,12 +784,12 @@ static void testCompactedCasterCapture(){
     desc.size=source.indices.size()*sizeof(uint32_t);desc.data=source.indices.data();
     source.ib=dev.createBuffer(desc);
     PortableSource staged;staged.setCompactSelection(true);
-    std::string error;AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error));
-    AIVERSE_TEST_CHECK(staged.compactSelection());
+    std::string error;NEMI_TEST_CHECK(staged.stage(dev,source,asset,&error));
+    NEMI_TEST_CHECK(staged.compactSelection());
     Model refusedAuxiliary;
     const PortablePassView auxiliaryPass{mat4::identity(),800,600,true,1.f};
-    AIVERSE_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{auxiliaryPass},false,refusedAuxiliary,&error));
-    AIVERSE_TEST_CHECK(!refusedAuxiliary.vb.valid());
+    NEMI_TEST_CHECK(!staged.prepareResidentViewAlias(mat4::identity(),{auxiliaryPass},false,refusedAuxiliary,&error));
+    NEMI_TEST_CHECK(!refusedAuxiliary.vb.valid());
     // The compressed immutable store is the actual compact upload source.
     asset.primitives[0].geometry.indices.clear();
     PortableCompactBuffer compact;
@@ -797,25 +797,25 @@ static void testCompactedCasterCapture(){
     Model alias;
     const PortablePassView fine{mat4::identity(),800,600,true,.01f};
     const auto world=mat4::translate({1,0,0});
-    AIVERSE_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
-    AIVERSE_TEST_CHECK(captured.valid()&&captured.indexCount()==6&&compact.uploads==1);
+    NEMI_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
+    NEMI_TEST_CHECK(captured.valid()&&captured.indexCount()==6&&compact.uploads==1);
     const auto idx=staged.capturedCpuIndices(alias,world,captured,0,0);
-    AIVERSE_TEST_CHECK(idx.size()==6&&idx[0]==0&&idx[4]==3);
+    NEMI_TEST_CHECK(idx.size()==6&&idx[0]==0&&idx[4]==3);
     std::vector<GeometryClipmapLumaSceneCaster> casters;
-    AIVERSE_TEST_CHECK(appendLumaPortableStrataCasters(staged,alias,world,captured,casters,2)&&casters.size()==2);
-    AIVERSE_TEST_CHECK(staged.capturedCpuVertices(alias,mat4::identity(),captured).empty());
-    AIVERSE_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
-    AIVERSE_TEST_CHECK(captured.valid()&&compact.uploads==1&&compact.reuses==1);
+    NEMI_TEST_CHECK(appendLumaPortableStrataCasters(staged,alias,world,captured,casters,2)&&casters.size()==2);
+    NEMI_TEST_CHECK(staged.capturedCpuVertices(alias,mat4::identity(),captured).empty());
+    NEMI_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
+    NEMI_TEST_CHECK(captured.valid()&&compact.uploads==1&&compact.reuses==1);
     // Deliberately invalidate the exact comparison despite same signature.
     compact.verifiedCpuIndices[0]=3;
-    AIVERSE_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
-    AIVERSE_TEST_CHECK(captured.valid()&&compact.uploads==2);
+    NEMI_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&captured));
+    NEMI_TEST_CHECK(captured.valid()&&compact.uploads==2);
     PortableCpuIndexCapture tooSmall(3);
-    AIVERSE_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&tooSmall));
-    AIVERSE_TEST_CHECK(!tooSmall.valid()&&staged.capturedCpuVertices(alias,world,captured).empty());
+    NEMI_TEST_CHECK(staged.prepareModel(world,{fine},false,alias,&error,nullptr,0,&compact,&tooSmall));
+    NEMI_TEST_CHECK(!tooSmall.valid()&&staged.capturedCpuVertices(alias,world,captured).empty());
     alias=Model{};compact.release(dev);staged.shutdown(dev);
     dev.destroyBuffer(source.vb);dev.destroyBuffer(source.ib);
-    AIVERSE_TEST_CHECK(dev.data_.empty());
+    NEMI_TEST_CHECK(dev.data_.empty());
 }
 static void testExactResidentReceiverReceipt(){
     for(bool wrongWinding:{false,true}){
@@ -831,26 +831,26 @@ static void testExactResidentReceiverReceipt(){
         source.vb=dev.createBuffer(desc);desc.type=gfx::BufferType::Index;
         desc.size=source.indices.size()*sizeof(uint32_t);desc.data=source.indices.data();
         source.ib=dev.createBuffer(desc);
-        std::string error;AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error));
+        std::string error;NEMI_TEST_CHECK(staged.stage(dev,source,asset,&error));
         dev.testSubmissionFence_=5;dev.testCompletedFence_=4;
         const auto world=mat4::identity();
         const std::vector<PortablePassView> passes{{mat4::identity(),800,600,true,1.f}};
         auto packet=staged.prepareResidentViewPacket(9,world,passes,true,&error);
-        AIVERSE_TEST_CHECK(packet&&packet->matches(dev,9,world,passes,true));
-        AIVERSE_TEST_CHECK(packet->matchesExactReceiver(dev,source,9,world,world,800,600,true)==!wrongWinding);
-        AIVERSE_TEST_CHECK(!packet->matchesExactReceiver(dev,source,10,world,world,800,600,true)&&
+        NEMI_TEST_CHECK(packet&&packet->matches(dev,9,world,passes,true));
+        NEMI_TEST_CHECK(packet->matchesExactReceiver(dev,source,9,world,world,800,600,true)==!wrongWinding);
+        NEMI_TEST_CHECK(!packet->matchesExactReceiver(dev,source,10,world,world,800,600,true)&&
             !packet->matchesExactReceiver(dev,source,9,world,world,801,600,true)&&
             !packet->matchesExactReceiver(dev,source,9,world,world,800,600,false));
         auto coarse=staged.prepareResidentViewPacket(9,world,passes,false,&error);
-        AIVERSE_TEST_CHECK(coarse&&!coarse->matchesExactReceiver(dev,source,9,world,world,800,600,true));
+        NEMI_TEST_CHECK(coarse&&!coarse->matchesExactReceiver(dev,source,9,world,world,800,600,true));
         // A post-upload call must not replace the live pre-upload proof.
         staged.prepareSunVsmLeafProof(source,asset);
-        AIVERSE_TEST_CHECK(packet->matchesExactReceiver(dev,source,9,world,world,800,600,true)==!wrongWinding);
+        NEMI_TEST_CHECK(packet->matchesExactReceiver(dev,source,9,world,world,800,600,true)==!wrongWinding);
         source.markMaterialChanged();
-        AIVERSE_TEST_CHECK(!packet->matchesExactReceiver(dev,source,9,world,world,800,600,true));
+        NEMI_TEST_CHECK(!packet->matchesExactReceiver(dev,source,9,world,world,800,600,true));
         packet.reset();coarse.reset();staged.shutdown(dev);
         dev.destroyBuffer(source.vb);dev.destroyBuffer(source.ib);
-        AIVERSE_TEST_CHECK(dev.data_.empty());
+        NEMI_TEST_CHECK(dev.data_.empty());
     }
 }
 
@@ -875,32 +875,32 @@ static void testCoarseResidentReceiverReceipt(){
         source.vb=dev.createBuffer(desc);desc.type=gfx::BufferType::Index;
         desc.size=source.indices.size()*sizeof(uint32_t);desc.data=source.indices.data();
         source.ib=dev.createBuffer(desc);
-        std::string error;AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error));
+        std::string error;NEMI_TEST_CHECK(staged.stage(dev,source,asset,&error));
         dev.testSubmissionFence_=6;dev.testCompletedFence_=5;
         const auto world=mat4::identity();
         const std::vector<PortablePassView> coarse{{world,800,600,true,10000.f}},
             fine{{world,800,600,true,.01f}};
         auto packet=staged.prepareResidentViewPacket(9,world,coarse,false,&error);
-        AIVERSE_TEST_CHECK(packet&&packet->model().meshes[0].primitives.size()==1);
-        AIVERSE_TEST_CHECK(packet->matchesCoarseReceiver(dev,source,9,world,world,800,600,true)==!foreignParent);
-        AIVERSE_TEST_CHECK(!packet->matchesExactReceiver(dev,source,9,world,world,800,600,true));
-        AIVERSE_TEST_CHECK(packet->matchesCoarseReceiverRaster(dev,packet->model(),9,world,800,600,true)==!foreignParent);
-        AIVERSE_TEST_CHECK(!packet->matchesCoarseReceiverRaster(dev,source,9,world,800,600,true)&&
+        NEMI_TEST_CHECK(packet&&packet->model().meshes[0].primitives.size()==1);
+        NEMI_TEST_CHECK(packet->matchesCoarseReceiver(dev,source,9,world,world,800,600,true)==!foreignParent);
+        NEMI_TEST_CHECK(!packet->matchesExactReceiver(dev,source,9,world,world,800,600,true));
+        NEMI_TEST_CHECK(packet->matchesCoarseReceiverRaster(dev,packet->model(),9,world,800,600,true)==!foreignParent);
+        NEMI_TEST_CHECK(!packet->matchesCoarseReceiverRaster(dev,source,9,world,800,600,true)&&
             !packet->matchesCoarseReceiverRaster(dev,packet->model(),10,world,800,600,true)&&
             !packet->matchesCoarseReceiverRaster(dev,packet->model(),9,world,801,600,true)&&
             !packet->matchesCoarseReceiverRaster(dev,packet->model(),9,world,800,600,false));
-        if(!foreignParent)AIVERSE_TEST_CHECK(packet->originalTriangles()==4&&packet->selectedTriangles()==2);
+        if(!foreignParent)NEMI_TEST_CHECK(packet->originalTriangles()==4&&packet->selectedTriangles()==2);
         auto exact=staged.prepareResidentViewPacket(9,world,fine,true,&error);
-        AIVERSE_TEST_CHECK(exact&&exact->matchesExactReceiver(dev,source,9,world,world,800,600,true));
+        NEMI_TEST_CHECK(exact&&exact->matchesExactReceiver(dev,source,9,world,world,800,600,true));
         auto noSaving=staged.prepareResidentViewPacket(9,world,fine,false,&error);
-        AIVERSE_TEST_CHECK(noSaving&&!noSaving->matchesCoarseReceiver(dev,source,9,world,world,800,600,true));
-        AIVERSE_TEST_CHECK(!packet->matchesCoarseReceiver(dev,source,10,world,world,800,600,true));
+        NEMI_TEST_CHECK(noSaving&&!noSaving->matchesCoarseReceiver(dev,source,9,world,world,800,600,true));
+        NEMI_TEST_CHECK(!packet->matchesCoarseReceiver(dev,source,10,world,world,800,600,true));
         dev.testCompletedFence_=6;
-        AIVERSE_TEST_CHECK(!packet->matchesCoarseReceiver(dev,source,9,world,world,800,600,true));
-        AIVERSE_TEST_CHECK(!packet->matchesCoarseReceiverRaster(dev,packet->model(),9,world,800,600,true));
+        NEMI_TEST_CHECK(!packet->matchesCoarseReceiver(dev,source,9,world,world,800,600,true));
+        NEMI_TEST_CHECK(!packet->matchesCoarseReceiverRaster(dev,packet->model(),9,world,800,600,true));
         packet.reset();exact.reset();noSaving.reset();staged.shutdown(dev);
         dev.destroyBuffer(source.vb);dev.destroyBuffer(source.ib);
-        AIVERSE_TEST_CHECK(dev.data_.empty());
+        NEMI_TEST_CHECK(dev.data_.empty());
     }
 }
 
@@ -909,18 +909,18 @@ static void testResidentBenchmarkPolicy(){
     for(bool fixed:{false,true})for(bool checked:{false,true})
         for(bool resident:{false,true})for(bool experiment:{false,true}){
             const auto normal=sunVsmResidentBenchmarkPolicy(fixed,checked,resident,experiment,"","");
-            AIVERSE_TEST_CHECK(normal.selection==S::ExactOnly&&!normal.refused);
+            NEMI_TEST_CHECK(normal.selection==S::ExactOnly&&!normal.refused);
             const auto diagnostic=sunVsmResidentBenchmarkPolicy(fixed,checked,resident,experiment,"directional","8");
             if(fixed&&checked&&resident&&experiment)
-                AIVERSE_TEST_CHECK(diagnostic.selection==S::PreferCoarseDirectional&&!diagnostic.refused&&diagnostic.errorPixels==8.f);
-            else AIVERSE_TEST_CHECK(diagnostic.selection==S::ExactOnly&&diagnostic.refused);
+                NEMI_TEST_CHECK(diagnostic.selection==S::PreferCoarseDirectional&&!diagnostic.refused&&diagnostic.errorPixels==8.f);
+            else NEMI_TEST_CHECK(diagnostic.selection==S::ExactOnly&&diagnostic.refused);
         }
-    AIVERSE_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"conventional","").selection==
+    NEMI_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"conventional","").selection==
         S::PreferCoarseConventional);
     for(auto invalid:{"0","-1","nan","65","1.5","8junk"," 8"})
-        AIVERSE_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"directional",invalid).refused);
-    AIVERSE_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"on","8").refused);
-    AIVERSE_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"off","bad").selection==S::ExactOnly);
+        NEMI_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"directional",invalid).refused);
+    NEMI_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"on","8").refused);
+    NEMI_TEST_CHECK(sunVsmResidentBenchmarkPolicy(true,true,true,true,"off","bad").selection==S::ExactOnly);
 }
 static void testResidentRasterRoles(){
     using Role=SunVsmResidentRasterRole;
@@ -929,14 +929,14 @@ static void testResidentRasterRoles(){
             const auto allows=[&](Role role){
                 return sunVsmResidentRasterAllowed(role,phase,main,aux,capture);
             };
-            AIVERSE_TEST_CHECK(allows(Role::Ordinary));
+            NEMI_TEST_CHECK(allows(Role::Ordinary));
             const bool original=allows(Role::OriginalShadowAndAuxiliary);
             const bool coarse=allows(Role::CameraReceiver);
-            AIVERSE_TEST_CHECK(!(original&&coarse));
-            if(phase==0)AIVERSE_TEST_CHECK(original&&!coarse);
-            else if(phase==1&&main&&(!aux||capture))AIVERSE_TEST_CHECK(!original&&coarse);
-            else if(phase==1&&!main&&aux)AIVERSE_TEST_CHECK(original&&!coarse);
-            else AIVERSE_TEST_CHECK(!original&&!coarse);
+            NEMI_TEST_CHECK(!(original&&coarse));
+            if(phase==0)NEMI_TEST_CHECK(original&&!coarse);
+            else if(phase==1&&main&&(!aux||capture))NEMI_TEST_CHECK(!original&&coarse);
+            else if(phase==1&&!main&&aux)NEMI_TEST_CHECK(original&&!coarse);
+            else NEMI_TEST_CHECK(!original&&!coarse);
         }
 }
 
@@ -946,23 +946,23 @@ static void testResidentRasterPassAccounting(){
                        bool mirror=false,bool material=false,bool surface=false){
         return sunVsmResidentRasterPass(phase,main,aux,far,probe,mirror,material,surface);
     };
-    AIVERSE_TEST_CHECK(pass(0,true,false)==P::SunNear);
-    AIVERSE_TEST_CHECK(pass(0,true,true,true)==P::SunFar);
-    AIVERSE_TEST_CHECK(pass(0,true,true)==P::Spot);
-    AIVERSE_TEST_CHECK(pass(0,false,true,false,true)==P::ProbeShadow);
-    AIVERSE_TEST_CHECK(pass(1,false,true)==P::WaterReflection);
-    AIVERSE_TEST_CHECK(pass(1,false,true,false,false,true)==P::PlanarMirror);
-    AIVERSE_TEST_CHECK(pass(1,false,true,false,true)==P::ProbeColour);
-    AIVERSE_TEST_CHECK(pass(1,true,false)==P::Camera);
-    AIVERSE_TEST_CHECK(pass(1,true,true,false,false,false,true)==P::MaterialReceiver);
-    AIVERSE_TEST_CHECK(pass(1,true,true,false,false,false,false,true)==P::SurfaceReceiver);
-    AIVERSE_TEST_CHECK(pass(2,true,false)==P::Count&&pass(1,true,true)==P::Count);
+    NEMI_TEST_CHECK(pass(0,true,false)==P::SunNear);
+    NEMI_TEST_CHECK(pass(0,true,true,true)==P::SunFar);
+    NEMI_TEST_CHECK(pass(0,true,true)==P::Spot);
+    NEMI_TEST_CHECK(pass(0,false,true,false,true)==P::ProbeShadow);
+    NEMI_TEST_CHECK(pass(1,false,true)==P::WaterReflection);
+    NEMI_TEST_CHECK(pass(1,false,true,false,false,true)==P::PlanarMirror);
+    NEMI_TEST_CHECK(pass(1,false,true,false,true)==P::ProbeColour);
+    NEMI_TEST_CHECK(pass(1,true,false)==P::Camera);
+    NEMI_TEST_CHECK(pass(1,true,true,false,false,false,true)==P::MaterialReceiver);
+    NEMI_TEST_CHECK(pass(1,true,true,false,false,false,false,true)==P::SurfaceReceiver);
+    NEMI_TEST_CHECK(pass(2,true,false)==P::Count&&pass(1,true,true)==P::Count);
     SunVsmResidentRasterStats stats;
     stats.record(R::Ordinary,P::Camera,20);
     stats.record(R::OriginalShadowAndAuxiliary,P::SunNear,4);
     stats.record(R::CameraReceiver,P::Camera,2);
     stats.record(R::CameraReceiver,P::Count,1);
-    AIVERSE_TEST_CHECK(stats.originalTriangles[size_t(P::SunNear)]==4&&
+    NEMI_TEST_CHECK(stats.originalTriangles[size_t(P::SunNear)]==4&&
         stats.receiverTriangles[size_t(P::Camera)]==2&&
         stats.originalTriangles[size_t(P::Camera)]==0&&stats.unexpectedPasses==1);
 }
@@ -983,51 +983,51 @@ static void testMeshPagePortable(gfx::Backend backend) {
     std::filesystem::create_directories(folder);
     const auto path=(folder/"relief.strataidx").string();
     std::string error;
-    AIVERSE_TEST_CHECK(DiskIndexPages::writeArchive(path,asset,&error,full.vertices));
+    NEMI_TEST_CHECK(DiskIndexPages::writeArchive(path,asset,&error,full.vertices));
     auto open=[&]{
         auto disk=std::make_shared<DiskIndexPages>();
-        AIVERSE_TEST_CHECK(disk->open(path,asset,4096,16,&error));
+        NEMI_TEST_CHECK(disk->open(path,asset,4096,16,&error));
         return disk;
     };
     {
         PortableSource plain; // no opt-in: a bufferless source is refused
-        AIVERSE_TEST_CHECK(!plain.stage(dev,source,asset,&error,96,true,0,open()));
+        NEMI_TEST_CHECK(!plain.stage(dev,source,asset,&error,96,true,0,open()));
         PortableSource noArchive;
         noArchive.setVertexStreaming(16*60);
-        AIVERSE_TEST_CHECK(!noArchive.stage(dev,source,asset,&error,96,true,0,{}));
-        AIVERSE_TEST_CHECK(!noArchive.stage(dev,source,asset,&error,0,true,0,open()));
-        AIVERSE_TEST_CHECK(dev.data_.empty());
+        NEMI_TEST_CHECK(!noArchive.stage(dev,source,asset,&error,96,true,0,{}));
+        NEMI_TEST_CHECK(!noArchive.stage(dev,source,asset,&error,0,true,0,open()));
+        NEMI_TEST_CHECK(dev.data_.empty());
     }
     PortableSource staged;
     staged.setVertexStreaming(16*60);
-    AIVERSE_TEST_CHECK(staged.stage(dev,source,asset,&error,96,true,0,open()));
-    AIVERSE_TEST_CHECK(staged.vertexStreaming() && staged.stats().streamingVertices);
-    AIVERSE_TEST_CHECK(staged.stats().residentVertexBytes==4*60);
-    AIVERSE_TEST_CHECK(dev.allocs==2); // index arena + vertex arena, nothing else
+    NEMI_TEST_CHECK(staged.stage(dev,source,asset,&error,96,true,0,open()));
+    NEMI_TEST_CHECK(staged.vertexStreaming() && staged.stats().streamingVertices);
+    NEMI_TEST_CHECK(staged.stats().residentVertexBytes==4*60);
+    NEMI_TEST_CHECK(dev.allocs==2); // index arena + vertex arena, nothing else
     PortablePassView fine{mat4::identity(),800,600,true,.01f};
     Model alias;
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
-    AIVERSE_TEST_CHECK(alias.vb.valid() && alias.vb!=alias.ib);
-    AIVERSE_TEST_CHECK(alias.ib==staged.indexBuffer() && alias.gpuBaseVertex==0);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives.size()==1);
-    AIVERSE_TEST_CHECK(alias.meshes[0].primitives[0].firstVertex==0 &&
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+    NEMI_TEST_CHECK(alias.vb.valid() && alias.vb!=alias.ib);
+    NEMI_TEST_CHECK(alias.ib==staged.indexBuffer() && alias.gpuBaseVertex==0);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives.size()==1);
+    NEMI_TEST_CHECK(alias.meshes[0].primitives[0].firstVertex==0 &&
                        alias.meshes[0].primitives[0].vertexCount==4);
     const auto vertexArena=alias.vb;
     std::vector<IndexDemand> demands;
-    AIVERSE_TEST_CHECK(staged.collectResidencyDemands(mat4::identity(),{fine},false,demands));
+    NEMI_TEST_CHECK(staged.collectResidencyDemands(mat4::identity(),{fine},false,demands));
     bool streamed=false;
     for(int i=0;i<4000 && !streamed;++i){
-        AIVERSE_TEST_CHECK(staged.updateResidency(demands,&error));
-        AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
+        NEMI_TEST_CHECK(staged.updateResidency(demands,&error));
+        NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error));
         streamed=alias.meshes[0].primitives.size()==2;
         if(!streamed)std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    AIVERSE_TEST_CHECK(streamed);
-    AIVERSE_TEST_CHECK(alias.vb==vertexArena && alias.gpuBaseVertex==0);
+    NEMI_TEST_CHECK(streamed);
+    NEMI_TEST_CHECK(alias.vb==vertexArena && alias.gpuBaseVertex==0);
     const auto& left=alias.meshes[0].primitives[0];
     const auto& right=alias.meshes[0].primitives[1];
-    AIVERSE_TEST_CHECK(left.firstVertex==4 && left.vertexCount==3);
-    AIVERSE_TEST_CHECK(right.firstVertex==7 && right.vertexCount==3);
+    NEMI_TEST_CHECK(left.firstVertex==4 && left.vertexCount==3);
+    NEMI_TEST_CHECK(right.firstVertex==7 && right.vertexCount==3);
     // Every drawn index lands inside its primitive's own records, and the
     // record there is the exact source vertex of the original triangle.
     const auto& ib=dev.data_[alias.ib.id];
@@ -1036,27 +1036,27 @@ static void testMeshPagePortable(gfx::Backend backend) {
         for(uint32_t k=0;k<prim->indexCount;++k){
             uint32_t index=0;
             std::memcpy(&index,ib.data()+size_t(prim->firstIndex+k)*4,4);
-            AIVERSE_TEST_CHECK(index>=prim->firstVertex &&
+            NEMI_TEST_CHECK(index>=prim->firstVertex &&
                                index<prim->firstVertex+prim->vertexCount);
             const uint32_t original=asset.primitives[0].geometry.indices[
                 asset.primitives[0].geometry.nodes[prim==&left?1:2].firstIndex+k];
-            AIVERSE_TEST_CHECK(std::memcmp(vb.data()+size_t(index)*60,
+            NEMI_TEST_CHECK(std::memcmp(vb.data()+size_t(index)*60,
                 &full.vertices[original],60)==0);
         }
-    AIVERSE_TEST_CHECK(staged.stats().residentVertexBytes==10*60);
+    NEMI_TEST_CHECK(staged.stats().residentVertexBytes==10*60);
     // CPU captures read the source arrays, which do not exist here.
     PortableCpuIndexCapture captured;
-    AIVERSE_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&captured));
-    AIVERSE_TEST_CHECK(!captured.valid());
+    NEMI_TEST_CHECK(staged.prepareModel(mat4::identity(),{fine},false,alias,&error,nullptr,0,nullptr,&captured));
+    NEMI_TEST_CHECK(!captured.valid());
     alias=Model{};
     staged.shutdown(dev);
-    AIVERSE_TEST_CHECK(dev.data_.empty());
+    NEMI_TEST_CHECK(dev.data_.empty());
     // The immutable GLES3 path cannot stream: refused, host keeps full geometry.
     Recorder gles(gfx::Backend::GLES3,false);
     PortableSource fallback;
     fallback.setVertexStreaming(16*60);
-    AIVERSE_TEST_CHECK(!fallback.stage(gles,source,asset,&error,96,true,0,open()));
-    AIVERSE_TEST_CHECK(gles.data_.empty());
+    NEMI_TEST_CHECK(!fallback.stage(gles,source,asset,&error,96,true,0,open()));
+    NEMI_TEST_CHECK(gles.data_.empty());
     std::filesystem::remove_all(folder);
 }
 int main(){

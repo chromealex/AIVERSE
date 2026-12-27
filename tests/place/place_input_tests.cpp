@@ -2,7 +2,7 @@
 #include <iostream>
 
 int main(){
-    using namespace aiverse;
+    using namespace nemi;
     using E=platform::EventType;
     using K=platform::Key;
     auto check=[](bool pass,const char* why){if(!pass)throw std::runtime_error(why);};

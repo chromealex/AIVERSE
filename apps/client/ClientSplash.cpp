@@ -1,6 +1,6 @@
 #include "ClientSplash.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 void ClientBoot::init(gfx::Device& dev, GameClient& client, Mode mode, std::function<void()> afterLoad) {
     client_ = &client;
@@ -45,4 +45,4 @@ void ClientBoot::shutdown() {
     if (boot_.loaded()) client_->shutdown();
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

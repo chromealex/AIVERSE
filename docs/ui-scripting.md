@@ -169,16 +169,16 @@ seed, scale, expansion setting and any custom accent for export.
 Native callers can set `UiRecipe::style` to `"auto"` and leave `seed` empty.
 The default native recipe still produces Candy.
 
-For a host tool link `aiverse_ui_art` and include `tools/art2d/UiSprites.h`.
-Call `aiverse::art2d::bakeUiSprites` before `exportUiSprites`. The latter requires an
-existing parent and a vacant destination. The CLI target is `aiverse_ui_sprites`.
+For a host tool link `nemi_ui_art` and include `tools/art2d/UiSprites.h`.
+Call `nemi::art2d::bakeUiSprites` before `exportUiSprites`. The latter requires an
+existing parent and a vacant destination. The CLI target is `nemi_ui_sprites`.
 
 ```sh
-cmake --build "$BUILD_ROOT" --target aiverse_ui_sprites
-"$BUILD_ROOT/aiverse_ui_sprites" auto "$BUILD_ROOT/fresh"
-"$BUILD_ROOT/aiverse_ui_sprites" auto "$BUILD_ROOT/style-7" 2 - 7
-"$BUILD_ROOT/aiverse_ui_sprites" illustrated "$BUILD_ROOT/dragons" 1 - 26 26 --expanded
-"$BUILD_ROOT/aiverse_ui_sprites" neon "$BUILD_ROOT/hud" 2 '#5feacc'
+cmake --build "$BUILD_ROOT" --target nemi_ui_sprites
+"$BUILD_ROOT/nemi_ui_sprites" auto "$BUILD_ROOT/fresh"
+"$BUILD_ROOT/nemi_ui_sprites" auto "$BUILD_ROOT/style-7" 2 - 7
+"$BUILD_ROOT/nemi_ui_sprites" illustrated "$BUILD_ROOT/dragons" 1 - 26 26 --expanded
+"$BUILD_ROOT/nemi_ui_sprites" neon "$BUILD_ROOT/hud" 2 '#5feacc'
 ```
 
 With Emscripten active, run
@@ -198,7 +198,7 @@ Painted source components are decoded and cached on demand per host process. No 
 
 ### Resizable frames, buttons and controls
 
-For a style review use the [UI constructor skill](../skills/ui/aiverse-ui-constructor/SKILL.md).
+For a style review use the [UI constructor skill](../skills/ui/nemi-ui-constructor/SKILL.md).
 It asks for a style if missing, generates ten numbered previews and waits for a selection.
 Modern has soft lighting. Flat uses solid fills. Fixed styles vary the accent across a review.
 
@@ -208,8 +208,8 @@ constructor tab. The same recipe works with MCP `ui_sprites_preview`, `ui_sprite
 its last option.
 
 ```sh
-"$BUILD_ROOT/aiverse_ui_sprites" illustrated "$BUILD_ROOT/royal" 1 - 1 1 --component '{"kind":"frame","width":685,"height":300,"border":"#c48157","horizontal":"round","vertical":"repeat","centerMode":"mirror"}'
-"$BUILD_ROOT/aiverse_ui_sprites" modern "$BUILD_ROOT/actions" --component '{"kind":"buttons"}'
+"$BUILD_ROOT/nemi_ui_sprites" illustrated "$BUILD_ROOT/royal" 1 - 1 1 --component '{"kind":"frame","width":685,"height":300,"border":"#c48157","horizontal":"round","vertical":"repeat","centerMode":"mirror"}'
+"$BUILD_ROOT/nemi_ui_sprites" modern "$BUILD_ROOT/actions" --component '{"kind":"buttons"}'
 ```
 
 | Component | Available settings |
@@ -296,13 +296,13 @@ before source, temporary, part and encoding buffers.
 Edit files with `game_file_read` / `game_file_write`, images with `asset_import`. Typical loop:
 `ui_api` → `ui_screen_create` → `game_file_write ui/screens/<name>.rml` → `ui_validate` → `ui_preview` → repeat.
 
-Client flags behind `ui_preview`: `AiverseGame --ui-screen <name> [--ui-params json] [--ui-profile json] [--ui-lua code]`
-with `AIVERSE_UI_SAVE_DIR` (scratch saves) and `AIVERSE_UI_SAFE_AREA=l,t,r,b`.
+Client flags behind `ui_preview`: `NemiGame --ui-screen <name> [--ui-params json] [--ui-profile json] [--ui-lua code]`
+with `NEMI_UI_SAVE_DIR` (scratch saves) and `NEMI_UI_SAFE_AREA=l,t,r,b`.
 
 ## Engine side
 
-- Lua 5.4.7: `third_party/lua` (target `aiverse_lua`, guarded so the engine-wide scripting module can own it).
-- RmlUi Lua plugin: `third_party/rmlui/Source/Lua` (`aiverse_rmlui_lua`), text-only chunk loading patched in.
+- Lua 5.4.7: `third_party/lua` (target `nemi_lua`, guarded so the engine-wide scripting module can own it).
+- RmlUi Lua plugin: `third_party/rmlui/Source/Lua` (`nemi_rmlui_lua`), text-only chunk loading patched in.
 - `engine/ui/UiLua.h`: `luaSandbox`, `luaRunFile`, `luaRunString`, `luaPushJson`, `luaToJson`;
   `UiLayer::attachLua(L)` after `init()`, before loading documents; the caller closes the state after `shutdown()`.
 - `apps/client/ClientScript.cpp`: the state (to be replaced by the engine's shared one), `game` / `storage` /
@@ -323,7 +323,7 @@ Implementation: `InitialVars.h`, setup in `GameCore`, local launch in `ClientScr
 fit the window): RmlUi asks for a clip mask there, and the renderer turns each mask into the scissor rectangle of its
 screen bounds (exact for rectangles under translate / scale; rotated or rounded masks clip to their bounding box,
 inverse masks do not clip). Note that absolutely positioned children do not extend a scroll container's scroll area:
-put the scrolled content in flow (`position: relative`). Test: `aiverse_ui_viewport_tests`.
+put the scrolled content in flow (`position: relative`). Test: `nemi_ui_viewport_tests`.
 
 On touch screens such a box scrolls with a finger and keeps gliding after a flick; a swipe over a button does not
 click it. Give the list a height (or `max-height`) and `overflow-y: auto`; no script is needed. Details:
@@ -342,7 +342,7 @@ effects allocate another atlas, bounded by the same 4096-pixel height limit as t
 base atlas. Oversized masks that cannot fit omit that effect glyph. This backend
 uses grayscale font masks; color-font/custom multicolor effects remain unsupported.
 
-`aiverse_ui_viewport_tests` includes checks for outline bounds, shadow offsets,
+`nemi_ui_viewport_tests` includes checks for outline bounds, shadow offsets,
 back/base/front ordering, premultiplied opacity, handle/texture reuse, new-glyph
 invalidation, unchanged text width, and resource cleanup. macOS client screenshots
 verify ordinary and narrow-screen counters. Android, Windows and Web builds were

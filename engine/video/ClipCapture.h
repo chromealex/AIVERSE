@@ -22,7 +22,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 class ClipCapture {
 public:
@@ -153,4 +153,4 @@ private:
     ReplayStatus lastReplay_;
 };
 
-} // namespace aiverse::video
+} // namespace nemi::video

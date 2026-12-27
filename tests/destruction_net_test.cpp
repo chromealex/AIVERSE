@@ -4,9 +4,9 @@
 #include <iostream>
 #include <memory>
 
-using namespace aiverse;
-namespace ds = aiverse::destruction;
-namespace fr = aiverse::fracture;
+using namespace nemi;
+namespace ds = nemi::destruction;
+namespace fr = nemi::fracture;
 constexpr std::uint16_t kDamage = 900;
 
 static world::Bounds box(int x0, int y0, int x1, int y1) {
@@ -17,7 +17,7 @@ struct Host final {
     std::string name() const { return "destruction-net-host"; }
     void setup(Simulation& sim, const Json&, const Json&) {
         ds::install(sim);
-        AIVERSE_TEST_CHECK(ds::registerDamageCommands(sim, kDamage));
+        NEMI_TEST_CHECK(ds::registerDamageCommands(sim, kDamage));
         auto& w = sim.world();
         w.get<ds::DebrisSettings>(ds::root(w)).tickRate = 20;
         const Entity t = ds::createDestructible(w);
@@ -56,19 +56,19 @@ int main() {
         a->step();
         b->step();
     }
-    AIVERSE_TEST_CHECK(a->checksum() == b->checksum());
+    NEMI_TEST_CHECK(a->checksum() == b->checksum());
     auto& w = a->world();
-    AIVERSE_TEST_CHECK(w.tryGetConst<ds::Chunk>(h.base)->health == 0 && w.tryGetConst<fr::Member>(h.top)->detached);
-    AIVERSE_TEST_CHECK(!ds::applyDamageCommand(w, Command{}));
+    NEMI_TEST_CHECK(w.tryGetConst<ds::Chunk>(h.base)->health == 0 && w.tryGetConst<fr::Member>(h.top)->detached);
+    NEMI_TEST_CHECK(!ds::applyDamageCommand(w, Command{}));
 
     // Server view: the base is broken, the top fell (its box moved down with its debris body).
     const auto now = ds::makeView(w, a->tick());
-    AIVERSE_TEST_CHECK(now.chunks.size() == 2 && now.debris.size() == 1);
-    AIVERSE_TEST_CHECK(now.chunks[0].state == ds::ChunkView::Broken && now.chunks[1].state == ds::ChunkView::Fallen);
-    AIVERSE_TEST_CHECK(now.chunks[1].box.min.y < Real::fromInt(1));
+    NEMI_TEST_CHECK(now.chunks.size() == 2 && now.debris.size() == 1);
+    NEMI_TEST_CHECK(now.chunks[0].state == ds::ChunkView::Broken && now.chunks[1].state == ds::ChunkView::Fallen);
+    NEMI_TEST_CHECK(now.chunks[1].box.min.y < Real::fromInt(1));
     const auto delta = ds::diffView(before, now);
-    AIVERSE_TEST_CHECK(delta.chunks.size() == 2 && delta.debris.size() == 1);
-    AIVERSE_TEST_CHECK(ds::diffView(now, now).chunks.empty() && ds::diffView(now, now).debris.empty());
+    NEMI_TEST_CHECK(delta.chunks.size() == 2 && delta.debris.size() == 1);
+    NEMI_TEST_CHECK(ds::diffView(now, now).chunks.empty() && ds::diffView(now, now).debris.empty());
     // Archive round trip of the view.
     std::string bytes;
     Archive out(&bytes);
@@ -77,7 +77,7 @@ int main() {
     Archive in(bytes);
     ds::DestructionView back;
     ds::io(in, back);
-    AIVERSE_TEST_CHECK(in.ok() && back.chunks.size() == 2 && back.chunks[1].box.min == now.chunks[1].box.min &&
+    NEMI_TEST_CHECK(in.ok() && back.chunks.size() == 2 && back.chunks[1].box.min == now.chunks[1].box.min &&
                        back.debris[0].pos == now.debris[0].pos);
     std::cout << "PASS SHATTER D8b network: lockstep damage commands, server view, diff, archive round trip\n";
     return 0;

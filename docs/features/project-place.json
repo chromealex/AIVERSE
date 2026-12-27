@@ -16,7 +16,7 @@
     "docs/features/project-place.json",
     "docs/multiplayer-wave-one.md",
     "examples/place/arena.json",
-    "skills/network/aiverse-place-server/SKILL.md",
+    "skills/network/nemi-place-server/SKILL.md",
     "docs/evidence/network-feed-38fe19dd48.json",
     "docs/evidence/network-feed-38fe19dd48.log.txt"
   ],
@@ -53,7 +53,7 @@
       "status": "pass",
       "note": "Place project host instructions.",
       "evidence": [
-        "skills/network/aiverse-place-server/SKILL.md"
+        "skills/network/nemi-place-server/SKILL.md"
       ]
     },
     "mcp": {
@@ -162,7 +162,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-place-server"
+      "nemi-place-server"
     ],
     "mcp_tools": [],
     "studio_panels": [

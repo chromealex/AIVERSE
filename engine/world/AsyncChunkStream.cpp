@@ -7,7 +7,7 @@
 #include <thread>
 #endif
 
-namespace aiverse::world {
+namespace nemi::world {
 struct AsyncChunkStream::Impl {
     struct Job { Cell cell;size_t bytes;std::atomic<bool> canceled=false;bool done=false;Payload payload;std::string error; };
     ChunkStreamer selector;

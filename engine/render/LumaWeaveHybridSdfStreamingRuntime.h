@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfSnapshotCoordinator.h"
 #include "LumaWeaveHybridSdfStreamingExecute.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfStreamingBudgets {uint64_t copyBytes{},descriptorBytes{},transferBytes{};uint32_t requests{};};
 // Source mirror and destination grid are immutable for this transaction.
 // Submit must return a fence covering all encoded operations, including

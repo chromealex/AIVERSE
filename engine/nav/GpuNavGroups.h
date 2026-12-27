@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twins of NAV stage 2d, Q47.16 fixed point (GpuFixedPoint.h), bit-identical:
 //  - Flock:     flockSteerAll (Flocking.h), one thread per agent over every other agent, obstacle push supplied.
@@ -249,4 +249,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

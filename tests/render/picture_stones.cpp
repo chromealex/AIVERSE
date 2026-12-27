@@ -8,8 +8,8 @@
 #include <random>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 
@@ -63,7 +63,7 @@ Bed strewn(uint32_t seed, int count) {
 
 void finder() {
     const Bed bed = strewn(5, 90);
-    AIVERSE_TEST_CHECK(bed.stones.size() == 90);
+    NEMI_TEST_CHECK(bed.stones.size() == 90);
     PictureStoneSearch search;
     search.depth = 1;                                            // the heights are in tile units already
     search.minSize = .014f;
@@ -82,35 +82,35 @@ void finder() {
         if (t.wide < .8f) { turn += std::fabs(std::sin(double(it->turn - t.turn))); ++long_; }
     }
     std::printf("found %zu, of 90 known %d, place %.3f of a size, size %.3f, turn %.3f, colour %.3f\n", found.size(), known, place, size / known, turn / long_, colour / known);
-    AIVERSE_TEST_CHECK(known >= 84);                             // most stones, and hardly anything that is none
-    AIVERSE_TEST_CHECK(int(found.size()) <= known + 4);
-    AIVERSE_TEST_CHECK(place < .15 && size / known < .15 && turn / long_ < .2 && colour / known < .06);
-    AIVERSE_TEST_CHECK(std::is_sorted(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.size > b.size; }));
+    NEMI_TEST_CHECK(known >= 84);                             // most stones, and hardly anything that is none
+    NEMI_TEST_CHECK(int(found.size()) <= known + 4);
+    NEMI_TEST_CHECK(place < .15 && size / known < .15 && turn / long_ < .2 && colour / known < .06);
+    NEMI_TEST_CHECK(std::is_sorted(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.size > b.size; }));
 
     const auto again = findPictureStones(512, 512, bed.heights, bed.color, search);
-    AIVERSE_TEST_CHECK(pictureStonesToJson(again).dump() == pictureStonesToJson(found).dump());
+    NEMI_TEST_CHECK(pictureStonesToJson(again).dump() == pictureStonesToJson(found).dump());
 
     const Bed bare = strewn(6, 0);                               // swells, cracks and noise alone
-    AIVERSE_TEST_CHECK(findPictureStones(512, 512, bare.heights, {}, search).size() <= 3);
-    AIVERSE_TEST_CHECK(findPictureStones(512, 512, std::vector<float>(512 * 512, .5f), {}, search).empty());
-    AIVERSE_TEST_CHECK(findPictureStones(512, 256, bed.heights, {}, search).empty());                       // wrong size
+    NEMI_TEST_CHECK(findPictureStones(512, 512, bare.heights, {}, search).size() <= 3);
+    NEMI_TEST_CHECK(findPictureStones(512, 512, std::vector<float>(512 * 512, .5f), {}, search).empty());
+    NEMI_TEST_CHECK(findPictureStones(512, 256, bed.heights, {}, search).empty());                       // wrong size
     std::vector<float> broken = bed.heights;
     broken[7] = NAN;
-    AIVERSE_TEST_CHECK(findPictureStones(512, 512, broken, {}, search).empty());
+    NEMI_TEST_CHECK(findPictureStones(512, 512, broken, {}, search).empty());
 }
 
 void file() {
     const auto stones = strewn(9, 20).stones;
     std::vector<PictureStone> back;
     std::string error;
-    AIVERSE_TEST_CHECK(pictureStonesFromJson(Json::parse(pictureStonesToJson(stones).dump()), back, &error));
-    AIVERSE_TEST_CHECK(back.size() == stones.size());
+    NEMI_TEST_CHECK(pictureStonesFromJson(Json::parse(pictureStonesToJson(stones).dump()), back, &error));
+    NEMI_TEST_CHECK(back.size() == stones.size());
     for (size_t i = 0; i < back.size(); ++i)
-        AIVERSE_TEST_CHECK(std::fabs(back[i].u - stones[i].u) < 1e-4f && std::fabs(back[i].size - stones[i].size) < 1e-4f && std::fabs(back[i].turn - stones[i].turn) < 1e-4f);
+        NEMI_TEST_CHECK(std::fabs(back[i].u - stones[i].u) < 1e-4f && std::fabs(back[i].size - stones[i].size) < 1e-4f && std::fabs(back[i].turn - stones[i].turn) < 1e-4f);
     for (const char* bad : {"{}", R"({"version": 2, "stones": []})", R"({"version": 1, "stones": [[0.1, 0.2]]})",
                             R"({"version": 1, "stones": [[0.1, 0.2, 9, 1, 0.5, 0, 1, 1, 1]]})", R"({"version": 1, "stones": [["a", 0.2, 0.1, 1, 0.5, 0, 1, 1, 1]]})"}) {
         error.clear();
-        AIVERSE_TEST_CHECK(!pictureStonesFromJson(Json::parse(bad), back, &error) && !error.empty() && back.size() == stones.size());
+        NEMI_TEST_CHECK(!pictureStonesFromJson(Json::parse(bad), back, &error) && !error.empty() && back.size() == stones.size());
     }
 }
 
@@ -130,25 +130,25 @@ void places(bool stochastic) {
     for (const auto& [ox, oz] : {std::pair{0., 0.}, {37.25, 811.5}, {-13.1, -90.7}}) {
         std::vector<PlacedPictureStone> all, parts;
         placePictureStones(stones, scale, stochastic, seed, ox, oz, ox + 8, oz + 6, all);
-        AIVERSE_TEST_CHECK(all.size() > 200);
+        NEMI_TEST_CHECK(all.size() > 200);
         for (const auto& p : all) {
             const Shown s = shown(p.x, p.z, scale, stochastic, seed);
             const PictureStone& stone = stones[p.stone];
-            AIVERSE_TEST_CHECK(std::hypot(apart(s.u, stone.u), apart(s.v, stone.v)) < 1e-4);
+            NEMI_TEST_CHECK(std::hypot(apart(s.u, stone.u), apart(s.v, stone.v)) < 1e-4);
             // A step along the body on the ground is a step along the stone in the picture.
             const double e = 1e-4;
             const Shown t = shown(p.x + std::cos(p.turn) * e, p.z + std::sin(p.turn) * e, scale, stochastic, seed);
             if (t.turn == s.turn && std::fabs(t.u - s.u) < .001 && std::fabs(t.v - s.v) < .001)
-                AIVERSE_TEST_CHECK((t.u - s.u) * std::cos(double(stone.turn)) + (t.v - s.v) * std::sin(double(stone.turn)) > .99 * e / scale);
+                NEMI_TEST_CHECK((t.u - s.u) * std::cos(double(stone.turn)) + (t.v - s.v) * std::sin(double(stone.turn)) > .99 * e / scale);
         }
         // Patches side by side share no stone and miss none.
         for (int j = 0; j < 6; ++j)
             for (int i = 0; i < 8; ++i) placePictureStones(stones, scale, stochastic, seed, ox + i, oz + j, ox + i + 1, oz + j + 1, parts);
-        AIVERSE_TEST_CHECK(parts.size() == all.size());
+        NEMI_TEST_CHECK(parts.size() == all.size());
         const auto order = [](const auto& a, const auto& b) { return a.x != b.x ? a.x < b.x : a.z < b.z; };
         std::sort(parts.begin(), parts.end(), order);
         std::sort(all.begin(), all.end(), order);
-        for (size_t i = 0; i < all.size(); ++i) AIVERSE_TEST_CHECK(std::fabs(all[i].x - parts[i].x) < 1e-9 && std::fabs(all[i].z - parts[i].z) < 1e-9 && all[i].stone == parts[i].stone);
+        for (size_t i = 0; i < all.size(); ++i) NEMI_TEST_CHECK(std::fabs(all[i].x - parts[i].x) < 1e-9 && std::fabs(all[i].z - parts[i].z) < 1e-9 && all[i].stone == parts[i].stone);
         // Where the shader clearly shows the middle of a stone, a body stands.
         int seen = 0;
         for (int j = 0; j < 600; ++j)
@@ -159,17 +159,17 @@ void places(bool stochastic) {
                 for (uint32_t k = 0; k < stones.size(); ++k)
                     if (std::hypot(apart(s.u, stones[k].u), apart(s.v, stones[k].v)) < .002) {
                         ++seen;
-                        AIVERSE_TEST_CHECK(x < ox + .02 || z < oz + .02 || x > ox + 7.98 || z > oz + 5.98 ||
+                        NEMI_TEST_CHECK(x < ox + .02 || z < oz + .02 || x > ox + 7.98 || z > oz + 5.98 ||
                             std::any_of(all.begin(), all.end(), [&](const auto& p) { return p.stone == k && std::hypot(p.x - x, p.z - z) < .01; }));
                     }
             }
-        AIVERSE_TEST_CHECK(seen > 50);
+        NEMI_TEST_CHECK(seen > 50);
     }
     std::vector<PlacedPictureStone> none;
     placePictureStones(stones, 0, stochastic, 1, 0, 0, 1, 1, none);
     placePictureStones({}, 1, stochastic, 1, 0, 0, 1, 1, none);
     placePictureStones(stones, 1, stochastic, 1, 1, 1, 1, 1, none);
-    AIVERSE_TEST_CHECK(none.empty());
+    NEMI_TEST_CHECK(none.empty());
 }
 
 } // namespace

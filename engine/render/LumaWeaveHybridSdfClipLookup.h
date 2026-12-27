@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfClipmap.h"
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfGpuClipLookupLevel {
  float originVoxel[4]; // regional origin of first brick, voxel size
  uint32_t layout[4]; // side, page offset, brick cells, reserved

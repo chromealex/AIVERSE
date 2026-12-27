@@ -8,10 +8,10 @@ Use a macOS build directory on the configured build volume. Run from the reposit
 set -eu
 build="$BUILD_ROOT/compute-example"
 cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_SPATIUM_METAL_GPU_TESTS=ON
-cmake --build "$build" --parallel 3 --target aiverse_game_orca_gpu_metal aiverse_twin_bench_metal
-AIVERSE_COMPUTE_REPORT_OUT="$build/capture.json" "$build/aiverse_game_orca_gpu_metal"
-"$build/aiverse_twin_bench_metal" --reps 3 --sizes 2 --json "$build/bench.json"
+  -DNEMI_BUILD_TESTS=ON -DNEMI_SPATIUM_METAL_GPU_TESTS=ON
+cmake --build "$build" --parallel 3 --target nemi_game_orca_gpu_metal nemi_twin_bench_metal
+NEMI_COMPUTE_REPORT_OUT="$build/capture.json" "$build/nemi_game_orca_gpu_metal"
+"$build/nemi_twin_bench_metal" --reps 3 --sizes 2 --json "$build/bench.json"
 python3 -B - "$build/capture.json" "$build/bench.json" <<'PY'
 import json
 from pathlib import Path

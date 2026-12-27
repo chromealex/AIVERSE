@@ -2,7 +2,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
-using namespace aiverse::render;
+using namespace nemi::render;
 using M=RippleSchedulerMode;using R=RippleSchedulerReason;
 void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 int main(){

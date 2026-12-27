@@ -8,7 +8,7 @@
 #include "../data/Json.h"
 #include "SpectraFxEmitterRuntime.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxEmitterAssetCodec {
 public:
@@ -128,4 +128,4 @@ public:
     }
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

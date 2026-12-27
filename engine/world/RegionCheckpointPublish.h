@@ -13,7 +13,7 @@
 #endif
 #include <windows.h>
 #endif
-namespace aiverse::world {
+namespace nemi::world {
 enum class RegionCheckpointPublishResult { Ok, Unsupported, Busy, Invalid, IoError, Ambiguous };
 class RegionCheckpointPublisher {
 public:

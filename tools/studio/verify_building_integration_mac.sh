@@ -3,7 +3,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 . "$ROOT/tools/env/build_volume.sh"
-VOLUME="$(aiverse_build_volume || true)"
+VOLUME="$(nemi_build_volume || true)"
 if [[ "$(uname -s)" != Darwin || -z "$VOLUME" ]] || ! mount | grep -Fq " on $VOLUME (" || [[ ! -w "$VOLUME" ]]; then
   echo "A mounted writable build volume (BUILD_VOLUME) on macOS is required." >&2; exit 2
 fi
@@ -32,9 +32,9 @@ cd "$ROOT"
 run() { local name="$1"; shift; echo "========== $name =========="; "$@" 2>&1 | tee "$REPORT/$name.log"; }
 trap 'rc=$?; echo "Reports: $REPORT (exit $rc)"; exit "$rc"' EXIT
 run head git rev-parse HEAD
-run mcp-build cmake --build "$BUILD_DIR" --target aiversemcp --parallel "$JOBS"
-run mcp-registry python3 tools/mcp/audit_registry.py "$BUILD_DIR/aiversemcp" --engine "$ROOT" --feature-manifest docs/features/building-graph-integration.json
-run mcp-building python3 tools/mcp/test_building_diagnostics_stdio.py "$BUILD_DIR/aiversemcp" "$ROOT"
+run mcp-build cmake --build "$BUILD_DIR" --target nemimcp --parallel "$JOBS"
+run mcp-registry python3 tools/mcp/audit_registry.py "$BUILD_DIR/nemimcp" --engine "$ROOT" --feature-manifest docs/features/building-graph-integration.json
+run mcp-building python3 tools/mcp/test_building_diagnostics_stdio.py "$BUILD_DIR/nemimcp" "$ROOT"
 (
   cd "$ROOT/apps/studio-web"
   if [[ -L node_modules ]]; then echo "Refusing linked node_modules; install on the build volume" >&2; exit 2; fi
@@ -43,14 +43,14 @@ run mcp-building python3 tools/mcp/test_building_diagnostics_stdio.py "$BUILD_DI
   run web-build npm run build -- --outDir "$OUT/web"
 )
 test -f "$OUT/web/index.html"
-export AIVERSE_STUDIO_WEB_DIST="$OUT/web"
+export NEMI_STUDIO_WEB_DIST="$OUT/web"
 run studio-python python3 -m unittest discover -s tools/studio -p "test_*.py" -v
 # Keep the existing Debug configuration, compiler, architecture and CMake cache.
-run configure cmake -S "$ROOT" -B "$BUILD_DIR" -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_STUDIO_WEB_DIST="$OUT/web"
-run studio-build cmake --build "$BUILD_DIR" --target aiverse_studio aiverse_studio_building_topology_tests aiverse_studio_session_tests aiverse_library_building_style_tests aiverse_library_building_feature_tests aiverse_library_building_runtime_tests aiverse_building_surface_pattern_tests aiverse_studio_building_preview_tests --parallel "$JOBS"
+run configure cmake -S "$ROOT" -B "$BUILD_DIR" -DNEMI_BUILD_STUDIO_HTML5=ON -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=ON -DNEMI_BUILD_TESTS=ON -DNEMI_STUDIO_WEB_DIST="$OUT/web"
+run studio-build cmake --build "$BUILD_DIR" --target nemi_studio nemi_studio_building_topology_tests nemi_studio_session_tests nemi_library_building_style_tests nemi_library_building_feature_tests nemi_library_building_runtime_tests nemi_building_surface_pattern_tests nemi_studio_building_preview_tests --parallel "$JOBS"
 run studio-ctest ctest --test-dir "$BUILD_DIR" --config Debug --no-tests=error --output-on-failure --output-junit "$REPORT/studio-ctest.xml" -R "^(studio_building_topology|studio_session|studio_bridge|studio_material_schema|library_building_style|library_building_features|library_building_runtime|library_building_surface_patterns|studio_building_preview)$"
-APP="$BUILD_DIR/apps/studio-native/AiverseStudioHTML5.app"
-test -x "$APP/Contents/MacOS/AiverseStudioHTML5"
+APP="$BUILD_DIR/apps/studio-native/NemiStudioHTML5.app"
+test -x "$APP/Contents/MacOS/NemiStudioHTML5"
 echo "Automated Building integration checks PASS. Live owner MCP and visual QA NOT RUN."
 echo "Studio app: $APP"
 echo "Use an isolated project, inspect rooms/portals, route, texture provenance and live graph overlay."

@@ -18,7 +18,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace aiverse::atlas {
+namespace nemi::atlas {
 
 bool decodeImageFile(const std::string& bytes, Image& out) {
     int w = 0, h = 0, n = 0;
@@ -31,4 +31,4 @@ bool decodeImageFile(const std::string& bytes, Image& out) {
     return true;
 }
 
-} // namespace aiverse::atlas
+} // namespace nemi::atlas

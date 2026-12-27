@@ -6,7 +6,7 @@
 #include <array>
 #include <cassert>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t maxTileScratchSlots=8;
 struct TileScratchAcquireStats {
@@ -182,4 +182,4 @@ private:
     bool attempted_=false,ready_=false;
 };
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

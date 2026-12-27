@@ -3,7 +3,7 @@
 #include "engine/data/Json.h"
 #include <string>
 
-namespace aiverse::world {
+namespace nemi::world {
 // Sparse presentation chunks, independent of authoritative collision residency.
 // Reader uses platform::readContentFile in applications, so packs and loose files share the path.
 class ChunkScene {

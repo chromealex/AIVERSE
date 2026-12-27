@@ -1,7 +1,7 @@
 // Reusable CPU texture authoring templates, not pre-baked assets.
 #pragma once
 #include "TextureGraph.h"
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 inline Json templates(){
     struct Recipe {const char* name;const char* pattern;double metallic,lo,hi,strength;};
     const Recipe recipes[]={{"metal","metal",1,.2,.65,1},{"stone","noise",0,.55,.95,3},{"wood","wood",0,.4,.8,2},{"brick","brick",0,.6,.95,4},{"earth","noise",0,.7,1,2},{"fabric","checker",0,.65,.95,1},{"ceramic_tiles","tiles",0,.15,.6,1},{"metal_panels","panels",1,.25,.8,2},{"sci_fi_hex","hex",.7,.25,.75,2},{"scales","scales",0,.4,.85,3},{"rubber","solid",0,.7,.9,.5},{"dotted_surface","dots",0,.45,.9,1},{"striped_surface","stripes",0,.3,.7,1}};
@@ -130,4 +130,4 @@ inline Json templates(){
     }
     return out;
 }
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

@@ -1,6 +1,6 @@
-#include <aiverselib/process/ProcessSimulation.h>
+#include <nemilib/process/ProcessSimulation.h>
 #include <iostream>
-using namespace aiverse::lib::process;
+using namespace nemi::lib::process;
 #define CHECK(x) do { if (!(x)) { std::cerr << "check failed at " << __LINE__ << '\n'; return 1; } } while (false)
 int main() {
     Scenario s{20, {{1,1},{2,1}}, {{2,0,{{1,5},{2,3}}},{1,0,{{1,5},{2,3}}},{3,2,{{1,5},{2,3}}}}};

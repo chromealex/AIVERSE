@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfHeightDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Mesh input is unsigned nearest distance, terrain input is interval.
 // Missing coverage in either source is unknown, never empty.
 struct alignas(16) SdfComposeParams {uint32_t counts[4];float settings[4];};
@@ -26,7 +26,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+sdfComposeBody+"}";
 }
 inline std::string sdfComposeMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 struct Params{uint4 counts;float4 settings;};

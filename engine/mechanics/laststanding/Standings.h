@@ -11,7 +11,7 @@
 #include "engine/mechanics/laststanding/Common.h"
 #include <algorithm>
 #include <map>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 enum class LastStandingLife:uint8_t{Standing,Knocked,Out};
 struct LastStandingCompetitor{int64_t team=0;LastStandingLife life=LastStandingLife::Standing;uint32_t kills=0,knocks=0,revives=0,outTick=0;int64_t damage=0,knockedBy=0,knockedWeapon=0;bool operator==(const LastStandingCompetitor&)const=default;};
 struct LastStandingTeamStanding{uint32_t placement=0,outTick=0;bool operator==(const LastStandingTeamStanding&)const=default;};

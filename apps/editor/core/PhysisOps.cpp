@@ -7,7 +7,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 struct DiagnosticDemo {
     uint64_t projectLifetime = 0;

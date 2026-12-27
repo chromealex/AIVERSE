@@ -176,10 +176,10 @@
     "engine/world/TerraWeaveWorldSceneBinding.h",
     "examples/world/building-caverns-web/cave.cpp",
     "examples/world/terraweave_native/PlanetCavernsDemo.cpp",
-    "skills/gameplay/aiverse-physics/SKILL.md",
-    "skills/world/aiverse-pathfinding/SKILL.md",
-    "skills/world/aiverse-terraweave-caverns/SKILL.md",
-    "skills/world/aiverse-terraweave/SKILL.md",
+    "skills/gameplay/nemi-physics/SKILL.md",
+    "skills/world/nemi-pathfinding/SKILL.md",
+    "skills/world/nemi-terraweave-caverns/SKILL.md",
+    "skills/world/nemi-terraweave/SKILL.md",
     "tests/caverns/CMakeLists.txt",
     "tests/caverns/IntegrationTests.cmake",
     "tests/caverns/native_demo_smoke.py",
@@ -268,7 +268,7 @@
       "status": "pass",
       "note": "The Caverns authoring skill is registered in the validated catalog and the documented stamp workflow passed native readback.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
-        "skills/world/aiverse-terraweave-caverns/SKILL.md",
+        "skills/world/nemi-terraweave-caverns/SKILL.md",
         "docs/evidence/integration-tools-b954cd47a.json",
         "docs/evidence/caverns-authoring-b954cd47a.json"
       ]
@@ -387,7 +387,7 @@
       "note": "The Caverns owner document and skill describe deterministic generation, authored stamps, planetary ownership and native restore constraints.\nStage 6c7k10: actual committed flat-world Caverns shard GeometryScene mixed caster route, shared translation/STRATA selection, exact cut-surface/volume cohort proof and protected terrain fallback; authored source and recording regressions only, native build/CTest/catalog/GPU NOT RUN.",
       "evidence": [
         "docs/agents/caverns.md",
-        "skills/world/aiverse-terraweave-caverns/SKILL.md"
+        "skills/world/nemi-terraweave-caverns/SKILL.md"
       ]
     },
     "publishing": {
@@ -402,7 +402,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terraweave-caverns"
+      "nemi-terraweave-caverns"
     ],
     "mcp_tools": [
       "terraweave_caverns_pick",

@@ -1,7 +1,7 @@
 #include "LiveOpsCompetition.h"
 #include "Modules.h"
 #include <limits>
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 namespace {
 int64_t rating(Call &c, const std::string &player) {
     auto key = c.def.getStr("rating");
@@ -167,11 +167,11 @@ Json matchmake(Call &c) {
     persist();
     return m;
 }
-} // namespace aiverse::meta::live
+} // namespace nemi::meta::live
 
-namespace aiverse::meta {
+namespace nemi::meta {
 void modules::matchmaking(Modules &m) {
     m.features.insert("matchmaking");
     m.live["matchmaking"] = live::matchmake;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

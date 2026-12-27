@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridHitResolve.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createHybridHitResolvePipeline(gfx::Device& d,bool clear){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=clear?hybridHitClearSource(true):hybridHitScatterSource(true);

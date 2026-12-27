@@ -3,7 +3,7 @@
 #include "engine/compute/GpuReal.h"
 #include "engine/spatial/GpuComputeKernel.h"
 
-namespace aiverse::lib::mechanics::umbra {
+namespace nemi::lib::mechanics::umbra {
 namespace detail {
 inline std::string source(bool metal, bool exact) {
     return spatial::gpuKernelSource(metal, {{"uint","triangles"},{"uint","vertices",false}},
@@ -110,4 +110,4 @@ private:
         return kernel_.encode(d,0,{triangles,vertices},params.data(),sizeof params,count);
     }
 };
-} // namespace aiverse::lib::mechanics::umbra
+} // namespace nemi::lib::mechanics::umbra

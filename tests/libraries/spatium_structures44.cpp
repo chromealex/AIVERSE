@@ -15,7 +15,7 @@
 #include <tuple>
 #include <vector>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 
 namespace {
 

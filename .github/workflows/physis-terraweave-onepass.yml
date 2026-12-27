@@ -29,7 +29,7 @@ jobs:
 
       - name: One full native Debug build and ONE unfiltered CTest run
         env:
-          AIVERSE_TEST_JOBS: '4'
+          NEMI_TEST_JOBS: '4'
         run: bash tools/physis-terraweave-final-validation.sh
 
       - name: Attach full configure/build/CTest/JUnit evidence

@@ -42,7 +42,7 @@ These are real driver executions through direct GL calls, not an execution of th
 ## Reproducible acceptance targets
 
 ```bash
-cmake --build <build-dir> --target aiverse_gles_compute_source_test aiverse_lumaweave_gles_compute_test
+cmake --build <build-dir> --target nemi_gles_compute_source_test nemi_lumaweave_gles_compute_test
 EGL_PLATFORM=surfaceless ctest --test-dir <build-dir> -R '^(gles_compute_source|lumaweave_gles_compute)$' --output-on-failure
 ```
 

@@ -9,7 +9,7 @@
 #include <functional>
 #include <memory>
 
-namespace aiverse::render {
+namespace nemi::render {
 class RtDeformCasterPrimitive;
 inline bool giGpuDeformedCasterBackendSupported(const gfx::Device& dev){
     const auto b=dev.info().backend;
@@ -77,4 +77,4 @@ private:
     std::function<bool(gfx::Device&,gfx::ComputeHandle,uint64_t,uint64_t,
                        gfx::BufferHandle,gfx::BufferHandle,uint32_t,uint32_t)> encode_;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -1,8 +1,8 @@
-// AIVERSE camera authoring asset JSON round-trip (native C++/ECS).
+// Nemi camera authoring asset JSON round-trip (native C++/ECS).
 #include "engine/sim/CameraSceneAsset.h"
 #include "engine/render/EcsCameraRender.h"
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool b,const char* why){if(!b)throw std::runtime_error(why);}
 int main(){
  World source;SceneHierarchy scene;

@@ -2,7 +2,7 @@
 #include "Model.h"
 #include "../gfx/VertexPlanes.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr gfx::VertexPlanes modelVertexPlanes{{
     offsetof(ModelVertex, pos), offsetof(ModelVertex, nrm), offsetof(ModelVertex, uv),
     offsetof(ModelVertex, tangent), offsetof(ModelVertex, color), offsetof(ModelVertex, joints),
@@ -15,4 +15,4 @@ inline bool canSplitStaticVertices(const Model& model) {
             if (prim.morphTargets || !prim.jointPalette.empty()) return false;
     return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

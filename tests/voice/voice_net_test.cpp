@@ -17,7 +17,7 @@
 #include <set>
 #include <thread>
 
-using namespace aiverse;
+using namespace nemi;
 using voice::VoiceChannel;
 
 namespace {

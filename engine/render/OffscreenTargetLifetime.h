@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class OffscreenTargetRetirement final {
 public:
@@ -89,4 +89,4 @@ private:
     uint64_t enqueueFailures_=0,orphanedPairs_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

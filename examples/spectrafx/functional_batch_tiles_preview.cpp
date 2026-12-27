@@ -4,7 +4,7 @@
 #include <fstream>
 #include <vector>
 #include <cstdio>
-using namespace aiverse::spectra::functional;
+using namespace nemi::spectra::functional;
 int main(int argc,char** argv){
     if(argc!=4)return 2;
     constexpr int w=144,h=96;constexpr unsigned steps=96,n=6;
@@ -13,7 +13,7 @@ int main(int argc,char** argv){
     Definition defs[n];BatchSource sources[n];
     for(unsigned i=0;i<n;++i){defs[i]=examples::fireNetwork();defs[i].origin=positions[i];defs[i].scale=scales[i];sources[i]={&defs[i],2.1f+.17f*i,2.5f,true};}
     BatchPacket packet;BatchField field;BatchTiles tiles;
-    aiverse::render::mat4 vp;vp.at(0,0)=2/8.f;vp.at(1,1)=2/3.2f;vp.at(1,3)=-2*1.25f/3.2f;
+    nemi::render::mat4 vp;vp.at(0,0)=2/8.f;vp.at(1,1)=2/3.2f;vp.at(1,3)=-2*1.25f/3.2f;
     if(!compileBatch(sources,n,packet)||!field.compile(sources,n)||!buildBatchTiles(packet,vp,w,h,tiles))return 3;
     Lighting light;light.ambient={.024f,.026f,.035f};light.albedo=.7f;light.sunDirection={-.75f,.45f,-.35f};light.sunColor={.72f,.80f,1.f};light.sunIntensity=.48f;light.sunReach=1.35f;light.shadowSteps=2;light.scatterFill=.15f;
     const auto ton=[](float x){x=std::max(0.f,x*.9f);x=x/(1+x);return static_cast<unsigned char>(std::clamp(std::pow(x,1/2.2f),0.f,1.f)*255);};
@@ -25,7 +25,7 @@ int main(int argc,char** argv){
     for(int py=0;py<h;++py)for(int px=0;px<w;++px){
         const float sx=(px+.5f)/w,sy=1-(py+.5f)/h,x=(sx-.5f)*8,y=(sy-.5f)*3.2f+1.25f;
         const unsigned mask=batchTileMask(tiles,sx,sy);unsigned count=0;for(unsigned i=0;i<n;++i)count+=(mask>>i)&1u;
-        aiverse::spectra::volume::RayResult a,b;
+        nemi::spectra::volume::RayResult a,b;
         if(!field.march({x,y,-2.4f},{0,0,1},0,4.8f,steps,3.8f,a,light)||!field.march({x,y,-2.4f},{0,0,1},0,4.8f,steps,3.8f,b,light,mask)){++bad;continue;}
         if(a.alpha!=b.alpha||a.radiance.x!=b.radiance.x||a.radiance.y!=b.radiance.y||a.radiance.z!=b.radiance.z)++bad;
         fullSteps+=a.steps;maskedSteps+=b.steps;fullVisits+=a.steps*n;maskedVisits+=b.steps*count;empty+=mask==0;

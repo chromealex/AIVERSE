@@ -5,7 +5,7 @@
 #include <cstring>
 #include <unordered_map>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 namespace {
 using Vec = std::array<double, 4>;
 struct Vertex { Vec clip, color; std::array<double,2> uv{}; };
@@ -71,7 +71,7 @@ struct CpuPipeline { PipelineDesc layout; CpuShader shader; };
 struct Buffer { BufferType type; Usage usage; std::vector<uint8_t> bytes; };
 
 class CpuDevice final : public Device {
-    DeviceInfo deviceInfo{Backend::Cpu,false,true,"AIVERSE CPU"};
+    DeviceInfo deviceInfo{Backend::Cpu,false,true,"Nemi CPU"};
     std::string error;
     uint32_t nextId=1;
     std::unordered_map<uint32_t,Buffer> buffers;
@@ -375,4 +375,4 @@ private:
 };
 }
 std::unique_ptr<Device> createCpuDevice() {return std::make_unique<CpuDevice>();}
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

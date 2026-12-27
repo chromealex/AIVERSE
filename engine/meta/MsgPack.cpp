@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace aiverse::meta::msgpack {
+namespace nemi::meta::msgpack {
 
 // ---------------------------------------------------------------- Value
 
@@ -410,4 +410,4 @@ Value fromJson(const Json& j) {
     return Value::nil();
 }
 
-} // namespace aiverse::meta::msgpack
+} // namespace nemi::meta::msgpack

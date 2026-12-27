@@ -1,6 +1,6 @@
 # Player mods
 
-A game made with AIVERSE can accept mods from its players: new and replaced models, textures and sounds, changed
+A game made with Nemi can accept mods from its players: new and replaced models, textures and sounds, changed
 rules and maps, UI, and gameplay logic. The game decides whether it accepts mods at all, what a mod may change, and
 whose signatures it trusts. Trust works like Studio plugins: a mod signed by an author the game lists runs with every
 permission the game allows (trusted); every other mod runs in a sandbox with the permissions the game opens to
@@ -101,12 +101,12 @@ A mod that asks for more than it would get is refused as a whole, with the reaso
 gives only to signed mods"), rather than loaded half-way.
 
 ```sh
-python3 tools/mods/aiverse_mod.py keygen KEY_FILE      # once; prints the public key for game.json; never commit KEY_FILE
-python3 tools/mods/aiverse_mod.py new DIR --id bigger-tanks --game my-game --game-range ">=1.0.0 <2.0.0"
-python3 tools/mods/aiverse_mod.py manifest DIR         # lists files, digests and needed permissions
-python3 tools/mods/aiverse_mod.py sign DIR --key KEY_FILE
-python3 tools/mods/aiverse_mod.py verify DIR --trust mods-trust.json
-python3 tools/mods/aiverse_mod.py pack DIR bigger-tanks.zip
+python3 tools/mods/nemi_mod.py keygen KEY_FILE      # once; prints the public key for game.json; never commit KEY_FILE
+python3 tools/mods/nemi_mod.py new DIR --id bigger-tanks --game my-game --game-range ">=1.0.0 <2.0.0"
+python3 tools/mods/nemi_mod.py manifest DIR         # lists files, digests and needed permissions
+python3 tools/mods/nemi_mod.py sign DIR --key KEY_FILE
+python3 tools/mods/nemi_mod.py verify DIR --trust mods-trust.json
+python3 tools/mods/nemi_mod.py pack DIR bigger-tanks.zip
 ```
 
 ## Load order and conflicts
@@ -122,7 +122,7 @@ the same JSON key, or a parent of it) and `logic` (two mods give one module a tw
 and replays compare it like the content pack hash.
 
 In the game's UI Lua: `mods.list()` returns the report as JSON text (`game.decode`), `mods.setOrder(json)` saves the
-player's order and disabled list (applies at the next start). On desktop, `AIVERSE_MODS_DIR` adds a second mods folder
+player's order and disabled list (applies at the next start). On desktop, `NEMI_MODS_DIR` adds a second mods folder
 for authors.
 
 ## Protected builds
@@ -142,7 +142,7 @@ have no effect there. Studio and `mods_policy_get` say so when both are on.
   mods, and the in-game mod browser is the game's own UI (the `mods` Lua table gives it the data).
 
 Tests: CTest `mods` (`tests/mods/mods_test.cpp`: RFC 8032 vectors, a signature from the Python tool, manifest rules,
-trust, order, conflicts, overlay), `python3 tools/mods/test_aiverse_mod.py`, `python3 tests/mods_mcp.py`.
+trust, order, conflicts, overlay), `python3 tools/mods/test_nemi_mod.py`, `python3 tests/mods_mcp.py`.
 
 ## GPU twin
 

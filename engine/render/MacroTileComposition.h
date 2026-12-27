@@ -5,7 +5,7 @@
 #include "MacroTileCapture.h"
 #include <bit>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 // Compare the replayed native centre with the actual depth attachment.
 // A tiny, bounded float32 allowance accounts for raster/crop roundoff;
@@ -44,4 +44,4 @@ inline bool selectTileCompositeColor(const ScreenResolvedPixel& resolved,
            decodeTileOwner(native.metadata,owner)&&owner==first.owners[0];
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

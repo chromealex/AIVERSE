@@ -1,4 +1,4 @@
-# AIVERSE Studio HTML5 — Facial Rig authoring (MotionWeave Stage 181 companion)
+# Nemi Studio HTML5 — Facial Rig authoring (MotionWeave Stage 181 companion)
 
 **Branch:** `feature/studio-html5` · **Date:** 2026-11-20
 **Status:** source implemented in React + native StudioSession; no native compiler, macOS WebView or GPU validation yet.
@@ -50,7 +50,7 @@ npm run test:web
 For native file validation on a Mac with configured build:
 
 ```sh
-cmake --build build/<your-config> --target aiverse_studio_facial_rig_tests aiverse_studio
+cmake --build build/<your-config> --target nemi_studio_facial_rig_tests nemi_studio
 ctest --test-dir build/<your-config> --output-on-failure -R '^studio_facial_rig_document$'
 ```
 

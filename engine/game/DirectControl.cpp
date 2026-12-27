@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 const DirectControlConfig& directControlConfigOf(const World& w) {
@@ -319,7 +319,7 @@ void ioDirectControl(Simulation& sim, Archive& a) {
     auto* st = directControlStore(sim);
     if (!st) return;
     uint32_t n = uint32_t(sideCount<DirectControlPilot>(sim.world()));
-    aiverse::io(a, n);
+    nemi::io(a, n);
     if (!a.writing() && n != sideCount<DirectControlPilot>(sim.world())) { a.fail(); return; }
     for (auto& p : allSides<DirectControlPilot>(sim.world())) {
         int64_t in = direct_control::pack(p.input);
@@ -328,7 +328,7 @@ void ioDirectControl(Simulation& sim, Archive& a) {
         if (!T.rules.extended) continue;   // the save layout of plain top-down games is unchanged
         a(p.held, p.heldAngle, p.heldDir, p.casting, p.castAt, p.castTarget, p.castPoint, p.escapeReadyAt);
         uint32_t ns = uint32_t(p.squad.size());
-        aiverse::io(a, ns);
+        nemi::io(a, ns);
         if (!a.writing()) { if (ns > 4096) { a.fail(); return; } p.squad.assign(ns, kNullEntity); }
         for (Entity& e : p.squad) a(e);
     }
@@ -1281,4 +1281,4 @@ bool directControlSteerCommand(Simulation& sim, GameCore& m, uint8_t player, Vec
 
 // former inline accessors of the class (ECS-only E3)
 
-} // namespace aiverse::game
+} // namespace nemi::game

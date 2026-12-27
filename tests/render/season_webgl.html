@@ -1,14 +1,14 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AIVERSE · Seasonal terrain</title>
+<title>Nemi · Seasonal terrain</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101918;color:#f2f7f5;font:16px system-ui}
 main{width:min(100%,1000px);padding:4vw;margin:auto}header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
 h1{font-size:clamp(22px,4vw,36px);font-weight:550;margin:.5em 0}small{color:#93cab8;letter-spacing:.1em}
 canvas{display:block;width:100%;height:auto;border-radius:8px}p{color:#c8d7d4;line-height:1.55}
 </style>
-<main><small>AIVERSE / TERRAIN</small><header><h1>Seasonal terrain</h1><strong id="phase"></strong></header>
+<main><small>Nemi / TERRAIN</small><header><h1>Seasonal terrain</h1><strong id="phase"></strong></header>
 <canvas width="640" height="360"></canvas><p id="note">Loading the native scene…</p></main>
 <script type="module">
 // Replay the native fixture with the unmodified GLES terrain shaders. The
@@ -19,7 +19,7 @@ const labels = ru ? ['Лето','Снег','Лёд','Оттепель','Паво
 const note = document.querySelector('#note');
 if (ru) {
   document.documentElement.lang = 'ru';
-  document.title = 'AIVERSE · Сезонный покров';
+  document.title = 'Nemi · Сезонный покров';
   note.textContent = 'Загрузка сцены…';
   document.querySelector('h1').textContent = 'Сезонный покров';
 }

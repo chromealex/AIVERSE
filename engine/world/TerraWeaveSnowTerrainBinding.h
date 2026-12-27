@@ -5,7 +5,7 @@
 #include "TerraWeaveSnowHeightField.h"
 #include "TerraWeaveTerrainRuntime.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 // Use the complete committed sparse contact field, not visible tiles,
 // cameras, or collision residency. Include the same conservative support
 // halo as SnowTrackLattice interpolation and dirty notification.
@@ -83,4 +83,4 @@ private:
     std::shared_ptr<const SnowHeightField> field_;
     uint64_t epoch_=0,lastClimateTick_=0;
 };
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

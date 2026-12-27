@@ -27,7 +27,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // Authored kind: Auto = decided by the surface under the vortex when it
 // first becomes active (water -> waterspout), Land / Water force it.
@@ -207,4 +207,4 @@ inline Real applyScour(GroundScourField& f, std::vector<ScourChange> changes, Re
     return applied;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

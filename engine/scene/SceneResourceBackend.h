@@ -1,4 +1,4 @@
-// AIVERSE scene dependency residency. Generic front-end to existing renderer,
+// Nemi scene dependency residency. Generic front-end to existing renderer,
 // collision/terrain, water, weather, VFX, navmesh and audio owners.
 // Does not duplicate their caches or create GPU/physics objects itself.
 // Prepare is worker-safe; publish/retire run at the caller's owner-thread barrier.
@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 enum class SceneResourceKind : uint8_t {
     Render, Collision, Terrain, Water, Weather, Vfx, Audio, Navmesh, Other
@@ -367,4 +367,4 @@ private:
     size_t stagingReserved_ = 0, residentReserved_ = 0;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

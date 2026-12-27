@@ -5,7 +5,7 @@
 #include "engine/render/VirtualShadowLocalFeedback.h"
 #include "engine/render/VirtualShadowLocalSamplingShaders.h"
 #include "engine/render/SunShadowSamplingShaders.h"
-#if defined(AIVERSE_SUN_VSM_TEST_VULKAN)
+#if defined(NEMI_SUN_VSM_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
 #include "tests/AlwaysCheck.h"
@@ -16,8 +16,8 @@
 #include <memory>
 #include <vector>
 
-using namespace aiverse::gfx;
-using namespace aiverse::render;
+using namespace nemi::gfx;
+using namespace nemi::render;
 namespace {
 constexpr char vs[] = R"(
 layout(location=0) in vec3 a_pos;
@@ -138,20 +138,20 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         SunVsmProjection p;p.right={1,0,0};p.up={0,1,0};p.towardsSun={0,0,1};
         p.worldEpoch=1;p.spaceRevision=binding.frame.spaceRevision;p.minLightZ=0;p.maxLightZ=1;
         SunVsmSamplingUniforms u;
-        AIVERSE_TEST_CHECK(sunVsmPackSampling(binding,p,gpu.gpuSubmissionFence(),8,1,
+        NEMI_TEST_CHECK(sunVsmPackSampling(binding,p,gpu.gpuSubmissionFence(),8,1,
                                                gpu.info().clipDepthZeroToOne,0,u));
         RenderTargetPassDesc pass;pass.colorCount=1;pass.colors[0].texture=probeColor;pass.depth.texture=probeDepth;
         pass.requireLinkedPrograms=true;
-        AIVERSE_TEST_CHECK(gpu.beginRenderTargets(pass));
+        NEMI_TEST_CHECK(gpu.beginRenderTargets(pass));
         {
             struct End{Device& d;~End(){d.endPass();}} end{gpu};
             gpu.setViewport({0,0,8,1});gpu.setScissor({});
-            AIVERSE_TEST_CHECK(gpu.setPipelineChecked(probePipeline));
+            NEMI_TEST_CHECK(gpu.setPipelineChecked(probePipeline));
             gpu.setTexture(0,binding.atlas);gpu.setTexture(1,binding.table);
             gpu.setUniforms(0,&u,sizeof(u));gpu.setVertexBuffer(probeVB);gpu.setIndexBuffer(indices);
-            AIVERSE_TEST_CHECK(gpu.drawIndexedChecked(3,0,0,1,true));
+            NEMI_TEST_CHECK(gpu.drawIndexedChecked(3,0,0,1,true));
         }
-        AIVERSE_TEST_CHECK(gpu.readTextureAsync(probeColor,{},
+        NEMI_TEST_CHECK(gpu.readTextureAsync(probeColor,{},
             [this](TextureReadbackResult image){
                 if(image.width!=8||image.height!=1||image.format!=PixelFormat::RGBA8||
                    image.pixels.size()!=32){captureFailed=true;return;}
@@ -197,24 +197,24 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         return value;
     }
     void verify() const {
-        AIVERSE_TEST_CHECK(probeCaptured&&probePixels.size()==32);
+        NEMI_TEST_CHECK(probeCaptured&&probePixels.size()==32);
         const int expectedProbe[]={0,255,128,32,255,32,32,32};
         for(int i=0;i<8;++i){
             for(int channel=0;channel<3;++channel)
-                AIVERSE_TEST_CHECK(std::abs(int(probePixels[size_t(i)*4+channel])-expectedProbe[i])<=1);
-            AIVERSE_TEST_CHECK(probePixels[size_t(i)*4+3]==255);
+                NEMI_TEST_CHECK(std::abs(int(probePixels[size_t(i)*4+channel])-expectedProbe[i])<=1);
+            NEMI_TEST_CHECK(probePixels[size_t(i)*4+3]==255);
         }
-        AIVERSE_TEST_CHECK(first.size()==size_t(W)*H*sizeof(float));
-        AIVERSE_TEST_CHECK(second.size()==first.size());
-        AIVERSE_TEST_CHECK(initialDraws==2&&changedDraws==1&&pageA.w==128&&pageB.w==128);
-        AIVERSE_TEST_CHECK(pageA.x!=pageB.x);
+        NEMI_TEST_CHECK(first.size()==size_t(W)*H*sizeof(float));
+        NEMI_TEST_CHECK(second.size()==first.size());
+        NEMI_TEST_CHECK(initialDraws==2&&changedDraws==1&&pageA.w==128&&pageB.w==128);
+        NEMI_TEST_CHECK(pageA.x!=pageB.x);
         for(int y=0;y<128;++y)for(int x=0;x<128;++x){
-            AIVERSE_TEST_CHECK(std::abs(at(first,pageA.x+x,y)-.25f)<1e-6f);
-            AIVERSE_TEST_CHECK(std::abs(at(first,pageB.x+x,y)-.5f)<1e-6f);
+            NEMI_TEST_CHECK(std::abs(at(first,pageA.x+x,y)-.25f)<1e-6f);
+            NEMI_TEST_CHECK(std::abs(at(first,pageB.x+x,y)-.5f)<1e-6f);
             const size_t offset=(size_t(y)*W+size_t(pageB.x+x))*sizeof(float);
-            AIVERSE_TEST_CHECK(std::memcmp(first.data()+offset,second.data()+offset,sizeof(float))==0);
+            NEMI_TEST_CHECK(std::memcmp(first.data()+offset,second.data()+offset,sizeof(float))==0);
             const float expected=x<64?.75f:1.0f;
-            AIVERSE_TEST_CHECK(std::abs(at(second,pageA.x+x,y)-expected)<1e-6f);
+            NEMI_TEST_CHECK(std::abs(at(second,pageA.x+x,y)-expected)<1e-6f);
         }
     }
 
@@ -230,7 +230,7 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         auto captureTable=[&](const SunVsmDepthBinding& binding){
             auto read=std::make_shared<TableRead>();
             TextureReadbackDesc desc;desc.arrayLayer=0;
-            AIVERSE_TEST_CHECK(gpu.readTextureAsync(binding.table,desc,[read](TextureReadbackResult image){
+            NEMI_TEST_CHECK(gpu.readTextureAsync(binding.table,desc,[read](TextureReadbackResult image){
                 read->failed=image.width!=128||image.height!=128||
                     image.format!=PixelFormat::RGBA8||image.pixels.size()!=128u*128u*4u;
                 read->bytes=std::move(image.pixels);read->done=true;
@@ -238,12 +238,12 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
             return read;
         };
         auto waitTable=[&](const std::shared_ptr<TableRead>& read){
-            AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+            NEMI_TEST_CHECK(gpu.waitForResourceIdle());
             for(int i=0;i<16&&!read->done;++i){
-                AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();
-                AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+                NEMI_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();
+                NEMI_TEST_CHECK(gpu.waitForResourceIdle());
             }
-            AIVERSE_TEST_CHECK(read->done&&!read->failed);
+            NEMI_TEST_CHECK(read->done&&!read->failed);
         };
         auto entry=[](const TableRead& read,SunVsmPage p){
             const auto key=p.key();
@@ -254,36 +254,36 @@ fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buf
         auto valid=[](const std::array<uint8_t,4>& v){return v[3]>=128&&v[2]==0;};
         auto encode=[&](Device& d,const SunVsmRasterPage& p){return draw(d,p,a,b);};
         auto readFrame=[&](std::span<const SunVsmBounds> mask,size_t jobs){
-            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            NEMI_TEST_CHECK(gpu.beginOffscreenFrame());
             struct End{Device& d;~End(){d.endFrame();}} end{gpu};
             const auto binding=atlas.update(frame,req,jobs,{},false,encode,mask);
-            AIVERSE_TEST_CHECK(binding.valid()&&atlas.stats().tableReady&&atlas.stats().pagesFailed==0);
+            NEMI_TEST_CHECK(binding.valid()&&atlas.stats().tableReady&&atlas.stats().pagesFailed==0);
             return captureTable(binding);
         };
         const auto before=readFrame({},0);waitTable(before);
         const auto clean=entry(*before,b);
-        AIVERSE_TEST_CHECK(valid(entry(*before,a))&&valid(clean));
+        NEMI_TEST_CHECK(valid(entry(*before,a))&&valid(clean));
         const auto unavailable=readFrame(excluded,2);waitTable(unavailable);
-        AIVERSE_TEST_CHECK(!valid(entry(*unavailable,a))&&entry(*unavailable,b)==clean);
-        AIVERSE_TEST_CHECK(atlas.stats().excludedRequests==1&&atlas.stats().jobsScheduled==0);
+        NEMI_TEST_CHECK(!valid(entry(*unavailable,a))&&entry(*unavailable,b)==clean);
+        NEMI_TEST_CHECK(atlas.stats().excludedRequests==1&&atlas.stats().jobsScheduled==0);
         // Removing the exclusion alone cannot resurrect the old mapping.
         const auto unblocked=readFrame({},0);waitTable(unblocked);
-        AIVERSE_TEST_CHECK(!valid(entry(*unblocked,a))&&entry(*unblocked,b)==clean);
+        NEMI_TEST_CHECK(!valid(entry(*unblocked,a))&&entry(*unblocked,b)==clean);
         redraw=false;
         const auto pending=readFrame({},1);waitTable(pending);
-        AIVERSE_TEST_CHECK(!valid(entry(*pending,a))&&entry(*pending,b)==clean);
-        AIVERSE_TEST_CHECK(atlas.stats().jobsScheduled==1);
+        NEMI_TEST_CHECK(!valid(entry(*pending,a))&&entry(*pending,b)==clean);
+        NEMI_TEST_CHECK(atlas.stats().jobsScheduled==1);
         std::shared_ptr<TableRead> restored;
         for(int i=0;i<16;++i){
             restored=readFrame({},0);waitTable(restored);
-            AIVERSE_TEST_CHECK(entry(*restored,b)==clean);
+            NEMI_TEST_CHECK(entry(*restored,b)==clean);
             if(valid(entry(*restored,a)))break;
         }
-        AIVERSE_TEST_CHECK(restored&&valid(entry(*restored,a)));
+        NEMI_TEST_CHECK(restored&&valid(entry(*restored,a)));
     }
 
     void verifyLocalRaster(){
-        AIVERSE_TEST_CHECK(gpu.waitForResourceIdle()&&localBank.initialize(gpu,2));
+        NEMI_TEST_CHECK(gpu.waitForResourceIdle()&&localBank.initialize(gpu,2));
         ShaderDesc sh;
         sh.glslVertex=R"(
 layout(location=0) in vec3 a_pos;
@@ -300,11 +300,11 @@ vertex float4 vs_main(In v [[stage_in]],constant float4x4& vp [[buffer(1)]]) {
 }
 )";
         sh.uniformSlots=1;sh.requireLinkedProgram=true;sh.label="local VSM perspective fixture";
-        localShader=gpu.createShader(sh);AIVERSE_TEST_CHECK(localShader.valid());
+        localShader=gpu.createShader(sh);NEMI_TEST_CHECK(localShader.valid());
         PipelineDesc pipe;pipe.shader=localShader;pipe.attrs[0]={0,VertexFormat::Float3,0};
         pipe.attrCount=1;pipe.stride=3*sizeof(float);pipe.depthOnly=true;
         pipe.colorWrite=false;pipe.cull=CullMode::None;
-        localPipeline=gpu.createPipeline(pipe);AIVERSE_TEST_CHECK(localPipeline.valid());
+        localPipeline=gpu.createPipeline(pipe);NEMI_TEST_CHECK(localPipeline.valid());
         // Compile the actual shared receiver helper in the native backend.
         const std::string probeFS=std::string(local_vsm_sampling_shader::glslStruct)+R"(
 layout(std140) uniform U0 {LocalVsmSampleU params;};
@@ -341,18 +341,18 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
             "layout(location=0) in vec2 a_pos;out vec2 screen;void main(){screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);}";
         probe.glslFragment=probeFS.c_str();probe.msl=probeMSL.c_str();
         probe.uniformSlots=1;probe.textureSlots=2;probe.requireLinkedProgram=true;probe.label="local VSM PCF probe";
-        localProbeShader=gpu.createShader(probe);AIVERSE_TEST_CHECK(localProbeShader.valid());
+        localProbeShader=gpu.createShader(probe);NEMI_TEST_CHECK(localProbeShader.valid());
         PipelineDesc pp;pp.shader=localProbeShader;pp.attrs[0]={0,VertexFormat::Float2,0};
         pp.attrCount=1;pp.stride=2*sizeof(float);pp.cull=CullMode::None;
         pp.depthTest=pp.depthWrite=false;
-        localProbePipeline=gpu.createPipeline(pp);AIVERSE_TEST_CHECK(localProbePipeline.valid());
+        localProbePipeline=gpu.createPipeline(pp);NEMI_TEST_CHECK(localProbePipeline.valid());
         LocalShadowProjectionSet set;
         set.frame.maps[0]={101,1,1,VirtualShadowLightKind::Spot,0};
         set.frame.maps[1]={102,1,1,VirtualShadowLightKind::Point,5};
-        AIVERSE_TEST_CHECK(localShadowSpotProjection(set.frame.maps[0],{0,0,0},{0,0,-1},
+        NEMI_TEST_CHECK(localShadowSpotProjection(set.frame.maps[0],{0,0,0},{0,0,-1},
             .70710678f,.1f,20,set.projections[0]));
-        AIVERSE_TEST_CHECK(localShadowPointProjection(set.frame.maps[1],{30,0,0},.1f,20,set.projections[1]));
-        AIVERSE_TEST_CHECK(set.valid());
+        NEMI_TEST_CHECK(localShadowPointProjection(set.frame.maps[1],{30,0,0},.1f,20,set.projections[1]));
+        NEMI_TEST_CHECK(set.valid());
         std::array<LocalShadowRequest,2> requests{{
             {set.frame.pageAt(0,.503,.503),100},{set.frame.pageAt(1,.503,.503),90}}};
         std::array<LocalShadowRasterCaster,2> casters{};
@@ -375,9 +375,9 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
             }
             casters[size_t(i)]={uint64_t(i+1),{lo,hi}};
             localVertices[size_t(i)]=gpu.createBuffer({BufferType::Vertex,Usage::Immutable,sizeof(words),words});
-            AIVERSE_TEST_CHECK(localVertices[size_t(i)].valid());
+            NEMI_TEST_CHECK(localVertices[size_t(i)].valid());
             float2 uv{};
-            AIVERSE_TEST_CHECK(p.receiver(center,uv,expected[size_t(i)]));
+            NEMI_TEST_CHECK(p.receiver(center,uv,expected[size_t(i)]));
         }
         size_t drawCalls=0;
         auto drawLocal=[&](Device& d,uint64_t token,const mat4& matrix){
@@ -394,31 +394,31 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
         auto receiverCapture=std::make_shared<Readback>();
         bool settled=false;
         for(int i=0;i<32&&!settled;++i){
-            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            NEMI_TEST_CHECK(gpu.beginOffscreenFrame());
             {
                 struct End{Device& d;~End(){d.endFrame();}} end{gpu};
                 const auto binding=localBank.update(gpu,set,requests,2,casters,{}, {},true,false,drawLocal);
                 const auto& st=localBank.depthStats();
-                AIVERSE_TEST_CHECK(st.pagesFailed==0&&st.pendingPages+st.residentPages<=2);
+                NEMI_TEST_CHECK(st.pagesFailed==0&&st.pendingPages+st.residentPages<=2);
                 if(binding.valid()&&st.residentPages==2&&st.pendingPages==0){
-                    AIVERSE_TEST_CHECK(gpu.readDepthTextureAsync(binding.atlas,[capture](int w,int h,std::vector<uint8_t> bytes){
+                    NEMI_TEST_CHECK(gpu.readDepthTextureAsync(binding.atlas,[capture](int w,int h,std::vector<uint8_t> bytes){
                         capture->failed=w!=W||h!=H||bytes.size()!=size_t(W)*H*sizeof(float);
                         capture->depth=std::move(bytes);capture->done=true;
                     }));
                     LocalShadowSampleUniforms u;
-                    AIVERSE_TEST_CHECK(localShadowPackSampling(binding,set,101,1,gpu.gpuSubmissionFence(),u));
+                    NEMI_TEST_CHECK(localShadowPackSampling(binding,set,101,1,gpu.gpuSubmissionFence(),u));
                     RenderTargetPassDesc pass;pass.colorCount=1;pass.colors[0].texture=probeColor;
                     pass.depth.texture=probeDepth;pass.requireLinkedPrograms=true;
-                    AIVERSE_TEST_CHECK(gpu.beginRenderTargets(pass));
+                    NEMI_TEST_CHECK(gpu.beginRenderTargets(pass));
                     {
                         struct EndPass{Device& d;~EndPass(){d.endPass();}} endPass{gpu};
                         gpu.setViewport({0,0,8,1});gpu.setScissor({});
-                        AIVERSE_TEST_CHECK(gpu.setPipelineChecked(localProbePipeline));
+                        NEMI_TEST_CHECK(gpu.setPipelineChecked(localProbePipeline));
                         gpu.setTexture(0,binding.atlas);gpu.setTexture(1,binding.table);
                         gpu.setUniforms(0,&u,sizeof(u));gpu.setVertexBuffer(probeVB);gpu.setIndexBuffer(indices);
-                        AIVERSE_TEST_CHECK(gpu.drawIndexedChecked(3,0,0,1,true));
+                        NEMI_TEST_CHECK(gpu.drawIndexedChecked(3,0,0,1,true));
                     }
-                    AIVERSE_TEST_CHECK(gpu.readTextureAsync(probeColor,{},[receiverCapture](TextureReadbackResult image){
+                    NEMI_TEST_CHECK(gpu.readTextureAsync(probeColor,{},[receiverCapture](TextureReadbackResult image){
                         receiverCapture->failed=image.width!=8||image.height!=1||
                             image.format!=PixelFormat::RGBA8||image.pixels.size()!=32;
                         receiverCapture->depth=std::move(image.pixels);receiverCapture->done=true;
@@ -426,74 +426,74 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
                     settled=true;
                 }
             }
-            AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+            NEMI_TEST_CHECK(gpu.waitForResourceIdle());
         }
-        AIVERSE_TEST_CHECK(settled&&drawCalls==2);
+        NEMI_TEST_CHECK(settled&&drawCalls==2);
         for(int i=0;i<16&&(!capture->done||!receiverCapture->done);++i){
-            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();
-            AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+            NEMI_TEST_CHECK(gpu.beginOffscreenFrame());gpu.endFrame();
+            NEMI_TEST_CHECK(gpu.waitForResourceIdle());
         }
-        AIVERSE_TEST_CHECK(capture->done&&!capture->failed&&receiverCapture->done&&!receiverCapture->failed);
+        NEMI_TEST_CHECK(capture->done&&!capture->failed&&receiverCapture->done&&!receiverCapture->failed);
         const int expectedProbe[]={255,0,32,32};
         for(int i=0;i<8;++i){
-            for(int c=0;c<3;++c)AIVERSE_TEST_CHECK(std::abs(int(receiverCapture->depth[size_t(i)*4+c])-expectedProbe[i%4])<=1);
-            AIVERSE_TEST_CHECK(receiverCapture->depth[size_t(i)*4+3]==255);
+            for(int c=0;c<3;++c)NEMI_TEST_CHECK(std::abs(int(receiverCapture->depth[size_t(i)*4+c])-expectedProbe[i%4])<=1);
+            NEMI_TEST_CHECK(receiverCapture->depth[size_t(i)*4+3]==255);
         }
         std::array<float,2> actual{{at(capture->depth,64,64),at(capture->depth,192,64)}};
         std::sort(actual.begin(),actual.end());std::sort(expected.begin(),expected.end());
-        for(size_t i=0;i<2;++i)AIVERSE_TEST_CHECK(std::abs(actual[i]-expected[i])<.0005f);
+        for(size_t i=0;i<2;++i)NEMI_TEST_CHECK(std::abs(actual[i]-expected[i])<.0005f);
         // Same projection identity cannot change the light matrix.
         auto invalid=set;invalid.projections[0].position.x+=1.f;
-        AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+        NEMI_TEST_CHECK(gpu.beginOffscreenFrame());
         {
             struct End{Device& d;~End(){d.endFrame();}} end{gpu};
-            AIVERSE_TEST_CHECK(!localBank.update(gpu,invalid,requests,2,casters,{}, {},true,false,drawLocal).valid());
+            NEMI_TEST_CHECK(!localBank.update(gpu,invalid,requests,2,casters,{}, {},true,false,drawLocal).valid());
         }
-        AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+        NEMI_TEST_CHECK(gpu.waitForResourceIdle());
     }
 
     void verifyLocalFeedback(){
-        AIVERSE_TEST_CHECK(gpu.waitForResourceIdle()&&localFeedback.initialize(gpu));
+        NEMI_TEST_CHECK(gpu.waitForResourceIdle()&&localFeedback.initialize(gpu));
         LocalShadowProjectionSet set;
         for(int i=0;i<2;++i){
             const auto layer=size_t(i*3);
             set.frame.maps[layer]={uint64_t(201+i),1,1,VirtualShadowLightKind::Spot,0};
-            AIVERSE_TEST_CHECK(localShadowSpotProjection(set.frame.maps[layer],{0,0,2},
+            NEMI_TEST_CHECK(localShadowSpotProjection(set.frame.maps[layer],{0,0,2},
                 {0,0,-1},.70710678f,.1f,20,set.projections[layer]));
         }
         // Real stored depth, known inverse VP: both spot frusta cover
         // all eight source pixels. The multiplexed capture must request both.
-        AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+        NEMI_TEST_CHECK(gpu.beginOffscreenFrame());
         {
             struct End{Device& d;~End(){d.endFrame();}} end{gpu};
             RenderTargetPassDesc pass;pass.colorCount=1;pass.colors[0].texture=probeColor;
             pass.depth.texture=probeDepth;pass.depth.clear=true;pass.clearDepth=.5f;
-            AIVERSE_TEST_CHECK(gpu.beginRenderTargets(pass));gpu.endPass();
-            AIVERSE_TEST_CHECK(localFeedback.prepare(set)&&localFeedback.capture(probeDepth,mat4{}));
+            NEMI_TEST_CHECK(gpu.beginRenderTargets(pass));gpu.endPass();
+            NEMI_TEST_CHECK(localFeedback.prepare(set)&&localFeedback.capture(probeDepth,mat4{}));
         }
-        AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+        NEMI_TEST_CHECK(gpu.waitForResourceIdle());
         bool complete=false;
         for(int i=0;i<16&&!complete;++i){
-            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            NEMI_TEST_CHECK(gpu.beginOffscreenFrame());
             {
                 struct End{Device& d;~End(){d.endFrame();}} end{gpu};
-                AIVERSE_TEST_CHECK(localFeedback.prepare(set));
+                NEMI_TEST_CHECK(localFeedback.prepare(set));
                 if(localFeedback.stats().consumedFence){
                     const auto req=localFeedback.requests();
                     bool first=false,second=false;
                     for(const auto& r:req){first|=r.page.layer==0;second|=r.page.layer==3;
-                        AIVERSE_TEST_CHECK(set.frame.contains(r.page));}
-                    AIVERSE_TEST_CHECK(first&&second&&localFeedback.stats().direct>0);
+                        NEMI_TEST_CHECK(set.frame.contains(r.page));}
+                    NEMI_TEST_CHECK(first&&second&&localFeedback.stats().direct>0);
                     auto changed=set;changed.frame.maps[0].projectionRevision=2;
                     changed.projections[0].map=changed.frame.maps[0];
-                    AIVERSE_TEST_CHECK(localFeedback.prepare(changed));
-                    for(const auto& r:localFeedback.requests())AIVERSE_TEST_CHECK(r.page.layer==3);
-                    AIVERSE_TEST_CHECK(!localFeedback.requests().empty());complete=true;
+                    NEMI_TEST_CHECK(localFeedback.prepare(changed));
+                    for(const auto& r:localFeedback.requests())NEMI_TEST_CHECK(r.page.layer==3);
+                    NEMI_TEST_CHECK(!localFeedback.requests().empty());complete=true;
                 }
             }
-            AIVERSE_TEST_CHECK(gpu.waitForResourceIdle());
+            NEMI_TEST_CHECK(gpu.waitForResourceIdle());
         }
-        AIVERSE_TEST_CHECK(complete);
+        NEMI_TEST_CHECK(complete);
     }
 
     bool run() {
@@ -508,9 +508,9 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
         enum class Phase { Fill, FirstRead, Dirty, Refill, SecondRead, Done };
         Phase phase=Phase::Fill;
         for(int iteration=0;iteration<120&&phase!=Phase::Done;++iteration){
-            AIVERSE_TEST_CHECK(gpu.beginOffscreenFrame());
+            NEMI_TEST_CHECK(gpu.beginOffscreenFrame());
             struct EndFrame {Device& d;~EndFrame(){d.endFrame();}} end{gpu};
-            AIVERSE_TEST_CHECK(!captureFailed);
+            NEMI_TEST_CHECK(!captureFailed);
             if(phase==Phase::FirstRead&&depthCaptured&&probeCaptured)phase=Phase::Dirty;
             if(phase==Phase::SecondRead&&depthCaptured){phase=Phase::Done;continue;}
             if(phase==Phase::Dirty)redraw=true;
@@ -519,22 +519,22 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
             const auto binding=atlas.update(frame,req,2,changes,false,
                 [&](Device& d,const SunVsmRasterPage& p){return draw(d,p,a,b);});
             const auto& st=atlas.stats();
-            AIVERSE_TEST_CHECK(st.pagesFailed==0&&st.poolCapacity==2);
-            AIVERSE_TEST_CHECK(st.pendingPages+st.residentPages<=2);
+            NEMI_TEST_CHECK(st.pagesFailed==0&&st.poolCapacity==2);
+            NEMI_TEST_CHECK(st.pendingPages+st.residentPages<=2);
             if(phase==Phase::Dirty){
-                AIVERSE_TEST_CHECK(st.pagesRendered==1&&st.pendingPages==1&&st.residentPages==1);
+                NEMI_TEST_CHECK(st.pagesRendered==1&&st.pendingPages==1&&st.residentPages==1);
                 phase=Phase::Refill;
                 continue;
             }
             if(phase==Phase::FirstRead||phase==Phase::SecondRead)
-                AIVERSE_TEST_CHECK(st.pagesRendered==0);
+                NEMI_TEST_CHECK(st.pagesRendered==0);
             if(binding.valid()&&st.residentPages==2){
-                AIVERSE_TEST_CHECK(st.pagesRendered==0&&st.tableReady);
+                NEMI_TEST_CHECK(st.pagesRendered==0&&st.tableReady);
                 if(phase==Phase::Fill){capture(first);samplePages(binding);phase=Phase::FirstRead;}
                 else if(phase==Phase::Refill){capture(second);phase=Phase::SecondRead;}
             }
         }
-        AIVERSE_TEST_CHECK(phase==Phase::Done&&!captureFailed);
+        NEMI_TEST_CHECK(phase==Phase::Done&&!captureFailed);
         verify();
         verifyExcludedSource(frame,a,b,req,interior);
         verifyLocalRaster();
@@ -567,15 +567,15 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
     }
 };
 }
-#if defined(AIVERSE_SUN_VSM_TEST_METAL) && defined(__APPLE__)
-// aiverse_client_runtime brings PlatformMac.mm, whose main() calls aiverseMain: the test body becomes aiverseMain.
-#define main() aiverseMain(int,char**)
+#if defined(NEMI_SUN_VSM_TEST_METAL) && defined(__APPLE__)
+// nemi_client_runtime brings PlatformMac.mm, whose main() calls nemiMain: the test body becomes nemiMain.
+#define main() nemiMain(int,char**)
 #endif
 int main() {
     std::unique_ptr<Device> device;
-#if defined(AIVERSE_SUN_VSM_TEST_METAL)
+#if defined(NEMI_SUN_VSM_TEST_METAL)
     device=createMetalDevice(nullptr);
-#elif defined(AIVERSE_SUN_VSM_TEST_VULKAN)
+#elif defined(NEMI_SUN_VSM_TEST_VULKAN)
     std::string error;device=createVulkanDevice({},&error);
     if(!device){std::printf("SKIP Vulkan: %s\n",error.c_str());return 77;}
 #else
@@ -588,7 +588,7 @@ int main() {
     Fixture fixture(*device);
     bool passed=false;
     try {
-        AIVERSE_TEST_CHECK(fixture.init());
+        NEMI_TEST_CHECK(fixture.init());
         passed=fixture.run();
     }catch(const std::exception& e){std::fprintf(stderr,"%s: %s\n",e.what(),device->lastError().c_str());}
     const bool released=fixture.release();

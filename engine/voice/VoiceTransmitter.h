@@ -1,4 +1,4 @@
-// AIVERSE VOICE · sending side: capture chain -> talk gate -> Opus -> VoicePacket.
+// Nemi VOICE · sending side: capture chain -> talk gate -> Opus -> VoicePacket.
 //
 // The gate decides whether a frame is sent: OpenMic sends while the VAD is open, PushToTalk while the InputFlow
 // action Voice.PushToTalk is held (the host sets setTalkHeld from the action, never from raw keys), Muted sends
@@ -11,7 +11,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 enum class TalkMode : uint8_t { OpenMic, PushToTalk, Muted };
 
@@ -46,4 +46,4 @@ private:
     bool talkHeld_ = false, talking_ = false, speech_ = false;
 };
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

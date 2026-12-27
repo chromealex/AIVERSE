@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioBuildingDependencyStatus {
     std::string guid;
     std::string reason;
@@ -234,4 +234,4 @@ inline Json studioBuildingTextureProvenance(const std::filesystem::path& project
     if(doc["overrides"].isObject())out.set("overrides",doc["overrides"]);
     return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

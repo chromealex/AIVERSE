@@ -1,7 +1,7 @@
 #include "engine/render/TerraWeaveCavernsBatchGeometry.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static CaveBatchChunk make(ChunkKey3 k,uint64_t revision=1){
     CaveBatchChunk c;c.mesh.key=k;c.revision=revision;c.resolution=4;c.spacingCm=100;
     c.mesh.vertices={{0,0,0,0,1,0},{1,0,0,0,1,0},{0,0,1,0,1,0}};

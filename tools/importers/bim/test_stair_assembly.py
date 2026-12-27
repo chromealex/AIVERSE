@@ -10,7 +10,7 @@ def fixture():
     c,s=3/math.sqrt(13),2/math.sqrt(13)
     def part(key,kind,bounds,**links):
         return dict(id=key,kind=kind,connectorId='stair',source='ifc-aggregate-rectangular-solid',bounds=bounds,**links)
-    return dict(schema=1,format='aiverse-stair-assembly-fixture',synthetic=True,
+    return dict(schema=1,format='nemi-stair-assembly-fixture',synthetic=True,
         flight=dict(id='flight',connectorId='stair',lowerLandingId='lower',upperLandingId='upper',profileM=[[0,0,0],[0,0,.2],[.3,0,.2],[.3,0,.4],[.6,0,.4],[.6,0,0]],extrusionM=[0,1,0]),
         parts=[part('lower','landing',[-.5,0,0,1,-.15,0]),part('upper','landing',[.6,0,1.1,1,.25,.4]),
                dict(id='rail',kind='handrail',connectorId='stair',flightId='flight',source='ifc-aggregate-oriented-box',orientedBox=dict(centerM=[.3,.05,1.15],axes=[[c,0,s],[0,1,0],[-s,0,c]],halfExtentsM=[.4,.04,.04])),

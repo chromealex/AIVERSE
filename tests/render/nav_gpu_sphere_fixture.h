@@ -5,7 +5,7 @@
 // Planet navigation GPU twins (NAV stage 3e) on the cube-sphere and the geodesic grid, with and without off-mesh
 // links: A* (full and budgeted), multi-goal flow fields and their descent, HPA* (intra-cluster costs, abstract route,
 // refined path) and the great-circle line walks / smoothing must equal SphereNavigation bit for bit.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 namespace sphere_fixture {
 using cells_detail::Run;
@@ -221,4 +221,4 @@ inline void runSphere(gfx::Device& d) {
               << n.smooth << " identical\n";
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

@@ -7,7 +7,7 @@
 #include "BakeScene.h"
 #include "Bvh.h"
 
-namespace aiverse::bake::detail {
+namespace nemi::bake::detail {
 
 using render::cross;
 using render::dot;
@@ -106,4 +106,4 @@ void denoiseTexels(std::vector<float>& rgb, const std::vector<float3>& nrm, cons
 // Runs fn(i) for i in [0, n) on `threads` threads; returns false when progress() cancelled.
 bool parallelFor(int n, int threads, const std::function<void(int)>& fn, const std::string& stage, const ProgressFn& progress);
 
-} // namespace aiverse::bake::detail
+} // namespace nemi::bake::detail

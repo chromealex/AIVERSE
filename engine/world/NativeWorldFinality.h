@@ -3,7 +3,7 @@
 #include "engine/sim/Simulation.h"
 #include <tuple>
 
-namespace aiverse::world {
+namespace nemi::world {
 // Synchronous opt-in owner for a non-rollback authoritative native tick loop.
 // Not a gameplay system, not an ECS resource and never called by speculative
 // Simulation::step() or a rollback resimulation loop.

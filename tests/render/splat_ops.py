@@ -3,7 +3,7 @@
 splat_list, splat_info, splat_convert to .aspl, splat_proxy (OBJ and static scene), splat_light, splat_preview (base64 PNG and file), splat_place (new object and an
 existing one, other components kept), the saved map carrying components.SplatScene, and refusals.
 
-Usage: splat_ops.py <aiversemcp>"""
+Usage: splat_ops.py <nemimcp>"""
 import base64
 import json
 import shutil

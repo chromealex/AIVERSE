@@ -11,7 +11,7 @@
     "engine/actor/CMakeLists.txt",
     "engine/net/authority/Session.cpp",
     "engine/net/authority/Session.h",
-    "skills/world/aiverse-persistent-world/SKILL.md",
+    "skills/world/nemi-persistent-world/SKILL.md",
     "tests/actor/authority_handoff.py",
     "tests/actor/transport.cpp"
   ],
@@ -48,7 +48,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-persistent-world describes configuration and recovery checks.",
+      "note": "nemi-persistent-world describes configuration and recovery checks.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-thirteen.md",
         "docs/evidence/multiplayer-wave-thirteen-282070db4c.json"
@@ -170,7 +170,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-persistent-world"
+      "nemi-persistent-world"
     ],
     "mcp_tools": [
       "world_save_status",

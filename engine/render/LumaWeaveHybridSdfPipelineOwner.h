@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfGpuPublish.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfPipelineOwner {
  gfx::Device* dev_{};
  gfx::ComputeHandle generation_{},reduction_{},quantize_{},publish_{};

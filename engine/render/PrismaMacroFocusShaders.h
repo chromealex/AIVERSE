@@ -2,7 +2,7 @@
 // PRISMA post-temporal far-only macro defocus. Existing native D32 is
 // sampled at the correct current jittered centre; HDR colour is already
 // on the output grid when canonical temporal resolve succeeded.
-namespace aiverse::render::prisma {
+namespace nemi::render::prisma {
 inline constexpr const char* kMacroFocusHelpers=R"(
 PF_FN float macroFocusViewDepth(float d,vec4 depthInfo){
     if(depthInfo.z>0.5)return mix(depthInfo.x,depthInfo.y,d);
@@ -207,4 +207,4 @@ inline constexpr const char* kMacroFocusFar=R"(
     if(disk)blurred=mix(center.rgb,blurred,smoothstep(0.25,1.25,radius));
     RETURN(vec4(blurred,center.a));
 )";
-} // namespace aiverse::render::prisma
+} // namespace nemi::render::prisma

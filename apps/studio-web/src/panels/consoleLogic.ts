@@ -43,7 +43,7 @@ export function logParts(text: string): LogPart[] {
 }
 
 export function buildLineLevel(text: string) {
-  if (/\berror\s*:|fatal error|\bfailed\b|AIVERSE_MISSING_TOOLCHAIN|ошибка|не удал/iu.test(text)) return 'Errors';
+  if (/\berror\s*:|fatal error|\bfailed\b|NEMI_MISSING_TOOLCHAIN|ошибка|не удал/iu.test(text)) return 'Errors';
   if (/\bwarning\s*:|предупреждение|внимание/iu.test(text)) return 'Warnings';
   if (/=== OK ===|готово|сборка завершена|установка завершена/iu.test(text)) return 'Success';
   return 'Info';

@@ -3,19 +3,19 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace aiverse::physics;
+using namespace nemi::physics;
 void check(bool value,const char* why) {if(!value)throw std::runtime_error(why);}
 int main() {
-    aiverse::World world;
+    nemi::World world;
     Scene scene({.maxBodies=32});
     const std::vector<StaticBoxInput> boxes={{{.5,.5,0},{.5,.5,.5}},{{1.5,.5,0},{.5,.5,.5}}};
     auto resolve=[&](const StaticBoxAssetRef& ref)->const std::vector<StaticBoxInput>* {
         return ref.assetId==7&&ref.revision==1?&boxes:nullptr;
     };
-    auto token=[](aiverse::Entity e)->std::uint32_t {return e.index+1;}; // fixture only, not a persistent entity ID
+    auto token=[](nemi::Entity e)->std::uint32_t {return e.index+1;}; // fixture only, not a persistent entity ID
     auto a=world.create();
     world.add<StaticBoxAssetRef>(a,StaticBoxAssetRef{7,1,{}});
-    const aiverse::World saved=world;
+    const nemi::World saved=world;
     BodyHandle old=0;
     {
         StaticBoxEcsBindings bindings{world,StaticBoxSceneBackend{scene}};

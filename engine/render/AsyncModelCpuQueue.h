@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class ModelLoadPriority : uint8_t {
     Background=0, Visible=1, Interactive=2
@@ -297,4 +297,4 @@ private:
     size_t priorityRun_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

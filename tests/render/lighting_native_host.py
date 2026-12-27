@@ -46,7 +46,7 @@ for mode in ('off', 'cpu', 'auto', 'capacity', 'reject'):
     with (root/(mode+'.log')).open('w') as log:
         result = subprocess.run([binary,'--scene',str(scene),'--profile','hdr','--camera','0',
                                  '--warmup','3','--samples','2','--output',str(report),'--capture',str(capture)],
-                                env=dict(os.environ,AIVERSE_BENCH_QUICK='1'), stdout=log, stderr=subprocess.STDOUT, timeout=100)
+                                env=dict(os.environ,NEMI_BENCH_QUICK='1'), stdout=log, stderr=subprocess.STDOUT, timeout=100)
     if (result.returncode and mode != 'reject') or not report.exists():
         raise RuntimeError(f'{mode}: process/report failed; see {root/(mode+".log")}')
     data = json.loads(report.read_text())

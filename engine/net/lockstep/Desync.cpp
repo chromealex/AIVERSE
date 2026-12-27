@@ -8,7 +8,7 @@
 #include <utility>
 #include "../../sim/Simulation.h"
 
-namespace aiverse::net::lockstep {
+namespace nemi::net::lockstep {
 
 std::string DesyncReport::encode() const {
     ByteWriter w;
@@ -220,4 +220,4 @@ std::string formatDesyncDiff(const DesyncDiff& d, size_t limit) {
     return s;
 }
 
-} // namespace aiverse::net::lockstep
+} // namespace nemi::net::lockstep

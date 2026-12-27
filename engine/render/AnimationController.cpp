@@ -5,7 +5,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 using C = AnimationController;
 [[noreturn]] void bad(const std::string& s) { throw std::runtime_error("controller: " + s); }
@@ -525,4 +525,4 @@ void AnimationControllerPlayer::evaluate(const ControllerPlayback& playback, Pos
         }
     }
 }
-} // namespace aiverse::render
+} // namespace nemi::render

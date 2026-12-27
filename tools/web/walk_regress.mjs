@@ -85,13 +85,13 @@ async function main() {
         const url = args.url + (args.url.includes('?') ? '&' : '?') + q;
         const started = Date.now();
         await page.goto(url);
-        const report = await page.waitForFunction(() => window.aiverseReport, null, { timeout: timeoutMs, polling: 1000 })
+        const report = await page.waitForFunction(() => window.nemiReport, null, { timeout: timeoutMs, polling: 1000 })
             .then(h => h.jsonValue()).catch(() => null);
         const entry = { seconds: (Date.now() - started) / 1000, errors };
         if (report) {
             fs.writeFileSync(path.join(args.out, `${pose}.report.json`), JSON.stringify(report, null, 1));
             Object.assign(entry, pick(report));
-            const bytes = await page.evaluate(() => window.aiverseCapture ? Array.from(window.aiverseCapture) : []);
+            const bytes = await page.evaluate(() => window.nemiCapture ? Array.from(window.nemiCapture) : []);
             if (bytes.length) fs.writeFileSync(path.join(args.out, `${pose}.ppm`), Buffer.from(bytes));
             else entry.errors.push('no capture');
         } else entry.errors.push(`no report within ${timeoutMs / 1000} s`);

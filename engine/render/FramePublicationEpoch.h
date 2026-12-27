@@ -1,4 +1,4 @@
-// AIVERSE LENS: generic single-owner-thread coherent presentation-frame fence.
+// Nemi LENS: generic single-owner-thread coherent presentation-frame fence.
 //
 // This is a publication/consumption contract, NOT a GPU transaction.
 // Owners may commit internal resources independently; when a later owner fails,
@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class FramePublicationEpoch final {
 public:
@@ -127,4 +127,4 @@ private:
     Snapshot attempt_{},published_{};
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

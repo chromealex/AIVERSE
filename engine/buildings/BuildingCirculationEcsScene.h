@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 template<BuildingPositionBody Body>
 class BuildingCirculationEcsScene {
 public:
@@ -695,4 +695,4 @@ private:
     uint32_t yaw_=0;
     Vec3 origin_{};
 };
-} // namespace aiverse::building
+} // namespace nemi::building

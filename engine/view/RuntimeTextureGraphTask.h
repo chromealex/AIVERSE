@@ -4,7 +4,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::view {
+namespace nemi::view {
 struct RuntimeTextureGraphTask {
     std::string request;
     size_t type=0,choice=0;
@@ -21,4 +21,4 @@ inline RuntimeTextureGraphDecision decideRuntimeTextureGraph(
     if(busy||state=="queued"||state=="pending")return RuntimeTextureGraphDecision::Wait;
     return state=="ready"&&residentReady?RuntimeTextureGraphDecision::Apply:RuntimeTextureGraphDecision::Failed;
 }
-} // namespace aiverse::view
+} // namespace nemi::view

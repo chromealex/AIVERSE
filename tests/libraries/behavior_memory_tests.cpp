@@ -1,7 +1,7 @@
-#include <aiverselib/BehaviorMemory.h>
+#include <nemilib/BehaviorMemory.h>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::lib;
+using namespace nemi::lib;
 static void check(bool value) {if (!value) std::abort();}
 int main() {
     AiMemory m; m.config={2,10,100};

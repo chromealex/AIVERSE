@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiTemporal.h"
 #include "LumaWeaveDdgiIrradianceDispatch.h"
 #include <cmath>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createDdgiTemporalPipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=ddgiTemporalSource(true),g=ddgiTemporalSource(false);

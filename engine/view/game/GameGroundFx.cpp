@@ -17,7 +17,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -1122,7 +1122,7 @@ std::shared_ptr<GameGroundFx::PreparedFrame> GameGroundFx::prepareSceneIntoCandi
         g.h!=next.gridH_ || s.viewer!=next.viewer_;
     next.time_=float(std::fmod(time,1000.0));
     bool highQuality=r.materialQuality()!=MaterialQuality::Low;
-    if(const char* q=std::getenv("AIVERSE_GROUNDFX"))
+    if(const char* q=std::getenv("NEMI_GROUNDFX"))
         highQuality=std::string(q)!="low";
     if(highQuality!=next.hi_){next.hi_=highQuality;next.invalid_=true;}
     prepared->fullReset_=prepared->fullReset_ || next.invalid_;
@@ -1578,4 +1578,4 @@ void GameGroundFx::drawPrepared(Renderer3D& r,const GameScene& /*s*/,double /*ti
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

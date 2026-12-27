@@ -10,7 +10,7 @@
 #include <vector>
 #include <set>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct DocumentEntityRef {
     enum class Source : uint8_t { MapEntity, ActorCollider, ActorSpawn, MapLight, ActorLight };
@@ -604,4 +604,4 @@ inline bool writeDocumentComponent(MapDoc& map, DocumentEntityRef ref,
     return false;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

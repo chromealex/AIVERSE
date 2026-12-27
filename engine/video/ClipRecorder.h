@@ -32,7 +32,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 struct ClipConfig {
     std::string path;                    // output file; its extension is replaced with .mp4 or .mov
@@ -126,4 +126,4 @@ private:
 // (4:2:0 encoders). 0 x 0 when nothing fits (a picture smaller than 2x2).
 void clipSize(int w, int h, int maxW, int maxH, int& outW, int& outH, int& halvings);
 
-} // namespace aiverse::video
+} // namespace nemi::video

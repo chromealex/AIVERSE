@@ -14,7 +14,7 @@
 #include <mutex>
 #include <dispatch/dispatch.h>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 // Build-time capture and packaged Metal IR / GPU binaries. No render-thread pool mutation here.
 class MetalShaderAssets {
     id<MTLDevice> device_;
@@ -25,10 +25,10 @@ class MetalShaderAssets {
     size_t hits_=0, misses_=0, pipelines_=0;
     std::shared_ptr<std::atomic<size_t>> failures_=std::make_shared<std::atomic<size_t>>(0);
     static NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_str()]; }
-    // Packaged artifacts: engine/metal/<name> through the content reader, or AIVERSE_METAL_LIBRARIES=<dir>
+    // Packaged artifacts: engine/metal/<name> through the content reader, or NEMI_METAL_LIBRARIES=<dir>
     // (<dir>/<name>; a host whose content root changes between loading and frames, e.g. renderbench's scene).
     static bool readArtifact(const std::string& name,std::string& bytes) {
-        if(const char* dir=std::getenv("AIVERSE_METAL_LIBRARIES");dir&&*dir) {
+        if(const char* dir=std::getenv("NEMI_METAL_LIBRARIES");dir&&*dir) {
             if(FILE* f=std::fopen((std::string(dir)+"/"+name).c_str(),"rb")) {
                 std::fseek(f,0,SEEK_END);const long n=std::ftell(f);std::fseek(f,0,SEEK_SET);
                 bytes.resize(n>0?size_t(n):0);const bool ok=n>0&&std::fread(bytes.data(),1,bytes.size(),f)==bytes.size();
@@ -51,10 +51,10 @@ public:
         return key;
     }
     explicit MetalShaderAssets(id<MTLDevice> device):device_(device) {
-        if(auto* p=std::getenv("AIVERSE_METAL_SOURCE_CAPTURE"))capture_=p;
-        if(auto* p=std::getenv("AIVERSE_METAL_ARCHIVE_CAPTURE"))archiveOutput_=p;
-        if(auto* p=std::getenv("AIVERSE_METAL_PRECOMPILED"))enabled_=std::string(p)!="off";
-        strict_=std::getenv("AIVERSE_METAL_REQUIRE_PRECOMPILED")!=nullptr;
+        if(auto* p=std::getenv("NEMI_METAL_SOURCE_CAPTURE"))capture_=p;
+        if(auto* p=std::getenv("NEMI_METAL_ARCHIVE_CAPTURE"))archiveOutput_=p;
+        if(auto* p=std::getenv("NEMI_METAL_PRECOMPILED"))enabled_=std::string(p)!="off";
+        strict_=std::getenv("NEMI_METAL_REQUIRE_PRECOMPILED")!=nullptr;
         if(@available(macOS 11.0,iOS 14.0,*)) {
             MTLBinaryArchiveDescriptor* desc=[MTLBinaryArchiveDescriptor new];
             bool load=!archiveOutput_.empty();
@@ -62,7 +62,7 @@ public:
                 std::string bytes;
                 if(readArtifact("pipelines.metallib",bytes)) {
                     // Archive API requires a native URL; content may come from a resource pack.
-                    NSString* path=[NSTemporaryDirectory() stringByAppendingPathComponent:ns("aiverse-metal-"+digest(bytes)+".metallib")];
+                    NSString* path=[NSTemporaryDirectory() stringByAppendingPathComponent:ns("nemi-metal-"+digest(bytes)+".metallib")];
                     if(![[NSFileManager defaultManager] fileExistsAtPath:path])
                         [[NSData dataWithBytes:bytes.data() length:bytes.size()] writeToFile:path atomically:YES];
                     desc.url=[NSURL fileURLWithPath:path];load=true;
@@ -76,7 +76,7 @@ public:
         if(strict_ && !archive_) requiredFailure("pipeline archive missing or incompatible");
         if(!archive_ && archiveOutput_.empty() && !strict_)openRuntimeCache();
     }
-    // ---- Runtime pipeline cache (no packaged pipelines.metallib, opt-in AIVERSE_METAL_SHADER_CACHE=<dir>): a
+    // ---- Runtime pipeline cache (no packaged pipelines.metallib, opt-in NEMI_METAL_SHADER_CACHE=<dir>): a
     // per-device / per-OS binary archive in that directory. Every render pipeline
     // is created with it attached (a hit skips the GPU back-end compile); pipelines are added to it on a
     // background queue AFTER the frame thread created them (first launch pays nothing extra on its thread),
@@ -91,10 +91,10 @@ public:
     void openRuntimeCache() {
         if(@available(macOS 11.0,iOS 14.0,*)) {
             std::string dir;
-            // Opt-in (AIVERSE_METAL_SHADER_CACHE=<dir>): on the queue Mac (macOS 15.6, M3 Ultra) serializing the archive
+            // Opt-in (NEMI_METAL_SHADER_CACHE=<dir>): on the queue Mac (macOS 15.6, M3 Ultra) serializing the archive
             // fails ("missing 'vertex' stage in pipeline no. N") and the background additions compete with the
             // startup compiles; packaged libraries (museum_prepare.py) are the default path.
-            if(const char* e=std::getenv("AIVERSE_METAL_SHADER_CACHE")){if(std::string(e)=="off")return;dir=e;}
+            if(const char* e=std::getenv("NEMI_METAL_SHADER_CACHE")){if(std::string(e)=="off")return;dir=e;}
             if(dir.empty())return;
             [[NSFileManager defaultManager] createDirectoryAtPath:ns(dir) withIntermediateDirectories:YES attributes:nil error:nil];
             std::string tag=std::string(device_.name.UTF8String)+"-"+std::string([NSProcessInfo processInfo].operatingSystemVersionString.UTF8String);

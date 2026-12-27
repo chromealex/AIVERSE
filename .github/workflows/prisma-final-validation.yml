@@ -35,10 +35,10 @@ jobs:
         os: [ubuntu-24.04, macos-15]
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: '4'
-      AIVERSE_PRISMA_DOF: '1'
-      AIVERSE_PRISMA_AUTO_EXPOSURE: '1'
-      AIVERSE_PRISMA_MOTION_BLUR: '1'
-      AIVERSE_PRISMA_TEMPORAL: '1'
+      NEMI_PRISMA_DOF: '1'
+      NEMI_PRISMA_AUTO_EXPOSURE: '1'
+      NEMI_PRISMA_MOTION_BLUR: '1'
+      NEMI_PRISMA_TEMPORAL: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,9 +60,9 @@ jobs:
           set -euo pipefail
           cmake -S . -B build/prisma-final \
             -DCMAKE_BUILD_TYPE=Release \
-            -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_BUILD_HDR_TESTS=ON \
-            -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON 2>&1 | tee prisma-configure.log
+            -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_BUILD_HDR_TESTS=ON \
+            -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON 2>&1 | tee prisma-configure.log
       - name: Build all native targets once
         shell: bash
         run: |
@@ -81,14 +81,14 @@ jobs:
           python3 - <<'PY'
           import os, pathlib, subprocess, sys
           build = pathlib.Path('build/prisma-final')
-          backend = ('aiverse_hdr_gl' if sys.platform == 'darwin' else 'aiverse_hdr_scene')
+          backend = ('nemi_hdr_gl' if sys.platform == 'darwin' else 'nemi_hdr_scene')
           exe = build / backend
           if not exe.is_file():
               print(f'GPU SMOKE NOT RUN: {exe} not built on this runner', flush=True)
               raise SystemExit(0)
           env = os.environ.copy()
-          env['AIVERSE_HDR_VERIFY'] = '1'
-          env['AIVERSE_HDR_CAPTURE'] = str(pathlib.Path('prisma-hdr-capture.ppm').resolve())
+          env['NEMI_HDR_VERIFY'] = '1'
+          env['NEMI_HDR_CAPTURE'] = str(pathlib.Path('prisma-hdr-capture.ppm').resolve())
           cmd = [str(exe)]
           if sys.platform != 'darwin':
               cmd = ['xvfb-run', '-a'] + cmd

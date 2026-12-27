@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct ProceduralMaterial {
     std::string name;
@@ -188,4 +188,4 @@ private:
     bool open_ = false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

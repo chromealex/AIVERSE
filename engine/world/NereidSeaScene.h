@@ -9,7 +9,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 class NereidSeaScene final {
 public:
@@ -101,7 +101,7 @@ void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ float k=exp(-t*wFog.w); T=ve
 vec3 seaSky(vec3 d,vec3 s,float at){ float c=max(dot(d,s),0.); return mix(rtsDecodeScene(wFog.rgb),rtsDecodeScene(wZenith.rgb),smoothstep(0.,wZenith.w,d.y))+rtsDecodeScene(wGlow.rgb)*(wGlow.w*.39*pow(c,52.)); }
 vec3 seaOut(vec3 L){ return rtsEncodeScene(rtsToneScene(L,wSky.w>0.5)); }
 vec3 seaScene(vec3 c){
-#if AIVERSE_HDR
+#if NEMI_HDR
   return c;
 #else
   c*=c; if(wSky.w<0.5) return c; vec3 y=min(c,vec3(.98)), a=2.51-2.43*y, b=.03-.59*y; return (sqrt(b*b+.56*y*a)-b)/(2.*a);
@@ -118,4 +118,4 @@ vec3 seaScene(vec3 c){
     std::shared_ptr<render::nereidsea::NereidSea> sea_;
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

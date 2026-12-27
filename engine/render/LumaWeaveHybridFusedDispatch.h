@@ -3,7 +3,7 @@
 #include "LumaWeaveHybridCompactAtlas.h"
 #include "../gfx/Gfx.h"
 #include <cmath>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) FusedUniforms {
  float vp[16]{},invVP[16]{};
  uint32_t rects[15][4]{},extent[4]{};

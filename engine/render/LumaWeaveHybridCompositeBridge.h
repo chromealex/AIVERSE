@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridCoordinator.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct CompositeInputs {
  gfx::TextureHandle scene{},material{},specularWeight{},environment{},selectedDirect{},neutral{};
  gfx::TextureHandle depth{},surface{};

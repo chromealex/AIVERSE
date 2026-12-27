@@ -94,7 +94,7 @@
 <li><span class="n">2</span><strong>“制作游戏”向导</strong><span>或通过 MCP 的智能体：关卡、教程、元系统、商店、图标、启动画面。</span></li>
 <li><span class="n">3</span><strong>项目 = 数据</strong><span>game.json、rules.json、levels、ui、fx、audio。</span></li>
 <li><span class="n">4</span><strong>验证 ↺</strong><span>机器人玩通教程和每个关卡，发现的问题回到修复环节。</span></li>
-<li class="ink"><span class="n">5</span><strong>aiversebuild</strong><span>一条命令生成 .app、Xcode、Gradle/APK、web 和 .exe。</span></li>
+<li class="ink"><span class="n">5</span><strong>nemibuild</strong><span>一条命令生成 .app、Xcode、Gradle/APK、web 和 .exe。</span></li>
 </ol>
 </div>
 </section>
@@ -133,9 +133,9 @@
 <p style="margin:0;color:var(--muted);max-width:420px">玩法通过数据开启，可以自由组合。每个库都是确定性的、经过测试、可存档，并会校验自己的配置。</p>
 </div>
 <div class="grid genres">
-<article class="card genre"><div class="genre-top"><h3>军队、建筑、经济</h3></div><p>用数据定义单位和建筑，A*/HPA*/流场支持在最大 2048² 的地图上调度数千单位，资源、战争迷雾、阵营指挥官 AI。</p><code>26 个模板，aiverse-bots-commander</code></article>
+<article class="card genre"><div class="genre-top"><h3>军队、建筑、经济</h3></div><p>用数据定义单位和建筑，A*/HPA*/流场支持在最大 2048² 的地图上调度数千单位，资源、战争迷雾、阵营指挥官 AI。</p><code>26 个模板，nemi-bots-commander</code></article>
 <article class="card genre"><div class="genre-top"><h3>角色与联网战斗</h3></div><p>带延迟补偿命中判定的权威服务器，最多 100 名玩家的大型流式世界，后坐力与弹道，机器人。</p><code>weapon-policies, match-rules</code></article>
-<article class="card genre"><div class="genre-top"><h3>载具与竞速</h3></div><p>带座位的轮式、履带、气垫和飞行载具；样条道路赛道、发车格、检查点、圈数、竞速机器人。</p><code>vehicle-controllers, aiverse-races</code></article>
+<article class="card genre"><div class="genre-top"><h3>载具与竞速</h3></div><p>带座位的轮式、履带、气垫和飞行载具；样条道路赛道、发车格、检查点、圈数、竞速机器人。</p><code>vehicle-controllers, nemi-races</code></article>
 <article class="card genre"><div class="genre-top"><h3>近战</h3></div><p>命中框、连招与取消窗口、闪避无敌帧、招架、锁定。</p><code>combat-actions, melee-combat</code></article>
 <article class="card genre"><div class="genre-top"><h3>移动与世界</h3></div><p>土狼时间、跳跃缓冲、边缘攀附、梯子、游泳；能力门槛与无卡死证明。</p><code>character-locomotion, zone-graph</code></article>
 <article class="card genre"><div class="genre-top"><h3>感知与交互</h3></div><p>视野锥、听觉、怀疑与警报、伪装；搬运、投掷、绳索、门。</p><code>stealth-senses, physical-interactions</code></article>
@@ -144,7 +144,7 @@
 <article class="card genre"><div class="genre-top"><h3>解谜、节奏、体育</h3></div><p>推箱子规则、撤销/重做与求解器、解谜虚拟机；节拍图；控球、传球、射门、比赛阶段。</p><code>grid-puzzles, rhythm-timing, sports-rules</code></article>
 <article class="card genre"><div class="genre-top"><h3>单局与战利品</h3></div><p>带种子的单局、遭遇预算、保底稀有掉落的掉落表。</p><code>run-graph, loot-tables</code></article>
 <article class="card genre"><div class="genre-top"><h3>大数值与生产</h3></div><p>精确的离线进度、多层转生、生产网络与物流。</p><code>big-numbers, offline-production</code></article>
-<article class="card genre"><div class="genre-top"><h3>手游元系统</h3></div><p>商店、货币、任务、通行证、体力、公会、锦标赛、宝箱——全部用 JSON 配置。</p><code>aiverse::meta, LiveOps</code></article>
+<article class="card genre"><div class="genre-top"><h3>手游元系统</h3></div><p>商店、货币、任务、通行证、体力、公会、锦标赛、宝箱——全部用 JSON 配置。</p><code>nemi::meta, LiveOps</code></article>
 </div>
 <div class="card card-ink plugins" style="margin-top:20px">
 <span class="tag">你自己的玩法</span>
@@ -186,7 +186,7 @@
 <div class="grid net-cards">
 <article class="card"><span class="tag">网络，模型 1</span><h3>回滚锁步</h3><p>网络上只传输指令。带哈希校验的输入回滚、修正平滑、断线重连和中途加入。</p></article>
 <article class="card"><span class="tag">网络，模型 2</span><h3>权威服务器</h3><p>客户端加上决定一切的服务器：最多 100 名玩家的大型流式世界，机器人运行在服务器上。</p></article>
-<article class="card"><span class="tag">自托管</span><h3>你自己的对战服务器</h3><p>在你的机器上运行 aiverse_server：加密的 UDP 和 WebSocket、对局票据、服务器延迟测试、Elo 匹配、基于回放的裁决。</p></article>
+<article class="card"><span class="tag">自托管</span><h3>你自己的对战服务器</h3><p>在你的机器上运行 nemi_server：加密的 UDP 和 WebSocket、对局票据、服务器延迟测试、Elo 匹配、基于回放的裁决。</p></article>
 <article class="card meta"><span class="tag">元系统、LiveOps</span><h3>元系统服务</h3><p>商店、货币、任务、通行证、体力、排行榜、聊天、好友与公会、锦标赛——基于 JSON，自带后端和现成客户端。</p></article>
 </div>
 </div>
@@ -212,7 +212,7 @@
 <div class="wrap" style="padding:100px 32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:48px">
 <div style="display:flex;flex-direction:column;gap:20px">
 <h2 style="font:600 36px/1.15 var(--display)">六个平台，一条命令。</h2>
-<p style="margin:0;font-size:17px;color:var(--text-2)">aiversebuild 会为构建签名，生成图标和启动画面，并且只打包游戏选用的插件。</p>
+<p style="margin:0;font-size:17px;color:var(--text-2)">nemibuild 会为构建签名，生成图标和启动画面，并且只打包游戏选用的插件。</p>
 <div class="platforms"><span>iOS</span><span>Android</span><span>Web</span><span>Windows</span><span>macOS</span><span>Linux</span></div>
 </div>
 <div style="display:flex;flex-direction:column;gap:16px">
@@ -229,7 +229,7 @@
 <pre>./studio_mac.command</pre>
 <span style="font-size:14px;color:var(--muted)">不想编译？<a href="{{L}}releases">下载预构建的编辑器</a>。</span></div>
 <div><span class="tag">02 — 制作游戏</span><div class="box">在启动页点击 <strong>Make a game</strong>，或从模板创建项目。马上就能在 Game 窗口中与机器人对战。</div></div>
-<div><span class="tag">03 — 连接智能体</span><div class="box accent">编辑器的 <strong>Agent</strong> 窗口会显示现成的 aiversemcp 配置，把它粘贴到 Claude Code 或其他 MCP 客户端即可。</div></div>
+<div><span class="tag">03 — 连接智能体</span><div class="box accent">编辑器的 <strong>Agent</strong> 窗口会显示现成的 nemimcp 配置，把它粘贴到 Claude Code 或其他 MCP 客户端即可。</div></div>
 </div>
 </section>
 </main>

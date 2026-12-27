@@ -5,7 +5,7 @@
 #include <limits>
 #include <cmath>
 struct Level{int mesh;float maxPixels;};
-using namespace aiverse::render;
+using namespace nemi::render;
 int main(){
  const std::vector<Level> levels{{4,100},{7,40}};
  auto s=selectModelLod(0,levels,130,.15f);assert(s.mesh==0&&s.incoming<0);
@@ -29,7 +29,7 @@ int main(){
   const float noise=(rank+.5f)/16;assert(int(noise>=t)+int(noise<t)==1);
  }
  // LOD-levels debug palette: distinct integer levels, clamped ends, blended fractions.
- using aiverse::render::lodDebugPaletteColor;
+ using nemi::render::lodDebugPaletteColor;
  for(int a=0;a<5;++a)for(int b=a+1;b<5;++b){
   const auto x=lodDebugPaletteColor(float(a)),y=lodDebugPaletteColor(float(b));
   assert(std::abs(x.x-y.x)+std::abs(x.y-y.y)+std::abs(x.z-y.z)>.2f);

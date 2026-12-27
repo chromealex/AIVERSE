@@ -6,7 +6,7 @@ CXX="${CXX:-c++}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 COMMON=(-std=c++20 -O1 -Wall -Wextra -I. -Ilibraries/include -pthread)
-if [[ "${AIVERSE_SANITIZE:-0}" == "1" ]]; then
+if [[ "${NEMI_SANITIZE:-0}" == "1" ]]; then
     COMMON+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 fi
 LINK=(engine/sim/Simulation.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp

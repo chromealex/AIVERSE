@@ -5,7 +5,7 @@
 #include <functional>
 #include <numeric>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 
 constexpr float kPi = 3.14159265f;
@@ -279,4 +279,4 @@ void placePictureStones(std::span<const PictureStone> stones, double scale, bool
     }
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

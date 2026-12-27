@@ -3,7 +3,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 [[noreturn]] void fail(const std::string& s){throw std::runtime_error("motion matching: "+s);}
 float num(const Json& j,float d){if(j.isNull())return d;double n=j.toDouble();if(!j.isNumber()||!std::isfinite(n)||std::abs(n)>1000000)fail("invalid number");return float(n);}

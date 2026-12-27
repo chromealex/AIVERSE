@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfSignedInterval.h"
 #include "LumaWeaveHybridSdfTriangle.h"
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class SdfVolumeTraceStatus {Unknown,SurfaceCandidate,Miss,BudgetExhausted};
 struct SdfVolumeTraceSample {
  SdfSignedInterval distance;

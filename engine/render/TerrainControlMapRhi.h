@@ -5,7 +5,7 @@
 #include "engine/gfx/Gfx.h"
 #include <memory>
 
-namespace aiverse::render {
+namespace nemi::render {
 using terrain::TerrainControlMap;
 using terrain::TerrainControlCell;
 using terrain::TerrainControlStamp;
@@ -147,4 +147,4 @@ inline bool publishTerrainControlTexture(gfx::Device& device,gfx::TextureHandle 
             return device.updateTextureRegion(texture,u);
         });
 }
-} // namespace aiverse::render
+} // namespace nemi::render

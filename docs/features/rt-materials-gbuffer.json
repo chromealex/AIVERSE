@@ -82,7 +82,7 @@
       "status": "pass",
       "note": "The PRISMA authoring skill describes the reflection effect, quality and native debug views.",
       "evidence": [
-        "skills/visuals/aiverse-prisma/SKILL.md"
+        "skills/visuals/nemi-prisma/SKILL.md"
       ]
     },
     "mcp": {
@@ -201,7 +201,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-prisma"
+      "nemi-prisma"
     ],
     "mcp_tools": [
       "postfx_catalog",

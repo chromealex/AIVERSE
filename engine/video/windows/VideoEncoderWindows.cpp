@@ -1,6 +1,6 @@
 // REEL platform encoders for Windows (docs/video.md, stage V4): H.264 and AAC through the system Media Foundation
 // encoder transforms (synchronous MFTs: the Microsoft H.264 and AAC encoders). Compiled with the Windows decoder
-// when AIVERSE_VIDEO_WINDOWS is defined (CMake option AIVERSE_VIDEO_MEDIA_FOUNDATION, OFF until the device check).
+// when NEMI_VIDEO_WINDOWS is defined (CMake option NEMI_VIDEO_MEDIA_FOUNDATION, OFF until the device check).
 //
 // Video: NV12 in, H.264 High profile out as Annex B. SPS/PPS come from MF_MT_MPEG_SEQUENCE_HEADER of the output
 // type, or in-band in the first keyframe, and become the avcC (makeAvcC); every sample is rewritten to 4-byte
@@ -24,7 +24,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::video {
+namespace nemi::video {
 namespace {
 
 template <class T> struct Com {
@@ -317,4 +317,4 @@ std::unique_ptr<AudioEncoder> windowsAudioEncoder(Codec c) {
     return std::make_unique<WindowsAudioEncoder>();
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

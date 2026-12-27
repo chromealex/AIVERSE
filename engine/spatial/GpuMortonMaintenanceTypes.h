@@ -2,7 +2,7 @@
 #include "GpuMortonBvhTypes.h"
 #include "GpuQuantizedBvhTypes.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 struct MortonDirtyPlan {
     uint64_t inverseBytes=0,flagBytes=0,work=0,compressionBytes=0;
@@ -98,4 +98,4 @@ inline MortonDirtyStats refitMortonDirtyCpu(GpuWidePacket& packet,
     }
     return stats;
 }
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

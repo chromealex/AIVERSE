@@ -9,7 +9,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-namespace aiverse::render {
+namespace nemi::render {
 class ModelPreparationService final {
 public:
     struct PreparedModel {
@@ -69,4 +69,4 @@ private:
     std::string resource_;
     std::future<PreparedModel> pending_;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

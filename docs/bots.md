@@ -4,17 +4,17 @@
 
 | Package | Coverage | Target |
 |---|---|---|
-| bots-commander | Full existing ComputerPlayer through a project-local configuration/restore adapter | AIVERSE::aiverse_bots |
-| bots-combatant | Perception, remembered target, reaction, bounded aim, firing/reload, retreat, patrol, safe-zone movement | AIVERSE::combatant_bots |
-| navmesh | Automatic layered polygon mesh from static AABB collision; agent clearance/erosion, step links, connected regions, bounded routes | AIVERSE::navmesh |
-| bot-matches | Headless actual-engine match runner and deterministic restoration scenarios | aiverse_bot_match |
-| action-bots | Genre-independent melee/shooter bot policies, squad roles + formations, objective choice over owner-supplied perception ([mechanics-packages.md](mechanics-packages.md#action-bots-action-bots-010)) | AIVERSE::lib_action_bots |
-| settlement-production (colony planner) | Rule-based colony/survival planner choosing builds, bills, gathering and work priorities from needs, stock, power and owner facts; emits player-equivalent ColonyCommands ([mechanics-packages.md](mechanics-packages.md#settlement-and-production-settlement-production-010)) | AIVERSE::lib_settlement_production |
+| bots-commander | Full existing ComputerPlayer through a project-local configuration/restore adapter | NEMI::nemi_bots |
+| bots-combatant | Perception, remembered target, reaction, bounded aim, firing/reload, retreat, patrol, safe-zone movement | NEMI::combatant_bots |
+| navmesh | Automatic layered polygon mesh from static AABB collision; agent clearance/erosion, step links, connected regions, bounded routes | NEMI::navmesh |
+| bot-matches | Headless actual-engine match runner and deterministic restoration scenarios | nemi_bot_match |
+| action-bots | Genre-independent melee/shooter bot policies, squad roles + formations, objective choice over owner-supplied perception ([mechanics-packages.md](mechanics-packages.md#action-bots-action-bots-010)) | NEMI::lib_action_bots |
+| settlement-production (colony planner) | Rule-based colony/survival planner choosing builds, bills, gathering and work priorities from needs, stock, power and owner facts; emits player-equivalent ColonyCommands ([mechanics-packages.md](mechanics-packages.md#settlement-and-production-settlement-production-010)) | NEMI::lib_settlement_production |
 
-Public headers live in `libraries/include/aiverselib/bots`. No Lua or project-specific engine edits are
+Public headers live in `libraries/include/nemilib/bots`. No Lua or project-specific engine edits are
 needed. Executable host targets link the appropriate target. Registered OBJECT native modules call
-`aiverse_native_use_bots(aiverse_native_<id> COMMANDER COMBATANT)` (legacy `RTS FPS` accepted) after `aiverse_native_module(...)`; choose only the needed
-RTS/FPS/NAVMESH arguments. The helper propagates backend links to aiverse_game without creating an object
+`nemi_native_use_bots(nemi_native_<id> COMMANDER COMBATANT)` (legacy `RTS FPS` accepted) after `nemi_native_module(...)`; choose only the needed
+RTS/FPS/NAVMESH arguments. The helper propagates backend links to nemi_game without creating an object
 module dependency cycle. The targets exist
 before the engine reads the project's native CMake. FPS symbols require the FPS module introduced by
 the parallel FPS engine work; pin that engine revision together with this package.
@@ -117,7 +117,7 @@ prevent bridging floor holes or missing seams between floor boxes. Body sweeps c
 and construction order is deterministic.
 
 ```cpp
-using namespace aiverse::lib::bots;
+using namespace nemi::lib::bots;
 NavBuildConfig config;
 config.bounds = {{-18_fx,-1_fx,-18_fx},{18_fx,6_fx,18_fx}};
 config.cellSize = 1_fx;
@@ -155,16 +155,16 @@ and steps actual simulation/commands. FPS uses automatic navmesh; no hand-author
 With no navmesh settings it infers a bounded region around the spawns. For large worlds specify a region.
 
 ```sh
-aiverse_bot_match templates/skirmish examples/libraries/bots/commander-rush.json 36000
-aiverse_bot_match templates/fps_arena examples/libraries/bots/combatant-normal.json 7200
-aiverse_navmesh templates/fps_arena examples/libraries/bots/combatant-normal.json arena-navmesh.json
+nemi_bot_match templates/skirmish examples/libraries/bots/commander-rush.json 36000
+nemi_bot_match templates/fps_arena examples/libraries/bots/combatant-normal.json 7200
+nemi_navmesh templates/fps_arena examples/libraries/bots/combatant-normal.json arena-navmesh.json
 ```
 
 The navmesh exporter refuses to overwrite an existing output. Example FPS regions target the arena;
 edit bounds for training/survival/custom maps instead of silently using those bounds everywhere.
 
 Run catalog checks, tests/libraries/run.py, external native/export consumer checks, root
-aiverse_library_aiverse_bot_tests, aiverse_library_combatant_bot_tests and aiverse_library_navmesh_tests. Engine integration
+nemi_library_nemi_bot_tests, nemi_library_combatant_bot_tests and nemi_library_navmesh_tests. Engine integration
 covers command-only control, firing/reloading, no-shoot through allies, occlusion/memory, actual motor
 navigation around a wall and fresh restore comparisons. The RTS save fix also requires full engine
 checks and every template match. No rendered UI changed. Windows, Metal rendering, mobile and web

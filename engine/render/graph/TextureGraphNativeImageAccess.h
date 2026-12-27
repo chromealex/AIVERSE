@@ -5,7 +5,7 @@
 #include "TextureGraphMaterialBinding.h"
 #include "../ModelResourceCache.h"
 
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 class NativeGraphImageRead final {
 public:
     NativeGraphImageRead()=default;
@@ -59,4 +59,4 @@ private:
     PublishedGraphImageAccess image_;
     RenderDeviceLifetime::Lease deviceLease_;
 };
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

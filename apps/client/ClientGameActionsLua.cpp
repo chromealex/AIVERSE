@@ -6,7 +6,7 @@ extern "C" {
 #include <lua.h>
 }
 
-namespace aiverse::client {
+namespace nemi::client {
 
 // game.sendPercent([p]) -> p, game.useAbility(i) -> ok.
 void GameClient::openPadLua(lua_State* L) {
@@ -40,4 +40,4 @@ void GameClient::openPadLua(lua_State* L) {
     lua_pop(L, 1);
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

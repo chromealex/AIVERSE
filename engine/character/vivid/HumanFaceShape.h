@@ -1,6 +1,6 @@
 #pragma once
 #include "HumanAppearance.h"
-namespace aiverse::vivid {
+namespace nemi::vivid {
 // Topology-preserving identity edits in the selected head's world bind frame.
 // Landmarks use normalized head bounds; photo XY landmarks preserve depth.
 struct HumanFaceShape {

@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveAuthoredNavStage {
 public:
     // The caller owns the terrain surface height; it must reflect the same
@@ -68,4 +68,4 @@ private:
     CaveNavShadow shadow_;
     std::shared_ptr<const CaveVolumeSnapshot> stagedSnapshot_,activeSnapshot_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

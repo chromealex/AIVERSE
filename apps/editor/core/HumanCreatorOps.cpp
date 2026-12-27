@@ -11,7 +11,7 @@
 #include <thread>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 
@@ -276,7 +276,7 @@ void registerHumanCreatorOps(Workspace& ws) {
             static int serial = 0;
             const std::string id = "s" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::system_clock::now().time_since_epoch()).count()) + "-" + std::to_string(++serial);
-            const fs::path requests = root / ".aiverse" / "agent-requests", out = root / ".aiverse" / "agent-snapshots";
+            const fs::path requests = root / ".nemi" / "agent-requests", out = root / ".nemi" / "agent-snapshots";
             fs::create_directories(requests); fs::create_directories(out);
             Json req = Json::object(); req.set("id", Json::string(id)); req.set("view", Json::string(view));
             { std::ofstream f(requests / "character-snapshot.json.pending"); f << req.dump(); }
@@ -296,7 +296,7 @@ void registerHumanCreatorOps(Workspace& ws) {
                 }
             }
             std::error_code ec; fs::remove(requests / "character-snapshot.json", ec);
-            throw std::runtime_error("Studio did not answer: open this game in AIVERSE Studio and show the character in Character Creator");
+            throw std::runtime_error("Studio did not answer: open this game in Nemi Studio and show the character in Character Creator");
         }});
     ws.registerOp({"human_validate", "Check a digital-human document (as written by hand) without saving: version 1, dna limits, "
         "rig corrections, skin weights, routes. Returns ok or the first error.",
@@ -312,4 +312,4 @@ void registerHumanCreatorOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

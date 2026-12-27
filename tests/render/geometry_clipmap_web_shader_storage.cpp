@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string_view>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 // The source stubs are deliberately non-null and independent of comment opt-out.
 constexpr const char* kTerrainNativeOnlySources[]={
     shaders::kTerrainFarControlMSL,
@@ -51,7 +51,7 @@ int main(int argc,char** argv){
         // Explicit length framing makes byte parity independent of shader content.
         out<<s.vertex.size()<<'\n'<<s.vertex<<s.fragment.size()<<'\n'<<s.fragment;
 #if !defined(__EMSCRIPTEN__)
-        if(!std::getenv("AIVERSE_TERRAIN_GLSL_ONLY"))out<<s.metal.size()<<'\n'<<s.metal;
+        if(!std::getenv("NEMI_TERRAIN_GLSL_ONLY"))out<<s.metal.size()<<'\n'<<s.metal;
 #endif
         ++count;
     };

@@ -1,7 +1,7 @@
 #pragma once
 #include "core/MapDoc.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 // What the Inspector shows. Hierarchy/Project/Scene set it.
 struct Selection {
@@ -47,4 +47,4 @@ inline int resolveMapObject(const MapData& map, const Selection& selection) {
     return selection.kind == Selection::Road ? lookup(map.roads) : lookup(map.bodies);
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

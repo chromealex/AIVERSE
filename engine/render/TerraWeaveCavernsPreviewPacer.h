@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CavePreviewPacer {
 public:
     explicit CavePreviewPacer(uint64_t retryFrames=30)
@@ -54,4 +54,4 @@ private:
     uint64_t retryFrames_,epoch_=0,lastAttemptFrame_=UINT64_MAX,retryAfterFrame_=0;
     size_t total_=0,completed_=0,failureCount_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

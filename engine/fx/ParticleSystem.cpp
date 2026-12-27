@@ -14,7 +14,7 @@
 #include "engine/render/graph/ShaderGraph.h"
 #include "engine/render/GpuResourceRetirement.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 namespace {
 
@@ -60,7 +60,7 @@ QualityLimits limitsFor(FxQuality q) {
 }
 
 FxQuality defaultQualityFor(const std::string& n, bool mobile) {
-    if (const char* q = std::getenv("AIVERSE_PARTICLES")) {
+    if (const char* q = std::getenv("NEMI_PARTICLES")) {
         FxQuality v;
         if (qualityFromName(q, v)) return v;
     }
@@ -1448,4 +1448,4 @@ void ParticleSystem::update(float dt) {
     if(telemetryUpdateSerial_!=std::numeric_limits<uint64_t>::max())++telemetryUpdateSerial_;
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

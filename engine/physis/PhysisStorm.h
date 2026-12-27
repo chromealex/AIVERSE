@@ -5,7 +5,7 @@
 #include "PhysisDisasters.h"
 #include <cstdint>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // MeasuredHurricane: the ring wind falls off as real hurricanes do (Holland 1980)
 // instead of linearly to the rim, and the eye is dry. eyeRadiusMeters is the
@@ -217,4 +217,4 @@ inline void advanceEnvironmentWithStormsAndDisasters(
     advanceDisasters(world, mode);
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

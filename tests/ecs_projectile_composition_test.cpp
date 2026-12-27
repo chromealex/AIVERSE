@@ -9,8 +9,8 @@
 #include <memory>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 
 static void checkSweep(bool condition,const char* message) {
     if(!condition)throw std::runtime_error(message);
@@ -111,7 +111,7 @@ public:
     void setup(Simulation& sim,const Json&,const Json&) {
         World& w=sim.world();
         // The same collision provider is used by either genre.
-        AIVERSE_TEST_CHECK(collision_.add({42,{{-2_fx,0_fx,5_fx},{2_fx,3_fx,6_fx}}}));
+        NEMI_TEST_CHECK(collision_.add({42,{{-2_fx,0_fx,5_fx},{2_fx,3_fx,6_fx}}}));
         w.setResource<ImpactLog>();
         Entity owner=w.create();
         w.add<Source>(owner);
@@ -132,7 +132,7 @@ public:
             [this](Simulation&) -> const world::SpatialWorld& {return collision_;},
             [](Simulation& current,const lg::ProjectileImpactEvent& event) {
                 auto* log=current.world().resource<ImpactLog>();
-                AIVERSE_TEST_CHECK(log);
+                NEMI_TEST_CHECK(log);
                 log->shots.push_back(event.shotId);
                 log->walls.push_back(event.contact.collider);
             }, {}, SystemAccess{}.writeResource<ImpactLog>());
@@ -152,7 +152,7 @@ public:
                 h.u32(v.state.age);
             });
         const auto* log=w.resourceConst<ImpactLog>();
-        AIVERSE_TEST_CHECK(log);
+        NEMI_TEST_CHECK(log);
         for(size_t i=0;i<log->shots.size();++i) {
             h.u32(log->shots[i]);
             h.u32(log->walls[i]);
@@ -165,7 +165,7 @@ template<class Source>
 uint64_t test(bool cow) {
     Simulation sim(SimConfig{71,20,0,true},std::make_unique<Host<Source>>());
     sim.setup(Json::object(),Json::object());
-    aiverse::runtime_test::traceAccess(sim);
+    nemi::runtime_test::traceAccess(sim);
     if(cow)sim.world().enableCowSnapshots(true);
     for(int i=0;i<3;++i)sim.step();
     SimSnapshot checkpoint;
@@ -173,21 +173,21 @@ uint64_t test(bool cow) {
     for(int i=0;i<7;++i)sim.step();
     const auto expected=sim.checksum();
     const auto* log=sim.world().resourceConst<ImpactLog>();
-    AIVERSE_TEST_CHECK(log && log->shots.size()==2);
-    AIVERSE_TEST_CHECK(log->shots[0]==101 && log->shots[1]==102);
-    AIVERSE_TEST_CHECK(log->walls[0]==42 && log->walls[1]==42);
+    NEMI_TEST_CHECK(log && log->shots.size()==2);
+    NEMI_TEST_CHECK(log->shots[0]==101 && log->shots[1]==102);
+    NEMI_TEST_CHECK(log->walls[0]==42 && log->walls[1]==42);
     sim.loadState(checkpoint);
     for(int i=0;i<7;++i)sim.step();
-    AIVERSE_TEST_CHECK(sim.checksum()==expected);
-    aiverse::runtime_test::checkAccess(sim, {"universal.projectile.flight"});
+    NEMI_TEST_CHECK(sim.checksum()==expected);
+    nemi::runtime_test::checkAccess(sim, {"universal.projectile.flight"});
     return expected;
 }
 int main(){
     exerciseSharedSweptContacts();
     exerciseSharedBounceMotion();
     const uint64_t shooter=test<ShooterWeaponSource>(false);
-    AIVERSE_TEST_CHECK(test<StrategyTurretSource>(false)==shooter);
-    AIVERSE_TEST_CHECK(test<ShooterWeaponSource>(true)==shooter);
-    AIVERSE_TEST_CHECK(test<StrategyTurretSource>(true)==shooter);
+    NEMI_TEST_CHECK(test<StrategyTurretSource>(false)==shooter);
+    NEMI_TEST_CHECK(test<ShooterWeaponSource>(true)==shooter);
+    NEMI_TEST_CHECK(test<StrategyTurretSource>(true)==shooter);
     std::cout<<"PASS shared projectile ECS system in shooter and strategy modules, impact order and COW replay\n";
 }

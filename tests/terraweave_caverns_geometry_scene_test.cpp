@@ -1,7 +1,7 @@
 #include "engine/render/TerraWeaveCavernsGeometryScene.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main(){
     CaveMesh cave;cave.key={-1,-2,3};
     cave.vertices={{0,0,0,0,1,0},{1,0,0,0,1,0},{0,0,1,0,1,0}};

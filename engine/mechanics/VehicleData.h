@@ -14,7 +14,7 @@
 #include <map>
 #include <string>
 #include <string_view>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct VehicleTrackDef{int64_t id=0;RaceCourse course;std::vector<Vec3> line;};
 struct VehicleDefinitions{std::map<int64_t,VehicleDefinition> vehicles;std::map<int64_t,VehicleTrackDef> tracks;VehicleSurfaceTable surfaces=defaultVehicleSurfaces();};
 namespace vehicleDataDetail {

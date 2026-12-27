@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct MacroFocusFrame {
     uint8_t tier=0; // highest actually submitted logical MACRO tier
     float targetDistanceMetres=0,projectionY=0;
@@ -312,4 +312,4 @@ inline float macroFarDefocus(float distance,float focusDistance,float sharpRange
     const float t=gradualRange>0.f?gap/(gap+gradualRange):std::clamp(gap/sharpRange,0.f,1.f);
     return t*t*(3.f-2.f*t);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

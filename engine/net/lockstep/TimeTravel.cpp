@@ -4,7 +4,7 @@
 #include <iterator>
 #include "../../sim/Simulation.h"
 
-namespace aiverse::net::lockstep {
+namespace nemi::net::lockstep {
 
 ReplaySession::ReplaySession() = default;
 ReplaySession::~ReplaySession() = default;
@@ -238,4 +238,4 @@ RestoreCheck checkRestore(const Replay& rep, const SimFactory& make, RestoreKind
     return out;
 }
 
-} // namespace aiverse::net::lockstep
+} // namespace nemi::net::lockstep

@@ -3,10 +3,10 @@
 // region fertility/succession/pollution into the same ecology sampler
 // that TerraWeave already accepts. No second forest, terrain or plant store.
 #pragma once
-#include "aiverselib/world/EvolveEcs.h"
-#include "aiverselib/world/EvolveArea.h"
-#include "aiverselib/world/EvolveSpatialIndex.h"
-#include "aiverselib/world/EvolveClimateProjection.h"
+#include "nemilib/world/EvolveEcs.h"
+#include "nemilib/world/EvolveArea.h"
+#include "nemilib/world/EvolveSpatialIndex.h"
+#include "nemilib/world/EvolveClimateProjection.h"
 #include "engine/world/TerraWeaveForestEcology.h"
 #include "engine/world/TerraWeaveForestEcologyEcs.h"
 #include <algorithm>
@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 struct EvolvePlantRegion {
     Entity region=kNullEntity;
     std::int64_t minXcm=0,minZcm=0,maxXcm=0,maxZcm=0;
@@ -141,4 +141,4 @@ inline terraweave::ForestEcologyEcsOutcome advanceEvolveForestEcologyEcs(
             return climate;
         });
 }
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

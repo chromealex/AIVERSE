@@ -7,7 +7,7 @@
 #include "../Socket.h"
 #endif
 
-namespace aiverse::net {
+namespace nemi::net {
 
 namespace {
 uint64_t u64Of(const Json& j, uint64_t def = 0) {
@@ -316,4 +316,4 @@ void BattleControl::update(uint64_t) {
 void BattleControl::update(uint64_t) {}
 #endif
 
-} // namespace aiverse::net
+} // namespace nemi::net

@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfBrickPool.h"
 #include <array>
 #include <vector>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfGpuPage {
  uint32_t slot=UINT32_MAX,generationLo{},generationHi{},flags{};
  float scale{},error{};uint32_t revisionLo{},revisionHi{};

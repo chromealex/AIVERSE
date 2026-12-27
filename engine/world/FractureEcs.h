@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::fracture {
+namespace nemi::fracture {
 inline constexpr std::size_t kMaxMembers=16384;
 inline constexpr std::size_t kMaxBonds=65536;
 inline constexpr std::int64_t kMaxBondStrength=1000000000;
@@ -219,4 +219,4 @@ inline void install(Simulation& sim,std::string name="fracture.support"){
         (void)advance(s.world(),s.tick(),cache);
     });
 }
-} // namespace aiverse::fracture
+} // namespace nemi::fracture

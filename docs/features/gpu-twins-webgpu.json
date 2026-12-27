@@ -18,7 +18,7 @@
     "tools/webgpu/ship_pack.sh",
     "tools/webgpu/record_twins.sh",
     "tests/web/webgpu_ship_pack_test.py",
-    "skills/visuals/aiverse-webgpu/SKILL.md",
+    "skills/visuals/nemi-webgpu/SKILL.md",
     "docs/agent-handoffs/agent-50-renderer-webgpu.md"
   ],
   "traits": {
@@ -125,7 +125,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The Release test page failed with JS v128 arguments under size LTO, then neural execution failed with the default stack. The corrected test-only link retained SIMD. Five pack cases, launcher, flags and verdict tests, content exclusion, native pack reader and settings, Metal and 21 Chrome families passed. Repeated the 21 on the staged 270-program pack. Older combined reports remain historical. At 965387a577 repeated Metal, Chrome (276-program pack) and both software Mesa backends after SDF, SHATTER and APIC repairs. On 212e07e5 Chrome on Apple Metal passed 21/21 groups with SIMD, zero skips and no misses using the previously extended 276-program pack. On 84756503 (Linux x64) the stub-tool CTest webgpu_ship_pack, record_pack Python, pack extension, verdict and flag tests, script syntax, workflow YAML and skill catalog passed. The Tint build, Emscripten builds, recording, shipped-page verification and SwiftShader twins in the new CI job have not run yet (first run: main CI). On the owner's Mac (macOS arm64) at 0a2df6d0: webgpu_ship_pack, webgpu_record_pack_python, webgpu_pack_extend, webgpu_chrome_flags, webgpu_twin_results, webgpu_wgsl_pack, webgpu_web_graphics_settings and aiversebuild_content_skips_wgslpack passed (8/8). The Mac has no emsdk or Tint and does not define aiverse_glsl_webgpu_spv (Vulkan-only CMake block), so recording stays a Linux CI step.",
+      "note": "The Release test page failed with JS v128 arguments under size LTO, then neural execution failed with the default stack. The corrected test-only link retained SIMD. Five pack cases, launcher, flags and verdict tests, content exclusion, native pack reader and settings, Metal and 21 Chrome families passed. Repeated the 21 on the staged 270-program pack. Older combined reports remain historical. At 965387a577 repeated Metal, Chrome (276-program pack) and both software Mesa backends after SDF, SHATTER and APIC repairs. On 212e07e5 Chrome on Apple Metal passed 21/21 groups with SIMD, zero skips and no misses using the previously extended 276-program pack. On 84756503 (Linux x64) the stub-tool CTest webgpu_ship_pack, record_pack Python, pack extension, verdict and flag tests, script syntax, workflow YAML and skill catalog passed. The Tint build, Emscripten builds, recording, shipped-page verification and SwiftShader twins in the new CI job have not run yet (first run: main CI). On the owner's Mac (macOS arm64) at 0a2df6d0: webgpu_ship_pack, webgpu_record_pack_python, webgpu_pack_extend, webgpu_chrome_flags, webgpu_twin_results, webgpu_wgsl_pack, webgpu_web_graphics_settings and nemibuild_content_skips_wgslpack passed (8/8). The Mac has no emsdk or Tint and does not define nemi_glsl_webgpu_spv (Vulkan-only CMake block), so recording stays a Linux CI step.",
       "evidence": [
         "docs/evidence/webgpu-twin-checks.json",
         "docs/evidence/webgpu-pack-extend.json",
@@ -159,7 +159,7 @@
       "note": "Reproduction, negative cases and device selection. Shipping the pack (5.0); skill release steps.",
       "evidence": [
         "docs/webgpu.md",
-        "skills/visuals/aiverse-webgpu/SKILL.md"
+        "skills/visuals/nemi-webgpu/SKILL.md"
       ]
     },
     "publishing": {

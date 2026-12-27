@@ -8,7 +8,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::lib::strategy {
+namespace nemi::lib::strategy {
 // Abilities are permanent bits. Doors are directed; a return path must be explicit.
 struct ZoneDef {uint32_t grants=0;bool checkpoint=false,final=false;};
 struct ZoneDoor {uint32_t from=0,to=0,required=0;};

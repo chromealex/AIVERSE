@@ -17,7 +17,7 @@
 #include <mach/mach.h>
 #include <mach/thread_info.h>
 #endif
-using namespace aiverse;
+using namespace nemi;
 
 // CPU consumed by this calling thread, not whole-process CPU. Wall time
 // includes descheduling/waits; their delta is diagnostic, not proof of a GPU
@@ -263,7 +263,7 @@ static std::unique_ptr<render::Model> indirectFixture(bool variedMaterials = fal
     return m;
 }
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     if (!unitChecks()) return 1;
     if (argc == 2 && std::string(argv[1]) == "--unit") {
         // CPU-only topology sanity: N subdivisions must generate N*N triangles
@@ -340,16 +340,16 @@ int aiverseMain(int argc, char** argv) {
         std::printf("models=%zu opaque_before=%zu opaque_after=%zu added_indices=%zu added_vertices=%zu\n",models,before,after,addedIndices,addedVertices);
         return models && after<before ? 0 : 1;
     }
-    const std::string scenario = std::getenv("AIVERSE_PALETTE_TEST_CASE") ? std::getenv("AIVERSE_PALETTE_TEST_CASE") : "default";
+    const std::string scenario = std::getenv("NEMI_PALETTE_TEST_CASE") ? std::getenv("NEMI_PALETTE_TEST_CASE") : "default";
     const bool stress = scenario == "auto_stress";
     // Experimental fixture switch, not a product-level quality option.
     // Compare full/one-pass Direct vs MDI at equal visual workloads.
     const std::string diagnosticPass = stress &&
-        std::getenv("AIVERSE_BATCH_DIAGNOSTIC_MODEL_PASS")
-        ? std::getenv("AIVERSE_BATCH_DIAGNOSTIC_MODEL_PASS") : "full";
+        std::getenv("NEMI_BATCH_DIAGNOSTIC_MODEL_PASS")
+        ? std::getenv("NEMI_BATCH_DIAGNOSTIC_MODEL_PASS") : "full";
     if (diagnosticPass != "full" && diagnosticPass != "shadow" &&
         diagnosticPass != "opaque") {
-        std::fprintf(stderr, "Invalid AIVERSE_BATCH_DIAGNOSTIC_MODEL_PASS: %s\n",
+        std::fprintf(stderr, "Invalid NEMI_BATCH_DIAGNOSTIC_MODEL_PASS: %s\n",
                      diagnosticPass.c_str());
         return 2;
     }
@@ -358,26 +358,26 @@ int aiverseMain(int argc, char** argv) {
     // Explicit per-fixture cap tests ICB submission size without touching the
     // instance uniform capacity or the native shader specialization.
     uint32_t diagnosticMdiGroupCap = 0;
-    if (stress && std::getenv("AIVERSE_BATCH_DIAGNOSTIC_MDI_GROUP_CAP")) {
-        const char* raw = std::getenv("AIVERSE_BATCH_DIAGNOSTIC_MDI_GROUP_CAP");
+    if (stress && std::getenv("NEMI_BATCH_DIAGNOSTIC_MDI_GROUP_CAP")) {
+        const char* raw = std::getenv("NEMI_BATCH_DIAGNOSTIC_MDI_GROUP_CAP");
         char* end = nullptr;
         const unsigned long n = std::strtoul(raw, &end, 10);
         if (end == raw || *end != '\0' ||
             (n != 0 && (n < 16 || n > 256))) {
             std::fprintf(stderr,
-                "AIVERSE_BATCH_DIAGNOSTIC_MDI_GROUP_CAP must be 0 or 16..256\n");
+                "NEMI_BATCH_DIAGNOSTIC_MDI_GROUP_CAP must be 0 or 16..256\n");
             return 2;
         }
         diagnosticMdiGroupCap = uint32_t(n);
     }
     size_t stressItems = 0;
     if (stress) {
-        const char* raw = std::getenv("AIVERSE_BATCH_STRESS_ITEMS");
+        const char* raw = std::getenv("NEMI_BATCH_STRESS_ITEMS");
         char* end = nullptr;
         const unsigned long parsed = raw ? std::strtoul(raw, &end, 10) : 1024ul;
         if (raw && (end == raw || *end != '\0' || parsed < 64ul ||
                     parsed > 100000ul)) {
-            std::fprintf(stderr, "AIVERSE_BATCH_STRESS_ITEMS must be 64..100000\n");
+            std::fprintf(stderr, "NEMI_BATCH_STRESS_ITEMS must be 64..100000\n");
             return 2;
         }
         stressItems = size_t(parsed);
@@ -386,14 +386,14 @@ int aiverseMain(int argc, char** argv) {
     // Each original primitive remains one draw, with N*N triangles instead
     // of one; cap total triangles to avoid accidental huge stress allocations.
     uint32_t meshSubdivisions = 1;
-    if (stress && std::getenv("AIVERSE_BATCH_DIAGNOSTIC_MESH_SUBDIVISIONS")) {
-        const char* raw = std::getenv("AIVERSE_BATCH_DIAGNOSTIC_MESH_SUBDIVISIONS");
+    if (stress && std::getenv("NEMI_BATCH_DIAGNOSTIC_MESH_SUBDIVISIONS")) {
+        const char* raw = std::getenv("NEMI_BATCH_DIAGNOSTIC_MESH_SUBDIVISIONS");
         char* end = nullptr;
         const unsigned long n = std::strtoul(raw, &end, 10);
         if (end == raw || *end != '\0' ||
             (n != 1 && n != 2 && n != 4 && n != 8)) {
             std::fprintf(stderr,
-                "AIVERSE_BATCH_DIAGNOSTIC_MESH_SUBDIVISIONS must be 1, 2, 4 or 8\n");
+                "NEMI_BATCH_DIAGNOSTIC_MESH_SUBDIVISIONS must be 1, 2, 4 or 8\n");
             return 2;
         }
         meshSubdivisions = uint32_t(n);
@@ -405,11 +405,11 @@ int aiverseMain(int argc, char** argv) {
     // Strict test-only knob: alter projected triangle area without changing
     // authored meshes, vertex count, materials or MDI command count.
     float triangleScale = 1.0f;
-    if (stress && std::getenv("AIVERSE_BATCH_DIAGNOSTIC_TRIANGLE_SCALE")) {
-        const std::string value = std::getenv("AIVERSE_BATCH_DIAGNOSTIC_TRIANGLE_SCALE");
+    if (stress && std::getenv("NEMI_BATCH_DIAGNOSTIC_TRIANGLE_SCALE")) {
+        const std::string value = std::getenv("NEMI_BATCH_DIAGNOSTIC_TRIANGLE_SCALE");
         if (value != "1" && value != "4") {
             std::fprintf(stderr,
-                "AIVERSE_BATCH_DIAGNOSTIC_TRIANGLE_SCALE must be 1 or 4\n");
+                "NEMI_BATCH_DIAGNOSTIC_TRIANGLE_SCALE must be 1 or 4\n");
             return 2;
         }
         if (value == "4") triangleScale = 4.0f;
@@ -422,28 +422,28 @@ int aiverseMain(int argc, char** argv) {
                           stress ? stressItems : 16,
                           meshSubdivisions, triangleScale) : render::loadModel(argv[1],read);
     const std::string prefix = argv[2];
-    const bool reflection=std::getenv("AIVERSE_SHADOW_TEST_REFLECTION")!=nullptr;
+    const bool reflection=std::getenv("NEMI_SHADOW_TEST_REFLECTION")!=nullptr;
     render::Renderer3D renderer; render::Mesh floor; gfx::Device* device = nullptr;
     std::unique_ptr<render::Model> secondModel;
     std::vector<render::Material> materials;
     std::vector<std::vector<render::MaterialBatch>> batches;
     std::vector<uint8_t> before;
     bool mdiCaptureRequested=false, mdiCaptureVerified=false;
-    const bool captureMdi = std::getenv("AIVERSE_CAPTURE_SUCCESSFUL_MDI") &&
-        std::string(std::getenv("AIVERSE_CAPTURE_SUCCESSFUL_MDI")) == "1";
+    const bool captureMdi = std::getenv("NEMI_CAPTURE_SUCCESSFUL_MDI") &&
+        std::string(std::getenv("NEMI_CAPTURE_SUCCESSFUL_MDI")) == "1";
     uint32_t shadowBefore=0, opaqueBefore=0; int frame=0; bool failed=false, finished=false;
     bool packetBuilt=false; // the warm hit must reuse a previously built packet
     // Opt-in synchronous CPU measurements; never treat these as GPU timing.
-    const bool cpuTiming = std::getenv("AIVERSE_BATCH_CPU_TIMING") &&
-        std::string(std::getenv("AIVERSE_BATCH_CPU_TIMING")) == "1";
+    const bool cpuTiming = std::getenv("NEMI_BATCH_CPU_TIMING") &&
+        std::string(std::getenv("NEMI_BATCH_CPU_TIMING")) == "1";
     std::vector<double> cpuRenderBefore, cpuRenderAfter;
     const bool threadCpuTiming = stress &&
-        std::getenv("AIVERSE_BATCH_THREAD_CPU_TIMING") &&
-        std::string(std::getenv("AIVERSE_BATCH_THREAD_CPU_TIMING")) == "1";
+        std::getenv("NEMI_BATCH_THREAD_CPU_TIMING") &&
+        std::string(std::getenv("NEMI_BATCH_THREAD_CPU_TIMING")) == "1";
     // Opt-in per-frame CPU timeline: buffer data in memory and write once
     // after the capture window to avoid I/O during measured render frames.
-    const bool frameTimeline = stress && std::getenv("AIVERSE_BATCH_FRAME_TIMELINE") &&
-        std::string(std::getenv("AIVERSE_BATCH_FRAME_TIMELINE")) == "1";
+    const bool frameTimeline = stress && std::getenv("NEMI_BATCH_FRAME_TIMELINE") &&
+        std::string(std::getenv("NEMI_BATCH_FRAME_TIMELINE")) == "1";
     struct FrameCpuSample {
         int index = 0;
         double renderMs = 0.0;
@@ -461,15 +461,15 @@ int aiverseMain(int argc, char** argv) {
     // Existing RHI command-buffer GPU timestamps are asynchronous. Tag the
     // command buffer from this fixture, then collect completed tags later.
     // This is whole-frame GPU command-buffer time, NOT model-pass GPU time.
-    const bool gpuTimeline = stress && std::getenv("AIVERSE_BATCH_GPU_TIMELINE") &&
-        std::string(std::getenv("AIVERSE_BATCH_GPU_TIMELINE")) == "1";
+    const bool gpuTimeline = stress && std::getenv("NEMI_BATCH_GPU_TIMELINE") &&
+        std::string(std::getenv("NEMI_BATCH_GPU_TIMELINE")) == "1";
     std::vector<gfx::Device::GpuTiming> gpuTimelineSamples;
     bool gpuTimingUnsupported = false;
     bool modelCountersUnsupported = false;
     if (gpuTimeline) gpuTimelineSamples.reserve(96);
     const bool modelGpuCounters = stress &&
-        std::getenv("AIVERSE_BATCH_MODEL_GPU_COUNTERS") &&
-        std::string(std::getenv("AIVERSE_BATCH_MODEL_GPU_COUNTERS")) == "1";
+        std::getenv("NEMI_BATCH_MODEL_GPU_COUNTERS") &&
+        std::string(std::getenv("NEMI_BATCH_MODEL_GPU_COUNTERS")) == "1";
     std::vector<gfx::Device::ModelGpuCounter> modelGpuSamples;
     uint64_t firstModelGpuSerial = 0;
     if (modelGpuCounters) modelGpuSamples.reserve(220);
@@ -490,17 +490,17 @@ int aiverseMain(int argc, char** argv) {
     uint64_t stressAutoMdiFailed = 0;
     uint64_t stressAutoGeometryBreaks = 0, stressAutoMaterialBreaks = 0;
     uint64_t stressAutoStateBreaks = 0;
-    const std::string stressPolicy = stress && std::getenv("AIVERSE_BATCH_STRESS_POLICY")
-        ? std::getenv("AIVERSE_BATCH_STRESS_POLICY") : "auto";
+    const std::string stressPolicy = stress && std::getenv("NEMI_BATCH_STRESS_POLICY")
+        ? std::getenv("NEMI_BATCH_STRESS_POLICY") : "auto";
     if (stress && stressPolicy != "auto" && stressPolicy != "mdi" &&
         stressPolicy != "direct") {
-        std::fprintf(stderr, "Invalid AIVERSE_BATCH_STRESS_POLICY: %s\n",
+        std::fprintf(stderr, "Invalid NEMI_BATCH_STRESS_POLICY: %s\n",
                      stressPolicy.c_str());
         return 2;
     }
     if (stress && stressPolicy == "mdi" &&
-        std::getenv("AIVERSE_BATCH_AUTO") &&
-        std::string(std::getenv("AIVERSE_BATCH_AUTO")) == "1") {
+        std::getenv("NEMI_BATCH_AUTO") &&
+        std::string(std::getenv("NEMI_BATCH_AUTO")) == "1") {
         std::fprintf(stderr, "Forced MDI benchmark requires AUTO disabled\n");
         return 2;
     }
@@ -522,11 +522,11 @@ int aiverseMain(int argc, char** argv) {
     }
     // Benchmark only: independent runs for CPU MDI and GPU ICB. The latter
     // may legitimately retain CPU MDI for a different render pass.
-    const std::string benchmarkMode = std::getenv("AIVERSE_BATCH_BENCH_MODE")
-        ? std::getenv("AIVERSE_BATCH_BENCH_MODE") : "legacy";
+    const std::string benchmarkMode = std::getenv("NEMI_BATCH_BENCH_MODE")
+        ? std::getenv("NEMI_BATCH_BENCH_MODE") : "legacy";
     if (benchmarkMode != "legacy" && benchmarkMode != "cpu_mdi" &&
         benchmarkMode != "gpu_icb") {
-        std::fprintf(stderr, "Invalid AIVERSE_BATCH_BENCH_MODE: %s\n",
+        std::fprintf(stderr, "Invalid NEMI_BATCH_BENCH_MODE: %s\n",
                      benchmarkMode.c_str());
         return 2;
     }
@@ -550,8 +550,8 @@ int aiverseMain(int argc, char** argv) {
         }
         // AUTO is a complete CPU-path opt-in on Metal. Failing this capability
         // gate used to silently prevent all MDI probes and poison learning.
-        if (stress && std::getenv("AIVERSE_BATCH_AUTO") &&
-            std::string(std::getenv("AIVERSE_BATCH_AUTO")) == "1" &&
+        if (stress && std::getenv("NEMI_BATCH_AUTO") &&
+            std::string(std::getenv("NEMI_BATCH_AUTO")) == "1" &&
             d.info().backend == gfx::Backend::Metal &&
             !d.supportsMultiDrawIndirect()) {
             std::fprintf(stderr,
@@ -572,7 +572,7 @@ int aiverseMain(int argc, char** argv) {
                                 diagnosticPass.c_str(), unsigned(modelPassMask));
         renderer.setProfiling(true); renderer.setShadowQuality(render::ShadowQuality::High);
         renderer.lighting.fogDensity=0;
-        if (const char* q=std::getenv("AIVERSE_PALETTE_TEST_QUALITY")) renderer.setMaterialQuality(render::MaterialQuality(std::atoi(q)));
+        if (const char* q=std::getenv("NEMI_PALETTE_TEST_QUALITY")) renderer.setMaterialQuality(render::MaterialQuality(std::atoi(q)));
         renderer.lights.setQuality(render::LightQuality::High);
         floor=render::MeshBuilder().box({0,-.1f,0},{60,.2f,60}).upload(d);
         materials=model->materials; // Match GameView's per-type material-copy path.
@@ -623,7 +623,7 @@ int aiverseMain(int argc, char** argv) {
                 model->meshes[i].materialBatches=(batch && scenario != "indirect" &&
                                                    scenario != "indirect_palette")
                     ? batches[i] : std::vector<render::MaterialBatch>{};
-        render::Camera cam; cam.target={0,2,0};cam.distance=std::getenv("AIVERSE_SHADOW_TEST_DISTANCE")?float(std::atof(std::getenv("AIVERSE_SHADOW_TEST_DISTANCE"))):14;cam.pitch=.85f;cam.yaw=.45f;
+        render::Camera cam; cam.target={0,2,0};cam.distance=std::getenv("NEMI_SHADOW_TEST_DISTANCE")?float(std::atof(std::getenv("NEMI_SHADOW_TEST_DISTANCE"))):14;cam.pitch=.85f;cam.yaw=.45f;
         renderer.beginScene(cam,960,640);
         renderer.drawMesh(floor,{}, {.6f,.6f,.6f,1});
         if(reflection) renderer.drawMesh(floor,render::mat4::translate({0,.2f,0}),{.1f,.2f,.3f,.6f},render::kDrawNoCastShadow,.9f);
@@ -631,7 +631,7 @@ int aiverseMain(int argc, char** argv) {
         // This is also a GPU-authored draw fixture. The real renderer only
         // puts static (or explicitly allowed rigid) instances into the
         // compute-generated ICB path. Without this flag a green test would
-        // exercise CPU MDI only, regardless of AIVERSE_GPU_ENCODED_ICB.
+        // exercise CPU MDI only, regardless of NEMI_GPU_ENCODED_ICB.
         if (scenario == "indirect" || scenario == "static_packets" || stress)
             draw.flags |= render::kDrawStatic;
         if (scenario == "static_packets") {
@@ -861,8 +861,8 @@ int aiverseMain(int argc, char** argv) {
                             "are not randomized A/B/A, GPU time remains unknown\n");
             }
 
-            if (std::getenv("AIVERSE_BATCH_AUTO") &&
-                std::string(std::getenv("AIVERSE_BATCH_AUTO")) == "1") {
+            if (std::getenv("NEMI_BATCH_AUTO") &&
+                std::string(std::getenv("NEMI_BATCH_AUTO")) == "1") {
                 const auto& learned = renderer.autoCpuBatchStats();
                 for (size_t phase = 0; phase < 2; ++phase) {
                     for (size_t bucket = 0; bucket < 3; ++bucket) {
@@ -944,8 +944,8 @@ int aiverseMain(int argc, char** argv) {
             }
             else if (scenario == "indirect_palette") {
                 const bool supported = d.supportsMultiDrawIndirect();
-                const bool requested = std::getenv("AIVERSE_MDI_INSTANCE_PALETTE") &&
-                    std::string(std::getenv("AIVERSE_MDI_INSTANCE_PALETTE")) == "1";
+                const bool requested = std::getenv("NEMI_MDI_INSTANCE_PALETTE") &&
+                    std::string(std::getenv("NEMI_MDI_INSTANCE_PALETTE")) == "1";
                 const auto& stats = renderer.modelStats();
                 std::printf("indirect palette: supported=%d requested=%d calls %u -> %u, palette submissions=%llu commands=%llu\n",
                             int(supported), int(requested), opaqueBefore, p.draws[1],
@@ -1018,8 +1018,8 @@ int aiverseMain(int argc, char** argv) {
                 // but PBR colour fragment shaders with direct textures cannot
                 // become ICB pipelines without converting textures to argument
                 // buffers. Validate the actual shadow + colour submission total.
-                const bool expectGpu = std::getenv("AIVERSE_EXPECT_GPU_ICB") &&
-                                        std::string(std::getenv("AIVERSE_EXPECT_GPU_ICB")) == "1";
+                const bool expectGpu = std::getenv("NEMI_EXPECT_GPU_ICB") &&
+                                        std::string(std::getenv("NEMI_EXPECT_GPU_ICB")) == "1";
                 const auto gpuDraw = renderer.gpuModelDrawStats();
                 const uint64_t indirectCommands = renderer.modelStats().indirectCommands;
                 if (benchmarkMode == "cpu_mdi" &&
@@ -1069,8 +1069,8 @@ int aiverseMain(int argc, char** argv) {
                             p.draws[0], p.draws[1]);
                         failed = true;
                     }
-                } else if (std::getenv("AIVERSE_BATCH_AUTO") &&
-                           std::string(std::getenv("AIVERSE_BATCH_AUTO")) == "1" &&
+                } else if (std::getenv("NEMI_BATCH_AUTO") &&
+                           std::string(std::getenv("NEMI_BATCH_AUTO")) == "1" &&
                            benchmarkMode == "legacy") {
                     // AUTO intentionally keeps this tiny scene on direct draws.
                     // Reject accidental indirect submissions, not missing savings.
@@ -1093,8 +1093,8 @@ int aiverseMain(int argc, char** argv) {
                            p.draws[0] != shadowBefore) {
                     failed = true;
                 }
-                const bool demandPbr = std::getenv("AIVERSE_EXPECT_PBR_ICB") &&
-                                       std::string(std::getenv("AIVERSE_EXPECT_PBR_ICB")) == "1";
+                const bool demandPbr = std::getenv("NEMI_EXPECT_PBR_ICB") &&
+                                       std::string(std::getenv("NEMI_EXPECT_PBR_ICB")) == "1";
                 if (demandPbr && supported && p.draws[1] >= opaqueBefore) {
                     std::fprintf(stderr, "[metal-icb] PBR colour pass did not enter indirect rendering\n");
                     failed = true;

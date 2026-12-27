@@ -1,5 +1,5 @@
-#ifndef AIVERSE_ENGINE_RENDER_HYBRID_AO_REACTIVE_HISTORY_H_INCLUDED
-#define AIVERSE_ENGINE_RENDER_HYBRID_AO_REACTIVE_HISTORY_H_INCLUDED
+#ifndef NEMI_ENGINE_RENDER_HYBRID_AO_REACTIVE_HISTORY_H_INCLUDED
+#define NEMI_ENGINE_RENDER_HYBRID_AO_REACTIVE_HISTORY_H_INCLUDED
 #pragma once
 #include <algorithm>
 #include <array>
@@ -8,7 +8,7 @@
 #include <limits>
 #include <optional>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Conservative world-space support of a changed occluder. These are not
 // ray-tracing proxy surfaces. They only prohibit reuse of an old AO estimate.
 inline constexpr uint32_t kHybridAoReactiveBoxes=8;

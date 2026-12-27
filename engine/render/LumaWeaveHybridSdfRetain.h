@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfDoubleArena.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfRetainCopy {uint32_t sourcePage,destPage,sourceSlot,destSlot;uint64_t revision,generation;};
 // Source and destination page indices are resolved by world/region brick key
 // by the host. GPU page metadata is copied only for identical physical slots.

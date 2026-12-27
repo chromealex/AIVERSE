@@ -24,5 +24,5 @@ that the winner, end tick and gameplay state match the recorded Lua outcome
 
 Regenerate data and modules from the repository root with `python3 tools/genres/create_samples.py`
 (edit the generator, not the generated `native/GameRules.cpp`). To play a project, build a host with
-its modules: `aiversebuild --project examples/genres/rts/<project> ...`, `-DAIVERSE_CONTENT_DIR=<project>`,
+its modules: `nemibuild --project examples/genres/rts/<project> ...`, `-DNEMI_CONTENT_DIR=<project>`,
 or Studio **Build → Project C++ modules**; generic hosts report the module as not compiled.

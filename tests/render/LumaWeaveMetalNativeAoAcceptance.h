@@ -14,7 +14,7 @@
 #include <thread>
 #include <vector>
 
-namespace aiverse::tests {
+namespace nemi::tests {
 inline void verifyMetalNativeAo(gfx::Device& d){
  using namespace render::hybrid;
  auto require=[&](bool ok,const char* why){if(!ok)throw std::runtime_error(std::string("Native AO acceptance: ")+why+"; "+d.lastError());};

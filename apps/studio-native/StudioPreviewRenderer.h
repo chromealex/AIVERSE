@@ -9,9 +9,9 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::gfx { class Device; }
-namespace aiverse::editor { class MapDoc; }
-namespace aiverse::studio {
+namespace nemi::gfx { class Device; }
+namespace nemi::editor { class MapDoc; }
+namespace nemi::studio {
 class StudioScene;
 
 // All entry points run on the existing Studio render-owner thread.

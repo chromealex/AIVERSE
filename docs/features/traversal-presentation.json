@@ -46,7 +46,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "aiverse-motionweave and aiverse-character-locomotion do not describe the presentation layer; not updated.",
+      "note": "nemi-motionweave and nemi-character-locomotion do not describe the presentation layer; not updated.",
       "evidence": []
     },
     "mcp": {
@@ -139,8 +139,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-motionweave",
-      "aiverse-character-locomotion"
+      "nemi-motionweave",
+      "nemi-character-locomotion"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -6,8 +6,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 static void require(bool value,const char* reason){if(!value)throw std::runtime_error(reason);}
 struct ShooterTag {};
 struct StrategyTag {};
@@ -54,7 +54,7 @@ uint64_t exercise(bool cow) {
     auto* host=module.get();
     Simulation sim(SimConfig{41,20,0,true},std::move(module));
     sim.setup(Json::object(),Json::object());
-    aiverse::runtime_test::traceAccess(sim);
+    nemi::runtime_test::traceAccess(sim);
     if(cow)sim.world().enableCowSnapshots(true);
     SimSnapshot initial;sim.saveState(initial);
     auto run=[&]() {
@@ -77,7 +77,7 @@ uint64_t exercise(bool cow) {
         require(input!=nullptr,"input component missing");
         input->value.grounded=false; // collision owner reported airborne
         sim.step();sim.step();
-        aiverse::runtime_test::checkAccess(sim, {"shared-character-motion"});
+        nemi::runtime_test::checkAccess(sim, {"shared-character-motion"});
         const auto& world=sim.world();
         const auto* state=world.tryGetConst<lg::LocomotionStateComponent>(host->mover);
         const auto* output=world.tryGetConst<lg::LocomotionOutputComponent>(host->mover);

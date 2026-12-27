@@ -24,7 +24,7 @@
 #include "SpectraFxGpuBillboardRenderer.h"
 #include "SpectraFxGpuCompaction.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // Two adjacent RGBA32F texels per physical slot (tint, then size).
 // Callers start each publication with all-neutral texels. A stale
@@ -370,4 +370,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

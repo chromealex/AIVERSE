@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::world {
+namespace nemi::world {
 namespace {
 Real component(Vec3 v,int a) { return a==0?v.x:a==1?v.y:v.z; }
 }

@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 // GPU layout of an Instrument (std430, 112 bytes): partial amplitudes are computed here once (normalised to a sum
 // of 1, zero above the instrument's partial count), so both sides use the same bits.
@@ -101,4 +101,4 @@ inline float voiceSample(const PackedInstrument& p, uint32_t local, uint32_t gat
 }
 
 } // namespace math
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

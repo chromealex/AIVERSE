@@ -4,8 +4,8 @@
 #include <iostream>
 #include <set>
 
-using namespace aiverse::render;
-using namespace aiverse::terraweave;
+using namespace nemi::render;
+using namespace nemi::terraweave;
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 constexpr GeometryClipmapHeightStamp stamp{1,7};

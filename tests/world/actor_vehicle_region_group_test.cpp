@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-using namespace aiverse;
+using namespace nemi;
 namespace v=vehicles;
 namespace w=world;
 
@@ -23,7 +23,7 @@ int main() {
     auto& ecs=sim->world();
     const Entity driver=host.characterEntity(*sim,1);
     const Entity passenger=host.characterEntity(*sim,2);
-    AIVERSE_TEST_CHECK(ecs.alive(driver) && ecs.alive(passenger));
+    NEMI_TEST_CHECK(ecs.alive(driver) && ecs.alive(passenger));
     const Entity car=ecs.create();
     v::VehicleDrive drive;
     drive.driver=driver;
@@ -36,19 +36,19 @@ int main() {
 
     w::VehicleRegionGroup group;
     std::string error;
-    AIVERSE_TEST_CHECK(host.vehicleRegionGroup(*sim,car,group,&error));
-    AIVERSE_TEST_CHECK(group.members.size()==3);
-    AIVERSE_TEST_CHECK(group.vehicle==car);
-    AIVERSE_TEST_CHECK(group.members[0]==driver);
-    AIVERSE_TEST_CHECK(group.members[1]==passenger);
-    AIVERSE_TEST_CHECK(group.members[2]==car);
+    NEMI_TEST_CHECK(host.vehicleRegionGroup(*sim,car,group,&error));
+    NEMI_TEST_CHECK(group.members.size()==3);
+    NEMI_TEST_CHECK(group.vehicle==car);
+    NEMI_TEST_CHECK(group.members[0]==driver);
+    NEMI_TEST_CHECK(group.members[1]==passenger);
+    NEMI_TEST_CHECK(group.members[2]==car);
 
     // Real ActorHost characters currently own position in CharacterBody,
     // not Transform. The read-only group query works, but a W1 ledger
     // ownership transfer MUST refuse until the host maps those positions
     // and registers stable IDs for every actor.
     w::RegionEntityLedger ledger;
-    AIVERSE_TEST_CHECK(!w::VehicleRegionTransfer::transfer(
+    NEMI_TEST_CHECK(!w::VehicleRegionTransfer::transfer(
         ecs,ledger,car,
         [&host,&sim](int64_t slot){
             return slot>=1 && slot<=2?
@@ -56,9 +56,9 @@ int main() {
         },{0,0,0},{1,0,0},&error));
 
     ecs.get<v::VehicleDrive>(car).seats.occupants[20]=99;
-    AIVERSE_TEST_CHECK(!host.vehicleRegionGroup(*sim,car,group,&error));
-    AIVERSE_TEST_CHECK(group.members.size()==3);
-    AIVERSE_TEST_CHECK(!error.empty());
+    NEMI_TEST_CHECK(!host.vehicleRegionGroup(*sim,car,group,&error));
+    NEMI_TEST_CHECK(group.members.size()==3);
+    NEMI_TEST_CHECK(!error.empty());
 
     std::cout<<"PASS ActorHost real seat slot resolution and fail-closed W1 transfer\n";
 }

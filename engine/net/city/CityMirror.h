@@ -6,7 +6,7 @@
 #include <deque>
 #include "CityNet.h"
 
-namespace aiverse::net::city {
+namespace nemi::net::city {
 class Mirror {
 public:
     // `local` must be set up from city::prepare()d rules and map with the same seats as the server.

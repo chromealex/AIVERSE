@@ -1,6 +1,6 @@
 #pragma once
 #include "FixedLinear.h"
-namespace aiverse {
+namespace nemi {
 template<size_t R,size_t C> struct FixedQR {
     std::array<Real,R*C> q{};
     FixedMatrix<C> r;

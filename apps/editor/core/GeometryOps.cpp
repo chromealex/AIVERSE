@@ -1,6 +1,6 @@
 #include "GeometryOps.h"
 #include "Workspace.h"
-#ifdef AIVERSE_STRATA_EDITOR_ENABLED
+#ifdef NEMI_STRATA_EDITOR_ENABLED
 #include "engine/render/StrataModelAdapter.h"
 #include "engine/render/StrataCooked.h"
 #include "engine/render/StrataDiskPages.h"
@@ -12,7 +12,7 @@
 #include <sstream>
 #include <map>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs=std::filesystem;
 fs::path projectPath(const Workspace& ws,const std::string& relative){
@@ -27,7 +27,7 @@ render::FileReader reader(const Workspace& ws){return [&ws](const std::string& f
 // may write archives. The game reads them through the project FileReader.
 using SceneModels=std::map<std::string,std::unique_ptr<render::Model>>;
 static void cookScene(Workspace& ws, Json& scene, SceneModels* validated=nullptr) {
-#ifdef AIVERSE_STRATA_EDITOR_ENABLED
+#ifdef NEMI_STRATA_EDITOR_ENABLED
     if (scene["hlod"].getBool("enabled") || !scene["strata"].getBool("enabled",true)) return;
     Json settings=scene.has("strata") ? scene["strata"] : Json::object();
     const auto dir=settings.getStr("cooked","strata-cooked");
@@ -115,8 +115,8 @@ void registerSurfaceProxyOps(Workspace& ws);
 void registerGeometryOps(Workspace& ws){
     registerSurfaceProxyOps(ws);
     ws.registerOp({"strata_capabilities","Report compiled STRATA authoring support, analysis limits and verification boundaries; not live GPU status.",Json::parse(R"({"type":"object","properties":{},"additionalProperties":false})"),[](const Json&){
-        auto r=Json::parse(R"({"ok":true,"analysis":"CPU import staging only","maxVertices":250000,"maxIndices":750000,"maxReadBytes":67108864,"changesRenderer":false,"gpuVerified":false,"documentation":"docs/strata.md","skill":"skills/visuals/aiverse-strata/SKILL.md"})");
-#ifdef AIVERSE_STRATA_EDITOR_ENABLED
+        auto r=Json::parse(R"({"ok":true,"analysis":"CPU import staging only","maxVertices":250000,"maxIndices":750000,"maxReadBytes":67108864,"changesRenderer":false,"gpuVerified":false,"documentation":"docs/strata.md","skill":"skills/visuals/nemi-strata/SKILL.md"})");
+#ifdef NEMI_STRATA_EDITOR_ENABLED
         r.set("builderAvailable",Json::fromBool(true));
         r.set("cookOnSave",Json::fromBool(true));
         r.set("meshletTables",Json::fromBool(true));
@@ -128,9 +128,9 @@ void registerGeometryOps(Workspace& ws){
         return r;
     }});
     ws.registerOp({"strata_model_analyze","Build bounded CPU STRATA staging from a project-relative model; report eligibility, seam certificates and auxiliary index bytes. Read-only; no GPU parity or performance claim.",Json::parse(R"({"type":"object","properties":{"model":{"type":"string","minLength":1}},"required":["model"],"additionalProperties":false})"),[&ws](const Json& p){
-#ifndef AIVERSE_STRATA_EDITOR_ENABLED
+#ifndef NEMI_STRATA_EDITOR_ENABLED
         (void)ws;(void)p;
-        throw std::runtime_error("STRATA builder unavailable; rebuild with AIVERSE_BUILD_STRATA=ON");
+        throw std::runtime_error("STRATA builder unavailable; rebuild with NEMI_BUILD_STRATA=ON");
         return Json::object();
 #else
         const auto name=p.getStr("model");
@@ -234,7 +234,7 @@ void registerGeometryOps(Workspace& ws){
             const Json scene=Json::parseFile(file.string());
             const auto& settings=scene["strata"];
             const auto& stream=settings["streaming"];
-#ifdef AIVERSE_STRATA_EDITOR_ENABLED
+#ifdef NEMI_STRATA_EDITOR_ENABLED
             result.set("canStreamVertices",Json::fromBool(!scene["hlod"].getBool("enabled") &&
                 settings.getBool("enabled",true)));
 #endif
@@ -261,7 +261,7 @@ void registerGeometryOps(Workspace& ws){
         Json scene=Json::parseFile(file.string());
         std::string change;
         if(p.has("vertexBudgetMB")){
-#ifndef AIVERSE_STRATA_EDITOR_ENABLED
+#ifndef NEMI_STRATA_EDITOR_ENABLED
             throw std::runtime_error("STRATA editor support is unavailable");
 #else
             const auto& budget=p["vertexBudgetMB"];

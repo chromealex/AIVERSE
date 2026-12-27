@@ -4,11 +4,11 @@
 // ray against the bind pose (node, triangle, point, face normal); gizmoEdit turns a 2D drag in that view into a node
 // translation, rotation or scale written back into the document. All of it is interactive control code (one ray, one
 // node per call), so it has no GPU twin.
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
 #include <limits>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 using render::float3;
 using render::mat4;
 using render::quat;
@@ -191,4 +191,4 @@ Json pickJson(const Model &model, const PickHit &hit) {
     r.set("select", select);
     return r;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

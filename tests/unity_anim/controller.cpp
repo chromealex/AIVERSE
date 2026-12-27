@@ -6,9 +6,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
-using namespace aiverse;
-using namespace aiverse::render;
-namespace aiverse::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
+using namespace nemi;
+using namespace nemi::render;
+namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 static int checks = 0;
 static void check(bool ok, const char* message) { ++checks; if (!ok) { std::fprintf(stderr, "FAIL: %s\n", message); std::exit(1); } }
 static bool near(float a, float b, float eps = .003f) { return std::abs(a - b) < eps; }

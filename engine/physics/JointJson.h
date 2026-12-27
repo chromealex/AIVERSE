@@ -9,7 +9,7 @@
 #include <functional>
 #include <string>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 // A scene joint (scene "joints" order): kind, body indices and the local frames it was made with.
 struct JointInfo {
     std::string kind;

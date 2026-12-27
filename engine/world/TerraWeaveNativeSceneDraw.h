@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/world/TerraWeaveMixedLumaScene.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 // Borrowed only for WorldScene::draw. All references belong to the same committed
 // host frame. The underlying renderer pins GPU resources until its submission fence.
 struct NativeTerrainSceneFrame {
@@ -29,7 +29,7 @@ struct NativeTerrainSceneFrame {
 };
 }
 
-namespace aiverse::world {
+namespace nemi::world {
 inline terraweave::TerraWeaveMixedLumaSceneResult WorldScene::draw(
         render::Renderer3D& renderer,Cell origin,int size,const terraweave::NativeTerrainSceneFrame& frame) {
     auto scope=frame.scope;

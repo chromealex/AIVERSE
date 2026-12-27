@@ -5,7 +5,7 @@
 #pragma once
 #include "engine/render/TerraWeaveGrassRender.h"
 
-namespace aiverse::terraweave::legacyref {
+namespace nemi::terraweave::legacyref {
 // Pure CPU model generation; bounded indexed opaque ribbons per
 // sampled blade. No per-patch alpha textures or unique shader variants.
 // The sparse, stable stratified sample reacts to coverage/light/age without
@@ -186,4 +186,4 @@ inline std::unique_ptr<render::Model> legacyGrassPatchLodModel(
     model->finalize();return model;
 }
 
-} // namespace aiverse::terraweave::legacyref
+} // namespace nemi::terraweave::legacyref

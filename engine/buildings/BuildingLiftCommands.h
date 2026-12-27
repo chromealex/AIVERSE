@@ -11,7 +11,7 @@
 #include <map>
 #include <string>
 
-namespace aiverse::building {
+namespace nemi::building {
 enum class BuildingLiftCommandKind : uint8_t {
     Call, Board, SelectFloor, Exit
 };
@@ -121,4 +121,4 @@ private:
     AtLanding atLanding_;
     std::map<uint64_t,uint64_t> acceptedSequence_;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

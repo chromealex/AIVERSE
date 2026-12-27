@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Immutable CPU alpha retained from the actual successful texture upload.
 // Shared with Image leases; independent of decoded RGBA / native mip storage.
 // A single byte represents a constant base image, otherwise one byte/texel.

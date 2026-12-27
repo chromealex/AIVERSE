@@ -2,7 +2,7 @@
 #include "engine/mechanics/AiSocialPolicy.h"
 #include "engine/mechanics/Diplomacy.h"
 
-namespace aiverse::lib {
+namespace nemi::lib {
 
 // Bilateral symmetric treaty proposals only. No goods, recurring payments,
 // vassalage, declaration of war, forced acceptance or separate diplomacy state.
@@ -115,4 +115,4 @@ std::optional<mechanics::DiploCommand> prepareAiTreatyCommand(
     return cmd;
 }
 
-} // namespace aiverse::lib
+} // namespace nemi::lib

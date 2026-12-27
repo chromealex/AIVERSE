@@ -3,7 +3,7 @@
 // Fixed work, first sampled crossing, no guarantee for sub-sample features.
 #pragma once
 #include "SpectraSceneCollision.h"
-namespace aiverse::fx {
+namespace nemi::fx {
 struct TerrainCollisionSample {
     float clearance=0;
     render::float3 up{0,1,0};

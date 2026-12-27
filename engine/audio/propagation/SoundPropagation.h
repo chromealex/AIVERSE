@@ -7,8 +7,8 @@
 #include "SoundSpace.h"
 #include <string>
 
-namespace aiverse { class Json; }
-namespace aiverse::audio {
+namespace nemi { class Json; }
+namespace nemi::audio {
 class AudioEngine;
 
 struct SoundSpaceConfig {
@@ -46,4 +46,4 @@ private:
 SoundSpaceConfig soundSpaceConfig(const Json& j, const std::string& path);
 void paintSoundSpace(SoundSpace& space, const Json& j, const std::string& path);
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

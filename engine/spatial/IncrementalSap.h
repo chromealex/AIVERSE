@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Persistent (incremental) sweep and prune (SPATIUM stage 44), the classic
 // endpoint-list variant: every axis keeps a sorted list of min/max endpoints
@@ -209,4 +209,4 @@ private:
     Stats stats_{},last_{};
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

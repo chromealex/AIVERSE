@@ -55,7 +55,7 @@ DLL/dylib и hot reload не используются. Механизм не з�
 Состояние должно независимо копироваться и принимать номер места и seed. Обработчики получают
 `(Simulation&, State&)` и `(Archive&, State&, uint8_t)`. Функция load при проверке правил
 получает нулевой указатель на World, при запуске матча получает мир. Читайте настройки из мира
-при каждом решении. См. [тест контроллера](../../tests/libraries/bots/aiverse_tests.cpp).
+при каждом решении. См. [тест контроллера](../../tests/libraries/bots/nemi_tests.cpp).
 
 Если старая версия модуля хранила только неизменяемые настройки, используйте
 [`configured<Logic>()`](../../examples/genres/rts/idle/native/GameRules.cpp). Для хэша и сохранения
@@ -79,19 +79,19 @@ DLL/dylib и hot reload не используются. Механизм не з�
 3. Соберите движок для проекта:
 
 ```sh
-cmake -S /path/to/AIVERSE -B build/my-game -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_CONTENT_DIR=/path/to/project
-cmake --build build/my-game --target aiverse_client aiverse_headless
-build/my-game/aiverse_headless --project /path/to/project --seed 3
+cmake -S /path/to/Nemi -B build/my-game -DCMAKE_BUILD_TYPE=Release \
+  -DNEMI_CONTENT_DIR=/path/to/project
+cmake --build build/my-game --target nemi_client nemi_headless
+build/my-game/nemi_headless --project /path/to/project --seed 3
 ```
 
-`aiversebuild --target <target> --project /path/to/project` тоже подхватывает `native/`.
+`nemibuild --target <target> --project /path/to/project` тоже подхватывает `native/`.
 При экспорте исходников C++ переносится вместе с проектом, даже если данные
 упакованы в `.rpak`: исходники находятся в `native/` рядом с корневым CMakeLists.
 C++ не включается в ресурс-пак.
 Для разработки нескольких игр можно собрать общий набор модулей через
-`-DAIVERSE_NATIVE_DIR=/path/to/modules`. Пустое значение возвращает выбор `native/`
-из `AIVERSE_CONTENT_DIR`. В редакторе нужно открывать именно пересобранную версию; обычный редактор
+`-DNEMI_NATIVE_DIR=/path/to/modules`. Пустое значение возвращает выбор `native/`
+из `NEMI_CONTENT_DIR`. В редакторе нужно открывать именно пересобранную версию; обычный редактор
 предлагает собрать её сам (см. «Редактор с модулями проекта»).
 
 ## Редактор с модулями проекта
@@ -101,16 +101,16 @@ C++ не включается в ресурс-пак.
 запускает фоновую сборку. Вывод виден в окне Build; **Show log file** показывает текущий журнал в
 `logs/native-editor-*.log` движка.
 
-Сборка конфигурирует движок с `-DAIVERSE_CONTENT_DIR=<project>` в `<project>/Builds/.temp/editor-<платформа>` и
-собирает Release-цели `aiverse_studio`, `aiverse_headless` и `aiverse_client`; каждая получает нативные модули
-проекта. `AIVERSE_NATIVE_BUILD_JOBS` задаёт число потоков. На Linux редактор проекта лежит в
-`apps/studio-native/AiverseStudio` внутри папки сборки.
+Сборка конфигурирует движок с `-DNEMI_CONTENT_DIR=<project>` в `<project>/Builds/.temp/editor-<платформа>` и
+собирает Release-цели `nemi_studio`, `nemi_headless` и `nemi_client`; каждая получает нативные модули
+проекта. `NEMI_NATIVE_BUILD_JOBS` задаёт число потоков. На Linux редактор проекта лежит в
+`apps/studio-native/NemiStudio` внутри папки сборки.
 
 Когда сборка готова, сохраните изменения проекта и выберите **Open project Studio**: тот же проект откроется в
 новом окне. Подсказка кнопки содержит путь к исполняемому файлу или бандлу. Вручную на macOS:
-`open -n "<путь к AiverseStudioHTML5.app>" --args --project "<папка проекта>"`, на Windows:
-`"<путь к AiverseStudio.exe>" --project "<папка проекта>"`. Бандл проекта на Mac имеет идентификатор
-`com.aiverse.studio.html5.project`.
+`open -n "<путь к NemiStudioHTML5.app>" --args --project "<папка проекта>"`, на Windows:
+`"<путь к NemiStudio.exe>" --project "<папка проекта>"`. Бандл проекта на Mac имеет идентификатор
+`software.nemi.studio.html5.project`.
 
 Через MCP `native_status` показывает требуемые, собранные и недостающие модули и пути сборки проекта.
 `native_build` запускает сборку, ход читается через `build_status`. В отдельном процессе MCP
@@ -121,7 +121,7 @@ C++ не включается в ресурс-пак.
 `native/CMakeLists.txt`:
 
 ```cmake
-aiverse_native_module(ID income VERSION 1 ENTRY createIncomeModule SOURCES Income.cpp)
+nemi_native_module(ID income VERSION 1 ENTRY createIncomeModule SOURCES Income.cpp)
 ```
 
 ID — уникальный идентификатор из строчных латинских букв, цифр и `_`, начиная
@@ -129,11 +129,11 @@ ID — уникальный идентификатор из строчных л�
 или схемы состояния. ENTRY — уникальная фабрика в глобальном namespace:
 
 ```cpp
-std::unique_ptr<aiverse::game::NativeModule> createIncomeModule();
+std::unique_ptr<nemi::game::NativeModule> createIncomeModule();
 ```
 
 В одном CMakeLists можно зарегистрировать несколько модулей; SOURCES принимает
-несколько файлов. Создаётся object target `aiverse_native_<id>`: к нему можно добавить
+несколько файлов. Создаётся object target `nemi_native_<id>`: к нему можно добавить
 include directories и compile definitions. Реестр генерируется с прямыми ссылками
 на фабрики: оптимизация линковщика не удалит регистрацию. Настройки и исходники
 должны быть самодостаточными внутри `native/`, чтобы экспорт работал на другой машине.
@@ -259,8 +259,8 @@ MyGame/
 ```
 
 ```cmake
-aiverse_native_module(ID quests VERSION 1 ENTRY createQuests SOURCES Quests.cpp)
-aiverse_native_module(ID factions VERSION 1 ENTRY createFactions SOURCES Factions.cpp)
+nemi_native_module(ID quests VERSION 1 ENTRY createQuests SOURCES Quests.cpp)
+nemi_native_module(ID factions VERSION 1 ENTRY createFactions SOURCES Factions.cpp)
 ```
 
 В `rules.json` именно этой игры:
@@ -276,10 +276,10 @@ aiverse_native_module(ID factions VERSION 1 ENTRY createFactions SOURCES Faction
 определяет сам модуль; пример не требует универсальной схемы заданий или фракций.
 Другие проекты эти исходники не компилируют и модули не запускают. В разных
 проектах можно использовать одинаковые ID: они принадлежат отдельным сборкам.
-`aiversebuild --project ...` сбрасывает сохранённый `AIVERSE_NATIVE_DIR` и выбирает
+`nemibuild --project ...` сбрасывает сохранённый `NEMI_NATIVE_DIR` и выбирает
 `native/` текущей игры. Общую библиотеку можно явно подключить через
 `add_subdirectory` из CMakeLists проекта. Для ручной CMake-сборки при смене проекта
-также сбросьте прежний override через `-DAIVERSE_NATIVE_DIR=` либо используйте отдельную
+также сбросьте прежний override через `-DNEMI_NATIVE_DIR=` либо используйте отдельную
 папку сборки. Готовый исполняемый файл не может подгрузить C++ другой игры без
 пересборки; это относится и к редактору.
 
@@ -288,21 +288,21 @@ aiverse_native_module(ID factions VERSION 1 ENTRY createFactions SOURCES Faction
 C++20 пакеты доступны внешним играм через публичный target:
 
 ```cmake
-aiverse_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
-target_link_libraries(aiverse_native_my_game PRIVATE AIVERSE::libraries)
+nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
+target_link_libraries(nemi_native_my_game PRIVATE NEMI::libraries)
 ```
 
-Используйте `#include "engine/core/Graphs.h"` (и другие headers из `libraries/include/aiverselib`).
+Используйте `#include "engine/core/Graphs.h"` (и другие headers из `libraries/include/nemilib`).
 Не копируйте алгоритмы и не правьте engine CMake ради конкретной игры: target уже
-объявлен до загрузки native проекта. `aiversebuild` переносит библиотеки в source exports.
+объявлен до загрузки native проекта. `nemibuild` переносит библиотеки в source exports.
 Полный пример: `examples/native/libraries`; API и ограничения: `docs/libraries.md`.
 Контейнеры библиотеки не входят в сохранение автоматически: persistent state хранится
 в NativeState, а временные структуры восстанавливаются локально.
 
 ## Мета-библиотека из native-кода
 
-Для магазина, офферов, наград, заданий, рейтингов и чатов используйте `aiverse::meta`.
-После `aiverse_native_module(...)` вызовите `aiverse_native_use_meta(aiverse_native_<id> CLIENT)` для клиентских запросов
+Для магазина, офферов, наград, заданий, рейтингов и чатов используйте `nemi::meta`.
+После `nemi_native_module(...)` вызовите `nemi_native_use_meta(nemi_native_<id> CLIENT)` для клиентских запросов
 или передайте выбранный серверный kit-target вместо CLIENT:
 helper связывает object target и итоговую библиотеку, поэтому зависимости не теряются.
 Мета-сервисы живут вне simulation tick; доступность из native-кода не разрешает ввод
@@ -310,7 +310,7 @@ helper связывает object target и итоговую библиотеку
 `examples/meta/`. Нужные определения можно генерировать без изменения движка.
 
 Модули `NativeModule` — детерминированные механики, а не сетевой/UI lifecycle.
-Для мета-клиента в AiverseGame используйте проектный `plugins::NativePlugin`
+Для мета-клиента в NemiGame используйте проектный `plugins::NativePlugin`
 (`engine/platform/Plugins.h`, `docs/plugins.md`) или существующий UI-host проекта;
 Client::pump вызывается вне sim. Подключение CMake само по себе не устанавливает UI.
 Вызов helper без стороны сохраняет старое поведение и подключает все мета-политики.
@@ -321,8 +321,8 @@ Client::pump вызывается вне sim. Подключение CMake са�
 матча. Полученные ссылки нужно запросить заново после структурных изменений, отката или загрузки.
 
 ```cpp
-bool activeSeat(const aiverse::World& world, int64_t slot) {
-    const auto* info = aiverse::game::playerInfoAt(world, slot);
+bool activeSeat(const nemi::World& world, int64_t slot) {
+    const auto* info = nemi::game::playerInfoAt(world, slot);
     return info && info->alive;
 }
 ```

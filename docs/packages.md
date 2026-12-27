@@ -10,33 +10,33 @@ downloads only what it uses.
 | Catalog: packages by category (`materials/`, `textures/`, `templates/`, `models/`, `audio/`, `vfx/`, `ui/`, `scripts/`, `plugins/`, `tools/`) | AIVERSE-PACKAGES, `<category>/<id>/aiverse.package.json` |
 | Archives `<id>-<version>.zip` | GitHub releases `<id>@<version>` of AIVERSE-PACKAGES |
 | Index | `index.json` on its `main`: `{id, category, path}` per package; the package folder has `aiverse.package.json` and `versions.json` (written by the `publish` workflow) |
-| Client | `tools/pkg/aiverse_pkg.py` (stdlib Python; `--json` on every command) |
-| Cache on this machine | `~/.aiverse/packages/<id>/<version>/` (`AIVERSE_PACKAGES_HOME`), downloads verified by SHA-256 |
+| Client | `tools/pkg/nemi_pkg.py` (stdlib Python; `--json` on every command) |
+| Cache on this machine | `~/.nemi/packages/<id>/<version>/` (`NEMI_PACKAGES_HOME`), downloads verified by SHA-256 |
 | Website | page **Catalog** (`catalog.html`): previews, description, minimum engine version, download |
 
 ## Using packages
 
 ```sh
-python3 tools/pkg/aiverse_pkg.py search terrain              # also --category materials, --kind content
-python3 tools/pkg/aiverse_pkg.py info terrain-pbr
-python3 tools/pkg/aiverse_pkg.py add terrain-pbr --project ~/Games/MyGame
-python3 tools/pkg/aiverse_pkg.py status --project ~/Games/MyGame
-python3 tools/pkg/aiverse_pkg.py install --project ~/Games/MyGame   # fresh clone: restore from aiverse.lock
-python3 tools/pkg/aiverse_pkg.py verify --project ~/Games/MyGame    # exit 1 when installed files changed
-python3 tools/pkg/aiverse_pkg.py remove terrain-pbr --project ~/Games/MyGame
-python3 tools/pkg/aiverse_pkg.py fetch terrain-pbr-sources   # authoring sources: prints the cached folder
-python3 tools/pkg/aiverse_pkg.py create <template-id> ~/Games/New    # new project from a template package
+python3 tools/pkg/nemi_pkg.py search terrain              # also --category materials, --kind content
+python3 tools/pkg/nemi_pkg.py info terrain-pbr
+python3 tools/pkg/nemi_pkg.py add terrain-pbr --project ~/Games/MyGame
+python3 tools/pkg/nemi_pkg.py status --project ~/Games/MyGame
+python3 tools/pkg/nemi_pkg.py install --project ~/Games/MyGame   # fresh clone: restore from aiverse.lock
+python3 tools/pkg/nemi_pkg.py verify --project ~/Games/MyGame    # exit 1 when installed files changed
+python3 tools/pkg/nemi_pkg.py remove terrain-pbr --project ~/Games/MyGame
+python3 tools/pkg/nemi_pkg.py fetch terrain-pbr-sources   # authoring sources: prints the cached folder
+python3 tools/pkg/nemi_pkg.py create <template-id> ~/Games/New    # new project from a template package
 ```
 
 - **`content`** packages are copied into the project at `install.mount` (for `terrain-pbr`:
   `materials/terrain`); `install.mergeJson` merges their material library into the project's
   `materials.json`. Ids the project already uses with another value are never overwritten
   (`add` fails; `--force` overrides). The project ships the files like any of its own, so a build
-  needs no network and `aiversebuild` packs only what the project holds.
+  needs no network and `nemibuild` packs only what the project holds.
 - `game.json` → `"packages": {"terrain-pbr": "^1.0.0"}` lists the wanted ranges; `aiverse.lock` next
   to it pins the exact version, archive hash and every installed file's hash. Commit both.
 - **`source`** packages (bake inputs) and other tool data are never copied into projects: tools call
-  `aiverse_pkg.package_dir('<id>')` (Python) and get the cached folder, downloading it once.
+  `nemi_pkg.package_dir('<id>')` (Python) and get the cached folder, downloading it once.
 - **`template`** packages are whole project folders: `create` copies one and installs the packages
   its `game.json` lists. `templates` lists them: the official ones (made by the Nemi Engine authors, marked
   `official` in the catalog) by default, every template package with `--all`, filtered by words;
@@ -45,21 +45,21 @@ python3 tools/pkg/aiverse_pkg.py create <template-id> ~/Games/New    # new proje
   uses the textures of `terrain-pbr` / `vegetation-pbr` through a relative path instead of copies).
 - Version ranges: exact `1.2.3`, `^1.2` (same major), `~1.2.3` (same minor), `>=1.0.0`, `*`.
   Every package declares `minEngine`; `add` prints a note when this checkout is older.
-- Offline: `AIVERSE_PACKAGES_OFFLINE=1` uses only the cache and the last downloaded index.
+- Offline: `NEMI_PACKAGES_OFFLINE=1` uses only the cache and the last downloaded index.
 - C++ host tools and the editor find cached packages with `engine/pack/Packages.h`
-  (`aiverse::pack::cachedPackageDir("vegetation-pbr")`). A game never reads the cache.
+  (`nemi::pack::cachedPackageDir("vegetation-pbr")`). A game never reads the cache.
 - Editor: the Studio window **Catalog** (Look and Publish workspaces, or "Catalog" in Search or run)
   searches the catalog, shows a package and installs or removes it in one click; it warns when the
   project's packages have missing or changed files and restores them from `aiverse.lock`. Agents use the
   same through MCP: `package_search`, `package_info`, `package_status`, `package_add`, `package_remove`,
-  `package_install`, `package_skill` (they run `aiverse_pkg.py` on the open project).
+  `package_install`, `package_skill` (they run `nemi_pkg.py` on the open project).
 - **Asset packs** (categories `characters`, `scenes`): read-only libraries in `content/packs/<id>/` whose items
   are listed with `assets` and copied with `copy` before editing; see [asset-packs.md](asset-packs.md).
 
 ## Project templates come from the catalog
 
 The engine's sample games are official template packages (`templates/<id>` of AIVERSE-PACKAGES,
-`"official": true`, authors `["AIVERSE"]`), so a template can grow with its own textures, models and
+`"official": true`, authors `["Nemi"]`), so a template can grow with its own textures, models and
 code without growing the engine. The start screen of Nemi Engine Studio lists the official templates first
 (it opens from the package cache instantly and refreshes the list from the catalog in the background);
 **More templates from the catalog…** searches every template package, community ones included. A
@@ -70,17 +70,17 @@ folder you pick, then the packages its `game.json` lists are installed.
   templates); `create_project {template: "pkg:skirmish"}` creates a project from a package.
 - The engine repository has no `templates/` folder any more. Tests, CI, the default client content and
   the game wizard read the official templates from one installed folder, named by engine id
-  (`skirmish/`, `mushrooms/`, ...): `AIVERSE_TEMPLATES_DIR`, default `~/.aiverse/packages/templates`.
+  (`skirmish/`, `mushrooms/`, ...): `NEMI_TEMPLATES_DIR`, default `~/.nemi/packages/templates`.
   `python3 tools/pkg/fetch_templates.py [--out DIR] [--only skirmish,...]` installs or updates them
   (a second run is offline) and prints the folder; CMake runs it at configure time when the folder is
-  missing (`-DAIVERSE_FETCH_TEMPLATES=OFF` to skip, target `aiverse_fetch_templates` to update).
+  missing (`-DNEMI_FETCH_TEMPLATES=OFF` to skip, target `nemi_fetch_templates` to update).
 - Changing a sample game: edit it in a checkout of AIVERSE-PACKAGES (generators in `tools/templates/`
   edit the installed copies), bump the package version and open a catalog pull request; determinism
   baselines in `tests/checksums/baseline.txt` follow the package versions.
 
 ## Web viewer
 
-`apps/catalogview` (CMake `-DAIVERSE_BUILD_CATALOGVIEW=ON`, target `aiverse_catalogview`) shows a
+`apps/catalogview` (CMake `-DNEMI_BUILD_CATALOGVIEW=ON`, target `nemi_catalogview`) shows a
 package's materials or its glTF / GLB models through Renderer3D with an orbit camera. A package opts in
 with a `viewer` block in its manifest; the catalog's `pages` workflow builds `view/<id>/<version>/`
 (view.json + the files exactly as published, textures at their own size) and the WebAssembly viewer
@@ -98,8 +98,8 @@ a **3D preview** button that opens `viewer/?src=../view/<id>/<version>&lang=ru|e
   builds; `tools/branding/logo/loader.py` keeps the copies in sync, CTest `branding_loader`).
 
 URL parameters: `src`, `item`, `shape=sphere|cube|cylinder|plane`, `lod=auto|strata|N`, `wire`,
-`clusters`, `lang`. Desktop check: `aiverse_catalogview --src <view folder> [--item N] [--shape S]
-[--lod auto|strata|N] [--wire] [--clusters] [--yaw deg] [--pitch deg]` (`AIVERSE_SCREENSHOT` works as
+`clusters`, `lang`. Desktop check: `nemi_catalogview --src <view folder> [--item N] [--shape S]
+[--lod auto|strata|N] [--wire] [--clusters] [--yaw deg] [--pitch deg]` (`NEMI_SCREENSHOT` works as
 in the client; every change prints a `catalogview-info: {...}` line, the same JSON the page receives).
 
 ## Packages that left the engine repository (2026-11-22)
@@ -123,14 +123,14 @@ A repository skill lists the packages it needs in its frontmatter:
 
 ```
 ---
-name: aiverse-terra-vegetation
+name: nemi-terra-vegetation
 description: ...
 packages: vegetation-pbr, terrain-pbr
 ---
 ```
 
 `python3 tools/skills/catalog.py search|plan` shows them (`contentPackages`, with ready install
-commands in `plan`), and `python3 tools/pkg/aiverse_pkg.py skill <skill-id> --project P` installs
+commands in `plan`), and `python3 tools/pkg/nemi_pkg.py skill <skill-id> --project P` installs
 them. Agents: before following such a skill in a project, install its packages; never copy package
 files into the engine repository.
 
@@ -177,7 +177,7 @@ a real engine frame or the asset itself as a preview, and a GitHub account.
    `python3 tools/catalog.py upload <id> --repo <you>/AIVERSE-PACKAGES` (zips `files/` into a release of your
    fork and writes `"archive"` into the manifest) and remove `files/` from the pull request. Textures
    another package already has are not copied: depend on that package and refer to its files with a
-   relative path from your mount (`../../../materials/terrain/textures/…`); `aiverse_pkg.py add` installs
+   relative path from your mount (`../../../materials/terrain/textures/…`); `nemi_pkg.py add` installs
    dependencies first.
 5. **Check:** `python3 tools/catalog.py check` must print 0 errors. To try it in a project, copy
    `files/` into the `install.mount` folder of a test project and open it in the editor.

@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridVirtualTexture.h"
 #include "LumaWeaveHybridVtFeedback.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridVtGpuRequest {uint32_t key[4];float priority[4];};
 static_assert(sizeof(HybridVtGpuRequest)==32);
 inline constexpr char hybridVtFeedbackBody[]=R"S(
@@ -32,14 +32,14 @@ layout(std140,binding=8) uniform Params{uvec4 counts;uint layers;};
 )S")+hybridTextureFootprintGLSL()+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+hybridVtFeedbackBody+"}";
 }
 inline std::string hybridVtFeedbackMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec4 uint4
 struct Query{float4 uvWidthSlope,distanceStretchGrazingExtent,mipBiasRange;uint4 validity;};
 struct Request{uint4 key;float4 priority;};
 struct Params{uint4 counts;uint4 extra;};
-)S"))+hybridTextureFootprintMetal()+AIVERSE_MSL_SOURCE(R"S(
+)S"))+hybridTextureFootprintMetal()+NEMI_MSL_SOURCE(R"S(
 kernel void vtFeedback(const device Query* queries [[buffer(0)]],const device float* weights [[buffer(1)]],device Request* requests [[buffer(2)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts;uint layers=p.extra.x;
 )S")+hybridVtFeedbackBody+"}";

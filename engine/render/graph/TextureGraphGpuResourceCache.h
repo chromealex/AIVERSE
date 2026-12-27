@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 template<class Handle>
 class RetiredBufferSet {
 public:
@@ -40,4 +40,4 @@ public:
 private:
     std::optional<Entry> entry_;
 };
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

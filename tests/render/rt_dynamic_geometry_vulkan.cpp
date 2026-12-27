@@ -29,8 +29,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 int g_errors = 0, g_checks = 0;
@@ -175,7 +175,7 @@ void writePpm(const std::string& path, const std::vector<uint8_t>& rgba, int w, 
     for (int i = 0; i < w * h; ++i) f.write(reinterpret_cast<const char*>(&rgba[size_t(i) * 4]), 3);
 }
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::string err;
     auto dev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);

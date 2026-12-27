@@ -7,7 +7,7 @@
 #include <set>
 #include <optional>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CavePlanetCrossingPhase:uint8_t { Approach,Clearance };
 enum class CavePlanetCapsuleSide:uint8_t { Original,Straddling,Destination };
 struct CavePlanetTravel {
@@ -337,4 +337,4 @@ inline bool changeCavePlanetTraversal(CavePlanetRuntimeFrame& runtime,World& wor
             goal.agent,goal.algorithm,goal.speedCmPerTick,goal.maxVisits);
     }catch(const std::exception&){return false;}
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

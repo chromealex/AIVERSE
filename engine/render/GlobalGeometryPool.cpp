@@ -10,7 +10,7 @@
 #include <set>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Pages intentionally have no GPU destructor. The last pooled Model OR
 // auxiliary index-span owner explicitly releases the buffer while the
@@ -59,7 +59,7 @@ constexpr size_t kMaximumPooledModelSize = 16 * 1024 * 1024;
 constexpr size_t kMaxRetiredPairsPerPage = 256;
 bool recyclingEnabled() {
     static const bool requested = [] {
-        const char* value = std::getenv("AIVERSE_GEOMETRY_POOL_RECYCLE");
+        const char* value = std::getenv("NEMI_GEOMETRY_POOL_RECYCLE");
         return value && std::strcmp(value, "1") == 0;
     }();
     return requested;
@@ -69,7 +69,7 @@ bool recyclingEnabled() {
 std::atomic<int> rigidLodPoolingOverride{-1};
 bool rigidLodPoolAllowed() {
     static const bool envEnabled = [] {
-        const char* value = std::getenv("AIVERSE_GEOMETRY_POOL_RIGID_LOD");
+        const char* value = std::getenv("NEMI_GEOMETRY_POOL_RIGID_LOD");
         return value && std::strcmp(value, "1") == 0;
     }();
     const int overrideValue = rigidLodPoolingOverride.load(std::memory_order_relaxed);
@@ -107,8 +107,8 @@ void reclaimCompletedTail(GeometryPoolPage& page, uint64_t completed) {
     }
 }
 bool disabled() {
-    if (const char* safe = std::getenv("AIVERSE_RENDER_SAFE"); safe && std::string(safe) == "1") return true;
-    const char* e = std::getenv("AIVERSE_GEOMETRY_POOL");
+    if (const char* safe = std::getenv("NEMI_RENDER_SAFE"); safe && std::string(safe) == "1") return true;
+    const char* e = std::getenv("NEMI_GEOMETRY_POOL");
     return !poolEnabled.load(std::memory_order_relaxed) ||
            (e && (std::string(e) == "off" || std::string(e) == "0"));
 }
@@ -305,7 +305,7 @@ bool uploadModelToGeometryPool(gfx::Device& dev, Model& m) {
         desc.type = gfx::BufferType::Storage; // usable as vertex + index on all RHI backends
         desc.usage = gfx::Usage::Dynamic;
         desc.size = capacity;
-        desc.label = "AIVERSE global rigid geometry page";
+        desc.label = "Nemi global rigid geometry page";
         const gfx::BufferHandle buffer = dev.createBuffer(desc);
         if (!buffer.valid()) return false;
         target = std::make_shared<GeometryPoolPage>();
@@ -580,4 +580,4 @@ void releaseModelGeometryPool(gfx::Device& dev, Model& m) {
     m.gpuBaseVertex = m.gpuFirstIndex = 0;
     m.gpuPoolVertexBytes = m.gpuPoolIndexBytes = 0;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

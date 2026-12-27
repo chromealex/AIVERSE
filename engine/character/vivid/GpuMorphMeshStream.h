@@ -9,7 +9,7 @@
 #include <span>
 #include <string>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 // Shader contract: 15 uint32 words per ModelVertex, input/output buffer slots
 // 0/2. Slot 1 is the GpuMorphVertex (3 float4 per vertex). Uniform slot 8.
@@ -63,4 +63,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

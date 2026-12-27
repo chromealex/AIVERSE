@@ -20,7 +20,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // Opt-in: an infinite body drawn by the spectral sea (NereidSeaScene.h) instead of the wave mesh. Presentation only.
 struct NereidSpectralWaves {
@@ -902,4 +902,4 @@ private:
     size_t asyncDiscarded_=0;
     std::optional<Vec3> observer_;
 };
-} // namespace aiverse::world
+} // namespace nemi::world

@@ -43,7 +43,7 @@
     "docs/vivid.md",
     "engine/character/vivid/AGENTS.md",
     "engine/character/vivid/CMakeLists.txt",
-    "skills/editor/aiverse-human-creator/SKILL.md",
+    "skills/editor/nemi-human-creator/SKILL.md",
     "tests/layers_subsystems_test.py",
     "tests/vivid/layers_facade_check.sh",
     "tools/layers/check_layers.py",
@@ -58,7 +58,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "VIVID files assigned to core/asset/runtime/authoring; aiverse_vivid_asset split out of aiverse_vivid_human; layer entry targets; studio.human* handling moved from StudioSession to StudioHumanCreator.cpp; web panels on invokeHuman.",
+      "note": "VIVID files assigned to core/asset/runtime/authoring; nemi_vivid_asset split out of nemi_vivid_human; layer entry targets; studio.human* handling moved from StudioSession to StudioHumanCreator.cpp; web panels on invokeHuman.",
       "evidence": [
         "tools/layers/subsystems.json",
         "engine/character/vivid/CMakeLists.txt",
@@ -76,7 +76,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "CMake AIVERSE::vivid_core / vivid_asset / vivid_runtime / vivid_authoring; StudioSession::dispatchHuman and StudioHumanCreatorState; existing VIVID C++ API unchanged.",
+      "note": "CMake NEMI::vivid_core / vivid_asset / vivid_runtime / vivid_authoring; StudioSession::dispatchHuman and StudioHumanCreatorState; existing VIVID C++ API unchanged.",
       "evidence": [
         "engine/character/vivid/CMakeLists.txt",
         "apps/studio-native/StudioHumanCreator.h"
@@ -86,12 +86,12 @@
       "status": "pass",
       "note": "Human Creator skill names the layers and the facade files.",
       "evidence": [
-        "skills/editor/aiverse-human-creator/SKILL.md"
+        "skills/editor/nemi-human-creator/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Built aiversemcp registry audit (Linux, 2b78272a): human_schema/list/get/create/edit/validate registered, tools/list == mcp_registry. Op code unchanged; the Creator workbench behind them is covered by vivid_human_creator.",
+      "note": "Built nemimcp registry audit (Linux, 2b78272a): human_schema/list/get/create/edit/validate registered, tools/list == mcp_registry. Op code unchanged; the Creator workbench behind them is covered by vivid_human_creator.",
       "evidence": [
         "docs/evidence/vivid-layers-facade-mcp.json",
         "apps/editor/core/HumanCreatorOps.h"
@@ -99,7 +99,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Linux: aiverse_studio builds, web typecheck/build and facade tests pass. Desktop Studio Human Creator session tests (StudioSessionTests, StudioHumanLookSessionTests) are macOS targets and run in the Mac quick gate; not run here.",
+      "note": "Linux: nemi_studio builds, web typecheck/build and facade tests pass. Desktop Studio Human Creator session tests (StudioSessionTests, StudioHumanLookSessionTests) are macOS targets and run in the Mac quick gate; not run here.",
       "evidence": [
         "apps/studio-native/StudioHumanCreator.cpp",
         "apps/studio-web/tests/humanCreatorFacade.test.mjs"
@@ -132,7 +132,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new dependency; CMake links unchanged for consumers (aiverse_vivid_human keeps its name and links aiverse_vivid_asset).",
+      "note": "No new dependency; CMake links unchanged for consumers (nemi_vivid_human keeps its name and links nemi_vivid_asset).",
       "evidence": [
         "engine/character/vivid/CMakeLists.txt"
       ]
@@ -181,7 +181,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-human-creator"
+      "nemi-human-creator"
     ],
     "mcp_tools": [
       "human_schema",

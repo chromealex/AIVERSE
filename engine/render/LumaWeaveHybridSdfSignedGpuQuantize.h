@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfReduction.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // One workgroup per brick. Each lane owns complete packed words.
 // Metadata: scale, conservative error, invalid count, sample count.
 inline constexpr char sdfSignedGpuQuantizeBody[]=R"S(
@@ -58,7 +58,7 @@ void main(){uint lane=gl_LocalInvocationID.x,count=counts.x;float extraError=set
 )S")+sdfSignedGpuQuantizeBody+"}";
 }
 inline std::string sdfSignedGpuQuantizeMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define SYNC threadgroup_barrier(mem_flags::mem_threadgroup)

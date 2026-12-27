@@ -8,7 +8,7 @@
 #include "engine/core/SceneRows.h"
 #include <map>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 using namespace render;
 using namespace physics;
@@ -291,4 +291,4 @@ bool installDeformationMeshes(Simulation& sim,const render::FileReader& read,
         .readResource<RulesConfig>().writeResource<DeformationMeshes>(),[](Simulation& s){syncMeshes(s,true);});
     return true;
 }
-} // namespace aiverse::game
+} // namespace nemi::game

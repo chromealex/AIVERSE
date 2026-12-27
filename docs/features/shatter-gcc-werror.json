@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "The test is the build: aiverse_shatter_building_demo, aiverse_compute_gpu_vulkan and aiverse_compute_gpu_gles failed to compile with gcc -Werror on main. Linux CI with the fix: pending.",
+      "note": "The test is the build: nemi_shatter_building_demo, nemi_compute_gpu_vulkan and nemi_compute_gpu_gles failed to compile with gcc -Werror on main. Linux CI with the fix: pending.",
       "evidence": [
         "docs/agent-handoffs/shatter-gcc-werror-initial.md"
       ]

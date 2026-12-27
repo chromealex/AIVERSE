@@ -13,7 +13,7 @@
 #include "../gfx/Gfx.h"
 #include "Math3D.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct Lighting;
 class BakedLighting {
@@ -46,4 +46,4 @@ private:
     int probeWidth_ = 0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

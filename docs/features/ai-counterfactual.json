@@ -3,18 +3,18 @@
   "id": "ai-counterfactual",
   "owner": "shared behavior / retrospective advisory analysis",
   "changed_paths": [
-    "libraries/include/aiverselib/BehaviorCounterfactual.h",
-    "libraries/include/aiverselib/BehaviorCounterfactualEcs.h",
-    "libraries/include/aiverselib/BehaviorPredictionEcs.h",
-    "libraries/include/aiverselib/BehaviorAdmission.h",
-    "libraries/include/aiverselib/BehaviorBudgetEcs.h",
-    "libraries/include/aiverselib/BehaviorData.h",
-    "libraries/include/aiverselib/BehaviorDiagnostics.h",
+    "libraries/include/nemilib/BehaviorCounterfactual.h",
+    "libraries/include/nemilib/BehaviorCounterfactualEcs.h",
+    "libraries/include/nemilib/BehaviorPredictionEcs.h",
+    "libraries/include/nemilib/BehaviorAdmission.h",
+    "libraries/include/nemilib/BehaviorBudgetEcs.h",
+    "libraries/include/nemilib/BehaviorData.h",
+    "libraries/include/nemilib/BehaviorDiagnostics.h",
     "docs/schemas/ai-authoring.schema.json",
     "apps/studio-web/src/graphs/aiRuntimeSettings.ts",
     "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
     "libraries/catalog.json",
-    "skills/ai/aiverse-behavior/SKILL.md",
+    "skills/ai/nemi-behavior/SKILL.md",
     "tools/skills/policy_aliases.json",
     "skills/catalog.json",
     "docs/genre-mechanics-roadmap.md",
@@ -125,7 +125,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-behavior"
+      "nemi-behavior"
     ],
     "mcp_tools": [
       "ai_graph_validate",

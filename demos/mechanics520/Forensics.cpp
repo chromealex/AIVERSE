@@ -1,11 +1,11 @@
 #include "Lab.h"
-#include "aiverselib/world/SocietyForensics.h"
+#include "nemilib/world/SocietyForensics.h"
 #include <cmath>
 
 namespace lab {
 namespace testimony {
 using namespace society;
-namespace m=aiverse::lib::mechanics;
+namespace m=nemi::lib::mechanics;
 struct Case {
     Entity clue{},suspect{},viewer{};
     Entity channels[2][3]{};

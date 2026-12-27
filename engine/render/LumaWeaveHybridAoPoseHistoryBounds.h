@@ -1,5 +1,5 @@
-#ifndef AIVERSE_ENGINE_RENDER_LUMAWEAVE_HYBRID_AO_POSE_HISTORY_BOUNDS_H_INCLUDED
-#define AIVERSE_ENGINE_RENDER_LUMAWEAVE_HYBRID_AO_POSE_HISTORY_BOUNDS_H_INCLUDED
+#ifndef NEMI_ENGINE_RENDER_LUMAWEAVE_HYBRID_AO_POSE_HISTORY_BOUNDS_H_INCLUDED
+#define NEMI_ENGINE_RENDER_LUMAWEAVE_HYBRID_AO_POSE_HISTORY_BOUNDS_H_INCLUDED
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "HybridAoReactiveHistory.h"
@@ -9,7 +9,7 @@
 #include <array>
 #include <string>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Borrowed exact current TLAS. Never store this packet in a history slot:
 // the node arena may be refit/recycled after the current view fence.
 struct HybridAoPoseHistoryInput {
@@ -110,12 +110,12 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S"+hybridAoPoseHistoryBody+"}";
 }
 inline std::string hybridAoPoseHistoryMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4
 #define uvec4 uint4
-)S"))+hybridAoPoseHistoryTypes+AIVERSE_MSL_SOURCE(R"S(
+)S"))+hybridAoPoseHistoryTypes+NEMI_MSL_SOURCE(R"S(
 struct Params{uint4 counts;float4 originHalo;uint4 leaves[32];};
 #define LEAF(j) u.leaves[(j)/4u][(j)%4u]
 kernel void cs_main(const device Node* nodes [[buffer(0)]],device History* history [[buffer(1)]],

@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveClientVisualHost {
 public:
     explicit CaveClientVisualHost(StreamSettings stream={})
@@ -430,4 +430,4 @@ private:
     int64_t aoSpanCm_=0;
     ChunkKey3 aoCenter_{};
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -1,4 +1,4 @@
-// AIVERSE game-independent GPU texture residency facade.
+// Nemi game-independent GPU texture residency facade.
 // Combines owned, frame-budgeted staging with per-mip/face residency and
 // generation-safe upload completions. GPU transfers are render-thread
 // operations; this is NOT an independent I/O worker or sparse virtual texture.
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 // Only complete, contiguous coarse-to-fine mip ranges are sampleable.
 // The producer supplies packed texels for an entire single mip/layer
@@ -271,4 +271,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

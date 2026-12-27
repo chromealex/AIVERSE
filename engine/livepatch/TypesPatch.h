@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 inline constexpr std::size_t MaxTypesPayload = 256u * 1024u;
 inline constexpr std::size_t MaxNewTypes = 16;
@@ -108,4 +108,4 @@ private:
     std::string lastError_;
 };
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

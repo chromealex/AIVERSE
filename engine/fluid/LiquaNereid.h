@@ -10,7 +10,7 @@
 #include "engine/world/nereid/NereidWater.h"
 #include <type_traits>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 struct LiquaNereidLink {
     Entity volume = kNullEntity;
@@ -70,4 +70,4 @@ inline void installNereidHandover(Simulation& sim) {
         .read<LiquaZone, lib::nereid::WaterBodyComponent>().write<LiquaVolume, LiquaNereidLink>(), [](Simulation& s) { handOverToNereid(s.world()); });
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

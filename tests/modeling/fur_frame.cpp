@@ -13,10 +13,10 @@
 #include <algorithm>
 
 namespace {
-using namespace aiverse::render;
+using namespace nemi::render;
 
-bool buildBlockers(const Model& m, bool surfaceOnly, aiverse::spatial::TriangleBvh& bvh) {
-    std::vector<aiverse::spatial::TriangleBvhTri> faces;
+bool buildBlockers(const Model& m, bool surfaceOnly, nemi::spatial::TriangleBvh& bvh) {
+    std::vector<nemi::spatial::TriangleBvhTri> faces;
     for (int id : m.order) {
         const int meshId = m.nodes.at(id).mesh;
         if (meshId < 0) continue;
@@ -61,13 +61,13 @@ struct StudioLight {
         }
     }
 
-    float floorLight(const aiverse::spatial::TriangleBvh& bvh, float3 p) const {
+    float floorLight(const nemi::spatial::TriangleBvh& bvh, float3 p) const {
         unsigned hits=0;
         for (const auto ray : key) hits+=bvh.occluded(p,ray,8.f,.00018f);
         float contact=0;
         constexpr float reach=.19f;
         for (const auto ray : fill) {
-            aiverse::spatial::TriangleBvhHit hit;
+            nemi::spatial::TriangleBvhHit hit;
             if (bvh.intersect(p,ray,reach,hit,.00018f))
                 contact+=1.f-hit.t/reach;
         }
@@ -77,7 +77,7 @@ struct StudioLight {
 
 // The receiver is only part of the test set. Reuse the full blocker set
 // for the floor even when the coat control disables blade self-shadowing.
-void addStudioFloor(Model& m, const aiverse::spatial::TriangleBvh& bvh, float3 light,
+void addStudioFloor(Model& m, const nemi::spatial::TriangleBvh& bvh, float3 light,
                     std::vector<float>& illumination) {
     const StudioLight lamp(light);
     Primitive floor;
@@ -114,7 +114,7 @@ bool shadeCoat(Model& m, float3 light, float3 fill, std::string_view casters,
                std::vector<float>& illumination, bool floor=false) {
     const bool surfaceOnly = casters == "surface";
     illumination.assign(m.vertices.size(),1.f);
-    aiverse::spatial::TriangleBvh bvh;
+    nemi::spatial::TriangleBvh bvh;
     if (!buildBlockers(m,surfaceOnly,bvh)) return false;
     const auto u=normalize(cross(light,{0,1,0}))*.105f;
     const auto v=cross(light,u);
@@ -219,7 +219,7 @@ bool checkCoatShadow() {
     std::vector<float> full,surface,opposite;
     const auto key=normalize(float3{1,1,0});
     const float3 fill{0,0,1};
-    aiverse::spatial::TriangleBvh blockers;
+    nemi::spatial::TriangleBvh blockers;
     if (!buildBlockers(m,false,blockers)) return false;
     const auto point=float3{0,0,0};
     const auto reverse=normalize(float3{-1,1,0});
@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
     if (argc==2 && std::string_view(argv[1])=="--check-shadow")
         return checkCoatShadow() && checkReceiverDepth() ? 0 : 1;
     if (argc < 3 || argc > 6) return 2;
-    auto model = aiverse::render::loadHeadlessModel(argv[1]);
+    auto model = nemi::render::loadHeadlessModel(argv[1]);
     if (!model) return 1;
     const std::string_view mode = argc >= 4 ? argv[3] : "";
     const bool portrait = mode == "muzzle";
@@ -252,7 +252,7 @@ int main(int argc, char** argv) {
     const float pitch = portrait ? .06f : bear ? .006f : .14f;
     if (bear) {
         // Trace the bind pose before adding any floor or background geometry.
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model& m = *model;
         const bool left = side=="left";
         const auto light=normalize(left ? float3{-.60f,.87f,.62f} : float3{.78f,.51f,.51f});
@@ -261,7 +261,7 @@ int main(int argc, char** argv) {
     }
     if (argc >= 4) {
         // A neutral studio card behind the model to inspect silhouette coverage.
-        using namespace aiverse::render;
+        using namespace nemi::render;
         Model& m = *model;
         Primitive p;
         p.firstIndex = uint32_t(m.indices.size());
@@ -296,7 +296,7 @@ int main(int argc, char** argv) {
         model->boundsMax = {1.224f, 1.055f, .73f};
     }
     const unsigned size = bear ? 1080 : 768, samples = 3;
-    aiverse::render::HeadlessModelLook look;
+    nemi::render::HeadlessModelLook look;
     if (bear) {
         illumination.resize(model->vertices.size(),1.f); // studio card
         look.vertexLight=illumination;
@@ -305,7 +305,7 @@ int main(int argc, char** argv) {
             look.farPadding=2.5f;
         }
     }
-    const auto pixels = aiverse::render::renderHeadlessModelFrame(*model, "cpu", size*samples, size*samples, yaw, pitch, look);
+    const auto pixels = nemi::render::renderHeadlessModelFrame(*model, "cpu", size*samples, size*samples, yaw, pitch, look);
     if (pixels.size() != size*size*samples*samples*4) return 1;
     std::vector<uint8_t> resolved(size*size*4);
     for (unsigned y = 0; y < size; ++y)
@@ -317,5 +317,5 @@ int main(int argc, char** argv) {
                         sum += pixels[4*((y*samples+j)*size*samples+x*samples+i)+c];
                 resolved[4*(y*size+x)+c] = uint8_t((sum+samples*samples/2)/(samples*samples));
             }
-    return aiverse::render::cameraWritePngRgba8(argv[2], size, size, resolved) ? 0 : 1;
+    return nemi::render::cameraWritePngRgba8(argv[2], size, size, resolved) ? 0 : 1;
 }

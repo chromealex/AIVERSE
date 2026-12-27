@@ -22,11 +22,11 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::terraweave;
+using namespace nemi;
+using namespace nemi::terraweave;
 
 namespace {
-#define CHECK(x) AIVERSE_TEST_CHECK(x)
+#define CHECK(x) NEMI_TEST_CHECK(x)
 
 struct Device final : gfx::Device {
     gfx::DeviceInfo inf{};

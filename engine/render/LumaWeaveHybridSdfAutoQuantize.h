@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfReduction.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline constexpr char sdfAutoQuantizeBody[]=R"S(
  if(i>=(count+1u)/2u)return;
  float scale=FLOAT(metadata[0]);
@@ -30,7 +30,7 @@ void main(){uint i=gl_GlobalInvocationID.x,count=counts.x;
 )S")+sdfAutoQuantizeBody+"}";
 }
 inline std::string sdfAutoQuantizeMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Params{uint4 counts;float4 settings;};
 #define FLOAT(x) as_type<float>(x)

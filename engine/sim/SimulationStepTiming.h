@@ -1,6 +1,6 @@
 #pragma once
 
-namespace aiverse {
+namespace nemi {
 // Accumulate wall time of completed simulation steps on the calling thread.
 // The sink belongs to the caller and is restored when the scope ends.
 class SimulationStepTiming {

@@ -10,15 +10,15 @@
 #include "engine/game/Script.h"
 #include "engine/view/game/GameView.h"
 #include "libraries/adapters/rmlui/ScreenBinding.h"
-#include <aiverselib/app/Lifecycle.h>
-#include <aiverselib/app/MatchBridge.h>
+#include <nemilib/app/Lifecycle.h>
+#include <nemilib/app/MatchBridge.h>
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-using namespace aiverse;
-namespace app=aiverse::lib::app;
+using namespace nemi;
+namespace app=nemi::lib::app;
 namespace fs=std::filesystem;
 namespace {
 struct Showcase {
@@ -142,14 +142,14 @@ button:hover { background-color: #347dac; }
     void shutdown(gfx::Device* device){binding.reset();if(document)document->Close();if(uiReady)ui.shutdown();if(device&&viewReady)view.shutdown(*device);if(rendererReady)renderer.shutdown();}
 };
 }
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     bool verify=false;std::string project;
     Showcase app;app.output=fs::temp_directory_path()/"rts-library-showcase";
     for(int i=1;i<argc;++i){std::string arg=argv[i];if(arg=="--verify"){verify=true;app.automatic=true;}else if(arg=="--project"&&i+1<argc)project=argv[++i];else if(arg=="--auto")app.automatic=true;else if(arg=="--output"&&i+1<argc)app.output=argv[++i];}
     if(verify){
         platform::HostedView host;
-        host.contentRoot=project.empty()?(std::getenv("AIVERSE_CONTENT")?std::getenv("AIVERSE_CONTENT"):"templates/skirmish"):project;
-        host.engineAssets=platform::resolveEngineDir(AIVERSE_LIBRARY_ENGINE_ROOT,argv[0])+"/engine/assets";
+        host.contentRoot=project.empty()?(std::getenv("NEMI_CONTENT")?std::getenv("NEMI_CONTENT"):"templates/skirmish"):project;
+        host.engineAssets=platform::resolveEngineDir(NEMI_LIBRARY_ENGINE_ROOT,argv[0])+"/engine/assets";
         platform::setHostedView(&host);
         try{
             app.setupGame();app.lifecycle.send(app::AppEvent::Ready);app.actions.push({"start",""});
@@ -157,7 +157,7 @@ int aiverseMain(int argc,char** argv){
             platform::setHostedView(nullptr);return app.finished?0:1;
         }catch(const std::exception& e){std::cerr<<e.what()<<'\n';platform::setHostedView(nullptr);return 1;}
     }
-    gfx::Device* device=nullptr;platform::AppConfig config;config.title="AIVERSE library showcase";config.width=1280;config.height=800;
+    gfx::Device* device=nullptr;platform::AppConfig config;config.title="Nemi library showcase";config.width=1280;config.height=800;
     platform::AppCallbacks callbacks;
     callbacks.init=[&](gfx::Device& d){device=&d;try{app.setup(d);}catch(const std::exception& e){std::cerr<<e.what()<<'\n';++app.failures;platform::requestQuit();}};
     callbacks.frame=[&](gfx::Device& d,double){try{app.frame(d);}catch(const std::exception& e){std::cerr<<e.what()<<'\n';++app.failures;platform::requestQuit();}};

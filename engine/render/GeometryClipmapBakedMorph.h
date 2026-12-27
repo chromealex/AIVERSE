@@ -5,7 +5,7 @@
 #include "engine/render/GeometryClipmapSeamTransition.h"
 #include <memory>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GeometryClipmapBakedMorphSettings {
     float morphCells=0.f;
     int64_t tileSpanCm=0;
@@ -97,4 +97,4 @@ inline GeometryClipmapBakedMorphLease bakeGeometryClipmapMorph(GeometryClipmapHe
         return result;
     } catch(const std::logic_error&) {return {};}
 }
-} // namespace aiverse::render
+} // namespace nemi::render

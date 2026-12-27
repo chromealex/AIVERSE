@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Native-only policy for a dedicated package WebView. The package loader
 // establishes the principal and approved map set before any JS can execute.
 // Never construct a grant from bridge JSON. Native modules and code sharing

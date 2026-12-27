@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class SkinWeightAuthoring final {
 public:
     struct Edit {
@@ -453,4 +453,4 @@ private:
     std::optional<std::map<std::uint32_t,Edit>> strokeStart_;
     bool strokeChanged_=false;
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

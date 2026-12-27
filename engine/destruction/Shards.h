@@ -15,7 +15,7 @@
 #include <map>
 #include <optional>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 using ShardVec = std::array<double, 3>;
 struct ShardFace {
@@ -319,4 +319,4 @@ inline ShardPose chunkPose(const World& world, Entity chunk) {
     return p;
 }
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

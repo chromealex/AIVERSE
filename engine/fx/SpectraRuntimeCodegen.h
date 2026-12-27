@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::fx::vfx2 {
+namespace nemi::fx::vfx2 {
 
 inline bool lowerRuntimeExpression(const Json& expression,
                                    const std::map<std::string,Json>& nodes,
@@ -151,4 +151,4 @@ inline bool lowerRuntimeProgram(const Json& properties,
     return true;
 }
 
-} // namespace aiverse::fx::vfx2
+} // namespace nemi::fx::vfx2

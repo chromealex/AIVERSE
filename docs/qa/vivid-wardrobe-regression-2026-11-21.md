@@ -22,7 +22,7 @@ sole collision/contact or cloth simulation. Normal interactive rendering is not
 sampled; diagnostics run only on offline sequence frame advances.
 
 Executed on BUILD_VOLUME:
-- cmake --build <native> --target aiverse_vivid_creator aiverse_studio -j 8 PASS,
+- cmake --build <native> --target nemi_vivid_creator nemi_studio -j 8 PASS,
   build-metrics.log/build-receiver-background.log. No new unit suite for these
   reversible host/diagnostic changes; existing unit tests not re-run this stage.
 - --smoke --still --studio-lighting catalog --preview-pose relaxed

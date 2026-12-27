@@ -16,7 +16,7 @@
 #include <charconv>
 #include <initializer_list>
 #include <string_view>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 namespace detail {
 inline int64_t perksInt(const Json& j,const std::string& path,int64_t low,int64_t high){
     if(!j.isNumber())throw JsonError(path+": expected integer");

@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // Off-mesh links for every NAV search (NAV stage 2): jumps, drops, ladders,
 // doors, teleports as extra directed edges between two nodes (grid cells or
@@ -163,4 +163,4 @@ template<class Graph> struct GraphWithLinks {
 };
 template<class Graph> GraphWithLinks<Graph> withLinks(const Graph& g,const GridLinks& links){return {g,links};}
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 using lib::systems::BuildingLiftSnapshot;
 using lib::systems::BuildingLiftPhase;
 
@@ -276,4 +276,4 @@ private:
     bool hasFrame_=false;
     BuildingLiftStateFrame latest_;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

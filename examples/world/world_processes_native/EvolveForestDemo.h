@@ -3,7 +3,7 @@
 #include <array>
 #include <stdexcept>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 // Resolve these entities from the demo map and real PHYSIS grid before setup.
 struct DemoClimateBinding {
     Entity producer,region,weatherCell;
@@ -37,4 +37,4 @@ inline void setupEvolveForestDemo(
     staged.setResource<terraweave::TerraWeaveAuthorityResource>(std::move(updated));
     world=std::move(staged);
 }
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

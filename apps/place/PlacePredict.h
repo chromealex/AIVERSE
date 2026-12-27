@@ -19,7 +19,7 @@
 #include "apps/place/PlaceProtocol.h"
 #include "engine/physics/Scene.h"
 
-namespace aiverse::place {
+namespace nemi::place {
 
 struct BodyPredictionStats {
     uint64_t corrections = 0; // rewind and replay changed position by more than 1 cm

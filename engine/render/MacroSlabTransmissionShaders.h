@@ -3,7 +3,7 @@
 // Separate opt-in alpha-blended HDR slab permutation. Does not use the
 // opaque MACRO depth/appearance ABI, and does not change source coverage.
 #include "MacroAppearanceShaders.h"
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr const char* kSlabGlsl=R"GLSL(
 layout(std140) uniform U6 { vec4 macro_slabLayer; vec4 macro_slabAbsorption; };
 float macroSlabFresnel(float ior,float cosine){
@@ -67,7 +67,7 @@ bool macroSlabTransmission(mat4 vp,vec3 depthConvention,vec3 position,vec3 norma
 }
 )GLSL";
 // The slab Metal text is not an input to GLSL generation.
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kSlabMsl="";
 #else
 inline constexpr const char* kSlabMsl=R"MSL(
@@ -148,20 +148,20 @@ inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl,bool 
     // The lit path is a scoped block. Copy its values out before the block
     // closes; unlit sub-materials never set macroSlabLit, so no slab there.
     const std::string glDecl=R"GLSL(
-#if AIVERSE_HDR && AIVERSE_Q > 0
+#if NEMI_HDR && NEMI_Q > 0
     bool macroSlabLit=false;vec3 macroSlabV,macroSlabL,macroSlabH,macroSlabSun,macroSlabEnv,macroSlabDs;
     float macroSlabNdl,macroSlabD,macroSlabVis,macroSlabSh,macroSlabGiOcc;vec2 macroSlabAB;
 #endif
     vec3 col;
 )GLSL";
     const std::string mlDecl=buildMsl?R"MSL(
-#if AIVERSE_HDR && AIVERSE_Q > 0
+#if NEMI_HDR && NEMI_Q > 0
     bool macroSlabLit=false;float3 macroSlabV,macroSlabL,macroSlabH,macroSlabSun,macroSlabEnv,macroSlabDs;
     float macroSlabNdl,macroSlabD,macroSlabVis,macroSlabSh,macroSlabGiOcc;float2 macroSlabAB;
 #endif
     float3 col;
 )MSL":"";
-    const std::string capture=R"(#if AIVERSE_HDR && AIVERSE_Q > 0
+    const std::string capture=R"(#if NEMI_HDR && NEMI_Q > 0
     macroSlabLit=true;macroSlabV=V;macroSlabL=L;macroSlabH=H;macroSlabSun=sun;macroSlabEnv=env;macroSlabDs=ds;
     macroSlabNdl=ndl;macroSlabD=D;macroSlabVis=vis;macroSlabSh=sh;macroSlabGiOcc=giOcc;macroSlabAB=AB;
 #endif
@@ -175,7 +175,7 @@ inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl,bool 
     // the foreground's fog or tonemap to it a second time. Reuse the
     // existing direct GGX and environment approximation for reflection.
     const std::string gl=R"GLSL(
-#if AIVERSE_HDR && AIVERSE_Q > 0
+#if NEMI_HDR && NEMI_Q > 0
     if(macroSlabLit&&gl_FrontFacing&&macro_slabLayer.z>0.0&&metallic<1.0){
         vec3 transmitted;
         vec3 incident=macro_slabLayer.w>0.5?normalize(u_trace2.xyz):-macroSlabV;
@@ -193,7 +193,7 @@ inline bool injectSlabTransmissionShaders(std::string& fs,std::string& msl,bool 
 #endif
 )GLSL";
     const std::string ml=buildMsl?R"MSL(
-#if AIVERSE_HDR && AIVERSE_Q > 0
+#if NEMI_HDR && NEMI_Q > 0
     if(macroSlabLit&&frontFacing&&macroSlab.layer.z>0.0f&&metallic<1.0f){
         float3 transmitted;
         float3 incident=macroSlab.layer.w>0.5f?normalize(f.trace2.xyz):-macroSlabV;
@@ -223,4 +223,4 @@ inline bool injectSlabTransmissionGlsl(std::string& fs){
     std::string unused;
     return injectSlabTransmissionShaders(fs,unused,false);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

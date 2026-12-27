@@ -5,22 +5,22 @@
 // GPU-TWIN: exempt — decimate is meshoptimizer's quadric simplifier and unwrap is xatlas (third-party import-time
 // code, shared with AutoLOD / STRATA and the light baker), and weld / solidify rims / selection extrude are topology construction (control code, linear
 // in the input).
-#include <aiverselib/modeling/MeshOps.h>
+#include <nemilib/modeling/MeshOps.h>
 #include "FurBuild.h"
-#include <aiverselib/modeling/Fur.h>
-#include <aiverselib/modeling/Generators.h>
+#include <nemilib/modeling/Fur.h>
+#include <nemilib/modeling/Generators.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
-#ifdef AIVERSE_MODELING_MESHOPT
+#ifdef NEMI_MODELING_MESHOPT
 #include "meshoptimizer.h"
 #endif
-#ifdef AIVERSE_MODELING_XATLAS
+#ifdef NEMI_MODELING_XATLAS
 #include "xatlas.h"
 #endif
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 int integerIn(const Json& v, int fallback, int lo, int hi, const std::string& message) {
     if (v.isNull()) return fallback;
@@ -163,7 +163,7 @@ bool meshOperation(Mesh& m, const Json& op, const std::atomic<bool>* cancel) {
         const float ratio = number(op["ratio"], .5f, "decimate ratio"), error = number(op["error"], .01f, "decimate error");
         require(ratio >= .01f && ratio <= 1, "decimate ratio must be in [0.01,1]");
         require(error > 0 && error <= 1, "decimate error must be in (0,1] (fraction of the mesh extent)");
-#ifdef AIVERSE_MODELING_MESHOPT
+#ifdef NEMI_MODELING_MESHOPT
         const auto topology = meshTopology(m);
         std::vector<uint32_t> indices;indices.reserve(m.indices.size());
         for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
@@ -192,7 +192,7 @@ bool meshOperation(Mesh& m, const Json& op, const std::atomic<bool>* cancel) {
         recomputeNormals(m);
         return true;
 #else
-        require(false, "decimate needs meshoptimizer (build with AIVERSE_RUNTIME_AUTOLOD or AIVERSE_BUILD_STRATA)");
+        require(false, "decimate needs meshoptimizer (build with NEMI_RUNTIME_AUTOLOD or NEMI_BUILD_STRATA)");
 #endif
     }
     if (kind == "extrude") {
@@ -298,7 +298,7 @@ bool meshOperation(Mesh& m, const Json& op, const std::atomic<bool>* cancel) {
         // other attributes of every corner are kept; only uv changes.
         const int resolution = integerIn(op["resolution"], 1024, 64, 8192, "unwrap resolution must be an integer in [64,8192]");
         const int padding = integerIn(op["padding"], 4, 0, 32, "unwrap padding must be an integer in [0,32] texels");
-#ifdef AIVERSE_MODELING_XATLAS
+#ifdef NEMI_MODELING_XATLAS
         const auto topology = meshTopology(m);
         std::vector<uint32_t> indices;indices.reserve(m.indices.size());
         for (uint32_t i : m.indices) indices.push_back(topology.remap[i]);
@@ -360,9 +360,9 @@ bool meshOperation(Mesh& m, const Json& op, const std::atomic<bool>* cancel) {
     return false;
 }
 
-} // namespace aiverse::modeling
+} // namespace nemi::modeling
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 // GPU-TWIN: exempt — bounded one-time connectivity and attributes for the
 // curved tuft. Indexed tips reuse its nine slots and never enter the lower LODs.
 static void appendFurLock(Mesh& mesh, float3 root, float3 tip, float3 n, float3 across,
@@ -676,4 +676,4 @@ void addFurLods(Model& model, uint32_t tufts, uint32_t verticesPerTuft, uint32_t
         model.meshes.push_back(std::move(level));
     }
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

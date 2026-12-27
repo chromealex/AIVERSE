@@ -92,7 +92,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "MSVC built aiverse_spatium_interest_tests. CTest spatium_interest passed on Windows and Linux x64 GCC.",
+      "note": "MSVC built nemi_spatium_interest_tests. CTest spatium_interest passed on Windows and Linux x64 GCC.",
       "evidence": [
         "docs/agent-handoffs/msvc-interest-iterator-initial.md",
         "docs/evidence/host-builds-619.json"

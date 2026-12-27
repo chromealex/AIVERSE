@@ -13,9 +13,9 @@
 #include <thread>
 #include <utility>
 
-using namespace aiverse;
-namespace sc=aiverse::scene;
-namespace wd=aiverse::world;
+using namespace nemi;
+namespace sc=nemi::scene;
+namespace wd=nemi::world;
 
 static Json makeCollisionManifest(std::string path,std::string contents) {
     auto hash=pack::sha256(contents.data(),contents.size());
@@ -53,19 +53,19 @@ static void testRealSceneBridge() {
     };
     wd::SpatialWorld target(32);
     sc::SceneCollisionNamespaces ids;
-    AIVERSE_TEST_CHECK(ids.define("instances/cave",1));
-    AIVERSE_TEST_CHECK(ids.define("instances/global",1));
-    AIVERSE_TEST_CHECK(ids.define("instances/town",1));
-    AIVERSE_TEST_CHECK(ids.seal());
+    NEMI_TEST_CHECK(ids.define("instances/cave",1));
+    NEMI_TEST_CHECK(ids.define("instances/global",1));
+    NEMI_TEST_CHECK(ids.define("instances/town",1));
+    NEMI_TEST_CHECK(ids.seal());
 
     sc::SceneCollisionBridge collision(target,ids);
-    AIVERSE_TEST_CHECK(collision.define("collision/global","instances/global",
+    NEMI_TEST_CHECK(collision.define("collision/global","instances/global",
         makeCollisionManifest("chunks/global.json",box),chunkReader));
-    AIVERSE_TEST_CHECK(collision.define("collision/town","instances/town",
+    NEMI_TEST_CHECK(collision.define("collision/town","instances/town",
         makeCollisionManifest("chunks/town.json",box),chunkReader));
-    AIVERSE_TEST_CHECK(collision.define("collision/cave","instances/cave",
+    NEMI_TEST_CHECK(collision.define("collision/cave","instances/cave",
         makeCollisionManifest("chunks/cave.json",box),chunkReader));
-    AIVERSE_TEST_CHECK(!collision.define("collision/alias","instances/town",
+    NEMI_TEST_CHECK(!collision.define("collision/alias","instances/town",
         makeCollisionManifest("chunks/alias.json",box),chunkReader));
 
     auto sceneReader=[](const std::string& id,std::string& out,
@@ -83,22 +83,22 @@ static void testRealSceneBridge() {
         out=it->second;return true;
     };
     World world;
-    AIVERSE_TEST_CHECK(sc::bindCollisionNamespaces(world,ids));
-    AIVERSE_TEST_CHECK(sc::validateCollisionNamespaces(world,ids));
+    NEMI_TEST_CHECK(sc::bindCollisionNamespaces(world,ids));
+    NEMI_TEST_CHECK(sc::validateCollisionNamespaces(world,ids));
     World initial=world;
-    AIVERSE_TEST_CHECK(sc::validateCollisionNamespaces(initial,ids));
+    NEMI_TEST_CHECK(sc::validateCollisionNamespaces(initial,ids));
     sc::SceneCollisionNamespaces differentLayout;
-    AIVERSE_TEST_CHECK(differentLayout.define("instances/cave",2));
-    AIVERSE_TEST_CHECK(differentLayout.define("instances/global",1));
-    AIVERSE_TEST_CHECK(differentLayout.define("instances/town",1));
-    AIVERSE_TEST_CHECK(differentLayout.seal());
-    AIVERSE_TEST_CHECK(!sc::bindCollisionNamespaces(world,differentLayout));
-    AIVERSE_TEST_CHECK(!sc::validateCollisionNamespaces(world,differentLayout));
+    NEMI_TEST_CHECK(differentLayout.define("instances/cave",2));
+    NEMI_TEST_CHECK(differentLayout.define("instances/global",1));
+    NEMI_TEST_CHECK(differentLayout.define("instances/town",1));
+    NEMI_TEST_CHECK(differentLayout.seal());
+    NEMI_TEST_CHECK(!sc::bindCollisionNamespaces(world,differentLayout));
+    NEMI_TEST_CHECK(!sc::validateCollisionNamespaces(world,differentLayout));
     sc::SceneLoadCoordinator loader(world,sceneReader,collision.adapter(),{});
     sc::SceneRuntime scenes(world);
 
     auto awaitScene=[&](sc::SceneTicket ticket) {
-        AIVERSE_TEST_CHECK(ticket.valid());
+        NEMI_TEST_CHECK(ticket.valid());
         const auto deadline=std::chrono::steady_clock::now()+
                             std::chrono::seconds(5);
         do {
@@ -125,30 +125,30 @@ static void testRealSceneBridge() {
     auto town=loader.request("scenes/town");
     awaitScene(global);
     awaitScene(town);
-    AIVERSE_TEST_CHECK(loader.commit(global));
-    AIVERSE_TEST_CHECK(loader.commit(town));
-    AIVERSE_TEST_CHECK(scenes.count()==2);
-    AIVERSE_TEST_CHECK(collision.residentSceneResources()==2);
+    NEMI_TEST_CHECK(loader.commit(global));
+    NEMI_TEST_CHECK(loader.commit(town));
+    NEMI_TEST_CHECK(scenes.count()==2);
+    NEMI_TEST_CHECK(collision.residentSceneResources()==2);
     awaitPhysics();
-    AIVERSE_TEST_CHECK(collision.covers(gameplayRegion()));
-    AIVERSE_TEST_CHECK(target.colliders().size()==2);
-    AIVERSE_TEST_CHECK(ids.activeCount()==2);
+    NEMI_TEST_CHECK(collision.covers(gameplayRegion()));
+    NEMI_TEST_CHECK(target.colliders().size()==2);
+    NEMI_TEST_CHECK(ids.activeCount()==2);
 
     // Unloading town must never remove a persistent/global collider.
-    AIVERSE_TEST_CHECK(loader.unload(town.scene));
-    AIVERSE_TEST_CHECK(target.colliders().size()==1);
-    AIVERSE_TEST_CHECK(collision.residentSceneResources()==1);
-    AIVERSE_TEST_CHECK(ids.activeCount()==1);
+    NEMI_TEST_CHECK(loader.unload(town.scene));
+    NEMI_TEST_CHECK(target.colliders().size()==1);
+    NEMI_TEST_CHECK(collision.residentSceneResources()==1);
+    NEMI_TEST_CHECK(ids.activeCount()==1);
 
     // Review 2026-11-21: a second owner of the same bridge acquiring an
     // already-resident key is reference counted; its release must not drop
     // the stream still used by the first coordinator.
-    AIVERSE_TEST_CHECK(collision.leaseCount("collision/global")==1);
+    NEMI_TEST_CHECK(collision.leaseCount("collision/global")==1);
     {
         World other;
         sc::SceneLoadCoordinator second(other,sceneReader,collision.adapter(),{});
         const auto shared=second.request("scenes/global");
-        AIVERSE_TEST_CHECK(shared.valid());
+        NEMI_TEST_CHECK(shared.valid());
         const auto deadline=std::chrono::steady_clock::now()+
                             std::chrono::seconds(5);
         while(!second.ready(shared) &&
@@ -156,31 +156,31 @@ static void testRealSceneBridge() {
             second.poll();
             std::this_thread::yield();
         }
-        AIVERSE_TEST_CHECK(second.commit(shared));
-        AIVERSE_TEST_CHECK(collision.leaseCount("collision/global")==2);
-        AIVERSE_TEST_CHECK(collision.residentSceneResources()==1);
-        AIVERSE_TEST_CHECK(ids.activeCount()==1);
+        NEMI_TEST_CHECK(second.commit(shared));
+        NEMI_TEST_CHECK(collision.leaseCount("collision/global")==2);
+        NEMI_TEST_CHECK(collision.residentSceneResources()==1);
+        NEMI_TEST_CHECK(ids.activeCount()==1);
     }
-    AIVERSE_TEST_CHECK(collision.leaseCount("collision/global")==1);
-    AIVERSE_TEST_CHECK(target.colliders().size()==1);
-    AIVERSE_TEST_CHECK(ids.activeCount()==1);
+    NEMI_TEST_CHECK(collision.leaseCount("collision/global")==1);
+    NEMI_TEST_CHECK(target.colliders().size()==1);
+    NEMI_TEST_CHECK(ids.activeCount()==1);
 
     // Replace only nonpersistent scenes. The collision source acquires
     // a distinct namespace even though geometry occupies the same region.
     auto cave=loader.request("scenes/cave",sc::LoadMode::Replace);
     awaitScene(cave);
-    AIVERSE_TEST_CHECK(loader.commit(cave));
+    NEMI_TEST_CHECK(loader.commit(cave));
     awaitPhysics();
-    AIVERSE_TEST_CHECK(scenes.count()==2);
-    AIVERSE_TEST_CHECK(collision.residentSceneResources()==2);
-    AIVERSE_TEST_CHECK(target.colliders().size()==2);
-    AIVERSE_TEST_CHECK(ids.activeCount()==2);
+    NEMI_TEST_CHECK(scenes.count()==2);
+    NEMI_TEST_CHECK(collision.residentSceneResources()==2);
+    NEMI_TEST_CHECK(target.colliders().size()==2);
+    NEMI_TEST_CHECK(ids.activeCount()==2);
 
-    AIVERSE_TEST_CHECK(loader.unload(global.scene));
-    AIVERSE_TEST_CHECK(loader.unload(cave.scene));
-    AIVERSE_TEST_CHECK(target.colliders().empty());
-    AIVERSE_TEST_CHECK(collision.residentSceneResources()==0);
-    AIVERSE_TEST_CHECK(ids.activeCount()==0);
+    NEMI_TEST_CHECK(loader.unload(global.scene));
+    NEMI_TEST_CHECK(loader.unload(cave.scene));
+    NEMI_TEST_CHECK(target.colliders().empty());
+    NEMI_TEST_CHECK(collision.residentSceneResources()==0);
+    NEMI_TEST_CHECK(ids.activeCount()==0);
 }
 struct CollisionModule final {
     const sc::SceneCollisionNamespaces& ids;
@@ -188,7 +188,7 @@ struct CollisionModule final {
     std::string name()const{return "collision-layout-persistence";}
     void setup(Simulation& sim,const Json&,const Json&) {
         sc::registerCollisionNamespacePersistence(sim);
-        AIVERSE_TEST_CHECK(sc::bindCollisionNamespaces(sim.world(),ids));
+        NEMI_TEST_CHECK(sc::bindCollisionNamespaces(sim.world(),ids));
     }
     void applyCommand(Simulation&,const Command&) {}
     void hashState(Simulation&,Hasher&) {}
@@ -197,9 +197,9 @@ struct CollisionModule final {
 };
 static void testNativeSaveLayoutIdentity() {
     sc::SceneCollisionNamespaces ids;
-    AIVERSE_TEST_CHECK(ids.define("instances/a",2));
-    AIVERSE_TEST_CHECK(ids.define("instances/b",1));
-    AIVERSE_TEST_CHECK(ids.seal());
+    NEMI_TEST_CHECK(ids.define("instances/a",2));
+    NEMI_TEST_CHECK(ids.define("instances/b",1));
+    NEMI_TEST_CHECK(ids.seal());
     auto create=[&]{
         auto sim=std::make_unique<Simulation>(SimConfig{45,20,0,true},
             std::make_unique<CollisionModule>(ids));
@@ -207,28 +207,28 @@ static void testNativeSaveLayoutIdentity() {
         return sim;
     };
     auto original=create();
-    AIVERSE_TEST_CHECK(sc::validateCollisionNamespaces(original->world(),ids));
+    NEMI_TEST_CHECK(sc::validateCollisionNamespaces(original->world(),ids));
     const uint64_t checksum=original->checksum();
     const std::string bytes=original->serialize();
-    AIVERSE_TEST_CHECK(!bytes.empty());
+    NEMI_TEST_CHECK(!bytes.empty());
     SimSnapshot snapshot;
     original->saveState(snapshot);
     original->loadState(snapshot);
-    AIVERSE_TEST_CHECK(original->checksum()==checksum);
+    NEMI_TEST_CHECK(original->checksum()==checksum);
     auto restored=create();
     std::string error;
-    AIVERSE_TEST_CHECK(restored->deserialize(bytes,&error));
-    AIVERSE_TEST_CHECK(restored->checksum()==checksum);
-    AIVERSE_TEST_CHECK(sc::validateCollisionNamespaces(restored->world(),ids));
+    NEMI_TEST_CHECK(restored->deserialize(bytes,&error));
+    NEMI_TEST_CHECK(restored->checksum()==checksum);
+    NEMI_TEST_CHECK(sc::validateCollisionNamespaces(restored->world(),ids));
 
     // A different namespace layout must not be accepted by the runtime
     // even if the scene logical names are identical.
     sc::SceneCollisionNamespaces changed;
-    AIVERSE_TEST_CHECK(changed.define("instances/a",1));
-    AIVERSE_TEST_CHECK(changed.define("instances/b",1));
-    AIVERSE_TEST_CHECK(changed.seal());
-    AIVERSE_TEST_CHECK(!sc::validateCollisionNamespaces(restored->world(),changed));
-    AIVERSE_TEST_CHECK(!sc::bindCollisionNamespaces(restored->world(),changed));
+    NEMI_TEST_CHECK(changed.define("instances/a",1));
+    NEMI_TEST_CHECK(changed.define("instances/b",1));
+    NEMI_TEST_CHECK(changed.seal());
+    NEMI_TEST_CHECK(!sc::validateCollisionNamespaces(restored->world(),changed));
+    NEMI_TEST_CHECK(!sc::bindCollisionNamespaces(restored->world(),changed));
 }
 int main() {
     testNativeSaveLayoutIdentity();

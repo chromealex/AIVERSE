@@ -13,7 +13,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 class SceneCollisionBridge {
 public:
@@ -151,4 +151,4 @@ private:
     std::map<std::string,Resident> resident_;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

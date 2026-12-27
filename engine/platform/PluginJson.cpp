@@ -2,7 +2,7 @@
 
 #include <cstdlib>
 
-namespace aiverse::plugins::json {
+namespace nemi::plugins::json {
 namespace {
 
 struct Parser {
@@ -232,4 +232,4 @@ std::string quote(const std::string& s) {
     return o + "\"";
 }
 
-} // namespace aiverse::plugins::json
+} // namespace nemi::plugins::json

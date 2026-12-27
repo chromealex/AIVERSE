@@ -1,7 +1,7 @@
 // TerraWeave shared Arbor/Flora acceptance on real Linux GLES3 and Vulkan.
 // Uses the production gfx::Device, Renderer3D and ArborForestAdapter.
 // No stub GL functions, genre-specific renderer or synthetic pixels.
-// PlatformLinux supplies main() forwarding to this aiverseMain().
+// PlatformLinux supplies main() forwarding to this nemiMain().
 #include "engine/gfx/Gfx.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/render/Renderer3D.h"
@@ -18,9 +18,9 @@
 #include <vector>
 
 namespace {
-namespace gfx=aiverse::gfx;
-namespace render=aiverse::render;
-namespace terra=aiverse::terraweave;
+namespace gfx=nemi::gfx;
+namespace render=nemi::render;
+namespace terra=nemi::terraweave;
 constexpr int kSide=256;
 
 struct EglOwner {
@@ -67,7 +67,7 @@ bool valid(const Frame& f) {
            f.pixels.size()==size_t(kSide*kSide*4);
 }
 bool savePpm(const Frame& f,const char* suffix) {
-    const char* prefix=std::getenv("AIVERSE_TERRA_LINUX_CAPTURE");
+    const char* prefix=std::getenv("NEMI_TERRA_LINUX_CAPTURE");
     if(!prefix || !*prefix)return true;
     if(!valid(f))return false;
     const std::string filename=std::string(prefix)+"-"+suffix+".ppm";
@@ -97,7 +97,7 @@ int changedPixels(const Frame& a,const Frame& b) {
 }
 } // namespace
 
-int aiverseMain(int argc,char** argv) {
+int nemiMain(int argc,char** argv) {
     if(argc!=2 || (std::string(argv[1])!="gles3" &&
                    std::string(argv[1])!="vulkan")) {
         std::fputs("Usage: terraweave_linux_forest_backends {gles3|vulkan}\n",stderr);

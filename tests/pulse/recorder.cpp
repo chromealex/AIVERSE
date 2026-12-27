@@ -4,8 +4,8 @@
 #include <iostream>
 #include <string>
 
-using namespace aiverse::pulse;
-#define CHECK AIVERSE_TEST_CHECK
+using namespace nemi::pulse;
+#define CHECK NEMI_TEST_CHECK
 
 namespace {
 

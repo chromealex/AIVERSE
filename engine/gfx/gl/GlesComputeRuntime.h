@@ -1,7 +1,7 @@
 #pragma once
 // Native EGL/GLES only. Keep the GL3.3, Apple GL and WebGL2 translation
 // units free of ES3.1 entry points, enums and context assumptions.
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
 #include "../Gfx.h"
 #include "../GlesComputeSource.h"
 #include "GLApi.h"
@@ -11,7 +11,7 @@
 #include <map>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 class GlesComputeRuntime {
  // Local constants let this optional path build with the existing ES3.0
  // headers and resolve only the functions that require ES3.1.

@@ -6,7 +6,7 @@
 #include "engine/render/GeometryClipmapMacroReplayShaders.h"
 #include "engine/render/TerrainControlMacroGrains.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 // The checked terrain palette supplies the local geometric frame and the atlas layer.
 // Optional ModelDraw normal-map orientation and directional micro-shadow inputs
 // are absent from this ABI. Specialize those inputs before binding the terrain chart.
@@ -64,7 +64,7 @@ bool terrainMacroGrainEligible(TerrainControlDecoded c,ivec2 cell,vec2 p,vec2 dx
         all(greaterThan(f,vec2(margin)))&&all(lessThan(f,vec2(1.0-margin)));
 }
 )GLSL";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kTerrainMacroGrainMSL="";
 #else
 inline constexpr const char* kTerrainMacroGrainMSL=R"MSL(
@@ -232,4 +232,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroGrainShaderSource(
 #endif
     return s;
 }
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

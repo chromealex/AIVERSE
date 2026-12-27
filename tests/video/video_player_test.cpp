@@ -19,8 +19,8 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::video;
+using namespace nemi;
+using namespace nemi::video;
 
 namespace {
 int failures = 0;

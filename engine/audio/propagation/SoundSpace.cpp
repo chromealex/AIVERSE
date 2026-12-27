@@ -5,7 +5,7 @@
 #include <numbers>
 #include <stdexcept>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 namespace {
 constexpr float kSpeed = 343.f, kOpen = 20000.f;
 constexpr SoundSurface kSurfaces[]{
@@ -296,4 +296,4 @@ std::vector<SoundPoint> SoundField::way(SoundPoint source) const {
     return points;
 }
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

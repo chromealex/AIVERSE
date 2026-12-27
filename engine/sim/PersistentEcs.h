@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 enum class EntityComponent : uint8_t { Absent, Present, Failed };
 class PersistentEcsRegistry {
 public:
@@ -394,4 +394,4 @@ private:
     std::vector<std::pair<std::string,LoadValidator>> validators_;
     bool sealed_=false;
 };
-} // namespace aiverse
+} // namespace nemi

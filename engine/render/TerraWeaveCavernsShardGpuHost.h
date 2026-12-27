@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 class CaveShardGpuHost {
 public:
@@ -514,4 +514,4 @@ private:
     std::map<CaveShardKey,std::unique_ptr<CaveGeometrySwapOwner>,CaveShardLess> owners_;
     std::map<CaveShardKey,CaveShardSnapshot,CaveShardLess> pending_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

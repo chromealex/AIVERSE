@@ -30,7 +30,7 @@ were remeasured inside this final 136-test full suite; the CTest
 summary includes no per-test timings.
 
 The same prior focused run separately reported
-`aiverse_replica_tests` PASS 1/1.
+`nemi_replica_tests` PASS 1/1.
 The earlier Box3D-on/off native smoke + TerraWeave model run
 reported PASS 3/3.
 
@@ -40,7 +40,7 @@ The latest user message provides the final full CTest result, but
 does **not** include the shell output of:
 - `git rev-parse HEAD` from the QA worktree,
 - `grep CMAKE_BUILD_TYPE .../CMakeCache.txt`,
-- `grep AIVERSE_PLACE_FAST_DEBUG .../CMakeCache.txt`,
+- `grep NEMI_PLACE_FAST_DEBUG .../CMakeCache.txt`,
 - an entire `build-all.log` or per-CTest log,
 - explicit editor/Metal/GLES/Vulkan visual screenshot or live
   NEREID+PHYSIS same-world acceptance report.
@@ -56,9 +56,9 @@ not a source diff or an independent benchmark trace.
 Earlier QA runbook configured a separate build:
 `build/terraweave-place-perf` with
 `CMAKE_BUILD_TYPE=Debug`,
-`AIVERSE_ENABLE_PHYSICS=ON`,
-`AIVERSE_PLACE_FAST_DEBUG=ON`, and
-`CMAKE_BUILD_TESTS` / `AIVERSE_BUILD_TESTS=ON`.
+`NEMI_ENABLE_PHYSICS=ON`,
+`NEMI_PLACE_FAST_DEBUG=ON`, and
+`CMAKE_BUILD_TESTS` / `NEMI_BUILD_TESTS=ON`.
 These are the documented intended flags from the runbook;
 the truncated 136/136 excerpt does NOT display the effective
 local `CMakeCache.txt`. Verify before asserting the final run
@@ -69,10 +69,10 @@ used exactly these flags.
 In the same Mac QA worktree, without changing files:
 
 ```bash
-cd ~/Projects/AIVERSE-terraweave-qa-fix
+cd ~/Projects/Nemi-terraweave-qa-fix
 git rev-parse HEAD
 git status --short
-grep -E '^(CMAKE_BUILD_TYPE|AIVERSE_BUILD_TESTS|AIVERSE_ENABLE_PHYSICS|AIVERSE_PLACE_FAST_DEBUG):' \
+grep -E '^(CMAKE_BUILD_TYPE|NEMI_BUILD_TESTS|NEMI_ENABLE_PHYSICS|NEMI_PLACE_FAST_DEBUG):' \
   build/terraweave-place-perf/CMakeCache.txt
 ctest --test-dir build/terraweave-place-perf -N | tail -n 5
 ```

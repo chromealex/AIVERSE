@@ -131,7 +131,7 @@ worktree):
 bash tools/physis-terraweave-final-validation.sh
 ```
 
-The runner configures `AIVERSE_ENABLE_PHYSICS=ON`, builds all desktop test
+The runner configures `NEMI_ENABLE_PHYSICS=ON`, builds all desktop test
 targets, asserts that the actual `physis_terraweave_fall_bridge` and
 TerraWeave CTests are registered, and runs the entire unfiltered CTest suite
 once. It logs configure, build, target list, JUnit and CTest results.

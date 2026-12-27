@@ -5,7 +5,7 @@
 #include <cmath>
 #include <string>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 LiquaRenderMaterial liquaRenderPreset(LiquaPreset preset) {
     LiquaRenderMaterial m;
@@ -276,4 +276,4 @@ void LiquaRenderer::shutdown() {
     width_ = height_ = 0; count_ = uploadBytes_ = 0; prepared_ = false; texels_.clear();
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

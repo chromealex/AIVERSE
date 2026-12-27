@@ -3,10 +3,10 @@
 #
 #   tools/webgpu/record_pack.sh $WEB_BUILD $CORPUS $TINT $GLSL_TOOL [query ...]
 #
-# $WEB_BUILD  web build directory of the game (AIVERSE_WEBGPU=ON), served from localhost by the recorder
+# $WEB_BUILD  web build directory of the game (NEMI_WEBGPU=ON), served from localhost by the recorder
 # $CORPUS     shader corpus directory, kept between runs (only new programs are added)
 # $TINT       Tint executable (github.com/google/dawn, target `tint`)
-# $GLSL_TOOL  aiverse_glsl_webgpu_spv from a host build
+# $GLSL_TOOL  nemi_glsl_webgpu_spv from a host build
 # query       extra URL parameters per recording run, e.g. '' (menu) and '&map=0&spectate' (a match)
 #
 # MOBILE=1 records every query a second time as a phone (portrait, touch: the mobile tier's programs).
@@ -14,12 +14,12 @@
 # (engine/render/QualityGovernor) then walks its whole ladder down, so the pack holds the programs of the lower
 # shadow / light / material tiers a slow phone steps down to (without them the page reloads on WebGL2 at the first step).
 # Each query is recorded until a run finds no new program. The pack is written to $WEB_BUILD/shaders.wgslpack,
-# where the page fetches it on WebGPU; pass the same file to CMake as AIVERSE_WEBGPU_PACK to keep it on relink.
+# where the page fetches it on WebGPU; pass the same file to CMake as NEMI_WEBGPU_PACK to keep it on relink.
 set -euo pipefail
 build=$1 corpus=$2 tint=$3 tool=$4; shift 4
 [ $# -gt 0 ] || set -- '' '&map=0&spectate'
 # Ladder runs: every frame counts as slow (over the 36.7 ms bound) and the run is long enough for every rung
-# (CTest aiverse_tests lighting_quality_governor_pack_ladder checks both against the governor).
+# (CTest nemi_tests lighting_quality_governor_pack_ladder checks both against the governor).
 ladder_load_ms=40 ladder_seconds=150
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)

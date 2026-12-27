@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxAccelerationFields final {
 public:
@@ -95,4 +95,4 @@ private:
     std::vector<Entry> entries_;
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

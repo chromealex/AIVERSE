@@ -4,7 +4,7 @@
 #include <cmath>
 #include <iostream>
 #include <string_view>
-using namespace aiverse;
+using namespace nemi;
 
 int main() {
     composerdemo::Arena arena;
@@ -19,21 +19,21 @@ int main() {
         std::string got;
         for (auto& p : arena.status()["parts"].items()) got += (got.empty() ? "" : " ") + p["part"].getStr("effect") + ":" + p["part"].getStr("trigger");
         if (got != t[2] || !arena.status().getBool("passed")) std::cerr << t[lang] << ": " << arena.status().dump() << "\n";
-        AIVERSE_TEST_CHECK(got == t[2] && arena.status().getBool("passed") && arena.status()["unknown"].size() == 0);
+        NEMI_TEST_CHECK(got == t[2] && arena.status().getBool("passed") && arena.status()["unknown"].size() == 0);
         bool effects = false, moved = false;
         double most = 0;
         for (int i = 0; i < 60 * 9; ++i) {
             arena.update(1. / 60);
             const auto& m = arena.matches();
             most = std::max(most, std::abs(m[1].value - m[0].value));
-            for (auto& b : m[1].bodies) { effects |= !b.effects.empty(); moved |= b.stride > 0; AIVERSE_TEST_CHECK(std::isfinite(b.at.x) && std::isfinite(b.yaw)); }
-            for (auto& b : m[0].bodies) AIVERSE_TEST_CHECK(b.effects.empty() || arena.status()["parts"].size() > 1);
-            AIVERSE_TEST_CHECK(!m[1].bodies.empty());
+            for (auto& b : m[1].bodies) { effects |= !b.effects.empty(); moved |= b.stride > 0; NEMI_TEST_CHECK(std::isfinite(b.at.x) && std::isfinite(b.yaw)); }
+            for (auto& b : m[0].bodies) NEMI_TEST_CHECK(b.effects.empty() || arena.status()["parts"].size() > 1);
+            NEMI_TEST_CHECK(!m[1].bodies.empty());
         }
         if (!(most > .5 && (effects || moved || std::string_view(t[2]).substr(0, 6) == "summon" || t[2][0] != 's'))) std::cerr << t[lang] << ": " << most << effects << moved << "\n";
-        AIVERSE_TEST_CHECK(most > .5 && (effects || moved || std::string_view(t[2]).substr(0, 6) == "summon" || t[2][0] != 's'));
+        NEMI_TEST_CHECK(most > .5 && (effects || moved || std::string_view(t[2]).substr(0, 6) == "summon" || t[2][0] != 's'));
     }
-    AIVERSE_TEST_CHECK(!arena.compose("замедляет врагов") && arena.status().has("error") && arena.matches()[1].bodies.size() > 0);
+    NEMI_TEST_CHECK(!arena.compose("замедляет врагов") && arena.status().has("error") && arena.matches()[1].bodies.size() > 0);
     arena.update(.02);
     std::cout << "mechanics from words, the page: OK\n";
 }

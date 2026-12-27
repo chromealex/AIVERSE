@@ -21,7 +21,7 @@
 #define SECURITY_FLAG_IGNORE_UNKNOWN_CA 0x00000100 // wininet.h
 #endif
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 namespace {
 
 std::string winError(SECURITY_STATUS s) {
@@ -329,5 +329,5 @@ std::unique_ptr<TlsEngine> createTlsServer(const std::string &, const std::strin
     return nullptr;
 }
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail
 #endif

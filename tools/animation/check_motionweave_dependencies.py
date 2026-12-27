@@ -18,7 +18,7 @@ FORBIDDEN_INCLUDE = re.compile(
     r'(^|/)(?:fps|rts|rpg|genre)/', re.IGNORECASE
 )
 FORBIDDEN_TYPED_REFERENCE = re.compile(
-    r'\b(?:aiverse::)?(?:fps|rts|game)::|'
+    r'\b(?:nemi::)?(?:fps|rts|game)::|'
     r'\b(?:FpsModule|GameCore|OrderType|FpsActor)\b'
 )
 
@@ -27,7 +27,7 @@ def relevant_files(root: pathlib.Path) -> list[pathlib.Path]:
     # Public MotionWeave core and low-level skeletal graph sources.
     targets: list[pathlib.Path] = []
     for directory in (
-        root / "libraries/include/aiverselib/animation",
+        root / "libraries/include/nemilib/animation",
         root / "engine/animation",  # core moved here 2026-11-21 (docs/architecture-layers.md)
     ):
         if directory.is_dir():

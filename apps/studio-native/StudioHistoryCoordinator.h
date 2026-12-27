@@ -8,7 +8,7 @@
 #include <set>
 #include <array>
 #include <algorithm>
-namespace aiverse::studio {
+namespace nemi::studio {
 struct HistoryBatchStep {std::string scope,id;};
 struct HistoryBatchOwner {std::vector<std::string> ids;size_t position=0;};
 inline std::vector<HistoryBatchStep> planHistoryBatch(const std::vector<HistoryBatchStep>& chronological,

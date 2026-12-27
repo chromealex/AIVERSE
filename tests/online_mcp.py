@@ -1,4 +1,4 @@
-"""online_* operations through the standalone MCP server (aiversemcp) on a copied game: the game.json online block
+"""online_* operations through the standalone MCP server (nemimcp) on a copied game: the game.json online block
 (validation, https rule, read-back, removal), the reference server configuration written from the project (lockstep
 queues refused without an explicit deterministic numeric mode, boards, the meta service file), read-back, path
 confinement, and the written config accepted by tools/online/server.py's own validator.
@@ -48,7 +48,7 @@ queue = {"id": "duel", "mode": "lockstep", "teams": 2, "teamSize": 1, "board": "
          "servers": [{"address": "play.example.com:27017", "control": "10.0.0.5:27018"}],
          "map": {"file": "maps/duel.json", "dataHash": "1f", "slotTeams": [1, 2]}}
 boards = [{"id": "rating", "update": "latest"}, {"id": "arcade", "update": "best", "clientScores": True}]
-templates = os.environ.get("AIVERSE_TEMPLATES_DIR") or str(Path.home() / ".aiverse/packages/templates")
+templates = os.environ.get("NEMI_TEMPLATES_DIR") or str(Path.home() / ".nemi/packages/templates")
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp) / "game"
     shutil.copytree(Path(templates) / "skirmish", project)
@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert cfg["queues"][0]["allocate"]["map"]["slotTeams"] == [1, 2] and cfg["queues"][1]["mode"] == "authoritative"
     assert got["metaConfig"]["boards"] == {"rating": {"update": "latest"}, "arcade": {"update": "best"}}, got["metaConfig"]
     assert cfg["parties"] == {"maxSize": 4} and cfg["voice"] == {"relays": ["voice.example.com:27030"], "ticketMinutes": 120}, cfg
-    assert "--voice-tool aiverse_voicerelay" in written["serve"], written
+    assert "--voice-tool nemi_voicerelay" in written["serve"], written
     online_server.parse_config(cfg)                                                  # the reference server accepts it
     assert "board missing" in error(r[8])
     assert "escapes" in error(r[9]) or "project-relative" in error(r[9])

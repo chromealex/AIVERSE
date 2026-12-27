@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 // SYNDS1 file: 8-byte magic "SYNDS1\0\0", uint32 observation size, uint32 action size, then rows of
 // uint32 tick, uint32 entity index, uint32 episode, float32 reward, float32 observation[], float32 action[]
@@ -36,4 +36,4 @@ private:
     size_t stride() const { return 4 + obs_ + act_; }
 };
 
-} // namespace aiverse::neural
+} // namespace nemi::neural

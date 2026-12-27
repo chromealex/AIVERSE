@@ -9,7 +9,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace aiverse::net::shard {
+namespace nemi::net::shard {
 namespace {
 namespace fs = std::filesystem;
 using Wal = world::RegionWalWriter;
@@ -112,5 +112,5 @@ private:
 } // namespace
 
 std::unique_ptr<ShardJournal> openFileJournal(const std::string& folder) { return std::make_unique<FileJournal>(folder); }
-} // namespace aiverse::net::shard
+} // namespace nemi::net::shard
 #endif

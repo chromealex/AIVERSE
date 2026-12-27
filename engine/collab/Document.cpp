@@ -4,7 +4,7 @@
 #include <set>
 #include <unordered_map>
 
-namespace aiverse::collab {
+namespace nemi::collab {
 
 namespace {
 std::string escapeSeg(const PathSeg& s) {
@@ -387,4 +387,4 @@ bool decodeOp(const Json& j, Op& out, std::string* error) {
     return true;
 }
 
-} // namespace aiverse::collab
+} // namespace nemi::collab

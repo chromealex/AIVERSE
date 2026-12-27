@@ -2,8 +2,8 @@
 
 A top-down project with heroes (`rules.topDown`) can run as a persistent world: one authoritative simulation on
 the server, thin clients that receive only what is near their hero. Code: `engine/net/city/` (`CityNet.h`,
-`CityMeta.h`), tool `apps/city` (`aiverse_city`), meta module `engine/meta/ServiceWorld.cpp`.
-Tests: `aiverse_tests city_server`, `aiverse_tests city_accounts`, `aiverse_meta_service_tests`.
+`CityMeta.h`), tool `apps/city` (`nemi_city`), meta module `engine/meta/ServiceWorld.cpp`.
+Tests: `nemi_tests city_server`, `nemi_tests city_accounts`, `nemi_meta_service_tests`.
 
 This is not the lockstep relay (`engine/net/server`, every client simulates everything) and not the FPS session
 (`engine/net/authority`): the client runs no simulation of the city at all.
@@ -34,7 +34,7 @@ subjects of incidents — for a client that simulates the background life itself
 
 `Server::admit(connection)` takes a stranger: it gets a free seat when its hello carries a valid ticket —
 `city::ticket(key, player, expires)`, the player's id and an expiry time sealed with the server's 32-byte key
-(`Options::key`; a login service that shares the key issues them, `aiverse_city ticket` for tests). Without a key
+(`Options::key`; a login service that shares the key issues them, `nemi_city ticket` for tests). Without a key
 anybody gets in as `guest-<name>`. `attach(slot, connection, player)` stays for hosts that authenticate themselves.
 
 A seat nobody plays has no hero in the city (`Options::emptySeats`): the hero walks in when the player is seated —
@@ -54,7 +54,7 @@ The traffic limits of the rules are meant for one player; the server multiplies 
 - A starting server imports every stored account (`AccountStore::known`), so property stays owned while its
   owner is offline and across restarts.
 - `Server::sellOut(player)` sells everything an absent player owns to the city; the money waits in his account.
-  `aiverse_city serve` does it for players away longer than `--absent-seconds` (default a week).
+  `nemi_city serve` does it for players away longer than `--absent-seconds` (default a week).
 
 ## The game client
 
@@ -67,19 +67,19 @@ round trip, a snapshot interval and a tick), with the hero's own acceleration; w
 (a wall, a car) the lead melts. The server's simulation events go to the local systems named `*.collect`
 (`Simulation::present`): sound, effects, view scripts, notices. Projectiles in flight are local entities too.
 
-`apps/client` uses it when `AIVERSE_CITY=host:port` is set (`AIVERSE_CITY_SEATS=N` as the server's `--seats`):
+`apps/client` uses it when `NEMI_CITY=host:port` is set (`NEMI_CITY_SEATS=N` as the server's `--seats`):
 starting a map connects, takes the seat the server gives and shows the server's city (`ClientCity.cpp`).
-`AIVERSE_CITY_PLAYER` / `AIVERSE_CITY_TICKET` (hex) name the player; `AIVERSE_CITY_PREDICT=0` turns the prediction off.
+`NEMI_CITY_PLAYER` / `NEMI_CITY_TICKET` (hex) name the player; `NEMI_CITY_PREDICT=0` turns the prediction off.
 Not there yet: anything the project's simulation scripts and native modules would do locally (they do not run),
 vehicle prediction (a driven car is drawn where the server says), the stash's ammunition.
 
 ## Tool
 
 ```sh
-aiverse_city load  --project DIR --map maps/city.json --players 100 --seconds 20 [--replicate involved] [--radius 40] [--rate 10]
-aiverse_city serve --project DIR --map maps/city.json --seats 100 --port 47800 [--accounts FILE | --meta-config FILE --meta-state FILE]
-aiverse_city bots  --project DIR --map maps/city.json --seats 100 --connect 127.0.0.1:47800 --players 100 --seconds 30 [--mirror 1] [--key HEX64]
-aiverse_city ticket --key HEX64 --player ID --seconds 3600
+nemi_city load  --project DIR --map maps/city.json --players 100 --seconds 20 [--replicate involved] [--radius 40] [--rate 10]
+nemi_city serve --project DIR --map maps/city.json --seats 100 --port 47800 [--accounts FILE | --meta-config FILE --meta-state FILE]
+nemi_city bots  --project DIR --map maps/city.json --seats 100 --connect 127.0.0.1:47800 --players 100 --seconds 30 [--mirror 1] [--key HEX64]
+nemi_city ticket --key HEX64 --player ID --seconds 3600
 ```
 
 `load` runs server and clients in one process on virtual time and prints one JSON line (step time, bytes per

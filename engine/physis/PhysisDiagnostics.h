@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 enum class DiagnosticLayer : std::uint8_t {
     TemperatureCelsius, RelativeHumidity, PressureHpa, Rain, Snow,
@@ -239,4 +239,4 @@ inline bool sampleDiagnosticRasterIndexed(const FieldSpatialIndex& index,
         });
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

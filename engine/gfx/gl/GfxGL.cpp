@@ -32,7 +32,7 @@
 #include <unordered_set>
 #include <vector>
 
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
 #include <EGL/egl.h>   // eglGetProcAddress: optional GLES 3.2 / EXT base-vertex draws
 #endif
 #ifndef APIENTRY
@@ -44,22 +44,22 @@
 #include <thread>
 #endif
 
-#if defined(AIVERSE_GL_LOADER)
-#define AIVERSE_GL_DEFINE(ret, name, args) thread_local PFN_##name name = nullptr;
-AIVERSE_GL_FUNCS(AIVERSE_GL_DEFINE)
-#undef AIVERSE_GL_DEFINE
-namespace aiverse::gfx {
+#if defined(NEMI_GL_LOADER)
+#define NEMI_GL_DEFINE(ret, name, args) thread_local PFN_##name name = nullptr;
+NEMI_GL_FUNCS(NEMI_GL_DEFINE)
+#undef NEMI_GL_DEFINE
+namespace nemi::gfx {
 bool loadGLFunctions() {
     bool ok = true;
-#define AIVERSE_GL_LOAD(ret, name, args) name = (PFN_##name)wglGetProcAddress(#name); if (!name) ok = false;
-    AIVERSE_GL_FUNCS(AIVERSE_GL_LOAD)
-#undef AIVERSE_GL_LOAD
+#define NEMI_GL_LOAD(ret, name, args) name = (PFN_##name)wglGetProcAddress(#name); if (!name) ok = false;
+    NEMI_GL_FUNCS(NEMI_GL_LOAD)
+#undef NEMI_GL_LOAD
     return ok;
 }
-} // namespace aiverse::gfx
+} // namespace nemi::gfx
 #endif
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 namespace {
 
 // desktop GL only (ES / WebGL always encode into sRGB attachments); GLES headers lack the name
@@ -253,7 +253,7 @@ public:
         glBindBuffer(GL_UNIFORM_BUFFER, ubo_);
         glBufferData(GL_UNIFORM_BUFFER, kUniformRingSize, nullptr, GL_STREAM_DRAW);
         uboPool_ = flavor == Backend::GLES3;
-        if (const char* m = std::getenv("AIVERSE_GL_UBO"); m && *m) uboPool_ = std::strcmp(m, "pool") == 0;
+        if (const char* m = std::getenv("NEMI_GL_UBO"); m && *m) uboPool_ = std::strcmp(m, "pool") == 0;
 #endif
         // compressed formats: ETC2 is core in ES 3.0 (not in desktop GL 3.3, not guaranteed on WebGL2)
         std::string ext;
@@ -279,10 +279,10 @@ public:
         astc_ = has("texture_compression_astc");
         hdr_ = flavor == Backend::GL33 || has("EXT_color_buffer_float") || has("EXT_color_buffer_half_float");
         resolveBaseVertexDraws(flavor, has);
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         compute_.initialize(flavor);
 #if !defined(_WIN32)
-        if(const char* on=std::getenv("AIVERSE_GLES_GPU_TIMING");on&&std::strcmp(on,"1")==0&&
+        if(const char* on=std::getenv("NEMI_GLES_GPU_TIMING");on&&std::strcmp(on,"1")==0&&
            flavor==Backend::GLES3&&(" "+ext+" ").find(" GL_EXT_disjoint_timer_query ")!=std::string::npos)
             initGlesTimer();
 #endif
@@ -295,7 +295,7 @@ public:
         anisotropy_ = anisotropy_ && emscripten_webgl_enable_extension(ctx, "EXT_texture_filter_anisotropic");
         parallelCompile_ = parallelCompile_ && emscripten_webgl_enable_extension(ctx, "KHR_parallel_shader_compile");
 #endif
-        blockingBinds_ = std::getenv("AIVERSE_BLOCKING_SHADERS") != nullptr;
+        blockingBinds_ = std::getenv("NEMI_BLOCKING_SHADERS") != nullptr;
         khrParallel_ = parallelCompile_;
 #if defined(__ANDROID__)
         // Without KHR_parallel_shader_compile, worker threads stand in for the driver's background
@@ -327,7 +327,7 @@ public:
         return completedGpuToken_;
     }
     bool gpuHealthy() const override {
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         return !gpuTimelineFailed_&&compute_.healthy();
 #else
         return !gpuTimelineFailed_;
@@ -391,7 +391,7 @@ public:
 #if defined(_WIN32)
         if(window_ && !window_->activate()) return; // never delete names on a sibling context
 #endif
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         for(auto& read:computeReads_){if(read.sync)glDeleteSync(read.sync);if(read.staging)glDeleteBuffers(1,&read.staging);}
 #endif
         for (auto& read : textureReads_) {
@@ -401,7 +401,7 @@ public:
         textureReads_.clear();
         for (const auto& pending : gpuFences_) glDeleteSync(pending.second);
         gpuFences_.clear();
-#if !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__EMSCRIPTEN__)
         for(auto& pending:pixelReads_) {
             if(pending.fence)glDeleteSync(pending.fence);
             if(pending.pbo)glDeleteBuffers(1,&pending.pbo);
@@ -418,7 +418,7 @@ public:
         if (queryActive_ || scopeActive_) glEndQuery(GL_TIME_ELAPSED);
         for (const auto& t:timedQueries_) glDeleteQueries(1,&t.query);
         for (const auto& t:scopedQueries_) glDeleteQueries(1,&t.query);
-#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+#elif !defined(NEMI_GL_LOADER) && !defined(__EMSCRIPTEN__)
         if(glesTimerActive_) endGlesTimer();
         for(const auto& t:glesTimed_)glesDelete_(1,&t.query);
 #endif
@@ -485,8 +485,8 @@ public:
     // everything sent so far. Asked a hundred times a frame they were most of the frame. What runs every frame therefore
     // does not ask there: a kind of framebuffer is checked once, the error flag is read once in kErrorSweepFrames and
     // still ends in the log and in lastError(). Allocations of kAskedAllocation bytes and more, where memory can run
-    // out, always ask. AIVERSE_GL_CHECKS brings every question back. Other platforms ask as before.
-#if defined(__EMSCRIPTEN__) && !defined(AIVERSE_GL_CHECKS)
+    // out, always ask. NEMI_GL_CHECKS brings every question back. Other platforms ask as before.
+#if defined(__EMSCRIPTEN__) && !defined(NEMI_GL_CHECKS)
     static constexpr bool kAskEveryCall = false;
 #else
     static constexpr bool kAskEveryCall = true;
@@ -503,7 +503,7 @@ public:
         char text[96];
         std::snprintf(text, sizeof text, "GL: error 0x%04X in one of the last %u frames", unsigned(e), unsigned(kErrorSweepFrames));
         error_ = text;
-        std::fprintf(stderr, "%s (build with AIVERSE_GL_CHECKS to find the call)\n", text);
+        std::fprintf(stderr, "%s (build with NEMI_GL_CHECKS to find the call)\n", text);
         drainPendingGlErrors();
     }
     static uint64_t attachmentKind(uint64_t hash, uint64_t slot, const GLTexture& t, int mip) {
@@ -521,7 +521,7 @@ public:
         return glGetError()==GL_NO_ERROR;
     }
     uint64_t frameSerial() const override {
-#if defined(__EMSCRIPTEN__) || defined(AIVERSE_GL_LOADER)
+#if defined(__EMSCRIPTEN__) || defined(NEMI_GL_LOADER)
         return 0; // native readback/fenced frame identity not implemented
 #else
         return frameActive_ ? frameSerial_ : 0;
@@ -530,7 +530,7 @@ public:
 
     // ---------- buffers ----------
     size_t nativeBufferBytes(size_t logical)const{
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         // ES link reflection can require a 16-byte minimum SSBO block even
         // for one uint/uint2. Preserve logical extents for producer checks.
         if(compute_.supports())return std::max<size_t>(16,logical);
@@ -580,7 +580,7 @@ public:
         activateWindow();
         auto* b = buffers_.get(h.id);
         if (!b||!data||!size||offset>SIZE_MAX-size||offset+size>size_t(std::numeric_limits<GLsizeiptr>::max())/2) return;
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         compute_.forgetBuffer(b->id);
 #endif
         glBindBuffer(b->target, b->id);
@@ -598,7 +598,7 @@ public:
         const auto* b = buffers_.get(h.id);
         if (!b) return false;
         out = {b->size,1};
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         out.computeStorageBindable=compute_.bindable(nativeBufferBytes(b->size));
 #endif
         return true;
@@ -606,7 +606,7 @@ public:
     void destroyBuffer(BufferHandle h) override {
         activateWindow();
         if (auto* b = buffers_.get(h.id)) {
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
             compute_.forgetBuffer(b->id);
 #endif
             glDeleteBuffers(1, &b->id); buffers_.remove(h.id);
@@ -614,7 +614,7 @@ public:
         }
     }
 
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
     bool supportsCompute()const override{return compute_.supports()&&gpuHealthy();}
     bool supportsStorageTexture(PixelFormat format,TextureDimension dimension)const override{
         return gpuHealthy()&&hdr_&&compute_.imageOutput()&&format==PixelFormat::RGBA16F&&dimension==TextureDimension::Texture2D;
@@ -1049,7 +1049,7 @@ public:
             return {textures_.add(t)};
         }
         if(d.storage){
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
             // ES image bindings require immutable storage. The only admitted
             // format is single-level RGBA16F, also validated as a render target.
             glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA16F,d.width,d.height);
@@ -1374,7 +1374,7 @@ public:
         });
         for (uint32_t id : children) views_.remove(id);
         if (auto* t = textures_.get(h.id)) {
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
             compute_.forgetTexture(t->id);
 #endif
             if (t->renderbuffer) glDeleteRenderbuffers(1, &t->id);
@@ -1436,11 +1436,11 @@ public:
     bool deferredBuild_ = false;
     bool parallelCompile_ = false; // the driver (KHR_parallel_shader_compile) or worker threads build in the background
     bool khrParallel_ = false;     // KHR_parallel_shader_compile itself
-    bool blockingBinds_ = false; // AIVERSE_BLOCKING_SHADERS: a bind waits for its program as before
+    bool blockingBinds_ = false; // NEMI_BLOCKING_SHADERS: a bind waits for its program as before
     LoadingShaderLinkBudget loadingLinkBudget_;
     bool needsSlicedLoadingShaderWarmup() const override {
 #if defined(__EMSCRIPTEN__)
-        return ::aiverse::gfx::needsSlicedLoadingShaderWarmup(true,deferredBuild_,parallelCompile_,blockingBinds_);
+        return ::nemi::gfx::needsSlicedLoadingShaderWarmup(true,deferredBuild_,parallelCompile_,blockingBinds_);
 #else
         return false;
 #endif
@@ -1503,14 +1503,14 @@ public:
     }
 #if defined(__ANDROID__)
     // Program binary cache (GLES 3 core, OES_get_program_binary): a linked program is stored under
-    // AIVERSE_GL_PROGRAM_CACHE (the platform points it at the app's files; "0" turns it off) by a hash of
+    // NEMI_GL_PROGRAM_CACHE (the platform points it at the app's files; "0" turns it off) by a hash of
     // its full source and the driver, and later launches link it from that binary instead of compiling
     // GLSL. On an Adreno 610 the first frame of genesis_wild medium compiled model programs for 32-46 s.
     // A binary the driver rejects (driver update) is deleted and the program compiles from source.
     struct ProgramCache {
         std::string dir, driver;
         uint32_t fromSource = 0, fromCache = 0, stored = 0, missing = 0, rejected = 0;
-        bool logEach = false;   // AIVERSE_GL_PROGRAM_LOG=1: one line per program
+        bool logEach = false;   // NEMI_GL_PROGRAM_LOG=1: one line per program
         double sourceMs = 0, cacheMs = 0;
         uint32_t loggedSource = 0, loggedCache = 0, loggedWorker = 0;
     } programCache_;
@@ -1519,7 +1519,7 @@ public:
         return h ^ 0xff;   // separates consecutive strings
     }
     void initProgramCache(const char* renderer) {
-        const char* d = std::getenv("AIVERSE_GL_PROGRAM_CACHE");
+        const char* d = std::getenv("NEMI_GL_PROGRAM_CACHE");
         if (!d || !*d || std::strcmp(d, "0") == 0) return;
         GLint formats = 0;
         glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
@@ -1527,7 +1527,7 @@ public:
         const char* v = reinterpret_cast<const char*>(glGetString(GL_VERSION));
         programCache_.dir = d;
         ::mkdir(d, 0700);   // an explicit directory may not exist yet (the platform creates its default)
-        if (const char* l = std::getenv("AIVERSE_GL_PROGRAM_LOG")) programCache_.logEach = std::strcmp(l, "1") == 0;
+        if (const char* l = std::getenv("NEMI_GL_PROGRAM_LOG")) programCache_.logEach = std::strcmp(l, "1") == 0;
         programCache_.driver = std::string(renderer ? renderer : "") + "|" + (v ? v : "");
     }
     uint64_t programKey(const GLShader& s, const std::string& hdr) const {
@@ -1538,7 +1538,7 @@ public:
     }
     // Worker threads that compile programs while the device thread renders (ProgramBuildPool.h). Each has its
     // own GLES 3 context on a 1x1 pbuffer, not shared with the device's: it hands back the program binary.
-    // AIVERSE_GL_BUILD_THREADS sets their number (default 1, 0: off): on an Adreno 610 one
+    // NEMI_GL_BUILD_THREADS sets their number (default 1, 0: off): on an Adreno 610 one
     // thread was the fastest - with 3 each program took 3.2 s instead of 1.3 s and the device thread stalled
     // for up to 10 s, the driver serialises them. Only for deferred builds
     // (Device::setDeferredShaderBuild); a host that builds eagerly compiles on its own thread as before.
@@ -1559,7 +1559,7 @@ public:
     }
     void initBuildPool() {
         int threads = 1;
-        if (const char* t = std::getenv("AIVERSE_GL_BUILD_THREADS")) threads = std::atoi(t);
+        if (const char* t = std::getenv("NEMI_GL_BUILD_THREADS")) threads = std::atoi(t);
         threads = std::max(0, std::min(threads, int(std::thread::hardware_concurrency()) - 1));
         GLint formats = 0;
         glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
@@ -2018,7 +2018,7 @@ public:
         }
         return out;
     }
-#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+#elif !defined(NEMI_GL_LOADER) && !defined(__EMSCRIPTEN__)
     // Native ES opt-in. Extension entry points are resolved on the current
     // EGL context; never assume desktop timer functions exist on mobile.
     static constexpr GLenum kElapsedExt=0x88BF,kDisjointExt=0x8FBB,
@@ -2213,7 +2213,7 @@ public:
     void beginFrame(int w, int h) override {
         activateWindow();
         pollCompletedGpuFences();
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         deliverComputeReads();
 #endif
         if (!pendingProgramDeletes_.empty() &&
@@ -2222,7 +2222,7 @@ public:
         frameActive_ = true;
         fbW_ = w; fbH_ = h;
         deliverTextureReads();
-#if defined(__EMSCRIPTEN__) && defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
+#if defined(__EMSCRIPTEN__) && defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
         // The pixel transfer is synchronous on WebGL2, but callbacks keep
         // the public RHI contract: delivered on the next beginFrame.
         auto completedWeb = std::move(webTextureReads_);
@@ -2261,11 +2261,11 @@ public:
 #if defined(__APPLE__) || defined(_WIN32)
         if (scopeActive_) endGpuScope();
         if (queryActive_) {glEndQuery(GL_TIME_ELAPSED);queryActive_=false;glFlush();}
-#elif !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+#elif !defined(NEMI_GL_LOADER) && !defined(__EMSCRIPTEN__)
         endGlesTimer();
 #endif
         if (uboPool_) poolEndFrame();
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         if(compute_.active()){endCompute();compute_.fail();}
 #endif
         if (frameActive_) {
@@ -2357,7 +2357,7 @@ public:
     bool readTextureAsync(TextureHandle h, TextureReadbackDesc request,
                           TextureReadFn callback) override {
         activateWindow();
-#if defined(__EMSCRIPTEN__) && defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
+#if defined(__EMSCRIPTEN__) && defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
         // Opt-in acceptance-only, bounded synchronous WebGL2 GPU readback.
         // Browser WebGL2 does not permit portable mapping of a pack PBO.
         // Defer the callback to next beginFrame, NOT the pixel transfer.
@@ -2812,7 +2812,7 @@ public:
     bool readTexturePixelAsync(TextureHandle h,int x,int y,
                                PixelReadFn callback) override {
         activateWindow();
-#if defined(AIVERSE_GL_LOADER) || defined(__EMSCRIPTEN__)
+#if defined(NEMI_GL_LOADER) || defined(__EMSCRIPTEN__)
         (void)h;(void)x;(void)y;(void)callback;
         return false;
 #else
@@ -2866,7 +2866,7 @@ public:
 #endif
     }
     void deliverPixelReads() {
-#if !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__EMSCRIPTEN__)
         std::vector<std::pair<PixelReadFn,std::vector<std::uint8_t>>> ready;
         for(auto it=pixelReads_.begin();it!=pixelReads_.end();) {
             const GLenum status=glClientWaitSync(it->fence,0,0);
@@ -2926,7 +2926,7 @@ public:
         if (d.clearColorEnabled) { glClearColor(d.clearColor[0], d.clearColor[1], d.clearColor[2], d.clearColor[3]); mask |= GL_COLOR_BUFFER_BIT; }
         if (d.clearDepthEnabled) {
             glDepthMask(GL_TRUE);
-#if defined(AIVERSE_GL_LOADER)
+#if defined(NEMI_GL_LOADER)
             glClearDepth(d.clearDepth);
 #else
             glClearDepthf(d.clearDepth);
@@ -3059,7 +3059,7 @@ public:
                src->fmt!=dst->fmt||!src->renderTarget||!dst->renderTarget||
                src->dimension!=TextureDimension::Texture2D||dst->dimension!=TextureDimension::Texture2D||
                src->samples!=1||dst->samples!=1||src->w!=dst->w||src->h!=dst->h)return false;
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
             if(compute_.active())return false;
             if(src->storage){
                 drainPendingGlErrors();if(!gpuHealthy())return false;
@@ -3096,7 +3096,7 @@ public:
         // mip/layer selection, compute visibility or attachment feedback.
         if(info_.backend!=Backend::GLES3||info_.renderTargetFlipY||
            !frameActive_||inPass_||!gpuHealthy()||srgbWrite_)return false;
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
         if(compute_.active())return false;
 #endif
         const TextureHandle handles[]={srcColor,srcDepth,dstColor,dstDepth};
@@ -3328,7 +3328,7 @@ public:
     // still reference makes Adreno copy the whole ring on every draw (simpleperf, Adreno 610: 65 % of the
     // game thread in kgsl_sharedmem_alloc under setUniforms). Every setUniforms gets its own small buffer
     // instead, from one of three per-frame pools; a pool is reused only after its frame's fence, so the
-    // buffer is never busy and SubData neither copies nor allocates. AIVERSE_GL_UBO=ring restores the ring.
+    // buffer is never busy and SubData neither copies nor allocates. NEMI_GL_UBO=ring restores the ring.
     struct UboPool { std::vector<GLuint> bufs; std::vector<size_t> caps; size_t next = 0; GLsync fence = nullptr; };
     static constexpr int kUboPools = 3;
     void poolUniforms(int slot, const void* data, size_t size) {
@@ -3478,7 +3478,7 @@ private:
     uint64_t nextGpuToken_ = 1;
     uint64_t completedGpuToken_ = 0;
     bool frameActive_ = false,gpuTimelineFailed_=false;
-#if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
     GlesComputeRuntime compute_;
     struct ComputeRead {GLuint staging{};GLsync sync{};size_t bytes{};BufferReadFn callback;};
     std::vector<ComputeRead> computeReads_;
@@ -3507,7 +3507,7 @@ private:
     uint64_t frameSerial_=0; // native owner-frame identity (inPass_/frameActive_ declared above/below)
     std::vector<GLFramebuffer> fbos_;
     std::vector<GLTextureRead> textureReads_;
-#if defined(__EMSCRIPTEN__) && defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
+#if defined(__EMSCRIPTEN__) && defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
     struct WebTextureRead {
         TextureReadFn callback;
         TextureReadbackResult value;
@@ -3524,7 +3524,7 @@ private:
     std::array<PixelFormat, kMaxRenderTargetColors> explicitPassFormats_{};
     uint64_t nextRetirementToken_=1;
     std::map<uint64_t,GLsync> retirementFences_;
-#if !defined(AIVERSE_GL_LOADER) && !defined(__EMSCRIPTEN__)
+#if !defined(NEMI_GL_LOADER) && !defined(__EMSCRIPTEN__)
     struct PixelRead {
         GLuint pbo=0;
         GLsync fence=nullptr;
@@ -3578,23 +3578,23 @@ private:
     using DrawElementsBaseVertexFn = void (APIENTRY*)(GLenum, GLsizei, GLenum, const void*, GLint);
     using DrawElementsInstancedBaseVertexFn = void (APIENTRY*)(GLenum, GLsizei, GLenum, const void*, GLsizei, GLint);
     // Ring path only (desktop GL; GLES uses the fenced pools above): opt-in
-    // AIVERSE_GL_UNIFORM_MAP=1 writes through glMapBufferRange(UNSYNCHRONIZED).
+    // NEMI_GL_UNIFORM_MAP=1 writes through glMapBufferRange(UNSYNCHRONIZED).
     // Off by default: on Adreno 610 the unsynchronized map measured slower than
     // the pools (150 vs 79 ms), and no desktop driver measurement exists yet.
     const bool mapUniformsUnsynchronized_ = [] {
-        const char* v = std::getenv("AIVERSE_GL_UNIFORM_MAP");
+        const char* v = std::getenv("NEMI_GL_UNIFORM_MAP");
         return v && std::strcmp(v, "1") == 0;
     }();
     DrawElementsBaseVertexFn drawElementsBaseVertex_ = nullptr;
     DrawElementsInstancedBaseVertexFn drawElementsInstancedBaseVertex_ = nullptr;
     template<class Has>
     void resolveBaseVertexDraws(Backend flavor, const Has& has) {
-        if (const char* off = std::getenv("AIVERSE_GL_NATIVE_BASE_VERTEX"); off && std::strcmp(off, "0") == 0) return;
+        if (const char* off = std::getenv("NEMI_GL_NATIVE_BASE_VERTEX"); off && std::strcmp(off, "0") == 0) return;
 #if defined(__APPLE__)
         (void)flavor; (void)has;
         drawElementsBaseVertex_ = &::glDrawElementsBaseVertex;
         drawElementsInstancedBaseVertex_ = &::glDrawElementsInstancedBaseVertex;
-#elif defined(AIVERSE_GL_LOADER)
+#elif defined(NEMI_GL_LOADER)
         (void)has;
         if (flavor != Backend::GL33) return;
         drawElementsBaseVertex_ = reinterpret_cast<DrawElementsBaseVertexFn>(wglGetProcAddress("glDrawElementsBaseVertex"));
@@ -3648,4 +3648,4 @@ bool blitGlColorToFramebuffer(Device& device,TextureHandle source,unsigned frame
 }
 std::unique_ptr<Device> createGLDevice(Backend flavor) { return std::make_unique<GLDevice>(flavor); }
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

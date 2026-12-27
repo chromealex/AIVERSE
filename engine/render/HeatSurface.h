@@ -7,7 +7,7 @@
 #include <array>
 #include <unordered_map>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct HeatSurface {
     enum Part { Solid, Clear, Warm, Hot, White, Water, Count };       // Clear: ice and glass; Water: cool liquids that let light through
@@ -173,4 +173,4 @@ private:
     std::array<Mesh, HeatSurface::Count> meshes_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

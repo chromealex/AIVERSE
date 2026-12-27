@@ -5,7 +5,7 @@
 #include "BspShaderImages.h"
 #include "LightmapUv.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 // A Quake III patch is a grid of overlapping quadratic Bezier spans.
 // Sample each shared boundary once so adjoining spans have identical vertices.
@@ -286,4 +286,4 @@ std::unique_ptr<Model> loadBsp(const std::string& path, const std::string& bytes
     model->finalize();
     return model;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

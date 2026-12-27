@@ -3,7 +3,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfBrickKey {
  uint64_t world{},region{};
  int64_t x{},y{},z{};

@@ -13,7 +13,7 @@
 #include "FxLiveEmission.h"
 #include <optional>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraFxGpuSpawnSettings {
     float particlesPerSecond=0;
@@ -229,4 +229,4 @@ inline float spectraFxSpawnQualityScale(FxQuality quality) {
     return 0;
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

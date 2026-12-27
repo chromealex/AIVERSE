@@ -7,7 +7,7 @@
     "CMakePresets.json",
     "demos/museum/stage_website.py",
     "docs/agents/feature-policy.json",
-    "docs/agents/using-aiverse.md",
+    "docs/agents/using-nemi.md",
     "docs/devlog/systems.json",
     "docs/renderbench-walk-web.md",
     "tools/skills/intents.json",
@@ -128,7 +128,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "docs/renderbench-walk-web.md, docs/agents/using-aiverse.md, example README.",
+      "note": "docs/renderbench-walk-web.md, docs/agents/using-nemi.md, example README.",
       "evidence": [
         "docs/agent-handoffs/web-walk-starter-initial.md"
       ]

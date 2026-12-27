@@ -99,7 +99,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Main job 154853962925 in run 50210631616 passed 1035 CTest cases, deferred migration without changing game.json and resized and restored the Scene dock. The standalone check then found no AiverseGame child: demos/order-upgrade needs the courtyard native module, which the package lacks, so Studio refused the launch. Stage 02627cfb uses the module-free format 4 demos/construction-preview. The standalone window, physical input and Vulkan scenarios remain pending the next main run.",
+      "note": "Main job 154853962925 in run 50210631616 passed 1035 CTest cases, deferred migration without changing game.json and resized and restored the Scene dock. The standalone check then found no NemiGame child: demos/order-upgrade needs the courtyard native module, which the package lacks, so Studio refused the launch. Stage 02627cfb uses the module-free format 4 demos/construction-preview. The standalone window, physical input and Vulkan scenarios remain pending the next main run.",
       "evidence": [
         "docs/evidence/combined-5-ci-windows-linux.json",
         "docs/agent-handoffs/agent-50-windows-player.md"

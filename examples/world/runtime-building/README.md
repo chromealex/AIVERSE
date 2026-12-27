@@ -1,7 +1,7 @@
-# Runtime procedural buildings in packaged AIVERSE games
+# Runtime procedural buildings in packaged Nemi games
 
 The CPU generator is not an editor feature: it belongs to the portable C++20 library
-AIVERSE::lib_building_style. It supports generation after release on Mac,
+NEMI::lib_building_style. It supports generation after release on Mac,
 Windows, Linux, mobile and (subject to compilation verification) Web/WASM.
 
 ## Game C++ API
@@ -10,7 +10,7 @@ Windows, Linux, mobile and (subject to compilation verification) Web/WASM.
 #include <engine/toolkit/RuntimeBuildingGenerator.h>
 #include "engine/buildings/RuntimeBuildingModel.h"
 
-using namespace aiverse::lib::systems;
+using namespace nemi::lib::systems;
 RuntimeBuildingGenerator buildings;
 std::string error;
 
@@ -31,7 +31,7 @@ if (!output) {
 } else {
     auto boxes=output.building.boxes; // pass to the physics/ECS owner
     auto gates=output.building.gates; // static entrance anchors
-    auto cpuModel=aiverse::building::runtimeBuildingModel(output.building);
+    auto cpuModel=nemi::building::runtimeBuildingModel(output.building);
     // Hand cpuModel to the existing renderer owner. Only on its GPU thread:
     // render::uploadModel(device, *cpuModel)
     // Publish/retire via existing GPU lifetime mechanism.
@@ -51,7 +51,7 @@ needed. Avoid mutating the style registry while worker threads generate.
 ## CMake and limitations
 
 ~~~cmake
-target_link_libraries(my_game PRIVATE AIVERSE::lib_building_style)
+target_link_libraries(my_game PRIVATE NEMI::lib_building_style)
 # Renderer3D upload/conversion also needs your existing renderer runtime link.
 ~~~
 
@@ -560,8 +560,8 @@ admission and interest ownership; no automatic broadcast of passengers.
 
 Build the genre-free native reference host:
 
-    cmake --build build --target aiverse_building_world_example
-    ./build/aiverse_building_world_example .
+    cmake --build build --target nemi_building_world_example
+    ./build/nemi_building_world_example .
     ctest --test-dir build -R '^building_native_world_replica$' --output-on-failure
 
 The executable uses the actual GameModule/Simulation, existing SpatialWorld,
@@ -587,7 +587,7 @@ All four shared runtime feature paths are now implemented in source:
 
 Acceptance targets (not yet executed here):
 
-    cmake --build build --target aiverse_building_world_example
+    cmake --build build --target nemi_building_world_example
     ctest --test-dir build -R '^building_native_world_(replica|lockstep|physis)$' --output-on-failure
 
-PHYSIS case exists only with AIVERSE_ENABLE_PHYSICS=ON. Replica case now exercises remote CPU draw pose generation; actual GPU capture and shipping-project actor motor still need native acceptance. The lockstep case compares replay checksums and runs the existing RollbackSession late-input path.
+PHYSIS case exists only with NEMI_ENABLE_PHYSICS=ON. Replica case now exercises remote CPU draw pose generation; actual GPU capture and shipping-project actor motor still need native acceptance. The lockstep case compares replay checksums and runs the existing RollbackSession late-input path.

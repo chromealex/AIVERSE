@@ -3,9 +3,9 @@
 // its existing skinned shader path AFTER morph deformation.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
-inline constexpr const char* kVividMeshStreamMSL = AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr const char* kVividMeshStreamMSL = NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Params {uint vertexCount; uint reserved0; uint reserved1; uint reserved2;};
@@ -70,4 +70,4 @@ void main() {
 }
 )GLSL";
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

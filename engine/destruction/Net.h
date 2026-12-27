@@ -15,7 +15,7 @@
 #include "engine/sim/Command.h"
 #include "engine/sim/Simulation.h"
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 // args layout: [0] kind (1 direct, 2 area), [1] amount; area also [2] radius in Q8 (1/256 m); centre in Command::point.
 inline Command damageCommand(std::uint16_t type, std::uint32_t tick, Entity target, std::int64_t amount) {
@@ -128,4 +128,4 @@ inline DestructionView diffView(const DestructionView& before, const Destruction
     return d;
 }
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

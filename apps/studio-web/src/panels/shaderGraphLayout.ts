@@ -1,4 +1,4 @@
-// Pure display/layout adapter. Graphs are authored by AIVERSE, not executed in the browser.
+// Pure display/layout adapter. Graphs are authored by Nemi, not executed in the browser.
 export interface GraphNode {
  id: string; op: string; inputs?: string[]; position?: number[]; value?: number|number[]; name?:string; mask?:string; texture?:string; srgb?:boolean;
 }

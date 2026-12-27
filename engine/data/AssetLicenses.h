@@ -7,7 +7,7 @@
 #include <fstream>
 #include <set>
 
-namespace aiverse::licenses {
+namespace nemi::licenses {
 namespace fs = std::filesystem;
 
 inline std::string digest(const fs::path& path) {
@@ -114,4 +114,4 @@ inline Json audit(const fs::path& root, bool verifyBytes) {
     result.set("issues", std::move(issues));
     return result;
 }
-} // namespace aiverse::licenses
+} // namespace nemi::licenses

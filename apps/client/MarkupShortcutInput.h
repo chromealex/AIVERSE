@@ -8,8 +8,8 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace aiverse::client {
-namespace mfi = aiverse::lib::gameplay::inputflow;
+namespace nemi::client {
+namespace mfi = nemi::lib::gameplay::inputflow;
 class MarkupShortcutInput {
 public:
     using Key=platform::Key;
@@ -104,4 +104,4 @@ private:
         return result;
     }
 };
-} // namespace aiverse::client
+} // namespace nemi::client

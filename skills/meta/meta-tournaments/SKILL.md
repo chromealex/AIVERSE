@@ -1,6 +1,6 @@
 ---
 name: meta-tournaments
-description: Configure seasonal ranked tournament cohorts, league promotion/demotion and durable reward mail using AIVERSE C++ meta Service.
+description: Configure seasonal ranked tournament cohorts, league promotion/demotion and durable reward mail using Nemi C++ meta Service.
 ---
 
 1. Read the tournament RPC/config sections in `docs/meta-service.md`.
@@ -11,8 +11,8 @@ description: Configure seasonal ranked tournament cohorts, league promotion/demo
 6. Test ties, incomplete groups, late submissions, duplicate settlement, save/reload and failed CAS. Promotion uses ordered position; reward lookup uses displayed rank.
 7. Report this as ranked cohorts, not a bracket engine or network matchmaking. Preserve pending definitions and archived results explicitly.
 
-Server library: `AIVERSE::meta_tournaments`. Select `tournaments` in
-`aiverse_add_meta_server(game_meta MODULES ...)`, include `game_meta.h`, and construct
+Server library: `NEMI::meta_tournaments`. Select `tournaments` in
+`nemi_add_meta_server(game_meta MODULES ...)`, include `game_meta.h`, and construct
 `Service(kits::game_meta(), config, state, commit, draw)`. Native OBJECT modules use
-`aiverse_native_use_meta(target game_meta)`. Client callers link only `AIVERSE::meta_client`;
+`nemi_native_use_meta(target game_meta)`. Client callers link only `NEMI::meta_client`;
 SQL and private definitions remain server-side. Dependencies: social.

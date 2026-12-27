@@ -20,9 +20,9 @@
 #include <iterator>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
-namespace nn = aiverse::neural;
+namespace nn = nemi::neural;
 namespace fs = std::filesystem;
 
 fs::path projectFile(const Workspace& ws, const std::string& rel, const char* what) {
@@ -254,16 +254,16 @@ void registerNeuralModelOps(Workspace& ws) {
             r.set("cpuGmacs", Json::number(ms > 0 ? double(s.plan().multiplyAdds) / (ms * 1e6) : 0.0, 3));
             r.set("gpu", Json::string("unavailable in a headless host"));
             // Where the time goes: the same runs again through a Compute Profiler (one frame per run), per catalog row.
-            aiverse::compute::ComputeProfiler profiler;
+            nemi::compute::ComputeProfiler profiler;
             s.setProfiler(&profiler);
-            const uint32_t frames = uint32_t(std::clamp(runs, 1, int(aiverse::compute::kMaxComputeCaptureFrames)));
+            const uint32_t frames = uint32_t(std::clamp(runs, 1, int(nemi::compute::kMaxComputeCaptureFrames)));
             profiler.start(frames);
             for (uint32_t i = 0; i < frames; ++i) {
                 s.runCpu();
                 profiler.endFrame(i + 1);
             }
             s.setProfiler(nullptr);
-            const auto twins = aiverse::compute::computeTwins();
+            const auto twins = nemi::compute::computeTwins();
             std::vector<uint64_t> ns(twins.size(), 0), calls(twins.size(), 0);
             uint64_t total = 0;
             for (const auto& fr : profiler.frames())
@@ -329,4 +329,4 @@ void registerNeuralModelOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

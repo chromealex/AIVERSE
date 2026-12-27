@@ -10,7 +10,7 @@
 #include <vector>
 #include "BakeScene.h"
 
-namespace aiverse::bake {
+namespace nemi::bake {
 
 class SceneBuilder {
 public:
@@ -40,4 +40,4 @@ private:
     std::map<uint64_t, int> materialIds_;
 };
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

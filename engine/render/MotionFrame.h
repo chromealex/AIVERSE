@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::render::detail {
+namespace nemi::render::detail {
 
 // One immutable snapshot after submission. A source may contribute several
 // nodes and primitives. Their full keys, including the source generation,
@@ -58,4 +58,4 @@ private:
     Pool<Pose> poses_;
 };
 
-} // namespace aiverse::render::detail
+} // namespace nemi::render::detail

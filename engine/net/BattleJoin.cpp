@@ -5,7 +5,7 @@
 #include "SecureUdp.h"
 #endif
 
-namespace aiverse::net {
+namespace nemi::net {
 
 std::unique_ptr<NetClient> joinBattle(const std::string& ticketText, const BattleJoinOptions& opt, std::string* reason) {
     auto fail = [reason](const char* why) { if (reason) *reason = why; return std::unique_ptr<NetClient>(); };
@@ -60,4 +60,4 @@ void applyBattlePayload(Json& map, const MatchPayloadMsg& payload) {
     }
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net

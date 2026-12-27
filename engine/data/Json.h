@@ -9,7 +9,7 @@
 #include <cstdint>
 #include "../core/Fixed.h"
 
-namespace aiverse {
+namespace nemi {
 
 class Json;
 // Tools only (rules_lint, rules_schema): while installed on a thread, every key lookup (has, [],
@@ -104,4 +104,4 @@ private:
 
 struct JsonError : std::runtime_error { using std::runtime_error::runtime_error; };
 
-} // namespace aiverse
+} // namespace nemi

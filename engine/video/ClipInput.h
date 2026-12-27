@@ -9,7 +9,7 @@
 
 #include <span>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 inline constexpr const char* kClipRecord = "Clip.Record";
 inline constexpr const char* kClipSaveReplay = "Clip.SaveReplay";
@@ -48,4 +48,4 @@ inline bool replaySaveRequested(std::span<const lib::gameplay::inputflow::Action
     return false;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

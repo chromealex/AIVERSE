@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfHeightPyramid.h"
 #include "LumaWeaveHybridSdfGeometryChanges.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Both snapshots must describe the same regional grid. Caller guarantees
 // all changed vertices are included, and publishes only on the owner thread.
 inline bool applySdfTerrainEdit(SdfHeightPyramid& pyramid,SdfGeometryChanges& journal,

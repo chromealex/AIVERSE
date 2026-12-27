@@ -1,7 +1,7 @@
 #pragma once
 #include "Cloth.h"
 #include <array>
-namespace aiverse::cloth {
+namespace nemi::cloth {
 struct LodSettings {
     std::array<float,3> distances{20,50,100}; // metres from camera to rest-patch centre
     std::array<unsigned,4> periods{1,2,4,6}; // ticks at 60 Hz: 60 / 30 / 15 / 10 Hz

@@ -92,7 +92,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Linux gcc and clang build with -Werror and aiverse_tests passes on both. Fork CI and local results are recorded in the handoff; no in-repo test report.",
+      "note": "Linux gcc and clang build with -Werror and nemi_tests passes on both. Fork CI and local results are recorded in the handoff; no in-repo test report.",
       "evidence": [
         "docs/agent-handoffs/liqua-heatpass-unused-pi-initial.md"
       ]

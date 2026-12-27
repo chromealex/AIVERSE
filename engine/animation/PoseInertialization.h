@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 struct BonePoseVelocity {
     render::float3 translation{},angular{},scale{};
     std::array<float,render::kMaxMorphTargets> morph{};
@@ -118,4 +118,4 @@ public:
     }
     static void reset(PoseRecoveryState& data){data.nodes_.clear();data.time_=data.duration_=0;}
 };
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

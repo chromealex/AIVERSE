@@ -3,8 +3,8 @@
 // engine/ and libraries/ to preserve gameplay/render dependency direction.
 // Reuses VIVID's cross-RHI ModelVertex override path, not a second renderer.
 #pragma once
-#include "aiverselib/world/WorldProcessesQueries.h"
-#include "aiverselib/world/MorphPlanetModelFrame.h"
+#include "nemilib/world/WorldProcessesQueries.h"
+#include "nemilib/world/MorphPlanetModelFrame.h"
 #include "MorphVertexDeformation.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/ModelVertexStreamOverride.h"
@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 
 class MorphModelStream {
 public:
@@ -251,4 +251,4 @@ private:
     std::vector<MorphVertexBinding> bindings_;
     std::string error_;
 };
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

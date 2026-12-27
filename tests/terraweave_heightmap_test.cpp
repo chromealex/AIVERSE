@@ -3,7 +3,7 @@
 #include <limits>
 #include <stdexcept>
 
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 int main() {
     TerrainSettings t;

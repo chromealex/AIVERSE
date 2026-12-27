@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/core/Hash.h"
 #include "engine/data/Json.h"
-namespace aiverse::bench {
+namespace nemi::bench {
 // Recipe hash of the baked light cache (.avgic): everything that changes baked light, nothing that
 // is presentation only (cameras, post, look, volumetric haze, mesh AO, roughness overrides,
 // models marked "bake": false).

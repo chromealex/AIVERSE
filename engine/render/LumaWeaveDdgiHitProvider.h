@@ -2,9 +2,9 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiSpatialGpu.h"
 #include "LumaWeaveDdgiUpdatePass.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline std::string ddgiHitQuerySource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 #define V4 float4

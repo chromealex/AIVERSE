@@ -2,7 +2,7 @@
 
 The hero of a top-down game (docs/direct-control.md) carries a row of weapons with their own ammo, fires the one in hand
 along his aim, collects pickups from the ground and earns money for kills, as in GTA2. Simulation:
-`modules/rts/RtsArsenal.{h,cpp}`. Tests: `aiverse_tests arsenal_`. City project data: `tools/citygen/add_arsenal.py`.
+`modules/rts/RtsArsenal.{h,cpp}`. Tests: `nemi_tests arsenal_`. City project data: `tools/citygen/add_arsenal.py`.
 
 ## How it works
 

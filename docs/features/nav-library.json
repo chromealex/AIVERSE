@@ -45,13 +45,13 @@
     "engine/spatial/GraphRegionCache.h",
     "engine/spatial/GraphSearch.h",
     "engine/spatial/NavMesh.h",
-    "libraries/include/aiverselib/bots/VolumeNav.h",
-    "libraries/include/aiverselib/mechanics/TacticsGrid.h",
-    "libraries/include/aiverselib/mechanics/TacticsLevels.h",
+    "libraries/include/nemilib/bots/VolumeNav.h",
+    "libraries/include/nemilib/mechanics/TacticsGrid.h",
+    "libraries/include/nemilib/mechanics/TacticsLevels.h",
     "skills/catalog.json",
-    "skills/core/aiverse-nav/SKILL.md",
-    "skills/core/aiverse-spatial/SKILL.md",
-    "skills/world/aiverse-pathfinding/SKILL.md",
+    "skills/core/nemi-nav/SKILL.md",
+    "skills/core/nemi-spatial/SKILL.md",
+    "skills/world/nemi-pathfinding/SKILL.md",
     "tests/UnitTests.h",
     "tests/libraries/nav_path_migration.cpp",
     "tests/libraries/nav_search.cpp",
@@ -94,16 +94,16 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverse::nav headers in engine/nav; callers switched with bit-identical results.",
+      "note": "nemi::nav headers in engine/nav; callers switched with bit-identical results.",
       "evidence": [
-        "skills/core/aiverse-nav/SKILL.md"
+        "skills/core/nemi-nav/SKILL.md"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "New aiverse-nav skill registered in the catalog; aiverse-spatial and aiverse-pathfinding updated.",
+      "note": "New nemi-nav skill registered in the catalog; nemi-spatial and nemi-pathfinding updated.",
       "evidence": [
-        "skills/core/aiverse-nav/SKILL.md"
+        "skills/core/nemi-nav/SKILL.md"
       ]
     },
     "mcp": {
@@ -152,7 +152,7 @@
     },
     "headless": {
       "status": "not_run",
-      "note": "Headless game searches covered by aiverse_tests golden; dedicated headless run not done.",
+      "note": "Headless game searches covered by nemi_tests golden; dedicated headless run not done.",
       "evidence": []
     },
     "examples": {
@@ -187,8 +187,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-nav",
-      "aiverse-pathfinding"
+      "nemi-nav",
+      "nemi-pathfinding"
     ],
     "mcp_tools": [],
     "studio_panels": [],

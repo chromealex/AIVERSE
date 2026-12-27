@@ -12,20 +12,20 @@ are added. A generic public library is NOT equivalent to converting existing
 gameplay; track library publication and actual RTS/FPS adoption separately.
 
 New reusable opt-in ECS packages:
-- `AIVERSE::lib_ecs_timed_mechanics` — reload/fire gate, health/energy regen,
-  despawn by tick; `skills/gameplay/aiverse-ecs-timed-mechanics/SKILL.md`.
-- `AIVERSE::lib_ecs_locomotion` — component-based input/state/output around
-  existing shared fixed-point `stepMotion`; `skills/gameplay/aiverse-ecs-locomotion/SKILL.md`.
-- `AIVERSE::lib_ecs_inventory` — ordered, transactional inventory add/remove/
+- `NEMI::lib_ecs_timed_mechanics` — reload/fire gate, health/energy regen,
+  despawn by tick; `skills/gameplay/nemi-ecs-timed-mechanics/SKILL.md`.
+- `NEMI::lib_ecs_locomotion` — component-based input/state/output around
+  existing shared fixed-point `stepMotion`; `skills/gameplay/nemi-ecs-locomotion/SKILL.md`.
+- `NEMI::lib_ecs_inventory` — ordered, transactional inventory add/remove/
   transfer using the shared inventory policies;
-  `skills/gameplay/aiverse-ecs-inventory/SKILL.md`.
+  `skills/gameplay/nemi-ecs-inventory/SKILL.md`.
 All have cross-genre CTest/standalone experiment runner entries but **native
 results remain unverified** until the suite executes. Keep the legacy FPS/RTS
 systems in place until explicit one-writer authority, save/network and replay
 parity tests pass. Continue annotating every code stage in
 `docs/editor-unification-handoff.md`.
 
-AIVERSE is **a composable game-mechanics engine**, not a collection of
+Nemi is **a composable game-mechanics engine**, not a collection of
 hard-coded RTS/FPS implementations. Every new gameplay feature, library or
 mechanic MUST follow the **Components + Systems** model:
 
@@ -69,7 +69,7 @@ mechanic MUST follow the **Components + Systems** model:
    compiling and running applicable checks.
 
 **Required shared shooting package:** use
-`AIVERSE::lib_ecs_weapon_launch` (public
+`NEMI::lib_ecs_weapon_launch` (public
 `"engine/mechanics/EcsWeaponLaunchSystems.h"`), composed with the existing
 `ecs-projectile-systems` and `ecs-impact-damage` packages, for new
 weapon/shot/impact gameplay. Do not implement separate projectile
@@ -93,13 +93,13 @@ Use `ecs_integer_health_commit_test` plus actual FPS ECS ON/OFF,
 save v9 and rollback parity. This does **not** make `HitPointsComponent`
 canonical for live FPS: the canonical FPS owner remains `ActorRuntime`
 until a versioned migration. Do not create parallel mutable health copies.
-See `skills/gameplay/aiverse-ecs-impact-damage/SKILL.md`.
+See `skills/gameplay/nemi-ecs-impact-damage/SKILL.md`.
 
 
 **Optional queued ECS impact barrier:** for games that deliberately separate
-motion from damage resolution, use `AIVERSE::lib_ecs_impact_queue`
-(`<aiverselib/mechanics/EcsImpactQueueSystems.h>`,
-`skills/gameplay/aiverse-ecs-impact-queue/SKILL.md`).
+motion from damage resolution, use `NEMI::lib_ecs_impact_queue`
+(`<nemilib/mechanics/EcsImpactQueueSystems.h>`,
+`skills/gameplay/nemi-ecs-impact-queue/SKILL.md`).
 `OrderedImpactQueue` and its monotonically increasing sequence are World
 resources that MUST be saved/hashed/rollbacked; callbacks retain independent
 armor/faction/shield rules, and queued impacts run in canonical submission
@@ -111,15 +111,15 @@ fixture is `ecs_cross_host_impact_queue_test`; compilation and real
 RTS/FPS integration remain pending.
 
 **Implemented hitscan capability split (2026-11-18):** Use
-`AIVERSE::lib_ecs_hitscan` (`EcsHitscanSystems.h`) to select the nearest
+`NEMI::lib_ecs_hitscan` (`EcsHitscanSystems.h`) to select the nearest
 valid fixed-point ray hit over current or rewound poses. For games that can
 stage hits after a source ECS traversal, compose
-`AIVERSE::lib_ecs_hitscan_resolution`
+`NEMI::lib_ecs_hitscan_resolution`
 (`EcsHitscanResolutionSystems.h`, `HitscanIntentComponent`,
 `addHitscanResolutionSystem`) with
-`AIVERSE::lib_ecs_impact_damage` and its `DamageQueue`/resolution barrier.
-Skills: `skills/gameplay/aiverse-ecs-hitscan/SKILL.md`,
-`skills/gameplay/aiverse-ecs-hitscan-resolution/SKILL.md`.
+`NEMI::lib_ecs_impact_damage` and its `DamageQueue`/resolution barrier.
+Skills: `skills/gameplay/nemi-ecs-hitscan/SKILL.md`,
+`skills/gameplay/nemi-ecs-hitscan-resolution/SKILL.md`.
 Test: `ecs_hitscan_resolution_test` exercises two independent GameModule hosts,
 invalid/blocked fire requests, stable multi-shooter order, full ECS health
 reduction and deep/COW snapshot replay. As of this entry native execution
@@ -137,7 +137,7 @@ path remain independently composable; no `isFPS`/`isRTS` motion flag.
 **Actual shared projectile collision adoption (2026-11-18):** the live FPS
 `ActorProjectiles.cpp` programmed-projectile stage now calls
 `selectSweptProjectileContact` in
-`AIVERSE::lib_ecs_projectile_systems` (`EcsSweepQuerySystems.h`).
+`NEMI::lib_ecs_projectile_systems` (`EcsSweepQuerySystems.h`).
 Selects nearest dynamic target with fixed-point swept bounds, endpoint
 fraction=1 and stable semantic-ID ties. It keeps the older wall, penetration,
 damage and projectile-program side effects in the original order. Its
@@ -188,7 +188,7 @@ components**. Ordering is `actor.ecsHydrate -> fps.compat.projectilePrograms
 The ordinary-stage `stepOrdinaryProjectile` solver is reused by the
 legacy mode and ECS mode, preserves exact instantaneous hit/fuse/smoke
 order and uses shared `stepBouncingProjectile` from
-`AIVERSE::lib_ecs_projectile_systems` for physical grenade motion.
+`NEMI::lib_ecs_projectile_systems` for physical grenade motion.
 RTS abstract missiles use separate kinematic motion without physics.
 
 Do not treat the compatibility `State::projectiles` array as canonical
@@ -240,7 +240,7 @@ Next migrate direct gameplay systems one by one, verify same-tick side-effect
 ordering and byte-identical checksums to the default mode, then remove the
 temporary State arrays once all uses are gone. Legacy save v9 and network
 format must remain compatible until an explicitly versioned migration.
-Run `aiverse_actor_tests`, `actor_transport`, checksum replay, sanitizer and
+Run `nemi_actor_tests`, `actor_transport`, checksum replay, sanitizer and
 universal Editor tests on the integrated branch before main merge.
 
 ## ECS 2.0 experimental work (PR #8)
@@ -283,7 +283,7 @@ Runtime open/close/toggle with speed for doors, gates, operable windows and the 
 `BuildingWorldRuntime`: canonical "building.scenes" v2 (direction + speed added, v1 migration), lockstep
 "building.lockstep" v2, derived per-tick `BuildingModuleEventLog`. Do not add a second door state store or
 mirror entity; read `moduleStates`/events and issue `makeModuleCommand`. Docs: docs/building-functional-recipes.md
-(Runtime functional modules), skill skills/world/aiverse-building-modules, manifest docs/features/building-runtime-modules.json.
+(Runtime functional modules), skill skills/world/nemi-building-modules, manifest docs/features/building-runtime-modules.json.
 
 ## Entity collider shapes (2026-12-14)
 
@@ -297,7 +297,7 @@ Production systems declare access with `engine/sim/SystemAccess.h` (the experime
 `engine/experiments` now uses the same type). `Simulation::addSystem(SystemAccess, fn)`, `systemAccess(i)`,
 `dependencyWaves()` (report only; step() stays sequential) and the opt-in access audit (`setAccessAudit`,
 `accessViolations()`; World records mutable API access through `WorldAccessAudit`, direct `Pool` access is not
-seen). The Studio simulation profiler shows declared/undeclared per system. Building `aiverse_engine` requires a Python 3 interpreter and runs `aiverse_ecs_check` even without CTest.
+seen). The Studio simulation profiler shows declared/undeclared per system. Building `nemi_engine` requires a Python 3 interpreter and runs `nemi_ecs_check` even without CTest.
 CTest `ecs_only_engine` fails on every finding.
 `ecs_strict_gate` verifies all five rejection cases without an allowance file. First adopters: `engine/mechanics/EcsTimedMechanics.h` (5 systems, audited in
 `ecs_cross_host_timed_mechanics_test`). Plan E1-E9 and the audit: `docs/agents/ecs-only-audit.md`; manifest
@@ -457,7 +457,7 @@ former `StrategicGame` methods are free `campaign*` functions; campaign JSON and
 
 
 ## ECS-only migration E3.9: access discovery, GameCore systems declared (2026-12-15)
-`Simulation::setAccessDiscovery(true)` (or `AIVERSE_ECS_ACCESS_DISCOVERY=<file>` for every Simulation in a process)
+`Simulation::setAccessDiscovery(true)` (or `NEMI_ECS_ACCESS_DISCOVERY=<file>` for every Simulation in a process)
 records per system name what it really touched, declared or not: `discoveredAccess()` gives reads, writes, resource
 reads/writes and `structural` (create/destroy/add/remove). `WorldAccessAudit` now also sees const reads
 (`has`/`tryGetConst`/`eachExistingConst`/`countExisting`/`resourceConst`), structural calls, `setResource` /

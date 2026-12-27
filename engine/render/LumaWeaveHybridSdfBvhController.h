@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfBvh.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class SdfBvhUpdate {Rejected,Unchanged,Refitted,Rebuilt,DeferredRebuild};
 class SdfBvhController {
  SdfBvh bvh_;

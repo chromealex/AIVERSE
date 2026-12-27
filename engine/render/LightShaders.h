@@ -14,14 +14,14 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 
 // GLSL: block / sampler names are parameters because each shader has its own slots.
-#define AIVERSE_GLSL_LIGHTS_AT(BLOCK, TEX) \
-    "#ifndef AIVERSE_LIGHT_SHADOW\n#define AIVERSE_LIGHT_SHADOW(p, l, d) 1.0\n#endif\n" \
+#define NEMI_GLSL_LIGHTS_AT(BLOCK, TEX) \
+    "#ifndef NEMI_LIGHT_SHADOW\n#define NEMI_LIGHT_SHADOW(p, l, d) 1.0\n#endif\n" \
     "layout(std140) uniform " BLOCK " { vec4 l_map; vec4 l_info; vec4 l_cloud; vec4 l_sky; vec4 l_env; vec4 l_pos[8]; vec4 l_col[8]; vec4 l_gridOrigin; vec4 l_gridSize; vec4 l_giPoint; vec4 l_giSun; vec4 l_giSky; vec4 l_spot[8]; vec4 l_interiorInfo; vec4 l_interior[48]; };\n" \
     "uniform highp sampler2D " TEX ";\n" \
-    "#ifdef AIVERSE_MOBILE_SINGLE_COMPARE\n" \
+    "#ifdef NEMI_MOBILE_SINGLE_COMPARE\n" \
     "bool useStaticLightGrid() { return false; }\n" \
     "#else\n" \
     "bool useStaticLightGrid() { return l_gridSize.x > 0.0; }\n" \
@@ -256,10 +256,10 @@ namespace aiverse::render::shaders {
     "    if(mod(floor(gridFetch(0).w*0.125),2.0)>=1.0 && all(greaterThanEqual(location,vec3(0.0))) && all(lessThan(location,l_gridSize.xyz)))ambientVisibility=ambient;\n" \
     "    return radiance;\n" \
     "}\n" \
-    "// AIVERSE_NO_LIGHT_GRID: hosts that never set a static light grid keep its code out of the program.\n" \
+    "// NEMI_NO_LIGHT_GRID: hosts that never set a static light grid keep its code out of the program.\n" \
     "// Mali-T880 spent 24 s building the lit program with it and 1.6 s without (LightSystem refuses a grid then).\n" \
     "void gridLight(vec3 wpos, vec3 n, vec3 V, float rough, out vec3 dd, out vec3 ds, out float ambientVisibility, float indirectOcclusion) {\n" \
-    "#ifdef AIVERSE_NO_LIGHT_GRID\n" \
+    "#ifdef NEMI_NO_LIGHT_GRID\n" \
     "    dd = vec3(0.0); ds = vec3(0.0); ambientVisibility = 1.0;\n" \
     "#else\n" \
     "    dd = gridIndirect(wpos,n,ambientVisibility)*indirectOcclusion; ds = vec3(0.0);\n" \
@@ -411,7 +411,7 @@ namespace aiverse::render::shaders {
     "        a *= a;\n" \
     "        vec3 L = d * inversesqrt(max(d2, 1e-6));\n" \
     "        if (l_spot[i].w > -1.5) { float sp = smoothstep(l_spot[i].w, l_col[i].w, dot(-L, l_spot[i].xyz)); a *= sp * sp; }\n" \
-    "        if (a > 0.0) a *= AIVERSE_LIGHT_SHADOW(wpos, L, sqrt(d2));   /* optional occlusion (RT hits); 1.0 in raster */\n" \
+    "        if (a > 0.0) a *= NEMI_LIGHT_SHADOW(wpos, L, sqrt(d2));   /* optional occlusion (RT hits); 1.0 in raster */\n" \
     "        float ndl = max(dot(n, L), 0.0);\n" \
     "        dd += l_col[i].rgb * (a * (ndl - 0.5) * 0.6);\n" \
     "        ds += l_col[i].rgb * (a * (ndl * pow(max(dot(n, normalize(L + V)), 0.0), shin) * (shin + 8.0) * 0.04));\n" \
@@ -459,15 +459,15 @@ namespace aiverse::render::shaders {
     "    return sum;\n" \
     "}\n"
 
-#define AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_LIGHTS_AT("U2", "tex1")
+#define NEMI_GLSL_LIGHTS NEMI_GLSL_LIGHTS_AT("U2", "tex1")
 
 // MSL: the block and the texture are function arguments (buffer / texture indices are chosen in
 // each fragment function's signature).
 // Optional point/spot light occlusion for ray-traced hits (RtReflectionShadersMetal.h): a consumer defines
-// AIVERSE_LIGHT_SHADOW_PARAMS (extra dynLight parameters, starting with a comma) and AIVERSE_LIGHT_SHADOW(p, l, d)
+// NEMI_LIGHT_SHADOW_PARAMS (extra dynLight parameters, starting with a comma) and NEMI_LIGHT_SHADOW(p, l, d)
 // (an expression over those parameters) before the text; raster shaders get 1.0 and no extra parameters.
-#define AIVERSE_MSL_LIGHTS AIVERSE_MSL_SOURCE( \
-    "#ifndef AIVERSE_LIGHT_SHADOW\n#define AIVERSE_LIGHT_SHADOW(p, l, d) 1.0\n#define AIVERSE_LIGHT_SHADOW_PARAMS\n#endif\n" \
+#define NEMI_MSL_LIGHTS NEMI_MSL_SOURCE( \
+    "#ifndef NEMI_LIGHT_SHADOW\n#define NEMI_LIGHT_SHADOW(p, l, d) 1.0\n#define NEMI_LIGHT_SHADOW_PARAMS\n#endif\n" \
     "struct LightU { float4 map; float4 info; float4 cloud; float4 sky; float4 env; float4 pos[8]; float4 col[8]; float4 gridOrigin; float4 gridSize; float4 giPoint; float4 giSun; float4 giSky; float4 spot[8]; float4 interiorInfo; float4 interior[48]; };\n" \
     "static float4 gridFetch(texture2d<float> lm, int i, int width) { return lm.read(uint2(i % width, i / width)); }\n" \
     "// Baked cube shadows (StaticPointShadows.h): per texel the hit distance and the hit plane normal.\n" \
@@ -804,7 +804,7 @@ namespace aiverse::render::shaders {
     "    return fill;\n" \
     "}\n" \
     "static float3 dynamicLightAmbient(constant LightU& l,texture2d<float> lm,sampler ls,float3 wpos,float3 n,float3 V,float specK,thread float& visibility){visibility=interiorSky(l,wpos,n);if(l.gridSize.x>0.0){float3 dd,ds;float v;gridLight(l,lm,wpos,n,V,0.5,dd,ds,v);visibility=max(visibility*v,interiorFill(l,wpos));return dd+ds*specK;}visibility=max(visibility,interiorFill(l,wpos));return dynamicLight(l,lm,ls,wpos,n,V,specK);}\n" \
-    "static void dynLight(constant LightU& l, texture2d<float> lm, sampler ls, float3 wpos, float3 n, float3 V, float rough, thread float3& dd, thread float3& ds, thread float& ambientVisibility, float indirectOcclusion AIVERSE_LIGHT_SHADOW_PARAMS) {\n" \
+    "static void dynLight(constant LightU& l, texture2d<float> lm, sampler ls, float3 wpos, float3 n, float3 V, float rough, thread float3& dd, thread float3& ds, thread float& ambientVisibility, float indirectOcclusion NEMI_LIGHT_SHADOW_PARAMS) {\n" \
     "    ambientVisibility=1.0; if (l.gridSize.x > 0.0) { gridLight(l,lm,wpos,n,V,rough,dd,ds,ambientVisibility,indirectOcclusion); ambientVisibility=max(ambientVisibility*interiorSky(l,wpos,n),interiorFill(l,wpos)); return; }\n" \
     "    ambientVisibility=max(interiorSky(l,wpos,n),interiorFill(l,wpos));\n" \
     "    dd = float3(0.0); ds = float3(0.0);\n" \
@@ -833,7 +833,7 @@ namespace aiverse::render::shaders {
     "        a *= a;\n" \
     "        float3 L = d * rsqrt(max(d2, 1e-6));\n" \
     "        if (l.spot[i].w > -1.5) { float sp = smoothstep(l.spot[i].w, l.col[i].w, dot(-L, l.spot[i].xyz)); a *= sp * sp; }\n" \
-    "        if (a > 0.0) a *= AIVERSE_LIGHT_SHADOW(wpos, L, sqrt(d2));   /* optional occlusion (RT hits); 1.0 in raster */\n" \
+    "        if (a > 0.0) a *= NEMI_LIGHT_SHADOW(wpos, L, sqrt(d2));   /* optional occlusion (RT hits); 1.0 in raster */\n" \
     "        float ndl = max(dot(n, L), 0.0);\n" \
     "        dd += l.col[i].rgb * (a * (ndl - 0.5) * 0.6);\n" \
     "        ds += l.col[i].rgb * (a * (ndl * pow(max(dot(n, normalize(L + V)), 0.0), shin) * (shin + 8.0) * 0.04));\n" \
@@ -881,9 +881,9 @@ namespace aiverse::render::shaders {
 
 // Planar water reflection (lit shader only; REFL = reflection texture rendered mirrored and flipped
 // in x, sampled at the fragment's screen position with a ripple wobble). c: scene colour (linear in HDR, display-space in LDR).
-#define AIVERSE_GLSL_WATER_REFLECT(REFL) \
+#define NEMI_GLSL_WATER_REFLECT(REFL) \
     "uniform mediump sampler2D " REFL ";\n" \
-    "#ifdef AIVERSE_NEREID_DUAL_REFLECTION\n" \
+    "#ifdef NEMI_NEREID_DUAL_REFLECTION\n" \
     "uniform mediump sampler2D tex7;\n" \
     "#endif\n" \
     "vec3 waterReflect(vec3 c, vec3 wpos, vec3 n, vec3 V, float specK, bool resolvedNormal) {\n" \
@@ -892,7 +892,7 @@ namespace aiverse::render::shaders {
     "    uv.x = 1.0 - uv.x;\n" \
     "    uv += resolvedNormal ? n.xz*0.012 : vec2(sin(wpos.z * 3.0 + l_cloud.x * 11.0), sin(wpos.x * 2.6 - l_cloud.y * 9.0)) * (wpos.y < 0.04 ? 0.0015 : 0.006) + n.xz * (wpos.y < 0.04 ? 0.012 : 0.0);\n" \
     "    vec3 r = texture(" REFL ", uv).rgb;\n" \
-    "#ifdef AIVERSE_NEREID_DUAL_REFLECTION\n" \
+    "#ifdef NEMI_NEREID_DUAL_REFLECTION\n" \
     "    if(resolvedNormal && l_interiorInfo.z>0.0) r=mix(r,texture(tex7,uv).rgb,clamp(l_interiorInfo.z,0.0,1.0));\n" \
     "#endif\n" \
     "    float fres = resolvedNormal ? 0.02+0.98*pow(1.0-max(dot(n,V),0.0),5.0) : (wpos.y < 0.04 ? 0.12 : 0.08) + 0.45 * pow(1.0 - max(dot(n, V), 0.0), 3.0);   /* stylised: top-down cameras look down */\n" \
@@ -900,7 +900,7 @@ namespace aiverse::render::shaders {
     "    return mix(c, r, fres * l_sky.y * planarWeight);\n" \
     "}\n" \
     "vec3 waterReflect(vec3 c, vec3 wpos, vec3 n, vec3 V, float specK) { return waterReflect(c,wpos,n,V,specK,false); }\n"
-#define AIVERSE_MSL_WATER_REFLECT AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_WATER_REFLECT NEMI_MSL_SOURCE( \
     "static float3 waterReflect(constant LightU& l, texture2d<float> rt, sampler rs, float2 fragCoord, float3 c, float3 wpos, float3 n, float3 V, float specK, bool resolvedNormal) {\n" \
     "    if (specK < 0.85 || l.sky.y <= 0.0) return c;\n" \
     "    float2 uv = fragCoord * l.sky.zw;\n" \
@@ -962,7 +962,7 @@ void main() {
     o_color = vec4(v_col * f, 1.0);
 }
 )";
-inline const char* kLightMapMSL = AIVERSE_MSL_SOURCE(R"(#include <metal_stdlib>
+inline const char* kLightMapMSL = NEMI_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 struct MapU { float4x4 spotVP; float4 spotInfo; };
 struct VIn { float2 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; float4 dir [[attribute(3)]]; float4 cone [[attribute(4)]]; float4 src [[attribute(5)]]; };
@@ -1018,7 +1018,7 @@ void main() {
     o_color = rtsDisplay(vec4(v_col.rgb * (g * v_col.a), 1.0));
 }
 )";
-inline const char* kHaloMSL = AIVERSE_MSL_SOURCE(R"(#include <metal_stdlib>
+inline const char* kHaloMSL = NEMI_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 struct HU0 { float4x4 viewProj; };
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; };
@@ -1047,7 +1047,7 @@ void main() {
     o_color = vec4(0.0, 0.0, 0.0, f * v_col.a);
 }
 )";
-inline const char* kDecalMSL = AIVERSE_MSL_SOURCE(R"(#include <metal_stdlib>
+inline const char* kDecalMSL = NEMI_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 struct HU0 { float4x4 viewProj; };
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; };
@@ -1075,7 +1075,7 @@ void main() {
     o_color = rtsDisplay(vec4(v_col.rgb * (g * v_col.a), 1.0));
 }
 )";
-inline const char* kBeamMSL = AIVERSE_MSL_SOURCE(R"(#include <metal_stdlib>
+inline const char* kBeamMSL = NEMI_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 struct HU0 { float4x4 viewProj; };
 struct VIn { float3 pos [[attribute(0)]]; float2 uv [[attribute(1)]]; float4 col [[attribute(2)]]; };
@@ -1090,4 +1090,4 @@ fragment float4 fs_main(VOut in [[stage_in]]) {
 }
 )");
 
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

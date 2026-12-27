@@ -5,7 +5,7 @@
 #include <span>
 #include <type_traits>
 #include <string_view>
-using namespace aiverse::lib::gameplay::inputflow;
+using namespace nemi::lib::gameplay::inputflow;
 #define CHECK(x) do { if (!(x)) { std::cerr << "InputFlow failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while(false)
 
 static bool has(std::span<const ActionEvent> events, std::string_view action, Phase phase) {
@@ -14,7 +14,7 @@ static bool has(std::span<const ActionEvent> events, std::string_view action, Ph
 }
 static bool near(float a,float b) { return std::abs(a-b) < 0.001f; }
 
-static_assert(std::is_same_v<InputFlow,aiverse::lib::gameplay::enhanced::InputSystem>,
+static_assert(std::is_same_v<InputFlow,nemi::lib::gameplay::enhanced::InputSystem>,
               "InputFlow rename must preserve the Enhanced InputSystem alias");
 
 int main() {

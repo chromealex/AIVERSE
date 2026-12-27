@@ -52,7 +52,7 @@
     "engine/voice/VoiceRelayServer.cpp",
     "engine/voice/VoiceRelayServer.h",
     "skills/catalog.json",
-    "skills/network/aiverse-online-backend/SKILL.md",
+    "skills/network/nemi-online-backend/SKILL.md",
     "tests/online/online_backend_test.py",
     "tests/online/online_client_tests.cpp",
     "tests/online_mcp.py",
@@ -73,7 +73,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Reference server tools/online/server.py (accounts with guest linking, cloud saves with revision CAS and numeric-mode metadata, leaderboards through the meta service, HTTP matchmaker with battle allocation, tickets, report collection and team Elo); AIVERSE::online client; OnlineHost + Lua online.* in the game client; MCP online_*; Studio panel. Existing meta service, MatchTicket/aiverse_battle and BattleControl reused, not rewritten.",
+      "note": "Reference server tools/online/server.py (accounts with guest linking, cloud saves with revision CAS and numeric-mode metadata, leaderboards through the meta service, HTTP matchmaker with battle allocation, tickets, report collection and team Elo); NEMI::online client; OnlineHost + Lua online.* in the game client; MCP online_*; Studio panel. Existing meta service, MatchTicket/nemi_battle and BattleControl reused, not rewritten.",
       "evidence": [
         "tools/online/server.py",
         "engine/net/online/Online.h",
@@ -91,7 +91,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "engine/net/online/Online.h (OnlineClient, Session, CloudSave, saveReadable, inspectSimulationSave, cloudSaveFromSimulation, matchTicket, metaTransport) and OnlineLua.h (OnlineHost, onlineConfigFromManifest, openOnlineLua); targets AIVERSE::online, aiverse_online_lua. Wave nine adds optional party listing fields and browse/entry calls. Existing reply integer fallback is unchanged. See docs/features/multiplayer-wave-nine.json.",
+      "note": "engine/net/online/Online.h (OnlineClient, Session, CloudSave, saveReadable, inspectSimulationSave, cloudSaveFromSimulation, matchTicket, metaTransport) and OnlineLua.h (OnlineHost, onlineConfigFromManifest, openOnlineLua); targets NEMI::online, nemi_online_lua. Wave nine adds optional party listing fields and browse/entry calls. Existing reply integer fallback is unchanged. See docs/features/multiplayer-wave-nine.json.",
       "evidence": [
         "engine/net/online/Online.h",
         "engine/net/online/OnlineLua.h"
@@ -99,15 +99,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/network/aiverse-online-backend registered in the generated catalog; catalog check passes.",
+      "note": "skills/network/nemi-online-backend registered in the generated catalog; catalog check passes.",
       "evidence": [
-        "skills/network/aiverse-online-backend/SKILL.md",
+        "skills/network/nemi-online-backend/SKILL.md",
         "docs/evidence/online-backend-guards-c47c839c.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "online_project_get/set and online_server_config_set/get; CTest online_mcp drives the built aiversemcp on a copied project (https rule, read-back, lockstep refusal before the explicit deterministic mode, config files accepted by server.py's validator, path confinement); audit_registry family PASS.",
+      "note": "online_project_get/set and online_server_config_set/get; CTest online_mcp drives the built nemimcp on a copied project (https rule, read-back, lockstep refusal before the explicit deterministic mode, config files accepted by server.py's validator, path confinement); audit_registry family PASS.",
       "evidence": [
         "tests/online_mcp.py",
         "docs/evidence/online-backend-mcp-c47c839c.json"
@@ -152,21 +152,21 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux x64 gcc Release deterministic: server, client (plain HTTP test transport), Lua, MCP pass; game client TUs compile. NOT RUN: full AiverseGame link, macOS (Mac gate), Windows, Android, iOS, web (platform transport is the existing pack::httpRequest), float build.",
+      "note": "Linux x64 gcc Release deterministic: server, client (plain HTTP test transport), Lua, MCP pass; game client TUs compile. NOT RUN: full NemiGame link, macOS (Mac gate), Windows, Android, iOS, web (platform transport is the existing pack::httpRequest), float build.",
       "evidence": [
         "docs/evidence/online-backend-e2e-c47c839c.json"
       ]
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new third-party dependency (Python stdlib: sqlite3, hashlib.scrypt/blake2b). aiverse_online links aiverse_net, aiverse_pack, aiverse_meta_client, aiverse_meta_codec; game clients and aiverse_editor_core link aiverse_online_lua.",
+      "note": "No new third-party dependency (Python stdlib: sqlite3, hashlib.scrypt/blake2b). nemi_online links nemi_net, nemi_pack, nemi_meta_client, nemi_meta_codec; game clients and nemi_editor_core link nemi_online_lua.",
       "evidence": [
         "CMakeLists.txt"
       ]
     },
     "headless": {
       "status": "pass",
-      "note": "The server and the C++/Lua client run without a window; online_backend runs headless with aiverse_server --hosted-only.",
+      "note": "The server and the C++/Lua client run without a window; online_backend runs headless with nemi_server --hosted-only.",
       "evidence": [
         "docs/evidence/online-backend-e2e-c47c839c.json"
       ]
@@ -181,7 +181,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CTest online_backend (server HTTP surface, accounts, saves, numeric-mode rule, lockstep refusal, real battle allocation and tickets, Elo, leaderboard, meta /rpc, Lua, signed battle reports), online_mcp, aiverse_online_tests --unit, Studio web tests.",
+      "note": "CTest online_backend (server HTTP surface, accounts, saves, numeric-mode rule, lockstep refusal, real battle allocation and tickets, Elo, leaderboard, meta /rpc, Lua, signed battle reports), online_mcp, nemi_online_tests --unit, Studio web tests.",
       "evidence": [
         "docs/evidence/online-backend-e2e-c47c839c.json",
         "docs/evidence/online-backend-mcp-c47c839c.json",
@@ -214,7 +214,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-online-backend"
+      "nemi-online-backend"
     ],
     "mcp_tools": [
       "online_project_get",

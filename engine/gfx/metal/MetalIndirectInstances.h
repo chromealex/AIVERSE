@@ -1,7 +1,7 @@
 #pragma once
 #include "MetalIndirectSlots.h"
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 // Bind the GPU-produced Inst stream to the same slot as the ICB vertex
 // permutation. Both ranges belong to one ordered, renderer-owned allocation.
 #if defined(__APPLE__)

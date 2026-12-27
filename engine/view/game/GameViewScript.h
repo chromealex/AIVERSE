@@ -19,9 +19,9 @@ struct lua_State;
 #include "ScriptSound.h"
 #include "EntityFx.h"
 
-namespace aiverse { class Simulation; struct SimEvent; }
+namespace nemi { class Simulation; struct SimEvent; }
 
-namespace aiverse::game {
+namespace nemi::game {
 Json animationRuntimeStatus(const EntityFxStore* store);
 
 class GameCore;
@@ -137,7 +137,7 @@ public:
     bool send(Simulation& sim, const std::string& id, const Json& args);
     ViewScriptProfile profile() const;
     const std::vector<ScriptLogEntry>& log() const { return log_; }
-    // Called for every new log line (script errors, game.log) when set; testing hosts print them (AIVERSE_SCRIPT_LOG).
+    // Called for every new log line (script errors, game.log) when set; testing hosts print them (NEMI_SCRIPT_LOG).
     std::function<void(const ScriptLogEntry&)> onLog;
     bool active() const;
     std::shared_ptr<render::PaintLayers> paintLayers() const;
@@ -150,4 +150,4 @@ private:
     std::vector<ScriptLogEntry> log_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -10,9 +10,9 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "WebShaderSource.h"
 
-namespace aiverse::render::sky_dome {
+namespace nemi::render::sky_dome {
 
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kVertex,
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kVertex,
     R"(
 layout(location = 0) in vec2 a_pos;
 out vec2 v_ndc;
@@ -22,7 +22,7 @@ void main() {
 }
 )");
 
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kFragment,
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kFragment,
     R"(
 layout(std140) uniform U0 { mat4 u_inv; vec4 u_cam; vec4 u_sun; vec4 u_horizon; vec4 u_zenith; vec4 u_glow; };
 in vec2 v_ndc;
@@ -38,7 +38,7 @@ void main() {
 }
 )");
 
-inline constexpr const char* kMetal = AIVERSE_MSL_SOURCE(R"(
+inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"(
 struct VIn { float2 pos [[attribute(0)]]; };
 struct VOut { float4 position [[position]]; float2 ndc; };
 struct U0 { float4x4 inv; float4 cam; float4 sun; float4 horizon; float4 zenith; float4 glow; };
@@ -58,4 +58,4 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]]) {
     return float4(rtsEncodeScene(rtsToneScene(c, u.sun.w > 0.5)), 1.0);
 }
 )");
-} // namespace aiverse::render::sky_dome
+} // namespace nemi::render::sky_dome

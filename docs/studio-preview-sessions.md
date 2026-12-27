@@ -47,7 +47,7 @@ Actual frame pixels are shown inside the owning panel. Click selects locally; na
 
 ## Native bridge / MCP contract
 
-WebView uses studio.previewSession.<action>; the authenticated aiversemcp tool is studio_preview_session with action and exact expectedProject on every call. Session/ticket/generation identifiers are decimal strings, never JS numbers. All native calls run against the owner selected by the host; no caller-supplied owner.
+WebView uses studio.previewSession.<action>; the authenticated nemimcp tool is studio_preview_session with action and exact expectedProject on every call. Session/ticket/generation identifiers are decimal strings, never JS numbers. All native calls run against the owner selected by the host; no caller-supplied owner.
 
 | Action | Required input in addition to session (except open/closeAll) | Output |
 |---|---|---|
@@ -81,7 +81,7 @@ The native-only StudioPreviewPackageScopes policy has explicit package/project/s
 
 ## Installed package preview admission
 
-The Extensions panel includes Installed SDK preview. Enter an installed package ID, one or more exact saved map paths (one per line), and optionally allow picking. Native approval is required for every open; review package/version, project, maps, HTML digest and capability. The loader reads the existing per-user StudioPlugins directory (AIVERSE_STUDIO_PLUGIN_HOME override), never a project-relative executable or URL. It expects an additive declaration in the existing installed plugin.json:
+The Extensions panel includes Installed SDK preview. Enter an installed package ID, one or more exact saved map paths (one per line), and optionally allow picking. Native approval is required for every open; review package/version, project, maps, HTML digest and capability. The loader reads the existing per-user StudioPlugins directory (NEMI_STUDIO_PLUGIN_HOME override), never a project-relative executable or URL. It expects an additive declaration in the existing installed plugin.json:
 
 ```json
 {
@@ -104,20 +104,20 @@ This is the preview admission subset, not a complete manager/release manifest. T
 
 Native host API now has openPreviewPackageWindow(grant,verifiedBody). The macOS shell creates an independent WKWebView and Linux uses a dedicated ephemeral WebKitGTK context. Both register the grant before loading the shared in-memory document and route only direct preview replies. It is not exposed as a shell or MCP command. The installed preview reader and native confirmation provide the approved grant and verified HTML bytes before invoking this API. Windows uses a separate WebView2 environment and profile directory, a synthetic HTTPS document intercepted in memory, direct per-view replies and no shell folder mapping. Profile files may remain until browser exit or later cleanup; it is not an ephemeral profile. Initialization checks project lifetime before granting access. All three native adapters require runtime acceptance.
 
-For a real manual macOS/Linux/Windows smoke check, set AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP to an existing project-relative saved map before launching Studio. The built-in fixture will mount one dedicated window when the project loads, request an actual PNG and expose a shell-denial button. Close it and verify GPU retirement. No external package bytes are loaded by the fixture. The native fixture has not been run.
+For a real manual macOS/Linux/Windows smoke check, set NEMI_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP to an existing project-relative saved map before launching Studio. The built-in fixture will mount one dedicated window when the project loads, request an actual PNG and expose a shell-denial button. Close it and verify GPU retirement. No external package bytes are loaded by the fixture. The native fixture has not been run.
 
 ## QA gate
 
 From a configured native Studio build tree:
 ```sh
-cmake --build "$BUILD" --target aiverse_studio_verification --parallel 4
+cmake --build "$BUILD" --target nemi_studio_verification --parallel 4
 ctest --test-dir "$BUILD" -R '^studio_preview_|^studio_render_thread$' --output-on-failure
 python3 tools/mcp/audit_registry.py "$MCP" --engine "$ENGINE" \
   --feature-manifest docs/features/studio-preview-sessions.json
 python3 tools/skills/catalog.py generate
 python3 tools/skills/catalog.py check
 python3 tests/skills/catalog_test.py
-python3 tools/skills/audit.py --strict --skills aiverse-editor-extension
+python3 tools/skills/audit.py --strict --skills nemi-editor-extension
 ```
 
 Also build and test apps/studio-web. Native GPU fixture is registered for macOS Metal and Linux Vulkan Studio builds; actual GPU test execution, Windows GPU acceptance, dedicated SDK view integration, authored forest pixel parity, UI interaction, disconnect tests and performance measurements still outstanding. Inspect actual captures and prove two simultaneous cameras, stale pixels rejection, camera/selection isolation, close-in-flight and project retirement. Do not treat successful catalog/registry validation as native/GPU acceptance.

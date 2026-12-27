@@ -3,7 +3,7 @@
   "id": "msvc-pcg32-c4146",
   "owner": "build",
   "changed_paths": [
-    "libraries/include/aiverselib/algorithms/Random.h"
+    "libraries/include/nemilib/algorithms/Random.h"
   ],
   "traits": {
     "editable": false,

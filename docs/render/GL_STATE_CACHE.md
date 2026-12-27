@@ -19,11 +19,11 @@ re-point every vertex attribute per draw, and per-draw uniforms were written wit
 - **Native base vertex**: `glDrawElements(Instanced)BaseVertex` on macOS GL, desktop
   GL 3.3 (Windows, via `wglGetProcAddress`), GLES 3.2 and `EXT`/`OES_draw_elements_base_vertex`
   (Linux/Android, via `eglGetProcAddress` after a version/extension check). WebGL2 and
-  GLES 3.0 keep the attribute-offset emulation. `AIVERSE_GL_NATIVE_BASE_VERTEX=0` forces it.
+  GLES 3.0 keep the attribute-offset emulation. `NEMI_GL_NATIVE_BASE_VERTEX=0` forces it.
 - **Repeated uniform blocks** are not uploaded again within a frame (byte compare per slot).
 - **Uniform ring writes**: GLES (Android, Linux) uses the fenced per-draw pools from the
-  Android work (`AIVERSE_GL_UBO=ring|pool`). The desktop GL ring can write through
-  `glMapBufferRange(WRITE | INVALIDATE_RANGE | UNSYNCHRONIZED)` with `AIVERSE_GL_UNIFORM_MAP=1`
+  Android work (`NEMI_GL_UBO=ring|pool`). The desktop GL ring can write through
+  `glMapBufferRange(WRITE | INVALIDATE_RANGE | UNSYNCHRONIZED)` with `NEMI_GL_UNIFORM_MAP=1`
   (opt-in: on Adreno 610 the unsynchronized map was slower than the pools, 150 vs 79 ms;
   desktop drivers are not measured). WebGL2 and macOS GL keep their per-slot blocks.
 
@@ -46,8 +46,8 @@ churn, a bound texture destroyed and recreated mid-frame, index buffer recreated
 Not measured here: Windows GL drivers, Android GLES, WebGL2 in browsers.
 
 ```sh
-cmake -S . -B build/linux -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/linux --target aiverse_gl_state_cache_gpu_tests
+cmake -S . -B build/linux -DNEMI_BUILD_TESTS=ON
+cmake --build build/linux --target nemi_gl_state_cache_gpu_tests
 ctest --test-dir build/linux -R gl_state_cache_gpu --output-on-failure
-AIVERSE_GL_BENCH=20000 AIVERSE_GL_BENCH_VARY=1 build/linux/aiverse_gl_state_cache_gpu_tests
+NEMI_GL_BENCH=20000 NEMI_GL_BENCH_VARY=1 build/linux/nemi_gl_state_cache_gpu_tests
 ```

@@ -11,7 +11,7 @@
 #include <vector>
 #include "../core/Fixed.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct StaticColliders {
     struct Item { Vec2 p; Real r; uint8_t layer = 0; };
@@ -78,4 +78,4 @@ struct StaticColliders {
     }
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

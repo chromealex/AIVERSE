@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twin of SparseVolumeFlowField.h (NAV stage 3b), bit-identical, one shader body for Vulkan / GLES / Metal.
 //  - Slots: the candidate bricks of the region (sparseFlowCandidateBricks: every allowed brick that is not entirely
@@ -227,4 +227,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

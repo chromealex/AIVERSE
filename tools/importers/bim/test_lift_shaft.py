@@ -6,7 +6,7 @@ from lift_shaft import assemble_shaft
 
 
 def fixture():
-    return dict(schema=1,format='aiverse-lift-shaft-fixture',synthetic=True,id='lift',buildingId='building',completeWalls=True,completeOpenings=True,
+    return dict(schema=1,format='nemi-lift-shaft-fixture',synthetic=True,id='lift',buildingId='building',completeWalls=True,completeOpenings=True,
         shaftBounds=[0,0,2,2,-1,7],walls=[
             dict(id='w',side='west',bounds=[-.2,0,0,2,-1,7]),dict(id='e',side='east',bounds=[2,0,2.2,2,-1,7]),
             dict(id='s',side='south',bounds=[-.2,-.2,2.2,0,-1,7]),dict(id='n',side='north',bounds=[-.2,2,2.2,2.2,-1,7])],

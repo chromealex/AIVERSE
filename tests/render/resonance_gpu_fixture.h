@@ -2,7 +2,7 @@
 #include "engine/mechanics/GpuResonance.h"
 #include "spatium_gpu45_common.h"
 
-namespace aiverse::lib::mechanics::resonance::test {
+namespace nemi::lib::mechanics::resonance::test {
 
 template<class S> void run(gfx::Device& d) {
     using namespace spatial::test45;
@@ -66,4 +66,4 @@ template<class S> void run(gfx::Device& d) {
     std::cout << "RESONANCE " << (exact ? "fixed" : "float") << " samples " << count
               << " max error " << maxError << '\n';
 }
-} // namespace aiverse::lib::mechanics::resonance::test
+} // namespace nemi::lib::mechanics::resonance::test

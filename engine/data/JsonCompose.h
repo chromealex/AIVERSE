@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 
 // Reads one file by the path it was asked for (relative paths are joined to the including file's folder).
 using JsonReadText = std::function<bool(const std::string& path, std::string& out)>;
@@ -46,4 +46,4 @@ Json readComposedJson(const std::string& path, const JsonReadText& read);
 // with its "include" list. New entries go to the file holding the previous entry of their collection.
 std::vector<std::pair<std::string, Json>> splitComposed(const Json& doc, const JsonOrigin& origin);
 
-} // namespace aiverse
+} // namespace nemi

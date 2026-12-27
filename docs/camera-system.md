@@ -25,7 +25,7 @@ The integration compiles on macOS Debug. The native Metal fixture compares
 primary/prepared replay pixels, verifies a distinct secondary-camera image and
 checks that replay preserves the source epoch. Fault fixtures exercise private
 GPU allocation failures and topology retry.
-Run the native acceptance with `AIVERSE_LENS_METAL_VALIDATE=1`; without it,
+Run the native acceptance with `NEMI_LENS_METAL_VALIDATE=1`; without it,
 `lens_metal_frame` explicitly skips rather than claiming GPU validation.
 
 This boundary covers preparation, not rollback of already submitted GPU work.
@@ -57,7 +57,7 @@ and particles ignore them); HLOD scenes reject non-default layers. The optional 
 
 ### OpenXR stereo on Windows
 
-With the OpenXR SDK and loader installed, configure with `-DAIVERSE_OPENXR=ON`.
+With the OpenXR SDK and loader installed, configure with `-DNEMI_OPENXR=ON`.
 Create `render::OpenXrStereo` from a GL33 device on its owner thread. Keep the
 original context alive until after the stereo host is destroyed. Both default
 and forced-GL builds leave the SDK optional.
@@ -93,12 +93,12 @@ Enable **Use Follow body** to put the rig in Follow mode. Select a native follow
 
 ## Engine skills and MCP authoring
 
-Use [LENS authoring](../skills/visuals/aiverse-lens/SKILL.md) for project data and
-[native LENS integration](../skills/visuals/aiverse-lens-native/SKILL.md) for
+Use [LENS authoring](../skills/visuals/nemi-lens/SKILL.md) for project data and
+[native LENS integration](../skills/visuals/nemi-lens-native/SKILL.md) for
 presentation scheduling, replay and capture ownership. Both are engine repository
 skills registered in the generated skill catalog, with no separate runtime library.
 
-The existing aiversemcp server and native editor share these Workspace operations:
+The existing nemimcp server and native editor share these Workspace operations:
 
 | Tool | Arguments | Result |
 |---|---|---|

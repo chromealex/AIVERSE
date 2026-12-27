@@ -94,7 +94,7 @@
 <li><span class="n">2</span><strong>Asistente «Crear un juego»</strong><span>O un agente a través de MCP: niveles, tutorial, meta, tienda, icono, pantalla de inicio.</span></li>
 <li><span class="n">3</span><strong>Proyecto = datos</strong><span>game.json, rules.json, niveles, ui, fx, audio.</span></li>
 <li><span class="n">4</span><strong>Verificación ↺</strong><span>Los bots juegan el tutorial y cada nivel; los hallazgos vuelven como correcciones.</span></li>
-<li class="ink"><span class="n">5</span><strong>aiversebuild</strong><span>.app, Xcode, Gradle/APK, web y .exe con un comando.</span></li>
+<li class="ink"><span class="n">5</span><strong>nemibuild</strong><span>.app, Xcode, Gradle/APK, web y .exe con un comando.</span></li>
 </ol>
 </div>
 </section>
@@ -133,9 +133,9 @@
 <p style="margin:0;color:var(--muted);max-width:420px">Las mecánicas se activan con datos y se combinan libremente. Cada biblioteca es determinista, está probada, se puede guardar y valida su propia configuración.</p>
 </div>
 <div class="grid genres">
-<article class="card genre"><div class="genre-top"><h3>Ejércitos, edificios, economía</h3></div><p>Unidades y edificios desde datos, A*/HPA*/campos de flujo para miles de unidades en mapas de hasta 2048², recursos, niebla de guerra, IA de comandante.</p><code>26 plantillas, aiverse-bots-commander</code></article>
+<article class="card genre"><div class="genre-top"><h3>Ejércitos, edificios, economía</h3></div><p>Unidades y edificios desde datos, A*/HPA*/campos de flujo para miles de unidades en mapas de hasta 2048², recursos, niebla de guerra, IA de comandante.</p><code>26 plantillas, nemi-bots-commander</code></article>
 <article class="card genre"><div class="genre-top"><h3>Personajes y combate en red</h3></div><p>Servidor autoritativo con compensación de latencia, grandes mundos en streaming de hasta 100 jugadores, retroceso y balística, bots.</p><code>weapon-policies, match-rules</code></article>
-<article class="card genre"><div class="genre-top"><h3>Vehículos y carreras</h3></div><p>Vehículos con ruedas, orugas, aerodeslizadores y aviones con asientos; circuitos sobre carreteras de splines, parrilla de salida, puntos de control, vueltas, bots de carreras.</p><code>vehicle-controllers, aiverse-races</code></article>
+<article class="card genre"><div class="genre-top"><h3>Vehículos y carreras</h3></div><p>Vehículos con ruedas, orugas, aerodeslizadores y aviones con asientos; circuitos sobre carreteras de splines, parrilla de salida, puntos de control, vueltas, bots de carreras.</p><code>vehicle-controllers, nemi-races</code></article>
 <article class="card genre"><div class="genre-top"><h3>Combate cuerpo a cuerpo</h3></div><p>Hitboxes, combos y ventanas de cancelación, i-frames de esquiva, parada, fijación de objetivo.</p><code>combat-actions, melee-combat</code></article>
 <article class="card genre"><div class="genre-top"><h3>Movimiento y mundo</h3></div><p>Coyote time, búfer de salto, bordes, escaleras, natación; bloqueos por habilidad y pruebas de ausencia de softlocks.</p><code>character-locomotion, zone-graph</code></article>
 <article class="card genre"><div class="genre-top"><h3>Sentidos e interacción</h3></div><p>Conos de visión, oído, sospecha y alertas, disfraces; cargar, lanzar, cuerdas, puertas.</p><code>stealth-senses, physical-interactions</code></article>
@@ -144,7 +144,7 @@
 <article class="card genre"><div class="genre-top"><h3>Puzles, ritmo, deportes</h3></div><p>Reglas de Sokoban, deshacer/rehacer y un solucionador, una VM de puzles; mapas de tempo; posesión del balón, pases, tiros, periodos.</p><code>grid-puzzles, rhythm-timing, sports-rules</code></article>
 <article class="card genre"><div class="genre-top"><h3>Partidas y botín</h3></div><p>Partidas con semilla, presupuestos de encuentros, tablas de botín con objeto raro garantizado.</p><code>run-graph, loot-tables</code></article>
 <article class="card genre"><div class="genre-top"><h3>Números grandes y producción</h3></div><p>Progreso sin conexión exacto, prestigio por capas, redes de producción y logística.</p><code>big-numbers, offline-production</code></article>
-<article class="card genre"><div class="genre-top"><h3>Meta para juegos móviles</h3></div><p>Tienda, monedas, misiones, pases, energía, clanes, torneos, cofres: en JSON.</p><code>aiverse::meta, LiveOps</code></article>
+<article class="card genre"><div class="genre-top"><h3>Meta para juegos móviles</h3></div><p>Tienda, monedas, misiones, pases, energía, clanes, torneos, cofres: en JSON.</p><code>nemi::meta, LiveOps</code></article>
 </div>
 <div class="card card-ink plugins" style="margin-top:20px">
 <span class="tag">su propia mecánica</span>
@@ -186,7 +186,7 @@
 <div class="grid net-cards">
 <article class="card"><span class="tag">red, modelo 1</span><h3>Rollback lockstep</h3><p>Por la red solo viajan comandos. Rollback de entradas con verificación de hash, suavizado de correcciones, reconexión y entrada tardía.</p></article>
 <article class="card"><span class="tag">red, modelo 2</span><h3>Servidor autoritativo</h3><p>Un cliente y un servidor que lo decide todo: grandes mundos en streaming de hasta 100 jugadores y bots en el servidor.</p></article>
-<article class="card"><span class="tag">autoalojado</span><h3>Su propio servidor de combate</h3><p>aiverse_server en su máquina: UDP y WebSocket cifrados, tickets de partida, pings a servidores, emparejamiento Elo, veredictos basados en repeticiones.</p></article>
+<article class="card"><span class="tag">autoalojado</span><h3>Su propio servidor de combate</h3><p>nemi_server en su máquina: UDP y WebSocket cifrados, tickets de partida, pings a servidores, emparejamiento Elo, veredictos basados en repeticiones.</p></article>
 <article class="card meta"><span class="tag">meta, LiveOps</span><h3>Servicio meta</h3><p>Tienda, monedas, misiones, pases, energía, clasificaciones, chat, amigos y clanes, torneos: desde JSON, con su propio backend y un cliente listo.</p></article>
 </div>
 </div>
@@ -212,7 +212,7 @@
 <div class="wrap" style="padding:100px 32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:48px">
 <div style="display:flex;flex-direction:column;gap:20px">
 <h2 style="font:600 36px/1.15 var(--display)">Seis plataformas. Un comando.</h2>
-<p style="margin:0;font-size:17px;color:var(--text-2)">aiversebuild firma los builds, genera iconos y pantallas de inicio y solo incluye los plugins que eligió el juego.</p>
+<p style="margin:0;font-size:17px;color:var(--text-2)">nemibuild firma los builds, genera iconos y pantallas de inicio y solo incluye los plugins que eligió el juego.</p>
 <div class="platforms"><span>iOS</span><span>Android</span><span>Web</span><span>Windows</span><span>macOS</span><span>Linux</span></div>
 </div>
 <div style="display:flex;flex-direction:column;gap:16px">
@@ -229,7 +229,7 @@
 <pre>./studio_mac.command</pre>
 <span style="font-size:14px;color:var(--muted)">¿Prefiere no compilar? <a href="{{L}}releases">Descargue un editor ya compilado</a>.</span></div>
 <div><span class="tag">02 — Crear un juego</span><div class="box">En el hub pulse <strong>Crear un juego</strong> o cree un proyecto a partir de una plantilla. Juegue contra bots enseguida en la ventana Game.</div></div>
-<div><span class="tag">03 — Conectar un agente</span><div class="box accent">La ventana <strong>Agent</strong> del editor muestra una configuración de aiversemcp lista: péguela en Claude Code u otro cliente MCP.</div></div>
+<div><span class="tag">03 — Conectar un agente</span><div class="box accent">La ventana <strong>Agent</strong> del editor muestra una configuración de nemimcp lista: péguela en Claude Code u otro cliente MCP.</div></div>
 </div>
 </section>
 </main>

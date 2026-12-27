@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveGraphCell {
     int32_t x=0,y=0,z=0;
     constexpr bool operator==(const CaveGraphCell&)const=default;
@@ -161,4 +161,4 @@ private:
     CaveGraphGrid grid_{};
     CaveAgentProfile agent_{};
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

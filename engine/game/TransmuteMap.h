@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse {
+namespace nemi {
 class Json;
 class Simulation;
 namespace game {

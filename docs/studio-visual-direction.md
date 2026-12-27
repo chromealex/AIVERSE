@@ -1,17 +1,17 @@
-> **Latest approved shell revision (2026-11-20):** the user approved the compact lamp-editor mockup from this conversation. It supersedes the older two-row application/workspace toolbar composition below. Use ONE 44px global header with real macOS controls, the actual engine mark at 21px, AIVERSE without STUDIO, project name, Undo/Redo immediately after the project, then Play/Pause/Stop, and right-side project/Panel/settings actions. No separator between traffic lights and logo. Panel tabs belong to local docks. Inspector object header contains only activity checkbox + name; no Tag/Layer/Static, no component icon beside its checkbox. Never invent missing native entity fields or rendered assets. Implementation: `src/ui/compact-shell.css`, App.tsx and native Main.mm. The remaining cinematic palette guidance still applies.
+> **Latest approved shell revision (2026-11-20):** the user approved the compact lamp-editor mockup from this conversation. It supersedes the older two-row application/workspace toolbar composition below. Use ONE 44px global header with real macOS controls, the actual engine mark at 21px, Nemi without STUDIO, project name, Undo/Redo immediately after the project, then Play/Pause/Stop, and right-side project/Panel/settings actions. No separator between traffic lights and logo. Panel tabs belong to local docks. Inspector object header contains only activity checkbox + name; no Tag/Layer/Static, no component icon beside its checkbox. Never invent missing native entity fields or rendered assets. Implementation: `src/ui/compact-shell.css`, App.tsx and native Main.mm. The remaining cinematic palette guidance still applies.
 
-# AIVERSE Studio — Approved Visual Direction
+# Nemi Studio — Approved Visual Direction
 
 **Approved visual baseline: First Cinematic Concept (2026-11-20).**
 **Status:** product/design direction for the HTML5 editor; NOT a screenshot of the current shipping build.
 **Owner:** shared Studio UI design system, not any single game genre.
 
 ## Important decision
-The user explicitly selected the **FIRST visual concept** for AIVERSE Studio, after reviewing a second, stricter/minimalistic variation. **Use the FIRST, richer cinematic concept. Do not silently switch to the second strict/flat mockup.**
+The user explicitly selected the **FIRST visual concept** for Nemi Studio, after reviewing a second, stricter/minimalistic variation. **Use the FIRST, richer cinematic concept. Do not silently switch to the second strict/flat mockup.**
 
 The approved concept showed a richly layered navy-blue game-development IDE with a very large realistic 3D scene in the center, a small but clear hierarchy tree on the left, a component-rich Inspector on the right, asset thumbnails along the bottom, compact professional top navigation, refined blue/purple highlights and controlled glow around active elements. The visual reference was produced in the 2026-11-20 ChatGPT design discussion. This document is the portable specification for agents without access to that conversation image.
 
-**Rendering truth:** the mountain ruin / armored character / waterfalls in the concept are illustrative subject matter, not existing AIVERSE scene assets or implemented features. Never paste that mockup into the native Scene viewport. The real content must come from the actual AIVERSE Renderer3D and open project.
+**Rendering truth:** the mountain ruin / armored character / waterfalls in the concept are illustrative subject matter, not existing Nemi scene assets or implemented features. Never paste that mockup into the native Scene viewport. The real content must come from the actual Nemi Renderer3D and open project.
 
 ## Overall visual character
 Aim for a premium game-engine workstation: dark, layered, immersive and slightly futuristic, but still practical for hours of professional use. Light should guide the eye, not overpower data. Prefer blue-lit selected tabs, restrained lavender accents, delicate raised surfaces, softly rounded cards, 1px panel dividers, atmospheric but *subtle* gradients, and crisp text. The strongest visual element is always the **real 3D viewport**.
@@ -21,7 +21,7 @@ This is *not* a flat monochrome black admin panel, a mobile dashboard, a generic
 ## Composition: 1440×900 reference
 | Area | Desired composition | Agent notes |
 |---|---|---|
-| Main application bar | ~42–50px high | AIVERSE mark + Studio, compact menus, project breadcrumb, save status and small utility icons |
+| Main application bar | ~42–50px high | Nemi mark + Studio, compact menus, project breadcrumb, save status and small utility icons |
 | Workspace toolbar | ~44–50px | Level Editor / Animation / Materials / VFX / AI / Scripting, compact Undo/Redo/Save/Play |
 | Left side | ~230–280px default | Hierarchy first, searchable tree, objects grouped by world/level, selected entity in rich navy-blue highlight |
 | Center | Largest possible area, ideally >50% of width | Native Scene/Metal, camera controls and small overlay tools, tabs Scene/Game/etc outside GPU drawing bounds |
@@ -58,7 +58,7 @@ Visual details: soft elevated panel gradient; bright edge on currently focused t
 Type: Inter / native system sans; 11–12px dense body/metadata, 12–14px panel/content labels, 16–20px only for meaningful empty or welcome states. Monospace for IDs, values, coordinates, logs and performance metrics. Use the existing `--au-font-*` and spacing/radius tokens.
 
 ## Screen-specific direction
-- **App shell:** prominent but tidy AIVERSE logo, workspace mode active in luminous blue, readable breadcrumbs, meaningful Save/Play action states. No large dead header space.
+- **App shell:** prominent but tidy Nemi logo, workspace mode active in luminous blue, readable breadcrumbs, meaningful Save/Play action states. No large dead header space.
 - **Hierarchy:** crisp folder/entity icons, subtle indentation, optional eye/lock, selected entity in blue; ellipsized long names with full titles; search at top. Do not invent extra ECS objects.
 - **Scene:** real Renderer3D output occupies the center; small dark-floating camera/gizmo tools and a real selected-object highlight. Do not overlay web fake 3D screenshots, gradients or shadows on the Metal layer.
 - **Inspector:** entity identity card, organized Transform, ECS Components, Materials and advanced foldouts. Display **actual** components from authoritative native ECS inspection when implemented; don't fabricate component rows to make the screenshot richer. Keep labels and values aligned even in narrow panes.

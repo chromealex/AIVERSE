@@ -1,5 +1,5 @@
 {
-  "name": "aiverse-building-caverns-demo",
+  "name": "nemi-building-caverns-demo",
   "private": true,
   "dependencies": {
     "esbuild": "0.25.12",

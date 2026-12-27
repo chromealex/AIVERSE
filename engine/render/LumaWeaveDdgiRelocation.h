@@ -2,7 +2,7 @@
 #include <array>
 #include <cmath>
 #include <algorithm>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct DdgiRelocationResult {
  std::array<double,3> offset{};
  bool moved{},known{};

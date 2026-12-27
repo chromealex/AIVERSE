@@ -2,7 +2,7 @@
 // names, rig corrections, skin weights, facial shape routes) as a
 // UI-independent, validated, undoable document. Pure C++20; no Metal/ImGui.
 // Shared by the Studio "Human Creator" window (studio.humanCreator*) and the
-// aiversemcp human_* tools. A renderer builds Models with buildModels() on
+// nemimcp human_* tools. A renderer builds Models with buildModels() on
 // its own device thread; editors and agents only ever see JSON.
 #pragma once
 #include "HumanCreatorSession.h"
@@ -27,7 +27,7 @@
 #endif
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 // Persisted creator document (project/humans/<name>.json), version 1.
 struct HumanCreatorDocument {
@@ -357,7 +357,7 @@ private:
     mutable uint64_t catalogRevision_=0;
 };
 
-// One human_edit transaction, shared by the aiversemcp human_edit tool, the
+// One human_edit transaction, shared by the nemimcp human_edit tool, the
 // Studio and native hosts that author humans from data: applied in order
 // preset -> set {key: value} -> routes (replaces the list) -> rig -> skin.
 // Throws std::invalid_argument on the first invalid edit, leaving `human`
@@ -500,4 +500,4 @@ inline void saveHumanCreator(const std::string& projectRoot,const std::string& n
 #endif
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

@@ -18,8 +18,8 @@ translations=[json.loads((root/('genres.'+lang+'.json')).read_text()) for lang i
 assert translations[0].keys()==translations[1].keys() and translations[0]
 assert all(key.startswith('genres.') for key in translations[0])
 release=(root/'release-addition.review.diff').read_text()
-assert 'aiverse_genre_client' in release
+assert 'nemi_genre_client' in release
 for line in release.splitlines():
     if line.startswith('-') and not line.startswith('---'):
-        if 'aiverse_modeling' in line:assert 'aiverse_modeling' in next(l for l in release.splitlines() if l.startswith('+'+line[1:].split(':',1)[0]+':'))
+        if 'nemi_modeling' in line:assert 'nemi_modeling' in next(l for l in release.splitlines() if l.startswith('+'+line[1:].split(':',1)[0]+':'))
 print('Archive hashes, 16 launch routes, Python syntax and translation parity passed')

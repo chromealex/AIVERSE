@@ -19,7 +19,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 enum class PixelLayout : uint8_t { Rgba8, Nv12, I420 };
 
@@ -140,4 +140,4 @@ std::unique_ptr<AudioDecoder> createAudioDecoder(const Track& track, std::string
 std::unique_ptr<VideoEncoder> createVideoEncoder(Codec preferred = Codec::Unknown, std::string* error = nullptr);
 std::unique_ptr<AudioEncoder> createAudioEncoder(Codec preferred = Codec::Unknown, std::string* error = nullptr);
 
-} // namespace aiverse::video
+} // namespace nemi::video

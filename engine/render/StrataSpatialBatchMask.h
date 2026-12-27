@@ -3,7 +3,7 @@
 #include "StrataSpatialParity.h"
 #include "StrataVulkanIndirectContract.h"
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Presentation-only owner. Build/query once for a staged source and view,
 // then let individual rigid primitive selections borrow its immutable mask.
@@ -259,4 +259,4 @@ private:
     GpuClusterCulling selector_;
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

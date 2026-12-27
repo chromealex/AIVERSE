@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfPlanetRegions.h"
 #include "LumaWeaveHybridSdfGeometryChanges.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfPlanetResidentRegion {
  SdfPlanetRegion address;
  uint64_t world{};

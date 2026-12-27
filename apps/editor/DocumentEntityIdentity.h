@@ -4,7 +4,7 @@
 #include "apps/editor/EditorEntityAdapter.h"
 #include <string>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline std::string documentEntityId(DocumentEntityRef ref) {
     switch (ref.source) {
         case DocumentEntityRef::Source::MapLight:
@@ -26,4 +26,4 @@ inline std::string documentEntityId(const MapDoc& map,DocumentEntityRef ref) {
     if(const auto* entity=documentMapEntity(map,ref);entity && authoredEntity(*entity) && !entity->id.empty())return "entity:@"+entity->id;
     return documentEntityId(ref);
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

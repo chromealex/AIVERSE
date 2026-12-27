@@ -4,12 +4,12 @@
 #include <vector>
 #if __has_include("meshoptimizer.h")
 #include "meshoptimizer.h"
-#define AIVERSE_HUMAN_LOD 1
+#define NEMI_HUMAN_LOD 1
 #endif
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 size_t generateHumanCharacterLods(render::Model& model) {
-#ifndef AIVERSE_HUMAN_LOD
+#ifndef NEMI_HUMAN_LOD
     (void)model; return 0;
 #else
     constexpr std::array<float,3> ratios{.5f,.25f,.12f};

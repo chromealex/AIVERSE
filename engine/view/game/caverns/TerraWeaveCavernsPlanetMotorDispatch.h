@@ -5,7 +5,7 @@
 #include <map>
 #include <set>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CavePlanetDispatchResult { Refused,Held,Repath,Exterior,Crossing,Interior,Recovery };
 class CavePlanetMotorTickGuard {
 public:
@@ -152,4 +152,4 @@ inline CavePlanetDispatchResult dispatchCavePlanetMotor(
         return result;
     }catch(...){return published?recover():R::Refused;}
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

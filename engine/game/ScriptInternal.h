@@ -21,9 +21,9 @@ extern "C" {
 #include "lualib.h"
 }
 
-namespace aiverse { class Simulation; }
+namespace nemi { class Simulation; }
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 
 enum class Mode : uint8_t { Sim, View };
 
@@ -132,4 +132,4 @@ void openEncounterApi(Vm& vm);      // `encounters` table: boss encounters (Enco
 void pushEntity(lua_State* L, Entity e);
 bool argEntity(lua_State* L, int idx, Entity& out); // integer handle (no liveness check)
 
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

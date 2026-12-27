@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridNativeBatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class HybridNativeRuntime {
  gfx::Device* dev_{};
  gfx::ComputeHandle query_{},pack_{},fuse_{};

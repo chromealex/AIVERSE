@@ -5,9 +5,9 @@
 #include <cmath>
 
 // voice.denoise (Tolerance): the GPU twin of denoiseBinUpdate() against the CPU over a batch of streams and hops.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 inline void runVoiceDenoise(gfx::Device& d){
-    using namespace aiverse::voice;
+    using namespace nemi::voice;
     if(!GpuDenoise::supported(d)){std::cout<<"COMPUTE GPU voice denoise SKIP\n";return;}
     GpuDenoise gpu;require(gpu.initialize(d),"compile voice denoise kernel",d);
     struct Case{const char* name;uint32_t streams,hops;DenoiseParams p;};
@@ -66,4 +66,4 @@ inline void runVoiceDenoise(gfx::Device& d){
     gpu.shutdown(d);
     std::cout<<"COMPUTE GPU voice denoise parity PASS (Tolerance: gain <= 1e-4, state <= 1e-3)\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

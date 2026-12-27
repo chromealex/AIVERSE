@@ -1,4 +1,4 @@
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include "engine/render/Subsurface.h"
 // PNG for embedded GLB textures: same stb_image_write encoder as tools/branding (default level), static copy.
 // The static copy leaves the unused writers (BMP, TGA, HDR, JPG) unreferenced: keep -Werror builds quiet.
@@ -14,7 +14,7 @@
 #endif
 #include <bit>
 #include <cstring>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 Json num(int64_t n) {
     return Json::number(n);
@@ -34,7 +34,7 @@ void f32(std::string &s, float v) {
 }
 struct Writer {
     Json root = Json::parse(
-        R"({"asset":{"version":"2.0","generator":"AIVERSE modeling"},"scene":0,"scenes":[],"nodes":[],"meshes":[],"materials":[],"skins":[],"animations":[],"bufferViews":[],"accessors":[],"buffers":[]})");
+        R"({"asset":{"version":"2.0","generator":"Nemi modeling"},"scene":0,"scenes":[],"nodes":[],"meshes":[],"materials":[],"skins":[],"animations":[],"bufferViews":[],"accessors":[],"buffers":[]})");
     std::string bin;
     int accessor(const std::vector<float> &v, int comps, const char *type, bool bounds = false) {
         std::string data;
@@ -308,4 +308,4 @@ std::string exportGlb(const Model &m, const Json& assetExtras) {
     out += w.bin;
     return out;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

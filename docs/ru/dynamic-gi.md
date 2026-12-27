@@ -95,8 +95,8 @@ dynamicGI. Прямое освещение и постобработка ост�
 
 Зарегистрированные проверки запускаются командой
 `./run-tests.sh --no-build --build-dir "$BUILD_DIR" --filter '^lighting_'` после сборки
-нужных целей. Включите `AIVERSE_BUILD_HDR_TESTS`, `AIVERSE_BUILD_RENDERBENCH`,
-`AIVERSE_BUILD_TESTS`; `AIVERSE_VULKAN` дополнительно собирает тесты компиляции SPIR-V.
+нужных целей. Включите `NEMI_BUILD_HDR_TESTS`, `NEMI_BUILD_RENDERBENCH`,
+`NEMI_BUILD_TESTS`; `NEMI_VULKAN` дополнительно собирает тесты компиляции SPIR-V.
 
 Пиксельные тесты на Metal и настольном GL покрывают модели и рельеф как приёмники,
 сброс для каждого вида, удаление и возврат источников и совпадение CPU и GPU.

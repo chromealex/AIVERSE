@@ -4,7 +4,7 @@
 // Keep the original shader's shading, UV/projection and discard behavior.
 #include "MacroTileModelShaders.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 inline bool injectTileMeshShaders(std::string& vs,std::string& fs,std::string& msl,
                                   TileModelPass phase) {
@@ -55,4 +55,4 @@ inline bool injectTileMeshShaders(std::string& vs,std::string& fs,std::string& m
     vs.swap(v);fs.swap(g);msl.swap(m);return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

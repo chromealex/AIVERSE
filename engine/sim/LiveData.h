@@ -22,7 +22,7 @@
 #include "../core/Hash.h"
 #include "LiveEdit.h"
 
-namespace aiverse {
+namespace nemi {
 
 inline constexpr int64_t kLiveDataOp = 4;                        // LiveEditOp values 1..3 are object edits
 inline constexpr std::size_t kLiveDataChunkBytes = 32000;        // 4000 words; readCommand accepts <= 4096 args
@@ -157,4 +157,4 @@ private:
     std::size_t next_ = 0;
 };
 
-} // namespace aiverse
+} // namespace nemi

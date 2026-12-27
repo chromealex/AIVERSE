@@ -2,7 +2,7 @@
 #include "UnifiedCheckpointFormat.h"
 #include "UnifiedWorldReplay.h"
 #include "RegionCheckpointArchive.h"
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedCheckpointSections {
 public:
     using Format=UnifiedCheckpointFormat;

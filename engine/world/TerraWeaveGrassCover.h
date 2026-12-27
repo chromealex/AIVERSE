@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct GrassCoverChange {
     uint64_t key=0;
@@ -236,4 +236,4 @@ private:
     std::map<Bucket,std::vector<uint64_t>> buckets_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

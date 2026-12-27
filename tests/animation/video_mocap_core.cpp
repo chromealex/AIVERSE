@@ -7,10 +7,10 @@
 #include <cstdint>
 #include <numbers>
 
-namespace aiverse::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
+namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 
-using namespace aiverse;
-using namespace aiverse::animation::capture;
+using namespace nemi;
+using namespace nemi::animation::capture;
 using render::float3;
 using render::quat;
 using J = CaptureJoint;
@@ -178,7 +178,7 @@ static void jsonFormats(const std::vector<CaptureFrame>& gt) {
     for (size_t i = 0; i < 10; ++i) t.frames.push_back(gt[i]);
     const std::string text = toJson(t).dump(-1);
     const LandmarkImportResult back = parseLandmarkJson(text);
-    check(back.ok && back.detected == "aiverse" && back.track.frames.size() == 10, "native parse");
+    check(back.ok && back.detected == "nemi" && back.track.frames.size() == 10, "native parse");
     float err = 0;
     for (size_t i = 0; back.ok && i < 10; ++i)
         for (size_t j = 0; j < kCaptureJointCount; ++j)

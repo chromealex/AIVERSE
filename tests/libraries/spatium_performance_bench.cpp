@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 using Clock=std::chrono::steady_clock;
 static double micros(Clock::time_point start){
     return std::chrono::duration<double,std::micro>(Clock::now()-start).count();

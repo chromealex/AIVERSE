@@ -4,8 +4,8 @@
 #include "demos/shared/ShapeView.h"
 #include "engine/render/HeatSurface.h"
 
-using namespace aiverse;
-using namespace aiverse::meltdemo;
+using namespace nemi;
+using namespace nemi::meltdemo;
 namespace {
 demo::Stage stage;
 demo::Meadow ground;
@@ -92,4 +92,4 @@ void frame(gfx::Device&, double dt) {
 } // namespace
 DEMO_API void cancelInput() { stage.cancelInput(); }
 DEMO_API void control(int press, int widget, float value) { command(press, widget, value); }
-int aiverseMain(int argc, char** argv) { return demo::run(stage, "AIVERSE · Melting and freezing", {init, frame, command}, argc, argv); }
+int nemiMain(int argc, char** argv) { return demo::run(stage, "Nemi · Melting and freezing", {init, frame, command}, argc, argv); }

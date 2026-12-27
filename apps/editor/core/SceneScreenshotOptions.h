@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline float cameraNumber(const Json& args,const char* key,float fallback) {
     if(!args.has(key))return fallback;
     const double value=args[key].toDouble();

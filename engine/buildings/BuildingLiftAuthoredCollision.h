@@ -8,7 +8,7 @@
 #include <set>
 #include <utility>
 
-namespace aiverse::building {
+namespace nemi::building {
 class BuildingLiftAuthoredCollision {
     using Controller=lib::systems::BuildingLiftController;
     struct Lease {uint32_t id=0;uint64_t generation=0;world::Bounds bounds;};
@@ -448,4 +448,4 @@ private:
     std::optional<BuildingLiftAuthoredFrame> published_;
     bool faulted_=false;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

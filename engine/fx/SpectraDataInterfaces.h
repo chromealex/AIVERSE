@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX graph-v2: read-only, bounded scalar Data Interfaces.
+// Nemi SpectraFX graph-v2: read-only, bounded scalar Data Interfaces.
 // Data is sampled at the presentation's burst point and copied into the
 // existing param0..param7 VM registers. No ECS, renderer or RHI ownership.
 // All providers are host-injected, non-owning callbacks executed on the
@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct DataInterfaceBinding {
     std::string provider;
@@ -186,4 +186,4 @@ inline bool sampleDataInterfaces(const DataInterfaceBindings& bindings,
     return true;
 }
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

@@ -3,7 +3,7 @@
   "id": "genesis-sdk-reference",
   "owner": "skills",
   "changed_paths": [
-    "skills/world/aiverse-genesis-world/SKILL.md",
+    "skills/world/nemi-genesis-world/SKILL.md",
     "docs/agents/feature-policy.json"
   ],
   "traits": {
@@ -17,14 +17,14 @@
       "status": "pass",
       "note": "Links resolve to the external SDK template, sources, revision instructions and Kit.h.",
       "evidence": [
-        "skills/world/aiverse-genesis-world/SKILL.md"
+        "skills/world/nemi-genesis-world/SKILL.md"
       ]
     },
     "architecture": {
       "status": "pass",
       "note": "Documentation only. The engine continues to discover the existing plugin through its registered skill.",
       "evidence": [
-        "skills/world/aiverse-genesis-world/SKILL.md"
+        "skills/world/nemi-genesis-world/SKILL.md"
       ]
     },
     "native_api": {
@@ -78,7 +78,7 @@
       "status": "pass",
       "note": "Only external documentation references changed. No runtime dependency or audit exception added.",
       "evidence": [
-        "skills/world/aiverse-genesis-world/SKILL.md"
+        "skills/world/nemi-genesis-world/SKILL.md"
       ]
     },
     "headless": {
@@ -90,7 +90,7 @@
       "status": "pass",
       "note": "The C++ workflow starts from the SDK planet game template.",
       "evidence": [
-        "skills/world/aiverse-genesis-world/SKILL.md"
+        "skills/world/nemi-genesis-world/SKILL.md"
       ]
     },
     "tests": {
@@ -112,7 +112,7 @@
       "status": "pass",
       "note": "SDK location and integration steps clarified.",
       "evidence": [
-        "skills/world/aiverse-genesis-world/SKILL.md"
+        "skills/world/nemi-genesis-world/SKILL.md"
       ]
     },
     "publishing": {
@@ -123,7 +123,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-genesis-world"
+      "nemi-genesis-world"
     ],
     "mcp_tools": [],
     "studio_panels": [],

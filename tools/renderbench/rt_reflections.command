@@ -1,6 +1,6 @@
 #!/bin/bash
 # Ray-traced reflections (PRISMA rayTracedReflections) on a Mac (Metal) or Linux (Vulkan): builds
-# aiverse_renderbench on the build volume (macOS) and captures a scene in every reflection mode.
+# nemi_renderbench on the build volume (macOS) and captures a scene in every reflection mode.
 #   tools/renderbench/rt_reflections.command                    built-in scene (metal floor, objects,
 #                                                               an emissive panel behind the camera)
 #   tools/renderbench/rt_reflections.command <scene.json>       any renderbench scene
@@ -43,13 +43,13 @@ MODES="${2:-all}"
 if [ "$(uname)" = Darwin ]; then
   K=""
   . "$SRC/tools/env/build_volume.sh"   # BUILD_VOLUME, ~/.config/aiverse/build-volume or the only mounted volume with AIVERSE-builds/
-  v="$(aiverse_build_volume || true)"
+  v="$(nemi_build_volume || true)"
   if [ -n "$v" ] && [ -d "$v" ] && [ -w "$v" ]; then K="$v"; fi
   if [ -z "$K" ]; then echo "The build volume is not mounted or not writable (set BUILD_VOLUME) - stopping (no internal-disk fallback)."; exit 1; fi
   OUT="$K/AIVERSE-builds/rt-reflections"
 else
   OUT="${RT_OUT:-$SRC/build/rt-reflections}"
-  export AIVERSE_GFX="${AIVERSE_GFX:-vulkan}"
+  export NEMI_GFX="${NEMI_GFX:-vulkan}"
 fi
 # Apple silicon: build arm64 even when cmake/the shell run under Rosetta (an Intel Homebrew cmake in
 # /usr/local otherwise produces x86_64 binaries: slow builds, slow CPU work such as STRATA cooks).
@@ -68,14 +68,14 @@ echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) modes: $MODES"
 NINJA="$(command -v ninja 2>/dev/null || ls /opt/homebrew/bin/ninja /usr/local/bin/ninja 2>/dev/null | head -1)"
 GEN=(); [ -n "$NINJA" ] && GEN=(-G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA")
 if [ ! -f "$BUILD/CMakeCache.txt" ]; then
-  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} ${ARCH[@]+"${ARCH[@]}"} -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_RENDERBENCH=ON \
-    -DAIVERSE_BUILD_TESTS=ON || exit 1
+  cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} ${ARCH[@]+"${ARCH[@]}"} -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_RENDERBENCH=ON \
+    -DNEMI_BUILD_TESTS=ON || exit 1
 fi
-cmake --build "$BUILD" --config Release --target aiverse_renderbench --parallel || exit 1
+cmake --build "$BUILD" --config Release --target nemi_renderbench --parallel || exit 1
 # The test target exists only where glslang/Vulkan tests are configured (not on a plain macOS build).
-cmake --build "$BUILD" --config Release --target aiverse_rt_reflections_params_test --parallel >/dev/null 2>&1 || echo "(aiverse_rt_reflections_params_test not built here - skipped)"
-BENCH="$BUILD/aiverse_renderbench"; [ -x "$BENCH" ] || BENCH="$BUILD/Release/aiverse_renderbench"
-PARAMS="$BUILD/aiverse_rt_reflections_params_test"; [ -x "$PARAMS" ] || PARAMS="$BUILD/Release/aiverse_rt_reflections_params_test"
+cmake --build "$BUILD" --config Release --target nemi_rt_reflections_params_test --parallel >/dev/null 2>&1 || echo "(nemi_rt_reflections_params_test not built here - skipped)"
+BENCH="$BUILD/nemi_renderbench"; [ -x "$BENCH" ] || BENCH="$BUILD/Release/nemi_renderbench"
+PARAMS="$BUILD/nemi_rt_reflections_params_test"; [ -x "$PARAMS" ] || PARAMS="$BUILD/Release/nemi_rt_reflections_params_test"
 "$PARAMS" 2>&1 | tail -1 || true
 
 # Runs: "name rtmode json". Sweeps (denoise / bounces) are mode full with per-run parameters.
@@ -126,7 +126,7 @@ fi
 
 # A museum-like scene with a STRATA cook (strata.json "cooked"): rewrite a missing / stale cook once
 # instead of rebuilding the cluster hierarchy on every run (renderbench logs "STRATA cook ...").
-export AIVERSE_STRATA_COOK_REFRESH="${AIVERSE_STRATA_COOK_REFRESH:-1}"
+export NEMI_STRATA_COOK_REFRESH="${NEMI_STRATA_COOK_REFRESH:-1}"
 status=0
 NAMES=()
 for run in "${RUNS[@]}"; do
@@ -139,10 +139,10 @@ for run in "${RUNS[@]}"; do
   [ "$runJson" != "{}" ] && JSON="$(python3 -c 'import json,sys; a=json.loads(sys.argv[1]); a.update(json.loads(sys.argv[2])); print(json.dumps(a))' "$JSON" "$runJson")"
   [ "$JSON" != "{}" ] && ARGS+=(--rt-reflections-json "$JSON")
   if [ -n "${RT_PREVIEW:-}" ]; then
-    AIVERSE_BENCH_QUICK=1 "$BENCH" "${ARGS[@]}" --preview-seconds "$RT_PREVIEW" --warmup 5 --samples 1 \
+    NEMI_BENCH_QUICK=1 "$BENCH" "${ARGS[@]}" --preview-seconds "$RT_PREVIEW" --warmup 5 --samples 1 \
       --output "$CAP/rt-reflections-$name.json" || status=1
   else
-    AIVERSE_BENCH_QUICK=1 "$BENCH" "${ARGS[@]}" --warmup "${RT_WARMUP:-24}" --samples 3 \
+    NEMI_BENCH_QUICK=1 "$BENCH" "${ARGS[@]}" --warmup "${RT_WARMUP:-24}" --samples 3 \
       --output "$CAP/rt-reflections-$name.json" --capture "$CAP/rt-reflections-$name.ppm" || status=1
     if command -v sips >/dev/null 2>&1 && [ -f "$CAP/rt-reflections-$name.ppm" ]; then
       sips -s format png "$CAP/rt-reflections-$name.ppm" --out "$CAP/rt-reflections-$name.png" >/dev/null 2>&1 || true

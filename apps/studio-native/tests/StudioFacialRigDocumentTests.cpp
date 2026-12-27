@@ -5,8 +5,8 @@
 #include <string>
 #include <unistd.h>
 
-using namespace aiverse;
-using namespace aiverse::studio;
+using namespace nemi;
+using namespace nemi::studio;
 
 int main() {
     namespace fs=std::filesystem;
@@ -21,52 +21,52 @@ int main() {
                "weightParameter":"lookWeight","weight":1}]
     })json");
     std::string error;
-    AIVERSE_TEST_CHECK(validStudioFacialRigDraft(valid,&error));
-    AIVERSE_TEST_CHECK(error.empty());
-    AIVERSE_TEST_CHECK(validStudioFacialRigName("human_face-v1"));
-    AIVERSE_TEST_CHECK(!validStudioFacialRigName("../evil"));
-    AIVERSE_TEST_CHECK(!validStudioFacialRigName("nested/folder"));
-    AIVERSE_TEST_CHECK(!validStudioFacialRigName("bad.json"));
+    NEMI_TEST_CHECK(validStudioFacialRigDraft(valid,&error));
+    NEMI_TEST_CHECK(error.empty());
+    NEMI_TEST_CHECK(validStudioFacialRigName("human_face-v1"));
+    NEMI_TEST_CHECK(!validStudioFacialRigName("../evil"));
+    NEMI_TEST_CHECK(!validStudioFacialRigName("nested/folder"));
+    NEMI_TEST_CHECK(!validStudioFacialRigName("bad.json"));
 
     auto duplicate=valid;
     duplicate.member("morphs").push(Json::parse(R"json(
       {"parameter":"other","node":"Face","target":"jawOpen"})json"));
-    AIVERSE_TEST_CHECK(!validStudioFacialRigDraft(duplicate,&error));
+    NEMI_TEST_CHECK(!validStudioFacialRigDraft(duplicate,&error));
     auto invalid=valid;
     invalid.member("morphs").at(0).set("halfLife",Json::number(int64_t(-1)));
-    AIVERSE_TEST_CHECK(!validStudioFacialRigDraft(invalid,&error));
+    NEMI_TEST_CHECK(!validStudioFacialRigDraft(invalid,&error));
     invalid=valid;
     invalid.member("rig").at(0).set("target",Json::string(""));
-    AIVERSE_TEST_CHECK(!validStudioFacialRigDraft(invalid,&error));
+    NEMI_TEST_CHECK(!validStudioFacialRigDraft(invalid,&error));
     invalid=valid;
     invalid.set("version",Json::number(int64_t(2)));
-    AIVERSE_TEST_CHECK(!validStudioFacialRigDraft(invalid,&error));
+    NEMI_TEST_CHECK(!validStudioFacialRigDraft(invalid,&error));
 
     const fs::path root=fs::temp_directory_path()/
-        ("aiverse-studio-facial-rig-contract-"+std::to_string(::getpid()));
+        ("nemi-studio-facial-rig-contract-"+std::to_string(::getpid()));
     std::error_code ec;
     if(!fs::create_directory(root))
         throw std::runtime_error("Studio facial rig fixture directory already exists");
     try {
         const Json saved=saveStudioFacialRig(root.string(),"hero",valid);
-        AIVERSE_TEST_CHECK(saved["name"].str()=="hero");
+        NEMI_TEST_CHECK(saved["name"].str()=="hero");
         const Json names=listStudioFacialRigs(root.string());
-        AIVERSE_TEST_CHECK(names["rigs"].isArray()&&names["rigs"].size()==1);
-        AIVERSE_TEST_CHECK(names["rigs"][0].str()=="hero");
+        NEMI_TEST_CHECK(names["rigs"].isArray()&&names["rigs"].size()==1);
+        NEMI_TEST_CHECK(names["rigs"][0].str()=="hero");
         const Json loaded=readStudioFacialRig(root.string(),"hero");
-        AIVERSE_TEST_CHECK(loaded["rig"].dump(-1)==valid.dump(-1));
+        NEMI_TEST_CHECK(loaded["rig"].dump(-1)==valid.dump(-1));
 
         bool escaped=false;
         try {(void)saveStudioFacialRig(root.string(),"../wrong",valid);}
         catch(const std::exception&) {escaped=true;}
-        AIVERSE_TEST_CHECK(escaped);
-        AIVERSE_TEST_CHECK(!fs::exists(root/"wrong.json"));
+        NEMI_TEST_CHECK(escaped);
+        NEMI_TEST_CHECK(!fs::exists(root/"wrong.json"));
 
         fs::create_directory(root/"forbidden");
         escaped=false;
         try {(void)readStudioFacialRig(root.string(),"forbidden");}
         catch(const std::exception&) {escaped=true;}
-        AIVERSE_TEST_CHECK(escaped);
+        NEMI_TEST_CHECK(escaped);
 
         // Runtime reimport channel validation needs MotionWeave, not a
         // Studio fake Model/GPU. Schema acceptance alone is not a pass.

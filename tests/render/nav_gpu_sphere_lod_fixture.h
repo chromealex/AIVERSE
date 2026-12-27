@@ -9,7 +9,7 @@
 // centres), coarse cost classes, coarse routes, corridor dilation, masked step tables, corridor A*, corridor flow
 // fields and descent, and the intra-cluster costs of an incrementally refreshed HPA* graph must equal
 // SphereNavigationLod / SphereNavigation bit for bit.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 namespace sphere_lod_fixture {
 using cells_detail::Run;
@@ -221,4 +221,4 @@ inline void runSphereLod(gfx::Device& d) {
               << " (" << n.descents << " descents), refreshed HPA* cost rows " << n.hpaRows << " identical\n";
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

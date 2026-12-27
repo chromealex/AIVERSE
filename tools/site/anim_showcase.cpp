@@ -2,8 +2,8 @@
 // AnimationGraphInstance (state machine, walk/run blend, additive breathing, upper-body attack
 // masked to the spine, death), a sword attached to the right arm by the evaluated pose, over a
 // static GeometryScene. Advanced to a chosen moment in fixed steps, then frozen for a capture:
-//   AIVERSE_CONTENT=<dir>  AIVERSE_SCREENSHOT=out.ppm  AIVERSE_EXIT_AFTER_FRAMES=N
-//   ANIM_MODEL=golem.glb  ANIM_PROP=sword.glb   (relative to AIVERSE_CONTENT)
+//   NEMI_CONTENT=<dir>  NEMI_SCREENSHOT=out.ppm  NEMI_EXIT_AFTER_FRAMES=N
+//   ANIM_MODEL=golem.glb  ANIM_PROP=sword.glb   (relative to NEMI_CONTENT)
 //   ANIM_SCENE=scene.json  ANIM_ADVANCE=3  ANIM_SEED=7  ANIM_COLS=9  ANIM_ROWS=5  ANIM_SPACING=1.9
 //   ANIM_CAM="tx,ty,tz,distance,yawDeg,pitchDeg,fovDeg"  ANIM_POST=post.json
 //   ANIM_SUN / ANIM_SUNCOLOR / ANIM_SUNDIR / ANIM_AMBIENT / ANIM_SKY  as in fx_showcase
@@ -24,8 +24,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 const char* env(const char* k, const char* d) { const char* v = std::getenv(k); return v && *v ? v : d; }
@@ -224,9 +224,9 @@ struct Host {
 std::unique_ptr<Host> g;
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE MotionWeave showcase";
+    cfg.title = "Nemi MotionWeave showcase";
     cfg.width = std::atoi(env("ANIM_W", "1920"));
     cfg.height = std::atoi(env("ANIM_H", "1080"));
     cfg.highDpi = false;

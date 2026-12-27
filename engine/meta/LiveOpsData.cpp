@@ -1,7 +1,7 @@
 #include "LiveOpsInternal.h"
 #include "LiveOpsSchema.h"
 #include "engine/core/Graphs.h"
-namespace aiverse::meta {
+namespace nemi::meta {
 namespace {
 using namespace live;
 void validate(const Json &value, const Json &schema, const Config &economy, const std::string &path, int depth = 0) {
@@ -156,4 +156,4 @@ void validateLiveOps(const Json &x, const Config &economy) {
         }
     }
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

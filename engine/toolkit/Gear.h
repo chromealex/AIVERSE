@@ -15,7 +15,7 @@
 #include <optional>
 #include <string>
 #include <vector>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 inline constexpr std::size_t kGearMaxDefs=256,kGearMaxSlots=16;
 inline constexpr int64_t kGearMaxDurability=1000000;
 struct GearDef{

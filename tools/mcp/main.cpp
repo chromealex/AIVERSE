@@ -1,4 +1,4 @@
-// aiversemcp — Model Context Protocol server (stdio) for building games with AIVERSE.
+// nemimcp — Model Context Protocol server (stdio) for building games with Nemi.
 //
 // Every tool is an editor operation (see apps/editor/core/Workspace.cpp). When the editor is
 // running (or can be started) the call is forwarded to it over localhost, so the user watches the
@@ -7,15 +7,15 @@
 //
 // The server only touches game projects (any folder with game.json; templates in <engine>/templates). It never edits engine code.
 //
-//   aiversemcp [--engine DIR] [--game ID] [--port N] [--no-editor] [--editor PATH] [--focus]
+//   nemimcp [--engine DIR] [--game ID] [--port N] [--no-editor] [--editor PATH] [--focus]
 //
 // An editor the server starts opens without taking keyboard focus from the person at the computer
-// (AIVERSE_NO_FOCUS=1, engine/platform/WindowPresence.h; inherited by the games it runs). --focus, or
-// AIVERSE_NO_FOCUS=0 in the server's environment, starts it as a normal foreground app.
+// (NEMI_NO_FOCUS=1, engine/platform/WindowPresence.h; inherited by the games it runs). --focus, or
+// NEMI_NO_FOCUS=0 in the server's environment, starts it as a normal foreground app.
 //
-// Claude Code:   claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
+// Claude Code:   claude mcp add nemi -- /path/to/nemimcp --engine /path/to/Nemi
 // Claude Desktop (claude_desktop_config.json):
-//   {"mcpServers": {"aiverse": {"command": "/path/to/aiversemcp", "args": ["--engine", "/path/to/AIVERSE"]}}}
+//   {"mcpServers": {"nemi": {"command": "/path/to/nemimcp", "args": ["--engine", "/path/to/Nemi"]}}}
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -35,30 +35,30 @@ extern char** environ;
 #include "apps/editor/core/Workspace.h"
 #include "apps/editor/core/ProjectFile.h"
 #include "engine/core/ApiVersion.h"
-#if defined(AIVERSE_MCP_ASSET_HISTORY)
+#if defined(NEMI_MCP_ASSET_HISTORY)
 #include "AiGraphHistory.h"
 #endif
 #include "engine/platform/EngineDir.h"
 
-#ifndef AIVERSE_SOURCE_DIR
-#define AIVERSE_SOURCE_DIR "."
+#ifndef NEMI_SOURCE_DIR
+#define NEMI_SOURCE_DIR "."
 #endif
 
 namespace fs = std::filesystem;
-using namespace aiverse;
-using namespace aiverse::editor;
+using namespace nemi;
+using namespace nemi::editor;
 
 namespace {
 
 struct Options {
-    std::string engine = AIVERSE_SOURCE_DIR, game, editorPath;
+    std::string engine = NEMI_SOURCE_DIR, game, editorPath;
     int port = net::kDefaultPort;
     bool noEditor = false;
     bool focus = false;   // --focus: the started editor may take keyboard focus
 };
 
 // Agents start the editor while the person keeps working: no focus unless asked (an explicit
-// AIVERSE_NO_FOCUS in the environment wins). Children inherit the process environment.
+// NEMI_NO_FOCUS in the environment wins). Children inherit the process environment.
 void preferNoFocus(const Options& o) {
     if (o.focus || std::getenv(platform::kNoFocusEnv)) return;
 #if defined(_WIN32)
@@ -77,18 +77,18 @@ std::string findEditor(const Options& o, const std::string& self) {
         roots.push_back(directory.parent_path() / "apps/studio-native" / config);
 #if defined(__APPLE__) || defined(_WIN32)
 #ifdef __APPLE__
-    const fs::path studio = "AiverseStudioHTML5.app/Contents/MacOS/AiverseStudioHTML5";
+    const fs::path studio = "NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5";
     // The MCP bundled inside the app is beside its executable.
     std::error_code ec;
-    if (fs::is_regular_file(directory / "AiverseStudioHTML5", ec))
-        return (directory / "AiverseStudioHTML5").string();
+    if (fs::is_regular_file(directory / "NemiStudioHTML5", ec))
+        return (directory / "NemiStudioHTML5").string();
 #else
-    const fs::path studio = "AiverseStudio.exe";
+    const fs::path studio = "NemiStudio.exe";
 #endif
     for (const char* build : {"Release", "RelWithDebInfo", "Debug", "MinSizeRel"})
         roots.push_back(directory / "apps/studio-native" / build);
 #else
-    const fs::path studio = "AiverseStudio";
+    const fs::path studio = "NemiStudio";
 #endif
     for (const auto& root : roots) {
         std::error_code error;
@@ -187,7 +187,7 @@ public:
         if (ed.empty()) return false;
         std::vector<std::string> args{ed, "--listen", std::to_string(opt_.port)};
         const auto executable = fs::path(ed).filename();
-        if (executable == "AiverseStudioHTML5" || executable == "AiverseStudio" || executable == "AiverseStudio.exe") {
+        if (executable == "NemiStudioHTML5" || executable == "NemiStudio" || executable == "NemiStudio.exe") {
             if (!opt_.game.empty()) {
                 if (projectDir_.empty()) return false;
                 args.insert(args.end(), {"--project", projectDir_});
@@ -293,7 +293,7 @@ Json toContent(const std::string& name,const Json& result) {
 }
 
 const char* kInstructions =
-    "Tools to build real-time strategy games with AIVERSE: a game is data (game.json, rules.json, maps). "
+    "Tools to build real-time strategy games with Nemi: a game is data (game.json, rules.json, maps). "
     "STRATA virtual geometry: strata_capabilities reports compiled authoring support; strata_model_analyze {model: project-relative path} builds read-only CPU staging, not GPU acceptance. "
     "Projects live anywhere on disk; the engine ships templates (sample games). "
     "Workflow: list_projects (recent projects + templates) / create_project {name, template, location} / open_game {game: folder} -> read rules_schema (the data format reference) -> rules_list / rules_get -> "
@@ -336,7 +336,7 @@ const char* kInstructions =
     "MACRO material authoring: macro_material_templates returns editable graph and metric profile per starter. "
     "Edit or compose a graph, check macro_surface_validate for surfaceRay or bakedOnly, then macro_surface_save with a new name or original expected document. Bake via texture_graph_bake_set with a fresh textureName. "
     "Create a texture_graph_material_variant with macroSurface=true and an existing base, then material_apply and material_get. "
-    "See skills/visuals/aiverse-macro/SKILL.md for the full workflow. "
+    "See skills/visuals/nemi-macro/SKILL.md for the full workflow. "
     "lighting: lighting_set (sun, sky, day/night, presets), light_add / light_update (point lights on the map); "
     "PHYSIS map authoring: physis_get -> physis_validate -> physis_set with expectedRevision from physis_get; "
     "these edit map configuration only, not live simulation or visual fog. "
@@ -345,7 +345,7 @@ const char* kInstructions =
     "(classic, memory, clouds, paper, tactical, pixel), optional fog memory (ghosts of last seen objects, orders on them) fog_memory; optional 3D fog layer fog_volume; "
     "Scene entities/components: scene_entity_list -> scene_entity_get -> scene_component_set. "
     "Lights: scene_light_create/delete with persistent entityId; configure GI/Luma with scene_render_lighting_get/set. "
-    "Read engine skills/editor/aiverse-scene-entities/SKILL.md and skills/visuals/aiverse-lighting/SKILL.md; "
+    "Read engine skills/editor/nemi-scene-entities/SKILL.md and skills/visuals/nemi-lighting/SKILL.md; "
     "map_save persists requested edits. Other legacy scene IDs remain provisional. "
     "post effects (bloom, colour grading, LUT, vignette, tilt-shift, ...): postfx_catalog -> postfx_preset / postfx_add; their answers carry "
     "'warnings' with ms per frame for heavy effects (bloom, fxaa, sunShafts) - pass them on to the user; view_postfx {quality: low} + view_screenshot "
@@ -359,8 +359,8 @@ const char* kInstructions =
 int main(int argc, char** argv) {
     Options opt;
     // without --engine: the source tree it was built from, or a packaged engine next to the executable
-    // (AIVERSE/bin/aiversemcp of a builds-branch zip), the same lookup as the editor and aiversebuild
-    opt.engine = aiverse::platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argc > 0 ? argv[0] : nullptr);
+    // (Nemi/bin/nemimcp of a builds-branch zip), the same lookup as the editor and nemibuild
+    opt.engine = nemi::platform::resolveEngineDir(NEMI_SOURCE_DIR, argc > 0 ? argv[0] : nullptr);
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--engine" && i + 1 < argc) opt.engine = argv[++i];
@@ -375,14 +375,14 @@ int main(int argc, char** argv) {
     const std::string self = platform::hostExecutablePath(argv[0]).parent_path().string();
 
     Workspace local;                      // used when no editor is reachable
-#if defined(AIVERSE_MCP_ASSET_HISTORY)
+#if defined(NEMI_MCP_ASSET_HISTORY)
     installMcpAiGraphHistory(local);
 #endif
     local.engineDir = opt.engine;
-    aiverse::editor::setEditorLanguage(opt.engine + "/engine/assets/lang");
-    local.buildTool = findTool(self, "aiversebuild");
-    for (fs::path c : {fs::path(self) / "AiverseGame", fs::path(self) / "AiverseGame.exe", fs::path(self) / "AiverseGame.app/Contents/MacOS/AiverseGame",
-                       fs::path(self) / "Release/AiverseGame.exe", fs::path(self) / "aiverse_client"}) {   // ui_preview renders screens with the client
+    nemi::editor::setEditorLanguage(opt.engine + "/engine/assets/lang");
+    local.buildTool = findTool(self, "nemibuild");
+    for (fs::path c : {fs::path(self) / "NemiGame", fs::path(self) / "NemiGame.exe", fs::path(self) / "NemiGame.app/Contents/MacOS/NemiGame",
+                       fs::path(self) / "Release/NemiGame.exe", fs::path(self) / "nemi_client"}) {   // ui_preview renders screens with the client
         std::error_code ec2;
         if (fs::exists(c, ec2)) { local.gameExe = c.string(); break; }
     }
@@ -403,9 +403,9 @@ int main(int argc, char** argv) {
                 r.set("protocolVersion", Json::string(msg["params"].getStr("protocolVersion", "2025-06-18")));
                 caps.set("tools", Json::object());
                 r.set("capabilities", caps);
-                info.set("name", Json::string("aiverse"));
-                info.set("version", Json::string(aiverse::editor::engineVersion()));
-                info.set("apiVersion", Json::string(aiverse::kApiVersionString));   // build/api-version-policy
+                info.set("name", Json::string("nemi"));
+                info.set("version", Json::string(nemi::editor::engineVersion()));
+                info.set("apiVersion", Json::string(nemi::kApiVersionString));   // build/api-version-policy
                 r.set("serverInfo", info);
                 r.set("instructions", Json::string(kInstructions));
                 reply(id, r);
@@ -422,7 +422,7 @@ int main(int argc, char** argv) {
                 fwd.set("arguments", args.isObject() ? args : Json::object());
                 bool viaEditor = link.request("call", fwd, result);
                 if (!viaEditor && !link.lastError().empty())
-                    std::fprintf(stderr, "aiversemcp: editor link: %s\n", link.lastError().c_str());
+                    std::fprintf(stderr, "nemimcp: editor link: %s\n", link.lastError().c_str());
                 if (!viaEditor) result = local.call(name, args, "agent");
                 reply(id, toContent(name,result));
             } else if (method == "ping") {

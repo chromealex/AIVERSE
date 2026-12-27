@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct FallenNavigationObstacle {
     AnchoredPlantId id{};
@@ -167,4 +167,4 @@ inline void markFallenNavigationDirty(
         markEarthworksNavDirty(navmesh,source,rect);
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

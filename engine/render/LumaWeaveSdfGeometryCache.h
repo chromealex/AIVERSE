@@ -1,7 +1,7 @@
 #pragma once
 #include "GiChunkedGeometry.h"
 #include "LumaWeaveSdfBvh.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfGeometryCache {
  struct Entry {
   std::shared_ptr<const StaticShadowGeometry> source;

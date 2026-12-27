@@ -3,7 +3,7 @@
 // SpectraFxEvolutionKernel.h; catalog id fx.particle_evolution, Tolerance).
 // Canonical gameplay remains in deterministic ECS; this is presentation-only.
 //
-// AIVERSE_SPFX_EVOLUTION_BODY is written in GLSL spelling; each dialect
+// NEMI_SPFX_EVOLUTION_BODY is written in GLSL spelling; each dialect
 // prelude maps the types, the thread id (SPFX_ID) and the output write
 // (SPFX_WRITE_OUT). The three strings below are the same body plus a prelude:
 //   kSpectraFxComputeMetal  buffers 0..2, constant buffer 8, texture(0) RGBA32F write
@@ -18,9 +18,9 @@
 // mirrors one line of the C++ twin, in the same order.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::fx {
+namespace nemi::fx {
 
-#define AIVERSE_SPFX_EVOLUTION_BODY R"GPU(
+#define NEMI_SPFX_EVOLUTION_BODY R"GPU(
     uint i=SPFX_ID.x;
     if(i>=p.count || SPFX_ID.y!=0u) return;
     vec4 a=positionAge[i];
@@ -48,8 +48,8 @@ namespace aiverse::fx {
 )GPU"
 
 // The Vulkan GLSL also serves the WebGPU web backend (translated offline to WGSL, docs/webgpu.md), so web
-// builds with AIVERSE_WITH_WEBGPU keep it; other web builds drop every compute source.
-#if !defined(__EMSCRIPTEN__) || defined(AIVERSE_WITH_WEBGPU)
+// builds with NEMI_WITH_WEBGPU keep it; other web builds drop every compute source.
+#if !defined(__EMSCRIPTEN__) || defined(NEMI_WITH_WEBGPU)
 inline constexpr const char* kSpectraFxComputeGLSL=R"GPU(
 layout(local_size_x=64,local_size_y=1) in;
 layout(std430,binding=12) buffer A { vec4 positionAge[]; };
@@ -62,7 +62,7 @@ layout(rgba32f,binding=0) uniform writeonly image2D positionTexture;
 #define SPFX_ID gl_GlobalInvocationID
 #define SPFX_WRITE_OUT(i,value) imageStore(positionTexture,ivec2(int(i)%imageSize(positionTexture).x,int(i)/imageSize(positionTexture).x),(value))
 void main() {
-)GPU" AIVERSE_SPFX_EVOLUTION_BODY;
+)GPU" NEMI_SPFX_EVOLUTION_BODY;
 #else
 inline constexpr const char* kSpectraFxComputeGLSL = "";
 #endif
@@ -71,7 +71,7 @@ inline constexpr const char* kSpectraFxComputeGLSL = "";
 inline constexpr const char* kSpectraFxComputeMetal = "";
 inline constexpr const char* kSpectraFxComputeGLES = "";
 #else
-inline constexpr const char* kSpectraFxComputeMetal=AIVERSE_MSL_SOURCE(R"GPU(
+inline constexpr const char* kSpectraFxComputeMetal=NEMI_MSL_SOURCE(R"GPU(
 #include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
@@ -85,7 +85,7 @@ kernel void cs_main(uint2 tid [[thread_position_in_grid]],
                     device float4* impactEvents [[buffer(2)]],
                     constant Parameters& p [[buffer(8)]],
                     texture2d<float,access::write> positionTexture [[texture(0)]]) {
-)GPU" AIVERSE_SPFX_EVOLUTION_BODY);
+)GPU" NEMI_SPFX_EVOLUTION_BODY);
 
 inline constexpr const char* kSpectraFxComputeGLES=R"GPU(
 layout(local_size_x=64,local_size_y=1) in;
@@ -99,7 +99,7 @@ layout(std140,binding=8) uniform Parameters {
 #define SPFX_ID gl_GlobalInvocationID
 #define SPFX_WRITE_OUT(i,value) renderOut[i]=(value)
 void main() {
-)GPU" AIVERSE_SPFX_EVOLUTION_BODY;
+)GPU" NEMI_SPFX_EVOLUTION_BODY;
 #endif
-#undef AIVERSE_SPFX_EVOLUTION_BODY
-} // namespace aiverse::fx
+#undef NEMI_SPFX_EVOLUTION_BODY
+} // namespace nemi::fx

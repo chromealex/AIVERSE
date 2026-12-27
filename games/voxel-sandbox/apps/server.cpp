@@ -1,5 +1,5 @@
-// aiverse_voxel_server: dedicated authoritative server of the voxel sandbox.
-//   aiverse_voxel_server [--project DIR] [--port 27200] [--ticks N] [--loopback]
+// nemi_voxel_server: dedicated authoritative server of the voxel sandbox.
+//   nemi_voxel_server [--project DIR] [--port 27200] [--ticks N] [--loopback]
 // UDP on --port, WebSocket on --port + 1; one slot per map player; prints the checksum when --ticks ends the run.
 #include "engine/platform/TemplatesDir.h"
 #include "games/voxel-sandbox/native/VoxelSession.h"
@@ -13,13 +13,13 @@
 #include <string>
 #include <thread>
 int main(int argc,char** argv){
-    using namespace aiverse;
+    using namespace nemi;
     try{
-        std::string project=aiverse::platform::templatesDir(".")+"/voxel_sandbox";uint16_t port=27200;uint32_t ticks=0;bool loopback=false;
+        std::string project=nemi::platform::templatesDir(".")+"/voxel_sandbox";uint16_t port=27200;uint32_t ticks=0;bool loopback=false;
         for(int i=1;i<argc;++i){std::string a=argv[i];
             if(a=="--project"&&i+1<argc)project=argv[++i];else if(a=="--port"&&i+1<argc)port=uint16_t(std::stoi(argv[++i]));
             else if(a=="--ticks"&&i+1<argc)ticks=uint32_t(std::stoul(argv[++i]));else if(a=="--loopback")loopback=true;
-            else throw std::runtime_error("usage: aiverse_voxel_server [--project DIR] [--port 27200] [--ticks N] [--loopback]");}
+            else throw std::runtime_error("usage: nemi_voxel_server [--project DIR] [--port 27200] [--ticks N] [--loopback]");}
         auto data=voxelgame::readProject([&](const auto& file,std::string& text){std::ifstream in(project+"/"+file);if(!in)return false;text.assign(std::istreambuf_iterator<char>(in),{});return true;});
         voxelgame::Server server(data.rules,data.map,1);net::UdpListener udp;net::WsListener ws;
         if(!udp.open(port,loopback)||!ws.open(uint16_t(port+1),loopback))throw std::runtime_error("cannot bind voxel listeners");

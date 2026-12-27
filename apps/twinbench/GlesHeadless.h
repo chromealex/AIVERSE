@@ -3,7 +3,7 @@
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <cstdio>
-namespace aiverse::twinbench {
+namespace nemi::twinbench {
 struct Context {
     EGLDisplay display=EGL_NO_DISPLAY;
     EGLSurface surface=EGL_NO_SURFACE;
@@ -39,4 +39,4 @@ inline bool gles31Ready(Context& context) {
     if (major < 3 || (major == 3 && minor < 1)) { std::printf("SKIP GLES 3.1 required\n"); return false; }
     return true;
 }
-}  // namespace aiverse::twinbench
+}  // namespace nemi::twinbench

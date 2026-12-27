@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveDdgiLumaAdapter.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiGpuLight {
  float positionRange[4]{},directionHalfLength[4]{},colorIntensity[4]{},shape[4]{};
  uint32_t flags[4]{}; // kind, casts shadows

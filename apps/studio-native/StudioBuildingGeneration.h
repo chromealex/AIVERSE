@@ -29,10 +29,10 @@
 #include <string>
 #include <system_error>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 namespace buildingStudioDetail {
 namespace fs = std::filesystem;
-using namespace aiverse::lib::systems;
+using namespace nemi::lib::systems;
 
 inline Json string(const std::string& v) { return Json::string(v); }
 inline bool safeId(const std::string& id) {
@@ -730,7 +730,7 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
                                    const std::filesystem::path& project,const Json& params) {
     namespace fs=std::filesystem;
     using namespace buildingStudioDetail;
-    if(project.empty())throw std::runtime_error("Open an AIVERSE project before generating buildings");
+    if(project.empty())throw std::runtime_error("Open a Nemi project before generating buildings");
     const auto req=request(params);
     auto model=produce(engine,req);
     applyProjectMaterials(project,req,model);
@@ -779,7 +779,7 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
     if(fs::exists(temp)||fs::exists(recipeTemp))
         throw std::runtime_error("A building export is already in progress");
     try {
-        aiverse::lib::systems::buildingExport::Glb glb;
+        nemi::lib::systems::buildingExport::Glb glb;
         // Record the actual content hashes of embedded textures. Consumers
         // can compare these fingerprints after Assets reimport/reindex to
         // identify generated buildings that require material regeneration.
@@ -1076,7 +1076,7 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
 
 namespace bridgeStudioDetail {
 namespace fs = std::filesystem;
-using namespace aiverse::lib::systems;
+using namespace nemi::lib::systems;
 using buildingStudioDetail::load;
 using buildingStudioDetail::safeId;
 using buildingStudioDetail::string;
@@ -1166,7 +1166,7 @@ inline Json studioBridgeGenerate(const std::filesystem::path& engine,
                                  const std::filesystem::path& project,const Json& params) {
     namespace fs=std::filesystem;
     using namespace bridgeStudioDetail;
-    if(project.empty())throw std::runtime_error("Open an AIVERSE project before generating bridges");
+    if(project.empty())throw std::runtime_error("Open a Nemi project before generating bridges");
     const auto req=parseRequest(params);
     auto built=produce(engine,req);
     const fs::path root=studioContentRoot(project);
@@ -1194,7 +1194,7 @@ inline Json studioBridgeGenerate(const std::filesystem::path& engine,
     const auto temp=fs::path(file.string()+".aiverse-tmp");
     if(fs::exists(temp))throw std::runtime_error("A bridge export is already in progress");
     try{
-        aiverse::lib::systems::buildingExport::Glb glb;
+        nemi::lib::systems::buildingExport::Glb glb;
         const std::string nodeName=std::string("bridge-")+bridgeSchemeName(req.spec.scheme);
         if(req.generateVisualLods&&!built.structure.visualLods.empty())
             glb.addSemanticLods(built.structure,nodeName);
@@ -1231,4 +1231,4 @@ inline Json studioBridgeGenerate(const std::filesystem::path& engine,
         throw;
     }
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 // Source index for each visual Model node. -1 preserves the target bind pose.
 // The mapping is authored by the Model/LOD asset producer, never inferred by
@@ -641,4 +641,4 @@ inline bool retargetCompiledModelPose(
     return true;
 }
 
-} // namespace aiverse::view
+} // namespace nemi::view

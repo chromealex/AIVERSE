@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct PostFrame;
 struct PhysicalSkySettings {
     bool enabled=false, clouds=true, godRays=true;

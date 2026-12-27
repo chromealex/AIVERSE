@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include <string>
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Per-ray surface input supplied by a spatial material/lighting provider.
 // direct.rgb is incident irradiance already visibility weighted.
 // albedo.w is provider confidence; emissive is outgoing linear HDR.
@@ -16,7 +16,7 @@ struct alignas(16) DdgiRadianceUniforms {
 };
 static_assert(sizeof(DdgiRadianceUniforms)==48);
 inline std::string ddgiRadianceSource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 #define V4 float4
@@ -40,7 +40,7 @@ FN V4 evaluateRadiance(V4 trace,V4 direction,SurfaceLighting s,V4 sky,V4 ground)
       +max(s.emissive.xyz,V3(0.0));
  return V4(l*c,c);
 }
-)S"+(metal?AIVERSE_MSL_SOURCE(R"S(
+)S"+(metal?NEMI_MSL_SOURCE(R"S(
 struct U {float4 sky,ground;uint4 counts;};
 kernel void ddgiRadiance(device const float4* rays [[buffer(0)]],
  device const float4* hits [[buffer(1)]],device const SurfaceLighting* surfaces [[buffer(2)]],

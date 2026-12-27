@@ -1,4 +1,4 @@
-// AIVERSE LENS camera scene authoring asset (cameras.json).
+// Nemi LENS camera scene authoring asset (cameras.json).
 // This is an explicit project data format, not implicit ECS memory persistence.
 // Camera runtime presentation state and GPU handles are deliberately omitted.
 #pragma once
@@ -15,7 +15,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 // "follow" block of a camera (CameraFollowComponent): the keys of the follow body in degrees / world units,
 // optionally starting from a preset ("preset": "follow-speed"); "bounds": [minX, minZ, maxX, maxZ] keeps the
 // focus inside that rectangle. Returns false on an unknown preset or invalid values.
@@ -250,7 +250,7 @@ inline bool loadCameraScene(World& world,SceneHierarchy& hierarchy,const Json& j
     };
     if(!json.isObject()||json.getInt("version")!=1||
        !json["cameras"].isArray()||json["cameras"].size()>256)
-        return fail("Invalid AIVERSE camera scene version/count");
+        return fail("Invalid Nemi camera scene version/count");
     struct Item {
         LocalTransform transform{};
         CameraComponent camera{};
@@ -451,4 +451,4 @@ inline bool loadCameraScene(World& world,SceneHierarchy& hierarchy,const Json& j
     hierarchy.update(world);
     return true;
 }
-} // namespace aiverse
+} // namespace nemi

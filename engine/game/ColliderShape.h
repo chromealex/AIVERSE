@@ -25,7 +25,7 @@
 #include <functional>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct ColliderShape {
     enum Kind : uint8_t { Circle = 0, Capsule = 1 };
@@ -36,7 +36,7 @@ struct ColliderShape {
     Real height{};        // metres above Transform.pos.y the shape reaches (0: not given)
     uint8_t layer = 1;    // bit mask, matched against the query's layers
     friend void io(Archive& a, ColliderShape& c) {
-        using aiverse::io;
+        using nemi::io;
         io(a, c.kind); io(a, c.radius); io(a, c.halfLength); io(a, c.dir); io(a, c.height); io(a, c.layer);
     }
 };
@@ -146,4 +146,4 @@ inline void registerColliderShape(Simulation& sim) {
         sim.registerPersistentComponent<ColliderShape>("game.collider_shape", 1);
 }
 
-}  // namespace aiverse::game
+}  // namespace nemi::game

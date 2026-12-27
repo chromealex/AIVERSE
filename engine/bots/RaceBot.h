@@ -10,7 +10,7 @@
 #include <optional>
 #include <span>
 #include <vector>
-namespace aiverse::lib::bots {
+namespace nemi::lib::bots {
 inline constexpr std::size_t kRaceBotMaxPoints=4096,kRaceBotMaxOpponents=256;
 // laneStep: lane offset change per tick (metres).
 // Immutable racing line: points (y ignored for steering), cumulative distance, curvature (1/m) per point.

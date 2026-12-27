@@ -6,7 +6,7 @@
 #include <set>
 #include <limits>
 
-namespace aiverse::editor::graph_debug {
+namespace nemi::editor::graph_debug {
 class Session {
     std::unique_ptr<render::Model> model_;
     std::shared_ptr<const render::AnimationGraph> compiled_;
@@ -54,7 +54,7 @@ public:
             }else if(domain=="spectrafx"){
                 spectra::Effect effect;std::vector<std::string> errors;
                 if(!spectra::compileGraph(g,Json::object(),effect,errors))throw std::runtime_error(errors.empty()?"FX compile failed":errors.front());
-                fx_=std::make_unique<spectra::Runtime>();fx_->setQuality(aiverse::fx::FxQuality::Low);
+                fx_=std::make_unique<spectra::Runtime>();fx_->setQuality(nemi::fx::FxQuality::Low);
                 if(!fx_->init(nullptr))throw std::runtime_error("headless FX init failed");
                 const int id=fx_->define("__graph_debug",effect);
                 if(id<0)throw std::runtime_error("FX definition rejected");
@@ -133,4 +133,4 @@ public:
         return status();
     }
 };
-} // namespace aiverse::editor::graph_debug
+} // namespace nemi::editor::graph_debug

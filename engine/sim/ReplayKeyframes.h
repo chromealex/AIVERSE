@@ -10,7 +10,7 @@
 #include <map>
 #include "Simulation.h"
 
-namespace aiverse {
+namespace nemi {
 
 class ReplayKeyframes {
 public:
@@ -32,4 +32,4 @@ private:
     std::map<uint32_t, SimSnapshot> frames_;
 };
 
-} // namespace aiverse
+} // namespace nemi

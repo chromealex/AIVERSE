@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/data/Json.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Transient Studio settings only. The RPC patch is validated on a copy;
 // no authored map, ECS state or persistence is affected.
 struct StudioWorldProcessLiveOptions {

@@ -16,7 +16,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 inline constexpr std::uint32_t kMinSplitGrid = 2, kMaxSplitGrid = 32;
 inline constexpr std::uint32_t kMinSplitSites = 2, kMaxSplitSites = 32;
@@ -133,4 +133,4 @@ inline std::vector<std::array<std::int32_t, 4>> splitSites(std::uint64_t key, st
     return sites;
 }
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

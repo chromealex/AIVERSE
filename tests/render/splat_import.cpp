@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::render::splat;
+using namespace nemi::render::splat;
 
 namespace {
 
@@ -213,24 +213,24 @@ std::array<float, 9> covariance(const float* q, const float* s) {
 // Compares a decoded cloud (in the source frame) to the reference values with given tolerances.
 void checkAgainstRefs(const SplatCloud& c, const std::vector<Ref>& refs, int degree, float posTol, float scaleRel,
                       float rotTol, float opTol, float dcTol, float shTol) {
-    AIVERSE_TEST_CHECK(c.count == refs.size());
-    AIVERSE_TEST_CHECK(c.shDegree == degree);
-    AIVERSE_TEST_CHECK(c.sizesConsistent());
+    NEMI_TEST_CHECK(c.count == refs.size());
+    NEMI_TEST_CHECK(c.shDegree == degree);
+    NEMI_TEST_CHECK(c.sizesConsistent());
     const int rest = shRestCount(degree);
     for (size_t i = 0; i < refs.size(); ++i) {
         const Ref& r = refs[i];
         for (int k = 0; k < 3; ++k) {
-            AIVERSE_TEST_CHECK(near(c.position[i * 3 + size_t(k)], r.pos[k], posTol));
-            AIVERSE_TEST_CHECK(near(c.scale[i * 3 + size_t(k)], std::exp(r.logScale[k]), std::exp(r.logScale[k]) * scaleRel));
-            AIVERSE_TEST_CHECK(near(c.shDc[i * 3 + size_t(k)], r.dc[k], dcTol));
+            NEMI_TEST_CHECK(near(c.position[i * 3 + size_t(k)], r.pos[k], posTol));
+            NEMI_TEST_CHECK(near(c.scale[i * 3 + size_t(k)], std::exp(r.logScale[k]), std::exp(r.logScale[k]) * scaleRel));
+            NEMI_TEST_CHECK(near(c.shDc[i * 3 + size_t(k)], r.dc[k], dcTol));
         }
         const float q[4] = {r.rotWxyz[1], r.rotWxyz[2], r.rotWxyz[3], r.rotWxyz[0]};
         const float sign = q[3] < 0 ? -1.0f : 1.0f;   // decoded quaternions have w >= 0
-        for (int k = 0; k < 4; ++k) AIVERSE_TEST_CHECK(near(c.rotation[i * 4 + size_t(k)], q[k] * sign, rotTol));
-        AIVERSE_TEST_CHECK(near(c.opacity[i], sigmoid(r.opacityLogit), opTol));
+        for (int k = 0; k < 4; ++k) NEMI_TEST_CHECK(near(c.rotation[i * 4 + size_t(k)], q[k] * sign, rotTol));
+        NEMI_TEST_CHECK(near(c.opacity[i], sigmoid(r.opacityLogit), opTol));
         for (int j = 0; j < rest; ++j)
             for (int ch = 0; ch < 3; ++ch)
-                AIVERSE_TEST_CHECK(near(c.shRest[i * size_t(rest) * 3 + size_t(j) * 3 + size_t(ch)], r.rest[ch * 15 + j], shTol));
+                NEMI_TEST_CHECK(near(c.shRest[i * size_t(rest) * 3 + size_t(j) * 3 + size_t(ch)], r.rest[ch * 15 + j], shTol));
     }
 }
 
@@ -241,12 +241,12 @@ void testPly() {
     for (const char* enc : {"binary_little_endian", "binary_big_endian", "ascii"}) {
         for (int degree : {0, 1, 3}) {
             const auto bytes = writePly(refs, degree, enc, degree == 1);
-            AIVERSE_TEST_CHECK(isGaussianSplatPly(bytes));
-            AIVERSE_TEST_CHECK(detectSplatFormat("scan.ply", bytes) == SplatFormat::Ply);
+            NEMI_TEST_CHECK(isGaussianSplatPly(bytes));
+            NEMI_TEST_CHECK(detectSplatFormat("scan.ply", bytes) == SplatFormat::Ply);
             const auto r = importSplats("scan.ply", bytes, keepAxes());
-            AIVERSE_TEST_CHECK(r.ok);
-            AIVERSE_TEST_CHECK(r.sourceFrame == SplatFrame::RDF);
-            AIVERSE_TEST_CHECK(r.sourceShDegree == degree);
+            NEMI_TEST_CHECK(r.ok);
+            NEMI_TEST_CHECK(r.sourceFrame == SplatFrame::RDF);
+            NEMI_TEST_CHECK(r.sourceShDegree == degree);
             checkAgainstRefs(r.cloud, refs, degree, 1e-6f, 1e-5f, 1e-6f, 1e-6f, 1e-6f, 1e-6f);
         }
     }
@@ -256,7 +256,7 @@ void testPly() {
         SplatImportOptions o = keepAxes();
         o.maxShDegree = 1;
         const auto r = importSplats("scan.ply", bytes, o);
-        AIVERSE_TEST_CHECK(r.ok && r.cloud.shDegree == 1 && r.sourceShDegree == 3);
+        NEMI_TEST_CHECK(r.ok && r.cloud.shDegree == 1 && r.sourceShDegree == 3);
         checkAgainstRefs(r.cloud, refs, 1, 1e-6f, 1e-5f, 1e-6f, 1e-6f, 1e-6f, 1e-6f);
     }
     // A mesh PLY is not a splat file.
@@ -264,17 +264,17 @@ void testPly() {
         std::vector<uint8_t> mesh;
         putText(mesh, "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n"
                       "element face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n");
-        AIVERSE_TEST_CHECK(!isGaussianSplatPly(mesh));
-        AIVERSE_TEST_CHECK(detectSplatFormat("mesh.ply", mesh) == SplatFormat::Unknown);
+        NEMI_TEST_CHECK(!isGaussianSplatPly(mesh));
+        NEMI_TEST_CHECK(detectSplatFormat("mesh.ply", mesh) == SplatFormat::Unknown);
         const auto r = importSplats("mesh.ply", mesh);
-        AIVERSE_TEST_CHECK(!r.ok && !r.error.empty());
+        NEMI_TEST_CHECK(!r.ok && !r.error.empty());
     }
     // Truncated binary body fails cleanly.
     {
         auto bytes = writePly(refs, 1, "binary_little_endian", false);
         bytes.resize(bytes.size() - 7);
         const auto r = importSplats("scan.ply", bytes);
-        AIVERSE_TEST_CHECK(!r.ok);
+        NEMI_TEST_CHECK(!r.ok);
     }
     // Hostile count is refused before allocation.
     {
@@ -283,7 +283,7 @@ void testPly() {
                    "property float z\nproperty float f_dc_0\nproperty float f_dc_1\nproperty float f_dc_2\nproperty float opacity\n"
                    "property float scale_0\nproperty float scale_1\nproperty float scale_2\nproperty float rot_0\n"
                    "property float rot_1\nproperty float rot_2\nproperty float rot_3\nend_header\n");
-        AIVERSE_TEST_CHECK(!importSplats("big.ply", b).ok);
+        NEMI_TEST_CHECK(!importSplats("big.ply", b).ok);
     }
     // Invalid splats are dropped, order of the rest is kept.
     {
@@ -291,21 +291,21 @@ void testPly() {
         bad[4].pos[1] = std::nanf("");
         bad[9].logScale[0] = -1000.0f;   // exp underflows to 0
         const auto r = importSplats("scan.ply", writePly(bad, 0, "binary_little_endian", false), keepAxes());
-        AIVERSE_TEST_CHECK(r.ok && r.dropped == 2 && r.cloud.count == refs.size() - 2);
-        AIVERSE_TEST_CHECK(near(r.cloud.position[4 * 3], refs[5].pos[0], 1e-6f));
+        NEMI_TEST_CHECK(r.ok && r.dropped == 2 && r.cloud.count == refs.size() - 2);
+        NEMI_TEST_CHECK(near(r.cloud.position[4 * 3], refs[5].pos[0], 1e-6f));
     }
 }
 
 void testDotSplat() {
     const auto refs = makeRefs(31);
     const auto bytes = writeDotSplat(refs);
-    AIVERSE_TEST_CHECK(detectSplatFormat("room.splat", bytes) == SplatFormat::DotSplat);
+    NEMI_TEST_CHECK(detectSplatFormat("room.splat", bytes) == SplatFormat::DotSplat);
     const auto r = importSplats("room.splat", bytes, keepAxes());
-    AIVERSE_TEST_CHECK(r.ok && r.cloud.count == refs.size());
+    NEMI_TEST_CHECK(r.ok && r.cloud.count == refs.size());
     // 8-bit colour/opacity/rotation quantisation.
     checkAgainstRefs(r.cloud, refs, 0, 1e-6f, 1e-5f, 0.02f, 1.0f / 255.0f, 1.0f / (255.0f * kShC0), 0.0f);
     std::vector<uint8_t> odd(bytes.begin(), bytes.end() - 3);
-    AIVERSE_TEST_CHECK(!importSplats("room.splat", odd).ok);
+    NEMI_TEST_CHECK(!importSplats("room.splat", odd).ok);
 }
 
 void testSpz() {
@@ -315,12 +315,12 @@ void testSpz() {
         // memcpy into a null data() pointer (UBSan nonnull-attribute).
         for (int degree : {0, 2, 3}) {
             const auto bytes = writeSpz(refs, degree, version);
-            AIVERSE_TEST_CHECK(detectSplatFormat("scan.spz", bytes) == SplatFormat::Spz);
+            NEMI_TEST_CHECK(detectSplatFormat("scan.spz", bytes) == SplatFormat::Spz);
             const auto r = importSplats("scan.spz", bytes);
             if (!r.ok) std::fprintf(stderr, "spz v%d d%d: %s\n", version, degree, r.error.c_str());
-            AIVERSE_TEST_CHECK(r.ok);
-            AIVERSE_TEST_CHECK(r.sourceFrame == SplatFrame::RUB);
-            AIVERSE_TEST_CHECK(r.cloud.antialiased == (version == 4));
+            NEMI_TEST_CHECK(r.ok);
+            NEMI_TEST_CHECK(r.sourceFrame == SplatFrame::RUB);
+            NEMI_TEST_CHECK(r.cloud.antialiased == (version == 4));
             // Tolerances from the encodings: 1/4096 m positions, 1/16 log scale, 8-bit colour/alpha/SH.
             const float rotTol = version >= 3 ? 0.003f : 0.012f;
             checkAgainstRefs(r.cloud, refs, degree, 0.6f / 4096.0f, 0.033f, rotTol, 0.6f / 255.0f,
@@ -329,10 +329,10 @@ void testSpz() {
     }
     auto broken = writeSpz(refs, 1, 4);
     broken.resize(broken.size() - 5);
-    AIVERSE_TEST_CHECK(!importSplats("scan.spz", broken).ok);
+    NEMI_TEST_CHECK(!importSplats("scan.spz", broken).ok);
     auto wrongVersion = writeSpz(refs, 1, 4);
     wrongVersion[4] = 9;
-    AIVERSE_TEST_CHECK(!importSplats("scan.spz", wrongVersion).ok);
+    NEMI_TEST_CHECK(!importSplats("scan.spz", wrongVersion).ok);
 }
 
 void testAxisConversion() {
@@ -340,23 +340,23 @@ void testAxisConversion() {
     const auto bytes = writePly(refs, 3, "binary_little_endian", false);
     const auto src = importSplats("scan.ply", bytes, keepAxes());
     const auto eng = importSplats("scan.ply", bytes);
-    AIVERSE_TEST_CHECK(src.ok && eng.ok);
+    NEMI_TEST_CHECK(src.ok && eng.ok);
     const std::array<float, 3> m = frameToEngineFlip(SplatFrame::RDF);
     for (uint32_t i = 0; i < src.cloud.count; ++i) {
         for (int k = 0; k < 3; ++k)
-            AIVERSE_TEST_CHECK(near(eng.cloud.position[i * 3 + uint32_t(k)], m[size_t(k)] * src.cloud.position[i * 3 + uint32_t(k)], 1e-6f));
+            NEMI_TEST_CHECK(near(eng.cloud.position[i * 3 + uint32_t(k)], m[size_t(k)] * src.cloud.position[i * 3 + uint32_t(k)], 1e-6f));
         // Covariance in engine space must be M * Sigma * M.
         const auto a = covariance(&src.cloud.rotation[i * 4], &src.cloud.scale[i * 3]);
         const auto b = covariance(&eng.cloud.rotation[i * 4], &eng.cloud.scale[i * 3]);
         for (int r = 0; r < 3; ++r)
             for (int c = 0; c < 3; ++c)
-                AIVERSE_TEST_CHECK(near(b[size_t(r * 3 + c)], m[size_t(r)] * m[size_t(c)] * a[size_t(r * 3 + c)], 1e-5f));
+                NEMI_TEST_CHECK(near(b[size_t(r * 3 + c)], m[size_t(r)] * m[size_t(c)] * a[size_t(r * 3 + c)], 1e-5f));
         // Colour seen from direction d in the source equals colour from M d in engine space.
         for (const std::array<float, 3> d : {std::array<float, 3>{0.48f, -0.6f, 0.64f}, std::array<float, 3>{-0.8f, 0.0f, 0.6f},
                                              std::array<float, 3>{0.0f, 1.0f, 0.0f}}) {
             const auto ca = evalSplatSh(src.cloud, i, d);
             const auto cb = evalSplatSh(eng.cloud, i, {m[0] * d[0], m[1] * d[1], m[2] * d[2]});
-            for (int ch = 0; ch < 3; ++ch) AIVERSE_TEST_CHECK(near(ca[size_t(ch)], cb[size_t(ch)], 1e-5f));
+            for (int ch = 0; ch < 3; ++ch) NEMI_TEST_CHECK(near(ca[size_t(ch)], cb[size_t(ch)], 1e-5f));
         }
     }
     // An odd reflection (Unity RUF -> RUB) still yields unit quaternions and the reflected covariance.
@@ -365,16 +365,16 @@ void testAxisConversion() {
     reflectAxes(c, f);
     for (uint32_t i = 0; i < c.count; ++i) {
         const float* q = &c.rotation[i * 4];
-        AIVERSE_TEST_CHECK(near(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3], 1.0f, 1e-5f));
+        NEMI_TEST_CHECK(near(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3], 1.0f, 1e-5f));
         const auto a = covariance(&src.cloud.rotation[i * 4], &src.cloud.scale[i * 3]);
         const auto b = covariance(q, &c.scale[i * 3]);
         for (int r = 0; r < 3; ++r)
-            for (int k = 0; k < 3; ++k) AIVERSE_TEST_CHECK(near(b[size_t(r * 3 + k)], f[size_t(r)] * f[size_t(k)] * a[size_t(r * 3 + k)], 1e-5f));
+            for (int k = 0; k < 3; ++k) NEMI_TEST_CHECK(near(b[size_t(r * 3 + k)], f[size_t(r)] * f[size_t(k)] * a[size_t(r * 3 + k)], 1e-5f));
     }
     reflectAxes(c, f);   // involution
-    for (size_t j = 0; j < c.shRest.size(); ++j) AIVERSE_TEST_CHECK(c.shRest[j] == src.cloud.shRest[j]);
+    for (size_t j = 0; j < c.shRest.size(); ++j) NEMI_TEST_CHECK(c.shRest[j] == src.cloud.shRest[j]);
     const auto bounds = splatBounds(eng.cloud);
-    AIVERSE_TEST_CHECK(bounds.valid && bounds.lo[0] <= bounds.hi[0]);
+    NEMI_TEST_CHECK(bounds.valid && bounds.lo[0] <= bounds.hi[0]);
 }
 
 } // namespace
@@ -396,29 +396,29 @@ void testConversion() {
     scan.chunks.resize(1);
     SplatConvertOptions edit;
     std::string error;
-    AIVERSE_TEST_CHECK(prepareSplatConversion(scan, edit, error) && scan.chunks.size() == 1);
+    NEMI_TEST_CHECK(prepareSplatConversion(scan, edit, error) && scan.chunks.size() == 1);
     edit.crop = {{1, -8, 0}, {3, 6, 9}, true};
     edit.minOpacity = 0.5f;
     edit.alignGround = true;
     edit.scale = 2;
-    AIVERSE_TEST_CHECK(prepareSplatConversion(scan, edit, error));
-    AIVERSE_TEST_CHECK(scan.chunks.empty() && scan.dropped == 2 && c.count == 2 && c.sizesConsistent());
-    AIVERSE_TEST_CHECK(c.position == std::vector<float>({-2, 0, -4, 2, 6, 4}));
-    AIVERSE_TEST_CHECK(c.scale[1] == 1 && c.shRest[0] == 1 && c.shRest[9] == 3 && c.opacity[0] == 0.5f);
+    NEMI_TEST_CHECK(prepareSplatConversion(scan, edit, error));
+    NEMI_TEST_CHECK(scan.chunks.empty() && scan.dropped == 2 && c.count == 2 && c.sizesConsistent());
+    NEMI_TEST_CHECK(c.position == std::vector<float>({-2, 0, -4, 2, 6, 4}));
+    NEMI_TEST_CHECK(c.scale[1] == 1 && c.shRest[0] == 1 && c.shRest[9] == 3 && c.opacity[0] == 0.5f);
     edit.scale = -1;
-    AIVERSE_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
+    NEMI_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
     edit.scale = 1;
     edit.crop.hi[0] = 0;
-    AIVERSE_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
+    NEMI_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
     edit.crop.hi[0] = 1;
-    AIVERSE_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
+    NEMI_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
 }
 
 void testAspl() {
     const auto refs = makeRefs(1000);
     const auto ply = writePly(refs, 3, "binary_little_endian", false);
     const SplatImportResult src = importSplats("scan.ply", ply);
-    AIVERSE_TEST_CHECK(src.ok);
+    NEMI_TEST_CHECK(src.ok);
     const SplatCloud& c = src.cloud;
     const SplatChunkOrder order = buildSplatChunkOrder(c);
     float shMax = 0;
@@ -428,11 +428,11 @@ void testAspl() {
         std::string error;
         SplatAsplWriteOptions wo;
         wo.compress = compress;
-        AIVERSE_TEST_CHECK(writeSplatAspl(c, file, &error, wo));
-        AIVERSE_TEST_CHECK(detectSplatFormat("anything.bin", file) == SplatFormat::Aspl);
+        NEMI_TEST_CHECK(writeSplatAspl(c, file, &error, wo));
+        NEMI_TEST_CHECK(detectSplatFormat("anything.bin", file) == SplatFormat::Aspl);
         const SplatImportResult r = importSplats("scan.aspl", file);
-        AIVERSE_TEST_CHECK(r.ok && r.format == SplatFormat::Aspl && r.cloud.count == c.count && r.cloud.shDegree == c.shDegree);
-        AIVERSE_TEST_CHECK(r.chunks.size() == order.chunks.size());
+        NEMI_TEST_CHECK(r.ok && r.format == SplatFormat::Aspl && r.cloud.count == c.count && r.cloud.shDegree == c.shDegree);
+        NEMI_TEST_CHECK(r.chunks.size() == order.chunks.size());
         size_t bytesRead = 0, largest = 0, previews = 0;
         auto read = [&](uint64_t offset, void* dst, size_t size) {
             if (offset > file.size() || size > file.size() - offset) return false;
@@ -443,87 +443,87 @@ void testAspl() {
         };
         auto preview = [&](SplatImportResult&& page) {
             ++previews;
-            AIVERSE_TEST_CHECK(bytesRead < file.size() && page.ok && page.cloud.count == kSplatChunkSize);
-            AIVERSE_TEST_CHECK(std::equal(page.cloud.position.begin(), page.cloud.position.end(), r.cloud.position.begin()));
+            NEMI_TEST_CHECK(bytesRead < file.size() && page.ok && page.cloud.count == kSplatChunkSize);
+            NEMI_TEST_CHECK(std::equal(page.cloud.position.begin(), page.cloud.position.end(), r.cloud.position.begin()));
         };
         auto streamed = streamSplatAspl(file.size(), read, {}, preview, 1);
         if (compress && splatAsplCanCompress()) {
-            AIVERSE_TEST_CHECK(!streamed && previews == 0 && bytesRead == 64);
+            NEMI_TEST_CHECK(!streamed && previews == 0 && bytesRead == 64);
         } else {
-            AIVERSE_TEST_CHECK(streamed && streamed->ok && previews == 1 && bytesRead == file.size());
-            AIVERSE_TEST_CHECK(largest <= kSplatChunkSize * 45);
+            NEMI_TEST_CHECK(streamed && streamed->ok && previews == 1 && bytesRead == file.size());
+            NEMI_TEST_CHECK(largest <= kSplatChunkSize * 45);
             const auto& a = streamed->cloud;
-            AIVERSE_TEST_CHECK(a.position == r.cloud.position && a.scale == r.cloud.scale && a.rotation == r.cloud.rotation);
-            AIVERSE_TEST_CHECK(a.opacity == r.cloud.opacity && a.shDc == r.cloud.shDc && a.shRest == r.cloud.shRest);
-            AIVERSE_TEST_CHECK(streamed->chunks.size() == r.chunks.size());
+            NEMI_TEST_CHECK(a.position == r.cloud.position && a.scale == r.cloud.scale && a.rotation == r.cloud.rotation);
+            NEMI_TEST_CHECK(a.opacity == r.cloud.opacity && a.shDc == r.cloud.shDc && a.shRest == r.cloud.shRest);
+            NEMI_TEST_CHECK(streamed->chunks.size() == r.chunks.size());
             for (size_t j = 0; j < r.chunks.size(); ++j) {
-                AIVERSE_TEST_CHECK(streamed->chunks[j].first == r.chunks[j].first);
-                AIVERSE_TEST_CHECK(streamed->chunks[j].count == r.chunks[j].count);
-                AIVERSE_TEST_CHECK(streamed->chunks[j].radius == r.chunks[j].radius);
+                NEMI_TEST_CHECK(streamed->chunks[j].first == r.chunks[j].first);
+                NEMI_TEST_CHECK(streamed->chunks[j].count == r.chunks[j].count);
+                NEMI_TEST_CHECK(streamed->chunks[j].radius == r.chunks[j].radius);
             }
             SplatImportOptions reduced;
             reduced.maxShDegree = 0;
             const auto small = streamSplatAspl(file.size(), read, reduced, {}, 3);
-            AIVERSE_TEST_CHECK(small && small->ok && small->cloud.shRest.empty() && small->cloud.position == a.position);
+            NEMI_TEST_CHECK(small && small->ok && small->cloud.shRest.empty() && small->cloud.position == a.position);
             const auto failed = streamSplatAspl(file.size(), [&](uint64_t offset, void* dst, size_t size) {
                 return offset + size < file.size() && read(offset, dst, size);
             }, {}, {}, 1);
-            AIVERSE_TEST_CHECK(failed && !failed->ok && !failed->error.empty());
-            AIVERSE_TEST_CHECK(!streamSplatAspl(file.size() - 1, read)->ok);
-            AIVERSE_TEST_CHECK(!streamSplatAspl(file.size(), read, {}, {}, 0)->ok);
+            NEMI_TEST_CHECK(failed && !failed->ok && !failed->error.empty());
+            NEMI_TEST_CHECK(!streamSplatAspl(file.size() - 1, read)->ok);
+            NEMI_TEST_CHECK(!streamSplatAspl(file.size(), read, {}, {}, 0)->ok);
         }
-        if (compress && splatAsplCanCompress()) AIVERSE_TEST_CHECK(file.size() * 3 < ply.size());
+        if (compress && splatAsplCanCompress()) NEMI_TEST_CHECK(file.size() * 3 < ply.size());
         std::printf("splat aspl %s: %zu splats, PLY %zu bytes -> %zu bytes\n", compress ? "zstd" : "stored", size_t(c.count),
                     ply.size(), file.size());
         const SplatCloud& d = r.cloud;
         for (uint32_t k = 0; k < c.count; ++k) {
             const size_t i = order.order[k];
             for (int a = 0; a < 3; ++a) {
-                AIVERSE_TEST_CHECK(near(d.position[size_t(k) * 3 + size_t(a)], c.position[i * 3 + size_t(a)], 1e-3f));
+                NEMI_TEST_CHECK(near(d.position[size_t(k) * 3 + size_t(a)], c.position[i * 3 + size_t(a)], 1e-3f));
                 const float sc = c.scale[i * 3 + size_t(a)];
-                AIVERSE_TEST_CHECK(near(d.scale[size_t(k) * 3 + size_t(a)], sc, sc * 0.04f));
-                AIVERSE_TEST_CHECK(near(d.shDc[size_t(k) * 3 + size_t(a)], c.shDc[i * 3 + size_t(a)], 1.0f / 8000.0f));
+                NEMI_TEST_CHECK(near(d.scale[size_t(k) * 3 + size_t(a)], sc, sc * 0.04f));
+                NEMI_TEST_CHECK(near(d.shDc[size_t(k) * 3 + size_t(a)], c.shDc[i * 3 + size_t(a)], 1.0f / 8000.0f));
             }
             float dot = 0;
             for (int a = 0; a < 4; ++a) dot += d.rotation[size_t(k) * 4 + size_t(a)] * c.rotation[i * 4 + size_t(a)];
-            AIVERSE_TEST_CHECK(std::fabs(dot) >= 0.9995f);
-            AIVERSE_TEST_CHECK(near(d.opacity[k], c.opacity[i], 1.0f / 500.0f));
+            NEMI_TEST_CHECK(std::fabs(dot) >= 0.9995f);
+            NEMI_TEST_CHECK(near(d.opacity[k], c.opacity[i], 1.0f / 500.0f));
             const size_t rest = c.restPerSplat();
             for (size_t j = 0; j < rest; ++j)
-                AIVERSE_TEST_CHECK(near(d.shRest[size_t(k) * rest + j], c.shRest[i * rest + j], shMax / 250.0f));
+                NEMI_TEST_CHECK(near(d.shRest[size_t(k) * rest + j], c.shRest[i * rest + j], shMax / 250.0f));
         }
         for (const SplatChunk& ch : r.chunks)
             for (uint32_t k = ch.first; k < ch.first + ch.count; ++k) {
                 float d2 = 0;
                 for (int a = 0; a < 3; ++a) { const float v = d.position[size_t(k) * 3 + size_t(a)] - ch.centre[a]; d2 += v * v; }
                 const float sigma = std::max({d.scale[size_t(k) * 3], d.scale[size_t(k) * 3 + 1], d.scale[size_t(k) * 3 + 2]});
-                AIVERSE_TEST_CHECK(std::sqrt(d2) + 3.0f * sigma <= ch.radius);
+                NEMI_TEST_CHECK(std::sqrt(d2) + 3.0f * sigma <= ch.radius);
             }
         // Truncated, wrong version, hostile count: refused with a message.
         std::vector<uint8_t> cut(file.begin(), file.end() - 7);
-        AIVERSE_TEST_CHECK(!importSplats("scan.aspl", cut).ok);
+        NEMI_TEST_CHECK(!importSplats("scan.aspl", cut).ok);
         std::vector<uint8_t> bad = file;
         bad[4] = 9;
         const auto badVersion = importSplats("scan.aspl", bad);
-        AIVERSE_TEST_CHECK(!badVersion.ok && !badVersion.error.empty());
+        NEMI_TEST_CHECK(!badVersion.ok && !badVersion.error.empty());
         bad = file;
         bad[8] = 0xff; bad[9] = 0xff; bad[10] = 0xff; bad[11] = 0x7f;
-        AIVERSE_TEST_CHECK(!importSplats("scan.aspl", bad).ok);
+        NEMI_TEST_CHECK(!importSplats("scan.aspl", bad).ok);
     }
     // SH truncation keeps the chunk table (order unchanged).
     std::vector<uint8_t> file;
-    AIVERSE_TEST_CHECK(writeSplatAspl(c, file));
+    NEMI_TEST_CHECK(writeSplatAspl(c, file));
     SplatImportOptions o;
     o.maxShDegree = 1;
     const auto r = importSplats("scan.aspl", file, o);
-    AIVERSE_TEST_CHECK(r.ok && r.cloud.shDegree == 1 && r.chunks.size() == order.chunks.size());
+    NEMI_TEST_CHECK(r.ok && r.cloud.shDegree == 1 && r.chunks.size() == order.chunks.size());
 }
 
 
 // Generated glTF/GLB pair. Two interleaved records, normalized byte quaternion and opacity,
 // integer scales, optional SH bands and an embedded buffer, also reused as a sidecar.
 void testGltf() {
-    using aiverse::Json;
+    using nemi::Json;
     std::vector<uint8_t> data;
     for (int i = 0; i < 2; ++i) {
         putF(data, float(i+1)); putF(data, 0); putF(data, -2);
@@ -531,7 +531,7 @@ void testGltf() {
         for (int k = 0; k < 48; ++k) putF(data, float(k + i) * 0.015f);
     }
     const size_t stride = data.size()/2;
-    AIVERSE_TEST_CHECK(stride == 216);
+    NEMI_TEST_CHECK(stride == 216);
     Json root = Json::parse(R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_gaussian_splatting"],
         "buffers":[{"byteLength":432}],"bufferViews":[{"buffer":0,"byteLength":432,"byteStride":216}],
         "accessors":[],"meshes":[{"primitives":[{"mode":4},{"mode":0,"extensions":{"KHR_gaussian_splatting":{
@@ -571,31 +571,31 @@ void testGltf() {
         return std::vector<uint8_t>(text.begin(), text.end());
     };
     const auto binary = glb(root);
-    AIVERSE_TEST_CHECK(detectSplatFormat("model.glb",binary) == SplatFormat::Gltf);
-    AIVERSE_TEST_CHECK(detectSplatFormat("model.gltf",jsonBytes(Json::parse(R"({"asset":{"version":"2.0"}})"))) == SplatFormat::Unknown);
+    NEMI_TEST_CHECK(detectSplatFormat("model.glb",binary) == SplatFormat::Gltf);
+    NEMI_TEST_CHECK(detectSplatFormat("model.gltf",jsonBytes(Json::parse(R"({"asset":{"version":"2.0"}})"))) == SplatFormat::Unknown);
     auto r = importSplats("scan.glb",binary);
-    AIVERSE_TEST_CHECK(r.ok && r.cloud.sizesConsistent() && r.cloud.count == 4 && r.sourceShDegree == 3);
+    NEMI_TEST_CHECK(r.ok && r.cloud.sizesConsistent() && r.cloud.count == 4 && r.sourceShDegree == 3);
     const auto& c = r.cloud;
-    AIVERSE_TEST_CHECK(std::abs(c.position[0]-4) < 1e-5f && std::abs(c.position[1]-2) < 1e-5f && c.position[2] == -4);
-    AIVERSE_TEST_CHECK(std::abs(c.scale[1]-4) < 1e-5f && c.scale[7] == 6);
-    AIVERSE_TEST_CHECK(std::abs(c.rotation[2]-0.7071068f) < 1e-5f && c.rotation[3] > 0);
-    AIVERSE_TEST_CHECK(std::abs(c.opacity[1]-101.0f/255) < 1e-6f);
-    AIVERSE_TEST_CHECK(std::abs(c.shRest[2*45+44]-47*0.015f) < 1e-5f);
+    NEMI_TEST_CHECK(std::abs(c.position[0]-4) < 1e-5f && std::abs(c.position[1]-2) < 1e-5f && c.position[2] == -4);
+    NEMI_TEST_CHECK(std::abs(c.scale[1]-4) < 1e-5f && c.scale[7] == 6);
+    NEMI_TEST_CHECK(std::abs(c.rotation[2]-0.7071068f) < 1e-5f && c.rotation[3] > 0);
+    NEMI_TEST_CHECK(std::abs(c.opacity[1]-101.0f/255) < 1e-6f);
+    NEMI_TEST_CHECK(std::abs(c.shRest[2*45+44]-47*0.015f) < 1e-5f);
     const auto a = evalSplatSh(c,0,{-0.8f,0.6f,0}), b = evalSplatSh(c,2,{0.6f,0.8f,0});
-    for (int i=0; i<3; ++i) AIVERSE_TEST_CHECK(std::abs(a[i]-b[i]) < 3e-6f);
+    for (int i=0; i<3; ++i) NEMI_TEST_CHECK(std::abs(a[i]-b[i]) < 3e-6f);
     std::vector<uint8_t> aspl;
-    AIVERSE_TEST_CHECK(writeSplatAspl(c,aspl) && importSplats("roundtrip.aspl",aspl).cloud.count == 4);
+    NEMI_TEST_CHECK(writeSplatAspl(c,aspl) && importSplats("roundtrip.aspl",aspl).cloud.count == 4);
     SplatImportOptions opts;
     opts.maxSplats = 3;
-    AIVERSE_TEST_CHECK(!importSplats("limit.glb",binary,opts).ok);
+    NEMI_TEST_CHECK(!importSplats("limit.glb",binary,opts).ok);
     opts.maxSplats = 4;
     opts.maxShDegree = 1;
     auto bad = binary;
     bad.pop_back();
-    AIVERSE_TEST_CHECK(!importSplats("bad.glb",bad).ok);
+    NEMI_TEST_CHECK(!importSplats("bad.glb",bad).ok);
     auto reject = [&](Json d) {
         auto result = importSplats("bad.glb",glb(d));
-        AIVERSE_TEST_CHECK(!result.ok && !result.error.empty() && result.cloud.count==0);
+        NEMI_TEST_CHECK(!result.ok && !result.error.empty() && result.cloud.count==0);
     };
     Json wrong = root;
     wrong.member("meshes").at(0).member("primitives").at(1).member("attributes").erase("KHR_gaussian_splatting:SH_DEGREE_1_COEF_1");
@@ -611,13 +611,13 @@ void testGltf() {
     // Rotated axes with anisotropic node scale must preserve A*Sigma*A^T.
     data[14]=49; data[15]=117;
     auto stretch = importSplats("scan.glb",glb(root));
-    AIVERSE_TEST_CHECK(stretch.ok);
+    NEMI_TEST_CHECK(stretch.ok);
     const auto cov = covariance(stretch.cloud.rotation.data()+8,stretch.cloud.scale.data()+6);
     const float len = std::sqrt(49.f*49.f+117.f*117.f);
     const float q[] = {0,0,49.f/len,117.f/len}, radii[] = {1,2,3}, factors[] = {1,3,1};
     const auto source = covariance(q,radii);
     for (size_t j=0; j<9; ++j)
-        AIVERSE_TEST_CHECK(near(cov[j], source[j]*factors[j/3]*factors[j%3], 2e-5f));
+        NEMI_TEST_CHECK(near(cov[j], source[j]*factors[j/3]*factors[j%3], 2e-5f));
     data[14]=0; data[15]=129;
 
     // Override the second vertex's alpha sparsely, draw in reverse order.
@@ -633,20 +633,20 @@ void testGltf() {
         root.member("buffers").at(0).set("uri", Json::string(std::move(value)));
         return importSplats("scan.gltf",jsonBytes(root),opts);
     };
-    auto embedded = uri("data:application/octet-stream;base64," + aiverse::data::base64Encode(data.data(),data.size()));
-    AIVERSE_TEST_CHECK(embedded.ok && embedded.cloud.shDegree == 1 && embedded.sourceShDegree == 3);
-    AIVERSE_TEST_CHECK(embedded.cloud.position[6] == 2 && std::abs(embedded.cloud.opacity[0]-0.8f) < 1e-6f);
+    auto embedded = uri("data:application/octet-stream;base64," + nemi::data::base64Encode(data.data(),data.size()));
+    NEMI_TEST_CHECK(embedded.ok && embedded.cloud.shDegree == 1 && embedded.sourceShDegree == 3);
+    NEMI_TEST_CHECK(embedded.cloud.position[6] == 2 && std::abs(embedded.cloud.opacity[0]-0.8f) < 1e-6f);
     int reads = 0;
     opts.readBuffer = [&](const std::string& file, std::string& out) {
         ++reads;
         out.assign(reinterpret_cast<const char*>(data.data()), data.size());
         return file == "room data.bin";
     };
-    AIVERSE_TEST_CHECK(!uri("%2e%2e/outside.bin").ok && !uri("file:///outside.bin").ok && !uri("invalid%00.bin").ok && !reads);
+    NEMI_TEST_CHECK(!uri("%2e%2e/outside.bin").ok && !uri("file:///outside.bin").ok && !uri("invalid%00.bin").ok && !reads);
     const auto external = uri("room%20data.bin");
-    AIVERSE_TEST_CHECK(external.ok && reads==1 && external.cloud.shRest==embedded.cloud.shRest);
+    NEMI_TEST_CHECK(external.ok && reads==1 && external.cloud.shRest==embedded.cloud.shRest);
     data[432]=3;
-    AIVERSE_TEST_CHECK(!uri("room%20data.bin").ok);
+    NEMI_TEST_CHECK(!uri("room%20data.bin").ok);
 }
 
 

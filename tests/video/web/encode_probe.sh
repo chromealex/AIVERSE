@@ -17,7 +17,7 @@ mkdir -p "$out"
 cd "$out"
 rm -f web.mp4 web.mov ref.rgba
 v="$root/engine/video"
-em++ -std=c++20 -O1 -I"$root" -DAIVERSE_VIDEO_WEB=1 "$root/tests/video/web/encode_probe.cpp" "$v/web/VideoCodecWeb.cpp" "$v/web/VideoEncoderWeb.cpp" \
+em++ -std=c++20 -O1 -I"$root" -DNEMI_VIDEO_WEB=1 "$root/tests/video/web/encode_probe.cpp" "$v/web/VideoCodecWeb.cpp" "$v/web/VideoEncoderWeb.cpp" \
     "$v/VideoCodec.cpp" "$v/CodecConfig.cpp" "$v/Mp4.cpp" "$v/ClipRecorder.cpp" -sALLOW_MEMORY_GROWTH -sEXPORTED_RUNTIME_METHODS=FS \
     -sFORCE_FILESYSTEM ${REEL_PROBE_FLAGS:-} -o index.html
 NODE_PATH="${NODE_PATH:-$(npm root -g)}" REEL_PROBE_DIR="$out" node "$root/tests/video/web/encode_probe.cjs"

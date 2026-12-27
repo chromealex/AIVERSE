@@ -2,7 +2,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <limits>
-using namespace aiverse::physics;
+using namespace nemi::physics;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(){
     const double c=std::sqrt(.5);

@@ -5,11 +5,11 @@
 // plus the TerraWeave clipmap fragments that share the stochastic tiling
 // kernel.
 //
-//   aiverse_terrain_webgl_glsl            CPU check, no compiler needed: no
+//   nemi_terrain_webgl_glsl            CPU check, no compiler needed: no
 //       GLSL ES 3.00 reserved word is used as an identifier and no "__"
 //       identifier exists (ANGLE / SwiftShader / WebGL2 reject the program;
 //       2026-12-05 "patch" in StochasticTileSampling.h failed every tier).
-//   aiverse_terrain_webgl_glsl --dump DIR writes <variant>.vert / .frag and
+//   nemi_terrain_webgl_glsl --dump DIR writes <variant>.vert / .frag and
 //       manifest.txt (one "<variant> <stages>" line) for
 //       check_terrain_webgl_glsl.py, which compiles and links each pair with
 //       glslangValidator (ES 300 and desktop 330).
@@ -39,8 +39,8 @@ std::string versionLine(bool es) {
 
 std::vector<Variant> variants() {
     std::vector<Variant> out;
-    using aiverse::gfx::colorShaderPrefix;
-    namespace rs = aiverse::render::shaders;
+    using nemi::gfx::colorShaderPrefix;
+    namespace rs = nemi::render::shaders;
     for (const TerrainGlslBody& b : terrainGlslBodies(TerrainGlslTarget::GLES3))
         out.push_back({"es300-" + b.name, versionLine(true) + colorShaderPrefix(false, b.linear) + b.vertex,
                        versionLine(true) + colorShaderPrefix(false, b.linear) + b.fragment});

@@ -1,7 +1,7 @@
 // Camera-local quality policy. No global mutable LOD history or device guesses.
 #pragma once
 #include "SpectraFunctionalGpuData.h"
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 struct ScreenQualityPolicy {
     bool enabled=false;
     bool continuous=false; // opt-in adjacent field blending, can cost two evaluations
@@ -69,4 +69,4 @@ inline bool chooseScreenQuality(const ScreenQualityPolicy& p,float pixels,uint32
     }
     out=q;return true;
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

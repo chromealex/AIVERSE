@@ -32,7 +32,7 @@ Base: 8febdbc9. This stage extends the persistent regional AO hierarchy with exp
 Independent JavaScript numerical model of the committed cofactor/float inverse passed 10000 deterministic affine cases (rotation, mirror, nonuniform scale, shear and rebase), 40000 ray parameter checks and 80000 transformed AABB interior-point checks. Five invalid transform cases were rejected. Maximum inverse residual in that model was approximately 1.65e-7; maximum ray-coordinate residual approximately 3.06e-6 for the tested bounded inputs. This is a CPU arithmetic model, not a GPU execution, shader compiler result, or the registered C++ test. GitHub source/diff inspected. Repository checkout, full C++ build, CTest, real Metal/Vulkan shader compilation and GPU parity/performance have not been run in this session.
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_gpu_layout$'
 ```
 

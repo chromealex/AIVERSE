@@ -5,25 +5,25 @@ See the [import specification](engine-import-spec.md) for format details and the
 ## CLI and intermediate data
 
 Python 3.8+; no Python packages are required. The executable launcher is
-`tools/importers/port/aiverse_port` (or use the explicit Python form below):
+`tools/importers/port/nemi_port` (or use the explicit Python form below):
 
 ```sh
-python3 tools/importers/port/aiverse_port.py scan /path/to/UnityProject
-python3 tools/importers/port/aiverse_port.py extract /path/to/UnityProject --out /tmp/port.json
-python3 tools/importers/port/aiverse_port.py emit /tmp/port.json --out /path/to/Imported
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
-python3 tools/importers/port/aiverse_port.py report /path/to/Imported
-python3 tools/importers/port/aiverse_port.py item /path/to/Imported --id ITEM_ID
-python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
+python3 tools/importers/port/nemi_port.py scan /path/to/UnityProject
+python3 tools/importers/port/nemi_port.py extract /path/to/UnityProject --out /tmp/port.json
+python3 tools/importers/port/nemi_port.py emit /tmp/port.json --out /path/to/Imported
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
+python3 tools/importers/port/nemi_port.py report /path/to/Imported
+python3 tools/importers/port/nemi_port.py item /path/to/Imported --id ITEM_ID
+python3 tools/importers/port/nemi_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
 ```
 
 Every command prints JSON; failure exits with status 2. `scan` writes nothing. The input and
 output directories must not overlap. Do not run concurrent imports into the same destination.
 `extract` records source paths, complete serialized components, fields, script source and usage.
-`emit` writes a game manifest, rules, maps, `.aiverse`, copied assets, optional sprites/tiles/audio/fx,
+`emit` writes a game manifest, rules, maps, `.nemi`, copied assets, optional sprites/tiles/audio/fx,
 `port.json`, and JSON/Markdown reports. `sourceRoot` must still exist when emitting copied assets.
 Generated `.rpakignore` excludes the intermediate script index and reports from runtime packs.
-The manifest marks imported content `external: true`, which aiversebuild propagates into resource packs.
+The manifest marks imported content `external: true`, which nemibuild propagates into resource packs.
 
 `--scale` means cells per metre; `--mode auto|2d|3d` selects the scene plane and camera. Unity 3D
 flips Z; Unity 2D projects XY onto the ground plane. Godot Vector2 maps to XZ. Origins are translated
@@ -62,7 +62,7 @@ Registered operations (import settings can also be nested in `options`):
 - `port_resolve {path?,id,how,reason}`: annotate verified work (`rules`, `lua`, `native`, `dropped`).
 
 Import is synchronous over MCP, like the existing VFX importer; large projects can take time.
-`AIVERSE_PYTHON` selects the interpreter. Windows shell metacharacters `%`, `!`, quotes and line breaks
+`NEMI_PYTHON` selects the interpreter. Windows shell metacharacters `%`, `!`, quotes and line breaks
 in command arguments are rejected rather than interpolated.
 
 Agent workflow: inspect missing items, consult `rules_schema`, implement suitable mechanics as
@@ -126,12 +126,12 @@ SpawnFlag starts, `ExtPathfindingGrid` + `AgentTypesConfig`, `GD_Map-*` (`mapNam
 `--include GLOB` (repeatable, Unity) walks only matching scenes / prefabs; ScriptableObjects outside the
 globs are kept only when an included object references them, scripts are indexed only when used, and
 only referenced assets are copied. Use it for big projects, e.g.
-`aiverse_port.py import ExtClient --include 'Assets/ExtData/Scenes/World-Ira/*.unity' --include 'Assets/Maps/*' --scale 2 --out …`
+`nemi_port.py import ExtClient --include 'Assets/ExtData/Scenes/World-Ira/*.unity' --include 'Assets/Maps/*' --scale 2 --out …`
 (Drone Fall's pathfinding node is 0.5 m: `--scale 2` gives one cell per node).
 
-**Fallback without type trees**: copy `tools/importers/unity_project/editor/AiverseTerrainExport.cs` into
-the project's `Assets/Editor` and run *Tools → `AIVERSE` → Export Terrain Data*. It writes
-`<project>/AiverseExport/terrain/<guid>.json` (+ `.r16`, `.splat`, `.details`), which the importer prefers
+**Fallback without type trees**: copy `tools/importers/unity_project/editor/NemiTerrainExport.cs` into
+the project's `Assets/Editor` and run *Tools → `Nemi` → Export Terrain Data*. It writes
+`<project>/NemiExport/terrain/<guid>.json` (+ `.r16`, `.splat`, `.details`), which the importer prefers
 over the binary asset. The script was written against the documented TerrainData API and **has not been
 run in Unity**.
 
@@ -139,14 +139,14 @@ Tests: `tools/importers/port/test_world.py` (CTest `world_importer`) builds a sy
 TerrainData + Texture2D with a small SerializedFile writer and a Force Text scene (terrain tile, road
 spline, markers, GraphMask wall, built-in cube, map config) and checks heights, splat, palette, road and
 blocked cells, areas, starts, bounds, trees, detail PNGs, OBJ output, custom rules, `--include`, the
-editor-export path, repeat-import idempotence and (with `AIVERSE_PORT_HEADLESS`) loading in the engine.
+editor-export path, repeat-import idempotence and (with `NEMI_PORT_HEADLESS`) loading in the engine.
 
 ### Drone Fall dry run, 2026-11-12
 
 Ext-Client: all 114 binary `.asset` files parse with their type trees; every TerrainData decodes (none uses trees,
 detail or holes). Each world scene was imported separately with `--include` at `--scale 2` into
 `imports/terrain/<scene>` (outside both repositories; VFX conversion skipped
-in this run), and every map loaded and simulated in `aiverse_headless` (5 s, seed 3); World-Ira also with
+in this run), and every map loaded and simulated in `nemi_headless` (5 s, seed 3); World-Ira also with
 `terrain.model: "heightfield"`:
 
 | Scene | Map cells | Terrain tiles / k | Entities | Starts | Areas | `#` cells | Road cells (roads) |
@@ -170,14 +170,14 @@ hand-written CC0 `tests/data/models/cube.fbx`. No downloaded game assets are com
 - 34 existing VFX importer tests pass after the shared-code move.
 - 15 project importer tests cover serialization rejection, prefab overrides, units, protected
   edits, idempotence (including re-emitting `port.json`), source-change invalidation, path safety,
-  sprites/tiles and CLI resolution. With `AIVERSE_PORT_HEADLESS`, all five fixtures load in the real
+  sprites/tiles and CLI resolution. With `NEMI_PORT_HEADLESS`, all five fixtures load in the real
   engine and the Unity combat fixture ends with Player 1 winning.
 - C++ suite: 5857 checks, one sandbox-only localhost listener failure; that test passed separately
   outside the network sandbox (27 checks). An additional focused MCP bridge test passed (5 checks).
 - Baseline compiler warning outside this change: unused `fb` in `engine/fx/FxEffect.cpp:1058`.
 
 Two public RTS repositories were downloaded only to `/tmp` and imported; **all emitted maps were
-loaded individually with `aiverse_headless --max-seconds 0`**, not merely the first/default map:
+loaded individually with `nemi_headless --max-seconds 0`**, not merely the first/default map:
 
 | Source | Revision | Output | Report |
 |---|---|---|---|
@@ -194,11 +194,11 @@ the same operations were verified through the C++ MCP bridge and CLI. macOS edit
 
 Verification results on macOS
 
-- macOS editor (Metal), aiversemcp, aiverse_headless and aiverse_tests rebuilt successfully.
+- macOS editor (Metal), nemimcp, nemi_headless and nemi_tests rebuilt successfully.
 - Full C++ suite outside the socket-restricted sandbox: **5930 checks, 0 failures**.
 - CTest: existing VFX and project importer targets pass (34 + 15 Python tests).
 - Focused MCP bridge: 5 checks; native editor build helpers: 42 checks, all pass.
-- End-to-end `aiversemcp --no-editor` import accepts nested `options`, applies scale=2 and handles an
+- End-to-end `nemimcp --no-editor` import accepts nested `options`, applies scale=2 and handles an
   output path containing spaces and an apostrophe.
 - `skirmish --seed 3`: Blue wins at 470 game seconds; `mushrooms --seed 3`: Red wins at 92 seconds.
 <!-- internal:end -->

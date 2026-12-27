@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 enum class NatureFractureDelivery : std::uint8_t {
     Empty = 0, Pending = 1, Acknowledged = 2
@@ -165,4 +165,4 @@ inline bool rearmNatureFractureAfterRepair(World& world, Entity entity,
     return true;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

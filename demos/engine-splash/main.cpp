@@ -2,7 +2,7 @@
 #include "engine/splash/SplashData.h"
 #include <emscripten.h>
 
-using namespace aiverse::splash;
+using namespace nemi::splash;
 
 extern "C" EMSCRIPTEN_KEEPALIVE void drawIntro(float seconds, int width, int height) {
     static const Spec spec = projectSpec({});

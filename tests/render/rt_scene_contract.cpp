@@ -11,8 +11,8 @@
 #include <map>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 int g_errors = 0, g_checks = 0;

@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include "engine/core/FixedMath.h"
 
-namespace aiverse::roads {
+namespace nemi::roads {
 namespace {
 const Real kOne = Real::fromInt(1);
 Real lerpF(Real a, Real b, Real t) { return a + (b - a) * t; }
@@ -258,4 +258,4 @@ Json roadNetworkToJson(const RoadNetwork& n) {
     return j;
 }
 
-} // namespace aiverse::roads
+} // namespace nemi::roads

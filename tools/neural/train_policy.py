@@ -100,7 +100,7 @@ def export_float(params, obs, path):
     act = params[-1].shape[0]
     g = helper.make_graph(nodes, "policy", [helper.make_tensor_value_info("observation", TensorProto.FLOAT, ["batch", obs])],
                           [helper.make_tensor_value_info("action", TensorProto.FLOAT, ["batch", act])], inits)
-    model = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)], producer_name="aiverse-train-policy")
+    model = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)], producer_name="nemi-train-policy")
     model.ir_version = 8
     onnx.checker.check_model(model)
     onnx.save(model, path)
@@ -148,7 +148,7 @@ def export_quantized(params, x, path):
               helper.make_node("DequantizeLinear", ["aq", cur_s_name(len(params) // 2 - 1), cur_zp], ["action"])]
     g = helper.make_graph(nodes, "policy_q", [helper.make_tensor_value_info("observation", TensorProto.FLOAT, ["batch", obs])],
                           [helper.make_tensor_value_info("action", TensorProto.FLOAT, ["batch", act])], inits)
-    model = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)], producer_name="aiverse-train-policy")
+    model = helper.make_model(g, opset_imports=[helper.make_opsetid("", 17)], producer_name="nemi-train-policy")
     model.ir_version = 8
     onnx.checker.check_model(model)
     onnx.save(model, path)

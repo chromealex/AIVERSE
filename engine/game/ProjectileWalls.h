@@ -2,7 +2,7 @@
 // Walls of unit types (type "walls": [x, z, w, d] boxes, cells) that stop projectiles of weapons with "hitsWalls".
 #include "engine/game/GameCore.h"
 #include <optional>
-namespace aiverse::game {
+namespace nemi::game {
 struct WallContact { std::optional<Real> distance; Entity entity; };
 inline WallContact projectileWall(World& world, const Rules& rules, Vec3 from, Vec3 direction, Real length, Real radius) {
     WallContact best;

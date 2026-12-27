@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 // Portable unsigned 32-bit avalanche, identical in C++, GLSL and MSL.
 // Coherent lattice keys repeat after 2^32 cells along an axis. Use stable
@@ -111,4 +111,4 @@ inline bool equivalentAppearance(const MaterialProfile& a,const MaterialProfile&
         a.tileMetresU==b.tileMetresU&&a.tileMetresV==b.tileMetresV&&a.maxDetail==b.maxDetail);
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

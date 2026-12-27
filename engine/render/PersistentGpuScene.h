@@ -7,7 +7,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GpuSceneHandle {
     uint32_t slot = UINT32_MAX;
@@ -118,4 +118,4 @@ private:
     uint32_t liveCount_ = 0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

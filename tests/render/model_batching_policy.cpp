@@ -25,12 +25,12 @@
 #include <vector>
 #include <string>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 // GPU-free device verifies byte-accurate shared geometry offsets and release
 // behaviour on every CI platform, independently of Metal/Vulkan availability.
-class MockDevice final : public aiverse::gfx::Device {
+class MockDevice final : public nemi::gfx::Device {
 public:
-    aiverse::gfx::DeviceInfo deviceInfo{};
+    nemi::gfx::DeviceInfo deviceInfo{};
     std::string error;
     std::map<uint32_t,std::vector<uint8_t>> buffers;
     uint32_t nextId = 1;
@@ -40,70 +40,70 @@ public:
     uint64_t serial = 0, completed = 0;
     uint64_t frameSerial() const override { return serial; }
     uint64_t completedFrameSerial() const override { return completed; }
-    const aiverse::gfx::DeviceInfo& info() const override { return deviceInfo; }
+    const nemi::gfx::DeviceInfo& info() const override { return deviceInfo; }
     const std::string& lastError() const override { return error; }
     bool supportsMultiDrawIndirect() const override { return indirectSupported; }
     bool indirectSupported = true;
     bool fakeMetalCompute = false;
     bool supportsCompute() const override { return fakeMetalCompute; }
-    aiverse::gfx::ComputeHandle createCompute(const aiverse::gfx::ComputeDesc&) override {
-        return fakeMetalCompute ? aiverse::gfx::ComputeHandle{1} : aiverse::gfx::ComputeHandle{};
+    nemi::gfx::ComputeHandle createCompute(const nemi::gfx::ComputeDesc&) override {
+        return fakeMetalCompute ? nemi::gfx::ComputeHandle{1} : nemi::gfx::ComputeHandle{};
     }
-    bool beginCompute(aiverse::gfx::ComputeHandle) override { return fakeMetalCompute; }
-    void setComputeBuffer(int, aiverse::gfx::BufferHandle) override {}
+    bool beginCompute(nemi::gfx::ComputeHandle) override { return fakeMetalCompute; }
+    void setComputeBuffer(int, nemi::gfx::BufferHandle) override {}
     void setComputeUniforms(const void*, size_t) override {}
     void dispatch(uint32_t, uint32_t) override {}
     void endCompute() override {}
-    aiverse::gfx::BufferHandle createBuffer(const aiverse::gfx::BufferDesc& d) override {
+    nemi::gfx::BufferHandle createBuffer(const nemi::gfx::BufferDesc& d) override {
         if (++createAttempts == failCreateOn) return {};
         auto id = nextId++;
         buffers[id].resize(d.size);
         if (d.data && d.size) std::memcpy(buffers[id].data(), d.data, d.size);
         ++created; return {id};
     }
-    void updateBuffer(aiverse::gfx::BufferHandle h, const void* data, size_t size, size_t offset) override {
+    void updateBuffer(nemi::gfx::BufferHandle h, const void* data, size_t size, size_t offset) override {
         auto& v = buffers.at(h.id);
         CHECK(offset <= v.size() && size <= v.size() - offset);
         if (size) std::memcpy(v.data() + offset, data, size);
     }
-    bool updateSharedBufferChecked(aiverse::gfx::BufferHandle h,
+    bool updateSharedBufferChecked(nemi::gfx::BufferHandle h,
                                    const void* data, size_t size, size_t offset) override {
         if (++sharedWrites == failSharedOn) return false;
         updateBuffer(h, data, size, offset);
         return true;
     }
-    void destroyBuffer(aiverse::gfx::BufferHandle h) override {
+    void destroyBuffer(nemi::gfx::BufferHandle h) override {
         CHECK(buffers.erase(h.id) == 1);
         ++destroyed;
     }
     struct TextureRequest {int width,height,mips;bool generate;};
     std::vector<TextureRequest> textureRequests;
     bool acceptTextureRegions=false;int textureRegionWrites=0;
-    aiverse::gfx::TextureHandle createTexture(const aiverse::gfx::TextureDesc& d) override {
+    nemi::gfx::TextureHandle createTexture(const nemi::gfx::TextureDesc& d) override {
         textureRequests.push_back({d.width,d.height,d.mipLevels,d.mipmaps});
         return {100u+uint32_t(textureRequests.size())};
     }
-    bool updateTextureRegion(aiverse::gfx::TextureHandle,const aiverse::gfx::TextureUploadDesc& d) override {
+    bool updateTextureRegion(nemi::gfx::TextureHandle,const nemi::gfx::TextureUploadDesc& d) override {
         CHECK(d.mipLevel>0&&d.width>0&&d.height>0&&d.rowPitchBytes==d.width*4&&d.data);
         if(acceptTextureRegions)++textureRegionWrites;
         return acceptTextureRegions;
     }
-    void updateTexture(aiverse::gfx::TextureHandle,int,int,int,int,const void*,int) override {}
-    void destroyTexture(aiverse::gfx::TextureHandle) override {}
-    aiverse::gfx::ShaderHandle createShader(const aiverse::gfx::ShaderDesc&) override { return {1}; }
-    void destroyShader(aiverse::gfx::ShaderHandle) override {}
-    aiverse::gfx::PipelineHandle createPipeline(const aiverse::gfx::PipelineDesc&) override { return {1}; }
-    void destroyPipeline(aiverse::gfx::PipelineHandle) override {}
+    void updateTexture(nemi::gfx::TextureHandle,int,int,int,int,const void*,int) override {}
+    void destroyTexture(nemi::gfx::TextureHandle) override {}
+    nemi::gfx::ShaderHandle createShader(const nemi::gfx::ShaderDesc&) override { return {1}; }
+    void destroyShader(nemi::gfx::ShaderHandle) override {}
+    nemi::gfx::PipelineHandle createPipeline(const nemi::gfx::PipelineDesc&) override { return {1}; }
+    void destroyPipeline(nemi::gfx::PipelineHandle) override {}
     void beginFrame(int,int) override {}
     void endFrame() override {}
-    void beginPass(const aiverse::gfx::PassDesc&) override {}
+    void beginPass(const nemi::gfx::PassDesc&) override {}
     void endPass() override {}
-    void setViewport(const aiverse::gfx::Rect&) override {}
-    void setScissor(const aiverse::gfx::Rect&) override {}
-    void setPipeline(aiverse::gfx::PipelineHandle) override {}
-    void setVertexBuffer(aiverse::gfx::BufferHandle,size_t) override {}
-    void setIndexBuffer(aiverse::gfx::BufferHandle,size_t) override {}
-    void setTexture(int,aiverse::gfx::TextureHandle) override {}
+    void setViewport(const nemi::gfx::Rect&) override {}
+    void setScissor(const nemi::gfx::Rect&) override {}
+    void setPipeline(nemi::gfx::PipelineHandle) override {}
+    void setVertexBuffer(nemi::gfx::BufferHandle,size_t) override {}
+    void setIndexBuffer(nemi::gfx::BufferHandle,size_t) override {}
+    void setTexture(int,nemi::gfx::TextureHandle) override {}
     void setUniforms(int,const void*,size_t) override {}
     void draw(uint32_t,uint32_t) override {}
     void drawIndexed(uint32_t,uint32_t,int32_t,uint32_t) override {}
@@ -435,9 +435,9 @@ static void verifyIncrementalBatchingWorkspaceAndRhiCounters() {
 
     // Stage 28-29: counter differences are monotonic and retained-capacity
     // gauges are deliberately not added to per-pass transfer deltas.
-    aiverse::gfx::BufferDesc desc{};
+    nemi::gfx::BufferDesc desc{};
     CHECK(!desc.discardOnUpdate);
-    aiverse::gfx::BufferUpdateStats before{};
+    nemi::gfx::BufferUpdateStats before{};
     before.available = true;
     before.updateCalls = 2;
     before.requestedBytes = 160;
@@ -460,7 +460,7 @@ static void verifyIncrementalBatchingWorkspaceAndRhiCounters() {
     after.allocations += 1;
     after.reused += 2;
     after.retainedBufferBytes = 8192;
-    const auto delta = aiverse::gfx::bufferUpdateCounterDelta(before, after);
+    const auto delta = nemi::gfx::bufferUpdateCounterDelta(before, after);
     CHECK(delta.available && delta.updateCalls == 1);
     CHECK(delta.requestedBytes == 80);
     CHECK(delta.mappedWriteBytes == 64);
@@ -470,17 +470,17 @@ static void verifyIncrementalBatchingWorkspaceAndRhiCounters() {
     CHECK(delta.preservedBytes == 8);
     CHECK(delta.allocations == 1 && delta.reused == 2);
     CHECK(delta.retainedBufferBytes == 0 && delta.retainedCpuShadowBytes == 0);
-    aiverse::gfx::BufferUpdateStats sum{};
-    aiverse::gfx::accumulateBufferUpdateCounters(sum, delta);
-    aiverse::gfx::accumulateBufferUpdateCounters(sum, delta);
+    nemi::gfx::BufferUpdateStats sum{};
+    nemi::gfx::accumulateBufferUpdateCounters(sum, delta);
+    nemi::gfx::accumulateBufferUpdateCounters(sum, delta);
     CHECK(sum.available && sum.updateCalls == 2);
     CHECK(sum.mappedWriteBytes == 128 && sum.allocations == 2);
     CHECK(sum.retainedBufferBytes == 0);
     auto reset = after;
     reset.updateCalls = 0;
-    CHECK(!aiverse::gfx::bufferUpdateCounterDelta(after, reset).available);
-    CHECK(!aiverse::gfx::bufferUpdateCounterDelta(before, {}).available);
-    const auto initiallyCreated = aiverse::gfx::bufferUpdateCounterDelta({}, after);
+    CHECK(!nemi::gfx::bufferUpdateCounterDelta(after, reset).available);
+    CHECK(!nemi::gfx::bufferUpdateCounterDelta(before, {}).available);
+    const auto initiallyCreated = nemi::gfx::bufferUpdateCounterDelta({}, after);
     CHECK(initiallyCreated.available && initiallyCreated.allocations == after.allocations);
 }
 
@@ -534,9 +534,9 @@ int main() {
     // This process tests both serial-fenced retirement and a dedicated
     // fallback. Per-process production default remains OFF.
 #ifdef _WIN32
-    CHECK(_putenv_s("AIVERSE_GEOMETRY_POOL_RECYCLE", "1") == 0);
+    CHECK(_putenv_s("NEMI_GEOMETRY_POOL_RECYCLE", "1") == 0);
 #else
-    CHECK(setenv("AIVERSE_GEOMETRY_POOL_RECYCLE", "1", 1) == 0);
+    CHECK(setenv("NEMI_GEOMETRY_POOL_RECYCLE", "1", 1) == 0);
 #endif
     verifyVehiclePartsRemainIndependent();
     verifyCutoutMipUploadPolicy();
@@ -837,7 +837,7 @@ int main() {
         static_assert(offsetof(GpuPrimitiveDrawRecord, lodScale) == 168);
         static_assert(offsetof(GpuPrimitiveDrawRecord, lodShadowPixels) == 172);
         static_assert(sizeof(GpuCompactedDrawRecord) == 24);
-        static_assert(sizeof(aiverse::gfx::DrawIndexedIndirectCommand) == 20);
+        static_assert(sizeof(nemi::gfx::DrawIndexedIndirectCommand) == 20);
         MockDevice mock;
         GpuSceneDrawCommands generator;
         std::vector<GpuPrimitiveDrawRecord> records(1);
@@ -853,7 +853,7 @@ int main() {
     // buffer allocation and command slot lifetime without requiring a Mac.
     {
         MockDevice mock;
-        mock.deviceInfo.backend = aiverse::gfx::Backend::Metal;
+        mock.deviceInfo.backend = nemi::gfx::Backend::Metal;
         mock.fakeMetalCompute = true;
         GpuSceneDrawCommands generator;
         std::vector<GpuPrimitiveDrawRecord> records(2);
@@ -991,7 +991,7 @@ int main() {
         model.finalize();
         CHECK(model.bindWorld.size() == model.nodes.size());
         CHECK(staticModelCacheCandidate(draw, false));
-        draw.vertexOverride = aiverse::gfx::BufferHandle{17};
+        draw.vertexOverride = nemi::gfx::BufferHandle{17};
         draw.vertexOverrideCount = 3;
         CHECK(!staticModelCacheCandidate(draw, false));
         draw.staticPacketRevision = 1;
@@ -1160,29 +1160,29 @@ int main() {
     // revision live in ECS; the renderer receives a current fixed->float world
     // matrix, a stable generation-aware host key, and a live model reference.
     {
-        aiverse::World world;
+        nemi::World world;
         const auto first = world.create();
         const auto missingTransform = world.create();
-        aiverse::render::EcsStaticModelRender component;
+        nemi::render::EcsStaticModelRender component;
         component.assetKey = 7;
         component.appearanceRevision = 9;
         component.flags = kDrawNoCastShadow;
-        world.add<aiverse::render::EcsStaticModelRender>(first, component);
-        world.add<aiverse::render::EcsStaticModelRender>(
+        world.add<nemi::render::EcsStaticModelRender>(first, component);
+        world.add<nemi::render::EcsStaticModelRender>(
             missingTransform, component);
-        aiverse::WorldTransform xf;
-        xf.affine.m[3] = aiverse::Real::fromInt(7);
-        world.add<aiverse::WorldTransform>(first, xf);
+        nemi::WorldTransform xf;
+        xf.affine.m[3] = nemi::Real::fromInt(7);
+        world.add<nemi::WorldTransform>(first, xf);
         Model model;
         size_t draws = 0;
         uint64_t lastId = 0;
         const auto resolve = [&model](uint32_t asset) -> const Model* {
             return asset == 7 ? &model : nullptr;
         };
-        const auto stableId = [](aiverse::Entity entity) {
+        const auto stableId = [](nemi::Entity entity) {
             return entity.packed() + uint64_t{1};
         };
-        auto submit = [&](aiverse::Entity e, const ModelDraw& d) {
+        auto submit = [&](nemi::Entity e, const ModelDraw& d) {
             CHECK(e == first);
             CHECK(d.model == &model);
             CHECK(d.staticPacketRevision == 9);
@@ -1193,15 +1193,15 @@ int main() {
             lastId = d.persistentId;
             ++draws;
         };
-        CHECK(aiverse::render::visitEcsStaticModels(
+        CHECK(nemi::render::visitEcsStaticModels(
             world, resolve, stableId, submit) == 1);
         CHECK(draws == 1 && lastId);
-        world.get<aiverse::render::EcsStaticModelRender>(first).visible = false;
-        CHECK(aiverse::render::visitEcsStaticModels(
+        world.get<nemi::render::EcsStaticModelRender>(first).visible = false;
+        CHECK(nemi::render::visitEcsStaticModels(
             world, resolve, stableId, submit) == 0);
-        world.get<aiverse::render::EcsStaticModelRender>(first).visible = true;
-        world.get<aiverse::render::EcsStaticModelRender>(first).appearanceRevision = 0;
-        CHECK(aiverse::render::visitEcsStaticModels(
+        world.get<nemi::render::EcsStaticModelRender>(first).visible = true;
+        world.get<nemi::render::EcsStaticModelRender>(first).appearanceRevision = 0;
+        CHECK(nemi::render::visitEcsStaticModels(
             world, resolve, stableId, submit) == 0);
         // A recycled ECS index gains a generation, so the host's stable
         // namespaced mapping can distinguish it from the old render packet.

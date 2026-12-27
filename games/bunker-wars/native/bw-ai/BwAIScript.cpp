@@ -3,7 +3,7 @@
 // captures and groups, actions that steer the bot).
 #include "BwAIInternal.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 constexpr uint8_t kNoOwner = 254;
@@ -166,4 +166,4 @@ void BwImpl::triggers(Ctx& c) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

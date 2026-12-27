@@ -1,7 +1,7 @@
 #include "engine/physis/PhysisSceneGeometry.h"
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 namespace {
 int failed = 0;
 #define CHECK(c) do { if(!(c)){std::printf("PHYSIS SCENE FAIL %s:%d %s\n",__FILE__,__LINE__,#c); ++failed;} } while(0)

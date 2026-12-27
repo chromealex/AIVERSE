@@ -23,7 +23,7 @@
 
 #include <string>
 
-namespace aiverse::render::rtdn {
+namespace nemi::render::rtdn {
 
 // std140 block mirrored by `DnU` below (3 mat4 + 7 vec4 = 304 bytes).
 struct Uniforms {
@@ -409,4 +409,4 @@ inline std::string dnMsl(const char* body, KernelIo io) {
 
 constexpr KernelIo kTemporalIo{6, 4, -1}, kAtrousIo{4, 2, -1}, kUpsampleIo{4, 1, 2};
 
-} // namespace aiverse::render::rtdn
+} // namespace nemi::render::rtdn

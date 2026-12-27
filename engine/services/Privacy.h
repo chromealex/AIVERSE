@@ -17,7 +17,7 @@
 #include <functional>
 #include <string>
 
-namespace aiverse::privacy {
+namespace nemi::privacy {
 
 enum class Tracking : uint8_t { Unavailable, NotDetermined, Restricted, Denied, Authorized };
 const char* name(Tracking t);          // "unavailable", "notDetermined", "restricted", "denied", "authorized"
@@ -49,4 +49,4 @@ void apply();
 void attach();
 void reset();                    // tests: forget state, re-read game.json on next use
 
-} // namespace aiverse::privacy
+} // namespace nemi::privacy

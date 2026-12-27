@@ -1,4 +1,4 @@
-// AIVERSE VOICE · Opus codec wrapper (libopus, third_party/opus, BSD-3).
+// Nemi VOICE · Opus codec wrapper (libopus, third_party/opus, BSD-3).
 //
 // Mono 48 kHz, 20 ms frames, OPUS_APPLICATION_VOIP. In-band FEC is sized from the loss the receivers report; DTX
 // sends nothing during silence. Each encoder/decoder is single-threaded and allocates only in its constructor.
@@ -15,7 +15,7 @@
 struct OpusEncoder;
 struct OpusDecoder;
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 struct EncoderSettings {
     int bitrate = 24000;       // bit/s; 16000..64000 is sensible for speech
@@ -60,4 +60,4 @@ private:
     OpusDecoder* dec_ = nullptr;
 };
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

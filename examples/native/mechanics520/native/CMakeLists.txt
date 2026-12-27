@@ -1,2 +1,2 @@
-aiverse_native_module(ID project_mechanics VERSION 1 ENTRY createWorkshopMechanics SOURCES Workshop.cpp)
-aiverse_native_use_mechanics(aiverse_native_project_mechanics)
+nemi_native_module(ID project_mechanics VERSION 1 ENTRY createWorkshopMechanics SOURCES Workshop.cpp)
+nemi_native_use_mechanics(nemi_native_project_mechanics)

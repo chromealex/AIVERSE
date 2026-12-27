@@ -18,7 +18,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace aiverse::bake {
+namespace nemi::bake {
 namespace {
 std::string png(const std::vector<uint8_t>& rgba, int w, int h) {
     std::string out;
@@ -92,4 +92,4 @@ bool saveLightmapData(const std::string& folder, const LightmapData& d, const Wr
     return true;
 }
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

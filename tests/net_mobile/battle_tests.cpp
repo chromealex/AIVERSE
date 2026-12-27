@@ -24,7 +24,7 @@
 #include "engine/net/Smoothing.h"
 #include "engine/net/server/BattleControl.h"
 
-using namespace aiverse;
+using namespace nemi;
 
 static int g_failed = 0, g_checks = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failed; std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -552,7 +552,7 @@ static std::string duelMap() {
 
 TEST(hosted_rts_topdown_battle_agrees_on_the_outcome) {
     battle::UnitBattleOptions o;
-    o.project = aiverse::platform::templatesDir(AIVERSE_SOURCE_DIR) + "/topdown_arena";
+    o.project = nemi::platform::templatesDir(NEMI_SOURCE_DIR) + "/topdown_arena";
     o.mapJson = duelMap();
     o.rulesPatch = R"({"victory": "noUnits", "fogOfWar": {"mode": "off"}, "topDown": {"respawn": 0},
                       "types": {"drone": {"health": {"max": 220, "regen": 0}}}})";
@@ -574,7 +574,7 @@ TEST(hosted_rts_topdown_battle_agrees_on_the_outcome) {
 
 TEST(rts_outcome_freezes_at_the_result_tick) {
     battle::UnitBattleOptions o;
-    o.project = aiverse::platform::templatesDir(AIVERSE_SOURCE_DIR) + "/topdown_arena";
+    o.project = nemi::platform::templatesDir(NEMI_SOURCE_DIR) + "/topdown_arena";
     o.mapJson = duelMap();
     o.rulesPatch = R"({"victory": "noUnits", "topDown": {"respawn": 0}, "types": {"drone": {"health": {"max": 120, "regen": 0}}}})";
     auto g = battle::unitBattleGame(o);

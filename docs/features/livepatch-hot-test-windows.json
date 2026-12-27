@@ -14,7 +14,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The LivePatch Stage 35 hot-reload test module (aiverse_livepatch_pulse_v2, pulse.dll) and aiverse_livepatch_hot_tests are not built on Windows: the module leaves engine symbols to the host at load time, which a DLL cannot do, so pulse.dll stopped the Windows MSVC and MinGW builds.",
+      "note": "The LivePatch Stage 35 hot-reload test module (nemi_livepatch_pulse_v2, pulse.dll) and nemi_livepatch_hot_tests are not built on Windows: the module leaves engine symbols to the host at load time, which a DLL cannot do, so pulse.dll stopped the Windows MSVC and MinGW builds.",
       "evidence": [
         "docs/agent-handoffs/livepatch-hot-test-windows-initial.md"
       ]

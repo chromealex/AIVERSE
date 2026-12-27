@@ -14,8 +14,8 @@
 #include "engine/net/SimNet.h"
 #include "engine/net/WebSocket.h"
 
-using namespace aiverse;
-using namespace aiverse::place;
+using namespace nemi;
+using namespace nemi::place;
 
 namespace {
 int g_failed = 0, g_checks = 0;

@@ -3,8 +3,8 @@
 # Each size uses D-M-M-D process order to reduce single-direction drift.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BIN="${AIVERSE_BATCH_BENCH_BIN:-build/batching-stage98/aiverse_material_batches}"
-BASE="${AIVERSE_BATCH_CAPTURE_ROOT:-build/batching-stage98/stage104}"
+BIN="${NEMI_BATCH_BENCH_BIN:-build/batching-stage98/nemi_material_batches}"
+BASE="${NEMI_BATCH_CAPTURE_ROOT:-build/batching-stage98/stage104}"
 if [[ ! -x "$BIN" ]]; then
   echo "Missing executable: $BIN" >&2
   exit 2
@@ -29,23 +29,23 @@ for items in 2048 4096; do
     if [[ "$label" == mdi* ]]; then mode=mdi; fi
     name="$OUT/$items-$label"
     echo "Stage 104: $items unique primitives; $label ($mode)"
-    flags=(AIVERSE_PALETTE_TEST_CASE=auto_stress
-      AIVERSE_BATCH_STRESS_ITEMS="$items"
-      AIVERSE_BATCH_STRESS_POLICY="$mode"
-      AIVERSE_METAL_CPU_MDI=1
-      AIVERSE_BATCH_CPU_TIMING=1
-      AIVERSE_BATCH_THREAD_CPU_TIMING=1
-      AIVERSE_BATCH_FRAME_TIMELINE=1)
+    flags=(NEMI_PALETTE_TEST_CASE=auto_stress
+      NEMI_BATCH_STRESS_ITEMS="$items"
+      NEMI_BATCH_STRESS_POLICY="$mode"
+      NEMI_METAL_CPU_MDI=1
+      NEMI_BATCH_CPU_TIMING=1
+      NEMI_BATCH_THREAD_CPU_TIMING=1
+      NEMI_BATCH_FRAME_TIMELINE=1)
     if [[ "$mode" == mdi ]]; then
-      flags+=(AIVERSE_CAPTURE_SUCCESSFUL_MDI=1)
+      flags+=(NEMI_CAPTURE_SUCCESSFUL_MDI=1)
     else
-      flags+=(AIVERSE_CAPTURE_SUCCESSFUL_MDI=0)
+      flags+=(NEMI_CAPTURE_SUCCESSFUL_MDI=0)
     fi
-    env -u AIVERSE_BATCH_AUTO -u AIVERSE_BATCH_AUTO_COST_TRACE \
-        -u AIVERSE_BATCH_AUTO_TRACE -u AIVERSE_ICB_PROFILE \
-        -u AIVERSE_ICB_SLOW_TRACE -u AIVERSE_EXPERIMENTAL_METAL_ICB \
-        -u AIVERSE_GPU_ENCODED_ICB -u AIVERSE_GPU_AUTHORED_DRAWS \
-        -u AIVERSE_GPU_ICB_RIGID -u AIVERSE_BATCH_BENCH_MODE \
+    env -u NEMI_BATCH_AUTO -u NEMI_BATCH_AUTO_COST_TRACE \
+        -u NEMI_BATCH_AUTO_TRACE -u NEMI_ICB_PROFILE \
+        -u NEMI_ICB_SLOW_TRACE -u NEMI_EXPERIMENTAL_METAL_ICB \
+        -u NEMI_GPU_ENCODED_ICB -u NEMI_GPU_AUTHORED_DRAWS \
+        -u NEMI_GPU_ICB_RIGID -u NEMI_BATCH_BENCH_MODE \
         "${flags[@]}" "$BIN" unused.obj "$name" > "$name.log" 2>&1
     grep -Eq '^material palette CPU checks=[0-9]+ result=passed$' "$name.log"
     grep -qx 'changed_channels=0' "$name.log"

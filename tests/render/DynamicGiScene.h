@@ -1,6 +1,6 @@
 // Real-device CPU transport / atlas / model receiver acceptance.
 #pragma once
-namespace aiverse::test {
+namespace nemi::test {
 inline void drawDynamicGiScene(HdrScene& s,gfx::Device& d,int w,int h) {
     const int test=s.probeIndex;
     if(s.ownsFrame)d.beginFrame(w,h);
@@ -15,12 +15,12 @@ inline void drawDynamicGiScene(HdrScene& s,gfx::Device& d,int w,int h) {
         builder.replace(1,{{{-8,-8,2},{8,-8,2},{8,8,2},0},
                            {{-8,-8,2},{8,8,2},{-8,8,2},0}},{{1,1,1}});
         auto scene=std::make_shared<GiChunkedGeometrySnapshot>(builder.publish());
-        // AIVERSE_COMPUTE_GI_FAR_WORLD: the GPU scene also holds a chunk far
+        // NEMI_COMPUTE_GI_FAR_WORLD: the GPU scene also holds a chunk far
         // beyond any GI ray, larger than the GPU triangle budget on its own.
         // Residency must leave it out, so GPU lighting still matches the CPU
         // reference (which never sees it) and no CPU fallback is needed.
         auto gpuScene=scene;
-        const bool farWorld=s.computeGiVerify && std::getenv("AIVERSE_COMPUTE_GI_FAR_WORLD");
+        const bool farWorld=s.computeGiVerify && std::getenv("NEMI_COMPUTE_GI_FAR_WORLD");
         if(farWorld) {
             std::vector<StaticShadowGeometry::Triangle> far;
             for(unsigned i=0;i<9000;++i) {
@@ -33,15 +33,15 @@ inline void drawDynamicGiScene(HdrScene& s,gfx::Device& d,int w,int h) {
             gpuBuilder.replace(2,std::move(far),{{1,1,1}});
             gpuScene=std::make_shared<GiChunkedGeometrySnapshot>(gpuBuilder.publish());
         }
-        // AIVERSE_COMPUTE_GI_CASCADES=2|3: the GPU side runs nested cascades in
+        // NEMI_COMPUTE_GI_CASCADES=2|3: the GPU side runs nested cascades in
         // one atlas; the sampled point is inside cascade 0, so the pixel must
         // still match the single-lattice CPU reference.
         auto gpuCfg=cfg;
-        if(const char* c=std::getenv("AIVERSE_COMPUTE_GI_CASCADES"))gpuCfg.cascades=std::atoi(c);
-        // AIVERSE_COMPUTE_GI_SCROLL: scrolling cascades; the focus first moves
+        if(const char* c=std::getenv("NEMI_COMPUTE_GI_CASCADES"))gpuCfg.cascades=std::atoi(c);
+        // NEMI_COMPUTE_GI_SCROLL: scrolling cascades; the focus first moves
         // away (every probe recycled, zeroed) and comes back, so the checked
         // pixel needs the re-traced probes at the original cells.
-        if(std::getenv("AIVERSE_COMPUTE_GI_SCROLL"))gpuCfg.scroll=true;
+        if(std::getenv("NEMI_COMPUTE_GI_SCROLL"))gpuCfg.scroll=true;
         if(s.computeGiVerify && (!s.computeGi.initialize(d,gpuCfg) ||
            !s.computeGi.publishGeometry(gpuScene,1))) {
             std::fprintf(stderr,"GI compute setup FAIL: %s / %s\n",d.lastError().c_str(),s.computeGi.diagnostic());
@@ -83,7 +83,7 @@ inline void drawDynamicGiScene(HdrScene& s,gfx::Device& d,int w,int h) {
     material.shading=ShadingModel::Pbr;material.baseColor={1,1,1,1};
     material.roughness=1;material.metallic=0;material.vertexColors=false;
     material.occlusionTex=test==3?1:-1;
-    if(std::getenv("AIVERSE_GRAPH_GI_VERIFY") && !material.shaderGraph) {
+    if(std::getenv("NEMI_GRAPH_GI_VERIFY") && !material.shaderGraph) {
         auto graph=Json::parse(R"({"version":1,"domain":"material","nodes":[
           {"id":"uv","op":"uv"},
           {"id":"a","op":"sampleTexture","texture":"textures/a.png","inputs":["uv"]},
@@ -96,7 +96,7 @@ inline void drawDynamicGiScene(HdrScene& s,gfx::Device& d,int w,int h) {
         material.shaderGraph=std::make_shared<graph::Program>(graph::compile(graph,"material"));
         std::fill(std::begin(material.graphTextures),std::end(material.graphTextures),-1); // four independently bound white fallback textures
     }
-    const bool verifyVt=std::getenv("AIVERSE_VT_GI_VERIFY")!=nullptr;
+    const bool verifyVt=std::getenv("NEMI_VT_GI_VERIFY")!=nullptr;
     if(verifyVt) {
         if(!s.giVtAtlas.valid()) {
             const uint8_t atlas[16]={128,128,128,255,128,128,128,255,128,128,128,255,128,128,128,255};
@@ -116,10 +116,10 @@ inline void drawDynamicGiScene(HdrScene& s,gfx::Device& d,int w,int h) {
     s.post.setSettings(settings);s.post.setQuality(PrismaQuality::High);
     r.beginScene(s.camera,w,h);
     if(s.computeGiVerify) {
-        // AIVERSE_COMPUTE_GI_SCROLL_AWAY=x: how far the focus walks (default 6 cells).
+        // NEMI_COMPUTE_GI_SCROLL_AWAY=x: how far the focus walks (default 6 cells).
         static int scrollAway=0;
-        static const float away=std::getenv("AIVERSE_COMPUTE_GI_SCROLL_AWAY")?
-            float(std::atof(std::getenv("AIVERSE_COMPUTE_GI_SCROLL_AWAY"))):6.0f;
+        static const float away=std::getenv("NEMI_COMPUTE_GI_SCROLL_AWAY")?
+            float(std::atof(std::getenv("NEMI_COMPUTE_GI_SCROLL_AWAY"))):6.0f;
         float3 focus{0,0,0};
         if(s.computeGi.config().scroll && scrollAway<40){focus={away,0,0};++scrollAway;}
         s.computeGi.updateFrame(focus);
@@ -149,13 +149,13 @@ inline void drawDynamicGiScene(HdrScene& s,gfx::Device& d,int w,int h) {
     });
     else {
         ModelDraw draw;draw.model=s.probeBg.get();draw.flags=kDrawStatic;r.drawModel(draw);
-        if(std::getenv("AIVERSE_ICB_GI_VERIFY")) {
+        if(std::getenv("NEMI_ICB_GI_VERIFY")) {
             draw.world=mat4::translate({.7f,.7f,0})*mat4::scale({.1f,.1f,.1f});r.drawModel(draw);
         }
     }
     r.render(s.output,s.pipeline());r.resolvePrisma();
     if(s.frame==5) {
-        if(std::getenv("AIVERSE_ICB_GI_VERIFY")) {
+        if(std::getenv("NEMI_ICB_GI_VERIFY")) {
             const auto stats=r.gpuModelDrawStats();
             const bool ok=stats.gpuEncodedSubmissions>0 && stats.gpuEncodedCommands>=2;
             std::printf("GI ICB actual submissions %u commands %u %s\n",stats.gpuEncodedSubmissions,stats.gpuEncodedCommands,ok?"PASS":"FAIL");

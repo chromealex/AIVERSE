@@ -6,7 +6,7 @@
 #include "PrismaGpuRetirement.h"
 #include <algorithm>
 #include <vector>
-namespace aiverse::render {
+namespace nemi::render {
 // Sunlit in-scattering through the sun shadow map (High post quality only). The scene's exponential
 // fog already provides extinction and ambient haze; this adds the shadowed, view-dependent sun term.
 struct VolumetricLight {

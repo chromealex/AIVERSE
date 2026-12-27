@@ -10,9 +10,9 @@ branch, may advance concurrently).
 ## Stage 1 — deterministic water queries (implementation commit 8099a884)
 
 New/changed files in implementation commit:
-- `libraries/include/aiverselib/water/NereidWater.h`: ECS types,
+- `libraries/include/nemilib/water/NereidWater.h`: ECS types,
   pure footprint policy, field-wise Archive IO.
-- `libraries/include/aiverselib/water/NereidWaterSystems.h`: pure
+- `libraries/include/nemilib/water/NereidWaterSystems.h`: pure
   `sampleWater`, transform adapter, ECS sampling registration, persistent IDs.
 - `tests/ecs_nereid_water_test.cpp`: shooter/strategy simulation hosts,
   ocean/lake overlap, immersion, save/load, COW, rollback.
@@ -24,8 +24,8 @@ New/changed files in implementation commit:
 ## How to consume
 
 ```cpp
-#include <aiverselib/water/NereidWaterSystems.h>
-namespace nw = aiverse::lib::nereid;
+#include <nemilib/water/NereidWaterSystems.h>
+namespace nw = nemi::lib::nereid;
 
 // Inside native GameModule::setup(Simulation& sim,...)
 nw::registerNereidWaterPersistence(sim);
@@ -36,21 +36,21 @@ nw::addWaterProbeFromTransformSystem(sim, "nereid.probe"); // optional
 nw::addWaterSamplingSystem(sim, "nereid.sample");
 ```
 
-Use CMake `AIVERSE::lib_nereid_water`, and read
+Use CMake `NEMI::lib_nereid_water`, and read
 `docs/nereid/ARCHITECTURE.md` plus
-`skills/gameplay/aiverse-nereid-water/SKILL.md`.
+`skills/gameplay/nemi-nereid-water/SKILL.md`.
 
 ## Mandatory verification (not yet performed)
 
 ```sh
-cmake -S . -B build/ecs-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/ecs-test --target aiverse_ecs_nereid_water_test -j 4
+cmake -S . -B build/ecs-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/ecs-test --target nemi_ecs_nereid_water_test -j 4
 ctest --test-dir build/ecs-test --output-on-failure -R '^ecs_nereid_water_test$'
 ```
 
 Also run legacy `water_*` fixtures and the relevant FPS/RTS ECS tests
 before connecting NEREID to existing games. Compile/link a standalone native
-game module with `AIVERSE::lib_nereid_water`.
+game module with `NEMI::lib_nereid_water`.
 
 ## Known limits
 
@@ -81,12 +81,12 @@ game module with `AIVERSE::lib_nereid_water`.
 
 ## Stage 2 — composable buoyancy and flow drag (implementation commit `5dc63de21772da931c68bed02954866de186d754`)
 
-Files changed: `libraries/include/aiverselib/water/NereidBuoyancySystems.h`,
+Files changed: `libraries/include/nemilib/water/NereidBuoyancySystems.h`,
 `tests/ecs_nereid_buoyancy_test.cpp`, `CMakeLists.txt`,
 `libraries/catalog.json`.
 
-Public package `AIVERSE::lib_nereid_buoyancy` depends on
-`AIVERSE::lib_nereid_water`. Public API in `aiverse::lib::nereid`:
+Public package `NEMI::lib_nereid_buoyancy` depends on
+`NEMI::lib_nereid_water`. Public API in `nemi::lib::nereid`:
 - `WaterBuoyancyComponent`: acceleration, linear drag and immersion height
   (data-only, fixed-point).
 - `WaterVelocityInputComponent`: per-tick canonical-motion velocity input;
@@ -121,7 +121,7 @@ writes were successful, but do not imply a C++ build. New test
 submersion, dry reset, two unrelated native hosts, v1 save/load, COW/replay.
 Compile it on a checkout:
 ```sh
-cmake --build build/ecs-test --target aiverse_ecs_nereid_buoyancy_test -j 4
+cmake --build build/ecs-test --target nemi_ecs_nereid_buoyancy_test -j 4
 ctest --test-dir build/ecs-test --output-on-failure -R '^ecs_nereid_(water|buoyancy)_test$'
 ```
 
@@ -143,9 +143,9 @@ append another status section to this handoff in a documentation commit.
 
 **Implementation commit**: `e00eb62c92ae1bdb5f932cf1d60f7fa4ce0a5e9c` on `feature/nereid-water-core`.
 
-Files added: `libraries/include/aiverselib/water/NereidGeometry.h`,
+Files added: `libraries/include/nemilib/water/NereidGeometry.h`,
 `tests/ecs_nereid_geometry_test.cpp`.
-Files changed: `libraries/include/aiverselib/water/NereidWaterSystems.h`,
+Files changed: `libraries/include/nemilib/water/NereidWaterSystems.h`,
 `CMakeLists.txt`. Documentation update follows as a separate commit.
 
 ### API / architecture
@@ -168,7 +168,7 @@ Files changed: `libraries/include/aiverselib/water/NereidWaterSystems.h`,
   `nereid.geometry` v1 separately from existing `nereid.water_body` v1,
   so older data schemas and callers stay unchanged.
 - Bounded archive IO rejects more than 256 geometry nodes before allocation.
-  The interface remains `AIVERSE::lib_nereid_water`; no FPS/RTS dependency.
+  The interface remains `NEMI::lib_nereid_water`; no FPS/RTS dependency.
 
 Native usage:
 ```cpp
@@ -188,11 +188,11 @@ interior/edge/exterior, width-varying spline, overlapping priority,
 multiple independent native hosts, native save/load, COW and rollback.
 
 ```sh
-cmake -S . -B build/ecs-test -DAIVERSE_BUILD_TESTS=ON
+cmake -S . -B build/ecs-test -DNEMI_BUILD_TESTS=ON
 cmake --build build/ecs-test --target \
-  aiverse_ecs_nereid_water_test \
-  aiverse_ecs_nereid_buoyancy_test \
-  aiverse_ecs_nereid_geometry_test -j 4
+  nemi_ecs_nereid_water_test \
+  nemi_ecs_nereid_buoyancy_test \
+  nemi_ecs_nereid_geometry_test -j 4
 ctest --test-dir build/ecs-test --output-on-failure \
   -R '^ecs_nereid_(water|buoyancy|geometry)_test$'
 ```
@@ -216,9 +216,9 @@ after every implementation commit with actual test output, limits and SHA.
 **Implementation commit:** `9451e4a7ed682d3d9cecb87d205cc2a7865d617a`
 on `feature/nereid-water-core`.
 
-**Files added:** `libraries/include/aiverselib/water/NereidQueryIndex.h`,
+**Files added:** `libraries/include/nemilib/water/NereidQueryIndex.h`,
 `tests/ecs_nereid_query_index_test.cpp`.
-**Files modified:** `libraries/include/aiverselib/water/NereidWaterSystems.h`,
+**Files modified:** `libraries/include/nemilib/water/NereidWaterSystems.h`,
 `CMakeLists.txt`.
 
 ### Architecture / API
@@ -239,8 +239,8 @@ on `feature/nereid-water-core`.
   `WaterQueryIndex` after structural edits, geometry/position changes,
   `World` replacement or rollback; its bounds become stale.
 - No new ECS schemas or catalog packages are required; link
-  `AIVERSE::lib_nereid_water` and include
-  `<aiverselib/water/NereidQueryIndex.h>`.
+  `NEMI::lib_nereid_water` and include
+  `<nemilib/water/NereidQueryIndex.h>`.
 
 Native usage:
 ```cpp
@@ -264,10 +264,10 @@ no completed passing NEREID run was available while implementing stage 4.
 Do not interpret an authored test as passing.
 
 ```sh
-cmake -S . -B build/ecs-test -DAIVERSE_BUILD_TESTS=ON
+cmake -S . -B build/ecs-test -DNEMI_BUILD_TESTS=ON
 cmake --build build/ecs-test --target \
-  aiverse_ecs_nereid_water_test aiverse_ecs_nereid_buoyancy_test \
-  aiverse_ecs_nereid_geometry_test aiverse_ecs_nereid_query_index_test -j 4
+  nemi_ecs_nereid_water_test nemi_ecs_nereid_buoyancy_test \
+  nemi_ecs_nereid_geometry_test nemi_ecs_nereid_query_index_test -j 4
 ctest --test-dir build/ecs-test --output-on-failure -R '^ecs_nereid_.*_test$'
 ```
 
@@ -302,7 +302,7 @@ water geometry changes. This test has **not run**.
 **Test expectation correction:** `630367954294b22454f898d93e9aa1473c7e25b6`.
 
 Changed files:
-- Added `libraries/include/aiverselib/water/NereidRasterImport.h`: pure
+- Added `libraries/include/nemilib/water/NereidRasterImport.h`: pure
   generic row-run rectangularisation, water-body conversion.
 - Added `engine/view/game/NereidLegacyWaterAdapter.h`: optional read-only
   legacy map bridge, under the *legacy* module (core remains genre-free).
@@ -310,14 +310,14 @@ Changed files:
   against the existing waterCells raster, baked-tile parity,
   indexed-vs-reference checks, two independent native hosts,
   persistence, COW and rollback.
-- Updated `CMakeLists.txt`: `aiverse_ecs_nereid_legacy_raster_test`
+- Updated `CMakeLists.txt`: `nemi_ecs_nereid_legacy_raster_test`
   links the core engine and `GameWater.cpp` directly (no editor/runtime
   or rendering target).
 - Updated `libraries/catalog.json` description to reflect stages 1–5.
 
 ### API
 
-`aiverselib/water/NereidRasterImport.h` (generic):
+`nemilib/water/NereidRasterImport.h` (generic):
 - `WaterRasterImportConfig`: Fixed `cellMeters`, `surfaceY`,
   `bottomY`, common `kind`, `priority`, `maxRectangles`.
 - `rectangleWaterCells(wet,width,height,maxRectangles)`: deterministic
@@ -348,15 +348,15 @@ legacy body type from the merged mask.
 Example:
 ```cpp
 #include "engine/view/game/NereidLegacyWaterAdapter.h"
-namespace nw=aiverse::lib::nereid;
+namespace nw=nemi::lib::nereid;
 nw::registerNereidWaterPersistence(sim);
 nw::WaterRasterImportConfig cfg;
 cfg.cellMeters=4_fx;
 cfg.surfaceY=8_fx;
 cfg.bottomY=-4_fx;
-for (const auto& body : aiverse::game::water::importBakedWaterCellsToNereid(
+for (const auto& body : nemi::game::water::importBakedWaterCellsToNereid(
         legacyMapCells, width, height, cfg)) {
-    const aiverse::Entity e=sim.world().create();
+    const nemi::Entity e=sim.world().create();
     sim.world().add<nw::WaterBodyComponent>(e,body);
 }
 nw::addIndexedWaterSamplingSystem(sim,"water.sample");
@@ -376,11 +376,11 @@ nw::addIndexedWaterSamplingSystem(sim,"water.sample");
 
 Run:
 ```sh
-cmake -S . -B build/ecs-test -DAIVERSE_BUILD_TESTS=ON
+cmake -S . -B build/ecs-test -DNEMI_BUILD_TESTS=ON
 cmake --build build/ecs-test --target \
-  aiverse_ecs_nereid_water_test aiverse_ecs_nereid_buoyancy_test \
-  aiverse_ecs_nereid_geometry_test aiverse_ecs_nereid_query_index_test \
-  aiverse_ecs_nereid_legacy_raster_test -j 4
+  nemi_ecs_nereid_water_test nemi_ecs_nereid_buoyancy_test \
+  nemi_ecs_nereid_geometry_test nemi_ecs_nereid_query_index_test \
+  nemi_ecs_nereid_legacy_raster_test -j 4
 ctest --test-dir build/ecs-test --output-on-failure -R '^ecs_nereid_.*_test$'
 ```
 Also run legacy `water_*` tests, FPS and RTS ECS tests.
@@ -415,7 +415,7 @@ commits (all on the same branch):
 
 ### Files, API, architecture
 
-- Added `libraries/include/aiverselib/water/NereidAdaptiveWater.h`.
+- Added `libraries/include/nemilib/water/NereidAdaptiveWater.h`.
   Public `AdaptiveWaterSamplingConfig{minWaterBodies=16,minProbes=8}`,
   pure `chooseIndexedWaterSampling(bodies,probes,config)`, and
   `addAdaptiveWaterSamplingSystem(sim,name,config)`. The decision uses only
@@ -423,7 +423,7 @@ commits (all on the same branch):
   It chooses reference scanning for small workloads and stage-4 BVH for
   larger ones, preserving the existing `WaterContactComponent` and
   priority selection. Install only ONE sampling system.
-- Added `libraries/include/aiverselib/water/NereidNativeWater.h`.
+- Added `libraries/include/nemilib/water/NereidNativeWater.h`.
   `NativeWaterPipelineConfig`: optional geometry persistence, optional
   buoyancy persistence+system, optional Transform-to-probe stage,
   adaptive thresholds. `registerNativeWaterPipeline(sim,prefix,config)`
@@ -436,20 +436,20 @@ commits (all on the same branch):
   two unrelated host tags, reference vs forced-indexed configs, same-tick
   samples, native persistence, checksum parity, rollback, COW.
 - Updated `CMakeLists.txt`:
-  `aiverse_ecs_nereid_native_pipeline_test`.
+  `nemi_ecs_nereid_native_pipeline_test`.
 - Updated `tests/run_ecs_experiment_suite.sh`:
   all SIX NEREID tests are now compiled and executed in the ECS
   experimental GitHub Actions suite. Prior CI suite omitted them, so
   previous CI checks were not evidence about NEREID.
 - Updated `libraries/catalog.json`; API remains public through the
-  `AIVERSE::lib_nereid_water` and
-  `AIVERSE::lib_nereid_buoyancy` targets.
+  `NEMI::lib_nereid_water` and
+  `NEMI::lib_nereid_buoyancy` targets.
 
 ### Minimal native consumption
 
 ```cpp
-#include <aiverselib/water/NereidNativeWater.h>
-namespace nw=aiverse::lib::nereid;
+#include <nemilib/water/NereidNativeWater.h>
+namespace nw=nemi::lib::nereid;
 // Inside GameModule::setup -- register once before sealing persistence:
 nw::NativeWaterPipelineConfig options;
 options.enableGeometry=true;    // optional custom shore polygons
@@ -471,11 +471,11 @@ Check latest Actions for the current branch. Do NOT merge until actual CI
 and FPS/RTS legacy regression results are available.
 
 ```sh
-cmake -S . -B build/ecs-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/ecs-test --target aiverse_ecs_nereid_water_test \
- aiverse_ecs_nereid_buoyancy_test aiverse_ecs_nereid_geometry_test \
- aiverse_ecs_nereid_query_index_test aiverse_ecs_nereid_legacy_raster_test \
- aiverse_ecs_nereid_native_pipeline_test -j 4
+cmake -S . -B build/ecs-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/ecs-test --target nemi_ecs_nereid_water_test \
+ nemi_ecs_nereid_buoyancy_test nemi_ecs_nereid_geometry_test \
+ nemi_ecs_nereid_query_index_test nemi_ecs_nereid_legacy_raster_test \
+ nemi_ecs_nereid_native_pipeline_test -j 4
 ctest --test-dir build/ecs-test --output-on-failure -R '^ecs_nereid_.*_test$'
 # Experimental CI-equivalent (runs other ECS tests too):
 bash tests/run_ecs_experiment_suite.sh
@@ -508,9 +508,9 @@ Files: added `tests/ecs_nereid_sampling_bench.cpp`, updated
 
 Standalone diagnostic target:
 ```sh
-cmake -S . -B build/ecs-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/ecs-test --target aiverse_ecs_nereid_sampling_bench -j 4
-./build/ecs-test/aiverse_ecs_nereid_sampling_bench
+cmake -S . -B build/ecs-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/ecs-test --target nemi_ecs_nereid_sampling_bench -j 4
+./build/ecs-test/nemi_ecs_nereid_sampling_bench
 # Or existing ECS tools + this benchmark:
 bash tests/run_ecs_experiment_suite.sh --bench
 ```
@@ -540,7 +540,7 @@ handoff immediately after that stage with SHA/files/tests/limits.
 
 **Implementation commit:** `5957287763ca3879d58bb0507755aa5dbe7e26ff`,
 branch `feature/nereid-water-core`. Files added:
-`libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h` and
+`libraries/include/nemilib/water/NereidWaterSurfaceMesh.h` and
 `tests/ecs_nereid_surface_mesh_test.cpp`; files updated:
 `CMakeLists.txt` and `tests/run_ecs_experiment_suite.sh`.
 
@@ -582,7 +582,7 @@ RUN / UNVERIFIED.** GitHub connector push succeeded; Actions status
 needs separate confirmation.
 
 ```sh
-cmake --build build/ecs-test --target aiverse_ecs_nereid_surface_mesh_test -j 4
+cmake --build build/ecs-test --target nemi_ecs_nereid_surface_mesh_test -j 4
 ctest --test-dir build/ecs-test --output-on-failure -R '^ecs_nereid_surface_mesh_test$'
 ```
 
@@ -660,8 +660,8 @@ also included in the ECS experiment shell runner. Check latest
 GitHub Actions and fix failures before merging.
 
 ```sh
-cmake -S . -B build/ecs-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/ecs-test --target   aiverse_ecs_nereid_surface_mesh_test   aiverse_ecs_nereid_renderer_contract_test -j 4
+cmake -S . -B build/ecs-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/ecs-test --target   nemi_ecs_nereid_surface_mesh_test   nemi_ecs_nereid_renderer_contract_test -j 4
 ctest --test-dir build/ecs-test --output-on-failure   -R '^ecs_nereid_(surface_mesh|renderer_contract)_test$'
 # Also compile/launch the actual graphics editor/client on GL and Metal.
 ```
@@ -736,7 +736,7 @@ physics or legacy waterNetwork changes.
 `sameWaterReflectionPlane` with Debian GCC 14.2.0 using
 `-std=c++20 -Wall -Wextra -Werror` and ran a main that tested
 near/equal, different elevation and NaN cases; exit 0. This isolated
-smoke check does **not** link AIVERSE or compile the repository header
+smoke check does **not** link Nemi or compile the repository header
 in a full checkout.
 
 **NOT RUN / UNVERIFIED:** full CMake build, NEREID CTest, GLSL/MSL shader
@@ -809,7 +809,7 @@ the host should call `release` to hide a retired water body.
 Example native scene ownership:
 ```cpp
 #include "engine/render/NereidSurfaceResident.h"
-aiverse::render::NereidSurfaceResident waterVisual;
+nemi::render::NereidSurfaceResident waterVisual;
 // During scene update, using a host-owned geometry revision:
 waterVisual.update(device,body,geometry,geometryRevision,options,style);
 // Between Renderer3D::beginScene and Renderer3D::render:
@@ -834,14 +834,14 @@ test cases are **authored only**.
 **NOT RUN / UNVERIFIED:** complete native C++ compilation, CTest,
 GLSL and MSL compilation, GL/Metal runtime, device-loss recovery
 and timing/memory benchmarks. The current environment has no local
-AIVERSE checkout. This does **not** establish passing tests.
+Nemi checkout. This does **not** establish passing tests.
 
-Run in an AIVERSE checkout:
+Run in a Nemi checkout:
 ```sh
-cmake -S . -B build/ecs-test -DAIVERSE_BUILD_TESTS=ON
+cmake -S . -B build/ecs-test -DNEMI_BUILD_TESTS=ON
 cmake --build build/ecs-test --target \
-  aiverse_ecs_nereid_renderer_contract_test \
-  aiverse_ecs_nereid_surface_mesh_test -j 4
+  nemi_ecs_nereid_renderer_contract_test \
+  nemi_ecs_nereid_surface_mesh_test -j 4
 ctest --test-dir build/ecs-test --output-on-failure -R '^ecs_nereid_.*_test$'
 ```
 Also run the legacy `water_*` test suites, both graphics backends,
@@ -886,8 +886,8 @@ the target; `main` was not changed.
 A native project can create a read-only water snapshot and opt in:
 ```cpp
 #include "engine/world/WorldScene.h"
-std::vector<aiverse::world::NereidSceneSurface> snapshot;
-aiverse::world::NereidSceneSurface water;
+std::vector<nemi::world::NereidSceneSurface> snapshot;
+nemi::world::NereidSceneSurface water;
 water.body = authoritativeBody;  // copy from current ECS read phase
 water.useGeometry = false;       // set true + copy .geometry if needed
 snapshot.push_back(water);
@@ -921,7 +921,7 @@ Water surfaces share the standard RHI and Renderer3D, no new backend.
 **Actually performed:** GitHub connector tree merge, code and test
 commits, source contract review. **Native C++ compilation, CTest,
 actual OpenGL/Metal scenes, FPS/RTS and old water non-regression:
-NOT RUN / UNVERIFIED** (no local AIVERSE checkout; GitHub DNS unavailable
+NOT RUN / UNVERIFIED** (no local Nemi checkout; GitHub DNS unavailable
 to shell). Authored contract checks are not evidence of passing tests.
 
 ```sh
@@ -1098,7 +1098,7 @@ authoritative bodies. Snapshot publication must happen at a
 host-controlled read barrier after structural ECS changes:
 ```cpp
 #include "engine/world/NereidEcsPresentation.h"
-auto waterSnapshot=aiverse::world::snapshotNereidEcsWater(sim.world());
+auto waterSnapshot=nemi::world::snapshotNereidEcsWater(sim.world());
 scene.setNereidSurfaces(std::move(waterSnapshot));
 // scene.update(device,observers) on the device thread;
 // scene.draw(renderer,origin,cellSize); scene.shutdown(device).
@@ -1404,7 +1404,7 @@ postprocess ownership and do not alter legacy RTS waterNetwork.
 **Stage baseline**: Stage 14 handoff `06e5c763e379a942418ed2d8d231069681767dcd`.
 **Implementation commits:**
 - `69e7ad014fa03ce0ddf132640afe64658464a376`:
-  `libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h` now
+  `libraries/include/nemilib/water/NereidWaterSurfaceMesh.h` now
   supports double `WaterSurfaceMeshOptions::originX/originZ`; subtracts
   the origin BEFORE float conversion for all box/disc/polygon/river/ocean
   vertex positions, UV and shoreline foam calculations. Default zero
@@ -1449,7 +1449,7 @@ cross-body UVs become a requirement.
 ### Verification, limitations, next task
 
 **Actual verification**: source reviewed and code/tests written to
-GitHub through the connector. **NOT RUN / UNVERIFIED**: AIVERSE native
+GitHub through the connector. **NOT RUN / UNVERIFIED**: Nemi native
 C++ compilation, CTest, full runner, GLSL/Metal rendering, framebuffer
 screenshots, actual large-world precision on GPU, performance profiling.
 No PASS has been claimed. Testing agent should run:
@@ -1474,7 +1474,7 @@ legacy RTS water and PHYSIS/Terra ownership boundaries.
 
 **Implementation commits:**
 - `23f198137ef643efb7a679e1b7512a071ba1c4d3` —
-  `libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h`:
+  `libraries/include/nemilib/water/NereidWaterSurfaceMesh.h`:
   optional `preciseCamera` and `cameraX64/cameraZ64` double fields,
   used for infinite ocean patch positions.
 - `d92496014041d344edaeddf2c81206e798cbeabd` —
@@ -1501,7 +1501,7 @@ the render origin does not change authoritative ECS water coordinates.
 **Verification:** GitHub connector writes completed; C++ build, CTest,
 GPU screenshots, GLSL/MSL compilation, FPS/RTS regressions and timing
 **NOT RUN / UNVERIFIED**. Execute `./run-tests.sh --filter
-'^ecs_nereid_'` and the full runner in an AIVERSE checkout.
+'^ecs_nereid_'` and the full runner in a Nemi checkout.
 Precision at high world Y remains limited by the current Renderer3D
 origin contract, and UV phase is surface-relative.
 
@@ -1519,7 +1519,7 @@ single-reflection-plane fallback before merging PR #23.
 ### Implementation commits and changed files
 
 - `f5fb1ff37e41e8a6ae961c6f82c7c4ca9420a0f3` —
-  `libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h`:
+  `libraries/include/nemilib/water/NereidWaterSurfaceMesh.h`:
   `WaterSurfaceMeshOptions::originY` and subtraction of origin before
   converting water surface height to `float`.
 - `6e6e29a5259a3a1d759e7a1754b8fbfaba3de5f6` —
@@ -1630,7 +1630,7 @@ modify PHYSIS and TerraWeave implementations.
 **Other feature branches:** NOT merged or modified.
 **Implementation commits:**
 - `31e07517914855ff1774c5846c234b4552813cd3`:
-  `libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h`.
+  `libraries/include/nemilib/water/NereidWaterSurfaceMesh.h`.
   Opt-in style parameters `absorption`, `shoreFoamDepth`, `depthTint`.
 - `26682eb08f30cdb5f26a17ac72d248cf8863f969`:
   `engine/render/NereidWaterRenderer.h`. Validation and tagged water
@@ -1809,7 +1809,7 @@ read-only camera snapshot (Stage 17); Prisma/PostFx owns only its
 ```cpp
 #include "engine/world/NereidPrismaBridge.h"
 // Once per rendered frame BEFORE renderer.render(pass, &prisma):
-aiverse::world::updateNereidPrismaUnderwater(
+nemi::world::updateNereidPrismaUnderwater(
     worldScene, prisma, cameraWorldPosition, frameDeltaSeconds);
 renderer.render(pass, &prisma);
 // Render other scene overlays, then renderer.resolvePostFx() per existing host.
@@ -1893,7 +1893,7 @@ full-screen water renderer.
   scattering contribution. The source sample comes from the already
   resolved scene texture; UV is clamped away from the screen edge.
 - `57c90767ed159de5cc92e5db7941b3a95b29f471`:
-  `libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h`:
+  `libraries/include/nemilib/water/NereidWaterSurfaceMesh.h`:
   opt-in `underwaterDistortion` / `underwaterScattering` style fields.
 - `cd373ea4081af564a78ccc4fe8e6d95a68107b9d`:
   `engine/render/NereidWaterRenderer.h`: validate the new strengths.
@@ -2024,7 +2024,7 @@ actual test results, limitations and next action.
 
 A native host already using:
 ```cpp
-aiverse::world::updateNereidPrismaUnderwater(
+nemi::world::updateNereidPrismaUnderwater(
     worldScene, prisma, cameraWorldPosition, frameDeltaSeconds);
 ```
 needs no new integration API. The existing `PostFx::setQuality` determines
@@ -2264,26 +2264,26 @@ No other branches merged; `main` has not been modified.
 
 ### Implementation commits and source files
 - `17aa20659cf7cdbd4b2c95752bd5e3407abf473e`:
-  NEW `libraries/include/aiverselib/water/NereidInteractions.h`;
+  NEW `libraries/include/nemilib/water/NereidInteractions.h`;
   fixed-point per-actor interaction configuration/history/output,
   deterministic shared ECS system and versioned persistence.
 - `515bc35237c83821c164e95da158d1553b35cc01`:
   corrected prepared ECS pool access (`entity.index`) and output
   clearing when the state pool is missing.
 - `3f4fbbdaa3924a822f3a979fe8af1caa978b28d7`:
-  NEW `libraries/include/aiverselib/water/NereidInteractionPresentation.h`;
+  NEW `libraries/include/nemilib/water/NereidInteractionPresentation.h`;
   read-only, generation-safe, tick-filtered and bounded event snapshots,
   deterministically sorted by actor Entity packed ID.
 - `fd652a9fc2815ed8759049499cbb54432fb90658`:
-  `libraries/include/aiverselib/water/NereidNativeWater.h`:
+  `libraries/include/nemilib/water/NereidNativeWater.h`:
   `NativeWaterPipelineConfig::enableInteractions` opt-in.
 - `d9b2fd7252914d51b95151844fdde3a9277d3cd0`:
   `libraries/catalog.json`: package
-  `AIVERSE::lib_nereid_interactions` for native game projects.
+  `NEMI::lib_nereid_interactions` for native game projects.
 - `e9d6b6dcdb71201684ae07da83009799efada3a9`:
   interaction wake depth restriction and validated bounds.
 - `1f0bbcb40b4a6232daad779ff2e2ac804804e9f8`:
-  `skills/gameplay/aiverse-nereid-water/SKILL.md`: API and usage
+  `skills/gameplay/nemi-nereid-water/SKILL.md`: API and usage
   contract for future AI agents.
 
 ### Architecture, API and authoritative ownership
@@ -2308,20 +2308,20 @@ New actor ECS components:
 
 Native use:
 ```cpp
-#include <aiverselib/water/NereidNativeWater.h>
-#include <aiverselib/water/NereidInteractionPresentation.h>
-aiverse::lib::nereid::NativeWaterPipelineConfig cfg;
+#include <nemilib/water/NereidNativeWater.h>
+#include <nemilib/water/NereidInteractionPresentation.h>
+nemi::lib::nereid::NativeWaterPipelineConfig cfg;
 cfg.enableGeometry=true;
 cfg.enableBuoyancy=true;       // optional, independent
 cfg.enableInteractions=true;   // NEW
-aiverse::lib::nereid::registerNativeWaterPipeline(sim,"water",cfg);
+nemi::lib::nereid::registerNativeWaterPipeline(sim,"water",cfg);
 
 // Each participating actor must have:
 // WaterProbeComponent, WaterContactComponent,
 // WaterInteractionComponent, WaterInteractionStateComponent,
 // WaterInteractionOutputComponent.
 // On a post-step presentation read barrier:
-auto events=aiverse::lib::nereid::snapshotWaterInteractionEvents(
+auto events=nemi::lib::nereid::snapshotWaterInteractionEvents(
     sim.world(),sim.tick());
 for(const auto& e:events) {
     // Host dispatches to SpectraFX/SFX/ripple presentation.
@@ -2379,7 +2379,7 @@ work is complete. No merge of other branches or changes to `main`.
 ### Actual commits and changed files
 
 - `7f24f9a3f1d5b342e14d672826d8387fd1cba288` —
-  `libraries/include/aiverselib/water/NereidInteractions.h`: cleans
+  `libraries/include/nemilib/water/NereidInteractions.h`: cleans
   a redundant, misindented wake anchor assignment during initial
   contact history initialization.
 - `75b91882bef25fb635fda8b3b0024430de28a1cd` —
@@ -2395,7 +2395,7 @@ work is complete. No merge of other branches or changes to `main`.
   triangles after NEREID scene water; clear the presentation field on
   world-scene shutdown.
 - `75a533ecae7a7ab3f03db3194153e9789d60538e` —
-  `skills/gameplay/aiverse-nereid-water/SKILL.md`: native usage and
+  `skills/gameplay/nemi-nereid-water/SKILL.md`: native usage and
   ownership rules for the next agent.
 
 ### Architecture / API
@@ -2407,7 +2407,7 @@ the gameplay integrator, contact sampling, deterministic water body,
 PHYSIS, Box3D, SpectraFX implementation or Prisma were required.
 
 ```cpp
-#include <aiverselib/water/NereidInteractionPresentation.h>
+#include <nemilib/water/NereidInteractionPresentation.h>
 // After the NEREID water interaction system has completed its tick:
 auto events=lib::nereid::snapshotWaterInteractionEvents(sim.world(),sim.tick());
 worldScene.ingestNereidInteractions(events,sim.tick(),
@@ -2608,7 +2608,7 @@ No merge of unrelated branches and no change to main.
 - `1f12a4a5ff55e2f2a40362d545336823359c2530` —
   clarify source comment for 16-slot selection.
 - `35afeaf260b9e25ee2dd907f176284303c04fba6` —
-  `skills/gameplay/aiverse-nereid-water/SKILL.md`: new native
+  `skills/gameplay/nemi-nereid-water/SKILL.md`: new native
   integration guidance for agents.
 
 ### API / ownership
@@ -2688,7 +2688,7 @@ No other feature branch was merged or main changed.
 
 ### Implementation commits / changed files
 - `884fe1e8d13a8c9b84f2b3bec4c1251606cf16a3` —
-  `libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h`:
+  `libraries/include/nemilib/water/NereidWaterSurfaceMesh.h`:
   `WaterSurfaceMeshOptions::rippleTileGrid` (1..8, default 1),
   `WaterTileRange`, CPU tessellation of a Box or Infinite water
   footprint into N×N disjoint indexed tiles. Tile vertices/indices
@@ -2788,7 +2788,7 @@ No unrelated branch was merged and main was not modified.
 
 - `ad154dd94a4500260fc8f449cbf7b4a00e9e3432`,
   `0860a97570741008baf8c1d677a8f07fb175b1e5` —
-  NEW `libraries/include/aiverselib/water/NereidCascades.h`.
+  NEW `libraries/include/nemilib/water/NereidCascades.h`.
   Genre-neutral, fixed-point persistent `WaterCascadeComponent`,
   `WaterCascadePoint`, `validWaterCascade`,
   `registerNereidCascadePersistence`; pure CPU
@@ -2826,13 +2826,13 @@ No unrelated branch was merged and main was not modified.
   NEW `engine/world/NereidCascadeEcsPresentation.h`,
   read-only generation-safe ECS cascade snapshot adapter.
 - `8887ef94d3f6cb3b70971382e4e2cc1afb582337` —
-  `libraries/include/aiverselib/water/NereidNativeWater.h`
+  `libraries/include/nemilib/water/NereidNativeWater.h`
   adds optional `enableCascades` persistent ECS registration.
 - `6dcd8331b5919d5d031d83661872bedc9acd8cfd` —
   `libraries/catalog.json`, native-linkable header-only
-  `AIVERSE::lib_nereid_cascades` package.
+  `NEMI::lib_nereid_cascades` package.
 - `dd22ea03ceee96c39686bd4bd128b4afb97e2a57` —
-  updated `skills/gameplay/aiverse-nereid-water/SKILL.md`.
+  updated `skills/gameplay/nemi-nereid-water/SKILL.md`.
 
 ### Usage and architecture
 
@@ -2866,7 +2866,7 @@ Static authoring:
 ```
 Native ECS projects:
 ```cpp
-#include <aiverselib/water/NereidNativeWater.h>
+#include <nemilib/water/NereidNativeWater.h>
 #include "engine/world/NereidCascadeEcsPresentation.h"
 lib::nereid::NativeWaterPipelineConfig config{};
 config.enableCascades=true;
@@ -2951,7 +2951,7 @@ write/run tests or change main. No branch merges in this stage.
   /moves active emitters and stops disappeared ones; `reset()`
   kills the adapter's own live handles on rollback/scene replacement.
 - `093aa715de890f0601e67ea0631b6c3b0dd13037` —
-  `skills/gameplay/aiverse-nereid-water/SKILL.md` appended native
+  `skills/gameplay/nemi-nereid-water/SKILL.md` appended native
   integration/ownership guidance.
 
 ### Architecture and native API
@@ -3035,7 +3035,7 @@ No merges from other feature branches or main in this stage.
 ### Implementation commits / modified files
 
 - `ea806393704e8c22dbca9cc61f18fae9924cba33` —
-  NEW `libraries/include/aiverselib/water/NereidCurrentField.h`:
+  NEW `libraries/include/nemilib/water/NereidCurrentField.h`:
   persisted `WaterCurrentNode {downstream,lateral,shear}`,
   `WaterCurrentFieldComponent {nodes,bankFade,enabled}`,
   `waterCurrentAt(body,geometry,field,position)`. Fixed-point
@@ -3043,16 +3043,16 @@ No merges from other feature branches or main in this stage.
   velocity and deterministic tie handling; invalid field falls back to
   base `WaterBodyComponent.flow`.
 - `f9d13b59a9e1add49e9fe635ed9d66ad17115726` —
-  `libraries/include/aiverselib/water/NereidWaterSystems.h`:
+  `libraries/include/nemilib/water/NereidWaterSystems.h`:
   optional current parameter on shared candidate selection;
   reference water sampling now evaluates local current, and new
   `registerNereidCurrentPersistence` schema registration.
 - `cf142f7af3f8808a9bf069220a06318a3b41005b` —
-  `libraries/include/aiverselib/water/NereidQueryIndex.h`:
+  `libraries/include/nemilib/water/NereidQueryIndex.h`:
   indexed water sampling uses the same current field and returns the
   same `WaterSample.flow` semantics as the reference sampler.
 - `7b7dc01f0893d9e66611cb1ee2d583897de0ad7e` —
-  `libraries/include/aiverselib/water/NereidNativeWater.h`:
+  `libraries/include/nemilib/water/NereidNativeWater.h`:
   opt-in `NativeWaterPipelineConfig::enableCurrentField`.
 - `0909de423bdce60ccc2caa2f066b8d996b0ad998` —
   `engine/world/NereidWaterScene.h`:
@@ -3074,9 +3074,9 @@ No merges from other feature branches or main in this stage.
   point, bounded node speeds, and bankFade.
 - `cd0e8e6af0efa2e4b576f1236cccccf5379cd4d3` —
   `libraries/catalog.json`: native reusable package
-  `AIVERSE::lib_nereid_currents`.
+  `NEMI::lib_nereid_currents`.
 - `47733fc78fb552cbd7afc2e18147435f3ede5a4e` —
-  `skills/gameplay/aiverse-nereid-water/SKILL.md`: native use,
+  `skills/gameplay/nemi-nereid-water/SKILL.md`: native use,
   ownership and feature guidance.
 
 ### Contracts and examples
@@ -3146,19 +3146,19 @@ No other branches merged; preserve existing ECS/Prisma/PHYSIS ownership.
 ### Commits, architecture and source files
 
 - `a94f7bbeef20db8e09cf98050aa24ebd42890d71` —
-  NEW `libraries/include/aiverselib/water/NereidWakeDirection.h`.
+  NEW `libraries/include/nemilib/water/NereidWakeDirection.h`.
   A separate optional fixed-point `WaterWakeDirectionComponent`
   holds normalized actor X/Z motion, travelled metres and source tick.
   `waterWakeDirection(previous,now,tick)` is pure and deterministic.
 - `7d6972f9185ff8844e86aae94339710c7832a14b` —
-  `libraries/include/aiverselib/water/NereidInteractions.h`:
+  `libraries/include/nemilib/water/NereidInteractions.h`:
   `SurfaceWake` computes motion metadata from the old probe history
   before updating it; `registerNereidInteractionPersistence`
   registers new `nereid.wake_direction` schema v1 without changing
   the established `nereid.interaction_output` schema v1.
   Only entities carrying the optional direction pool get metadata.
 - `3f7e46db962aa4b388b6c431d1d6249aaa7127d5` —
-  `libraries/include/aiverselib/water/NereidInteractionPresentation.h`:
+  `libraries/include/nemilib/water/NereidInteractionPresentation.h`:
   appends `movementDirection` and `travelled` to read-only
   `WaterPresentationEvent`, only for a matching sampled tick.
 - `5653012eb4c5f80c552ad1c14bc2da51fc3875cd` —
@@ -3191,7 +3191,7 @@ No other branches merged; preserve existing ECS/Prisma/PHYSIS ownership.
   anisotropic gradient/foam into existing water normals and lighting.
   Old impacts remain round when shape marker is zero.
 - `94f707254793d3ca72112e71d3bc4139d4af7e6f` —
-  `skills/gameplay/aiverse-nereid-water/SKILL.md`: native
+  `skills/gameplay/nemi-nereid-water/SKILL.md`: native
   implementation, persisted schema, shader packet and ownership rules.
 
 ### Usage
@@ -3252,7 +3252,7 @@ No unrelated branches or main merged.
   only the foot handles; changing a step graph/threshold resets
   only the step handles. A step may emit even with no foot graph.
 - `e7fa419d1618f538ca48578a636b4315f2acaaf4` —
-  `skills/gameplay/aiverse-nereid-water/SKILL.md`:
+  `skills/gameplay/nemi-nereid-water/SKILL.md`:
   agent-facing usage, graph authoring and lifecycle instructions.
 
 ### Ownership and API
@@ -3348,7 +3348,7 @@ run this stage; no unrelated feature branches or main merged.
   `applyNereidPhysisWindSample(WorldScene&, Vec3, Fixed, Fixed)`
   and `clearNereidPhysisWind`.
 - `7f06f45f846f5eb2fa1e4cb839f64a3cdd89db3f` —
-  `skills/gameplay/aiverse-nereid-water/SKILL.md`: AI handoff and
+  `skills/gameplay/nemi-nereid-water/SKILL.md`: AI handoff and
   native project integration documentation.
 
 ### Usage / ownership boundary
@@ -3483,20 +3483,20 @@ authoring/compilation/CTest/GPU validation in this stage.
 
 **Commits / changed files:**
 - `a385d8bf34b3dc7639b10cf54bc0606ee13846f7`: new
-  `libraries/include/aiverselib/water/NereidVortices.h`,
+  `libraries/include/nemilib/water/NereidVortices.h`,
   persistent `WaterVortex {center,radius,circulation,radial}`,
   `WaterVortexFieldComponent`, `validWaterVortexField`,
   pure deterministic `waterVortexVelocity` and
   `waterCurrentWithVortices` (up to 16 eddies per water body).
 - `32cd340c88389000202757a6fe69958edfe19e4f`:
-  `libraries/include/aiverselib/water/NereidWaterSystems.h`;
+  `libraries/include/nemilib/water/NereidWaterSystems.h`;
   optional vortex on `considerWaterCandidate`, ref sampler,
   `registerNereidVortexPersistence` schema `nereid.vortex_field` v1.
 - `4f9cdc154773f27b63db7b51549ef48c8fc9e9b4`:
-  `libraries/include/aiverselib/water/NereidQueryIndex.h`;
+  `libraries/include/nemilib/water/NereidQueryIndex.h`;
   indexed broadphase uses same local vortex current.
 - `66ef99dff46fa11d02de755971f9e029e7c18721`:
-  `libraries/include/aiverselib/water/NereidNativeWater.h`;
+  `libraries/include/nemilib/water/NereidNativeWater.h`;
   `NativeWaterPipelineConfig::enableVortices` opt-in.
 - `e833e7e15c397fa91f72e93b34dee4cae7b3b795`:
   `engine/world/NereidWaterScene.h`; read-only vortex snapshot
@@ -3509,7 +3509,7 @@ authoring/compilation/CTest/GPU validation in this stage.
   `vortices` JSON array, bounded source values and lengths.
 - `87cf38dc29d29474209f175894403cc6eabe1e0d`:
   `libraries/catalog.json` registers reusable
-  `AIVERSE::lib_nereid_vortices` native package.
+  `NEMI::lib_nereid_vortices` native package.
 
 **Usage:**
 ```json
@@ -3562,7 +3562,7 @@ deferred. No unrelated branches merged or main modified.
 ### Commits and changed files
 
 - `472488bf8b204b793747316d04f01daf3e78df42` —
-  `libraries/include/aiverselib/water/NereidCascades.h`: new
+  `libraries/include/nemilib/water/NereidCascades.h`: new
   `WaterCascadeConnectionsComponent` with optional
   `inlet/outlet` generation-safe ECS Entities, `transitionLength`
   Fixed (metres) and `enabled`; independent v1 persistence ID
@@ -3599,7 +3599,7 @@ deferred. No unrelated branches merged or main modified.
   gradients on entry/exit joined segments mask water/cascade
   shading seams without altering the authoritative cascade points.
 - `86c38ac456fc0385e8dfe135118a6500b485be40` —
-  `skills/gameplay/aiverse-nereid-water/SKILL.md`: AI agent/native
+  `skills/gameplay/nemi-nereid-water/SKILL.md`: AI agent/native
   authoring documentation for Stages 33–35.
 
 ### Architecture, usage and ownership
@@ -3690,7 +3690,7 @@ work, refresh and recompare before concluding synchronization.
   `surfaceForId(stableId)` returns a synchronous, read-only
   scene-source pointer; never retain it across `setSurfaces`.
 - `cd0d322c321fb31a06bb9deb2daf45f4cb2a1285` —
-  `libraries/include/aiverselib/water/NereidCascades.h`:
+  `libraries/include/nemilib/water/NereidCascades.h`:
   new optional `WaterCascadeJoinPolicyComponent` with
   `widthBlend` and `requireFootprint`; new separately named
   persistence schema `nereid.cascade_join_policy`, version 1.
@@ -3771,14 +3771,14 @@ or tests this stage.
 
 **Commits / files:**
 - `d26df5fb847b4cc135c3e2e296190d0d918a9da1` —
-  `libraries/include/aiverselib/water/NereidCascades.h`:
+  `libraries/include/nemilib/water/NereidCascades.h`:
   remove unnecessary dependency on WaterSystems, explicitly include
   Simulation; add independent persisted v1
   `WaterCascadeFlowPolicyComponent{radius,blend,speedLimit,enabled}`.
   Registration is opt-in via existing
   `registerNereidCascadePersistence`; no existing archives changed.
 - `ab93122ee69093a4fc6aea7bf8e8d71b0f291f7a` —
-  NEW `libraries/include/aiverselib/water/NereidCascadeFlow.h`:
+  NEW `libraries/include/nemilib/water/NereidCascadeFlow.h`:
   bounded deterministic reference ECS policy near a linked
   inlet/outlet. It steers WaterSample.flow toward the cascade mouth,
   and downstream combines authored cascade speed with the upstream
@@ -3787,7 +3787,7 @@ or tests this stage.
   cascade IDs (up to 64); no ECS body flow mutations.
 - `50ae5f41d79f052eb3e5a3837c346da3affdcc8e`,
   `0ad6fa24c7a195a6f385901c4ae610b82f77aaa8` —
-  `libraries/include/aiverselib/water/NereidWaterSystems.h` and
+  `libraries/include/nemilib/water/NereidWaterSystems.h` and
   `NereidQueryIndex.h` now apply exactly the same post-sampling
   `applyWaterCascadeFlow(world,position,sample)` for submerged
   contacts (normal and indexed broadphase).
@@ -3870,7 +3870,7 @@ in the branch ancestry (0 behind), no redundant merge required.
 
 **Implementation commits / files:**
 - `fd85c36b8147687c073aa83f00e9b869dec916b0` —
-  `libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h`;
+  `libraries/include/nemilib/water/NereidWaterSurfaceMesh.h`;
   three material parameters, all opt-in:
   `rapidFoamStrength=0`, `rapidFlowThreshold=3` m/s and
   `rapidNoiseScale=1`.
@@ -3913,7 +3913,7 @@ in the branch ancestry (0 behind), no redundant merge required.
   `engine/world/WorldScene.cpp`: supplies the existing NEREID
   cascade transfer function to the water scene presentation draw.
 - `8f899ae8062a1b6659d3fffb6f039908137c2bda` —
-  `skills/gameplay/aiverse-nereid-water/SKILL.md`:
+  `skills/gameplay/nemi-nereid-water/SKILL.md`:
   agent guidance for Stages 36–38.
 
 **API example:**
@@ -4022,12 +4022,12 @@ Added `sameNereidWaterVertexStyle`, `sameNereidSurfaceUploadKey` and `NereidSurf
 ## Stage 45 — authored NEREID confluence regression contract
 
 **Branch:** `feature/nereid-water-core`, Draft PR #23; test code, CMake and docs atomic commit. Full handoff: [Stage 45](stage-45-confluence-contract-tests.md).
-Added CPU-only `tests/ecs_nereid_confluence_contract_test.cpp` to assert JSON validation, valid/disabled confluence, deterministic ECS reference vs indexed vs scene flow, and Stage 43 mesh-upload key semantics. Registered `aiverse_ecs_nereid_confluence_contract_test` in CMake/CTest and `tests/run_ecs_experiment_suite.sh`. **Actually performed:** reviewed code, authored test and remote commit. **NOT run:** C++ compilation, CTest, GitHub Actions passing job, GLSL/MSL shaders, GPU, save/replay, FPS/RTS/PHYSIS regressions. **Next:** execute test and fix all actual errors; then full validation. PR remains Draft.
+Added CPU-only `tests/ecs_nereid_confluence_contract_test.cpp` to assert JSON validation, valid/disabled confluence, deterministic ECS reference vs indexed vs scene flow, and Stage 43 mesh-upload key semantics. Registered `nemi_ecs_nereid_confluence_contract_test` in CMake/CTest and `tests/run_ecs_experiment_suite.sh`. **Actually performed:** reviewed code, authored test and remote commit. **NOT run:** C++ compilation, CTest, GitHub Actions passing job, GLSL/MSL shaders, GPU, save/replay, FPS/RTS/PHYSIS regressions. **Next:** execute test and fix all actual errors; then full validation. PR remains Draft.
 
 
 ### Stage 45.1 — source-level link dependency repair
 
-Inspected exact definitions: `worldInteger` and `worldVector` are implemented (not inline) in `engine/world/WorldAssets.cpp`. Both renderer contract and confluence contract include NEREID manifest parsing and therefore need those symbols. The existing CMake targets linked only `aiverse_engine` plus the NEREID header-only package, missing `aiverse_world` (which owns `WorldAssets.cpp`). Updated BOTH CMake test link libraries to include `aiverse_world`. The standalone `tests/run_ecs_experiment_suite.sh` now compiles `engine/world/WorldAssets.cpp` and `engine/pack/Sha256.cpp` for both tests; the latter resolves references from `WorldAssets::verifiedReader` even though the fixture itself does not call it.
+Inspected exact definitions: `worldInteger` and `worldVector` are implemented (not inline) in `engine/world/WorldAssets.cpp`. Both renderer contract and confluence contract include NEREID manifest parsing and therefore need those symbols. The existing CMake targets linked only `nemi_engine` plus the NEREID header-only package, missing `nemi_world` (which owns `WorldAssets.cpp`). Updated BOTH CMake test link libraries to include `nemi_world`. The standalone `tests/run_ecs_experiment_suite.sh` now compiles `engine/world/WorldAssets.cpp` and `engine/pack/Sha256.cpp` for both tests; the latter resolves references from `WorldAssets::verifiedReader` even though the fixture itself does not call it.
 
 **Actually performed:** read CMake targets, `engine/actor/CMakeLists.txt` world library ownership and WorldAssets/Sha256 source via GitHub connector; applied guarded source patch/atomic commit. **Not performed:** native compile/link, CTest, shell execution or green CI. Git clone of repo from the local container failed (GitHub hostname DNS resolution unavailable); observed GitHub Actions for old SHAs remained queued/cancelled. Do not claim test PASS. **Next:** run the two CPU contracts on a checkout with network/source, resolve any compiler/logic failures, then full suite.
 
@@ -4045,7 +4045,7 @@ Inspected exact definitions: `worldInteger` and `worldVector` are implemented (n
 
 **Branch:** `feature/nereid-water-core`; PR #23 Draft. Full handoff: [Stage 45.3](stage-45-3-runtime-include-fix.md).
 
-**Actual failure reported:** building `aiverse_runtime` / `engine/world/WorldScene.cpp` fails in `engine/render/NereidWaterRenderer.h` because public `aiverselib/water/NereidWaterSurfaceMesh.h` cannot be found. The header exists in `libraries/include`; `aiverse_runtime` lacked a direct PUBLIC target link to `AIVERSE::lib_nereid_water`, so the compiler did not inherit its INTERFACE include dirs. Added that runtime target dependency in root CMake; no gameplay or water source changes. **Performed:** inspection of GitHub CMake and source + commit. **Not run:** local macOS reconfigure/build, CTest, GPU, shaders or genre regressions. **Next:** reconfigure and rebuild on macOS, fix subsequent compiler errors, retain Draft PR.
+**Actual failure reported:** building `nemi_runtime` / `engine/world/WorldScene.cpp` fails in `engine/render/NereidWaterRenderer.h` because public `nemilib/water/NereidWaterSurfaceMesh.h` cannot be found. The header exists in `libraries/include`; `nemi_runtime` lacked a direct PUBLIC target link to `NEMI::lib_nereid_water`, so the compiler did not inherit its INTERFACE include dirs. Added that runtime target dependency in root CMake; no gameplay or water source changes. **Performed:** inspection of GitHub CMake and source + commit. **Not run:** local macOS reconfigure/build, CTest, GPU, shaders or genre regressions. **Next:** reconfigure and rebuild on macOS, fix subsequent compiler errors, retain Draft PR.
 
 
 ## Stage 45.4 — SpectraFX upstream header compile fix selected for water integration
@@ -4077,13 +4077,13 @@ Inspected exact definitions: `worldInteger` and `worldVector` are implemented (n
 
 ## Stage 45.6 — Clang aggregate initializer warning in NEREID cascade slots
 
-**Date:** 2026-11-19. **Branch:** `feature/nereid-water-core` (PR #23 Draft). **Reported macOS build:** `engine/world/NereidCascadeScene.h:286:55: warning: missing field 'inletLevel' initializer [-Wmissing-field-initializers]` while `aiverse_runtime` is compiling. The rest of the build was still in progress (77% reported); this is a warning rather than a build failure.
+**Date:** 2026-11-19. **Branch:** `feature/nereid-water-core` (PR #23 Draft). **Reported macOS build:** `engine/world/NereidCascadeScene.h:286:55: warning: missing field 'inletLevel' initializer [-Wmissing-field-initializers]` while `nemi_runtime` is compiling. The rest of the build was still in progress (77% reported); this is a warning rather than a build failure.
 
 **Root cause:** `NereidCascadeScene::Slot` contains `source`, GPU mesh, flags, optional `inletLevel/outletLevel`, revisions and local origin. `Slot{std::move(source)}` value-initializes omitted aggregate fields but triggers Clang's missing-field warning, especially for the optional level member.
 
 **Change:** construct `Slot slot{};` so all members are explicitly initialized, then `slot.source=std::move(source);`, followed by `next.emplace(id,std::move(slot))`. Keeps default flags, empty GPU handles/optional levels, 0 revisions/origin, map identity and duplicate error unchanged. No fixed ECS data, water physics, scene geometry or renderer algorithms changed.
 
-**Actually verified:** source inspected through GitHub connector, offending initializer located exactly once, guarded patch and branch commit. **Not run:** macOS recompile, CTest or GPU verification; cannot claim warning fully gone until user reruns. **Next:** let the current build finish and report failures; after fetching this change rebuild `aiverse_runtime` or full target, and run CTest when compilation succeeds. Keep PR Draft.
+**Actually verified:** source inspected through GitHub connector, offending initializer located exactly once, guarded patch and branch commit. **Not run:** macOS recompile, CTest or GPU verification; cannot claim warning fully gone until user reruns. **Next:** let the current build finish and report failures; after fetching this change rebuild `nemi_runtime` or full target, and run CTest when compilation succeeds. Keep PR Draft.
 
 
 ## Stage 45.7 — SpectraFX test regression: unsigned underflow during gameplay event check
@@ -4094,7 +4094,7 @@ Inspected exact definitions: `worldInteger` and `worldVector` are implemented (n
 
 **Fix:** assert the actual `impact_flash` particle ID in a headless `ParticleSystem::snapshot`: the fixture's High-quality three-particle burst, with 0.5-second lifetime, must have exactly three impact particles after one 0.1-second update. Replaying the same tick must not add another impact burst, tested after a second 0.1-second update. Existing reset check still requires no attached or one-shot particles to remain. Added `<algorithm>` for `std::count_if`. No shipping VFX, ECS or water code changed.
 
-**Performed:** GitHub source inspection of CPU emission and presenter, guarded edit, branch commit and handoff. **Not performed:** native C++ build/CTest rerun, GPU check or FPS/RTS/PHYSIS regressions. **Next:** pull, build `aiverse_vfx_ecs_tests`, run `ctest --test-dir build/nereid-test --output-on-failure -R '^vfx_ecs_presentation$'`; if successful, full CTest. Remain Draft.
+**Performed:** GitHub source inspection of CPU emission and presenter, guarded edit, branch commit and handoff. **Not performed:** native C++ build/CTest rerun, GPU check or FPS/RTS/PHYSIS regressions. **Next:** pull, build `nemi_vfx_ecs_tests`, run `ctest --test-dir build/nereid-test --output-on-failure -R '^vfx_ecs_presentation$'`; if successful, full CTest. Remain Draft.
 
 
 ## Stage 46 — fix two failures observed in the native NEREID CTest run
@@ -4112,11 +4112,11 @@ Inspected exact definitions: `worldInteger` and `worldVector` are implemented (n
 
 **Date:** 2026-11-19. **Branch:** `feature/nereid-water-core`, PR #23 Draft, parent `a65ad8ca8127ae7dae8f2d4b66cd04469e5b76bd`. **Actual macOS failures:** `skill_routing` fails with `ValueError: duplicate skill id` from `tools/skills/catalog.py validate`; `skill_catalog` reports `stale skill catalog; run generate`.
 
-**Root cause:** six separately registered native NEREID package IDs (`nereid-water/buoyancy/interactions/cascades/currents/vortices`) all pointed at the same `skills/gameplay/aiverse-nereid-water/SKILL.md`. The generator creates one catalog entry **per package** and derives the entry ID from skill-directory name, producing the ID `aiverse-nereid-water` six times. The committed generated JSON was also stale (only the original `nereid-water` entry, and appended unsorted newer entries).
+**Root cause:** six separately registered native NEREID package IDs (`nereid-water/buoyancy/interactions/cascades/currents/vortices`) all pointed at the same `skills/gameplay/nemi-nereid-water/SKILL.md`. The generator creates one catalog entry **per package** and derives the entry ID from skill-directory name, producing the ID `nemi-nereid-water` six times. The committed generated JSON was also stale (only the original `nereid-water` entry, and appended unsorted newer entries).
 
 **Fix:** give each of the five specialized packages its own stable skill ID, frontmatter and `SKILL.md` while retaining the shared water skill and original library targets. Updated only those five `libraries/catalog.json` mappings. Add concise package-specific instructions, sources and CMake targets; include the full NEREID skill handoff as a common reference. Preserve package dependencies on the core skill. Explicit routing aliases for all six water skills are in `tools/skills/catalog.py`. Rebuilt `skills/catalog.json` from current catalog entries and all native package metadata, sorted by ID, with 219 unique IDs and original unmodified meta/workflow entries. This follows `generate`'s entry fields/ordering and JSON indentation.
 
-**Source-level checks performed:** duplicate scan now finds zero; all 134 library packages have one skill ID and corresponding catalog entry; all dependencies resolve; five new SKILL frontmatter names match their catalog IDs; target names correspond to packages. **NOT RUN:** native `python3 tools/skills/catalog.py generate/check`, `tests/skills/catalog_test.py`, full skill audit or CTest (no runnable AIVERSE checkout); if generator reports differences, regenerate on a real checkout and commit its exact output. **Next:** pull branch, `python3 tools/skills/catalog.py check`, `python3 tests/skills/catalog_test.py`, CTest skill tests; then complete all pending NEREID/VFX regressions. Do not merge Draft PR until verified.
+**Source-level checks performed:** duplicate scan now finds zero; all 134 library packages have one skill ID and corresponding catalog entry; all dependencies resolve; five new SKILL frontmatter names match their catalog IDs; target names correspond to packages. **NOT RUN:** native `python3 tools/skills/catalog.py generate/check`, `tests/skills/catalog_test.py`, full skill audit or CTest (no runnable Nemi checkout); if generator reports differences, regenerate on a real checkout and commit its exact output. **Next:** pull branch, `python3 tools/skills/catalog.py check`, `python3 tests/skills/catalog_test.py`, CTest skill tests; then complete all pending NEREID/VFX regressions. Do not merge Draft PR until verified.
 
 
 ## Stage 48 — large-world ocean LOD fixture corrected (macOS CTest failure)
@@ -4127,7 +4127,7 @@ Inspected exact definitions: `worldInteger` and `worldVector` are implemented (n
 
 **Changes:** explicitly set `seaOptions.lod=WaterSurfaceLod::Far` before the four-vertex assertion. Added a separate regression case for `Medium`: CPU mesh must contain more than four vertices while retaining the expected -1 local X/Z and double-precision snapped key. No water mesh generation, ECS, RHI, shader, gameplay or resident-cache algorithms changed. Changed only `tests/ecs_nereid_renderer_contract_test.cpp`, this handoff and the NEREID documentation pointers.
 
-**Verification actually performed:** inspected GitHub source of the test, `NereidSurfaceResident::prepare`, the shared water mesh LOD defaults, quad generation and `splitMesh`; guarded source edit and commit to connected GitHub. **NOT RUN:** native C++ compile, CTest rerun, Metal/GLSL shaders, GPU capture, performance or FPS/RTS/PHYSIS regressions. **Next:** pull the branch, rebuild `aiverse_ecs_nereid_renderer_contract_test`, execute targeted CTest, then full suite and investigate any subsequent failures. PR remains Draft.
+**Verification actually performed:** inspected GitHub source of the test, `NereidSurfaceResident::prepare`, the shared water mesh LOD defaults, quad generation and `splitMesh`; guarded source edit and commit to connected GitHub. **NOT RUN:** native C++ compile, CTest rerun, Metal/GLSL shaders, GPU capture, performance or FPS/RTS/PHYSIS regressions. **Next:** pull the branch, rebuild `nemi_ecs_nereid_renderer_contract_test`, execute targeted CTest, then full suite and investigate any subsequent failures. PR remains Draft.
 
 
 ## Stage 49 — reproducible NEREID stabilization gate and CI
@@ -4136,37 +4136,37 @@ Inspected exact definitions: `worldInteger` and `worldVector` are implemented (n
 
 **Why:** native macOS CTest found independent renderer, surface, VFX, and skill catalog failures; previous isolated fixes were committed, but not all test executables had been rebuilt for each rerun. The owner's latest targeted `ecs_nereid_renderer_contract_test` result was **PASS (1/1)** following Stage 48. No complete green 118-test CTest has been shown.
 
-**Implemented validation:** added `tools/nereid/validate.sh` (portable Bash) with `--focused` or `--full`. It captures current Git HEAD, runs `tools/skills/catalog.py check`, routing regression and six NEREID-skill audit, configures a separate CMake build, **builds targets before tests** (focused list or *all* targets for full mode), then executes NEREID ECS/geometry/renderer/confluence, native RTS integration, three VFX graph/presentation/assets checks, and three skill CTests. Full mode additionally executes **all CTest tests**. Each stage writes a log and exit status under `<build>/nereid-logs`. A failing command returns a nonzero exit and does not get masked by `tee`. `AIVERSE_NEREID_BUILD_DIR` and `AIVERSE_NEREID_JOBS` customize execution; default build is `build/nereid-validation`. It does **not** regenerate skills, change `main`, or silently skip failed tests.
+**Implemented validation:** added `tools/nereid/validate.sh` (portable Bash) with `--focused` or `--full`. It captures current Git HEAD, runs `tools/skills/catalog.py check`, routing regression and six NEREID-skill audit, configures a separate CMake build, **builds targets before tests** (focused list or *all* targets for full mode), then executes NEREID ECS/geometry/renderer/confluence, native RTS integration, three VFX graph/presentation/assets checks, and three skill CTests. Full mode additionally executes **all CTest tests**. Each stage writes a log and exit status under `<build>/nereid-logs`. A failing command returns a nonzero exit and does not get masked by `tee`. `NEMI_NEREID_BUILD_DIR` and `NEMI_NEREID_JOBS` customize execution; default build is `build/nereid-validation`. It does **not** regenerate skills, change `main`, or silently skip failed tests.
 
 **Automated CI:** new `.github/workflows/nereid-regression.yml` runs the same focused gate on `ubuntu-24.04` and `macos-15` for NEREID branch pushes/related PR changes and offers manual workflow dispatch. The workflow builds CPU contracts without requiring a graphics Device and uploads per-stage logs. These jobs are **not** GPU/Metal shader or visual quality proof.
 
-**Documentation fix:** specialized `aiverse-nereid-currents` and `aiverse-nereid-vortices` skills now specify that optional persistence registration functions are declared in `<aiverselib/water/NereidWaterSystems.h>` and must not be registered twice when `registerNativeWaterPipeline` enables them. There was no water runtime or ECS API change.
+**Documentation fix:** specialized `nemi-nereid-currents` and `nemi-nereid-vortices` skills now specify that optional persistence registration functions are declared in `<nemilib/water/NereidWaterSystems.h>` and must not be registered twice when `registerNativeWaterPipeline` enables them. There was no water runtime or ECS API change.
 
 **Actually verified:** inspected CMake target/test names, API declarations, the existing workflow conventions, CI branch/pull request status and created the implementation commit; checked published GitHub files and handoff. **NOT RUN:** this new Bash script, CMake or native CTest in current agent runtime; not yet observed new CI running or succeeding. Existing workflow runs on old branch SHAs were queued. Do not assert PASS for the gate.
 
-**Immediate next action:** after pulling the branch on Mac, run `AIVERSE_NEREID_BUILD_DIR=build/nereid-test bash tools/nereid/validate.sh --full` for the complete suite (or `--focused` for faster triage). Report the logs from `build/nereid-test/nereid-logs`. Fix any remaining failures, then collect real Metal/GLSL visual and performance evidence before marking PR #23 Ready.
+**Immediate next action:** after pulling the branch on Mac, run `NEMI_NEREID_BUILD_DIR=build/nereid-test bash tools/nereid/validate.sh --full` for the complete suite (or `--focused` for faster triage). Report the logs from `build/nereid-test/nereid-logs`. Fix any remaining failures, then collect real Metal/GLSL visual and performance evidence before marking PR #23 Ready.
 
 
 ## Stage 50 — observed full macOS green run, and Release-test warning repair
 
 **Date:** 2026-11-19. **Branch:** `feature/nereid-water-core`; PR #23 remains Draft. **Tested and passing SHA:** `65346f91c675b7a7bdd8313fcce03c829a336db2`. **Test-correctness implementation SHA:** `8f426376ecb095017cefdd313cca5dd6c2d70186` (requires rerun). See independent handoff `docs/nereid/stage-50-release-assertion-correctness.md`.
 
-**ACTUAL user-provided macOS test evidence (on SHA `65346f91`):** `context.txt` confirms full-mode Release run on Mac Studio. `configure(5).log`: CMake configure/generate succeeded. `build-all.log`: entire build succeeded, ending `[100%] Built target aiverse_editor`. `ctest-focused.log`: **16/16 PASS**, including NEREID ECS, surface, renderer, confluence, SpectraFX and skills. `ctest-full.log`: **118/118 PASS, 0 failed, 268.32 sec**. `skill-catalog.log`: validated **219 skills**. `skill-routing.log`: passed. `skill-audit.log`: **0 errors / 0 warnings**. `summary(5).txt`: every one of seven stages returned exit=0. The logs were supplied by the owner; no need to infer CI success from pending GitHub jobs.
+**ACTUAL user-provided macOS test evidence (on SHA `65346f91`):** `context.txt` confirms full-mode Release run on Mac Studio. `configure(5).log`: CMake configure/generate succeeded. `build-all.log`: entire build succeeded, ending `[100%] Built target nemi_editor`. `ctest-focused.log`: **16/16 PASS**, including NEREID ECS, surface, renderer, confluence, SpectraFX and skills. `ctest-full.log`: **118/118 PASS, 0 failed, 268.32 sec**. `skill-catalog.log`: validated **219 skills**. `skill-routing.log`: passed. `skill-audit.log`: **0 errors / 0 warnings**. `summary(5).txt`: every one of seven stages returned exit=0. The logs were supplied by the owner; no need to infer CI success from pending GitHub jobs.
 
 **Warning/NOTE review:** `build-all.log` contains exactly **18 Clang warnings** (`-Wunused-variable`, `-Wunused-parameter`, `-Wunused-but-set-variable`) and **3 Clang notes** (template/lambda instantiation context, not independent defects) across six **test** translation units: `ecs_scene_hierarchy_simulation_test.cpp`, `ecs_guarded_failure_test.cpp`, `ecs_simulation_bridge_test.cpp`, `ecs_cross_host_mechanics_test.cpp`, `ecs_projectile_composition_test.cpp` and `ecs_cow_rollback_session_test.cpp`. Cause: these tests used standard `assert(...)`, which is compiled away under `NDEBUG`/Release; variables only inspected inside assertions then trigger unused warnings and important test contracts were **not actually checked in Release**. One projectile fixture was constructed inside `assert(collision_.add(...))` and also ceased to execute in Release. These diagnostics should not be hidden by suppressing compiler warnings.
 
-**Correctness repair (SHA `8f426376ecb095017cefdd313cca5dd6c2d70186`):** added `tests/AlwaysCheck.h` with `AIVERSE_TEST_CHECK(expression)` that evaluates exactly once and throws a diagnostic `std::runtime_error` containing source file, line and failed expression, regardless of `NDEBUG`. Converted all **44** standard `assert()` calls in the six above-mentioned test files; eliminated each `<cassert>` include in those files. This now executes formerly-elided collision fixture creation and verifies cross-genre checksum, rollback and ECS invariants in real Release builds. **No engine, ECS, NEREID, VFX or shipping runtime code changed.**
+**Correctness repair (SHA `8f426376ecb095017cefdd313cca5dd6c2d70186`):** added `tests/AlwaysCheck.h` with `NEMI_TEST_CHECK(expression)` that evaluates exactly once and throws a diagnostic `std::runtime_error` containing source file, line and failed expression, regardless of `NDEBUG`. Converted all **44** standard `assert()` calls in the six above-mentioned test files; eliminated each `<cassert>` include in those files. This now executes formerly-elided collision fixture creation and verifies cross-genre checksum, rollback and ECS invariants in real Release builds. **No engine, ECS, NEREID, VFX or shipping runtime code changed.**
 
-**Actually run after code change:** an isolated smoke program reproducing the `AIVERSE_TEST_CHECK` helper was built and executed with GCC 14.2 `-std=c++20 -Wall -Wextra -Werror -pedantic` in both **`-DNDEBUG -O2` and `-O0`** modes: **both PASS**. This verifies the helper's basic Release/Debug semantics, **not** the six edited AIVERSE test files. Source review verified 44 conversions and their executable expressions. **NOT RUN after SHA `8f426376ecb095017cefdd313cca5dd6c2d70186`:** AIVERSE's macOS/CMake compilation, CTest, GPU shaders, real Metal quality/performance or platform matrix. The 118/118 run applies to the **previous** SHA, not this follow-up commit.
+**Actually run after code change:** an isolated smoke program reproducing the `NEMI_TEST_CHECK` helper was built and executed with GCC 14.2 `-std=c++20 -Wall -Wextra -Werror -pedantic` in both **`-DNDEBUG -O2` and `-O0`** modes: **both PASS**. This verifies the helper's basic Release/Debug semantics, **not** the six edited Nemi test files. Source review verified 44 conversions and their executable expressions. **NOT RUN after SHA `8f426376ecb095017cefdd313cca5dd6c2d70186`:** Nemi's macOS/CMake compilation, CTest, GPU shaders, real Metal quality/performance or platform matrix. The 118/118 run applies to the **previous** SHA, not this follow-up commit.
 
-**Next:** pull the new branch SHA, run `AIVERSE_NEREID_BUILD_DIR=build/nereid-test AIVERSE_NEREID_JOBS=4 bash tools/nereid/validate.sh --full` again to prove that all formerly-disabled checks pass. Revisit any failures as genuine Release test regressions instead of weakening/removing checks. Once CPU suite is green on the new head, gather real Metal/GLSL/GPU evidence before PR Ready.
+**Next:** pull the new branch SHA, run `NEMI_NEREID_BUILD_DIR=build/nereid-test NEMI_NEREID_JOBS=4 bash tools/nereid/validate.sh --full` again to prove that all formerly-disabled checks pass. Revisit any failures as genuine Release test regressions instead of weakening/removing checks. Once CPU suite is green on the new head, gather real Metal/GLSL/GPU evidence before PR Ready.
 
 
 ## Stage 51 — owner-confirmed 119-test green CTest and main integration preparation
 
 **Date:** 2026-11-19. **Branch:** `feature/nereid-water-core`; **checked branch HEAD before this handoff:** `dcc3850f19d1e46a69280f6e317fcc60665dc0db`; **intended integration target:** `main` (owner expressly requested). **Last complete source-qualified run:** on `65346f91c675b7a7bdd8313fcce03c829a336db2`, owner provided build logs, 16/16 focused and 118/118 full CTest green. Stage 50 subsequently replaced 44 disabled Release `assert()` checks with always-on expressions at `8f426376ecb095017cefdd313cca5dd6c2d70186`.
 
-**New owner-reported result:** full macOS `ctest-full` finished **119/119 PASS, 0 failed, 256.08 seconds**, including `vfx_graph_ops` PASS 2.44 s, `aiverse_tests` PASS 93.39 s, `skill_library_isolation` PASS 256.07 s. Validator output: `ctest-full exit=0` and `PASS: all requested NEREID validation stages`. This follow-up output was a terminal excerpt without accompanying `context.txt` or full build log, so **the exact source SHA under test and the absence of Clang warnings after Stage 50 are not independently established**. Do not attribute the 119th test's files to the remote branch without inspecting them.
+**New owner-reported result:** full macOS `ctest-full` finished **119/119 PASS, 0 failed, 256.08 seconds**, including `vfx_graph_ops` PASS 2.44 s, `nemi_tests` PASS 93.39 s, `skill_library_isolation` PASS 256.07 s. Validator output: `ctest-full exit=0` and `PASS: all requested NEREID validation stages`. This follow-up output was a terminal excerpt without accompanying `context.txt` or full build log, so **the exact source SHA under test and the absence of Clang warnings after Stage 50 are not independently established**. Do not attribute the 119th test's files to the remote branch without inspecting them.
 
 **Integration source inspection:** `main` at `9ee6ff6fbf390bd45363bc92c838f492dfe92eee` was an ancestor of NEREID branch (407 commits ahead, zero behind at inspection). The branch diff is **113 files** and contains not only NEREID but shared ECS test infrastructure and initial SpectraFX graph/presentation sources. Pre-existing PR #23 targeted `feature/universal-entity-inspector-fps`, where it is marked conflicting/draft, so integration into `main` requires retargeting or a distinct main PR, not merging into the old feature base. **Do not silently merge the independent full SpectraFX/PHYSIS/TerraWeave branches.**
 
@@ -4209,7 +4209,7 @@ NereidManifestHost composes existing parser/residency/draw in renderbench and na
 
 Executed: Release arm64 editor, renderbench, landscape/vegetation exporter and new landscape test builds PASS. CTest ^terraweave 15/15 PASS (0.72s), assertion checks enabled. Strict c++20 Wall/Wextra/Werror syntax landscape PASS; skills catalog 228 PASS; diff check PASS. Exported 48 terrain tiles, 12 tree prototypes and 202 grass patches; PBR binding audit PASS (192 terrain material bindings, 24 tree bindings, 202 constant dielectric grass materials). First generic PBR audit incorrectly required textures on constant-PBR grass and raised KeyError; corrected assertion explicitly checks grass dielectric factors. First landscape run aborted due dangling Json reference, fixed above and rerun successfully. Earlier build attempts lacked native manifest link library, then fixed a namespace ambiguity and RockInstance field name before successful build. Do not repeat those failures.
 
-Real Metal renderbench capture /private/tmp/terra-nereid-final.png inspected: native river present, pipelineFailures=0, 61 pipelines. External project $HOME/Projects/AIVERSE-AlpineValley active rules use models/native-world.gltf; map NEREID points offset +24m X/Z to match asset entity. Actual editor Scene screenshot /private/tmp/terra-nereid-editor.png inspected and confirms water/terrain placement. Terrain/forest/mountains are authored by Terra, river by NEREID, sky uses existing PRISMA. The project has 935 trees and 200 rocks; counts are objects, not draw calls. Initial broad foam ribbon reduced with standard NEREID parameters, no shader fork.
+Real Metal renderbench capture /private/tmp/terra-nereid-final.png inspected: native river present, pipelineFailures=0, 61 pipelines. External project $HOME/Projects/Nemi-AlpineValley active rules use models/native-world.gltf; map NEREID points offset +24m X/Z to match asset entity. Actual editor Scene screenshot /private/tmp/terra-nereid-editor.png inspected and confirms water/terrain placement. Terrain/forest/mountains are authored by Terra, river by NEREID, sky uses existing PRISMA. The project has 935 trees and 200 rocks; counts are objects, not draw calls. Initial broad foam ribbon reduced with standard NEREID parameters, no shader fork.
 
 Limits: current mountains are visibly round, crowns still lack requested species/age/winter diversity; this is integration evidence, NOT final art acceptance or SpeedTree parity. Editor lighting differs from renderbench; no Game-view capture, native gameplay buoyancy/contact test, GL/Vulkan/mobile, CI or full suite run. No performance improvement claimed. Main remains unchanged. Next: refine Terra mountain composition, canopy profiles and mixed species, season/age and near/far LOD acceptance; keep native ownership and capture scene-only results before main merge.
 
@@ -4251,7 +4251,7 @@ NEREID entity-owned local surface data compiles read-only to the existing native
 
 External AlpineValley active map replaced packed valley entity with1391 stable IDs:48 TerraTerrain tiles,967 TerraTree,221 TerraRock,154 TerraGrassPatch and1 NereidWater. Shared assets under content/models, generated legacy rules bindings match canonical StaticModel refs. Generated assets~992MiB remain local/reproducible; native/install-entities.py and recipe/notes persist the conversion. Grass patches are individual document entities, NOT individual tuft/blade identities. User wants all environment objects as entities; per-tuft authoring remains a known unfinished part rather than an implied ECS conversion.
 
-Executed: Release arm64 aiverse_editor and aiverse_editor_scene_adapter_tests builds PASS; final targeted CTest editor_scene_adapter PASS0.33s. Coverage includes new blank-map entity mode, authored XYZ/Y/scale/yaw, Undo/Redo, invalid atomic edit, duplicate identity, translated water and component-owned flow Undo. Initial build target AiverseEditor failed (wrong target name); corrected aiverse_editor. Two temporary Python editing scripts had indentation errors before any execution; corrected and reran. No current build failure. Actual final Metal editor via local API rendered1390 Terra model nodes plus native water; LOD chains1342, blocked0, shadowLimited0, camera levels48/834/508 at initial camera (counts are nodes, not draw calls/FPS). Clean scene capture /private/tmp/terra-entity-clean.png inspected: green rectangular standard ground absent. Actual map_new32x32 capture /private/tmp/terra-empty-entity-map.png inspected: empty dark viewport, no floor. Returned test editor to maps/valley.json afterward. Screenshot-only API never captures desktop; full-editor fallback prohibited for scene/game requests.
+Executed: Release arm64 nemi_editor and nemi_editor_scene_adapter_tests builds PASS; final targeted CTest editor_scene_adapter PASS0.33s. Coverage includes new blank-map entity mode, authored XYZ/Y/scale/yaw, Undo/Redo, invalid atomic edit, duplicate identity, translated water and component-owned flow Undo. Initial build target NemiEditor failed (wrong target name); corrected nemi_editor. Two temporary Python editing scripts had indentation errors before any execution; corrected and reran. No current build failure. Actual final Metal editor via local API rendered1390 Terra model nodes plus native water; LOD chains1342, blocked0, shadowLimited0, camera levels48/834/508 at initial camera (counts are nodes, not draw calls/FPS). Clean scene capture /private/tmp/terra-entity-clean.png inspected: green rectangular standard ground absent. Actual map_new32x32 capture /private/tmp/terra-empty-entity-map.png inspected: empty dark viewport, no floor. Returned test editor to maps/valley.json afterward. Screenshot-only API never captures desktop; full-editor fallback prohibited for scene/game requests.
 
 Studio HTML5 counterpart code f1aaffadab5b4212a3688955aa367d4622132248 on feature/studio-html5: stable entity:@ID, real model component transform/asset, Inspector Y/yaw/scale, masked/LOD rigid render support, no automatic plane/grid. Native app/tests built PASS; CTest editor_scene_adapter + studio_terrain_geometry + studio_session3/3 PASS6.19s. Its actual UI visual QA remains NOT VERIFIED; prior CUA session failed and desktop screenshot was auto-review rejected, no bypass. Root unrelated AGENTS/npm changes preserved.
 
@@ -4262,7 +4262,7 @@ CI/full Terra/NEREID regression/Vulkan/mobile/shadow pixel parity/runtime collis
 
 Code 1ba820ca4b34e9871439e6fb3e97797b7dc589d1, feature/aiv87_terrain_pbr. NereidUnderwaterView now resolves graded local surface/bottom before camera volume admission/priority/depth. New small NereidUnderwaterPrisma adapter maps snapshot to existing PrismaUnderwater; old WorldScene bridge delegates. Shared NereidManifestHost updates PRISMA after prepare in native editor Scene/Game, HTML5 Studio and renderbench. Studio always passes its HDR/PRISMA pipeline even with GI/direct lighting disabled; underwater no longer depends on lighting opt-in. No new water solver, authoritative simulation change or postprocess copy. Editor still respects its Scene postprocess toggle. Temporal underwater snapshot is currently one shared Prisma state; multi-camera smoothing isolation remains a limitation. Optical ray clipping uses local horizontal plane approximation of inclined water, not a full graded-plane ray equation.
 
-Executed BUILD_VOLUME: ecs_nereid_renderer_contract_test build PASS and CTest1/1 PASS0.44s, includes graded above/below regression. Full native aiverse_editor build PASS; command then stopped on wrong target aiverse_studio_html5 (actual target aiverse_studio). Corrected renderbench+Studio build RUNNING underwater-host-build.log, not yet a PASS. No GPU underwater scene capture yet. Prepared above/crossing/submerged reference configs on BUILD_VOLUME. User video $HOME/Projects/video.mp4 decoded via AVFoundation18.033s,12frames; ffprobe unavailable, Swift extraction succeeds with deprecation warnings. Reference shows moving waterline and lingering lens drops after exit. User explicitly assigns screen effects to PRISMA and requires lens film to be separate DISABLABLE/CONFIGURABLE effect, independent of underwater absorption. Next stage add opt-in PRISMA lensWater catalog effect (amount/drop size/density/refraction/drain/dry time), per-view wetness, common GLSL/MSL compositor and real frames. Do not describe current host fix as full video parity. Water tiling/current/foam,1K/4m high-detail terrain, multiple sand variants/noise underlay and final tree/grass art remain pending. Main untouched.
+Executed BUILD_VOLUME: ecs_nereid_renderer_contract_test build PASS and CTest1/1 PASS0.44s, includes graded above/below regression. Full native nemi_editor build PASS; command then stopped on wrong target nemi_studio_html5 (actual target nemi_studio). Corrected renderbench+Studio build RUNNING underwater-host-build.log, not yet a PASS. No GPU underwater scene capture yet. Prepared above/crossing/submerged reference configs on BUILD_VOLUME. User video $HOME/Projects/video.mp4 decoded via AVFoundation18.033s,12frames; ffprobe unavailable, Swift extraction succeeds with deprecation warnings. Reference shows moving waterline and lingering lens drops after exit. User explicitly assigns screen effects to PRISMA and requires lens film to be separate DISABLABLE/CONFIGURABLE effect, independent of underwater absorption. Next stage add opt-in PRISMA lensWater catalog effect (amount/drop size/density/refraction/drain/dry time), per-view wetness, common GLSL/MSL compositor and real frames. Do not describe current host fix as full video parity. Water tiling/current/foam,1K/4m high-detail terrain, multiple sand variants/noise underlay and final tree/grass art remain pending. Main untouched.
 
 
 ## 2026-11-21 configurable PRISMA lensWater
@@ -4306,7 +4306,7 @@ No CI/performance/GPU time or mobile parity claim. No main merge/push/final gall
 
 Code f9d094e336afb9f93c02d733b18da98fc06e1de5, feature/aiv87_terrain_pbr. Resolved NEREID absorption/refraction already includes background colour; old85%-capped mix followed by ordinary opacity added unattenuated riverbed again. Now one absorbed-background/Fresnel surface composite, authored opacity scales optical density/refraction/Fresnel internally and final framebuffer alpha is contact coverage when optics resolved. Invalid depth/legacy untagged water retains old alpha fallback. Contact coverage fades only over3.5cm, independent of foam band, and foam strength scales with authored opacity. Existing style range .001.. .98 unchanged; this intentionally changes NEREID appearance, not save format/Fixed current/body or GPU uniform layout. LDR colour-space approximation/TAA/underwater/backfaces still need broader parity; do not call this full spectral/physical water BRDF.
 
-Explicit read-only AIVERSE_NEREID_DIAGNOSTIC env selects depth,coefficients,basecolor,transmission,coverage shader variants in a separate owned process. Default0 compiler guards preserve ordinary GLSL/MSL; invalid value leaves normal rendering. Red depth/4m, negative green/unavailable blue; other modes inspect actual inputs/opacity after display postfx. No scene mutation, frontend UI/bridge or public struct ABI addition. Diagnostic images are NEVER final screenshots.
+Explicit read-only NEMI_NEREID_DIAGNOSTIC env selects depth,coefficients,basecolor,transmission,coverage shader variants in a separate owned process. Default0 compiler guards preserve ordinary GLSL/MSL; invalid value leaves normal rendering. Red depth/4m, negative green/unavailable blue; other modes inspect actual inputs/opacity after display postfx. No scene mutation, frontend UI/bridge or public struct ABI addition. Diagnostic images are NEVER final screenshots.
 
 Investigation actual Metal water-contact-v1: depth-scene-v2 and depth-graph both centreRGB205,0,0, matching1.58m known ground snapshot; coefficient graph211,131,239; basecolor0,50,58; transmission46gray; coverage231gray. All7 inspection reports completeTRUE/error empty/pipelineFailures0. This excluded missing depth/parameters/source albedo and located excessive background mixing rather than moving river height. Final optical-new/minimum/no-water reports3/3 completeTRUE/error empty/pipelineFailures0, source terrain ShaderGraph13samples/4textures actually enabled. Minimum opacity.001 versus no water: final meanRGBdelta0.0631963, P99=1,max=1; ordinary.88 vs absent has a substantial colour difference (previous iteration47.5261mean), no fake screenshots. First test tried opacity0; existing manifest rejected it as expected, corrected to documented minimum. No widening of valid save/style input.
 
@@ -4320,7 +4320,7 @@ Next bounded work returns to native Arbor organic branch anatomy: current conife
 
 Code87ea8c294, feature/aiv87_terrain_pbr. Newengine/world/NereidFlowMap.h snapshots EXISTING gradedWaterBody +waterCurrentWithVortices atlocalgraded surfaceY-.1m. NereidFlowMapSource borrowscanonicalbody/geometry/grade/current/vortexcomponents onlyduringbuild; outputownsfloattexels, noWorld/GPUhandles/RNG/save state. Finiteboundsindependentofcamera/meshLOD, default2mworldlattice, max256axis/16384texels, power-of-two spacing growthunderbudget. Infinitewaterrequiresboundedexplicitpatch; overlappingequal-scale patches sampleidenticalworldcentres. RGworldXZvelocitym/s,Blocalrapidintensity,Avalid. CPUclamp+bilinearsampler, rebasedrecthelper, invalidnonfinite/budget/boundsreject ordisabledsourceempty. Headeruses Fixed::fromRaw roundedcanonicalpositions (no nonexistentfromDouble); floatneverfeedsphysics. No canonicalwatermembershipreplacement.
 
-BUILD_VOLUMEflow-map-configure.log CMakePASS; flow-map-build/final-build/guards-build PASSnewtargetaiverse_nereid_flow_map_tests. Final CTestnereid_flow_map1/1PASS.53s. Testsmanualconstantflow/rapidintensity/clamp/nonfiniteinput, gradeprojectionfollows31degreebend(nearp0X0,p1XnegativewithXZratio.6), manualoverrideunchanged, additiveexistingcurrentnodes/vortexincludingcanonicaltexelcompare, copiedsnapshotunchangedaftersourcemutation, overlappinginfinitepatchsamplingidentical, boundedenlargedgrid, invalidbudget/NaN/disable. NoGPU/editorintegrationclaimed. CMakeonlytesttarget, nopackagedclientdependency/moduledefaultchange. Architecture explicitlystatesCPUreadinessandmissingrendererhook.
+BUILD_VOLUMEflow-map-configure.log CMakePASS; flow-map-build/final-build/guards-build PASSnewtargetnemi_nereid_flow_map_tests. Final CTestnereid_flow_map1/1PASS.53s. Testsmanualconstantflow/rapidintensity/clamp/nonfiniteinput, gradeprojectionfollows31degreebend(nearp0X0,p1XnegativewithXZratio.6), manualoverrideunchanged, additiveexistingcurrentnodes/vortexincludingcanonicaltexelcompare, copiedsnapshotunchangedaftersourcemutation, overlappinginfinitepatchsamplingidentical, boundedenlargedgrid, invalidbudget/NaN/disable. NoGPU/editorintegrationclaimed. CMakeonlytesttarget, nopackagedclientdependency/moduledefaultchange. Architecture explicitlystatesCPUreadinessandmissingrendererhook.
 
 NEXT REQUIRED GPUstage: currentNereidWaterScene drawstillonehydraulicsvectorpertile/observer-dependentuntiledfallback; userbugNOTyetfixedinvisiblewater. UploadthisCPUfield asboundedlinearRGBA16F (reusehdr_detail::toHalf), texslot6freeinlitMeshshader(existing0shadow1lights2reflection3height4opaque5depth); increaseShaderDesc.textureSlots6->7andbindwhite6fornonwater/reflection. AddwaterFlowRectvec4 toDrawUniforms+DrawUniformsR andALLmatchingGLSL/MSLU0blocks; appendborrowedflowTexture/rect toCameraGeometryCommand+DrawItemandpreservecapture/replayinCameraModelSnapshot. SampleflowatfragmentWORLDXZ, useitforbasewaveadvection/rapidfoam/obstacletails. Keepmanual/grade controlscanonical, legacyuntaggedwaterunchanged. Avoidunboundedworld-flow*time shearingforvariableflow: boundeddual-phaseflowmapadvectionwithsmoothresetmayberequired. Fixed renderer.setPresentationTime /bench.freeze-time alreadyexists, doNOTinventanotherclock.
 
@@ -4368,15 +4368,15 @@ original disk state and the automatic inclined river. Do not rotate absolute
 world X/Z into a per-fragment tangent frame again.
 
 ACTUALLY EXECUTED on BUILD_VOLUME root terraweave-unified:
-- flow-world-foam-build.log: aiverse_editor, aiverse_studio, aiverse_renderbench,
-  aiverse_renderbench_gl, aiverse_ecs_nereid_renderer_contract_test PASS. Earlier
+- flow-world-foam-build.log: nemi_editor, nemi_studio, nemi_renderbench,
+  nemi_renderbench_gl, nemi_ecs_nereid_renderer_contract_test PASS. Earlier
   flow-final-editors-build/final-relink also PASS; final source is world-foam build.
 - ctest -R '^(nereid_flow_map|ecs_nereid_renderer_contract_test|ecs_nereid_river_grade_test|ecs_nereid_surface_mesh_test)$'
   4/4 PASS .26s. Includes signed half(+2/-1), capture lease before GPU fence,
   shutdown revocation,256-version cap, resolver preserve/dedupe, no finite camera/
   LOD rebuild, manual current edit with unchanged mesh revision.
-- python3 tests/render/verify_nereid_flow.py <native/aiverse_renderbench> <flow-foam-final-metal>
-  and <native/aiverse_renderbench_gl> <flow-foam-final-gl>:11actual GPU captures
+- python3 tests/render/verify_nereid_flow.py <native/nemi_renderbench> <flow-foam-final-metal>
+  and <native/nemi_renderbench_gl> <flow-foam-final-gl>:11actual GPU captures
   EACH PASS. World coordinates offset(256,128), two cameras x two times diagnostic
   and shaded frames, farLOD, manual reverse, foam-off. All reports completeTRUE,
   error empty; Metal pipelineFailures0, GL no API errors. Identical world points
@@ -4388,20 +4388,20 @@ ACTUALLY EXECUTED on BUILD_VOLUME root terraweave-unified:
   binaries were built from the working source now committed as ff84b6648.
 - check-nereid-final-glsl.py PASS14linked GLSL330/GLES300 mode0..6 variants.
   Compilation/generated shader/temp/module artifacts all on BUILD_VOLUME.
-- aiverse_tests buildPASS flow-lens-build.log; native/aiverse_tests lens_ PASS
+- nemi_tests buildPASS flow-lens-build.log; native/nemi_tests lens_ PASS
   440checks0failed flow-lens-tests.log. No retained-camera Metal GPU test, Vulkan,
   WebGL device, mobile acceptance, full suite or CI executed. GLES compile is not
   WebGL pixel validation. No FPS/GPU speedup claim.
 
 Failed/retried commands: initial cache used stats() without Device ->compile
-failure, fixed exact API. Extended contract test initially lacked aiverse_models
+failure, fixed exact API. Extended contract test initially lacked nemi_models
 MeshBuilder link ->fixed CMake test link. New resolver test assumed negativeY,
 failed for default elevated body ->compares local surfaceY instead, rerunPASS.
 First GL capture started before executable existed ->FileNotFound; rebuilt GL,
 all final runs abovePASS. Initial clean native screenshot omitted window:scene
 and was rejected without capture ->corrected. No failed command counted asPASS.
 
-Owned unique AiverseTerraQA.app on47326 opened review-project-v24; actual clean
+Owned unique NemiTerraQA.app on47326 opened review-project-v24; actual clean
 1280x720 scene captures /private/tmp/forest-local-current-final.png and
 forest-local-current-close.png (also $BUILD_VOLUME/flow-native-final). Final native
 water bends smoothly without old foam chevrons; these are water-fix evidence,
@@ -4428,9 +4428,9 @@ Final publication checkpoint: code+handoff ordinary push to origin/feature/terra
 User «Заливай в мейн» supersedes the prior defer-main condition for publication. Fresh remote main973b32970654cc5318fa6b6571f35d020501dcdd was an ancestor of TerraWeave ab5d360f4cb2f2f1f2e99b78b0262f596c48f8d9; normal push HEAD:main succeeded and ls-remote confirmed that exact SHA. No merge conflicts/new code. Repeated4NEREIDCTestPASS +440LENSchecks0failed. CI/fullGPU rerun NOTRUN this unchanged-code promotion; previous actual GPU evidence remains above. Details and still-open work: docs/agent-handoffs/terraweave-main-promotion-2026-11-21.md. Original dirty checkout/user editor untouched. This separate docs commit records the completed publication and is also published to main/TerraWeave; no claim that erosion-driven rocks or all broader art goals are done.
 
 ## Layering move (2026-11-21, branch feature/aiv20261121_arch-layers)
-NEREID core headers moved from `libraries/include/aiverselib/water/` to `engine/world/nereid/` (same file names,
-namespaces, CMake targets `AIVERSE::lib_nereid_*` and catalog ids). No compatibility headers (owner rule): every
-user includes `engine/world/nereid/X.h`; `<aiverselib/water/X.h>` no longer exists. Reason: `engine/world` bridges
+NEREID core headers moved from `libraries/include/nemilib/water/` to `engine/world/nereid/` (same file names,
+namespaces, CMake targets `NEMI::lib_nereid_*` and catalog ids). No compatibility headers (owner rule): every
+user includes `engine/world/nereid/X.h`; `<nemilib/water/X.h>` no longer exists. Reason: `engine/world` bridges
 and `engine/render` include NEREID, and the core depends only on `engine/sim`/`engine/core`
 (docs/architecture-layers.md, L1).
 
@@ -4474,7 +4474,7 @@ speed claim.
 Legacy water: `TerrainRenderer::legacyWaterLayout` + `RtsWaterNereid.h` converter +
 `terrain.water.renderer` switch (default legacy) + `RtsView` NEREID host. CTest
 `rts_water_nereid_test` PASS; native editor before/after captures for 12 templates, ten
-switched to NEREID (tiles2d no-op, lastcolony unverified). `aiverse_client` builds. Web,
+switched to NEREID (tiles2d no-op, lastcolony unverified). `nemi_client` builds. Web,
 Studio HTML5, LENS secondary cameras, played-match captures NOT RUN. Details:
 `docs/nereid/legacy-water-migration.md`.
 
@@ -4495,7 +4495,7 @@ Paths
 - docs/planets.md
 - engine/game/Planets.cpp
 - engine/world/nereid/NereidSphereDrift.h
-- skills/world/aiverse-planets/SKILL.md
+- skills/world/nemi-planets/SKILL.md
 - tests/ecs_nereid_sphere_water_test.cpp
 - tests/world_processes_gamecore_native_test.cpp
 
@@ -4521,7 +4521,7 @@ only a passing tree, then verify Pages.
 
 Implementation 532056cb7634cbca2beb5f6f333f2f2f5593ee41. Changed demos/planet-swell/{README.md,check.cjs,web/{build.sh,index.html,swell.cpp,viewer.js}}, docs/devlog/systems.json, docs/devlog/entries/2026-12-04-planets-swell.json, docs/devlog/media/2026-12-04-planets-swell/wave-{90,270}.jpg, docs/features/planet-wave-sync.json and site/manifest.json.
 
-First Emscripten build hit an ambiguous remainder symbol. Renamed it and linked the AIVERSE web client libraries successfully. Headless Chrome WebGL 2 SwiftShader, 1120x810 cold and 375x770 repeat, passed 10 samples each, nonzero planet draws and triangles, pause image equality, scrub, zero and 2 m amplitude, resume and overflow checks. Maximum absolute difference 0.006 mm between fixed sample and SwellFrame calculation. Reviewed screenshots and disabled the optional atmosphere that intersected the crest, then rebuilt and repeated both passes successfully.
+First Emscripten build hit an ambiguous remainder symbol. Renamed it and linked the Nemi web client libraries successfully. Headless Chrome WebGL 2 SwiftShader, 1120x810 cold and 375x770 repeat, passed 10 samples each, nonzero planet draws and triangles, pause image equality, scrub, zero and 2 m amplitude, resume and overflow checks. Maximum absolute difference 0.006 mm between fixed sample and SwellFrame calculation. Reviewed screenshots and disabled the optional atmosphere that intersected the crest, then rebuilt and repeated both passes successfully.
 
 Same URL and controls. Second value now describes renderer inputs, not GPU readback. No library, persistence, shader or Studio interface change. Next verify combined tree on Mac and check deployed demo.
 
@@ -4535,8 +4535,8 @@ Implementation 4c93fb123cb8acb43e3bcccf744fe0123f601e2e. [Changed paths, verific
 Roadmap update f82b75b4735942141728f52372c230ff10113bf1 in docs/devlog/systems.json on codex/locomotion-map-contacts-dec04. Runtime and editor files unchanged since 4c93fb123cb8acb43e3bcccf744fe0123f601e2e. No save, map default or protocol changes in this stage.
 
 - Debug ASan and UBSan CTest 7/7 passed: fps, authority_world_persistence, library_action_bots, ecs_nereid_river_grade_test, ecs_nereid_water_test, ecs_cross_host_locomotion_test and locomotion_map_mcp. An initial direct library test invocation missed its required root argument. Reran with the correct CTest command successfully.
-- Real tools/list and mcp_registry audit matched all 502 tools in 20 required families. actor_get and actor_set tested with rollback on invalid input, Undo/Redo, save and reopen. Native aiverse_studio_session_tests --scene-contacts passed. Both tests/libraries/run.py and tests/libraries/native_consumer.py passed.
-- Built aiverse_studio. In the real macOS WebView and Metal scene (1440 × 900), Hierarchy selection showed Allow ledge grab off for the ground and on for the marked box. Unchecked it, observed unsaved state, pressed Cmd-Z, reselected, verified checked, Cmd-S saved with zero errors. Verified true on disk. Narrow dock and other operating systems not exercised.
+- Real tools/list and mcp_registry audit matched all 502 tools in 20 required families. actor_get and actor_set tested with rollback on invalid input, Undo/Redo, save and reopen. Native nemi_studio_session_tests --scene-contacts passed. Both tests/libraries/run.py and tests/libraries/native_consumer.py passed.
+- Built nemi_studio. In the real macOS WebView and Metal scene (1440 × 900), Hierarchy selection showed Allow ledge grab off for the ground and on for the marked box. Unchecked it, observed unsaved state, pressed Cmd-Z, reselected, verified checked, Cmd-S saved with zero errors. Verified true on disk. Narrow dock and other operating systems not exercised.
 
 Next run the merged-tree quick gate, regenerate portable evidence and publish only on success.
 
@@ -4596,7 +4596,7 @@ Source 8327e8e874b26b39cb1537b978b0cdfc859ff457. Main translucent NEREID pass co
 
 ## 2026-12-04 • Experimental mobile screen-space wave LOD
 
-Source a44d76e26a2af32cb45e264a85fd9345e5768aa1. Explicit AIVERSE_NEREID_WAVE_LOD=1 requests GLES low-shadow ring-wave filtering, default unchanged. Shared legacy GLSL expansion and MSL verified byte-identical; numerical sweep of 10001 footprint values and 21 isolated GLSL gradient readback comparisons on actual Mesa EGL/llvmpipe passed. Near/unmarked exact; distant marked changes expected. Full production lit shader, physical device, performance and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-wave-lod-2026-12-04.md). Roadmap stays in progress.
+Source a44d76e26a2af32cb45e264a85fd9345e5768aa1. Explicit NEMI_NEREID_WAVE_LOD=1 requests GLES low-shadow ring-wave filtering, default unchanged. Shared legacy GLSL expansion and MSL verified byte-identical; numerical sweep of 10001 footprint values and 21 isolated GLSL gradient readback comparisons on actual Mesa EGL/llvmpipe passed. Near/unmarked exact; distant marked changes expected. Full production lit shader, physical device, performance and Mac gate not run. See [stage handoff](../agent-handoffs/nereid-wave-lod-2026-12-04.md). Roadmap stays in progress.
 
 ## 2026-12-04 • Automatic Shader LOD policy (user requirement)
 
@@ -4662,7 +4662,7 @@ Head 450be52793feedfae5c7a6060aec265f38d5747f
 - tests/tests.cpp
 - tests/tools/test_warcraft3_native_world.py
 
-Python unittest discovery test_warcraft3*.py passed 30/30 including strict binding, plan, install and reopening a registered 4 by 5 map. New native terrain publication case awaits rebuild of aiverse_tests after the current Mac quick. Tests and manifest only, no compatibility change. Next run terrain_map_water_authored_level_is_atomic_and_clears_on_switch.
+Python unittest discovery test_warcraft3*.py passed 30/30 including strict binding, plan, install and reopening a registered 4 by 5 map. New native terrain publication case awaits rebuild of nemi_tests after the current Mac quick. Tests and manifest only, no compatibility change. Next run terrain_map_water_authored_level_is_atomic_and_clears_on_switch.
 
 ## SPATIUM migration: ripple interval index (2026-12-10)
 

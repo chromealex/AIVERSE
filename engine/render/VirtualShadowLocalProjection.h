@@ -8,7 +8,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline bool localShadowFinite(float3 p){
     return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);
 }
@@ -160,4 +160,4 @@ inline int localShadowPointFace(float3 delta){
     if(y>=z)return delta.y>=0?2:3;
     return delta.z>=0?4:5;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

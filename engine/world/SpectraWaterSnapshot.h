@@ -7,7 +7,7 @@
 #include <memory>
 #include <optional>
 #include <vector>
-namespace aiverse::world {
+namespace nemi::world {
 enum class SpectraWaterGeometry { Plane, Sphere };
 class SpectraWaterSnapshot final {
     struct Sample {

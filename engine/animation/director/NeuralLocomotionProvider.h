@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 struct LocomotionSpec {
     std::vector<std::string> joints;              // rotation outputs, in order
@@ -47,4 +47,4 @@ bool locomotionDataset(const render::Model& skeleton, const std::vector<Locomoti
 void registerNeuralMotionProviders(animation::director::MotionProviderRegistry& registry,
                                    std::function<std::string(const std::string&)> resolve = {});
 
-} // namespace aiverse::neural
+} // namespace nemi::neural

@@ -1,13 +1,13 @@
 // Modeling library M1: volume field primitives, smooth booleans, local frames, mesh fields and sparse bricks.
-#include <aiverselib/modeling/Modeling.h>
-#include <aiverselib/modeling/SdfField.h>
+#include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/SdfField.h>
 #include <cmath>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;

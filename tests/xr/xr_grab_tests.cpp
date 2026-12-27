@@ -1,4 +1,4 @@
-// AIVERSE XR stage X4: grab and throw — validated grab commands in the tick, two-handed holds, throws with
+// Nemi XR stage X4: grab and throw — validated grab commands in the tick, two-handed holds, throws with
 // clamped speeds, persistence of holds, velocity-driven physics bridge on a test scene, throw velocity
 // estimation and the presentation driver end to end.
 #include "engine/xr/XrGrab.h"
@@ -11,12 +11,12 @@
 #include <map>
 #include <optional>
 
-namespace ax = aiverse::xr;
-namespace ei = aiverse::lib::gameplay::inputflow;
-namespace conf = aiverse::platform::inputflow_config;
-using aiverse::Entity;
-using aiverse::Real;
-using aiverse::Vec3;
+namespace ax = nemi::xr;
+namespace ei = nemi::lib::gameplay::inputflow;
+namespace conf = nemi::platform::inputflow_config;
+using nemi::Entity;
+using nemi::Real;
+using nemi::Vec3;
 #define CHECK(x) do { if (!(x)) { std::cerr << "XR grab failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool near(double a, double b, double eps = 1e-3) { return std::abs(a - b) <= eps; }
 static Vec3 v3(float x, float y, float z) { return {ax::xrReal(x), ax::xrReal(y), ax::xrReal(z)}; }
@@ -33,11 +33,11 @@ struct FakeScene {  // the subset of physics::Scene the bridge uses
 };
 
 int main() {
-    aiverse::World world;
+    nemi::World world;
     const Entity rig = world.create(), other = world.create(), box = world.create();
-    world.add<aiverse::Transform>(rig);
-    world.add<aiverse::Transform>(other).pos = v3(3, 0, 0);
-    world.add<aiverse::Transform>(box).pos = v3(0.1f, 1.0f, -0.4f);
+    world.add<nemi::Transform>(rig);
+    world.add<nemi::Transform>(other).pos = v3(3, 0, 0);
+    world.add<nemi::Transform>(box).pos = v3(0.1f, 1.0f, -0.4f);
     world.add<ax::XrGrabbable>(box);
     auto grab = [&](Entity r, int hand, Vec3 handPos, bool remote = false) {
         ax::XrGrabCommand c; c.rig = r; c.target = box; c.hand = std::uint8_t(hand); c.op = ax::XrGrabOp::Grab;
@@ -74,13 +74,13 @@ int main() {
     {
         std::string bytes;
         auto saved = world.get<ax::XrHeld>(box);
-        { aiverse::Archive w(&bytes); ax::io(w, saved); }
+        { nemi::Archive w(&bytes); ax::io(w, saved); }
         ax::XrHeld loaded;
-        { aiverse::Archive r(bytes); ax::io(r, loaded); }
+        { nemi::Archive r(bytes); ax::io(r, loaded); }
         CHECK(loaded == saved);
         ax::XrGrabbable g, g2; g.allowRemote = true; bytes.clear();
-        { aiverse::Archive w(&bytes); ax::io(w, g); }
-        { aiverse::Archive r(bytes); ax::io(r, g2); }
+        { nemi::Archive w(&bytes); ax::io(w, g); }
+        { nemi::Archive r(bytes); ax::io(r, g2); }
         CHECK(g == g2);
     }
     // Two-handed: both bits; releasing one keeps the hold, the second release throws (clamped to 20 m/s).
@@ -125,21 +125,21 @@ int main() {
     CHECK(near(v.x, 2.0, 1e-3) && near(v.z, -4.0, 1e-3) && near(v.y, 0.0, 1e-3) && near(w.y, 3.0, 1e-2));
 
     // ---- Presentation driver end to end ----------------------------------------------------------------
-    aiverse::World w2;
+    nemi::World w2;
     const Entity rig2 = w2.create(), ball = w2.create();
-    w2.add<aiverse::Transform>(rig2);
-    w2.add<aiverse::Transform>(ball).pos = v3(0.2f, 1.0f, -0.3f);
+    w2.add<nemi::Transform>(rig2);
+    w2.add<nemi::Transform>(ball).pos = v3(0.2f, 1.0f, -0.3f);
     w2.add<ax::XrGrabbable>(ball);
     ei::InputFlow input;
     std::string err;
-    CHECK(conf::installAsset(input, aiverse::platform::inputflow_presets::xrReference(), &err));
+    CHECK(conf::installAsset(input, nemi::platform::inputflow_presets::xrReference(), &err));
     ei::XrInput xr(input);
     ax::XrGrabDriver driver(rig2,
-        [&](ax::XrVec3 p, float r) { const auto& b = w2.get<aiverse::Transform>(ball).pos;
+        [&](ax::XrVec3 p, float r) { const auto& b = w2.get<nemi::Transform>(ball).pos;
             const float dx = p.x - float(b.x.toDouble()), dy = p.y - float(b.y.toDouble()), dz = p.z - float(b.z.toDouble());
-            return std::sqrt(dx * dx + dy * dy + dz * dz) <= r ? ball : aiverse::kNullEntity; },
+            return std::sqrt(dx * dx + dy * dy + dz * dz) <= r ? ball : nemi::kNullEntity; },
         nullptr,
-        [&](Entity e) { const auto& b = w2.get<aiverse::Transform>(e).pos;
+        [&](Entity e) { const auto& b = w2.get<nemi::Transform>(e).pos;
             return ei::XrPose{{float(b.x.toDouble()), float(b.y.toDouble()), float(b.z.toDouble())}, {}, true}; });
     ei::XrFrame f;
     f.controllers[1].active = true;

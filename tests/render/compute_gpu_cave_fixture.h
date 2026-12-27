@@ -3,9 +3,9 @@
 #include "engine/render/TerraWeaveCavernsGpuMesh.h"
 #include <chrono>
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace cave {
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 inline void runField(gfx::Device& d, GpuCaveMesh& gpu, const Settings& s, size_t count, uint64_t seed, const char* name) {
     Rng r(seed);
     std::vector<PointCm> pts(count);
@@ -94,7 +94,7 @@ inline void runMesh(gfx::Device& d, GpuCaveMesh& gpu, const Settings& s, ChunkKe
 } // namespace cave
 
 inline void runCaves(gfx::Device& d) {
-    using namespace aiverse::terraweave::caverns;
+    using namespace nemi::terraweave::caverns;
     if (!GpuCaveMesh::supported(d)) { std::cout << "COMPUTE GPU caves SKIP\n"; return; }
     GpuCaveMesh gpu; require(gpu.initialize(d), "compile cave kernels", d);
     Settings s;
@@ -113,4 +113,4 @@ inline void runCaves(gfx::Device& d) {
     gpu.shutdown(d);
     std::cout << "COMPUTE GPU caves PASS (" << ties << " tie vertices finished on the CPU)\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

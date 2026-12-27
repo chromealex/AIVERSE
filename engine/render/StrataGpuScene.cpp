@@ -6,7 +6,7 @@
 #include <set>
 #include <utility>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 bool fail(std::string* error, const char* reason) {
     if (error) *error = reason;
@@ -329,4 +329,4 @@ void GpuMetadataScene::shutdown(gfx::Device& dev) {
     warnings_.clear();
     stats_ = {};
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

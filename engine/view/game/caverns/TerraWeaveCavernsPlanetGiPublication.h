@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 using CavePlanetGiChunkId = uint64_t;
 using CavePlanetGiProject=std::function<render::float3(const std::string&,Vec3)>;
 // Maps other producers' existing GI vertices into the new GI space.
@@ -417,4 +417,4 @@ private:
     std::map<std::string,Cohort> active_;
     std::optional<Pending> pending_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

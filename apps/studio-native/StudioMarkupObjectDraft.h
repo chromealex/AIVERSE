@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline constexpr std::size_t kStudioMarkupObjectMaxFields=128;
 inline constexpr std::size_t kStudioMarkupObjectMaxValueBytes=128;
 inline bool studioMarkupObjectCurrentMatches(std::string_view expected,std::string_view actual) noexcept {
@@ -26,4 +26,4 @@ inline bool studioMarkupObjectDecimal(std::string_view value) noexcept {
     }
     return true;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

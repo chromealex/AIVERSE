@@ -19,17 +19,17 @@ struct Weapon {
 struct Brain {
     int32_t aggression=0;
 };
-inline void io(aiverse::Archive& a,Brain& value) {
+inline void io(nemi::Archive& a,Brain& value) {
     a(value.aggression);
 }
-inline void io(aiverse::Archive& a,Weapon& w) {
+inline void io(nemi::Archive& a,Weapon& w) {
     a(w.damage,w.range);
     for(auto& v:w.modifiers)a(v);
 }
 }
-using namespace aiverse;
-namespace sc=aiverse::scene;
-namespace st=aiverse::storage;
+using namespace nemi;
+namespace sc=nemi::scene;
+namespace st=nemi::storage;
 using Catalog=st::PrefabStaticCatalog<test::Weapon>;
 
 static bool decode(const Json& obj,test::Weapon& out,std::string& error) {
@@ -67,28 +67,28 @@ static std::shared_ptr<const Catalog> load(const std::string& text) {
     std::string error;
     auto catalog=sc::PrefabStaticAuthoring<test::Weapon>::parseText(
         text,"combat/weapon",decode,error);
-    AIVERSE_TEST_CHECK(catalog!=nullptr);
-    AIVERSE_TEST_CHECK(error.empty());
+    NEMI_TEST_CHECK(catalog!=nullptr);
+    NEMI_TEST_CHECK(error.empty());
     return catalog;
 }
 static void bad(const std::string& text,const std::string& expectedError) {
     std::string error;
     auto catalog=sc::PrefabStaticAuthoring<test::Weapon>::parseText(
         text,"combat/weapon",decode,error);
-    AIVERSE_TEST_CHECK(catalog==nullptr);
-    AIVERSE_TEST_CHECK(error.find(expectedError)!=std::string::npos);
+    NEMI_TEST_CHECK(catalog==nullptr);
+    NEMI_TEST_CHECK(error.find(expectedError)!=std::string::npos);
 }
 static void authoringAndInspector() {
     auto catalog=load(kA);
     auto permuted=load(kOrderSwapped);
-    AIVERSE_TEST_CHECK(catalog->fingerprint()==permuted->fingerprint());
-    AIVERSE_TEST_CHECK(catalog->table().fingerprint()==
+    NEMI_TEST_CHECK(catalog->fingerprint()==permuted->fingerprint());
+    NEMI_TEST_CHECK(catalog->table().fingerprint()==
                       permuted->table().fingerprint());
-    AIVERSE_TEST_CHECK(catalog->uniqueConfigCount()==2);
-    AIVERSE_TEST_CHECK(catalog->prefabCount()==3);
-    AIVERSE_TEST_CHECK(catalog->find("prefabs/soldier")==
+    NEMI_TEST_CHECK(catalog->uniqueConfigCount()==2);
+    NEMI_TEST_CHECK(catalog->prefabCount()==3);
+    NEMI_TEST_CHECK(catalog->find("prefabs/soldier")==
                       catalog->find("prefabs/turret"));
-    AIVERSE_TEST_CHECK(catalog->find("prefabs/archer")!=
+    NEMI_TEST_CHECK(catalog->find("prefabs/archer")!=
                       catalog->find("prefabs/turret"));
     bad(R"({"version":2,"domain":"combat/weapon","prefabs":[]})",
         "invalid prefab static v1");
@@ -106,13 +106,13 @@ static void authoringAndInspector() {
     ]})","invalid or duplicate");
 
     World world,preview;
-    AIVERSE_TEST_CHECK(catalog->bindWorld(world));
-    AIVERSE_TEST_CHECK(catalog->bindWorld(preview));
+    NEMI_TEST_CHECK(catalog->bindWorld(world));
+    NEMI_TEST_CHECK(catalog->bindWorld(preview));
     Entity e=world.create(), p=preview.create();
-    AIVERSE_TEST_CHECK(catalog->attach(world,e,"prefabs/soldier"));
-    AIVERSE_TEST_CHECK(catalog->attach(preview,p,"prefabs/turret"));
-    AIVERSE_TEST_CHECK(catalog->read(world,e)==catalog->read(preview,p));
-    AIVERSE_TEST_CHECK(catalog->read(world,e)->damage==60);
+    NEMI_TEST_CHECK(catalog->attach(world,e,"prefabs/soldier"));
+    NEMI_TEST_CHECK(catalog->attach(preview,p,"prefabs/turret"));
+    NEMI_TEST_CHECK(catalog->read(world,e)==catalog->read(preview,p));
+    NEMI_TEST_CHECK(catalog->read(world,e)->damage==60);
 
     sc::PrefabStaticInspector<test::Weapon> inspector(
         catalog,"StaticWeapon","Weapon configuration (read-only)",
@@ -123,73 +123,73 @@ static void authoringAndInspector() {
             return obj;
         });
     Json components=Json::object(),schemas=Json::object();
-    AIVERSE_TEST_CHECK(inspector.append(world,e,components,schemas));
-    AIVERSE_TEST_CHECK(components.has("StaticWeapon"));
+    NEMI_TEST_CHECK(inspector.append(world,e,components,schemas));
+    NEMI_TEST_CHECK(components.has("StaticWeapon"));
     const auto& values=components["StaticWeapon"];
-    AIVERSE_TEST_CHECK(values.getInt("slot")>0);
-    AIVERSE_TEST_CHECK(values["config"].getInt("damage")==60);
-    AIVERSE_TEST_CHECK(values["config"].getInt("range")==5);
-    AIVERSE_TEST_CHECK(values["catalogRevision"].isString());
-    AIVERSE_TEST_CHECK(values["catalogRevision"].str().size()==16);
-    AIVERSE_TEST_CHECK(schemas["StaticWeapon"].getStr("title")==
+    NEMI_TEST_CHECK(values.getInt("slot")>0);
+    NEMI_TEST_CHECK(values["config"].getInt("damage")==60);
+    NEMI_TEST_CHECK(values["config"].getInt("range")==5);
+    NEMI_TEST_CHECK(values["catalogRevision"].isString());
+    NEMI_TEST_CHECK(values["catalogRevision"].str().size()==16);
+    NEMI_TEST_CHECK(schemas["StaticWeapon"].getStr("title")==
                       "Weapon configuration (read-only)");
     const auto& fields=schemas["StaticWeapon"]["fields"];
     for(const auto& [name,meta]:fields.members()){
         (void)name;
-        AIVERSE_TEST_CHECK(meta.isObject());
-        AIVERSE_TEST_CHECK(!meta.getBool("editable",true));
+        NEMI_TEST_CHECK(meta.isObject());
+        NEMI_TEST_CHECK(!meta.getBool("editable",true));
     }
     // A single NativeModule hook can now expose several typed immutable
     // components without knowing C++ types inside the editor host.
     st::PrefabStaticCatalogBuilder<test::Brain> brainBuilder;
-    AIVERSE_TEST_CHECK(brainBuilder.add("prefabs/soldier",test::Brain{33}));
+    NEMI_TEST_CHECK(brainBuilder.add("prefabs/soldier",test::Brain{33}));
     auto brainCatalog=brainBuilder.seal();
-    AIVERSE_TEST_CHECK(brainCatalog->bindWorld(world));
-    AIVERSE_TEST_CHECK(brainCatalog->attach(world,e,"prefabs/soldier"));
+    NEMI_TEST_CHECK(brainCatalog->bindWorld(world));
+    NEMI_TEST_CHECK(brainCatalog->attach(world,e,"prefabs/soldier"));
     sc::PrefabStaticInspectorRegistry inspectors;
-    AIVERSE_TEST_CHECK(inspectors.add<test::Brain>(
+    NEMI_TEST_CHECK(inspectors.add<test::Brain>(
         brainCatalog,"StaticBrain","AI config (read-only)",
         [](const test::Brain& v) {
             Json j=Json::object();
             j.set("aggression",Json::number(int64_t(v.aggression)));
             return j;
         }));
-    AIVERSE_TEST_CHECK(inspectors.add<test::Weapon>(
+    NEMI_TEST_CHECK(inspectors.add<test::Weapon>(
         catalog,"StaticWeapon","Weapon config (read-only)",
         [](const test::Weapon& v) {
             Json j=Json::object();
             j.set("damage",Json::number(int64_t(v.damage)));
             return j;
         }));
-    AIVERSE_TEST_CHECK(!inspectors.add<test::Weapon>(
+    NEMI_TEST_CHECK(!inspectors.add<test::Weapon>(
         catalog,"StaticWeapon","Duplicate",{}));
-    AIVERSE_TEST_CHECK(inspectors.seal());
-    AIVERSE_TEST_CHECK(!inspectors.seal());
-    AIVERSE_TEST_CHECK(!inspectors.add<test::Brain>(
+    NEMI_TEST_CHECK(inspectors.seal());
+    NEMI_TEST_CHECK(!inspectors.seal());
+    NEMI_TEST_CHECK(!inspectors.add<test::Brain>(
         brainCatalog,"Extra","Late",{}));
-    AIVERSE_TEST_CHECK(inspectors.size()==2);
+    NEMI_TEST_CHECK(inspectors.size()==2);
     Json allComponents=Json::object(),allSchemas=Json::object();
     inspectors.append(world,e,allComponents,allSchemas);
-    AIVERSE_TEST_CHECK(allComponents.size()==2);
-    AIVERSE_TEST_CHECK(allComponents["StaticBrain"]["config"].getInt(
+    NEMI_TEST_CHECK(allComponents.size()==2);
+    NEMI_TEST_CHECK(allComponents["StaticBrain"]["config"].getInt(
         "aggression")==33);
-    AIVERSE_TEST_CHECK(allComponents["StaticWeapon"]["config"].getInt(
+    NEMI_TEST_CHECK(allComponents["StaticWeapon"]["config"].getInt(
         "damage")==60);
     for(const auto& [componentId,schema]:allSchemas.members()) {
         (void)componentId;
         for(const auto& [fieldId,meta]:schema["fields"].members()) {
             (void)fieldId;
-            AIVERSE_TEST_CHECK(!meta.getBool("editable",true));
+            NEMI_TEST_CHECK(!meta.getBool("editable",true));
         }
     }
 
     // The existing editor accepts this JSON shape from
     // NativeModule::inspectComponents. It must never expose a writeback.
     World saved=world;
-    AIVERSE_TEST_CHECK(!inspector.append(world,world.create(),components,schemas));
-    AIVERSE_TEST_CHECK(catalog->read(world,e)==catalog->read(saved,e));
-    AIVERSE_TEST_CHECK(catalog->validateWorld(world));
-    AIVERSE_TEST_CHECK(catalog->validateWorld(preview));
+    NEMI_TEST_CHECK(!inspector.append(world,world.create(),components,schemas));
+    NEMI_TEST_CHECK(catalog->read(world,e)==catalog->read(saved,e));
+    NEMI_TEST_CHECK(catalog->validateWorld(world));
+    NEMI_TEST_CHECK(catalog->validateWorld(preview));
 }
 int main() {
     authoringAndInspector();

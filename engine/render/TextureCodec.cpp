@@ -6,7 +6,7 @@
 
 #include "../../third_party/zstd/zstd.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 
@@ -546,4 +546,4 @@ bool decodeBlocks(const CompressedImage& in, int level, std::vector<uint8_t>& rg
     return decodeBlocksSlice(in, level, 0, rgba); // legacy 2D material behavior
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

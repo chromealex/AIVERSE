@@ -8,7 +8,7 @@
 #pragma once
 #include "GameStaticPreviewModel.h"
 
-namespace aiverse::game::view_adapter {
+namespace nemi::game::view_adapter {
 
 template<class Look,class Type>
 bool resolveStaticPreviewModel(const Look& look,const Type& type,
@@ -51,4 +51,4 @@ bool resolveStaticPreviewModel(const Look& look,const Type& type,
     return true;
 }
 
-} // namespace aiverse::game::view_adapter
+} // namespace nemi::game::view_adapter

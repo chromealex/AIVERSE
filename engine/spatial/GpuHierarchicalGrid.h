@@ -3,7 +3,7 @@
 #include "HierarchicalSpatial.h"
 #include <map>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of the multi-level hash grid query (HierarchicalSpatial::query,
 // SPATIUM stage 47). packGpuHierarchicalGrid takes a snapshot: per level a
@@ -200,4 +200,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

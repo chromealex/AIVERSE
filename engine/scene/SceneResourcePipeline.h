@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 class SceneResourcePipeline {
 public:
@@ -169,4 +169,4 @@ private:
     std::map<uint64_t,Pending> pending_;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

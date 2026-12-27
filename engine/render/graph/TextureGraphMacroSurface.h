@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 enum class MacroMorph : int { Grains=0,Fibres,Cells,Veins,Cracks,Pores,Flakes,Scratches };
 inline constexpr std::array<std::string_view,8> macroMorphNames{
     "macroGrains","macroFibres","macroCells","macroVeins","macroCracks","macroPores","macroFlakes","macroScratches"};
@@ -231,4 +231,4 @@ float mgMorph(float2 uv,int kind,int pu,int pv,float width,float jitter,float de
  return mgMorphField(uv,kind,pu,pv,width,jitter,density,seed,alongU,fade);
 }
 )MSL";
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

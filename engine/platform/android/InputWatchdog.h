@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 
 struct InputStall {
     static constexpr int64_t kStallNs = 2'000'000'000;   // well inside the 5 s input dispatch timeout
@@ -50,4 +50,4 @@ private:
     std::vector<int> keys_;
 };
 
-} // namespace aiverse::platform::detail
+} // namespace nemi::platform::detail

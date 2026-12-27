@@ -13,12 +13,12 @@ int main(int argc, char** argv) {
     auto* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_container_add(GTK_CONTAINER(surfaceWindow), GTK_WIDGET(overlay));
     gtk_container_add(GTK_CONTAINER(overlay), box);
-    auto* scene = aiverse::studio::addStudioViewport(overlay);
-    auto* preview = aiverse::studio::addStudioViewport(overlay);
-    if (aiverse::studio::studioVulkanWindow(preview)) return 1;
+    auto* scene = nemi::studio::addStudioViewport(overlay);
+    auto* preview = nemi::studio::addStudioViewport(overlay);
+    if (nemi::studio::studioVulkanWindow(preview)) return 1;
     gtk_widget_show_all(surfaceWindow);
-    aiverse::studio::placeStudioViewport(scene,{0,0,150,200,1,true});
-    const auto placed = aiverse::studio::placeStudioViewport(preview,{240.25,30.5,200,90,1,true});
+    nemi::studio::placeStudioViewport(scene,{0,0,150,200,1,true});
+    const auto placed = nemi::studio::placeStudioViewport(preview,{240.25,30.5,200,90,1,true});
     if (!placed.visible || placed.width != 160 || placed.height != 91) return 1;
     gtk_container_check_resize(GTK_CONTAINER(surfaceWindow));
     GtkAllocation allocation;
@@ -26,12 +26,12 @@ int main(int argc, char** argv) {
     if (allocation.width != 160 || allocation.height != 91) return 1;
     int x = 0, y = 0;
     if (!gtk_widget_translate_coordinates(preview,GTK_WIDGET(overlay),0,0,&x,&y) || x != 240 || y != 30) return 1;
-    const auto sceneTarget = aiverse::studio::studioVulkanWindow(scene);
-    const auto previewTarget = aiverse::studio::studioVulkanWindow(preview);
+    const auto sceneTarget = nemi::studio::studioVulkanWindow(scene);
+    const auto previewTarget = nemi::studio::studioVulkanWindow(preview);
     if (!sceneTarget || !previewTarget || !sceneTarget->display ||
         sceneTarget->display != previewTarget->display || !sceneTarget->window ||
         !previewTarget->window || sceneTarget->window == previewTarget->window ||
-        aiverse::studio::studioVulkanWindow(box)) {
+        nemi::studio::studioVulkanWindow(box)) {
         std::cerr << "Expected independent X11 drawables for Scene and preview\n";
         return 1;
     }
@@ -41,25 +41,25 @@ int main(int argc, char** argv) {
     gtk_container_add(GTK_CONTAINER(floatingHost),gtk_label_new("Preview"));
     gtk_widget_show_all(floating);
     for (auto* destination : {floatingHost, overlay}) {
-        aiverse::studio::moveStudioViewport(preview,destination);
-        aiverse::studio::placeStudioViewport(preview,{10,12,100,80,1,true});
+        nemi::studio::moveStudioViewport(preview,destination);
+        nemi::studio::placeStudioViewport(preview,{10,12,100,80,1,true});
         gtk_container_check_resize(GTK_CONTAINER(gtk_widget_get_toplevel(GTK_WIDGET(destination))));
-        const auto target = aiverse::studio::studioVulkanWindow(preview);
+        const auto target = nemi::studio::studioVulkanWindow(preview);
         if (!target || target->window != previewTarget->window || !gtk_widget_get_mapped(preview) ||
             !gtk_widget_translate_coordinates(preview,GTK_WIDGET(destination),0,0,&x,&y) ||
-            x != 10 || y != 12 || aiverse::studio::studioViewportHost(scene) != overlay) return 1;
+            x != 10 || y != 12 || nemi::studio::studioViewportHost(scene) != overlay) return 1;
     }
     gtk_widget_destroy(floating);
-    aiverse::studio::placeStudioViewport(preview,{});
+    nemi::studio::placeStudioViewport(preview,{});
     if (gtk_widget_get_visible(preview) || !gtk_widget_get_visible(scene)) return 1;
     gtk_widget_destroy(surfaceWindow);
     auto* window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
     gtk_window_set_default_size(GTK_WINDOW(window),1280,800);
     auto* view = WEBKIT_WEB_VIEW(webkit_web_view_new());
     webkit_settings_set_enable_write_console_messages_to_stdout(webkit_web_view_get_settings(view),true);
-    aiverse::studio::registerStudioWebAssets(webkit_web_view_get_context(view),argv[1]);
+    nemi::studio::registerStudioWebAssets(webkit_web_view_get_context(view),argv[1]);
     bool roundTrip = false;
-    aiverse::studio::StudioWebBridge bridge(view,[&](const std::string& request) {
+    nemi::studio::StudioWebBridge bridge(view,[&](const std::string& request) {
         if (request.find("studio.webDiagnostic") != std::string::npos) std::cerr << request << std::endl;
         if (request == R"({"studioWindowProbe":true})") {
             roundTrip = true;
@@ -89,14 +89,14 @@ int main(int argc, char** argv) {
         if (event != WEBKIT_LOAD_FINISHED) return;
         const char* check = R"JS((function check() {
             const root = document.querySelector('#root .studio.compact-shell');
-            const css = Array.from(document.styleSheets).some(s => s.href?.startsWith('aiverse-studio://shell/assets/') && !s.disabled);
+            const css = Array.from(document.styleSheets).some(s => s.href?.startsWith('nemi-studio://shell/assets/') && !s.disabled);
             if (root && css && getComputedStyle(root).display === 'flex') {
-                window.__aiverseLinux.postMessage({studioWindowProbe:true});
+                window.__nemiLinux.postMessage({studioWindowProbe:true});
             } else { setTimeout(check, 100); }
         })())JS";
         webkit_web_view_evaluate_javascript(web,check,-1,nullptr,nullptr,nullptr,nullptr,nullptr);
     }),nullptr);
-    webkit_web_view_load_uri(view,"aiverse-studio://shell/index.html");
+    webkit_web_view_load_uri(view,"nemi-studio://shell/index.html");
     g_timeout_add_seconds(30,[](gpointer)->gboolean{ gtk_main_quit(); return G_SOURCE_REMOVE; },nullptr);
     gtk_main();
     const char* screenshot = g_getenv("STUDIO_WINDOW_CAPTURE");

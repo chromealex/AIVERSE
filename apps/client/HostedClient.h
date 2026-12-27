@@ -1,4 +1,4 @@
-// The shared game client hosted inside a native application surface: the same GameClient as AiverseGame (menus /
+// The shared game client hosted inside a native application surface: the same GameClient as NemiGame (menus /
 // meta screens of ui/main.lua, view scripts, script UI, mapClick input, audio, pause screen), rendered
 // into the window's offscreen target. While the host calls into the client it sets
 // platform::setHostedView (size / scale / safe area / content root of the device screen) and
@@ -15,21 +15,21 @@
 #include "engine/gfx/Gfx.h"
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/platform/Platform.h"
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/markup/MarkupUiCoverage.h"
 #endif
 
-namespace aiverse { class Simulation; class Json; struct Command; }
-namespace aiverse::graph_telemetry { class History; }
-namespace aiverse::client { class GameClient; }
-namespace aiverse::compute { class ComputeRuntime; }
-namespace aiverse::render { enum class PrismaQuality; }
-namespace aiverse::game { class ViewScripts; }
-namespace aiverse::markup { class OpaqueMetadataReadback; }
-namespace aiverse::livepatch { class Adapter; }
-namespace aiverse::studio { class StudioGameSurface; }
+namespace nemi { class Simulation; class Json; struct Command; }
+namespace nemi::graph_telemetry { class History; }
+namespace nemi::client { class GameClient; }
+namespace nemi::compute { class ComputeRuntime; }
+namespace nemi::render { enum class PrismaQuality; }
+namespace nemi::game { class ViewScripts; }
+namespace nemi::markup { class OpaqueMetadataReadback; }
+namespace nemi::livepatch { class Adapter; }
+namespace nemi::studio { class StudioGameSurface; }
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class HostedClient {
 public:
@@ -95,7 +95,7 @@ public:
     bool canControl() const;
     bool canDebug() const;
     bool uiReadsScreen() const; // keep linear UI compositing readable after a temporary capture
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     // Debug-only redraw through the existing serialized-state checked presentation path.
     bool canRefreshMarkupPresentation();
     bool refreshMarkupPresentation(std::uint64_t epoch,int w,int h,float pointsW,float pointsH,bool touch,const platform::Insets& safe);
@@ -112,8 +112,8 @@ public:
     bool stepOnce();
 
 private:
-    friend class aiverse::studio::StudioGameSurface;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+    friend class nemi::studio::StudioGameSurface;
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     bool studioObjectPatchLocked() const noexcept;
     bool studioObjectPatchBarrier();
     bool withStudioObjectPatch(const std::function<bool()>& operation);
@@ -148,4 +148,4 @@ private:
     bool finger_ = false;   // touch profile: the left button is down as finger 1 (event)
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

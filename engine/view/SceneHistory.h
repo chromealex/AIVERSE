@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 // One presentation entity per occurrence, including anonymous sources.
 // Frame handles are local to this owner. Copying a snapshot preserves its
 // handles. Clearing a frame retires every handle before reusing dense slots.
@@ -118,4 +118,4 @@ void beginSceneHistory(uint64_t revision, uint64_t& previous, uint32_t& frame, R
     }
     if (++frame % 256 == 0) (pruneScene(rows, frame), ...);
 }
-} // namespace aiverse::view
+} // namespace nemi::view

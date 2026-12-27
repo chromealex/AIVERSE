@@ -9,7 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GeometryClipmapMacroReplayCapture {
     std::shared_ptr<GeometryClipmapGpuRenderer> owner;
     GeometryClipmapGpuLease view;
@@ -190,7 +190,7 @@ inline bool registerGeometryClipmapMacroReplay(Renderer3D& renderer,
     // after custom terrain registration. Arm the same opt-in earlier for
     // terrain so it can prewarm the actual FP32 scratch permutations.
     if(!renderer.macroTileReplayRequested()){
-        const char* enabled=std::getenv("AIVERSE_MACRO_LOCAL_TILES");
+        const char* enabled=std::getenv("NEMI_MACRO_LOCAL_TILES");
         if(enabled&&std::strcmp(enabled,"1")==0)renderer.enableMacroLocalTiles();
     }
     if(!renderer.macroTileReplayRequested())return false;
@@ -218,4 +218,4 @@ inline bool registerGeometryClipmapMacroReplay(Renderer3D& renderer,
             return capture->bind(d,renderer,ctx,cmd);
         });
 }
-} // namespace aiverse::render
+} // namespace nemi::render

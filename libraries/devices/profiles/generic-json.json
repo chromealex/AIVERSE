@@ -1,7 +1,7 @@
 {
   "id": "generic-json",
   "kind": "envelope",
-  "vendor": "AIVERSE",
+  "vendor": "Nemi",
   "model": "Generic bridge",
   "notes": "Array of sightings for custom bridges and phone apps: address, rssi, hex advertisement, time in ms.",
   "envelope": {"items": "", "address": "mac", "rssi": "rssi", "advertisement": "rawData", "time": "timestamp", "timeUnit": "ms", "receiver": "gateway"}

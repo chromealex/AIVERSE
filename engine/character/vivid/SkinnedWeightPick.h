@@ -12,7 +12,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct SkinnedWeightSurface {
     std::vector<render::float3> world;
     std::vector<std::uint8_t> included;
@@ -192,4 +192,4 @@ inline SculptPick pickSkinnedWeightVertex(
     }
     return best;
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

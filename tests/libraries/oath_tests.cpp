@@ -1,12 +1,12 @@
-#include "aiverselib/systems/Oath.h"
+#include "nemilib/systems/Oath.h"
 #include "engine/mechanics/EcsDamageSystems.h"
 #include <iostream>
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::lib::systems;
-namespace m=aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib::systems;
+namespace m=nemi::lib::mechanics;
 
 static void check(bool result,const char* why) {
     if(!result)throw std::runtime_error(why);

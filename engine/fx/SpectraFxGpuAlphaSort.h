@@ -1,7 +1,7 @@
 // SpectraFX Metal-only GPU back-to-front alpha sorting.
 // Sorts GPU-evolved particle slot indices without synchronous CPU readback.
 // Uses separate compute encoders per bitonic merge pass to make storage
-// hazards explicit in the current AIVERSE RHI (no per-dispatch barrier API).
+// hazards explicit in the current Nemi RHI (no per-dispatch barrier API).
 // This is deliberately capped at 4096 slots; CPU particle sorting remains
 // the default when this opt-in backend is unsupported.
 #pragma once
@@ -16,9 +16,9 @@
 #include "../render/Math3D.h"
 #include "SpectraFxGpuEvolution.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kSpectraFxAlphaSortMetal = "";
 #else
 inline constexpr const char* kSpectraFxAlphaSortMetal=R"MSL(
@@ -255,4 +255,4 @@ private:
     uint32_t count_=0,padded_=0;
     std::string error_;
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

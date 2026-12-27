@@ -1,10 +1,10 @@
-#include <aiverselib/BehaviorData.h>
+#include <nemilib/BehaviorData.h>
 #include <cstdlib>
 #include <iostream>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 static void check(bool value) {if (!value) std::abort();}
 template<class Fn>
 static void rejects(Fn fn,std::string_view path) {

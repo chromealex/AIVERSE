@@ -7,7 +7,7 @@
 #include "HybridAoReceiverRegion.h"
 #include <cmath>
 #include <algorithm>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // RGB is the unoccluded indirect DIFFUSE radiance, already weighted by
 // material/BRDF; alpha is the exact previous AO multiplier in the HDR
 // scene. Negative alpha denotes an uncertified pixel (including overlays).
@@ -169,7 +169,7 @@ layout(std140,binding=16) uniform Params{mat4 inverseViewProjection;uvec4 extent
 )S")+hybridAoCompositeGuide+"\nvoid main(){uvec2 p=gl_GlobalInvocationID.xy;\n"+hybridAoCompositeBody+"}";
 }
 inline std::string hybridAoCompositeMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3
@@ -187,7 +187,7 @@ using namespace metal;
 #define MATCH_SURFACE(a,b) all((a)==(b))
 #define STORE(v) dst.write(v,p)
 struct Params{float4x4 inverseViewProjection;uint4 extent;float4 settings;uint4 flags;float4 depthSettings;float4 receiverBounds;float4 receiverYBounds;};
-)S"))+hybridAoCompositeGuide+AIVERSE_MSL_SOURCE(R"S(
+)S"))+hybridAoCompositeGuide+NEMI_MSL_SOURCE(R"S(
 kernel void cs_main(texture2d<float,access::write> dst [[texture(0)]],
  texture2d<float,access::read> sceneTex [[texture(4)]],
  texture2d<float,access::read> lobeTex [[texture(5)]],

@@ -1,4 +1,4 @@
-// AIVERSE immutable prefab definitions -> real SceneLoadCoordinator spawn API.
+// Nemi immutable prefab definitions -> real SceneLoadCoordinator spawn API.
 // Intentionally no mutation of SceneAsset, global World state, or immutable T.
 // A single catalog is retained by every callback and may be shared across
 // additive scenes, editor preview and independent Simulation Worlds.
@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 // A scene may include lights/markers that lack a particular config domain.
 // Reject by default; Skip permits optional domains in a composed spawner.
@@ -123,4 +123,4 @@ private:
     std::vector<Spawn> stages_;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

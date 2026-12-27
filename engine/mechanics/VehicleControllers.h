@@ -14,7 +14,7 @@
 #include <optional>
 #include <span>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr Real kVehicleCoordLimit=Real::fromInt(100000),kVehicleMaxSpeed=Real::fromInt(1000),kVehicleMaxMass=Real::fromInt(1000000),
     kVehicleMaxExtent=Real::fromInt(1000),kVehicleTwoPi=Real::fromRatio(6283185,1000000),kVehicleRpmPerRadS=Real::fromRatio(9549297,1000000);
 inline constexpr std::size_t kVehicleMaxWheels=16,kVehicleMaxCurve=64,kVehicleMaxGears=16;

@@ -43,13 +43,13 @@
     "engine/platform/haptics/HapticsNone.cpp",
     "engine/platform/haptics/HapticsWeb.cpp",
     "engine/platform/haptics/HapticsWin.cpp",
-    "libraries/include/aiverselib/gameplay/Feedback.h",
+    "libraries/include/nemilib/gameplay/Feedback.h",
     "platform/android/template/app/src/main/AndroidManifest.xml",
-    "platform/android/template/app/src/main/java/com/aiverse/platform/AiverseActivity.java",
+    "platform/android/template/app/src/main/java/software/nemi/platform/NemiActivity.java",
     "skills/catalog.json",
-    "skills/ui/aiverse-feedback/SKILL.md",
-    "skills/ui/aiverse-haptics/SKILL.md",
-    "skills/ui/aiverse-input/SKILL.md",
+    "skills/ui/nemi-feedback/SKILL.md",
+    "skills/ui/nemi-haptics/SKILL.md",
+    "skills/ui/nemi-input/SKILL.md",
     "tests/haptics_mcp.py",
     "tests/haptics_tests.cpp",
     "tests/libraries/enhanced_input_config_tests.cpp",
@@ -65,7 +65,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Mac job 88 on e0f013d2aa (code = 46cadf53d6): haptics, haptics_mcp, library_enhanced_input_config, aiverse_gameplay_tests pass; aiverse_client with GameClient, FPS client and the macOS Core Haptics backend builds.",
+      "note": "Mac job 88 on e0f013d2aa (code = 46cadf53d6): haptics, haptics_mcp, library_enhanced_input_config, nemi_gameplay_tests pass; nemi_client with GameClient, FPS client and the macOS Core Haptics backend builds.",
       "evidence": [
         "docs/evidence/haptic-feedback-mac-88.log.txt",
         "docs/evidence/haptic-feedback-mac-84.log.txt"
@@ -73,7 +73,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Presentation-only platform service beside the gamepad backends (same AIVERSE_PLATFORM split, same slot numbering); sources are templates over the existing owners' presentation copies (physics::Scene contact events, lib::mechanics::VehicleTelemetry, physis::QuakeEvent) so the platform header pulls none of them; nothing writes ECS state, commands or checksums. Player preference extends the InputFlow user profile instead of a new store; lib_feedback gains a Haptic action kind instead of a parallel dispatcher. tools/layers/check_layers.py passes.",
+      "note": "Presentation-only platform service beside the gamepad backends (same NEMI_PLATFORM split, same slot numbering); sources are templates over the existing owners' presentation copies (physics::Scene contact events, lib::mechanics::VehicleTelemetry, physis::QuakeEvent) so the platform header pulls none of them; nothing writes ECS state, commands or checksums. Player preference extends the InputFlow user profile instead of a new store; lib_feedback gains a Haptic action kind instead of a parallel dispatcher. tools/layers/check_layers.py passes.",
       "evidence": [
         "docs/haptics.md",
         "engine/platform/HapticSources.h"
@@ -91,15 +91,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "New aiverse-haptics (registered in tools/skills/catalog.py, catalog regenerated, catalog.py check and tools/skills/audit.py --strict: 0 errors); aiverse-input and aiverse-feedback point to it.",
+      "note": "New nemi-haptics (registered in tools/skills/catalog.py, catalog regenerated, catalog.py check and tools/skills/audit.py --strict: 0 errors); nemi-input and nemi-feedback point to it.",
       "evidence": [
-        "skills/ui/aiverse-haptics/SKILL.md",
+        "skills/ui/nemi-haptics/SKILL.md",
         "skills/catalog.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Mac job 84 on 46cadf53d6: haptics_mcp 1/1 through the built aiversemcp (fixture game: get, validate errors with paths, set + read-back + stale refusal + removal, previews); audit_registry haptics family PASS, tools/list == mcp_registry.",
+      "note": "Mac job 84 on 46cadf53d6: haptics_mcp 1/1 through the built nemimcp (fixture game: get, validate errors with paths, set + read-back + stale refusal + removal, previews); audit_registry haptics family PASS, tools/list == mcp_registry.",
       "evidence": [
         "docs/evidence/haptic-feedback-mac-84.log.txt",
         "tests/haptics_mcp.py"
@@ -168,7 +168,7 @@
       "note": "game.json example block, native host loop and lib_feedback routing in docs/haptics.md and the skill.",
       "evidence": [
         "docs/haptics.md",
-        "skills/ui/aiverse-haptics/SKILL.md"
+        "skills/ui/nemi-haptics/SKILL.md"
       ]
     },
     "tests": {
@@ -208,7 +208,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-haptics"
+      "nemi-haptics"
     ],
     "mcp_tools": [
       "haptics_get",

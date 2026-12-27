@@ -22,7 +22,7 @@
 #else
 #error Unsupported host for project asset writer lock
 #endif
-namespace aiverse::editor {
+namespace nemi::editor {
 class ProjectAssetWriteLock {
     using Path=std::filesystem::path;
 #if defined(_WIN32)
@@ -82,4 +82,4 @@ public:
         const auto handle=it->second.handle;leases.erase(it);release(handle);
     }
 };
-} // namespace aiverse::editor
+} // namespace nemi::editor

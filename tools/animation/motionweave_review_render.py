@@ -4,7 +4,7 @@ slide plots and a side-by-side MP4.
 
     python3 tools/animation/motionweave_review_render.py <review-dir> [variant ...]
 
-Input: <review-dir>/<variant>.csv from aiverse_motionweave_locomotion_review.
+Input: <review-dir>/<variant>.csv from nemi_motionweave_locomotion_review.
 Output (same dir): <variant>_sheet.png, footprints.png, slide.png, review.mp4
 (MP4 only when ffmpeg is on PATH). Pure CPU stick figures (Pillow), not a
 Metal render: the skeleton is drawn exactly from the evaluated MotionWeave pose.

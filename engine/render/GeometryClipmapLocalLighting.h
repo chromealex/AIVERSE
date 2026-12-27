@@ -3,7 +3,7 @@
 #pragma once
 #include "engine/render/GeometryClipmapLocalLightingShaders.h"
 #include "engine/render/Lights.h"
-namespace aiverse::render {
+namespace nemi::render {
 static_assert(sizeof(LightUniforms)==1328,"canonical LightU ABI");
 struct GeometryClipmapLocalLighting {
     const gfx::Device* device=nullptr;
@@ -38,4 +38,4 @@ inline void bindGeometryClipmapLocalLighting(gfx::Device& d,
     d.setUniforms(kGeometryClipmapLocalLightUniformSlot,&l.uniforms,sizeof l.uniforms);
     d.setTexture(geometryClipmapLocalLightTextureSlot(vt,far),l.texture);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

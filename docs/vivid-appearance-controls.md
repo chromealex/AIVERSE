@@ -130,7 +130,7 @@ culling checks, and are not a substitute for authored anatomical morph targets.
 
 Parameter families were informed by Epic's [hair overrides](https://dev.epicgames.com/documentation/metahuman/hair-overrides)
 and [skin material tools](https://dev.epicgames.com/documentation/metahuman/skin-material-tools).
-This implements a portable subset plus AIVERSE controls, not the full MetaHuman
+This implements a portable subset plus Nemi controls, not the full MetaHuman
 Creator parameter/texture library.
 
 ## Verification status

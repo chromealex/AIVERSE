@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct LumaAdaptiveSettings {
     float targetGpuFrameMs=16.6f;
@@ -108,4 +108,4 @@ private:
     uint32_t slow_=0,fast_=0,cooldown_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

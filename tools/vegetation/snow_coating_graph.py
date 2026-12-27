@@ -67,7 +67,7 @@ def build_library(destination):
         raise ValueError('output exists; refusing overwrite')
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pkg'))
-    from aiverse_pkg import package_dir
+    from nemi_pkg import package_dir
     source = package_dir('vegetation-pbr')  # AIVERSE-PACKAGES catalog
     destination.mkdir(parents=True)
     materials = {}

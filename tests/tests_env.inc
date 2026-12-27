@@ -193,7 +193,7 @@ TEST(env_fog_ellipse_start_reveal_and_no_memory) {
 namespace {
 struct HookProbe {
     using Body = game::NativeModule::Body;
-    static aiverse::SystemAccess tickAccess() { return game::nativeOpsAccess(game::NativeOps::None); }   // tick reads events only
+    static nemi::SystemAccess tickAccess() { return game::nativeOpsAccess(game::NativeOps::None); }   // tick reads events only
     static void setup(game::GameCore& m, Simulation& sim, game::NativeState& s, const Json& cfg) {
         s.values["on"] = cfg.getInt("on", 0);
         s.values["entities"] = int64_t(m.mapData()["entities"].size());   // the setup map is readable

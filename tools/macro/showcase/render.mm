@@ -428,7 +428,7 @@ while(k<17&&fscanf(cat,"%119s%f%f%f",key,p,p+1,p+2)==4){@autoreleasepool{
 memset(overlay.contents,0,W*H*4);auto cs=CGColorSpaceCreateDeviceRGB();auto ctx=CGBitmapContextCreate(overlay.contents,W,H,8,W*4,cs,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
 model(k);
 const char* objects[]={"Leaf lamina","Blade","Tree trunk","Timber board","Wind-shaped sand","River pebble","Metal can","Draped cloth","Concrete block","Clay brick","Road segment","Plaster vase","Leather cover","Bottle stopper","Curled sheet","Rubber ring","Wood tabletop"};
-label(ctx,@"AIVERSE    /    RENDERING LAB",82,60,24,true);
+label(ctx,@"Nemi    /    RENDERING LAB",82,60,24,true);
 label(ctx,[NSString stringWithFormat:@"MACRO       %02d   /   17",k+1],1580,61,27,true);
 label(ctx,[NSString stringWithUTF8String:names[k]],49,132,60,true);
 label(ctx,@"01    BASE MESH",52,199,24,true);label(ctx,@"02    FINAL RENDER",800,199,24,true);label(ctx,@"03    MATERIAL MAPS",1550,199,24,true);

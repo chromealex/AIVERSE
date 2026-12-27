@@ -43,15 +43,15 @@
     "engine/platform/PlatformCommon.h",
     "engine/platform/android/PlatformAndroid.cpp",
     "skills/catalog.json",
-    "skills/gameplay/aiverse-mods/SKILL.md",
-    "skills/workflow/aiverse-content-mods/SKILL.md",
+    "skills/gameplay/nemi-mods/SKILL.md",
+    "skills/workflow/nemi-content-mods/SKILL.md",
     "tests/mods/mods_logic.cpp",
     "tests/mods/mods_test.cpp",
     "tests/mods_mcp.py",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tools/mcp/audit_registry.py",
-    "tools/mods/aiverse_mod.py",
-    "tools/mods/test_aiverse_mod.py",
+    "tools/mods/nemi_mod.py",
+    "tools/mods/test_nemi_mod.py",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -63,7 +63,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "engine/mods (AIVERSE::mods): aiverse-game-mod-1 manifests with per-file SHA-256, Ed25519 trust compatible with tools/pkg/aiverse_signing.py (SHA-512 + Monocypher curve equation), game.json mods policy (assets/data/ui/logic for trusted and sandboxed mods, allowUnsigned, authors/trust file), player order + requires/conflicts/loadAfter/loadBefore ordered by the engine graph core (lib::topological), file/key/logic conflicts, setHash, RFC 7386 patches; platform::setContentOverlay with the protected-build rule; client activation and UI Lua mods table; nativeModules modTwin run by NativeModules::load through the existing Lua twin path.",
+      "note": "engine/mods (NEMI::mods): aiverse-game-mod-1 manifests with per-file SHA-256, Ed25519 trust compatible with tools/pkg/nemi_signing.py (SHA-512 + Monocypher curve equation), game.json mods policy (assets/data/ui/logic for trusted and sandboxed mods, allowUnsigned, authors/trust file), player order + requires/conflicts/loadAfter/loadBefore ordered by the engine graph core (lib::topological), file/key/logic conflicts, setHash, RFC 7386 patches; platform::setContentOverlay with the protected-build rule; client activation and UI Lua mods table; nativeModules modTwin run by NativeModules::load through the existing Lua twin path.",
       "evidence": [
         "engine/mods/Mods.h",
         "engine/mods/Ed25519.h",
@@ -92,15 +92,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/gameplay/aiverse-mods registered in the generated catalog (catalog check passes); search 'моды для игроков' / 'player mods' ranks it first.",
+      "note": "skills/gameplay/nemi-mods registered in the generated catalog (catalog check passes); search 'моды для игроков' / 'player mods' ranks it first.",
       "evidence": [
-        "skills/gameplay/aiverse-mods/SKILL.md",
+        "skills/gameplay/nemi-mods/SKILL.md",
         "docs/evidence/player-mods-guards-2026-12-12.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Six mods_* Workspace ops; CTest mods_mcp drives the built aiversemcp on a copied template (policy set/refuse/read-back, scaffold, manifest update, sandboxed vs signed-trusted resolution, JSON key conflict and winner, preview of merged rules, path confinement, tampering refused); audit_registry family 'mods'.",
+      "note": "Six mods_* Workspace ops; CTest mods_mcp drives the built nemimcp on a copied template (policy set/refuse/read-back, scaffold, manifest update, sandboxed vs signed-trusted resolution, JSON key conflict and winner, preview of merged rules, path confinement, tampering refused); audit_registry family 'mods'.",
       "evidence": [
         "tests/mods_mcp.py",
         "docs/evidence/player-mods-mcp-2026-12-12.json"
@@ -146,7 +146,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux x64 clang Release: tests and AiverseGame with Vulkan (lavapipe) pass. NOT RUN: macOS (Mac gate), Windows, Android (PlatformAndroid reader changed), iOS, web; protected build with mods (code review only).",
+      "note": "Linux x64 clang Release: tests and NemiGame with Vulkan (lavapipe) pass. NOT RUN: macOS (Mac gate), Windows, Android (PlatformAndroid reader changed), iOS, web; protected build with mods (code review only).",
       "evidence": [
         "docs/evidence/player-mods-unit-2026-12-12.json",
         "docs/evidence/player-mods-logic-2026-12-12.json"
@@ -154,14 +154,14 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new third-party dependency: Monocypher already vendored (aiverse_crypto); SHA-512 added in engine/mods/Ed25519.cpp. New static library aiverse_mods (alias AIVERSE::mods) linked by the client, hosted client and editor core.",
+      "note": "No new third-party dependency: Monocypher already vendored (nemi_crypto); SHA-512 added in engine/mods/Ed25519.cpp. New static library nemi_mods (alias NEMI::mods) linked by the client, hosted client and editor core.",
       "evidence": [
         "CMakeLists.txt"
       ]
     },
     "headless": {
       "status": "pass",
-      "note": "Resolution and the overlay are headless (CTest mods, mods_mcp through aiversemcp --no-editor); mods_logic runs the simulation headless with a mod twin from the overlay.",
+      "note": "Resolution and the overlay are headless (CTest mods, mods_mcp through nemimcp --no-editor); mods_logic runs the simulation headless with a mod twin from the overlay.",
       "evidence": [
         "docs/evidence/player-mods-logic-2026-12-12.json",
         "docs/evidence/player-mods-mcp-2026-12-12.json"
@@ -169,7 +169,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "docs/mods.md walks through policy, a mod folder, signing and order; tests/mods_mcp.py and tools/mods/test_aiverse_mod.py are end-to-end usage examples.",
+      "note": "docs/mods.md walks through policy, a mod folder, signing and order; tests/mods_mcp.py and tools/mods/test_nemi_mod.py are end-to-end usage examples.",
       "evidence": [
         "docs/mods.md",
         "tests/mods_mcp.py"
@@ -177,7 +177,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CTest mods (75 checks), mods_logic, mods_mcp, tools/mods/test_aiverse_mod.py (4), Studio web test:dock 80 / test:shell 68, guards. aiverse_tests does not compile on this main for an unrelated missing header (tools/modeling/Modeling.h).",
+      "note": "CTest mods (75 checks), mods_logic, mods_mcp, tools/mods/test_nemi_mod.py (4), Studio web test:dock 80 / test:shell 68, guards. nemi_tests does not compile on this main for an unrelated missing header (tools/modeling/Modeling.h).",
       "evidence": [
         "docs/evidence/player-mods-unit-2026-12-12.json",
         "docs/evidence/player-mods-logic-2026-12-12.json",
@@ -212,7 +212,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-mods"
+      "nemi-mods"
     ],
     "mcp_tools": [
       "mods_policy_get",

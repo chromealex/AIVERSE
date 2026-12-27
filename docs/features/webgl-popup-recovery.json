@@ -47,7 +47,7 @@
       "status": "pass",
       "note": "Reuses the existing publication workflow.",
       "evidence": [
-        "skills/workflow/aiverse-site-publish/SKILL.md"
+        "skills/workflow/nemi-site-publish/SKILL.md"
       ]
     },
     "mcp": {
@@ -130,7 +130,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-site-publish"
+      "nemi-site-publish"
     ],
     "mcp_tools": [],
     "studio_panels": [],

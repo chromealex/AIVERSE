@@ -53,7 +53,7 @@ jobs:
           set -euo pipefail
           g++ -std=c++20 -O1 -Wno-misleading-indentation -I. -Ilibraries/include \
             tools/buildings/building_style_export.cpp engine/core/Fixed.cpp engine/data/Json.cpp \
-            -o /tmp/aiverse_building_export
+            -o /tmp/nemi_building_export
       - name: Generate real sci-fi GLB models, two deterministic seeds
         shell: bash
         run: |
@@ -61,27 +61,27 @@ jobs:
           mkdir -p build/building-preview
           for kind in barracks command factory depot; do
             for seed in 3 7; do
-              /tmp/aiverse_building_export --style engine/assets/building-styles/scifi.json \
+              /tmp/nemi_building_export --style engine/assets/building-styles/scifi.json \
                 --structure "$kind" --seed "$seed" \
                 --out "build/building-preview/${kind}-seed${seed}.glb"
             done
           done
           # Functional property recipes are independent of architectural setting.
           for style in scifi modern; do
-            /tmp/aiverse_building_export --style "engine/assets/building-styles/${style}.json" \
+            /tmp/nemi_building_export --style "engine/assets/building-styles/${style}.json" \
               --recipe engine/assets/building-recipes/multiuse-open.json \
               --out "build/building-preview/${style}-multiuse-open.glb"
-            /tmp/aiverse_building_export --style "engine/assets/building-styles/${style}.json" \
+            /tmp/nemi_building_export --style "engine/assets/building-styles/${style}.json" \
               --recipe engine/assets/building-recipes/two-floor-workshop.json \
               --out "build/building-preview/${style}-two-floor-workshop.glb"
-            /tmp/aiverse_building_export --style "engine/assets/building-styles/${style}.json" \
+            /tmp/nemi_building_export --style "engine/assets/building-styles/${style}.json" \
               --recipe engine/assets/building-recipes/vertical-circulation.json \
               --out "build/building-preview/${style}-vertical-circulation.glb"
           done
           # Validate the new constructive W/H/D solver separately without
           # losing default-model screenshots if it still fails some settings.
           for kind in barracks command factory depot; do
-            if /tmp/aiverse_building_export --style engine/assets/building-styles/scifi.json \
+            if /tmp/nemi_building_export --style engine/assets/building-styles/scifi.json \
                --structure "$kind" --size 28 15 24 --seed 42 \
                --out "build/building-preview/${kind}-28x15x24.glb"; then
               echo "sized ${kind}: OK"
@@ -94,12 +94,12 @@ jobs:
         shell: bash
         run: |
           python3 tools/buildings/qa_batch_20.py --root . \
-            --exporter /tmp/aiverse_building_export \
+            --exporter /tmp/nemi_building_export \
             --out build/building-preview/batch-20 --allow-failures
       - name: Preserve 20-building meshes and structured QA reports
         uses: actions/upload-artifact@v4
         with:
-          name: aiverse-building-batch-20
+          name: nemi-building-batch-20
           path: |
             build/building-preview/batch-20/*.glb
             build/building-preview/batch-20/report.csv
@@ -110,7 +110,7 @@ jobs:
       - name: Preserve raw GLB models for review and actual screenshots
         uses: actions/upload-artifact@v4
         with:
-          name: aiverse-sci-fi-building-glb
+          name: nemi-sci-fi-building-glb
           path: build/building-preview/*.glb
           if-no-files-found: error
           retention-days: 7
@@ -146,45 +146,45 @@ jobs:
         run: |
           set -euo pipefail
           FLAGS="-std=c++20 -O1 -Wall -Wextra -Werror -Wno-misleading-indentation -pedantic -I. -Ilibraries/include"
-          g++ $FLAGS tests/libraries/building_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/aiverse_building_tests
-          g++ $FLAGS tests/libraries/building_style_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/aiverse_building_style_tests
-          g++ $FLAGS tools/buildings/building_style_export.cpp engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/aiverse_building_export
-          g++ $FLAGS tests/libraries/building_runtime_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/aiverse_building_runtime_tests
+          g++ $FLAGS tests/libraries/building_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/nemi_building_tests
+          g++ $FLAGS tests/libraries/building_style_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/nemi_building_style_tests
+          g++ $FLAGS tools/buildings/building_style_export.cpp engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/nemi_building_export
+          g++ $FLAGS tests/libraries/building_runtime_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/nemi_building_runtime_tests
           g++ -std=c++20 -O1 -Wall -Wextra -Werror -I. \
-            tests/libraries/building_surface_pattern_tests.cpp -o /tmp/aiverse_building_surface_pattern_tests
-          g++ $FLAGS tests/libraries/building_feature_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/aiverse_building_feature_tests
+            tests/libraries/building_surface_pattern_tests.cpp -o /tmp/nemi_building_surface_pattern_tests
+          g++ $FLAGS tests/libraries/building_feature_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/nemi_building_feature_tests
           # Independent of any engine object/library linkage:
           g++ -std=c++20 -O1 -Wall -Wextra -Werror -I. \
-            tests/libraries/building_structure_graph_tests.cpp -o /tmp/aiverse_building_structure_graph_tests
+            tests/libraries/building_structure_graph_tests.cpp -o /tmp/nemi_building_structure_graph_tests
           # Compile the Renderer3D adapter even without a live GPU in CI.
           g++ $FLAGS tests/libraries/building_dual_leaf_restore_tests.cpp \
             engine/world/SpatialWorld.cpp engine/world/TriangleCollision.cpp engine/core/Fixed.cpp engine/data/Json.cpp \
-            -o /tmp/aiverse_building_dual_leaf_restore_tests
+            -o /tmp/nemi_building_dual_leaf_restore_tests
           # Link the PNG encoder used by the preview without pulling other Studio editor operations.
           g++ $FLAGS -ffunction-sections -fdata-sections -Wl,--gc-sections \
             apps/studio-native/tests/StudioBuildingTopologyTests.cpp apps/editor/core/BrandingOps.cpp \
-            engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/aiverse_studio_building_topology_tests
+            engine/core/Fixed.cpp engine/data/Json.cpp -o /tmp/nemi_studio_building_topology_tests
           g++ $FLAGS -fsyntax-only tests/render/runtime_building_model_compile.cpp
           g++ $FLAGS -fsyntax-only examples/world/runtime-building/main.cpp
       - name: Run genre-neutral building regression tests
         shell: bash
         run: |
           set -euo pipefail
-          /tmp/aiverse_building_tests
-          /tmp/aiverse_building_style_tests "$GITHUB_WORKSPACE"
-          /tmp/aiverse_building_runtime_tests "$GITHUB_WORKSPACE"
-          /tmp/aiverse_building_feature_tests "$GITHUB_WORKSPACE"
-          /tmp/aiverse_building_structure_graph_tests
-          /tmp/aiverse_building_surface_pattern_tests
-          /tmp/aiverse_building_dual_leaf_restore_tests
-          /tmp/aiverse_studio_building_topology_tests "$GITHUB_WORKSPACE"
+          /tmp/nemi_building_tests
+          /tmp/nemi_building_style_tests "$GITHUB_WORKSPACE"
+          /tmp/nemi_building_runtime_tests "$GITHUB_WORKSPACE"
+          /tmp/nemi_building_feature_tests "$GITHUB_WORKSPACE"
+          /tmp/nemi_building_structure_graph_tests
+          /tmp/nemi_building_surface_pattern_tests
+          /tmp/nemi_building_dual_leaf_restore_tests
+          /tmp/nemi_studio_building_topology_tests "$GITHUB_WORKSPACE"
       - name: Export all twelve procedural architectural PBR styles
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build/building-settings-qa
           for id in medieval-fantasy dark-fantasy steampunk cyberpunk scifi-space alien-civilization post-apocalypse modern ancient-civilizations asian-historical solarpunk underwater; do
-            /tmp/aiverse_building_export --style "engine/assets/building-styles/$id.json" \
+            /tmp/nemi_building_export --style "engine/assets/building-styles/$id.json" \
               --structure residence --seed 17 \
               --out "build/building-settings-qa/$id.glb"
           done
@@ -194,7 +194,7 @@ jobs:
       - name: Preserve generated setting GLBs for offline renderer review
         uses: actions/upload-artifact@v4
         with:
-          name: aiverse-twelve-building-settings-pbr
+          name: nemi-twelve-building-settings-pbr
           path: build/building-settings-qa/*.glb
           if-no-files-found: error
           retention-days: 7
@@ -205,19 +205,19 @@ jobs:
           FLAGS="-std=c++20 -O1 -Wall -Wextra -Werror -Wno-misleading-indentation -pedantic -I. -Ilibraries/include"
           g++ $FLAGS tests/studio/BuildingGenerationTests.cpp apps/studio-native/StudioAssetCatalog.cpp \
             engine/core/Fixed.cpp engine/data/Json.cpp -lsqlite3 \
-            -o /tmp/aiverse_studio_building_tests
+            -o /tmp/nemi_studio_building_tests
       - name: Run native Studio content/GUID acceptance
         shell: bash
-        run: /tmp/aiverse_studio_building_tests "$GITHUB_WORKSPACE"
+        run: /tmp/nemi_studio_building_tests "$GITHUB_WORKSPACE"
       - name: Export four sci-fi functions at the requested exact envelope
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p /tmp/aiverse-buildings
+          mkdir -p /tmp/nemi-buildings
           for kind in barracks command factory depot; do
-            /tmp/aiverse_building_export --style engine/assets/building-styles/scifi.json \
+            /tmp/nemi_building_export --style engine/assets/building-styles/scifi.json \
               --structure "$kind" --size 28 15 24 --seed 42 \
-              --out "/tmp/aiverse-buildings/$kind.glb"
+              --out "/tmp/nemi-buildings/$kind.glb"
           done
       - name: Check GLB header, mesh bounds and distinct silhouettes
         shell: bash
@@ -225,7 +225,7 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, struct
           meshes = []
-          for path in sorted(pathlib.Path('/tmp/aiverse-buildings').glob('*.glb')):
+          for path in sorted(pathlib.Path('/tmp/nemi-buildings').glob('*.glb')):
               data = path.read_bytes()
               magic, version, length = struct.unpack_from('<III', data)
               assert magic == 0x46546c67 and version == 2 and length == len(data), path

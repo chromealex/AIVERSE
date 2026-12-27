@@ -8,8 +8,8 @@
 #include <limits>
 #include <stdexcept>
 
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 
 static void check(bool value,const char* message) {
     if(!value)throw std::runtime_error(message);

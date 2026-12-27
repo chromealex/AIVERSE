@@ -12,14 +12,14 @@
 #include <limits>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::render;
-namespace fx = aiverse::motionweave_fixture;
-namespace aiverse::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
+using namespace nemi;
+using namespace nemi::render;
+namespace fx = nemi::motionweave_fixture;
+namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 
 namespace {
 int checks = 0;
-#define CHECK(x) do { AIVERSE_TEST_CHECK(x); ++checks; } while (0)
+#define CHECK(x) do { NEMI_TEST_CHECK(x); ++checks; } while (0)
 bool near(float a, float b, float eps = 1e-4f) { return std::abs(a - b) <= eps; }
 float dist(float3 a, float3 b) { return length(a - b); }
 bool rejects(const Model& m, const std::string& json) {

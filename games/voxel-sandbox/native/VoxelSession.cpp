@@ -3,7 +3,7 @@
 #include "engine/core/Hash.h"
 #include "engine/core/FixedMath.h"
 #include <engine/toolkit/voxellight/VoxelLight.h>
-namespace aiverse::voxelgame {
+namespace nemi::voxelgame {
 using namespace lib::systems;
 namespace {
 enum Tag:uint8_t{Hello='H',Welcome='W',InputMsg='I',SnapshotMsg='S',VoxelMsg='V'};

@@ -7,7 +7,7 @@
 #include <vector>
 #include <string>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t maxPointDepth=24;
 constexpr uint32_t maxPointFrontier=1u<<22; // hard cap; caller usually uses much less
@@ -62,4 +62,4 @@ struct VirtualPointPlan {
 bool planVirtualPoints(const PointShape& shape,const PointView& view,
                        VirtualPointPlan& out,std::string* error=nullptr);
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

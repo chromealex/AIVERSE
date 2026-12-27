@@ -40,7 +40,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct AuthoredTornado {
     std::string id;
@@ -356,4 +356,4 @@ inline std::uint32_t applyIgnition(World& world, const AuthoredIgnition& g) {
     return n;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

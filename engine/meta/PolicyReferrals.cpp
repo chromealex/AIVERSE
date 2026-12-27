@@ -1,6 +1,6 @@
 #include "LiveOpsInternal.h"
 #include "Modules.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 Json referrals(Call &c) {
     auto action = c.req.action;
     const auto &a = c.args();
@@ -52,10 +52,10 @@ Json referrals(Call &c) {
     c.shared.set(c.id, global);
     return current;
 }
-} // namespace aiverse::meta::live
-namespace aiverse::meta {
+} // namespace nemi::meta::live
+namespace nemi::meta {
 void modules::referrals(Modules &m) {
     m.features.insert("referrals");
     m.live["referrals"] = live::referrals;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

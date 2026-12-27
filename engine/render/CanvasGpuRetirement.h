@@ -12,7 +12,7 @@
 #include <utility>
 #include <variant>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class CanvasGpuRetirement final {
 public:
@@ -113,4 +113,4 @@ private:
     uint64_t orphanedResources_=0,enqueueFailures_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

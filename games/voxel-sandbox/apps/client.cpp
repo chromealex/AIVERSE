@@ -1,6 +1,6 @@
-// Voxel host of the game client (AiverseGame): the voxel sandbox game (templates/voxel_sandbox). Single player runs a local authoritative
+// Voxel host of the game client (NemiGame): the voxel sandbox game (templates/voxel_sandbox). Single player runs a local authoritative
 // server over a loopback; --listen also accepts friends (UDP 27200 / WebSocket 27201); --connect joins a server.
-//   AiverseGame [--project DIR] [--listen | --connect udp://host:27200]
+//   NemiGame [--project DIR] [--listen | --connect udp://host:27200]
 // Controls: mouse look (click to capture), WASD, Space jump / swim, Shift sprint, Ctrl sneak, LMB dig / hit,
 // RMB place, 1-9 or wheel pick a hotbar slot, F3 debug, Esc release the mouse.
 #include "games/voxel-sandbox/native/VoxelSession.h"
@@ -19,8 +19,8 @@
 #include <filesystem>
 #include <set>
 
-using namespace aiverse;
-using namespace aiverse::lib::systems;
+using namespace nemi;
+using namespace nemi::lib::systems;
 namespace {
 render::float3 local(Vec3 v,BlockPos o){return {float((v.x-Real::fromInt(o.x)).toDouble()),float((v.y-Real::fromInt(o.y)).toDouble()),float((v.z-Real::fromInt(o.z)).toDouble())};}
 BlockPos cellOf(Vec3 p){return {int32_t(p.x.floorInt()),int32_t(p.y.floorInt()),int32_t(p.z.floorInt())};}
@@ -133,10 +133,10 @@ struct App{
 // Voxel projects (game.json "module": "voxel") in the one game client (apps/client/main.cpp dispatches here).
 int voxelClientMain(int argc,char** argv){
     try{
-        App app;auto engineRoot=platform::resolveEngineDir(AIVERSE_SOURCE_DIR,argv[0]);
+        App app;auto engineRoot=platform::resolveEngineDir(NEMI_SOURCE_DIR,argv[0]);
         std::string project=platform::contentRoot(),connect;   // an exported game; --project otherwise
         for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--project"&&i+1<argc)project=std::filesystem::absolute(argv[++i]).string();else if(a=="--connect"&&i+1<argc)connect=argv[++i];else if(a=="--listen")app.listen=true;
-            else throw std::runtime_error("usage: AiverseGame [--project DIR] [--listen | --connect udp://host:27200]");}
+            else throw std::runtime_error("usage: NemiGame [--project DIR] [--listen | --connect udp://host:27200]");}
         if(app.listen&&!connect.empty())throw std::runtime_error("choose --listen or --connect");
         auto data=voxelgame::readProject([&](const auto& file,auto& text){return platform::readContentFile(project+"/"+file,text);});
         app.rules=data.rules;app.map=data.map;app.content=voxelgame::readContent(app.rules);
@@ -147,7 +147,7 @@ int voxelClientMain(int argc,char** argv){
             if(app.listen&&(!app.udp.open(27200)||!app.ws.open(27201)))throw std::runtime_error("cannot open listen server");
 #endif
         }else{auto conn=net::connectTo(connect);if(!conn)throw std::runtime_error("invalid server address");app.client=std::make_unique<voxelgame::Client>(app.rules,app.map,std::move(conn));}
-        platform::AppConfig cfg;cfg.title=data.manifest.getStr("name","AIVERSE Blocks");cfg.width=1280;cfg.height=720;
+        platform::AppConfig cfg;cfg.title=data.manifest.getStr("name","Nemi Blocks");cfg.width=1280;cfg.height=720;
         // The shared loading screen (game.json "splash"; apps/client/HostBoot.h) shows while the app loads.
         client::useEngineAssets(engineRoot,platform::hostExecutablePath(argv[0]));
         platform::AppCallbacks cb;client::HostBoot boot;boot.install(cb,app,data.manifest["splash"],project);

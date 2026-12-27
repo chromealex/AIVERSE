@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiVolumeRuntime.h"
 #include "LumaWeaveDdgiTracePass.h"
 #include "LumaWeaveDdgiRadiance.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createDdgiRadiancePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=ddgiRadianceSource(true),g=ddgiRadianceSource(false);

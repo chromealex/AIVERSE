@@ -1,10 +1,10 @@
-#include <aiverselib/animation/AnimationMotionWarp.h>
+#include <nemilib/animation/AnimationMotionWarp.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-using namespace aiverse::render;
-using namespace aiverse::lib::animation;
-namespace aiverse::platform { bool readContentFile(const std::string&,std::string&){return false;} }
+using namespace nemi::render;
+using namespace nemi::lib::animation;
+namespace nemi::platform { bool readContentFile(const std::string&,std::string&){return false;} }
 static void check(bool ok,const char* msg) {if(!ok){std::fprintf(stderr,"motion warp: %s\n",msg);std::exit(1);}}
 int main() {
     Model m;m.nodes.resize(1);m.nodes[0].name="root";m.order={0};

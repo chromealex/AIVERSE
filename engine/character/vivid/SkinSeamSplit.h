@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class SkinSeamSplit final {
 public:
     struct Clone {std::uint32_t source=0,target=0;std::size_t mesh=0,primitive=0;};
@@ -218,4 +218,4 @@ public:
         return result;
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

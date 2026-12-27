@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridRayBudgetConfig {
  uint32_t minimum=1,maximum=16,initial=2;
  double targetMs=1.0;

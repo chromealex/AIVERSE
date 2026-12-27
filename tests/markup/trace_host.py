@@ -86,9 +86,9 @@ def verify(client, pack):
     require(digest(pack) == digest(content / "content.rpak"), "bundled pack differs")
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
-        env = {k: v for k, v in os.environ.items() if not k.startswith("AIVERSE_")}
-        env.update(HOME=tmp, CFFIXED_USER_HOME=tmp, AIVERSE_BACKGROUND="1", AIVERSE_AUDIO="off",
-                   AIVERSE_MARKUP_TRACE_FIXTURE="1", AIVERSE_MARKUP_E2E_DELAY_FRAMES="30")
+        env = {k: v for k, v in os.environ.items() if not k.startswith("NEMI_")}
+        env.update(HOME=tmp, CFFIXED_USER_HOME=tmp, NEMI_BACKGROUND="1", NEMI_AUDIO="off",
+                   NEMI_MARKUP_TRACE_FIXTURE="1", NEMI_MARKUP_E2E_DELAY_FRAMES="30")
         job = subprocess.run([client, "--map", "0"], env=env, cwd=tmp, capture_output=True, timeout=150)
         for line in job.stderr.decode(errors="replace").splitlines():
             if line.startswith("[markup-e2e]"):

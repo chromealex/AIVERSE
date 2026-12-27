@@ -3,7 +3,7 @@
 #include "engine/world/ground/GroundEcs.h"
 #include "tests/AlwaysCheck.h"
 #include <iostream>
-using namespace aiverse;
+using namespace nemi;
 
 static std::unique_ptr<Simulation> match(const std::string& ground) {
     std::string rows;
@@ -16,7 +16,7 @@ static std::unique_ptr<Simulation> match(const std::string& ground) {
 static const ground::GroundVolume& field(const Simulation& sim) {
     const ground::GroundVolume* found = nullptr;
     sim.world().eachExistingConst<ground::GroundVolume>([&](Entity, const ground::GroundVolume& v) { found = &v; });
-    AIVERSE_TEST_CHECK(found);
+    NEMI_TEST_CHECK(found);
     return *found;
 }
 static void walk(Simulation& sim, int ticks) {                // moved by hand: this test is about prints, not about orders
@@ -37,12 +37,12 @@ int main() {
     };
     const float soldier = deepest(1.5f, 4.5f), truck = deepest(5, 9), bird = deepest(11, 11.4f);
     std::cout << "deepest: soldier " << soldier << ", truck " << truck << ", bird " << bird << std::endl;
-    AIVERSE_TEST_CHECK(soldier > .05f && soldier < .2f && truck > .05f && bird < .001f);
+    NEMI_TEST_CHECK(soldier > .05f && soldier < .2f && truck > .05f && bird < .001f);
     int prints = 0;
-    static_cast<const World&>(sim->world()).eachExistingConst<ground::GroundWalker>([&](Entity, const ground::GroundWalker& w) { prints += int(w.prints); if (w.prints) AIVERSE_TEST_CHECK(w.sink >= 0); });
-    AIVERSE_TEST_CHECK(prints > 20);
+    static_cast<const World&>(sim->world()).eachExistingConst<ground::GroundWalker>([&](Entity, const ground::GroundWalker& w) { prints += int(w.prints); if (w.prints) NEMI_TEST_CHECK(w.sink >= 0); });
+    NEMI_TEST_CHECK(prints > 20);
     float height = 0;
-    AIVERSE_TEST_CHECK(ground::groundHeight(sim->world(), 20, 3, height) && std::abs(height - .4f) < .01f && !ground::groundHeight(sim->world(), 23.5f, 3, height));
+    NEMI_TEST_CHECK(ground::groundHeight(sim->world(), 20, 3, height) && std::abs(height - .4f) < .01f && !ground::groundHeight(sim->world(), 23.5f, 3, height));
 
     SimSnapshot snap;
     sim->saveState(snap);
@@ -50,15 +50,15 @@ int main() {
     const uint64_t later = sim->checksum(), land = field(*sim).field.checksum();
     sim->loadState(snap);
     walk(*sim, 40);
-    AIVERSE_TEST_CHECK(sim->checksum() == later && field(*sim).field.checksum() == land);
+    NEMI_TEST_CHECK(sim->checksum() == later && field(*sim).field.checksum() == land);
 
     const auto refuses = [](const char* json, const char* where) {
         try { match(json); } catch (const std::exception& e) {
             if (std::string(e.what()).find(where) == std::string::npos) std::cerr << e.what() << "\n";
-            AIVERSE_TEST_CHECK(std::string(e.what()).find(where) != std::string::npos);
+            NEMI_TEST_CHECK(std::string(e.what()).find(where) != std::string::npos);
             return;
         }
-        AIVERSE_TEST_CHECK(!"accepted");
+        NEMI_TEST_CHECK(!"accepted");
     };
     refuses(R"({"fields":[{"at":[0,0,0]}]})", "ground.fields[0]: size");
     refuses(R"({"fields":[{"at":[0,0,0],"size":[4,4],"is":"jam"}]})", "ground.fields[0]: is");

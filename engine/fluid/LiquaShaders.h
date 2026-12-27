@@ -5,7 +5,7 @@
 // The composite writes the surface depth, so the caller's depth buffer hides liquid behind scene geometry.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::fluid::shaders {
+namespace nemi::fluid::shaders {
 
 // cfg:   radius (m), depth clip [0,1] flag, thickness scale, texture columns
 // cam:   1/P00, 1/P11, width, height
@@ -21,16 +21,16 @@ namespace aiverse::fluid::shaders {
 // mats:  per material two rows: (colour rgb, opacity), (emission, hot C, cold C, absorption per m)
 // boxes: up to 8 world boxes (lo, hi) the liquid is cut to: splats stop flat at a container's glass instead of
 //        bulging through it (the volumes' simulation boxes; particles never leave them).
-#define AIVERSE_LIQUA_GLSL_UNIFORMS \
+#define NEMI_LIQUA_GLSL_UNIFORMS \
     "layout(std140) uniform U0 {mat4 view;mat4 proj;vec4 cfg;vec4 cam;vec4 light;vec4 pass;vec4 ref;vec4 mats[16];" \
     "vec4 boxes[16];};\n"
-#define AIVERSE_LIQUA_MSL_UNIFORMS \
+#define NEMI_LIQUA_MSL_UNIFORMS \
     "struct U0 {float4x4 view;float4x4 proj;float4 cfg;float4 cam;float4 light;float4 pass;float4 ref;float4 mats[16];" \
     "float4 boxes[16];};\n"
 
 // Ray parameter range [t0, t1] (t = 1 at the splat's front point vp, view space, camera at the origin; tBack at its
 // back point) that lies inside a clip box; the nearest box wins. Returns false when the chord misses every box.
-#define AIVERSE_LIQUA_GLSL_CLIP \
+#define NEMI_LIQUA_GLSL_CLIP \
     "bool clipChord(vec3 vp,float tBack,out float t0,out float t1){\n" \
     "  int n=int(ref.z+0.5);t0=1.0;t1=tBack;if(n<=0)return true;\n" \
     "  vec3 o=view[3].xyz,c=-vec3(dot(view[0].xyz,o),dot(view[1].xyz,o),dot(view[2].xyz,o));\n" \
@@ -41,7 +41,7 @@ namespace aiverse::fluid::shaders {
     "    float e=max(max(max(lo.x,lo.y),lo.z),1.0),x=min(min(min(hi.x,hi.y),hi.z),tBack);\n" \
     "    if(e<=x&&e<best){best=e;far=x;hit=true;}}\n" \
     "  t0=best;t1=far;return hit;}\n"
-#define AIVERSE_LIQUA_MSL_CLIP \
+#define NEMI_LIQUA_MSL_CLIP \
     "static bool clipChord(constant U0& u,float3 vp,float tBack,thread float& t0,thread float& t1){\n" \
     "  int n=int(u.ref.z+0.5);t0=1.0;t1=tBack;if(n<=0)return true;\n" \
     "  float3 o=u.view[3].xyz,c=-float3(dot(u.view[0].xyz,o),dot(u.view[1].xyz,o),dot(u.view[2].xyz,o));\n" \
@@ -58,7 +58,7 @@ inline constexpr const char* kSplatVertex = R"(
 precision highp float;
 precision highp int;
 layout(location=0) in vec2 corner;
-)" AIVERSE_LIQUA_GLSL_UNIFORMS R"(
+)" NEMI_LIQUA_GLSL_UNIFORMS R"(
 uniform highp sampler2D tex0;
 out vec2 q;
 out vec3 centre;
@@ -80,7 +80,7 @@ void main(){
 inline constexpr const char* kMeshVertex = R"(
 precision highp float;
 layout(location=0) in vec3 position;
-)" AIVERSE_LIQUA_GLSL_UNIFORMS R"(
+)" NEMI_LIQUA_GLSL_UNIFORMS R"(
 out float depthOffset;
 void main(){
     vec4 p=view*vec4(position,1.0);
@@ -97,7 +97,7 @@ void main(){frag=vec4(depthOffset,20.0,0.0,1.0);}
 
 inline constexpr const char* kDepthFragment = R"(
 precision highp float;
-)" AIVERSE_LIQUA_GLSL_UNIFORMS AIVERSE_LIQUA_GLSL_CLIP R"(
+)" NEMI_LIQUA_GLSL_UNIFORMS NEMI_LIQUA_GLSL_CLIP R"(
 in vec2 q;
 in vec3 centre;
 flat in float temperature;
@@ -117,7 +117,7 @@ void main(){
 
 inline constexpr const char* kThicknessFragment = R"(
 precision highp float;
-)" AIVERSE_LIQUA_GLSL_UNIFORMS AIVERSE_LIQUA_GLSL_CLIP R"(
+)" NEMI_LIQUA_GLSL_UNIFORMS NEMI_LIQUA_GLSL_CLIP R"(
 in vec2 q;
 in vec3 centre;
 flat in float temperature;
@@ -145,7 +145,7 @@ void main(){ndc=a_pos;gl_Position=vec4(a_pos,0.0,1.0);})";
 inline constexpr const char* kSmoothFragment = R"(
 precision highp float;
 precision highp int;
-)" AIVERSE_LIQUA_GLSL_UNIFORMS R"(
+)" NEMI_LIQUA_GLSL_UNIFORMS R"(
 uniform highp sampler2D tex0;
 in vec2 ndc;
 layout(location=0) out vec4 frag;
@@ -179,7 +179,7 @@ void main(){
 inline constexpr const char* kCompositeFragment = R"(
 precision highp float;
 precision highp int;
-)" AIVERSE_LIQUA_GLSL_UNIFORMS R"(
+)" NEMI_LIQUA_GLSL_UNIFORMS R"(
 uniform highp sampler2D tex0;
 uniform highp sampler2D tex1;
 uniform highp sampler2D tex2;
@@ -292,10 +292,10 @@ void main(){
     frag=vec4(col,clamp(alpha+fres*0.5,0.0,1.0)*edge);
 })";
 
-inline constexpr const char* kMetal = AIVERSE_MSL_SOURCE(R"(
+inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
-)" AIVERSE_LIQUA_MSL_UNIFORMS R"(
+)" NEMI_LIQUA_MSL_UNIFORMS R"(
 struct WaterIn {float3 pos [[attribute(0)]];};
 struct WaterOut {float4 position [[position]];float depthOffset;};
 vertex WaterOut vs_mesh(WaterIn in [[stage_in]],constant U0& u [[buffer(1)]]){
@@ -313,7 +313,7 @@ vertex SplatOut vs_splat(SplatIn in [[stage_in]],uint id [[instance_id]],constan
     o.position=u.proj*float4(o.centre+float3(in.corner*u.cfg.x,0.0),1.0);return o;
 }
 struct DepthOut {float4 color [[color(0)]];float depth [[depth(any)]];};
-)" AIVERSE_LIQUA_MSL_CLIP R"(
+)" NEMI_LIQUA_MSL_CLIP R"(
 fragment DepthOut fs_depth(SplatOut in [[stage_in]],constant U0& u [[buffer(1)]]){
     float r2=dot(in.q,in.q);if(r2>1.0)discard_fragment();
     float hz=sqrt(1.0-r2)*u.cfg.x,t0,t1;

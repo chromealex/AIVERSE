@@ -2,7 +2,7 @@
 #include "engine/fx/SpectraFunctionalScopeQuality.h"
 #include "engine/gfx/GpuTimingRouter.h"
 #include <limits>
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 // Deterministic fake backend; real routing and governor, no GPU performance claim.
 struct TimingQualityFakeDevice {
     gfx::GpuScopeTimingRouter router;

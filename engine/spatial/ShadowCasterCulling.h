@@ -4,7 +4,7 @@
 #include <cmath>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Directional-light shadow-caster culling (SPATIUM stage 42). A caster can
 // shadow something the camera sees only if its shadow volume (the box swept
@@ -88,4 +88,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

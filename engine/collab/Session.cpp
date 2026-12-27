@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <random>
 
-namespace aiverse::collab {
+namespace nemi::collab {
 
 namespace {
 std::string utf8Prefix(const std::string& s, size_t max) {
@@ -442,4 +442,4 @@ std::string Client::setPresence(const Json& state) {
     return line(m);
 }
 
-} // namespace aiverse::collab
+} // namespace nemi::collab

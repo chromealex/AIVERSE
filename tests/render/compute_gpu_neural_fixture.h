@@ -16,9 +16,9 @@
 // that need several dispatches.
 // Check (Tolerance, float32): |gpu - cpu| <= 1e-4 + 1e-3 |cpu| per output element. The quantized model (deterministic
 // mode: QuantizeLinear, QLinearConv, QLinearMatMul, DequantizeLinear, MaxPool, ArgMax) must match bit for bit.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace neural_twin {
-using namespace aiverse::neural;
+using namespace nemi::neural;
 
 struct ModelBuilder {
     NeuralModel m;
@@ -370,7 +370,7 @@ inline void profiledRun(gfx::Device& d) {
     for (const auto& [n, s] : b.feeds) o.inputShapes.push_back({n, s});
     o.backend = Backend::Gpu;
     o.device = &d;
-    aiverse::compute::ComputeProfiler profiler;
+    nemi::compute::ComputeProfiler profiler;
     NeuralSession plain, profiled;
     std::string error;
     require(plain.create(b.m, o, error), "neural profiled plan: " + error, d);
@@ -390,7 +390,7 @@ inline void profiledRun(gfx::Device& d) {
         const auto a = plain.output(io.name), g = profiled.output(io.name);
         require(a.size() == g.size() && std::memcmp(a.data(), g.data(), a.size() * 4) == 0, "neural profiled run changed the result", d);
     }
-    const int gemm = aiverse::compute::computeTwinIndex("neural.gemm");
+    const int gemm = nemi::compute::computeTwinIndex("neural.gemm");
     uint32_t calls = 0, timed = 0, untimed = 0;
     uint64_t up = 0, down = 0;
     for (const auto& fr : profiler.frames()) {
@@ -410,7 +410,7 @@ inline void profiledRun(gfx::Device& d) {
 
 inline void runNeural(gfx::Device& d) {
     using namespace neural_twin;
-    if (!aiverse::neural::GpuNeuralKernels::supported(d)) {
+    if (!nemi::neural::GpuNeuralKernels::supported(d)) {
         std::cout << "COMPUTE GPU neural SKIP\n";
         return;
     }
@@ -428,4 +428,4 @@ inline void runNeural(gfx::Device& d) {
     compareModel(d, "quantized", quantized(), 53, true);
     profiledRun(d);
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

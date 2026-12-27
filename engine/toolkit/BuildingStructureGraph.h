@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 
 enum class BuildingFeatureKind : uint8_t {
     LargeGate, SmallGate, PersonnelDoor, SlidingRoof, Window, Stairs, Elevator, FireEscape, Ladder
@@ -1800,4 +1800,4 @@ inline BuildingStructureGraph buildFunctionalStructureGraph(
     if(graph){furnishFunctionalBuilding(graph,recipe);buildFurnitureSockets(graph);decorateFunctionalBuilding(graph,recipe);}
     return graph;
 }
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

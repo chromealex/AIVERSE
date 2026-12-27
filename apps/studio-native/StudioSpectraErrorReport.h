@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioSpectraErrorReport {
 public:
     struct Line {std::string text;bool error=true;};

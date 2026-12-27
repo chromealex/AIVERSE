@@ -16,7 +16,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The eight aiverse_terraweave_*_test targets in CMakeLists.txt and aiverse_fps_animation_actions_tests in engine/actor/CMakeLists.txt use the existing aiverse_keep_test_asserts() helper instead of a gcc/clang-only -UNDEBUG.",
+      "note": "The eight nemi_terraweave_*_test targets in CMakeLists.txt and nemi_fps_animation_actions_tests in engine/actor/CMakeLists.txt use the existing nemi_keep_test_asserts() helper instead of a gcc/clang-only -UNDEBUG.",
       "evidence": [
         "docs/agent-handoffs/msvc-test-asserts-initial.md"
       ]

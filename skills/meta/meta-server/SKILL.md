@@ -1,10 +1,10 @@
 ---
 name: meta-server
-description: Implement the server side of AIVERSE meta — authenticated commands, authoritative policy checks, transactions and client-safe views. Excludes client request/UI code.
+description: Implement the server side of Nemi meta — authenticated commands, authoritative policy checks, transactions and client-safe views. Excludes client request/UI code.
 ---
 
-- `AIVERSE::meta_server` is the aggregate/transaction core only. Select policies with
-  `aiverse_add_meta_server(game_meta MODULES economy social ...)`, link `game_meta`, include
+- `NEMI::meta_server` is the aggregate/transaction core only. Select policies with
+  `nemi_add_meta_server(game_meta MODULES economy social ...)`, link `game_meta`, include
   `game_meta.h`, and construct `Service(kits::game_meta(), config, state, commit, draw)`.
   Example: `examples/meta/server`.
   Keep server policy modules, configuration, credentials and DB adapters in the server build.
@@ -20,7 +20,7 @@ description: Implement the server side of AIVERSE meta — authenticated command
   and the server-only example. A local reference host is not a deployed production service.
 
 For the existing HTTP/SQLite reference host, build its subprocess without copying C++:
-`aiverse_add_meta_service(game_meta_rpc MODULES economy social)` and build `game_meta_rpc`.
+`nemi_add_meta_service(game_meta_rpc MODULES economy social)` and build `game_meta_rpc`.
 Pass that executable via `tools/meta/server.py --binary` with the selected service JSON.
-The default `aiverse_meta_service` intentionally uses all policies; do not use it to
+The default `nemi_meta_service` intentionally uses all policies; do not use it to
 claim selection isolation. The subprocess protocol is trusted IPC, never a public RPC endpoint.

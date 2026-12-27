@@ -14,8 +14,8 @@
     "docs/web-shadow-fit.md",
     "engine/render/Renderer3D.h",
     "engine/render/SunShadowFit.h",
-    "skills/visuals/aiverse-lighting/SKILL.md",
-    "skills/visuals/aiverse-prisma/SKILL.md",
+    "skills/visuals/nemi-lighting/SKILL.md",
+    "skills/visuals/nemi-prisma/SKILL.md",
     "tests/render/sun_shadow_cascade_settings.cpp",
     "docs/evidence/main-510-workshop.json",
     "docs/evidence/main-510-shared.json",
@@ -61,7 +61,7 @@
       "status": "pass",
       "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached skill evidence.",
       "evidence": [
-        "skills/visuals/aiverse-lighting/SKILL.md"
+        "skills/visuals/nemi-lighting/SKILL.md"
       ]
     },
     "mcp": {
@@ -163,8 +163,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lighting",
-      "aiverse-prisma"
+      "nemi-lighting",
+      "nemi-prisma"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -75,7 +75,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Web probe built with Emscripten and run in headless Chromium on Windows (output in the handoff). Linux CI: gcc builds aiverse_client and aiverse_video_clip_test, ctest video_clip passes; the Emscripten client build passes the web smoke test. Windows, macOS, iOS and Android not run; Mac quick gate not run.",
+      "note": "Web probe built with Emscripten and run in headless Chromium on Windows (output in the handoff). Linux CI: gcc builds nemi_client and nemi_video_clip_test, ctest video_clip passes; the Emscripten client build passes the web smoke test. Windows, macOS, iOS and Android not run; Mac quick gate not run.",
       "evidence": []
     },
     "dependencies": {

@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfCubeSphere.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfGravitySample {
  SdfVec3 accelerationWorld,accelerationLocal;
  double magnitude{};

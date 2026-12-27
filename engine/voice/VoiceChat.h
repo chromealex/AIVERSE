@@ -1,4 +1,4 @@
-// AIVERSE VOICE · client session: microphone -> transmitter -> network, network -> jitter buffers -> mixer voices.
+// Nemi VOICE · client session: microphone -> transmitter -> network, network -> jitter buffers -> mixer voices.
 //
 //   VoiceChat chat(&audioEngine, voiceLinkFor(netClient));   // VoiceNetLink.h; any send/recv pair works
 //   chat.startCapture();                                     // after the player agreed to use the microphone
@@ -31,7 +31,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 struct VoiceChatSettings {
     TalkMode mode = TalkMode::PushToTalk;
@@ -140,4 +140,4 @@ private:
     bool paused_ = false;
 };
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

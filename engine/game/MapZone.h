@@ -5,7 +5,7 @@
 #include "../core/ECS.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct MapZone {
     uint32_t slot = 0;
@@ -35,4 +35,4 @@ inline void createMapZones(World& world, const TriggerSet& input) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

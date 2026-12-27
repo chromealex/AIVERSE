@@ -1,7 +1,7 @@
 // Platform layer: window/surface, main loop, input, file access.
 // One implementation per OS lives next to this file; the game/editor only sees this API.
 //
-// Entry point: the application defines   int aiverseMain(int argc, char** argv);
+// Entry point: the application defines   int nemiMain(int argc, char** argv);
 // and calls platform::run() from it. Each platform provides the real main()/android_main/WinMain.
 #pragma once
 #include <cstdint>
@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::gfx { class Device; }
+namespace nemi::gfx { class Device; }
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 enum class Key : uint16_t {
     Unknown = 0,
@@ -52,12 +52,12 @@ struct Event {
 };
 
 struct AppConfig {
-    std::string title = "AIVERSE";
+    std::string title = "Nemi";
     int width = 1280, height = 720;  // logical size of the initial window (desktop)
     bool highDpi = true;
     float clearColor[3] = {0.08f, 0.09f, 0.11f};  // window background until the first frame (Windows, macOS)
     // "landscape" | "portrait" | "any". Locks the screen when the web build goes fullscreen; native
-    // mobile apps get it from game.json through aiversebuild (Info.plist / AndroidManifest).
+    // mobile apps get it from game.json through nemibuild (Info.plist / AndroidManifest).
     std::string orientation = "landscape";
     // Desktop window (macOS, Windows, Linux; mobile and web ignore these). Games set them from
     // game.json "window" (engine/platform/WindowSettings.h) in AppCallbacks::configure.
@@ -67,9 +67,9 @@ struct AppConfig {
     int minWidth = 0, minHeight = 0; // logical points; 0 = no limit
     bool keepAspect = false;        // resizing keeps width : height of the initial size
     bool allowFullscreen = true;    // F11, Alt+Enter (Windows) and the green button (macOS) switch fullscreen
-    // RHI backend on Windows, Linux, Android: "" / "gl" or "vulkan" (GraphicsSettings.h; AIVERSE_GFX wins).
+    // RHI backend on Windows, Linux, Android: "" / "gl" or "vulkan" (GraphicsSettings.h; NEMI_GFX wins).
     std::string graphics;
-    // GPU on machines with two: "" / "high-performance", "low-power" or "system" (GpuSettings.h; AIVERSE_GPU wins).
+    // GPU on machines with two: "" / "high-performance", "low-power" or "system" (GpuSettings.h; NEMI_GPU wins).
     std::string gpu;
 };
 
@@ -108,7 +108,7 @@ void setTitle(const std::string& title);
 // Render resolution at run time, relative to this device's default (1 = default: 720 lines, 540 on a weak mobile
 // GPU; 0.5 .. 1). Fewer pixels to shade; the display scales the frame up, UI and touch keep logical points.
 // Applied between frames, a Resized event follows. Android only (window buffers / Vulkan swapchain); false
-// elsewhere and when AIVERSE_RENDER_SCALE fixes the scale. Used by render::QualityGovernor's resolution steps.
+// elsewhere and when NEMI_RENDER_SCALE fixes the scale. Used by render::QualityGovernor's resolution steps.
 bool setRenderScaleFactor(float factor);
 float renderScaleFactor();
 
@@ -146,7 +146,7 @@ float softKeyboardHeight();
 // Content (rules, maps, textures) shipped with the app: bundle Resources on Apple, APK assets on
 // Android, preloaded virtual FS on web, folder next to the executable elsewhere.
 std::string contentRoot();
-// Desktop: sets the content root (AIVERSE_CONTENT, content/ of the app, ./content). run() does this too; a client
+// Desktop: sets the content root (NEMI_CONTENT, content/ of the app, ./content). run() does this too; a client
 // that reads game.json to choose its host needs it earlier.
 void resolveContentRoot();
 bool readContentFile(const std::string& relativePath, std::string& out);
@@ -170,9 +170,9 @@ using ContentOverlay = std::function<bool(const std::string& rel, const ContentB
 void setContentOverlay(ContentOverlay overlay);
 bool hasContentOverlay();
 
-// Split builds (aiversebuild --split): content not shipped with the app lives in pack chunks that are
+// Split builds (nemibuild --split): content not shipped with the app lives in pack chunks that are
 // downloaded on demand from the sources in game.json `packaging.sources` (mirrors tried in order),
-// sources set here, or $AIVERSE_CONTENT_SOURCES (';'-separated). Chunks are verified (SHA-256) and
+// sources set here, or $NEMI_CONTENT_SOURCES (';'-separated). Chunks are verified (SHA-256) and
 // cached in userDataDir()/content-cache. readContentFile on a file that isn't downloaded yet
 // returns false and queues its chunk; a loading screen polls contentProgress() until it's ready.
 enum class ContentState { Missing, Ready, NotDownloaded };
@@ -188,7 +188,7 @@ struct ContentProgress {
 ContentProgress contentProgress();             // also drives downloads
 void pollContent();                            // drives downloads; called once per frame by the platform loop
 void setContentSources(const std::vector<std::string>& urls);
-// Protected build (aiversebuild --protect / game.json "protection", docs/protected-build.md): whether the
+// Protected build (nemibuild --protect / game.json "protection", docs/protected-build.md): whether the
 // mounted content is encrypted, whether its key comes from a key server, and why activation failed.
 // A game shows `error` to the player instead of a generic "content missing" message.
 struct ProtectionStatus {
@@ -208,7 +208,7 @@ void syncUserData();
 // pasted last (Ctrl/Cmd+V is delivered after the browser handed over the pasted text).
 std::string clipboardText();
 void setClipboardText(const std::string& s);
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 // Development image clipboard. PNG is encoded by the caller; unsupported
 // hosts return false without replacing existing clipboard content.
 #if defined(__APPLE__) || defined(_WIN32) || defined(__ANDROID__)
@@ -240,6 +240,6 @@ struct HostedView {
 void setHostedView(HostedView* view);   // nullptr: back to the real window
 HostedView* hostedView();
 
-} // namespace aiverse::platform
+} // namespace nemi::platform
 
-int aiverseMain(int argc, char** argv);
+int nemiMain(int argc, char** argv);

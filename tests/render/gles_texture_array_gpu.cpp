@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 int failures=0;
 void check(bool ok,const char* message) {
@@ -71,7 +71,7 @@ std::vector<uint8_t> packed(int size,std::array<uint8_t,4> color) {
     return result;
 }
 }
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     Context egl;
     if(!egl.init()) {
         std::fprintf(stderr,"FAIL: EGL ES3 context unavailable (never SKIP)\n");

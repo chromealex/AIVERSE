@@ -14,7 +14,7 @@
 #include <optional>
 #include <span>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kBossMaxPhases=16,kBossMaxPattern=32,kBossMaxAdds=8;
 enum class PatternMode:uint8_t {ByRange,Sequence,Weighted};
 // Range band [minRange, maxRange] on the XZ distance to the combat target (maxRange 0: any distance). `alternate`:

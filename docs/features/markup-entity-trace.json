@@ -47,7 +47,7 @@
     "engine/sim/ExecutionTrace.h",
     "engine/sim/Simulation.cpp",
     "engine/sim/Simulation.h",
-    "skills/workflow/aiverse-markup-bridge/SKILL.md",
+    "skills/workflow/nemi-markup-bridge/SKILL.md",
     "tests/agent_bridge/test_native_module.py",
     "tests/markup/markup_causes.cpp",
     "tests/markup/markup_causes_game.cpp",
@@ -131,7 +131,7 @@
       "status": "pass",
       "note": "The existing MARKUP skill distinguishes reference matches, execution context, previous values and unobserved inputs. Catalog and strict audit passed.",
       "evidence": [
-        "skills/workflow/aiverse-markup-bridge/SKILL.md",
+        "skills/workflow/nemi-markup-bridge/SKILL.md",
         "docs/evidence/markup-causal-mac.log.txt",
         "docs/evidence/markup-causal-observer.log.txt",
         "docs/evidence/markup-causal-synced.log.txt",
@@ -280,7 +280,7 @@
       "note": "Added local workflow, delivery API, limits, replay verification, privacy and temporal ambiguity to MARKUP docs and skill.",
       "evidence": [
         "docs/markup.md",
-        "skills/workflow/aiverse-markup-bridge/SKILL.md"
+        "skills/workflow/nemi-markup-bridge/SKILL.md"
       ]
     },
     "publishing": {
@@ -300,7 +300,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-markup-bridge"
+      "nemi-markup-bridge"
     ],
     "mcp_tools": [],
     "studio_panels": [],

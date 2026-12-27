@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 inline Json caveSnapshotToJson(CaveVolumeSnapshot snapshot) {
     canonicalizeCaveSnapshot(snapshot);
     if(snapshot.sourceRevision>uint64_t(INT64_MAX)||
@@ -114,4 +114,4 @@ inline CaveVolumeSnapshot caveSnapshotFromJson(const Json& src) {
     canonicalizeCaveSnapshot(s);
     return s;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

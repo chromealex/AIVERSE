@@ -11,7 +11,7 @@
 #include <unordered_map>
 #include "engine/net/replica/ReplicaWire.h"
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 using namespace wire;
 
 namespace {
@@ -502,4 +502,4 @@ double Client::interpolationDelayMs() const { return impl_->delay; }
 uint32_t Client::rttMs() const { return impl_->rtt(); }
 const ClientStats& Client::stats() const { return impl_->stats; }
 
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

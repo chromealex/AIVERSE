@@ -26,7 +26,7 @@
 #include "GameOverlayData.h"
 #include "ViewCanvas.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct GameScene;
 struct SceneObject;
@@ -89,7 +89,7 @@ public:
     }
     void setContext(const OverlayContext& c) { ctx_ = c; }
     const OverlayContext& context() const { return ctx_; }
-    // Default: from the renderer's material quality (AIVERSE_OVERLAYS=low|medium|high overrides).
+    // Default: from the renderer's material quality (NEMI_OVERLAYS=low|medium|high overrides).
     void setQuality(OverlayQuality q) { quality_ = q; qualityForced_ = true; }
     OverlayQuality quality() const { return quality_; }
     render::GpuOwnedMemoryStats ownedGpuMemoryStats() const {
@@ -249,4 +249,4 @@ private:
     gfx::TextureHandle white_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

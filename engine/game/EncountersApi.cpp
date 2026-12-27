@@ -6,7 +6,7 @@
 #include "ScriptInternal.h"
 #include "Internal.h"
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 
 namespace {
 
@@ -113,4 +113,4 @@ void openEncounterApi(Vm& vm) {
     lua_setglobal(L, "encounters");
 }
 
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

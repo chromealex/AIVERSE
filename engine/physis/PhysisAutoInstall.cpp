@@ -12,12 +12,12 @@
 //   * the module already installed PHYSIS in its own setup().
 // "physis.trackedFields": true selects installTrackedFromMap (stable authored
 // field identities across saves) instead of installFromMap.
-// Build switch: CMake AIVERSE_SIM_PHYSIS=OFF compiles this file out.
+// Build switch: CMake NEMI_SIM_PHYSIS=OFF compiles this file out.
 #include "engine/physis/PhysisAutoInstall.h"
 #include "engine/physis/PhysisProjectConfig.h"
 #include <stdexcept>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 bool autoInstallFromMap(Simulation& sim, const Json& map) {
     const Json& block = map["physis"];
@@ -35,4 +35,4 @@ bool autoInstallFromMap(Simulation& sim, const Json& map) {
     return tracked.boolean(false) ? installTrackedFromMap(sim, map) : installFromMap(sim, map);
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

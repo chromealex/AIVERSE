@@ -10,7 +10,7 @@
 #include <cstdio>
 #include <cstring>
 
-using namespace aiverse::spectra;
+using namespace nemi::spectra;
 
 namespace {
 struct alignas(16) Vec4 { float x,y,z,w; };

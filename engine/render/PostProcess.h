@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 struct RtFrameResources;                // RtReflections.h (RT reflections, stage 4)
 
@@ -183,4 +183,4 @@ public:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

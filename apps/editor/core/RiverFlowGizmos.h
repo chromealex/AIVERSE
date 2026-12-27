@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 // Geometry of the authored river current in map space. Each segment emits
 // both bank edges and a downstream arrow with normalized local speed.
 template<class Bank,class Arrow>

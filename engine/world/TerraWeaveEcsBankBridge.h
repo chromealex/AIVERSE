@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // Explicit saved grid ownership: the bank entity must carry this mapping
 // alongside NEREID's WaterBankSoil and WaterBankErosionOutput components.
@@ -214,4 +214,4 @@ inline void addTerraWeaveEcsBankCommitSystem(
         });
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

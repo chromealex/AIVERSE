@@ -23,7 +23,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioFacialPreviewBinding final {
 public:
@@ -310,4 +310,4 @@ private:
     std::string gpuError_;
 };
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

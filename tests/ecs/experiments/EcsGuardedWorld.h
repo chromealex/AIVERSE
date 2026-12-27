@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::ecs_experiment {
+namespace nemi::ecs_experiment {
 
 class AccessViolation : public std::logic_error {
 public:
@@ -201,4 +201,4 @@ inline void runChecked(WaveExecutor& executor,const DependencyPlan& plan,
     }
     executor.run(plan,wrapped,barrier);
 }
-} // namespace aiverse::ecs_experiment
+} // namespace nemi::ecs_experiment

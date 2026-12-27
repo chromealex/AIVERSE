@@ -2,7 +2,7 @@
 #include "../StudioViewportLayout.h"
 #include <gtk/gtk.h>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // GtkOverlay measures only its main child (the WebView), so an old panel
 // rectangle never prevents the user from shrinking the workspace.
 inline NativeViewportPlacement gtkViewportPlacement(GtkOverlay* overlay, const ViewportRect& rect) {

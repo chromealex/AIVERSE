@@ -279,7 +279,7 @@ class WorldTests(unittest.TestCase):
             serialized.SerializedFile(terrain_bytes()[:-10])
 
     def test_editor_export_fallback(self):
-        exp = self.src / 'AiverseExport/terrain'; exp.mkdir(parents=True)
+        exp = self.src / 'NemiExport/terrain'; exp.mkdir(parents=True)
         (exp / (GUID_T + '.r16')).write_bytes(struct.pack('<4h', 0, 32766, 0, 32766))
         (exp / (GUID_T + '.json')).write_text(json.dumps(dict(resolution=2, size=[20, 5, 20], heights=GUID_T + '.r16', alphamapResolution=0,
                                                                layers=[dict(name='G', diffuse='Assets/Terrain/grass.png', tile=[4, 4])])))
@@ -352,10 +352,10 @@ class WorldTests(unittest.TestCase):
     def test_include_limits_scenes(self):
         self.assertEqual(unity.extract(self.src, ['Assets/Nothing/*'])['scenes'], [])
 
-    @unittest.skipUnless(os.environ.get('AIVERSE_PORT_HEADLESS'), 'AIVERSE_PORT_HEADLESS not set')
+    @unittest.skipUnless(os.environ.get('NEMI_PORT_HEADLESS'), 'NEMI_PORT_HEADLESS not set')
     def test_headless_load(self):
         emit(unity.extract(self.src), self.out, scale=2)
-        p = subprocess.run([os.environ['AIVERSE_PORT_HEADLESS'], '--project', str(self.out), '--seed', '3', '--max-seconds', '0'],
+        p = subprocess.run([os.environ['NEMI_PORT_HEADLESS'], '--project', str(self.out), '--seed', '3', '--max-seconds', '0'],
                            capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 

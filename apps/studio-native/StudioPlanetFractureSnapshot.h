@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline Json samplePlanetFracture(const World& ecs,const game::Surface& surface,
         uint32_t completedTick,size_t memberLimit=256,size_t bondLimit=512){
     namespace wp=lib::worldprocess;
@@ -120,4 +120,4 @@ inline Json samplePlanetFracture(const World& ecs,const game::Surface& surface,
     out.set("members",std::move(members));out.set("bonds",std::move(bonds));
     return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

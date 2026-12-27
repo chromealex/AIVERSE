@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct RangeWorldEntities {
     std::vector<std::shared_ptr<VividModelBundle>> bundleRegistry;
@@ -412,4 +412,4 @@ struct RangeTargetSpawner final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

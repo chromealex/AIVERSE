@@ -5,7 +5,7 @@
 #include "Math3D.h"
 #include <cmath>
 
-namespace aiverse::view {
+namespace nemi::view {
 struct TriangleFacing {
     render::float3 normal{0,1,0};
     bool valid=false,flip=false;
@@ -25,4 +25,4 @@ inline TriangleFacing orientTriangleTo(
     const bool flip=render::dot(normal,outwardHint)<0.f;
     return {render::normalize(flip?-normal:normal),true,flip};
 }
-} // namespace aiverse::view
+} // namespace nemi::view

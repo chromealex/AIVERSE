@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveNativeNavMeshCache {
     struct Key {
         uint64_t sdf=0,env=0;
@@ -111,4 +111,4 @@ private:
     uint64_t clock_=0;
     std::map<Key,Entry> meshes_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

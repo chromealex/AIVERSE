@@ -4,7 +4,7 @@
 #include <map>
 #include <set>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Native AO must use the same presentation-domain sources as software,
 // not the reflection scene (which may select, defer or add instances).
 // The first native domain is exact rigid, opaque, whole presentation.

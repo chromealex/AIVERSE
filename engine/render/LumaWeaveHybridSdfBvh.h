@@ -7,7 +7,7 @@
 #include <numeric>
 #include <cstdint>
 #include <optional>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfBounds {
  SdfVec3 lo{INFINITY,INFINITY,INFINITY},hi{-INFINITY,-INFINITY,-INFINITY};
  void add(SdfVec3 p){lo={std::min(lo.x,p.x),std::min(lo.y,p.y),std::min(lo.z,p.z)};hi={std::max(hi.x,p.x),std::max(hi.y,p.y),std::max(hi.z,p.z)};}

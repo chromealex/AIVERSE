@@ -2,7 +2,7 @@
 #include <cmath>
 #include <algorithm>
 #include <limits>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfVec3 {
  double x{},y{},z{};
  SdfVec3 operator+(SdfVec3 b)const{return {x+b.x,y+b.y,z+b.z};}

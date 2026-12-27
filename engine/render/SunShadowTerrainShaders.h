@@ -1,7 +1,7 @@
 // Native terrain depth-only VSM. Keep position calculation in exact step
 // with GameTerrainShaders.h; only the final projection is the page matrix.
 #pragma once
-namespace aiverse::render::sun_vsm_terrain_shader {
+namespace nemi::render::sun_vsm_terrain_shader {
 inline constexpr const char* vs=R"(
 layout(std140) uniform U0 { mat4 pageMatrix; vec4 primaryEye; vec4 morphRange; };
 layout(location = 0) in vec3 a_pos;
@@ -29,4 +29,4 @@ vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]]){
     VOut o;o.pos=u.pageMatrix*float4(p,1.0);return o;
 }
 )";
-} // namespace aiverse::render::sun_vsm_terrain_shader
+} // namespace nemi::render::sun_vsm_terrain_shader

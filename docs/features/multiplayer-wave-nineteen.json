@@ -37,7 +37,7 @@
     "engine/net/server/ServerMatch.cpp",
     "examples/native/mechanics520/README.md",
     "examples/native/mechanics520/online/allocate.json",
-    "skills/network/aiverse-online-backend/SKILL.md",
+    "skills/network/nemi-online-backend/SKILL.md",
     "tests/ecs_cow_rollback_session_test.cpp",
     "tests/libraries/mechanics520_network_tests.cpp",
     "tests/net_mobile/battle_tests.cpp",
@@ -94,7 +94,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Updated aiverse-online-backend restart instructions.",
+      "note": "Updated nemi-online-backend restart instructions.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
         "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
@@ -243,7 +243,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-online-backend"
+      "nemi-online-backend"
     ],
     "mcp_tools": [
       "online_rooms_get",

@@ -4,7 +4,7 @@
 #include <memory>
 #include <cstring>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Diagnostic-only full-batch concordance. No second software traversal,
 // no HDR writes and no CPU readback of geometry, rays or per-ray evidence.
 struct HybridAoNativeDiagnosticLayout {

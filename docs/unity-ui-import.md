@@ -89,9 +89,9 @@ The source language is the startup `SpecificLocaleSelector`, else the project lo
 
 - `test_import.py`: 17 tests (rect maths, rich text, smart strings, font name, a full UI.Windows screen with
   slots / 9-slice / sprite sheet / list template / scroll / toggle, report, localization incl. Russian plurals,
-  re-import keeps logic stubs, deterministic output). With `AIVERSE_UI_IMPORT_CLIENT` the screen is rendered by
+  re-import keeps logic stubs, deterministic output). With `NEMI_UI_IMPORT_CLIENT` the screen is rendered by
   the real client (passes on Linux, Xvfb + Mesa llvmpipe).
 - Dry run on Drone Fall (Ext-Client): 29 UI.Windows screens, 10 string collections (en, ru) into
   `build/.temp/ext-ui`; client screenshots in `build/.temp/ext-ui-shots` (main, find match, battle HUD).
-  The previews use the same client flags as MCP `ui_preview` (`--ui-screen`, `--size`, `AIVERSE_UI_SAFE_AREA`).
+  The previews use the same client flags as MCP `ui_preview` (`--ui-screen`, `--size`, `NEMI_UI_SAFE_AREA`).
 - Not verified: macOS / iOS / Android / web clients (no engine code changed; RmlUi documents and Lua only).

@@ -1,14 +1,14 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiAtlas.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiVisibilityUniforms {
  uint32_t tile[4]{},batch[4]{};
  float params[4]{}; // trace distance, directional exponent
 };
 static_assert(sizeof(DdgiVisibilityUniforms)==48);
 inline std::string ddgiVisibilitySource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 #define V2 float2
@@ -22,7 +22,7 @@ using namespace metal;
 #define V4 vec4
 #define U2 uvec2
 #define U4 uvec4
-)S")+ddgiOctSource(metal)+(metal?AIVERSE_MSL_SOURCE(R"S(
+)S")+ddgiOctSource(metal)+(metal?NEMI_MSL_SOURCE(R"S(
 struct U {uint4 tile,batch;float4 params;};
 kernel void ddgiVisibility(texture2d<float,access::write> atlas [[texture(0)]],
  device const float4* rays [[buffer(0)]],device const float4* hits [[buffer(1)]],

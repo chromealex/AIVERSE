@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ShorelineRasterSettings {
     RectCm area{};                       // half-open world cm; <= 16384 vertices
@@ -362,4 +362,4 @@ inline ShorelineRefreshStats refreshAutoShorelineBanks(
     return stats;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

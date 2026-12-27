@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cstdlib>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 HpaGraph& MapGrid::hpaFor(uint8_t layer) {
     for (auto& G : hpa_) if (G.layer == layer) return G;
@@ -51,4 +51,4 @@ bool MapGrid::hpaPath(PathSearch& s, int sx, int sy, int gx, int gy, uint8_t lay
     return true;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

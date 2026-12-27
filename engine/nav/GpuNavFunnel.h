@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 using spatial::GpuKernelBinding;
 using spatial::GpuKernelSet;
@@ -91,4 +91,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

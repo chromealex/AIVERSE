@@ -4,7 +4,7 @@
 #include <algorithm>
 #include "engine/core/HashPrimitives.h"
 #include <cmath>
-namespace aiverse::render {
+namespace nemi::render {
 // PBR material uniform light.w carries two independent features:
 // floor() = thin diffuse transmission quantised to 1/255 (0 = legacy PBR),
 // fract() = backlit SSS max transmitted world depth in [0, 0.999] (0 = artistic backlight).
@@ -21,7 +21,7 @@ inline float gpuPackThinSss(float thinTransmission, float sssThickness) {
 #include <bit>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline bool equivalentGpuMaterial(const Model& ma, const Material& a,
                                   const Model& mb, const Material& b) {
@@ -275,4 +275,4 @@ inline uint64_t gpuPaletteStateHash(const Model& model, const Material& material
     return gpuMaterialStateHash(model, withoutGpuPaletteFactors(material));
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Immutable point lights, binned conservatively in world space. No view-dependent selection.
 struct StaticLightGrid {
     std::vector<float4> texels;

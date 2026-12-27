@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/sim/Simulation.h"
 #include <map>
-namespace aiverse::world {
+namespace nemi::world {
 enum class PersistentStorageMode { Transient, Checkpoint, Journal };
 class PersistentEcsPolicy {
     std::map<std::string,PersistentStorageMode> modes_;

@@ -1,6 +1,6 @@
 // Standalone CPU-only MotionWeave performance fixture.
-// Build with AIVERSE_BUILD_TOOLS=ON; results depend on real hardware.
-//   aiverse_motionweave_bench --actors 1000 --frames 120 [--ik]
+// Build with NEMI_BUILD_TOOLS=ON; results depend on real hardware.
+//   nemi_motionweave_bench --actors 1000 --frames 120 [--ik]
 #include "engine/animation/MotionWeave.h"
 #include <charconv>
 #include <chrono>
@@ -11,10 +11,10 @@
 #include <string_view>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::motionweave;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::motionweave;
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string&){return false;}
 }
 static size_t number(const char* value) {
@@ -48,7 +48,7 @@ int main(int argc,char** argv) {
             else if(option=="--frames"&&i+1<argc)frames=number(argv[++i]);
             else if(option=="--ik")ik=true;
             else throw std::invalid_argument(
-                "usage: aiverse_motionweave_bench --actors 1000 --frames 120 [--ik]");
+                "usage: nemi_motionweave_bench --actors 1000 --frames 120 [--ik]");
         }
         if(actors<1||actors>10000||frames<1||frames>1000)
             throw std::invalid_argument("actors 1..10000 and frames 1..1000");

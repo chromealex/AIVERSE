@@ -7,7 +7,7 @@
 #include <limits>
 #include <span>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Oriented bounding boxes (SPATIUM stage 44). Header-only, scalar T
 // (float or double), deterministic: fixed operation order, no hashing, no
@@ -356,4 +356,4 @@ inline bool fitOrientedBox(std::span<const ObbVec<T>> points,OrientedBox<T>& out
     return true;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

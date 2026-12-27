@@ -3,7 +3,7 @@
 #include "apps/studio-native/StudioPlanetProcessOverlays.h"
 #include "apps/studio-native/StudioPlanetForestDocument.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct PlanetForestPick { uint32_t species=0;uint64_t key=0;render::float3 ground{},tip{};bool direct=false;std::string markerOwner;render::mat4 world{};uint32_t foliagePermille=1000;bool grass=false; };
 struct PlanetForestOverlays {
     std::vector<PlanetProcessOverlayLine> lines;
@@ -182,4 +182,4 @@ inline PlanetForestOverlays buildPlanetForestOverlays(const editor::MapDoc& doc,
     }catch(const std::exception&){out.invalid=true;out.lines.clear();out.picks.clear();out.plants=0;}
     return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -2,7 +2,7 @@
 #include "engine/render/CameraDirector.h"
 #include <cmath>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool value,const char* why){if(!value)throw std::runtime_error(why);}
 int main() {
     World world;

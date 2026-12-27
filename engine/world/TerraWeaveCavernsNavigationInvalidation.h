@@ -9,7 +9,7 @@
 #include <optional>
 #include <stdexcept>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveGraphDirtyRange {
     CaveGraphCell min{},max{}; // INCLUSIVE
 };
@@ -90,4 +90,4 @@ inline bool markCaveNativeNavDirty(nav::Mesh& mesh,
     mesh.markDirty(x0,z0,x1,z1);
     return true;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

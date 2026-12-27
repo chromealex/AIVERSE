@@ -757,7 +757,7 @@ export default function SpectraNativePreview({graph,projectPath,disabled=false,l
         disabled={!active||busy} onChange={e=>void command('playback',{
           speed:state?.speed??1,loop:e.target.checked})}/>
     </div>
-    {!active&&<StudioAlert tone="warning">Use the native AIVERSE Studio application for actual Metal/Vulkan Scene rendering. Browser demo cannot access a GPU Device.</StudioAlert>}
+    {!active&&<StudioAlert tone="warning">Use the native Nemi Studio application for actual Metal/Vulkan Scene rendering. Browser demo cannot access a GPU Device.</StudioAlert>}
     <p className="spectra-native__hint">
       Live native Metal/Vulkan particle stage, embedded in the Graph panel.
       Load this graph and press Play. Orbit the camera in the viewport; no Scene tab or map placement is required.

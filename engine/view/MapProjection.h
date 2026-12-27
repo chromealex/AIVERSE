@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::view {
+namespace nemi::view {
 // Shared planar map projection. Rendering, overlays and pointer input use the
 // same rectangle; no gameplay type or map format is involved.
 struct MapProjection {
@@ -30,4 +30,4 @@ struct MapProjection {
         return {{{x0,0,z0},{x1,0,z0},{x1,0,z1},{x0,0,z1}}};
     }
 };
-} // namespace aiverse::view
+} // namespace nemi::view

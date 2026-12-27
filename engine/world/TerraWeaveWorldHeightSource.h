@@ -1,4 +1,4 @@
-// Immutable render-only adapter for AIVERSE WorldScene's authored terrain
+// Immutable render-only adapter for Nemi WorldScene's authored terrain
 // height tiles. All input/output positions are signed world centimetres.
 // Interpolation follows readChunkCollision()'s (a,c,b), (a,d,c) diagonal.
 // Does not modify collision physics, navmesh, ECS or game state.
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct AuthoredHeightTileCm {
     uint32_t resolution = 0;
@@ -260,4 +260,4 @@ private:
     std::map<world::Cell, AuthoredHeightTileCm> tiles_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

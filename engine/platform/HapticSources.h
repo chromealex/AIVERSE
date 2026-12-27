@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::platform::haptics {
+namespace nemi::platform::haptics {
 
 struct SourceEvent {
     std::string event;
@@ -132,4 +132,4 @@ private:
     uint64_t shots_ = 0, life_ = 0;
 };
 
-} // namespace aiverse::platform::haptics
+} // namespace nemi::platform::haptics

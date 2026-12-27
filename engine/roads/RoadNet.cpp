@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include "engine/core/FixedMath.h"
 
-namespace aiverse::roads {
+namespace nemi::roads {
 
 namespace {
 
@@ -753,4 +753,4 @@ Json roadDecks(const RoadNetwork& n, const std::vector<RoadTypeDef>& types, cons
     return list;
 }
 
-} // namespace aiverse::roads
+} // namespace nemi::roads

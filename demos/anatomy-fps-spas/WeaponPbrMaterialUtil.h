@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct ExternalWeaponOverride {
     std::unique_ptr<render::Model> model;
@@ -347,4 +347,4 @@ private:
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

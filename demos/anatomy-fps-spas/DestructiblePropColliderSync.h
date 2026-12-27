@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct PropRayHit {
     bool hit = false;
@@ -305,4 +305,4 @@ private:
     std::vector<render::mat4> drawNodeWorld_;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

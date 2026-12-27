@@ -4,7 +4,7 @@
 // zone target, so drops pull players inward), falling for `fallTicks`, then Landed. The owner spawns the
 // loot of `lootTable` at the landing point (sampling and granting stay with the loot / inventory owner).
 #include "engine/mechanics/laststanding/Common.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct SupplyDropDef{uint32_t firstTick=0,intervalTicks=3600,maxDrops=4,fallTicks=600;Real altitude=300_fx;int64_t lootTable=1;Real edgeMargin=10_fx;};
 struct SupplyDrop{uint32_t id=0,announced=0,lands=0;Vec2 point;bool landed=false;bool operator==(const SupplyDrop&)const=default;};
 struct SupplyDropState{uint32_t dropped=0,lastTick=0;std::vector<SupplyDrop> falling;LastStandingRng rng;bool initialized=false;bool operator==(const SupplyDropState&)const=default;};

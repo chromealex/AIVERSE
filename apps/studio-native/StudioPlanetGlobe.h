@@ -7,7 +7,7 @@
 #include <limits>
 #include <optional>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioGlobeMarker {
     std::string id;
     render::float3 position{};
@@ -119,4 +119,4 @@ struct StudioPlanetGlobe {
         return hit;
     }
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

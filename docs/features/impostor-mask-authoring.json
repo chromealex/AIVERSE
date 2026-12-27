@@ -24,7 +24,7 @@
     "engine/render/StaticImpostorLod.h",
     "engine/render/TerraWeaveForestAdapter.h",
     "engine/render/TerraWeaveImpostorAtlas.h",
-    "skills/world/aiverse-geometry/SKILL.md",
+    "skills/world/nemi-geometry/SKILL.md",
     "tests/geometry/surface_proxy.cpp",
     "tests/render/static_impostor_lod.cpp",
     "tests/terraweave_model_test.cpp",
@@ -64,7 +64,7 @@
       "status": "pass",
       "note": "Documents analyze, manual overrides, digest validation and LOD binding.",
       "evidence": [
-        "skills/world/aiverse-geometry/SKILL.md"
+        "skills/world/nemi-geometry/SKILL.md"
       ]
     },
     "mcp": {
@@ -159,7 +159,7 @@
       "note": "Operator workflow and click path.",
       "evidence": [
         "docs/agent-handoffs/impostor-mask-authoring-mac.md",
-        "skills/world/aiverse-geometry/SKILL.md"
+        "skills/world/nemi-geometry/SKILL.md"
       ]
     },
     "publishing": {
@@ -174,7 +174,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-geometry"
+      "nemi-geometry"
     ],
     "mcp_tools": [
       "geometry_proxy_analyze",

@@ -4,7 +4,7 @@
 #include "engine/buildings/BuildingCirculationHost.h"
 #include "engine/buildings/BuildingCirculationEcsScene.h"
 #include "engine/sim/Simulation.h"
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 inline void io(Archive& a,BuildingLiftCabin& c){
     a(c.sceneId,c.state.featureIndex);
     if(!c.sceneId)a.fail();
@@ -18,7 +18,7 @@ inline void io(Archive& a,BuildingLiftCheckpoint& c){
        c.travelRemainder<0||c.travelRemainder>=1000)a.fail();
 }
 }
-namespace aiverse::building {
+namespace nemi::building {
 inline void io(Archive& a,BuildingCirculationCheckpoint& c){
     a(c.lifts,c.riders);
     if(c.lifts.size()>64||c.riders.size()>512)a.fail();

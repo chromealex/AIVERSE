@@ -29,11 +29,11 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 class Json;
 }
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 class SoundField;  // propagation/SoundSpace.h
 struct Playlist;   // AudioMixer.h
@@ -329,4 +329,4 @@ bool decodeClip(const std::string& bytes, Clip& out, std::string& error);
 // `sampleRate` (0 = keep). Used by the build tools to downmix and resample before encoding.
 bool decodeClipAs(const std::string& bytes, int channels, int sampleRate, Clip& out, std::string& error);
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

@@ -1,4 +1,4 @@
-// Vulkan compute backend for AIVERSE's game-independent Device API.
+// Vulkan compute backend for Nemi's game-independent Device API.
 // Storage images: set=0 bindings 0..3, sampled textures: bindings 4..11,
 // storage buffers: 12..15, optional std140 uniform block: binding 16.
 // GLSL compute source is Vulkan 450 body (compileComputeProgram supplies
@@ -11,7 +11,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 
 bool VulkanDevice::supportsBufferPushConstantCompute(uint32_t slots) const{
     const auto& l=gpuProps_.limits;
@@ -650,4 +650,4 @@ void VulkanDevice::shutdownCompute() {
     endCompute();
 }
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

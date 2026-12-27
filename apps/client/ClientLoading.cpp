@@ -3,9 +3,9 @@
 #include "ClientPulse.h"
 #include "engine/view/game/GameView.h"
 #include <algorithm>
-// Build option packaging.targets.web.shaderWarmup (aiversebuild): 0 all, 1 visible, 2 after-first-frame (default all, #427).
-#if !defined(AIVERSE_WEB_SHADER_WARMUP)
-#define AIVERSE_WEB_SHADER_WARMUP 0
+// Build option packaging.targets.web.shaderWarmup (nemibuild): 0 all, 1 visible, 2 after-first-frame (default all, #427).
+#if !defined(NEMI_WEB_SHADER_WARMUP)
+#define NEMI_WEB_SHADER_WARMUP 0
 #endif
 #include <cstdio>
 #include <cstdlib>
@@ -13,7 +13,7 @@
 #include <limits>
 #include <imgui.h>
 
-namespace aiverse::client {
+namespace nemi::client {
 namespace {
 bool warmDuringLoad(float radius) {
 #if defined(__EMSCRIPTEN__)
@@ -72,9 +72,9 @@ void GameClient::drawLoadingStatus(gfx::Device& dev, double dt, float progress, 
 
 void GameClient::configureLoading() {
     initialAssetRadius_ = 0;
-    if (std::getenv("AIVERSE_EAGER_LOADING")) return;
-    if (!std::getenv("AIVERSE_FULL_MAP_LOADING")) initialAssetRadius_ = float(manifest_["loading"].getInt("initialRadius", 0));
-    if (const char* mode = std::getenv("AIVERSE_STREAM_MODELS"); mode && std::string(mode) == "off") return;
+    if (std::getenv("NEMI_EAGER_LOADING")) return;
+    if (!std::getenv("NEMI_FULL_MAP_LOADING")) initialAssetRadius_ = float(manifest_["loading"].getInt("initialRadius", 0));
+    if (const char* mode = std::getenv("NEMI_STREAM_MODELS"); mode && std::string(mode) == "off") return;
     const auto& spec = manifest_["loading"];
     for (const auto& [id, radius] : spec["typeRadii"].members()) for (auto& type : rules_.types) if(type.id==id) type.view.set("streamingRadius",radius);
     const int64_t initial = spec.getInt("initialModelsPerType", 0);
@@ -176,9 +176,9 @@ void GameClient::beginMapLoading() {
     loadingTypes_.clear(); warmingTypes_.clear(); loadingCursor_ = 0;
     firstViewTypes_.assign(rules_.types.size(), false);
     { // read per map load: the client --shader-warmup argument is parsed after init
-        const char* env=std::getenv("AIVERSE_SHADER_WARMUP");
+        const char* env=std::getenv("NEMI_SHADER_WARMUP");
         const std::string mode=env?env:"";
-        int m=AIVERSE_WEB_SHADER_WARMUP;
+        int m=NEMI_WEB_SHADER_WARMUP;
         if(mode=="all")m=0;else if(mode=="visible")m=1;else if(mode=="after-first-frame")m=2;
         shaderWarmup_=m==1?ShaderWarmup::Visible:m==2?ShaderWarmup::AfterFirstFrame:ShaderWarmup::All;
     }
@@ -294,7 +294,7 @@ void GameClient::frameMapLoading(gfx::Device& dev, double dt) {
                 if (warmDuringLoad(initialAssetRadius_)) queueLoadingWarm(type);
                 if (typeAssetLoader_) typeAssetLoader_(type);
             });
-            if (std::getenv("AIVERSE_LOAD_TRACE")) {
+            if (std::getenv("NEMI_LOAD_TRACE")) {
                 const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
                 std::printf("[loading] type=%u resource=%s ms=%.2f\n", unsigned(type), view_->typeResource(type).c_str(), ms);
             }
@@ -350,4 +350,4 @@ void GameClient::frameMapLoading(gfx::Device& dev, double dt) {
     }
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

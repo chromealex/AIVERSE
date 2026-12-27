@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 std::string rtDenoiseTemporalGlsl() { return rtdn::dnGlsl(rtdn::kDnTemporal, rtdn::kTemporalIo); }
 std::string rtDenoiseAtrousGlsl() { return rtdn::dnGlsl(rtdn::kDnAtrous, rtdn::kAtrousIo); }
@@ -153,4 +153,4 @@ bool RtDenoisePass::run(const RtDenoiseView& v, const RtDenoiseInputs& in, RtDen
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

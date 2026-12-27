@@ -6,12 +6,12 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace aiverse::lib::animation {
-class MotionWeaveWorkerPool final : public ::aiverse::WorkerPool {
+namespace nemi::lib::animation {
+class MotionWeaveWorkerPool final : public ::nemi::WorkerPool {
 public:
     static constexpr size_t kMaxWorkers = 7;
-    static size_t recommendedWorkers() noexcept { return ::aiverse::WorkerPool::recommendedWorkers(kMaxWorkers); }
+    static size_t recommendedWorkers() noexcept { return ::nemi::WorkerPool::recommendedWorkers(kMaxWorkers); }
     explicit MotionWeaveWorkerPool(size_t workers = recommendedWorkers())
-        : ::aiverse::WorkerPool(std::min(workers, kMaxWorkers)) {}
+        : ::nemi::WorkerPool(std::min(workers, kMaxWorkers)) {}
 };
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

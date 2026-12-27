@@ -12,7 +12,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::graph_gpu_profile {
+namespace nemi::graph_gpu_profile {
 inline const char* backend(gfx::Backend b){
     switch(b){case gfx::Backend::Metal:return "Metal";case gfx::Backend::GL33:return "GL33";case gfx::Backend::GLES3:return "GLES3";case gfx::Backend::Vulkan:return "Vulkan";case gfx::Backend::Cpu:return "CPU";case gfx::Backend::Direct3D9:return "Direct3D9";case gfx::Backend::Direct3D11:return "Direct3D11";case gfx::Backend::WebGPU:return "WebGPU";}
     return "unknown";
@@ -98,4 +98,4 @@ public:
     void abort(){if(dev_){dev_->endGpuScope();capture_->cancel(tag_);dev_=nullptr;}}
     Scope(const Scope&)=delete;Scope& operator=(const Scope&)=delete;
 };
-} // namespace aiverse::graph_gpu_profile
+} // namespace nemi::graph_gpu_profile

@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 struct MontageSection {
     std::string name;
     int clip=-1;
@@ -149,4 +149,4 @@ public:
         return true;
     }
 };
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

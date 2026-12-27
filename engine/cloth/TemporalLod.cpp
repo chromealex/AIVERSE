@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-namespace aiverse::cloth {
+namespace nemi::cloth {
 TemporalLod::TemporalLod(LodSettings s):settings_(s){
     float previous=0;
     for(float d:s.distances){if(!std::isfinite(d)||d<=previous)throw std::invalid_argument("cloth LOD distances must be positive and increasing");previous=d;}

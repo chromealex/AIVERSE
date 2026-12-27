@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
-namespace aiverse::fx {
+namespace nemi::fx {
 inline constexpr uint32_t kStaticSdfInlineMaxDimension=32;
 inline constexpr size_t kStaticSdfInlineMaxSamples=size_t(kStaticSdfInlineMaxDimension)*kStaticSdfInlineMaxDimension*kStaticSdfInlineMaxDimension;
 inline constexpr uint32_t kStaticSdfMaxDimension=128;

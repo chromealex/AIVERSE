@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <bit>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct SurfaceRayPlanarChart;
 struct SurfaceRayTrianglePatch;
 class SurfaceRayProgram;
@@ -258,4 +258,4 @@ inline bool surfaceRayHistoryPointMatch(const mat4& currentInverse,const mat4& p
         2.f*(rc+ro)+std::max(rcl,rch)+std::max(rol,roh);
     return len(c-o)+uncertainty+rounding<=limit;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include "Internal.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 // ================================================================= parsing
@@ -248,4 +248,4 @@ void loadTriggers(const Rules& rules, const Json& rulesJson, const Json& mapJson
 
 // runtime: engine/game/lua/triggers.lua (standard Lua library, std.triggers)
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -1,7 +1,7 @@
 #pragma once
 #include "apps/editor/PhysisRemoteEdit.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 inline const char* physisRemoteStatus(physis::remote::ClientStatus status) {
     using S=physis::remote::ClientStatus;
@@ -61,4 +61,4 @@ inline Json studioPhysisRemoteFields(editor::physis_remote::EditorLink& link,con
     return out;
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

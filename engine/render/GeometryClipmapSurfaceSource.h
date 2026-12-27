@@ -5,7 +5,7 @@
 #pragma once
 #include "engine/render/GeometryClipmapGpuRenderer.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GeometryClipmapSurfaceVertex {
     int64_t worldXcm=0,worldZcm=0;
     float heightMetres=0;
@@ -227,4 +227,4 @@ GeometryClipmapSurfaceVisitStats visitGeometryClipmapSurfaceTriangles(
         if(!emit(level,0,mesh.indices(p.levels[level].topology)))return stats;
     stats.complete=stats.triangles==required;return stats;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

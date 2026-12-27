@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridLightingDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridAttributionHit {float distanceBary[4];uint32_t status[4];};
 static_assert(sizeof(HybridAttributionHit)==32);
 inline constexpr char hybridAttributionBvhBody[]=R"S(
@@ -53,7 +53,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAttributionBvhBody+"}";
 }
 inline std::string hybridAttributionBvhMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4

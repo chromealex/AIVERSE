@@ -12,7 +12,7 @@
 #include <map>
 #include <algorithm>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct HumanWalkPreviewStats {
     int completeRigs=0;
@@ -463,4 +463,4 @@ inline HumanMocapWalk humanMocapWalk(const render::Model& model, const render::B
     return out;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

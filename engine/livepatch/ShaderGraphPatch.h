@@ -1,7 +1,7 @@
 #pragma once
 #include "MaterialPatch.h"
 #include "engine/render/graph/ShaderGraph.h"
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 // First remote shader format: fragment-only material DAG, no new texture
 // dependencies, virtual texture lookup, custom source, or geometry mutation.
 inline bool compatibleLiveShader(const render::graph::Program& p) noexcept {
@@ -71,4 +71,4 @@ public:
 private:
     Begin begin_;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

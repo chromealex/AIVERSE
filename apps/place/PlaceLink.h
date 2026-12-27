@@ -12,7 +12,7 @@
 #include "apps/place/PlaceAdmission.h"
 #include "apps/place/PlaceClient.h"
 
-namespace aiverse::place {
+namespace nemi::place {
 
 class PlaceLink;
 struct LinkConfig {

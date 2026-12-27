@@ -7,7 +7,7 @@
 #include <array>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr size_t kLocalVsmSurfaceLights=8;
 // U6 remains owned by dynamic indirect GI or HDR environment. U7 is
 // free only on the ordinary, non-VT, non-MACRO, non-auxiliary model route.
@@ -90,4 +90,4 @@ inline bool packLocalVsmSurfaceLights(std::span<const PointLight> lights,
     if(!p.valid())return false;
     out=p;return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

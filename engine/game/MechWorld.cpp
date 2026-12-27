@@ -5,7 +5,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -287,4 +287,4 @@ void GameCore::hashMechGlobal(Simulation& sim, Hasher& h) {
     for (size_t i = 0; i < m.cover.size(); i += 7) h.u32(m.cover[i]);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

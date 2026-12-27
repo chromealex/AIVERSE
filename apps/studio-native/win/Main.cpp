@@ -1,7 +1,7 @@
-// AIVERSE Studio, Windows shell: Win32 window + WebView2 UI + native Vulkan or OpenGL Scene / Game views (child windows
+// Nemi Studio, Windows shell: Win32 window + WebView2 UI + native Vulkan or OpenGL Scene / Game views (child windows
 // over the DOM viewport rects, like the macOS Metal views). Everything that is not Win32 lives in
 // apps/studio-native/StudioHost (shared with mac/Main.mm). The web UI is the same build as on macOS: a script
-// injected at document creation gives it the window.webkit.messageHandlers.aiverse bridge it already uses.
+// injected at document creation gives it the window.webkit.messageHandlers.nemi bridge it already uses.
 // Engine headers first: <windows.h> defines near / far / small / interface as macros.
 #include "apps/studio-native/StudioHost.h"
 #include "engine/platform/WindowPresence.h"
@@ -13,7 +13,7 @@
 #include "apps/editor/core/ProjectFile.h"
 #include "apps/editor/core/FileAssoc.h"
 #include "engine/platform/EngineDir.h"
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
 #ifndef NOMINMAX
@@ -50,12 +50,12 @@
 #include <vector>
 #include <set>
 
-#ifndef AIVERSE_STUDIO_SOURCE_DIR
-#define AIVERSE_STUDIO_SOURCE_DIR "."
+#ifndef NEMI_STUDIO_SOURCE_DIR
+#define NEMI_STUDIO_SOURCE_DIR "."
 #endif
 
-using aiverse::Json;
-namespace studio = aiverse::studio;
+using nemi::Json;
+namespace studio = nemi::studio;
 namespace fs = std::filesystem;
 
 namespace {
@@ -93,7 +93,7 @@ fs::path knownFolder(REFKNOWNFOLDERID id) {
 fs::path studioDataDir() {
     fs::path dir = knownFolder(FOLDERID_LocalAppData);
     if (dir.empty()) dir = fs::temp_directory_path();
-    dir /= L"AIVERSE";
+    dir /= L"Nemi";
     dir /= L"Studio";
     std::error_code ec;
     fs::create_directories(dir, ec);
@@ -178,17 +178,17 @@ void extendClientOverCaption(HWND hwnd) {
 
 constexpr UINT kRunTask = WM_APP + 1; // lParam: std::function<void()>* to run on the UI thread
 constexpr UINT_PTR kTickTimer = 1;
-constexpr wchar_t kMainClass[] = L"AiverseStudioWindow";
-constexpr wchar_t kFloatClass[] = L"AiverseStudioFloat";
-constexpr wchar_t kSurfaceClass[] = L"AiverseStudioSurface";
-constexpr wchar_t kVirtualHost[] = L"studio.aiverse";
-constexpr char kTrustedOrigin[] = "https://studio.aiverse/";
+constexpr wchar_t kMainClass[] = L"NemiStudioWindow";
+constexpr wchar_t kFloatClass[] = L"NemiStudioFloat";
+constexpr wchar_t kSurfaceClass[] = L"NemiStudioSurface";
+constexpr wchar_t kVirtualHost[] = L"studio.nemi";
+constexpr char kTrustedOrigin[] = "https://studio.nemi/";
 constexpr char kDevOrigin[] = "http://127.0.0.1:4173/";
-// The web UI talks to window.webkit.messageHandlers.aiverse (WKWebView); WebView2 has chrome.webview.
+// The web UI talks to window.webkit.messageHandlers.nemi (WKWebView); WebView2 has chrome.webview.
 constexpr wchar_t kBridgeShim[] =
     L"(function(){if(!window.chrome||!window.chrome.webview)return;"
     L"var h={postMessage:function(m){window.chrome.webview.postMessage(m);}};"
-    L"window.webkit={messageHandlers:{aiverse:h}};"
+    L"window.webkit={messageHandlers:{nemi:h}};"
     LR"JS(
     if(window===window.top){
       function files(e){return e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');}
@@ -261,7 +261,7 @@ public:
         constexpr DWORD kFrame = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
         const int width = MulDiv(1440, int(dpi), 96);
         const int height = MulDiv(900, int(dpi), 96);
-        main_ = CreateWindowExW(0, kMainClass, L"AIVERSE", kFrame, CW_USEDEFAULT, CW_USEDEFAULT,
+        main_ = CreateWindowExW(0, kMainClass, L"Nemi", kFrame, CW_USEDEFAULT, CW_USEDEFAULT,
                                 width, height, nullptr, nullptr, instance, nullptr);
         if (!main_) { fatal("The main window could not be created"); return 1; }
         extendClientOverCaption(main_);
@@ -271,8 +271,8 @@ public:
             SetWindowLongPtrW(surfaces_[i], GWLP_USERDATA, LONG_PTR(i));
         }
 
-        const std::string root = aiverse::platform::resolveEngineDir(AIVERSE_STUDIO_SOURCE_DIR,nullptr);
-        aiverse::platform::setEngineAssetsDir(narrow((exeDir() / L"engine").c_str()));
+        const std::string root = nemi::platform::resolveEngineDir(NEMI_STUDIO_SOURCE_DIR,nullptr);
+        nemi::platform::setEngineAssetsDir(narrow((exeDir() / L"engine").c_str()));
         core_ = std::make_unique<studio::StudioHost>(*this, root, false);
         HWND sceneWindow=surfaces_[index(studio::StudioSurface::Scene)];
         auto* target=new studio::SceneDropTarget(sceneWindow,
@@ -287,23 +287,23 @@ public:
         if(!sceneDrop_)logLine("Scene drop target unavailable");
         if (listenPort_ && !core_->session().listenForAgent(listenPort_))
             throw std::runtime_error("Could not start the authenticated Studio agent listener");
-        // An agent / no-focus run without --listen still answers aiversemcp on the default port when it is free
+        // An agent / no-focus run without --listen still answers nemimcp on the default port when it is free
         // (token-authenticated, localhost), so MCP reaches this Studio instead of starting a second one.
-        else if (listenPort_==0 && !aiverse::platform::windowTakesFocus(aiverse::platform::windowPresenceFromEnv()) &&
-                 !core_->session().listenForAgent(aiverse::editor::net::kDefaultPort))
-            std::fprintf(stderr,"[agent-link] port %d is busy: aiversemcp cannot reach this Studio; start it with --listen PORT\n",
-                         aiverse::editor::net::kDefaultPort);
+        else if (listenPort_==0 && !nemi::platform::windowTakesFocus(nemi::platform::windowPresenceFromEnv()) &&
+                 !core_->session().listenForAgent(nemi::editor::net::kDefaultPort))
+            std::fprintf(stderr,"[agent-link] port %d is busy: nemimcp cannot reach this Studio; start it with --listen PORT\n",
+                         nemi::editor::net::kDefaultPort);
         const std::string exe = exeDir().string();
-        core_->session().setBuildTool(aiverse::editor::findBuildTool(exe, root));
-        core_->session().setMcpTool(exe + "\\aiversemcp.exe");
+        core_->session().setBuildTool(nemi::editor::findBuildTool(exe, root));
+        core_->session().setMcpTool(exe + "\\nemimcp.exe");
         if (project_.empty()) project_ = lastProject();
         core_->setPendingProject(project_);
 
-        // --no-focus / AIVERSE_NO_FOCUS (agent runs, MCP launch): shown, but the person keeps the foreground
-        ShowWindow(main_, aiverse::platform::windowTakesFocus(aiverse::platform::windowPresenceFromEnv()) ? SW_SHOWDEFAULT : SW_SHOWNOACTIVATE);
+        // --no-focus / NEMI_NO_FOCUS (agent runs, MCP launch): shown, but the person keeps the foreground
+        ShowWindow(main_, nemi::platform::windowTakesFocus(nemi::platform::windowPresenceFromEnv()) ? SW_SHOWDEFAULT : SW_SHOWNOACTIVATE);
         UpdateWindow(main_);
         if (!startWebView()) return 1;
-        const auto association = aiverse::editor::ensureFileAssociation(narrow((exeDir() / L"AiverseStudio.exe").c_str()));
+        const auto association = nemi::editor::ensureFileAssociation(narrow((exeDir() / L"NemiStudio.exe").c_str()));
         if (!association.empty()) logLine(association);
         SetTimer(main_, kTickTimer, 15, nullptr); // ~60 Hz; WM_TIMER also runs inside modal move/resize loops
 
@@ -333,7 +333,7 @@ public:
         std::erase_if(packageWindows_,[](const auto& view){return view->closed();});
         if(!core_||fixtureAttempted_||core_->projectLoading()||core_->session().workspace().project.dir.empty())return;
         fixtureAttempted_=true;
-        if(const char* map=std::getenv("AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP");map&&*map){
+        if(const char* map=std::getenv("NEMI_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP");map&&*map){
             try{
                 studio::StudioPreviewPackageScopes::Grant grant{"preview-fixture",core_->session().workspace().project.dir,{map},false};
                 core_->openPreviewPackageWindow(grant,studio::previewPackageFixtureBody());
@@ -348,17 +348,17 @@ public:
         run(web_.p);
         for (const auto& pane : floats_) run(pane->web.p);
     }
-    std::unique_ptr<aiverse::gfx::Device> createDevice(studio::StudioSurface surface) override {
+    std::unique_ptr<nemi::gfx::Device> createDevice(studio::StudioSurface surface) override {
         const HWND child=surfaces_[index(surface)];
-#if defined(AIVERSE_WITH_VULKAN)
-        if(GetEnvironmentVariableW(L"AIVERSE_STUDIO_OPENGL",nullptr,0)==0) {
-            aiverse::gfx::VulkanWindow window;
-            window.kind = aiverse::gfx::VulkanWindow::Kind::Win32;
+#if defined(NEMI_WITH_VULKAN)
+        if(GetEnvironmentVariableW(L"NEMI_STUDIO_OPENGL",nullptr,0)==0) {
+            nemi::gfx::VulkanWindow window;
+            window.kind = nemi::gfx::VulkanWindow::Kind::Win32;
             window.display = GetModuleHandleW(nullptr);
             window.window = uint64_t(uintptr_t(child));
             std::string error;
-            auto device = aiverse::gfx::createVulkanDevice(window, &error);
-            if (std::getenv("AIVERSE_STUDIO_VERIFY_VULKAN") &&
+            auto device = nemi::gfx::createVulkanDevice(window, &error);
+            if (std::getenv("NEMI_STUDIO_VERIFY_VULKAN") &&
                 (surface == studio::StudioSurface::Game || surface == studio::StudioSurface::Fx)) {
                 // A GUI process may have no stderr. Emit only a surface receipt beside the isolated test exe.
                 const auto localModule=[](const wchar_t* name) {
@@ -368,7 +368,7 @@ public:
                     std::error_code ec;
                     return len && len<std::size(path) && fs::equivalent(fs::path(path),exeDir()/name,ec);
                 };
-                const bool local=device && device->info().backend==aiverse::gfx::Backend::Vulkan &&
+                const bool local=device && device->info().backend==nemi::gfx::Backend::Vulkan &&
                     localModule(L"vulkan-1.dll") && localModule(L"vulkan_lvp.dll");
                 std::ofstream(exeDir()/("vk-surface-"+std::to_string(GetCurrentProcessId())+".log"),std::ios::app)
                     << (surface==studio::StudioSurface::Game ? "Game" : "Fx")
@@ -378,14 +378,14 @@ public:
             logLine("Vulkan view unavailable, trying OpenGL 3.3: "+error);
         }
 #endif
-        return aiverse::gfx::createWglWindowDevice(child);
+        return nemi::gfx::createWglWindowDevice(child);
     }
     bool surfaceDrawable(studio::StudioSurface surface) override {
         HWND child = surfaces_[index(surface)];
         HWND host = GetParent(child);
         return IsWindowVisible(child) && host && IsWindowVisible(host) && !IsIconic(host);
     }
-    void captureStudioWindow(aiverse::gfx::Device::CaptureFn done) override {
+    void captureStudioWindow(nemi::gfx::Device::CaptureFn done) override {
         RECT rect{};
         if (!IsWindowVisible(main_) || IsIconic(main_) || !GetWindowRect(main_,&rect)) {done(0,0,{});return;}
         const int w=rect.right-rect.left,h=rect.bottom-rect.top;
@@ -551,7 +551,7 @@ public:
         return launchExecutable(exe,args);
     }
     PlayerExitStatus launchGamePlayer(const std::vector<std::string>& args) override {
-        const auto exe=studio::studioNetworkPlayer(exeDir()/L"AiverseGame.exe");
+        const auto exe=studio::studioNetworkPlayer(exeDir()/L"NemiGame.exe");
         return launchExecutable(exe,args);
     }
     void openProjectStudio(const std::filesystem::path& executable, const std::string& project) override {
@@ -586,7 +586,7 @@ public:
     }
     fs::path legacyEditorSettingsDir() override {
         const auto dir = knownFolder(FOLDERID_RoamingAppData);
-        return dir.empty() ? fs::path{} : dir / L"AIVERSE Editor";
+        return dir.empty() ? fs::path{} : dir / L"Nemi Editor";
     }
     fs::path cacheDir() override {
         fs::path dir = knownFolder(FOLDERID_LocalAppData);
@@ -594,7 +594,7 @@ public:
     }
     void rememberLastProject(const std::string& dir) override {
         HKEY key = nullptr;
-        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\AIVERSE\\Studio", 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) return;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Nemi\\Studio", 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) return;
         const std::wstring value = widen(dir);
         RegSetValueExW(key, L"LastProject", 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()), DWORD((value.size() + 1) * sizeof(wchar_t)));
         RegCloseKey(key);
@@ -646,7 +646,7 @@ public:
             if (target == main_ || !IsWindow(target)) throw std::runtime_error("Invalid window title");
             const std::string title = params.getStr("title");
             if (title.size() > 64) throw std::runtime_error("Invalid window title");
-            SetWindowTextW(target, title.empty() ? L"AIVERSE" : widen(title).c_str());
+            SetWindowTextW(target, title.empty() ? L"Nemi" : widen(title).c_str());
             result.set("ok", Json::fromBool(true));
             return result;
         }
@@ -975,19 +975,19 @@ private:
         else if (controller) controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
     }
     void fatal(const std::string& message) {
-        logLine("AIVERSE Studio: " + message);
-        MessageBoxW(main_, widen(message).c_str(), L"AIVERSE Studio", MB_OK | MB_ICONERROR);
+        logLine("Nemi Studio: " + message);
+        MessageBoxW(main_, widen(message).c_str(), L"Nemi Studio", MB_OK | MB_ICONERROR);
     }
     double scale() const { return double(GetDpiForWindow(main_)) / 96.0; }
 
     std::string lastProject() {
         wchar_t buf[4096];
         DWORD size = sizeof(buf);
-        if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\AIVERSE\\Studio", L"LastProject", RRF_RT_REG_SZ, nullptr, buf, &size) != ERROR_SUCCESS)
+        if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Nemi\\Studio", L"LastProject", RRF_RT_REG_SZ, nullptr, buf, &size) != ERROR_SUCCESS)
             return {};
         std::error_code ec;
         if (fs::is_directory(fs::path(buf), ec)) return narrow(buf);
-        return aiverse::editor::resolveProjectDir(narrow(buf), nullptr);
+        return nemi::editor::resolveProjectDir(narrow(buf), nullptr);
     }
     void setFolder(IFileDialog* dialog, const std::string& dir) {
         if (dir.empty()) return;
@@ -1021,7 +1021,7 @@ private:
         const fs::path bundled = exeDir() / L"studio-web";
         std::error_code ec;
         if (fs::is_regular_file(bundled / L"index.html", ec)) return bundled;
-        return fs::path(AIVERSE_STUDIO_SOURCE_DIR) / "apps" / "studio-web" / "dist";
+        return fs::path(NEMI_STUDIO_SOURCE_DIR) / "apps" / "studio-web" / "dist";
     }
     bool startWebView() {
         using CreateEnv = HRESULT(STDAPICALLTYPE*)(PCWSTR, PCWSTR, ICoreWebView2EnvironmentOptions*,
@@ -1029,7 +1029,7 @@ private:
         HMODULE loader = LoadLibraryW((exeDir() / L"WebView2Loader.dll").c_str());
         if (!loader) loader = LoadLibraryW(L"WebView2Loader.dll");
         auto create = loader ? reinterpret_cast<CreateEnv>(reinterpret_cast<void*>(GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions"))) : nullptr;
-        if (!create) { fatal("WebView2Loader.dll is missing next to AiverseStudio.exe"); return false; }
+        if (!create) { fatal("WebView2Loader.dll is missing next to NemiStudio.exe"); return false; }
         const std::wstring userData = (studioDataDir() / L"WebView2").wstring();
         auto* envDone = makeCallback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(
             IID_ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, [this](HRESULT hr, ICoreWebView2Environment* env) -> HRESULT {
@@ -1147,7 +1147,7 @@ private:
         navigateWithBridge(web_.p, url, {});
     }
     // Registration is asynchronous. Navigating sooner can start the UI without
-    // window.webkit.messageHandlers.aiverse and strand all plugin activations.
+    // window.webkit.messageHandlers.nemi and strand all plugin activations.
     void navigateWithBridge(ICoreWebView2* view, const std::wstring& url, const std::string& key) {
         auto ready = [this, key, view, url](HRESULT hr, LPCWSTR) -> HRESULT {
             if (destroying_) return S_OK;
@@ -1427,7 +1427,7 @@ private:
         if (panels.empty()) throw std::runtime_error("A floating window needs a panel");
         const std::string titleUtf = params.getStr("title");
         if (titleUtf.size() > 64) throw std::runtime_error("Invalid window title");
-        const std::wstring title = titleUtf.empty() ? std::wstring(L"AIVERSE") : widen(titleUtf);
+        const std::wstring title = titleUtf.empty() ? std::wstring(L"Nemi") : widen(titleUtf);
         POINT cursor{};
         GetCursorPos(&cursor);
         const UINT dpi = GetDpiForWindow(main_);
@@ -1667,8 +1667,8 @@ private:
         default: return -1;
         }
     }
-    static aiverse::platform::Key gameKey(WPARAM vk) {
-        using aiverse::platform::Key;
+    static nemi::platform::Key gameKey(WPARAM vk) {
+        using nemi::platform::Key;
         if (vk >= 'A' && vk <= 'Z') return Key(int(Key::A) + int(vk - 'A'));
         if (vk >= '0' && vk <= '9') return Key(int(Key::Num0) + int(vk - '0'));
         if (vk >= VK_F1 && vk <= VK_F12) return Key(int(Key::F1) + int(vk - VK_F1));
@@ -1688,7 +1688,7 @@ private:
         }
     }
     static uint8_t gameMods() {
-        using namespace aiverse::platform;
+        using namespace nemi::platform;
         uint8_t m = 0;
         if (GetKeyState(VK_SHIFT) < 0) m |= kModShift;
         if (GetKeyState(VK_CONTROL) < 0) m |= kModCtrl;
@@ -1697,7 +1697,7 @@ private:
         return m;
     }
     LRESULT gameInput(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
-        using namespace aiverse::platform;
+        using namespace nemi::platform;
         const double k = scale();
         Event e;
         e.mods = gameMods();
@@ -1793,8 +1793,8 @@ private:
 };
 } // namespace
 
-// PlatformWin32.cpp (aiverse_runtime) owns WinMain / main and forwards to aiverseMain().
-int aiverseMain(int argc, char** argv) {
+// PlatformWin32.cpp (nemi_runtime) owns WinMain / main and forwards to nemiMain().
+int nemiMain(int argc, char** argv) {
     // Per-monitor DPI (the manifest asks for it too; this covers a missing manifest).
     if (HMODULE user = GetModuleHandleW(L"user32.dll")) {
         using SetContext = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
@@ -1811,25 +1811,25 @@ int aiverseMain(int argc, char** argv) {
         const std::wstring arg = wargv[i];
         if (arg == L"--dev") dev = true;
         else if (arg == L"--listen" && i + 1 < wargc) {
-            listenPort = aiverse::editor::net::parseListenPort(narrow(wargv[++i]));
+            listenPort = nemi::editor::net::parseListenPort(narrow(wargv[++i]));
             if (!listenPort) { LocalFree(wargv); return 2; }
         }
         else if (arg == L"--project" && i + 1 < wargc) project = narrow(wargv[++i]);
-        else if (const auto p = aiverse::platform::windowPresenceArgument(narrow(wargv[i]).c_str());
-                 p != aiverse::platform::WindowPresence::Foreground)
-            _putenv_s(aiverse::platform::windowPresenceEnvName(p), "1");   // Studio and every game it starts (CRT + process env)
-        else if (project.empty() && aiverse::editor::isProjectFilePath(narrow(wargv[i]))) {
+        else if (const auto p = nemi::platform::windowPresenceArgument(narrow(wargv[i]).c_str());
+                 p != nemi::platform::WindowPresence::Foreground)
+            _putenv_s(nemi::platform::windowPresenceEnvName(p), "1");   // Studio and every game it starts (CRT + process env)
+        else if (project.empty() && nemi::editor::isProjectFilePath(narrow(wargv[i]))) {
             std::string error;
-            project = aiverse::editor::resolveProjectDir(narrow(wargv[i]), &error);
+            project = nemi::editor::resolveProjectDir(narrow(wargv[i]), &error);
             if (project.empty()) {
                 LocalFree(wargv);
-                MessageBoxW(nullptr, widen(error).c_str(), L"AIVERSE Studio", MB_OK | MB_ICONERROR);
+                MessageBoxW(nullptr, widen(error).c_str(), L"Nemi Studio", MB_OK | MB_ICONERROR);
                 return 2;
             }
         }
         else {
             LocalFree(wargv);
-            MessageBoxW(nullptr, L"Usage: AiverseStudio.exe [--dev] [--listen PORT] [--no-focus|--background] [--project <folder> | <project file>]", L"AIVERSE Studio", MB_OK);
+            MessageBoxW(nullptr, L"Usage: NemiStudio.exe [--dev] [--listen PORT] [--no-focus|--background] [--project <folder> | <project file>]", L"Nemi Studio", MB_OK);
             return 2;
         }
     }
@@ -1845,7 +1845,7 @@ int aiverseMain(int argc, char** argv) {
         return code;
     } catch (const std::exception& e) {
         logLine(std::string("Studio startup failed: ") + e.what());
-        MessageBoxW(nullptr, widen(e.what()).c_str(), L"AIVERSE Studio", MB_OK | MB_ICONERROR);
+        MessageBoxW(nullptr, widen(e.what()).c_str(), L"Nemi Studio", MB_OK | MB_ICONERROR);
         return 1;
     }
 }

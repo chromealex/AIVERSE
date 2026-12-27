@@ -5,7 +5,7 @@
 #include <limits>
 #include <span>
 #include <vector>
-namespace aiverse::lib::gameplay {
+namespace nemi::lib::gameplay {
 struct ItemType { std::int64_t id=0,maxStack=1,weight=0;std::uint64_t slots=0; };
 struct ItemStack { std::int64_t type=0,count=0; };
 struct InventoryConfig { std::size_t slots=20;std::int64_t maxWeight=1000000; };

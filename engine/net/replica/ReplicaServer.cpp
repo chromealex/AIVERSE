@@ -19,7 +19,7 @@
 #include "engine/net/replica/ReplicaWire.h"
 #include "engine/spatial/SparseCellBuckets.h"
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 using namespace wire;
 
 namespace {
@@ -141,7 +141,7 @@ struct Server::Impl {
     std::map<std::pair<ObjectId, int>, std::string> deltaBases;
     bool inPoll = false;
     float maxRadius = 0, cell = 32;
-    aiverse::spatial::SparseCellBuckets<3, GridEnt> cells;   // SPATIUM persistent cell buckets
+    nemi::spatial::SparseCellBuckets<3, GridEnt> cells;   // SPATIUM persistent cell buckets
     int32_t minCy = 0, maxCy = 0;                // occupied cell layers (a flat world probes one)
     std::vector<ObjectId> always, forced;
     std::array<std::vector<ObjectId>, 256> owned;
@@ -1193,4 +1193,4 @@ void Server::broadcast(uint64_t now) {
 uint32_t Server::serverTick() const { return impl_->tick; }
 const ServerStats& Server::stats() const { return impl_->stats; }
 
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

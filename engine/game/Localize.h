@@ -13,7 +13,7 @@
 #include "engine/i18n/Localization.h"
 #include "engine/i18n/SourceStrings.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Replaces every name in `rules` with its translation (or resolves "@key" names).
 void localizeRules(Rules& rules, const i18n::Localization& loc);
@@ -21,4 +21,4 @@ void localizeRules(Rules& rules, const i18n::Localization& loc);
 std::string localizedPlayerName(const i18n::Localization& loc, const std::string& mapFile, size_t index,
                                 const std::string& dataName);
 
-} // namespace aiverse::game
+} // namespace nemi::game

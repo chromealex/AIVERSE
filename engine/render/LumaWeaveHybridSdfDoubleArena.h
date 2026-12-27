@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfArena.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Explicit submission protocol. One writer, one active reader snapshot.
 // Host rebuilds or copies retained pages into the inactive arena.
 class SdfDoubleArena {

@@ -1,7 +1,7 @@
 #include "engine/gfx/vulkan/VkScopeTiming.h"
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::gfx::vk;
+using namespace nemi::gfx::vk;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     ScopeTimingFrame frame;uint32_t q=99;

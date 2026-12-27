@@ -5,7 +5,7 @@
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
-using namespace aiverse::spectra::functional;
+using namespace nemi::spectra::functional;
 int main(int argc,char** argv){
     if(argc!=5)return 2;
     const float t=std::atof(argv[1]);const int w=std::atoi(argv[2]),h=w*3/4,mode=std::atoi(argv[3]);
@@ -29,7 +29,7 @@ int main(int argc,char** argv){
         const float x=(px+.5f-w*.5f)/float(w)*3.2f,y=2.5f-(py+.5f)/float(h)*2.65f;
         const float3 eye{x,y,-1.7f},dir{0,0,1};
         const float bg=.006f+.008f*std::exp(-x*x*2-std::max(y,0.f));
-        float3 color{bg,bg,bg*1.15f};aiverse::spectra::volume::RayResult r;
+        float3 color{bg,bg,bg*1.15f};nemi::spectra::volume::RayResult r;
         if(mode==0){if(!batch.march(eye,dir,0,3.8f,128,3.8f,r,light)){++bad;continue;}color=r.radiance+color*(1-r.alpha);used+=r.steps;}
         else{
             for(int j=0;j<3;++j){const int i=mode==1?2-j:j;
@@ -41,6 +41,6 @@ int main(int argc,char** argv){
     }
     if(bad)return 4;
     std::ofstream out(argv[4],std::ios::binary);out<<"P6\n"<<w<<" "<<h<<"\n255\n";out.write(reinterpret_cast<const char*>(img.data()),img.size());
-    std::printf("mode=%d effects=%u parts=%u masks=%u packet_bytes=%zu primary_steps=%llu\n",mode,packet.count,packet.partCount,packet.maskCount,size_t(packet.rowCount)*sizeof(aiverse::render::float4)+size_t(packet.maskCount)*sizeof(GpuMask),(unsigned long long)used);
+    std::printf("mode=%d effects=%u parts=%u masks=%u packet_bytes=%zu primary_steps=%llu\n",mode,packet.count,packet.partCount,packet.maskCount,size_t(packet.rowCount)*sizeof(nemi::render::float4)+size_t(packet.maskCount)*sizeof(GpuMask),(unsigned long long)used);
     return out?0:5;
 }

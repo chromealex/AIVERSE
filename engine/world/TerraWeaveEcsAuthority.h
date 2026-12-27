@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct TerraWeaveEcsAuthorityConfig {
     TerrainSettings generator{};
@@ -313,4 +313,4 @@ inline void addTerraWeaveAuthoritativeBankSystem(
         });
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

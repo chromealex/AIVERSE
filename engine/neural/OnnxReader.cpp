@@ -7,7 +7,7 @@
 #include <iterator>
 #include <stdexcept>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 namespace {
 
 struct ParseError : std::runtime_error {
@@ -472,7 +472,7 @@ std::vector<uint8_t> saveOnnx(const NeuralModel& m) {
     for (const ValueInfo& v : m.outputs) graph.mfield(12, writeValueInfo(v));
     Writer model;
     model.vfield(1, uint64_t(m.irVersion ? m.irVersion : 8));
-    model.sfield(2, m.producer.empty() ? "AIVERSE SYNAPSE" : m.producer);
+    model.sfield(2, m.producer.empty() ? "Nemi SYNAPSE" : m.producer);
     model.mfield(7, graph);
     Writer os;
     os.sfield(1, "");
@@ -481,4 +481,4 @@ std::vector<uint8_t> saveOnnx(const NeuralModel& m) {
     return model.b;
 }
 
-}  // namespace aiverse::neural
+}  // namespace nemi::neural

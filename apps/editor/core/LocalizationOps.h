@@ -3,7 +3,7 @@
 #pragma once
 #include "Workspace.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 void registerLocalizationOps(Workspace& ws);
 // i18n_status as a function (the Studio window draws it).
 Json localizationStatus(Workspace& ws, const Json& params);

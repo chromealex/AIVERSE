@@ -18,7 +18,7 @@
 #include <cstdint>
 #include <functional>
 
-namespace aiverse::render::nereidsea {
+namespace nemi::render::nereidsea {
 
 struct SeaHost {
     /// GLSL (PortableShader.h) `vec3 place(vec3)`, metres from the eye over `unit` to the space of the clip matrix, and `float unplace(float)`, its way back along a ray.
@@ -616,4 +616,4 @@ void main(){ vec2 s=vec2(0.); int k=int(uAt.y); for(int j=0;j<k;j++) for(int i=0
 )";
 };
 
-} // namespace aiverse::render::nereidsea
+} // namespace nemi::render::nereidsea

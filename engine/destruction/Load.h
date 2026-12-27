@@ -37,7 +37,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 inline constexpr std::uint32_t kNone = 0xffffffffu;
 inline constexpr std::int32_t kMaxQuantized = 1 << 30;
@@ -274,4 +274,4 @@ inline std::vector<std::uint32_t> bendingStress(const LoadGraph& g, const LoadRe
     return out;
 }
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

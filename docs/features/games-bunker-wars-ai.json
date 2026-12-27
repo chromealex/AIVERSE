@@ -57,7 +57,7 @@
     "games/bunker-wars/tests/CMakeLists.txt",
     "tests/tests_bwai.inc",
     "tests/tests_gameplay_kits.cpp",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tools/genre/check_engine_genre_free.py",
     "tools/genre/engine_genre_debt.json"
   ],
@@ -84,7 +84,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Added AIControllerRegistrar; removed registerGameExtensions and AIVERSE_GAME_WITH_BWAI.",
+      "note": "Added AIControllerRegistrar; removed registerGameExtensions and NEMI_GAME_WITH_BWAI.",
       "evidence": [
         "docs/agent-handoffs/games-bunker-wars-ai-initial.md"
       ]
@@ -152,7 +152,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "aiverse_bunker_wars_tests 44 checks pass on Linux; full aiverse_tests and Mac CTest not run.",
+      "note": "nemi_bunker_wars_tests 44 checks pass on Linux; full nemi_tests and Mac CTest not run.",
       "evidence": [
         "docs/agent-handoffs/games-bunker-wars-ai-initial.md"
       ]

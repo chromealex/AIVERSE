@@ -5,7 +5,7 @@
 
 #include "third_party/monocypher/monocypher.h"
 
-namespace aiverse::mods {
+namespace nemi::mods {
 
 namespace {
 constexpr uint64_t kK[80] = {
@@ -122,4 +122,4 @@ bool ed25519Verify(const PublicKey& key, std::string_view message, const Signatu
 std::optional<PublicKey> publicKeyFromBase64(std::string_view text) { return fromBase64<32>(text); }
 std::optional<Signature> signatureFromBase64(std::string_view text) { return fromBase64<64>(text); }
 
-} // namespace aiverse::mods
+} // namespace nemi::mods

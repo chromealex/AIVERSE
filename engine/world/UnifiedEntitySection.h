@@ -1,6 +1,6 @@
 #pragma once
 #include "UnifiedCheckpointSections.h"
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedEntitySection {
 public:
     using State=UnifiedWorldReplay::State;

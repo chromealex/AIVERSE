@@ -32,7 +32,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "No AIVERSE API change. Element::SetOwnerDocument is a protected RmlUi member with no callers outside RmlUi.",
+      "note": "No Nemi API change. Element::SetOwnerDocument is a protected RmlUi member with no callers outside RmlUi.",
       "evidence": [
         "docs/agent-handoffs/rmlui-document-destruction-initial.md"
       ]
@@ -100,7 +100,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Existing aiverse_ui_viewport_tests fail under clang UBSan on main (vptr in Element.cpp) and pass with the backport; see the handoff. No test report file is recorded.",
+      "note": "Existing nemi_ui_viewport_tests fail under clang UBSan on main (vptr in Element.cpp) and pass with the backport; see the handoff. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/rmlui-document-destruction-initial.md"
       ]

@@ -5,7 +5,7 @@
 #include "FaceCapture.h"
 #include "../../data/Json.h"
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 struct FaceImportResult { bool ok = false; std::string error; std::string detected; FaceTrack track; };
 
@@ -43,7 +43,7 @@ inline FaceImportResult parseFaceJson(const Json& doc, float fps = 30) {
     FaceImportResult r;
     r.track.fps = fps;
     if (doc.isObject() && doc["format"].str() == "aiverse.face") {
-        r.detected = "aiverse";
+        r.detected = "nemi";
         r.track.fps = num(doc["fps"], fps);
         std::vector<int> slot;
         for (const Json& n : doc["channels"].items()) slot.push_back(findFaceChannel(n.str()));
@@ -54,7 +54,7 @@ inline FaceImportResult parseFaceJson(const Json& doc, float fps = 30) {
             for (size_t k = 0; k < slot.size() && k < v.size(); ++k) if (slot[k] >= 0) ff.value[size_t(slot[k])] = num(v[k]);
             r.track.frames.push_back(ff);
         }
-        r.track.source = "aiverse";
+        r.track.source = "nemi";
     } else {
         const Json* frames = doc.isArray() ? &doc : (doc.isObject() && doc["frames"].isArray() ? &doc["frames"] : nullptr);
         if (!frames) { r.error = "unrecognised face file"; return r; }
@@ -101,4 +101,4 @@ inline Json toJson(const FaceTrack& t) {
     return j;
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

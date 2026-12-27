@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 enum class MortonSnapshotRoute : uint8_t { Refused, Rebuild, FullRefit, DirtyRefit, Reuse };
 
@@ -51,4 +51,4 @@ inline bool mortonSnapshotFenceReady(uint64_t lastFence,uint64_t completed){
     return !lastFence||(completed!=0&&completed>=lastFence);
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

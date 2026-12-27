@@ -14,14 +14,14 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "PhysisNatureRuntime compiles its SpectraFX calls (fx host init, update, tornadoes, reset) only when AIVERSE_CLIENT_NO_FX is not defined. A game client built with AIVERSE_CLIENT_WITH_FX=OFF never sets Targets::particles, but the calls were still compiled, so the web client did not link (undefined fx::ParticleSystem methods and fx::parseEffect).",
+      "note": "PhysisNatureRuntime compiles its SpectraFX calls (fx host init, update, tornadoes, reset) only when NEMI_CLIENT_NO_FX is not defined. A game client built with NEMI_CLIENT_WITH_FX=OFF never sets Targets::particles, but the calls were still compiled, so the web client did not link (undefined fx::ParticleSystem methods and fx::parseEffect).",
       "evidence": [
         "docs/agent-handoffs/client-fx-off-physis-initial.md"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Uses the client's existing AIVERSE_CLIENT_NO_FX switch (as apps/client/ClientFx.h); the engine header now names a client macro, an owner question in the handoff.",
+      "note": "Uses the client's existing NEMI_CLIENT_NO_FX switch (as apps/client/ClientFx.h); the engine header now names a client macro, an owner question in the handoff.",
       "evidence": [
         "docs/agent-handoffs/client-fx-off-physis-initial.md"
       ]
@@ -70,7 +70,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Web fork CI with AIVERSE_CLIENT_WITH_FX=OFF: links, smoke passes; main fails. Windows MSVC client with fx OFF builds. See the handoff.",
+      "note": "Web fork CI with NEMI_CLIENT_WITH_FX=OFF: links, smoke passes; main fails. Windows MSVC client with fx OFF builds. See the handoff.",
       "evidence": [
         "docs/agent-handoffs/client-fx-off-physis-initial.md"
       ]

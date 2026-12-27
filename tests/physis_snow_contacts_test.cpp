@@ -8,8 +8,8 @@
 #include <cstdio>
 #include <memory>
 #include <array>
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 
 static void planeClimate(World& world,Real snowfall,Real temp){
     for(auto e:world.resourceConst<State>()->cells){
@@ -31,60 +31,60 @@ static void planar(){
     w.get<Surface>(column).snowpack=mass;
     initializeSnowpack(w,snowConfig());
     SnowContactConfig c;c.tickRate=1;
-    AIVERSE_TEST_CHECK(initializePlanarSnowContacts(w,c));
+    NEMI_TEST_CHECK(initializePlanarSnowContacts(w,c));
     const auto site=locatePlanarSnowContact(w,{Real::fromInt(-8),{},8_fx});
-    AIVERSE_TEST_CHECK(site&&site->column==column&&site->u==32&&site->v==32);
+    NEMI_TEST_CHECK(site&&site->column==column&&site->u==32&&site->v==32);
     const auto area=planarSnowContactArea(*w.resourceConst<State>());
     const auto bin=snowContactBinArea(area,c.subdivisions,31,31);
     SnowContactRectangle rectangle{column,31*1024,31*1024,33*1024,33*1024,uint64_t(c.fullPa)*4*bin/10};
     const auto footprint=rasterizeSnowContactRectangle(rectangle,area,1,c);
-    AIVERSE_TEST_CHECK(footprint&&footprint->size()==4);
+    NEMI_TEST_CHECK(footprint&&footprint->size()==4);
     uint64_t force=0,covered=0;
     for(const auto& l:*footprint){force+=l.normalLoadMilliN;covered+=l.coveredAreaCm2;}
-    AIVERSE_TEST_CHECK(force==rectangle.normalLoadMilliN&&covered==4*bin);
+    NEMI_TEST_CHECK(force==rectangle.normalLoadMilliN&&covered==4*bin);
     auto oversized=rectangle;oversized.u0=oversized.v0=0;oversized.u1=oversized.v1=65536;
-    AIVERSE_TEST_CHECK(!rasterizeSnowContactRectangle(oversized,area,1,c));
+    NEMI_TEST_CHECK(!rasterizeSnowContactRectangle(oversized,area,1,c));
     std::array<Entity,4> slots{};
     for(auto& e:slots){e=w.create();w.add<SnowLoadContact>(e);}
-    auto bare=terraweave::freezeSnowHeightField(w);AIVERSE_TEST_CHECK(bare);
+    auto bare=terraweave::freezeSnowHeightField(w);NEMI_TEST_CHECK(bare);
     const auto oldDepth=w.tryGetConst<SnowpackLayer>(column)->depth;
-    AIVERSE_TEST_CHECK(publishSnowContactSamples(w,1,slots,*footprint));
+    NEMI_TEST_CHECK(publishSnowContactSamples(w,1,slots,*footprint));
     World snapshot=w;
     planeClimate(w,{},Real::fromInt(-5));
-    AIVERSE_TEST_CHECK(!terraweave::freezeSnowHeightField(w)); // contact phase not yet committed
-    AIVERSE_TEST_CHECK(advancePlanarSnowContacts(w,1));
+    NEMI_TEST_CHECK(!terraweave::freezeSnowHeightField(w)); // contact phase not yet committed
+    NEMI_TEST_CHECK(advancePlanarSnowContacts(w,1));
     const auto* tracks=w.resourceConst<SnowContactState>();
-    AIVERSE_TEST_CHECK(tracks&&tracks->tracks.size()==4&&tracks->lastTick==1);
-    AIVERSE_TEST_CHECK(w.tryGetConst<Surface>(column)->snowpack==mass&&w.tryGetConst<Surface>(other)->snowpack==Real{});
-    AIVERSE_TEST_CHECK(w.tryGetConst<SnowpackLayer>(column)->depth<oldDepth);
-    auto marked=terraweave::freezeSnowHeightField(w);AIVERSE_TEST_CHECK(marked);
-    AIVERSE_TEST_CHECK(marked->tracks.depressions.size()==4);
-    AIVERSE_TEST_CHECK(marked->offsetCm(-800,800)<marked->SnowHeightLattice::offsetCm(-800,800));
-    AIVERSE_TEST_CHECK(!marked->sameGeometry(*bare)&&terraweave::snowHeightDirty(*bare,*marked));
-    AIVERSE_TEST_CHECK(!advancePlanarSnowContacts(w,1));
+    NEMI_TEST_CHECK(tracks&&tracks->tracks.size()==4&&tracks->lastTick==1);
+    NEMI_TEST_CHECK(w.tryGetConst<Surface>(column)->snowpack==mass&&w.tryGetConst<Surface>(other)->snowpack==Real{});
+    NEMI_TEST_CHECK(w.tryGetConst<SnowpackLayer>(column)->depth<oldDepth);
+    auto marked=terraweave::freezeSnowHeightField(w);NEMI_TEST_CHECK(marked);
+    NEMI_TEST_CHECK(marked->tracks.depressions.size()==4);
+    NEMI_TEST_CHECK(marked->offsetCm(-800,800)<marked->SnowHeightLattice::offsetCm(-800,800));
+    NEMI_TEST_CHECK(!marked->sameGeometry(*bare)&&terraweave::snowHeightDirty(*bare,*marked));
+    NEMI_TEST_CHECK(!advancePlanarSnowContacts(w,1));
     World replay=snapshot;planeClimate(replay,{},Real::fromInt(-5));
-    AIVERSE_TEST_CHECK(advancePlanarSnowContacts(replay,1));
-    AIVERSE_TEST_CHECK(replay.resourceConst<SnowContactState>()->tracks==tracks->tracks);
-    AIVERSE_TEST_CHECK(*replay.tryGetConst<SnowpackLayer>(column)==*w.tryGetConst<SnowpackLayer>(column));
+    NEMI_TEST_CHECK(advancePlanarSnowContacts(replay,1));
+    NEMI_TEST_CHECK(replay.resourceConst<SnowContactState>()->tracks==tracks->tracks);
+    NEMI_TEST_CHECK(*replay.tryGetConst<SnowpackLayer>(column)==*w.tryGetConst<SnowpackLayer>(column));
     // A future sample rejects the whole contact batch. Stale samples do
     // not apply again; clearing the future sample allows the same tick.
     w.get<SnowLoadContact>(slots[0]).completedTick=3;
     planeClimate(w,{},Real::fromInt(-5));
     const auto before=w.tryGetConst<SnowpackLayer>(column)->depth;
-    AIVERSE_TEST_CHECK(!advancePlanarSnowContacts(w,2));
-    AIVERSE_TEST_CHECK(w.resourceConst<SnowContactState>()->lastTick==1&&w.tryGetConst<SnowpackLayer>(column)->depth==before);
+    NEMI_TEST_CHECK(!advancePlanarSnowContacts(w,2));
+    NEMI_TEST_CHECK(w.resourceConst<SnowContactState>()->lastTick==1&&w.tryGetConst<SnowpackLayer>(column)->depth==before);
     w.get<SnowLoadContact>(slots[0])=SnowLoadContact{};
-    AIVERSE_TEST_CHECK(advancePlanarSnowContacts(w,2));
-    AIVERSE_TEST_CHECK(w.tryGetConst<SnowpackLayer>(column)->depth==before);
+    NEMI_TEST_CHECK(advancePlanarSnowContacts(w,2));
+    NEMI_TEST_CHECK(w.tryGetConst<SnowpackLayer>(column)->depth==before);
     // Actual accepted fresh snow fills the trace; no separate source of mass.
-    AIVERSE_TEST_CHECK(publishSnowContactSamples(w,3,slots,{}));
+    NEMI_TEST_CHECK(publishSnowContactSamples(w,3,slots,{}));
     planeClimate(w,1_fx,Real::fromInt(-5));
     const auto afterSnow=w.tryGetConst<Surface>(column)->snowpack;
-    AIVERSE_TEST_CHECK(afterSnow>mass&&advancePlanarSnowContacts(w,3));
-    AIVERSE_TEST_CHECK(w.tryGetConst<Surface>(column)->snowpack==afterSnow&&w.resourceConst<SnowContactState>()->tracks.empty());
+    NEMI_TEST_CHECK(afterSnow>mass&&advancePlanarSnowContacts(w,3));
+    NEMI_TEST_CHECK(w.tryGetConst<Surface>(column)->snowpack==afterSnow&&w.resourceConst<SnowContactState>()->tracks.empty());
     planeClimate(w,{},80_fx);
-    AIVERSE_TEST_CHECK(advancePlanarSnowContacts(w,4)&&w.tryGetConst<Surface>(column)->snowpack==Real{});
-    AIVERSE_TEST_CHECK(w.resourceConst<SnowContactState>()->remainders.empty());
+    NEMI_TEST_CHECK(advancePlanarSnowContacts(w,4)&&w.tryGetConst<Surface>(column)->snowpack==Real{});
+    NEMI_TEST_CHECK(w.resourceConst<SnowContactState>()->remainders.empty());
 }
 static void planetary(){
     game::Surface surface;game::BodyDef planet,moon;
@@ -94,14 +94,14 @@ static void planetary(){
     World w;auto cfg=snowConfig();cfg.snowfallMmPerHour=0;
     const auto swe=Real::fromRatio(1,10);
     const SnowColumn initial{swe,snowDepthFor(swe,cfg.freshDensityPermille)};
-    AIVERSE_TEST_CHECK(initializePlanetSnowpack(w,surface,{{{"planet",0,3,3},initial},{{"moon",0,3,3},initial}},cfg));
+    NEMI_TEST_CHECK(initializePlanetSnowpack(w,surface,{{{"planet",0,3,3},initial},{{"moon",0,3,3},initial}},cfg));
     SnowContactConfig c;c.tickRate=1;
-    AIVERSE_TEST_CHECK(initializePlanetSnowContacts(w,surface,c));
+    NEMI_TEST_CHECK(initializePlanetSnowContacts(w,surface,c));
     const auto point=game::Surface::anchor(0)+surface.facePoint(0,0,Real::fromRatio(449,128),Real::fromRatio(449,128),false);
     const auto loc=locatePlanetSnowContact(w,surface,"planet",point);
-    AIVERSE_TEST_CHECK(loc&&!locatePlanetSnowContact(w,surface,"moon",point));
+    NEMI_TEST_CHECK(loc&&!locatePlanetSnowContact(w,surface,"moon",point));
     const auto other=locatePlanetSnowContact(w,surface,"moon",surface.cellCenter(surface.gridCell(1,0,3,3)));
-    AIVERSE_TEST_CHECK(other&&other->site.column!=loc->site.column);
+    NEMI_TEST_CHECK(other&&other->site.column!=loc->site.column);
     const auto before=w.tryGetConst<PlanetSnowCell>(loc->site.column)->column;
     const auto moonBefore=w.tryGetConst<PlanetSnowCell>(other->site.column)->column;
     const auto bin=snowContactBinArea(before.areaCm2,c.subdivisions,loc->site.u,loc->site.v);
@@ -112,32 +112,32 @@ static void planetary(){
     };
     const auto substrate=std::make_shared<const game::Surface>(surface);
     const auto emptyField=terraweave::freezePlanetSnowTrackField(w,substrate);
-    AIVERSE_TEST_CHECK(emptyField&&emptyField->bodies.empty());
-    AIVERSE_TEST_CHECK(advancePlanetSnowpack(w,surface,1,weather));
-    AIVERSE_TEST_CHECK(!terraweave::freezePlanetSnowTrackField(w,substrate));
-    AIVERSE_TEST_CHECK(advancePlanetSnowContacts(w,surface,1));
+    NEMI_TEST_CHECK(emptyField&&emptyField->bodies.empty());
+    NEMI_TEST_CHECK(advancePlanetSnowpack(w,surface,1,weather));
+    NEMI_TEST_CHECK(!terraweave::freezePlanetSnowTrackField(w,substrate));
+    NEMI_TEST_CHECK(advancePlanetSnowContacts(w,surface,1));
     const auto field=terraweave::freezePlanetSnowTrackField(w,substrate);
-    AIVERSE_TEST_CHECK(field&&field->climateTick==1&&!field->sameGeometry(*emptyField));
-    AIVERSE_TEST_CHECK(field->bodies.size()==1&&field->bodies.contains("planet"));
+    NEMI_TEST_CHECK(field&&field->climateTick==1&&!field->sameGeometry(*emptyField));
+    NEMI_TEST_CHECK(field->bodies.size()==1&&field->bodies.contains("planet"));
     const auto& relief=field->bodies.at("planet");
-    AIVERSE_TEST_CHECK(relief.depressions.size()==1&&relief.marks.contains({0,3,3}));
+    NEMI_TEST_CHECK(relief.depressions.size()==1&&relief.marks.contains({0,3,3}));
     const auto& [key,depth]=*relief.depressions.begin();
     const auto a=Real::fromRatio(2*key.x+1,2*relief.subdivisions);
     const auto b=Real::fromRatio(2*key.y+1,2*relief.subdivisions);
-    AIVERSE_TEST_CHECK(field->chart.sample(relief.depressions,relief.faceSize,relief.subdivisions,key.face,q16(a),q16(b))==depth);
-    AIVERSE_TEST_CHECK(field->residualRaw("planet",key.face,a,b)<0);
-    AIVERSE_TEST_CHECK(field->residualRaw("moon",key.face,a,b)==0);
-    AIVERSE_TEST_CHECK(field->snowDepth("planet",key.face,a,b,Real{})==Real{});
-    AIVERSE_TEST_CHECK(terraweave::freezePlanetSnowTrackField(w,substrate)->sameGeometry(*field));
+    NEMI_TEST_CHECK(field->chart.sample(relief.depressions,relief.faceSize,relief.subdivisions,key.face,q16(a),q16(b))==depth);
+    NEMI_TEST_CHECK(field->residualRaw("planet",key.face,a,b)<0);
+    NEMI_TEST_CHECK(field->residualRaw("moon",key.face,a,b)==0);
+    NEMI_TEST_CHECK(field->snowDepth("planet",key.face,a,b,Real{})==Real{});
+    NEMI_TEST_CHECK(terraweave::freezePlanetSnowTrackField(w,substrate)->sameGeometry(*field));
     World malformed=w;
     malformed.resource<SnowContactState>()->tracks.front().site.column=sample;
-    AIVERSE_TEST_CHECK(!terraweave::freezePlanetSnowTrackField(malformed,substrate));
+    NEMI_TEST_CHECK(!terraweave::freezePlanetSnowTrackField(malformed,substrate));
     const auto after=w.tryGetConst<PlanetSnowCell>(loc->site.column)->column;
-    AIVERSE_TEST_CHECK(after.water==before.water&&after.bulk<before.bulk);
-    AIVERSE_TEST_CHECK(w.tryGetConst<PlanetSnowCell>(other->site.column)->column==moonBefore);
-    AIVERSE_TEST_CHECK(samplePlanetSnowTrackRelief(w,surface,"planet",point)>Real{});
-    AIVERSE_TEST_CHECK(samplePlanetSnowTrackRelief(w,surface,"moon",point)==Real{});
-    AIVERSE_TEST_CHECK(w.resourceConst<SnowContactState>()->remainders.empty());
+    NEMI_TEST_CHECK(after.water==before.water&&after.bulk<before.bulk);
+    NEMI_TEST_CHECK(w.tryGetConst<PlanetSnowCell>(other->site.column)->column==moonBefore);
+    NEMI_TEST_CHECK(samplePlanetSnowTrackRelief(w,surface,"planet",point)>Real{});
+    NEMI_TEST_CHECK(samplePlanetSnowTrackRelief(w,surface,"moon",point)==Real{});
+    NEMI_TEST_CHECK(w.resourceConst<SnowContactState>()->remainders.empty());
 }
 
 class ContactHost final {
@@ -161,7 +161,7 @@ public:
             const uint64_t tick=uint64_t(s.tick())+1;
             const std::array<Entity,1> slots{sample};
             const std::array<SnowLoadContact,1> loads{{{{column,12,12},tick,uint64_t(contacts->config.fullPa)*bin/10,bin,true}}};
-            AIVERSE_TEST_CHECK(publishSnowContactSamples(s.world(),tick,slots,loads));
+            NEMI_TEST_CHECK(publishSnowContactSamples(s.world(),tick,slots,loads));
         });
         installPlanarSnowContacts(sim);
     }
@@ -179,16 +179,16 @@ static void persistence(){
     auto a=makeSim(),b=makeSim();
     for(int i=0;i<60;++i){a->step();b->step();}
     const auto* tracks=a->world().resourceConst<SnowContactState>();
-    AIVERSE_TEST_CHECK(tracks&&tracks->lastTick==60&&tracks->tracks.size()==1&&a->checksum()==b->checksum());
+    NEMI_TEST_CHECK(tracks&&tracks->lastTick==60&&tracks->tracks.size()==1&&a->checksum()==b->checksum());
     const auto bytes=a->serialize();auto loaded=makeSim();std::string error;
-    AIVERSE_TEST_CHECK(!bytes.empty()&&loaded->deserialize(bytes,&error)&&loaded->checksum()==a->checksum());
+    NEMI_TEST_CHECK(!bytes.empty()&&loaded->deserialize(bytes,&error)&&loaded->checksum()==a->checksum());
     SimSnapshot snap;loaded->saveState(snap);const auto hash=loaded->checksum();
-    a->step();loaded->step();AIVERSE_TEST_CHECK(a->checksum()==loaded->checksum());
-    loaded->loadState(snap);AIVERSE_TEST_CHECK(loaded->checksum()==hash);
+    a->step();loaded->step();NEMI_TEST_CHECK(a->checksum()==loaded->checksum());
+    loaded->loadState(snap);NEMI_TEST_CHECK(loaded->checksum()==hash);
     // Valid structural codec but wrong authoritative owner in the track.
     Entity nonColumn=kNullEntity;
     a->world().eachExistingConst<SnowLoadContact>([&](Entity e,const SnowLoadContact&){nonColumn=e;});
     a->world().resource<SnowContactState>()->tracks.front().site.column=nonColumn;
-    const auto bad=a->serialize();AIVERSE_TEST_CHECK(!bad.empty()&&!loaded->deserialize(bad,&error));
+    const auto bad=a->serialize();NEMI_TEST_CHECK(!bad.empty()&&!loaded->deserialize(bad,&error));
 }
 int main(){planar();planetary();persistence();std::puts("PHYSIS snow contacts: PASS");}

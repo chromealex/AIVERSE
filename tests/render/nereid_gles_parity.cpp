@@ -4,7 +4,7 @@
 // --wave-lod / --optics-lod / --combined-lod: fixed-time image comparisons.
 // Add -profile to also time both variants.
 // --refraction-reuse: exact same-optics A/B with real nearest depth and route probes.
-// --mobile-lite: the lite NEREID program (AIVERSE_NEREID_MOBILE_LITE) must match the mobile program
+// --mobile-lite: the lite NEREID program (NEMI_NEREID_MOBILE_LITE) must match the mobile program
 //   exactly for every eligible packet (no local flow, whitewater, contact wake or cascade).
 // --variant-profile: GPU throughput of the mobile variants (back-to-back full-coverage draws at 1200x540,
 //   one glFinish per batch, interleaved rounds); indicative synthetic ms per draw, not FPS.
@@ -28,7 +28,7 @@ namespace {
 int width=256, height=144;
 using Vec=std::array<float,4>;
 using Image=std::vector<unsigned char>;
-using namespace aiverse::render::shaders;
+using namespace nemi::render::shaders;
 void require(bool ok, const char* message) {
     if (!ok) { std::fprintf(stderr,"FAIL: %s\n",message); std::exit(1); }
 }
@@ -37,21 +37,21 @@ GLuint program(bool hdr, bool mobile, bool hardware, const std::string& fragment
                bool disableReuse=false,bool probeReuse=false,bool disableWakeBudget=false,bool disableFoamLod=false,bool disableRippleLod=false,
                bool lite=false,int diagnostic=0) {
     const std::string prefix=std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n")+
-        (hardware ? "#define AIVERSE_HW_SHADOW 1\n" : "")+aiverse::gfx::colorShaderPrefix(false,hdr);
+        (hardware ? "#define NEMI_HW_SHADOW 1\n" : "")+nemi::gfx::colorShaderPrefix(false,hdr);
     GLuint p=glCreateProgram();
     for (auto type : {GL_VERTEX_SHADER,GL_FRAGMENT_SHADER}) {
         GLuint shader=glCreateShader(type);
         const auto source=prefix+(type==GL_VERTEX_SHADER ? std::string(kLitVS) :
-            std::string(mobile ? "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n" : "")+
-            (waveLod ? "#define AIVERSE_NEREID_WAVE_LOD 1\n" : "")+
-            (opticsLod ? "#define AIVERSE_NEREID_OPTICS_LOD 1\n" : "")+
-            (disableReuse ? "#define AIVERSE_NEREID_REFRACTION_REUSE_DISABLED 1\n" : "")+
-            (probeReuse ? "#define AIVERSE_NEREID_REFRACTION_REUSE_PROBE 1\n" : "")+
-            (disableWakeBudget ? "#define AIVERSE_NEREID_WAKE_BUDGET_DISABLED 1\n" : "")+
-            (disableFoamLod ? "#define AIVERSE_NEREID_FOAM_LOD_DISABLED 1\n" : "")+
-            (disableRippleLod ? "#define AIVERSE_NEREID_RIPPLE_LOD_DISABLED 1\n" : "")+
-            (lite ? "#define AIVERSE_NEREID_MOBILE_LITE 1\n" : "")+
-            (diagnostic ? "#define AIVERSE_NEREID_DIAGNOSTIC "+std::to_string(diagnostic)+"\n" : std::string())+fragment);
+            std::string(mobile ? "#define NEMI_MOBILE_SINGLE_COMPARE 1\n" : "")+
+            (waveLod ? "#define NEMI_NEREID_WAVE_LOD 1\n" : "")+
+            (opticsLod ? "#define NEMI_NEREID_OPTICS_LOD 1\n" : "")+
+            (disableReuse ? "#define NEMI_NEREID_REFRACTION_REUSE_DISABLED 1\n" : "")+
+            (probeReuse ? "#define NEMI_NEREID_REFRACTION_REUSE_PROBE 1\n" : "")+
+            (disableWakeBudget ? "#define NEMI_NEREID_WAKE_BUDGET_DISABLED 1\n" : "")+
+            (disableFoamLod ? "#define NEMI_NEREID_FOAM_LOD_DISABLED 1\n" : "")+
+            (disableRippleLod ? "#define NEMI_NEREID_RIPPLE_LOD_DISABLED 1\n" : "")+
+            (lite ? "#define NEMI_NEREID_MOBILE_LITE 1\n" : "")+
+            (diagnostic ? "#define NEMI_NEREID_DIAGNOSTIC "+std::to_string(diagnostic)+"\n" : std::string())+fragment);
         const char* code=source.c_str();
         glShaderSource(shader,1,&code,nullptr);
         glCompileShader(shader);
@@ -166,7 +166,7 @@ void profileDraws(int mode) {
 Image render(GLuint p,float time,int mode,bool profile=false,float scale=1.f,
              float cameraHeight=8.f,float waterTag=-1.f,bool flip=false,float wakeDetail=2.f,float rapidScale=1.f,float rippleRadius=4.f,bool directionalWake=true,
              int throughputDraws=0,double* throughputMs=nullptr,bool packedRipples=false) {
-    // std140 offsets are vec4 slots in AIVERSE_GLSL_BLOCKS and AIVERSE_GLSL_LIGHTS.
+    // std140 offsets are vec4 slots in NEMI_GLSL_BLOCKS and NEMI_GLSL_LIGHTS.
     std::array<Vec,42> draw{};
     std::array<Vec,29> frame{};
     std::array<Vec,83> lights{};

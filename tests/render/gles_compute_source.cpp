@@ -2,7 +2,7 @@
 #include "engine/gfx/GlesShaderPrelude.h"
 #include <iostream>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 constexpr char sparseShader[]=R"S(#version 450
 layout(local_size_x=64) in;
 layout(std430,binding=0) readonly buffer Src{uint src[];};

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::timeline {
+namespace nemi::timeline {
 namespace {
 using namespace lib::delta;
 constexpr uint32_t magic = 0x31425441; // ATB1
@@ -254,4 +254,4 @@ Branch Branch::decode(Factory factory,Options options,const std::string& bytes) 
 std::future<bool> Branch::writeAsync(std::function<bool(const std::string&)> sink) const {
     return std::async(std::launch::async,[data=encode(),sink=std::move(sink)]{return sink(data);});
 }
-} // namespace aiverse::timeline
+} // namespace nemi::timeline

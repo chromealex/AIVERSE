@@ -94,7 +94,7 @@ fallback. Project authors should check the preview on each target backend.
 
 ## Verification
 
-`aiverse_shader_graph_tests` covers graph validation, ordering and domain round trips.
+`nemi_shader_graph_tests` covers graph validation, ordering and domain round trips.
 With an editor listening on a separate port and the graph window visible, run
 `python3 tests/shader_graph/editor_smoke.py --port PORT --screenshots /tmp/graph-shots`.
 It checks GPU diagnostics after every node/domain combination, not only CPU generation.
@@ -104,7 +104,7 @@ It checks GPU diagnostics after every node/domain combination, not only CPU gene
 
 Nine editable PBR presets and a safe project installer are documented in
 [the material library](../examples/shader_graph/material_library/README.md).
-The HDR test scene accepts `AIVERSE_MATERIAL_LIBRARY` to render their actual
+The HDR test scene accepts `NEMI_MATERIAL_LIBRARY` to render their actual
 material graphs as a gallery on GL and Metal.
 
 

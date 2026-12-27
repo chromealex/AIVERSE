@@ -6,7 +6,7 @@
 #include <mutex>
 #include <string>
 
-namespace aiverse::building {
+namespace nemi::building {
 // A host-owned publication channel. Producer copies on the simulation
 // owner barrier; readers never touch the world. No global scene registry.
 class BuildingGraphMonitor {
@@ -43,4 +43,4 @@ private:
     mutable std::mutex mutex_;
     std::map<uint64_t,Entry> scenes_;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

@@ -5,7 +5,7 @@
 #include <limits>
 #include <string_view>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 // The two output images must have one physical chart and one exact scalar
 // source. Other declared texture outputs remain in the existing editor
 // bake workflow; the inline Model adapter only owns normal and height.
@@ -60,4 +60,4 @@ inline bool surfaceGraphProfile(const texture_graph::Program& program,
     out=std::move(p);return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

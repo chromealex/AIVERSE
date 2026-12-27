@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 // A convenient owner for the render targets used by an offscreen camera,
 // post-processing pass, shadow map or G-buffer. The device must outlive this
@@ -229,4 +229,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

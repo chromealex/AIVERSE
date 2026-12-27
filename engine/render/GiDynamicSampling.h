@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline float3 sampleDynamicGi(const GiDynamicProbeReference& gi, float3 origin,
                               float spacing, int nx, int ny, int nz,
@@ -54,4 +54,4 @@ inline float3 sampleDynamicGi(const GiDynamicProbeReference& gi, float3 origin,
     return result*fade;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

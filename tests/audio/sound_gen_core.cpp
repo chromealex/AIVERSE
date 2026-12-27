@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::audio;
-using namespace aiverse::audio::gen;
+using namespace nemi;
+using namespace nemi::audio;
+using namespace nemi::audio::gen;
 
 static int g_fail = 0;
 #define CHECK(c, msg) do { if (!(c)) { std::printf("FAIL %s (%s:%d)\n", msg, __FILE__, __LINE__); ++g_fail; } } while (0)

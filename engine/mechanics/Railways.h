@@ -7,7 +7,7 @@
 // and report Arrived/Departed so the owner loads and unloads cargo. Deterministic: trains are processed in ascending id; reservations are
 // granted to the lowest id first. Fixed math; record kind 213.
 #include "engine/mechanics/PolicyCommon.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct RailSegment {int64_t id=0,block=0,station=0;Real length=10_fx,speedLimit=30_fx;};
 struct RailNetwork {std::map<int64_t,RailSegment> segments;};
 struct TrainDef {int64_t id=0;std::vector<int64_t> route;Real maxSpeed=25_fx,accel=1_fx,brake=2_fx;uint32_t dwellTicks=120;};

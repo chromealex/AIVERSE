@@ -2,7 +2,7 @@
 #include "spatium_gpu45_common.h"
 #include "engine/spatial/GpuKdTreeKnn.h"
 
-namespace aiverse::spatial::test45 {
+namespace nemi::spatial::test45 {
 inline void knnCase(gfx::Device& d,GpuKdTreeKnn& knn,uint32_t n,uint32_t queries,uint32_t k,int32_t extent,uint32_t seed){
     Rng r(seed);
     std::vector<KdTree<3>::Point> pts(n);
@@ -32,4 +32,4 @@ inline void runKnn(gfx::Device& d){
     knn.shutdown(d);
     std::cout<<"SPATIUM GPU kNN parity PASS (bit-identical to KdTree::nearestK)\n";
 }
-} // namespace aiverse::spatial::test45
+} // namespace nemi::spatial::test45

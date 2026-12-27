@@ -5,7 +5,7 @@
 #include <functional>
 #include <span>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 class LumaMixedCasterRoster;
 
@@ -87,4 +87,4 @@ inline bool lumaMixedSceneOwnersCurrent(std::span<const LumaMixedSceneOwner> own
         return true;
     }catch(...){return false;}
 }
-} // namespace aiverse::render
+} // namespace nemi::render

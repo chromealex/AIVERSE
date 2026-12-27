@@ -152,7 +152,7 @@ mandatory reading before working in this area). Newest entries are at the end.
 
 - Continue from [Stage 124 handoff](../../docs/agent-handoffs/animation-stage124-pose-scratch-authoring-2026-11-19.md). Branch `feature/universal-ecs-animation-pipeline`, PR #22 Draft. Refresh `main` and active agent branches; never force-push or overwrite PHYSIS, NEREID, TerraWeave, Prisma or SpectraFX.
 - `retargetCompiledModelPose` now uses caller-provided Pose and mat4 vector output capacity instead of constructing new temporary vectors every draw. The return boolean governs validity: NEVER reuse partially modified output on a failed dynamic pose or invalid generation.
-- `aiverse::View` retains one `RetargetScratch` per View instance. `submitOne` uses it only on the render-owner thread after MotionWeave jobs complete; an RAII busy guard makes reentrant renderer capture callbacks use separate stack scratch rather than overwrite outer borrowed pose pointers. Do not run concurrent View submissions or call `clear()` during a nested renderer capture submission. `Renderer3D::drawModel` consumes Pose/mat4 pointers synchronously, retaining only copies of draw data.
+- `nemi::View` retains one `RetargetScratch` per View instance. `submitOne` uses it only on the render-owner thread after MotionWeave jobs complete; an RAII busy guard makes reentrant renderer capture callbacks use separate stack scratch rather than overwrite outer borrowed pose pointers. Do not run concurrent View submissions or call `clear()` during a nested renderer capture submission. `Renderer3D::drawModel` consumes Pose/mat4 pointers synchronously, retaining only copies of draw data.
 - `ModelPoseRetargetIssue`, `ModelPoseRetargetReport`, `describeModelPoseRetarget` and `modelPoseRetargetIssueName` are authoring-only diagnostic APIs, used after failed compile, never per actor. `makeNamedModelPoseRetarget` produces a visual-node -> source-node mapping by name with -1 on misses; it DOES NOT infer morph-slot correspondence.
 - The RTS `RtsLook` loader shares this helper and emits deduplicated per-model warning on rejected compiled retarget maps. Legacy raw world-node fallback is deliberately retained until GPU/editor visual parity proves a safe replacement. Source animations and other LOD paths continue unchanged.
 - Stage 124 validation: GitHub source/ancestry review, Renderer3D pointer-lifetime source audit and exact branch commits only. **NOT RUN** native CMake/compiler/link/CTest/CI, Metal/Vulkan/GL, FPS/RTS/editor screenshots, ASan/TSan/UBSan or benchmarks. No measured performance speedup. PR #22 MUST remain Draft. Next Stage 125: retarget scratch budget, legacy adapter migration and completed features before final full validation.
@@ -160,7 +160,7 @@ mandatory reading before working in this area). Newest entries are at the end.
 ## MotionWeave / Universal View Stage 125 — scratch budget and Model asset revisions
 
 - Continue from [Stage 125 handoff](../../docs/agent-handoffs/animation-stage125-scratch-budget-model-epochs-2026-11-19.md). Work on `feature/universal-ecs-animation-pipeline`; keep PR #22 Draft. Compare with `main` and peer work before any merge and never force-push or overwrite PHYSIS/NEREID/Prisma/SpectraFX/TerraWeave.
-- Native `aiverse::View` has `setRetargetScratchBudgetBytes`, `retargetScratchBudgetBytes`, `retargetScratchCapacityBytes`. Default retained scratch budget is 512 KiB PER View. It is **not** an instantaneous draw allocation cap: a large rig renders, then release excess retained Pose/matrix vector capacity ONLY after synchronous Renderer3D submission and capture callbacks. Nested draw calls use isolated scratch; do not call `View::clear` or change budget while a draw is active. `ModelRetargetStats::scratchTrims` reports per-frame trims.
+- Native `nemi::View` has `setRetargetScratchBudgetBytes`, `retargetScratchBudgetBytes`, `retargetScratchCapacityBytes`. Default retained scratch budget is 512 KiB PER View. It is **not** an instantaneous draw allocation cap: a large rig renders, then release excess retained Pose/matrix vector capacity ONLY after synchronous Renderer3D submission and capture callbacks. Nested draw calls use isolated scratch; do not call `View::clear` or change budget while a draw is active. `ModelRetargetStats::scratchTrims` reports per-frame trims.
 - `engine/view/ModelPublicationEpoch.h` provides `view::ModelPublicationEpoch::next()`, a checked global monotonic nonzero asset publication revision. This is neither ECS source generation nor GPU fence. Reissue revisions on any in-place Model reimport/replace, even if pointers are recycled. RTS `RtsLook` and generic `AppearanceAssetRegistry` now use this shared generator. Registry snapshots forward the revision to `Object::animationModelGeneration`.
 - A `CompiledModelPoseRetarget` compares source/visual Model identity and epochs before evaluating. `CompiledRetargetStatus` distinguishes missing/expired revisions, changed model pointers and invalid plan shape without rescanning bones. Generic View reports failure categories in its retarget stats and renders the visual bind pose on any stale plan. Do NOT fall back to the old unversioned plan on invalid compiled maps.
 - RTS-only compatibility switch `GameView::setLegacyLodFallbackMode(BindPose)` opts into safe bind-pose fallback for unsupported legacy LODs. **Default preserves old world-matrix mapping until actual GPU visual parity.** GameView counters distinguish legacy, bind and rejected compiled plans. Editor Stats provides a checkbox and reports retained generic MotionWeave scratch capacity/budget; none of these switches affect simulation.
@@ -215,7 +215,7 @@ mandatory reading before working in this area). Newest entries are at the end.
 - Continue from [Stage 131 handoff](../../docs/agent-handoffs/animation-stage131-streaming-cache-read-regressions-2026-11-19.md). Branch `feature/universal-ecs-animation-pipeline`, PR #22 remains Draft and its `feature/universal-entity-inspector-fps` base is **DIVERGENT**. Compare latest `main` and all other agent feature branches, never force push/rebase or merge blindly; do not overwrite PHYSIS/NEREID/TerraWeave/Prisma/SpectraFX/texture/batching work.
 - `ModelResourceCache::acquireModelRead(key)` must reject a foreign owner thread BEFORE reading the non-threadsafe `models_` map. Both pointer/key narrow reads and cache-wide read scopes remain owner-thread-only CPU lifetime protection, NOT a general concurrent read-write lock or GPU fence.
 - **Streaming insertions ARE allowed while read scopes are active:** `insertIfAbsent`, new-key `publishPrepared`, and `publishStagedModels` use `std::map` node insertion, which doesn't invalidate existing resident Model pointers. Replacements/evictions/trim/source invalidation/shutdown remain FORBIDDEN until every Model read lease/scope releases. `GameView::draw` acquires its coarse read scope AFTER upfront type loads, holds it through one joined MotionWeave graph update + synchronous renderer submissions, and releases at draw return.
-- Added CPU-only regressions to existing `tests/render/device_epoch.cpp`, already registered as CTest `render_device_epoch`: move-only lease + key/pointer lookups, foreign-thread key rejection, denied replace/invalidate/trim/shutdown + blocked mutation counters, allowable NEW model streaming during readers, and successful read-owner thread rebind after a zero-reader shutdown. The test target is `aiverse_device_epoch_tests`.
+- Added CPU-only regressions to existing `tests/render/device_epoch.cpp`, already registered as CTest `render_device_epoch`: move-only lease + key/pointer lookups, foreign-thread key rejection, denied replace/invalidate/trim/shutdown + blocked mutation counters, allowable NEW model streaming during readers, and successful read-owner thread rebind after a zero-reader shutdown. The test target is `nemi_device_epoch_tests`.
 - **ACTUAL:** GitHub PR/main/base and source/code reading, three code/test commits, test registration inspection, GitHub Actions run lookup (none for current test commit). **NOT RUN:** local C++ compile, CMake/CTest, GitHub CI, Mac/Metal, GL/Vulkan, FPS/RTS/editor parity, GPU failure-injection, ASan/TSan/UBSan or benchmarks. DO NOT claim these regression tests passed. PR stays DRAFT. Stage 132 should execute native tests and full validation, fix warnings/errors and add separate handoff.
 
 
@@ -365,8 +365,8 @@ mandatory reading before working in this area). Newest entries are at the end.
 ## MotionWeave / Universal View — Stage 148 genre-neutral graph rebind contract
 
 - [Standalone Stage 148 handoff](../../docs/agent-handoffs/animation-stage148-genre-neutral-graph-rebind-native-owners-2026-11-19.md); code commits `4afaeb24`, `e2d29208`, `97eed17f`, `0ab34137` on `feature/universal-ecs-animation-pipeline`. PR #22 remains open Draft. **NOT RUN** native build/CTest/CI green/Metal/GL/Vulkan/sanitizer/benchmark; finish all features before the one comprehensive native validation pass, per user.
-- **Animation is ENTIRELY genre-independent:** no RTS/FPS/RPG/gameplay/weapon/network components or behavioral branches may enter `aiverselib/animation`, `engine/animation` (MotionWeave core), generic animation graph runtime or `engine/view`. Host adapters translate their own semantics to stable source ID+generation, publication epoch, immutable Model/Graph, authored named parameters and cosmetic cues. View must never start a second evaluator for a host-owned precomputed pose.
-- New generic `aiverse::motionweave::rebindAnimationPresentationGraph(world, entity, immutableModel, nextGraph)` handles graph-only ECS hot reload for any native project. Requires same immutable Model and matching next graph Model. Safe optional named-state/clip snapshot, no stale mount/notify events, immediate old-pose invalidation, and one ordinary ECS graph-player restart (not two). The reference `apps/actor/client.cpp` now calls it; its game semantics remain exclusively in the host.
+- **Animation is ENTIRELY genre-independent:** no RTS/FPS/RPG/gameplay/weapon/network components or behavioral branches may enter `nemilib/animation`, `engine/animation` (MotionWeave core), generic animation graph runtime or `engine/view`. Host adapters translate their own semantics to stable source ID+generation, publication epoch, immutable Model/Graph, authored named parameters and cosmetic cues. View must never start a second evaluator for a host-owned precomputed pose.
+- New generic `nemi::motionweave::rebindAnimationPresentationGraph(world, entity, immutableModel, nextGraph)` handles graph-only ECS hot reload for any native project. Requires same immutable Model and matching next graph Model. Safe optional named-state/clip snapshot, no stale mount/notify events, immediate old-pose invalidation, and one ordinary ECS graph-player restart (not two). The reference `apps/actor/client.cpp` now calls it; its game semantics remain exclusively in the host.
 - `MotionWeaveSourceBridge` now invalidates old pose validity on ALL source asset identity changes and checks previous player health. Stage 146/147 cross-`forgetForReimport` snapshot additionally stores integer-only old compiled graph address, never dereferenced; same-Model/same-epoch compatibility requires the new graph address differ. Old and new Model generations/rig and logical generation rules remain strict.
 - Editor Modeling and AnimationEditor keep generic standalone `AnimationGraphInstance` preview owners, not a second ECS animation system. The source bridge and View remain universal, even when an example host is named FPS or RTS. Next Stage 149: authoring/LOD/retarget/attachments, zero-ID/publication contract audit, then feature-freeze validation and distinct handoff. Never auto-merge/rebase/force-push diverged peer histories.
 
@@ -431,7 +431,7 @@ After **every** further MotionWeave / universal animation implementation stage, 
 - Read [Stage 154 standalone handoff](../../docs/agent-handoffs/animation-stage154-modelview-attachment-workflow-2026-11-19.md) and [ModelView attachments guide](../../docs/modelview-attachments.md). Source code commits `18b964b1`, `a8ce597b`, `d2c6f055`, `297966cd`, `7c043380`, `6305345d` on `feature/universal-ecs-animation-pipeline`. PR #22 remains Draft. Native compiler/CMake/CTest/current green CI/Metal/Vulkan/GLES/sanitizers and perf are **NOT RUN**, according to user's feature-first full-suite-last instruction.
 - `apps/modelview/main.cpp` is the FIRST REAL native asset-authoring/preview consumer of `ImportedAttachmentAuthoring`. `--attach child.glb@SocketName` and `--attachments-file layout.json` import real static child Models into ModelAssetProvider, publish child AppearanceAssetRegistry entries, compile named sockets and render parent Animator precomputed pose+child ModelDraw through common `View::submitOne`. The Attachments ImGui window supports add, toggle, Detach, Rebuild and Save; changes publish at the NEXT pre-Device-frame owner boundary, after prior draw-scoped CPU ModelReadLeases release.
 - Core MotionWeave/View has NO genre dependencies. ModelView existing Animator remains ONE owner of the parent pose; `HostPrecomputed` clears any Graph before View packet draw. Provider/ModelResourceCache retain CPU/GPU Model assets; per-frame `Prepared` owns only owner-thread short-lived read leases and material snapshots. Detach removes composition but does not destroy GPU-resident assets in-flight. For on-disk Model hot reimport, a separate GPU completion and lease-safe transaction is STILL needed; the current Rebuild only rebuilds layout over current cached revisions.
-- This is **ModelView**, not yet AIVERSE Studio Modeling/AnimationGraph/Rig editor integration. Stage 155 should coordinate a correct editor-owned Model resource path, full attachment persistence and source reimport; never cross-borrow an unleased direct editor Model into the native ModelResourceCache. Continue a separate handoff and user-visible readiness table per stage, and do not auto-rebase/merge/force-push peer branches.
+- This is **ModelView**, not yet Nemi Studio Modeling/AnimationGraph/Rig editor integration. Stage 155 should coordinate a correct editor-owned Model resource path, full attachment persistence and source reimport; never cross-borrow an unleased direct editor Model into the native ModelResourceCache. Continue a separate handoff and user-visible readiness table per stage, and do not auto-rebase/merge/force-push peer branches.
 
 
 
@@ -503,8 +503,8 @@ After **every** further MotionWeave / universal animation implementation stage, 
 **Local ownership:** `engine/character/vivid/AGENTS.md`, `engine/character/vivid/*`, `tests/vivid/*`.
 
 VIVID is genre-independent and presentation-only. It provides a pure C++20 facial
-controller (`AIVERSE::vivid`), `AIVERSE::vivid_render` legacy morph binding
-and `AIVERSE::vivid_gpu` extended sparse morph compute.
+controller (`NEMI::vivid`), `NEMI::vivid_render` legacy morph binding
+and `NEMI::vivid_gpu` extended sparse morph compute.
 MotionWeave owns the final presentation skeleton pose and final graph/retarget output.
 VIVID applies optional facial channels afterwards. Do not duplicate MotionWeave
 workers, IK, animation graphs or LOD policies. Never alter the legacy eight-target
@@ -531,7 +531,7 @@ Integration branch `integration/motionweave-studio-facial-stage184`; durable sta
 ## MotionWeave captured walk — seam cross-fade, full stance hold, toe pivot, loop metric (2026-12-05, branch `feature/walk-cycle-dec05`)
 
 - Measure before changing walk code: `render::measureWalkLoop` (`engine/render/WalkLoopQuality.h`) and
-  `aiverse_vivid_mocap_walk_measure <bvh-dir> [--dump DIR]` (CMU clips staged by `tools/renderbench/museum_mocap.py`,
+  `nemi_vivid_mocap_walk_measure <bvh-dir> [--dump DIR]` (CMU clips staged by `tools/renderbench/museum_mocap.py`,
   never committed). Compare against the `previous` configuration it prints (ankle-only lock, lock = stance weight,
   linear closure); do not tune a metric threshold to make a configuration pass.
 - `retargetBvhWalkCycle` defaults: `loopBlendSeconds` 0.25 (cross-fade into the pre-loop frames; the search keeps that
@@ -555,7 +555,7 @@ Owner rules:
   the `animation_*` authoring transaction. Curve formulas come from `engine/core/CurveKernels.h`, shared with the
   deterministic `FixedCurves.h` (whose results stay bit-identical; `animation_motion_director_core` pins them).
 - Presentation only: float math, never simulation state, never a genre dependency.
-- Build flag `AIVERSE_MOTION_DIRECTOR` (CMake, default ON since 4.1.0; OFF in 4.0.0): gates editor operations, MCP tools
+- Build flag `NEMI_MOTION_DIRECTOR` (CMake, default ON since 4.1.0; OFF in 4.0.0): gates editor operations, MCP tools
   and the Studio panel. An OFF build drops them and otherwise behaves the same (`animation_motion_director_flag_off`). The header-only core and its tests build in every configuration.
 - Stage plan: G0 manifest/roadmap/schema; G1 core document, root path, track sampling; G2 `MotionProvider` + registry +
   stub; G3 retarget/bake, editor ops and MCP `motion_*`, skill; G4 Studio sequencer panel; G5 viewport gizmos for path
@@ -568,7 +568,7 @@ GPU twin table:
 |---|---|---|
 | `MotionPath::build` arc-length table | `GPU-TWIN: exempt` | Editor authoring: one path per edit, at most 1024 × 16 samples, rebuilt only when a point moves. |
 | Sequence track sampling (`sampleRoot`, `sampleEffector`, `keyPoseBlendAt`) | control code | Per-frame lookups, no bulk work; the bulk per-frame pose solve gets its twin in G6. |
-| `StubMotionProvider` frame evaluation (clips + key poses + root + IK per frame), CPU reference `evaluateStubFrame` | twin `GpuMotionEval.h` (`animation.director_frame_eval`, Tolerance) | One thread per frame, same steps as the CPU (clip sampling step/linear/cubic, key-pose overrides + blend, root, FK, translate / two-bone IK / rotation effectors). Bounds: translation ≤ 1e-4 m, rotation ≤ 0.02°, scale ≤ 1e-5; measured on lavapipe/llvmpipe 0 m / 0.0063° / 0. Tests `aiverse_motion_director_gpu_{vulkan,gles,metal}`. |
+| `StubMotionProvider` frame evaluation (clips + key poses + root + IK per frame), CPU reference `evaluateStubFrame` | twin `GpuMotionEval.h` (`animation.director_frame_eval`, Tolerance) | One thread per frame, same steps as the CPU (clip sampling step/linear/cubic, key-pose overrides + blend, root, FK, translate / two-bone IK / rotation effectors). Bounds: translation ≤ 1e-4 m, rotation ≤ 0.02°, scale ≤ 1e-5; measured on lavapipe/llvmpipe 0 m / 0.0063° / 0. Tests `nemi_motion_director_gpu_{vulkan,gles,metal}`. |
 
 Provider rules (G2): providers implement `MotionProvider` (`engine/animation/director/MotionProvider.h`) and register in
 `MotionProviderRegistry`; `generateMotion` validates the sequence first. A provider reports every constraint it measured
@@ -578,7 +578,7 @@ resolves bones by hierarchy path, unique name or humanoid role (when the request
 `libraries/`, see layer check),
 moves pelvis/root targets by translation and limb targets with `render::solveTwoBoneIK`.
 
-Editor operations (G3, only with `AIVERSE_MOTION_DIRECTOR=ON`): `apps/editor/core/MotionDirectorOps.cpp`. Sequences are
+Editor operations (G3, only with `NEMI_MOTION_DIRECTOR=ON`): `apps/editor/core/MotionDirectorOps.cpp`. Sequences are
 stored as `<project>/motion/<name>.motion.json` = `{revision, document, undo, redo}` (history 32). `motion_generate` and
 `motion_retarget` write clips into an authoring model only through the existing `modeling_edit` transaction (model
 revision required, undo works); `dryRun` previews constraint errors without writing. Retarget reuses
@@ -600,10 +600,10 @@ uses `motion_sample` on the unsaved draft. Generate runs `motion_generate` (dry 
 revision).
 
 AI and external providers (G7): the editor registers `director.stub`, `neural.locomotion` (SYNAPSE,
-`NeuralLocomotionProvider.h`, target `aiverse_neural_motion`; `providerParams.model` is a project-relative `.onnx`,
+`NeuralLocomotionProvider.h`, target `nemi_neural_motion`; `providerParams.model` is a project-relative `.onnx`,
 resolved inside the project, absolute or escaping paths refused) and external providers from manifests
-`*.provider.json` in the user's provider home (`AIVERSE_MOTION_PROVIDER_HOME`, else `~/.aiverse/MotionProviders`,
-`%LOCALAPPDATA%\AIVERSE\MotionProviders`). Projects never carry provider commands; `AIVERSE_STUDIO_SAFE_MODE=1` loads
+`*.provider.json` in the user's provider home (`NEMI_MOTION_PROVIDER_HOME`, else `~/.nemi/MotionProviders`,
+`%LOCALAPPDATA%\Nemi\MotionProviders`). Projects never carry provider commands; `NEMI_STUDIO_SAFE_MODE=1` loads
 none; ids `director.*` / `neural.*` are reserved. The adapter `ExternalMotionProvider.h` speaks protocol
 `aiverse.motion/1` (request JSON on stdin, reply `{"ok", "clip", "notifies"}` on stdout); the engine never starts a
 process: the host passes a runner (editor: `shellOpen` without a console window, request in a temp file, watchdog for
@@ -620,35 +620,35 @@ Owner: MotionWeave. Branch `claude/project-thread-3361bp`. Manifest `docs/featur
 `motionweave/video-mocap` (target 4.2.0). Working name MIMIC.
 
 Rules:
-- Code lives in `engine/animation/capture/` (header-only, namespace `aiverse::animation::capture`). Presentation data:
+- Code lives in `engine/animation/capture/` (header-only, namespace `nemi::animation::capture`). Presentation data:
   float, no simulation state, no fixed point. GPU twins are compared by stated tolerance.
 - The engine never includes `libraries/`: humanoid roles and retargeting come in through hooks (as
   `director::MotionRequest::suggestRoles`); editor ops and tests plug in `lib::animation` functions.
 - Pose estimation (C7): `PoseEstimator.h` is the in-engine backend interface and registry (`registerPoseEstimator`,
   `createPoseEstimator`, string options as from MCP / Studio). Built-in backend `neural` (`NeuralPoseEstimator.h`,
-  needs AIVERSE::neural): top-down network through SYNAPSE with presets `rtmpose-coco17`, `rtmpose-halpe26`,
+  needs NEMI::neural): top-down network through SYNAPSE with presets `rtmpose-coco17`, `rtmpose-halpe26`,
   `rtmw-wholebody133` (face 68 + hands), `vitpose-coco17`; the ONNX file is the project's own (nothing downloaded or
   shipped); the crop tracks the previous frame's keypoints (no detector). External estimators are not backends:
   they write a keypoint file for `parseLandmarkJson` (MediaPipe, raw sets, OpenPose); the reference sidecar is
   `tools/mocap/mediapipe_landmarks.py` (MediaPipe Tasks Pose Landmarker, world or image landmarks). Only
   Apache-2.0-class models (RTMPose / RTMW, MediaPipe); no SMPL.
 - Video (C7): `CaptureVideo.h` `captureFromVideo` drives an estimator over REEL `video::VideoFrameReader` (needs
-  aiverse_video), honours the track's display rotation and returns an image-space track (+ face / hands for whole
+  nemi_video), honours the track's display rotation and returns an image-space track (+ face / hands for whole
   body). Image side in `PoseImage.h` (crop tensor, heatmap / SimCC decoders) with GPU twins `GpuPoseImage.h`.
   Webcam live preview goes through the normal MotionWeave pose source; it is not an InputFlow action.
-- Editor ops/MCP/Studio panel are hidden behind CMake flag `AIVERSE_VIDEO_MOCAP`; its default follows
-  `project(AIVERSE VERSION)` (OFF below 4.2.0, ON from 4.2.0, no manual flip at release); OFF must not change behaviour.
-- Editor ops (C8, `apps/editor/core/MocapOps.cpp`, registered only with `-DAIVERSE_VIDEO_MOCAP=ON`):
+- Editor ops/MCP/Studio panel are hidden behind CMake flag `NEMI_VIDEO_MOCAP`; its default follows
+  `project(NEMI VERSION)` (OFF below 4.2.0, ON from 4.2.0, no manual flip at release); OFF must not change behaviour.
+- Editor ops (C8, `apps/editor/core/MocapOps.cpp`, registered only with `-DNEMI_VIDEO_MOCAP=ON`):
   `mocap_estimators`, `mocap_list`, `mocap_import` (keypoint file or inline `document` + optional face file), `mocap_estimate` (project
   video + estimator `neural` with `options.model` / `preset`; start/end/stride/maxFrames), `mocap_get` (summary, frames
   as flat xyz + confidence, at most 600 per call), `mocap_process` (clean → lift 2D → ground/contacts/foot lock, reports
   per step; `feet.hipCentred` defaults on for MediaPipe / raw landmark files, whose world points are hip-centred),
   `mocap_solve` (onto an authoring model via `modeling_edit`, `expectedModelRevision` unless `dryRun`; roles from
   `lib::animation::suggestHumanoidRoles` or given; optional `sequence` + `expectedSequenceRevision` appends a Motion
-  Director reference clip, needs `AIVERSE_MOTION_DIRECTOR`). Captures: `<project>/mocap/<name>.landmarks.json` (native
+  Director reference clip, needs `NEMI_MOTION_DIRECTOR`). Captures: `<project>/mocap/<name>.landmarks.json` (native
   format + `mimic` meta: origin, file, detected, steps) and `<name>.face.json`. All paths project-relative, names
   `[A-Za-z0-9_-]{1,64}`; no operation starts a process (sidecars are run by the user).
-  Tests: `animation_video_mocap_ops` (flag ON, aiverse_modeling CLI), `animation_video_mocap_flag_off` (OFF, aiversemcp).
+  Tests: `animation_video_mocap_ops` (flag ON, nemi_modeling CLI), `animation_video_mocap_flag_off` (OFF, nemimcp).
 - Studio panel (C9): `video_mocap` (`apps/studio-web/src/panels/VideoMocapPanel.tsx`, pure helpers
   `videoMocapModel.ts`, Node test `tests/videoMocap.test.mjs`), gated like Motion Director: hidden unless
   `studio.ops {panel:"video_mocap"}` lists ops (native group in `apps/studio-native/StudioTools.h`). It shows the video

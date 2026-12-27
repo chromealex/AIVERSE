@@ -7,7 +7,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::roomsdemo {
+namespace nemi::roomsdemo {
 using audio::SoundPoint;
 inline constexpr float kWallHeight = 2.8f, kThick = .25f, kEar = 1.6f;
 inline constexpr std::array<const char*, 4> kWalls{"concrete", "wood", "glass", "curtain"};
@@ -61,4 +61,4 @@ private:
     audio::VoiceId water_ = audio::kNoVoice;
 };
 
-} // namespace aiverse::roomsdemo
+} // namespace nemi::roomsdemo

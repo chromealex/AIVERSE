@@ -8,7 +8,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-#define AIVERSE_MSL_LUMAWEAVE_HDR_COMPOSITE AIVERSE_MSL_SOURCE( \
+#define NEMI_MSL_LUMAWEAVE_HDR_COMPOSITE NEMI_MSL_SOURCE( \
     "\n" \
     "#include <metal_stdlib>\n" \
     "using namespace metal;\n" \

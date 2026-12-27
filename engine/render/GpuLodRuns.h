@@ -3,7 +3,7 @@
 #include "../gfx/metal/MetalOrderedRuns.h"
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Both Hi-Z partitions keep their original sparse arguments for fallback.
 // Ordered ICB commands and dense Inst rows occupy disjoint unused tails.
@@ -33,7 +33,7 @@ struct GpuLodRuns {
                      gfx::BufferHandle source,uint32_t sparseCount,uint32_t slotCount,uint32_t width=1) {
         if(d.info().backend!=gfx::Backend::Metal || !args.valid() || !source.valid() ||
            (width!=1 && width!=4) || !fits(sparseCount,slotCount))return false;
-        static constexpr char msl[]=AIVERSE_MSL_SOURCE(R"MSL(
+        static constexpr char msl[]=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Args { uint count, instances, first; int base; uint firstInstance; };

@@ -8,7 +8,7 @@
 # With BASE_BUILD_DIR the frames of BASE come from an existing build of that commit (its own worktree) and nothing is
 # checked out here: use it when code outside engine/render follows the change, so BASE's renderer alone cannot build.
 #
-# Builds the Metal fixtures at HEAD, runs them through CTest (plus aiverse_tests, whose recording-device cases call
+# Builds the Metal fixtures at HEAD, runs them through CTest (plus nemi_tests, whose recording-device cases call
 # Renderer3D::render), dumps their frames, then checks out engine/render and CMakeLists.txt of BASE, rebuilds the
 # same fixtures, dumps again, restores HEAD and compares every frame byte for byte:
 #   selection_outline_metal  12 raw RGBA8/RGBA16F colour+depth frames (outline overlay, occlusion, resize)
@@ -20,12 +20,12 @@ set -u
 base=$1 B=$2 jobs=${3:-8}
 [ "$(uname)" = Darwin ] || { echo "renderer3d_split_parity.sh: needs macOS (Metal)"; exit 77; }
 P="$B/split-parity"; rm -rf "$P"; mkdir -p "$P/head" "$P/base"
-targets="aiverse_selection_outline_metal aiverse_selection_window_metal aiverse_additive_blend_frame aiverse_sun_vsm_renderer_casters_metal"
+targets="nemi_selection_outline_metal nemi_selection_window_metal nemi_additive_blend_frame nemi_sun_vsm_renderer_casters_metal"
 head=$(git rev-parse HEAD)
 fail=0
 build() {   # build <label> <targets...>
     local label=$1; shift
-    cmake -S . -B "$B" -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_STUDIO_HTML5=OFF > "$P/$label-configure.log" 2>&1 &&
+    cmake -S . -B "$B" -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_STUDIO_HTML5=OFF > "$P/$label-configure.log" 2>&1 &&
     cmake --build "$B" -j "$jobs" --target "$@" > "$P/$label-build.log" 2>&1
     local rc=$?
     grep -E "warning: .*engine/render/Renderer3D[A-Za-z]*\.cpp" "$P/$label-build.log" | sed "s#$PWD/##" | sort -u | head -20
@@ -36,18 +36,18 @@ from="$B"
 bin() { find "$from" -type f -perm -u+x -name "$1" | head -1; }
 dumps() {
     local d="$P/$1" rc
-    "$(bin aiverse_selection_outline_metal)" --dump "$d/outline.raw" > "$d/outline.txt" 2>&1; rc=$?
+    "$(bin nemi_selection_outline_metal)" --dump "$d/outline.raw" > "$d/outline.txt" 2>&1; rc=$?
     echo "selection_outline_metal exit $rc: $(tail -2 "$d/outline.txt" | tr '\n' ' ')"; [ $rc = 0 ] || fail=1
-    AIVERSE_BACKGROUND=1 "$(bin aiverse_selection_window_metal)" --capture "$d/window" > "$d/window.txt" 2>&1; rc=$?
+    NEMI_BACKGROUND=1 "$(bin nemi_selection_window_metal)" --capture "$d/window" > "$d/window.txt" 2>&1; rc=$?
     echo "selection_window_metal exit $rc: $(tail -2 "$d/window.txt" | tr '\n' ' ')"; [ $rc = 0 ] || fail=1
-    AIVERSE_BACKGROUND=1 AIVERSE_ADDITIVE_CAPTURE="$d/additive" "$(bin aiverse_additive_blend_frame)" > "$d/additive.txt" 2>&1; rc=$?
+    NEMI_BACKGROUND=1 NEMI_ADDITIVE_CAPTURE="$d/additive" "$(bin nemi_additive_blend_frame)" > "$d/additive.txt" 2>&1; rc=$?
     echo "additive_blend_frame exit $rc"; [ $rc = 0 ] || fail=1
-    AIVERSE_BACKGROUND=1 "$(bin aiverse_sun_vsm_renderer_casters_metal)" > "$d/vsm.txt" 2>&1; rc=$?
+    NEMI_BACKGROUND=1 "$(bin nemi_sun_vsm_renderer_casters_metal)" > "$d/vsm.txt" 2>&1; rc=$?
     echo "sun_vsm_renderer_casters_metal exit $rc: $(tail -1 "$d/vsm.txt")"; [ $rc = 0 ] || fail=1
 }
 echo "== HEAD $head"
-build head $targets aiverse_tests || exit 1
-ctest --test-dir "$B" -R '^(selection_outline_metal|selection_window_metal|additive_blend_frame|sun_vsm_renderer_casters_metal|aiverse_tests)$' \
+build head $targets nemi_tests || exit 1
+ctest --test-dir "$B" -R '^(selection_outline_metal|selection_window_metal|additive_blend_frame|sun_vsm_renderer_casters_metal|nemi_tests)$' \
     -j 2 > "$P/ctest.log" 2>&1 || fail=1
 grep -E "Test +#|tests passed|tests failed" "$P/ctest.log" | sed -E 's/ +Test +#[0-9]+:/ /'
 dumps head

@@ -3,7 +3,7 @@
 #include "../EditorGenreUi.h"
 #include "modules/genres/BoardModule.h"
 #include "modules/genres/MotionModule.h"
-namespace aiverse::editor {
+namespace nemi::editor {
 class GenresWindow : public EditorWindow {
     std::string project_,rules_,map_,message_;
 public:
@@ -46,5 +46,5 @@ public:
         }
     }
 };
-AIVERSE_EDITOR_WINDOW(GenresWindow);
+NEMI_EDITOR_WINDOW(GenresWindow);
 }

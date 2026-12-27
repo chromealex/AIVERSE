@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfQuantize.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // One 64-lane group per brick; each lane processes a strided subset.
 struct alignas(16) SdfReductionParams {uint32_t count,pad0,pad1,pad2;float error,pad3,pad4,pad5;};
 static_assert(sizeof(SdfReductionParams)==32);
@@ -35,7 +35,7 @@ void main(){uint lane=gl_LocalInvocationID.x,count=counts.x;float error=settings
 )S")+sdfReductionBody+"}";
 }
 inline std::string sdfReductionMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Params{uint4 counts;float4 settings;};
 #define SYNC threadgroup_barrier(mem_flags::mem_threadgroup)

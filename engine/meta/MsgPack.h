@@ -17,7 +17,7 @@
 
 #include "engine/data/Json.h"
 
-namespace aiverse::meta::msgpack {
+namespace nemi::meta::msgpack {
 
 using Bytes = std::vector<uint8_t>;
 
@@ -127,4 +127,4 @@ inline bool decode(const Bytes& b, Value& out, std::string* error = nullptr) { r
 Json toJson(const Value& v);
 Value fromJson(const Json& j);
 
-} // namespace aiverse::meta::msgpack
+} // namespace nemi::meta::msgpack

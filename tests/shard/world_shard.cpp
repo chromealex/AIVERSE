@@ -7,8 +7,8 @@
 #include <random>
 #include <fstream>
 #endif
-using namespace aiverse;
-using namespace aiverse::net::shard;
+using namespace nemi;
+using namespace nemi::net::shard;
 
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); std::exit(1); } } while (0)
 
@@ -151,7 +151,7 @@ static void refusals() {
 // The journal in files: a restart continues, a record cut at any byte is dropped, a damaged one is refused.
 static void files() {
     namespace fs = std::filesystem;
-    const auto dir = fs::temp_directory_path() / ("aiverse-shard-" + std::to_string(std::random_device{}()));
+    const auto dir = fs::temp_directory_path() / ("nemi-shard-" + std::to_string(std::random_device{}()));
     const CrowdOptions crowd{30, 1, 12, 6};
     const auto rules = crowdRules(crowd);
     const auto map = RegionMap::split(1, 1);

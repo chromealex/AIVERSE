@@ -5,7 +5,7 @@
 #include <memory>
 #include <unordered_set>
 
-namespace aiverse::client {
+namespace nemi::client {
 inline std::shared_ptr<PresentationEventQueue<SimEvent>> collectNoticeEvents(Simulation& sim, bool confirmedOnly,
     std::unordered_set<uint16_t> extraEvents = {}) {
     using namespace game;
@@ -29,4 +29,4 @@ inline std::shared_ptr<PresentationEventQueue<SimEvent>> collectNoticeEvents(Sim
     });
     return events;
 }
-} // namespace aiverse::client
+} // namespace nemi::client

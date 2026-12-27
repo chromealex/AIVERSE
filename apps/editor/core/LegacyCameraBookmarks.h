@@ -7,7 +7,7 @@
 #include <fstream>
 #include <string>
 
-namespace aiverse::editor::legacy_camera {
+namespace nemi::editor::legacy_camera {
 struct SavedCamera {
     render::float3 target{0, 0, 0};
     float yaw = 0, pitch = 0.95f, distance = 30, fov = 0.75f;
@@ -38,7 +38,7 @@ inline std::array<SavedCamera, 6> read(const std::filesystem::path& file) {
     std::array<SavedCamera, 6> slots{};
     std::ifstream in(file);
     std::string version;
-    if (!(in >> version) || version != "AIVERSE_CAMERA_BOOKMARKS_V1") return {};
+    if (!(in >> version) || version != "NEMI_CAMERA_BOOKMARKS_V1") return {};
     for (auto& s : slots) {
         int present = 0, ortho = 0;
         if (!(in >> present >> s.target.x >> s.target.y >> s.target.z >> s.yaw >> s.pitch >> s.distance >> s.fov >> ortho)) return {};
@@ -47,4 +47,4 @@ inline std::array<SavedCamera, 6> read(const std::filesystem::path& file) {
     }
     return slots;
 }
-} // namespace aiverse::editor::legacy_camera
+} // namespace nemi::editor::legacy_camera

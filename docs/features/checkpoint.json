@@ -133,7 +133,7 @@
     "docs/scenario-timeline.md",
     "engine/sim/ScenarioTimeline.cpp",
     "engine/sim/ScenarioTimeline.h",
-    "skills/verification/aiverse-play-scenarios/SKILL.md",
+    "skills/verification/nemi-play-scenarios/SKILL.md",
     "tests/scenario_timeline_mcp.py",
     "tests/scenario_timeline_test.cpp",
     "tools/mcp/audit_registry.py"
@@ -175,7 +175,7 @@
       "note": "Play scenarios workflow and verified catalog.",
       "status": "pass",
       "evidence": [
-        "skills/verification/aiverse-play-scenarios/SKILL.md",
+        "skills/verification/nemi-play-scenarios/SKILL.md",
         "docs/evidence/timeline-mac.log.txt"
       ]
     },
@@ -351,7 +351,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-play-scenarios"
+      "nemi-play-scenarios"
     ],
     "mcp_tools": [
       "scenario_timeline_preview"

@@ -2,14 +2,14 @@
 """Compile and link every terrain GLSL variant with glslangValidator.
 
 The sources come from the real engine headers through
-aiverse_terrain_webgl_glsl --dump (same prefix as GfxGL.cpp compileStart):
+nemi_terrain_webgl_glsl --dump (same prefix as GfxGL.cpp compileStart):
 GLSL ES 3.00 (WebGL2 / Android GLES3) and desktop GLSL 3.30; every ES
 variant is also checked as GLSL ES 3.10 (stricter drivers on Android GLES
 3.1+ parts reserve the same words). Vertex + fragment
 pairs are linked together (-l) so interface mismatches fail too. This is a
 compiler check, not a GPU pixel check.
 
-usage: check_terrain_webgl_glsl.py <aiverse_terrain_webgl_glsl binary>
+usage: check_terrain_webgl_glsl.py <nemi_terrain_webgl_glsl binary>
 """
 from __future__ import annotations
 

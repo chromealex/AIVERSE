@@ -2,7 +2,7 @@
 #include "RegionWalFrame.h"
 #include <istream>
 #include <limits>
-namespace aiverse::world {
+namespace nemi::world {
 enum class RegionWalScan { End, Incomplete, Corrupt, IoError, SequenceError, Rejected };
 struct RegionWalScanResult {
     RegionWalScan status=RegionWalScan::End;

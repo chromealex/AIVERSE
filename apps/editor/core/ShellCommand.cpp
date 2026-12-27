@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 
 struct Child { HANDLE process; HANDLE job; };   // job: nullptr when the cmd.exe could not join one
@@ -131,7 +131,7 @@ int shellRun(const std::string& command) {
     return process ? finish(process) : -1;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -144,7 +144,7 @@ int shellRun(const std::string& command) {
 
 extern char** environ;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 std::mutex childrenMutex;
 std::unordered_map<std::FILE*, pid_t> children;   // shellOpen pipes -> their /bin/sh, the leader of its process group
@@ -212,5 +212,5 @@ bool shellCancel(std::FILE* pipe, bool force) {
     return it != children.end() && kill(-it->second, force ? SIGKILL : SIGTERM) == 0;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor
 #endif

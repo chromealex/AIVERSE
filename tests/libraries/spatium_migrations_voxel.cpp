@@ -9,7 +9,7 @@
 #include <random>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 struct Step{std::array<std::int32_t,3> cell,before;int axis,dir;std::int64_t t;};
 static bool operator==(const Step& a,const Step& b){

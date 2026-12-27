@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfSignedSampling.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfVolumeGpuRay {float originMax[4],directionEpsilon[4];};
 struct alignas(16) SdfVolumeGpuHit {float distanceValue[4];uint32_t status[4];};
 struct alignas(16) SdfVolumeGpuTraceParams {
@@ -65,12 +65,12 @@ layout(std140,binding=8) uniform Params{vec4 originVoxel,settings;uvec4 counts,l
 )S")+sdfUnifiedSampleGLSL()+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+sdfVolumeGpuTraceBody+"}";
 }
 inline std::string sdfVolumeGpuTraceMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Ray{float4 originMax,directionEpsilon;};
 struct Hit{float4 distanceValue;uint4 status;};
 struct Params{float4 originVoxel,settings;uint4 counts,limits;};
-)S"))+sdfUnifiedSampleMetal()+AIVERSE_MSL_SOURCE(R"S(
+)S"))+sdfUnifiedSampleMetal()+NEMI_MSL_SOURCE(R"S(
 #define vec3 float3
 #define vec4 float4
 #define uvec3 uint3

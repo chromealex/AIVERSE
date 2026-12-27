@@ -263,9 +263,9 @@ def main():
         old.unlink()
     scene = fixture(out)
     env = dict(os.environ)
-    env.pop("AIVERSE_NEREID_DIAGNOSTIC",None)
-    env.pop("AIVERSE_BENCH_QUICK",None)
-    for key in ("AIVERSE_NEREID_WAVE_LOD","AIVERSE_NEREID_OPTICS_LOD","AIVERSE_NEREID_RIPPLE_ATLAS"):
+    env.pop("NEMI_NEREID_DIAGNOSTIC",None)
+    env.pop("NEMI_BENCH_QUICK",None)
+    for key in ("NEMI_NEREID_WAVE_LOD","NEMI_NEREID_OPTICS_LOD","NEMI_NEREID_RIPPLE_ATLAS"):
         env[key]="0"
     report = out/"report.json"
     final = out/"final.ppm"

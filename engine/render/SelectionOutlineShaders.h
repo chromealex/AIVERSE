@@ -4,9 +4,9 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "WebShaderSource.h"
 
-namespace aiverse::render::selection_outline {
+namespace nemi::render::selection_outline {
 
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kVertex,
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kVertex,
     R"(
 layout(location = 0) in vec2 a_pos;
 out vec2 v_uv;
@@ -16,7 +16,7 @@ void main() {
 }
 )");
 
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kFragment,
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kFragment,
     R"(
 layout(std140) uniform U0 { vec4 u_px; };
 uniform sampler2D tex0;
@@ -42,7 +42,7 @@ void main() {
 }
 )");
 
-inline constexpr const char* kMetal = AIVERSE_MSL_SOURCE(R"(
+inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct VIn { float2 pos [[attribute(0)]]; };
@@ -75,4 +75,4 @@ fragment float4 fs_main(VOut in [[stage_in]],
     return float4(nearest, 0.94);
 }
 )");
-} // namespace aiverse::render::selection_outline
+} // namespace nemi::render::selection_outline

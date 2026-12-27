@@ -27,7 +27,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline constexpr int kTreadSide = 256;          // cells along one side of the window
 inline constexpr int kTreadSnap = 16;           // the window moves in steps of so many cells
@@ -297,4 +297,4 @@ inline const std::shared_ptr<const graph::Program>& treadGraph() {
     return program;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

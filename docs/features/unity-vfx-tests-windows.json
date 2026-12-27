@@ -96,7 +96,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Local MSVC Release aiverse_tests fx_unity_importer: 0 checks before (both skipped), 33 checks and 0 failed after. Passes in fork CI on Linux x64 gcc; see the handoff. No test report file is recorded.",
+      "note": "Local MSVC Release nemi_tests fx_unity_importer: 0 checks before (both skipped), 33 checks and 0 failed after. Passes in fork CI on Linux x64 gcc; see the handoff. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/unity-vfx-tests-windows-initial.md"
       ]

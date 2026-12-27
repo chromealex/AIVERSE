@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the AIVERSE material showcase scene (glTF + PBR textures + renderbench recipe).
+"""Generate the Nemi material showcase scene (glTF + PBR textures + renderbench recipe).
 
 A studio set in the spirit of the classic Unity/Unreal material rooms: a wooden plinth with
 metal and dielectric spheres, a glass cube and sphere, a mirror-steel cube, an emissive cube,
@@ -309,7 +309,7 @@ def build():
         nodes.append(node)
         total += mesh.triangles
     (OUT / "showcase.bin").write_bytes(bytes(blob))
-    gltf = {"asset": {"version": "2.0", "generator": "AIVERSE tools/renderbench/material_showcase.py"},
+    gltf = {"asset": {"version": "2.0", "generator": "Nemi tools/renderbench/material_showcase.py"},
             "extensionsUsed": ["KHR_materials_emissive_strength"],
             "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
             "materials": materials, "images": [{"uri": u} for u in images], "textures": textures,

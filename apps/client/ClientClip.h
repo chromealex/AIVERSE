@@ -4,26 +4,26 @@
 // game.json "clips": false turns it off; an object sets {"fps", "maxWidth", "maxHeight", "bitrateKbps", "sound",
 // "replaySeconds"}. Instant replay ("replaySeconds" > 0): during a match the last N seconds are kept in memory and
 // Clip.SaveReplay (default F5) saves them to userDataDir()/clips/replay_<date>_<time>.mp4; a manual F6 recording
-// pauses the replay memory until it stops. AIVERSE_CLIP_REPLAY=<s> turns replay on for tools: with AIVERSE_CLIP and
-// AIVERSE_CLIP_SECONDS the replay is saved to AIVERSE_CLIP at that time instead of a whole recording.
-// Tools and tests: AIVERSE_CLIP=<path> records from the first frame (AIVERSE_CLIP_WAIT_MATCH=1: from the first frame
-// of a match, after loading), AIVERSE_CLIP_SECONDS=<s> stops after that long, AIVERSE_CLIP_QUIT=1 quits once the
-// clip is saved (capture runs with AIVERSE_EXIT_AFTER_FRAMES use game time and record in the frame, so the clip is
+// pauses the replay memory until it stops. NEMI_CLIP_REPLAY=<s> turns replay on for tools: with NEMI_CLIP and
+// NEMI_CLIP_SECONDS the replay is saved to NEMI_CLIP at that time instead of a whole recording.
+// Tools and tests: NEMI_CLIP=<path> records from the first frame (NEMI_CLIP_WAIT_MATCH=1: from the first frame
+// of a match, after loading), NEMI_CLIP_SECONDS=<s> stops after that long, NEMI_CLIP_QUIT=1 quits once the
+// clip is saved (capture runs with NEMI_EXIT_AFTER_FRAMES use game time and record in the frame, so the clip is
 // the same on every machine). Presentation only: nothing here reaches the simulation.
 #pragma once
 #include <functional>
 #include <memory>
 #include <string>
 
-namespace aiverse {
+namespace nemi {
 class Json;
 namespace audio { class AudioEngine; }
 namespace gfx { class Device; }
 namespace platform { struct Event; }
 namespace video { struct ClipStatus; }
-} // namespace aiverse
+} // namespace nemi
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class ClientClip {
 public:
@@ -50,4 +50,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

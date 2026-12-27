@@ -34,7 +34,7 @@
     "docs/handoff/studio-html5/modeling-volume-csg.md",
     "docs/modeling.md",
     "examples/modeling/volume-csg.json",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/modeling/volume_csg.py",
     "tools/modeling/Document.cpp",
     "tools/modeling/Geometry.cpp",
@@ -76,7 +76,7 @@
       "status": "pass",
       "note": "Modeling skill documents density import, editable source and GLB export.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md"
+        "skills/visuals/nemi-modeling/SKILL.md"
       ]
     },
     "mcp": {
@@ -192,7 +192,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "modeling_create",

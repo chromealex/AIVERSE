@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <string>
 
-namespace aiverse::terrain_export {
+namespace nemi::terrain_export {
 
 // Host-only bake. No project, device or network access. The caller owns publication.
 struct PhotoFoliageSettings {
@@ -27,4 +27,4 @@ void publishPhotoFoliage(const PhotoFoliagePack& pack, const std::filesystem::pa
 void exportPhotoFoliage(const std::filesystem::path& source, const std::filesystem::path& output,
                         PhotoFoliageSettings settings = {}, bool previewOnly = false);
 
-} // namespace aiverse::terrain_export
+} // namespace nemi::terrain_export

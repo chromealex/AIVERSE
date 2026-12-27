@@ -19,7 +19,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace wiz {
 
@@ -293,7 +293,7 @@ Json wizardCatalog(const std::string& engineDir) {
     Json r = Json::object();
     Json temps = Json::array();
     for (auto& t : templateTraits()) {
-        const fs::path dir = fs::path(aiverse::platform::templatesDir(engineDir)) / t.id;
+        const fs::path dir = fs::path(nemi::platform::templatesDir(engineDir)) / t.id;
         if (!fs::exists(dir / "game.json")) continue;
         Json m = readJsonFile((dir / "game.json").string());
         Json e = Json::object();
@@ -335,7 +335,7 @@ struct Pick { std::string id, reason; int score = 0; };
 
 Pick chooseTemplate(const std::string& engineDir, const WizardSpec& s, const std::string& idea, Json* scoresOut) {
     if (s.genre != "auto" && !s.genre.empty()) {
-        if (!fs::exists(fs::path(aiverse::platform::templatesDir(engineDir)) / s.genre / "game.json")) throw std::runtime_error("шаблон '" + s.genre + "' не найден");
+        if (!fs::exists(fs::path(nemi::platform::templatesDir(engineDir)) / s.genre / "game.json")) throw std::runtime_error("шаблон '" + s.genre + "' не найден");
         return {s.genre, "выбран в мастере", 0};
     }
     const auto ws = words(idea);
@@ -344,7 +344,7 @@ Pick chooseTemplate(const std::string& engineDir, const WizardSpec& s, const std
     std::vector<Pick> picks;
     const uint32_t seed = s.seed ? uint32_t(s.seed) : hashText(s.title + "|" + idea);
     for (auto& t : templateTraits()) {
-        if (!fs::exists(fs::path(aiverse::platform::templatesDir(engineDir)) / t.id / "game.json")) continue;
+        if (!fs::exists(fs::path(nemi::platform::templatesDir(engineDir)) / t.id / "game.json")) continue;
         Pick p{t.id, "", 0};
         std::vector<std::string> hits;
         for (auto& kw : words(t.keywords)) {
@@ -380,7 +380,7 @@ Pick chooseTemplate(const std::string& engineDir, const WizardSpec& s, const std
         const std::vector<std::string> safe = s.orientation == "portrait" ? std::vector<std::string>{"borderrush", "laneclash"}
                                                                            : std::vector<std::string>{"skirmish", "mushrooms", "ironfront", "starfall"};
         std::vector<std::string> have;
-        for (auto& id : safe) if (fs::exists(fs::path(aiverse::platform::templatesDir(engineDir)) / id / "game.json")) have.push_back(id);
+        for (auto& id : safe) if (fs::exists(fs::path(nemi::platform::templatesDir(engineDir)) / id / "game.json")) have.push_back(id);
         const bool noIdea = idea.find_first_not_of(" \t\r\n") == std::string::npos;
         if (!have.empty()) return {have[seed % have.size()], noIdea ? "идея не задана: мастер выбрал сам" : "в идее нет слов ни одного шаблона: мастер выбрал сам", 0};
     }
@@ -427,7 +427,7 @@ Json planGame(const std::string& engineDir, const WizardSpec& s) {
                                           ": он только каркас. Типы, механики и правила агент делает по описанию — сначала готовые блоки "
                                           "(rules_schema, skill_intent / skill_search), Lua — где их нет."));
     }
-    const fs::path tdir = fs::path(aiverse::platform::templatesDir(engineDir)) / p.id;
+    const fs::path tdir = fs::path(nemi::platform::templatesDir(engineDir)) / p.id;
     Json m = readJsonFile((tdir / "game.json").string());
     r.set("templateName", Json::string(m.getStr("name", p.id)));
     r.set("orientation", Json::string(s.orientation == "auto" ? m.getStr("orientation", "landscape") : s.orientation));
@@ -595,7 +595,7 @@ GameMaker::GameMaker(Workspace& ws, WizardSpec spec) : ws_(ws), spec_(std::move(
         // the task for the agent step: the description verbatim + how to keep the wizard's parts consistent
         writeText(c.path("WIZARD_TASK.md"), wizardAgentTask(c.spec, c.dir, c.templ, c.idea));
         report_.set("task", Json::string(c.path("WIZARD_TASK.md")));
-        // .aiverse: what the wizard was asked (unknown keys are kept by the editor), so "make again" can start from it
+        // .nemi: what the wizard was asked (unknown keys are kept by the editor), so "make again" can start from it
         Json pf = readJsonFile(file_);
         if (!pf.isObject()) pf = Json::object();
         Json w = Json::object();
@@ -642,4 +642,4 @@ Json GameMaker::runAll() {
     return report_;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -2,7 +2,7 @@
 // Shared CPU/physical RHI test input; not a runtime chart owner.
 #include "engine/render/MacroSurfaceRayReintersection.h"
 #include <array>
-namespace aiverse::tests::macro_pair_fixture {
+namespace nemi::tests::macro_pair_fixture {
 using namespace render;
 using namespace render::macro;
 inline Json constantGraph(Json graph){
@@ -53,4 +53,4 @@ inline bool movingGrainPair(const SurfaceRayProgram& p,SurfaceRayPairQuery& out)
     }
     return false;
 }
-} // namespace aiverse::tests::macro_pair_fixture
+} // namespace nemi::tests::macro_pair_fixture

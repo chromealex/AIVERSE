@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twins of the caller-rule cell searches (CellGridSearch.h, CellHpa.h, CellClusterHpa.h, CellFlowField.h),
 // bit-identical. The caller's step rules stay on the CPU: they are baked once into a step table (CSR: per node its
@@ -308,4 +308,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

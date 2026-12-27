@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 // Optional ordinary-wave pacing, owned by the existing encounter gate.
 // Never changes boss requests, spawns, damage, scheduled windows or clocks.
@@ -53,4 +53,4 @@ void io(Archive& a,WavePacingState& s) {
     if (!validWavePacing(s)) a.fail();
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

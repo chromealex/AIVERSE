@@ -8,7 +8,7 @@ import threading
 import time
 
 server, engine = sys.argv[1:]
-with tempfile.TemporaryDirectory(prefix="aiverse-world-mcp-") as tmp:
+with tempfile.TemporaryDirectory(prefix="nemi-world-mcp-") as tmp:
     root = Path(tmp)
     (root / "game.json").write_text(json.dumps({"name":"World persistence fixture","module":"actor","rules":"rules.json","maps":[{"name":"Map","file":"map.json"}]}))
     (root / "rules.json").write_text(json.dumps({"actor":{"tickRate":60,"maxPlayers":2,"mode":"deathmatch"},"regionOwnership":{}}))

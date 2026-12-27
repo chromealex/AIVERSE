@@ -96,7 +96,7 @@ def measure(args):
     ceiling = args.duration + 180
     fly = _fly(route, ceiling)
     env = client_environment(args.seed, ceiling)
-    env.update(AIVERSE_CAM_FLY=route, AIVERSE_FRAME_TRACE="1")
+    env.update(NEMI_CAM_FLY=route, NEMI_FRAME_TRACE="1")
     command = [str(client), "--project", str(project), "--map", str(args.map), "--spectate", "--size", args.size]
     identity = (_digest(client), _digest(game))
     out = args.out.absolute()
@@ -109,7 +109,7 @@ def measure(args):
             trace = out / f"{index}-{variant}.jsonl"
             launch = dict(env)
             if variant == "B":
-                launch["AIVERSE_PULSE_CAPTURE"] = str(trace)
+                launch["NEMI_PULSE_CAPTURE"] = str(trace)
             with tempfile.TemporaryFile(dir=out) as log:
                 subprocess.run(command, cwd=out, env=launch, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=log, check=True, timeout=args.timeout)

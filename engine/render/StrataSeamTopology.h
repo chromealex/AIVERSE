@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 struct SeamAudit {
     uint32_t verifiedParents = 0;
     uint32_t checkedNodes = 0;
@@ -34,4 +34,4 @@ bool sameSeamContour(const uint32_t* original,size_t originalIndexCount,
 // Requires live CPU indices (run before their Stage15.4 disk eviction).
 bool auditSeamHierarchy(const Asset& asset, SeamAudit& report,
                         std::string* error=nullptr);
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

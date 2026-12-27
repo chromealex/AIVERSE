@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 // One control per RiverSpline point. Speed follows the local river tangent;
 // lateral flows toward the right bank (signed), shear varies across width.
@@ -103,4 +103,4 @@ inline void io(Archive& a,WaterCurrentFieldComponent& field) {
     if(!a.writing())field.nodes.assign(count,{});
     for(uint32_t i=0;i<count && a.ok();++i)a(field.nodes[i]);
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

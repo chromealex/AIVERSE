@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <deque>
 #include <string_view>
-namespace aiverse::lib::gameplay {
+namespace nemi::lib::gameplay {
 enum class Reason { Ok, Invalid, Blocked, Territory, Slope, Resources, Cooldown, Target, Range, Capacity, Busy, Missing, Version, Cancelled };
 struct Decision {
     Reason reason=Reason::Ok;
@@ -13,13 +13,13 @@ struct Decision {
 // Keys, not sentences: the host resolves these via Localization::tr and parameters.
 inline std::string_view reasonKey(Reason r) {
     switch(r) {
-#define AIVERSE_REASON(value,key) case Reason::value:return "library.reason." key;
-        AIVERSE_REASON(Ok,"ok") AIVERSE_REASON(Invalid,"invalid") AIVERSE_REASON(Blocked,"blocked")
-        AIVERSE_REASON(Territory,"territory") AIVERSE_REASON(Slope,"slope") AIVERSE_REASON(Resources,"resources")
-        AIVERSE_REASON(Cooldown,"cooldown") AIVERSE_REASON(Target,"target") AIVERSE_REASON(Range,"range")
-        AIVERSE_REASON(Capacity,"capacity") AIVERSE_REASON(Busy,"busy") AIVERSE_REASON(Missing,"missing")
-        AIVERSE_REASON(Version,"version") AIVERSE_REASON(Cancelled,"cancelled")
-#undef AIVERSE_REASON
+#define NEMI_REASON(value,key) case Reason::value:return "library.reason." key;
+        NEMI_REASON(Ok,"ok") NEMI_REASON(Invalid,"invalid") NEMI_REASON(Blocked,"blocked")
+        NEMI_REASON(Territory,"territory") NEMI_REASON(Slope,"slope") NEMI_REASON(Resources,"resources")
+        NEMI_REASON(Cooldown,"cooldown") NEMI_REASON(Target,"target") NEMI_REASON(Range,"range")
+        NEMI_REASON(Capacity,"capacity") NEMI_REASON(Busy,"busy") NEMI_REASON(Missing,"missing")
+        NEMI_REASON(Version,"version") NEMI_REASON(Cancelled,"cancelled")
+#undef NEMI_REASON
     }
     return "library.reason.invalid";
 }

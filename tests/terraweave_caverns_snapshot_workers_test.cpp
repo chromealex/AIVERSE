@@ -3,7 +3,7 @@
 #include <chrono>
 #include <iostream>
 #include <thread>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static_assert(PointCm{1,2,3}==PointCm{1,2,3});
 static_assert(PointCm{1,2,3}!=PointCm{1,2,4});
 static_assert(CaveSphereStamp{1,{1,2,3},100,CaveStampMode::Carve}==

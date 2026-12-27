@@ -15,7 +15,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class LumaWeaveQuality : uint8_t { Off=0, Mobile=1, Balanced=2, High=3, Ultra=4, Exact=5 };
 
@@ -123,4 +123,4 @@ public:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

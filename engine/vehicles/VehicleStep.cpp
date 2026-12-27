@@ -3,7 +3,7 @@
 #include "VehicleRace.h"
 #include "engine/core/FixedMath.h"
 
-namespace aiverse::vehicles {
+namespace nemi::vehicles {
 
 namespace detail {
 void pose(VehicleOccupant& o, Entity vehicle, const VehicleDrive& d) {
@@ -40,4 +40,4 @@ bool bodySettled(const VehicleType& t, const lm::VehicleState& s) {
     return b.heaveRate == Real{} && b.pitchRate == Real{} && b.rollRate == Real{};
 }
 } // namespace detail
-} // namespace aiverse::vehicles
+} // namespace nemi::vehicles

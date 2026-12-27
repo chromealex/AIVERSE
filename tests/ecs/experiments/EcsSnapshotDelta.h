@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::ecs_experiment {
+namespace nemi::ecs_experiment {
 class SerializedDelta {
     static constexpr size_t kPage = 256;
     struct Page {
@@ -80,4 +80,4 @@ public:
     size_t changedPages() const {return changed_.size();}
     bool isFull() const {return full_;}
 };
-} // namespace aiverse::ecs_experiment
+} // namespace nemi::ecs_experiment

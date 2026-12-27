@@ -1,7 +1,7 @@
-// aiverse_tests part 6: editor world tree, planet territory / fog / AI terrain, project files,
+// nemi_tests part 6: editor world tree, planet territory / fog / AI terrain, project files,
 // match modes, routes, services, projectiles, navmesh, fields, raids, planet detail grids,
 // window settings, game wizard, world-tree performance, Unity materials (after part 5).
-#define AIVERSE_TEST_PART 6
+#define NEMI_TEST_PART 6
 #include "UnitTests.h"
 #include "engine/render/CameraPostFxPool.h"
 #include "engine/render/CameraFrameRecorder.h"
@@ -32,7 +32,7 @@
 #include "engine/roads/RoadView.h"
 #include "engine/render/PreparationAllocationBudget.h"
 #include "engine/services/Ads.h"
-using namespace aiverse::render;   // as from this point of the former single tests.cpp
+using namespace nemi::render;   // as from this point of the former single tests.cpp
 #include "UnitTestsFiles.h"
 #include "UnitTestsAudio.h"
 #include "UnitTestsModels.h"
@@ -43,7 +43,7 @@ using namespace aiverse::render;   // as from this point of the former single te
 
 
 // ---------------- Editor world tree (apps/editor/core/WorldInspect, docs/editor-world-tree.md) ----------------
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/SimTools.h"
 #include "apps/editor/core/WorldInspect.h"
 #include "engine/game/Save.h"
@@ -51,10 +51,10 @@ using namespace aiverse::render;   // as from this point of the former single te
 namespace {
 std::filesystem::path worldTreeCopy(const char* tmpl) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / ("aiverse_world_tree_" + std::string(tmpl) + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path root = fs::temp_directory_path() / ("nemi_world_tree_" + std::string(tmpl) + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::remove_all(root);
     fs::create_directories(root);
-    fs::copy(fs::path(AIVERSE_TEMPLATES_DIR) / tmpl, root / tmpl, fs::copy_options::recursive);
+    fs::copy(fs::path(NEMI_TEMPLATES_DIR) / tmpl, root / tmpl, fs::copy_options::recursive);
     return root;
 }
 bool worldTreePreview(editor::Workspace& ws, editor::WorldPreview& pv, const editor::WorldConfig& cfg) {
@@ -67,7 +67,7 @@ TEST(world_tree_preview_lists_map_entities) {
     namespace fs = std::filesystem;
     const fs::path root = worldTreeCopy("skirmish");
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame((root / "skirmish").string(), &err));
     CHECK(!ws.map.data.entities.empty());
@@ -126,7 +126,7 @@ TEST(world_tree_describes_every_component_pool) {
     namespace fs = std::filesystem;
     const fs::path root = worldTreeCopy("skirmish");
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame((root / "skirmish").string(), &err));
     editor::WorldPreview pv;
@@ -191,7 +191,7 @@ TEST(world_tree_script_objects_labels_and_groupings) {
         "groupings": [{"title": "Фронты", "by": ["data:front", "owner"]}, {"title": "Плохая", "by": ["colour"]}]}})"));
     { std::ofstream(dir / "game.json") << game.dump(); }
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame(dir.string(), &err));
     const editor::WorldConfig cfg = editor::parseWorldConfig(ws.project.manifest);
@@ -278,12 +278,12 @@ TEST(models_gltf_lod_metadata) {
 #include "tests_modes.inc"   // match modes (agent-bw-modes)
 #include "tests_routes.inc"   // Bunker Wars routes, groups, multiscreen
 #include "animation/view.inc"
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "animation/editor.inc"
 #endif
 #include "geometry/runtime.inc"
 #include "tests_services.inc"   // analytics / privacy services (agent-sdk-plugins)
-#include "tests_services_build.inc"   // aiversebuild iOS plugin step (agent-sdk-plugins)
+#include "tests_services_build.inc"   // nemibuild iOS plugin step (agent-sdk-plugins)
 
 #include "tests_projectiles.inc"
 #include "tests_navmesh.inc"   // navigation mesh (engine/nav) + RTS movement.pathfinding
@@ -313,7 +313,7 @@ TEST(models_skinned_autolod_inherits_palette) {
 #include "engine/render/ModelMerge.h"
 
 TEST(model_shadow_batches_preserve_visible_geometry) {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     auto make = [] {
         Model m; m.materials.resize(4);
         MeshDef mesh;
@@ -356,7 +356,7 @@ TEST(model_shadow_batches_preserve_visible_geometry) {
 }
 
 TEST(model_shadow_batches_material_overrides) {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     MeshDef mesh; Primitive p; p.shadowBatched = true; p.indexCount = 3;
     mesh.primitives = {p, p}; mesh.primitives[1].material = 1; mesh.shadowBatch.indexCount = 6;
     std::vector<Material> mats(2);
@@ -628,7 +628,7 @@ TEST(lens_hdr_recorder_writes_linear_exr_frames) {
     CHECK(recorder.tick(dev,target,0.1));
     dev.complete();
     CHECK(frames.size()==2 && frames[1].index==1);
-    const std::string path=(std::filesystem::temp_directory_path()/"aiverse_lens_hdr.exr").string();
+    const std::string path=(std::filesystem::temp_directory_path()/"nemi_lens_hdr.exr").string();
     CHECK(frames[1].writeExr(path));
     std::ifstream in(path,std::ios::binary);
     std::vector<uint8_t> file((std::istreambuf_iterator<char>(in)),{});
@@ -713,7 +713,7 @@ TEST(planet_territory_claims_and_dig_cross_seams) {
 
 // ---- planet fog blur (agent-planet-render): seam-aware separable blur, timing on faceSize 256
 TEST(planet_fog_blur_seams_and_speed) {
-    using namespace aiverse::game;
+    using namespace nemi::game;
     auto S = std::make_shared<Surface>();
     BodyDef b; b.id = "p"; b.radius = Real::fromInt(400); b.faceSize = 256;
     S->bodies.push_back(b);
@@ -811,7 +811,7 @@ TEST(ai_terrain_analysis_high_ground_routes_chokes) {
 
 TEST(ai_bot_state_survives_save_load) {
     // a bot match saved at 90 s and continued from the save (sim + bot states) ends exactly like the original
-    for (const std::string& game : {kSkirmish, std::string(AIVERSE_TEMPLATES_DIR) + "/metaltide"}) {
+    for (const std::string& game : {kSkirmish, std::string(NEMI_TEMPLATES_DIR) + "/metaltide"}) {
         const std::string map = game == kSkirmish ? "maps/valley.json" : "maps/twin_craters.json";
         auto a = makeSim(game, map, 4);
         std::vector<game::ComputerPlayer> botsA;
@@ -858,15 +858,15 @@ TEST(ai_invades_separate_planets) {
     CHECK(transits >= 6);        // fleets, not pairs of scouts
     CHECK(sim.result() != 0);    // and they win the match
 }
-// ---- project-file agent: <Title>.aiverse, legacy .rtsproj (apps/editor/core/ProjectFile.h), OS file association
+// ---- project-file agent: <Title>.nemi, legacy .rtsproj (apps/editor/core/ProjectFile.h), OS file association
 // (FileAssoc.h, Linux part under a temporary HOME), editor / document icons (tools/branding/ProjectIcon.h)
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/FileAssoc.h"
 #include "apps/editor/core/ProjectFile.h"
 #include "apps/editor/core/Projects.h"
 #include "tools/branding/ProjectIcon.h"
 namespace {
-// HOME (and XDG_*) pointed at a fresh temp folder for the scope of a test: nothing reaches the real ~/.aiverse
+// HOME (and XDG_*) pointed at a fresh temp folder for the scope of a test: nothing reaches the real ~/.nemi
 struct TempHome {
     static void putEnv(const char* k, const char* v) {   // v == nullptr: remove the variable
 #if defined(_WIN32)
@@ -879,7 +879,7 @@ struct TempHome {
     std::string oldHome, oldData, oldConfig;
     bool hadHome = false, hadData = false, hadConfig = false;
     explicit TempHome(const char* tag) {
-        dir = std::filesystem::temp_directory_path() / (std::string("aiverse_") + tag + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        dir = std::filesystem::temp_directory_path() / (std::string("nemi_") + tag + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir);
         auto save = [](const char* k, std::string& v, bool& had) { if (const char* e = std::getenv(k)) { v = e; had = true; } };
         save("HOME", oldHome, hadHome); save("XDG_DATA_HOME", oldData, hadData); save("XDG_CONFIG_HOME", oldConfig, hadConfig);
@@ -902,17 +902,17 @@ TEST(editor_ops_run_quoted_command_lines) {
     // build_estimate and fx_import_unity start their command line with a quoted program; on Windows _popen runs
     // cmd /c, which drops the first and last quote of such a line unless the whole line is wrapped once more
     namespace fs = std::filesystem;
-    using namespace aiverse::editor;
+    using namespace nemi::editor;
     TempHome home("quoted_cmd");
     const fs::path game = home.dir / "My Game";
     fs::create_directories(game / "maps");
-    fs::copy_file(fs::path(AIVERSE_TEMPLATES_DIR) / "skirmish/rules.json", game / "rules.json");
+    fs::copy_file(fs::path(NEMI_TEMPLATES_DIR) / "skirmish/rules.json", game / "rules.json");
     std::ofstream(game / "game.json") << R"({"name": "Quoted", "rules": "rules.json", "maps": []})";
     Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame(game.string(), &err));
-    // stand-ins for aiversebuild (writes the size report into <--out>/<--target>) and Python (prints an empty import report)
+    // stand-ins for nemibuild (writes the size report into <--out>/<--target>) and Python (prints an empty import report)
 #if defined(_WIN32)
     const fs::path tool = home.dir / "fake build.cmd", py = home.dir / "fake python.cmd";
     std::ofstream(tool) << "@echo off\r\nmkdir \"%~9\\%~6\" 2>NUL\r\n>\"%~9\\%~6\\size-report.json\" echo {\"pack\": {\"packBytes\": 2048}, \"files\": []}\r\n";
@@ -934,28 +934,28 @@ TEST(editor_ops_run_quoted_command_lines) {
     bad.set("target", Json::string("windows & echo injected > \"" + marker.string() + "\""));
     CHECK(ws.call("build_estimate", bad).has("error") && !fs::exists(marker));
 
-    const char* oldPy = std::getenv("AIVERSE_PYTHON");
+    const char* oldPy = std::getenv("NEMI_PYTHON");
     const std::string keepPy = oldPy ? oldPy : "";
-    TempHome::putEnv("AIVERSE_PYTHON", py.string().c_str());
+    TempHome::putEnv("NEMI_PYTHON", py.string().c_str());
     Json p = Json::object();
-    p.set("source", Json::string(std::string(AIVERSE_SOURCE_DIR) + "/tests/data/unity_vfx/Assets/FX"));
+    p.set("source", Json::string(std::string(NEMI_SOURCE_DIR) + "/tests/data/unity_vfx/Assets/FX"));
     Json imp = ws.call("fx_import_unity", p);
-    TempHome::putEnv("AIVERSE_PYTHON", oldPy ? keepPy.c_str() : nullptr);
+    TempHome::putEnv("NEMI_PYTHON", oldPy ? keepPy.c_str() : nullptr);
     CHECK(!imp.has("error") && imp.has("effects") && imp.has("engineCheck"));
     if (imp.has("error")) std::printf("  fx_import_unity: %s\n", imp.getStr("error").c_str());
 }
 
 TEST(project_file_create_resolve_migrate) {
     namespace fs = std::filesystem;
-    using namespace aiverse::editor;
+    using namespace nemi::editor;
     TempHome home("projfile");
     std::string err;
-    // a new project from a template: its own <Title>.aiverse, the template's one is not copied
-    const std::string dir = createProject(AIVERSE_SOURCE_DIR, "skirmish", "Моя стратегия", (home.dir / "Projects").string(), "", &err);
+    // a new project from a template: its own <Title>.nemi, the template's one is not copied
+    const std::string dir = createProject(NEMI_SOURCE_DIR, "skirmish", "Моя стратегия", (home.dir / "Projects").string(), "", &err);
     CHECK(!dir.empty());
-    const fs::path file = fs::path(dir) / "Моя стратегия.aiverse";
-    CHECK(fs::exists(file) && projectFileName("Моя стратегия") == "Моя стратегия.aiverse");
-    CHECK(!fs::exists(fs::path(dir) / "Iron and Gold.aiverse") && !fs::exists(fs::path(dir) / "Моя стратегия.rtsproj"));
+    const fs::path file = fs::path(dir) / "Моя стратегия.nemi";
+    CHECK(fs::exists(file) && projectFileName("Моя стратегия") == "Моя стратегия.nemi");
+    CHECK(!fs::exists(fs::path(dir) / "Iron and Gold.nemi") && !fs::exists(fs::path(dir) / "Моя стратегия.rtsproj"));
     CHECK(findProjectFile(dir) == file.string());
     ProjectFile pf;
     CHECK(readProjectFile(file.string(), pf, &err));
@@ -972,16 +972,16 @@ TEST(project_file_create_resolve_migrate) {
     CHECK(resolveProjectDir(dir + "/", &err) == canon);
     CHECK(resolveProjectDir(dir + "/game.json", &err) == canon);
     CHECK(resolveProjectDir(dir + "/rules.json", &err).empty() && err.find("not a project") != std::string::npos);
-    CHECK(resolveProjectDir(dir + "/nope.aiverse", &err).empty() && err.find("not found") != std::string::npos);
+    CHECK(resolveProjectDir(dir + "/nope.nemi", &err).empty() && err.find("not found") != std::string::npos);
     CHECK(resolveProjectDir(dir + "/nope.rtsproj", &err).empty() && err.find("not found") != std::string::npos);
     CHECK(resolveProjectDir((home.dir / "Projects").string(), &err).empty() && err.find("game.json") != std::string::npos);
-    CHECK(isProjectFilePath("A/B/Game.AIVERSE") && isProjectFilePath("A/B/Game.RTSPROJ") && !isProjectFilePath("game.json"));
-    CHECK(isLegacyProjectFilePath("A/Game.rtsproj") && !isLegacyProjectFilePath("A/Game.aiverse") && !isProjectFilePath("A/.aiverse"));
+    CHECK(isProjectFilePath("A/B/Game.Nemi") && isProjectFilePath("A/B/Game.RTSPROJ") && !isProjectFilePath("game.json"));
+    CHECK(isLegacyProjectFilePath("A/Game.rtsproj") && !isLegacyProjectFilePath("A/Game.nemi") && !isProjectFilePath("A/.nemi"));
 
     // a file from a newer editor is refused with a readable reason; unknown keys survive a rewrite
-    std::ofstream(fs::path(dir) / "future.aiverse") << R"({"format": 9, "name": "x"})";
-    CHECK(!readProjectFile((fs::path(dir) / "future.aiverse").string(), pf, &err) && err.find("newer") != std::string::npos);
-    fs::remove(fs::path(dir) / "future.aiverse");
+    std::ofstream(fs::path(dir) / "future.nemi") << R"({"format": 9, "name": "x"})";
+    CHECK(!readProjectFile((fs::path(dir) / "future.nemi").string(), pf, &err) && err.find("newer") != std::string::npos);
+    fs::remove(fs::path(dir) / "future.nemi");
     {
         std::ofstream(file) << "// project\n{\"format\": 1, \"name\": \"Old\", \"custom\": {\"k\": 3}}\n";
         ProjectFile n; n.name = "Моя стратегия";
@@ -990,69 +990,69 @@ TEST(project_file_create_resolve_migrate) {
         CHECK(j["custom"].getInt("k") == 3 && j.getStr("name") == "Моя стратегия" && j.getStr("manifest") == "game.json");
     }
 
-    // migration: a project made before project files existed gets a .aiverse when opened
+    // migration: a project made before project files existed gets a .nemi when opened
     const fs::path old = home.dir / "Projects" / "legacy";
     fs::create_directories(old / "maps");
-    fs::copy_file(fs::path(AIVERSE_TEMPLATES_DIR) / "skirmish/rules.json", old / "rules.json");
+    fs::copy_file(fs::path(NEMI_TEMPLATES_DIR) / "skirmish/rules.json", old / "rules.json");
     std::ofstream(old / "game.json") << R"({"name": "Old Game", "rules": "rules.json", "maps": []})";
     {
         Workspace ws;
-        ws.engineDir = AIVERSE_SOURCE_DIR;
+        ws.engineDir = NEMI_SOURCE_DIR;
         CHECK(ws.openGame(old.string(), &err));
-        CHECK(ws.project.file == (fs::weakly_canonical(old) / "Old Game.aiverse").string());
-        CHECK(fs::exists(old / "Old Game.aiverse") && !fs::exists(old / "Old Game.rtsproj"));
-        {   // not migrated yet: legacy format until project_migrate / aiversebuild --migrate (build/project-migrate-5)
+        CHECK(ws.project.file == (fs::weakly_canonical(old) / "Old Game.nemi").string());
+        CHECK(fs::exists(old / "Old Game.nemi") && !fs::exists(old / "Old Game.rtsproj"));
+        {   // not migrated yet: legacy format until project_migrate / nemibuild --migrate (build/project-migrate-5)
             ProjectFile opf;
-            CHECK(readProjectFile((old / "Old Game.aiverse").string(), opf, &err) && opf.format == kLegacyProjectFormat);
+            CHECK(readProjectFile((old / "Old Game.nemi").string(), opf, &err) && opf.format == kLegacyProjectFormat);
         }
         bool created = true;
         CHECK(fs::weakly_canonical(ensureProjectFile(old.string(), &created)) == fs::weakly_canonical(ws.project.file) && !created);   // macOS: /var -> /private/var
-        // and the .aiverse path opens the project (double-click / argv / MCP open_game)
+        // and the .nemi path opens the project (double-click / argv / MCP open_game)
         CHECK(ws.openGame(file.string(), &err));
         CHECK(ws.project.dir == fs::weakly_canonical(dir).string() && ws.project.file == fs::weakly_canonical(file).string());
-        Json r = ws.call("open_game", Json::parse("{\"game\": \"" + (old / "Old Game.aiverse").generic_string() + "\"}"));
-        CHECK(!r.has("error") && r.getStr("file").find("Old Game.aiverse") != std::string::npos);
+        Json r = ws.call("open_game", Json::parse("{\"game\": \"" + (old / "Old Game.nemi").generic_string() + "\"}"));
+        CHECK(!r.has("error") && r.getStr("file").find("Old Game.nemi") != std::string::npos);
         // template ids still work and the installed templates are not rewritten (no project file there)
-        CHECK(ws.openGame("mushrooms", &err) && ws.project.file.empty() && !fs::exists(fs::path(AIVERSE_TEMPLATES_DIR) / "mushrooms" / "Mushroom Clash.aiverse"));
-        CHECK(!ws.openGame((old / "missing.aiverse").string(), &err) && !err.empty());
+        CHECK(ws.openGame("mushrooms", &err) && ws.project.file.empty() && !fs::exists(fs::path(NEMI_TEMPLATES_DIR) / "mushrooms" / "Mushroom Clash.nemi"));
+        CHECK(!ws.openGame((old / "missing.nemi").string(), &err) && !err.empty());
     }
-    // a project saved before the AIVERSE rename: its <Title>.rtsproj still opens it and stays the
-    // project file (no second .aiverse appears); a .aiverse next to it wins
+    // a project saved before the Nemi rename: its <Title>.rtsproj still opens it and stays the
+    // project file (no second .nemi appears); a .nemi next to it wins
     const fs::path legacy = home.dir / "Projects" / "rts-era";
     fs::create_directories(legacy / "maps");
-    fs::copy_file(fs::path(AIVERSE_TEMPLATES_DIR) / "skirmish/rules.json", legacy / "rules.json");
+    fs::copy_file(fs::path(NEMI_TEMPLATES_DIR) / "skirmish/rules.json", legacy / "rules.json");
     std::ofstream(legacy / "game.json") << R"({"name": "Era Game", "rules": "rules.json", "maps": []})";
     std::ofstream(legacy / "Era Game.rtsproj") << R"({"format": 1, "name": "Era Game", "manifest": "game.json", "custom": 7})";
     {
         Workspace ws;
-        ws.engineDir = AIVERSE_SOURCE_DIR;
+        ws.engineDir = NEMI_SOURCE_DIR;
         CHECK(resolveProjectDir((legacy / "Era Game.rtsproj").string(), &err) == legacy.lexically_normal().string());
         CHECK(ws.openGame((legacy / "Era Game.rtsproj").string(), &err));
         CHECK(fs::path(ws.project.file).filename() == "Era Game.rtsproj");
         CHECK(ws.openGame(legacy.string(), &err) && fs::path(ws.project.file).filename() == "Era Game.rtsproj");
         bool created = true;
         CHECK(fs::path(ensureProjectFile(legacy.string(), &created)).filename() == "Era Game.rtsproj" && !created);
-        CHECK(!fs::exists(legacy / "Era Game.aiverse"));
+        CHECK(!fs::exists(legacy / "Era Game.nemi"));
         Json r = ws.call("open_game", Json::parse("{\"game\": \"" + (legacy / "Era Game.rtsproj").generic_string() + "\"}"));
         CHECK(!r.has("error") && r.getStr("file").find("Era Game.rtsproj") != std::string::npos);
         ProjectFile n; n.name = "Era Game";
         CHECK(writeProjectFile((legacy / "Era Game.rtsproj").string(), n, &err));   // rewritten in place, unknown keys kept
         CHECK(Json::parseFile((legacy / "Era Game.rtsproj").string()).getInt("custom") == 7);
     }
-    std::ofstream(legacy / "A Era Game.aiverse") << R"({"format": 1, "name": "Era Game"})";   // sorts before the .rtsproj
-    std::ofstream(legacy / "Z.aiverse") << R"({"format": 1, "name": "Era Game"})";
-    CHECK(fs::path(findProjectFile(legacy.string())).filename() == "A Era Game.aiverse");
-    fs::remove(legacy / "A Era Game.aiverse");
-    CHECK(fs::path(findProjectFile(legacy.string())).filename() == "Z.aiverse");   // any .aiverse before a .rtsproj
+    std::ofstream(legacy / "A Era Game.nemi") << R"({"format": 1, "name": "Era Game"})";   // sorts before the .rtsproj
+    std::ofstream(legacy / "Z.nemi") << R"({"format": 1, "name": "Era Game"})";
+    CHECK(fs::path(findProjectFile(legacy.string())).filename() == "A Era Game.nemi");
+    fs::remove(legacy / "A Era Game.nemi");
+    CHECK(fs::path(findProjectFile(legacy.string())).filename() == "Z.nemi");   // any .nemi before a .rtsproj
 }
 
 TEST(templates_have_project_files) {
     // Template packages carry no project file (a project made from one writes its own, named after
     // game.json); opening an installed template creates it once, named after game.json.
     namespace fs = std::filesystem;
-    using namespace aiverse::editor;
+    using namespace nemi::editor;
     int n = 0;
-    for (auto& e : fs::directory_iterator(fs::path(AIVERSE_TEMPLATES_DIR))) {
+    for (auto& e : fs::directory_iterator(fs::path(NEMI_TEMPLATES_DIR))) {
         if (!fs::exists(e.path() / "game.json")) continue;
         ++n;
         for (auto& f : fs::directory_iterator(e.path())) CHECK(!isLegacyProjectFilePath(f.path().string()));
@@ -1060,21 +1060,21 @@ TEST(templates_have_project_files) {
         CHECK(!name.empty() && !projectFileName(name).empty());
     }
     CHECK(n >= 10);
-    // aiversebuild's pack rules: a project file at the root (current or legacy) is not content
-    aiverse::pack::IgnoreRules rules;
-    rules.add("*.aiverse");
+    // nemibuild's pack rules: a project file at the root (current or legacy) is not content
+    nemi::pack::IgnoreRules rules;
+    rules.add("*.nemi");
     rules.add("*.rtsproj");
-    CHECK(rules.ignored("Iron and Gold.aiverse", false) && rules.ignored("Iron and Gold.rtsproj", false) && !rules.ignored("rules.json", false));
+    CHECK(rules.ignored("Iron and Gold.nemi", false) && rules.ignored("Iron and Gold.rtsproj", false) && !rules.ignored("rules.json", false));
 }
 
 TEST(project_document_icons) {
     namespace fs = std::filesystem;
-    using namespace aiverse::branding;
+    using namespace nemi::branding;
     TempHome home("projicon");
     std::string err;
-    auto files = writeEditorIcons((home.dir / "icons").string(), std::string(AIVERSE_SOURCE_DIR) + "/apps/editor/branding/icon_1024.png", &err);
+    auto files = writeEditorIcons((home.dir / "icons").string(), std::string(NEMI_SOURCE_DIR) + "/apps/editor/branding/icon_1024.png", &err);
     CHECK(files.size() == 5);
-    aiverse::branding::Image doc;
+    nemi::branding::Image doc;
     CHECK(loadImageFile((home.dir / "icons" / "rtsproj.png").string(), doc, &err) && doc.width == 256 && doc.height == 256);
     CHECK(doc.px(2, 2)[3] == 0 && doc.px(253, 2)[3] == 0);           // the engine tile: transparent corners
     CHECK(doc.px(128, 128)[3] == 255 && doc.px(128, 70)[3] == 255);  // opaque tile
@@ -1090,71 +1090,71 @@ TEST(project_document_icons) {
 #if defined(__linux__)
 TEST(file_assoc_linux_registration_temp_home) {
     namespace fs = std::filesystem;
-    using namespace aiverse::editor;
+    using namespace nemi::editor;
     TempHome home("assoc");
-    unsetenv("AIVERSE_FILE_ASSOC");
+    unsetenv("NEMI_FILE_ASSOC");
     // Exec= quoting (Desktop Entry spec)
-    CHECK(desktopExec("/usr/bin/aiverse_editor") == "/usr/bin/aiverse_editor %f");
-    CHECK(desktopExec("/opt/AIVERSE Engine/aiverse_editor") == "\"/opt/AIVERSE Engine/aiverse_editor\" %f");
+    CHECK(desktopExec("/usr/bin/nemi_editor") == "/usr/bin/nemi_editor %f");
+    CHECK(desktopExec("/opt/Nemi Engine/nemi_editor") == "\"/opt/Nemi Engine/nemi_editor\" %f");
     CHECK(desktopExec("/o/a$b\\c 100%") == "\"/o/a\\\\$b\\\\\\\\c 100%%\" %f");
     CHECK(xdgDataHome() == (home.dir / ".local" / "share").string() && xdgConfigHome() == (home.dir / ".config").string());
 
-    const std::string exe = "/opt/AIVERSE Engine/aiverse_editor";
+    const std::string exe = "/opt/Nemi Engine/nemi_editor";
     AssocStatus st = fileAssociationStatus(exe);
     CHECK(st.supported && !st.registered && !st.otherDefault);
     std::string msg;
     CHECK(registerFileAssociation(exe, &msg));
     const fs::path data = home.dir / ".local" / "share";
-    const std::string desk = slurp(data / "applications" / "aiverse-editor.desktop");
-    CHECK(desk.find("Exec=\"/opt/AIVERSE Engine/aiverse_editor\" %f\n") != std::string::npos);
-    CHECK(desk.find("MimeType=application/x-aiverse-project;\n") != std::string::npos && desk.find("Icon=aiverse-editor\n") != std::string::npos);
-    const std::string xml = slurp(data / "mime" / "packages" / "aiverse-project.xml");
-    CHECK(xml.find("type=\"application/x-aiverse-project\"") != std::string::npos && xml.find("<glob pattern=\"*.aiverse\"") != std::string::npos &&
+    const std::string desk = slurp(data / "applications" / "nemi-editor.desktop");
+    CHECK(desk.find("Exec=\"/opt/Nemi Engine/nemi_editor\" %f\n") != std::string::npos);
+    CHECK(desk.find("MimeType=application/x-nemi-project;\n") != std::string::npos && desk.find("Icon=nemi-editor\n") != std::string::npos);
+    const std::string xml = slurp(data / "mime" / "packages" / "nemi-project.xml");
+    CHECK(xml.find("type=\"application/x-nemi-project\"") != std::string::npos && xml.find("<glob pattern=\"*.nemi\"") != std::string::npos &&
           xml.find("<glob pattern=\"*.rtsproj\"") != std::string::npos);
-    CHECK(fs::exists(data / "icons/hicolor/48x48/mimetypes/application-x-aiverse-project.png"));
-    CHECK(fs::exists(data / "icons/hicolor/256x256/apps/aiverse-editor.png"));
-    CHECK(slurp(home.dir / ".config" / "mimeapps.list").find("application/x-aiverse-project=aiverse-editor.desktop") != std::string::npos);
+    CHECK(fs::exists(data / "icons/hicolor/48x48/mimetypes/application-x-nemi-project.png"));
+    CHECK(fs::exists(data / "icons/hicolor/256x256/apps/nemi-editor.png"));
+    CHECK(slurp(home.dir / ".config" / "mimeapps.list").find("application/x-nemi-project=nemi-editor.desktop") != std::string::npos);
     st = fileAssociationStatus(exe);
     CHECK(st.registered);
     const bool mimeDb = std::system("command -v update-mime-database >/dev/null 2>&1") == 0;
-    if (mimeDb) CHECK(slurp(data / "mime" / "globs2").find("application/x-aiverse-project:*.aiverse") != std::string::npos &&
-                      slurp(data / "mime" / "globs2").find("application/x-aiverse-project:*.rtsproj") != std::string::npos);
-    {   // an install from before .aiverse (its mime package only knew *.rtsproj) is re-registered
-        const fs::path xmlFile = data / "mime" / "packages" / "aiverse-project.xml";
+    if (mimeDb) CHECK(slurp(data / "mime" / "globs2").find("application/x-nemi-project:*.nemi") != std::string::npos &&
+                      slurp(data / "mime" / "globs2").find("application/x-nemi-project:*.rtsproj") != std::string::npos);
+    {   // an install from before .nemi (its mime package only knew *.rtsproj) is re-registered
+        const fs::path xmlFile = data / "mime" / "packages" / "nemi-project.xml";
         std::string oldXml = xml;
-        oldXml.erase(oldXml.find("    <glob pattern=\"*.aiverse\""), std::string("    <glob pattern=\"*.aiverse\" weight=\"80\"/>\n").size());
+        oldXml.erase(oldXml.find("    <glob pattern=\"*.nemi\""), std::string("    <glob pattern=\"*.nemi\" weight=\"80\"/>\n").size());
         std::ofstream(xmlFile, std::ios::binary) << oldXml;
         CHECK(!fileAssociationStatus(exe).registered);
         CHECK(registerFileAssociation(exe, &msg) && fileAssociationStatus(exe).registered);
-        CHECK(slurp(xmlFile).find("<glob pattern=\"*.aiverse\"") != std::string::npos);
+        CHECK(slurp(xmlFile).find("<glob pattern=\"*.nemi\"") != std::string::npos);
     }
     if (std::system("command -v xdg-mime >/dev/null 2>&1") == 0) {
-        const std::string q = "xdg-mime query default application/x-aiverse-project > '" + (home.dir / "q.txt").string() + "' 2>/dev/null";
-        CHECK(std::system(q.c_str()) == 0 && slurp(home.dir / "q.txt").find("aiverse-editor.desktop") != std::string::npos);
+        const std::string q = "xdg-mime query default application/x-nemi-project > '" + (home.dir / "q.txt").string() + "' 2>/dev/null";
+        CHECK(std::system(q.c_str()) == 0 && slurp(home.dir / "q.txt").find("nemi-editor.desktop") != std::string::npos);
     }
     std::printf("  registered under a temp HOME (update-mime-database: %s): %s\n", mimeDb ? "yes" : "no", msg.c_str());
 
     // another editor build: not ours any more -> startup re-registers it
-    CHECK(!fileAssociationStatus("/other/aiverse_editor").registered);
-    CHECK(!ensureFileAssociation("/other/aiverse_editor").empty());
-    CHECK(fileAssociationStatus("/other/aiverse_editor").registered && !fileAssociationStatus(exe).registered);
-    CHECK(ensureFileAssociation("/other/aiverse_editor").empty());   // nothing to do
+    CHECK(!fileAssociationStatus("/other/nemi_editor").registered);
+    CHECK(!ensureFileAssociation("/other/nemi_editor").empty());
+    CHECK(fileAssociationStatus("/other/nemi_editor").registered && !fileAssociationStatus(exe).registered);
+    CHECK(ensureFileAssociation("/other/nemi_editor").empty());   // nothing to do
     // the user picked another program: reported, never overridden at startup
     {
         std::string list = slurp(home.dir / ".config" / "mimeapps.list");
-        const std::string a = "application/x-aiverse-project=aiverse-editor.desktop";
-        list.replace(list.find(a), a.size(), "application/x-aiverse-project=org.gnome.TextEditor.desktop");
+        const std::string a = "application/x-nemi-project=nemi-editor.desktop";
+        list.replace(list.find(a), a.size(), "application/x-nemi-project=org.gnome.TextEditor.desktop");
         std::ofstream(home.dir / ".config" / "mimeapps.list") << list;
     }
-    st = fileAssociationStatus("/other/aiverse_editor");
+    st = fileAssociationStatus("/other/nemi_editor");
     CHECK(!st.registered && st.otherDefault && st.detail.find("org.gnome.TextEditor") != std::string::npos);
-    CHECK(ensureFileAssociation("/other/aiverse_editor").empty());
+    CHECK(ensureFileAssociation("/other/nemi_editor").empty());
     // the menu item does it on request
-    CHECK(registerFileAssociation("/other/aiverse_editor", &msg) && fileAssociationStatus("/other/aiverse_editor").registered);
+    CHECK(registerFileAssociation("/other/nemi_editor", &msg) && fileAssociationStatus("/other/nemi_editor").registered);
     // automated runs never touch the user's desktop
-    setenv("AIVERSE_FILE_ASSOC", "off", 1);
-    CHECK(ensureFileAssociation("/third/aiverse_editor").empty() && !fileAssociationStatus("/third/aiverse_editor").registered);
-    unsetenv("AIVERSE_FILE_ASSOC");
+    setenv("NEMI_FILE_ASSOC", "off", 1);
+    CHECK(ensureFileAssociation("/third/nemi_editor").empty() && !fileAssociationStatus("/third/nemi_editor").registered);
+    unsetenv("NEMI_FILE_ASSOC");
 }
 #endif
 #endif
@@ -1165,11 +1165,11 @@ TEST(file_assoc_linux_registration_temp_home) {
 // ------------------------------------------------------------------ planet detail grids (agent-terrain)
 
 TEST(planet_detail_grid_seams_and_height) {
-    using namespace aiverse::render;
-    aiverse::game::PlanetBody b;
-    b.id = "m"; b.kind = aiverse::game::PlanetBody::Kind::Moon; b.radius = 12; b.faceSize = 8;
+    using namespace nemi::render;
+    nemi::game::PlanetBody b;
+    b.id = "m"; b.kind = nemi::game::PlanetBody::Kind::Moon; b.radius = 12; b.faceSize = 8;
     const int N = 8, S = (N + 1) * (N + 1);
-    aiverse::spatial::CubeSphere cs(N);
+    nemi::spatial::CubeSphere cs(N);
     b.corners.assign(size_t(6 * S), 0);
     for (int f = 0; f < 6; ++f)   // smooth relief as a function of the direction: seam duplicates equal
         for (int j = 0; j <= N; ++j)
@@ -1177,19 +1177,19 @@ TEST(planet_detail_grid_seams_and_height) {
                 const auto d = cs.cornerDir(f, i, j);
                 b.corners[size_t(cs.cornerId(f, i, j))] = int16_t(std::lround(16.0 * 2.0 * std::sin(3.0 * d.x.toDouble()) * std::cos(2.0 * d.z.toDouble())));
             }
-    b.flags.assign(size_t(6 * N * N), aiverse::game::kCellGround);
-    aiverse::game::PlanetSurface s;
+    b.flags.assign(size_t(6 * N * N), nemi::game::kCellGround);
+    nemi::game::PlanetSurface s;
     s.init(b);
     CHECK(s.detailScale() == 0 && s.gridSize() == N);
     const float3 probe = normalize(float3{0.3f, 0.8f, -0.4f});
     CHECK(s.heightAt(probe) == s.coarseHeightAt(probe));   // no detail: the corner surface, unchanged
-    aiverse::game::PlanetDetailParams p;
+    nemi::game::PlanetDetailParams p;
     p.k = 4; p.roughness = 0.08f; p.craters = 0.6f; p.seed = 7;
     s.initDetail(b, p);
     const int M = N * 4;
     CHECK(s.detailScale() == 4 && s.gridSize() == M);
     // seam samples: one direction (bit-identical) and one height on every face that has them
-    aiverse::spatial::CubeSphere ds(M);
+    nemi::spatial::CubeSphere ds(M);
     bool same = true;
     for (int f = 0; f < 6; ++f)
         for (int j = 0; j <= M; ++j)
@@ -1221,35 +1221,35 @@ TEST(planet_detail_grid_seams_and_height) {
     std::vector<int16_t> ex(size_t(6) * size_t(M + 1) * size_t(M + 1));
     for (int f = 0; f < 6; ++f)
         for (int j = 0; j <= M; ++j)
-            for (int i = 0; i <= M; ++i) ex[size_t(s.gridIndex(f, i, j))] = int16_t(std::lround(s.gridHeight(f, i, j) * aiverse::game::kPlanetDetailUnit));
+            for (int i = 0; i <= M; ++i) ex[size_t(s.gridIndex(f, i, j))] = int16_t(std::lround(s.gridHeight(f, i, j) * nemi::game::kPlanetDetailUnit));
     std::vector<int16_t> back;
-    CHECK(aiverse::game::decodePlanetDetail(aiverse::game::encodePlanetDetail(ex), N, 4, back, nullptr) && back == ex);
-    CHECK(!aiverse::game::decodePlanetDetail("xx", N, 4, back, nullptr));
+    CHECK(nemi::game::decodePlanetDetail(nemi::game::encodePlanetDetail(ex), N, 4, back, nullptr) && back == ex);
+    CHECK(!nemi::game::decodePlanetDetail("xx", N, 4, back, nullptr));
     b.detail = ex; b.detailK = 4;
-    aiverse::game::PlanetSurface e2;
+    nemi::game::PlanetSurface e2;
     e2.init(b);
-    aiverse::game::PlanetDetailParams p2; p2.k = 2;
+    nemi::game::PlanetDetailParams p2; p2.k = 2;
     e2.initDetail(b, p2);
     CHECK(e2.gridSize() == 2 * N && std::fabs(e2.gridHeight(3, 6, 10) - s.gridHeight(3, 12, 20)) < 0.01f);
     // map keys
     Json map = Json::parse(R"({"world": {"bodies": [{"id": "p", "kind": "planet", "radius": 20, "faceSize": 4,
         "terrain": {"style": "smooth", "detailLook": {"scale": 2, "roughness": 0.1, "craters": 0.3}, "detail": {"scale": 2, "file": "maps/x.r16"}}}]}})");
-    aiverse::game::PlanetWorld w = aiverse::game::loadPlanetWorld(map);
+    nemi::game::PlanetWorld w = nemi::game::loadPlanetWorld(map);
     CHECK(w.bodies[0].style == 1 && w.bodies[0].detailScale == 2 && std::fabs(w.bodies[0].craters - 0.3f) < 1e-6f && w.bodies[0].detailK == 2 && w.bodies[0].detail.empty());
     std::vector<std::string> warn;
-    aiverse::game::loadPlanetDetailFiles(w, map, [](const std::string& f, std::string& out) { out.assign(size_t(6 * 9 * 9 * 2), '\0'); return f == "maps/x.r16"; }, &warn);
+    nemi::game::loadPlanetDetailFiles(w, map, [](const std::string& f, std::string& out) { out.assign(size_t(6 * 9 * 9 * 2), '\0'); return f == "maps/x.r16"; }, &warn);
     CHECK(w.bodies[0].detail.size() == size_t(6 * 9 * 9) && warn.empty());
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/Workspace.h"
 TEST(editor_player_set_ai_slot) {   // MCP player_set {ai}: validated like the loader, kept in the map, {} clears
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / ("aiverse_ai_slot_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path root = fs::temp_directory_path() / ("nemi_ai_slot_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(root);
     fs::copy(kSkirmish, root / "skirmish", fs::copy_options::recursive);
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame((root / "skirmish").string(), &err));
     CHECK(!ws.call("map_open", Json::parse(R"({"file": "maps/valley.json"})")).has("error"));
@@ -1264,15 +1264,15 @@ TEST(editor_player_set_ai_slot) {   // MCP player_set {ai}: validated like the l
 }
 #endif
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/PlanetOps.h"
 TEST(planet_detail_editor_sculpt_seams_save) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / ("aiverse_pdetail_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path root = fs::temp_directory_path() / ("nemi_pdetail_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(root);
     fs::copy(kPlanets, root / "planets", fs::copy_options::recursive);
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame((root / "planets").string(), &err));
     auto ok = [](const Json& r) { if (r.has("error")) std::printf("  (op error) %s\n", r.getStr("error").c_str()); return !r.has("error"); };
@@ -1284,7 +1284,7 @@ TEST(planet_detail_editor_sculpt_seams_save) {
     Json r = ws.call("terrain_sculpt", Json::parse(R"({"body": "luna", "op": "raise", "face": 0, "x": 0.0, "y": 6, "radius": 1.5, "strength": 1})"));
     CHECK(ok(r) && r["samples"].integer() > 50);
     const int N = b->faceSize, M = N * 4;
-    aiverse::spatial::CubeSphere cs(M);
+    nemi::spatial::CubeSphere cs(M);
     int bad = 0, faces = 0;
     bool touched[6] = {};
     const std::vector<int16_t> fresh = b->detail;
@@ -1319,7 +1319,7 @@ TEST(planet_detail_editor_sculpt_seams_save) {
 }
 #endif
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 // A map whose players have no objects: an error for plain rules, only a warning when simulation scripts build the match.
 TEST(mapdoc_validate_scripted_players_without_start) {
     editor::MapDoc doc;
@@ -1357,10 +1357,10 @@ TEST(mapdoc_validate_single_player_maps) {
     };
     const std::string solo = R"({"name": "t", "size": [16, 16], "players": [{"team": 1, "start": [4, 4]}], "entities": []})";
     std::string text;
-    editor::setEditorLanguage(std::string(AIVERSE_SOURCE_DIR) + "/engine/assets/lang", "en");
+    editor::setEditorLanguage(std::string(NEMI_SOURCE_DIR) + "/engine/assets/lang", "en");
     CHECK(needPlayers(solo, rulesJson, &text));
     CHECK(text.find("At least 2 players") == 0);
-    editor::setEditorLanguage(std::string(AIVERSE_SOURCE_DIR) + "/engine/assets/lang", "ru");
+    editor::setEditorLanguage(std::string(NEMI_SOURCE_DIR) + "/engine/assets/lang", "ru");
     CHECK(needPlayers(solo, rulesJson, &text) && text.find("Нужно минимум 2") == 0);
     // creeps (owner 255, also -1) play against the hero
     CHECK(!needPlayers(R"({"name": "t", "size": [16, 16], "players": [{"team": 1, "start": [4, 4]}], "entities": [{"type": ")" + unit +
@@ -1380,7 +1380,7 @@ TEST(mapdoc_validate_single_player_maps) {
     // two players stay fine, an empty player list does not
     CHECK(!needPlayers(R"({"name": "t", "size": [16, 16], "players": [{"team": 1}, {"team": 2}], "entities": []})", rulesJson));
     CHECK(needPlayers(R"({"name": "t", "size": [16, 16], "players": [], "entities": []})", rj));
-    editor::setEditorLanguage(std::string(AIVERSE_SOURCE_DIR) + "/engine/assets/lang");
+    editor::setEditorLanguage(std::string(NEMI_SOURCE_DIR) + "/engine/assets/lang");
     // scenery that never moves (move speed 0) may stand on blocked cells, as the loader places it; a mover may not
     Json pr = rulesJson;
     pr.member("types").set("rock_prop", Json::parse(R"({"health": {"max": 1}, "invulnerable": true, "move": {"speed": 0, "radius": 0.1}})"));
@@ -1438,8 +1438,8 @@ TEST(window_presence_no_focus_and_background) {
     CHECK(platform::windowPresenceArgument("--background") == WindowPresence::Background);
     CHECK(platform::windowPresenceArgument("--project") == WindowPresence::Foreground);
     CHECK(platform::windowPresenceArgument(nullptr) == WindowPresence::Foreground);
-    CHECK(std::string(platform::windowPresenceEnvName(WindowPresence::NoFocus)) == "AIVERSE_NO_FOCUS");
-    CHECK(std::string(platform::windowPresenceEnvName(WindowPresence::Background)) == "AIVERSE_BACKGROUND");
+    CHECK(std::string(platform::windowPresenceEnvName(WindowPresence::NoFocus)) == "NEMI_NO_FOCUS");
+    CHECK(std::string(platform::windowPresenceEnvName(WindowPresence::Background)) == "NEMI_BACKGROUND");
     CHECK(platform::windowPresenceEnvName(WindowPresence::Foreground) == nullptr);
     // agent / CI shells default to no focus; an explicit "0" still asks for the foreground window
     CHECK(platform::windowPresenceFrom(nullptr, nullptr, true) == WindowPresence::NoFocus);
@@ -1470,14 +1470,14 @@ TEST(script_command_card_false_hides_the_button) {
     CHECK(cs[1].id == "b" && !cs[1].card);
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/GameWizard.h"
 #include "tools/branding/BrandImage.h"
 TEST(game_wizard_plan_picks_a_template_by_the_idea) {
-    using namespace aiverse::editor;
+    using namespace nemi::editor;
     WizardSpec s;
     s.title = "T";
-    auto pick = [&](const std::string& idea) { s.idea = idea; return planGame(AIVERSE_SOURCE_DIR, s).getStr("template"); };
+    auto pick = [&](const std::string& idea) { s.idea = idea; return planGame(NEMI_SOURCE_DIR, s).getStr("template"); };
     const std::string shroom = pick("Грибы захватывают деревни, отправка процента войск");
     CHECK(shroom == "mushrooms" || shroom == "shroomwars" || shroom == "sporelanes" || shroom == "spellbunkers");
     CHECK(pick("StarCraft: три расы в космосе") == "starfall");
@@ -1485,41 +1485,41 @@ TEST(game_wizard_plan_picks_a_template_by_the_idea) {
     CHECK(pick("") == pick(""));                                   // the same answers make the same game
     // an idea with no template word still gets a safe template, but is not reported as missing
     s.idea = "zzqx vvbk";
-    Json unmatched = planGame(AIVERSE_SOURCE_DIR, s);
+    Json unmatched = planGame(NEMI_SOURCE_DIR, s);
     const std::string safe = unmatched.getStr("template");
     CHECK(safe == "skirmish" || safe == "mushrooms" || safe == "ironfront" || safe == "starfall");
     CHECK(unmatched.getStr("reason") == "в идее нет слов ни одного шаблона: мастер выбрал сам");
     CHECK(unmatched.getStr("fit") == "none" && unmatched.getStr("warning").find("каркас") != std::string::npos);   // #443
     s.idea = "Zombie hordes attack the colony, survive the waves";
-    CHECK(planGame(AIVERSE_SOURCE_DIR, s).getStr("warning").empty());
+    CHECK(planGame(NEMI_SOURCE_DIR, s).getStr("warning").empty());
     s.idea = "  ";
-    CHECK(planGame(AIVERSE_SOURCE_DIR, s).getStr("reason") == "идея не задана: мастер выбрал сам");
+    CHECK(planGame(NEMI_SOURCE_DIR, s).getStr("reason") == "идея не задана: мастер выбрал сам");
     s.idea.clear();
     s.orientation = "portrait";
-    const std::string portrait = planGame(AIVERSE_SOURCE_DIR, s).getStr("template");
+    const std::string portrait = planGame(NEMI_SOURCE_DIR, s).getStr("template");
     CHECK(portrait == "borderrush" || portrait == "laneclash");
     s.genre = "laneclash";
-    Json p = planGame(AIVERSE_SOURCE_DIR, s);
+    Json p = planGame(NEMI_SOURCE_DIR, s);
     CHECK(p.getStr("template") == "laneclash" && p.getStr("tutorialArchetype") == "autobuild");
     CHECK(p.getStr("fit") == "chosen" && p.getStr("warning").empty());
     s.genre = "mushrooms";
-    CHECK(planGame(AIVERSE_SOURCE_DIR, s).getStr("tutorialArchetype") == "garrison");
+    CHECK(planGame(NEMI_SOURCE_DIR, s).getStr("tutorialArchetype") == "garrison");
     s.genre = "nope";
     bool threw = false;
-    try { planGame(AIVERSE_SOURCE_DIR, s); } catch (const std::exception&) { threw = true; }
+    try { planGame(NEMI_SOURCE_DIR, s); } catch (const std::exception&) { threw = true; }
     CHECK(threw);
     // the spec survives JSON (the .rtsproj keeps it)
     s.genre = "skirmish"; s.levels = 5; s.features = {"economy", "base"}; s.ads = true;
     WizardSpec back = WizardSpec::fromJson(s.toJson());
     CHECK(back.genre == "skirmish" && back.levels == 5 && back.features.size() == 2 && back.ads && back.orientation == "portrait");
     CHECK(WizardSpec::fromJson(Json::parse(R"({"levels": 999})")).levels == 40);
-    Json cat = wizardCatalog(AIVERSE_SOURCE_DIR);
+    Json cat = wizardCatalog(NEMI_SOURCE_DIR);
     CHECK(cat["templates"].size() >= 10 && cat["features"].size() > 5 && cat["defaults"].getStr("tutorial") == "both");
 }
 
 TEST(game_wizard_makes_a_playable_project) {
     namespace fs = std::filesystem;
-    using namespace aiverse::editor;
+    using namespace nemi::editor;
     TempHome home("wizard");
     // the user's content: key art, an icon, a GDD
     const fs::path art = home.dir / "art";
@@ -1530,7 +1530,7 @@ TEST(game_wizard_makes_a_playable_project) {
     CHECK(branding::writePng((art / "logo_icon.png").string(), branding::makeImage(300, 300, {0.9f, 0.7f, 0.1f, 1})));
     { std::ofstream f(art / "gdd.md"); f << "Рыцари строят замок и добывают золото.\n"; }
     Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     WizardSpec s;
     s.title = "Wizard Test";
     s.location = (home.dir / "Projects").string();
@@ -1716,7 +1716,7 @@ view.entity_fx(a, {pitch = 0, roll = 0, time = 1}); assert(view.entity_fx(a).pit
         dev.draws.clear();
         r3d.beginScene(cam, 640, 480);
         view.draw(r3d, scene, t, nullptr, mod(sim).state(sim).grid);
-        r3d.render(aiverse::gfx::PassDesc{});
+        r3d.render(nemi::gfx::PassDesc{});
         std::vector<RecordingDevice::Draw> out = dev.draws;
         return out;
     };
@@ -1752,12 +1752,12 @@ view.entity_fx(a, {pitch = 0, roll = 0, time = 1}); assert(view.entity_fx(a).pit
 }
 
 // ---------------- Editor world tree performance (world-perf): background preview, cheap reads, Lua peek ----------------
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 TEST(world_tree_background_preview_and_reused_reads) {
     namespace fs = std::filesystem;
     const fs::path root = worldTreeCopy("skirmish");
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame((root / "skirmish").string(), &err));
     const editor::WorldConfig cfg = editor::parseWorldConfig(ws.project.manifest);
@@ -1779,7 +1779,7 @@ TEST(world_tree_background_preview_and_reused_reads) {
         p.rulesJson = rules;
         simRules = p.simRules(simMap);
     }, ws.map.data, cfg);
-    CHECK(bg.busy() || AIVERSE_PREVIEW_THREAD == 0);
+    CHECK(bg.busy() || NEMI_PREVIEW_THREAD == 0);
     bool adopted = false;
     for (int i = 0; i < 20000 && !adopted; ++i) { adopted = bg.poll(); if (!adopted) std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
     CHECK(adopted && !bg.busy() && bg.sim() && bg.error().empty());
@@ -1855,10 +1855,10 @@ TEST(world_tree_lua_peek_is_observation_only) {
 #endif
 #include "bake/tests_baked_render.inc"   // baked lighting in the renderer (agent-lightbake)
 
-// ---- agent-unity-materials: ASTC 6x6 runtime format and the packaging KTX2 writer (tools/aiversebuild/TextureCompress)
-#include "tools/aiversebuild/TextureCompress.h"
+// ---- agent-unity-materials: ASTC 6x6 runtime format and the packaging KTX2 writer (tools/nemibuild/TextureCompress)
+#include "tools/nemibuild/TextureCompress.h"
 TEST(ktx2_astc6x6_and_packaging_writer) {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     CHECK(blockDim(BlockFormat::ASTC_6x6) == 6 && blockDim(BlockFormat::ASTC_4x4) == 4 && blockDim(BlockFormat::BC7) == 4);
     CHECK(levelByteSize(BlockFormat::ASTC_6x6, 13, 7) == size_t(3 * 2 * 16));
     CHECK(levelByteSize(BlockFormat::ASTC_4x4, 13, 7) == size_t(4 * 2 * 16));
@@ -1874,7 +1874,7 @@ TEST(ktx2_astc6x6_and_packaging_writer) {
                 if (w == 1 && h == 1) break;
                 w = std::max(1, w / 2); h = std::max(1, h / 2);
             }
-            const std::string file = aiverse::build::makeAstcKtx2(block, srgb, 13, 7, levels);
+            const std::string file = nemi::build::makeAstcKtx2(block, srgb, 13, 7, levels);
             CompressedImage ci;
             std::string err;
             CHECK(parseKtx2(file, ci, err));
@@ -1893,26 +1893,26 @@ TEST(ktx2_astc6x6_and_packaging_writer) {
     astc += std::string(3 * 2 * 16, 'x');
     int bx = 0, by = 0, w = 0, h = 0;
     std::string blocks;
-    CHECK(aiverse::build::readAstcFile(astc, bx, by, w, h, blocks) && bx == 6 && w == 13 && h == 7 && blocks.size() == 96);
-    CHECK(!aiverse::build::readAstcFile(astc.substr(0, 40), bx, by, w, h, blocks));
-    // with an encoder (AIVERSE_ASTCENC): a real 20x12 gradient through astcenc, 5 mips
-    if (std::getenv("AIVERSE_ASTCENC")) {
-        const std::string enc = aiverse::build::findAstcenc();
+    CHECK(nemi::build::readAstcFile(astc, bx, by, w, h, blocks) && bx == 6 && w == 13 && h == 7 && blocks.size() == 96);
+    CHECK(!nemi::build::readAstcFile(astc.substr(0, 40), bx, by, w, h, blocks));
+    // with an encoder (NEMI_ASTCENC): a real 20x12 gradient through astcenc, 5 mips
+    if (std::getenv("NEMI_ASTCENC")) {
+        const std::string enc = nemi::build::findAstcenc();
         std::vector<unsigned char> px(20 * 12 * 4);
         for (int i = 0; i < 20 * 12; ++i) { px[size_t(i) * 4] = uint8_t(i); px[size_t(i) * 4 + 1] = uint8_t(i * 3); px[size_t(i) * 4 + 2] = 90; px[size_t(i) * 4 + 3] = 255; }
-        aiverse::build::AstcOptions opt;
+        nemi::build::AstcOptions opt;
         opt.quality = "fastest";
         std::string ktx2, err;
-        CHECK(aiverse::build::encodeAstcKtx2(px.data(), 20, 12, opt, enc, (std::filesystem::temp_directory_path() / "aiverse-astc-test").string(), ktx2, err));
+        CHECK(nemi::build::encodeAstcKtx2(px.data(), 20, 12, opt, enc, (std::filesystem::temp_directory_path() / "nemi-astc-test").string(), ktx2, err));
         CompressedImage ci;
         CHECK(parseKtx2(ktx2, ci, err) && ci.format == BlockFormat::ASTC_6x6 && ci.levels.size() == 5 && ci.srgb);
     }
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 // match_run / scenario event filters know the events after kEvFortified by their Lua names (#443: boss_*).
 TEST(editor_sim_event_names_cover_boss_events) {
-    using namespace aiverse::editor;
+    using namespace nemi::editor;
     CHECK(simEventByName("boss_enraged") == int(game::kEvBossEnraged));
     CHECK(simEventByName("telegraph_strike") == int(game::kEvTelegraphStrike));
     CHECK(std::string(simEventName(game::kEvBossDefeated)) == "boss_defeated");

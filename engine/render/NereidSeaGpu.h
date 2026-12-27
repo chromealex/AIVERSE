@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::nereidsea {
+namespace nemi::render::nereidsea {
 
 /// Metres in the body's own axes, double precision: seas lie on planets 6000 km in radius.
 struct Vec {
@@ -77,4 +77,4 @@ inline bool openTargets(gfx::Device& dev,std::initializer_list<gfx::TextureHandl
 }
 inline void drop(gfx::Device& dev,gfx::TextureHandle& t){if(t.valid())dev.destroyTexture(t);t={};}
 
-} // namespace aiverse::render::nereidsea
+} // namespace nemi::render::nereidsea

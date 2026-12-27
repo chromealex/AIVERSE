@@ -24,7 +24,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class ClientPulse {
     using Clock = std::chrono::steady_clock;
@@ -287,4 +287,4 @@ public:
     }
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

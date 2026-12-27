@@ -1,10 +1,10 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createFallbackArgsPipeline(gfx::Device& d){
  if(!d.supportsGpuComputeIndirect()||!d.gpuHealthy())return {};
- const char* m=AIVERSE_MSL_SOURCE(R"S(
+ const char* m=NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 kernel void fallbackArgs(device const uint* count [[buffer(0)]],device uint* args [[buffer(1)]],constant uint4& u [[buffer(8)]],uint i [[thread_position_in_grid]]){

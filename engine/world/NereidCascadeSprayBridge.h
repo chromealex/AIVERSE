@@ -12,7 +12,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 class NereidCascadeSprayBridge final {
 public:
@@ -150,4 +150,4 @@ private:
     float minDrop_=0.5f;
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

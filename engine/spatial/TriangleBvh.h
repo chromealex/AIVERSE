@@ -11,7 +11,7 @@
 #include <functional>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 using render::float3;
 
@@ -185,4 +185,4 @@ template <bool Any> bool TriangleBvh::trace(float3 org, float3 dir, float tmin, 
 inline bool TriangleBvh::intersect(float3 org, float3 dir, float tmax, TriangleBvhHit& hit, float tmin) const { return trace<false>(org, dir, tmin, tmax, &hit); }
 inline bool TriangleBvh::occluded(float3 org, float3 dir, float tmax, float tmin) const { return trace<true>(org, dir, tmin, tmax, nullptr); }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

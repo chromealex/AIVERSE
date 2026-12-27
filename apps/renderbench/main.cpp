@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#ifdef AIVERSE_MUSEUM_IOS
+#ifdef NEMI_MUSEUM_IOS
 std::string museumBundleScene();
 void museumMemorySample();
 #endif
@@ -22,7 +22,7 @@ namespace {
 std::vector<std::string> webArgs(int argc,char** argv){
     std::string profile="hdr";
     {   std::ifstream f("/content/scene.json");std::stringstream text;text<<f.rdbuf();
-        try{const auto scene=aiverse::Json::parse(text.str());profile=scene.getStr("webProfile",profile);}catch(...){} }
+        try{const auto scene=nemi::Json::parse(text.str());profile=scene.getStr("webProfile",profile);}catch(...){} }
     std::vector<std::string> url;
     static const std::set<std::string> valued={"--profile","--start","--tier","--capture-frames","--freeze-time","--texture-mib"};
     for(int i=1;i<argc;++i){
@@ -43,108 +43,108 @@ std::vector<std::string> webArgs(int argc,char** argv){
     return a;
 }
 // --capture on the web: the still lands in the in-memory file system; hand it to the page as
-// window.aiverseCapture (PPM bytes) and an "aiverse-capture" event, plus a console line for tools.
+// window.nemiCapture (PPM bytes) and an "aiverse-capture" event, plus a console line for tools.
 void publishWebCapture(const std::string& path){
     EM_ASM({
         try{
             const bytes=FS.readFile(UTF8ToString($0));
-            window.aiverseCapture=bytes;
+            window.nemiCapture=bytes;
             window.dispatchEvent(new CustomEvent('aiverse-capture',{detail:{bytes:bytes}}));
-            console.log('[capture] ready: window.aiverseCapture ('+bytes.length+' bytes, PPM)');
+            console.log('[capture] ready: window.nemiCapture ('+bytes.length+' bytes, PPM)');
         }catch(e){console.error('[capture] not available: '+e);}
     },path.c_str());
 }
 // The run report (--output, written at shutdown: framePacing p50/p95, gpuPasses, gpuTimingSupported, walkPose,
-// lightCache*) as window.aiverseReport (parsed JSON) and an "aiverse-report" event, for regression tools.
+// lightCache*) as window.nemiReport (parsed JSON) and a "nemi-report" event, for regression tools.
 void publishWebReport(const std::string& path){
     EM_ASM({
         try{
             const text=FS.readFile(UTF8ToString($0),{encoding:'utf8'});
-            window.aiverseReport=JSON.parse(text);
-            window.dispatchEvent(new CustomEvent('aiverse-report',{detail:window.aiverseReport}));
-            console.log('[report] ready: window.aiverseReport ('+text.length+' bytes)');
+            window.nemiReport=JSON.parse(text);
+            window.dispatchEvent(new CustomEvent('nemi-report',{detail:window.nemiReport}));
+            console.log('[report] ready: window.nemiReport ('+text.length+' bytes)');
         }catch(e){console.error('[report] not available: '+e);}
     },path.c_str());
 }
 }
-int aiverseMain(int argc, char** argv) {
-#elif defined(AIVERSE_MUSEUM_IOS)
-int aiverseMain(int, char**) {
+int nemiMain(int argc, char** argv) {
+#elif defined(NEMI_MUSEUM_IOS)
+int nemiMain(int, char**) {
 #else
-int aiverseMain(int argc,char** argv) {
+int nemiMain(int argc,char** argv) {
 #endif
     try {
-#ifdef AIVERSE_MUSEUM_IOS
+#ifdef NEMI_MUSEUM_IOS
         const std::string scene=museumBundleScene();
         const auto report=(std::filesystem::temp_directory_path()/"museum-report.json").string();
         const char* args[]={"Museum","--scene",scene.c_str(),"--walk","--profile","full","--output",report.c_str()};
-        auto options=aiverse::bench::Options::parse(8,args);
-        if(const char* trace=std::getenv("AIVERSE_FRAME_TRACE");trace && *trace) {
+        auto options=nemi::bench::Options::parse(8,args);
+        if(const char* trace=std::getenv("NEMI_FRAME_TRACE");trace && *trace) {
             const std::filesystem::path target(trace);
             if(target.is_relative()) {
                 const auto path=std::filesystem::temp_directory_path()/target;
-                setenv("AIVERSE_FRAME_TRACE",path.c_str(),1);
+                setenv("NEMI_FRAME_TRACE",path.c_str(),1);
             }
         }
-        setenv("AIVERSE_BENCH_QUICK","1",0);
-        setenv("AIVERSE_PRISMA_AUTO_EXPOSURE","1",0);
-        setenv("AIVERSE_RENDER_SCALE","0.25",0);
+        setenv("NEMI_BENCH_QUICK","1",0);
+        setenv("NEMI_PRISMA_AUTO_EXPOSURE","1",0);
+        setenv("NEMI_RENDER_SCALE","0.25",0);
 #elif defined(__EMSCRIPTEN__)
         // Bound the full HDR attachment set independently of Retina backing resolution.
-        setenv("AIVERSE_WEB_MAX_PIXELS","1440000",0);
+        setenv("NEMI_WEB_MAX_PIXELS","1440000",0);
         const auto web=webArgs(argc,argv);
         std::vector<const char*> args;for(const auto& a:web)args.push_back(a.c_str());
-        auto options=aiverse::bench::Options::parse(int(args.size()),args.data());
+        auto options=nemi::bench::Options::parse(int(args.size()),args.data());
 #else
-        auto options=aiverse::bench::Options::parse(argc,argv);
+        auto options=nemi::bench::Options::parse(argc,argv);
 #endif
 #ifdef __EMSCRIPTEN__
         // The web runtime loads IndexedDB and starts the frame loop after main returns.
-        static aiverse::bench::Bench bench(options);
+        static nemi::bench::Bench bench(options);
 #else
-        aiverse::bench::Bench bench(options);
+        nemi::bench::Bench bench(options);
 #endif
         bench.ownsFrame=false; // platform::run wraps the callback in beginFrame/endFrame
 #if defined(__APPLE__)
         {   // packaged Metal libraries / pipeline archive of the scene (museum_metal.py): read before any shader
             const auto lib=std::filesystem::path(bench.content.contentRoot)/"engine"/"metal";
             std::error_code ec;
-            if(std::filesystem::is_directory(lib,ec))setenv("AIVERSE_METAL_LIBRARIES",lib.string().c_str(),0);
+            if(std::filesystem::is_directory(lib,ec))setenv("NEMI_METAL_LIBRARIES",lib.string().c_str(),0);
         }
 
 #endif
-        static aiverse::gfx::Device* device=nullptr;
+        static nemi::gfx::Device* device=nullptr;
         static bool webFinished=false;   // web capture runs: Bench shut down after the capture (report published)
-        aiverse::platform::AppConfig c;c.title=bench.options.macroReview?"AIVERSE MACRO — click: mouse look | WASD fly | Q/E up/down | wheel speed | Shift/Alt | PgUp/PgDn presets | F2 HUD | Esc release":bench.options.walk?"AIVERSE — museum (click: mouse look, WASD, Shift, Space, F fly, 1-4 morning/day/evening/night, E light switch, Esc)":"AIVERSE — Sponza benchmark";c.width=bench.width;c.height=bench.height;c.highDpi=bench.options.walk;c.resizable=false; // walking renders at the display's real pixel size
-        // --gfx gl|vulkan picks the RHI backend (AIVERSE_GFX wins, GraphicsSettings.h). Windows starts on Vulkan
+        nemi::platform::AppConfig c;c.title=bench.options.macroReview?"Nemi MACRO — click: mouse look | WASD fly | Q/E up/down | wheel speed | Shift/Alt | PgUp/PgDn presets | F2 HUD | Esc release":bench.options.walk?"Nemi — museum (click: mouse look, WASD, Shift, Space, F fly, 1-4 morning/day/evening/night, E light switch, Esc)":"Nemi — Sponza benchmark";c.width=bench.width;c.height=bench.height;c.highDpi=bench.options.walk;c.resizable=false; // walking renders at the display's real pixel size
+        // --gfx gl|vulkan picks the RHI backend (NEMI_GFX wins, GraphicsSettings.h). Windows starts on Vulkan
         // (LUMA GPU corridor, planar mirror, compute passes); the platform falls back to OpenGL when no Vulkan
         // driver is present. Linux keeps GL unless asked (its CI hosts run this on software GL).
         c.graphics=bench.options.gfx;
 #if defined(_WIN32)
         if(c.graphics.empty())c.graphics="vulkan";
 #endif
-        aiverse::platform::AppCallbacks cb;
-        static aiverse::bench::BenchSplash splash;   // --walk: engine loading screen while the scene loads (BenchSplash.h)
-        cb.init=[&](aiverse::gfx::Device& d){device=&d;
+        nemi::platform::AppCallbacks cb;
+        static nemi::bench::BenchSplash splash;   // --walk: engine loading screen while the scene loads (BenchSplash.h)
+        cb.init=[&](nemi::gfx::Device& d){device=&d;
             const auto b=d.info().backend;
             std::fprintf(stderr,"[renderbench] graphics backend: %s\n",d.info().name.c_str());
 #if defined(_WIN32)
-            if(b!=aiverse::gfx::Backend::Vulkan)std::fprintf(stderr,"[renderbench] Vulkan is not available (no Vulkan driver or device creation failed, see [gfx] above); running on OpenGL: GPU LUMA and compute effects fall back or are off. Update the GPU driver for Vulkan.\n");
+            if(b!=nemi::gfx::Backend::Vulkan)std::fprintf(stderr,"[renderbench] Vulkan is not available (no Vulkan driver or device creation failed, see [gfx] above); running on OpenGL: GPU LUMA and compute effects fall back or are off. Update the GPU driver for Vulkan.\n");
 #else
             (void)b;
 #endif
             splash.init(d,bench);};   // without the screen: bench.init(d) here, as before
         using Clock = std::chrono::steady_clock;
         static Clock::time_point previous{};
-        cb.frame=[&](aiverse::gfx::Device& d,double dt){
+        cb.frame=[&](nemi::gfx::Device& d,double dt){
             struct PlatformFrameScope {
-                aiverse::bench::Bench& bench;
-                explicit PlatformFrameScope(aiverse::bench::Bench& b):bench(b){bench.platformFrameActive=true;}
+                nemi::bench::Bench& bench;
+                explicit PlatformFrameScope(nemi::bench::Bench& b):bench(b){bench.platformFrameActive=true;}
                 ~PlatformFrameScope(){bench.platformFrameActive=false;}
             } frameScope(bench);
-#ifdef AIVERSE_MUSEUM_IOS
+#ifdef NEMI_MUSEUM_IOS
             static unsigned memoryFrames=0;
-            if(std::getenv("AIVERSE_MUSEUM_MEMORY")&&memoryFrames++%60==0)museumMemorySample();
+            if(std::getenv("NEMI_MUSEUM_MEMORY")&&memoryFrames++%60==0)museumMemorySample();
 #endif
 #ifdef __EMSCRIPTEN__
             if(webFinished)return;
@@ -161,7 +161,7 @@ int aiverseMain(int argc,char** argv) {
             if (bench.rows.size() > count) {
                 if (previous != Clock::time_point{}) {
                     const double ms = std::chrono::duration<double,std::milli>(start-previous).count();
-                    bench.rows.at(count).set("submissionIntervalMs", aiverse::Json::number(ms));
+                    bench.rows.at(count).set("submissionIntervalMs", nemi::Json::number(ms));
                 }
                 previous = start;
             }
@@ -173,12 +173,12 @@ int aiverseMain(int argc,char** argv) {
                     // is written and handed to the page; later frames do nothing.
                     bench.shutdown(d);webFinished=true;publishWebReport(bench.options.output);}
 #endif
-                aiverse::platform::requestQuit();
+                nemi::platform::requestQuit();
             }
         };
-        cb.event=[&](const aiverse::platform::Event& e){
+        cb.event=[&](const nemi::platform::Event& e){
             if(splash.active&&splash.boot.loading()){   // loading: only the window close / Esc reach the demo
-                if(e.type==aiverse::platform::EventType::KeyDown&&e.key==aiverse::platform::Key::Escape)aiverse::platform::requestQuit();
+                if(e.type==nemi::platform::EventType::KeyDown&&e.key==nemi::platform::Key::Escape)nemi::platform::requestQuit();
                 return;
             }
             bench.walkEvent(e);bench.streaming.event(e);};
@@ -189,7 +189,7 @@ int aiverseMain(int argc,char** argv) {
             if(bench.failed){std::fflush(nullptr);std::exit(1);}
 #endif
         };
-        const int platformResult=aiverse::platform::run(c,cb);
+        const int platformResult=nemi::platform::run(c,cb);
         return platformResult!=0?platformResult:(bench.failed?1:0);
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }

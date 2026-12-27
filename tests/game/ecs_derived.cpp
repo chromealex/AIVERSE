@@ -4,31 +4,31 @@
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 
-using namespace aiverse;
-using namespace aiverse::game;
-namespace nw = aiverse::lib::nereid;
+using namespace nemi;
+using namespace nemi::game;
+namespace nw = nemi::lib::nereid;
 
 namespace {
 void checkAudit(const Simulation& s) {
     for (const auto& v : s.accessViolations())
         std::fprintf(stderr, "%s %s\n", v.system.c_str(), v.typeName().c_str());
-    AIVERSE_TEST_CHECK(s.accessViolations().empty());
+    NEMI_TEST_CHECK(s.accessViolations().empty());
 }
 
 void checkContinuation(Simulation& s, Simulation& peer) {
     SimSnapshot snap;
     s.saveState(snap);
     const auto bytes = s.serialize();
-    AIVERSE_TEST_CHECK(!bytes.empty() && peer.deserialize(bytes) && s.checksum() == peer.checksum());
+    NEMI_TEST_CHECK(!bytes.empty() && peer.deserialize(bytes) && s.checksum() == peer.checksum());
     for (int i = 0; i < 12; ++i) {
         s.step();
         peer.step();
-        AIVERSE_TEST_CHECK(s.checksum() == peer.checksum());
+        NEMI_TEST_CHECK(s.checksum() == peer.checksum());
     }
     const auto end = s.checksum();
     s.loadState(snap);
     for (int i = 0; i < 12; ++i) s.step();
-    AIVERSE_TEST_CHECK(s.checksum() == end && s.serialize() == peer.serialize());
+    NEMI_TEST_CHECK(s.checksum() == end && s.serialize() == peer.serialize());
     checkAudit(s);
     checkAudit(peer);
 }
@@ -58,13 +58,13 @@ void flat(bool cow) {
     for (const char* name : {"fields", "capture", "creep", "movement", "matchstats", "construction", "neutrals", "orders"}) {
         size_t i = 0;
         while (i < s.systemCount() && s.systemName(i) != name) ++i;
-        AIVERSE_TEST_CHECK(i < s.systemCount() && s.systemDeclared(i));
+        NEMI_TEST_CHECK(i < s.systemCount() && s.systemDeclared(i));
         const auto& access = s.systemAccess(i);
-        AIVERSE_TEST_CHECK(SystemAccess::contains(access.resourceReads, accessId<RulesConfig>()));
-        AIVERSE_TEST_CHECK(SystemAccess::contains(access.resourceWrites, accessId<GameState>()));
+        NEMI_TEST_CHECK(SystemAccess::contains(access.resourceReads, accessId<RulesConfig>()));
+        NEMI_TEST_CHECK(SystemAccess::contains(access.resourceWrites, accessId<GameState>()));
         if (s.systemName(i) == "matchstats") {
-            AIVERSE_TEST_CHECK(access.structural && SystemAccess::contains(access.writes, accessId<ModePointStats>()));
-            AIVERSE_TEST_CHECK(SystemAccess::contains(access.resourceReads, accessId<ModesConfig>()));
+            NEMI_TEST_CHECK(access.structural && SystemAccess::contains(access.writes, accessId<ModePointStats>()));
+            NEMI_TEST_CHECK(SystemAccess::contains(access.resourceReads, accessId<ModesConfig>()));
         }
     }
     const auto placed = mapPlaced(w);
@@ -86,42 +86,42 @@ void flat(bool cow) {
         const auto& q = w.get<Orders>(e).queue;
         return !q.empty() && q.front().state == 2 && q.front().target == node;
     };
-    AIVERSE_TEST_CHECK(harvesting(placed[0]) != harvesting(placed[1]));
-    AIVERSE_TEST_CHECK(coreScratch(w).gatherCount.hasEntity(node));
-    AIVERSE_TEST_CHECK(coreScratch(w).gatherCount.get(node.index) == 1);
+    NEMI_TEST_CHECK(harvesting(placed[0]) != harvesting(placed[1]));
+    NEMI_TEST_CHECK(coreScratch(w).gatherCount.hasEntity(node));
+    NEMI_TEST_CHECK(coreScratch(w).gatherCount.get(node.index) == 1);
 
     // Recycle a real observer and move the occluder across the tile boundary.
-    AIVERSE_TEST_CHECK(w.resourceConst<GameState>()->visionToken != 0);
+    NEMI_TEST_CHECK(w.resourceConst<GameState>()->visionToken != 0);
     const auto old = placed[3];
     const auto unit = w.get<Unit>(old);
     const auto owner = w.get<Owner>(old);
     const auto tr = w.get<Transform>(old);
     w.destroy(old);
     const auto replacement = w.create();
-    AIVERSE_TEST_CHECK(replacement.index == old.index && replacement != old);
+    NEMI_TEST_CHECK(replacement.index == old.index && replacement != old);
     w.add<Unit>(replacement, unit);
     w.add<Owner>(replacement, owner);
     w.add<Transform>(replacement, tr);
     w.get<Transform>(node).pos = tr.pos;
     for (int i = 0; i < 6; ++i) s.step();
-    AIVERSE_TEST_CHECK(w.resourceConst<GameState>()->visionToken != 0);
+    NEMI_TEST_CHECK(w.resourceConst<GameState>()->visionToken != 0);
 
     auto& core = s.module().as<GameCore>();
-    AIVERSE_TEST_CHECK(core.gatherersAt(s, node) == 1);
+    NEMI_TEST_CHECK(core.gatherersAt(s, node) == 1);
     const auto bytes = s.serialize();
     auto& scratch = coreScratch(w);
     scratch.noteGatherer(order.target);
-    AIVERSE_TEST_CHECK(!scratch.gatherCount.hasEntity(node) && scratch.gatherCount.hasEntity(order.target));
-    AIVERSE_TEST_CHECK(s.serialize() == bytes);
+    NEMI_TEST_CHECK(!scratch.gatherCount.hasEntity(node) && scratch.gatherCount.hasEntity(order.target));
+    NEMI_TEST_CHECK(s.serialize() == bytes);
 
     // Query before stepping. Loading another order queue for the very same
     // tick must invalidate a count computed for the previous world.
-    AIVERSE_TEST_CHECK(s.deserialize(bytes) && core.gatherersAt(s, node) == 1);
+    NEMI_TEST_CHECK(s.deserialize(bytes) && core.gatherersAt(s, node) == 1);
     w.get<Orders>(placed[0]).queue.clear();
     w.get<Orders>(placed[1]).queue.clear();
     const auto idle = s.serialize();
-    AIVERSE_TEST_CHECK(s.deserialize(idle) && core.gatherersAt(s, node) == 0);
-    AIVERSE_TEST_CHECK(s.deserialize(bytes) && core.gatherersAt(s, node) == 1);
+    NEMI_TEST_CHECK(s.deserialize(idle) && core.gatherersAt(s, node) == 0);
+    NEMI_TEST_CHECK(s.deserialize(bytes) && core.gatherersAt(s, node) == 1);
     checkContinuation(s, peer);
 }
 
@@ -165,27 +165,27 @@ void planet(bool heightfield) {
     const auto pos = w.get<Transform>(boat).pos;
     const auto& g = w.resourceConst<GameState>()->grid;
     const auto cell = g.cellOf(start);
-    AIVERSE_TEST_CHECK(cell >= 0 && g.passable(cell % g.w, cell / g.w, kLayerNaval));
-    AIVERSE_TEST_CHECK(pos != start && pos == w.get<Transform>(debris).pos);
+    NEMI_TEST_CHECK(cell >= 0 && g.passable(cell % g.w, cell / g.w, kLayerNaval));
+    NEMI_TEST_CHECK(pos != start && pos == w.get<Transform>(debris).pos);
     const std::string name = "nereid.sphere.drift";
     const auto& observed = s.discoveredAccess().at(name);
-    AIVERSE_TEST_CHECK(observed.declared && observed.runs == 1 && !observed.structural);
-    AIVERSE_TEST_CHECK(observed.writes == std::vector<AccessId>{accessId<Transform>()});
-    AIVERSE_TEST_CHECK(observed.resourceWrites.empty());
+    NEMI_TEST_CHECK(observed.declared && observed.runs == 1 && !observed.structural);
+    NEMI_TEST_CHECK(observed.writes == std::vector<AccessId>{accessId<Transform>()});
+    NEMI_TEST_CHECK(observed.resourceWrites.empty());
     size_t i = 0;
     while (i < s.systemCount() && s.systemName(i) != name) ++i;
-    AIVERSE_TEST_CHECK(i < s.systemCount() && s.systemDeclared(i));
+    NEMI_TEST_CHECK(i < s.systemCount() && s.systemDeclared(i));
     const auto& access = s.systemAccess(i);
-    AIVERSE_TEST_CHECK(!access.structural && access.writes == observed.writes && access.resourceWrites.empty());
-    for (auto id : observed.reads) AIVERSE_TEST_CHECK(access.mayRead(id));
-    for (auto id : observed.resourceReads) AIVERSE_TEST_CHECK(SystemAccess::contains(access.resourceReads, id));
+    NEMI_TEST_CHECK(!access.structural && access.writes == observed.writes && access.resourceWrites.empty());
+    for (auto id : observed.reads) NEMI_TEST_CHECK(access.mayRead(id));
+    for (auto id : observed.resourceReads) NEMI_TEST_CHECK(SystemAccess::contains(access.resourceReads, id));
     for (auto id : {accessId<Mobile>(), accessId<Unit>(), accessId<nw::WaterDrifterComponent>(),
                     accessId<nw::WaterSphereComponent>(), accessId<nw::WaterSphereWavesComponent>()})
-        AIVERSE_TEST_CHECK(access.mayRead(id));
+        NEMI_TEST_CHECK(access.mayRead(id));
     for (auto id : {accessId<GameState>(), accessId<RulesConfig>()})
-        AIVERSE_TEST_CHECK(SystemAccess::contains(access.resourceReads, id));
+        NEMI_TEST_CHECK(SystemAccess::contains(access.resourceReads, id));
     checkContinuation(s, peer);
-    AIVERSE_TEST_CHECK(w.resourceConst<GameState>()->visionToken != 0);
+    NEMI_TEST_CHECK(w.resourceConst<GameState>()->visionToken != 0);
 }
 } // namespace
 

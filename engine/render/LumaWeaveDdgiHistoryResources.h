@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiTemporalDispatch.h"
 #include "LumaWeaveDdgiVisibilityDispatch.h"
 #include "LumaWeaveDdgiScrollDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // One owner per volume, ordered device stream. Explicit shutdown required.
 class DdgiHistoryResources {
  gfx::Device* device_{};

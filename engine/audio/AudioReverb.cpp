@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 namespace {
 // Freeverb tunings at 44.1 kHz; the right channel is offset to decorrelate it.
@@ -61,4 +61,4 @@ void Reverb::process(const float* in, float* out, int n, float wet) {
     }
 }
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

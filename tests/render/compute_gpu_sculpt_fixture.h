@@ -1,14 +1,14 @@
 #pragma once
 #include "compute_gpu_common.h"
 #include "compute_gpu_modeling_fixture.h"
-#include "libraries/include/aiverselib/modeling/GpuSculpt.h"
+#include "libraries/include/nemilib/modeling/GpuSculpt.h"
 
 // Modeling sculpt brushes (Sculpt.h) vs their GPU twin (GpuSculpt.h): every brush, pressure ramps and mirrored
 // strokes, applied as one dab sequence in one submission. Tolerance check (authoring geometry, not simulation state):
 // |gpu - cpu| <= 1e-5 + 1e-5 |p| per coordinate, mask within 1e-5.
-namespace aiverse::computegpu::test {
-inline std::vector<aiverse::modeling::SculptStroke> sculptFixtureStrokes() {
-    using namespace aiverse::modeling;
+namespace nemi::computegpu::test {
+inline std::vector<nemi::modeling::SculptStroke> sculptFixtureStrokes() {
+    using namespace nemi::modeling;
     std::vector<SculptStroke> out;
     auto arc = [](float y0, float y1, int n, float pressureFrom, float pressureTo) {
         std::vector<SculptPoint> p;
@@ -39,7 +39,7 @@ inline std::vector<aiverse::modeling::SculptStroke> sculptFixtureStrokes() {
 }
 
 inline void runModelingSculpt(gfx::Device& d) {
-    using namespace aiverse::modeling;
+    using namespace nemi::modeling;
     if (!GpuSculpt::supported(d)) { std::cout << "COMPUTE GPU modeling sculpt SKIP\n"; return; }
     GpuSculpt gpu;
     require(gpu.initialize(d), "compile modeling sculpt kernel", d);
@@ -95,4 +95,4 @@ inline void runModelingSculpt(gfx::Device& d) {
               << ", mask error " << worstMask << "\n";
     std::cout << "COMPUTE GPU modeling sculpt PASS\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

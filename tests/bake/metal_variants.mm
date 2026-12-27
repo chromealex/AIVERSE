@@ -10,7 +10,7 @@
 // case where the camera rotates the body-local wave vector into view space.
 static bool checkSwell(id<MTLDevice> device) {
     const char* source = "#include <metal_stdlib>\nusing namespace metal;\n"
-        AIVERSE_NEREID_SWELL("float3","float4")
+        NEMI_NEREID_SWELL("float3","float4")
         R"(kernel void sampleSwell(device float* heights [[buffer(0)]],
                                    uint i [[thread_position_in_grid]]) {
             const float t = float(i % 80) / 80.0;
@@ -49,9 +49,9 @@ int main() {
         int count = 0;
         for (const char* variant : {"LIGHTMAP", "PROBES"})
             for (int quality : {0,1,2}) for (int gi : {1,2}) for (bool hdr : {false,true}) {
-                const auto source = aiverse::gfx::colorShaderPrefix(true,hdr) + std::string("#define ") + variant + " 1\n#define AIVERSE_Q " +
-                    std::to_string(quality) + "\n#define AIVERSE_GIQ " + std::to_string(gi) +
-                    "\n#define NORMALMAP 1\n" + aiverse::render::shaders::kModelMSL;
+                const auto source = nemi::gfx::colorShaderPrefix(true,hdr) + std::string("#define ") + variant + " 1\n#define NEMI_Q " +
+                    std::to_string(quality) + "\n#define NEMI_GIQ " + std::to_string(gi) +
+                    "\n#define NORMALMAP 1\n" + nemi::render::shaders::kModelMSL;
                 NSError* error = nil;
                 id<MTLLibrary> lib = [device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()]
                                                         options:nil error:&error];
@@ -62,11 +62,11 @@ int main() {
                 ++count;
             }
         for (int tier : {0,1,2}) for (int detail : {0,1}) for (bool replay : {false,true}) for (bool hdr : {false,true}) {
-            auto source = aiverse::gfx::colorShaderPrefix(true,hdr) +
+            auto source = nemi::gfx::colorShaderPrefix(true,hdr) +
                 std::string(replay ? "#define PLANET_AO_REPLAY 1\n" : "") +
                 "#define PLANET_TIER " + std::to_string(tier) +
                 "\n#define PLANET_DETAIL " + std::to_string(detail) + "\n" +
-                aiverse::game::shaders::kPlanetMSL;
+                nemi::game::shaders::kPlanetMSL;
             NSError* error = nil;
             id<MTLLibrary> lib = [device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()]
                                                       options:nil error:&error];

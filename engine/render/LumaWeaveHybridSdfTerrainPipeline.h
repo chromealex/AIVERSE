@@ -6,7 +6,7 @@
 #include "LumaWeaveHybridSdfGpuPublish.h"
 #include "LumaWeaveHybridSdfComposeIntervals.h"
 #include "LumaWeaveHybridSdfGpuDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfHybridMeshInput {
  SdfGenerationBuffers buffers;
  SdfGpuBvhParams params;

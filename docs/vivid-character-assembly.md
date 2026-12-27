@@ -53,7 +53,7 @@ Bake texture resolution controls fine detail/coverage fidelity. Legacy Creator
 sculpt drafts or an unsaved facial-preview rig are not inputs to this builder.
 
 Headless verification uses the same native publisher:
-`aiverse_vivid_assemble PROJECT SOURCE_REL WARDROBE_JSON LOOK_JSON NAME RESOLUTION`.
+`nemi_vivid_assemble PROJECT SOURCE_REL WARDROBE_JSON LOOK_JSON NAME RESOLUTION`.
 The CLI recipe uses content-relative paths. `wardrobe_fixture.py` creates original
 procedural accessories and a shirt variant for the external prepared Ada sample;
 it is test tooling, not a general garment-fitting system.

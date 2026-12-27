@@ -4,13 +4,13 @@
   "provides": ["analytics"],
   "android": {
     "java": "android/java",
-    "classes": { "gameanalytics": "com.aiverse.plugins.GameAnalyticsPlugin" },
+    "classes": { "gameanalytics": "software.nemi.plugins.GameAnalyticsPlugin" },
     "repositories": ["https://maven.gameanalytics.com/release"],
     "dependencies": ["com.gameanalytics.sdk:gameanalytics-android:7.2.1"]
   },
   "ios": {
     "sources": ["ios/*.mm"],
-    "classes": { "gameanalytics": "AiverseGameAnalyticsPlugin" },
+    "classes": { "gameanalytics": "NemiGameAnalyticsPlugin" },
     "pods": ["pod 'GA-SDK-IOS', '~> 5.0'"],
     "frameworks": ["AdSupport", "SystemConfiguration"]
   },

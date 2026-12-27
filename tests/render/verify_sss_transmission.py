@@ -22,17 +22,17 @@ def capture(root, build):
              ('thin_scale', 0, .35, .9, False), ('sss_narrow', .6, 0, .1, False),
              ('sss_wide', .6, 0, .9, False), ('combined', .6, .35, .9, False),
              ('unlit_off', 0, 0, .1, True), ('unlit_on', .85, .8, .9, True)]
-    for backend, binary in [('metal', 'aiverse_hdr_scene'), ('gl', 'aiverse_hdr_gl')]:
+    for backend, binary in [('metal', 'nemi_hdr_scene'), ('gl', 'nemi_hdr_gl')]:
         for name, strength, thin, scale, unlit in cases:
             label = backend + '-' + name
             env = dict(os.environ, TMPDIR=str(scratch),
-                       AIVERSE_HDR_CAPTURE=str(root / (label + '.ppm')),
-                       AIVERSE_SSS_TEST=str(strength),
-                       AIVERSE_THIN_TRANSMISSION_TEST=str(thin),
-                       AIVERSE_SSS_TEST_SCALE=str(scale))
-            env.pop('AIVERSE_MATERIAL_TEST_UNLIT', None)
+                       NEMI_HDR_CAPTURE=str(root / (label + '.ppm')),
+                       NEMI_SSS_TEST=str(strength),
+                       NEMI_THIN_TRANSMISSION_TEST=str(thin),
+                       NEMI_SSS_TEST_SCALE=str(scale))
+            env.pop('NEMI_MATERIAL_TEST_UNLIT', None)
             if unlit:
-                env['AIVERSE_MATERIAL_TEST_UNLIT'] = '1'
+                env['NEMI_MATERIAL_TEST_UNLIT'] = '1'
             with (root / (label + '.log')).open('w') as log:
                 subprocess.run([str(build / binary)], env=env, stdout=log,
                                stderr=subprocess.STDOUT, check=True, timeout=50)

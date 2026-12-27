@@ -23,7 +23,7 @@
 #include "SpectraFxEmitterEvents.h"
 #include "SpectraFxCueBridge.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxHybridPlayback {
 public:
@@ -96,7 +96,7 @@ public:
     }
     FxQuality globalQuality() const {return globalQuality_;}
     // Host/QA switch: every NEW emitter runs its asset on the CPU twin
-    // (what a compute-less RHI does). Env AIVERSE_SPECTRAFX_CPU=1 in hosts.
+    // (what a compute-less RHI does). Env NEMI_SPECTRAFX_CPU=1 in hosts.
     void setForceCpuTwin(bool enabled) {forceCpuTwin_=enabled;}
     bool forceCpuTwin() const {return forceCpuTwin_;}
     // Disabled unless explicitly requested by a host/debugger.
@@ -1070,4 +1070,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

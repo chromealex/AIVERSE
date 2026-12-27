@@ -2,7 +2,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
-using namespace aiverse::render;
+using namespace nemi::render;
 struct Vec {float x=0,y=0,z=0,w=0;};
 void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 int main(){

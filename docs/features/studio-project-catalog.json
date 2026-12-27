@@ -113,7 +113,7 @@
     "apps/studio-web/src/panels/EffectPlayback.tsx",
     "apps/editor/core/FxOps.cpp",
     "apps/studio-web/src/panels/EffectsPanel.tsx",
-    "tools/importers/port/aiverse_port.py",
+    "tools/importers/port/nemi_port.py",
     "apps/studio-web/src/panels/ProjectImportPanel.tsx",
     "engine/game/gen/GenSeed.h",
     "engine/game/gen/MapGen.cpp",
@@ -190,7 +190,7 @@
     "apps/studio-native/StudioLightingValidation.h",
     "apps/studio-web/src/panels/lightingSchema.ts",
     "apps/studio-web/src/panels/ShaderGraphPanel.tsx",
-    "skills/world/aiverse-map-build/SKILL.md",
+    "skills/world/nemi-map-build/SKILL.md",
     "apps/studio-native/StudioAgentHistoryPolicy.h",
     "apps/editor/core/Workspace.cpp",
     "apps/editor/core/MapDoc.cpp",
@@ -311,9 +311,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/world/aiverse-map-build/SKILL.md (in this feature's changed paths) documents region_paint, region_list, region_name and map_area with the matching HTML Studio controls (Tiles > Regions, Inspector > Areas). Skill catalog check passed on d298efd79.",
+      "note": "skills/world/nemi-map-build/SKILL.md (in this feature's changed paths) documents region_paint, region_list, region_name and map_area with the matching HTML Studio controls (Tiles > Regions, Inspector > Areas). Skill catalog check passed on d298efd79.",
       "evidence": [
-        "skills/world/aiverse-map-build/SKILL.md",
+        "skills/world/nemi-map-build/SKILL.md",
         "docs/evidence/feature-gate-skill-catalog-d298efd79.log.txt"
       ]
     },
@@ -411,7 +411,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-map-build"
+      "nemi-map-build"
     ],
     "mcp_tools": [
       "rules_merge",

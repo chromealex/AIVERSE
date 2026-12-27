@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfCavernProvider.h"
 #include "LumaWeaveHybridSdfHeightDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfGpuVolume {float a[4],b[4];uint32_t mode[4];};
 struct alignas(16) SdfGpuCsgParams {float originVoxel[4];uint32_t counts[4];float settings[4];};
 static_assert(sizeof(SdfGpuVolume)==48);
@@ -48,7 +48,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+sdfGpuCsgBody+"}";
 }
 inline std::string sdfGpuCsgMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3

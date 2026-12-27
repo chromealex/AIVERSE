@@ -6,8 +6,8 @@
 #include <cmath>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::editor;
+using namespace nemi;
+using namespace nemi::editor;
 
 static void require(bool condition) {
     // Active in Release builds too; assertions are compiled out by NDEBUG.

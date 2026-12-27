@@ -2,7 +2,7 @@
 #include "../gfx/VirtualTexturePages.h"
 #include <cmath>
 #include <optional>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridVtRequest {gfx::VirtualPageKey key;float priority;};
 struct HybridVtRayFeedback {double u,v,mip;float contribution;uint32_t layer;};
 inline std::optional<std::vector<HybridVtRequest>> collectHybridVtFeedback(

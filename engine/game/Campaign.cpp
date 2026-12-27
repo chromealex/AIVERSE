@@ -4,7 +4,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 void GameCore::campaignAction(Simulation& sim, const TrigAction& a, const std::vector<uint8_t>& players, Entity unit, Vec3 at) {
@@ -148,4 +148,4 @@ MissionOutcome missionOutcome(Simulation& sim, const Json& mission, uint8_t play
     return o;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

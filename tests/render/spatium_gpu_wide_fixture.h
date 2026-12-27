@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void wideRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -103,4 +103,4 @@ inline void runWide(gfx::Device& d) {
     runWideVariant<false>(d);
     runWideVariant<true>(d);
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

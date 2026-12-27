@@ -1,4 +1,4 @@
-// AIVERSE Studio PBR preview — convert *resolved* authoring factors into the
+// Nemi Studio PBR preview — convert *resolved* authoring factors into the
 // renderer's existing PBR material data. Pure CPU adapter: no ImGui, file IO,
 // preview screenshots, custom shaders or game genre assumptions.
 #pragma once
@@ -9,7 +9,7 @@
 #include <cmath>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline float previewScalar(const Json& value, float fallback, float lo, float hi) {
     if (!value.isNumber()) return fallback;
     const double number = value.toDouble();

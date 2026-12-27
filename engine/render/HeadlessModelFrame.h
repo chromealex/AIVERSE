@@ -1,7 +1,7 @@
 #pragma once
 #include "Model.h"
 #include <span>
-namespace aiverse::render {
+namespace nemi::render {
 bool headlessModelBackendAvailable(const std::string& backend);
 std::unique_ptr<Model> loadHeadlessModel(const std::string& utf8Path);
 // Optional offline inspection settings. vertexLight holds one nonnegative

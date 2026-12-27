@@ -8,9 +8,9 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::neural;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::neural;
 
 // Tiles with joints, stains and a relief that belongs to them.
 static SurfaceMaps tiles(int w, int h) {
@@ -27,8 +27,8 @@ static SurfaceMaps tiles(int w, int h) {
     return m;
 }
 template <class F> static void refuses(F f, const char* why) {
-    try { f(); } catch (const std::exception& e) { if (!std::strstr(e.what(), why)) std::cerr << e.what() << "\n"; AIVERSE_TEST_CHECK(std::strstr(e.what(), why)); return; }
-    std::cerr << "accepted: " << why << "\n"; AIVERSE_TEST_CHECK(false);
+    try { f(); } catch (const std::exception& e) { if (!std::strstr(e.what(), why)) std::cerr << e.what() << "\n"; NEMI_TEST_CHECK(std::strstr(e.what(), why)); return; }
+    std::cerr << "accepted: " << why << "\n"; NEMI_TEST_CHECK(false);
 }
 
 int main() {
@@ -38,12 +38,12 @@ int main() {
     const auto same = [&](const NeuralSurface& s) { return s.weights == first.weights && s.features == first.features; };
     for (auto b : {simd::SimdBackend::Auto, simd::SimdBackend::Sse2, simd::SimdBackend::Avx2, simd::SimdBackend::Neon, simd::SimdBackend::Wasm128}) {
         o.backend = b;
-        AIVERSE_TEST_CHECK(same(compress(source, o)));
-        for (int level : {0, 1, 3}) AIVERSE_TEST_CHECK(decode(first, level, b).color == decode(first, level, simd::SimdBackend::Scalar).color);
+        NEMI_TEST_CHECK(same(compress(source, o)));
+        for (int level : {0, 1, 3}) NEMI_TEST_CHECK(decode(first, level, b).color == decode(first, level, simd::SimdBackend::Scalar).color);
     }
     WorkerPool pool(3); o.pool = &pool;
-    AIVERSE_TEST_CHECK(same(compress(source, o)));
-    o.seed = 2; AIVERSE_TEST_CHECK(!same(compress(source, o)));
+    NEMI_TEST_CHECK(same(compress(source, o)));
+    o.seed = 2; NEMI_TEST_CHECK(!same(compress(source, o)));
 
     o.seed = 1; o.steps = 2500; o.backend = simd::SimdBackend::Auto;
     for (Tier tier : {Tier::Detail, Tier::Small}) {
@@ -53,33 +53,33 @@ int main() {
         const auto c = compare(source, s);
         std::cout << (tier == Tier::Small ? "small " : "detail ") << comparisonJson(c).dump(-1) << "\n";
         const double floor = tier == Tier::Small ? 30 : 36;
-        AIVERSE_TEST_CHECK(c.neural.color > floor && c.neural.normal > floor - 4 && c.neural.roughness > floor && c.neural.metalness > 50 && last < .03f);
-        AIVERSE_TEST_CHECK(c.distant.color > 30 && c.distant.normal > 28);
-        AIVERSE_TEST_CHECK(c.sourceBytes > s.bytes() * size_t(tier == Tier::Small ? 38 : 9) && s.bytes() < c.blocks.bytes);
+        NEMI_TEST_CHECK(c.neural.color > floor && c.neural.normal > floor - 4 && c.neural.roughness > floor && c.neural.metalness > 50 && last < .03f);
+        NEMI_TEST_CHECK(c.distant.color > 30 && c.distant.normal > 28);
+        NEMI_TEST_CHECK(c.sourceBytes > s.bytes() * size_t(tier == Tier::Small ? 38 : 9) && s.bytes() < c.blocks.bytes);
 
         const Json block = toJson(s, "a.png", "b.png");
         auto back = fromJson(Json::parse(block.dump()));
-        AIVERSE_TEST_CHECK(back.weights == s.weights && back.tier == s.tier && back.source == sourceHash(source) && back.color && back.normal && back.orm);
+        NEMI_TEST_CHECK(back.weights == s.weights && back.tier == s.tier && back.source == sourceHash(source) && back.color && back.normal && back.orm);
         back.features = s.features;
-        AIVERSE_TEST_CHECK(decode(back).normal == decode(s).normal);
+        NEMI_TEST_CHECK(decode(back).normal == decode(s).normal);
 
         // on a material: the maps are gone, the average is what light bounces see, a second pass changes nothing
         Material m; m.baseTex = m.normalTex = m.mrTex = m.occlusionTex = 7;
         Json look = Json::object(), color = Json::array();
         for (double v : {.5, 1., 1., 1.}) color.push(Json::number(v, 2));
         look.set("neural", block); look.set("color", color);
-        for (int i = 0; i < 2; ++i) view::AppearanceAuthoringService::applyMaterial(m, Json::object(), look, [](const std::string& p) { return p == "a.png" ? 3 : p == "b.png" ? 4 : -1; }, [](const std::string& w) { std::cerr << w << "\n"; AIVERSE_TEST_CHECK(false); });
-        AIVERSE_TEST_CHECK(m.shaderGraph && m.graphTextures[0] == 3 && m.graphTextures[1] == 4 && m.baseTex < 0 && m.normalTex < 0 && m.mrTex < 0 && m.occlusionTex < 0);
-        AIVERSE_TEST_CHECK(std::abs(m.baseColor.x - s.average[0] * .5f) < 1e-3f && std::abs(m.baseColor.y - s.average[1]) < 1e-3f);
-        for (const char* output : {"color", "normal", "roughness", "metallic", "occlusion"}) AIVERSE_TEST_CHECK(m.shaderGraph->outputs.count(output));
-        AIVERSE_TEST_CHECK(m.shaderGraph->glsl.find('%') == std::string::npos && m.shaderGraph->msl.find('%') == std::string::npos && m.shaderGraph->msl.find("vec4(") == std::string::npos);
+        for (int i = 0; i < 2; ++i) view::AppearanceAuthoringService::applyMaterial(m, Json::object(), look, [](const std::string& p) { return p == "a.png" ? 3 : p == "b.png" ? 4 : -1; }, [](const std::string& w) { std::cerr << w << "\n"; NEMI_TEST_CHECK(false); });
+        NEMI_TEST_CHECK(m.shaderGraph && m.graphTextures[0] == 3 && m.graphTextures[1] == 4 && m.baseTex < 0 && m.normalTex < 0 && m.mrTex < 0 && m.occlusionTex < 0);
+        NEMI_TEST_CHECK(std::abs(m.baseColor.x - s.average[0] * .5f) < 1e-3f && std::abs(m.baseColor.y - s.average[1]) < 1e-3f);
+        for (const char* output : {"color", "normal", "roughness", "metallic", "occlusion"}) NEMI_TEST_CHECK(m.shaderGraph->outputs.count(output));
+        NEMI_TEST_CHECK(m.shaderGraph->glsl.find('%') == std::string::npos && m.shaderGraph->msl.find('%') == std::string::npos && m.shaderGraph->msl.find("vec4(") == std::string::npos);
     }
 
     // one map alone, and what is refused
     SurfaceMaps bare; bare.width = 256; bare.height = 128; bare.color = source.color;
     o.steps = 60; o.progress = {};
     const auto s = compress(bare, o);
-    AIVERSE_TEST_CHECK(s.color && !s.normal && !s.orm && decode(s).orm.empty() && !neuralProgram(s, "a", "b")->outputs.count("normal"));
+    NEMI_TEST_CHECK(s.color && !s.normal && !s.orm && decode(s).orm.empty() && !neuralProgram(s, "a", "b")->outputs.count("normal"));
     refuses([&] { SurfaceMaps m; m.width = m.height = 64; compress(m); }, "no maps");
     refuses([&] { auto m = bare; m.width = 250; compress(m); }, "multiples of 32");
     refuses([&] { auto m = bare; m.normal.resize(8); compress(m); }, "same size");

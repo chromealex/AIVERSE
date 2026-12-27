@@ -37,7 +37,7 @@
     "engine/playtest/Playtest.h",
     "engine/playtest/PlaytestReport.cpp",
     "skills/catalog.json",
-    "skills/verification/aiverse-playtest/SKILL.md",
+    "skills/verification/nemi-playtest/SKILL.md",
     "tests/playtest_headless.py",
     "tests/playtest_mcp.py",
     "tests/playtest_test.cpp",
@@ -82,15 +82,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/verification/aiverse-playtest registered in the generated catalog with RU/EN intent aliases; catalog check and strict skill audit pass.",
+      "note": "skills/verification/nemi-playtest registered in the generated catalog with RU/EN intent aliases; catalog check and strict skill audit pass.",
       "evidence": [
-        "skills/verification/aiverse-playtest/SKILL.md",
+        "skills/verification/nemi-playtest/SKILL.md",
         "skills/catalog.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "playtest_run and playtest_report_get in Workspace; CTest playtest_mcp drives the built aiversemcp on a copied template game (report files, frames, replays verified with lockstep_replay_verify, confinement refusals, game data unchanged); audit_registry PASS playtest.",
+      "note": "playtest_run and playtest_report_get in Workspace; CTest playtest_mcp drives the built nemimcp on a copied template game (report files, frames, replays verified with lockstep_replay_verify, confinement refusals, game data unchanged); audit_registry PASS playtest.",
       "evidence": [
         "tests/playtest_mcp.py",
         "tools/mcp/audit_registry.py",
@@ -151,7 +151,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "aiverse_headless --playtest / --playtest-report; prints the runner's usual Result/Player/Checksum lines so tools/bots/sweep.py stays compatible.",
+      "note": "nemi_headless --playtest / --playtest-report; prints the runner's usual Result/Player/Checksum lines so tools/bots/sweep.py stays compatible.",
       "evidence": [
         "apps/headless/main.cpp",
         "docs/evidence/agent-playtest-headless-2026-12-12.json"
@@ -202,7 +202,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-playtest"
+      "nemi-playtest"
     ],
     "mcp_tools": [
       "playtest_run",

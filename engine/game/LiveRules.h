@@ -20,7 +20,7 @@
 #include "GameData.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 inline constexpr std::size_t kRulesTuningMaxBytes = 64u * 1024u;
 inline constexpr std::size_t kRulesTuningMaxOps = 64;
@@ -35,4 +35,4 @@ void copyRulesTuning(const Rules& from, Rules& to);
 // Read model for MARKUP/MCP: the tunable fields of every type with their current values.
 Json rulesTuningSchema(const Rules& rules);
 
-} // namespace aiverse::game
+} // namespace nemi::game

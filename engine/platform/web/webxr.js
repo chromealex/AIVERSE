@@ -1,7 +1,7 @@
-// AIVERSE XR · WebXR frame packer (roadmap xr-ar, stage X9a).
+// Nemi XR · WebXR frame packer (roadmap xr-ar, stage X9a).
 // Captures one XRFrame into a Float32Array in the layout of engine/xr/WebXrProtocol.h; the engine decodes it
 // into XrFrame / ArFrame. Capture and forwarding only: no bindings or actions live here (InputFlow owns them).
-// Works as a classic script (globalThis.aiverseWebXr) and as a CommonJS module (tests run it under Node).
+// Works as a classic script (globalThis.nemiWebXr) and as a CommonJS module (tests run it under Node).
 (function (root) {
   'use strict';
   var MAGIC = 22610, VERSION = 1, HEADER = 13, MAX_BUTTONS = 8, MAX_AXES = 4, JOINTS = 25;
@@ -208,5 +208,5 @@
               createState: createState, frameSize: frameSize, pack: pack,
               VIEW_FLOATS: VIEW_FLOATS, packViews: packViews, createHost: createHost };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else root.aiverseWebXr = api;
+  else root.nemiWebXr = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 uint32_t noteSpan(const Score& s, const Note& n) {
     if (n.start >= s.frames || n.instrument >= s.instruments.size()) return 0;
@@ -121,4 +121,4 @@ std::string encodeWav(const std::vector<int16_t>& pcm, int channels, int sampleR
     return s;
 }
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

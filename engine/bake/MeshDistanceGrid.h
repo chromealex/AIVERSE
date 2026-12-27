@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bake {
+namespace nemi::bake {
 struct MeshDistanceGrid {
     render::float3 origin{};
     float spacing=1;

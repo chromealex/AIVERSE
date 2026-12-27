@@ -4,7 +4,7 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
-namespace aiverse::game {
+namespace nemi::game {
 struct MapGrid; class GameView;
 class GamePaintLayers {
 public:

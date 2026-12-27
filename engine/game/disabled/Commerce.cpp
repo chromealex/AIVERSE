@@ -1,12 +1,12 @@
 // City economy adapter for packaged clients built without the "commerce" engine module
-// (packaging.engineModules, CMake AIVERSE_GAME_WITH_COMMERCE=OFF). Commerce stays inactive: no system,
+// (packaging.engineModules, CMake NEMI_GAME_WITH_COMMERCE=OFF). Commerce stays inactive: no system,
 // hash, save block or command handling, exactly like rules without "commerce". Rules with a "commerce"
 // block fail at match start with a readable error. The Lua table `commerce` keeps only active() (false).
 #include "../Commerce.h"
 #include "../ScriptInternal.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 [[noreturn]] void missingModule() {
     throw std::runtime_error("rules.commerce: this client was built without the commerce module; "
@@ -60,4 +60,4 @@ void openCommerceApi(Vm& vm) {
 }
 } // namespace script
 
-} // namespace aiverse::game
+} // namespace nemi::game

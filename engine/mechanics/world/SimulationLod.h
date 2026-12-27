@@ -6,7 +6,7 @@
 #include <limits>
 #include <span>
 
-namespace aiverse::world {
+namespace nemi::world {
 // Scheduling policy for work that the owning system explicitly declares safe
 // to run less frequently (AI decisions, offscreen planning, etc.). Never use
 // this to skip authoritative physics, collision, damage, ownership or WAL.

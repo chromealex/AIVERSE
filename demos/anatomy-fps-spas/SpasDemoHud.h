@@ -16,7 +16,7 @@
 #include <cstdio>
 #include <string>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 namespace hud_style {
 constexpr float kMarginPx = 14.0f;
@@ -167,7 +167,7 @@ inline void drawTopTelemetryBar(const SpasHudState& state,
     constexpr ImGuiWindowFlags kFlags =
         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar;
     if (ImGui::Begin("Anatomy Telemetry", nullptr, kFlags)) {
-        ImGui::TextColored({0.95f, 0.97f, 1.0f, 1.0f}, "AIVERSE Schism | %s%s",
+        ImGui::TextColored({0.95f, 0.97f, 1.0f, 1.0f}, "Nemi Schism | %s%s",
                            presetLabel(state.gore.preset), state.slowMo ? " [SLOW-MO 0.25x]" : "");
         ImGui::TextColored({0.88f, 0.94f, 1.0f, 1.0f}, "Weapon: %s | Physics: %s",
                            armoryWeaponLabel(activeW), reactionLabel(state.gore.reactionMode));
@@ -435,4 +435,4 @@ inline SpasHudOutput drawSpasDemoHud(render::ImGuiLayer& ui, float dt, SpasHudSt
     return out;
 }
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

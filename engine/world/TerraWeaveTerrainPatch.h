@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct TerrainPatch {
     world::Cell cell{};
@@ -297,4 +297,4 @@ private:
     std::map<world::Cell,TerrainCollisionRange> active_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

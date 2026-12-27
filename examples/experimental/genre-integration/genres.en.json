@@ -39,7 +39,7 @@
   "genres.editor.saved": "Saved",
   "genres.editor.rules": "Rules",
   "genres.editor.map": "Map",
-  "genres.editor.missing": "Build aiverse_genre_client first.",
+  "genres.editor.missing": "Build nemi_genre_client first.",
   "genres.editor.running": "Game is running in a separate window.",
   "genres.editor.invalid": "Check the project data; details are in the console."
 }

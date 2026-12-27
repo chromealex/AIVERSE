@@ -26,7 +26,7 @@ New terrain pack:48PBRweight/macro tiles plus shared1K/4m graph atlases. Flora:
 snapshot, existing cuts/water exclusion retained. Material overrides passed via
 existing rules view.materials; StaticModel paths updated consistently in copy.
 
-Actually run: native aiverse_editor+aiverse_studio builds PASS
+Actually run: native nemi_editor+nemi_studio builds PASS
 terrain-detail-editors-build.log; native vegetation export PASS flora-full-v8.log;
 48tile offline detail bake+atlas package PASS terrain-detail-full-bake.log;
 editor map_info dirty:false; screenshot/geometry_stats on both ports47325/47326.

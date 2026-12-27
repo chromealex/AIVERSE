@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 inline constexpr size_t kMaxWaterConfluenceInlets=4;
 
 // The host creates a separate junction Entity and supplies generation-safe
@@ -55,4 +55,4 @@ inline void registerNereidConfluencePersistence(Simulation& sim) {
     sim.registerPersistentComponent<WaterConfluenceComponent>(
         "nereid.confluence",1);
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

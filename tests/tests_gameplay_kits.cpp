@@ -1,7 +1,7 @@
-// aiverse_tests part 7: directly controlled heroes, progression, encounters, map rules, client kit, skill
+// nemi_tests part 7: directly controlled heroes, progression, encounters, map rules, client kit, skill
 // objects, driving, arsenal, commerce, career, BW AI, traffic, city, water, city server, rules
 // split, colliders, UI plugins.on, game.start, graphics, tight atlases (registered last).
-#define AIVERSE_TEST_PART 7
+#define NEMI_TEST_PART 7
 #include "UnitTests.h"
 #include "../engine/data/JsonCompose.h"
 #include "../engine/roads/RoadNet.h"
@@ -24,7 +24,7 @@
 #include "engine/game/ScriptInternal.h"
 #include "engine/view/game/GameViewScript.h"
 #include "apps/editor/core/NativeBuild.h"
-using namespace aiverse::render;   // as from this point of the former single tests.cpp
+using namespace nemi::render;   // as from this point of the former single tests.cpp
 #include "UnitTestsFiles.h"
 #include "UnitTestsAudio.h"
 #include "UnitTestsAtlas.h"
@@ -73,7 +73,7 @@ TEST(bw_player_mods_by_count_table) {
 // model space; mirrored nodes keep front faces; animated models and kept nodes are left alone.
 #include "engine/render/ModelMerge.h"
 TEST(model_merge_static_primitives) {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     auto make = [] {
         Model m;
         m.materials.resize(2);m.materials[0].name = "paint";m.materials[1].name = "glass";
@@ -298,14 +298,14 @@ TEST(graphics_setting_from_game_json_and_command_line) {
     CHECK(!platform::wantVulkan(desktop));
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE   // dropForeignCMakeCache is in the editor core
+#ifdef NEMI_TESTS_EDITOR_CORE   // dropForeignCMakeCache is in the editor core
 TEST(native_build_drops_cache_of_another_engine_folder) {
     namespace fs = std::filesystem;
-    using namespace aiverse::editor;
-    const fs::path bd = fs::temp_directory_path() / "aiverse_native_cache_test";
+    using namespace nemi::editor;
+    const fs::path bd = fs::temp_directory_path() / "nemi_native_cache_test";
     fs::remove_all(bd);
     fs::create_directories(bd / "CMakeFiles");
-    const std::string eng = AIVERSE_SOURCE_DIR;
+    const std::string eng = NEMI_SOURCE_DIR;
     auto write = [&](const std::string& home) {
         std::ofstream(bd / "CMakeCache.txt") << "CMAKE_CACHEFILE_DIR:INTERNAL=" << bd.string() << "\nCMAKE_HOME_DIRECTORY:INTERNAL=" << home << "\n";
     };
@@ -320,11 +320,11 @@ TEST(native_build_drops_cache_of_another_engine_folder) {
     CHECK(!dropForeignCMakeCache(bd.string(), eng));                 // nothing left to drop
     fs::remove_all(bd);
 }
-#endif   // AIVERSE_TESTS_EDITOR_CORE
+#endif   // NEMI_TESTS_EDITOR_CORE
 
 #include "engine/view/ProjectilePresentation.h"
 TEST(projectile_presentation_segment_origin_and_shared_sample) {
-    using namespace aiverse;
+    using namespace nemi;
     view::ProjectilePresentation a, b;
     const view::FlightSegment emission{1, view::FlightOrigin::Emission, {0,0,0}};
     a.begin(emission, {0,2,0}); b.begin(emission, {0,2,0});
@@ -348,7 +348,7 @@ TEST(projectile_presentation_segment_origin_and_shared_sample) {
 }
 
 TEST(projectile_origin_versioned_archive) {
-    using namespace aiverse;
+    using namespace nemi;
     projectile::State state;
     state.origin = projectile::FlightOrigin::Ricochet;
     state.enabled = true;
@@ -372,7 +372,7 @@ TEST(projectile_origin_versioned_archive) {
 }
 
 TEST(projectile_shared_branch_provenance) {
-    using namespace aiverse;
+    using namespace nemi;
     projectile::ProjectileFlight flight;
     flight.enabled=true;
     projectile::ProjectileModifier modifier;
@@ -413,7 +413,7 @@ TEST(fx_finish_consumes_last_motion_once) {
     std::vector<fx::FxParticleInfo> particles;
     ps.snapshot(particles);
     CHECK(particles.size()==10);
-    CHECK(std::any_of(particles.begin(),particles.end(),[](const auto& p){return aiverse::render::length(p.pos-aiverse::render::float3{1,0,0})<1e-5f;}));
+    CHECK(std::any_of(particles.begin(),particles.end(),[](const auto& p){return nemi::render::length(p.pos-nemi::render::float3{1,0,0})<1e-5f;}));
     CHECK(!ps.playing(h));
     const auto count=particles.size();
     ps.update(.01f);ps.snapshot(particles);
@@ -437,14 +437,14 @@ TEST(fx_motion_finished_without_rendered_entity) {
     bridge.update(*sim,nullptr); ps.update(.01f);
     std::vector<fx::FxParticleInfo> particles; ps.snapshot(particles);
     CHECK(particles.size()==10);
-    CHECK(std::any_of(particles.begin(),particles.end(),[](const auto& p){return aiverse::render::length(p.pos-aiverse::render::float3{1,0,0})<1e-5f;}));
+    CHECK(std::any_of(particles.begin(),particles.end(),[](const auto& p){return nemi::render::length(p.pos-nemi::render::float3{1,0,0})<1e-5f;}));
     bridge.update(*sim,nullptr);ps.update(.01f);ps.snapshot(particles);
     CHECK(particles.size()==10);
 }
 
 #include "engine/mechanics/AttackTiming.h"
 TEST(attack_phase_fractional_time_is_conserved) {
-    using namespace aiverse;
+    using namespace nemi;
     using namespace lib::mechanics;
     AttackTimingState state;
     beginAttackWindup(state,Entity{1,1},Real::fromRatio(3,100));
@@ -465,7 +465,7 @@ TEST(attack_phase_fractional_time_is_conserved) {
 }
 
 TEST(precise_windup_cooldown_preserves_authored_period) {
-    using namespace aiverse;
+    using namespace nemi;
     auto map=Json::parse(flatMap(12,12,""));
     map.set("entities",Json::parse(R"([{"type":"shooter","owner":1,"pos":[2,2]},{"type":"target","owner":2,"pos":[4,2]}])"));
     auto sim=makeSimJson(R"({"types":{"shooter":{"weapons":[{"range":8,"damage":1,"cooldown":0.02,"windup":0.3,"preciseCooldown":true}]},"target":{"health":{"max":100000}}}})",map.dump());
@@ -490,7 +490,7 @@ TEST(precise_windup_cooldown_preserves_authored_period) {
 }
 
 TEST(precise_windup_subtick_recovery_and_cancellation) {
-    using namespace aiverse;
+    using namespace nemi;
     using namespace lib::mechanics;
     auto map=Json::parse(flatMap(12,12,""));
     map.set("entities",Json::parse(R"([{"type":"shooter","owner":1,"pos":[2,2]},{"type":"target","owner":2,"pos":[4,2]}])"));
@@ -547,7 +547,7 @@ TEST(precise_windup_subtick_recovery_and_cancellation) {
 #include "engine/view/MapProjection.h"
 #include <limits>
 TEST(map_projection_crop_roundtrip_and_frame) {
-    using namespace aiverse;
+    using namespace nemi;
     view::MapProjection projection;
     CHECK(projection.set(10,20,30,60));
     const auto point=projection.point(.25f,.75f);
@@ -570,7 +570,7 @@ TEST(map_projection_crop_roundtrip_and_frame) {
 // The game HUD and the Studio overlay preview share one minimap raster: authored
 // bounds crop it, invalid scene types are skipped and view.minimap=false hides a type.
 TEST(planar_minimap_shared_bounds_and_scene_guards) {
-    using namespace aiverse;
+    using namespace nemi;
     game::MapGrid grid; grid.init(40,20);
     for (auto& f : grid.flags) f = game::kCellGround;
     auto layout=game::minimap::resolveLayout(Json::parse(R"({"minimap":{"bounds":[10,0,30,20],"cameraFrame":"rectangle"}})"),Json::object(),40,20);
@@ -603,7 +603,7 @@ TEST(planar_minimap_shared_bounds_and_scene_guards) {
 
 #include "engine/view/PortraitOptions.h"
 TEST(portrait_options_inheritance_and_background) {
-    using namespace aiverse;
+    using namespace nemi;
     const auto defaults=Json::parse(R"({"model":"models/portrait.glb","zoom":2,"background":[0.1,0.2,0.3]})");
     const render::float4 player{.8f,.1f,.2f,1};
     auto look=view::PortraitOptions::resolve(Json::parse(R"({"background":"player","focusHeight":0.7})"),defaults,player);
@@ -618,12 +618,12 @@ TEST(portrait_options_inheritance_and_background) {
 }
 
 TEST(model_material_additive_policy) {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     auto mode=AlphaMode::Opaque;
     CHECK(parseMaterialBlend("additive",mode));
-    CHECK(alphaBlended(mode) && materialBlendMode(mode)==aiverse::gfx::BlendMode::Additive);
+    CHECK(alphaBlended(mode) && materialBlendMode(mode)==nemi::gfx::BlendMode::Additive);
     CHECK(parseMaterialBlend("additive-unweighted",mode));
-    CHECK(alphaBlended(mode) && materialBlendMode(mode)==aiverse::gfx::BlendMode::AdditiveUnweighted);
+    CHECK(alphaBlended(mode) && materialBlendMode(mode)==nemi::gfx::BlendMode::AdditiveUnweighted);
     CHECK(!parseMaterialBlend("invalid",mode));
     CHECK(mode==AlphaMode::AdditiveUnweighted);
     CHECK(!alphaBlended(AlphaMode::Mask) && !alphaBlended(AlphaMode::Opaque));
@@ -646,7 +646,7 @@ TEST(particle_blend_space_roundtrip_and_trail_override) {
 
 TEST(models_mdl_preserves_additive_layers) {
     using namespace mdxtest;
-    using namespace aiverse::render;
+    using namespace nemi::render;
     std::string text=kMdl;
     const std::string layer="Layer { FilterMode Transparent, TwoSided, static TextureID 0, }";
     const auto at=text.find(layer);CHECK(at!=std::string::npos);if(at==std::string::npos)return;
@@ -665,7 +665,7 @@ TEST(models_mdl_preserves_additive_layers) {
     CHECK(found);
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/MaterialOps.h"
 TEST(materials_additive_authoring_validation) {
     for (const char* mode : {"opaque", "mask", "blend", "alpha", "additive", "additive-unweighted"}) {

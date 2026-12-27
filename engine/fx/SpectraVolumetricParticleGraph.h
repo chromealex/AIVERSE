@@ -6,7 +6,7 @@
 #include "VfxGraph.h"
 #include <algorithm>
 #include <cmath>
-namespace aiverse::spectra {
+namespace nemi::spectra {
 enum class VolumetricParticleShape : uint8_t { Sphere, Ellipsoid, Box, Capsule };
 struct VolumetricParticleMaterial {
     bool enabled=false;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add a Warcraft III *visual scene* to an existing AIVERSE project.
+"""Add a Warcraft III *visual scene* to an existing Nemi project.
 
 Native map.entities + native rules.type view.model are used. User-owned model
 and dependent BLP files are copied into project content when --game-data is set.

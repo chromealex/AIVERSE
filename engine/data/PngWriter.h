@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::data {
+namespace nemi::data {
 
 inline void pngPutU32(std::vector<uint8_t>& out, uint32_t value) {
     out.push_back(uint8_t(value >> 24)); out.push_back(uint8_t(value >> 16));
@@ -58,4 +58,4 @@ inline std::vector<uint8_t> pngEncodeRgba8Stored(uint32_t width, uint32_t height
     return file;
 }
 
-} // namespace aiverse::data
+} // namespace nemi::data

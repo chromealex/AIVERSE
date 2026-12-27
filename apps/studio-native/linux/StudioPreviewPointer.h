@@ -3,7 +3,7 @@
 #include <gtk/gtk.h>
 #include <cmath>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioPreviewPointer {
 public:
     StudioPreviewPointer(GtkWidget* area, StudioSurface surface, StudioHost& host)

@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 // The workers that import a model read ordinary files. Publish a file only
 // after every verified pack part has arrived, then let its usual owner load it.
 struct BenchWebExhibits {

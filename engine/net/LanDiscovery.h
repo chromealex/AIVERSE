@@ -3,7 +3,7 @@
 #include "Socket.h"
 #include <map>
 
-namespace aiverse::net {
+namespace nemi::net {
 class LanDiscovery {
 public:
     static constexpr uint16_t port = 27017;
@@ -21,5 +21,5 @@ private:
     std::string label_;
     uint16_t relayPort_ = 0;
 };
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

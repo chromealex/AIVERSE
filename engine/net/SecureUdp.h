@@ -25,7 +25,7 @@
 #include "Datagram.h"
 #include "MatchTicket.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 struct SecureLinkConfig {
     uint32_t connectTimeoutMs = 10000;
@@ -84,5 +84,5 @@ private:
 void sendBattlePing(DatagramPort& port, const Address& server, uint64_t nowMs);
 bool readBattlePong(const uint8_t* data, size_t n, uint64_t nowMs, uint32_t& rttMs, uint8_t& loadPercent);
 
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

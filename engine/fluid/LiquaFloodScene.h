@@ -8,7 +8,7 @@
 #include <set>
 #include <tuple>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 struct LiquaFloodScene {
     uint32_t surfaceId = 0;
@@ -129,4 +129,4 @@ inline Json liquaFloodJson(const LiquaFloodScene& scene) {
     return j;
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

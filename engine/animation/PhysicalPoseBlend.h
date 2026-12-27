@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <span>
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 inline bool validPhysicalNode(const render::NodePose& n) {
     for (float value:{n.t.x,n.t.y,n.t.z,n.r.x,n.r.y,n.r.z,n.r.w,
                       n.s.x,n.s.y,n.s.z})
@@ -45,4 +45,4 @@ inline bool blendPhysicalPose(render::Pose& animated,
     }
     return true;
 }
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

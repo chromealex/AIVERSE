@@ -11,5 +11,5 @@ import './ui/studio-page.css';
 import './ui/graphite.css';
 
 const el = document.getElementById('root');
-if (!el) throw new Error('AIVERSE Studio root not found');
+if (!el) throw new Error('Nemi Studio root not found');
 createRoot(el).render(<React.StrictMode><App /></React.StrictMode>);

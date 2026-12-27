@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 
 class TlsEngine {
   public:
@@ -41,15 +41,15 @@ std::unique_ptr<TlsEngine> createTlsServer(const std::string &certPem, const std
 const char *tlsBackendName();
 bool tlsAvailable();
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail
 
-namespace aiverse::grpc {
+namespace nemi::grpc {
 // Android: the TLS backend calls javax.net.ssl.SSLEngine through JNI. Hosts should register the
 // process JavaVM once (NativeActivity: app->activity->vm); without it the backend falls back to
 // JNI_GetCreatedJavaVMs (public from API 31). No-op on other platforms.
 void setAndroidJavaVM(void *javaVm);
-} // namespace aiverse::grpc
+} // namespace nemi::grpc
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail

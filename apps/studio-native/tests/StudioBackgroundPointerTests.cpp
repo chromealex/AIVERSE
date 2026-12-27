@@ -1,7 +1,7 @@
 #include "apps/studio-native/StudioBackgroundPointer.h"
 #include <cstdio>
 #include <cstdlib>
-using aiverse::studio::StudioBackgroundPointer;
+using nemi::studio::StudioBackgroundPointer;
 static int failures=0;
 #define CHECK(x) do{if(!(x)){std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#x);++failures;}}while(0)
 int main(){

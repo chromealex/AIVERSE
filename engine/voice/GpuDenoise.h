@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 // State of one bin as a vec4: noise, smoothed, prevGain, prevGamma (same order as DenoiseBin).
 struct GpuDenoiseState {
@@ -114,4 +114,4 @@ public:
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
 };
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

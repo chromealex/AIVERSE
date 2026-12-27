@@ -56,16 +56,16 @@ jobs:
           set -euo pipefail
           cmake -S . -B build/terraweave-main-qa \
             -DCMAKE_BUILD_TYPE=Debug \
-            -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON \
-            -DAIVERSE_BUILD_CLIENT=OFF \
-            -DAIVERSE_BUILD_SERVER=OFF \
-            -DAIVERSE_BUILD_HEADLESS=ON \
-            -DAIVERSE_BUILD_TOOLS=ON \
-            -DAIVERSE_ENABLE_PHYSICS=ON \
-            -DAIVERSE_BUILD_PHYSICS_DEMO=OFF \
-            -DAIVERSE_PLACE_FAST_DEBUG=ON \
-            -DAIVERSE_FBX=OFF \
+            -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON \
+            -DNEMI_BUILD_CLIENT=OFF \
+            -DNEMI_BUILD_SERVER=OFF \
+            -DNEMI_BUILD_HEADLESS=ON \
+            -DNEMI_BUILD_TOOLS=ON \
+            -DNEMI_ENABLE_PHYSICS=ON \
+            -DNEMI_BUILD_PHYSICS_DEMO=OFF \
+            -DNEMI_PLACE_FAST_DEBUG=ON \
+            -DNEMI_FBX=OFF \
             2>&1 | tee integration-configure.log
       - name: Build all native targets before any CTest
         shell: bash

@@ -52,7 +52,7 @@
     "engine/fluid/GpuLiquaLattice.h",
     "engine/fluid/LiquaLattice.h",
     "engine/fluid/LiquaLatticeEcs.h",
-    "skills/world/aiverse-liqua/SKILL.md",
+    "skills/world/nemi-liqua/SKILL.md",
     "tests/fluid/liqua_gpu_runner_test.py",
     "tests/fluid/liqua_lattice_test.cpp",
     "tests/liqua_mcp.py",
@@ -94,9 +94,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Updated aiverse-liqua. Catalog and strict audit passed.",
+      "note": "Updated nemi-liqua. Catalog and strict audit passed.",
       "evidence": [
-        "skills/world/aiverse-liqua/SKILL.md",
+        "skills/world/nemi-liqua/SKILL.md",
         "docs/evidence/liqua-apic-f17-mac.json"
       ]
     },
@@ -229,7 +229,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-liqua"
+      "nemi-liqua"
     ],
     "mcp_tools": [
       "liqua_preview"

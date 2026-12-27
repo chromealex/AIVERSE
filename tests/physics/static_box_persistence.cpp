@@ -8,7 +8,7 @@
 #include <string>
 #include <stdexcept>
 
-using namespace aiverse::physics;
+using namespace nemi::physics;
 // Test double for the uint64 subset of Archive's little-endian contract.
 struct Bytes {
     std::string data;

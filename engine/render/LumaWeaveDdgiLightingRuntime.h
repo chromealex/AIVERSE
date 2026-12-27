@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiSpatialGpu.h"
 #include "LumaWeaveDdgiLightGridGpu.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct DdgiLightingPipelines {
  gfx::ComputeHandle candidates,queue,args,trace,visibilityInit,visibilityScatter,reduction,accumulate,publish;
 };

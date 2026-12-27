@@ -4,7 +4,7 @@
 #include "LumaWeaveHybridFusedDispatch.h"
 #include "LumaWeaveHybridResolve.h"
 #include "LumaWeaveHybridStreamingDepth.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridPipelines {
  gfx::ComputeHandle depth{},pack{},trace{},resolve{},streaming{};
  bool valid() const {return (streaming.valid()||(depth.valid()&&pack.valid()))&&trace.valid()&&resolve.valid();}

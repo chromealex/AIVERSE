@@ -19,7 +19,7 @@
 #include "engine/render/Animation.h"
 #include <string>
 #include <vector>
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct MetaHumanReport {
     bool detected=false;
     int score=0;                          // evidence count (>=3 = MetaHuman)

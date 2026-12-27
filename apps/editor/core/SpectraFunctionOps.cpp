@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs=std::filesystem;
 std::string safeName(const Json& p,const char* field) {
@@ -192,4 +192,4 @@ void registerSpectraFunctionOps(Workspace& ws) {
     });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

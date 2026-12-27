@@ -9,7 +9,7 @@
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/handoff/studio-html5/world-maintenance-2026-12-03.md",
-    "skills/world/aiverse-persistent-world/SKILL.md",
+    "skills/world/nemi-persistent-world/SKILL.md",
     "tools/studio/test_world_persistence_panel.py",
     "docs/agent-handoffs/roadmap-world-2026-12-03.md"
   ],
@@ -45,7 +45,7 @@
       "status": "pass",
       "note": "Rediscover the active job after switching projects.",
       "evidence": [
-        "skills/world/aiverse-persistent-world/SKILL.md"
+        "skills/world/nemi-persistent-world/SKILL.md"
       ]
     },
     "mcp": {
@@ -137,7 +137,7 @@
       "status": "pass",
       "note": "Updated usage and compatibility notes.",
       "evidence": [
-        "skills/world/aiverse-persistent-world/SKILL.md"
+        "skills/world/nemi-persistent-world/SKILL.md"
       ]
     },
     "publishing": {
@@ -148,7 +148,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-persistent-world"
+      "nemi-persistent-world"
     ],
     "mcp_tools": [
       "world_job_start",

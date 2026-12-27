@@ -1,12 +1,12 @@
 #include <array>
-#include <aiverselib/runtime/Bounded.h>
-#include <aiverselib/runtime/HotReload.h>
-#include <aiverselib/runtime/WorkBudget.h>
-#include <aiverselib/runtime/StateDiff.h>
-#include <aiverselib/runtime/NativeTrace.h>
+#include <nemilib/runtime/Bounded.h>
+#include <nemilib/runtime/HotReload.h>
+#include <nemilib/runtime/WorkBudget.h>
+#include <nemilib/runtime/StateDiff.h>
+#include <nemilib/runtime/NativeTrace.h>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::lib::runtime;
+using namespace nemi::lib::runtime;
 #define CHECK(x) do{if(!(x)){std::cerr<<"failed "<<__LINE__<<"\n";std::exit(1);}}while(false)
 struct State{std::map<std::string,std::int64_t> values;std::map<std::string,std::vector<std::int64_t>> arrays;};
 int main(){

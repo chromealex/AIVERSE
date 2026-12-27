@@ -20,7 +20,7 @@
 #include <vector>
 #include "../sim/Simulation.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 struct SessionConfig {
     uint32_t inputDelay = 2;
@@ -144,4 +144,4 @@ private:
     std::function<void(bool)> rollbackHook_;
 };
 
-} // namespace aiverse::net
+} // namespace nemi::net

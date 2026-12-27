@@ -223,7 +223,7 @@ def extract(model, placement, unit_scale, np):
         diagnostics.append({"id":guid(e),"type":e.is_a(),"reason":str(exc) if isinstance(exc, ValueError) else "unsupported IFC representation or placement"})
     def ordered(seq):
         return sorted(seq,key=guid)
-    out = {"schema":1,"format":"aiverse-bim","synthetic":True,"units":"m","ifcSchema":schema,
+    out = {"schema":1,"format":"nemi-bim","synthetic":True,"units":"m","ifcSchema":schema,
            "buildings":[],"storeys":[],"spaces":[],"doors":[],"verticalConnectors":[],"diagnostics":diagnostics}
     for b in ordered(buildings):
         out["buildings"].append({"id":guid(b),"name":name(b)})

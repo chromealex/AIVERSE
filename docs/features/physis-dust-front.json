@@ -20,8 +20,8 @@
     "engine/render/WeatherVolumes.cpp",
     "engine/render/WeatherVolumes.h",
     "engine/world/PhysisWeatherPresentation.h",
-    "skills/visuals/aiverse-prisma/references/atmosphere.md",
-    "skills/world/aiverse-physis/SKILL.md",
+    "skills/visuals/nemi-prisma/references/atmosphere.md",
+    "skills/world/nemi-physis/SKILL.md",
     "tests/physis_weather_presentation_test.cpp",
     "tests/physis_weather_test.cpp",
     "tests/render/weather_frame.cpp",
@@ -63,10 +63,10 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-physis and the atmosphere reference of aiverse-prisma name it.",
+      "note": "nemi-physis and the atmosphere reference of nemi-prisma name it.",
       "evidence": [
-        "skills/world/aiverse-physis/SKILL.md",
-        "skills/visuals/aiverse-prisma/references/atmosphere.md"
+        "skills/world/nemi-physis/SKILL.md",
+        "skills/visuals/nemi-prisma/references/atmosphere.md"
       ]
     },
     "mcp": {
@@ -169,8 +169,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-physis",
-      "aiverse-prisma"
+      "nemi-physis",
+      "nemi-prisma"
     ],
     "mcp_tools": [
       "physis_get",

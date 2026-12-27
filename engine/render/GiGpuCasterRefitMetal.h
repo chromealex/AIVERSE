@@ -21,7 +21,7 @@
 #include "MacroAnalytic.h"
 #include "Renderer3D.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GiGpuVertexCasterRange {
     const Model* model=nullptr; // borrowed until synchronous encoding
     gfx::BufferHandle vertices{},indices{};
@@ -130,7 +130,7 @@ struct alignas(16) GiGpuCasterExpandUniforms {
     std::array<uint32_t,4> span{};  // primitive first vertex, vertex count
 };
 static_assert(sizeof(GiGpuCasterExpandUniforms)==96);
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kGiGpuCasterExpandMsl = "";
 #else
 inline constexpr const char* kGiGpuCasterExpandMsl=R"MSL(
@@ -163,7 +163,7 @@ kernel void cs_main(device Tri* tris [[buffer(0)]],device const uint* vertices [
 }
 )MSL";
 #endif
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kGiGpuCasterRefitMsl = "";
 #else
 inline constexpr const char* kGiGpuCasterRefitMsl=R"MSL(
@@ -412,4 +412,4 @@ inline bool encodeGiGpuCasterCandidateMetal(gfx::Device& dev,
     return encodeGiGpuMixedCasterCandidateMetal(dev,{expand,refit,{},{}},prefix,ranges,{},
                                                 sceneToken,revision,buffers,receipt);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

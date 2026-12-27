@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfPlanetPrecision.h"
 #include "LumaWeaveHybridSdfHeightDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfRegionalPlanetParams {
  float originVoxel[4],radial[4],offset[4];
  float right[4],up[4],forward[4]; // local basis in planet axes
@@ -49,13 +49,13 @@ layout(std140,binding=8) uniform Params{vec4 originVoxel,radial,offset,right,up,
 )S")+sdfPlanetPrecisionMath+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+sdfRegionalPlanetBody+"}";
 }
 inline std::string sdfRegionalPlanetMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3
 #define vec4 float4
 struct Params{float4 originVoxel,radial,offset,right,up,forward,grid,settings;uint4 counts,face;};
-)S"))+sdfPlanetPrecisionMath+AIVERSE_MSL_SOURCE(R"S(
+)S"))+sdfPlanetPrecisionMath+NEMI_MSL_SOURCE(R"S(
 kernel void generateRegionalPlanet(const device float* heights [[buffer(0)]],device float2* outputValues [[buffer(1)]],constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
  float4 originVoxel=u.originVoxel,radial=u.radial,offset=u.offset,right=u.right,up=u.up,forward=u.forward,grid=u.grid,settings=u.settings;
  uint4 counts=u.counts,face=u.face;

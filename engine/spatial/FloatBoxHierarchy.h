@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Float box hierarchy for SPATIUM stage 45 distance queries (mesh SDF, SDF
 // primitive BVH): object-median splits (buildMedianSplitHierarchy, stable
@@ -57,4 +57,4 @@ inline float boxNodeDistance2(const GpuBoxNode& n,const std::array<float,3>& p){
     return s;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

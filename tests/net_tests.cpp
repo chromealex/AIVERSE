@@ -1,5 +1,5 @@
 // Tests for networking: rollback snapshots, protocol, transports, lockstep/rollback sessions,
-// server rooms and matchmaking. Run: ./aiverse_net_tests (from the repo root or with AIVERSE_SOURCE_DIR).
+// server rooms and matchmaking. Run: ./nemi_net_tests (from the repo root or with NEMI_SOURCE_DIR).
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -38,7 +38,7 @@
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 
-using namespace aiverse;
+using namespace nemi;
 
 static int g_failed = 0, g_checks = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failed; std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -47,11 +47,11 @@ struct Reg { Reg(const char* n, std::function<void()> f) { registry().push_back(
 #define TEST(name) static void name(); static Reg reg_##name(#name, name); static void name()
 
 #include "engine/platform/TemplatesDir.h"
-#ifndef AIVERSE_SOURCE_DIR
-#define AIVERSE_SOURCE_DIR "."
+#ifndef NEMI_SOURCE_DIR
+#define NEMI_SOURCE_DIR "."
 #endif
-static const std::string kSkirmish = aiverse::platform::templatesDir(AIVERSE_SOURCE_DIR) + "/skirmish";
-static const std::string kMushrooms = aiverse::platform::templatesDir(AIVERSE_SOURCE_DIR) + "/mushrooms";
+static const std::string kSkirmish = nemi::platform::templatesDir(NEMI_SOURCE_DIR) + "/skirmish";
+static const std::string kMushrooms = nemi::platform::templatesDir(NEMI_SOURCE_DIR) + "/mushrooms";
 
 static std::unique_ptr<Simulation> makeSim(const std::string& game, const std::string& map, uint64_t seed) {
     SimConfig cfg; cfg.seed = seed;
@@ -238,7 +238,7 @@ static void pump(NetPlayer& p, uint64_t now, double dt) {
 static const std::filesystem::path kReplayRoot = [] {
     namespace fs = std::filesystem;
     const auto base = fs::temp_directory_path();
-    const auto prefix = "aiverse_net_test_replays-" + std::to_string(net::nowMs()) + "-";
+    const auto prefix = "nemi_net_test_replays-" + std::to_string(net::nowMs()) + "-";
     for (unsigned i = 0;; ++i) {
         auto dir = base / (prefix + std::to_string(i));
         if (fs::create_directory(dir)) return dir;
@@ -665,7 +665,7 @@ TEST(net_crashing_out_still_costs_rating) {
 
 TEST(net_server_verdict_matches_offline_on_a_tile_map) {
     // The server's re-simulation must load maps exactly like the game: 2D tile maps get their tileset.
-    const std::string dir = aiverse::platform::templatesDir(AIVERSE_SOURCE_DIR) + "/tiles2d";
+    const std::string dir = nemi::platform::templatesDir(NEMI_SOURCE_DIR) + "/tiles2d";
     Json manifest = Json::parseFile(dir + "/game.json");
     const std::string mapFile = manifest["maps"][size_t(0)].getStr("file");
     auto data = netgame::loadMatchData(dir, mapFile);
@@ -1001,7 +1001,7 @@ TEST(net_rating_signs_in_shipped_tables) {
     // The client supplies a positive magnitude. The bundled UI font supports ASCII signs.
     for (const auto& lang : i18n::siteLanguages()) {
         i18n::Localization loc;
-        loc.addTable(lang, Json::parseFile(std::string(AIVERSE_SOURCE_DIR) + "/engine/assets/lang/" + lang + ".json"));
+        loc.addTable(lang, Json::parseFile(std::string(NEMI_SOURCE_DIR) + "/engine/assets/lang/" + lang + ".json"));
         loc.setLanguage(lang);
         CHECK(net::translate(loc, net::NetText("net.rating_up").num("delta", 18)).find("+18") != std::string::npos);
         CHECK(net::translate(loc, net::NetText("net.rating_down").num("delta", 18)).find("-18") != std::string::npos);
@@ -1010,7 +1010,7 @@ TEST(net_rating_signs_in_shipped_tables) {
 
 TEST(net_texts_are_localization_keys) {
     auto readTable = [](const std::string& lang) {
-        std::ifstream f(std::string(AIVERSE_SOURCE_DIR) + "/engine/assets/lang/" + lang + ".json");
+        std::ifstream f(std::string(NEMI_SOURCE_DIR) + "/engine/assets/lang/" + lang + ".json");
         std::stringstream ss; ss << f.rdbuf();
         return Json::parse(ss.str());
     };
@@ -1047,7 +1047,7 @@ TEST(net_texts_are_localization_keys) {
     CHECK(net::decode(r, d) && d.code == e.code && d.text == e.text);
     // Nothing user-facing in the network code is a hard-coded sentence any more.
     for (const char* f : {"/engine/net/NetClient.cpp", "/engine/net/server/Server.cpp", "/engine/net/server/ServerMatch.cpp", "/engine/net/server/Matchmaker.cpp"}) {
-        std::ifstream in(std::string(AIVERSE_SOURCE_DIR) + f);
+        std::ifstream in(std::string(NEMI_SOURCE_DIR) + f);
         std::string line; int n = 0, bad = 0;
         while (std::getline(in, line)) {
             ++n;
@@ -1434,7 +1434,7 @@ TEST(replay_v3_records_numeric_mode_and_build) {
     other.numericMode = kDeterministicSimulation ? NumericMode::Float : NumericMode::Deterministic;
     CHECK(!other.playableHere(&err));
     CHECK(err.find("numeric mode") != std::string::npos);
-    Replay floatRep = rep; floatRep.numericMode = NumericMode::Float; floatRep.buildId = "aiverse-0.0.1|cc|other-other|float";
+    Replay floatRep = rep; floatRep.numericMode = NumericMode::Float; floatRep.buildId = "nemi-0.0.1|cc|other-other|float";
     CHECK(!floatRep.playableHere());
     Replay bad = rep; std::string broken = bad.encode();
     broken[broken.size() - bad.buildId.size() - 4 - 1] = char(9);   // numeric mode byte
@@ -1463,7 +1463,7 @@ TEST(lan_discovery_matches_game_and_expires_closed_relays) {
 
 int main(int argc, char** argv) {
     for (auto& [name, fn] : registry()) {
-        if (argc > 1 && std::string(name).find(argv[1]) == std::string::npos) continue; // ./aiverse_net_tests <name filter>
+        if (argc > 1 && std::string(name).find(argv[1]) == std::string::npos) continue; // ./nemi_net_tests <name filter>
         replayDir = (kReplayRoot / name).string();
         int before = g_failed;
         fn();

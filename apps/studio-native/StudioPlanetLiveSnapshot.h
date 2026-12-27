@@ -1,15 +1,15 @@
 // Local Play diagnostics only. Read the existing ECS at a completed tick;
 // no independent simulation, geometry owner, or persistent state.
 #pragma once
-#include "aiverselib/world/PlanetProcessGeometry.h"
-#include "aiverselib/world/EvolveSurfaceRegions.h"
+#include "nemilib/world/PlanetProcessGeometry.h"
+#include "nemilib/world/EvolveSurfaceRegions.h"
 #include "engine/physis/PhysisGravity.h"
 #include "engine/data/Json.h"
 #include <algorithm>
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline Json samplePlanetImprint(const World& ecs,const game::Surface& surface,
         uint32_t completedTick,size_t limit=1024){
     namespace wp=lib::worldprocess;
@@ -281,4 +281,4 @@ inline Json samplePlanetGravity(const World& ecs,const game::Surface& surface,
     out.set("bodies",std::move(bodies));
     return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

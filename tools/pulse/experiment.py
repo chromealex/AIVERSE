@@ -23,12 +23,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from analyze import _metrics, _read, same_observed_route
 
 LEVELS = ("off", "low", "medium", "high")
-DETAIL = {"lod": "AIVERSE_MODEL_LOD", "textures": "AIVERSE_MATERIALS"}
+DETAIL = {"lod": "NEMI_MODEL_LOD", "textures": "NEMI_MATERIALS"}
 SETTINGS = ("shadows", "postfx", *DETAIL)
 
 
 def variable(setting):
-    return DETAIL.get(setting, "AIVERSE_" + setting.upper())
+    return DETAIL.get(setting, "NEMI_" + setting.upper())
 
 
 def observed(setting, level):
@@ -73,7 +73,7 @@ def _digest(file):
 
 
 def _fly(text, frames):
-    # Same grammar as GameClient's programmatic AIVERSE_CAM_FLY, without
+    # Same grammar as GameClient's programmatic NEMI_CAM_FLY, without
     # scanf's partial matches, non-finite floats or invalid orbit distances.
     number = r"-?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
     point = ",".join([number] * 5)
@@ -143,11 +143,11 @@ def _delta(runs, a, b):
 def client_environment(seed, frames):
     # Retain platform and driver variables, never inherit an unrelated capture,
     # debug override, scripted input or recording destination from the caller.
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AIVERSE_")}
-    env.update(AIVERSE_SEED=str(seed), AIVERSE_NO_FOCUS="1", AIVERSE_BACKGROUND="1", AIVERSE_AUDIO="off",
-               AIVERSE_SPLASH="off", AIVERSE_EXIT_AFTER_FRAMES=str(frames),
-               AIVERSE_PULSE_THRESHOLD_MS="0", AIVERSE_PULSE_GPU="1",
-               AIVERSE_ADAPTIVE="off", AIVERSE_PRISMA_ADAPTIVE="0")
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("NEMI_")}
+    env.update(NEMI_SEED=str(seed), NEMI_NO_FOCUS="1", NEMI_BACKGROUND="1", NEMI_AUDIO="off",
+               NEMI_SPLASH="off", NEMI_EXIT_AFTER_FRAMES=str(frames),
+               NEMI_PULSE_THRESHOLD_MS="0", NEMI_PULSE_GPU="1",
+               NEMI_ADAPTIVE="off", NEMI_PRISMA_ADAPTIVE="0")
     return env
 
 
@@ -188,7 +188,7 @@ def run(args):
     env = client_environment(args.seed, frames)
     eager = getattr(args, "eager_loading", False)
     if eager:
-        env["AIVERSE_EAGER_LOADING"] = "1"
+        env["NEMI_EAGER_LOADING"] = "1"
     runs = []
     report = {"schema": 1, "seed": str(args.seed), "order": "ABBA", "confidence": "descriptive", "runs": runs,
               "clientSha256": _digest(client), "gameJsonSha256": _digest(project / "game.json"),
@@ -204,12 +204,12 @@ def run(args):
         # exact callback and keep readback outside the timed interval.
         if detail:
             frames = original[-1]["f"]
-            env["AIVERSE_EXIT_AFTER_FRAMES"] = str(frames)
+            env["NEMI_EXIT_AFTER_FRAMES"] = str(frames)
             report["frames"] = frames
-        env["AIVERSE_PULSE_ROUTE"] = str(args.capture.resolve(strict=True))
+        env["NEMI_PULSE_ROUTE"] = str(args.capture.resolve(strict=True))
     else:
         fly = _fly(args.route, frames)
-        env["AIVERSE_CAM_FLY"] = report["route"] = args.route
+        env["NEMI_CAM_FLY"] = report["route"] = args.route
 
     out = args.out.absolute()
     out.mkdir(mode=0o700, exist_ok=False)
@@ -219,10 +219,10 @@ def run(args):
     for index, variant in enumerate(report["order"], 1):
         level = args.a if variant == "A" else args.b
         capture = out / f"{index}-{variant}.jsonl"
-        env["AIVERSE_PULSE_CAPTURE"] = str(capture)
+        env["NEMI_PULSE_CAPTURE"] = str(capture)
         env[variable(args.setting)] = level
         if detail:
-            env["AIVERSE_SCREENSHOT"] = str(capture.with_suffix(".ppm"))
+            env["NEMI_SCREENSHOT"] = str(capture.with_suffix(".ppm"))
         child = subprocess.run(command, env=env, cwd=out, stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=args.timeout)
         if child.returncode:
@@ -300,7 +300,7 @@ def parser():
     cli.add_argument("--a", choices=LEVELS, required=True)
     cli.add_argument("--b", choices=LEVELS, required=True)
     route = cli.add_mutually_exclusive_group(required=True)
-    route.add_argument("--route", help="programmatic AIVERSE_CAM_FLY path")
+    route.add_argument("--route", help="programmatic NEMI_CAM_FLY path")
     route.add_argument("--capture", type=Path, help="PULSE recording with complete v1 camera poses")
     cli.add_argument("--eager-loading", action="store_true",
                      help="load assets up front for stable startup offsets, changes the memory workload")

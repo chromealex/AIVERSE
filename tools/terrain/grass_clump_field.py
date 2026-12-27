@@ -4,7 +4,7 @@
 Unique grass patch models (one mesh per patch) cannot be instanced: every
 patch is its own draw at every LOD. This tool keeps the coverage of the
 existing patches (where their blades are, at their root height) and rebuilds
-it from a few shared clump prototypes exported by aiverse_terraweave_vegetation
+it from a few shared clump prototypes exported by nemi_terraweave_vegetation
 (--ground with small patches). The result is ONE glTF whose nodes all reference
 the shared clump meshes, so the renderer instances every clump of the same
 prototype and LOD together, and picks LOD/culls per clump.
@@ -51,7 +51,7 @@ def read_positions(gltf_path):
 
 def merge_prototypes(paths, dest, lod_pixels=None):
     """Concatenate prototype glTFs into one document skeleton (no nodes yet)."""
-    doc = {"asset": {"version": "2.0", "generator": "AIVERSE grass_clump_field"},
+    doc = {"asset": {"version": "2.0", "generator": "Nemi grass_clump_field"},
            "buffers": [], "bufferViews": [], "accessors": [], "meshes": [], "materials": [],
            "nodes": [], "scenes": [{"nodes": []}], "scene": 0}
     bases = []

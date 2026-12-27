@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 constexpr int kWidth=192, kHeight=128;
@@ -222,7 +222,7 @@ struct Fixture {
         std::error_code error;
         const auto dir=std::filesystem::temp_directory_path(error);
         if(error)return;
-        root=dir/("aiverse-graph-vt-gutter-"+
+        root=dir/("nemi-graph-vt-gutter-"+
                   std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         ready=std::filesystem::create_directory(root,error)&&!error;
     }
@@ -333,15 +333,15 @@ void independentSceneOracle(const std::array<Capture,10>& captures) {
 }
 } // namespace
 
-int aiverseMain(int,char**) {
-    for(const char* flag:{"AIVERSE_EXPERIMENTAL_METAL_ICB",
-                          "AIVERSE_GPU_ENCODED_ICB",
-                          "AIVERSE_GPU_AUTHORED_DRAWS",
-                          "AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR",
-                          "AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR",
-                          "AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT",
-                          "AIVERSE_EXPERIMENTAL_ICB_MIXED_VT",
-                          "AIVERSE_EXPERIMENTAL_ICB_SHADER_GRAPH"}) {
+int nemiMain(int,char**) {
+    for(const char* flag:{"NEMI_EXPERIMENTAL_METAL_ICB",
+                          "NEMI_GPU_ENCODED_ICB",
+                          "NEMI_GPU_AUTHORED_DRAWS",
+                          "NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR",
+                          "NEMI_EXPERIMENTAL_ICB_MIXED_PBR",
+                          "NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT",
+                          "NEMI_EXPERIMENTAL_ICB_MIXED_VT",
+                          "NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH"}) {
         if(!optIn(flag)) {
             std::fprintf(stderr,"FAIL: experimental GPU ICB opt-in missing: %s\n",flag);
             return 2;
@@ -361,7 +361,7 @@ int aiverseMain(int,char**) {
                      error.what());
         return 2;
     }
-    const bool indexed=optIn("AIVERSE_TEST_INDEXED_VT");
+    const bool indexed=optIn("NEMI_TEST_INDEXED_VT");
     Fixture sourceFiles;
     check(sourceFiles.ready,"guttered page archive directory created");
     for(int side=0;side<2;++side)
@@ -380,7 +380,7 @@ int aiverseMain(int,char**) {
     int step=0;
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(50);
     platform::AppConfig cfg;
-    cfg.title="AIVERSE compiled Shader Graph nonuniform gutter VT GPU ICB";
+    cfg.title="Nemi compiled Shader Graph nonuniform gutter VT GPU ICB";
     cfg.width=kWidth;cfg.height=kHeight;cfg.highDpi=false;
     platform::AppCallbacks callbacks;
     callbacks.init=[&](gfx::Device& dev) {
@@ -590,7 +590,7 @@ int aiverseMain(int,char**) {
                 if(stream)stream->shutdown();
         }
         // macOS NSApplication::terminate may exit the process before
-        // platform::run returns and aiverseMain can return a failure code.
+        // platform::run returns and nemiMain can return a failure code.
         // An observed FAIL must ALWAYS make CTest fail on the real Mac.
         if (!finished) check(false, "production gutter ICB fixture did not finish");
         if (failed) {

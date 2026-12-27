@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct WalkSwitchBindings {
     struct Target { render::Model* model = nullptr; std::vector<render::mat4>* world = nullptr; std::string path, id; };
     struct MaterialRef { render::Model* model; size_t index; float base; size_t owner; };

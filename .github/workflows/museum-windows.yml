@@ -50,14 +50,14 @@ jobs:
           restore-keys: museum-scene-ccache-
       - uses: actions/cache@v4
         with:
-          path: ~/.aiverse/packages/vegetation-pbr
+          path: ~/.nemi/packages/vegetation-pbr
           key: museum-vegetation-pbr-1.0.0
-      - name: Build aiverse_terraweave_vegetation and aiverse_lod_simplify
+      - name: Build nemi_terraweave_vegetation and nemi_lod_simplify
         run: |
-          cmake -S . -B build/scene -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_AUTOLOD=ON \
-            -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_FETCH_TEMPLATES=OFF -DAIVERSE_ASSIMP=OFF \
+          cmake -S . -B build/scene -G Ninja -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_AUTOLOD=ON \
+            -DNEMI_BUILD_STUDIO_HTML5=OFF -DNEMI_FETCH_TEMPLATES=OFF -DNEMI_ASSIMP=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          cmake --build build/scene --target aiverse_terraweave_vegetation aiverse_lod_simplify --parallel 4
+          cmake --build build/scene --target nemi_terraweave_vegetation nemi_lod_simplify --parallel 4
           ccache -s
       - name: Third-party inputs (draft release museum-assets-2026-11-30) and CMU mocap
         env: { GH_TOKEN: '${{ github.token }}', ASSETS_TAG: museum-assets-2026-11-30 }
@@ -79,22 +79,22 @@ jobs:
           python tools/renderbench/museum_assets.py "$DL" out/scene | tee "$DL/exports.sh"
           sed -n 's/^export //p' "$DL/exports.sh" >> "$GITHUB_ENV"
           python tools/renderbench/museum_mocap.py out/scene/mocap
-          echo "AIVERSE_MUSEUM_MOCAP=$PWD/out/scene/mocap" >> "$GITHUB_ENV"
+          echo "NEMI_MUSEUM_MOCAP=$PWD/out/scene/mocap" >> "$GITHUB_ENV"
           rm -rf "$DL"
       - name: Generate the museum scene
         run: |
-          echo "metahumans: ${AIVERSE_MUSEUM_METAHUMANS:-none}  weapons: ${AIVERSE_MUSEUM_WEAPONS:-none}  mocap: $AIVERSE_MUSEUM_MOCAP"
+          echo "metahumans: ${NEMI_MUSEUM_METAHUMANS:-none}  weapons: ${NEMI_MUSEUM_WEAPONS:-none}  mocap: $NEMI_MUSEUM_MOCAP"
           python tools/renderbench/museum_showcase.py out/scene
           if grep -q '"/home/\|"/tmp/' out/scene/scene.json; then echo "absolute paths in scene.json"; grep -o '"/[^"]*"' out/scene/scene.json | head; exit 1; fi
       - name: Offline autoLOD chains (LOD gallery)
-        run: python tools/renderbench/museum_rooms/lod_gallery.py autolod out/scene --worker build/scene/aiverse_lod_simplify
+        run: python tools/renderbench/museum_rooms/lod_gallery.py autolod out/scene --worker build/scene/nemi_lod_simplify
       - name: TerraWeave tree and grass export
         run: |
-          MAT="$(python tools/pkg/aiverse_pkg.py fetch vegetation-pbr | tail -1)"
+          MAT="$(python tools/pkg/nemi_pkg.py fetch vegetation-pbr | tail -1)"
           echo "vegetation-pbr: $MAT"
           ARGS=(--out out/terra --catalog botanical --variants 1 --seed 2718 --season summer --age-ticks 100 --mature-ticks 100 --ground out/scene/terra-ground.json)
           [ -d "$MAT/textures" ] && ARGS+=(--materials "$MAT/textures")
-          build/scene/aiverse_terraweave_vegetation "${ARGS[@]}"
+          build/scene/nemi_terraweave_vegetation "${ARGS[@]}"
           cp -R out/terra out/scene/terra
       - name: Put the export, time of day and walk font into scene.json
         run: |
@@ -120,20 +120,20 @@ jobs:
         with: { python-version: '3.12' }
       - name: Configure (windows-msvc preset + museum options)
         run: >
-          cmake --preset windows-msvc -DAIVERSE_FETCH_TEMPLATES=OFF -DAIVERSE_ASSIMP=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF
-          -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_AUTOLOD=ON -DAIVERSE_VULKAN=ON
-      - name: Build aiverse_renderbench and aiverse_strata_cook
-        run: cmake --build build/windows-msvc --config Release --target aiverse_renderbench aiverse_strata_cook --parallel 4 -- /p:UseMultiToolTask=true /nologo /v:minimal
+          cmake --preset windows-msvc -DNEMI_FETCH_TEMPLATES=OFF -DNEMI_ASSIMP=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF
+          -DNEMI_BUILD_RENDERBENCH=ON -DNEMI_ENABLE_PHYSICS=ON -DNEMI_BUILD_AUTOLOD=ON -DNEMI_VULKAN=ON
+      - name: Build nemi_renderbench and nemi_strata_cook
+        run: cmake --build build/windows-msvc --config Release --target nemi_renderbench nemi_strata_cook --parallel 4 -- /p:UseMultiToolTask=true /nologo /v:minimal
       - name: Check the walk / range / VIVID features are compiled in
         shell: pwsh
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
-          & $dumpbin.FullName /nologo /dependents build/windows-msvc/Release/aiverse_renderbench.exe
-          $proj = Get-Content -Raw build/windows-msvc/aiverse_renderbench.vcxproj
-          $defs = @('AIVERSE_BENCH_WALK=1','AIVERSE_BENCH_RANGE=1','AIVERSE_BENCH_VIVID=1','AIVERSE_WITH_VULKAN=1') | Where-Object { $proj.Contains($_) }
+          & $dumpbin.FullName /nologo /dependents build/windows-msvc/Release/nemi_renderbench.exe
+          $proj = Get-Content -Raw build/windows-msvc/nemi_renderbench.vcxproj
+          $defs = @('NEMI_BENCH_WALK=1','NEMI_BENCH_RANGE=1','NEMI_BENCH_VIVID=1','NEMI_WITH_VULKAN=1') | Where-Object { $proj.Contains($_) }
           "compiled in: $($defs -join ', ')"
-          foreach ($d in 'AIVERSE_BENCH_WALK=1','AIVERSE_BENCH_RANGE=1','AIVERSE_BENCH_VIVID=1','AIVERSE_WITH_VULKAN=1') { if ($defs -notcontains $d) { throw "missing $d" } }
+          foreach ($d in 'NEMI_BENCH_WALK=1','NEMI_BENCH_RANGE=1','NEMI_BENCH_VIVID=1','NEMI_WITH_VULKAN=1') { if ($defs -notcontains $d) { throw "missing $d" } }
       - name: Wait for the scene artifact
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
@@ -149,8 +149,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: museum-scene, path: out/scene }
       - name: STRATA cook (cluster hierarchy, CPU, same MSVC build as the exe)
-        run: ./build/windows-msvc/Release/aiverse_strata_cook.exe --project out/scene --scene strata.json
-      - name: Assemble AIVERSE-Museum-win64
+        run: ./build/windows-msvc/Release/nemi_strata_cook.exe --project out/scene --scene strata.json
+      - name: Assemble Nemi-Museum-win64
         shell: pwsh
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
@@ -158,24 +158,24 @@ jobs:
           "MSVC runtime: $($crt.FullName)"
           $dlls = @(Get-ChildItem "$($crt.FullName)\*.dll" | ForEach-Object { '--dll'; $_.FullName })
           $dlls += @(Get-ChildItem build/windows-msvc/Release/*.dll -ErrorAction SilentlyContinue | ForEach-Object { '--dll'; $_.FullName })
-          python tools/renderbench/museum_package.py --exe build/windows-msvc/Release/aiverse_renderbench.exe --scene out/scene `
-            --out dist/AIVERSE-Museum-win64 --commit $("${{ github.sha }}".Substring(0, 9)) @dlls
-          Get-ChildItem dist/AIVERSE-Museum-win64 | Format-Table Name, Length
-          Get-ChildItem dist/AIVERSE-Museum-win64/scene/strata/cooked | Format-Table Name, Length
+          python tools/renderbench/museum_package.py --exe build/windows-msvc/Release/nemi_renderbench.exe --scene out/scene `
+            --out dist/Nemi-Museum-win64 --commit $("${{ github.sha }}".Substring(0, 9)) @dlls
+          Get-ChildItem dist/Nemi-Museum-win64 | Format-Table Name, Length
+          Get-ChildItem dist/Nemi-Museum-win64/scene/strata/cooked | Format-Table Name, Length
           # walk loading screen (apps/renderbench/BenchSplash.h): the engine logo travels with the scene
-          Get-ChildItem dist/AIVERSE-Museum-win64/scene/engine/branding | Format-Table Name, Length
-          if (-not (Test-Path dist/AIVERSE-Museum-win64/scene/engine/branding/splash_diamond.png)) { throw 'loading screen logo missing from the package' }
+          Get-ChildItem dist/Nemi-Museum-win64/scene/engine/branding | Format-Table Name, Length
+          if (-not (Test-Path dist/Nemi-Museum-win64/scene/engine/branding/splash_diamond.png)) { throw 'loading screen logo missing from the package' }
       - name: Smoke check (no GPU here; option parsing and scene load errors only)
         shell: pwsh
         run: |
-          cd dist/AIVERSE-Museum-win64
-          & .\aiverse_renderbench.exe --scene scene\scene.json --profile bogus 2>&1 | Select-Object -First 3
+          cd dist/Nemi-Museum-win64
+          & .\nemi_renderbench.exe --scene scene\scene.json --profile bogus 2>&1 | Select-Object -First 3
           if ($LASTEXITCODE -eq 0) { throw 'expected a profile error' }
           "exit $LASTEXITCODE (expected: profile rejected before any window opens; the exe and its DLLs load)"
           exit 0
       - uses: actions/upload-artifact@v4
         with:
-          name: AIVERSE-Museum-win64
+          name: Nemi-Museum-win64
           path: dist
           retention-days: 14
           compression-level: 6

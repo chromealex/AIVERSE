@@ -99,7 +99,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_ui_viewport_tests passed on both hosts. The target includes tests/ui_font_effects.cpp and the original handoff records the Linux crash before the fix.",
+      "note": "nemi_ui_viewport_tests passed on both hosts. The target includes tests/ui_font_effects.cpp and the original handoff records the Linux crash before the fix.",
       "evidence": [
         "docs/agent-handoffs/ui-font-weight-range-initial.md",
         "docs/evidence/host-builds-619.json"

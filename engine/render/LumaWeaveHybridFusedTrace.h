@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridRayGeneration.h"
 #include "LumaWeaveHybridScreenShaders.h"
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline constexpr char fusedUniformBlock[]=R"S(
 struct FusedU {
  mat4 vp; mat4 invVP;

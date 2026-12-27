@@ -1,11 +1,11 @@
 // Water from splines (docs/water.md): shore types, bodies, banks, auto shores, baking into the map's cells.
 #include "engine/view/game/GameWater.h"
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/WaterOps.h"
 #endif
 
 namespace {
-namespace wtr = aiverse::game::water;
+namespace wtr = nemi::game::water;
 
 float shoreMetres(const wtr::Body& b, const wtr::ShoreTypes& T, int side, wtr::ShoreKind k) {
     float m = 0;
@@ -114,14 +114,14 @@ TEST(water_sea_shore_mixes_embankment_cliffs_and_beaches) {
     CHECK(wet[size_t(120) * 256 + 10] == 1 && wet[size_t(50) * 256 + 10] == 0);
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 TEST(water_editor_bake_and_restore) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / ("aiverse_water_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path root = fs::temp_directory_path() / ("nemi_water_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(root);
-    fs::copy(fs::path(AIVERSE_TEMPLATES_DIR) / "skirmish", root / "skirmish", fs::copy_options::recursive);
+    fs::copy(fs::path(NEMI_TEMPLATES_DIR) / "skirmish", root / "skirmish", fs::copy_options::recursive);
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame((root / "skirmish").string(), &err));
     const std::vector<char> before = ws.map.data.cells;

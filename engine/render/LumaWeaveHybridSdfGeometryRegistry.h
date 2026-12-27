@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfRevisions.h"
 #include "LumaWeaveHybridSdfBvh.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfGeometryEntry {
  uint64_t entity{},generation{},meshRevision{};
  SdfDirtyRegion bounds{};

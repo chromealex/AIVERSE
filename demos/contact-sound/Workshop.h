@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::contactdemo {
+namespace nemi::contactdemo {
 
 inline constexpr std::array<const char*, 6> kMaterials{"steel", "glass", "wood", "stone", "plastic", "rubber"};
 enum class Form : int { Bar, Plate, Ball, Crate, Count };
@@ -57,4 +57,4 @@ private:
 
 b3Vec3 barPlace(int i);
 
-} // namespace aiverse::contactdemo
+} // namespace nemi::contactdemo

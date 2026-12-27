@@ -5,14 +5,14 @@ mandatory reading before working in this area). Newest entries are at the end.
 
 ## Stage 75 — universal terminal build monitor + isolated Place triage (2026-11-19)
 
-- New `tools/aiverse-progress.py` (code commit
+- New `tools/nemi-progress.py` (code commit
   `d83716dcd835df40c7861828a92064e961a63bc6`): standard
   library Python 3.8+ CMake/CTest wrapper, animated ANSI terminal
   dashboard, CTest active names and elapsed duration, bounded recent
   output/warning counts, plain CI fallback with 15s heartbeat, preserved
   unabridged per-stage logs and `summary.json`, real exit codes.
 - **Actually tested on a local isolated Linux CMake fixture**, not
-  AIVERSE: configure/build/smoke CTest 2/2 PASS, deliberate no-tests
+  Nemi: configure/build/smoke CTest 2/2 PASS, deliberate no-tests
   and failing-test exit 8, 16s silent test printed `[alive]`
   heartbeat at 15s. `py_compile` PASS; GitHub blob SHA matches
   the exact locally tested file. macOS ANSI UI remains unverified.
@@ -27,26 +27,26 @@ mandatory reading before working in this area). Newest entries are at the end.
   Rosetta and then phase profile PlaceServer if needed.
 - This stage changes tooling/docs only; no engine PHYSIS/NEREID,
   physics, network, ECS or genre API changes. PR #25 remains Draft.
-- Guides: `docs/aiverse-build-monitor.md`,
+- Guides: `docs/nemi-build-monitor.md`,
   `docs/agent-handoffs/physis-stage75-progress-monitor-place-2026-11-19.md`.
 
-## Universal AIVERSE Build Monitor warnings/errors (2026-11-19)
+## Universal Nemi Build Monitor warnings/errors (2026-11-19)
 
-Tool `tools/aiverse-progress.py` now keeps a **pinned colored**
+Tool `tools/nemi-progress.py` now keeps a **pinned colored**
 Warnings/Errors panel in interactive Terminal, a diagnostic count
 for each configure/build/CTest stage and a complete timestamped
 `diagnostics.log` plus `summary.json`. The display retains
 recent compiler errors even if later warning lines arrive.
 Warn/error counts are matching *output lines*, not distinct compiler
 diagnostics. Warnings do not automatically cause build failure.
-Python regression CTest `tool_aiverse_progress` is registered
-when `AIVERSE_BUILD_TESTS` and Python interpreter are available.
+Python regression CTest `tool_nemi_progress` is registered
+when `NEMI_BUILD_TESTS` and Python interpreter are available.
 Source commit `47a320624a118d3f5dd23a7e9d4c81d58e095676`.
 Only the monitor/test CMake and docs changed, not engine runtime.
 Local standalone Python unittest 3/3, standalone CMake CTest 1/1
 and CMake warning/success-log integration passed. Actual
-AIVERSE macOS Terminal UI is **NOT RUN**. Guide:
-`docs/aiverse-build-monitor.md`; handoff:
+Nemi macOS Terminal UI is **NOT RUN**. Guide:
+`docs/nemi-build-monitor.md`; handoff:
 `docs/agent-handoffs/physis-stage76-build-monitor-diagnostics-2026-11-19.md`.
 
 
@@ -63,12 +63,12 @@ merge (pushes every 3-10 minutes, a full run takes about two hours including run
 - Linux, MinGW, Android and Steam-plugin jobs restore a ccache cache (`hendrikmuhs/ccache-action`);
   only `main` saves it, PRs read it. CMakeLists already uses ccache as the launcher when it is on PATH.
   Windows MSVC: see the next section. Web is not cached.
-- `aiverse-postmerge-full-validation.yml` runs nightly (02:00 UTC) and on demand, no longer per push.
+- `nemi-postmerge-full-validation.yml` runs nightly (02:00 UTC) and on demand, no longer per push.
 - Flake hunting: dispatch `ci.yml` with `repeat_tests=<ctest regex>` to repeat those tests up to 50
   times on Windows MSVC (open case: `render_model_parallel_jobs` exits 0xc0000409 on Windows only).
 - Own macOS runner: `.github/scripts/setup-mac-runner.sh` installs a runner named and labelled
   `aiverse-mac` on the build volume. The `macos` and `plugins-ios` jobs use it for push and dispatch
-  runs once the repository variable `AIVERSE_MAC_RUNNER` is `1`; otherwise they stay on `macos-15`.
+  runs once the repository variable `NEMI_MAC_RUNNER` is `1`; otherwise they stay on `macos-15`.
   Pull requests never run on the own Mac (public repository, fork PRs).
 - 2026-12-12 follow-up: after the merge the main run still waited hours for runners. Cause: about
   45 queued or running `pull_request` runs of PRs that were already merged or superseded (one PR per
@@ -81,7 +81,7 @@ merge (pushes every 3-10 minutes, a full run takes about two hours including run
   CTest block; watch for a repeat before changing test parallelism.
 - 2026-12-12 21:20: hosted `macos-15` held the `main` group for 5+ hours (universal Xcode build still
   compiling; no successful hosted macOS CI job in the last 60 completed runs). The macOS jobs now run
-  only on the own Mac (push/dispatch with `AIVERSE_MAC_RUNNER=1`) or on hosted runners for manual
+  only on the own Mac (push/dispatch with `NEMI_MAC_RUNNER=1`) or on hosted runners for manual
   dispatch, with a 240-minute limit. Determinism compares the platforms that produced checksums.
 - 2026-12-12 (4.1.0, roadmap `build/ci-perf-regress`): `perf-regress.yml` runs `tools/perf/pose_regress.py`
   on `aiverse-mac` per push to `main`: walk poses of every recipe with `walk.poses`, frame pacing and stills
@@ -94,7 +94,7 @@ merge (pushes every 3-10 minutes, a full run takes about two hours including run
 
 Roadmap `build/msvc-ninja-ccache`. The Windows job was the longest of CI and the only native one without a cache.
 
-`aiverse_headless` and `aiverse_client`, 1198 objects, hosted `windows-2022`, 4 cores, second build in a new tree:
+`nemi_headless` and `nemi_client`, 1198 objects, hosted `windows-2022`, 4 cores, second build in a new tree:
 
 | Setup | First build | Second build |
 |---|---|---|
@@ -108,7 +108,7 @@ The whole Windows job, with Studio and Vulkan as on `main` (cache: run 516347817
 | Step | Visual Studio | Ninja, empty cache | Ninja, saved cache (3544 of 3544 hits) |
 |---|---|---|---|
 | Build | 121 min | 109 min | 6 min |
-| Package (aiversebuild) | 21 min | 20 min | 44 s |
+| Package (nemibuild) | 21 min | 20 min | 44 s |
 
 Each row ran once on its own runner, so differences of some 20 % between the first builds may be noise; the
 second builds are not. Runs: 51625506175, 51634781760, 51646754542.
@@ -119,7 +119,7 @@ second builds are not. Runs: 51625506175, 51634781760, 51646754542.
   (`CCACHE_DEPEND=true`) is not used: a whole job with it built in 134 min, so its gain in the table is not proven.
 - `.github/scripts/msvc-env.ps1` gives later steps the Visual C++ environment. The preset is `windows-msvc-ninja`
   (Ninja Multi-Config, so the outputs stay in `Release/`); `windows-msvc` still makes a Visual Studio solution.
-- `aiversebuild` on Windows uses Ninja when `CMAKE_GENERATOR` starts with `Ninja`, from a Visual C++ prompt.
+- `nemibuild` on Windows uses Ninja when `CMAKE_GENERATOR` starts with `Ninja`, from a Visual C++ prompt.
 - The whole tree needs 1.0 GB of cache. Caches of one repository share 10 GB on GitHub: with this one a `main` push
   writes about 8 GB, so do not raise limits without looking at the hit rates of the other jobs.
 - Android: 2 GB instead of 1. Its host, NDK and Gradle builds evicted each other (7 % hits on `main`, 712 cleanups).

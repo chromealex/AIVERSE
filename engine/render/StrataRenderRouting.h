@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 enum class RenderPass : uint8_t { MainOpaque, SunShadow, PlanarReflection };
 enum class RenderRoute : uint8_t { Legacy, Strata };
@@ -71,4 +71,4 @@ bool encodeRendererCommands(const Model& liveSource,
                             uint32_t rendererInstanceSlot,
                             const RenderRouteGate& gate,
                             std::vector<gfx::DrawIndexedIndirectCommand>& out);
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

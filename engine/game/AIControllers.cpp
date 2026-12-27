@@ -1,7 +1,7 @@
 #include "AIControllers.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 std::vector<AIControllerKind>& kinds() { static std::vector<AIControllerKind> k; return k; }
 } // namespace
@@ -24,4 +24,4 @@ std::vector<std::string> aiControllerNames() {
     return out;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

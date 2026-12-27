@@ -22,7 +22,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 class ShatterPropBridge final {
 public:
@@ -441,4 +441,4 @@ private:
     std::unordered_map<std::uint64_t, physics::DebrisPose> poseCache_;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

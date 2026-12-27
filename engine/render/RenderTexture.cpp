@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 const char* vs = R"(
 layout(location=0) in vec2 pos;
@@ -23,7 +23,7 @@ void main(){
  outColor=vec4(color.rgb,color.a*coverage);
 }
 )";
-const char* msl = AIVERSE_MSL_SOURCE(R"(
+const char* msl = NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U {float4 ends,color,params;};
@@ -43,7 +43,7 @@ layout(std140) uniform U0 { vec4 ends; vec4 color; vec4 params; };
 uniform sampler2D tex0;in vec2 uv;out vec4 outColor;
 void main(){outColor=texture(tex0,(uv-ends.xy)/ends.zw);}
 )";
-const char* blitMSL=AIVERSE_MSL_SOURCE(R"(
+const char* blitMSL=NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U {float4 ends,color,params;};struct In {float2 pos [[attribute(0)]];};struct Out {float4 pos [[position]];float2 uv;};

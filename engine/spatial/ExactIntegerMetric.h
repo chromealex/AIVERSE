@@ -2,7 +2,7 @@
 #include <compare>
 #include <cstdint>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Portable exact integer metric helpers. Floating-point (including long
 // double, which is 80-bit on x86 GCC/Clang but 64-bit on MSVC and Apple
@@ -71,4 +71,4 @@ struct ExactRatio {
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

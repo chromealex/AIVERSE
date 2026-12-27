@@ -5,7 +5,7 @@
 #include "engine/spatial/Surface.h"
 #include <optional>
 
-namespace aiverse::lib::worldprocess {
+namespace nemi::lib::worldprocess {
 struct SurfaceFrame {
     int body=-1; // -1: legacy plane
     int cell=-1; // canonical Surface cell, including face/body
@@ -55,4 +55,4 @@ inline std::optional<Real> surfaceGroundDistance(const game::Surface* surface,
     if(a.body!=-1)return {};
     return (a.origin-b.origin).xz().length();
 }
-} // namespace aiverse::lib::worldprocess
+} // namespace nemi::lib::worldprocess

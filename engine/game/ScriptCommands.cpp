@@ -7,7 +7,7 @@
 #include <algorithm>
 #include "Internal.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace script;
 
 void appendScriptPoint(Command& command, Real x, Real z) {
@@ -248,4 +248,4 @@ void pushScriptArgs(lua_State* L, const ScriptCommandDef& d, const Command& c) {
 }
 
 } // namespace script
-} // namespace aiverse::game
+} // namespace nemi::game

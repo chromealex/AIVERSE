@@ -12,8 +12,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::studio;
+using namespace nemi;
+using namespace nemi::studio;
 
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 
@@ -21,7 +21,7 @@ int main(int argc,char** argv){
     namespace fs=std::filesystem;
     if(argc<2)return 2;
     fs::path temp=fs::temp_directory_path()/(
-        "aiverse-studio-building-bridge-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        "nemi-studio-building-bridge-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     try{
         fs::create_directory(temp);
         temp=fs::canonical(temp);

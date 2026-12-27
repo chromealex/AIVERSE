@@ -1,16 +1,16 @@
-// aiverse_tests part 3: model formats: voxels, Warcraft III MDX / BLP, interchange formats,
+// nemi_tests part 3: model formats: voxels, Warcraft III MDX / BLP, interchange formats,
 // classic formats (registered after part 2, see tests/UnitTests.h).
-#define AIVERSE_TEST_PART 3
+#define NEMI_TEST_PART 3
 #include "UnitTests.h"
 #include "engine/render/Animation.h"
 #include "engine/render/TextureCodec.h"
 #include "engine/render/Model.h"
-using namespace aiverse::render;   // as from this point of the former single tests.cpp
+using namespace nemi::render;   // as from this point of the former single tests.cpp
 #include "UnitTestsModels.h"
 
 // ---------------- models: voxels (.vox MagicaVoxel, .vxl/.hva Westwood) ----------------
 namespace voxtest {
-using namespace aiverse::render;
+using namespace nemi::render;
 using Kv = std::vector<std::pair<std::string, std::string>>;
 inline void i32(std::string& b, int32_t v) { b.append(reinterpret_cast<const char*>(&v), 4); }
 inline void f32(std::string& b, float v) { b.append(reinterpret_cast<const char*>(&v), 4); }
@@ -174,7 +174,7 @@ TEST(models_vox_greedy_scene_team) {
     CHECK(warn.empty());
     // the generated showcase sample loads with its scene graph
     std::vector<std::string> w2;
-    auto tank = loadModel(std::string(AIVERSE_TEMPLATES_DIR) + "/showcase/models/voxel_tank.vox", modeltest::diskReader(), &w2);
+    auto tank = loadModel(std::string(NEMI_TEMPLATES_DIR) + "/showcase/models/voxel_tank.vox", modeltest::diskReader(), &w2);
     const int turret = tank->findNode("Turret"), barrel = tank->findNode("Barrel");
     CHECK(turret >= 0 && barrel >= 0 && tank->findNode("Hull") >= 0 && w2.empty());
     if (barrel >= 0) CHECK(tank->nodes[size_t(barrel)].parent == turret);
@@ -465,7 +465,7 @@ TEST(models_blp_decode) {
 
 
 TEST(models_find_clip_numbered_variants) {
-    using namespace aiverse::render;
+    using namespace nemi::render;
     Model m;
     for (const char* n : {"Stand Ready", "Attack - 1", "Attack - 2", "Walk", "Spell_01"}) { AnimClip c; c.name = n; m.clips.push_back(c); }
     CHECK(m.findClip("Attack") == 1 && m.findClip("attack - 2") == 2 && m.findClip("walk") == 3 && m.findClip("Spell") == 4);
@@ -475,7 +475,7 @@ TEST(models_find_clip_numbered_variants) {
 // ---- interchange formats: Collada, 3DS, PLY, STL (models agent, interchange loaders)
 
 namespace interchangetest {
-using namespace aiverse::render;
+using namespace nemi::render;
 using modeltest::near;
 using modeltest::mapReader;
 // 2x2 uncompressed 32-bit TGA (stb_image reads it): red, green, blue, white
@@ -917,7 +917,7 @@ TEST(models_interchange_fuzz_never_crashes) {
 // ---- classic formats: Total Annihilation .3do / .gaf, C&C Generals .w3d, DDS (synthetic data) ----
 
 namespace classictest {
-using namespace aiverse::render;
+using namespace nemi::render;
 using modeltest::near;
 template <class T> void put(std::string& b, T v) { b.append(reinterpret_cast<const char*>(&v), sizeof v); }
 template <class T> void putAt(std::string& b, size_t at, T v) { std::memcpy(&b[at], &v, sizeof v); }
@@ -1398,6 +1398,6 @@ TEST(models_dds_formats) {
 
 
 // ---------------- one-click MCP setup (editor Agent window) ----------------
-#if defined(AIVERSE_TESTS_EDITOR_CORE)
+#if defined(NEMI_TESTS_EDITOR_CORE)
 #include "apps/editor/core/McpInstall.h"
 #endif

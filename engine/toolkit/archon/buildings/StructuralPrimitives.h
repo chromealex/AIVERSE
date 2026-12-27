@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::systems::buildingStyleDetail {
+namespace nemi::lib::systems::buildingStyleDetail {
 
 // Computes an architectural column grid (number of bays and bay span) within [minBay, maxBay].
 inline std::pair<int, float> pgsColumnGrid(float span, float minBay, float maxBay) {
@@ -470,4 +470,4 @@ inline void addScrapWallCladding(Mesher& mesh, const ArchWall& wall,
     }
 }
 
-} // namespace aiverse::lib::systems::buildingStyleDetail
+} // namespace nemi::lib::systems::buildingStyleDetail

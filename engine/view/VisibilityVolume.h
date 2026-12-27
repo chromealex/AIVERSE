@@ -11,7 +11,7 @@
 #include <cstring>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 inline constexpr uint32_t kFogOfWarVolumeId = 0xF0610u;   // reserved LocalFog volume id
 
@@ -130,4 +130,4 @@ inline void applyFogVolume(render::Prisma& prisma, const VisibilityField& field,
     }
 }
 
-} // namespace aiverse::view
+} // namespace nemi::view

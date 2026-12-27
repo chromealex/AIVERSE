@@ -4,7 +4,7 @@
 
 namespace lab {
 namespace shared_hit {
-namespace m=aiverse::lib::mechanics;
+namespace m=nemi::lib::mechanics;
 struct Duel {
     Entity target{},partner{};
     uint64_t shot=0;

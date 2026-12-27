@@ -4,26 +4,26 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
-using namespace aiverse::cloth;
+using namespace nemi::cloth;
 void require(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 int main(){try{
     Settings s;s.cells=16;auto grid=std::make_shared<Grid>(s);std::vector<Cloth> a,b;
     for(int i=0;i<16;++i){a.emplace_back(grid);b.emplace_back(grid);a.back().windScale=b.back().windScale=.5f+i*.1f;}
     Batch serial(1),parallel(4);Capsule sphere{{1.5f,-1.5f,.2f},{1.5f,-1.5f,.2f},.5f};Environment env;env.capsules={&sphere,1};
     {
-        aiverse::World world;
+        nemi::World world;
         world.enableCowSnapshots();
         const auto e=world.create();
         world.add<ClothState>(e,grid);
         Cloth reference(grid);
-        aiverse::WorldAccessAudit audit;
+        nemi::WorldAccessAudit audit;
         world.setAccessAudit(&audit);
         ClothSystem::step(world,1.f/60,env);
         world.setAccessAudit(nullptr);
         require(!audit.structural&&!audit.components.empty(),"cloth nonstructural writes");
         for(auto id:audit.components)require(ClothSystem::access().mayWrite(id),"cloth access");
         reference.step(1.f/60,env);
-        aiverse::World saved=world;
+        nemi::World saved=world;
         world.get<ClothState>(e).active=false;
         ClothSystem::step(world,1.f/60,env);
         world=std::move(saved);
@@ -53,19 +53,19 @@ int main(){try{
     for(size_t k=0;k<a.size();++k){require(a[k].healthy(),"nonfinite simulation");
         for(size_t i=0;i<a[k].positions().size();++i){auto p=a[k].positions()[i],q=b[k].positions()[i];require(p.x==q.x&&p.y==q.y&&p.z==q.z,"worker result mismatch");
             if(i<=size_t(s.cells))require(p.x==grid->rest[i].x&&p.y==0&&p.z==0,"pin moved");
-            else {require(p.y>=env.floor+s.thickness-1e-5f,"floor penetration");require(aiverse::render::length(p-sphere.a)>=sphere.radius+s.thickness-1e-4f,"sphere penetration");}
+            else {require(p.y>=env.floor+s.thickness-1e-5f,"floor penetration");require(nemi::render::length(p-sphere.a)>=sphere.radius+s.thickness-1e-4f,"sphere penetration");}
         }
         require(a[k].maxStretch()<1.3f,"excessive stretch");
     }
     // A rest patch under zero forces must not gain energy.
     Cloth rest(grid);Environment still;still.gravity={};still.wind={};still.floor=-10;
     for(int i=0;i<120;++i)rest.step(1.f/60,still);
-    for(size_t i=0;i<rest.positions().size();++i)require(aiverse::render::length(rest.positions()[i]-grid->rest[i])<1e-5f,"rest drift");
+    for(size_t i=0;i<rest.positions().size();++i)require(nemi::render::length(rest.positions()[i]-grid->rest[i])<1e-5f,"rest drift");
     Capsule capsule{{1.5f,-1.1f,.1f},{1.5f,-2.2f,.1f},.5f};Environment contact;contact.capsules={&capsule,1};Cloth drape(grid);
     for(int i=0;i<180;++i)drape.step(1.f/60,contact);
     for(size_t i=size_t(s.cells+1);i<drape.positions().size();++i){auto p=drape.positions()[i];
         Vec closest{capsule.a.x,std::clamp(p.y,capsule.b.y,capsule.a.y),capsule.a.z};
-        require(aiverse::render::length(p-closest)>=capsule.radius+s.thickness-1e-4f,"capsule penetration");
+        require(nemi::render::length(p-closest)>=capsule.radius+s.thickness-1e-4f,"capsule penetration");
     }
     auto old=a[0].positions()[40];a[0].active=false;serial.step(a,1.f/60,env);auto now=a[0].positions()[40];require(old.x==now.x&&old.y==now.y&&old.z==now.z,"inactive cloth moved");
     a[1].movePins({1,0,0});a[1].step(1.f/60,env);require(a[1].positions()[0].x==1,"pin motion missing");a[1].reset();require(a[1].positions()[0].x==0,"reset failed");

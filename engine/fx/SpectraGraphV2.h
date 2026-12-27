@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::fx::vfx2 {
+namespace nemi::fx::vfx2 {
 inline bool isOutput(std::string_view t) {
     return t=="SpriteOutput" || t=="MeshOutput" || t=="RibbonOutput";
 }
@@ -89,9 +89,9 @@ inline bool nestedSet(Json& root,const std::string& dotted,Json value) {
     }
     return false;
 }
-} // namespace aiverse::fx::vfx2
+} // namespace nemi::fx::vfx2
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // V2 graph schema: values may be embedded as {"$node":"math_id"} or
 // {"$param":"name"}; normalized-age expressions use
@@ -359,4 +359,4 @@ inline bool compileSpectraGraphV2(const Json& graph,EffectDef& out,
     return compileSpectraGraphV2(graph,Json::object(),out,errors);
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

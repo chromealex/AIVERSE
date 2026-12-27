@@ -3,8 +3,8 @@
 #include <stdexcept>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::lib::strategy;
+using namespace nemi;
+using namespace nemi::lib::strategy;
 struct StrategyDemo {
     using State = strategy_demo::State;
     static SystemAccess tickAccess() { return SystemAccess{}.hasOrderedEffects(); }
@@ -143,4 +143,4 @@ struct StrategyDemo {
     }
 };
 }
-std::unique_ptr<aiverse::game::NativeModule> createStrategyDemo() { return aiverse::game::NativeSystem::encoded<StrategyDemo>(); }
+std::unique_ptr<nemi::game::NativeModule> createStrategyDemo() { return nemi::game::NativeSystem::encoded<StrategyDemo>(); }

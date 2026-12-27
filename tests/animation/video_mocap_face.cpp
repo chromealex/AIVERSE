@@ -5,10 +5,10 @@
 #include <cstdio>
 #include <numbers>
 
-namespace aiverse::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
+namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 
-using namespace aiverse;
-using namespace aiverse::animation::capture;
+using namespace nemi;
+using namespace nemi::animation::capture;
 using render::float3;
 
 static int failures = 0;
@@ -131,7 +131,7 @@ static void blendshapeJson() {
         const auto mid = sampleFace(r.track, 0.0495f);
         check(std::abs(mid[size_t(ch("jawOpen"))] - 0.3f) < 0.02f, "sampling between frames");
         const FaceImportResult back = parseFaceJson(toJson(r.track).dump(-1));
-        check(back.ok && back.detected == "aiverse" && std::abs(back.track.frames[2].value[size_t(ch("jawOpen"))] - 0.6f) < 1e-4f, "native round trip");
+        check(back.ok && back.detected == "nemi" && std::abs(back.track.frames[2].value[size_t(ch("jawOpen"))] - 0.6f) < 1e-4f, "native round trip");
         const auto params = faceParameters(r.track.frames[0]);
         check(params.size() == kFaceChannelCount && std::abs(params.at("jawOpen") - 0.4f) < 1e-5f, "FacialControlRig parameters");
     }

@@ -8,9 +8,9 @@
 #pragma once
 #include "Workspace.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 void registerBrandingOps(Workspace& ws);
 std::string base64Encode(const std::string& bytes);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

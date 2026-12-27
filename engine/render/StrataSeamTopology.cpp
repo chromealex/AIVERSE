@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 using Edge=std::pair<uint32_t,uint32_t>;
 struct Incidence {
@@ -120,4 +120,4 @@ bool auditSeamHierarchy(const Asset& asset,SeamAudit& report,
     report=next;
     return true;
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

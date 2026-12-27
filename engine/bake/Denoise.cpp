@@ -3,7 +3,7 @@
 // so noise is smoothed inside a surface and contact shadows / creases survive.
 #include "BakerInternal.h"
 
-namespace aiverse::bake::detail {
+namespace nemi::bake::detail {
 
 void denoiseTexels(std::vector<float>& rgb, const std::vector<float3>& nrm, const std::vector<float3>& pos, const std::vector<int32_t>& id,
                    int w, int h, float texelWorld) {
@@ -40,4 +40,4 @@ void denoiseTexels(std::vector<float>& rgb, const std::vector<float3>& nrm, cons
     }
 }
 
-} // namespace aiverse::bake::detail
+} // namespace nemi::bake::detail

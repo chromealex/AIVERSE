@@ -14,8 +14,8 @@
     "docs/features/site-live-lists.json",
     "site/devlog.js",
     "site/live.js",
-    "skills/workflow/aiverse-devlog/SKILL.md",
-    "skills/workflow/aiverse-site-publish/SKILL.md",
+    "skills/workflow/nemi-devlog/SKILL.md",
+    "skills/workflow/nemi-site-publish/SKILL.md",
     "tests/site_live_parity.mjs",
     "tools/site/build.py",
     "tools/site/render.py",
@@ -52,10 +52,10 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-site-publish and aiverse-devlog document feed, live lists and the workflow.",
+      "note": "nemi-site-publish and nemi-devlog document feed, live lists and the workflow.",
       "evidence": [
-        "skills/workflow/aiverse-site-publish/SKILL.md",
-        "skills/workflow/aiverse-devlog/SKILL.md"
+        "skills/workflow/nemi-site-publish/SKILL.md",
+        "skills/workflow/nemi-devlog/SKILL.md"
       ]
     },
     "mcp": {
@@ -150,8 +150,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-devlog",
-      "aiverse-site-publish"
+      "nemi-devlog",
+      "nemi-site-publish"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -13,7 +13,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -82,4 +82,4 @@ bool GameCore::targetInSight(Simulation& sim, uint8_t player, Entity e) const {
     return c >= 0 && size_t(c) < game::sideOf<game::SideVision>(w, player).cells.size() && game::sideOf<game::SideVision>(w, player).cells[size_t(c)] == 2 && canSee(sim, e, player);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

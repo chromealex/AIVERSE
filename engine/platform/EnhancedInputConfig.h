@@ -21,8 +21,8 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::platform::enhanced_config {
-namespace ei = aiverse::lib::gameplay::inputflow;
+namespace nemi::platform::enhanced_config {
+namespace ei = nemi::lib::gameplay::inputflow;
 
 // Context names published before the engine dropped genre names. Assets and rebind profiles that still use
 // them load under the current name; saving writes the current name.
@@ -97,7 +97,7 @@ inline bool flag(const Json& object,const char* field,bool& out,
     out=object[field].boolean();
     return true;
 }
-inline constexpr const auto& kKeyNames=::aiverse::platform::kKeyNames;   // engine/platform/KeyNames.h
+inline constexpr const auto& kKeyNames=::nemi::platform::kKeyNames;   // engine/platform/KeyNames.h
 inline const std::array<const char*,static_cast<std::size_t>(PadButton::Count)> kPadButtons={{
     "A","B","X","Y","LB","RB","Back","Start","LStick","RStick","Up","Down",
     "Left","Right","Guide"}};
@@ -455,7 +455,7 @@ inline bool readAsset(const Json& json,Asset& out,std::string* error=nullptr) {
     for(const auto& action:result.actions)graphActions.emplace(action.name,action);
     for(const auto& context:result.contexts)
         graphContexts.emplace(context.context.name,context.context);
-    if(!aiverse::lib::gameplay::enhanced::detail::chordGraphAcyclic(graphActions,graphContexts))
+    if(!nemi::lib::gameplay::enhanced::detail::chordGraphAcyclic(graphActions,graphContexts))
         return fail(error,"input","cyclic chord/notChord dependency");
     out=std::move(result);
     return true;
@@ -565,4 +565,4 @@ inline bool applyProfile(ei::InputFlow& input,const Profile& profile,std::string
             return detail::fail(error,"inputProfile","rebinding failed");
     return true;
 }
-} // namespace aiverse::platform::enhanced_config
+} // namespace nemi::platform::enhanced_config

@@ -6,15 +6,15 @@
 // skippable splash), the menu fades in under the splash.
 //
 // What is shown is the project's choice (game.json "splash", splash::resolveBlock: engine screen, changed,
-// own or none). AIVERSE_SPLASH=off loads everything in the init callback as before; with --map (tests, CI
-// screenshots) the splash only covers the loading time unless AIVERSE_SPLASH=full.
+// own or none). NEMI_SPLASH=off loads everything in the init callback as before; with --map (tests, CI
+// screenshots) the splash only covers the loading time unless NEMI_SPLASH=full.
 #pragma once
 #include <functional>
 
 #include "GameClient.h"
 #include "engine/splash/SplashBoot.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class ClientBoot {
 public:
@@ -30,4 +30,4 @@ private:
     splash::Boot boot_;   // the shared startup (engine/splash/SplashBoot.h)
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

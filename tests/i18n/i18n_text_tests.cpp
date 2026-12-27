@@ -11,9 +11,9 @@
 #include <fstream>
 #include <sstream>
 
-using namespace aiverse;
-using namespace aiverse::i18n;
-#define CHECK AIVERSE_TEST_CHECK
+using namespace nemi;
+using namespace nemi::i18n;
+#define CHECK NEMI_TEST_CHECK
 
 namespace {
 
@@ -134,7 +134,7 @@ void testTranslationRoundTrip() {
     CHECK(builtinSelfName("de") == "Deutsch" && builtinSelfName("pt-BR") == "Português (Brasil)" && builtinSelfName("xx").empty());
     const Catalog base = catalog(R"({"menu.play": "Play", "hud.gold": "Gold: {amount}",
         "hud.units": {"one": "{count} unit", "other": "{count} units"}, "menu.quit": "Quit"})");
-    // A table written by `aiverse_i18n extract`: one translated key, one TODO copy, two missing.
+    // A table written by `nemi_i18n extract`: one translated key, one TODO copy, two missing.
     const std::string raw = "// game - de\n{\n  \"@language\": \"Deutsch\",\n  \"menu.play\": \"Spielen\",\n"
                             "  \"hud.gold\": \"Gold: {amount}\",  // TODO\n}\n";
     const auto todo = todoKeys(raw);
@@ -175,7 +175,7 @@ void testTranslationRoundTrip() {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) { std::fprintf(stderr, "usage: aiverse_i18n_text_tests <ui.ttf>\n"); return 2; }
+    if (argc < 2) { std::fprintf(stderr, "usage: nemi_i18n_text_tests <ui.ttf>\n"); return 2; }
     testSourceStrings();
     testUtf8();
     testDirection();

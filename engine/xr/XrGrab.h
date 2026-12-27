@@ -1,4 +1,4 @@
-// AIVERSE XR · grab and throw (roadmap xr-ar, stage X4).
+// Nemi XR · grab and throw (roadmap xr-ar, stage X4).
 //
 //  * Simulation (ECS, authoritative): entities with Transform + XrGrabbable can be held. XrGrabCommand (Grab, Hold,
 //    Release) is validated in the tick by applyXrGrabCommands(): reach from the hand and from the rig, ownership by
@@ -23,7 +23,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 struct XrRealQuat {
     Real x{}, y{}, z{}, w = Real::fromInt(1);
@@ -356,4 +356,4 @@ private:
     std::array<bool, 2> grabbed_{};
 };
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

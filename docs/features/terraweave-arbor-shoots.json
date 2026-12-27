@@ -36,7 +36,7 @@
     "engine/world/TerraWeaveArborShoots.h",
     "engine/world/TerraWeaveTreePresets.h",
     "site/manifest.json",
-    "skills/world/aiverse-terra-vegetation/SKILL.md",
+    "skills/world/nemi-terra-vegetation/SKILL.md",
     "tests/extra-test-suites.txt",
     "tests/terraweave_arbor_test.cpp",
     "tests/terraweave_tree_lifecycle_test.cpp",
@@ -98,7 +98,7 @@
       "status": "pass",
       "note": "Native near-field routing for the existing vegetation skill.",
       "evidence": [
-        "skills/world/aiverse-terra-vegetation/SKILL.md"
+        "skills/world/nemi-terra-vegetation/SKILL.md"
       ]
     },
     "mcp": {
@@ -211,7 +211,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terra-vegetation"
+      "nemi-terra-vegetation"
     ],
     "mcp_tools": [],
     "studio_panels": [],

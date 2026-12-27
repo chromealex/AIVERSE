@@ -1,6 +1,6 @@
 # Localizing a game
 
-AIVERSE games ship in as many languages as you want. The engine's own strings (menus, lobby, HUD,
+Nemi games ship in as many languages as you want. The engine's own strings (menus, lobby, HUD,
 pause screen, network messages) already come in the nine languages of the project site: English,
 Russian, Simplified Chinese, Japanese, Korean, Spanish, Brazilian Portuguese, German and French. Your
 game adds its own texts (game name, maps, unit and ability names, your UI screens) in tables next to
@@ -12,8 +12,8 @@ Runtime details (table format, plurals, lookup chain, the RmlUi `tr` transform) 
 ## 1. Add languages
 
 ```sh
-aiverse_i18n languages --project my-game --add site          # the 9 site languages
-aiverse_i18n languages --project my-game --add ar,he          # any BCP 47 tags
+nemi_i18n languages --project my-game --add site          # the 9 site languages
+nemi_i18n languages --project my-game --add ar,he          # any BCP 47 tags
 ```
 
 Or MCP `i18n_languages_add {"languages": ["site"]}`, or **Localization → Add the 9 site languages** in
@@ -31,13 +31,13 @@ Translation changes only the client display. The original command ID and payload
 
 The agent works in batches:
 
-1. `i18n_pending {"lang": "ja", "limit": 50}` (CLI: `aiverse_i18n pending --lang ja --limit 50`)
+1. `i18n_pending {"lang": "ja", "limit": 50}` (CLI: `nemi_i18n pending --lang ja --limit 50`)
    returns the untranslated strings with everything needed to translate them well: the language
    name, its text direction, the plural forms it needs, the placeholders of each string and short
    rules (keep `{placeholders}`, keep UI length, game register).
 2. The agent answers `{"key": "translation", ...}` (plural keys take an object with the listed
    forms) and passes it to `i18n_apply {"lang": "ja", "translations": {...}}` (CLI:
-   `aiverse_i18n apply --lang ja --in answers.json`).
+   `nemi_i18n apply --lang ja --in answers.json`).
 3. `i18n_apply` checks every answer before writing: the key exists, placeholders match the source,
    every required plural form is there (Russian needs one/few/many/other, Japanese only other), no
    empty text, balanced braces. Accepted answers replace the line in place and drop its `// TODO`;
@@ -55,7 +55,7 @@ how the nine site languages of `engine/assets/lang/` were made.
 The engine UI font covers Latin, Cyrillic and Greek. Other scripts need a font in the game:
 
 ```sh
-aiverse_i18n fonts --project my-game
+nemi_i18n fonts --project my-game
 # ja: error: 513 characters have no glyph in any UI font (engine/fonts/ui.ttf): ...
 #   fix: put a font that covers them (Noto Sans JP) into the game, e.g. fonts/ja.ttf, and add
 #        "@font": "fonts/ja.ttf" to lang/ja.json
@@ -93,7 +93,7 @@ Arabic, Hebrew, Persian, Urdu and the other RTL languages need no extra work in 
 
 Translations are often longer than English (German +30%, Russian +20%). Two checks:
 
-- `i18n_fit_estimate` (CLI `aiverse_i18n fit`): instant, no game run. Measures each translation with
+- `i18n_fit_estimate` (CLI `nemi_i18n fit`): instant, no game run. Measures each translation with
   the real fonts and lists the ones much wider than the source (default 1.5×).
 - `i18n_fit_check`: runs the real game client for each language on a small phone (default iPhone SE)
   and reports every text that overflows its box or is cut by a clipping parent or by the screen
@@ -108,11 +108,11 @@ Fix a problem by shortening the translation (apply it again) or by giving the la
 The engine menu has a language picker; Lua can call `game.setLanguage("ja")`. The switch is live:
 RmlUi re-evaluates every `{{ 'key' | tr(lang) }}`, data names are re-translated, the language's
 fonts load and the text direction changes, all without reloading documents. The choice is saved per
-player. `--lang ja` on the client command line, or `AIVERSE_LANG=ja`, forces a language for a test.
+player. `--lang ja` on the client command line, or `NEMI_LANG=ja`, forces a language for a test.
 
 ## Reference
 
-| Task | MCP | CLI (`aiverse_i18n`) |
+| Task | MCP | CLI (`nemi_i18n`) |
 |---|---|---|
 | Progress per language | `i18n_status` | `status` |
 | Add languages | `i18n_languages_add` | `languages --add` |
@@ -120,7 +120,7 @@ player. `--lang ja` on the client command line, or `AIVERSE_LANG=ja`, forces a l
 | Write translations | `i18n_apply` | `apply --in` |
 | Missing glyphs | `i18n_fonts` | `fonts` |
 | Width estimate | `i18n_fit_estimate` | `fit` |
-| Real layout check | `i18n_fit_check` | (client: `AIVERSE_UI_TEXT_REPORT`) |
+| Real layout check | `i18n_fit_check` | (client: `NEMI_UI_TEXT_REPORT`) |
 | Tables and documents | `ui_validate` | `check`, `extract` |
 
 All ops take `"scope": "engine"` to work on `engine/assets/lang/` instead of the game.

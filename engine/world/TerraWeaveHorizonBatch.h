@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // Half-open camera *region keys*, not arbitrary world-space points.
 // Region key (x,z) maps to the runtime HorizonScene work item and filename
@@ -114,4 +114,4 @@ inline HorizonBatchProgress bakeHorizonBatch(
     return status;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

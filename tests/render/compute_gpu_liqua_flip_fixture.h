@@ -2,9 +2,9 @@
 #include "compute_gpu_common.h"
 #include "engine/fluid/GpuLiquaFlip.h"
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 template<class S> inline void checkLiquaTransfer(gfx::Device& d, bool apic) {
-    using namespace aiverse::fluid;
+    using namespace nemi::fluid;
     BasicLiquaSolver<S> s;
     BasicLiquaParams<S> p;
     p.h = S::fromRatio(1,8);
@@ -64,4 +64,4 @@ template<class S> inline void runLiquaFlip(gfx::Device& d) {
     checkLiquaTransfer<S>(d,false);
     checkLiquaTransfer<S>(d,true);
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

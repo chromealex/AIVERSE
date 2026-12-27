@@ -7,5 +7,5 @@ in the running game, into the trap or to the treasure.
 
 `Vault.h` / `Vault.cpp` hold the map, `softlockModel` + `checkSoftlock` (docs/softlock-check.md) and the walking hero without a
 device; `View.cpp` draws them with the engine's renderer. Logic test: CTest `softlock_demo`. Frames of a scripted run:
-`aiverse_softlock_demo_native PREFIX shot:stuck 3=1 wait:60 shot:locked` (widgets 0..2 repairs, 3 play, 4 start over, 5 cell
+`nemi_softlock_demo_native PREFIX shot:stuck 3=1 wait:60 shot:locked` (widgets 0..2 repairs, 3 play, 4 start over, 5 cell
 `z * 20 + x`). Build, check and publish the page: `demos/shared/README.md`.

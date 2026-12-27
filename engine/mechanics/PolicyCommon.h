@@ -17,7 +17,7 @@
 #include <span>
 #include <string>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr Real kPolicyCoordLimit=Real::fromInt(100000),kPolicyMaxSpeed=Real::fromInt(1000);
 inline constexpr std::size_t kPolicyMaxObjects=4096,kPolicyMaxCommands=4096;
 // Ticks strictly increase once a state is initialized; a repeated or older tick is rejected without side effects.

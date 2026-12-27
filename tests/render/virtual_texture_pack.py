@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "virtual_texture_pack.py"
-spec = importlib.util.spec_from_file_location("aiverse_vt_pack", str(SCRIPT))
+spec = importlib.util.spec_from_file_location("nemi_vt_pack", str(SCRIPT))
 packer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packer)
 
@@ -59,7 +59,7 @@ class VirtualTexturePackTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 packer.pack_pages([short], 4, 4, 4, 1, target)
             self.assertFalse(target.exists())
-            self.assertFalse(list(root.glob(".aiverse-vt-pack-*")))
+            self.assertFalse(list(root.glob(".nemi-vt-pack-*")))
             with self.assertRaises(ValueError):
                 packer.pack_pages([short], 4, 4, 4, 2, target)
             with self.assertRaises(ValueError):

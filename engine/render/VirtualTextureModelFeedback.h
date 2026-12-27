@@ -10,7 +10,7 @@
 #include <functional>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct VirtualTextureMaterialMapping {
     // Zero tile counts explicitly mean this material has no VT pages.
@@ -163,7 +163,7 @@ private:
 
         VirtualTextureMaterialMapping map;
         // Unmapped materials still draw depth to hide background VT pages.
-        // page=(0,0,...) causes aiverseMaterialFeedback() to output zero.
+        // page=(0,0,...) causes nemiMaterialFeedback() to output zero.
         if (resolve_) {
             VirtualTextureMaterialMapping resolved;
             if (resolve_(model,material,resolved)) map = resolved;
@@ -226,4 +226,4 @@ private:
     gfx::VirtualTextureFeedbackProgram redMaskPrograms_[2][2];
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

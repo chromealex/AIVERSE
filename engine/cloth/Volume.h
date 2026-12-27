@@ -2,8 +2,8 @@
 #include "Cloth.h"
 #include <string>
 
-namespace aiverse::gfx {class Device;}
-namespace aiverse::cloth {
+namespace nemi::gfx {class Device;}
+namespace nemi::cloth {
 // Presentation samples in SI units. The host owns input history and the optional device.
 struct Layer {
     float density=1000,youngPa=16000,viscosity=14,recovery=15,fiberRatio=1;

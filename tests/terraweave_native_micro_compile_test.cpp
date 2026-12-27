@@ -7,10 +7,10 @@
 #include "engine/world/TerraWeaveMixedLumaScene.h"
 #include "engine/render/EcsLumaModelRender.h"
 // PhysicsIntegration owns Box3D scene handles. The base native smoke
-// must compile with AIVERSE_ENABLE_PHYSICS=OFF, while the separate
-// physics-enabled smoke links AIVERSE::physics and its public include
+// must compile with NEMI_ENABLE_PHYSICS=OFF, while the separate
+// physics-enabled smoke links NEMI::physics and its public include
 // directories (including vendored <box3d/box3d.h>).
-#if defined(AIVERSE_TERRAWEAVE_SMOKE_WITH_PHYSICS)
+#if defined(NEMI_TERRAWEAVE_SMOKE_WITH_PHYSICS)
 #include "examples/world/terraweave_native/PhysicsIntegration.h"
 #include "engine/world/TerraWeaveTreeCollidersBox3D.h"
 #endif
@@ -24,8 +24,8 @@
 #include <type_traits>
 
 int main() {
-    using namespace aiverse;
-    using namespace aiverse::terraweave;
+    using namespace nemi;
+    using namespace nemi::terraweave;
     // Automatic streaming barrier and trunk colliders compile in the full
     // native composition (no GPU/World instantiated here).
     static_assert(std::is_pointer_v<decltype(&drawTerraWeaveMixedLumaScene)>);
@@ -119,7 +119,7 @@ int main() {
     assert(nearNegative.has_value());
     assert(nearNegative->bodyKey==7 &&
            nearNegative->x==-1 && nearNegative->z==-1);
-#if defined(AIVERSE_TERRAWEAVE_SMOKE_WITH_PHYSICS)
+#if defined(NEMI_TERRAWEAVE_SMOKE_WITH_PHYSICS)
     // A source-facing regression for the exact Clang precedence warning:
     // zero/zero is invalid, either nonzero budget is allowed, and
     // the default budget is valid. No physics Scene construction needed.

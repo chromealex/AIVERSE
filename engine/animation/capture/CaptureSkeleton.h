@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 using render::float3;
 
@@ -116,4 +116,4 @@ struct CaptureTrack {
     float duration() const { return frames.empty() ? 0.f : frames.back().time - frames.front().time; }
 };
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

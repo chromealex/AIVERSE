@@ -8,7 +8,7 @@
 #include <bit>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 class LumaGpuAlphaFixedTail {
 public:
     LumaGpuAlphaFixedTail(LumaGpuAlphaFixedTail&&)=default;
@@ -145,4 +145,4 @@ private:
     GiGpuBvh bvh_;
     std::vector<GiGpuBvhNode> tail_;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

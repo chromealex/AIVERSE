@@ -1,8 +1,8 @@
-#include <aiverselib/app/MatchBridge.h>
+#include <nemilib/app/MatchBridge.h>
 #include "engine/meta/Meta.h"
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse;
+using namespace nemi;
 int main(){
     meta::Config config;config.assets["gold"]={1000,Json::object()};
     meta::Profile profile;profile.player="p1";

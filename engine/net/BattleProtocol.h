@@ -6,7 +6,7 @@
 #include <vector>
 #include "Protocol.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 // One player as the orchestrator allocated them. loadout is game-defined bytes (for example
 // units / weapons / quest progress); the engine only carries it.
@@ -39,4 +39,4 @@ Bytes encode(const MatchPayloadMsg&);   bool decode(ByteReader&, MatchPayloadMsg
 Bytes encode(const ResultReportMsg&);   bool decode(ByteReader&, ResultReportMsg&);
 Bytes encodeAway(bool away);
 
-} // namespace aiverse::net
+} // namespace nemi::net

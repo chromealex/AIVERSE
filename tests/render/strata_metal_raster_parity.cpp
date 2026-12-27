@@ -20,8 +20,8 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 constexpr int kWidth = 800, kHeight = 600;
@@ -267,7 +267,7 @@ struct Fixture {
             }
             const auto mode = Mode(idx);
             std::string prefix = "strata-raster";
-            if (const char* p = std::getenv("AIVERSE_STRATA_RASTER_CAPTURE_PREFIX"))
+            if (const char* p = std::getenv("NEMI_STRATA_RASTER_CAPTURE_PREFIX"))
                 prefix = p;
             std::ofstream ppm(prefix + "-" + modeName(mode) + ".ppm",
                               std::ios::binary);
@@ -585,21 +585,21 @@ struct Fixture {
 };
 }
 
-int aiverseMain(int,char**) {
+int nemiMain(int,char**) {
     // Existing CPU MDI admission switch only: GPU-authored draws remain OFF.
-    if (setenv("AIVERSE_METAL_CPU_MDI","1",1) != 0) return 2;
+    if (setenv("NEMI_METAL_CPU_MDI","1",1) != 0) return 2;
     Fixture fixture;
-    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_PBR_PROBE"))
+    if(const char* flag=std::getenv("NEMI_SPATIUM_METAL_PBR_PROBE"))
         fixture.requireIcb=std::string(flag)=="1";
-    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_PBR_MULTI"))
+    if(const char* flag=std::getenv("NEMI_SPATIUM_METAL_PBR_MULTI"))
         fixture.multiIcb=fixture.requireIcb&&std::string(flag)=="1";
-    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_PBR_BATCHED")){
+    if(const char* flag=std::getenv("NEMI_SPATIUM_METAL_PBR_BATCHED")){
         fixture.batchedIcb=fixture.requireIcb&&std::string(flag)=="1";
         fixture.multiIcb=fixture.multiIcb||fixture.batchedIcb;
     }
-    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_MIXED_GENERIC"))
+    if(const char* flag=std::getenv("NEMI_SPATIUM_METAL_MIXED_GENERIC"))
         fixture.mixedGeneric=fixture.requireIcb&&fixture.batchedIcb&&std::string(flag)=="1";
-    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_PBR_COST"))
+    if(const char* flag=std::getenv("NEMI_SPATIUM_METAL_PBR_COST"))
         fixture.requireCost=fixture.requireIcb&&fixture.batchedIcb&&!fixture.mixedGeneric&&std::string(flag)=="1";
     platform::AppConfig cfg;
     cfg.title="Strata real Metal Renderer3D raster A/B";

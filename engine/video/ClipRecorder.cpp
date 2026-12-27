@@ -14,7 +14,7 @@
 #include <mutex>
 #include <thread>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 void clipSize(int w, int h, int maxW, int maxH, int& outW, int& outH, int& halvings) {
     halvings = 0;
@@ -732,4 +732,4 @@ ClipStatus ClipRecorder::status() const {
     return s;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

@@ -21,7 +21,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::audio::speech {
+namespace nemi::audio::speech {
 
 // Phoneme inventory shared by every language (SAMPA-like names in phonemeName).
 enum class Ph : uint8_t {
@@ -157,4 +157,4 @@ SpeechAudio synthesize(std::string_view text, const Voice& v, const SpeakOptions
 // 16-bit PCM for audio::Clip.
 std::vector<int16_t> toPcm16(std::span<const float> pcm);
 
-} // namespace aiverse::audio::speech
+} // namespace nemi::audio::speech

@@ -42,7 +42,7 @@ def catalog_package(pid):
     """Folder of an AIVERSE-PACKAGES catalog package in the shared cache (downloaded when missing)."""
     import sys as _sys
     _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pkg'))
-    from aiverse_pkg import package_dir
+    from nemi_pkg import package_dir
     return package_dir(pid)
 
 def bake(root,sources=None):

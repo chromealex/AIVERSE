@@ -1,14 +1,14 @@
 // Shared native MORPH CPU deformation used by the visual and static
 // collision projections. Neither owns the quantized simulation nodes.
 #pragma once
-#include "aiverselib/world/MorphPlanetModelFrame.h"
+#include "nemilib/world/MorphPlanetModelFrame.h"
 #include "engine/render/Renderer3D.h"
 #include <array>
 #include <cmath>
 #include <span>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 struct MorphVertexBinding {
     std::uint32_t vertex=0;  // index into the actual ModelVertex GPU stream
     std::array<Entity,4> node{};
@@ -55,4 +55,4 @@ inline bool morphVertexDisplacement(const World& world,const MorphVertexBinding&
     const float length=render::length(delta);
     return std::isfinite(length)&&length<=config.maxDisplacementMetres;
 }
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

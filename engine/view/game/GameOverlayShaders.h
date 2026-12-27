@@ -8,7 +8,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-namespace aiverse::game::shaders {
+namespace nemi::game::shaders {
 
 inline const char* kOverlayVS = R"(
 layout(std140) uniform U0 { mat4 u_viewProj; };
@@ -33,7 +33,7 @@ out lowp vec4 o_color;
 void main() { o_color = rtsDisplay(texture(tex0, v_uv) * v_col); }
 )";
 
-inline const char* kOverlayMSL = AIVERSE_MSL_SOURCE(R"(
+inline const char* kOverlayMSL = NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 { float4x4 viewProj; };
@@ -51,4 +51,4 @@ fragment half4 fs_main(VOut in [[stage_in]], texture2d<half> tex0 [[texture(0)]]
 }
 )");
 
-} // namespace aiverse::game::shaders
+} // namespace nemi::game::shaders

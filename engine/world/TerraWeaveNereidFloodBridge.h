@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct NereidFloodGridRegion {
     RectCm area{}; // world centimetres, half-open and bounded
@@ -204,4 +204,4 @@ inline void addTerraWeaveFloodGroundSyncSystem(
         });
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

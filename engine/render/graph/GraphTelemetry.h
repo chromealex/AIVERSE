@@ -7,7 +7,7 @@
 #include <string>
 #include <cstdint>
 
-namespace aiverse::graph_telemetry {
+namespace nemi::graph_telemetry {
 struct Identity {
     std::string world, entity, program, domain;
     bool operator<(const Identity& o) const {
@@ -52,4 +52,4 @@ public:
     }
     void clear(){tracks_.clear();}
 };
-} // namespace aiverse::graph_telemetry
+} // namespace nemi::graph_telemetry

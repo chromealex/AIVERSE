@@ -20,7 +20,7 @@
 #include <optional>
 #include <fstream>
 #include "engine/actor/Project.h"
-using namespace aiverse;
+using namespace nemi;
 #define CHECK(x) do {if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);} while(0)
 namespace {
 std::unique_ptr<Simulation> simulation(Json rules,Json map) {
@@ -615,7 +615,7 @@ static void durableAuthorityRestart(bool async=false){
         ~Temp(){std::error_code ec;if(!dir.empty())fs::remove_all(dir,ec);}
     } temp;
     for(unsigned i=0;i<100;++i){
-        auto p=fs::temp_directory_path()/("aiverse-authority-world-"+
+        auto p=fs::temp_directory_path()/("nemi-authority-world-"+
             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+"-"+std::to_string(i));
         std::error_code ec;
         if(fs::create_directory(p,ec)){temp.dir=std::move(p);break;}

@@ -1,5 +1,5 @@
-// c++ -std=c++20 -O3 -DNDEBUG -pthread -I. tests/ecs_persistent_jobs_bench.cpp -o /tmp/aiverse-ecs-jobs
-// /tmp/aiverse-ecs-jobs [entity_count]
+// c++ -std=c++20 -O3 -DNDEBUG -pthread -I. tests/ecs_persistent_jobs_bench.cpp -o /tmp/nemi-ecs-jobs
+// /tmp/nemi-ecs-jobs [entity_count]
 #include "tests/ecs/experiments/EcsExperiments.h"
 #include <algorithm>
 #include <chrono>
@@ -8,8 +8,8 @@
 #include <iostream>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse;
-using namespace aiverse::ecs_experiment;
+using namespace nemi;
+using namespace nemi::ecs_experiment;
 struct Position { int64_t x=0,y=0,z=0; };
 struct Velocity { int64_t x=1,y=2,z=3; };
 static volatile uint64_t observed=0;

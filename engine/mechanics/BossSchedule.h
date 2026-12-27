@@ -12,7 +12,7 @@
 #include <optional>
 #include <span>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kScheduleMaxWindows=64,kScheduleMaxVariants=32,kScheduleMaxParticipants=64;
 struct BossVariant {int64_t boss=0;uint32_t weight=1;uint8_t archetype=0;}; // archetype 0: outside the rotation
 // A window opens at `start`; unspawned requests are dropped at `end` (no boss after the window). breather: ticks

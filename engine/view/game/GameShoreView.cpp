@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <tuple>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 using namespace water;
@@ -949,4 +949,4 @@ void GameShoreView::drawPrepared(Renderer3D& r) {
     for (auto& c : transparent_) { ModelDraw d; d.model = c.get(); d.flags = kDrawNoCastShadow | kDrawTransparent; r.drawModel(d); }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

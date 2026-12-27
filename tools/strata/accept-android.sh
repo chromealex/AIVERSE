@@ -5,7 +5,7 @@
 set -u
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 . "$(cd "$(dirname "$0")/../.." && pwd)/tools/env/build_volume.sh"
-V="$(aiverse_build_volume || true)"
+V="$(nemi_build_volume || true)"
 [[ -n "$V" && -w "$V" ]] || { echo "FAIL build volume (BUILD_VOLUME) not writable"; exit 2; }
 SRC="${STRATA_ACCEPT_SRC:-$V/AIVERSE-builds/worktrees/agent-strata-accept}"
 W="${STRATA_ACCEPT_ROOT:-$V/AIVERSE-builds/strata-accept}"
@@ -19,9 +19,9 @@ P=$A/strata-castle
 ADB=~/Library/Android/sdk/platform-tools/adb; [[ -x $ADB ]] || ADB="$(command -v adb)"
 SDK=~/Library/Android/sdk
 if [[ " $STEPS " == *" build "* ]]; then
-  say "host aiversebuild"
-  cmake --build "$B" --target aiversebuild --parallel 8 > "$L/aiversebuild-build.log" 2>&1 || { say "FAIL aiversebuild"; exit 1; }
-  AB="$(find "$B" -maxdepth 4 -name aiversebuild -type f -perm -u+x | head -1)"
+  say "host nemibuild"
+  cmake --build "$B" --target nemibuild --parallel 8 > "$L/nemibuild-build.log" 2>&1 || { say "FAIL nemibuild"; exit 1; }
+  AB="$(find "$B" -maxdepth 4 -name nemibuild -type f -perm -u+x | head -1)"
   rm -rf "$P"; cp -R "$SRC/templates/skirmish" "$P"
   mkdir -p "$P/content/models/castle"
   cp "$V/AIVERSE-builds/worktrees/agent-wind-masks/.wind-qa/castle/loarre.glb" "$P/content/models/castle/"
@@ -53,21 +53,21 @@ if [[ " $STEPS " == *" run "* ]]; then
   say "install $APK pkg=$PKG dev=$DEV $(D shell getprop ro.product.model)"
   D install -r "$APK" > "$L/android-install.log" 2>&1 || { say "FAIL install"; exit 1; }
   ACT="$(D shell cmd package resolve-activity --brief "$PKG" | tail -1 | tr -d '\r')"
-  clearprops(){ D shell setprop debug.aiverse.args "''"; for i in $(seq 0 15); do D shell setprop debug.aiverse.env$i "''"; done; }
+  clearprops(){ D shell setprop debug.nemi.args "''"; for i in $(seq 0 15); do D shell setprop debug.nemi.env$i "''"; done; }
   FR=${FRAMES:-1200}
   run(){ # tag gfx strata(on|off)
     local tag=$1 gfx=$2 mode=$3 log="$A/${RUNDIR:-runs}/$1.log"
     D shell am force-stop "$PKG"; clearprops
-    D shell setprop debug.aiverse.args "'--map 0 --spectate --gfx $gfx'"
+    D shell setprop debug.nemi.args "'--map 0 --spectate --gfx $gfx'"
     local i=0
-    for kv in AIVERSE_PERF_LOG=5 AIVERSE_EXIT_AFTER_FRAMES=$FR AIVERSE_SEED=3 AIVERSE_GFX=$gfx AIVERSE_STRATA_LOG=1 "AIVERSE_CAM=${CAM:-32,40,26,38,200}" $([[ $mode == off ]] && echo AIVERSE_STRATA=off); do
-      D shell setprop debug.aiverse.env$i "'$kv'"; i=$((i+1)); done
+    for kv in NEMI_PERF_LOG=5 NEMI_EXIT_AFTER_FRAMES=$FR NEMI_SEED=3 NEMI_GFX=$gfx NEMI_STRATA_LOG=1 "NEMI_CAM=${CAM:-32,40,26,38,200}" $([[ $mode == off ]] && echo NEMI_STRATA=off); do
+      D shell setprop debug.nemi.env$i "'$kv'"; i=$((i+1)); done
     D logcat -c; local t0=$(date +%s); D shell am start -W -n "$ACT" > /dev/null
     local t=0 res="" shot=0
     while [[ $t -lt ${RUNWAIT:-900} ]]; do
       sleep 1; t=$((t+1))
-      if [[ $shot == 0 ]] && D logcat -d -s AIVERSE:I | grep -q "\[strata\]"; then D exec-out screencap -p > "$A/${RUNDIR:-runs}/$tag.png"; shot=1; fi
-      res="$(D logcat -d -s AIVERSE:I | grep -m1 '\[perf\] summary')"; [[ -n "$res" ]] && break
+      if [[ $shot == 0 ]] && D logcat -d -s Nemi:I | grep -q "\[strata\]"; then D exec-out screencap -p > "$A/${RUNDIR:-runs}/$tag.png"; shot=1; fi
+      res="$(D logcat -d -s Nemi:I | grep -m1 '\[perf\] summary')"; [[ -n "$res" ]] && break
       if [[ $t -gt 30 && -z "$(D shell pidof "$PKG" | tr -d '\r')" ]]; then res="CRASH"; break; fi
     done
     D logcat -d > "$log"; D shell am force-stop "$PKG"

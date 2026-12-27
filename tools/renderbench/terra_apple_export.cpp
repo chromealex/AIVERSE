@@ -22,7 +22,7 @@ template<class Point> void xyz(const Point& point,float scale) {
 }
 
 int main(int argc,char** argv) {
-    using namespace aiverse::terraweave;
+    using namespace nemi::terraweave;
     const bool cones=argc==3 && std::string_view(argv[1])=="--cones";
     if(argc>2 && !cones)return 2;
     if(argc==2 && std::string_view(argv[1])=="--seasons"){

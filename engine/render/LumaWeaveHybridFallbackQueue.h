@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include <string>
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) FallbackQueueUniforms {
  uint32_t extent[4]{}; // width,height,capacity,reserved
  float params[4]{}; // minimum screen confidence
@@ -11,7 +11,7 @@ static_assert(sizeof(FallbackQueueUniforms)==32);
 // Counter must be reset to zero in ordered GPU work before dispatch.
 // Queue records: origin, direction, source index (uint4).
 inline std::string fallbackQueueSource(bool metal){
- if(metal)return AIVERSE_MSL_SOURCE(R"S(
+ if(metal)return NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 struct U {uint4 extent;float4 params;};

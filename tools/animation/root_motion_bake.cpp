@@ -1,16 +1,16 @@
-// aiverse_root_motion_bake MODEL CLIP ROOT --id INTEGER --rate INTEGER [--loop] [--out FILE]
-#include <aiverselib/animation/RootMotionBaker.h>
+// nemi_root_motion_bake MODEL CLIP ROOT --id INTEGER --rate INTEGER [--loop] [--out FILE]
+#include <nemilib/animation/RootMotionBaker.h>
 #include "engine/render/ModelClips.h"
 #include <fstream>
 #include <iostream>
 #include <iterator>
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::lib::animation;
-namespace aiverse::platform {bool readContentFile(const std::string&,std::string&){return false;}}
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::lib::animation;
+namespace nemi::platform {bool readContentFile(const std::string&,std::string&){return false;}}
 int main(int argc,char** argv){
     try {
-        if(argc<5)throw std::runtime_error("usage: aiverse_root_motion_bake MODEL CLIP ROOT --id N [--rate N] [--loop] [--out FILE]");
+        if(argc<5)throw std::runtime_error("usage: nemi_root_motion_bake MODEL CLIP ROOT --id N [--rate N] [--loop] [--out FILE]");
         const std::string path=argv[1],name=argv[2],boneName=argv[3];
         uint32_t rate=60,id=0;bool loop=false;std::string output;
         for(int i=4;i<argc;++i) {
@@ -29,7 +29,7 @@ int main(int argc,char** argv){
         };
         auto model=loadModel(path,read);
         const int clip=model->findClip(name);
-        const int root=aiverse::lib::animation::findNodePath(*model,boneName);
+        const int root=nemi::lib::animation::findNodePath(*model,boneName);
         if(clip<0 || root<0)
             throw std::invalid_argument("unknown root bone path or clip");
         RootMotionTracksResource asset;

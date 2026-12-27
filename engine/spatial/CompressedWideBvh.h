@@ -5,7 +5,7 @@
 #include <bit>
 #include <cmath>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // SPATIUM stage 44: compressed 8-wide BVH (CWBVH-style, Ylitie et al. 2017).
 // One 80-byte node holds up to eight children: a float32 origin, one
@@ -376,7 +376,7 @@ inline constexpr char kBody[]=R"S(
 inline std::string source(bool metal){
     std::string s;
     if(metal){
-        s=AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define uvec2 uint2
 #define uvec4 uint4
@@ -463,4 +463,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

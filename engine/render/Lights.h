@@ -35,7 +35,7 @@
 #include "GpuOwnedMemory.h"
 #include "OffscreenTargetLifetime.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 class LocalVsmCasterPages;
 struct LocalVsmLegacyLightMapState;
 struct LocalShadowProjectionSet;
@@ -136,7 +136,7 @@ public:
     // Optional baked opaque point shadows. Low/LDR keep the existing bounded dynamic path.
     bool setStaticPointLights(const std::vector<PointLight>& lights, float cellSize=2, const std::vector<StaticPointShadow>* shadows=nullptr, const StaticDiffuseField* diffuse=nullptr);
     bool setStaticLightGrid(const StaticLightGrid& grid);
-    // Hosts that compile GL shaders with AIVERSE_NO_LIGHT_GRID (LightShaders.h) call this with false:
+    // Hosts that compile GL shaders with NEMI_NO_LIGHT_GRID (LightShaders.h) call this with false:
     // a non-empty grid is then refused, because the programs hold no code that reads it.
     void setStaticLightGridShaders(bool on) { staticGridShaders_ = on; }
     // Re-uploads only the atlas rows holding `changedTexels` of a grid already passed to
@@ -345,4 +345,4 @@ private:
     bool rasterSurfaceMapGrid_=false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

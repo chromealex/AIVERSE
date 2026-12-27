@@ -60,8 +60,8 @@
     "engine/sim/Simulation.h",
     "engine/view/game/DeformationMesh.cpp",
     "engine/world/ActorPersistentSession.h",
-    "skills/network/aiverse-place-server/SKILL.md",
-    "skills/network/aiverse-replica/SKILL.md",
+    "skills/network/nemi-place-server/SKILL.md",
+    "skills/network/nemi-replica/SKILL.md",
     "tests/ecs_cow_rollback_session_test.cpp",
     "tests/mp_execution.cpp",
     "tests/net_tests.cpp",
@@ -109,8 +109,8 @@
       "status": "pass",
       "note": "Place and Replica host instructions.",
       "evidence": [
-        "skills/network/aiverse-replica/SKILL.md",
-        "skills/network/aiverse-place-server/SKILL.md"
+        "skills/network/nemi-replica/SKILL.md",
+        "skills/network/nemi-place-server/SKILL.md"
       ]
     },
     "mcp": {
@@ -224,8 +224,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-replica",
-      "aiverse-place-server"
+      "nemi-replica",
+      "nemi-place-server"
     ],
     "mcp_tools": [],
     "studio_panels": [

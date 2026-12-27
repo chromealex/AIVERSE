@@ -5,4 +5,4 @@ Archive SHA256: 02fcfd42a88d9958c4a6d5963704ca6e6fc1803fa6efdbb7770a4122f01479c2
 License: MIT, LICENSE retained.
 Included unmodified: src/, include/, root CMakeLists.txt, LICENSE.
 Excluded: samples, documentation, test data and upstream executables.
-No runtime download. Optional AIVERSE_ENABLE_PHYSICS, disabled by default.
+No runtime download. Optional NEMI_ENABLE_PHYSICS, disabled by default.

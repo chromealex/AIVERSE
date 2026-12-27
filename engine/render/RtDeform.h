@@ -26,7 +26,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct Model;
 
@@ -150,4 +150,4 @@ const char* rtDeformStorageKernelGlsl();
 const char* rtDeformVisibilityKernelMsl();
 const char* rtDeformVisibilityKernelGlsl();
 
-} // namespace aiverse::render
+} // namespace nemi::render

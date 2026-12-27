@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 using Bytes = std::vector<uint8_t>;
 
@@ -76,4 +76,4 @@ std::unique_ptr<Conn> connectWebSocket(const std::string& url);
 // WebSocket on the web). Returns nullptr for a malformed address.
 std::unique_ptr<Conn> connectTo(const std::string& address);
 
-} // namespace aiverse::net
+} // namespace nemi::net

@@ -1,7 +1,7 @@
 // CPU-only portal/camera graph: order, cycles, recursion and bad inputs.
 #include "engine/render/CameraCaptureGraph.h"
 #include <stdexcept>
-using namespace aiverse::render;
+using namespace nemi::render;
 static void check(bool pass){if(!pass)throw std::runtime_error("camera capture DAG");}
 int main() {
  std::vector<CameraCaptureNode> nodes(3);

@@ -1,6 +1,6 @@
 // Screen-space reflection shaders compile for GLSL ES 3.00, GLSL 3.30 core and Vulkan SPIR-V
 // (vendored glslang, CPU only, no GPU or driver): the lit shader (water SSR), the PBR model shader
-// (AIVERSE_MODEL_SSR, several permutations) and the PRISMA screenSpaceReflections pass. It proves
+// (NEMI_MODEL_SSR, several permutations) and the PRISMA screenSpaceReflections pass. It proves
 // only that the sources compile on those front ends; MSL is compiled on macOS by the Metal tests and
 // pixel behaviour is checked by captures. The PRISMA wrapper below mirrors Prisma.cpp buildProgram.
 #include "engine/gfx/ColorSpace.h"
@@ -15,7 +15,7 @@
 #include <cstdio>
 #include <string>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 int failures = 0;
@@ -55,7 +55,7 @@ void require(bool condition, const char* what) {
 
 int main() {
     glslang::InitializeProcess();
-    using namespace aiverse::render;
+    using namespace nemi::render;
     const std::string lit = shaders::kLitFS, model = shaders::kModelFS;
     // The forward ray follows the authored step count (no fixed 24-step cap) and never returns black
     // on a miss (hit = 0 keeps the caller's environment); models pass their roughness.
@@ -84,11 +84,11 @@ int main() {
             prismaSsr.find("pxHash") == std::string::npos, "PRISMA SSR: tap limit, hit confidence, no white-noise jitter");
     check("lit (water SSR)", shaders::kLitVS, lit);
     const char* variants[] = {
-        "#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n",
-        "#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_Q 2\n",
-        "#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_MODEL_ENVIRONMENT 1\n#define AIVERSE_Q 2\n",
-        "#define AIVERSE_INST 16\n#define AIVERSE_Q 1\n",
-        "#define AIVERSE_INST 1\n#define AIVERSE_Q 0\n",
+        "#define NEMI_INST 1\n#define NEMI_Q 2\n",
+        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_Q 2\n",
+        "#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_MODEL_ENVIRONMENT 1\n#define NEMI_Q 2\n",
+        "#define NEMI_INST 16\n#define NEMI_Q 1\n",
+        "#define NEMI_INST 1\n#define NEMI_Q 0\n",
     };
     for (const char* defines : variants) {
         std::string label = std::string("model SSR ") + defines;
@@ -99,14 +99,14 @@ int main() {
     // permutation, the U1 tail, with and without environment / dynamic GI / lightmap / skinning.
     struct ProbeVariant { const char* defines; int slot; };
     const ProbeVariant probeVariants[] = {
-        {"#define AIVERSE_INST 1\n#define AIVERSE_Q 2\n", 13},
-        {"#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_Q 2\n", 13},
-        {"#define AIVERSE_INST 1\n#define NORMALMAP 1\n#define AIVERSE_MODEL_ENVIRONMENT 1\n#define AIVERSE_Q 2\n", 14},
-        {"#define AIVERSE_INST 16\n#define AIVERSE_Q 1\n", 13},
-        {"#define AIVERSE_INST 1\n#define DYNAMIC_GI 1\n#define AIVERSE_Q 2\n", 14},
-        {"#define AIVERSE_INST 1\n#define LIGHTMAP 1\n#define AIVERSE_GIQ 2\n#define AIVERSE_Q 2\n", 13},
-        {"#define AIVERSE_INST 1\n#define PROBES 1\n#define AIVERSE_GIQ 2\n#define AIVERSE_Q 2\n", 13},
-        {"#define AIVERSE_INST 1\n#define SKINNED 1\n#define NORMALMAP 1\n#define AIVERSE_Q 2\n", 13},
+        {"#define NEMI_INST 1\n#define NEMI_Q 2\n", 13},
+        {"#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_Q 2\n", 13},
+        {"#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_MODEL_ENVIRONMENT 1\n#define NEMI_Q 2\n", 14},
+        {"#define NEMI_INST 16\n#define NEMI_Q 1\n", 13},
+        {"#define NEMI_INST 1\n#define DYNAMIC_GI 1\n#define NEMI_Q 2\n", 14},
+        {"#define NEMI_INST 1\n#define LIGHTMAP 1\n#define NEMI_GIQ 2\n#define NEMI_Q 2\n", 13},
+        {"#define NEMI_INST 1\n#define PROBES 1\n#define NEMI_GIQ 2\n#define NEMI_Q 2\n", 13},
+        {"#define NEMI_INST 1\n#define SKINNED 1\n#define NORMALMAP 1\n#define NEMI_Q 2\n", 13},
     };
     for (const auto& v : probeVariants) {
         const std::string defines = std::string(v.defines) + reflection_probe::defines(v.slot);
@@ -114,7 +114,7 @@ int main() {
         for (auto& c : label) if (c == '\n') c = ' ';
         check(label, defines + shaders::kModelVS, defines + reflection_probe::glslAtlasDeclaration(v.slot) + model);
     }
-    require(model.find("#if defined(AIVERSE_REFLECTION_PROBES)") != std::string::npos, "GLSL probes only under the define");
+    require(model.find("#if defined(NEMI_REFLECTION_PROBES)") != std::string::npos, "GLSL probes only under the define");
     // Probe prefilter (six faces -> one atlas tile), fragment shader on every backend.
     check("reflection probe prefilter", reflection_probe::kPrefilterVS, reflection_probe::kPrefilterFS);
     // PRISMA screenSpaceReflections: ExtraU block, tex0 colour, tex1 depth (Prisma.cpp buildProgram).

@@ -1,6 +1,6 @@
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include "engine/cables/Cables.h"
-namespace aiverse::modeling {
+namespace nemi::modeling {
 Mesh cableGeometry(const Json &s, const std::atomic<bool> *cancel) {
     cables::Options o;
     require(s["anchors"].isArray(), "cable anchors must be an array");
@@ -26,4 +26,4 @@ Mesh cableGeometry(const Json &s, const std::atomic<bool> *cancel) {
     for (const auto &v : cable.vertices) {ModelVertex x{};x.pos=v.position;x.nrm=v.normal;x.uv=v.uv;m.vertices.push_back(x);}
     m.indices=std::move(cable.indices); return m;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

@@ -7,8 +7,8 @@
 #include <stdexcept>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 struct ResourceGoal {
     struct State {
@@ -46,4 +46,4 @@ struct ResourceGoal {
 };
 } // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createColonyRules() { return NativeSystem::configured<ResourceGoal>(); }
+std::unique_ptr<nemi::game::NativeModule> createColonyRules() { return NativeSystem::configured<ResourceGoal>(); }

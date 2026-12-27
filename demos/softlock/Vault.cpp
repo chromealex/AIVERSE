@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::softlockdemo {
+namespace nemi::softlockdemo {
 using namespace game;
 namespace {
 const std::vector<std::string> kRows{
@@ -153,4 +153,4 @@ bool Vault::door(Cell c) const {
 }
 bool Vault::hasKey() const { return variable(*sim_, "key") >= 1; }
 bool Vault::leverPulled() const { return variable(*sim_, "lever") >= 1; }
-} // namespace aiverse::softlockdemo
+} // namespace nemi::softlockdemo

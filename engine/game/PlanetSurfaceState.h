@@ -3,7 +3,7 @@
 #include "GameState.h"
 #include "engine/core/Hash.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 inline uint64_t planetSurfaceRecipeHash(const Surface& s){
     Hasher h;h.u32(uint32_t(s.bodies.size()));h.i32(s.startBody);
     for(const auto& b:s.bodies){
@@ -42,4 +42,4 @@ inline void bindPlanetSurface(World& world, GameState& gs,std::shared_ptr<const 
     planet.surface=surface;gs.grid.surf=surface;gs.hash.surf=std::move(surface);
     planet.revision=revision;
 }
-} // namespace aiverse::game
+} // namespace nemi::game

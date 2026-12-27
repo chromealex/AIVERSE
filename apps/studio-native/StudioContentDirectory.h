@@ -1,4 +1,4 @@
-// AIVERSE Studio: project/content is the root of the indexed Assets catalog.
+// Nemi Studio: project/content is the root of the indexed Assets catalog.
 // This is an editor read-only listing, NOT a general project filesystem API.
 #pragma once
 
@@ -11,7 +11,7 @@
 #include <system_error>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 struct StudioContentAsset {
     std::string path; // relative to project/content, never project-relative
@@ -22,7 +22,7 @@ inline std::filesystem::path studioContentRoot(const std::filesystem::path& proj
     namespace fs = std::filesystem;
     std::error_code error;
     if (projectDirectory.empty() || !fs::is_directory(projectDirectory, error)) {
-        throw std::runtime_error("Cannot access the AIVERSE project directory");
+        throw std::runtime_error("Cannot access the Nemi project directory");
     }
 
     const fs::path content = projectDirectory / "content";
@@ -106,4 +106,4 @@ inline std::vector<StudioContentAsset> studioContentFiles(
     return result;
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

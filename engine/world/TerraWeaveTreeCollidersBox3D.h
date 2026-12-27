@@ -1,4 +1,4 @@
-// TerraWeave tree trunks -> optional Box3D static capsules (AIVERSE::physics).
+// TerraWeave tree trunks -> optional Box3D static capsules (NEMI::physics).
 // Same TreeTrunkCollider list as the SpatialWorld publisher; one static
 // capsule per trunk, grouped per streamed tile. Call on the physics scene
 // owner thread between physics::Scene::step() calls.
@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline physics::BodyDesc makeTreeTrunkBox3DBody(const TreeTrunkCollider& c,uint32_t userData=0){
     if(c.radiusCm<=0 || c.heightCm<=0)
@@ -107,4 +107,4 @@ private:
     std::map<world::Cell,std::vector<physics::BodyHandle>> tiles_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

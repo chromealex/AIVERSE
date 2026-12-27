@@ -105,7 +105,7 @@ def pack_pages(inputs, width, height, page_size, gutter, destination,
         manifest["addressU"] = address_u
         manifest["addressV"] = address_v
     destination.parent.mkdir(parents=True, exist_ok=True)
-    staging = Path(tempfile.mkdtemp(prefix=".aiverse-vt-pack-",
+    staging = Path(tempfile.mkdtemp(prefix=".nemi-vt-pack-",
                                      dir=str(destination.parent)))
     try:
         for layer, src_path in enumerate(inputs):

@@ -4,8 +4,8 @@
 // Shared shader implementation of the normalized 1/19-piece crystal solid.
 // Surface MACRO supplies its cell variation; SpectraFX supplies emitter variation.
 // No material, camera, particle slot or texture dependency.
-namespace aiverse::render::macro {
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kCrystalGlsl,
+namespace nemi::render::macro {
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kCrystalGlsl,
     R"GLSL(
 // Normalized crystal prisms, identical topology to MacroCrystal.h.
 // Clip a broad slab first; only candidates intersecting the bounding
@@ -78,7 +78,7 @@ bool macroCrystalShapeHit(uint grainLayout,vec3 q,vec3 d,float minRay,float maxR
 }
 )GLSL");
 // WebGL has no Metal backend; keep the source interface without its payload.
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kCrystalMsl="";
 #else
 inline constexpr const char* kCrystalMsl=R"MSL(
@@ -153,4 +153,4 @@ bool macroCrystalShapeHit(uint layout,float3 q,float3 d,float minRay,float maxRa
 }
 )MSL";
 #endif
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

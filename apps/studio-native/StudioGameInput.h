@@ -3,7 +3,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Shared host key names, independent of Cocoa hardware key codes.
 inline platform::Key studioGameKey(const std::string& key) {
     using platform::Key;

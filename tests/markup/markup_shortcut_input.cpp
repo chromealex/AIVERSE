@@ -1,10 +1,10 @@
 #include "apps/client/MarkupShortcutInput.h"
 #include <cstdlib>
 #include <iostream>
-using aiverse::client::MarkupShortcutInput;
-using aiverse::platform::Event;
-using aiverse::platform::EventType;
-using aiverse::platform::Key;
+using nemi::client::MarkupShortcutInput;
+using nemi::platform::Event;
+using nemi::platform::EventType;
+using nemi::platform::Key;
 using Command=MarkupShortcutInput::Command;
 static unsigned checks=0;
 static void check(bool ok){if(!ok){std::cerr<<"MARKUP shortcut check "<<checks+1<<" failed\n";std::abort();}++checks;}

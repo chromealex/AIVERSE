@@ -5,7 +5,7 @@
 #include "engine/world/TerraWeaveForestHarvestEcs.h"
 #include "apps/studio-native/StudioPlanetForestWeather.h"
 #include "apps/studio-native/StudioForestCameraFocus.h"
-namespace aiverse::studio {
+namespace nemi::studio {
 inline constexpr size_t kStudioForestDiagnosticLimit=128;
 inline constexpr size_t kStudioForestRenderLimit=2048;
 inline Json sampleStudioPlanetForest(const World& ecs,const game::Surface& surface,uint32_t tick,size_t limit=128,
@@ -237,4 +237,4 @@ inline Json sampleStudioPlanetForest(const World& ecs,const game::Surface& surfa
     }
     out.set("plants",std::move(rows));return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

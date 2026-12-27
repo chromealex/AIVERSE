@@ -1,6 +1,6 @@
-// AIVERSE ECS architecture microbench: hierarchical bitmap + sparse vs static-slot.
-// Standalone C++20: c++ -std=c++20 -O3 -DNDEBUG -pthread tests/ecs_hierarchical_bench.cpp -o /tmp/aiverse-ecs-hier
-// /tmp/aiverse-ecs-hier [count] (default: 10000, 100000, 1000000)
+// Nemi ECS architecture microbench: hierarchical bitmap + sparse vs static-slot.
+// Standalone C++20: c++ -std=c++20 -O3 -DNDEBUG -pthread tests/ecs_hierarchical_bench.cpp -o /tmp/nemi-ecs-hier
+// /tmp/nemi-ecs-hier [count] (default: 10000, 100000, 1000000)
 // Does not modify production ECS. Capacity estimates are allocations for this prototype only.
 #include <algorithm>
 #include <bit>

@@ -56,7 +56,7 @@
 #include "MacroScreenDemand.h"
 #include "MacroAnalytic.h"
 #include "MacroSelectedCommands.h"
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupReactiveCoverage.h"
 #endif
@@ -111,9 +111,9 @@
 #include <array>
 #include <unordered_map>
 
-namespace aiverse::game { class TerrainRenderer; class GameGroundFx; class GameOverlays; class GamePaintLayers; }
-namespace aiverse::roads { class RoadView; }
-namespace aiverse::render {
+namespace nemi::game { class TerrainRenderer; class GameGroundFx; class GameOverlays; class GamePaintLayers; }
+namespace nemi::roads { class RoadView; }
+namespace nemi::render {
 // Immutable draw parameters for simple geometry emitted by any scene host.
 // Mesh GPU handles remain borrowed; the host owns their GPU retirement.
 struct CameraGeometryCommand {
@@ -351,7 +351,7 @@ public:
     // Mobile GPUs: Medium / High filter the sun shadow with a fixed 8 / 12-tap disk instead of the
     // 64 / 128-tap stable disk (4 fetches each); the blocker search stays. Set by touch-device hosts.
     void setMobileShadowFilter(bool on) { sunShadow_.mobileShadowFilter_ = on; }
-    // GL hosts that set gfx::Device::setGlslPrelude("#define AIVERSE_HW_SHADOW ...") before init:
+    // GL hosts that set gfx::Device::setGlslPrelude("#define NEMI_HW_SHADOW ...") before init:
     // the lit shaders read the shadow map through a compare sampler (Shaders.h). Call before init.
     void setHardwareShadowCompare(bool on) { sunShadow_.hwShadowCompare_ = on; }
     bool hardwareShadowCompare() const { return sunShadow_.hwShadowCompare_; }
@@ -384,9 +384,9 @@ public:
                                    nereidWaveLodActive());
     }
     // Mobile Low: hosts draw units without casting into the shadow map (contact blobs instead).
-    // AIVERSE_UNIT_SHADOWS=1 keeps them casting.
+    // NEMI_UNIT_SHADOWS=1 keeps them casting.
     bool blobUnitShadows() const {
-        static const bool keep = [] { const char* e = std::getenv("AIVERSE_UNIT_SHADOWS"); return e && *e == '1'; }();
+        static const bool keep = [] { const char* e = std::getenv("NEMI_UNIT_SHADOWS"); return e && *e == '1'; }();
         return sunShadow_.mobileShadowFilter_ && sunShadow_.quality_ == ShadowQuality::Low && !keep;
     }
     static ShadowQuality defaultQualityFor(const gfx::Device& dev, bool mobile);
@@ -715,7 +715,7 @@ public:
     // Call after everything that belongs to the 3D scene (particles), before UI.
     void resolvePrisma(); // canonical image processing resolve; leaves UI pass open
     // Frame sections (render .. resolvePrisma): the GPU pass label (Device::setGpuPassLabel) and the CPU
-    // time of each section. A frame whose render + resolve CPU time exceeds AIVERSE_RENDER_SLOW_MS (default
+    // time of each section. A frame whose render + resolve CPU time exceeds NEMI_RENDER_SLOW_MS (default
     // 100) prints its section breakdown to stderr ("[render] slow frame ..."); last frame: renderSections().
     struct RenderSection { const char* name = ""; double ms = 0; };
     const std::vector<RenderSection>& renderSections() const { return renderSections_; }
@@ -808,7 +808,7 @@ public:
     // Depth of the same capture, 0..1 as the main pass keeps it; valid together with the colour.
     gfx::TextureHandle opaqueCaptureDepth() const { return sceneCapture_.customCaptureTaken_ ? sceneCapture_.sceneDepth_ : gfx::TextureHandle{}; }
     // Inside a custom draw: bind what the lit shaders share (U1 frame, U2 + tex1 point lights, tex0
-    // shadow map), so custom lit shaders built on AIVERSE_*_SHADOW / AIVERSE_*_LIGHTS get the same lighting.
+    // shadow map), so custom lit shaders built on NEMI_*_SHADOW / NEMI_*_LIGHTS get the same lighting.
     void bindLitFrame();
     // Custom material passes that share U1 and the sun shadow filter but
     // own U2 / texture slot 1 themselves. Call inside an active custom draw.
@@ -965,10 +965,10 @@ public:
 
     // Traced lighting ("trace" tier, Renderer3DTrace.cpp): sun rays marched over the terrain height
     // field (long soft shadows of cliffs and mountains, every lit shader) and screen-space
-    // reflections on water. On by default with High shadows; AIVERSE_TRACE=off|on overrides.
+    // reflections on water. On by default with High shadows; NEMI_TRACE=off|on overrides.
     void setTraceEnabled(bool on) { sceneCapture_.traceWanted_ = on; }
     void setModelReflectionsEnabled(bool on) { modelReflections_ = on; }
-    // Ray of those screen-space reflections (water and glossy models, Shaders.h AIVERSE_*_SSR): length
+    // Ray of those screen-space reflections (water and glossy models, Shaders.h NEMI_*_SSR): length
     // and thickness behind a surface in world units, screen steps 4..64. While the frame's PRISMA
     // settings hold a "screenSpaceReflections" effect, its maxDistance/thickness/steps win (one
     // recipe for both paths). Invalid values are ignored.
@@ -1002,7 +1002,7 @@ public:
     static bool defaultTraceFor(const gfx::Device& dev, bool mobile);
     void setHeightField(const HeightField& hf) { sceneCapture_.heightField_ = hf; }   // the terrain renderer owns the texture
     const HeightField& heightField() const { return sceneCapture_.heightField_; }
-    // Inside a custom lit draw (terrain): bind the height field for AIVERSE_*_TRACE_AT(slot).
+    // Inside a custom lit draw (terrain): bind the height field for NEMI_*_TRACE_AT(slot).
     void bindTrace(int textureSlot);
     bool ssrActive() const { return sceneCapture_.ssrThisFrame_; }       // the scene targets are bound this frame (water SSR)
     const NereidWaveLodDecision& nereidCaptureDecision() const { return sceneCapture_.captureDecision_; }
@@ -1165,7 +1165,7 @@ public:
     using MacroLocalTileStats = MacroSurfacePass::MacroLocalTileStats;
     const MacroLocalTileStats& macroLocalTileStats()const noexcept{return macro_.macroLocalTileStats_;}
     // Opt in after beginScene, before render, for authored world-metric
-    // charts. beginScene resets to AIVERSE_MACRO_AUTO_DETAIL=1 or false.
+    // charts. beginScene resets to NEMI_MACRO_AUTO_DETAIL=1 or false.
     void setMacroAutoDetail(bool enabled) noexcept {macro_.macroAutoDetail_=enabled;}
     bool macroAutoDetail()const noexcept{return macro_.macroAutoDetail_;}
     // Explicit native experiment, set after beginScene and before render.
@@ -1200,7 +1200,7 @@ public:
     const std::array<uint64_t,4>& macroGranularDetailDraws()const noexcept{return macro_.macroGranularDetailDraws_;}
     uint64_t macroSlabDraws()const noexcept{return macro_.macroSlabDraws_;}
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macro_.macroSelectedCommands_.blockers();}
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     // One primary-view request, after beginScene and before render. World
     // identity is supplied by the host; local session epoch qualifies it.
     void requestMarkupOpaqueCapture(std::uint64_t epoch,std::uint64_t world,int w,int h) {
@@ -1270,7 +1270,7 @@ public:
     CpuMdiPolicyMode mdiGeometrySortMode() const { return cpuBatches_.mdiGeometrySortMode_; }
     bool mdiLayoutCacheEnabled() const { return cpuBatches_.mdiLayoutCacheEnabled_; }
     bool mdiGeometrySortRequested() const { return cpuBatches_.mdiGeometrySortRequested_; }
-    // 0 means follow AIVERSE_CPU_MDI_MAX_US_PER_COMMAND, otherwise accept
+    // 0 means follow NEMI_CPU_MDI_MAX_US_PER_COMMAND, otherwise accept
     // the same conservative [1,1000] microseconds-per-command range.
     // This is an admission-policy budget, NOT a GPU timing guarantee.
     void setCpuMdiAdaptiveBudgetOverrideUs(double us) {
@@ -1513,7 +1513,7 @@ public:
     void setGeometryPacketTap(GeometryPacketTap tap) {
         geometryPacketTap_=std::move(tap);
     }
-    // Inside a custom lit draw (terrain): bind the terrain lightmap for AIVERSE_*_BAKED_TERRAIN (BakedShaders.h):
+    // Inside a custom lit draw (terrain): bind the terrain lightmap for NEMI_*_BAKED_TERRAIN (BakedShaders.h):
     // uniform block `uniformSlot`, RGBM page at `lightmapSlot`, shadow mask at `maskSlot` (placeholders when none).
     void bindBakedTerrain(int uniformSlot, int lightmapSlot, int maskSlot) { bakedGi_.bindTerrain(*this, uniformSlot, lightmapSlot, maskSlot); }
 
@@ -1593,13 +1593,13 @@ private:
     friend class SkyDomePass;
     friend class ReflectionProbePass;
     friend class PlanarMirrorPass;
-    friend class ::aiverse::game::TerrainRenderer;
-    friend class ::aiverse::game::GameGroundFx;
-    friend class ::aiverse::game::GameOverlays;
-    friend class ::aiverse::game::GamePaintLayers;
+    friend class ::nemi::game::TerrainRenderer;
+    friend class ::nemi::game::GameGroundFx;
+    friend class ::nemi::game::GameOverlays;
+    friend class ::nemi::game::GamePaintLayers;
     bool addSunVsmGroundMesh(const SunVsmCasterDraw&);
     void drawSunVsmGroundRock(const Mesh&);
-    friend class ::aiverse::roads::RoadView;
+    friend class ::nemi::roads::RoadView;
     // Only the audited road owner may register its conventional colour-only overlay.
     bool queueSunVsmRoadOverlay(CustomDraw fn);
     bool queueSunVsmGroundOverlay(CustomDraw fn);
@@ -1639,7 +1639,7 @@ private:
     SkyDomePass skyDome_;   // Renderer3DSkyDome.h
     // Depth-only replay of heavy opaque foliage (two-sided / subsurface) before the colour
     // models, so their expensive shading runs about once per pixel under heavy overdraw.
-    // Off by default; a scene opts in (modelOptimization.depthPrepass); AIVERSE_DEPTH_PREPASS=0|1
+    // Off by default; a scene opts in (modelOptimization.depthPrepass); NEMI_DEPTH_PREPASS=0|1
     // overrides. depthPrepass_ is true only while the depth-only replay is being recorded.
     bool depthPrepassEnabled_ = false;
     bool depthPrepass_ = false;
@@ -1719,7 +1719,7 @@ private:
     OpaqueAoGeometry aoGeometry_;   // Renderer3DAoGeometry.h
     RayTracingPass rayTracing_;   // Renderer3DRayTracing.h
     ModelSubmissionLog submissions_;   // Renderer3DSubmissionLog.h
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     struct MarkupOpaqueRequest {
         std::uint64_t epoch=0,world=0;
         int width=0,height=0;
@@ -1762,4 +1762,4 @@ private:
     uint32_t visibilityMask_ = ~0u;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -1,8 +1,8 @@
 #pragma once
-// AIVERSE XR · conversions shared by the native phone AR backends (roadmap xr-ar, stage X8).
+// Nemi XR · conversions shared by the native phone AR backends (roadmap xr-ar, stage X8).
 //
-// ARCore (engine/platform/android/ArCoreBackend.cpp, CMake AIVERSE_ARCORE) and ARKit
-// (engine/platform/apple/ArKitBackend.mm, CMake AIVERSE_ARKIT) hand their raw values to these functions, so the
+// ARCore (engine/platform/android/ArCoreBackend.cpp, CMake NEMI_ARCORE) and ARKit
+// (engine/platform/apple/ArKitBackend.mm, CMake NEMI_ARKIT) hand their raw values to these functions, so the
 // part that decides what the game sees — poses, plane outlines and winding, light — is plain C++ tested on Linux
 // (tests/xr/ar_native_mapping_tests.cpp). Both SDKs use the XR convention: metres, +Y up, the camera looks along −Z,
 // and a plane's local +Y is its normal.
@@ -15,7 +15,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 // ARCore ArPose_getPoseRaw layout: qx, qy, qz, qw, tx, ty, tz.
 inline XrPose arPoseFromArCoreRaw(const float raw[7]) {
@@ -277,4 +277,4 @@ inline bool arOccludes(const ArDepthImage& d, float viewU, float viewV, float sc
     return real > 0 && real < sceneMetres;
 }
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 inline std::string vividVulkanPushSource(std::string_view glsl){
     constexpr std::string_view prefix="#version 430\n";
     if(!glsl.starts_with(prefix)||glsl.find("VIVID_VULKAN_PUSH")==std::string_view::npos)return {};
@@ -50,4 +50,4 @@ inline bool uploadVividWeights(gfx::Device& dev,gfx::BufferHandle h,const float*
                dev.updateStorageBufferChecked(h,weights,count*sizeof(float));
     dev.updateBuffer(h,weights,count*sizeof(float));return dev.gpuHealthy();
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

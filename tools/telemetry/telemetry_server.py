@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference collection server for AIVERSE device telemetry (docs/device-telemetry.md).
+"""Reference collection server for Nemi device telemetry (docs/device-telemetry.md).
 
 Games with game.json "telemetry": {"endpoint": URL, "key": K} send, after the player opted in, two kinds of reports
 (schema 1, engine/services/TelemetryReport.h):

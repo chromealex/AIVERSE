@@ -1,7 +1,7 @@
 """Synthetic transposed W3E/WPM coverage for native world installation.
 
 Run as a script with --make-project DIR to write the rectangular binary
-fixture project used by the native map load check (aiverse_headless).
+fixture project used by the native map load check (nemi_headless).
 """
 import base64
 import json

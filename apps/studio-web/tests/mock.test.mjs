@@ -4,7 +4,7 @@ import { mockInvoke } from '../src/mock.ts';
 
 test('typed mock snapshots remain valid for browser demo', async () => {
   const result = await mockInvoke('studio.snapshot', {});
-  assert.equal(result.project.name, 'AIVERSE Demo');
+  assert.equal(result.project.name, 'Nemi Demo');
   assert.ok(Array.isArray(result.scene.entities));
   assert.ok(result.history && typeof result.history.canUndo === 'boolean');
 });
@@ -24,9 +24,9 @@ test('mock viewport acknowledges layout, not a synthetic GPU frame', async () =>
   }), {ok: true});
 });
 test('native-only editing rejects in DEMO mode', async () => {
-  await assert.rejects(mockInvoke('studio.materialCreate', {name:'steel',preset:'metal'}), /native AIVERSE host/);
-  await assert.rejects(mockInvoke('studio.lightAdd', {}), /native AIVERSE host/);
-  await assert.rejects(mockInvoke('studio.save', {}), /native AIVERSE host/);
+  await assert.rejects(mockInvoke('studio.materialCreate', {name:'steel',preset:'metal'}), /native Nemi host/);
+  await assert.rejects(mockInvoke('studio.lightAdd', {}), /native Nemi host/);
+  await assert.rejects(mockInvoke('studio.save', {}), /native Nemi host/);
 });
 
 test('entity authoring never writes through the browser demo', async () => {
@@ -48,9 +48,9 @@ test('browser demo never simulates native gameplay', async () => {
   await assert.rejects(mockInvoke('studio.gameInspect',{epoch:'0',ref:'1'}),/native gameplay/);
   assert.equal((await mockInvoke('studio.gameState',{})).active,false);
   assert.equal((await mockInvoke('studio.gameState',{})).canStep,false);
-  await assert.rejects(mockInvoke('studio.gameControl',{action:'step'}),/native AIVERSE/);
-  await assert.rejects(mockInvoke('studio.gameStart',{entry:'map'}),/native AIVERSE/);
-  await assert.rejects(mockInvoke('studio.gameStop',{}),/native AIVERSE/);
+  await assert.rejects(mockInvoke('studio.gameControl',{action:'step'}),/native Nemi/);
+  await assert.rejects(mockInvoke('studio.gameStart',{entry:'map'}),/native Nemi/);
+  await assert.rejects(mockInvoke('studio.gameStop',{}),/native Nemi/);
 });
 
 test('demo inspector groups entity fields into components and reorder keeps entities', async () => {
@@ -83,8 +83,8 @@ test('asset history demo is read-only',async()=>{
 });
 
 test('browser demo cannot browse or mutate native asset recovery storage',async()=>{
-  await assert.rejects(mockInvoke('studio.assetTrashList',{expectedProject:'/project',offset:0,limit:50}),/native AIVERSE host/);
-  await assert.rejects(mockInvoke('studio.assetTrashApply',{expectedProject:'/project',id:'bad',action:'purge',token:'bad',expectedVersion:'bad',confirmed:true}),/native AIVERSE host/);
+  await assert.rejects(mockInvoke('studio.assetTrashList',{expectedProject:'/project',offset:0,limit:50}),/native Nemi host/);
+  await assert.rejects(mockInvoke('studio.assetTrashApply',{expectedProject:'/project',id:'bad',action:'purge',token:'bad',expectedVersion:'bad',confirmed:true}),/native Nemi host/);
 });
 
 test('agent scoped history mutations require a native session',async()=>{

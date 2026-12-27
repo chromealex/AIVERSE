@@ -1,8 +1,8 @@
 # Schism Showcase Range — Anatomy Damage & Mesh Fracture FPS Demo
 
-Opt-in interactive 3D first-person showcase exercising `AIVERSE::lib_anatomy_damage` and `AIVERSE::lib_mesh_fracture` inside a 4-bay industrial tactical range built on AIVERSE's native subsystems.
+Opt-in interactive 3D first-person showcase exercising `NEMI::lib_anatomy_damage` and `NEMI::lib_mesh_fracture` inside a 4-bay industrial tactical range built on Nemi's native subsystems.
 
-## Native AIVERSE Technologies Used
+## Native Nemi Technologies Used
 - **VIVID Digital Humans (`VividActorLoader.h`, `VividEnemyActor.h`):** Automatically detects and loads rigged CC0 `VividActors` (or any custom glTF/GLB via `--vivid-actor <path>`) with native VIVID portrait shader graphs, 14-zone skinned mesh slicing (`ModelDraw::nodeMask`), procedural mesh-cutout bullet holes/exit wounds (`VividWoundDeformer.h`), CMU BVH mocap retargeting (`BvhWalkStanceLock`), and articulated Box3D ragdoll handover (`ArticulatedRagdoll.h`).
 - **Multi-Archetype Targets & Destructible Props (`CombatMechActor.h`, `SpiderArachnidActor.h`, `DestructiblePropActor.h`):**
   - **Bay A:** VIVID Humanoids (`humanoid_sof.json`, `humanoid_flesh.json`).
@@ -12,13 +12,13 @@ Opt-in interactive 3D first-person showcase exercising `AIVERSE::lib_anatomy_dam
 - **5-Weapon PBR Armory (`SpasArmoryController.h`, `WeaponMeshFactory.h`):** Articulated multi-node PBR viewmodels for `[1]` 5.56 Tactical Carbine (ADS + brass ejection), `[2]` SPAS-12 Buckshot & `[3]` SPAS-12 Heavy Slug (sliding pump forend + color-coded 12ga hulls, optional `--weapon-model <glb>` override), `[4]` M67 Frag Grenade (animated pull-pin + short lob), and `[5]` Schism Plasma Plane-Cutter (rotating laser cut-plane preview).
 - **Procedural PBR Materials & Gore (`SchismMaterialBank.h`, `OrganicGoreMeshes.h`, `VividGoreSpawner.h`):** Shared PBR textures/materials, character-matched detached limbs and sub-chunks, sculpted bone/flesh stumps, and projected wall/floor splatters (`ImpactMarkBuffer`).
 - **4-Bay Tactical Range (`SofArenaBuilder.h`, `SofArenaLevel.h`):** Per-material batched props, `RuntimeBuildingGenerator` buildings, `TerraWeaveArbor` trees, `Prisma` HDR + `PhysicalSky` (Daylight, Golden Dusk, Night Floodlights), and startup pipeline prewarming (`DemoSceneRenderer.h`).
-- **Procedural 3D Audio (`SpasAudioSystem.h`):** Self-contained 44.1 kHz PCM synthesis on `aiverse::audio::AudioEngine` with 3D spatialization and courtyard reverb.
+- **Procedural 3D Audio (`SpasAudioSystem.h`):** Self-contained 44.1 kHz PCM synthesis on `nemi::audio::AudioEngine` with 3D spatialization and courtyard reverb.
 - **Canonical Input (`SpasInputController.h`):** All gameplay, armory, spawner, and menu controls route strictly through `InputFlow`.
 
 ## Build (external `$BUILD_ROOT`)
 ```sh
-cmake -S . -B $BUILD_ROOT/anatomy-fps -DAIVERSE_BUILD_ANATOMY_FPS_DEMO=ON
-cmake --build $BUILD_ROOT/anatomy-fps --config Release --target aiverse_demo_anatomy_fps_spas
+cmake -S . -B $BUILD_ROOT/anatomy-fps -DNEMI_BUILD_ANATOMY_FPS_DEMO=ON
+cmake --build $BUILD_ROOT/anatomy-fps --config Release --target nemi_demo_anatomy_fps_spas
 ```
 
 ## Controls (`InputFlow`)

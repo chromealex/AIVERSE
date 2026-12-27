@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
-using namespace aiverse::render::texture_graph::gpu;
+using namespace nemi::render::texture_graph::gpu;
 struct Handle {int id=0;bool valid()const{return id!=0;}bool operator==(const Handle&)const=default;};
 struct Device {
     bool healthy=true,beginOk=true,dispatchOk=true,metalOk=true,throwBind=false,active=false;

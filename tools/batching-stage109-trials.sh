@@ -2,8 +2,8 @@
 # Repeat Stage 108 GPU timestamp experiment with reverse-order controls.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BIN="${AIVERSE_BATCH_BENCH_BIN:-build/batching-stage108/aiverse_material_batches}"
-BASE="${AIVERSE_BATCH_CAPTURE_ROOT:-build/batching-stage108/stage109}"
+BIN="${NEMI_BATCH_BENCH_BIN:-build/batching-stage108/nemi_material_batches}"
+BASE="${NEMI_BATCH_CAPTURE_ROOT:-build/batching-stage108/stage109}"
 if [[ ! -x "$BIN" ]]; then echo "Missing Stage 108 benchmark binary: $BIN" >&2; exit 2; fi
 mkdir -p "$BASE"
 OUT="$BASE/capture-$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -22,17 +22,17 @@ for items in 2048 4096; do
   if [[ "$label" == mdi* ]]; then mode=mdi; fi
   name="$OUT/$items-$label"
   echo "Stage 109 $items $label ($mode)"
-  env -u AIVERSE_BATCH_AUTO -u AIVERSE_BATCH_AUTO_COST_TRACE \
-      -u AIVERSE_BATCH_AUTO_TRACE -u AIVERSE_ICB_PROFILE \
-      -u AIVERSE_ICB_SLOW_TRACE -u AIVERSE_EXPERIMENTAL_METAL_ICB \
-      -u AIVERSE_GPU_ENCODED_ICB -u AIVERSE_GPU_AUTHORED_DRAWS \
-      -u AIVERSE_GPU_ICB_RIGID -u AIVERSE_BATCH_BENCH_MODE \
-      AIVERSE_PALETTE_TEST_CASE=auto_stress \
-      AIVERSE_BATCH_STRESS_ITEMS="$items" \
-      AIVERSE_BATCH_STRESS_POLICY="$mode" AIVERSE_METAL_CPU_MDI=1 \
-      AIVERSE_BATCH_CPU_TIMING=1 AIVERSE_BATCH_FRAME_TIMELINE=1 \
-      AIVERSE_BATCH_GPU_TIMELINE=1 \
-      AIVERSE_CAPTURE_SUCCESSFUL_MDI="$([[ "$mode" == mdi ]] && echo 1 || echo 0)" \
+  env -u NEMI_BATCH_AUTO -u NEMI_BATCH_AUTO_COST_TRACE \
+      -u NEMI_BATCH_AUTO_TRACE -u NEMI_ICB_PROFILE \
+      -u NEMI_ICB_SLOW_TRACE -u NEMI_EXPERIMENTAL_METAL_ICB \
+      -u NEMI_GPU_ENCODED_ICB -u NEMI_GPU_AUTHORED_DRAWS \
+      -u NEMI_GPU_ICB_RIGID -u NEMI_BATCH_BENCH_MODE \
+      NEMI_PALETTE_TEST_CASE=auto_stress \
+      NEMI_BATCH_STRESS_ITEMS="$items" \
+      NEMI_BATCH_STRESS_POLICY="$mode" NEMI_METAL_CPU_MDI=1 \
+      NEMI_BATCH_CPU_TIMING=1 NEMI_BATCH_FRAME_TIMELINE=1 \
+      NEMI_BATCH_GPU_TIMELINE=1 \
+      NEMI_CAPTURE_SUCCESSFUL_MDI="$([[ "$mode" == mdi ]] && echo 1 || echo 0)" \
       "$BIN" unused.obj "$name" > "$name.log" 2>&1
   grep -Eq '^material palette CPU checks=[0-9]+ result=passed$' "$name.log"
   grep -qx 'changed_channels=0' "$name.log"

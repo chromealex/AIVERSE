@@ -12,7 +12,7 @@
 #include "engine/core/Archive.h"
 #include "engine/core/Hash.h"
 #include <string>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline void io(Archive& a,LastStandingCircle& c){a(c.center.x,c.center.y,c.radius);}
 inline void io(Archive& a,LastStandingRng& r){a(r.state,r.inc);}
 inline void io(Archive& a,SafeZoneState& s){a(s.stage,s.phase,s.stageStart,s.lastTick,s.from,s.to,s.rng,s.initialized);}

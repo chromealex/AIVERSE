@@ -13,7 +13,7 @@
 #include <optional>
 #include <string>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kSummonMaxPoints=4096,kSummonMaxAllies=65536,kSummonMaxPlayers=64;
 inline constexpr Real kSummonCoordLimit=Real::fromInt(100000);
 inline constexpr uint32_t kSummonMaxTicks=10000000;

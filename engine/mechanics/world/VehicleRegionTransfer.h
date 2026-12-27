@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // Some hosts store a seat's actor as an integer slot rather than ECS Entity.
 // Supply one mapping at the host boundary; never cast a seat number to Entity.
@@ -151,4 +151,4 @@ public:
     }
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

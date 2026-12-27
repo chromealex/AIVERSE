@@ -1,5 +1,5 @@
 // REEL platform encoders for Android (docs/video.md, stage V4): H.264 and AAC through the NDK AMediaCodec
-// (libmediandk, API 21+). Compiled when AIVERSE_VIDEO_ANDROID is defined (CMake).
+// (libmediandk, API 21+). Compiled when NEMI_VIDEO_ANDROID is defined (CMake).
 //
 // Video: "video/avc" in ByteBuffer mode with COLOR_FormatYUV420SemiPlanar (NV12) input, BT.709 limited range, no
 // B-frames requested. The encoder sends SPS/PPS once as a CODEC_CONFIG buffer (Annex B); they become the avcC
@@ -23,7 +23,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::video {
+namespace nemi::video {
 namespace {
 
 constexpr int32_t kColorYuv420SemiPlanar = 21;   // NV12
@@ -328,4 +328,4 @@ std::unique_ptr<AudioEncoder> androidAudioEncoder(Codec c) {
     return std::make_unique<AndroidAudioEncoder>();
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

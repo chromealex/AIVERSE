@@ -3,7 +3,7 @@
   "id": "archon-bridge-skill-long-spans",
   "owner": "world",
   "changed_paths": [
-    "skills/world/aiverse-bridge-engineering/SKILL.md",
+    "skills/world/nemi-bridge-engineering/SKILL.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/devlog/live/site.json"
@@ -19,14 +19,14 @@
       "status": "pass",
       "note": "Scheme choice, limits, a function for bridges over 320 m, clearances, grades, cost and traps.",
       "evidence": [
-        "skills/world/aiverse-bridge-engineering/SKILL.md"
+        "skills/world/nemi-bridge-engineering/SKILL.md"
       ]
     },
     "architecture": {
       "status": "pass",
       "note": "Documentation only. The generator and its owners are unchanged.",
       "evidence": [
-        "skills/world/aiverse-bridge-engineering/SKILL.md"
+        "skills/world/nemi-bridge-engineering/SKILL.md"
       ]
     },
     "native_api": {
@@ -80,7 +80,7 @@
       "status": "pass",
       "note": "No dependency added.",
       "evidence": [
-        "skills/world/aiverse-bridge-engineering/SKILL.md"
+        "skills/world/nemi-bridge-engineering/SKILL.md"
       ]
     },
     "headless": {
@@ -113,7 +113,7 @@
       "status": "pass",
       "note": "Numbers come from the generator at the base commit.",
       "evidence": [
-        "skills/world/aiverse-bridge-engineering/SKILL.md"
+        "skills/world/nemi-bridge-engineering/SKILL.md"
       ]
     },
     "publishing": {
@@ -124,7 +124,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-bridge-engineering"
+      "nemi-bridge-engineering"
     ],
     "mcp_tools": [],
     "studio_panels": [],

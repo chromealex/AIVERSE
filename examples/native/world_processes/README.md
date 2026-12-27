@@ -1,4 +1,4 @@
-# AIVERSE world_processes native module
+# Nemi world_processes native module
 
 This is a real, opt-in native C++ module for ordinary GameCore map games.
 No engine fork or genre-specific code is required.
@@ -63,7 +63,7 @@ The current GRANULAR grid supports up to 128×128 authored cells via the
 is an Undo step and does not touch the running World.
 
 Presentation queries are exported in
-`aiverselib/world/WorldProcessesQueries.h`: `morphPoses`,
+`nemilib/world/WorldProcessesQueries.h`: `morphPoses`,
 `crowdPose`, `imprintLevels`, `circuitState`,
 `granularCell`, `evolution`, `societyPerson` and `knowsTopic`.
 These return read-only views of canonical ECS components; visual mesh

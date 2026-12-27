@@ -5,7 +5,7 @@
 #include "MarkupAlphaStats.h"
 #include <memory>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 struct ReactiveDrawCounts {
     std::uint32_t rigid=0,animated=0,mesh=0,water=0,callbacks=0;
 };
@@ -57,4 +57,4 @@ inline std::optional<std::string> reactiveCoverageReport(const Annotation& a,con
     out<<"  Zero weight does not prove absence of translucency. Water/particle/material source IDs and exact final pixel coverage are not certified.\n";
     return out.str();
 }
-} // namespace aiverse::markup
+} // namespace nemi::markup

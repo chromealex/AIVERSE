@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ForestNereidMicroJunctionSettings {
     uint32_t maxJunctions=64;
@@ -313,4 +313,4 @@ inline void addTerraWeaveForestMicroNutrientSystem(
         });
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Named by the caller after rig inspection. The generator never guesses bone names.
 struct WalkRig {
@@ -364,4 +364,4 @@ inline AnimClip generateWalkCycle(const Model& model, const WalkRig& rig,
     return clip;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

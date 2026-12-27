@@ -2,7 +2,7 @@
 """Prints a game's packaging info as KEY=value lines (append to $GITHUB_OUTPUT in CI).
 
 Usage: game-info.py <game folder>
-Mirrors tools/aiversebuild: game.json may contain comments; EXE is aiversebuild's sanitize(name).
+Mirrors tools/nemibuild: game.json may contain comments; EXE is nemibuild's sanitize(name).
 """
 import json, re, sys
 from pathlib import Path
@@ -34,7 +34,7 @@ def strip_comments(text):
     return "".join(out)
 
 
-def sanitize(name):  # same as aiversebuild: every non-alphanumeric *byte* becomes '_', runs collapse
+def sanitize(name):  # same as nemibuild: every non-alphanumeric *byte* becomes '_', runs collapse
     b = name.encode("utf-8")
     s = "".join(chr(x) if chr(x).isascii() and chr(x).isalnum() else "_" for x in b)
     s = re.sub("_+", "_", s)

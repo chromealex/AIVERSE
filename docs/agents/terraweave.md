@@ -6,9 +6,9 @@ mandatory reading before working in this area). Newest entries are at the end.
 ## TerraWeave procedural terrain/foliage (2026-11-18)
 
 Universal world generation lives in `engine/world/TerraWeave.h` (namespace
-`aiverse::terraweave`), independent of RTS/FPS and usable by native C++
+`nemi::terraweave`), independent of RTS/FPS and usable by native C++
 project modules. Read `docs/terrain/TERRAWEAVE.md` and the
-`skills/world/aiverse-terraweave/SKILL.md` before implementation.
+`skills/world/nemi-terraweave/SKILL.md` before implementation.
 
 - Preserve existing RTS terrain rendering, simulation and editor contracts.
   TerraWeave is an optional generic generator, **not** a new parallel terrain
@@ -55,7 +55,7 @@ project modules. Read `docs/terrain/TERRAWEAVE.md` and the
 - `terrainSkirtDepthCm` only adds outer downward geometry to existing
   terrain primitive/material 0; no additional backend, model or ECS.
 - `TerraWeaveHorizonArchive.h` currently uses **TWH3** and invalidates
-  TWH1/TWH2 assets. Re-run `aiverse_horizon_bake` for static game packs.
+  TWH1/TWH2 assets. Re-run `nemi_horizon_bake` for static game packs.
   Preserve current archive version/fingerprint semantics when extending
   Horizon geometry; never silently read old incompatible assets.
 - After each functionality stage, append to
@@ -135,7 +135,7 @@ project modules. Read `docs/terrain/TERRAWEAVE.md` and the
 - **Current archive TWH7:** `TerraWeaveHorizonArchive.h`
   includes bounded near-weld slope/normal settings and the
   weld-fallback flag. TWH1–TWH6 are historical and must
-  be rebaked with `aiverse_horizon_bake` or regenerated.
+  be rebaked with `nemi_horizon_bake` or regenerated.
 - `maxNearWeldSlopePermille=2500` (0=off) preflights
   all new welded clip triangle gradients. An unsafe weld
   is fully disabled for its region; precise X/Z clipping
@@ -229,7 +229,7 @@ under the user's feature-first order; update Stage38 handoff on branch.
 
 ### TerraWeave Stage39 — runtime Horizon presentation quality profiles
 
-AIVERSE already has `HorizonSettings` geometry quality
+Nemi already has `HorizonSettings` geometry quality
 `Minimal|Mobile|Balanced|High`. Stage39 adds an **independent**
 `HorizonPresentationPolicy` from
 `engine/world/TerraWeaveHorizonPresentationQuality.h` with
@@ -277,7 +277,7 @@ a separate tester compiles and profiles real platforms.
 
 ### TerraWeave Stage41 — native client frame timing ownership
 
-AIVERSE already exposes asynchronous tagged `gfx::Device::timeGpuFrame`
+Nemi already exposes asynchronous tagged `gfx::Device::timeGpuFrame`
 and `takeGpuTimings`. Stage41's
 `engine/world/TerraWeaveHorizonFrameTimingBridge.h` connects real
 measured CPU callback durations plus asynchronous tagged GPU samples
@@ -298,7 +298,7 @@ Build/tests/native Metal/GL/Vulkan timings **NOT RUN** until the
 separate agent performs QA. Continue updating the Stage41 handoff
 in `docs/terrain/AGENT_HANDOFF.md`.
 
-### AIVERSE Stage42 — one GPU timing collector per graphics Device
+### Nemi Stage42 — one GPU timing collector per graphics Device
 
 The shared RHI now owns `gfx::Device::gpuTimingRouter()`
 (`engine/gfx/GpuTimingRouter.h`). Every new GPU timing client
@@ -405,7 +405,7 @@ Use `TerraWeaveRocks.h` integer scatter and `TerraWeaveRockModel.h` seeded nativ
 model adapter for stones/boulders/slabs/shards; documentation `docs/terrain/rocks.md`.
 Reuse bounded shared prototypes and existing Renderer3D LOD; no plant-age ECS state,
 per-rock mesh generation in the render loop, or implied collision authority.
-Offline tool `aiverse_terraweave_rocks` exports the same model with shared PBR maps.
+Offline tool `nemi_terraweave_rocks` exports the same model with shared PBR maps.
 The current API is opt-in, not automatically installed in WorldScene/Studio.
 Keep separate per-stage handoffs and distinguish visual geometry from physics.
 

@@ -50,8 +50,8 @@
     "engine/view/game/GameViewScript.cpp",
     "engine/view/game/GameViewScript.h",
     "site/manifest.json",
-    "skills/gameplay/aiverse-view/SKILL.md",
-    "skills/workflow/aiverse-site-publish/SKILL.md",
+    "skills/gameplay/nemi-view/SKILL.md",
+    "skills/workflow/nemi-site-publish/SKILL.md",
     "tests/extra-test-suites.txt",
     "tests/order_upgrade_mcp.py",
     "tests/site_web_demos.py",
@@ -85,7 +85,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "ViewScripts::queueLocalOrder and OverlayContext::orders pass a presentation-only event. Compatibility review for issues #210–224: GameViewScript.h adds a separate takeSelectionRequest API without changing queueLocalOrder. Current order_upgrade_mcp, studio_session and complete aiverse_tests passed; existing local-order feedback ownership is retained. The #630 match lifecycle adds ViewScripts::clear() to the same header. It detaches the old order collector without changing queueLocalOrder.",
+      "note": "ViewScripts::queueLocalOrder and OverlayContext::orders pass a presentation-only event. Compatibility review for issues #210–224: GameViewScript.h adds a separate takeSelectionRequest API without changing queueLocalOrder. Current order_upgrade_mcp, studio_session and complete nemi_tests passed; existing local-order feedback ownership is retained. The #630 match lifecycle adds ViewScripts::clear() to the same header. It detaches the old order collector without changing queueLocalOrder.",
       "evidence": [
         "engine/view/game/GameViewScript.h",
         "apps/client/GameClient.cpp",
@@ -96,9 +96,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "The existing aiverse-view workflow documents the order ring, the Lua payload and the upgrade appearance option.",
+      "note": "The existing nemi-view workflow documents the order ring, the Lua payload and the upgrade appearance option.",
       "evidence": [
-        "skills/gameplay/aiverse-view/SKILL.md"
+        "skills/gameplay/nemi-view/SKILL.md"
       ]
     },
     "mcp": {
@@ -139,7 +139,7 @@
       "status": "not_applicable",
       "note": "This option consumes authored view data and the existing animation pipeline; no graph nodes or topology change.",
       "evidence": [
-        "skills/gameplay/aiverse-view/SKILL.md"
+        "skills/gameplay/nemi-view/SKILL.md"
       ]
     },
     "performance": {
@@ -185,7 +185,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Current combined Mac quick gate: 587 passed, 5 explicit skips, 0 failures on 0a8ed3c9ef3858d539c1b38ade9036dd8391e64f. GameViewScript.h adds a separate takeSelectionRequest API without changing queueLocalOrder. Current order_upgrade_mcp, studio_session and complete aiverse_tests passed; existing local-order feedback ownership is retained.",
+      "note": "Current combined Mac quick gate: 587 passed, 5 explicit skips, 0 failures on 0a8ed3c9ef3858d539c1b38ade9036dd8391e64f. GameViewScript.h adds a separate takeSelectionRequest API without changing queueLocalOrder. Current order_upgrade_mcp, studio_session and complete nemi_tests passed; existing local-order feedback ownership is retained.",
       "evidence": [
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
         "docs/evidence/issues-mac-quick-final-raw-20261127/ctest.xml"
@@ -221,7 +221,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-view"
+      "nemi-view"
     ],
     "mcp_tools": [
       "overlay_set",

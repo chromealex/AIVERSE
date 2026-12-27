@@ -18,7 +18,7 @@
     "engine/platform/input/EnhancedInputCore.h",
     "engine/platform/input/InputFlowCore.h",
     "engine/platform/input/XrInput.h",
-    "skills/ui/aiverse-input/SKILL.md",
+    "skills/ui/nemi-input/SKILL.md",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/inputflow_xr_tests.cpp",
     "apps/studio-web/src/panels/ContextBindingWarnings.tsx",
@@ -66,9 +66,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-input skill documents Stage 69; tools/skills/catalog.py check passed.",
+      "note": "nemi-input skill documents Stage 69; tools/skills/catalog.py check passed.",
       "evidence": [
-        "skills/ui/aiverse-input/SKILL.md"
+        "skills/ui/nemi-input/SKILL.md"
       ]
     },
     "mcp": {
@@ -178,7 +178,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [
       "xr_bindings"

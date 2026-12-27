@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfGpuHeightfield.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createSdfHeightPipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy())return {};
  if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)return {};

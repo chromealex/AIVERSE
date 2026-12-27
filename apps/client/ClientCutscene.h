@@ -7,7 +7,7 @@
 //   - videos the client starts outside a match (game.json "intro": {"video", "skippable", "fit"} before the menu,
 //     UI scripts' game.playVideo(path, {skippable, fit})) live in a small presentation World of this class.
 // The newest unfinished one is drawn last in the frame (VideoOverlay.h). When one ends or is skipped the UI hears
-// game.on("video_ended", {path, skipped}). AIVERSE_INTRO=<content path> plays that video as the intro (tools), AIVERSE_INTRO=off none.
+// game.on("video_ended", {path, skipped}). NEMI_INTRO=<content path> plays that video as the intro (tools), NEMI_INTRO=off none.
 #pragma once
 #include "engine/core/ECS.h"
 #include "engine/video/VideoComponents.h"
@@ -16,15 +16,15 @@
 #include <memory>
 #include <string>
 
-namespace aiverse {
+namespace nemi {
 class Json;
 namespace audio { class AudioEngine; }
 namespace gfx { class Device; }
 namespace platform { struct Event; }
 namespace video { class ByteSource; class VideoSystem; }
-} // namespace aiverse
+} // namespace nemi
 
-namespace aiverse::client {
+namespace nemi::client {
 
 // Content path -> bytes for video (loose file streamed from disk, packaged content read whole). ClientVideo.cpp.
 std::unique_ptr<video::ByteSource> openContentVideo(const std::string& path);
@@ -56,4 +56,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

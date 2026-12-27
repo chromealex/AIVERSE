@@ -1,8 +1,8 @@
 // Bounded BSP CSG for closed, consistently wound triangle meshes. Host only.
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 constexpr float eps = 1e-5f;
 struct Polygon {
@@ -218,4 +218,4 @@ Mesh booleanMesh(const Mesh &ma, const Mesh &mb, const std::string &op) {
     require(!out.indices.empty(), "boolean result is empty");
     return out;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

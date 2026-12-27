@@ -5,8 +5,8 @@
 #include <cstring>
 
 namespace spectra_parity {
-namespace fx=aiverse::fx;
-using aiverse::render::float4;
+namespace fx=nemi::fx;
+using nemi::render::float4;
 
 inline uint32_t hash(uint32_t x){x^=x>>16;x*=0x7feb352dU;x^=x>>15;x*=0x846ca68bU;x^=x>>16;return x;}
 inline float unit(uint32_t i,uint32_t salt){return float(hash(i*977u+salt)&0xffffffu)/float(0xffffff);}
@@ -34,7 +34,7 @@ inline fx::SpectraFxGpuEnvironment environment() {
     return env;
 }
 
-template<class Check> void run(aiverse::gfx::Device* device,Check expect) {
+template<class Check> void run(nemi::gfx::Device* device,Check expect) {
     constexpr int kSide=128;
     constexpr uint32_t kCount=4096;
     constexpr int kFrames=180;

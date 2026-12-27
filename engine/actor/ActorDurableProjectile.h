@@ -2,7 +2,7 @@
 #include "ActorSystems.h"
 #include <set>
 
-namespace aiverse::actor {
+namespace nemi::actor {
 // ActorHost projectile target keys are NOT ECS handles: a character is
 // (slot, life), a vehicle is (201 + object ID, 0). Historical hit keys may
 // outlive their targets and must not be resolved against the live allocator.

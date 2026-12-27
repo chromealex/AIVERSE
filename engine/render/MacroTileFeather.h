@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 constexpr uint32_t maxTileFeatherPixels=8;
 constexpr uint32_t defaultTileFeatherPixels=4;
 
@@ -22,4 +22,4 @@ inline float tileFeatherWeight(uint32_t w,uint32_t h,uint32_t x,uint32_t y,
     const float t=float(d)/float(radius);
     return t*t*(3.f-2.f*t);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

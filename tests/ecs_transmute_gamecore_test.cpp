@@ -3,14 +3,14 @@
 #include "engine/mechanics/EcsTransmuteHost.h"
 #include "tests/AlwaysCheck.h"
 #include "examples/native/transmute/TransmuteIntent.h"
-#include <aiverselib/BehaviorData.h>
+#include <nemilib/BehaviorData.h>
 #include "engine/net/LockstepMode.h"
 #include "engine/net/Protocol.h"
 #include "engine/net/Rollback.h"
 #include <future>
 #include <iostream>
 
-using namespace aiverse;
+using namespace nemi;
 namespace tx = lib::mechanics::transmute;
 namespace g = game;
 
@@ -32,36 +32,36 @@ static void checkNetwork(const Json& rules, const Json& map, const Command& tran
     net::RollbackSession local(*sender, cfg, {1}, [&](uint32_t tick, const std::vector<Command>& commands) {
         client->send(net::encode(net::InputFrameMsg{tick, commands}));
     }, ignoreHash);
-    AIVERSE_TEST_CHECK(sender->submit(transfer) == 1);
-    AIVERSE_TEST_CHECK(local.update(.05, 0) == 1);
+    NEMI_TEST_CHECK(sender->submit(transfer) == 1);
+    NEMI_TEST_CHECK(local.update(.05, 0) == 1);
     net::Bytes bytes;
-    AIVERSE_TEST_CHECK(!server->recv(bytes));
+    NEMI_TEST_CHECK(!server->recv(bytes));
     server->update(21);
-    AIVERSE_TEST_CHECK(server->recv(bytes));
+    NEMI_TEST_CHECK(server->recv(bytes));
     net::InputFrameMsg frame;
     ByteReader input(bytes.data(), bytes.size());
-    AIVERSE_TEST_CHECK(net::Msg(input.u8()) == net::Msg::InputFrame && net::decode(input, frame));
-    AIVERSE_TEST_CHECK(frame.tick == 1 && frame.commands.size() == 1);
+    NEMI_TEST_CHECK(net::Msg(input.u8()) == net::Msg::InputFrame && net::decode(input, frame));
+    NEMI_TEST_CHECK(frame.tick == 1 && frame.commands.size() == 1);
     server->send(net::encode(net::TickBatchMsg{2, 0, 2, frame.commands}));
     client->update(42);
-    AIVERSE_TEST_CHECK(client->recv(bytes));
+    NEMI_TEST_CHECK(client->recv(bytes));
     ByteReader reply(bytes.data(), bytes.size());
     net::TickBatchMsg batch;
-    AIVERSE_TEST_CHECK(net::Msg(reply.u8()) == net::Msg::TickBatch && net::decode(reply, batch));
+    NEMI_TEST_CHECK(net::Msg(reply.u8()) == net::Msg::TickBatch && net::decode(reply, batch));
     local.confirm(batch.first, batch.count, batch.commands);
-    AIVERSE_TEST_CHECK(local.update(.05, 50) == 1);
+    NEMI_TEST_CHECK(local.update(.05, 50) == 1);
     const auto source = transfer.units.front();
     const auto target = transfer.target;
     const auto check = [&](const Simulation& sim, bool active) {
         const auto& w = sim.world();
-        AIVERSE_TEST_CHECK(w.tryGetConst<tx::BodyProperties>(source)->massKg == (active ? 6_fx : 9_fx));
-        AIVERSE_TEST_CHECK(w.tryGetConst<tx::BodyProperties>(target)->massKg == (active ? 4_fx : 1_fx));
-        AIVERSE_TEST_CHECK(w.tryGetConst<tx::ActionBudget>(source)->credits == 2);
+        NEMI_TEST_CHECK(w.tryGetConst<tx::BodyProperties>(source)->massKg == (active ? 6_fx : 9_fx));
+        NEMI_TEST_CHECK(w.tryGetConst<tx::BodyProperties>(target)->massKg == (active ? 4_fx : 1_fx));
+        NEMI_TEST_CHECK(w.tryGetConst<tx::ActionBudget>(source)->credits == 2);
     };
     check(*sender, true);
     const auto activeHash = sender->checksum();
     local.confirm(2, 2, {});
-    AIVERSE_TEST_CHECK(local.update(.10, 150) == 2);
+    NEMI_TEST_CHECK(local.update(.10, 150) == 2);
     check(*sender, false);
     const auto expiredHash = sender->checksum();
 
@@ -73,19 +73,19 @@ static void checkNetwork(const Json& rules, const Json& map, const Command& tran
         if (late) slots.push_back(2);
         net::RollbackSession peer(*sim, cfg, slots, noInput, ignoreHash);
         if (late) {
-            AIVERSE_TEST_CHECK(peer.update(.10, 100) == 2);
-            AIVERSE_TEST_CHECK(sim->world().tryGetConst<tx::ActionBudget>(source)->credits == 4);
+            NEMI_TEST_CHECK(peer.update(.10, 100) == 2);
+            NEMI_TEST_CHECK(sim->world().tryGetConst<tx::ActionBudget>(source)->credits == 4);
         }
         peer.confirm(batch.first, batch.count, batch.commands);
         peer.confirm(batch.first, batch.count, batch.commands); // resume delivered history twice
         peer.update(late ? 0. : .10, 120);
-        AIVERSE_TEST_CHECK(!peer.broken() && peer.stats().rollbacks == (late ? 1u : 0u));
+        NEMI_TEST_CHECK(!peer.broken() && peer.stats().rollbacks == (late ? 1u : 0u));
         check(*sim, true);
-        AIVERSE_TEST_CHECK(sim->checksum() == activeHash);
+        NEMI_TEST_CHECK(sim->checksum() == activeHash);
         peer.confirm(2, 2, {});
-        AIVERSE_TEST_CHECK(peer.update(.10, 220) == 2);
+        NEMI_TEST_CHECK(peer.update(.10, 220) == 2);
         check(*sim, false);
-        AIVERSE_TEST_CHECK(sim->checksum() == expiredHash);
+        NEMI_TEST_CHECK(sim->checksum() == expiredHash);
     };
     auto prediction = std::async(std::launch::async, replay, true);
     replay(false);
@@ -94,7 +94,7 @@ static void checkNetwork(const Json& rules, const Json& map, const Command& tran
 }
 
 int main(int argc, char** argv) {
-    AIVERSE_TEST_CHECK(argc == 3);
+    NEMI_TEST_CHECK(argc == 3);
     const std::string root = argv[1];
     const auto rules = Json::parseFile(root + "/rules.json");
     auto map = Json::parseFile(root + "/maps/valley.json");
@@ -105,7 +105,7 @@ int main(int argc, char** argv) {
     };
     auto legacy = make();
     for (const auto& schema : legacy->persistentSchemas())
-        AIVERSE_TEST_CHECK(!schema.id.starts_with("transmute."));
+        NEMI_TEST_CHECK(!schema.id.starts_with("transmute."));
     const auto place = [&](size_t index, const char* json) {
         map.member("entities").at(index).member("components").set("TransmuteBody", Json::parse(json));
     };
@@ -119,15 +119,15 @@ int main(int argc, char** argv) {
     sim->setAccessDiscovery(true);
     const auto step = [&] {
         sim->step();
-        AIVERSE_TEST_CHECK(sim->accessViolations().empty());
+        NEMI_TEST_CHECK(sim->accessViolations().empty());
         auto check = [&](const SystemAccess& access) {
             const auto& actual = sim->discoveredAccess().at(access.name);
-            AIVERSE_TEST_CHECK(actual.declared && actual.runs);
-            for (auto id : actual.reads) AIVERSE_TEST_CHECK(access.mayRead(id));
-            for (auto id : actual.writes) AIVERSE_TEST_CHECK(access.mayWrite(id));
+            NEMI_TEST_CHECK(actual.declared && actual.runs);
+            for (auto id : actual.reads) NEMI_TEST_CHECK(access.mayRead(id));
+            for (auto id : actual.writes) NEMI_TEST_CHECK(access.mayWrite(id));
             for (auto id : actual.resourceReads)
-                AIVERSE_TEST_CHECK(access.mayWriteResource(id) || SystemAccess::contains(access.resourceReads, id));
-            for (auto id : actual.resourceWrites) AIVERSE_TEST_CHECK(access.mayWriteResource(id));
+                NEMI_TEST_CHECK(access.mayWriteResource(id) || SystemAccess::contains(access.resourceReads, id));
+            for (auto id : actual.resourceWrites) NEMI_TEST_CHECK(access.mayWriteResource(id));
         };
         check(*sim->commandAccess());
         bool registered = false;
@@ -136,7 +136,7 @@ int main(int argc, char** argv) {
                 check(sim->systemAccess(i));
                 registered = true;
             }
-        AIVERSE_TEST_CHECK(registered);
+        NEMI_TEST_CHECK(registered);
     };
     const auto ids = g::mapPlaced(w);
     const auto a = ids.at(2), b = ids.at(3);
@@ -146,9 +146,9 @@ int main(int argc, char** argv) {
     const auto graph = lib::readAiPlanning(Json::parseFile(argv[2]));
     const auto& tree = graph.definitions.at(0);
     using transmute_example::propose;
-    AIVERSE_TEST_CHECK(!propose(tree, false, 1, {a, b, 3_fx, 1}, 2));
+    NEMI_TEST_CHECK(!propose(tree, false, 1, {a, b, 3_fx, 1}, 2));
     const auto proposal = propose(tree, true, 1, {a, b, 3_fx, 1}, 2);
-    AIVERSE_TEST_CHECK(proposal);
+    NEMI_TEST_CHECK(proposal);
     const auto move = *proposal;
     checkNetwork(rules, map, move);
     const auto credits = [&] { return w.tryGetConst<tx::ActionBudget>(a)->credits; };
@@ -167,37 +167,37 @@ int main(int argc, char** argv) {
     invalid.args[2] = INT64_MAX;
     sim->submit(invalid);
     step();
-    AIVERSE_TEST_CHECK(mass(a) == 9_fx && mass(b) == 1_fx && mass(ids.at(1)) == 2_fx);
-    AIVERSE_TEST_CHECK(credits() == 4);
+    NEMI_TEST_CHECK(mass(a) == 9_fx && mass(b) == 1_fx && mass(ids.at(1)) == 2_fx);
+    NEMI_TEST_CHECK(credits() == 4);
     sim->submit(move);
     sim->submit(tx::bodyCommand(g::kCmdTransmute, 1, Restitution, Copy, {a, b, {}, 1}, 2));
     step();
-    AIVERSE_TEST_CHECK(mass(a) == 6_fx && mass(b) == 4_fx);
-    AIVERSE_TEST_CHECK(w.tryGetConst<tx::BodyProperties>(b)->restitution == 1_fx);
-    AIVERSE_TEST_CHECK(credits() == 0);
+    NEMI_TEST_CHECK(mass(a) == 6_fx && mass(b) == 4_fx);
+    NEMI_TEST_CHECK(w.tryGetConst<tx::BodyProperties>(b)->restitution == 1_fx);
+    NEMI_TEST_CHECK(credits() == 0);
     const auto bytes = sim->serialize();
     auto peer = make();
     std::string error;
     if (!peer->deserialize(bytes, &error)) throw std::runtime_error(error);
-    AIVERSE_TEST_CHECK(sim->checksum() == peer->checksum());
+    NEMI_TEST_CHECK(sim->checksum() == peer->checksum());
     for (int i = 0; i < 3; ++i) {
         if (i == 2) { sim->submit(move); peer->submit(move); }
         step();
         peer->step();
-        AIVERSE_TEST_CHECK(sim->checksum() == peer->checksum());
-        AIVERSE_TEST_CHECK(mass(a) == (i == 0 ? 6_fx : 9_fx));
+        NEMI_TEST_CHECK(sim->checksum() == peer->checksum());
+        NEMI_TEST_CHECK(mass(a) == (i == 0 ? 6_fx : 9_fx));
     }
-    AIVERSE_TEST_CHECK(mass(b) == 1_fx && w.tryGetConst<tx::BodyProperties>(b)->restitution == Real{});
+    NEMI_TEST_CHECK(mass(b) == 1_fx && w.tryGetConst<tx::BodyProperties>(b)->restitution == Real{});
     auto unpaid = move;
     unpaid.args[2] = 2;
     sim->submit(unpaid);
     step();
-    AIVERSE_TEST_CHECK(credits() == 0 && mass(a) == 9_fx && mass(b) == 1_fx);
+    NEMI_TEST_CHECK(credits() == 0 && mass(a) == 9_fx && mass(b) == 1_fx);
     place(3, R"({"massKg":1,"minMassKg":2})");
     bool rejected = false;
     try { make(); } catch (const std::runtime_error& ex) {
         rejected = std::string(ex.what()).find("TransmuteBody") != std::string::npos;
     }
-    AIVERSE_TEST_CHECK(rejected);
+    NEMI_TEST_CHECK(rejected);
     std::cout << "PASS TRANSMUTE GameCore ownership, sequences, restore, expiry and legacy maps\n";
 }

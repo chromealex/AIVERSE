@@ -26,8 +26,8 @@ eye-height framing preserve the original rig; skin maps to VIVID shader. No inve
 normal/roughness textures and no Ada atlas smoothing. Source diffuse is2048x2048;
 normal and roughness maps absent. Consequently not a micro-normal quality benchmark.
 
-Native command: AIVERSE_VIVID_CREATOR_CAPTURE=<output-dir>
-<build>/aiverse_vivid_creator --smoke --still --closeup --studio-lighting catalog
+Native command: NEMI_VIVID_CREATOR_CAPTURE=<output-dir>
+<build>/nemi_vivid_creator --smoke --still --closeup --studio-lighting catalog
 --preview-pose portrait --preview-sequence48 --preview-head-sweep --asset <manifest>.
 Actual CLI has separate arguments `--preview-sequence 48`.
 Second run dramatic/144frames. Diagnostic catalog/shadow-quality off/1frame.

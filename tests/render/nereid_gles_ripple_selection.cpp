@@ -4,8 +4,8 @@
 #include <array>
 #include <cstdio>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 void check(bool b,const char* why){if(!b)throw std::runtime_error(why);}
 int main(){
     auto display=eglGetDisplay(EGL_DEFAULT_DISPLAY);

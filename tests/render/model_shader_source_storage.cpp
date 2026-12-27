@@ -36,7 +36,7 @@
 #include <string>
 #include <string_view>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 static bool unique(std::string_view text,std::string_view anchor) {
     const auto at=text.find(anchor);
     return at!=std::string_view::npos &&
@@ -78,16 +78,16 @@ constexpr bool raySourceContract(){
 }
 static_assert(raySourceContract());
 constexpr const char* kSpectraNativeComputeSources[]={
-    aiverse::fx::kSpectraFxComputeGLSL,aiverse::fx::kSpectraFxComputeMetal,
-    aiverse::fx::kSpectraFxAlphaSortMetal,aiverse::fx::kSpectraFxCompactMetal,
-    aiverse::spectra::shaders::kGLSL,aiverse::spectra::shaders::kMetal,
-    aiverse::spectra::shaders::kCompactAllocationGLSL,aiverse::spectra::shaders::kCompactAllocationMetal,
-    aiverse::spectra::volume::deposition::glsl,aiverse::spectra::volume::deposition::metal,
-    aiverse::spectra::volume_coupling::glsl,aiverse::spectra::volume_coupling::metal,
-    aiverse::spectra::volume_sort::glsl,aiverse::spectra::volume_sort::metal,
-    aiverse::spectra::volume::shaders::kBody,
-    aiverse::spectra::volume::render_shaders::kBody,
-    aiverse::spectra::volume::render_shaders::kFunctionalSampler
+    nemi::fx::kSpectraFxComputeGLSL,nemi::fx::kSpectraFxComputeMetal,
+    nemi::fx::kSpectraFxAlphaSortMetal,nemi::fx::kSpectraFxCompactMetal,
+    nemi::spectra::shaders::kGLSL,nemi::spectra::shaders::kMetal,
+    nemi::spectra::shaders::kCompactAllocationGLSL,nemi::spectra::shaders::kCompactAllocationMetal,
+    nemi::spectra::volume::deposition::glsl,nemi::spectra::volume::deposition::metal,
+    nemi::spectra::volume_coupling::glsl,nemi::spectra::volume_coupling::metal,
+    nemi::spectra::volume_sort::glsl,nemi::spectra::volume_sort::metal,
+    nemi::spectra::volume::shaders::kBody,
+    nemi::spectra::volume::render_shaders::kBody,
+    nemi::spectra::volume::render_shaders::kFunctionalSampler
 };
 constexpr bool spectraComputeStorageContract(){
     for(const auto* source:kSpectraNativeComputeSources){
@@ -205,8 +205,8 @@ int main(int argc,char** argv) {
         std::cerr<<"FAIL native hardware material query source missing\n";return 1;
     }
 #endif
-    namespace volume=aiverse::spectra::volume;
-    namespace volumeRender=aiverse::spectra::volume::render_shaders;
+    namespace volume=nemi::spectra::volume;
+    namespace volumeRender=nemi::spectra::volume::render_shaders;
     const std::string* volumeSources[]={
         &volume::shaders::kMetalSource,&volume::shaders::kGLSLSource,
         &volumeRender::kMetalSource,&volumeRender::kGLSLSource,
@@ -230,10 +230,10 @@ int main(int argc,char** argv) {
         std::cerr<<"FAIL SpectraFX Web volume variant generated\n";return 1;
     }
 #endif
-    if(std::string_view(aiverse::spectra::shaders::kProceduralBillboardGLSLVertex).empty()||
-       std::string_view(aiverse::spectra::shaders::kProceduralBillboardGLSLFragment).empty()||
-       std::string_view(aiverse::spectra::volumetric_particles::vertex).empty()||
-       std::string_view(aiverse::spectra::volumetric_particles::fragment).empty()){
+    if(std::string_view(nemi::spectra::shaders::kProceduralBillboardGLSLVertex).empty()||
+       std::string_view(nemi::spectra::shaders::kProceduralBillboardGLSLFragment).empty()||
+       std::string_view(nemi::spectra::volumetric_particles::vertex).empty()||
+       std::string_view(nemi::spectra::volumetric_particles::fragment).empty()){
         std::cerr<<"FAIL portable SpectraFX raster shader missing\n";return 1;
     }
     const auto rtGlsl=rtrefl::glslKernel(32),rtMetal=rtrefl::mslKernel(32);
@@ -258,8 +258,8 @@ int main(int argc,char** argv) {
        !unique(fs,"    } // lit material\n")) {
         std::cerr<<"FAIL source injection markers\n";return 1;
     }
-    const auto& crystalMetal=aiverse::fx::gpu_render_shaders::kCrystalParticleMetal;
-    const auto& crystalFragment=aiverse::fx::gpu_render_shaders::kCrystalParticleFS;
+    const auto& crystalMetal=nemi::fx::gpu_render_shaders::kCrystalParticleMetal;
+    const auto& crystalFragment=nemi::fx::gpu_render_shaders::kCrystalParticleFS;
     if(crystalFragment.find("macroClipCrystalArm(")==std::string::npos){
         std::cerr<<"FAIL SpectraFX GLSL crystal kernel\n";return 1;
     }
@@ -337,7 +337,7 @@ int main(int argc,char** argv) {
         std::cerr<<"FAIL MACRO particle owner extraction\n";return 1;
     }
     constexpr std::string_view ordinary="// A single opaque Unlit draw";
-#if defined(__EMSCRIPTEN__) && !defined(AIVERSE_WEB_KEEP_SHADER_COMMENTS)
+#if defined(__EMSCRIPTEN__) && !defined(NEMI_WEB_KEEP_SHADER_COMMENTS)
     if(fs.find(ordinary)!=std::string::npos){
 #else
     if(fs.find(ordinary)==std::string::npos){

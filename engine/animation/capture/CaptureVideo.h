@@ -1,5 +1,5 @@
 #pragma once
-// MIMIC (video mocap) — running a pose estimator over a video (REEL VideoFrameReader). Needs the aiverse_video target.
+// MIMIC (video mocap) — running a pose estimator over a video (REEL VideoFrameReader). Needs the nemi_video target.
 //
 // Output: an image-space CaptureTrack (display pixels, Y up after toCaptureFrame, image size = display size, fps from
 // the video), the estimator keypoints per frame, and the face / hand tracks when the estimator gives them (RTMW whole body).
@@ -9,7 +9,7 @@
 #include "engine/video/VideoFrameReader.h"
 #include <functional>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 struct VideoCaptureSettings {
     int64_t startUs = 0;
@@ -89,4 +89,4 @@ inline VideoCaptureResult captureFromVideo(video::VideoFrameReader& reader, Pose
     return r;
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

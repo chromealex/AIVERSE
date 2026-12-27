@@ -1,4 +1,4 @@
-// AIVERSE LENS Stage 20: GPU allocation fault injection without a native GPU.
+// Nemi LENS Stage 20: GPU allocation fault injection without a native GPU.
 #include "engine/render/SpriteBatch.h"
 #include "engine/view/game/Game2DView.h"
 #include "engine/view/game/GameView.h"
@@ -47,13 +47,13 @@ void require(bool ok,const char* reason) {
 }
 }
 
-int aiverseMain(int,char**) {
+int nemiMain(int,char**) {
     // Every allocation point is injected independently; both early and
     // late failures must leave no GPU allocations after a successful idle.
     for(int failure=1;failure<=32;++failure) {
         FaultDevice dev;
         dev.failAt=failure;
-        aiverse::render::SpriteBatch sprites;
+        nemi::render::SpriteBatch sprites;
         bool initialized=sprites.init(dev);
         if (initialized) {
             require(sprites.shutdownAfterGpuIdle(),"successful shutdown failed");
@@ -69,7 +69,7 @@ int aiverseMain(int,char**) {
         FaultDevice dev;
         dev.failAt=2;
         dev.idleAllowed=false;
-        aiverse::render::SpriteBatch sprites;
+        nemi::render::SpriteBatch sprites;
         bool threw=false;
         try { (void)sprites.init(dev); }
         catch(const std::runtime_error&) { threw=true; }
@@ -131,8 +131,8 @@ int aiverseMain(int,char**) {
             gfx::ShaderHandle createShader(const gfx::ShaderDesc&) override { return {}; }
             bool waitForResourceIdle() override { ++waits; return idleAllowed; }
         } owner, foreign;
-        aiverse::game::Rules rules;
-        aiverse::game::Rts2DView view;
+        nemi::game::Rules rules;
+        nemi::game::Rts2DView view;
         bool failed=false;
         try { (void)view.init(owner,rules,"",{},true); }
         catch(const std::runtime_error&) { failed=true; }
@@ -149,21 +149,21 @@ int aiverseMain(int,char**) {
     // An uninitialized native view has no authored publication. A geometry
     // benchmark switch alone is not a completeness certificate.
     {
-        aiverse::game::GameView view;
-        aiverse::game::GameScene scene;
-        aiverse::render::Renderer3D renderer;
+        nemi::game::GameView view;
+        nemi::game::GameScene scene;
+        nemi::render::Renderer3D renderer;
         view.setGeometryOnly(true);
         require(!view.sunVsmGeometryPublished()&&view.sunVsmGeometryRevision()==0,
                 "unpublished geometry owner must remain unavailable");
-        aiverse::render::SunVsmEnvelopeBuilder proof;
+        nemi::render::SunVsmEnvelopeBuilder proof;
         require(proof.append({{-1,-1,-1},{1,1,1}}),"fixture envelope");
         require(!view.appendSunVsmGeometryBounds(proof),"uninitialized geometry admitted");
-        aiverse::render::SunVsmWorldBounds bounds;
+        nemi::render::SunVsmWorldBounds bounds;
         require(!proof.finish(bounds),"failed owner proof must poison envelope");
-        aiverse::render::SunVsmEnvelopeBuilder staticProof;
+        nemi::render::SunVsmEnvelopeBuilder staticProof;
         require(!view.appendSunVsmStaticViewBounds(staticProof,scene,nullptr,renderer),
                 "geometry-only switch admitted uninitialized view");
-        aiverse::game::Rts2DView sprites;
+        nemi::game::Rts2DView sprites;
         require(sprites.sunVsmEmptySource(),"default sprite owner unexpectedly has sources");
     }
     return 0;

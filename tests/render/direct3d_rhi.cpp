@@ -3,7 +3,7 @@
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 int main(int argc,char** argv) {
     if((argc!=2 && argc!=3) || (std::strcmp(argv[1],"11") && std::strcmp(argv[1],"9")))return 2;
     const bool modern=std::strcmp(argv[1],"11")==0;
@@ -14,7 +14,7 @@ int main(int argc,char** argv) {
         ~FocusWindow(){if(handle)DestroyWindow(handle);}
     } window;
     if(windowed) {
-        window.handle=CreateWindowExW(0,L"STATIC",L"AIVERSE presenter test",WS_POPUP,0,0,25,21,
+        window.handle=CreateWindowExW(0,L"STATIC",L"Nemi presenter test",WS_POPUP,0,0,25,21,
                                       nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
         if(!window.handle)return 1;
     }

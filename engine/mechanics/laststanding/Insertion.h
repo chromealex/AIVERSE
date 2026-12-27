@@ -7,7 +7,7 @@
 // tick; the owner reports the ground height under the dropper each tick (terrain / collision query) and,
 // after Landed, hands the actor back to its normal motor at the reported position.
 #include "engine/mechanics/laststanding/Common.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct InsertionFlightDef{
     Real speed=Real::fromRatio(3,1);      // metres per tick along the path
     Real altitude=800_fx,margin=200_fx;    // path height; how far beyond the bounds it starts / ends

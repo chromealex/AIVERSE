@@ -2,8 +2,8 @@
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::world;
+using namespace nemi;
+using namespace nemi::world;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 Bounds at(int x,int y=0){return {{Real::fromInt(x),Real::fromInt(y),0_fx},{Real::fromInt(x+1),Real::fromInt(y+1),1_fx}};}
 bool has(const SpatialWorld& w,uint32_t id,Bounds b){auto v=w.query(b);return std::find(v.begin(),v.end(),id)!=v.end();}

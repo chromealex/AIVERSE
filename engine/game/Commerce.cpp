@@ -6,7 +6,7 @@
 #include "DirectControl.h"
 #include "Arsenal.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace detail;
 
@@ -740,4 +740,4 @@ static void endWeek(Simulation& sim, GameCore& m, CommerceStore& st) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

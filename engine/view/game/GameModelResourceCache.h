@@ -2,6 +2,6 @@
 // Native projects should include <engine/render/ModelResourceCache.h>.
 #pragma once
 #include "engine/render/ModelResourceCache.h"
-namespace aiverse::game::view_adapter {
-using GameModelResourceCache=::aiverse::render::ModelResourceCache;
+namespace nemi::game::view_adapter {
+using GameModelResourceCache=::nemi::render::ModelResourceCache;
 }

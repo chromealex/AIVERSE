@@ -19,9 +19,9 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::lib::systems::buildingExport {
+namespace nemi::lib::systems::buildingExport {
 inline std::string num(float v){std::ostringstream out;out.imbue(std::locale::classic());out<<std::setprecision(6)<<double(v);return out.str();}
-inline std::string quoted(const std::string& value){return aiverse::Json::string(value).dump(-1);}
+inline std::string quoted(const std::string& value){return nemi::Json::string(value).dump(-1);}
 struct Glb{
     std::vector<uint8_t> bin;std::string accessors,views,meshes,nodes,materials,images,textures;int nAcc=0,nView=0,nMesh=0,nNode=0,nMat=0;
     std::string punctualLights;int nLight=0;
@@ -75,7 +75,7 @@ struct Glb{
             const auto generated=generateBuildingSignSurface(
                 source.signText,source.surfaceSeed,
                 static_cast<BuildingSurfaceChannel>(channel),512,128);
-            const auto bytes=aiverse::building::encodeBuildingPngRgba(
+            const auto bytes=nemi::building::encodeBuildingPngRgba(
                 generated.rgba,generated.width,generated.height);
             while(bin.size()%4)bin.push_back(0);
             const size_t off=bin.size();
@@ -106,7 +106,7 @@ struct Glb{
             static_cast<BuildingSurfaceChannel>(channel),source.surfaceResolution);
         if(generated.rgba.empty())
             throw std::runtime_error("Cannot generate authored PBR surface");
-        const auto bytes=aiverse::building::encodeBuildingPngRgba(
+        const auto bytes=nemi::building::encodeBuildingPngRgba(
             generated.rgba,generated.width,generated.height);
         while(bin.size()%4)bin.push_back(0);
         const size_t off=bin.size();
@@ -126,32 +126,32 @@ struct Glb{
         return id;
     }
     int material(const StyleMaterial& m){
-        aiverse::Json root=aiverse::Json::object();
-        root.set("name",aiverse::Json::string(m.id));
-        aiverse::Json pbr=aiverse::Json::object();
-        aiverse::Json rgb=aiverse::Json::array();
-        for(float n:m.color)rgb.push(aiverse::Json::number(double(n),6));
-        rgb.push(aiverse::Json::number(1.0,1));
+        nemi::Json root=nemi::Json::object();
+        root.set("name",nemi::Json::string(m.id));
+        nemi::Json pbr=nemi::Json::object();
+        nemi::Json rgb=nemi::Json::array();
+        for(float n:m.color)rgb.push(nemi::Json::number(double(n),6));
+        rgb.push(nemi::Json::number(1.0,1));
         pbr.set("baseColorFactor",std::move(rgb));
-        pbr.set("metallicFactor",aiverse::Json::number(double(m.metallic),6));
-        pbr.set("roughnessFactor",aiverse::Json::number(double(m.roughness),6));
+        pbr.set("metallicFactor",nemi::Json::number(double(m.metallic),6));
+        pbr.set("roughnessFactor",nemi::Json::number(double(m.roughness),6));
         const auto texInfo=[&](int index){
-            aiverse::Json o=aiverse::Json::object();
-            o.set("index",aiverse::Json::number(int64_t(index)));
+            nemi::Json o=nemi::Json::object();
+            o.set("index",nemi::Json::number(int64_t(index)));
             if(m.uvScale[0]!=1.f||m.uvScale[1]!=1.f||
                m.uvOffset[0]!=0.f||m.uvOffset[1]!=0.f||
                m.uvRotation!=0.f){
-                aiverse::Json transform=aiverse::Json::object();
-                aiverse::Json scale=aiverse::Json::array();
-                scale.push(aiverse::Json::number(double(m.uvScale[0]),6));
-                scale.push(aiverse::Json::number(double(m.uvScale[1]),6));
-                aiverse::Json offset=aiverse::Json::array();
-                offset.push(aiverse::Json::number(double(m.uvOffset[0]),6));
-                offset.push(aiverse::Json::number(double(m.uvOffset[1]),6));
+                nemi::Json transform=nemi::Json::object();
+                nemi::Json scale=nemi::Json::array();
+                scale.push(nemi::Json::number(double(m.uvScale[0]),6));
+                scale.push(nemi::Json::number(double(m.uvScale[1]),6));
+                nemi::Json offset=nemi::Json::array();
+                offset.push(nemi::Json::number(double(m.uvOffset[0]),6));
+                offset.push(nemi::Json::number(double(m.uvOffset[1]),6));
                 transform.set("scale",std::move(scale));
                 transform.set("offset",std::move(offset));
-                transform.set("rotation",aiverse::Json::number(double(m.uvRotation),6));
-                aiverse::Json ext=aiverse::Json::object();
+                transform.set("rotation",nemi::Json::number(double(m.uvRotation),6));
+                nemi::Json ext=nemi::Json::object();
                 ext.set("KHR_texture_transform",std::move(transform));
                 o.set("extensions",std::move(ext));
                 usesUvTransform=true;
@@ -172,23 +172,23 @@ struct Glb{
         root.set("pbrMetallicRoughness",std::move(pbr));
         if(normal>=0){
             auto info=texInfo(normal);
-            info.set("scale",aiverse::Json::number(double(m.normalScale),6));
+            info.set("scale",nemi::Json::number(double(m.normalScale),6));
             root.set("normalTexture",std::move(info));
         }
         if(ao>=0){
             auto info=texInfo(ao);
-            info.set("strength",aiverse::Json::number(double(m.occlusionStrength),6));
+            info.set("strength",nemi::Json::number(double(m.occlusionStrength),6));
             root.set("occlusionTexture",std::move(info));
         }
         if(emissive>=0)root.set("emissiveTexture",texInfo(emissive));
         if(m.emissive[0]+m.emissive[1]+m.emissive[2]>0||emissive>=0){
-            aiverse::Json factor=aiverse::Json::array();
-            for(float n:m.emissive)factor.push(aiverse::Json::number(double(n),6));
+            nemi::Json factor=nemi::Json::array();
+            for(float n:m.emissive)factor.push(nemi::Json::number(double(n),6));
             root.set("emissiveFactor",std::move(factor));
             if(m.emissiveStrength!=1.f){
-                aiverse::Json strength=aiverse::Json::object();
-                strength.set("emissiveStrength",aiverse::Json::number(double(m.emissiveStrength),6));
-                aiverse::Json ext=aiverse::Json::object();
+                nemi::Json strength=nemi::Json::object();
+                strength.set("emissiveStrength",nemi::Json::number(double(m.emissiveStrength),6));
+                nemi::Json ext=nemi::Json::object();
                 ext.set("KHR_materials_emissive_strength",std::move(strength));
                 root.set("extensions",std::move(ext));
             }
@@ -199,7 +199,7 @@ struct Glb{
     void addAtlas(const BuildingAtlas& atlas,const std::string& name,const StyledStructure* source=nullptr){
         for(size_t i=0;i<atlas.maps.size();++i){
             const auto& map=atlas.maps[i];
-            const auto bytes=aiverse::building::encodeBuildingPngRgba(map.rgba,map.width,map.height);
+            const auto bytes=nemi::building::encodeBuildingPngRgba(map.rgba,map.width,map.height);
             while(bin.size()%4)bin.push_back(0);
             const size_t off=bin.size();bin.insert(bin.end(),bytes.begin(),bytes.end());
             sep(views);views+="{\"buffer\":0,\"byteOffset\":"+std::to_string(off)+",\"byteLength\":"+std::to_string(bytes.size())+"}";
@@ -258,7 +258,7 @@ struct Glb{
             emit(name,parts);
         }
     }
-    // Alternatives are meshes only, never scene nodes. The existing AIVERSE
+    // Alternatives are meshes only, never scene nodes. The existing Nemi
     // glTF importer reads mesh.extras.aiverseLods in descending pixel order.
     // Other glTF viewers display the base node without duplicate geometry.
     void addSemanticLods(const StyledStructure& building,const std::string& name){
@@ -308,7 +308,7 @@ struct Glb{
     void write(const std::string& path){
         while(bin.size()%4)bin.push_back(0);
         std::string scene;for(int i=0;i<nNode;++i){if(i)scene+=",";scene+=std::to_string(i);}
-        std::string json="{\"asset\":{\"version\":\"2.0\",\"generator\":\"aiverse_building_export\"},\"extensionsUsed\":[\"KHR_materials_emissive_strength\""+std::string(usesUvTransform?",\"KHR_texture_transform\"":"")+std::string(nLight?",\"KHR_lights_punctual\"":"")+"],"+(nLight?"\"extensions\":{\"KHR_lights_punctual\":{\"lights\":["+punctualLights+"]}},":"")+"\"scene\":0,\"scenes\":[{\"nodes\":["+scene+"]}],"
+        std::string json="{\"asset\":{\"version\":\"2.0\",\"generator\":\"nemi_building_export\"},\"extensionsUsed\":[\"KHR_materials_emissive_strength\""+std::string(usesUvTransform?",\"KHR_texture_transform\"":"")+std::string(nLight?",\"KHR_lights_punctual\"":"")+"],"+(nLight?"\"extensions\":{\"KHR_lights_punctual\":{\"lights\":["+punctualLights+"]}},":"")+"\"scene\":0,\"scenes\":[{\"nodes\":["+scene+"]}],"
             "\"nodes\":["+nodes+"],\"meshes\":["+meshes+"],\"materials\":["+materials+"],\"images\":["+images+"],\"textures\":["+textures+"],\"accessors\":["+accessors+"],\"bufferViews\":["+views+"],\"buffers\":[{\"byteLength\":"+std::to_string(bin.size())+"}]}";
         while(json.size()%4)json+=' ';
         std::ofstream f(path,std::ios::binary);if(!f)throw std::runtime_error("cannot write "+path);
@@ -318,4 +318,4 @@ struct Glb{
         u32(uint32_t(bin.size()));u32(0x004E4942);f.write(reinterpret_cast<const char*>(bin.data()),std::streamsize(bin.size()));
     }
 };
-} // namespace aiverse::lib::systems::buildingExport
+} // namespace nemi::lib::systems::buildingExport

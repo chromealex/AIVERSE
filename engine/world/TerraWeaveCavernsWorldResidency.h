@@ -15,7 +15,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // World-to-chunk conversion for gameplay camera/player positions in cm.
 // Use the same resolution and spacing as the active authoritative cave world.
 inline ChunkKey3 caveStreamingChunkAt(PointCm worldCm,
@@ -321,4 +321,4 @@ private:
     bool adaptiveLod_=false;
     std::map<ChunkKey3,Entry,KeyLess> items_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

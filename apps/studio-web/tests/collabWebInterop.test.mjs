@@ -1,5 +1,5 @@
 // Browser participant against the real native host (docs/collab.md, C10). Needs the native helper
-// aiverse_collab_web_host; set AIVERSE_COLLAB_WEB_HOST to its path (CTest collab_web_interop does), otherwise
+// nemi_collab_web_host; set NEMI_COLLAB_WEB_HOST to its path (CTest collab_web_interop does), otherwise
 // the native part is skipped and only the self-contained checks run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { CollabClient } from '../src/collab/client.ts';
 import { ParticipantLink, parseInvite, dialTarget, lineFrames, LineReader } from '../src/collab/link.ts';
 import { key, byId, opSet, opInsert, opRemove } from '../src/collab/doc.ts';
 
-const HOST = process.env.AIVERSE_COLLAB_WEB_HOST;
+const HOST = process.env.NEMI_COLLAB_WEB_HOST;
 const hex = b => Buffer.from(b).toString('hex');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn, ms = 10000) {
@@ -52,7 +52,7 @@ test('addresses: direct, relay and TLS relay for HTTPS pages', () => {
   assert.equal(parseInvite('aiverse-collab:1:ws://h:1#' + 'ab'.repeat(32)).address, 'ws://h:1');
 });
 
-test('crypto matches native Monocypher', { skip: !HOST && 'AIVERSE_COLLAB_WEB_HOST not set' }, async () => {
+test('crypto matches native Monocypher', { skip: !HOST && 'NEMI_COLLAB_WEB_HOST not set' }, async () => {
   const h = startHost();
   await h.next();   // invite
   for (const [n, adLen] of [[0, 0], [1, 3], [15, 16], [16, 17], [17, 0], [63, 5], [64, 64], [65, 1], [1000, 33], [70000, 12]]) {
@@ -67,7 +67,7 @@ test('crypto matches native Monocypher', { skip: !HOST && 'AIVERSE_COLLAB_WEB_HO
 });
 
 for (const mode of ['direct', 'relay']) {
-  test(`browser participant joins a native session (${mode})`, { skip: !HOST && 'AIVERSE_COLLAB_WEB_HOST not set' }, async () => {
+  test(`browser participant joins a native session (${mode})`, { skip: !HOST && 'NEMI_COLLAB_WEB_HOST not set' }, async () => {
     const h = startHost(mode === 'relay' ? ['--relay'] : []);
     const inviteLine = await h.next();
     assert.match(inviteLine, /^invite aiverse-collab:1:/);
@@ -116,7 +116,7 @@ for (const mode of ['direct', 'relay']) {
   });
 }
 
-test('a wrong invite key never joins', { skip: !HOST && 'AIVERSE_COLLAB_WEB_HOST not set' }, async () => {
+test('a wrong invite key never joins', { skip: !HOST && 'NEMI_COLLAB_WEB_HOST not set' }, async () => {
   const h = startHost();
   const invite = parseInvite((await h.next()).slice(7));
   invite.key = invite.key.map(b => b ^ 1);
@@ -131,7 +131,7 @@ test('a wrong invite key never joins', { skip: !HOST && 'AIVERSE_COLLAB_WEB_HOST
   h.stop();
 });
 
-test('browser Studio (mock routing) joins and edits the shared map', { skip: !HOST && 'AIVERSE_COLLAB_WEB_HOST not set' }, async () => {
+test('browser Studio (mock routing) joins and edits the shared map', { skip: !HOST && 'NEMI_COLLAB_WEB_HOST not set' }, async () => {
   const { WebCollabSession } = await import('../src/collab/webSession.ts');
   const { webCollabInvoke } = await import('../src/collab/webCollabMock.ts');
   const events = [];

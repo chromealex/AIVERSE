@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <optional>
 
-namespace aiverse::art2d {
+namespace nemi::art2d {
 struct UiRecipe {
     std::string style = "candy";
     std::string accent; // optional #RRGGBB
@@ -29,4 +29,4 @@ branding::Image bakeUiIllustratedGallery();
 UiSheet bakeUiSprites(const UiRecipe& recipe);
 // Creates a new directory only. Never replaces an existing pack or edits screen files.
 void exportUiSprites(const UiSheet& sheet, const std::filesystem::path& directory);
-} // namespace aiverse::art2d
+} // namespace nemi::art2d

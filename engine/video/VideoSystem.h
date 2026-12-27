@@ -15,7 +15,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 class VideoSystem {
 public:
@@ -64,4 +64,4 @@ private:
     std::map<uint64_t, std::unique_ptr<Instance>> instances_;
 };
 
-} // namespace aiverse::video
+} // namespace nemi::video

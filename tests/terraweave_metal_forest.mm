@@ -16,9 +16,9 @@
 #include <vector>
 
 namespace {
-namespace gfx=aiverse::gfx;
-namespace render=aiverse::render;
-namespace terra=aiverse::terraweave;
+namespace gfx=nemi::gfx;
+namespace render=nemi::render;
+namespace terra=nemi::terraweave;
 struct Target {
     int width=0,height=0;
     gfx::TextureHandle color{},depth{};
@@ -49,7 +49,7 @@ gfx::PassDesc pass(Target t) {
     return p;
 }
 bool capture(const char* name,Target t,const std::vector<uint8_t>& rgba) {
-    const char* prefix=std::getenv("AIVERSE_TERRAWEAVE_FOREST_CAPTURE");
+    const char* prefix=std::getenv("NEMI_TERRAWEAVE_FOREST_CAPTURE");
     if(!prefix||!*prefix)return true;
     if(rgba.size()!=size_t(t.width)*t.height*4u)return false;
     const std::string file=std::string(prefix)+"-"+name+".ppm";
@@ -225,7 +225,7 @@ bool compareContours(id<MTLDevice> metal, gfx::Device& device, render::Renderer3
 }
 }
 
-int aiverseMain(int,char**) {
+int nemiMain(int,char**) {
     @autoreleasepool {
         id<MTLDevice> metal=MTLCreateSystemDefaultDevice();
         // This acceptance target requires Metal hardware: a CTest SKIP may
@@ -468,9 +468,9 @@ int aiverseMain(int,char**) {
             std::fputs("FAIL [terraweave-metal-forest] GPU idle barrier failed\n",stderr);
             return 1;
         }
-        if (std::getenv("AIVERSE_COMPARE_PALM_BOUNDS"))
+        if (std::getenv("NEMI_COMPARE_PALM_BOUNDS"))
             check(comparePalmBounds(metal,*device,renderer,profile,cameraA),"Metal palm orbit comparison");
-        if (std::getenv("AIVERSE_COMPARE_FOREST_CONTOURS"))
+        if (std::getenv("NEMI_COMPARE_FOREST_CONTOURS"))
             check(compareContours(metal,*device,renderer,profile,cameraA),"Metal grove contour comparison");
         forest.releaseModels(*device);
         renderer.shutdown();

@@ -8,7 +8,7 @@
 #include <map>
 #include <optional>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 inline bool readStudioOverlayAsset(const std::filesystem::path& project, const std::string& path, std::string& bytes) {
     namespace fs = std::filesystem;
@@ -66,4 +66,4 @@ inline void studioOverlayImages(const std::string& project, const Json& items, J
     result.set("missingImages", std::move(missing));
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

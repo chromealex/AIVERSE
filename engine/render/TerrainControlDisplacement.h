@@ -5,7 +5,7 @@
 #include "engine/render/TerrainControlPbrBinding.h"
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TerrainDisplacementMaterial {
     float amplitudeMetres=0.f; // signed relief bounded by +/- amplitude
     std::vector<TerrainDisplacementHeightMip> mips;
@@ -341,4 +341,4 @@ inline bool combineGeometryClipmapDisplacement(GeometryClipmapHeightBatch& batch
     for(size_t i=0;i<count;++i)if(displacement.metres[i]!=0.f)batch.metres[i]+=displacement.metres[i];
     return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -11,7 +11,7 @@
 #include "../../engine/core/Fixed.h"
 #include "../../engine/data/Json.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // rules.json "lanes": {"routes": {...}, "groups": {...}}. Lengths in map cells; a game sets its own values.
 struct RouteRules {
@@ -79,4 +79,4 @@ ScreenDef parseScreen(const Json& j, int mapW, int mapH);
 // Screen groups of two points: both empty -> true; one empty -> false; else any shared group.
 bool screenGroupsMatch(const std::vector<int>& a, const std::vector<int>& b);
 
-} // namespace aiverse::game
+} // namespace nemi::game

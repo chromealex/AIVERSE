@@ -1,16 +1,16 @@
 // Modeling library M3: parametric parts, instancing with patterns, geometry references, multi-operand booleans,
 // selection extrude / inset.
-#include <aiverselib/modeling/MeshOps.h>
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/MeshOps.h>
+#include <nemilib/modeling/Modeling.h>
 #include <cmath>
 #include <iostream>
 #include <functional>
 #include <map>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;

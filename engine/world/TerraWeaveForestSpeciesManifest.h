@@ -2,7 +2,7 @@
 #pragma once
 #include "engine/world/TerraWeaveForestSpeciesProfile.h"
 #include "engine/render/TerraWeaveBotanicalForest.h"
-namespace aiverse::world {
+namespace nemi::world {
 struct ForestSpeciesRecipe {
     terraweave::TreeProfile profile;
     uint64_t seed=0;
@@ -13,4 +13,4 @@ inline ForestSpeciesRecipe parseForestSpeciesRecipe(const Json& def){
     const auto source=parseForestSpeciesProfile(def);
     return {source.profile,source.seed,source.preset?terraweave::botanicalArborMeshSettings(*source.preset):terraweave::ArborMeshSettings{8,true},source.preset};
 }
-} // namespace aiverse::world
+} // namespace nemi::world

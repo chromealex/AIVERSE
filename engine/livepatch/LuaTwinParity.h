@@ -3,7 +3,7 @@
 // up identically; the second one switches every module that has a twin to it (live data target lua:<id>) before the
 // first tick. Both run the same number of ticks with the same driver (bots, scripted commands); the state hash without
 // live data marks (Simulation::stateChecksum) must stay equal on every tick, and no twin may report a runtime error.
-// Used by aiverse_headless --lua-twin-parity (a project's CI) and tests/livepatch/lua_twin.cpp.
+// Used by nemi_headless --lua-twin-parity (a project's CI) and tests/livepatch/lua_twin.cpp.
 #include "engine/data/Json.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/Native.h"
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 struct LuaTwinDifference {
     std::string module, key;   // key: a NativeState value, or "[array]" + name
@@ -178,4 +178,4 @@ inline LuaTwinParityReport runLuaTwinParity(const std::function<std::unique_ptr<
     return r;
 }
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

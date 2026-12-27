@@ -31,7 +31,7 @@
     "docs/features/difficulty-curve.json",
     "docs/handoff/studio-html5/difficulty-pulse-5.md",
     "examples/libraries/app/difficulty.json",
-    "skills/verification/aiverse-balance-lab/SKILL.md",
+    "skills/verification/nemi-balance-lab/SKILL.md",
     "tools/balance/curve.py",
     "tools/balance/test_curve.py"
   ],
@@ -65,7 +65,7 @@
       "status": "pass",
       "note": "Existing verification recipe describes the CLI.",
       "evidence": [
-        "skills/verification/aiverse-balance-lab/SKILL.md"
+        "skills/verification/nemi-balance-lab/SKILL.md"
       ]
     },
     "mcp": {
@@ -180,7 +180,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-balance-lab"
+      "nemi-balance-lab"
     ],
     "mcp_tools": [],
     "studio_panels": [],

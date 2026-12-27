@@ -343,7 +343,7 @@ must be unknown. If it refuses the build, that is safe refusal, not a miss.
 No CPU inference of a GPU result. This fixture is called by the existing
 Studio real Metal acceptance executable. The integration script now requires
 both native pipeline and execution markers by default on Darwin; set
-`AIVERSE_REQUIRE_NATIVE_AO=0` only for an explicitly portable-only run on a
+`NEMI_REQUIRE_NATIVE_AO=0` only for an explicitly portable-only run on a
 non-hardware-RT Mac. A portable-only run is not native GPU acceptance.
 
 Run from the feature checkout on the Mac Studio:

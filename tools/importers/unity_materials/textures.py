@@ -1,4 +1,4 @@
-"""Unity TextureImporter settings -> AIVERSE texture plan and per-target packaging rules.
+"""Unity TextureImporter settings -> Nemi texture plan and per-target packaging rules.
 
 The plan honours the importer: colour space (sRGBTexture), normal maps (textureType 1, or
 convertToNormalMap which is reported: heights are not converted), alpha source, max size (default
@@ -6,7 +6,7 @@ and Android / iPhone overrides) and mipmaps. Mobile compression follows the Dron
 (Ext-Client AGENTS.md): an explicit Android/iOS override with an ASTC format wins; otherwise colour
 textures of models / environment and large backgrounds get ASTC 6x6, UI icons and visually
 sensitive masks ASTC 4x4, and numeric/data textures (linear, LUTs, ramps, gradients, font atlases,
-dynamic textures) stay uncompressed. aiversebuild applies the rules (game.json `packaging`).
+dynamic textures) stay uncompressed. nemibuild applies the rules (game.json `packaging`).
 """
 import re
 from pathlib import Path

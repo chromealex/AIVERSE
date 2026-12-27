@@ -5,7 +5,7 @@
 #include "Workspace.h"
 #include "apps/battle/BattleLoad.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 Json simulate(const Json& p) {
@@ -71,4 +71,4 @@ void registerBattleNetOps(Workspace& ws) {
         [](const Json& p) { return simulate(p); }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

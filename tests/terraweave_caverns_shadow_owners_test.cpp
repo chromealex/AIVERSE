@@ -2,8 +2,8 @@
 #include "engine/world/TerraWeaveCavernsBox3DShadow.h"
 #include <stdexcept>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::terraweave::caverns;
+using namespace nemi;
+using namespace nemi::terraweave::caverns;
 
 static void check(bool pass,const char* message) {
     if(!pass)throw std::runtime_error(message);

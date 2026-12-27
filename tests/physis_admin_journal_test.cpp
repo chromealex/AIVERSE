@@ -16,10 +16,10 @@
 #include <unistd.h>
 #endif
 
-using namespace aiverse;
-using namespace aiverse::physis;
-using namespace aiverse::physis::remote;
-using namespace aiverse::physis::remote::admin;
+using namespace nemi;
+using namespace nemi::physis;
+using namespace nemi::physis::remote;
+using namespace nemi::physis::remote::admin;
 namespace {
 int failed=0;
 #define CHECK(x) do{if(!(x)){std::printf("PHYSIS ADMIN FAIL %s:%d %s\n",__FILE__,__LINE__,#x);++failed;}}while(0)
@@ -82,7 +82,7 @@ bool writer(const std::string& user,const Command& cmd){
 std::filesystem::path tempPath() {
     net::Key random=net::randomKey();
     const auto label=net::toHexString(random.data(),8);
-    return std::filesystem::temp_directory_path()/("aiverse-physis26-"+label);
+    return std::filesystem::temp_directory_path()/("nemi-physis26-"+label);
 }
 
 void codecAndCorruption() {

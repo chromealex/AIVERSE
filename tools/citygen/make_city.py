@@ -828,7 +828,7 @@ def main():
     ap.add_argument('--assets', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--seed', type=int, default=7)
-    ap.add_argument('--headless', help='aiverse_headless: lay the city out with the engine planner (preset "city")')
+    ap.add_argument('--headless', help='nemi_headless: lay the city out with the engine planner (preset "city")')
     ap.add_argument('--size', default='96x72', help='map size in cells for the planner, WxH')
     ap.add_argument('--max-building-types', type=int, default=0, help='use at most this many building models (0: all); the HD pack is ~20 MB per model')
     ap.add_argument('--layout', default='grid', choices=['grid', 'organic'], help='organic: grid centre, curved avenues, rings, suburbs')

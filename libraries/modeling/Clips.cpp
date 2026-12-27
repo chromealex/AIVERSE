@@ -1,7 +1,7 @@
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include "engine/render/AnimationGraph.h"
 #include <cmath>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 Json arr(std::initializer_list<float> v) {
     auto a = Json::array();
@@ -180,4 +180,4 @@ Json robotDocument() {
     }
     return doc;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

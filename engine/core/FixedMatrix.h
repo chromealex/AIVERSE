@@ -1,7 +1,7 @@
 #pragma once
 #include "FixedQuaternion.h"
 #include <array>
-namespace aiverse {
+namespace nemi {
 template<size_t N> struct FixedMatrix {
     std::array<Real,N*N> values{};
     Real& at(size_t r,size_t c){return values[r*N+c];}

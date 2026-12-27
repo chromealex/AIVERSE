@@ -3,7 +3,7 @@
 #include "LumaWeaveDdgiSampling.h"
 #include "LumaWeaveDdgiAtlasSampling.h"
 #include "LumaWeaveHybridRadianceQuery.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiSampleUniforms {
  uint32_t dims[4]{},irrTile[4]{},visTile[4]{},identity[4]{};
  float originSpacing[4]{},params[4]{};
@@ -16,7 +16,7 @@ inline std::string ddgiSamplePassSource(bool metal){
   auto p=helper.find("ddgiSample(");
   helper.insert(p+11,"texture2d<float,access::read> irr,texture2d<float,access::read> vis,device const Probe* probes,uint4 it,uint4 vt,");
  }
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 struct Probe {float4 offset;uint4 metadata;};
@@ -39,7 +39,7 @@ layout(std140,binding=16) uniform U {uvec4 dims,irrTile,visTile,identity;vec4 or
 #define LOAD_VIS(p,uv) ddgiAtlasSample(vis,u.visTile,p,uv)
 #define PROBE_OFFSET(p) probes[p].offset.xyz
 #define PROBE_ENABLED(p) (probes[p].metadata.x!=2u)
-)S")+ddgiAtlasSamplingSource(metal)+helper+(metal?AIVERSE_MSL_SOURCE(R"S(
+)S")+ddgiAtlasSamplingSource(metal)+helper+(metal?NEMI_MSL_SOURCE(R"S(
 kernel void ddgiSamplePass(texture2d<float,access::read> irr [[texture(4)]],
  texture2d<float,access::read> vis [[texture(5)]],device const Probe* probes [[buffer(0)]],
  device const Query* queries [[buffer(1)]],device float4* outputIrr [[buffer(2)]],

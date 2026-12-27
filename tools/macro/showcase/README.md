@@ -6,8 +6,8 @@ shows the base mesh. The centre includes showcase-specific procedural detail.
 The right view shows the 256 × 256 material inputs. This is a standalone
 Metal illustration, not a capture of the live museum or a runtime benchmark.
 
-With the x86_64 macOS 15.6 build of aiverse_models, aiverse_macro and
-aiverse_engine, Xcode, Python 3.10+, curl and FFmpeg with VideoToolbox, run
+With the x86_64 macOS 15.6 build of nemi_models, nemi_macro and
+nemi_engine, Xcode, Python 3.10+, curl and FFmpeg with VideoToolbox, run
 
     python3 tools/macro/showcase/capture.py $BUILD_VOLUME/AIVERSE-builds/<worktree>/all-tests --frames 1
 

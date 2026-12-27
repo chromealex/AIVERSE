@@ -6,7 +6,7 @@
 #include "engine/render/Prisma.h"
 #include "engine/render/CameraPng.h"
 #include "MacroRendererTestScene.h"
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
 #include <algorithm>
@@ -22,8 +22,8 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace {
 constexpr int side=96;
 constexpr int tileSide=32;
@@ -208,7 +208,7 @@ void compareTile(const Capture& native,const Capture& local,bool nearView,const 
 
 // Validate the real depth diagnostic before running the production Vulkan
 // oracle. A non-D32 device or lost transfer capability must fail visibly.
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
 void verifyDepthReadback(gfx::Device& dev){
     gfx::TextureDesc td;td.width=11;td.height=7;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
     gfx::PassDesc pass;pass.colorTarget=dev.createTexture(td);
@@ -239,14 +239,14 @@ void verifyDepthReadback(gfx::Device& dev){
 
 } // namespace
 
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     std::puts("CTEST_FULL_OUTPUT");
     require(argc==2,"capture output directory argument");
     // Prevent an inherited global opt-in from changing the reference.
-    require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
-            std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,
+    require(!std::getenv("NEMI_MACRO_LOCAL_TILES")||
+            std::strcmp(std::getenv("NEMI_MACRO_LOCAL_TILES"),"1")!=0,
             "disable global MACRO local tile opt-in for this fixture");
-    #if defined(AIVERSE_MACRO_TEST_VULKAN)
+    #if defined(NEMI_MACRO_TEST_VULKAN)
     std::string error;auto device=gfx::createVulkanDevice({},&error);
     if(!device){std::fprintf(stderr,"[macro-scene] Vulkan unavailable: %s\n",error.c_str());return 77;}
     require(device->info().backend==gfx::Backend::Vulkan,"native Vulkan device");
@@ -259,7 +259,7 @@ int aiverseMain(int argc,char** argv){
     require(dev.supportsCompute()&&dev.supportsRenderTargetPasses()&&
             dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D),
             "native compute, MRT and HDR storage");
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
     verifyDepthReadback(dev);
 #endif
     // Match the real client and Studio host ownership contract. The

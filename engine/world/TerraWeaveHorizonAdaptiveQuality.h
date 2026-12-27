@@ -8,7 +8,7 @@
 #include <optional>
 #include <stdexcept>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct HorizonAdaptiveQualityConfig {
     bool enabled=false; // explicit opt-in; unconfigured worlds never adapt
@@ -126,4 +126,4 @@ advanceHorizonAdaptiveQuality(
     else ++state.upgrades;
     return state.current;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

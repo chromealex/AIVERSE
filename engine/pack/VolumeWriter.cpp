@@ -2,7 +2,7 @@
 #include "VolumeFormat.h"
 #include <cstring>
 
-namespace aiverse::volume {
+namespace nemi::volume {
 pack::PackWriter buildPack(const Field& field) {
     field.validate();
     auto layout=field.layout;
@@ -46,4 +46,4 @@ pack::PackWriter buildPack(const Field& field) {
     }
     return writer;
 }
-} // namespace aiverse::volume
+} // namespace nemi::volume

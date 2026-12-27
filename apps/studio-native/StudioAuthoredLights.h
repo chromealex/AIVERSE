@@ -1,4 +1,4 @@
-// Read-only authoring light projection into AIVERSE's generic Renderer3D LightSystem.
+// Read-only authoring light projection into Nemi's generic Renderer3D LightSystem.
 // The same adapter can be reused by Metal/Vulkan/GLES hosts; no ImGui or genre UI.
 #pragma once
 #include "apps/editor/core/MapDoc.h"
@@ -12,7 +12,7 @@
 #include <cmath>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline float lightScalar(const Json& object, const char* key, float fallback) {
     const Json& field=object[key];
     if (!field.isNumber()) return fallback;
@@ -108,4 +108,4 @@ inline std::vector<render::PointLight> studioAuthoredLights(
     });
     return lights;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

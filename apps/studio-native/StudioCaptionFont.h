@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Small labels share the UI's TrueType rasterizer. A glyph's horizontal runs
 // can be submitted to the native Scene overlay pass, including Scene exports.
 class StudioCaptionFont {

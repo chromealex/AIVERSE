@@ -4,7 +4,7 @@
 // engine's smart targeting. Which caster an ability gets: rules ai.bw.skills, else inferred from its effects.
 #include "BwAIInternal.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 constexpr Real kOne = Real::fromInt(1);
@@ -666,4 +666,4 @@ void BwImpl::skills(Ctx& c) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

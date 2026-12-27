@@ -7,10 +7,10 @@
 #include <bit>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
-namespace lg = aiverse::lib::mechanics;
+namespace lg = nemi::lib::mechanics;
 [[noreturn]] void bad(const std::string& where, const std::string& what) { throw std::runtime_error("progression" + (where.empty() ? "" : "." + where) + ": " + what); }
 
 void keysOnly(const Json& j, const std::string& where, std::initializer_list<const char*> names) {
@@ -275,4 +275,4 @@ void loadProgressionRules(Rules& r, const Json& j0, EffectParser& ep) {
     r.progression = std::move(pr);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

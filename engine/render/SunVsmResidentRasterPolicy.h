@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 // An explicit per-item role, independent of frustum reculling. Ordinary
 // items retain all existing visibility, material and shadow-batch tests.
 // Deliberate per-submission experiment; ordinary coarse routing remains
@@ -103,4 +103,4 @@ struct SunVsmResidentRasterStats {
             originalTriangles:receiverTriangles)[n]+=triangles;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

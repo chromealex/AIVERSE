@@ -9,7 +9,7 @@
 #include <optional>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioLightBakeJob {
 public:
     struct Status { std::string stage; float fraction; };
@@ -45,4 +45,4 @@ private:
     Status progress_{"idle",0};
     std::future<bake::CapturedBakeResult> worker_;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

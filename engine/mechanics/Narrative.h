@@ -7,7 +7,7 @@
 #include <optional>
 #include <string>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct FactChange {int64_t key=0,value=0;bool add=false;};
 struct StoryChoice {int64_t id=0,next=0;std::string textKey;std::vector<systems::Condition> conditions;std::vector<FactChange> changes;};
 struct StoryNode {int64_t id=0;std::string textKey;std::vector<StoryChoice> choices;};

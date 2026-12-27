@@ -35,6 +35,6 @@ Value types that callers use without the renderer: `MeshBuilder.h`, `RenderSetti
 - Modules that start, drop or release state implement `beginScene`, `clearScene`/`discardScene` and `shutdown`. Extend these
   instead of adding assignments to `Renderer3D::beginScene()` or `Renderer3D::shutdown()`.
 - `shutdown` runs after the device is idle; its place in `Renderer3D::shutdown()` is part of the contract.
-- A new `.cpp` goes into both renderer source lists in `CMakeLists.txt` (the runtime and `aiverse_tests`).
+- A new `.cpp` goes into both renderer source lists in `CMakeLists.txt` (the runtime and `nemi_tests`).
 - A refactoring must keep Metal frames byte-identical: `tests/render/renderer3d_split_parity.sh BASE BUILD_DIR`.
 - Whole scenes, any desktop OS: `tools/renderbench/renderer_parity.py` captures the museum scene, its variants and five demos from two builds and compares them.

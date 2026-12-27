@@ -5,14 +5,14 @@ mandatory reading before working in this area). Newest entries are at the end.
 
 ## PHYSIS — genre-independent environmental ECS (2026-11-18)
 
-- **Canonical source:** `engine/physis/{Physis,PhysisClimate,PhysisEnvironment,PhysisDisasters,PhysisWind,PhysisGravity,PhysisStorm,PhysisForces,PhysisPresentation,PhysisIntegration}.h`. Native games include these headers and install PHYSIS into generic `aiverse::Simulation` through `physis::install`; do **not** reimplement weather/hazards in FPS, RTS, RPG, any genre, or in renderer-specific code.
+- **Canonical source:** `engine/physis/{Physis,PhysisClimate,PhysisEnvironment,PhysisDisasters,PhysisWind,PhysisGravity,PhysisStorm,PhysisForces,PhysisPresentation,PhysisIntegration}.h`. Native games include these headers and install PHYSIS into generic `nemi::Simulation` through `physis::install`; do **not** reimplement weather/hazards in FPS, RTS, RPG, any genre, or in renderer-specific code.
 - **Mandatory independence:** PHYSIS must have no dependency on any game-genre module or a render backend; use `World` ECS components/resources and `Fixed` arithmetic, fixed committed ticks, deterministic seeds and COW/rollback.
 - **Presentation:** consuming Terra, Water, Foliage, VFX, Physics, Audio, editor and native gameplay may query read-only `EnvironmentalResponse` / `PresentationCell`; PHYSIS must work headless. Do not store visual handles in authoritative ECS.
 - **System ordering:** one of `advance`, `advanceClimate`, `advanceEnvironment` or `advanceEnvironmentWithDisasters` per authoritative tick; do not advance all of them. `physis::install` registers a single system. Preserve world persistence schemas when changing components.
 - **Docs/hand-off on EVERY stage:** `docs/agent-handoffs/physis-{core,climate,environment,disasters,integration}-2026-11-18.md` and `engine/physis/AGENTS.md`. Every follow-on implementation stage must commit code, then a separate handoff with exact branch/SHA, public API, changed files, actual test results, limits and specific next action.
-- **Tests:** baseline CTests `physis_core`, `physis_climate`, `physis_environment`, `physis_disasters`, `physis_integration`, plus `physis_wind`, `physis_gravity`, `physis_storm`, `physis_forces`, `physis_presentation`, and opt-in `physis_box3d` (`AIVERSE_ENABLE_PHYSICS=ON`); run `./run-tests.sh --filter '^physis_'` as required by the unified test-runner policy above. These targets have been written and registered but **NOT RUN** in the connector-only development session; do not claim validation or merge before tests and review.
+- **Tests:** baseline CTests `physis_core`, `physis_climate`, `physis_environment`, `physis_disasters`, `physis_integration`, plus `physis_wind`, `physis_gravity`, `physis_storm`, `physis_forces`, `physis_presentation`, and opt-in `physis_box3d` (`NEMI_ENABLE_PHYSICS=ON`); run `./run-tests.sh --filter '^physis_'` as required by the unified test-runner policy above. These targets have been written and registered but **NOT RUN** in the connector-only development session; do not claim validation or merge before tests and review.
 - **Nature presentation host (2026-11-21):** `engine/world/PhysisNature{Presentation,Cues,FxHost,AudioHost,Grass}.h` drive TerraWeave grass burn/wind, SpectraFX fire/smoke/light and audio from read-only PHYSIS; editor «Живая природа» (`apps/editor/PhysisNaturePreview.h`, MCP `physis_nature_preview`) shows it without a play-test. Reuse these; do not write a second fire/grass/VFX bridge. Game client hookup and macOS visual QA pending: `docs/agent-handoffs/physis-nature-host-2026-11-21.md`.
-- **Automatic + parallel + streaming (2026-11-22):** a map `"physis"` block installs PHYSIS in `Simulation::setup` for every module (`engine/physis/PhysisAutoInstall.cpp`, CMake `AIVERSE_SIM_PHYSIS`); `engine/world/PhysisNatureRuntime.h` drives SpectraFX/audio/TerraWeave wind/NEREID wind/PRISMA sky from it in the game client — reuse it in other hosts, do not wire hosts by hand. Grid passes take `workerThreads` lanes (`PhysisParallel.h`, bit-identical; per-cell writes only, providers read-only) and `streaming.chunkCells` + `ActivityAnchor` (`PhysisStreaming.h`). CI builds the aggregate target `aiverse_physis_tests`; never hand-list PHYSIS test targets. Handoff `docs/agent-handoffs/physis-next-2026-11-22.md`.
+- **Automatic + parallel + streaming (2026-11-22):** a map `"physis"` block installs PHYSIS in `Simulation::setup` for every module (`engine/physis/PhysisAutoInstall.cpp`, CMake `NEMI_SIM_PHYSIS`); `engine/world/PhysisNatureRuntime.h` drives SpectraFX/audio/TerraWeave wind/NEREID wind/PRISMA sky from it in the game client — reuse it in other hosts, do not wire hosts by hand. Grid passes take `workerThreads` lanes (`PhysisParallel.h`, bit-identical; per-cell writes only, providers read-only) and `streaming.chunkCells` + `ActivityAnchor` (`PhysisStreaming.h`). CI builds the aggregate target `nemi_physis_tests`; never hand-list PHYSIS test targets. Handoff `docs/agent-handoffs/physis-next-2026-11-22.md`.
 - **Tornadoes (2026-11-22):** map `"physis.tornadoes"` → `engine/physis/PhysisTornado.h` (`TornadoTrack` on a Tornado `StormEvent`: wander/waypoint paths, life ramp, fire blown out/fanned, debris resource, `NatureCarriable` props) + system `physis.tornadoes`; unit/building damage only through the generic `GameModule::environmentDamage` (RTS override in `RtsCombat.cpp`). Presentation (funnel/debris FX, roar, vegetation/water wind) in `PhysisNatureRuntime` via `PhysisTornadoCues.h`. Tests `physis_tornado`, `physis_tornado_cues`; docs/physis.md "Tornadoes"; handoff `docs/agent-handoffs/physis-tornado-2026-11-22.md`.
 - **Fire whirls, water, ground scour (2026-11-22):** `engine/physis/PhysisTornadoNature.h` (`TornadoNature` on every map tornado: drawn fire -> fireness, ignition/embers/heat damage; land tornado weakens over water, waterspouts; `GroundScourField`). Water under a vortex only via `GameModule::environmentWaterDepth` (or PHYSIS local flood). Map keys: tornado `fire`/`surface`/`erosion`, `physis.ignitions`/`disasterConfig`/`noFuelOnWater`/`scourCellMeters`. Tests `physis_firestorm`; handoff `docs/agent-handoffs/physis-firestorm-2026-11-22.md`.
 - **Remaining work:** PHYSIS-owned climate/wind/gravity/storm/force fields and host-facing presentation APIs and host-owned opt-in Terra/NEREID/VFX/Foliage/Physics/editor adapters (other agents own canonical water and terrain), spatial indexing, sparse hazards, streaming/LOD, deterministic partitions, network deltas, platform validation and physical-unit calibration. Follow the cross-agent ownership matrix below and `docs/physis-nereid-terraweave-integration.md`; do not duplicate Water or Terra systems.
@@ -32,10 +32,10 @@ mandatory reading before working in this area). Newest entries are at the end.
 
 ## PHYSIS Stage 17 — editor diagnostics and separate preview World (2026-11-18)
 
-- The PHYSIS agent owns `engine/physis/PhysisDebugPalette.h` (CPU-only colour conversion, not authoritative) and `apps/editor/windows/PhysisWindow.cpp` (new optional docked GUI, auto-registered by `AIVERSE_EDITOR_WINDOW`). This **does not** replace or refactor shared Inspector/Scene/Hierarchy from editor-unification PR #7. The window opens from the World menu and is hidden by default.
+- The PHYSIS agent owns `engine/physis/PhysisDebugPalette.h` (CPU-only colour conversion, not authoritative) and `apps/editor/windows/PhysisWindow.cpp` (new optional docked GUI, auto-registered by `NEMI_EDITOR_WINDOW`). This **does not** replace or refactor shared Inspector/Scene/Hierarchy from editor-unification PR #7. The window opens from the World menu and is hidden by default.
 - The PHYSIS window may **read** the current `Editor::sim()->world()` if its `physis::State` exists, but must never step or modify that World or Box3D. When there is no PHYSIS live simulator, an explicit action creates an **isolated demo World** and any step buttons apply only to it.
 - 2D heatmaps use `DiagnosticRaster`, `FieldSpatialIndex`, and `DebugPalette`. Wind/Storm/Gravity circles are visualization only, not colliders or physical objects. Do not duplicate NEREID water or Terra terrain. Avoid introducing FPS/RTS-specific debug paths.
-- Tests `physis_editor_view` plus prior PHYSIS regression targets are registered with unified CTest and focused CI, but **NOT RUN**. Also build `aiverse_editor` and manually inspect Russian labels, cell picking, project/source switching and UI layout before claiming editor usability. Stage handoff: `docs/agent-handoffs/physis-editor-debug-view-2026-11-18.md`.
+- Tests `physis_editor_view` plus prior PHYSIS regression targets are registered with unified CTest and focused CI, but **NOT RUN**. Also build `nemi_editor` and manually inspect Russian labels, cell picking, project/source switching and UI layout before claiming editor usability. Stage handoff: `docs/agent-handoffs/physis-editor-debug-view-2026-11-18.md`.
 
 ## PHYSIS Stage 18 / current main merge — 2026-11-18
 
@@ -43,7 +43,7 @@ mandatory reading before working in this area). Newest entries are at the end.
 - **Scene debug overlay:** `apps/editor/PhysisSceneOverlay.h` draws opt-in transparent PHYSIS field tiles and Wind/Storm/Gravity rings in the *real* Scene viewport; `engine/physis/PhysisSceneGeometry.h` is pure Fixed-point CPU geometry, independent of editor/Box3D/genres. The Scene projection is presentation-only and never edits authoritative World.
 - **Inspector authoring:** `apps/editor/PhysisAuthoring.h` validates map-level `"physis"` JSON and uses one `MapDoc::beginEdit()` per Apply for Undo/Redo. `apps/editor/windows/InspectorWindow.cpp` shows PHYSIS parameters under `Selection::MapProps` plus extended JSON; supports both generic map and FPS document layouts. Invalid edits must have no side effects.
 - **Runtime opt-in:** `engine/physis/PhysisProjectConfig.h` parses map config into `InstallOptions`; any generic native `GameModule::setup` may call `physis::installFromMap(sim,map)`. Do not auto-attach to RTS/FPS genre modules or mutate live ECS when authoring. Authored per-volume arrays are stored but not auto-spawned until a separate stable-ID adapter exists.
-- **Verification gates:** `physis_scene_geometry` and `physis_project_config` build under base tests, `physis_authoring` builds when `aiverse_editor_core` is enabled, Studio workflow compiles/executes the editor integration tests. Actual CMake/CTest, editor screenshots and live UI tests: **NOT RUN**. Handoff: `docs/agent-handoffs/physis-editor-scene-inspector-2026-11-18.md`. Preserve PHYSIS/NEREID/TerraWeave ownership, main branch input changes, and editor-unification PR #7 work.
+- **Verification gates:** `physis_scene_geometry` and `physis_project_config` build under base tests, `physis_authoring` builds when `nemi_editor_core` is enabled, Studio workflow compiles/executes the editor integration tests. Actual CMake/CTest, editor screenshots and live UI tests: **NOT RUN**. Handoff: `docs/agent-handoffs/physis-editor-scene-inspector-2026-11-18.md`. Preserve PHYSIS/NEREID/TerraWeave ownership, main branch input changes, and editor-unification PR #7 work.
 
 ## PHYSIS Stage 19 — authored nature fields, universal ECS spawn and editor gizmos (2026-11-18)
 
@@ -274,7 +274,7 @@ passed; the measured sample had 523 physics bodies, 16 clients/4g
 and a late joiner.
 
 Source commit `a61923df653994a9a94c1916f4077db7fb7e9848`:
-- In `skills/world/aiverse-physis/SKILL.md` separate the valid
+- In `skills/world/nemi-physis/SKILL.md` separate the valid
   file path from the function name so `tools/skills/audit.py`
   no longer treats the combined `file.cpp::function` as a path.
 - In `CMakeLists.txt`, make `place` CTest `RUN_SERIAL TRUE`.
@@ -316,7 +316,7 @@ NEREID bodies. Host must register both samplers; choose
 `a286022cb733c524f30b795501c957ee1ae3f9ec`.
 **Verification:** source and test registered in CMake; combined native
 `physis_nereid_contacts` test is WRITTEN, **NOT RUN** on macOS
-or other full AIVERSE checkout. The earlier 40/40 focused
+or other full Nemi checkout. The earlier 40/40 focused
 PHYSIS/NEREID/SpectraFX PASS predates these commits and must NOT
 be cited as testing Nature Contacts. Review possible compile or
 runtime errors in the new test rather than claiming readiness.
@@ -353,13 +353,13 @@ See `docs/agent-handoffs/physis-stage79-nature-stress-2026-11-19.md`.
 
 - Initial user-native AppleClang compile FAILED in `tests/physis_nereid_nature_contacts_test.cpp:103–104` with two `no matching member function for call to 'get'` errors. Test bound `const auto& world=sim->world()`, while `World::get<T>(Entity)` in `engine/core/ECS.h` is non-const.
 - Implementation commit `4d9c1adb94f88c7aefef58e3320afda9297e0b48`: replace two reads with `world.tryGetConst<T>(entity)`, check both pointers, copy their component values. Existing mutable test setup continues using `get<T>`. No runtime ECS, PHYSIS, NEREID, Box3D, save schema or renderer changes.
-- **Post-fix user-reported macOS native monitor: `AIVERSE: PASS`, 00:00:20, 0 warnings, 0 errors**. Report: `build/physis-nereid-validation/aiverse-reports/20261119-181448-67558`. The pasted output contains no CTest per-test lines: exact number of tests completed must be retrieved from this report's `ctest.log`/`summary.json`.
+- **Post-fix user-reported macOS native monitor: `Nemi: PASS`, 00:00:20, 0 warnings, 0 errors**. Report: `build/physis-nereid-validation/nemi-reports/20261119-181448-67558`. The pasted output contains no CTest per-test lines: exact number of tests completed must be retrieved from this report's `ctest.log`/`summary.json`.
 - Prior combined PHYSIS/NEREID/SpectraFX 40/40 was on older source. Full current-branch repository-wide tests, interactive editor, Box3D/TerraWeave fracture handoff and CI are not verified. PR #25 stays Draft.
 - Standalone handoff: `docs/agent-handoffs/physis-stage80-const-world-native-2026-11-19.md`.
 
 ### Stage 81 — Stage78/79 confirmed native macOS CTest 2/2 PASS (2026-11-19)
 
-The user supplied the complete AIVERSE Build Monitor JSON and native
+The user supplied the complete Nemi Build Monitor JSON and native
 `ctest.log` from `build/physis-nereid-validation`,
 report `20261119-181448-67558`, on source commit
 `4d9c1adb94f88c7aefef58e3320afda9297e0b48`:
@@ -371,7 +371,7 @@ Native CTest:
 - `physis_nature_stress` (#124) PASS 1.01s.
 - 100% PASS 2/2, 0 failed; CTest wall time 1.02s.
 This supersedes Stage80's note that the named test results were
-not yet available. **It does not establish full AIVERSE suite or
+not yet available. **It does not establish full Nemi suite or
 TerraWeave/Box3D physical falling integration.**
 No code change; documentation checkpoint only.
 Handoff: `docs/agent-handoffs/physis-stage81-nature-tests-green-2026-11-19.md`.
@@ -416,11 +416,11 @@ Draft. Handoff:
 
 ## PHYSIS agent map authoring
 
-Use `skills/world/aiverse-physis-authoring/SKILL.md` for `physis_get`,
+Use `skills/world/nemi-physis-authoring/SKILL.md` for `physis_get`,
 `physis_validate`, `physis_set` in the shared editor/MCP Workspace. These
 are revision-checked document edits with Undo/Redo, never live ECS writes.
 For physical sky and local fog/reveal use the atmosphere reference linked
-from `skills/visuals/aiverse-prisma/SKILL.md`; rendering remains PRISMA-owned.
+from `skills/visuals/nemi-prisma/SKILL.md`; rendering remains PRISMA-owned.
 
 ## Hierarchical wind masks (2026-11-21)
 
@@ -429,5 +429,5 @@ hierarchy: `engine/render/WindRig{,Shader,Model}.h`, Arbor glue
 `engine/render/TerraWeaveArborWind.h`, `<model>.wind.json` sidecars applied by
 `render::loadModel`. Reuse `windRigGraph()`; do not add per-object wind
 shaders or new sway-weight vertex conventions. Skill
-`skills/visuals/aiverse-wind-masks/SKILL.md`; handoff
+`skills/visuals/nemi-wind-masks/SKILL.md`; handoff
 `docs/agent-handoffs/wind-masks-2026-11-21.md` (Metal NOT verified).

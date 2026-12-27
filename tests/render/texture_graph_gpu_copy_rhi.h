@@ -8,7 +8,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace aiverse::tests {
+namespace nemi::tests {
 inline int textureGraphGpuCopyAcceptance(gfx::Device& dev,gfx::Backend backend){
     namespace gpu=render::texture_graph::gpu;
     auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
@@ -122,4 +122,4 @@ inline int textureGraphGpuCopyAcceptance(gfx::Device& dev,gfx::Backend backend){
     if(run(128,true,gfx::PixelFormat::RGBA8_sRGB))return 1;
     return run(64,false,gfx::PixelFormat::RGBA8,true);
 }
-} // namespace aiverse::tests
+} // namespace nemi::tests

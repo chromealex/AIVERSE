@@ -7,13 +7,13 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-namespace aiverse::render {
+namespace nemi::render {
 // Model-space bounds are tested in world coordinates; this is never a hit result.
 inline bool rayModelBounds(float3 origin,float3 direction,float3 lo,float3 hi,const mat4& transform,float limit=std::numeric_limits<float>::infinity()) {
     float3 low{INFINITY,INFINITY,INFINITY},high{-INFINITY,-INFINITY,-INFINITY};
     for(int i=0;i<8;++i){const auto p=transform.transformPoint({(i&1)?hi.x:lo.x,(i&2)?hi.y:lo.y,(i&4)?hi.z:lo.z});
         low={std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z)};high={std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z)};}
-    return aiverse::spatial::rayAabbDirect(
+    return nemi::spatial::rayAabbDirect(
         std::array<float,3>{low.x,low.y,low.z},std::array<float,3>{high.x,high.y,high.z},
         std::array<float,3>{origin.x,origin.y,origin.z},std::array<float,3>{direction.x,direction.y,direction.z},
         limit,1e-8f);

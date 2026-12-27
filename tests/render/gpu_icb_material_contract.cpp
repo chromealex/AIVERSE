@@ -7,7 +7,7 @@
 #include <memory>
 #include <limits>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 int failures=0;
 void check(bool ok,const char* what) {
@@ -170,7 +170,7 @@ int main() {
           "source tex16 must use constexpr sampler, not sampler slot16");
     for (int n=0;n<=4;++n) {
         const std::string branch=(n==0 ? "#if " : "#elif ") +
-            std::string("AIVERSE_SG_TEXTURE_COUNT == ") + std::to_string(n);
+            std::string("NEMI_SG_TEXTURE_COUNT == ") + std::to_string(n);
         const auto at=shader.find(branch);
         check(at!=std::string::npos,"all graph source count variants exist");
         if (at==std::string::npos) continue;

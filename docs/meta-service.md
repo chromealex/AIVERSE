@@ -1,6 +1,6 @@
 # Complete meta service (C++20)
 
-The reusable `aiverse::meta::Service` adds friends/clans, instance items, entitlements and
+The reusable `nemi::meta::Service` adds friends/clans, instance items, entitlements and
 ranked tournament groups to the existing economy, leaderboard and chat policies.
 `engine/meta/Service.h` is public to both engine and external native C++ hosts.
 No Lua, GPU, network library or running RTS match is required.
@@ -13,11 +13,11 @@ cmake --build build/.temp/meta -j 4
 ctest --test-dir build/.temp/meta --output-on-failure
 
 python3 tools/meta/scaffold.py --preset full --with-ui --out /path/to/game
-python3 tools/meta/compose.py --project /path/to/game --validator build/.temp/meta/aiverse_meta_validate
+python3 tools/meta/compose.py --project /path/to/game --validator build/.temp/meta/nemi_meta_validate
 python3 tools/meta/server.py --db /path/to/game/meta.sqlite user player1
 # Copy the printed player token into the browser sign-in form.
 python3 tools/meta/server.py --db /path/to/game/meta.sqlite serve \
-  --binary build/.temp/meta/aiverse_meta_service \
+  --binary build/.temp/meta/nemi_meta_service \
   --config /path/to/game/meta/service.generated.json --ui /path/to/game/ui/meta
 # Open http://127.0.0.1:8765
 ```
@@ -41,7 +41,7 @@ the reference browser does not initiate native platform payments.
 
 ```cpp
 #include "engine/meta/Service.h"
-using namespace aiverse::meta;
+using namespace nemi::meta;
 auto definitions = ServiceConfig::parse(json);
 Service service(definitions, savedSnapshot, atomicCompareAndSwap);
 ServiceRequest request{"friends", "request", "stable-request-id", args};
@@ -49,7 +49,7 @@ auto reply = service.execute(authenticatedPrincipal, request, trustedUtcSeconds)
 auto presentation = service.view(authenticatedPrincipal.player, trustedUtcSeconds);
 ```
 
-Link `aiverse::meta`; registered game modules use `aiverse_native_use_meta(aiverse_native_ID)`.
+Link `nemi::meta`; registered game modules use `nemi_native_use_meta(nemi_native_ID)`.
 Keep the service in the native UI/service host, never in simulation `tick` callbacks.
 Use engine commands for any validated meta snapshot that affects the match.
 `RemoteBackend` accepts a host transport function and delivers callbacks during `pump`.
@@ -202,7 +202,7 @@ remain independently buildable through `examples/meta`.
 
 - macOS / AppleClang 17: nine standalone CTest checks passed under ASan + UBSan.
 - External native consumer and actual native module link test passed; root CMake
-  targets aiverse_meta_service/aiverse_meta_service_tests/aiverse_meta_validate built.
+  targets nemi_meta_service/nemi_meta_service_tests/nemi_meta_validate built.
 - Foundation/gameplay/application library checks and relocated native consumer passed.
 - HTTP authentication, origin checks, SQLite restart durability and native dispatch
   tested through memory sockets. Listening sockets were denied by the environment.

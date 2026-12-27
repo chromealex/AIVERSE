@@ -12,8 +12,8 @@
 #include <map>
 #include <memory>
 #include <string>
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 
 struct MechanicData {
     lg::MotionState motion;
@@ -43,17 +43,17 @@ public:
                 input.grounded=true;
                 const auto result=lg::stepMotion(config,c.gameplay.motion,
                                                   input,s.tick(),s.dt());
-                AIVERSE_TEST_CHECK(result.has_value());
+                NEMI_TEST_CHECK(result.has_value());
                 const bool accepted=lg::stepRecoil(
                     lg::RecoilConfig{},c.gameplay.recoil,s.tick()%3==0);
-                AIVERSE_TEST_CHECK(accepted);
+                NEMI_TEST_CHECK(accepted);
             });
         sim.addSystem("shared-capture-objective",[](Simulation& s) {
             auto* capture=s.world().resource<lg::CaptureState>();
-            AIVERSE_TEST_CHECK(capture);
+            NEMI_TEST_CHECK(capture);
             std::map<int64_t,uint32_t> occupants{{1,32}};
             const auto result=lg::stepCapture(*capture,occupants,4,s.tick());
-            AIVERSE_TEST_CHECK(result.has_value());
+            NEMI_TEST_CHECK(result.has_value());
         });
     }
     void applyCommand(Simulation&,const Command&) {}
@@ -68,7 +68,7 @@ public:
             hash.i64(q16(m.recoil.pitch));
         });
         const auto* objective=world.resourceConst<lg::CaptureState>();
-        AIVERSE_TEST_CHECK(objective);
+        NEMI_TEST_CHECK(objective);
         hash.i64(objective->owner);
         hash.i64(objective->candidate);
         hash.u32(objective->progress);
@@ -81,7 +81,7 @@ uint64_t runGenre(bool cow) {
     Simulation sim(SimConfig{73,20,0,true},
                    std::make_unique<GenreHost<T>>());
     sim.setup(Json::object(),Json::object());
-    aiverse::runtime_test::traceAccess(sim);
+    nemi::runtime_test::traceAccess(sim);
     if(cow)sim.world().enableCowSnapshots(true);
     for(int i=0;i<10;++i)sim.step();
     SimSnapshot snapshot;
@@ -90,14 +90,14 @@ uint64_t runGenre(bool cow) {
     const auto expected=sim.checksum();
     sim.loadState(snapshot);
     for(int i=0;i<10;++i)sim.step();
-    AIVERSE_TEST_CHECK(sim.checksum()==expected);
-    aiverse::runtime_test::checkAccess(sim, {"shared-locomotion-and-recoil"});
+    NEMI_TEST_CHECK(sim.checksum()==expected);
+    nemi::runtime_test::checkAccess(sim, {"shared-locomotion-and-recoil"});
     return expected;
 }
 int main(){
     const auto baseline=runGenre<ShooterCharacter>(false);
-    AIVERSE_TEST_CHECK(runGenre<StrategySoldier>(false)==baseline);
-    AIVERSE_TEST_CHECK(runGenre<ShooterCharacter>(true)==baseline);
-    AIVERSE_TEST_CHECK(runGenre<StrategySoldier>(true)==baseline);
+    NEMI_TEST_CHECK(runGenre<StrategySoldier>(false)==baseline);
+    NEMI_TEST_CHECK(runGenre<ShooterCharacter>(true)==baseline);
+    NEMI_TEST_CHECK(runGenre<StrategySoldier>(true)==baseline);
     std::cout<<"PASS cross-genre ECS locomotion/recoil/capture policies, COW rollback and checksum parity\n";
 }

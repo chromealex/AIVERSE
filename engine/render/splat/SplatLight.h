@@ -19,7 +19,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 inline constexpr uint32_t kSplatLightLanes = 4096;
 inline constexpr float kSplatLightPi = 3.14159265358979f;
@@ -101,4 +101,4 @@ inline std::array<float, 3> splatLightIrradiance(const std::array<float, 12>& c,
     return e;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

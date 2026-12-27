@@ -15,7 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace tread_detail {
 inline constexpr float kUvGrid = 8192.f, kUvLevels = 256.f, kUvMost = 4.f;   // 13 + 8 bits fit a float below 4
@@ -175,4 +175,4 @@ inline TreadModel bindTread(Model& m, gfx::TextureHandle map) {
     return out;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

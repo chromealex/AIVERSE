@@ -21,7 +21,7 @@
     "docs/evidence/systems-520-studio-include.log.txt",
     "docs/features/msvc-ninja-ccache.json",
     "docs/features/spatial-sound-propagation.json",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tools/ecs/check_ecs.py",
     "tools/studio/test_preview_workflow.py"
   ],
@@ -34,10 +34,10 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Windows CI on Ninja and ccache, opt-in Ninja in aiversebuild.",
+      "note": "Windows CI on Ninja and ccache, opt-in Ninja in nemibuild.",
       "evidence": [
         ".github/workflows/ci.yml",
-        "tools/aiversebuild/main.cpp",
+        "tools/nemibuild/main.cpp",
         "CMakePresets.json"
       ]
     },

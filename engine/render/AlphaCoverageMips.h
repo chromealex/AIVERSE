@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct AlphaCoverageMip {
     int width=0,height=0;
     std::vector<uint8_t> rgba;
@@ -113,4 +113,4 @@ inline bool buildAlphaCoverageMips(int width,int height,std::span<const uint8_t>
     }
     return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

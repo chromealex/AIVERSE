@@ -1,4 +1,4 @@
-// AIVERSE — concrete SceneLoadCoordinator / Simulation native MotionWeave
+// Nemi — concrete SceneLoadCoordinator / Simulation native MotionWeave
 // owner. No game modules and no cosmetic animation in authoritative ECS.
 // This is the final presentation-side adapter to the canonical scene
 // headers synchronized from main, not a duplicate scene implementation.
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 class MotionWeaveSceneGameHost final {
 public:
@@ -196,4 +196,4 @@ private:
     MotionWeaveSceneCoordinatorAdapter adapter_;
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

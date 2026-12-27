@@ -25,7 +25,7 @@ def y_up_mm(p):
 
 def motion_layout(doc, doors, cabin, shaft, kernel):
     """Return reference meshes and a synthetic read-only pose binding layout."""
-    if doc.get('format')!='aiverse-lift-doors-fixture' or doc.get('schema')!=1 or doc.get('synthetic') is not True:
+    if doc.get('format')!='nemi-lift-doors-fixture' or doc.get('schema')!=1 or doc.get('synthetic') is not True:
         raise ValueError('expected explicitly synthetic door fixture')
     source=doc['lift']['shaft']
     if not isinstance(source['stops'],list) or not 2<=len(source['stops'])<=8:

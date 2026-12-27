@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfDirty.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class SdfGeometryChangeKind:uint8_t {Spawn,Despawn,Transform,Mesh,Deformation,Residency};
 struct SdfGeometryChange {
  uint64_t entity{},generation{};

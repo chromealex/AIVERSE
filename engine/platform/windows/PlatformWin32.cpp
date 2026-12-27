@@ -5,7 +5,7 @@
 #include "../GraphicsSettings.h"
 #include "../WindowPresence.h"
 #include "../../gfx/Gfx.h"
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
 #include "../../gfx/vulkan/Vulkan.h"
 #endif
 #include "../../gfx/gl/WglWindow.h"
@@ -26,7 +26,7 @@
 #pragma comment(lib, "shell32.lib")
 #endif
 
-namespace aiverse::platform {
+namespace nemi::platform {
 using detail::state;
 
 namespace {
@@ -255,7 +255,7 @@ void setClipboardText(const std::string& s) {
     CloseClipboard();
 }
 
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 bool setClipboardPng(const std::vector<uint8_t>& png) {
     if (png.empty() || png.size()>32u*1024u*1024u) return false;
     const UINT format=RegisterClipboardFormatW(L"PNG");
@@ -284,7 +284,7 @@ void resolveContentRoot() {
     wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
     std::string exeDir = narrow(exe);
     exeDir = exeDir.substr(0, exeDir.find_last_of("\\/"));
-    if (std::string env = getenvW(L"AIVERSE_CONTENT"); !env.empty()) S.contentRoot = env;
+    if (std::string env = getenvW(L"NEMI_CONTENT"); !env.empty()) S.contentRoot = env;
     else if (GetFileAttributesW(widen(exeDir + "\\content").c_str()) != INVALID_FILE_ATTRIBUTES) S.contentRoot = exeDir + "\\content";
     else S.contentRoot = "content";
 }
@@ -303,7 +303,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     HINSTANCE inst = GetModuleHandleW(nullptr);
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof wc; wc.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW; wc.lpfnWndProc = wndProc;
-    wc.hInstance = inst; wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512) /* IDC_ARROW */); wc.lpszClassName = L"AIVERSEWindow";
+    wc.hInstance = inst; wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512) /* IDC_ARROW */); wc.lpszClassName = L"NEMIWindow";
     wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
     // painted until the first frame is presented (games: the splash background, see AppConfig::clearColor)
     wc.hbrBackground = CreateSolidBrush(RGB(int(cfg.clearColor[0] * 255), int(cfg.clearColor[1] * 255), int(cfg.clearColor[2] * 255)));
@@ -311,7 +311,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     RECT r{0, 0, cfg.width, cfg.height};
     const DWORD style = windowStyle();
     AdjustWindowRect(&r, style, FALSE);
-    // AIVERSE_NO_FOCUS / AIVERSE_BACKGROUND (WindowPresence.h): agent and test runs show the window without taking
+    // NEMI_NO_FOCUS / NEMI_BACKGROUND (WindowPresence.h): agent and test runs show the window without taking
     // the foreground from the person at this computer; background windows never activate, not even on a click.
     const WindowPresence presence = windowPresenceFromEnv();
     const bool takesFocus = windowTakesFocus(presence);
@@ -321,7 +321,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     g_hdc = GetDC(g_hwnd);
     resolveGpuPreference(cfg);
     std::unique_ptr<gfx::Device> device;
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
     if (wantVulkan(cfg)) {   // GraphicsSettings.h; GL when the machine has no Vulkan
         gfx::VulkanWindow vw;
         vw.kind = gfx::VulkanWindow::Kind::Win32;
@@ -333,7 +333,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     }
 #endif
     const bool vulkan = device != nullptr;
-    if (!vulkan && !createGLContext()) { MessageBoxW(nullptr, L"OpenGL 3.3 is required", L"AIVERSE", MB_ICONERROR); return 1; }
+    if (!vulkan && !createGLContext()) { MessageBoxW(nullptr, L"OpenGL 3.3 is required", L"Nemi", MB_ICONERROR); return 1; }
     if (!takesFocus) {
         // the asked windowed size, shown without activation (maximized / fullscreen would activate and cover the screen)
         ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
@@ -345,7 +345,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
 
     if (!vulkan) device = gfx::createGLDevice(gfx::Backend::GL33);
     if (S.cb.init) S.cb.init(*device);
-    // CI hooks (same as Linux): AIVERSE_SCREENSHOT=out.ppm AIVERSE_EXIT_AFTER_FRAMES=N
+    // CI hooks (same as Linux): NEMI_SCREENSHOT=out.ppm NEMI_EXIT_AFTER_FRAMES=N
     const detail::CaptureRequest capture = detail::captureRequestFromEnv();
     detail::FrameClock clock(capture.active());
     long frameNo = 0;
@@ -367,9 +367,9 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
                 detail::writePPM(path, w, h, up.data());
             });
         }
-        aiverse::pulse::timed(aiverse::pulse::Phase::Begin, [&] { device->beginFrame(S.fbW, S.fbH); });
+        nemi::pulse::timed(nemi::pulse::Phase::Begin, [&] { device->beginFrame(S.fbW, S.fbH); });
         if (S.cb.frame) S.cb.frame(*device, dt);
-        aiverse::pulse::timed(aiverse::pulse::Phase::End, [&] { device->endFrame(); });
+        nemi::pulse::timed(nemi::pulse::Phase::End, [&] { device->endFrame(); });
         if (S.cb.afterFrame) S.cb.afterFrame(*device);
         if (capture.active() && ++frameNo >= capture.frames) {
             if (!capture.path.empty() && !vulkan) {
@@ -379,7 +379,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
             }
             S.quit = true;
         }
-        if (!vulkan) aiverse::pulse::timed(aiverse::pulse::Phase::Present, [&] { SwapBuffers(g_hdc); });
+        if (!vulkan) nemi::pulse::timed(nemi::pulse::Phase::Present, [&] { SwapBuffers(g_hdc); });
     }
     if (S.cb.shutdown) S.cb.shutdown();
     device.reset();
@@ -434,18 +434,18 @@ bool setPointerLock(bool enabled) {
     } else { ClipCursor(nullptr); ShowCursor(TRUE); }
     g_pointerLocked=enabled; return true;
 }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 
 // Laptops with two GPUs: the NVIDIA and AMD drivers look for these exports of the .exe and then run it on the
 // discrete GPU. OpenGL has no other way to ask. The user's own choice for the game in the driver panel or in
 // Windows settings still wins. A build made for another preference has no exports at all: some NVIDIA drivers
 // only check that the symbol exists.
-#if !defined(AIVERSE_GPU_LOW_POWER) && !defined(AIVERSE_GPU_SYSTEM)
+#if !defined(NEMI_GPU_LOW_POWER) && !defined(NEMI_GPU_SYSTEM)
 extern "C" {
 __declspec(dllexport) DWORD NvOptimusEnablement = 1;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
 #endif
 
-int main(int argc, char** argv) { return aiverseMain(argc, argv); }
-int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return aiverseMain(__argc, __argv); }
+int main(int argc, char** argv) { return nemiMain(argc, argv); }
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return nemiMain(__argc, __argv); }

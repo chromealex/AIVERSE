@@ -3,7 +3,7 @@
 #include <optional>
 #include <string>
 #include <vector>
-namespace aiverse::lib::runtime {
+namespace nemi::lib::runtime {
 // NativeState-compatible arrays for an existing versioned binary codec.
 template<class NativeState>
 bool storeBytes(NativeState& state,const std::string& key,const std::string& bytes){

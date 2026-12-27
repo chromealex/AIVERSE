@@ -1,5 +1,5 @@
 #!/bin/bash
-# AIVERSE museum: build renderbench (+ walking) and the TerraWeave exporter on the build volume, export the
+# Nemi museum: build renderbench (+ walking) and the TerraWeave exporter on the build volume, export the
 # atrium tree and grass, render every camera with Metal, then open the museum to walk around.
 #   ./run.command          build if needed, then walk
 #   ./run.command walk     only walk        ./run.command stills   only stills
@@ -15,7 +15,7 @@ MODE="${1:-walk}"
 
 K=""
 . "$SRC/tools/env/build_volume.sh"   # BUILD_VOLUME, ~/.config/aiverse/build-volume or the only mounted volume with AIVERSE-builds/
-v="$(aiverse_build_volume || true)"
+v="$(nemi_build_volume || true)"
 if [ -n "$v" ] && [ -d "$v" ] && [ -w "$v" ]; then K="$v"; fi
 if [ -z "$K" ]; then echo "The build volume is not mounted or not writable (set BUILD_VOLUME) - stopping (no internal-disk fallback)."; read -r -p "Enter to close"; exit 1; fi
 OUT="$K/AIVERSE-builds/material-showcase"
@@ -43,27 +43,27 @@ echo "=== $(date) source $(git -C "$SRC" rev-parse --short HEAD) mode $MODE"
 
 # Local MetaHuman exports for hall 6 (VIVID gallery; gitignored, never committed): Studio's package step
 # (pinned companion source maps fetched from metahuman-to-glb, SHA-256 checked; baked into the build-volume
-# build folder); the generator reads $AIVERSE_MUSEUM_METAHUMANS/index.json. Without them (or without node)
+# build folder); the generator reads $NEMI_MUSEUM_METAHUMANS/index.json. Without them (or without node)
 # the gallery uses VIVID's procedural humans and says so.
 MH_IN="$HERE/assets-incoming/metahumans"; MH_OUT="$OUT/metahumans"
 if [ -d "$MH_IN" ]; then
   "$PY" "$SRC/tools/renderbench/museum_metahumans.py" "$MH_IN" "$MH_OUT" --install-tooling --fetch-maps \
     || echo "MetaHumans not prepared: the VIVID gallery uses procedural humans"
 fi
-export AIVERSE_MUSEUM_METAHUMANS="$MH_OUT"
+export NEMI_MUSEUM_METAHUMANS="$MH_OUT"
 # Captured walks for the hall 6 walkers (CMU mocap, BVH; downloaded into the build-volume build folder, never
 # committed). Without them the walkers use MotionWeave's generated walk.
 "$PY" "$SRC/tools/renderbench/museum_mocap.py" "$OUT/mocap" || echo "mocap not prepared: generated walk"
-export AIVERSE_MUSEUM_MOCAP="$OUT/mocap"
+export NEMI_MUSEUM_MOCAP="$OUT/mocap"
 # Hall 6 weapons (Sketchfab, CC BY 4.0; gitignored, never committed). The scene carries them in scene/weapons,
 # the same layout as the Windows package (museum_assets.py). Source, first complete one wins:
-# $AIVERSE_MUSEUM_WEAPONS_SOURCE, this checkout's assets-incoming, any other worktree's, the build-volume copy
+# $NEMI_MUSEUM_WEAPONS_SOURCE, this checkout's assets-incoming, any other worktree's, the build-volume copy
 # of an earlier run. The build-volume copy is what scene/weapons links to, so any worktree / queue checkout finds it.
 WEAPON_FILES=(fps_pistol_animations.glb t77_handgun.glb akm.glb)
 has_weapons() { [ -n "$1" ] || return 1; for f in "${WEAPON_FILES[@]}"; do [ -s "$1/$f" ] || return 1; done; }
 WSRC=""
 while IFS= read -r c; do has_weapons "$c" && { WSRC="$c"; break; }; done < <(
-  printf '%s\n' "${AIVERSE_MUSEUM_WEAPONS_SOURCE:-}" "$HERE/assets-incoming"
+  printf '%s\n' "${NEMI_MUSEUM_WEAPONS_SOURCE:-}" "$HERE/assets-incoming"
   git -C "$SRC" worktree list --porcelain 2>/dev/null | sed -n 's|^worktree \(.*\)$|\1/demos/museum/assets-incoming|p'
   printf '%s\n' "$OUT/weapons")
 if [ -n "$WSRC" ]; then
@@ -74,10 +74,10 @@ if [ -n "$WSRC" ]; then
     fi
     ln -sfn "$OUT/weapons/$f" "$SCENE/weapons/$f"
   done
-  export AIVERSE_MUSEUM_WEAPONS=weapons
+  export NEMI_MUSEUM_WEAPONS=weapons
   echo "range weapons: $WSRC -> scene/weapons"
 else
-  echo "range weapons: not found (${WEAPON_FILES[*]}; set AIVERSE_MUSEUM_WEAPONS_SOURCE): the range has no weapons"
+  echo "range weapons: not found (${WEAPON_FILES[*]}; set NEMI_MUSEUM_WEAPONS_SOURCE): the range has no weapons"
 fi
 
 # Regenerate when the generator (or a room content module) is newer than the scene, or when the scene
@@ -99,32 +99,32 @@ elif [ "$SRC/tools/renderbench/museum_showcase.py" -nt "$SCENE/scene.json" ]; th
   "$PY" "$SRC/tools/renderbench/museum_showcase.py" "$SCENE" || { echo "needs python3 with numpy and Pillow"; exit 1; }
 fi
 
-echo "--- building aiverse_renderbench and aiverse_terraweave_vegetation"
+echo "--- building nemi_renderbench and nemi_terraweave_vegetation"
 # Ninja when installed (Homebrew's is often not in the PATH of a .command); an existing tree keeps its
-# generator. ccache / sccache are picked up by CMake itself (AIVERSE_COMPILER_CACHE).
+# generator. ccache / sccache are picked up by CMake itself (NEMI_COMPILER_CACHE).
 NINJA="$(command -v ninja 2>/dev/null || ls /opt/homebrew/bin/ninja /usr/local/bin/ninja 2>/dev/null | head -1)"
 GEN=(); [ -n "$NINJA" ] && [ ! -f "$BUILD/CMakeCache.txt" ] && GEN=(-G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA")
-# AIVERSE_ENABLE_PHYSICS: Box3D character controller for --walk (optional engine module, off by default).
-# AIVERSE_BUILD_AUTOLOD: the meshoptimizer worker aiverse_lod_simplify for the LOD gallery (hall 5).
-if [ ! -f "$BUILD/CMakeCache.txt" ] || ! grep -q '^AIVERSE_ENABLE_PHYSICS:BOOL=ON' "$BUILD/CMakeCache.txt" \
-   || ! grep -q '^AIVERSE_BUILD_AUTOLOD:BOOL=ON' "$BUILD/CMakeCache.txt"; then
+# NEMI_ENABLE_PHYSICS: Box3D character controller for --walk (optional engine module, off by default).
+# NEMI_BUILD_AUTOLOD: the meshoptimizer worker nemi_lod_simplify for the LOD gallery (hall 5).
+if [ ! -f "$BUILD/CMakeCache.txt" ] || ! grep -q '^NEMI_ENABLE_PHYSICS:BOOL=ON' "$BUILD/CMakeCache.txt" \
+   || ! grep -q '^NEMI_BUILD_AUTOLOD:BOOL=ON' "$BUILD/CMakeCache.txt"; then
   cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
-    -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_AUTOLOD=ON || { echo "CONFIGURE FAILED"; exit 1; }
+    -DNEMI_BUILD_RENDERBENCH=ON -DNEMI_ENABLE_PHYSICS=ON -DNEMI_BUILD_AUTOLOD=ON || { echo "CONFIGURE FAILED"; exit 1; }
 fi
-cmake --build "$BUILD" --target aiverse_renderbench aiverse_terraweave_vegetation aiverse_lod_simplify -j "$(sysctl -n hw.ncpu)" || { echo "BUILD FAILED"; exit 1; }
-BIN="$(find "$BUILD" -name aiverse_renderbench -type f -perm -111 | head -1)"
-VEG="$(find "$BUILD" -name aiverse_terraweave_vegetation -type f -perm -111 | head -1)"
+cmake --build "$BUILD" --target nemi_renderbench nemi_terraweave_vegetation nemi_lod_simplify -j "$(sysctl -n hw.ncpu)" || { echo "BUILD FAILED"; exit 1; }
+BIN="$(find "$BUILD" -name nemi_renderbench -type f -perm -111 | head -1)"
+VEG="$(find "$BUILD" -name nemi_terraweave_vegetation -type f -perm -111 | head -1)"
 echo "binaries: $BIN $VEG"
 # LOD gallery: offline autoLOD chains with the engine tool (tools/models/autolod.py); without them the
 # renderer's runtime autoLOD builds the chains at load.
-LODW="$(find "$BUILD" -name aiverse_lod_simplify -type f -perm -111 | head -1)"
+LODW="$(find "$BUILD" -name nemi_lod_simplify -type f -perm -111 | head -1)"
 if [ -n "$LODW" ]; then
   "$PY" "$SRC/tools/renderbench/museum_rooms/lod_gallery.py" autolod "$SCENE" --worker "$LODW" || echo "autoLOD step failed: runtime autoLOD is used"
 fi
 
 if ! cmp -s "$SCENE/terra-ground.json" "$SCENE/terra/.ground.json"; then
   echo "--- TerraWeave: exporting the atrium tree and grass"
-  MAT="$("$PY" "$SRC/tools/pkg/aiverse_pkg.py" fetch vegetation-pbr 2>>"$OUT/museum-run.log" | tail -1)"
+  MAT="$("$PY" "$SRC/tools/pkg/nemi_pkg.py" fetch vegetation-pbr 2>>"$OUT/museum-run.log" | tail -1)"
   echo "vegetation-pbr: $MAT"
   EXPORT="$OUT/terra-export-$(date +%Y%m%d-%H%M%S)"
   ARGS=(--out "$EXPORT" --catalog botanical --variants 1 --seed 2718 --season summer --age-ticks 100 --mature-ticks 100 --ground "$SCENE/terra-ground.json")
@@ -134,11 +134,11 @@ fi
 # Put the exported tree and grass into scene.json; walk.timeOfDay and the walk-bar font.
 "$PY" "$SRC/tools/renderbench/museum_terra.py" "$SCENE" "$SRC"
 
-# AIVERSE_STRATA_COOK_REFRESH=1: a STRATA source whose cook is missing or stale (the log says which key
+# NEMI_STRATA_COOK_REFRESH=1: a STRATA source whose cook is missing or stale (the log says which key
 # field changed) is built once on the streaming worker and its cook rewritten into scene/strata/cooked,
 # so the next run reads it. Every run uses the same cook key (geometry + builder version only).
 RECIPE="$SCENE/scene.json"
-MACRO_PRESET="${AIVERSE_MUSEUM_MACRO:-}"
+MACRO_PRESET="${NEMI_MUSEUM_MACRO:-}"
 if [ -z "$MACRO_PRESET" ]; then
   case "$MODE" in
     walk|walktest|tour|prepare) MACRO_PRESET=balanced ;;
@@ -153,14 +153,14 @@ case "$MACRO_PRESET" in
   *) echo "Unknown macro preset: $MACRO_PRESET" >&2; exit 1 ;;
 esac
 if [ "$MACRO_PRESET" = performance ]; then
-  export AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1}
-  export AIVERSE_PRISMA_JITTER=${AIVERSE_PRISMA_JITTER:-1}
-  export AIVERSE_PRISMA_UPSCALE=${AIVERSE_PRISMA_UPSCALE:-1}
+  export NEMI_PRISMA_TEMPORAL=${NEMI_PRISMA_TEMPORAL:-1}
+  export NEMI_PRISMA_JITTER=${NEMI_PRISMA_JITTER:-1}
+  export NEMI_PRISMA_UPSCALE=${NEMI_PRISMA_UPSCALE:-1}
 fi
-run_cam() { AIVERSE_STRATA_COOK_REFRESH=1 AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$RECIPE" --profile full "$@"; }
+run_cam() { NEMI_STRATA_COOK_REFRESH=1 NEMI_BENCH_QUICK=1 "$BIN" --scene "$RECIPE" --profile full "$@"; }
 # Eye adaptation (postfx autoExposure) meters only with this flag; stills keep the fixed exposure.
 # Temporal resolve without the legacy scene jitter: measured 3-5x less frame-to-frame flicker on Metal.
-run_live() { AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1} AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam "$@"; }
+run_live() { NEMI_PRISMA_TEMPORAL=${NEMI_PRISMA_TEMPORAL:-1} NEMI_PRISMA_AUTO_EXPOSURE=1 run_cam "$@"; }
 # One line per run: how STRATA's hall loaded (cooked loaded / missing / stale, rebuilt, worker and
 # owner-thread times) from the renderbench report.
 strata_line() {
@@ -182,7 +182,7 @@ PY
 }
 # STRATA builds its cluster hierarchy on first load (minutes for ~1.4 M triangles): cook it once
 # into scene/strata/cooked (strata.json "cooked"), later loads read it in well under a second.
-# A cook pass is an ordinary run with AIVERSE_STRATA_COOK_REFRESH=1 (run_cam): it writes the cook of
+# A cook pass is an ordinary run with NEMI_STRATA_COOK_REFRESH=1 (run_cam): it writes the cook of
 # every source it had to build straight into scene/strata/cooked (atomic per file, no rename step).
 if [ "$MODE" != walk ] && [ -f "$SCENE/strata.json" ] && [ ! -f "$SCENE/strata/cooked/.lod-gallery" ]; then
   echo "--- STRATA: cooking the cluster hierarchy (only missing or stale sources; a few minutes)"
@@ -228,26 +228,26 @@ PY
   CAMS="${DIAG_CAMS:-0 5}"; [ "$MODE" = verify ] && CAMS="$(seq 0 $((NCAM-1)) | tr '\n' ' ')"
   for cam in $CAMS; do for v in ${DIAG_VARIANTS:-base}; do
     rm -rf "$D/$v-$cam"; mkdir -p "$D/$v-$cam"
-    AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-$v.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 \
+    NEMI_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-$v.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 \
       --sequence "$D/$v-$cam" --output "$D/$v-$cam.json" >/dev/null 2>&1
     echo "diag $v cam $cam exit $? $("$PY" "$SRC/tools/renderbench/temporal_noise.py" "$D/$v-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
   done; done
   for cam in $CAMS; do   # slow pan: flicker/strobing while the camera moves
     rm -rf "$D/move-$cam"; mkdir -p "$D/move-$cam"
-    AIVERSE_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-base.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 --motion-yaw 0.0004 \
+    NEMI_BENCH_QUICK=1 "$BIN" --scene "$SCENE/diag-base.json" --profile full --camera $cam --warmup 120 --samples 40 --freeze-time 2 --motion-yaw 0.0004 \
       --sequence "$D/move-$cam" --output "$D/move-$cam.json" >/dev/null 2>&1
     echo "diag move cam $cam exit $? $("$PY" "$SRC/tools/renderbench/temporal_noise.py" "$D/move-$cam" 2>&1 | tr -d '\n ' | cut -c1-160)"
   done
 fi
 if [ "$MODE" = walktest ] || [ "$MODE" = verify ]; then   # autopilot: up the ramp into hall 2, report and capture
-  AIVERSE_WALK_AUTOPILOT=1 run_cam --walk --warmup 30 --samples 30 --output "$CAP/walktest.json" --capture "$CAP/walktest.ppm"
+  NEMI_WALK_AUTOPILOT=1 run_cam --walk --warmup 30 --samples 30 --output "$CAP/walktest.json" --capture "$CAP/walktest.ppm"
   echo "exit $? walktest"; mkdir -p "$HERE/captures"; cp "$CAP/walktest.json" "$HERE/captures/"
   sips -s format png "$CAP/walktest.ppm" --out "$HERE/captures/walktest.png" >/dev/null 2>&1
 fi
 if [ "$MODE" = video ] || [ "$MODE" = verify ]; then   # offline camera tour: fixed 1/30 s steps, every frame read back, then H.264
   V="$OUT/video"; rm -rf "$V/frames"; mkdir -p "$V/frames"
   echo "--- video: rendering the camera tour frame by frame into $V/frames"
-  AIVERSE_PRISMA_TEMPORAL=${AIVERSE_PRISMA_TEMPORAL:-1} AIVERSE_PRISMA_AUTO_EXPOSURE=1 run_cam --tour "$SCENE/tour.json" --warmup 120 --samples 30 --video "$V/frames" --video-fps 30 --output "$CAP/video.json"
+  NEMI_PRISMA_TEMPORAL=${NEMI_PRISMA_TEMPORAL:-1} NEMI_PRISMA_AUTO_EXPOSURE=1 run_cam --tour "$SCENE/tour.json" --warmup 120 --samples 30 --video "$V/frames" --video-fps 30 --output "$CAP/video.json"
   echo "exit $? video ($(ls "$V/frames" | wc -l | tr -d ' ') frames)"
   FF="$(command -v ffmpeg || ls /opt/homebrew/bin/ffmpeg /usr/local/bin/ffmpeg 2>/dev/null | head -1)"
   if [ -n "$FF" ]; then

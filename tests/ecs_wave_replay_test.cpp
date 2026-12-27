@@ -1,13 +1,13 @@
 // Experimental World replay parity test; not a complete Simulation lockstep test.
-// c++ -std=c++20 -O2 -pthread -I. tests/ecs_wave_replay_test.cpp -o /tmp/aiverse-ecs-replay
-// /tmp/aiverse-ecs-replay
+// c++ -std=c++20 -O2 -pthread -I. tests/ecs_wave_replay_test.cpp -o /tmp/nemi-ecs-replay
+// /tmp/nemi-ecs-replay
 #include "tests/ecs/experiments/EcsGuardedWorld.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdint>
 #include <iostream>
 #include <vector>
-using namespace aiverse;
-using namespace aiverse::ecs_experiment;
+using namespace nemi;
+using namespace nemi::ecs_experiment;
 struct Position {int64_t x=0;};
 struct Velocity {int64_t x=0;};
 
@@ -84,9 +84,9 @@ int main() {
     const auto originalChecksum=fingerprint(original);
     auto snapshot=original;
     const uint64_t sequential=replay(snapshot,0);
-    AIVERSE_TEST_CHECK(fingerprint(original)==originalChecksum);
-    AIVERSE_TEST_CHECK(sequential==replay(original,3));
-    AIVERSE_TEST_CHECK(sequential==replay(original,7));
-    AIVERSE_TEST_CHECK(sequential==replay(snapshot,3));
+    NEMI_TEST_CHECK(fingerprint(original)==originalChecksum);
+    NEMI_TEST_CHECK(sequential==replay(original,3));
+    NEMI_TEST_CHECK(sequential==replay(original,7));
+    NEMI_TEST_CHECK(sequential==replay(snapshot,3));
     std::cout<<"PASS deterministic world snapshot replay across 0/3/7 workers\n";
 }

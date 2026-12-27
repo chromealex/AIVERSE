@@ -25,15 +25,15 @@ class Survey(unittest.TestCase):
         self.corrupt = False
 
     def fake(self, command, *, env, **kwargs):
-        self.assertEqual(env["AIVERSE_SEED"], "1")
-        self.assertEqual(env["AIVERSE_ADAPTIVE"], "off")
-        self.assertNotIn("AIVERSE_PULSE_ROUTE", env)
-        self.assertNotIn("AIVERSE_PULSE_REPLAY_SHA256", env)
-        self.assertEqual(env["AIVERSE_PULSE_GPU"], "isolated" if self.opts.isolated_gl else "1")
-        self.assertEqual(env.get("AIVERSE_GLES_GPU_TIMING"),
+        self.assertEqual(env["NEMI_SEED"], "1")
+        self.assertEqual(env["NEMI_ADAPTIVE"], "off")
+        self.assertNotIn("NEMI_PULSE_ROUTE", env)
+        self.assertNotIn("NEMI_PULSE_REPLAY_SHA256", env)
+        self.assertEqual(env["NEMI_PULSE_GPU"], "isolated" if self.opts.isolated_gl else "1")
+        self.assertEqual(env.get("NEMI_GLES_GPU_TIMING"),
                          "1" if self.opts.isolated_gl and sys.platform == "linux" else None)
         self.assertEqual(command[8:], ["--gfx", "gl"] if self.opts.isolated_gl else [])
-        capture = Path(env["AIVERSE_PULSE_CAPTURE"])
+        capture = Path(env["NEMI_PULSE_CAPTURE"])
         reverse = capture.name == "lane-01.jsonl"
         with capture.open("x") as stream:
             for i in range(238):

@@ -15,8 +15,8 @@
 #include <fstream>
 #include <thread>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 float3 v3(const Json& j) {return {float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())};}
@@ -258,7 +258,7 @@ int diagnose(const Scene& s,int x0,int y0,int w,int h,int width,int height,const
 }
 }
 
-int aiverseMain(int argc,char** argv) {
+int nemiMain(int argc,char** argv) {
     std::string scene,cache,prefix="/tmp/pv_";std::string sunMask;float sunElevation=-1,sunAzimuth=0;int sub=0,pixelX=-1,pixelY=-1;float bias=-1;bool facing=true;std::string write;int x0=0,y0=0,w=320,h=180,width=1280,height=720;
     for(int i=1;i+1<argc;i+=2){std::string a=argv[i],v=argv[i+1];
         if(a=="--scene")scene=v;else if(a=="--cache")cache=v;else if(a=="--prefix")prefix=v;
@@ -272,7 +272,7 @@ int aiverseMain(int argc,char** argv) {
         else if(a=="--sun-fit")sunMask=v;
         else if(a=="--size"){std::sscanf(v.c_str(),"%dx%d",&width,&height);}
     }
-    if(scene.empty()||cache.empty()){std::fprintf(stderr,"usage: aiverse_probe_visibility --scene recipe.json --cache gi.avgic [--moments 4 [--write new.avgic]] [--rect x,y,w,h] [--size WxH] [--prefix out_] [--bias m] [--facing 0|1]\n");return 2;}
+    if(scene.empty()||cache.empty()){std::fprintf(stderr,"usage: nemi_probe_visibility --scene recipe.json --cache gi.avgic [--moments 4 [--write new.avgic]] [--rect x,y,w,h] [--size WxH] [--prefix out_] [--bias m] [--facing 0|1]\n");return 2;}
     try{
         auto dir=std::filesystem::path(scene).parent_path();if(!dir.empty())std::filesystem::current_path(dir);
         Scene s;loadScene(s,std::filesystem::path(scene).filename().string(),cache);s.normalBias=bias;s.facing=facing;

@@ -22,12 +22,12 @@
 
 // Background preview builds need threads: everywhere but a web build without pthreads.
 #if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
-#define AIVERSE_PREVIEW_THREAD 0
+#define NEMI_PREVIEW_THREAD 0
 #else
-#define AIVERSE_PREVIEW_THREAD 1
+#define NEMI_PREVIEW_THREAD 1
 #endif
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 // Component types the inspector knows (one per ECS pool of the RTS module). `id` is the C++ name.
 constexpr size_t kMaxWorldComponents = 128;   // WorldRow::comps bits (tests check the described pools fit)
@@ -221,7 +221,7 @@ private:
     int scriptErrors_ = 0;
     double ms_ = 0;
     std::unique_ptr<Job> job_;                 // the running background build
-#if AIVERSE_PREVIEW_THREAD
+#if NEMI_PREVIEW_THREAD
     void launch(Request&& r);
     std::unique_ptr<Request> queued_;          // the newest request while one runs
     std::vector<std::unique_ptr<Simulation>> trash_;   // replaced previews: freed by the next job's thread
@@ -230,4 +230,4 @@ private:
 #endif
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

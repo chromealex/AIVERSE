@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiGpuLights.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiGpuLightCandidate {float origin[4]{},direction[4]{},irradiance[4]{};};
 static_assert(sizeof(DdgiGpuLightCandidate)==48);
 struct alignas(16) DdgiLightCandidateUniforms {
@@ -10,7 +10,7 @@ struct alignas(16) DdgiLightCandidateUniforms {
  float params[4]{}; // normal bias
 };
 inline std::string ddgiLightCandidatesSource(bool metal){
- return std::string(metal?"#include <metal_stdlib>\nusing namespace metal;\n":"#version 450\n")+ddgiGpuLightCandidateSource(metal)+(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?"#include <metal_stdlib>\nusing namespace metal;\n":"#version 450\n")+ddgiGpuLightCandidateSource(metal)+(metal?NEMI_MSL_SOURCE(R"S(
 struct Surface {float4 positionRadius,normal,albedo,direct,emissive;};
 struct U {uint4 counts;float4 params;};
 kernel void ddgiCandidates(device const Surface* surfaces [[buffer(0)]],device const DdgiLight* lights [[buffer(1)]],

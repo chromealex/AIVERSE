@@ -2,7 +2,7 @@
 #include "engine/render/Model.h"
 #include "meshoptimizer.h"
 #include <algorithm>
-namespace aiverse::render {
+namespace nemi::render {
 // Host-only benchmark adapter for the same attribute-aware meshoptimizer policy as autolod.py.
 inline void prepareBenchmarkLods(Model& m) {
     if(m.vb.valid()||!m.skins.empty()||!m.clips.empty())return;

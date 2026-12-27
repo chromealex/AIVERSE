@@ -1,10 +1,10 @@
-# MCP coverage contract for AIVERSE agents
+# MCP coverage contract for Nemi agents
 
-Updated: 2026-11-23. Source of truth: `Workspace::ops()` in `apps/editor/core/Workspace.cpp`; `aiversemcp` exposes it via `tools/list`.
+Updated: 2026-11-23. Source of truth: `Workspace::ops()` in `apps/editor/core/Workspace.cpp`; `nemimcp` exposes it via `tools/list`.
 
 ## Before any authoring task
 
-1. Sync the required branch and **rebuild both** `aiversemcp` and the Studio host. An old server or editor can hide or reject new tools.
+1. Sync the required branch and **rebuild both** `nemimcp` and the Studio host. An old server or editor can hide or reject new tools.
 2. Call `tools/list`, then `mcp_registry`. The latter exposes `guiOnly` and exact input schemas. Use a prefix (e.g. `fx_graph_`) to inspect one family.
 3. Never assume that a subsystem, editor window, skill, or C++ class has a corresponding MCP operation. Search the actual names. A returned tool name proves registration only; it does **not** prove that the corresponding feature is operational.
 4. For a mutating operation, call `tools/call` on an isolated fixture. Verify changes using its read-back tool, save/reopen, Undo/Redo where applicable, and the matching CTest. GPU features need GPU evidence and an actual Studio visual check.
@@ -15,8 +15,8 @@ Updated: 2026-11-23. Source of truth: `Workspace::ops()` in `apps/editor/core/Wo
 ## Running the audit
 
 ```sh
-cmake --build build --target aiversemcp
-python3 tools/mcp/audit_registry.py build/aiversemcp --engine .
+cmake --build build --target nemimcp
+python3 tools/mcp/audit_registry.py build/nemimcp --engine .
 python3 tools/skills/audit.py --strict
 ```
 
@@ -34,7 +34,7 @@ python3 tools/skills/audit.py --strict
 
 - Prefer an operation in `apps/editor/core/<Subsystem>Ops.cpp` registered by `Workspace`, with tight JSON input schema, project-aware path validation, proper revisions, Undo/Redo and save semantics.
 - Do not put a renderer- or platform-specific behavior in the generic MCP transport (`tools/mcp/main.cpp`); keep transport as JSON-RPC forwarding and the feature in its owning subsystem.
-- Add a test that uses the **built** `aiversemcp` and calls the operation end to end; test error paths, no mutation on failure, read-back, and GUI integration if GUI-only.
+- Add a test that uses the **built** `nemimcp` and calls the operation end to end; test error paths, no mutation on failure, read-back, and GUI integration if GUI-only.
 - Update the family baseline in `tools/mcp/audit_registry.py`, the owning skill/doc, and a handoff. Record any unimplemented capability explicitly.
 
 ### Planetary forest linked-view acceptance (Stage 161D5d)
@@ -44,7 +44,7 @@ Registry baseline: five authored `planet_forest_*` operations plus four linked-o
 ## Tools ported from the ImGui editor to HTML5 Studio (2026-12-18, `studio/imgui-editor-removal`)
 
 These GUI tools had only the ImGui editor as a live host. They are now served by the linked HTML5 Studio and
-refused by standalone `aiversemcp` with "Requires an authenticated HTML5 Studio agent link" (`studioLinkOnly`
+refused by standalone `nemimcp` with "Requires an authenticated HTML5 Studio agent link" (`studioLinkOnly`
 in `mcp_registry`; checked by `tools/mcp/audit_registry.py`, family `studio_editor_ports`). Logic stays with
 its owners; the Studio host only routes.
 

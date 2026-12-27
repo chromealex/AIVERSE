@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 inline std::vector<uint8_t> encodeBuildingPngRgba(
     const std::vector<uint8_t>& rgba,int width,int height){
     if(width<=0||height<=0||width>2048||height>2048||
@@ -14,4 +14,4 @@ inline std::vector<uint8_t> encodeBuildingPngRgba(
         throw std::invalid_argument("Unsupported PNG image dimensions or RGBA buffer");
     return data::pngEncodeRgba8Stored(uint32_t(width),uint32_t(height),rgba);
 }
-} // namespace aiverse::building
+} // namespace nemi::building

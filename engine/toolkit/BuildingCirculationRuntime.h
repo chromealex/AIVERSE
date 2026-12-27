@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 
 enum class BuildingRouteAction : uint8_t {
     WalkThrough, ClimbStairs, RequestLift
@@ -554,4 +554,4 @@ inline BuildingRoomRoute planBuildingRoomRoute(
     result.reachable=true;
     return result;
 }
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

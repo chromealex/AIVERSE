@@ -5,7 +5,7 @@
 #include "../core/FixedMath.h"
 #include <algorithm>
 #include <optional>
-namespace aiverse::projectile {
+namespace nemi::projectile {
 struct State {
     FlightOrigin origin = FlightOrigin::Unknown;
     bool enabled=false;

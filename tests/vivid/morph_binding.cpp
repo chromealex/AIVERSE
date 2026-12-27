@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 
 namespace {
 void check(bool value, const char* why) {

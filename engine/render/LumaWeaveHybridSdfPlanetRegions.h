@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfCubeSphere.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfPlanetRegion {
  uint64_t planet{};
  SdfCubeFace face{};

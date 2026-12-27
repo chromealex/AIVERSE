@@ -4,7 +4,7 @@
 #include "MacroAnalytic.h"
 #include "MacroReliefRay.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 enum class CompositeSurface : uint8_t { Base, Substrate, Grain };
 struct CompositeReliefHit {
@@ -82,4 +82,4 @@ inline CompositeReliefHit intersectCompositeRelief(const MaterialProfile& p,
     return result;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

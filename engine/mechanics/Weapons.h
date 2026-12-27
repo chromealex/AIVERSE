@@ -4,7 +4,7 @@
 #include "engine/core/Random.h"
 #include "engine/mechanics/world/SpatialWorld.h"
 #include <optional>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct RecoilConfig {Real yawImpulse=Real::fromRatio(1,1000),pitchImpulse=Real::fromRatio(1,100),recovery=Real::fromRatio(1,1000),maximum=Real::fromRatio(1,8);};
 struct RecoilState {Real yaw{},pitch{};};
 inline bool stepRecoil(const RecoilConfig& c,RecoilState& s,bool fired){

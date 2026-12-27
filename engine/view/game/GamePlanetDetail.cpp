@@ -17,7 +17,7 @@
 #include "engine/nav/MapGrid.h"
 #include "engine/spatial/CubeSphere.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using render::float3;
 
@@ -285,4 +285,4 @@ bool PlanetSurface::updateDetail(const std::vector<int16_t>& detail, Rect (&sr)[
     return true;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -21,7 +21,7 @@
 #include <optional>
 #include <set>
 
-namespace aiverse::animation::director {
+namespace nemi::animation::director {
 
 namespace stub_detail {
 
@@ -431,4 +431,4 @@ inline void registerBuiltinMotionProviders(MotionProviderRegistry& registry = Mo
     registry.add(StubMotionProvider::info(), StubMotionProvider::generate);
 }
 
-} // namespace aiverse::animation::director
+} // namespace nemi::animation::director

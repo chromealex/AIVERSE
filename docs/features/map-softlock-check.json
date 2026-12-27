@@ -23,8 +23,8 @@
     "engine/game/SoftlockMap.h",
     "engine/playtest/SoftlockCheck.cpp",
     "engine/playtest/SoftlockCheck.h",
-    "libraries/include/aiverselib/mechanics/PuzzleVerdict.h",
-    "skills/verification/aiverse-softlock-check/SKILL.md",
+    "libraries/include/nemilib/mechanics/PuzzleVerdict.h",
+    "skills/verification/nemi-softlock-check/SKILL.md",
     "tests/softlock_check_test.cpp",
     "tests/softlock_demo_test.cpp",
     "tests/softlock_map_test.cpp",
@@ -65,7 +65,7 @@
       "status": "pass",
       "note": "Routing, steps and traps.",
       "evidence": [
-        "skills/verification/aiverse-softlock-check/SKILL.md"
+        "skills/verification/nemi-softlock-check/SKILL.md"
       ]
     },
     "mcp": {
@@ -127,7 +127,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "aiverse_headless --softlock answers with an exit code.",
+      "note": "nemi_headless --softlock answers with an exit code.",
       "evidence": [
         "tests/softlock_check_test.cpp"
       ]
@@ -175,7 +175,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-softlock-check"
+      "nemi-softlock-check"
     ],
     "mcp_tools": [
       "map_softlock_check"

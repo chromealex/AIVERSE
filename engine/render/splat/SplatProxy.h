@@ -18,7 +18,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 struct SplatProxyParams {
     float cellSize = 0.25f;     // metres (object space)
@@ -172,4 +172,4 @@ inline SplatProxyMesh splatProxyMesh(const SplatProxyGrid& g) {
     return m;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

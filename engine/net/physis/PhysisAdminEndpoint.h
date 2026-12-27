@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::physis::remote::admin {
+namespace nemi::physis::remote::admin {
 #ifndef __EMSCRIPTEN__
 class LoopbackAdminEndpoint {
 public:
@@ -256,4 +256,4 @@ private:
     std::uint64_t started_=0;
 };
 #endif // native
-} // namespace aiverse::physis::remote::admin
+} // namespace nemi::physis::remote::admin

@@ -3,7 +3,7 @@
 #pragma once
 #include "RtDeformCasterSource.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 template<class Submit>
 bool captureLumaRtDeformCasters(Renderer3D& renderer,const gfx::Device& dev,
         RtDeform& deform,uint64_t scene,uint64_t revision,Submit&& submit,
@@ -47,4 +47,4 @@ bool captureLumaRtDeformCasters(Renderer3D& renderer,const gfx::Device& dev,
         out.swap(next);return true;
     }catch(const std::exception&){return false;}
 }
-} // namespace aiverse::render
+} // namespace nemi::render

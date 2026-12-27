@@ -9,7 +9,7 @@
 #include <vector>
 #include "Conn.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 std::array<uint8_t, 20> sha1(const void* data, size_t n);
 std::string base64(const uint8_t* data, size_t n);
@@ -41,4 +41,4 @@ public:
 };
 #endif
 
-} // namespace aiverse::net
+} // namespace nemi::net

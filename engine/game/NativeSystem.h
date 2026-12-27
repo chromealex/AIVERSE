@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Logic is a set of static functions. State is registered once per simulation, then borrowed afresh
 // on every invocation (the World may have been replaced by a rollback or a disk load).
@@ -221,4 +221,4 @@ private:
         return *current;
     }
 };
-} // namespace aiverse::game
+} // namespace nemi::game

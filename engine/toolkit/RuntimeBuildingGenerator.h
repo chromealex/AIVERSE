@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 
 struct RuntimeBuildingRequest {
     std::string style;                    // registered style ID
@@ -251,4 +251,4 @@ private:
     std::map<std::string,BuildingStyle> styles_;
 };
 
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

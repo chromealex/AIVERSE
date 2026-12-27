@@ -6,7 +6,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 constexpr std::size_t kMaxStreamBytes = 512ull * 1024ull * 1024ull;
 static_assert(std::is_trivially_copyable_v<render::ModelVertex>,
@@ -111,4 +111,4 @@ void GpuMorphMeshStream::release() noexcept {
     params_ = {};
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

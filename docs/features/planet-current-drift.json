@@ -10,7 +10,7 @@
     "engine/game/Planets.cpp",
     "tests/world_processes_gamecore_native_test.cpp",
     "tests/ecs_nereid_sphere_water_test.cpp",
-    "skills/world/aiverse-planets/SKILL.md",
+    "skills/world/nemi-planets/SKILL.md",
     "docs/planets.md",
     "apps/studio-native/tests/StudioSessionTests.cpp",
     "docs/nereid/HANDOFF.md",
@@ -50,7 +50,7 @@
       "status": "pass",
       "note": "Planet skill documents the toggle, actors and collision limits. Catalog and audit passed.",
       "evidence": [
-        "skills/world/aiverse-planets/SKILL.md",
+        "skills/world/nemi-planets/SKILL.md",
         "docs/evidence/planet-drift-main-20261204.json"
       ]
     },
@@ -162,7 +162,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-planets"
+      "nemi-planets"
     ],
     "mcp_tools": [
       "map_set"

@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiSpatialLookup.h"
 #include "LumaWeaveDdgiLightAccumulation.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class DdgiSpatialGpu {
  gfx::Device* d_{};
  gfx::ComputeHandle pipeline_{};

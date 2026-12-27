@@ -11,7 +11,7 @@ template<class T> void read(std::ifstream& f,T* p,size_t n){
     if(!f)throw std::runtime_error("truncated mesh input");
 }
 int main(int argc,char** argv){try{
-    if(argc!=3)throw std::runtime_error("usage: aiverse_lod_simplify input.bin output.bin");
+    if(argc!=3)throw std::runtime_error("usage: nemi_lod_simplify input.bin output.bin");
     std::ifstream in(argv[1],std::ios::binary);uint32_t h[4];read(in,h,4);
     const size_t vertices=h[0],count=h[1],attributes=h[2];
     if(!vertices||vertices>100000000||!count||count%3||count>300000000||attributes>32||h[3]!=0x31444f4c)

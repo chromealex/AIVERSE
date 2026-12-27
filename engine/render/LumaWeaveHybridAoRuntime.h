@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridAoReceivers.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class HybridAoRuntime {
  gfx::Device* dev_{};
  HybridNativeRuntime native_;

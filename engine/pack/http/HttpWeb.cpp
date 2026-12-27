@@ -15,7 +15,7 @@
 #include "../Chunks.h"
 #include "HttpRequest.h"
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 class WebDownload final : public Download {
@@ -69,12 +69,12 @@ std::unique_ptr<Download> fetchHttp(const std::string& url, const std::string& d
 
 void setAndroidJavaVm(void*) {}
 
-} // namespace aiverse::pack
+} // namespace nemi::pack
 
 // Constrained requests use the browser's streaming Fetch API. Emscripten's
 // original fetch wrapper cannot guarantee redirect:error or a pre-allocation
 // byte limit. Copy every WASM-backed input synchronously before awaiting.
-EM_JS(void, aiverseBoundedWebRequest, (uintptr_t opaque,const char* url,const char* method,
+EM_JS(void, nemiBoundedWebRequest, (uintptr_t opaque,const char* url,const char* method,
         const char* const* headers,const char* body,unsigned bodySize,unsigned limit,
         unsigned timeoutMs,int refuseRedirect), {
     const complete=(status, bytes, timedOut, headerText)=>{
@@ -97,7 +97,7 @@ EM_JS(void, aiverseBoundedWebRequest, (uintptr_t opaque,const char* url,const ch
             ptr=0;hp=0;status=0;bytes=null;
         }
         try {
-            _aiverseWebHttpComplete(opaque,status,ptr,bytes?bytes.length:0,timedOut?1:0,hp);
+            _nemiWebHttpComplete(opaque,status,ptr,bytes?bytes.length:0,timedOut?1:0,hp);
         } finally {
             if(ptr)_free(ptr);
             if(hp)_free(hp);
@@ -152,12 +152,12 @@ EM_JS(void, aiverseBoundedWebRequest, (uintptr_t opaque,const char* url,const ch
     })();
 });
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 namespace {
 struct BoundedWebCall { std::function<void(HttpReply)> done; };
 }
-extern "C" EMSCRIPTEN_KEEPALIVE void aiverseWebHttpComplete(uintptr_t opaque,int status,
+extern "C" EMSCRIPTEN_KEEPALIVE void nemiWebHttpComplete(uintptr_t opaque,int status,
         const char* bytes,unsigned size,int timedOut,const char* headers) {
     std::unique_ptr<BoundedWebCall> call(reinterpret_cast<BoundedWebCall*>(opaque));
     HttpReply r;r.status=status;r.timeout=timedOut!=0;
@@ -203,7 +203,7 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
         for(const auto& [k,v]:call.headers){headers.push_back(k.c_str());headers.push_back(v.c_str());}
         headers.push_back(nullptr);
         auto state=std::make_unique<BoundedWebCall>();state->done=std::move(done);
-        aiverseBoundedWebRequest(reinterpret_cast<uintptr_t>(state.release()),call.url.c_str(),
+        nemiBoundedWebRequest(reinterpret_cast<uintptr_t>(state.release()),call.url.c_str(),
             call.method.c_str(),headers.data(),call.body.data(),unsigned(call.body.size()),
             unsigned(call.maxReplyBytes),call.timeoutMs,call.forbidRedirects?1:0);
         return true;
@@ -228,4 +228,4 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
     return true;
 }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

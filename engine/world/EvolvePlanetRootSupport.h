@@ -12,7 +12,7 @@
 #include <optional>
 #include <span>
 
-namespace aiverse::evolve {
+namespace nemi::evolve {
 struct PlanetRootBinding {
     terraweave::AnchoredPlantId id{};
     std::string bodyId;
@@ -234,4 +234,4 @@ inline std::optional<PlanetRootSupportOutcome> reconcilePlanetRoots(
     }
     return result;
 }
-} // namespace aiverse::evolve
+} // namespace nemi::evolve

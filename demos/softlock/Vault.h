@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::softlockdemo {
+namespace nemi::softlockdemo {
 
 inline constexpr int kWidth = 20, kHeight = 9;
 enum Fix : int { Lever, KeyInside, PatientGrille, kFixes };
@@ -65,4 +65,4 @@ private:
 };
 
 inline constexpr Cell kGrille{7, 3}, kTrap{9, 3}, kAltar{14, 4}, kVaultDoor{15, 4}, kLever{12, 1};
-} // namespace aiverse::softlockdemo
+} // namespace nemi::softlockdemo

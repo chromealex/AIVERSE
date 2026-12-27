@@ -1,7 +1,7 @@
 #include "PhotoFoliage.h"
 #include "tools/atlas/AtlasMesh.h"
 #include "tools/branding/BrandImage.h"
-#include <aiverselib/modeling/ImageMatch.h>
+#include <nemilib/modeling/ImageMatch.h>
 
 #include <algorithm>
 #include <cmath>
@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::terrain_export {
+namespace nemi::terrain_export {
 namespace {
 namespace fs = std::filesystem;
 constexpr size_t kMaxBytes = 16 * 1024 * 1024;
@@ -397,4 +397,4 @@ static void writePhotoOutput(const fs::path& output, const PhotoFoliagePack& pac
     }
 }
 
-} // namespace aiverse::terrain_export
+} // namespace nemi::terrain_export

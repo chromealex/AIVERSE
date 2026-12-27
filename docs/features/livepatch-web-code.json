@@ -26,7 +26,7 @@
     "tests/agent_bridge/test_web_module.py",
     "docs/livepatch.md",
     "docs/agent-bridge.md",
-    "skills/core/aiverse-hot-reload/SKILL.md",
+    "skills/core/nemi-hot-reload/SKILL.md",
     "docs/devlog/systems.json",
     "docs/devlog/entries/2026-12-14-livepatch-web-code.json",
     "docs/agent-handoffs/livepatch-web-code.md"
@@ -40,7 +40,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Web dynamic Debug flavour (AIVERSE_NATIVE_HOT_RELOAD on Emscripten), side modules, bridge delivery by hash, stageNativeCode, WebGL2 paused-refresh fix.",
+      "note": "Web dynamic Debug flavour (NEMI_NATIVE_HOT_RELOAD on Emscripten), side modules, bridge delivery by hash, stageNativeCode, WebGL2 paused-refresh fix.",
       "evidence": [
         "engine/game/NativeHotReload.cpp",
         "engine/agent_bridge/DeviceClient.h",
@@ -63,9 +63,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-hot-reload: Web Debug code:<id> through side modules.",
+      "note": "nemi-hot-reload: Web Debug code:<id> through side modules.",
       "evidence": [
-        "skills/core/aiverse-hot-reload/SKILL.md"
+        "skills/core/nemi-hot-reload/SKILL.md"
       ]
     },
     "mcp": {
@@ -164,7 +164,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-hot-reload"
+      "nemi-hot-reload"
     ],
     "mcp_tools": [
       "livepatch_upload_module"

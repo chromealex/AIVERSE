@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveMixedLodShardBatch {
     std::vector<CaveShardSnapshot> snapshots; // full affected source shards
     CaveMixedLodPlan visual;                  // final stitched visual-only mesh
@@ -113,4 +113,4 @@ inline CaveMixedLodShardBatch planCaveMixedLodShardBatch(
     }
     return batch;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

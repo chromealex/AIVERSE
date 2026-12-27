@@ -7,7 +7,7 @@
 #include <vector>
 #include <cstddef>
 
-namespace aiverse::graph_profile {
+namespace nemi::graph_profile {
 enum class Phase:uint8_t { Sync, Update, Evaluate };
 struct Counter {
     uint64_t calls=0;
@@ -75,4 +75,4 @@ public:
     Scope(const Scope&)=delete;
     Scope& operator=(const Scope&)=delete;
 };
-} // namespace aiverse::graph_profile
+} // namespace nemi::graph_profile

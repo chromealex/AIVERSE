@@ -2,7 +2,7 @@
 #pragma once
 #include "SpectraFunctionalBatch.h"
 #include "SpectraFunctionalScreenQuality.h"
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 struct BatchTiles {
     std::array<uint8_t,kBatchTileCount> masks{};
     unsigned occupied=0;
@@ -81,4 +81,4 @@ inline bool selectBatchScreenQuality(const BatchSource* sources,size_t count,con
     }
     selected=next;primary=maxSteps?maxSteps:steps;shadow=maxSteps?maxShadows:shadows;return true;
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

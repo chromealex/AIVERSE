@@ -17,7 +17,7 @@
     "docs/multiplayer-wave-one.md",
     "engine/net/SimNet.cpp",
     "engine/net/SimNet.h",
-    "skills/network/aiverse-replica/SKILL.md",
+    "skills/network/nemi-replica/SKILL.md",
     "tests/place/studio_group.py",
     "tests/replica/replica_simulated_port_tests.cpp"
   ],
@@ -54,7 +54,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-replica includes a recovery exercise.",
+      "note": "nemi-replica includes a recovery exercise.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-five.md",
         "docs/evidence/multiplayer-wave-five-4333b52af1.json"
@@ -172,7 +172,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-replica"
+      "nemi-replica"
     ],
     "mcp_tools": [],
     "studio_panels": [

@@ -1,5 +1,5 @@
 // Protected build, online key for Web (docs/protected-build.md). Linked with --pre-js only into Web
-// builds whose game.json protection uses keySource "server"; aiversebuild replaces the config line.
+// builds whose game.json protection uses keySource "server"; nemibuild replaces the config line.
 //
 // Before main() runs (and so before the game mounts its sealed content.rpak) this asks the developer's
 // key server for the build's grant, exactly like the native runtime does: POST {schema, build, game}.
@@ -8,9 +8,9 @@
 // localStorage for later visits. The C++ side reads Module.aiverseGrant / Module.aiverseGrantError
 // (engine/pack/ProtectedKey.cpp, fetchServerGrant on __EMSCRIPTEN__).
 (function () {
-  var AIVERSE_PROTECT = /*AIVERSE_PROTECT_CONFIG*/null;
-  if (!AIVERSE_PROTECT) return;
-  var cfg = AIVERSE_PROTECT, storeKey = 'aiverse-grant-' + cfg.build;
+  var NEMI_PROTECT = /*NEMI_PROTECT_CONFIG*/null;
+  if (!NEMI_PROTECT) return;
+  var cfg = NEMI_PROTECT, storeKey = 'aiverse-grant-' + cfg.build;
   function cached() {
     if (!cfg.cache) return null;
     try { return localStorage.getItem(storeKey); } catch (e) { return null; }

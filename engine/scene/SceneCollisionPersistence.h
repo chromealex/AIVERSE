@@ -8,7 +8,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 struct CollisionNamespaceBinding {
     uint64_t fingerprint=0;
@@ -45,4 +45,4 @@ inline void registerCollisionNamespacePersistence(
         std::move(stableId),version);
 }
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

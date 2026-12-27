@@ -13,7 +13,7 @@
 #include <vector>
 #include "../../data/Json.h"
 
-namespace aiverse::game::water {
+namespace nemi::game::water {
 
 enum class Kind { Strait, River, Sea };
 enum class ShoreKind { Embankment, Cliff, Beach, Natural };
@@ -139,4 +139,4 @@ float footprintCells(const ShoreType& t, float cellMeters);
 float hash01(int a, int b, int c);   // deterministic noise 0..1
 float noise1(float s, int seed);     // smooth value noise along a bank, 0..1
 
-} // namespace aiverse::game::water
+} // namespace nemi::game::water

@@ -28,8 +28,8 @@ MATERIAL_LINE = re.compile(r"^(material:\d+:\d+:\d+) (\{.*\})\s*$", re.M)
 
 
 def default_home():
-    env = os.environ.get("AIVERSE_BRIDGE_HOME")
-    return Path(env).expanduser() if env else Path.home() / ".aiverse" / "agent-bridge"
+    env = os.environ.get("NEMI_BRIDGE_HOME")
+    return Path(env).expanduser() if env else Path.home() / ".nemi" / "agent-bridge"
 
 
 def tool_json(result):
@@ -67,14 +67,14 @@ async def run(args):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     home = Path(args.home).expanduser() if args.home else default_home()
-    cfg = json.loads((home / "mcp.json").read_text())["mcpServers"]["aiverse-bridge"]
+    cfg = json.loads((home / "mcp.json").read_text())["mcpServers"]["nemi-bridge"]
     params = StdioServerParameters(command=cfg["command"], args=cfg["args"])
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as mcp:
             await mcp.initialize()
             tools = {t.name for t in (await mcp.list_tools()).tools}
             print("agent: MCP tools", len(tools), "markup_wait_feedback" in tools, flush=True)
-            fid = args.feedback or os.environ.get("AIVERSE_FEEDBACK_ID", "")
+            fid = args.feedback or os.environ.get("NEMI_FEEDBACK_ID", "")
             if not fid:
                 got = tool_json(await mcp.call_tool("markup_wait_feedback",
                                                     {"after": args.after, "timeout_s": args.wait}))
@@ -156,7 +156,7 @@ async def wait_receipt(mcp, pid, seconds):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--home")
-    p.add_argument("--feedback", help="Feedback id (default: $AIVERSE_FEEDBACK_ID or wait for the next one)")
+    p.add_argument("--feedback", help="Feedback id (default: $NEMI_FEEDBACK_ID or wait for the next one)")
     p.add_argument("--wait", type=int, default=300, help="Seconds to wait for feedback")
     p.add_argument("--after", type=int, default=0, help="Only feedback created after this unix time (several edits on one pause: start each agent with the current time)")
     p.add_argument("--factor", type=float, default=1.6, help="Base colour multiplier")

@@ -10,8 +10,8 @@
 #include <string>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 struct FogTour {
     struct State {
@@ -87,4 +87,4 @@ private:
 };
 } // namespace
 
-std::unique_ptr<aiverse::game::NativeModule> createFogTour() { return NativeSystem::ported<FogTour>(); }
+std::unique_ptr<nemi::game::NativeModule> createFogTour() { return NativeSystem::ported<FogTour>(); }

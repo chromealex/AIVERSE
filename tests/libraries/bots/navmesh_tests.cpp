@@ -1,9 +1,9 @@
-#include <aiverselib/bots/NavMeshData.h>
+#include <nemilib/bots/NavMeshData.h>
 #include "engine/game/GameCore.h"
 #include "engine/bots/Combatant.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;using namespace aiverse::lib::bots;
+using namespace nemi;using namespace nemi::lib::bots;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 world::SpatialWorld floorWorld(){world::SpatialWorld w;w.add({1,{{-20_fx,-1_fx,-20_fx},{20_fx,0_fx,20_fx}}});return w;}
 NavBuildConfig config(){NavBuildConfig c;c.bounds={{-10_fx,-1_fx,-10_fx},{10_fx,6_fx,10_fx}};c.cellSize=1_fx;return c;}

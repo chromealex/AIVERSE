@@ -76,7 +76,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC aiverse_tests; web (Emscripten 3.1.74) measured on devices with the code commit on an older main; see the handoff. Linux and macOS were not run.",
+      "note": "Windows MSVC nemi_tests; web (Emscripten 3.1.74) measured on devices with the code commit on an older main; see the handoff. Linux and macOS were not run.",
       "evidence": []
     },
     "dependencies": {
@@ -98,7 +98,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/tests_script_commands.cpp road_and_shore_kits_are_generated_only_for_a_network and the two partial-kit tests run in aiverse_tests on Windows MSVC (results in the handoff); the owner's Mac gate has not run.",
+      "note": "tests/tests_script_commands.cpp road_and_shore_kits_are_generated_only_for_a_network and the two partial-kit tests run in nemi_tests on Windows MSVC (results in the handoff); the owner's Mac gate has not run.",
       "evidence": [
         "docs/agent-handoffs/lazy-road-shore-kits-initial.md"
       ]

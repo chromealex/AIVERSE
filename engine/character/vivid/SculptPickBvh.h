@@ -13,7 +13,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct SculptPickBvhStats {
     std::size_t triangles=0;
@@ -273,4 +273,4 @@ public:
     }
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

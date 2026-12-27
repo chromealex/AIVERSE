@@ -3,7 +3,7 @@
 #include "engine/core/Fixed.h"
 #include <cstdint>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 enum class WeaponAttackPhase : uint8_t { Idle, Windup, Recovery };
 struct AttackTimingState {
@@ -60,4 +60,4 @@ inline void commitAttackRelease(AttackTimingState& state, Real backswing) {
     state = backswing > Real{} ? AttackTimingState{WeaponAttackPhase::Recovery, state.target, backswing} : AttackTimingState{};
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Error handling and stability of tools/protoc/aiverse_protoc.py (stdlib only)."""
+"""Error handling and stability of tools/protoc/nemi_protoc.py (stdlib only)."""
 import os
 import subprocess
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROTOC = os.path.join(HERE, '..', '..', 'tools', 'protoc', 'aiverse_protoc.py')
+PROTOC = os.path.join(HERE, '..', '..', 'tools', 'protoc', 'nemi_protoc.py')
 failures = 0
 
 

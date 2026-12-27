@@ -1,5 +1,5 @@
 // MetaHuman adapter: synthetic fixture always; real exports when
-// AIVERSE_METAHUMAN_SAMPLES lists glTF/GLB paths (';'-separated) — the
+// NEMI_METAHUMAN_SAMPLES lists glTF/GLB paths (';'-separated) — the
 // verification run on the build volume uses the local Ada / Bruce exports (not vendored).
 #include "engine/character/vivid/MetaHumanAdapter.h"
 #include "engine/character/vivid/HumanWalkPreview.h"
@@ -15,7 +15,7 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
-using namespace aiverse;
+using namespace nemi;
 static int failures=0;
 static void check(bool ok,const char* what){if(!ok){std::fprintf(stderr,"FAIL: %s\n",what);++failures;}}
 int main(){
@@ -224,7 +224,7 @@ int main(){
     }
     render::Model plain;render::Node hips{};hips.name="Hips";plain.nodes.push_back(hips);render::MeshDef x;x.name="Body";plain.meshes.push_back(x);
     check(!vivid::adaptMetaHuman(plain).detected,"non-MetaHuman detected");
-    if(const char* list=std::getenv("AIVERSE_METAHUMAN_SAMPLES")) {
+    if(const char* list=std::getenv("NEMI_METAHUMAN_SAMPLES")) {
         std::stringstream ss(list);std::string path;
         while(std::getline(ss,path,';')) {
             if(path.empty())continue;

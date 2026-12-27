@@ -6,7 +6,7 @@
 #include "engine/net/city/CityNet.h"
 
 namespace {
-namespace cn = aiverse::net::city;
+namespace cn = nemi::net::city;
 Json cityNetRules() {
     Json rules = Json::parse(kDirectControlRules);
     rules.set("resources", Json::parse(R"({"cash": {"start": 1000}})"));
@@ -170,7 +170,7 @@ TEST(city_server_keeps_accounts_between_sessions) {
 TEST(city_accounts_in_the_meta_service) {
     auto modules = meta::modules::all();
     meta::modules::world(modules);
-    meta::Service service(modules, meta::ServiceConfig::parse(Json::parseFile(std::string(AIVERSE_SOURCE_DIR) + "/examples/meta/service.json")));
+    meta::Service service(modules, meta::ServiceConfig::parse(Json::parseFile(std::string(NEMI_SOURCE_DIR) + "/examples/meta/service.json")));
     int64_t clock = 5000;
     cn::MetaAccounts store(service, [&] { return clock; });
     CHECK(store.enter("ann").isNull() && store.known().empty());

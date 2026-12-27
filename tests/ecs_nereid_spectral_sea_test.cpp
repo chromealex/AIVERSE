@@ -9,8 +9,8 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace sea=aiverse::render::nereidsea;
+using namespace nemi;
+namespace sea=nemi::render::nereidsea;
 static void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 static bool has(const std::string& s,const char* part){return s.find(part)!=std::string::npos;}
 
@@ -25,7 +25,7 @@ static void shaders() {
     check(!has(g,"samplerDepth")&&has(g,"uniform highp sampler2D tex0;uniform highp sampler2D tex3;")&&has(g,"uniform highp sampler2D tex1;"),"GLSL: a texture a line");
     check(render::portableGlsl("vec3 uniformly=vec3(1.,2.,3.); layout(std140) uniform U0 { vec4 a,b; };")=="vec3 uniformly=vec3(1.,2.,3.); layout(std140) uniform U0 { vec4 a,b; };","GLSL: the rest is left alone");
     const std::string m=render::portableMsl(vertex,fragment),t=render::portableMsl(vertex,fragment,true);
-#if AIVERSE_MSL_SOURCE_KEPT
+#if NEMI_MSL_SOURCE_KEPT
     check(has(m,"[[buffer(1)]]")&&has(m,"[[buffer(3)]]")&&has(m,"depth2d<float> t1 [[texture(1)]]")&&has(m,"texture2d_array<float> t2")&&has(m,"[[color(1)]]"),"MSL: slots");
     check(has(m,"s.vP=in.vP"),"MSL: what the vertex hands over reaches the fragment");
     check(has(m,"thread float3& a")&&has(m,"thread float& b")&&has(m,"discard_fragment()")&&has(m,"nsAtan(u.y,u.x)")&&!has(m,"vec3 ")&&!has(m,"texelFetch"),"MSL: names");

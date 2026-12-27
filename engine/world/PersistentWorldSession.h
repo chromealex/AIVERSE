@@ -5,7 +5,7 @@
 #include "RegionBackupCatalog.h"
 #include "RegionCheckpointArchive.h"
 #include "RegionWalFinality.h"
-namespace aiverse::world {
+namespace nemi::world {
 enum class PersistentWorldResult { Ok, Busy, Invalid, IoError, NeedsRecovery, Unsupported };
 class PersistentWorldSession {
     RegionWorldSessionLock lock_;

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-namespace aiverse::cloth {
+namespace nemi::cloth {
 bool GpuSolver::init(gfx::Device& d,Batch& batch,std::span<Cloth> cloths){
     shutdown();error_.clear();memoryBytes_=0;
     if(batch.hasExecutor()){error_="batch already has an external solver";return false;}

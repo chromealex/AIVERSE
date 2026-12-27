@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 struct SceneObjectAsset {
     uint64_t id = 0;        // Scene-local stable ID, independent of Entity allocator.
@@ -155,4 +155,4 @@ struct SceneAsset {
     }
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

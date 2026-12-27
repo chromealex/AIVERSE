@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfCavernProvider.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Polyline tunnel: exact union of capsule volumes, subtracted in order.
 // Caller supplies stable unique entity IDs and a certified approximation
 // error if the polyline represents a curved spline.

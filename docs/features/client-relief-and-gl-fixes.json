@@ -22,8 +22,8 @@
     "engine/view/game/GroundPick.h",
     "tests/tests_services_build.inc",
     "tests/view/ground_pick.cpp",
-    "tools/aiversebuild/Plugins.cpp",
-    "tools/aiversebuild/Plugins.h"
+    "tools/nemibuild/Plugins.cpp",
+    "tools/nemibuild/Plugins.h"
   ],
   "traits": {
     "editable": false,
@@ -47,7 +47,7 @@
         "engine/view/game/GameTerrainShaders.h",
         "engine/view/game/GameView.cpp",
         "engine/view/game/GameView.h",
-        "tools/aiversebuild/Plugins.cpp",
+        "tools/nemibuild/Plugins.cpp",
         "engine/view/game/GroundPick.h"
       ]
     },
@@ -126,7 +126,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "view_ground_pick (taps on a plateau, a ramp and level ground) and the camera permission check in aiverse_tests are automated; results in the handoff. The other fixes have no automated test.",
+      "note": "view_ground_pick (taps on a plateau, a ramp and level ground) and the camera permission check in nemi_tests are automated; results in the handoff. The other fixes have no automated test.",
       "evidence": []
     },
     "handoff": {

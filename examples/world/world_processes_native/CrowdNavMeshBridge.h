@@ -2,7 +2,7 @@
 // Native project owns the nav::Mesh and TerraWeave Earthworks ground; the
 // deterministic ECS holds only quantized route points and route cursor.
 #pragma once
-#include "aiverselib/world/CrowdRoutes.h"
+#include "nemilib/world/CrowdRoutes.h"
 #include "engine/nav/NavMesh.h"
 #include "engine/world/TerraWeaveEarthworks.h"
 #include <cstdint>
@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 struct CrowdNavOptions {
     std::size_t maxVisits=8192;
     std::int64_t arrivalRadiusCm=20;
@@ -76,4 +76,4 @@ inline bool planCrowdNavRoute(
     return crowd::assignRoute(ecs,agent,std::move(converted),
                              options.revision,options.arrivalRadiusCm);
 }
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

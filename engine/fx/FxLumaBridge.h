@@ -8,7 +8,7 @@
 #include <cmath>
 #include <vector>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // Keys are (sourceNamespace << 32) | particle uid: stable while the particle
 // lives, unique within one system and above every key < 2^32 the host uses
@@ -39,4 +39,4 @@ inline void appendLumaFxLights(std::vector<render::LumaLight>& out,
     }
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

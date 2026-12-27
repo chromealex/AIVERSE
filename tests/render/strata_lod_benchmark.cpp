@@ -11,7 +11,7 @@
 #include <iostream>
 #include <vector>
 #include <utility>
-using namespace aiverse::render::strata;
+using namespace nemi::render::strata;
 
 namespace {
 constexpr uint32_t kFrames=240;

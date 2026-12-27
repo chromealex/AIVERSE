@@ -2,7 +2,7 @@
 #include "Prisma.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 // Serialize only completed resolves. View and sequence IDs retain their full uint64 precision.
 inline Json prismaViewReports(const Prisma& pipeline) {
     Json views = Json::array();
@@ -47,4 +47,4 @@ inline Json prismaViewReports(const Prisma& pipeline) {
     }
     return views;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

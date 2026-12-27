@@ -28,9 +28,9 @@
 #include "engine/mechanics/Traffic.h"
 #include "GameState.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; }
+namespace nemi { class Simulation; class Hasher; class Archive; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 
@@ -435,4 +435,4 @@ int trafficStripAt(const TrafficData& T, int cell);
 void trafficUnitDied(Simulation& sim, Entity e);
 bool trafficWalkAllowed(Simulation& sim, int strip);
 
-} // namespace aiverse::game
+} // namespace nemi::game

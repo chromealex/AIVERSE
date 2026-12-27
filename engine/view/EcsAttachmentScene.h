@@ -1,4 +1,4 @@
-// AIVERSE — game-independent presentation-ECS prefab/scene attachment bridge.
+// Nemi — game-independent presentation-ECS prefab/scene attachment bridge.
 //
 // This World is cosmetic presentation only; no authoritative simulation,
 // physics, damage, network or game mechanics. The host owns CPU Models and
@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 struct SceneAttachmentRootComponent {
     uint64_t instanceRevision=0;
@@ -311,4 +311,4 @@ private:
     }
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

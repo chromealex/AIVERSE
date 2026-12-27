@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfStreamingPlan.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfStreamingResult {uint32_t copied{},generated{};bool complete{};};
 // Host owns both arena leases, clears destination page table before execution,
 // supplies stable revisions and orders GPU writes. Failure must discard snapshot.

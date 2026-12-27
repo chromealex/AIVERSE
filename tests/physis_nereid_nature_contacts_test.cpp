@@ -8,10 +8,10 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-namespace pn = aiverse::physis;
-namespace nw = aiverse::lib::nereid;
-namespace bridge = aiverse::world;
+using namespace nemi;
+namespace pn = nemi::physis;
+namespace nw = nemi::lib::nereid;
+namespace bridge = nemi::world;
 
 static void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message); // always active in Release

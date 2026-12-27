@@ -5,7 +5,7 @@
 #include <array>
 #include <vector>
 
-namespace aiverse::tracksdemo {
+namespace nemi::tracksdemo {
 using Point = std::array<float, 3>;                      // metres, y up, the middle of the scene is 0
 inline constexpr std::array<const char*, 4> kBeds{"snow", "mud", "sand", "clay"};
 inline constexpr float kWide = 2, kDeep = 4, kCell = .04f, kSoft = .45f, kGap = .12f;
@@ -51,4 +51,4 @@ private:
     double left_ = 0;
 };
 
-} // namespace aiverse::tracksdemo
+} // namespace nemi::tracksdemo

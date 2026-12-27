@@ -8,7 +8,7 @@
 #include <cstring>
 #include <memory>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioPreviewPackageWindow final : public std::enable_shared_from_this<StudioPreviewPackageWindow> {
 public:
     StudioPreviewPackageWindow(StudioHost& host,const StudioPreviewPackageScopes::Grant& grant,
@@ -17,7 +17,7 @@ public:
             context_=webkit_web_context_new_ephemeral();
             if(!context_)throw std::runtime_error("Ephemeral package WebKit context unavailable");
             auto* page=new std::string(previewPackagePage(body));
-            webkit_web_context_register_uri_scheme(context_,"aiverse-preview-package",
+            webkit_web_context_register_uri_scheme(context_,"nemi-preview-package",
                 servePage,page,[](gpointer data){delete static_cast<std::string*>(data);});
             g_signal_connect(context_,"download-started",G_CALLBACK(cancelDownload),nullptr);
             web_=WEBKIT_WEB_VIEW(webkit_web_view_new_with_context(context_));
@@ -34,9 +34,9 @@ public:
             // transport provenance, not package authority.
             const auto source=std::string("if(location.href==='")+previewPackageUri+"'){"+
                 previewPackageGrantScript(grant)+
-                "const channel=window.webkit.messageHandlers.aiversePackage;"
+                "const channel=window.webkit.messageHandlers.nemiPackage;"
                 "const send=channel.postMessage.bind(channel);"
-                "Object.defineProperty(window,'__aiverseLinux',{value:Object.freeze({postMessage:"
+                "Object.defineProperty(window,'__nemiLinux',{value:Object.freeze({postMessage:"
                 "(message)=>send({key:'"+token_+"',message})}),writable:false,configurable:false});}";
             auto* script=webkit_user_script_new(source.c_str(),WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
                 WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,nullptr,nullptr);
@@ -45,10 +45,10 @@ public:
             // Reserve/grant before enabling a message channel or loading HTML.
             host_->reservePreviewPackageView(identity());reserved_=true;
             host_->authorizePreviewPackageView(identity(),grant);
-            if(!webkit_user_content_manager_register_script_message_handler(manager_,"aiversePackage"))
+            if(!webkit_user_content_manager_register_script_message_handler(manager_,"nemiPackage"))
                 throw std::runtime_error("Package preview bridge registration failed");
             registered_=true;
-            g_signal_connect(manager_,"script-message-received::aiversePackage",G_CALLBACK(onMessage),this);
+            g_signal_connect(manager_,"script-message-received::nemiPackage",G_CALLBACK(onMessage),this);
             g_signal_connect(web_,"decide-policy",G_CALLBACK(decidePolicy),this);
             g_signal_connect(web_,"web-process-terminated",G_CALLBACK(onTerminated),this);
             g_signal_connect(web_,"permission-request",G_CALLBACK(denyPermission),nullptr);
@@ -87,7 +87,7 @@ private:
         auto* host=host_;host_=nullptr;
         if(manager_){
             g_signal_handlers_disconnect_by_data(manager_,this);
-            if(registered_)webkit_user_content_manager_unregister_script_message_handler(manager_,"aiversePackage");
+            if(registered_)webkit_user_content_manager_unregister_script_message_handler(manager_,"nemiPackage");
             webkit_user_content_manager_remove_all_scripts(manager_);
             manager_=nullptr;
         }
@@ -159,7 +159,7 @@ private:
             if(json&&std::strlen(json)<=1024*1024)
                 self->host_->handlePackagePreviewMessage(json,self->identity(),[self](const Json& reply){
                     if(self->closed_||!self->web_)return;
-                    const auto code="window.__aiverseReceive && window.__aiverseReceive("+reply.dump(-1)+");";
+                    const auto code="window.__nemiReceive && window.__nemiReceive("+reply.dump(-1)+");";
                     webkit_web_view_evaluate_javascript(self->web_,code.c_str(),code.size(),nullptr,nullptr,nullptr,nullptr,nullptr);
                 },self->window_&&gtk_window_is_active(self->window_)&&gtk_widget_has_focus(GTK_WIDGET(self->web_)));
         }catch(const std::exception& e){g_warning("Package preview dispatch: %s",e.what());}

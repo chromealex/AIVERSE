@@ -2,7 +2,7 @@
 #include "Runtime.h"
 #include "demos/shared/ShapeView.h"
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 demo::Stage stage;
 demo::Meadow ground;
@@ -66,4 +66,4 @@ void frame(gfx::Device&, double dt) {
 }
 DEMO_API void control(int device, int widget, float value) { command(device, widget, value); }
 DEMO_API void cancelInput() { stage.cancelInput(); runtime.cancel(); }
-int aiverseMain(int argc, char** argv) { return demo::run(stage, "AIVERSE · Mechanics", {init, frame, command}, argc, argv); }
+int nemiMain(int argc, char** argv) { return demo::run(stage, "Nemi · Mechanics", {init, frame, command}, argc, argv); }

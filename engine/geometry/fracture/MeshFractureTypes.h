@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE mesh-fracture: engine-agnostic POD data contracts for plane slicing,
+// Nemi mesh-fracture: engine-agnostic POD data contracts for plane slicing,
 // closed-loop cap triangulation, island splitting, and 2D/3D Voronoi fracture.
 // Zero dependency on engine/render or any graphics backend.
 
@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::geometry::fracture {
+namespace nemi::geometry::fracture {
 
 using Vec2f = std::array<float, 2>;
 using Vec3f = std::array<float, 3>;
@@ -489,4 +489,4 @@ inline uint64_t hashShards(std::span<const ShardOutput> shards) noexcept {
     return h;
 }
 
-} // namespace aiverse::geometry::fracture
+} // namespace nemi::geometry::fracture

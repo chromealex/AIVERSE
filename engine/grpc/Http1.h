@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::grpc::http1 {
+namespace nemi::grpc::http1 {
 
 struct Message {
     // Response: status; request: method + target.
@@ -43,9 +43,9 @@ class Parser {
     std::string error_;
 };
 
-} // namespace aiverse::grpc::http1
+} // namespace nemi::grpc::http1
 
-namespace aiverse::grpc::ws {
+namespace nemi::grpc::ws {
 
 enum Opcode : uint8_t { Continuation = 0, Text = 1, Binary = 2, Close = 8, Ping = 9, Pong = 10 };
 
@@ -61,4 +61,4 @@ int readFrame(std::string &inbox, Frame &f, bool expectMasked, size_t maxPayload
 std::string randomKey(); // Sec-WebSocket-Key
 std::string acceptFor(const std::string &key);
 
-} // namespace aiverse::grpc::ws
+} // namespace nemi::grpc::ws

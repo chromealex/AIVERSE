@@ -11,8 +11,8 @@
 #include <future>
 #include <thread>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::world;
+using namespace nemi;
+using namespace nemi::world;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::to_string(__LINE__)+": " #x);}while(0)
 namespace {
 void spin(const std::function<bool()>& done) {

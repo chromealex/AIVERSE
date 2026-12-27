@@ -1,4 +1,4 @@
-# AIVERSE mandatory build-testing rules
+# Nemi mandatory build-testing rules
 
 Extracted verbatim from the previous root AGENTS.md; original section numbering and repository-root-relative paths remain intentional. Follow cross-references via the root routing table. These rules are binding, not optional guidance.
 
@@ -6,47 +6,47 @@ Extracted verbatim from the previous root AGENTS.md; original section numbering 
 
 ```sh
 # Linux / CI
-# The sample games are catalog packages: configure installs them into $AIVERSE_TEMPLATES_DIR
-# (default ~/.aiverse/packages/templates); refresh with python3 tools/pkg/fetch_templates.py
+# The sample games are catalog packages: configure installs them into $NEMI_TEMPLATES_DIR
+# (default ~/.nemi/packages/templates); refresh with python3 tools/pkg/fetch_templates.py
 cmake --preset linux-release && cmake --build build/linux-release
 T=$(python3 tools/pkg/fetch_templates.py)
-build/linux-release/aiverse_tests                                   # all must pass
-build/linux-release/aiverse_headless --project $T/skirmish --seed 3   # must end with a winner
-build/linux-release/aiverse_headless --project $T/mushrooms --seed 3
+build/linux-release/nemi_tests                                   # all must pass
+build/linux-release/nemi_headless --project $T/skirmish --seed 3   # must end with a winner
+build/linux-release/nemi_headless --project $T/mushrooms --seed 3
 
 # Windows: from an x64 Native Tools prompt; ccache is used when installed (docs/agents/build-monitor.md)
 cmake --preset windows-msvc-ninja && cmake --build build/windows-msvc-ninja --config Release
 
 # macOS (Xcode generator) / iOS
 cmake --preset macos && cmake --build build/macos --config Release
-build/linux-release/aiversebuild macos --project $T/skirmish      # packaged .app in dist/
+build/linux-release/nemibuild macos --project $T/skirmish      # packaged .app in dist/
 
 # Screenshot check without a display (Linux): any visual change must be looked at
 Xvfb :97 -screen 0 1280x800x24 &
-DISPLAY=:97 AIVERSE_SHADOWS=medium AIVERSE_SCREENSHOT=/tmp/shot.ppm AIVERSE_EXIT_AFTER_FRAMES=300 \
-  build/linux-release/AiverseGame --map 0 --spectate
+DISPLAY=:97 NEMI_SHADOWS=medium NEMI_SCREENSHOT=/tmp/shot.ppm NEMI_EXIT_AFTER_FRAMES=300 \
+  build/linux-release/NemiGame --map 0 --spectate
 ```
 
-Environment knobs: `AIVERSE_CONTENT` (content root), `AIVERSE_GFX=vulkan|gl` (RHI backend on Windows / Linux / Android;
-`AIVERSE_VK_VALIDATION=1`: Khronos validation layer), `AIVERSE_SHADOWS=off|low|medium|high`, `AIVERSE_AUDIO=off|null`
-(null: real audio thread without hardware), `AIVERSE_AUDIO_CAPTURE=mix.wav` (record what was played),
-`AIVERSE_SCREENSHOT`, `AIVERSE_EXIT_AFTER_FRAMES`, `AIVERSE_SPLASH=off|full` (loading screen; default: full splash, only the loading time with `--map`), `AIVERSE_FAST_FORWARD=seconds`
-(bots play that long before the first frame), `AIVERSE_SCRIPT_LOG=1` (client: script log lines `[script] t=<tick> ...` on stdout, as
-`aiverse_headless` prints them), `AIVERSE_NO_FOCUS=1` (macOS, Windows, Linux: the client / Studio window opens and
+Environment knobs: `NEMI_CONTENT` (content root), `NEMI_GFX=vulkan|gl` (RHI backend on Windows / Linux / Android;
+`NEMI_VK_VALIDATION=1`: Khronos validation layer), `NEMI_SHADOWS=off|low|medium|high`, `NEMI_AUDIO=off|null`
+(null: real audio thread without hardware), `NEMI_AUDIO_CAPTURE=mix.wav` (record what was played),
+`NEMI_SCREENSHOT`, `NEMI_EXIT_AFTER_FRAMES`, `NEMI_SPLASH=off|full` (loading screen; default: full splash, only the loading time with `--map`), `NEMI_FAST_FORWARD=seconds`
+(bots play that long before the first frame), `NEMI_SCRIPT_LOG=1` (client: script log lines `[script] t=<tick> ...` on stdout, as
+`nemi_headless` prints them), `NEMI_NO_FOCUS=1` (macOS, Windows, Linux: the client / Studio window opens and
 stays visible but never activates itself, so the person at the computer keeps keyboard focus; a click on it activates
-it as usual; window modes maximized / fullscreen are not applied), `AIVERSE_BACKGROUND=1` (stricter: never activates,
-not even on a click; macOS: no Dock icon and the window renders off every screen; `AIVERSE_SCREENSHOT` works, there is
+it as usual; window modes maximized / fullscreen are not applied), `NEMI_BACKGROUND=1` (stricter: never activates,
+not even on a click; macOS: no Dock icon and the window renders off every screen; `NEMI_SCREENSHOT` works, there is
 no mouse / keyboard input).
 
 **Agent runs never take focus (owner rule 2026-12-12, 4.1.0).** Every game, client, tool or Studio window an agent
-starts on a Mac or a Windows PC (tests, smoke runs, screenshots, MARKUP, play tests) runs with `AIVERSE_NO_FOCUS=1` or
-`AIVERSE_BACKGROUND=1`. CTest registrations (the end of `CMakeLists.txt`), `run-tests.sh`, `tools/renderbench/run.py`
-and the Studio that `aiversemcp` starts set it by default; Studio `--no-focus` / `--background` set it for Studio and
+starts on a Mac or a Windows PC (tests, smoke runs, screenshots, MARKUP, play tests) runs with `NEMI_NO_FOCUS=1` or
+`NEMI_BACKGROUND=1`. CTest registrations (the end of `CMakeLists.txt`), `run-tests.sh`, `tools/renderbench/run.py`
+and the Studio that `nemimcp` starts set it by default; Studio `--no-focus` / `--background` set it for Studio and
 every game it runs. Games and Studio started from an agent or CI shell (`CLAUDECODE`, `CODEX_SANDBOX`, `CI`,
-`GITHUB_ACTIONS` or `AIVERSE_AGENT` set) default to no focus even without the variable; `AIVERSE_NO_FOCUS=0` restores
+`GITHUB_ACTIONS` or `NEMI_AGENT` set) default to no focus even without the variable; `NEMI_NO_FOCUS=0` restores
 focus. macOS `open` starts apps with a fresh environment, so neither the variable nor that detection reaches the app:
 start the executable inside the bundle (`<App>.app/Contents/MacOS/<App>`), or use
-`open -g --env AIVERSE_NO_FOCUS=1 <App>.app --args --no-focus`; never plain `open` / `open -a`. Web builds: test in
+`open -g --env NEMI_NO_FOCUS=1 <App>.app --args --no-focus`; never plain `open` / `open -a`. Web builds: test in
 headless Playwright (`tools/web/smoke.mjs`), and when a real Safari is needed use `open -g -a Safari <url>`, never
 `open -a Safari` (it activates Safari). A new launcher sets the variable as well. Code:
 `engine/platform/WindowPresence.h`; docs: [game format](../../game-format.md#gamejson).
@@ -62,10 +62,10 @@ tabs, splitters, workbench drags), use computer-use's background click on the no
 Studio WebView accepts the first mouse, and a gesture that starts in an inactive window stays owned by its WebView
 until shortly after release (`apps/studio-native/StudioBackgroundPointer.h`), so InputFlow resolves tab selection and
 drags without activating Studio. Keyboard input needs focus and is out of scope for background checks. One Studio per check: let
-`aiversemcp` start it (it passes `--listen 47321 --no-focus`), or start the bundle executable yourself with
+`nemimcp` start it (it passes `--listen 47321 --no-focus`), or start the bundle executable yourself with
 `--no-focus` (a no-focus Studio listens on the default agent port 47321 when it is free; `--listen PORT` picks
-another, then give `aiversemcp --port PORT`). A Studio started with focus and without `--listen` is invisible to
-MCP, and `aiversemcp` would start a second one. Code:
+another, then give `nemimcp --port PORT`). A Studio started with focus and without `--listen` is invisible to
+MCP, and `nemimcp` would start a second one. Code:
 `apps/studio-web/src/uiAutomation.ts`, `editor_ui` in `apps/studio-native/StudioHost.cpp`.
 
 A change is done when: it builds without warnings on gcc/clang (`-Wall -Wextra`), tests pass, the
@@ -74,11 +74,11 @@ couldn't be compiled are listed in the commit message as unverified.
 
 ### Targeted local builds and reuse (all agents)
 
-- Before building, identify the changed CMake targets and the tests or consumer that actually exercise them. Build those targets and their test executables first with `cmake --build <build-dir> --target <targets> --parallel <N>`, then run the corresponding CTest selection. For a Studio change, build the Studio target and verify the relevant UI; for a headless simulation change, build the affected test targets and headless runner. Include every affected integration, not just the smallest library. The `aiverse_studio` target rebuilds the HTML5 bundle (`apps/studio-web` → `AIVERSE_STUDIO_WEB_DIST`, target `aiverse_studio_web_bundle`, npm required) whenever a web source changes; `-DAIVERSE_STUDIO_WEB_BUILD=OFF` stages a prebuilt bundle unchanged, so then run `npm run build` yourself.
+- Before building, identify the changed CMake targets and the tests or consumer that actually exercise them. Build those targets and their test executables first with `cmake --build <build-dir> --target <targets> --parallel <N>`, then run the corresponding CTest selection. For a Studio change, build the Studio target and verify the relevant UI; for a headless simulation change, build the affected test targets and headless runner. Include every affected integration, not just the smallest library. The `nemi_studio` target rebuilds the HTML5 bundle (`apps/studio-web` → `NEMI_STUDIO_WEB_DIST`, target `nemi_studio_web_bundle`, npm required) whenever a web source changes; `-DNEMI_STUDIO_WEB_BUILD=OFF` stages a prebuilt bundle unchanged, so then run `npm run build` yourself.
 - Keep one external build tree per source worktree, generator, configuration, architecture and toolchain. Reuse it for subsequent local edits: CMake retains object files and static libraries and rebuilds changed dependencies. Do not share a CMake cache between worktrees, switch architecture/configuration in place, delete a useful tree merely to start a new stage, or treat a stale binary as evidence for changed source. Record the exact source SHA, command and result.
 - On Apple Silicon, a separate `arm64`-only development tree can avoid the two-architecture compilation of the `macos` preset (`arm64;x86_64`). Use the required architecture matrix for platform acceptance and release checks; an `arm64` build alone does not prove `x86_64` works.
 - A compiler cache such as `ccache` may be enabled through `CMAKE_C_COMPILER_LAUNCHER` and `CMAKE_CXX_COMPILER_LAUNCHER` when installed. Put its cache on the designated external drive and verify it is actually used: `eval "$(python3 tools/agents/workcopy.py env)"` sets one cache for all copies, which hits when each build tree is `<copy>/build/<configuration>`. Queue whole-tree builds with `tools/agents/workcopy.py slot full-build -- <command>`. It supplements the retained CMake objects; never rely on cache hits as test evidence.
-- Disable unrelated `AIVERSE_BUILD_*` options only in a dedicated focused-build tree. Keep required consumers and tests enabled for the verification being claimed. `./run-tests.sh --quick --build-dir $BUILD_ROOT/<branch>/all-tests` must pass on the exact merged Mac tree before `main` unless the exception below applies. Focused builds and filtered CTest cannot replace a required run.
+- Disable unrelated `NEMI_BUILD_*` options only in a dedicated focused-build tree. Keep required consumers and tests enabled for the verification being claimed. `./run-tests.sh --quick --build-dir $BUILD_ROOT/<branch>/all-tests` must pass on the exact merged Mac tree before `main` unless the exception below applies. Focused builds and filtered CTest cannot replace a required run.
 
 ### Documentation and site metadata only
 
@@ -101,7 +101,7 @@ parallelism to work around a heavy header (owner decision 2026-12-05: builds kee
   `report` lists the heaviest units, `trace` reruns them with clang `-ftime-trace`, `variants` compares flag
   sets. `tools/buildmem/header_cost.py` prices every direct include of a header with a real unit's flags.
 - **Heavy headers.** A header included by many units must not include the headers of the members it only
-  stores. Hold such members through `aiverse::Indirect<T>` (`engine/core/Indirect.h`: one heap-owned T,
+  stores. Hold such members through `nemi::Indirect<T>` (`engine/core/Indirect.h`: one heap-owned T,
   constructed and destroyed in member order like a plain member), forward-declare T, define the owner's
   constructor / destructor and any accessor that touches T out of line, and let each .cpp include only the
   part headers it uses. Value types of an API that otherwise forces a big include go to a small header
@@ -110,14 +110,14 @@ parallelism to work around a heavy header (owner decision 2026-12-05: builds kee
   Do not add a heavy include back to them: include it in the .cpp that needs it.
 - **Big units.** Split a unit that keeps growing past a few thousand lines by responsibility, each part
   including only what it uses. `GameClient` is `GameClient.cpp` (members, init, frame, render services) plus
-  `GameClientInput.cpp`, `GameClientMatch.cpp` and `GameClientLivePatch.cpp`. `aiverse_tests` is
+  `GameClientInput.cpp`, `GameClientMatch.cpp` and `GameClientLivePatch.cpp`. `nemi_tests` is
   `tests/tests.cpp` (runner, core tests) plus ordered parts `tests/tests_*.cpp`; `tests/UnitTests.h` is the
   harness (`TEST`, `CHECK`, registry) and shared sim helpers, `tests/UnitTests<Topic>.h` hold helpers used by
-  several parts. Each part defines `AIVERSE_TEST_PART` (its index) before the harness; cases run part by
+  several parts. Each part defines `NEMI_TEST_PART` (its index) before the harness; cases run part by
   part in source order, so the run order does not depend on link order. Add a new case to the part of its
   domain (or a `.inc` included there) with the includes it needs; a new part takes the next index in
-  `kTestParts` and in the `aiverse_tests` sources.
-- **Debug info.** CMake `AIVERSE_DEBUG_INFO` (empty = compiler default `-g`, `full`, `limited`, `lines`,
+  `kTestParts` and in the `nemi_tests` sources.
+- **Debug info.** CMake `NEMI_DEBUG_INFO` (empty = compiler default `-g`, `full`, `limited`, `lines`,
   `none`) sets the Debug / RelWithDebInfo debug-info level; code generation does not change. `./run-tests.sh`
   builds with `lines` (file:line backtraces); `--debug-info full` for a debugger session. Changing it rebuilds
   the tree once.
@@ -188,7 +188,7 @@ integrator's release steps in §8 and the verify launchers. Everything else goes
   presets' `build/<preset>` relative to *that* worktree), or a temp dir outside the repo.
 - Game / project work (packaging, native modules, test runs of a game): the project's own
   folder, `<project>/Builds/` with intermediates in `<project>/Builds/.temp/` (the editor
-  and `aiversebuild` already use this layout).
+  and `nemibuild` already use this layout).
 - Logs, bundles, patches and scratch archives belong with the build that produced them,
 
 ## Unified test runner — mandatory for all agents (2026-11-18)
@@ -224,7 +224,7 @@ standalone suites; `--filter` targets a CTest selection. Full reports go under
 
 ## Release-mode test assertion contract (2026-11-19)
 
-Native ECS/C++ regression tests are routinely built in `Release` with `NDEBUG`. **Never rely on standard `assert(expr)` for a test requirement, especially if `expr` has side effects or creates fixtures**, because the expression disappears entirely in Release, yielding false-green tests and Clang unused-variable warnings. Use `#include "tests/AlwaysCheck.h"` and `AIVERSE_TEST_CHECK(expr)`, or an equivalent always-on check throwing an informative exception. Tests must enforce invariants identically in Debug and Release; don't use `(void)variable`, `[[maybe_unused]]`, `-Wno-unused-*`, or `#undef NDEBUG` as a substitute for real assertions. Source: `docs/nereid/stage-50-release-assertion-correctness.md`.
+Native ECS/C++ regression tests are routinely built in `Release` with `NDEBUG`. **Never rely on standard `assert(expr)` for a test requirement, especially if `expr` has side effects or creates fixtures**, because the expression disappears entirely in Release, yielding false-green tests and Clang unused-variable warnings. Use `#include "tests/AlwaysCheck.h"` and `NEMI_TEST_CHECK(expr)`, or an equivalent always-on check throwing an informative exception. Tests must enforce invariants identically in Debug and Release; don't use `(void)variable`, `[[maybe_unused]]`, `-Wno-unused-*`, or `#undef NDEBUG` as a substitute for real assertions. Source: `docs/nereid/stage-50-release-assertion-correctness.md`.
 
 ## Build storage — user instruction 2026-11-20
 
@@ -264,12 +264,12 @@ Ambient fill stays separate. Keep zero-default compatibility, HDR depth clipping
   консервативно (данные, которые его требуют, включают его), иначе проекты
   без списка потеряют его молча.
 - Для нового необязательного модуля оставляйте историческое поведение по
-  умолчанию в CMake, проводите выбор через `tools/aiversebuild/main.cpp` на все
+  умолчанию в CMake, проводите выбор через `tools/nemibuild/main.cpp` на все
   целевые платформы, включая Android, удаляйте из сборки его исходники и
   зависимости, и обеспечивайте понятную ошибку или безопасный fallback при
   попытке использовать отключённую возможность. Не ломайте hosted client
   редактора и публичные форматы ради экономии packaged client.
-- Проверяйте `aiversebuild --check-engine-modules` на проекте с модулем и без
+- Проверяйте `nemibuild --check-engine-modules` на проекте с модулем и без
   него, сборку обоих вариантов и фактический состав линковки. Сравнивайте
   размеры только при одинаковой конфигурации. Экономию HTML5 заявляйте лишь
   после реальной оптимизированной Web-сборки и измерения `wasm`; размеры
@@ -277,19 +277,19 @@ Ambient fill stays separate. Keep zero-default compatibility, HDR depth clipping
   проверки и ограничения в отдельный handoff каждого этапа.
 
 - Системы симуляции, которые включаются блоком `rules` и без него не
-  регистрируются (как `traffic`), выносите через `aiverse_game_module` в
+  регистрируются (как `traffic`), выносите через `nemi_game_module` в
   CMake: заглушка того же интерфейса в `engine/game/disabled/`, строка в
-  таблице `kSimModules` в `aiversebuild` (как найти использование в rules и
+  таблице `kSimModules` в `nemibuild` (как найти использование в rules и
   картах), ошибка при старте матча, если данные требуют выключенную систему.
   Без блока состояние, `hash` и сохранение должны совпадать с полной сборкой.
   Не создавайте объект системы и не регистрируйте её Lua-таблицу так, чтобы
   линкер не мог её выбросить.
 - Проект без игрового модуля — `"module": "scene"` (минимальный клиент
   `apps/client/SceneMain.cpp`, около 150 КБ brotli в Web). Не подключайте к
-  `aiverse_client_runtime` ничего, что `SceneMain.cpp` потянет через
+  `nemi_client_runtime` ничего, что `SceneMain.cpp` потянет через
   платформу; новые части GameClient добавляйте в циклы по
-  `AIVERSE_GAME_CLIENT_TARGETS`, а не к `aiverse_client` напрямую.
-- Web Release собирается с `-Oz` и LTO (`AIVERSE_WEB_OPTIMIZE_SIZE`, ON по
+  `NEMI_GAME_CLIENT_TARGETS`, а не к `nemi_client` напрямую.
+- Web Release собирается с `-Oz` и LTO (`NEMI_WEB_OPTIMIZE_SIZE`, ON по
   умолчанию). Сравнивайте размеры только между сборками с одинаковым
   значением этой опции.
 - Версия Emscripten одна: `platform/web/emscripten-version.txt` (сейчас

@@ -27,7 +27,7 @@
 #include "Renderer3DModelDetails.h"
 #include "Renderer3DModelShadowChecks.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 using namespace model_detail;
 
 
@@ -365,7 +365,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
                         while (itemIndex < packet.items.size() &&
                                packet.items[itemIndex].sourceNode == n) {
                             ModelItem item = packet.items[itemIndex++];
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
                             item.markupEntity=d.markupEntity;
                             item.markupAuthoredToken=d.markupAuthoredToken;
 #endif
@@ -722,7 +722,7 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             it.nodeIndex=uint32_t(n);
             it.meshIndex=uint32_t(meshIndex);
             it.drawInvocation=drawInvocation;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
             it.markupEntity=d.markupEntity;
             it.markupAuthoredToken=d.markupAuthoredToken;
 #endif
@@ -777,8 +777,8 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
             // field for its instance table and keeps the CPU fade fallback.
             static const bool directLod = [] {
                 auto on=[](const char* key) { const char* v=std::getenv(key); return v && std::strcmp(v,"1")==0; };
-                return !on("AIVERSE_GPU_ENCODED_ICB") &&
-                       !on("AIVERSE_GPU_ICB_ADAPTIVE") && !on("AIVERSE_BATCH_AUTO");
+                return !on("NEMI_GPU_ENCODED_ICB") &&
+                       !on("NEMI_GPU_ICB_ADAPTIVE") && !on("NEMI_BATCH_AUTO");
             }();
             const float gpuWidth = gpuLod && directLod &&
                 !techniques && !gpuPacketSource && !d.materialMask && d.primitiveMaterialFilter<0 &&
@@ -1032,4 +1032,4 @@ void Renderer3D::drawModelImpl(const ModelDraw& d,bool captureVsm) {
     }
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -5,7 +5,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::render::graph {
+namespace nemi::render::graph {
 
 inline Json makeTriplanarMaterial(const std::string& colorMap, const std::string& normalMap,
                                   double repeatMetres) {

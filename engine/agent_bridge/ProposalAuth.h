@@ -5,7 +5,7 @@
 #include <ctime>
 #include <vector>
 
-namespace aiverse::agent_bridge {
+namespace nemi::agent_bridge {
 inline std::string_view kindName(livepatch::Kind k) noexcept {
     using K=livepatch::Kind;
     switch(k) {
@@ -85,4 +85,4 @@ private:
     const AuthenticatedProposal& p_;
     std::string_view token_;
 };
-} // namespace aiverse::agent_bridge
+} // namespace nemi::agent_bridge

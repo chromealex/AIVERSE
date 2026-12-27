@@ -4,7 +4,7 @@
 #include "engine/world/TerraWeaveEarthworks.h"
 #include "engine/world/nereid/NereidGeometry.h"
 #include "engine/world/nereid/NereidRiverGrade.h"
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 inline EarthworkChange carveNereidRiverbed(EarthworksLayer& earth,
         const lib::nereid::WaterBodyComponent& body,
         const lib::nereid::WaterGeometryComponent& geometry,
@@ -56,4 +56,4 @@ inline EarthworkChange carveNereidRiverbed(EarthworksLayer& earth,
     }
     return earth.applyEdits(edits,earth.revision());
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

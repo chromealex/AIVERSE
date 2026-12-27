@@ -1,5 +1,5 @@
 // LENS EXR writer: half conversion and the scanline file layout. CPU only.
-// Usage: aiverse_camera_exr_tests [out.exr] writes a sample file for an
+// Usage: nemi_camera_exr_tests [out.exr] writes a sample file for an
 // independent reader check.
 #include "engine/render/CameraExr.h"
 #include <cmath>
@@ -7,7 +7,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
-using namespace aiverse::render;
+using namespace nemi::render;
 static void check(bool value,const char* why){
     if(!value)throw std::runtime_error(why);
 }

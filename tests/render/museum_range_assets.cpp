@@ -2,8 +2,8 @@
 // glTF/GLB with the engine importer and reports what the range host needs: clips, skins and
 // palette sizes, bind/clip bounds, named joints and their model-space positions.
 //
-//   aiverse_museum_range_assets <file.glb> [more files...]
-//   AIVERSE_MUSEUM_RANGE_ASSETS=<folder> ctest -R museum_range_assets   (skips with 77 if unset)
+//   nemi_museum_range_assets <file.glb> [more files...]
+//   NEMI_MUSEUM_RANGE_ASSETS=<folder> ctest -R museum_range_assets   (skips with 77 if unset)
 #include "engine/render/Animation.h"
 #include "engine/render/Model.h"
 #include <cstdio>
@@ -14,9 +14,9 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string& path, std::string& out) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return false;
@@ -30,7 +30,7 @@ static float3 pos(const mat4& m) { return {m.at(0, 3), m.at(1, 3), m.at(2, 3)}; 
 static bool probe(const std::string& path) {
     std::vector<std::string> warnings;
     std::unique_ptr<Model> m;
-    try { m = loadModel(path, aiverse::platform::readContentFile, &warnings); }
+    try { m = loadModel(path, nemi::platform::readContentFile, &warnings); }
     catch (const std::exception& e) { std::printf("%s: load failed: %s\n", path.c_str(), e.what()); return false; }
     if (!m) { std::printf("%s: load failed\n", path.c_str()); return false; }
     std::printf("== %s\n nodes %zu meshes %zu materials %zu images %zu skins %zu clips %zu vertices %zu\n", path.c_str(),
@@ -115,8 +115,8 @@ static bool probe(const std::string& path) {
 int main(int argc, char** argv) {
     std::vector<std::string> files(argv + 1, argv + argc);
     if (files.empty()) {
-        const char* dir = std::getenv("AIVERSE_MUSEUM_RANGE_ASSETS");
-        if (!dir || !std::filesystem::is_directory(dir)) { std::printf("skipped: AIVERSE_MUSEUM_RANGE_ASSETS not set\n"); return 77; }
+        const char* dir = std::getenv("NEMI_MUSEUM_RANGE_ASSETS");
+        if (!dir || !std::filesystem::is_directory(dir)) { std::printf("skipped: NEMI_MUSEUM_RANGE_ASSETS not set\n"); return 77; }
         for (const char* name : {"fps_pistol_animations.glb", "t77_handgun.glb", "akm.glb"})
             if (std::filesystem::exists(std::filesystem::path(dir) / name)) files.push_back((std::filesystem::path(dir) / name).string());
         if (files.empty()) { std::printf("skipped: no range assets in %s\n", dir); return 77; }

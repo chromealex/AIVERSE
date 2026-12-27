@@ -1,6 +1,6 @@
 #include "LiveOpsInternal.h"
 #include "Modules.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 Json asyncPvp(Call &c) {
     const auto &a = c.args();
     auto action = c.req.action;
@@ -121,10 +121,10 @@ Json asyncPvp(Call &c) {
     persist();
     return row({{"win", a["win"]}, {"target", str(target)}});
 }
-} // namespace aiverse::meta::live
-namespace aiverse::meta {
+} // namespace nemi::meta::live
+namespace nemi::meta {
 void modules::asyncPvp(Modules &m) {
     m.features.insert("asyncPvp");
     m.live["asyncPvp"] = live::asyncPvp;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

@@ -23,8 +23,8 @@
 #include <limits>
 #include <set>
 
-using namespace aiverse::render;
-using namespace aiverse::gfx;
+using namespace nemi::render;
+using namespace nemi::gfx;
 
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
@@ -36,7 +36,7 @@ void posedDrawCasterSource(){
     model.indices={0,1,2};
     model.materials.resize(1);model.nodes.resize(3);model.nodes[0].mesh=0;model.nodes[0].skin=0;
     model.bindWorld.resize(3);model.meshes.resize(1);model.meshes[0].deformable=true;
-    aiverse::render::Primitive p;p.indexCount=p.vertexCount=3;p.material=0;p.jointPalette={0,1};
+    nemi::render::Primitive p;p.indexCount=p.vertexCount=3;p.material=0;p.jointPalette={0,1};
     p.morphTargets=1;p.morphDeltas.resize(18);
     for(size_t i=0;i<3;++i)p.morphDeltas[i*6+2]=2.f;
     model.meshes[0].primitives.push_back(p);
@@ -88,29 +88,29 @@ void posedDrawCasterSource(){
 }
 
 void rigidDrawCasterSource(){
-    aiverse::render::Model model;
+    nemi::render::Model model;
     model.vb.id=1;model.ib.id=2;
     model.vertices.resize(3);model.vertices[0].pos={0,0,0};
     model.vertices[1].pos={0,0,1};model.vertices[2].pos={1,0,0};
     model.indices={0,1,2};
     model.materials.resize(1);model.nodes.resize(1);model.nodes[0].mesh=0;
     model.nodes[0].runtimeMutable=true;
-    model.bindWorld.push_back(aiverse::render::mat4::identity());
-    model.meshes.resize(1);aiverse::render::Primitive prim;prim.material=0;prim.indexCount=3;
+    model.bindWorld.push_back(nemi::render::mat4::identity());
+    model.meshes.resize(1);nemi::render::Primitive prim;prim.material=0;prim.indexCount=3;
     model.meshes[0].primitives.push_back(prim);
-    aiverse::render::ModelDraw draw;
-    draw.model=&model;draw.world=aiverse::render::mat4::translate({10,20,30});
-    std::vector<aiverse::render::mat4> nodes{aiverse::render::mat4::translate({1,2,3})};
+    nemi::render::ModelDraw draw;
+    draw.model=&model;draw.world=nemi::render::mat4::translate({10,20,30});
+    std::vector<nemi::render::mat4> nodes{nemi::render::mat4::translate({1,2,3})};
     draw.nodeWorld=&nodes;
     std::vector<GeometryClipmapLumaSceneCaster> out;
     require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==1&&
             out.back().triangle.a.x==11.f&&out.back().triangle.a.y==22.f&&out.back().triangle.a.z==33.f,
             "moving rigid draw uses current node and instance matrices");
-    nodes[0]=aiverse::render::mat4::translate({4,5,6});
+    nodes[0]=nemi::render::mat4::translate({4,5,6});
     require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2&&
             out.back().triangle.a.x==14.f&&out[0].triangle.a.x==11.f,
             "previous captured geometry remains immutable");
-    std::vector<aiverse::render::Material> materials=model.materials;
+    std::vector<nemi::render::Material> materials=model.materials;
     materials.push_back(materials.front());materials[1].castShadow=false;
     std::vector<int> nodeMaterial{1};draw.materials=&materials;draw.nodeMaterial=&nodeMaterial;
     require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
@@ -122,7 +122,7 @@ void rigidDrawCasterSource(){
     nodeMask[0]=1;draw.primitiveMaterialFilter=1;
     require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
             "primitive material filter matches Renderer3D");
-    draw.primitiveMaterialFilter=-1;draw.flags=aiverse::render::kDrawNoCastShadow;
+    draw.primitiveMaterialFilter=-1;draw.flags=nemi::render::kDrawNoCastShadow;
     require(appendLumaRigidDrawCasters(draw,true,1,out,4)&&out.size()==2,
             "noncasting ECS draw ignored");
     draw.flags=0;draw.layers=2;
@@ -144,17 +144,17 @@ void rigidDrawCasterSource(){
 void rigidModelCasterSource(){
     // Retained source vertices with fake valid buffer identities. This
     // exercises the CPU source contract, not GPU rendering.
-    aiverse::render::Model model;
+    nemi::render::Model model;
     model.vb.id=1;model.ib.id=2;
     model.vertices.resize(3);model.vertices[0].pos={0,0,0};
     model.vertices[1].pos={0,0,1};model.vertices[2].pos={1,0,0};
     model.indices={0,1,2};
     model.materials.resize(1);model.nodes.resize(1);model.nodes[0].mesh=0;
-    model.bindWorld.push_back(aiverse::render::mat4::translate({1,2,3}));
-    model.meshes.resize(1);aiverse::render::Primitive prim;prim.material=0;prim.indexCount=3;
+    model.bindWorld.push_back(nemi::render::mat4::translate({1,2,3}));
+    model.meshes.resize(1);nemi::render::Primitive prim;prim.material=0;prim.indexCount=3;
     model.meshes[0].primitives.push_back(prim);
     std::vector<GeometryClipmapLumaSceneCaster> out;
-    const auto world=aiverse::render::mat4::translate({10,20,30});
+    const auto world=nemi::render::mat4::translate({10,20,30});
     require(appendLumaRigidModelCasters(model,world,out,1)&&out.size()==1&&
             out[0].triangle.a.x==11.f&&out[0].triangle.a.y==22.f&&out[0].triangle.a.z==33.f,
             "actual rigid caster uses the selected model transform");
@@ -163,10 +163,10 @@ void rigidModelCasterSource(){
     model.meshes[0].primitives.push_back(prim);model.indices[2]=99;
     require(!appendLumaRigidModelCasters(model,world,out,4)&&out.size()==1,
             "invalid retained index leaves output unchanged");
-    model.indices[2]=2;model.materials[0].alpha=aiverse::render::AlphaMode::Mask;
+    model.indices[2]=2;model.materials[0].alpha=nemi::render::AlphaMode::Mask;
     require(!appendLumaRigidModelCasters(model,world,out,4)&&out.size()==1,
             "unsupported cutout shadow source refused");
-    model.materials[0].alpha=aiverse::render::AlphaMode::Opaque;
+    model.materials[0].alpha=nemi::render::AlphaMode::Opaque;
     model.materials[0].castShadow=false;
     require(appendLumaRigidModelCasters(model,world,out,4)&&out.size()==1,
             "non-casting material excluded");
@@ -874,7 +874,7 @@ void testMacroReceiverSources(){
     require(keys.size()==8,"all displaced receiver permutations");
 }
 void testTerrainAppearanceChartTransport(){
-    using namespace aiverse::render;
+    using namespace nemi::render;
     for(unsigned pattern=0;pattern<=6;++pattern){
         macro::AppearanceGpuParams profile{};
         profile.keys[1]=24u|(pattern<<8u);
@@ -906,7 +906,7 @@ void testTerrainAppearanceChartTransport(){
 }
 
 void testPbrOwner(){
-    using namespace aiverse::terrain;
+    using namespace nemi::terrain;
     TerrainMaterialPalette palette;
     palette[0]=TerrainMaterialSlot{"terrain-pbr/soil",100};
     palette[17]=TerrainMaterialSlot{"terrain-pbr/rock",37};
@@ -1076,7 +1076,7 @@ void testPbrOwner(){
     {
         struct Files {
             std::filesystem::path root=std::filesystem::temp_directory_path()/
-                ("aiverse_terrain_vt_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+                ("nemi_terrain_vt_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
             ~Files(){std::error_code ec;std::filesystem::remove_all(root,ec);}
             void page(size_t channel,VirtualPageKey key){
                 const auto p=root/std::to_string(channel)/VirtualTextureDiskQueue::relativePath(key);
@@ -1343,7 +1343,7 @@ void testPbrOwner(){
 }
 
 void testDisplacementOwner(){
-    using namespace aiverse::terrain;
+    using namespace nemi::terrain;
     TerrainMaterialPalette palette;
     palette[0]=TerrainMaterialSlot{"terrain-pbr/soil",800};
     palette[17]=TerrainMaterialSlot{"terrain-pbr/rock",1600};
@@ -1515,7 +1515,7 @@ void testDisplacementOwner(){
 }
 
 void testTerrainMacroAssetPublication(){
-    using namespace aiverse::terrain;
+    using namespace nemi::terrain;
     TerrainMaterialPalette palette;
     palette[0]=TerrainMaterialSlot{"terrain-pbr/import-soil",800};
     palette[17]=TerrainMaterialSlot{"terrain-pbr/import-rock",1600};
@@ -1669,7 +1669,7 @@ void testTerrainMacroAssetPublication(){
 }
 
 void testDisplacementResidualOwner(bool mixed=false){
-    using namespace aiverse::terrain;
+    using namespace nemi::terrain;
     TerrainMaterialPalette palette;
     palette[0]=TerrainMaterialSlot{"terrain-pbr/residual",800};
     if(mixed)palette[17]=TerrainMaterialSlot{"terrain-pbr/residual-overlay",1600};
@@ -2185,7 +2185,7 @@ void testTerrainMacroReliefSource(){
 }
 
 void testTerrainMacroRayVisibility(){
-    using namespace aiverse::terrain;
+    using namespace nemi::terrain;
     PbrFixture f;auto& d=f.geometry.d;auto& r=f.geometry.owner;
     d.info_.backend=Backend::Metal;d.info_.clipDepthZeroToOne=true;d.fence=1;
     require(r.initialize(d,PixelFormat::RGBA16F),"terrain ray owner");
@@ -2510,7 +2510,7 @@ void testTerrainMacroRayVisibility(){
 }
 
 void testTerrainMacroOwner(){
-    using namespace aiverse::terrain;
+    using namespace nemi::terrain;
     TerrainMaterialPalette palette;
     palette[0]=TerrainMaterialSlot{"terrain-pbr/soil",100};
     palette[17]=TerrainMaterialSlot{"terrain-pbr/rock",100};

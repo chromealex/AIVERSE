@@ -2,24 +2,24 @@
 
 ## CLI と中間データ
 
-Python 3.8+。Python パッケージは不要です。実行用ランチャーは `tools/importers/port/aiverse_port`（または下記の Python を明示する形）です：
+Python 3.8+。Python パッケージは不要です。実行用ランチャーは `tools/importers/port/nemi_port`（または下記の Python を明示する形）です：
 
 ```sh
-python3 tools/importers/port/aiverse_port.py scan /path/to/UnityProject
-python3 tools/importers/port/aiverse_port.py extract /path/to/UnityProject --out /tmp/port.json
-python3 tools/importers/port/aiverse_port.py emit /tmp/port.json --out /path/to/Imported
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
-python3 tools/importers/port/aiverse_port.py report /path/to/Imported
-python3 tools/importers/port/aiverse_port.py item /path/to/Imported --id ITEM_ID
-python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
+python3 tools/importers/port/nemi_port.py scan /path/to/UnityProject
+python3 tools/importers/port/nemi_port.py extract /path/to/UnityProject --out /tmp/port.json
+python3 tools/importers/port/nemi_port.py emit /tmp/port.json --out /path/to/Imported
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/Imported --scale 1 --mode auto
+python3 tools/importers/port/nemi_port.py report /path/to/Imported
+python3 tools/importers/port/nemi_port.py item /path/to/Imported --id ITEM_ID
+python3 tools/importers/port/nemi_port.py resolve /path/to/Imported --id ITEM_ID --how lua --reason 'Verified by scenario…'
 ```
 
 どのコマンドも JSON を出力し、失敗時はステータス 2 で終了します。`scan` は何も書きません。入力と出力のフォルダは重なってはいけません。
 同じ出力先への同時インポートは行わないでください。`extract` はソースのパス、完全なシリアライズ済みコンポーネント、フィールド、スクリプトの
-ソースコードとその使用箇所を記録します。`emit` はゲームのマニフェスト、ルール、マップ、`.aiverse`、コピーしたアセット、必要に応じて
+ソースコードとその使用箇所を記録します。`emit` はゲームのマニフェスト、ルール、マップ、`.nemi`、コピーしたアセット、必要に応じて
 スプライト/タイル/オーディオ/エフェクト、`port.json`、JSON/Markdown のレポートを書き出します。コピーしたアセットを書き出す時点で
 `sourceRoot` が存在している必要があります。生成される `.rpakignore` は、スクリプトの中間インデックスとレポートを実行時パックから除外します。
-マニフェストはインポートしたコンテンツに `external: true` を付け、aiversebuild はそれをリソースパックに引き継ぎます。
+マニフェストはインポートしたコンテンツに `external: true` を付け、nemibuild はそれをリソースパックに引き継ぎます。
 
 `--scale` は 1 メートルあたりのセル数、`--mode auto|2d|3d` はシーンの平面とカメラを選びます。Unity 3D は Z を反転し、Unity 2D は XY を地面に
 投影します。Godot の Vector2 は XZ に対応付けます。マップ上の座標が正になるよう原点を移動します。所有者を勝手に推定はしません。Unity の明示的な
@@ -53,7 +53,7 @@ python3 tools/importers/port/aiverse_port.py resolve /path/to/Imported --id ITEM
 - `port_item {path?,id}`：ソースの項目、コンポーネント、関連スクリプト、生成されたタイプ。
 - `port_resolve {path?,id,how,reason}`：検証済みの作業を注記（`rules`、`lua`、`native`、`dropped`）。
 
-MCP 経由のインポートは既存の VFX インポーターと同様に同期的で、大きなプロジェクトでは時間がかかることがあります。`AIVERSE_PYTHON` で
+MCP 経由のインポートは既存の VFX インポーターと同様に同期的で、大きなプロジェクトでは時間がかかることがあります。`NEMI_PYTHON` で
 インタープリターを選べます。コマンド引数に含まれる Windows シェルのメタ文字 `%`、`!`、引用符、改行は展開されず拒否されます。
 
 エージェントの作業手順：不足している項目を確認し、`rules_schema` を参照して、適切なメカニクスをまずデータで、次に Lua で、必要ならネイティブ
@@ -92,14 +92,14 @@ Unreal 用のヘルパーは `tools/importers/unreal_export/export.py` です。
 
 - 共通コードの移動後も、既存の VFX インポーターのテスト 34 件はすべて合格。
 - プロジェクトインポーターのテスト 15 件で、シリアライズの拒否、プレハブのオーバーライド、単位、保護された編集、冪等性（`port.json` の
-  再書き出しを含む）、ソース変更時の無効化、パスの安全性、スプライト/タイル、CLI による解決をカバー。`AIVERSE_PORT_HEADLESS` を使うと
+  再書き出しを含む）、ソース変更時の無効化、パスの安全性、スプライト/タイル、CLI による解決をカバー。`NEMI_PORT_HEADLESS` を使うと
   5 つのプロジェクトすべてが実際のエンジンで読み込まれ、Unity の戦闘プロジェクトはプレイヤー 1 の勝利で終わります。
 - C++ テストスイート：5857 件のチェック。サンドボックス内でのみ起きる localhost リスナーの失敗が 1 件あり、そのテストはネットワーク
   サンドボックスの外で単独実行すると合格（27 件）。追加の MCP ブリッジテストも合格（5 件）。
 - この変更とは無関係な既存のコンパイラ警告：`engine/fx/FxEffect.cpp:1058` の未使用の `fb`。
 
 公開されている RTS リポジトリ 2 つを `/tmp` にだけダウンロードしてインポートしました。**生成されたマップはすべて
-`aiverse_headless --max-seconds 0` で個別に読み込み**、最初/既定のマップだけではありません：
+`nemi_headless --max-seconds 0` で個別に読み込み**、最初/既定のマップだけではありません：
 
 | ソース | リビジョン | 結果 | レポート |
 |---|---|---|---|
@@ -119,11 +119,11 @@ macOS エディター/Metal はコンパイルできます。
 
 master のマージと互換性修正の後の最終確認：
 
-- macOS エディター（Metal）、aiversemcp、aiverse_headless、aiverse_tests を正常に再ビルド。
+- macOS エディター（Metal）、nemimcp、nemi_headless、nemi_tests を正常に再ビルド。
 - ソケット制限のあるサンドボックスの外での C++ テストスイート全体：**5930 件のチェック、失敗 0**。
 - CTest：既存の VFX インポーターとプロジェクトインポーターのターゲットが合格（Python テスト 34 + 15 件）。
 - 対象を絞った MCP ブリッジ：5 件。ネイティブエディターのビルド補助：42 件、すべて合格。
-- `aiversemcp --no-editor` によるエンドツーエンドのインポートは、入れ子の `options` を受け付け、scale=2 を適用し、空白とアポストロフィを
+- `nemimcp --no-editor` によるエンドツーエンドのインポートは、入れ子の `options` を受け付け、scale=2 を適用し、空白とアポストロフィを
   含む出力パスを扱えます。
 - `skirmish --seed 3`：青が 470 ゲーム秒で勝利。`mushrooms --seed 3`：赤が 92 秒で勝利。
 <!-- internal:end -->

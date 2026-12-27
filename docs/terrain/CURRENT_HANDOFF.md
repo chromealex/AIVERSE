@@ -45,8 +45,8 @@
 > confirmed **main behind=0** at merge.
 > [New standalone merge handoff](qa-2026-11-20-stage70-stage116-main-merge-handoff.md).
 > **Postmerge Stage116 CMake/CTest NOT RUN.** Build
-> `aiverse_retirement_pressure_tests` and
-> `aiverse_model_resource_owner_tests` in Release;
+> `nemi_retirement_pressure_tests` and
+> `nemi_model_resource_owner_tests` in Release;
 > Linux Vulkan/GLES acceptance and long four-owner integration
 > remain unverified. Existing Mac hardware forest PASS stays
 > attributed to `0133eb21`; PR #53 remains Draft.
@@ -102,8 +102,8 @@
 >
 > **Stage70 postmerge Stage114 Mac Release tests 2/2 PASS (2026-11-20):**
 > User's local Release build compiled
-> `aiverse_resource_retirement_tests` and
-> `aiverse_async_resource_retirement_tests`, then CTest
+> `nemi_resource_retirement_tests` and
+> `nemi_async_resource_retirement_tests`, then CTest
 > `resource_retirement_queue` and
 > `async_resource_retirement_queue` both PASS (0 failed,
 > 0.88 sec). [Executed-test handoff](qa-2026-11-20-stage70-stage114-mac-release-retirement-green-handoff.md).
@@ -162,7 +162,7 @@
 >
 > **Stage70 full Mac native/editor/Box3D CTest 271/271 PASS (2026-11-20):**
 > User supplied real unfiltered acceptance output: **271/271 tests
-> passed, 0 failed, 882.51s wall**. `aiverse_tests` (856.37s),
+> passed, 0 failed, 882.51s wall**. `nemi_tests` (856.37s),
 > `place` (26.12s), PHYSIS, NEREID, MetalGPU, SpectraFX and editor
 > groups all passed. This confirms the earlier shared Metal and
 > SpectraFX viewport compiler blockers were passed by this local build.
@@ -186,7 +186,7 @@
 >
 > **Stage70 Mac Metal compile blocker repaired in source (2026-11-20):**
 > Actual AppleClang full-build **FAIL** at ~29–30% on
-> `aiverse_spectrafx_metal_rhi_test`: `MetalDevice` methods were
+> `nemi_spectrafx_metal_rhi_test`: `MetalDevice` methods were
 > misparsed because `completedFrameSerial()` lacked its closing brace.
 > One-line shared Metal fix `0aa3321f37d1af16be442ff96c274205c9ad4e93`
 > is committed on the Terra integration branch; same original defect
@@ -253,7 +253,7 @@
 
 
 > **Focused native live-nutrient+fall CTest PASS — 2026-11-20:**
-> Mac Studio user reports `aiverse_physis_terraweave_fall_bridge_test`
+> Mac Studio user reports `nemi_physis_terraweave_fall_bridge_test`
 > built successfully; `physis_terraweave_fall_bridge` **1/1 PASS,
 > 0.84s**, covering PHYSIS weather, NEREID 4m body IDs, nutrient
 > conservation/archive/COW replay and the existing real Box3D fall
@@ -305,7 +305,7 @@
 > **Native Mac QA: 180/181 PASS, FBX=OFF fix staged (2026-11-20).**
 > User provided a full CTest summary: 180/181 passed, all dedicated
 > TerraWeave, PHYSIS and Place tests passed; only monolithic
-> `aiverse_tests` aborted loading `cube.fbx` with `AIVERSE_FBX=OFF`.
+> `nemi_tests` aborted loading `cube.fbx` with `NEMI_FBX=OFF`.
 > Code commit `92758e07` aligns the test runner's compile flag with
 > the disabled runtime FBX loader, preserving full FBX-on tests and
 > asserting an actionable disabled-loader error in FBX-off builds.
@@ -426,7 +426,7 @@ establish those separately. PR #24 remains Draft; no merge done.
 In the optimized Debug QA build, the original 16-client 4G/523-body
 strict `tickAvg < 5.0` scenario now **PASSES** at 0.766ms average,
 1.729ms worst (11 checks, 0 failed; 12.7s real wall time).
-The independent `aiverse_replica_tests` CTest executable also
+The independent `nemi_replica_tests` CTest executable also
 **PASSES 1/1** (2.36s real). Source case field/bandwidth/
 convergence/late join match the earlier workload with
 31,954 B/s/client and 0.0069m resting/late discrepancy.
@@ -434,7 +434,7 @@ This is real user-provided evidence, NOT a full unfiltered CTest
 or proof of ordinary -O0 Debug perf. Exact tested local SHA
 was not included in the pasted output; verify with `git rev-parse HEAD`.
 Next: full all-target build and one unfiltered CTest with
-`AIVERSE_PLACE_FAST_DEBUG=ON`, then actual integration/renderer QA.
+`NEMI_PLACE_FAST_DEBUG=ON`, then actual integration/renderer QA.
 
 ## Latest PHYSIS-proven Place performance QA backport
 
@@ -467,12 +467,12 @@ integration remain pending; PR #24 stays Draft.
 ## Latest QA blocker fixed: optional Box3D native smoke
 
 **Read first:** [Box3D native CMake/header fix and Mac Studio commands](qa-2026-11-19-box3d-native-smoke-fix.md).
-A real AppleClang build from `AIVERSE-terraweave-qa-fix` reported
+A real AppleClang build from `Nemi-terraweave-qa-fix` reported
 `fatal error: 'box3d/box3d.h' file not found` from the
 unconditionally included physics adapter in
 `terraweave_native_micro_compile_test.cpp`.
 The basic smoke is now physics-off-safe; a SEPARATE smoke target links
-`AIVERSE::physics` when Box3D is enabled. Full Linux/macOS QA enables
+`NEMI::physics` when Box3D is enabled. Full Linux/macOS QA enables
 physics, while isolated GCC/Clang checks cover physics-off.
 A signedness warning in `terraweave_model_test.cpp` was also corrected.
 These are committed source fixes, NOT yet independently compiled or
@@ -480,7 +480,7 @@ CTest-verified after the user's failure.
 
 ## Current integration/QA stage — source features frozen
 
-**Latest Mac CTest triage:** [2026-11-19 Mac Studio 131-test diagnostics](qa-2026-11-19-mac-ctest-triage.md): 94 passed, 33 Not Run from missing binaries, three importer tests missing `aiverse_headless`, and `skill_audit` three broken paths fixed in GitHub. GCC/Clang and full native CI were re-triggered; source fixes require a real rerun before being marked green.
+**Latest Mac CTest triage:** [2026-11-19 Mac Studio 131-test diagnostics](qa-2026-11-19-mac-ctest-triage.md): 94 passed, 33 Not Run from missing binaries, three importer tests missing `nemi_headless`, and `skill_audit` three broken paths fixed in GitHub. GCC/Clang and full native CI were re-triggered; source fixes require a real rerun before being marked green.
 
 **Original QA kickoff:** [2026-11-19 full native QA handoff](qa-2026-11-19-full-integration-handoff.md).
 The existing TerraWeave GCC/Clang workflow had an unterminated CTest
@@ -542,7 +542,7 @@ source fixes, and cross-branch integration.
 ## First next action
 
 Use an isolated worktree on `feature/terraweave`; first compile
-`aiverse_terraweave_micro_nutrient_test` and execute CTest
+`nemi_terraweave_micro_nutrient_test` and execute CTest
 `terraweave_micro_nutrient`, then add native ECS NEREID two-stream
 tests with a real confluence inside one former 32m tile, exact
 v1/v2→v3 archive migrations, rollback, input-order determinism,

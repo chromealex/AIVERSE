@@ -11,7 +11,7 @@ SCOPES = ("engine", "libraries", "apps", "examples", "sdk", "plugins", "tools", 
 SOURCE_SUFFIXES = {".h", ".hpp", ".hh", ".inl", ".inc", ".c", ".cc", ".cpp",
                    ".cxx", ".m", ".mm", ".metal", ".glsl", ".msl", ".vert",
                    ".frag", ".comp", ".py", ".ts", ".tsx", ".rs", ".lua", ".cmake"}
-LEGACY = r"aiverselib/algorithms/(Spatial|Bvh|SpatialTree|AdaptiveSpatial|HierarchicalSpatial)\.h"
+LEGACY = r"nemilib/algorithms/(Spatial|Bvh|SpatialTree|AdaptiveSpatial|HierarchicalSpatial)\.h"
 CANDIDATES = (
     r"(Spatial(Hash|Grid|Index|Tree|Query)|[Bb][Vv][Hh][248]?|[Qq]uadtree|[Oo]ctree|"
     r"[Ff]rustum|[Rr]ay[Cc]ast|rayQuery|query(AABB|Aabb|Point|Radius|Segment|Nearest|Sphere)|"

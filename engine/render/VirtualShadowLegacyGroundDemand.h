@@ -7,7 +7,7 @@
 #include "VirtualShadowLocalSampling.h"
 #include <map>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr int kLegacyShadowGroundSamplesPerAxis=8;
 inline bool legacyLocalShadowGroundRequests(std::span<const PointLight> lights,
         const LocalShadowProjectionSet& set,float originX,float originZ,float extent,int mapSize,
@@ -103,4 +103,4 @@ inline bool legacyLocalShadowGroundRequests(std::span<const PointLight> lights,
         return true;
     }catch(...){out.clear();return false;}
 }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -5,7 +5,7 @@
 #include "engine/spatial/GpuSparseVoxelOctree.h"
 #include <cmath>
 
-namespace aiverse::spatial::test45 {
+namespace nemi::spatial::test45 {
 // Closed UV sphere (CCW outward) plus a closed box, both watertight.
 inline void testMesh(std::vector<std::array<float,3>>& pos,std::vector<uint32_t>& idx,uint32_t seg){
     const float pi=3.14159265f;
@@ -146,4 +146,4 @@ inline void runSdfBvh(gfx::Device& d){
     gb.shutdown(d);
     std::cout<<"SPATIUM GPU SDF primitive BVH parity PASS\n";
 }
-} // namespace aiverse::spatial::test45
+} // namespace nemi::spatial::test45

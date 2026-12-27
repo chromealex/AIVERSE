@@ -17,12 +17,12 @@
     "docs/modeling.md",
     "engine/compute/ComputeTwinCatalog.h",
     "examples/modeling/texture-bake.json",
-    "libraries/include/aiverselib/modeling/GpuTextureBake.h",
-    "libraries/include/aiverselib/modeling/Modeling.h",
-    "libraries/include/aiverselib/modeling/TextureBake.h",
+    "libraries/include/nemilib/modeling/GpuTextureBake.h",
+    "libraries/include/nemilib/modeling/Modeling.h",
+    "libraries/include/nemilib/modeling/TextureBake.h",
     "libraries/modeling/Document.cpp",
     "libraries/modeling/TextureBake.cpp",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/modeling/modeling.cpp",
     "tests/modeling/texture_bake.cpp",
     "tests/render/compute_gpu_fixture.h",
@@ -40,15 +40,15 @@
       "note": "Document key \"bake\" (TextureBake.cpp): cage-ray normal, occlusion, curvature and wear (edge, dirt, chips; presets paintedMetal/oldMetal/dustyStone) from a source node into the node's UVs and, with lods:true, each LOD level; material copies per level; build report textureBakes.",
       "evidence": [
         "libraries/modeling/TextureBake.cpp",
-        "libraries/include/aiverselib/modeling/TextureBake.h",
+        "libraries/include/nemilib/modeling/TextureBake.h",
         "docs/evidence/modeling-texture-bake-0c0b3439.json"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Library layer (AIVERSE::lib_modeling); engine untouched except the shared compute twin catalog rows. Kernels header-only and shared by CPU and GPU; per-texel work twinned, linear setup passes exempt.",
+      "note": "Library layer (NEMI::lib_modeling); engine untouched except the shared compute twin catalog rows. Kernels header-only and shared by CPU and GPU; per-texel work twinned, linear setup passes exempt.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/TextureBake.h",
+        "libraries/include/nemilib/modeling/TextureBake.h",
         "engine/compute/ComputeTwinCatalog.h"
       ]
     },
@@ -56,15 +56,15 @@
       "status": "pass",
       "note": "Modeling.h: applyTextureBakes, textureBakeCatalog; TextureBake.h: makeBakeSource, bakeTraceTexel, bakeWearTexel, weldedCurvature; GpuTextureBake.h: GpuTextureBake.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/Modeling.h",
-        "libraries/include/aiverselib/modeling/GpuTextureBake.h"
+        "libraries/include/nemilib/modeling/Modeling.h",
+        "libraries/include/nemilib/modeling/GpuTextureBake.h"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-modeling skill: bake key, modeling_texture_bake, hitRatio guidance, example.",
+      "note": "nemi-modeling skill: bake key, modeling_texture_bake, hitRatio guidance, example.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md"
+        "skills/visuals/nemi-modeling/SKILL.md"
       ]
     },
     "mcp": {
@@ -119,7 +119,7 @@
       "status": "pass",
       "note": "No new third-party code; reuses FloatBoxHierarchy, MeshOps topology/noise, GpuNoise, stb_image_write via existing export.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/TextureBake.h"
+        "libraries/include/nemilib/modeling/TextureBake.h"
       ]
     },
     "headless": {
@@ -162,7 +162,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Real Vulkan engine frames (aiverse_modelview, lavapipe): plain low / baked low / detail source, close-up, maps. Devlog entry added on landing; no web demo for this authoring feature yet.",
+      "note": "Real Vulkan engine frames (nemi_modelview, lavapipe): plain low / baked low / detail source, close-up, maps. Devlog entry added on landing; no web demo for this authoring feature yet.",
       "evidence": [
         "docs/devlog/media/2026-12-12-modeling-texture-bake/low-baked-detail.png",
         "docs/devlog/media/2026-12-12-modeling-texture-bake/baked-close.png"
@@ -171,7 +171,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "modeling_texture_bake"

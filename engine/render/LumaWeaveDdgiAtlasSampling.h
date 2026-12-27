@@ -1,6 +1,6 @@
 #pragma once
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Tile layout: interior resolution, padded stride, columns, probe count.
 // Explicit bilinear reads preserve confidence and avoid neighboring tiles.
 inline std::string ddgiAtlasSamplingSource(bool metal){

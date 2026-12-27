@@ -9,7 +9,7 @@
 #include <random>
 #include <vector>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 
 static int failures=0;
 #define CHECK(cond) do{if(!(cond)){++failures;std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#cond);if(failures>20)std::exit(1);}}while(0)
@@ -113,7 +113,7 @@ static std::vector<uint32_t> replayGrid(const GpuHGridPacket& pk,const std::arra
 static void testGridPacking(){
     std::mt19937 rng(4747);
     for(int64_t base:{int64_t(4),int64_t(32)}){
-        aiverse::lib::algorithms::HierarchicalSpatial<3,uint32_t> g(base,12);
+        nemi::lib::algorithms::HierarchicalSpatial<3,uint32_t> g(base,12);
         std::uniform_int_distribution<int64_t> pos(-5000,5000);
         std::uniform_int_distribution<int> lvl(0,14);
         for(uint32_t id=0;id<3000;++id){

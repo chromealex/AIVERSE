@@ -12,7 +12,7 @@
 #include <limits>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct VirtualFallbackSavings {
     size_t originalBaseBytes = 0;
@@ -127,4 +127,4 @@ inline bool configureModelVirtualMaskedFallback(
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

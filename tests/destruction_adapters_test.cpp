@@ -1,15 +1,15 @@
 // SHATTER D7: adapters — PHYSIS fracture outbox, StructureDestruction import, breakables.
-#include "aiverselib/mechanics/BreakablesShatter.h"
+#include "nemilib/mechanics/BreakablesShatter.h"
 #include "engine/destruction/Adapters.h"
 #include "tests/AlwaysCheck.h"
 #include <functional>
 #include <iostream>
 #include <memory>
 
-using namespace aiverse;
-namespace ds = aiverse::destruction;
-namespace fr = aiverse::fracture;
-namespace mech = aiverse::lib::mechanics;
+using namespace nemi;
+namespace ds = nemi::destruction;
+namespace fr = nemi::fracture;
+namespace mech = nemi::lib::mechanics;
 
 static world::Bounds box(int x0, int y0, int x1, int y1) {
     return {{Real::fromInt(x0), Real::fromInt(y0), Real{}}, {Real::fromInt(x1), Real::fromInt(y1), Real::fromInt(1)}};
@@ -60,15 +60,15 @@ static void physisAdapter() {
     pend(w, house, 7);  // a destructible: its top chunks break
     pend(w, other, 7);
     const auto st = ds::deliverPhysisFractures(w);
-    AIVERSE_TEST_CHECK(st.pending == 3 && st.delivered == 2 && st.skipped == 1 && st.failed == 0);
-    AIVERSE_TEST_CHECK(physis::pendingNatureFractures(w).size() == 1 && physis::pendingNatureFractures(w)[0].entity == other);
-    AIVERSE_TEST_CHECK(ds::stats(w).queuedDamage == 2);
+    NEMI_TEST_CHECK(st.pending == 3 && st.delivered == 2 && st.skipped == 1 && st.failed == 0);
+    NEMI_TEST_CHECK(physis::pendingNatureFractures(w).size() == 1 && physis::pendingNatureFractures(w)[0].entity == other);
+    NEMI_TEST_CHECK(ds::stats(w).queuedDamage == 2);
     sim->step();
-    AIVERSE_TEST_CHECK(w.tryGetConst<ds::Chunk>(trunk)->health == 0 && w.tryGetConst<ds::Chunk>(wall)->health == 0);
-    AIVERSE_TEST_CHECK(w.tryGetConst<fr::Member>(crown)->detached);  // lost its trunk
+    NEMI_TEST_CHECK(w.tryGetConst<ds::Chunk>(trunk)->health == 0 && w.tryGetConst<ds::Chunk>(wall)->health == 0);
+    NEMI_TEST_CHECK(w.tryGetConst<fr::Member>(crown)->detached);  // lost its trunk
     // Delivered events never deliver twice; the keys grew past everything seen.
-    AIVERSE_TEST_CHECK(ds::deliverPhysisFractures(w).delivered == 0);
-    AIVERSE_TEST_CHECK(ds::allocateDamageKey(w) > w.tryGetConst<ds::DamageInbox>(ds::root(w))->lastKey);
+    NEMI_TEST_CHECK(ds::deliverPhysisFractures(w).delivered == 0);
+    NEMI_TEST_CHECK(ds::allocateDamageKey(w) > w.tryGetConst<ds::DamageInbox>(ds::root(w))->lastKey);
 }
 
 static void structureAdapter() {
@@ -83,25 +83,25 @@ static void structureAdapter() {
     pillar.fractureY = 2;
     beam.box = box(0, 3, 4, 4);
     beam.health = 80;
-    AIVERSE_TEST_CHECK(mech::addPiece(legacy, floor) && mech::addPiece(legacy, pillar) && mech::addPiece(legacy, beam));
+    NEMI_TEST_CHECK(mech::addPiece(legacy, floor) && mech::addPiece(legacy, pillar) && mech::addPiece(legacy, beam));
     std::optional<ds::StructureImport> imported;
     auto sim = make([&](Simulation& s) { imported = ds::importStructure(s.world(), legacy, mech::StructureConfig{}); });
-    AIVERSE_TEST_CHECK(imported && imported->pieces.size() == 3 && imported->children == 2);
+    NEMI_TEST_CHECK(imported && imported->pieces.size() == 3 && imported->children == 2);
     auto& w = sim->world();
     const Entity p = imported->pieces.at(2), b = imported->pieces.at(3);
-    AIVERSE_TEST_CHECK(w.tryGetConst<fr::Member>(imported->pieces.at(1))->anchored && ds::stats(w).dormant == 2);
+    NEMI_TEST_CHECK(w.tryGetConst<fr::Member>(imported->pieces.at(1))->anchored && ds::stats(w).dormant == 2);
     sim->step();
-    AIVERSE_TEST_CHECK(!w.tryGetConst<fr::Member>(b)->detached);  // the beam stands on the pillar
+    NEMI_TEST_CHECK(!w.tryGetConst<fr::Member>(b)->detached);  // the beam stands on the pillar
     // A blast at the pillar breaks it; its grid halves activate. The lower half touches the floor, the upper half the
     // beam, and the halves hold each other, so the structure keeps standing.
-    AIVERSE_TEST_CHECK(ds::applyStructureDamage(w, {1, {Real::fromRatio(1, 2), Real::fromInt(2), Real::fromRatio(1, 2)}, Real::fromRatio(1, 2), 100, {}}));
+    NEMI_TEST_CHECK(ds::applyStructureDamage(w, {1, {Real::fromRatio(1, 2), Real::fromInt(2), Real::fromRatio(1, 2)}, Real::fromRatio(1, 2), 100, {}}));
     sim->step();
-    AIVERSE_TEST_CHECK(w.tryGetConst<ds::Chunk>(p)->health == 0 && ds::stats(w).dormant == 0);
-    AIVERSE_TEST_CHECK(!w.tryGetConst<fr::Member>(b)->detached);
+    NEMI_TEST_CHECK(w.tryGetConst<ds::Chunk>(p)->health == 0 && ds::stats(w).dormant == 0);
+    NEMI_TEST_CHECK(!w.tryGetConst<fr::Member>(b)->detached);
     // Invalid legacy input.
     mech::StructureState bad = legacy;
     bad.pieces.begin()->second.health = 0;
-    AIVERSE_TEST_CHECK(!ds::importStructure(w, bad, mech::StructureConfig{}));
+    NEMI_TEST_CHECK(!ds::importStructure(w, bad, mech::StructureConfig{}));
 }
 
 static void breakables() {
@@ -113,19 +113,19 @@ static void breakables() {
     Entity crate = kNullEntity;
     auto sim = make([&](Simulation& s) { crate = mech::addShatterBreakable(s.world(), def, box(0, 0, 1, 1)); });
     auto& w = sim->world();
-    AIVERSE_TEST_CHECK(crate.valid());
+    NEMI_TEST_CHECK(crate.valid());
     using R = mech::ShatterBreakableResult;
-    AIVERSE_TEST_CHECK(mech::applyShatterBreakableDamage(w, def, crate, {1, 9, 2, 100, 0, {}}) == R::Immune);
-    AIVERSE_TEST_CHECK(mech::applyShatterBreakableDamage(w, def, crate, {2, 9, 1, 15, 0, {}}) == R::BelowThreshold);
-    AIVERSE_TEST_CHECK(mech::applyShatterBreakableDamage(w, def, crate, {3, 9, 1, 100, 0, {}}) == R::Queued);
+    NEMI_TEST_CHECK(mech::applyShatterBreakableDamage(w, def, crate, {1, 9, 2, 100, 0, {}}) == R::Immune);
+    NEMI_TEST_CHECK(mech::applyShatterBreakableDamage(w, def, crate, {2, 9, 1, 15, 0, {}}) == R::BelowThreshold);
+    NEMI_TEST_CHECK(mech::applyShatterBreakableDamage(w, def, crate, {3, 9, 1, 100, 0, {}}) == R::Queued);
     sim->step();
-    AIVERSE_TEST_CHECK(w.tryGetConst<ds::Chunk>(crate)->health == 50 && mech::shatterBreakableStage(def, w, crate) == 1);
-    AIVERSE_TEST_CHECK(mech::applyShatterBreakableDamage(w, def, crate, {4, 9, 3, 60, 0, {}}) == R::Queued);  // default scale
+    NEMI_TEST_CHECK(w.tryGetConst<ds::Chunk>(crate)->health == 50 && mech::shatterBreakableStage(def, w, crate) == 1);
+    NEMI_TEST_CHECK(mech::applyShatterBreakableDamage(w, def, crate, {4, 9, 3, 60, 0, {}}) == R::Queued);  // default scale
     sim->step();
-    AIVERSE_TEST_CHECK(w.tryGetConst<ds::Chunk>(crate)->health == 0 && mech::shatterBreakableStage(def, w, crate) == 2);
-    AIVERSE_TEST_CHECK(mech::applyShatterBreakableDamage(w, def, crate, {5, 9, 3, 60, 0, {}}) == R::Broken);
+    NEMI_TEST_CHECK(w.tryGetConst<ds::Chunk>(crate)->health == 0 && mech::shatterBreakableStage(def, w, crate) == 2);
+    NEMI_TEST_CHECK(mech::applyShatterBreakableDamage(w, def, crate, {5, 9, 3, 60, 0, {}}) == R::Broken);
     // Cosmetic debris: the broken crate spawns no gameplay body.
-    AIVERSE_TEST_CHECK(ds::stats(w).debrisBodies == 0);
+    NEMI_TEST_CHECK(ds::stats(w).debrisBodies == 0);
 }
 
 int main() {

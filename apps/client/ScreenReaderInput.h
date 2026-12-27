@@ -9,8 +9,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-namespace aiverse::client {
-namespace sri = aiverse::lib::gameplay::inputflow;
+namespace nemi::client {
+namespace sri = nemi::lib::gameplay::inputflow;
 class ScreenReaderInput {
 public:
     static constexpr const char* context = "Accessibility.ScreenReader";
@@ -54,4 +54,4 @@ private:
     sri::InputFlow flow_;
     platform::InputFlowAdapter adapter_;
 };
-} // namespace aiverse::client
+} // namespace nemi::client

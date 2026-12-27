@@ -1,6 +1,6 @@
 // Fake native plugin modules for studio_plugin_loader_test. Built twice:
-// base (AIVERSE_FAKE_DEPENDENT=0): a legacy aiverse-medical-1 module with no dependency.
-// dependent (AIVERSE_FAKE_DEPENDENT=1): aiverse-studio-1 and aiverse-studio-plugin-1 entry points plus aiverseBindV1.
+// base (NEMI_FAKE_DEPENDENT=0): a legacy aiverse-medical-1 module with no dependency.
+// dependent (NEMI_FAKE_DEPENDENT=1): aiverse-studio-1 and aiverse-studio-plugin-1 entry points plus aiverseBindV1.
 #include <string>
 #if defined(_WIN32)
 #define FAKE_EXPORT extern "C" __declspec(dllexport)
@@ -16,7 +16,7 @@ void answer(const char* op, void* ctx, Reply reply, const char* list, const char
     reply(ctx, std::string(op) == name ? 0 : 1, text.c_str());
 }
 }
-#if AIVERSE_FAKE_DEPENDENT
+#if NEMI_FAKE_DEPENDENT
 namespace { Request bound = nullptr; }
 FAKE_EXPORT void aiverseBindV1(Request dependency) { bound = dependency; }
 FAKE_EXPORT void aiverseStudioV1(const char* op, const char*, const char*, void* ctx, Reply reply) {

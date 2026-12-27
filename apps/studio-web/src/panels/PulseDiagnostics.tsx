@@ -179,7 +179,7 @@ export function Survey(nav:Navigation & {data:PulseSurvey;capture?:string}) {
         </tr>;
       })}</tbody>
     </table></div>
-    <small>{t('Inspect a lane by selecting its recording in AIVERSE_PULSE_CAPTURE before launching Studio.')}</small>
+    <small>{t('Inspect a lane by selecting its recording in NEMI_PULSE_CAPTURE before launching Studio.')}</small>
   </StudioSection>;
 }
 

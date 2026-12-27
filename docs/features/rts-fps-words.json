@@ -189,23 +189,23 @@
     "examples/libraries/bots/main.cpp",
     "examples/native/libraries/BotConsumer.cpp",
     "libraries/catalog.json",
-    "libraries/include/aiverselib/animation/AnimationAssetLoader.h",
-    "libraries/include/aiverselib/animation/HumanoidRetarget.h",
-    "libraries/include/aiverselib/bots/Commander.h",
-    "libraries/include/aiverselib/bots/Rts.h",
-    "libraries/include/aiverselib/bots/SquadRoles.h",
-    "libraries/include/aiverselib/mechanics/EcsImpactQueueSystems.h",
-    "libraries/include/aiverselib/mechanics/EcsInventorySystems.h",
-    "libraries/include/aiverselib/mechanics/EcsVfxPresentation.h",
-    "libraries/include/aiverselib/mechanics/HeroMatch.h",
-    "libraries/include/aiverselib/mechanics/SpectraFX.h",
-    "libraries/include/aiverselib/mechanics/WeaponMods.h",
-    "skills/ai/aiverse-bots-combatant/SKILL.md",
-    "skills/ai/aiverse-bots-commander/SKILL.md",
-    "skills/ai/aiverse-bots-configure/SKILL.md",
-    "skills/ai/aiverse-bots-tune/SKILL.md",
+    "libraries/include/nemilib/animation/AnimationAssetLoader.h",
+    "libraries/include/nemilib/animation/HumanoidRetarget.h",
+    "libraries/include/nemilib/bots/Commander.h",
+    "libraries/include/nemilib/bots/Rts.h",
+    "libraries/include/nemilib/bots/SquadRoles.h",
+    "libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h",
+    "libraries/include/nemilib/mechanics/EcsInventorySystems.h",
+    "libraries/include/nemilib/mechanics/EcsVfxPresentation.h",
+    "libraries/include/nemilib/mechanics/HeroMatch.h",
+    "libraries/include/nemilib/mechanics/SpectraFX.h",
+    "libraries/include/nemilib/mechanics/WeaponMods.h",
+    "skills/ai/nemi-bots-combatant/SKILL.md",
+    "skills/ai/nemi-bots-commander/SKILL.md",
+    "skills/ai/nemi-bots-configure/SKILL.md",
+    "skills/ai/nemi-bots-tune/SKILL.md",
     "skills/catalog.json",
-    "tests/libraries/bots/aiverse_tests.cpp",
+    "tests/libraries/bots/nemi_tests.cpp",
     "tests/libraries/bots/fps_tests.cpp",
     "tests/libraries/bots/navmesh_tests.cpp",
     "tools/genre/check_engine_genre_free.py",
@@ -234,7 +234,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverselib/bots/Commander.h (CommanderBot, commanderConfig), engine/bots/Combatant.h (combatantConfig, combatantCommand); no forwarders.",
+      "note": "nemilib/bots/Commander.h (CommanderBot, commanderConfig), engine/bots/Combatant.h (combatantConfig, combatantCommand); no forwarders.",
       "evidence": [
         "docs/agent-handoffs/rts-fps-words-initial.md"
       ]
@@ -331,7 +331,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-action-bots"
+      "nemi-action-bots"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -5,7 +5,7 @@
 #include "engine/game/GameCore.h"
 #include "engine/game/DirectControl.h"
 
-namespace aiverse::net::city {
+namespace nemi::net::city {
 namespace {
 game::GameCore& mod(Simulation& sim) { return sim.module().as<game::GameCore>(); }
 Real cell(uint16_t q) { return fromQ16(int64_t(q) << (kQ16FracBits - 6)); }

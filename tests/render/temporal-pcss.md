@@ -19,8 +19,8 @@ This change extends the existing PCSS improvement in PR #6. It **does not** intr
 ## Validation checklist
 
 1. Run `python3 tests/render/check_model_lod_shaders.py` to check GLSL desktop/GLES model variants.
-2. Build `aiverse_hdr_scene` and (on macOS) `aiverse_hdr_gl` with `AIVERSE_BUILD_HDR_TESTS=ON`.
-3. Capture `AIVERSE_CONTACT_SHADOW_TEST=1` with `AIVERSE_SHADOW_FIXED=1` and without it, following `tests/render/contact-shadows.md`.
+2. Build `nemi_hdr_scene` and (on macOS) `nemi_hdr_gl` with `NEMI_BUILD_HDR_TESTS=ON`.
+3. Capture `NEMI_CONTACT_SHADOW_TEST=1` with `NEMI_SHADOW_FIXED=1` and without it, following `tests/render/contact-shadows.md`.
 4. With high-quality postprocessing and ScreenLighting on, pan the camera across the building and foliage shadow edges; look for remaining stipple and ghosting at depth discontinuities.
 5. Repeat with ScreenLighting off: there must be no new shadow flicker. Profile performance on Metal.
 

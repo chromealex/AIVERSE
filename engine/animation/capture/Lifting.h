@@ -27,7 +27,7 @@
 #include <cmath>
 #include <optional>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 struct LiftSettings {
     float subjectHeight = 1.7f;      // metres; sets absolute scale and camera distance
@@ -333,4 +333,4 @@ inline LiftReport liftTrack(CaptureTrack& t, const LiftSettings& s = {}) {
     return r;
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

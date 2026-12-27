@@ -18,7 +18,7 @@
 
 #include "engine/atlas/AtlasFormat.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 class GpuResourceRetirement;
 
 
@@ -119,4 +119,4 @@ bool loadContentImage(const std::string& path, atlas::Image& image);
 // Decodes an image file in memory to RGBA8 (top row first). Returns false on bad data.
 bool decodeImage(const std::string& bytes, int& w, int& h, std::vector<uint8_t>& rgba);
 
-} // namespace aiverse::render
+} // namespace nemi::render

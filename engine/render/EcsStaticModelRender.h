@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Optional presentation component. Presence makes an Entity eligible for a
 // single static model draw; no game-module/vehicle-specific concepts are involved.
@@ -39,17 +39,17 @@ struct EcsStaticModelRender {
 // Submit is a presentation callback, permitting a mock sink in CPU-only tests
 // or custom per-project presentation hooks without linking game-module modules.
 template<class AssetResolver, class StableKey, class Submit>
-size_t visitEcsStaticModels(const aiverse::World& world,
+size_t visitEcsStaticModels(const nemi::World& world,
                             AssetResolver&& resolve,
                             StableKey&& stableKey,
                             Submit&& submit,
-                            aiverse::Vec3 renderOrigin = {}) {
+                            nemi::Vec3 renderOrigin = {}) {
     size_t submitted = 0;
     world.eachExistingConst<EcsStaticModelRender>(
-        [&](aiverse::Entity entity, const EcsStaticModelRender& view) {
+        [&](nemi::Entity entity, const EcsStaticModelRender& view) {
             if (!view.visible || !view.assetKey || !view.appearanceRevision)
                 return;
-            const auto* xf = world.tryGetConst<aiverse::WorldTransform>(entity);
+            const auto* xf = world.tryGetConst<nemi::WorldTransform>(entity);
             if (!xf) return; // without the hierarchy-derived transform: not ready
             const Model* model = resolve(view.assetKey);
             if (!model) return;
@@ -72,15 +72,15 @@ size_t visitEcsStaticModels(const aiverse::World& world,
 // Public native/project-facing integration. Render only: simulation tick,
 // authoritative serialization and deterministic hashes are untouched.
 template<class AssetResolver, class StableKey>
-size_t drawEcsStaticModels(const aiverse::World& world,
+size_t drawEcsStaticModels(const nemi::World& world,
                            Renderer3D& renderer,
                            AssetResolver&& resolve,
                            StableKey&& stableKey,
-                           aiverse::Vec3 renderOrigin = {}) {
+                           nemi::Vec3 renderOrigin = {}) {
     return visitEcsStaticModels(world,
         std::forward<AssetResolver>(resolve),
         std::forward<StableKey>(stableKey),
-        [&renderer](aiverse::Entity, const ModelDraw& draw) {
+        [&renderer](nemi::Entity, const ModelDraw& draw) {
             renderer.drawModel(draw);
         }, renderOrigin);
 }
@@ -90,9 +90,9 @@ size_t drawEcsStaticModels(const aiverse::World& world,
 // This is not a simulation system: renderer caches never enter rollback state.
 template<class StableKey>
 void invalidateEcsStaticModel(Renderer3D& renderer,
-                              aiverse::Entity entity,
+                              nemi::Entity entity,
                               StableKey&& stableKey) {
     renderer.invalidateStaticModelCache(stableKey(entity));
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

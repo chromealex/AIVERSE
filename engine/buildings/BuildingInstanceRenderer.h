@@ -12,7 +12,7 @@
 #include <set>
 #include <map>
 
-namespace aiverse::building {
+namespace nemi::building {
 using lib::systems::BuildingInstanceTemplate;
 using lib::systems::BuildingPlacedInstance;
 struct BuildingInstanceDrawStats {size_t instances=0,uniqueModels=0,uploadedModels=0;};
@@ -108,4 +108,4 @@ inline bool prepareBuildingInstanceFrame(gfx::Device& device,
     for(const auto& i:instances)refs.push_back(&i);
     return prepareBuildingInstancePointerFrame(device,deviceLease,cache,refs,renderOrigin,cellSize,resolve,out,error,surfaces);
 }
-} // namespace aiverse::building
+} // namespace nemi::building

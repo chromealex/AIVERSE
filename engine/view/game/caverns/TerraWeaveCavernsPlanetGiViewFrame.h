@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetGiViewFrame {
     render::SphereViewFrame frame;
     std::map<std::string,render::float3> centers; // already in view space
@@ -92,4 +92,4 @@ inline CavePlanetGiOtherProject exactCavePlanetGiBaselineRemap(
         return mapping.at(id).at(key(p)).target;
     };
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

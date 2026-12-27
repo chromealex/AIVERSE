@@ -12,7 +12,7 @@
     "docs/online-backend.md",
     "engine/actor/CMakeLists.txt",
     "engine/world/NativeRestartState.h",
-    "skills/world/aiverse-persistent-world/SKILL.md",
+    "skills/world/nemi-persistent-world/SKILL.md",
     "tests/actor/authority_handoff.py",
     "tests/actor/tests.cpp",
     "tests/actor/vehicles.inc",
@@ -51,7 +51,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-persistent-world covers handoff and legacy data.",
+      "note": "nemi-persistent-world covers handoff and legacy data.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-twelve.md",
         "docs/evidence/multiplayer-wave-twelve-7538875b71.json"
@@ -173,7 +173,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-persistent-world"
+      "nemi-persistent-world"
     ],
     "mcp_tools": [
       "world_save_status",

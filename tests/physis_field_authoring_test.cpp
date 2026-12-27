@@ -3,9 +3,9 @@
 #include <cstdio>
 #include <cmath>
 #include <limits>
-using namespace aiverse;
-using namespace aiverse::editor;
-using namespace aiverse::editor::physis_authoring;
+using namespace nemi;
+using namespace nemi::editor;
+using namespace nemi::editor::physis_authoring;
 namespace {
 int failures=0;
 #define CHECK(v) do { if(!(v)){std::printf("PHYSIS FIELD EDIT FAIL %s:%d %s\n",__FILE__,__LINE__,#v);++failures;} } while(0)

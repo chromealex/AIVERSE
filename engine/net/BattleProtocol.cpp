@@ -1,6 +1,6 @@
 #include "BattleProtocol.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 namespace {
 void blob(ByteWriter& w, const Bytes& b) { w.u32(uint32_t(b.size())); w.buf.insert(w.buf.end(), b.begin(), b.end()); }
@@ -41,4 +41,4 @@ bool decode(ByteReader& r, ResultReportMsg& m) { m.tick = r.u32(); return blob(r
 
 Bytes encodeAway(bool away) { Writer w(Msg::Away); w.boolean(away); return w.buf; }
 
-} // namespace aiverse::net
+} // namespace nemi::net

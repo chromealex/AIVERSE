@@ -1,8 +1,8 @@
 // Stage 104: real Renderer3D + SpectraFxSceneHost on production Metal RHI.
 // Compares four independently rendered offscreen scenes for two cameras,
 // verifies scene-depth occlusion and live reset, without FPS/RTS game code.
-// Production GfxMetal/Renderer3D/ParticleSystem are linked via aiverse_runtime.
-// No AppKit window is created; PlatformMac's regular main calls aiverseMain.
+// Production GfxMetal/Renderer3D/ParticleSystem are linked via nemi_runtime.
+// No AppKit window is created; PlatformMac's regular main calls nemiMain.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -26,39 +26,39 @@ void expect(bool ok,const char* message) {
     if(!ok){std::fprintf(stderr,"FAIL [spectrafx-metal-scene] %s\n",message);++failures;}
 }
 struct Target {
-    aiverse::gfx::TextureHandle color, depth;
+    nemi::gfx::TextureHandle color, depth;
 };
-Target createTarget(aiverse::gfx::Device& device) {
-    aiverse::gfx::TextureDesc d{};
+Target createTarget(nemi::gfx::Device& device) {
+    nemi::gfx::TextureDesc d{};
     d.width=d.height=kSide;d.renderTarget=true;
-    d.format=aiverse::gfx::PixelFormat::RGBA8;
+    d.format=nemi::gfx::PixelFormat::RGBA8;
     d.label="SpectraFX Renderer3D scene acceptance color";
     const auto color=device.createTexture(d);
-    d.format=aiverse::gfx::PixelFormat::Depth;
+    d.format=nemi::gfx::PixelFormat::Depth;
     d.label="SpectraFX Renderer3D scene acceptance depth";
     return {color,device.createTexture(d)};
 }
-void destroyTarget(aiverse::gfx::Device& d,Target& t) {
+void destroyTarget(nemi::gfx::Device& d,Target& t) {
     if(t.color.valid())d.destroyTexture(t.color);
     if(t.depth.valid())d.destroyTexture(t.depth);
     t={};
 }
-aiverse::fx::SpectraFxView viewOf(const aiverse::render::Camera& camera,
-                                 const aiverse::gfx::Device& device) {
+nemi::fx::SpectraFxView viewOf(const nemi::render::Camera& camera,
+                                 const nemi::gfx::Device& device) {
     const auto vp=camera.proj(1.0f,device.info().clipDepthZeroToOne)*camera.view();
-    return aiverse::fx::SpectraFxView::fromCamera(camera,vp,kSide,kSide);
+    return nemi::fx::SpectraFxView::fromCamera(camera,vp,kSide,kSide);
 }
-aiverse::gfx::PassDesc pass(Target t) {
-    aiverse::gfx::PassDesc p{};
+nemi::gfx::PassDesc pass(Target t) {
+    nemi::gfx::PassDesc p{};
     p.colorTarget=t.color;p.depthTarget=t.depth;
     p.clearColor[0]=p.clearColor[1]=p.clearColor[2]=0.01f;
     p.clearColor[3]=1.0f;
     return p;
 }
 // Optional pixel evidence for visual QA (no files in ordinary CI runs).
-// Set AIVERSE_SPECTRAFX_SCENE_CAPTURE=/tmp/spectrafx-scene to write PPMs.
+// Set NEMI_SPECTRAFX_SCENE_CAPTURE=/tmp/spectrafx-scene to write PPMs.
 bool capture(const char* suffix,const std::vector<uint8_t>& rgba) {
-    const char* prefix=std::getenv("AIVERSE_SPECTRAFX_SCENE_CAPTURE");
+    const char* prefix=std::getenv("NEMI_SPECTRAFX_SCENE_CAPTURE");
     if(!prefix || !*prefix) return true;
     if(rgba.size()!=size_t(kSide*kSide*4))return false;
     const std::string path=std::string(prefix)+"-"+suffix+".ppm";
@@ -111,7 +111,7 @@ int maxDelta(const std::vector<uint8_t>& a,const std::vector<uint8_t>& b) {
 }
 }
 
-int aiverseMain(int,char**) {
+int nemiMain(int,char**) {
     @autoreleasepool {
         id<MTLDevice> metal=MTLCreateSystemDefaultDevice();
         if(!metal) {
@@ -122,7 +122,7 @@ int aiverseMain(int,char**) {
         layer.device=metal;
         layer.frame=CGRectMake(0,0,kSide,kSide);
         layer.drawableSize=CGSizeMake(kSide,kSide);
-        auto device=aiverse::gfx::createMetalDevice((__bridge void*)layer);
+        auto device=nemi::gfx::createMetalDevice((__bridge void*)layer);
         if(!device || !device->supportsCompute()) {
             std::puts("SKIP [spectrafx-metal-scene] RHI compute unavailable");
             return 77;
@@ -130,16 +130,16 @@ int aiverseMain(int,char**) {
         std::printf("[spectrafx-metal-scene] device=%s\n",
                     device->info().name.c_str());
 
-        aiverse::render::Renderer3D renderer;
+        nemi::render::Renderer3D renderer;
         if(!renderer.init(*device)) {
             std::fprintf(stderr,"FAIL [spectrafx-metal-scene] Renderer3D init: %s\n",
                          device->lastError().c_str());
             return 1;
         }
-        renderer.setShadowQuality(aiverse::render::ShadowQuality::Off);
+        renderer.setShadowQuality(nemi::render::ShadowQuality::Off);
         renderer.setTraceEnabled(false);
         renderer.setModelReflectionsEnabled(false);
-        renderer.lights.setQuality(aiverse::render::LightQuality::Off);
+        renderer.lights.setQuality(nemi::render::LightQuality::Off);
         renderer.lighting.fogDensity=0;
 
         // In-memory, project-owned authoring assets; no fixed gameplay,
@@ -158,7 +158,7 @@ int aiverseMain(int,char**) {
             "routes":[{"eventType":42,"asset":"scene_test",
                        "enabled":true,"ownPlayerOnly":true}]
         })JSON";
-        aiverse::fx::SpectraFxSceneHost fx;
+        nemi::fx::SpectraFxSceneHost fx;
         const auto reader=[&](const std::string& name,std::string& content){
             if(name=="fx/gpu/routes.json"){content=routes;return true;}
             if(name=="fx/gpu/scene_test.gpu.json"){content=gpuAsset;return true;}
@@ -172,9 +172,9 @@ int aiverseMain(int,char**) {
             renderer.shutdown();
             return 1;
         }
-        fx.setQuality(aiverse::fx::FxQuality::High);
+        fx.setQuality(nemi::fx::FxQuality::High);
 
-        aiverse::render::MeshBuilder geometry;
+        nemi::render::MeshBuilder geometry;
         const auto opaque=geometry.box({0,0,0},{0.65f,0.65f,0.65f})
                                   .upload(*device);
         expect(opaque.vb.valid()&&opaque.ib.valid(),
@@ -191,7 +191,7 @@ int aiverseMain(int,char**) {
             return 1;
         }
 
-        aiverse::render::Camera cameraA;
+        nemi::render::Camera cameraA;
         cameraA.target={0,0,0};
         cameraA.distance=5;
         cameraA.pitch=0;
@@ -207,23 +207,23 @@ int aiverseMain(int,char**) {
 
         // Simple opaque blue box is deliberately placed between eye
         // (z=5) and the particle center (z=0) to test hardware depth.
-        const auto renderView=[&](const aiverse::render::Camera& camera,
-                                  const aiverse::fx::SpectraFxView& view,
+        const auto renderView=[&](const nemi::render::Camera& camera,
+                                  const nemi::fx::SpectraFxView& view,
                                   Target target,bool includeFx) {
             if(includeFx)
                 expect(fx.prepareRenderView(view),
                        "prepare each camera without repeating simulation");
             renderer.beginScene(camera,kSide,kSide);
-            renderer.drawMesh(opaque,aiverse::render::mat4::translate({0,0,1}),
+            renderer.drawMesh(opaque,nemi::render::mat4::translate({0,0,1}),
                               {0.04f,0.08f,0.38f,1},
-                              aiverse::render::kDrawUnlit);
+                              nemi::render::kDrawUnlit);
             renderer.render(pass(target));
             if(includeFx)fx.render(renderer.lighting,view);
             device->endPass();
         };
         device->beginFrame(kSide,kSide);
-        aiverse::fx::SpectraFxCue cue{};
-        cue.id=42;cue.key=7;cue.action=aiverse::fx::SpectraFxCue::Action::Play;
+        nemi::fx::SpectraFxCue cue{};
+        cue.id=42;cue.key=7;cue.action=nemi::fx::SpectraFxCue::Action::Play;
         cue.position={0,0,0};cue.direction={0,1,0};
         expect(fx.enqueueCue(cue,true,fx.cueEpoch()),
                "enqueue generic presentation cue");
@@ -299,15 +299,15 @@ int aiverseMain(int,char**) {
         // Stage 107: PRISMA owns postprocessing. SpectraFX is drawn into
         // Renderer3D's HDR scene BEFORE resolvePostFx, never added as a
         // post-tonemap UI overlay. Use real production RHI / pipelines.
-        aiverse::render::PostFx prisma;
+        nemi::render::PostFx prisma;
         expect(prisma.init(*device),
                "production PRISMA postprocessor initializes on Metal");
-        prisma.setQuality(aiverse::render::PostFxQuality::High);
-        prisma.configure(aiverse::Json::parse(R"JSON({
+        prisma.setQuality(nemi::render::PostFxQuality::High);
+        prisma.configure(nemi::Json::parse(R"JSON({
             "hdr":"on",
             "effects":[{"type":"bloom","threshold":0.35,"intensity":0.7},
                        {"type":"colorGrade","exposure":0}]
-        })JSON"),aiverse::Json{});
+        })JSON"),nemi::Json{});
         expect(prisma.active() && prisma.hdrRequested(),
                "PRISMA HDR and Bloom configured for FX scene");
 
@@ -318,9 +318,9 @@ int aiverseMain(int,char**) {
                 expect(fx.prepareRenderView(va),
                        "alpha/LOD prepared before PRISMA HDR scene encoder");
             renderer.beginScene(cameraA,kSide,kSide);
-            renderer.drawMesh(opaque,aiverse::render::mat4::translate({0,0,1}),
+            renderer.drawMesh(opaque,nemi::render::mat4::translate({0,0,1}),
                               {0.04f,0.08f,0.38f,1},
-                              aiverse::render::kDrawUnlit);
+                              nemi::render::kDrawUnlit);
             renderer.render(pass(target),&prisma);
             expect(prisma.linearScene(),
                    "Renderer3D opened PRISMA linear HDR scene target");

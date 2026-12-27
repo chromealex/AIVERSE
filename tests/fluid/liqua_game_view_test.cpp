@@ -1,7 +1,7 @@
 // LIQUA in the game view (no GPU): sceneFromSim copies every volume's particles into GameScene::liquids with the
 // recorded look (preset per material slot, splat radius), places them between ticks along their velocity, guesses
 // the look of slots without a preset, and leaves GameScene::liquids empty for maps without liquid.
-// Skips (77) without the installed sample templates (AIVERSE_TEMPLATES_DIR).
+// Skips (77) without the installed sample templates (NEMI_TEMPLATES_DIR).
 #include "engine/data/JsonCompose.h"
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/GpuLiquaSurface.h"
@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
+using namespace nemi;
 
 static void check(bool ok, const std::string& why) { if (!ok) throw std::runtime_error(why); }
 
@@ -39,14 +39,14 @@ static std::unique_ptr<Simulation> make(const std::string& base, bool liquid) {
 #include "liqua_pass_fixture.h"
 #endif
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
 #if defined(__APPLE__)
     if (argc==2 && std::string(argv[1])=="--metal-passes") return game::test::checkLiquidPasses();
 #else
     (void)argc;
     (void)argv;
 #endif
-    const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms/";
+    const std::string base = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms/";
     if (!std::filesystem::exists(base + "rules.json")) { std::printf("SKIP no mushrooms template\n"); return 77; }
     try {
         using fluid::LiquaPreset;

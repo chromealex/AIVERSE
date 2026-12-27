@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 // Same character set and length as engine/sim/LiveEdit.h liveEditName:
 // payload names are emitted without JSON escaping.
@@ -295,4 +295,4 @@ private:
     std::vector<HistoryEntry> entries_;
 };
 
-} // namespace aiverse::markup
+} // namespace nemi::markup

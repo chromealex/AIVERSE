@@ -2,7 +2,7 @@
 #include "Modules.h"
 #include "ServicePolicy.h"
 #include <algorithm>
-namespace aiverse::meta {
+namespace nemi::meta {
 using namespace detail;
 using namespace policy;
 namespace {
@@ -165,4 +165,4 @@ Json Service::view(const std::string &p, Time now) const {
         project(config_, state_, p, now, out);
     return out;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

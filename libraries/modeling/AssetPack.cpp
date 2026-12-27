@@ -6,7 +6,7 @@
 // GPU-TWIN: exempt — package export is offline I/O run once per pack: GLB writing, JSON and the CPU thumbnail
 // fallback (renderThumbnail) used only when no engine preview frame is supplied. Nothing here runs per frame or
 // feeds the simulation.
-#include <aiverselib/modeling/AssetPack.h>
+#include <nemilib/modeling/AssetPack.h>
 // Static stb_image_write copy for JPEG only: the other writers stay unreferenced, keep -Werror builds quiet.
 #if defined(__GNUC__) || defined(__clang__)
 #pragma GCC diagnostic push
@@ -25,7 +25,7 @@
 #include <regex>
 #include <set>
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 const char *const kLangs[] = {"ru", "zh-CN", "ja", "ko", "es", "pt-BR", "de", "fr"};
 const char *const kLicenses[] = {"MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "Zlib", "CC0-1.0", "CC-BY-4.0",
@@ -145,9 +145,9 @@ std::string jpegUnder(const std::vector<uint8_t> &rgb, int w, int h, size_t limi
 std::string readme(const Json &m, const Json &catalog, bool sources, bool thumbs, const std::string &previewSource) {
     std::string r = "# " + m.getStr("title") + "\n\n" + m.getStr("summary") + "\n\n";
     if (m.has("description")) r += m.getStr("description") + "\n\n";
-    r += "Install into a project:\n\n```sh\npython3 tools/pkg/aiverse_pkg.py add " + m.getStr("id") +
+    r += "Install into a project:\n\n```sh\npython3 tools/pkg/nemi_pkg.py add " + m.getStr("id") +
          " --project <project>\n```\n\nModels go to `<project>/" + m["install"].getStr("mount") +
-         "`. In AIVERSE Studio the package is in Catalog → Packs, and agents install it with the MCP operation "
+         "`. In Nemi Studio the package is in Catalog → Packs, and agents install it with the MCP operation "
          "`package_add`.\n\n";
     r += "| Model | File | Triangles per LOD |\n|---|---|---|\n";
     for (const auto &model : catalog["models"].items()) {
@@ -163,7 +163,7 @@ std::string readme(const Json &m, const Json &catalog, bool sources, bool thumbs
              "`<project>/models/source/` to change it in Studio's Modeling panel or with the `modeling_*` MCP "
              "operations, then export it again.\n\n";
     if (thumbs) r += "`thumbnails/` holds a 256 px picture of every model.\n\n";
-    r += "Made with the AIVERSE modeling library (`modeling_pack_export`); preview: " +
+    r += "Made with the Nemi modeling library (`modeling_pack_export`); preview: " +
          std::string(previewSource == "engine" ? "engine frames from Studio" : "offline thumbnails of the exported models") +
          ".\n\nLicence: " + m.getStr("license");
     std::string authors;
@@ -317,7 +317,7 @@ Json assetPackSpec(const Json &in) {
         require(in["authors"].isArray() && in["authors"].size() <= 16, "authors must be an array of names");
         for (const auto &a : in["authors"].items()) {
             require(a.isString() && !a.str().empty() && a.str().size() <= 80, "author names are 1..80 characters");
-            require(a.str() != "AIVERSE", "\"AIVERSE\" marks official packages; only the catalog owner sets it there");
+            require(a.str() != "Nemi", "\"Nemi\" marks official packages; only the catalog owner sets it there");
             authors.push(a);
         }
     }
@@ -401,7 +401,7 @@ AssetPack buildAssetPack(const Json &rawSpec, const std::vector<AssetPackInput> 
     auto catalog = Json::object(), models = Json::array(), provides = Json::array(), viewerItems = Json::array();
     auto warnings = Json::array();
     catalog.set("schema", Json::number(int64_t(1)));
-    catalog.set("generator", Json::string("AIVERSE modeling asset pack (modeling_pack_export)"));
+    catalog.set("generator", Json::string("Nemi modeling asset pack (modeling_pack_export)"));
     catalog.set("package", Json::string(id));
     catalog.set("version", spec["version"]);
     int64_t triangles = 0;
@@ -553,4 +553,4 @@ AssetPack buildAssetPack(const Json &rawSpec, const std::vector<AssetPackInput> 
     pack.report = std::move(report);
     return pack;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

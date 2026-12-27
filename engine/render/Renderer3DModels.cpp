@@ -11,7 +11,7 @@
 #include <string>
 #include "Renderer3DModelDetails.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 using namespace model_detail;
 
 bool Renderer3D::setDynamicGiOverlay(const GiMainCpuBridge& bridge) {
@@ -65,7 +65,7 @@ bool Renderer3D::setDynamicGiOverlay(const GiMainGpuBridge& bridge) {
 }
 
 MaterialQuality Renderer3D::defaultMaterialQualityFor(const gfx::Device& dev, bool mobile) {
-    if (const char* q = std::getenv("AIVERSE_MATERIALS")) { // testing override: low|medium|high
+    if (const char* q = std::getenv("NEMI_MATERIALS")) { // testing override: low|medium|high
         std::string v = q;
         return v == "low" ? MaterialQuality::Low : v == "medium" ? MaterialQuality::Medium : MaterialQuality::High;
     }
@@ -143,4 +143,4 @@ bool MacroSurfacePass::slabCandidate(const Renderer3D& r, const ModelItem& it)co
     return !r.resolveModelVirtualTexture(*it.model,*it.mat,vt);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

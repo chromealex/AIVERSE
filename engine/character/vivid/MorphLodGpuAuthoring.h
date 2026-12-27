@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class MorphLodGpuAuthoring {
 public:
     struct Layer {
@@ -143,4 +143,4 @@ public:
         return SparseMorphLibrary::compile(full.vertices(),std::move(targets));
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

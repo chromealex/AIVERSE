@@ -5,7 +5,7 @@
 #pragma once
 #include "engine/render/GeometryClipmapMacroResidualShaders.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 
 inline void terrainMacroSplitChartSource(GeometryClipmapPbrShaderSource& s,
         bool withRelief,bool residual,bool trace) {
@@ -210,4 +210,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroDetailShaderSource(
         terrainMacroGrainPigmentSource(s);
     return s;
 }
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

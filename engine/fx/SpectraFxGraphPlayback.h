@@ -10,7 +10,7 @@
 #include "SpectraFX.h"
 #include "SpectraFxCueBridge.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // This is the particle graph adapter, not the cue-processing SpectraFxGraph
 // and not the experimental SpectraFxCpuEmitterRuntime program descriptor.
@@ -122,4 +122,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

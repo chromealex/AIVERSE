@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Reusable flat (cell, id) membership list: push memberships, sort once,
 // then visit one cell (ids ascending) or every run of equal cells in
@@ -66,4 +66,4 @@ inline bool floatCellCoord(float p,float size,float limit,Coord& out)noexcept{
     out=Coord(c);return true;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -7,7 +7,7 @@
 #include "../gfx/Gfx.h"
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class SunShadowMapPass {
@@ -70,4 +70,4 @@ private:
     mat4 lightViewProj_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

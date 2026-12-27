@@ -96,7 +96,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "MSVC linked aiverse_nav_circles_tests. nav_circles passed on both hosts.",
+      "note": "MSVC linked nemi_nav_circles_tests. nav_circles passed on both hosts.",
       "evidence": [
         "docs/agent-handoffs/nav-circles-msvc-pi-initial.md",
         "docs/evidence/host-builds-619.json"

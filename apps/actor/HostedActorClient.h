@@ -3,9 +3,9 @@
 #include <memory>
 #include <string>
 
-namespace aiverse { class Simulation; }
-namespace aiverse::render { class GeometryScene; }
-namespace aiverse::client {
+namespace nemi { class Simulation; }
+namespace nemi::render { class GeometryScene; }
+namespace nemi::client {
 // The desktop actor client and its local loopback server on a Studio-owned drawable.
 class HostedActorClient {
 public:

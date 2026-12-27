@@ -13,7 +13,7 @@
 #include "engine/render/GeometryClipmapImportedView.h"
 #include "engine/render/GeometryClipmapTemporalHistory.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline std::array<float,16> geometryClipmapMatrix(const mat4& matrix) {
     std::array<float,16> out{};
@@ -263,4 +263,4 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

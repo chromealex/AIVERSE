@@ -11,7 +11,7 @@
 //    Steer - the car turns toward the stick direction and accelerates; let go and it rolls to a stop.
 // Fixed math only; the results feed authoritative simulation.
 #include "engine/mechanics/VehicleControllers.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct DriveAxes{Real forward{},right{},pitch{};bool handbrake=false;};   // forward / right in -1..1, pitch in turns
 inline VehicleInput vehicleInputFromAxes(const DriveAxes& a){
     VehicleInput in;

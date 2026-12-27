@@ -18,7 +18,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "The GLSL gridLight body is compiled out under AIVERSE_NO_LIGHT_GRID; the GLES client sets the define and LightSystem refuses a grid there. AIVERSE_LIGHT_GRID=1 keeps the old programs.",
+      "note": "The GLSL gridLight body is compiled out under NEMI_NO_LIGHT_GRID; the GLES client sets the define and LightSystem refuses a grid there. NEMI_LIGHT_GRID=1 keeps the old programs.",
       "evidence": [
         "docs/agent-handoffs/gles-light-grid-out-of-programs-initial.md"
       ]
@@ -98,7 +98,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "light_shaders_glsl compiles the light GLSL with AIVERSE_NO_LIGHT_GRID as GLSL ES 3.00 and passed with MSVC on Windows (see the handoff); no test report file is recorded.",
+      "note": "light_shaders_glsl compiles the light GLSL with NEMI_NO_LIGHT_GRID as GLSL ES 3.00 and passed with MSVC on Windows (see the handoff); no test report file is recorded.",
       "evidence": []
     },
     "handoff": {

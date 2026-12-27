@@ -20,8 +20,8 @@
 #include "UiTouchScroll.h"
 #include "engine/platform/EnhancedInputAdapter.h"
 
-namespace aiverse::ui {
-namespace inputflow = ::aiverse::lib::gameplay::inputflow;
+namespace nemi::ui {
+namespace inputflow = ::nemi::lib::gameplay::inputflow;
 
 namespace {
 
@@ -219,7 +219,7 @@ struct UiLayer::Impl {
     UiFontEngine fonts;
     UiKeyboard keyboard;
     UiLinearComposite linear;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     markup::UiCoverage* markupCoverage=nullptr; // synchronous render call only
 #endif
     gfx::TextureHandle targetColor, targetDepth;
@@ -391,7 +391,7 @@ void UiLayer::setTranslator(std::function<std::string(const std::string&)> fn) {
 
 void UiLayer::setOnScreenKeyboard(OnScreenKeyboard mode) {
     if (!impl_) return;
-    const char* env = std::getenv("AIVERSE_OSK");
+    const char* env = std::getenv("NEMI_OSK");
     const bool on = mode == OnScreenKeyboard::Always ||
                     (mode == OnScreenKeyboard::Auto && (platform::isTouchDevice() || (env && env[0] == '1')));
     impl_->keyboard.setEnabled(on);
@@ -700,7 +700,7 @@ void UiLayer::setTarget(gfx::TextureHandle color, gfx::TextureHandle depth) {
     if (impl_) { impl_->targetColor = color; impl_->targetDepth = depth; }
 }
 
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 std::optional<markup::UiCoverage> UiLayer::renderMarkupCoverage(markup::FrameKey frame) {
     if(!context()||!frame.valid()) {render();return {};}
     Impl& m=*impl_;
@@ -731,7 +731,7 @@ void UiLayer::render() {
             m.dev->endPass();
         }
         const bool drew=layer && m.renderer.draws() > 0;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
         if(drew&&m.markupCoverage&&m.markupCoverage->recorded)
             m.markupCoverage->alphaEvidence=m.linear.captureMarkupAlpha(m.markupCoverage->frame);
 #endif
@@ -744,4 +744,4 @@ void UiLayer::render() {
     m.dev->setScissor({});
 }
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

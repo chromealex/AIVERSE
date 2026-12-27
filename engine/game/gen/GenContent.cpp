@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <map>
 
-namespace aiverse::gen {
+namespace nemi::gen {
 
 std::string fmtQ16(int64_t raw) {
     const bool neg = raw < 0;
@@ -825,4 +825,4 @@ void validateFairness(Ctx& c) {
     }
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

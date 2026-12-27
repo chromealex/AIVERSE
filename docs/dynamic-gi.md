@@ -97,8 +97,8 @@ is a separate stage.
 
 Run registered checks with `./run-tests.sh --no-build --build-dir "$BUILD_DIR"
 --filter '^lighting_'` after building the selected targets. Enable
-`AIVERSE_BUILD_HDR_TESTS`, `AIVERSE_BUILD_RENDERBENCH`, `AIVERSE_BUILD_TESTS`;
-`AIVERSE_VULKAN` additionally builds real SPIR-V compilation tests.
+`NEMI_BUILD_HDR_TESTS`, `NEMI_BUILD_RENDERBENCH`, `NEMI_BUILD_TESTS`;
+`NEMI_VULKAN` additionally builds real SPIR-V compilation tests.
 
 Actual Metal/desktop GL pixel tests cover model and terrain receivers, per-view
 reset, light removal/restoration and CPU/compute parity. Native host acceptance

@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 inline Vec3 rimPoint(const SurfaceVertexKey& k){
     return {fromQ16(k[0]),fromQ16(k[1]),fromQ16(k[2])};
 }
@@ -277,4 +277,4 @@ inline CaveSurfaceGroupPlan refineSurfaceGroupForRimGrid(CaveSurfaceGroupPlan pl
     }
     return plan;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -25,7 +25,7 @@
 #include <utility>
 #include <string>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 using render::quat;
 
@@ -372,4 +372,4 @@ inline PoseSolveResult solveTrack(const CaptureTrack& t, const render::Model& ri
                                      [](const RigBinding&, std::vector<render::Pose>&) {});
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

@@ -2,7 +2,7 @@
 // remain authoritative for their own domains.
 #pragma once
 #include "SpectraFunctionalAsset.h"
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 inline bool hasFunctionalGraph(const Json& graph){
     for(const auto& n:graph["nodes"].items())if(n.getStr("type")=="FunctionalVolumeOutput")return true;
     return false;
@@ -110,4 +110,4 @@ inline bool appendFunctionalGraph(Json& graph,const SceneFunctionalAsset& asset,
     SceneFunctionalAsset checked;Json rest;if(!splitFunctionalGraph(candidate,checked,rest,error))return false;
     graph=std::move(candidate);return true;
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

@@ -2,7 +2,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 class LumaCheckedViewDemand {
 public:
     // Called after beginView. Same demand is idempotent; conflicting or
@@ -23,4 +23,4 @@ private:
     bool required_=false;
     uint64_t revision_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

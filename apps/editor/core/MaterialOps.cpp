@@ -19,7 +19,7 @@
 #include "engine/render/TextureBcEncode.h"
 #include "engine/render/TextureBcGpu.h"
 #include "engine/render/DdsTexture.h"
-#include "tools/aiversebuild/TextureCompress.h"
+#include "tools/nemibuild/TextureCompress.h"
 #include "engine/render/ExrTexture.h"
 #include "engine/render/CameraExr.h"
 #include "engine/render/EnvironmentIbl.h"
@@ -51,7 +51,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 
@@ -500,8 +500,8 @@ static Json publishExternalTexture(Workspace& ws,const std::string& name,const s
     const bool color=kind==texture_graph::Kind::Color;
     std::string container,error;
     if(astc){
-        aiverse::build::AstcOptions opt;opt.block=format=="astc4x4"?4:6;opt.srgb=color;opt.mipmaps=mipmaps;opt.semanticMips=true;opt.normal=kind==texture_graph::Kind::Normal;
-        if(!aiverse::build::encodeAstcKtx2(image->rgba.data(),size,size,opt,aiverse::build::findAstcenc(),stage.string(),container,error))throw std::runtime_error(error);
+        nemi::build::AstcOptions opt;opt.block=format=="astc4x4"?4:6;opt.srgb=color;opt.mipmaps=mipmaps;opt.semanticMips=true;opt.normal=kind==texture_graph::Kind::Normal;
+        if(!nemi::build::encodeAstcKtx2(image->rgba.data(),size,size,opt,nemi::build::findAstcenc(),stage.string(),container,error))throw std::runtime_error(error);
     }else{
         std::string source;
         if(hdr){
@@ -509,7 +509,7 @@ static Json publishExternalTexture(Workspace& ws,const std::string& name,const s
             if(!cameraEncodeExrFloat(size,size,radiance,bytes))throw std::runtime_error("BC6H source EXR encode failed");
             source.assign(reinterpret_cast<const char*>(bytes.data()),bytes.size());
         }else if(!stbi_write_png_to_func([](void* ctx,void* data,int count){static_cast<std::string*>(ctx)->append(static_cast<const char*>(data),size_t(count));},&source,size,size,4,image->rgba.data(),size*4)||source.empty())throw std::runtime_error("BC7 source PNG encode failed");
-        if(!aiverse::build::encodeCompressonatorDds(source,hdr?".exr":".png",size,size,format,mipmaps,aiverse::build::findCompressonator(),stage.string(),container,error))throw std::runtime_error(error);
+        if(!nemi::build::encodeCompressonatorDds(source,hdr?".exr":".png",size,size,format,mipmaps,nemi::build::findCompressonator(),stage.string(),container,error))throw std::runtime_error(error);
         if(format=="bc7"&&container.size()>=148&&container.compare(0,4,"DDS ")==0&&container.compare(84,4,"DX10")==0){
             // BC7 UNORM/SRGB have identical block bytes. Set authored channel intent.
             const auto dxgi=uint32_t(uint8_t(container[128]))|(uint32_t(uint8_t(container[129]))<<8)|(uint32_t(uint8_t(container[130]))<<16)|(uint32_t(uint8_t(container[131]))<<24);
@@ -1213,4 +1213,4 @@ void registerMaterialOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

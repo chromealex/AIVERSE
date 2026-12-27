@@ -2,7 +2,7 @@
 #include "GpuComputeKernel.h"
 #include "ShapeCast.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of ShapeCast.h (SPATIUM stage 45): one thread per shape walks the
 // plain wide BVH packet like GpuRayQuery, with node boxes grown by
@@ -151,4 +151,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -18,15 +18,15 @@ git status --porcelain > "$LOG/worktree.txt"
 uname -a > "$LOG/platform.txt"
 cmake --version > "$LOG/cmake-version.txt"
 targets=(
-    aiverse_world_processes_inspector_test
-    aiverse_world_processes_authoring_test
-    aiverse_world_processes_map_hydration_test
-    aiverse_world_processes_linked_test
-    aiverse_world_processes_gamecore_native_test
-    aiverse_world_processes_planet_host_test
-    aiverse_physics_scene_tests
-    aiverse_physics_tests
-    aiverse_physis_box3d_test
+    nemi_world_processes_inspector_test
+    nemi_world_processes_authoring_test
+    nemi_world_processes_map_hydration_test
+    nemi_world_processes_linked_test
+    nemi_world_processes_gamecore_native_test
+    nemi_world_processes_planet_host_test
+    nemi_physics_scene_tests
+    nemi_physics_tests
+    nemi_physis_box3d_test
 )
 tests=(
     world_processes_inspector_test
@@ -40,11 +40,11 @@ tests=(
     physis_box3d
 )
 cmake -S "$ROOT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Debug \
-    -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_ENABLE_PHYSICS=ON \
-    -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF \
-    -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_CLIENT=OFF \
-    -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF \
-    -DAIVERSE_BUILD_PHYSICS_DEMO=OFF 2>&1 | tee "$LOG/configure.log"
+    -DNEMI_BUILD_TESTS=ON -DNEMI_ENABLE_PHYSICS=ON \
+    -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF \
+    -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_CLIENT=OFF \
+    -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF \
+    -DNEMI_BUILD_PHYSICS_DEMO=OFF 2>&1 | tee "$LOG/configure.log"
 cmake --build "$BUILD" --config Debug --parallel "$JOBS" \
     --target "${targets[@]}" 2>&1 | tee "$LOG/build.log"
 # Require every expected name independently: a broad regex alone can pass

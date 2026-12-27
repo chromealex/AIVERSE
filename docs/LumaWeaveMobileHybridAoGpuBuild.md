@@ -37,7 +37,7 @@ Base: 7d8d7e1e. This stage implements an opt-in GPU-only triangle gather and BVH
 Registered CPU CTest lumaweave_hybrid_ao_gpu_layout (heap/leaf coverage for 1..8192 triangles, limit/overflow checks and structural invalid-data shader guards). Source review and GitHub diff checked; no complete checkout/build or execution of the CTest, Metal MSL, Vulkan GLSL or GPU acceptance in this session. No feature-ready or main merge. No skill schema/catalog change.
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_gpu_layout_test aiverse_lumaweave_hybrid_ao_geometry_cooker_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_gpu_layout_test nemi_lumaweave_hybrid_ao_geometry_cooker_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_(gpu_layout|geometry_cooker)$'
 ```
 

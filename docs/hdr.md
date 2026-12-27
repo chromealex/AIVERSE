@@ -3,12 +3,12 @@
 The HDR resolve/tone mapping and temporal/screen-space image operations belong exclusively to **PRISMA** (`engine/render/Prisma.cpp`, `PrismaScreenLighting.cpp`). SpectraFX only emits HDR scene VFX before this resolve. Public new C++ includes: `Prisma.h` and `PrismaScreenLighting.h`; old `PostFx.h`/`ScreenLighting.h` remain forwarding compatibility headers. Serialized `postfx.hdr` and old MCP operation identifiers are preserved.
 
 `postfx.hdr` in game.json or the map selects `auto` (default), `on`, or `off`.
-`AIVERSE_HDR=auto|on|off` overrides it for comparisons. This is an HDR **rendering pipeline**
+`NEMI_HDR=auto|on|off` overrides it for comparisons. This is an HDR **rendering pipeline**
 resolved to an ordinary SDR/sRGB image, not HDR10/EDR monitor output.
 
 - **Auto** uses HDR on the High post-processing tier when the device supports RGBA16F.
 - **On** also allows Medium. Low and Off always use the original RGBA8 renderer, even
-  when HDR was requested. `AIVERSE_POSTFX=low` is the weak-device comparison.
+  when HDR was requested. `NEMI_POSTFX=low` is the weak-device comparison.
 - **Off**, `postfx.enabled: false`, and disabled editor post preview preserve the LDR path.
 - GL checks half-float colour-rendering support and validates HDR framebuffer allocations.
   Metal uses RGBA16Float. An unavailable format or failed scene allocation falls back to LDR.
@@ -47,7 +47,7 @@ without a PostProcess hook remains LDR (including independent portrait previews)
 
 RHI pipelines lazily cache a separate shader/Metal PSO for RGBA16F attachments, so
 one renderer can alternate editor view sizes and HDR/LDR targets. `gfx/ColorSpace.h`
-injects matching GLSL/MSL helpers and `AIVERSE_HDR`. New scene shaders must use
+injects matching GLSL/MSL helpers and `NEMI_HDR`. New scene shaders must use
 `rtsToneScene`/`rtsEncodeScene` for radiance or `rtsDisplay` for display-authored RGB.
 Data shaders and exact colour/depth blits must not apply those conversions.
 The old shader variant preserves gamma-2 output where the engine previously used it.
@@ -63,18 +63,18 @@ not a migration of every asset to GPU sRGB textures or linear texture mip genera
 
 ## Reproducible checks
 
-Configure with `-DAIVERSE_BUILD_HDR_TESTS=ON`. Build `aiverse_hdr_scene` and `aiverse_hdr_policy`;
-on macOS also build `aiverse_hdr_gl` (production GL backend, offscreen desktop GL context).
+Configure with `-DNEMI_BUILD_HDR_TESTS=ON`. Build `nemi_hdr_scene` and `nemi_hdr_policy`;
+on macOS also build `nemi_hdr_gl` (production GL backend, offscreen desktop GL context).
 The scene is asset-free: PBR spheres, emissive radiance steps, overlapping transparent
 objects, shadows, planar water reflections and SSR. No user project is modified.
 
 ```sh
-AIVERSE_HDR=on AIVERSE_HDR_CAPTURE=/tmp/hdr.ppm ./build/.temp/hdr-mac/aiverse_hdr_scene
-AIVERSE_HDR=off AIVERSE_HDR_CAPTURE=/tmp/ldr.ppm ./build/.temp/hdr-mac/aiverse_hdr_scene
-AIVERSE_POSTFX=low AIVERSE_HDR_CAPTURE=/tmp/low.ppm ./build/.temp/hdr-mac/aiverse_hdr_scene
-AIVERSE_HDR_VERIFY=1 ./build/.temp/hdr-mac/aiverse_hdr_scene
-AIVERSE_HDR_VERIFY=1 ./build/.temp/hdr-mac/aiverse_hdr_gl
-./build/.temp/hdr-mac/aiverse_hdr_policy
+NEMI_HDR=on NEMI_HDR_CAPTURE=/tmp/hdr.ppm ./build/.temp/hdr-mac/nemi_hdr_scene
+NEMI_HDR=off NEMI_HDR_CAPTURE=/tmp/ldr.ppm ./build/.temp/hdr-mac/nemi_hdr_scene
+NEMI_POSTFX=low NEMI_HDR_CAPTURE=/tmp/low.ppm ./build/.temp/hdr-mac/nemi_hdr_scene
+NEMI_HDR_VERIFY=1 ./build/.temp/hdr-mac/nemi_hdr_scene
+NEMI_HDR_VERIFY=1 ./build/.temp/hdr-mac/nemi_hdr_gl
+./build/.temp/hdr-mac/nemi_hdr_policy
 ```
 
 The GPU probes check measured centre pixels against the expected transfer: linear

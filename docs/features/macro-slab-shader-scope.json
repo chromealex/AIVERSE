@@ -92,7 +92,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/render/macro_appearance_shaders.cpp compiles the injected slab GLSL with glslang. aiverse_macro_appearance_shaders_tests and aiverse_macro_analytic_tests passed (exit 0) with Windows MSVC Release and in fork CI on Linux x64 gcc; see the handoff. macOS was not run. No test report file is recorded.",
+      "note": "tests/render/macro_appearance_shaders.cpp compiles the injected slab GLSL with glslang. nemi_macro_appearance_shaders_tests and nemi_macro_analytic_tests passed (exit 0) with Windows MSVC Release and in fork CI on Linux x64 gcc; see the handoff. macOS was not run. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/macro-slab-shader-scope-initial.md"
       ]

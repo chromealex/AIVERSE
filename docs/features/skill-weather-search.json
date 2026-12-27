@@ -48,7 +48,7 @@
       "note": "The registered PHYSIS skill ranks first for all nine requests and supplies the only plan root.",
       "evidence": [
         "tests/skills/catalog_test.py",
-        "skills/world/aiverse-physis/SKILL.md",
+        "skills/world/nemi-physis/SKILL.md",
         "docs/evidence/weather-search-main-617.json"
       ]
     },
@@ -142,7 +142,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-physis"
+      "nemi-physis"
     ],
     "mcp_tools": [],
     "studio_panels": [],

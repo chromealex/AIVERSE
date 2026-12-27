@@ -66,7 +66,7 @@
 #include "engine/nav/GridLinks.h"
 #include "engine/spatial/SphereTopology.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // A Q16 integer (SPATIUM sphere centres, chords) as a Fixed: fromRatio by 2^16 is exact for |v| < 2^47.
 inline Real sphereQ16(int64_t v) { return Real::fromRatio(v, 65536); }
@@ -791,4 +791,4 @@ private:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

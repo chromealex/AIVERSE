@@ -5,7 +5,7 @@
 #include "engine/character/vivid/HumanDNA.h"
 #include <string_view>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct OpticalCaptureCases {
     static constexpr std::string_view reference="reference";
     static bool apply(HumanDNA& dna,std::string_view name) noexcept {
@@ -19,4 +19,4 @@ struct OpticalCaptureCases {
         return false;
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

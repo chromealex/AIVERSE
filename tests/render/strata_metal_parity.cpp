@@ -18,9 +18,9 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 
 namespace {
 struct Fixture {
@@ -78,10 +78,10 @@ struct Fixture {
         model.nodes.resize(1);model.nodes[0].mesh=0;
         model.order={0};model.bindWorld={mat4::identity()};
         model.meshes.resize(1);model.materials.resize(1);
-        aiverse::render::Primitive original;original.indexCount=6;original.vertexCount=4;original.material=0;
+        nemi::render::Primitive original;original.indexCount=6;original.vertexCount=4;original.material=0;
         model.meshes[0].primitives.push_back(original);
         if (!uploadModelToGeometryPool(dev, model)) {
-            fail("shared pool upload failed (set AIVERSE_METAL_CPU_MDI=1)");
+            fail("shared pool upload failed (set NEMI_METAL_CPU_MDI=1)");
             return false;
         }
 
@@ -679,12 +679,12 @@ fragment float4 fs_main(Out o [[stage_in]]){return o.color;}
 };
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     // This only enables the pre-existing *CPU* shared-pool admission path;
     // it does NOT turn on GPU-encoded ICB or Strata draw submission.
-    if (setenv("AIVERSE_METAL_CPU_MDI", "1", 1) != 0) return 2;
+    if (setenv("NEMI_METAL_CPU_MDI", "1", 1) != 0) return 2;
     Fixture fixture;
-    if(const char* flag=std::getenv("AIVERSE_SPATIUM_METAL_ICB_PROBE"))
+    if(const char* flag=std::getenv("NEMI_SPATIUM_METAL_ICB_PROBE"))
         fixture.requireIcbExecution=std::strcmp(flag,"1")==0;
     platform::AppConfig cfg;
     cfg.title = "Strata Metal GPU/CPU selection parity (diagnostic)";

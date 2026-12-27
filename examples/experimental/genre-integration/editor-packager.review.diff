@@ -4,14 +4,14 @@
 
 @@ -40,4 +40,5 @@
 
- option(AIVERSE_BUILD_HEADLESS "Build headless runner" ${AIVERSE_DESKTOP})
- option(AIVERSE_BUILD_CLIENT "Build the game client" ON)
-+set(AIVERSE_GAME_MODULE "rts" CACHE STRING "Game module: rts, fps, board or motion")
- option(AIVERSE_BUILD_EDITOR "Build the map editor" ${AIVERSE_DESKTOP})
- option(AIVERSE_BUILD_TOOLS "Build aiversebuild packager" ${AIVERSE_DESKTOP})
+ option(NEMI_BUILD_HEADLESS "Build headless runner" ${NEMI_DESKTOP})
+ option(NEMI_BUILD_CLIENT "Build the game client" ON)
++set(NEMI_GAME_MODULE "rts" CACHE STRING "Game module: rts, fps, board or motion")
+ option(NEMI_BUILD_EDITOR "Build the map editor" ${NEMI_DESKTOP})
+ option(NEMI_BUILD_TOOLS "Build nemibuild packager" ${NEMI_DESKTOP})
 @@ -1218,2 +1219,5 @@
 
-     add_test(NAME library_genre COMMAND aiverse_library_genre_tests ${PROJECT_SOURCE_DIR})
+     add_test(NAME library_genre COMMAND nemi_library_genre_tests ${PROJECT_SOURCE_DIR})
  endif()
 +
 +# Board and motion genre runtime, editor and packaging integration.
@@ -72,7 +72,7 @@
 +#include "modules/genres/BoardModule.h"
 +#include "modules/genres/MotionModule.h"
  #include <filesystem>
- namespace aiverse::editor {
+ namespace nemi::editor {
 @@ -17,12 +19,16 @@
 
  }
@@ -90,8 +90,8 @@
          if(doc().dirty&&!saveMap(doc().path))return;
          if(!ws_.project.saveRules(&error)||!ws_.project.saveManifest(&error))throw std::runtime_error(error);
          namespace fs=std::filesystem;
--        std::string name="aiverse_fps_client";
-+        std::string name=ws_.project.isFps()?"aiverse_fps_client":"aiverse_genre_client";
+-        std::string name="nemi_fps_client";
++        std::string name=ws_.project.isFps()?"nemi_fps_client":"nemi_genre_client";
  #ifdef _WIN32
          name+=".exe";
 @@ -31,13 +37,14 @@
@@ -395,22 +395,22 @@
 
          externalNativeBuild {
              cmake {
--                arguments '-DAIVERSE_CONTENT_DIR=' + file('src/main/assets/content').absolutePath,
-+                arguments '-DAIVERSE_GAME_MODULE=@GAME_MODULE@', '-DAIVERSE_CONTENT_DIR=' + file('src/main/assets/content').absolutePath,
-                           '-DAIVERSE_BUILD_EDITOR=OFF', '-DAIVERSE_BUILD_TOOLS=OFF', '-DAIVERSE_BUILD_TESTS=OFF', '-DAIVERSE_BUILD_HEADLESS=OFF',
+-                arguments '-DNEMI_CONTENT_DIR=' + file('src/main/assets/content').absolutePath,
++                arguments '-DNEMI_GAME_MODULE=@GAME_MODULE@', '-DNEMI_CONTENT_DIR=' + file('src/main/assets/content').absolutePath,
+                           '-DNEMI_BUILD_EDITOR=OFF', '-DNEMI_BUILD_TOOLS=OFF', '-DNEMI_BUILD_TESTS=OFF', '-DNEMI_BUILD_HEADLESS=OFF',
                            '-DANDROID_STL=c++_static'
 
---- 5e147d68fb221990199b4e1bc9818e7f0e9f89e7:tools/aiversebuild/main.cpp
+--- 5e147d68fb221990199b4e1bc9818e7f0e9f89e7:tools/nemibuild/main.cpp
 
-+++ tools/aiversebuild/main.cpp
++++ tools/nemibuild/main.cpp
 
 @@ -639,4 +639,5 @@
 
      // Each project selects its own native/ directory, including when reusing a CMake cache.
-     s += " -DAIVERSE_NATIVE_DIR=";
-+    s += " -DAIVERSE_GAME_MODULE=" + quote(o.gameJson.getStr("module", "rts"));
-     s += " -DAIVERSE_GAME_NAME=" + quote(g.name);
-     s += " -DAIVERSE_GAME_ID=" + g.id;
+     s += " -DNEMI_NATIVE_DIR=";
++    s += " -DNEMI_GAME_MODULE=" + quote(o.gameJson.getStr("module", "rts"));
+     s += " -DNEMI_GAME_NAME=" + quote(g.name);
+     s += " -DNEMI_GAME_ID=" + g.id;
 @@ -661,4 +662,6 @@
 
      for (const char* d : {"engine", "modules", "third_party", "platform", "libraries"}) copyDir(o.engine / d, dst / d);
@@ -429,11 +429,11 @@
 @@ -957,5 +961,5 @@
 
                "@echo off\r\nrem Requires Visual Studio 2022 (Desktop C++) and CMake.\r\n"
-               "cmake -S . -B build -A x64 -DAIVERSE_CONTENT_DIR=%~dp0content -DAIVERSE_GAME_NAME=\"" + g.name + "\" -DAIVERSE_GAME_ID=" + g.id +
--              " -DAIVERSE_GAME_EXECUTABLE=" + g.exe + packArg + " -DAIVERSE_GEN_DIR=%~dp0gen" +
-+              " -DAIVERSE_GAME_MODULE=" + o.gameJson.getStr("module", "rts") + " -DAIVERSE_GAME_EXECUTABLE=" + g.exe + packArg + " -DAIVERSE_GEN_DIR=%~dp0gen" +
-               (splashBg.empty() ? std::string() : " -DAIVERSE_SPLASH_BACKGROUND=" + splashBg) + " -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF || exit /b 1\r\n"
-               "cmake --build build --target aiverse_client --config Release || exit /b 1\r\n"
+               "cmake -S . -B build -A x64 -DNEMI_CONTENT_DIR=%~dp0content -DNEMI_GAME_NAME=\"" + g.name + "\" -DNEMI_GAME_ID=" + g.id +
+-              " -DNEMI_GAME_EXECUTABLE=" + g.exe + packArg + " -DNEMI_GEN_DIR=%~dp0gen" +
++              " -DNEMI_GAME_MODULE=" + o.gameJson.getStr("module", "rts") + " -DNEMI_GAME_EXECUTABLE=" + g.exe + packArg + " -DNEMI_GEN_DIR=%~dp0gen" +
+               (splashBg.empty() ? std::string() : " -DNEMI_SPLASH_BACKGROUND=" + splashBg) + " -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF || exit /b 1\r\n"
+               "cmake --build build --target nemi_client --config Release || exit /b 1\r\n"
 @@ -1104,4 +1108,6 @@
 
          Json m = Json::parseFile((o.project / "game.json").string());

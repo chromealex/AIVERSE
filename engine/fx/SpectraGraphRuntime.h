@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX — capability-based graph execution.
+// Nemi SpectraFX — capability-based graph execution.
 // Conservative GPU eligibility gates the experimental Metal billboard subset.
 // Unsupported graphs preserve the full fx::EffectDef on the established CPU
 // ParticleSystem. No game-module dependencies or authoritative gameplay writes.
@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct GraphRuntimeOptions {
     fx::FxQuality quality = fx::FxQuality::High;
@@ -228,4 +228,4 @@ private:
     std::vector<std::string> errors_;
 };
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

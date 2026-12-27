@@ -5,11 +5,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <numeric>
-using namespace aiverse;
-int aiverseMain(int argc,char** argv){
+using namespace nemi;
+int nemiMain(int argc,char** argv){
     const unsigned limit=argc>1?unsigned(std::strtoul(argv[1],nullptr,10)):0;
     auto model=modeling::build(proxytest::wallDocument(false));render::Renderer3D renderer;gfx::Device* device=nullptr;
-    platform::AppConfig cfg;cfg.title="AIVERSE instancing validation";cfg.width=1280;cfg.height=720;
+    platform::AppConfig cfg;cfg.title="Nemi instancing validation";cfg.width=1280;cfg.height=720;
     platform::AppCallbacks cb;int frame=0;std::vector<double> gpu,cpu;
     gfx::GpuTimingRouter::Subscriber timingSubscriber=0;
     cb.init=[&](gfx::Device& dev){device=&dev;renderer.init(dev);renderer.setInstanceLimit(limit);renderer.setShadowQuality(render::ShadowQuality::Off);render::uploadModel(dev,*model.model);};

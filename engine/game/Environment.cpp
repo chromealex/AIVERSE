@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace detail;
 
@@ -523,4 +523,4 @@ void tickEnvironmentFog(Simulation& sim, GameCore& m) {
         }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

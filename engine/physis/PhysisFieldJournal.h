@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 class FieldCommandJournal {
 public:
@@ -54,4 +54,4 @@ private:
     std::vector<FieldCommand> commands_;
 };
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

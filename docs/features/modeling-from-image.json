@@ -19,13 +19,13 @@
     "engine/compute/ComputeTwinCatalog.h",
     "examples/modeling/reference/vase.png",
     "examples/modeling/scripts/vase_from_picture.lua",
-    "libraries/include/aiverselib/modeling/GpuImageMatch.h",
-    "libraries/include/aiverselib/modeling/ImageMatch.h",
+    "libraries/include/nemilib/modeling/GpuImageMatch.h",
+    "libraries/include/nemilib/modeling/ImageMatch.h",
     "libraries/modeling/Document.cpp",
     "libraries/modeling/Geometry.cpp",
     "libraries/modeling/ImageMatch.cpp",
-    "skills/visuals/aiverse-modeling/SKILL.md",
-    "skills/visuals/aiverse-modeling/references/image-to-model.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/references/image-to-model.md",
     "tests/modeling/image_text.cpp",
     "tests/modeling/image_text_mcp.cpp",
     "tests/render/compute_gpu_fixture.h",
@@ -49,7 +49,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Library layer AIVERSE::lib_modeling, authoring only (never simulation state); float by design (presentation). GPU twins GpuImageMatch.h: modeling.view_raster (Tolerance) and modeling.silhouette_match (BitExact); contour tracing exempt (modeling.image_contour, sequential, once per picture).",
+      "note": "Library layer NEMI::lib_modeling, authoring only (never simulation state); float by design (presentation). GPU twins GpuImageMatch.h: modeling.view_raster (Tolerance) and modeling.silhouette_match (BitExact); contour tracing exempt (modeling.image_contour, sequential, once per picture).",
       "evidence": [
         "engine/compute/ComputeTwinCatalog.h",
         "libraries/modeling/ImageMatch.cpp"
@@ -57,18 +57,18 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "<aiverselib/modeling/ImageMatch.h>: renderView, viewSpec, extractSilhouette, matchSilhouettes, silhouetteContours, latheProfile, silhouetteSummary, encodeRgbaPng.",
+      "note": "<nemilib/modeling/ImageMatch.h>: renderView, viewSpec, extractSilhouette, matchSilhouettes, silhouetteContours, latheProfile, silhouetteSummary, encodeRgbaPng.",
       "evidence": [
         "docs/evidence/modeling-image-text.json",
-        "libraries/include/aiverselib/modeling/ImageMatch.h"
+        "libraries/include/nemilib/modeling/ImageMatch.h"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-modeling skill: references/image-to-model.md (read picture, build, compare per view, fix by hints, IoU targets).",
+      "note": "nemi-modeling skill: references/image-to-model.md (read picture, build, compare per view, fix by hints, IoU targets).",
       "evidence": [
         "docs/evidence/modeling-image-text.json",
-        "skills/visuals/aiverse-modeling/SKILL.md"
+        "skills/visuals/nemi-modeling/SKILL.md"
       ]
     },
     "mcp": {
@@ -81,7 +81,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Modeling -> Workbench -> Model from a picture (load picture, view, fit, Compare, Add extruded silhouette, Add turned shape, overlay and hints). tsc --noEmit passes; captured in Chromium with studio.op forwarded to the real aiverse_modeling CLI; native Studio window not run.",
+      "note": "Modeling -> Workbench -> Model from a picture (load picture, view, fit, Compare, Add extruded silhouette, Add turned shape, overlay and hints). tsc --noEmit passes; captured in Chromium with studio.op forwarded to the real nemi_modeling CLI; native Studio window not run.",
       "evidence": [
         "apps/studio-web/src/panels/ModelingReferencePanel.tsx",
         "docs/devlog/media/2026-12-12-modeling-image-text/studio-panel.jpg"
@@ -130,7 +130,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Everything runs without Studio or a GPU: aiversemcp and the aiverse_modeling CLI render views on the CPU.",
+      "note": "Everything runs without Studio or a GPU: nemimcp and the nemi_modeling CLI render views on the CPU.",
       "evidence": [
         "docs/evidence/modeling-image-text.json",
         "tests/modeling/image_text_mcp.cpp"
@@ -147,7 +147,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "ctest modeling_image_text (62 checks), modeling_image_text_mcp (10 checks), modeling_examples (new scripts), modeling_asset_pack; GPU fixture in aiverse_compute_gpu_vulkan / aiverse_compute_gpu_gles.",
+      "note": "ctest modeling_image_text (62 checks), modeling_image_text_mcp (10 checks), modeling_examples (new scripts), modeling_asset_pack; GPU fixture in nemi_compute_gpu_vulkan / nemi_compute_gpu_gles.",
       "evidence": [
         "docs/evidence/modeling-image-text.json",
         "docs/evidence/modeling-image-text-gpu.json",
@@ -180,7 +180,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "modeling_view",

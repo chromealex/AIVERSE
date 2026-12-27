@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridLightingResolver.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createHybridLightingResolve(gfx::Device& dev,bool evidence){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=evidence?sdfLightingResolveMetal():hybridLightingResolveMetal();

@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 struct WorldHandle {
     uint32_t index = UINT32_MAX;
@@ -126,4 +126,4 @@ private:
     bool stepping_ = false;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

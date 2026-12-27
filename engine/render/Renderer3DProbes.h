@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class PostProcess;
 class Renderer3D;
 
@@ -63,4 +63,4 @@ private:
     ReflectionProbeStats probeStats_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct SculptGpuIdVertex {
     render::float3 world{};
@@ -123,7 +123,7 @@ void main() {
 }
 )GLSL";
 
-inline constexpr const char* kSculptGpuIdMSL = AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr const char* kSculptGpuIdMSL = NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct SculptGpuIdInput {
@@ -180,4 +180,4 @@ inline gfx::PipelineDesc sculptGpuIdPipelineDesc(
     return d;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

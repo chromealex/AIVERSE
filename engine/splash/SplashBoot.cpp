@@ -6,7 +6,7 @@
 #include <thread>
 #include <stdexcept>
 
-namespace aiverse::splash {
+namespace nemi::splash {
 
 void Boot::init(gfx::Device& dev, const Json& splash, Mode mode, SplashScreen::ReadFn read, Hooks hooks) {
     // A restored device reuses the same Boot. Never dispatch a game frame
@@ -94,4 +94,4 @@ void Boot::frame(gfx::Device& dev, double dt) {
     if (hooks_.overlay) hooks_.overlay(dev, dt, screen_.shownProgress(), step_);
 }
 
-} // namespace aiverse::splash
+} // namespace nemi::splash

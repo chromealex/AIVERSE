@@ -3,7 +3,7 @@
 #include "LumaWeaveHybridEvidenceConvert.h"
 #include "LumaWeaveHybridAoComputeBackend.h"
 #include "HybridAoReceiverRegion.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridAoReceiverParams{
  float inverseViewProjection[16];
  uint32_t dimensions[4]; // low width,height, full width,height
@@ -49,7 +49,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAoReceiverBody+"}";
 }
 inline std::string hybridAoReceiverMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3

@@ -1,7 +1,7 @@
-// ---------------- aiversebuild plugin step for iOS (agent-sdk-plugins): Info.plist keys, SKAdNetworkItems, Podfile.
-// The Xcode project itself is only generated on a Mac; this checks what aiversebuild writes for it.
-#include "tools/aiversebuild/Plugins.h"
-#include "tools/aiversebuild/BridgeNetwork.h"
+// ---------------- nemibuild plugin step for iOS (agent-sdk-plugins): Info.plist keys, SKAdNetworkItems, Podfile.
+// The Xcode project itself is only generated on a Mac; this checks what nemibuild writes for it.
+#include "tools/nemibuild/Plugins.h"
+#include "tools/nemibuild/BridgeNetwork.h"
 
 namespace {
 std::string readText(const std::filesystem::path& p) { std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
@@ -12,10 +12,10 @@ size_t countOf(const std::string& s, const std::string& part) {
 }
 } // namespace
 
-TEST(aiversebuild_ios_sdk_plugins_plist_and_skadnetwork) {
+TEST(nemibuild_ios_sdk_plugins_plist_and_skadnetwork) {
     namespace fs = std::filesystem;
-    const fs::path engine = AIVERSE_SOURCE_DIR;
-    const fs::path out = fs::temp_directory_path() / "aiverse_sdk_plugins_ios";
+    const fs::path engine = NEMI_SOURCE_DIR;
+    const fs::path out = fs::temp_directory_path() / "nemi_sdk_plugins_ios";
     fs::remove_all(out);
     // plugins that pull in an outside SDK must name the notices that ship with the build (Plugins.cpp)
     fs::create_directories(out / "project");
@@ -43,8 +43,8 @@ TEST(aiversebuild_ios_sdk_plugins_plist_and_skadnetwork) {
     CHECK(countOf(cm, "<string>4fzdc2evr5.skadnetwork</string>") == 1 && countOf(cm, "<string>n6fk4nfna4.skadnetwork</string>") == 1);
     CHECK(cm.find("bad id") == std::string::npos);
     CHECK(cm.find("\\;") == std::string::npos);   // entities stay intact in the CMake string
-    CHECK(cm.find("<key>att</key><string>AiverseAttPlugin</string>") != std::string::npos);
-    CHECK(cm.find("plugins/att/ios/AiverseAttPlugin.mm") != std::string::npos);
+    CHECK(cm.find("<key>att</key><string>NemiAttPlugin</string>") != std::string::npos);
+    CHECK(cm.find("plugins/att/ios/NemiAttPlugin.mm") != std::string::npos);
     CHECK(cm.find("\"AppTrackingTransparency\"") != std::string::npos);
     const std::string pods = build::podfile(set, "15.0");
     CHECK(pods.find("pod 'GA-SDK-IOS', '~> 5.0'") != std::string::npos && pods.find("pod 'FBSDKCoreKit', '~> 18.0'") != std::string::npos);
@@ -63,10 +63,10 @@ TEST(aiversebuild_ios_sdk_plugins_plist_and_skadnetwork) {
 }
 
 // game.json "voice" (voice chat) adds the microphone permission: Info.plist text on iOS/macOS, RECORD_AUDIO on Android.
-TEST(aiversebuild_voice_microphone_permission) {
+TEST(nemibuild_voice_microphone_permission) {
     namespace fs = std::filesystem;
-    const fs::path engine = AIVERSE_SOURCE_DIR;
-    const fs::path out = fs::temp_directory_path() / "aiverse_voice_permission";
+    const fs::path engine = NEMI_SOURCE_DIR;
+    const fs::path out = fs::temp_directory_path() / "nemi_voice_permission";
     fs::remove_all(out);
     fs::create_directories(out / "project");
     const std::string game = R"({"voice": {"microphoneReason": "Talk & plan <together>"}})";
@@ -91,10 +91,10 @@ TEST(aiversebuild_voice_microphone_permission) {
 
 // game.json "camera" adds the camera prompt; on macOS also NSCameraUseContinuityCameraDeviceType (an iPhone as
 // Continuity Camera is listed only with it).
-TEST(aiversebuild_camera_permission_continuity) {
+TEST(nemibuild_camera_permission_continuity) {
     namespace fs = std::filesystem;
-    const fs::path engine = AIVERSE_SOURCE_DIR;
-    const fs::path out = fs::temp_directory_path() / "aiverse_camera_permission";
+    const fs::path engine = NEMI_SOURCE_DIR;
+    const fs::path out = fs::temp_directory_path() / "nemi_camera_permission";
     fs::remove_all(out);
     fs::create_directories(out / "project");
     const std::string game = R"({"camera": {"cameraReason": "Mocap"}})";
@@ -119,8 +119,8 @@ TEST(aiversebuild_camera_permission_continuity) {
 // Every folder exportSources copies (iOS / Android exports) must exist: copyTree fails on a missing one.
 // The Visual Studio path of buildWindows ships what the game runs with (exe, plugin runtime, notices, content), as the
 // MinGW path does, not the whole build/<Config> folder with every engine .lib and exes of earlier game names.
-TEST(aiversebuild_windows_output_is_runtime_only) {
-    const std::string code = readText(std::filesystem::path(AIVERSE_SOURCE_DIR) / "tools" / "aiversebuild" / "main.cpp");
+TEST(nemibuild_windows_output_is_runtime_only) {
+    const std::string code = readText(std::filesystem::path(NEMI_SOURCE_DIR) / "tools" / "nemibuild" / "main.cpp");
     const size_t from = code.find("void buildWindows("), to = code.find("void buildLinux(");
     CHECK(from != std::string::npos && to != std::string::npos && from < to);
     if (from == std::string::npos || to == std::string::npos || from >= to) return;
@@ -130,10 +130,10 @@ TEST(aiversebuild_windows_output_is_runtime_only) {
     CHECK(countOf(body, "placeContent(o, out / g.exe / \"content\")") == 2);
 }
 
-TEST(aiversebuild_export_sources_folders_exist) {
+TEST(nemibuild_export_sources_folders_exist) {
     namespace fs = std::filesystem;
-    const fs::path engine = AIVERSE_SOURCE_DIR;
-    const std::string code = readText(engine / "tools" / "aiversebuild" / "main.cpp");
+    const fs::path engine = NEMI_SOURCE_DIR;
+    const std::string code = readText(engine / "tools" / "nemibuild" / "main.cpp");
     const std::string loop = "for (const char* d : {";
     const size_t at = code.find(loop, code.find("void exportSources("));
     CHECK(at != std::string::npos);
@@ -155,8 +155,8 @@ TEST(aiversebuild_export_sources_folders_exist) {
 
 // The Visual Studio build of a game compiles in parallel: MultiToolTask with a global cl.exe cap, -j, and no
 // MSBuild worker nodes or idle PDB server left behind. Both the native Windows build and the exported build.bat.
-TEST(aiversebuild_windows_build_is_parallel) {
-    const std::string code = readText(std::filesystem::path(AIVERSE_SOURCE_DIR) / "tools" / "aiversebuild" / "main.cpp");
+TEST(nemibuild_windows_build_is_parallel) {
+    const std::string code = readText(std::filesystem::path(NEMI_SOURCE_DIR) / "tools" / "nemibuild" / "main.cpp");
     const size_t from = code.find("void buildWindows("), to = code.find("void buildLinux(");
     CHECK(from != std::string::npos && to != std::string::npos && from < to);
     if (from == std::string::npos || to == std::string::npos || from >= to) return;
@@ -175,10 +175,10 @@ TEST(aiversebuild_windows_build_is_parallel) {
 }
 
 // Android's resource merger refuses an XML comment containing "--" (Mac report 2026-12-13: --markup Debug APK failed
-// in :app:mergeDebugResources). The network security config aiversebuild writes must stay valid XML.
-TEST(aiversebuild_bridge_network_xml_is_valid_for_android) {
+// in :app:mergeDebugResources). The network security config nemibuild writes must stay valid XML.
+TEST(nemibuild_bridge_network_xml_is_valid_for_android) {
     for (bool release : {false, true}) {
-        const std::string x = aiverse::build::bridgeNetworkSecurityXml(release);
+        const std::string x = nemi::build::bridgeNetworkSecurityXml(release);
         size_t at = 0;
         while ((at = x.find("<!--", at)) != std::string::npos) {
             const size_t end = x.find("-->", at + 4);
@@ -188,7 +188,7 @@ TEST(aiversebuild_bridge_network_xml_is_valid_for_android) {
             at = end + 3;
         }
         CHECK(x.rfind("<?xml", 0) == 0);
-        CHECK(x.find("@raw/aiverse_bridge_ca") != std::string::npos);
+        CHECK(x.find("@raw/nemi_bridge_ca") != std::string::npos);
         CHECK(x.find("src=\"system\"") != std::string::npos);
         CHECK(x.find(release ? "<base-config>" : "<debug-overrides>") != std::string::npos);
         CHECK(x.find(release ? "debug-overrides" : "base-config") == std::string::npos);

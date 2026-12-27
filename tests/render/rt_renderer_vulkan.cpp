@@ -14,8 +14,8 @@
 #include <memory>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 int g_errors = 0, g_checks = 0;
@@ -93,7 +93,7 @@ uint32_t customOf(const RtScene& scene, uint64_t objectId) {
 }
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     std::string err;
     auto dev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);
     if (!dev) { std::printf("rt_renderer_vulkan: SKIPPED (no Vulkan: %s)\n", err.c_str()); return 77; }
@@ -191,5 +191,5 @@ int aiverseMain(int, char**) {
 }
 
 #ifdef __ANDROID__
-int main(int argc, char** argv) { return aiverseMain(argc, argv); }
+int main(int argc, char** argv) { return nemiMain(argc, argv); }
 #endif

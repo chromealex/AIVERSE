@@ -2,17 +2,17 @@
 // and hidden hands, and a hex skirmish between two squads using AP, initiative, cover and overwatch. Both games are
 // played bot-vs-bot from per-seat/per-team views only. Each is played twice from the same seed; the program prints
 // the winners and final hashes and fails unless both games have a winner and both runs hash identically.
-// Usage: aiverse_cards_turns_example <dir with duel.json and skirmish.json> [seed]
-#include <aiverselib/mechanics/CardGameData.h>
-#include <aiverselib/mechanics/CardGamePersistence.h>
-#include <aiverselib/mechanics/TacticsData.h>
-#include <aiverselib/mechanics/TacticsPersistence.h>
-#include <aiverselib/bots/CardBot.h>
-#include <aiverselib/bots/TacticsBot.h>
+// Usage: nemi_cards_turns_example <dir with duel.json and skirmish.json> [seed]
+#include <nemilib/mechanics/CardGameData.h>
+#include <nemilib/mechanics/CardGamePersistence.h>
+#include <nemilib/mechanics/TacticsData.h>
+#include <nemilib/mechanics/TacticsPersistence.h>
+#include <nemilib/bots/CardBot.h>
+#include <nemilib/bots/TacticsBot.h>
 #include <cstdio>
 #include <exception>
 #include <string>
-using namespace aiverse;using namespace aiverse::lib;
+using namespace nemi;using namespace nemi::lib;
 struct Outcome{int32_t winner=-1;uint32_t steps=0;uint64_t hash=0;std::string detail;};
 static void fold(uint64_t& h,uint64_t v){Hasher x;x.u64(h);x.u64(v);h=x.value();}
 

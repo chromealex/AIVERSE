@@ -23,7 +23,7 @@
 #include "PhysisTornadoAssets.h"
 #include <optional>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct AuthoredWeather {
     WeatherAir air{};
@@ -119,4 +119,4 @@ inline std::optional<AuthoredWeather> parseWeather(const Json& physisBlock, std:
     return out;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

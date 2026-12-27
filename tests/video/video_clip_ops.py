@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""REEL clip_record / clip_list end to end: the native MCP server runs the real game client (AiverseGame next to
-aiversemcp) on a copy of demos/video-screen, records a clip of the match on game time, and lists it. Also checks
+"""REEL clip_record / clip_list end to end: the native MCP server runs the real game client (NemiGame next to
+nemimcp) on a copy of demos/video-screen, records a clip of the match on game time, and lists it. Also checks
 the refused path outside the game, and an instant replay (replay_seconds: only the last second is saved). Needs a display (DISPLAY on Linux); exits 77 (skipped) without one.
 
-Usage: video_clip_ops.py <aiversemcp> <engine source dir>"""
+Usage: video_clip_ops.py <nemimcp> <engine source dir>"""
 import base64
 import os
 import shutil
@@ -17,8 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "mcp"))
 import workspace_stdio  # noqa: E402
 
 mcp, source = sys.argv[1:3]
-if not any((Path(mcp).parent / n).exists() for n in ("AiverseGame", "AiverseGame.exe", "AiverseGame.app")):
-    print("SKIP: no game client (AiverseGame) next to aiversemcp")
+if not any((Path(mcp).parent / n).exists() for n in ("NemiGame", "NemiGame.exe", "NemiGame.app")):
+    print("SKIP: no game client (NemiGame) next to nemimcp")
     sys.exit(77)
 if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
     print("SKIP: no display for the game client")

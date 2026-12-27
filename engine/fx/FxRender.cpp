@@ -7,7 +7,7 @@
 #include "FxDisplayShaders.h"
 #include "engine/render/Renderer3D.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 namespace {
 
@@ -691,4 +691,4 @@ void ParticleSystem::collectLights(std::vector<FxPointLight>& out, int maxLights
     }
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

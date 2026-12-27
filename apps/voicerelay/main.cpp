@@ -1,9 +1,9 @@
-// aiverse_voicerelay: standalone voice relay for party / lobby voice outside a match (engine/voice/VoiceRelayServer.h,
+// nemi_voicerelay: standalone voice relay for party / lobby voice outside a match (engine/voice/VoiceRelayServer.h,
 // docs/voice-chat.md). It routes Opus packets between members of a voice room and never decodes or stores audio.
 //
-//   aiverse_voicerelay keygen                                    new 32-byte relay key (hex) on stdout
-//   aiverse_voicerelay serve --key-file K [--port 27030] [--loopback] [--proximity M] [--max-room N]
-//   aiverse_voicerelay ticket --key-file K --room ID --player NAME [--team T] [--address host:port] [--ttl-min 240]
+//   nemi_voicerelay keygen                                    new 32-byte relay key (hex) on stdout
+//   nemi_voicerelay serve --key-file K [--port 27030] [--loopback] [--proximity M] [--max-room N]
+//   nemi_voicerelay ticket --key-file K --room ID --player NAME [--team T] [--address host:port] [--ttl-min 240]
 //
 // The game's backend normally issues tickets itself (issueVoiceTicket / any MatchTicket issuer with voiceCompatHash()).
 #include "engine/net/Crypto.h"
@@ -19,13 +19,13 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 volatile std::sig_atomic_t g_stop = 0;
 
 int usage() {
-    std::printf("usage: aiverse_voicerelay keygen | serve --key-file K [--port P] | ticket --key-file K --room ID --player NAME "
+    std::printf("usage: nemi_voicerelay keygen | serve --key-file K [--port P] | ticket --key-file K --room ID --player NAME "
                 "(see docs/voice-chat.md)\n");
     return 2;
 }

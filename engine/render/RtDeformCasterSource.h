@@ -10,7 +10,7 @@
 #include <limits>
 #include <iterator>
 
-namespace aiverse::render {
+namespace nemi::render {
 class RtDeformCasterPrimitive {
 public:
     bool valid()const noexcept{return device_&&captureIdentity_&&stamp_.valid()&&job_.model&&index_.valid()&&indexCount_!=0;}
@@ -265,4 +265,4 @@ inline bool appendRtDeformCasterPrimitives(const gfx::Device& dev,const ModelDra
         return true;
     }catch(const std::exception&){return false;}
 }
-} // namespace aiverse::render
+} // namespace nemi::render

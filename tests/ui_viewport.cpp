@@ -8,41 +8,41 @@
 #include <iterator>
 #include <RmlUi/Core.h>
 #include <map>
-class UiTestDevice final : public aiverse::gfx::Device {
+class UiTestDevice final : public nemi::gfx::Device {
 public:
     std::vector<std::pair<int, int>> created;
     int alive = 0;
-    aiverse::gfx::DeviceInfo info_;
+    nemi::gfx::DeviceInfo info_;
     std::string err_;
-    const aiverse::gfx::DeviceInfo& info() const override { return info_; }
-    aiverse::gfx::BufferHandle createBuffer(const aiverse::gfx::BufferDesc&) override { return {}; }
-    void updateBuffer(aiverse::gfx::BufferHandle, const void*, size_t, size_t) override {}
-    void destroyBuffer(aiverse::gfx::BufferHandle) override {}
-    aiverse::gfx::TextureHandle createTexture(const aiverse::gfx::TextureDesc& d) override { created.push_back({d.width, d.height}); ++alive; return {uint32_t(created.size())}; }
-    void updateTexture(aiverse::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
-    void destroyTexture(aiverse::gfx::TextureHandle) override { --alive; }
-    aiverse::gfx::ShaderHandle createShader(const aiverse::gfx::ShaderDesc&) override { return {1}; }
-    void destroyShader(aiverse::gfx::ShaderHandle) override {}
-    aiverse::gfx::PipelineHandle createPipeline(const aiverse::gfx::PipelineDesc&) override { return {1}; }
-    void destroyPipeline(aiverse::gfx::PipelineHandle) override {}
+    const nemi::gfx::DeviceInfo& info() const override { return info_; }
+    nemi::gfx::BufferHandle createBuffer(const nemi::gfx::BufferDesc&) override { return {}; }
+    void updateBuffer(nemi::gfx::BufferHandle, const void*, size_t, size_t) override {}
+    void destroyBuffer(nemi::gfx::BufferHandle) override {}
+    nemi::gfx::TextureHandle createTexture(const nemi::gfx::TextureDesc& d) override { created.push_back({d.width, d.height}); ++alive; return {uint32_t(created.size())}; }
+    void updateTexture(nemi::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
+    void destroyTexture(nemi::gfx::TextureHandle) override { --alive; }
+    nemi::gfx::ShaderHandle createShader(const nemi::gfx::ShaderDesc&) override { return {1}; }
+    void destroyShader(nemi::gfx::ShaderHandle) override {}
+    nemi::gfx::PipelineHandle createPipeline(const nemi::gfx::PipelineDesc&) override { return {1}; }
+    void destroyPipeline(nemi::gfx::PipelineHandle) override {}
     const std::string& lastError() const override { return err_; }
     void beginFrame(int, int) override {}
     void endFrame() override {}
-    void beginPass(const aiverse::gfx::PassDesc&) override {}
+    void beginPass(const nemi::gfx::PassDesc&) override {}
     void endPass() override {}
-    aiverse::gfx::Rect viewport;
-    void setViewport(const aiverse::gfx::Rect& r) override { viewport = r; }
-    std::vector<aiverse::gfx::Rect> scissors;
-    void setScissor(const aiverse::gfx::Rect& r) override { scissors.push_back(r); }
-    void setPipeline(aiverse::gfx::PipelineHandle) override {}
-    void setVertexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setIndexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setTexture(int, aiverse::gfx::TextureHandle) override {}
+    nemi::gfx::Rect viewport;
+    void setViewport(const nemi::gfx::Rect& r) override { viewport = r; }
+    std::vector<nemi::gfx::Rect> scissors;
+    void setScissor(const nemi::gfx::Rect& r) override { scissors.push_back(r); }
+    void setPipeline(nemi::gfx::PipelineHandle) override {}
+    void setVertexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setIndexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setTexture(int, nemi::gfx::TextureHandle) override {}
     void setUniforms(int, const void*, size_t) override {}
     void draw(uint32_t, uint32_t) override {}
     void drawIndexed(uint32_t, uint32_t, int32_t, uint32_t) override {}
 };
-namespace aiverse::platform {
+namespace nemi::platform {
 int framebufferWidth() { return 1920; }
 int framebufferHeight() { return 1080; }
 float dpiScale() { return 1; }
@@ -55,13 +55,13 @@ void stopTextInput() {}
 bool textInputActive() { return false; }
 }
 int testFontEffects(Rml::RenderManager& manager);
-int testScreenReader(aiverse::ui::UiLayer& ui);
-int testTouchScroll(aiverse::ui::UiLayer& ui);
+int testScreenReader(nemi::ui::UiLayer& ui);
+int testTouchScroll(nemi::ui::UiLayer& ui);
 int main() {
     int errors = 0;
     auto check = [&](bool ok, const char* name) { if(!ok) { std::fprintf(stderr,"FAIL: %s\n",name); ++errors; } };
     UiTestDevice dev;
-    aiverse::ui::UiLayer ui;
+    nemi::ui::UiLayer ui;
     std::map<std::string,std::string> files{
         {"engine/ui/keyboard.rml", "<rml><body/></rml>"},
         {"engine/ui/hud.rml", "<rml><body id='fallback'/></rml>"},
@@ -75,10 +75,10 @@ int main() {
     check(ui.init(dev,nullptr,read),"initialization");
     if (!ui.context()) return 1;
     check(testFontEffects(ui.context()->GetRenderManager())==0,"font effect rendering");
-    ui.setOnScreenKeyboard(aiverse::ui::UiLayer::OnScreenKeyboard::Never);
+    ui.setOnScreenKeyboard(nemi::ui::UiLayer::OnScreenKeyboard::Never);
     auto c=ui.context()->CreateDataModel("game");
-    aiverse::client::UiState bound;
-    aiverse::client::bindUiState(c,bound);
+    nemi::client::UiState bound;
+    nemi::client::bindUiState(c,bound);
     // The real How to play document uses the client translation transform.
     c.RegisterTransformFunc("tr", [](const Rml::VariantList& args) -> Rml::Variant {
         return args.empty() ? Rml::Variant() : args.front();
@@ -93,11 +93,11 @@ int main() {
     auto* button=doc?doc->GetElementById("action"):nullptr;
     check(button && button->GetBox().GetSize(Rml::BoxArea::Content).x==200,"project CSS and dp scaling");
     auto next=bound; next.screen="playing"; next.scriptTitle="support";
-    aiverse::client::syncUiState(c.GetModelHandle(),bound,next);
+    nemi::client::syncUiState(c.GetModelHandle(),bound,next);
     check(bound.screen=="playing" && bound.scriptTitle=="support","shared model synchronization");
     ui.update();
     auto* same=doc->GetElementById("action");
-    aiverse::client::syncUiState(c.GetModelHandle(),bound,next); ui.update();
+    nemi::client::syncUiState(c.GetModelHandle(),bound,next); ui.update();
     check(same==doc->GetElementById("action"),"unchanged model preserves input elements");
     ui.context()->ProcessMouseMove(20,20,0); ui.context()->ProcessMouseButtonDown(0,0); ui.context()->ProcessMouseButtonUp(0,0);
     check(clicks==1,"RML action callback");
@@ -141,7 +141,7 @@ int main() {
     // The shipped "How to play" window stays above a menu that took the focus (RmlUi pulls focused documents to the front)
     {
         for(const char* name:{"howto.rml","theme.rcss"}) {
-            std::ifstream in(std::string(AIVERSE_UI_ASSETS)+"/"+name,std::ios::binary);
+            std::ifstream in(std::string(NEMI_UI_ASSETS)+"/"+name,std::ios::binary);
             files[std::string("ui/")+name]=std::string(std::istreambuf_iterator<char>(in),{});
         }
         files["ui/menu-under.rml"]="<rml><head><style>body{position:absolute;left:0;top:0;right:0;bottom:0;} #open{display:block;width:100%;height:100%;}</style></head><body><button id='open'/></body></rml>";
@@ -154,10 +154,10 @@ int main() {
             check(top()==menu,"a closed How to play window lets the pointer through");
             menu->GetElementById("open")->Focus();
             auto open=bound; open.hasHowto=open.howtoOpen=true;
-            aiverse::client::syncUiState(c.GetModelHandle(),bound,open); ui.update();
+            nemi::client::syncUiState(c.GetModelHandle(),bound,open); ui.update();
             check(top()==howto,"How to play opens above the focused menu");
             auto closed=bound; closed.howtoOpen=false;
-            aiverse::client::syncUiState(c.GetModelHandle(),bound,closed);
+            nemi::client::syncUiState(c.GetModelHandle(),bound,closed);
             menu->Close(); howto->Close(); ui.update();
         }
     }
@@ -171,7 +171,7 @@ int main() {
             return n;
         };
         check(debugDocuments()==0,"no debugger documents before the first toggle");
-        using namespace aiverse;
+        using namespace nemi;
         using K = platform::Key;
         using E = platform::EventType;
         client::UiDebuggerInput shortcut;
@@ -218,7 +218,7 @@ int main() {
     }
     // X6c: further layers (several in-world panels): own context, size, documents and input on the first layer's RmlUi.
     {
-        aiverse::ui::UiLayer panel;
+        nemi::ui::UiLayer panel;
         check(panel.init(dev,nullptr,read),"second layer");
         check(panel.context() && panel.context()!=ui.context(),"second layer has its own context");
         ui.toggleDebugger(); ui.update();
@@ -240,14 +240,14 @@ int main() {
         check(panelClicks==1 && clicks==before,"input goes to the layer it is given to");
         panel.render(); check(dev.viewport.w==512 && dev.viewport.h==256,"second layer renders at its size");
         ui.update(); ui.render(); check(dev.viewport.w==800 && dev.viewport.h==600,"first layer still renders");
-        aiverse::ui::UiLayer third;
+        nemi::ui::UiLayer third;
         check(third.init(dev,nullptr,read) && third.context()!=panel.context(),"third layer");
         third.shutdown();
         ui.update(); ui.render(); panel.update(); panel.render();
         check(dev.viewport.w==512 && dev.viewport.h==256, "remaining panel renders after another closes");
         check(panel.context() && panel.context()->GetNumDocuments()>=1,"shutting a further layer down leaves the others");
         // The first layer shuts RmlUi down: a further layer still alive becomes inert, and its shutdown is safe.
-        aiverse::ui::UiLayer late;
+        nemi::ui::UiLayer late;
         check(late.init(dev,nullptr,read),"late layer");
         ui.shutdown();
         check(!late.context() && !panel.context(),"further layers are inert after the first layer's shutdown");

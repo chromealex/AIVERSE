@@ -10,7 +10,7 @@
 
 #include "SpectraFxSimulationBridge.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraFxEventRule {
     uint32_t cueId = 0;
@@ -40,7 +40,7 @@ public:
     // The mapping itself is read-only, and all conversion is float-only for
     // presentation. This method does not change Simulation or its event data.
     template<class KeyFn>
-    bool translate(const aiverse::SimEvent& ev, SpectraFxCue& out,
+    bool translate(const nemi::SimEvent& ev, SpectraFxCue& out,
                    KeyFn&& keyFor) const {
         const SpectraFxEventRule* found = rule(ev.type);
         if (!found) return false;
@@ -59,9 +59,9 @@ public:
 
     // Convenience: only map one-shot Play events. Explicitly reject Move /
     // Stop / Kill without a generation-safe key provider.
-    bool translateOneShot(const aiverse::SimEvent& ev, SpectraFxCue& out) const {
+    bool translateOneShot(const nemi::SimEvent& ev, SpectraFxCue& out) const {
         return translate(ev, out,
-            [](const aiverse::SimEvent&, uint32_t) -> uint64_t { return 0; });
+            [](const nemi::SimEvent&, uint32_t) -> uint64_t { return 0; });
     }
 
 private:
@@ -72,12 +72,12 @@ private:
 // duplicate per-game data plumbing. The caller must retain map, bridge and
 // queue until the registered Simulation is destroyed.
 inline void installSpectraFxEventMap(
-        aiverse::Simulation& sim, const SpectraFxEventMap& map,
+        nemi::Simulation& sim, const SpectraFxEventMap& map,
         SpectraFxCueBridge& bridge, SpectraFxCommandQueue& queue) {
     installSpectraFxCollector(sim, bridge, queue,
-        [&map](const aiverse::SimEvent& ev, SpectraFxCue& cue) {
+        [&map](const nemi::SimEvent& ev, SpectraFxCue& cue) {
             return map.translateOneShot(ev, cue);
         });
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

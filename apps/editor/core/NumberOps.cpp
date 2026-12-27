@@ -3,16 +3,16 @@
 // validates a layered prestige definition, shows pending gains and the state after a prestige.
 // Nothing is saved; the same library code runs inside native game modules.
 #include "NumberOps.h"
-#include <aiverselib/mechanics/prestige/PrestigeData.h>
+#include <nemilib/mechanics/prestige/PrestigeData.h>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
-using aiverse::lib::strategy::BigFloat;
-using aiverse::lib::strategy::Notation;
-using aiverse::lib::strategy::NumberFormat;
-namespace strategy = aiverse::lib::strategy;
-namespace mech = aiverse::lib::mechanics;
+using nemi::lib::strategy::BigFloat;
+using nemi::lib::strategy::Notation;
+using nemi::lib::strategy::NumberFormat;
+namespace strategy = nemi::lib::strategy;
+namespace mech = nemi::lib::mechanics;
 
 const std::pair<const char*, Notation> kNotations[] = {
     {"suffix", Notation::Suffix}, {"scientific", Notation::Scientific}, {"engineering", Notation::Engineering},
@@ -120,4 +120,4 @@ void registerNumberOps(Workspace& ws) {
             "prestige": {"type": "string"}, "language": {"type": "string"}, "notation": {"type": "string"}}, "required": ["definition"]})"),
         [](const Json& p) { return prestigePreview(p); }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

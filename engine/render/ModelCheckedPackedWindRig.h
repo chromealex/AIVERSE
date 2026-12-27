@@ -5,7 +5,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct CheckedPackedWindImage {
     int index=-1,width=0,height=0;
     gfx::TextureHandle texture{};
@@ -111,4 +111,4 @@ inline bool appendCheckedPackedWindRigReceipt(std::vector<CheckedPackedWindRig>&
     if(out.size()>=kCheckedPackedWindRigReceipts)return false;
     out.push_back(source);return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

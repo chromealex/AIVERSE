@@ -12,13 +12,13 @@ SOURCE = Path(__file__).resolve().parents[1]
 
 class UnifiedRunnerTests(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory(prefix="aiverse-runner-")
+        temp = tempfile.TemporaryDirectory(prefix="nemi-runner-")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         (self.root / "tests").mkdir()
         (self.root / "build" / "fixture").mkdir(parents=True)
         (self.root / "build" / "fixture" / "CMakeCache.txt").write_text(
-            "CMAKE_BUILD_TYPE:STRING=Debug\nAIVERSE_BUILD_TESTS:BOOL=ON\n"
+            "CMAKE_BUILD_TYPE:STRING=Debug\nNEMI_BUILD_TESTS:BOOL=ON\n"
         )
         shutil.copy2(SOURCE / "run-tests.sh", self.root / "run-tests.sh")
         (self.root / "tests" / "extra-test-suites.txt").write_text(
@@ -66,7 +66,7 @@ class UnifiedRunnerTests(unittest.TestCase):
         (self.root / "volumes").mkdir(exist_ok=True)
         env = {"GITHUB_ACTIONS": "", "BUILD_VOLUME": "",
                "XDG_CONFIG_HOME": str(self.root / "config"),
-               "AIVERSE_VOLUMES_ROOT": str(self.root / "volumes")}
+               "NEMI_VOLUMES_ROOT": str(self.root / "volumes")}
         env.update(extra)
         return env
 
@@ -96,7 +96,7 @@ class UnifiedRunnerTests(unittest.TestCase):
         self.write_tool("mount", f"#!/usr/bin/env bash\necho '/dev/disk9 on {volume} (apfs)'\n")
         build = volume / "AIVERSE-builds" / "fixture"
         build.mkdir()
-        (build / "CMakeCache.txt").write_text("CMAKE_BUILD_TYPE:STRING=Debug\nAIVERSE_BUILD_TESTS:BOOL=ON\n")
+        (build / "CMakeCache.txt").write_text("CMAKE_BUILD_TYPE:STRING=Debug\nNEMI_BUILD_TESTS:BOOL=ON\n")
         env = dict(os.environ)
         env["PATH"] = str(self.bin_dir) + os.pathsep + env.get("PATH", "")
         env.update({"FAKE_CTEST_EXIT": "0", "FAKE_BUILD_FAIL": "0"})

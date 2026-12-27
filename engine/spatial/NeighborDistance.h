@@ -3,7 +3,7 @@
 #include <array>
 #include <vector>
 
-namespace aiverse::spatial::neighbor_detail {
+namespace nemi::spatial::neighbor_detail {
 using Point = std::array<int32_t,4>;
 using Axes = std::array<std::vector<int32_t>,3>;
 using simd::SimdBackend;
@@ -16,8 +16,8 @@ inline bool inside(const Point& a, const Point& b, uint32_t r) {
     return true;
 }
 
-#if defined(AIVERSE_SIMD_AVX2)
-AIVERSE_SIMD_TARGET_AVX2 inline unsigned cube8(const Point& q, const Axes& axes, uint32_t i, uint32_t r) {
+#if defined(NEMI_SIMD_AVX2)
+NEMI_SIMD_TARGET_AVX2 inline unsigned cube8(const Point& q, const Axes& axes, uint32_t i, uint32_t r) {
     const auto limit = _mm256_set1_epi32(int(2*r));
     auto excess = _mm256_setzero_si256();
     for (int k = 0; k < 3; ++k) {
@@ -30,9 +30,9 @@ AIVERSE_SIMD_TARGET_AVX2 inline unsigned cube8(const Point& q, const Axes& axes,
 }
 #endif
 
-#if defined(AIVERSE_SIMD_SSE2) || defined(AIVERSE_SIMD_NEON) || defined(AIVERSE_SIMD_WASM128)
+#if defined(NEMI_SIMD_SSE2) || defined(NEMI_SIMD_NEON) || defined(NEMI_SIMD_WASM128)
 inline unsigned cube4(const Point& q, const Axes& axes, uint32_t i, uint32_t r) {
-#if defined(AIVERSE_SIMD_NEON)
+#if defined(NEMI_SIMD_NEON)
     auto extent = vdupq_n_u32(0);
     for (int k = 0; k < 3; ++k) {
         const auto d = vabdq_s32(vld1q_s32(axes[k].data()+i), vdupq_n_s32(q[k]));
@@ -40,7 +40,7 @@ inline unsigned cube4(const Point& q, const Axes& axes, uint32_t i, uint32_t r) 
     }
     const uint32x4_t bits = {1,2,4,8};
     return vaddvq_u32(vandq_u32(bits,vcleq_u32(extent,vdupq_n_u32(r))));
-#elif defined(AIVERSE_SIMD_SSE2)
+#elif defined(NEMI_SIMD_SSE2)
     auto outside = _mm_setzero_si128();
     for (int k = 0; k < 3; ++k) {
         const auto a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(axes[k].data()+i));
@@ -49,7 +49,7 @@ inline unsigned cube4(const Point& q, const Axes& axes, uint32_t i, uint32_t r) 
         outside = _mm_or_si128(outside,_mm_or_si128(d,_mm_cmpgt_epi32(d,_mm_set1_epi32(int(2*r)))));
     }
     return 15u ^ unsigned(_mm_movemask_ps(_mm_castsi128_ps(outside)));
-#elif defined(AIVERSE_SIMD_WASM128)
+#elif defined(NEMI_SIMD_WASM128)
     auto extent = wasm_i32x4_splat(0);
     for (int k = 0; k < 3; ++k) {
         const auto d = wasm_i32x4_sub(wasm_v128_load(axes[k].data()+i),wasm_i32x4_splat(q[k]));
@@ -59,4 +59,4 @@ inline unsigned cube4(const Point& q, const Axes& axes, uint32_t i, uint32_t r) 
 #endif
 }
 #endif
-} // namespace aiverse::spatial::neighbor_detail
+} // namespace nemi::spatial::neighbor_detail

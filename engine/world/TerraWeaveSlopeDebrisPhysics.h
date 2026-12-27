@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct SlopeDebrisId {
     uint64_t tick=0;
@@ -201,4 +201,4 @@ private:
     std::map<SlopeDebrisId,SlopeDebrisVisual> bodies_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

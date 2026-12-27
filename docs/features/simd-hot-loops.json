@@ -34,12 +34,12 @@
     "engine/spatial/SpatialPredicates.h",
     "engine/spatial/SpatialSimd.h",
     "engine/spatial/TemporalVisibilityTypes.h",
-    "libraries/include/aiverselib/Grid.h",
-    "libraries/include/aiverselib/algorithms/GridFields.h",
-    "libraries/include/aiverselib/algorithms/GridSimd.h",
+    "libraries/include/nemilib/Grid.h",
+    "libraries/include/nemilib/algorithms/GridFields.h",
+    "libraries/include/nemilib/algorithms/GridSimd.h",
     "skills/catalog.json",
-    "skills/core/aiverse-simd/SKILL.md",
-    "skills/workflow/aiverse-new-feature/SKILL.md",
+    "skills/core/nemi-simd/SKILL.md",
+    "skills/workflow/nemi-new-feature/SKILL.md",
     "tests/simd/grid_simd_tests.cpp",
     "tests/simd/nav_step_mask_tests.cpp",
     "tests/simd/simd_bench.cpp",
@@ -83,7 +83,7 @@
       "evidence": [
         "engine/core/simd/Simd.h",
         "engine/spatial/SpatialSimd.h",
-        "libraries/include/aiverselib/algorithms/GridSimd.h",
+        "libraries/include/nemilib/algorithms/GridSimd.h",
         "engine/nav/GridStepMasks.h"
       ]
     },
@@ -105,10 +105,10 @@
     },
     "skill": {
       "status": "pass",
-      "note": "New skill aiverse-simd; new-feature skill names the rule.",
+      "note": "New skill nemi-simd; new-feature skill names the rule.",
       "evidence": [
-        "skills/core/aiverse-simd/SKILL.md",
-        "skills/workflow/aiverse-new-feature/SKILL.md"
+        "skills/core/nemi-simd/SKILL.md",
+        "skills/workflow/nemi-new-feature/SKILL.md"
       ]
     },
     "mcp": {
@@ -118,7 +118,7 @@
     },
     "studio": {
       "status": "not_applicable",
-      "note": "No Studio control; the AIVERSE_SIMD environment cap is the A/B switch.",
+      "note": "No Studio control; the NEMI_SIMD environment cap is the A/B switch.",
       "evidence": []
     },
     "inspector": {
@@ -128,7 +128,7 @@
     },
     "persistence": {
       "status": "pass",
-      "note": "No save, replay or network format change: every SIMD backend returns the scalar bits, so recorded data and lockstep checksums are unchanged (headless checksums equal with AIVERSE_SIMD=scalar and auto).",
+      "note": "No save, replay or network format change: every SIMD backend returns the scalar bits, so recorded data and lockstep checksums are unchanged (headless checksums equal with NEMI_SIMD=scalar and auto).",
       "evidence": [
         "docs/agent-handoffs/simd-hot-loops.md"
       ]
@@ -140,7 +140,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "aiverse_simd_bench scalar vs each backend, results checked equal before timing: SPATIUM frustum scan 5.9x AVX2 / 5.7x WASM, grid propagate 9-37x, dilate ~21x (docs/simd.md table). Stage 2: 16 headless matches 62.1 s -> 49.5 s simulation time (1.26x) with equal checksums. Stage 3: planets seed 7 1.41x, seed 11 1.06x (sphere vision dominates). Direct translated AVX2 timings for the 8c8501ec51 spatial update are in simd-avx2-masks-645. They measure a different workload from the simulation benchmarks.",
+      "note": "nemi_simd_bench scalar vs each backend, results checked equal before timing: SPATIUM frustum scan 5.9x AVX2 / 5.7x WASM, grid propagate 9-37x, dilate ~21x (docs/simd.md table). Stage 2: 16 headless matches 62.1 s -> 49.5 s simulation time (1.26x) with equal checksums. Stage 3: planets seed 7 1.41x, seed 11 1.06x (sphere vision dominates). Direct translated AVX2 timings for the 8c8501ec51 spatial update are in simd-avx2-masks-645. They measure a different workload from the simulation benchmarks.",
       "evidence": [
         "docs/simd.md",
         "tests/simd/simd_bench.cpp",
@@ -175,7 +175,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Headless matches (skirmish, wildfire, planets, fourages, seed 7) give equal checksums with AIVERSE_SIMD=scalar and auto. Stage 2: 16 matches (8 templates x 2 seeds) equal checksums before/after; aiverse_tests path golden 0 mismatches. Stage 3: 18 matches (adds planets x 2) equal to main, planets equal with AIVERSE_SIMD=scalar.",
+      "note": "Headless matches (skirmish, wildfire, planets, fourages, seed 7) give equal checksums with NEMI_SIMD=scalar and auto. Stage 2: 16 matches (8 templates x 2 seeds) equal checksums before/after; nemi_tests path golden 0 mismatches. Stage 3: 18 matches (adds planets x 2) equal to main, planets equal with NEMI_SIMD=scalar.",
       "evidence": [
         "docs/agent-handoffs/simd-hot-loops.md"
       ]
@@ -230,7 +230,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-simd"
+      "nemi-simd"
     ],
     "mcp_tools": [],
     "studio_panels": [],

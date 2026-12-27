@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct SculptGpuMaskVertex {
     render::float3 world{};
@@ -100,7 +100,7 @@ void main() {
     outColor=v_id;
 }
 )GLSL";
-inline constexpr const char* kSculptGpuMaskMSL=AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr const char* kSculptGpuMaskMSL=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct MaskInput {
@@ -275,4 +275,4 @@ inline bool appendSculptGpuMaterialGeometry(
     return true;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

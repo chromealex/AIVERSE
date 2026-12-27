@@ -3,7 +3,7 @@
 #include <cmath>
 #include <limits>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Column-major affine matrix. Diagnostic world-space envelope only:
 // does not certify equivalence to a separately rounded object-to-clip
@@ -38,4 +38,4 @@ inline bool affineWorldBounds(const GpuBounds& local, const float (&m)[16],
     return true;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

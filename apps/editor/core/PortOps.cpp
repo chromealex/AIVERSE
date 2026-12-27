@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 std::string quote(const std::string& value) {
     if (value.find_first_of("\r\n") != std::string::npos) throw std::runtime_error("newline in command argument");
@@ -26,9 +26,9 @@ Json runProjectPort(const std::string& engineDir, const std::string& operation, 
     if (path.empty()) throw std::runtime_error("path is required");
     if (operation != "scan" && operation != "import" && operation != "report" && operation != "item" && operation != "resolve")
         throw std::runtime_error("unknown project import operation");
-    const auto script = std::filesystem::path(engineDir) / "tools/importers/port/aiverse_port.py";
-    if (!std::filesystem::exists(script)) throw std::runtime_error("aiverse_port.py not found in engine directory");
-    const char* python = std::getenv("AIVERSE_PYTHON");
+    const auto script = std::filesystem::path(engineDir) / "tools/importers/port/nemi_port.py";
+    if (!std::filesystem::exists(script)) throw std::runtime_error("nemi_port.py not found in engine directory");
+    const char* python = std::getenv("NEMI_PYTHON");
 #if defined(_WIN32)
     if (!python) python = "python";
 #else

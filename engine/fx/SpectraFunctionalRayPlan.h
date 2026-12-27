@@ -1,7 +1,7 @@
 // Bounded CPU reference ray planner; no RHI ownership.
 #pragma once
 #include "SpectraFunctionalGpuData.h"
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 struct RaySegment {float lo=0,hi=0,importance=1;uint32_t steps=0;};
 struct RayPlan {std::array<RaySegment,2*kMaxParts> segments{};size_t count=0;float occupiedLength=0;bool fallback=false;};
 inline bool rayBox(float3 eye,float3 dir,float3 lo,float3 hi,float& a,float& b){
@@ -64,4 +64,4 @@ inline bool marchPlannedContinuous(const Field& f,const RayPlan& plan,float3 eye
 inline bool marchPlanned(const Field& f,const RayPlan& plan,float3 eye,float3 dir,float seconds,unsigned detail,float extinction,volume::RayResult& out,const Lighting& light={}){
     return marchPlannedContinuous(f,plan,eye,dir,seconds,float(detail),extinction,out,light);
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/aiverse-engine-dark.svg">
-    <img src="docs/images/aiverse-engine-light.svg" alt="AIVERSE ENGINE" width="480">
+    <img src="docs/images/aiverse-engine-light.svg" alt="Nemi ENGINE" width="480">
   </picture>
 </p>
 
@@ -45,14 +45,14 @@
   <a href="docs/ko/overview.md">전체 개요</a>
 </p>
 
-> **다른 프로젝트에서 AIVERSE를 사용하나요?** 빈 프로젝트에서 시작하는 에이전트와 사람은 먼저 [docs/agents/using-aiverse.md](docs/agents/using-aiverse.md)를 읽으세요. 첫 명령, 적용되는 규칙, 목적으로 엔진의 기존 기능을 찾는 방법이 있습니다.
+> **다른 프로젝트에서 Nemi를 사용하나요?** 빈 프로젝트에서 시작하는 에이전트와 사람은 먼저 [docs/agents/using-nemi.md](docs/agents/using-nemi.md)를 읽으세요. 첫 명령, 적용되는 규칙, 목적으로 엔진의 기존 기능을 찾는 방법이 있습니다.
 
 ---
 
 ## 📸 스크린샷
 
 <p align="center">
-  <img src="docs/images/readme/museum-atrium.jpg" alt="AIVERSE museum atrium: GI, reflections, volumetric light and a tree" width="860">
+  <img src="docs/images/readme/museum-atrium.jpg" alt="Nemi museum atrium: GI, reflections, volumetric light and a tree" width="860">
 </p>
 
 <p align="center">
@@ -66,14 +66,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the aiverse-roads and aiverse-city-blocks skills" width="860">
+  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the nemi-roads and nemi-city-blocks skills" width="860">
 </p>
 
 ---
 
 ## ✨ 요약
 
-**AIVERSE**는 단 하나의 목표를 위해 처음부터 작성한 C++20 엔진입니다. **어떤 장르**의 게임이든
+**Nemi**는 단 하나의 목표를 위해 처음부터 작성한 C++20 엔진입니다. **어떤 장르**의 게임이든
 처음부터 프로그래밍하지 않고 **설명하는 것**만으로 만들 수 있어야 한다는 것입니다.
 
 게임은 데이터 폴더입니다. 오브젝트, 규칙, 레벨, UI, 사운드, 이펙트. 엔진은 이 데이터에 생명을 불어넣는
@@ -89,18 +89,18 @@
 ## 💡 왜 필요한가
 
 게임 개발을 어렵게 만드는 것은 그래픽이 아닙니다. 어려운 것은 그 아래에 있는 이동, 전투, AI, 네트워크,
-밸런스, 성장 시스템입니다. 범용 엔진은 렌더러만 주고 나머지는 모두 개발자에게 맡깁니다. AIVERSE는
+밸런스, 성장 시스템입니다. 범용 엔진은 렌더러만 주고 나머지는 모두 개발자에게 맡깁니다. Nemi는
 메커닉 자체를 제공하고, 에이전트가 게임을 다룰 수 있게 합니다.
 
-| 문제 | AIVERSE의 해결 방식 |
+| 문제 | Nemi의 해결 방식 |
 |---|---|
 | **범용 엔진은 게임플레이를 제공하지 않습니다.** Unity, Unreal, Godot는 렌더링과 물리를 제공하지만, 대규모 길찾기, 콤보와 패리가 있는 전투, 적 AI, 턴 순서, 카드 규칙, 경제는 모든 스튜디오가 몇 달씩 직접 작성합니다. | 메커닉이 곧 엔진의 구성 요소입니다. 완전한 RTS·FPS 모듈과 다른 장르를 위한 166개의 결정론적 라이브러리. 데이터로 설정하고, 부족하면 프로젝트 자체 C++ 모듈로 확장합니다. Lua는 UI 로직용입니다. |
 | **기존 엔진은 AI 에이전트에게 불편합니다.** 바이너리 씬, 모든 것이 GUI를 거치고 빠른 피드백이 없어 에이전트는 눈을 감고 일합니다. | 프로젝트는 읽을 수 있는 텍스트 파일입니다. 약 190개의 MCP 도구가 맵, 규칙, 지형, UI, 이펙트, 조명, 빌드를 다룹니다. 에이전트는 결과를 스스로 검증합니다. 봇 대전, 합격/불합격 판정이 있는 시나리오, 밸런스 매트릭스, "did you mean…" 힌트를 주는 규칙 린터, 스크린샷. |
 | **멀티플레이는 끝없는 동기화 오류입니다.** `float` 하나만으로 iPhone과 Android의 경기가 어긋나기 시작합니다. | 시뮬레이션은 어디서나 비트 단위로 동일합니다. 부동소수점 대신 고정소수점, 자체 난수 생성기, 체크섬. CI가 푸시할 때마다 Linux x64/ARM64, Windows, macOS의 경기를 비교합니다. 네트워크로는 명령만 전송되며, 롤백 락스텝과 매치메이킹 및 리플레이 판정을 갖춘 서버가 있습니다. |
 | **모바일 GPU는 약하지만 게임은 아름다워야 합니다.** | 그림자, 파티클, 지형, 포스트 이펙트 등 비용이 큰 모든 기능에는 품질 단계가 있으며, 오래된 Mali와 Adreno부터 Apple Silicon까지 GPU에 맞춰 자동 조정됩니다. |
-| **모든 플랫폼 출시는 그 자체로 하나의 프로젝트입니다.** 서명, 아이콘, 스토어와 광고 SDK. | `aiversebuild` 명령 하나로 .app, Xcode 프로젝트, Gradle/APK, 웹, .exe를 만듭니다. 아이콘과 스플래시 화면은 자동 생성됩니다. App Store, Google Play, RuStore, Yandex Games, Steam, AdMob, AppLovin 등의 플러그인이 있으며, 빌드에는 게임이 선택한 것만 들어갑니다. |
+| **모든 플랫폼 출시는 그 자체로 하나의 프로젝트입니다.** 서명, 아이콘, 스토어와 광고 SDK. | `nemibuild` 명령 하나로 .app, Xcode 프로젝트, Gradle/APK, 웹, .exe를 만듭니다. 아이콘과 스플래시 화면은 자동 생성됩니다. App Store, Google Play, RuStore, Yandex Games, Steam, AdMob, AppLovin 등의 플러그인이 있으며, 빌드에는 게임이 선택한 것만 들어갑니다. |
 | **새 게임은 매번 처음부터 시작합니다.** | 30개 이상의 플레이 가능한 템플릿, 인수 체크리스트가 포함된 장르 키트, 에이전트용 스킬 354개. 새 게임은 이미 돌아가는 게임에서 출발합니다. |
-| **메타와 LiveOps는 프로젝트마다 다시 작성됩니다.** | `aiverse::meta`: 상점, 재화, 퀘스트, 패스, 일일 보상, 에너지, 클랜, 토너먼트, 천장이 있는 상자 — JSON으로 설정합니다. |
+| **메타와 LiveOps는 프로젝트마다 다시 작성됩니다.** | `nemi::meta`: 상점, 재화, 퀘스트, 패스, 일일 보상, 에너지, 클랜, 토너먼트, 천장이 있는 상자 — JSON으로 설정합니다. |
 
 ---
 
@@ -123,7 +123,7 @@
 | **방치형, 공장, 콜로니** | `big-numbers`, `offline-production`(정확한 오프라인 진행), `production-networks`, `logistics`, `tasks` |
 | **리듬 게임** | `rhythm-timing`: 템포 맵과 프레임레이트와 무관한 판정 |
 | **레이싱, 탈것** | `vehicle-controllers`: 자동차(토크, 기어, 접지력, 드리프트), 전차, 호버크래프트, 비행기, 좌석, 피해 구역; 레이스 세션: 출발 그리드, 카운트다운, 순서대로 통과하는 체크포인트, 랩, 순위, 역주행, 레이싱 봇; 모든 프로젝트에서 쓰는 맵 `race` 블록, 공통 HUD와 추격 카메라, 템플릿 2개 |
-| **모든 모바일 게임** | `aiverse::meta`와 LiveOps, 튜토리얼, UI 화면, 스토어와 광고 플러그인 |
+| **모든 모바일 게임** | `nemi::meta`와 LiveOps, 튜토리얼, UI 화면, 스토어와 광고 플러그인 |
 
 보트와 피트 스톱은 아직 [로드맵](docs/genre-mechanics-roadmap.md)에 있습니다. 스포츠 규칙은 `sports-rules`로 제공됩니다. 전체 라이브러리 목록:
 [`libraries/catalog.json`](libraries/catalog.json) 및 [장르 패키지](docs/mechanics-packages.md).
@@ -136,10 +136,10 @@
 flowchart LR
     A["아이디어, 아트, 음악"] --> B["'게임 만들기' 마법사<br/>또는 MCP를 통한 AI 에이전트"]
     B --> C["프로젝트 = 데이터<br/>game.json · rules.json<br/>레벨 · ui · fx · audio"]
-    C --> D["AIVERSE 엔진<br/>장르 모듈 · 라이브러리<br/>렌더링 · 네트워크 · 사운드"]
+    C --> D["Nemi 엔진<br/>장르 모듈 · 라이브러리<br/>렌더링 · 네트워크 · 사운드"]
     D --> E["검증<br/>봇 · 시나리오 · 밸런스<br/>스크린샷 · 리플레이"]
     E -- "수정" --> C
-    D --> F["aiversebuild<br/>iOS · Android · Web<br/>Windows · macOS"]
+    D --> F["nemibuild<br/>iOS · Android · Web<br/>Windows · macOS"]
 ```
 
 오브젝트는 그저 설명일 뿐입니다. 아래는 RTS 템플릿 `skirmish`의 일꾼입니다. 금과 나무를 모으고,
@@ -167,13 +167,13 @@ UI 로직과 라이브 미리보기에 씁니다. 엔진 자체는 바뀌지 않
 
 ## 🔁 Unity에서 넘어오기
 
-임포터에 Unity 프로젝트를 지정하면 AIVERSE 프로젝트가 만들어집니다. 에셋, 씬, 파라미터는 자동으로 옮겨지고, 나머지는 보고서에 정리되어 에이전트가 MCP로 이전을 마무리합니다. 에디터의 **프로젝트 → 엔진 프로젝트 가져오기**와 MCP `port_scan` / `port_import` / `port_report` / `port_resolve`로도 쓸 수 있습니다.
+임포터에 Unity 프로젝트를 지정하면 Nemi 프로젝트가 만들어집니다. 에셋, 씬, 파라미터는 자동으로 옮겨지고, 나머지는 보고서에 정리되어 에이전트가 MCP로 이전을 마무리합니다. 에디터의 **프로젝트 → 엔진 프로젝트 가져오기**와 MCP `port_scan` / `port_import` / `port_report` / `port_resolve`로도 쓸 수 있습니다.
 
 ```bash
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/MyGame --mode auto
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/MyGame --mode auto
 ```
 
-| Unity에서 | AIVERSE에서 |
+| Unity에서 | Nemi에서 |
 |---|---|
 | 씬 | 맵 `maps/*.json`: 오브젝트 배치, 카메라, 2D 또는 3D 모드 |
 | 프리팹, 중첩 프리팹과 변형 | `rules.json`의 오브젝트 타입. 직렬화된 필드(`hp`, `speed`, `damage`, `fireRate` 등)는 데이터 블록이 됨 |
@@ -182,8 +182,8 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 | 모델, 텍스처, 머티리얼, 사운드 | 그대로 복사. PBR 머티리얼, glTF/FBX/OBJ는 직접 로드 |
 | 스프라이트와 Tilemap | 아틀라스 스프라이트와 타일맵 |
 | ParticleSystem | `fx/*.json`, 거의 모든 모듈 지원 |
-| Inspector, Hierarchy, Scene, Game | AIVERSE 에디터의 같은 창 |
-| Build Settings, Unity IAP, Unity Ads | `aiversebuild`, 스토어와 광고 플러그인 |
+| Inspector, Hierarchy, Scene, Game | Nemi 에디터의 같은 창 |
+| Build Settings, Unity IAP, Unity Ads | `nemibuild`, 스토어와 광고 플러그인 |
 | Addressables / Asset Bundles | `.rpak` 팩, 빌드 분할과 콘텐츠 다운로드 |
 
 보고서는 각 항목을 정확히 이전, 근사 이전, 미이전으로 표시합니다. 다시 가져와도 수정한 내용은 유지됩니다. 에셋 직렬화는 **Force Text**여야 합니다. Godot 프로젝트도 같은 방식으로 가져옵니다. 자세히: [엔진 프로젝트 가져오기](docs/ko/engine-import.md).
@@ -240,7 +240,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 **도구**
 - Unity 스타일 도킹 에디터: 씬, 인스펙터, 지형, 이펙트, 조명, UI, 테스트 플레이, 기기 시뮬레이터
-- `aiversemcp` — 에이전트용 MCP 서버 — 맵 PHYSIS 설정, 검증 및 Undo/Redo
+- `nemimcp` — 에이전트용 MCP 서버 — 맵 PHYSIS 설정, 검증 및 Undo/Redo
 - [PULSE](docs/pulse.md) — 위치, 카메라 방향, 이벤트별로 느린 프레임 찾기
 - **"게임 만들기"** 마법사
 - 에이전트용 스킬 354개와 인수 체크리스트가 있는 장르 키트
@@ -250,7 +250,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 <td valign="top">
 
 **출시**
-- `aiversebuild`: .app, Xcode, Gradle/APK, 웹, .exe
+- `nemibuild`: .app, Xcode, Gradle/APK, 웹, .exe
 - `.rpak` 리소스 팩(zstd), 빌드 분할과 콘텐츠 다운로드
 - 스토어와 광고 플러그인
 - HTML/CSS 게임 UI(RmlUi), 현지화
@@ -268,11 +268,11 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 **1. 엔진 빌드** (macOS, Xcode, Python 3와 CMake 필요):
 
 ```bash
-./studio_mac.command                    # AIVERSE Studio 에디터 (Xcode, CMake, Python 3, Node.js 필요)
-./studio_mac.command ~/.aiverse/packages/templates/mushrooms   # ...다른 프로젝트로
+./studio_mac.command                    # Nemi Studio 에디터 (Xcode, CMake, Python 3, Node.js 필요)
+./studio_mac.command ~/.nemi/packages/templates/mushrooms   # ...다른 프로젝트로
 ```
 
-Windows: `studio_windows.cmd [project]`가 `AiverseStudio.exe`를 빌드하고 엽니다 (Visual Studio 2022,
+Windows: `studio_windows.cmd [project]`가 `NemiStudio.exe`를 빌드하고 엽니다 (Visual Studio 2022,
 CMake, Python 3, Node.js 필요, WebView2 Runtime과 Vulkan에서 동작).
 
 `studio_mac.command`는 웹 UI와 네이티브 Studio를 빌드하고 엽니다. 엔진만 빌드하려면:
@@ -282,20 +282,20 @@ Linux에서 HTML5 Studio는 WebKitGTK 4.1(2.40 이상), SQLite, X11, Vulkan을 �
 
 ```bash
 (cd apps/studio-web && npm install && npm run build)
-cmake --preset linux-release -DAIVERSE_BUILD_STUDIO_HTML5=ON
-cmake --build --preset linux-release --target aiverse_studio
-./build/linux-release/apps/studio-native/AiverseStudio
+cmake --preset linux-release -DNEMI_BUILD_STUDIO_HTML5=ON
+cmake --build --preset linux-release --target nemi_studio
+./build/linux-release/apps/studio-native/NemiStudio
 ```
 
-Linux에서 엔진만 빌드하려면 `cmake --preset linux-release -DAIVERSE_BUILD_STUDIO_HTML5=OFF`와 `cmake --build --preset linux-release`를 사용하세요. `builds` 브랜치에는 미리 빌드된 도구도 있습니다. [미리 빌드된 엔진과 도구](docs/ko/overview.md#미리-빌드된-엔진builds-브랜치과-컴파일러-없는-aiversemcp)
+Linux에서 엔진만 빌드하려면 `cmake --preset linux-release -DNEMI_BUILD_STUDIO_HTML5=OFF`와 `cmake --build --preset linux-release`를 사용하세요. `builds` 브랜치에는 미리 빌드된 도구도 있습니다. [미리 빌드된 엔진과 도구](docs/ko/overview.md#미리-빌드된-엔진builds-브랜치과-컴파일러-없는-nemimcp)
 
 **2. 게임 만들기.** 허브에서 **"게임 만들기"**를 누르거나 템플릿으로 프로젝트를 만드세요. Game 창에서
 바로 봇과 플레이할 수 있습니다.
 
-**3. AI 에이전트 연결.** Studio의 **Agent** 패널은 열린 프로젝트에서 Claude Code를 바로 실행합니다(모든 변경은 실행 취소할 수 있습니다). 직접 쓰는 클라이언트를 연결하려면 `aiversemcp`를 등록하세요. Claude Code의 경우:
+**3. AI 에이전트 연결.** Studio의 **Agent** 패널은 열린 프로젝트에서 Claude Code를 바로 실행합니다(모든 변경은 실행 취소할 수 있습니다). 직접 쓰는 클라이언트를 연결하려면 `nemimcp`를 등록하세요. Claude Code의 경우:
 
 ```bash
-claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
+claude mcp add nemi -- /path/to/nemimcp --engine /path/to/Nemi
 ```
 
 그다음 에이전트에게 이렇게 말하면 됩니다: *"겨울 맵에서 Northgard 스타일 전략 게임을 만들고,
@@ -304,7 +304,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 **4. 출시:**
 
 ```bash
-./build/mac/aiversebuild --project "My Game.aiverse" --target all   # macOS, iOS, Android, 웹, Windows
+./build/mac/nemibuild --project "My Game.nemi" --target all   # macOS, iOS, Android, 웹, Windows
 ```
 
 ---
@@ -314,7 +314,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 엔진은 활발히 개발 중입니다. 검증된 항목:
 
 - ✅ **Linux**: 클라이언트, 에디터, 테스트, 봇 대전. x64와 ARM64에서 체크섬 일치. 클라이언트는 Vulkan(Mesa lavapipe)에서도 동작
-- ✅ **macOS / Metal**: 빌드, 테스트, 게임. `aiversebuild` → .app 및 시뮬레이터 빌드가 포함된 iOS 프로젝트
+- ✅ **macOS / Metal**: 빌드, 테스트, 게임. `nemibuild` → .app 및 시뮬레이터 빌드가 포함된 iOS 프로젝트
 - ✅ **웹**: 헤드리스 Chromium(WebGL2)에서 경기 실행
 - ✅ **Windows**: MinGW로 크로스 빌드한 .exe를 Wine에서 실행
 - 🛠 RTS와 FPS 외 장르의 템플릿은 제작 중
@@ -341,7 +341,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [FPS](docs/fps.md) · [대형 월드](docs/large-worlds.md) · [여러 서버에서 돌아가는 하나의 월드](docs/distributed-world.md) | FPS 모듈 |
 | [탑다운 히어로](docs/direct-control.md) · [운전](docs/driving.md) · [도시 교통](docs/traffic.md) | 도시 게임: 자동차, 신호등, 보행자, 긴급 서비스, 직장이 있는 시민 |
 | [AGENTS.md](AGENTS.md) | 엔진 자체를 수정하는 에이전트를 위한 규칙 |
-| [Using AIVERSE](docs/agents/using-aiverse.md) | 다른 프로젝트에서 엔진 사용: 첫 단계, 규칙, 목적 검색 |
+| [Using Nemi](docs/agents/using-nemi.md) | 다른 프로젝트에서 엔진 사용: 첫 단계, 규칙, 목적 검색 |
 | [Unity에서 넘어오기](docs/ko/engine-import.md) | 씬, 프리팹, 에셋 가져오기와 에이전트를 통한 로직 이전 |
 
 ## 📄 라이선스
@@ -356,4 +356,4 @@ OFL, CC0, CC-BY 등). 상용 게임의 원본 에셋은 포함되어 있지 않�
 
 **Terra 우선:** [네이티브 나무, 빽빽한 풀과 워크플로](docs/terrain/vegetation-authoring.md). TerraWeave에 없는 기능만 별도로 구현합니다.
 
-LENS 카메라: [편집 및 MCP](skills/visuals/aiverse-lens/SKILL.md), [네이티브 통합 및 캡처](skills/visuals/aiverse-lens-native/SKILL.md).
+LENS 카메라: [편집 및 MCP](skills/visuals/nemi-lens/SKILL.md), [네이티브 통합 및 캡처](skills/visuals/nemi-lens-native/SKILL.md).

@@ -44,7 +44,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverse::render::shaftsOffscreenFade in PrismaData.h.",
+      "note": "nemi::render::shaftsOffscreenFade in PrismaData.h.",
       "evidence": [
         "docs/handoffs/prisma-stage-sun-shafts-offscreen.md"
       ]
@@ -114,7 +114,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "prisma_sun_shafts_offscreen_fade passes built standalone; aiverse_tests not built here.",
+      "note": "prisma_sun_shafts_offscreen_fade passes built standalone; nemi_tests not built here.",
       "evidence": [
         "docs/handoffs/prisma-stage-sun-shafts-offscreen.md"
       ]

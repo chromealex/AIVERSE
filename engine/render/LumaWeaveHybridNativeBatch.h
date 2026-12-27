@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridTraceFrame.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridNativePackParams {uint32_t counts[4];float settings[4];};
 // counts: rays, certified material records, complete coverage, reserved.
 // settings.x: certified absolute distance error.
@@ -30,7 +30,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridNativePackBody+"}";
 }
 inline std::string hybridNativePackMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec4 uint4

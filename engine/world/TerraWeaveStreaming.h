@@ -28,7 +28,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct TerraStreamObserver {
     int64_t xCm=0, zCm=0;
@@ -211,4 +211,4 @@ private:
     std::optional<std::pair<int64_t,int64_t>> grassCentre_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

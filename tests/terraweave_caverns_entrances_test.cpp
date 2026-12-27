@@ -2,7 +2,7 @@
 #include <cassert>
 #include <algorithm>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main() {
     Settings caves;
     caves.cellCm=2000;caves.chamberRadiusCm=900;caves.tunnelRadiusCm=400;

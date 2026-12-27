@@ -9,7 +9,7 @@
 // stepSafeZone is called once per strictly increasing tick, returns the phase events of that tick, and returns
 // std::nullopt without touching the state for invalid definitions, states or repeated / backward ticks.
 #include "engine/mechanics/laststanding/Common.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 struct SafeZonePhase{
     uint32_t waitTicks=0,shrinkTicks=1;   // wait after the announcement, then shrink; shrinkTicks 0 = jump

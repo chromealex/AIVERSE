@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct CanopyPhenology {
     uint32_t broadleafCoverPermille = 1000; // 0 = bare deciduous canopy
@@ -35,4 +35,4 @@ inline uint8_t tintCanopyChannel(uint8_t channel,uint32_t tintPermille) {
         std::min<uint32_t>(255u,(uint32_t(channel)*tintPermille+500u)/1000u));
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

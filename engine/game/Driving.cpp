@@ -7,8 +7,8 @@
 namespace {
 // Conservative rejection only: exact deckSpot, deck ordering and mouth rules still decide for nearby cars.
 // Q16 normalization can displace a projected endpoint by < segment-length raw units per axis.
-bool deckMayTouchBody(const aiverse::game::DrivingDeck& d, aiverse::Vec3 center, aiverse::Real halfBody) {
-    using namespace aiverse;
+bool deckMayTouchBody(const nemi::game::DrivingDeck& d, nemi::Vec3 center, nemi::Real halfBody) {
+    using namespace nemi;
     if (d.pts.size() < 2 || d.at.size() != d.pts.size()) return true;
     int64_t projectionError = 4;
     for (size_t i = 1; i < d.pts.size(); ++i) projectionError = std::max(projectionError, (d.at[i] - d.at[i - 1]).floorInt() + 4);
@@ -25,7 +25,7 @@ bool deckMayTouchBody(const aiverse::game::DrivingDeck& d, aiverse::Vec3 center,
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 namespace vl = lib::mechanics;
 namespace vs = vehicles;
@@ -283,7 +283,7 @@ void ioDriving(Simulation& sim, Archive& a) {
     if (!T.rules.enabled) return;
     auto& decks = decksOf(sim);
     uint32_t nd = uint32_t(decks.size());
-    aiverse::io(a, nd);
+    nemi::io(a, nd);
     if (!a.writing()) { if (nd > 100000) { a.fail(); return; } decks.assign(nd, {}); }
     for (auto& d : decks) a(d.id, d.width, d.pts, d.at);
     if (!a.writing()) {
@@ -754,4 +754,4 @@ vl::RaceView drivingRaceView(Simulation& sim, uint8_t player) {
 bool drivingIsDriving(Simulation& sim, Entity hero) { return drivingCarOf(sim, hero) != nullptr; }
 static const vehicles::VehicleType* drTypeOf(const DrivingData& T, uint16_t unitType) { return T.rules.type(unitType); }
 
-} // namespace aiverse::game
+} // namespace nemi::game

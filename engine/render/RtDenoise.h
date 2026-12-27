@@ -21,7 +21,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Per-view images (allocated by RtDenoisePass::ensure, released by the owner through forEach).
 struct RtDenoiseImages {
@@ -95,4 +95,4 @@ std::string rtDenoiseTemporalMsl();
 std::string rtDenoiseAtrousMsl();
 std::string rtDenoiseUpsampleMsl();
 
-} // namespace aiverse::render
+} // namespace nemi::render

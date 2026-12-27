@@ -3,9 +3,9 @@
 Moved verbatim from AGENTS.md on 2026-11-21 (AGENTS.md keeps the cross-cutting rules; this file is
 mandatory reading before working in this area). Newest entries are at the end.
 
-## AIVerse InputFlow (formerly Enhanced Input) — mandatory stage-by-stage agent handoff
+## Nemi InputFlow (formerly Enhanced Input) — mandatory stage-by-stage agent handoff
 
-**Canonical name and native API:** AIVerse InputFlow / `"engine/platform/input/InputFlowCore.h"` / `aiverse::lib::gameplay::inputflow::InputFlow`. Retain compatibility with `enhanced::InputSystem`, old project JSON and `AIVERSE::lib_input`.
+**Canonical name and native API:** Nemi InputFlow / `"engine/platform/input/InputFlowCore.h"` / `nemi::lib::gameplay::inputflow::InputFlow`. Retain compatibility with `enhanced::InputSystem`, old project JSON and `NEMI::lib_input`.
 
 For changes in `feature/aiv990_enhanced_input` / PR #20 (and any future
 continuation of that subsystem), read
@@ -27,7 +27,7 @@ Every stage entry must record:
 
 Preserve earlier entries; do not replace the handoff with a short summary.
 Keep `docs/enhanced-input.md` and
-`skills/ui/aiverse-input/SKILL.md` in sync with public API changes.
+`skills/ui/nemi-input/SKILL.md` in sync with public API changes.
 Respect the user's current instruction to implement first and run/fix tests
 in a subsequent phase; record **NOT RUN** where applicable. Keep PR #20
 as Draft until verification is evidenced. All input and device state remains

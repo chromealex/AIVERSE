@@ -3,18 +3,18 @@
 
     python3 tests/build/export_configure_test.py [--project DIR] [--keep]
 
-aiversebuild (tools/aiversebuild/main.cpp, exportSources) copies only part of the engine tree into a
+nemibuild (tools/nemibuild/main.cpp, exportSources) copies only part of the engine tree into a
 game's build: the directories listed there plus CMakeLists.txt and LICENSE. The root CMakeLists.txt is
 the same file the engine builds with, so every target it adds unconditionally must have its sources in
 that set; a tool or test under tools/, tests/ or games/ breaks every game export (Xcode project for iOS,
 desktop, web, Android). This test reads the exported set from exportSources itself, recreates it with
-symlinks in a temp folder and runs a CMake configure with the options aiversebuild passes (cmakeVars).
+symlinks in a temp folder and runs a CMake configure with the options nemibuild passes (cmakeVars).
 It fails on any configure error, naming the missing file CMake reports.
 """
 import argparse, os, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-MAIN = os.path.join(ROOT, "tools", "aiversebuild", "main.cpp")
+MAIN = os.path.join(ROOT, "tools", "nemibuild", "main.cpp")
 
 
 def exported_paths():
@@ -22,7 +22,7 @@ def exported_paths():
     text = open(MAIN, encoding="utf-8").read()
     m = re.search(r"void exportSources\(const Options& o, const fs::path& dst\) \{(.*?)\n\}", text, re.S)
     if not m:
-        sys.exit("exportSources not found in tools/aiversebuild/main.cpp")
+        sys.exit("exportSources not found in tools/nemibuild/main.cpp")
     body = m.group(1)
     paths = []
     loop = re.search(r"for \(const char\* d : \{([^}]*)\}\)", body)
@@ -47,7 +47,7 @@ def main():
         print("SKIP: cmake not found")
         return 77
     paths = exported_paths()
-    tmp = tempfile.mkdtemp(prefix="aiverse-export-")
+    tmp = tempfile.mkdtemp(prefix="nemi-export-")
     try:
         src = os.path.join(tmp, "src")
         for rel in paths:
@@ -64,15 +64,15 @@ def main():
             f.write("Export check: no project notices.\n")
         generator = ["-G", "Ninja"] if shutil.which("ninja") else []
         cmd = ["cmake", "-S", src, "-B", os.path.join(tmp, "build"), *generator,
-               "-DCMAKE_BUILD_TYPE=Release", f"-DAIVERSE_CONTENT_DIR={a.project}",
-               f"-DAIVERSE_PROJECT_NOTICES={os.path.join(src, 'project-notices.txt')}", "-DAIVERSE_NATIVE_DIR=",
-               "-DAIVERSE_GAME_NAME=Export Check", "-DAIVERSE_GAME_ID=com.aiverse.exportcheck",
-               "-DAIVERSE_GAME_VERSION=1.0.0", "-DAIVERSE_GAME_BUILD=1", "-DAIVERSE_GAME_EXECUTABLE=ExportCheck",
-               "-DAIVERSE_BUILD_EDITOR=OFF", "-DAIVERSE_BUILD_STUDIO_HTML5=OFF", "-DAIVERSE_BUILD_TOOLS=OFF",
-               "-DAIVERSE_BUILD_TESTS=OFF", "-DAIVERSE_BUILD_HEADLESS=OFF", "-DAIVERSE_BUILD_SERVER=OFF",
-               "-DAIVERSE_BUILD_FPS_CLIENT=OFF", "-DAIVERSE_FETCH_TEMPLATES=OFF", "-DAIVERSE_PORTABLE_PATHS=ON"]
+               "-DCMAKE_BUILD_TYPE=Release", f"-DNEMI_CONTENT_DIR={a.project}",
+               f"-DNEMI_PROJECT_NOTICES={os.path.join(src, 'project-notices.txt')}", "-DNEMI_NATIVE_DIR=",
+               "-DNEMI_GAME_NAME=Export Check", "-DNEMI_GAME_ID=com.aiverse.exportcheck",
+               "-DNEMI_GAME_VERSION=1.0.0", "-DNEMI_GAME_BUILD=1", "-DNEMI_GAME_EXECUTABLE=ExportCheck",
+               "-DNEMI_BUILD_EDITOR=OFF", "-DNEMI_BUILD_STUDIO_HTML5=OFF", "-DNEMI_BUILD_TOOLS=OFF",
+               "-DNEMI_BUILD_TESTS=OFF", "-DNEMI_BUILD_HEADLESS=OFF", "-DNEMI_BUILD_SERVER=OFF",
+               "-DNEMI_BUILD_FPS_CLIENT=OFF", "-DNEMI_FETCH_TEMPLATES=OFF", "-DNEMI_PORTABLE_PATHS=ON"]
         if sys.platform != "darwin":
-            cmd.append("-DAIVERSE_VULKAN=ON")   # Android and desktop Vulkan exports configure the Vulkan block too
+            cmd.append("-DNEMI_VULKAN=ON")   # Android and desktop Vulkan exports configure the Vulkan block too
         r = subprocess.run(cmd, capture_output=True, text=True)
         out = (r.stdout + r.stderr).replace(tmp, "<export>").replace(ROOT, "<engine>")
         if r.returncode != 0:

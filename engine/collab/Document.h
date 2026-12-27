@@ -13,7 +13,7 @@
 #include <vector>
 #include "engine/data/Json.h"
 
-namespace aiverse::collab {
+namespace nemi::collab {
 
 constexpr size_t kMaxPathDepth = 32;
 
@@ -75,4 +75,4 @@ bool equivalent(const Json& a, const Json& b);
 Json encodeOp(const Op& op);
 bool decodeOp(const Json& json, Op& out, std::string* error = nullptr);   // hostile input: validates everything
 
-} // namespace aiverse::collab
+} // namespace nemi::collab

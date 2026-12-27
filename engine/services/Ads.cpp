@@ -6,7 +6,7 @@
 
 #include <vector>
 
-namespace aiverse::ads {
+namespace nemi::ads {
 namespace {
 namespace json = plugins::json;
 
@@ -113,4 +113,4 @@ void setConsent(bool personalized, bool ageRestricted) {
     plugins::call(S().provider, "consent", json::dump(a));
 }
 
-} // namespace aiverse::ads
+} // namespace nemi::ads

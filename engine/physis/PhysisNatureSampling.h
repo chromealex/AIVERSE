@@ -8,7 +8,7 @@
 #include "../core/Archive.h"
 #include <cstdint>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // A host owns motion and updates position before the PHYSIS nature-contact
 // system. This input is separate from NEREID WaterProbeComponent by design:
@@ -103,4 +103,4 @@ inline void advanceNatureContacts(World& world, std::uint32_t simulationTick) {
     }
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 // The authored direction is the reference at noon. Elevation is the signed
 // day-cycle sine, shared with sky and ambient intensity calculations.
 inline float3 sunDirectionAtTime(float3 b, float t, float elev) {
@@ -15,4 +15,4 @@ inline float3 sunDirectionAtTime(float3 b, float t, float elev) {
     const float up = 0.45f + 0.55f * std::fabs(elev);
     return normalize(float3{std::cos(az) * std::max(horiz, 0.3f), up * std::max(b.y, 0.5f), std::sin(az) * std::max(horiz, 0.3f)});
 }
-} // namespace aiverse::render
+} // namespace nemi::render

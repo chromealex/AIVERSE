@@ -8,7 +8,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 constexpr uint32_t kMaxQuadsPerDraw = 16384;   // 16-bit indices
@@ -566,4 +566,4 @@ uint32_t SpriteBatch::renderWaterReactive(
     return draws;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -9,7 +9,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::building {
+namespace nemi::building {
 class BuildingLiftRenderState {
 public:
     bool initialize(const BuildingCirculationHost& host,const BuildingStyle& style,

@@ -1,7 +1,7 @@
 #include "engine/render/TerraWeaveCavernsPresentationLeases.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main(){
     CavePresentationLeases registry(2);
     ChunkKey3 k{-1,-3,2};

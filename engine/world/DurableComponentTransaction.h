@@ -1,7 +1,7 @@
 #pragma once
 #include "DurableComponentCodecs.h"
 #include <span>
-namespace aiverse::world {
+namespace nemi::world {
 class DurableComponentTransaction {
 public:
     using Record=DurableComponentCodecs::Record;

@@ -16,7 +16,7 @@ A weak GPU gets a cheaper picture after a few slow frames: lower shadows, no PRI
 ## Build and check
 
 Activate the Emscripten version of `platform/web/emscripten-version.txt`, configure the web build of the engine once and
-build `aiverse_client` in it. Then:
+build `nemi_client` in it. Then:
 
 ```sh
 bash demos/transmute/build.sh "$WEB_BUILD" "$DEMO_ROOT/transmute"

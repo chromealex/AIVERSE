@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct MacroReviewHud {
     using Clock=std::chrono::steady_clock;
     render::ImGuiLayer ui;

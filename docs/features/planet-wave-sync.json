@@ -28,7 +28,7 @@
     "engine/world/nereid/NereidSphereSwell.h",
     "engine/world/nereid/NereidSwellFrame.h",
     "site/manifest.json",
-    "skills/world/aiverse-planets/SKILL.md",
+    "skills/world/nemi-planets/SKILL.md",
     "tests/bake/metal_variants.mm",
     "tests/ecs_nereid_sphere_water_test.cpp",
     "tests/rts_authored_pose_test.cpp"
@@ -67,7 +67,7 @@
       "status": "pass",
       "note": "Planet authoring instructions cover wave settings and pause inspection. Catalog validated.",
       "evidence": [
-        "skills/world/aiverse-planets/SKILL.md"
+        "skills/world/nemi-planets/SKILL.md"
       ]
     },
     "mcp": {
@@ -170,7 +170,7 @@
     },
     "publishing": {
       "status": "pass",
-      "note": "AIVERSE web scene passed cold and repeat Chrome checks with rendered planet chunks and stable paused captures.",
+      "note": "Nemi web scene passed cold and repeat Chrome checks with rendered planet chunks and stable paused captures.",
       "evidence": [
         "docs/agent-handoffs/planet-swell-runtime-2026-12-04.md",
         "demos/planet-swell/check.cjs",
@@ -180,7 +180,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-planets"
+      "nemi-planets"
     ],
     "mcp_tools": [
       "map_set"

@@ -4,9 +4,9 @@
 #include <cstdio>
 #include <set>
 #include "apps/editor/core/Workspace.h"
-using namespace aiverse;
-using namespace aiverse::editor;
-using namespace aiverse::editor::physis_authoring;
+using namespace nemi;
+using namespace nemi::editor;
+using namespace nemi::editor::physis_authoring;
 namespace {
 int failed = 0;
 #define CHECK(c) do { if(!(c)) { std::printf("PHYSIS AUTHORING FAIL %s:%d %s\n",__FILE__,__LINE__,#c);++failed; } } while(0)

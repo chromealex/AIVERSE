@@ -1,8 +1,8 @@
-# AIVERSE universal attachment layout format — Stage 158
+# Nemi universal attachment layout format — Stage 158
 
 The shared CPU-only header `engine/view/AttachmentLayout.h` defines the
 **genre-independent**, version-neutral attachment document used by
-AIVERSE Studio and ModelView. It can also be embedded as an attachment
+Nemi Studio and ModelView. It can also be embedded as an attachment
 subdocument in any future scene/prefab format: no FPS/RTS/game logic,
 GPU handles, animation state or ECS entity pointers are serialized.
 
@@ -49,13 +49,13 @@ rejected, leaving the caller's previous document unchanged.
 #include "engine/view/AttachmentLayout.h"
 #include "engine/view/ImportedAttachmentAuthoring.h"
 
-aiverse::view::AttachmentLayout document;
-aiverse::view::AttachmentLayoutCodec::read(Json::parse(json), document);
-const Json serialized = aiverse::view::AttachmentLayoutCodec::write(document);
+nemi::view::AttachmentLayout document;
+nemi::view::AttachmentLayoutCodec::read(Json::parse(json), document);
+const Json serialized = nemi::view::AttachmentLayoutCodec::write(document);
 
 // After a ModelAssetProvider has imported a real child Model and the
 // AppearanceAssetRegistry has published its static appearance:
-auto child = aiverse::view::ImportedAttachmentAuthoring::childFromLayout(
+auto child = nemi::view::ImportedAttachmentAuthoring::childFromLayout(
     document.attachments.front(), childAppearanceSnapshot);
 ```
 
@@ -65,7 +65,7 @@ generation/read leases, error handling and atomic file writes.
 
 ## Editor integration
 
-AIVERSE Studio uses the shared parser/writer for Load/Save and passes each
+Nemi Studio uses the shared parser/writer for Load/Save and passes each
 stored matrix to the actual compiled `ImportedAttachmentAuthoring` socket
 layout. The Studio UI has a simple draggable socket-position offset and an
 advanced editor for all three affine basis vectors and child-local offset.
@@ -76,7 +76,7 @@ be authored in JSON.
 To open a saved document in ModelView without a separate parent argument:
 
 ```sh
-aiverse_modelview --attachments-file assets/hero.attachments.json
+nemi_modelview --attachments-file assets/hero.attachments.json
 ```
 
 This opens the document's `parent` Model and enabled child sources in the

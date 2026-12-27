@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveStreamCpuResult {
     CaveResidencyTicket ticket{};
     CaveMesh mesh{}; // distance-LOD visual mesh
@@ -112,4 +112,4 @@ private:
     size_t limit_=2,dispatched_=0;
     std::map<ChunkKey3,Job,KeyLess> jobs_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

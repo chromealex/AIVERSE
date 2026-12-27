@@ -39,7 +39,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct SunVirtualShadowPoint { double x = 0, y = 0, z = 0; };   // metres in the world, any origin
 
@@ -727,4 +727,4 @@ private:
     bool ready_ = false, begun_ = false, flip_ = false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

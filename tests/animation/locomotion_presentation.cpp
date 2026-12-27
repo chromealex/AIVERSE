@@ -7,12 +7,12 @@
 #include <cstdio>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::render;
-namespace hu = aiverse::render::humanoid;
-namespace la = aiverse::lib::animation;
+using namespace nemi;
+using namespace nemi::render;
+namespace hu = nemi::render::humanoid;
+namespace la = nemi::lib::animation;
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&, std::string&) { return false; }
 }
 

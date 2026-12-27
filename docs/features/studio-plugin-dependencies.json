@@ -16,7 +16,7 @@
     "docs/handoff/studio-html5/dependent-packages.md",
     "tools/studio-plugins/manager.py",
     "tools/medical-sdk/package.py",
-    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "skills/workflow/nemi-editor-extension/SKILL.md",
     "docs/agent-handoffs/studio-plugin-dependencies-h01.md",
     "docs/evidence/studio-plugin-dependencies-h01.json",
     "docs/evidence/studio-plugin-dependencies-h01.log.txt"
@@ -149,7 +149,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-editor-extension"
+      "nemi-editor-extension"
     ],
     "mcp_tools": [
       "studio_plugins_status"

@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 class WorldSceneResourceBridge {
 public:
@@ -181,4 +181,4 @@ private:
     std::shared_ptr<State> state_;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

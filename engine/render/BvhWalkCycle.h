@@ -37,7 +37,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct BvhRetargetBone {
     std::string source;              // BVH joint name
@@ -841,4 +841,4 @@ struct BvhWalkStanceLock {
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

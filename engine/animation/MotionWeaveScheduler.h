@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 struct MotionWeaveScheduleOptions {
     size_t minimumParallelActors=16;
     size_t minimumParallelCost=256;
@@ -159,4 +159,4 @@ private:
     std::vector<size_t> safe_,unsafe_;
     std::vector<uint32_t> weight_;
 };
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

@@ -6,7 +6,7 @@
 #include <map>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 using namespace game::water;
 
@@ -314,4 +314,4 @@ void registerWaterOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

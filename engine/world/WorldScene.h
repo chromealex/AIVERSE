@@ -29,12 +29,12 @@
 #include "engine/world/TerraWeaveHorizonAdaptiveQuality.h"
 #include "engine/render/TerraWeaveHorizonScene.h"
 
-namespace aiverse::render { class LumaMixedCasterRoster; class SunVsmEnvelopeBuilder; }
-namespace aiverse::building { class BuildingRenderer3DScene; }
-namespace aiverse::terraweave { class TerraWeaveForestScene; class TerraWeaveHorizonScene;
+namespace nemi::render { class LumaMixedCasterRoster; class SunVsmEnvelopeBuilder; }
+namespace nemi::building { class BuildingRenderer3DScene; }
+namespace nemi::terraweave { class TerraWeaveForestScene; class TerraWeaveHorizonScene;
     struct NativeTerrainSceneFrame; struct TerraWeaveMixedLumaSceneResult;
     class AuthoredWorldHeightSnapshot; class FoliageExclusionMask; }
-namespace aiverse::world {
+namespace nemi::world {
 // Opt-in read-only visual copy of an authoritative ECS water obstruction.
 // sceneWaterId is the water-manifest stable ID (NOT an ECS Entity.index).
 struct NereidSceneFlowObstruction {

@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 struct LiquaMeshGrid {
     uint32_t nx = 0, ny = 0, nz = 0; // samples, one more than cells
     render::float3 origin{};
@@ -186,4 +186,4 @@ inline bool buildLiquaMesh(const LiquaMeshGrid& g, std::span<const LiquaMeshPart
     }
     return true;
 }
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

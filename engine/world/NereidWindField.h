@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NereidWindZone {
     double x=0, z=0;             // world X/Z, double for far-world precision
@@ -70,4 +70,4 @@ private:
     NereidVisualWind base_{};
     std::vector<NereidWindZone> zones_;
 };
-} // namespace aiverse::world
+} // namespace nemi::world

@@ -13,7 +13,7 @@ talks to an existing ASP.NET Core gRPC backend; the port keeps that backend unch
 | protobuf-lite | ~1 MB | still needs `protoc`; no transport |
 | **own codegen + runtime (chosen)** | ~1 header runtime, ~3k lines transport | we own it; proto3 subset only |
 
-`tools/protoc/aiverse_protoc.py` is a stdlib-only proto3 parser/generator (no `protoc`). The wire
+`tools/protoc/nemi_protoc.py` is a stdlib-only proto3 parser/generator (no `protoc`). The wire
 runtime is the header `engine/grpc/pb/Pb.h`. The transports (HTTP/2 + HPACK, gRPC-Web, WebSocket
 bridge) are ~3k lines in `engine/grpc`; TLS comes from the platform. Nothing was vendored under
 `third_party`, so there are no new licences.
@@ -24,13 +24,13 @@ Encoding is verified byte-for-byte against Google protobuf 5.x (golden bytes in
 ## Code generation
 
 ```cmake
-aiverse_protobuf_generate(TARGET my_target GRPC IMPORT_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/proto
+nemi_protobuf_generate(TARGET my_target GRPC IMPORT_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/proto
     PROTOS a.proto b.proto)          # every imported .proto must be listed too
-target_link_libraries(my_target PRIVATE aiverse_grpc)
+target_link_libraries(my_target PRIVATE nemi_grpc)
 ```
 
 Generates `a.pb.h/.pb.cpp` (+ `a.grpc.h` with `GRPC`) at build time (Python 3 needed on the build
-host). `python3 tools/protoc/aiverse_protoc.py --out DIR -I ROOT [--grpc] [--check] files...` works
+host). `python3 tools/protoc/nemi_protoc.py --out DIR -I ROOT [--grpc] [--check] files...` works
 standalone; output is byte-stable, so it can also be checked in (`--check` verifies).
 
 Mapping: messages -> structs with `serialize()` / `parse()` / `operator==`; packages -> namespaces;
@@ -94,7 +94,7 @@ the server answers with a `0x80` header block, framed messages and a final `0x80
 | Linux | OpenSSL 3 / 1.1 via `dlopen` (no build dependency; missing libssl = plaintext only) | verified (tests, ASan/UBSan, interop below) |
 | Windows | SChannel (`SCH_CREDENTIALS`, TLS 1.3 where available; legacy fallback TLS 1.2), ALPN, custom roots | mingw-w64 build run under Wine: unit tests (plaintext) + TLS h2/gRPC-Web/bridge against OpenSSL and grpc-core servers; **not run on real Windows** |
 | macOS / iOS | Secure Transport over buffers (TLS 1.2, ALPN, custom anchors) | **unverified** (not compiled: no Apple SDK) |
-| Android | `javax.net.ssl.SSLEngine` through JNI; call `aiverse::grpc::setAndroidJavaVM(app->activity->vm)` once (fallback: `JNI_GetCreatedJavaVMs`, API 31+); ALPN from API 29 (gRPC-Web needs none); `verifyPeer=false` unsupported | same code run on a desktop OpenJDK 21 (`-DAIVERSE_GRPC_JNI_TLS`): h2 + ALPN, gRPC-Web, bridge, custom CA, host-name check; **not run on a device / Conscrypt, no NDK build** |
+| Android | `javax.net.ssl.SSLEngine` through JNI; call `nemi::grpc::setAndroidJavaVM(app->activity->vm)` once (fallback: `JNI_GetCreatedJavaVMs`, API 31+); ALPN from API 29 (gRPC-Web needs none); `verifyPeer=false` unsupported | same code run on a desktop OpenJDK 21 (`-DNEMI_GRPC_JNI_TLS`): h2 + ALPN, gRPC-Web, bridge, custom CA, host-name check; **not run on a device / Conscrypt, no NDK build** |
 | Web | browser `fetch` + `WebSocket` (Emscripten); `Http2` falls back to gRPC-Web; the server must allow CORS and expose `grpc-status`, `grpc-message` | syntax-checked against the Emscripten 3.1.x headers; **not built with emcc, not run** |
 
 `TlsConfig::caPem` adds trusted roots (tests, private CAs); `serverName` overrides SNI/host check.
@@ -102,21 +102,21 @@ the server answers with a `0x80` header block, framed messages and a final `0x80
 ## Game backends
 
 Adapters for a particular game's backend (its protos, login and matchmaking flow) live in that game's
-project as a native module, not in the engine: they link `AIVERSE::grpc`, generate their protos with
-`aiverse_protobuf_generate()` and expose the result through `aiverse::meta::Backend`. A project's
+project as a native module, not in the engine: they link `NEMI::grpc`, generate their protos with
+`nemi_protobuf_generate()` and expose the result through `nemi::meta::Backend`. A project's
 `native/CMakeLists.txt` is configured after the engine targets, so both are available there directly; the helper
 
 ```cmake
-aiverse_native_module(ID backend VERSION 1 ENTRY createBackend SOURCES Backend.cpp)
-aiverse_native_use_grpc(ID backend IMPORT_ROOT "${CMAKE_CURRENT_LIST_DIR}/proto" PROTOS api.proto)
+nemi_native_module(ID backend VERSION 1 ENTRY createBackend SOURCES Backend.cpp)
+nemi_native_use_grpc(ID backend IMPORT_ROOT "${CMAKE_CURRENT_LIST_DIR}/proto" PROTOS api.proto)
 ```
 
-generates the messages + client stubs into the module and links `aiverse_grpc` into `aiverse_game`
+generates the messages + client stubs into the module and links `nemi_grpc` into `nemi_game`
 (docs/native-modules.md § Engine libraries). Test: `tests/native_project_build.py` (ctest `native_project_build`).
 
 ## Tests
 
-`aiverse_grpc_tests` (ctest `aiverse_grpc_tests`, `aiverse_protoc`): codec goldens + fuzz, HPACK
+`nemi_grpc_tests` (ctest `nemi_grpc_tests`, `nemi_protoc`): codec goldens + fuzz, HPACK
 (RFC 7541 C.4), every transport against the in-process `tests/grpc/MockServer` (h2c, h2+TLS,
 gRPC-Web, WS bridge, TLS), deadlines, cancel, throttle FIFO, retries, connection loss + reconnect,
 1 MiB messages, certificate / host-name / ALPN failures.
@@ -128,7 +128,7 @@ gRPC-Web, WS bridge, TLS), deadlines, cancel, throttle FIFO, retries, connection
 | grpc-core (Python grpcio 1.85) | h2c, h2 + TLS (OpenSSL, SChannel under Wine, JNI SSLEngine on OpenJDK) | unary 200 KB + auth, bidi, host-name rejection |
 | ASP.NET Core 8 + Grpc.AspNetCore(.Web) 2.70 + GrpcWebSocketBridge.AspNetCore 1.4.1 | gRPC-Web, `cs-grpc-bridge-v1` bridge, h2c, h2 + TLS | all pass |
 
-`aiverse_grpc_tests --serve h2|web SECONDS` / `--remote h2|web URL` run the cross-process checks.
+`nemi_grpc_tests --serve h2|web SECONDS` / `--remote h2|web URL` run the cross-process checks.
 
 Not verified: the real Drone Fall backend (not reachable from the build machines), Secure Transport,
 SChannel on real Windows, Android devices, and the browser transport at runtime.

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct NereidRippleAtlasRange {uint32_t first=0,count=0;};
 struct NereidRippleAtlasStats {
     bool requested=false,prepared=false,active=false,fallback=false;

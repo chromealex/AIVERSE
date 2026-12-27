@@ -1,7 +1,7 @@
-#include <aiverselib/BehaviorPersonality.h>
+#include <nemilib/BehaviorPersonality.h>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::lib;
+using namespace nemi::lib;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     AiPersonality p;

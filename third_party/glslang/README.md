@@ -7,7 +7,7 @@
 - Removed: HLSL front end, C interfaces, the grammar source `glslang.y` (the generated `glslang_tab.cpp` is kept),
   tests, standalone tool, external dependencies, upstream build files.
 - `generated/glslang/build_info.h` was produced by upstream `build_info.py` for this version.
-- Build: `CMakeLists.txt` here (target `aiverse_glslang`), no optimizer (`ENABLE_OPT` off), no HLSL.
+- Build: `CMakeLists.txt` here (target `nemi_glslang`), no optimizer (`ENABLE_OPT` off), no HLSL.
 
 Licenses (see `LICENSE.txt`): BSD-3-Clause for most of glslang, BSD-2-Clause and MIT for some Khronos
 files, Apache-2.0 for `SPIRV/hex_float.h` and `SPIRV/bitutils.h`, the Bison special exception for the

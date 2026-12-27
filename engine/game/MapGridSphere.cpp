@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <queue>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 int nbIndex(const Surface& s, int c0, int c1) {
@@ -207,4 +207,4 @@ void MapGrid::solveSphere(MapPathJob& j, PathSearch& search) const {
     j.found = found;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -1,8 +1,8 @@
-#include <aiverselib/animation/EcsRootMotionSystems.h>
+#include <nemilib/animation/EcsRootMotionSystems.h>
 #include <cstdio>
 #include <cstdlib>
-using namespace aiverse;
-using namespace aiverse::lib::animation;
+using namespace nemi;
+using namespace nemi::lib::animation;
 static void check(bool ok,const char* message) {
     if(!ok) {std::fprintf(stderr,"root motor: %s\n",message);std::exit(1);}
 }

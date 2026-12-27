@@ -6,7 +6,7 @@
 #include <numbers>
 #include <stdexcept>
 
-namespace aiverse::audio::contact {
+namespace nemi::audio::contact {
 namespace {
 constexpr double kPi = std::numbers::pi;
 using Mat24 = std::array<double, 24 * 24>;
@@ -143,26 +143,26 @@ void jacobi(std::vector<double>& a, std::vector<double>& v, int n) {
 } // namespace
 
 // The two loops where the analysis spends its time. Four sums side by side in every backend: the same bits everywhere.
-AIVERSE_SIMD_NO_CONTRACT double dot(const double* a, const double* b, int n, simd::SimdBackend backend) {
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT double dot(const double* a, const double* b, int n, simd::SimdBackend backend) {
+    NEMI_SIMD_STRICT_FP
     [[maybe_unused]] const bool vector = simd::simdResolve(backend) != simd::SimdBackend::Scalar;
     int i = 0;
     double l[4]{};
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
     __m128d p = _mm_setzero_pd(), q = p;
     for (; vector && i + 4 <= n; i += 4) {
         p = _mm_add_pd(p, _mm_mul_pd(_mm_loadu_pd(a + i), _mm_loadu_pd(b + i)));
         q = _mm_add_pd(q, _mm_mul_pd(_mm_loadu_pd(a + i + 2), _mm_loadu_pd(b + i + 2)));
     }
     _mm_storeu_pd(l, p); _mm_storeu_pd(l + 2, q);
-#elif defined(AIVERSE_SIMD_NEON) && defined(__aarch64__)
+#elif defined(NEMI_SIMD_NEON) && defined(__aarch64__)
     float64x2_t p = vdupq_n_f64(0), q = p;
     for (; vector && i + 4 <= n; i += 4) {
         p = vaddq_f64(p, vmulq_f64(vld1q_f64(a + i), vld1q_f64(b + i)));
         q = vaddq_f64(q, vmulq_f64(vld1q_f64(a + i + 2), vld1q_f64(b + i + 2)));
     }
     vst1q_f64(l, p); vst1q_f64(l + 2, q);
-#elif defined(AIVERSE_SIMD_WASM128)
+#elif defined(NEMI_SIMD_WASM128)
     v128_t p = wasm_f64x2_splat(0), q = p;
     for (; vector && i + 4 <= n; i += 4) {
         p = wasm_f64x2_add(p, wasm_f64x2_mul(wasm_v128_load(a + i), wasm_v128_load(b + i)));
@@ -175,17 +175,17 @@ AIVERSE_SIMD_NO_CONTRACT double dot(const double* a, const double* b, int n, sim
     for (; i < n; ++i) sum += a[i] * b[i];
     return sum;
 }
-AIVERSE_SIMD_NO_CONTRACT void add(double* y, double w, const double* x, int n, simd::SimdBackend backend) {
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT void add(double* y, double w, const double* x, int n, simd::SimdBackend backend) {
+    NEMI_SIMD_STRICT_FP
     [[maybe_unused]] const bool vector = simd::simdResolve(backend) != simd::SimdBackend::Scalar;
     int i = 0;
-#if defined(AIVERSE_SIMD_SSE2)
+#if defined(NEMI_SIMD_SSE2)
     const __m128d v = _mm_set1_pd(w);
     for (; vector && i + 2 <= n; i += 2) _mm_storeu_pd(y + i, _mm_add_pd(_mm_loadu_pd(y + i), _mm_mul_pd(v, _mm_loadu_pd(x + i))));
-#elif defined(AIVERSE_SIMD_NEON) && defined(__aarch64__)
+#elif defined(NEMI_SIMD_NEON) && defined(__aarch64__)
     const float64x2_t v = vdupq_n_f64(w);
     for (; vector && i + 2 <= n; i += 2) vst1q_f64(y + i, vaddq_f64(vld1q_f64(y + i), vmulq_f64(v, vld1q_f64(x + i))));
-#elif defined(AIVERSE_SIMD_WASM128)
+#elif defined(NEMI_SIMD_WASM128)
     const v128_t v = wasm_f64x2_splat(w);
     for (; vector && i + 2 <= n; i += 2) wasm_v128_store(y + i, wasm_f64x2_add(wasm_v128_load(y + i), wasm_f64x2_mul(v, wasm_v128_load(x + i))));
 #endif
@@ -448,4 +448,4 @@ std::shared_ptr<const ModalModel> analyse(const Shape& given, float poisson) {
     return out;
 }
 
-} // namespace aiverse::audio::contact
+} // namespace nemi::audio::contact

@@ -1,4 +1,4 @@
-// AIVERSE compute policy: which path (CPU reference or GPU twin) each catalogued algorithm takes, per device.
+// Nemi compute policy: which path (CPU reference or GPU twin) each catalogued algorithm takes, per device.
 //
 // Modes per algorithm: Cpu, Gpu, or Auto. Auto follows the device's current load: every frame the host passes the
 // measured CPU and GPU frame times; the policy estimates each algorithm's cost on both paths (measured while it runs,
@@ -28,7 +28,7 @@
 #include <span>
 #include <string_view>
 
-namespace aiverse::compute {
+namespace nemi::compute {
 
 enum class ComputeMode : uint8_t { Auto, Cpu, Gpu };
 enum class SwitchReason : uint8_t { Mode, GpuUnavailable, GpuBound, CpuBound, Faster, Probe, ProbeDone, Thermal };
@@ -279,4 +279,4 @@ struct ComputeContext {
     }
 };
 
-}  // namespace aiverse::compute
+}  // namespace nemi::compute

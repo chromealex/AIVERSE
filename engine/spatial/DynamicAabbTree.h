@@ -5,7 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 
 // Incremental AABB tree for many moving objects (Box2D-style): leaves store
 // "fat" bounds (tight bounds grown by a margin) so small moves do not touch
@@ -237,4 +237,4 @@ private:
     int32_t root_=-1;
 };
 
-} // namespace aiverse::lib::algorithms
+} // namespace nemi::lib::algorithms

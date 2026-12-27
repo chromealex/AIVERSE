@@ -7,9 +7,9 @@
     "docs/agents/feature-policy.json",
     "docs/features/process-simulation.json",
     "docs/agent-handoffs/process-simulation-initial.md",
-    "libraries/include/aiverselib/process/ProcessSimulation.h",
+    "libraries/include/nemilib/process/ProcessSimulation.h",
     "tests/libraries/process_simulation_tests.cpp",
-    "skills/core/aiverse-process-simulation/SKILL.md",
+    "skills/core/nemi-process-simulation/SKILL.md",
     "docs/process-simulation.md",
     "libraries/catalog.json",
     "skills/catalog.json",
@@ -18,11 +18,11 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/process-simulation-h11c.md",
     "docs/agent-handoffs/process-simulation-h12b.md",
-    "libraries/include/aiverselib/process/ProcessOptimizer.h",
+    "libraries/include/nemilib/process/ProcessOptimizer.h",
     "docs/agent-handoffs/process-simulation-h13.md",
     "tests/libraries/process_optimizer_tests.cpp",
     "docs/agent-handoffs/process-simulation-h13b.md",
-    "libraries/include/aiverselib/process/ProcessValidation.h",
+    "libraries/include/nemilib/process/ProcessValidation.h",
     "tests/libraries/process_validation_tests.cpp",
     "docs/agent-handoffs/process-simulation-h13c.md"
   ],
@@ -37,7 +37,7 @@
       "status": "not_run",
       "note": "H13c holdout implemented; focused verification pending.",
       "evidence": [
-        "libraries/include/aiverselib/process/ProcessSimulation.h"
+        "libraries/include/nemilib/process/ProcessSimulation.h"
       ]
     },
     "architecture": {
@@ -49,14 +49,14 @@
       "status": "not_run",
       "note": "H10 initial source and tests; verification pending.",
       "evidence": [
-        "libraries/include/aiverselib/process/ProcessSimulation.h"
+        "libraries/include/nemilib/process/ProcessSimulation.h"
       ]
     },
     "skill": {
       "status": "not_run",
       "note": "H10 initial source and tests; verification pending.",
       "evidence": [
-        "skills/core/aiverse-process-simulation/SKILL.md",
+        "skills/core/nemi-process-simulation/SKILL.md",
         "skills/catalog.json"
       ]
     },
@@ -148,7 +148,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-process-simulation"
+      "nemi-process-simulation"
     ],
     "mcp_tools": [],
     "studio_panels": [],

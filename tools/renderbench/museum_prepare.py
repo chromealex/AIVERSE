@@ -9,7 +9,7 @@ every hall with full turns (--load-only: exits after the warm-up instead). No se
                                           later launches skip the source compile even with a cold OS cache);
   - Vulkan: the driver pipeline cache (GfxVulkan.cpp, saved at shutdown).
 
-    museum_prepare.py --bench <aiverse_renderbench> --scene <scene folder> [--timeout 300]
+    museum_prepare.py --bench <nemi_renderbench> --scene <scene folder> [--timeout 300]
 """
 import argparse
 import concurrent.futures
@@ -38,14 +38,14 @@ def main():
     sources = scene / ".cache" / "metal-sources"
     shutil.rmtree(sources, ignore_errors=True)
     sources.mkdir(parents=True)
-    # By default the same process then walks the autopilot route with full turns (AIVERSE_WALK_AUTOPILOT_SWEEP), so
+    # By default the same process then walks the autopilot route with full turns (NEMI_WALK_AUTOPILOT_SWEEP), so
     # the shader variants of every hall - not only those around the spawn - are captured for the package.
-    env = dict(os.environ, AIVERSE_METAL_SOURCE_CAPTURE=str(sources), AIVERSE_WALK_AUTOPILOT="1",
-               AIVERSE_PRISMA_TEMPORAL="1", AIVERSE_PRISMA_AUTO_EXPOSURE="1")
+    env = dict(os.environ, NEMI_METAL_SOURCE_CAPTURE=str(sources), NEMI_WALK_AUTOPILOT="1",
+               NEMI_PRISMA_TEMPORAL="1", NEMI_PRISMA_AUTO_EXPOSURE="1")
     if args.load_only:
-        env["AIVERSE_BENCH_EXIT_AFTER_LOAD"] = "1"
+        env["NEMI_BENCH_EXIT_AFTER_LOAD"] = "1"
     else:
-        env["AIVERSE_WALK_AUTOPILOT_SWEEP"] = "3"
+        env["NEMI_WALK_AUTOPILOT_SWEEP"] = "3"
     command = [str(args.bench.resolve()), "--scene", str(args.recipe.resolve() if args.recipe else scene / "scene.json"), "--profile", "full", "--walk",
                "--warmup", "2", "--samples", "30", "--output", str(log.with_suffix(".json"))]
     start = time.time()

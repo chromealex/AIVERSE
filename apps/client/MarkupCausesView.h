@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <optional>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 // Inside the existing MARKUP More popup. Only ordinary widget operations here:
 // frame picking, pause and gameplay actions keep the host's InputFlow owners.
@@ -150,4 +150,4 @@ struct MarkupCausesView {
     }
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfAutoQuantize.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Destination is an inactive snapshot. Host reserves unique page and sample slots.
 struct alignas(16) SdfPublishParams {
  uint32_t page,slot,count,pageCount;
@@ -44,7 +44,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+sdfPublishBody+"}";
 }
 inline std::string sdfPublishMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Params{uint4 a,b,c;};
 #define FLOAT(x) as_type<float>(x)

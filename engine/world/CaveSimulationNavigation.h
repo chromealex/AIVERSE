@@ -16,17 +16,17 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::terraweave::caverns {
-inline void io(::aiverse::Archive& a,PointCm& p){
+namespace nemi::terraweave::caverns {
+inline void io(::nemi::Archive& a,PointCm& p){
     a(p.x,p.y,p.z);
 }
-inline void io(::aiverse::Archive& a,CaveAgentProfile& p){
+inline void io(::nemi::Archive& a,CaveAgentProfile& p){
     a(p.traversal,p.radiusCm,p.heightCm,p.maxStepCm,
       p.groundProbeCm,p.sampleCm,p.areaMask);
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns
 
-namespace aiverse::nav {
+namespace nemi::nav {
 struct CaveRouteIntent {
     terraweave::caverns::PointCm goal{};
     std::string algorithm="astar";
@@ -272,4 +272,4 @@ inline void installCaveNavigationSimulation(
         if(invalidate)invalidate();
     });
 }
-} // namespace aiverse::nav
+} // namespace nemi::nav

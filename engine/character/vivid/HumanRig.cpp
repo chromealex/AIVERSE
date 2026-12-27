@@ -3,7 +3,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <vector>
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 bool descendant(const render::Model& model,int child,int root) {
     for(std::size_t i=0;i<model.nodes.size()&&child>=0;++i) {
@@ -97,4 +97,4 @@ bool HumanRigBinding::compose(std::span<const render::mat4> input,
     }
     return true;
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

@@ -14,7 +14,7 @@
 #include <cstdio>
 #include <filesystem>
 
-namespace aiverse::client {
+namespace nemi::client {
 namespace {
 double nowSec() {
     using namespace std::chrono;
@@ -147,4 +147,4 @@ bool ClientTelemetry::thermalThrottled() {
 
 std::string ClientTelemetry::statusJson() const { return session_ ? session_->statusJson() : std::string("{}"); }
 
-}  // namespace aiverse::client
+}  // namespace nemi::client

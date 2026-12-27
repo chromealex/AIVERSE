@@ -13,7 +13,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline void registerTerraWeaveForestDeadwoodPersistence(Simulation& sim) {
     sim.registerPersistentResource<ForestDeadwoodResource>(
@@ -196,4 +196,4 @@ inline size_t seedFallenForestDeadwoodEventsEcs(
     return newlySeeded;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

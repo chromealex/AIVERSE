@@ -84,8 +84,8 @@
       "status": "pass",
       "note": "Existing publishing and devlog workflows cover this site-only change. The registry fields are documented in the devlog guide.",
       "evidence": [
-        "skills/workflow/aiverse-devlog/SKILL.md",
-        "skills/workflow/aiverse-site-publish/SKILL.md",
+        "skills/workflow/nemi-devlog/SKILL.md",
+        "skills/workflow/nemi-site-publish/SKILL.md",
         "docs/devlog/README.md"
       ]
     },
@@ -188,8 +188,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-devlog",
-      "aiverse-site-publish"
+      "nemi-devlog",
+      "nemi-site-publish"
     ],
     "mcp_tools": [],
     "studio_panels": [],

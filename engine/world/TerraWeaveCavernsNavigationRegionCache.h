@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveNavigationRegionCache {
 public:
     CaveNavigationRegionCache(
@@ -142,4 +142,4 @@ private:
     // Assigned during reset before GraphRegionCache::build evaluates group().
     std::shared_ptr<const CaveNavigationGridView> sourceForCluster_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

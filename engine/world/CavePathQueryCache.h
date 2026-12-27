@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE Stage43: deterministic path result memoization for any owner.
+// Nemi Stage43: deterministic path result memoization for any owner.
 // Derived data ONLY. Never hashed/serialized as authoritative ECS state.
 // Exact immutable source+environment epochs and bounded LRU prevent unbounded
 // flow/HPA/native-NavMesh re-computation for repeated queries.
@@ -13,7 +13,7 @@
 #include <tuple>
 #include <utility>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 struct CavePathCacheSettings {
     size_t maxEntries=256;
     size_t maxWaypointBytes=8u*1024u*1024u;
@@ -110,4 +110,4 @@ private:
     uint64_t clock_=0;
     CavePathCacheStats stats_{};
 };
-} // namespace aiverse::nav
+} // namespace nemi::nav

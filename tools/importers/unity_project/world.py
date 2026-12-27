@@ -11,7 +11,7 @@ from lib.unity.unity_yaml import get
 from lib.port.common import item, ident
 
 CLASS_TERRAIN, CLASS_TERRAIN_COLLIDER, CLASS_MESH = 218, 154, 43
-EXPORT_DIR = 'AiverseExport/terrain'
+EXPORT_DIR = 'NemiExport/terrain'
 
 
 def rel(root, path):
@@ -49,7 +49,7 @@ def terrain_summary(model, root, assets, path):
             item(model, path, 'missing', 'Terrain: ' + note + '.', key='terrain-note:' + note)
     except (ValueError, OSError, KeyError, IndexError, TypeError) as e:
         entry.update(ok=False, error=str(e))
-        item(model, path, 'missing', 'TerrainData could not be decoded (%s); run AiverseTerrainExport.cs in the Unity editor '
+        item(model, path, 'missing', 'TerrainData could not be decoded (%s); run NemiTerrainExport.cs in the Unity editor '
              '(tools/importers/unity_project/editor) to write %s/<guid>.json.' % (e, EXPORT_DIR), key='terrain')
     cache[path] = entry
     return entry

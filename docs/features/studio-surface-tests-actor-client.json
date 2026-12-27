@@ -15,14 +15,14 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "aiverse_studio_game_surface_tests in apps/studio-native/win/StudioWindows.cmake now lists ../actor/client.cpp instead of the removed ../fps/client.cpp.",
+      "note": "nemi_studio_game_surface_tests in apps/studio-native/win/StudioWindows.cmake now lists ../actor/client.cpp instead of the removed ../fps/client.cpp.",
       "evidence": [
         "docs/agent-handoffs/studio-surface-tests-actor-client-initial.md"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "One-line path fix in the existing test target; it matches the main aiverse_studio target.",
+      "note": "One-line path fix in the existing test target; it matches the main nemi_studio target.",
       "evidence": [
         "docs/agent-handoffs/studio-surface-tests-actor-client-initial.md"
       ]
@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Windows MSVC Release: studio_game_surface (aiverse_studio_game_surface_tests) passes, see the handoff. No test report file is recorded.",
+      "note": "Windows MSVC Release: studio_game_surface (nemi_studio_game_surface_tests) passes, see the handoff. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/studio-surface-tests-actor-client-initial.md"
       ]

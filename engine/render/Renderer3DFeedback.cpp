@@ -1,6 +1,6 @@
 #include "Renderer3D.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 bool VirtualTextureFeedback::collectMeshDraws(const Renderer3D& r, std::vector<gfx::VirtualTextureFeedbackDraw>& out, gfx::PipelineHandle pipeline, const Renderer3D::FeedbackMeshBinder& bind) const {
     // Mesh VT feedback is optional: model and procedural producers can
@@ -169,4 +169,4 @@ void VirtualTextureFeedback::set(gfx::VirtualTextureFeedbackPass* pass, gfx::Pip
     feedbackMeshBinder_ = std::move(binder);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

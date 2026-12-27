@@ -3,7 +3,7 @@
 #include "engine/data/Json.h"
 #include <set>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 // A shared event timeline preserves every source timestamp. An intermediate
 // missing event prevents plotting a line across a long unobserved interval.
@@ -50,4 +50,4 @@ inline Json timeSeriesPreview(const Json& params) {
     out.set("recording", Json::string(recording.encode()));
     return out;
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

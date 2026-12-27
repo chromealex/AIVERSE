@@ -1,4 +1,4 @@
-// AIVerse InputFlow — game-independent, action-driven input for native C++ games.
+// Nemi InputFlow — game-independent, action-driven input for native C++ games.
 //
 // Canonical public header and namespace for the successor to Enhanced Input.
 // Old includes, namespaces and InputSystem remain compatible.
@@ -9,7 +9,7 @@
 #include "VoiceInput.h"
 #include "XrInput.h"
 
-namespace aiverse::lib::gameplay::inputflow {
+namespace nemi::lib::gameplay::inputflow {
 using enhanced::Action;
 using enhanced::ActionEvent;
 using enhanced::ActionState;
@@ -64,4 +64,4 @@ using InputContext = enhanced::MappingContext;
 using InputValue = enhanced::Value;
 using InputActionEvent = enhanced::ActionEvent;
 using InputActionState = enhanced::ActionState;
-} // namespace aiverse::lib::gameplay::inputflow
+} // namespace nemi::lib::gameplay::inputflow

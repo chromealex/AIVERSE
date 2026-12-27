@@ -36,7 +36,7 @@ def parse_catalog():
     rows, inside = [], False
     with open(os.path.join(ROOT, CATALOG), encoding="utf-8") as f:
         for line in f:
-            if line.startswith("#define AIVERSE_COMPUTE_TWINS(X)"):
+            if line.startswith("#define NEMI_COMPUTE_TWINS(X)"):
                 inside = True
                 continue
             if inside:

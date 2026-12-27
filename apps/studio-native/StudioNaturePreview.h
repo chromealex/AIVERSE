@@ -6,7 +6,7 @@
 #include "apps/editor/PhysisNaturePreview.h"
 #include "apps/editor/core/PhysisDiagnosticFrame.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 struct StudioNaturePreview {
     std::string epoch;
@@ -188,4 +188,4 @@ struct StudioNaturePreview {
     }
 };
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

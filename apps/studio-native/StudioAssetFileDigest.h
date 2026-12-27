@@ -5,7 +5,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
-namespace aiverse::studio {
+namespace nemi::studio {
 inline std::string studioAssetFileDigest(const std::filesystem::path& path){
     namespace fs=std::filesystem;
     if(!fs::is_regular_file(fs::symlink_status(path)))throw std::runtime_error("Invalid asset payload");

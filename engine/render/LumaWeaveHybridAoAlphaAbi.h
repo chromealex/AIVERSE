@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Host-owned immutable alpha coverage atlas. Each texel word stores
 // conservative UNORM8 lower/upper alpha in bits [7:0]/[15:8].
 // No colour sampling, sRGB conversion, implicit mip or texture readback.

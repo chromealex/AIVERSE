@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::runtime_test {
+namespace nemi::runtime_test {
 inline void traceAccess(Simulation& sim) {
     sim.setAccessAudit(true);
     sim.setAccessDiscovery(true);
@@ -35,4 +35,4 @@ inline void checkAccess(const Simulation& sim, std::initializer_list<const char*
             if (violation.system == name) throw std::runtime_error(name + " violation " + violation.typeName());
     }
 }
-} // namespace aiverse::runtime_test
+} // namespace nemi::runtime_test

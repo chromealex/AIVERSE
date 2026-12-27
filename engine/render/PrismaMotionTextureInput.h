@@ -6,7 +6,7 @@
 // providers must declare the truth. Backends can add RHI introspection later.
 #include "../gfx/Gfx.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 struct MotionTextureInput {
     gfx::TextureHandle texture{};
     int width = 0, height = 0;
@@ -34,4 +34,4 @@ struct MotionTextureInput {
              (width == w && height == h && format == requiredFormat));
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -15,7 +15,7 @@
 #include "../../engine/data/Json.h"
 #include "ModesData.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 constexpr uint16_t kNoType = UINT16_MAX;
 constexpr uint8_t kHostileNeutral = 255;   // owner of creeps/monsters: hostile to every player
@@ -124,13 +124,13 @@ inline bool weaponTargetMatches(const WeaponDef& weapon, uint8_t layer, uint64_t
 
 // ------------------------------------------------------------------ abilities and effects
 struct Amount { uint16_t res = 0; Real value{}; };
-} // namespace aiverse::game
+} // namespace nemi::game
 #include "AbilityData.h"
 #include "GridFieldData.h"
 #include "RaidData.h"
 #include <memory>
 #include "RoutesData.h"
-namespace aiverse::game {
+namespace nemi::game {
 // ------------------------------------------------------------------ economy blocks
 struct GatherDef { uint16_t res = 0; Real carry = Real::fromInt(10); Real time = Real::fromInt(2); };
 
@@ -186,9 +186,9 @@ struct AttractDef {
     Real weight = Real::fromInt(1);
 };
 
-}   // namespace aiverse::game
+}   // namespace nemi::game
 #include "MechData.h"   // agent-mech data (needs StatMod, Amount, layers)
-namespace aiverse::game {
+namespace nemi::game {
 
 // ------------------------------------------------------------------ type
 struct UnitType {
@@ -709,4 +709,4 @@ ModesRules parseModes(const Rules& r, const Json& modes);
 std::vector<TimedRule> parseTimedRules(const Rules& r, const std::string& where, const Json& list);
 Json effectiveModes(const Json& rules, const Json& map, std::string* presetId);
 
-} // namespace aiverse::game
+} // namespace nemi::game

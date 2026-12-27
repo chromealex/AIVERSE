@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 struct SurfaceRayBinding;
 struct SurfaceRayShaderSource;
@@ -291,4 +291,4 @@ bool replaySelectedOpaqueCommands(gfx::Device& dev,
     return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

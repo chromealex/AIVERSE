@@ -3,14 +3,14 @@
 // edge, face, grid) and placing a node on another node's surface.
 // GPU-TWIN: exempt — bevelEdges / symmetrize / reflect are topology construction (control code, linear in the input,
 // run once per build), snapPoint and placeOnSurface are interactive single queries (like pickModel).
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 using render::float3;
 using render::quat;
 namespace {
@@ -636,4 +636,4 @@ Json mirrorNode(const Json &document, const std::string &nodeId, const std::stri
     doc.member("nodes").push(copy);
     return doc;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

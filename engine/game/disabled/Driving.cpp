@@ -4,7 +4,7 @@
 #include "../Systems.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 const DrivingData* drivingData(const World&) { return nullptr; }
 const std::vector<DrivingDeck>* drivingDecks(Simulation&) { return nullptr; }
 void setupDriving(Simulation&, GameCore&, const Json& rulesJson) {
@@ -38,4 +38,4 @@ void drivingLoadRace(Simulation&, const Json&, const Json& map) {
 bool drivingRacing(Simulation&) { return false; }
 lib::mechanics::RaceView drivingRaceView(Simulation&, uint8_t) { return {}; }
 bool drivingIsDriving(Simulation&, Entity) { return false; }
-} // namespace aiverse::game
+} // namespace nemi::game

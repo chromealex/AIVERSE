@@ -2,7 +2,7 @@
 #include "../Rollback.h"
 #include "../../sim/Simulation.h"
 
-namespace aiverse::net::lockstep {
+namespace nemi::net::lockstep {
 
 Replay recordMatch(const Simulation& sim, const RollbackSession& session, const ReplaySource& source,
                    uint32_t checksumInterval) {
@@ -23,4 +23,4 @@ Replay recordMatch(const Simulation& sim, const RollbackSession& session, const 
     return rep;
 }
 
-} // namespace aiverse::net::lockstep
+} // namespace nemi::net::lockstep

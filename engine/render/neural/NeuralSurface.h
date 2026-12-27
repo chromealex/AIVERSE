@@ -16,10 +16,10 @@
 #include <memory>
 #include <string>
 #include <vector>
-namespace aiverse { class WorkerPool; }
-namespace aiverse::render { struct Material; }
+namespace nemi { class WorkerPool; }
+namespace nemi::render { struct Material; }
 
-namespace aiverse::render::neural {
+namespace nemi::render::neural {
 constexpr int kInputs = 12, kHidden = 16, kOutputs = 8;
 constexpr size_t kWeights = (kInputs + 1) * kHidden + (kHidden + 1) * kHidden + (kHidden + 1) * kOutputs;
 
@@ -72,4 +72,4 @@ std::shared_ptr<const graph::Program> neuralProgram(const NeuralSurface&, const 
 // Puts the surface on a material in place of its maps: `images` are the feature textures in Model::images. The colour of the
 // material becomes tint * average: the shader takes the average out again, and light bounces see it.
 void setNeural(Material&, const NeuralSurface&, const std::array<std::string, 2>& names, const std::array<int, 2>& images, float4 tint = {1, 1, 1, 1});
-} // namespace aiverse::render::neural
+} // namespace nemi::render::neural

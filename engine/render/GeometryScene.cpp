@@ -6,7 +6,7 @@
 #include "Renderer3D.h"
 #include "LumaRigidModelCasterSource.h"
 #include "LumaMixedCasterRoster.h"
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
 #include "StrataModelAdapter.h"
 #include "StrataView.h"
 #include "StrataGpuScene.h"
@@ -36,8 +36,8 @@
 #include <tuple>
 #include <utility>
 
-namespace aiverse::render {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+namespace nemi::render {
+#if defined(NEMI_STRATA_STAGING_ENABLED)
 namespace strata {
 // Scene-owned diagnostic leases, separate from Vulkan calibration. Probe
 // slots keep their exact source and command resources through completion.
@@ -103,7 +103,7 @@ bool sameBoundMaterial(Material a,Material b,const std::vector<Image>& images){
 float scaleBound(const mat4& m){float sum=0;for(int r=0;r<3;++r)for(int c=0;c<3;++c)sum+=m.at(r,c)*m.at(r,c);return std::sqrt(sum);}
 }
 bool GeometryScene::strataStagingSupported() const {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     return true;
 #else
     return false;
@@ -111,7 +111,7 @@ bool GeometryScene::strataStagingSupported() const {
 }
 
 gfx::BufferHandle GeometryScene::strataGpuMetadataBuffer(const std::string& sourceKey) const {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if (!strataGpuMetadata_) return {};
     const auto it = models_.find(sourceKey);
     return it == models_.end() || !it->second ? gfx::BufferHandle{} :
@@ -125,7 +125,7 @@ gfx::BufferHandle GeometryScene::strataGpuMetadataBuffer(const std::string& sour
 bool GeometryScene::collectStrataGpuInstances(
     const std::string& sourceKey,
     std::vector<strata::GpuSceneInstance>& out) const {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if (!strataStaging_) return false;
     const auto modelIt = models_.find(sourceKey);
     const auto* asset = strataStaging_->find(sourceKey);
@@ -166,7 +166,7 @@ bool GeometryScene::collectStrataGpuInstances(
 bool GeometryScene::requestStrataGpuReadback(
     gfx::Device& device, const strata::GpuSelectionSubmission& submission,
     std::function<void(strata::GpuSelectionReadback)> callback) {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if (!strataGpuCullingEnabled_ || !strataGpuCulling_ ||
         strataGpuDevice_ != &device || !callback) return false;
     return strataGpuCulling_->requestReadback(device, submission,
@@ -181,7 +181,7 @@ bool GeometryScene::dispatchStrataGpuView(
     gfx::Device& device, const std::string& sourceKey,
     const strata::GpuPassConfig& pass, uint64_t frameSerial,
     strata::GpuSelectionSubmission& out) {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if (!strataGpuCullingEnabled_ || !strataStagingEnabled_ ||
         !strataGpuMetadataEnabled_ || !strataGpuMetadata_ ||
         strataGpuDevice_ != &device) return false;
@@ -202,7 +202,7 @@ bool GeometryScene::dispatchStrataGpuView(
 bool GeometryScene::describeStrataSceneMetalCost(const Renderer3D& renderer,gfx::Device& device,
     const std::string& sourceKey,uint32_t capacity,uint64_t workloadEpoch,
     strata::MetalFrameCostKey& out)const{
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!workloadEpoch||!capacity||capacity>256||!strataGpuMetadata_||!strataStaging_||
        strataGpuDevice_!=&device||!device.gpuHealthy()||
        device.info().backend!=gfx::Backend::Metal||
@@ -244,7 +244,7 @@ bool GeometryScene::describeStrataSceneMetalCost(const Renderer3D& renderer,gfx:
 uint32_t GeometryScene::queueStrataSceneMetalProbesMeasured(Renderer3D& renderer,gfx::Device& device,
     const std::string& sourceKey,uint32_t capacity,uint64_t workloadEpoch,
     const strata::MetalFrameCostPolicy& evidence,bool selectionVerified,bool rasterVerified){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!selectionVerified||!rasterVerified)return 0;
     strata::MetalFrameCostKey key;
     if(!describeStrataSceneMetalCost(renderer,device,sourceKey,capacity,workloadEpoch,key)||
@@ -259,7 +259,7 @@ uint32_t GeometryScene::queueStrataSceneMetalProbesMeasured(Renderer3D& renderer
 uint32_t GeometryScene::queueStrataSceneMetalProbes(Renderer3D& renderer,gfx::Device& device,
     const std::string& sourceKey,uint32_t capacity,bool selectionVerified,
     bool rasterVerified,bool costVerified){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!selectionVerified||!rasterVerified||!costVerified||
        !strataGpuCullingEnabled_||!strataGpuMetadataEnabled_||!strataStagingEnabled_||
        !strataGpuMetadata_||!strataStaging_||strataGpuDevice_!=&device||
@@ -320,7 +320,7 @@ uint32_t GeometryScene::queueStrataSceneMetalProbes(Renderer3D& renderer,gfx::De
 
 bool GeometryScene::stepStrataSpatialBatchCalibration(gfx::Device& device,
     const std::string& sourceKey,const strata::GpuPassConfig& pass,bool scheduleTrial){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!strataGpuCullingEnabled_||!strataGpuMetadataEnabled_||!strataStagingEnabled_||
        !strataGpuMetadata_||!strataStaging_||strataGpuDevice_!=&device||
        !device.gpuHealthy()||!device.canUpdateSharedBuffers()||
@@ -362,7 +362,7 @@ bool GeometryScene::dispatchStrataSpatialDiagnostic(
     gfx::Device& device,const std::string& sourceKey,const strata::GpuPassConfig& pass,
     uint64_t sceneEpoch,uint64_t sourceEpoch,uint64_t workloadClass,uint64_t workloadEpoch,
     bool parityCertified,bool allowTrials,strata::GpuSelectionSubmission& out) {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     out={};
     if (!strataGpuCullingEnabled_ || !strataStagingEnabled_ ||
         !strataGpuMetadataEnabled_ || !strataGpuMetadata_ || !strataStaging_ ||
@@ -402,7 +402,7 @@ bool GeometryScene::dispatchStrataSpatialDiagnostic(
 bool GeometryScene::beginStrataSpatialParityProbe(
     gfx::Device& device,const std::string& sourceKey,const strata::GpuPassConfig& pass,
     uint64_t sceneEpoch,uint64_t sourceEpoch) {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!strataGpuCullingEnabled_||!strataStagingEnabled_||!strataGpuMetadataEnabled_||
        !strataGpuMetadata_||!strataStaging_||strataGpuDevice_!=&device||
        !sceneEpoch||!sourceEpoch||!device.gpuHealthy()||!device.frameSerial()||
@@ -434,7 +434,7 @@ bool GeometryScene::beginStrataSpatialParityProbe(
 bool GeometryScene::pollStrataSpatialParityProbe(
     gfx::Device& device,const std::string& sourceKey,uint64_t sceneEpoch,
     uint64_t sourceEpoch,strata::SpatialParityReport& out) {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!strataSpatialAdaptive_||strataGpuDevice_!=&device||
        !strataGpuMetadata_||!strataStaging_)return false;
     const auto modelIt=models_.find(sourceKey);
@@ -455,7 +455,7 @@ bool GeometryScene::pollStrataSpatialParityProbe(
 bool GeometryScene::requestStrataSpatialReadback(
     gfx::Device& device,const strata::GpuSelectionSubmission& submission,
     std::function<void(strata::GpuSelectionReadback)> callback) {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if (!strataSpatialAdaptive_ || strataGpuDevice_!=&device) {
         if(callback)callback({});
         return false;
@@ -469,7 +469,7 @@ bool GeometryScene::requestStrataSpatialReadback(
 
 bool GeometryScene::strataGpuIndexBinding(const std::string& sourceKey,
                                            StrataIndexBinding& out) const {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if (!strataGpuMetadata_) return false;
     const auto it = models_.find(sourceKey);
     if (it == models_.end() || !it->second) return false;
@@ -486,7 +486,7 @@ bool GeometryScene::strataGpuIndexBinding(const std::string& sourceKey,
 }
 
 const strata::ModelAsset* GeometryScene::strataAsset(const std::string& sourceKey) const {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     return strataStaging_ ? strataStaging_->find(sourceKey) : nullptr;
 #else
     (void)sourceKey;
@@ -498,7 +498,7 @@ bool GeometryScene::prepareStrataRenderCandidate(
     const std::string& sourceKey, uint32_t mesh, uint32_t primitive,
     strata::RenderPass pass, const strata::ViewConfig& view,
     strata::RenderCandidate& out, std::string* error) const {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if (!strataStagingEnabled_ || !strataGpuMetadataEnabled_ ||
         !strataStaging_ || !strataGpuMetadata_) {
         if (error) *error = "Strata CPU/GPU staging is disabled";
@@ -526,7 +526,7 @@ bool GeometryScene::planStrataView(const std::string& sourceKey,
                                    const strata::ViewConfig& config,
                                    strata::ViewPlan& out,
                                    std::string* error) const {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     const auto* model = strataAsset(sourceKey);
     if (!model) {
         if (error) *error = "Strata source is not staged";
@@ -549,14 +549,14 @@ void GeometryScene::retireResident(gfx::Device& dev,[[maybe_unused]] bool comple
         throw std::runtime_error("geometry scene: finish resident VSM packet CPU consumers before reload");
     // Without a covering completed-submission fence, STRATA sidecars
     // require the existing idle barrier before destruction.
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if (!completedSubmission && (!strataPortableSources_.empty() || strataGpuMetadata_ ||
          strataGpuCulling_ || strataSpatialAdaptive_ || strataSpatialBatch_ || strataSpatialBatchCalibration_ ||
          strataSceneMetalProbes_) && !dev.waitForResourceIdle())
         throw std::runtime_error(
             "geometry scene: STRATA GPU resources require idle before reload");
 #endif
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     // Settle scene Metal probe leases before selectors, metadata or models.
     if(strataSceneMetalProbes_&&!strataSceneMetalProbes_->shutdown(dev))
         throw std::runtime_error("geometry scene: SPATIUM Metal probe fence incomplete");
@@ -632,7 +632,7 @@ size_t GeometryScene::pendingGpuRetirements() const noexcept {
 bool GeometryScene::collectRetired(gfx::Device& dev) {
     // Called at the render-owner frame boundary, never inside a draw pass.
     bool ok=retirement_.collect(dev);
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(sunVsmResidentPacketPool_&&strataPortableDevice_==&dev)
         sunVsmResidentPacketPool_->collect();
 #endif
@@ -689,7 +689,7 @@ bool GeometryScene::beginDeferredShutdownAfterFence(gfx::Device& dev,uint64_t la
     if(!failedStages_.empty()||strataGpuMetadata_||strataGpuCulling_||strataSpatialAdaptive_||strataSpatialBatch_||
        strataSpatialBatchCalibration_||strataSceneMetalProbes_||
        strataGpuMetadataEnabled_||strataGpuCullingEnabled_||!sunVsmResidentTickets_.empty())return false;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(sunVsmResidentPacketPool_){
         sunVsmResidentPacketPool_->collect();
         if(!sunVsmResidentPacketPool_->empty())return false;
@@ -869,7 +869,7 @@ void GeometryScene::loadPrepared(gfx::Device& dev,const Json& json,std::map<std:
     strataPrestaged_=std::move(prestaged);
     loadImpl(dev,json,reader,std::move(models),vertexBudget);
 }
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
 namespace {
 // One configuration for loadImpl and the worker: flags, cooked folder, write
 // directory and log, so both compute the same cook key and read the same file.
@@ -892,13 +892,13 @@ void configureSceneStaging(strata::SceneStaging& staging,const Json& json,const 
 }
 bool strataEnabledByScene(const Json& json){
     if(!json.has("strata")||!json["strata"].getBool("enabled",json["strata"].has("cooked")))return false;
-    const char* env=std::getenv("AIVERSE_STRATA");
+    const char* env=std::getenv("NEMI_STRATA");
     return !(env&&(std::string(env)=="off"||std::string(env)=="0"));
 }
 }
 #endif
 bool GeometryScene::prepareStrataSourceOffThread(const Json& json,const std::string& file,Model& model){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(model.uploadPrepared||!strataEnabledByScene(json))return false;
     if(json["hlod"].getBool("enabled"))return false;
     const bool selectAll=json["strata"].getStr("select","auto")=="all";
@@ -923,7 +923,7 @@ bool GeometryScene::prepareStrataSourceOffThread(const Json& json,const std::str
 std::shared_ptr<strata::SceneStaging> GeometryScene::stageStrataSourcesOffThread(
     const Json& json,const std::map<std::string,std::unique_ptr<Model>>& models,
     const FileReader& reader,const std::string& cookWriteDirectory){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!strataEnabledByScene(json)||json["hlod"].getBool("enabled"))return {};
     std::shared_ptr<strata::SceneStaging> staging;
     for(const auto& [file,model]:models){
@@ -949,7 +949,7 @@ std::shared_ptr<strata::SceneStaging> GeometryScene::stageStrataSourcesOffThread
 }
 const std::vector<strata::CookRecord>& GeometryScene::strataCookRecords() const {
     static const std::vector<strata::CookRecord> none;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(strataStaging_)return strataStaging_->cookRecords();
 #endif
     return none;
@@ -971,15 +971,15 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
     strataPortableDevice_=&dev;
     models_=std::move(models);geometryEnabled_=surfacesEnabled_=cacheEnabled_=true;
     retainLumaCasterGeometry_=json.getBool("retainLumaCasterGeometry");
-    // Editor-cooked scenes default to STRATA unless explicitly disabled. AIVERSE_STRATA=off keeps
+    // Editor-cooked scenes default to STRATA unless explicitly disabled. NEMI_STRATA=off keeps
     // the legacy path for A/B. Applied before staging below.
     strataBudget_ = {};
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     size_t meshBudget=0;
     std::map<std::string,std::string> meshArchives;
 #endif
     if(json.has("strata")) {
-        const char* env=std::getenv("AIVERSE_STRATA");
+        const char* env=std::getenv("NEMI_STRATA");
         const bool off=env&&(std::string(env)=="off"||std::string(env)=="0");
         strataPortableRenderingEnabled_=!off&&json["strata"].getBool("enabled",json["strata"].has("cooked"));
         strataMergeClusters_=json["strata"].getBool("mergeClusters",true);
@@ -991,7 +991,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
         strataCookedDir_=json["strata"].getStr("cooked","strata-cooked");
         strataBudget_.configure(json["strata"].has("triangleBudget") || json["hlod"].has("errorPixels"),
                                 json["strata"]["triangleBudget"].toDouble(0.0),
-                                std::getenv("AIVERSE_STRATA_TRI_BUDGET"));
+                                std::getenv("NEMI_STRATA_TRI_BUDGET"));
         if(json["strata"].has("reflections"))
             strataReflectionFinest_=json["strata"].getStr("reflections")!="main";
         if(json["strata"].has("hysteresis"))
@@ -1002,7 +1002,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
         // with diskPages from the cook's .strataidx archives on the shared IO workers.
         const auto& sp=json["strata"]["streaming"];
         const bool pagedBackend=dev.info().backend==gfx::Backend::Metal||dev.info().backend==gfx::Backend::Vulkan;
-        const char* pagingEnv=std::getenv("AIVERSE_STRATA_PAGING");
+        const char* pagingEnv=std::getenv("NEMI_STRATA_PAGING");
         const bool pagingOff=pagingEnv&&(std::string(pagingEnv)=="off"||std::string(pagingEnv)=="0");
         strataJsonPaging_=sp.isObject()&&sp.getBool("enabled",true)&&pagedBackend&&!pagingOff&&dev.canUpdateSharedBuffers();
         if(strataJsonPaging_){
@@ -1014,7 +1014,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
             if(sp.getBool("diskPages",true)&&strataDiskPageDirectory_.empty()&&!strataContentDirectory_.empty()&&!strataCookedDir_.empty())
                 strataDiskPageDirectory_=(std::filesystem::path(strataContentDirectory_)/strataCookedDir_).string();
             if(!strataDiskPageDirectory_.empty())strataDropArchivedCpuIndicesEnabled_=true;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
             if(sp.getBool("diskPages",true) && !strataDiskPageDirectory_.empty())
                 meshBudget=strata::DiskIndexPages::vertexBudgetBytes(sp["vertexBudgetMB"].toDouble(0));
 #endif
@@ -1100,7 +1100,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
             }
         }
         for(auto& [file,m]:models_)if(hlod_||std::any_of(instances_.begin(),instances_.end(),[&](const Instance& i){return i.model==m.get()&&(i.policy.clusters||i.policy.shadowClusters||i.policy.occluder);}))prepareGeometry(*m);
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
         if (strataPortableRenderingEnabled_) {
             // Crucial ordering: ordinary uploadModel() may generate LOD
             // meshes, change packed vertex attributes and rebuild batches.
@@ -1197,7 +1197,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
         }
 #endif
         if(hlod_&&!instances_.empty()){std::vector<size_t> ids(instances_.size());std::iota(ids.begin(),ids.end(),0);buildGroup(dev,std::move(ids));}
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
         std::map<const Model*,std::shared_ptr<strata::PortableSource>> sunVsmPreparedSources;
         if(sunVsmStrataLeafSelectionEnabled_&&strataPortableRenderingEnabled_&&strataStaging_&&
            (!strataMergeClusters_||strataStreamingIndexBudgetBytes_||strataStreamingSceneBudgetBytes_||
@@ -1215,12 +1215,12 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
         const auto uploadStart=std::chrono::steady_clock::now();
         for (auto& [key, model] : models_) {
             bool fetchOnly = false;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
             // uploadModel may discard CPU vertices. Keep only the content key.
             if(meshBudget && strataStaging_ && strataStaging_->find(key))
                 meshArchives.emplace(key,strata::DiskIndexPages::meshArchiveFilename(key,model->vertices));
 #endif
-#if defined(AIVERSE_STRATA_STAGING_ENABLED) && defined(__ANDROID__)
+#if defined(NEMI_STRATA_STAGING_ENABLED) && defined(__ANDROID__)
             fetchOnly = strataPortableRenderingEnabled_ && strataStaging_ &&
                         strataStaging_->find(key) && !strataLodSources.count(model.get());
 #endif
@@ -1229,7 +1229,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 throw std::runtime_error("geometry scene: source GPU upload failed");
         }
         stats_.strataSourceUploadMs=float(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-uploadStart).count());
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
         const auto portableStart=std::chrono::steady_clock::now();
         if (strataPortableRenderingEnabled_ && strataStaging_) {
             // Budget zero preserves the original Stage 14 eager path. A
@@ -1591,7 +1591,7 @@ void GeometryScene::drawGroup(Renderer3D& r,int index){auto& g=groups_[size_t(in
     for(auto id:g.instances)drawInstance(r,instances_[id]);
 }
 void GeometryScene::updateStrataStreamingBeforeDraw(Renderer3D& r,const mat4* parent){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!strataPortableRenderingEnabled_ ||
        !(strataStreamingIndexBudgetBytes_ || strataStreamingSceneBudgetBytes_) ||
        strataPortableSources_.empty() ||
@@ -1856,7 +1856,7 @@ bool GeometryScene::submitCheckedSunVsmReplay(Renderer3D& r,size_t expected)cons
     return true;
 }
 size_t GeometryScene::pendingCheckedSunVsmResidentPackets()const noexcept{
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     return sunVsmResidentPacketPool_?sunVsmResidentPacketPool_->size():0;
 #else
     return 0;
@@ -1864,7 +1864,7 @@ size_t GeometryScene::pendingCheckedSunVsmResidentPackets()const noexcept{
 }
 
 size_t GeometryScene::pendingCheckedSunVsmResidentRecords()const noexcept{
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     return sunVsmResidentPacketPool_?sunVsmResidentPacketPool_->records():0;
 #else
     return 0;
@@ -1872,7 +1872,7 @@ size_t GeometryScene::pendingCheckedSunVsmResidentRecords()const noexcept{
 }
 
 bool GeometryScene::setSunVsmResidentPacketLimit(size_t maxPackets)noexcept{
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!maxPackets||maxPackets>strata::ResidentViewPacketPool::kMaxPackets||
        sunVsmResidentPacketPool_||!sunVsmResidentTickets_.empty())return false;
     sunVsmResidentPacketLimit_=maxPackets;
@@ -1897,7 +1897,7 @@ bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expec
         }
         return ok;
     };
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!view||!r.sunVsmCheckedBorrowing()||!r.wantsSunVsmCasterSources())return false;
     SunVsmEnvelopeBuilder proof;
     if(!appendSunVsmResidentBounds(proof,expected)||
@@ -1997,7 +1997,7 @@ bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expec
 }
 
 bool GeometryScene::finishCheckedSunVsmResidentReplay(Renderer3D& r){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(sunVsmResidentTickets_.empty())return true;
     if(sunVsmResidentRenderer_!=&r||!sunVsmResidentPacketPool_||
        !r.canDetachCompletedGraphImageReplay())return false;
@@ -2034,7 +2034,7 @@ void GeometryScene::drawExactPlaced(Renderer3D& r,const mat4& parent){
 struct GeometryScene::LumaMixedCapture {
     explicit LumaMixedCapture(LumaMixedCasterRoster& r):roster(r){}
     LumaMixedCasterRoster& roster;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     struct Pending {
         const Model* source;
         const strata::ModelAsset* asset;
@@ -2079,7 +2079,7 @@ bool GeometryScene::drawWithLumaMixedCasters(Renderer3D& r,LumaMixedCasterRoster
     if(!complete||!roster.ownerAppendReady(r,origin))return roster.rejectOwner();
     try{
         std::vector<GiGpuClusterCasterBatch> batches;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
         if(!capture.pending.empty()){
             if(!strataGpuDevice_||strataGpuDevice_!=&roster.device()||
                !strataGpuCulling_||!strataGpuMetadata_)return roster.rejectOwner();
@@ -2154,7 +2154,7 @@ void GeometryScene::drawInternal(Renderer3D& r,const mat4* parent){
         }
     }
     stats_.strataErrorScale=strataBudget_.scale;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     {
         uint64_t bytes=0;
         for(const auto& [instance,buffer]:strataCompactBuffers_) if(buffer) bytes+=buffer->capacityBytes;
@@ -2174,7 +2174,7 @@ void GeometryScene::drawInternal(Renderer3D& r,const mat4* parent){
     updateStrataStreamingBeforeDraw(r,parent);
     if(hlod_&&!groups_.empty())drawGroup(r,0);
     else for(auto& i:instances_)drawInstance(r,i,parent);
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     // Count both accepted and declined GPU temporal submissions. Rendering
     // uses no readback and does not depend on these diagnostic counters.
     if(strataGpuCulling_){
@@ -2189,7 +2189,7 @@ void GeometryScene::drawInternal(Renderer3D& r,const mat4* parent){
 }
 bool GeometryScene::tryStrataVulkanGpuDraw(
         Renderer3D& renderer,const Instance& instance,ModelDraw& draw) {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!strataVulkanGpuIndirectEnabled_ ||
        !strataStagingEnabled_ || !strataGpuMetadataEnabled_ ||
        !strataGpuCullingEnabled_ || !strataStaging_ ||
@@ -2545,7 +2545,7 @@ bool GeometryScene::tryStrataVulkanGpuDraw(
     return false;
 }
 
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
 // Identity of a portable alias: which index ranges of which meshes it draws.
 // Same source + same signature => identical draw, safe to share.
 static uint64_t strataAliasSignature(const Model& alias){
@@ -2570,7 +2570,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
         // partial material fallback. Do not submit a second ordinary draw.
         ModelDraw source;source.model=i.model;source.world=d.world;source.layers=i.layers;
         source.sunVsmStaticCaster=true;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
         const auto portable=strataPortableSources_.find(i.model);
         r.virtualShadows_.captureSunVsmModel(r, source,sunVsmStrataLeafSelectionEnabled_&&i.strataRoute&&
             portable!=strataPortableSources_.end()?portable->second.get():nullptr);
@@ -2588,7 +2588,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
             ++stats_.surfaceProxiesSubmitted;d.model=i.surfaceProxy;d.staticCache=cacheEnabled_?&i.proxyCache:nullptr;d.geometry.clusters=false;d.geometry.shadowClusters=false;d.geometry.occluder=false;
         }
     }
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     // The Vulkan GPU route does NOT create a second ModelDraw. It only
     // annotates this single source draw for Renderer3D's own main pass.
     // An unsupported view/source retains the normal Legacy/portable path.
@@ -2612,7 +2612,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
         }
     }
 #endif
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if (!gpuStrataPrepared && strataPortableRenderingEnabled_ && i.strataRoute &&
         d.model == i.model &&
         !strataPortableSources_.empty()) {
@@ -2766,7 +2766,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
         }
     }
 #endif
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     // The portable alias is NOT a new identity; preserve its history.
     // GPU route and an HLOD/surface substitute have no CPU LOD frontier
     // to reuse. Failure to prepare an alias does NOT modify history.
@@ -2776,11 +2776,11 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
     stats_.strataLodHysteresisHistories=
         uint32_t(strataPortableLodHistories_.size());
 #endif
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(strataDebugView_.enabled && !strataDebugSuppressed_)drawStrataDebug(r,i,d,gpuStrataPrepared);
 #endif
     const strata::SelectionDepthSummary* depth=nullptr;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     const bool strataAlias=d.model!=i.model && d.model!=i.surfaceProxy;
     if(strataAlias){
         const auto found=strataDepthSummaries_.find(&i);
@@ -2831,14 +2831,14 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
                     // were budgeted against this local residual. A new
                     // retained draw cannot overbook it; fail the full view.
                     size_t reserved=lumaCasterCapture_->size();
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
                     for(const auto& pending:lumaMixedCapture_->pending)reserved+=pending.reserve;
 #endif
                     if(consumed>lumaCasterLimit_||reserved>lumaCasterLimit_-consumed)ok=false;
                     else lumaCasterLimit_-=consumed;
                 }
             }else if(d.model&&(!lumaMixedCapture_||lumaMixedCapture_->roster.inspectRigidOwnerModel(*d.model))){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
                 if(gpuStrataPrepared)ok=lumaMixedCapture_!=nullptr; // queued above
                 else if(strataAlias){
                     const auto source=strataPortableSources_.find(i.model);
@@ -2857,7 +2857,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
     submit(d);++stats_.submitted;
 }
 
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
 namespace {
 // Immediate overlay sink: Renderer3D owns the actual line/triangle passes.
 class RendererDebugSink final : public strata::DebugSink {
@@ -2883,7 +2883,7 @@ private:
 #endif
 
 bool GeometryScene::setStrataDebugView(const strata::DebugViewOptions& o){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!strata::validDebugViewOptions(o))return false;
     strataDebugView_=o;
     for(auto& [model,source]:strataPortableSources_)
@@ -2905,7 +2905,7 @@ uint64_t GeometryScene::strataDebugGeometryBytes() const {
 
 void GeometryScene::drawStrataDebug(Renderer3D& r,const Instance& i,
                                     const ModelDraw& d,bool gpuRoute){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     const auto& o=strataDebugView_;
     auto& st=strataDebugStats_;
     RendererDebugSink sink(r,strataDebugRightHalf_);

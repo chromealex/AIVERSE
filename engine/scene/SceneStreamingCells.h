@@ -38,7 +38,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 struct StreamingVec3 { float x = 0, y = 0, z = 0; };
 
@@ -298,4 +298,4 @@ private:
     std::vector<StreamingEvent> events_;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

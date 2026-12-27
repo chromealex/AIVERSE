@@ -9,7 +9,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct AppearanceField {const char* key;const char* label;float min,max,initial;};
 inline constexpr AppearanceField appearanceFields[]={
  {"portrait.age","Appearance age",18,85,34},{"portrait.lockGray","Keep manual gray",0,1,0},
@@ -186,9 +186,9 @@ void applyHumanAppearance(render::Model&,const HumanAppearance&);
 // Post-animation presentation deformation. Upright Y-up full body only; all garment
 // skeletons receive the same world-space field. Does not mutate bind data/Animator.
 void applyHumanBody(const render::Model&,const HumanAppearance&,std::span<render::mat4>);
-} // namespace aiverse::vivid
+} // namespace nemi::vivid
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 // Operates on an unpublished CPU candidate; caller discards it on failure.
 void bakeHumanAppearance(render::Model&,const HumanAppearance&,int maxTextureSize=1024);
 }

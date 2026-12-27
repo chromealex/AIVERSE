@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 bool fail(std::string* error, const char* reason) {
     if (error) *error = reason;
@@ -156,4 +156,4 @@ bool planView(const Asset& source, const ViewConfig& config,
     out = std::move(planned);
     return true;
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

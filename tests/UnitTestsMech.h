@@ -1,5 +1,5 @@
 #pragma once
-// aiverse_tests helpers of the mechanics tests (tests_mech.inc): commands, positions, hit points.
+// nemi_tests helpers of the mechanics tests (tests_mech.inc): commands, positions, hit points.
 #include "UnitTests.h"
 // from tests/tests_mech.inc
 static inline Command mechCmd(uint8_t player, uint16_t type, std::vector<Entity> units, Entity target = kNullEntity, Vec3 point = {}, int64_t param = 0) {

@@ -10,17 +10,17 @@
 #include "LumaWeaveMetalCommon.h"
 #include "LumaWeaveMetalScreenCommon.h"
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
-#define AIVERSE_MSL_LUMAWEAVE_FULLSCREEN ""
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define NEMI_MSL_LUMAWEAVE_FULLSCREEN ""
 #else
-#define AIVERSE_MSL_LUMAWEAVE_FULLSCREEN \
+#define NEMI_MSL_LUMAWEAVE_FULLSCREEN \
     "\n" \
     "#include <metal_stdlib>\n" \
     "using namespace metal;\n" \
-    AIVERSE_MSL_GI_BVH_RAYQUERY \
-    AIVERSE_MSL_LUMAWEAVE_COMMON \
+    NEMI_MSL_GI_BVH_RAYQUERY \
+    NEMI_MSL_LUMAWEAVE_COMMON \
     "\n" \
-    AIVERSE_MSL_LUMAWEAVE_SCREEN_COMMON \
+    NEMI_MSL_LUMAWEAVE_SCREEN_COMMON \
     "\n" \
     "kernel void cs_main(\n" \
     "    uint i [[thread_position_in_grid]],\n" \

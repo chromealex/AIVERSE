@@ -1,6 +1,6 @@
 #include "GameClient.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 void GameClient::updateGamepad(float) {
     padPanX_ = padPanY_ = 0;
@@ -8,4 +8,4 @@ void GameClient::updateGamepad(float) {
 void GameClient::runPadAction(const ClientGamepad::Action&) {}
 void GameClient::drawGamepadCursor() {}
 
-} // namespace aiverse::client
+} // namespace nemi::client

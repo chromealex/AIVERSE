@@ -4,7 +4,7 @@
 #include "GraphSupportCache.h"
 #include <map>
 
-namespace aiverse::lib {
+namespace nemi::lib {
 struct PowerVertex {
     int64_t supply=0,demand=0;
     bool enabled=true;
@@ -103,4 +103,4 @@ public:
         return powered;
     }
 };
-} // namespace aiverse::lib
+} // namespace nemi::lib

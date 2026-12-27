@@ -1,4 +1,4 @@
-// AIVERSE physical virtual-page mip generation. Pure CPU, no RHI or game coupling.
+// Nemi physical virtual-page mip generation. Pure CPU, no RHI or game coupling.
 // RGBA8 mipmaps are downsampled in premultiplied-alpha linear light to avoid
 // dark fringes and sRGB gamma artifacts. The input page already includes gutters;
 // consumers must ensure gutter texels correspond to neighbor/edge content.
@@ -13,7 +13,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 struct VirtualTextureMipView {
     const void* data = nullptr;
     size_t bytes = 0;
@@ -105,4 +105,4 @@ inline bool buildVirtualTexturePhysicalMips(
     output=std::move(chain);
     return true;
 }
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

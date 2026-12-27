@@ -27,9 +27,9 @@ jobs:
           Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber | Format-List
           Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,PNPDeviceID | Format-List
       - name: Configure x64 native tests
-        run: cmake --preset windows-msvc -DAIVERSE_FETCH_TEMPLATES=OFF -DAIVERSE_ASSIMP=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF
+        run: cmake --preset windows-msvc -DNEMI_FETCH_TEMPLATES=OFF -DNEMI_ASSIMP=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF
       - name: Build Direct3D test executables
-        run: cmake --build build/windows-msvc --config Release --target aiverse_direct3d_device_tests aiverse_direct3d_rhi_tests aiverse_cpu_capture --parallel 4
+        run: cmake --build build/windows-msvc --config Release --target nemi_direct3d_device_tests nemi_direct3d_rhi_tests nemi_cpu_capture --parallel 4
       - name: Exercise WARP, HAL and windowed resize
         run: |
           $inventory = ctest --test-dir build/windows-msvc -C Release -N -R '^render_direct3d'
@@ -42,7 +42,7 @@ jobs:
       - name: Measure desktop thumbnail capture
         env:
           PYTHONDONTWRITEBYTECODE: 1
-        run: python tests/render/thumbnail_workload.py build/windows-msvc/Release/aiverse_cpu_capture.exe "${{ runner.temp }}/thumbnails" cpu d3d9 d3d11-warp
+        run: python tests/render/thumbnail_workload.py build/windows-msvc/Release/nemi_cpu_capture.exe "${{ runner.temp }}/thumbnails" cpu d3d9 d3d11-warp
       - name: Save CTest results and native process output
         if: always()
         uses: actions/upload-artifact@v4

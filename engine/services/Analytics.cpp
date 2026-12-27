@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace aiverse::analytics {
+namespace nemi::analytics {
 namespace {
 namespace json = plugins::json;
 
@@ -165,4 +165,4 @@ void deferredLink(std::function<void(const std::string&)> cb) {
 
 void reset() { S() = State{}; }
 
-} // namespace aiverse::analytics
+} // namespace nemi::analytics

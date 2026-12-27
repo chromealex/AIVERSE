@@ -6,7 +6,7 @@
 #include <cmath>
 #include <unordered_map>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 struct ScreenDemandRect {
     uint32_t left=0,top=0,right=0,bottom=0; // half-open native pixel bounds
@@ -178,4 +178,4 @@ private:
     std::unordered_map<uint32_t,ScreenTileDemand> demands_;
 };
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

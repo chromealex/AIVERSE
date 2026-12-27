@@ -1,10 +1,10 @@
-#include <aiverselib/BehaviorTreaty.h>
+#include <nemilib/BehaviorTreaty.h>
 #include <array>
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::lib;
-namespace dip=aiverse::lib::mechanics;
+using namespace nemi::lib;
+namespace dip=nemi::lib::mechanics;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     using T=dip::Treaty;

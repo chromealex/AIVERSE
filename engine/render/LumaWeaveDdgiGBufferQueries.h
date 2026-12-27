@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiSampleDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiGBufferUniforms {
  float inverseViewProjection[4][4]{}; // rows
  float gridFromWorld[3][4]{};
@@ -12,7 +12,7 @@ struct alignas(16) DdgiGBufferUniforms {
 };
 static_assert(sizeof(DdgiGBufferUniforms)==176);
 inline std::string ddgiGBufferSource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 #define V2 float2

@@ -8,7 +8,7 @@
 
 namespace ckit {
 static std::string readText(const std::string& rel) {
-    std::ifstream f(std::string(AIVERSE_SOURCE_DIR) + "/" + rel, std::ios::binary);
+    std::ifstream f(std::string(NEMI_SOURCE_DIR) + "/" + rel, std::ios::binary);
     std::stringstream ss;
     ss << f.rdbuf();
     return ss.str();
@@ -307,7 +307,7 @@ TEST(client_services_social_push_links_through_mocks) {
     CHECK(!consent::available() && none.status == consent::Status::NotRequired && none.personalized);
     plugins::configureGame(R"({"plugins": {"mock-consent": {}}})");
     consent::reset();
-    setEnvVar("AIVERSE_MOCK_CONSENT", "denied");
+    setEnvVar("NEMI_MOCK_CONSENT", "denied");
     privacy::reset();
     consent::Result cr;
     consent::request([&](const consent::Result& r) { cr = r; }, true);
@@ -316,7 +316,7 @@ TEST(client_services_social_push_links_through_mocks) {
     // the CMP answer reaches the privacy service (ads / analytics) without game code
     CHECK(privacy::consentSet() && !privacy::consent().personalizedAds && privacy::consent().analytics);
     privacy::reset();
-    setEnvVar("AIVERSE_MOCK_CONSENT", "");
+    setEnvVar("NEMI_MOCK_CONSENT", "");
     consent::reset();
     social::reset(); push::reset(); links::reset();
     plugins::configureGame("{}");

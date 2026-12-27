@@ -1,4 +1,4 @@
-# AIVERSE — full ECS migration register and execution plan
+# Nemi — full ECS migration register and execution plan
 > Inventory of `libraries/catalog.json` at branch `feature/universal-entity-inspector-fps`, 2026-11-18. Generated from source/catalog inspection; not an assertion that all packages are integrated or tested.
 
 ## Scope and definition
@@ -47,10 +47,10 @@ Work from command dispatch, queues and phase ordering toward small neutral syste
 ### P1 — 10 packages
 | ID | Existing code | Disposition | Action |
 |---|---|---|---|
-| `abilities` | `libraries/include/aiverselib/gameplay/Abilities.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `abilities` | `libraries/include/nemilib/gameplay/Abilities.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `gear-tiers` | `engine/toolkit/Gear.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `attribute-modifiers` | `libraries/include/aiverselib/systems/EngineMechanics.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `status-effects` | `libraries/include/aiverselib/systems/EngineMechanics.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `attribute-modifiers` | `libraries/include/nemilib/systems/EngineMechanics.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `status-effects` | `libraries/include/nemilib/systems/EngineMechanics.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `melee-combat` | `engine/mechanics/Melee.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `combat-actions` | `engine/mechanics/CombatActions.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `weapon-policies` | `engine/mechanics/Weapons.h` | ECS | Extract state+systems; preserve and reuse existing policy |
@@ -62,12 +62,12 @@ Work from command dispatch, queues and phase ordering toward small neutral syste
 | ID | Existing code | Disposition | Action |
 |---|---|---|---|
 | `spatial` | `engine/game/GameCore.h` | POLICY + ECS adapter | Inspect existing implementation; do not duplicate |
-| `grid` | `libraries/include/aiverselib/Grid.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
+| `grid` | `libraries/include/nemilib/Grid.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
 | `navigation` | `docs/nav.md` | POLICY + ECS adapter | Inspect existing implementation; do not duplicate |
 | `navmesh` | `engine/bots/NavMesh.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `character-locomotion` | `engine/mechanics/Locomotion.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `zone-graph` | `engine/strategy/ZoneGraph.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `physical-interactions` | `libraries/include/aiverselib/mechanics/PhysicalInteractions.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `physical-interactions` | `libraries/include/nemilib/mechanics/PhysicalInteractions.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `vehicle-controllers` | `engine/mechanics/Vehicles.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `swept-shapes` | `engine/core/SweptShapes.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
 | `city-traffic` | `engine/mechanics/Traffic.h` | ECS | Extract state+systems; preserve and reuse existing policy |
@@ -76,53 +76,53 @@ Work from command dispatch, queues and phase ordering toward small neutral syste
 ### P3 — 15 packages
 | ID | Existing code | Disposition | Action |
 |---|---|---|---|
-| `tasks` | `libraries/include/aiverselib/Tasks.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
-| `logistics` | `libraries/include/aiverselib/Logistics.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
+| `tasks` | `libraries/include/nemilib/Tasks.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
+| `logistics` | `libraries/include/nemilib/Logistics.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
 | `progression` | `engine/core/progression/Progression.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
-| `objectives` | `libraries/include/aiverselib/Objectives.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
-| `construction` | `libraries/include/aiverselib/gameplay/Construction.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `objectives` | `libraries/include/nemilib/Objectives.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
+| `construction` | `libraries/include/nemilib/gameplay/Construction.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `inventory` | `engine/gameplay/Inventory.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `squads` | `libraries/include/aiverselib/gameplay/Squads.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `tutorial` | `libraries/include/aiverselib/gameplay/Tutorial.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `object-interactions` | `libraries/include/aiverselib/systems/Interactions.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `squads` | `libraries/include/nemilib/gameplay/Squads.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `tutorial` | `libraries/include/nemilib/gameplay/Tutorial.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `object-interactions` | `libraries/include/nemilib/systems/Interactions.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `reservations` | `engine/toolkit/Reservations.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `action-sequences` | `libraries/include/aiverselib/systems/Sequence.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `action-sequences` | `libraries/include/nemilib/systems/Sequence.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `loot-tables` | `engine/core/progression/Loot.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `offline-production` | `libraries/include/aiverselib/strategy/Offline.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `production-networks` | `libraries/include/aiverselib/strategy/Production.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `settlement-production` | `libraries/include/aiverselib/mechanics/Colony.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `offline-production` | `libraries/include/nemilib/strategy/Offline.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `production-networks` | `libraries/include/nemilib/strategy/Production.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `settlement-production` | `libraries/include/nemilib/mechanics/Colony.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 
 ### P4 — 32 packages
 | ID | Existing code | Disposition | Action |
 |---|---|---|---|
-| `save-migrations` | `libraries/include/aiverselib/gameplay/Saves.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `save-migrations` | `libraries/include/nemilib/gameplay/Saves.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `tag-conditions` | `engine/toolkit/Tags.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `progression-curves` | `engine/toolkit/Curves.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `ai-perception` | `libraries/include/aiverselib/systems/Perception.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `bots-commander` | `libraries/include/aiverselib/bots/Commander.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `bots-combatant` | `libraries/include/aiverselib/bots/Fps.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `building-gen` | `libraries/include/aiverselib/systems/BuildingGen.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `ai-perception` | `libraries/include/nemilib/systems/Perception.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `bots-commander` | `libraries/include/nemilib/bots/Commander.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `bots-combatant` | `libraries/include/nemilib/bots/Fps.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `building-gen` | `libraries/include/nemilib/systems/BuildingGen.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `stealth-senses` | `engine/mechanics/Senses.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `cinematic-gameplay` | `libraries/include/aiverselib/mechanics/Cinematic.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `card-games` | `libraries/include/aiverselib/mechanics/CardGame.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `tactics-grid` | `libraries/include/aiverselib/mechanics/TacticsTurns.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `cards-turns-bots` | `libraries/include/aiverselib/bots/CardBot.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `action-bots` | `libraries/include/aiverselib/bots/ActionBots.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `match-rules` | `libraries/include/aiverselib/mechanics/Match.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `cinematic-gameplay` | `libraries/include/nemilib/mechanics/Cinematic.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `card-games` | `libraries/include/nemilib/mechanics/CardGame.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `tactics-grid` | `libraries/include/nemilib/mechanics/TacticsTurns.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `cards-turns-bots` | `libraries/include/nemilib/bots/CardBot.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `action-bots` | `libraries/include/nemilib/bots/ActionBots.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `match-rules` | `libraries/include/nemilib/mechanics/Match.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `last-standing` | `engine/mechanics/laststanding/LastStanding.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `narrative-graphs` | `libraries/include/aiverselib/mechanics/Narrative.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `turn-scheduler` | `libraries/include/aiverselib/strategy/Turns.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `card-runtime` | `libraries/include/aiverselib/strategy/Cards.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `grid-puzzles` | `libraries/include/aiverselib/strategy/Puzzles.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `puzzle-solvers` | `libraries/include/aiverselib/mechanics/PuzzleSolvers.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `rhythm-timing` | `libraries/include/aiverselib/strategy/Rhythm.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `run-graph` | `libraries/include/aiverselib/strategy/RunGraph.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `puzzle-machine` | `libraries/include/aiverselib/strategy/PuzzleMachine.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `sports-rules` | `libraries/include/aiverselib/mechanics/Sports.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `survival-ecology` | `libraries/include/aiverselib/mechanics/SurvivalEcology.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `narrative-graphs` | `libraries/include/nemilib/mechanics/Narrative.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `turn-scheduler` | `libraries/include/nemilib/strategy/Turns.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `card-runtime` | `libraries/include/nemilib/strategy/Cards.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `grid-puzzles` | `libraries/include/nemilib/strategy/Puzzles.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `puzzle-solvers` | `libraries/include/nemilib/mechanics/PuzzleSolvers.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `rhythm-timing` | `libraries/include/nemilib/strategy/Rhythm.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `run-graph` | `libraries/include/nemilib/strategy/RunGraph.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `puzzle-machine` | `libraries/include/nemilib/strategy/PuzzleMachine.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `sports-rules` | `libraries/include/nemilib/mechanics/Sports.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `survival-ecology` | `libraries/include/nemilib/mechanics/SurvivalEcology.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `boss-encounters` | `engine/mechanics/Telegraphs.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `match-progression` | `engine/mechanics/Perks.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `world-calendar` | `libraries/include/aiverselib/systems/Calendar.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `world-calendar` | `libraries/include/nemilib/systems/Calendar.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `voxel-world` | `engine/toolkit/voxel/VoxelWorld.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `voxel-light` | `engine/toolkit/voxellight/VoxelLight.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `voxel-gen` | `engine/toolkit/voxelgen/VoxelGen.h` | ECS | Extract state+systems; preserve and reuse existing policy |
@@ -133,53 +133,53 @@ Work from command dispatch, queues and phase ordering toward small neutral syste
 |---|---|---|---|
 | `geometry` | `engine/render/Geometry.h` | ADAPTER | Inspect existing implementation; do not duplicate |
 | `math` | `engine/core/FixedMath.h` | POLICY + ECS adapter | Inspect existing implementation; do not duplicate |
-| `collections` | `libraries/include/aiverselib/Collections.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
+| `collections` | `libraries/include/nemilib/Collections.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
 | `graphs` | `engine/core/Graphs.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
-| `behavior` | `libraries/include/aiverselib/Behavior.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
-| `rules` | `libraries/include/aiverselib/Rules.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
+| `behavior` | `libraries/include/nemilib/Behavior.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
+| `rules` | `libraries/include/nemilib/Rules.h` | POLICY + ECS adapter | Extract state+systems; preserve and reuse existing policy |
 | `generation` | `engine/game/gen/MapGen.h` | POLICY + ECS adapter | Inspect existing implementation; do not duplicate |
-| `presentation` | `libraries/include/aiverselib/Presentation.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `presentation` | `libraries/include/nemilib/Presentation.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
 | `ui-patterns` | `engine/ui/templates/README.md` | ADAPTER | Inspect existing implementation; do not duplicate |
 | `verification` | `tests/check_headless_restore.py` | KEEP | Inspect existing implementation; do not duplicate |
 | `input` | `engine/gameplay/Input.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
 | `camera` | `engine/gameplay/Camera.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
-| `feedback` | `libraries/include/aiverselib/gameplay/Feedback.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `feedback` | `libraries/include/nemilib/gameplay/Feedback.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
 | `diagnostics` | `engine/gameplay/Diagnostics.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `content-pipeline` | `tools/libraries/gameplay.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `game-verification` | `tools/libraries/gameplay.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `project-recipes` | `tools/libraries/gameplay.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `configuration` | `engine/gameplay/Configuration.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
-| `ui-binding` | `libraries/include/aiverselib/app/Binding.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
-| `screens` | `libraries/include/aiverselib/app/Screens.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
-| `themes` | `libraries/include/aiverselib/app/Theme.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
-| `match-bridge` | `libraries/include/aiverselib/app/MatchBridge.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
-| `app-lifecycle` | `libraries/include/aiverselib/app/Lifecycle.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
-| `network-session` | `libraries/include/aiverselib/app/Session.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
-| `content-mods` | `libraries/include/aiverselib/app/Content.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
-| `balance-lab` | `libraries/include/aiverselib/app/Balance.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
-| `play-scenarios` | `libraries/include/aiverselib/app/Scenario.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
-| `performance-budgets` | `libraries/include/aiverselib/app/Performance.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
+| `ui-binding` | `libraries/include/nemilib/app/Binding.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `screens` | `libraries/include/nemilib/app/Screens.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `themes` | `libraries/include/nemilib/app/Theme.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `match-bridge` | `libraries/include/nemilib/app/MatchBridge.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `app-lifecycle` | `libraries/include/nemilib/app/Lifecycle.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `network-session` | `libraries/include/nemilib/app/Session.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `content-mods` | `libraries/include/nemilib/app/Content.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
+| `balance-lab` | `libraries/include/nemilib/app/Balance.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
+| `play-scenarios` | `libraries/include/nemilib/app/Scenario.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
+| `performance-budgets` | `libraries/include/nemilib/app/Performance.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `template-kits` | `apps/studio-native/template-kits.json` | STUDIO | Studio project-creation data; no engine state |
-| `change-planner` | `libraries/include/aiverselib/app/Planner.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
+| `change-planner` | `libraries/include/nemilib/app/Planner.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `native-scaffold` | `tools/libraries/native_codegen.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `typed-state` | `tools/libraries/native_codegen.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `typed-commands` | `tools/libraries/native_codegen.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `reference-validation` | `tools/libraries/project_checks.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
-| `hot-reload` | `libraries/include/aiverselib/runtime/HotReload.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
-| `bounded-memory` | `libraries/include/aiverselib/runtime/Bounded.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `work-budget` | `libraries/include/aiverselib/runtime/WorkBudget.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `state-diff` | `libraries/include/aiverselib/runtime/StateDiff.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
+| `hot-reload` | `libraries/include/nemilib/runtime/HotReload.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `bounded-memory` | `libraries/include/nemilib/runtime/Bounded.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `work-budget` | `libraries/include/nemilib/runtime/WorkBudget.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `state-diff` | `libraries/include/nemilib/runtime/StateDiff.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `library-upgrades` | `tools/libraries/project_checks.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `library-showcase` | `examples/libraries/showcase/main.cpp` | ADAPTER | Inspect existing implementation; do not duplicate |
-| `decision-explanations` | `libraries/include/aiverselib/systems/Decisions.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `decision-explanations` | `libraries/include/nemilib/systems/Decisions.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
 | `bot-matches` | `examples/libraries/bots/main.cpp` | KEEP | Extract state+systems; preserve and reuse existing policy |
-| `big-numbers` | `libraries/include/aiverselib/strategy/BigNumber.h` | ECS | Extract state+systems; preserve and reuse existing policy |
-| `session-admission` | `libraries/include/aiverselib/net/Admission.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `big-numbers` | `libraries/include/nemilib/strategy/BigNumber.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `session-admission` | `libraries/include/nemilib/net/Admission.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
 | `snapshot-delta` | `engine/core/SnapshotDelta.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
 | `physics` | `engine/physics/World.h` | ADAPTER | Inspect existing implementation; do not duplicate |
-| `weather-timeline` | `libraries/include/aiverselib/systems/WeatherTimeline.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
-| `vehicle-fx` | `libraries/include/aiverselib/mechanics/vehicle-fx/VehicleLights.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
-| `derived-keys` | `libraries/include/aiverselib/runtime/DerivedKeys.h` | ECS | Extract state+systems; preserve and reuse existing policy |
+| `weather-timeline` | `libraries/include/nemilib/systems/WeatherTimeline.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `vehicle-fx` | `libraries/include/nemilib/mechanics/vehicle-fx/VehicleLights.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
+| `derived-keys` | `libraries/include/nemilib/runtime/DerivedKeys.h` | ECS | Extract state+systems; preserve and reuse existing policy |
 | `rules-files` | `tools/rules/rules_io.py` | KEEP | Extract state+systems; preserve and reuse existing policy |
 | `voxel-mesh` | `engine/toolkit/voxelmesh/VoxelMesh.h` | ADAPTER | Extract state+systems; preserve and reuse existing policy |
 | `voxel-replication` | `engine/net/voxel/VoxelReplication.h` | KEEP | Extract state+systems; preserve and reuse existing policy |
@@ -204,8 +204,8 @@ be checked against `libraries/catalog.json` before counting or marking work
 complete.
 
 **New independent, opt-in ECS system:** `ecs-impact-queue` (public
-`AIVERSE::lib_ecs_impact_queue` and
-`libraries/include/aiverselib/mechanics/EcsImpactQueueSystems.h`). It builds on
+`NEMI::lib_ecs_impact_queue` and
+`libraries/include/nemilib/mechanics/EcsImpactQueueSystems.h`). It builds on
 the shared synchronous `ecs-ordered-impact` pure policy. Weapon/projectile
 adapters can enqueue `OrderedProjectileImpact` records into a bounded
 rollback-owned `OrderedImpactQueue` World resource. A separately registered
@@ -280,7 +280,7 @@ impacts to `addOrderedImpactResolutionSystem` is **not** equivalent without
 proving same-tick order.
 
 **Acceptance fixture:** `ecsProjectileProgramStageParity` in
-`tests/actor/projectiles.inc`, called by `aiverse_actor_tests`, exercises a
+`tests/actor/projectiles.inc`, called by `nemi_actor_tests`, exercises a
 real programmed fly-through shot, compares default/ECS authority checksums
 and health after every tick, cross-loads v9 byte saves in both directions,
 restores a pre-flight `SimSnapshot` and replays, both with deep and COW
@@ -329,7 +329,7 @@ compatibility, network prediction, replay and Editor tests all pass.
 
 **Verification source:** `tests/actor/projectiles.inc` adds live FPS
 `ecsProjectileProgramStageParity` and
-`ecsProjectileBranchAuthorityParity`, called by `aiverse_actor_tests`.
+`ecsProjectileBranchAuthorityParity`, called by `nemi_actor_tests`.
 These tests compare deep/COW World snapshots and tick checksums, real
 fly-through/branch damage, the in-place `ProjectileRuntime` owner,
 stale legacy projections, `DynamicEntityIndex` mapping, child creation
@@ -375,7 +375,7 @@ change was made. Reordering World Entity creation/deletion can alter
 allocator reuse; verify generation-safe lookups and rollback.
 
 **Added built-in FPS test fixtures:** `tests/actor/projectile_spawn.inc`,
-included in `aiverse_actor_tests`, drives actual shooting plus
+included in `nemi_actor_tests`, drives actual shooting plus
 Frag/Smoke/Flash Commands in legacy and ECS modes and checks every
 source projectile's ECS Runtime/entity ID/order, save v9 cross-loading
 and replay. `ecsProjectileRoundResetParity` drives real bomb-round

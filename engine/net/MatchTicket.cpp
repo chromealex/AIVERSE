@@ -5,7 +5,7 @@
 #include "../core/Hash.h"
 #include "../sim/Command.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 namespace {
 constexpr uint8_t kSealedMagic[4] = {'A', 'I', 'V', 'T'};
@@ -111,4 +111,4 @@ uint64_t compatibilityHash(const std::string& key) {
     return h.value();
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net

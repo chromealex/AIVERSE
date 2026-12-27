@@ -8,7 +8,7 @@
 #include <utility>
 #include <cstdint>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 // One outstanding job per Workspace, including the retained terminal result.
 // Callers must explicitly release terminal results. No live Workspace access
 // in the worker. Cancellation and the irreversible barrier share one mutex.

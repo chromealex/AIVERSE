@@ -2,11 +2,11 @@
 """Unity materials / Shader Graph / texture settings tools (JSON output).
 
   cli.py survey PROJECT [--out FILE]      shader families, Shader Graph node coverage, hand-written shaders, texture plans
-  cli.py graphs PROJECT --out FILE        every .shadergraph converted (material + particle domain) for aiverse_graphcheck
+  cli.py graphs PROJECT --out FILE        every .shadergraph converted (material + particle domain) for nemi_graphcheck
   cli.py material PROJECT Assets/X.mat    one converted material
   cli.py dryrun PROJECT --out DIR [--scenes]  materials-only import of every prefab (and scene): slot matching,
                                           materials.json, repacked maps, packaging rules, reports (low memory)
-The full import (models, slots, materials.json, packaging rules) is tools/importers/port/aiverse_port.py.
+The full import (models, slots, materials.json, packaging rules) is tools/importers/port/nemi_port.py.
 """
 import argparse
 import collections

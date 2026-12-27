@@ -4,7 +4,7 @@
 #pragma once
 #include "Math3D.h"
 #include "../sim/SceneHierarchy.h"
-namespace aiverse::render {
+namespace nemi::render {
 inline mat4 hierarchyMatrix(const AffineTransform& source,Vec3 renderOrigin={}) {
     mat4 out=mat4::identity();
     for(int row=0;row<3;++row) {
@@ -18,4 +18,4 @@ inline mat4 hierarchyMatrix(const AffineTransform& source,Vec3 renderOrigin={}) 
 inline mat4 hierarchyMatrix(const WorldTransform& world,Vec3 renderOrigin={}) {
     return hierarchyMatrix(world.affine,renderOrigin);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -15,7 +15,7 @@
 #include <array>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 enum class LightningKind : std::uint8_t { Ground = 0, Cloud = 1, Crawler = 2 };
 
@@ -209,4 +209,4 @@ inline LightningBolt lightningBolt(const LightningStrike& s) {
     return out;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

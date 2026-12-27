@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfGpuGenerate.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfGpuPlanetParams {
  float originVoxel[4]; // planet-relative Cartesian brick origin, voxel
  float settings[4]; // base radius, minimum radius, angular slope, error
@@ -46,7 +46,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+sdfPlanetBody+"}";
 }
 inline std::string sdfPlanetMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3

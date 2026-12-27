@@ -9,7 +9,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 enum class RegionDirtyKind : uint8_t {
     Spawn=1, Move=2, Retire=4
@@ -121,4 +121,4 @@ void registerRegionDirtyQueue(SimulationT& sim) {
         "aiverse.world.region_dirty_queue",RegionDirtyQueue::kSchema);
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

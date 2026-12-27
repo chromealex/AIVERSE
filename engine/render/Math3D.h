@@ -2,7 +2,7 @@
 #include "engine/spatial/FloatVector.h"
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Unit quaternion (x, y, z, w); rotation of v is q * v * q^-1.
 struct quat {
@@ -319,4 +319,4 @@ struct Camera {
 // Compatibility names kept for existing MotionWeave/unit callers.
 using Camera3D = Camera;
 
-} // namespace aiverse::render
+} // namespace nemi::render

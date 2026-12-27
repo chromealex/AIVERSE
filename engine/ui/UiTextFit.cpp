@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <set>
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 namespace {
 
@@ -130,4 +130,4 @@ std::vector<UiLayer::TextOverflow> collectTextOverflows(Rml::Context& context) {
     return out;
 }
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

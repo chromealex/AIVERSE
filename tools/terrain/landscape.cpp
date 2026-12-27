@@ -10,14 +10,14 @@
 #include "engine/world/NereidWaterManifest.h"
 #include "tools/terrain/ExportModel.h"
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::terraweave;
-using namespace aiverse::terrain_export;
+using namespace nemi;
+using namespace nemi::terraweave;
+using namespace nemi::terrain_export;
 namespace fs=std::filesystem;
 int main(int argc,char** argv){try{
     fs::path recipe,out,materials;
     for(int i=1;i<argc;++i){std::string k=argv[i];if(i+1==argc)throw std::runtime_error("missing value");std::string v=argv[++i];if(k=="--recipe")recipe=v;else if(k=="--out")out=v;else if(k=="--materials")materials=v;else throw std::runtime_error("unknown option");}
-    if(recipe.empty()||out.empty()||materials.empty()||fs::exists(out))throw std::runtime_error("usage: aiverse_terraweave_landscape --recipe JSON --out NEW_DIR --materials TERRAIN_TEXTURES; no overwrite");
+    if(recipe.empty()||out.empty()||materials.empty()||fs::exists(out))throw std::runtime_error("usage: nemi_terraweave_landscape --recipe JSON --out NEW_DIR --materials TERRAIN_TEXTURES; no overwrite");
     auto doc=Json::parseFile(recipe.string());
     // New authored worlds opt into NEREID's existing camera-distance policy.
     // An explicit manual/fixed choice in the recipe remains authoritative.

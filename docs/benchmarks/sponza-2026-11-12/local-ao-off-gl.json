@@ -154,7 +154,7 @@
   "boundsMax": [20.001, 18.757, 14.364],
   "loadAndUploadMs": 33643.943,
   "schema": 1,
-  "engine": "AIVERSE",
+  "engine": "Nemi",
   "binaryArchitecture": "arm64",
   "revision": "f904de34-dirty",
   "build": "Release",

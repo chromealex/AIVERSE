@@ -4,7 +4,7 @@
 #include <type_traits>
 #include <functional>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 // Adapter for the EXISTING presentation settings owner. The host must
 // exclusively lease its HotReload slot (including pending state) from
 // prepare through accept/rollback, and invoke at a real owner barrier.
@@ -60,4 +60,4 @@ private:
     Parser parse_;
     Validator validate_;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

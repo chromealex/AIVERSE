@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class RetirementStatusReplay final {
 public:
@@ -71,4 +71,4 @@ private:
     uint64_t nextToken_=1,step_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

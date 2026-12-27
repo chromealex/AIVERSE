@@ -59,14 +59,14 @@ only the final fixed overview set is tabulated here. Earlier raw reports are ret
 Bistro-specific material adaptation follows its README: Specular textures are ORM (131 materials),
 132 DirectX normal maps have green inverted, and foliage uses alpha mask. Both modes use the
 same adaptation. The importer reports one ignored source-camera/light notice and 1296 extra-UV
-notices; only UV0 is used. This is the AIVERSE-imported workload, not parity with Falcor lighting
+notices; only UV0 is used. This is the Nemi-imported workload, not parity with Falcor lighting
 or all source FBX features. The original HDR environment is not rendered.
 
 Reproduction and definitions: [geometrybench](../../tools/geometrybench/README.md).
-Raw reports: `/private/tmp/aiverse-bistro/final/` and `/private/tmp/aiverse-bistro/confirm/`;
-combined six-run reports: `/private/tmp/aiverse-bistro/combined/`. Captures, source/binary hashes
+Raw reports: `/private/tmp/nemi-bistro/final/` and `/private/tmp/nemi-bistro/confirm/`;
+combined six-run reports: `/private/tmp/nemi-bistro/combined/`. Captures, source/binary hashes
 and image metrics are in `final/`.
-Source FBX and archive: `/private/tmp/aiverse-bistro/assets/` and `Bistro.zip`.
+Source FBX and archive: `/private/tmp/nemi-bistro/assets/` and `Bistro.zip`.
 The accompanying summary JSON retains all six per-run medians and pooled p95 values.
 Windows, OpenGL, mobile and WebGL were not measured. Keep surface proxies opt-in and inspect
 actual content; these results do not justify a Nanite implementation by themselves.

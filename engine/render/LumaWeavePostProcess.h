@@ -41,7 +41,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class LumaWeavePostProcess final : public PostProcess {
 public:
@@ -76,7 +76,7 @@ public:
         if(!producer_.initialize(dev,limits))
             return false;
         gfx::ShaderDesc sd;
-        sd.msl=AIVERSE_MSL_LUMAWEAVE_HDR_COMPOSITE;
+        sd.msl=NEMI_MSL_LUMAWEAVE_HDR_COMPOSITE;
         sd.glslVertex=luma_vk::kComposeVS;sd.glslFragment=luma_vk::kComposeFS;
         sd.textureSlots=4;sd.uniformSlots=1;
         sd.linearTarget=true;
@@ -1489,4 +1489,4 @@ private:
     FrameStats frame_{},last_{};
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

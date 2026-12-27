@@ -6,7 +6,7 @@
 #include "Renderer3D.h"
 #include "VirtualShadowSurfaceLights.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct Renderer3D::MainViewFrame {
     MainViewFrame(const gfx::PassDesc& pass, int width, int height, bool legacyVirtualDirect)
@@ -27,4 +27,4 @@ struct Renderer3D::MainViewFrame {
     bool gbufferPass = false;                    // the opaque models went through the shared surface G-buffer
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

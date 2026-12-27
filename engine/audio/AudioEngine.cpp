@@ -15,7 +15,7 @@
 #include "contact/ContactSound.h"
 #include "gen/ProceduralSound.h"
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 namespace {
 
@@ -1090,4 +1090,4 @@ bool AudioEngine::outputTapEnabled() const { return impl_->tapOn.load(std::memor
 
 int AudioEngine::activeVoices() const { return impl_->mixer.activeVoices(); }
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

@@ -8,7 +8,7 @@
 #include <cstring>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // An explicit stable identity is mandatory. Models may *contain authored*
 // animation clips while a particular static instance remains at its bind
@@ -126,4 +126,4 @@ inline bool equivalentStaticRenderPacketDraw(const ModelDraw& a,
         std::memcmp(a.world.m, b.world.m, sizeof(a.world.m)) == 0;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

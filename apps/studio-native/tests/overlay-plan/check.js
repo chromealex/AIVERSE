@@ -1,6 +1,6 @@
 (async () => {
   if (new URLSearchParams(location.search).has('window')) return;
-  const native = window.webkit.messageHandlers.aiverse;
+  const native = window.webkit.messageHandlers.nemi;
   const log = message => native.postMessage({id:0, method:'studio.webDiagnostic', params:{message:'CROSS main ' + message}});
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function wait(read, label) {
@@ -12,10 +12,10 @@
     throw Error(label + ' | ' + document.body.innerText.slice(-700));
   }
   try {
-    const receive = await wait(() => window.__aiverseReceive, 'web bridge');
+    const receive = await wait(() => window.__nemiReceive, 'web bridge');
     const pending = new Map();
     let sequence = 780000000;
-    window.__aiverseReceive = message => {
+    window.__nemiReceive = message => {
       const waiter = pending.get(message.id);
       if (!waiter) return receive(message);
       pending.delete(message.id);

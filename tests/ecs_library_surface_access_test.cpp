@@ -2,11 +2,11 @@
 #include "tests/AlwaysCheck.h"
 #include "engine/game/PlanetSurfaceState.h"
 #include "tests/ecs_library_access_check.h"
-#include <aiverselib/world/WorldProcessesNativeModule.h>
+#include <nemilib/world/WorldProcessesNativeModule.h>
 #include <iostream>
 
-using namespace aiverse;
-namespace wp = aiverse::lib::worldprocess;
+using namespace nemi;
+namespace wp = nemi::lib::worldprocess;
 
 namespace {
 struct SurfaceHost final {
@@ -51,17 +51,17 @@ int main() {
     const auto* host = owner.get();
     Simulation sim(SimConfig{73, 20, 0, true}, std::move(owner));
     sim.setup(Json::object(), Json::object());
-    AIVERSE_TEST_CHECK(sim.systemCount() == 4 && sim.declaredSystemCount() == 4);
+    NEMI_TEST_CHECK(sim.systemCount() == 4 && sim.declaredSystemCount() == 4);
     const auto& world = sim.world();
-    AIVERSE_TEST_CHECK(!world.has<imprint::SurfaceTrailHistory>(host->cell));
+    NEMI_TEST_CHECK(!world.has<imprint::SurfaceTrailHistory>(host->cell));
     const auto tick = sim.tick();
     test::auditedLibraryStep(sim);
     const auto* history = world.tryGetConst<imprint::SurfaceTrailHistory>(host->cell);
-    AIVERSE_TEST_CHECK(history && history->initialized && history->processedTick == tick);
-    AIVERSE_TEST_CHECK(world.tryGetConst<granular::Field>(host->cell)->mass[0] == 5);
-    AIVERSE_TEST_CHECK(world.tryGetConst<morph::Node>(host->cell)->sampledTick == tick);
-    AIVERSE_TEST_CHECK(world.tryGetConst<aether::GasCell>(host->other)->smoke > 0);
+    NEMI_TEST_CHECK(history && history->initialized && history->processedTick == tick);
+    NEMI_TEST_CHECK(world.tryGetConst<granular::Field>(host->cell)->mass[0] == 5);
+    NEMI_TEST_CHECK(world.tryGetConst<morph::Node>(host->cell)->sampledTick == tick);
+    NEMI_TEST_CHECK(world.tryGetConst<aether::GasCell>(host->other)->smoke > 0);
     test::auditedLibraryStep(sim);
-    AIVERSE_TEST_CHECK(world.tryGetConst<imprint::SurfaceTrailHistory>(host->cell)->processedTick == tick + 1);
+    NEMI_TEST_CHECK(world.tryGetConst<imprint::SurfaceTrailHistory>(host->cell)->processedTick == tick + 1);
     std::cout << "PASS planetary library access, surface history, granular, morph and gas transfer\n";
 }

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """WebGPU shader preparation contract (stage W0, docs/webgpu.md).
 
-Runs aiverse_glsl_webgpu_spv on a fixture that uses every rewritten construct and checks the SPIR-V
+Runs nemi_glsl_webgpu_spv on a fixture that uses every rewritten construct and checks the SPIR-V
 holds none of the instructions Tint's WGSL writer rejects, no PushConstant storage class, and no
 non-finite float constant. CPU only; needs no GPU, browser or Tint.
 
-    python3 tests/webgpu/check_webgpu_prepare.py <aiverse_glsl_webgpu_spv> <fixture.comp.glsl>
+    python3 tests/webgpu/check_webgpu_prepare.py <nemi_glsl_webgpu_spv> <fixture.comp.glsl>
 """
 import os
 import struct

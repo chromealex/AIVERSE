@@ -3,7 +3,7 @@
 #include <charconv>
 #include <cmath>
 
-namespace aiverse::lib::mechanics::transmute {
+namespace nemi::lib::mechanics::transmute {
 
 // Map authoring only. The live values belong to the simulation components.
 inline constexpr const char* kBodyKey = "TransmuteBody";
@@ -113,4 +113,4 @@ inline Json writeBodyConfig(const BodyConfig& config) {
     for (const auto& f : bodyFlags) result.set(f.key, Json::fromBool(config.*f.field));
     return result;
 }
-} // namespace aiverse::lib::mechanics::transmute
+} // namespace nemi::lib::mechanics::transmute

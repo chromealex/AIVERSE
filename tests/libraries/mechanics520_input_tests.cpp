@@ -1,11 +1,11 @@
 #include "apps/client/ScriptCommandInput.h"
-#include <aiverselib/mechanics/project/ProjectMechanics.h>
+#include <nemilib/mechanics/project/ProjectMechanics.h>
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 #include <set>
 
 namespace {
-using namespace aiverse;
+using namespace nemi;
 using client::ClientInputRouting;
 using platform::Event;
 using platform::EventType;
@@ -40,31 +40,31 @@ void checkCapture() {
     route.bindCardTouch();
     const Event start = pointer(EventType::TouchBegin);
     const Event end = pointer(EventType::TouchEnd);
-    AIVERSE_TEST_CHECK(!confirm(route, start, false) && !confirm(route, end));
-    AIVERSE_TEST_CHECK(!confirm(route, start) && !confirm(route, end, false));
-    AIVERSE_TEST_CHECK(!confirm(route, start));
+    NEMI_TEST_CHECK(!confirm(route, start, false) && !confirm(route, end));
+    NEMI_TEST_CHECK(!confirm(route, start) && !confirm(route, end, false));
+    NEMI_TEST_CHECK(!confirm(route, start));
     auto other = end;
     ++other.touchId;
-    AIVERSE_TEST_CHECK(!confirm(route, other));
-    AIVERSE_TEST_CHECK(route.cancelCard(EventType::TouchCancel));
-    AIVERSE_TEST_CHECK(!confirm(route, pointer(EventType::TouchCancel)) && !confirm(route, end));
-    AIVERSE_TEST_CHECK(!confirm(route, start));
-    AIVERSE_TEST_CHECK(route.cancelCard(EventType::FocusLost) && !route.focused());
-    AIVERSE_TEST_CHECK(!confirm(route, pointer(EventType::MouseDown)));
+    NEMI_TEST_CHECK(!confirm(route, other));
+    NEMI_TEST_CHECK(route.cancelCard(EventType::TouchCancel));
+    NEMI_TEST_CHECK(!confirm(route, pointer(EventType::TouchCancel)) && !confirm(route, end));
+    NEMI_TEST_CHECK(!confirm(route, start));
+    NEMI_TEST_CHECK(route.cancelCard(EventType::FocusLost) && !route.focused());
+    NEMI_TEST_CHECK(!confirm(route, pointer(EventType::MouseDown)));
     route.onEvent(pointer(EventType::MouseUp), true);
-    AIVERSE_TEST_CHECK(!route.cancelCard(EventType::FocusGained) && route.focused());
-    AIVERSE_TEST_CHECK(!confirm(route, end));
-    AIVERSE_TEST_CHECK(!confirm(route, start) && confirm(route, end) && !confirm(route, end));
-    AIVERSE_TEST_CHECK(!confirm(route, pointer(EventType::MouseDown), false));
+    NEMI_TEST_CHECK(!route.cancelCard(EventType::FocusGained) && route.focused());
+    NEMI_TEST_CHECK(!confirm(route, end));
+    NEMI_TEST_CHECK(!confirm(route, start) && confirm(route, end) && !confirm(route, end));
+    NEMI_TEST_CHECK(!confirm(route, pointer(EventType::MouseDown), false));
     route.onEvent(pointer(EventType::MouseUp), true);
-    AIVERSE_TEST_CHECK(!confirm(route, pointer(EventType::MouseDown, 1)));
+    NEMI_TEST_CHECK(!confirm(route, pointer(EventType::MouseDown, 1)));
     route.onEvent(pointer(EventType::MouseUp, 1), true);
-    AIVERSE_TEST_CHECK(route.system().rebind("Units.Pointer", 1, {ei::Device::MouseButton, 3}));
-    AIVERSE_TEST_CHECK(!confirm(route, pointer(EventType::MouseDown)));
+    NEMI_TEST_CHECK(route.system().rebind("Units.Pointer", 1, {ei::Device::MouseButton, 3}));
+    NEMI_TEST_CHECK(!confirm(route, pointer(EventType::MouseDown)));
     route.onEvent(pointer(EventType::MouseUp), true);
-    AIVERSE_TEST_CHECK(confirm(route, pointer(EventType::MouseDown, 3)));
+    NEMI_TEST_CHECK(confirm(route, pointer(EventType::MouseDown, 3)));
     route.onEvent(pointer(EventType::MouseUp, 3), true);
-    AIVERSE_TEST_CHECK(!confirm(route, start) && confirm(route, end));
+    NEMI_TEST_CHECK(!confirm(route, start) && confirm(route, end));
 }
 
 // Run the unchanged Workshop from the HUD callback boundary with touch picks.
@@ -93,7 +93,7 @@ void play(const std::string& project, bool keyboard) {
     const auto runner = placed.at(0), witness = placed.at(1), stand = placed.at(2);
     const auto panel = placed.at(3), enemy = placed.at(4), gate = placed.at(5);
     const auto& defs = game::scriptCommands(w);
-    AIVERSE_TEST_CHECK(defs.size() == 19);
+    NEMI_TEST_CHECK(defs.size() == 19);
     ClientInputRouting route;
     cards::bindDefaults(route, defs);
     const auto& gameRules = sim->module().as<game::GameCore>().rules();
@@ -101,62 +101,62 @@ void play(const std::string& project, bool keyboard) {
     const cards::Selection live{w, gameRules, 1, selection};
     const auto engage = game::scriptCommandIndex(defs, "polaris_engage");
     const auto move = game::scriptCommandIndex(defs, "chronos_move");
-    AIVERSE_TEST_CHECK(engage >= 0 && move >= 0);
+    NEMI_TEST_CHECK(engage >= 0 && move >= 0);
     const auto pending = selection;
-    AIVERSE_TEST_CHECK(live.stillTargeting(engage, pending));
-    AIVERSE_TEST_CHECK(!live.stillTargeting(-1, pending));
-    AIVERSE_TEST_CHECK(!live.stillTargeting(int(defs.size()), pending));
-    AIVERSE_TEST_CHECK(!live.stillTargeting(game::scriptCommandIndex(defs,"polaris_release"), pending));
+    NEMI_TEST_CHECK(live.stillTargeting(engage, pending));
+    NEMI_TEST_CHECK(!live.stillTargeting(-1, pending));
+    NEMI_TEST_CHECK(!live.stillTargeting(int(defs.size()), pending));
+    NEMI_TEST_CHECK(!live.stillTargeting(game::scriptCommandIndex(defs,"polaris_release"), pending));
     auto& owner = w.get<Owner>(stand);
     owner.player = 2;
-    AIVERSE_TEST_CHECK(!live.stillTargeting(engage, pending));
+    NEMI_TEST_CHECK(!live.stillTargeting(engage, pending));
     owner.player = 1;
     selection = {runner};
     const auto recorded = selection;
-    AIVERSE_TEST_CHECK(live.stillTargeting(move, recorded));
+    NEMI_TEST_CHECK(live.stillTargeting(move, recorded));
     selection = {witness};
-    AIVERSE_TEST_CHECK(!live.stillTargeting(move, recorded));
+    NEMI_TEST_CHECK(!live.stillTargeting(move, recorded));
     selection = {runner,witness};
-    AIVERSE_TEST_CHECK(!live.stillTargeting(move, recorded));
+    NEMI_TEST_CHECK(!live.stillTargeting(move, recorded));
     selection.clear();
-    AIVERSE_TEST_CHECK(!live.stillTargeting(move, recorded));
+    NEMI_TEST_CHECK(!live.stillTargeting(move, recorded));
     selection = pending;
-    AIVERSE_TEST_CHECK(!live.plan(engage, enemy, {}, false));
-    AIVERSE_TEST_CHECK(!live.plan(engage, kNullEntity, {}, false));
+    NEMI_TEST_CHECK(!live.plan(engage, enemy, {}, false));
+    NEMI_TEST_CHECK(!live.plan(engage, kNullEntity, {}, false));
     selection = {runner};
-    AIVERSE_TEST_CHECK(!live.plan(engage, runner, {}, false));
-    AIVERSE_TEST_CHECK(!live.plan(move, kNullEntity, {}, false));
+    NEMI_TEST_CHECK(!live.plan(engage, runner, {}, false));
+    NEMI_TEST_CHECK(!live.plan(move, kNullEntity, {}, false));
     selection = {enemy};
-    AIVERSE_TEST_CHECK(!live.fits(defs[move]));
+    NEMI_TEST_CHECK(!live.fits(defs[move]));
     if (keyboard) {
         selection = {stand};
         const auto* context = route.system().context("Units.CommandCards");
-        AIVERSE_TEST_CHECK(context && context->mappings.size() == defs.size());
+        NEMI_TEST_CHECK(context && context->mappings.size() == defs.size());
         const auto mapping = std::find_if(context->mappings.begin(), context->mappings.end(),
             [&](const auto& binding) { return binding.action == cards::action(defs[engage]); });
-        AIVERSE_TEST_CHECK(mapping != context->mappings.end());
-        AIVERSE_TEST_CHECK(route.system().rebind(context->name, mapping->id, {ei::Device::Keyboard, int(Key::Z)}));
+        NEMI_TEST_CHECK(mapping != context->mappings.end());
+        NEMI_TEST_CHECK(route.system().rebind(context->name, mapping->id, {ei::Device::Keyboard, int(Key::Z)}));
         cards::bindDefaults(route, defs);
         const auto previous = platform::keyFromName(defs[engage].hotkey);
-        AIVERSE_TEST_CHECK(live.shortcut(route.onEvent(key(previous), true), "") < 0);
+        NEMI_TEST_CHECK(live.shortcut(route.onEvent(key(previous), true), "") < 0);
         route.onEvent(key(previous, false), true);
-        AIVERSE_TEST_CHECK(live.shortcut(route.onEvent(key(Key::Z), false), "") < 0);
+        NEMI_TEST_CHECK(live.shortcut(route.onEvent(key(Key::Z), false), "") < 0);
         route.onEvent(key(Key::Z, false), true);
         // The script card gets first refusal. Its default must not consume
         // a generic or a competing HUD slot when the card is off-page.
         const auto slot = route.cardSlot(Key::Z);
         route.bindCardDefault(slot, {ei::Device::Keyboard, int(Key::Z)}, ei::Trigger::pressed());
         const auto shared = route.onEvent(key(Key::Z), true);
-        AIVERSE_TEST_CHECK(route.fired(shared, slot) && live.shortcut(shared, "") == engage);
-        AIVERSE_TEST_CHECK(live.shortcut(shared, "another-page") < 0);
+        NEMI_TEST_CHECK(route.fired(shared, slot) && live.shortcut(shared, "") == engage);
+        NEMI_TEST_CHECK(live.shortcut(shared, "another-page") < 0);
         route.suppressKey(Key::Z);
         route.onEvent(key(Key::Z, false), true);
         route.system().deactivateContext("Units.CommandCards");
         route.bindCardTouch();
-        AIVERSE_TEST_CHECK(live.shortcut(route.onEvent(key(Key::Z), true), "") < 0);
+        NEMI_TEST_CHECK(live.shortcut(route.onEvent(key(Key::Z), true), "") < 0);
         route.onEvent(key(Key::Z, false), true);
-        AIVERSE_TEST_CHECK(route.system().activateContext("Units.CommandCards", 90));
-        AIVERSE_TEST_CHECK(route.system().rebind("Units.Pointer", 1, {ei::Device::MouseButton, 3}));
+        NEMI_TEST_CHECK(route.system().activateContext("Units.CommandCards", 90));
+        NEMI_TEST_CHECK(route.system().rebind("Units.Pointer", 1, {ei::Device::MouseButton, 3}));
     }
 
     std::set<std::string> seen;
@@ -164,38 +164,38 @@ void play(const std::string& project, bool keyboard) {
     auto send = [&](const std::string& id, Entity source, Entity target = kNullEntity) {
         selection = {source};
         const int index = game::scriptCommandIndex(defs, id);
-        AIVERSE_TEST_CHECK(index >= 0 && live.fits(defs[index]));
+        NEMI_TEST_CHECK(index >= 0 && live.fits(defs[index]));
         const auto& def = defs[index];
         if (keyboard) {
             const Key hotkey = index == engage ? Key::Z : platform::keyFromName(def.hotkey);
             const auto actions = route.onEvent(key(hotkey), true);
-            AIVERSE_TEST_CHECK(live.shortcut(actions, "unrelated") < 0);
-            AIVERSE_TEST_CHECK(live.shortcut(actions, "") == index);
-            AIVERSE_TEST_CHECK(live.shortcut(route.onEvent(key(hotkey), true), "") < 0);
+            NEMI_TEST_CHECK(live.shortcut(actions, "unrelated") < 0);
+            NEMI_TEST_CHECK(live.shortcut(actions, "") == index);
+            NEMI_TEST_CHECK(live.shortcut(route.onEvent(key(hotkey), true), "") < 0);
             route.onEvent(key(hotkey, false), true);
         }
         if (def.pick >= 0) {
             route.bindCardTouch();
             if (keyboard) {
-                AIVERSE_TEST_CHECK(confirm(route, pointer(EventType::MouseDown, 3)));
+                NEMI_TEST_CHECK(confirm(route, pointer(EventType::MouseDown, 3)));
                 route.onEvent(pointer(EventType::MouseUp, 3), true);
             } else {
-                AIVERSE_TEST_CHECK(!confirm(route, pointer(EventType::TouchBegin)));
-                AIVERSE_TEST_CHECK(confirm(route, pointer(EventType::TouchEnd)));
+                NEMI_TEST_CHECK(!confirm(route, pointer(EventType::TouchBegin)));
+                NEMI_TEST_CHECK(confirm(route, pointer(EventType::TouchEnd)));
             }
         }
         auto cmd = live.plan(index, target, {5_fx, {}, 4_fx}, index == move);
-        AIVERSE_TEST_CHECK(cmd && cmd->units == selection && cmd->type == game::kCmdScript);
-        if (target.valid()) AIVERSE_TEST_CHECK(cmd->args == std::vector<int64_t>{int64_t(target.packed())});
-        if (index == move) AIVERSE_TEST_CHECK((cmd->args == std::vector<int64_t>{q16(5_fx), q16(4_fx)}));
-        if (id == "resonance_drive") AIVERSE_TEST_CHECK(cmd->args == std::vector<int64_t>{160});
+        NEMI_TEST_CHECK(cmd && cmd->units == selection && cmd->type == game::kCmdScript);
+        if (target.valid()) NEMI_TEST_CHECK(cmd->args == std::vector<int64_t>{int64_t(target.packed())});
+        if (index == move) NEMI_TEST_CHECK((cmd->args == std::vector<int64_t>{q16(5_fx), q16(4_fx)}));
+        if (id == "resonance_drive") NEMI_TEST_CHECK(cmd->args == std::vector<int64_t>{160});
         cmd->seq = ++sequence;
         cmd->tick = sim->tick();
         sim->submit(*cmd);
         sim->step();
         const auto& receipt = w.get<ma::ActionCursor>(sim->playerEntity(1));
         if (receipt.sequence != sequence) std::cerr << "Unexpected rejection of " << id << "\n";
-        AIVERSE_TEST_CHECK(receipt.accepted && receipt.sequence == sequence && receipt.tick == cmd->tick);
+        NEMI_TEST_CHECK(receipt.accepted && receipt.sequence == sequence && receipt.tick == cmd->tick);
         seen.insert(id);
     };
     send("nexus_pulse", runner);
@@ -205,13 +205,13 @@ void play(const std::string& project, bool keyboard) {
     send("glyph_toggle", runner, gate);
     send("polaris_engage", stand, runner);
     for (int i = 0; i < 3; ++i) sim->step();
-    AIVERSE_TEST_CHECK(w.get<ma::MagnetGrip>(stand).target == runner && w.get<Transform>(runner).pos.z > 4_fx);
+    NEMI_TEST_CHECK(w.get<ma::MagnetGrip>(stand).target == runner && w.get<Transform>(runner).pos.z > 4_fx);
     send("polaris_release", stand);
     send("resonance_drive", stand);
     send("umbra_pin", stand, runner);
-    AIVERSE_TEST_CHECK(w.get<ma::ShadowHold>(stand).target == runner);
+    NEMI_TEST_CHECK(w.get<ma::ShadowHold>(stand).target == runner);
     sim->step();
-    AIVERSE_TEST_CHECK(w.get<ma::ResonanceDrive>(stand).rises == 1);
+    NEMI_TEST_CHECK(w.get<ma::ResonanceDrive>(stand).rises == 1);
     send("umbra_release", stand);
     send("resonance_stop", stand);
     send("chronos_move", runner);
@@ -224,17 +224,17 @@ void play(const std::string& project, bool keyboard) {
     send("chronos_echo", runner);
     send("palimpsest_restore", panel);
     send("parallax_near", panel);
-    AIVERSE_TEST_CHECK(seen.size() == defs.size() && sim->accessViolations().empty());
+    NEMI_TEST_CHECK(seen.size() == defs.size() && sim->accessViolations().empty());
     selection = {stand};
     w.get<game::Unit>(runner).hp = Real{};
-    AIVERSE_TEST_CHECK(!live.plan(engage, runner, {}, false));
+    NEMI_TEST_CHECK(!live.plan(engage, runner, {}, false));
     w.destroy(stand);
-    AIVERSE_TEST_CHECK(!live.fits(defs[engage]));
+    NEMI_TEST_CHECK(!live.fits(defs[engage]));
 }
 } // namespace
 
 int main(int argc, char** argv) {
-    AIVERSE_TEST_CHECK(argc == 2);
+    NEMI_TEST_CHECK(argc == 2);
     checkCapture();
     play(argv[1], false);
     play(argv[1], true);

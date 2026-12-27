@@ -7,7 +7,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace aiverse::cloth {
+namespace nemi::cloth {
 namespace {
 using uint=unsigned;
 using Packed=Vec;
@@ -165,4 +165,4 @@ VolumeRun simulateVolume(const Lattice& l,std::span<const Probe> probes,SphereCo
     }
     return run;
 }
-} // namespace aiverse::cloth
+} // namespace nemi::cloth

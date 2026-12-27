@@ -15,7 +15,7 @@
 #include <utility>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct LocalVsmLegacyLightMapState {
     LocalShadowRasterBank::Binding binding{};
     struct Entry {size_t ordinal=0;uint32_t key=0;uint64_t lifetime=0;LocalShadowSampleUniforms uniforms{};};
@@ -27,7 +27,7 @@ struct LocalVsmLegacyLightMapState {
 };
 
 LightQuality LightSystem::defaultQualityFor(const gfx::Device& dev, bool mobile) {
-    if (const char* q = std::getenv("AIVERSE_LIGHTS")) { // testing override: off|low|medium|high
+    if (const char* q = std::getenv("NEMI_LIGHTS")) { // testing override: off|low|medium|high
         std::string v = q;
         return v == "off" ? LightQuality::Off : v == "low" ? LightQuality::Low : v == "high" ? LightQuality::High : LightQuality::Medium;
     }
@@ -198,7 +198,7 @@ bool LightSystem::setStaticLightGrid(const StaticLightGrid& grid) {
         return true;
     }
     if(!staticGridShaders_) {
-        std::fprintf(stderr,"Static lights: refused, shaders are built with AIVERSE_NO_LIGHT_GRID\n");
+        std::fprintf(stderr,"Static lights: refused, shaders are built with NEMI_NO_LIGHT_GRID\n");
         return false;
     }
     gfx::TextureDesc td;
@@ -912,4 +912,4 @@ void LightSystem::drawHalos(const mat4& viewProj, bool decals) {
     dev_->draw(uint32_t(halos_.size()));
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

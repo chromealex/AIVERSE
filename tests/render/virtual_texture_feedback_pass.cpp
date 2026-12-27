@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 void require(bool ok,const char* message) {
     if (!ok) throw std::runtime_error(message);

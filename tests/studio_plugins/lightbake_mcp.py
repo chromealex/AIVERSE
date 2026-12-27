@@ -5,8 +5,8 @@ from contextlib import ExitStack
 import argparse
 
 def main(build):
-    exe = build / 'apps/studio-native/AiverseStudioHTML5.app/Contents/MacOS/AiverseStudioHTML5'
-    mcp = build / 'aiversemcp'
+    exe = build / 'apps/studio-native/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5'
+    mcp = build / 'nemimcp'
     assert exe.is_file() and mcp.is_file()
 
     def stop(p):
@@ -29,8 +29,8 @@ def main(build):
         doc = json.loads(path.read_text())
         doc['lights'] = [dict(pos=[4, 5], radius=7, intensity=4, height=2, bake='mixed')]
         path.write_text(json.dumps(doc))
-        env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home), AIVERSE_AGENT_LINK_DIR=str(link), AIVERSE_NO_FOCUS='1', AIVERSE_PACKAGES_OFFLINE='1', AIVERSE_STUDIO_PLUGIN_HOME=str(root / 'plugins'))
-        for name in ('AIVERSE_STUDIO_TRUST_FILE', 'AIVERSE_STUDIO_PLUGIN_CATALOG'):
+        env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home), NEMI_AGENT_LINK_DIR=str(link), NEMI_NO_FOCUS='1', NEMI_PACKAGES_OFFLINE='1', NEMI_STUDIO_PLUGIN_HOME=str(root / 'plugins'))
+        for name in ('NEMI_STUDIO_TRUST_FILE', 'NEMI_STUDIO_PLUGIN_CATALOG'):
             env.pop(name, None)
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))

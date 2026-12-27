@@ -13,7 +13,7 @@
 #include <string>
 #include <tuple>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct PlanetSnowKey {
     std::string bodyId;
@@ -341,4 +341,4 @@ inline bool samplePlanetSnowpack(const World& world,const game::Surface& surface
     next.snowTop=next.site.ground+next.site.up*next.snow.depth;
     output=std::move(next);return true;
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

@@ -6,10 +6,10 @@
 #include <cstdlib>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 BakedQuality Renderer3D::defaultBakedQualityFor(const gfx::Device&, bool mobile) {
-    if (const char* q = std::getenv("AIVERSE_BAKED")) {   // testing override: off|low|high
+    if (const char* q = std::getenv("NEMI_BAKED")) {   // testing override: off|low|high
         const std::string v = q;
         return v == "off" ? BakedQuality::Off : v == "low" ? BakedQuality::Low : BakedQuality::High;
     }
@@ -20,7 +20,7 @@ void BakedLightingBinding::setQuality(Renderer3D& r, BakedQuality q) {
     if (q == bakedQuality_) return;
     bakedQuality_ = q;
     if (!r.dev_) return;
-    // AIVERSE_GIQ is baked into the shader variants
+    // NEMI_GIQ is baked into the shader variants
     r.pipelines_.destroyVariants(*r.dev_);
 }
 
@@ -96,4 +96,4 @@ void BakedLightingBinding::bindTerrain(Renderer3D& r, int uniformSlot, int light
     r.dev_->setUniforms(uniformSlot, b, sizeof b);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

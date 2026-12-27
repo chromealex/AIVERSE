@@ -92,7 +92,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "No recorded test report in the repository. The new test in aiverse_battle_tests fails before and passes after; see the handoff.",
+      "note": "No recorded test report in the repository. The new test in nemi_battle_tests fails before and passes after; see the handoff.",
       "evidence": []
     },
     "handoff": {

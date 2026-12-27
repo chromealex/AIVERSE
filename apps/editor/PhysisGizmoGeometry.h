@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor::physis_gizmo {
+namespace nemi::editor::physis_gizmo {
 
 struct ScreenMarker {
     std::string id;
@@ -81,4 +81,4 @@ inline double segmentDistanceSq(double mx,double my,double ax,double ay,
     return (mx-px)*(mx-px)+(my-py)*(my-py);
 }
 
-} // namespace aiverse::editor::physis_gizmo
+} // namespace nemi::editor::physis_gizmo

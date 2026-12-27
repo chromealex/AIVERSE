@@ -3,7 +3,7 @@
 #include "../data/Json.h"
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline MaterialTechniques parseMaterialTechniques(const Json& rules, const std::vector<Material>& materials) {
     MaterialTechniques result;
     if (!rules.isArray() || rules.size() > 256)
@@ -53,4 +53,4 @@ inline MaterialTechniques parseMaterialTechniques(const Json& rules, const std::
     }
     return result;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

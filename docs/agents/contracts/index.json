@@ -18,7 +18,7 @@
       "## SIMD path for every computational CPU loop (owner rule, 2026-12-16)",
       "## ECS only — no object model, ever (owner rule, 2026-12-14)",
       "## Все объекты сцены — Entity (обязательное правило, 2026-11-20)",
-      "## AIVERSE View — canonical scene for EVERY genre (2026-11-18)",
+      "## Nemi View — canonical scene for EVERY genre (2026-11-18)",
       "## Mandatory universal ECS mechanic contract (2026-11-18)",
       "## 1. What this is",
       "## Engine naming (all agents)",

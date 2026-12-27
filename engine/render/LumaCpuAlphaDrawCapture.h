@@ -4,7 +4,7 @@
 #pragma once
 #include "engine/render/LumaModelDrawCasterSource.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 class LumaCpuAlphaDrawCapture {
 public:
     explicit LumaCpuAlphaDrawCapture(const gfx::Device& dev,bool lodEnabled,uint32_t visibilityMask,
@@ -163,4 +163,4 @@ private:
     std::vector<GiGpuBvhTri> triangles_;
     std::vector<GiCpuAlphaTriangle> coverage_;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

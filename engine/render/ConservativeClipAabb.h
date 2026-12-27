@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-namespace aiverse::render {
+namespace nemi::render {
 inline bool conservativeClipAabbVisible(const double (&xs)[2],
         const double (&ys)[2],const double (&zs)[2],const float* vp,
         bool zeroToOne) {
@@ -26,4 +26,4 @@ inline bool conservativeClipAabbVisible(const double (&xs)[2],
     }
     return std::none_of(allOutside.begin(),allOutside.end(),[](bool v){return v;});
 }
-} // namespace aiverse::render
+} // namespace nemi::render

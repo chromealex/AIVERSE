@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 // Explicit host-authored partition of possible Horizon caster geometry.
 // IDs identify disjoint owner groups, NOT camera-selected bake cells.
 // Bounds include every possible caster of each group (including padding).
@@ -151,4 +151,4 @@ struct HorizonVsmCoverage {
         omitted.swap(next);return true;
     }
 };
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

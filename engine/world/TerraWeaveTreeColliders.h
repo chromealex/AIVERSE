@@ -36,7 +36,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // Unscaled trunk of one species prototype (centimetres).
 struct TreeTrunkShape {
@@ -234,4 +234,4 @@ private:
     std::map<world::Cell,TreeTrunkTileRange> tiles_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridAtlas.h"
 #include <algorithm>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct CompactLevel { uint32_t x{},y{},width{},height{}; };
 struct CompactAtlas {
     std::array<CompactLevel,15> levels{};

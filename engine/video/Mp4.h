@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 enum class TrackKind : uint8_t { Video, Audio, Other };
 enum class Codec : uint8_t { Unknown, H264, Hevc, Vp9, Av1, Mjpeg, Aac, PcmS16LE, PcmS16BE, PcmF32LE, Opus };
@@ -206,4 +206,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::video
+} // namespace nemi::video

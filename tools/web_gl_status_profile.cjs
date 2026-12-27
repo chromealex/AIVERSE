@@ -5,7 +5,7 @@
 function installWebGLStatusProfile(scope=globalThis) {
     const proto=scope.WebGL2RenderingContext?.prototype;
     if (!proto) return;
-    if (scope.__aiverseGLStatusProfile) return;
+    if (scope.__nemiGLStatusProfile) return;
     const counters=Object.create(null), milestones=Object.create(null);
     const now=()=>scope.performance.now();
     const snapshot=()=>({elapsedMs:now(),queries:Object.fromEntries(Object.entries(counters).map(([k,v])=>[k,{...v}]))});
@@ -36,13 +36,13 @@ function installWebGLStatusProfile(scope=globalThis) {
             return Reflect.apply(original,this,args);
         };
     }
-    scope.__aiverseGLStatusProfile={milestones,snapshot};
+    scope.__nemiGLStatusProfile={milestones,snapshot};
 }
 
 const ENGINES=["chromium","firefox","webkit"];
 function launchOptions(engine) {
-    const options={headless:process.env.AIVERSE_PROFILE_HEADED!=="1"};
-    if(engine==="chromium"&&process.env.AIVERSE_PROFILE_SWIFTSHADER==="1")
+    const options={headless:process.env.NEMI_PROFILE_HEADED!=="1"};
+    if(engine==="chromium"&&process.env.NEMI_PROFILE_SWIFTSHADER==="1")
         options.args=["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader","--ignore-gpu-blocklist"];
     return options;
 }
@@ -88,12 +88,12 @@ async function profilePage(browser,url,timeout) {
         let failure=null;
         try {
             await page.goto(url,{waitUntil:"commit",timeout});
-            await page.waitForFunction(()=>!!globalThis.__aiverseGLStatusProfile?.milestones["first map frame"],null,{timeout});
+            await page.waitForFunction(()=>!!globalThis.__nemiGLStatusProfile?.milestones["first map frame"],null,{timeout});
         } catch(error) { failure=String(error); }
         let data=null;
         try {
             data=await page.evaluate(()=>{
-                const p=globalThis.__aiverseGLStatusProfile;
+                const p=globalThis.__nemiGLStatusProfile;
                 return p?{milestones:p.milestones,final:p.snapshot()}:null;
             });
         } catch(error) {failure=failure??String(error);}

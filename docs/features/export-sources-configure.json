@@ -4,7 +4,7 @@
   "owner": "build",
   "changed_paths": [
     "CMakeLists.txt",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tests/build/export_configure_test.py",
     "docs/features/export-sources-configure.json",
     "docs/agents/feature-policy.json",
@@ -23,7 +23,7 @@
       "note": "Targets whose files are outside a game's export (collab relay, voice relay app, WebGPU GLSL tool and smoke corpus, voxel-sandbox game) are guarded with if(EXISTS); exportSources also copies apps/actor (compiled into desktop actor clients).",
       "evidence": [
         "CMakeLists.txt",
-        "tools/aiversebuild/main.cpp"
+        "tools/nemibuild/main.cpp"
       ]
     },
     "architecture": {

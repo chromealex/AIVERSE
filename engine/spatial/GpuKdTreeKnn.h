@@ -2,7 +2,7 @@
 #include "GpuComputeKernel.h"
 #include "KdTree.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU k-nearest neighbours over a KdTree<3> (SPATIUM stage 45): one thread per
 // query walks the uploaded tree with the same branch-and-bound order as
@@ -144,4 +144,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

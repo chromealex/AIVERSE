@@ -11,12 +11,12 @@ joint constraints, and exactly one host-evaluated parent pose.
 
 ## Public native C++ API
 
-Use the normal `AIVERSE::MotionWeave` target and include
+Use the normal `NEMI::MotionWeave` target and include
 `"engine/animation/FacialControlRig.h"`:
 
 ```cpp
-using namespace aiverse;
-using namespace aiverse::lib::animation;
+using namespace nemi;
+using namespace nemi::lib::animation;
 
 // Source import/model lifetime belongs to the host. After an actual
 // Graph/Animator evaluates one parent pose, apply the cosmetic controls.
@@ -187,7 +187,7 @@ budget. These are distinct future stages.
 Run on macOS only in the requested final acceptance pass:
 
 ```sh
-cmake --build build/ecs-test --target aiverse_animation_facial_control_rig_tests
+cmake --build build/ecs-test --target nemi_animation_facial_control_rig_tests
 ctest --test-dir build/ecs-test --output-on-failure \
     -R '^animation_facial_control_rig$'
 ```

@@ -10,8 +10,8 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::terraweave::caverns;
+using namespace nemi;
+using namespace nemi::terraweave::caverns;
 
 static void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 static std::shared_ptr<const game::Surface> makeSurface(){

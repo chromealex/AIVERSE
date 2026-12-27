@@ -7,8 +7,8 @@
 #include <fstream>
 #include <filesystem>
 #include <iterator>
-using namespace aiverse;
-int aiverseMain(int argc, char** argv) {
+using namespace nemi;
+int nemiMain(int argc, char** argv) {
     if (argc != 3) { std::fprintf(stderr, "usage: shadow_batches MODEL OUTPUT_PREFIX\n"); return 2; }
     auto read = [](const std::string& path, std::string& bytes) {
         std::ifstream f(path, std::ios::binary); if (!f) return false;
@@ -36,7 +36,7 @@ int aiverseMain(int argc, char** argv) {
     }
     auto model=render::loadModel(argv[1],read);
     const std::string prefix = argv[2];
-    const bool reflection=std::getenv("AIVERSE_SHADOW_TEST_REFLECTION")!=nullptr;
+    const bool reflection=std::getenv("NEMI_SHADOW_TEST_REFLECTION")!=nullptr;
     render::Renderer3D renderer; render::Mesh floor; gfx::Device* device = nullptr;
     std::vector<render::Material> materials;
     std::vector<uint32_t> batchCounts;
@@ -57,7 +57,7 @@ int aiverseMain(int argc, char** argv) {
         if(failed||finished||frame>40){platform::requestQuit();return;}
         const bool batch=frame>=15;
         for(size_t i=0;i<model->meshes.size();++i) model->meshes[i].shadowBatch.indexCount=batch?batchCounts[i]:0;
-        render::Camera cam; cam.target={0,2,0};cam.distance=std::getenv("AIVERSE_SHADOW_TEST_DISTANCE")?float(std::atof(std::getenv("AIVERSE_SHADOW_TEST_DISTANCE"))):14;cam.pitch=.85f;cam.yaw=.45f;
+        render::Camera cam; cam.target={0,2,0};cam.distance=std::getenv("NEMI_SHADOW_TEST_DISTANCE")?float(std::atof(std::getenv("NEMI_SHADOW_TEST_DISTANCE"))):14;cam.pitch=.85f;cam.yaw=.45f;
         renderer.beginScene(cam,960,640);
         renderer.drawMesh(floor,{}, {.6f,.6f,.6f,1});
         if(reflection) renderer.drawMesh(floor,render::mat4::translate({0,.2f,0}),{.1f,.2f,.3f,.6f},render::kDrawNoCastShadow,.9f);

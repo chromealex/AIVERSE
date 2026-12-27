@@ -8,7 +8,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 struct AppearanceSpec {
     const render::Model* model=nullptr;
@@ -61,4 +61,4 @@ inline void submitPrecomputedAppearance(render::Renderer3D& renderer,
         View::submitModel(renderer,packet.draw);
 }
 
-} // namespace aiverse::view
+} // namespace nemi::view

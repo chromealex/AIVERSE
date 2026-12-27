@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 struct DiskPageStats {
     uint64_t completedReads=0, failedReads=0, bytesRead=0;
@@ -44,7 +44,7 @@ bool buildMeshPage(std::span<const uint32_t> indices,
 // build carries the zstd encoder (DiskIndexPages::compactCompression()),
 // compressed per page. Checksums cover the decoded records.
 enum class MeshPageCodec : uint8_t { Raw, Compact };
-#define AIVERSE_STRATA_COMPACT_PAGES 1
+#define NEMI_STRATA_COMPACT_PAGES 1
 
 // One archive contains exactly one immutable ModelAsset source. Metadata and
 // source signature are validated at open; pages use FNV-1a (not CRC/security
@@ -66,7 +66,7 @@ public:
                              std::span<const ModelVertex> vertices={},
                              MeshPageCodec codec=MeshPageCodec::Raw);
     // True when Compact pages are also zstd compressed by this build's
-    // writer (host tool/test builds, or AIVERSE_ZSTD_ENCODER=ON). Every
+    // writer (host tool/test builds, or NEMI_ZSTD_ENCODER=ON). Every
     // build reads both forms.
     static bool compactCompression();
     // Runtime. Fails on missing/stale/corrupt manifest or unsupported target.
@@ -116,4 +116,4 @@ private:
     static void serviceOne(const std::shared_ptr<State>& state);
     std::shared_ptr<State> state_;
 };
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

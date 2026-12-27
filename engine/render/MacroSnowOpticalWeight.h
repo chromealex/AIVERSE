@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr float snowOpticalTintR=.86f,snowOpticalTintG=.90f,snowOpticalTintB=.94f;
 inline float snowCoatingOpticalWeight(float coverage,float thicknessMetres)noexcept{
     if(!std::isfinite(coverage)||!std::isfinite(thicknessMetres)||coverage<=0.f||thicknessMetres<=0.f)return 0.f;
@@ -23,4 +23,4 @@ inline float snowTriangleOpticalWeight(uint8_t a,uint8_t b,uint8_t c)noexcept{
 inline float snowOpticalBlend(float base,float tint,float weight)noexcept{
     return base+(tint-base)*weight;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

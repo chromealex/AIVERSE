@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetCharacterDrive {
     physics::CharacterParams params;
     physics::CharacterInput input;
@@ -368,4 +368,4 @@ inline CavePlanetCrossingResult stepAdmittedCavePlanetCrossing(
             swept,side,margin,tick,goal,false,commit);
     }catch(...){return R::Refused;}
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -8,7 +8,7 @@
 #include <cmath>
 #include <memory>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 // Whole sound of the clip as 16-bit PCM (nullptr without a decodable audio track). Long clips are streamed in a
 // later stage; V2 decodes the full track once at open.
@@ -37,4 +37,4 @@ inline int64_t heardMicroseconds(float voiceSeconds, uint32_t completedLoops, in
     return int64_t(completedLoops) * durationUs + int64_t(double(voiceSeconds) * 1e6);
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

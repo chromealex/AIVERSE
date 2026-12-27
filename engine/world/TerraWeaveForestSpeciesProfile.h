@@ -2,7 +2,7 @@
 #pragma once
 #include "engine/data/Json.h"
 #include "engine/world/TerraWeaveTreePresets.h"
-namespace aiverse::world {
+namespace nemi::world {
 struct ForestSpeciesProfile {
     terraweave::TreeProfile profile;
     uint64_t seed=0;
@@ -58,4 +58,4 @@ inline ForestSpeciesProfile parseForestSpeciesProfile(const Json& def){
     const auto seed=static_cast<uint64_t>(forestProfileInteger(def,"prototypeSeed",profile.speciesId,0,INT32_MAX));
     return {profile,seed,preset};
 }
-} // namespace aiverse::world
+} // namespace nemi::world

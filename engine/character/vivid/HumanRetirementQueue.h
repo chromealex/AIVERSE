@@ -14,7 +14,7 @@
 #include <memory>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class HumanRetirementQueue final {
 public:
     struct Resident {
@@ -165,4 +165,4 @@ private:
     Admission limits_{};
     std::uint64_t blocked_=0;
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

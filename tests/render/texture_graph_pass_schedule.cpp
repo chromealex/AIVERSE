@@ -1,7 +1,7 @@
 #include "engine/render/graph/TextureGraphPassSchedule.h"
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::render::texture_graph::gpu;
+using namespace nemi::render::texture_graph::gpu;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     PassSchedule s{{64,64,64},{},{{0,0,{}},{1,1,{0}},{2,2,{0,1}},{3,0,{2}}},0};

@@ -4,7 +4,7 @@
 #include <cstring>
 #include <type_traits>
 #include <utility>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Owner-thread view of the existing storage, pinned through submissionFence.
 struct SdfBvhSubmissionView {
  gfx::BufferHandle nodes{},triangles{};

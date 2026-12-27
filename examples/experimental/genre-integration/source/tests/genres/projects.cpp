@@ -4,7 +4,7 @@
 #include "modules/genres/MotionModule.h"
 #include <filesystem>
 #include <iostream>
-using namespace aiverse;
+using namespace nemi;
 int main(int argc,char** argv) {
     if(argc!=3)return 2;
     namespace fs=std::filesystem;fs::path scratch=argv[2];bool created=false;

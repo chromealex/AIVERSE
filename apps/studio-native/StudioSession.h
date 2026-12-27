@@ -25,7 +25,7 @@
 #include "apps/studio-native/StudioSpectraErrorReport.h"
 #include "apps/studio-native/StudioPluginOpCalls.h"
 #include "apps/studio-native/StudioProjectMigration.h"
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioHumanCreatorState;   // StudioHumanCreator.h
 struct StudioHumanCreatorStateDeleter { void operator()(StudioHumanCreatorState*) const noexcept; };
 bool sameDocumentScope(const Json& supplied, const Json& current);
@@ -76,11 +76,11 @@ public:
         facialPreview_.setGpuStatus(rendered,reason);
     }
     Json openProject(const std::string& path); // only call with path returned by a trusted native picker
-    // aiversebuild used by the Build panel (resolved by the native host next to Studio).
+    // nemibuild used by the Build panel (resolved by the native host next to Studio).
     void setBuildTool(const std::string& path) { ws_.buildTool = path; }
-    // Agent panel: aiversemcp built next to Studio (the in-editor agent reaches this session through it).
+    // Agent panel: nemimcp built next to Studio (the in-editor agent reaches this session through it).
     void setMcpTool(const std::string& path) { mcpTool_ = path; }
-    // Agent link (docs/mcp-agent-link.md): serves MCP tool calls from aiversemcp; call every frame.
+    // Agent link (docs/mcp-agent-link.md): serves MCP tool calls from nemimcp; call every frame.
     // True when an agent edit changed the document (the host then refreshes the Scene and panels).
     bool pollAgentLink();
     // Collaborative session (docs/collab.md): pumps the network and reconciles the map; call every frame.

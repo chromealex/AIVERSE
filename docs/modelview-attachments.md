@@ -8,7 +8,7 @@ This is an **opt-in native model asset preview and authoring workflow** that exe
 
 ```sh
 # The parent file must contain the chosen named socket/node.
-aiverse_modelview models/actor.glb@Walk \
+nemi_modelview models/actor.glb@Walk \
   --attach models/lantern.glb@Hand.R \
   --attachments-file assets/actor.attachments.json
 ```
@@ -16,7 +16,7 @@ aiverse_modelview models/actor.glb@Walk \
 Or start with an existing JSON file:
 
 ```sh
-aiverse_modelview models/actor.glb --attachments-file assets/actor.attachments.json
+nemi_modelview models/actor.glb --attachments-file assets/actor.attachments.json
 ```
 
 The JSON is intentionally lightweight, authored by ModelView and independent of any gameplay config:
@@ -90,7 +90,7 @@ ModelView now provides TWO distinct operations:
 To request reload automatically when an existing file is edited on disk:
 
 ```sh
-aiverse_modelview models/hero.glb@Walk \
+nemi_modelview models/hero.glb@Walk \
   --attachments-file assets/hero.attachments.json \
   --watch-model-files
 ```
@@ -129,17 +129,17 @@ file watching or safe graphics retirement on every backend. See
 [Stage 157 handoff](agent-handoffs/animation-stage157-modelview-atomic-model-file-reimport-2026-11-20.md).
 
 
-A standalone `aiverse_modelview models/hero.glb --watch-model-files` invocation is also supported without any child attachments. It uses the same native provider-backed source reload, with an empty child socket layout.
+A standalone `nemi_modelview models/hero.glb --watch-model-files` invocation is also supported without any child attachments. It uses the same native provider-backed source reload, with an empty child socket layout.
 
 
 
 ## Stage 158: shared layout, full affine transforms, parent inferred from JSON
 
-`aiverse_modelview --attachments-file assets/hero.attachments.json` now
+`nemi_modelview --attachments-file assets/hero.attachments.json` now
 opens the saved document's `parent` Model without a separate parent command-line
 argument. Source files are still loaded by the normal native provider. The
 layout file is parsed by the same genre-neutral `AttachmentLayoutCodec` as
-AIVERSE Studio; each child can store optional complete 16-value column-major
+Nemi Studio; each child can store optional complete 16-value column-major
 `local` and `childWorld` affine matrices. If absent, they are identity.
 **Socket offset** X/Y/Z is editable directly in the ModelView Attachments UI
 and survives a JSON Save/Load. Rotations, scales and shears may be authored

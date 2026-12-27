@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::atlas {
+namespace nemi::atlas {
 
 struct PackRect { int x = 0, y = 0, w = 0, h = 0; };
 
@@ -105,4 +105,4 @@ struct PackedPages {
 int footprint(int size, const PackSettings& s);
 PackedPages packRects(const std::vector<PackItem>& items, const PackSettings& s);
 
-} // namespace aiverse::atlas
+} // namespace nemi::atlas

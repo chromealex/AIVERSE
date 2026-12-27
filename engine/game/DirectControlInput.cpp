@@ -2,7 +2,7 @@
 #include "DirectControl.h"
 #include "../core/FixedMath.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 direct_control::Input directControlRequantize(const DirectControlRules& r, direct_control::Input in) {
     in.moveMag = direct_control::quantizeMag(in.moveMag, r.magnitudeSteps, r.deadzone);
     in.moveAngle = in.moveMag > 0 ? direct_control::quantizeAngle(in.moveAngle, r.sectors) : 0;
@@ -20,4 +20,4 @@ int32_t directControlAngleOf(Vec3 d) {
     return int32_t((q16(fxAtan2Turns(d.x, d.z)) + direct_control::kAngleSteps) & 0xFFFF);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

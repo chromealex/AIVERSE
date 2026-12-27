@@ -8,7 +8,7 @@
 
 #include <stdexcept>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 namespace {
 
 using Bytes = std::span<const uint8_t>;
@@ -441,4 +441,4 @@ SplatImportResult decodeSplatGltf(std::span<const uint8_t> bytes, const SplatImp
     return result;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

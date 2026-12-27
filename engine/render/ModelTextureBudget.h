@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct ModelTextureBudgetReport {
     uint64_t budgetBytes = 0;
@@ -159,4 +159,4 @@ inline uint64_t autoTextureBudgetMiB(double deviceMemoryGiB, bool touchDevice) {
     if(deviceMemoryGiB > 0) return deviceMemoryGiB <= 2 ? 128 : deviceMemoryGiB <= 4 ? 256 : 0;
     return touchDevice ? 256 : 0;
 }
-}  // namespace aiverse::render
+}  // namespace nemi::render

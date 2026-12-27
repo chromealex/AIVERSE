@@ -1,6 +1,6 @@
 #pragma once
 #include "SpectraFunctionalVolume.h"
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 struct SceneFunctionalAsset {
     Definition definition;
     float priority=1,level=3;

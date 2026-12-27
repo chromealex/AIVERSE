@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "aiverse_tests pack_rejects_sizes_its_data_cannot_hold: forged TOC and entry raw sizes fail open with the size error; 16 MiB of zeros (near zstd's best ratio) still opens and reads. Fails without the fix. Evidence is in the handoff; no test report file is recorded.",
+      "note": "nemi_tests pack_rejects_sizes_its_data_cannot_hold: forged TOC and entry raw sizes fail open with the size error; 16 MiB of zeros (near zstd's best ratio) still opens and reads. Fails without the fix. Evidence is in the handoff; no test report file is recorded.",
       "evidence": []
     },
     "handoff": {

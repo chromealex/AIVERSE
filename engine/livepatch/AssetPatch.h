@@ -18,9 +18,9 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::audio { struct Clip; }
+namespace nemi::audio { struct Clip; }
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 inline constexpr std::string_view ModelPacketMagic = "LPMDL1\n";
 inline constexpr std::string_view SoundPacketMagic = "LPSND1\n";
@@ -271,4 +271,4 @@ private:
     SoundPatchHost host_;
 };
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

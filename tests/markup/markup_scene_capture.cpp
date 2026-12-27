@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-using namespace aiverse::studio;
+using namespace nemi::studio;
 static unsigned count=0;
 static void check(bool result) {
     if(!result){std::cerr<<"Scene MARKUP check "<<count+1<<" failed\n";std::abort();}
@@ -27,7 +27,7 @@ int main() {
     r.finish(8,4,rgba);
     check(r.ready());
     auto f=r.take(doc);
-    check(f&&f->document==doc&&f->image.key==aiverse::markup::FrameKey{5,12,8,4});
+    check(f&&f->document==doc&&f->image.key==nemi::markup::FrameKey{5,12,8,4});
     check(f&&f->camera.eye==cam.eye&&f->image.rgba==rgba);
     check(!r.take(doc));
     SceneMarkupReadback stale(doc,8,4);
@@ -69,7 +69,7 @@ int main() {
     for(std::size_t i=0;i<SceneMarkupOwnerRoster::MaxIds;++i)
         if(!cappedRoster.token("entity:@id-"+std::to_string(i),exists))std::abort();
     check(!cappedRoster.token("entity:@overflow",exists)&&cappedRoster.resolve(SceneMarkupOwnerRoster::MaxIds));
-    using namespace aiverse::markup;
+    using namespace nemi::markup;
     PixelOwnership pixels;
     pixels.frame={doc.epoch,21,8,4};
     pixels.coverage=PixelCoverage::OpaqueOnly;

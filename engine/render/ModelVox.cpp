@@ -47,7 +47,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 
@@ -871,4 +871,4 @@ std::unique_ptr<Model> loadVxl(const std::string& path, const std::string& b, co
     return model;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -11,14 +11,14 @@ or its checksums.
 | Importer (Python 3, stdlib) | `tools/importers/unity_anim/` (`importer.py` CLI, `anim.py`, `controller.py`, `glb.py`) |
 | Clip sidecar `<model>.clips.json` | `engine/render/ModelClips.{h,cpp}`, applied by `loadModel` for every format |
 | Controller runtime (graph node `kind: "controller"`) | `engine/render/AnimationController.{h,cpp}` |
-| Model / graph dry run tool | `aiverse_clipinfo` (`tools/unity_anim/clipinfo.cpp`) |
-| Tests | `aiverse_unity_anim_tests` (`tests/unity_anim/controller.cpp`), `tools/importers/unity_anim/test_unity_anim.py` |
+| Model / graph dry run tool | `nemi_clipinfo` (`tools/unity_anim/clipinfo.cpp`) |
+| Tests | `nemi_unity_anim_tests` (`tests/unity_anim/controller.cpp`), `tools/importers/unity_anim/test_unity_anim.py` |
 
 ## Running the importer
 
 ```sh
 python3 tools/importers/unity_anim/importer.py /path/UnityProject/Assets/Characters \
-    --out /tmp/imported --clipinfo build/<cfg>/aiverse_clipinfo --scripts /path/UnityProject/Assets/Scripts
+    --out /tmp/imported --clipinfo build/<cfg>/nemi_clipinfo --scripts /path/UnityProject/Assets/Scripts
 ```
 
 `SOURCE` is any folder inside a Unity `Assets` folder (Force Text serialization); GUIDs resolve
@@ -67,7 +67,7 @@ controller motions.
 position `(-x, y, z)`, rotation `(x, -y, -z, w)`. Checked on the Drone Fall Hero rig: converted Idle frame-0 translations of the neck and hip
 joints equal the engine bind translations to 1e-4, and joint rotations keep the bind signs.
 Models whose FBX is Z-up are not verified (Unity bakes a root rotation, the engine converts every node);
-the report's sidecar warnings and `aiverse_clipinfo --sample` show mismatches.
+the report's sidecar warnings and `nemi_clipinfo --sample` show mismatches.
 
 **Root motion.** Generic rigs name a root node (`motionNodeName`). The sidecar's
 `rootMotion: {node, bakeXZ, bakeY, bakeRotation}` (Unity's *Bake Into Pose* flags) removes the
@@ -119,7 +119,7 @@ animation events (fire sounds / VFX from game events or view scripts), mirror, L
   to or from such a state the layer fades.
 
 `AnimationControllerPlayer::state(layer)`, `normalizedTime`, `transition` and
-`AnimationGraphInstance::controller(id)` are the diagnostics; `aiverse_clipinfo MODEL --graph FILE
+`AnimationGraphInstance::controller(id)` are the diagnostics; `nemi_clipinfo MODEL --graph FILE
 --set Speed=1 --run 1` prints them per layer.
 
 Not supported (reported by the importer): state machine behaviours (scripts), IK pass / foot IK,

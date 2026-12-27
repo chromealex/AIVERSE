@@ -1,7 +1,7 @@
 // Optional local optical contrast and internal billow erosion. CPU reference.
 #pragma once
 #include "SpectraFunctionalSheet.h"
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 // Contrast zero preserves the legacy height-only thermal profile.
 inline float reactionHeat(float axialHeat,float support,float contrast){
     return axialHeat*(1-contrast*(1-sheetSmooth(support)));
@@ -107,4 +107,4 @@ inline float isoFrontSupport(float x,float y,float z,float time,float seed,
     }
     return band*sheetSmooth((1-rr)*5)*sheetSmooth(h*12)*sheetSmooth((1-h)*5)*coverage;
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

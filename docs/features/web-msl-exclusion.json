@@ -170,7 +170,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "engine/gfx/MetalShaderSource.h adds AIVERSE_MSL_SOURCE(...): an empty literal under __EMSCRIPTEN__, the text unchanged elsewhere. Every MSL raw string in web-compiled code and every AIVERSE_MSL_* text macro is wrapped.",
+      "note": "engine/gfx/MetalShaderSource.h adds NEMI_MSL_SOURCE(...): an empty literal under __EMSCRIPTEN__, the text unchanged elsewhere. Every MSL raw string in web-compiled code and every NEMI_MSL_* text macro is wrapped.",
       "evidence": [
         "docs/agent-handoffs/web-msl-exclusion-initial.md"
       ]

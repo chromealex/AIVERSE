@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::animation::director {
+namespace nemi::animation::director {
 
 struct ProviderCapabilities {
     bool prompts = false;            // uses prompt text
@@ -133,4 +133,4 @@ inline MotionResult generateMotion(const MotionRequest& request, MotionProgress*
     return provider(request, progress);
 }
 
-} // namespace aiverse::animation::director
+} // namespace nemi::animation::director

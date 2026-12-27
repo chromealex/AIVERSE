@@ -1,13 +1,13 @@
-// c++ -std=c++20 -O2 -pthread -I. tests/ecs_guarded_parallel_test.cpp -o /tmp/aiverse-ecs-guarded-parallel
-// /tmp/aiverse-ecs-guarded-parallel
+// c++ -std=c++20 -O2 -pthread -I. tests/ecs_guarded_parallel_test.cpp -o /tmp/nemi-ecs-guarded-parallel
+// /tmp/nemi-ecs-guarded-parallel
 #include "tests/ecs/experiments/EcsGuardedWorld.h"
 #include "tests/TestCheck.h"
 #include <atomic>
 #include <cstdint>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::ecs_experiment;
+using namespace nemi;
+using namespace nemi::ecs_experiment;
 struct Position {int64_t x=0;};
 struct Velocity {int64_t x=0;};
 struct Audit {int64_t x=0;};
@@ -59,14 +59,14 @@ static void testForeignWriteRejection() {
                 (void)view.write<Position>(other);
             });
     }catch(const AccessViolation&) {caught=true;}
-    AIVERSE_TEST_CHECK(caught);
+    NEMI_TEST_CHECK(caught);
     // No writer failure should leave PersistentWorkers unusable.
     {
         AccessScope scope(access);
         view.eachAdaptiveWrite<Position>(workers,ExecutionMode::Parallel,{},
             [](Entity,Position& position){position.x+=1;});
     }
-    AIVERSE_TEST_CHECK(world.get<Position>(a).x==1 && world.get<Position>(b).x==1);
+    NEMI_TEST_CHECK(world.get<Position>(a).x==1 && world.get<Position>(b).x==1);
 }
 static void testNoSharedMutationWithinJobs() {
     World world;
@@ -93,16 +93,16 @@ static void testNoSharedMutationWithinJobs() {
                 } catch(const AccessViolation&){++rejected;}
             });
     }
-    AIVERSE_TEST_CHECK(rejected==64*4);
-    AIVERSE_TEST_CHECK(world.countExisting<Position>()==64);
+    NEMI_TEST_CHECK(rejected==64*4);
+    NEMI_TEST_CHECK(world.countExisting<Position>()==64);
 }
 
 int main() {
     for(unsigned density:{1u,25u,100u}) {
         const auto expected=run(0,density);
-        AIVERSE_TEST_CHECK(run(1,density)==expected);
-        AIVERSE_TEST_CHECK(run(3,density)==expected);
-        AIVERSE_TEST_CHECK(run(7,density)==expected);
+        NEMI_TEST_CHECK(run(1,density)==expected);
+        NEMI_TEST_CHECK(run(3,density)==expected);
+        NEMI_TEST_CHECK(run(7,density)==expected);
     }
     testForeignWriteRejection();
     testNoSharedMutationWithinJobs();

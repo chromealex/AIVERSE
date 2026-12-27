@@ -1,4 +1,4 @@
-// AIVERSE XR stage X9b: runs the Emscripten WebXR host test (tests/xr/web/build.sh output) in headless Chromium with
+// Nemi XR stage X9b: runs the Emscripten WebXR host test (tests/xr/web/build.sh output) in headless Chromium with
 // a mocked navigator.xr: VR session with a right controller, then an AR session with a screen tap and a plane.
 // Usage: node tests/xr/web/run.mjs <build-dir>
 import http from 'node:http';

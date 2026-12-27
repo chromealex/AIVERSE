@@ -16,7 +16,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 class OrcaGpuBatch {
 public:
@@ -157,4 +157,4 @@ private:
     std::vector<std::array<uint32_t, 4>> raw_;
 };
 
-}  // namespace aiverse::nav
+}  // namespace nemi::nav

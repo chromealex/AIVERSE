@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 constexpr float microfacetMinRoughness=.045f;
 constexpr float microfacetPi=3.14159265f;
 struct MicrofacetField {float roughnessDelta=0.f,anisotropy=0.f;};
@@ -81,4 +81,4 @@ inline float microfacetDirectLobe(float legacyD,float legacyVis,float rough,floa
     const float lobe=D*std::lerp(legacyVis,vis,strength);
     return std::isfinite(lobe)&&lobe>=0.f?lobe:legacy;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

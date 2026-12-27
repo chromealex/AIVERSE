@@ -32,7 +32,7 @@ jobs:
             exit 0
           fi
           git show e50d2e2c36e39472287b670ab31cdcab7635f62b:engine/render/Shaders.h > "$RUNNER_TEMP/Shaders-baseline.h"
-          c++ -std=c++20 -I. -Iengine/render -I"$RUNNER_TEMP" '-DAIVERSE_SHADER_SOURCE_HEADER="Shaders-baseline.h"' tests/render/shader_source_storage.cpp -o "$RUNNER_TEMP/baseline"
+          c++ -std=c++20 -I. -Iengine/render -I"$RUNNER_TEMP" '-DNEMI_SHADER_SOURCE_HEADER="Shaders-baseline.h"' tests/render/shader_source_storage.cpp -o "$RUNNER_TEMP/baseline"
           "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/baseline.glsl" "$RUNNER_TEMP/baseline.msl"
           cmp "$RUNNER_TEMP/baseline.glsl" "$RUNNER_TEMP/candidate.glsl"
           cmp "$RUNNER_TEMP/baseline.msl" "$RUNNER_TEMP/candidate.msl"

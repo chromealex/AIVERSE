@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr size_t kStaticSurfaceHistoryMaxSources=4;
 inline constexpr size_t kStaticSurfaceHistoryMaxWords=262144;
 
@@ -92,4 +92,4 @@ private:
     std::vector<StaticSurfaceHistoryKey> previous_;
     bool poisoned_=false;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -1,5 +1,5 @@
 // PHYSIS weather (2026-12-23): what falls out of the air, how fast, how far one
-// sees through it, for air of any body. Carried over from the AIVERSE GENESIS
+// sees through it, for air of any body. Carried over from the Nemi GENESIS
 // planet scene; the rules are game- and renderer-independent.
 //
 //   WeatherAir   (resource)  what the air is and what can fall in it: water,
@@ -24,7 +24,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 enum class WeatherAirKind : std::uint8_t { None = 0, Water = 1, Methane = 2, Acid = 3, Dust = 4 };
 
@@ -427,4 +427,4 @@ inline WeatherSample weatherAt(const World& world, Vec3 position) {
     return out;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

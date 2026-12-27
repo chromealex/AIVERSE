@@ -11,10 +11,10 @@
 #include <iostream>
 #include <thread>
 #include <unistd.h>
-using namespace aiverse;
+using namespace nemi;
 namespace fs=std::filesystem;
 
-int aiverseMain(int,char**) {
+int nemiMain(int,char**) {
     @autoreleasepool {
         {
             render::Model model;
@@ -23,26 +23,26 @@ int aiverseMain(int,char**) {
             render::Camera camera;
             camera.distance=3.f;camera.target={1,2,3};
             auto frame=[&]{return studio::StudioFacialGpuPreview::frameEyes(model,camera);};
-            AIVERSE_TEST_CHECK(!frame());
+            NEMI_TEST_CHECK(!frame());
             model.nodes[0].name="FACIAL_L_Eye";model.nodes[1].name="FACIAL_R_Eye";
-            AIVERSE_TEST_CHECK(!frame());
+            NEMI_TEST_CHECK(!frame());
             model.bindWorld={render::mat4::translate({.08f,5.7f,.2f}),render::mat4::translate({.08f,5.7f,.2f})};
-            AIVERSE_TEST_CHECK(!frame() && camera.distance==3.f && camera.target.x==1.f);
+            NEMI_TEST_CHECK(!frame() && camera.distance==3.f && camera.target.x==1.f);
             model.bindWorld[1]=render::mat4::translate({-.08f,5.7f,.2f});
-            AIVERSE_TEST_CHECK(frame() && std::abs(camera.distance-.64f)<1e-5f);
-            AIVERSE_TEST_CHECK(render::length(camera.target-render::float3{0,.834f,.1f})<1e-5f);
+            NEMI_TEST_CHECK(frame() && std::abs(camera.distance-.64f)<1e-5f);
+            NEMI_TEST_CHECK(render::length(camera.target-render::float3{0,.834f,.1f})<1e-5f);
             model.skins.resize(1);model.skins[0].joints={0,1};
             vivid::HumanAppearance look;
             look.values["body.height"]=1.05f;
-            AIVERSE_TEST_CHECK(studio::StudioFacialGpuPreview::frameEyes(model,camera,&look));
-            AIVERSE_TEST_CHECK(std::abs(camera.target.y-(.834f+1.85f*.05f))<1e-4f);
-            AIVERSE_TEST_CHECK(frame() && std::abs(camera.target.y-.834f)<1e-5f);
+            NEMI_TEST_CHECK(studio::StudioFacialGpuPreview::frameEyes(model,camera,&look));
+            NEMI_TEST_CHECK(std::abs(camera.target.y-(.834f+1.85f*.05f))<1e-4f);
+            NEMI_TEST_CHECK(frame() && std::abs(camera.target.y-.834f)<1e-5f);
             model.nodes[0].name="VividEye_l";
-            AIVERSE_TEST_CHECK(!frame());
+            NEMI_TEST_CHECK(!frame());
             model.nodes[1].name="VividEye_r";
-            AIVERSE_TEST_CHECK(frame() && camera.pitch==0.f);
+            NEMI_TEST_CHECK(frame() && camera.pitch==0.f);
             model.bindWorld[1]=render::mat4::translate({.08f,5.54f,.2f});
-            AIVERSE_TEST_CHECK(!frame());
+            NEMI_TEST_CHECK(!frame());
         }
         const auto root=fs::temp_directory_path()/
             ("studio-facial-gpu-"+std::to_string(getpid()));
@@ -65,7 +65,7 @@ int aiverseMain(int,char**) {
             studio::StudioAssetCatalog catalog(root);
             catalog.rebuild();
             const auto asset=catalog.byPath("face.gltf");
-            AIVERSE_TEST_CHECK(asset.has_value());
+            NEMI_TEST_CHECK(asset.has_value());
             studio::StudioFacialPreviewBinding binding;
             const auto rig=Json::parse(R"({"version":1,"morphs":[
                 {"parameter":"jawOpen","node":"Face","target":"jawOpen"}],"rig":[]})");
@@ -75,11 +75,11 @@ int aiverseMain(int,char**) {
             layer.pixelFormat=MTLPixelFormatBGRA8Unorm;
             layer.drawableSize=CGSizeMake(64,64);
             auto device=gfx::createMetalDevice((__bridge void*)layer);
-            AIVERSE_TEST_CHECK(bool(device));
+            NEMI_TEST_CHECK(bool(device));
             render::RenderDeviceLifetime epoch(*device);
             render::Renderer3D renderer;
             renderer.setGpuDeviceLease(epoch.lease());
-            AIVERSE_TEST_CHECK(renderer.init(*device));
+            NEMI_TEST_CHECK(renderer.init(*device));
             renderer.setShadowQuality(render::ShadowQuality::Off);
             studio::StudioFacialGpuPreview preview;
             preview.setDeviceLease(epoch.lease());
@@ -93,50 +93,50 @@ int aiverseMain(int,char**) {
                 }
                 return false;
             };
-            AIVERSE_TEST_CHECK(waitReady());
+            NEMI_TEST_CHECK(waitReady());
             const auto* first=preview.model();
             const auto firstRevision=preview.sourceRevision();
             {
                 auto read=preview.acquireRead();
-                AIVERSE_TEST_CHECK(bool(read));
+                NEMI_TEST_CHECK(bool(read));
                 device->beginFrame(64,64);
                 render::Camera camera;
                 camera.distance=4.f;
                 renderer.beginScene(camera,64,64);
-                AIVERSE_TEST_CHECK(preview.submit(renderer,binding,1.f/60.f,error));
+                NEMI_TEST_CHECK(preview.submit(renderer,binding,1.f/60.f,error));
                 renderer.render(gfx::PassDesc{});
                 device->endPass();device->endFrame();
             }
             // A bad reimport must neither publish nor destroy last-good.
             {std::ofstream file(root/"content/face.gltf");file<<"broken glTF";}
             binding.bind(catalog,asset->guid,rig);
-            AIVERSE_TEST_CHECK(!waitReady());
-            AIVERSE_TEST_CHECK(preview.model()==first && preview.sourceRevision()==firstRevision);
+            NEMI_TEST_CHECK(!waitReady());
+            NEMI_TEST_CHECK(preview.model()==first && preview.sourceRevision()==firstRevision);
             {std::ofstream file(root/"content/face.gltf");file<<gltf;}
             binding.bind(catalog,asset->guid,rig);
             // Supersede an in-flight request for the SAME source. A stale
             // completion must not occupy the bounded ready queue forever.
             (void)preview.sync(*device,renderer,root.string(),binding,error);
             binding.bind(catalog,asset->guid,rig);
-            AIVERSE_TEST_CHECK(waitReady());
-            AIVERSE_TEST_CHECK(preview.model()!=first && preview.sourceRevision()!=firstRevision);
+            NEMI_TEST_CHECK(waitReady());
+            NEMI_TEST_CHECK(preview.model()!=first && preview.sourceRevision()!=firstRevision);
             binding.reset();
             vivid::HumanAppearance look;
             const auto materialName=preview.model()->materials.front().name;
             look.materials[materialName]="cloth";
             binding.bindAppearance(catalog,asset->guid,binding.revision(),look.toJson());
-            AIVERSE_TEST_CHECK(waitReady());
-            AIVERSE_TEST_CHECK(preview.ready() && binding.appearanceOnly());
-            AIVERSE_TEST_CHECK(preview.model()->materials.front().roughness>.8f);
+            NEMI_TEST_CHECK(waitReady());
+            NEMI_TEST_CHECK(preview.ready() && binding.appearanceOnly());
+            NEMI_TEST_CHECK(preview.model()->materials.front().roughness>.8f);
             {
                 auto read=preview.acquireRead();
                 device->beginFrame(64,64);render::Camera camera;camera.distance=4.f;
                 renderer.beginScene(camera,64,64);
-                AIVERSE_TEST_CHECK(preview.submit(renderer,binding,1.f/60.f,error));
+                NEMI_TEST_CHECK(preview.submit(renderer,binding,1.f/60.f,error));
                 renderer.render(gfx::PassDesc{});device->endPass();device->endFrame();
             }
-            AIVERSE_TEST_CHECK(preview.clear(*device,renderer));
-            AIVERSE_TEST_CHECK(!preview.ready());
+            NEMI_TEST_CHECK(preview.clear(*device,renderer));
+            NEMI_TEST_CHECK(!preview.ready());
             renderer.shutdown();epoch.retire();
             fs::remove_all(root);
             std::cout<<"Studio facial async import / last-good / Metal frame lease PASS\n";

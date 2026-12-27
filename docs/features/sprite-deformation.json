@@ -57,9 +57,9 @@
     "engine/view/game/GameViewDraw.cpp",
     "engine/view/game/ModelPlacement.h",
     "engine/view/game/ObjectDeformationCache.h",
-    "skills/gameplay/aiverse-physics/SKILL.md",
-    "skills/world/aiverse-morph/SKILL.md",
-    "skills/world/aiverse-tiles-2d/SKILL.md",
+    "skills/gameplay/nemi-physics/SKILL.md",
+    "skills/world/nemi-morph/SKILL.md",
+    "skills/world/nemi-tiles-2d/SKILL.md",
     "studio_mac.command",
     "studio_windows.cmd",
     "tests/editor/ui_sprites_mcp.py",
@@ -77,7 +77,7 @@
     "third_party/box3d/src/shape.h",
     "third_party/box3d/src/solver.c",
     "third_party/box3d/src/solver.h",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tools/mcp/audit_registry.py",
     "tools/site/render.py",
     "site/manifest.json",
@@ -151,9 +151,9 @@
       "status": "pass",
       "note": "Runtime integration and model authoring guidance.",
       "evidence": [
-        "skills/world/aiverse-morph/SKILL.md",
-        "skills/world/aiverse-tiles-2d/SKILL.md",
-        "skills/gameplay/aiverse-physics/SKILL.md"
+        "skills/world/nemi-morph/SKILL.md",
+        "skills/world/nemi-tiles-2d/SKILL.md",
+        "skills/gameplay/nemi-physics/SKILL.md"
       ]
     },
     "mcp": {
@@ -287,9 +287,9 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-morph",
-      "aiverse-physics",
-      "aiverse-tiles-2d"
+      "nemi-morph",
+      "nemi-physics",
+      "nemi-tiles-2d"
     ],
     "mcp_tools": [
       "rules_set",

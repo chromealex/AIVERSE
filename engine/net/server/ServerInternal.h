@@ -15,7 +15,7 @@
 #include "../WebSocket.h"
 #endif
 
-namespace aiverse::net {
+namespace nemi::net {
 
 struct Client {
     uint32_t id = 0;
@@ -262,4 +262,4 @@ struct Server::Impl {
     void cancelReserved(const std::string& externalId, const std::string& reason);
 };
 
-} // namespace aiverse::net
+} // namespace nemi::net

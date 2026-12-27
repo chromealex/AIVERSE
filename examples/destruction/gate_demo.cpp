@@ -5,7 +5,7 @@
 // and the freed parts fall as debris bodies that spin and collide (deterministic integrator). Frames come from the
 // CPU capture backend: every piece is drawn with its exact shape and its debris pose.
 //
-// usage: aiverse_shatter_gate_demo OUT_DIR [frames=150] [width=960] [height=540]
+// usage: nemi_shatter_gate_demo OUT_DIR [frames=150] [width=960] [height=540]
 // The run doubles as a smoke test: it fails if nothing fell.
 //
 // GPU-TWIN: exempt — demo/tool glue; the SHATTER kernels it drives are twinned.
@@ -15,16 +15,16 @@
 #include "engine/render/HeadlessModelFrame.h"
 #include "engine/render/Model.h"
 #include "engine/sim/Simulation.h"
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
 
-using namespace aiverse;
-namespace ds = aiverse::destruction;
-namespace md = aiverse::modeling;
+using namespace nemi;
+namespace ds = nemi::destruction;
+namespace md = nemi::modeling;
 
 namespace {
 struct Host final {
@@ -250,7 +250,7 @@ std::unique_ptr<render::Model> frameModel(const World& w, ds::ShardShapes& shape
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: aiverse_shatter_gate_demo OUT_DIR [frames] [width] [height]\n");
+        std::fprintf(stderr, "usage: nemi_shatter_gate_demo OUT_DIR [frames] [width] [height]\n");
         return 2;
     }
     const std::filesystem::path out = argv[1];

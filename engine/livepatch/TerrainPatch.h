@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 inline constexpr std::size_t MaxTerrainPayload = 256u * 1024u;
 inline constexpr std::size_t MaxTerrainStrokes = 64;
@@ -190,4 +190,4 @@ private:
     std::string lastError_;
 };
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

@@ -9,7 +9,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 using SpectraPhysisRegion=SpectraFieldRegion;
 
@@ -95,4 +95,4 @@ inline bool publishSpectraPhysis(spectra::DataInterfaceRegistry& registry,
     });
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

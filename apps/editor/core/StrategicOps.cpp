@@ -11,7 +11,7 @@
 #include "ProjectDocumentJournal.h"
 #include "engine/game/Strategic.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace fs = std::filesystem;
 using strategic::StrategicGame;
@@ -242,4 +242,4 @@ void registerStrategicOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -5,13 +5,13 @@
     python3 tools/release/package_engine.py --platform macos   --bin build/mac
     python3 tools/release/package_engine.py --platform linux   --bin build/linux-release
 
-The zip holds AIVERSE/ = a snapshot of the sources at HEAD (git archive: engine assets, tools,
-everything aiversebuild needs to build games) + AIVERSE/bin/ with the executables. The editor and the
+The zip holds Nemi/ = a snapshot of the sources at HEAD (git archive: engine assets, tools,
+everything nemibuild needs to build games) + Nemi/bin/ with the executables. The editor and the
 tools find the engine next to themselves (engine/platform/EngineDir.h), so the folder works anywhere.
-Intermediates go to <out>/.temp; <out> gets only AIVERSE-<version>-<commit>-<platform>.zip.
+Intermediates go to <out>/.temp; <out> gets only Nemi-<version>-<commit>-<platform>.zip.
 Prints the zip path. Publishing: tools/release/publish_builds.py.
 
-The build must be configured with -DAIVERSE_PORTABLE_PATHS=ON: the packager refuses binaries that contain
+The build must be configured with -DNEMI_PORTABLE_PATHS=ON: the packager refuses binaries that contain
 this machine's source, build or home path (path privacy rule, AGENTS.md).
 
 macOS packages must run natively on Apple Silicon: every Mach-O executable in bin/ has to hold an arm64 slice.
@@ -24,9 +24,9 @@ import argparse, io, os, re, shutil, stat, struct, subprocess, sys, tarfile, zip
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 BINARIES = {
-    "windows": ["AiverseStudio.exe", "aiversemcp.exe", "aiversebuild.exe", "aiverse_headless.exe", "AiverseGame.exe", "assetpipe.exe", "aiverse_modeling.exe", "aiverse_lod_simplify.exe", "aiverse_actor_server.exe"],
-    "macos": ["AiverseStudioHTML5.app", "AiverseGame.app", "aiversemcp", "aiversebuild", "aiverse_headless", "assetpipe", "aiverse_modeling", "aiverse_lod_simplify", "aiverse_actor_server"],
-    "linux": ["aiversemcp", "aiversebuild", "aiverse_headless", "AiverseGame", "assetpipe", "aiverse_modeling", "aiverse_lod_simplify", "aiverse_actor_server"],
+    "windows": ["NemiStudio.exe", "nemimcp.exe", "nemibuild.exe", "nemi_headless.exe", "NemiGame.exe", "assetpipe.exe", "nemi_modeling.exe", "nemi_lod_simplify.exe", "nemi_actor_server.exe"],
+    "macos": ["NemiStudioHTML5.app", "NemiGame.app", "nemimcp", "nemibuild", "nemi_headless", "assetpipe", "nemi_modeling", "nemi_lod_simplify", "nemi_actor_server"],
+    "linux": ["nemimcp", "nemibuild", "nemi_headless", "NemiGame", "assetpipe", "nemi_modeling", "nemi_lod_simplify", "nemi_actor_server"],
 }
 # source paths left out of packages: benchmark screenshots are not needed to run the engine and
 # would push a zip past GitHub's 100 MB file limit on the builds branch
@@ -50,7 +50,7 @@ def git(*args):
 
 def version():
     text = open(os.path.join(ROOT, "CMakeLists.txt"), encoding="utf-8").read()
-    m = re.search(r"project\(AIVERSE VERSION ([0-9.]+)", text)
+    m = re.search(r"project\(NEMI VERSION ([0-9.]+)", text)
     return (m.group(1) if m else "0.0.0"), git("rev-parse", "--short=8", "HEAD"), git("log", "-1", "--format=%cs")
 
 
@@ -123,7 +123,7 @@ def check_no_local_paths(roots, needles):
                 leaks.append(f"{os.path.relpath(path, os.path.dirname(root)).replace(os.sep, '/')}: {', '.join(kinds)} path")
     if leaks:
         sys.exit("refusing to package: binaries contain local paths of this machine (configure with "
-                 "-DAIVERSE_PORTABLE_PATHS=ON and rebuild):\n  " + "\n  ".join(leaks))
+                 "-DNEMI_PORTABLE_PATHS=ON and rebuild):\n  " + "\n  ".join(leaks))
 
 
 MACHO_CPU = {0x01000007: "x86_64", 0x0100000C: "arm64", 7: "i386", 12: "arm"}
@@ -181,18 +181,18 @@ def main():
     ap.add_argument("--mac-arch", choices=("universal", "arm64"), default="universal",
                     help="macOS: CPU slices every binary must hold (default universal = arm64 + x86_64)")
     a = ap.parse_args()
-    if not a.allow_local_paths and cmake_cache(a.bin).get("AIVERSE_PORTABLE_PATHS", "").upper() not in ("ON", "1", "TRUE", "YES"):
-        sys.exit(f"{a.bin} was not configured with -DAIVERSE_PORTABLE_PATHS=ON (release packages carry no local paths)")
+    if not a.allow_local_paths and cmake_cache(a.bin).get("NEMI_PORTABLE_PATHS", "").upper() not in ("ON", "1", "TRUE", "YES"):
+        sys.exit(f"{a.bin} was not configured with -DNEMI_PORTABLE_PATHS=ON (release packages carry no local paths)")
     if git("status", "--porcelain", "--untracked-files=no"):
         print("warning: uncommitted changes are not in the source snapshot (git archive HEAD)", file=sys.stderr)
     binaries = list(BINARIES[a.platform])
-    studio_bundle = "AiverseStudioHTML5.app"
+    studio_bundle = "NemiStudioHTML5.app"
     studio_files = {}
     if a.platform == "macos":
         for directory in (a.bin, os.path.join(a.bin, "apps", "studio-native")):
             if os.path.isdir(os.path.join(directory, studio_bundle)):
                 contents = os.path.join(directory, studio_bundle, "Contents")
-                require_files(contents, ("Info.plist", "MacOS/AiverseStudioHTML5", "MacOS/aiversemcp"))
+                require_files(contents, ("Info.plist", "MacOS/NemiStudioHTML5", "MacOS/nemimcp"))
                 require_files(os.path.join(contents, "Resources"), STUDIO_ASSETS)
                 studio_files[studio_bundle] = directory
                 break
@@ -204,19 +204,19 @@ def main():
         if os.path.basename(a.bin).lower() in ("release", "debug", "relwithdebinfo", "minsizerel"):
             candidates.append(os.path.join(os.path.dirname(a.bin), "apps", "studio-native", os.path.basename(a.bin)))
         for directory in candidates:
-            if not os.path.isfile(os.path.join(directory, "AiverseStudio.exe")):
+            if not os.path.isfile(os.path.join(directory, "NemiStudio.exe")):
                 continue
-            require_files(directory, ("WebView2Loader.dll", "aiversemcp.exe") + STUDIO_ASSETS)
+            require_files(directory, ("WebView2Loader.dll", "nemimcp.exe") + STUDIO_ASSETS)
             resources = ["WebView2Loader.dll", "studio-web", "engine/fonts", "engine/fx/physis"]
             binaries.extend(resources)
-            studio_files.update(dict.fromkeys(resources + ["AiverseStudio.exe", "aiversemcp.exe"], directory))
-            if os.path.isfile(os.path.join(directory, "aiversebuild.exe")):
-                studio_files["aiversebuild.exe"] = directory
+            studio_files.update(dict.fromkeys(resources + ["NemiStudio.exe", "nemimcp.exe"], directory))
+            if os.path.isfile(os.path.join(directory, "nemibuild.exe")):
+                studio_files["nemibuild.exe"] = directory
             if directory == os.path.join(nested, "Release"):
                 for binary in binaries:
                     if binary not in studio_files and os.path.isfile(os.path.join(a.bin, "Release", binary)):
                         studio_files[binary] = os.path.join(a.bin, "Release")
-            player = "AiverseGame.exe"
+            player = "NemiGame.exe"
             player_dirs = (directory, studio_files.get(player, a.bin))
             for player_dir in player_dirs:
                 if os.path.isfile(os.path.join(player_dir, player)):
@@ -227,23 +227,23 @@ def main():
                     break
             break
         else:
-            sys.exit(f"missing AiverseStudio.exe in {a.bin}")
+            sys.exit(f"missing NemiStudio.exe in {a.bin}")
     if a.platform == "linux":
         for directory in (a.bin, os.path.join(a.bin, "apps", "studio-native")):
-            if not os.path.isfile(os.path.join(directory, "AiverseStudio")):
+            if not os.path.isfile(os.path.join(directory, "NemiStudio")):
                 continue
-            require_files(directory, ("aiversemcp",) + STUDIO_ASSETS)
-            resources = ["AiverseStudio", "studio-web", "engine/fonts", "engine/fx/physis"]
-            if os.path.isfile(os.path.join(directory, "aiverse_client")):
+            require_files(directory, ("nemimcp",) + STUDIO_ASSETS)
+            resources = ["NemiStudio", "studio-web", "engine/fonts", "engine/fx/physis"]
+            if os.path.isfile(os.path.join(directory, "nemi_client")):
                 require_files(directory, ("content/engine/ui/theme.rcss",))
-                resources.extend(["aiverse_client", "content/engine"])
+                resources.extend(["nemi_client", "content/engine"])
             binaries.extend(resources)
-            studio_files.update(dict.fromkeys(resources + ["aiversemcp"], directory))
-            if os.path.isfile(os.path.join(directory, "aiversebuild")):
-                studio_files["aiversebuild"] = directory
+            studio_files.update(dict.fromkeys(resources + ["nemimcp"], directory))
+            if os.path.isfile(os.path.join(directory, "nemibuild")):
+                studio_files["nemibuild"] = directory
             break
         else:
-            if not os.path.isfile(os.path.join(a.bin, "aiversemcp")):
+            if not os.path.isfile(os.path.join(a.bin, "nemimcp")):
                 sys.exit(f"no Linux HTML Studio or MCP server in {a.bin}")
     roots = [r for r in (os.path.join(studio_files.get(b, a.bin), b) for b in binaries) if os.path.exists(r)]
     if a.platform == "macos":
@@ -251,7 +251,7 @@ def main():
     if not a.allow_local_paths:
         check_no_local_paths(roots, path_needles(a.bin))
     ver, commit, date = version()
-    name = f"AIVERSE-{ver}-{commit}-{a.platform}.zip"
+    name = f"Nemi-{ver}-{commit}-{a.platform}.zip"
     os.makedirs(os.path.join(a.out, ".temp"), exist_ok=True)
     tmp_zip = os.path.join(a.out, ".temp", name)
     src_tar = subprocess.check_output(["git", "-C", ROOT, "archive", "--format=tar", "HEAD"])
@@ -260,7 +260,7 @@ def main():
             for m in t.getmembers():
                 if m.name.startswith(EXCLUDE):
                     continue
-                info = zipfile.ZipInfo("AIVERSE/" + m.name + ("/" if m.isdir() else ""))
+                info = zipfile.ZipInfo("Nemi/" + m.name + ("/" if m.isdir() else ""))
                 info.date_time = (1980, 1, 1, 0, 0, 0)
                 info.compress_type = zipfile.ZIP_DEFLATED
                 if m.isdir():
@@ -274,11 +274,11 @@ def main():
                     z.writestr(info, t.extractfile(m).read())
         for b in binaries:
             p = os.path.join(studio_files.get(b, a.bin), b)
-            if not os.path.exists(p) and b.startswith("aiverse_fps_"):
+            if not os.path.exists(p) and b.startswith("nemi_fps_"):
                 p = os.path.join(a.bin, "engine", "actor", b)
             if os.path.exists(p):
-                add_tree(z, p, "AIVERSE/bin/" + b)
-        z.writestr("AIVERSE/BUILD.txt", f"AIVERSE {ver}\ncommit {commit} ({date})\nplatform {a.platform}\n")
+                add_tree(z, p, "Nemi/bin/" + b)
+        z.writestr("Nemi/BUILD.txt", f"Nemi {ver}\ncommit {commit} ({date})\nplatform {a.platform}\n")
     final = os.path.join(a.out, name)
     shutil.move(tmp_zip, final)
     print(final)

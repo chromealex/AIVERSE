@@ -4,12 +4,12 @@
   "provides": ["analytics"],
   "android": {
     "java": "android/java",
-    "classes": { "appmetrica": "com.aiverse.plugins.AppMetricaPlugin" },
+    "classes": { "appmetrica": "software.nemi.plugins.AppMetricaPlugin" },
     "dependencies": ["io.appmetrica.analytics:analytics:8.0.0"]
   },
   "ios": {
     "sources": ["ios/*.mm"],
-    "classes": { "appmetrica": "AiverseAppMetricaPlugin" },
+    "classes": { "appmetrica": "NemiAppMetricaPlugin" },
     "pods": ["pod 'AppMetricaAnalytics', '~> 6.7'"]
   }
 }

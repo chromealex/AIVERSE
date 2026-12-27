@@ -1,6 +1,6 @@
 #pragma once
 // Compute resolve uses the same fixed ABI and admission as MacroScreenResolve.h.
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 // WebGL has neither native compute backend. Keep non-null source interfaces.
 #if defined(__EMSCRIPTEN__)
 inline constexpr const char* kScreenResolveMetal="";
@@ -168,4 +168,4 @@ void main(){
 }
 )GLSL";
 #endif
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

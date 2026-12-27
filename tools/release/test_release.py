@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Tests of the builds-branch tooling.
 
-    python3 tools/release/test_release.py [path/to/aiversemcp [templates-directory]]
+    python3 tools/release/test_release.py [path/to/nemimcp [templates-directory]]
 
 1. index.json (publish_builds.write_index): fake packages for windows / macos / linux, every field checked.
    macOS architecture check (package_engine.check_mac_archs) and the release workflow helpers
    (release_assets.py: tag/version match, release notes, local path scan).
-2. With an aiversemcp path: package_engine.py --platform linux from a folder holding only that aiversemcp (a
-   tools-only package), unpack it to a temp folder outside the repo and drive the unpacked aiversemcp over
+2. With an nemimcp path: package_engine.py --platform linux from a folder holding only that nemimcp (a
+   tools-only package), unpack it to a temp folder outside the repo and drive the unpacked nemimcp over
    MCP stdio WITHOUT --engine: tools/list, create_project from a template, map_generate, map_validate,
    map_ascii, rules_schema. The source path compiled into that copy is overwritten with a missing one
    (as on a machine that never had the sources), so it must find the engine next to itself; the
@@ -54,23 +54,23 @@ def test_index():
     with tempfile.TemporaryDirectory(prefix="rts-index-") as work:
         pkgs = {
             "windows/AIVERSE-0.2.0-aaaaaaaa-windows.zip": {
-                "AIVERSE/bin/aiversemcp.exe": fake_pe(0x8664), "AIVERSE/bin/aiverse_editor.exe": b"x",
-                "AIVERSE/bin/aiverse_headless.exe": fake_pe(0x8664), "AIVERSE/templates/skirmish/game.json": b"{}"},
+                "Nemi/bin/nemimcp.exe": fake_pe(0x8664), "Nemi/bin/nemi_editor.exe": b"x",
+                "Nemi/bin/nemi_headless.exe": fake_pe(0x8664), "Nemi/templates/skirmish/game.json": b"{}"},
             "macos/AIVERSE-0.2.0-aaaaaaaa-macos.zip": {
-                "AIVERSE/bin/aiversemcp": b"\xca\xfe\xba\xbe" + bytes(60),
-                "AIVERSE/bin/AiverseEditor.app/Contents/MacOS/AiverseEditor": b"x"},
-            "macos/AIVERSE-0.1.9-bbbbbbbb-macos.zip": {"AIVERSE/bin/aiversemcp": fake_macho(0x0100000C)},
+                "Nemi/bin/nemimcp": b"\xca\xfe\xba\xbe" + bytes(60),
+                "Nemi/bin/NemiEditor.app/Contents/MacOS/NemiEditor": b"x"},
+            "macos/AIVERSE-0.1.9-bbbbbbbb-macos.zip": {"Nemi/bin/nemimcp": fake_macho(0x0100000C)},
             "linux/AIVERSE-0.2.0-aaaaaaaa-linux.zip": {
-                "AIVERSE/bin/aiversemcp": fake_elf(62), "AIVERSE/bin/aiverse_headless": fake_elf(62)},
+                "Nemi/bin/nemimcp": fake_elf(62), "Nemi/bin/nemi_headless": fake_elf(62)},
         }
         studio = "macos/AIVERSE-0.3.0-cccccccc-macos.zip"
-        pkgs[studio] = {"AIVERSE/bin/AiverseStudioHTML5.app/Contents/MacOS/AiverseStudioHTML5": fake_macho(0x0100000C),
-                       "AIVERSE/bin/AiverseEditor.app/Contents/MacOS/AiverseEditor": b"x"}
+        pkgs[studio] = {"Nemi/bin/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5": fake_macho(0x0100000C),
+                       "Nemi/bin/NemiEditor.app/Contents/MacOS/NemiEditor": b"x"}
         gtk = "linux/AIVERSE-0.3.0-dddddddd-linux.zip"
-        pkgs[gtk] = {"AIVERSE/bin/AiverseStudio": fake_elf(183), "AIVERSE/bin/aiverse_editor": b"x"}
+        pkgs[gtk] = {"Nemi/bin/NemiStudio": fake_elf(183), "Nemi/bin/nemi_editor": b"x"}
         win_studio = "windows/AIVERSE-0.3.0-eeeeeeee-windows.zip"
-        pkgs[win_studio] = {"AIVERSE/bin/AiverseStudio.exe": fake_pe(0x8664),
-                            "AIVERSE/bin/aiverse_editor.exe": b"x"}
+        pkgs[win_studio] = {"Nemi/bin/NemiStudio.exe": fake_pe(0x8664),
+                            "Nemi/bin/nemi_editor.exe": b"x"}
         for rel, files in pkgs.items():
             write_zip(os.path.join(work, rel), files)
         order = list(pkgs)
@@ -80,22 +80,22 @@ def test_index():
         assert idx["schema"] == 1 and idx["repository"] == "owner/repo" and idx["branch"] == "builds", idx
         assert [p["file"] for p in idx["packages"]] == order, "packages keep the newest-first order"
         by = {p["file"]: p for p in idx["packages"]}
-        assert by[studio]["editor"] == "AIVERSE/bin/AiverseStudioHTML5.app"
-        assert by[gtk]["editor"] == "AIVERSE/bin/AiverseStudio"
-        assert by[win_studio]["editor"] == "AIVERSE/bin/AiverseStudio.exe"
+        assert by[studio]["editor"] == "Nemi/bin/NemiStudioHTML5.app"
+        assert by[gtk]["editor"] == "Nemi/bin/NemiStudio"
+        assert by[win_studio]["editor"] == "Nemi/bin/NemiStudio.exe"
         assert [by[key]["arch"] for key in (studio, gtk, win_studio)] == ["arm64", "arm64", "x86_64"]
         w = by[order[0]]
         assert (w["platform"], w["arch"], w["version"], w["commit"]) == ("windows", "x86_64", "0.2.0", "aaaaaaaa"), w
-        assert w["rtsmcp"] == "AIVERSE/bin/aiversemcp.exe" and w["editor"] == "AIVERSE/bin/aiverse_editor.exe", w
-        assert w["headless"] == "AIVERSE/bin/aiverse_headless.exe" and w["root"] == "AIVERSE", w
+        assert w["rtsmcp"] == "Nemi/bin/nemimcp.exe" and w["editor"] == "Nemi/bin/nemi_editor.exe", w
+        assert w["headless"] == "Nemi/bin/nemi_headless.exe" and w["root"] == "Nemi", w
         assert w["url"] == "https://raw.githubusercontent.com/owner/repo/builds/" + order[0], w
         data = open(os.path.join(work, order[0]), "rb").read()
         assert w["size"] == len(data) and w["sha256"] == hashlib.sha256(data).hexdigest(), w
         m = by[order[1]]
-        assert m["arch"] == "universal" and m["editor"] == "AIVERSE/bin/AiverseEditor.app" and m["headless"] is None, m
+        assert m["arch"] == "universal" and m["editor"] == "Nemi/bin/NemiEditor.app" and m["headless"] is None, m
         assert by[order[2]]["arch"] == "arm64" and by[order[2]]["version"] == "0.1.9", by[order[2]]
         l = by[order[3]]
-        assert l["arch"] == "x86_64" and l["editor"] is None and l["rtsmcp"] == "AIVERSE/bin/aiversemcp", l
+        assert l["arch"] == "x86_64" and l["editor"] is None and l["rtsmcp"] == "Nemi/bin/nemimcp", l
     for url, slug in [("https://github.com/chromealex/AIVERSE", "chromealex/AIVERSE"),
                       ("https://github.com/chromealex/AIVERSE.git", "chromealex/AIVERSE"),
                       ("git@github.com:chromealex/AIVERSE.git", "chromealex/AIVERSE")]:
@@ -133,16 +133,16 @@ def test_mac_archs():
                 f.write(data)
         put("Studio", fake_fat(x86, arm))
         put("readme.txt", b"text")
-        put("aiversemcp", fake_fat(arm, x86))
+        put("nemimcp", fake_fat(arm, x86))
         root = [os.path.join(tmp, "Studio.app")]
         assert package_engine.check_mac_archs(root, "universal") == 2
         assert package_engine.check_mac_archs(root, "arm64") == 2
-        put("aiversemcp", fake_macho(arm))
+        put("nemimcp", fake_macho(arm))
         assert "not universal" in expect_exit(package_engine.check_mac_archs, root, "universal")
         assert package_engine.check_mac_archs(root, "arm64") == 2
-        put("aiversemcp", fake_macho(x86))   # the 4.0.0 case: cmake under Rosetta, no CMAKE_OSX_ARCHITECTURES
+        put("nemimcp", fake_macho(x86))   # the 4.0.0 case: cmake under Rosetta, no CMAKE_OSX_ARCHITECTURES
         msg = expect_exit(package_engine.check_mac_archs, root, "arm64")
-        assert "aiversemcp: x86_64" in msg and tmp not in msg, msg
+        assert "nemimcp: x86_64" in msg and tmp not in msg, msg
         empty = os.path.join(tmp, "empty")
         os.makedirs(empty)
         assert "no Mach-O" in expect_exit(package_engine.check_mac_archs, [empty], "universal")
@@ -172,7 +172,7 @@ def test_release_assets():
     assert "notes.txt" not in body and "Packages are built from 0123abcdef." in body, body
     assert body.rstrip().endswith("(" + release_assets.SITE + ")"), body
     assert release_assets.notes("4.2.0", releases).startswith("Next summary.\n")
-    assert release_assets.notes("9.9.9", releases).startswith("AIVERSE 9.9.9.\n")
+    assert release_assets.notes("9.9.9", releases).startswith("Nemi 9.9.9.\n")
     with tempfile.TemporaryDirectory(prefix="rts-scan-") as tmp:
         app = os.path.join(tmp, "Game.app")
         os.makedirs(app)
@@ -198,7 +198,7 @@ def unzip_with_modes(path, dest):
 
 
 def forget_source_dir(src, dst, source_dir):
-    """Copy of an executable whose compiled-in AIVERSE_SOURCE_DIR points nowhere (same length, so the
+    """Copy of an executable whose compiled-in NEMI_SOURCE_DIR points nowhere (same length, so the
     binary stays valid): what a package built on another machine sees."""
     data = open(src, "rb").read()
     old = source_dir.encode()
@@ -211,9 +211,9 @@ def forget_source_dir(src, dst, source_dir):
 
 class Mcp:
     def __init__(self, exe, cwd, home, templates_dir):
-        # no --engine: the packaged aiversemcp must find AIVERSE/ next to itself
-        env = dict(os.environ, HOME=home, USERPROFILE=home, AIVERSE_TEMPLATES_DIR=templates_dir)
-        env.pop("AIVERSE_ENGINE_DIR", None)
+        # no --engine: the packaged nemimcp must find Nemi/ next to itself
+        env = dict(os.environ, HOME=home, USERPROFILE=home, NEMI_TEMPLATES_DIR=templates_dir)
+        env.pop("NEMI_ENGINE_DIR", None)
         self.p = subprocess.Popen([exe, "--no-editor", "--port", "1"], cwd=cwd, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, env=env)
         self.seq = 0
@@ -237,21 +237,21 @@ class Mcp:
         assert self.p.wait(timeout=60) == 0
 
 
-def test_package(aiversemcp, templates_dir):
+def test_package(nemimcp, templates_dir):
     with tempfile.TemporaryDirectory(prefix="rts-tools-pkg-") as tmp:
         bin_dir = os.path.join(tmp, "bin")
         os.makedirs(bin_dir)
-        forget_source_dir(aiversemcp, os.path.join(bin_dir, "aiversemcp"), ROOT)
+        forget_source_dir(nemimcp, os.path.join(bin_dir, "nemimcp"), ROOT)
         zpath = subprocess.check_output([sys.executable, os.path.join(HERE, "package_engine.py"), "--platform", "linux",
                                          "--bin", bin_dir, "--out", os.path.join(tmp, "dist"),
-                                         # a test build (not AIVERSE_PORTABLE_PATHS): the zip is private and deleted below
+                                         # a test build (not NEMI_PORTABLE_PATHS): the zip is private and deleted below
                                          "--allow-local-paths"], text=True).strip()
         assert os.path.basename(zpath).endswith("-linux.zip"), zpath
         unpacked = os.path.join(tmp, "unpacked")
         unzip_with_modes(zpath, unpacked)
         os.remove(zpath)
-        exe = os.path.join(unpacked, "AIVERSE", "bin", "aiversemcp")
-        assert os.stat(exe).st_mode & stat.S_IXUSR, "aiversemcp lost its executable bit"
+        exe = os.path.join(unpacked, "Nemi", "bin", "nemimcp")
+        assert os.stat(exe).st_mode & stat.S_IXUSR, "nemimcp lost its executable bit"
         work, home = os.path.join(tmp, "work"), os.path.join(tmp, "home")
         os.makedirs(work)
         os.makedirs(home)
@@ -260,7 +260,7 @@ def test_package(aiversemcp, templates_dir):
         mcp = Mcp(exe, work, home, catalog)
         try:
             init = mcp.request("initialize", {"protocolVersion": "2025-06-18"})
-            assert init["serverInfo"]["name"] == "aiverse", init
+            assert init["serverInfo"]["name"] == "nemi", init
             tools = {t["name"] for t in mcp.request("tools/list")["tools"]}
             for need in ("create_project", "map_generate", "map_validate", "map_ascii", "match_run", "rules_schema"):
                 assert need in tools, f"tools/list lacks {need}"
@@ -280,7 +280,7 @@ def test_package(aiversemcp, templates_dir):
             assert len(schema) > 1000, schema[:200]
         finally:
             mcp.close()
-    print(f"packaged aiversemcp: ok ({len(tools)} tools)")
+    print(f"packaged nemimcp: ok ({len(tools)} tools)")
 
 
 if __name__ == "__main__":
@@ -288,7 +288,7 @@ if __name__ == "__main__":
     test_mac_archs()
     test_release_assets()
     if len(sys.argv) > 1:
-        catalog = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("AIVERSE_TEMPLATES_DIR")
+        catalog = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("NEMI_TEMPLATES_DIR")
         if not catalog:
-            catalog = os.path.join(os.environ.get("AIVERSE_PACKAGES_HOME", os.path.expanduser("~/.aiverse/packages")), "templates")
+            catalog = os.path.join(os.environ.get("NEMI_PACKAGES_HOME", os.path.expanduser("~/.nemi/packages")), "templates")
         test_package(os.path.abspath(sys.argv[1]), catalog)

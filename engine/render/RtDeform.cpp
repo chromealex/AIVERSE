@@ -8,7 +8,7 @@
 #include <cstring>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 
 // Uniform block (std140 == MSL layout: five 16-byte rows).
@@ -28,7 +28,7 @@ static_assert(sizeof(DeformUniforms) == 80);
 
 // ModelVertex = 15 words: pos 0..2, nrm 3..5, uv 6..7, tangent 8..11, colour 12, joints 13, weights 14.
 const char* kGlsl = R"(
-#if !defined(AIVERSE_DEFORM_STORAGE_SOURCE) && !defined(RTD_CHECKED_VISIBILITY)
+#if !defined(NEMI_DEFORM_STORAGE_SOURCE) && !defined(RTD_CHECKED_VISIBILITY)
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #endif
@@ -36,7 +36,7 @@ layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 #if defined(RTD_CHECKED_VISIBILITY)
 layout(set = 0, binding = 14, std430) readonly buffer RtdSrc { uint v[]; } src;
 layout(set = 0, binding = 15, std430) buffer RtdStatus { uint status; };
-#elif defined( AIVERSE_DEFORM_STORAGE_SOURCE)
+#elif defined( NEMI_DEFORM_STORAGE_SOURCE)
 layout(set = 0, binding = 14, std430) readonly buffer RtdSrc { uint v[]; } src;
 #else
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer RtdSrc { uint v[]; };
@@ -52,7 +52,7 @@ void main() {
     uint k = gl_GlobalInvocationID.x;
     if (k >= u.a.w) return;
     uint vi = u.a.z + k;
-#if !defined(AIVERSE_DEFORM_STORAGE_SOURCE) && !defined(RTD_CHECKED_VISIBILITY)
+#if !defined(NEMI_DEFORM_STORAGE_SOURCE) && !defined(RTD_CHECKED_VISIBILITY)
     RtdSrc src = RtdSrc(u.a.xy);
 #endif
     uint base = vi * 15u;
@@ -69,7 +69,7 @@ void main() {
             return;
         }
     }
-#elif defined( AIVERSE_DEFORM_STORAGE_SOURCE)
+#elif defined( NEMI_DEFORM_STORAGE_SOURCE)
     for (uint i = 0u; i < 15u; ++i) w[i] = src.v[u.a.x + base + i];
 #else
     for (uint i = 0u; i < 15u; ++i) w[i] = src.v[base + i];
@@ -132,7 +132,7 @@ void main() {
 // Same kernel in MSL (NOT compiled on Linux: verify on a Mac). Bindings: pose out [[buffer(0)]],
 // params [[buffer(1)]], source stream [[buffer(2)]] (offset in words in a.x), uniforms
 // [[buffer(8)]], baked texture(0), morph texture(1).
-const char* kMsl = AIVERSE_MSL_SOURCE(R"(
+const char* kMsl = NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct RtdU { uint4 a; uint4 b; uint4 c; float4 d; uint4 e; };
@@ -225,7 +225,7 @@ kernel void cs_main(device uint* o [[buffer(0)]], device const float4* P [[buffe
 const char* rtDeformKernelGlsl() { return kGlsl; }
 const char* rtDeformKernelMsl() { return kMsl; }
 const char* rtDeformStorageKernelGlsl() {
-    static const std::string source=std::string("#define AIVERSE_DEFORM_STORAGE_SOURCE 1\n")+kGlsl;
+    static const std::string source=std::string("#define NEMI_DEFORM_STORAGE_SOURCE 1\n")+kGlsl;
     return source.c_str();
 }
 const char* rtDeformVisibilityKernelGlsl(){
@@ -570,4 +570,4 @@ void RtDeform::releaseAll(gfx::Device& dev) {
     stats_ = {};
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -7,7 +7,7 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // The callback owns the immutable snapshot for the full nav build/refresh
 // lifetime, including when a shadow nav::Mesh is prepared off-screen.
 // All edits must produce a new snapshot and a new nav source revision.
@@ -44,4 +44,4 @@ inline CaveNavSource makeCaveAuthoredNavSource(
         std::move(terrainHeight),std::move(density));
 }
 
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

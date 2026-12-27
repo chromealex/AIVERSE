@@ -74,7 +74,7 @@ def apply(project,requested,validator,side="both"):
     if any(p.exists() or p.is_symlink() for p in targets):raise ValueError('destination exists; edit current definitions instead')
     # Stage all content and validate with the actual C++ implementation before installation.
     project.parent.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.aiverse-meta-',dir=project.parent) as temporary:
+    with tempfile.TemporaryDirectory(prefix='.nemi-meta-',dir=project.parent) as temporary:
         stage=Path(temporary);meta=stage/'meta';meta.mkdir()
         if side!='client':
             config=definitions(features)
@@ -84,17 +84,17 @@ def apply(project,requested,validator,side="both"):
             subprocess.run([str(validator.resolve()),'service',str(generated)],check=True,capture_output=True,text=True)
             server=meta/'server';server.mkdir()
             selected=recipe['serverModules'] or ['economy']
-            (server/'CMakeLists.txt').write_text('aiverse_add_meta_server(game_meta MODULES '+' '.join(selected)+')\n')
+            (server/'CMakeLists.txt').write_text('nemi_add_meta_server(game_meta MODULES '+' '.join(selected)+')\n')
             if 'database' in features:shutil.copytree(ROOT/'tools/meta/db',server/'db')
         if side!='server':
             client=meta/'client';client.mkdir()
-            (client/'CMakeLists.txt').write_text('add_library(game_meta_client INTERFACE)\ntarget_link_libraries(game_meta_client INTERFACE AIVERSE::meta_client)\n')
+            (client/'CMakeLists.txt').write_text('add_library(game_meta_client INTERFACE)\ntarget_link_libraries(game_meta_client INTERFACE NEMI::meta_client)\n')
             (client/'features.json').write_text(json.dumps({'features':recipe['requested'],'screens':recipe['screens']},indent=2)+'\n')
         (meta/'kit.json').write_text(json.dumps(recipe,indent=2)+'\n')
-        context=['# Project meta integration','', 'Use aiverse::meta::Service on the host and aiverse::meta::Client for backend requests.',
-                 'Client: AIVERSE::meta_client. Server: add_subdirectory(meta/server), link game_meta.',
+        context=['# Project meta integration','', 'Use nemi::meta::Service on the host and nemi::meta::Client for backend requests.',
+                 'Client: NEMI::meta_client. Server: add_subdirectory(meta/server), link game_meta.',
                  'Server construction: include game_meta.h; Service(kits::game_meta(), config, state, commit, draw).',
-                 'Native OBJECT modules call aiverse_native_use_meta(target CLIENT) or (target game_meta).',
+                 'Native OBJECT modules call nemi_native_use_meta(target CLIENT) or (target game_meta).',
                  'Server JSON/SQL must never be bundled as client assets.',
                  'Keep network/time/profile state outside deterministic simulation callbacks.',
                  'Edit source JSON; compose.py validates and atomically replaces service.generated.json.',

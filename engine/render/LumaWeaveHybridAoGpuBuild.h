@@ -8,7 +8,7 @@
 #include <span>
 #include <cstring>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // GPU source contract: float32 XYZ, uint32 indices, affine column-major world.
 // Vulkan/GLES inputs MUST be storage-bindable; Metal can also use vertex/index
 // buffers. All producer writes must be encoded before gather, and resources
@@ -219,7 +219,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAoGpuGatherBody+"}";
 }
 inline std::string hybridAoGpuGatherMsl(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define BITS(x) as_type<float>(x)
 #define vec3 float3
@@ -242,7 +242,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAoGpuBuildBody+"}";
 }
 inline std::string hybridAoGpuBuildMsl(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4

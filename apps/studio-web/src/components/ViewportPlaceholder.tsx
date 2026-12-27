@@ -93,7 +93,7 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu, markup
         };
         if (!viewportRectChanged('scene', rect)) return;
         void invoke('studio.viewportRect', { id: 'scene', ...rect })
-          .catch(error => { forgetViewportRect('scene'); console.warn('AIVERSE viewport layout:', error); });
+          .catch(error => { forgetViewportRect('scene'); console.warn('Nemi viewport layout:', error); });
       });
     };
     const stopOverlays = watchOverlays(update);
@@ -399,8 +399,8 @@ export default function ViewportPlaceholder({ title, active, onSceneMenu, markup
     <div className="viewport-placeholder">
       <div className="viewport-cube"><Box size={44} strokeWidth={1.1}/></div>
       <h2>{title}</h2>
-      <p>{native ? gpuError ? 'Native renderer error: ' + gpuError : 'Starting AIVERSE native GPU renderer…' :
-        'The native AIVERSE renderer is not connected to the browser preview.'}</p>
+      <p>{native ? gpuError ? 'Native renderer error: ' + gpuError : 'Starting Nemi native GPU renderer…' :
+        'The native Nemi renderer is not connected to the browser preview.'}</p>
       <span className="viewport-tag">Metal · Vulkan · GLES</span>
     </div>
     {markup}

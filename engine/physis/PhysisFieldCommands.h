@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct FieldCommand {
     std::uint64_t tick = 0;
@@ -97,4 +97,4 @@ private:
     bool hasApplied_ = false;
 };
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

@@ -19,7 +19,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 class AppearanceAuthoringService final {
 public:
@@ -214,4 +214,4 @@ public:
     // AppearanceSpec graph+parameters and advances it exactly once.
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

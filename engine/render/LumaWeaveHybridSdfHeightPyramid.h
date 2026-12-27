@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfHeightfield.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfHeightPyramid {
  struct Range {double lo,hi;};
  struct Level {uint32_t nx,nz;std::vector<Range> cells;};

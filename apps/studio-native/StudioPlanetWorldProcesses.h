@@ -1,13 +1,13 @@
 // Read-only planetary report decisions, using canonical Surface geometry.
 #pragma once
 #include "StudioWorldProcessDiagnostics.h"
-#include "aiverselib/world/EvolveSurfaceRegions.h"
+#include "nemilib/world/EvolveSurfaceRegions.h"
 #include "engine/game/Components.h"
 #include "engine/physis/PhysisGravity.h"
 #include <type_traits>
 #include <cstdlib>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 namespace planet_wp {
 namespace wp=lib::worldprocess;
 inline std::optional<wp::SurfaceFrame> locate(const World& ecs,const game::Surface& surface,Entity e){
@@ -68,4 +68,4 @@ inline Json sample(StudioWorldProcessDiagnostics& owner,const World& ecs,
         });
 }
 } // namespace planet_wp
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -6,7 +6,7 @@
 #include "PhysisSnowContacts.h"
 #include <span>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 struct SnowContactRectangle {
     Entity column=kNullEntity;
     // Half-open local normalized cell rectangle, Q16 [0,1].
@@ -74,4 +74,4 @@ inline bool publishSnowContactSamples(World& world,uint64_t tick,
         world.get<SnowLoadContact>(slots[i])=i<loads.size()?loads[i]:SnowLoadContact{};
     return true;
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

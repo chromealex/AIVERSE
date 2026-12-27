@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 void VoiceRelay::addMember(uint32_t id, uint32_t group, uint8_t team, bool spectator) {
     Member& m = members_[id];
@@ -99,4 +99,4 @@ int VoiceRelay::route(uint32_t sender, std::span<const uint8_t> datagram, uint64
     return n;
 }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

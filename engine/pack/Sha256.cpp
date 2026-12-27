@@ -1,6 +1,6 @@
 #include "Sha256.h"
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 std::string toHex(const uint8_t* data, size_t n) {
     static const char* d = "0123456789abcdef";
@@ -10,4 +10,4 @@ std::string toHex(const uint8_t* data, size_t n) {
     return s;
 }
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

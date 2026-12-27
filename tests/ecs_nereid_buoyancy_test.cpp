@@ -4,8 +4,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace nw=aiverse::lib::nereid;
+using namespace nemi;
+namespace nw=nemi::lib::nereid;
 static void check(bool value,const char* why){if(!value)throw std::runtime_error(why);}
 struct ShipTag {};
 struct SwimmerTag {};

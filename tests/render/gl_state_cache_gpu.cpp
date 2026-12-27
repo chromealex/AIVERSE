@@ -2,7 +2,7 @@
 // base-vertex draws: a frame with pipeline, texture, uniform and buffer churn
 // (including resources recreated mid-frame, whose GL names may be reused) must
 // produce exactly the expected pixels, every frame. Optional benchmark mode
-// (AIVERSE_GL_BENCH=draws) times CPU submission of many redundant draws.
+// (NEMI_GL_BENCH=draws) times CPU submission of many redundant draws.
 #include "engine/gfx/Gfx.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 
 namespace {
 constexpr int kSize = 96;   // 3x3 grid of 32 px cells
@@ -236,7 +236,7 @@ int main() {
 
     // Benchmark: N draws alternating two pipelines with equal state, one texture,
     // pooled meshes (alternating baseVertex), repeated per-pass uniform block.
-    if (const char* n = std::getenv("AIVERSE_GL_BENCH")) {
+    if (const char* n = std::getenv("NEMI_GL_BENCH")) {
         const int draws = std::max(1, std::atoi(n));
         double best = 1e9;
         for (int run = 0; run < 5; ++run) {
@@ -244,7 +244,7 @@ int main() {
             PassDesc pass; dev->beginPass(pass);
             dev->setVertexBuffer(hVb, 0); dev->setIndexBuffer(hIb, 0);
             Block b = cell(1, 1, white);
-            const bool vary = std::getenv("AIVERSE_GL_BENCH_VARY") != nullptr; // per-draw uniforms
+            const bool vary = std::getenv("NEMI_GL_BENCH_VARY") != nullptr; // per-draw uniforms
             const auto start = std::chrono::steady_clock::now();
             for (int i = 0; i < draws; ++i) {
                 dev->setPipeline((i & 1) ? pTwin : pOpaque);

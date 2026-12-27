@@ -4,7 +4,7 @@
 #pragma once
 #include "Workspace.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 void registerRaidOps(Workspace& ws);
 
@@ -13,4 +13,4 @@ Json raidInfo(const Workspace& ws);
 // Bot raid on the open map (headless, deterministic): outcome, receipts, phase timeline.
 Json raidRun(const Workspace& ws, uint64_t seed, double seconds);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

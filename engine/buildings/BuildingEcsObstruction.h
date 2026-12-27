@@ -9,7 +9,7 @@
 #include <functional>
 #include <cstdint>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 // Body bounds are gameplay-defined; Transform alone does NOT establish a
 // physical volume. One component per collidable ECS entity with positive
@@ -70,4 +70,4 @@ inline auto buildingCommonSweptProbe(const World& ecs){
     };
 }
 
-} // namespace aiverse::building
+} // namespace nemi::building

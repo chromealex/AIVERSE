@@ -2,15 +2,15 @@
 #pragma once
 #include "Workspace.h"
 #include "GraphAssetTransaction.h"
-#include <aiverselib/BehaviorData.h>
-#include <aiverselib/BehaviorIdentity.h>
-#include <aiverselib/BehaviorModelBinding.h>
+#include <nemilib/BehaviorData.h>
+#include <nemilib/BehaviorIdentity.h>
+#include <nemilib/BehaviorModelBinding.h>
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace ai_graph_ops {
 namespace fs=std::filesystem;
 inline constexpr std::size_t maxBytes=256*1024;
@@ -260,4 +260,4 @@ inline void registerAiGraphOps(Workspace& ws) {
             return out;
         }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -1,6 +1,6 @@
 #pragma once
 #include "examples/spectrafx/functional_fire.h"
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 template<class Check> void filteredLodContracts(Check check){
     Field f;check(f.compile(examples::fireNetwork()));
     for(float t:{1.8f,2.1f,2.4f})for(int y=-2;y<=24;++y)for(int z=-8;z<=8;++z)for(int x=-8;x<=8;++x){

@@ -8,8 +8,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 
 int main() {
     Model model;

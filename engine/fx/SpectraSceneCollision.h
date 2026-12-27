@@ -8,7 +8,7 @@
 #include <array>
 #include <utility>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 struct SceneCollisionQuery {
     render::float3 from{},to{};
     float radius=0;
@@ -116,4 +116,4 @@ inline SceneCollisionRegistry::Sweep makeSceneSdfSweep(SceneSignedDistance field
         return false; // bounded trace exhaustion, not an invented contact
     };
 }
-} // namespace aiverse::fx
+} // namespace nemi::fx

@@ -7,7 +7,7 @@
 #include "MacroSurfaceRayReintersection.h"
 #include "graph/TextureGraphGpu.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr uint32_t maxSurfaceRayBatch=256;
 inline std::string surfaceRayShaderFunctions(const SurfaceRayProgram& p){
     using texture_graph::gpu::literal;
@@ -31,7 +31,7 @@ float2 srMorph(float2 uv,float2 radius,float footprint,int kind,int pu,int pv,
  return float2(v,min(1.0f,e)*fade);
 }
 )MSL";
-    s+="#if defined(__METAL_VERSION__) && defined(AIVERSE_PAIRED_RAY_FRAGMENT)\n"
+    s+="#if defined(__METAL_VERSION__) && defined(NEMI_PAIRED_RAY_FRAGMENT)\n"
        "__attribute__((noinline))\n#endif\n"
        "float2 srField(float2 uv,float2 radius,float footprint){\n";
     for(size_t i=0;i<p.instructions().size();++i){
@@ -103,7 +103,7 @@ SurfaceRayShaderResult srContact(float2 base,float2 velocity,float z,float fp,fl
  if(!srFinite(n.x)||!srFinite(n.y)||!srFinite(n.z))return srFinish(3u,visits);
  result.normal=float4(n,span);return result;
 }
-#if defined(__METAL_VERSION__) && defined(AIVERSE_PAIRED_RAY_FRAGMENT)
+#if defined(__METAL_VERSION__) && defined(NEMI_PAIRED_RAY_FRAGMENT)
 __attribute__((noinline))
 #endif
 SurfaceRayShaderResult srTrace(float4 q,float4 d){
@@ -234,4 +234,4 @@ inline texture_graph::gpu::Source compileSurfaceRayPairCompute(const SurfaceRayP
         "void main(){uint tid=gl_GlobalInvocationID.x;\n"+body);
     return out;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 struct FrameKey {
     std::uint64_t epoch{}, serial{};
     std::uint32_t width{}, height{};
@@ -10,4 +10,4 @@ struct FrameKey {
         return epoch && serial && width && height && width <= 16384 && height <= 16384;
     }
 };
-} // namespace aiverse::markup
+} // namespace nemi::markup

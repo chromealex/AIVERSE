@@ -1,4 +1,4 @@
-# AIVERSE mandatory studio-contract rules
+# Nemi mandatory studio-contract rules
 
 Extracted verbatim from the previous root AGENTS.md; original section numbering and repository-root-relative paths remain intentional. Follow cross-references via the root routing table. These rules are binding, not optional guidance.
 

@@ -4,8 +4,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace nw=aiverse::lib::nereid;
+using namespace nemi;
+namespace nw=nemi::lib::nereid;
 
 static void ensure(bool ok,const char* message) {
     if(!ok)throw std::runtime_error(message);

@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct ModelResidentEstimate {
     uint64_t dedicatedGeometryBytes=0;
@@ -71,4 +71,4 @@ inline ModelResidentEstimate estimateModelResident(const Model& model) {
     return out;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

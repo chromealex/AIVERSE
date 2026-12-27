@@ -16,10 +16,10 @@
     "docs/modeling.md",
     "examples/modeling/packs/README.md",
     "examples/modeling/packs/tavern-props.pack.json",
-    "libraries/include/aiverselib/modeling/AssetPack.h",
+    "libraries/include/nemilib/modeling/AssetPack.h",
     "libraries/modeling/AssetPack.cpp",
-    "skills/visuals/aiverse-modeling/SKILL.md",
-    "skills/visuals/aiverse-modeling/references/asset-packs.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/references/asset-packs.md",
     "tests/modeling/asset_pack.cpp",
     "tools/pkg/publish_package.py",
     "tools/pkg/test_publish_package.py"
@@ -41,25 +41,25 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Library layer (AIVERSE::lib_modeling) writes no files; editor op writes the returned list into Builds/packages/models/<id>/. Package format is the catalog's own (no second format); catalog tools/catalog.py check stays the authority and is run before every push. GPU-TWIN: exempt (offline I/O once per pack, CPU thumbnail only as headless fallback).",
+      "note": "Library layer (NEMI::lib_modeling) writes no files; editor op writes the returned list into Builds/packages/models/<id>/. Package format is the catalog's own (no second format); catalog tools/catalog.py check stays the authority and is run before every push. GPU-TWIN: exempt (offline I/O once per pack, CPU thumbnail only as headless fallback).",
       "evidence": [
         "libraries/modeling/AssetPack.cpp"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "<aiverselib/modeling/AssetPack.h>: assetPackSpec, buildAssetPack, renderThumbnail, encodeJpeg, contentHash.",
+      "note": "<nemilib/modeling/AssetPack.h>: assetPackSpec, buildAssetPack, renderThumbnail, encodeJpeg, contentHash.",
       "evidence": [
         "docs/evidence/modeling-packages-43ed69ac.json",
-        "libraries/include/aiverselib/modeling/AssetPack.h"
+        "libraries/include/nemilib/modeling/AssetPack.h"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-modeling skill: references/asset-packs.md (steps, licence question, publish only after explicit user yes).",
+      "note": "nemi-modeling skill: references/asset-packs.md (steps, licence question, publish only after explicit user yes).",
       "evidence": [
         "docs/evidence/modeling-packages-43ed69ac.json",
-        "skills/visuals/aiverse-modeling/references/asset-packs.md"
+        "skills/visuals/nemi-modeling/references/asset-packs.md"
       ]
     },
     "mcp": {
@@ -72,7 +72,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Modeling panel -> Package catalog (ModelingPackExport.tsx): form, model checklist, Save, Export pack with engine previews (modeling_preview), Publish to catalog with confirmation dialog. tsc and vite build pass; Chromium capture of the panel driven by the real native ops through the aiverse_modeling CLI; native Mac WebView not run.",
+      "note": "Modeling panel -> Package catalog (ModelingPackExport.tsx): form, model checklist, Save, Export pack with engine previews (modeling_preview), Publish to catalog with confirmation dialog. tsc and vite build pass; Chromium capture of the panel driven by the real native ops through the nemi_modeling CLI; native Mac WebView not run.",
       "evidence": [
         "apps/studio-web/src/panels/ModelingPackExport.tsx"
       ]
@@ -119,7 +119,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Everything works without Studio (aiversemcp, aiverse_modeling CLI): previews fall back to offline thumbnails.",
+      "note": "Everything works without Studio (nemimcp, nemi_modeling CLI): previews fall back to offline thumbnails.",
       "evidence": [
         "docs/evidence/modeling-packages-43ed69ac.json",
         "tests/modeling/asset_pack.cpp"
@@ -168,7 +168,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "modeling_pack_list",

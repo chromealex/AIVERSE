@@ -3,10 +3,10 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 using namespace game;
-using namespace aiverse::roads;   // spline roads (engine/roads)
+using namespace nemi::roads;   // spline roads (engine/roads)
 
 namespace roads {
 
@@ -706,4 +706,4 @@ void registerRoadOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

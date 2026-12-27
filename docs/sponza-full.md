@@ -15,10 +15,10 @@
 ```sh
 python3 tools/renderbench/fetch_sponza.py assets/Sponza
 python3 tools/renderbench/fetch_addons.py assets/Sponza
-python3 tools/renderbench/run.py build/.temp/hdr-mac/aiverse_renderbench \
+python3 tools/renderbench/run.py build/.temp/hdr-mac/nemi_renderbench \
   --scene assets/Sponza/scene.json --profile full \
   --out build/bench-results/full-metal --repeats 3 --warmup 90 --samples 240 --capture
-# OpenGL: тот же запуск с aiverse_renderbench_gl.
+# OpenGL: тот же запуск с nemi_renderbench_gl.
 # Облегчённый режим: --profile low (геометрия та же, дорогие эффекты отключены).
 ```
 
@@ -33,10 +33,10 @@ python3 tools/renderbench/run.py build/.temp/hdr-mac/aiverse_renderbench \
 ```sh
 cmake -S . -B "$BUILD_DIR" \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
-  -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF \
-  -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_HEADLESS=OFF
+  -DNEMI_BUILD_RENDERBENCH=ON -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=OFF \
+  -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_CLIENT=OFF -DNEMI_BUILD_HEADLESS=OFF
 cmake --build "$BUILD_DIR" \
-  --target aiverse_renderbench aiverse_renderbench_gl -j8
+  --target nemi_renderbench nemi_renderbench_gl -j8
 ```
 
 В командах `run.py` выше замените путь бинарника на этот каталог. Поле
@@ -117,8 +117,8 @@ SSR/GI ограничены видимой геометрией; это не а�
 High shadows. По умолчанию отключено, существующие игры не меняют поведение.
 Обе реализации используют только RHI, шейдерные тела GLSL и MSL.
 
-Проверки: `AIVERSE_HDR_VERIFY=1 AIVERSE_SCREEN_LIGHTING=1 aiverse_hdr_scene` / `aiverse_hdr_gl`;
-`AIVERSE_SCREEN_LIGHTING=1 AIVERSE_HDR_CAPTURE=...` — синтетическая визуальная сцена.
+Проверки: `NEMI_HDR_VERIFY=1 NEMI_SCREEN_LIGHTING=1 nemi_hdr_scene` / `nemi_hdr_gl`;
+`NEMI_SCREEN_LIGHTING=1 NEMI_HDR_CAPTURE=...` — синтетическая визуальная сцена.
 Основные тесты включают загрузку обязательного расширения света, трансформы,
 исключение узлов другой сцены и некорректные параметры.
 
@@ -438,7 +438,7 @@ current samples at the current projection offset and subtracts the previous offs
 when sampling history. History/output coordinates stay stable. Shader bodies are
 shared between GLSL and MSL; no extra render pass or history texture is added.
 
-`AIVERSE_TAA_VERIFY=1 aiverse_hdr_gl|aiverse_hdr_scene` renders an unmoving bar over
+`NEMI_TAA_VERIFY=1 nemi_hdr_gl|nemi_hdr_scene` renders an unmoving bar over
 a full jitter cycle, checks its centroid, and bounds edge width. Before the fix
 GL drifted .869/.760 pixels (X/Y), Metal .313/.623; both failed the .25 pixel limit.
 Afterwards GL measured .036/.048 and Metal .034/.037, with two edge-transition
@@ -534,7 +534,7 @@ with each capture. Findings that drove the changes:
 - the reference is white-balanced to neutral highlights with blue shade; the earlier warm grade
   and warm GI sky (`[30,25,18]`) pushed everything orange;
 - the shaded courtyard floor is bright (~130/255) while the arcade framing stays near black.
-  A brute-force one-bounce estimate (`aiverse_probe_visibility --pixel x,y`) agrees with the
+  A brute-force one-bounce estimate (`nemi_probe_visibility --pixel x,y`) agrees with the
   probe cache: sun bounce there is genuinely ~0.4 % of direct sun and the cosine-weighted sky
   view is ~8 %, so this brightness has to come from a much brighter sky term (occluded by the
   baked sky visibility, which keeps the arcade dark), not from GI scaling;
@@ -550,9 +550,9 @@ Engine/tooling changes:
   `skyColor`, `groundColor`, `fogDensity`, `fogColor`, runtime `probeGI` `sun`/`sky`/`points`,
   `screenBounce`) applied after the light-cache key, so looks can be tuned without rebaking.
   `look.probeGI` does not affect Mobile's precombined environment copy.
-- `AIVERSE_BENCH_QUICK=1` allows fewer than 30 samples for look iteration (e.g. `--warmup 10
+- `NEMI_BENCH_QUICK=1` allows fewer than 30 samples for look iteration (e.g. `--warmup 10
   --samples 2`); timing statistics from such runs are not benchmarks.
-- `aiverse_probe_visibility --pixel x,y` prints the receiver, a 4096-ray one-bounce sun reference,
+- `nemi_probe_visibility --pixel x,y` prints the receiver, a 4096-ray one-bounce sun reference,
   the probe-cache sun term and the cosine-weighted sky view.
 
 Result: `docs/benchmarks/sponza-2026-11-12/scene-day-high-reference.json`
@@ -566,7 +566,7 @@ indirect light (denser probes near the camera, or longer-range screen tracing), 
 
 ### Sun direction from the reference, runtime-consistent sky bounce (2026-11-12)
 
-The sun was fitted to the reference instead of chosen by hand. `aiverse_probe_visibility`
+The sun was fitted to the reference instead of chosen by hand. `nemi_probe_visibility`
 gained `--sun-fit mask.pgm` (balanced accuracy of BVH sun visibility against a lit/shadow
 mask of the reference, coarse 5°/10° grid then 1°/1.5° refinement) and `--sun-image elev,az`
 (lit/shadow image of the camera). The sharp sunlit floor band at the far wall is the reliable
@@ -641,10 +641,10 @@ Recipe `scene-day-high-reference-cloth.json` (on top of the LUT recipe). Finding
   single-sided card behind the door (`props/door-backing.gltf`) marked `"bake": false`: drawn
   only, not a light-cache input, so `day-sun52.avgic` stays valid.
 - Light-cache key: one implementation (`apps/renderbench/LightCacheKey.h`) for renderbench and
-  `aiverse_probe_visibility` (the tool had drifted: it did not ignore `look`/`volumetricLight`).
+  `nemi_probe_visibility` (the tool had drifted: it did not ignore `look`/`volumetricLight`).
   Per-model `meshOcclusion`, roughness overrides and `"bake": false` models are excluded.
   `look` also takes `sunDirection` (direct light only; diagnostics), `lod` and `culling`.
-- `aiverse_probe_visibility --pixel` prints every probe's facing, visibility, weight and sky
+- `nemi_probe_visibility --pixel` prints every probe's facing, visibility, weight and sky
   term and reads distance moments straight from moment caches.
 
 Full 30-sample render: region error 12.4, frame 23.7 (LUT recipe: 12.4 / 23.8), i.e. the

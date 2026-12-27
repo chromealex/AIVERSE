@@ -9,7 +9,7 @@
 #include <map>
 #include <string>
 #include <stdexcept>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 inline std::string caveGeometrySourceKey(ChunkKey3 key,uint64_t generatorVersion,
                                          uint64_t revision){
     return "terraweave/caverns/"+std::to_string(key.x)+"/"+
@@ -126,4 +126,4 @@ private:
     uint64_t revision_=0;
     bool ready_=false;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

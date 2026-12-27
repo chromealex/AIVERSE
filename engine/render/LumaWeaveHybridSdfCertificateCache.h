@@ -3,7 +3,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Content digests supplied by trusted cook pipeline; include geometry,
 // coordinate frame, transform, numeric policy and certification algorithm.
 struct SdfCertificateKey {

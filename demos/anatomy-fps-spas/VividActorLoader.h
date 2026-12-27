@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 namespace vivid_loader_detail {
 
@@ -380,4 +380,4 @@ inline std::shared_ptr<VividModelBundle> buildProceduralVividBundle(
     return bundle;
 }
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

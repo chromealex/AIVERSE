@@ -26,7 +26,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct LuaTwinStatus {
     bool active = false;
@@ -43,4 +43,4 @@ LuaTwinStatus luaTwinStatus(const NativeModule& instance);
 // The C++ instance a twin shadows (the instance itself when it is not a twin).
 const NativeModule& luaTwinBase(const NativeModule& instance);
 
-} // namespace aiverse::game
+} // namespace nemi::game

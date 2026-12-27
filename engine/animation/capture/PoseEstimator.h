@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 struct EstimateResult {
     bool person = false;                 // false: nobody found (points empty)
@@ -97,4 +97,4 @@ inline std::unique_ptr<PoseEstimator> createPoseEstimator(std::string_view name,
     return nullptr;
 }
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

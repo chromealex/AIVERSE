@@ -19,7 +19,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 struct VehicleBodyPose {
     bool active = false;      // a wheeled vehicle with suspension enabled; otherwise everything below stays zero
@@ -112,4 +112,4 @@ inline render::float3 vehicleWheelHub(const VehicleBodyPose& p, uint8_t wheel, r
     return {moved.x + upAxis.x, moved.y + upAxis.y, moved.z + upAxis.z};
 }
 
-} // namespace aiverse::view
+} // namespace nemi::view

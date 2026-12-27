@@ -1,4 +1,4 @@
-// TerraWeave -> legacy AIVERSE heightfield corner grid conversion.
+// TerraWeave -> legacy Nemi heightfield corner grid conversion.
 // Pure CPU adapter, independent of editor UI and rendering.
 #pragma once
 #include "engine/world/TerraWeave.h"
@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct LegacyHeightfieldOptions {
     int64_t worldOriginXcm = 0;
@@ -51,4 +51,4 @@ inline std::vector<int16_t> generateLegacyCorners(
     return corners;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

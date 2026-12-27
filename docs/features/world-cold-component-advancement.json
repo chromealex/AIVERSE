@@ -9,7 +9,7 @@
     "docs/devlog/systems.json",
     "docs/region-entity-ledger.md",
     "engine/mechanics/world/RegionColdStore.h",
-    "skills/world/aiverse-region-lifecycle/SKILL.md",
+    "skills/world/nemi-region-lifecycle/SKILL.md",
     "tests/world/region_cold_store_test.cpp",
     "tests/world/region_gamecore_integration_test.cpp"
   ],
@@ -45,7 +45,7 @@
       "status": "pass",
       "note": "Region lifecycle skill includes a checked elapsed update.",
       "evidence": [
-        "skills/world/aiverse-region-lifecycle/SKILL.md"
+        "skills/world/nemi-region-lifecycle/SKILL.md"
       ]
     },
     "mcp": {
@@ -139,7 +139,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-region-lifecycle"
+      "nemi-region-lifecycle"
     ],
     "mcp_tools": [],
     "studio_panels": [],

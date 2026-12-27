@@ -3,7 +3,7 @@
 #include "GameData.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 [[noreturn]] void fail(const std::string& where, const std::string& what) { throw std::runtime_error(where + ": " + what); }
@@ -245,4 +245,4 @@ void loadModes(Rules& r, const Json& j) {
     if (!r.modes.levels.empty()) r.originals = true;   // level mods go through playerModsStat
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

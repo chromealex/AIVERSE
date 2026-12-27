@@ -1,7 +1,7 @@
 # PHYSIS — full subsystem QA, 2026-11-20
 
 Tested source: `1dc657128d6ae04a6e65b3e5265b1b6a1306dc59` (origin/main snapshot).
-Source worktree: `$HOME/Projects/AIVERSE/.worktrees/physis-system-qa`.
+Source worktree: `$HOME/Projects/Nemi/.worktrees/physis-system-qa`.
 Branch: `codex/physis-system-qa`. Product source unchanged.
 Build, logs, TMPDIR and CLANG_MODULE_CACHE_PATH: `$BUILD_VOLUME/AIVERSE-builds/physis-system-qa/`.
 Debug, AppleClang 17, macOS. Physics, tests, tools and editor enabled.
@@ -104,7 +104,7 @@ Core/weather, forces, persistence/admin, diagnostics/authoring, nature/fall, and
 
 ## Editor build and attempted interactive smoke
 
-`cmake --build $BUILD_VOLUME/AIVERSE-builds/physis-system-qa/build --parallel 4 --target aiverse_editor`: exit 0, built AiverseEditor.app, including PhysisWindow.cpp. Two unrelated warnings in SpectraGraphWindow.cpp (unused parameter/function); no compile errors. Evidence: editor-build.log.
+`cmake --build $BUILD_VOLUME/AIVERSE-builds/physis-system-qa/build --parallel 4 --target nemi_editor`: exit 0, built NemiEditor.app, including PhysisWindow.cpp. Two unrelated warnings in SpectraGraphWindow.cpp (unused parameter/function); no compile errors. Evidence: editor-build.log.
 
 Started the app with `--project $BUILD_VOLUME/AIVERSE-builds/physis-system-qa/gui-project --window physis --listen 0` on a disposable copy of templates/skirmish. Product screenshot hook was set to 6000 frames, output physis-editor.ppm. CUA returned: **The Mac is locked and automatic unlock could not unlock it.** User was asked to unlock; no button clicks, demo advance, gizmo interaction or GUI PASS is claimed. Renderer startup or screenshot existence alone is not a GUI behavior test.
 
@@ -116,13 +116,13 @@ The automatic approval reviewer rejected copying personal editor preferences/pro
 export TMPDIR=$BUILD_VOLUME/AIVERSE-builds/physis-system-qa/tmp
 export CLANG_MODULE_CACHE_PATH=$BUILD_VOLUME/AIVERSE-builds/physis-system-qa/modules
 cmake -S . -B $BUILD_VOLUME/AIVERSE-builds/physis-system-qa/build \
-  -DCMAKE_BUILD_TYPE=Debug -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_TOOLS=ON \
-  -DAIVERSE_BUILD_EDITOR=ON -DAIVERSE_BUILD_HEADLESS=OFF \
-  -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_CLIENT=OFF
+  -DCMAKE_BUILD_TYPE=Debug -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_ENABLE_PHYSICS=ON -DNEMI_BUILD_TOOLS=ON \
+  -DNEMI_BUILD_EDITOR=ON -DNEMI_BUILD_HEADLESS=OFF \
+  -DNEMI_BUILD_SERVER=OFF -DNEMI_BUILD_CLIENT=OFF
 ```
 
-The 32 exact build targets are retained in targets.json, extracted from root CMake add_executable declarations beginning aiverse_physis_. Built via cmake --build with --parallel 4 and --target followed by this complete list. The core configure and target build both exited 0. Existing tests were not modified. The standalone temporary config-probe.cpp is retained as reproduction evidence, not installed as new repository test infrastructure.
+The 32 exact build targets are retained in targets.json, extracted from root CMake add_executable declarations beginning nemi_physis_. Built via cmake --build with --parallel 4 and --target followed by this complete list. The core configure and target build both exited 0. Existing tests were not modified. The standalone temporary config-probe.cpp is retained as reproduction evidence, not installed as new repository test infrastructure.
 
 ## Result scope
 
@@ -130,7 +130,7 @@ The 32 exact build targets are retained in targets.json, extracted from root CMa
 - Additional malformed flood-mode probe: 1 failing behavior (three bad types accepted); valid mode and invalid-string controls behaved as expected.
 - Validation entry-point source audit: 1 confirmed target-list mismatch shared by the script and CI workflow. Remote CI execution status NOT CHECKED.
 - Interactive demo: BLOCKED by locked macOS.
-- Production game adoption/scene visuals, editor gizmos and remote UI, native arm64/other OS parity, TLS deployment, performance/long soak and current full AIVERSE repository suite: NOT RUN in this audit. No production-readiness claim.
+- Production game adoption/scene visuals, editor gizmos and remote UI, native arm64/other OS parity, TLS deployment, performance/long soak and current full Nemi repository suite: NOT RUN in this audit. No production-readiness claim.
 
 Next actionable fixes: reject provided non-string floodMode values before installation (preserve documented absence defaults); add the missing six headless build targets or derive the selected target set; extend existing config/runner regression coverage when implementation is authorized. Then rerun relevant checks and complete GUI on an unlocked Mac.
 

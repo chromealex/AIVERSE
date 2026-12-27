@@ -110,10 +110,10 @@ def main():
         for camera in [0, 1]:
             for time in [0, 1]:
                 name = f'{mode}-c{camera}-t{time}'
-                env = dict(os.environ, AIVERSE_BENCH_QUICK='1')
-                env.pop('AIVERSE_NEREID_DIAGNOSTIC', None)
+                env = dict(os.environ, NEMI_BENCH_QUICK='1')
+                env.pop('NEMI_NEREID_DIAGNOSTIC', None)
                 if mode == 'flow':
-                    env['AIVERSE_NEREID_DIAGNOSTIC'] = 'flow'
+                    env['NEMI_NEREID_DIAGNOSTIC'] = 'flow'
                 with (output/(name+'.log')).open('w') as log:
                     result = subprocess.run([str(binary), '--scene', str(output/'scene.json'), '--output', str(output/(name+'.json')),
                         '--capture', str(output/(name+'.ppm')), '--warmup', '2', '--samples', '1', '--camera', str(camera),
@@ -152,9 +152,9 @@ def main():
             surface['flow'] = [-2, 0, 1]
         path = output/(variant+'.json')
         path.write_text(json.dumps(changed))
-        env = dict(os.environ, AIVERSE_BENCH_QUICK='1', AIVERSE_NEREID_DIAGNOSTIC='flow')
+        env = dict(os.environ, NEMI_BENCH_QUICK='1', NEMI_NEREID_DIAGNOSTIC='flow')
         if variant == 'foam-off':
-            env.pop('AIVERSE_NEREID_DIAGNOSTIC', None)
+            env.pop('NEMI_NEREID_DIAGNOSTIC', None)
         report_path = output/(variant+'-report.json')
         with (output/(variant+'.log')).open('w') as log:
             result = subprocess.run([str(binary), '--scene', str(path), '--output', str(report_path),

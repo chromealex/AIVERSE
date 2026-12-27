@@ -6,7 +6,7 @@
 #include <map>
 #include <optional>
 #include <stdexcept>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CavePresentationRoute:uint8_t {
     Hidden=0, Renderer3D=1, Strata=2
 };
@@ -121,4 +121,4 @@ private:
     uint64_t next_=0;
     std::map<ChunkKey3,CavePresentationSnapshot,KeyLess> items_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

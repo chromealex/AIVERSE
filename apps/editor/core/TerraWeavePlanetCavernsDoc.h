@@ -10,7 +10,7 @@
 #include <limits>
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace planet_caves {
 using namespace terraweave::caverns;
 inline constexpr const char* key="terraweavePlanetCaverns";
@@ -272,4 +272,4 @@ inline Json describeBodies(const MapData& map){
     return out;
 }
 } // namespace planet_caves
-} // namespace aiverse::editor
+} // namespace nemi::editor

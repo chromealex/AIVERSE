@@ -1,7 +1,7 @@
 #include "engine/render/StrataMetalFrameCost.h"
 #include <cstdlib>
 #include <limits>
-using namespace aiverse::render::strata;
+using namespace nemi::render::strata;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     int device=0,scope=0,source=0,renderer=0,otherDevice=0;

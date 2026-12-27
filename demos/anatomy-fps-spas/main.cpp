@@ -1,4 +1,4 @@
-// AIVERSE Schism Showcase Range — Multi-Archetype Anatomy Damage, Mesh Fracture & 5-Weapon Armory Demo.
+// Nemi Schism Showcase Range — Multi-Archetype Anatomy Damage, Mesh Fracture & 5-Weapon Armory Demo.
 // Thin application lifecycle & CLI host orchestrating all modular headers via canonical InputFlow.
 
 #include "DemoSceneRenderer.h"
@@ -28,8 +28,8 @@
 
 namespace {
 
-using namespace aiverse;
-using namespace aiverse::demo::anatomy_fps;
+using namespace nemi;
+using namespace nemi::demo::anatomy_fps;
 
 constexpr float kPlayerEyeHeight = 1.62f;
 constexpr float kMouseLookSens = 0.0023f;
@@ -445,12 +445,12 @@ void parseCliOptions(int argc, char** argv, DemoCliOptions& cli, bool& explicitW
 
 } // namespace
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     SpasAnatomyDemoApp app;
     parseCliOptions(argc, argv, app.cli, app.explicitWeaponModel);
 
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE — Schism Showcase Range (5-Weapon Armory, Multi-Archetype Anatomy & Mesh Fracture)";
+    cfg.title = "Nemi — Schism Showcase Range (5-Weapon Armory, Multi-Archetype Anatomy & Mesh Fracture)";
     cfg.width = 1280;
     cfg.height = 720;
 
@@ -465,8 +465,8 @@ int aiverseMain(int argc, char** argv) {
 #if defined(_WIN32)
         if (!app.cli.smokeMode) {
             const std::string msg = app.lastInitError().empty()
-                ? "Failed to initialize AIVERSE Schism Showcase Range." : app.lastInitError();
-            MessageBoxA(nullptr, msg.c_str(), "AIVERSE Schism Showcase Range — Startup Error", MB_OK | MB_ICONERROR);
+                ? "Failed to initialize Nemi Schism Showcase Range." : app.lastInitError();
+            MessageBoxA(nullptr, msg.c_str(), "Nemi Schism Showcase Range — Startup Error", MB_OK | MB_ICONERROR);
         }
 #endif
         return 1;

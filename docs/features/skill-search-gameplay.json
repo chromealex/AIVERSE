@@ -18,7 +18,7 @@
     "docs/pt-BR/game-wizard.md",
     "docs/ru/game-wizard.md",
     "docs/zh-CN/game-wizard.md",
-    "skills/workflow/aiverse-game-wizard/SKILL.md",
+    "skills/workflow/nemi-game-wizard/SKILL.md",
     "tests/skills/catalog_test.py",
     "tests/tests_editor.cpp",
     "tools/skills/catalog.py",
@@ -35,7 +35,7 @@
     "docs/encounters.md",
     "docs/game-format.md",
     "docs/ru/game-format.md",
-    "skills/gameplay/aiverse-boss-encounters/SKILL.md",
+    "skills/gameplay/nemi-boss-encounters/SKILL.md",
     "tests/tests_encounters.inc",
     "docs/agent-handoffs/skill-search-gameplay-stage2.md",
     "docs/evidence/integrated-v50-simd-wizard-619.json",
@@ -74,7 +74,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "tools/skills/intents.json, skills/workflow/aiverse-game-wizard/SKILL.md.",
+      "note": "tools/skills/intents.json, skills/workflow/nemi-game-wizard/SKILL.md.",
       "evidence": [
         "docs/agent-handoffs/skill-search-gameplay-initial.md",
         "docs/agent-handoffs/skill-search-gameplay-stage2.md"
@@ -168,7 +168,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-game-wizard"
+      "nemi-game-wizard"
     ],
     "mcp_tools": [
       "skill_intent",

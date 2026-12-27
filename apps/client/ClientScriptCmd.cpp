@@ -9,7 +9,7 @@
 #include "ScriptCommandInput.h"
 #include "engine/i18n/SourceStrings.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 using platform::Event;
 
@@ -180,4 +180,4 @@ void GameClient::issueViewCommands() {
     for (auto& c : viewScripts_.takeCommands()) if (!spectator_) issue(std::move(c));
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

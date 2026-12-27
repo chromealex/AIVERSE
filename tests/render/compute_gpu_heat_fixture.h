@@ -3,9 +3,9 @@
 #include "engine/world/heat/GpuHeat.h"
 
 // heat.conduct (engine/world/heat/GpuHeat.h) against HeatField::conduct, bit for bit: random matter, hot air, several passes.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 inline void runHeat(gfx::Device& d) {
-    using namespace aiverse::heat;
+    using namespace nemi::heat;
     GpuHeat gpu;
     if (!gpu.initialize(d)) { std::cout << "  heat: GPU kernels unsupported, skipped\n"; return; }
     const std::array<int, 3> sizes[]{{1, 1, 1}, {37, 9, 5}, {16, 16, 16}, {64, 24, 48}};
@@ -29,4 +29,4 @@ inline void runHeat(gfx::Device& d) {
     gpu.shutdown(d);
     std::cout << "  heat: conduction of 4 fields at 2 speeds, 3 steps each, bit-identical\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

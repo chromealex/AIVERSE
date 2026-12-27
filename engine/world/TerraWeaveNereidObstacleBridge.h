@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct FlowObstructionCapturePolicy {
     uint32_t maxFallenTrees=128; // <=128; rest remain physical/nav obstacles
@@ -220,4 +220,4 @@ inline FlowObstructionPublishResult synchronizeNereidPhysicalObstacles(
     return changed;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

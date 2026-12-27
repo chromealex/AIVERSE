@@ -1,7 +1,7 @@
 #include "engine/physis/PhysisForces.h"
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 namespace {
 int failures=0;
 #define CHECK(v) do { if(!(v)){std::printf("PHYSIS FORCES FAIL %s:%d %s\n",__FILE__,__LINE__,#v);++failures;} } while(0)

@@ -2,7 +2,7 @@
 #include "engine/core/Fixed.h"
 #include <cstdint>
 
-namespace aiverse::lib::mechanics::polaris {
+namespace nemi::lib::mechanics::polaris {
 
 enum class Pole : int8_t { South = -1, Passive = 0, North = 1 };
 
@@ -63,4 +63,4 @@ template<class S> BasicVec3<S> force(const BasicMagnet<S>& a, const BasicMagnet<
     return {component(u.x), component(u.y), component(u.z)};
 }
 
-} // namespace aiverse::lib::mechanics::polaris
+} // namespace nemi::lib::mechanics::polaris

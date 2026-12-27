@@ -1,14 +1,14 @@
 #include "tests/ecs_library_access_check.h"
-#include <aiverselib/BehaviorBlackboardEcs.h>
-#include <aiverselib/BehaviorEnvironmentEcs.h>
-#include <aiverselib/BehaviorPerception.h>
+#include <nemilib/BehaviorBlackboardEcs.h>
+#include <nemilib/BehaviorEnvironmentEcs.h>
+#include <nemilib/BehaviorPerception.h>
 #include "tests/AlwaysCheck.h"
 #include <array>
 #include <iostream>
 #include <memory>
 
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 struct WorkerContextTag {std::uint32_t marker{1};};
 struct ExplorerContextTag {std::uint32_t marker{1};};
 inline void io(Archive& a,WorkerContextTag& t){a(t.marker);}
@@ -43,8 +43,8 @@ public:
                 if (!b || !readBlackboard(*b,1,tick)) return {};
                 systems::PerceptionMemory memory;
                 const systems::MemoryConfig config{16,2};
-                AIVERSE_TEST_CHECK(systems::observe(memory,config,{2,0,0,0,0,tick}));
-                AIVERSE_TEST_CHECK(systems::observe(memory,config,{1,0,0,0,0,tick}));
+                NEMI_TEST_CHECK(systems::observe(memory,config,{2,0,0,0,0,tick}));
+                NEMI_TEST_CHECK(systems::observe(memory,config,{1,0,0,0,0,tick}));
                 const auto measured=sampleCurrentAiPerception(memory,config,tick,16,
                     [](const systems::Observation& o){return o.entity==1 || o.entity==2;},
                     [](const systems::Observation& o)->std::optional<AiQueryCandidate>{
@@ -76,10 +76,10 @@ std::uint64_t exercise(bool cow) {
     const auto allowed=[&](Entity agent,Entity board,std::uint32_t key){
         return agent==host->agent && board==host->board && key==1;
     };
-    AIVERSE_TEST_CHECK(!writeSharedBlackboard(w,host->peer,0,1,{42,2},0,allowed));
-    AIVERSE_TEST_CHECK(writeSharedBlackboard(w,host->agent,0,1,{42,2},0,allowed));
+    NEMI_TEST_CHECK(!writeSharedBlackboard(w,host->peer,0,1,{42,2},0,allowed));
+    NEMI_TEST_CHECK(writeSharedBlackboard(w,host->agent,0,1,{42,2},0,allowed));
     const auto* shared=resolveBlackboard(read,host->peer);
-    AIVERSE_TEST_CHECK(shared && readBlackboard(*shared,1,0)==42);
+    NEMI_TEST_CHECK(shared && readBlackboard(*shared,1,0)==42);
     systems::ReservationBook book;
     const systems::Quantities capacity{{1,1},{2,1}};
     const auto admit=[&](Entity a,Entity slot,Entity object,std::int64_t id,std::uint64_t action){
@@ -97,69 +97,69 @@ std::uint64_t exercise(bool cow) {
     const auto discover=[&](Entity agent){
         return queryEcsSmartSlots(read,agent,candidates,book,capacity,{},1,1,4,visible,measure);
     };
-    AIVERSE_TEST_CHECK(discover(host->peer).ranked.empty() && measurementCalls==0);
+    NEMI_TEST_CHECK(discover(host->peer).ranked.empty() && measurementCalls==0);
     const auto free=discover(host->agent);
-    AIVERSE_TEST_CHECK(free.status==AiQueryStatus::Complete && free.ranked.size()==1 && free.ranked.front().id==1);
-    AIVERSE_TEST_CHECK(book.tickets.empty() && measurementCalls==1);
+    NEMI_TEST_CHECK(free.status==AiQueryStatus::Complete && free.ranked.size()==1 && free.ranked.front().id==1);
+    NEMI_TEST_CHECK(book.tickets.empty() && measurementCalls==1);
     using R=systems::ReserveResult;
-    AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,1,10,admit)==R::Ok);
-    AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->peer,host->slot,book,capacity,2,20,admit)==R::Invalid);
-    AIVERSE_TEST_CHECK(discover(host->agent).ranked.empty());
-    AIVERSE_TEST_CHECK(systems::release(book,1,10)==R::Ok);
-    AIVERSE_TEST_CHECK(discover(host->agent).ranked.size()==1);
-    aiverse::test::auditedLibraryStep(sim);
+    NEMI_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,1,10,admit)==R::Ok);
+    NEMI_TEST_CHECK(claimEcsSmartSlot(read,host->peer,host->slot,book,capacity,2,20,admit)==R::Invalid);
+    NEMI_TEST_CHECK(discover(host->agent).ranked.empty());
+    NEMI_TEST_CHECK(systems::release(book,1,10)==R::Ok);
+    NEMI_TEST_CHECK(discover(host->agent).ranked.size()==1);
+    nemi::test::auditedLibraryStep(sim);
     const auto* ranked=read.tryGetConst<AiEnvironmentResultComponent>(host->agent);
-    AIVERSE_TEST_CHECK(ranked && ranked->status==AiQueryStatus::Complete && ranked->best==1 && ranked->score==3);
+    NEMI_TEST_CHECK(ranked && ranked->status==AiQueryStatus::Complete && ranked->best==1 && ranked->score==3);
     const auto* influence=read.tryGetConst<AiInfluenceResultComponent>(host->agent);
-    AIVERSE_TEST_CHECK(influence && influence->status==AiQueryStatus::Complete && influence->value==60);
+    NEMI_TEST_CHECK(influence && influence->status==AiQueryStatus::Complete && influence->value==60);
     SimSnapshot snap;sim.saveState(snap);
     const auto serialized=sim.serialize();
     const auto checksum=sim.checksum();
-    AIVERSE_TEST_CHECK(!serialized.empty());
+    NEMI_TEST_CHECK(!serialized.empty());
     const auto finish=[&]() {
-        aiverse::test::auditedLibraryStep(sim);aiverse::test::auditedLibraryStep(sim);
+        nemi::test::auditedLibraryStep(sim);nemi::test::auditedLibraryStep(sim);
         const auto* result=read.tryGetConst<AiEnvironmentResultComponent>(host->agent);
-        AIVERSE_TEST_CHECK(result && result->tick==2 && result->status==AiQueryStatus::Invalid && !result->best);
+        NEMI_TEST_CHECK(result && result->tick==2 && result->status==AiQueryStatus::Invalid && !result->best);
         const auto* b=resolveBlackboard(read,host->peer);
-        AIVERSE_TEST_CHECK(b && b->revision==2 && b->values.empty());
+        NEMI_TEST_CHECK(b && b->revision==2 && b->values.empty());
         return sim.checksum();
     };
     const auto expected=finish();
     sim.loadState(snap);
-    AIVERSE_TEST_CHECK(sim.checksum()==checksum && finish()==expected);
+    NEMI_TEST_CHECK(sim.checksum()==checksum && finish()==expected);
     std::string error;
-    AIVERSE_TEST_CHECK(sim.deserialize(serialized,&error));
-    AIVERSE_TEST_CHECK(sim.checksum()==checksum && finish()==expected);
+    NEMI_TEST_CHECK(sim.deserialize(serialized,&error));
+    NEMI_TEST_CHECK(sim.checksum()==checksum && finish()==expected);
     // Generation-safe references: destroying the object and recycling its
     // slot must not grant access to either a board or a smart-object lease.
-    AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,3,10,admit)==R::Ok);
-    AIVERSE_TEST_CHECK(systems::reserve(book,capacity,4,20,{{2,1}})==R::Ok);
+    NEMI_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,3,10,admit)==R::Ok);
+    NEMI_TEST_CHECK(systems::reserve(book,capacity,4,20,{{2,1}})==R::Ok);
     const std::array<AiSmartLeaseRef,1> leases{{{3,10,1,host->agent,host->slot}}};
     const auto keep=[](const AiSmartLeaseRef&,Entity,std::uint64_t){return true;};
     auto invalid=leases;invalid[0].owner=20;
-    AIVERSE_TEST_CHECK(!cleanupAiSmartReservations(read,book,invalid,1,keep).valid && book.tickets.size()==2);
+    NEMI_TEST_CHECK(!cleanupAiSmartReservations(read,book,invalid,1,keep).valid && book.tickets.size()==2);
     const auto live=cleanupAiSmartReservations(read,book,leases,1,keep);
-    AIVERSE_TEST_CHECK(live.valid && live.released==0);
+    NEMI_TEST_CHECK(live.valid && live.released==0);
     w.destroy(host->board);
     const auto recycled=w.create();
-    AIVERSE_TEST_CHECK(recycled.index==host->board.index && recycled.gen!=host->board.gen);
+    NEMI_TEST_CHECK(recycled.index==host->board.index && recycled.gen!=host->board.gen);
     w.add<AiBlackboardComponent>(recycled);
-    AIVERSE_TEST_CHECK(!resolveBlackboard(read,host->peer));
-    AIVERSE_TEST_CHECK(!writeSharedBlackboard(w,host->agent,0,1,{1,0},3,allowed));
-    AIVERSE_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,3,10,admit)==R::Invalid);
+    NEMI_TEST_CHECK(!resolveBlackboard(read,host->peer));
+    NEMI_TEST_CHECK(!writeSharedBlackboard(w,host->agent,0,1,{1,0},3,allowed));
+    NEMI_TEST_CHECK(claimEcsSmartSlot(read,host->agent,host->slot,book,capacity,3,10,admit)==R::Invalid);
     const auto beforeDiscover=measurementCalls;
     const auto staleQuery=discover(host->agent);
-    AIVERSE_TEST_CHECK(staleQuery.status==AiQueryStatus::Complete && staleQuery.ranked.empty() && measurementCalls==beforeDiscover);
+    NEMI_TEST_CHECK(staleQuery.status==AiQueryStatus::Complete && staleQuery.ranked.empty() && measurementCalls==beforeDiscover);
     const auto stale=cleanupAiSmartReservations(read,book,leases,1,keep);
-    AIVERSE_TEST_CHECK(stale.valid && stale.released==1 && book.tickets.size()==1 && book.tickets.contains(4));
+    NEMI_TEST_CHECK(stale.valid && stale.released==1 && book.tickets.size()==1 && book.tickets.contains(4));
     const auto repeated=cleanupAiSmartReservations(read,book,leases,1,keep);
-    AIVERSE_TEST_CHECK(repeated.valid && repeated.released==0);
+    NEMI_TEST_CHECK(repeated.valid && repeated.released==0);
     return expected;
 }
 int main() {
     const auto baseline=exercise<WorkerContextTag>(false);
-    AIVERSE_TEST_CHECK(exercise<ExplorerContextTag>(false)==baseline);
-    AIVERSE_TEST_CHECK(exercise<WorkerContextTag>(true)==baseline);
-    AIVERSE_TEST_CHECK(exercise<ExplorerContextTag>(true)==baseline);
+    NEMI_TEST_CHECK(exercise<ExplorerContextTag>(false)==baseline);
+    NEMI_TEST_CHECK(exercise<WorkerContextTag>(true)==baseline);
+    NEMI_TEST_CHECK(exercise<ExplorerContextTag>(true)==baseline);
     std::cout<<"PASS shared AI context ECS, save/restore, COW and generation safety\n";
 }

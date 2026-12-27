@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SchismTextureSlots final {
     int fleshAlb = -1, fleshNrm = -1, fleshMr = -1;
@@ -255,4 +255,4 @@ private:
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

@@ -10,7 +10,7 @@
 #include "GameData.h"
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Per unit type technology modifiers of a player (index = Stat).
 struct TypeMods { Real add[size_t(Stat::Count)]; Real mul[size_t(Stat::Count)]; };
@@ -113,4 +113,4 @@ Real effectiveStat(Simulation& sim, const Rules& rules, Entity e, Stat s, const 
     return v;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

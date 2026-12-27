@@ -1,4 +1,4 @@
-// AIVERSE LENS: camera-only capture views. Supports six 2D cube faces,
+// Nemi LENS: camera-only capture views. Supports six 2D cube faces,
 // stereo pairs, planar reflections and linked portals without requiring
 // a game module or mutating ECS. All targets are ordinary RHI textures.
 // Cubemap packing, CPU readback and file export are separate layers.
@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct CameraCaptureView {
     Camera camera{};
     uint64_t targetAssetKey=0;
@@ -129,4 +129,4 @@ inline Camera makeMirrorCamera(const Camera& source,float3 normal,float offset) 
     result.jitter={};
     return result;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

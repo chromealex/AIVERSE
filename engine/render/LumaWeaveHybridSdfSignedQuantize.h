@@ -3,7 +3,7 @@
 #include <vector>
 #include <cstdint>
 #include <limits>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfSignedPackedBrick {
  float scale{},error{};
  uint32_t count{},invalid{};

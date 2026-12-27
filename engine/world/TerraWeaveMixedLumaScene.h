@@ -6,7 +6,7 @@
 #include "engine/world/TerraWeaveClipmapHybrid.h"
 #include "engine/world/TerraWeaveLumaWorldCasters.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 // Explicit migration switches: previous manual embedded-owner contracts
 // remain source-compatible. Opted-in providers MUST NOT appear again in
 // the named external roster.
@@ -203,4 +203,4 @@ inline TerraWeaveMixedLumaSceneResult drawTerraWeaveMixedLumaScene(
     result.submitted=true;
     return result;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

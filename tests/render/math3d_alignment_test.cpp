@@ -1,43 +1,43 @@
 // Regression: GCC 13/14 at -O2 vectorised the row loop of mat4::operator* and read a mat4 member with aligned SSE
 // (mulps m128) when the member sat 8 mod 16 inside a 16-aligned object (Renderer3D::lightViewProj_ * world crashed
-// every Linux GCC client and aiverse_tests on the first model draw). mat4 is 4-aligned; the product must work at every
+// every Linux GCC client and nemi_tests on the first model draw). mat4 is 4-aligned; the product must work at every
 // member offset and give exactly the reference sums (same products, same order).
 #include "engine/render/Math3D.h"
 #include <cstdio>
 #include <cstring>
 #include <new>
 
-using aiverse::render::mat4;
+using nemi::render::mat4;
 
 #if defined(_MSC_VER)
-#define AIVERSE_TEST_NOINLINE __declspec(noinline)
+#define NEMI_TEST_NOINLINE __declspec(noinline)
 #else
-#define AIVERSE_TEST_NOINLINE __attribute__((noinline))
+#define NEMI_TEST_NOINLINE __attribute__((noinline))
 #endif
 
 // External linkage on purpose: inside an anonymous namespace GCC propagated the call site's alignment and did not
 // reproduce the miscompile.
 struct alignas(16) Lane { float v[4]; };
 // Plain structs (a class template did not reproduce the miscompile with GCC 13).
-#define AIVERSE_HOLDER(Name, Pad)                                                                                       \
+#define NEMI_HOLDER(Name, Pad)                                                                                       \
     struct Name {                                                                                                     \
         Lane lane;       /* makes the holder 16-aligned */                                                            \
         char pad[Pad];   /* member offset 16 + Pad */                                                                 \
         mat4 member;                                                                                                  \
-        AIVERSE_TEST_NOINLINE mat4 left(const mat4& w) const { return member * w; }                                   \
-        AIVERSE_TEST_NOINLINE mat4 right(const mat4& w) const { return w * member; }                                  \
+        NEMI_TEST_NOINLINE mat4 left(const mat4& w) const { return member * w; }                                   \
+        NEMI_TEST_NOINLINE mat4 right(const mat4& w) const { return w * member; }                                  \
         /* the crashing shape (Renderer3D::sunCasterVisible): product used in the same function */                    \
-        AIVERSE_TEST_NOINLINE float used(const mat4& w) const {                                                       \
+        NEMI_TEST_NOINLINE float used(const mat4& w) const {                                                       \
             const mat4 x = member * w;                                                                                \
             return x.m[0] + x.m[5] + x.m[10] + x.m[15];                                                               \
         }                                                                                                             \
     };
-AIVERSE_HOLDER(Holder4, 4)
-AIVERSE_HOLDER(Holder8, 8)
-AIVERSE_HOLDER(Holder12, 12)
-AIVERSE_HOLDER(Holder16, 16)
-#undef AIVERSE_HOLDER
-#undef AIVERSE_TEST_NOINLINE
+NEMI_HOLDER(Holder4, 4)
+NEMI_HOLDER(Holder8, 8)
+NEMI_HOLDER(Holder12, 12)
+NEMI_HOLDER(Holder16, 16)
+#undef NEMI_HOLDER
+#undef NEMI_TEST_NOINLINE
 
 namespace {
 mat4 sample(float seed) {

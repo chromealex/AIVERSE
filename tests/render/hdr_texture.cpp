@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 void require(bool ok, const char* why) {
     if (!ok) throw std::runtime_error(why);

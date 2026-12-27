@@ -1,18 +1,18 @@
 // NEREID lite mobile water program (GLES Low): the mobile NEREID fragment program compiled with
-// AIVERSE_NEREID_MOBILE_LITE, which leaves out branches an open-water packet never takes (local flow
+// NEMI_NEREID_MOBILE_LITE, which leaves out branches an open-water packet never takes (local flow
 // texture, whitewater, cascade streaks, contact-wake probes, interior volumes, Studio visualizer) and
 // stops the ripple loop at the first empty slot. Renderer3D uses it only for packets where every removed
 // branch is inactive, and packs their active ripples first, so the image is identical to the mobile program
 // (tests/render/nereid_gles_parity.cpp --mobile-lite: exact RGBA). Fewer live registers and no 16-step loop
 // on still water are the only differences. Presentation only; no ECS, no simulation state.
-// AIVERSE_NEREID_MOBILE_LITE=1 builds and uses it (diagnostic); auto (default) and 0 keep the mobile program.
+// NEMI_NEREID_MOBILE_LITE=1 builds and uses it (diagnostic); auto (default) and 0 keep the mobile program.
 #pragma once
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class NereidMobileLiteMode { Auto, ForceOn, ForceOff, Invalid };
 inline NereidMobileLiteMode parseNereidMobileLiteMode(std::string_view value) {
@@ -67,4 +67,4 @@ inline std::size_t nereidPackActiveRipples(float (&rings)[Floats], float (&shape
     return out;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

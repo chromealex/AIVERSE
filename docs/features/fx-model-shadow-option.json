@@ -24,7 +24,7 @@
     "demos/material-effects/fx/unweighted.json",
     "demos/material-effects/fx/linear.json",
     "demos/material-effects/fx/display.json",
-    "skills/visuals/aiverse-spectrafx/SKILL.md"
+    "skills/visuals/nemi-spectrafx/SKILL.md"
   ],
   "traits": {
     "editable": true,
@@ -64,7 +64,7 @@
       "status": "pass",
       "note": "Existing owner recipe documents exact authoring route, shared semantics, example and verified backend limits.",
       "evidence": [
-        "skills/visuals/aiverse-spectrafx/SKILL.md"
+        "skills/visuals/nemi-spectrafx/SKILL.md"
       ]
     },
     "mcp": {
@@ -190,7 +190,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-spectrafx"
+      "nemi-spectrafx"
     ],
     "mcp_tools": [
       "fx_get",

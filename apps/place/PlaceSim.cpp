@@ -4,7 +4,7 @@
 #include <set>
 #include "engine/net/MatchTicket.h"
 
-namespace aiverse::place {
+namespace nemi::place {
 namespace {
 constexpr uint64_t kUnix = 1'800'000'000'000ull;
 constexpr uint64_t kMatch = 7001;

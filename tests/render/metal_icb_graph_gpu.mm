@@ -21,14 +21,14 @@
 #include <thread>
 #include <vector>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string& out) {
     out.clear();
     return false;
 }
 }
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 int failures=0;
 void require(bool ok,const char* message) {
@@ -43,9 +43,9 @@ std::vector<uint8_t> solid(Pixel value) {
     return bytes;
 }
 constexpr const char* kGraphAbiShader=R"MSL(
-#define AIVERSE_MODEL_SSR 1
-#define AIVERSE_SG_ICB_GRAPH 1
-#define AIVERSE_SG_TEXTURE_COUNT 1
+#define NEMI_MODEL_SSR 1
+#define NEMI_SG_ICB_GRAPH 1
+#define NEMI_SG_TEXTURE_COUNT 1
 #include <metal_stdlib>
 using namespace metal;
 
@@ -77,7 +77,7 @@ struct IcbGraphSources {
     sampler s12 [[id(25)]];
     texture2d<float> tex13 [[id(26)]];
     sampler s13 [[id(27)]];
-#if AIVERSE_SG_TEXTURE_COUNT == 4
+#if NEMI_SG_TEXTURE_COUNT == 4
     texture2d<float> tex14 [[id(28)]];
     sampler s14 [[id(29)]];
     texture2d<float> tex15 [[id(30)]];
@@ -98,7 +98,7 @@ vertex GraphVertexOut vs_main(device const float4* vertices [[buffer(0)]],
 fragment float4 fs_main(
     GraphVertexOut in [[stage_in]],
     constant float4* u2 [[buffer(3)]],
-#if defined(AIVERSE_ICB_PBR)
+#if defined(NEMI_ICB_PBR)
     constant IcbGraphSources& source [[buffer(8)]]
 #else
     texture2d<float> base [[texture(1)]],
@@ -107,14 +107,14 @@ fragment float4 fs_main(
     sampler graphSampler [[sampler(13)]]
 #endif
 ) {
-#if defined(AIVERSE_ICB_PBR)
+#if defined(NEMI_ICB_PBR)
     float4 ordinary=source.tex1.sample(source.s1,float2(0.5));
     float4 graphColor=source.tex13.sample(source.s13,float2(0.5));
 #else
     float4 ordinary=base.sample(baseSampler,float2(0.5));
     float4 graphColor=graph.sample(graphSampler,float2(0.5));
 #endif
-#if AIVERSE_SG_TEXTURE_COUNT == 4 && defined(AIVERSE_ICB_PBR)
+#if NEMI_SG_TEXTURE_COUNT == 4 && defined(NEMI_ICB_PBR)
     // Exactly as in the production graph ICB path, texture slot 16 uses
     // a constexpr sampler: Metal fragment dynamic sampler slots stop at 15.
     constexpr sampler s16(address::repeat, filter::linear);
@@ -227,12 +227,12 @@ int run(uint32_t graphCount) {
     ShaderDesc shDesc;
     std::string shaderSource=kGraphAbiShader;
     if (fourSources) {
-        constexpr const char* marker="#define AIVERSE_SG_TEXTURE_COUNT 1";
+        constexpr const char* marker="#define NEMI_SG_TEXTURE_COUNT 1";
         const auto pos=shaderSource.find(marker);
         if (pos==std::string::npos)
             require(false,"ICB Shader Graph source marker missing");
         else shaderSource.replace(pos,std::char_traits<char>::length(marker),
-                                  "#define AIVERSE_SG_TEXTURE_COUNT 4");
+                                  "#define NEMI_SG_TEXTURE_COUNT 4");
     }
     // ShaderDesc stores a non-owning const char*. Keep this string alive
     // through createShader(), which synchronously copies/compiles MSL.
@@ -394,9 +394,9 @@ int run(uint32_t graphCount) {
 
 int main() {
     @autoreleasepool {
-        const char* enabled=std::getenv("AIVERSE_EXPERIMENTAL_METAL_ICB");
-        const char* authored=std::getenv("AIVERSE_GPU_ENCODED_ICB");
-        const char* materials=std::getenv("AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR");
+        const char* enabled=std::getenv("NEMI_EXPERIMENTAL_METAL_ICB");
+        const char* authored=std::getenv("NEMI_GPU_ENCODED_ICB");
+        const char* materials=std::getenv("NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR");
         if (!enabled || std::string(enabled)!="1" ||
             !authored || std::string(authored)!="1" ||
             !materials || std::string(materials)!="1") {

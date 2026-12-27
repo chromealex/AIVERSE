@@ -8,9 +8,9 @@
 #include <cmath>
 #include <map>
 
-namespace aiverse::markup { class OpaqueMetadataReadback; }
+namespace nemi::markup { class OpaqueMetadataReadback; }
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct SceneMarkupCamera {
     std::array<float,3> eye{},target{};
     float fovY=0,nearPlane=0,farPlane=0;
@@ -115,4 +115,4 @@ private:
     bool done_=false,consumed_=false;
     std::optional<SceneMarkupFrame> frame_;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

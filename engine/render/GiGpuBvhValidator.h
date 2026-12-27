@@ -13,7 +13,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GiGpuBvhValidation {
     bool valid=false;
@@ -144,4 +144,4 @@ inline GiGpuBvhValidation giValidateGpuBvh(const GiGpuBvh& bvh,
     return result;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

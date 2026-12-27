@@ -24,8 +24,8 @@
 // IME composition (Cyrillic, CJK, autocorrect, swipe typing). The input always holds one sentinel
 // space: if it disappears the user pressed Backspace, anything after it is typed text.
 // Desktop browsers keep using the canvas key events (no hidden input, no double characters).
-EM_JS(void, aiverse_web_text_input, (int show, float x, float y, float w, float h, int touch), {
-    var R = Module.aiverseText || (Module.aiverseText = {});
+EM_JS(void, nemi_web_text_input, (int show, float x, float y, float w, float h, int touch), {
+    var R = Module.nemiText || (Module.nemiText = {});
     if (!R.el) {
         var el = document.createElement('input');
         el.type = 'text';
@@ -38,17 +38,17 @@ EM_JS(void, aiverse_web_text_input, (int show, float x, float y, float w, float 
         var sentinel = function () { el.value = ' '; el.setSelectionRange(1, 1); };
         var flush = function () {
             var v = el.value;
-            if (v.length === 0) _aiverse_web_key(8);
-            else for (var t of v.substring(1)) _aiverse_web_char(t.codePointAt(0));
+            if (v.length === 0) _nemi_web_key(8);
+            else for (var t of v.substring(1)) _nemi_web_char(t.codePointAt(0));
             sentinel();
         };
         el.addEventListener('input', function (e) { if (!e.isComposing) flush(); });
         el.addEventListener('compositionend', flush);
-        el.addEventListener('blur', function () { if (R.active) { R.active = false; _aiverse_web_ended(); } });
+        el.addEventListener('blur', function () { if (R.active) { R.active = false; _nemi_web_ended(); } });
         var vv = window.visualViewport;
         var report = function () {
             var covered = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
-            _aiverse_web_keyboard(R.active ? covered : 0);
+            _nemi_web_keyboard(R.active ? covered : 0);
         };
         if (vv) { vv.addEventListener('resize', report); vv.addEventListener('scroll', report); }
         document.body.appendChild(el);
@@ -70,10 +70,10 @@ EM_JS(void, aiverse_web_text_input, (int show, float x, float y, float w, float 
     }
 });
 // Safe area from CSS env(safe-area-inset-*) (needs viewport-fit=cover in the shell's meta tag).
-EM_JS(void, aiverse_web_safe_area, (float* out), {
-    var p = Module.aiverseSafeProbe;
+EM_JS(void, nemi_web_safe_area, (float* out), {
+    var p = Module.nemiSafeProbe;
     if (!p) {
-        p = Module.aiverseSafeProbe = document.createElement('div');
+        p = Module.nemiSafeProbe = document.createElement('div');
         p.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
             'padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
         document.body.appendChild(p);
@@ -87,30 +87,30 @@ EM_JS(void, aiverse_web_safe_area, (float* out), {
 
 // Clipboard. Writing works from a key/click handler; reading silently is forbidden, so Ctrl/Cmd+V
 // is held back until the browser's `paste` event hands over the text, then delivered to the game.
-EM_JS(void, aiverse_web_clipboard_write, (const char* text), {
+EM_JS(void, nemi_web_clipboard_write, (const char* text), {
     var s = UTF8ToString(text);
-    Module.aiverseClip = s;
+    Module.nemiClip = s;
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).catch(function () {});
 });
-EM_JS(void, aiverse_web_open_url, (const char* url), { window.open(UTF8ToString(url), '_blank', 'noopener'); });
-EM_JS(void, aiverse_web_clipboard_init, (), {
+EM_JS(void, nemi_web_open_url, (const char* url), { window.open(UTF8ToString(url), '_blank', 'noopener'); });
+EM_JS(void, nemi_web_clipboard_init, (), {
     document.addEventListener('paste', function (e) {
-        if (Module.aiverseText && document.activeElement === Module.aiverseText.el) return; // hidden input types it
+        if (Module.nemiText && document.activeElement === Module.nemiText.el) return; // hidden input types it
         var t = (e.clipboardData || window.clipboardData).getData('text') || "";
         e.preventDefault();
-        _aiverse_web_clip_begin();
-        for (var ch of t) _aiverse_web_clip_char(ch.codePointAt(0));
-        _aiverse_web_clip_end();
+        _nemi_web_clip_begin();
+        for (var ch of t) _nemi_web_clip_char(ch.codePointAt(0));
+        _nemi_web_clip_end();
     });
 });
 
 // Fullscreen with orientation lock; `fullscreenchange` keeps isFullscreen() honest (Esc, swipe).
-EM_JS(void, aiverse_web_fullscreen, (int on, const char* orientation), {
+EM_JS(void, nemi_web_fullscreen, (int on, const char* orientation), {
     var o = UTF8ToString(orientation);
     var el = document.documentElement;
-    if (!Module.aiverseFsInit) {
-        Module.aiverseFsInit = true;
-        var onChange = function () { _aiverse_web_fullscreen_changed((document.fullscreenElement || document.webkitFullscreenElement) ? 1 : 0); };
+    if (!Module.nemiFsInit) {
+        Module.nemiFsInit = true;
+        var onChange = function () { _nemi_web_fullscreen_changed((document.fullscreenElement || document.webkitFullscreenElement) ? 1 : 0); };
         document.addEventListener('fullscreenchange', onChange);
         document.addEventListener('webkitfullscreenchange', onChange);
     }
@@ -128,55 +128,55 @@ EM_JS(void, aiverse_web_fullscreen, (int on, const char* orientation), {
 // userDataDir() on IndexedDB: load, then start the game; flush periodically and on page hide.
 // One flush at a time: a request during a flush runs once it ends, so the last writes are still saved
 // and Emscripten does not warn about overlapping syncfs calls when frames are slow.
-EM_JS(void, aiverse_web_storage_init, (const char* path), {
+EM_JS(void, nemi_web_storage_init, (const char* path), {
     var dir = UTF8ToString(path);
     try { FS.mkdir(dir); } catch (e) {}
     try { FS.mount(IDBFS, {}, dir); } catch (e) { console.warn('IDBFS unavailable, saves are per-session: ' + e); }
     FS.syncfs(true, function (err) {
         if (err) console.warn('loading saved data failed: ' + err);
         var syncing = false, again = false;
-        Module.aiverseSync = function () {
+        Module.nemiSync = function () {
             if (syncing) { again = true; return; }
             syncing = true;
             FS.syncfs(false, function (e) {
                 syncing = false;
                 if (e) console.warn('saving data failed: ' + e);
-                if (again) { again = false; Module.aiverseSync(); }
+                if (again) { again = false; Module.nemiSync(); }
             });
         };
-        setInterval(Module.aiverseSync, 5000);
-        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') Module.aiverseSync(); });
-        window.addEventListener('pagehide', Module.aiverseSync);
-        _aiverse_web_start();
+        setInterval(Module.nemiSync, 5000);
+        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') Module.nemiSync(); });
+        window.addEventListener('pagehide', Module.nemiSync);
+        _nemi_web_start();
     });
 });
-EM_JS(void, aiverse_web_storage_sync, (), { if (Module.aiverseSync) Module.aiverseSync(); });
+EM_JS(void, nemi_web_storage_sync, (), { if (Module.nemiSync) Module.nemiSync(); });
 
-// JavaScript plugins: window.AiversePlugins.register(name, { init(config), products(args), ... }).
+// JavaScript plugins: window.NemiPlugins.register(name, { init(config), products(args), ... }).
 // Methods may return a value or a Promise; a rejected Promise / thrown error is a failed call.
-// The shell defines a small AiversePlugins stub so plugin scripts can load before the engine.
-EM_JS_DEPS(aiverse_web_plugins, "$stringToNewUTF8");
-EM_JS(void, aiverse_web_plugins_init, (), {
-    var R = window.AiversePlugins = window.AiversePlugins || {};
+// The shell defines a small NemiPlugins stub so plugin scripts can load before the engine.
+EM_JS_DEPS(nemi_web_plugins, "$stringToNewUTF8");
+EM_JS(void, nemi_web_plugins_init, (), {
+    var R = window.NemiPlugins = window.NemiPlugins || {};
     R.plugins = R.plugins || {};
     R.register = R.register || function (name, impl) { R.plugins[name] = impl; };
     var queued = R.queue || [];
     R.emit = function (plugin, event, data) {
         var s = function (v) { return stringToNewUTF8(String(v)); };
-        _aiverse_web_plugin_event(s(plugin), s(event), s(JSON.stringify(data === undefined ? {} : data)));
+        _nemi_web_plugin_event(s(plugin), s(event), s(JSON.stringify(data === undefined ? {} : data)));
     };
     R.queue = [];
     queued.forEach(function (e) { R.emit(e[0], e[1], e[2]); });
 });
-EM_JS(int, aiverse_web_plugin_available, (const char* name), {
-    var R = window.AiversePlugins;
+EM_JS(int, nemi_web_plugin_available, (const char* name), {
+    var R = window.NemiPlugins;
     return R && R.plugins && R.plugins[UTF8ToString(name)] ? 1 : 0;
 });
-EM_JS(void, aiverse_web_plugin_call, (const char* name, const char* method, const char* args, double id), {
+EM_JS(void, nemi_web_plugin_call, (const char* name, const char* method, const char* args, double id), {
     var n = UTF8ToString(name), m = UTF8ToString(method), a = UTF8ToString(args);
-    var reply = function (ok, text) { _aiverse_web_plugin_reply(id, ok ? 1 : 0, stringToNewUTF8(text)); };
+    var reply = function (ok, text) { _nemi_web_plugin_reply(id, ok ? 1 : 0, stringToNewUTF8(text)); };
     Promise.resolve().then(function () {
-        var p = window.AiversePlugins.plugins[n];
+        var p = window.NemiPlugins.plugins[n];
         if (!p) throw new Error("plugin '" + n + "' is not in this build");
         if (typeof p[m] !== "function") {
             if (m === "init" || m === "lifecycle") return null; // optional
@@ -190,11 +190,11 @@ EM_JS(void, aiverse_web_plugin_call, (const char* name, const char* method, cons
     });
 });
 
-EM_JS(int, aiverse_web_text_focused, (), {
-    return Module.aiverseText && Module.aiverseText.el && document.activeElement === Module.aiverseText.el ? 1 : 0;
+EM_JS(int, nemi_web_text_focused, (), {
+    return Module.nemiText && Module.nemiText.el && document.activeElement === Module.nemiText.el ? 1 : 0;
 });
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
     if (pixels && (w < 1 || h < 1 || w > 256 || h > 256 || x < 0 || y < 0 || x >= w || y >= h)) return false;
     EM_ASM({
@@ -245,7 +245,7 @@ void showContextLostNotice(bool show) {
     if (g_contextLostNotice == show) return;
     g_contextLostNotice = show;
     EM_ASM({
-        var id = "aiverse-context-lost";
+        var id = "nemi-context-lost";
         var old = document.getElementById(id);
         if (!$0) { if (old) old.remove(); return; }
         if (old) return;
@@ -276,7 +276,7 @@ void showContextLostNotice(bool show) {
         document.body.appendChild(d);
     }, show ? 1 : 0);
 }
-#if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
+#if defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
 // Read-only counters for the opt-in browser recovery probe.
 uint32_t g_testDeviceGeneration = 0;
 uint32_t g_testRenderedFrames = 0;
@@ -288,15 +288,15 @@ EM_BOOL onWebGLContextLost(int, const void*, void*) {
     g_contextLost = true;
     g_contextRestorePending = false;
     g_contextLostAt = emscripten_get_now();
-#if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
+#if defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
     ++g_testContextLosses;
 #endif
-    emscripten_log(EM_LOG_WARN,"AIVERSE WebGL2 context lost; frames suspended");
+    emscripten_log(EM_LOG_WARN,"Nemi WebGL2 context lost; frames suspended");
     return EM_TRUE;
 }
 EM_BOOL onWebGLContextRestored(int, const void*, void*) {
     g_contextRestorePending = true;
-    emscripten_log(EM_LOG_CONSOLE,"AIVERSE WebGL2 context restored; rebuilding GPU resources");
+    emscripten_log(EM_LOG_CONSOLE,"Nemi WebGL2 context restored; rebuilding GPU resources");
     return EM_TRUE;
 }
 
@@ -317,7 +317,7 @@ void updateSize() {
     double dpr = S.cfg.highDpi ? emscripten_get_device_pixel_ratio() : 1.0;
     // CSS coordinates stay unchanged. Explicit scale overrides the automatic
     // mobile short-side limit, while the host pixel budget remains an upper bound.
-    const char* scale = std::getenv("AIVERSE_RENDER_SCALE");
+    const char* scale = std::getenv("NEMI_RENDER_SCALE");
     const double requested = scale ? std::atof(scale) : 0;
     if (std::isfinite(requested) && requested > 0) {
         dpr *= std::clamp(requested, 0.25, 1.0);
@@ -325,7 +325,7 @@ void updateSize() {
         const bool weak = g_device && gfx::isWeakMobileGpu(g_device->info().name);
         dpr = std::min(dpr, (weak ? 540.0 : 720.0) / std::min(cssW, cssH));
     }
-    if (const char* limit = std::getenv("AIVERSE_WEB_MAX_PIXELS")) {
+    if (const char* limit = std::getenv("NEMI_WEB_MAX_PIXELS")) {
         const double pixels = std::atof(limit);
         if (pixels >= 1 && cssW * cssH * dpr * dpr > pixels)
             dpr = std::sqrt(pixels / (cssW * cssH));
@@ -334,7 +334,7 @@ void updateSize() {
     S.fbW = int(cssW * dpr); S.fbH = int(cssH * dpr);
     emscripten_set_canvas_element_size(kCanvas, S.fbW, S.fbH);
     float in[4] = {};
-    aiverse_web_safe_area(in);
+    nemi_web_safe_area(in);
     detail::setSafeArea({in[0], in[1], in[2], in[3]});
 }
 
@@ -382,7 +382,7 @@ EM_BOOL onWheel(int, const EmscriptenWheelEvent* w, void*) {
     return EM_TRUE;
 }
 EM_BOOL onKey(int type, const EmscriptenKeyboardEvent* k, void*) {
-    if (aiverse_web_text_focused()) {
+    if (nemi_web_text_focused()) {
         // The hidden input produces the text and Backspace itself; only pass navigation/Enter/Escape
         // and let the browser deliver the key to the input (no preventDefault).
         Key key = mapCode(k->code);
@@ -453,8 +453,8 @@ void frame(void*) {
     // session switches at most once.
     const bool lost = g_device && g_initialized && gfx::webGPUDeviceLost(*g_device);
     if (lost || (g_device && g_initialized && gfx::webGPUWantsWebGL2(*g_device))) {
-        emscripten_log(EM_LOG_WARN, lost ? "AIVERSE: WebGPU device lost; reloading on WebGL2"
-                                         : "AIVERSE: WGSL pack misses a program (stale pack); reloading on WebGL2");
+        emscripten_log(EM_LOG_WARN, lost ? "Nemi: WebGPU device lost; reloading on WebGL2"
+                                         : "Nemi: WGSL pack misses a program (stale pack); reloading on WebGL2");
         g_initialized = false;
         emscripten_cancel_main_loop();
         EM_ASM({
@@ -478,7 +478,7 @@ void frame(void*) {
         g_contextRestorePending = false;
         if(emscripten_webgl_make_context_current(g_ctx)!=EMSCRIPTEN_RESULT_SUCCESS) {
             g_contextLost = true;
-            emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2 restore: make-current failed");
+            emscripten_log(EM_LOG_ERROR,"Nemi WebGL2 restore: make-current failed");
             return;
         }
         if (g_initialized && S.cb.shutdown) S.cb.shutdown();
@@ -487,7 +487,7 @@ void frame(void*) {
         g_device = gfx::createGLDevice(gfx::Backend::GLES3);
         if(!g_device) {
             g_contextLost = true;
-            emscripten_log(EM_LOG_ERROR,"AIVERSE WebGL2 restore: device recreation failed");
+            emscripten_log(EM_LOG_ERROR,"Nemi WebGL2 restore: device recreation failed");
             return;
         }
         updateSize();
@@ -495,7 +495,7 @@ void frame(void*) {
         g_initialized = true;
         g_contextLost = false;
         showContextLostNotice(false);
-#if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
+#if defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
         ++g_testDeviceGeneration;
 #endif
         // Never render using stale dt or scene state from the lost context.
@@ -508,10 +508,10 @@ void frame(void*) {
     double cssW = 0, cssH = 0;
     emscripten_get_element_css_size(kCanvas, &cssW, &cssH);
     if (int(cssW) != int(S.winW) || int(cssH) != int(S.winH)) onResize(0, nullptr, nullptr);
-    aiverse::pulse::timed(aiverse::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
+    nemi::pulse::timed(nemi::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
     if (S.cb.frame) S.cb.frame(*g_device, dt);
-    aiverse::pulse::timed(aiverse::pulse::Phase::End, [&] { g_device->endFrame(); });
-#if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
+    nemi::pulse::timed(nemi::pulse::Phase::End, [&] { g_device->endFrame(); });
+#if defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
     ++g_testRenderedFrames;
 #endif
     if (S.cb.afterFrame) S.cb.afterFrame(*g_device);
@@ -521,9 +521,9 @@ void frame(void*) {
 namespace detail {
 // One frame of the window loop's work, for hosts that drive frames themselves (WebXR session loop, X9b).
 void runWebFrame() { frame(nullptr); }
-void applyFullscreen(bool on) { aiverse_web_fullscreen(on ? 1 : 0, state().cfg.orientation.c_str()); }
+void applyFullscreen(bool on) { nemi_web_fullscreen(on ? 1 : 0, state().cfg.orientation.c_str()); }
 void showSoftKeyboard(bool show, const TextInputArea& a) {
-    aiverse_web_text_input(show ? 1 : 0, a.x, a.y, a.w, a.h, state().touch ? 1 : 0);
+    nemi_web_text_input(show ? 1 : 0, a.x, a.y, a.w, a.h, state().touch ? 1 : 0);
 }
 } // namespace detail
 
@@ -531,9 +531,9 @@ const char* name() { return "web"; }
 void setTitle(const std::string& t) { emscripten_set_window_title(t.c_str()); }
 
 struct WebPluginBackend : plugins::detail::Backend {
-    bool available(const std::string& n) override { return aiverse_web_plugin_available(n.c_str()) != 0; }
+    bool available(const std::string& n) override { return nemi_web_plugin_available(n.c_str()) != 0; }
     void call(const std::string& n, const std::string& m, const std::string& a, uint64_t id) override {
-        aiverse_web_plugin_call(n.c_str(), m.c_str(), a.c_str(), double(id)); // ids stay far below 2^53
+        nemi_web_plugin_call(n.c_str(), m.c_str(), a.c_str(), double(id)); // ids stay far below 2^53
     }
 } g_pluginBackend;
 
@@ -610,8 +610,8 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         S.touch = true;
     mobileCanvas = S.touch;
     updateSize();
-    aiverse_web_clipboard_init();
-    aiverse_web_plugins_init();
+    nemi_web_clipboard_init();
+    nemi_web_plugins_init();
     plugins::detail::setBackend(&g_pluginBackend);
 
     resolveGpuPreference(cfg);
@@ -623,8 +623,8 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     // userDataDir lives in IndexedDB (IDBFS). The game starts after the saved files are loaded, so
     // init() sees settings from the last visit; writes are flushed every few seconds and when the
     // page is hidden or closed (syncUserData() flushes right away).
-    aiverse_web_storage_init(S.userDir.c_str());
-    return 0; // main returns; the runtime stays alive (EXIT_RUNTIME=0) and aiverse_web_start runs the loop
+    nemi_web_storage_init(S.userDir.c_str());
+    return 0; // main returns; the runtime stays alive (EXIT_RUNTIME=0) and nemi_web_start runs the loop
 }
 
 namespace {
@@ -633,13 +633,13 @@ void startWithDevice(std::unique_ptr<gfx::Device> device) {
     auto& S = state();
     g_device = std::move(device);
     if (!g_device) {
-        emscripten_log(EM_LOG_ERROR,"AIVERSE: unable to initialize graphics device");
+        emscripten_log(EM_LOG_ERROR,"Nemi: unable to initialize graphics device");
         return;
     }
     if (mobileCanvas) updateSize();
     if (S.cb.init) S.cb.init(*g_device);
     g_initialized = true;
-#if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
+#if defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
     ++g_testDeviceGeneration;
 #endif
 }
@@ -657,14 +657,14 @@ void requestWebGPUThen(bool startLoop) {
             g_canvasHasWebGPU = true;
             startWithDevice(std::move(device));
         } else {
-            emscripten_log(EM_LOG_WARN, "AIVERSE: %s; using WebGL2", error.c_str());
+            emscripten_log(EM_LOG_WARN, "Nemi: %s; using WebGL2", error.c_str());
             startWithDevice(webGLFallbackDevice());
         }
         if (startLoop) emscripten_set_main_loop_arg(frame, nullptr, 0, EM_FALSE);
     }, g_webGPUExplicit ? gfx::WebGPUAdapterFilter{} : gfx::WebGPUAdapterFilter{&webGPUAutoPrefersWebGL2});
     if (!asked) {
         g_webgpuRequestPending = false;
-        emscripten_log(EM_LOG_WARN, "AIVERSE: WebGPU is not available in this browser; using WebGL2");
+        emscripten_log(EM_LOG_WARN, "Nemi: WebGPU is not available in this browser; using WebGL2");
         startWithDevice(webGLFallbackDevice());
         if (startLoop) emscripten_set_main_loop_arg(frame, nullptr, 0, EM_FALSE);
     }
@@ -684,77 +684,77 @@ void startAfterStorage() {
     emscripten_set_main_loop_arg(frame, nullptr, 0, EM_FALSE);
 }
 
-void syncUserData() { aiverse_web_storage_sync(); }
+void syncUserData() { nemi_web_storage_sync(); }
 
 std::string clipboardText() { return state().clipboard; }
 bool openUrl(const std::string& url) {
     if (!detail::urlAllowed(url)) return false;
-    aiverse_web_open_url(url.c_str());
+    nemi_web_open_url(url.c_str());
     return true;
 }
 void setClipboardText(const std::string& s) {
     state().clipboard = s;
-    aiverse_web_clipboard_write(s.c_str());
+    nemi_web_clipboard_write(s.c_str());
 }
 
-} // namespace aiverse::platform
+} // namespace nemi::platform
 
 // Called from the hidden input's JS handlers.
 extern "C" {
-#if defined(AIVERSE_WEBGL_CONTEXT_ACCEPTANCE)
-EMSCRIPTEN_KEEPALIVE int aiverse_web_test_generation() {
-    return int(aiverse::platform::g_testDeviceGeneration);
+#if defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
+EMSCRIPTEN_KEEPALIVE int nemi_web_test_generation() {
+    return int(nemi::platform::g_testDeviceGeneration);
 }
-EMSCRIPTEN_KEEPALIVE int aiverse_web_test_frames() {
-    return int(aiverse::platform::g_testRenderedFrames);
+EMSCRIPTEN_KEEPALIVE int nemi_web_test_frames() {
+    return int(nemi::platform::g_testRenderedFrames);
 }
-EMSCRIPTEN_KEEPALIVE int aiverse_web_test_losses() {
-    return int(aiverse::platform::g_testContextLosses);
+EMSCRIPTEN_KEEPALIVE int nemi_web_test_losses() {
+    return int(nemi::platform::g_testContextLosses);
 }
-EMSCRIPTEN_KEEPALIVE int aiverse_web_test_suspended() {
-    return aiverse::platform::g_contextLost ? 1 : 0;
+EMSCRIPTEN_KEEPALIVE int nemi_web_test_suspended() {
+    return nemi::platform::g_contextLost ? 1 : 0;
 }
 #endif
-EMSCRIPTEN_KEEPALIVE void aiverse_web_char(int cp) {
-    aiverse::platform::Event e; e.type = aiverse::platform::EventType::Char; e.codepoint = uint32_t(cp);
-    aiverse::platform::detail::dispatch(e);
+EMSCRIPTEN_KEEPALIVE void nemi_web_char(int cp) {
+    nemi::platform::Event e; e.type = nemi::platform::EventType::Char; e.codepoint = uint32_t(cp);
+    nemi::platform::detail::dispatch(e);
 }
-EMSCRIPTEN_KEEPALIVE void aiverse_web_key(int code) {
-    if (code == 8) aiverse::platform::detail::dispatchKeyPress(aiverse::platform::Key::Backspace);
+EMSCRIPTEN_KEEPALIVE void nemi_web_key(int code) {
+    if (code == 8) nemi::platform::detail::dispatchKeyPress(nemi::platform::Key::Backspace);
 }
-EMSCRIPTEN_KEEPALIVE void aiverse_web_ended() { aiverse::platform::detail::textInputEndedByUser(); }
-EMSCRIPTEN_KEEPALIVE void aiverse_web_keyboard(float h) { aiverse::platform::detail::setKeyboardHeight(h); }
-EMSCRIPTEN_KEEPALIVE void aiverse_web_start() { aiverse::platform::startAfterStorage(); }
+EMSCRIPTEN_KEEPALIVE void nemi_web_ended() { nemi::platform::detail::textInputEndedByUser(); }
+EMSCRIPTEN_KEEPALIVE void nemi_web_keyboard(float h) { nemi::platform::detail::setKeyboardHeight(h); }
+EMSCRIPTEN_KEEPALIVE void nemi_web_start() { nemi::platform::startAfterStorage(); }
 // Called from JS with strings allocated by stringToNewUTF8: copy, then free.
-EMSCRIPTEN_KEEPALIVE void aiverse_web_plugin_reply(double id, int ok, char* text) {
+EMSCRIPTEN_KEEPALIVE void nemi_web_plugin_reply(double id, int ok, char* text) {
     std::string s = text ? text : "";
     std::free(text);
-    aiverse::plugins::detail::completeCall(uint64_t(id), ok != 0, s);
+    nemi::plugins::detail::completeCall(uint64_t(id), ok != 0, s);
 }
-EMSCRIPTEN_KEEPALIVE void aiverse_web_plugin_event(char* plugin, char* event, char* data) {
+EMSCRIPTEN_KEEPALIVE void nemi_web_plugin_event(char* plugin, char* event, char* data) {
     std::string p = plugin ? plugin : "", e = event ? event : "", d = data ? data : "{}";
     std::free(plugin); std::free(event); std::free(data);
-    aiverse::plugins::emit(p, e, d);
+    nemi::plugins::emit(p, e, d);
 }
-EMSCRIPTEN_KEEPALIVE void aiverse_web_fullscreen_changed(int on) {
-    aiverse::platform::detail::state().fullscreen = on != 0;
-    aiverse::platform::Event e; e.type = aiverse::platform::EventType::Resized; aiverse::platform::detail::dispatch(e);
+EMSCRIPTEN_KEEPALIVE void nemi_web_fullscreen_changed(int on) {
+    nemi::platform::detail::state().fullscreen = on != 0;
+    nemi::platform::Event e; e.type = nemi::platform::EventType::Resized; nemi::platform::detail::dispatch(e);
 }
-EMSCRIPTEN_KEEPALIVE void aiverse_web_clip_begin() { aiverse::platform::g_pasteText.clear(); }
-EMSCRIPTEN_KEEPALIVE void aiverse_web_clip_char(int cp) {
+EMSCRIPTEN_KEEPALIVE void nemi_web_clip_begin() { nemi::platform::g_pasteText.clear(); }
+EMSCRIPTEN_KEEPALIVE void nemi_web_clip_char(int cp) {
     uint32_t c = uint32_t(cp);
-    std::string& s = aiverse::platform::g_pasteText;
+    std::string& s = nemi::platform::g_pasteText;
     if (c < 0x80) s += char(c);
     else if (c < 0x800) { s += char(0xC0 | (c >> 6)); s += char(0x80 | (c & 63)); }
     else if (c < 0x10000) { s += char(0xE0 | (c >> 12)); s += char(0x80 | ((c >> 6) & 63)); s += char(0x80 | (c & 63)); }
     else { s += char(0xF0 | (c >> 18)); s += char(0x80 | ((c >> 12) & 63)); s += char(0x80 | ((c >> 6) & 63)); s += char(0x80 | (c & 63)); }
 }
-EMSCRIPTEN_KEEPALIVE void aiverse_web_clip_end() {
-    using namespace aiverse::platform;
+EMSCRIPTEN_KEEPALIVE void nemi_web_clip_end() {
+    using namespace nemi::platform;
     detail::state().clipboard = g_pasteText;
     Event e; e.type = EventType::KeyDown; e.key = Key::V; e.mods = g_pasteMods; detail::dispatch(e);
     e.type = EventType::KeyUp; detail::dispatch(e);
 }
 }
 
-int main(int argc, char** argv) { return aiverseMain(argc, argv); }
+int main(int argc, char** argv) { return nemiMain(argc, argv); }

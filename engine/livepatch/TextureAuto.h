@@ -6,7 +6,7 @@
 #include <thread>
 #endif
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 enum class TextureRoute { Cpu, Gpu, Refused };
 // Prefer GPU only for the existing resident Metal/Vulkan compute routes
 // when the graph's size/work justifies dispatch, readback and transfer.
@@ -142,4 +142,4 @@ private:
     std::function<void()> deferred_;
 #endif
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

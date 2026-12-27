@@ -17,7 +17,7 @@
 #include "AudioReverb.h"
 #include "propagation/SoundSpace.h"
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 // Streaming decoder for music (implemented on top of miniaudio in AudioDecode.cpp).
 class StreamDecoder {
@@ -236,4 +236,4 @@ private:
     std::shared_ptr<const std::vector<SoundGroupDef>> groupDefs_;
 };
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

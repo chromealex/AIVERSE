@@ -6,7 +6,7 @@
 #include <random>
 #include <vector>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 struct LocalProposal {
     Envelope envelope;
     std::vector<std::uint8_t> payload;
@@ -47,4 +47,4 @@ inline std::optional<LocalProposal> createLocalProposal(const Scope& scope,std::
         return p;
     }catch(...){return {};}
 }
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

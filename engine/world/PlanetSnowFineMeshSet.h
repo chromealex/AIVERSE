@@ -6,7 +6,7 @@
 #include "engine/spatial/Surface.h"
 #include <memory>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct PlanetSnowFineMeshSet {
     using Cells=std::map<PlanetTrackKey,std::shared_ptr<const PlanetSnowCellMesh>>;
     std::shared_ptr<const game::Surface> geometry;
@@ -83,4 +83,4 @@ inline std::optional<PlanetSnowRegionMesh> buildPlanetSnowSurfaceRegion(
         const auto* mesh=fine.cell(body,{face,x,y});return mesh?mesh->get():nullptr;
     });
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

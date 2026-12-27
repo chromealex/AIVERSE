@@ -1,15 +1,15 @@
 // Subsurface / translucency through the production Renderer3D on real Linux GLES3 (EGL llvmpipe) and Vulkan
-// (lavapipe): `aiverse_subsurface_frame gles3|vulkan`.
+// (lavapipe): `nemi_subsurface_frame gles3|vulkan`.
 //
 //   * a leaf (double-sided quad) with the sun BEHIND it glows from the back in the transmissionTint colour;
 //   * the same leaf lit only by a point lamp behind it glows too (local lights);
 //   * thick wax transmits less sun than thin wax (path length from the sun shadow map);
 //   * mode none and the pre-block fields (thinTransmission, sss*) give the same frame as before the block.
 //
-// Former-frame check: AIVERSE_SSS_WRITE_DIR=<dir> writes every capture as PPM; AIVERSE_SSS_BASELINE_DIR=<dir>
+// Former-frame check: NEMI_SSS_WRITE_DIR=<dir> writes every capture as PPM; NEMI_SSS_BASELINE_DIR=<dir>
 // compares the captures of the "legacy-*" and "none-*" cases against PPMs written by a build of the previous
 // main (the cases only use fields that existed there, so this file also compiles on it) and fails on any
-// changed byte. AIVERSE_SSS_EVIDENCE_DIR=<dir> writes the preset comparison captures as PNG-free PPMs.
+// changed byte. NEMI_SSS_EVIDENCE_DIR=<dir> writes the preset comparison captures as PNG-free PPMs.
 #include "engine/gfx/Gfx.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/data/Json.h"
@@ -19,7 +19,7 @@
 #include "engine/render/Renderer3D.h"
 #if __has_include("engine/render/Subsurface.h")
 #include "engine/render/Subsurface.h"
-#define AIVERSE_HAS_SUBSURFACE_BLOCK 1
+#define NEMI_HAS_SUBSURFACE_BLOCK 1
 #endif
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -37,8 +37,8 @@
 #include <vector>
 
 namespace {
-namespace gfx = aiverse::gfx;
-using namespace aiverse::render;
+namespace gfx = nemi::gfx;
+using namespace nemi::render;
 constexpr int kSide = 96;
 int g_checks = 0, g_failures = 0;
 void check(bool ok, const std::string& what) {
@@ -222,7 +222,7 @@ struct Host {
         if (hdr) {
             if (!post.init(*dev)) { check(false, "PRISMA init"); return {}; }
             post.setQuality(PrismaQuality::High);
-            PrismaSettings ps = parsePrisma(aiverse::Json::parse(R"({"effects":[{"type":"bloom","threshold":64,"intensity":0.01}]})"), aiverse::Json());
+            PrismaSettings ps = parsePrisma(nemi::Json::parse(R"({"effects":[{"type":"bloom","threshold":64,"intensity":0.01}]})"), nemi::Json());
             ps.hdr = HdrMode::On;
             post.setSettings(ps);
         }
@@ -274,7 +274,7 @@ void record(const std::string& name, const Frame& f) {
 void evidence(const std::string& name, const Frame& f) {
     if (!g_evidenceDir.empty() && valid(f)) writePpm(f, g_evidenceDir + "/" + g_backend + "-" + name + ".ppm");
 }
-#if defined(AIVERSE_HAS_SUBSURFACE_BLOCK)
+#if defined(NEMI_HAS_SUBSURFACE_BLOCK)
 // Ray-traced reflections (Vulkan ray query): a mirror floor reflecting a leaf that has the sun behind it. The hit
 // shading (RtHitShading.h / RtReflectionShaders.h) evaluates the same subsurface core as the raster shader.
 // Returns the mean luminance of the floor rows (bottom third) or -1 when RT is unavailable.
@@ -301,7 +301,7 @@ double rtFloorLuma(gfx::Device& dev, const Material& leafMat, bool rt) {
     std::string fx = R"([{"type":"bloom","threshold":64,"intensity":0.01})";
     if (rt) fx += R"(,{"type":"rayTracedReflections","mode":"full","resolutionScale":1,"temporal":false,"denoise":false})";
     fx += "]";
-    PrismaSettings ps = parsePrisma(aiverse::Json::parse("{\"effects\":" + fx + "}"), aiverse::Json());
+    PrismaSettings ps = parsePrisma(nemi::Json::parse("{\"effects\":" + fx + "}"), nemi::Json());
     ps.hdr = HdrMode::On;
     post.setSettings(ps);
     Camera cam; cam.target = {0, 0.3f, -0.6f}; cam.distance = 4.0f; cam.pitch = 0.42f; cam.yaw = 0;
@@ -338,16 +338,16 @@ double rtFloorLuma(gfx::Device& dev, const Material& leafMat, bool rt) {
 #endif
 } // namespace
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     if (argc < 2 || (std::string(argv[1]) != "gles3" && std::string(argv[1]) != "vulkan")) {
-        std::fputs("Usage: aiverse_subsurface_frame {gles3|vulkan}\n", stderr);
+        std::fputs("Usage: nemi_subsurface_frame {gles3|vulkan}\n", stderr);
         return 2;
     }
     g_backend = argv[1];
     const bool vulkan = g_backend == "vulkan";
-    if (const char* d = std::getenv("AIVERSE_SSS_WRITE_DIR")) g_writeDir = d;
-    if (const char* d = std::getenv("AIVERSE_SSS_BASELINE_DIR")) g_baselineDir = d;
-    if (const char* d = std::getenv("AIVERSE_SSS_EVIDENCE_DIR")) g_evidenceDir = d;
+    if (const char* d = std::getenv("NEMI_SSS_WRITE_DIR")) g_writeDir = d;
+    if (const char* d = std::getenv("NEMI_SSS_BASELINE_DIR")) g_baselineDir = d;
+    if (const char* d = std::getenv("NEMI_SSS_EVIDENCE_DIR")) g_evidenceDir = d;
     EglOwner egl;
     std::unique_ptr<gfx::Device> dev;
     if (vulkan) {
@@ -406,7 +406,7 @@ int aiverseMain(int argc, char** argv) {
     // Pre-block physics that must hold on any build: a back-lit thin sheet is brighter than an opaque one.
     check(mean(legacyThin, c, c).luma() > mean(noneBack, c, c).luma() + 0.02, "legacy thin sheet glows from the back");
 
-#if defined(AIVERSE_HAS_SUBSURFACE_BLOCK)
+#if defined(NEMI_HAS_SUBSURFACE_BLOCK)
     // ---- the block: explicit legacy-equivalent rows give the same frame as the old fields
     {
         Material explicitThin = plain;
@@ -510,11 +510,11 @@ int aiverseMain(int argc, char** argv) {
             evidence("preset-" + name + "-box-shadowed", host.shot(scaled, shadowed, "box"));
         }
 #endif
-    // ---- relative cost on this device: 64 leaves, none vs foliage (AIVERSE_SSS_PERF=1, software GPU here)
-    if (std::getenv("AIVERSE_SSS_PERF")) {
+    // ---- relative cost on this device: 64 leaves, none vs foliage (NEMI_SSS_PERF=1, software GPU here)
+    if (std::getenv("NEMI_SSS_PERF")) {
         Material leafMat = plain; leafMat.baseColor = {0.35f, 0.7f, 0.25f, 1};
         Material sss = leafMat;
-#if defined(AIVERSE_HAS_SUBSURFACE_BLOCK)
+#if defined(NEMI_HAS_SUBSURFACE_BLOCK)
         sss.subsurface = subsurfacePreset("foliage");
 #endif
         Material legacy = leafMat; legacy.thinTransmission = 0.35f;   // former field, same permutation path now
@@ -534,7 +534,7 @@ int aiverseMain(int argc, char** argv) {
                 const auto t0 = std::chrono::steady_clock::now();
                 dev->beginFrame(side, side);
                 r.beginScene(cam, side, side);
-                for (int k = 0; k < (std::getenv("AIVERSE_SSS_PERF_NOLAMPS") ? 0 : 4); ++k) {
+                for (int k = 0; k < (std::getenv("NEMI_SSS_PERF_NOLAMPS") ? 0 : 4); ++k) {
                     PointLight l; l.pos = {float(k % 2) * 6 - 3, 0.5f, -2}; l.radius = 6; l.intensity = 1.5f;
                     r.lights.add(l);
                 }
@@ -549,7 +549,7 @@ int aiverseMain(int argc, char** argv) {
                 dev->endFrame();
                 dev->waitForResourceIdle();
                 const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-                if (std::getenv("AIVERSE_SSS_PERF_TRACE")) std::printf("  frame %d: %.2f ms\n", f, ms);
+                if (std::getenv("NEMI_SSS_PERF_TRACE")) std::printf("  frame %d: %.2f ms\n", f, ms);
                 if (f >= 4) total += ms;
             }
             std::printf("[subsurface] perf %s: %.2f ms/frame (64 leaves, 256x256, 4 lamps, %s)\n",

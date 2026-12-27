@@ -14,7 +14,7 @@
 #include <vector>
 #include "../../render/AnimationGraph.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // The drawn values. Defaults = no change.
 struct EntityFxValues {
@@ -78,4 +78,4 @@ struct EntityFxStore {
     void advance(float dt) { entries.each([dt](EntityFxEntry& e) { e.age += dt; }); }
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

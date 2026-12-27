@@ -1,7 +1,7 @@
 #pragma once
 #include "RuntimeBuildingGenerator.h"
 #include "BuildingCpuCache.h"
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 // Full binary key (not hash-only). Includes the transform so cached
 // physics boxes cannot be returned at a different world location.
 // For reusable instance geometry request origin={} and yaw=0.

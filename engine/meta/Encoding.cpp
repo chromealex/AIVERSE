@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace aiverse::meta::enc {
+namespace nemi::meta::enc {
 
 std::string base64(const uint8_t* p, size_t n, bool url, bool pad) { return data::base64Encode(p, n, url, pad); }
 
@@ -34,7 +34,7 @@ std::optional<std::vector<uint8_t>> unhex(std::string_view s) {
     return out;
 }
 
-std::array<uint8_t, 32> sha256(const void* data, size_t n) { return aiverse::data::sha256(data, n); }
+std::array<uint8_t, 32> sha256(const void* data, size_t n) { return nemi::data::sha256(data, n); }
 
 std::array<uint8_t, 32> hmacSha256(std::string_view key, std::string_view message) {
     uint8_t k[64] = {};
@@ -42,11 +42,11 @@ std::array<uint8_t, 32> hmacSha256(std::string_view key, std::string_view messag
     else std::memcpy(k, key.data(), key.size());
     uint8_t ipad[64], opad[64];
     for (int i = 0; i < 64; ++i) { ipad[i] = k[i] ^ 0x36; opad[i] = k[i] ^ 0x5c; }
-    aiverse::data::Sha256 inner;
+    nemi::data::Sha256 inner;
     inner.update(ipad, 64);
     inner.update(reinterpret_cast<const uint8_t*>(message.data()), message.size());
     const auto ih = inner.finish();
-    aiverse::data::Sha256 outer;
+    nemi::data::Sha256 outer;
     outer.update(opad, 64);
     outer.update(ih.data(), ih.size());
     return outer.finish();
@@ -59,4 +59,4 @@ bool equalBytes(const uint8_t* a, size_t an, const uint8_t* b, size_t bn) {
     return diff == 0;
 }
 
-} // namespace aiverse::meta::enc
+} // namespace nemi::meta::enc

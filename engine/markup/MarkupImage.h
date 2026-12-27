@@ -2,7 +2,7 @@
 #include "MarkupSession.h"
 #include <span>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 // Attachment is a copy of the captured image, never a new gameplay frame.
 // Output is bounded for chat sharing; normalized marks survive resizing.
 struct Image {
@@ -92,4 +92,4 @@ inline std::optional<Image> attachmentImage(FrameKey frame, std::span<const std:
     }
     return out;
 }
-} // namespace aiverse::markup
+} // namespace nemi::markup

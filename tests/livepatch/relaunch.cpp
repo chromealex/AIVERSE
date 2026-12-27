@@ -11,10 +11,10 @@
 #include <memory>
 #include <string>
 
-std::unique_ptr<aiverse::game::NativeModule> createPulseModule();
-std::unique_ptr<aiverse::game::NativeModule> createPulseModuleV2();
+std::unique_ptr<nemi::game::NativeModule> createPulseModule();
+std::unique_ptr<nemi::game::NativeModule> createPulseModuleV2();
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 int failures = 0;
@@ -25,7 +25,7 @@ const std::string kPatch(32, 'c'), kBuild(40, 'a'), kProject(64, 'b');
 }
 
 int main() {
-    const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms/";
+    const std::string base = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms/";
     Json rules, map;
     try {
         rules = readComposedJson(base + "rules.json", fileReader());

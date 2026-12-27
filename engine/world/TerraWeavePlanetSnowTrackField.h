@@ -7,7 +7,7 @@
 #include <limits>
 #include <memory>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 static_assert(planetTrackOne==kQ16One);
 inline PlanetTrackBasis planetSnowTrackBasis(){
     PlanetTrackBasis result{};
@@ -112,4 +112,4 @@ inline std::shared_ptr<const PlanetSnowTrackField> freezePlanetSnowTrackField(
     }
     return out;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

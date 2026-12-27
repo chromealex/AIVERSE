@@ -1,7 +1,7 @@
 // Synthetic completed GPU timing trace; not a benchmark or device measurement.
 #include "engine/fx/SpectraFunctionalTimingQuality.h"
 #include <cstdio>
-using namespace aiverse::spectra::functional;
+using namespace nemi::spectra::functional;
 int main(){
     TimingQualityPolicy p;p.enabled=true;p.targetMs=2;
     TimingQualityGovernor g;

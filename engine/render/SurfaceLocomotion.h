@@ -1,6 +1,6 @@
 #pragma once
 #include "AnimationContacts.h"
-namespace aiverse::render {
+namespace nemi::render {
 struct SurfaceLocomotionReport {
     bool active=false,attached=false;
     int supports=0,stepping=0;

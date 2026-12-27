@@ -15,7 +15,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 // One pending readback may refer to a later submission. Keep a short
 // history of presentation metadata only. Unmatched serials have no known tick.
@@ -118,4 +118,4 @@ private:
     std::size_t bytes_=0;
 };
 
-} // namespace aiverse::markup
+} // namespace nemi::markup

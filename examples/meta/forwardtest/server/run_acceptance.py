@@ -21,7 +21,7 @@ if args.phase=='start':
  print('server started')
 elif args.phase=='seed':
  # Server-owned local match: never accept a score from the player client.
- match=subprocess.run([str(tmp/'client/engine/aiverse_headless'),'--project',str(tmp/'public-content'),'--seed','3'],capture_output=True,text=True,check=True)
+ match=subprocess.run([str(tmp/'client/engine/nemi_headless'),'--project',str(tmp/'public-content'),'--seed','3'],capture_output=True,text=True,check=True)
  (tmp/'evidence/match.log').write_text(match.stdout+match.stderr)
  assert 'Result: winner=Blue' in match.stdout, 'Expected mapped player-one (Blue) to win'
  assert rpc(dict(service='profile',action='create',operation='server-create-v1',arguments={}))['code'] in (0,1)

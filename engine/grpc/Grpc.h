@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::grpc {
+namespace nemi::grpc {
 
 enum class StatusCode : int {
     Ok = 0, Cancelled = 1, Unknown = 2, InvalidArgument = 3, DeadlineExceeded = 4, NotFound = 5,
@@ -100,7 +100,7 @@ struct ChannelConfig {
     std::shared_ptr<CallGate> gate; // null = no unary throttling
     RetryPolicy retry;
     uint32_t connectTimeoutMs = 10000;
-    std::string userAgent = "aiverse-grpc/1.0";
+    std::string userAgent = "nemi-grpc/1.0";
     std::function<uint64_t()> nowMs; // monotonic milliseconds; default steady_clock
 };
 
@@ -245,4 +245,4 @@ std::string percentDecode(std::string_view s);
 std::string base64Encode(std::string_view bytes);
 bool base64Decode(std::string_view text, std::string &out);
 
-} // namespace aiverse::grpc
+} // namespace nemi::grpc

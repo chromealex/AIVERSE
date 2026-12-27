@@ -13,7 +13,7 @@
 #include "../../data/Json.h"
 #include "../../sim/Replay.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 Member* Server::Impl::member(Room& r, uint32_t clientId) {
     if (!r.match) return nullptr;
@@ -675,4 +675,4 @@ std::string Server::Impl::saveReplay(const MatchRecord& M, uint32_t endTick, uin
     return path;
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net

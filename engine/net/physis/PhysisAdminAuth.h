@@ -13,7 +13,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::physis::remote::admin {
+namespace nemi::physis::remote::admin {
 
 inline constexpr std::uint32_t kAuthMagic=0x41485950u; // "PHYA"
 inline constexpr std::uint16_t kAuthVersion=1;
@@ -176,4 +176,4 @@ private:
     net::Key secret_;
 };
 
-} // namespace aiverse::physis::remote::admin
+} // namespace nemi::physis::remote::admin

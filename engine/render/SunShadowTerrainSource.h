@@ -8,7 +8,7 @@
 #include <limits>
 #include <optional>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr uint32_t kSunVsmTerrainVertexStride=36;
 inline constexpr uint32_t kSunVsmTerrainMorphOffset=28;
 
@@ -91,4 +91,4 @@ int sunVsmTerrainResidentLevel(int desired,int levels,const Resident& resident){
     if(!resident(k))while(k>0&&!resident(k))--k;
     return resident(k)?k:-1;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

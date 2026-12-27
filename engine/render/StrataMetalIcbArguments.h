@@ -3,7 +3,7 @@
 #include "StrataGpuCulling.h"
 #include <limits>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Metal ICB's existing encoder requires 2..256 command slots, each with
 // its own instance uniform record. A single primitive can contribute
@@ -24,7 +24,7 @@ struct MetalIcbArgumentParams {
 };
 static_assert(sizeof(MetalIcbArgumentParams)==40);
 
-inline constexpr char kMetalIcbArgumentsMsl[]=AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr char kMetalIcbArgumentsMsl[]=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Selected {
@@ -119,4 +119,4 @@ private:
     gfx::ComputeHandle pipeline_{};
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

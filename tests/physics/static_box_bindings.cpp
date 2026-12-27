@@ -5,7 +5,7 @@
 #include <cassert>
 #include <iostream>
 
-using namespace aiverse::physics;
+using namespace nemi::physics;
 struct FakeScene {
     std::map<std::uint32_t,std::uint32_t> live;
     std::uint32_t next=1, attempts=0, failAt=0;

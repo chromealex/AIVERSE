@@ -16,7 +16,7 @@
 #include "engine/render/GpuOwnedMemory.h"
 #include "engine/view/FogStyle.h"
 
-namespace aiverse::view {
+namespace nemi::view {
 
 // Fog of war has no end: the sheet and the 3D layer run this many world units past every map edge, and out
 // there everything reads as never explored (docs/fog-of-war.md "Past the map edge").
@@ -227,4 +227,4 @@ private:
     std::function<void(std::vector<uint8_t>&, int)> blur_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

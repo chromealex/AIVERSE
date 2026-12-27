@@ -17,8 +17,8 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-namespace aiverse::studio {
-namespace pfi = aiverse::lib::gameplay::inputflow;
+namespace nemi::studio {
+namespace pfi = nemi::lib::gameplay::inputflow;
 class StudioPanelInput {
 public:
     using Key=platform::Key;

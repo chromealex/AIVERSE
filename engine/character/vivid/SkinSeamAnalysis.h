@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct SkinSeamConflict {
     std::uint32_t vertex=0;
     std::size_t firstMesh=0,firstPrimitive=0;
@@ -78,4 +78,4 @@ public:
         return conflicts;
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

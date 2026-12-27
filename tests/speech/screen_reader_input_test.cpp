@@ -2,7 +2,7 @@
 #include "apps/client/ScreenReaderInput.h"
 #include <cstdio>
 
-using namespace aiverse;
+using namespace nemi;
 static int g_fail = 0, g_pass = 0;
 #define CHECK(c) do { if (c) ++g_pass; else { ++g_fail; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 

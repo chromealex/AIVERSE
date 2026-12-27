@@ -7,7 +7,7 @@
 #include <vector>
 #include <utility>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 namespace {
 void check(bool v, const char* message) { if (!v) throw std::runtime_error(message); }
 void write32(std::string& b, size_t at, uint32_t v) {

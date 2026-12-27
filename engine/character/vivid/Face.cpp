@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 constexpr std::array<std::string_view, kChannelCount> kNames{{
     "browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight",
@@ -197,4 +197,4 @@ bool FaceController::advance(float dt) noexcept {
 }
 void FaceController::snap() noexcept { frame_ = target(); }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

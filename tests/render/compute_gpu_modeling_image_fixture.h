@@ -1,7 +1,7 @@
 #pragma once
 #include "compute_gpu_common.h"
-#include "libraries/include/aiverselib/modeling/GpuImageMatch.h"
-#include "libraries/include/aiverselib/modeling/GpuOutline.h"
+#include "libraries/include/nemilib/modeling/GpuImageMatch.h"
+#include "libraries/include/nemilib/modeling/GpuOutline.h"
 
 // Modeling: model from a picture and 3D text GPU twins against their CPU references (header-only references, so this
 // fixture needs no library link).
@@ -12,9 +12,9 @@
 //    counts, row/column extents) on random masks and mappings.
 //  - modeling.outline_extrude (Tolerance): outlineRingVertex for contours with sharp and smooth corners and chamfer /
 //    round rings: positions within 1e-6 + 1e-6 |p|, normals within 1e-5.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace modeling_image {
-using namespace aiverse::modeling;
+using namespace nemi::modeling;
 inline void addSphere(std::vector<ScreenTriangle>& out, float cx, float cy, float r, float z0, int seg) {
     // screen-space UV sphere: front hemisphere depth from z0 (near) to z0 + r / 400
     auto P = [&](int i, int j) {
@@ -43,7 +43,7 @@ inline void addTriangle(std::vector<ScreenTriangle>& out, std::array<float, 4> a
 } // namespace modeling_image
 
 inline void runModelingImage(gfx::Device& d) {
-    using namespace aiverse::modeling;
+    using namespace nemi::modeling;
     using namespace modeling_image;
     if (!GpuImageMatch::supported(d) || !GpuOutline::supported(d)) {
         std::cout << "COMPUTE GPU modeling image/text SKIP\n";
@@ -197,4 +197,4 @@ inline void runModelingImage(gfx::Device& d) {
     }
     std::cout << "COMPUTE GPU modeling image/text PASS\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

@@ -22,11 +22,11 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 struct Clip;
 }
 
-namespace aiverse::audio::contact {
+namespace nemi::audio::contact {
 
 struct Material {
     std::string name;
@@ -124,4 +124,4 @@ private:
 void resonatorBank(float* x, float* y, const float* cos, const float* sin, const float* gain, const float* out, int padded,
                    const float* force, float* sum, int count, simd::SimdBackend backend = simd::SimdBackend::Auto);
 
-} // namespace aiverse::audio::contact
+} // namespace nemi::audio::contact

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <span>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 struct LegacyClipInstance {
     GpuBounds local{};
@@ -68,4 +68,4 @@ inline bool legacyClipEnvelope(const float (&vp)[16],
     return true;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

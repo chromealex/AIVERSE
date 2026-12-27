@@ -3,7 +3,7 @@
 #include <chrono>
 #include <iostream>
 #include <thread>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 
 static CaveCertifiedChunk example(ChunkKey3 key,bool fine) {
     CaveCertifiedChunk c;

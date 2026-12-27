@@ -6,8 +6,8 @@
 // need an uploaded GPU BVH/SDF and shader-level visibility classification.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::render::gi_gpu {
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+namespace nemi::render::gi_gpu {
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kMetalSmallScene = "";
 #else
 inline constexpr const char* kMetalSmallScene = R"MSL(
@@ -191,4 +191,4 @@ kernel void cs_main(uint jobIndex [[thread_position_in_grid]],
 }
 )MSL";
 #endif
-} // namespace aiverse::render::gi_gpu
+} // namespace nemi::render::gi_gpu

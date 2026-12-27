@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 constexpr const char* kFoe = "mechanic_trial_foe";
 constexpr const char* kAlly = "mechanic_trial_ally";
@@ -167,4 +167,4 @@ Json mechanicTrial(const Json& rules, const playtest::MechanicPlan& plan, uint64
     return out;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

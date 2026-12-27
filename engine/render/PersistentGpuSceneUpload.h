@@ -11,7 +11,7 @@
 #include <cstring>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class PersistentGpuSceneUpload {
 public:
     static constexpr uint32_t kFrames = 3;
@@ -97,4 +97,4 @@ private:
     gfx::Device& device_;
     std::array<Slot, kFrames> slots_{};
 };
-} // namespace aiverse::render
+} // namespace nemi::render

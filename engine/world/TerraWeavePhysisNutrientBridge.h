@@ -10,18 +10,18 @@
 
 #if __has_include("engine/physis/PhysisPresentation.h")
 #include "engine/physis/PhysisPresentation.h"
-#define AIVERSE_TERRAWEAVE_HAS_PHYSIS_NATURE 1
+#define NEMI_TERRAWEAVE_HAS_PHYSIS_NATURE 1
 #else
-#define AIVERSE_TERRAWEAVE_HAS_PHYSIS_NATURE 0
+#define NEMI_TERRAWEAVE_HAS_PHYSIS_NATURE 0
 #endif
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline constexpr bool terraweavePhysisWeatherAvailable() {
-    return AIVERSE_TERRAWEAVE_HAS_PHYSIS_NATURE != 0;
+    return NEMI_TERRAWEAVE_HAS_PHYSIS_NATURE != 0;
 }
 
-#if AIVERSE_TERRAWEAVE_HAS_PHYSIS_NATURE
+#if NEMI_TERRAWEAVE_HAS_PHYSIS_NATURE
 inline physis::NatureFieldSample requireTerraWeavePhysisSample(
         const World& source,int64_t xCm,int64_t zCm) {
     if(xCm<=-kWorldLimitCm || xCm>=kWorldLimitCm ||
@@ -54,7 +54,7 @@ inline int32_t physisTemperatureCentiC(Real value) {
 
 inline ForestDeadwoodClimateSampler makeTerraWeavePhysisDecayClimate(
         const World& world) {
-#if AIVERSE_TERRAWEAVE_HAS_PHYSIS_NATURE
+#if NEMI_TERRAWEAVE_HAS_PHYSIS_NATURE
     return [&world](const ForestDeadwoodRecord& wood){
         const auto sample=requireTerraWeavePhysisSample(
             world,wood.xCm,wood.zCm);
@@ -71,7 +71,7 @@ inline ForestDeadwoodClimateSampler makeTerraWeavePhysisDecayClimate(
 
 inline ForestNutrientWeatherSampler makeTerraWeavePhysisNutrientWeather(
         const World& world) {
-#if AIVERSE_TERRAWEAVE_HAS_PHYSIS_NATURE
+#if NEMI_TERRAWEAVE_HAS_PHYSIS_NATURE
     return [&world](int64_t xCm,int64_t zCm){
         const auto sample=requireTerraWeavePhysisSample(
             world,xCm,zCm);
@@ -88,6 +88,6 @@ inline ForestNutrientWeatherSampler makeTerraWeavePhysisNutrientWeather(
 #endif
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave
 
-#undef AIVERSE_TERRAWEAVE_HAS_PHYSIS_NATURE
+#undef NEMI_TERRAWEAVE_HAS_PHYSIS_NATURE

@@ -33,7 +33,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 inline constexpr size_t kLiquaMaxVolumes = 32;
 inline constexpr size_t kLiquaMaxItems = 64; // fills, emitters, drains per volume
@@ -608,4 +608,4 @@ inline LiquaRunStats liquaRun(const LiquaVolumeDesc& d, int ticks) {
     });
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

@@ -8,7 +8,7 @@
   "use strict";
   var NAME = "xsolla";
   var cfg = {}, headers = {}, handedToken = null;
-  var emit = function (ev, data) { window.AiversePlugins.emit(NAME, ev, data || {}); };
+  var emit = function (ev, data) { window.NemiPlugins.emit(NAME, ev, data || {}); };
   function sku(id) { return (cfg.items && cfg.items[id]) || id; }
   function post(url, body) {
     var h = { "Content-Type": "application/json" };
@@ -21,7 +21,7 @@
   }
   function micros(amount) { return Math.round(parseFloat(amount || "0") * 1e6); }
 
-  window.AiversePlugins.register(NAME, {
+  window.NemiPlugins.register(NAME, {
     init: function (config) {
       cfg = config || {};
       headers = cfg.headers || {};

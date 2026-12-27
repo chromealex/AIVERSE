@@ -7,7 +7,7 @@
 #include "engine/view/LiveAppearanceMaterialTarget.h"
 #include <charconv>
 #include <functional>
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 inline std::optional<int> parseEffectAddress(std::string_view s) noexcept {
     if(!s.starts_with("effect:"))return {};
     s.remove_prefix(7);
@@ -206,4 +206,4 @@ private:
     BeginProgram program_;
     BeginGraph graph_;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

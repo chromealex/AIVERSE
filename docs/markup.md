@@ -6,10 +6,10 @@ Development-only, genre-independent tooling; not a gameplay system and not a sec
 
 User rule: a checkbox "MARKUP in Release build" with a red danger sign, so testers can mark a problem on the real Release build and send it to the agent.
 
-- Where: Studio Build window, card "MARKUP in Release" (red warning sign, the risks listed under the checkbox); `game.json` `"markup": {"release": true}`; `aiversebuild --markup-release`; MCP `build_start {markupRelease: true}` (with `markup: true` and the bridge running it also has Send to Agent). Off by default.
-- What it does: the Release build is compiled with `AIVERSE_MARKUP_RELEASE` (CMake option of the same name). Every MARKUP guard is `!defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)`, so the Release build carries the MARKUP host and overlay, LivePatch and, with the bridge identity, the Agent Bridge client; the engine itself stays optimised (asserts stay off). With the bridge CA, the Android release APK trusts the bridge certificate too (`src/release` network security config). Debug builds are unchanged.
-- Risks (shown in Studio and printed in red by `aiversebuild`): anyone who runs the build can pause the game and change it live, and the build talks to the bridge computer and trusts its certificate. Never publish it or hand it to players.
-- Never together with the protected build: Studio refuses to turn on either while the other is on, `aiversebuild` stops with an error, MCP `build_start` refuses, and CMake stops if `AIVERSE_MARKUP_RELEASE` meets any `AIVERSE_PROTECT*` variable.
+- Where: Studio Build window, card "MARKUP in Release" (red warning sign, the risks listed under the checkbox); `game.json` `"markup": {"release": true}`; `nemibuild --markup-release`; MCP `build_start {markupRelease: true}` (with `markup: true` and the bridge running it also has Send to Agent). Off by default.
+- What it does: the Release build is compiled with `NEMI_MARKUP_RELEASE` (CMake option of the same name). Every MARKUP guard is `!defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)`, so the Release build carries the MARKUP host and overlay, LivePatch and, with the bridge identity, the Agent Bridge client; the engine itself stays optimised (asserts stay off). With the bridge CA, the Android release APK trusts the bridge certificate too (`src/release` network security config). Debug builds are unchanged.
+- Risks (shown in Studio and printed in red by `nemibuild`): anyone who runs the build can pause the game and change it live, and the build talks to the bridge computer and trusts its certificate. Never publish it or hand it to players.
+- Never together with the protected build: Studio refuses to turn on either while the other is on, `nemibuild` stops with an error, MCP `build_start` refuses, and CMake stops if `NEMI_MARKUP_RELEASE` meets any `NEMI_PROTECT*` variable.
 - Not covered in Release: the Android image clipboard provider stays in the debug source set (Copy for agent on Android needs a Debug build; Send to Agent works).
 
 ## Owner rule: no rebuild (2026-12-12)
@@ -30,7 +30,7 @@ The primary button "Copy for agent" prepares portable plain text with the develo
 
 ## Stage 2A: standalone packaged Debug client
 
-The regular `AiverseGame` entry point now installs `MarkupDebugHost` only when NDEBUG is absent. The native packager already accepts `--config Debug` and `--config Release`; no Studio process, editor connection, GitHub token or network dependency is required to use the local annotation UI.
+The regular `NemiGame` entry point now installs `MarkupDebugHost` only when NDEBUG is absent. The native packager already accepts `--config Debug` and `--config Release`; no Studio process, editor connection, GitHub token or network dependency is required to use the local annotation UI.
 
 - Desktop F9 enters/exits MARKUP. Touch devices display a small MARKUP activation button over the native game viewport; Escape or Close / resume exits. Normal Release configuration compiles out these callbacks and the adapter.
 - Local pause uses existing GameClient::setHostPaused and hostCanControl. Hosted/network/city authority without local control is rejected. Capture is requested after an ordinary paused game frame; unsupported tagged readback, excessive dimensions (4096 per side), or timeout exits without accepting a fake frame. Screenshot test harnesses are excluded from activation.
@@ -41,7 +41,7 @@ The regular `AiverseGame` entry point now installs `MarkupDebugHost` only when N
 Package a local test project using the existing packager (replace target with the desired supported platform):
 
 ```sh
-aiversebuild --target macos --project "$PROJECT_ROOT" --config Debug
+nemibuild --target macos --project "$PROJECT_ROOT" --config Debug
 ```
 
 Open the actual packaged application, enter a local game, press F9, draw, type, copy, paste into a chat, then close; confirm the simulation tick does not advance in MARKUP and prior pause is restored. Repeat with a packaged Release and verify absence of the tool. Android/iOS touch activation and actual clipboard require device acceptance. These steps have NOT been run at this stage.
@@ -86,7 +86,7 @@ The first producer is deliberately opt-in/Debug-only, Metal/Vulkan, single-sampl
 
 The native shader emits float32 depth and exact low/high token words. Asynchronous metadata and actual main opaque depth readback uses existing RHI; GPU targets retire through the renderer's existing fenced owner. CPU decoder assigns an owner only where depth agrees exactly and token/state is valid. Mismatches, background and unbound sources remain unresolved. Opaque-only results are explicitly not final presented-color ownership: transparency, HUD, postfx and equal-depth tie ownership are not certified. Full matching capture epoch, serial and dimensions are mandatory. The UI shows pending/available/unavailable; pending evidence is abandoned from UI after five seconds, without freeing callback-owned state. Copy and save append results if ready.
 
-CTest target `aiverse_markup_session_tests` / `markup_session` now registers the portable model, image and synthetic metadata/depth fixtures. It does not execute a real renderer. Native compile, Metal/Vulkan validation, visual parity, Android APK and external clipboard checks are NOT RUN. The producer is source implementation only.
+CTest target `nemi_markup_session_tests` / `markup_session` now registers the portable model, image and synthetic metadata/depth fixtures. It does not execute a real renderer. Native compile, Metal/Vulkan validation, visual parity, Android APK and external clipboard checks are NOT RUN. The producer is source implementation only.
 
 ## Stage 4A: native Metal verification of the opaque replay
 
@@ -122,7 +122,7 @@ When MARKUP captures the paused frame it records the marked point (tick, authori
 - `repro.avreplay`: a replay slot in the existing client MatchFile format (map, match setup, content hash, seed and the executed command stream from match start up to the marked frame, including accepted LivePatch object edits recorded as player-0 system commands). `engine/markup/MarkupRepro.h` builds it from `Simulation::executedCommands()` with the existing `Replay` owner; no new serialization.
 - `repro.json`: module, logical rules/map content paths, map index, seed, tick rate, tick, checksum (hex), command count and the frame epoch/serial/size.
 
-Local authority only (no network, city or playback sessions). Paths are logical content paths (absolute, parent or drive paths refused). Bounded: 1,048,576 commands and 64 MiB encoded replay (MatchFiles also caps files at 256 MiB). To reproduce, copy `repro.avreplay` into the game's saved matches folder and open it as a replay in a Debug client: playback stops at the marked tick and fails with "Replay checksum mismatch" if the state differs. `markup_repro` proves the command stream reaches the marked tick and checksum on a fresh simulation, with edits authored by the MARKUP inspector and applied by the LivePatch Object owner. Headless reproduction (`aiverse_headless`) of client match setup is not yet supported.
+Local authority only (no network, city or playback sessions). Paths are logical content paths (absolute, parent or drive paths refused). Bounded: 1,048,576 commands and 64 MiB encoded replay (MatchFiles also caps files at 256 MiB). To reproduce, copy `repro.avreplay` into the game's saved matches folder and open it as a replay in a Debug client: playback stops at the marked tick and fails with "Replay checksum mismatch" if the state differs. `markup_repro` proves the command stream reaches the marked tick and checksum on a fresh simulation, with edits authored by the MARKUP inspector and applied by the LivePatch Object owner. Headless reproduction (`nemi_headless`) of client match setup is not yet supported.
 
 ### Investigate the last marked object
 
@@ -183,8 +183,8 @@ motivated a write. No debugger may infer a missing origin from matching ticks or
 in `tools/agent_bridge/requirements.txt`. Prepare a disposable scripted fixture with
 `python3 tests/markup/trace_host.py --prepare "$PACKAGER" "$T/skirmish" "$OUT/content.rpak"`.
 Configure a Debug client with tests, a loopback Bridge identity,
-`-DAIVERSE_CONTENT_PACK="$OUT/content.rpak"` and `-DAIVERSE_MARKUP_TRACE_TEST=ON`.
-Build `aiverse_client` and run the `markup_trace_host` CTest. The driver uses a real captured
+`-DNEMI_CONTENT_PACK="$OUT/content.rpak"` and `-DNEMI_MARKUP_TRACE_TEST=ON`.
+Build `nemi_client` and run the `markup_trace_host` CTest. The driver uses a real captured
 frame, arms a field, resumes the match and saves a second mark. The Python harness submits
 the task and two PNGs over local MCP stdio using a disposable device session. It checks the
 agent's readback against the bundle and keeps the replay and cause report local.
@@ -247,9 +247,9 @@ Each capture records a bounded performance snapshot of the same paused frame (`e
 
 With a paired Agent Bridge, **Send to Agent** is the primary MARKUP action: one full-width button sends the redacted original and marked PNGs, the comment and the scene/perf context; Copy text/image and Save bundle move under "More". The device then shows the send status ("Sent Ns ago. Waiting for the agent"), downloads a queued proposal by itself (download only; nothing is applied) and shows the agent's short note, the proposal and Preview / Accept / Rollback / Reject inline. Pairing uses an 8-character code typed on the device (QR not implemented); the bridge address is editable before pairing.
 
-Where it runs: on the user's own computer on the same Wi-Fi/LAN as the device. Limits: Debug builds only (never Release); the computer stays on and awake; no mobile data, guest Wi-Fi, client isolation, VPN or corporate firewall between them; TCP port 8443 by default; a one-time certificate trust (automatic for Android Debug builds made with `--markup`). When the bridge cannot be reached, refuses the pairing or the certificate, MARKUP shows a short hint with these causes. Setup, wake-up and troubleshooting: docs/agent-bridge.md "Run it on your computer"; agent workflow: skill `aiverse-markup-bridge`.
+Where it runs: on the user's own computer on the same Wi-Fi/LAN as the device. Limits: Debug builds only (never Release); the computer stays on and awake; no mobile data, guest Wi-Fi, client isolation, VPN or corporate firewall between them; TCP port 8443 by default; a one-time certificate trust (automatic for Android Debug builds made with `--markup`). When the bridge cannot be reached, refuses the pairing or the certificate, MARKUP shows a short hint with these causes. Setup, wake-up and troubleshooting: docs/agent-bridge.md "Run it on your computer"; agent workflow: skill `nemi-markup-bridge`.
 
-Device acceptance driver: a Debug bridge build started with `AIVERSE_MARKUP_E2E=1` (and the pairing code in `AIVERSE_BRIDGE_PAIR_CODE`, removed from the environment on use and redacted in logcat) performs the same button actions in order and logs `[markup-e2e]` steps. It is off unless that variable is set.
+Device acceptance driver: a Debug bridge build started with `NEMI_MARKUP_E2E=1` (and the pairing code in `NEMI_BRIDGE_PAIR_CODE`, removed from the environment on use and redacted in logcat) performs the same button actions in order and logs `[markup-e2e]` steps. It is off unless that variable is set.
 
 ## Stage 9A: short clip
 
@@ -393,9 +393,9 @@ Stage 12H-B2-C1: native one-shot reviewed draft storage and read-only transactio
 
 ### Studio local Object review (experimental, Debug)
 
-Stage 12H-B2-C3 source: experimental Debug-only native-confirmed Object Preview/Accept/Rollback, one-shot reviewed draft and trusted view/lease/frame-delivery binding, native scope revalidation after confirmation, local before/after comparison and frame-null recovery controls. Enabled by default via AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT in new Debug build configurations; Release remains excluded by NDEBUG guards. No remote or Release mutation; real owner, native/HTML build and GPU acceptance remain unverified.
+Stage 12H-B2-C3 source: experimental Debug-only native-confirmed Object Preview/Accept/Rollback, one-shot reviewed draft and trusted view/lease/frame-delivery binding, native scope revalidation after confirmation, local before/after comparison and frame-null recovery controls. Enabled by default via NEMI_STUDIO_MARKUP_LOCAL_OBJECT in new Debug build configurations; Release remains excluded by NDEBUG guards. No remote or Release mutation; real owner, native/HTML build and GPU acceptance remain unverified.
 
-The native host consumes the reviewed canonical request, verifies the exact frame delivered to the same trusted WebView, rechecks project hash and scope after a native confirmation, and calls the existing StudioGameSurface owner. Accept requires a fresh verified delivered frame and a second native confirmation. Rollback remains possible without a frame. The raw before/after images are held only in the local panel, not the clipboard/export. The delivery receipt is not evidence that a human actually looked at the image. The owner requested default enablement for Debug before integrated acceptance. This does not constitute runtime acceptance. Explicitly disable with -DAIVERSE_STUDIO_MARKUP_LOCAL_OBJECT=OFF; existing CMake caches retain their configured value.
+The native host consumes the reviewed canonical request, verifies the exact frame delivered to the same trusted WebView, rechecks project hash and scope after a native confirmation, and calls the existing StudioGameSurface owner. Accept requires a fresh verified delivered frame and a second native confirmation. Rollback remains possible without a frame. The raw before/after images are held only in the local panel, not the clipboard/export. The delivery receipt is not evidence that a human actually looked at the image. The owner requested default enablement for Debug before integrated acceptance. This does not constitute runtime acceptance. Explicitly disable with -DNEMI_STUDIO_MARKUP_LOCAL_OBJECT=OFF; existing CMake caches retain their configured value.
 
 ## Stage 12I-A: persistent reviewed feedback (local Studio)
 
@@ -469,7 +469,7 @@ Phones: portrait stacks the frame, a fixed three-row list of mark notes (newest 
 
 Every mark has its own text field (`Stroke::note`, `Session::setNote`): one printable line, at most 512 bytes, removed with its mark. The agent text prints it as `  note: ...` directly under the region line. A submission needs either a non-blank overall comment or at least one non-blank note; with notes only, the comment section reads "(none; see region notes)". Notes pass through the same text scrubbing as the comment. Studio Game/Scene HTML annotation edits notes since Stage 12I-E.
 
-Verified on Linux (Debug, software Vulkan, Xvfb): desktop 1280x760, phone portrait 430x900 and landscape 900x420 with `AIVERSE_TOUCH_EMULATE=1`; notes reached task.txt in a saved bundle. Linux OpenGL capture still fails and leaves MARKUP without a message (pre-existing). Mac/Metal, real devices and Studio were not run.
+Verified on Linux (Debug, software Vulkan, Xvfb): desktop 1280x760, phone portrait 430x900 and landscape 900x420 with `NEMI_TOUCH_EMULATE=1`; notes reached task.txt in a saved bundle. Linux OpenGL capture still fails and leaves MARKUP without a message (pre-existing). Mac/Metal, real devices and Studio were not run.
 
 ## Stage 12I-E: Studio mark notes and frozen-frame zoom
 
@@ -517,7 +517,7 @@ In a network match MARKUP pauses the match for every player:
 
 Code: `engine/net/Protocol.h` (`MarkupPauseMsg`, `MatchPauseMsg`), `engine/net/server/ServerMatch.cpp` (`onMarkupPause`, stop tick, frozen clock), `engine/net/Rollback.h` (`setStopTick`, `atStop`), `engine/net/NetClient.h` (`requestMarkupPause`, `matchPause`, `pauseReached`), `apps/client/Lobby.cpp` (`markupPaused`, `setMarkupPaused`, the notice), `apps/client/MarkupDebugHost.h` (asynchronous pause).
 
-Tests: `aiverse_net_tests` `net_markup_pause_stops_everyone_at_one_tick` (two clients on the in-process server: both stop at the same tick with equal checksums, the other player cannot resume, the pauser resumes, the pauser's link dies and the other player takes the orphaned pause over and resumes, the match finishes without desync and the server replay re-simulates). Live check on Linux (Vulkan, lavapipe): `aiverse_server` and two `AiverseGame` clients matched in the 1v1 queue; Anna opened MARKUP, both stopped at tick 513 with the Russian notice on both screens, held for 15 s without a disconnect, Boris opened and closed MARKUP and the match stayed paused, Anna closed MARKUP and both continued. Not run: Mac, phones, web.
+Tests: `nemi_net_tests` `net_markup_pause_stops_everyone_at_one_tick` (two clients on the in-process server: both stop at the same tick with equal checksums, the other player cannot resume, the pauser resumes, the pauser's link dies and the other player takes the orphaned pause over and resumes, the match finishes without desync and the server replay re-simulates). Live check on Linux (Vulkan, lavapipe): `nemi_server` and two `NemiGame` clients matched in the 1v1 queue; Anna opened MARKUP, both stopped at tick 513 with the Russian notice on both screens, held for 15 s without a disconnect, Boris opened and closed MARKUP and the match stayed paused, Anna closed MARKUP and both continued. Not run: Mac, phones, web.
 
 ## Edits in a network match (Stage 50, 2026-12-12)
 
@@ -531,7 +531,7 @@ The player who paused the match edits it in MARKUP as in a local game; every oth
 
 Code: `engine/net/Protocol.h` (`LivePatchMsg`), `engine/net/server/ServerMatch.cpp` (`onLivePatchCommit`, the first input of the stop tick in `confirmNextTick`), `engine/net/NetClient.h` (`commitLivePatch`, acknowledgement and resend, the stop held until the edits ran), `engine/sim/Simulation.h` (`setNetworkLiveEdits`, `setLiveEditHold`, `applyAgreedLiveCommands`, `boundaryLiveCommands`), `apps/client/Lobby.cpp` (`commitNetLivePatch`).
 
-Tests: `aiverse_net_tests` `net_markup_live_edit_reaches_everyone_at_the_stop_tick` (no edit without the pause, the other player cannot edit or commit, the pauser moves and heals a unit, both links drop while it commits and asks to resume, the pauser resends after its reconnect, the resume waits for the acknowledgement, the other player applies the edits at the stop tick after its own reconnect, the match ends without desync with equal result hashes and the server replay re-simulates with the edits). Live check on Linux (Vulkan, lavapipe): `aiverse_server` and two `AiverseGame` clients in the 1v1 queue; Anna's MARKUP paused both at tick 740 and sent the frame to the agent through the bridge; the agent proposed a Kind Object spawn of five of Anna's mushrooms; Anna previewed and accepted; the server logged the live patch at tick 740 with 5 commands; Boris's screen showed Anna's count go from 20 to 25 while still paused; after Resume the new mushrooms walked on both screens and the match ran without desync. Not run: Mac, phones, web.
+Tests: `nemi_net_tests` `net_markup_live_edit_reaches_everyone_at_the_stop_tick` (no edit without the pause, the other player cannot edit or commit, the pauser moves and heals a unit, both links drop while it commits and asks to resume, the pauser resends after its reconnect, the resume waits for the acknowledgement, the other player applies the edits at the stop tick after its own reconnect, the match ends without desync with equal result hashes and the server replay re-simulates with the edits). Live check on Linux (Vulkan, lavapipe): `nemi_server` and two `NemiGame` clients in the 1v1 queue; Anna's MARKUP paused both at tick 740 and sent the frame to the agent through the bridge; the agent proposed a Kind Object spawn of five of Anna's mushrooms; Anna previewed and accepted; the server logged the live patch at tick 740 with 5 commands; Boris's screen showed Anna's count go from 20 to 25 while still paused; after Resume the new mushrooms walked on both screens and the match ran without desync. Not run: Mac, phones, web.
 
 ## Several edits on one pause (Stage 48, 2026-12-12)
 

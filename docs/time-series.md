@@ -6,7 +6,7 @@ inputs only. During replay use the recorded samples and the same session timesta
 all channels. No sampling thread, wall clock or implicit ECS state is installed.
 
 ```cpp
-using namespace aiverse;
+using namespace nemi;
 series::Recording capture;
 if (!capture.add("height", "camera", units::Unit::Millimeter, 0, 500000) ||
     !capture.add("speed", "tracker", units::Unit::MillimetersPerSecond, -100000, 1000000))

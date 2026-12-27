@@ -4,13 +4,13 @@ Issue #341. Stage 11. The goal is to migrate first-party spatial-query implement
 
 ## Canonical API
 
-`engine/spatial/{Spatial,Bvh,SpatialTree,AdaptiveSpatial,HierarchicalSpatial}.h` own integer spatial primitives. The former library include paths are removed; the CMake target `AIVERSE::lib_spatial` and namespace `aiverse::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
+`engine/spatial/{Spatial,Bvh,SpatialTree,AdaptiveSpatial,HierarchicalSpatial}.h` own integer spatial primitives. The former library include paths are removed; the CMake target `NEMI::lib_spatial` and namespace `nemi::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
 
 ## First consumers
 
 | Consumer | Contract | Stage 11 status |
 |---|---|---|
-| `libraries/include/aiverselib/world/EvolveSpatialIndex.h` | Half-open integer bounds; inclusive conversion; stable snapshot ordinals; rebuild at tick barrier | Source migrated to AdaptiveSpatial2D pinned to BVH2. Isolated equivalence fixture passes; full EVOLVE/replay unverified. |
+| `libraries/include/nemilib/world/EvolveSpatialIndex.h` | Half-open integer bounds; inclusive conversion; stable snapshot ordinals; rebuild at tick barrier | Source migrated to AdaptiveSpatial2D pinned to BVH2. Isolated equivalence fixture passes; full EVOLVE/replay unverified. |
 | `engine/view/Frustum.h` | Four side planes; exact legacy comparisons; sphere radius validation | Source migrated to shared predicates. Isolated exact-formula tests pass; expanded native View test not yet run. |
 | `engine/spatial/GpuQueryTypes.h` | Conservative presentation AABB/frustum oracle | Shared conservative CPU predicate; shader code unchanged. Isolated formula parity passes. |
 | `engine/view/game/GameTerrainRender.cpp`, `GamePlanetRender.cpp`, `GameView.cpp` | Existing View visibility callers | Consume shared predicates via the existing Frustum interface; scene-level parity unverified. |
@@ -77,7 +77,7 @@ the separate stateless entry point and production draws remain unmeasured.
 The scene acceptance left pending by stages 11-18 now runs natively in CTest:
 
 - `evolve_forest_demo_acceptance` (physics builds; `tools/evolve-demo-acceptance.py` over
-  `aiverse_evolve_forest_demo --acceptance`): the EVOLVE forest scene with PHYSIS climate grid, wind zones and drifting
+  `nemi_evolve_forest_demo --acceptance`): the EVOLVE forest scene with PHYSIS climate grid, wind zones and drifting
   storms, a NEREID lake and TerraWeave forest ecology. Rollback replay (saveState/loadState checksum), disk save/load
   roundtrip and resumed-vs-uninterrupted continuation are checksum-identical, and at every 128th tick the migrated
   indices equal their unindexed references on the live state: `evolve::SpatialIndex` vs the extent scan, PHYSIS

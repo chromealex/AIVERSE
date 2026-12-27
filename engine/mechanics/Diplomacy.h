@@ -11,7 +11,7 @@
 //   and threats, and a list of suggested diplomatic actions; the owner executes them as normal commands.
 // Integer math, ascending ids, one step per turn (strictly increasing); record kind 217 (DiplomacyState).
 #include "engine/mechanics/PolicyCommon.h"
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 enum class Treaty:uint8_t {War,Peace,NonAggression,OpenBorders,TradePact,Alliance,Vassal};
 struct TreatyRule {int64_t minRelation=-1000,breakPenalty=0;uint32_t minTurns=0;};
 struct DiplomacyConfig {std::map<Treaty,TreatyRule> rules{{Treaty::Peace,{-1000,0,10}},{Treaty::NonAggression,{0,150,10}},{Treaty::OpenBorders,{100,50,0}},

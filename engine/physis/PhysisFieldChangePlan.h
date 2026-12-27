@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 enum class FieldChangeKind : std::uint8_t { Remove, Update, Add };
 
@@ -65,4 +65,4 @@ inline std::vector<FieldChange> planFieldChanges(
     }
     return changes;
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

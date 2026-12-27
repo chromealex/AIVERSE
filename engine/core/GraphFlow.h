@@ -1,6 +1,6 @@
 #pragma once
 #include "Graphs.h"
-namespace aiverse::lib {
+namespace nemi::lib {
 struct FlowEdge {size_t from,to;uint64_t capacity;int64_t cost=0;};
 struct FlowResult {uint64_t flow=0;int64_t cost=0;std::vector<uint64_t> edgeFlow;bool budgetExhausted=false;};
 enum class FlowMode {Maximum,MinimumCost};

@@ -2,7 +2,7 @@
 #pragma once
 #include "engine/world/NereidUnderwaterView.h"
 #include "engine/render/Prisma.h"
-namespace aiverse::world {
+namespace nemi::world {
 inline render::PrismaUnderwater nereidPrismaUnderwaterInput(
         const NereidUnderwaterView& water,double cameraY) {
     render::PrismaUnderwater input;

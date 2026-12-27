@@ -94,7 +94,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "aiverse_battle_tests (hosted_battles_on_a_bad_mobile_link runs runBattleLoad); results in the handoff.",
+      "note": "nemi_battle_tests (hosted_battles_on_a_bad_mobile_link runs runBattleLoad); results in the handoff.",
       "evidence": [
         "docs/agent-handoffs/battle-load-bot-member-order-initial.md"
       ]

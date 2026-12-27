@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct AnchoredPlantId {
     uint32_t speciesId=0;
@@ -282,4 +282,4 @@ private:
     std::map<AnchoredPlantId,AnchoredPlant> plants_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

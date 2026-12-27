@@ -2,7 +2,7 @@
 #pragma once
 #include "SpectraFunctionalSheet.h"
 #include "engine/render/Math3D.h"
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 struct Transport {
     float amplitude=0,frequency=2.2f,rise=1.5f,coupling=0;
     float transitionHeight=.7f,transitionWidth=.35f,sootYield=0,sootAbsorption=0;
@@ -32,4 +32,4 @@ inline float burnFraction(render::float3 p,float time,const Transport& f,float d
     if(detail>0)shift=(transportNoise(p.x*f.frequency+9,p.y*f.frequency-time*f.rise,p.z*f.frequency+27)-.5f)*f.transitionWidth*detailFade(detail,0);
     return 1-sheetSmooth((p.y-f.transitionHeight+shift)/f.transitionWidth+.5f);
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

@@ -12,7 +12,7 @@
 #include "engine/mechanics/Persistence.h"
 #include "engine/core/Hash.h"
 #include <string>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline void io(Archive& a,VehicleState& s){
     a(s.position,s.velocity,s.yaw,s.yawRate,s.pitch,s.roll,s.steer,s.rpm,s.airspeed,s.sink,s.longAccel,s.trackLeft,s.trackRight);
     a(s.gear,s.shiftUntil,s.slipMask,s.lastTick,s.grounded,s.drifting,s.stalled,s.initialized);
@@ -73,7 +73,7 @@ template<class T> uint64_t vehicleHash(const T& value){Hasher h;hashVehicle(h,va
 inline uint64_t vehicleDefinitionHash(const VehicleDefinition& d){return vehicleHash(d);}
 inline uint64_t raceCourseHash(const RaceCourse& c){return vehicleHash(c);}
 }
-namespace aiverse::lib::bots {
+namespace nemi::lib::bots {
 inline void io(Archive& a,RaceBotState& s){a(s.segment,s.lastTick,s.lane,s.laneTarget,s.overtaking,s.initialized);}
 inline void io(Archive& a,RaceLine& l){a(l.points,l.distance,l.curvature,l.length);}
 inline uint16_t stateKind(const RaceBotState&){return 94;}
@@ -81,7 +81,7 @@ using mechanics::save;using mechanics::load;
 template<class T> uint64_t raceBotHash(const T& value){auto copy=value;std::string bytes;Archive a(&bytes);io(a,copy);Hasher h;h.str(bytes);return h.value();}
 inline uint64_t raceLineHash(const RaceLine& l){return raceBotHash(l);}
 }
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 // After the bots block: the session state holds race bot states.
 inline void io(Archive& a,RaceSessionState& s){
     a(s.phase,s.goTick,s.firstFinishTick,s.endTick,s.lastInputTick,s.lastTick,s.race,s.bots,s.standings);

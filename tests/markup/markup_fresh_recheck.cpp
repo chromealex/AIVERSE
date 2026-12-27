@@ -2,8 +2,8 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-using aiverse::studio::StudioMarkupFreshRecheck;
-using aiverse::markup::FrameKey;
+using nemi::studio::StudioMarkupFreshRecheck;
+using nemi::markup::FrameKey;
 static unsigned count=0;
 static void check(bool b){if(!b){std::cerr<<"fresh recheck check "<<count+1<<" failed\n";std::abort();}++count;}
 int main(){

@@ -5,7 +5,7 @@
 #include "engine/net/Crypto.h"
 #include "engine/net/WebSocket.h"
 
-namespace aiverse::collab {
+namespace nemi::collab {
 namespace {
 void putU32(net::Bytes& b, uint32_t v) {
     for (int s = 24; s >= 0; s -= 8) b.push_back(uint8_t(v >> s));
@@ -316,4 +316,4 @@ std::unique_ptr<net::Conn> connectViaRelay(const std::string& address, const Par
     return conn;
 }
 
-} // namespace aiverse::collab
+} // namespace nemi::collab

@@ -8,8 +8,8 @@
 #include <array>
 #include "../core/FixedMath.h"
 
-namespace aiverse::game {
-using namespace aiverse::roads;   // spline roads (engine/roads)
+namespace nemi::game {
+using namespace nemi::roads;   // spline roads (engine/roads)
 
 namespace tl = lib::mechanics;
 
@@ -295,4 +295,4 @@ tl::TrafficNet buildTrafficNetFromRoads(int w, int h, const RoadNetwork& n, cons
     return net;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -55,7 +55,7 @@ def verify_bundle(dist: Path) -> list[str]:
 
 class StudioBundleTests(unittest.TestCase):
     def test_bundled_es_modules_resolve_to_local_files(self):
-        dist=Path(os.environ.get("AIVERSE_STUDIO_WEB_DIST", ROOT/"apps/studio-web/dist"))
+        dist=Path(os.environ.get("NEMI_STUDIO_WEB_DIST", ROOT/"apps/studio-web/dist"))
         if not (dist/"index.html").exists():
             self.skipTest("Vite dist unavailable in source-only CI; native build script validates it")
         self.assertEqual(verify_bundle(dist),[])
@@ -64,7 +64,7 @@ class StudioBundleTests(unittest.TestCase):
         main=(ROOT/"apps/studio-native/mac/Main.mm").read_text(encoding="utf-8")
         handler=(ROOT/"apps/studio-native/mac/StudioAssetSchemeHandler.mm").read_text(encoding="utf-8")
         self.assertIn('setURLSchemeHandler:assets_',main)
-        self.assertIn('aiverse-studio://shell/index.html',main)
+        self.assertIn('nemi-studio://shell/index.html',main)
         self.assertIn('studioWebAsset(',handler)
         resolver=(ROOT/"apps/studio-native/StudioWebAsset.h").read_text(encoding="utf-8")
         self.assertIn('{".js","text/javascript"}',resolver)

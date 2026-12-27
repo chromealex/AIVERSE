@@ -2,7 +2,7 @@
 #include "engine/toolkit/Gear.h"
 #include <cstdio>
 #include <stdexcept>
-using namespace aiverse;using namespace aiverse::lib::systems;
+using namespace nemi;using namespace nemi::lib::systems;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 int main(){
     try{

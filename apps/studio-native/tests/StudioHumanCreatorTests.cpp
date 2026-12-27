@@ -2,7 +2,7 @@
 // routes, rig/skin edits, rest-expression bake, document round trip, storage.
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
 #include <iostream>
-using namespace aiverse;
+using namespace nemi;
 #define REQ(c,m) do{if(!(c)){std::cerr<<"FAIL: "<<m<<"\n";return 1;}}while(0)
 int main(){
  vivid::HumanCreatorWorkbench c; std::string e;

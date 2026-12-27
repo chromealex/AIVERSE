@@ -34,7 +34,7 @@ Base: a1e4168d. This stage adds optional GPU spatial-quality feedback to the reg
 Independent JavaScript numerical reference passed 20004 metric cases, including identical boxes, non-overlapping contact, planar overlap, degenerate bounds and randomized boxes; 20000 uniform-transform invariance checks and 20000 policy cases. This validates the reference arithmetic/decision model, not GPU shader execution. GitHub source and diff were reviewed. The C++ regression was extended but not run. No full repository build, CTest, real Metal/Vulkan shader compile, GPU image parity or timing was performed in this session.
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_gpu_layout$'
 ```
 

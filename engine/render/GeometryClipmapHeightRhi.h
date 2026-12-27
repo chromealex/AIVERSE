@@ -6,7 +6,7 @@
 #include "engine/render/GeometryClipmapHeightCache.h"
 #include "engine/gfx/Gfx.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline gfx::TextureDesc geometryClipmapHeightTextureDesc(const GeometryClipmapSettings& settings) {
     validateGeometryClipmapSettings(settings);
@@ -57,4 +57,4 @@ inline bool publishGeometryClipmapHeightTexture(gfx::Device& device,
         });
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

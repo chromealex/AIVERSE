@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Static kd-tree over float points of dimension Dim (default 3). Built once
 // with the shared median-split builder: each inner node splits its items at
@@ -181,4 +181,4 @@ private:
     std::vector<Node> nodes_;
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

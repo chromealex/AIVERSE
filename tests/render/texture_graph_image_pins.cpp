@@ -1,7 +1,7 @@
 #include "engine/render/graph/TextureGraphImagePins.h"
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::render;
+using namespace nemi::render;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     GraphImagePin color=std::make_shared<const ProceduralImagePin>();

@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::meta {
+namespace nemi::meta {
 // Transport adapter contract: callbacks are dispatched on the owning thread by pump().
 // Backends implement authentication, authorization, server policies and durable storage.
 // JSON operation names are application protocol, not trusted executable code.
@@ -56,4 +56,4 @@ class RemoteBackend final : public Backend {
     };
     std::shared_ptr<std::vector<Pending>> pending_ = std::make_shared<std::vector<Pending>>();
 };
-} // namespace aiverse::meta
+} // namespace nemi::meta

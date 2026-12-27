@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Positive span is a caller invariant. Signed floor, not truncation.
 inline constexpr int64_t integerCellFloor(int64_t value,int64_t span) noexcept {
@@ -74,4 +74,4 @@ void visitCellRangeLastAxisFirst(std::array<int64_t,N> lo,const std::array<int64
     }
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

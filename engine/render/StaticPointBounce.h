@@ -1,6 +1,6 @@
 #pragma once
 #include "Lights.h"
-namespace aiverse::render {
+namespace nemi::render {
 struct StaticBounceSource {PointLight light;float3 normal;};
 // One diffuse bounce: deterministic equal-solid-angle rays sample illuminated opaque surfaces.
 // The finite-radius engine light convention is retained; this is an approximation, not path tracing.

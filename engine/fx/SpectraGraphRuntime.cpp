@@ -3,7 +3,7 @@
 #include "SpectraGpuMaterial.h"
 #include <utility>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 GraphGpuEligibility inspectGraphGpuEligibility(
     const fx::EffectDef& effect, const GraphRuntimeOptions& options) {
@@ -544,4 +544,4 @@ void GraphRuntime::clear() {
     }
 }
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

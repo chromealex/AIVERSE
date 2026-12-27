@@ -5,7 +5,7 @@
 #include "LumaWeaveShadowGpuPacket.h"
 #include <memory>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Diagnostic tail (not part of immutable packet ABI). Each hybrid visibility
 // evaluation increments one route; rayQueries counts actual traversal calls.
 struct LumaVsmGpuCounters {
@@ -136,4 +136,4 @@ private:
     uint64_t lastFence_=0;
     LumaVsmGpuBinding current_{};
 };
-} // namespace aiverse::render
+} // namespace nemi::render

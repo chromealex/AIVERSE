@@ -7,7 +7,7 @@
 #include "DirectControl.h"
 #include "Driving.h"
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 
 namespace {
 
@@ -194,4 +194,4 @@ void openServicesApi(Vm& vm) {
     lua_setglobal(L, "services");
 }
 
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

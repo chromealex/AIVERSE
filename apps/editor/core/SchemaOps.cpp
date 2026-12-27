@@ -21,10 +21,10 @@
 #include "engine/sim/Simulation.h"
 #include "engine/game/GameCore.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace fs = std::filesystem;
-using namespace aiverse::game;
+using namespace nemi::game;
 
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
@@ -332,4 +332,4 @@ void registerSchemaOps(Workspace& ws) {
     }
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

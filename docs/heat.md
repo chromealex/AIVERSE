@@ -4,7 +4,7 @@ Blocks of ice, wax, metal, glass or lava conduct heat, melt, run down, freeze ag
 heat of the material: ice stays at 0 °C until the last of it has melted.
 
 Code: `engine/world/heat/`: `HeatField.h` (one volume of cells), `GpuHeat.h` (the same conduction on the GPU, bit for bit),
-`HeatEcs.h` (entities and the map section). Picture: `engine/render/HeatSurface.h`. Skill: `skills/world/aiverse-heat/SKILL.md`.
+`HeatEcs.h` (entities and the map section). Picture: `engine/render/HeatSurface.h`. Skill: `skills/world/nemi-heat/SKILL.md`.
 Demo: `demos/melting`.
 
 ## In a map

@@ -16,7 +16,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class NereidWaterPass {
@@ -103,4 +103,4 @@ private:
     float reflectionPlaneY_ = 0.f;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

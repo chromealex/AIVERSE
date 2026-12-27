@@ -6,8 +6,8 @@
     "engine/game/Native.h",
     "engine/livepatch/LogicPatch.h",
     "engine/livepatch/ObjectPatch.h",
-    "libraries/include/aiverselib/BehaviorGroupEcs.h",
-    "libraries/include/aiverselib/mechanics/NarrativeScenes.h"
+    "libraries/include/nemilib/BehaviorGroupEcs.h",
+    "libraries/include/nemilib/mechanics/NarrativeScenes.h"
   ],
   "traits": {
     "editable": false,

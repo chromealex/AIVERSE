@@ -8,7 +8,7 @@
 #include <map>
 #include <stdexcept>
 
-using namespace aiverse::physics;
+using namespace nemi::physics;
 struct FakeScene {
     std::map<std::uint32_t,StaticBoxBody> live;
     std::vector<std::uint32_t> removed;

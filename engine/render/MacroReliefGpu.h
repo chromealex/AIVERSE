@@ -4,7 +4,7 @@
 #include "MacroNormal.h"
 #include "Model.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr int heightReliefTextureSlot=13;
 constexpr int heightReliefTextureSlots=14;
@@ -133,4 +133,4 @@ inline bool packCompositeReliefGpu(const MaterialProfile& p,float3 towardCamera,
     out=q;return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

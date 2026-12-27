@@ -14,7 +14,7 @@
 #include <cmath>
 #include "Math3D.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct SphereViewFrame {
     float3 origin;               // world point mapped to the view-world origin
@@ -157,4 +157,4 @@ private:
     Camera cam_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render
