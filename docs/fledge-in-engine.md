@@ -7,6 +7,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
 | Fewer triangles for AutoLOD, STRATA, modeling and VIVID | package `decimate` | meshoptimizer 1.3, simplifier |
+| Surfaces laid flat for light maps and the `unwrap` modifier | package `unwrap` | xatlas |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
 ## Files
@@ -40,11 +41,14 @@ the same in a MinGW build.
 ## Rules for a port
 
 - Record what the C++ gives before you delete it, and keep the numbers in a test (`tests/fledge`). For the simplifier
-  these are 16 meshes with the result of meshoptimizer.
+  these are 16 meshes with the result of meshoptimizer, for the unwrap 12 with that of xatlas.
+- Where the C++ has an error, the port need not repeat it; say so here. xatlas takes 0.0 and -0.0 as different places and
+  leaves a cut there, the port joins them. xatlas also gave other last bits with another C library; the port does not.
 - Measure both. The simplifier in Fledge takes about 1.3 to 1.5 times as long as the C++ on Linux; it runs at import, not
-  in a frame. Code of the frame has to be as fast as what it replaces.
+  in a frame. The unwrap
+  takes about 0.6 of the time of xatlas. Code of the frame has to be as fast as what it replaces.
 - Keep the licence of ported code in `engine/fledge/licenses` and in `third_party/notices.json`.
 - The rules for GPU twins and SIMD ([architecture](agents/contracts/architecture-common.md)) hold for Fledge as for C++.
 
-`GPU-TWIN: exempt` and `SIMD: exempt` for the simplifier and the triangle order: import-time work whose results have to be
+`GPU-TWIN: exempt` and `SIMD: exempt` for the simplifier, the triangle order and the unwrap: import-time work whose results have to be
 the same to the bit on every platform; each step depends on the one before.

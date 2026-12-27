@@ -3434,18 +3434,13 @@ endif()
 
 # ---------------------------------------------------------------------------
 # Light baker (agent-lightbake): offline CPU path tracer (BVH, threads) for lightmaps + light probes,
-# automatic lightmap UVs (xatlas, MIT), bake folder writer. Host only: editor, MCP, tests.
+# automatic lightmap UVs (engine/fledge), bake folder writer. Host only: editor, MCP, tests.
 # ---------------------------------------------------------------------------
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR NEMI_BUILD_STUDIO_HTML5)
     find_package(Threads REQUIRED)
-    add_library(nemi_xatlas STATIC third_party/xatlas/xatlas.cpp)
-    target_include_directories(nemi_xatlas PUBLIC third_party/xatlas)
-    if(NOT MSVC)
-        target_compile_options(nemi_xatlas PRIVATE -w)
-    endif()
     add_library(nemi_bake STATIC engine/bake/Baker.cpp engine/bake/BakerProbes.cpp
         engine/bake/BakeScene.cpp engine/bake/CapturedBake.cpp engine/bake/LightmapUnwrap.cpp engine/bake/LightmapWrite.cpp engine/bake/Denoise.cpp)
-    target_link_libraries(nemi_bake PUBLIC nemi_models nemi_xatlas Threads::Threads)
+    target_link_libraries(nemi_bake PUBLIC nemi_models nemi_fledge Threads::Threads)
     target_include_directories(nemi_bake PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 endif()
 if(NEMI_BUILD_TESTS)
@@ -6422,14 +6417,9 @@ endif()
 option(NEMI_BUILD_AUTOLOD "Build offline LOD tools" OFF)
 option(NEMI_BUILD_STRATA "Build opt-in Strata import-time virtual geometry builder" ON)
 option(NEMI_RUNTIME_AUTOLOD "Generate missing rigid-model LODs during upload preparation" ON)
-# Modeling decimate (libraries/modeling/MeshOps.cpp) uses the simplifier of AutoLOD and STRATA (engine/fledge).
+# Modeling decimate and unwrap (libraries/modeling/MeshOps.cpp) use the code of AutoLOD, STRATA and the light baker.
 if(TARGET nemi_modeling)
     target_link_libraries(nemi_modeling PRIVATE nemi_fledge)
-endif()
-# Modeling unwrap (MeshOps.cpp) charts and packs UVs with the baker's xatlas copy when it is built.
-if(TARGET nemi_modeling AND TARGET nemi_xatlas)
-    target_link_libraries(nemi_modeling PRIVATE nemi_xatlas)
-    target_compile_definitions(nemi_modeling PRIVATE NEMI_MODELING_XATLAS=1)
 endif()
 # Modeling asset packs (docs/modeling-packages.md): documents -> a "models" package of AIVERSE-PACKAGES; MCP
 # modeling_pack_* in the editor core, publication through tools/pkg/publish_package.py.

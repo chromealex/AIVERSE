@@ -42,6 +42,10 @@
       "path": "engine/fledge/licenses/meshoptimizer.md"
     },
     {
+      "name": "engine/fledge (mesh unwrap after xatlas)",
+      "path": "engine/fledge/licenses/xatlas.txt"
+    },
+    {
       "name": "third_party/miniaudio",
       "path": "third_party/miniaudio/LICENSE-miniaudio.txt"
     },
@@ -110,10 +114,6 @@
       "path": "third_party/vorbis/LICENSE-vorbis.txt"
     },
     {
-      "name": "third_party/xatlas",
-      "path": "third_party/xatlas/LICENSE"
-    },
-    {
       "name": "third_party/zstd",
       "path": "third_party/zstd/LICENSE"
     },
@@ -178,20 +178,6 @@
       "sha256": "e782bd2780f354fcb0156855260c082ccdeed76dc1152ba7a6ae45b98520dfeb"
     },
     {
-      "name": "xatlas/xatlas.cpp (embedded notice)",
-      "path": "third_party/xatlas/xatlas.cpp",
-      "offset": 0,
-      "length": 1081,
-      "sha256": "0ed0283aad005c94738cb0cc4612dba264379d29dea5b3c9b242f2d4752d5df4"
-    },
-    {
-      "name": "xatlas/xatlas.cpp (embedded notice)",
-      "path": "third_party/xatlas/xatlas.cpp",
-      "offset": 110132,
-      "length": 1976,
-      "sha256": "0ed0283aad005c94738cb0cc4612dba264379d29dea5b3c9b242f2d4752d5df4"
-    },
-    {
       "name": "zstd/zstd.c (embedded notice)",
       "path": "third_party/zstd/zstd.c",
       "offset": 1990506,
@@ -232,13 +218,6 @@
       "offset": 403823,
       "length": 89,
       "sha256": "da21a403584202725ded27a7a86a36df728aa644137ab9c24a8e9afb1622c0b8"
-    },
-    {
-      "name": "xatlas upstream components (MIT; terms above)",
-      "path": "third_party/xatlas/xatlas.cpp",
-      "offset": 1082,
-      "length": 275,
-      "sha256": "0ed0283aad005c94738cb0cc4612dba264379d29dea5b3c9b242f2d4752d5df4"
     },
     {
       "name": "Zstandard additional attribution (BSD option; terms above)",

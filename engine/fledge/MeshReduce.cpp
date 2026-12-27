@@ -1,35 +1,8 @@
 #include "MeshReduce.h"
-#include "generated/nemi_fdg.h"
-#include <cstring>
-#include <limits>
+#include "Call.h"
 
 namespace nemi::fledge {
-namespace {
-constexpr size_t kMost = size_t(std::numeric_limits<int32_t>::max());
-
-// Frees what the calls of this thread gave, however the scope is left.
-struct ThreadMemory {
-    ~ThreadMemory() { nemi_fdg_thread_end(); }
-};
-
-std::vector<uint32_t> copied(const fl_arr_int& list) {
-    std::vector<uint32_t> out(static_cast<size_t>(list.len));
-    if (!out.empty()) std::memcpy(out.data(), list.ptr, out.size() * sizeof(uint32_t));
-    return out;
-}
-
-// Fledge reads this memory in place and the called functions do not write to it.
-fl_arr_int view(std::span<const uint32_t> list) {
-    return {reinterpret_cast<int32_t*>(const_cast<uint32_t*>(list.data())), int64_t(list.size())};
-}
-
-std::vector<float> packed(const float* data, size_t count, size_t stride, size_t width) {
-    std::vector<float> out(count * width);
-    const auto* bytes = reinterpret_cast<const unsigned char*>(data);
-    for (size_t i = 0; i < count; ++i) std::memcpy(&out[i * width], bytes + i * stride, width * sizeof(float));
-    return out;
-}
-} // namespace
+using namespace detail;
 
 MeshReduceResult reduceMesh(const MeshReduceInput& input, const MeshReduceOptions& options) {
     MeshReduceResult result;
@@ -48,21 +21,20 @@ MeshReduceResult reduceMesh(const MeshReduceInput& input, const MeshReduceOption
     std::vector<float> points, values;
     const float* positions = input.positions;
     if (input.positionStride != 3 * sizeof(float)) {
-        points = packed(input.positions, input.vertexCount, input.positionStride, 3);
+        append(points, input.positions, input.vertexCount, input.positionStride, 3);
         positions = points.data();
     }
     const float* attributes = input.attributes;
     if (width && input.attributeStride != width * sizeof(float)) {
-        values = packed(input.attributes, input.vertexCount, input.attributeStride, width);
+        append(values, input.attributes, input.vertexCount, input.attributeStride, width);
         attributes = values.data();
     }
     const ThreadMemory memory;
-    const auto floats = [](const float* data, size_t count) { return fl_arr_f32{const_cast<float*>(data), int64_t(count)}; };
-    const fl_arr_Point corners{reinterpret_cast<Point*>(const_cast<float*>(positions)), int64_t(input.vertexCount)};
+    const fl_arr_decimate_Point corners{reinterpret_cast<decimate_Point*>(const_cast<float*>(positions)), int64_t(input.vertexCount)};
     const fl_arr_int list = nemi_fdg_mesh_reduce(
         corners, view(input.indices), int32_t(options.targetIndexCount / 3), options.maxError,
-        (options.lockBorder ? 1 : 0) | (options.absoluteError ? 2 : 0), floats(attributes, width * input.vertexCount),
-        floats(input.weights.data(), width), {&result.error, 1});
+        (options.lockBorder ? 1 : 0) | (options.absoluteError ? 2 : 0), view(std::span(attributes, width * input.vertexCount)),
+        view(input.weights), {&result.error, 1});
     if (const char* error = nemi_fdg_error()) {
         result.failure = error;
         result.error = 0;

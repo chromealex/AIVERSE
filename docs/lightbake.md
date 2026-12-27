@@ -34,8 +34,8 @@ is lightmapped, a moved one falls back to probes. Animated nodes therefore are n
 - Models with a second UV set use it: glTF `TEXCOORD_1`, FBX second UV set (Unity's UV2; values in
   [0, 1]). Unskinned primitives only; stored in `ModelVertex::joints` as two unorm16
   (`engine/render/LightmapUv.h`), so the vertex layout is unchanged.
-- Otherwise the baker unwraps the mesh with **xatlas** (MIT, `third_party/xatlas`, pinned
-  f700c7790aaa030e794b52ba7791a05c085faf0c) and writes `<model>.lmuv` next to the model; `loadModel`
+- Otherwise the baker unwraps the mesh with `engine/fledge/MeshUnwrap.h` (a port of xatlas to
+  Fledge, [fledge-in-engine.md](fledge-in-engine.md)) and writes `<model>.lmuv` next to the model; `loadModel`
   applies it from then on (it checks a hash of the source geometry, a stale sidecar is ignored with a
   warning). Commit the `.lmuv` files with the models.
 - Each mesh has its own [0, 1] space; each placed node gets a region sized by `texelsPerUnit` × its world

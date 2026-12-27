@@ -4,4 +4,5 @@ version = "6.0.0"
 capabilities = ""
 
 [dependencies]
-decimate = { git = "https://github.com/chromealex/fledge", path = "packages/decimate", rev = "9f1d7f456cb5a2c29f492b5e70a7ea1d23c459c0" }
+decimate = { git = "https://github.com/chromealex/fledge", path = "packages/decimate", rev = "f4890505ac8852db5919a6b29fb12299dd9f0216" }
+unwrap = { git = "https://github.com/chromealex/fledge", path = "packages/unwrap", rev = "f4890505ac8852db5919a6b29fb12299dd9f0216" }

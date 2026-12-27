@@ -2,7 +2,7 @@
 //
 // Sources, in order: the model's own second UV set (glTF TEXCOORD_1, FBX second UV set; unskinned
 // primitives only, expected in [0, 1] like Unity's UV2) or a generated unwrap stored next to the model
-// as "<model>.lmuv" (written by the light baker with xatlas, engine/bake/LightmapUnwrap.h). The sidecar
+// as "<model>.lmuv" (written by the light baker, engine/bake/LightmapUnwrap.h). The sidecar
 // replaces the vertices / indices of the primitives it covers (chart seams split vertices), so the
 // runtime and the baker see the same geometry. Storage: ModelVertex::joints as two unorm16 (Model.h).
 #pragma once

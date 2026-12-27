@@ -354,13 +354,13 @@ Modifiers are applied in order in `geometry.modifiers`:
 | `solidify` | thickens a surface inward by `thickness` (0–10 m): inner copy with reversed winding plus rim faces on open edges |
 | `decimate` | quadric simplification (`engine/fledge`): `ratio` 0.01–1 of the triangles, `error` as a fraction of the mesh extent, `lockBorder` |
 | `extrude` | selection extrude / inset / pocket, see "Parts and instances" |
-| `unwrap` | seam-aware UV atlas (xatlas), see "Surface: UVs, materials and LOD" |
+| `unwrap` | seam-aware UV atlas (`engine/fledge`), see "Surface: UVs, materials and LOD" |
 | `remesh` | voxel remesh: closed input → mesh distance field (`dimension` 4–128) → even surface at `resolution` 8–256 over the bounds |
 
 Mesh operations (stage M2) weld by position first, so split UV and normal seams move together and stay closed.
 GPU twins: `GpuMeshOps.h` for `smooth` and for the per-vertex offsets of `displace` and `solidify` (catalog
 `modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance); `remesh` runs on the volume twins; `decimate` and `unwrap` are
-`GPU-TWIN: exempt` (the simplifier of `engine/fledge`, the same one AutoLOD and STRATA use, and xatlas, the light baker's; weld and solidify rims are topology
+`GPU-TWIN: exempt` (the simplifier of `engine/fledge`, the same one AutoLOD and STRATA use, and its unwrap, the light baker's; weld and solidify rims are topology
 construction).
 
 `uvAtlas` trades many seams and imperfect area utilization for predictable layout;
@@ -416,7 +416,7 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
 
 ## Surface: UVs, materials and LOD (4.1.0, stage M4)
 
-- `unwrap` modifier: seam-aware UV atlas with xatlas (the light baker's copy). Charts follow the welded surface and are
+- `unwrap` modifier: seam-aware UV atlas with the light baker's unwrap (`engine/fledge`). Charts follow the welded surface and are
   packed into [0,1]² at `resolution` 64–8192 texels (default 1024) with `padding` 0–32 texels (default 4). Hard-edge
   normals and all other corner attributes stay; only `uv` changes. Use it before texturing or baking; the older `uv`
   projections and `uvAtlas` (one chart per triangle) remain for quick previews.
@@ -1054,7 +1054,7 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | M1 | SDF volumes: sparse bricks, smooth booleans, more primitives and domain operations, mesh to field; GPU twin for field evaluation. |
 | M2 | Mesh operations: face selection, extrude/inset/bevel, loft, sweep along splines, deformers, profiles with holes. |
 | M3 | Document v2: operation graph, subgraphs, selectors; part library with sockets, arrays, scattering, instances. |
-| M4 | UV unwrap (xatlas), triplanar and wear masks, AO/curvature bakes, simplified LODs, STRATA for heavy models. |
+| M4 | UV unwrap, triplanar and wear masks, AO/curvature bakes, simplified LODs, STRATA for heavy models. |
 | M5 | Live edits on pause: LivePatch model packets built from documents (`modeling_live_packet`), Lua model scripts (`modeling_script`). |
 | M6 | Studio workbench: InputFlow preview with ray face selection and drag gizmos (`modeling_pick`, `modeling_gizmo`), extrude face, parameters, parts, Lua scripts. |
 | M7 | Generation from a description: workflow reference in the modeling skill, `modeling_describe` checks, example scripts. |

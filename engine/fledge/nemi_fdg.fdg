@@ -3,6 +3,7 @@
 // python3 tools/fledge/generate.py
 use decimate
 use triangle_order
+use unwrap
 
 // Triangles for a coarser level of detail over the same points. `info` has one place, for the error of the result.
 // The bits of `flags`: 1 keeps the open border, 2 takes and gives errors as distances.
@@ -19,4 +20,43 @@ use triangle_order
 
 @export(nemi_fdg_triangle_order) fn triangle_order_of(triangles: [int], points: int) -> [int] {
 	return triangle_order.order(triangles, points)
+}
+
+// The places of all vertices of several meshes on common sheets, mesh after mesh. `sizes` has three numbers for each
+// mesh: vertices, corners, and 1 if it has normals; `normals` holds those of the meshes that have them. The new corners
+// and numbers of vertices are written over the old ones, and `sheet` gets the width and the height.
+@export(nemi_fdg_mesh_unwrap) fn mesh_unwrap(points, normals: [unwrap.Vec], corners, sizes: [int], scale: f32, size, gap, rounds: int, sheet: [int]) -> [unwrap.Point]! {
+	let meshes: [unwrap.Mesh] = []
+	var point = 0
+	var normal = 0
+	var corner = 0
+	for i in 0..len(sizes)/3 {
+		let count = sizes[i*3]
+		let ends = corner+sizes[i*3+1]
+		let bent = sizes[i*3+2]!=0 ? count : 0
+		push(meshes, unwrap.Mesh { points: points[point..point+count], normals: normals[normal..normal+bent], corners: corners[corner..ends] })
+		point += count
+		normal += bent
+		corner = ends
+	}
+	let o = unwrap.plain()
+	o.scale = scale
+	o.size = size
+	o.gap = gap
+	o.rounds = rounds
+	let r = unwrap.unfold(meshes, o)?
+	sheet[0] = r.width
+	sheet[1] = r.height
+	let all: [unwrap.Point] = []
+	corner = 0
+	for i in 0..len(r.parts) {
+		let part = r.parts[i]
+		sizes[i*3] = len(part.points)
+		for p in part.points { push(all, p) }
+		for c in part.corners {
+			corners[corner] = c
+			corner++
+		}
+	}
+	return all
 }

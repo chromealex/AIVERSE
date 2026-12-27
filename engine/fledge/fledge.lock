@@ -2,12 +2,21 @@
 version = "1"
 
 [root]
-decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:9f1d7f456cb5a2c29f492b5e70a7ea1d23c459c0", id = "decimate" }
+decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:f4890505ac8852db5919a6b29fb12299dd9f0216", id = "decimate" }
+unwrap = { spec = "git+https://github.com/chromealex/fledge dir:packages/unwrap@ref:f4890505ac8852db5919a6b29fb12299dd9f0216", id = "unwrap" }
 
 [[package]]
 id = "decimate"
 name = "decimate"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/decimate"
-rev = "9f1d7f456cb5a2c29f492b5e70a7ea1d23c459c0"
+rev = "f4890505ac8852db5919a6b29fb12299dd9f0216"
 hash = "sha256-3251f776ed27dcbdceb03886adef233bed6505a6f17f9624b347cfd42119bec8"
+
+[[package]]
+id = "unwrap"
+name = "unwrap"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/unwrap"
+rev = "f4890505ac8852db5919a6b29fb12299dd9f0216"
+hash = "sha256-3e004a88e5c7f904fc8cdb1022b6f0e51d847f204eec9da28a2e80a188077fc9"
