@@ -7,6 +7,7 @@ if "%NEMI_ENGINE_DIR%"=="" (set "REPO=%HERE%..\..") else (set "REPO=%NEMI_ENGINE
 set "BR=%REPO%\tools\agent_bridge"
 if "%NEMI_BRIDGE_HOME%"=="" (set "HOMEDIR=%USERPROFILE%\.nemi\agent-bridge") else (set "HOMEDIR=%NEMI_BRIDGE_HOME%")
 if "%NEMI_BRIDGE_PORT%"=="" (set "PORT=8443") else (set "PORT=%NEMI_BRIDGE_PORT%")
+if "%NEMI_BRIDGE_HOME%"=="" if not exist "%HOMEDIR%" if exist "%USERPROFILE%\.aiverse\agent-bridge" set "HOMEDIR=%USERPROFILE%\.aiverse\agent-bridge"
 if not exist "%HOMEDIR%" mkdir "%HOMEDIR%"
 set "PROJECT=%~1"
 if "%PROJECT%"=="" if exist "%HOMEDIR%\launcher.txt" set /p PROJECT=<"%HOMEDIR%\launcher.txt"

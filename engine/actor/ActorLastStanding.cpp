@@ -77,13 +77,13 @@ void ActorHost::steerLastStandingBot(Simulation& sim,CharacterRef a) {
 void ActorHost::tickLastStanding(Simulation& sim) {
     auto& s=state(sim);auto& run=s.lastStanding;if(!run.enabled||run.standings.finished)return;
     const auto& r=*config_.lastStanding;auto now=sim.tick();
-    if(auto events=stepSafeZone(r.zone,run.zone,now))for(const auto& e:*events)sim.emit({6,0,{},{},int64_t(e.phase)|int64_t(uint8_t(e.kind))<<8,Vec3{e.circle.center.x,{},e.circle.center.y}});
+    if(auto events=stepSafeZone(r.zone,run.zone,now))for(const auto& e:*events)sim.emit({hostEventType(sim.world(),6),0,{},{},int64_t(e.phase)|int64_t(uint8_t(e.kind))<<8,Vec3{e.circle.center.x,{},e.circle.center.y}});
     auto circle=safeZoneCircle(r.zone,run.zone,now);
     auto landed=[&](const CharacterRef& a){return run.divers.empty()||run.divers[a.slot-1].phase==SkydivePhase::Landed;};
     if(auto hit=safeZoneDamage(r.zone,run.zone,now))forEachCharacter(sim,[&](CharacterRef a){if(a.health>0&&landed(a)&&!insideCircle(circle,a.pos))damage(sim,0,a,hit);});
     if(r.bombardment)if(auto events=stepBombardment(*r.bombardment,run.bombardment,circle,now))for(const auto& e:*events){
         if(e.kind!=BombardmentEventKind::Shell)continue;
-        sim.emit({8,0,{},{},e.damage,Vec3{e.circle.center.x,groundBelow({e.circle.center.x,500_fx,e.circle.center.y}),e.circle.center.y}});
+        sim.emit({hostEventType(sim.world(),8),0,{},{},e.damage,Vec3{e.circle.center.x,groundBelow({e.circle.center.x,500_fx,e.circle.center.y}),e.circle.center.y}});
         forEachCharacter(sim,[&](CharacterRef a){
             if(a.health<=0||!landed(a)||!insideCircle(e.circle,a.pos))return;
             auto head=a.pos+Vec3{{},stanceHeight(a,config_.motor),{}};if(collision_.cast(head,{{},100_fx,{}}).hit)return;   // under a roof
@@ -92,7 +92,7 @@ void ActorHost::tickLastStanding(Simulation& sim) {
     }
     if(r.supplyDrops)if(auto events=stepSupplyDrops(*r.supplyDrops,run.drops,safeZoneTarget(r.zone,run.zone),now))for(const auto& e:*events){
         Vec3 at{e.point.x,groundBelow({e.point.x,1000_fx,e.point.y}),e.point.y};
-        sim.emit({7,0,{},{},int64_t(e.id)|int64_t(uint8_t(e.kind))<<16,at});
+        sim.emit({hostEventType(sim.world(),7),0,{},{},int64_t(e.id)|int64_t(uint8_t(e.kind))<<16,at});
         if(e.kind==SupplyDropEventKind::Landed)for(auto item:config_.crate)if(sim.world().countExisting<Loot>()<kMaxLoot){
             Loot l{s.nextObject++,at,item.type,item.count};
             // Gear (200 + id) carries its durability like map and building loot; weapons are 100..199. Gear used to
@@ -123,11 +123,11 @@ void ActorHost::settleLastStanding(Simulation& sim) {
     for(const auto& e:feed){
         run.feed.push_back(e);if(run.feed.size()>6)run.feed.erase(run.feed.begin());
         if(e.kind==KillFeedKind::Knocked||e.kind==KillFeedKind::Eliminated||e.kind==KillFeedKind::Revived)
-            sim.emit({5,uint8_t(e.actor),{},{},e.subject|int64_t(uint8_t(e.kind))<<8,character(sim,uint8_t(e.subject)).pos});
-        else sim.emit({5,0,{},{},e.subject|int64_t(uint8_t(e.kind))<<8,{}});
+            sim.emit({hostEventType(sim.world(),5),uint8_t(e.actor),{},{},e.subject|int64_t(uint8_t(e.kind))<<8,character(sim,uint8_t(e.subject)).pos});
+        else sim.emit({hostEventType(sim.world(),5),0,{},{},e.subject|int64_t(uint8_t(e.kind))<<8,{}});
     }
     forEachCharacter(sim,[&](CharacterRef a){if(a.health>0&&run.standings.players[a.slot].life==LastStandingLife::Out){   // finished while knocked
-        a.health=0;a.downed=false;a.bleedUntil=0;sim.emit({2,uint8_t(run.standings.players[a.slot].knockedBy),{},{},a.slot,a.pos});
+        a.health=0;a.downed=false;a.bleedUntil=0;sim.emit({hostEventType(sim.world(),2),uint8_t(run.standings.players[a.slot].knockedBy),{},{},a.slot,a.pos});
     }});
     if(run.standings.finished)s.winner=run.standings.winner>0?int32_t(run.standings.winner):-1;
 }

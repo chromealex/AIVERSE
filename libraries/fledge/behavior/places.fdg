@@ -1,0 +1,66 @@
+// Where to go and what is dangerous: `use behavior/places`. The game measures paths and exposure; this weighs them.
+struct Place {
+	tags: u64 // bits of the game, such as cover
+	path: int // cost of the way
+	exposure: int
+	value: int
+	reachable: bool
+}
+
+struct Query {
+	with, without: u64 // tags
+	most_path, most_exposure: int
+	path, exposure, value: int // weights, 0 and up
+}
+
+struct Ranked {
+	place: int
+	score: long
+}
+
+// The best places, the best first.
+fn rank(places: [Place], q: Query, most: int) -> [Ranked] {
+	let found: [Ranked] = []
+	for i in 0..len(places) {
+		let p = places[i]
+		if !p.reachable||p.tags&q.with!=q.with||p.tags&q.without!=0||p.path>q.most_path||p.exposure>q.most_exposure { continue }
+		push(found, Ranked { place: i, score: long(p.value)*q.value-long(p.path)*q.path-long(p.exposure)*q.exposure })
+	}
+	sort_by(found, r => -r.score)
+	return found[..min(len(found), most)]
+}
+
+struct Source {
+	strength: int // below 0 for a threat
+	falloff: int // per unit of cost
+}
+
+value struct Reach {
+	source, cell: int
+	cost: int // the way from the source to the cell
+}
+
+// The sum of what all sources do to each cell.
+fn influence(sources: [Source], reaches: [Reach], cells: int) -> [long] {
+	let field = array(cells, long(0))
+	for r in reaches {
+		let s = sources[r.source]
+		let left = max(long(0), abs(long(s.strength))-long(r.cost)*s.falloff)
+		field[r.cell] += s.strength<0 ? -left : left
+	}
+	return field
+}
+
+test "places" {
+	let near = Place { tags: 1, path: 5, exposure: 10, value: 0, reachable: true }
+	let safe = Place { tags: 1, path: 20, exposure: 0, value: 0, reachable: true }
+	let open = Place { tags: 0, path: 0, exposure: 0, value: 99, reachable: true }
+	let q = Query { with: 1, without: 0, most_path: 100, most_exposure: 100, path: 1, exposure: 2, value: 1 }
+	assert join(map(rank([near, safe, open], q, 5), r => str(r.place)), " ")=="1 0"
+}
+
+test "influence" {
+	let f = influence([Source { strength: 10, falloff: 3 }, Source { strength: -4, falloff: 1 }], [Reach { source: 0, cell: 0, cost: 0 },
+		Reach { source: 0, cell: 1, cost: 2 }, Reach { source: 0, cell: 2, cost: 9 }, Reach { source: 1, cell: 1, cost: 1 }], 3)
+	assert join(map(f, x => str(x)), " ")=="10 1 0"
+}

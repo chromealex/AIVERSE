@@ -30,6 +30,8 @@
 #include "libraries/include/nemilib/animation/AnimationPhaseTransfer.h"
 #include "engine/render/GeometryScene.h"
 #include "engine/view/View.h"
+#include "engine/view/game/CharacterScene.h"
+#include "engine/view/game/GridSceneView.h"
 #include "engine/view/VehicleBodyPresentation.h"
 #include "engine/platform/Haptics.h"
 #include "engine/platform/HapticSources.h"
@@ -59,15 +61,16 @@ namespace ein = nemi::lib::gameplay::inputflow;
 namespace {
 render::float3 visual(Vec3 v){return {float(v.x.toDouble()),float(v.y.toDouble()),float(v.z.toDouble())};}
 struct App {
-    Json rules,map;actor::Config config;
+    Json rules,map,manifest;actor::Config config;
     Json hapticsBlock;   // game.json "haptics" (engine/platform/HapticsData.h)
     std::unique_ptr<net::authority::Server> server;
     std::unique_ptr<net::authority::Client> client;
 #ifndef __EMSCRIPTEN__
     net::UdpListener udp;net::WsListener ws;
 #endif
-    struct RotatedBox{Vec3 center{},half{};Real yaw{};};
-    std::vector<RotatedBox> rotatedBoxes;   // map colliders with "yaw": drawn as oriented boxes (collision holds their triangles)
+    std::unique_ptr<Simulation> content;   // the set-up match a shared match's grid view takes rules and terrain from
+    game::GridSceneView grid;              // units and buildings of a shared match (docs/game-format.md)
+    std::vector<actor::view::RotatedBox> rotatedBoxes;   // map colliders with "yaw": drawn as oriented boxes (collision holds their triangles)
     world::SpatialWorld geometry;world::ChunkScene chunks;std::unique_ptr<world::WorldScene> streamedScene;std::string projectRoot;
     terraweave::HorizonFrameTimingBridge horizonFrameTiming; // optional, native stream QoS
     platform::ContentReader contentReader;
@@ -410,7 +413,7 @@ struct App {
             std::string text;if(!reader(file,text))throw std::runtime_error("geometryScene: file not found: "+file);
             staticGeometry.load(device,Json::parse(text),reader);
         }
-        if(map["roadNetwork"].isObject()) {   // the same spline roads as every other client (rules "roadTypes": cellMeters 1 on a metre map)
+        if(map["roadNetwork"].isObject()&&!game::GameCore::gridContent(rules,map)) {   // the same spline roads as every other client (rules "roadTypes": cellMeters 1 on a metre map)
             roads.init(device,rules["roadTypes"],[this](const std::string& path,std::string& text){return platform::readContentFile(projectRoot+"/"+path,text);});
             roads.setMap(map);hasRoads=true;
         }
@@ -418,10 +421,13 @@ struct App {
         render::MeshBuilder builder;builder.color(render::rgba(255,255,255)).box({0,0.5f,0},{1,1,1});cube=builder.upload(device);
         loadAnimatedCharacter(device);
         lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/lang"});
-        Simulation sim({1,config.tickRate,0},std::make_unique<game::GameCore>());sim.setup(rules,map);
-        geometry=actor::host(sim).collision();
-        rotatedBoxes.clear();
-        for(const auto& b:map["colliders"].items())if(b.has("yaw"))rotatedBoxes.push_back({world::worldVector(b["center"],100000_fx),world::worldVector(b["half"],100000_fx),b["yaw"].fx()});
+        content=std::make_unique<Simulation>(SimConfig{1,config.tickRate,0},std::make_unique<game::GameCore>());content->setup(rules,map);
+        geometry=actor::host(*content).collision();
+        if(content->module().as<game::GameCore>().hasGrid()) {
+            grid.init(device,gpuLifetime->lease(),*content,manifest,map,[this](const std::string& path,std::string& out){
+                return platform::readContentFile(projectRoot+"/"+path,out)||platform::readContentFile(path,out);});
+        } else content.reset();
+        rotatedBoxes=actor::view::rotatedBoxes(map);
         if(map["world"].getBool("async"))streamedScene=std::make_unique<world::WorldScene>(map["world"],contentReader);
         else chunks.configure(map["world"]);
         audio::AudioConfig ac;
@@ -1033,6 +1039,7 @@ struct App {
             (void)streamedScene->collectRetired(device);
         if(staticGeometry.pendingGpuRetirements()!=0)
             (void)staticGeometry.collectRetired(device);
+        grid.collectRetired();
         device.beginFrame(platform::framebufferWidth(),platform::framebufferHeight());
         // GPU query belongs to this FPS frame's command buffer. Unsupported
         // backends transparently use measured CPU callback time only.
@@ -1070,7 +1077,7 @@ struct App {
 
         if(client->snapshot().tick!=lastSnapshotTick){previousSnapshot=received;received=client->snapshot();lastSnapshotTick=received.tick;snapshotAge=0;}
         float interpolation=float(std::min(1.0,snapshotAge*config.snapshotRate));
-        world::Cell origin=geometry.cell(actor.pos);
+        world::Cell origin=grid.active()?world::Cell{}:geometry.cell(actor.pos);   // a grid map is small and drawn in its own coordinates
         bool fxOriginReady=true;
         if(fxOriginValid && origin!=fxOrigin) {
             if(!fxScene.resetScene()) fxOriginReady=false;
@@ -1097,7 +1104,7 @@ struct App {
                 const Vec3 p{fixed(start.x),fixed(start.y),fixed(start.z)};
                 const Vec3 d{fixed(direction.x*distance),fixed(direction.y*distance),fixed(direction.z*distance)};
                 const auto r=fixed(radius);
-                const auto hit=geometry.cast(translation+p,d,{r,r,r});
+                const auto hit=(grid.active()?client->collision():geometry).cast(translation+p,d,{r,r,r});
                 return hit.hit?distance*float(hit.fraction.toDouble()):distance;
             };
             const auto standingHeight=shoulder.profile.height;
@@ -1153,6 +1160,11 @@ struct App {
                                device.framebufferWidth(),device.framebufferHeight());
         if(streamedScene)streamedScene->draw(renderer,origin,32);
         staticGeometry.draw(renderer);
+        if(grid.active()) {
+            if(server)grid.present(server->simulation(),float(std::clamp(accumulated*config.tickRate,0.0,1.0)),client->snapshot().localSlot);
+            else grid.present(previousSnapshot.grid,received.grid,interpolation,received.tick,double(received.tick)/config.tickRate);
+            grid.draw(renderer,viewTime);
+        }
         if(hasRoads){roads.collectRetired(device);roads.setWorldShift(visual(world::relativeTo(Vec3{},origin,32)));roads.draw(renderer,[](float,float){return 0.f;});}
         chunks.update(actor.pos,2,2,[&](const auto& file,auto& data){return platform::readContentFile(projectRoot+"/"+file,data);});
         for(const auto& [cell,boxes]:chunks.chunks())for(const auto& b:boxes) {
@@ -1171,6 +1183,7 @@ struct App {
             if(chunks.enabled()&&id!=1&&id<actor::kBuildingColliderBase)continue;   // generated buildings are not in the chunk files
             if(id>=actor::kRotatedColliderBase&&!rotatedBoxes.empty())continue;      // triangles of rotated boxes: drawn above
             const auto& b=geometry.colliders().at(id).bounds;
+            if(grid.active()&&actor::view::underGround(b,[&](float x,float z){return grid.heightAt(x,z);}))continue;
             // Draw relative to the observer before converting coordinates to floating point.
             auto base=Vec3{(b.min.x+b.max.x)/2,b.min.y,(b.min.z+b.max.z)/2};
             auto transform=render::mat4::translate(visual(world::relativeTo(base,origin,32)))*render::mat4::scale(visual(b.max-b.min));
@@ -1288,64 +1301,22 @@ struct App {
             client->snapshot().loot.size()+client->snapshot().vehicles.size()+
             client->snapshot().projectiles.size()+
             client->snapshot().lastStanding.crates.size()+1);
-        auto box=[&](Vec3 pos,render::float3 size,render::float4 color){
-            ::nemi::view::MeshObject item;
-            item.mesh=&cube;
-            item.world=render::mat4::translate(
-                visual(world::relativeTo(pos,origin,32)))*
-                render::mat4::scale(size);
-            item.color=color;
-            worldPackets.add(item);
-        };
-        for(const auto& loot:client->snapshot().loot)box(loot.pos,{0.35f,0.35f,0.35f},{0.9f,0.75f,0.15f,1});
-        for(const auto& v:client->snapshot().vehicles)if(v.health>0){
-            // Oriented car body; in a race each racer's car has its own colour (own car: gold).
-            render::float4 color{0.2f,0.5f,0.25f,1};
-            if(client->snapshot().race.enabled){static const render::float4 palette[8]={{0.85f,0.2f,0.2f,1},{0.2f,0.45f,0.9f,1},{0.25f,0.75f,0.35f,1},{0.9f,0.55f,0.15f,1},{0.65f,0.3f,0.85f,1},{0.2f,0.75f,0.8f,1},{0.85f,0.85f,0.85f,1},{0.35f,0.35f,0.4f,1}};
-                color=v.driver==client->snapshot().localSlot?render::float4{0.95f,0.78f,0.2f,1}:palette[(v.driver+7)%8];}
-            ::nemi::view::MeshObject item;item.mesh=&cube;
-            const render::float3 ground=visual(world::relativeTo(v.pos,origin,32));
-            const float yawRad=float(v.yaw.toDouble())*6.28318530718f;
-            const render::float3 forward{std::sin(yawRad),0,std::cos(yawRad)};
-            // V1 suspension (VehicleBodyPresentation.h): with a local authoritative server the typed vehicle's body
-            // pitches, rolls and drops, and each wheel follows its spring (kerbs included via the step telemetry).
-            // A remote client's snapshot carries no body state: the body stays level there (docs/fps.md).
-            ::nemi::view::VehicleBodyPose body;const vehicles::VehicleType* bodyType=nullptr;
-            if(server){
-                const Simulation& sim=server->simulation();const auto& host=server->module();
-                const Entity e=host.vehicleEntity(sim,v.id);
-                if(const auto* drive=e.valid()?vehicles::driveOf(sim.world(),e):nullptr)
-                    if((bodyType=host.vehicleType(drive->type))){
-                        const auto* t=host.vehicleTelemetry(e);
-                        body=t?::nemi::view::vehicleBodyPose(bodyType->def,drive->controller,*t) : ::nemi::view::vehicleBodyPose(bodyType->def,drive->controller);
-                    }
-            }
-            const render::mat4 frame=::nemi::view::vehicleBodyFrame(body,ground,forward,1);
-            // suspended types: a narrower body above the wheels so the wheels show beside it; others keep the plain box
-            item.world=body.active?frame*render::mat4::translate(ground)*render::mat4::rotateY(yawRad)*render::mat4::translate({0,0.45f,0})*render::mat4::scale({1.5f,0.95f,4})
-                                  :render::mat4::translate(ground)*render::mat4::rotateY(yawRad)*render::mat4::scale({2,1.4f,4});
-            item.color=color;worldPackets.add(item);
-            if(body.active&&bodyType)for(uint8_t i=0;i<body.wheels;++i){
-                // wheel: a dark box at its hub (radius above the ground, rest place + spring lift), oriented with the body
-                const auto& wd=bodyType->def.wheeled.wheels[i];const float r=float(wd.radius.toDouble());
-                const auto hub=::nemi::view::vehicleWheelHub(body,i,ground,forward,1,{float(wd.offset.x.toDouble()),r,float(wd.offset.z.toDouble())});
-                ::nemi::view::MeshObject wheel;wheel.mesh=&cube;wheel.color={0.08f,0.08f,0.09f,1};
-                const render::mat4 tilt=frame*render::mat4::rotateY(yawRad);
-                wheel.world=render::mat4::translate(hub)*render::mat4::translate(-tilt.transformPoint({0,0,0}))*tilt*render::mat4::translate({0,-r,0})*render::mat4::scale({0.3f,2*r,2*r});
-                worldPackets.add(wheel);
-            }
+        const actor::view::ToScene toScene=[&](Vec3 p){return visual(world::relativeTo(p,origin,32));};
+        {
+            const auto& snap=client->snapshot();
+            actor::view::addItems(worldPackets,cube,{snap.loot,snap.vehicles,snap.projectiles,snap.match,config.systems.smokeRadius,
+                snap.race.enabled,snap.localSlot,server?&server->simulation():nullptr},toScene);
         }
-        for(const auto& projectile:client->snapshot().projectiles){
-            if(projectile.kind==4){auto r=float(config.systems.smokeRadius.toDouble());box(projectile.pos-Vec3{{},config.systems.smokeRadius,{}},{r*2,r*2,r*2},{0.65f,0.68f,0.7f,1});}
-            else box(projectile.pos,{0.15f,0.15f,0.15f},projectile.kind?render::float4{0.2f,0.3f,0.15f,1}:render::float4{1,0.8f,0.2f,1});
-        }
-        if(client->snapshot().match.planted)box(client->snapshot().match.bombPos,{0.4f,0.3f,0.3f},{1,0.2f,0.1f,1});
         genericSceneView.submitPackets(renderer,worldPackets);
         worldPackets.clear();
         // Preserve the original intermediate zone wall ordering. Its host
         // primitive adapter can migrate later without moving this pass.
         actor::view::drawZoneWall(renderer,cube,client->snapshot().lastStanding,actor.pos,origin,visual);
-        for(const auto& c:client->snapshot().lastStanding.crates)box(c,{1.2f,1.2f,1.2f},{0.95f,0.6f,0.1f,1});
+        for(const auto& c:client->snapshot().lastStanding.crates){
+            ::nemi::view::MeshObject crate;crate.mesh=&cube;crate.color={0.95f,0.6f,0.1f,1};
+            crate.world=render::mat4::translate(toScene(c))*render::mat4::scale({1.2f,1.2f,1.2f});
+            worldPackets.add(std::move(crate));
+        }
         genericSceneView.submitPackets(renderer,worldPackets);
         gfx::PassDesc pass;pass.clearColor[0]=0.2f;pass.clearColor[1]=0.28f;pass.clearColor[2]=0.36f;renderer.render(pass);
         if(fxOriginReady) fxScene.render(renderer.lighting,renderer.viewProj(),cam,&renderer);
@@ -1390,6 +1361,7 @@ struct App {
         }
         ImGui::End();
         drawInputSettings();
+        if(grid.active())grid.drawOverlays(cam,float(platform::windowWidth()),float(platform::windowHeight()));
         auto* draw=ImGui::GetForegroundDrawList();float x=platform::windowWidth()/2,y=platform::windowHeight()/2;
         if(!ride){   // no crosshair and no weapon while racing at the wheel
         draw->AddLine({x-5,y},{x+5,y},IM_COL32_WHITE,1.5f);draw->AddLine({x,y-5},{x,y+5},IM_COL32_WHITE,1.5f);
@@ -1435,6 +1407,7 @@ struct App {
             characterModel.reset();
         }
         if(streamedScene)streamedScene->shutdown(device);
+        grid.shutdown(device);content.reset();
         localTraversal={};traversalLife=0;
         server.reset();client.reset();
         staticGeometry.shutdown(device);
@@ -1454,6 +1427,7 @@ void configureProject(App& app,const std::string& project,const actor::Project& 
     app.contentReader=platform::makeContentReader(project);
     app.rules=data.rules;
     app.map=data.map;
+    app.manifest=data.manifest;
     app.config=actor::readConfig(app.rules);
     app.hapticsBlock=data.manifest["haptics"];
 }

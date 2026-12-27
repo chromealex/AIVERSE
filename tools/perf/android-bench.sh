@@ -61,7 +61,7 @@ say() { echo "== $(date +%H:%M:%S) $*"; echo "$(date +%H:%M:%S) $*" >> "$STATUS"
 
 # ---- adb
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-for c in "$SDK" "$HOME/.nemi/toolchains/android-sdk" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
+for c in "$SDK" "$HOME/.nemi/toolchains/android-sdk" "$HOME/.aiverse/toolchains/android-sdk" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
   [ -n "$c" ] && [ -x "$c/platform-tools/adb" ] && { SDK="$c"; break; }; done
 ADB="$(command -v adb || true)"; [ -x "$SDK/platform-tools/adb" ] && ADB="$SDK/platform-tools/adb"
 
@@ -82,7 +82,7 @@ if [ $BUILD = 1 ]; then
   grep -E "error:|ОШИБКА|FAILURE|APK" "$OUT/android-build.log" | sort -u | head -40
   [ $rc = 0 ] || { say "FAIL android build rc=$rc (android-build.log)"; exit 1; }
   G="$(ls -d "$APK_DIR"/.temp/build/android/*/ 2>/dev/null | head -1)"; [ -n "$G" ] && git -C "$ROOT" rev-parse HEAD > "$G/.nemi-export-commit"
-  for c in "$HOME/.nemi/toolchains/android-sdk" "$HOME/Library/Android/sdk"; do
+  for c in "$HOME/.nemi/toolchains/android-sdk" "$HOME/.aiverse/toolchains/android-sdk" "$HOME/Library/Android/sdk"; do
     [ -z "$ADB" ] && [ -x "$c/platform-tools/adb" ] && { SDK="$c"; ADB="$c/platform-tools/adb"; }; done
 fi
 # --fast: reuse the exported Gradle project of the last full build, copy only the engine files whose
@@ -106,7 +106,7 @@ if [ $BUILD = 2 ]; then
   grep -q "<profileable" "$M" || perl -0pi -e 's/(<application[^>]*>)/$1\n        <profileable android:shell="true" \/>/' "$M"
   # the same JDK range nemibuild accepts (Gradle 8.10 / AGP 8.7 need 17..23)
   unset JAVA_HOME
-  for j in "$HOME/.nemi/toolchains"/*/ "$HOME/.nemi/toolchains"/*/Contents/Home/ /Library/Java/JavaVirtualMachines/*/Contents/Home/ \
+  for j in "$HOME"/.{nemi,aiverse}/toolchains/*/ "$HOME"/.{nemi,aiverse}/toolchains/*/Contents/Home/ /Library/Java/JavaVirtualMachines/*/Contents/Home/ \
            "/Applications/Android Studio.app/Contents/jbr/Contents/Home/" "$HOME/Library/Java/JavaVirtualMachines"/*/Contents/Home/; do
     [ -x "$j/bin/java" ] && [ -f "$j/release" ] || continue
     v="$(grep -m1 '^JAVA_VERSION=' "$j/release" | tr -d '"' | cut -d= -f2 | cut -d. -f1)"
@@ -116,7 +116,7 @@ if [ $BUILD = 2 ]; then
   (cd "$GP" && ./gradlew assembleRelease --console=plain) > "$OUT/android-build.log" 2>&1 \
     || { say "FAIL fast build (android-build.log)"; grep -E "error:" "$OUT/android-build.log" | sort -u | head -30; exit 1; }
   APK="$GP/app/build/outputs/apk/release/app-release.apk"
-  for c in "$HOME/.nemi/toolchains/android-sdk" "$HOME/Library/Android/sdk"; do
+  for c in "$HOME/.nemi/toolchains/android-sdk" "$HOME/.aiverse/toolchains/android-sdk" "$HOME/Library/Android/sdk"; do
     [ -z "$ADB" ] && [ -x "$c/platform-tools/adb" ] && { SDK="$c"; ADB="$c/platform-tools/adb"; }; done
 else
   # the newest APK: the full build's, or the --fast one when it was built later

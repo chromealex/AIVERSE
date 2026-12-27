@@ -1,0 +1,125 @@
+// What a character remembers: `use behavior/memory`. Confidence fades with time, and when the memory is full the
+// weakest episode is forgotten. Subjects, sources and topics are numbers of the game.
+enum Origin { Experienced, Witnessed, Reported }
+
+struct Episode {
+	subject: long // who it is about, or 0
+	source: long // who told it, or 0
+	topic: int
+	happened, learned: long
+	importance: int // 0 to 1000
+	confidence: int // 1 to 1000, when learned
+	origin: Origin
+}
+
+struct Memory {
+	capacity: int
+	interval: long // confidence falls by `decay` each time
+	decay: int
+	time: long // of the last episode
+	episodes: [Episode] // the last learned is the last
+}
+
+fn valid(m: Memory) -> bool {
+	if m.capacity<1||m.interval<1||m.decay<0||m.decay>1000||len(m.episodes)>m.capacity { return false }
+	return all(m.episodes, e => _valid(e)&&e.learned<=m.time)
+}
+
+fn _valid(e: Episode) -> bool {
+	return e.happened<=e.learned&&e.importance>=0&&e.importance<=1000&&e.confidence>=1&&e.confidence<=1000
+}
+
+fn empty(capacity: int, interval: long, decay: int) -> Memory {
+	return Memory { capacity: capacity, interval: interval, decay: decay, time: 0, episodes: [] }
+}
+
+fn confidence(m: Memory, e: Episode, now: long) -> int {
+	if now<e.learned { return 0 }
+	if m.decay==0 { return e.confidence }
+	let times = min((now-e.learned)/m.interval, long(1000))
+	return int(max(e.confidence-times*m.decay, long(0)))
+}
+
+// How well it is kept: importance and confidence.
+fn strength(m: Memory, e: Episode, now: long) -> int {
+	return (e.importance+1)*confidence(m, e, now)
+}
+
+// Learns an episode now, at e.learned, which is not before m.time. Gives whether it is kept.
+fn remember(m: Memory, e: Episode) -> bool {
+	let now = e.learned
+	if !_valid(e)||now<m.time { return false }
+	m.time = now
+	m.episodes = filter(m.episodes, x => confidence(m, x, now)>0)
+	if len(m.episodes)==m.capacity {
+		var weakest = 0
+		for i in 1..m.capacity { if strength(m, m.episodes[i], now)<strength(m, m.episodes[weakest], now) { weakest = i } }
+		if strength(m, e, now)<strength(m, m.episodes[weakest], now) { return false }
+		remove(m.episodes, weakest)
+	}
+	push(m.episodes, e)
+	return true
+}
+
+struct Recall {
+	episode: Episode
+	confidence: int // now
+}
+
+// The strongest first, then the latest; subject 0 and topic 0 stand for all.
+fn recall(m: Memory, now, subject: long, topic, most: int) -> [Recall] {
+	let found: [Recall] = []
+	for k in 0..len(m.episodes) {
+		let e = m.episodes[len(m.episodes)-1-k]
+		if subject!=0&&e.subject!=subject||topic!=0&&e.topic!=topic { continue }
+		let c = confidence(m, e, now)
+		if c>0 { push(found, Recall { episode: e, confidence: c }) }
+	}
+	sort_by(found, r => -(r.episode.importance+1)*r.confidence)
+	return found[..min(len(found), max(most, 0))]
+}
+
+// How often each topic comes up with a subject, in thousandths: what to expect from it. `unknown` is what is left; it
+// is all without evidence, and less with more of it.
+struct Forecast {
+	chances: [int]
+	unknown: int
+	samples: int
+}
+
+// `doubt` is the weight of the unknown, 1 and up: 1000 counts like one sure episode.
+fn forecast(m: Memory, subject: long, topics: [int], now: long, doubt: int, reports: bool) -> Forecast {
+	let weights = array(len(topics), 0)
+	var samples = 0
+	var total: long = doubt
+	for e in m.episodes {
+		let k = find(topics, e.topic)
+		let c = confidence(m, e, now)
+		if e.subject!=subject||e.origin==Origin.Reported&&!reports||k<0||c==0 { continue }
+		weights[k] += c
+		total += c
+		samples++
+	}
+	let chances = map(weights, w => int(long(w)*1000/total))
+	return Forecast { chances: chances, unknown: 1000-int(sum(chances)), samples: samples }
+}
+
+fn _episode(topic: int, at: long, importance: int) -> Episode {
+	return Episode { subject: 7, source: 0, topic: topic, happened: at, learned: at, importance: importance, confidence: 1000,
+		origin: Origin.Experienced }
+}
+
+test "memory" {
+	let m = empty(2, 10, 100)
+	assert remember(m, _episode(1, 0, 500))
+	assert remember(m, _episode(2, 10, 900))
+	assert !remember(m, _episode(3, 10, 100)) // weaker than both
+	assert remember(m, _episode(3, 20, 600)) // topic 1 is weaker by now
+	assert join(map(recall(m, 20, 0, 0, 9), r => str(r.episode.topic)), " ")=="2 3"
+	assert len(recall(m, 20, 0, 3, 9))==1
+	assert len(recall(m, 200, 0, 0, 9))==0
+	let f = forecast(m, 7, [2, 3], 20, 1000, false)
+	assert f.chances[0]==310
+	assert f.unknown==346
+	assert valid(m)
+}

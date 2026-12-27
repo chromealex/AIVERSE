@@ -1,0 +1,51 @@
+// Keeps a game neither too hard nor too easy: `use behavior/director`. All values are thousandths. The director only
+// advises: what an easier game or a rest means is up to the game.
+struct Rules {
+	least, most: int // difficulty
+	target: int // the performance it wants to see, 0 to 1000
+	band: int // no change this near to it
+	step: int // the most at once
+	rest, challenge: int // pressure from which it advises a rest, and up to which a challenge
+	interval: long // ticks between two changes
+	pause: long // ticks between two cues
+}
+
+enum Cue { Nothing, Rest, Challenge }
+
+struct Director {
+	difficulty: int
+	time: long // of the last change; -1 for none
+	cued: long // of the last cue; -1 for none
+}
+
+fn valid(r: Rules) -> bool {
+	return r.least>=0&&r.most<=1000&&r.least<=r.most&&r.target>=0&&r.target<=1000&&r.band>=0&&r.step>0&&r.challenge<r.rest&&
+		r.interval>0&&r.pause>0
+}
+
+// How well the player does and how much is going on, 0 to 1000 each, at tick `now`.
+fn step(r: Rules, d: Director, performance, pressure: int, now: long) -> Cue {
+	if d.time>=0&&now-d.time<r.interval { return Cue.Nothing }
+	d.time = now
+	let miss = performance-r.target
+	if miss>r.band { d.difficulty = min(r.most, d.difficulty+r.step) }
+	if miss<-r.band { d.difficulty = max(r.least, d.difficulty-r.step) }
+	if d.cued>=0&&now-d.cued<r.pause { return Cue.Nothing }
+	let cue = pressure>=r.rest ? Cue.Rest : (pressure<=r.challenge ? Cue.Challenge : Cue.Nothing)
+	if cue!=Cue.Nothing { d.cued = now }
+	return cue
+}
+
+test "director" {
+	let r = Rules { least: 100, most: 900, target: 500, band: 50, step: 25, rest: 800, challenge: 200, interval: 10, pause: 60 }
+	let d = Director { difficulty: 500, time: -1, cued: -1 }
+	assert valid(r)
+	assert step(r, d, 700, 900, 0)==Cue.Rest
+	assert d.difficulty==525
+	assert step(r, d, 700, 900, 5)==Cue.Nothing
+	assert d.difficulty==525
+	assert step(r, d, 100, 900, 10)==Cue.Nothing
+	assert d.difficulty==500
+	assert step(r, d, 540, 100, 60)==Cue.Challenge
+	assert d.difficulty==500
+}

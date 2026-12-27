@@ -56,8 +56,8 @@ MCP: `pack_assets`, `pack_copy`, `scene_add_from_pack`. Ready VIVID people: `viv
 1. Branch in AIVERSE-PACKAGES, folder `<category>/<id>/` (categories: templates, materials, textures,
    models, audio, vfx, ui, scripts, plugins, tools, characters, scenes).
    For plugins, follow [plugin branding](../../../docs/plugins.md#writing-a-plugin) and pages 6–7 of the
-   [Nemi brand guide](https://nemi.software/brand/AIVERSE-EN.pdf).
-   Use the [SVG templates](https://nemi.software/brand/AIVERSE.zip) for the logo,
+   [Nemi brand guide](https://nemi.software/brand/NEMI-EN.pdf).
+   Use the [SVG templates](https://nemi.software/brand/NEMI.zip) for the logo,
    README header and cover. Check both backgrounds and keep the required preview of the actual plugin.
 2. `aiverse.package.json` (catalog repository: docs/manifest.md): id, version, kind, category, English `title`/`summary`
    (translations `title-ru`, `summary-de`, …), SPDX licence, `minEngine`, `provides`, `install`.

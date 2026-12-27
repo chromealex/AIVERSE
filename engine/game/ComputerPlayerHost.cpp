@@ -81,7 +81,7 @@ void stateIo(Archive& a, uint8_t player, ComputerPlayerState& memory, const AICo
 
 void ComputerPlayer::update(Simulation& sim) const {
     auto* m = sim.module().getIf<GameCore>();
-    if (!m || m->systems() || m->rules().scriptedAI) return;
+    if (!m || !m->hasGrid() || m->rules().scriptedAI) return;
     const Entity seat = sim.playerEntity(player_);
     if (!seat.valid()) return;
     auto& w = sim.world();
@@ -123,7 +123,7 @@ bool ComputerPlayer::loadState(Simulation& sim, const std::string& bytes) const 
     Archive a(bytes);
     stateIo(a, player_, candidate, m->aiKind());
     if (!a.ok() || a.remaining()) return false;
-    if (!m->systems() && !m->rules().scriptedAI)
+    if (m->hasGrid() && !m->rules().scriptedAI)
         install(sim.world(), seat, std::move(candidate));
     return true;
 }

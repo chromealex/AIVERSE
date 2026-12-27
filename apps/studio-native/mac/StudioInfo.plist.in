@@ -33,7 +33,7 @@
             <array><string>public.data</string><string>public.content</string></array>
             <key>UTTypeTagSpecification</key>
             <dict>
-                <key>public.filename-extension</key><array><string>nemi</string><string>rtsproj</string></array>
+                <key>public.filename-extension</key><array><string>nemi</string><string>aiverse</string><string>rtsproj</string></array>
                 <key>public.mime-type</key><array><string>application/x-nemi-project</string></array>
             </dict>
         </dict>

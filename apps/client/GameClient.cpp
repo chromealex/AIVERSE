@@ -574,7 +574,7 @@ void GameClient::toMenu() {
     fx_->stopMatch();
     audio_.stopAll(0.2f, combatBuses());
     noticeEvents_.reset();
-    city_.reset(); sim_.reset();
+    remote_.reset(); sim_.reset();
     hybridAoFrame_={};hybridAoPolicyInvalid_=false;
     setScreen(Screen::Menu);
     menuMusic();
@@ -799,6 +799,9 @@ void GameClient::shutdown() {
         } else cavernsVisual_.reset();
     }
     if (worldScene_) { worldScene_->shutdown(*dev_); worldScene_.reset(); }
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
+    if (characters_) { characters_->shutdown(*dev_); characters_.reset(); }
+#endif
     if(dev_&&!runtimeTextureRequest_.empty()){
         if(!dev_->waitForResourceIdle())throw std::runtime_error("runtime texture graph shutdown: GPU idle barrier failed");
         runtimeTextureGraph_->shutdownAfterIdle(*dev_);
@@ -1139,7 +1142,7 @@ void GameClient::runViewScripts(float dt) {
 }
 
 bool GameClient::hostCanControl() const {
-    return !mapLoading_ && sim_ && !netMatch_ && !city_ &&
+    return !mapLoading_ && sim_ && !netMatch_ && !remote_ &&
         (screen_ == Screen::Playing || screen_ == Screen::Paused);
 }
 bool GameClient::hostCanDebug() const {
@@ -1478,6 +1481,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     if(view_->pendingModelRetirements()!=0 ||
        view_->pendingRolledBackImages()!=0)
         view_->collectRetiredModels();
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
+    if (characters_) characters_->collectRetired(dev);
+#endif
     if(view_->pendingPaintGpuRetirements()!=0)
         view_->collectRetiredPaintGpuResources();
     if(r3d_->pendingProgramRetirements()!=0)
@@ -1624,12 +1630,21 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
     }
 
+    // A server does not wait for a menu: its match goes on behind it.
+    if (sim_ && remote_ && remote_->role() == WorldRole::LockstepPeer && screen_ == Screen::Paused) alpha = remoteFrame(dt);
     if (sim_ && screen_ == Screen::Playing) {
         if (!playback_ && (!hostFrozen || singleStep)) {
             steerPossessed();
             directControlFrame(singleStep ? 1.0 / sim_->tickRate() : dt);
         }
-        if (city_) alpha = cityFrame(dt);   // the city runs on a server: nothing is stepped here
+        if (remote_) {   // the match runs on a server
+            alpha = remoteFrame(dt);
+            if (remote_->role() == WorldRole::LockstepPeer && sim_->result() != 0) {
+                setScreen(Screen::Over);
+                auto* me = sim_->player(human_);
+                sound_.onMatchEnd(me && me->team == sim_->result());
+            }
+        }
         else if (playback_) {
             if (!playbackPaused_ && sim_->tick() < playback_->endTick) {
                 const auto remaining = playback_->endTick - sim_->tick();
@@ -1828,7 +1843,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             char region[32];
             std::snprintf(region, sizeof region, "map.%zu", mapIndex_);
             pulseFrame->region = region;
-            if (!netMatch_ && !city_) {
+            if (!netMatch_ && !remote_) {
                 pulseFrame->projectIdentity = pulse_->projectIdentity;
                 pulseFrame->mapIdentity = pulse_->mapIdentity;
             }
@@ -1840,7 +1855,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             if (!backgroundTypes_.empty()) pulseFrame->addEvent("stream_pending");
             // events() describes only the last stepped tick; do not repeat it at display rate,
             // or inspect unconfirmed network events. Never copy payloads, names or chat text.
-            if (!netMatch_ && !city_ && sim_->tick() > pulseTickBefore) {
+            if (!netMatch_ && !remote_ && sim_->tick() > pulseTickBefore) {
                 if (sim_->tick() - pulseTickBefore > 1) pulseFrame->addEvent("multi_tick");
                 const auto& events = sim_->events();
                 for (size_t i = 0; i < events.size() && i < 64; ++i) {
@@ -2107,6 +2122,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         // REEL: decode/upload this frame's pictures and bind entity screens before the view records its draws.
         if(!presentationOnly)videoUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         view_->draw(*r3d_, *scene_, time_, spectator_ ? nullptr : &game::sideOf<game::SideVision>(sim_->world(), human_).cells, gs.grid);
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
+        if (characters_) characters_->draw(*r3d_, *sim_, alpha, spectator_ ? 0 : human_,
+                                           [&](float x, float z) { return view_->heightAt(gs.grid, x, z); });
+#endif
         // 3D fog of war (optional fogOfWar.volume): PRISMA LocalFog layer shaped by the field the view just updated.
         {
             const bool fog3d = !spectator_ && !planet() && view_->fogField().look().volume.enabled;

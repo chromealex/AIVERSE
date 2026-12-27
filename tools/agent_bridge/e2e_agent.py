@@ -29,7 +29,10 @@ MATERIAL_LINE = re.compile(r"^(material:\d+:\d+:\d+) (\{.*\})\s*$", re.M)
 
 def default_home():
     env = os.environ.get("NEMI_BRIDGE_HOME")
-    return Path(env).expanduser() if env else Path.home() / ".nemi" / "agent-bridge"
+    if env:
+        return Path(env).expanduser()
+    current, legacy = (Path.home() / name / "agent-bridge" for name in (".nemi", ".aiverse"))
+    return legacy if not current.exists() and legacy.exists() else current   # a store made before 6.0 stays in use
 
 
 def tool_json(result):

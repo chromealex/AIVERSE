@@ -1,6 +1,7 @@
-# AIVERSE Display
+# Nemi Display
 
-The AIVERSE typeface, drawn from the wordmark (`site/brand/wordmark.svg`). The source is code: every glyph
+The Nemi typeface. It was drawn from the first wordmark of the engine; the current one
+(`tools/branding/logo/wordmark.py`) is set in its Bold capitals. The source is code: every glyph
 is built from the wordmark's outlines and rules, for five weights, upright and italic.
 
 | Rule | Value (cap height 100) |
@@ -32,17 +33,17 @@ a stem so that running text stays readable.
 
 ## Files
 
-`build_font.py` writes `site/brand/fonts/<subset>-<style>.ttf` and `.woff2` (6 subsets × 10 styles; `aiverse_mono` is the separate family AIVERSE Mono). The site
+`build_font.py` writes `site/brand/fonts/<subset>-<style>.ttf` and `.woff2` (6 subsets × 10 styles; `nemi_mono` is the separate family Nemi Mono). The site
 builder packs every subset into `site/brand/fonts/<subset>.zip` (all styles, both formats, the licence).
 
 | Subset | Contents |
 | --- | --- |
-| `aiverse_core` | Latin and Russian Cyrillic without accents, figures, symbols: the main file |
-| `aiverse_lat` | Latin with accents (de, es, fr, pt), figures, symbols, arrows |
-| `aiverse_cyr` | Cyrillic with Ukrainian and Belarusian letters, figures, symbols, arrows |
-| `aiverse_digits` | figures, symbols and arrows for counters and timers |
-| `aiverse_full` | every glyph |
-| `aiverse_mono` | AIVERSE Mono: figures, symbols and arrows on one advance (the width of a figure), no kerning |
+| `nemi_core` | Latin and Russian Cyrillic without accents, figures, symbols: the main file |
+| `nemi_lat` | Latin with accents (de, es, fr, pt), figures, symbols, arrows |
+| `nemi_cyr` | Cyrillic with Ukrainian and Belarusian letters, figures, symbols, arrows |
+| `nemi_digits` | figures, symbols and arrows for counters and timers |
+| `nemi_full` | every glyph |
+| `nemi_mono` | Nemi Mono: figures, symbols and arrows on one advance (the width of a figure), no kerning |
 
 Japanese, Chinese and Korean are not drawn; use Noto for them.
 
@@ -52,8 +53,8 @@ Japanese, Chinese and Korean are not drawn; use Noto for them.
 pip install fonttools skia-pathops brotli
 python3 tools/branding/font/build_font.py                  # every style into site/brand/fonts
 python3 tools/branding/font/build_font.py "$OUT" bold black-italic   # some styles elsewhere
-python3 tools/branding/font/proof.py proof.png site/brand/fonts/aiverse_full-regular.ttf
-python3 tools/branding/font/grid.py site/brand/fonts/aiverse_full-bold.ttf grid.png "AaЗз"
+python3 tools/branding/font/proof.py proof.png site/brand/fonts/nemi_full-regular.ttf
+python3 tools/branding/font/grid.py site/brand/fonts/nemi_full-bold.ttf grid.png "AaЗз"
 ```
 
 The build is reproducible (fixed timestamps): run it after changing a glyph and commit the regenerated
@@ -71,5 +72,5 @@ checks every published file, its names, licence and subset code points, and the 
 
 ## Licence
 
-`site/brand/fonts/LICENSE.txt`: AIVERSE projects, the AIVERSE site and AIVERSE materials only. The glyphs
+`site/brand/fonts/LICENSE.txt`: Nemi projects, the Nemi site and Nemi materials only. The glyphs
 are original; no outline comes from Unbounded, Onest or another font, so no third-party licence applies.

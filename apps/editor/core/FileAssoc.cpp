@@ -1,3 +1,4 @@
+#include "engine/core/UserData.h"
 #include "FileAssoc.h"
 #include <cstdlib>
 #include <filesystem>
@@ -83,7 +84,7 @@ bool automated() {
     return std::getenv("NEMI_SCREENSHOT") || std::getenv("NEMI_EXIT_AFTER_FRAMES");
 }
 
-[[maybe_unused]] fs::path iconsDir() { return home() / ".nemi" / "icons"; }
+[[maybe_unused]] fs::path iconsDir() { return userData(home(), "icons"); }
 
 std::string& logoPath() { static std::string p; return p; }
 
@@ -147,6 +148,7 @@ std::string mimeXml() {
     <icon name=")" + kIconName + R"("/>
     <generic-icon name=")" + kIconName + R"("/>
     <glob pattern="*.nemi" weight="80"/>
+    <glob pattern="*.aiverse" weight="80"/>
     <glob pattern="*.rtsproj" weight="80"/>
   </mime-type>
 </mime-info>
@@ -173,8 +175,8 @@ std::string desktopEntry(const std::string& exe) {
 }
 
 bool globsKnow() {   // update-mime-database ran over our package
-    const std::string g = readText(fs::path(xdgDataHome()) / "mime" / "globs2");   // both extensions of the type
-    return g.find("*.nemi") != std::string::npos && g.find("*.rtsproj") != std::string::npos;
+    const std::string g = readText(fs::path(xdgDataHome()) / "mime" / "globs2");   // every extension of the type
+    return g.find("*.nemi") != std::string::npos && g.find("*.aiverse") != std::string::npos && g.find("*.rtsproj") != std::string::npos;
 }
 
 AssocStatus statusLinux(const std::string& exe) {
@@ -230,7 +232,7 @@ bool registerLinux(const std::string& exe, std::string* msg) {
         return false;
     }
     if (msg) {
-        *msg = "Файлы .nemi и .rtsproj открываются этим редактором (" + desktopFile().string() + ")";
+        *msg = "Файлы .nemi, .aiverse и .rtsproj открываются этим редактором (" + desktopFile().string() + ")";
         for (auto& n : notes) *msg += "; " + n;
     }
     return true;
@@ -276,7 +278,7 @@ std::wstring regGet(const std::wstring& sub, const wchar_t* name) {
     return v;
 }
 const std::wstring kClasses = L"Software\\Classes\\";
-const wchar_t* const kExts[] = {L".nemi", L".rtsproj"};   // current + legacy project files, one ProgID
+const wchar_t* const kExts[] = {L".nemi", L".aiverse", L".rtsproj"};   // current + legacy project files, one ProgID
 std::wstring progId() { return utf8ToWide(kProjectProgId); }
 const wchar_t* const kTypeName = L"Nemi Project";   // as the Linux MIME comment and the macOS CFBundleTypeName
 std::wstring openCommand() { return L"\"" + selfExe() + L"\" \"%1\""; }
@@ -322,7 +324,7 @@ bool registerWindows(std::string* msg) {
               regSet(kClasses + pid + L"\\shell\\open", L"FriendlyAppName", studio ? L"Nemi Studio" : L"Nemi Editor") &&
               regSet(kClasses + pid + L"\\shell\\open\\command", nullptr, openCommand());
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
-    if (msg) *msg = ok ? "Файлы .nemi и .rtsproj открываются этим редактором (HKCU\\Software\\Classes)" : "не удалось записать реестр HKCU\\Software\\Classes";
+    if (msg) *msg = ok ? "Файлы .nemi, .aiverse и .rtsproj открываются этим редактором (HKCU\\Software\\Classes)" : "не удалось записать реестр HKCU\\Software\\Classes";
     return ok;
 }
 #endif
@@ -335,7 +337,7 @@ std::string bundleOf(const std::string& exe) {
     const size_t at = exe.find(".app/Contents/MacOS/");
     return at == std::string::npos ? std::string() : exe.substr(0, at + 4);
 }
-fs::path stateFile() { return home() / ".nemi" / "fileassoc.json"; }
+fs::path stateFile() { return userData(home(), "fileassoc.json"); }
 // "types": 2 = the bundle was registered with .nemi in its Info.plist (1 / missing: .rtsproj only,
 // LaunchServices has to read the plist again).
 constexpr int kMacTypesVersion = 2;
@@ -397,7 +399,7 @@ bool registerMac(const std::string& exe, std::string* msg) {
     j.set("macos", Json::string(bundle));
     j.set("types", Json::number(int64_t(kMacTypesVersion)));
     writeText(stateFile(), j.dump(2) + "\n");
-    if (msg) *msg = st == noErr ? "Файлы .nemi и .rtsproj открываются " + bundle : "бандл зарегистрирован, но LaunchServices не принял программу по умолчанию (" + std::to_string(int(st)) + ")";
+    if (msg) *msg = st == noErr ? "Файлы .nemi, .aiverse и .rtsproj открываются " + bundle : "бандл зарегистрирован, но LaunchServices не принял программу по умолчанию (" + std::to_string(int(st)) + ")";
     return st == noErr;
 }
 #pragma clang diagnostic pop

@@ -1,0 +1,128 @@
+// Prestige, as in incremental games: `use growth/prestige`. The player gives up progress for a currency that lasts.
+// Layer 0 is the ordinary run; each later one takes its gain from a value of a lower layer and starts lower ones anew.
+use bignum/huge
+
+enum Gain {
+	Root // scale*(source/threshold)^(1/root)
+	Log // scale*(1+log10(source/threshold))
+}
+
+enum What { All, Count, Value }
+
+// What a reset leaves alone.
+struct Keep {
+	layer: int
+	what: What
+	value: int // for What.Value
+	after: long // only from this many prestiges on, with the one that happens now
+}
+
+struct Layer {
+	values: int // how many numbers it has: currencies, upgrades, totals
+	currency: int // the value that gets the gain
+	source: int // a lower layer
+	source_value: int
+	threshold: huge.Huge // the least that the source must have
+	gain: Gain
+	root: int // for Gain.Root, 1 to 64: 2 is the square root
+	scale: huge.Huge
+	resets: [int] // lower layers
+	keep: [Keep]
+}
+
+struct Stage {
+	count: long // prestiges
+	values: [huge.Huge]
+}
+
+const MOST = 32 // layers
+
+fn _above_zero(x: huge.Huge) -> bool {
+	return !x.negative&&x.digits!=0
+}
+
+fn valid(layers: [Layer]) -> bool {
+	if len(layers)<1||len(layers)>MOST||len(layers[0].resets)>0||len(layers[0].keep)>0 { return false }
+	for i in 0..len(layers) {
+		let l = layers[i]
+		if l.values<0||l.values>256 { return false }
+		if i==0 { continue }
+		if l.currency<0||l.currency>=l.values||l.source<0||l.source>=i { return false }
+		if l.source_value<0||l.source_value>=layers[l.source].values { return false }
+		if !_above_zero(l.threshold)||!_above_zero(l.scale)||l.gain==Gain.Root&&(l.root<1||l.root>64) { return false }
+		if any(l.resets, r => r<0||r>=i)||len(unique(l.resets))!=len(l.resets) { return false }
+		for k in l.keep {
+			if !contains(l.resets, k.layer) { return false }
+			if k.what==What.Value&&(k.value<0||k.value>=layers[k.layer].values) { return false }
+		}
+	}
+	return true
+}
+
+// The state of a new game: one stage for each layer, all numbers 0.
+fn begin(layers: [Layer]) -> [Stage] {
+	return map(layers, l => Stage { count: 0, values: array(l.values, huge.of(0)) })
+}
+
+// What a prestige of layer i would bring now, a whole number; `none` below the threshold and for layer 0.
+fn gain(layers: [Layer], state: [Stage], i: int) -> huge.Huge? {
+	if i<1||i>=len(layers) { return none }
+	let l = layers[i]
+	let source = state[l.source].values[l.source_value]
+	if huge.compare(source, l.threshold)<0 { return none }
+	let ratio = huge.divided(source, l.threshold)?
+	let base = l.gain==Gain.Root ? huge.root(ratio, l.root) : huge.plus(huge.log10(ratio)?, huge.of(1))
+	return huge.floor(huge.times(base?, l.scale)?)
+}
+
+// Gives what it brought, or `none` if there is nothing to gain; then nothing changes.
+fn prestige(layers: [Layer], state: [Stage], i: int) -> huge.Huge? {
+	let more = gain(layers, state, i)?
+	if more.digits==0 { return none }
+	let l = layers[i]
+	let own = state[i]
+	let total = huge.plus(own.values[l.currency], more)?
+	own.count++
+	own.values[l.currency] = total
+	for r in l.resets {
+		let keep = filter(l.keep, k => k.layer==r&&own.count>=k.after)
+		if any(keep, k => k.what==What.All) { continue }
+		let s = state[r]
+		for v in 0..len(s.values) {
+			if !any(keep, k => k.what==What.Value&&k.value==v) { s.values[v] = huge.of(0) }
+		}
+		if !any(keep, k => k.what==What.Count) { s.count = 0 }
+	}
+	return more
+}
+
+fn _t(x: huge.Huge?) -> str {
+	if let v = x { return huge.text(v) }
+	return "none"
+}
+
+test "prestige" {
+	// Gold and a lamp; stars for gold, the lamp stays from the second time on.
+	let run = Layer { values: 2, currency: 0, source: 0, source_value: 0, threshold: huge.of(1), gain: Gain.Root, root: 2, scale: huge.of(1), resets: [], keep: [] }
+	let stars = Layer { values: 1, currency: 0, source: 0, source_value: 0, threshold: huge.of(1000), gain: Gain.Root, root: 2, scale: huge.of(3), resets: [0], keep: [Keep { layer: 0, what: What.Value, value: 1, after: 2 }] }
+	let layers = [run, stars]
+	assert valid(layers)
+	let s = begin(layers)
+	s[0].values[0] = huge.of(999)
+	s[0].values[1] = huge.of(1)
+	assert _t(prestige(layers, s, 1))=="none"
+	s[0].values[0] = huge.of(100000)
+	assert _t(gain(layers, s, 1))=="3e1"
+	assert _t(prestige(layers, s, 1))=="3e1"
+	assert s[1].count==1&&_t(s[1].values[0])=="3e1"&&_t(s[0].values[0])=="0"&&_t(s[0].values[1])=="0"
+	s[0].values[0] = huge.of(1000)
+	s[0].values[1] = huge.of(1)
+	assert _t(prestige(layers, s, 1))=="3e0"
+	assert _t(s[1].values[0])=="3.3e1"&&_t(s[0].values[1])=="1e0"
+	stars.gain = Gain.Log
+	s[0].values[0] = huge.of(1000000)
+	assert _t(gain(layers, s, 1))=="1.2e1"
+	assert _t(gain(layers, s, 0))=="none"
+	stars.resets = [1]
+	assert !valid(layers)
+}

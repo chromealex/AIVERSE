@@ -1,0 +1,92 @@
+// Rain, wind and wet ground for the look of a world: `use gametime/weather`. It follows from the time alone, so pause,
+// rewind and replay show the same sky. Not for rules of the game: it uses floating point.
+
+struct Climate {
+	seed: int
+	slot: f64 // seconds; each has at most one shower and one gust
+	chance: f64 // of a shower in a slot, 0.0 to 1.0
+	rain_from, rain_spread: f64 // when in its slot a shower begins: from, and up to spread later
+	rain_time, rain_more: f64 // how long: time, and up to more
+	gust_from, gust_spread, gust_time, gust_more: f64
+	fade_in, fade_out: f64
+	soak, fill: f64 // seconds of rain until the ground is wet and the puddles are full
+	dry, drain: f64 // seconds until they are gone
+	wet_start: bool // the world begins just after a shower
+	rain_wind: f64 // wind that rain brings
+}
+
+// A shower and a gust per hour.
+fn mild(seed: int) -> Climate {
+	return Climate { seed: seed, slot: 3600.0, chance: 1.0, rain_from: 600.0, rain_spread: 1200.0, rain_time: 90.0, rain_more: 91.0,
+		gust_from: 2500.0, gust_spread: 400.0, gust_time: 100.0, gust_more: 61.0, fade_in: 12.0, fade_out: 18.0, soak: 45.0,
+		fill: 80.0, dry: 720.0, drain: 900.0, wet_start: true, rain_wind: 0.65 }
+}
+
+value struct Weather {
+	rain, wind, wet, puddles: f64 // 0.0 to 1.0
+}
+
+fn _hash(x: long) -> long {
+	var n = x&0xFFFFFFFF
+	n = (n^n>>16)*0x7feb352d&0xFFFFFFFF
+	n = (n^n>>15)*0x846ca68b&0xFFFFFFFF
+	return n^n>>16
+}
+
+fn _pick(c: Climate, slot: long, salt: int) -> long {
+	return _hash(slot^salt^(c.seed==0 ? 0 : _hash(c.seed)))
+}
+
+fn _spread(c: Climate, slot: long, salt: int, most: f64) -> f64 {
+	let n = long(most)
+	return n<=0 ? 0.0 : f64(_pick(c, slot, salt)%n)
+}
+
+fn _fade(c: Climate, age, time: f64) -> f64 {
+	return _unit(min(age/max(c.fade_in, 0.000000001), (time-age)/max(c.fade_out, 0.000000001)))
+}
+
+fn _unit(x: f64) -> f64 {
+	return min(max(x, 0.0), 1.0)
+}
+
+fn _rains(c: Climate, slot: long) -> bool {
+	return c.chance>=1.0||f64(_pick(c, slot, 0x2c1b)%10000)<c.chance*10000.0
+}
+
+fn at(c: Climate, seconds: f64) -> Weather {
+	var w = Weather { rain: 0.0, wind: 0.0, wet: 0.0, puddles: 0.0 }
+	if !(seconds>=0.0&&seconds<1e15)||c.slot<=0.0 { return w }
+	if c.wet_start {
+		w.wet = _unit(1.0-seconds/c.dry)
+		w.puddles = _unit(1.0-seconds/c.drain)
+	}
+	let slot = long(seconds/c.slot)
+	for i in max(slot-1, long(0))..slot+1 {
+		let begin = f64(i)*c.slot
+		let age = seconds-(begin+c.rain_from+_spread(c, i, 0x54a3, c.rain_spread))
+		let time = c.rain_time+_spread(c, i, 0x781b, c.rain_more)
+		if age>=0.0&&_rains(c, i) {
+			w.rain = max(w.rain, _fade(c, age, time))
+			w.wet = max(w.wet, _unit(age<=time ? age/c.soak : 1.0-(age-time)/c.dry))
+			w.puddles = max(w.puddles, _unit(age<=time ? age/c.fill : 1.0-(age-time)/c.drain))
+		}
+		let gust = seconds-(begin+c.gust_from+_spread(c, i, 0x193, c.gust_spread))
+		w.wind = max(w.wind, _fade(c, gust, c.gust_time+_spread(c, i, 0x992, c.gust_more)))
+	}
+	w.wind = max(w.wind, w.rain*c.rain_wind)
+	return w
+}
+
+test "weather" {
+	let c = mild(7)
+	assert at(c, 0.0).wet==1.0
+	assert at(c, -1.0).wet==0.0
+	assert at(c, 599.0).rain==0.0
+	let day = map(range(0, 3600), s => at(c, f64(s)))
+	assert any(day, w => w.rain==1.0)
+	assert any(day, w => w.wind==1.0)
+	assert all(day, w => w.wind>=w.rain*0.65)
+	c.chance = 0.0
+	assert all(range(0, 3600), s => at(c, f64(s)).rain==0.0)
+}

@@ -34,6 +34,7 @@
 namespace nemi {
 
 namespace net { class RollbackSession; }
+namespace net::authority { class Commander; }
 class WorkerPool;
 // Worker threads worth starting for one simulation (WorkerPool::recommendedWorkers cap).
 inline constexpr std::size_t kSimulationWorkers = 15;
@@ -566,6 +567,7 @@ private:
     bool restorePlayerSeatsAfterLoad(const std::vector<PlayerInfo>& seats);
     std::map<uint8_t, uint32_t> seqByPlayer_;
     friend class net::RollbackSession;
+    friend class net::authority::Commander;
     bool injectSessionFrame(Command cmd);
     CommandSink sink_;
     bool networkLiveEdits_ = false, liveEditHold_ = false;

@@ -7,6 +7,7 @@
 #include <typeinfo>
 #include <utility>
 #include <string>
+#include <vector>
 
 namespace nemi {
 class Simulation;
@@ -14,6 +15,15 @@ class Hasher;
 class Archive;
 class Json;
 struct Command;
+struct SystemAccess;
+
+// One character as the grid sees it (HostSystems::characters).
+struct HostCharacter {
+    uint8_t slot = 0;
+    int32_t health = 0;   // 0..100, 0 = dead
+    Vec3 pos{};           // feet
+    Real yaw{};           // turns; 0 looks along +Z
+};
 
 // A move-only registration built once from the project's concrete installer.
 // Callbacks borrow that installer. All authoritative state belongs to Simulation's
@@ -36,6 +46,13 @@ class SystemRegistration final {
     double (*speed_)(void*, Simulation&) = nullptr;
     void (*damage_)(void*, Simulation&, Entity, Real, Entity) = nullptr;
     Real (*water_)(void*, Simulation&, Real, Real) = nullptr;
+    bool (*owns_)(const Command&) = nullptr;
+    size_t (*savePools_)(World&) = nullptr;
+    void (*resultAccess_)(SystemAccess&) = nullptr;
+    std::vector<HostCharacter> (*characters_)(void*, const Simulation&) = nullptr;
+    void (*hurt_)(void*, Simulation&, uint8_t, int32_t) = nullptr;
+    bool (*lineClear_)(const void*, Vec3, Vec3) = nullptr;
+    void (*charactersAccess_)(SystemAccess&) = nullptr;
 
 public:
     template<class T>
@@ -70,6 +87,18 @@ public:
             };
         if constexpr (requires { &T::environmentWaterDepth; })
             water_ = [](void* p, Simulation& s, Real x, Real z) { return static_cast<T*>(p)->environmentWaterDepth(s, x, z); };
+        // Shared matches (grid systems beside this host): which commands are the host's, the component pools its save
+        // covers (created if missing; returns how many of them no other owner counts) and what result() reads.
+        if constexpr (requires { &T::ownsCommand; }) owns_ = &T::ownsCommand;
+        if constexpr (requires { &T::touchSavePools; }) savePools_ = &T::touchSavePools;
+        if constexpr (requires { &T::declareResult; }) resultAccess_ = &T::declareResult;
+        // Characters the grid's units can see, block and hurt (engine/game/SharedMatch.cpp): all four or none.
+        if constexpr (requires { &T::gridCharacters; }) {
+            characters_ = [](void* p, const Simulation& s) { return static_cast<const T*>(p)->gridCharacters(s); };
+            hurt_ = [](void* p, Simulation& s, uint8_t slot, int32_t amount) { static_cast<T*>(p)->hurtCharacter(s, slot, amount); };
+            lineClear_ = [](const void* p, Vec3 from, Vec3 to) { return static_cast<const T*>(p)->lineClear(from, to); };
+            charactersAccess_ = &T::declareCharacters;
+        }
         // Optional explicit service, e.g. a local editor permission gateway.
         if constexpr (requires { typename T::SimulationService; }) {
             using Service = typename T::SimulationService;
@@ -124,6 +153,17 @@ public:
     void environmentDamage(Simulation& s, Entity e, Real amount, Entity source) {
         if (damage_) damage_(owner_.get(), s, e, amount, source);
     }
+    bool canShareMatch() const { return owns_ != nullptr; }
+    bool ownsCommand(const Command& c) const { return owns_ && owns_(c); }
+    size_t touchSavePools(World& w) const { return savePools_ ? savePools_(w) : 0; }
+    void declareResult(SystemAccess& access) const { if (resultAccess_) resultAccess_(access); }
+    bool hasCharacters() const { return characters_ != nullptr; }
+    std::vector<HostCharacter> characters(const Simulation& s) const { return characters_(owner_.get(), s); }
+    // amount in health points (of 100); negative heals. Armour, knockdown and death follow the host's own rules.
+    void hurtCharacter(Simulation& s, uint8_t slot, int32_t amount) { hurt_(owner_.get(), s, slot, amount); }
+    // Nothing of the host's own collision between two points (the grid's buildings do not count).
+    bool lineClear(Vec3 from, Vec3 to) const { return !lineClear_ || lineClear_(owner_.get(), from, to); }
+    void declareCharacters(SystemAccess& access) const { if (charactersAccess_) charactersAccess_(access); }
     Real environmentWaterDepth(Simulation& s, Real x, Real z) {
         return water_ ? water_(owner_.get(), s, x, z) : Real{};
     }

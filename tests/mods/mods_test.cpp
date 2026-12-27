@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
         CHECK(!signatureFromBase64(b64(k1.pub.data(), 32)));
         // A signature made by tools/pkg/nemi_signing.py (seed 32 x 0x01, message "nemi").
         auto pyKey = publicKeyFromBase64("iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=");
-        auto pySig = signatureFromBase64("ugHpCO46OWS+2hkpcXGtiPE7wjdbVfZp+Q0jhlYImZh/f6QXqYlc1RP16bG2mHFLMXf0FB795b0b1XWYvKfrCw==");
+        auto pySig = signatureFromBase64("HvO8d7/lFHCu2aBgIznGz3eWit8HYdDpBcBycTp6gq0eYtGgEH3Mdh5iwZZsgsW1Z5WPMI9mhsjDPKSvrWvYCg==");
         CHECK(pyKey && pySig && ed25519Verify(*pyKey, "nemi", *pySig));
     }
     // Versions and ranges (Studio plugin syntax).

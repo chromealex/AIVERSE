@@ -145,7 +145,7 @@ jobs:
           ref = os.environ["REF"].strip()
           repo = os.environ["REPO"]
           if not ref and not os.environ["TEMPLATE"]:
-              files = sorted(glob.glob(os.path.join(os.environ["PROJECT"], "*.nemi")))
+              files = [f for ext in ("nemi", "aiverse") for f in sorted(glob.glob(os.path.join(os.environ["PROJECT"], "*." + ext)))]
               engine = ""
               if files:
                   try:

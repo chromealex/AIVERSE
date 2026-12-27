@@ -1,0 +1,13 @@
+{
+  "sha": "d642a3650a097dbb094273dede8334d605702182",
+  "argv": [
+    "bash",
+    "-o",
+    "pipefail",
+    "-c",
+    "ctest --test-dir \"$BUILD_ROOT\" --output-on-failure -R \"^(engine_layers|numeric_mode|ecs_cow_rollback_session_test|ecs_cross_host_mechanics_test|ecs_native_persistence_test|ecs_real_host_replay_test|shared_match|genre_free_engine|ecs_only_engine|region_gamecore_integration_test|actor_.*|race_region_respawn_gate_test|actor|authority_world_persistence|voxel_game|voxel_server|voxel_headless|voxel_bot_match|view_genre_.*)$\" 2>&1 | sed \"s#$BUILD_ROOT#\\$BUILD_ROOT#g\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/shared-match-clang-linux.log.txt",
+  "sha256": "ec99b09d1ecc6ee2bfe653d782986790aaa479a8e34752593cf85f277b00c5d9"
+}

@@ -8,7 +8,7 @@ import sys
 site = Path(__file__).resolve().parents[1] / 'site'
 out = Path(sys.argv[1]).resolve()
 locales = sorted(p.stem for p in (site / 'i18n').glob('*.json'))
-FONT_FILES = [f'aiverse_{n}.zip' for n in ('core', 'lat', 'cyr', 'digits', 'full', 'mono')]
+FONT_FILES = [f'nemi_{n}.zip' for n in ('core', 'lat', 'cyr', 'digits', 'full', 'mono')]
 for lang in locales:
     root = out if lang == 'en' else out / lang
     brand = '/brand' if lang == 'en' else f'/{lang}/brand'
@@ -41,29 +41,29 @@ for lang in locales:
         links = re.findall(r'<link rel="alternate" hreflang="[^"]+" href="([^"]+)"', page)
         assert len(links) == len(locales) and all((out / (link.lstrip('/') + '.html')).is_file() for link in links)
 def check_member(pack, name, source):
-    data = pack.read('AIVERSE/' + name)
+    data = pack.read('NEMI/' + name)
     if name.endswith('.svg'):  # Git may normalize SVG line endings on checkout.
         assert data.decode('utf-8').splitlines() == source.read_text(encoding='utf-8').splitlines()
     else:
         assert data == source.read_bytes()
 
 
-with ZipFile(out / 'brand/AIVERSE.zip') as pack:
+with ZipFile(out / 'brand/NEMI.zip') as pack:
     for layout in ('symbol', 'wordmark', 'independent'):
         for surface in ('light', 'dark'):
-            name = f'AIVERSE/Plugins/{layout}-on-{surface}.svg'
+            name = f'NEMI/Plugins/{layout}-on-{surface}.svg'
             svg = ET.fromstring(pack.read(name))
             assert svg.find(".//*[@id='plugin-name']").text == 'Orbit', name
-            assert ('for AIVERSE ENGINE' in ''.join(svg.itertext())) == (layout == 'independent')
-    assert pack.read('AIVERSE/Plugins/Font/Unbounded.ttf')[:4] == bytes([0, 1, 0, 0])
-    assert b'SIL OPEN FONT LICENSE' in pack.read('AIVERSE/Plugins/Font/OFL.txt')
+            assert ('for NEMI ENGINE' in ''.join(svg.itertext())) == (layout == 'independent')
+    assert pack.read('NEMI/Plugins/Font/Unbounded.ttf')[:4] == bytes([0, 1, 0, 0])
+    assert b'SIL OPEN FONT LICENSE' in pack.read('NEMI/Plugins/Font/OFL.txt')
     assert pack.testzip() is None
     check_member(pack, 'symbol.svg', site / 'favicon.svg')
-    for name in ['wordmark.svg', 'wordmark-light.svg', 'AIVERSE-EN.pdf', 'AIVERSE-RU.pdf']:
+    for name in ['wordmark.svg', 'wordmark-light.svg', 'NEMI-EN.pdf', 'NEMI-RU.pdf']:
         check_member(pack, name, site / 'brand' / name)
     for name in ['wordmark.png', 'wordmark-light.png', 'symbol.png']:
-        assert pack.read('AIVERSE/' + name).startswith(b'\x89PNG')
-# AIVERSE Display: every style of every subset is published, carries the name and licence, covers its
+        assert pack.read('NEMI/' + name).startswith(b'\x89PNG')
+# Nemi Display: every style of every subset is published, carries the name and licence, covers its
 # subset, and the ZIP of each subset holds all styles in both formats with the licence.
 sys.path.insert(0, str(site.parent / 'tools' / 'branding' / 'font'))
 from fontTools.ttLib import TTFont  # noqa: E402
@@ -77,10 +77,14 @@ for name, chars in {**SUBSETS, **MONO}.items():
             fname = f'{name}-{slug(weight, italic)}.{ext}'
             assert f'{name}/{fname}' in members, fname
             font = TTFont(out / 'brand' / 'fonts' / fname)
-            assert font['name'].getDebugName(16) == ('AIVERSE Mono' if name in MONO else 'AIVERSE Display'), fname
+            assert font['name'].getDebugName(16) == ('Nemi Mono' if name in MONO else 'Nemi Display'), fname
             if name in MONO:  # one advance for every glyph
                 assert font['post'].isFixedPitch and len({a for a, _ in font['hmtx'].metrics.values()}) == 1, fname
-            assert 'AIVERSE Font License' in font['name'].getDebugName(13), fname
+            assert 'Nemi Font License' in font['name'].getDebugName(13), fname
             cmap = font.getBestCmap()
             assert all(ord(c) in cmap for c in chars), (fname, [c for c in chars if ord(c) not in cmap][:5])
+# Files renamed in 6.0 still answer at the address published before.
+for new in [*(out / 'brand').glob('NEMI*'), *(out / 'brand/fonts').glob('nemi_*')]:
+    old = new.with_name(new.name.replace('NEMI', 'AIVERSE', 1).replace('nemi_', 'aiverse_', 1))
+    assert old != new and old.read_bytes() == new.read_bytes(), old
 print(f'{len(locales)} locales, 5 page types, {7 + len(FONT_FILES)} downloads per locale, language links, logo archive and 120 font files in 6 ZIPs OK')

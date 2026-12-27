@@ -1,0 +1,169 @@
+// The 15-puzzle in sizes from 2 x 2 to 8 x 8: `use puzzles/tiles`. Tiles 1, 2, ... in order with the gap, 0, last.
+use puzzles
+use random
+
+struct Board {
+	width, height: int
+	tiles: [int]
+	moves: int
+}
+
+struct Solution {
+	outcome: puzzles.Outcome
+	cells: [int] // the tiles to slide
+	nodes: int
+}
+
+// Whether each of the tiles is there once.
+fn valid(b: Board) -> bool {
+	if b.width<2||b.height<2||b.width>8||b.height>8||len(b.tiles)!=b.width*b.height { return false }
+	return all(b.tiles, t => t>=0&&t<len(b.tiles))&&puzzles._different(b.tiles)
+}
+
+fn solved(b: Board) -> bool {
+	for i in 0..len(b.tiles)-1 {
+		if b.tiles[i]!=i+1 { return false }
+	}
+	return true
+}
+
+// Half of all orders can never be solved.
+fn solvable(b: Board) -> bool {
+	if !valid(b) { return false }
+	var swapped = 0
+	for i in 0..len(b.tiles) {
+		for j in i+1..len(b.tiles) {
+			if b.tiles[j]>0&&b.tiles[j]<b.tiles[i] { swapped++ }
+		}
+	}
+	return b.width%2==1 ? swapped%2==0 : (swapped+b.height-find(b.tiles, 0)/b.width)%2==1
+}
+
+// A random board that can be solved; none for a size that is not allowed.
+fn shuffled(width, height: int, g: random.Pcg) -> Board? {
+	if width<2||height<2||width>8||height>8 { return none }
+	let n = width*height
+	let b = Board { width: width, height: height, tiles: map(range(0, n), i => (i+1)%n), moves: 0 }
+	random.shuffle_with(g, b.tiles)
+	if !solvable(b) {
+		let first = b.tiles[0]>0 ? 0 : 1
+		let second = b.tiles[first+1]>0 ? first+1 : first+2
+		_swap(b.tiles, first, second)
+	}
+	return b
+}
+
+fn _swap(tiles: [int], a, b: int) {
+	let t = tiles[a]
+	tiles[a] = tiles[b]
+	tiles[b] = t
+}
+
+// Slides the tile at `cell` into the gap; false if it is not next to it or the board is solved.
+fn play(b: Board, cell: int) -> bool {
+	if cell<0||cell>=len(b.tiles)||solved(b) { return false }
+	let gap = find(b.tiles, 0)
+	if puzzles.distance(b.width, cell, gap)!=1 { return false }
+	_swap(b.tiles, cell, gap)
+	b.moves++
+	return true
+}
+
+// The steps that all tiles are away from their places.
+fn away(b: Board) -> int {
+	var sum = 0
+	for c in 0..len(b.tiles) {
+		if b.tiles[c]>0 { sum += puzzles.distance(b.width, c, b.tiles[c]-1) }
+	}
+	return sum
+}
+
+struct _Search {
+	b: Board
+	nodes: puzzles._Nodes
+	path: [int]
+	limit, next: int
+}
+
+fn _search(s: _Search, gap, before, done, left: int) -> int {
+	if done+left>s.limit {
+		s.next = min(s.next, done+left)
+		return 0
+	}
+	if left==0 { return 1 }
+	if !puzzles._take(s.nodes) { return -1 }
+	let w = s.b.width
+	for d in 0..4 {
+		let c = puzzles.step(w, s.b.height, gap, d)
+		if c<0||c==before { continue }
+		let goal = s.b.tiles[c]-1
+		_swap(s.b.tiles, gap, c)
+		push(s.path, c)
+		let r = _search(s, c, gap, done+1, left-puzzles.distance(w, c, goal)+puzzles.distance(w, gap, goal))
+		_swap(s.b.tiles, gap, c)
+		if r!=0 { return r }
+		pop(s.path)
+	}
+	return 0
+}
+
+// The fewest slides (IDA*). 4 x 4 boards far from solved need more nodes than there are.
+fn solve(b: Board, nodes: int) -> Solution? {
+	if !valid(b) { return none }
+	let n = puzzles._nodes(nodes)?
+	if !solvable(b) { return Solution { outcome: puzzles.Outcome.Unsolvable, cells: [], nodes: 0 } }
+	let left = away(b)
+	let s = _Search { b: Board { width: b.width, height: b.height, tiles: copy(b.tiles), moves: 0 }, nodes: n, path: [], limit: 0, next: left }
+	var r = 0
+	while r==0 {
+		s.limit = s.next
+		s.next = 2147483647
+		r = _search(s, find(b.tiles, 0), -1, 0, left)
+	}
+	return Solution { outcome: r==1 ? puzzles.Outcome.Solved : puzzles.Outcome.Unknown, cells: r==1 ? s.path : [], nodes: n.used }
+}
+
+// The first slide of a solution, else the one that brings the tiles nearest to their places.
+fn hint(b: Board, nodes: int) -> int? {
+	let s = solve(b, nodes)?
+	if solved(b) { return none }
+	if s.outcome==puzzles.Outcome.Solved { return s.cells[0] }
+	let gap = find(b.tiles, 0)
+	var best: int? = none
+	var least = 2147483647
+	for c in 0..len(b.tiles) {
+		if puzzles.distance(b.width, gap, c)!=1 { continue }
+		_swap(b.tiles, gap, c)
+		let sum = away(b)
+		_swap(b.tiles, gap, c)
+		if sum<least {
+			least = sum
+			best = c
+		}
+	}
+	return best
+}
+
+test "tiles" {
+	let b = Board { width: 3, height: 2, tiles: [1, 2, 3, 0, 4, 5], moves: 0 }
+	assert solvable(b)&&away(b)==2
+	if let s = solve(b, 100) { assert puzzles._text(s.cells)=="4 5" } else { assert false }
+	assert hint(b, 100)?==4&&!play(b, 5)&&!play(b, 3)
+	assert play(b, 4)&&play(b, 5)&&solved(b)&&!play(b, 4)
+	b.tiles[0] = 2
+	b.tiles[1] = 1
+	if let s = solve(b, 100) { assert s.outcome==puzzles.Outcome.Unsolvable }
+	assert hint(b, 100)?==2
+	b.tiles[0] = 1
+	assert solve(b, 100)==none
+	let g = random.pcg(3, 4)
+	for i in 2..9 {
+		if let r = shuffled(i, 9-i<2 ? 2 : 9-i, g) { assert solvable(r) } else { assert false }
+	}
+	if let r = shuffled(3, 3, g) {
+		if let s = solve(r, puzzles.MAX_NODES) {
+			for c in s.cells { assert play(r, c) }
+			assert solved(r)
+		}
+	}
+}

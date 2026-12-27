@@ -10,7 +10,9 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="${NEMI_ENGINE_DIR:-$(cd "$HERE/../.." && pwd)}"
 BR="$REPO/tools/agent_bridge"
 [ -f "$BR/run_bridge.py" ] || { echo "Engine checkout not found next to this script. Set NEMI_ENGINE_DIR."; read -r -p "Press Enter to close." _; exit 2; }
-HOME_DIR="${NEMI_BRIDGE_HOME:-$HOME/.nemi/agent-bridge}"
+HOME_DIR="$HOME/.nemi/agent-bridge"
+[ -d "$HOME_DIR" ] || [ ! -d "$HOME/.aiverse/agent-bridge" ] || HOME_DIR="$HOME/.aiverse/agent-bridge"   # a store made before 6.0
+HOME_DIR="${NEMI_BRIDGE_HOME:-$HOME_DIR}"
 mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
 CONF="$HOME_DIR/launcher.conf"
 PROJECT="${1:-}"; [ $# -gt 0 ] && shift

@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <string>
 
+#include "engine/core/UserData.h"
+
 namespace nemi::platform {
 
 inline std::string templatesDir(const std::string& engineDir) {
@@ -32,7 +34,7 @@ inline std::string templatesDir(const std::string& engineDir) {
 #else
     const char* home = std::getenv("HOME");
 #endif
-    return (fs::path(home && *home ? home : ".") / ".nemi" / "packages" / "templates").string();
+    return (userData(home && *home ? home : ".", "packages") / "templates").string();
 }
 
 } // namespace nemi::platform

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the AIVERSE Display font files.
+"""Build the Nemi Display font files.
 
     python3 tools/branding/font/build_font.py [outdir]      # default: site/brand/fonts
 
@@ -22,12 +22,12 @@ import core as C  # noqa: E402
 import glyphs as GL  # noqa: E402
 import kerning  # noqa: E402
 
-FAMILY = "AIVERSE Display"
-MONO_FAMILY = "AIVERSE Mono"
-VERSION = "0.2"
-COPYRIGHT = "Copyright 2026 AIVERSE. All rights reserved."
-LICENSE = ("AIVERSE Font License: may be used and embedded only in projects built with the AIVERSE engine, "
-           "on the AIVERSE site and in AIVERSE materials. Extraction and any other use are prohibited.")
+FAMILY = "Nemi Display"
+MONO_FAMILY = "Nemi Mono"
+VERSION = "0.3"
+COPYRIGHT = "Copyright 2026 Nemi. All rights reserved."
+LICENSE = ("Nemi Font License: may be used and embedded only in projects built with the Nemi engine, "
+           "on the Nemi site and in Nemi materials. Extraction and any other use are prohibited.")
 FIXED_TIME = 3880137600  # 2026-12-05 in seconds since 1904: byte-identical rebuilds
 SCALE = 7                # wordmark units (cap height 100) to font units (cap height 700 of 1000)
 STYLES = [(w, it) for w in C.WEIGHTS for it in (False, True)]
@@ -51,14 +51,14 @@ FIGS = chars("0123456789")
 PUNCT = chars(".,:;…!?¡¿-–—_()[]{}/\\|«»‹›\"'’‘”“„#%&@*+−=×÷~^°№$€₽·•")
 ARROWS = chars("←→↑↓")
 SUBSETS = {
-    "aiverse_core": BASIC_LAT + BASIC_CYR + FIGS + PUNCT,
-    "aiverse_lat": BASIC_LAT + EXT_LAT + FIGS + PUNCT + ARROWS,
-    "aiverse_cyr": BASIC_CYR + EXT_CYR + FIGS + PUNCT + ARROWS,
-    "aiverse_digits": FIGS + PUNCT + ARROWS,
-    "aiverse_full": BASIC_LAT + EXT_LAT + BASIC_CYR + EXT_CYR + FIGS + PUNCT + ARROWS,
+    "nemi_core": BASIC_LAT + BASIC_CYR + FIGS + PUNCT,
+    "nemi_lat": BASIC_LAT + EXT_LAT + FIGS + PUNCT + ARROWS,
+    "nemi_cyr": BASIC_CYR + EXT_CYR + FIGS + PUNCT + ARROWS,
+    "nemi_digits": FIGS + PUNCT + ARROWS,
+    "nemi_full": BASIC_LAT + EXT_LAT + BASIC_CYR + EXT_CYR + FIGS + PUNCT + ARROWS,
 }
 # Monospaced figures, symbols and arrows: every glyph on the width of a figure (counters, timers, tables).
-MONO = {"aiverse_mono": FIGS + PUNCT + ARROWS}
+MONO = {"nemi_mono": FIGS + PUNCT + ARROWS}
 
 
 def style_name(weight, italic):
@@ -161,7 +161,7 @@ def build(drawn, kern, subset_chars, weight, italic, out_path, family=FAMILY, sp
         "copyright": COPYRIGHT, "familyName": fam1, "styleName": sub1,
         "uniqueFontIdentifier": f"{ps};{VERSION}", "fullName": f"{family} {sname}",
         "version": f"Version {VERSION}", "psName": ps, "licenseDescription": LICENSE,
-        "manufacturer": "AIVERSE", "trademark": "AIVERSE is a trademark of the AIVERSE project.",
+        "manufacturer": "Nemi", "trademark": "Nemi is a trademark of the Nemi project.",
         "typographicFamily": family, "typographicSubfamily": sname,
     }
     fb.setupNameTable(names_table)
@@ -170,7 +170,7 @@ def build(drawn, kern, subset_chars, weight, italic, out_path, family=FAMILY, sp
         sel = 0x40
     fb.setupOS2(version=4, sTypoAscender=950, sTypoDescender=-250, sTypoLineGap=0, usWinAscent=1000, usWinDescent=300,
                 sxHeight=C.XH * SCALE, sCapHeight=C.CAP * SCALE, usWeightClass=C.WEIGHTS[weight]["wght"],
-                fsType=0x0004, achVendID="AIVR", fsSelection=sel | 0x80)
+                fsType=0x0004, achVendID="NEMI", fsSelection=sel | 0x80)
     fea = ["languagesystem DFLT dflt;", "languagesystem latn dflt;", "languagesystem cyrl dflt;"]
     subs = [(s, a) for s, a in GL.ALTERNATES.items() if s in names and a in names]
     if subs:

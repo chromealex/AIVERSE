@@ -1,0 +1,159 @@
+// Color flood: `use puzzles/flood`. Each move gives the region of the origin another color, until the board has one.
+use puzzles
+
+const MAX_COLORS = 16
+
+struct Level {
+	width, height: int
+	colors: int // 2 to 16
+	cells: [int] // 1 to colors
+	origin: int
+	moves: int // 1 to 1000
+}
+
+enum Status {
+	Playing
+	Won
+	Lost
+}
+
+struct Board {
+	cells: [int]
+	moves: int
+	status: Status
+}
+
+struct Solution {
+	outcome: puzzles.Outcome
+	colors: [int]
+	nodes: int
+}
+
+fn valid(l: Level) -> bool {
+	return puzzles.grid(l.width, l.height)&&l.colors>=2&&l.colors<=MAX_COLORS&&len(l.cells)==l.width*l.height&&l.origin>=0&&
+		l.origin<len(l.cells)&&l.moves>=1&&l.moves<=1000&&all(l.cells, c => c>=1&&c<=l.colors)
+}
+
+fn begin(l: Level) -> Board? {
+	if !valid(l) { return none }
+	return Board { cells: copy(l.cells), moves: 0, status: _uniform(l.cells) ? Status.Won : Status.Playing }
+}
+
+// The cells that change with the next move.
+fn region(l: Level, cells: [int]) -> [int] {
+	return puzzles.flood(l.width, l.height, l.origin, q => cells[q]==cells[l.origin])
+}
+
+fn _uniform(cells: [int]) -> bool {
+	return all(cells, c => c==cells[0])
+}
+
+fn _recolored(l: Level, cells: [int], color: int) -> [int] {
+	let next = copy(cells)
+	for c in region(l, cells) { next[c] = color }
+	return next
+}
+
+// Plays a color; gives how many cells joined the region, or none for a color that is not allowed or a finished game.
+fn play(l: Level, b: Board, color: int) -> int? {
+	if b.status!=Status.Playing||color<1||color>l.colors||color==b.cells[l.origin] { return none }
+	let before = region(l, b.cells)
+	for c in before { b.cells[c] = color }
+	b.moves++
+	if _uniform(b.cells) { b.status = Status.Won } else if b.moves>=l.moves { b.status = Status.Lost }
+	return len(region(l, b.cells))-len(before)
+}
+
+// ways: the colors next to the region, ascending; least: how many colors are left outside of it.
+struct _Around {
+	ways: [int]
+	least: int
+}
+
+fn _around(l: Level, cells: [int]) -> _Around {
+	let inside = array(len(cells), false)
+	let here = region(l, cells)
+	for c in here { inside[c] = true }
+	let outside = array(l.colors+1, false)
+	let next = array(l.colors+1, false)
+	for c in 0..len(cells) {
+		if !inside[c] { outside[cells[c]] = true }
+	}
+	for c in here {
+		for d in 0..4 {
+			let q = puzzles.step(l.width, l.height, c, d)
+			if q>=0&&!inside[q] { next[cells[q]] = true }
+		}
+	}
+	return _Around { ways: filter(range(1, l.colors+1), k => next[k]), least: count(outside, x => x) }
+}
+
+// 1 found, 0 not within `limit`, -1 out of nodes
+fn _search(l: Level, cells: [int], depth, limit: int, n: puzzles._Nodes, path: [int]) -> int {
+	if _uniform(cells) { return 1 }
+	let around = _around(l, cells)
+	if depth+around.least>limit { return 0 }
+	if !puzzles._take(n) { return -1 }
+	for color in around.ways {
+		push(path, color)
+		let r = _search(l, _recolored(l, cells, color), depth+1, limit, n, path)
+		if r!=0 { return r }
+		pop(path)
+	}
+	return 0
+}
+
+// The fewest colors that finish the board; Unsolvable: not in the moves that are left.
+fn solve(l: Level, b: Board, nodes: int) -> Solution? {
+	if !valid(l)||len(b.cells)!=len(l.cells)||b.moves>l.moves { return none }
+	let n = puzzles._nodes(nodes)?
+	var r = 0
+	var limit = _around(l, b.cells).least
+	let path: [int] = []
+	while r==0&&limit<=l.moves-b.moves {
+		r = _search(l, b.cells, 0, limit, n, path)
+		limit++
+	}
+	let outcome = r==1 ? puzzles.Outcome.Solved : r==0 ? puzzles.Outcome.Unsolvable : puzzles.Outcome.Unknown
+	return Solution { outcome: outcome, colors: r==1 ? path : [], nodes: n.used }
+}
+
+// The first color of a solution, else the one that adds most cells.
+fn hint(l: Level, b: Board, nodes: int) -> int? {
+	if b.status!=Status.Playing { return none }
+	let s = solve(l, b, nodes)?
+	if s.outcome==puzzles.Outcome.Solved&&len(s.colors)>0 { return s.colors[0] }
+	var best: int? = none
+	var most = 0
+	for color in _around(l, b.cells).ways {
+		let n = len(region(l, _recolored(l, b.cells, color)))
+		if n>most {
+			most = n
+			best = color
+		}
+	}
+	return best
+}
+
+test "flood" {
+	let l = Level { width: 3, height: 2, colors: 3, cells: [1, 2, 3, 1, 1, 3], origin: 0, moves: 2 }
+	if let b = begin(l) {
+		if let s = solve(l, b, 1000) {
+			assert s.outcome==puzzles.Outcome.Solved
+			assert puzzles._text(s.colors)=="2 3"
+		} else { assert false }
+		assert play(l, b, 1)==none
+		assert play(l, b, 3)?==2
+		if let s = solve(l, b, 1000) { assert puzzles._text(s.colors)=="2" }
+		assert hint(l, b, 1)?==2
+		assert play(l, b, 2)?==1
+		assert b.status==Status.Won
+	} else { assert false }
+	l.moves = 1
+	if let b = begin(l) {
+		if let s = solve(l, b, 1000) { assert s.outcome==puzzles.Outcome.Unsolvable }
+		assert solve(l, b, 0)==none
+	}
+	l.cells[0] = 4
+	assert begin(l)==none
+}

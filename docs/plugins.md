@@ -377,14 +377,14 @@ opens Pay Station and answers `pending`; with `statusUrl` the result after the w
 
 ## Writing a plugin
 
-When developing a plugin, follow the Nemi brand guide ([English](../site/brand/AIVERSE-EN.pdf),
-[Русский](../site/brand/AIVERSE-RU.pdf), pages 6–7). Open `Nemi/Plugins/` in the
-[brand pack](../site/brand/AIVERSE.zip) and choose the SVG for the intended background.
+When developing a plugin, follow the Nemi brand guide ([English](../site/brand/NEMI-EN.pdf),
+[Русский](../site/brand/NEMI-RU.pdf), pages 6–7). Open `NEMI/Plugins/` in the
+[brand pack](../site/brand/NEMI.zip) and choose the SVG for the intended background.
 
 - **Catalogue or panel** — use `symbol` for the Nemi symbol beside the plugin name.
 - **README or cover** — use `wordmark` for Nemi, a slash and the plugin name.
 - **Plugin with its own identity** — use `independent` with the plugin’s own symbol, name and
-  the line “for Nemi ENGINE”.
+  the line “for NEMI ENGINE”.
 
 Install the supplied Unbounded font. Replace the sample name Orbit with the display name and
 replace the sample planet if using the independent layout. Keep the Nemi artwork intact.

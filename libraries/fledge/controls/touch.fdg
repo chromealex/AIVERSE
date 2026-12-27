@@ -1,0 +1,240 @@
+// Sticks, buttons and gestures on a touch screen: `use controls/touch`. Once a frame `update` takes the fingers and
+// gives what they do. A finger belongs to what it first touched until it is lifted.
+use math
+
+struct Finger {
+	id: long
+	x, y: f32 // pixels, y down
+	down: bool // false in the frame in which it is lifted
+}
+
+struct Stick {
+	x, y: f32 // the middle
+	radius: f32
+	dead: f32 // 0 to 1: the inner part that counts as still
+	floating: bool // the middle goes to where the finger comes down, anywhere in the area
+	left, top, right, bottom: f32 // the area
+}
+
+struct Button {
+	x, y, radius: f32
+	toggle: bool // each press switches it
+}
+
+struct Layout {
+	sticks: [Stick]
+	buttons: [Button] // they come before sticks, and the first before the others
+	double_tap: f32 // seconds between the two
+	long_press: f32 // seconds
+	swipe: f32 // pixels at least
+	slop: f32 // pixels that a still finger may move
+}
+
+value struct Way {
+	active: bool
+	x, y: f32 // -1 to 1, y up
+}
+
+value struct Press {
+	held, pressed, released: bool
+}
+
+enum Kind { Tap, DoubleTap, LongPress, Swipe, Pan, Pinch, Turn }
+
+value struct Gesture {
+	kind: Kind
+	x, y: f32 // where; between the fingers for Pinch
+	dx, dy: f32 // the way of Swipe and Pan since the finger came down
+	amount: f32 // Pinch: times as far apart as at the start; Turn: radians since the start, -PI to PI
+}
+
+struct Frame {
+	sticks: [Way]
+	buttons: [Press]
+	gestures: [Gesture] // of fingers that are on no stick or button
+}
+
+struct _Track {
+	id: long
+	from_x, from_y, x, y: f32
+	since: f32
+	button, stick: int // -1: none
+	long_done: bool
+}
+
+struct State {
+	_fingers: [_Track] // in the order of their ids
+	_on, _held: [bool] // buttons
+	_time: f32
+	_tap_time, _tap_x, _tap_y: f32
+	_apart, _angle: f32 // at the start of Pinch and Turn
+}
+
+fn plain() -> Layout {
+	return Layout { sticks: [], buttons: [], double_tap: 0.3, long_press: 0.5, swipe: 80.0, slop: 12.0 }
+}
+
+fn begin(l: Layout) -> State {
+	let n = len(l.buttons)
+	return State { _fingers: [], _on: array(n, false), _held: array(n, false), _time: 0.0, _tap_time: -10.0, _tap_x: 0.0, _tap_y: 0.0, _apart: 0.0, _angle: 0.0 }
+}
+
+fn _near(x, y, to_x, to_y, radius: f32) -> bool {
+	return (x-to_x)*(x-to_x)+(y-to_y)*(y-to_y)<=radius*radius
+}
+
+fn _gesture(kind: Kind, x, y: f32) -> Gesture {
+	return Gesture { kind: kind, x: x, y: y, dx: 0.0, dy: 0.0, amount: 0.0 }
+}
+
+// `seconds` since the last frame. The layout must be the one of `begin`.
+fn update(l: Layout, s: State, fingers: [Finger], seconds: f32) -> Frame {
+	let f = Frame { sticks: [], buttons: [], gestures: [] }
+	s._time += max(0.0, seconds)
+	let held = array(len(l.buttons), false)
+	for a in fingers {
+		var at = 0
+		while at<len(s._fingers)&&s._fingers[at].id<a.id { at++ }
+		if at==len(s._fingers)||s._fingers[at].id!=a.id {
+			if !a.down { continue }
+			insert(s._fingers, at, _start(l, s, a))
+		}
+		let t = s._fingers[at]
+		t.x = a.x
+		t.y = a.y
+		let free = t.button<0&&t.stick<0
+		if !a.down {
+			if free { _lift(l, s, t, f.gestures) }
+			remove(s._fingers, at)
+			continue
+		}
+		if free&&!t.long_done&&s._time-t.since>=l.long_press&&_near(t.x, t.y, t.from_x, t.from_y, l.slop) {
+			t.long_done = true
+			push(f.gestures, _gesture(Kind.LongPress, t.x, t.y))
+		}
+		if t.button>=0 { held[t.button] = true }
+	}
+	for i in 0..len(l.sticks) { push(f.sticks, _stick(l.sticks[i], s, i)) }
+	for i in 0..len(held) {
+		let down = held[i]&&!s._held[i]
+		let up = !held[i]&&s._held[i]
+		s._held[i] = held[i]
+		if l.buttons[i].toggle {
+			if down { s._on[i] = !s._on[i] }
+			push(f.buttons, Press { held: s._on[i], pressed: down&&s._on[i], released: down&&!s._on[i] })
+		} else { push(f.buttons, Press { held: held[i], pressed: down, released: up }) }
+	}
+	_move(l, s, f.gestures)
+	return f
+}
+
+fn _start(l: Layout, s: State, a: Finger) -> _Track {
+	let t = _Track { id: a.id, from_x: a.x, from_y: a.y, x: a.x, y: a.y, since: s._time, button: -1, stick: -1, long_done: false }
+	for i in 0..len(l.buttons) {
+		if _near(a.x, a.y, l.buttons[i].x, l.buttons[i].y, l.buttons[i].radius) {
+			t.button = i
+			return t
+		}
+	}
+	for i in 0..len(l.sticks) {
+		let k = l.sticks[i]
+		let hit = k.floating ? a.x>=k.left&&a.x<=k.right&&a.y>=k.top&&a.y<=k.bottom : _near(a.x, a.y, k.x, k.y, k.radius)
+		if !hit||any(s._fingers, o => o.stick==i) { continue }
+		t.stick = i
+		return t
+	}
+	return t
+}
+
+fn _lift(l: Layout, s: State, t: _Track, out: [Gesture]) {
+	let dx = t.x-t.from_x
+	let dy = t.y-t.from_y
+	let far = sqrt(dx*dx+dy*dy)
+	if far>=l.swipe {
+		push(out, Gesture { kind: Kind.Swipe, x: t.x, y: t.y, dx: dx, dy: dy, amount: 0.0 })
+	} else if far<=l.slop&&s._time-t.since<l.long_press {
+		let second = s._time-s._tap_time<=l.double_tap&&_near(t.x, t.y, s._tap_x, s._tap_y, l.slop*3.0)
+		push(out, _gesture(second ? Kind.DoubleTap : Kind.Tap, t.x, t.y))
+		s._tap_time = second ? -10.0 : s._time
+		s._tap_x = t.x
+		s._tap_y = t.y
+	}
+}
+
+fn _stick(k: Stick, s: State, i: int) -> Way {
+	for t in s._fingers {
+		if t.stick!=i { continue }
+		var x = (t.x-(k.floating ? t.from_x : k.x))/k.radius
+		var y = (t.y-(k.floating ? t.from_y : k.y))/k.radius
+		var size = sqrt(x*x+y*y)
+		if size>1.0 {
+			x /= size
+			y /= size
+			size = 1.0
+		}
+		if size<k.dead||size==0.0 { return Way { active: true, x: 0.0, y: 0.0 } }
+		let part = (size-k.dead)/(1.0-k.dead)/size
+		return Way { active: true, x: x*part, y: -y*part }
+	}
+	return Way { active: false, x: 0.0, y: 0.0 }
+}
+
+// Pinch and Turn of two free fingers, Pan of one.
+fn _move(l: Layout, s: State, out: [Gesture]) {
+	let free = filter(s._fingers, t => t.button<0&&t.stick<0)
+	if len(free)!=2 {
+		s._apart = 0.0
+		if len(free)==1&&!_near(free[0].x, free[0].y, free[0].from_x, free[0].from_y, l.slop) {
+			push(out, Gesture { kind: Kind.Pan, x: free[0].x, y: free[0].y, dx: free[0].x-free[0].from_x, dy: free[0].y-free[0].from_y, amount: 0.0 })
+		}
+		return
+	}
+	let a = free[0]
+	let b = free[1]
+	let dx = b.x-a.x
+	let dy = b.y-a.y
+	let apart = sqrt(dx*dx+dy*dy)
+	let angle = math.atan2(dy, dx)
+	if s._apart<=0.0 {
+		s._apart = apart
+		s._angle = angle
+		return
+	}
+	push(out, Gesture { kind: Kind.Pinch, x: (a.x+b.x)/2.0, y: (a.y+b.y)/2.0, dx: 0.0, dy: 0.0, amount: apart/s._apart })
+	let full: f32 = 6.2831855
+	var turn = angle-s._angle
+	if turn>full/2.0 { turn -= full } else if turn<-full/2.0 { turn += full }
+	push(out, Gesture { kind: Kind.Turn, x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, amount: turn })
+}
+
+fn _at(id: long, x, y: f32, down: bool) -> Finger {
+	return Finger { id: id, x: x, y: y, down: down }
+}
+
+test "a stick and a button" {
+	let l = plain()
+	l.sticks = [Stick { x: 100.0, y: 300.0, radius: 50.0, dead: 0.2, floating: true, left: 0.0, top: 100.0, right: 200.0, bottom: 400.0 }]
+	l.buttons = [Button { x: 500.0, y: 300.0, radius: 40.0, toggle: false }, Button { x: 600.0, y: 300.0, radius: 40.0, toggle: true }]
+	let s = begin(l)
+	let a = update(l, s, [_at(1, 60.0, 200.0, true), _at(2, 510.0, 300.0, true), _at(3, 600.0, 300.0, true)], 0.1)
+	assert a.sticks[0].active&&a.sticks[0].x==0.0&&a.buttons[0].pressed&&a.buttons[1].held&&len(a.gestures)==0
+	let b = update(l, s, [_at(1, 60.0, 100.0, true), _at(3, 600.0, 300.0, false)], 0.1)
+	assert b.sticks[0].y==1.0&&b.buttons[0].released&&!b.buttons[0].held&&b.buttons[1].held
+	let c = update(l, s, [_at(1, 60.0, 195.0, true)], 0.1)
+	assert c.sticks[0].active&&c.sticks[0].y==0.0
+	assert !update(l, s, [_at(1, 60.0, 195.0, false)], 0.1).sticks[0].active
+}
+
+test "gestures" {
+	let l = plain()
+	let s = begin(l)
+	let kinds: [Kind] = []
+	let see = [[_at(1, 10.0, 10.0, true)], [_at(1, 11.0, 10.0, false)], [_at(2, 12.0, 10.0, true)], [_at(2, 12.0, 10.0, false)], [_at(3, 0.0, 0.0, true)], [_at(3, 100.0, 0.0, false)]]
+	for fingers in see {
+		for g in update(l, s, fingers, 0.05).gestures { push(kinds, g.kind) }
+	}
+	assert len(kinds)==3&&kinds[0]==Kind.Tap&&kinds[1]==Kind.DoubleTap&&kinds[2]==Kind.Swipe
+	update(l, s, [_at(4, 0.0, 0.0, true), _at(5, 100.0, 0.0, true)], 0.05)
+	let g = update(l, s, [_at(4, 0.0, 0.0, true), _at(5, 0.0, 200.0, true)], 0.05).gestures
+	assert g[0].kind==Kind.Pinch&&g[0].amount==2.0&&g[1].kind==Kind.Turn&&abs(g[1].amount-1.5708)<0.001
+}

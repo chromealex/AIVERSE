@@ -37,9 +37,23 @@ std::string today() {
 
 std::string engineVersion() { return NEMI_ENGINE_VERSION; }
 
-bool isLegacyProjectFilePath(const std::string& path) { return lower(fs::path(path).extension().string()) == kLegacyProjectExt; }
+namespace {
+// 0 = the current extension, then the legacy ones newest first, -1 = not a project file
+int projectExtRank(const std::string& path) {
+    const std::string ext = lower(fs::path(path).extension().string());
+    if (ext == kProjectExt) return 0;
+    int rank = 1;
+    for (const char* legacy : kLegacyProjectExts) {
+        if (ext == legacy) return rank;
+        ++rank;
+    }
+    return -1;
+}
+} // namespace
+
+bool isLegacyProjectFilePath(const std::string& path) { return projectExtRank(path) > 0; }
 bool isProjectFilePath(const std::string& path) {
-    return lower(fs::path(path).extension().string()) == kProjectExt || isLegacyProjectFilePath(path);
+    return projectExtRank(path) >= 0;
 }
 
 std::string findProjectFile(const std::string& dir) {
@@ -50,10 +64,10 @@ std::string findProjectFile(const std::string& dir) {
         if (it->is_regular_file(e2) && isProjectFilePath(it->path().string())) found.push_back(it->path());
     }
     if (found.empty()) return {};
-    // the current extension wins over a legacy .rtsproj; then by name, so the choice is stable
+    // the current extension wins, then .aiverse over .rtsproj; then by name, so the choice is stable
     std::sort(found.begin(), found.end(), [](const fs::path& a, const fs::path& b) {
-        const bool la = isLegacyProjectFilePath(a.string()), lb = isLegacyProjectFilePath(b.string());
-        return la != lb ? lb : a < b;
+        const int ra = projectExtRank(a.string()), rb = projectExtRank(b.string());
+        return ra != rb ? ra < rb : a < b;
     });
     return found.front().string();
 }
@@ -112,7 +126,7 @@ std::string resolveProjectDir(const std::string& path, std::string* err) {
             std::string e;
             if (!readProjectFile(p.string(), pf, &e)) return fail(e);
             manifest = pf.manifest;
-        } else if (lower(p.filename().string()) != "game.json") return fail("not a project file (.nemi / .rtsproj), folder or game.json: " + p.string());
+        } else if (lower(p.filename().string()) != "game.json") return fail("not a project file (.nemi / .aiverse / .rtsproj), folder or game.json: " + p.string());
         dir = p.parent_path();
     } else return fail("not found: " + p.string());
     if (!fs::exists(dir / manifest, ec)) return fail("no " + manifest + " in " + dir.string());

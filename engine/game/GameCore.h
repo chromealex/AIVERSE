@@ -151,11 +151,19 @@ public:
     struct AsyncComputeStats { uint64_t batches = 0, submitted = 0, gpuApplied = 0, cpuSolved = 0; };
     const AsyncComputeStats& asyncComputeStats() const { return asyncStats_; }
     const compute::ComputeContext& computeContext() const { return compute_; }
-    // Systems that run the whole match when the project's data asks for them (HostSystems.h): actor systems on
-    // world-space maps (map "colliders" + "spawns"), voxel worlds (rules "voxelGame"). nullptr on grid maps.
+    // Systems the project's data asks for (HostSystems.h): actor systems on world-space maps (map "colliders" +
+    // "spawns"), voxel worlds (rules "voxelGame"). nullptr when only the grid systems run.
     HostSystems* systems() const { return systems_.get(); }
     static bool worldSpaceMap(const Json& map) { return map["colliders"].isArray() && map["spawns"].isArray(); }
-    // The HostSystems the data asks for, or nullptr for the grid systems (HostSystems.cpp).
+    // The grid systems (units, economy, orders ...) run in this match: always without HostSystems, and next to them
+    // when the data has grid content too (gridContent). Ask this, not systems(), before reading rules() or state().
+    bool hasGrid() const { return grid_; }
+    // Ticks per second a local match of this content runs at: the characters' own rate (actor.tickRate), else 20.
+    static uint32_t matchTickRate(const Json& rules, const Json& map);
+    static bool gridContent(const Json& rules, const Json& map) {
+        return map["size"].isArray() && (rules["types"].isObject() || rules["types"].isArray());
+    }
+    // The HostSystems the data asks for, or nullptr (HostSystems.cpp).
     static std::shared_ptr<HostSystems> makeHostSystems(const Json& rules, const Json& map);
     bool readyToStep(Simulation& sim) { return systems_ ? systems_->readyToStep(sim) : true; }
     std::string name() const { return "game"; }
@@ -169,6 +177,7 @@ public:
     }
     bool serializeState(Simulation& sim, Archive& a);   // Save.cpp
     uint32_t minimumSaveVersion(const Simulation& sim) const;
+    uint32_t gridSaveVersion(const Simulation& sim) const;   // the part the grid systems need (Planets.cpp)
     int result(Simulation& sim);
     // Frozen outcome (null / empty until the match has a result). The blob is what hosted battle clients report
     // (NetClient::setResultReporter): result, tick, per player slot / team / alive / units / structures / team score.
@@ -509,7 +518,9 @@ public:
     void mechWaveRoute(Simulation& sim, Entity e, const std::vector<Vec3>& route);
 
 private:
-    std::shared_ptr<HostSystems> systems_;   // whole-match systems chosen by data (HostSystems.h)
+    std::shared_ptr<HostSystems> systems_;   // systems chosen by data (HostSystems.h)
+    bool grid_ = true;                       // the grid systems run (hasGrid)
+    int currentResult(Simulation& sim);      // the grid's verdict, else the HostSystems' own
     std::shared_ptr<const ModesRules> modes_ = std::make_shared<ModesRules>();   // = world resource ModesConfig (Modes.cpp)
     // gameplay time scale (trigger variable "gameplay_scale"): whether this tick runs the gameplay
     // systems; recomputed from the (hashed, saved) variables at the start of every tick

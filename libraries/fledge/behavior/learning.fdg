@@ -1,0 +1,139 @@
+// Small learning in integers, the same on every machine: `use behavior/learning`. A policy has a row of weights per
+// action, -1000000 to 1000000; features are -1000 to 1000. It learns from examples before the game, and a Learner
+// goes on from its own results during it.
+struct Policy {
+	weights: [[int]] // weights[action][feature]
+}
+
+struct Example {
+	features: [int]
+	action: int // what a good player did
+}
+
+const _MOST = 1000000
+
+fn score(p: Policy, action: int, features: [int]) -> long {
+	let w = p.weights[action]
+	var s: long = 0
+	for i in 0..len(w) { s += long(w[i])*features[i] }
+	return s
+}
+
+// The best action that is allowed, or -1.
+fn choose(p: Policy, features: [int], allowed: fn(int) -> bool) -> int {
+	var best = -1
+	var most: long = 0
+	for a in 0..len(p.weights) {
+		if !allowed(a) { continue }
+		let s = score(p, a, features)
+		if best<0||s>most {
+			best = a
+			most = s
+		}
+	}
+	return best
+}
+
+// Goes through the examples `rounds` times and corrects the weights after each wrong choice. `rate`: 1 to 100.
+fn train(p: Policy, examples: [Example], rounds, rate: int) {
+	for _ in 0..rounds {
+		for e in examples {
+			let chosen = choose(p, e.features, a => true)
+			if chosen==e.action { continue }
+			for i in 0..len(e.features) {
+				let d = rate*e.features[i]
+				p.weights[e.action][i] = min(max(p.weights[e.action][i]+d, -_MOST), _MOST)
+				p.weights[chosen][i] = min(max(p.weights[chosen][i]-d, -_MOST), _MOST)
+			}
+		}
+	}
+}
+
+struct Experience {
+	situation: long
+	action: int
+	visits: int
+	reward: int // -1000 to 1000
+	last: long // the number of its last trial
+}
+
+struct Learner {
+	capacity: int // experiences; the one not used for longest goes first
+	rate: int // of new results, 1 to 1000
+	curiosity: int // 0 to 1000: how much it likes to try what it seldom did
+	trials: long
+	known: [Experience]
+}
+
+// Each feature as low, middle or high.
+fn situation(features: [int]) -> long {
+	var key: long = 0
+	for f in features { key = key*3+(f<-333 ? 0 : (f>333 ? 2 : 1)) }
+	return key
+}
+
+fn _experience(l: Learner, s: long, action: int) -> int {
+	for i in 0..len(l.known) { if l.known[i].situation==s&&l.known[i].action==action { return i } }
+	return -1
+}
+
+// The policy is only a first guess for what the learner has not tried. Gives -1 if nothing is allowed.
+fn decide(l: Learner, p: Policy, features: [int], allowed: fn(int) -> bool) -> int {
+	let s = situation(features)
+	var best = -1
+	var most: long = 0
+	for a in 0..len(p.weights) {
+		if !allowed(a) { continue }
+		let k = _experience(l, s, a)
+		let guess = k<0 ? score(p, a, features)/(long(_MOST)*len(features)) : l.known[k].reward
+		let value = guess+l.curiosity/(k<0 ? 1 : l.known[k].visits+1)
+		if best<0||value>most {
+			best = a
+			most = value
+		}
+	}
+	return best
+}
+
+// What came of an action in a situation: -1000 to 1000. If nothing came of it, do not call this.
+fn learn(l: Learner, s: long, action, reward: int) {
+	l.trials++
+	let k = _experience(l, s, action)
+	if k>=0 {
+		let e = l.known[k]
+		let d = reward-e.reward
+		let change = d*l.rate/1000
+		e.reward += change==0&&d!=0 ? (d>0 ? 1 : -1) : change
+		e.visits++
+		e.last = l.trials
+		return
+	}
+	if len(l.known)>=l.capacity {
+		var oldest = 0
+		for i in 1..len(l.known) { if l.known[i].last<l.known[oldest].last { oldest = i } }
+		remove(l.known, oldest)
+	}
+	push(l.known, Experience { situation: s, action: action, visits: 1, reward: reward, last: l.trials })
+}
+
+test "examples" {
+	let p = Policy { weights: [[0, 0], [0, 0]] }
+	train(p, [Example { features: [900, -100], action: 1 }, Example { features: [-800, 200], action: 0 }], 4, 10)
+	assert choose(p, [500, 0], a => true)==1
+	assert choose(p, [-500, 0], a => true)==0
+	assert choose(p, [-500, 0], a => a==1)==1
+}
+
+test "own results" {
+	let p = Policy { weights: [[0], [0]] }
+	let l = Learner { capacity: 8, rate: 250, curiosity: 200, trials: 0, known: [] }
+	let s = situation([900])
+	assert decide(l, p, [900], a => true)==0
+	learn(l, s, 0, -500)
+	assert decide(l, p, [900], a => true)==1
+	learn(l, s, 1, 300)
+	learn(l, s, 1, 700)
+	assert l.known[1].reward==400
+	assert decide(l, p, [900], a => true)==1
+	assert decide(l, p, [0], a => true)==0
+}

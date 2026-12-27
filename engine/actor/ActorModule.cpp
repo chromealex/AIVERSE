@@ -83,6 +83,7 @@ Config readConfig(const Json& root) {
     c.mode=project_keys::actorMode(j);
     if(c.mode!="deathmatch"&&c.mode!="elimination"&&c.mode!="lastStanding"&&c.mode!="bomb")throw JsonError("actor.mode: unknown mode");
     c.friendlyFire=j.getBool("friendlyFire",false);
+    c.commanders=j.getBool("commanders",false);
     c.roundTicks=uint32_t(integer(j,"roundTicks",7200,1,10000000));
     c.respawnTicks=uint32_t(integer(j,"respawnTicks",180,1,100000));
     if(j.has("locomotion")){
@@ -113,6 +114,7 @@ Config readConfig(const Json& root) {
         v.interval=uint32_t(integer(w,"intervalTicks",6,1,1000));
         v.reloadTicks=uint32_t(integer(w,"reloadTicks",120,1,100000));
         v.switchTicks=uint32_t(integer(w,"switchTicks",15,1,1000));
+        v.damageType=w.getStr("damageType");
         v.range=number(w,"range",300_fx,1_fx,10000_fx);
         v.spread=number(w,"spread",Real{},Real{},Real::fromRatio(1,20));
         v.hipSpread=number(w,"hipSpread",Real{},Real{},Real::fromRatio(1,20));
@@ -342,7 +344,16 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
     if(sim.players().empty()||sim.players().size()>config_.maxPlayers)throw JsonError("actor: invalid player count");
     streamedCollision_.reset();streamManifest_=map["world"];
     if(streamManifest_.getBool("async"))world::WorldAssets::parse(streamManifest_);
-    collision_.clear();spawns_.clear();bots_.clear();
+    collision_.clear();gridColliders_.clear();spawns_.clear();bots_.clear();
+    const auto* shared=sim.world().resourceConst<SharedMatch>();
+    gridDamageTypes_.assign(config_.weapons.size(),kNoDamageType);
+    if(shared)for(size_t i=0;i<config_.weapons.size();++i) {
+        const auto& name=config_.weapons[i].damageType;
+        if(name.empty())continue;
+        const auto it=std::find(shared->damageTypes.begin(),shared->damageTypes.end(),name);
+        if(it==shared->damageTypes.end())throw JsonError("actor.weapon.damageType: unknown damage type '"+name+"'");
+        gridDamageTypes_[i]=uint16_t(it-shared->damageTypes.begin());
+    }
     const auto& boxes=map["colliders"];
     if(!boxes.isArray()||boxes.size()>100000)throw JsonError("actor.colliders: expected at most 100000 boxes");
     uint32_t rotated=kRotatedColliderBase;
@@ -356,6 +367,7 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
             continue;
         }
         auto id=integer(b,"id",0,1,UINT32_MAX);
+        if(shared&&isGridCollider(uint32_t(id)))throw JsonError("actor.collider.id: "+std::to_string(id)+" belongs to the buildings of a shared match");
         if(collision_.colliders().contains(uint32_t(id))||!collision_.add({uint32_t(id),{vector(b["min"]),vector(b["max"])}}))throw JsonError("actor.collider: invalid or duplicate box");
     }
     locomotionMap_=config_.locomotion ? world::LocomotionMap::read(map,collision_) : nullptr;
@@ -428,6 +440,10 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
         if(!lib::mechanics::valid(meleeAttacks_))throw JsonError("actor.melee: invalid attack timing");
     }
     Hasher hash;hash.str(rules.dump(-1));hash.str(map.dump(-1));if(streamManifest_.getBool("async"))hash.str("world-stream-v1");contentHash_=hash.value();
+    sim.setCommandAccess(SystemAccess::named("commands")
+        .write<CharacterId, CharacterBody, CharacterHealth, CharacterWeapons,
+               CharacterInventory, CharacterControl, CharacterAction, CharacterMelee>()
+        .readResource<CharacterIndex>());
     // Destination admission has already completed in readyToStep. Commit
     // authorized region moves ahead of every movement/projectile system.
     if(sim.world().resourceConst<world::RegionMoveRequests>())
@@ -443,11 +459,11 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
     // Both simulation stages may resolve a character event through the same mutable
     // CharacterRef and create or retire entities. Keep their event order explicit.
     SystemAccess actorAccess;
-    actorAccess.write<CharacterId, CharacterBody, CharacterHealth, CharacterWeapons,
-                      CharacterInventory, CharacterControl, CharacterAction, CharacterMelee>()
-        .write<Projectile, Vehicle, Loot, lib::systems::GearLoadout>()
-        .readResource<CharacterIndex>()
-        .writeResource<State, world::RegionDirtyQueue>().changesStructure().hasOrderedEffects();
+    declareCharacters(actorAccess);
+    if(sim.world().resourceConst<GridHits>()) {
+        actorAccess.writeResource<GridHits>();
+        sim.addSystem(SystemAccess::named("actor.gridColliders").include(actorAccess),[](Simulation& s){host(s).syncGridColliders(s);});
+    }
     sim.addSystem(SystemAccess::named("actor.projectilePrograms").include(actorAccess),[](Simulation& s) {
         ActorHost& actor=host(s);
         if(actor.state(s).winner)return;
@@ -467,6 +483,17 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
         sim.addSystem(regionOwnershipAccess(),[](Simulation& s){
             host(s).synchronizeRegionOwnership(s);
         });
+}
+// Beside grid systems id 1 is also their move order (game::kCmdMove). An input has its eight arguments and names no
+// units and no target; a move order without units does nothing, so the two never compete for one command.
+bool ActorHost::ownsCommand(const Command& c) {
+    return c.type==kInputCommand&&c.args.size()==8&&c.units.empty()&&!c.target.valid();
+}
+size_t ActorHost::touchSavePools(World& w) {
+    const auto touch=[&]<class... T>(){((void)w.pool<T>(),...);return sizeof...(T);};
+    // VehicleDrive and VehicleOccupant are not counted: the shared vehicle system's pools are in the grid's save list.
+    return touch.operator()<CharacterId,CharacterBody,CharacterHealth,CharacterWeapons,CharacterInventory,CharacterControl,
+        CharacterAction,CharacterMelee,lib::systems::GearLoadout,BotMemory,Projectile,Loot,Vehicle,LocomotionBody>();
 }
 void ActorHost::applyCommand(Simulation& sim,const Command& c) {
     Input input;
@@ -573,6 +600,7 @@ void ActorHost::tick(Simulation& sim) {
         if(!a.vehicle){
             if(config_.locomotion)moveActorModes(a,*sim.world().tryGet<LocomotionBody>(a.entity),input,config_.motor,*config_.locomotion,collision_,sim.dt(),config_.worldLimit,locomotionMap_.get());
             else moveActor(a,input,config_.motor,collision_,sim.dt(),config_.worldLimit);
+            separateFromUnits(sim,a);
             // Both motor and generic locomotion write CharacterBody directly.
             // Emit only an actual boundary change; the ledger is updated
             // later by actor.regionOwnership after grouped car movement.
@@ -674,10 +702,7 @@ bool ActorHost::validatePortableWorld(const World& w,uint32_t tick)const{
         for(const auto& item:v.bag)if(item.type<1||item.type>9||item.count<1||item.count>20)return false;
         const auto& m=v.melee;
         return v.lockTarget<=n&&m.attack>=0&&m.attack<=1&&m.queued>=0&&m.queued<=1&&
-            m.started<=m.lastTick&&m.queuedAt<=m.lastTick&&m.hitTargets.size()<=n&&
-            std::is_sorted(m.hitTargets.begin(),m.hitTargets.end())&&
-            std::adjacent_find(m.hitTargets.begin(),m.hitTargets.end())==m.hitTargets.end()&&
-            (m.hitTargets.empty()||(m.hitTargets.front()>=1&&m.hitTargets.back()<=int64_t(n)));
+            m.started<=m.lastTick&&m.queuedAt<=m.lastTick&&validMeleeTargets(m.hitTargets,n);
     };
     for(size_t i=0;i<n;++i){
         const auto e=index->bySlot[i];
@@ -818,9 +843,7 @@ bool ActorHost::serializeState(Simulation& sim,Archive& archive) {
         if(actor.weaponIndex>=config_.weapons.size()||actor.slot==0||actor.slot>n||actor.bag.size()>24||actor.actionTarget>n||uint32_t(actor.activeAction)>uint32_t(Action::Vault)||actor.owned>15||actor.armor<0||actor.armor>100||actor.health<0||actor.health>100||actor.money<0||actor.money>16000)return false;
         for(auto item:actor.bag)if(item.type<1||item.type>9||item.count<1||item.count>20)return false;
         const auto& m=actor.melee;
-        if(actor.lockTarget>n||m.attack<0||m.attack>1||m.queued<0||m.queued>1||m.started>m.lastTick||m.queuedAt>m.lastTick||m.hitTargets.size()>n||
-           !std::is_sorted(m.hitTargets.begin(),m.hitTargets.end())||std::adjacent_find(m.hitTargets.begin(),m.hitTargets.end())!=m.hitTargets.end()||
-           (!m.hitTargets.empty()&&(m.hitTargets.front()<1||m.hitTargets.back()>int64_t(n))))return false;
+        if(actor.lockTarget>n||m.attack<0||m.attack>1||m.queued<0||m.queued>1||m.started>m.lastTick||m.queuedAt>m.lastTick||!validMeleeTargets(m.hitTargets,n))return false;
         return true;
     };
     for(size_t i=0;i<characters.size();++i)if(characters[i].value.slot!=i+1||!validCharacter(characters[i].value))return false;
@@ -857,7 +880,8 @@ bool ActorHost::serializeState(Simulation& sim,Archive& archive) {
     world.pool<CharacterWeapons>().clear();world.pool<CharacterInventory>().clear();world.pool<CharacterControl>().clear();
     world.pool<CharacterAction>().clear();world.pool<CharacterMelee>().clear();world.pool<lib::systems::GearLoadout>().clear();
     world.pool<BotMemory>().clear();world.pool<Projectile>().clear();world.pool<Loot>().clear();world.pool<Vehicle>().clear();
-    world.pool<vehicles::VehicleDrive>().clear();world.pool<LocomotionBody>().clear();
+    world.pool<LocomotionBody>().clear();
+    if(config_.vehicleTypes)world.pool<vehicles::VehicleDrive>().clear();   // else the grid's cars of a shared match
     CharacterIndex index;
     for(size_t i=0;i<characters.size();++i){
         const Entity e=characters[i].entity;addCharacterComponents(world,e,characters[i].value);index.bySlot.push_back(e);

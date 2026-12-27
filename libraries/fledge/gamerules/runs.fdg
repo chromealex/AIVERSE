@@ -1,0 +1,173 @@
+// A run through a map of rooms, as in Slay the Spire: `use gamerules/runs`. Layer after layer; each room has an
+// encounter and offers rewards, and paths lead to rooms of the next layer. Every room can be reached and leads to the end.
+use random
+
+struct Encounter {
+	weight: int // how often, 1 to 1000000
+	cost: int // of the budget of its layer, 1 to 1000000
+}
+
+struct Config {
+	widths: [int] // rooms per layer, 1 to 16; one room in the first and the last
+	budgets: [int] // cost of all encounters in a layer
+	encounters: [Encounter]
+	rewards: [int] // weights
+	offers: int // different rewards per room, 1 to 16
+}
+
+struct Room {
+	layer: int
+	encounter: int
+	offers: [int]
+	next: [int] // rooms, ascending
+}
+
+enum Phase { Encounter, Reward, Travel, Completed, Failed }
+
+struct Run {
+	rooms: [Room]
+	path: [int] // rooms so far; the last is the current one
+	claimed: [int] // rewards, one for each finished room of the path
+	phase: Phase
+}
+
+fn valid_config(c: Config) -> bool {
+	let n = len(c.widths)
+	if n<2||n>64||len(c.budgets)!=n||c.widths[0]!=1||c.widths[n-1]!=1 { return false }
+	if len(c.encounters)<1||len(c.encounters)>256||len(c.rewards)>256||c.offers<1||c.offers>16||c.offers>len(c.rewards) { return false }
+	if !all(c.encounters, e => _weight(e.weight)&&_weight(e.cost))||!all(c.rewards, w => _weight(w)) { return false }
+	let least = _least(c)
+	return all(range(0, n), i => c.widths[i]>=1&&c.widths[i]<=16&&c.budgets[i]>=c.widths[i]*least&&c.budgets[i]<=16000000)
+}
+
+fn _weight(x: int) -> bool {
+	return x>=1&&x<=1000000
+}
+
+fn _least(c: Config) -> int {
+	return min(map(c.encounters, e => e.cost))
+}
+
+fn generate(c: Config, r: random.Pcg) -> Run? {
+	if !valid_config(c) { return none }
+	let least = _least(c)
+	let run = Run { rooms: [], path: [0], claimed: [], phase: Phase.Encounter }
+	let starts: [int] = []
+	for layer in 0..len(c.widths) {
+		push(starts, len(run.rooms))
+		var budget = c.budgets[layer]
+		for i in 0..c.widths[layer] {
+			let most = budget-(c.widths[layer]-i-1)*least // the others need the rest
+			let e = random.weighted(r, map(c.encounters, e => long(e.cost<=most ? e.weight : 0)))
+			budget -= c.encounters[e].cost
+			let weights: [long] = map(c.rewards, w => w)
+			let offers: [int] = []
+			for _ in 0..c.offers {
+				let k = random.weighted(r, weights)
+				weights[k] = 0
+				push(offers, k)
+			}
+			push(run.rooms, Room { layer: layer, encounter: e, offers: offers, next: [] })
+		}
+	}
+	for layer in 0..len(c.widths)-1 {
+		let left = c.widths[layer]
+		let right = c.widths[layer+1]
+		let shift = int(random.below(r, right))
+		for i in 0..max(left, right) { push(run.rooms[starts[layer]+i%left].next, starts[layer+1]+(i+shift)%right) }
+		for i in 0..left {
+			let room = run.rooms[starts[layer]+i]
+			sort(room.next)
+			room.next = unique(room.next)
+		}
+	}
+	return run
+}
+
+// Whether a run from a file can go on.
+fn valid(run: Run) -> bool {
+	let n = len(run.rooms)
+	let steps = len(run.path)
+	if n<2||n>1024||steps<1||steps>64||run.path[0]!=0||run.rooms[0].layer!=0 { return false }
+	let back: [[int]] = array(n, [])
+	for i in 0..n {
+		let r = run.rooms[i]
+		if r.encounter<0||len(r.offers)<1||len(r.offers)>16||len(unique(r.offers))!=len(r.offers)||min(r.offers)<0 { return false }
+		for k in 0..len(r.next) {
+			let to = r.next[k]
+			if to<0||to>=n||run.rooms[to].layer!=r.layer+1||k>0&&r.next[k-1]>=to { return false }
+			push(back[to], i)
+		}
+	}
+	if !_reaches(map(run.rooms, r => r.next), 0)||!_reaches(back, n-1) { return false }
+	for k in 0..steps-1 { if !contains(run.rooms[run.path[k]].next, run.path[k+1]) { return false } }
+	let done = len(run.claimed)
+	if done<steps-1||done>steps { return false }
+	for k in 0..done { if !contains(run.rooms[run.path[k]].offers, run.claimed[k]) { return false } }
+	let last = run.path[steps-1]==n-1
+	return match run.phase {
+		Completed => last&&done==steps
+		Travel => !last&&done==steps
+		_ => done==steps-1
+	}
+}
+
+// Whether all rooms can be reached.
+fn _reaches(next: [[int]], from: int) -> bool {
+	let seen = array(len(next), false)
+	seen[from] = true
+	let queue = [from]
+	for i in queue {
+		for to in next[i] {
+			if !seen[to] {
+				seen[to] = true
+				push(queue, to)
+			}
+		}
+	}
+	return len(queue)==len(next)
+}
+
+fn room(run: Run) -> Room {
+	return run.rooms[run.path[len(run.path)-1]]
+}
+
+fn finish(run: Run, won: bool) -> bool {
+	if run.phase!=Phase.Encounter { return false }
+	run.phase = won ? Phase.Reward : Phase.Failed
+	return true
+}
+
+// Takes one of the offers of the room.
+fn claim(run: Run, reward: int) -> bool {
+	if run.phase!=Phase.Reward||!contains(room(run).offers, reward) { return false }
+	push(run.claimed, reward)
+	run.phase = len(room(run).next)==0 ? Phase.Completed : Phase.Travel
+	return true
+}
+
+fn travel(run: Run, to: int) -> bool {
+	if run.phase!=Phase.Travel||!contains(room(run).next, to) { return false }
+	push(run.path, to)
+	run.phase = Phase.Encounter
+	return true
+}
+
+test "a run" {
+	let c = Config { widths: [1, 3, 2, 1], budgets: [2, 9, 8, 9], encounters: [Encounter { weight: 3, cost: 2 },
+		Encounter { weight: 1, cost: 5 }], rewards: [5, 1, 1, 1], offers: 3 }
+	if let run = generate(c, random.pcg(1, 1)) {
+		assert valid(run)
+		assert len(run.rooms)==7
+		assert !travel(run, 1)
+		while run.phase!=Phase.Completed {
+			assert finish(run, true)
+			assert claim(run, room(run).offers[2])
+			if run.phase==Phase.Travel { assert travel(run, room(run).next[0]) }
+			assert valid(run)
+		}
+		assert len(run.path)==4
+	} else { assert false }
+	c.budgets[1] = 5
+	if let _ = generate(c, random.pcg(1, 1)) { assert false }
+}

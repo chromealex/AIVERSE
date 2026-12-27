@@ -1,0 +1,146 @@
+// Settings that let more people play: `use controls`. Colours for those who see fewer of them, sizes, less motion, and
+// which key does what.
+
+enum Sight { Usual, NoRed, NoGreen, NoBlue }
+
+// From 0 to 1, linear, not as stored in pictures.
+value struct Colour {
+	r, g, b: f32
+}
+
+struct Settings {
+	sight: Sight
+	colour_help: f32 // 0 to 1: how much colours are changed
+	text_size: f32 // 0.5 to 3
+	menu_size: f32 // 0.5 to 3
+	shake: f32 // 0 to 1: of the camera
+	flashes: f32 // 0 to 1
+	aim_help: f32 // 0 to 1
+	less_motion: bool
+	hold_is_toggle: bool
+	mono: bool
+	subtitles: Subtitles
+	keys: {str: [str]} // for each action
+}
+
+struct Subtitles {
+	on, names, background: bool
+	size: f32 // 0.5 to 3
+	darkness: f32 // 0 to 1: of the background
+}
+
+struct Conflict {
+	key: str
+	actions: [str]
+}
+
+fn plain() -> Settings {
+	return Settings { sight: Sight.Usual, colour_help: 1.0, text_size: 1.0, menu_size: 1.0, shake: 1.0, flashes: 1.0, aim_help: 0.0, less_motion: false, hold_is_toggle: false, mono: false, subtitles: Subtitles { on: true, names: true, background: true, size: 1.0, darkness: 0.6 }, keys: {} }
+}
+
+// How a colour looks to someone without one kind of cones: the matrices of Machado and others, 2009. A part may leave
+// the range of 0 to 1.
+fn seen(c: Colour, sight: Sight) -> Colour {
+	return match sight {
+		Usual => c
+		NoRed => _mixed(c, [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998])
+		NoGreen => _mixed(c, [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.011820, 0.042940, 0.968881])
+		NoBlue => _mixed(c, [1.255528, -0.076749, -0.178779, -0.078411, 0.930809, 0.147602, 0.004733, 0.691367, 0.303900])
+	}
+}
+
+fn _mixed(c: Colour, m: [f32]) -> Colour {
+	return Colour { r: m[0]*c.r+m[1]*c.g+m[2]*c.b, g: m[3]*c.r+m[4]*c.g+m[5]*c.b, b: m[6]*c.r+m[7]*c.g+m[8]*c.b }
+}
+
+// Moves what the player cannot see into colours that they can.
+fn helped(c: Colour, sight: Sight, help: f32) -> Colour {
+	if sight==Sight.Usual { return c }
+	let s = seen(c, sight)
+	let r = c.r-s.r
+	return Colour { r: _part(c.r), g: _part(c.g+(0.7*r+(c.g-s.g))*help), b: _part(c.b+(0.7*r+(c.b-s.b))*help) }
+}
+
+fn _part(x: f32) -> f32 {
+	return min(max(x, 0.0), 1.0)
+}
+
+fn _ordered(names: [str]) -> [str] {
+	sort(names)
+	return names
+}
+
+fn _within(x, low, high: f32) -> bool {
+	return x>=low&&x<=high
+}
+
+// The name of the first setting that is out of its range, or none.
+fn wrong(s: Settings) -> str? {
+	if !_within(s.colour_help, 0.0, 1.0) { return "colour_help" }
+	if !_within(s.text_size, 0.5, 3.0) { return "text_size" }
+	if !_within(s.menu_size, 0.5, 3.0) { return "menu_size" }
+	if !_within(s.shake, 0.0, 1.0) { return "shake" }
+	if !_within(s.flashes, 0.0, 1.0) { return "flashes" }
+	if !_within(s.aim_help, 0.0, 1.0) { return "aim_help" }
+	if !_within(s.subtitles.size, 0.5, 3.0) { return "subtitles.size" }
+	if !_within(s.subtitles.darkness, 0.0, 1.0) { return "subtitles.darkness" }
+	for action in _ordered(keys(s.keys)) {
+		if action=="" { return "keys" }
+		if contains(s.keys[action], "") { return "keys."+action }
+	}
+	return none
+}
+
+// Keys that do more than one thing, in the order of their names.
+fn conflicts(s: Settings) -> [Conflict] {
+	let uses: {str: [str]} = {}
+	for action in _ordered(keys(s.keys)) {
+		for key in s.keys[action] {
+			if !has(uses, key) { uses[key] = [] }
+			push(uses[key], action)
+		}
+	}
+	return map(filter(_ordered(keys(uses)), k => len(uses[k])>1), k => Conflict { key: k, actions: uses[k] })
+}
+
+// Sets one of up to 8 keys of an action; a new one goes after the last.
+fn bind(s: Settings, action: str, place: int, key: str) -> bool {
+	let list: [str] = has(s.keys, action) ? s.keys[action] : []
+	if action==""||key==""||place<0||place>7||place>len(list) { return false }
+	if place==len(list) { push(list, key) } else { list[place] = key }
+	s.keys[action] = list
+	return true
+}
+
+// What is left of shaking and flashes when the player wants less motion.
+fn shake(s: Settings) -> f32 {
+	return s.less_motion ? 0.0 : s.shake
+}
+
+fn flashes(s: Settings) -> f32 {
+	return s.less_motion ? min(s.flashes, 0.3) : s.flashes
+}
+
+test "colours" {
+	let red = Colour { r: 1.0, g: 0.0, b: 0.0 }
+	assert seen(red, Sight.NoRed).r<0.2
+	let h = helped(red, Sight.NoRed, 1.0)
+	assert h.r==1.0&&h.g>0.4&&h.b>0.5
+	let same = helped(red, Sight.NoRed, 0.0)
+	assert same.g==0.0&&helped(red, Sight.Usual, 1.0).g==0.0
+}
+
+test "settings" {
+	let s = plain()
+	assert wrong(s)==none
+	assert bind(s, "jump", 0, "space")&&bind(s, "jump", 1, "w")&&bind(s, "climb", 0, "w")
+	assert !bind(s, "jump", 3, "x")&&!bind(s, "", 0, "x")&&!bind(s, "fly", 1, "x")
+	let c = conflicts(s)
+	assert len(c)==1&&c[0].key=="w"&&join(c[0].actions, " ")=="climb jump"
+	assert bind(s, "jump", 1, "up")&&len(conflicts(s))==0
+	assert shake(s)==1.0
+	s.less_motion = true
+	assert shake(s)==0.0&&flashes(s)<0.31
+	s.text_size = 4.0
+	assert wrong(s)??""=="text_size"
+}

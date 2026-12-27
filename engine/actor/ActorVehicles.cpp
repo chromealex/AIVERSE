@@ -178,6 +178,10 @@ void ActorHost::setupVehicles(Simulation& sim,const Json& map) {
     telemetryRevision_ = sim.stateRestoreSerial();
     // fps.vehicleTypes as the shared vehicle types (metres; seat lists); a hard crash costs (impact - 8 m/s) * 10 health
     drive_={};
+    const auto* shared=sim.world().resourceConst<SharedMatch>();
+    const bool gridVehicles=shared&&shared->gridVehicles;
+    if(gridVehicles&&config_.vehicleTypes)
+        throw JsonError("actor.vehicleTypes: rules \"driving\" already drives the vehicles of this match; use one of them");
     if(config_.vehicleTypes){
         drive_.enabled=true;drive_.metersPerCell=1_fx;drive_.crashMinSpeed=8_fx;drive_.crashDamage=10_fx;drive_.restitution={};
         drive_.surfaces=config_.vehicleTypes->surfaces;
@@ -185,7 +189,7 @@ void ActorHost::setupVehicles(Simulation& sim,const Json& map) {
     }
     // Road surfaces: map "surfaces" zones (metres) and colliders tagged "surface" (names of vehicleTypes.surfaces).
     vehicleSurfaceZones_.clear();colliderSurfaces_.clear();
-    if(map.has("surfaces")){
+    if(map.has("surfaces")&&!gridVehicles){
         if(!config_.vehicleTypes)throw JsonError("actor map surfaces: requires fps.vehicleTypes");
         vehicleSurfaceZones_=readVehicleSurfaceZones(map["surfaces"],drive_.surfaces,"actor map surfaces");
     }
@@ -492,7 +496,9 @@ void ActorHost::tickVehicles(Simulation& sim,vs::VehicleFrames frames) {
 
 // ---------------------------------------------------------------- races
 void ActorHost::setupRace(Simulation& sim,const Json& rules,const Json& map){
-    race_.reset();World& w=sim.world();w.eraseResource<vs::RaceState>();
+    race_.reset();World& w=sim.world();
+    if(const auto* shared=w.resourceConst<SharedMatch>();shared&&shared->gridVehicles)return;   // the grid's cars race
+    w.eraseResource<vs::RaceState>();
     if(!map.has("race")){if(rules.has("race")&&!rules["race"].isObject())throw JsonError("race: expected an object");return;}
     if(!config_.vehicleTypes)throw JsonError("map race: the cars are typed vehicles (fps.vehicleTypes)");
     auto race=vs::VehicleRace::read(w,rules,map,1_fx,config_.tickRate,drive_);   // metre map

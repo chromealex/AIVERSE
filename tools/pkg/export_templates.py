@@ -36,7 +36,7 @@ from nemi_pkg import strip_comments  # noqa: E402
 
 MIN_ENGINE = '3.1.0'
 SKIP_TEMPLATES = {'_tools', '_wizard', 'lua_lab'}   # build scripts, wizard kit, a Lua test lab
-SKIP_TOP = ('.nemi', '.rtsproj')                 # project files: a new project writes its own
+SKIP_TOP = ('.nemi', '.aiverse', '.rtsproj')                 # project files: a new project writes its own
 SKIP_DIRS = {'Builds', '.temp', '__pycache__'}
 
 # English text first; -ru from the template's own description where it had one.

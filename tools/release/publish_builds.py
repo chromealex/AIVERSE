@@ -18,7 +18,7 @@ import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 WORK = os.path.join(ROOT, "build", ".temp", "builds")
-NAME = re.compile(r"^(?:Nemi|RTS)-([0-9.]+)-([0-9a-f]+)-(\w+)\.zip$")
+NAME = re.compile(r"^(?:Nemi|AIVERSE|RTS)-([0-9.]+)-([0-9a-f]+)-(\w+)\.zip$")
 INDEX_SCHEMA = 1
 # executables inside a package, by platform (package_engine.py: Nemi/bin/...)
 EXE = {"windows": {"rtsmcp": "nemimcp.exe", "editor": "nemi_editor.exe", "headless": "nemi_headless.exe"},
@@ -49,20 +49,21 @@ def package_entry(work, rel, repo, branch):
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
-    legacy = os.path.basename(rel).startswith("RTS-")
-    package_root = "RTS" if legacy else "Nemi"
+    package_root = os.path.basename(rel).split("-", 1)[0]   # Nemi, AIVERSE before 6.0, RTS before that
     names = dict(EXE.get(plat, EXE["linux"]))
-    if legacy:
+    old = {"AIVERSE": ("aiverse", "Aiverse")}.get(package_root, ("nemi", "Nemi"))
+    names = {k: v.replace("nemi", old[0]).replace("Nemi", old[1]) for k, v in names.items()}
+    if package_root == "RTS":
         names = {k: v.replace("nemimcp", "rtsmcp").replace("nemi_", "rts_").replace("NemiEditor", "RTSEditor") for k, v in names.items()}
     found, arch = {}, None
     with zipfile.ZipFile(path) as z:
         listed = set(z.namelist())
-        if plat == "macos" and "Nemi/bin/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5" in listed:
-            names["editor"] = "NemiStudioHTML5.app"
-        if plat == "windows" and "Nemi/bin/NemiStudio.exe" in listed:
-            names["editor"] = "NemiStudio.exe"
-        if plat == "linux" and "Nemi/bin/NemiStudio" in listed:
-            names["editor"] = "NemiStudio"
+        if plat == "macos" and f"{package_root}/bin/{old[1]}StudioHTML5.app/Contents/MacOS/{old[1]}StudioHTML5" in listed:
+            names["editor"] = old[1] + "StudioHTML5.app"
+        if plat == "windows" and f"{package_root}/bin/{old[1]}Studio.exe" in listed:
+            names["editor"] = old[1] + "Studio.exe"
+        if plat == "linux" and f"{package_root}/bin/{old[1]}Studio" in listed:
+            names["editor"] = old[1] + "Studio"
         for key, exe in names.items():
             inner = package_root + "/bin/" + exe
             if inner in listed or inner + "/" in listed or any(n.startswith(inner + "/") for n in listed):

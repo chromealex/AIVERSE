@@ -181,9 +181,29 @@ void loadFlowFieldRules(const Json& ff, FlowFieldRules& fr, const std::string& w
             fail(where, "unknown key '" + k + "' (minGroup, minCells, waves, spread, maxFields, budgetMB)");
 }
 
+std::string characterUnitType(const Json& rules) { return rules["actor"].getStr("unitType", "character"); }
+
+namespace {
+// Rules with characters and unit types: the characters' type exists even when the project does not describe it, so
+// every reader of the rules sees the same type list. Without a model it is not drawn.
+Json withCharacterType(const Json& j) {
+    Json type = Json::parse(R"({"name": "Character", "selectable": false, "health": {"max": 100}})");
+    Json move = Json::object();
+    move.set("speed", Json::number(int64_t(0)));
+    const Json& motor = j["actor"]["motor"];
+    move.set("radius", motor.has("radius") ? motor["radius"] : Json::parse("0.3"));
+    type.set("move", move);
+    Json out = j;
+    out.member("types").set("character", type);
+    return out;
+}
+} // namespace
+
 Rules loadRules(const Json& j) {
     if (needsExtends(j)) return loadRules(resolveExtends(j));   // "extends" / "abstract" entries (engine/data/JsonCompose.h)
     if (j.has("designs")) return loadRules(expandDesigns(j));   // agent-mech UD
+    if (j["actor"].isObject() && !j["actor"].has("unitType") && j["types"].isObject() && !j["types"].members().empty() && !j["types"].has("character"))
+        return loadRules(withCharacterType(j));
     // Module blocks whose parsers treat a non-object as "no block": a JSON text stored as a string (an agent's rules_set)
     // would otherwise switch the whole module off without an error. null still means no block.
     const char* controlKey = project_keys::readKey(j, project_keys::directControl, project_keys::oldControl);
@@ -379,6 +399,10 @@ Rules loadRules(const Json& j) {
         for (auto& w : tj["weapons"].items()) damageIdx(w.getStr("damageType", "normal"));
         for (auto& a : tj["abilities"].items()) for (auto& e : a["effects"].items()) damageIdx(e.getStr("damageType", "normal"));
     }
+    for (const Json* block : {&j, &j["actor"]}) {   // characters' weapons against units (shared match)
+        if ((*block)["weapons"].isArray()) for (auto& w : (*block)["weapons"].items()) if (w.has("damageType")) damageIdx(w.getStr("damageType"));
+        if (const Json& w = (*block)["weapon"]; w.isObject() && w.has("damageType")) damageIdx(w.getStr("damageType"));
+    }
     for (auto& pa : j["playerAbilities"].items()) for (auto& e : pa["effects"].items()) damageIdx(e.getStr("damageType", "normal"));
     for (auto& [fid, fj] : j["fields"].members()) for (auto& e : fj["effects"].items()) if (e.has("damageType")) damageIdx(e.getStr("damageType"));   // grid fields
     r.damageTable.assign(r.damageTypes.size(), std::vector<Real>(r.armorTypes.size(), Real::fromInt(1)));
@@ -496,6 +520,7 @@ Rules loadRules(const Json& j) {
             t.layer = parseLayers(m["layer"], kLayerGround);
             t.transitSpeed = m.getFx("transitSpeed", t.speed * 10);
             t.radius = m.getFx("radius", t.radius);
+            t.bodyHeight = m.getFx("height");
             if (m.has("maxSlope")) {
                 t.maxSlope = m.getFx("maxSlope");
                 if (t.maxSlope <= Real{}) fail(where + " move.maxSlope", "must be positive");
@@ -508,6 +533,7 @@ Rules loadRules(const Json& j) {
             t.footprintW = int(s["footprint"][0].integer(2));
             t.footprintH = int(s["footprint"][1].integer(2));
             t.radius = Real::fromInt(std::max(t.footprintW, t.footprintH)) / 2;
+            t.bodyHeight = s.getFx("height");
             t.speed = Real{};
             if (s.has("on")) t.placeOn = typeRef(where + " structure.on", s.getStr("on"));
             t.takesOverNode = s.getBool("takesOverNode", false);
@@ -516,6 +542,8 @@ Rules loadRules(const Json& j) {
             t.extendsBase = s.getBool("extendsBase", true);
             if (t.footprintW <= 0 || t.footprintH <= 0) fail(where, "structure footprint must be positive");
         }
+        if (t.bodyHeight < Real{} || t.bodyHeight > Real::fromInt(1000)) fail(where + " height", "must be 0..1000");
+        if (t.bodyHeight == Real{}) t.bodyHeight = t.structure ? Real::fromInt(3) : fxMax(t.radius * 2, Real::fromRatio(18, 10));
         t.sight = tj.getFx("sight", t.sight);
         for (auto& wj : tj["weapons"].items()) {
             WeaponDef w;

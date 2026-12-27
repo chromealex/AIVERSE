@@ -53,22 +53,22 @@ def write_zip(path, files):
 def test_index():
     with tempfile.TemporaryDirectory(prefix="rts-index-") as work:
         pkgs = {
-            "windows/AIVERSE-0.2.0-aaaaaaaa-windows.zip": {
+            "windows/Nemi-0.2.0-aaaaaaaa-windows.zip": {
                 "Nemi/bin/nemimcp.exe": fake_pe(0x8664), "Nemi/bin/nemi_editor.exe": b"x",
                 "Nemi/bin/nemi_headless.exe": fake_pe(0x8664), "Nemi/templates/skirmish/game.json": b"{}"},
-            "macos/AIVERSE-0.2.0-aaaaaaaa-macos.zip": {
+            "macos/Nemi-0.2.0-aaaaaaaa-macos.zip": {
                 "Nemi/bin/nemimcp": b"\xca\xfe\xba\xbe" + bytes(60),
                 "Nemi/bin/NemiEditor.app/Contents/MacOS/NemiEditor": b"x"},
-            "macos/AIVERSE-0.1.9-bbbbbbbb-macos.zip": {"Nemi/bin/nemimcp": fake_macho(0x0100000C)},
-            "linux/AIVERSE-0.2.0-aaaaaaaa-linux.zip": {
+            "macos/AIVERSE-0.1.9-bbbbbbbb-macos.zip": {"AIVERSE/bin/aiversemcp": fake_macho(0x0100000C)},
+            "linux/Nemi-0.2.0-aaaaaaaa-linux.zip": {
                 "Nemi/bin/nemimcp": fake_elf(62), "Nemi/bin/nemi_headless": fake_elf(62)},
         }
-        studio = "macos/AIVERSE-0.3.0-cccccccc-macos.zip"
+        studio = "macos/Nemi-0.3.0-cccccccc-macos.zip"
         pkgs[studio] = {"Nemi/bin/NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5": fake_macho(0x0100000C),
                        "Nemi/bin/NemiEditor.app/Contents/MacOS/NemiEditor": b"x"}
-        gtk = "linux/AIVERSE-0.3.0-dddddddd-linux.zip"
+        gtk = "linux/Nemi-0.3.0-dddddddd-linux.zip"
         pkgs[gtk] = {"Nemi/bin/NemiStudio": fake_elf(183), "Nemi/bin/nemi_editor": b"x"}
-        win_studio = "windows/AIVERSE-0.3.0-eeeeeeee-windows.zip"
+        win_studio = "windows/Nemi-0.3.0-eeeeeeee-windows.zip"
         pkgs[win_studio] = {"Nemi/bin/NemiStudio.exe": fake_pe(0x8664),
                             "Nemi/bin/nemi_editor.exe": b"x"}
         for rel, files in pkgs.items():

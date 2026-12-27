@@ -242,6 +242,13 @@ struct Unit {
     Entity lastHitBy = kNullEntity;   // last damage source entity (unit_died.killer; not hashed)
 };
 
+// Shared match: the unit that stands for the character of player `slot` (SharedMatch.cpp). It follows the character and
+// carries the damage units do to it; the character's own health stays the authority.
+struct CharacterUnit {
+    uint8_t slot = 0;
+    friend void io(Archive& a, CharacterUnit& c) { a(c.slot); }
+};
+
 enum class OrderType : uint8_t { Move, AttackMove, Attack, Patrol, Gather, Return, Build, Repair, Enter, Cast,
                                  Dig,        // point2 = cell to dig, point = cell to stand on
                                  ClaimCell,  // point = cell to claim (claimers)

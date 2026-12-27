@@ -1,0 +1,249 @@
+{
+  "schema": 1,
+  "id": "shared-match",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/actor/client.cpp",
+    "apps/client/ClientCity.cpp",
+    "apps/client/ClientCityStub.cpp",
+    "apps/client/ClientCommander.cpp",
+    "apps/client/ClientUi.cpp",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
+    "apps/client/GameClientLivePatch.cpp",
+    "apps/client/GameClientMatch.cpp",
+    "apps/client/GameClientMembers.h",
+    "apps/client/Lobby.cpp",
+    "apps/client/RemoteMatch.h",
+    "apps/client/main.cpp",
+    "apps/editor/core/BalanceOps.cpp",
+    "apps/headless/main.cpp",
+    "demos/shared-match/README.md",
+    "demos/shared-match/game.json",
+    "demos/shared-match/maps/outpost.json",
+    "demos/shared-match/rules.json",
+    "docs/agent-handoffs/shared-match.md",
+    "docs/agents/feature-policy.json",
+    "docs/city-server.md",
+    "docs/devlog/systems.json",
+    "docs/evidence/shared-match-combat-linux.json",
+    "docs/evidence/shared-match-combat-linux.log.txt",
+    "docs/evidence/shared-match-clang-linux.json",
+    "docs/evidence/shared-match-clang-linux.log.txt",
+    "docs/evidence/shared-match-nemi6-linux.json",
+    "docs/evidence/shared-match-nemi6-linux.log.txt",
+    "docs/evidence/shared-match-commanders/character.png",
+    "docs/evidence/shared-match-commanders/commander.png",
+    "docs/evidence/shared-match-drawing-final-linux.json",
+    "docs/evidence/shared-match-drawing-final-linux.log.txt",
+    "docs/evidence/shared-match-drawing/character-view.png",
+    "docs/evidence/shared-match-drawing/remote-player.png",
+    "docs/evidence/shared-match-drawing/top-view.png",
+    "docs/evidence/shared-match-linux.json",
+    "docs/evidence/shared-match-linux.log.txt",
+    "docs/features/shared-match.json",
+    "docs/fps.md",
+    "docs/game-format.md",
+    "docs/no-genre-split-audit.md",
+    "engine/actor/ActorDurableProjectile.h",
+    "engine/actor/ActorGridBodies.cpp",
+    "engine/actor/ActorLastStanding.cpp",
+    "engine/actor/ActorMelee.cpp",
+    "engine/actor/ActorModule.cpp",
+    "engine/actor/ActorModule.h",
+    "engine/actor/ActorProjectiles.cpp",
+    "engine/actor/ActorSystems.cpp",
+    "engine/actor/ActorVehicles.cpp",
+    "engine/actor/CMakeLists.txt",
+    "engine/actor/Project.h",
+    "engine/game/Avoidance.cpp",
+    "engine/game/Combat.cpp",
+    "engine/game/Components.h",
+    "engine/game/ComputerPlayerHost.cpp",
+    "engine/game/GameCore.cpp",
+    "engine/game/GameCore.h",
+    "engine/game/GameCoreAccess.cpp",
+    "engine/game/GameData.cpp",
+    "engine/game/GameData.h",
+    "engine/game/HostSystems.cpp",
+    "engine/game/HostSystems.h",
+    "engine/game/Internal.h",
+    "engine/game/Modes.cpp",
+    "engine/game/Planets.cpp",
+    "engine/game/Save.cpp",
+    "engine/game/SharedMatch.cpp",
+    "engine/game/SharedMatch.h",
+    "engine/game/Units.cpp",
+    "engine/net/authority/Commander.cpp",
+    "engine/net/authority/Commander.h",
+    "engine/net/authority/Session.cpp",
+    "engine/net/authority/Session.h",
+    "engine/net/authority/Wire.h",
+    ".github/workflows/gamecore-progression-module.yml",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/sim/HostSystems.h",
+    "engine/sim/Simulation.h",
+    "engine/sim/SystemRegistration.h",
+    "engine/view/game/CharacterScene.cpp",
+    "engine/view/game/CharacterScene.h",
+    "engine/view/game/GameView.cpp",
+    "engine/view/game/GridSceneView.cpp",
+    "engine/view/game/GridSceneView.h",
+    "games/voxel-sandbox/native/VoxelGame.h",
+    "games/voxel-sandbox/tests/game_tests.cpp",
+    "libraries/include/nemilib/BehaviorGameAlliance.h",
+    "libraries/include/nemilib/BehaviorGameOrders.h",
+    "tests/shared_match_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Grid systems run beside ActorHost or the voxel host when the data has both. Characters, units and buildings of a shared match hurt and block each other; voxel players do not yet. Both clients draw both sides of a match with characters. On an authority server a seat may be played from above: orders to units travel to the server (rules actor.commanders).",
+      "evidence": [
+        "engine/actor/ActorGridBodies.cpp",
+        "engine/game/GameCore.cpp",
+        "engine/game/SharedMatch.cpp",
+        "engine/sim/SystemRegistration.h",
+        "engine/view/game/GridSceneView.cpp",
+        "engine/view/game/CharacterScene.cpp",
+        "engine/net/authority/Session.cpp",
+        "engine/net/authority/Commander.cpp",
+        "apps/client/ClientCommander.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Capabilities come from data blocks, no mode flag. State stays in components and resources; commands, outcome and host systems declare their access. Character health has one owner: CharacterUnit and GridBody are components derived from it and from the grid; hits go through GameCore::dealDamage and ActorHost::damage.",
+      "evidence": [
+        "engine/game/GameCore.h",
+        "engine/sim/HostSystems.h",
+        "tests/shared_match_test.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "GameCore::hasGrid() / gridContent(); a host opts in with ownsCommand, touchSavePools and declareResult. Optional host hooks gridCharacters, hurtCharacter, lineClear and declareCharacters; components GridBody and CharacterUnit; resource GridHits. game::gridObjects(), GridSceneView, CharacterSceneView, Snapshot::grid, GameCore::matchTickRate(). net::authority::Commander, Server::commanders(), client::RemoteMatch.",
+      "evidence": [
+        "engine/game/GameCore.h",
+        "engine/sim/SystemRegistration.h",
+        "engine/game/SharedMatch.h",
+        "engine/net/authority/Commander.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "No skill text changed yet.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No MCP operation or argument changed.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Studio still opens such a map as a world-space document; grid editing of it is future work.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No component or property for the Inspector.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Save, load, damaged save, rollback and replay of shared matches. Saves of existing projects are byte-identical.",
+      "evidence": [
+        "tests/shared_match_test.cpp",
+        "games/voxel-sandbox/tests/game_tests.cpp",
+        "docs/agent-handoffs/shared-match.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph nodes or schema.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No performance measurement was made.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux x64 locally; the pull request builds and tests Windows, Linux arm64, Android and web. Not run on a Mac after the move to 6.0.0.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency; engine layers check has no inversion.",
+      "evidence": [
+        "tools/layers/check_layers.py",
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "nemi_headless runs all template projects with unchanged results.",
+      "evidence": [
+        "apps/headless/main.cpp",
+        "docs/agent-handoffs/shared-match.md"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "demos/shared-match opens in both clients (Linux, software OpenGL).",
+      "evidence": [
+        "demos/shared-match/README.md",
+        "docs/evidence/shared-match-drawing/character-view.png",
+        "docs/evidence/shared-match-drawing/top-view.png",
+        "docs/evidence/shared-match-commanders/commander.png"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "shared_match (combat, collision, saves, rollback, replay, what a player sees, snapshots and prediction, orders over a server, equal checksums for every number of workers) and related host tests on Linux. Other runs are listed in the handoff.",
+      "evidence": [
+        "docs/evidence/shared-match-nemi6-linux.json",
+        "docs/agent-handoffs/shared-match.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Limits, tests and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/shared-match.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Map format, limits and audit state.",
+      "evidence": [
+        "docs/game-format.md",
+        "docs/no-genre-split-audit.md",
+        "docs/fps.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not merged or published.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/shared-match-nemi6-linux.json"
+  ]
+}

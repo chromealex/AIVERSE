@@ -510,6 +510,55 @@ values fail loading with `map players[i].ai...`. Only decisions change, never st
 }
 ```
 
+### Characters or voxels on a grid map (one shared match)
+
+A map with `size` whose rules have `types` runs the grid systems (units, economy, orders, triggers). Add map
+`colliders` + `spawns` and rules `actor` ([fps.md](fps.md)), or rules `voxelGame` and map `spawn`, and the characters or
+the voxel world run in the same match: one simulation, one checksum, one save, rollback and replay. Leave out `size` or
+`types` and only the actor / voxel systems run, as before.
+
+- Coordinates are the same numbers: one grid cell is one metre of the character map (x, z).
+- `actor.tickRate` / `voxelGame.tickRate` must equal the match tick rate. A local match in either client takes
+  `actor.tickRate`; for lobby matches, the headless runner and voxel maps it is 20.
+- Every player seat has its character and its side of the grid. Character input and unit orders may come in one tick.
+- The match ends with the first verdict: grid victory rules, else the character round (`mode`, `roundTicks`). With
+  the default `noStructures` rule a player without buildings loses at once, so give each side one or set `victory`.
+- One vehicle system per match: rules `driving` or `actor.vehicleTypes`, not both. It also owns map `race`.
+- Trigger, script and statistics events of the grid keep their ids; the events of characters are offset by
+  `kHostEventBase` (0x4000) in such a match.
+- Not supported: planets (map `world.bodies`), and actor together with voxel systems.
+- Studio edits such a map as a character map.
+- Both clients draw both sides of a match with characters (not voxel worlds). `module` in game.json names the default
+  one: `actor` is the view from the character, `game` the view from above. `NemiGame --module actor|game` picks the
+  other one for a run. Each client controls its own side: the first one a character, the second one units and buildings.
+  Over a server the second one needs rules `actor.commanders` ([fps.md](fps.md), "Commanders").
+- The view from the character draws terrain, tiles, units, buildings and shots by the same `types.*.view` data as the
+  view from above. On a server the player receives units and buildings within the character interest radius that its team
+  sees, the nearest 512 at most, and the prediction of its steps knows them. Not drawn there: fog, decorations and particles of the grid.
+- The view from above draws map `colliders`, `geometryScene`, characters, cars, loot and shots; what stands in the fog is
+  hidden. A character is a box until its unit type (`types.character`) has a model or a shape in `view`,
+  and until then it has no health bar and no mark on the minimap.
+- Floor boxes of `colliders` under the terrain are not drawn. Example: `demos/shared-match`.
+
+Characters, units and buildings hurt and block each other (not voxel players):
+
+- To the grid a character is a unit of its player, of the type `character`: it gives sight, and units acquire, shoot,
+  splash and heal it. Without such a type in the rules one is added (100 health, armour type `none`, no model). Describe
+  `types.character`, or name another type in `actor.unitType`, to set its armour, sight, bounty, tags and model. The type
+  must be a ground unit without speed, weapons, abilities or structure, because the character moves and fights itself.
+- Health is the character's own, 0..100. Damage to a unit type with `health.max` 350 takes 100/350 of it. Armour,
+  knockdown and vehicles of the character rules apply. Its death is a normal `unitDied`, and it returns with the character.
+- Shots, projectiles, grenades and melee of characters use the grid's damage rules. A weapon's `damageType` picks a row
+  of `damageTable`; without it the damage is not scaled by armour type. Head and limb multipliers are for characters only.
+  Allies and neutral objects stop a bullet unharmed; `actor.friendlyFire` lets allies be hurt.
+- Buildings are solid boxes of their footprint for characters, their shots, grenades, cars and bots' paths; an open gate
+  or a laid bridge is not. A building placed over a character moves it to the nearest side. A character cannot enter a
+  unit, and with `movement.avoidance` `rvo` (the default) units walk round characters. `structure.height` (default 3) and `move.height`
+  (default 1.8 or the width) give the body's height; air units are hit at `view.flyHeight`.
+- Units do not shoot through the character map's `colliders`; they walk closer. Grid terrain (water, rock) does not block
+  characters: give the map colliders there. Hits on units are not lag-compensated.
+- Not yet: bots of the character side do not choose units as targets, and cars pass through units (not buildings).
+
 ### Soft ground (map `ground`)
 
 Fields of snow, mud, sand or clay that keep the tracks of units, and soft bodies: `"ground": {"fields": [{"at": [4, 0, 4], "size": [16, 10], "is": "snow",

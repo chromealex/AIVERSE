@@ -1,10 +1,11 @@
-AIVERSE Font License, version 1.0
-Copyright 2026 AIVERSE. All rights reserved.
-Font: AIVERSE Display (files aiverse_*.ttf, aiverse_*.woff2 and their sources in tools/branding/font).
+Nemi Font License, version 1.0
+Copyright 2026 Nemi. All rights reserved.
+Font: Nemi Display (files nemi_*.ttf, nemi_*.woff2 and their sources in tools/branding/font).
+The font was published as AIVERSE Display (files aiverse_*) before engine version 6.0. This licence covers both names.
 
 1. You may use the font, and embed it in software, documents and web pages, only in:
-   a) games, applications and other projects made with the AIVERSE engine;
-   b) the AIVERSE site, documentation, plugins and promotional materials for AIVERSE.
+   a) games, applications and other projects made with the Nemi engine;
+   b) the Nemi site, documentation, plugins and promotional materials for Nemi.
 2. You may not extract the font from a build or package, sell it, distribute it separately,
    or use it, or a modified version of it, for any other purpose.
 3. Embedded copies must keep this notice in the font's name table; do not rename the font.
@@ -12,13 +13,14 @@ Font: AIVERSE Display (files aiverse_*.ttf, aiverse_*.woff2 and their sources in
 
 ----------------------------------------------------------------------------------------------
 
-Лицензия шрифта AIVERSE, версия 1.0
-© 2026 AIVERSE. Все права защищены.
-Шрифт: AIVERSE Display (файлы aiverse_*.ttf, aiverse_*.woff2 и исходники в tools/branding/font).
+Лицензия шрифта Nemi, версия 1.0
+© 2026 Nemi. Все права защищены.
+Шрифт: Nemi Display (файлы nemi_*.ttf, nemi_*.woff2 и исходники в tools/branding/font).
+До версии движка 6.0 шрифт назывался AIVERSE Display (файлы aiverse_*). Лицензия действует для обоих названий.
 
 1. Использовать шрифт и встраивать его в программы, документы и веб-страницы можно только в:
-   а) играх, приложениях и других проектах, сделанных на движке AIVERSE;
-   б) сайте, документации, плагинах и рекламных материалах AIVERSE.
+   а) играх, приложениях и других проектах, сделанных на движке Nemi;
+   б) сайте, документации, плагинах и рекламных материалах Nemi.
 2. Нельзя извлекать шрифт из сборок и пакетов, продавать его, распространять отдельно,
    а также использовать его или изменённую версию для любых других целей.
 3. Встроенные копии сохраняют это уведомление в таблице имён шрифта; переименовывать шрифт нельзя.

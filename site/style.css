@@ -65,12 +65,12 @@ h1, h2, h3 { margin: 0; }
 .top nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 14px 32px; }
 .brand { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; }
 @font-face {
-  font-family: "AIVERSE Display";
-  src: url("brand/fonts/aiverse_core-black.woff2") format("woff2");
+  font-family: "Nemi Display";
+  src: url("brand/fonts/nemi_core-black.woff2") format("woff2");
   font-weight: 900;
   font-display: swap;
 }
-.wordmark, .atrium h1 { font: 900 16px/1.1 "AIVERSE Display", var(--display); white-space: nowrap; letter-spacing: -.025em; }
+.wordmark, .atrium h1 { font: 900 16px/1.1 "Nemi Display", var(--display); white-space: nowrap; letter-spacing: -.025em; }
 .brand .wordmark { flex: none; }
 .menu { display: flex; flex-wrap: wrap; gap: 0 18px; flex: 1 1 0; min-width: 0; justify-content: center; font-weight: 500; font-size: 15px; }
 .menu a { color: var(--text); text-decoration: none; padding: 10px 0; }
@@ -956,8 +956,7 @@ html.demo-open, html.demo-open body { overflow: hidden; }
 .identity small { font: 13px var(--mono); white-space: nowrap; }
 .identity-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin: 40px 0; }
 .identity-grid > div { display: grid; grid-template-rows: auto 1fr auto; padding: clamp(20px, 3vw, 40px); border-radius: 18px; }
-.identity-grid .wordmark { place-self: center; margin: 44px 0; font-size: clamp(24px, 6vw, 80px); }
-.identity-grid img { height: auto; align-self: center; justify-self: center; margin: 44px 0; }
+.identity-grid img { max-width: 100%; height: auto; align-self: center; justify-self: center; margin: 44px 0; }
 .identity-grid > div > div { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 .identity-grid a { color: inherit; font: 14px var(--mono); text-underline-offset: 5px; }
 .identity-grid .dark a:focus-visible { outline-color: var(--accent); }
@@ -965,7 +964,7 @@ html.demo-open, html.demo-open body { overflow: hidden; }
 .identity-swatches span { flex: 1; padding: 32px 4px; text-align: center; }
 .identity-swatches span:last-child { background: var(--accent); }
 .identity-font { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; margin: 14px 0 40px; }
-.font-specimen { padding: clamp(20px, 3vw, 40px); border-radius: 18px; font-family: 'AIVERSE Display', var(--display); }
+.font-specimen { padding: clamp(20px, 3vw, 40px); border-radius: 18px; font-family: 'Nemi Display', var(--display); }
 .font-specimen [contenteditable] { outline: none; }
 .font-specimen .font-set { font-size: clamp(14px, 1.6vw, 20px); line-height: 1.5; }
 .font-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 24px; }

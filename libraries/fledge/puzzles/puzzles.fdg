@@ -1,0 +1,124 @@
+// What the puzzles of this package share: `use puzzles`, then `use puzzles/match3` and others for one kind each.
+// A grid has up to 32 x 32 cells, numbered row after row from the top. Directions: 0 left, 1 right, 2 up, 3 down;
+// everything looks at neighbours in this order, so the same input always gives the same result.
+// Every solver looks at a limited number of `nodes` (1 to MAX_NODES), and gives none for input that is not valid.
+const MAX_SIDE = 32
+const MAX_NODES = 2000000
+
+enum Outcome {
+	Solved
+	Unsolvable // proven: everything was tried
+	Unknown // the nodes ran out first
+}
+
+fn grid(width, height: int) -> bool {
+	return width>=1&&height>=1&&width<=MAX_SIDE&&height<=MAX_SIDE
+}
+
+// The neighbour of `cell`, or -1 beyond the edge.
+fn step(width, height, cell, direction: int) -> int {
+	let x = cell%width
+	return match direction {
+		0 => x>0 ? cell-1 : -1
+		1 => x<width-1 ? cell+1 : -1
+		2 => cell>=width ? cell-width : -1
+		_ => cell<(height-1)*width ? cell+width : -1
+	}
+}
+
+fn opposite(direction: int) -> int {
+	return direction^1
+}
+
+// Steps between two cells, without diagonals.
+fn distance(width, a, b: int) -> int {
+	return abs(a%width-b%width)+abs(a/width-b/width)
+}
+
+// The cells that hang together with `start` through cells for which `same` is true, nearest first.
+fn flood(width, height, start: int, same: fn(int) -> bool) -> [int] {
+	let found: [int] = []
+	if !grid(width, height)||start<0||start>=width*height||!same(start) { return found }
+	let seen = array(width*height, false)
+	seen[start] = true
+	push(found, start)
+	for c in found {
+		for d in 0..4 {
+			let q = step(width, height, c, d)
+			if q>=0&&!seen[q]&&same(q) {
+				seen[q] = true
+				push(found, q)
+			}
+		}
+	}
+	return found
+}
+
+// region: the number of each cell's region, from 1 in the order of their first cells, or 0; sizes[0] is of region 1.
+struct Regions {
+	region, sizes: [int]
+}
+
+// The connected parts of equal labels; cells with label 0 are in none.
+fn regions(width, height: int, labels: [int]) -> Regions? {
+	if !grid(width, height)||len(labels)!=width*height { return none }
+	let r = Regions { region: array(len(labels), 0), sizes: [] }
+	for c in 0..len(labels) {
+		if labels[c]==0||r.region[c]!=0 { continue }
+		let cells = flood(width, height, c, q => labels[q]==labels[c])
+		push(r.sizes, len(cells))
+		for q in cells { r.region[q] = len(r.sizes) }
+	}
+	return r
+}
+
+// ---- for the other files ----
+
+struct _Nodes {
+	most: int
+	used: int
+}
+
+fn _nodes(most: int) -> _Nodes? {
+	if most<1||most>MAX_NODES { return none }
+	return _Nodes { most: most, used: 0 }
+}
+
+fn _take(n: _Nodes) -> bool {
+	if n.used>=n.most { return false }
+	n.used++
+	return true
+}
+
+fn _same(a, b: [int]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn _different(a: [int]) -> bool {
+	return len(unique(a))==len(a)
+}
+
+fn _text(a: [int]) -> str {
+	return join(map(a, x => str(x)), " ")
+}
+
+test "neighbours" {
+	assert _text(map(range(0, 4), d => step(3, 2, 0, d)))=="-1 1 -1 3"
+	assert _text(map(range(0, 4), d => step(3, 2, 5, d)))=="4 -1 2 -1"
+	assert opposite(0)==1&&opposite(3)==2
+	assert distance(3, 0, 5)==3
+}
+
+test "regions" {
+	if let r = regions(3, 2, [1, 0, 2, 1, 1, 2]) {
+		assert _text(r.region)=="1 0 2 1 1 2"
+		assert _text(r.sizes)=="3 2"
+	} else { assert false }
+	assert regions(3, 2, [1])==none
+	assert _text(flood(3, 1, 1, c => c>0))=="1 2"
+	assert len(flood(3, 1, 0, c => c>0))==0
+}

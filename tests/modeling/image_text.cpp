@@ -89,14 +89,14 @@ int main(int argc, char **argv) {
     try {
         // ---------------------------------------------------------------- text
         Json info;
-        auto text = Json::parse(R"({"kind":"text","text":"Nemi","size":0.2,"depth":0.05})");
+        auto text = Json::parse(R"({"kind":"text","text":"NEMI PART","size":0.2,"depth":0.05})");
         auto mesh = outlineGeometry(text, nullptr, &info);
         auto s = stats(mesh);
         check(s.openEdges == 0, "text without bevel is closed (" + std::to_string(s.openEdges) + " open edges)");
         check(std::abs(s.lo.y) < 1e-6f && s.hi.y > .195f && s.hi.y < .215f, "cap height 0.2 m, bottom at 0: " + std::to_string(s.hi.y));
         check(std::abs(s.lo.z + .025f) < 1e-6f && std::abs(s.hi.z - .025f) < 1e-6f, "depth centred on z");
         check(std::abs(s.lo.x + s.hi.x) < .01f && s.hi.x - s.lo.x > .8f, "centred line, width " + std::to_string(s.hi.x - s.lo.x));
-        check(info["regions"].integer() == 7 && info["holes"].integer() == 2, "Nemi: 7 letters, holes in A and R: " + info.dump(-1));
+        check(info["regions"].integer() == 8 && info["holes"].integer() == 3, "NEMI PART: 8 letters, holes in P, A and R: " + info.dump(-1));
         check(s.volume > 0, "outward winding (positive volume)");
         // volume = cap area x depth without a bevel; cap area from the front cap triangles
         double capArea = 0;

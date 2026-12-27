@@ -28,6 +28,9 @@
 namespace nemi::actor {
 constexpr uint32_t kBuildingColliderBase=0x40000000;
 constexpr uint32_t kRotatedColliderBase=0x50000000;   // triangles of map colliders with a "yaw" (12 per box)   // collider ids of map `buildings` (building-gen)
+constexpr uint32_t kGridColliderBase=0x60000000,kGridColliderEnd=0x70000000;   // buildings of a shared match: base + entity index
+constexpr uint32_t kGridTargetBit=0x80000000;      // projectile target key of a grid unit: bit | entity index, generation
+constexpr int64_t kGridMeleeBase=int64_t(1)<<32;   // melee hit key of a grid body: base + entity index
 struct WeaponConfig {
     int32_t damage=25,magazine=30,reserve=120;
     uint32_t interval=6,reloadTicks=120;
@@ -37,6 +40,7 @@ struct WeaponConfig {
     uint32_t pellets=1,switchTicks=15;
     bool automatic=true;
     std::string nameKey="actor.weapon.rifle";
+    std::string damageType;   // against grid units (shared match): a damage type of the rules' damageTable; empty = none
     projectile::ProjectileFlight flight;
 };
 // Opt-in close combat (`fps.melee`); timing and hit history use the shared melee-combat library.
@@ -49,6 +53,7 @@ struct MeleeConfig {
 struct Config {
     uint32_t tickRate=60,snapshotRate=20,maxPlayers=100,rewindTicks=12,inputTimeout=15;
     Real interestRadius=250_fx,worldLimit=100000_fx;
+    bool commanders=false;   // shared match: a server lets seats be played from above (engine/net/authority/Commander.h)
     MotorConfig motor; WeaponConfig weapon;SystemsConfig systems;MeleeConfig melee;
     std::vector<WeaponConfig> weapons;
     std::string mode="deathmatch"; // deathmatch / elimination / lastStanding (legacy "battleRoyale") / bomb (a map "race" decides the round itself)
@@ -117,6 +122,9 @@ Config readConfig(const Json& rules);
 Command command(uint8_t slot,const Input& input);
 bool decodeInput(const Command& command,Input& input);
 Vec3 direction(Real yaw,Real pitch);
+// Moves a character that ended its step inside a unit of a shared match out of it, up to the next wall. The server and a
+// predicting client use the same step. True = moved.
+bool separateFromBody(Vec3& pos,const GridBody&,Real height,const MotorConfig&,const world::SpatialWorld&,Real worldLimit);
 struct BotHost;   // ActorBots.cpp: bot settings and regional navmeshes (derived from collision, never saved)
 // Actor systems (characters, weapons, projectiles, vehicles, lastStanding, race, bots) on world-space maps.
 // game::GameCore owns one and runs it when the map is world-space (colliders + spawns).
@@ -126,10 +134,18 @@ public:
     static constexpr size_t kMaxProjectiles=256,kMaxLoot=256,kMaxVehicles=32;
     void setup(Simulation&,const Json&,const Json&);
     void applyCommand(Simulation&,const Command&);
+    static bool ownsCommand(const Command&);       // a character input, in a match shared with the grid systems
+    static size_t touchSavePools(World&);          // creates and counts the component pools serializeState covers
     void hashState(Simulation&,Hasher&);
     bool serializeState(Simulation&,Archive&);
     uint32_t minimumSaveVersion(const Simulation&) const;
-    int result(Simulation& sim) { return state(sim).winner; }
+    int result(Simulation& sim) { return state(static_cast<const Simulation&>(sim)).winner; }
+    static void declareResult(SystemAccess& access) { access.readResource<State>(); }
+    // Shared match: characters as the grid's units meet them (SystemRegistration, engine/game/SharedMatch.cpp).
+    std::vector<HostCharacter> gridCharacters(const Simulation&) const;
+    void hurtCharacter(Simulation&,uint8_t slot,int32_t amount);
+    bool lineClear(Vec3 from,Vec3 to) const;
+    static void declareCharacters(SystemAccess&);
     const Config& config() const { return config_; }
     // Runtime-only storage audit and content-specific portable validation.
     static std::vector<uint32_t> portableDerivedResourceTypes();
@@ -271,6 +287,15 @@ private:
     bool traceShot(Simulation&,uint8_t,Vec3,Vec3,int32_t,const WeaponConfig&,const std::vector<HitPose>* rewind,Projectile* projectile=nullptr);
     void damage(Simulation&,uint8_t,CharacterRef,int32_t,bool head=false);
     void damageVehicle(Simulation&,uint8_t source,uint32_t vehicleId,int32_t amount);
+    // Shared match (ActorGridBodies.cpp): buildings as colliders, units as bodies; no-ops in any other match.
+    template<class Fn> static void forEachGridBody(const Simulation& sim,Fn&& fn) {   // fn(Entity,const GridBody&)
+        sim.world().eachExistingConst<GridBody>(std::forward<Fn>(fn));
+    }
+    void syncGridColliders(Simulation&);
+    void separateFromUnits(const Simulation&,CharacterRef);
+    void hitGrid(Simulation&,uint8_t source,Entity target,int32_t amount,int weapon=-1);
+    static bool isGridCollider(uint32_t id){return id>=kGridColliderBase&&id<kGridColliderEnd;}
+    static bool validMeleeTargets(const std::vector<int64_t>&,size_t characters);
     void action(Simulation&,CharacterRef,Action,uint32_t);
     void tickMelee(Simulation&,CharacterRef,const Input&);
     void finishRound(Simulation&,int32_t);
@@ -317,6 +342,8 @@ private:
     lib::mechanics::AttackSet meleeAttacks_;
 
     Config config_;
+    std::map<uint32_t,Entity> gridColliders_;       // buildings now in collision_, derived from the GridBody components
+    std::vector<uint16_t> gridDamageTypes_;         // per weapon, setup data
     world::SpatialWorld collision_;
     std::shared_ptr<const world::LocomotionMap> locomotionMap_;
     std::vector<Vec3> spawns_;

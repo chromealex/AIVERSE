@@ -1,4 +1,4 @@
-"""Geometry primitives for the AIVERSE typeface: paths built from rectangles, rounded rectangles,
+"""Geometry primitives for the Nemi typeface: paths built from rectangles, rounded rectangles,
 stroked diagonals and polygons, combined with boolean operations (skia-pathops)."""
 import math
 from pathops import Path, PathOp, op

@@ -1,0 +1,13 @@
+{
+  "sha": "f3862880a39ce067a19b183a836d129c6b66d8da",
+  "argv": [
+    "bash",
+    "-o",
+    "pipefail",
+    "-c",
+    "ctest --test-dir \"$BUILD_ROOT\" --output-on-failure -R \"^(engine_layers|numeric_mode|ecs_cow_rollback_session_test|ecs_cross_host_mechanics_test|ecs_native_persistence_test|ecs_real_host_replay_test|shared_match|parallel_tick|compute_twin_catalog|genre_free_engine|ecs_only_engine|region_gamecore_integration_test|actor_.*|race_region_respawn_gate_test|actor|authority_world_persistence|voxel_game|voxel_server|voxel_headless|voxel_bot_match|view_genre_.*)$\" 2>&1 | sed \"s#$BUILD_ROOT#\\$BUILD_ROOT#g\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/shared-match-nemi6-linux.log.txt",
+  "sha256": "aa06c91775b0aae3e4d66850f844176043be0ad914164e8a9ada0c465d0eb083"
+}

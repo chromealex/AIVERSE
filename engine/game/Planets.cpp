@@ -35,7 +35,10 @@ const Surface* GameCore::surface(Simulation& sim) const {
 }
 
 uint32_t GameCore::minimumSaveVersion(const Simulation& sim) const {
-    if(systems_)return systems_->minimumSaveVersion(sim);
+    const uint32_t host=systems_?systems_->minimumSaveVersion(sim):0u;
+    return grid_?std::max(host,gridSaveVersion(sim)):host;
+}
+uint32_t GameCore::gridSaveVersion(const Simulation& sim) const {
     const auto* gs=sim.world().resourceConst<GameState>();
     if(gs && !gs->waves.empty())return 21;
     if((gs && !gs->regions.empty()) || sim.world().resourceConst<MapZoneIndex>())return 20;
@@ -54,7 +57,7 @@ uint32_t GameCore::minimumSaveVersion(const Simulation& sim) const {
 bool GameCore::stagePlanetTerrain(World& staged,const Surface& expected,
         uint64_t expectedRevision,const Surface& candidate) const {
     const auto* current=staged.resourceConst<GameState>();
-    if(systems_||!current||!current->grid.hf||planetSurfaceState(staged).surface.get()!=&expected||
+    if(!grid_||!current||!current->grid.hf||planetSurfaceState(staged).surface.get()!=&expected||
        current->grid.surf.get()!=&expected||planetSurfaceState(staged).revision!=expectedRevision||
        expectedRevision==UINT64_MAX||candidate.tab!=expected.tab||
        candidate.corners==expected.corners||
@@ -76,7 +79,7 @@ bool GameCore::stagePlanetTerrain(World& staged,const Surface& expected,
 bool GameCore::reconcilePlanetGroundUnits(World& staged,const Surface& previous,
         const std::vector<uint64_t>& preservePose) const {
     const auto* gs=staged.resourceConst<GameState>();
-    if(systems_||!gs||!gs->grid.surf||gs->grid.surf->tab!=previous.tab||
+    if(!grid_||!gs||!gs->grid.surf||gs->grid.surf->tab!=previous.tab||
        !std::is_sorted(preservePose.begin(),preservePose.end()))return false;
     const auto next=gs->grid.surf;
     struct Move {Entity entity;Vec3 position;};

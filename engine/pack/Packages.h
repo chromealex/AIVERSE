@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <string>
 
+#include "engine/core/UserData.h"
+
 namespace nemi::pack {
 
 inline std::filesystem::path packagesHome() {
@@ -21,7 +23,7 @@ inline std::filesystem::path packagesHome() {
     const char* home = std::getenv("HOME");
 #endif
     if (!home || !*home) return {};
-    return std::filesystem::path(home) / ".nemi" / "packages";
+    return userData(home, "packages");
 }
 
 // "1.2.3" -> {1,2,3}; false for anything else.

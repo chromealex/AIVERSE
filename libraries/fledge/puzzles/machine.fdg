@@ -1,0 +1,198 @@
+// A small computer for puzzles about programming: `use puzzles/machine`. Eight registers and a memory of ints. A program
+// runs in slices of instructions, never by the clock, so a game can go on, save and repeat it exactly.
+const REGISTERS = 8
+const MOST = 4096 // instructions, words of memory, and values waiting in input and output
+const MAX_STEPS = 1000000000
+
+// Registers are 0 to 7; the first number of an instruction is the register that gets the result.
+enum Instruction {
+	Put(int, int) // a number
+	Copy(int, int)
+	Add(int, int) // a = a+b
+	Subtract(int, int)
+	Multiply(int, int)
+	Divide(int, int)
+	Load(int, int) // a = memory[b]
+	Store(int, int) // memory[a] = b
+	Jump(int) // to an instruction
+	JumpZero(int, int) // if the register is 0
+	Read(int) // the next value of the input
+	Write(int)
+	Yield // ends the slice
+	Halt
+}
+
+enum Fault {
+	Arithmetic // a result that is no int, or a division by zero
+	Address
+	End // ran past the last instruction
+	Steps // MAX_STEPS
+}
+
+struct Machine {
+	registers, memory, output: [int]
+	input: [int]
+	read: int // values of input that were used
+	at: int // the next instruction; after a fault, the one that failed
+	steps: int
+	halted: bool
+	fault: Fault?
+}
+
+enum Stop {
+	Slice // the budget is used up
+	Waiting // for input
+	Full // output has MOST values
+	Yielded
+	Halted
+	Failed
+}
+
+fn _register(r: int) -> bool {
+	return r>=0&&r<REGISTERS
+}
+
+fn valid(program: [Instruction]) -> bool {
+	return len(program)>=1&&len(program)<=MOST&&all(program, i => _valid(i, len(program)))
+}
+
+fn _valid(i: Instruction, n: int) -> bool {
+	return match i {
+		Put(a, _) => _register(a)
+		Copy(a, b) => _register(a)&&_register(b)
+		Add(a, b) => _register(a)&&_register(b)
+		Subtract(a, b) => _register(a)&&_register(b)
+		Multiply(a, b) => _register(a)&&_register(b)
+		Divide(a, b) => _register(a)&&_register(b)
+		Load(a, b) => _register(a)&&_register(b)
+		Store(a, b) => _register(a)&&_register(b)
+		Jump(to) => to>=0&&to<n
+		JumpZero(a, to) => _register(a)&&to>=0&&to<n
+		Read(a) => _register(a)
+		Write(a) => _register(a)
+		Yield => true
+		Halt => true
+	}
+}
+
+// A machine with this much memory, all 0; none unless it is 1 to MOST words.
+fn machine(words: int) -> Machine? {
+	if words<1||words>MOST { return none }
+	return Machine { registers: array(REGISTERS, 0), memory: array(words, 0), output: [], input: [], read: 0, at: 0, steps: 0, halted: false, fault: none }
+}
+
+// Adds values to the input; false if there would be more than MOST that nobody read, or the machine has stopped.
+fn feed(m: Machine, values: [int]) -> bool {
+	if m.halted||m.fault!=none||len(m.input)-m.read+len(values)>MOST { return false }
+	m.input = m.input[m.read..]
+	m.read = 0
+	for v in values { push(m.input, v) }
+	return true
+}
+
+fn _fail(m: Machine, f: Fault) -> Stop {
+	m.fault = f
+	return Stop.Failed
+}
+
+// Runs up to `budget` instructions of a valid program.
+fn run(program: [Instruction], m: Machine, budget: int) -> Stop {
+	if m.halted { return Stop.Halted }
+	if m.fault!=none { return Stop.Failed }
+	let r = m.registers
+	for i in 0..budget {
+		if m.at>=len(program) { return _fail(m, Fault.End) }
+		if m.steps==MAX_STEPS { return _fail(m, Fault.Steps) }
+		var next = m.at+1
+		var to = -1 // the register that gets `value`
+		var value: long = 0
+		var yields = false
+		match program[m.at] {
+			Put(a, n) => {
+				to = a
+				value = n
+			}
+			Copy(a, b) => {
+				to = a
+				value = r[b]
+			}
+			Add(a, b) => {
+				to = a
+				value = long(r[a])+r[b]
+			}
+			Subtract(a, b) => {
+				to = a
+				value = long(r[a])-r[b]
+			}
+			Multiply(a, b) => {
+				to = a
+				value = long(r[a])*r[b]
+			}
+			Divide(a, b) => {
+				if r[b]==0 { return _fail(m, Fault.Arithmetic) }
+				to = a
+				value = long(r[a])/r[b]
+			}
+			Load(a, b) => {
+				if r[b]<0||r[b]>=len(m.memory) { return _fail(m, Fault.Address) }
+				to = a
+				value = m.memory[r[b]]
+			}
+			Store(a, b) => {
+				if r[a]<0||r[a]>=len(m.memory) { return _fail(m, Fault.Address) }
+				m.memory[r[a]] = r[b]
+			}
+			Jump(n) => next = n
+			JumpZero(a, n) => {
+				if r[a]==0 { next = n }
+			}
+			Read(a) => {
+				if m.read==len(m.input) { return Stop.Waiting }
+				to = a
+				value = m.input[m.read]
+				m.read++
+			}
+			Write(a) => {
+				if len(m.output)==MOST { return Stop.Full }
+				push(m.output, r[a])
+			}
+			Yield => yields = true
+			Halt => m.halted = true
+		}
+		if to>=0 {
+			if value<-2147483648||value>2147483647 { return _fail(m, Fault.Arithmetic) }
+			r[to] = int(value)
+		}
+		m.at = next
+		m.steps++
+		if m.halted { return Stop.Halted }
+		if yields { return Stop.Yielded }
+	}
+	return Stop.Slice
+}
+
+test "a machine that doubles its input" {
+	let program = [Read(0), Add(0, 0), Write(0), Jump(0)]
+	assert valid(program)&&!valid([Jump(1)])&&!valid([Copy(0, 8)])
+	let m = machine(4)?
+	assert run(program, m, 100)==Stop.Waiting
+	assert feed(m, [4, 1073741823, 1073741824])
+	assert run(program, m, 3)==Stop.Slice
+	assert run(program, m, 100)==Stop.Failed
+	assert m.fault?==Fault.Arithmetic&&m.at==1&&m.steps==9
+	assert len(m.output)==2&&m.output[0]==8&&m.output[1]==2147483646
+	assert !feed(m, [1])
+}
+
+test "memory, faults and stops" {
+	let m = machine(2)?
+	assert run([Put(1, 5), Store(0, 1), Load(2, 0), Yield, Halt], m, 100)==Stop.Yielded
+	assert m.registers[2]==5
+	assert run([Put(1, 5), Store(0, 1), Load(2, 0), Yield, Halt], m, 100)==Stop.Halted
+	let f = machine(2)?
+	assert run([Put(1, 2), Load(0, 1)], f, 100)==Stop.Failed
+	assert f.fault?==Fault.Address
+	let e = machine(2)?
+	assert run([Put(1, 2)], e, 100)==Stop.Failed
+	assert e.fault?==Fault.End
+}

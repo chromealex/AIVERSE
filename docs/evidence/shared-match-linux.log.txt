@@ -1,0 +1,24 @@
+Internal ctest changing into directory: $BUILD_ROOT
+Test project $BUILD_ROOT
+    Start    1: engine_layers
+1/7 Test    #1: engine_layers ......................   Passed    2.33 sec
+    Start  374: ecs_real_host_replay_test
+2/7 Test  #374: ecs_real_host_replay_test ..........   Passed    0.08 sec
+    Start  375: shared_match
+3/7 Test  #375: shared_match .......................   Passed    0.69 sec
+    Start  605: ecs_only_engine
+4/7 Test  #605: ecs_only_engine ....................   Passed    3.69 sec
+    Start  965: region_gamecore_integration_test
+5/7 Test  #965: region_gamecore_integration_test ...   Passed    0.03 sec
+    Start 1097: actor
+6/7 Test #1097: actor ..............................   Passed    1.49 sec
+    Start 1104: voxel_game
+7/7 Test #1104: voxel_game .........................   Passed    9.76 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Label Time Summary:
+ECS      =   0.03 sec*proc (1 test)
+World    =   0.03 sec*proc (1 test)
+
+Total Test time (real) =  18.10 sec

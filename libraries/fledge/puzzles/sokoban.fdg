@@ -1,0 +1,294 @@
+// Boxes to push onto goals: `use puzzles/sokoban`. Boxes cannot be pulled, and only one can be pushed at a time.
+use collections
+use puzzles
+
+struct Level {
+	width, height: int // 1 to 64 each
+	walls: [bool] // of each cell
+	goals: [int] // cells, as many as there are boxes
+}
+
+struct Position {
+	player: int
+	boxes: [int] // cells, ascending, up to 256
+}
+
+struct Game {
+	now: Position
+	past, future: [Position]
+	pushes, undos, moves: int
+}
+
+struct Solution {
+	outcome: puzzles.Outcome
+	directions: [int]
+	nodes: int
+}
+
+// What to do next: a step in a direction, or to take the last one back.
+enum Advice {
+	Go(int)
+	Undo
+}
+
+fn valid(l: Level, p: Position) -> bool {
+	if l.width<1||l.width>64||l.height<1||l.height>64||len(l.walls)!=l.width*l.height { return false }
+	if len(p.boxes)<1||len(p.boxes)>256||len(l.goals)!=len(p.boxes)||!puzzles._different(l.goals) { return false }
+	for i in 1..len(p.boxes) {
+		if p.boxes[i-1]>=p.boxes[i] { return false }
+	}
+	return _open(l, p.player)&&!_box(p.boxes, p.player)&&all(p.boxes, b => _open(l, b))&&all(l.goals, g => _open(l, g))
+}
+
+fn _open(l: Level, c: int) -> bool {
+	return c>=0&&c<len(l.walls)&&!l.walls[c]
+}
+
+fn _box(boxes: [int], c: int) -> bool {
+	return collections.binary_search(boxes, c)>=0
+}
+
+fn solved(l: Level, p: Position) -> bool {
+	return all(l.goals, g => _box(p.boxes, g))
+}
+
+// Where the player and the boxes are after a step, or none if it is blocked.
+fn step(l: Level, p: Position, direction: int) -> Position? {
+	if direction<0||direction>3 { return none }
+	let to = puzzles.step(l.width, l.height, p.player, direction)
+	if !_open(l, to) { return none }
+	let i = collections.binary_search(p.boxes, to)
+	if i<0 { return Position { player: to, boxes: p.boxes } }
+	let beyond = puzzles.step(l.width, l.height, to, direction)
+	if !_open(l, beyond)||_box(p.boxes, beyond) { return none }
+	let boxes = copy(p.boxes)
+	boxes[i] = beyond
+	sort(boxes)
+	return Position { player: to, boxes: boxes }
+}
+
+// ---- Playing ----
+
+fn begin(l: Level, start: Position) -> Game? {
+	if !valid(l, start) { return none }
+	return Game { now: start, past: [], future: [], pushes: 0, undos: 0, moves: 0 }
+}
+
+// One step; keeps the last `keep` positions for undo. False if it is blocked or the level is solved.
+fn play(l: Level, g: Game, direction, keep: int) -> bool {
+	if keep<1||solved(l, g.now) { return false }
+	if let next = step(l, g.now, direction) {
+		if len(g.past)>=keep { g.past = g.past[len(g.past)-keep+1..] }
+		push(g.past, g.now)
+		if _box(g.now.boxes, next.player) { g.pushes++ }
+		g.now = next
+		g.future = []
+		g.moves++
+		return true
+	}
+	return false
+}
+
+fn undo(g: Game) -> bool {
+	if len(g.past)==0 { return false }
+	push(g.future, g.now)
+	g.now = pop(g.past)
+	g.undos++
+	g.moves++
+	return true
+}
+
+fn redo(g: Game) -> bool {
+	if len(g.future)==0 { return false }
+	push(g.past, g.now)
+	g.now = pop(g.future)
+	g.moves++
+	return true
+}
+
+// ---- Positions that cannot be solved any more ----
+
+// Open cells from which no push brings a box to a goal, even if there were no others.
+fn dead_cells(l: Level) -> [bool] {
+	let dead = map(l.walls, w => !w)
+	let queue = copy(l.goals)
+	for g in queue { dead[g] = false }
+	for c in queue {
+		for d in 0..4 { // back: the box came from `from`, the player stood behind it
+			let from = puzzles.step(l.width, l.height, c, d)
+			if !_open(l, from)||!dead[from]||!_open(l, puzzles.step(l.width, l.height, from, d)) { continue }
+			dead[from] = false
+			push(queue, from)
+		}
+	}
+	return dead
+}
+
+struct _Probe {
+	l: Level
+	dead: [bool]
+	boxes: [int]
+	fixed: [bool] // boxes that count as walls while their neighbours are looked at
+	calls: int
+}
+
+// Whether the box cannot move along the axis: 0 left and right, 1 up and down.
+fn _blocked(p: _Probe, c, axis: int) -> bool {
+	p.calls++
+	if p.calls>4096 { return false } // not proven
+	let a = puzzles.step(p.l.width, p.l.height, c, axis*2)
+	let b = puzzles.step(p.l.width, p.l.height, c, axis*2+1)
+	if !_open(p.l, a)||!_open(p.l, b)||p.fixed[a]||p.fixed[b]||p.dead[a]&&p.dead[b] { return true }
+	p.fixed[c] = true
+	let stuck = _box(p.boxes, a)&&_blocked(p, a, 1-axis)||_box(p.boxes, b)&&_blocked(p, b, 1-axis)
+	p.fixed[c] = false
+	return stuck
+}
+
+// Whether a box that is not on a goal can certainly never get to one: true is a proof, false is not.
+fn stuck(l: Level, boxes: [int], dead: [bool]) -> bool {
+	let p = _Probe { l: l, dead: dead, boxes: boxes, fixed: array(len(l.walls), false), calls: 0 }
+	for b in boxes {
+		if contains(l.goals, b) { continue }
+		p.calls = 0
+		if dead[b]||_blocked(p, b, 0)&&_blocked(p, b, 1) { return true }
+	}
+	return false
+}
+
+// ---- Solving ----
+
+struct _State {
+	at: Position
+	from, direction, steps: int
+}
+
+fn _key(p: Position) -> str {
+	let bytes: [u8] = [p.player>>8, p.player&255]
+	for b in p.boxes {
+		push(bytes, b>>8)
+		push(bytes, b&255)
+	}
+	return str(bytes)
+}
+
+fn _away(l: Level, boxes: [int]) -> int {
+	var sum = 0
+	for b in boxes { sum += min(map(l.goals, g => puzzles.distance(l.width, b, g))) }
+	return sum
+}
+
+fn _order(steps, away, state: int) -> u128 {
+	return u128(steps+away)<<96|u128(away)<<64|u128(state)
+}
+
+// The fewest steps (A*), on up to 1024 cells with up to 32 boxes.
+fn solve(l: Level, start: Position, nodes: int) -> Solution? {
+	if !valid(l, start)||len(l.walls)>1024||len(start.boxes)>32 { return none }
+	let n = puzzles._nodes(nodes)?
+	let dead = dead_cells(l)
+	if stuck(l, start.boxes, dead) { return Solution { outcome: puzzles.Outcome.Unsolvable, directions: [], nodes: 0 } }
+	let states = [_State { at: start, from: -1, direction: -1, steps: 0 }]
+	let best = {_key(start): 0}
+	let open = collections.heap[u128]()
+	push(open, _order(0, _away(l, start.boxes), 0))
+	while len(open)>0 {
+		let i = int((pop(open)??0)&0xFFFFFFFF)
+		let s = states[i]
+		if best[_key(s.at)]<s.steps { continue }
+		if solved(l, s.at) { return Solution { outcome: puzzles.Outcome.Solved, directions: _way(states, i), nodes: n.used } }
+		if !puzzles._take(n) { return Solution { outcome: puzzles.Outcome.Unknown, directions: [], nodes: n.used } }
+		for d in 0..4 {
+			if let next = step(l, s.at, d) {
+				if _box(s.at.boxes, next.player)&&stuck(l, next.boxes, dead) { continue }
+				let key = _key(next)
+				if get(best, key, 2147483647)<=s.steps+1 { continue }
+				best[key] = s.steps+1
+				push(open, _order(s.steps+1, _away(l, next.boxes), len(states)))
+				push(states, _State { at: next, from: i, direction: d, steps: s.steps+1 })
+			}
+		}
+	}
+	return Solution { outcome: puzzles.Outcome.Unsolvable, directions: [], nodes: n.used }
+}
+
+fn _way(states: [_State], last: int) -> [int] {
+	let way: [int] = []
+	var i = last
+	while states[i].from>=0 {
+		push(way, states[i].direction)
+		i = states[i].from
+	}
+	reverse(way)
+	return way
+}
+
+// Undo when the position is lost, else the first step of a solution.
+fn hint(l: Level, g: Game, nodes: int) -> Advice? {
+	if solved(l, g.now) { return none }
+	if stuck(l, g.now.boxes, dead_cells(l)) {
+		if len(g.past)==0 { return none }
+		return Undo
+	}
+	let s = solve(l, g.now, nodes)?
+	if s.outcome!=puzzles.Outcome.Solved { return none }
+	return Go(s.directions[0])
+}
+
+struct Start {
+	level: Level
+	position: Position
+}
+
+// Reads the usual text of a level: # wall, @ player, $ box, . goal, * box on a goal, + player on a goal.
+fn parse(text: str) -> Start? {
+	let rows = split(replace(text, "\r", ""), "\n")
+	let width = max(map(rows, r => len(r)))
+	if width<1||width>64||len(rows)>64 { return none }
+	let l = Level { width: width, height: len(rows), walls: [], goals: [] }
+	let p = Position { player: -1, boxes: [] }
+	for row in rows {
+		for x in 0..width {
+			let c = x<len(row) ? row[x] : ' '
+			let at = len(l.walls)
+			if !contains("#@$.*+ -_", chr(c))||(c=='@'||c=='+')&&p.player>=0 { return none }
+			push(l.walls, c=='#')
+			if c=='@'||c=='+' { p.player = at }
+			if c=='$'||c=='*' { push(p.boxes, at) }
+			if c=='.'||c=='*'||c=='+' { push(l.goals, at) }
+		}
+	}
+	if !valid(l, p) { return none }
+	return Start { level: l, position: p }
+}
+
+test "sokoban" {
+	let s = parse("#######\n#@ $ .#\n#  #  #\n#######")?
+	let l = s.level
+	let found = solve(l, s.position, 1000)?
+	assert puzzles._text(found.directions)=="1 1 1"
+	assert found.outcome==puzzles.Outcome.Solved
+	let g = begin(l, s.position)?
+	assert !play(l, g, 0, 9)&&play(l, g, 3, 9)&&undo(g)&&!undo(g)&&redo(g)&&!redo(g)
+	assert g.moves==3&&g.now.player==15
+	assert play(l, g, 2, 9)
+	for i in 0..3 {
+		match hint(l, g, 1000)? {
+			Go(d) => assert play(l, g, d, 9)
+			Undo => assert false
+		}
+	}
+	assert solved(l, g.now)&&g.pushes==2&&!play(l, g, 0, 9)
+	assert solve(l, s.position, 1)?.outcome==puzzles.Outcome.Unknown
+}
+
+test "lost positions" {
+	let s = parse("######\n#@   #\n# $$ #\n#  ..#\n######")?
+	let l = s.level
+	assert count(dead_cells(l), x => x)==6
+	assert stuck(l, [7, 9], dead_cells(l))
+	assert !stuck(l, s.position.boxes, dead_cells(l))
+	assert solve(l, Position { player: 8, boxes: [13, 14] }, 1000)?.outcome==puzzles.Outcome.Unsolvable
+	assert solve(l, s.position, 1000)?.outcome==puzzles.Outcome.Solved
+	assert parse("#@$#")==none
+}

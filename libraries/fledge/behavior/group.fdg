@@ -1,0 +1,57 @@
+// Who leads a group and who does which job: `use behavior/group`. All jobs get somebody who can do them if that is
+// possible at all; those of a higher priority choose first.
+struct Member {
+	leadership: int
+	leads: bool // may be the leader
+	can: [bool] // each job
+	fit: [int] // how well it would do each
+}
+
+struct Plan {
+	leader: int
+	members: [int] // for each job
+}
+
+// Members and jobs are indexes. `leader` is the one until now or -1; it stays unless another is better by more than
+// `margin`. `none` if nobody may lead or the jobs cannot all be filled.
+fn assign(members: [Member], priorities: [int], leader, margin: int) -> Plan? {
+	let n = len(members)
+	var best = -1
+	for i in 0..n { if members[i].leads&&(best<0||members[i].leadership>members[best].leadership) { best = i } }
+	if best<0||len(priorities)>n { return none }
+	if leader>=0&&leader<n&&members[leader].leads&&members[best].leadership-members[leader].leadership<=margin { best = leader }
+	let wishes = map(priorities, p => range(0, n))
+	for j in 0..len(wishes) { sort_by(wishes[j], i => -members[i].fit[j]) }
+	let order = range(0, len(priorities))
+	sort_by(order, j => -priorities[j])
+	let held = array(n, -1)
+	for j in order { if !_fill(members, wishes, held, array(n, false), j) { return none } }
+	return Plan { leader: best, members: map(range(0, len(priorities)), j => find(held, j)) }
+}
+
+// Gives the job to somebody free, else to somebody whose job another one can take.
+fn _fill(members: [Member], wishes: [[int]], held: [int], seen: [bool], job: int) -> bool {
+	for free in [true, false] {
+		for i in wishes[job] {
+			if seen[i]||!members[i].can[job]||(held[i]<0)!=free { continue }
+			seen[i] = true
+			if free||_fill(members, wishes, held, seen, held[i]) {
+				held[i] = job
+				return true
+			}
+		}
+	}
+	return false
+}
+
+test "assign" {
+	let a = Member { leadership: 5, leads: true, can: [true, true], fit: [9, 9] }
+	let b = Member { leadership: 7, leads: true, can: [true, false], fit: [1, 0] }
+	if let p = assign([a, b], [2, 1], -1, 0) {
+		assert p.leader==1
+		assert p.members[0]==1 // only a can do job 1
+		assert p.members[1]==0
+	} else { assert false }
+	if let p = assign([a, b], [2, 1], 0, 2) { assert p.leader==0 }
+	if let _ = assign([b, b], [2, 1], 0, 2) { assert false }
+}

@@ -29,6 +29,9 @@
 #include "engine/render/SunShadowCascadeSettings.h"
 #include "engine/render/Prisma.h"
 #include "engine/view/game/GameView.h"
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
+#include "engine/view/game/CharacterScene.h"
+#endif
 #include "engine/world/WorldScene.h"
 #include "engine/world/TerraWeaveHorizonFrameTimingBridge.h"
 #include "engine/view/game/GameLights.h"
@@ -63,7 +66,7 @@ bool GameClient::seekPlayback(uint32_t tick) {
 }
 
 bool GameClient::writeMatchFile(const std::string& slot, bool replay) {
-    if (!sim_ || netMatch_ || city_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) {
+    if (!sim_ || netMatch_ || remote_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) {
         error_ = "A local match is required";
         return false;
     }
@@ -98,12 +101,12 @@ bool GameClient::writeMatchFile(const std::string& slot, bool replay) {
 
 std::optional<markup::ReproPoint> GameClient::markupReproPoint() {
     // Local authority only, like replay slots: never a network/city/playback session.
-    if (!sim_ || netMatch_ || city_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) return std::nullopt;
+    if (!sim_ || netMatch_ || remote_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) return std::nullopt;
     return markup::reproPoint(*sim_);
 }
 
 std::optional<Replay> GameClient::writeMarkupRepro(const std::filesystem::path& dir, const markup::ReproPoint& at, std::string& error) {
-    if (!sim_ || netMatch_ || city_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) { error = "A local match is required"; return std::nullopt; }
+    if (!sim_ || netMatch_ || remote_ || playback_ || mapLoading_ || mapIndex_ >= maps_.size()) { error = "A local match is required"; return std::nullopt; }
     const markup::ReproSource source{sim_->module().name(), manifest_.getStr("rules","rules.json"), maps_[mapIndex_].file, matchContentHash_};
     auto replay = markup::reproReplay(*sim_, source, at);
     if (!replay) { error = "Repro unavailable (history no longer reaches the marked frame, size limit or non-logical paths)"; return std::nullopt; }
@@ -119,7 +122,7 @@ std::optional<Replay> GameClient::writeMarkupRepro(const std::filesystem::path& 
 #endif
 
 bool GameClient::openMatchFile(const std::string& slot, bool replay) {
-    if (netMatch_ || city_) { error_ = "Leave the network match first"; return false; }
+    if (netMatch_ || remote_) { error_ = "Leave the network match first"; return false; }
     MatchFile file;
     if (!MatchFiles::read(std::filesystem::path(saveDir())/"matches",slot,replay,file,error_)) return false;
     return startMatchFile(file, replay);
@@ -127,7 +130,7 @@ bool GameClient::openMatchFile(const std::string& slot, bool replay) {
 
 // GPU-TWIN: exempt — local diagnostic launch and MatchFiles I/O.
 bool GameClient::autostartPulseReplay(const std::filesystem::path& path, size_t map) {
-    if (netMatch_ || city_ || sim_ || map >= maps_.size()) return false;
+    if (netMatch_ || remote_ || sim_ || map >= maps_.size()) return false;
     MatchFile file;
     if (!MatchFiles::readLocalReplay(path, std::getenv("NEMI_PULSE_REPLAY_SHA256"), file, error_) ||
         !file.replay.playableHere(&error_)) return false;
@@ -173,6 +176,13 @@ void GameClient::startMatchView(const Json& rules, const Json& map, uint8_t slot
             std::printf("[view%s] t=%u %s\n", e.error ? " error" : "", unsigned(e.tick), e.text.c_str()); std::fflush(stdout); };
     if (viewScripts_.load(*sim_, rules, map, slot)) viewScripts_.attach(*sim_);
     view_->lights().configure(manifest_["lighting"], map["lighting"], map["lights"]); // day/night, map lights
+#if !defined(NEMI_GAME_NO_ACTOR_SYSTEMS)
+    if (characters_) { characters_->shutdown(*dev_); characters_.reset(); }
+    if (actor::tryHost(*sim_)) {   // shared match: its characters, their walls and shots
+        characters_ = std::make_shared<actor::view::CharacterSceneView>();
+        characters_->init(*dev_, map, [](const std::string& path, std::string& out) { return platform::readContentFile(path, out); });
+    }
+#endif
     sunVsmSettings_ = render::parseSunVsmSettings(manifest_["lighting"], map["lighting"]);
     sunVsmLastStatus_.clear();
     ++sunVsmWorldEpoch_;sunVsmViewRevision_=sunVsmRigidWorldRevision_=0;
@@ -189,7 +199,7 @@ void GameClient::startMatchView(const Json& rules, const Json& map, uint8_t slot
 }
 
 bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile* file, bool playback, std::optional<uint8_t> localSeat) {
-    if (idx >= maps_.size() || netMatch_ || (file && city_)) return false;
+    if (idx >= maps_.size() || netMatch_ || (file && remote_)) return false;
     // A new map/game is a camera cut. Retire the old view's private
     // exposure + motion history without releasing shared render sizes.
     prisma_->retireView(3ULL);
@@ -248,10 +258,12 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         }
         Json rules = rulesJson_;
         if (!embedScripts(rules, map, [](const std::string& p, std::string& o) { return platform::readContentFile(p, o); }, &terr)) throw std::runtime_error(terr);
-        if (!file) cityPrepare(rules, map);
+        if (!file) remotePrepare(rules, map, idx);
         // Decide before setup. A city mirror attaches its transport only after setup.
-        cfg.role = playback ? WorldRole::Replay : city_ ? WorldRole::Mirror : WorldRole::Offline;
+        cfg.role = playback ? WorldRole::Replay : remote_ ? remote_->role() : WorldRole::Offline;
         cfg.singleAuthorityPhysics = cfg.role == WorldRole::Offline;
+        if (!playback) cfg.tickRate = GameCore::matchTickRate(rules, map);
+        if (remote_ && remote_->seed()) cfg.seed = *remote_->seed();
         auto candidate = std::make_unique<Simulation>(cfg, std::make_unique<GameCore>());
         Hasher content;
         content.str(rules.dump()); content.str(map.dump());
@@ -275,7 +287,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         // publishing the new Simulation, including saved bots and spectate.
         if (!playback && !ComputerPlayer::builtinAvailable()) {
             auto* core=candidate->module().getIf<GameCore>();
-            if(core && !core->systems() && !core->rules().scriptedAI && !core->aiKind()){
+            if(core && core->hasGrid() && !core->rules().scriptedAI && !core->aiKind()){
                 if(game::localMatchNeedsBuiltinComputer(candidate->players(), map, human,
                     setup.getBool("spectator"), file!=nullptr, file&&!file->bots.empty(),
                     std::getenv("NEMI_FAST_FORWARD")!=nullptr))throw std::runtime_error(
@@ -304,7 +316,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
             candidate->setCommandSink([](Command&&) -> uint32_t { return 0; });
         }
         sim_ = std::move(candidate);
-        if (!city_) { human_ = uint8_t(human); spectator_ = setup.getBool("spectator"); }
+        if (!remote_) { human_ = uint8_t(human); spectator_ = setup.getBool("spectator"); }
         difficulty_ = int(setup.getInt("difficulty",1));
         playback_ = playback ? std::optional<Replay>(file->replay) : std::nullopt;
         playbackKeys_.clear();
@@ -315,14 +327,14 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         mapCamera_ = map["camera"];
         startPlayers_ = startDeck_ = Json(); startRuleSets_.clear();
         hostPaused_ = false; pendingHostSteps_ = 0;
-        if (!file && !city_) for (const auto& seat : sim_->players()) {
+        if (!file && !remote_) for (const auto& seat : sim_->players()) {
             const auto& authored = map["players"][size_t(seat.slot - 1)];
             const auto controller = authored.has("controller") ? seat.controller :
                 (seat.slot == human_ && !spectator_ ? SeatController::Human : SeatController::Computer);
             if (seat.controller != controller) sim_->inject(seatControllerCommand(seat.slot, controller, true));
         }
         attachNoticeEvents(false);
-        cityAttach();
+        remoteAttach();
         horizonFrameTiming_->detach(*dev_);
         if (cavernsVisual_) {
             if(!cavernsVisual_->closeAfterGpuIdle(*dev_))

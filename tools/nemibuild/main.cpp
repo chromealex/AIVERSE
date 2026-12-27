@@ -45,6 +45,7 @@
 #else
 #include <unistd.h>       // sysconf: Android compile job limit
 #endif
+#include "engine/core/UserData.h"
 #include "UiSpriteSheets.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/net/lockstep/ProjectMultiplayer.h"
@@ -237,7 +238,7 @@ bool projectTextContains(const Options& o, std::initializer_list<const char*> ne
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         const std::string name = it->path().filename().string();
         if (it->is_directory(ec)) {
-            if (name == "Builds" || name == "Logs" || name == "logs" || name == "dist" || name == ".nemi" ||
+            if (name == "Builds" || name == "Logs" || name == "logs" || name == "dist" || name == ".nemi" || name == ".aiverse" ||
                 name == "node_modules" || name == ".git" || (!native && name == "native") || name == "source")
                 it.disable_recursion_pending();
             continue;
@@ -337,8 +338,8 @@ void copyDir(const fs::path& from, const fs::path& to) {
     fs::create_directories(to, ec);
     for (auto it = fs::directory_iterator(from, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
         const std::string name = it->path().filename().string();
-        if (name == "Builds" || name == "dist" || name == "logs" || name == "Logs" || name == ".nemi" || name == "asset-licenses.json") continue;
-        if (it->path().extension() == ".nemi" || it->path().extension() == ".rtsproj") continue;   // editor project file (current / legacy)
+        if (name == "Builds" || name == "dist" || name == "logs" || name == "Logs" || name == ".nemi" || name == ".aiverse" || name == "asset-licenses.json") continue;
+        if (it->path().extension() == ".nemi" || it->path().extension() == ".aiverse" || it->path().extension() == ".rtsproj") continue;   // editor project file (current / legacy)
         std::error_code e2;
         const bool ok = it->is_directory(e2) ? nemi::pack::copyTree(it->path(), to / name, e2) : nemi::pack::copyFileReplace(it->path(), to / name, e2);
         if (!ok) die("не удалось скопировать " + it->path().string() + " -> " + (to / name).string() + ": " + e2.message());
@@ -592,10 +593,11 @@ fs::path contentPack(Options& o) {
     rules.add("unpackers/"); // the game's own unpacker plugins are build tools, not content
     rules.add(nemi::build::kWebGpuPackPath); // WGSL pack: web builds ship it next to index.html, fetched only on WebGPU (root only)
     rules.add("mods/*"); // player mods the author tests with (docs/mods.md): installed by players into their user data folder, never shipped
-    for (const char* d : {"Builds/", "Logs/", "logs/", "dist/", ".nemi/", ".nemi/"}) rules.add(d);   // project outputs and editor state
+    for (const char* d : {"Builds/", "Logs/", "logs/", "dist/", ".nemi/", ".aiverse/"}) rules.add(d);   // project outputs and editor state
     rules.add("asset-licenses.json");
     rules.add("*.nemi");   // the editor's project file (double-click target), not game content
-    rules.add("*.rtsproj");   // its name before the Nemi rename
+    rules.add("*.aiverse");   // its names before 6.0
+    rules.add("*.rtsproj");
     std::vector<std::string> notes;
     addImports(o, w, rules, notes);
     // Game folders produced by importers (tools/importers) carry converted third-party data.
@@ -939,7 +941,7 @@ AutoModuleEvidence detectAutoModules(const Options& o) {
         const auto& path = it->path();
         if (it->is_directory(ec)) {
             const std::string name = path.filename().string();
-            if (name == "Builds" || name == "logs" || name == "node_modules" || name == ".git" || name == ".nemi")
+            if (name == "Builds" || name == "logs" || name == "node_modules" || name == ".git" || name == ".nemi" || name == ".aiverse")
                 it.disable_recursion_pending();
             continue;
         }
@@ -2010,8 +2012,8 @@ int main(int argc, char** argv) {
     }
     if (o.project.empty() || o.target.empty()) { usage(); return 2; }
     std::error_code ec;
-    // --project takes the folder, its game.json or its .nemi / legacy .rtsproj (the file the editor opens)
-    if (fs::is_regular_file(o.project, ec) && (o.project.extension() == ".nemi" || o.project.extension() == ".rtsproj" || o.project.filename() == "game.json"))
+    // --project takes the folder, its game.json or its .nemi / legacy .aiverse, .rtsproj (the file the editor opens)
+    if (fs::is_regular_file(o.project, ec) && (o.project.extension() == ".nemi" || o.project.extension() == ".aiverse" || o.project.extension() == ".rtsproj" || o.project.filename() == "game.json"))
         o.project = fs::absolute(o.project, ec).parent_path();
     o.project = fs::canonical(o.project, ec);
     if (ec) die("папка проекта не найдена");
@@ -2036,9 +2038,9 @@ int main(int argc, char** argv) {
         if (!o.bridgeHome.empty()) home = o.bridgeHome;
         else if (const char* h = std::getenv("NEMI_BRIDGE_HOME"); h && *h) home = h;
 #if defined(_WIN32)
-        else if (const char* u = std::getenv("USERPROFILE")) home = fs::path(u) / ".nemi" / "agent-bridge";
+        else if (const char* u = std::getenv("USERPROFILE")) home = nemi::userData(u, "agent-bridge");
 #else
-        else if (const char* u = std::getenv("HOME")) home = fs::path(u) / ".nemi" / "agent-bridge";
+        else if (const char* u = std::getenv("HOME")) home = nemi::userData(u, "agent-bridge");
 #endif
         o.bridgeHome = home;   // --install hands the pairing code over with the same bridge home
         Json prof;

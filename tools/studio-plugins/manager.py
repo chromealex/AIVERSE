@@ -91,8 +91,9 @@ def home():
         if not path.is_absolute():
             raise ValueError("Plugin home must be absolute")
         return path
-    base = Path(os.environ["LOCALAPPDATA"]) / "Nemi" if os.name == "nt" else Path.home() / ".nemi"
-    return base / "StudioPlugins"
+    root, names = (Path(os.environ["LOCALAPPDATA"]), ("Nemi", "AIVERSE")) if os.name == "nt" else (Path.home(), (".nemi", ".aiverse"))
+    current, legacy = (root / name / "StudioPlugins" for name in names)
+    return legacy if not current.exists() and legacy.exists() else current   # plugins installed before 6.0 stay in use
 
 
 @contextlib.contextmanager
