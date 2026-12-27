@@ -177,6 +177,64 @@ FL_STATIC_ASSERT(offsetof(Pull, along) == 0);
 FL_STATIC_ASSERT(offsetof(Pull, distance) == 12);
 FL_STATIC_ASSERT(offsetof(Pull, scale) == 16);
 FL_STATIC_ASSERT(offsetof(Pull, fixed) == 20);
+typedef struct CurveStyle { int32_t kind; int32_t closed; int32_t flat; int32_t steps; float radius; float arc; Vec3 centre; int32_t mirrored; int32_t resample; float offset; int32_t moved; } CurveStyle; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(CurveStyle) == 52);
+FL_STATIC_ASSERT(FL_ALIGNOF(CurveStyle) == 4);
+FL_STATIC_ASSERT(offsetof(CurveStyle, kind) == 0);
+FL_STATIC_ASSERT(offsetof(CurveStyle, closed) == 4);
+FL_STATIC_ASSERT(offsetof(CurveStyle, flat) == 8);
+FL_STATIC_ASSERT(offsetof(CurveStyle, steps) == 12);
+FL_STATIC_ASSERT(offsetof(CurveStyle, radius) == 16);
+FL_STATIC_ASSERT(offsetof(CurveStyle, arc) == 20);
+FL_STATIC_ASSERT(offsetof(CurveStyle, centre) == 24);
+FL_STATIC_ASSERT(offsetof(CurveStyle, mirrored) == 36);
+FL_STATIC_ASSERT(offsetof(CurveStyle, resample) == 40);
+FL_STATIC_ASSERT(offsetof(CurveStyle, offset) == 44);
+FL_STATIC_ASSERT(offsetof(CurveStyle, moved) == 48);
+typedef struct Flat { float x; float y; } Flat; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Flat) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(Flat) == 4);
+FL_STATIC_ASSERT(offsetof(Flat, x) == 0);
+FL_STATIC_ASSERT(offsetof(Flat, y) == 4);
+typedef struct Sweep { float twist; Flat first; Flat last; Vec3 up; int32_t fixed; int32_t open_outline; int32_t closed_path; int32_t smooth; int32_t caps; } Sweep; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Sweep) == 52);
+FL_STATIC_ASSERT(FL_ALIGNOF(Sweep) == 4);
+FL_STATIC_ASSERT(offsetof(Sweep, twist) == 0);
+FL_STATIC_ASSERT(offsetof(Sweep, first) == 4);
+FL_STATIC_ASSERT(offsetof(Sweep, last) == 12);
+FL_STATIC_ASSERT(offsetof(Sweep, up) == 20);
+FL_STATIC_ASSERT(offsetof(Sweep, fixed) == 32);
+FL_STATIC_ASSERT(offsetof(Sweep, open_outline) == 36);
+FL_STATIC_ASSERT(offsetof(Sweep, closed_path) == 40);
+FL_STATIC_ASSERT(offsetof(Sweep, smooth) == 44);
+FL_STATIC_ASSERT(offsetof(Sweep, caps) == 48);
+typedef struct Section { Vec3 at; float x; float y; float z; float w; Flat size; int32_t points; } Section; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Section) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(Section) == 4);
+FL_STATIC_ASSERT(offsetof(Section, at) == 0);
+FL_STATIC_ASSERT(offsetof(Section, x) == 12);
+FL_STATIC_ASSERT(offsetof(Section, y) == 16);
+FL_STATIC_ASSERT(offsetof(Section, z) == 20);
+FL_STATIC_ASSERT(offsetof(Section, w) == 24);
+FL_STATIC_ASSERT(offsetof(Section, size) == 28);
+FL_STATIC_ASSERT(offsetof(Section, points) == 36);
+typedef struct Loft { int32_t samples; int32_t steps; int32_t open_outline; int32_t smooth; int32_t caps; } Loft; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Loft) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Loft) == 4);
+FL_STATIC_ASSERT(offsetof(Loft, samples) == 0);
+FL_STATIC_ASSERT(offsetof(Loft, steps) == 4);
+FL_STATIC_ASSERT(offsetof(Loft, open_outline) == 8);
+FL_STATIC_ASSERT(offsetof(Loft, smooth) == 12);
+FL_STATIC_ASSERT(offsetof(Loft, caps) == 16);
+typedef struct Lathe { int32_t segments; float angle; int32_t full; int32_t open_outline; int32_t smooth; int32_t caps; } Lathe; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Lathe) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(Lathe) == 4);
+FL_STATIC_ASSERT(offsetof(Lathe, segments) == 0);
+FL_STATIC_ASSERT(offsetof(Lathe, angle) == 4);
+FL_STATIC_ASSERT(offsetof(Lathe, full) == 8);
+FL_STATIC_ASSERT(offsetof(Lathe, open_outline) == 12);
+FL_STATIC_ASSERT(offsetof(Lathe, smooth) == 16);
+FL_STATIC_ASSERT(offsetof(Lathe, caps) == 20);
 typedef struct Index { int32_t first; int32_t count; int32_t size; } Index; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Index) == 12);
 FL_STATIC_ASSERT(FL_ALIGNOF(Index) == 4);
@@ -310,6 +368,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
 typedef struct { Laid *ptr; int64_t len; } fl_arr_Laid;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Laid) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_Flat
+#define FL_TYPE_fl_arr_Flat
+typedef struct { Flat *ptr; int64_t len; } fl_arr_Flat;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Flat) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Section
+#define FL_TYPE_fl_arr_Section
+typedef struct { Section *ptr; int64_t len; } fl_arr_Section;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Section) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_Step
 #define FL_TYPE_fl_arr_Step
 typedef struct { Step *ptr; int64_t len; } fl_arr_Step;
@@ -349,6 +417,14 @@ void nemi_fdg_mesh_choose(fl_arr_Vec3 places, fl_arr_int corners, Choice by, fl_
 int32_t nemi_fdg_mesh_solidify(fl_arr_Vec3 places, fl_arr_Vec3 normals, fl_arr_int corners, float thickness, fl_arr_int made, fl_arr_int counts, fl_arr_Laid *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_mesh_extrude(fl_arr_Vec3 places, fl_arr_Vec3 normals, fl_arr_int corners, fl_arr_int chosen, Pull pull, fl_arr_int made, fl_arr_int counts, fl_arr_Laid *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_curve(fl_arr_Vec3 points, CurveStyle style, fl_arr_f32 far, fl_arr_Vec3 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_sweep(fl_arr_Flat outline, fl_arr_Vec3 path, fl_arr_f32 far, Sweep style, fl_arr_int made, fl_arr_int counts, fl_arr_Vertex *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_loft(fl_arr_Flat outlines, fl_arr_Section sections, Loft style, fl_arr_int made, fl_arr_int counts, fl_arr_Vertex *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_lathe(fl_arr_Flat outline, Lathe style, fl_arr_int made, fl_arr_int counts, fl_arr_Vertex *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_open(fl_arr_u8 data, int32_t index, Tables *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_glyph(fl_arr_u8 data, Tables tables, int32_t code);
 Space nemi_fdg_font_space(fl_arr_u8 data, Tables tables, int32_t glyph);

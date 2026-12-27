@@ -2,6 +2,7 @@
 // Engine code calls them through the C++ header of each part, such as MeshReduce.h. After a change here or in a package:
 // python3 tools/fledge/generate.py
 use bevel
+use curves
 use decimate
 use fonts
 use mesh_edit
@@ -87,7 +88,7 @@ use unwrap
 }
 
 // `made` gets the corners of the triangles, as many as fit, and `counts` how many there are.
-@export(nemi_fdg_bevel) fn bevel_edges(places: [solids.Vec3], uv: [f32], corners: [int], style: bevel.Style, made, counts: [int]) -> [bevel.Vertex]! {
+@export(nemi_fdg_bevel) fn bevel_edges(places: [solids.Vec3], uv: [f32], corners: [int], style: bevel.Style, made, counts: [int]) -> [mesh_edit.Vertex]! {
 	let r = bevel.bevel(places, uv, corners, style)?
 	counts[0] = len(r.corners)
 	for i in 0..min(len(made), len(r.corners)) { made[i] = r.corners[i] }
@@ -135,4 +136,31 @@ fn _give(r: mesh_edit.Edited, made, counts: [int]) -> [mesh_edit.Laid] {
 
 @export(nemi_fdg_mesh_extrude) fn mesh_extrude(places, normals: [solids.Vec3], corners, chosen: [int], pull: mesh_edit.Pull, made, counts: [int]) -> [mesh_edit.Laid]! {
 	return _give(mesh_edit.extrude(places, normals, corners, chosen, pull)?, made, counts)
+}
+
+// The points of a curve. `far` has room for one more than the most points and gets how far along each one is.
+@export(nemi_fdg_curve) fn curve(points: [solids.Vec3], style: curves.CurveStyle, far: [f32]) -> [solids.Vec3]! {
+	let out = curves.curve(points, style)?
+	let lengths = curves.lengths(out, style.closed==1)
+	for i in 0..len(lengths) { far[i] = lengths[i] }
+	return out
+}
+
+fn _give_surface(m: mesh_edit.Surface, made, counts: [int]) -> [mesh_edit.Vertex] {
+	counts[0] = len(m.corners)
+	for i in 0..len(m.corners) { made[i] = m.corners[i] }
+	return m.points
+}
+
+@export(nemi_fdg_sweep) fn sweep(outline: [curves.Flat], path: [solids.Vec3], far: [f32], style: curves.Sweep, made, counts: [int]) -> [mesh_edit.Vertex]! {
+	return _give_surface(curves.sweep(outline, path, far, style)?, made, counts)
+}
+
+// The outlines of all sections lie one after the other.
+@export(nemi_fdg_loft) fn loft(outlines: [curves.Flat], sections: [curves.Section], style: curves.Loft, made, counts: [int]) -> [mesh_edit.Vertex]! {
+	return _give_surface(curves.loft(outlines, sections, style)?, made, counts)
+}
+
+@export(nemi_fdg_lathe) fn lathe(outline: [curves.Flat], style: curves.Lathe, made, counts: [int]) -> [mesh_edit.Vertex]! {
+	return _give_surface(curves.lathe(outline, style)?, made, counts)
 }

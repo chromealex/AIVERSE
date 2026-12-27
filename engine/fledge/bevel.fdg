@@ -20,16 +20,6 @@ value struct Style {
 	low, high: solids.Vec3 // only edges whose middle is in this box
 }
 
-value struct Vertex {
-	at, normal: solids.Vec3
-	u, v: f32
-}
-
-struct Bevelled {
-	points: [Vertex]
-	corners: [int] // empty: no edge was sharp
-}
-
 // Moves the faces of one wedge.
 struct _Wedge {
 	at, normal: solids.Vec3
@@ -48,7 +38,7 @@ struct _Bevel {
 	up: [int] // joins the slots to wedges
 	wedges: [_Wedge?] // at the root of each
 	style: Style
-	out: Bevelled
+	out: mesh_edit.Surface
 }
 
 fn _same(a, b: solids.Vec3) -> bool {
@@ -72,7 +62,7 @@ fn _grid(x: f32) -> long {
 }
 
 fn _add(b: _Bevel, at, normal: solids.Vec3, u, v: f32) -> int! {
-	push(b.out.points, Vertex { at: at, normal: normal, u: u, v: v })
+	push(b.out.points, mesh_edit.Vertex { at: at, normal: normal, u: u, v: v })
 	if len(b.out.points)>_MOST_POINTS { fail("bevelEdges exceeds the vertex budget") }
 	return len(b.out.points)-1
 }
@@ -88,7 +78,7 @@ fn _triangle(b: _Bevel, i, j, k: int) {
 }
 
 // The points across the strip at the point of `slot`, from wedge a to wedge b. `along` is the direction of the edge.
-fn _across(b: _Bevel, p, along: solids.Vec3, from, to: _Wedge, first, last: Vertex) -> [int]! {
+fn _across(b: _Bevel, p, along: solids.Vec3, from, to: _Wedge, first, last: mesh_edit.Vertex) -> [int]! {
 	let n = b.style.segments
 	let row: [int] = []
 	let near = mesh_edit.plus(p, solids.times(along, solids.dot(solids.less(from.at, p), along)))
@@ -246,7 +236,7 @@ fn _fill(b: _Bevel, around: [int], rows: [[int]]) -> ! {
 }
 
 // The mesh with strips for its sharp edges.
-fn bevel(places: [solids.Vec3], uv: [f32], corners: [int], style: Style) -> Bevelled! {
+fn bevel(places: [solids.Vec3], uv: [f32], corners: [int], style: Style) -> mesh_edit.Surface! {
 	let slots = len(corners)/3*3
 	// Places in one cell of a fine grid are one point.
 	let first: [int] = []
@@ -254,7 +244,7 @@ fn bevel(places: [solids.Vec3], uv: [f32], corners: [int], style: Style) -> Beve
 	let points = map(first, i => places[i])
 	let id = array(slots, 0)
 	for s in 0..slots { id[s] = id_of[corners[s]] }
-	let b = _Bevel { points: points, id: id, twin: array(slots, -1), alive: array(slots/3, false), sharp: array(slots, false), up: range(0, slots), wedges: array(slots, none), style: style, out: Bevelled { points: [], corners: [] } }
+	let b = _Bevel { points: points, id: id, twin: array(slots, -1), alive: array(slots/3, false), sharp: array(slots, false), up: range(0, slots), wedges: array(slots, none), style: style, out: mesh_edit.Surface { points: [], corners: [] } }
 	let area: [solids.Vec3] = array(slots/3, mesh_edit.zero())
 	let edges: {long: int} = {}
 	for t in 0..slots/3 {
@@ -302,7 +292,7 @@ fn bevel(places: [solids.Vec3], uv: [f32], corners: [int], style: Style) -> Beve
 		push(b.out.corners, i)
 	}
 	// The strips. Side A is the triangle where the edge goes from the lower point to the higher.
-	let looks = map(range(0, slots), s => Vertex { at: mesh_edit.zero(), normal: mesh_edit.zero(), u: uv[corners[s]*2], v: uv[corners[s]*2+1] })
+	let looks = map(range(0, slots), s => mesh_edit.Vertex { at: mesh_edit.zero(), normal: mesh_edit.zero(), u: uv[corners[s]*2], v: uv[corners[s]*2+1] })
 	let rows: [[int]] = map(range(0, slots), s => [])
 	for s in 0..slots {
 		let next = mesh_edit.after(s)

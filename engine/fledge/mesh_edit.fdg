@@ -16,6 +16,16 @@ value struct Cell {
 	x, y, z: long
 }
 
+value struct Vertex {
+	at, normal: solids.Vec3
+	u, v: f32
+}
+
+struct Surface {
+	points: [Vertex]
+	corners: [int]
+}
+
 // A vertex of a result. It takes what is not here from the vertex `source` of the input; -1: there is none.
 value struct Laid {
 	at, normal: solids.Vec3
