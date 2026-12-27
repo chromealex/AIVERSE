@@ -80,7 +80,9 @@
     "tools/mcp/test_web_graphics_stdio.py",
     "docs/agent-handoffs/webgpu-web-w7.md",
     "docs/devlog/live/entries.json",
-    "tests/webgpu/run.sh"
+    "tests/webgpu/run.sh",
+    "tests/webgpu/glsl_text_test.cpp",
+    "docs/agent-handoffs/webgpu-web-volumes.md"
   ],
   "traits": {
     "editable": false,

@@ -25,7 +25,8 @@ int main(int argc, char** argv) {
     using namespace aiverse;
     const std::string dir = argv[1];
     const char* programs[][2] = {{webgpu_smoke::kGradientVertex, webgpu_smoke::kGradientFragment},
-                                 {webgpu_smoke::kQuadVertex, webgpu_smoke::kQuadFragment}};
+                                 {webgpu_smoke::kQuadVertex, webgpu_smoke::kQuadFragment},
+                                 {webgpu_smoke::kGradientVertex, webgpu_smoke::kVolumeFragment}};
     for (const auto& p : programs) {
         // The smoke app sets no GLSL prelude and only RGBA8 targets (linearTarget = false).
         const std::string vs = gfx::vk::translateGlsl(p[0], true, false), fs = gfx::vk::translateGlsl(p[1], false, false);

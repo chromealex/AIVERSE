@@ -16,11 +16,15 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <iterator>
+#include <map>
 #include <memory>
 #include <sstream>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -84,9 +88,15 @@ std::string viewString(wgpu::StringView s) {
     return s.data ? std::string(s.data, s.length == WGPU_STRLEN ? std::strlen(s.data) : s.length) : std::string();
 }
 
-struct WBuffer { wgpu::Buffer buffer; BufferType type; Usage usage; size_t size = 0; };
+// drawn: the stretch of commands (stretch_) that last reads it. [from, to) was written in the frame `written`.
+struct WBuffer { wgpu::Buffer buffer; BufferType type; Usage usage; size_t size = 0;
+                 uint64_t drawn = 0, written = 0; size_t from = 0, to = 0; };
 struct WTexture { wgpu::Texture texture; wgpu::TextureView view; TextureDesc desc; wgpu::TextureFormat format{}; int mips = 1;
-                  int layers = 1; bool array = false; };   // array: Texture2DArray, view is 2DArray (W6f page tables)
+                  int layers = 1; bool array = false;   // array: Texture2DArray, view is 2DArray (W6f page tables)
+                  bool volume = false;          // Texture3D, view is 3D
+                  mutable uint64_t drawn = 0; };   // as WBuffer::drawn
+struct WTextureView { uint32_t texture = 0; wgpu::TextureView view; TextureViewDesc desc; };
+struct WSampler { SamplerDesc desc; };
 
 using webgpu::WgslBinding;
 
@@ -114,8 +124,9 @@ struct WVariant {
 };
 struct WPipeline { PipelineDesc desc; std::vector<WVariant> variants; std::string label; };
 
-constexpr size_t kUniformRange = 4096;                 // per slot, as the Vulkan backend (maxUniformBytes)
+constexpr size_t kUniformRange = 16384;                // per slot: a block may be as large as every WebGL2 context takes
 constexpr size_t kUniformChunk = 1u << 20;             // ring chunk; kUniformRange slack past the last offset
+constexpr size_t kRenameBytes = 256u << 10;          // updateBuffer: a larger buffer is not copied to change a part of it
 constexpr int kTextureSlots = vk::kMaxTextureSlots;
 constexpr const char* kWgslPackPath = "/shaders.wgslpack";
 // Screen depth: 24-bit is enough for the GL-range depth the engine writes and is cheaper to keep in tile
@@ -189,6 +200,10 @@ wgpu::TextureViewDimension viewDim(WgslBinding::Dim d) {
     case WgslBinding::Dim::D3: return wgpu::TextureViewDimension::e3D;
     }
     return wgpu::TextureViewDimension::e2D;
+}
+wgpu::TextureViewDimension viewDim(TextureDimension d) {
+    return d == TextureDimension::Texture2DArray ? wgpu::TextureViewDimension::e2DArray :
+           d == TextureDimension::Texture3D ? wgpu::TextureViewDimension::e3D : wgpu::TextureViewDimension::e2D;
 }
 
 bool isDepthFormat(wgpu::TextureFormat f) {
@@ -300,7 +315,30 @@ public:
             queue_.Submit(1, &cmd);
             b.buffer = bigger;
             b.size = grown;
+            b.drawn = 0;
         }
+        // Queue writes run before every command of the open frame, GL and Vulkan apply them in call order. A buffer the
+        // recorded draws read is therefore not overwritten in place: they keep the old one, the rest of the frame gets
+        // a new one. Appending behind what this frame wrote (a ring of small batches) touches nothing that is drawn.
+        const bool again = b.written == frameSerial_;
+        if (encoder_ && b.drawn == stretch_ && (!again || (offset < b.to && offset + size > b.from))) {
+            if ((offset || size < b.size) && !pass_ && (b.size > kRenameBytes || b.type == BufferType::Storage || b.type == BufferType::Indirect)) {
+                submitSoFar();
+            } else if (b.type == BufferType::Vertex || b.type == BufferType::Index) {
+                wgpu::Buffer next = makeBuffer(b.type, b.size, nullptr);
+                if (offset || size < b.size) {
+                    wgpu::CommandEncoder enc = device_.CreateCommandEncoder();
+                    enc.CopyBufferToBuffer(b.buffer, 0, next, 0, b.size);
+                    wgpu::CommandBuffer cmd = enc.Finish();
+                    queue_.Submit(1, &cmd);
+                }
+                b.buffer = next;
+                b.drawn = 0;
+            }
+        }
+        b.from = again ? std::min(b.from, offset) : offset;
+        b.to = again ? std::max(b.to, offset + size) : offset + size;
+        b.written = frameSerial_;
         write(b.buffer, offset, data, size);
     }
     void destroyBuffer(BufferHandle h) override {
@@ -323,9 +361,12 @@ public:
     // ---- textures ----
     TextureHandle createTexture(const TextureDesc& d) override {
         const bool array = d.dimension == TextureDimension::Texture2DArray;
-        if ((d.dimension != TextureDimension::Texture2D && !array) || d.width <= 0 || d.height <= 0 || !supports(d.format) ||
+        const bool volume = d.dimension == TextureDimension::Texture3D;
+        if ((d.dimension != TextureDimension::Texture2D && !array && !volume) || d.width <= 0 || d.height <= 0 || !supports(d.format) ||
             (array && (d.arrayLayers < 1 || uint32_t(d.arrayLayers) > limits_.maxTextureArrayLayers || d.sampleCount > 1 ||
-                       d.format == PixelFormat::Depth || isCompressedTextureFormat(d.format) || d.storage))) {
+                       d.format == PixelFormat::Depth || d.storage)) ||
+            (volume && (d.depth < 1 || uint32_t(std::max({d.width, d.height, d.depth})) > limits_.maxTextureDimension3D || d.sampleCount > 1 ||
+                        d.format == PixelFormat::Depth || isCompressedTextureFormat(d.format) || d.storage))) {
             error_ = "WebGPU: unsupported texture";
             return {};
         }
@@ -333,19 +374,20 @@ public:
         const bool depth = d.format == PixelFormat::Depth;
         const bool compressed = isCompressedTextureFormat(d.format);
         // Generated chains as the GL backend: 8-bit colour formats (RGBA8/sRGB, R8, RG8) only.
-        const bool autoMips = d.mipmaps && !compressed && !depth && !array &&
+        const bool autoMips = d.mipmaps && !compressed && !depth &&
             (d.format == PixelFormat::RGBA8 || d.format == PixelFormat::RGBA8_sRGB || d.format == PixelFormat::R8 || d.format == PixelFormat::RG8);
         int mips = 1;
         if (compressed && d.levelCount > 0) mips = d.levelCount;
         else if (d.mipLevels > 0) mips = d.mipLevels;
-        else if (autoMips) mips = maxTextureMipLevels(d.width, d.height);
+        else if (autoMips) mips = maxTextureMipLevels(d.width, d.height, volume ? d.depth : 1);
         wgpu::TextureDescriptor td;
-        td.size = {uint32_t(d.width), uint32_t(d.height), uint32_t(layers)};
+        td.size = {uint32_t(d.width), uint32_t(d.height), uint32_t(volume ? d.depth : layers)};
+        if (volume) td.dimension = wgpu::TextureDimension::e3D;
         td.format = toWgpu(d.format);
         td.mipLevelCount = uint32_t(mips);
         td.sampleCount = uint32_t(std::max(1, d.sampleCount));
         td.usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst | wgpu::TextureUsage::CopySrc;
-        if (d.renderTarget || depth || autoMips) td.usage |= wgpu::TextureUsage::RenderAttachment;
+        if (d.renderTarget || depth || (autoMips && !volume)) td.usage |= wgpu::TextureUsage::RenderAttachment;
         if (d.storage) td.usage |= wgpu::TextureUsage::StorageBinding;
         if (d.label) td.label = d.label;
         WTexture t;
@@ -355,17 +397,22 @@ public:
             wgpu::TextureViewDescriptor vd;
             vd.dimension = wgpu::TextureViewDimension::e2DArray;
             t.view = t.texture.CreateView(&vd);
-        } else t.view = t.texture.CreateView();
+        } else t.view = t.texture.CreateView();   // of a 3D texture: a 3D view
         t.format = td.format;
         t.mips = mips;
         t.layers = layers;
         t.array = array;
+        t.volume = volume;
         t.desc = d;
         t.desc.data = nullptr; t.desc.levelData = nullptr; t.desc.levelSize = nullptr; t.desc.label = nullptr;
         if (compressed && d.levelData && d.levelSize) {
             for (int level = 0; level < mips; ++level)
-                uploadCompressed(t.texture, d.format, level, std::max(1, d.width >> level), std::max(1, d.height >> level),
-                                 d.levelData[level], d.levelSize[level]);
+                for (int layer = 0; layer < layers; ++layer)   // array payloads: the layers of a level one after another
+                    uploadCompressed(t.texture, d.format, level, std::max(1, d.width >> level), std::max(1, d.height >> level),
+                                     static_cast<const uint8_t*>(d.levelData[level]) + d.levelSize[level] / size_t(layers) * size_t(layer),
+                                     d.levelSize[level] / size_t(layers), layer);
+        } else if (d.data && volume) {
+            uploadVolume(t, static_cast<const uint8_t*>(d.data), autoMips);
         } else if (d.data && !depth) {
             const int px = uncompressedTexturePixelBytes(d.format);
             for (int layer = 0; layer < layers; ++layer)   // array data: tightly packed layers, base level only
@@ -384,27 +431,78 @@ public:
         const PixelFormat f = it->second.desc.format;
         if (isCompressedTextureFormat(f) || f == PixelFormat::Depth) return;
         const int px = uncompressedTexturePixelBytes(f);
+        beforeWrite(it->second);
         uploadRegion(it->second.texture, 0, x, y, w, h2, pixels, rowPitchBytes > 0 ? rowPitchBytes : w * px, px);
         if (it->second.mips > 1 && it->second.desc.mipmaps) generateMips(it->second);
     }
     // 2D arrays are advertised only in the desktop tier (W6f): the default web tier keeps the WebGL2 shader paths
     // (terrain virtual texturing, clipmaps) its WGSL pack was recorded with.
     bool supportsTextureDimension(TextureDimension dim) const override {
-        return dim == TextureDimension::Texture2D || (dim == TextureDimension::Texture2DArray && textureSlots_ > 16);
+        return dim == TextureDimension::Texture2D || dim == TextureDimension::Texture3D ||
+               (dim == TextureDimension::Texture2DArray && textureSlots_ > 16);
     }
-    // One mip/layer rectangle of an uncompressed colour texture (2D or 2D array).
+    // One mip/layer rectangle of an uncompressed colour texture (2D or 2D array), or a box of a 3D one.
     bool updateTextureRegion(TextureHandle h, const TextureUploadDesc& u) override {
         auto it = textures_.find(h.id);
-        if (it == textures_.end() || !u.data || u.width <= 0 || u.height <= 0 || u.depth != 1 || u.z != 0) return false;
+        if (it == textures_.end() || !u.data || u.width <= 0 || u.height <= 0 || u.depth < 1 || u.z < 0) return false;
         const WTexture& t = it->second;
+        if (u.z + u.depth > (t.volume ? std::max(1, t.desc.depth >> u.mipLevel) : 1)) return false;
         const PixelFormat f = t.desc.format;
         if (isCompressedTextureFormat(f) || f == PixelFormat::Depth || u.mipLevel < 0 || u.mipLevel >= t.mips ||
             u.arrayLayer < 0 || u.arrayLayer >= t.layers || u.x < 0 || u.y < 0 ||
             u.x + u.width > std::max(1, t.desc.width >> u.mipLevel) || u.y + u.height > std::max(1, t.desc.height >> u.mipLevel))
             return false;
         const int px = uncompressedTexturePixelBytes(f);
-        uploadRegion(t.texture, u.mipLevel, u.x, u.y, u.width, u.height, u.data,
-                     u.rowPitchBytes > 0 ? u.rowPitchBytes : u.width * px, px, u.arrayLayer);
+        const int row = u.rowPitchBytes > 0 ? u.rowPitchBytes : u.width * px;
+        const size_t slice = u.slicePitchBytes > 0 ? size_t(u.slicePitchBytes) : size_t(row) * size_t(u.height);
+        if (row < u.width * px || slice < size_t(row) * size_t(u.height)) return false;
+        beforeWrite(t);
+        for (int z = 0; z < u.depth; ++z)
+            uploadRegion(t.texture, u.mipLevel, u.x, u.y, u.width, u.height, static_cast<const uint8_t*>(u.data) + size_t(z) * slice,
+                         row, px, t.volume ? u.z + z : u.arrayLayer);
+        return true;
+    }
+    // Views and samplers of their own. A view picks mips and layers of its parent; bindTextureView puts both on a slot until setTexture does.
+    bool supportsTextureViews() const override { return true; }
+    TextureViewHandle createTextureView(TextureHandle h, const TextureViewDesc& v) override {
+        const WTexture* t = texture(h);
+        if (!t || std::max(1, t->desc.sampleCount) > 1) { error_ = "WebGPU texture view: invalid or multisampled parent"; return {}; }
+        TextureDesc parent = t->desc;
+        parent.mipLevels = t->mips; parent.levelCount = 0;
+        if (!validateTextureViewDesc(parent, v) || !supportsTextureDimension(v.dimension)) { error_ = "WebGPU texture view: unsupported range"; return {}; }
+        wgpu::TextureViewDescriptor vd;
+        vd.dimension = viewDim(v.dimension);
+        vd.baseMipLevel = uint32_t(v.baseMipLevel); vd.mipLevelCount = uint32_t(v.mipLevelCount);
+        vd.baseArrayLayer = uint32_t(v.baseArrayLayer); vd.arrayLayerCount = uint32_t(v.arrayLayerCount);
+        const uint32_t id = next_++;
+        views_.emplace(id, WTextureView{h.id, t->texture.CreateView(&vd), v});
+        return TextureViewHandle{id};
+    }
+    void destroyTextureView(TextureViewHandle h) override {
+        views_.erase(h.id);
+        bindGroups_.clear();
+        for (auto& v : boundView_) if (v == h.id) v = 0;
+    }
+    SamplerHandle createSampler(const SamplerDesc& s) override {
+        if (!validateSamplerDesc(s) || s.lodBias != 0.0f || s.addressU == SamplerAddressMode::ClampToBorder ||
+            s.addressV == SamplerAddressMode::ClampToBorder || s.addressW == SamplerAddressMode::ClampToBorder) {
+            error_ = "WebGPU sampler: no LOD bias and no border colour"; return {};
+        }
+        const uint32_t id = next_++;
+        ownSamplers_.emplace(id, WSampler{s});
+        return SamplerHandle{id};
+    }
+    void destroySampler(SamplerHandle h) override {
+        ownSamplers_.erase(h.id);
+        for (auto& v : boundSampler_) if (v == h.id) v = 0;
+    }
+    bool bindTextureView(int slot, TextureViewHandle v, SamplerHandle s) override {
+        const auto it = views_.find(v.id);
+        if (slot < 0 || slot >= kTextureSlots || it == views_.end() || !textures_.count(it->second.texture) ||
+            (s.valid() && !ownSamplers_.count(s.id))) return false;
+        boundTex_[size_t(slot)] = it->second.texture;
+        boundView_[size_t(slot)] = v.id;
+        boundSampler_[size_t(slot)] = s.valid() ? s.id : 0;
         return true;
     }
     void destroyTexture(TextureHandle h) override {
@@ -412,7 +510,8 @@ public:
         if (it == textures_.end()) return;
         textures_.erase(it);   // released, not Destroy()ed: see destroyBuffer
         bindGroups_.clear();
-        for (auto& t : boundTex_) if (t == h.id) t = 0;
+        for (auto v = views_.begin(); v != views_.end();) v = v->second.texture == h.id ? views_.erase(v) : std::next(v);
+        for (size_t i = 0; i < boundTex_.size(); ++i) if (boundTex_[i] == h.id) boundTex_[i] = boundView_[i] = boundSampler_[i] = 0;
     }
     bool textureInfo(TextureHandle h, TextureInfo& out) const override {
         auto it = textures_.find(h.id);
@@ -461,7 +560,9 @@ public:
         if (pipe_ == h.id) { pipe_ = 0; variant_ = nullptr; }
         bindGroups_.clear();
     }
-    size_t maxUniformBytes() const override { return kUniformRange; }
+    // Reported as GLES reports it, though a block may be larger (kUniformRange): the instance count the renderer writes
+    // into its shaders comes from this number, and with it the keys of every recorded pack.
+    size_t maxUniformBytes() const override { return 4096; }
     int hardwareFragmentSamplerLimit() const override {
         return int(std::min(limits_.maxSampledTexturesPerShaderStage, limits_.maxSamplersPerShaderStage));
     }
@@ -868,6 +969,7 @@ public:
         if (w != configuredW_ || h != configuredH_ || (!blitPresent_ && bool(pendingCapture_) != surfaceCopy_)) configure(w, h);
         encoder_ = device_.CreateCommandEncoder();
         ++frameSerial_;
+        ++stretch_;
         frameTried_ = false; frameTex_ = nullptr; frameView_ = nullptr;
         if (statsOn_) {
             for (const GpuPassFrame& f : takeGpuPassTimeline()) {
@@ -960,9 +1062,9 @@ public:
         bool allHdr = desc.colorCount > 0;
         auto view = [&](WTexture& t, int mip, int layer) {
             wgpu::TextureViewDescriptor vd;
-            vd.dimension = wgpu::TextureViewDimension::e2D;
+            vd.dimension = t.volume ? wgpu::TextureViewDimension::e3D : wgpu::TextureViewDimension::e2D;
             vd.baseMipLevel = uint32_t(mip); vd.mipLevelCount = 1;
-            vd.baseArrayLayer = uint32_t(layer); vd.arrayLayerCount = 1;
+            vd.baseArrayLayer = t.volume ? 0u : uint32_t(layer); vd.arrayLayerCount = 1;
             return t.texture.CreateView(&vd);
         };
         auto extent = [&](const WTexture& t, int mip) {
@@ -979,6 +1081,10 @@ public:
             }
             views[size_t(i)] = view(*t, a.mipLevel, a.arrayLayer);
             colors[size_t(i)].view = views[size_t(i)];
+            if (t->volume) {   // a 3D attachment names its depth plane (Gfx.h: arrayLayer)
+                if (a.arrayLayer >= std::max(1, t->desc.depth >> a.mipLevel)) { error_ = "WebGPU: bad colour attachment"; return false; }
+                colors[size_t(i)].depthSlice = uint32_t(a.arrayLayer);
+            }
             colors[size_t(i)].loadOp = a.clear ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
             colors[size_t(i)].storeOp = wgpu::StoreOp::Store;
             colors[size_t(i)].clearValue = {a.clearColor[0], a.clearColor[1], a.clearColor[2], a.clearColor[3]};
@@ -1179,7 +1285,10 @@ public:
     void setVertexBuffer(BufferHandle b, size_t offset) override { vb_ = b.id; vbOffset_ = offset; }
     void setIndexBuffer(BufferHandle b, size_t offset) override { ib_ = b.id; ibOffset_ = offset; }
     void setTexture(int slot, TextureHandle t) override {
-        if (slot >= 0 && slot < kTextureSlots) boundTex_[size_t(slot)] = t.id;
+        if (slot >= 0 && slot < kTextureSlots) {
+            boundTex_[size_t(slot)] = t.id;
+            boundView_[size_t(slot)] = boundSampler_[size_t(slot)] = 0;
+        }
     }
     void setUniforms(int slot, const void* data, size_t size) override {
         if (slot < 0 || slot >= vk::kUniformSlots || !data || !size) return;
@@ -1236,6 +1345,16 @@ private:
         if (label) bd.label = label;
         return device_.CreateBuffer(&bd);
     }
+    // Sends the open frame's commands to the queue, so that the writes that follow come after them.
+    void submitSoFar() {
+        flushUniforms();
+        wgpu::CommandBuffer cmd = encoder_.Finish();
+        queue_.Submit(1, &cmd);
+        encoder_ = device_.CreateCommandEncoder();
+        ++stretch_;
+    }
+    // The same order for texels. Inside a pass the commands cannot be split: such an upload still comes first.
+    void beforeWrite(const WTexture& t) { if (encoder_ && !pass_ && t.drawn == stretch_) submitSoFar(); }
     void write(const wgpu::Buffer& b, size_t offset, const void* data, size_t size) {
         // WriteBuffer needs 4-byte aligned offset and size.
         const size_t start = offset & ~size_t(3), end = (offset + size + 3) & ~size_t(3);
@@ -1256,12 +1375,36 @@ private:
         const wgpu::Extent3D size{uint32_t(w), uint32_t(h), 1};
         queue_.WriteTexture(&dst, data, size_t(rowBytes) * (h - 1) + size_t(w) * px, &layout, &size);
     }
-    void uploadCompressed(const wgpu::Texture& t, PixelFormat f, int level, int w, int h, const void* data, size_t bytes) {
+    // Base level of a 3D texture and, for 8-bit formats, its chain: each texel is the mean of the eight below it, as GL generates it.
+    void uploadVolume(const WTexture& t, const uint8_t* data, bool chain) {
+        int w = t.desc.width, h = t.desc.height, z = t.desc.depth;
+        const int px = uncompressedTexturePixelBytes(t.desc.format);
+        std::vector<uint8_t> level(data, data + size_t(w) * size_t(h) * size_t(z) * size_t(px)), next;
+        for (int mip = 0;; ++mip) {
+            for (int k = 0; k < z; ++k)
+                uploadRegion(t.texture, mip, 0, 0, w, h, level.data() + size_t(k) * size_t(w) * size_t(h) * size_t(px), w * px, px, k);
+            if (!chain || mip + 1 >= t.mips) return;
+            const int nw = std::max(1, w / 2), nh = std::max(1, h / 2), nz = std::max(1, z / 2);
+            next.resize(size_t(nw) * size_t(nh) * size_t(nz) * size_t(px));
+            const auto at = [&](int x, int y, int k, int c) {
+                return int(level[((size_t(std::min(k, z - 1)) * size_t(h) + size_t(std::min(y, h - 1))) * size_t(w) + size_t(std::min(x, w - 1))) * size_t(px) + size_t(c)]);
+            };
+            size_t o = 0;
+            for (int k = 0; k < nz; ++k) for (int y = 0; y < nh; ++y) for (int x = 0; x < nw; ++x) for (int c = 0; c < px; ++c) {
+                int sum = 4;
+                for (int i = 0; i < 8; ++i) sum += at(2 * x + (i & 1), 2 * y + (i >> 1 & 1), 2 * k + (i >> 2), c);
+                next[o++] = uint8_t(sum / 8);
+            }
+            level.swap(next); w = nw; h = nh; z = nz;
+        }
+    }
+    void uploadCompressed(const wgpu::Texture& t, PixelFormat f, int level, int w, int h, const void* data, size_t bytes, int layer = 0) {
         const int block = compressedTextureBlockSize(f), blockBytes = compressedTextureBlockBytes(f);
         const int bw = (w + block - 1) / block, bh = (h + block - 1) / block;
         wgpu::TexelCopyTextureInfo dst;
         dst.texture = t;
         dst.mipLevel = uint32_t(level);
+        dst.origin = {0, 0, uint32_t(layer)};
         wgpu::TexelCopyBufferLayout layout;
         layout.bytesPerRow = uint32_t(bw * blockBytes);
         layout.rowsPerImage = uint32_t(bh);
@@ -1549,9 +1692,10 @@ private:
         }
         const wgpu::Sampler linear = sampler(Filter::Linear, false, false, false, false);
         withEncoder([&](wgpu::CommandEncoder& e) {
-            for (int level = 1; level < t.mips; ++level) {
+            for (int layer = 0; layer < t.layers; ++layer) for (int level = 1; level < t.mips; ++level) {
                 wgpu::TextureViewDescriptor vd;
                 vd.dimension = wgpu::TextureViewDimension::e2D;
+                vd.baseArrayLayer = uint32_t(layer); vd.arrayLayerCount = 1;
                 vd.baseMipLevel = uint32_t(level - 1); vd.mipLevelCount = 1;
                 wgpu::TextureView srcView = t.texture.CreateView(&vd);
                 vd.baseMipLevel = uint32_t(level);
@@ -1869,6 +2013,40 @@ private:
         samplers_.emplace(key, s);
         return s;
     }
+    // One object for equal descriptors: a bind group is known by the objects in it.
+    wgpu::Sampler ownSampler(const SamplerDesc& s) {
+        const auto key = std::make_tuple(s.minFilter, s.magFilter, s.mipFilter, s.addressU, s.addressV, s.addressW, s.minLod, s.maxLod, s.maxAnisotropy, s.compare, s.comparison);
+        wgpu::Sampler& made = describedSamplers_[key];
+        if (made) return made;
+        const auto mode = [](SamplerAddressMode m) {
+            return m == SamplerAddressMode::Repeat ? wgpu::AddressMode::Repeat : m == SamplerAddressMode::MirrorRepeat ? wgpu::AddressMode::MirrorRepeat : wgpu::AddressMode::ClampToEdge;
+        };
+        const auto filter = [](Filter f) { return f == Filter::Linear ? wgpu::FilterMode::Linear : wgpu::FilterMode::Nearest; };
+        wgpu::SamplerDescriptor sd;
+        sd.addressModeU = mode(s.addressU); sd.addressModeV = mode(s.addressV); sd.addressModeW = mode(s.addressW);
+        sd.minFilter = filter(s.minFilter); sd.magFilter = filter(s.magFilter);
+        sd.mipmapFilter = s.mipFilter == SamplerMipFilter::Linear ? wgpu::MipmapFilterMode::Linear : wgpu::MipmapFilterMode::Nearest;
+        sd.lodMinClamp = s.minLod;
+        sd.lodMaxClamp = s.mipFilter == SamplerMipFilter::None ? s.minLod : s.maxLod;
+        // WebGPU takes anisotropy only with every filter linear.
+        if (s.minFilter == Filter::Linear && s.magFilter == Filter::Linear && s.mipFilter == SamplerMipFilter::Linear)
+            sd.maxAnisotropy = uint16_t(std::clamp(s.maxAnisotropy, 1.0f, 16.0f));
+        if (s.compare) sd.compare = compareFunction(s.comparison);
+        return made = device_.CreateSampler(&sd);
+    }
+    static wgpu::CompareFunction compareFunction(CompareFunction f) {
+        switch (f) {
+        case CompareFunction::Never: return wgpu::CompareFunction::Never;
+        case CompareFunction::Less: return wgpu::CompareFunction::Less;
+        case CompareFunction::LessEqual: return wgpu::CompareFunction::LessEqual;
+        case CompareFunction::Equal: return wgpu::CompareFunction::Equal;
+        case CompareFunction::Greater: return wgpu::CompareFunction::Greater;
+        case CompareFunction::GreaterEqual: return wgpu::CompareFunction::GreaterEqual;
+        case CompareFunction::NotEqual: return wgpu::CompareFunction::NotEqual;
+        case CompareFunction::Always: return wgpu::CompareFunction::Always;
+        }
+        return wgpu::CompareFunction::LessEqual;
+    }
     wgpu::TextureView dummy(const WgslBinding& b) {
         const int kind = b.kind == WgslBinding::Kind::DepthTexture ? 1 : b.sample == WgslBinding::Sample::Sint ? 2 :
                          b.sample == WgslBinding::Sample::Uint ? 3 : 0;
@@ -1905,9 +2083,10 @@ private:
         return dummies_.emplace(key, std::move(t)).first->second.view;
     }
     wgpu::TextureView viewFor(const WTexture& t, const WgslBinding& b) {
-        if (b.dim == WgslBinding::Dim::D2 && !t.array) return t.view;
+        if (b.dim == WgslBinding::Dim::D2 && !t.array && !t.volume) return t.view;
+        if (b.dim == WgslBinding::Dim::D3 && t.volume) return t.view;
         if (b.dim == WgslBinding::Dim::D2Array && t.array) return t.view;
-        return wgpu::TextureView();   // cube / 3D textures, or a 2D texture on an array binding: dummy
+        return wgpu::TextureView();   // cube textures, or a texture of another dimension than the binding: dummy
     }
     bool prepareDraw(bool indexed) {
         if (!pass_ || passSkipped_ || !pipe_) return false;
@@ -1921,11 +2100,13 @@ private:
         if (p.desc.attrCount > 0) {
             auto it = buffers_.find(vb_);
             if (it == buffers_.end()) return false;
+            it->second.drawn = stretch_;
             pass_.SetVertexBuffer(0, it->second.buffer, vbOffset_);
         }
         if (indexed) {
             auto it = buffers_.find(ib_);
             if (it == buffers_.end() || p.desc.indexType == IndexType::None) return false;
+            it->second.drawn = stretch_;
             pass_.SetIndexBuffer(it->second.buffer, p.desc.indexType == IndexType::UInt32 ? wgpu::IndexFormat::Uint32 : wgpu::IndexFormat::Uint16, ibOffset_);
         }
         // Bind groups: built from the current uniform chunks, textures and samplers; cached by content.
@@ -1943,6 +2124,7 @@ private:
             const int slot = int(b.binding) - vk::kTextureBinding0;
             const WTexture* t = slot >= 0 && slot < kTextureSlots && boundTex_[size_t(slot)] ?
                 texture(TextureHandle{boundTex_[size_t(slot)]}) : nullptr;
+            if (t) t->drawn = stretch_;
             switch (b.kind) {
             case WgslBinding::Kind::Uniform: {
                 const UniformRef u = b.binding < uint32_t(vk::kUniformSlots) ? uniform_[b.binding] : UniformRef{};
@@ -1959,6 +2141,9 @@ private:
                 // variant's unfilterable mask, so the layout says unfilterable-float.
                 const bool fits = t && (b.kind != WgslBinding::Kind::DepthTexture || isDepthFormat(t->format));
                 wgpu::TextureView view = fits ? viewFor(*t, b) : wgpu::TextureView();
+                if (fits && boundView_[size_t(slot)])
+                    if (const auto own = views_.find(boundView_[size_t(slot)]); own != views_.end())
+                        view = viewDim(b.dim) == viewDim(own->second.desc.dimension) ? own->second.view : wgpu::TextureView();
                 e.textureView = view ? view : dummy(b);
                 break;
             }
@@ -1968,6 +2153,9 @@ private:
                 const bool unf = slot >= 0 && slot < 32 && (v->unfilterable >> slot & 1u);
                 e.sampler = t ? sampler(t->desc.filter, t->desc.repeat, t->mips > 1, cmp, unf && !cmp)
                               : sampler(Filter::Nearest, false, false, cmp, true);
+                if (t && boundSampler_[size_t(slot)] && !unf)
+                    if (const auto own = ownSamplers_.find(boundSampler_[size_t(slot)]); own != ownSamplers_.end() && own->second.desc.compare == cmp)
+                        e.sampler = ownSampler(own->second.desc);
                 break;
             }
             default: continue;
@@ -2029,6 +2217,10 @@ private:
     std::unordered_map<uint32_t, WPipeline> pipelines_;
     std::unordered_map<uint64_t, WProgram> programs_;
     std::unordered_map<uint32_t, wgpu::Sampler> samplers_;
+    std::unordered_map<uint32_t, WTextureView> views_;
+    std::unordered_map<uint32_t, WSampler> ownSamplers_;
+    std::map<std::tuple<Filter, Filter, SamplerMipFilter, SamplerAddressMode, SamplerAddressMode, SamplerAddressMode, float, float, float, bool, CompareFunction>,
+             wgpu::Sampler> describedSamplers_;
     std::unordered_map<int, WTexture> dummies_;
     std::unordered_map<std::string, wgpu::BindGroup> bindGroups_;
     std::unordered_map<uint32_t, wgpu::RenderPipeline> mipPipelines_;
@@ -2038,7 +2230,7 @@ private:
     std::vector<UniformChunk> chunks_;
     size_t nextChunk_ = 0;
     std::array<UniformRef, vk::kUniformSlots> uniform_{};
-    std::array<uint32_t, kTextureSlots> boundTex_{};
+    std::array<uint32_t, kTextureSlots> boundTex_{}, boundView_{}, boundSampler_{};   // views and samplers: 0 = the texture's own
     uint32_t pipe_ = 0, vb_ = 0, ib_ = 0;
     size_t vbOffset_ = 0, ibOffset_ = 0;
     WVariant* variant_ = nullptr;
@@ -2072,6 +2264,7 @@ private:
     }
     int configuredW_ = 0, configuredH_ = 0;
     uint64_t frameSerial_ = 0, completed_ = 0;
+    uint64_t stretch_ = 1;   // commands between two submits: one per frame, more where submitSoFar() splits it
     bool bc_ = false, etc_ = false, astc_ = false, timestamps_ = false, lost_ = false, float32Filterable_ = false;
     int textureSlots_ = 16;
 };
@@ -2123,6 +2316,8 @@ void abortPackFetch(const std::shared_ptr<Pending>& p) {
     delete holder;
 }
 
+EM_JS_DEPS(aiverse_webgpu_pack, "$stringToNewUTF8,$UTF8ToString");
+
 void startPackFetch(const std::shared_ptr<Pending>& p) {
     // A pack preloaded into index.data (CMake AIVERSE_WEBGPU_PACK) wins over the separate file.
     std::ifstream f(kWgslPackPath, std::ios::binary);
@@ -2134,7 +2329,14 @@ void startPackFetch(const std::shared_ptr<Pending>& p) {
         return;
     }
     p->packHolder = new std::shared_ptr<Pending>(p);
-    p->packHandle = emscripten_async_wget2_data(kWebGPUPackUrl, "GET", "", p->packHolder, 1, packArrived, packFailed, nullptr);
+    // The pack lies beside the wasm, which need not be beside the page: Module.locateFile knows where, as for the wasm.
+    char* located = static_cast<char*>(EM_ASM_PTR({
+        var f = UTF8ToString($0);
+        return stringToNewUTF8(Module["locateFile"] ? Module["locateFile"](f, "") : f);
+    }, kWebGPUPackUrl));
+    const std::string url = located ? located : kWebGPUPackUrl;
+    std::free(located);
+    p->packHandle = emscripten_async_wget2_data(url.c_str(), "GET", "", p->packHolder, 1, packArrived, packFailed, nullptr);
 }
 
 void requestDevice(std::shared_ptr<Pending> p) {
