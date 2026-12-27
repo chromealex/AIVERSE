@@ -22,3 +22,8 @@ Results (Linux container):
   `numeric_mode_debt`: OK. The whole suite, MSVC, macOS, iOS and Android: NOT RUN here, CI.
 
 Next: snapping and `nav::Mesh`, or JSON and zstd.
+
+Fledge packages: `decimate` and `unwrap` are in the main branch of Fledge now, as commit
+`94b6b94b5e2df4d9b65d4337f2a5f9b7ab5a091a`, and pinned there. Their content and the generated C are the same as before.
+`glyphs` is still pinned on the branch `claude/glyphs-bytes` (`22993e19`), which is not merged. Keep that branch.
+Earlier commits of this branch pin `f4890505`, which only `claude/decimate-absolute-error` and `claude/glyphs-bytes` hold.
