@@ -12,6 +12,7 @@
     "docs/agent-handoffs/fledge-engine-initial.md",
     "docs/agent-handoffs/fledge-engine-mesh-edit.md",
     "docs/agent-handoffs/fledge-engine-navigation.md",
+    "docs/agent-handoffs/fledge-engine-outlines.md",
     "docs/agent-handoffs/fledge-engine-solids.md",
     "docs/agent-handoffs/fledge-engine-unwrap.md",
     "docs/agents/contracts/workflow-parallel.md",
@@ -60,6 +61,8 @@
     "engine/fledge/MeshUnwrap.h",
     "engine/fledge/NavField.cpp",
     "engine/fledge/NavField.h",
+    "engine/fledge/Outlines.cpp",
+    "engine/fledge/Outlines.h",
     "engine/fledge/Solids.cpp",
     "engine/fledge/Solids.h",
     "engine/fledge/bevel.fdg",
@@ -77,6 +80,7 @@
     "engine/fledge/mesh_edit.fdg",
     "engine/fledge/nav_field.fdg",
     "engine/fledge/nemi_fdg.fdg",
+    "engine/fledge/outlines.fdg",
     "engine/fledge/solids.fdg",
     "engine/fledge/triangle_order.fdg",
     "engine/i18n/FontSet.cpp",
@@ -109,6 +113,7 @@
     "tests/fledge/mesh_edit.cpp",
     "tests/fledge/mesh_reduce.cpp",
     "tests/fledge/mesh_unwrap.cpp",
+    "tests/fledge/outlines.cpp",
     "tests/fledge/solids.cpp",
     "tests/libraries/nav_generation.cpp",
     "tests/render/strata_seams.cpp",
@@ -145,7 +150,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Simplifier, triangle order, unwrap, fonts, booleans and Voronoi cells in Fledge (engine/fledge) behind MeshReduce.h, MeshUnwrap.h, Font.h and Solids.h, and the field of a generated navigation mesh behind NavField.h, bevelled edges and symmetry behind Bevel.h and Solids.h, welding, neighbours, solidify and extrude behind MeshEdit.h, and curves, sweep, loft and lathe behind Curves.h; AutoLOD, STRATA, modeling, VIVID, the light baker, the UI, localization and Studio labels use them; third_party/meshoptimizer, third_party/xatlas and stb_truetype.h are removed.",
+      "note": "Simplifier, triangle order, unwrap, fonts, booleans and Voronoi cells in Fledge (engine/fledge) behind MeshReduce.h, MeshUnwrap.h, Font.h and Solids.h, and the field of a generated navigation mesh behind NavField.h, bevelled edges and symmetry behind Bevel.h and Solids.h, welding, neighbours, solidify and extrude behind MeshEdit.h, curves, sweep, loft and lathe behind Curves.h, and the outlines of solid text and logos behind Outlines.h; AutoLOD, STRATA, modeling, VIVID, the light baker, the UI, localization and Studio labels use them; third_party/meshoptimizer, third_party/xatlas and stb_truetype.h are removed.",
       "evidence": []
     },
     "architecture": {
@@ -155,7 +160,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "nemi::fledge::reduceMesh, orderTriangles (engine/fledge/MeshReduce.h), unwrapMeshes (engine/fledge/MeshUnwrap.h), Font (engine/fledge/Font.h), combineSolids and breakBox (engine/fledge/Solids.h), updateNavField (engine/fledge/NavField.h), cutHalf (engine/fledge/Solids.h), bevelMesh (engine/fledge/Bevel.h), weldMesh, connectMesh, chooseFaces, solidifyMesh and extrudeFaces (engine/fledge/MeshEdit.h), drawCurve, sweepOutline, loftOutlines and turnOutline (engine/fledge/Curves.h).",
+      "note": "nemi::fledge::reduceMesh, orderTriangles (engine/fledge/MeshReduce.h), unwrapMeshes (engine/fledge/MeshUnwrap.h), Font (engine/fledge/Font.h), combineSolids and breakBox (engine/fledge/Solids.h), updateNavField (engine/fledge/NavField.h), cutHalf (engine/fledge/Solids.h), bevelMesh (engine/fledge/Bevel.h), weldMesh, connectMesh, chooseFaces, solidifyMesh and extrudeFaces (engine/fledge/MeshEdit.h), drawCurve, sweepOutline, loftOutlines and turnOutline (engine/fledge/Curves.h), planOutlines (engine/fledge/Outlines.h).",
       "evidence": []
     },
     "skill": {
@@ -190,7 +195,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Rough measurements on Linux: simplifier 1.3 to 1.5 times the C++, STRATA build of a 320000-triangle field about 1.2 times, unwrap about 0.6 of the time of xatlas. Fonts: a picture of a glyph 1.4 to 1.8 times stb_truetype, once for each glyph and size; short calls 0.1 to 0.2 microseconds, and the UI keeps the pairs of letters. Booleans take about 0.11 of the time of the C++ before. The field of a navigation mesh takes about as long as before. Bevelled edges take about half the time, solidify and extrude about 0.4 and 0.33 of it, the neighbours of a mesh a quarter, sweep and lathe 0.7 and loft half.",
+      "note": "Rough measurements on Linux: simplifier 1.3 to 1.5 times the C++, STRATA build of a 320000-triangle field about 1.2 times, unwrap about 0.6 of the time of xatlas. Fonts: a picture of a glyph 1.4 to 1.8 times stb_truetype, once for each glyph and size; short calls 0.1 to 0.2 microseconds, and the UI keeps the pairs of letters. Booleans take about 0.11 of the time of the C++ before. The field of a navigation mesh takes about as long as before. Bevelled edges take about half the time, solidify and extrude about 0.4 and 0.33 of it, the neighbours of a mesh a quarter, sweep and lathe 0.7, loft half and solid text 0.6.",
       "evidence": []
     },
     "platforms": {
@@ -215,12 +220,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/mesh_reduce.cpp, mesh_unwrap.cpp, font.cpp and solids.cpp hold the results of meshoptimizer, xatlas, stb_truetype and the C++ booleans, bevel.cpp those of the C++ bevels and halves, mesh_edit.cpp those of the C++ solidify and extrude, curves.cpp those of the C++ curves and surfaces; nav_generation.cpp has digests of the C++ field; font.cpp also opens broken files.",
+      "note": "tests/fledge/mesh_reduce.cpp, mesh_unwrap.cpp, font.cpp and solids.cpp hold the results of meshoptimizer, xatlas, stb_truetype and the C++ booleans, bevel.cpp those of the C++ bevels and halves, mesh_edit.cpp those of the C++ solidify and extrude, curves.cpp and outlines.cpp those of the C++ curves, surfaces and outlines; nav_generation.cpp has digests of the C++ field; font.cpp also opens broken files.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-engine-initial.md, fledge-engine-unwrap.md, fledge-engine-fonts.md, fledge-engine-solids.md, fledge-engine-navigation.md, fledge-engine-bevel.md, fledge-engine-mesh-edit.md and fledge-engine-curves.md",
+      "note": "docs/agent-handoffs/fledge-engine-initial.md, fledge-engine-unwrap.md, fledge-engine-fonts.md, fledge-engine-solids.md, fledge-engine-navigation.md, fledge-engine-bevel.md, fledge-engine-mesh-edit.md, fledge-engine-curves.md and fledge-engine-outlines.md",
       "evidence": []
     },
     "documentation": {

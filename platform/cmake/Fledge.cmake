@@ -11,7 +11,7 @@ set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -
 find_package(Threads REQUIRED)
 add_library(nemi_fledge STATIC engine/fledge/MeshReduce.cpp engine/fledge/MeshUnwrap.cpp engine/fledge/Font.cpp
     engine/fledge/Solids.cpp engine/fledge/NavField.cpp engine/fledge/Bevel.cpp
-    engine/fledge/MeshEdit.cpp engine/fledge/Curves.cpp)
+    engine/fledge/MeshEdit.cpp engine/fledge/Curves.cpp engine/fledge/Outlines.cpp)
 target_include_directories(nemi_fledge PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
@@ -79,6 +79,9 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_fledge_curves_tests tests/fledge/curves.cpp)
     target_link_libraries(nemi_fledge_curves_tests PRIVATE nemi_fledge)
     add_test(NAME fledge_curves COMMAND nemi_fledge_curves_tests)
+    add_executable(nemi_fledge_outlines_tests tests/fledge/outlines.cpp)
+    target_link_libraries(nemi_fledge_outlines_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_outlines COMMAND nemi_fledge_outlines_tests)
 endif()
 
 # Puts nemi_fdg.dll next to every program of the build. Call it after the last target.

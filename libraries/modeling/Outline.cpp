@@ -1,11 +1,14 @@
 // Modeling library: 3D text and logos — outlines from fonts, SVG and point lists, triangulated and extruded with a
 // chamfer or round bevel. See <nemilib/modeling/Outline.h> for the pipeline and the GPU twin split.
 //
+// Regions, triangles and the inset for the bevel come from engine/fledge/outlines.fdg.
+//
 // GPU-TWIN: exempt — glyph decoding, SVG parsing, curve flattening, nesting and ear clipping are sequential parsing
 // and polygon work over a few hundred points per region, run once per authoring edit (catalog
 // modeling.outline_triangulate). The bevel ring vertices are twinned (outlineRingVertex, GpuOutline.h).
 #include <nemilib/modeling/Outline.h>
 #include "engine/fledge/Font.h"
+#include "engine/fledge/Outlines.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -681,170 +684,6 @@ void bounds(const std::vector<Contour>& cs, float2& lo, float2& hi) {
         }
 }
 
-// ---------------------------------------------------------------- regions and triangulation
-double signedArea(const Contour& c) {
-    double a = 0;
-    for (size_t i = 0; i < c.size(); ++i) {
-        const auto p = c[i], q = c[(i + 1) % c.size()];
-        a += double(p.x) * q.y - double(q.x) * p.y;
-    }
-    return a * .5;
-}
-bool pointInContour(float2 p, const Contour& c) {
-    bool inside = false;
-    for (size_t i = 0, j = c.size() - 1; i < c.size(); j = i++) {
-        const auto a = c[i], b = c[j];
-        if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
-    }
-    return inside;
-}
-// Drop repeated and collinear points.
-Contour clean(const Contour& c, float eps) {
-    Contour out;
-    for (auto p : c)
-        if (out.empty() || std::abs(p.x - out.back().x) > eps || std::abs(p.y - out.back().y) > eps) out.push_back(p);
-    while (out.size() > 1 && std::abs(out.front().x - out.back().x) <= eps && std::abs(out.front().y - out.back().y) <= eps) out.pop_back();
-    bool changed = true;
-    while (changed && out.size() >= 3) {
-        changed = false;
-        for (size_t i = 0; i < out.size() && out.size() >= 3; ++i) {
-            const auto a = out[(i + out.size() - 1) % out.size()], b = out[i], c2 = out[(i + 1) % out.size()];
-            const double cr = (double(b.x) - a.x) * (double(c2.y) - a.y) - (double(b.y) - a.y) * (double(c2.x) - a.x);
-            const double len = std::hypot(double(c2.x) - a.x, double(c2.y) - a.y);
-            if (std::abs(cr) <= double(eps) * std::max(len, double(eps)) * .5) {
-                out.erase(out.begin() + ptrdiff_t(i));
-                changed = true;
-                --i;
-            }
-        }
-    }
-    return out;
-}
-
-struct Region {
-    int outer = -1;
-    std::vector<int> holes;
-};
-
-// Ear clipping of one region (outer CCW, holes CW) after bridging the holes into the outer contour (Eberly).
-// Returns triangles as indices into `points` (the region's concatenated contour points), CCW.
-std::vector<std::array<uint32_t, 3>> triangulateRegion(const std::vector<float2>& points, const std::vector<std::vector<uint32_t>>& rings) {
-    auto P = [&](uint32_t k) { return points[k]; };
-    auto cross = [&](uint32_t a, uint32_t b, uint32_t c) {
-        const auto pa = P(a), pb = P(b), pc = P(c);
-        return (double(pb.x) - pa.x) * (double(pc.y) - pa.y) - (double(pb.y) - pa.y) * (double(pc.x) - pa.x);
-    };
-    std::vector<uint32_t> poly = rings[0];
-    // holes sorted by max x, rightmost first
-    std::vector<size_t> order;
-    for (size_t h = 1; h < rings.size(); ++h) order.push_back(h);
-    auto maxX = [&](size_t h) {
-        size_t best = 0;
-        for (size_t k = 1; k < rings[h].size(); ++k)
-            if (P(rings[h][k]).x > P(rings[h][best]).x) best = k;
-        return best;
-    };
-    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return P(rings[a][maxX(a)]).x > P(rings[b][maxX(b)]).x; });
-    for (size_t h : order) {
-        const auto& hole = rings[h];
-        const size_t mi = maxX(h);
-        const float2 m = P(hole[mi]);
-        // nearest edge hit by the ray +x from m
-        double bestX = std::numeric_limits<double>::max();
-        size_t bestEdge = SIZE_MAX;
-        for (size_t k = 0; k < poly.size(); ++k) {
-            const float2 a = P(poly[k]), b = P(poly[(k + 1) % poly.size()]);
-            if (a.y == b.y || m.y < std::min(a.y, b.y) || m.y > std::max(a.y, b.y)) continue;
-            const double x = a.x + (double(m.y) - a.y) * (double(b.x) - a.x) / (double(b.y) - a.y);
-            if (x >= m.x - 1e-9 && x < bestX) {
-                bestX = x;
-                bestEdge = k;
-            }
-        }
-        require(bestEdge != SIZE_MAX, "cannot connect a hole to its outline");
-        size_t candidate = P(poly[bestEdge]).x > P(poly[(bestEdge + 1) % poly.size()]).x ? bestEdge : (bestEdge + 1) % poly.size();
-        const float2 I{float(bestX), m.y}, cp = P(poly[candidate]);
-        // reflex vertices inside triangle (m, I, candidate) take precedence: the one with the smallest angle to +x
-        double bestAngle = std::numeric_limits<double>::max();
-        auto inTri = [&](float2 q, float2 a, float2 b, float2 c) {
-            auto s = [](float2 p1, float2 p2, float2 p3) {
-                return (double(p2.x) - p1.x) * (double(p3.y) - p1.y) - (double(p2.y) - p1.y) * (double(p3.x) - p1.x);
-            };
-            const double d1 = s(a, b, q), d2 = s(b, c, q), d3 = s(c, a, q);
-            const bool neg = d1 < 0 || d2 < 0 || d3 < 0, pos = d1 > 0 || d2 > 0 || d3 > 0;
-            return !(neg && pos);
-        };
-        for (size_t k = 0; k < poly.size(); ++k) {
-            if (k == candidate) continue;
-            const float2 q = P(poly[k]);
-            if (q.x < m.x) continue;
-            const uint32_t prev = poly[(k + poly.size() - 1) % poly.size()], next = poly[(k + 1) % poly.size()];
-            if (cross(prev, poly[k], next) > 0) continue;   // convex
-            if (!inTri(q, m, I, cp)) continue;
-            const double ang = std::atan2(std::abs(double(q.y) - m.y), double(q.x) - m.x);
-            if (ang < bestAngle) {
-                bestAngle = ang;
-                candidate = k;
-            }
-        }
-        std::vector<uint32_t> merged;
-        merged.reserve(poly.size() + hole.size() + 2);
-        for (size_t k = 0; k <= candidate; ++k) merged.push_back(poly[k]);
-        for (size_t k = 0; k <= hole.size(); ++k) merged.push_back(hole[(mi + k) % hole.size()]);
-        merged.push_back(poly[candidate]);
-        for (size_t k = candidate + 1; k < poly.size(); ++k) merged.push_back(poly[k]);
-        poly = std::move(merged);
-    }
-    std::vector<std::array<uint32_t, 3>> tris;
-    std::vector<uint32_t> ids = poly;
-    auto inside = [&](uint32_t a, uint32_t b, uint32_t c, uint32_t q) {
-        const float2 pq = P(q);
-        if ((pq.x == P(a).x && pq.y == P(a).y) || (pq.x == P(b).x && pq.y == P(b).y) || (pq.x == P(c).x && pq.y == P(c).y)) return false;
-        return cross(a, b, q) >= 0 && cross(b, c, q) >= 0 && cross(c, a, q) >= 0;
-    };
-    size_t k = 0, misses = 0;
-    while (ids.size() > 3) {
-        const size_t n = ids.size();
-        k %= n;
-        const uint32_t a = ids[(k + n - 1) % n], b = ids[k], c = ids[(k + 1) % n];
-        bool ear = cross(a, b, c) > 0;
-        // only reflex vertices can lie inside a convex corner of a simple polygon
-        for (size_t j = 0; j < n && ear; ++j) {
-            const uint32_t q = ids[j];
-            if (q == a || q == b || q == c) continue;
-            if (cross(ids[(j + n - 1) % n], q, ids[(j + 1) % n]) > 0) continue;
-            if (inside(a, b, c, q)) ear = false;
-        }
-        if (ear) {
-            tris.push_back({a, b, c});
-            ids.erase(ids.begin() + ptrdiff_t(k));
-            if (k > 0) --k;
-            misses = 0;
-            continue;
-        }
-        if (++misses <= n) {
-            ++k;
-            continue;
-        }
-        // Degenerate remainder (touching contours or rounding): clip the largest convex corner.
-        size_t best = SIZE_MAX;
-        double area = 0;
-        for (size_t j = 0; j < n; ++j) {
-            const double cr = cross(ids[(j + n - 1) % n], ids[j], ids[(j + 1) % n]);
-            if (cr > area) {
-                area = cr;
-                best = j;
-            }
-        }
-        if (best == SIZE_MAX) break;   // nothing with positive area left
-        tris.push_back({ids[(best + n - 1) % n], ids[best], ids[(best + 1) % n]});
-        ids.erase(ids.begin() + ptrdiff_t(best));
-        misses = 0;
-    }
-    if (ids.size() == 3 && cross(ids[0], ids[1], ids[2]) > 0) tris.push_back({ids[0], ids[1], ids[2]});
-    return tris;
-}
-
 bool same(float3 a, float3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 void vertex(Mesh& m, float3 p, float3 n, float2 uv) {
     ModelVertex v{};
@@ -898,229 +737,33 @@ ExtrudeResult extrudeOutlines(const Outlines& outlines, const ExtrudeOptions& o,
     bounds(outlines.contours, lo, hi);
     const float extent = std::max(hi.x - lo.x, hi.y - lo.y);
     require(outlines.contours.size() && extent > 0, "outline is empty");
-    const float eps = extent * 1e-6f;
-    // clean, orient by nesting depth (even = solid CCW, odd = hole CW)
-    std::vector<Contour> cs;
+    const float asked = std::min(o.bevel, o.depth * .5f);
+    if (asked < o.bevel) r.warnings.push_back("bevel clamped to half the depth");
+    std::vector<fledge::FlatPoint> given;
+    std::vector<uint32_t> ends;
     for (const auto& c : outlines.contours) {
-        auto k = clean(c, eps);
-        if (k.size() >= 3 && std::abs(signedArea(k)) > double(eps) * eps) cs.push_back(std::move(k));
+        for (auto p : c) given.push_back({p.x, p.y});
+        ends.push_back(uint32_t(given.size()));
     }
-    require(!cs.empty(), "outline has no area");
-    std::vector<double> area(cs.size());
-    std::vector<int> depth(cs.size(), 0), parent(cs.size(), -1);
-    for (size_t i = 0; i < cs.size(); ++i) area[i] = std::abs(signedArea(cs[i]));
-    for (size_t i = 0; i < cs.size(); ++i) {
-        // a probe point just inside the first edge's midpoint avoids shared vertices
-        const float2 probe{(cs[i][0].x + cs[i][1].x) * .5f, (cs[i][0].y + cs[i][1].y) * .5f};
-        double parentArea = std::numeric_limits<double>::max();
-        for (size_t j = 0; j < cs.size(); ++j) {
-            if (i == j || area[j] <= area[i]) continue;
-            if (pointInContour(probe, cs[j])) {
-                ++depth[i];
-                if (area[j] < parentArea) {
-                    parentArea = area[j];
-                    parent[i] = int(j);
-                }
-            }
-        }
-    }
-    std::vector<Region> regions;
-    std::vector<int> regionOf(cs.size(), -1);
-    for (size_t i = 0; i < cs.size(); ++i) {
-        const bool hole = depth[i] % 2 == 1;
-        const bool ccw = signedArea(cs[i]) > 0;
-        if (hole == ccw) std::reverse(cs[i].begin(), cs[i].end());
-        if (!hole) {
-            regionOf[i] = int(regions.size());
-            regions.push_back({int(i), {}});
-        }
-    }
-    for (size_t i = 0; i < cs.size(); ++i)
-        if (depth[i] % 2 == 1 && parent[i] >= 0 && regionOf[size_t(parent[i])] >= 0) {
-            regions[size_t(regionOf[size_t(parent[i])])].holes.push_back(int(i));
-            ++r.holes;
-        }
-    r.regions = int(regions.size());
-    // per-region point lists, triangulation and ring vertices
-    struct RegionData {
-        std::vector<float2> points;
-        std::vector<std::vector<uint32_t>> rings;
-        std::vector<std::array<uint32_t, 3>> tris;
-        std::vector<OutlineVertex> verts;
-        std::vector<float2> miters;   // inward unit-offset miters
-        std::vector<std::array<uint32_t, 3>> capTris;   // caps on the inset contour (vertex indices)
-    };
-    std::vector<RegionData> data(regions.size());
-    for (size_t ri = 0; ri < regions.size(); ++ri) {
-        if (cancel && cancel->load()) throw std::runtime_error("build cancelled");
-        auto& d = data[ri];
-        std::vector<int> members{regions[ri].outer};
-        members.insert(members.end(), regions[ri].holes.begin(), regions[ri].holes.end());
-        for (int ci : members) {
-            std::vector<uint32_t> ring;
-            for (auto p : cs[size_t(ci)]) {
-                ring.push_back(uint32_t(d.points.size()));
-                d.points.push_back(p);
-            }
-            d.rings.push_back(std::move(ring));
-        }
-        r.points += int(d.points.size());
-        d.tris = triangulateRegion(d.points, d.rings);
-        // contour vertices: edge normals, miters, smooth flags
-        d.verts.resize(d.points.size());
-        d.miters.resize(d.points.size());
-        const float cosSmooth = std::cos(o.smoothAngle);
-        for (const auto& ring : d.rings)
-            for (size_t k = 0; k < ring.size(); ++k) {
-                const float2 a = d.points[ring[(k + ring.size() - 1) % ring.size()]], b = d.points[ring[k]], c = d.points[ring[(k + 1) % ring.size()]];
-                auto edgeNormal = [](float2 p, float2 q) {
-                    const float dx = q.x - p.x, dy = q.y - p.y, l = std::sqrt(dx * dx + dy * dy);
-                    return l > 0 ? float2{dy / l, -dx / l} : float2{0, 0};
-                };
-                OutlineVertex v;
-                v.point = b;
-                v.normalIn = edgeNormal(a, b);
-                v.normalOut = edgeNormal(b, c);
-                const float dotn = v.normalIn.x * v.normalOut.x + v.normalIn.y * v.normalOut.y;
-                v.smooth = dotn >= cosSmooth ? 1u : 0u;
-                // inward miter: -(nIn + nOut) / (1 + dot). Material is on the left of every ring, so a right turn is a
-                // concave corner: its miter is exact (up to 64, the offset edges must meet there); convex spikes are
-                // clamped near 5.6 (a shorter miter only blunts the inset tip).
-                const bool concave = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) < 0;
-                const float denom = std::max(1 + dotn, concave ? 1.f / 2048 : .0625f);
-                d.miters[ring[k]] = {-(v.normalIn.x + v.normalOut.x) / denom, -(v.normalIn.y + v.normalOut.y) / denom};
-                v.target = b;
-                d.verts[ring[k]] = v;
-            }
-    }
-    // bevel: clamp to depth / 2, then halve while the inset cap would fold (thin strokes)
-    float bevel = std::min(o.bevel, o.depth * .5f);
-    if (bevel < o.bevel) r.warnings.push_back("bevel clamped to half the depth");
-    // Insetting by w moves each contour vertex along its miter. Where a rounded corner or a tight curve is smaller than
-    // w its short edges would invert; such runs of edges collapse to their mean inset point (their targets merge,
-    // so every ring moves straight towards it). The bevel is halved only when a whole contour vanishes or the inset cap
+    if (cancel && cancel->load()) throw std::runtime_error("build cancelled");
+    // Regions with their holes, cut into triangles. Insetting by the bevel moves each contour vertex along its miter; runs
+    // of edges too short for it collapse to one point. The bevel is halved when a whole contour vanishes or the inset cap
     // folds over more than 1% of its area (strokes thinner than twice the bevel).
-    auto prepare = [&](float w) {
-        for (auto& d : data)
-            for (size_t i = 0; i < d.verts.size(); ++i)
-                d.verts[i].target = {d.verts[i].point.x + d.miters[i].x * w, d.verts[i].point.y + d.miters[i].y * w};
-        if (w <= 0) {
-            for (auto& d : data) d.capTris = d.tris;
-            return true;
-        }
-        double capArea = 0, flipped = 0;
-        for (auto& d : data) {
-            for (const auto& ring : d.rings) {
-                const size_t n = ring.size();
-                auto target = [&](size_t k) { return d.verts[ring[k % n]].target; };
-                for (int pass = 0; pass < 64; ++pass) {
-                    std::vector<char> bad(n, 0);
-                    size_t count = 0;
-                    for (size_t k = 0; k < n; ++k) {
-                        const auto& a = d.verts[ring[k]];
-                        const auto& b = d.verts[ring[(k + 1) % n]];
-                        const float2 ta = target(k), tb = target(k + 1);
-                        const float ex = b.point.x - a.point.x, ey = b.point.y - a.point.y;
-                        const float fx = tb.x - ta.x, fy = tb.y - ta.y;
-                        // inverted, or shrunk to nothing (already collapsed edges stay collapsed and are not bad)
-                        if (ex * fx + ey * fy < 0) bad[k] = 1, ++count;
-                    }
-                    if (!count) break;
-                    if (count + 1 >= n) return false;   // the whole contour is eaten by the bevel
-                    // runs of bad edges (cyclic); start after a good edge
-                    size_t start = 0;
-                    while (bad[start]) ++start;
-                    for (size_t step = 0; step < n;) {
-                        const size_t k = (start + step) % n;
-                        if (!bad[k]) {
-                            ++step;
-                            continue;
-                        }
-                        size_t len = 0;
-                        while (step + len < n && bad[(start + step + len) % n]) ++len;
-                        // edges k .. k+len-1 cover vertices k .. k+len
-                        float2 q{0, 0};
-                        for (size_t j = 0; j <= len; ++j) {
-                            const float2 t = target(k + j);
-                            q.x += t.x;
-                            q.y += t.y;
-                        }
-                        q.x /= float(len + 1);
-                        q.y /= float(len + 1);
-                        for (size_t j = 0; j <= len; ++j) d.verts[ring[(k + j) % n]].target = q;
-                        step += len;
-                    }
-                    if (pass == 63) return false;
-                }
-            }
-            // caps on the inset contour: re-triangulate the targets (collapsed runs merged); the inset outline must keep
-            // its orientation and the triangles must cover its area
-            std::vector<float2> pts;
-            std::vector<uint32_t> back;
-            std::vector<std::vector<uint32_t>> loops;
-            double want = 0;
-            for (const auto& ring : d.rings) {
-                std::vector<uint32_t> loop;
-                Contour c;
-                for (uint32_t vi : ring) {
-                    const float2 t = d.verts[vi].target;
-                    if (!loop.empty() && pts.back().x == t.x && pts.back().y == t.y) continue;
-                    loop.push_back(uint32_t(pts.size()));
-                    pts.push_back(t);
-                    back.push_back(vi);
-                    c.push_back(t);
-                }
-                while (loop.size() > 1 && pts[loop.front()].x == pts[loop.back()].x && pts[loop.front()].y == pts[loop.back()].y) {
-                    loop.pop_back();
-                    c.pop_back();
-                }
-                if (loop.size() < 3) return false;
-                const double ar = signedArea(c);
-                const bool outer = loops.empty();
-                if (outer ? ar <= 0 : ar >= 0) return false;   // inset outline turned inside out
-                want += ar;
-                loops.push_back(std::move(loop));
-            }
-            std::vector<std::array<uint32_t, 3>> tris;
-            try {
-                tris = triangulateRegion(pts, loops);
-            } catch (const std::exception&) {
-                return false;
-            }
-            double got = 0;
-            d.capTris.clear();
-            for (const auto& t : tris) {
-                got += .5 * ((double(pts[t[1]].x) - pts[t[0]].x) * (double(pts[t[2]].y) - pts[t[0]].y) -
-                             (double(pts[t[1]].y) - pts[t[0]].y) * (double(pts[t[2]].x) - pts[t[0]].x));
-                d.capTris.push_back({back[t[0]], back[t[1]], back[t[2]]});
-            }
-            capArea += want;
-            flipped += std::abs(got - want);
-
-        }
-        return flipped <= capArea * .01;
-    };
-    if (bevel > 0) {
-        const float requested = bevel;
-        int tries = 0;
-        while (bevel > 0 && !prepare(bevel) && tries < 10) {
-            bevel *= .5f;
-            ++tries;
-        }
-        if (!prepare(bevel)) {
-            bevel = 0;
-            prepare(0);
-        }
-        if (bevel < requested) {
-            char buf[128];
-            std::snprintf(buf, sizeof buf, "bevel reduced from %.4g to %.4g m: strokes are thinner than twice the bevel", double(requested),
-                          double(bevel));
-            r.warnings.push_back(buf);
-        }
-    } else {
-        prepare(0);
+    const auto plan = fledge::planOutlines(given, ends, extent * 1e-6f, asked, std::cos(o.smoothAngle));
+    require(plan.failure.empty(), plan.failure);
+    r.regions = int(plan.regionRings.size());
+    r.holes = plan.holes;
+    r.points = int(plan.points.size());
+    const float bevel = r.bevel = plan.bevel;
+    if (bevel < asked) {
+        char buf[128];
+        std::snprintf(buf, sizeof buf, "bevel reduced from %.4g to %.4g m: strokes are thinner than twice the bevel", double(asked), double(bevel));
+        r.warnings.push_back(buf);
     }
-    r.bevel = bevel;
+    std::vector<OutlineVertex> verts;
+    verts.reserve(plan.points.size());
+    for (const auto& p : plan.points)
+        verts.push_back({{p.point.x, p.point.y}, {p.target.x, p.target.y}, {p.before.x, p.before.y}, {p.after.x, p.after.y}, uint32_t(p.smooth)});
     // profile rings back (z = -depth/2) to front, and which consecutive pairs are joined by side quads
     const float h = o.depth * .5f, s = h - bevel;
     std::vector<OutlineRing> rings;
@@ -1150,22 +793,24 @@ ExtrudeResult extrudeOutlines(const Outlines& outlines, const ExtrudeOptions& o,
     }
     if (inputs) {
         inputs->rings = rings;
-        inputs->vertices.clear();
-        for (const auto& d : data) inputs->vertices.insert(inputs->vertices.end(), d.verts.begin(), d.verts.end());
+        inputs->vertices = verts;
     }
     Mesh& m = r.mesh;
     const float inv = 1 / extent;
-    for (auto& d : data) {
+    size_t start = 0, ringAt = 0, capAt = 0;
+    for (size_t region = 0; region < plan.regionRings.size(); ++region) {
         if (cancel && cancel->load()) throw std::runtime_error("build cancelled");
+        const size_t ringEnd = plan.regionRings[region], capEnd = plan.regionCaps[region], end = plan.ringEnds[ringEnd - 1];
         // ring vertices (twinned): out[ring][vertex]
-        std::vector<std::vector<OutlineRingOut>> out(rings.size(), std::vector<OutlineRingOut>(d.verts.size()));
+        std::vector<std::vector<OutlineRingOut>> out(rings.size(), std::vector<OutlineRingOut>(end - start));
         for (size_t k = 0; k < rings.size(); ++k)
-            for (size_t i = 0; i < d.verts.size(); ++i) out[k][i] = outlineRingVertex(d.verts[i], rings[k]);
+            for (size_t i = start; i < end; ++i) out[k][i - start] = outlineRingVertex(verts[i], rings[k]);
         // side walls, one column of vertices per edge end
-        for (const auto& ring : d.rings)
-            for (size_t e = 0; e < ring.size(); ++e) {
-                const uint32_t ia = ring[e], ib = ring[(e + 1) % ring.size()];
-                const float edgeLen = std::hypot(d.points[ib].x - d.points[ia].x, d.points[ib].y - d.points[ia].y);
+        for (size_t first = start; ringAt < ringEnd; first = plan.ringEnds[ringAt++])
+            for (size_t e = first; e < plan.ringEnds[ringAt]; ++e) {
+                const size_t ia = e - start, ib = (e + 1 < plan.ringEnds[ringAt] ? e + 1 : first) - start;
+                const float2 from = verts[start + ia].point, to = verts[start + ib].point;
+                const float edgeLen = std::hypot(to.x - from.x, to.y - from.y);
                 for (size_t k = 0; k + 1 < rings.size(); ++k) {
                     if (!join[k]) continue;
                     const uint32_t base = uint32_t(m.vertices.size());
@@ -1188,8 +833,9 @@ ExtrudeResult extrudeOutlines(const Outlines& outlines, const ExtrudeOptions& o,
         auto cap = [&](const std::vector<OutlineRingOut>& ringOut, bool front) {
             const uint32_t base = uint32_t(m.vertices.size());
             for (size_t i = 0; i < ringOut.size(); ++i)
-                vertex(m, ringOut[i].position, {0, 0, front ? 1.f : -1.f}, {(d.points[i].x - lo.x) * inv, (d.points[i].y - lo.y) * inv});
-            for (const auto& t : d.capTris) {
+                vertex(m, ringOut[i].position, {0, 0, front ? 1.f : -1.f}, {(verts[start + i].point.x - lo.x) * inv, (verts[start + i].point.y - lo.y) * inv});
+            for (size_t c = capAt; c < capEnd; c += 3) {
+                const std::array<uint32_t, 3> t{uint32_t(plan.caps[c] - start), uint32_t(plan.caps[c + 1] - start), uint32_t(plan.caps[c + 2] - start)};
                 if (same(ringOut[t[0]].position, ringOut[t[1]].position) || same(ringOut[t[1]].position, ringOut[t[2]].position) ||
                     same(ringOut[t[2]].position, ringOut[t[0]].position))
                     continue;   // collapsed by the bevel
@@ -1202,6 +848,8 @@ ExtrudeResult extrudeOutlines(const Outlines& outlines, const ExtrudeOptions& o,
         if (o.back) cap(out.front(), false);
         if (o.front) cap(out.back(), true);
         require(m.vertices.size() <= 500000 && m.indices.size() <= 1500000, "geometry budget exceeded");
+        start = end;
+        capAt = capEnd;
     }
     return r;
 }

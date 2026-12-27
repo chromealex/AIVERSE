@@ -7,6 +7,7 @@ use decimate
 use fonts
 use mesh_edit
 use nav_field
+use outlines
 use solids
 use triangle_order
 use unwrap
@@ -157,10 +158,28 @@ fn _give_surface(m: mesh_edit.Surface, made, counts: [int]) -> [mesh_edit.Vertex
 }
 
 // The outlines of all sections lie one after the other.
-@export(nemi_fdg_loft) fn loft(outlines: [curves.Flat], sections: [curves.Section], style: curves.Loft, made, counts: [int]) -> [mesh_edit.Vertex]! {
-	return _give_surface(curves.loft(outlines, sections, style)?, made, counts)
+@export(nemi_fdg_loft) fn loft(all: [curves.Flat], sections: [curves.Section], style: curves.Loft, made, counts: [int]) -> [mesh_edit.Vertex]! {
+	return _give_surface(curves.loft(all, sections, style)?, made, counts)
 }
 
 @export(nemi_fdg_lathe) fn lathe(outline: [curves.Flat], style: curves.Lathe, made, counts: [int]) -> [mesh_edit.Vertex]! {
 	return _give_surface(curves.lathe(outline, style)?, made, counts)
+}
+
+// Prepares outlines that end at `ends` in `points` to become solid. The lists get what the fields of outlines.Plan have,
+// `counts` the numbers of rings, regions, corners of caps and holes. `width` is the bevel asked for and gets the one that fits.
+@export(nemi_fdg_outlines) fn outlines_plan(points: [curves.Flat], ends: [int], eps, smooth: f32, width: [f32], ring_ends, region_rings, caps, region_caps, counts: [int]) -> [outlines.Rimmed]! {
+	let p = outlines.plan(points, ends, eps, width[0], smooth)?
+	for i in 0..len(p.ring_ends) { ring_ends[i] = p.ring_ends[i] }
+	for i in 0..len(p.region_rings) {
+		region_rings[i] = p.region_rings[i]
+		region_caps[i] = p.region_caps[i]
+	}
+	for i in 0..len(p.caps) { caps[i] = p.caps[i] }
+	counts[0] = len(p.ring_ends)
+	counts[1] = len(p.region_rings)
+	counts[2] = len(p.caps)
+	counts[3] = p.holes
+	width[0] = p.bevel
+	return p.points
 }
