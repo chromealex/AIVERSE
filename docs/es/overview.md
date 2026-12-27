@@ -298,7 +298,7 @@ Más: `engine/i18n/README.md`.
 ## Interfaz del juego (RmlUi, HTML/CSS)
 
 El menú, el HUD, la tarjeta de órdenes, el minimapa y la pausa del cliente son documentos RmlUi (marcado `.rml`, estilos
-`.rcss`), no código. El motor los dibuja con su RHI (GL/Metal); las fuentes pasan por stb_truetype (latín + cirílico).
+`.rcss`), no código. El motor los dibuja con su RHI (GL/Metal); las fuentes pasan por engine/fledge/Font.h (latín + cirílico).
 
 - Documentos por defecto: `engine/assets/ui/` (`menu.rml`, `hud.rml`, `theme.rcss`).
 - Un juego sustituye cualquier archivo poniendo `ui/<mismo nombre>` en su carpeta: por ejemplo, solo `ui/theme.rcss` —

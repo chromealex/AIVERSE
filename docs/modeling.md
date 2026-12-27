@@ -591,7 +591,7 @@ z = 0, front face towards +Z). Common extrusion keys: `depth` (m, default 0.05; 
 `smoothAngle` (degrees, default 35: side edges sharper than this stay hard), `front`/`back` caps, and `anchor`
 `bottom` (default: lowest point at y = 0, centred in x), `baseline` (text as laid out) or `center`.
 
-- **Text**: glyph outlines from stb_truetype (TrueType quadratic and CFF cubic curves, kerning). Built-in fonts are
+- **Text**: glyph outlines from engine/fledge/Font.h (TrueType quadratic and CFF cubic curves, kerning). Built-in fonts are
   Inter SemiBold and Inter Regular (SIL OFL, `third_party/fonts/inter`), embedded in the library. A project font is a
   project-relative path (no `..`, must stay inside the project). `size` is the cap height (the height of "H").
   Missing glyphs are skipped with a warning naming the code point.

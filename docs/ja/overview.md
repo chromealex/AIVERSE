@@ -287,7 +287,7 @@ nemibuild --project ~/NemiGames/dune2 --target macos
 ## ゲームの UI（RmlUi、HTML/CSS）
 
 クライアントのメニュー、HUD、コマンドカード、ミニマップ、ポーズは、コードではなく RmlUi のドキュメント（マークアップ `.rml`、スタイル
-`.rcss`）です。エンジンは独自の RHI（GL/Metal）でそれを描画し、フォントは stb_truetype（ラテン文字 + キリル文字）で描きます。
+`.rcss`）です。エンジンは独自の RHI（GL/Metal）でそれを描画し、フォントは engine/fledge/Font.h（ラテン文字 + キリル文字）で描きます。
 
 - 既定のドキュメント：`engine/assets/ui/`（`menu.rml`、`hud.rml`、`theme.rcss`）。
 - ゲームは自分のフォルダに `ui/<同じ名前>` を置けば任意のファイルを上書きできます。たとえば `ui/theme.rcss` だけを置けば、既定のマークアップの

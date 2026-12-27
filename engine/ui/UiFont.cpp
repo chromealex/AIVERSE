@@ -13,7 +13,7 @@
 #include <cmath>
 #include <cstring>
 
-#include "stb_truetype.h"
+#include "engine/fledge/Font.h"
 #include "engine/i18n/TextDirection.h"
 
 namespace nemi::ui {
@@ -25,7 +25,7 @@ struct UiFontEngine::File {
     Rml::Style::FontWeight weight = Rml::Style::FontWeight::Normal;
     bool fallback = false;  // glyph source for text the chosen face cannot draw (CJK, Arabic...)
     std::string source;     // file name for de-duplication of fallback fonts
-    stbtt_fontinfo info{};
+    fledge::Font font;      // reads data
 };
 
 struct UiFontEngine::Face {
@@ -55,7 +55,14 @@ struct UiFontEngine::Face {
         rowH = 0;
         atlasDirty = true;
     }
-    float kern(uint32_t a, uint32_t b) const { return a ? float(stbtt_GetCodepointKernAdvance(&file->info, int(a), int(b))) * scale : 0.0f; }
+    // Every layout of a text asks for its pairs again, and there are few different ones.
+    std::unordered_map<uint64_t, float> kerns;
+    float kern(uint32_t a, uint32_t b) {
+        if (!a) return 0.0f;
+        const auto [it, added] = kerns.try_emplace(uint64_t(a) << 32 | b, 0.0f);
+        if (added) it->second = float(file->font.kern(file->font.glyph(a), file->font.glyph(b))) * scale;
+        return it->second;
+    }
     void syncTexture();
 };
 
@@ -68,16 +75,6 @@ std::string lower(std::string s) {
     return s;
 }
 
-// Family name (name id 1) from the font's name table, UTF-16BE Windows record -> ASCII.
-std::string familyName(const stbtt_fontinfo& info) {
-    int len = 0;
-    const char* n = stbtt_GetFontNameString(&info, &len, STBTT_PLATFORM_ID_MICROSOFT, STBTT_MS_EID_UNICODE_BMP, STBTT_MS_LANG_ENGLISH, 1);
-    std::string out;
-    for (int i = 0; n && i + 1 < len; i += 2)
-        if (n[i] == 0) out += n[i + 1];
-    return out;
-}
-
 } // namespace
 
 const UiFontEngine::Face::Glyph& UiFontEngine::Face::glyph(uint32_t cp) {
@@ -85,9 +82,9 @@ const UiFontEngine::Face::Glyph& UiFontEngine::Face::glyph(uint32_t cp) {
     Glyph g;
     // The face's own font first; a code point it lacks comes from the first font that has it, fallback
     // fonts (language fonts such as Noto Sans SC) before the other families.
-    const stbtt_fontinfo* info = &file->info;
+    const fledge::Font* font = &file->font;
     float sc = scale;
-    int gi = stbtt_FindGlyphIndex(info, int(cp));
+    int gi = font->glyph(cp);
     if (gi == 0 && cp > 32 && pool) {
         // The first miss reads every pending language font at once, so no empty box is cached
         // for a code point one of them has.
@@ -95,22 +92,18 @@ const UiFontEngine::Face::Glyph& UiFontEngine::Face::glyph(uint32_t cp) {
         for (int pass = 0; pass < 2 && gi == 0; ++pass)
             for (auto& other : *pool) {
                 if (other.get() == file || other->fallback != (pass == 0)) continue;
-                if (const int og = stbtt_FindGlyphIndex(&other->info, int(cp))) {
-                    info = &other->info;
-                    sc = stbtt_ScaleForMappingEmToPixels(info, float(size));
+                if (const int og = other->font.glyph(cp)) {
+                    font = &other->font;
+                    sc = font->scale(float(size));
                     gi = og;
                     break;
                 }
             }
     }
-    int adv = 0, lsb = 0;
-    stbtt_GetGlyphHMetrics(info, gi, &adv, &lsb);
-    g.advance = float(adv) * sc + (fakeBold ? 1.0f : 0.0f);
-    int x0, y0, x1, y1;
-    stbtt_GetGlyphBitmapBox(info, gi, sc, sc, &x0, &y0, &x1, &y1);
-    const int pad = fakeBold ? 1 : 0;
-    const int w = x1 - x0 + pad, h = y1 - y0;
-    if (w > 0 && h > 0 && cp > 32) {
+    g.advance = float(font->space(gi).advance) * sc + (fakeBold ? 1.0f : 0.0f);
+    const fledge::FontPicture picture = cp > 32 ? font->draw(gi, sc) : fledge::FontPicture{};
+    if (!picture.pixels.empty()) {
+        const int w = picture.width + (fakeBold ? 1 : 0), h = picture.height;
         if (penX + w + 1 > aw) { penX = 1; penY += rowH + 1; rowH = 0; }
         while (penY + h + 1 > ah && ah < kMaxAtlas) { // grow downwards, keeping existing glyphs in place
             ah *= 2;
@@ -118,11 +111,11 @@ const UiFontEngine::Face::Glyph& UiFontEngine::Face::glyph(uint32_t cp) {
         }
         if (penY + h + 1 <= ah && w + 2 <= aw) {
             uint8_t* dst = atlas.data() + size_t(penY) * size_t(aw) + size_t(penX);
-            stbtt_MakeGlyphBitmap(info, dst, w - pad, h, aw, sc, sc, gi);
+            for (int y = 0; y < h; ++y) std::memcpy(dst + size_t(y) * size_t(aw), &picture.pixels[size_t(y) * size_t(picture.width)], size_t(picture.width));
             if (fakeBold)
                 for (int y = 0; y < h; ++y)
                     for (int x = w - 1; x > 0; --x) dst[y * aw + x] = std::max(dst[y * aw + x], dst[y * aw + x - 1]);
-            g.x0 = x0; g.y0 = y0; g.w = w; g.h = h; g.ax = penX; g.ay = penY;
+            g.x0 = picture.left; g.y0 = picture.top; g.w = w; g.h = h; g.ax = penX; g.ay = penY;
             penX += w + 1;
             rowH = std::max(rowH, h);
             atlasDirty = true;
@@ -208,17 +201,15 @@ bool UiFontEngine::loadPendingFonts() {
 bool UiFontEngine::addFont(std::string data, const std::string& family, Rml::Style::FontStyle style, Rml::Style::FontWeight weight) {
     auto f = std::make_unique<File>();
     f->data = std::move(data);
-    const auto* bytes = reinterpret_cast<const unsigned char*>(f->data.data());
-    const int offset = stbtt_GetFontOffsetForIndex(bytes, 0);
-    if (offset < 0 || !stbtt_InitFont(&f->info, bytes, offset)) {
+    if (!f->font.open(f->data)) {
         Rml::Log::Message(Rml::Log::LT_ERROR, "ui font: '%s' is not a TrueType font", family.c_str());
         return false;
     }
-    f->family = lower(family.empty() ? familyName(f->info) : family);
+    f->family = lower(family.empty() ? f->font.family() : family);
     f->style = style;
     if (weight == Rml::Style::FontWeight::Auto) {
         weight = Rml::Style::FontWeight::Normal;
-        if (lower(familyName(f->info)).find("bold") != std::string::npos) weight = Rml::Style::FontWeight::Bold;
+        if (lower(f->font.family()).find("bold") != std::string::npos) weight = Rml::Style::FontWeight::Bold;
     }
     f->weight = weight;
     files_.push_back(std::move(f));
@@ -267,16 +258,15 @@ Rml::FontFaceHandle UiFontEngine::GetFontFaceHandle(const Rml::String& family, R
     fc->engine = this;
     fc->size = size;
     fc->fakeBold = fakeBold;
-    fc->scale = stbtt_ScaleForMappingEmToPixels(&best->info, float(size));
-    int asc, desc, gap;
-    if (!stbtt_GetFontVMetricsOS2(&best->info, &asc, &desc, &gap)) stbtt_GetFontVMetrics(&best->info, &asc, &desc, &gap);
+    fc->scale = best->font.scale(float(size));
+    const auto [asc, desc, gap] = best->font.lines();
     Rml::FontMetrics& m = fc->metrics;
     m.size = size;
     m.ascent = float(asc) * fc->scale;
     m.descent = float(-desc) * fc->scale;
     m.line_spacing = float(asc - desc + gap) * fc->scale;
-    int x0, y0, x1, y1;
-    m.x_height = stbtt_GetCodepointBox(&best->info, 'x', &x0, &y0, &x1, &y1) ? float(y1) * fc->scale : float(size) * 0.5f;
+    fledge::FontBox x;
+    m.x_height = best->font.box(best->font.glyph('x'), x) ? float(x.top) * fc->scale : float(size) * 0.5f;
     m.underline_position = std::max(1.0f, float(size) * 0.1f);
     m.underline_thickness = std::max(1.0f, float(size) / 14.0f);
     // Most UI text is Latin + Cyrillic: rasterize those up front so text rarely forces an atlas rebuild.

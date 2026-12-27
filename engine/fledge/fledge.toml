@@ -6,3 +6,4 @@ capabilities = ""
 [dependencies]
 decimate = { git = "https://github.com/chromealex/fledge", path = "packages/decimate", rev = "f4890505ac8852db5919a6b29fb12299dd9f0216" }
 unwrap = { git = "https://github.com/chromealex/fledge", path = "packages/unwrap", rev = "f4890505ac8852db5919a6b29fb12299dd9f0216" }
+glyphs = { git = "https://github.com/chromealex/fledge", path = "packages/glyphs", rev = "22993e199a2cef116d82b95dbaa6e15624e32289" }

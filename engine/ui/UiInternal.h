@@ -1,4 +1,4 @@
-// Private RmlUi backends of UiLayer: renderer over gfx::Device and a stb_truetype font engine.
+// Private RmlUi backends of UiLayer: renderer over gfx::Device and a font engine over engine/fledge/Font.h.
 #pragma once
 #include <RmlUi/Core/FontEngineInterface.h>
 #include <RmlUi/Core/RenderInterface.h>
@@ -92,7 +92,7 @@ private:
     int fbW_ = 0, fbH_ = 0;
 };
 
-// TrueType fonts through stb_truetype; glyphs are rasterized on demand into one atlas per face size.
+// TrueType and OpenType fonts through engine/fledge/Font.h; glyphs are rasterized on demand into one atlas per face size.
 // Any family that wasn't loaded falls back to the first loaded font, so documents never lose text.
 class UiFontEngine final : public Rml::FontEngineInterface {
 public:

@@ -12,7 +12,8 @@ namespace nemi::fledge::detail {
 
 inline constexpr size_t kMost = size_t(std::numeric_limits<int32_t>::max());
 
-// Frees what the calls of this thread gave, however the scope is left.
+// Frees what the calls of this thread gave, however the scope is left. Every call needs one: a thread_local that frees at
+// the end of the thread would run after nemi_fdg.dll has given up its memory for the thread.
 struct ThreadMemory {
     ~ThreadMemory() { nemi_fdg_thread_end(); }
 };

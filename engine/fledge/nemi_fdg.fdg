@@ -2,6 +2,7 @@
 // Engine code calls them through the C++ header of each part, such as MeshReduce.h. After a change here or in a package:
 // python3 tools/fledge/generate.py
 use decimate
+use fonts
 use triangle_order
 use unwrap
 

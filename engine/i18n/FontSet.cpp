@@ -1,28 +1,14 @@
 #include "FontSet.h"
 #include "TextDirection.h"
+#include "engine/fledge/Font.h"
 
 #include <algorithm>
-
-// Private copy of stb_truetype: static functions, so it never clashes with the UI's instance (UiStb.cpp).
-#define STBTT_STATIC
-#define STB_TRUETYPE_IMPLEMENTATION
-#if defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
-#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
-#pragma GCC diagnostic ignored "-Wsign-compare"
-#pragma GCC diagnostic ignored "-Wcast-qual"
-#endif
-#include "stb_truetype.h"
-#if defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
 
 namespace nemi::i18n {
 
 struct FontSet::Font {
     std::string bytes, name;
-    stbtt_fontinfo info{};
+    fledge::Font font; // reads bytes
 };
 
 FontSet::FontSet() = default;
@@ -34,10 +20,7 @@ bool FontSet::add(std::string bytes, std::string name) {
     auto f = std::make_unique<Font>();
     f->bytes = std::move(bytes);
     f->name = std::move(name);
-    const auto* data = reinterpret_cast<const unsigned char*>(f->bytes.data());
-    if (f->bytes.size() < 12) return false;
-    const int offset = stbtt_GetFontOffsetForIndex(data, 0);
-    if (offset < 0 || !stbtt_InitFont(&f->info, data, offset)) return false;
+    if (!f->font.open(f->bytes)) return false;
     fonts_.push_back(std::move(f));
     return true;
 }
@@ -47,7 +30,7 @@ const std::string& FontSet::name(size_t i) const { return fonts_.at(i)->name; }
 
 int FontSet::fontFor(char32_t cp) const {
     for (size_t i = 0; i < fonts_.size(); ++i)
-        if (stbtt_FindGlyphIndex(&fonts_[i]->info, int(cp)) != 0) return int(i);
+        if (fonts_[i]->font.glyph(uint32_t(cp)) != 0) return int(i);
     return -1;
 }
 
@@ -73,19 +56,19 @@ float FontSet::measure(std::string_view utf8, float px) const {
     if (fonts_.empty()) return 0;
     const std::u32string text = decodeUtf8(toVisual(utf8));
     float w = 0;
-    int prevFont = -1;
+    int prevFont = -1, previous = 0; // font and glyph of prev
     char32_t prev = 0;
     for (char32_t c : text) {
         int fi = fontFor(c);
         if (fi < 0) fi = 0;
-        const stbtt_fontinfo& info = fonts_[size_t(fi)]->info;
-        const float scale = stbtt_ScaleForMappingEmToPixels(&info, px);
-        int adv = 0, lsb = 0;
-        stbtt_GetCodepointHMetrics(&info, int(c), &adv, &lsb);
-        if (fi == prevFont && prev) w += float(stbtt_GetCodepointKernAdvance(&info, int(prev), int(c))) * scale;
-        w += float(adv) * scale;
+        const fledge::Font& font = fonts_[size_t(fi)]->font;
+        const float scale = font.scale(px);
+        const int glyph = font.glyph(uint32_t(c));
+        if (fi == prevFont && prev) w += float(font.kern(previous, glyph)) * scale;
+        w += float(font.space(glyph).advance) * scale;
         prevFont = fi;
         prev = c;
+        previous = glyph;
     }
     return w;
 }

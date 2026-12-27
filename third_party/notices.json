@@ -46,6 +46,10 @@
       "path": "engine/fledge/licenses/xatlas.txt"
     },
     {
+      "name": "engine/fledge (fonts after stb_truetype)",
+      "path": "engine/fledge/licenses/stb_truetype.txt"
+    },
+    {
       "name": "third_party/miniaudio",
       "path": "third_party/miniaudio/LICENSE-miniaudio.txt"
     },

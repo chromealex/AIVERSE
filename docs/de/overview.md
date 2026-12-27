@@ -295,7 +295,7 @@ fallen sofort auf). Pluralformen folgen CLDR („1 Sekunde / 2 Sekunden / 5 Seku
 ## Spiel-UI (RmlUi, HTML/CSS)
 
 Menü, HUD, Befehlskarte, Minikarte und Pause des Clients sind RmlUi-Dokumente (`.rml` Markup, `.rcss` Stile), kein Code. Die
-Engine zeichnet sie über ihr RHI (GL/Metal); Schriften laufen über stb_truetype (Latein + Kyrillisch).
+Engine zeichnet sie über ihr RHI (GL/Metal); Schriften laufen über engine/fledge/Font.h (Latein + Kyrillisch).
 
 - Standarddokumente: `engine/assets/ui/` (`menu.rml`, `hud.rml`, `theme.rcss`).
 - Ein Spiel überschreibt jede Datei, indem es `ui/<gleicher Name>` in seinen Ordner legt: zum Beispiel nur `ui/theme.rcss` —

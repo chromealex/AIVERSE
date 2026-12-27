@@ -896,10 +896,11 @@ target_sources(nemi_game PRIVATE engine/game/Hypnosis.cpp engine/game/AIControll
 
 # Localization: string tables, plurals, language choice (presentation only, no sim dependency).
 # Project tools read JSON directly. Only the game adapter needs typed rules.
-# nemi_text: right-to-left shaping/reorder and font coverage/metrics (no dependencies; the UI
+# nemi_text: right-to-left shaping/reorder and font coverage/metrics (needs only nemi_fledge; the UI
 # font engine and the tools share it). Translation.cpp: the agent translation round trip.
 add_library(nemi_text STATIC engine/i18n/TextDirection.cpp engine/i18n/FontSet.cpp)
-target_include_directories(nemi_text PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
+target_include_directories(nemi_text PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(nemi_text PUBLIC nemi_fledge)
 add_library(nemi_i18n_tables STATIC
     engine/i18n/SourceStrings.cpp
     engine/i18n/Localization.cpp
@@ -4036,7 +4037,7 @@ if(NEMI_BUILD_TESTS)
 endif()
 
 # ---------------------------------------------------------------------------
-# In-game UI (UI agent): RmlUi (HTML/CSS) rendered through the RHI, fonts via stb_truetype.
+# In-game UI (UI agent): RmlUi (HTML/CSS) rendered through the RHI, fonts via engine/fledge/Font.h.
 # Documents live in engine/assets/ui; a game overrides any of them with <game>/ui/<same name>.
 # ---------------------------------------------------------------------------
 file(GLOB NEMI_RMLUI_SRC CONFIGURE_DEPENDS
@@ -4061,7 +4062,7 @@ endif()
 add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiPatch.cpp engine/ui/UiScreenReader.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
     engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp)   # linear UI blending (ui-linear)
 target_include_directories(nemi_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text)
+target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge)
 option(NEMI_CLIENT_WITH_FX "Include SpectraFX particles in packaged clients" ON)
 foreach(t ${NEMI_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
@@ -5953,7 +5954,6 @@ if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
     nemi_modeling_embed_fonts(${CMAKE_CURRENT_BINARY_DIR}/generated/modeling_fonts.cpp)
     target_sources(nemi_modeling PRIVATE libraries/modeling/Outline.cpp libraries/modeling/ImageMatch.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/generated/modeling_fonts.cpp)
-    set_source_files_properties(libraries/modeling/Outline.cpp PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb)
     add_library(NEMI::lib_modeling ALIAS nemi_modeling)
     target_link_libraries(nemi_modeling PUBLIC nemi_models nemi_pack NEMI::cables PRIVATE NEMI::lib_noise nemi_lua)
     target_include_directories(nemi_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include

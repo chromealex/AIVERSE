@@ -4,6 +4,7 @@ version = "1"
 [root]
 decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:f4890505ac8852db5919a6b29fb12299dd9f0216", id = "decimate" }
 unwrap = { spec = "git+https://github.com/chromealex/fledge dir:packages/unwrap@ref:f4890505ac8852db5919a6b29fb12299dd9f0216", id = "unwrap" }
+glyphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/glyphs@ref:22993e199a2cef116d82b95dbaa6e15624e32289", id = "glyphs" }
 
 [[package]]
 id = "decimate"
@@ -20,3 +21,11 @@ source = "git+https://github.com/chromealex/fledge"
 path = "packages/unwrap"
 rev = "f4890505ac8852db5919a6b29fb12299dd9f0216"
 hash = "sha256-3e004a88e5c7f904fc8cdb1022b6f0e51d847f204eec9da28a2e80a188077fc9"
+
+[[package]]
+id = "glyphs"
+name = "glyphs"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/glyphs"
+rev = "22993e199a2cef116d82b95dbaa6e15624e32289"
+hash = "sha256-c473c24efd87870ea22434c96de5212885557763ecf1f6d36bc8044c62f4f583"

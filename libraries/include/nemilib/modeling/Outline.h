@@ -1,6 +1,6 @@
 // Modeling library: 3D text and logos (docs/modeling.md "3D text and logos").
 //
-// Closed 2D outlines come from a font (TTF / OTF through stb_truetype: TrueType quadratic and CFF cubic outlines),
+// Closed 2D outlines come from a font (TTF / OTF through engine/fledge/Font.h: TrueType quadratic and CFF cubic outlines),
 // from SVG (path / rect / circle / ellipse / polygon / polyline with transforms and the viewBox), or from explicit
 // point lists (geometry kind "outline", also produced by modeling_reference from a picture's silhouette). They are
 // flattened, sorted into solid regions and holes by nesting depth (even-odd), triangulated, and extruded along Z with

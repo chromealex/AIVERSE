@@ -1,7 +1,4 @@
-// Single compilation unit for the vendored stb headers used by the UI.
-#define STB_TRUETYPE_IMPLEMENTATION
-#include "stb_truetype.h"
-
+// Single compilation unit for the vendored stb header used by the UI.
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_STDIO
 #define STBI_ONLY_PNG

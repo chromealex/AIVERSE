@@ -318,7 +318,7 @@ python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/NemiGames
 
 Меню, HUD, командная карточка, миникарта и пауза клиента — это документы RmlUi
 (`.rml` — разметка, `.rcss` — стили), а не код. Движок рисует их через свой RHI
-(GL/Metal), шрифты — через stb_truetype (латиница + кириллица).
+(GL/Metal), шрифты — через engine/fledge/Font.h (латиница + кириллица).
 
 - Стандартные документы: `engine/assets/ui/` (`menu.rml`, `hud.rml`, `theme.rcss`).
 - Игра переопределяет любой файл, положив `ui/<то же имя>` в свою папку: например,

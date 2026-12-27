@@ -458,7 +458,7 @@ and longer — untranslated text and overflow are obvious). Plural forms follow 
 ## Game UI (RmlUi, HTML/CSS)
 
 The client's menu, HUD, command card, minimap and pause are RmlUi documents (`.rml` markup, `.rcss` styles),
-not code. The engine draws them through its RHI (GL/Metal); fonts go through stb_truetype (Latin + Cyrillic).
+not code. The engine draws them through its RHI (GL/Metal); fonts go through engine/fledge/Font.h (Latin + Cyrillic).
 
 - Default documents: `engine/assets/ui/` (`menu.rml`, `hud.rml`, `theme.rcss`).
 - A game overrides any file by putting `ui/<same name>` into its folder: for example, only `ui/theme.rcss` —

@@ -267,7 +267,7 @@ nemibuild --project ~/NemiGames/dune2 --target macos
 ## 游戏界面（RmlUi，HTML/CSS）
 
 客户端的菜单、HUD、指令卡、小地图和暂停界面都是 RmlUi 文档（`.rml` 标记、`.rcss` 样式），而不是代码。引擎通过自己的 RHI（GL/Metal）绘制它们；
-字体通过 stb_truetype 渲染（拉丁字母 + 西里尔字母）。
+字体通过 engine/fledge/Font.h 渲染（拉丁字母 + 西里尔字母）。
 
 - 默认文档：`engine/assets/ui/`（`menu.rml`、`hud.rml`、`theme.rcss`）。
 - 游戏只需在自己的文件夹中放入 `ui/<同名文件>` 即可覆盖任意文件：例如只放 `ui/theme.rcss` —— 用默认标记、换自己的配色。游戏字体是

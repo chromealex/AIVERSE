@@ -39,6 +39,7 @@ which libraries they link. It does not imply that every listed component ships.
 | RmlUi | MIT (6.3: the root license covers every source file), robin_hood, itlib, debugger font OFL-1.1 notice |
 | ufbx | MIT / Unlicense |
 | xatlas (its unwrap, ported to Fledge) | MIT; Thekla/NVIDIA attributions, OpenNL BSD-style notice |
+| stb_truetype (its fonts, ported to Fledge) | MIT or public domain; Sean Barrett and others |
 | Zstandard | BSD option selected; Tino Reichardt, Yann Collet and libdivsufsort MIT attribution |
 | Ogg / Vorbis | BSD-3-Clause; additional LPC notice for Jutta Degener / Carsten Bormann |
 | Inter, Noto Sans Symbols 2, engine Noto Sans | SIL OFL-1.1 |

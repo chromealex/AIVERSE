@@ -299,7 +299,7 @@ non-traduit et les débordements sautent aux yeux). Les formes du pluriel suiven
 ## Interface du jeu (RmlUi, HTML/CSS)
 
 Le menu, le HUD, la carte de commandes, la minicarte et la pause du client sont des documents RmlUi (balisage `.rml`, styles
-`.rcss`), pas du code. Le moteur les dessine via son RHI (GL/Metal) ; les polices passent par stb_truetype (latin + cyrillique).
+`.rcss`), pas du code. Le moteur les dessine via son RHI (GL/Metal) ; les polices passent par engine/fledge/Font.h (latin + cyrillique).
 
 - Documents par défaut : `engine/assets/ui/` (`menu.rml`, `hud.rml`, `theme.rcss`).
 - Un jeu remplace n’importe quel fichier en mettant `ui/<même nom>` dans son dossier : par exemple seulement `ui/theme.rcss` —

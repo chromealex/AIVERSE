@@ -278,7 +278,7 @@ Unreal의 `.uproject`나 `project.godot`처럼 더블 클릭으로 열 수 있�
 ## 게임 UI(RmlUi, HTML/CSS)
 
 클라이언트의 메뉴, HUD, 명령 카드, 미니맵, 일시 정지는 코드가 아니라 RmlUi 문서(마크업 `.rml`, 스타일 `.rcss`)입니다. 엔진은 자체 RHI(GL/Metal)로
-이를 그리고, 글꼴은 stb_truetype(라틴 문자 + 키릴 문자)로 그립니다.
+이를 그리고, 글꼴은 engine/fledge/Font.h(라틴 문자 + 키릴 문자)로 그립니다.
 
 - 기본 문서: `engine/assets/ui/`(`menu.rml`, `hud.rml`, `theme.rcss`).
 - 게임은 자기 폴더에 `ui/<같은 이름>`을 두어 어떤 파일이든 덮어쓸 수 있습니다. 예를 들어 `ui/theme.rcss`만 두면 기본 마크업에 자체 색

@@ -34,6 +34,8 @@ typedef struct { const char *ptr; int64_t len; } fl_str;
 static inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; return r; }
 #endif
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
+typedef uint8_t Pen;
+enum { Pen_Move = 0, Pen_Line = 1, Pen_Curve = 2, Pen_Cubic = 3 };
 typedef struct decimate_Point { float x; float y; float z; } decimate_Point; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(decimate_Point) == 12);
 FL_STATIC_ASSERT(FL_ALIGNOF(decimate_Point) == 4);
@@ -54,6 +56,64 @@ FL_STATIC_ASSERT(FL_ALIGNOF(Vec) == 4);
 FL_STATIC_ASSERT(offsetof(Vec, x) == 0);
 FL_STATIC_ASSERT(offsetof(Vec, y) == 4);
 FL_STATIC_ASSERT(offsetof(Vec, z) == 8);
+typedef struct Index { int32_t first; int32_t count; int32_t size; } Index; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Index) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(Index) == 4);
+FL_STATIC_ASSERT(offsetof(Index, first) == 0);
+FL_STATIC_ASSERT(offsetof(Index, count) == 4);
+FL_STATIC_ASSERT(offsetof(Index, size) == 8);
+typedef struct Cff { int32_t start; Index glyphs; Index global; Index local; Index fonts; int32_t choice; } Cff; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Cff) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(Cff) == 4);
+FL_STATIC_ASSERT(offsetof(Cff, start) == 0);
+FL_STATIC_ASSERT(offsetof(Cff, glyphs) == 4);
+FL_STATIC_ASSERT(offsetof(Cff, global) == 16);
+FL_STATIC_ASSERT(offsetof(Cff, local) == 28);
+FL_STATIC_ASSERT(offsetof(Cff, fonts) == 40);
+FL_STATIC_ASSERT(offsetof(Cff, choice) == 52);
+typedef struct Tables { int32_t start; int32_t map; int32_t glyf; int32_t loca; int32_t metrics; int32_t hhea; int32_t head; int32_t kern; int32_t gpos; int32_t count; Cff cff; bool wide; } Tables; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Tables) == 100);
+FL_STATIC_ASSERT(FL_ALIGNOF(Tables) == 4);
+FL_STATIC_ASSERT(offsetof(Tables, start) == 0);
+FL_STATIC_ASSERT(offsetof(Tables, map) == 4);
+FL_STATIC_ASSERT(offsetof(Tables, glyf) == 8);
+FL_STATIC_ASSERT(offsetof(Tables, loca) == 12);
+FL_STATIC_ASSERT(offsetof(Tables, metrics) == 16);
+FL_STATIC_ASSERT(offsetof(Tables, hhea) == 20);
+FL_STATIC_ASSERT(offsetof(Tables, head) == 24);
+FL_STATIC_ASSERT(offsetof(Tables, kern) == 28);
+FL_STATIC_ASSERT(offsetof(Tables, gpos) == 32);
+FL_STATIC_ASSERT(offsetof(Tables, count) == 36);
+FL_STATIC_ASSERT(offsetof(Tables, cff) == 40);
+FL_STATIC_ASSERT(offsetof(Tables, wide) == 96);
+typedef struct Space { int32_t advance; int32_t bearing; } Space; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Space) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(Space) == 4);
+FL_STATIC_ASSERT(offsetof(Space, advance) == 0);
+FL_STATIC_ASSERT(offsetof(Space, bearing) == 4);
+typedef struct Lines { int32_t ascent; int32_t descent; int32_t gap; } Lines; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Lines) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(Lines) == 4);
+FL_STATIC_ASSERT(offsetof(Lines, ascent) == 0);
+FL_STATIC_ASSERT(offsetof(Lines, descent) == 4);
+FL_STATIC_ASSERT(offsetof(Lines, gap) == 8);
+typedef struct Box { int32_t left; int32_t bottom; int32_t right; int32_t top; } Box; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Box) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Box) == 4);
+FL_STATIC_ASSERT(offsetof(Box, left) == 0);
+FL_STATIC_ASSERT(offsetof(Box, bottom) == 4);
+FL_STATIC_ASSERT(offsetof(Box, right) == 8);
+FL_STATIC_ASSERT(offsetof(Box, top) == 12);
+typedef struct Step { int32_t x; int32_t y; int32_t ax; int32_t ay; int32_t bx; int32_t by; Pen pen; } Step; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Step) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(Step) == 4);
+FL_STATIC_ASSERT(offsetof(Step, x) == 0);
+FL_STATIC_ASSERT(offsetof(Step, y) == 4);
+FL_STATIC_ASSERT(offsetof(Step, ax) == 8);
+FL_STATIC_ASSERT(offsetof(Step, ay) == 12);
+FL_STATIC_ASSERT(offsetof(Step, bx) == 16);
+FL_STATIC_ASSERT(offsetof(Step, by) == 20);
+FL_STATIC_ASSERT(offsetof(Step, pen) == 24);
 #ifndef FL_TYPE_fl_arr_int
 #define FL_TYPE_fl_arr_int
 typedef struct { int32_t *ptr; int64_t len; } fl_arr_int;
@@ -79,6 +139,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_unwrap_Point) == FL_ALIGNOF(int64_t));
 typedef struct { Vec *ptr; int64_t len; } fl_arr_Vec;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Vec) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_u8
+#define FL_TYPE_fl_arr_u8
+typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Step
+#define FL_TYPE_fl_arr_Step
+typedef struct { Step *ptr; int64_t len; } fl_arr_Step;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Step) == FL_ALIGNOF(int64_t));
+#endif
 
 /* the library: nemi_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_FDG_ABI_VERSION 1u
@@ -96,6 +166,19 @@ fl_arr_int nemi_fdg_mesh_reduce(fl_arr_decimate_Point points, fl_arr_int triangl
 fl_arr_int nemi_fdg_triangle_order(fl_arr_int triangles, int32_t points);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_mesh_unwrap(fl_arr_Vec points, fl_arr_Vec normals, fl_arr_int corners, fl_arr_int sizes, float scale, int32_t size, int32_t gap, int32_t rounds, fl_arr_int sheet, fl_arr_unwrap_Point *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int32_t nemi_fdg_font_open(fl_arr_u8 data, int32_t index, Tables *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+int32_t nemi_fdg_font_glyph(fl_arr_u8 data, Tables tables, int32_t code);
+Space nemi_fdg_font_space(fl_arr_u8 data, Tables tables, int32_t glyph);
+int32_t nemi_fdg_font_kern(fl_arr_u8 data, Tables tables, int32_t a, int32_t b);
+int32_t nemi_fdg_font_em(fl_arr_u8 data, Tables tables);
+Lines nemi_fdg_font_lines(fl_arr_u8 data, Tables tables, bool old);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_str nemi_fdg_font_name(fl_arr_u8 data, Tables tables, int32_t which);
+int32_t nemi_fdg_font_box(fl_arr_u8 data, Tables tables, int32_t glyph, Box *out); /* 0 and *out: a value; 1: none; 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Step nemi_fdg_font_outline(fl_arr_u8 data, Tables tables, int32_t glyph);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_u8 nemi_fdg_font_draw(fl_arr_u8 data, Tables tables, int32_t glyph, float scale, fl_arr_int place);
 
 #ifdef __cplusplus
 }

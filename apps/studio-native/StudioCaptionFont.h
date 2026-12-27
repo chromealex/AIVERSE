@@ -1,5 +1,5 @@
 #pragma once
-#include "third_party/stb/stb_truetype.h"
+#include "engine/fledge/Font.h"
 #include <RmlUi/Core/StringUtilities.h>
 #include <filesystem>
 #include <fstream>
@@ -25,11 +25,10 @@ public:
         if(size<=0 || size>16*1024*1024)return;
         bytes_.resize(size_t(size));
         file.seekg(0);
-        if(!file.read(reinterpret_cast<char*>(bytes_.data()),size) || !stbtt_InitFont(&font_,bytes_.data(),0))return;
-        scale_=stbtt_ScaleForMappingEmToPixels(&font_,16);
-        int ascent,descent;
-        stbtt_GetFontVMetrics(&font_,&ascent,&descent,nullptr);
-        baseline_=(ascent+descent)*scale_*.5f;
+        if(!file.read(bytes_.data(),size) || !font_.open(bytes_))return;
+        scale_=font_.scale(16);
+        const auto lines=font_.oldLines();
+        baseline_=(lines.ascent+lines.descent)*scale_*.5f;
     }
     StudioCaptionFont(const StudioCaptionFont&)=delete;
     StudioCaptionFont& operator=(const StudioCaptionFont&)=delete;
@@ -47,10 +46,10 @@ public:
         if(scale_==0)return result;
         int previous=0;
         for(Rml::StringIteratorU8 it(text);it;++it){
-            const int id=stbtt_FindGlyphIndex(&font_,int(*it));
+            const int id=font_.glyph(uint32_t(*it));
             auto [entry,inserted]=glyphs_.try_emplace(id);
             if(inserted)entry->second=rasterize(id);
-            result.advance+=stbtt_GetGlyphKernAdvance(&font_,previous,id)*scale_;
+            result.advance+=font_.kern(previous,id)*scale_;
             result.glyphs.push_back({result.advance,&entry->second});
             result.advance+=entry->second.advance;
             previous=id;
@@ -59,27 +58,22 @@ public:
     }
 private:
     Glyph rasterize(int id) const {
-        int x0,y0,x1,y1,advance;
-        stbtt_GetGlyphHMetrics(&font_,id,&advance,nullptr);
-        stbtt_GetGlyphBitmapBox(&font_,id,scale_,scale_,&x0,&y0,&x1,&y1);
-        Glyph glyph;glyph.advance=advance*scale_;
-        const int width=x1-x0,height=y1-y0;
-        if(width<=0 || height<=0)return glyph;
-        std::vector<unsigned char> pixels(size_t(width)*height);
-        stbtt_MakeGlyphBitmap(&font_,pixels.data(),width,height,width,scale_,scale_,id);
-        for(int y=0;y<height;++y){
-            const auto coverage=[&](int x){return (unsigned(pixels[size_t(y)*width+x])+32)/64;};
+        Glyph glyph;glyph.advance=font_.space(id).advance*scale_;
+        const auto picture=font_.draw(id,scale_);
+        const int width=picture.width;
+        for(int y=0;y<picture.height;++y){
+            const auto coverage=[&](int x){return (unsigned(picture.pixels[size_t(y)*width+x])+32)/64;};
             for(int x=0;x<width;){
                 const unsigned level=coverage(x);
                 const int start=x++;
                 while(x<width && coverage(x)==level)++x;
-                if(level)glyph.runs.push_back({x0+start,y0+y,x-start,level*255/4});
+                if(level)glyph.runs.push_back({picture.left+start,picture.top+y,x-start,level*255/4});
             }
         }
         return glyph;
     }
-    std::vector<unsigned char> bytes_;
-    stbtt_fontinfo font_{};
+    std::string bytes_;
+    fledge::Font font_;
     float scale_=0,baseline_=0;
     std::map<int,Glyph> glyphs_;
 };
