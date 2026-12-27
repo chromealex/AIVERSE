@@ -15,6 +15,7 @@ Results (Linux container):
   then glibc, musl, MinGW (Wine) and WebAssembly give the same numbers, which differ from xatlas on Linux in the last bits.
 - `nemi_mesh_reduce_tests` and `nemi_mesh_unwrap_tests`: OK as Windows programs with the DLL under Wine and as
   WebAssembly with the SDK and flags of the engine (6.0.13, LTO, SIMD).
-- Tests of STRATA, modeling and the light baker on this commit: NOT RUN yet, the build is under way.
+- CTest on Linux, 15 of 15: `fledge_mesh_reduce`, `fledge_mesh_unwrap`, `auto_lod_runtime`, `vivid_human_lod`, six STRATA
+  tests, four modeling tests, `bake_tests`; `tools/models/test_autolod.py`: 17 of 17. The whole suite: NOT RUN here, CI.
 
 Next: fonts, zstd, navigation, spatial indexes.
