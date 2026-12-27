@@ -29,13 +29,22 @@ bool walkableAt(const GenField& f, int x, int z, int y) { const uint32_t s = spa
 void rasterBounds() {
     Rng r(7);
     uint32_t checked = 0;
+    GenConfig one;   // a single column, with the triangle moved to it
+    one.width = one.depth = 1; one.sub = 4; one.height = 100; one.maxSpans = 1;
+    GenField field;
+    field.reset(one);
+    const GenWindow all{0, 0, 0, 0};
     for (int it = 0; it < 4000; ++it) {
-        GenVertex V[3];
+        fledge::NavPlace V[3];
         for (auto& v : V) v = {r.range(-40, 40), r.range(-30, 30), r.range(-40, 40)};
         if (it % 5 == 0) { V[1].x = V[0].x; V[1].z = V[0].z; }               // vertical triangles
         const int X0 = r.range(-20, 16), Z0 = r.range(-20, 16), S = 4;
-        int lo, hi;
-        const bool hit = gen_detail::triangleRange(V, X0, X0 + S, Z0, Z0 + S, lo, hi);
+        GenInput in;
+        for (const auto& v : V) in.verts.push_back({v.x - X0, v.y + 40, v.z - Z0});
+        in.tris.push_back({0, 1, 2, 1});
+        CHECK(field.update(in, genWindows(one, all, true)));
+        const bool hit = field.w[field.L.scnt()] == 1;
+        const int lo = int(field.w[field.L.solid()] & 0xffffu) - 40, hi = int(field.w[field.L.solid()] >> 16) - 40;
         // brute force: sample the square on a 1/8 lattice, barycentric height where covered
         bool any = false;
         int64_t bl = INT64_MAX, bh = INT64_MIN;
@@ -170,6 +179,30 @@ void randomUpdates() {
     std::printf("random obstacle updates PASS (%u fresh comparisons)\n", checks);
 }
 
+// Digests of the C++ that nav_field.fdg took the place of: the field must not change with the platform.
+void recordedFields() {
+    const uint64_t recorded[] = {0xc6d48cafdb7b89ecull, 0xd1ea7de0538b1448ull, 0x3cc989cf2d315be6ull, 0xead9b1d17116d618ull};
+    for (int i = 0; i < 4; ++i) {
+        auto s = courtyard(uint64_t(i) + 1, i);
+        s.cfg.sub = 2 + 2 * i; s.cfg.tile = 16 + 5 * i;
+        NavMeshBuilder b;
+        std::string err;
+        CHECK(b.build(s.cfg, s.tris, s.areas, &err));
+        const uint64_t got = NavMeshBuilder::genDigest(b.field());
+        if (got != recorded[i]) std::fprintf(stderr, "field %d: 0x%016llxull\n", i, static_cast<unsigned long long>(got));
+        CHECK(got == recorded[i]);
+    }
+    // A change that reaches over the edge of the grid.
+    auto s = courtyard();
+    NavMeshBuilder b, fresh;
+    CHECK(b.build(s.cfg, s.tris, s.areas));
+    b.setTriangles(s.withoutBuilding, {-5, -5, 200, 200});
+    CHECK(b.update());
+    CHECK(fresh.build(s.cfg, s.withoutBuilding, s.areas));
+    CHECK(fresh.digest() == b.digest());
+    std::printf("recorded fields PASS\n");
+}
+
 void agentClasses() {
     std::string err;
     size_t walk[3] = {};
@@ -196,6 +229,7 @@ int main() {
     rasterBounds();
     courtyardScene();
     randomUpdates();
+    recordedFields();
     agentClasses();
     if (failures) { std::fprintf(stderr, "nav_generation: %d failures\n", failures); return 1; }
     std::printf("nav_generation PASS\n");

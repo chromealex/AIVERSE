@@ -84,6 +84,60 @@ FL_STATIC_ASSERT(offsetof(Rim, area) == 24);
 FL_STATIC_ASSERT(offsetof(Rim, cell) == 32);
 FL_STATIC_ASSERT(offsetof(Rim, side) == 36);
 FL_STATIC_ASSERT(offsetof(Rim, neighbour) == 40);
+typedef struct Grid { int32_t width; int32_t depth; int32_t spans; int32_t sub; int32_t height; int32_t agent_height; int32_t climb; int32_t radius; int32_t tile; int32_t error; int32_t filters; } Grid; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Grid) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(Grid) == 4);
+FL_STATIC_ASSERT(offsetof(Grid, width) == 0);
+FL_STATIC_ASSERT(offsetof(Grid, depth) == 4);
+FL_STATIC_ASSERT(offsetof(Grid, spans) == 8);
+FL_STATIC_ASSERT(offsetof(Grid, sub) == 12);
+FL_STATIC_ASSERT(offsetof(Grid, height) == 16);
+FL_STATIC_ASSERT(offsetof(Grid, agent_height) == 20);
+FL_STATIC_ASSERT(offsetof(Grid, climb) == 24);
+FL_STATIC_ASSERT(offsetof(Grid, radius) == 28);
+FL_STATIC_ASSERT(offsetof(Grid, tile) == 32);
+FL_STATIC_ASSERT(offsetof(Grid, error) == 36);
+FL_STATIC_ASSERT(offsetof(Grid, filters) == 40);
+typedef struct Place { int32_t x; int32_t y; int32_t z; } Place; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Place) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(Place) == 4);
+FL_STATIC_ASSERT(offsetof(Place, x) == 0);
+FL_STATIC_ASSERT(offsetof(Place, y) == 4);
+FL_STATIC_ASSERT(offsetof(Place, z) == 8);
+typedef struct Face { int32_t a; int32_t b; int32_t c; int32_t area; } Face; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Face) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Face) == 4);
+FL_STATIC_ASSERT(offsetof(Face, a) == 0);
+FL_STATIC_ASSERT(offsetof(Face, b) == 4);
+FL_STATIC_ASSERT(offsetof(Face, c) == 8);
+FL_STATIC_ASSERT(offsetof(Face, area) == 12);
+typedef struct Zone { int32_t x0; int32_t y0; int32_t z0; int32_t x1; int32_t y1; int32_t z1; int32_t area; int32_t unused; } Zone; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Zone) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(Zone) == 4);
+FL_STATIC_ASSERT(offsetof(Zone, x0) == 0);
+FL_STATIC_ASSERT(offsetof(Zone, y0) == 4);
+FL_STATIC_ASSERT(offsetof(Zone, z0) == 8);
+FL_STATIC_ASSERT(offsetof(Zone, x1) == 12);
+FL_STATIC_ASSERT(offsetof(Zone, y1) == 16);
+FL_STATIC_ASSERT(offsetof(Zone, z1) == 20);
+FL_STATIC_ASSERT(offsetof(Zone, area) == 24);
+FL_STATIC_ASSERT(offsetof(Zone, unused) == 28);
+typedef struct Window { int32_t x0; int32_t z0; int32_t x1; int32_t z1; } Window; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Window) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Window) == 4);
+FL_STATIC_ASSERT(offsetof(Window, x0) == 0);
+FL_STATIC_ASSERT(offsetof(Window, z0) == 4);
+FL_STATIC_ASSERT(offsetof(Window, x1) == 8);
+FL_STATIC_ASSERT(offsetof(Window, z1) == 12);
+typedef struct Windows { Window raster; Window filter; Window open; Window connect; Window erode; Window tiles; } Windows; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Windows) == 96);
+FL_STATIC_ASSERT(FL_ALIGNOF(Windows) == 4);
+FL_STATIC_ASSERT(offsetof(Windows, raster) == 0);
+FL_STATIC_ASSERT(offsetof(Windows, filter) == 16);
+FL_STATIC_ASSERT(offsetof(Windows, open) == 32);
+FL_STATIC_ASSERT(offsetof(Windows, connect) == 48);
+FL_STATIC_ASSERT(offsetof(Windows, erode) == 64);
+FL_STATIC_ASSERT(offsetof(Windows, tiles) == 80);
 typedef struct Index { int32_t first; int32_t count; int32_t size; } Index; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Index) == 12);
 FL_STATIC_ASSERT(FL_ALIGNOF(Index) == 4);
@@ -182,6 +236,21 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Rim) == FL_ALIGNOF(int64_t));
 typedef struct { Spot *ptr; int64_t len; } fl_arr_Spot;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Spot) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_Place
+#define FL_TYPE_fl_arr_Place
+typedef struct { Place *ptr; int64_t len; } fl_arr_Place;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Place) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Face
+#define FL_TYPE_fl_arr_Face
+typedef struct { Face *ptr; int64_t len; } fl_arr_Face;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Face) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Zone
+#define FL_TYPE_fl_arr_Zone
+typedef struct { Zone *ptr; int64_t len; } fl_arr_Zone;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Zone) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -213,6 +282,7 @@ int32_t nemi_fdg_mesh_unwrap(fl_arr_Vec points, fl_arr_Vec normals, fl_arr_int c
 int32_t nemi_fdg_solids_combine(fl_arr_Corner first, fl_arr_Corner second, int32_t operation, fl_arr_Corner *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Rim nemi_fdg_solids_cells(Spot low, Spot high, fl_arr_Spot sites);
+bool nemi_fdg_nav_field(fl_arr_int words, Grid grid, fl_arr_Place places, fl_arr_Face faces, fl_arr_Zone boxes, Windows windows);
 int32_t nemi_fdg_font_open(fl_arr_u8 data, int32_t index, Tables *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_glyph(fl_arr_u8 data, Tables tables, int32_t code);
 Space nemi_fdg_font_space(fl_arr_u8 data, Tables tables, int32_t glyph);

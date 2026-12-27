@@ -3,6 +3,7 @@
 // python3 tools/fledge/generate.py
 use decimate
 use fonts
+use nav_field
 use solids
 use triangle_order
 use unwrap
@@ -72,4 +73,9 @@ use unwrap
 // Breaks the box from `low` to `high` into one cell for each site.
 @export(nemi_fdg_solids_cells) fn solids_cells(low, high: solids.Spot, sites: [solids.Spot]) -> [solids.Rim] {
 	return solids.cells(low, high, sites)
+}
+
+// Runs the stages of a navigation field on its words. False if a column has too many solid spans.
+@export(nemi_fdg_nav_field) fn nav_field_update(words: [int], grid: nav_field.Grid, places: [nav_field.Place], faces: [nav_field.Face], boxes: [nav_field.Zone], windows: nav_field.Windows) -> bool {
+	return nav_field.update(words, grid, places, faces, boxes, windows)
 }

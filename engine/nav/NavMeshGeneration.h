@@ -34,6 +34,7 @@
 #include <vector>
 #include "engine/core/Fixed.h"
 #include "engine/core/Hash.h"
+#include "engine/fledge/NavField.h"
 #include "engine/nav/NavMesh.h"
 
 namespace nemi::nav {
@@ -67,12 +68,11 @@ struct GenConfig {
 struct AgentClass { int32_t height = 8, climb = 2, radius = 1; };   // generation voxels / columns
 inline GenConfig withAgent(GenConfig c, const AgentClass& a) { c.agentHeight = a.height; c.agentClimb = a.climb; c.agentRadius = a.radius; return c; }
 
-struct GenVertex { int32_t x = 0, y = 0, z = 0; };
 // Snapped input shared by CPU and GPU: vertices, triangles (a, b, c, walkable area), boxes (lattice).
 struct GenInput {
-    std::vector<GenVertex> verts;
-    std::vector<std::array<uint32_t, 4>> tris;
-    std::vector<std::array<int32_t, 8>> boxes;   // x0, y0, z0, x1, y1, z1, area, 0 (inclusive)
+    std::vector<fledge::NavPlace> verts;
+    std::vector<fledge::NavFace> tris;
+    std::vector<fledge::NavBox> boxes;   // both ends included
 };
 
 // Word layout of every stage (CPU vector == GPU buffer). N columns, S = N * K slots, E = 4 * S edges.
@@ -139,8 +139,6 @@ namespace gen_detail {
 inline int64_t floorDiv(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }   // b > 0
 inline int64_t ceilDiv(int64_t a, int64_t b) { return -floorDiv(-a, b); }
 inline int64_t roundDiv(int64_t a, int64_t b) { return floorDiv(2 * a + b, 2 * b); }
-inline constexpr int kDx[4] = {-1, 0, 1, 0};
-inline constexpr int kDz[4] = {0, 1, 0, -1};
 
 // Unsigned 64 x 64 -> 128 compare helper (portable, no __int128).
 struct U128 { uint64_t hi = 0, lo = 0; };
@@ -152,80 +150,6 @@ inline U128 mul128(uint64_t a, uint64_t b) {
 }
 inline bool le128(U128 a, U128 b) { return a.hi != b.hi ? a.hi < b.hi : a.lo <= b.lo; }
 
-// Exact y range of triangle V clipped to the lattice square [X0, X1] x [Z0, Z1] (inclusive).
-inline bool triangleRange(const GenVertex* V, int32_t X0, int32_t X1, int32_t Z0, int32_t Z1, int32_t& lo, int32_t& hi) {
-    const int32_t minX = std::min({V[0].x, V[1].x, V[2].x}), maxX = std::max({V[0].x, V[1].x, V[2].x});
-    const int32_t minZ = std::min({V[0].z, V[1].z, V[2].z}), maxZ = std::max({V[0].z, V[1].z, V[2].z});
-    if (maxX < X0 || minX > X1 || maxZ < Z0 || minZ > Z1) return false;
-    int64_t l = INT32_MAX, h = INT32_MIN;
-    bool any = false;
-    auto take = [&](int64_t a, int64_t b) { l = std::min(l, a); h = std::max(h, b); any = true; };
-    for (int k = 0; k < 3; ++k)
-        if (V[k].x >= X0 && V[k].x <= X1 && V[k].z >= Z0 && V[k].z <= Z1) take(V[k].y, V[k].y);
-    for (int k = 0; k < 3; ++k) {
-        const GenVertex& A = V[k];
-        const GenVertex& B = V[(k + 1) % 3];
-        for (int axis = 0; axis < 2; ++axis) {   // 0: lines x = X0, X1; 1: lines z = Z0, Z1
-            const int32_t a = axis ? A.z : A.x, b = axis ? B.z : B.x;
-            if (a == b) continue;
-            const GenVertex& P = a < b ? A : B;
-            const GenVertex& Q = a < b ? B : A;
-            const int32_t pu = axis ? P.z : P.x, qu = axis ? Q.z : Q.x;
-            const int32_t pv = axis ? P.x : P.z, qv = axis ? Q.x : Q.z;
-            const int32_t den = qu - pu;
-            const int32_t vlo = axis ? X0 : Z0, vhi = axis ? X1 : Z1;
-            for (int side = 0; side < 2; ++side) {
-                const int32_t line = axis ? (side ? Z1 : Z0) : (side ? X1 : X0);
-                if (line < pu || line > qu) continue;
-                const int32_t num = line - pu;
-                const int32_t vn = pv * den + (qv - pv) * num;
-                if (vn < vlo * den || vn > vhi * den) continue;
-                const int32_t yn = P.y * den + (Q.y - P.y) * num;
-                take(floorDiv(yn, den), ceilDiv(yn, den));
-            }
-        }
-    }
-    const GenVertex &A = V[0], &B = V[1], &C = V[2];
-    for (int c = 0; c < 4; ++c) {
-        const int32_t px = (c & 1) ? X1 : X0, pz = (c & 2) ? Z1 : Z0;
-        int32_t w0 = (C.x - B.x) * (pz - B.z) - (C.z - B.z) * (px - B.x);
-        int32_t w1 = (A.x - C.x) * (pz - C.z) - (A.z - C.z) * (px - C.x);
-        int32_t w2 = (B.x - A.x) * (pz - A.z) - (B.z - A.z) * (px - A.x);
-        int32_t area = w0 + w1 + w2;
-        if (area == 0) break;
-        if (area < 0) { w0 = -w0; w1 = -w1; w2 = -w2; area = -area; }
-        if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-        const int64_t num = int64_t(w0) * A.y + int64_t(w1) * B.y + int64_t(w2) * C.y;
-        take(floorDiv(num, area), ceilDiv(num, area));
-    }
-    if (!any) return false;
-    lo = int32_t(l); hi = int32_t(h);
-    return true;
-}
-
-struct SpanCol { uint32_t n = 0; std::array<uint32_t, kGenMaxSlots + 1> smin{}, smax{}, area{}; };
-// Recast rcAddSpan: merge overlapping (touching) spans, keep the area of the higher top within mergeThr.
-// Returns false on overflow (the first K spans are kept).
-inline bool addSpan(SpanCol& c, uint32_t K, uint32_t smin, uint32_t smax, uint32_t area, int32_t mergeThr) {
-    SpanCol out;
-    uint32_t i = 0;
-    for (; i < c.n; ++i) {
-        if (c.smax[i] < smin) { out.smin[out.n] = c.smin[i]; out.smax[out.n] = c.smax[i]; out.area[out.n++] = c.area[i]; continue; }
-        if (c.smin[i] > smax) break;
-        if (c.smin[i] < smin) smin = c.smin[i];
-        if (c.smax[i] > smax) smax = c.smax[i];
-        if (std::abs(int32_t(smax) - int32_t(c.smax[i])) <= mergeThr) area = std::max(area, c.area[i]);
-    }
-    out.smin[out.n] = smin; out.smax[out.n] = smax; out.area[out.n++] = area;
-    for (; i < c.n; ++i) {
-        if (out.n >= kGenMaxSlots + 1) break;
-        out.smin[out.n] = c.smin[i]; out.smax[out.n] = c.smax[i]; out.area[out.n++] = c.area[i];
-    }
-    const bool ok = out.n <= K;
-    out.n = std::min(out.n, K);
-    c = out;
-    return ok;
-}
 } // namespace gen_detail
 
 inline bool validGenConfig(const GenConfig& c, std::string* err = nullptr) {
@@ -281,9 +205,9 @@ inline bool snapGeometry(const GenConfig& c, const std::vector<GenTriangle>& tri
             const uint64_t hor = uint64_t(nx * nx) + uint64_t(nz * nz), ver = uint64_t(ny * ny);
             if (ny == 0 || !le128(mul128(hor, L1), mul128(ver, R1))) area = kGenNullArea;
         }
-        const uint32_t base = uint32_t(out.verts.size());
+        const int32_t base = int32_t(out.verts.size());
         for (int k = 0; k < 3; ++k) out.verts.push_back({int32_t(v[k][0]), int32_t(v[k][1]), int32_t(v[k][2])});
-        out.tris.push_back({base, base + 1, base + 2, std::min<uint32_t>(area, 63)});
+        out.tris.push_back({base, base + 1, base + 2, int32_t(std::min<uint32_t>(area, 63))});
     }
     for (const auto& b : boxes) {
         std::array<int64_t, 6> v{lx(b.min.x, c.originX), ly(b.min.y), lx(b.min.z, c.originZ), lx(b.max.x, c.originX), ly(b.max.y), lx(b.max.z, c.originZ)};
@@ -293,8 +217,8 @@ inline bool snapGeometry(const GenConfig& c, const std::vector<GenTriangle>& tri
     return true;
 }
 
-// The CPU pipeline over one word vector (layout GenLayout). Window functions recompute their stage
-// inside the window from the previous stages; a full build is every window = whole grid.
+// The CPU pipeline over one word vector (layout GenLayout); its stages are written in Fledge (engine/fledge/nav_field.fdg).
+// Each stage is computed anew inside its window from the previous stages; a full build is every window = whole grid.
 class GenField {
 public:
     GenConfig cfg;
@@ -314,364 +238,15 @@ public:
     uint32_t oh(uint32_t s) const { return w[L.open() + s] >> 16; }
     uint32_t area(uint32_t s) const { return w[L.farea() + s]; }   // final (eroded) area
     uint32_t openArea(uint32_t s) const { return w[L.oarea() + s]; }
-    uint32_t con(uint32_t s, int d) const { return (w[L.con() + s] >> (8 * d)) & 0xffu; }
     uint32_t region(uint32_t s) const { return w[L.reg(0) + s]; }
-    // slot of the neighbour span through connection d (kGenNone: none)
-    uint32_t nb(uint32_t s, int d) const {
-        const uint32_t k = con(s, d);
-        if (k == kGenNoCon) return kGenNone;
-        const uint32_t c = s / uint32_t(L.K);
-        const int32_t x = int32_t(c % uint32_t(cfg.width)) + gen_detail::kDx[d], z = int32_t(c / uint32_t(cfg.width)) + gen_detail::kDz[d];
-        return slot(col(x, z), k);
-    }
-    bool overflow = false;
-
-    // --- stage 2: raster -------------------------------------------------------------------------
-    void raster(const GenInput& in, const GenWindow& win) {
-        if (win.empty()) return;
-        // tile bins keep triangle order
-        const int32_t t = cfg.tile;
-        const int32_t tx0 = win.x0 / t, tz0 = win.z0 / t, tx1 = win.x1 / t, tz1 = win.z1 / t;
-        const int32_t tw = tx1 - tx0 + 1, td = tz1 - tz0 + 1;
-        std::vector<std::vector<uint32_t>> bins(size_t(tw) * size_t(td));
-        for (uint32_t i = 0; i < in.tris.size(); ++i) {
-            const auto& tr = in.tris[i];
-            const GenVertex V[3] = {in.verts[tr[0]], in.verts[tr[1]], in.verts[tr[2]]};
-            const int32_t mnx = std::min({V[0].x, V[1].x, V[2].x}), mxx = std::max({V[0].x, V[1].x, V[2].x});
-            const int32_t mnz = std::min({V[0].z, V[1].z, V[2].z}), mxz = std::max({V[0].z, V[1].z, V[2].z});
-            // columns c with c * sub <= max and (c + 1) * sub >= min (closed squares), then their tiles
-            using gen_detail::ceilDiv; using gen_detail::floorDiv;
-            const int32_t ax = std::max<int32_t>(tx0, int32_t(floorDiv(ceilDiv(mnx, cfg.sub) - 1, t)));
-            const int32_t bx = std::min<int32_t>(tx1, int32_t(floorDiv(floorDiv(mxx, cfg.sub), t)));
-            const int32_t az = std::max<int32_t>(tz0, int32_t(floorDiv(ceilDiv(mnz, cfg.sub) - 1, t)));
-            const int32_t bz = std::min<int32_t>(tz1, int32_t(floorDiv(floorDiv(mxz, cfg.sub), t)));
-            for (int32_t z = az; z <= bz; ++z)
-                for (int32_t x = ax; x <= bx; ++x) bins[size_t(z - tz0) * size_t(tw) + size_t(x - tx0)].push_back(i);
-        }
-        for (int32_t z = win.z0; z <= win.z1; ++z)
-            for (int32_t x = win.x0; x <= win.x1; ++x) {
-                const auto& bin = bins[size_t(z / t - tz0) * size_t(tw) + size_t(x / t - tx0)];
-                gen_detail::SpanCol sc;
-                const int32_t X0 = x * cfg.sub, Z0 = z * cfg.sub;
-                for (uint32_t i : bin) {
-                    const auto& tr = in.tris[i];
-                    const GenVertex V[3] = {in.verts[tr[0]], in.verts[tr[1]], in.verts[tr[2]]};
-                    int32_t lo, hi;
-                    if (!gen_detail::triangleRange(V, X0, X0 + cfg.sub, Z0, Z0 + cfg.sub, lo, hi)) continue;
-                    if (hi < 0 || lo > cfg.height) continue;
-                    if (!gen_detail::addSpan(sc, uint32_t(L.K), uint32_t(std::max(lo, 0)), uint32_t(std::min(hi, cfg.height)), tr[3], cfg.agentClimb))
-                        overflow = true;
-                }
-                const uint32_t c = col(x, z);
-                w[L.scnt() + c] = sc.n;
-                for (uint32_t k = 0; k < L.K; ++k) {
-                    const bool on = k < sc.n;
-                    w[L.solid() + 2 * slot(c, k)] = on ? (sc.smin[k] | (sc.smax[k] << 16)) : 0u;
-                    w[L.solid() + 2 * slot(c, k) + 1] = on ? (sc.area[k] | (sc.area[k] << 8)) : 0u;
-                }
-            }
-    }
-    // --- stage 3: filters (in place; reads neighbour geometry only) ------------------------------
-    void filter(const GenWindow& win) {
-        if (win.empty()) return;
-        const int32_t climb = cfg.agentClimb, hgt = cfg.agentHeight;
-        for (int32_t z = win.z0; z <= win.z1; ++z)
-            for (int32_t x = win.x0; x <= win.x1; ++x) {
-                const uint32_t c = col(x, z), n = w[L.scnt() + c];
-                auto smin = [&](uint32_t cc, uint32_t k) { return int32_t(w[L.solid() + 2 * slot(cc, k)] & 0xffffu); };
-                auto smax = [&](uint32_t cc, uint32_t k) { return int32_t(w[L.solid() + 2 * slot(cc, k)] >> 16); };
-                // filtered area from the raw (rasterized) area: re-filtering a window is idempotent
-                std::array<uint32_t, kGenMaxSlots> fa{};
-                for (uint32_t k = 0; k < n; ++k) fa[k] = w[L.solid() + 2 * slot(c, k) + 1] & 0xffu;
-                auto ar = [&](uint32_t k) -> uint32_t& { return fa[k]; };
-                if (cfg.filterLowHanging) {
-                    bool prevWalk = false; uint32_t prevArea = 0; int32_t prevMax = 0;
-                    for (uint32_t k = 0; k < n; ++k) {
-                        const bool walk = ar(k) != kGenNullArea;
-                        if (!walk && prevWalk && std::abs(smax(c, k) - prevMax) <= climb) ar(k) = prevArea;
-                        prevWalk = walk; prevArea = ar(k); prevMax = smax(c, k);
-                    }
-                }
-                for (uint32_t k = 0; k < n; ++k) {
-                    const int32_t bot = smax(c, k), top = k + 1 < n ? smin(c, k + 1) : kGenSky;
-                    if (cfg.filterLedges && ar(k) != kGenNullArea) {
-                        int32_t minh = kGenSky, asmin = bot, asmax = bot;
-                        for (int d = 0; d < 4; ++d) {
-                            const int32_t nx = x + gen_detail::kDx[d], nz = z + gen_detail::kDz[d];
-                            if (nx < 0 || nz < 0 || nx >= cfg.width || nz >= cfg.depth) { minh = std::min(minh, -climb - bot); continue; }
-                            const uint32_t nc = col(nx, nz), nn = w[L.scnt() + nc];
-                            int32_t nbot = -climb, ntop = nn ? smin(nc, 0) : kGenSky;
-                            if (std::min(top, ntop) - std::max(bot, nbot) > hgt) minh = std::min(minh, nbot - bot);
-                            for (uint32_t j = 0; j < nn; ++j) {
-                                nbot = smax(nc, j); ntop = j + 1 < nn ? smin(nc, j + 1) : kGenSky;
-                                if (std::min(top, ntop) - std::max(bot, nbot) > hgt) {
-                                    minh = std::min(minh, nbot - bot);
-                                    if (std::abs(nbot - bot) <= climb) { asmin = std::min(asmin, nbot); asmax = std::max(asmax, nbot); }
-                                }
-                            }
-                        }
-                        if (minh < -climb || asmax - asmin > climb) ar(k) = kGenNullArea;
-                    }
-                    if (cfg.filterLowHeight && top - bot < hgt) ar(k) = kGenNullArea;
-                }
-                for (uint32_t k = 0; k < n; ++k) {
-                    uint32_t& word = w[L.solid() + 2 * slot(c, k) + 1];
-                    word = (word & 0xffu) | (fa[k] << 8);
-                }
-            }
-    }
-    // --- stage 4: open spans and area boxes ------------------------------------------------------
-    void openSpans(const GenInput& in, const GenWindow& win) {
-        if (win.empty()) return;
-        for (int32_t z = win.z0; z <= win.z1; ++z)
-            for (int32_t x = win.x0; x <= win.x1; ++x) {
-                const uint32_t c = col(x, z), n = w[L.scnt() + c];
-                const int32_t cx = x * cfg.sub + cfg.sub / 2, cz = z * cfg.sub + cfg.sub / 2;
-                uint32_t m = 0;
-                for (uint32_t k = 0; k < n; ++k) {
-                    const uint32_t a = w[L.solid() + 2 * slot(c, k) + 1] >> 8;
-                    if (a == kGenNullArea) continue;
-                    const uint32_t y = w[L.solid() + 2 * slot(c, k)] >> 16;
-                    const uint32_t top = k + 1 < n ? (w[L.solid() + 2 * slot(c, k + 1)] & 0xffffu) : uint32_t(kGenSky);
-                    uint32_t ar = a;
-                    for (const auto& b : in.boxes)
-                        if (cx >= b[0] && cx <= b[3] && cz >= b[2] && cz <= b[5] && int32_t(y) >= b[1] && int32_t(y) <= b[4]) ar = uint32_t(b[6]);
-                    const uint32_t s = slot(c, m++);
-                    w[L.open() + s] = y | (std::min<uint32_t>(top - y, 0xffffu) << 16);
-                    w[L.oarea() + s] = ar;
-                }
-                w[L.ocnt() + c] = m;
-                for (uint32_t k = m; k < L.K; ++k) { w[L.open() + slot(c, k)] = 0; w[L.oarea() + slot(c, k)] = 0; }
-            }
-    }
-    // --- stage 5: connections --------------------------------------------------------------------
-    void connect(const GenWindow& win) {
-        if (win.empty()) return;
-        for (int32_t z = win.z0; z <= win.z1; ++z)
-            for (int32_t x = win.x0; x <= win.x1; ++x) {
-                const uint32_t c = col(x, z);
-                for (uint32_t k = 0; k < L.K; ++k) {
-                    uint32_t packed = 0xffffffffu;
-                    if (k < openCount(c)) {
-                        const uint32_t s = slot(c, k);
-                        const int32_t y = int32_t(oy(s)), top = y + int32_t(oh(s));
-                        for (int d = 0; d < 4; ++d) {
-                            const int32_t nx = x + gen_detail::kDx[d], nz = z + gen_detail::kDz[d];
-                            if (nx < 0 || nz < 0 || nx >= cfg.width || nz >= cfg.depth) continue;
-                            const uint32_t nc = col(nx, nz);
-                            for (uint32_t j = 0; j < openCount(nc); ++j) {
-                                const uint32_t ns = slot(nc, j);
-                                const int32_t ny = int32_t(oy(ns)), ntop = ny + int32_t(oh(ns));
-                                if (std::min(top, ntop) - std::max(y, ny) >= cfg.agentHeight && std::abs(ny - y) <= cfg.agentClimb) {
-                                    packed = (packed & ~(0xffu << (8 * d))) | (j << (8 * d));
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    w[L.con() + slot(c, k)] = packed;
-                }
-            }
-    }
-    // --- stage 6: erosion ------------------------------------------------------------------------
-    uint32_t erodeTarget() const { return uint32_t(2 * cfg.agentRadius); }
-    uint32_t relaxDist(uint32_t s, uint32_t cur, uint64_t base) const {
-        const uint32_t T = erodeTarget();
-        uint32_t best = cur;
-        for (int d = 0; d < 4; ++d) {
-            const uint32_t n = nb(s, d);
-            if (n == kGenNone) continue;
-            best = std::min(best, std::min(T, w[base + n] + 2));
-            const uint32_t n2 = nb(n, (d + 1) & 3);
-            if (n2 != kGenNone) best = std::min(best, std::min(T, w[base + n2] + 3));
-        }
-        return best;
-    }
-    void erode(const GenWindow& win) {
-        if (win.empty()) return;
-        const uint32_t T = erodeTarget();
-        if (T == 0) {
-            for (int32_t z = win.z0; z <= win.z1; ++z)
-                for (int32_t x = win.x0; x <= win.x1; ++x)
-                    for (uint32_t k = 0; k < L.K; ++k) w[L.farea() + slot(col(x, z), k)] = w[L.oarea() + slot(col(x, z), k)];
-            return;
-        }
-        for (int32_t z = win.z0; z <= win.z1; ++z)
-            for (int32_t x = win.x0; x <= win.x1; ++x) {
-                const uint32_t c = col(x, z);
-                for (uint32_t k = 0; k < L.K; ++k) {
-                    const uint32_t s = slot(c, k);
-                    uint32_t d0 = 0;
-                    if (k < openCount(c) && openArea(s) != kGenNullArea) {
-                        uint32_t nc = 0;
-                        for (int d = 0; d < 4; ++d) { const uint32_t n = nb(s, d); if (n != kGenNone && openArea(n) != kGenNullArea) ++nc; }
-                        d0 = nc == 4 ? T : 0;
-                    }
-                    w[L.dist(0) + s] = d0;
-                }
-            }
-        for (bool changed = true; changed;) {
-            changed = false;
-            for (int32_t z = win.z0; z <= win.z1; ++z)
-                for (int32_t x = win.x0; x <= win.x1; ++x) {
-                    const uint32_t c = col(x, z);
-                    for (uint32_t k = 0; k < openCount(c); ++k) {
-                        const uint32_t s = slot(c, k), v = w[L.dist(0) + s];
-                        const uint32_t r = relaxDist(s, v, L.dist(0));
-                        if (r != v) { w[L.dist(0) + s] = r; changed = true; }
-                    }
-                }
-        }
-        for (int32_t z = win.z0; z <= win.z1; ++z)
-            for (int32_t x = win.x0; x <= win.x1; ++x) {
-                const uint32_t c = col(x, z);
-                for (uint32_t k = 0; k < L.K; ++k) {
-                    const uint32_t s = slot(c, k);
-                    w[L.farea() + s] = w[L.dist(0) + s] < T ? kGenNullArea : w[L.oarea() + s];
-                }
-            }
-    }
-    // --- stage 7: regions ------------------------------------------------------------------------
-    // Edge of the region graph: walkable, same area, same tile, connected both ways.
-    bool sameTile(uint32_t s, uint32_t n) const {
-        const uint32_t c = s / uint32_t(L.K), nc = n / uint32_t(L.K);
-        const int32_t t = cfg.tile;
-        return int32_t(c % uint32_t(cfg.width)) / t == int32_t(nc % uint32_t(cfg.width)) / t &&
-               int32_t(c / uint32_t(cfg.width)) / t == int32_t(nc / uint32_t(cfg.width)) / t;
-    }
-    bool linked(uint32_t s, int d) const {
-        const uint32_t n = nb(s, d);
-        if (n == kGenNone || area(s) == kGenNullArea || area(n) != area(s) || !sameTile(s, n)) return false;
-        return nb(n, (d + 2) & 3) == s;
-    }
-    void regions(const GenWindow& tiles) {
-        if (tiles.empty()) return;
-        std::vector<uint32_t> stack;
-        for (int32_t z = tiles.z0; z <= tiles.z1; ++z)
-            for (int32_t x = tiles.x0; x <= tiles.x1; ++x)
-                for (uint32_t k = 0; k < L.K; ++k) w[L.reg(0) + slot(col(x, z), k)] = 0;
-        for (int32_t z = tiles.z0; z <= tiles.z1; ++z)
-            for (int32_t x = tiles.x0; x <= tiles.x1; ++x) {
-                const uint32_t c = col(x, z);
-                for (uint32_t k = 0; k < openCount(c); ++k) {
-                    const uint32_t s = slot(c, k);
-                    if (area(s) == kGenNullArea || w[L.reg(0) + s]) continue;
-                    const uint32_t id = s + 1;
-                    w[L.reg(0) + s] = id;
-                    stack.assign(1, s);
-                    while (!stack.empty()) {
-                        const uint32_t u = stack.back();
-                        stack.pop_back();
-                        for (int d = 0; d < 4; ++d)
-                            if (linked(u, d)) {
-                                const uint32_t v = nb(u, d);
-                                if (!w[L.reg(0) + v]) { w[L.reg(0) + v] = id; stack.push_back(v); }
-                            }
-                    }
-                }
-            }
-    }
-    // --- stage 8: contours -----------------------------------------------------------------------
-    bool boundary(uint32_t s, int d) const {
-        return !linked(s, d) || region(nb(s, d)) != region(s);
-    }
-    uint32_t nextEdge(uint32_t s, int d) const {
-        int dir = (d + 1) & 3;
-        uint32_t cur = s;
-        for (int step = 0; step < 8; ++step) {
-            if (boundary(cur, dir)) return cur * 4 + uint32_t(dir);
-            cur = nb(cur, dir);
-            dir = (dir + 3) & 3;
-        }
-        return kGenNone;
-    }
-    void edgeVertex(uint32_t s, int d, uint32_t& vtx, uint32_t& vy, uint32_t& nr) const {
-        const uint32_t c = s / uint32_t(L.K);
-        uint32_t px = c % uint32_t(cfg.width), pz = c / uint32_t(cfg.width);
-        if (d == 0) pz += 1; else if (d == 1) { px += 1; pz += 1; } else if (d == 2) px += 1;
-        uint32_t ch = oy(s);
-        const int dp = (d + 1) & 3;
-        uint32_t a = nb(s, d);
-        if (a != kGenNone) { ch = std::max(ch, oy(a)); const uint32_t b = nb(a, dp); if (b != kGenNone) ch = std::max(ch, oy(b)); }
-        a = nb(s, dp);
-        if (a != kGenNone) { ch = std::max(ch, oy(a)); const uint32_t b = nb(a, d); if (b != kGenNone) ch = std::max(ch, oy(b)); }
-        vtx = px | (pz << 16);
-        vy = ch;
-        const uint32_t n = nb(s, d);
-        nr = n != kGenNone && sameTile(s, n) ? region(n) : 0u;   // other tiles count as walls
-    }
-    void contours(const GenWindow& tiles) {
-        if (tiles.empty()) return;
-        std::vector<uint32_t> keys;
-        for (int32_t z = tiles.z0; z <= tiles.z1; ++z)
-            for (int32_t x = tiles.x0; x <= tiles.x1; ++x) {
-                const uint32_t c = col(x, z);
-                for (uint32_t k = 0; k < L.K; ++k)
-                    for (int d = 0; d < 4; ++d) {
-                        const uint32_t s = slot(c, k), e = s * 4 + uint32_t(d);
-                        uint32_t nx = kGenNone, vtx = 0, vy = 0, nr = 0;
-                        if (k < openCount(c) && region(s) && boundary(s, d)) {
-                            nx = nextEdge(s, d);
-                            edgeVertex(s, d, vtx, vy, nr);
-                        }
-                        w[L.enext() + e] = nx;
-                        w[L.lead(0) + e] = kGenNone;
-                        w[L.evtx() + e] = vtx; w[L.ey() + e] = vy; w[L.enr() + e] = nr; w[L.ekept() + e] = 0;
-                        if (nx != kGenNone) keys.push_back(e);
-                    }
-            }
-        std::sort(keys.begin(), keys.end());
-        for (uint32_t e : keys) {
-            if (w[L.lead(0) + e] != kGenNone) continue;
-            uint32_t guard = 0;
-            for (uint32_t f = e; w[L.lead(0) + f] == kGenNone && f != kGenNone && guard < uint32_t(L.E()); f = w[L.enext() + f], ++guard)
-                w[L.lead(0) + f] = e;
-            simplify(e);
-        }
-    }
-    // Recast simplifyContour on the loop led by `e`: kept flags in ekept.
-    void simplify(uint32_t lead) {
-        const uint64_t NX = L.enext(), KP = L.ekept();
-        auto nr = [&](uint32_t e) { return w[L.enr() + e]; };
-        auto vx = [&](uint32_t e) { return int32_t(w[L.evtx() + e] & 0xffffu); };
-        auto vz = [&](uint32_t e) { return int32_t(w[L.evtx() + e] >> 16); };
-        bool anyKept = false;
-        uint32_t ll = lead, ur = lead;
-        uint32_t e = lead;
-        do {
-            const uint32_t n = w[NX + e];
-            if (nr(e) != nr(n)) { w[KP + e] = 1; anyKept = true; }
-            if (vx(e) < vx(ll) || (vx(e) == vx(ll) && vz(e) < vz(ll))) ll = e;
-            if (vx(e) > vx(ur) || (vx(e) == vx(ur) && vz(e) > vz(ur))) ur = e;
-            e = n;
-        } while (e != lead);
-        if (!anyKept) { w[KP + ll] = 1; w[KP + ur] = 1; }
-        uint32_t start = lead;
-        while (!w[KP + start]) start = w[NX + start];
-        const int64_t err2 = int64_t(cfg.contourError) * cfg.contourError;
-        uint32_t a = start;
-        do {
-            uint32_t b = w[NX + a];
-            while (!w[KP + b]) b = w[NX + b];
-            const uint32_t first = w[NX + a];
-            bool inserted = false;
-            if (nr(first) == 0 && first != b) {
-                const int32_t ax = vx(a), az = vz(a), bx = vx(b), bz = vz(b);
-                const int32_t dx = bx - ax, dz = bz - az;
-                const int64_t len2 = int64_t(dx) * dx + int64_t(dz) * dz;
-                int64_t best = -1;
-                uint32_t bestE = kGenNone;
-                for (uint32_t c = first; c != b; c = w[NX + c]) {
-                    int64_t m;
-                    if (len2 > 0) { const int32_t cr = dx * (vz(c) - az) - dz * (vx(c) - ax); m = int64_t(4 * cr) * (4 * cr); }
-                    else { const int32_t ex = vx(c) - ax, ez = vz(c) - az; m = int64_t(4 * ex) * (4 * ex) + int64_t(4 * ez) * (4 * ez); }
-                    if (m > best) { best = m; bestE = c; }
-                }
-                const int64_t thr = len2 > 0 ? err2 * len2 : err2;
-                if (bestE != kGenNone && best > thr) { w[KP + bestE] = 1; inserted = true; }
-            }
-            if (!inserted) a = b;
-        } while (a != start);
+    // False if a column has more solid spans than cfg.maxSpans.
+    bool update(const GenInput& in, const GenWindows& ws) {
+        const auto window = [](const GenWindow& r) { return fledge::NavWindow{r.x0, r.z0, r.x1, r.z1}; };
+        const fledge::NavGrid grid{cfg.width, cfg.depth, int32_t(cfg.maxSpans), cfg.sub, cfg.height, cfg.agentHeight, cfg.agentClimb,
+                                   cfg.agentRadius, cfg.tile, cfg.contourError,
+                                   (cfg.filterLowHanging ? 1 : 0) | (cfg.filterLedges ? 2 : 0) | (cfg.filterLowHeight ? 4 : 0)};
+        return fledge::updateNavField(w, grid, in.verts, in.tris, in.boxes,
+                                      {window(ws.raster), window(ws.filter), window(ws.open), window(ws.connect), window(ws.erode), window(ws.tiles)});
     }
 };
 
@@ -766,8 +341,9 @@ public:
     // Geometry edit: replace the triangle list; `changed` covers the columns any old or new triangle touched.
     void setTriangles(std::vector<GenTriangle> tris, const GenWindow& changed) {
         tris_ = std::move(tris);
-        geometryDirty_ = geometryDirty_.unite(changed.grow(0, cfg_.width, cfg_.depth));
-        boxDirty_ = boxDirty_.unite(changed);
+        const GenWindow inside = changed.grow(0, cfg_.width, cfg_.depth);
+        geometryDirty_ = geometryDirty_.unite(inside);
+        boxDirty_ = boxDirty_.unite(inside);
     }
     bool pending() const { return !boxDirty_.empty() || !geometryDirty_.empty(); }
     bool update(std::string* err = nullptr) {
@@ -821,15 +397,7 @@ private:
     }
     bool run(const GenWindows& ws, std::string* err) {
         last_ = ws;
-        field_.overflow = false;
-        field_.raster(input_, ws.raster);
-        if (field_.overflow) { if (err) *err = "navgen: too many solid spans in a column (GenConfig::maxSpans)"; return false; }
-        field_.filter(ws.filter);
-        field_.openSpans(input_, ws.open);
-        field_.connect(ws.connect);
-        field_.erode(ws.erode);
-        field_.regions(ws.tiles);
-        field_.contours(ws.tiles);
+        if (!field_.update(input_, ws)) { if (err) *err = "navgen: too many solid spans in a column (GenConfig::maxSpans)"; return false; }
         auto cols = [](const GenWindow& w) { return w.empty() ? 0u : uint32_t((w.x1 - w.x0 + 1) * (w.z1 - w.z0 + 1)); };
         tel_.rasterColumns = cols(ws.raster);
         tel_.erodedColumns = cols(ws.erode);

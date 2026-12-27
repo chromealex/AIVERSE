@@ -423,8 +423,8 @@ public:
     static std::vector<std::array<int32_t, 4>> geoWords(const GenInput& in) {
         std::vector<std::array<int32_t, 4>> g;
         for (const auto& v : in.verts) g.push_back({v.x, v.y, v.z, 0});
-        for (const auto& t : in.tris) g.push_back({int32_t(t[0]), int32_t(t[1]), int32_t(t[2]), int32_t(t[3])});
-        for (const auto& b : in.boxes) { g.push_back({b[0], b[1], b[2], b[6]}); g.push_back({b[3], b[4], b[5], 0}); }
+        for (const auto& t : in.tris) g.push_back({t.a, t.b, t.c, t.area});
+        for (const auto& b : in.boxes) { g.push_back({b.x0, b.y0, b.z0, b.area}); g.push_back({b.x1, b.y1, b.z1, 0}); }
         if (g.empty()) g.push_back({0, 0, 0, 0});
         return g;
     }

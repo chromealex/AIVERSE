@@ -1,0 +1,620 @@
+// Builds the field of a navigation mesh from triangles: the stages 2 to 8 of engine/nav/NavMeshGeneration.h, after
+// Recast by Mikko Mononen. Whole numbers only: the result is that of the GPU twin (GpuNavGeneration.h) to the bit.
+//
+// All stages work on one array of 32-bit words whose layout the C++ and the shaders share (GenLayout). There are N
+// columns with room for K spans each, S = N*K places for spans, and four edges for each place.
+
+const _NO = -1 // no span, edge or next
+const _NO_WAY = 0xff
+const _SKY = 0xffff
+let _DX: [int] = [-1, 0, 1, 0]
+let _DZ: [int] = [0, 1, 0, -1]
+
+value struct Grid {
+	width, depth, spans: int
+	sub: int // steps of the lattice in a column
+	height: int
+	agent_height, climb, radius: int
+	tile, error: int
+	filters: int // 1: low obstacles, 2: ledges, 4: low ceilings
+}
+
+value struct Place {
+	x, y, z: int
+}
+
+value struct Face {
+	a, b, c, area: int
+}
+
+// Columns from (x0, z0) to (x1, z1), both included. Empty if x0 > x1 or z0 > z1.
+value struct Window {
+	x0, z0, x1, z1: int
+}
+
+value struct Windows {
+	raster, filter, open, connect, erode, tiles: Window
+}
+
+value struct Zone {
+	x0, y0, z0, x1, y1, z1, area, unused: int
+}
+
+// The words and where each part of them starts.
+struct _Field {
+	w: [int]
+	g: Grid
+	solid, count, open, open_area, ways, area, far, region: int
+	next, lead, corner, corner_y, across, kept: int
+}
+
+fn _field(w: [int], g: Grid) -> _Field {
+	let n = g.width*g.depth
+	let s = n*g.spans
+	let edges = 2*n+10*s
+	return _Field { w: w, g: g, solid: n, count: n+2*s, open: 2*n+2*s, open_area: 2*n+3*s, ways: 2*n+4*s, area: 2*n+5*s, far: 2*n+6*s, region: 2*n+8*s, next: edges, lead: edges+8*s, corner: edges+20*s, corner_y: edges+24*s, across: edges+28*s, kept: edges+32*s }
+}
+
+fn _empty(r: Window) -> bool {
+	return r.x0>r.x1||r.z0>r.z1
+}
+
+fn _floor(a, b: long) -> long {
+	return a>=0 ? a/b : -((-a+b-1)/b)
+}
+
+fn _ceil(a, b: long) -> long {
+	return -_floor(-a, b)
+}
+
+// The range of heights of a triangle, kept to a square of the lattice.
+value struct _Range {
+	any: bool
+	low, high: long
+}
+
+fn _wider(r: _Range, low, high: long) -> _Range {
+	return r.any ? _Range { any: true, low: min(r.low, low), high: max(r.high, high) } : _Range { any: true, low: low, high: high }
+}
+
+// `r` with the points where the edge ab crosses the lines u = u0 and u = u1 between v0 and v1. The edge is given by its
+// places along u and v and by its heights.
+fn _crossed(r: _Range, au, av, ay, bu, bv, by, u0, u1, v0, v1: int) -> _Range {
+	if au==bu { return r }
+	if au>bu { return _crossed(r, bu, bv, by, au, av, ay, u0, u1, v0, v1) }
+	let long = bu-au
+	var out = r
+	for side in 0..2 {
+		let line = side==0 ? u0 : u1
+		if line<au||line>bu { continue }
+		let v = av*long+(bv-av)*(line-au)
+		if v<v0*long||v>v1*long { continue }
+		let y = ay*long+(by-ay)*(line-au)
+		out = _wider(out, _floor(y, long), _ceil(y, long))
+	}
+	return out
+}
+
+fn _range(a, b, c: Place, x0, x1, z0, z1: int) -> _Range {
+	var r = _Range { any: false, low: 0, high: 0 }
+	if max(a.x, max(b.x, c.x))<x0||min(a.x, min(b.x, c.x))>x1||max(a.z, max(b.z, c.z))<z0||min(a.z, min(b.z, c.z))>z1 { return r }
+	if a.x>=x0&&a.x<=x1&&a.z>=z0&&a.z<=z1 { r = _wider(r, a.y, a.y) }
+	if b.x>=x0&&b.x<=x1&&b.z>=z0&&b.z<=z1 { r = _wider(r, b.y, b.y) }
+	if c.x>=x0&&c.x<=x1&&c.z>=z0&&c.z<=z1 { r = _wider(r, c.y, c.y) }
+	r = _crossed(r, a.x, a.z, a.y, b.x, b.z, b.y, x0, x1, z0, z1)
+	r = _crossed(r, a.z, a.x, a.y, b.z, b.x, b.y, z0, z1, x0, x1)
+	r = _crossed(r, b.x, b.z, b.y, c.x, c.z, c.y, x0, x1, z0, z1)
+	r = _crossed(r, b.z, b.x, b.y, c.z, c.x, c.y, z0, z1, x0, x1)
+	r = _crossed(r, c.x, c.z, c.y, a.x, a.z, a.y, x0, x1, z0, z1)
+	r = _crossed(r, c.z, c.x, c.y, a.z, a.x, a.y, z0, z1, x0, x1)
+	// Corners of the square under or over the triangle.
+	let area = (b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x)
+	if area==0 { return r }
+	let sign = area>0 ? 1 : -1
+	for i in 0..4 {
+		let x = i&1!=0 ? x1 : x0
+		let z = i&2!=0 ? z1 : z0
+		let wa = sign*((c.x-b.x)*(z-b.z)-(c.z-b.z)*(x-b.x))
+		let wb = sign*((a.x-c.x)*(z-c.z)-(a.z-c.z)*(x-c.x))
+		let wc = sign*((b.x-a.x)*(z-a.z)-(b.z-a.z)*(x-a.x))
+		if wa<0||wb<0||wc<0 { continue }
+		let y = long(wa)*a.y+long(wb)*b.y+long(wc)*c.y
+		r = _wider(r, _floor(y, sign*area), _ceil(y, sign*area))
+	}
+	return r
+}
+
+// The solid spans of one column from below, `n` of them.
+struct _Column {
+	n: int
+	low, high, area: [int]
+}
+
+// Adds a span and joins it with those that it touches. False if there are more than `most` then: the first ones stay.
+fn _add(c: _Column, low, high, area, climb, most: int) -> bool {
+	var bottom = low
+	var top = high
+	var kind = area
+	var from = 0
+	while from<c.n&&c.high[from]<bottom { from++ }
+	var to = from
+	while to<c.n&&c.low[to]<=top {
+		bottom = min(bottom, c.low[to])
+		top = max(top, c.high[to])
+		if top-c.high[to]<=climb { kind = max(kind, c.area[to]) }
+		to++
+	}
+	if to==from {
+		for i in 0..c.n-from {
+			let k = c.n-1-i
+			c.low[k+1] = c.low[k]
+			c.high[k+1] = c.high[k]
+			c.area[k+1] = c.area[k]
+		}
+	} else if to>from+1 {
+		for k in to..c.n {
+			c.low[k-to+from+1] = c.low[k]
+			c.high[k-to+from+1] = c.high[k]
+			c.area[k-to+from+1] = c.area[k]
+		}
+	}
+	c.low[from] = bottom
+	c.high[from] = top
+	c.area[from] = kind
+	c.n += from+1-to
+	if c.n<=most { return true }
+	c.n = most
+	return false
+}
+
+// Stage 2: the solid spans of each column. False if a column has too many.
+fn _raster(f: _Field, places: [Place], faces: [Face], r: Window) -> bool {
+	if _empty(r) { return true }
+	let g = f.g
+	let w = f.w
+	let tx = r.x0/g.tile
+	let tz = r.z0/g.tile
+	let across = r.x1/g.tile-tx+1
+	let down = r.z1/g.tile-tz+1
+	// The triangles near each tile, in their order.
+	let near: [[int]] = map(range(0, across*down), i => [])
+	for i in 0..len(faces) {
+		let a = places[faces[i].a]
+		let b = places[faces[i].b]
+		let c = places[faces[i].c]
+		let x0 = max(tx, int(_floor(_ceil(min(a.x, min(b.x, c.x)), g.sub)-1, g.tile)))
+		let x1 = min(tx+across-1, int(_floor(_floor(max(a.x, max(b.x, c.x)), g.sub), g.tile)))
+		let z0 = max(tz, int(_floor(_ceil(min(a.z, min(b.z, c.z)), g.sub)-1, g.tile)))
+		let z1 = min(tz+down-1, int(_floor(_floor(max(a.z, max(b.z, c.z)), g.sub), g.tile)))
+		for z in z0..z1+1 {
+			for x in x0..x1+1 { push(near[(z-tz)*across+x-tx], i) }
+		}
+	}
+	var fits = true
+	let column = _Column { n: 0, low: array(g.spans+1, 0), high: array(g.spans+1, 0), area: array(g.spans+1, 0) }
+	for z in r.z0..r.z1+1 {
+		for x in r.x0..r.x1+1 {
+			column.n = 0
+			for i in near[(z/g.tile-tz)*across+x/g.tile-tx] {
+				let face = faces[i]
+				let h = _range(places[face.a], places[face.b], places[face.c], x*g.sub, (x+1)*g.sub, z*g.sub, (z+1)*g.sub)
+				if !h.any||h.high<0||h.low>g.height { continue }
+				if !_add(column, max(int(h.low), 0), min(int(h.high), g.height), face.area, g.climb, g.spans) { fits = false }
+			}
+			let c = z*g.width+x
+			w[c] = column.n
+			let at = f.solid+2*c*g.spans
+			for k in 0..g.spans {
+				let on = k<column.n
+				w[at+2*k] = on ? column.low[k]|column.high[k]<<16 : 0
+				w[at+2*k+1] = on ? column.area[k]|column.area[k]<<8 : 0
+			}
+		}
+	}
+	return fits
+}
+
+fn _solid_low(f: _Field, c, k: int) -> int {
+	return f.w[f.solid+2*(c*f.g.spans+k)]&0xffff
+}
+
+fn _solid_high(f: _Field, c, k: int) -> int {
+	return f.w[f.solid+2*(c*f.g.spans+k)]>>16&0xffff
+}
+
+// Whether an agent on the top of span k of column (x, z), with a ceiling at `top`, is at a ledge.
+fn _at_ledge(f: _Field, x, z, floor, top: int) -> bool {
+	let g = f.g
+	var drop = _SKY
+	var low = floor
+	var high = floor
+	for d in 0..4 {
+		let nx = x+_DX[d]
+		let nz = z+_DZ[d]
+		if nx<0||nz<0||nx>=g.width||nz>=g.depth {
+			drop = min(drop, -g.climb-floor)
+			continue
+		}
+		let c = nz*g.width+nx
+		let n = f.w[c]
+		if min(top, n>0 ? _solid_low(f, c, 0) : _SKY)-max(floor, -g.climb)>g.agent_height { drop = min(drop, -g.climb-floor) }
+		for k in 0..n {
+			let there = _solid_high(f, c, k)
+			if min(top, k+1<n ? _solid_low(f, c, k+1) : _SKY)-max(floor, there)<=g.agent_height { continue }
+			drop = min(drop, there-floor)
+			if abs(there-floor)<=g.climb {
+				low = min(low, there)
+				high = max(high, there)
+			}
+		}
+	}
+	return drop<-g.climb||high-low>g.climb
+}
+
+// Stage 3: which tops of spans an agent can stand on.
+fn _filter(f: _Field, r: Window) {
+	if _empty(r) { return }
+	let g = f.g
+	let w = f.w
+	let area = array(g.spans, 0)
+	for z in r.z0..r.z1+1 {
+		for x in r.x0..r.x1+1 {
+			let c = z*g.width+x
+			let n = w[c]
+			let at = f.solid+2*c*g.spans+1
+			for k in 0..n { area[k] = w[at+2*k]&0xff }
+			if g.filters&1!=0 {
+				var walk = false // the span below, before this filter
+				for k in 0..n {
+					let here = area[k]!=0
+					if !here&&walk&&abs(_solid_high(f, c, k)-_solid_high(f, c, k-1))<=g.climb { area[k] = area[k-1] }
+					walk = here
+				}
+			}
+			for k in 0..n {
+				let floor = _solid_high(f, c, k)
+				let top = k+1<n ? _solid_low(f, c, k+1) : _SKY
+				if g.filters&2!=0&&area[k]!=0&&_at_ledge(f, x, z, floor, top) { area[k] = 0 }
+				if g.filters&4!=0&&top-floor<g.agent_height { area[k] = 0 }
+			}
+			for k in 0..n { w[at+2*k] = w[at+2*k]&0xff|area[k]<<8 }
+		}
+	}
+}
+
+// Stage 4: the open spans over the floors, and the areas of the boxes.
+fn _open(f: _Field, boxes: [Zone], r: Window) {
+	if _empty(r) { return }
+	let g = f.g
+	let w = f.w
+	for z in r.z0..r.z1+1 {
+		for x in r.x0..r.x1+1 {
+			let c = z*g.width+x
+			let n = w[c]
+			let first = c*g.spans
+			let mx = x*g.sub+g.sub/2
+			let mz = z*g.sub+g.sub/2
+			var m = 0
+			for k in 0..n {
+				var area = w[f.solid+2*(first+k)+1]>>8
+				if area==0 { continue }
+				let y = _solid_high(f, c, k)
+				let top = k+1<n ? _solid_low(f, c, k+1) : _SKY
+				for b in boxes {
+					if mx>=b.x0&&mx<=b.x1&&mz>=b.z0&&mz<=b.z1&&y>=b.y0&&y<=b.y1 { area = b.area }
+				}
+				w[f.open+first+m] = y|(top-y)<<16
+				w[f.open_area+first+m] = area
+				m++
+			}
+			w[f.count+c] = m
+			for k in m..g.spans {
+				w[f.open+first+k] = 0
+				w[f.open_area+first+k] = 0
+			}
+		}
+	}
+}
+
+fn _y(f: _Field, s: int) -> int {
+	return f.w[f.open+s]&0xffff
+}
+
+fn _room(f: _Field, s: int) -> int {
+	return f.w[f.open+s]>>16&0xffff
+}
+
+// Stage 5: for each open span and direction the first span next to it that an agent can step to.
+fn _connect(f: _Field, r: Window) {
+	if _empty(r) { return }
+	let g = f.g
+	let w = f.w
+	for z in r.z0..r.z1+1 {
+		for x in r.x0..r.x1+1 {
+			let c = z*g.width+x
+			for k in 0..g.spans {
+				let s = c*g.spans+k
+				var ways = -1
+				if k<w[f.count+c] {
+					let y = _y(f, s)
+					let top = y+_room(f, s)
+					for d in 0..4 {
+						let nx = x+_DX[d]
+						let nz = z+_DZ[d]
+						if nx<0||nz<0||nx>=g.width||nz>=g.depth { continue }
+						let nc = nz*g.width+nx
+						for j in 0..w[f.count+nc] {
+							let there = _y(f, nc*g.spans+j)
+							if min(top, there+_room(f, nc*g.spans+j))-max(y, there)>=g.agent_height&&abs(there-y)<=g.climb {
+								ways = ways&~(0xff<<8*d)|j<<8*d
+								break
+							}
+						}
+					}
+				}
+				w[f.ways+s] = ways
+			}
+		}
+	}
+}
+
+// The span that the way in direction d leads to.
+fn _next(f: _Field, s, d: int) -> int {
+	let k = f.w[f.ways+s]>>8*d&0xff
+	if k==_NO_WAY { return _NO }
+	let there = d==0 ? -1 : d==1 ? f.g.width : d==2 ? 1 : -f.g.width
+	return (s/f.g.spans+there)*f.g.spans+k
+}
+
+// Stage 6: takes away what is nearer to a wall than the radius of the agent.
+fn _erode(f: _Field, r: Window) {
+	if _empty(r) { return }
+	let g = f.g
+	let w = f.w
+	let wanted = 2*g.radius
+	for z in r.z0..r.z1+1 {
+		let row = z*g.width
+		if wanted==0 {
+			for s in (row+r.x0)*g.spans..(row+r.x1+1)*g.spans { w[f.area+s] = w[f.open_area+s] }
+			continue
+		}
+		for c in row+r.x0..row+r.x1+1 {
+			for k in 0..g.spans {
+				let s = c*g.spans+k
+				var inside = k<w[f.count+c]&&w[f.open_area+s]!=0
+				for d in 0..4 {
+					if !inside { break }
+					let n = _next(f, s, d)
+					inside = n!=_NO&&w[f.open_area+n]!=0
+				}
+				w[f.far+s] = inside ? wanted : 0
+			}
+		}
+	}
+	if wanted==0 { return }
+	var changed = true
+	while changed {
+		changed = false
+		for z in r.z0..r.z1+1 {
+			for c in z*g.width+r.x0..z*g.width+r.x1+1 {
+				for s in c*g.spans..c*g.spans+w[f.count+c] {
+					let before = w[f.far+s]
+					if before==0 { continue }
+					var best = before
+					for d in 0..4 {
+						let n = _next(f, s, d)
+						if n==_NO { continue }
+						best = min(best, w[f.far+n]+2)
+						let corner = _next(f, n, d+1&3)
+						if corner!=_NO { best = min(best, w[f.far+corner]+3) }
+					}
+					if best!=before {
+						w[f.far+s] = best
+						changed = true
+					}
+				}
+			}
+		}
+	}
+	for z in r.z0..r.z1+1 {
+		for s in (z*g.width+r.x0)*g.spans..(z*g.width+r.x1+1)*g.spans { w[f.area+s] = w[f.far+s]<wanted ? 0 : w[f.open_area+s] }
+	}
+}
+
+fn _same_tile(f: _Field, a, b: int) -> bool {
+	let g = f.g
+	let c = a/g.spans
+	let n = b/g.spans
+	return c%g.width/g.tile==n%g.width/g.tile&&c/g.width/g.tile==n/g.width/g.tile
+}
+
+// The span in direction d if it is in the same tile, has the same area and leads back.
+fn _linked(f: _Field, s, d: int) -> int {
+	let n = _next(f, s, d)
+	if n==_NO||f.w[f.area+s]==0||f.w[f.area+n]!=f.w[f.area+s]||!_same_tile(f, s, n)||_next(f, n, d+2&3)!=s { return _NO }
+	return n
+}
+
+// Stage 7: linked spans make a region, named after its first span.
+fn _regions(f: _Field, r: Window) {
+	if _empty(r) { return }
+	let g = f.g
+	let w = f.w
+	for z in r.z0..r.z1+1 {
+		for s in (z*g.width+r.x0)*g.spans..(z*g.width+r.x1+1)*g.spans { w[f.region+s] = 0 }
+	}
+	let open: [int] = []
+	for z in r.z0..r.z1+1 {
+		for c in z*g.width+r.x0..z*g.width+r.x1+1 {
+			for s in c*g.spans..c*g.spans+w[f.count+c] {
+				if w[f.area+s]==0||w[f.region+s]!=0 { continue }
+				w[f.region+s] = s+1
+				push(open, s)
+				while len(open)>0 {
+					let u = pop(open)
+					for d in 0..4 {
+						let v = _linked(f, u, d)
+						if v!=_NO&&w[f.region+v]==0 {
+							w[f.region+v] = s+1
+							push(open, v)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+fn _border(f: _Field, s, d: int) -> bool {
+	let n = _linked(f, s, d)
+	return n==_NO||f.w[f.region+n]!=f.w[f.region+s]
+}
+
+// The edge that follows edge d of span s on the border of its region.
+fn _next_edge(f: _Field, s, d: int) -> int {
+	var way = d+1&3
+	var at = s
+	for step in 0..8 {
+		if _border(f, at, way) { return at*4+way }
+		at = _next(f, at, way)
+		way = way+3&3
+	}
+	return _NO
+}
+
+// The highest floor at the corner between the directions d and e, seen from span s.
+fn _corner_height(f: _Field, s, d, e: int) -> int {
+	let n = _next(f, s, d)
+	if n==_NO { return 0 }
+	let far = _next(f, n, e)
+	return far==_NO ? _y(f, n) : max(_y(f, n), _y(f, far))
+}
+
+// Stage 8: the borders of the regions as loops of edges, and which of their corners a simple outline keeps.
+fn _contours(f: _Field, r: Window) {
+	if _empty(r) { return }
+	let g = f.g
+	let w = f.w
+	let edges: [int] = [] // from low to high
+	for z in r.z0..r.z1+1 {
+		for x in r.x0..r.x1+1 {
+			let c = z*g.width+x
+			for k in 0..g.spans {
+				let s = c*g.spans+k
+				let inside = k<w[f.count+c]&&w[f.region+s]!=0
+				for d in 0..4 {
+					let e = s*4+d
+					var next = _NO
+					var corner = 0
+					var y = 0
+					var across = 0
+					if inside&&_border(f, s, d) {
+						next = _next_edge(f, s, d)
+						corner = x+(d==1||d==2 ? 1 : 0)|z+(d<2 ? 1 : 0)<<16
+						y = max(_y(f, s), max(_corner_height(f, s, d, d+1&3), _corner_height(f, s, d+1&3, d)))
+						let n = _next(f, s, d)
+						if n!=_NO&&_same_tile(f, s, n) { across = w[f.region+n] }
+						if next!=_NO { push(edges, e) }
+					}
+					w[f.next+e] = next
+					w[f.lead+e] = _NO
+					w[f.corner+e] = corner
+					w[f.corner_y+e] = y
+					w[f.across+e] = across
+					w[f.kept+e] = 0
+				}
+			}
+		}
+	}
+	for e in edges {
+		if w[f.lead+e]!=_NO { continue }
+		var at = e
+		while at!=_NO&&w[f.lead+at]==_NO {
+			w[f.lead+at] = e
+			at = w[f.next+at]
+		}
+		_simplify(f, e)
+	}
+}
+
+fn _corner(f: _Field, e: int) -> Place {
+	let word = f.w[f.corner+e]
+	return Place { x: word&0xffff, y: 0, z: word>>16&0xffff }
+}
+
+fn _before(a, b: Place) -> bool {
+	return a.x<b.x||a.x==b.x&&a.z<b.z
+}
+
+// Marks the corners of the loop that starts at `lead` where the region on the other side changes, and those that lie
+// too far from the line between marked ones.
+fn _simplify(f: _Field, lead: int) {
+	let w = f.w
+	var any = false
+	var first = lead
+	var last = lead
+	var e = lead
+	while true {
+		let n = w[f.next+e]
+		if w[f.across+e]!=w[f.across+n] {
+			w[f.kept+e] = 1
+			any = true
+		}
+		if _before(_corner(f, e), _corner(f, first)) { first = e }
+		if _before(_corner(f, last), _corner(f, e)) { last = e }
+		e = n
+		if e==lead { break }
+	}
+	if !any {
+		w[f.kept+first] = 1
+		w[f.kept+last] = 1
+	}
+	var start = lead
+	while w[f.kept+start]==0 { start = w[f.next+start] }
+	let error = long(f.g.error)*f.g.error
+	var a = start
+	while true {
+		let from = w[f.next+a]
+		var b = from
+		while w[f.kept+b]==0 { b = w[f.next+b] }
+		var worst = _NO
+		if w[f.across+from]==0&&from!=b {
+			let p = _corner(f, a)
+			let q = _corner(f, b)
+			let dx = q.x-p.x
+			let dz = q.z-p.z
+			let long2 = long(dx)*dx+long(dz)*dz
+			var most: long = -1
+			var c = from
+			while c!=b {
+				let at = _corner(f, c)
+				let ex = at.x-p.x
+				let ez = at.z-p.z
+				let side = long(dx)*ez-long(dz)*ex
+				let far = long2>0 ? 16*side*side : 16*(long(ex)*ex+long(ez)*ez)
+				if far>most {
+					most = far
+					worst = c
+				}
+				c = w[f.next+c]
+			}
+			if most<=(long2>0 ? error*long2 : error) { worst = _NO }
+		}
+		if worst!=_NO { w[f.kept+worst] = 1 } else { a = b }
+		if a==start { break } // as the GPU does: also when the first line has just got a corner
+	}
+}
+
+// Runs every stage in its window. False if a column has more solid spans than there is room for: then only the first
+// stage has run.
+fn update(words: [int], g: Grid, places: [Place], faces: [Face], boxes: [Zone], r: Windows) -> bool {
+	let f = _field(words, g)
+	if !_raster(f, places, faces, r.raster) { return false }
+	_filter(f, r.filter)
+	_open(f, boxes, r.open)
+	_connect(f, r.connect)
+	_erode(f, r.erode)
+	_regions(f, r.tiles)
+	_contours(f, r.tiles)
+	return true
+}

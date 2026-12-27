@@ -100,7 +100,8 @@ refreshes the mesh tiles there. `digest()` of an updated builder equals a fresh 
 `AgentClass` (`withAgent(config, agent)`). Surface voxelization (as Recast): the hollow inside of a closed box is
 walkable but not connected to the outside.
 
-GPU twin `GpuNavGeneration.h`: one kernel per stage over the same word layout (`GenLayout`) and windows;
+The stages up to the contours are written in Fledge (`engine/fledge/nav_field.fdg`, docs/fledge-in-engine.md); a target
+that includes the header links `nemi_fledge`. GPU twin `GpuNavGeneration.h`: one kernel per stage over the same word layout (`GenLayout`) and windows;
 `gpuNavGenerate` drives region convergence (counter readback) and leader pointer jumping. The buffer stays on the GPU
 between rebuilds. The final rectangle merge runs on the CPU `nav::Mesh`.
 
