@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "id": "fledge-engine",
+  "owner": "engine",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "demos/museum/run.command",
+    "docs/agent-handoffs/fledge-engine-initial.md",
+    "docs/agents/contracts/workflow-parallel.md",
+    "docs/agents/feature-policy.json",
+    "docs/autolod.md",
+    "docs/compute-gpu.md",
+    "docs/devlog/systems.json",
+    "docs/features/fledge-engine.json",
+    "docs/fledge-in-engine.md",
+    "docs/geometry-performance.md",
+    "docs/libraries.md",
+    "docs/modeling.md",
+    "docs/models.md",
+    "docs/ru/libraries.md",
+    "docs/ru/strata.md",
+    "docs/strata.md",
+    "docs/third-party-notices.md",
+    "engine/character/vivid/HumanLod.cpp",
+    "engine/character/vivid/HumanLod.h",
+    "engine/fledge/MeshReduce.cpp",
+    "engine/fledge/MeshReduce.h",
+    "engine/fledge/fledge.lock",
+    "engine/fledge/fledge.toml",
+    "engine/fledge/generated/VERSION",
+    "engine/fledge/generated/nemi_fdg.c",
+    "engine/fledge/generated/nemi_fdg.h",
+    "engine/fledge/licenses/fledge.txt",
+    "engine/fledge/licenses/meshoptimizer.md",
+    "engine/fledge/nemi_fdg.fdg",
+    "engine/fledge/triangle_order.fdg",
+    "engine/render/AutoLodRuntime.cpp",
+    "engine/render/StrataBuilder.cpp",
+    "engine/render/StrataModelAdapter.cpp",
+    "libraries/modeling/MeshOps.cpp",
+    "platform/cmake/Fledge.cmake",
+    "skills/catalog.json",
+    "skills/visuals/nemi-autolod/SKILL.md",
+    "skills/world/nemi-geometry/SKILL.md",
+    "tests/fledge/mesh_reduce.cpp",
+    "tests/render/strata_seams.cpp",
+    "third_party/meshoptimizer/UPSTREAM.json",
+    "third_party/meshoptimizer/src/allocator.cpp",
+    "third_party/meshoptimizer/src/indexgenerator.cpp",
+    "third_party/meshoptimizer/src/meshoptimizer.h",
+    "third_party/meshoptimizer/src/simplifier.cpp",
+    "third_party/meshoptimizer/src/vcacheoptimizer.cpp",
+    "third_party/notices.json",
+    "tools/fledge/generate.py",
+    "tools/geometrybench/AutoLod.h",
+    "tools/geometrybench/README.md",
+    "tools/layers/engine_tiers.json",
+    "tools/models/autolod.py",
+    "tools/models/lod_simplify.cpp",
+    "tools/nemibuild/main.cpp",
+    "tools/release/package_engine.py",
+    "tools/skills/catalog.py",
+    "tools/strata/metal-hiz-scene.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Simplifier and triangle order in Fledge (engine/fledge) behind engine/fledge/MeshReduce.h; AutoLOD, STRATA, modeling and VIVID use them; third_party/meshoptimizer is removed.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "engine/fledge is in the foundation tier. GPU-TWIN and SIMD exemptions with reasons are in docs/fledge-in-engine.md.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "nemi::fledge::reduceMesh and orderTriangles (engine/fledge/MeshReduce.h).",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "nemi-autolod and nemi-geometry name the Fledge simplifier; no new skill, the use is the same.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Not applicable: import-time library code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Not applicable: import-time library code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Not applicable: import-time library code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Not applicable: import-time library code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Not applicable: import-time library code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Import time only. Rough measurement on Linux: simplifier 1.3 to 1.5 times the C++, STRATA build of a 320000-triangle field about 1.2 times.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux, Windows (MinGW, code in a DLL as for MSVC, under Wine) and WebAssembly give the numbers of meshoptimizer. MSVC, macOS, iOS and Android: NOT RUN.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Fledge packages are pinned in engine/fledge/fledge.lock; licences in engine/fledge/licenses and third_party/notices.json.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "The library has no window or GPU.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Not applicable: import-time library code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "tests/fledge/mesh_reduce.cpp holds 16 meshes with the results of meshoptimizer.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "docs/agent-handoffs/fledge-engine-initial.md",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/fledge-in-engine.md, docs/autolod.md, docs/strata.md, docs/modeling.md.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not applicable: import-time library code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

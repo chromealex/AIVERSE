@@ -978,7 +978,7 @@
       "package": null,
       "path": "skills/visuals/nemi-autolod/SKILL.md",
       "domain": "workflow",
-      "summary": "Static model LOD generation with meshoptimizer and LOD transitions in the renderer",
+      "summary": "Static model LOD generation with the Fledge simplifier and LOD transitions in the renderer",
       "side": "tools",
       "runtime": "none",
       "target": null,

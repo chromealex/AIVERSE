@@ -1,0 +1,7 @@
+[package]
+name = "nemi_fdg"
+version = "6.0.0"
+capabilities = ""
+
+[dependencies]
+decimate = { git = "https://github.com/chromealex/fledge", path = "packages/decimate", rev = "9f1d7f456cb5a2c29f492b5e70a7ea1d23c459c0" }

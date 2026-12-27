@@ -31,7 +31,8 @@ which libraries they link. It does not imply that every listed component ships.
 | Box3D | MIT; qsort (Alexey Tourbin), rapidhash (Nicolas De Carli), Verstable (Jackson L. Allan) |
 | Dear ImGui | MIT; embedded stb MIT/Unlicense, ProggyClean/ProggyForever font attributions |
 | Lua | MIT, including copyright in the vendored header |
-| meshoptimizer | MIT |
+| Fledge runtime and packages (`engine/fledge`) | MIT |
+| meshoptimizer (its simplifier and vertex order, ported to Fledge) | MIT |
 | miniaudio | MIT-0 / Unlicense; current header and separate license (their copyright years differ) |
 | stb, stb_image_write, stb_vorbis | MIT / Unlicense |
 | Monocypher | BSD-2-Clause option selected; notices from both vendored source headers |

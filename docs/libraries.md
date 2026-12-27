@@ -109,7 +109,7 @@ position assignment/reservation; HFSM/BT/GOAP; task dependencies; logistics requ
 unlocks/guaranteed rewards; branching quests/dialogues; Poisson sampling; visual sequences/springs; UI widgets;
 mass balance testing.
 
-Third-party candidates HFSM2, nanoflann, Tweeny, FastNoiseLite and meshoptimizer are not included yet. Integration
+Third-party candidates HFSM2, nanoflann, Tweeny and FastNoiseLite are not included yet. Integration
 requires a pinned revision, an approved license, an adapter and checks. MCP library_* and automatic lock checking in
 nemibuild remain separate tasks.
 

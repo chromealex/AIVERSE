@@ -352,7 +352,7 @@ Modifiers are applied in order in `geometry.modifiers`:
 | `smooth` | Taubin smoothing on welded topology: `iterations` 1–200 (10), `lambda` (0.5), `mu` (−0.53; 0 gives plain Laplacian smoothing, which shrinks), `pinBoundary` (true) |
 | `displace` | moves welded vertices along their normals by integer value noise: `amplitude` (m), `frequency`, `seed`, `octaves` 1–8 (each octave doubles the frequency, halves the weight) |
 | `solidify` | thickens a surface inward by `thickness` (0–10 m): inner copy with reversed winding plus rim faces on open edges |
-| `decimate` | quadric simplification (meshoptimizer): `ratio` 0.01–1 of the triangles, `error` as a fraction of the mesh extent, `lockBorder` |
+| `decimate` | quadric simplification (`engine/fledge`): `ratio` 0.01–1 of the triangles, `error` as a fraction of the mesh extent, `lockBorder` |
 | `extrude` | selection extrude / inset / pocket, see "Parts and instances" |
 | `unwrap` | seam-aware UV atlas (xatlas), see "Surface: UVs, materials and LOD" |
 | `remesh` | voxel remesh: closed input → mesh distance field (`dimension` 4–128) → even surface at `resolution` 8–256 over the bounds |
@@ -360,7 +360,7 @@ Modifiers are applied in order in `geometry.modifiers`:
 Mesh operations (stage M2) weld by position first, so split UV and normal seams move together and stay closed.
 GPU twins: `GpuMeshOps.h` for `smooth` and for the per-vertex offsets of `displace` and `solidify` (catalog
 `modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance); `remesh` runs on the volume twins; `decimate` and `unwrap` are
-`GPU-TWIN: exempt` (meshoptimizer, the same simplifier AutoLOD and STRATA use, and xatlas, the light baker's; weld and solidify rims are topology
+`GPU-TWIN: exempt` (the simplifier of `engine/fledge`, the same one AutoLOD and STRATA use, and xatlas, the light baker's; weld and solidify rims are topology
 construction).
 
 `uvAtlas` trades many seams and imperfect area utilization for predictable layout;
@@ -1054,7 +1054,7 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | M1 | SDF volumes: sparse bricks, smooth booleans, more primitives and domain operations, mesh to field; GPU twin for field evaluation. |
 | M2 | Mesh operations: face selection, extrude/inset/bevel, loft, sweep along splines, deformers, profiles with holes. |
 | M3 | Document v2: operation graph, subgraphs, selectors; part library with sockets, arrays, scattering, instances. |
-| M4 | UV unwrap (xatlas), triplanar and wear masks, AO/curvature bakes, meshoptimizer LODs, STRATA for heavy models. |
+| M4 | UV unwrap (xatlas), triplanar and wear masks, AO/curvature bakes, simplified LODs, STRATA for heavy models. |
 | M5 | Live edits on pause: LivePatch model packets built from documents (`modeling_live_packet`), Lua model scripts (`modeling_script`). |
 | M6 | Studio workbench: InputFlow preview with ray face selection and drag gizmos (`modeling_pick`, `modeling_gizmo`), extrude face, parameters, parts, Lua scripts. |
 | M7 | Generation from a description: workflow reference in the modeling skill, `modeling_describe` checks, example scripts. |

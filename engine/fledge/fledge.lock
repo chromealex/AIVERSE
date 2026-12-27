@@ -1,0 +1,13 @@
+# fledge.lock: written by fledge (EXPERIMENTAL, spec/packages.md); do not edit by hand
+version = "1"
+
+[root]
+decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:9f1d7f456cb5a2c29f492b5e70a7ea1d23c459c0", id = "decimate" }
+
+[[package]]
+id = "decimate"
+name = "decimate"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/decimate"
+rev = "9f1d7f456cb5a2c29f492b5e70a7ea1d23c459c0"
+hash = "sha256-3251f776ed27dcbdceb03886adef233bed6505a6f17f9624b347cfd42119bec8"

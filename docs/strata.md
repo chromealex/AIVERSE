@@ -463,7 +463,7 @@ draw owner, with the original geometry/material ownership and Legacy fallback.
   This is a read-only, opt-in adapter for CPU `Model` assets, not a renderer hook.
 - Link `nemi_strata_builder` or `nemi_strata_model_adapter` in project
   CMake when `NEMI_BUILD_STRATA=ON` (ON by default). Both reuse the pinned
-  `nemi_meshoptimizer_lod` dependency. Runtime integration uses the separate
+  `nemi_fledge` dependency. Runtime integration uses the separate
   `nemi_strata_view`, `nemi_strata_portable`, `nemi_strata_gpu_scene`,
   `nemi_strata_gpu_culling` and `nemi_strata_render_routing` targets.
 - `build()` accepts **one material partition per invocation**; vertex
@@ -478,9 +478,9 @@ draw owner, with the original geometry/material ownership and Legacy fallback.
   `indexCount` reference the asset's flat index array. Children are
   contiguous and listed after parents (breadth-first reordering).
   `Asset::bounds` aligns one-to-one with `Asset::nodes`.
-- Parent clusters use `meshopt_simplify` (position-only inputs) or
-  `meshopt_simplifyWithAttributes` (optional 1..32 weighted float attributes),
-  with `meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute`.
+- Parent clusters use `fledge::reduceMesh` (position-only inputs) or
+  optional 1..32 weighted float attributes,
+  with `lockBorder` and `absoluteError`.
   The parent's geometric error is conservatively accumulated from its
   children. A group with under 10% reduction stays unmerged; multiple roots
   are permitted. Max levels, target ratio and relative error are configurable.
@@ -1820,7 +1820,7 @@ centres at every hierarchy level**. This reduces accidental merging of
 far-away meshlet groups when model import order is nonspatial. Leaf LOD0
 triangles, UV/attribute vertex IDs and original vertex-buffer layout
 remain untouched. Parents still use border-locked, attribute-aware
-meshoptimizer simplification and conservative cumulative error.
+locked simplification and conservative cumulative error.
 
 `PortableSource` is device-affine: a staged index buffer may only be
 destroyed by its original live RHI device; preparations refuse unhealthy
@@ -2375,7 +2375,7 @@ suite. <!-- internal:start -->Full Stage16.4a/b/c file and test handoffs are in
 
 The STRATA offline/import builder now performs **exact geometric
 boundary-preservation checks** rather than relying solely on the
-`meshopt_SimplifyLockBorder` option. A candidate coarser parent is
+`lockBorder` option. A candidate coarser parent is
 accepted only if its oriented perimeter edge segments exactly match
 the perimeter of the UNION of its finer children, using the same
 original vertex IDs and winding. If one segment is removed, split,

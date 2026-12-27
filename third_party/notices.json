@@ -34,8 +34,12 @@
       "path": "third_party/lua/LICENSE"
     },
     {
-      "name": "third_party/meshoptimizer",
-      "path": "third_party/meshoptimizer/LICENSE.md"
+      "name": "engine/fledge (runtime and packages of Fledge)",
+      "path": "engine/fledge/licenses/fledge.txt"
+    },
+    {
+      "name": "engine/fledge (mesh simplifier and triangle order after meshoptimizer)",
+      "path": "engine/fledge/licenses/meshoptimizer.md"
     },
     {
       "name": "third_party/miniaudio",
@@ -151,13 +155,6 @@
       "offset": 14677,
       "length": 1262,
       "sha256": "341014ee8b49570fc01c1fb2afc6a7decc853525636c74e7a6a9507a933aa62e"
-    },
-    {
-      "name": "meshoptimizer/src/meshoptimizer.h (embedded notice)",
-      "path": "third_party/meshoptimizer/src/meshoptimizer.h",
-      "offset": 108155,
-      "length": 1136,
-      "sha256": "e3688ef553f603391747895a5c221ef1528574cc7f8173782417a96cb531f61b"
     },
     {
       "name": "miniaudio/miniaudio.h (embedded notice)",

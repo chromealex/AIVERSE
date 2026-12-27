@@ -108,7 +108,7 @@ bool buildModelAsset(const Model& model, const BuildOptions& options,
                 builtAttributes = true;
             }
             // Compact this primitive's vertices: the builder and
-            // meshoptimizer work in O(vertex count) per call, and a
+            // simplification work in O(vertex count) per call, and a
             // multi-million vertex model would make every cluster group
             // touch the whole shared buffer. Output ids are mapped back to
             // the model's global vertex ids below.

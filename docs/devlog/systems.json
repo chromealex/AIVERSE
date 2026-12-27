@@ -8435,6 +8435,15 @@
       ],
       "roadmap": [
         {
+          "id": "fledge-engine",
+          "status": "in-progress",
+          "target": "6.0.0",
+          "title": "Движок переходит на Fledge",
+          "titleEn": "The engine moves to Fledge",
+          "text": "Код движка модуль за модулем переписывается с C++ на язык Fledge, прежний код удаляется после сверки результатов. Первый модуль — упрощение сеток для уровней детализации, STRATA и моделирования.",
+          "textEn": "The code of the engine is rewritten from C++ in the Fledge language, module by module; the old code goes once the results match. The first module makes meshes coarser for levels of detail, STRATA and modeling."
+        },
+        {
           "id": "msvc-ninja-ccache",
           "status": "done",
           "date": "2026-12-24",

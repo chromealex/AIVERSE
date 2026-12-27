@@ -1,0 +1,91 @@
+# The part of the engine written in Fledge (engine/fledge, docs/fledge-in-engine.md): nemi_fledge.
+#
+# The generated C is GNU C. GCC and Clang compile it as part of nemi_fledge.
+# MSVC cannot, so there a GCC or Clang of MinGW-w64 makes nemi_fdg.dll from it; NEMI_FLEDGE_DLL asks for the same in
+# a MinGW build, to test it.
+option(NEMI_FLEDGE_DLL "Windows: the Fledge code is nemi_fdg.dll made by a MinGW-w64 compiler" ${MSVC})
+set(NEMI_FLEDGE_C ${PROJECT_SOURCE_DIR}/engine/fledge/generated/nemi_fdg.c)
+# What `fledge build --release` gives to the C compiler: numbers must not depend on it.
+set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w)
+
+find_package(Threads REQUIRED)
+add_library(nemi_fledge STATIC engine/fledge/MeshReduce.cpp)
+target_include_directories(nemi_fledge PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
+
+if(NEMI_FLEDGE_DLL)
+    find_program(NEMI_FLEDGE_CC NAMES x86_64-w64-mingw32-gcc x86_64-w64-mingw32-clang gcc
+        DOC "GCC or Clang of MinGW-w64 for the Fledge code")
+    if(NOT NEMI_FLEDGE_CC)
+        message(FATAL_ERROR "The engine's Fledge code needs GCC or Clang of MinGW-w64 next to MSVC: install it "
+            "(winget install BrechtSanders.WinLibs.POSIX.UCRT) and put it on PATH, or set NEMI_FLEDGE_CC to its gcc.exe.")
+    endif()
+    set(_dir ${CMAKE_BINARY_DIR}/fledge)
+    file(MAKE_DIRECTORY ${_dir})
+    set(NEMI_FLEDGE_DLL_FILE ${_dir}/nemi_fdg.dll)
+    set(_import ${_dir}/nemi_fdg.lib)
+    if(MSVC)
+        # The import library in the form of the linker that reads it.
+        set(_makeImport COMMAND ${CMAKE_AR} /nologo /machine:x64 /def:${_dir}/nemi_fdg.def /out:${_import})
+    else()
+        set(_makeImport COMMAND ${CMAKE_COMMAND} -E copy ${_dir}/libnemi_fdg.dll.a ${_import})
+    endif()
+    add_custom_command(OUTPUT ${NEMI_FLEDGE_DLL_FILE} ${_import}
+        COMMAND ${NEMI_FLEDGE_CC} ${NEMI_FLEDGE_FLAGS} -shared -static -s -o ${NEMI_FLEDGE_DLL_FILE} ${NEMI_FLEDGE_C}
+            -Wl,--exclude-libs,ALL -Wl,--output-def,${_dir}/nemi_fdg.def -Wl,--out-implib,${_dir}/libnemi_fdg.dll.a
+        ${_makeImport}
+        DEPENDS ${NEMI_FLEDGE_C}
+        COMMENT "Building nemi_fdg.dll from the engine's Fledge code"
+        VERBATIM)
+    add_custom_target(nemi_fledge_dll DEPENDS ${NEMI_FLEDGE_DLL_FILE} ${_import})
+    add_dependencies(nemi_fledge nemi_fledge_dll)
+    target_link_libraries(nemi_fledge PUBLIC ${_import})
+else()
+    target_sources(nemi_fledge PRIVATE ${NEMI_FLEDGE_C})
+    set(_flags ${NEMI_FLEDGE_FLAGS})
+    if(EMSCRIPTEN)
+        list(APPEND _flags -D__wasi__) # the runtime's form for WebAssembly
+    endif()
+    set_source_files_properties(${NEMI_FLEDGE_C} PROPERTIES COMPILE_OPTIONS "${_flags}")
+    target_link_libraries(nemi_fledge PUBLIC ${CMAKE_DL_LIBS})
+    if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
+        target_link_libraries(nemi_fledge PUBLIC m)
+    endif()
+endif()
+
+if(NEMI_BUILD_TESTS)
+    add_executable(nemi_mesh_reduce_tests tests/fledge/mesh_reduce.cpp)
+    target_link_libraries(nemi_mesh_reduce_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_mesh_reduce COMMAND nemi_mesh_reduce_tests)
+endif()
+
+# Puts nemi_fdg.dll next to every program of the build. Call it after the last target.
+function(nemi_fledge_deploy)
+    if(NOT NEMI_FLEDGE_DLL)
+        return()
+    endif()
+    set(_folders)
+    set(_pending ${PROJECT_SOURCE_DIR})
+    while(_pending)
+        list(POP_FRONT _pending _folder)
+        get_property(_sub DIRECTORY "${_folder}" PROPERTY SUBDIRECTORIES)
+        list(APPEND _pending ${_sub})
+        get_property(_targets DIRECTORY "${_folder}" PROPERTY BUILDSYSTEM_TARGETS)
+        foreach(_target IN LISTS _targets)
+            get_target_property(_type ${_target} TYPE)
+            if(_type STREQUAL "EXECUTABLE")
+                list(APPEND _folders $<TARGET_FILE_DIR:${_target}>)
+            endif()
+        endforeach()
+    endwhile()
+    if(_folders)
+        file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/fledge/deploy-$<CONFIG>.cmake CONTENT
+"foreach(folder IN ITEMS $<JOIN:$<REMOVE_DUPLICATES:${_folders}>, >)
+    file(MAKE_DIRECTORY \"\${folder}\")
+    file(COPY_FILE \"${NEMI_FLEDGE_DLL_FILE}\" \"\${folder}/nemi_fdg.dll\" ONLY_IF_DIFFERENT)
+endforeach()
+")
+        add_custom_command(TARGET nemi_fledge_dll POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/fledge/deploy-$<CONFIG>.cmake VERBATIM)
+    endif()
+endfunction()

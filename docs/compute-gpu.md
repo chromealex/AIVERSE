@@ -398,7 +398,7 @@ bit on other drivers. Whole GPU volume vs CPU mesh: area within 1e-3, triangle c
 `modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance `1e-5 + 1e-5 |p|`): one Jacobi step of Taubin smoothing per
 dispatch on the welded CSR topology (neighbours summed in the CPU order), and displacement along welded normals (noise
 octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
-Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
+Decimation (`modeling.mesh_decimate`) is exempt: the Fledge simplifier (`engine/fledge`), shared with AutoLOD and STRATA.
 
 `libraries/include/nemilib/modeling/GpuSculpt.h` (`GpuSculpt`), twin of the sculpt dab in `Sculpt.h` (catalog
 `modeling.sculpt`, Tolerance `1e-5 + 1e-5 |p|`, mask `1e-5`): one dispatch per dab over the welded vertices (float4

@@ -238,7 +238,7 @@ WORKFLOWS=[
  ('nemi-city-server','Persistent city server: near-hero snapshots, tickets, seats, accounts, client mirror','docs/city-server.md'),
  ('nemi-replica','Generic server-authoritative replication: schema, delta snapshots, interest, budget, prediction, clock','docs/replica.md'),
  ('nemi-place-server','Server-authoritative place hosting: tickets, encrypted UDP, WebSocket gate, reconnect, bots','docs/replica.md'),
- ('nemi-autolod','Static model LOD generation with meshoptimizer and LOD transitions in the renderer','docs/autolod.md'),
+ ('nemi-autolod','Static model LOD generation with the Fledge simplifier and LOD transitions in the renderer','docs/autolod.md'),
  ('nemi-qa-pass','QA of a built version: patch notes as test plan, preflight, build, read-only testers per instrument, merged evidence report','skills/workflow/nemi-qa-pass/SKILL.md'),
  ('nemi-feature-critic','Adversarial review of a landed game feature: reached in game, rulings built, unread keys, checks that cannot fail, determinism, saves','skills/verification/nemi-feature-critic/SKILL.md'),
  ('nemi-economy-model','Design-time seeded economy model on real analytics days: profiles, sweeps, targets with misses, owner rulings','tools/balance/economy_model.py'),

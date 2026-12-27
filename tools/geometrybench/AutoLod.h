@@ -1,9 +1,9 @@
 #pragma once
 #include "engine/render/Model.h"
-#include "meshoptimizer.h"
+#include "engine/fledge/MeshReduce.h"
 #include <algorithm>
 namespace nemi::render {
-// Host-only benchmark adapter for the same attribute-aware meshoptimizer policy as autolod.py.
+// Host-only benchmark adapter for the same attribute-aware simplification policy as autolod.py.
 inline void prepareBenchmarkLods(Model& m) {
     if(m.vb.valid()||!m.skins.empty()||!m.clips.empty())return;
     const size_t baseCount=m.meshes.size();
@@ -18,10 +18,16 @@ inline void prepareBenchmarkLods(Model& m) {
         for(int level=0;level<3;++level){
             MeshDef coarse;coarse.name=base.name+"-lod"+std::to_string(level+1);std::vector<uint32_t> indices;float error=0;
             for(auto p:base.primitives){
-                std::vector<uint32_t> result(p.indexCount);float e=0;size_t count=p.indexCount;
-                if(count>=384)count=meshopt_simplifyWithAttributes(result.data(),m.indices.data()+p.firstIndex,p.indexCount,&m.vertices[0].pos.x,m.vertices.size(),sizeof(ModelVertex),attributes.data(),13*sizeof(float),weights,13,nullptr,size_t(p.indexCount*(.5f/float(1<<level)))/3*3,.005f*float(1<<level),meshopt_SimplifyLockBorder,&e);
-                else std::copy_n(m.indices.data()+p.firstIndex,count,result.data());
-                error=std::max(error,e);p.firstIndex=uint32_t(m.indices.size()+indices.size());p.indexCount=uint32_t(count);coarse.primitives.push_back(p);indices.insert(indices.end(),result.begin(),result.begin()+count);
+                std::vector<uint32_t> result(m.indices.begin()+p.firstIndex,m.indices.begin()+p.firstIndex+p.indexCount);float e=0;
+                if(result.size()>=384){
+                    fledge::MeshReduceInput input;
+                    input.indices=result;input.positions=&m.vertices[0].pos.x;input.vertexCount=m.vertices.size();input.positionStride=sizeof(ModelVertex);
+                    input.attributes=attributes.data();input.attributeStride=13*sizeof(float);input.weights=weights;
+                    auto reduced=fledge::reduceMesh(input,{.targetIndexCount=size_t(p.indexCount*(.5f/float(1<<level)))/3*3,.maxError=.005f*float(1<<level),.lockBorder=true});
+                    if(reduced.failure.empty()){e=reduced.error;result=std::move(reduced.indices);}
+                }
+                const size_t count=result.size();
+                error=std::max(error,e);p.firstIndex=uint32_t(m.indices.size()+indices.size());p.indexCount=uint32_t(count);coarse.primitives.push_back(p);indices.insert(indices.end(),result.begin(),result.end());
             }
             if(indices.size()>=previous*.8||indices.empty())continue;
             const float pixels=std::min({256.f/float(1<<level),.5f/std::max(error,1e-9f),previousPixels*.5f});

@@ -1661,6 +1661,8 @@ if(NOT MSVC)
     target_compile_options(nemi_imgui PRIVATE -w)
 endif()
 
+include(platform/cmake/Fledge.cmake)
+
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural
 # animation. CPU side only (no platform code), so tests and tools can load models too.
 add_library(nemi_models STATIC
@@ -6417,25 +6419,12 @@ if(NEMI_BUILD_TESTS AND NEMI_DESKTOP AND TARGET nemi_modeling)
     target_link_libraries(nemi_geometry_bench PRIVATE nemi_runtime nemi_surface_proxy)
 endif()
 
-option(NEMI_BUILD_AUTOLOD "Build offline meshoptimizer LOD tools" OFF)
+option(NEMI_BUILD_AUTOLOD "Build offline LOD tools" OFF)
 option(NEMI_BUILD_STRATA "Build opt-in Strata import-time virtual geometry builder" ON)
 option(NEMI_RUNTIME_AUTOLOD "Generate missing rigid-model LODs during upload preparation" ON)
-# meshoptimizer is a portable import-time dependency: not used during a render
-# frame. Share its exact implementation with the optional offline worker.
-if(NEMI_RUNTIME_AUTOLOD OR NEMI_BUILD_STRATA OR (NEMI_BUILD_AUTOLOD AND NEMI_DESKTOP))
-    if(NOT TARGET nemi_meshoptimizer_lod)
-        add_library(nemi_meshoptimizer_lod STATIC
-            third_party/meshoptimizer/src/allocator.cpp
-            third_party/meshoptimizer/src/indexgenerator.cpp
-            third_party/meshoptimizer/src/simplifier.cpp
-            third_party/meshoptimizer/src/vcacheoptimizer.cpp)
-        target_include_directories(nemi_meshoptimizer_lod PUBLIC third_party/meshoptimizer/src)
-    endif()
-endif()
-# Modeling decimate (libraries/modeling/MeshOps.cpp) uses the same meshoptimizer simplifier when it is built.
-if(TARGET nemi_modeling AND TARGET nemi_meshoptimizer_lod)
-    target_link_libraries(nemi_modeling PRIVATE nemi_meshoptimizer_lod)
-    target_compile_definitions(nemi_modeling PRIVATE NEMI_MODELING_MESHOPT=1)
+# Modeling decimate (libraries/modeling/MeshOps.cpp) uses the simplifier of AutoLOD and STRATA (engine/fledge).
+if(TARGET nemi_modeling)
+    target_link_libraries(nemi_modeling PRIVATE nemi_fledge)
 endif()
 # Modeling unwrap (MeshOps.cpp) charts and packs UVs with the baker's xatlas copy when it is built.
 if(TARGET nemi_modeling AND TARGET nemi_xatlas)
@@ -6462,7 +6451,7 @@ if(NEMI_BUILD_STRATA)
     add_library(nemi_strata_builder STATIC
         engine/render/StrataBuilder.cpp
         engine/render/StrataSeamTopology.cpp)
-    target_link_libraries(nemi_strata_builder PUBLIC nemi_meshoptimizer_lod)
+    target_link_libraries(nemi_strata_builder PUBLIC nemi_fledge)
     target_include_directories(nemi_strata_builder PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     add_library(nemi_strata_model_adapter STATIC
         engine/render/StrataModelAdapter.cpp
@@ -6787,7 +6776,7 @@ if(NEMI_BUILD_STRATA)
 endif()
 if(NEMI_RUNTIME_AUTOLOD)
     target_sources(nemi_models PRIVATE engine/render/AutoLodRuntime.cpp)
-    target_link_libraries(nemi_models PUBLIC nemi_meshoptimizer_lod)
+    target_link_libraries(nemi_models PUBLIC nemi_fledge)
     target_compile_definitions(nemi_models PRIVATE NEMI_RUNTIME_AUTOLOD=1)
     if(NEMI_BUILD_TESTS)
         add_executable(nemi_auto_lod_tests tests/render/auto_lod_runtime.cpp)
@@ -6805,7 +6794,7 @@ if(NEMI_BUILD_AUTOLOD AND NEMI_DESKTOP)
     target_include_directories(nemi_model_visibility_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     nemi_keep_test_asserts(nemi_model_visibility_test)
     add_executable(nemi_lod_simplify tools/models/lod_simplify.cpp)
-    target_link_libraries(nemi_lod_simplify PRIVATE nemi_meshoptimizer_lod)
+    target_link_libraries(nemi_lod_simplify PRIVATE nemi_fledge)
 endif()
 
 option(NEMI_BUILD_RENDERBENCH "Build the Sponza rendering benchmark" OFF)
@@ -6911,8 +6900,8 @@ if(NEMI_BUILD_RENDERBENCH AND (NEMI_DESKTOP OR IOS OR EMSCRIPTEN))
     endif()
 endif()
 
-if(TARGET nemi_geometry_bench AND TARGET nemi_meshoptimizer_lod)
-    target_link_libraries(nemi_geometry_bench PRIVATE nemi_meshoptimizer_lod)
+if(TARGET nemi_geometry_bench)
+    target_link_libraries(nemi_geometry_bench PRIVATE nemi_fledge)
     target_compile_definitions(nemi_geometry_bench PRIVATE NEMI_BENCH_AUTOLOD=1)
 endif()
 
@@ -11207,3 +11196,5 @@ else()
         set_property(TEST ${_nemi_top_tests} APPEND PROPERTY ENVIRONMENT "NEMI_NO_FOCUS=1")
     endif()
 endif()
+
+nemi_fledge_deploy()

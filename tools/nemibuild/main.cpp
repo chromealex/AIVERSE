@@ -1777,6 +1777,8 @@ void buildWindows(const Game& g, Options& o) {
         fs::remove_all(out / g.exe);
         fs::create_directories(out / g.exe);
         copyFile(dir / (g.exe + ".exe"), out / g.exe / (g.exe + ".exe"));
+        // MSVC builds have the engine's Fledge code in a DLL (platform/cmake/Fledge.cmake).
+        if (fs::exists(dir / "nemi_fdg.dll")) copyFile(dir / "nemi_fdg.dll", out / g.exe / "nemi_fdg.dll");
         copyPluginRuntime(o, "windows", out / g.exe);
         copyFile(out / "THIRD_PARTY_NOTICES.txt", out / g.exe / "THIRD_PARTY_NOTICES.txt");
         placeContent(o, out / g.exe / "content");

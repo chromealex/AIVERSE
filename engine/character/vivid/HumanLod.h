@@ -6,6 +6,6 @@
 #include "engine/render/Model.h"
 #include <cstddef>
 namespace nemi::vivid {
-// Returns the number of LOD meshes added (0 when meshoptimizer is unavailable).
+// Returns the number of LOD meshes added.
 size_t generateHumanCharacterLods(render::Model& model);
 }

@@ -1,0 +1,22 @@
+// The parts of the engine that are written in Fledge, as one C library: one runtime for all of them.
+// Engine code calls them through the C++ header of each part, such as MeshReduce.h. After a change here or in a package:
+// python3 tools/fledge/generate.py
+use decimate
+use triangle_order
+
+// Triangles for a coarser level of detail over the same points. `info` has one place, for the error of the result.
+// The bits of `flags`: 1 keeps the open border, 2 takes and gives errors as distances.
+@export(nemi_fdg_mesh_reduce) fn mesh_reduce(points: [decimate.Point], triangles: [int], wanted: int, limit: f32, flags: int, values: [f32], weights: [f32], info: [f32]) -> [int] {
+	let o = decimate.plain()
+	o.keep_border = flags&1!=0
+	o.absolute = flags&2!=0
+	o.values = values
+	o.weights = weights
+	let r = decimate.reduce(points, triangles, wanted, limit, o)
+	info[0] = r.error
+	return r.triangles
+}
+
+@export(nemi_fdg_triangle_order) fn triangle_order_of(triangles: [int], points: int) -> [int] {
+	return triangle_order.order(triangles, points)
+}

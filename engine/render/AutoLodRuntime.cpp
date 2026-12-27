@@ -1,6 +1,6 @@
 #include "AutoLodRuntime.h"
 #include "Model.h"
-#include "meshoptimizer.h"
+#include "engine/fledge/MeshReduce.h"
 
 #include <algorithm>
 #include <array>
@@ -72,7 +72,7 @@ bool eligible(const Model& model, const MeshDef& mesh) {
 // The source GPU morph layout is unchanged. Attribute-aware simplification
 // additionally protects the worst signed displacement over ALL channels,
 // rather than silently considering only the first handful of expressions.
-// Position + normal min/max occupy 12 of meshoptimizer's <=32 attributes.
+// Position + normal min/max occupy 12 of the 27 attributes.
 std::vector<float> vertexAttributes(const Model& model) {
     std::vector<float> attrs;
     attrs.reserve(model.vertices.size() * kAttributeWeights.size());
@@ -236,19 +236,23 @@ size_t generateMissingModelLods(Model& model) {
                 const Primitive& source = original.primitives[pi];
                 Primitive& output = coarse.primitives[pi];
                 if (source.indexCount >= kMinPrimitiveIndices) {
-                    std::vector<uint32_t> result(source.indexCount);
                     const size_t target = std::max<size_t>(
                         3, size_t(float(source.indexCount) * kRatios[level]) / 3 * 3);
-                    float error = 0.f;
-                    const size_t reduced = meshopt_simplifyWithAttributes(
-                        result.data(),
-                        model.indices.data() + source.firstIndex,
-                        source.indexCount,
-                        &model.vertices[0].pos.x,
-                        model.vertices.size(), sizeof(ModelVertex),
-                        attrs.data(), 27 * sizeof(float),
-                        kAttributeWeights.data(), 27, nullptr,
-                        target, kError[level], meshopt_SimplifyLockBorder, &error);
+                    fledge::MeshReduceInput input;
+                    input.indices = {model.indices.data() + source.firstIndex, source.indexCount};
+                    input.positions = &model.vertices[0].pos.x;
+                    input.vertexCount = model.vertices.size();
+                    input.positionStride = sizeof(ModelVertex);
+                    input.attributes = attrs.data();
+                    input.attributeStride = kAttributeWeights.size() * sizeof(float);
+                    input.weights = kAttributeWeights;
+                    const fledge::MeshReduceResult result = fledge::reduceMesh(
+                        input, {.targetIndexCount = target, .maxError = kError[level], .lockBorder = true});
+                    if (!result.failure.empty()) {
+                        info.reason = "mesh simplification failed: " + result.failure;
+                        return info.generatedLevels;
+                    }
+                    const size_t reduced = result.indices.size();
                     if (reduced >= 3 && reduced % 3 == 0 &&
                         reduced < size_t(double(source.indexCount) * 0.8)) {
                         if (appended.size() > std::numeric_limits<uint32_t>::max() -
@@ -260,15 +264,15 @@ size_t generateMissingModelLods(Model& model) {
                         }
                         output.firstIndex = uint32_t(model.indices.size() + appended.size());
                         output.indexCount = uint32_t(reduced);
-                        appended.insert(appended.end(), result.begin(), result.begin() + reduced);
-                        maximumError = std::max(maximumError, error);
+                        appended.insert(appended.end(), result.indices.begin(), result.indices.end());
+                        maximumError = std::max(maximumError, result.error);
                     }
                 }
                 total += output.indexCount;
             }
             if (total >= size_t(double(previousIndices) * 0.8)) continue;
             // Author LOD0 is untouched. Thresholds decrease strictly and
-            // are bounded by meshoptimizer error so they never switch
+            // are bounded by the simplification error so they never switch
             // before the requested quality level is reasonably small.
             const float pixels = std::min({
                 256.f / float(1u << level),

@@ -1,0 +1,123 @@
+// Puts the triangles of a mesh in an order in which a GPU has to shade few points twice.
+// Follows meshopt_optimizeVertexCache of meshoptimizer 1.3 by Arseny Kapoulkine (MIT), after Tom Forsyth,
+// "Linear-Speed Vertex Cache Optimisation"; the results are the same to the bit.
+
+const _CACHE = 16
+const _MANY = 8 // so many triangles around a point count as many
+
+// How good it is to use a point next, by its place in the cache (first: not there) and by the triangles left around it.
+let _place: [f32] = [0.0, 0.779, 0.791, 0.789, 0.981, 0.843, 0.726, 0.847, 0.882, 0.867, 0.799, 0.642, 0.613, 0.600, 0.568, 0.372, 0.234]
+let _left: [f32] = [0.0, 0.995, 0.713, 0.450, 0.404, 0.059, 0.005, 0.147, 0.006]
+
+fn _score(place: int, left: int) -> f32 {
+	return _place[place+1]+_left[min(left, _MANY)]
+}
+
+// The same triangles in a new order; every index is less than `points`.
+fn order(triangles: [int], points: int) -> [int] {
+	let faces = len(triangles)/3
+	let out: [int] = []
+	if faces==0||points<=0 { return out }
+	let left = array(points, 0) // triangles around each point that are not out yet
+	for v in triangles { left[v]++ }
+	let first = array(points, 0)
+	var n = 0
+	for v in 0..points {
+		first[v] = n
+		n += left[v]
+	}
+	let next = copy(first)
+	let around = array(len(triangles), 0)
+	for i in 0..len(triangles) {
+		let v = triangles[i]
+		around[next[v]] = i/3
+		next[v]++
+	}
+	let points_score = map(left, k => _score(-1, k))
+	let score = map(range(0, faces), t => points_score[triangles[t*3]]+points_score[triangles[t*3+1]]+points_score[triangles[t*3+2]])
+	let done = array(faces, false)
+	var cache = array(_CACHE+4, 0)
+	var other = array(_CACHE+4, 0)
+	var used = 0
+	var now = 0
+	var cursor = 1
+	while now>=0 {
+		let a = triangles[now*3]
+		let b = triangles[now*3+1]
+		let c = triangles[now*3+2]
+		push(out, a)
+		push(out, b)
+		push(out, c)
+		done[now] = true
+		score[now] = 0.0
+		other[0] = a
+		other[1] = b
+		other[2] = c
+		var write = 3
+		for i in 0..used {
+			let v = cache[i]
+			other[write] = v
+			if v!=a&&v!=b&&v!=c { write++ }
+		}
+		let old = cache
+		cache = other
+		other = old
+		used = min(write, _CACHE)
+		for k in 0..3 {
+			let v = triangles[now*3+k]
+			for i in first[v]..first[v]+left[v] {
+				if around[i]==now {
+					around[i] = around[first[v]+left[v]-1]
+					left[v]--
+					break
+				}
+			}
+		}
+		var best = -1
+		var most: f32 = 0.0
+		for i in 0..write {
+			let v = cache[i]
+			if left[v]==0 { continue }
+			let s = _score(i>=_CACHE ? -1 : i, left[v])
+			let more = s-points_score[v]
+			points_score[v] = s
+			for j in first[v]..first[v]+left[v] {
+				let t = around[j]
+				let all = score[t]+more
+				if most<all {
+					best = t
+					most = all
+				}
+				score[t] = all
+			}
+		}
+		if best<0 { // nothing left around the cache: the next one in the old order
+			while cursor<faces&&done[cursor] { cursor++ }
+			best = cursor<faces ? cursor : -1
+		}
+		now = best
+	}
+	return out
+}
+
+test "all triangles stay" {
+	let list: [int] = []
+	for y in 0..8 {
+		for x in 0..8 {
+			let a = y*9+x
+			for i in [a, a+1, a+9, a+1, a+10, a+9] { push(list, i) }
+		}
+	}
+	let r = order(list, 81)
+	let key = _keys(list)
+	let now = _keys(r)
+	sort(key)
+	sort(now)
+	assert len(r)==len(list)
+	assert all(range(0, len(key)), i => key[i]==now[i])
+	assert len(order([], 5))==0
+}
+
+fn _keys(list: [int]) -> [int] {
+	return map(range(0, len(list)/3), t => (list[t*3]*100+list[t*3+1])*100+list[t*3+2])
+}

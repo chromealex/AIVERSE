@@ -1,11 +1,11 @@
 ---
 name: nemi-autolod
-description: Generate LOD chains for static glTF models in Nemi with meshoptimizer (nemi_lod_simplify + tools/models/autolod.py), wire them into model packs without touching LOD0, and verify screen-size selection, dithered transitions and the frame statistics.
+description: Generate LOD chains for static glTF models in Nemi with the Fledge simplifier (nemi_lod_simplify + tools/models/autolod.py), wire them into model packs without touching LOD0, and verify screen-size selection, dithered transitions and the frame statistics.
 ---
 
 # autolod
 
-Behaviour: `docs/autolod.md`. Tool: `tools/models/autolod.py` with the worker `nemi_lod_simplify` (build with `-DNEMI_BUILD_AUTOLOD=ON`; meshoptimizer is vendored in `third_party/meshoptimizer`, tool-only, never in the runtime). Tests: `tools/models/test_autolod.py` (`AUTOLOD_WORKER=<worker>`).
+Behaviour: `docs/autolod.md`. Tool: `tools/models/autolod.py` with the worker `nemi_lod_simplify` (build with `-DNEMI_BUILD_AUTOLOD=ON`; the simplifier is Fledge code in `engine/fledge`, the results are those of meshoptimizer 1.3). Tests: `tools/models/test_autolod.py` (`AUTOLOD_WORKER=<worker>`).
 
 1. Build the worker in your own build tree (`build/.temp/autolod`), not the shared `build/`.
 2. Input: unpacked glTF with external buffers (GLB / data URI / compressed geometry: unpack first). Output: a new glTF, `.lods.bin`, a `.lods.json` report; LOD0, textures, materials, nodes and animations stay as they were. Package the derived files with their sources.

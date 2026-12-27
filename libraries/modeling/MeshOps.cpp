@@ -2,7 +2,7 @@
 // Smoothing and displacement / solidify offsets have GPU twins (GpuMeshOps.h, catalog modeling.mesh_smooth and
 // modeling.mesh_displace); remesh is the volume path (twins modeling.sdf_field + modeling.volume_mesh, mesh field baked
 // by bake.mesh_distance_grid).
-// GPU-TWIN: exempt — decimate is meshoptimizer's quadric simplifier and unwrap is xatlas (third-party import-time
+// GPU-TWIN: exempt — decimate is a quadric simplifier in Fledge (engine/fledge) and unwrap is xatlas (import-time
 // code, shared with AutoLOD / STRATA and the light baker), and weld / solidify rims / selection extrude are topology construction (control code, linear
 // in the input).
 #include <nemilib/modeling/MeshOps.h>
@@ -13,9 +13,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
-#ifdef NEMI_MODELING_MESHOPT
-#include "meshoptimizer.h"
-#endif
+#include "engine/fledge/MeshReduce.h"
 #ifdef NEMI_MODELING_XATLAS
 #include "xatlas.h"
 #endif
@@ -163,7 +161,6 @@ bool meshOperation(Mesh& m, const Json& op, const std::atomic<bool>* cancel) {
         const float ratio = number(op["ratio"], .5f, "decimate ratio"), error = number(op["error"], .01f, "decimate error");
         require(ratio >= .01f && ratio <= 1, "decimate ratio must be in [0.01,1]");
         require(error > 0 && error <= 1, "decimate error must be in (0,1] (fraction of the mesh extent)");
-#ifdef NEMI_MODELING_MESHOPT
         const auto topology = meshTopology(m);
         std::vector<uint32_t> indices;indices.reserve(m.indices.size());
         for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
@@ -171,10 +168,15 @@ bool meshOperation(Mesh& m, const Json& op, const std::atomic<bool>* cancel) {
             if (a != b && b != c && a != c) indices.insert(indices.end(), {a, b, c});
         }
         const size_t target = std::max<size_t>(3, size_t(double(indices.size()) * ratio) / 3 * 3);
-        std::vector<uint32_t> result(indices.size());
-        const unsigned options = op.getBool("lockBorder", false) ? meshopt_SimplifyLockBorder : 0;
-        result.resize(meshopt_simplify(result.data(), indices.data(), indices.size(), &topology.positions[0].x, topology.positions.size(),
-                                       sizeof(float3), target, error, options, nullptr));
+        fledge::MeshReduceInput input;
+        input.indices = indices;
+        input.positions = topology.positions.empty() ? nullptr : &topology.positions[0].x;
+        input.vertexCount = topology.positions.size();
+        input.positionStride = sizeof(float3);
+        const auto reduced = fledge::reduceMesh(
+            input, {.targetIndexCount = target, .maxError = error, .lockBorder = op.getBool("lockBorder", false)});
+        require(reduced.failure.empty(), "decimate: " + reduced.failure);
+        const std::vector<uint32_t>& result = reduced.indices;
         require(!result.empty(), "decimate removed all faces");
         Mesh out;
         std::vector<int64_t> first(topology.positions.size(), -1);
@@ -191,9 +193,6 @@ bool meshOperation(Mesh& m, const Json& op, const std::atomic<bool>* cancel) {
         m = std::move(out);
         recomputeNormals(m);
         return true;
-#else
-        require(false, "decimate needs meshoptimizer (build with NEMI_RUNTIME_AUTOLOD or NEMI_BUILD_STRATA)");
-#endif
     }
     if (kind == "extrude") {
         // Region extrude: each connected group of selected triangles moves by `distance` along its mean normal (or

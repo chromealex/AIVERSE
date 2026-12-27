@@ -228,6 +228,11 @@ def main():
             break
         else:
             sys.exit(f"missing NemiStudio.exe in {a.bin}")
+        # MSVC builds have the engine's Fledge code in a DLL, next to every program (platform/cmake/Fledge.cmake)
+        directory = studio_files["NemiStudio.exe"]
+        if os.path.isfile(os.path.join(directory, "nemi_fdg.dll")):
+            binaries.append("nemi_fdg.dll")
+            studio_files["nemi_fdg.dll"] = directory
     if a.platform == "linux":
         for directory in (a.bin, os.path.join(a.bin, "apps", "studio-native")):
             if not os.path.isfile(os.path.join(directory, "NemiStudio")):

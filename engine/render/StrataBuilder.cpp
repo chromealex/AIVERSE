@@ -1,6 +1,6 @@
 #include "StrataBuilder.h"
 #include "StrataSeamTopology.h"
-#include "meshoptimizer.h"
+#include "engine/fledge/MeshReduce.h"
 #include "engine/spatial/SpaceFillingCurve.h"
 
 #include <algorithm>
@@ -98,7 +98,7 @@ bool build(const BuildInput& input, const BuildOptions& options,
         return fail(error, "incomplete vertex attribute layout");
     }
 
-    // meshoptimizer clears and scans per-vertex tables sized by the vertex
+    // The simplifier clears and scans per-vertex tables sized by the vertex
     // count it is given. Handing it the whole source for every cluster group
     // made the build quadratic: a 4M-vertex terrain spent hours in memset.
     // Simplify each group over a compact copy of only the vertices it uses;
@@ -107,7 +107,7 @@ bool build(const BuildInput& input, const BuildOptions& options,
     std::vector<uint32_t> localUsed, localIndices;
     std::vector<float> localPositions, localAttributes;
     auto simplifyGroup = [&](uint32_t* out, const std::vector<uint32_t>& source,
-                             size_t target, float limit, unsigned flags,
+                             size_t target, float limit,
                              float* resultError) -> size_t {
         localUsed.clear();
         localIndices.resize(source.size());
@@ -125,7 +125,11 @@ bool build(const BuildInput& input, const BuildOptions& options,
         for (size_t v = 0; v < localUsed.size(); ++v)
             std::memcpy(&localPositions[v * 3], positionBytes + size_t(localUsed[v]) * input.positionStride,
                         3 * sizeof(float));
-        size_t count = 0;
+        fledge::MeshReduceInput reduceInput;
+        reduceInput.indices = localIndices;
+        reduceInput.positions = localPositions.data();
+        reduceInput.vertexCount = localUsed.size();
+        reduceInput.positionStride = positionFloats * sizeof(float);
         if (hasAttributes) {
             const size_t components = input.attributeComponents;
             localAttributes.resize(localUsed.size() * components);
@@ -134,21 +138,20 @@ bool build(const BuildInput& input, const BuildOptions& options,
                 std::memcpy(&localAttributes[v * components],
                             attributeBytes + size_t(localUsed[v]) * input.attributeStride,
                             components * sizeof(float));
-            count = meshopt_simplifyWithAttributes(out, localIndices.data(), localIndices.size(),
-                localPositions.data(), localUsed.size(), 3 * sizeof(float),
-                localAttributes.data(), components * sizeof(float), input.attributeWeights,
-                components, nullptr, target, limit, flags, resultError);
-        } else {
-            count = meshopt_simplify(out, localIndices.data(), localIndices.size(),
-                localPositions.data(), localUsed.size(), 3 * sizeof(float),
-                target, limit, flags, resultError);
+            reduceInput.attributes = localAttributes.data();
+            reduceInput.attributeStride = components * sizeof(float);
+            reduceInput.weights = {input.attributeWeights, components};
         }
-        for (size_t i = 0; i < count; ++i) out[i] = localUsed[out[i]];
+        const fledge::MeshReduceResult reduced = fledge::reduceMesh(reduceInput,
+            {.targetIndexCount = target, .maxError = limit, .lockBorder = true, .absoluteError = true});
+        *resultError = reduced.error;
+        const size_t count = reduced.indices.size(); // 0 after a failure, which the callers refuse
+        for (size_t i = 0; i < count; ++i) out[i] = localUsed[reduced.indices[i]];
         for (uint32_t v : localUsed) localOf[v] = UINT32_MAX;
         return count;
     };
 
-    // Validate indices and finite source positions before calling meshoptimizer.
+    // Validate indices and finite source positions before the simplification.
     // Check every input vertex, including unreferenced data, for predictable assets.
     for (size_t i = 0; i < input.vertexCount; ++i) {
         const auto p = position(input, uint32_t(i));
@@ -312,8 +315,8 @@ bool build(const BuildInput& input, const BuildOptions& options,
     };
 
     // Build from leaves upward. A parent covers the exact union of its
-    // children. meshopt_SimplifyLockBorder avoids collapsing mesh boundaries,
-    // and reports an absolute geometric error for cumulative LOD error.
+    // children. The locked border avoids collapsing mesh boundaries,
+    // and the simplifier reports an absolute geometric error for cumulative LOD error.
     for (uint32_t level = 0; level < options.maxLevels && frontier.size() > 1; ++level) {
         sortFrontierSpatially();
         std::vector<uint32_t> next;
@@ -354,11 +357,9 @@ bool build(const BuildInput& input, const BuildOptions& options,
                 (size_t(double(source.size()) * options.targetRatio) / 3) * 3);
             std::vector<uint32_t> simplified(source.size());
             float simplificationError = 0;
-            const unsigned simplifyFlags = meshopt_SimplifyLockBorder |
-                                           meshopt_SimplifyErrorAbsolute;
             auto simplifyAt = [&](float limit) {
                 return simplifyGroup(simplified.data(), source, target, limit,
-                                     simplifyFlags, &simplificationError);
+                                     &simplificationError);
             };
             size_t count = simplifyAt(targetError);
             // A group that cannot shrink within the tolerance (curved or
@@ -370,7 +371,7 @@ bool build(const BuildInput& input, const BuildOptions& options,
                 count = simplifyAt(targetError * float(8 << (retry * 2)));
             if (count < 3 || count % 3 || count > source.size() ||
                 !std::isfinite(simplificationError) || simplificationError < 0)
-                return fail(error, "meshoptimizer returned invalid cluster");
+                return fail(error, "simplification returned invalid cluster");
             // Keeping a parent with identical geometry would only increase
             // draw/index memory and could create an ineffective LOD chain.
             if (count >= source.size() * 9 / 10) {
@@ -441,9 +442,8 @@ bool build(const BuildInput& input, const BuildOptions& options,
         const size_t target = std::max<size_t>(3, (source.size() / 4 / 3) * 3);
         std::vector<uint32_t> simplified(source.size());
         float simplificationError = 0;
-        const unsigned flags = meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute;
         const size_t count = simplifyGroup(simplified.data(), source, target, size,
-                                           flags, &simplificationError);
+                                           &simplificationError);
         if (count < 3 || count % 3 || count >= source.size() * 9 / 10 ||
             !std::isfinite(simplificationError) || simplificationError < 0 ||
             !sameSeamContour(source.data(), source.size(), simplified.data(), count, nullptr) ||

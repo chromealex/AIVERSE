@@ -591,7 +591,7 @@ Static scene HLOD is configured separately so gameplay entities retain independe
 See [geometry.md](geometry.md) for the schema, `geometry_*` agent tools, budgets and verification.
 ### Автогенерация LOD
 
-Для статических glTF доступен офлайн-генератор на meshoptimizer (MIT),
+Для статических glTF доступен офлайн-генератор на Fledge,
 выбор LOD по экранному размеру, инстансинг и отсечение узлов по frustum.
 Сборка, формат, ограничения и результаты Sponza: [autolod.md](autolod.md).
 
@@ -604,7 +604,7 @@ See [geometry.md](geometry.md) for the schema, `geometry_*` agent tools, budgets
 Для отдельного ассета `models/car.glb.batching.json` поддерживает
 `{"autoLod": false}`.
 
-Генератор использует `meshoptimizer`, сохраняет LOD0, вершины, цвета,
+Генератор использует `engine/fledge`, сохраняет LOD0, вершины, цвета,
 PBR материалы, узлы, клипы и их индексы без изменений, создавая только
 новые индексные потоки и уровни `MeshDef::lods` внутри того же Model.
 Таким образом анимированная жёсткая часть (колесо, дверь, капот) остаётся

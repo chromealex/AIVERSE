@@ -2,16 +2,10 @@
 #include <algorithm>
 #include <array>
 #include <vector>
-#if __has_include("meshoptimizer.h")
-#include "meshoptimizer.h"
-#define NEMI_HUMAN_LOD 1
-#endif
+#include "engine/fledge/MeshReduce.h"
 
 namespace nemi::vivid {
 size_t generateHumanCharacterLods(render::Model& model) {
-#ifndef NEMI_HUMAN_LOD
-    (void)model; return 0;
-#else
     constexpr std::array<float,3> ratios{.5f,.25f,.12f};
     constexpr std::array<float,3> errors{.01f,.02f,.04f};
     constexpr std::array<float,3> pixels{600.f,280.f,120.f};
@@ -39,17 +33,20 @@ size_t generateHumanCharacterLods(render::Model& model) {
             size_t total=0;
             for(const auto& source:model.meshes[mi].primitives) {
                 const size_t count=source.indexCount;
-                std::vector<unsigned> src(model.indices.begin()+source.firstIndex,model.indices.begin()+source.firstIndex+count);
-                std::vector<unsigned> dst(count);
+                std::vector<uint32_t> dst(model.indices.begin()+source.firstIndex,model.indices.begin()+source.firstIndex+count);
                 size_t target=std::max<size_t>(3,size_t(float(count)*ratios[level])/3*3);
-                float err=0;
-                const size_t n=count<384?count:meshopt_simplify(dst.data(),src.data(),count,&model.vertices[0].pos.x,model.vertices.size(),
-                    sizeof(render::ModelVertex),target,errors[level],meshopt_SimplifyLockBorder,&err);
-                if(count<384)dst=src;
+                if(count>=384){
+                    fledge::MeshReduceInput input;
+                    input.indices=dst;input.positions=&model.vertices[0].pos.x;
+                    input.vertexCount=model.vertices.size();input.positionStride=sizeof(render::ModelVertex);
+                    auto reduced=fledge::reduceMesh(input,{.targetIndexCount=target,.maxError=errors[level],.lockBorder=true});
+                    if(reduced.failure.empty())dst=std::move(reduced.indices); // else this part stays as it is
+                }
+                const size_t n=dst.size();
                 render::Primitive p=source;
                 p.firstIndex=uint32_t(model.indices.size());p.indexCount=uint32_t(n);
                 p.shadowBatched=false;p.morphAliasMesh=p.morphAliasPrimitive=-1;
-                model.indices.insert(model.indices.end(),dst.begin(),dst.begin()+std::ptrdiff_t(n));
+                model.indices.insert(model.indices.end(),dst.begin(),dst.end());
                 total+=n;
                 if(n)lod.primitives.push_back(std::move(p));
             }
@@ -64,6 +61,5 @@ size_t generateHumanCharacterLods(render::Model& model) {
         }
     }
     return added;
-#endif
 }
 }

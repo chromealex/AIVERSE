@@ -1,0 +1,50 @@
+# Fledge in the engine
+
+From version 6.0.0 the engine moves from C++ to [Fledge](https://github.com/chromealex/fledge), one module at a time.
+A module is written in Fledge, compared with the C++ it takes the place of, and then the C++ is deleted. The engine
+works after every step. Code that Fledge already has as a package or in its standard library is used from there.
+
+| Part | In Fledge | It took the place of |
+| --- | --- | --- |
+| Fewer triangles for AutoLOD, STRATA, modeling and VIVID | package `decimate` | meshoptimizer 1.3, simplifier |
+| Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
+
+## Files
+
+- `engine/fledge/nemi_fdg.fdg` is the root of the library: every `@export` there is a C function. Other modules sit
+  next to it. `fledge.toml` and `fledge.lock` pin the packages.
+- `engine/fledge/generated` holds the C that the compiler makes from it. It is committed, so building the engine needs
+  no Fledge compiler. Do not edit it.
+- C++ code does not call the C functions. It uses a small header next to them, such as `engine/fledge/MeshReduce.h`,
+  which checks the input, copies the results and frees the memory of the thread.
+- The CMake target is `nemi_fledge` (`platform/cmake/Fledge.cmake`).
+
+After a change in a `.fdg` file:
+
+```sh
+cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg && fledge test nemi_fdg.fdg
+cd ../.. && python3 tools/fledge/generate.py      # --check only compares
+```
+
+`engine/fledge/generated/VERSION` names the compiler that made the files. `--check` needs the same one.
+
+## Platforms
+
+GCC and Clang compile the generated C on every platform, with the compiler of the engine; for WebAssembly it gets
+`-D__wasi__`, the form of the Fledge runtime without processes and signals. 32-bit ARM and x86 need Clang.
+
+MSVC cannot compile it. There CMake looks for a GCC or Clang of MinGW-w64 (`NEMI_FLEDGE_CC`), makes `nemi_fdg.dll` with
+it and puts it next to every program of the build. A game made with MSVC ships that file. `-DNEMI_FLEDGE_DLL=ON` does
+the same in a MinGW build.
+
+## Rules for a port
+
+- Record what the C++ gives before you delete it, and keep the numbers in a test (`tests/fledge`). For the simplifier
+  these are 16 meshes with the result of meshoptimizer.
+- Measure both. The simplifier in Fledge takes about 1.3 to 1.5 times as long as the C++ on Linux; it runs at import, not
+  in a frame. Code of the frame has to be as fast as what it replaces.
+- Keep the licence of ported code in `engine/fledge/licenses` and in `third_party/notices.json`.
+- The rules for GPU twins and SIMD ([architecture](agents/contracts/architecture-common.md)) hold for Fledge as for C++.
+
+`GPU-TWIN: exempt` and `SIMD: exempt` for the simplifier and the triangle order: import-time work whose results have to be
+the same to the bit on every platform; each step depends on the one before.
