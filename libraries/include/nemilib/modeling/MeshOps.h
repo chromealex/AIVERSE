@@ -1,17 +1,15 @@
 // Modeling library: mesh operations on welded topology (docs/modeling.md, "Mesh operations", stage M2).
-// Header-only CPU references shared with their GPU twins (GpuMeshOps.h): Taubin smoothing and displacement / offset
+// CPU references shared with their GPU twins (GpuMeshOps.h): Taubin smoothing and displacement / offset
 // along normals. A mesh is first welded by position (10 µm keys, like smoothSubdivision), so split UV / normal seams
 // move together and stay closed; results are scattered back to every original vertex.
 #pragma once
+#include "engine/fledge/MeshEdit.h"
 #include "engine/render/Math3D.h"
 #include "../algorithms/Noise.h"
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
-#include <map>
 #include <optional>
-#include <set>
 #include <vector>
 
 namespace nemi::modeling {
@@ -27,38 +25,19 @@ struct MeshTopology {
 
 // MeshT: any mesh with vertices[i].pos (render::float3) and uint32 indices (modeling::Mesh).
 template<class MeshT> MeshTopology meshTopology(const MeshT& m) {
-    using Key = std::array<int64_t, 3>;
+    std::vector<fledge::EditPlace> places;
+    places.reserve(m.vertices.size());
+    for (const auto& v : m.vertices) places.push_back({v.pos.x, v.pos.y, v.pos.z});
+    auto net = fledge::connectMesh(places, m.indices);
     MeshTopology t;
-    std::map<Key, uint32_t> ids;
-    t.remap.reserve(m.vertices.size());
-    for (const auto& v : m.vertices) {
-        const Key k{int64_t(std::llround(v.pos.x * 100000)), int64_t(std::llround(v.pos.y * 100000)), int64_t(std::llround(v.pos.z * 100000))};
-        auto [it, added] = ids.emplace(k, uint32_t(t.positions.size()));
-        if (added) t.positions.push_back(v.pos);
-        t.remap.push_back(it->second);
-    }
-    const size_t n = t.positions.size();
-    std::vector<std::set<uint32_t>> adj(n);
-    std::map<std::pair<uint32_t, uint32_t>, int> edges;
-    t.normals.assign(n, {});
-    for (size_t i = 0; i + 2 < m.indices.size(); i += 3) {
-        const uint32_t a = t.remap[m.indices[i]], b = t.remap[m.indices[i + 1]], c = t.remap[m.indices[i + 2]];
-        if (a == b || b == c || a == c) continue;
-        for (auto [x, y] : {std::pair{a, b}, std::pair{b, c}, std::pair{c, a}}) {
-            adj[x].insert(y); adj[y].insert(x);
-            ++edges[{std::min(x, y), std::max(x, y)}];
-        }
-        const auto nrm = render::cross(t.positions[b] - t.positions[a], t.positions[c] - t.positions[a]);
-        t.normals[a] = t.normals[a] + nrm; t.normals[b] = t.normals[b] + nrm; t.normals[c] = t.normals[c] + nrm;
-    }
-    t.offsets.assign(n + 1, 0);
-    for (size_t u = 0; u < n; ++u) t.offsets[u + 1] = t.offsets[u] + uint32_t(adj[u].size());
-    t.neighbors.reserve(t.offsets[n]);
-    for (const auto& s : adj) t.neighbors.insert(t.neighbors.end(), s.begin(), s.end());
-    t.boundary.assign(n, 0);
-    for (const auto& [e, count] : edges)
-        if (count == 1) t.boundary[e.first] = t.boundary[e.second] = 1;
-    for (auto& v : t.normals) v = render::length(v) > 1e-12f ? render::normalize(v) : render::float3{0, 1, 0};
+    t.positions.reserve(net.first.size());
+    for (uint32_t i : net.first) t.positions.push_back(m.vertices[i].pos);
+    t.normals.reserve(net.normals.size());
+    for (const auto& n : net.normals) t.normals.push_back({n.x, n.y, n.z});
+    t.remap = std::move(net.point);
+    t.offsets = std::move(net.offsets);
+    t.neighbors = std::move(net.neighbors);
+    t.boundary = std::move(net.border);
     return t;
 }
 

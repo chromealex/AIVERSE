@@ -4,6 +4,7 @@
 use bevel
 use decimate
 use fonts
+use mesh_edit
 use nav_field
 use solids
 use triangle_order
@@ -91,4 +92,47 @@ use unwrap
 	counts[0] = len(r.corners)
 	for i in 0..min(len(made), len(r.corners)) { made[i] = r.corners[i] }
 	return r.points
+}
+
+// `made` gets the corners of the triangles, `kept` the vertices that stay, and `counts` how many there are of each.
+@export(nemi_fdg_mesh_weld) fn mesh_weld(places: [solids.Vec3], corners: [int], step: f32, made, kept, counts: [int]) {
+	let first: [int] = []
+	let out = mesh_edit.weld(places, corners, step, first)
+	for i in 0..len(out) { made[i] = out[i] }
+	for i in 0..len(first) { kept[i] = first[i] }
+	counts[0] = len(out)
+	counts[1] = len(first)
+}
+
+// The points of a mesh and what is next to each. The result has their normals. `first`, `offsets` and `border` have room
+// for a point for each vertex, `offsets` for one more, `neighbours` for two for each corner.
+@export(nemi_fdg_mesh_net) fn mesh_net(places: [solids.Vec3], corners, first, point, offsets, neighbours: [int], border: [u8]) -> [solids.Vec3] {
+	let n = mesh_edit.net(places, corners)
+	for i in 0..len(n.first) {
+		first[i] = n.first[i]
+		border[i] = n.border[i] ? 1 : 0
+	}
+	for i in 0..len(n.point) { point[i] = n.point[i] }
+	for i in 0..len(n.offsets) { offsets[i] = n.offsets[i] }
+	for i in 0..len(n.neighbours) { neighbours[i] = n.neighbours[i] }
+	return n.normals
+}
+
+@export(nemi_fdg_mesh_choose) fn mesh_choose(places: [solids.Vec3], corners: [int], by: mesh_edit.Choice, chosen: [int]) {
+	let taken = mesh_edit.choose(places, corners, by)
+	for t in 0..len(taken) { chosen[t] = taken[t] ? 1 : 0 }
+}
+
+fn _give(r: mesh_edit.Edited, made, counts: [int]) -> [mesh_edit.Laid] {
+	counts[0] = len(r.corners)
+	for i in 0..len(r.corners) { made[i] = r.corners[i] }
+	return r.points
+}
+
+@export(nemi_fdg_mesh_solidify) fn mesh_solidify(places, normals: [solids.Vec3], corners: [int], thickness: f32, made, counts: [int]) -> [mesh_edit.Laid]! {
+	return _give(mesh_edit.solidify(places, normals, corners, thickness)?, made, counts)
+}
+
+@export(nemi_fdg_mesh_extrude) fn mesh_extrude(places, normals: [solids.Vec3], corners, chosen: [int], pull: mesh_edit.Pull, made, counts: [int]) -> [mesh_edit.Laid]! {
+	return _give(mesh_edit.extrude(places, normals, corners, chosen, pull)?, made, counts)
 }

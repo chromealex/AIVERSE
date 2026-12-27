@@ -155,6 +155,28 @@ FL_STATIC_ASSERT(offsetof(Style, convex) == 12);
 FL_STATIC_ASSERT(offsetof(Style, concave) == 16);
 FL_STATIC_ASSERT(offsetof(Style, low) == 20);
 FL_STATIC_ASSERT(offsetof(Style, high) == 32);
+typedef struct Choice { Vec3 axis; float cosine; int32_t facing; int32_t inside; Vec3 low; Vec3 high; } Choice; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Choice) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(Choice) == 4);
+FL_STATIC_ASSERT(offsetof(Choice, axis) == 0);
+FL_STATIC_ASSERT(offsetof(Choice, cosine) == 12);
+FL_STATIC_ASSERT(offsetof(Choice, facing) == 16);
+FL_STATIC_ASSERT(offsetof(Choice, inside) == 20);
+FL_STATIC_ASSERT(offsetof(Choice, low) == 24);
+FL_STATIC_ASSERT(offsetof(Choice, high) == 36);
+typedef struct Laid { Vec3 at; Vec3 normal; int32_t source; } Laid; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Laid) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(Laid) == 4);
+FL_STATIC_ASSERT(offsetof(Laid, at) == 0);
+FL_STATIC_ASSERT(offsetof(Laid, normal) == 12);
+FL_STATIC_ASSERT(offsetof(Laid, source) == 24);
+typedef struct Pull { Vec3 along; float distance; float scale; int32_t fixed; } Pull; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Pull) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(Pull) == 4);
+FL_STATIC_ASSERT(offsetof(Pull, along) == 0);
+FL_STATIC_ASSERT(offsetof(Pull, distance) == 12);
+FL_STATIC_ASSERT(offsetof(Pull, scale) == 16);
+FL_STATIC_ASSERT(offsetof(Pull, fixed) == 20);
 typedef struct Index { int32_t first; int32_t count; int32_t size; } Index; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Index) == 12);
 FL_STATIC_ASSERT(FL_ALIGNOF(Index) == 4);
@@ -283,6 +305,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Vec3) == FL_ALIGNOF(int64_t));
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_Laid
+#define FL_TYPE_fl_arr_Laid
+typedef struct { Laid *ptr; int64_t len; } fl_arr_Laid;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Laid) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_Step
 #define FL_TYPE_fl_arr_Step
 typedef struct { Step *ptr; int64_t len; } fl_arr_Step;
@@ -314,6 +341,14 @@ bool nemi_fdg_nav_field(fl_arr_int words, Grid grid, fl_arr_Place places, fl_arr
 fl_arr_Corner nemi_fdg_solids_half(fl_arr_Corner corners, int32_t axis, float at, float side, float slack);
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_bevel(fl_arr_Vec3 places, fl_arr_f32 uv, fl_arr_int corners, Style style, fl_arr_int made, fl_arr_int counts, fl_arr_Vertex *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+void nemi_fdg_mesh_weld(fl_arr_Vec3 places, fl_arr_int corners, float step, fl_arr_int made, fl_arr_int kept, fl_arr_int counts);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Vec3 nemi_fdg_mesh_net(fl_arr_Vec3 places, fl_arr_int corners, fl_arr_int first, fl_arr_int point, fl_arr_int offsets, fl_arr_int neighbours, fl_arr_u8 border);
+void nemi_fdg_mesh_choose(fl_arr_Vec3 places, fl_arr_int corners, Choice by, fl_arr_int chosen);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_mesh_solidify(fl_arr_Vec3 places, fl_arr_Vec3 normals, fl_arr_int corners, float thickness, fl_arr_int made, fl_arr_int counts, fl_arr_Laid *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_mesh_extrude(fl_arr_Vec3 places, fl_arr_Vec3 normals, fl_arr_int corners, fl_arr_int chosen, Pull pull, fl_arr_int made, fl_arr_int counts, fl_arr_Laid *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_open(fl_arr_u8 data, int32_t index, Tables *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_glyph(fl_arr_u8 data, Tables tables, int32_t code);
 Space nemi_fdg_font_space(fl_arr_u8 data, Tables tables, int32_t glyph);

@@ -11,6 +11,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Fonts of the UI, localization, 3D text and Studio labels | package `glyphs` | stb_truetype 1.26 |
 | Booleans and Voronoi cells of the modeling library | `engine/fledge/solids.fdg` | C++ of `libraries/modeling` |
 | Bevels and symmetry of the modeling library | `engine/fledge/bevel.fdg`, `solids.fdg` | C++ of `libraries/modeling` |
+| Weld, neighbours, solidify and extrude of the modeling library | `engine/fledge/mesh_edit.fdg` | C++ of `libraries/modeling`, `meshTopology` |
 | Field of a generated navigation mesh | `engine/fledge/nav_field.fdg` | C++ of `engine/nav/NavMeshGeneration.h` |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
@@ -27,7 +28,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 After a change in a `.fdg` file:
 
 ```sh
-cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg && fledge test nemi_fdg.fdg
+cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg && fledge test nemi_fdg.fdg
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 
