@@ -25,6 +25,9 @@ does not ask for it draws the same wave mesh with the same six sines as before.
   coming closer only adds. The sea repeats after 1024 s.
 - **Shore.** Water stands wherever the ground lies below the sea, to the pixel. Waves lose height over a shoal, surf runs up
   the beach. The bed is seen bent and absorbed colour by colour, with the light the waves gather on it.
+  A bed lies in a net of light only as deep as a wave brings its light together: the deeper it is, the longer the shortest wave
+  that `seaCaustic` still takes (three hundredths of the depth). With all of them the rays have crossed on the way, and the
+  net tears into bright sheets with hard folds, as a crumpled film over the bed.
 - **Light.** Mirror of the scene's sky (fog colour to zenith, `Lighting`), glitter of the sun from slopes too small to see,
   foam on steep crests and in the surf.
 - **Under water.** The surface from below with the round window of the sky, daylight that fades with depth, haze of the water.
@@ -60,6 +63,10 @@ Where land reaches past the horizon the sea neither moves its waves nor draws, p
 `NereidSeaScene::heightAt(x, z)` is for cameras, spray and sound. **Buoyancy still rides the ECS waves** (`WaterWaveComponent`),
 floats of the GPU never enter the simulation.
 
+The sea learns the ground around the eye from `SeaHost::heights` and asks again all the time, as finer ground may come. Where a place by
+the water has changed, the two finest levels are told anew at once, from the eye outwards, 2.5 ms a frame. Until that is done the mesh
+does not carry the picture of a beach: part of it lay on the old ground, part on the new one, and water stood up between them as a jagged wall.
+
 Waves need water to run over. `NereidSea` looks from every cell of the bed around the eye twelve ways, up to 40 km, until land
 stops it: waves grow as the root of that way. A pond and a lagoon behind a narrow mouth have ripples only, and surf breaks where
 the waves of an open sea arrive and the bed rises away from it, not in rings round every hole. `open(place)` tells the share.
@@ -84,6 +91,8 @@ gives, or the water of the crest would vanish and grey sand show through.
 the next front comes. `seaReach()` is the mean height, some five metres of way on a beach of any slope, none up a wall, less where fewer waves arrive.
 The mesh of the sea lies there close over the ground, and the pixel is worked out for the ground behind it: `beach()` lays a film of water, foam that rides
 on it, wet dark sand and its mirror over the picture, so shadows of the ground stay. It needs heights of the ground and works with a sheet or the depth alone.
+From an eye a hand over the sand that carrier hung before the still sea like a slanting pane of glass. The water seen through it is now worked out where the ray meets
+the still sea, and within 500 m the last pixel of water against the ground is partly covered instead of cut, when the sheet of the ground has the size of the picture.
 The film does not push things and `heightAt()` does not know it. Fronts are spaced for a beach of 3.5 in a hundred on every shore.
 
 ## Limits
