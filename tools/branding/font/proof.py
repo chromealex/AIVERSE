@@ -5,7 +5,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 out, fonts = sys.argv[1], sys.argv[2:]
 LINES = [
-    (110, "AIVERSE Железо"),
+    (110, "Nemi Железо"),
     (54, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
     (54, "abcdefghijklmnopqrstuvwxyz"),
     (54, "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"),

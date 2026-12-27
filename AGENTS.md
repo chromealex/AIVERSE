@@ -15,7 +15,7 @@ Before edits read this file, then the binding [feature contract](docs/agents/fea
 Read all matching contracts in full. Keep stage notes in area docs or handoffs.
 
 - [New capabilities, libraries, meta, skills](docs/agents/contracts/reuse-skills.md) · [World/physics](docs/agents/contracts/world-ownership.md) · [Render/GPU/VFX](docs/agents/contracts/render-contract.md) · [Studio/editor UI](docs/agents/contracts/studio-contract.md) · Editor/MCP [operations](docs/agents/contracts/mcp-contract.md) and [coverage](docs/agents/mcp-coverage.md).
-- Plugins including catalog packages require [branding](docs/plugins.md#writing-a-plugin), [guide pp. 6–7](site/brand/AIVERSE-EN.pdf), [templates](site/brand/AIVERSE.zip), both themes and [all README languages together](docs/plugins.md#plugin-readme-languages).
+- Plugins including catalog packages require [branding](docs/plugins.md#writing-a-plugin), [guide pp. 6–7](site/brand/NEMI-EN.pdf), [templates](site/brand/NEMI.zip), both themes and [all README languages together](docs/plugins.md#plugin-readme-languages).
 
 Under `docs/agents/` read each matching `<name>.md`:
 

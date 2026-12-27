@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/aiverse-engine-dark.svg">
-    <img src="docs/images/aiverse-engine-light.svg" alt="Nemi ENGINE" width="480">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/nemi-engine-dark.svg">
+    <img src="docs/images/nemi-engine-light.svg" alt="Nemi ENGINE" width="400">
   </picture>
 </p>
 

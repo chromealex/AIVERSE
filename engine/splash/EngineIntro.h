@@ -7,14 +7,14 @@
 
 namespace nemi::splash::intro {
 
-inline constexpr int kMaxQuads = 4 + 11 + 6; // symbol, wordmark (three bars per E), subtitle
+inline constexpr int kMaxQuads = 4 + 6 + 6; // symbol, wordmark NEMI (three bars in the E), subtitle
 inline bool usesAtlas(const Layer& l) {
     return l.images.size() == 1 && l.images.front() == "engine/branding/splash_engine.png";
 }
 
 inline void append(std::vector<DrawItem>& out, int layer, float t, float W, float H) {
     // Fit the entire composition in portrait too, without stretching either axis.
-    const float fit = std::min({W / 1340.f, H / 720.f, std::max(W / 1920.f, H / 1080.f)});
+    const float fit = std::min({W / 1040.f, H / 720.f, std::max(W / 1920.f, H / 1080.f)});
     auto phase = [t](float start, float duration) { return std::clamp((t - start) / duration, 0.f, 1.f); };
     auto smooth = [&](float start, float duration) {
         const float u = phase(start, duration);
@@ -41,42 +41,42 @@ inline void append(std::vector<DrawItem>& out, int layer, float t, float W, floa
     };
 
     const float shift = smooth(.78f, .81f);
-    const float cx = 960 - 475 * shift, cy = 555 - 6 * shift, z = .49f - .098f * shift;
+    const float cx = 960 - 324 * shift, cy = 555 + 5 * shift, z = .49f - .03f * shift;
     for (int i = 0; i < 3; ++i) {
         const float start = .18f + i * .084f, r = remaining(start, .69f);
         const float angle = (120 * i - 25 * r) * .01745329252f;
         const float radius = (160 + 145 * r) * z;
         piece(cx + std::sin(angle) * radius, cy - std::cos(angle) * radius, z, angle,
-              smooth(start, .36f), 900, 246, 160, 220);
+              smooth(start, .36f), 1040, 246, 160, 220);
     }
     const float turn = remaining(.02f, .46f);
     const float pulse = t < 3.75f ? .085f * (smooth(.43f, .26f) - smooth(.69f, .35f))
                                  : .035f * std::sin((t - 3.75f) * 3.926990817f);
-    piece(cx, cy, z * (1 - turn + pulse), -1.570796327f * turn, smooth(0, .21f), 1156, 284, 168, 168);
+    piece(cx, cy, z * (1 - turn + pulse), -1.570796327f * turn, smooth(0, .21f), 1256, 284, 168, 168);
 
     // After the reveal, sample each complete line once (no seams between letters on small screens).
     if (t >= 2.59f) {
-        piece(638 + 367 * 1.15f, 505, .575f, 0, 1, 12, 8, 1476, 224);
-        piece(641 + 137.5f, 610, 1.f / 3, 0, 1, 14, 280, 861, 148);
+        piece(794 + 199.6f * 1.5f, 507, .6f, 0, 1, 11, 6, 1008, 270);
+        piece(797 + 137.5f, 630, 1.f / 3, 0, 1, 14, 280, 861, 148);
         return;
     }
-    constexpr float edges[] = {-2, 131, 164, 298, 406, 518, 629, 736};
-    constexpr float rows[] = {-6, 30, 70, 106};
-    for (int i = 0; i < 7; ++i) {
-        const int count = i == 3 || i == 6 ? 3 : 1;
+    constexpr float edges[] = {-2, 109.5f, 222, 363.5f, 401};
+    constexpr float rows[] = {-4, 30, 70, 104};
+    for (int i = 0; i < 4; ++i) {
+        const int count = i == 1 ? 3 : 1;
         for (int j = 0; j < count; ++j) {
-            const float start = 1.29f + i * .094f + j * .055f;
+            const float start = 1.29f + i * .17f + j * .055f;
             const float x = edges[i], y = rows[j], bottom = count == 1 ? rows[3] : rows[j + 1];
             const float width = (edges[i + 1] - x) * smooth(start, .46f);
-            piece(638 + (x + width * .5f + 23 * remaining(start, .52f)) * 1.15f,
-                  447.5f + (y + bottom) * .575f, .575f, 0, smooth(start, .24f),
-                  16 + 2 * x, 20 + 2 * y, 2 * width, 2 * (bottom - y));
+            piece(794 + (x + width * .5f + 18 * remaining(start, .52f)) * 1.5f,
+                  432 + (y + bottom) * .75f, .6f, 0, smooth(start, .24f),
+                  16 + 2.5f * x, 16 + 2.5f * y, 2.5f * width, 2.5f * (bottom - y));
         }
     }
     constexpr float cuts[] = {-6, 40, 94, 153, 179, 235, 281};
     const float r = remaining(1.93f, .58f);
     for (int i = 0; i < 6; ++i)
-        piece(641 + (cuts[i] + cuts[i + 1]) * .5f + (i - 2.5f) * 9 * r, 610 + 14 * r,
+        piece(797 + (cuts[i] + cuts[i + 1]) * .5f + (i - 2.5f) * 9 * r, 630 + 14 * r,
               1.f / 3, 0, smooth(1.97f + .05f * i, .37f), 32 + 3 * cuts[i], 280,
               3 * (cuts[i + 1] - cuts[i]), 148);
 }

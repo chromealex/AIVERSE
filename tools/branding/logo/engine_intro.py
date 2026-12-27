@@ -1,4 +1,4 @@
-"""Build the startup texture and inline web intro from the approved site artwork."""
+"""Build the startup texture, inline web intro and README banners from the approved site artwork."""
 from pathlib import Path
 from xml.etree import ElementTree as ET
 import re
@@ -28,10 +28,10 @@ def atlas():
     # Pixel coordinates are shared with engine/splash/EngineIntro.h. Keep transparent gutters for mips.
     word = ''.join(f'<path transform="{p.get("transform")}" d="{p.get("d")}"/>' for p in WORD)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="512">'
-            f'<g transform="translate(16 20) scale(2)" fill="{PAPER}">{word}</g>'
+            f'<g transform="translate(16 16) scale(2.5)" fill="{PAPER}">{word}</g>'
             f'<g transform="translate(32 300) scale(3)">{label()}</g>'
-            f'<polygon transform="translate(980 516)" fill="{PAPER}" points="{BLADE}"/>'
-            f'<polygon transform="translate(1240 368)" fill="{ACCENT}" points="{DIAMOND}"/></svg>')
+            f'<polygon transform="translate(1120 516)" fill="{PAPER}" points="{BLADE}"/>'
+            f'<polygon transform="translate(1340 368)" fill="{ACCENT}" points="{DIAMOND}"/></svg>')
 
 
 def web_intro():
@@ -39,13 +39,13 @@ def web_intro():
     art = []
     for i, path in enumerate(WORD):
         for j, part in enumerate(re.findall(r'M[^Z]+Z', path.get('d'))):
-            delay = 1290 + i * 94 + j * 55
+            delay = 1290 + i * 170 + j * 55
             art.append(f'<g transform="{path.get("transform")}"><path class="intro-glyph" '
                        f'style="animation-delay:{delay}ms" d="{part}"/></g>')
     blades = ''.join(f'<g transform="rotate({120*i})"><polygon class="intro-arm" '
                      f'style="animation-delay:{180+84*i}ms" points="{BLADE}"/></g>' for i in range(3))
     style = """
-    .intro-symbol{transform:translate(485px,549px) scale(.392);animation:intro-shift .81s .78s both cubic-bezier(.83,0,.17,1)}
+    .intro-symbol{transform:translate(636px,560px) scale(.46);animation:intro-shift .81s .78s both cubic-bezier(.83,0,.17,1)}
     .intro-arm{animation:intro-arm .69s both cubic-bezier(.16,1,.3,1)}
     .intro-core{animation:intro-core .46s both ease-out}
     .intro-pulse{animation:intro-pulse 1.6s 3.75s infinite ease-in-out}
@@ -55,7 +55,7 @@ def web_intro():
     @keyframes intro-arm{from{opacity:0;transform:rotate(-25deg) translateY(-145px)}}
     @keyframes intro-core{from{opacity:0;transform:rotate(-90deg) scale(0)}}
     @keyframes intro-pulse{50%{transform:scale(1.06)}}
-    @keyframes intro-glyph{from{opacity:0;clip-path:inset(0 100% 0 0);transform:translateX(23px)}to{opacity:1;clip-path:inset(0);transform:none}}
+    @keyframes intro-glyph{from{opacity:0;clip-path:inset(0 100% 0 0);transform:translateX(18px)}to{opacity:1;clip-path:inset(0);transform:none}}
     .intro-glyph{transform-box:fill-box}
     @keyframes intro-letter{from{opacity:0}}
     @media(prefers-reduced-motion:reduce){.intro-svg *{animation:none!important}}
@@ -64,11 +64,25 @@ def web_intro():
             f'role="img" aria-label="Nemi ENGINE" fill="{PAPER}"><style>{"".join(style.splitlines())}</style>'
             f'<g class="intro-symbol">{blades}<g class="intro-pulse"><polygon class="intro-core" '
             f'points="{DIAMOND}" fill="{ACCENT}"/></g></g>'
-            f'<g transform="translate(638 447.5) scale(1.15)">{"".join(art)}</g>'
-            f'<g transform="translate(641 592)">{label(True)}</g></svg>')
+            f'<g transform="translate(794 432) scale(1.5)">{"".join(art)}</g>'
+            f'<g transform="translate(797 612)">{label(True)}</g></svg>')
+
+
+def banner(ink):
+    # The settled frame of the intro, cropped to the logo: docs/images/nemi-engine-*.svg in every README.
+    blades = ''.join(f'<polygon points="{BLADE}" transform="rotate({120 * i})"/>' for i in range(3))
+    word = ''.join(f'<path transform="{p.get("transform")}" d="{p.get("d")}"/>' for p in WORD)
+    accent = ACCENT if ink == PAPER else '#91532F'   # the thin label needs more contrast on white
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="526 426 872 228" width="872" height="228" fill="{ink}">'
+            f'<title>NEMI ENGINE</title><g transform="translate(636 560) scale(.46)">{blades}'
+            f'<polygon fill="{ACCENT}" points="{DIAMOND}"/></g>'
+            f'<g transform="translate(794 432) scale(1.5)">{word}</g>'
+            f'<g transform="translate(797 612)">{label().replace(ACCENT, accent)}</g></svg>\n')
 
 
 if __name__ == '__main__':
+    for name, ink in (('light', '#141210'), ('dark', PAPER)):
+        (ROOT / f'docs/images/nemi-engine-{name}.svg').write_text(banner(ink), encoding='utf-8')
     # Offline asset generation only. The game and normal web builds need no JS dependencies.
     import subprocess
     png = ROOT / 'engine/assets/branding/splash_engine.png'

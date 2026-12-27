@@ -240,7 +240,7 @@
       "status": "pass",
       "note": "Six SVGs with editable names for light and dark backgrounds.",
       "evidence": [
-        "site/brand/AIVERSE.zip"
+        "site/brand/NEMI.zip"
       ]
     },
     "tests": {
@@ -263,8 +263,8 @@
       "status": "pass",
       "note": "Pages 6 and 7 in both languages include scale, spacing, templates and standalone plugin branding.",
       "evidence": [
-        "site/brand/AIVERSE-EN.pdf",
-        "site/brand/AIVERSE-RU.pdf",
+        "site/brand/NEMI-EN.pdf",
+        "site/brand/NEMI-RU.pdf",
         "docs/plugins.md"
       ]
     },

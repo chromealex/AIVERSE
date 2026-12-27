@@ -1,4 +1,4 @@
-"""Shared state and helpers for the AIVERSE typeface.
+"""Shared state and helpers for the Nemi typeface.
 
 All glyphs are drawn in wordmark units: cap height 100, baseline 0, y up (build_font.py scales by 7).
 The stroke weights live in module globals that set_weight() rewrites before a glyph is built, so every

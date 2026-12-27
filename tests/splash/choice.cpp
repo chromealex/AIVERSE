@@ -26,7 +26,7 @@ int main(){
         CHECK(splash::evaluate(spec, {}, 3, 1920, 1080).empty());
         CHECK(splash::evaluate(spec, atlas, .1f, 1920, 1080).size() == 1);
         CHECK(splash::evaluate(spec, atlas, .75f, 1920, 1080).size() == 4);
-        CHECK(splash::evaluate(spec, atlas, 2.5f, 1920, 1080).size() == 21);
+        CHECK(splash::evaluate(spec, atlas, 2.5f, 1920, 1080).size() == 16);
         for (auto size : {splash::ImageSize{1920,1080}, {390,844}, {320,240}, {2560,720}}) {
             for (int frame = 0; frame < 300; ++frame) {
                 const auto items = splash::evaluate(spec, atlas, frame / 60.f, size.w, size.h);

@@ -41,6 +41,7 @@ LEGACY_READERS = {
     'libraries/modeling/AssetPack.cpp', 'tools/cloudbuild/cloud_build.py', 'tools/migrate/ProjectMigrate.cpp',
     'tools/migrate/ProjectMigrate.h',
     'tools/nemibuild/Toolchains.cpp', 'tools/nemibuild/main.cpp', 'tools/perf/android-bench.sh',
+    'tools/site/build.py',   # brand files answer at the addresses published before 6.0
     'tools/release/publish_builds.py', 'tools/release/test_release.py',
 }
 MANIFEST = re.compile(r'^docs/features/')   # file names are published roadmap ids
@@ -89,7 +90,8 @@ KEEP = [
     r'\bAIVERSE-WGSL\b',
     # entry points of installed Studio plugins
     r'\baiverse(?:StudioV1|StudioPluginV1|MedicalV1|BindV1)\b', r'\baiverse_native_module_abi_v1\b',
-    # font family stored inside the font files
+    # font family stored inside the font files: 6.0.0 has renamed files (tools/branding/font), a branch keeps the old ones
+    # until it merges 6.0.0
     r"(?<=glob\(')aiverse_\*\.\*",
     r'\baiverse_(?:core|cyr|digits|full|lat|mono)(?!\w)(?:-[a-z-]+)?', r'\bAIVERSE (?:Display|Mono)\b',
 ]

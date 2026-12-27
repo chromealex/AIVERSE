@@ -713,7 +713,7 @@ def brand_font_zips(fonts):
     if not fonts.is_dir():
         return
     groups = {}
-    for f in sorted(fonts.glob('aiverse_*.*')):
+    for f in sorted(fonts.glob('nemi_*.*')):
         if f.suffix in ('.ttf', '.woff2'):
             groups.setdefault(f.name.split('-', 1)[0], []).append(f)
     for name, files in groups.items():
@@ -723,6 +723,15 @@ def brand_font_zips(fonts):
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o644 << 16
                 z.writestr(info, f.read_bytes())
+
+
+def old_brand_files(brand):
+    """Every address the site has published keeps working: files renamed in 6.0 answer at their old name too."""
+    import shutil
+    for f in sorted(brand.glob('NEMI*')):
+        shutil.copyfile(f, brand / f.name.replace('NEMI', 'AIVERSE', 1))
+    for f in sorted((brand / 'fonts').glob('nemi_*')):
+        shutil.copyfile(f, f.with_name(f.name.replace('nemi_', 'aiverse_', 1)))
 
 
 def with_theme(html, script):
@@ -751,6 +760,7 @@ def cmd_build(args):
         shutil.rmtree(out)
     shutil.copytree(SITE, out, ignore=shutil.ignore_patterns('manifest.json', 'docs.json', '_layout.html', '_brand.html', 'theme.js', 'i18n', '.DS_Store'))
     brand_font_zips(out / 'brand' / 'fonts')
+    old_brand_files(out / 'brand')
     manifest = json.loads((SITE / 'manifest.json').read_text(encoding='utf-8'))
     try:
         copy_web_demos(manifest.get('webDemos', {}), out, args.demo_root, ROOT)
