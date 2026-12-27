@@ -531,7 +531,8 @@ void main(){ vec3 vP=vPos, calm=vStill, V=-normalize(vPos), up=normalize(uUp.xyz
   float cov=1.; if(uMore.x>0.){ float w=clamp(fwidth(shore)*.6,.02,30.); float edge=shore; if(dist>3e4){ vec2 z=1.2/vec2(textureSize(tex6,0)); for(int i=0;i<4;i++){ float e=shoreAt(uv+z*vec2(i<2?1.:-1.,(i&1)==0?1.:-1.)); if(e>-60.5) edge=min(edge,e); } w=clamp(w,.02,8.); }
     cov=mix(1.,smoothstep(w,-w,edge),smoothstep(500.,2600.,dist));
     // Close by the ground itself cuts the water, a pixel at a time: its last pixel is half water, told by how far behind it the ground lies.
-    if(dist<500.&&!none){ float gap=groundFar(uv,-V)-dist, g=fwidth(gap); if(textureSize(tex5,0).x>=int(uSize.x*.9)) cov*=mix(smoothstep(0.,max(g,1e-4),gap),1.,smoothstep(300.,500.,dist)); }
+    // A beach adds no more to that than a pixel covers of the still sea. What jumps farther is the joint of two tiles of the bed, and water there got a dashed line of holes.
+    if(dist<500.&&!none){ float gap=groundFar(uv,-V)-dist, g=min(fwidth(gap),pix/max(dot(up,V),.002)); if(textureSize(tex5,0).x>=int(uSize.x*.9)) cov*=mix(smoothstep(0.,max(g,1e-4),gap),1.,smoothstep(300.,500.,dist)); }
     cov*=wet; if(cov<=0.){ if(run.a*sand<=.002) discard; o=run*sand; return; } }
   float var=sl.z+sl.w+1e-5, sg=sqrt(var*.5), nv=dot(M,V); vec3 E=airSun(r,mu), skyE=airSky(mu)+seaLamp(vP,up); float sh=smoothstep(-.02,.02,mu);
   // Seen edge-on, the slopes that lean to the eye fill the view: the mirror looks higher into the sky than flat water would.
