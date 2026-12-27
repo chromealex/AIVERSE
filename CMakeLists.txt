@@ -5955,7 +5955,7 @@ if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
     target_sources(nemi_modeling PRIVATE libraries/modeling/Outline.cpp libraries/modeling/ImageMatch.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/generated/modeling_fonts.cpp)
     add_library(NEMI::lib_modeling ALIAS nemi_modeling)
-    target_link_libraries(nemi_modeling PUBLIC nemi_models nemi_pack NEMI::cables PRIVATE NEMI::lib_noise nemi_lua)
+    target_link_libraries(nemi_modeling PUBLIC nemi_models nemi_pack NEMI::cables PRIVATE NEMI::lib_noise nemi_lua nemi_fledge)
     target_include_directories(nemi_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include
         PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb_image_write)
 endif()

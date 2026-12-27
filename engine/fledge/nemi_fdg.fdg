@@ -3,6 +3,7 @@
 // python3 tools/fledge/generate.py
 use decimate
 use fonts
+use solids
 use triangle_order
 use unwrap
 
@@ -60,4 +61,15 @@ use unwrap
 		}
 	}
 	return all
+}
+
+// Three corners for each triangle, in and out. The operations: 0 joins, 1 takes the second from the first, 2 keeps
+// what both share.
+@export(nemi_fdg_solids_combine) fn solids_combine(first, second: [solids.Corner], operation: int) -> [solids.Corner]! {
+	return solids.combine(first, second, operation)
+}
+
+// Breaks the box from `low` to `high` into one cell for each site.
+@export(nemi_fdg_solids_cells) fn solids_cells(low, high: solids.Spot, sites: [solids.Spot]) -> [solids.Rim] {
+	return solids.cells(low, high, sites)
 }

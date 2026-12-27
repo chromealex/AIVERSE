@@ -9,7 +9,8 @@ set(NEMI_FLEDGE_C ${PROJECT_SOURCE_DIR}/engine/fledge/generated/nemi_fdg.c)
 set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w)
 
 find_package(Threads REQUIRED)
-add_library(nemi_fledge STATIC engine/fledge/MeshReduce.cpp engine/fledge/MeshUnwrap.cpp engine/fledge/Font.cpp)
+add_library(nemi_fledge STATIC engine/fledge/MeshReduce.cpp engine/fledge/MeshUnwrap.cpp engine/fledge/Font.cpp
+    engine/fledge/Solids.cpp)
 target_include_directories(nemi_fledge PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
@@ -65,6 +66,9 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_font_tests tests/fledge/font.cpp)
     target_link_libraries(nemi_font_tests PRIVATE nemi_fledge)
     add_test(NAME fledge_font COMMAND nemi_font_tests ${PROJECT_SOURCE_DIR})
+    add_executable(nemi_solids_tests tests/fledge/solids.cpp)
+    target_link_libraries(nemi_solids_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_solids COMMAND nemi_solids_tests)
 endif()
 
 # Puts nemi_fdg.dll next to every program of the build. Call it after the last target.

@@ -667,7 +667,7 @@ and fixes what differs. Agent workflow: `skills/visuals/nemi-modeling/references
   area `{at, radius, amount}`) and reports every chunk's state, runtime split pieces, debris and a checksum. The asset
   may carry an optional `runtimeFracture {pieces, grid, maxLevel, minSize, bondPerFace}` (leaf chunks split into
   Voronoi pieces when they break).
-- Limits: booleans use the BSP CSG (convex operands up to ~250 faces, e.g. a sphere of 16×8 segments); fitting and
+- Limits: booleans use the BSP CSG of `engine/fledge/Solids.h` (convex operands up to ~250 faces, e.g. a sphere of 16×8 segments); fitting and
   fracture are authoring-time and rare, so they have no GPU twin. Library: `collisionShapes`, `physicsBodies`,
   `fractureDocument`. Test `modeling_physics` (fits, bodies, and, when the build has `NEMI_ENABLE_PHYSICS`, balls
   dropped in a real Box3D scene on a table, a mesh body and a falling dynamic sphere; fracture volumes, bonds, seeds).

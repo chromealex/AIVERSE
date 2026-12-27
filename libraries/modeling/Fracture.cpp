@@ -2,11 +2,13 @@
 //
 // fractureDocument splits one node into Voronoi pieces that stay editable: the node becomes a construction node, each
 // Voronoi cell becomes a construction mesh node, and each piece is a boolean intersect of the two (so changing the
-// original geometry re-cuts every piece). Cells are the node's box clipped by the bisector planes of seeded sites
-// (deterministic for a seed). Pieces whose cells share a face get a bond with the shared cell-face area, the input a
-// FRACTURE author needs for Member / Bond. Authoring-time and rare, so out of the GPU twin rule's scope.
+// original geometry re-cuts every piece). Cells are the node's box broken around seeded sites by
+// engine/fledge/Solids.h (deterministic for a seed). Pieces whose cells share a face get a bond with the shared
+// cell-face area, the input a FRACTURE author needs for Member / Bond. Authoring-time and rare, so out of the GPU twin
+// rule's scope.
 #include <nemilib/modeling/Modeling.h>
 #include <nemilib/algorithms/Random.h>
+#include "engine/fledge/Solids.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -14,71 +16,14 @@
 #include <tuple>
 namespace nemi::modeling {
 namespace {
-struct D3 {
-    double x = 0, y = 0, z = 0;
-};
+using D3 = fledge::CellPoint;
 D3 operator+(D3 a, D3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 D3 operator-(D3 a, D3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 D3 operator*(D3 a, double s) { return {a.x * s, a.y * s, a.z * s}; }
 double dotd(D3 a, D3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 D3 crossd(D3 a, D3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-double lend(D3 a) { return std::sqrt(dotd(a, a)); }
-struct Face {
-    std::vector<D3> points; // convex, any winding
-    int neighbour = -1;     // -1: bounding box side
-};
-using Cell = std::vector<Face>;
+using Cell = std::vector<fledge::CellSide>;
 
-Cell boxCell(D3 lo, D3 hi) {
-    auto p = [&](int i) { return D3{i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z}; };
-    const int faces[6][4] = {{0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 6, 7, 5}};
-    Cell c;
-    for (auto &f : faces) c.push_back({{p(f[0]), p(f[1]), p(f[2]), p(f[3])}, -1});
-    return c;
-}
-// Keep the half space dot(n, x) <= d; the cut face is tagged with `neighbour`.
-void clip(Cell &cell, D3 n, double d, int neighbour) {
-    Cell out;
-    std::vector<D3> cut;
-    for (auto &f : cell) {
-        Face kept{{}, f.neighbour};
-        const size_t m = f.points.size();
-        for (size_t i = 0; i < m; ++i) {
-            const D3 a = f.points[i], b = f.points[(i + 1) % m];
-            const double da = dotd(n, a) - d, db = dotd(n, b) - d;
-            if (da <= 0) kept.points.push_back(a);
-            if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
-                const D3 x = a + (b - a) * (da / (da - db));
-                kept.points.push_back(x);
-                cut.push_back(x);
-            } else if (da == 0)
-                cut.push_back(a);
-        }
-        if (kept.points.size() >= 3) out.push_back(std::move(kept));
-    }
-    if (cut.size() >= 3) {
-        D3 c{};
-        for (auto p : cut) c = c + p;
-        c = c * (1.0 / double(cut.size()));
-        D3 u = std::fabs(n.x) < .9 ? crossd(n, {1, 0, 0}) : crossd(n, {0, 1, 0});
-        u = u * (1 / lend(u));
-        const D3 v = crossd(n, u);
-        std::sort(cut.begin(), cut.end(), [&](D3 a, D3 b) {
-            return std::atan2(dotd(a - c, v), dotd(a - c, u)) < std::atan2(dotd(b - c, v), dotd(b - c, u));
-        });
-        Face cap{{}, neighbour};
-        for (auto p : cut)
-            if (cap.points.empty() || lend(p - cap.points.back()) > 1e-9) cap.points.push_back(p);
-        if (cap.points.size() > 2 && lend(cap.points.front() - cap.points.back()) <= 1e-9) cap.points.pop_back();
-        if (cap.points.size() >= 3) out.push_back(std::move(cap));
-    }
-    cell = std::move(out);
-}
-double area(const Face &f) {
-    D3 s{};
-    for (size_t i = 1; i + 1 < f.points.size(); ++i) s = s + crossd(f.points[i] - f.points[0], f.points[i + 1] - f.points[0]);
-    return lend(s) * .5;
-}
 D3 centroid(const Cell &cell) {
     D3 c{};
     size_t n = 0;
@@ -152,19 +97,7 @@ Json fractureDocument(const Json &document, const std::string &nodeId, int piece
         const D3 a = lo + pad, b = hi - pad;
         sites.push_back({a.x + (b.x - a.x) * unit(), a.y + (b.y - a.y) * unit(), a.z + (b.z - a.z) * unit()});
     }
-    std::vector<Cell> cells;
-    for (int i = 0; i < pieces; ++i) {
-        Cell cell = boxCell(lo, hi);
-        for (int j = 0; j < pieces && cell.size() >= 4; ++j) {
-            if (i == j) continue;
-            const D3 n = sites[size_t(j)] - sites[size_t(i)];
-            const double len = lend(n);
-            if (len < 1e-9) continue;
-            const D3 u = n * (1 / len);
-            clip(cell, u, dotd(u, (sites[size_t(i)] + sites[size_t(j)]) * .5), j);
-        }
-        cells.push_back(std::move(cell));
-    }
+    const std::vector<Cell> cells = fledge::breakBox(lo, hi, sites);
     // Rewrite: original -> construction; cell k -> construction mesh; piece k = original ∩ cell k, child of original.
     original->set("construction", Json::fromBool(true));
     const Json material = (*original)["material"];
@@ -226,7 +159,7 @@ Json fractureDocument(const Json &document, const std::string &nodeId, int piece
             auto bond = Json::object();
             bond.set("a", Json::string(a));
             bond.set("b", Json::string(b));
-            bond.set("area", Json::number(area(f), 6));
+            bond.set("area", Json::number(f.area, 6));
             bonds.push(bond);
         }
     auto piecesJson = Json::array();
