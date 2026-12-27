@@ -93,7 +93,12 @@ The mesh of the sea lies there close over the ground, and the pixel is worked ou
 on it, wet dark sand and its mirror over the picture, so shadows of the ground stay. It needs heights of the ground and works with a sheet or the depth alone.
 From an eye a hand over the sand that carrier hung before the still sea like a slanting pane of glass. The water seen through it is now worked out where the ray meets
 the still sea, and within 500 m the last pixel of water against the ground is partly covered instead of cut, when the sheet of the ground has the size of the picture.
+Where the run-up is millimetres high, behind a bank, the mesh does not carry it and stays the water of the swell: a flat bank at the level of the sea was flooded cell by cell of the mesh.
 The film does not push things and `heightAt()` does not know it. Fronts are spaced for a beach of 3.5 in a hundred on every shore.
+
+**Far water.** The ray that meets the sea flatly meets the bed far behind that place. So from 200 to 500 m on, depth, colour of the bed and silt are taken where the picture shows the
+bed right under the water, `seaUnder()`: three steps down the picture along the vertical. Where an island hides it the bed the ray meets stands in, and no point of land far before the water counts as its
+shore, `farPoint()`: the sides of a rock wore white dashes of surf that belonged to nothing.
 
 ## Limits
 
