@@ -52,10 +52,11 @@ struct Context {
 };
 #endif
 // Land to the -Z side, a bay, an island; metres.
+bool rock=false;      // a stack in the sea, 45 m high
 float ground(float x,float z) {
     const float line=-z-40+18*std::sin(x*.021f)+6*std::sin(x*.063f+1);
     float h=line>0?std::min(line*.06f+line*line*4e-4f,40.f):std::max(line*.035f,-30.f);
-    const float i=(x-60)*(x-60)+(z-70)*(z-70);h=std::max(h,13*std::exp(-i*9e-4f)-7);
+    const float i=(x-60)*(x-60)+(z-70)*(z-70);h=std::max(h,13*std::exp(-i*9e-4f)-7);if(rock)h=std::max(h,std::clamp((20-std::hypot(x+120,z-230))*6,-60.f,45.f));
     return h+.18f*std::sin(x*.31f)*std::sin(z*.27f+x*.1f);
 }
 Mesh land(gfx::Device& d) {
@@ -187,6 +188,26 @@ void shelter(gfx::Device& d) {
     require(pack<.08&&edge>pack+.1&&edge<.8&&lee>.9&&thaw>.9,"no waves under ice, they die out behind its edge");
     require(beach>.9&&pond<.15&&bay<.35,"waves are as large as the water they run over");
 }
+// Behind an island the share of the waves grows back little by little: where it jumped from one cell to the next, the edge of the sea had steps
+// and dark bands ran out from them.
+void shade(gfx::Device& d) {
+    namespace sea=nereidsea;constexpr double R=1e9;
+    sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
+    h.air=[](int){return std::string("vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"
+        "vec3 seaOut(vec3 c){ return c; } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n");};
+    h.heights=[](sea::Vec at,double){return double(ground(float(at.x*R),float(at.z*R)));};
+    d.beginFrame(16,16);sea::NereidSea s;if(!s.init(d,std::move(h))){d.endFrame();throw std::runtime_error("the sea alone: "+s.error());}
+    s.set(sea::SeaModel::plane());s.instant(true);sea::SeaFrame f;f.eye={60,R+20,20};f.x={1,0,0};f.y={0,1,0};f.z={0,0,1};s.prepare(d,f);
+    double least=1,most=0,jump=0;
+    for(double z=0;z<=36;z+=2)for(double x=0;x<=120;x+=2)if(ground(float(x),float(z))<-.3f) {
+        const double a=s.open({x,R,z}),b=s.open({x+2,R,z}),c=s.open({x,R,z+2});least=std::min(least,a);most=std::max(most,a);
+        if(ground(float(x+2),float(z))<-.3f)jump=std::max(jump,std::fabs(a-b));
+        if(ground(float(x),float(z+2))<-.3f)jump=std::max(jump,std::fabs(a-c));
+    }
+    d.endFrame();d.waitIdle();s.shutdown(d);
+    std::printf("behind an island: %.2f to %.2f of the waves, %.3f from one cell to the next at most\n",least,most,jump);
+    require(least<.7&&most>.9&&jump<.12,"the shelter of an island ends little by little");
+}
 // Over the deep a ray that meets the sea close under the horizon sees no ground behind it, or land that lies under the horizon: the sea
 // still reaches its horizon. Land nearer than the water stays dry. height: of the ground in sight, m; away: how far it is.
 void horizon(gfx::Device& d,float height,double away,bool wet) {
@@ -256,11 +277,11 @@ void surf(gfx::Device& d) {
     Camera cam;cam.zNear=zNear;cam.zFar=zFar;cam.fovY=fov;cam.setPose({0,0,0},quat::axisAngle({0,1,0},3.f)*quat::axisAngle({1,0,0},-.2f));
     const mat4 v=cam.view();sea::SeaFrame f;f.eye={0,R+high,0};
     f.x={v.at(0,0),v.at(0,1),v.at(0,2)};f.y={v.at(1,0),v.at(1,1),v.at(1,2)};f.z={v.at(2,0),v.at(2,1),v.at(2,2)};
-    f.wide[1]=std::tan(fov/2);f.wide[0]=f.wide[1]*w/n;f.clip=cam.proj(float(w)/n,false)*v;f.zNear=zNear;f.zFar=zFar;f.width=w;f.height=n;
+    f.wide[1]=std::tan(fov/2);f.wide[0]=f.wide[1]*w/n;f.clip=cam.proj(float(w)/n,false)*v;f.zNear=zNear;f.zFar=zFar;f.width=w;f.height=n;f.rowsDown=d.info().renderTargetFlipY;
     char glue[700];std::snprintf(glue,sizeof glue,
-        "vec3 seaOut(vec3 c){ vec2 a=vec2(gl_FragCoord.x/%d.*2.-1.,gl_FragCoord.y/%d.*2.-1.)*vec2(%f,%f); float t=gl_FragCoord.z*2.-1., far=2.*%f*%f/(%f+%f-t*(%f-%f));\n"
+        "vec3 seaOut(vec3 c){ vec2 a=vec2(gl_FragCoord.x/%d.*2.-1.,(gl_FragCoord.y/%d.*2.-1.)*%d.)*vec2(%f,%f); float t=gl_FragCoord.z*2.-1., far=2.*%f*%f/(%f+%f-t*(%f-%f));\n"
         "float y=%f+far*dot(vec3(%f,%f,%f),vec3(a,-1.)); return vec3(y>.12?1.:0.); } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n",
-        w,n,f.wide[0],f.wide[1],zNear,zFar,zFar,zNear,zFar,zNear,high,f.x.y,f.y.y,f.z.y);
+        w,n,d.info().renderTargetFlipY?-1:1,f.wide[0],f.wide[1],zNear,zFar,zFar,zNear,zFar,zNear,high,f.x.y,f.y.y,f.z.y);
     const std::string own=glue;
     sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
     h.air=[own](int){return "vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"+own;};
@@ -323,19 +344,36 @@ void murk(gfx::Device& d) {
     require(near[0]>near[2]&&bloom[1]>bloom[0]+10&&bloom[1]>bloom[2]+5&&far[2]>far[0],"a diver sees water of the colour it was measured to have");
     for(size_t i=0;i<3;++i)require(std::fabs(old[i]-clear[i])<1,"without SeaHost::murk nothing changes");
 }
-// The sheltered side of the island, where the run up the sand fades out: the edge of the sea is a line, and no cell of its mesh stands on the dry sand over it.
-void lee(gfx::Device& d) {
-    Shot s;s.eye={60,7,20};s.pitch=-.1745f;s.yaw=3.14159f;s.w=1600;s.h=900;s.sea=false;const Image dry=take(d,s);s.sea=true;const Image now=take(d,s);
-    const float half=std::tan(.95f/2);const quat turn=quat::axisAngle({0,1,0},s.yaw)*quat::axisAngle({1,0,0},s.pitch);long sand=0,dark=0;
-    for(int y=500;y<580;++y)for(int x=400;x<1200;++x) {
-        const float3 way=turn.rotate(normalize(float3{((float(x)+.5f)/float(s.w)*2-1)*half*float(s.w)/float(s.h),(1-(float(y)+.5f)/float(s.h)*2)*half,-1}));
-        float t=5,h=0;for(;t<80;t+=.02f){h=ground(s.eye.x+way.x*t,s.eye.z+way.z*t);if(s.eye.y+way.y*t<=h)break;}
-        if(t>=80||h<.08f||h>.6f)continue;
-        const auto at=(size_t(y)*size_t(s.w)+size_t(x))*4;double off=0;for(size_t c=0;c<3;++c)off+=std::fabs(double(now.p[at+c])-double(dry.p[at+c]));
-        ++sand;dark+=off>12;
+// A rock in the sea 265 m away: the water behind it knows nothing of its height, no white dashes run along its sides.
+void stack(gfx::Device& d) {
+    Shot s;s.eye={-170,160,20};s.pitch=-.384f;s.yaw=3.14159f;s.w=1920;s.h=1080;const Image open=take(d,s);rock=true;const Image now=take(d,s);s.sea=false;const Image dry=take(d,s);rock=false;s.sea=false;const Image bed=take(d,s);
+    const auto off=[&](const Image& a,const Image& b,int x,int y){const auto at=(size_t(y)*size_t(s.w)+size_t(x))*4;double o=0;for(size_t c=0;c<3;++c)o+=std::fabs(double(a.p[at+c])-double(b.p[at+c]));return o;};
+    int low=0;long side=0,dashes=0;const auto stone=[&](int x,int y){return x>=0&&x<s.w&&off(now,dry,x,y)<2&&off(dry,bed,x,y)>30;};
+    for(int y=0;y<s.h;++y)for(int x=0;x<s.w;++x)if(stone(x,y))low=std::max(low,y);
+    for(int y=0;y<low-30;++y)for(int x=0;x<s.w;++x)if(!stone(x,y)) {
+        bool by=false;for(int k=1;k<4;++k)by|=stone(x-k,y)||stone(x+k,y);
+        if(by){++side;dashes+=off(now,open,x,y)>90;}
     }
-    std::printf("sheltered beach: %ld of %ld points of dry sand lie under water\n",dark,sand);
-    require(sand>5000&&dark<10,"the edge of a sheltered sea is a line, not teeth");
+    std::printf("rock in the sea: %ld of %ld points beside it are not the water behind it\n",dashes,side);
+    require(side>300&&dashes*50<side,"no dashes along the sides of a rock");
+}
+// The sheltered side of the island, where the run up the sand fades out. How far the water comes changes with the waves, but its edge is a line:
+// the cells of the mesh stood over it as teeth. Seen: in every column the highest point that is not dry sand, against the columns around it.
+void lee(gfx::Device& d) {
+    Shot s;s.eye={60,7,20};s.pitch=-.1745f;s.yaw=3.14159f;s.w=1600;s.h=900;s.sea=false;const Image dry=take(d,s);s.sea=true;
+    constexpr int from=400,to=1200,top=470,low=600,by=12;long worst=0;
+    for(const double t:{17.0,20.0,22.0,24.0}) {
+        s.seconds=t;const Image now=take(d,s);std::vector<int> edge;long teeth=0,bare=0;
+        for(int x=from;x<to;++x) {
+            int y=top;for(;y<low;++y){const auto at=(size_t(y)*size_t(s.w)+size_t(x))*4;double off=0;for(size_t c=0;c<3;++c)off+=std::fabs(double(now.p[at+c])-double(dry.p[at+c]));if(off>12)break;}
+            edge.push_back(y);bare+=y==top||y==low;
+        }
+        require(bare==0,"the edge of the water in the picture");
+        for(size_t x=by;x+by<edge.size();++x){std::vector<int> near(edge.begin()+long(x)-by,edge.begin()+long(x)+by+1);std::nth_element(near.begin(),near.begin()+by,near.end());teeth+=std::abs(edge[x]-near[by])>2;}
+        worst=std::max(worst,teeth);
+    }
+    std::printf("sheltered beach: %ld of %d columns stand out of the edge of the water at the worst moment\n",worst,to-from);
+    require(worst<4,"the edge of a sheltered sea is a line, not teeth");
 }
 // The last way of a wave: up the sand over the still sea and back, foam at its edge, wet sand after it. Seen from right above, so that each pixel is a known place.
 void runUp(gfx::Device& d) {
@@ -356,7 +394,7 @@ void runUp(gfx::Device& d) {
     require(wet>.5,"sand stays wet between the waves");require(most>.15,"water runs up the sand and back");require(high<1,"dry sand stays as it was");
 }
 void checks(gfx::Device& d) {
-    heights(d);shelter(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);beneath(d);surf(d);murk(d);lee(d);runUp(d);
+    heights(d);shelter(d);shade(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);beneath(d);surf(d);murk(d);stack(d);lee(d);runUp(d);
     for(const bool hdr:{false,true}) {
         const std::string mode=hdr?" (HDR)":" (LDR)";
         // Over the open sea, from the beach: water under the horizon, the land above it as it was.
@@ -406,7 +444,7 @@ int nemiMain(int argc,char** argv) try {
         s.eye={-60,-2,60};s.yaw=0;s.pitch=.2f;take(*d,s);
         return 0;
     }
-    if(argc>7&&!std::strcmp(argv[1],"--still")) {
+    if(argc>7&&!std::strcmp(argv[1],"--still")) {rock=std::getenv("SEA_ROCK")!=nullptr;
         const auto arg=[&](int i,double other){return argc>i?std::atof(argv[i]):other;};
         Shot s;s.eye={float(arg(3,0)),float(arg(4,0)),float(arg(5,0))};s.pitch=float(arg(6,0)*.0174533);s.yaw=float(arg(7,0)*.0174533);
         s.w=int(arg(8,960));s.h=int(arg(9,540));s.seconds=arg(10,20);s.wind=float(arg(11,7));
