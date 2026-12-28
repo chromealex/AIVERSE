@@ -1,5 +1,6 @@
 // C functions of the parts that belong to Studio, the programs and scripts.
 use match_rules as rules
+use planet_map
 use real
 
 // Rules of a match (StdRules of engine/game, MatchRules.h), for both numbers of the simulation.
@@ -53,4 +54,29 @@ use real
 
 @export(nemi_fdg_match_returned_float) fn match_returned_float(refund, health, full: real.Float) -> real.Float {
 	return rules.returned(refund, health, full)
+}
+
+// The small map of planets (apps/client, PlanetMap.h).
+@export(nemi_fdg_map_system) fn map_system(pixels: [int], bodies: [planet_map.MapBody], focus: int) {
+	planet_map.system(pixels, bodies, focus)
+}
+
+@export(nemi_fdg_map_system_at) fn map_system_at(bodies: [planet_map.MapBody], u, v: f32) -> int {
+	return planet_map.system_at(bodies, u, v)
+}
+
+@export(nemi_fdg_map_ground) fn map_ground(heights: [f32], flags: [u8], low, high, sea: f32, moon: bool) -> [int] {
+	return planet_map.ground(heights, flags, low, high, sea, moon)
+}
+
+@export(nemi_fdg_map_globe) fn map_globe(cells: [int], shades: [f32], g: planet_map.MapGlobe, sun: vec3, cell_at: fn(f32, f32, f32) -> int) {
+	planet_map.globe(cells, shades, g, sun, cell_at)
+}
+
+@export(nemi_fdg_map_planet) fn map_planet(pixels, colors, cells: [int], shades: [f32], seen: [u8], g: planet_map.MapGlobe, dots: [planet_map.MapDot], half: f32) {
+	planet_map.planet(pixels, colors, cells, shades, seen, g, dots, half)
+}
+
+@export(nemi_fdg_map_planet_at) fn map_planet_at(g: planet_map.MapGlobe, u, v: f32) -> vec3 {
+	return planet_map.planet_at(g, u, v)
 }

@@ -3,6 +3,11 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/client/MinimapPlanet.cpp",
+    "engine/fledge/PlanetMap.cpp",
+    "engine/fledge/PlanetMap.h",
+    "engine/fledge/planet_map.fdg",
+    "tests/fledge/planet_map.cpp",
     ".gitattributes",
     "CMakeLists.txt",
     "apps/editor/core/MapCollab.cpp",
