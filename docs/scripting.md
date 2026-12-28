@@ -1,6 +1,9 @@
 # Scripting (Lua)
 
-> **Rule (2026-12-05): gameplay logic is C++; Lua is for UI logic only.** Write match rules, victory
+> **New code is Fledge, not C++ or Lua** (owner rule, 2026-12-28, [details](agents/contracts/architecture-common.md#new-code-is-fledge-not-c-or-lua-owner-rule-2026-12-28)).
+> This page describes the Lua that exists.
+>
+> **Rule before that (2026-12-05): gameplay logic is C++; Lua is for UI logic only.** Write match rules, victory
 > conditions, event reactions, player command handlers and AI as a project C++ module (`native/`,
 > [native-modules.md](native-modules.md)); rules commands name their module with `"native"`. Use Lua for
 > UI scripts (`ui/`), view scripts that present events, and LivePatch previews that are never persisted

@@ -23,6 +23,7 @@
 - Rendering goes through the engine's Renderer3D and PRISMA. No second renderer, no duplicate AO / shadow /
   reflection pass.
 - All controls go through InputFlow. Platform events only capture and forward input.
+- New code is Fledge, not C++ or Lua. A bridge in the old language is only for what the engine cannot call yet.
 - Simulation state is ECS. Scene objects are entities.
 - An engine change is engine work: follow `<engine path>/AGENTS.md` for it, or file a capability request.
 - No absolute machine paths in project files, commits or logs.

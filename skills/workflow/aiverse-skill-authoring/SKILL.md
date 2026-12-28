@@ -25,6 +25,9 @@ repository skills" and §9 "Where library code goes".
 
 ## 2. The library
 
+New code is Fledge, not C++ (`docs/agents/contracts/architecture-common.md`). The points about C++ headers below are for
+packages that exist.
+
 1. Folder by what the code is (AGENTS.md §9): a mechanics package gets its own `libraries/include/aiverselib/mechanics/<name>/`
    (legacy folder name; policy headers, `Data.h` JSON reader, `Persistence.h` records, optional umbrella header); small
    building blocks go to `systems/`, infrastructure to `runtime/`, networking to `net/`, bots to `bots/`. Never a new flat file in `genre/`,
