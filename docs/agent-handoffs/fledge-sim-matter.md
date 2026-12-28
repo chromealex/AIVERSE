@@ -21,9 +21,10 @@ Results (Linux container, x64, GCC):
 NOT RUN: `cloth_gpu_parity_*`, `liqua_game_view`, `liqua_mcp`, `heat_mcp`, the LIQUA test with Box3D (not in this build), the whole suite, Metal,
 WebAssembly, MSVC, macOS, iOS, Android.
 
-Slower than before: conduction of heat (1.6 to 2 times), a step of the ground (1.4 to 3), FLIP and APIC (1.2 to 1.7).
+Speed, second round (2026-12-28): heat is faster than the C++ now (conduct 0.83 ms against 0.95, settle 0.6 against 1.23 on 96x32x96 cells), the
+ground is equal to its SSE2 code (0.55 ms against 0.59 on 512x512 cells). The loops had no SIMD (too many arrays in one loop, reads inside of
+`unchecked`), large work arrays came from the system at every call, and cells were looked at one by one where whole rows do. The old AVX2 code of the
+ground took 0.28 ms: that needs `fledge build --wide` (https://github.com/chromealex/fledge/pull/77), with which the new code takes 0.30 ms.
+Checked against the C++ with random fields: 18000 steps of heat, 21000 steps of the ground, equal to the bit.
 
-The soft block of `engine/cloth/Volume.{h,cpp}` is in Fledge too: docs/agent-handoffs/fledge-sim-volume.md.
-
-Next: destruction (`Split.h`, `Load.h`, `Debris.h`, `Shards.h`), then mechanics and PHYSIS. What stands on the ECS (`LiquaZone.h`,
-`LiquaFlood.h`, `LiquaNereid.h`, batches and far cloths) waits for the core of the simulation.
+Still slower than before: FLIP and APIC (1.2 to 1.7 times), soft bodies (1.2).

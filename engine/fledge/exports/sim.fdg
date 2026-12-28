@@ -50,18 +50,17 @@ use winds
 	heat.blow(heat.Field { c, laws, matter, was, energy, air, flow }, still, x, y, z, radius, kelvin, wind)
 }
 
-@export(nemi_fdg_heat_temperature) fn heat_temperature(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], i: int) -> int {
-	return heat.temperature(heat.Field { c, laws, matter, was, energy, air, flow }, i)
-}
+// Temperature of a cell: that of its matter, or `air` if it has none.
+@export(nemi_fdg_heat_temperature) fn heat_temperature(l: heat.Law, matter, energy, air: int) -> int = matter==0 ? air : heat.temperature_at(l, energy)
 
-// Of all cells.
+// Temperature of all cells.
 @export(nemi_fdg_heat_temperatures) fn heat_temperatures(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow, out: [int]) {
 	let f = heat.Field { c, laws, matter, was, energy, air, flow }
 	for i in 0..len(out) { out[i] = heat.temperature(f, i) }
 }
 
-@export(nemi_fdg_heat_conduct) fn heat_conduct(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], passes, still: int) {
-	heat.conduct(heat.Field { c, laws, matter, was, energy, air, flow }, passes, still)
+@export(nemi_fdg_heat_conduct) fn heat_conduct(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], passes, still: int, t, g: [int]) {
+	heat.conduct(heat.Field { c, laws, matter, was, energy, air, flow }, passes, still, t, g)
 }
 
 @export(nemi_fdg_heat_settle) fn heat_settle(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], tick: long, report: [int]) {

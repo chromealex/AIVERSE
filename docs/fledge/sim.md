@@ -36,9 +36,9 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 
 | Work | Before | Now |
 | --- | --- | --- |
-| Heat, conduct, 96x32x96 cells | 0.95 ms, 1.16 ms with SSE2 | 1.85 ms |
-| Heat, settle, 96x32x96 cells | 1.23 ms | 1.3 ms |
-| Soft ground, one step, 512x512 cells | 0.27 ms, 0.59 ms with SSE2 | 0.81 ms |
+| Heat, conduct, 96x32x96 cells | 0.95 ms, 1.16 ms with SSE2 | 0.83 ms |
+| Heat, settle, 96x32x96 cells | 1.23 ms | 0.6 ms |
+| Soft ground, one step, 512x512 cells | 0.28 ms, 0.59 ms with SSE2 | 0.55 ms (0.30 ms with `--wide`, not in the build yet) |
 | Soft ground, one press of a foot | 9.6 us | 10.4 us |
 | Soft body of 10x10x10 cells, one tick | 6.1 ms | 7.2 ms |
 | 4000 liquid particles, one step | Fixed 12.9 ms, Float 6.3 ms | 13.1 ms, 7.1 ms |
@@ -59,7 +59,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Network, product of matrices, plain and turned | 2.3 ms, 16.1 ms | 2.3 ms, 18.6 ms |
 | Network, convolution 3x3, 1x1, by channel | 29.3 ms, 11.4 ms, 1.8 ms | 25.9 ms, 18.0 ms, 1.0 ms |
 
-The temperature of one cell costs a call (0.1 us), so code that reads many takes `HeatField::temperatures()` once.
+The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
 The liquids work with both numbers of the simulation, `Fixed` and `FloatReal` (`real.fdg`); vectors are in `space.fdg`. Still C++: the
 search for neighbours of the particles, zones, the way to water bodies and floods (`LiquaZone.h`, `LiquaNereid.h`, `LiquaFlood.h`),
@@ -80,7 +80,13 @@ scene data and components, as they stand on the ECS and on NEREID.
 
 The C compiler makes SIMD of a Fledge loop when the bounds checks can leave it: the innermost `for x in a..b`, an index that is the
 loop variable plus something that does not change, the array in a local variable, the reads outside of `unchecked(...)` and only the
-arithmetic inside. `_exchange` in `heat.fdg` and `_move` in `soft_ground.fdg` are examples.
+arithmetic inside. `_pair` in `heat.fdg` and `_move` in `soft_ground.fdg` are examples.
+
+Only few arrays may be in such a loop (up to four or five), as GCC gives up on more places that could overlap. So `heat.fdg` takes the
+neighbours two at a time.
+
+Do not take big arrays from the system at each call: 0.4 ms for the two of `conduct`. Work with a few rows (`soft_ground.fdg`), or let the
+caller keep them.
 
 A loop with several arrays has one long condition in the C, and GCC then takes the fast copy of the loop for a rare case and makes no
 SIMD of it. `tools/fledge/generate.py` marks these conditions as likely.

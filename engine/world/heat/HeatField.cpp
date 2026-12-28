@@ -97,8 +97,10 @@ void HeatField::calm() {
 void HeatField::setAmbient(float k) { config_.ambient = std::clamp(k, 0.f, 4000.f); calm(); }
 void HeatField::air(const HeatAir& a) { const ThreadMemory memory; nemi_fdg_heat_blow(FIELD, stillFlow_, a.at[0], a.at[1], a.at[2], a.radius, a.kelvin, a.wind); }
 float HeatField::kelvin(int x, int y, int z) const {
+    if (!inside(x, y, z)) return config_.ambient;
     const ThreadMemory memory;
-    return inside(x, y, z) ? float(nemi_fdg_heat_temperature(FIELD, int32_t(index(x, y, z)))) / kKelvin : config_.ambient;
+    const size_t i = index(x, y, z);
+    return float(nemi_fdg_heat_temperature(value(laws_[matter_[i]]), matter_[i], energy_[i], airT_[i])) / kKelvin;
 }
 std::vector<int32_t> HeatField::temperatures() const {
     const ThreadMemory memory;
@@ -117,8 +119,12 @@ void HeatField::takeEnergies(std::span<const int32_t> e) { if (e.size() == energ
 uint64_t HeatField::checksum() const { const ThreadMemory memory; return nemi_fdg_heat_checksum(items(std::span(matter_)), items(std::span(energy_))); }
 
 void HeatField::conduct() {
+    // Work arrays that stay from call to call: taking so much from the system each time cost a quarter of the work.
+    thread_local std::vector<int32_t> temperature, flow;
+    const size_t cells = size_t(config_.size[0] + 2) * size_t(config_.size[1] + 2) * size_t(config_.size[2] + 2);
+    if (temperature.size() < cells) { temperature.resize(cells); flow.resize(cells); }
     const ThreadMemory memory;
-    nemi_fdg_heat_conduct(FIELD, passes_, stillFlow_);
+    nemi_fdg_heat_conduct(FIELD, passes_, stillFlow_, items(std::span(temperature)), items(std::span(flow)));
 }
 HeatReport HeatField::settle() {
     const ThreadMemory memory;
