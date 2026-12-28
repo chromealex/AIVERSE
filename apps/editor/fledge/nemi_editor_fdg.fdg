@@ -52,7 +52,7 @@ use ui_tiles
 
 // Atlases of textures (Atlas.h).
 // The number of pages, width and height of each, then for each item its page, x, y and 1 if it is turned.
-@export(nemi_editor_fdg_atlas_pack) fn pack_atlas(items: [atlas_pack.Item], rows: [int], clusters, keys: [str], s: atlas_pack.Settings) -> [int]! {
+@export(nemi_editor_fdg_atlas_pack) fn pack_atlas(items: [atlas_pack.Sprite], rows: [int], clusters, keys: [str], s: atlas_pack.Settings) -> [int]! {
 	let p = atlas_pack.pack(atlas_pack.Job { items: items, rows: rows, clusters: clusters, keys: keys, set: s, shapes: [] })?
 	let out = [len(p.sizes)/2]
 	for x in p.sizes { push(out, x) }
