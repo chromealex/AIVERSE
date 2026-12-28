@@ -2,16 +2,16 @@
 version = "1"
 
 [root]
-decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:94b6b94b5e2df4d9b65d4337f2a5f9b7ab5a091a", id = "decimate" }
-unwrap = { spec = "git+https://github.com/chromealex/fledge dir:packages/unwrap@ref:94b6b94b5e2df4d9b65d4337f2a5f9b7ab5a091a", id = "unwrap" }
-glyphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/glyphs@ref:22993e199a2cef116d82b95dbaa6e15624e32289", id = "glyphs" }
+decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "decimate" }
+unwrap = { spec = "git+https://github.com/chromealex/fledge dir:packages/unwrap@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "unwrap" }
+glyphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/glyphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "glyphs" }
 
 [[package]]
 id = "decimate"
 name = "decimate"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/decimate"
-rev = "94b6b94b5e2df4d9b65d4337f2a5f9b7ab5a091a"
+rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
 hash = "sha256-3251f776ed27dcbdceb03886adef233bed6505a6f17f9624b347cfd42119bec8"
 
 [[package]]
@@ -19,7 +19,7 @@ id = "unwrap"
 name = "unwrap"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/unwrap"
-rev = "94b6b94b5e2df4d9b65d4337f2a5f9b7ab5a091a"
+rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
 hash = "sha256-3e004a88e5c7f904fc8cdb1022b6f0e51d847f204eec9da28a2e80a188077fc9"
 
 [[package]]
@@ -27,5 +27,5 @@ id = "glyphs"
 name = "glyphs"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/glyphs"
-rev = "22993e199a2cef116d82b95dbaa6e15624e32289"
+rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
 hash = "sha256-c473c24efd87870ea22434c96de5212885557763ecf1f6d36bc8044c62f4f583"

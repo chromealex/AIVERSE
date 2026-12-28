@@ -20,6 +20,10 @@ Results (Linux container):
 - CTest: `fledge_*` and `modeling_` edges, mesh_ops, examples, script, parts, generators, joints, curves, volume_csg,
   surface, image_text: all passed.
 
+`glyphs` is in the main branch of Fledge now, so all three packages are pinned at one commit of it, `d86c05c2`. The generated
+C did not change by a byte. Earlier commits of this branch still need `claude/glyphs-bytes` and
+`claude/decimate-absolute-error` there: keep both until this branch is integrated.
+
 NOT RUN: the whole suite, `modeling_image_text_mcp`, Studio, and this stage with MSVC, on macOS, iOS and Android.
 
 Next: SVG paths and generators of `libraries/modeling`, then path search over the mesh.
