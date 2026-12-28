@@ -103,9 +103,8 @@ other file). Settings live in the map's `"bake"` block.
 
 ## Hooks for other renderers
 
-- Models: automatic (`Renderer3D::drawModel`, `ModelShaders.h` variants `LIGHTMAP` / `PROBES`).
-- Terrain and other custom lit shaders: `NEMI_GLSL_BAKED_TERRAIN(block, lmTex, maskTex)` /
-  `NEMI_MSL_BAKED_TERRAIN` (`engine/render/BakedShaders.h`) and `Renderer3D::bindBakedTerrain(uniformSlot,
+- Models: automatic (`Renderer3D::drawModel`, `model_draw.fdg` variants `LIGHTMAP` / `PROBES`).
+- Terrain and other custom lit shaders: the baked block and its two textures as `terrain.fdg` declares them, and `Renderer3D::bindBakedTerrain(uniformSlot,
   lightmapSlot, maskSlot)`; the flat terrain (`terrain.fdg`) uses U3 + tex19 / tex20. The baker's
   terrain covers [0, w] × [0, h] of the map.
 
