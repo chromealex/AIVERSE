@@ -77,8 +77,8 @@ void main() {
         vec4 _e14 = textureLod(tex0, vec2(_e6), 0.0);
         vec3 original = _e14.xyz;
         vec4 _e19 = textureLod(tex1, vec2(_e6), 0.0);
-        float depth_of_field_depth_1 = _e19.x;
-        float coc = (clamp(((abs((depth_of_field_depth_1 - u.p0_.x)) - (u.p0_.y * 0.5)) / max(u.p0_.y, 0.0001)), 0.0, 1.0) * u.p0_.w);
+        float here = _e19.x;
+        float coc = (clamp(((abs((here - u.p0_.x)) - (u.p0_.y * 0.5)) / max(u.p0_.y, 0.0001)), 0.0, 1.0) * u.p0_.w);
         vec2 radius = ((u.px.xy * u.p0_.z) * coc);
         sum = (original * 2.0);
         vec3 _e50 = sum;
@@ -223,8 +223,8 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Field& u [[b
     float2 uv = turned(s, u.px.z);
     if (u.focus_info.w < 0.5f) {
         float3 original = picture.sample(picture_sampler, uv, level(0.0f)).xyz;
-        float depth = depth.sample(depth_sampler, uv, level(0.0f)).x;
-        float coc = clamp((abs(depth - u.p0.x) - u.p0.y * 0.5f) / max(u.p0.y, 0.0001f), 0.0f, 1.0f) * u.p0.w;
+        float here = depth.sample(depth_sampler, uv, level(0.0f)).x;
+        float coc = clamp((abs(here - u.p0.x) - u.p0.y * 0.5f) / max(u.p0.y, 0.0001f), 0.0f, 1.0f) * u.p0.w;
         float2 radius = u.px.xy * u.p0.z * coc;
         float3 sum = original * 2.0f;
         sum = sum + picture.sample(picture_sampler, uv + float2(radius.x, 0.0f), level(0.0f)).xyz;
@@ -615,10 +615,10 @@ void main() {
     raw_distance = u.lens.x;
     cap_1 = u.focus.x;
     if ((u.source.z > 0.5)) {
-        vec4 macro_far_state_1 = textureLod(tex2, vec2(vec2(0.5)), 0.0);
-        focus_distance = macro_far_state_1.x;
-        raw_distance = macro_far_state_1.y;
-        cap_1 = min(u.focus.x, macro_far_state_1.z);
+        vec4 old = textureLod(tex2, vec2(vec2(0.5)), 0.0);
+        focus_distance = old.x;
+        raw_distance = old.y;
+        cap_1 = min(u.focus.x, old.z);
     } else {
         if ((u.focus.z > 0.5)) {
             vec2 _e69 = turned(clamp((vec2(0.5) + u.source.xy), lo, hi), u.px.z);
@@ -861,10 +861,10 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Close& u [[b
     float raw_distance = u.lens.x;
     float cap = u.focus.x;
     if (u.source.z > 0.5f) {
-        float4 state = state.sample(state_sampler, float2(0.5f), level(0.0f));
-        focus_distance = state.x;
-        raw_distance = state.y;
-        cap = min(u.focus.x, state.z);
+        float4 old = state.sample(state_sampler, float2(0.5f), level(0.0f));
+        focus_distance = old.x;
+        raw_distance = old.y;
+        cap = min(u.focus.x, old.z);
     } else if (u.focus.z > 0.5f) {
         float central_depth = depth.sample(depth_sampler, turned(clamp(float2(0.5f) + u.source.xy, lo, hi), u.px.z), level(0.0f)).x;
         if ((central_depth >= 0.0f) && (central_depth < 1.0f)) {

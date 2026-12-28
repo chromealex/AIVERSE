@@ -1,0 +1,51 @@
+// Light from everywhere for things that move, from a grid of probes that was baked (engine/render/BakedLighting.h).
+//
+// `rows` is a uniform block: corner of the grid, 1: there is one; 1/distance of the probes, strength; how many; colour of the shadow, width of the
+// picture. The picture has 3 texels for each probe: 12 numbers, the light and how it changes with x, y and z of the normal.
+
+struct Around {
+	all: vec3
+	by_x: vec3
+	by_y: vec3
+	by_z: vec3
+}
+
+// shaders.py: open is_smooth = NEMI_GIQ >= 2
+fn is_smooth() -> bool { return true }
+
+fn texel(rows: [vec4], probes: texture2d, i: int) -> vec4 {
+	let wide = int(rows[3].w)
+	return load(probes, ivec2(i%wide, i/wide))
+}
+
+fn with_probe(sum: Around, rows: [vec4], probes: texture2d, cell: ivec3, share: float) -> Around {
+	let count = ivec3(rows[2].xyz)
+	let c = clamp(cell, ivec3(0), count-1)
+	let i = (c.x+count.x*(c.y+count.y*c.z))*3
+	let a = texel(rows, probes, i)
+	let b = texel(rows, probes, i+1)
+	let d = texel(rows, probes, i+2)
+	return Around {
+		all: sum.all+a.xyz*share,
+		by_x: sum.by_x+vec3(a.w, b.x, b.y)*share,
+		by_y: sum.by_y+vec3(b.z, b.w, d.x)*share,
+		by_z: sum.by_z+d.yzw*share
+	}
+}
+
+fn around(rows: [vec4], probes: texture2d, place: vec3) -> Around {
+	var sum = Around { all: vec3(0.0), by_x: vec3(0.0), by_y: vec3(0.0), by_z: vec3(0.0) }
+	let at = clamp((place-rows[0].xyz)*rows[1].xyz, vec3(0.0), rows[2].xyz-1.0)
+	if is_smooth() {
+		let low = min(floor(at), max(rows[2].xyz-2.0, vec3(0.0)))
+		let t = at-low
+		for k in 0..8 {
+			let o = ivec3(k&1, (k>>1)&1, (k>>2)&1)
+			let w = mix(1.0-t, t, vec3(o))
+			sum = with_probe(sum, rows, probes, ivec3(low)+o, w.x*w.y*w.z)
+		}
+	} else {
+		sum = with_probe(sum, rows, probes, ivec3(at+0.5), 1.0)
+	}
+	return sum
+}

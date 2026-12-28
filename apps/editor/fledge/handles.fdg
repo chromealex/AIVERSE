@@ -961,13 +961,13 @@ fn walk(from: OrbitView, right, up, ahead: f32) -> OrbitView {
 
 // ---- places on a planet that pull: a ring for how far, a cross at the centre or, to change the size, at the right of the ring
 
-value struct Pull {
+value struct Knob {
 	at: vec3
 	radius: f32
 }
 
 value struct PullDrag {
-	from, now: Pull
+	from, now: Knob
 	normal, start: vec3 // of the plane, and where the drag began on it
 	number: int // of the place, -1: no drag
 	sizes: int // changes the radius
@@ -976,9 +976,9 @@ value struct PullDrag {
 
 fn _pull_right(eye: HandleEye) -> vec3 = _unit(cross(eye.ahead, vec3(0.0, 1.0, 0.0)))
 
-fn pull_begin(m: [f32], eye: HandleEye, all: [Pull], sizes: bool, x, y: f32) -> PullDrag {
+fn pull_begin(m: [f32], eye: HandleEye, all: [Knob], sizes: bool, x, y: f32) -> PullDrag {
 	let zero = vec3(0.0)
-	let nowhere = Pull { at: zero, radius: 0.0 }
+	let nowhere = Knob { at: zero, radius: 0.0 }
 	var drag = PullDrag { from: nowhere, now: nowhere, normal: eye.ahead, start: zero, number: -1, sizes: sizes ? 1 : 0, good: 0 }
 	let right = _pull_right(eye)
 	let ray = _ray(m, eye, x, y)
@@ -1027,7 +1027,7 @@ fn pull_drag(m: [f32], eye: HandleEye, drag: PullDrag, x, y: f32, snap: bool) ->
 }
 
 // `hot`: the one that is dragged.
-fn pull_draw(m: [f32], eye: HandleEye, all: [Pull], sizes: bool, hot: int) -> [FlatTriangle] {
+fn pull_draw(m: [f32], eye: HandleEye, all: [Knob], sizes: bool, hot: int) -> [FlatTriangle] {
 	let out: [FlatTriangle] = []
 	let right = _pull_right(eye)
 	let up = _unit(cross(right, eye.ahead))

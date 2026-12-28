@@ -38,6 +38,11 @@ def fledge(source, compiler, *args, **env):
         sys.exit(f"fledge {args[0]} failed:\n{run.stdout}{run.stderr}")
 
 
+def shared_vectors(header):
+    """vec2, vec3 and vec4 belong to the language, so both libraries write the same type of them: only the first one counts."""
+    return re.sub(r"^typedef struct (vec[234]) .*$", r"#ifndef FLEDGE_\1\n#define FLEDGE_\1\n\g<0>\n#endif", header, flags=re.M)
+
+
 def without_local_paths(code):
     """The table of source files, for messages about errors, names the packages by their place on this computer."""
     def clean(match):
@@ -119,7 +124,7 @@ def make(name, compiler, folder):
         code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that both libraries would have
     return {
         f"{name}.c": code,
-        f"{name}.h": (folder / f"{name}.h").read_text(encoding="utf-8"),
+        f"{name}.h": shared_vectors((folder / f"{name}.h").read_text(encoding="utf-8")),
         "VERSION": version,
     }
 
@@ -128,7 +133,7 @@ def same_types():
     """C++ of the editor includes the headers of both libraries, so a type may not have the same name in both."""
     names = [set(re.findall(r"^typedef struct (\w+) ", (folder / f"generated/{name}.h").read_text(encoding="utf-8"), re.M))
              for name, folder in LIBRARIES.items()]
-    if both := names[0] & names[1]:
+    if both := (names[0] & names[1]) - {"vec2", "vec3", "vec4"}:
         sys.exit(f"both libraries export a type with this name: {', '.join(sorted(both))}; rename one")
 
 

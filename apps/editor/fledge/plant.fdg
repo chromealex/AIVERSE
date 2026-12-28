@@ -92,7 +92,7 @@ fn root(p: Photo) -> f32! {
 // ---- meshes
 
 // How the picture of w by h pixels stands: `root` is above 0 0 0, `height` metres tall, moved by `lean` along x for each metre up.
-value struct Stand {
+value struct Clump {
 	w, h: int
 	root, height, lean: f32
 }
@@ -108,7 +108,7 @@ fn _way(x, y, z: f32) -> _Way {
 }
 
 // A vertex is eight numbers: position, normal, place in the picture from 0 to 1.
-fn _vertex(out: [f32], s: Stand, x, y, z: f32, n0: _Way, u, v: f32) {
+fn _vertex(out: [f32], s: Clump, x, y, z: f32, n0: _Way, u, v: f32) {
 	var n = n0
 	var px = x
 	if s.lean!=0.0 {
@@ -129,7 +129,7 @@ const _PI: f32 = 3.1415927
 
 // `planes` upright cards with the shape `outline` (x, y in pixels), turned around the stem. `fan`: with a vertex in the middle, so
 // that wind bends them between root and tip.
-fn cards(s: Stand, outline: [f32], planes: int, fan: bool) -> [f32] {
+fn cards(s: Clump, outline: [f32], planes: int, fan: bool) -> [f32] {
 	let n = len(outline)/2
 	var cx: f32 = 0.0
 	var cy: f32 = 0.0
@@ -179,7 +179,7 @@ fn _last(p: Photo, y: int) -> int {
 
 // The outline above row `split` turned around the middle of each row: a pole, rows-1 rings of `sides` vertices, a pole. The back
 // has the colours of the front.
-fn bloom(s: Stand, p: Photo, split, rows, sides: int) -> [f32]! {
+fn bloom(s: Clump, p: Photo, split, rows, sides: int) -> [f32]! {
 	let unit = s.height/f32(p.h)
 	let out: [f32] = []
 	for row in 0..rows+1 {

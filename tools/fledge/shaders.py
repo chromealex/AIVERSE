@@ -19,12 +19,21 @@ A line `// shaders.py: open NAME = CONDITION` leaves a branch for the engine, wh
 on a function `fn NAME() -> bool { return true }` of the file becomes `#if CONDITION`. For programs with more switches than one can compile
 in advance. Such a function has to be the whole condition of its `if`. A texture that only such branches read is declared only with them.
 A line `// shaders.py: only OWNER.NAME = CONDITION` does this for a varying (OWNER is its struct), a vertex input (OWNER is the entry point; without
-it the value is 0), the last output of a fragment shader or a member of a uniform block, and `// shaders.py: size U3 = NAME` gives the array in that block the size that the engine defines.
+it the value is 0), the last output of a fragment shader or a member of a uniform block, and `// shaders.py: size U3 = NAME` gives the array in that block the size that the engine defines;
+`size U4 = 34 if CONDITION else 4` gives it one of two sizes.
+In Metal the member of the struct is there only under it too, so what reads it has to stand in branches on the same condition.
+A line `// shaders.py: table 8 = CONDITION: 0 1 | 41 | 24` makes a table of the textures and samplers of these slots under a condition: the fragment
+shader of Metal then takes them from one argument buffer (buffer 8), where the texture of slot n has the number 2n and its sampler 2n+1. Between the bars
+are those that only some variants have. /*table*/ is the place in it for textures of a shader graph, /*taken*/ that for
+the variables that take them.
 A line `// shaders.py: flat OWNER.NAME` gives all points of a triangle the value of one corner. `// shaders.py: stored U0 = CONDITION`: under it
 Metal reads that array from a buffer without a size. `// shaders.py: fragment = CONDITION`: without it Metal has no fragment shader, for programs that
 only write depth.
 A line `// shaders.py: inline NAME` puts the function NAME into those that call it, with its parameters as variables of their names and /*NAME*/
 after them: there the engine puts lines that change these variables.
+A line `// shaders.py: goes on`: after discard() a pixel goes on, for the pixels next to it need its values to know how fast theirs change:
+which mip level they read, how rough a surface with fine normals is.
+A line `// shaders.py: medium 1 2` reads the textures of these slots in mediump in the fragment shader of GLSL ES, which phones do faster.
 A line `// shaders.py: place 29 = 25 if CONDITION` gives the texture of slot 29 the slot 25 under a condition.
 A file with the line `// shaders.py: hole NAME` uses the function NAME of a file *_hole.fdg, and its text has only /*NAME*/ in that
 function: the engine fills it in at run time (render::graph::fill).
@@ -205,6 +214,22 @@ def tidy(text):
     return re.sub(r"\n{3,}", "\n\n", text)
 
 
+def medium_textures(text, source):
+    """With a line `medium 1 2`: the textures of these slots in mediump, in a fragment shader."""
+    if "_fs2p_location0;" not in text:
+        return text
+    for slots in re.findall(r"^// shaders\.py: medium ([\d ]+)$", source, re.M):
+        text = re.sub(rf"^uniform highp (sampler2D tex(?:{'|'.join(slots.split())});)$", r"uniform mediump \1", text, flags=re.M)
+    return text
+
+
+def going_on(text, source):
+    """With a line `goes on`: a pixel that is left out does not end the shader, as the compiler has it."""
+    if not re.search(r"^// shaders\.py: goes on$", source, re.M):
+        return text
+    return re.sub(r"^( *)(discard|discard_fragment\(\));\n(?:\1(?! *\}).*\n)*\1return[^\n]*;\n", r"\1\2;\n", text, flags=re.M)
+
+
 def used(text):
     """Without the functions and structs that nothing uses: each stage has those of the whole file."""
     item = re.compile(r"^(?:struct (\w+) \{|(?!layout|vertex|fragment|kernel)(?:inline __attribute__\(\(always_inline\)\) )?\w[\w ]*? (\w+)\([^;{]*\) \{)\n.*?^\};?\n\n?", re.M | re.S)
@@ -280,7 +305,8 @@ def lean(text):
             idle = []
             for i, (a, b) in enumerate(items):
                 one = re.fullmatch(r" ?(?:highp )?(?:sampler2D\w*|usampler2D\w*|isampler2D\w*|texture2d\w*<\w+>|depth2d\w*<\w+>|sampler) (\w+)(?: \[\[\w+\(\d+\)\]\])?", text[a:b])
-                if one and not re.search(rf"\b{one[1]}\b", body):
+                # A map that compares stays a parameter, so that who calls has the same text as without it.
+                if one and "2DShadow" not in one[0] and not re.search(rf"\b{one[1]}\b", body):
                     idle.append(i)
             if not idle:
                 continue
@@ -497,6 +523,11 @@ def opened(text, opens):
         yes, no = (f"{m[1]}{{\n{one}{m[1]}}}\n" if one else "" for one in (m[4], m[5]))
         return f"#if {when}\n{yes}#else\n{no}#endif\n" if no else f"#if {when}\n{yes}#endif\n"
 
+    # The compiler writes "else if" for Metal: after an open switch it is an if of its own in the else.
+    chain = re.compile(rf"^( *)(if \(!?(?:{names})\(\)\) \{{\n.*?^)\1\}} else (if [^\n]* \{{\n.*?^\1\}}(?: else (?:if [^\n]* )?\{{\n.*?^\1\}})*)\n", re.M | re.S)
+    while chain.search(text):
+        text = chain.sub(lambda m: f"{m[1]}{m[2]}{m[1]}}} else {{\n{m[1]}    " + m[3].replace("\n", "\n    ") + f"\n{m[1]}}}\n", text)
+
     pattern = re.compile(rf"^( *)if \((!?)({names})\(\)\) \{{\n(.*?)^\1\}}(?: else \{{\n(.*?)^\1\}})?\n", re.M | re.S)
     while pattern.search(text):
         text = pattern.sub(branch, text)
@@ -590,10 +621,89 @@ def either(ways):
 ONLY = re.compile(r"^// shaders\.py: only (\w+)\.(\w+) = (.+)$", re.M)
 
 
-def partial(text, source):
+def struct_with(text, owner, name, when):
+    """The member `name` of a struct of Metal behind an #if, and what stands for it in the lists that make one."""
+    if "[[user(" not in text and "[[color(" not in text:
+        return text
+    found = re.search(rf"^struct {owner} \{{\n(.*?)^\}};", text, re.M | re.S)
+    members = re.findall(r"^ *\w+ (\w+)(?: \[\[[^\n]*\]\])?;$", found[1], re.M)
+    place = members.index(name)
+    body = re.sub(rf"^ *\w+ {name} [^\n]*;\n", lambda m: f"#if {when}\n{m[0]}#endif\n", found[1], flags=re.M)
+    text = text.replace(found[1], body, 1)
+    out, at = "", 0
+    for m in re.finditer(rf"(?<!struct )\b{owner} ?\{{", text):
+        items, close = listed(text, m.end() - 1)
+        if len(items) != len(members):
+            sys.exit(f"{owner}: a list of {len(items)} values for {len(members)} members")
+        start, end = items[place]
+        start = text.rindex(",", 0, start + 1) if text[start] != "," else start
+        after = text[end:close]
+        out += f"{text[at:start]}\n#if {when}\n{text[start:end]}\n#endif\n"
+        at = end
+    return out + text[at:]
+
+
+def tabled(text, source):
+    """What a line `table` says, for the fragment shader of Metal."""
+    line = re.search(r"^// shaders\.py: table (\d+) = (.+?): (.+)$", source, re.M)
+    if not line or "\nfragment " not in text:
+        return text
+    groups = [[int(n) for n in part.split()] for part in line[3].split("|")]
+    before, after = text.split("\nfragment ", 1)
+    head, body = after.split(") {\n", 1)
+    # Each parameter with the condition that it is there under.
+    items = [(m[1] or "", f", {one.strip()}") for m in re.finditer(r"\n#if ([^\n]*)\n(.*?)\n#endif|([^\n#]+)", head, re.S)
+             for one in re.split(r", (?=\w)", (m[2] or m[3]).strip().removeprefix(", ")) if one.strip()]
+    entries, given, kept = {}, [], []
+    for when, item in items:
+        one = re.fullmatch(r", (texture\w+<\w+>|sampler) (\w+) \[\[(?:texture|sampler)\((?:PLACE_)?(\d+)\)\]\]", item)
+        if not one or int(one[3]) not in sum(groups, []):
+            kept.append((when, item))
+            continue
+        entries.setdefault(int(one[3]), []).append((one[1] == "sampler", one[1], one[2], when))
+        given.append((when, f"    {one[1]} {one[2]} = table.{one[2]};"))
+        kept.append((f"({when}) && !defined({line[2]})" if when else f"!defined({line[2]})", item))
+
+    def lines(pairs, before=""):
+        """The lines, with one #if around those that follow each other under the same condition."""
+        text = ""
+        for when, some in itertools.groupby(pairs, key=lambda pair: pair[0]):
+            inside = "".join(f"{before}{one}\n" for _, one in some)
+            text += f"#if {when}\n{inside}#endif\n" if when else inside
+        return text
+
+    members = []
+    for i, group in enumerate(groups):
+        for slot in group:
+            there = {smooth: (name, when) for smooth, _, name, when in entries.get(slot, [])}
+            kinds = {smooth: kind for smooth, kind, _, _ in entries.get(slot, [])}
+            for smooth in (False, True) if i == 0 else sorted(there): # the engine fills in all of the first ones
+                name, when = there.get(smooth, (f"idle{slot}", ""))
+                members.append((when if i == 1 else "", f"    {kinds.get(smooth, 'sampler')} {name} [[id({2 * slot + smooth})]];"))
+        if i == 0:
+            members.append(("", "/*table*/"))
+    first = kept[0][1].removeprefix(", ")
+    head = first + "\n" + lines(kept[1:], "    ") + f"#if defined({line[2]})\n    , constant Table& table [[buffer({line[1]})]]\n#endif\n"
+    body = f"#if defined({line[2]})\n{lines(given)}/*taken*/\n#endif\n{body}"
+    return f"{before}\n#if defined({line[2]})\nstruct Table {{\n{lines(members)}}};\n#endif\n\nfragment {head}) {{\n{body}"
+
+
+def used_files(file, seen):
+    """The texts of the files that a file uses."""
+    for name in re.findall(r"^use (\w+)$", file.read_text(encoding="utf-8"), re.M):
+        there = file.with_name(f"{name}.fdg")
+        if there not in seen and there.exists():
+            seen[there] = there.read_text(encoding="utf-8")
+            used_files(there, seen)
+    return seen
+
+
+def partial(text, source, file):
     """What the lines `only` say: a varying, a vertex input or a member of a uniform block that is there under a condition."""
-    for owner, name, when in ONLY.findall(source):
-        whole = re.search(rf"^(?:struct {owner} \{{(.*?)^\}}|fn {owner}\((.*?)\) ->)", source, re.M | re.S)
+    lines = [(source, *line) for line in ONLY.findall(source)]
+    lines += [(other, *line) for other in used_files(file, {file: ""}).values() for line in ONLY.findall(other)]
+    for where, owner, name, when in lines:
+        whole = re.search(rf"^(?:struct {owner} \{{(.*?)^\}}|fn {owner}\((.*?)\) ->)", where, re.M | re.S)
         found = whole and re.search(rf"(?:@location\((\d+)\) (?:@\w+ )?)?\b{name}: *\[?(\w+)", whole[1] or whole[2])
         if not found:
             sys.exit(f"{owner}.{name}: a line `only` for something that is not there")
@@ -603,18 +713,17 @@ def partial(text, source):
             text = re.sub(rf"^layout\(location = {found[1]}\) in \w+ (_p2vs_location{found[1]});\n", lambda m: f"#if {when}\n{m[0]}#else\n#define {m[1]} {zero}\n#endif\n", text, flags=re.M)
             text = re.sub(rf"^ *\w+ {name} \[\[attribute\({found[1]}\)\]\];\n", lambda m: f"#if {when}\n{m[0]}#endif\n", text, flags=re.M)
             text = re.sub(rf"^( *(\w+) {name} = )[^\n]*\bin_\.{name}\b[^\n]*;\n", lambda m: f"#if {when}\n{m[0]}#else\n{m[1]}{m[2]}(0.0);\n#endif\n", text, flags=re.M)
-        elif found[1] and re.search(rf"^@fragment\nfn \w+\(.*\) -> {owner} \{{", source, re.M):
-            # The last output. Metal has it in the struct and in what makes one.
+        elif found[1] and re.search(rf"^@fragment\nfn \w+\([^{{]*\) -> {owner} \{{", source, re.M):
+            # One of several outputs.
             text = re.sub(rf"^(?:layout\(location = {found[1]}\) out \w+| *) ?_fs2p_location{found[1]}(?: = [^\n]*)?;\n", lambda m: f"#if {when}\n{m[0]}#endif\n", text, flags=re.M)
-            if re.search(rf"^ *\w+ {name} \[\[color\({found[1]}\)\]\];\n\}};", text, re.M):
-                text = re.sub(rf"^ *\w+ {name} \[\[color\({found[1]}\)\]\];\n", lambda m: f"#if {when}\n{m[0]}#endif\n", text, flags=re.M)
-                text = re.sub(rf"^([^\n]*\b{owner} ?\{{[^\n]*), \w+\([^()\n]*\)( ?\}};)\n", lambda m: f"#if {when}\n{m[0]}#else\n{m[1]}{m[2]}\n#endif\n", text, flags=re.M)
         elif found[1]:
             place = f"_vs2fs_location{found[1]}"
             text = re.sub(rf"^\w+ in \w+ {place};\n", lambda m: f"#if {when}\n{m[0]}#else\n#define {place} {zero}\n#endif\n", text, flags=re.M)
             text = re.sub(rf"^\w+ out (\w+) {place};\n", lambda m: f"#if {when}\n{m[0]}#else\n{m[1]} {place};\n#endif\n", text, flags=re.M)
         else:
             text = re.sub(rf"^struct (?:S\d+_)?{owner} \{{\n.*?^\}}", lambda m: re.sub(rf"^ *(?:highp )?\w+ {name}(?:\[\d+\])?;\n", lambda one: f"#if {when}\n{one[0]}#endif\n", m[0], flags=re.M), text, flags=re.M | re.S)
+        if found[1] and whole[2] is None:
+            text = struct_with(text, owner, name, when)
     for owner, name in re.findall(r"^// shaders\.py: flat (\w+)\.(\w+)$", source, re.M):
         place = re.search(rf"^struct {owner} \{{.*?@location\((\d+)\) {name}:", source, re.M | re.S)[1]
         text = re.sub(rf"^smooth (?=(?:in|out) \w+ _vs2fs_location{place};)", "flat ", text, flags=re.M)
@@ -627,6 +736,8 @@ def partial(text, source):
         text = re.sub(r"^fragment .*?^\}\n", lambda m: f"#if {when}\n{m[0]}#endif\n", text, flags=re.M | re.S)
     for slot, size in re.findall(r"^// shaders\.py: size U(\d+) = (\w+)$", source, re.M):
         text = re.sub(rf"^(layout\(std140\) uniform U{slot} \{{ \w+ \w+\[)\d+(?=\]; \}};)", rf"\g<1>{size}", text, flags=re.M)
+    for slot, size, when, other in re.findall(r"^// shaders\.py: size U(\d+) = (\d+) if (.+) else (\d+)$", source, re.M):
+        text = re.sub(rf"^(layout\(std140\) uniform U{slot} \{{ \w+ \w+\[)\d+(\]; \}};)", rf"#if {when}\n\g<1>{size}\g<2>\n#else\n\g<1>{other}\g<2>\n#endif", text, flags=re.M)
     for slot, other, when in re.findall(r"^// shaders\.py: place (\d+) = (\d+) if (.+)$", source, re.M):
         text = re.sub(rf"^(uniform \w+ \w+ tex){slot};\n", rf"#if {when}\n\g<1>{other};\n#define tex{slot} tex{other}\n#else\n\g<0>#endif\n", text, flags=re.M)
         if f"[[texture({slot})]]" in text:
@@ -653,6 +764,7 @@ def program(compiler, file, wanted, features, switches, merged):
             for text, found in zip(glsl(texts("webgl2", here), slots, wanted), glsl_variants):
                 text = inlined(text, source)
                 text = comparing(text, slots) if "hardware_shadow" in here and "sun_map" in used(tidy(text)) else text
+                text = going_on(text, source)
                 found[which] = numbered(lean(tidy(text)) if slots_of(source, []).fixed else used(tidy(text)))
     variants = []
     for hdr in ([], ["hdr"]):
@@ -664,6 +776,7 @@ def program(compiler, file, wanted, features, switches, merged):
         metal = msl(texts("msl", hdr), slots, wanted)
         for name in re.findall(r"^// shaders\.py: bytes (\w+)$", source, re.M):
             metal = re.sub(rf"\bfloat4 (?={name} \[\[attribute)", "uchar4 ", metal).replace(f"= in_.{name};", f"= float4(in_.{name});")
+        vertex, fragment, metal = (going_on(text, source) for text in (vertex, fragment, metal))
         if slots.fixed:
             vertex, fragment, metal = (lean(tidy(text)) for text in (vertex, fragment, metal))
         vertex, fragment, metal = (inlined(text, source) for text in (vertex, fragment, metal))
@@ -673,9 +786,9 @@ def program(compiler, file, wanted, features, switches, merged):
         variants.append([used(tidy(vertex)), used(holes(tidy(fragment), holed, names)), used(holes(tidy(metal), holed, names))])
     opens = opens_of(file)
     if not merged:
-        return tuple(partial(opened(both(*pair), opens), source) for pair in zip(*variants))
+        return tuple(medium_textures(tabled(partial(opened(both(*pair), opens), source, file), source), source) for pair in zip(*variants))
     metal = joined({(False,): variants[0][2], (True,): variants[1][2]}, ["NEMI_HDR"])
-    return tuple(partial(opened(text, opens), source) for text in (*(joined(found, ["NEMI_HDR", *(define for _, define, _ in switches)]) for found in glsl_variants), metal))
+    return tuple(medium_textures(tabled(partial(opened(text, opens), source, file), source), source) for text in (*(joined(found, ["NEMI_HDR", *(define for _, define, _ in switches)]) for found in glsl_variants), metal))
 
 
 def constants(vertex, fragment, metal):

@@ -196,7 +196,7 @@ struct Points {
 	first: [int]
 }
 
-value struct Spot {
+value struct Daub {
 	x, y, z: f32 // direction, length 1
 	radius: f32 // in cells
 	strength: f32 // as in Dab
@@ -212,7 +212,7 @@ struct _Hits {
 }
 
 // How many heights changed; -1: none is under the brush. The corners follow.
-fn globe_sculpt(g: Globe, points: Points, op: Brush, s: Spot) -> int {
+fn globe_sculpt(g: Globe, points: Points, op: Brush, s: Daub) -> int {
 	let side = g.cells*g.scale
 	let wide = 2.0*0.7853982/f32(g.cells)*max(s.radius, 0.5/f32(g.scale))
 	let least = math.cosf(wide)
@@ -286,7 +286,7 @@ fn globe_sculpt(g: Globe, points: Points, op: Brush, s: Spot) -> int {
 }
 
 // The same brush on a planet without fine heights: `at` in 1/16 metre, `points` as in globe_sculpt.
-fn coarse_sculpt(at: [i16], cells: int, points: Points, op: Brush, s: Spot) -> int {
+fn coarse_sculpt(at: [i16], cells: int, points: Points, op: Brush, s: Daub) -> int {
 	let cell = 2.0*0.7853982/f32(cells)
 	let wide = max(s.radius, 0.5)*cell
 	let hits = _Hits { at: [], part: [] }
