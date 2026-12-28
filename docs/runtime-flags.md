@@ -124,7 +124,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_HAPTICS_PROBE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_HDR` | engine/render | `engine/render/Prisma.cpp` |  |
 | `NEMI_HOSTED_MAP` | apps/client | `apps/client/HostedClient.cpp` |  |
-| `NEMI_HW_SHADOW` | apps/client | `apps/client/GameClient.cpp` |  |
+| `NEMI_HW_SHADOW` | apps/client | `apps/client/HostShaderDefines.h` |  |
 | `NEMI_ICB_PROFILE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm`, `engine/render/Renderer3DModelBatches.cpp` |  |
 | `NEMI_ICB_PROFILE_REPORT_EVERY` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
 | `NEMI_ICB_SLOW_TRACE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
@@ -137,7 +137,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_LENS_LOG` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_LIGHTS` | engine/render | `engine/render/Lights.cpp` | testing override: off\|low\|medium\|high |
 | `NEMI_LIGHT_CACHE` | apps/renderbench | `apps/renderbench/Bench.h` |  |
-| `NEMI_LIGHT_GRID` | apps/client | `apps/client/GameClient.cpp` |  |
+| `NEMI_LIGHT_GRID` | apps/client | `apps/client/HostShaderDefines.h` |  |
 | `NEMI_LIQUA_MESH` | engine/view | `engine/view/game/GameLiquids.cpp` | Override mesh rendering for LIQUA volumes with 1 or 0. Other values keep the normal selection. |
 | `NEMI_LIVEPATCH_MODULES` | apps/client | `engine/game/NativeHotReload.cpp` |  |
 | `NEMI_LIVEPATCH_PARITY_TICKS` | apps/client | `apps/client/GameClientLivePatch.cpp` |  |
