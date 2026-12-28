@@ -25,6 +25,16 @@ struct ThreadMemory {
     ~ThreadMemory() { nemi_fdg_thread_end(); }
 };
 
+// The same for small calls that come many times in a frame: what they gave stays until the next call of the thread, and all of it
+// goes when the thread ends. That costs nothing for each call, ThreadMemory about 50 ns. Windows has no safe moment for it.
+#ifdef _WIN32
+using SmallMemory = ThreadMemory;
+#else
+struct SmallMemory {
+    SmallMemory() { static thread_local ThreadMemory end; static_cast<void>(end); }
+};
+#endif
+
 // Fledge reads this memory in place; const goes only for functions that do not write to it.
 inline fl_arr_int view(std::span<const uint32_t> list) {
     return {reinterpret_cast<int32_t*>(const_cast<uint32_t*>(list.data())), int64_t(list.size())};

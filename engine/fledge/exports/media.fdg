@@ -3,8 +3,11 @@ use contact_modes
 use contact_sound
 use movie_file
 use music
+use net_air
+use net_lan
 use net_link
 use net_message
+use net_secure
 use net_web
 use sound
 use sound_words
@@ -522,4 +525,102 @@ use voice_sound
 
 @export(nemi_fdg_speech_clip) fn speech_clip(wave: [f32]) -> [i16] {
 	return speech_voice.clip(wave)
+}
+
+// The encrypted way to a battle server and the tickets for it (engine/net/SecureUdp.h, MatchTicket.h).
+@export(nemi_fdg_secure_meet) fn secure_meet(window: [net_secure.SecureWindow], d, nonce: [u8]) -> bool {
+	return net_secure.meet(window, d, nonce)
+}
+
+@export(nemi_fdg_secure_fresh) fn secure_fresh(window: [net_secure.SecureWindow], number: u64) -> bool {
+	return net_secure.fresh(window, number)
+}
+
+@export(nemi_fdg_secure_mark) fn secure_mark(window: [net_secure.SecureWindow], number: u64) {
+	net_secure.mark(window, number)
+}
+
+@export(nemi_fdg_secure_head) fn secure_head(kind: int, session: long, number: u64, head, nonce: [u8]) {
+	net_secure.head(kind, session, number, head, nonce)
+}
+
+@export(nemi_fdg_secure_session) fn secure_session(d: [u8], number: [u64]) -> long {
+	return net_secure.session_of(d, number)
+}
+
+@export(nemi_fdg_secure_key_message) fn secure_key_message(to_server: bool, session: long, salt, out: [u8]) {
+	net_secure.key_message(to_server, session, salt, out)
+}
+
+@export(nemi_fdg_secure_request) fn secure_request(sealed, out: [u8]) -> bool {
+	return net_secure.request(sealed, out)
+}
+
+@export(nemi_fdg_secure_requested) fn secure_requested(d: [u8]) -> int {
+	return net_secure.requested(d)
+}
+
+@export(nemi_fdg_secure_challenge) fn secure_challenge(session: long, out: [u8]) {
+	net_secure.challenge_head(session, out)
+}
+
+@export(nemi_fdg_secure_ping) fn secure_ping(now: u64, out: [u8]) {
+	net_secure.ping(now, out)
+}
+
+@export(nemi_fdg_secure_pong) fn secure_pong(d: [u8], load: int, out: [u8]) -> bool {
+	return net_secure.pong(d, load, out)
+}
+
+@export(nemi_fdg_secure_answered) fn secure_answered(d: [u8], now: u64) -> int {
+	return net_secure.answered(d, now)
+}
+
+@export(nemi_fdg_ticket_head) fn ticket_head(game, until, build: u64, out: [u8]) {
+	net_secure.ticket_head(game, until, build, out)
+}
+
+@export(nemi_fdg_ticket_open) fn ticket_open(d: [u8], now: u64) -> net_secure.SecureTicket {
+	return net_secure.ticket_open(d, now)
+}
+
+@export(nemi_fdg_ticket_secret) fn ticket_secret(player: [u8], slot: int, keys, out: [u8]) -> int {
+	return net_secure.ticket_secret(player, slot, keys, out)
+}
+
+@export(nemi_fdg_ticket_read_secret) fn ticket_read_secret(d: [u8]) -> net_secure.SecureTicket {
+	return net_secure.ticket_read_secret(d)
+}
+
+@export(nemi_fdg_ticket_size) fn ticket_size(server, player, sealed: int) -> int {
+	return net_secure.ticket_size(server, player, sealed)
+}
+
+@export(nemi_fdg_ticket_pack) fn ticket_pack(t: net_secure.SecureTicket, server, player, keys, sealed, out: [u8]) {
+	net_secure.ticket_pack(t, server, player, keys, sealed, out)
+}
+
+@export(nemi_fdg_ticket_unpack) fn ticket_unpack(d: [u8]) -> net_secure.SecureTicket {
+	return net_secure.ticket_unpack(d)
+}
+
+// A bad network made on purpose (engine/net/SimNet.h, Conn.h), and hosts in the local one (LanDiscovery.h).
+@export(nemi_fdg_air_link) fn air_link(name: str, known: [bool]) -> net_air.AirLink {
+	return net_air.link(name, known)
+}
+
+@export(nemi_fdg_air_cross) fn air_cross(l: net_air.AirLink, chance: [net_air.AirChance], burst: [u32]) -> net_air.AirFate {
+	return net_air.cross(l, chance, burst)
+}
+
+@export(nemi_fdg_air_between) fn air_between(a, b: net_air.AirLink, a_off, b_off: bool, chance: [net_air.AirChance], burst: [u32]) -> net_air.AirFate {
+	return net_air.between(a, b, a_off, b_off, chance, burst)
+}
+
+@export(nemi_fdg_lan_write) fn lan_write(kind: int, game, call: u64, port: int, label, out: [u8]) -> int {
+	return net_lan.write(kind, game, call, port, label, out)
+}
+
+@export(nemi_fdg_lan_read) fn lan_read(d: [u8], game: u64) -> net_lan.LanWord {
+	return net_lan.read(d, game)
 }

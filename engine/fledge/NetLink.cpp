@@ -25,14 +25,14 @@ void clear(Bytes& bytes) {
 
 void writePacketHeader(ByteWriter& w, PacketKind kind, uint32_t token) {
     uint8_t head[kPacketHeader];
-    const ThreadMemory memory;
+    const SmallMemory memory;
     nemi_fdg_net_head(int32_t(kind), token, all(head));
     w.buf.insert(w.buf.end(), head, head + kPacketHeader);
 }
 
 bool readPacketHeader(std::span<const uint8_t> packet, PacketKind& kind, uint32_t& token) {
     uint32_t of = 0;
-    const ThreadMemory memory;
+    const SmallMemory memory;
     const int found = nemi_fdg_net_kind(items(packet), one(of));
     if (found < 0) return false;
     kind = PacketKind(found);
@@ -42,7 +42,7 @@ bool readPacketHeader(std::span<const uint8_t> packet, PacketKind& kind, uint32_
 
 void ReliableChannel::queue(const Bytes& msg) {
     if (link_.failed || msg.size() > kMost) return;
-    const ThreadMemory memory;
+    const SmallMemory memory;
     const size_t at = sent_.size(), start = bytes_.size();
     sent_.resize(at + size_t(nemi_fdg_net_pieces(int32_t(msg.size()))));
     bytes_.insert(bytes_.end(), msg.begin(), msg.end());
@@ -54,7 +54,7 @@ bool ReliableChannel::onData(std::span<const uint8_t> body, uint64_t now) {
     waiting_.resize(size_t(link_.waiting) + (body.size() > 4 ? body[4] : 0));
     held_.resize(size_t(link_.held) + body.size());
     int32_t gone = 0;
-    const ThreadMemory memory;
+    const SmallMemory memory;
     const auto ready = nemi_fdg_net_receive(one(link_), items(std::span(sent_).subspan(first_)), items(body), int64_t(now), all(waiting_), all(held_), one(gone));
     for (int64_t i = 0; i < ready.len; ++i) {
         const auto& part = ready.ptr[i];
@@ -90,7 +90,7 @@ void ReliableChannel::flush(uint64_t now, uint32_t token, const std::function<vo
     for (;;) {
         Bytes packet;
         {
-            const ThreadMemory memory;
+            const SmallMemory memory;
             packet = copiedAs<uint8_t>(nemi_fdg_net_packet(one(link_), items(std::span(sent_).subspan(first_)), all(bytes_), int64_t(now), token, one(turn)));
         }
         if (packet.empty()) return;
@@ -107,13 +107,13 @@ void LatestChannel::flush(uint32_t token, const std::function<void(const Bytes&)
     const Bytes message = *std::exchange(out_, std::nullopt);
     int32_t count = 0;
     {
-        const ThreadMemory memory;
+        const SmallMemory memory;
         count = nemi_fdg_net_new_snapshot(one(state_), int32_t(message.size()));
     }
     for (int32_t i = 0; i < count; ++i) {
         Bytes packet;
         {
-            const ThreadMemory memory;
+            const SmallMemory memory;
             packet = copiedAs<uint8_t>(nemi_fdg_net_slice(one(state_), all(message), i, token));
         }
         send(packet);
@@ -121,7 +121,7 @@ void LatestChannel::flush(uint32_t token, const std::function<void(const Bytes&)
 }
 
 bool LatestChannel::receive(std::span<const uint8_t> body) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     auto news = nemi_fdg_net_news(one(state_), items(body), all(room_), flags(have_));
     if (news == NetNews_NoRoom) {
         room_.resize(size_t(state_.wanted) * kSlice);

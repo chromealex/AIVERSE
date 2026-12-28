@@ -13,6 +13,8 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
 | Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
 | WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
 | Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
+| The encrypted way to a battle server: open parts of packets, numbers seen before, tickets | `engine/fledge/net_secure.fdg` | C++ of `engine/net/SecureUdp.cpp`, `MatchTicket.cpp`, but for sessions, sockets and locks |
+| A bad network for tests and hosts in the local network | `engine/fledge/net_air.fdg`, `net_lan.fdg` | C++ of `engine/net/SimNet.cpp`, `Loopback.cpp`, `LanDiscovery.cpp`, but for queues and sockets |
 | Sounds of blows, scraping and rolling: vibrations of a shape, materials, the force, the resonators | `engine/fledge/contact_modes.fdg`, `contact_sound.fdg` | `engine/audio/contact/ModalShape.cpp` and C++ of `ContactSound.cpp`, but for JSON |
 | Speech from text: numbers, stress and sounds in Russian and English, melody, letters of the IPA, shapes of the mouth, the voice | `engine/fledge/speech_words.fdg`, `speech_plan.fdg`, `speech_ipa.fdg`, `speech_voice.fdg` | `engine/audio/speech/SpeechText.cpp`, `SpeechIpa.cpp`, `SpeechRender.cpp` |
 
@@ -42,6 +44,15 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
 - Messages of a match: ticks without commands are written in 0.45 µs (C++ 0.13) and read in 0.32 µs (0.01), 500 commands (60 KB) in 159 µs
   (114) and 150 µs (78). A refused message leaves the struct as it was; the C++ left half of it there.
 - Sockets, the clock and random numbers of the system stay C++ (`Socket.cpp`, `Udp.cpp`, `Crypto.cpp`): they call the platform.
+- The locks (XChaCha20-Poly1305 with an open part, BLAKE2b with a key) stay the C library `third_party/monocypher`. `crypto` of Fledge has
+  no lock with an open part and needs libsodium. Keys pass through Fledge only in memory of the host, which wipes it.
+- The encrypted way takes the same time as the C++ (0.98 to 1.07), as packets are locked where they are now. The simulated network 1.1 times.
+- Small calls that come often use `SmallMemory` of `Call.h`, which frees memory at the end of the thread and not after each call (50 ns less).
+- Chance is `random.Pcg` and numbers in bytes are `encoding` of Fledge. `random.below` draws 64 bits, the engine 32, so the network for tests
+  has its own five lines: seeds keep their losses.
+- Addresses are read by `url` of Fledge. An address with a user, spaces or a broken `%` is refused, host names become small letters, and what
+  follows a `#` is not sent. The C++ took all of these as they were.
+- `websocket` and `http` of Fledge are not used: they need a thread for each connection and OpenSSL. The engine asks its sockets once a frame.
 - Sounds of contact: the analysis of a shape takes 1.1 times as long as the C++, blows and friction 1.5 times. The sums are added in another
   order, so the samples differ by less than 1/20 000 of the peak.
 - A cube, a ball, a capsule and a cylinder have pairs of vibrations of the same frequency, and any mix of such a pair is a right answer. The

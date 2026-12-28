@@ -6,84 +6,32 @@
 #include <map>
 #include "LatestChannel.h"
 #include "Reliable.h"
+#include "engine/fledge/NetSecure.h"
 
 namespace nemi::net {
 
 namespace {
-constexpr uint8_t kPing = 0xA0, kRequest = 0xA1, kChallenge = 0xA2, kResponse = 0xA3, kData = 0xA4, kPong = 0xA5;
-constexpr uint8_t kWireVersion = 1;
-constexpr size_t kRequestSize = 1000;     // padding: a spoofed request never gets a bigger answer
-constexpr size_t kPingSize = 32;
-constexpr size_t kHead = 1 + 4 + 8;       // kind, session id, sequence
+using namespace fledge::net;
 constexpr size_t kMaxPending = 256;
 constexpr uint64_t kPendingMs = 5000;
 enum Inner : uint8_t { kReliable = 1, kLatest = 2, kBye = 3, kAccept = 4, kDatagram = 5 };
 
-void put32(uint8_t* p, uint32_t v) { for (int i = 0; i < 4; ++i) p[i] = uint8_t(v >> (8 * i)); }
-void put64(uint8_t* p, uint64_t v) { for (int i = 0; i < 8; ++i) p[i] = uint8_t(v >> (8 * i)); }
-uint32_t get32(const uint8_t* p) { uint32_t v = 0; for (int i = 0; i < 4; ++i) v |= uint32_t(p[i]) << (8 * i); return v; }
-uint64_t get64(const uint8_t* p) { uint64_t v = 0; for (int i = 0; i < 8; ++i) v |= uint64_t(p[i]) << (8 * i); return v; }
-
-Nonce seqNonce(uint8_t kind, uint32_t sid, uint64_t seq) {
-    Nonce n{};
-    put64(n.data(), seq); put32(n.data() + 8, sid); n[12] = kind;
-    return n;
-}
-
 // Fresh keys for every handshake (the ticket keys only protect the challenge): sequence nonces then
 // never repeat under one key, even when the same ticket reconnects many times.
-Key deriveKey(const Key& base, const char* label, uint32_t sid, const uint8_t salt[16]) {
-    uint8_t msg[3 + 4 + 16];
-    std::memcpy(msg, label, 3); put32(msg + 3, sid); std::memcpy(msg + 7, salt, 16);
-    auto h = keyedHash(base, msg, sizeof(msg), 32);
+Key deriveKey(const Key& base, bool toServer, uint32_t sid, std::span<const uint8_t, kSaltSize> salt) {
+    const auto msg = keyMessage(toServer, sid, salt);
+    auto h = keyedHash(base, msg.data(), msg.size(), 32);
     Key k; std::memcpy(k.data(), h.data(), 32);
     wipe(h.data(), h.size());
     return k;
 }
 
-struct ReplayWindow {
-    uint64_t highest = 0;
-    uint64_t bits[4] = {};      // 256 sequence numbers below and at `highest`
-    bool any = false;
-    bool fresh(uint64_t s) const {
-        if (!any || s > highest) return true;
-        if (highest - s >= 256) return false;
-        const uint64_t d = highest - s;
-        return !(bits[d / 64] & (uint64_t(1) << (d % 64)));
-    }
-    void mark(uint64_t s) {
-        if (!any) { any = true; highest = s; bits[0] = 1; return; }
-        if (s > highest) {
-            const uint64_t shift = s - highest;
-            if (shift >= 256) { bits[0] = bits[1] = bits[2] = bits[3] = 0; }
-            else {
-                for (uint64_t k = 0; k < shift; ++k) {   // shift the 256-bit set left by one, `shift` times (shift is small)
-                    for (int w = 3; w > 0; --w) bits[w] = (bits[w] << 1) | (bits[w - 1] >> 63);
-                    bits[0] <<= 1;
-                }
-            }
-            highest = s;
-            bits[0] |= 1;
-            return;
-        }
-        const uint64_t d = highest - s;
-        bits[d / 64] |= uint64_t(1) << (d % 64);
-    }
-};
-
-// Encrypted packet: kind | sid | seq | cipher | mac (header authenticated as associated data).
-Bytes sealPacket(uint8_t kind, uint32_t sid, uint64_t seq, const Key& key, const uint8_t* plain, size_t n) {
-    uint8_t head[kHead];
-    head[0] = kind; put32(head + 1, sid); put64(head + 5, seq);
-    Bytes out(head, head + kHead);
-    Bytes c = aeadSeal(key, seqNonce(kind, sid, seq), head, kHead, plain, n);
-    out.insert(out.end(), c.begin(), c.end());
-    return out;
-}
-
-bool openPacket(const uint8_t* d, size_t n, const Key& key, Bytes& plain) {
-    if (n < kHead + kMacSize) return false;
-    return aeadOpen(key, seqNonce(d[0], get32(d + 1), get64(d + 5)), d, kHead, d + kHead, n - kHead, plain);
+// Encrypted packet: kind | sid | seq | cipher | mac (header authenticated as associated data). Opened where it is.
+std::optional<Wire> openPacket(std::span<uint8_t> d, const Nonce& nonce, const Key& key) {
+    if (d.size() < kPacketHead + kMacSize) return {};
+    const auto body = d.subspan(kPacketHead, d.size() - kPacketHead - kMacSize);
+    if (!aeadOpenHere(key, nonce, d.data(), kPacketHead, body.data(), body.size(), body.data() + body.size())) return {};
+    return body;
 }
 
 struct Session {
@@ -93,10 +41,11 @@ struct Session {
     Key sendKey{}, recvKey{};
     uint64_t sendSeq = 0;
     ReplayWindow window;
-    uint8_t cookie[16] = {};
+    std::array<uint8_t, 16> cookie{};
     ReliableChannel chan;
     LatestChannel latest;
     DatagramInbox inbox;
+    Bytes packet;               // the last one sent; its memory is for the next
     uint64_t lastHeard = 0;
     bool closed = false, accepted = false;
     SecureStats* stats = nullptr;
@@ -111,10 +60,14 @@ struct Session {
         if (stats) { ++stats->packetsOut; stats->bytesOut += b.size(); }
     }
     void sendInner(uint8_t inner, const uint8_t* body, size_t n, uint8_t kind = kData) {
-        Bytes plain(1 + n);
+        const auto lock = packetLock(kind, sid, sendSeq++);
+        packet.resize(kPacketHead + 1 + n + kMacSize);
+        uint8_t* const plain = packet.data() + kPacketHead;
+        std::memcpy(packet.data(), lock.head.data(), kPacketHead);
         plain[0] = inner;
-        if (n) std::memcpy(plain.data() + 1, body, n);
-        raw(sealPacket(kind, sid, sendSeq++, sendKey, plain.data(), plain.size()));
+        if (n) std::memcpy(plain + 1, body, n);
+        aeadSealHere(sendKey, lock.nonce, lock.head.data(), kPacketHead, plain, 1 + n, plain + 1 + n);
+        raw(packet);
     }
     void flush(uint64_t now) {
         auto strip = [&](uint8_t inner) {
@@ -125,11 +78,11 @@ struct Session {
     }
     void bye() { if (!closed && accepted) for (int i = 0; i < 2; ++i) sendInner(kBye, nullptr, 0); closed = true; }
     // Payload of an authenticated packet.
-    void deliver(const Bytes& plain, uint64_t now) {
+    void deliver(Wire plain, uint64_t now) {
         lastHeard = now;
         chan.heard(now);
         if (plain.empty()) return;
-        const auto body = std::span<const uint8_t>(plain).subspan(1);
+        const auto body = plain.subspan(1);
         switch (plain[0]) {
         case kReliable: chan.onData(body, now); break;
         case kLatest: latest.receive(body); break;
@@ -168,7 +121,7 @@ public:
         s_->addr = server;
         s_->stats = &stats_;
         s_->chan.setRedundancy(cfg.redundancyMs);
-        if (!port_ || ticket_.sealed.empty() || ticket_.sealed.size() > kRequestSize - 4) state_ = ConnState::Closed;
+        if (!port_ || request(ticket_.sealed).empty()) state_ = ConnState::Closed;
     }
     ~SecureClientConn() override { close(); }
     ConnState state() const override { return state_; }
@@ -189,8 +142,8 @@ public:
         while ((n = port_->recvFrom(from, buf, sizeof(buf))) >= 0) {
             if (!(from == s_->addr) || n < 1) continue;
             ++stats_.packetsIn; stats_.bytesIn += uint64_t(n);
-            if (buf[0] == kChallenge && !accepted()) onChallenge(buf, size_t(n));
-            else if (buf[0] == kData && haveSession_) onData(buf, size_t(n), now);
+            if (buf[0] == kChallenge && !accepted()) onChallenge({buf, size_t(n)});
+            else if (buf[0] == kData && haveSession_) onData({buf, size_t(n)}, now);
         }
         if (s_->closed) { state_ = ConnState::Closed; return; }
         if (state_ == ConnState::Connecting) {
@@ -204,41 +157,38 @@ public:
 
 private:
     bool accepted() const { return state_ == ConnState::Connected; }
-    void sendRequest() {
-        Bytes p(kRequestSize, 0);
-        p[0] = kRequest; p[1] = kWireVersion;
-        p[2] = uint8_t(ticket_.sealed.size()); p[3] = uint8_t(ticket_.sealed.size() >> 8);
-        std::memcpy(p.data() + 4, ticket_.sealed.data(), ticket_.sealed.size());
-        s_->raw(p);
-    }
-    void sendResponse() { s_->sendInner(0, s_->cookie, 16, kResponse); }
-    void onChallenge(const uint8_t* d, size_t n) {
+    void sendRequest() { s_->raw(request(ticket_.sealed)); }
+    void sendResponse() { s_->sendInner(0, s_->cookie.data(), 16, kResponse); }
+    void onChallenge(Wire d) {
         // kind | sid | nonce24 | cipher(salt16 + cookie16) | mac
-        if (n != 1 + 4 + 24 + 32 + kMacSize) return;
-        Nonce nonce; std::memcpy(nonce.data(), d + 5, 24);
+        const auto name = packetName(d);
+        if (!name || d.size() != kChallengeHead + 24 + 32 + kMacSize) return;
+        Nonce nonce; std::memcpy(nonce.data(), d.data() + kChallengeHead, 24);
         Bytes plain;
-        if (!aeadOpen(ticket_.claims.s2c, nonce, d, 5, d + 29, n - 29, plain) || plain.size() != 32) { ++stats_.badPackets; return; }
-        const uint32_t sid = get32(d + 1);
+        if (!aeadOpen(ticket_.claims.s2c, nonce, d.data(), kChallengeHead, d.data() + 29, d.size() - 29, plain) || plain.size() != 32) { ++stats_.badPackets; return; }
+        const uint32_t sid = name->session;
         if (haveSession_ && sid == s_->sid) return;   // resent challenge
         s_->sid = sid;
-        s_->sendKey = deriveKey(ticket_.claims.c2s, "c2s", sid, plain.data());
-        s_->recvKey = deriveKey(ticket_.claims.s2c, "s2c", sid, plain.data());
-        std::memcpy(s_->cookie, plain.data() + 16, 16);
+        const std::span<const uint8_t, kSaltSize> salt(plain.data(), kSaltSize);
+        s_->sendKey = deriveKey(ticket_.claims.c2s, true, sid, salt);
+        s_->recvKey = deriveKey(ticket_.claims.s2c, false, sid, salt);
+        std::memcpy(s_->cookie.data(), plain.data() + 16, 16);
         s_->sendSeq = 0;
         s_->window = {};
         wipe(plain.data(), plain.size());
         haveSession_ = true;
         sendResponse();
     }
-    void onData(const uint8_t* d, size_t n, uint64_t now) {
-        if (n < kHead || get32(d + 1) != s_->sid) return;
-        const uint64_t seq = get64(d + 5);
-        if (!s_->window.fresh(seq)) { ++stats_.replays; return; }
-        Bytes plain;
-        if (!openPacket(d, n, s_->recvKey, plain)) { ++stats_.badPackets; return; }
-        s_->window.mark(seq);
+    void onData(std::span<uint8_t> d, uint64_t now) {
+        const auto name = packetName(d);
+        if (!name || name->session != s_->sid) return;
+        const auto nonce = packetNew(s_->window, d);
+        if (!nonce) { ++stats_.replays; return; }
+        const auto plain = openPacket(d, *nonce, s_->recvKey);
+        if (!plain) { ++stats_.badPackets; return; }
+        s_->window.mark(name->number);
         if (state_ == ConnState::Connecting) { state_ = ConnState::Connected; s_->accepted = true; }
-        s_->deliver(plain, now);
+        s_->deliver(*plain, now);
     }
 
     std::unique_ptr<DatagramPort> port_;
@@ -290,7 +240,7 @@ struct Pending {
     uint32_t sid = 0;
     Address addr;
     TicketClaims claims;
-    uint8_t salt[16] = {}, cookie[16] = {};
+    std::array<uint8_t, 16> salt{}, cookie{};
     std::vector<uint8_t> ticketId;      // keyed hash of the sealed ticket: resend instead of a new handshake
     Bytes challenge;                    // the exact packet, resent on a repeated request
     uint64_t created = 0;
@@ -312,11 +262,10 @@ struct SecureListener::Impl {
     }
     void raw(const Address& to, const Bytes& b) { port->sendTo(to, b.data(), b.size()); ++stats.packetsOut; stats.bytesOut += b.size(); }
 
-    void onRequest(const uint8_t* d, size_t n, const Address& from, uint64_t now) {
-        if (n != kRequestSize || d[1] != kWireVersion) { ++stats.badPackets; return; }
-        const size_t len = size_t(d[2]) | size_t(d[3]) << 8;
-        if (len + 4 > n) { ++stats.badPackets; return; }
-        Bytes sealed(d + 4, d + 4 + len);
+    void onRequest(Wire d, const Address& from, uint64_t now) {
+        const auto asked = requestedTicket(d);
+        if (!asked) { ++stats.badPackets; return; }
+        const Bytes sealed(asked->begin(), asked->end());
         auto id = keyedHash(cfg.serverKey, sealed.data(), sealed.size(), 16);
         for (auto& [sid, p] : pending)
             if (p.addr == from && p.ticketId == id) { raw(from, p.challenge); return; }   // our challenge was lost
@@ -329,29 +278,33 @@ struct SecureListener::Impl {
         }
         Pending p;
         p.sid = newSid(); p.addr = from; p.claims = *claims; p.ticketId = id; p.created = now;
-        secureRandom(p.salt, 16); secureRandom(p.cookie, 16);
-        uint8_t head[5]; head[0] = kChallenge; put32(head + 1, p.sid);
+        secureRandom(p.salt.data(), 16); secureRandom(p.cookie.data(), 16);
+        const auto head = challengeHead(p.sid);
         Nonce nonce; secureRandom(nonce.data(), nonce.size());
-        uint8_t plain[32]; std::memcpy(plain, p.salt, 16); std::memcpy(plain + 16, p.cookie, 16);
-        Bytes c = aeadSeal(claims->s2c, nonce, head, 5, plain, 32);
-        p.challenge.assign(head, head + 5);
+        uint8_t plain[32]; std::memcpy(plain, p.salt.data(), 16); std::memcpy(plain + 16, p.cookie.data(), 16);
+        Bytes c = aeadSeal(claims->s2c, nonce, head.data(), head.size(), plain, 32);
+        p.challenge.assign(head.begin(), head.end());
         p.challenge.insert(p.challenge.end(), nonce.begin(), nonce.end());
         p.challenge.insert(p.challenge.end(), c.begin(), c.end());
         raw(from, p.challenge);
         pending.emplace(p.sid, std::move(p));
     }
 
-    void onResponse(const uint8_t* d, size_t n, const Address& from, uint64_t now, std::vector<SecureAccepted>& fresh) {
-        if (n < kHead) return;
-        const uint32_t sid = get32(d + 1);
-        Bytes plain;
+    static bool rightCookie(const std::optional<Wire>& plain, const std::array<uint8_t, 16>& cookie) {
+        return plain && plain->size() == 17 && equalBytes(plain->data() + 1, cookie.data(), 16);
+    }
+
+    void onResponse(std::span<uint8_t> d, const Address& from, uint64_t now, std::vector<SecureAccepted>& fresh) {
+        const auto name = packetName(d);
+        if (!name) return;
+        const uint32_t sid = name->session;
         if (auto it = sessions.find(sid); it != sessions.end()) {   // our Accept was lost: say it again
             auto s = it->second.lock();
             if (!s || s->closed) return;
-            const uint64_t seq = get64(d + 5);
-            if (!s->window.fresh(seq) || !openPacket(d, n, s->recvKey, plain) || plain.size() != 17 ||
-                !equalBytes(plain.data() + 1, s->cookie, 16)) { ++stats.badPackets; return; }
-            s->window.mark(seq);
+            const auto nonce = packetNew(s->window, d);
+            const auto plain = nonce ? openPacket(d, *nonce, s->recvKey) : std::nullopt;
+            if (!rightCookie(plain, s->cookie)) { ++stats.badPackets; return; }
+            s->window.mark(name->number);
             s->lastHeard = now;
             s->sendInner(kAccept, nullptr, 0);
             return;
@@ -359,18 +312,18 @@ struct SecureListener::Impl {
         auto it = pending.find(sid);
         if (it == pending.end()) return;
         Pending& p = it->second;
-        const Key c2s = deriveKey(p.claims.c2s, "c2s", sid, p.salt);
-        if (!openPacket(d, n, c2s, plain) || plain.size() != 17 || !equalBytes(plain.data() + 1, p.cookie, 16)) { ++stats.badPackets; return; }
+        const Key c2s = deriveKey(p.claims.c2s, true, sid, p.salt);
+        if (!rightCookie(openPacket(d, packetLock(d[0], sid, name->number).nonce, c2s), p.cookie)) { ++stats.badPackets; return; }
         if (sessions.size() >= cfg.maxSessions) return;
         // The same player again (new ticket handshake after a drop): the old link is dead.
         for (auto& [osid, w] : sessions)
             if (auto o = w.lock(); o && o->matchId == p.claims.matchId && o->playerId == p.claims.playerId) o->closed = true;
         auto s = std::make_shared<Session>();
         s->port = port.get(); s->addr = from; s->sid = sid; s->stats = &stats;
-        s->sendKey = deriveKey(p.claims.s2c, "s2c", sid, p.salt);
+        s->sendKey = deriveKey(p.claims.s2c, false, sid, p.salt);
         s->recvKey = c2s;
-        std::memcpy(s->cookie, p.cookie, 16);
-        s->window.mark(get64(d + 5));
+        s->cookie = p.cookie;
+        s->window.mark(name->number);
         s->lastHeard = now; s->accepted = true;
         s->matchId = p.claims.matchId; s->playerId = p.claims.playerId;
         s->chan.setRedundancy(cfg.link.redundancyMs);
@@ -386,20 +339,21 @@ struct SecureListener::Impl {
         pending.erase(it);
     }
 
-    void onData(const uint8_t* d, size_t n, const Address& from, uint64_t now) {
-        if (n < kHead) return;
-        auto it = sessions.find(get32(d + 1));
+    void onData(std::span<uint8_t> d, const Address& from, uint64_t now) {
+        const auto name = packetName(d);
+        if (!name) return;
+        auto it = sessions.find(name->session);
         if (it == sessions.end()) return;
         auto s = it->second.lock();
         if (!s || s->closed) return;
-        const uint64_t seq = get64(d + 5);
-        if (!s->window.fresh(seq)) { ++stats.replays; return; }
-        Bytes plain;
-        if (!openPacket(d, n, s->recvKey, plain)) { ++stats.badPackets; return; }
-        const bool newest = !s->window.any || seq > s->window.highest;
-        s->window.mark(seq);
+        const auto nonce = packetNew(s->window, d);
+        if (!nonce) { ++stats.replays; return; }
+        const auto plain = openPacket(d, *nonce, s->recvKey);
+        if (!plain) { ++stats.badPackets; return; }
+        const bool newest = s->window.newest(name->number);
+        s->window.mark(name->number);
         if (!(from == s->addr) && newest) { s->addr = from; ++stats.migrations; }   // NAT rebinding / network change
-        s->deliver(plain, now);
+        s->deliver(*plain, now);
     }
 };
 
@@ -435,15 +389,14 @@ std::vector<SecureAccepted> SecureListener::poll(uint64_t now) {
         ++I.stats.packetsIn; I.stats.bytesIn += uint64_t(n);
         switch (buf[0]) {
         case kPing:
-            if (n == int(kPingSize)) {
+            if (const auto answer = pong({buf, size_t(n)}, load_)) {
                 ++I.stats.pings;
-                uint8_t pong[10]; pong[0] = kPong; std::memcpy(pong + 1, buf + 1, 8); pong[9] = load_;
-                I.port->sendTo(from, pong, sizeof(pong));
+                I.port->sendTo(from, answer->data(), answer->size());
             }
             break;
-        case kRequest: I.onRequest(buf, size_t(n), from, now); break;
-        case kResponse: I.onResponse(buf, size_t(n), from, now, fresh); break;
-        case kData: I.onData(buf, size_t(n), from, now); break;
+        case kRequest: I.onRequest({buf, size_t(n)}, from, now); break;
+        case kResponse: I.onResponse({buf, size_t(n)}, from, now, fresh); break;
+        case kData: I.onData({buf, size_t(n)}, from, now); break;
         default: ++I.stats.badPackets; break;
         }
     }
@@ -451,16 +404,14 @@ std::vector<SecureAccepted> SecureListener::poll(uint64_t now) {
 }
 
 void sendBattlePing(DatagramPort& port, const Address& server, uint64_t nowMs) {
-    uint8_t p[kPingSize] = {};
-    p[0] = kPing; put64(p + 1, nowMs);
-    port.sendTo(server, p, sizeof(p));
+    const auto p = ping(nowMs);
+    port.sendTo(server, p.data(), p.size());
 }
 
 bool readBattlePong(const uint8_t* d, size_t n, uint64_t nowMs, uint32_t& rttMs, uint8_t& load) {
-    if (n != 10 || d[0] != kPong) return false;
-    const uint64_t sent = get64(d + 1);
-    if (sent > nowMs || nowMs - sent > 60000) return false;
-    rttMs = uint32_t(nowMs - sent); load = d[9];
+    const auto late = answered({d, n}, nowMs);
+    if (!late) return false;
+    rttMs = *late; load = d[9];
     return true;
 }
 
