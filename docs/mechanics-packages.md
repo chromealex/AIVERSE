@@ -1736,8 +1736,8 @@ Limits: Links are not extracted from geometry automatically; the planner calls m
 
 - Build a grid with `buildVolumeGrid(area, cellSize, agentRadius, obstacleBoxes)`; rebuild when obstacles change.
 - `findVolumePath(grid, start, goal, maxExpanded)` (NAV `engine/nav/VolumeNavigation.h`, re-exported here; optional off-mesh links) returns smoothed waypoints; `partial` when the expansion budget ran out.
-- `flockSteer(config, self, neighbours, goal, obstaclePush)` gives a bounded acceleration for fleets and swarms (NAV `engine/nav/Flocking.h`, re-exported here).
-- `formationSlot3D(leader, yaw, pitch, offset)` rotates formation offsets in 3D for ships and aircraft (NAV `engine/nav/Formations.h`, re-exported here).
+- `flock(rules, birds, goals, pushes)` gives bounded accelerations for fleets and swarms (`engine/fledge/Crowd.h`, re-exported here).
+- `formationSlot3D(leader, yaw, pitch, offset)` rotates formation offsets in 3D for ships and aircraft (`engine/fledge/Crowd.h`, re-exported here).
 
 Limits: Dense grid (up to 4M cells); no hierarchical or streamed volumes yet.
 
@@ -1976,18 +1976,6 @@ Relations from decaying modifiers, treaties with truce and break penalties, defe
 
 Limits: No espionage or vassal tribute flows; the economic value of items comes from the owner.
 
-### Turn search bots (turn-search 0.1.0, T4)
-
-`libraries/include/nemilib/bots/TurnSearch.h`, target `NEMI::lib_turn_search`, skill `skills/ai/nemi-turn-search/SKILL.md`.
-
-Generic game-tree search for any turn rules: iterative-deepening alpha-beta with a node budget and seeded MCTS, both explaining the chosen move.
-
-- Write a rules adapter with actions, apply, side, terminal and evaluate (see the header).
-- `alphaBeta(rules, state, maxDepth, nodeBudget)` or `mcts(rules, state, playouts, seed)`.
-- `result.why` holds the score of every root action and the principal variation for move explanations.
-
-Limits: Two-sided games; hidden information needs determinization by the owner (see card-games CardBot).
-
 ### Hero match (draft, shop, credit) (hero-match 0.1.0, M1)
 
 `libraries/include/nemilib/mechanics/HeroMatch.h`, target `NEMI::lib_hero_match`, skill `skills/gameplay/nemi-hero-match/SKILL.md`.
@@ -2044,7 +2032,7 @@ Limits: Energy/spectral heuristics, not a phoneme recogniser; Latin text only.
 
 ### Touch controls and accessibility (touch-accessibility 0.1.0, U1)
 
-`libraries/include/nemilib/gameplay/TouchAccessibility.h`, target `NEMI::lib_touch_accessibility`, skill `skills/ui/nemi-touch-accessibility/SKILL.md`.
+`engine/gameplay/TouchAccessibility.h`, target `NEMI::lib_touch_accessibility`, skill `skills/ui/nemi-touch-accessibility/SKILL.md`.
 
 Touch controls (fixed and floating sticks, hold/toggle buttons, tap, double tap, long press, swipe, pinch, rotate, pan) and accessibility settings (colour vision, scales, subtitles, reduced motion, remapping with conflicts).
 
@@ -2058,7 +2046,7 @@ Limits: No on-screen widgets (draw them with the UI layer); colour compensation 
 
 ## Anatomy damage (anatomy-damage 0.1.0)
 
-Headers under `libraries/include/nemilib/mechanics/anatomy/` (`Anatomy.h` umbrella, `AnatomyTypes.h`, `AnatomyBuilder.h`, `AnatomyGeometry.h`, `AnatomySpatialIndex.h`, `AnatomyContext.h`, `AnatomyPasses.h`, `AnatomyRepair.h`, `AnatomyPipeline.h`, `AnatomyWoundAndSupport.h`, `AnatomyData.h`, `AnatomyPersistence.h`, `AnatomyWoundsBridge.h`, optional `AnatomyEcs.h`). Target: `NEMI::lib_anatomy_damage` (depends on `combat-actions`, `wounds-disease`, `nemi_engine`). Skill: `skills/gameplay/nemi-anatomy-damage/SKILL.md`. Companion presentation/geometry-slicing package: `NEMI::lib_mesh_fracture` (`engine/geometry/fracture/MeshFracture.h`, skill `skills/core/nemi-mesh-fracture/SKILL.md`, zero `engine/render` dependency, backed by SPATIUM).
+Headers under `libraries/include/nemilib/mechanics/anatomy/` (`Anatomy.h` umbrella, `AnatomyTypes.h`, `AnatomyBuilder.h`, `AnatomyGeometry.h`, `AnatomySpatialIndex.h`, `AnatomyContext.h`, `AnatomyPasses.h`, `AnatomyRepair.h`, `AnatomyPipeline.h`, `AnatomyWoundAndSupport.h`, `AnatomyData.h`, `AnatomyPersistence.h`, `AnatomyWoundsBridge.h`, optional `AnatomyEcs.h`). Target: `NEMI::lib_anatomy_damage` (depends on `combat-actions`, `wounds-disease`, `nemi_engine`). Skill: `skills/gameplay/nemi-anatomy-damage/SKILL.md`. Companion presentation/geometry-slicing package: `NEMI::lib_mesh_fracture` (`engine/fledge/Breaking.h`, skill `skills/core/nemi-mesh-fracture/SKILL.md`, written in Fledge over the package `geometry`, no `engine/render` dependency).
 
 - **Model:** arbitrary rooted zone tree (`<= 64` zones, `<= 8` ordered layers per zone), damage-type multipliers and `passThroughMilli` across `Slash`/`Blunt`/`Pierce`/`Ballistic`/`Explosive`/`Thermal`/`Acid`/`Custom0..3`. Supports single-layer zonal presets (`examples/libraries/mechanics/anatomy/humanoid_sof.json`), multi-layer tissue presets (`humanoid_flesh.json`), repairable modular vehicles (`combat_mech.json`), and multi-legged creatures (`spider_arachnid.json`).
 - **Outcomes:** `AnatomyFractureEvent` (`result.fractures`) on structural threshold, clean zone severing (`AnatomyZoneState::detached`) with perpendicular `Slash` angle bonus and cascading child subtree detachment (`AnatomyStumpCapEvent` in `result.stumpCaps` + `AnatomySeveredFragmentEvent` in `result.severedFragments` carrying deterministic `cutOrigin`/`cutNormal`/`fractureSeed`/`fractureStyle`/`capSurfaceTag` cues for `NEMI::lib_mesh_fracture`), overkill gibbing (`AnatomyZoneState::gibbed` + `isGib = true` fragments) with PCG32 scatter impulses, FIFO fragment budget retirement (`AnatomyFragmentRetiredEvent` in `result.retiredFragments`), persistent local entry/exit wounds (`maxPersistentWounds`), and morphology-agnostic support/capability telemetry (`slotsMilli`, `crawling`, `knockedDown`, `disarmedSlots`, `staggered`, `fatal`, `AnatomySupportReport`).

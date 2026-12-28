@@ -14,7 +14,7 @@ leaderboards) ships as the online backend: `docs/online-backend.md`, `tools/onli
 
 | Piece | Where | What |
 |---|---|---|
-| Crypto | `engine/net/Crypto.*`, `third_party/monocypher` (4.0.2, BSD-2/CC0) | XChaCha20-Poly1305, keyed BLAKE2b, OS entropy |
+| Crypto | `engine/net/Crypto.*`, `engine/fledge/Secrets.h` | XChaCha20-Poly1305, keyed BLAKE2b, OS entropy |
 | Match tickets | `engine/net/MatchTicket.*` | sealed per-player tickets, `compatibilityKey()` |
 | Secure transport | `engine/net/SecureUdp.*`, `Datagram.h` | encrypted UDP with handshake, replay window, NAT rebinding, battle ping |
 | Mobile link simulator | `engine/net/SimNet.*` | loss, bursts, latency, jitter, duplicates, rebinding, app suspend on a virtual clock |

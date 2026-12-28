@@ -72,6 +72,8 @@ inline void heatSurface(const heat::HeatField& f, HeatSurface& out) {
     for (auto& p : out.parts) p.clear();
     const auto& n = f.config().size;
     const float cell = f.config().cell;
+    const std::vector<int32_t> warmth = f.temperatures();
+    const auto kelvin = [&](int x, int y, int z) { return float(warmth[f.index(x, y, z)]) / heat::kKelvin; };
     const int clear[]{heat::findMaterial("ice") + 1, heat::findMaterial("glass") + 1};
     const auto kind = [&](int x, int y, int z) { return !f.at(x, y, z) ? 0 : f.liquid(f.index(x, y, z)) ? 2 : 1; };
     for (const int layer : {1, 2}) {
@@ -90,7 +92,7 @@ inline void heatSurface(const heat::HeatField& f, HeatSurface& out) {
                 in[k] = filled(cx, cy, cz);
                 if (!in[k]) { normal = normal + float3{(k & 1) ? 1.f : -1.f, (k >> 1 & 1) ? 1.f : -1.f, (k >> 2) ? 1.f : -1.f}; continue; }
                 const auto& m = heat::materials()[size_t(f.at(cx, cy, cz) - 1)];
-                const float t = f.kelvin(cx, cy, cz), light = std::clamp((t - 850) / 1500, 0.f, 1.f), melted = f.melted(f.index(cx, cy, cz));
+                const float t = kelvin(cx, cy, cz), light = std::clamp((t - 850) / 1500, 0.f, 1.f), melted = f.melted(f.index(cx, cy, cz));
                 const float3 cold = heatColour(m.colour), wet = heatColour(m.liquidColour), ember{1.f, .10f + .55f * light * light, .02f + .22f * light * light * light};
                 const float3 own = cold + (wet - cold) * melted;
                 colour = colour + own + (ember - own) * light;
@@ -116,7 +118,7 @@ inline void heatSurface(const heat::HeatField& f, HeatSurface& out) {
         };
         for (int z = 0; z < n[2]; ++z) for (int y = 0; y < n[1]; ++y) for (int x = 0; x < n[0]; ++x) {
             if (kind(x, y, z) != layer) continue;
-            const float t = f.kelvin(x, y, z);
+            const float t = kelvin(x, y, z);
             const int m = f.at(x, y, z);
             const bool glassy = m == clear[0] || m == clear[1];
             const int part = t > 2050 ? P::White : t > 1350 ? P::Hot : t > 850 ? P::Warm : !glassy ? P::Solid : layer == 2 ? P::Water : P::Clear;

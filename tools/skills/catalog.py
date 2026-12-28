@@ -200,6 +200,8 @@ WORKFLOWS=[
  ('nemi-shared-capability','Make a module-only feature usable by every project: move to engine/libraries, data blocks instead of genre modes, no compatibility headers, thin host adapters, checksum A/B','AGENTS.md'),
  ('nemi-capability-audit','Feasibility and gap estimates from the genre status file, catalogs and module docs, not from memory','docs/capability-status.json'),
  ('nemi-capability-request','Prepare and submit consented, minimal missing-capability requests to Nemi GitHub Issues','tools/feedback/capability_request.py'),
+ ('nemi-geometry-algorithms','Hulls, triangulation, clipping, Voronoi, rays, distances, overlaps, contacts and sweeps, with the package geometry of Fledge','skills/core/nemi-geometry-algorithms/SKILL.md'),
+ ('nemi-turn-search','Search for a good move in any turn-based game of two sides, with the package gametree of Fledge: alpha-beta and random games','skills/ai/nemi-turn-search/SKILL.md'),
  ('nemi-terrain','Terrain levels, heightfield, sub-cell detail, materials and heightmaps through MCP','docs/terrain.md'),
  ('nemi-terra-first','TerraWeave-first world capability selection for every new game; custom only for verified gaps','skills/workflow/nemi-terra-first/SKILL.md'),
  ('nemi-genesis-world','GENESIS Studio plugin: populate a planet with evolved trees, grazers and predators from a designer brief via the genesis_world MCP tool, then bake GLB','skills/world/nemi-genesis-world/SKILL.md'),
@@ -245,6 +247,7 @@ WORKFLOWS=[
  ('nemi-store-kit','Store listing and art: fact sheet from the build, short and full description, captions, posters with a real capture pasted in, icon, feature graphic','tools/store/composite.py'),
 ]
 WORKFLOW_ALIASES={
+ 'nemi-turn-search':'minimax alpha beta mcts monte carlo tree search game tree bot ai board game chess move explanation минимакс поиск дерево бот настольн объяснение хода',
  'nemi-project-mechanics':'mechanics520 project_mechanics mechanic_list mechanic_get mechanic_set polaris resonance umbra workshop резонанс полярис умбра',
  'nemi-qa-pass':'qa test testing tester smoke release candidate build version patch notes changelog regression verdict evidence device emulator adb publisher handover тест тестирование тестировщик смоук релиз кандидат версия билд патчноуты изменения регресс проверка девайс эмулятор издатель',
  'nemi-feature-critic':'review reviewer critic adversarial audit second opinion verify claims unreachable feature dead key lint checks cannot fail determinism save migration ревью ревьюер критик проверка аудит второе мнение недостижим ключ сценарий детерминизм сохранение',

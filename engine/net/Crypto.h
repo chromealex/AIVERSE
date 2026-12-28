@@ -1,4 +1,4 @@
-// Small crypto toolbox for the battle transport (Monocypher underneath): random keys, AEAD
+// Small crypto toolbox for the battle transport (engine/fledge/Secrets.h underneath): random keys, AEAD
 // (XChaCha20-Poly1305), keyed BLAKE2b, hex. Networking/host code only; never the simulation.
 #pragma once
 #include <array>
@@ -24,6 +24,11 @@ std::vector<uint8_t> aeadSeal(const Key& key, const Nonce& nonce, const uint8_t*
 // Inverse of aeadSeal; false (and `plain` cleared) when the data was altered or the key is wrong.
 bool aeadOpen(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSize, const uint8_t* sealed, size_t n,
               std::vector<uint8_t>& plain);
+
+// The same without other memory, for packets: `data` is encrypted or decrypted where it is, and the
+// mac follows its n bytes. What was altered stays encrypted.
+void aeadSealHere(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSize, uint8_t* data, size_t n);
+bool aeadOpenHere(const Key& key, const Nonce& nonce, const uint8_t* ad, size_t adSize, uint8_t* data, size_t n);
 
 // Keyed BLAKE2b (outSize 16..64): message authentication for control requests and ticket ids.
 std::vector<uint8_t> keyedHash(const Key& key, const uint8_t* data, size_t n, size_t outSize = 32);

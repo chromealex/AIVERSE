@@ -3,61 +3,83 @@
 # The generated C is GNU C. GCC and Clang compile it as part of nemi_fledge.
 # MSVC cannot, so there a GCC or Clang of MinGW-w64 makes nemi_fdg.dll from it; NEMI_FLEDGE_DLL asks for the same in
 # a MinGW build, to test it.
-get_filename_component(NEMI_FLEDGE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE) # tests/libraries is a project of its own
 option(NEMI_FLEDGE_DLL "Windows: the Fledge code is nemi_fdg.dll made by a MinGW-w64 compiler" ${MSVC})
+get_filename_component(NEMI_FLEDGE_ROOT ${CMAKE_CURRENT_LIST_DIR}/../.. ABSOLUTE)   # tests/libraries includes this file too
 set(NEMI_FLEDGE_C ${NEMI_FLEDGE_ROOT}/engine/fledge/generated/nemi_fdg.c)
 # What `fledge build --release` gives to the C compiler: numbers must not depend on it.
 set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w)
 
+enable_language(C)   # engine/meta and other parts also build in projects of C++ alone
 find_package(Threads REQUIRED)
-set(_sources MeshReduce MeshUnwrap Font Solids NavField Bevel MeshEdit Curves Outlines Contours Generators Silhouettes NavPath NavRooms Shapes Delaunay Geodesic)
-list(TRANSFORM _sources REPLACE "(.+)" "${NEMI_FLEDGE_ROOT}/engine/fledge/\\1.cpp")
-add_library(nemi_fledge STATIC ${_sources})
-target_compile_features(nemi_fledge PUBLIC cxx_std_20)
+file(GLOB _parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/*.cpp)
+add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+target_compile_features(nemi_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
-if(NEMI_FLEDGE_DLL)
-    find_program(NEMI_FLEDGE_CC NAMES x86_64-w64-mingw32-gcc x86_64-w64-mingw32-clang gcc
-        DOC "GCC or Clang of MinGW-w64 for the Fledge code")
-    if(NOT NEMI_FLEDGE_CC)
-        message(FATAL_ERROR "The engine's Fledge code needs GCC or Clang of MinGW-w64 next to MSVC: install it "
-            "(winget install BrechtSanders.WinLibs.POSIX.UCRT) and put it on PATH, or set NEMI_FLEDGE_CC to its gcc.exe.")
+# Adds the generated C of a Fledge library to the target of its C++ headers: as a source, or as `name`.dll.
+function(nemi_fledge_add_c target name file)
+    if(NEMI_FLEDGE_DLL)
+        find_program(NEMI_FLEDGE_CC NAMES x86_64-w64-mingw32-gcc x86_64-w64-mingw32-clang gcc
+            DOC "GCC or Clang of MinGW-w64 for the Fledge code")
+        if(NOT NEMI_FLEDGE_CC)
+            message(FATAL_ERROR "The engine's Fledge code needs GCC or Clang of MinGW-w64 next to MSVC: install it "
+                "(winget install BrechtSanders.WinLibs.POSIX.UCRT) and put it on PATH, or set NEMI_FLEDGE_CC to its gcc.exe.")
+        endif()
+        set(_dir ${CMAKE_BINARY_DIR}/fledge)
+        file(MAKE_DIRECTORY ${_dir})
+        set(_dll ${_dir}/${name}.dll)
+        set(_import ${_dir}/${name}.lib)
+        if(MSVC)
+            # The import library in the form of the linker that reads it.
+            set(_makeImport COMMAND ${CMAKE_AR} /nologo /machine:x64 /def:${_dir}/${name}.def /out:${_import})
+        else()
+            set(_makeImport COMMAND ${CMAKE_COMMAND} -E copy ${_dir}/lib${name}.dll.a ${_import})
+        endif()
+        add_custom_command(OUTPUT ${_dll} ${_import}
+            COMMAND ${NEMI_FLEDGE_CC} ${NEMI_FLEDGE_FLAGS} -shared -static -s -o ${_dll} ${file}
+                -Wl,--exclude-libs,ALL -Wl,--output-def,${_dir}/${name}.def -Wl,--out-implib,${_dir}/lib${name}.dll.a
+            ${_makeImport}
+            DEPENDS ${file}
+            COMMENT "Building ${name}.dll from Fledge code"
+            VERBATIM)
+        add_custom_target(${target}_dll DEPENDS ${_dll} ${_import})
+        add_dependencies(${target} ${target}_dll)
+        set_property(GLOBAL APPEND PROPERTY NEMI_FLEDGE_DLLS ${target}_dll:${name})
+        target_link_libraries(${target} PUBLIC ${_import})
+        return()
     endif()
-    set(_dir ${CMAKE_BINARY_DIR}/fledge)
-    file(MAKE_DIRECTORY ${_dir})
-    set(NEMI_FLEDGE_DLL_FILE ${_dir}/nemi_fdg.dll)
-    set(_import ${_dir}/nemi_fdg.lib)
-    if(MSVC)
-        # The import library in the form of the linker that reads it.
-        set(_makeImport COMMAND ${CMAKE_AR} /nologo /machine:x64 /def:${_dir}/nemi_fdg.def /out:${_import})
-    else()
-        set(_makeImport COMMAND ${CMAKE_COMMAND} -E copy ${_dir}/libnemi_fdg.dll.a ${_import})
-    endif()
-    add_custom_command(OUTPUT ${NEMI_FLEDGE_DLL_FILE} ${_import}
-        COMMAND ${NEMI_FLEDGE_CC} ${NEMI_FLEDGE_FLAGS} -shared -static -s -o ${NEMI_FLEDGE_DLL_FILE} ${NEMI_FLEDGE_C}
-            -Wl,--exclude-libs,ALL -Wl,--output-def,${_dir}/nemi_fdg.def -Wl,--out-implib,${_dir}/libnemi_fdg.dll.a
-        ${_makeImport}
-        DEPENDS ${NEMI_FLEDGE_C}
-        COMMENT "Building nemi_fdg.dll from the engine's Fledge code"
-        VERBATIM)
-    add_custom_target(nemi_fledge_dll DEPENDS ${NEMI_FLEDGE_DLL_FILE} ${_import})
-    add_dependencies(nemi_fledge nemi_fledge_dll)
-    target_link_libraries(nemi_fledge PUBLIC ${_import})
-else()
-    target_sources(nemi_fledge PRIVATE ${NEMI_FLEDGE_C})
+    target_sources(${target} PRIVATE ${file})
     set(_flags ${NEMI_FLEDGE_FLAGS})
     if(EMSCRIPTEN)
         # The runtime's form for WebAssembly. Without SIMD and LTO, as Clang else gives functions vector parameters, and
         # setjmp calls such functions through JavaScript, which cannot pass them on.
         list(APPEND _flags -D__wasi__ -mno-simd128 -fno-lto)
     endif()
-    set_source_files_properties(${NEMI_FLEDGE_C} PROPERTIES COMPILE_OPTIONS "${_flags}")
-    target_link_libraries(nemi_fledge PUBLIC ${CMAKE_DL_LIBS})
+    set_source_files_properties(${file} PROPERTIES COMPILE_OPTIONS "${_flags}")
+    target_link_libraries(${target} PUBLIC ${CMAKE_DL_LIBS})
     if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
-        target_link_libraries(nemi_fledge PUBLIC m)
+        target_link_libraries(${target} PUBLIC m)
     endif()
-endif()
+endfunction()
+nemi_fledge_add_c(nemi_fledge nemi_fdg ${NEMI_FLEDGE_C})
+
+# The Fledge code of Studio and the editor tools (apps/editor/fledge): nemi_editor_fledge. A game never links it.
+file(GLOB _editor_parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/*.cpp)
+add_library(nemi_editor_fledge STATIC EXCLUDE_FROM_ALL ${_editor_parts})
+target_include_directories(nemi_editor_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+target_compile_features(nemi_editor_fledge PUBLIC cxx_std_20)
+target_link_libraries(nemi_editor_fledge PUBLIC Threads::Threads)
+nemi_fledge_add_c(nemi_editor_fledge nemi_editor_fdg ${NEMI_FLEDGE_ROOT}/apps/editor/fledge/generated/nemi_editor_fdg.c)
+
+# The view scripts of games in Fledge (docs/fledge/clients.md): nemi_scripts, for engine/view/game/GameViewScript.cpp.
+set(NEMI_SCRIPTS_DIR ${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/generated CACHE PATH
+    "What tools/fledge/scripts.py made: the view scripts that this build has")
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/fledge/scripts.cpp CONTENT "// a library needs a file of its own where the C is a DLL\n")
+add_library(nemi_scripts STATIC EXCLUDE_FROM_ALL ${CMAKE_BINARY_DIR}/fledge/scripts.cpp)
+target_include_directories(nemi_scripts PUBLIC ${NEMI_SCRIPTS_DIR} ${NEMI_FLEDGE_ROOT})
+target_link_libraries(nemi_scripts PUBLIC Threads::Threads)
+nemi_fledge_add_c(nemi_scripts nemi_scripts "${NEMI_SCRIPTS_DIR}/nemi_scripts.c;${NEMI_FLEDGE_ROOT}/engine/fledge/scripts/Host.c")
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_mesh_reduce_tests tests/fledge/mesh_reduce.cpp)
@@ -108,9 +130,45 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_fledge_geodesic_tests tests/fledge/geodesic.cpp)
     target_link_libraries(nemi_fledge_geodesic_tests PRIVATE nemi_fledge)
     add_test(NAME fledge_geodesic COMMAND nemi_fledge_geodesic_tests)
+    add_executable(nemi_fledge_grid_tests tests/fledge/grid.cpp)
+    target_link_libraries(nemi_fledge_grid_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_grid COMMAND nemi_fledge_grid_tests)
+    add_executable(nemi_fledge_noise_tests tests/fledge/noise.cpp)
+    target_link_libraries(nemi_fledge_noise_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_noise COMMAND nemi_fledge_noise_tests)
+    add_executable(nemi_fledge_big_number_tests tests/fledge/big_number.cpp)
+    target_link_libraries(nemi_fledge_big_number_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_big_number COMMAND nemi_fledge_big_number_tests)
+    add_executable(nemi_fledge_graphs_tests tests/fledge/graphs.cpp)
+    target_link_libraries(nemi_fledge_graphs_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_graphs COMMAND nemi_fledge_graphs_tests)
+    add_executable(nemi_fledge_zstd_tests tests/fledge/zstd.cpp)
+    target_link_libraries(nemi_fledge_zstd_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_zstd COMMAND nemi_fledge_zstd_tests)
+    add_executable(nemi_fledge_convex_tests tests/fledge/convex.cpp)
+    target_link_libraries(nemi_fledge_convex_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_convex COMMAND nemi_fledge_convex_tests)
+    add_executable(nemi_fledge_redact_tests tests/fledge/redact.cpp)
+    target_link_libraries(nemi_fledge_redact_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_redact COMMAND nemi_fledge_redact_tests)
+    add_executable(nemi_fledge_game_data_tests tests/fledge/game_data.cpp engine/data/JsonCompose.cpp engine/data/Json.cpp
+        engine/core/Fixed.cpp)
+    target_link_libraries(nemi_fledge_game_data_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_game_data COMMAND nemi_fledge_game_data_tests)
+    # nemi_fledge_test(name [sources...]): the CTest fledge_<name> from tests/fledge/<name>.cpp and the sources.
+    function(nemi_fledge_test name)
+        add_executable(nemi_fledge_${name}_tests tests/fledge/${name}.cpp ${ARGN})
+        target_link_libraries(nemi_fledge_${name}_tests PRIVATE nemi_fledge)
+        add_test(NAME fledge_${name} COMMAND nemi_fledge_${name}_tests)
+    endfunction()
+    # Each area has its own file of tests, so that work on one does not meet work on another.
+    file(GLOB _areas CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/platform/cmake/fledge/*.cmake)
+    foreach(_area IN LISTS _areas)
+        include(${_area})
+    endforeach()
 endif()
 
-# Puts nemi_fdg.dll next to every program of the build. Call it after the last target.
+# Puts the DLLs of Fledge code next to every program of the build that may need them. Call it after the last target.
 function(nemi_fledge_deploy)
     if(NOT NEMI_FLEDGE_DLL)
         return()
@@ -129,14 +187,21 @@ function(nemi_fledge_deploy)
             endif()
         endforeach()
     endwhile()
-    if(_folders)
-        file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/fledge/deploy-$<CONFIG>.cmake CONTENT
+    get_property(_dlls GLOBAL PROPERTY NEMI_FLEDGE_DLLS)
+    if(NOT _folders)
+        return()
+    endif()
+    foreach(_dll IN LISTS _dlls)
+        string(REPLACE ":" ";" _dll ${_dll})
+        list(GET _dll 0 _made)
+        list(GET _dll 1 _name)
+        file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/fledge/deploy-${_name}-$<CONFIG>.cmake CONTENT
 "foreach(folder IN ITEMS $<JOIN:$<REMOVE_DUPLICATES:${_folders}>, >)
     file(MAKE_DIRECTORY \"\${folder}\")
-    file(COPY_FILE \"${NEMI_FLEDGE_DLL_FILE}\" \"\${folder}/nemi_fdg.dll\" ONLY_IF_DIFFERENT)
+    file(COPY_FILE \"${CMAKE_BINARY_DIR}/fledge/${_name}.dll\" \"\${folder}/${_name}.dll\" ONLY_IF_DIFFERENT)
 endforeach()
 ")
-        add_custom_command(TARGET nemi_fledge_dll POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/fledge/deploy-$<CONFIG>.cmake VERBATIM)
-    endif()
+        add_custom_command(TARGET ${_made} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -P ${CMAKE_BINARY_DIR}/fledge/deploy-${_name}-$<CONFIG>.cmake VERBATIM)
+    endforeach()
 endfunction()

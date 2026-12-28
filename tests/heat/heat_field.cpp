@@ -1,11 +1,9 @@
-// Heat in matter: energy is kept to the last unit, melting costs what physics says, melt runs down, freezes and holds, the
-// SIMD backends give the integers of the scalar reference.
+// Heat in matter: energy is kept to the last unit, melting costs what physics says, melt runs down, freezes and holds.
+// The recorded numbers are in tests/fledge/heat.cpp.
 #include "engine/core/Archive.h"
 #include "engine/world/heat/HeatField.h"
-#include <chrono>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <stdexcept>
 using namespace nemi;
 using namespace nemi::heat;
@@ -112,38 +110,6 @@ static void torch() {
     for (; ticks < 4000 && !open(); ++ticks) { f.calm(); f.air({{10.5f, 4.5f, 10}, 4, 1300, 10}); f.step(); }
     CHECK(open() && f.solid(5, 4, 9) && f.solid(15, 4, 9), "a hole after %d ticks, the rest stands", ticks);
 }
-static void backends() {
-    std::srand(3);
-    for (int round = 0; round < 12; ++round) {
-        HeatConfig c; c.size = {1 + std::rand() % 37, 1 + std::rand() % 9, 1 + std::rand() % 9}; c.speed = round % 3 ? 100.f : 20000.f;
-        HeatField f(c);
-        for (int z = 0; z < c.size[2]; ++z) for (int y = 0; y < c.size[1]; ++y) for (int x = 0; x < c.size[0];) {
-            const uint8_t m = uint8_t(std::rand() % int(materials().size() + 1));
-            for (int run = 1 + std::rand() % 12; run-- && x < c.size[0]; ++x) f.set(x, y, z, m, float(std::rand() % 4000));
-        }
-        f.air({{3, 2, 2}, 5, 3000, 8});
-        HeatField reference = f;
-        for (int i = 0; i < 6; ++i) reference.step(simd::SimdBackend::Scalar);
-        for (auto b : {simd::SimdBackend::Sse2, simd::SimdBackend::Avx2, simd::SimdBackend::Neon, simd::SimdBackend::Wasm128}) {
-            if (!simd::simdBackendAvailable(b)) continue;
-            HeatField g = f;
-            for (int i = 0; i < 6; ++i) g.step(b);
-            CHECK(g.checksum() == reference.checksum(), "%s differs, round %d", simd::simdBackendName(b), round);
-            if (!round) std::printf("ran %s\n", simd::simdBackendName(b));
-        }
-        for (size_t i = 0; i < f.cells(); ++i) CHECK(reference.energies()[i] >= 0 && reference.energies()[i] <= kMaxEnergy, "energy %d", reference.energies()[i]);
-        if (failed) return;
-    }
-    HeatConfig c; c.size = {96, 32, 96};
-    HeatField f(c);
-    f.box({10, 0, 10}, {70, 20, 70}, "ice", 263); f.box({10, 0, 30}, {70, 20, 10}, "iron", 1500);
-    for (auto b : {simd::SimdBackend::Scalar, simd::SimdBackend::Sse2, simd::SimdBackend::Avx2, simd::SimdBackend::Neon, simd::SimdBackend::Wasm128}) {
-        if (!simd::simdBackendAvailable(b)) continue;
-        const auto t = std::chrono::steady_clock::now();
-        for (int i = 0; i < 10; ++i) f.conduct(b);
-        std::printf("bench conduct 96x32x96 %s: %.2f ms\n", simd::simdBackendName(b), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count() / 10);
-    }
-}
 static void saved() {
     HeatConfig c; c.size = {16, 10, 16}; c.speed = 400;
     HeatField f(c);
@@ -172,7 +138,7 @@ static void wall() {
 }
 template <class F> static bool refuses(F f) { try { f(); } catch (const std::invalid_argument&) { return true; } return false; }
 int main() {
-    energy(); slab(); melting(); time(); metal(); torch(); wall(); backends(); saved();
+    energy(); slab(); melting(); time(); metal(); torch(); wall(); saved();
     CHECK(refuses([] { HeatConfig c; c.size = {0, 1, 1}; HeatField f(c); }) && refuses([] { HeatConfig c; c.size = {1024, 1024, 2}; HeatField f(c); }) &&
           refuses([] { HeatConfig c; c.cell = 0; HeatField f(c); }) && refuses([] { HeatConfig c; c.ambient = -5; HeatField f(c); }), "bad sizes");
     if (!failed) std::puts("heat field: OK");

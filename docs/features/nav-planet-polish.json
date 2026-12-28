@@ -10,17 +10,12 @@
     "docs/devlog/systems.json",
     "docs/features/nav-planet-polish.json",
     "docs/nav.md",
-    "engine/nav/GpuSphereNavigationLod.h",
-    "engine/nav/GpuSphereRoute.h",
-    "engine/nav/SphereNavigation.h",
-    "engine/nav/SphereNavigationLod.h",
-    "engine/nav/SphereRoute.h",
+    "engine/nav/GpuSphereNavigation.h",
+    "engine/fledge/SphereWays.h",
     "skills/core/nemi-nav/SKILL.md",
-    "tests/libraries/nav_sphere_lod.cpp",
-    "tests/libraries/nav_sphere_route.cpp",
+    "tests/fledge/sphere_ways.cpp",
     "tests/render/nav_gpu_fixture.h",
-    "tests/render/nav_gpu_sphere_lod_fixture.h",
-    "tests/render/nav_gpu_sphere_route_fixture.h"
+    "tests/render/nav_gpu_sphere_fixture.h"
   ],
   "traits": {
     "editable": false,
@@ -33,8 +28,7 @@
       "status": "pass",
       "note": "Planet LOD search (coarse route + fine corridor, fallback), incremental HPA* refresh, corridor flow fields, smooth great-circle routes with fillets, route sampling and following; GPU twins.",
       "evidence": [
-        "engine/nav/SphereNavigationLod.h",
-        "engine/nav/SphereRoute.h"
+        "engine/fledge/SphereWays.h"
       ]
     },
     "architecture": {

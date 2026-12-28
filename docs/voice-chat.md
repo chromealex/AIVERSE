@@ -156,7 +156,7 @@ sessions starting and stopping.
 
 | Algorithm | Twin | Check |
 |---|---|---|
-| `voice.denoise` spectral noise suppression (per-bin minimum statistics + Wiener gain, `denoiseBinUpdate`) | `engine/voice/GpuDenoise.h`: one thread per (stream, bin) runs a batch of hops; FFTs stay with the caller. For batches (server/offline cleanup, Studio previews); the client's own microphone stays on the CPU (about 0.2 ms per 20 ms frame) | Tolerance: max gain error 1e-4, max relative state error 1e-3 after 64 hops (`tests/render/compute_gpu_voice_fixture.h`); measured 0 on lavapipe and llvmpipe GLES |
+| `voice.denoise` spectral noise suppression (per-bin minimum statistics + Wiener gain, `denoiseHops`) | `engine/voice/GpuDenoise.h`: one thread per (stream, bin) runs a batch of hops; FFTs stay with the caller. For batches (server/offline cleanup, Studio previews); the client's own microphone stays on the CPU (about 0.2 ms per 20 ms frame) | Tolerance: max gain error 1e-4, max relative state error 1e-3 after 64 hops (`tests/render/compute_gpu_voice_fixture.h`); measured 0 on lavapipe and llvmpipe GLES |
 | Opus encode/decode | none | `GPU-TWIN: exempt — third-party bitstream codec with sequential range coding on 20 ms frames; latency-bound` |
 | Jitter buffer, VAD, AGC, packet routing | none | control code, out of scope of the twin rule |
 

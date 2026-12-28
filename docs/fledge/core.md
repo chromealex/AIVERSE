@@ -1,0 +1,42 @@
+# Fledge in the engine: core
+
+Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads`, `mods`, `atlas`, `assets`, `pulse`, `livepatch`, `collab`. Rules: [Fledge in the engine](../fledge-in-engine.md).
+
+| Part | In Fledge | It took the place of |
+| --- | --- | --- |
+| Pictures of roads: tiles of the materials, painted marks, strips over edges and seams, carriageways with their lines | `engine/fledge/road_paint.fdg` | C++ of `engine/roads/RoadKit.cpp` |
+| Lamps, trees, signs, shelters and other simple shapes along roads | `engine/fledge/road_shapes.fdg` | C++ of `engine/roads/RoadKit.cpp` |
+| Shape of a road network: sampled lines, branches from lanes, junctions, side gaps, bridges and tunnels, bays, wear, checks, covered cells | `engine/fledge/road_net.fdg`, `road_rows.fdg` | `buildRoadGeometry` and `rasterizeRoads` of `engine/roads/RoadNet.cpp` |
+| Meshes of roads: carriageways, curbs, verges, bays, barriers, bridges, tunnels, junctions, paint, wear, puddles, props, heights for wheels, merging of small networks | `engine/fledge/road_model.fdg` with `road_mesh`, `road_strips`, `road_marks`, `road_wear`, `road_boxes` | `Mesher` and the helpers of `engine/roads/RoadView.cpp` |
+| Ways on grids: cheapest, by jump points, with free turns, over regions, fields of costs, straightening, searches that stay while the grid changes, agents that never meet | package `navigation` of Fledge, `engine/fledge/grid_ways.fdg`, `GridWays.h` | `BidirectionalSearch.h`, `GridJumpPoint.h`, `GridAnyAngle.h`, `IncrementalPath.h`, `MultiAgentPaths.h` and the searches of `GridPathfinding.h` in `engine/nav` |
+| Navigation mesh from triangles | package `navigation` of Fledge, `engine/fledge/nav_ground.fdg`, `NavGround.h` | `NavMeshGeneration.h`, `GpuNavGeneration.h`, `nav_field.fdg`; `PathScheduler.h` went with them, nothing used it |
+| Ways between circles | package `navigation/circles` of Fledge | `CircleNavigation.h`, `GpuCircleNavigation.h`, `circles.fdg`: nothing in the engine used them |
+| MessagePack | `engine/fledge/msgpack.fdg` | `engine/meta/MsgPack.cpp` |
+| Ways in three dimensions: cheapest, with free turns, over regions, fields of costs, lines, straightening | package `navigation` of Fledge, `engine/fledge/space_ways.fdg`, `SpaceWays.h` | `SparseVolumeHierarchy.h`, `SparseVolumeFlowField.h`, `SparseVolumeAnyAngle.h` and the search of `VolumeNavigation.h` in `engine/nav` |
+| Ways over a sphere: cheapest, with a coarse search first, fields of costs, straight walks, straightening, round routes, coarser spheres | package `navigation` of Fledge, `engine/fledge/sphere_ways.fdg`, `SphereWays.h` | `SphereNavigation.h`, `SphereNavigationLod.h`, `SphereRoute.h`, `GpuSphereNavigationLod.h`, `GpuSphereRoute.h` in `engine/nav` |
+| Ways over the cells of the map grid, flat or on bodies in space: possible steps, room, straight lines, cheapest ways in parts, long ways over tiles, fields of costs, tables for the GPU | `engine/fledge/map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`, `map_tables.fdg`, `MapWays.h` | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`, `CellRouteGraph.h`, `GridStepMasks.h` in `engine/nav`, `engine/game/MapHpaSphere.cpp` |
+| Hashes (BLAKE2b, SHA-512), hidden bytes (XChaCha20-Poly1305), signatures (Ed25519) | `engine/fledge/blake.fdg`, `sealing.fdg`, `signing.fdg`, `Secrets.h` | `third_party/monocypher`, SHA-512 and base64 of `engine/mods/Ed25519.cpp` |
+| Trees of boxes and points for kernels, the nearest points, when boxes that move touch | package `spatial` of Fledge, `engine/fledge/space_rows.fdg`, `SpaceIndex.h` | `KdTree.h`, `RTree.h`, `SpatialTree.h`, `SweptBroadphase.h`, `GpuRTree.h`, `GpuLooseOctree.h` |
+| Content packs: names and patterns, the table of contents read and written, what goes to which file of a split pack, the report of sizes | `engine/fledge/pack_file.fdg` | the format code of `engine/pack/Pack.cpp` and `PackWriter.cpp`; files, keys, sealing and open packs are still C++ |
+| Baked light: regions and pages, the surface behind each texel, paths of light, smoothing, the pictures, probes | `engine/fledge/light_bake.fdg` | `Denoise.cpp`, `BakerProbes.cpp` and the algorithms of `Baker.cpp` in `engine/bake`; threads and scene building are still C++ |
+| Meshes that break or are cut: pieces around a blow, panes of glass, planes, new sides, joints, mass, neighbours | package `geometry` of Fledge, `engine/fledge/breaking.fdg`, `Breaking.h` | `engine/geometry/fracture`; the glue to turned boxes, convex hulls and convex parts comes back when those move into the package `geometry` |
+| Triangles for rays | `engine/fledge/ray_tree.fdg`, `RayTree.h` | `engine/spatial/TriangleBvh.h`, `engine/bake/Bvh.h` |
+| Units that keep clear of each other (ORCA), flocks, formations | `engine/fledge/crowd_rules.fdg`, `Crowd.h` | `Orca.h`, `Flocking.h`, `Formations.h` in `engine/nav` |
+| Angles of the simulation: sine, cosine, tangent, bearing, arc sine and cosine in turns | `engine/fledge/real.fdg` | nothing yet: `engine/core/FixedMath.cpp` stays until no C++ calls it |
+
+## For code of all areas
+
+- `real.Real` has the numbers and the angles of `engine/core/Fixed.h` and `FixedMath.h` for both numeric modes, to the bit. The
+  CTest `fledge_turns` compares them with the C++.
+- `engine/core/Random.h` is `random.pcg(seed, stream)` of the standard library, with the same numbers.
+
+- Arrays that C++ gives are read in place. Code that writes to one must take a `copy` first, else it changes the memory of the caller.
+
+- `vectors.fdg` has points in f32 with their operators for geometry and pictures.
+- Exported types have their names without a module in `generated/nemi_fdg.h` until two modules have the same one: a new type can rename an old
+  one (`Box` became `outline_Box`). Compile all of `nemi_fledge` after `generate.py`.
+
+## Measurements
+
+Linux x64, one core, old C++ / Fledge in milliseconds: the atlas of marks 107 / 82, the strips over edges 291 / 202, a tile 11 / 9, a
+carriageway 45 / 28.

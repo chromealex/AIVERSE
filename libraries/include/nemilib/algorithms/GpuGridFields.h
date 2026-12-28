@@ -1,11 +1,10 @@
 #pragma once
-#include "GridFields.h"
-#include "GridVolume.h"
 #include "engine/compute/shaders/generated/cell_fields.h"
+#include "engine/fledge/Grid.h"
 #include "engine/spatial/GpuComputeKernel.h"
-#include <optional>
 
 namespace nemi::lib {
+using fledge::GridConnectivity, fledge::GridVolume, fledge::VolumeConnectivity, fledge::validGrid;
 
 // GPU twins of the exact grid fields (Vulkan, GLES 3.1, Metal), bit-identical to
 // the CPU references:
@@ -20,10 +19,6 @@ namespace nemi::lib {
 //    volume of depth 1): BFS hop distance and component labels are unique
 //    (shortest hop count; the CPU labels a component with its smallest cell
 //    index), so min-relaxation passes until nothing changes reproduce them.
-// GPU-TWIN: exempt — gridWatershed: its key (bottleneck, hops, label) is not
-// monotone under extension (a smaller bottleneck can carry more hops), so only
-// the priority order of the CPU flood defines the result; an exact parallel
-// version needs one round per distinct key. It stays on the CPU.
 
 struct alignas(16) GpuGridParams {
     std::array<uint32_t,4> info{};   // width, height, depth / invert / loss, connectivity

@@ -10,7 +10,7 @@
 
 #include "engine/pack/PackWriter.h"
 #include "tools/atlas/AtlasMesh.h"
-#include "third_party/zstd/zstd.h"
+#include "engine/fledge/Zstd.h"
 
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -153,9 +153,8 @@ void blitMasked(Image& page, const Image& img, int x, int y, bool rotated, const
 }
 
 size_t zstdSize(const std::string& s) {
-    std::string z(ZSTD_compressBound(s.size()), '\0');
-    size_t n = ZSTD_compress(z.data(), z.size(), s.data(), s.size(), 3);
-    return ZSTD_isError(n) ? s.size() : n;
+    const size_t n = fledge::zstd(s, 3).size();
+    return n ? n : s.size();
 }
 
 std::string pageName(const std::string& groupKey, int n, const std::string& ext) {

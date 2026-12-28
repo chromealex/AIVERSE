@@ -181,9 +181,8 @@ void registerLocalizationOps(Workspace& ws) {
             const auto t = tables(ws, scope);
             const auto tb = i18n::openTable(t, p.getStr("lang"), scope);
             if (tb.language == tb.baseLang) throw std::runtime_error(tb.language + " is the source language");
-            const auto items = i18n::pendingStrings(tb.base, tb.baseLang, tb.target, tb.language, tb.todo);
-            Json r = i18n::pendingBatch(items, tb.language, tb.baseLang, size_t(std::max<int64_t>(0, p["limit"].integer(0))));
-            r.set("summary", Json::string(tb.language + ": к переводу " + std::to_string(items.size())));
+            Json r = i18n::pendingBatch(tb.base, tb.baseLang, tb.target, tb.language, tb.todo, size_t(std::max<int64_t>(0, p["limit"].integer(0))));
+            r.set("summary", Json::string(tb.language + ": к переводу " + std::to_string(r.getInt("count") + r.getInt("remaining"))));
             return r;
         }});
 

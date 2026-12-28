@@ -1,11 +1,13 @@
 #pragma once
-// What the headers of the Fledge parts share to call the C functions. Only for the .cpp files of this folder.
+// What the headers of the Fledge parts share to call the C functions. Only for .cpp files that wrap such functions.
 #include "generated/nemi_fdg.h"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <span>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -22,6 +24,16 @@ inline constexpr size_t kMost = size_t(std::numeric_limits<int32_t>::max());
 struct ThreadMemory {
     ~ThreadMemory() { nemi_fdg_thread_end(); }
 };
+
+// The same for small calls that come many times in a frame: what they gave stays until the next call of the thread, and all of it
+// goes when the thread ends. That costs nothing for each call, ThreadMemory about 50 ns. Windows has no safe moment for it.
+#ifdef _WIN32
+using SmallMemory = ThreadMemory;
+#else
+struct SmallMemory {
+    SmallMemory() { static thread_local ThreadMemory end; static_cast<void>(end); }
+};
+#endif
 
 // Fledge reads this memory in place; const goes only for functions that do not write to it.
 inline fl_arr_int view(std::span<const uint32_t> list) {
@@ -40,9 +52,36 @@ inline std::vector<uint32_t> copied(const fl_arr_int& list) {
 
 template<class Out, class List> std::vector<Out> copiedAs(const List& list) {
     std::vector<Out> out(static_cast<size_t>(list.len));
-    if (!out.empty()) std::memcpy(out.data(), list.ptr, out.size() * sizeof(Out));
+    if (!out.empty()) std::memcpy(static_cast<void*>(out.data()), list.ptr, out.size() * sizeof(Out));
     return out;
 }
+
+// Text for a call. A view without memory is the empty text, and what Fledge cannot take (2 GB) too.
+inline fl_str given(std::string_view text) {
+    return text.empty() || text.size() > kMost ? fl_str{"", 0} : fl_str{text.data(), int64_t(text.size())};
+}
+
+inline std::string text(const fl_str& from) {
+    return from.ptr ? std::string(from.ptr, size_t(from.len)) : std::string();
+}
+
+inline std::vector<std::string> texts(const fl_arr_str& list) {
+    std::vector<std::string> out;
+    out.reserve(size_t(list.len));
+    for (int64_t i = 0; i < list.len; ++i) out.push_back(text(list.ptr[i]));
+    return out;
+}
+
+// Texts for a call; `list` keeps them alive.
+struct GivenTexts {
+    std::vector<fl_str> list;
+    GivenTexts() = default;
+    GivenTexts(const std::vector<std::string>& from) {
+        list.reserve(from.size());
+        for (const std::string& s : from) list.push_back(given(s));
+    }
+    operator fl_arr_str() { return {list.data(), int64_t(list.size())}; }
+};
 
 // Memory of the caller as the array type that a function takes. The generated header numbers the types of functions that
 // exist for both numbers of the simulation (real.fdg), so code does not name them.

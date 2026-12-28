@@ -2,9 +2,8 @@
 #include "engine/compute/shaders/generated/groups.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include "engine/core/FixedMath.h"
-#include "Flocking.h"
-#include "Formations.h"
-#include "MultiAgentPaths.h"
+#include "engine/fledge/Crowd.h"
+#include "engine/fledge/GridWays.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -12,12 +11,11 @@
 namespace nemi::nav {
 
 // GPU twins of NAV stage 2d, Q47.16 fixed point (number.fdg), bit-identical:
-//  - Flock:     flockSteerAll (Flocking.h), one thread per agent over every other agent, obstacle push supplied.
-//  - Slots:     formationOffset + formationMarchFrame + formationSlot + formationSlot3D (Formations.h), one thread per
+//  - Flock:     fledge::flock (engine/fledge/Crowd.h), one thread per agent over every other agent, obstacle push supplied.
+//  - Slots:     fledge::formation, formationSlots and formationSlot3D, one thread per
 //               member; sin / cos read the same quarter-wave table as fxSinTurns (gpuSinTable).
-//  - Conflicts: mapfPairConflict (MultiAgentPaths.h) for every agent pair in parallel; the CPU picks the earliest
-//               (mapfFirstConflict order). CBS / cooperative A* themselves stay sequential best-first searches on the
-//               CPU; their heuristic fields are GpuGridNavigation's integration fields.
+//  - Conflicts: where two tracks meet, as fledge::gridMeeting, for every pair of agents at once. The ways themselves
+//               (fledge::gridTogether) are searched one after the other on the CPU.
 // A Vec3 is two uvec4: (x lo, x hi, y lo, y hi), (z lo, z hi, 0, 0).
 inline void gpuPushVec3(Vec3 v, std::vector<std::array<uint32_t, 4>>& out) {
     const uint64_t x = uint64_t(q16(v.x)), y = uint64_t(q16(v.y)), z = uint64_t(q16(v.z));
@@ -45,12 +43,12 @@ struct alignas(16) GpuGroupParams {
     std::array<uint32_t, 4> c4{};     // 1/4, -1
 };
 
-inline void gpuFlockAgent(const FlockAgent& a, Vec3 goal, Vec3 push, std::vector<std::array<uint32_t, 4>>& out) {
+inline void gpuFlockAgent(const fledge::FlockBird<Real>& a, Vec3 goal, Vec3 push, std::vector<std::array<uint32_t, 4>>& out) {
     const uint64_t id = uint64_t(a.id);
     out.push_back({uint32_t(id), uint32_t(id >> 32), 0, 0});
     gpuPushVec3(a.position, out); gpuPushVec3(a.velocity, out); gpuPushVec3(goal, out); gpuPushVec3(push, out);
 }
-inline GpuGroupParams gpuFlockParams(uint32_t agents, const FlockConfig& c) {
+inline GpuGroupParams gpuFlockParams(uint32_t agents, const fledge::FlockRules<Real>& c) {
     GpuGroupParams p;
     auto two = [](Real a, Real b) {
         const auto x = gpuGroupWords(a), y = gpuGroupWords(b);
@@ -69,13 +67,14 @@ inline void gpuSlotQuery(const GpuSlotQuery& s, std::vector<std::array<uint32_t,
     out.push_back({pt[0], pt[1], 0, 0});
     gpuPushVec3(s.groundDelta, out); gpuPushVec3(s.target, out); gpuPushVec3(s.leader, out);
 }
-// Paths packed for the Conflicts kernel.
-inline std::vector<uint32_t> gpuMapfPaths(const std::vector<MapfPath>& paths) {
-    std::vector<uint32_t> out(paths.size() + 1);
-    uint32_t at = uint32_t(paths.size() + 1);
-    for (size_t i = 0; i < paths.size(); ++i) { out[i] = at; at += uint32_t(paths[i].cells.size()); }
-    out[paths.size()] = at;
-    for (const auto& p : paths) out.insert(out.end(), p.cells.begin(), p.cells.end());
+// Tracks (the cell at each tick, -1 on a link) packed for the Conflicts kernel, the twin of fledge::gridMeeting for pairs.
+inline constexpr uint32_t kGpuOnLink = 0xfffffffeu;
+inline std::vector<uint32_t> gpuTracks(const std::vector<std::vector<int32_t>>& tracks) {
+    std::vector<uint32_t> out(tracks.size() + 1);
+    uint32_t at = uint32_t(tracks.size() + 1);
+    for (size_t i = 0; i < tracks.size(); ++i) { out[i] = at; at += uint32_t(tracks[i].size()); }
+    out[tracks.size()] = at;
+    for (const auto& t : tracks) for (int32_t cell : t) out.push_back(cell < 0 ? kGpuOnLink : uint32_t(cell));
     return out;
 }
 

@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "id": "fledge-gfx",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/fledge-gfx-shader-text.md",
+    "docs/agents/feature-policy.json",
+    "docs/features/fledge-gfx.json",
+    "docs/features/webgpu-web.json",
+    "docs/fledge/gfx.md",
+    "docs/webgpu.md",
+    "engine/fledge/GlslText.cpp",
+    "engine/fledge/exports/gfx.fdg",
+    "engine/fledge/generated/nemi_fdg.c",
+    "engine/fledge/generated/nemi_fdg.h",
+    "engine/fledge/glsl_text.fdg",
+    "engine/gfx/vulkan/VkGlslText.cpp",
+    "platform/cmake/fledge/gfx.cmake",
+    "tests/fledge/glsl_text.cpp",
+    "tools/fledge/generate.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Shader text for Vulkan and WebGPU in Fledge (engine/fledge/glsl_text.fdg) behind VkGlslText.h. The backends themselves are open.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "docs/fledge/gfx.md: parts, differences, GPU-TWIN and SIMD exemptions.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "The headers keep their functions.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Not applicable: nothing is written.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Milliseconds before and now in docs/fledge/gfx.md.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux x64 only. MSVC, macOS, iOS, Android and WebAssembly are open.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "None added.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "The tests need no window.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "tests/fledge/glsl_text.cpp holds the result of the C++ before for 20000 texts; tests/webgpu/glsl_text_test.cpp.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "docs/agent-handoffs/fledge-gfx-shader-text.md",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/fledge/gfx.md",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with code in another language; nothing to edit, call or show changes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

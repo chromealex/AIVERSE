@@ -10,11 +10,12 @@
 #include <vector>
 
 #include "Socket.h"
+#include "engine/fledge/NetWeb.h"
 #include "engine/pack/http/HttpRequest.h"
 
 namespace nemi::net {
 
-struct UrlParts { std::string scheme, host, path; uint16_t port = 0; };
+using UrlParts = fledge::web::Url;
 bool parseUrl(const std::string& url, UrlParts& out);   // http://host[:port]/path
 
 class HttpServer {

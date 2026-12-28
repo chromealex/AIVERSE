@@ -288,12 +288,11 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   (`NEMI_NO_LIGHT_GRID`, `NEMI_HW_SHADOW` on touch devices). The Vulkan backend applies `setGlslPrelude` like GL.
   Do not gate a mobile shading shortcut on `Backend::GLES3` alone: Vulkan on the Galaxy A05s otherwise ran the desktop path.
 
-## Light baker BVH moved to SPATIUM (2026-12-10)
+## The light baker is Fledge
 
-`engine/bake/Bvh.h` is an adapter over `spatial::TriangleBvh` (`engine/spatial/TriangleBvh.h`, header-only;
-`engine/bake/Bvh.cpp` removed from `nemi_bake`). Build (binned SAH), traversal and hit rules are the former
-baker code verbatim; `intersect`/`occluded` gained an optional `tmin` (default 0 = old behaviour). VIVID garment
-visibility uses the same BVH. `bake_tests` runs in the SPATIUM stage 42 full CTest (see that handoff).
+`engine/fledge/light_bake.fdg` draws surfaces into lightmap pages, follows the paths of light, smooths, fills and packs, and lights the probes;
+`ray_tree.fdg` (C++: `engine/fledge/RayTree.h`, also used by VIVID garment visibility) finds what a ray meets. `engine/bake/Baker.cpp` keeps
+threads, progress and the rows of a scene. The kernel `light_baker.fdg` is the twin: both draw the random numbers of a pair in the same order.
 
 ## GI / LumaWeave / shadow BVH builders via SPATIUM (2026-12-10, stage 43)
 

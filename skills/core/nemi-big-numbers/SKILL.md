@@ -5,15 +5,15 @@ description: Use exact big integers (BigNumber), deterministic fractional number
 
 # Huge numbers and number formatting
 
-Read `libraries/include/nemilib/strategy/BigNumber.h` and
-`docs/strategy-libraries.md`. Use these types only for an explicitly owned custom
+Read `engine/fledge/BigNumber.h` and `docs/strategy-libraries.md`. The code is the Fledge package `bignum`: Fledge
+code uses that directly, C++ includes `nemilib/strategy/BigNumber.h`. Use these types only for an explicitly owned custom
 economy. Do not replace Fixed simulation geometry or fork the meta wallet.
 
 ## BigNumber: exact integers
 
 - Input/output is decimal integer text; scientific notation, fractions and negative
   values are rejected. `decimal()` emits a canonical representation.
-- At most 456 base-10^9 limbs (4104 digits). `plus`, `minus`, `times`, `dividedBy(uint32)`
+- At most 456 base-10^9 limbs (4104 digits). `plus`, `minus`, `times`, `dividedBy` (1 to 2147483647)
   return optional results. Handle capacity, underflow and zero divisors before committing.
 
 ## BigFloat: fractional and astronomically large values
@@ -46,7 +46,7 @@ economy. Do not replace Fixed simulation geometry or fork the meta wallet.
 
 - Save via `strategy/Persistence.h` and NativeState (BigNumber kind 1, BigFloat kind 11,
   canonical text), never through double conversion.
-- Pure code links `NEMI::lib_big_numbers`; native OBJECT modules call
+- Pure code links `NEMI::lib_big_numbers`, which brings `nemi_fledge`; native OBJECT modules call
   `nemi_native_use_libraries(target big-numbers)`. Native example: `examples/native/strategy`.
 - Run `strategy_libraries` (limb carry/borrow, BigFloat rounding, roots, log10,
   pinned determinism sequence, formatting tables, malformed saves) and `strategy_native.py`.

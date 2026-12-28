@@ -82,3 +82,8 @@ docs/handoffs/rt-accel-2026-11-29.md export-ignore
 docs/handoffs/rt-materials-2026-11-29.md export-ignore
 docs/handoffs/strata-cooked-streaming-2026-11-30.md export-ignore
 docs/qa/vivid-unreal-animation-source-2026-11-20.md export-ignore
+# Made by tools/fledge/generate.py: never merged by line, made again after a merge.
+engine/fledge/generated/* -merge
+apps/editor/fledge/generated/* -merge
+games/bunker-wars/fledge/generated/* -merge
+engine/fledge/scripts/generated/* -merge

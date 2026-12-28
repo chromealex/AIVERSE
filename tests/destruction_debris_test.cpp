@@ -212,8 +212,6 @@ static void contacts() {
     NEMI_TEST_CHECK(ds::validDebrisSpin({q, {}, {}}));
     const double angle = 2.0 * std::atan2(double(q[1]), double(q[3]));
     NEMI_TEST_CHECK(angle > 0.9 && angle < 1.1);
-    NEMI_TEST_CHECK(ds::debrisIsqrt(0) == 0 && ds::debrisIsqrt(15) == 3 && ds::debrisIsqrt(16) == 4 &&
-                       ds::debrisIsqrt(0xffffffffu) == 65535);
     // Identity rotation: extent == half exactly; 90 degrees about y swaps x and z.
     const std::array<std::int32_t, 4> half{256, 128, 64, 0};
     NEMI_TEST_CHECK(ds::debrisExtent({0, 0, 0, 16384}, half) == half);

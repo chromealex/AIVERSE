@@ -51,6 +51,7 @@ public:
     bool number(std::string_view name, int64_t& out) const;
     bool firstNumber(int64_t& out) const;  // plural selector when no "count" is given
 private:
+    friend std::string format(std::string_view pattern, const Args& args);
     struct A { std::string name, text; int64_t n = 0; bool isNum = false; };
     std::vector<A> args_;
 };
@@ -70,8 +71,8 @@ public:
     const std::map<std::string, Entry, std::less<>>& entries() const { return entries_; }
     const std::map<std::string, std::string, std::less<>>& meta() const { return meta_; }
     void set(const std::string& key, Entry e) { entries_[key] = std::move(e); }
+    std::string json() const;   // the entries, for engine/fledge/string_table.fdg
 private:
-    void mergeObject(const Json& obj, const std::string& prefix);
     std::map<std::string, Entry, std::less<>> entries_;
     std::map<std::string, std::string, std::less<>> meta_;
 };
@@ -140,5 +141,7 @@ struct Issue {
 // mismatches, missing plural forms, unbalanced braces.
 std::vector<Issue> check(const Catalog& base, const std::string& baseLanguage,
                          const Catalog& lang, const std::string& language);
+// The issues in an answer of string_table.fdg, three texts each, from `at` on.
+std::vector<Issue> issuesIn(const std::vector<std::string>& answer, size_t at, const std::string& language);
 
 } // namespace nemi::i18n

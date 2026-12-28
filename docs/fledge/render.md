@@ -1,0 +1,79 @@
+# Fledge in the engine: render
+
+Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the engine](../fledge-in-engine.md).
+
+| Part | In Fledge | It took the place of |
+| --- | --- | --- |
+| Textures in blocks (ETC2, EAC, BC1 to BC5, BC7) and their files: KTX2, DDS, BLP with its JPEG | `texture_blocks.fdg`, `texture_files.fdg`, `texture_blp.fdg` | `engine/render/TextureCodec.cpp`, `ImageDds.cpp`, `ImageBlp.cpp` |
+| Pictures packed in BC1, BC3, BC4 and BC5, smaller levels, DDS files of them | `texture_pack.fdg` | the code in `engine/render/TextureBcEncode.h` |
+| Files of models: OBJ with its materials, PLY, STL, 3DS; tangents | `model_draft.fdg` (what a reader makes, shared calculations), `model_obj.fdg`, `model_ply.fdg`, `model_stl.fdg`, `model_3ds.fdg` | `engine/render/ModelObj.cpp`, `ModelPly.cpp`, `Model3ds.cpp`, `generateTangents` in `Model.cpp` |
+| Files of models of games: VOX and VXL (cubes), MDX and MDL (Warcraft III), 3DO with GAF pictures (Total Annihilation), W3D (Generals) | `voxel_shape.fdg`, `model_vox.fdg`, `model_vxl.fdg`; `mdx_data.fdg`, `mdx_file.fdg`, `mdx_text.fdg`, `model_mdx.fdg`; `gaf.fdg`, `model_3do.fdg`; `w3d_file.fdg`, `model_w3d.fdg` | `engine/render/ModelVox.cpp`, `ModelMdx.cpp`, `ModelMdl.cpp`, `ModelMdxData.h`, `Model3do.cpp`, `ModelW3d.cpp` |
+| Maps of Quake III, BSP, with their scripts | `model_bsp.fdg`, `bsp_scripts.fdg` | `engine/render/ModelBsp.cpp`, `BspShaderImages.h` |
+| Collada, DAE | `model_dae.fdg`, `dae_data.fdg` (sources, materials), `dae_shape.fdg`, `dae_nodes.fdg`, `dae_motion.fdg`; `xml.fdg` | `engine/render/ModelDae.cpp` |
+| glTF 2.0, .gltf and .glb | `model_gltf.fdg`, `gltf_data.fdg` (buffers, accessors), `gltf_looks.fdg` (pictures, materials), `gltf_shape.fdg`, `gltf_scene.fdg` | `engine/render/ModelGltf.cpp` |
+| Pictures drawn from a description, their noise and cells | `texture_gen.fdg` | the code in `engine/render/TextureGen.cpp` |
+| The relief of a surface from its map of normals | `macro_relief.fdg` | the code in `engine/render/MacroNormal.cpp` |
+| Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
+
+## Textures
+
+`engine/render/TextureCodec.h`, `DdsTexture.h` and `TextureBcEncode.h` declare the functions, `engine/fledge/TextureFiles.cpp` and
+`TexturePack.cpp` call the Fledge code. A picture is unpacked in one call (`decodePicture`); a call for one block (`decodeBlock`) costs
+1 µs, so do not call it for each block of a picture.
+
+Different from the C++ before:
+
+- A KTX2 or DDS file larger than 2 GB is refused.
+- All levels of a KTX2 file are checked before the first is unpacked, so a file with several faults may be refused with another message.
+- A JPEG in a BLP whose channels do not divide each other (3 to 2) is read in proportion; the C++ read outside its memory. Values beyond
+  the range of an integer go to its end.
+
+2048 x 2048 pixels to RGBA, milliseconds before and now (Linux container, x64, GCC, other work on the machine): ETC2 21 / 32, ETC2 with
+alpha 25 / 41, EAC 12 / 31, BC1 8 / 25, BC3 12 / 28, BC4 10 / 24, BC5 63 / 38, BC7 130 / 90. These are paths of a graphics card without the
+format and of tools: the client gives the blocks to the card.
+
+Noise of 1024 x 1024 pixels packed: BC1 21 / 13, BC3 38 / 39, BC4 22 / 28, BC5 42 / 54; the next smaller level 9 / 17, of colours 47 / 21, of
+normals 11 / 16.
+
+`GPU-TWIN: exempt` for reading files: the work is a stream of bits at load time, and a card that has the format takes the blocks as they are.
+Packing and smaller levels have their twin in `engine/compute/shaders/block_textures.fdg`. `SIMD: exempt`: the C compiler makes vectors of
+the loops where it can; blocks go through tables and bits.
+
+A generated picture takes a seed of 53 bits (the C++ took 64). 1024 x 1024 pixels, milliseconds before and now: noise 145 / 172, brick 123 / 144,
+wood 181 / 206, hexagons 88 / 89. `engine/render/shaders/texture_patterns.fdg` is the twin on the graphics card.
+
+## Relief
+
+`engine/render/MacroNormal.h` declares the functions. 512 x 512 normals, 767 rounds: 1.4 / 2.8 seconds; it runs at import only. One sample of a
+relief: 65 / 120 ns. `GPU-TWIN: exempt`: each round needs sums over the whole tile in a fixed order, and the result is a part of the asset.
+
+## STRATA
+
+`strata.fdg` builds the whole tree in one call; `engine/render/StrataBuilder.h` and `StrataSeamTopology.h` declare it. A mesh with both a triangle
+that names a point twice and an edge that is there twice may be refused for the other of the two. 500000 triangles: 5.6 / 6.3 seconds.
+What works on a group gives back a number, so that its memory is free at once: with arrays as results the same took 15.8 seconds.
+`GPU-TWIN: exempt`: work at import, whose steps depend on each other. `SIMD: exempt`: tables of points and edges.
+
+## Models
+
+`engine/render/GltfDress.cpp` keeps what materials of glTF say about light inside of things and about MACRO, until `Subsurface.h` and
+`MacroMaterial.h` are in Fledge. `engine/render/Xml.h` stays until the headers of Studio that read XML use `xml.fdg`.
+
+A reader makes a `Draft` of vertices, triangles, meshes, nodes, materials and movements. `exports/render.fdg` gives it to
+`engine/render/ModelFiles.cpp` piece by piece, which makes a `Model` of it until `Model` itself is in Fledge. A reader asks for pictures and
+files next to the model through calls (`Host`). A new format needs a file `model_<format>.fdg` with `read`, one line in
+`model_files.fdg` and a function in `ModelFiles.cpp`.
+
+Different from the C++ before: numbers in text are decimal, so `0x10` is 0 (PLY and STL took it through `strtod`); a file larger than 2 GB is
+refused; an element of a PLY without properties takes no time, whatever its count; a byte 0 in the text of an
+MDL is refused (the C++ never came to an end); a VOX whose scene names a shape without models has nothing there (the C++ read outside its memory);
+a W3D object on bone 4294967295 is on the first (likewise), and a fault in the file of its tree or of movements names that file.
+
+In glTF a skinned mesh without normals keeps the joints of its vertices (the C++ read them outside of its memory). JSON is read by the standard:
+no `//` comments and no comma before a closing bracket; the message about a fault in it is another one. An accessor of 2^30 numbers is refused.
+
+A square of 700 x 700 places as OBJ, 49 MB, milliseconds before and now: 3740 / 532. An STL of 500000 triangles: 78 / 126.
+A VOX with a ball of 200 cubes across: 392 / 314. A DAE of 400 x 400 places, 9 MB: 236 / 96.
+A GLB of 700 x 700 places, 29 MB: 78 / 139, with a skin 1590 / 436.
+
+`GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.

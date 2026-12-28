@@ -1,66 +1,39 @@
-// Replica client: hello, snapshot decode (hostile input), interpolation buffer, render clock, input frames
-// (docs/replica.md).
-//
-// Render clock: every snapshot gives a transit sample (local arrival - server time of its tick). A leaky minimum
-// of them (a lower sample resets it, else it rises kTransitLeak ms per ms) is the fastest path and follows a
-// server whose clock runs up to that much slow; "newest server time" = now - that minimum. Render time chases
-// newest server time - delay by running at most maxClockAdjust fast or slow, so it is monotonic and smooth.
+// Replica client: hello, reliable values, input frames and callbacks (docs/replica.md). Reading snapshots, the moments that
+// are kept of each object, what is shown between them and the clock are Fledge (replica_client.fdg).
 #include <algorithm>
-#include <cmath>
 #include <map>
 #include <unordered_map>
+#include "engine/fledge/Call.h"
 #include "engine/net/replica/ReplicaWire.h"
 
 namespace nemi::net::replica {
 using namespace wire;
+using namespace nemi::fledge::detail;
 
 namespace {
 const Value kEmpty{};
-constexpr size_t kMaxHistory = 32;
 constexpr size_t kKeepFrames = 64;
+constexpr int kRoom = 8, kMostRoom = 34;        // moments that are kept of an object: as a rule, and at most
 constexpr int kMaxMessagesPerPoll = 4096;
 constexpr uint32_t kAckKeepaliveMs = 50;
-constexpr double kTransitLeak = 0.04;     // the transit minimum rises this much per ms without a lower sample
-// Rate = 1 + Kp * error + Ki * integral(error), clamped to maxClockAdjust: critically damped (~2 s), and the
-// integral removes the steady error against a server clock that runs a few % slow or fast.
-constexpr double kClockGain = 1.0 / 1000;   // per ms of error (50 ms behind: 5 % fast)
-constexpr double kClockIntegral = 2.5e-7;   // per ms of error per ms
 
-float lerp(float a, float b, float t) { return a + (b - a) * t; }
-
-Value slerp(const Value& a, const Value& b, float t) {
-    double d = 0;
-    for (size_t i = 0; i < 4; ++i) d += double(a.f[i]) * b.f[i];
-    float sign = d < 0 ? -1.0f : 1.0f;
-    d = std::fabs(d);
-    double wa, wb;
-    if (d > 0.9995) { wa = 1 - t; wb = t; }        // nearly equal: normalised lerp
-    else {
-        double th = std::acos(std::min(1.0, d)), s = std::sin(th);
-        wa = std::sin((1 - t) * th) / s; wb = std::sin(t * th) / s;
-    }
-    Value o;
-    double len = 0;
-    for (size_t i = 0; i < 4; ++i) { o.f[i] = float(wa * a.f[i] + wb * sign * b.f[i]); len += double(o.f[i]) * o.f[i]; }
-    len = std::sqrt(len);
-    if (len > 1e-9) for (auto& c : o.f) c = float(c / len);
-    return o;
+template <class T> Items all(const std::vector<T>& list) { return items(std::span(list)); }
+template <class T> Items one(const T& x) { return items(std::span(&x, 1)); }
+void put(Value& out, const ReplicaValue& v) {
+    out.i = v.whole;
+    out.f = {v.x, v.y, v.z, v.w};
 }
 } // namespace
 
 struct Client::Impl {
-    struct Sample { double t; std::vector<Value> v; };   // v: snapshot fields in layout order
     uint64_t nextIncarnation = 0;
     struct Obj {
         uint64_t incarnation = 0;
-        ClassId cls = 0;
-        uint8_t owner = 0, gen = 0;
-        std::vector<Value> v;                            // every field (reliable ones from the store)
-        std::vector<uint64_t> q;                         // quantized snapshot slots (delta baselines)
-        std::deque<Sample> hist;
+        int32_t row = 0;                                 // in `held`
+        mutable std::vector<Value> v;                    // every field; those of snapshots are put here when somebody asks (latest)
     };
+    struct Kept { int32_t times, past; };
     struct Reliable { ClassId cls = 0; uint8_t gen = 0; std::map<int, Value> v; };
-    struct Entry { ObjectId id; bool create; ClassId cls; uint8_t gen; uint64_t mask; size_t q; };
 
     Schema schema;
     Layout layout;
@@ -78,68 +51,51 @@ struct Client::Impl {
     uint64_t lastPacketAt = 0, now = 0;
     std::unordered_map<ObjectId, Obj> objs;
     std::unordered_map<ObjectId, Reliable> reliable;
-    double newestMs = 0;
     // clock
-    double transit = 0, transitAt = 0;               // leaky minimum of local arrival - server time, and when
-    double lastTransit = 0, jitter = 0, renderT = 0, delay = 0, rateI = 0;
-    double seqSeen = 0, seqLost = 0;                 // decaying counts of snapshot sequence numbers / gaps
-    bool haveClock = false, underrun = false;
-    uint64_t clockAt = 0;
+    ReplicaClock clock{};
+    uint64_t turn = 1;                               // goes up when what sample() shows may change
     std::deque<std::pair<uint32_t, uint64_t>> inputSentAt;   // first send time of recent input frames
     uint32_t rttSample = 0;
     ClientStats stats;
-    std::vector<Entry> entries;
-    std::vector<uint64_t> qbuf;
-    std::vector<ObjectId> removed;
+    std::vector<ReplicaKnown> known;                 // the same objects by number
+    std::vector<ReplicaHeld> held;
+    std::vector<int32_t> freeHeld;
+    mutable std::vector<uint64_t> shownAt;           // by row of `held`: the turn whose values are there
+    mutable size_t nextKnown = 0, ahead = 1;         // see show()
+    std::vector<uint64_t> numbers;                   // quantized values of all objects (delta baselines)
+    std::vector<double> times;                       // of the moments of all objects
+    mutable std::vector<ReplicaValue> past;          // their values, and behind them those that are shown
+    std::vector<std::array<std::vector<Kept>, 2>> freeKept;   // by class: with the usual room and with the most
+    std::vector<std::vector<int32_t>> freeNumbers;   // by class
+    std::vector<ReplicaEntry> entries = std::vector<ReplicaEntry>(64);
+    std::vector<uint64_t> came = std::vector<uint64_t>(512);
+    std::vector<int32_t> removed = std::vector<int32_t>(64);
 
-    Impl(const Schema& s, std::unique_ptr<Conn> c, ClientOptions o) : schema(s), layout(s), opt(o), conn(std::move(c)) {
+    Impl(const Schema& s, std::unique_ptr<Conn> c, ClientOptions o) : schema(s), layout(s), opt(o), conn(std::move(c)), freeKept(s.size()), freeNumbers(s.size()) {
         opt.inputRedundancy = std::clamp(opt.inputRedundancy, 1, int(kMaxInputFramesPerPacket));
         if (!(opt.maxClockAdjust >= 0)) opt.maxClockAdjust = 0;
         opt.maxClockAdjust = std::min(opt.maxClockAdjust, 0.5f);
-        delay = double(opt.interpolationDelayMs);
+        clock.late = double(opt.interpolationDelayMs);
     }
 
     double interval() const { return 1000.0 / std::max<uint16_t>(snapRate, 1); }
-    double loss() const { return seqSeen > 0 ? seqLost / seqSeen : 0; }
-    double renderTime() const { return renderT; }
-    double newestServerTime() const { return haveClock ? double(now) - transit : 0; }
+    double newestServerTime() const { return clock.runs ? double(now) - clock.way : 0; }
     uint32_t rtt() const { uint32_t r = conn ? conn->rttMs() : 0; return r ? r : rttSample; }
 
-    double targetDelay() const {
-        if (!opt.adaptiveDelay) return double(opt.interpolationDelayMs);
-        const double lo = opt.minDelayMs ? double(opt.minDelayMs) : interval();
-        const double hi = std::max(lo, double(opt.maxDelayMs));
-        return std::clamp((1.5 + std::min(1.0, loss() * 25)) * interval() + 4 * jitter, lo, hi);
-    }
-
-    void clockSample(double t) {
-        const double x = double(now) - t;
-        if (haveClock) jitter += (std::fabs(x - lastTransit) - jitter) / 16;   // RFC 3550 interarrival jitter
-        lastTransit = x;
-        if (!haveClock) { transit = x; transitAt = double(now); }
-        transit = std::min(x, transit + kTransitLeak * (double(now) - transitAt));
-        transitAt = double(now);
-        if (!haveClock) { haveClock = true; clockAt = now; delay = targetDelay(); renderT = newestServerTime() - delay; }
+    ReplicaPace pace() const {
+        return {double(opt.interpolationDelayMs), double(opt.minDelayMs), double(opt.maxDelayMs), interval(), double(opt.maxClockAdjust),
+                double(opt.clockSnapMs), opt.adaptiveDelay};
     }
 
     // Advances render time to `now`: rate 1 +- maxClockAdjust towards newest server time - delay.
     void advanceClock() {
-        if (!haveClock) return;
-        const double dt = double(now - std::min(now, clockAt));
-        clockAt = now;
-        delay += (targetDelay() - delay) * std::min(1.0, dt / 1000.0);   // ~1 s to follow a new jitter level
-        const double target = newestServerTime() - delay;
-        const double err = target - (renderT + dt);
-        const double lim = double(opt.maxClockAdjust);
-        if (std::fabs(err) > double(opt.clockSnapMs)) { renderT = target; rateI = 0; ++stats.clockSnaps; }
-        else {
-            rateI = std::clamp(rateI + err * dt * kClockIntegral, -lim, lim);
-            renderT += dt * (1 + std::clamp(err * kClockGain + rateI, -lim, lim));
-        }
-        const bool under = haveSnapshot && renderT > newestMs;
-        if (under && !underrun) ++stats.underruns;
-        if (under) stats.underrunMs += uint64_t(dt);
-        underrun = under;
+        ++turn;
+        const uint64_t passed = now - std::min(now, clock.at);
+        const SmallMemory memory;
+        const int said = nemi_fdg_replica_clock_goes(one(clock), pace(), now, haveSnapshot);
+        if (said & 1) ++stats.clockSnaps;
+        if (said & 2) stats.underrunMs += passed;
+        if (said & 4) ++stats.underruns;
     }
 
     void sendRaw(const Bytes& b, bool latest) {
@@ -163,7 +119,7 @@ struct Client::Impl {
         uint8_t gen = r.u8();
         uint8_t f = r.u8();
         if (!r.ok() || id == 0 || id >= kMaxObjectId || cls >= layout.classes.size() || f >= layout.classes[cls].fields.size() ||
-            layout.classes[cls].fields[f].snapshot) { ++stats.dropped; return; }
+            layout.classes[cls].fields[f].snap >= 0) { ++stats.dropped; return; }
         Value v;
         if (delta) {
             auto base = reliable.find(id);
@@ -179,7 +135,7 @@ struct Client::Impl {
         if (rs.cls != cls || rs.gen != gen) { rs.v.clear(); rs.cls = cls; rs.gen = gen; }
         rs.v[f] = v;
         auto it = objs.find(id);
-        if (it != objs.end() && it->second.cls == cls && it->second.gen == gen) it->second.v[f] = v;
+        if (it != objs.end() && held[size_t(it->second.row)].kind == cls && held[size_t(it->second.row)].age == gen) it->second.v[f] = v;
         if (self->onReliableChange) self->onReliableChange(id, f);
     }
 
@@ -200,95 +156,30 @@ struct Client::Impl {
         if (self->onMessage) self->onMessage(channel, payload);
     }
 
-    static ObjectId nextId(BitReader& br, ObjectId prev, bool first) {
-        uint32_t d = br.var();
-        uint64_t id = first ? uint64_t(d) : uint64_t(prev) + d + 1;
-        return id == 0 || id >= kMaxObjectId ? 0 : ObjectId(id);
-    }
-
-    // Parses the whole snapshot first; nothing is applied unless it is well formed.
+    // Nothing of a snapshot is applied unless all of it is well formed.
     void handleSnapshot(const Bytes& m) {
         if (!welcomed) { ++stats.dropped; return; }
-        BitReader br(m.data() + 1, m.size() - 1);
-        uint32_t seq = uint32_t(br.get(32)), tick = uint32_t(br.get(32)), applied = uint32_t(br.get(32));
-        if (!br.ok() || seq == 0) { ++stats.dropped; return; }
-        if (seq <= newest) return;                                     // older than what we have
-        removed.clear(); entries.clear(); qbuf.clear();
-        uint32_t nrem = br.var();
-        if (!br.ok() || nrem > kMaxListCount || nrem > br.remaining()) { ++stats.dropped; return; }
-        ObjectId prev = 0;
-        for (uint32_t i = 0; i < nrem; ++i) {
-            ObjectId id = nextId(br, prev, i == 0);
-            if (!br.ok() || !id) { ++stats.dropped; return; }
-            removed.push_back(id); prev = id;
+        const SmallMemory memory;
+        ReplicaHead head;
+        while ((head = nemi_fdg_replica_read(all(m), newest, all(known), all(held), all(numbers), all(layout.rows), all(layout.snaps), layout.classBits, all(removed),
+                                             all(entries), all(came))).fate == 3) {
+            removed.resize(removed.size() * 2);
+            entries.resize(entries.size() * 2);
+            came.resize(came.size() * 2);
         }
-        uint32_t nent = br.var();
-        if (!br.ok() || nent > kMaxListCount || nent > br.remaining()) { ++stats.dropped; return; }
-        prev = 0;
-        for (uint32_t i = 0; i < nent; ++i) {
-            Entry e{};
-            e.id = nextId(br, prev, i == 0);
-            if (!br.ok() || !e.id) { ++stats.dropped; return; }
-            prev = e.id;
-            e.create = br.flag();
-            const Obj* base = nullptr;
-            if (e.create) {
-                e.cls = ClassId(br.get(layout.classBits));
-                e.gen = uint8_t(br.get(kGenBits));
-                if (!br.ok() || e.cls >= layout.classes.size()) { ++stats.dropped; return; }
-            } else {
-                auto it = objs.find(e.id);
-                if (it == objs.end() || std::binary_search(removed.begin(), removed.end(), e.id)) { ++stats.dropped; return; }
-                base = &it->second;
-                e.cls = base->cls;
-                e.gen = base->gen;
-            }
-            const ClassLayout& L = layout.classes[e.cls];
-            e.mask = e.create ? ~uint64_t(0) : br.get(L.maskBits);
-            e.q = qbuf.size();
-            qbuf.resize(qbuf.size() + size_t(L.slots), 0);
-            for (int k = 0; k < L.maskBits; ++k) {
-                if (!(e.mask & (uint64_t(1) << k))) continue;
-                if (k >= int(L.snapFields.size())) { qbuf[e.q + size_t(L.ownerSlot)] = br.get(8); continue; }
-                const FieldLayout& f = L.fields[size_t(L.snapFields[size_t(k)])];
-                uint64_t* out = &qbuf[e.q + size_t(f.slot)];
-                if (base && f.delta && br.flag()) {
-                    // difference to the value we hold (the server only does this once our copy is confirmed)
-                    const int w = int(br.get(kDeltaWidthBits));
-                    for (int a = 0; a < f.comps; ++a) {
-                        const int64_t v = int64_t(base->q[size_t(f.slot + a)]) + unzigzag(br.get(w));
-                        if (v < 0 || uint64_t(v) > f.steps) { ++stats.dropped; return; }
-                        out[a] = uint64_t(v);
-                    }
-                    continue;
-                }
-                for (int a = 0; a < f.comps; ++a) out[a] = br.get(f.bits);
-            }
-            if (!br.ok()) { ++stats.dropped; return; }
-            entries.push_back(e);
-        }
-        if (br.remaining() >= 8) { ++stats.dropped; return; }        // trailing garbage
+        if (head.fate == 2) return;                                    // older than what we have
+        if (head.fate != 0) { ++stats.dropped; return; }
 
-        // ---- apply
-        if (newest) {
-            const double gap = double(std::min<uint32_t>(seq - newest, 64));
-            seqSeen = seqSeen * 0.98 + gap;
-            seqLost = seqLost * 0.98 + gap - 1;
-        }
-        if (newest && seq - newest <= 32) {
-            const uint32_t d = seq - newest;
-            ackBits = uint32_t((uint64_t(ackBits) << d) | (uint64_t(1) << (d - 1)));
-        } else {
-            ackBits = 0;
-        }
+        const auto seq = uint32_t(head.seq), applied = uint32_t(head.input);
+        const uint32_t gap = newest ? seq - newest : 0;
+        ackBits = gap && gap <= 32 ? uint32_t((uint64_t(ackBits) << gap) | (uint64_t(1) << (gap - 1))) : 0;
         newest = seq;
         ackDirty = true;
         lastApplied = applied;
-        latestTick = tick;
+        latestTick = uint32_t(head.tick);
         ++stats.snapshots;
-        const double t = double(tick) * 1000.0 / tickRate;
-        clockSample(t);
-        newestMs = t;
+        const double t = double(latestTick) * 1000.0 / tickRate;
+        nemi_fdg_replica_clock_snapshot(one(clock), pace(), now, t, gap);
         while (!inputSentAt.empty() && int32_t(inputSentAt.front().first - applied) < 0) inputSentAt.pop_front();
         if (!inputSentAt.empty() && inputSentAt.front().first == applied) {
             rttSample = uint32_t(std::min<uint64_t>(now - std::min(now, inputSentAt.front().second), 60000));
@@ -296,61 +187,129 @@ struct Client::Impl {
         }
 
         std::vector<std::pair<ObjectId, bool>> events;   // id, created (false: destroyed)
-        for (ObjectId id : removed)
-            if (objs.erase(id)) events.push_back({id, false});
-        for (auto& e : entries) {
-            const ClassLayout& L = layout.classes[e.cls];
-            auto it = objs.find(e.id);
-            if (e.create && it != objs.end() && (it->second.cls != e.cls || it->second.gen != e.gen)) {
-                objs.erase(it); events.push_back({e.id, false}); it = objs.end();
-            }
-            if (it == objs.end()) {
-                Obj o;
-                o.incarnation = ++nextIncarnation;
-                o.cls = e.cls;
-                o.gen = e.gen;
-                o.v.assign(L.fields.size(), Value{});
-                o.q.assign(size_t(L.slots), 0);
-                auto rs = reliable.find(e.id);
-                if (rs != reliable.end()) {
-                    // values of the previous object behind this id (its Forget is late) are never shown
-                    if (rs->second.cls == e.cls && rs->second.gen == e.gen) for (auto& [f, v] : rs->second.v) o.v[size_t(f)] = v;
-                    else reliable.erase(rs);
-                }
-                it = objs.emplace(e.id, std::move(o)).first;
-                events.push_back({e.id, true});
-            }
-            Obj& o = it->second;
-            for (int k = 0; k < L.maskBits; ++k) {
-                if (!(e.mask & (uint64_t(1) << k))) continue;
-                if (k >= int(L.snapFields.size())) { o.owner = uint8_t(qbuf[e.q + size_t(L.ownerSlot)]); continue; }
-                int fi = L.snapFields[size_t(k)];
-                const FieldLayout& f = L.fields[size_t(fi)];
-                dequantize(f, &qbuf[e.q + size_t(f.slot)], o.v[size_t(fi)]);
-                for (int a = 0; a < f.comps; ++a) o.q[size_t(f.slot + a)] = qbuf[e.q + size_t(f.slot + a)];
-            }
-            addSample(o, L, t);
+        for (int i = 0; i < head.removed; ++i) {
+            const auto it = objs.find(ObjectId(removed[size_t(i)]));
+            if (it != objs.end()) { drop(it); events.push_back({ObjectId(removed[size_t(i)]), false}); }
         }
+        for (int i = 0; i < head.entries; ++i) {
+            ReplicaEntry& e = entries[size_t(i)];
+            if (e.row < 0) {
+                const auto id = ObjectId(e.thing);
+                auto it = objs.find(id);
+                if (it != objs.end() && (held[size_t(it->second.row)].kind != e.kind || held[size_t(it->second.row)].age != e.age)) {
+                    drop(it); events.push_back({id, false}); it = objs.end();
+                }
+                if (it == objs.end()) { it = objs.emplace(id, appear(id, e)).first; events.push_back({id, true}); }
+                e.row = it->second.row;
+            }
+            makeRoom(held[size_t(e.row)]);
+        }
+        nemi_fdg_replica_apply(all(layout.rows), all(layout.snaps), items(std::span(entries).first(size_t(head.entries))), all(came), all(held),
+                               all(numbers), all(times), all(past), t, interval(), clock.shown);
+        ++turn;
         haveSnapshot = true;
+        if (!events.empty()) listKnown(events);
         for (auto& [id, created] : events) {
             if (created) { if (self->onCreate && objs.count(id)) self->onCreate(id); }
             else if (self->onDestroy) self->onDestroy(id);
         }
     }
 
-    void addSample(Obj& o, const ClassLayout& L, double t) {
-        Sample s{t, {}};
-        s.v.reserve(L.snapFields.size());
-        for (int fi : L.snapFields) s.v.push_back(o.v[size_t(fi)]);
-        if (!o.hist.empty()) {
-            // The object was absent from snapshots in between (unchanged or starved): hold its old value
-            // until one interval before this sample instead of crawling from it over the whole gap.
-            const double gap = t - o.hist.back().t;
-            if (gap > 1.5 * interval()) { Sample hold = o.hist.back(); hold.t = t - interval(); o.hist.push_back(std::move(hold)); }
+    template <class T> static int32_t taken(std::vector<int32_t>& spare, std::vector<T>& pool, size_t count) {
+        if (spare.empty()) {
+            pool.resize(pool.size() + count);
+            return int32_t(pool.size() - count);
         }
-        o.hist.push_back(std::move(s));
-        const double rt = renderTime();
-        while (o.hist.size() > 2 && (o.hist[1].t <= rt || o.hist.size() > kMaxHistory)) o.hist.pop_front();
+        const int32_t at = spare.back();
+        spare.pop_back();
+        return at;
+    }
+
+    Kept keep(size_t cls, int room) {
+        auto& spare = freeKept[cls][room != kRoom];
+        if (spare.empty()) {
+            times.resize(times.size() + size_t(room));
+            const int more = (room + 1) * layout.rows[cls].snaps;     // and one for what is shown
+            past.resize(past.size() + size_t(more));
+            return {int32_t(times.size()) - room, int32_t(past.size()) - more};
+        }
+        const Kept k = spare.back();
+        spare.pop_back();
+        return k;
+    }
+
+    // A snapshot adds at most two moments.
+    void makeRoom(ReplicaHeld& h) {
+        if (h.moments + 2 <= h.room) return;
+        const Kept k = keep(size_t(h.kind), kMostRoom);
+        std::copy_n(times.begin() + h.times, h.moments, times.begin() + k.times);
+        std::copy_n(past.begin() + h.past, h.moments * layout.rows[size_t(h.kind)].snaps, past.begin() + k.past);
+        freeKept[size_t(h.kind)][0].push_back({h.times, h.past});
+        h.room = kMostRoom;
+        h.times = k.times;
+        h.past = k.past;
+    }
+
+    Obj appear(ObjectId id, const ReplicaEntry& e) {
+        const ClassRow& L = layout.rows[size_t(e.kind)];
+        Obj o;
+        o.incarnation = ++nextIncarnation;
+        o.v.assign(size_t(L.fields), Value{});
+        const int32_t at = taken(freeNumbers[size_t(e.kind)], numbers, size_t(L.slots));
+        std::fill_n(numbers.begin() + at, L.slots, 0);
+        const Kept k = keep(size_t(e.kind), kRoom);
+        o.row = taken(freeHeld, held, 1);
+        shownAt.resize(held.size());
+        held[size_t(o.row)] = {e.kind, e.age, at, 0, kRoom, k.times, k.past};
+        const auto rs = reliable.find(id);
+        if (rs != reliable.end()) {
+            // values of the previous object behind this id (its Forget is late) are never shown
+            if (rs->second.cls == e.kind && rs->second.gen == e.age) for (auto& [f, v] : rs->second.v) o.v[size_t(f)] = v;
+            else reliable.erase(rs);
+        }
+        return o;
+    }
+
+    void drop(std::unordered_map<ObjectId, Obj>::iterator it) {
+        const ReplicaHeld& h = held[size_t(it->second.row)];
+        freeNumbers[size_t(h.kind)].push_back(h.at);
+        freeKept[size_t(h.kind)][h.room != kRoom].push_back({h.times, h.past});
+        freeHeld.push_back(it->second.row);
+        objs.erase(it);
+    }
+
+    // Finds what is shown of an object now. Who looks at one field mostly looks at more, and who goes from object to object in
+    // their order goes on so: then twice as many as before are done at once.
+    void show(ObjectId id) const {
+        if (nextKnown >= known.size() || known[nextKnown].thing != int32_t(id)) {
+            nextKnown = size_t(std::lower_bound(known.begin(), known.end(), int32_t(id), [](const ReplicaKnown& k, int32_t x) { return k.thing < x; }) -
+                               known.begin());
+            ahead = 1;
+        }
+        const auto some = std::span(known).subspan(nextKnown, std::min(ahead, known.size() - nextKnown));
+        const SmallMemory memory;
+        nemi_fdg_replica_values(all(layout.rows), all(layout.snaps), items(some), all(held), all(times), all(past), clock.shown, clock.newest,
+                                double(opt.extrapolateMs));
+        for (const ReplicaKnown& k : some) shownAt[size_t(k.row)] = turn;
+        nextKnown += some.size();
+        ahead = std::min<size_t>(ahead * 2, 64);
+    }
+
+    const ReplicaHeld* find(ObjectId id) const {
+        const auto it = objs.find(id);
+        return it == objs.end() ? nullptr : &held[size_t(it->second.row)];
+    }
+
+    void listKnown(const std::vector<std::pair<ObjectId, bool>>& events) {
+        std::vector<ObjectId> changed;
+        for (auto& [id, created] : events) changed.push_back(id);
+        std::sort(changed.begin(), changed.end());
+        changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
+        std::erase_if(known, [&](const ReplicaKnown& k) { return std::binary_search(changed.begin(), changed.end(), ObjectId(k.thing)); });
+        const auto stay = std::ptrdiff_t(known.size());
+        for (const ObjectId id : changed)
+            if (const auto it = objs.find(id); it != objs.end()) known.push_back({int32_t(id), it->second.row});
+        std::inplace_merge(known.begin(), known.begin() + stay, known.end(), [](const ReplicaKnown& a, const ReplicaKnown& b) { return a.thing < b.thing; });
     }
 
     void sendInputPacket() {
@@ -445,60 +404,45 @@ uint64_t Client::incarnation(ObjectId id) const {
     return it == impl_->objs.end() ? 0 : it->second.incarnation;
 }
 bool Client::exists(ObjectId id) const { return impl_->objs.count(id) != 0; }
-ClassId Client::classOf(ObjectId id) const { auto it = impl_->objs.find(id); return it == impl_->objs.end() ? 0 : it->second.cls; }
-uint8_t Client::ownerOf(ObjectId id) const { auto it = impl_->objs.find(id); return it == impl_->objs.end() ? 0 : it->second.owner; }
-
-const Value& Client::latest(ObjectId id, int field) const {
-    auto it = impl_->objs.find(id);
-    if (it == impl_->objs.end() || field < 0 || size_t(field) >= it->second.v.size()) return kEmpty;
-    return it->second.v[size_t(field)];
+ClassId Client::classOf(ObjectId id) const { const ReplicaHeld* h = impl_->find(id); return h ? ClassId(h->kind) : 0; }
+uint8_t Client::ownerOf(ObjectId id) const {
+    const ReplicaHeld* h = impl_->find(id);
+    return h ? uint8_t(impl_->numbers[size_t(h->at + impl_->layout.rows[size_t(h->kind)].slots - 1)]) : 0;
 }
 
-Value Client::sample(ObjectId id, int field) const {
-    auto& I = *impl_;
-    auto it = I.objs.find(id);
+const Value& Client::latest(ObjectId id, int field) const {
+    const auto& I = *impl_;
+    const auto it = I.objs.find(id);
     if (it == I.objs.end() || field < 0 || size_t(field) >= it->second.v.size()) return kEmpty;
-    const Impl::Obj& o = it->second;
-    const ClassLayout& L = I.layout.classes[o.cls];
-    const FieldLayout& f = L.fields[size_t(field)];
-    if (!f.snapshot || o.hist.empty()) return o.v[size_t(field)];
-    size_t k = size_t(std::find(L.snapFields.begin(), L.snapFields.end(), field) - L.snapFields.begin());
-    const auto& h = o.hist;
-    const double T = I.renderTime();
-    if (T <= h.front().t) return h.front().v[k];
-    if (T >= h.back().t) {
-        const auto& a = h.back();
-        if (f.interpolate && f.kind != FieldKind::Quat && I.opt.extrapolateMs && T > I.newestMs && a.t >= I.newestMs && h.size() >= 2) {
-            const auto& b = h[h.size() - 2];
-            const double span = a.t - b.t;
-            if (span > 0) {
-                const float dt = float(std::min(T - a.t, double(I.opt.extrapolateMs)) / span);
-                Value v = a.v[k];
-                for (int c = 0; c < f.comps; ++c) v.f[size_t(c)] = a.v[k].f[size_t(c)] + (a.v[k].f[size_t(c)] - b.v[k].f[size_t(c)]) * dt;
-                return v;
-            }
-        }
-        return a.v[k];
-    }
-    size_t i = 0;
-    while (i + 1 < h.size() && h[i + 1].t <= T) ++i;
-    const auto& a = h[i];
-    const auto& b = h[i + 1];
-    if (!f.interpolate) return a.v[k];
-    const float t = float((T - a.t) / std::max(1e-9, b.t - a.t));
-    if (f.kind == FieldKind::Quat) return slerp(a.v[k], b.v[k], t);
-    Value v = a.v[k];
-    for (int c = 0; c < f.comps; ++c) v.f[size_t(c)] = lerp(a.v[k].f[size_t(c)], b.v[k].f[size_t(c)], t);
+    const ReplicaHeld& h = I.held[size_t(it->second.row)];
+    const ClassRow& L = I.layout.rows[size_t(h.kind)];
+    Value& v = it->second.v[size_t(field)];
+    if (const int k = I.layout.fields[size_t(L.first + field)].snap; k >= 0) put(v, I.past[size_t(h.past + (h.moments - 1) * L.snaps + k)]);
     return v;
 }
 
+Value Client::sample(ObjectId id, int field) const {
+    const auto& I = *impl_;
+    const auto it = I.objs.find(id);
+    if (it == I.objs.end() || field < 0 || size_t(field) >= it->second.v.size()) return kEmpty;
+    const Impl::Obj& o = it->second;
+    const ReplicaHeld& h = I.held[size_t(o.row)];
+    const ClassRow& L = I.layout.rows[size_t(h.kind)];
+    const int k = I.layout.fields[size_t(L.first + field)].snap;
+    if (k < 0) return o.v[size_t(field)];
+    if (I.shownAt[size_t(o.row)] != I.turn) I.show(id);
+    Value out;
+    put(out, I.past[size_t(h.past + h.room * L.snaps + k)]);
+    return out;
+}
+
 uint32_t Client::latestTick() const { return impl_->latestTick; }
-double Client::serverTimeMs() const { return impl_->haveClock ? impl_->newestServerTime() + impl_->rtt() / 2.0 : 0; }
-double Client::renderTimeMs() const { return impl_->renderT; }
-double Client::renderTick() const { return impl_->renderT * impl_->tickRate / 1000.0; }
-double Client::jitterMs() const { return impl_->jitter; }
-double Client::snapshotLoss() const { return impl_->loss(); }
-double Client::interpolationDelayMs() const { return impl_->delay; }
+double Client::serverTimeMs() const { return impl_->clock.runs ? impl_->newestServerTime() + impl_->rtt() / 2.0 : 0; }
+double Client::renderTimeMs() const { return impl_->clock.shown; }
+double Client::renderTick() const { return impl_->clock.shown * impl_->tickRate / 1000.0; }
+double Client::jitterMs() const { return impl_->clock.jitter; }
+double Client::snapshotLoss() const { return impl_->clock.seen > 0 ? impl_->clock.lost / impl_->clock.seen : 0; }
+double Client::interpolationDelayMs() const { return impl_->clock.late; }
 uint32_t Client::rttMs() const { return impl_->rtt(); }
 const ClientStats& Client::stats() const { return impl_->stats; }
 

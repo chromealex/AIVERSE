@@ -1712,7 +1712,7 @@ TEST(script_view_scripts) {
     CHECK(vs.log().empty());
 }
 
-TEST(script_std_sell_refund) {   // lua/commands.lua: same formula as the former C++ (cost * sellRefund * hp / maxHp)
+TEST(script_std_sell_refund) {   // StdRules.cpp (cost * sellRefund * hp / maxHp)
     auto sim = makeSim(kSkirmish, "maps/valley.json", 3);
     auto& m = mod(*sim);
     Entity hall = findType(*sim, "townhall", 1);

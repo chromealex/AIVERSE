@@ -6,7 +6,7 @@
 // never fatal: an empty or unknown description gives a neutral blip. The same text + seed always gives the same
 // layers, and variations differ by small seeded jitter, so a bank can hold several takes of one description.
 //
-// The recipe is ordinary Synth.h layers: it renders with renderSynth and serialises to the audio.json "synth"
+// The code is Fledge (engine/fledge/sound_words.fdg). The recipe is ordinary Synth.h layers: it renders with renderSynth and serialises to the audio.json "synth"
 // shape, so an agent or a person can take a generated sound and keep tuning it by hand.
 //
 // GPU-TWIN: exempt — control: word matching and a few dozen parameters per sound; rendering is Synth.h (exempt,

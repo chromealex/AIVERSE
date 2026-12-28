@@ -1,0 +1,358 @@
+// C functions of the parts that belong to rendering, effects and views.
+
+use decimate
+use encoding
+use macro_relief
+use model_draft
+use model_files
+use strata
+use texture_blocks as blocks
+use texture_blp
+use texture_files
+use texture_gen
+use texture_pack
+
+// Textures in blocks (engine/fledge/TextureFiles.h): one block to 16 pixels, or a whole picture. `solid` makes all pixels opaque.
+@export(nemi_fdg_texture_block) fn texture_block(format: blocks.Format, data, out: [u8]) -> bool {
+	if !blocks.readable(format)||format==blocks.Format.Plain||len(data)<blocks.bytes_of(format) { return false }
+	blocks.block(blocks.work(), format, data, 0, out, blocks.Place { first: 0, row: 16 })
+	return true
+}
+
+@export(nemi_fdg_texture_picture) fn texture_picture(format: blocks.Format, data: [u8], width, height: int, solid: bool, out: [u8]) -> bool {
+	if !blocks.readable(format)||format==blocks.Format.Plain||len(data)<blocks.size(format, width, height) { return false }
+	blocks.picture(format, data, 0, width, height, solid, out, 0)
+	return true
+}
+
+// Files of textures. The caller keeps what `open` gives and has memory for each level.
+@export(nemi_fdg_ktx2_open) fn ktx2_open(file: [u8]) -> texture_files.Texture! {
+	return texture_files.open_ktx2(file)
+}
+
+@export(nemi_fdg_ktx2_level) fn ktx2_level(file: [u8], t: texture_files.Texture, level: int, out: [u8]) -> ! {
+	texture_files.level_ktx2(file, t, level, out)?
+}
+
+@export(nemi_fdg_dds_open) fn dds_open(file: [u8]) -> texture_files.Texture! {
+	return texture_files.open_dds(file)
+}
+
+@export(nemi_fdg_dds_level) fn dds_level(file: [u8], t: texture_files.Texture, level: int, out: [u8]) -> ! {
+	texture_files.level_dds(file, t, level, out)
+}
+
+@export(nemi_fdg_texture_level_size) fn texture_level_size(t: texture_files.Texture, level: int) -> long {
+	return texture_files.level_size(t, level)
+}
+
+@export(nemi_fdg_dds_picture_open) fn dds_picture_open(file: [u8]) -> texture_files.Texture! {
+	return texture_files.open_dds_picture(file)
+}
+
+// False if the blocks of the file would look different on a graphics card.
+@export(nemi_fdg_dds_picture) fn dds_picture(file: [u8], t: texture_files.Texture, out: [u8]) -> bool! {
+	return texture_files.picture_dds(file, t, out)
+}
+
+// size gets the width and the height. No pixels if the file cannot be read.
+@export(nemi_fdg_blp) fn blp(file: [u8], size: [int]) -> [u8] {
+	if let p = texture_blp.read(file) {
+		size[0] = p.width
+		size[1] = p.height
+		return p.rgba
+	}
+	return []
+}
+
+fn _kind(colour, normal: bool) -> texture_pack.Kind {
+	return colour ? texture_pack.Kind.Colour : normal ? texture_pack.Kind.Normal : texture_pack.Kind.Plain
+}
+
+// Pictures packed in blocks (engine/fledge/TexturePack.cpp). out has the size of the blocks.
+@export(nemi_fdg_texture_pack_level) fn texture_pack_level(rgba: [u8], width, height: int, format: blocks.Format, out: [u8]) -> bool {
+	if !texture_pack.known(format)||width<1||height<1||long(len(rgba))!=long(width)*long(height)*4 { return false }
+	if long(len(out))!=blocks.size(format, width, height) { return false }
+	texture_pack.level(rgba, width, height, format, out, 0)
+	return true
+}
+
+@export(nemi_fdg_texture_half) fn texture_half(rgba: [u8], width, height: int, colour, normal: bool) -> [u8] {
+	if width<1||height<1||long(len(rgba))!=long(width)*long(height)*4 { return [] }
+	return texture_pack.half(rgba, width, height, _kind(colour, normal))
+}
+
+@export(nemi_fdg_texture_pack) fn texture_pack_file(rgba: [u8], width, height: int, format: blocks.Format, colour, normal, mips: bool) -> [u8]! {
+	return texture_pack.pack(rgba, width, height, format, _kind(colour, normal), mips)?
+}
+
+@export(nemi_fdg_texture_wrap) fn texture_wrap(width, height: int, format: blocks.Format, colour: bool, levels: int, data: [u8]) -> [u8]! {
+	return texture_pack.wrap(width, height, format, colour, levels, data)?
+}
+
+@export(nemi_fdg_texture_light) fn texture_light(v: f32) -> f32 {
+	return texture_pack.to_light(v)
+}
+
+// Files of models (engine/fledge/ModelFiles.cpp). A reader asks the engine for pictures and files next to the model and gives the
+// vertices; before that the engine gets the rest through calls: a mesh and then its parts, a clip and then its channels, a channel
+// and then its numbers.
+value struct DraftNode {
+	parent, mesh, skin, light: int
+	x, y, z: f32
+	qx, qy, qz, qw: f32
+	sx, sy, sz: f32
+}
+
+value struct DraftMaterial {
+	red, green, blue, alpha: f32
+	metal, rough, cutoff: f32
+	glow_red, glow_green, glow_blue, glow_strength: f32
+	u, v, u_size, v_size, uv_turn: f32
+	bumps, occlusion, shadow_spread, through: f32
+	cornea_x, cornea_y, cornea_z, cornea_w, bends_light, tears: f32 // of an eye
+	mix_part, mix_cell: f32
+	mix_material: int // or -1
+	mix_seed: int
+	picture, normals, glow_picture, metal_picture, occlusion_picture, team_picture: int
+	blend: int // render::AlphaMode
+	team: int // render::TeamMode
+	both_sides, unlit, eye, shadow, vertex_colours, mix_by_alpha: bool
+}
+
+value struct DraftTexture {
+	source: int
+	inside, near, repeats, last: bool
+}
+
+value struct DraftChannel {
+	node, path, times, values: int // the path as render::AnimChannel::Path; how many numbers follow
+	join: int // render::AnimChannel::Interp
+}
+
+// A joint of a skin: its node, and four columns from the model to its space.
+value struct DraftJoint {
+	node: int
+	ax, ay, az, aw: f32
+	bx, by, bz, bw: f32
+	cx, cy, cz, cw: f32
+	dx, dy, dz, dw: f32
+}
+
+// What comes as bytes: lists of i32 and f32, or a name. Those of a mesh, a part or a node come after it.
+enum More { Planes, Branches, Leaves, Clusters, Rows, RowBytes, Baked, Variant, LightName, Light, NodeBends, MeshBends, BendName, Simpler, Looks, Moves }
+
+// The engine keeps what it gets.
+struct _Taker {
+	index: fn(int)
+	mesh: fn(str)
+	part: fn(model_draft.DraftPart)
+	slot: fn(int) // the next joint of the last part
+	node: fn(DraftNode, str)
+	material: fn(DraftMaterial, str)
+	skin: fn(str)
+	joint: fn(DraftJoint)
+	clip: fn(f32, str)
+	channel: fn(DraftChannel)
+	number: fn(f32)
+	more: fn(More, str)
+}
+
+fn _blend(a: model_draft.Alpha) -> int {
+	return match a {
+		Opaque => 0
+		Mask => 1
+		Blend => 2
+		Add => 3
+		AddPlain => 4
+	}
+}
+
+fn _team(t: model_draft.Team) -> int {
+	return match t {
+		None => 0
+		Tint => 1
+		Mask => 2
+		BaseAlpha => 3
+		VertexAlpha => 4
+	}
+}
+
+fn _material(m: model_draft.Material) -> DraftMaterial {
+	let eye = m.eye??model_draft.Eye { cornea: vec4(0.0), bends_light: 0.0, tears: 0.0 }
+	let mix = m.mix??model_draft.Mix { material: -1, seed: 0, part: 0.0, cell: 0.0, by_alpha: false }
+	let seed = mix.seed
+	return DraftMaterial { red: m.colour.x, green: m.colour.y, blue: m.colour.z, alpha: m.colour.w, metal: m.metal, rough: m.rough, cutoff: m.cutoff,
+		glow_red: m.glow.x, glow_green: m.glow.y, glow_blue: m.glow.z, glow_strength: m.glow_strength, u: m.uv_at.x, v: m.uv_at.y, u_size: m.uv_size.x, v_size: m.uv_size.y,
+		uv_turn: m.uv_turn, bumps: m.bumps, occlusion: m.occlusion, shadow_spread: m.shadow_spread, through: m.through, cornea_x: eye.cornea.x, cornea_y: eye.cornea.y,
+		cornea_z: eye.cornea.z, cornea_w: eye.cornea.w, bends_light: eye.bends_light, tears: eye.tears, mix_part: mix.part, mix_cell: mix.cell, mix_material: mix.material,
+		mix_seed: unchecked(int(seed)), picture: m.picture, normals: m.normals, glow_picture: m.glow_picture, metal_picture: m.metal_picture,
+		occlusion_picture: m.occlusion_picture, team_picture: m.team_picture, blend: _blend(m.alpha), team: _team(m.team), both_sides: m.both_sides, unlit: m.unlit,
+		eye: m.eye!=none, shadow: m.shadow, vertex_colours: m.vertex_colours, mix_by_alpha: mix.by_alpha }
+}
+
+fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
+	for i in d.indices { to.index(i) }
+	for m in d.meshes {
+		to.mesh(m.name)
+		for i in 0..len(m.parts) {
+			to.part(m.parts[i])
+			if i<len(m.joints) { for j in m.joints[i] { to.slot(j) } }
+			if i<len(m.looks)&&len(m.looks[i])>0 { to.more(More.Looks, _bytes(m.looks[i])) }
+			if i<len(m.bends)&&m.bends[i].count>0 { to.more(More.Moves, _bytes([m.bends[i].count])+_floats(m.bends[i].moves)) }
+		}
+		if len(m.bent)>0 { to.more(More.MeshBends, _floats(m.bent)) }
+		for name in m.bend_names { to.more(More.BendName, name) }
+		for s in m.simpler { to.more(More.Simpler, _bytes([s.mesh, _bits(s.pixels)])+_bytes(s.bends)) }
+	}
+	for n in d.nodes {
+		to.node(DraftNode { parent: n.parent, mesh: n.mesh, skin: n.skin, x: n.at.x, y: n.at.y, z: n.at.z, qx: n.turn.x, qy: n.turn.y, qz: n.turn.z, qw: n.turn.w,
+			sx: n.size.x, sy: n.size.y, sz: n.size.z, light: n.light }, n.name)
+		if len(n.bent)>0 { to.more(More.NodeBends, _floats(n.bent)) }
+	}
+	for v in d.variants { to.more(More.Variant, v) }
+	for l in d.lights {
+		to.more(More.LightName, l.name)
+		let kind = l.kind==model_draft.Shine.Sun ? 0 : l.kind==model_draft.Shine.Point ? 1 : 2
+		to.more(More.Light, _bytes([kind])+_floats([l.colour.x, l.colour.y, l.colour.z, l.strength, l.reach, l.inner, l.outer]))
+	}
+	for m in d.materials { to.material(_material(m), m.name) }
+	for k in d.skins {
+		to.skin(k.name)
+		for i in 0..len(k.nodes) {
+			let m = k.back[i]
+			to.joint(DraftJoint { node: k.nodes[i], ax: m[0].x, ay: m[0].y, az: m[0].z, aw: m[0].w, bx: m[1].x, by: m[1].y, bz: m[1].z, bw: m[1].w,
+				cx: m[2].x, cy: m[2].y, cz: m[2].z, cw: m[2].w, dx: m[3].x, dy: m[3].y, dz: m[3].z, dw: m[3].w })
+		}
+	}
+	for c in d.clips {
+		to.clip(c.length, c.name)
+		for h in c.channels {
+			let path = h.path==model_draft.Path.Place ? 0 : h.path==model_draft.Path.Turn ? 1 : h.path==model_draft.Path.Size ? 2 : 3
+			to.channel(DraftChannel { node: h.node, path: path, times: len(h.times), values: len(h.values), join: h.join==model_draft.Join.Steps ? 0 : h.join==model_draft.Join.Lines ? 1 : 2 })
+			for t in h.times { to.number(t) }
+			for v in h.values { to.number(v) }
+		}
+	}
+	return d.vertices
+}
+
+// The clusters of a part are a list of their own.
+fn _give_sight(s: model_draft.Sight, to: fn(More, str)) {
+	to(More.Planes, _floats(s.planes))
+	to(More.Branches, _bytes(s.branches))
+	to(More.Leaves, _bytes(s.leaves))
+	for c in s.clusters { to(More.Clusters, _bytes(c)) }
+	to(More.Rows, s.rows)
+	let size = s.row_bytes
+	to(More.RowBytes, _bytes([unchecked(int(size))]))
+	to(More.Baked, _bytes(s.light))
+}
+
+fn _floats(all: [f32]) -> str {
+	let out: [u8] = array(len(all)*4, 0)
+	for i in 0..len(all) {
+		let v = _bits(all[i])
+		for k in 0..4 { out[i*4+k] = v>>(k*8)&255 }
+	}
+	return str(out)
+}
+
+fn _bits(v: f32) -> int {
+	return unchecked(int(encoding.f32_bits(f64(v))))
+}
+
+fn _bytes(all: [int]) -> str {
+	let out: [u8] = array(len(all)*4, 0)
+	for i in 0..len(all) { for k in 0..4 { out[i*4+k] = all[i]>>(k*8)&255 } }
+	return str(out)
+}
+
+@export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file, path: str, warn: fn(str), picture: fn(str, bool) -> int, exact: fn(str, str) -> int,
+	has: fn(str) -> bool, text: fn() -> str, decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
+	draw: fn(str, int, bool, str) -> int, embedded: fn(int, str, str), texture: fn(DraftTexture, str, str, str) -> int, alias: fn(str, int),
+	dress: fn(int, DraftMaterial, str, bool, str, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
+	material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint), clip: fn(f32, str), channel: fn(DraftChannel),
+	number: fn(f32), more: fn(More, str)) -> [model_draft.DraftVertex]! {
+	let d = model_files.read(format, file, model_draft.Host { path, warn, picture, exact, has, text, decode, width, pixels, paint, draw, embedded, alias,
+		texture: t => texture(DraftTexture { source: t.source, inside: t.inside, near: t.near, repeats: t.repeats, last: t.last }, t.path, t.name, t.suffix),
+		dress: (i, m, last, document, pictures) => dress(i, _material(m), m.name, last, document, _bytes(pictures)) })?
+	if let s = d.sight { _give_sight(s, more) }
+	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number, more })
+}
+
+@export(nemi_fdg_model_tangents) fn model_tangents(vertices: [model_draft.DraftVertex], indices: [int], first, count: int) {
+	model_draft.tangents(vertices, indices, first, count)
+}
+
+// Pictures from a description (engine/render/TextureGen.h).
+@export(nemi_fdg_texture_make) fn texture_make(description: str, size: [int]) -> [u8]! {
+	let p = texture_gen.make(description)?
+	size[0] = p.size
+	return p.rgba
+}
+
+@export(nemi_fdg_texture_patterns) fn texture_patterns() -> [str] {
+	let out: [str] = []
+	for p in texture_gen.patterns() {
+		push(out, p.name)
+		push(out, p.help)
+	}
+	return out
+}
+
+// Red, green and blue of its colours, two at least; nothing if there is no such pattern.
+@export(nemi_fdg_texture_palette) fn texture_palette(pattern: str) -> [f32] {
+	let out: [f32] = []
+	for p in texture_gen.patterns() {
+		if p.name==pattern {
+			for c in texture_gen.palette(p.colours) {
+				push(out, c.x)
+				push(out, c.y)
+				push(out, c.z)
+			}
+		}
+	}
+	return out
+}
+
+@export(nemi_fdg_texture_noise) fn texture_noise(u, v: f32, period, octaves: int, seed: u32) -> f32 {
+	return texture_gen.noise(u, v, period, octaves, seed)
+}
+
+@export(nemi_fdg_texture_cells) fn texture_cells(u, v: f32, period: int, seed: u32) -> f32 {
+	return texture_gen.cells(u, v, period, seed)
+}
+
+// The relief of a surface from its map of normals (engine/render/MacroNormal.h). `numbers` gets the rounds, what is left of
+// the difference and how much smaller the heights are to stay in their bound.
+@export(nemi_fdg_relief_make) fn relief_make(colours, relief: [u8], tile: macro_relief.ReliefTile, heights, normals: [f32], numbers: [f64]) -> ! {
+	let r = macro_relief.make(colours, relief, tile, heights, normals)?
+	numbers[0] = f64(r.iterations)
+	numbers[1] = r.left
+	numbers[2] = f64(r.scale)
+}
+
+@export(nemi_fdg_relief_sample) fn relief_sample(heights, normals: [f32], width, height: int, u, v: f32, out: [f32]) -> bool {
+	return macro_relief.sample(heights, normals, width, height, u, v, out)
+}
+
+// STRATA (engine/render/StrataBuilder.h). The tree is one row of numbers: how many nodes, roots, indices, leaves, points and
+// corners of leaves and rejected parents there are, then all of them: a node as its first child, children, first index,
+// indices and the bits of its error and its box.
+@export(nemi_fdg_strata_build) fn strata_build(points: [decimate.Point], indices: [int], values, weights: [f32], options: strata.StrataOptions) -> [int]! {
+	let t = strata.build(strata.Mesh { points: points, indices: indices, values: values, weights: weights }, options)?
+	return strata.row(t)
+}
+
+@export(nemi_fdg_strata_same_contour) fn strata_same_contour(a, b: [int]) -> ! {
+	strata.same_contour(a, b)?
+}
+
+// `nodes` has the first child, children, first index and indices of each; `counts` gets parents, nodes and outer edges.
+@export(nemi_fdg_strata_audit) fn strata_audit(nodes, indices: [int], counts: [long]) -> ! {
+	let a = strata.audit(strata.nodes_of(nodes), indices)?
+	counts[0] = long(a.parents)
+	counts[1] = long(a.nodes)
+	counts[2] = a.edges
+}

@@ -1,4 +1,4 @@
-// Paths through a volume of bricks over the crossings between them (engine/nav/SparseVolumeHierarchy.h). A brick that is stored has its
+// Paths through a volume of bricks over the crossings between them (engine/fledge/SpaceWays.h). A brick that is stored has its
 // crossings in `volume` and the costs between them in `costs`; one that is not stored is free, and its crossings follow from its shape.
 use brick_volume
 use heap

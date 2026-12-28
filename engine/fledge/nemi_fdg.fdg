@@ -1,29 +1,54 @@
 // The parts of the engine that are written in Fledge, as one C library: one runtime for all of them.
 // Engine code calls them through the C++ header of each part, such as MeshReduce.h. After a change here or in a package:
 // python3 tools/fledge/generate.py
+// New functions go into the file of their area in exports/, see docs/fledge-in-engine.md.
 use bevel
+use bignum
+use bignum/format as number_format
+use bignum/huge
 use contours
 use curves
 use decimate
 use delaunay
+use digests
 use exact
+use exports/apps as _apps
+use exports/clients as _clients
+use exports/core as _core
+use exports/gfx as _gfx
+use exports/media as _media
+use exports/render as _render
+use exports/sim as _sim
+use exports/view as _view
+use exports/world as _world
 use fonts
+use game_data
 use generators
 use geodesic
+use geometry/convex as bodies
+use geometry/space
 use glyphs
+use graphs
+use grid as plane_grid
+use grid/volume as box_grid
+use locale_text
 use mesh_edit
-use nav_field
 use nav_path
 use nav_rooms
+use noise
 use outlines
 use real
+use redact
 use rounding
 use shapes
 use silhouettes
 use solids
+use string_table
 use svg
+use text_direction
 use triangle_order
 use unwrap
+use zstd
 
 // Triangles for a coarser level of detail over the same points. `info` has one place, for the error of the result.
 // The bits of `flags`: 1 keeps the open border, 2 takes and gives errors as distances.
@@ -109,11 +134,6 @@ use unwrap
 	return solids.cells(low, high, sites)
 }
 
-// Runs the stages of a navigation field on its words. False if a column has too many solid spans.
-@export(nemi_fdg_nav_field) fn nav_field_update(words: [int], grid: nav_field.Grid, places: [nav_field.Place], faces: [nav_field.Face], boxes: [nav_field.Zone], windows: nav_field.Windows) -> bool {
-	return nav_field.update(words, grid, places, faces, boxes, windows)
-}
-
 // A path over the rooms of a navigation mesh: nav_path.find. The last item of `rooms` only says where the doors end.
 // `spot` has x and z of the first column, the size of one and the margin.
 @export(nemi_fdg_nav_find) fn nav_find(rooms: [nav_path.Room], doors: [nav_path.Door[real.Fix]], spot, prices: [real.Fix], areas: u64, from, to: nav_path.Stop[real.Fix], start, end: int, hops: [nav_path.Hop[real.Fix]], most: long, by_doors: bool, marks: [nav_path.Mark[real.Fix]], state: [int], turn: int, row, ways: [int], answer: [nav_path.Answer[real.Fix]]) -> [nav_path.Stop[real.Fix]] {
@@ -126,19 +146,6 @@ use unwrap
 
 fn _net[T: real.Real](rooms: [nav_path.Room], doors: [nav_path.Door[T]], spot, prices: [T], areas: u64) -> nav_path.Net[T] {
 	return nav_path.Net { rooms: rooms, doors: doors, x: spot[0], z: spot[1], cell: spot[2], margin: spot[3], prices: prices, areas: areas }
-}
-
-// The points of a string through the given doors of a row of rooms.
-@export(nemi_fdg_nav_pull) fn nav_pull(rooms: [nav_path.Room], doors: [nav_path.Door[real.Fix]], spot: [real.Fix], from, to: nav_path.Stop[real.Fix], ways, row: [int]) -> [nav_path.Stop[real.Fix]] {
-	let out: [nav_path.Stop[real.Fix]] = []
-	nav_path.pull(_net(rooms, doors, spot, [], 0), from, to, ways, row, out)
-	return out
-}
-
-@export(nemi_fdg_nav_pull_float) fn nav_pull_float(rooms: [nav_path.Room], doors: [nav_path.Door[real.Float]], spot: [real.Float], from, to: nav_path.Stop[real.Float], ways, row: [int]) -> [nav_path.Stop[real.Float]] {
-	let out: [nav_path.Stop[real.Float]] = []
-	nav_path.pull(_net(rooms, doors, spot, [], 0), from, to, ways, row, out)
-	return out
 }
 
 // The rooms of a tile of a navigation mesh: nav_rooms.rooms. `owner` gets the room of each span.
@@ -427,4 +434,597 @@ fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
 
 @export(nemi_fdg_delaunay_find) fn delaunay_find(at: [exact.Spot], cells: [delaunay.Cell], sides: [delaunay.Side], p: exact.Spot, hint: int) -> delaunay.Found {
 	return delaunay.find(at, cells, sides, p, hint)
+}
+
+// Right-to-left text of the UI: engine/i18n/TextDirection.h. Directions are 0 (that of the first letter), 1 and 2 (from
+// the right).
+@export(nemi_fdg_rtl_language) fn rtl_language(tag: str) -> bool {
+	return text_direction.is_rtl_language(tag)
+}
+
+@export(nemi_fdg_rtl_char) fn rtl_char(c: int) -> bool {
+	return text_direction.is_rtl(c)
+}
+
+@export(nemi_fdg_text_has_rtl) fn text_has_rtl(bytes: [u8]) -> bool {
+	return text_direction.has_rtl(bytes)
+}
+
+@export(nemi_fdg_text_first_strong) fn text_first_strong(text: [int]) -> int {
+	return text_direction.first_strong(text)
+}
+
+@export(nemi_fdg_text_decode) fn text_decode(bytes: [u8]) -> [int] {
+	return text_direction.decode(bytes)
+}
+
+@export(nemi_fdg_text_encode) fn text_encode(text: [int]) -> [u8] {
+	return text_direction.encode(text)
+}
+
+@export(nemi_fdg_text_shape) fn text_shape(text: [int]) -> [int] {
+	return text_direction.shape(text)
+}
+
+@export(nemi_fdg_text_order) fn text_order(text: [int], direction: int) -> [int] {
+	return text_direction.visual(text, direction)
+}
+
+@export(nemi_fdg_text_drawn) fn text_drawn(bytes: [u8], direction: int) -> [u8] {
+	return text_direction.drawn(bytes, direction)
+}
+
+// The text side of localization: engine/i18n/Localization.h. Plural categories are numbers in the order of i18n::Plural.
+@export(nemi_fdg_language_tag) fn language_tag(tag: str) -> str {
+	return locale_text.tag_of(tag)
+}
+
+@export(nemi_fdg_language_base) fn language_base(tag: str) -> str {
+	return locale_text.base_of(tag)
+}
+
+@export(nemi_fdg_plural) fn plural_of(tag: str, n: long) -> int {
+	return locale_text.plural(tag, n)
+}
+
+@export(nemi_fdg_plurals_needed) fn plurals_needed(tag: str) -> int {
+	return locale_text.plurals_needed(tag)
+}
+
+@export(nemi_fdg_pattern_fill) fn pattern_fill(pattern: str, names, values: [str]) -> str {
+	return locale_text.fill(pattern, names, values)
+}
+
+@export(nemi_fdg_pattern_names) fn pattern_names(pattern: str) -> [str] {
+	return locale_text.placeholders(pattern)
+}
+
+@export(nemi_fdg_pattern_balanced) fn pattern_balanced(pattern: str) -> bool {
+	return locale_text.balanced(pattern)
+}
+
+@export(nemi_fdg_pattern_visible) fn pattern_visible(pattern: str) -> str {
+	return locale_text.visible(pattern)
+}
+
+@export(nemi_fdg_pseudo_text) fn pseudo_text(text: str) -> str {
+	return locale_text.pseudo(text)
+}
+
+@export(nemi_fdg_markup_keys) fn markup_keys(markup: str) -> [str] {
+	return locale_text.markup_keys(markup)
+}
+
+// Grids of cells. The callers check sizes and cells first, so there is always a result.
+fn _around(eight: bool) -> plane_grid.Connectivity {
+	return eight ? plane_grid.Connectivity.Eight : plane_grid.Connectivity.Four
+}
+
+fn _sides(mode: int) -> box_grid.Around {
+	if mode==0 { return box_grid.Around.Six }
+	return mode==1 ? box_grid.Around.Eighteen : box_grid.Around.TwentySix
+}
+
+@export(nemi_fdg_grid_squared) fn grid_squared(width, height: int, mask: [bool], both_sides: bool) -> [long] {
+	if both_sides { return plane_grid.signed_squared_distance(width, height, mask)??[] }
+	return plane_grid.squared_distance(width, height, mask)??[]
+}
+
+@export(nemi_fdg_grid_spread) fn grid_spread(width, height: int, passable: [bool], source: [u32], loss: long, steps: int, eight: bool) -> [u32] {
+	return plane_grid.propagate(width, height, passable, source, loss, steps, _around(eight))??[]
+}
+
+@export(nemi_fdg_grid_parts) fn grid_parts(width, height: int, mask: [bool], eight: bool) -> [int] {
+	return plane_grid.components(width, height, mask, _around(eight))??[]
+}
+
+@export(nemi_fdg_volume_parts) fn volume_parts(width, height, depth: int, mask: [bool], mode: int) -> [int] {
+	return box_grid.components(box_grid.Box { width: width, height: height, depth: depth }, mask, _sides(mode))??[]
+}
+
+@export(nemi_fdg_volume_distance) fn volume_distance(width, height, depth: int, mask: [bool], seeds: [int], mode: int) -> [int] {
+	return box_grid.distance(box_grid.Box { width: width, height: height, depth: depth }, mask, seeds, _sides(mode))??[]
+}
+
+fn _noise_octaves(o: [long], from: int) -> noise.Fractal? {
+	if o[from+3]<0||o[from+3]>2||o[from+4]<0||o[from+4]>3||o[from]>16||o[from+1]>8 { return none }
+	let bases = [noise.Basis.Value, noise.Basis.Gradient, noise.Basis.Simplex]
+	let modes = [noise.Mode.Fbm, noise.Mode.Turbulence, noise.Mode.Ridged, noise.Mode.Billow]
+	return noise.Fractal { octaves: int(o[from]), lacunarity: int(o[from+1]), gain: o[from+2], basis: bases[int(o[from+3])], mode: modes[int(o[from+4])] }
+}
+
+fn _noise_sample(s: noise.Sample?) -> [long]? {
+	let v = s?
+	return [1, v.value, v.slope.x, v.slope.y, v.slope.z]
+}
+
+fn _noise_at(p: noise.Vec, seed: u64, d: noise.Domain, kind: int, f: noise.Fractal?, w: noise.Warp?) -> [long]? {
+	if kind==0 { return _noise_sample(noise.value(p, seed, d)) }
+	if kind==1 { return _noise_sample(noise.gradient(p, seed, d)) }
+	if kind==2 { return _noise_sample(noise.simplex(p, seed, d)) }
+	if kind==3 { return _noise_sample(noise.simplex_skewed(p, seed, d)) }
+	if kind==4 { return _noise_sample(noise.fractal(p, seed, d, f?)) }
+	if kind==5 { return _noise_sample(noise.warp(p, seed, d, w?)) }
+	if kind==6 {
+		let c = noise.cellular(p, seed, d)?
+		return [1, c.first, c.second, 0, 0]
+	}
+	if kind==7 {
+		let c = noise.curl(p, seed, d, f?)?
+		return [1, 0, c.x, c.y, c.z]
+	}
+	let v = noise.vector(p, seed, d, f?)?
+	return [1, 0, v.x.value, v.y.value, v.z.value]
+}
+
+// Five numbers for each point: 1 if there is a result, the value, and its slope or the vector. The options: the kind
+// (engine/fledge/Noise.h), three periods, the strength of the warp, and five numbers each for two fractal sums.
+@export(nemi_fdg_noise) fn noise_of(points: [noise.Vec], seed: u64, flat: bool, options: [long]) -> [long] {
+	let out: [long] = array(len(points)*5, 0)
+	let period = noise.Vec { x: options[1], y: options[2], z: flat ? 0 : options[3] }
+	let d = noise.Domain { flat: flat, period: period }
+	let f = _noise_octaves(options, 5)
+	var w: noise.Warp? = none
+	if let carrier = f {
+		// without strength the options of the displacement do not count
+		let still = options[4]==0
+		if let by = still ? f : _noise_octaves(options, 10) {
+			w = noise.Warp { carrier: carrier, displacement: by, strength: options[4] }
+		}
+	}
+	for i in 0..len(points) {
+		let r = _noise_at(points[i], seed, d, int(options[0]), f, w)??[]
+		for j in 0..len(r) { out[i*5+j] = r[j] }
+	}
+	return out
+}
+
+// Value noise in space, or -2^40 outside of the limits.
+@export(nemi_fdg_value_noise) fn value_noise(x, y, z: long, seed: u64) -> long {
+	if let s = noise.value(noise.Vec { x: x, y: y, z: z }, seed, noise.space(0, 0, 0)) { return s.value }
+	return -1099511627776
+}
+
+// Large numbers (engine/fledge/BigNumber.h). An exact one is its limbs of 9 digits, the lowest first; [-1] is no result.
+fn _limbs(n: bignum.Big?) -> [int] {
+	if let some = n { return some.limbs }
+	return [-1]
+}
+
+@export(nemi_fdg_big_of) fn big_of(n: u64) -> [int] {
+	return bignum.of(n).limbs
+}
+
+@export(nemi_fdg_big_parse) fn big_parse(s: str) -> [int] {
+	return _limbs(bignum.parse(s))
+}
+
+@export(nemi_fdg_big_text) fn big_text(limbs: [int]) -> str {
+	return bignum.text(bignum.Big { limbs: limbs })
+}
+
+@export(nemi_fdg_big_compare) fn big_compare(a, b: [int]) -> int {
+	return bignum.compare(bignum.Big { limbs: a }, bignum.Big { limbs: b })
+}
+
+// `action`: 0 for a+b, 1 for a-b, 2 for a*b.
+@export(nemi_fdg_big_combine) fn big_combine(a, b: [int], action: int) -> [int] {
+	let x = bignum.Big { limbs: a }
+	let y = bignum.Big { limbs: b }
+	return _limbs(action==0 ? bignum.plus(x, y) : (action==1 ? bignum.minus(x, y) : bignum.times(x, y)))
+}
+
+// The remainder is after the limbs of the quotient.
+@export(nemi_fdg_big_divide) fn big_divide(a: [int], by: int) -> [int] {
+	if let d = bignum.divided(bignum.Big { limbs: a }, by) {
+		let out = d.quotient.limbs
+		push(out, d.rest)
+		return out
+	}
+	return [-1]
+}
+
+// A result of 1 for the digits, which have 18 places or are 0, is no result.
+fn _huge(n: huge.Huge?) -> huge.Huge {
+	return n??huge.Huge { negative: false, digits: 1, exponent: 0 }
+}
+
+@export(nemi_fdg_huge_scaled) fn huge_scaled(n, power: long) -> huge.Huge {
+	return _huge(huge.scaled(n, power))
+}
+
+@export(nemi_fdg_huge_parse) fn huge_parse(s: str) -> huge.Huge {
+	return _huge(huge.parse(s))
+}
+
+@export(nemi_fdg_huge_text) fn huge_text(x: huge.Huge) -> str {
+	return huge.text(x)
+}
+
+@export(nemi_fdg_huge_approx) fn huge_approx(x: huge.Huge) -> f64 {
+	return huge.approx(x)
+}
+
+@export(nemi_fdg_huge_compare) fn huge_compare(a, b: huge.Huge) -> int {
+	return huge.compare(a, b)
+}
+
+// `action`: 0 for a+b, 1 for a-b, 2 for a*b, 3 for a/b.
+@export(nemi_fdg_huge_combine) fn huge_combine(a, b: huge.Huge, action: int) -> huge.Huge {
+	let found = match action {
+		0 => huge.plus(a, b)
+		1 => huge.minus(a, b)
+		2 => huge.times(a, b)
+		_ => huge.divided(a, b)
+	}
+	return _huge(found)
+}
+
+// `action`: 0 for x to the power of n, 1 for the nth root, 2 for the logarithm, 3 for the whole number below, 4 for n digits.
+@export(nemi_fdg_huge_change) fn huge_change(x: huge.Huge, n: u64, action: int) -> huge.Huge {
+	let found = match action {
+		0 => huge.power(x, n)
+		1 => huge.root(x, int(n))
+		2 => huge.log10(x)
+		3 => huge.floor(x)
+		_ => huge.rounded(x, int(n))
+	}
+	return _huge(found)
+}
+
+@export(nemi_fdg_huge_of_big) fn huge_of_big(limbs: [int]) -> huge.Huge {
+	return huge.from_big(bignum.Big { limbs: limbs })
+}
+
+@export(nemi_fdg_huge_to_big) fn huge_to_big(x: huge.Huge) -> [int] {
+	return _limbs(huge.to_big(x))
+}
+
+fn _notation(n: int) -> number_format.Notation {
+	return match n {
+		0 => number_format.Notation.Full
+		2 => number_format.Notation.Scientific
+		3 => number_format.Notation.Engineering
+		4 => number_format.Notation.Letters
+		_ => number_format.Notation.Suffix
+	}
+}
+
+// The words of a language: point, group, exponent, minus, then the suffixes. `counts` gets the numbers that differ
+// between languages: short_from, group_from and step.
+@export(nemi_fdg_number_words) fn number_words(tag: str, counts: [int]) -> [str] {
+	let f = number_format.of(tag, number_format.Notation.Suffix)
+	counts[0] = f.short_from
+	counts[1] = f.group_from
+	counts[2] = f.step
+	let out = [f.point, f.group, f.exponent, f.minus]
+	for s in f.suffixes { push(out, s) }
+	return out
+}
+
+// `counts`: the numbers of number_format.Format in its order, `words` as from number_words.
+fn _format(counts: [int], words: [str]) -> number_format.Format {
+	return number_format.Format { notation: _notation(counts[0]), overflow: _notation(counts[1]), digits: counts[2],
+		fraction: counts[3], short_from: counts[4], most: counts[5], point: words[0], group: words[1],
+		group_size: counts[6], group_from: counts[7], step: counts[8], suffixes: words[4..], exponent: words[2],
+		minus: words[3], trim: counts[9]!=0 }
+}
+
+@export(nemi_fdg_huge_shown) fn huge_shown(x: huge.Huge, counts: [int], words: [str]) -> str {
+	return number_format.text(x, _format(counts, words))
+}
+
+@export(nemi_fdg_big_shown) fn big_shown(limbs: [int], counts: [int], words: [str]) -> str {
+	return number_format.big(bignum.Big { limbs: limbs }, _format(counts, words))
+}
+
+// Graphs (engine/fledge/Graphs.h). The edges of vertex u lead to the vertices `to` from `starts[u]` up to `starts[u+1]`.
+fn _graph(starts, to: [int]) -> [[int]] {
+	let g: [[int]] = []
+	for u in 0..len(starts)-1 { push(g, to[starts[u]..starts[u+1]]) }
+	return g
+}
+
+// The number of edges to each vertex, -1 where there is no way, then the vertex before each, or -1.
+@export(nemi_fdg_graph_bfs) fn graph_bfs(starts, to: [int], start: int) -> [int] {
+	let out: [int] = []
+	if let p = graphs.bfs(_graph(starts, to), start) {
+		for d in p.distance { push(out, d==graphs.INFINITE ? -1 : int(d)) }
+		for v in p.parent { push(out, v) }
+	}
+	return out
+}
+
+@export(nemi_fdg_graph_order) fn graph_order(starts, to: [int]) -> [int] {
+	return graphs.topological(_graph(starts, to))??[-1]
+}
+
+@export(nemi_fdg_graph_parts) fn graph_parts(starts, to: [int]) -> [int] {
+	return graphs.weak_components(_graph(starts, to))??[-1]
+}
+
+// The cost to each vertex, then the id of its source; [-1] for what is not valid. A source has a vertex, a cost and an id.
+@export(nemi_fdg_graph_nearest) fn graph_nearest(starts, to: [int], costs, sources: [long], most: long) -> [long] {
+	let g: [[graphs.Edge]] = []
+	for u in 0..len(starts)-1 {
+		let row: [graphs.Edge] = []
+		for i in starts[u]..starts[u+1] { push(row, graphs.Edge { to: to[i], cost: costs[i] }) }
+		push(g, row)
+	}
+	let from: [graphs.Source] = []
+	for i in 0..len(sources)/3 {
+		push(from, graphs.Source { vertex: int(sources[i*3]), cost: sources[i*3+1], id: sources[i*3+2] })
+	}
+	if let n = graphs.nearest(g, from, most) {
+		let out = n.distance
+		for id in n.id { push(out, id) }
+		return out
+	}
+	return [-1]
+}
+
+// Data in the format of zstd (engine/fledge/Zstd.h). What does not hold `size` bytes gives an array
+// of another length.
+@export(nemi_fdg_unzstd) fn unzstd(data: str, size: long) -> [u8] {
+	return zstd.bytes(data, max(size, long(1)))??(size==0 ? [0] : [])
+}
+
+@export(nemi_fdg_zstd) fn to_zstd(data: str, effort: int) -> str {
+	return zstd.encode(data, effort)
+}
+
+fn _corners(flat: [f64]) -> [space.Vec] {
+	return map(range(0, len(flat)/3), i => space.vec(flat[i*3], flat[i*3+1], flat[i*3+2]))
+}
+
+// Two convex bodies given by their corners (engine/fledge/Convex.h): 0 not valid, 1 apart, 2 together, 3 not certain; the
+// distance or the depth; the nearest point of each, or the normal.
+@export(nemi_fdg_convex) fn convex_bodies(a, b: [f64], tolerance, depth_tolerance: f64, rounds: int) -> [f64] {
+	let p = _corners(a)
+	let q = _corners(b)
+	if let gap = bodies.distance(p, q, tolerance, rounds) {
+		if gap.relation==bodies.Relation.Apart {
+			return [1.0, gap.distance, gap.a.x, gap.a.y, gap.a.z, gap.b.x, gap.b.y, gap.b.z]
+		}
+		if gap.relation==bodies.Relation.Together {
+			if let c = bodies.contact(p, q, depth_tolerance, min(rounds*2, 1024)) {
+				if c.relation==bodies.Relation.Together { return [2.0, c.depth, c.normal.x, c.normal.y, c.normal.z] }
+			}
+		}
+		return [3.0]
+	}
+	return [0.0]
+}
+
+// What MARKUP takes out of a text and a picture before they leave the device (engine/markup/MarkupRedact.h).
+@export(nemi_fdg_redact_text) fn redact_text(text: str, terms: [str]) -> str {
+	return redact.text(text, terms)
+}
+
+// The words of a list; one empty word if the list is not valid.
+@export(nemi_fdg_redact_terms) fn redact_terms(list: str) -> [str] {
+	return redact.terms(list)??[""]
+}
+
+// Writes to the pixels.
+@export(nemi_fdg_redact_cover) fn redact_cover(rgba: [u8], width, height: int, rects: [f32]) {
+	redact.cover(rgba, width, height, rects)
+}
+
+// The files that `text`, the file `path`, asks for. `first` is the file that everything starts with; without a path the
+// answer is that one.
+@export(nemi_fdg_data_wanted) fn data_wanted(path, text, first: str) -> [str] {
+	return game_data.wanted(path, text, first)
+}
+
+// `first` with its includes: the error or an empty text, the document, what data_split needs, then the files in order.
+// With `resolved` every entry holds what it extends.
+@export(nemi_fdg_data_compose) fn data_compose(first: str, paths, texts: [str], resolved: bool) -> [str] {
+	let c = match game_data.compose(first, paths, texts) {
+		ok(x) => x
+		err(e) => return [e]
+	}
+	let doc = match resolved ? game_data.resolve(c.doc) : c.doc {
+		ok(x) => x
+		err(e) => return [e]
+	}
+	let out = ["", game_data.write(doc), game_data.origin_of(c)]
+	for file in c.files { push(out, file) }
+	return out
+}
+
+// The error or an empty text, then the document.
+@export(nemi_fdg_data_resolve) fn data_resolve(text: str) -> [str] {
+	if let doc = game_data.parse(text) {
+		if let whole = game_data.resolve(doc) { return ["", game_data.write(whole)] } else e { return [e] }
+	} else e {
+		return [e]
+	}
+}
+
+// The error or an empty text, then the document of each of `count` files.
+@export(nemi_fdg_data_split) fn data_split(text, origin: str, count: int) -> [str] {
+	let out = [""]
+	if let doc = game_data.parse(text) {
+		if let parts = game_data.split_up(doc, origin, count) {
+			for part in parts { push(out, game_data.write(part)) }
+		} else e {
+			out[0] = e
+		}
+	} else e {
+		out[0] = e
+	}
+	return out
+}
+
+// Tables of texts: engine/i18n/Translation.h. A table is given as the JSON of lang/<tag>.json; one that cannot be read is
+// empty, for callers have read it before.
+fn _table(text: str) -> string_table.Table {
+	return string_table.read(text)??string_table.new_table()
+}
+
+fn _document(text: str) -> game_data.Node {
+	return game_data.parse(text)??game_data.new_object()
+}
+
+// Three texts for each: "1" if it is wrong and not only a note, the key, the message.
+fn _issues(out: [str], of: [string_table.Issue]) {
+	for x in of {
+		push(out, x.wrong ? "1" : "")
+		push(out, x.key)
+		push(out, x.message)
+	}
+}
+
+// The error or an empty text, how many entries there are, eight texts for each: the key, "1" for a plural, then the forms or
+// the plain text as the last of them. After them the names and values of "@language" and the like.
+@export(nemi_fdg_table_read) fn table_read(text: str) -> [str] {
+	if let t = string_table.read(text) {
+		let out = ["", str(len(t.entries))]
+		for key in keys(t.entries) {
+			let e = t.entries[key]
+			push(out, key)
+			push(out, e.plural ? "1" : "")
+			for i in 0..locale_text.OTHER { push(out, e.plural ? e.forms[i] : "") }
+			push(out, e.text)
+		}
+		for key in keys(t.meta) {
+			push(out, key)
+			push(out, t.meta[key])
+		}
+		return out
+	} else e {
+		return [e]
+	}
+}
+
+@export(nemi_fdg_table_check) fn table_check(base, base_tag, text, tag: str) -> [str] {
+	let out: [str] = []
+	_issues(out, string_table.check(_table(base), base_tag, _table(text), tag))
+	return out
+}
+
+@export(nemi_fdg_table_todo) fn table_todo(raw: str) -> [str] {
+	return string_table.todo_keys(raw)
+}
+
+@export(nemi_fdg_language_name) fn language_name(tag: str) -> str {
+	return string_table.self_name(tag)
+}
+
+@export(nemi_fdg_site_languages) fn site_languages() -> [str] {
+	return split(string_table.SITE, " ")
+}
+
+@export(nemi_fdg_table_pending) fn table_pending(base, base_tag, text, tag: str, todo: [str], limit: int) -> str {
+	return game_data.write(string_table.pending(_table(base), base_tag, _table(text), tag, todo, limit))
+}
+
+@export(nemi_fdg_table_status) fn table_status(base, text: str, todo: [str]) -> [int] {
+	return string_table.status(_table(base), _table(text), todo)
+}
+
+// The new text of the file, how many keys it got, the keys, the issues.
+@export(nemi_fdg_table_apply) fn table_apply(raw, base, base_tag, tag, answers: str) -> [str] {
+	let a = string_table.apply(raw, _table(base), base_tag, tag, _document(answers))
+	let out = [a.text, str(len(a.keys))]
+	for key in a.keys { push(out, key) }
+	_issues(out, a.issues)
+	return out
+}
+
+// `strings`: key, text and place of each. `old` is the table as it is, or empty. The error or an empty text, the new table,
+// how many texts have no translation.
+@export(nemi_fdg_table_extract) fn table_extract(game, base_tag, tag: str, strings: [str], base, old: str) -> [str] {
+	let have = match string_table.read(old=="" ? "{}" : old) {
+		ok(x) => x
+		err(e) => return [e]
+	}
+	let list = map(range(0, len(strings)/3), i => string_table.Source { key: strings[i*3], text: strings[i*3+1], place: strings[i*3+2] })
+	let out = string_table.extract(game, base_tag, tag, list, _table(base), have, string_table.todo_keys(old))
+	return ["", out.text, str(out.missing)]
+}
+
+// Key, text and place of every text in the data of a game.
+@export(nemi_fdg_text_sources) fn text_sources(manifest, rules: str, files, maps: [str]) -> [str] {
+	let out: [str] = []
+	for x in string_table.sources(_document(manifest), _document(rules), files, map(maps, x => _document(x))) {
+		push(out, x.key)
+		push(out, x.text)
+		push(out, x.place)
+	}
+	return out
+}
+
+@export(nemi_fdg_map_stem) fn map_stem(file: str) -> str {
+	return string_table.map_stem(file)
+}
+
+// Checks and codes of bytes: engine/fledge/Digests.cpp. `count` is how many bytes there were before.
+@export(nemi_fdg_sha_start) fn sha_start() -> [u32] {
+	return digests.sha_start()
+}
+
+@export(nemi_fdg_sha_add) fn sha_add(state: [u32], kept: [u8], count: long, data: [u8]) {
+	digests.sha_add(state, kept, count, data)
+}
+
+@export(nemi_fdg_sha_end) fn sha_end(state: [u32], kept: [u8], count: long) -> [u8] {
+	return digests.sha_end(state, kept, count)
+}
+
+@export(nemi_fdg_hmac_sha256) fn hmac_sha256(key, message: [u8]) -> [u8] {
+	return digests.hmac_sha256(key, message)
+}
+
+@export(nemi_fdg_crc32) fn crc32(data: [u8]) -> int {
+	return digests.crc32(data)
+}
+
+@export(nemi_fdg_adler32) fn adler32(data: [u8]) -> int {
+	return digests.adler32(data)
+}
+
+@export(nemi_fdg_base64) fn base64(data: [u8], url, pad: bool) -> [u8] {
+	return digests.base64(data, url, pad)
+}
+
+@export(nemi_fdg_from_base64) fn from_base64(text: [u8], strict, gaps: bool, ok: [int]) -> [u8] {
+	return digests.from_base64(text, strict, gaps, ok)
+}
+
+@export(nemi_fdg_hex) fn hex_of(data: [u8], upper: bool) -> [u8] {
+	return digests.hex(data, upper)
+}
+
+@export(nemi_fdg_from_hex) fn from_hex(text: [u8], ok: [int]) -> [u8] {
+	return digests.from_hex(text, ok)
+}
+
+@export(nemi_fdg_bytes_equal) fn bytes_equal(a, b: [u8]) -> bool {
+	return digests.equal(a, b)
+}
+
+@export(nemi_fdg_png) fn png_file(rgba: [u8], width, height: int) -> [u8] {
+	return digests.png(rgba, width, height)
 }

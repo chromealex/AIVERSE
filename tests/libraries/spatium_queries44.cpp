@@ -1,11 +1,7 @@
-// SPATIUM stage 44: PVS, ray packets, motion BVH and incremental sweep and
-// prune against brute-force oracles. Standalone (headers only).
-#include "engine/spatial/IncrementalSap.h"
+// SPATIUM stage 44: PVS, ray packets and motion BVH against brute-force oracles. Standalone (headers only).
 #include "engine/spatial/MotionBvh.h"
-#include "engine/spatial/PairEvents.h"
 #include "engine/spatial/PotentiallyVisibleSet.h"
 #include "engine/spatial/RayPacket.h"
-#include "engine/spatial/SweepAndPrune.h"
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -214,104 +210,6 @@ static void testMotion(){
         checks,hits,rayChecks,rayHits,st.nodeVisits,st.entryTests);
 }
 
-// ---------------------------------------------------------------- incremental SAP
-template<std::size_t N>
-static void sapCase(uint64_t seed,std::size_t& frames,std::size_t& pairsTotal,std::size_t& swaps,std::size_t& events,std::size_t& motionSwaps,std::size_t& motionFrames){
-    using Bn=typename alg::SpatialGrid<N,uint64_t>::Bounds;
-    std::mt19937_64 rng(seed);
-    std::uniform_int_distribution<int64_t> pos(-2000,2000),ext(0,120),step(-15,15);
-    std::map<uint64_t,Bn> world;
-    uint64_t nextId=1;
-    auto randomBox=[&]{Bn b;for(std::size_t k=0;k<N;++k){b.min[k]=pos(rng);b.max[k]=b.min[k]+ext(rng);}return b;};
-    for(int i=0;i<300;++i)world[nextId++*3]=randomBox();
-    IncrementalSap<N,uint64_t> sap;
-    alg::SweepAndPrune<N,uint64_t> classic;
-    alg::PairEvents<uint64_t> oracleEvents;
-    bool firstFrame=true;
-    // 200 frames with movement, insertions and removals, then 20 movement-only frames.
-    for(int frame=0;frame<220;++frame){
-        const bool churn=frame<200;
-        const bool staged=frame%2==0;
-        std::vector<uint64_t> erased,inserted;std::vector<std::pair<uint64_t,Bn>> moved;
-        if(!firstFrame){
-            for(auto& [id,b]:world){
-                if(rng()%10<7){
-                    for(std::size_t k=0;k<N;++k){const int64_t d=step(rng);b.min[k]+=d;b.max[k]+=d;if(rng()%8==0)b.max[k]=b.min[k]+ext(rng);}
-                    if(rng()%200==0)b=randomBox();   // teleport
-                    moved.push_back({id,b});
-                }
-            }
-            const int removals=churn?int(rng()%8):0,additions=churn?int(rng()%8):0;
-            for(int r=0;r<removals&&!world.empty();++r){
-                auto it=world.begin();std::advance(it,std::ptrdiff_t(rng()%world.size()));
-                erased.push_back(it->first);world.erase(it);
-                std::erase_if(moved,[&](const auto& m){return m.first==erased.back();});
-            }
-            for(int a=0;a<additions;++a){const uint64_t id=nextId++*3;world[id]=randomBox();inserted.push_back(id);}
-            // Erase and re-insert the same id in one frame.
-            if(churn&&frame%17==5&&!world.empty()){
-                auto it=world.begin();std::advance(it,std::ptrdiff_t(rng()%world.size()));
-                const uint64_t id=it->first;
-                bool wasNew=std::find(inserted.begin(),inserted.end(),id)!=inserted.end();
-                if(!wasNew){
-                    std::erase_if(moved,[&](const auto& m){return m.first==id;});
-                    erased.push_back(id);it->second=randomBox();inserted.push_back(id);
-                }
-            }
-        }
-        if(staged&&!firstFrame){
-            for(uint64_t id:erased)CHECK(sap.erase(id));
-            for(auto& [id,b]:moved)sap.move(id,b);
-            for(uint64_t id:inserted)sap.insert(id,world.at(id));
-            sap.commit();
-        }else{
-            std::vector<alg::BvhEntry<N,uint64_t>> es;
-            for(const auto& [id,b]:world)es.push_back({id,b});
-            sap.update(es);
-        }
-        firstFrame=false;
-        // Brute force.
-        std::vector<std::pair<uint64_t,uint64_t>> brute;
-        for(auto a=world.begin();a!=world.end();++a)for(auto b=std::next(a);b!=world.end();++b){
-            bool hit=true;
-            for(std::size_t k=0;k<N;++k)if(a->second.max[k]<b->second.min[k]||b->second.max[k]<a->second.min[k]){hit=false;break;}
-            if(hit)brute.emplace_back(a->first,b->first);
-        }
-        CHECK(sap.pairs()==brute);
-        std::vector<alg::BvhEntry<N,uint64_t>> es;
-        for(const auto& [id,b]:world)es.push_back({id,b});
-        classic.update(es);
-        std::vector<std::pair<uint64_t,uint64_t>> cp;classic.pairs(cp);
-        CHECK(cp==brute);
-        oracleEvents.update(brute);
-        CHECK(sap.began()==oracleEvents.began());
-        CHECK(sap.ended()==oracleEvents.ended());
-        CHECK(sap.size()==world.size());
-        if(!churn){motionSwaps+=sap.lastCommit().swaps;++motionFrames;}
-        ++frames;pairsTotal+=brute.size();events+=sap.began().size()+sap.ended().size();
-    }
-    swaps+=sap.stats().swaps;
-}
-
-static void testSap(){
-    std::size_t frames=0,pairs=0,swaps=0,events=0,motionSwaps=0,motionFrames=0;
-    sapCase<3>(44003,frames,pairs,swaps,events,motionSwaps,motionFrames);
-    sapCase<2>(44004,frames,pairs,swaps,events,motionSwaps,motionFrames);
-    sapCase<1>(44005,frames,pairs,swaps,events,motionSwaps,motionFrames);
-    // Staging errors.
-    IncrementalSap<2,uint32_t> s;
-    alg::SpatialGrid<2,uint32_t>::Bounds b{{0,0},{1,1}},bad{{2,0},{1,1}};
-    bool threw=false;try{s.insert(1,bad);}catch(const std::invalid_argument&){threw=true;}CHECK(threw);
-    s.insert(1,b);threw=false;try{s.insert(1,b);}catch(const std::invalid_argument&){threw=true;}CHECK(threw);
-    s.insert(2,{{1,1},{3,3}});s.commit();   // touching corners overlap
-    CHECK(s.pairs().size()==1&&s.began().size()==1);
-    threw=false;try{s.move(9,b);}catch(const std::invalid_argument&){threw=true;}CHECK(threw);
-    CHECK(!s.erase(9));
-    s.move(2,{{2,2},{3,3}});s.commit();CHECK(s.pairs().empty()&&s.ended().size()==1&&s.lastCommit().swaps>0);
-    std::printf("incremental sap: %zu frames (3D/2D/1D) == brute force == SweepAndPrune, events == PairEvents; %zu pairs total, %zu events, %zu endpoint swaps (%.1f per frame; %.1f per movement-only frame)\n",
-        frames,pairs,events,swaps,double(swaps)/double(frames),double(motionSwaps)/double(motionFrames));
-}
-
 // ---------------------------------------------------------------- PVS
 struct RoomGrid {
     int gx,gy,gz;double L=10;
@@ -476,7 +374,6 @@ static void testPvs(){
 int main(){
     testPackets();
     testMotion();
-    testSap();
     testPvs();
     if(failures){std::printf("spatium_queries44: %d FAILURES\n",failures);return 1;}
     std::printf("spatium_queries44: all checks passed\n");

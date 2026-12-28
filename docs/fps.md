@@ -58,6 +58,8 @@ magazine/reserve, reload state and a hit marker. Flash and hit markers follow ac
 server shot/hit counters (they may be delayed by network latency). They are not a
 complete animated weapon asset. Extended mode adds synthesized audio. Damage and ammo are server-owned.
 
+On a touch screen the client shows a stick and buttons (`docs/enhanced-input.md`, "On-screen controls").
+
 ## Runtime and verification
 
 Build `nemi_client` (NemiGame), `nemi_actor_server`, `nemi_actor_tests`, `nemi_headless` with CMake.
@@ -509,3 +511,12 @@ royale-zone wall preserves the previous wall/crate ordering.
 Only generic geometry enters View; game-specific rules stay
 in the FPS host. `ScenePacketBatch` does not replace
 Renderer3D's existing material/mesh batching logic.
+
+## Picture quality on phones
+
+On a phone or tablet the actor and voxel hosts start with the shadow, light and material tiers of the GPU and hand them to
+`render::QualityGovernor` (`apps/client/HostQuality.h`), as the game client does; on Android the render resolution is its last step. Steps are
+logged as `[quality]`. `NEMI_ADAPTIVE=off` keeps the starting tiers, `NEMI_RESOLUTION_GOVERNOR=0` keeps the resolution. Desktop is unchanged.
+
+The hosts also take the shader defines of the game client (`apps/client/HostShaderDefines.h`): on mobile GPUs without the static light grid, and
+on phones with the hardware filter of the sun shadow map (not in the browser). `NEMI_LIGHT_GRID=1` and `NEMI_HW_SHADOW=0` turn them off.

@@ -1,6 +1,6 @@
 #pragma once
 #include "nav_gpu_graph_fixture.h"
-#include "engine/nav/CompositeRegions.h"
+#include "tests/libraries/nav_composite_regions.h"
 
 // Composite planner GPU twin: the abstract graph of a query (region legs by grid A*, JPS, Theta* and the navigation
 // mesh, grid transitions, an off-mesh link) packed with withLinks and searched by the GPU graph twin must give the

@@ -2,12 +2,12 @@
 #include <chrono>
 #include "nav_gpu_grid_fixture.h"
 #include "engine/nav/GpuSparseVolumeHierarchy.h"
-#include <optional>
+#include <set>
 
 // Sparse volume hierarchy GPU twins (NAV stage 3a): intra-cluster cost tables (one thread per cluster) and whole
 // queries (abstract A* with closed-form clusters and off-mesh links, refinement to voxels; one thread per query) must
-// equal SparseVolumeHierarchy bit for bit: tables, found / expanded / cost / abstract length / touched nodes and every
-// path voxel with its link flag.
+// equal the ways by regions of engine/fledge/SpaceWays.h bit for bit: tables, found / expanded / cost and every path voxel with its
+// link flag.
 namespace nemi::nav::test {
 
 namespace sparse_hier_fixture {
@@ -16,7 +16,7 @@ struct Scene {
     SparseNavVolume vol;
     std::vector<NavVoxel> anchors;
     std::vector<GridLink> links;
-    struct Q { NavVoxel s, t; uint32_t maxE; uint32_t inflate = SparseVolumeHierarchy::kDefaultInflateShift; };
+    struct Q { NavVoxel s, t; uint32_t maxE; bool exact = false; };
     std::vector<Q> queries;
 };
 inline NavVoxel randomFree(const SparseNavVolume& v, Rng& r, NavVoxel lo, NavVoxel hi) {
@@ -51,7 +51,7 @@ inline std::vector<Scene> scenes() {
         }
         for (int k = 0; k < 24; ++k)
             s.queries.push_back({randomFree(s.vol, r, {0, 0, 0}, s.vol.hi), randomFree(s.vol, r, {0, 0, 0}, s.vol.hi), k % 6 == 2 ? 3u + r.next() % 20 : 1u << 20,
-                                 k % 2 ? 0u : SparseVolumeHierarchy::kDefaultInflateShift});
+                                 k % 2 != 0});
         s.queries.push_back({s.queries[0].s, s.queries[0].s, 1u << 20});   // s == t
         s.queries.push_back({s.queries[0].s, {g.nx / 2, 0, 0}, 1u << 20}); // solid goal (CPU: no answer)
         out.push_back(std::move(s));
@@ -112,14 +112,15 @@ inline void runSparseHierarchy(gfx::Device& d) {
     if (!GpuSparseVolumeHierarchy::supported(d)) { std::cout << "NAV GPU sparse hierarchy SKIP\n"; return; }
     GpuSparseVolumeHierarchy gh;
     require(gh.initialize(d), "compile sparse hierarchy kernels", d);
-    size_t clustersChecked = 0, distWords = 0, queries = 0, found = 0, voxels = 0, linkSteps = 0, closedNodes = 0, budget = 0;
+    size_t clustersChecked = 0, distWords = 0, queries = 0, found = 0, voxels = 0, linkSteps = 0, closedVoxels = 0, budget = 0;
     double slowest = 0;   // longest single submission (seconds)
     for (const auto& sc : sparse_hier_fixture::scenes()) {
-        SparseVolumeHierarchy H;
-        require(H.build(sc.vol, sc.anchors), sc.name + " build", d);
         const GridLinks links(uint32_t(sc.anchors.size()), sc.links);
-        const GridLinks* L = links.empty() ? nullptr : &links;
-        const auto data = gpuSparseHierarchyData(H, L);
+        const SparseLinks L{sc.anchors, &links};
+        const auto data = gpuSparseHierarchyData(sc.vol, L);
+        const auto space = navSpace(sc.vol, L);
+        std::set<NavVoxel> cached;
+        for (const auto& room : fledge::spaceRooms(space)) cached.insert(navBrickOf(navVoxel(sc.vol, {room.brick.x * 8, room.brick.y * 8, room.brick.z * 8})));
         Buffers b(d);
         const auto db = b.upload(data.words);
         // intra-cluster tables: one row (one brick Dijkstra) per thread, at most 32 threads per submission (mobile GPUs
@@ -135,26 +136,24 @@ inline void runSparseHierarchy(gfx::Device& d) {
             submit(d, [&] { return gh.encodeCosts(d, db, distb, cs, ch, cp); });
             slowest = std::max(slowest, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         }
-        const auto wantDist = gpuSparseHierarchyDist(H);
         if (data.distWords) {
             const auto gotDist = b.read<uint32_t>(distb, data.distWords);
-            for (size_t k = 0; k < gotDist.size(); ++k) require(gotDist[k] == wantDist[k], sc.name + " intra-cluster cost word " + std::to_string(k), d);
+            for (size_t k = 0; k < gotDist.size(); ++k) require(gotDist[k] == data.dist[k], sc.name + " intra-cluster cost word " + std::to_string(k), d);
         }
         clustersChecked += data.clusters; distWords += data.distWords;
         // queries
-        std::vector<std::optional<SparseHierarchyPath>> cpu;
-        uint32_t nodeCap = 16, pathCap = 2;
+        std::vector<fledge::SpaceWay> cpu;
+        uint32_t pathCap = 2;
         for (const auto& q : sc.queries) {
-            cpu.push_back(H.findPath(q.s, q.t, L, q.maxE, q.inflate));
-            if (cpu.back()) { nodeCap = std::max(nodeCap, cpu.back()->touched + 16); pathCap = std::max(pathCap, uint32_t(cpu.back()->voxels.size()) + 1); }
+            cpu.push_back(fledge::spaceWay(space, q.exact ? fledge::SpaceSearch::RegionsExact : fledge::SpaceSearch::Regions, navCell(sc.vol, q.s),
+                                           navCell(sc.vol, q.t), int32_t(q.maxE)));
+            pathCap = std::max(pathCap, uint32_t(cpu.back().cells.size()) + 1);
         }
-        const uint32_t hashCap = 2 * nodeCap + 1, rowCap = data.maxClusterNodes + 1;
-        const uint32_t heapCap = std::max(kGpuSparseBrickHeap, nodeCap * 32), Q = uint32_t(sc.queries.size());
-        const uint32_t stride = gpuSparseQueryStride(nodeCap, hashCap, rowCap, data.edges);
+        const uint32_t rowCap = data.maxClusterNodes + 1, Q = uint32_t(sc.queries.size());
         std::vector<std::array<uint32_t, 4>> qw;
         for (const auto& q : sc.queries) {
             qw.push_back({uint32_t(q.s[0]), uint32_t(q.s[1]), uint32_t(q.s[2]), q.maxE});
-            qw.push_back({uint32_t(q.t[0]), uint32_t(q.t[1]), uint32_t(q.t[2]), q.inflate});
+            qw.push_back({uint32_t(q.t[0]), uint32_t(q.t[1]), uint32_t(q.t[2]), q.exact ? 0u : 6u});
         }
         // Short submissions (mobile): Adreno (Galaxy A05s) faults and loses the device when one submission runs
         // for seconds, and a query thread may expand up to 2^20 nodes, so the queries go a few per submission.
@@ -163,13 +162,22 @@ inline void runSparseHierarchy(gfx::Device& d) {
         for (uint32_t first = 0; first < Q; first += kQueryBatch) {
             const uint32_t m = std::min(kQueryBatch, Q - first);
             const auto qb = b.upload(std::vector<std::array<uint32_t, 4>>(qw.begin() + std::ptrdiff_t(2 * first), qw.begin() + std::ptrdiff_t(2 * (first + m))));
-            const auto sb = b.make(size_t(stride) * m * 4), hb = b.make(size_t(heapCap) * m * 16);
             const auto rb = b.make(size_t(m) * 32), pb = b.make(size_t(pathCap) * m * 16);
-            const GpuSparseHierarchyParams p = gpuSparseHierarchyParams(data, m, stride, heapCap, pathCap, nodeCap, hashCap, rowCap);
-            const auto t0 = std::chrono::steady_clock::now();
-            submit(d, [&] { return gh.encodeQueries(d, db, distb, qb, sb, hb, rb, pb, p); });
-            slowest = std::max(slowest, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-            const auto r = b.read<std::array<uint32_t, 4>>(rb, size_t(m) * 2);
+            std::vector<std::array<uint32_t, 4>> r;
+            // more memory until the search of the batch fits
+            for (uint32_t nodeCap = 2048;; nodeCap *= 4) {
+                require(nodeCap < (1u << 24), sc.name + " memory of a query", d);
+                const uint32_t hashCap = 2 * nodeCap + 1, heapCap = std::max(kGpuSparseBrickHeap, nodeCap * 32);
+                const uint32_t stride = gpuSparseQueryStride(nodeCap, hashCap, rowCap, data.edges);
+                Buffers scratch(d);
+                const auto sb = scratch.make(size_t(stride) * m * 4), hb = scratch.make(size_t(heapCap) * m * 16);
+                const GpuSparseHierarchyParams p = gpuSparseHierarchyParams(data, m, stride, heapCap, pathCap, nodeCap, hashCap, rowCap);
+                const auto t0 = std::chrono::steady_clock::now();
+                submit(d, [&] { return gh.encodeQueries(d, db, distb, qb, sb, hb, rb, pb, p); });
+                slowest = std::max(slowest, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+                r = b.read<std::array<uint32_t, 4>>(rb, size_t(m) * 2);
+                if (std::none_of(r.begin(), r.end(), [&](const auto& x) { return (&x - r.data()) % 2 == 0 && (x[3] & (2u | 16u)); })) break;
+            }
             const auto pp = b.read<std::array<uint32_t, 4>>(pb, size_t(pathCap) * m);
             std::copy(r.begin(), r.end(), res.begin() + std::ptrdiff_t(2 * first));
             std::copy(pp.begin(), pp.end(), path.begin() + std::ptrdiff_t(size_t(pathCap) * first));
@@ -178,31 +186,31 @@ inline void runSparseHierarchy(gfx::Device& d) {
             const std::string at = sc.name + " query " + std::to_string(i);
             const auto& r0 = res[2 * i];
             const auto& r1 = res[2 * i + 1];
-            if (!cpu[i]) { require(r0[3] == 8u && r0[0] == 0u, at + " solid end", d); ++queries; continue; }
-            const auto& c = *cpu[i];
+            const auto& q = sc.queries[i];
+            if (sc.vol.solid(q.s) || sc.vol.solid(q.t)) { require(r0[3] == 8u && r0[0] == 0u, at + " solid end", d); ++queries; continue; }
+            const auto& c = cpu[i];
             require(r0[3] == 0u, at + " status " + std::to_string(r0[3]), d);
-            require(r0[0] == (c.found ? 1u : 0u) && r0[1] == c.expanded, at + " found / expanded (" + std::to_string(r0[1]) + " vs " + std::to_string(c.expanded) + ")", d);
-            require(r1[2] == c.touched, at + " touched nodes", d);
-            if (c.found) {
-                require(r1[0] == c.cost && r1[1] == c.abstract.size() && r0[2] == c.voxels.size(), at + " cost / abstract / length", d);
-                for (size_t k = 0; k < c.voxels.size(); ++k) {
+            require(r0[0] == (c.reached ? 1u : 0u) && r0[1] == c.looked, at + " found / expanded (" + std::to_string(r0[1]) + " vs " + std::to_string(c.looked) + ")", d);
+            if (c.reached) {
+                require(r1[0] == c.cost && r0[2] == c.cells.size(), at + " cost / length", d);
+                for (size_t k = 0; k < c.cells.size(); ++k) {
                     const auto& w = path[size_t(i) * pathCap + k];
-                    require(int32_t(w[0]) == c.voxels[k][0] && int32_t(w[1]) == c.voxels[k][1] && int32_t(w[2]) == c.voxels[k][2] && w[3] == c.viaLink[k],
-                            at + " voxel " + std::to_string(k), d);
-                    linkSteps += c.viaLink[k] != 0;
+                    const NavVoxel v = navVoxel(sc.vol, c.cells[k]);
+                    require(int32_t(w[0]) == v[0] && int32_t(w[1]) == v[1] && int32_t(w[2]) == v[2] && w[3] == uint32_t(c.joins[k] + 1), at + " voxel " + std::to_string(k), d);
+                    linkSteps += c.joins[k] >= 0;
+                    closedVoxels += !cached.contains(navBrickOf(v));
                 }
-                ++found; voxels += c.voxels.size();
-                for (const auto& v : c.abstract) closedNodes += H.cached(navBrickOf(v)) == nullptr;
-            } else if (c.expanded > sc.queries[i].maxE) {
+                ++found; voxels += c.cells.size();
+            } else if (c.looked > q.maxE) {
                 ++budget;
             }
             ++queries;
         }
     }
-    require(found > 0 && linkSteps > 0 && closedNodes > 0 && budget > 0, "sparse hierarchy coverage", d);
+    require(found > 0 && linkSteps > 0 && closedVoxels > 0 && budget > 0, "sparse hierarchy coverage", d);
     std::cout << "NAV GPU sparse hierarchy parity PASS (" << clustersChecked << " cluster tables, " << distWords << " cost words; " << queries
               << " queries, " << found << " found, " << budget << " budget-limited, " << voxels << " path voxels, " << linkSteps << " link steps, "
-              << closedNodes << " closed-form abstract nodes; longest submission " << slowest << " s)\n";
+              << closedVoxels << " of them in closed-form bricks; longest submission " << slowest << " s)\n";
     gh.shutdown(d);
 }
 

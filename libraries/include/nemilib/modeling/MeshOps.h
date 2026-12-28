@@ -4,8 +4,8 @@
 // move together and stay closed; results are scattered back to every original vertex.
 #pragma once
 #include "engine/fledge/MeshEdit.h"
+#include "engine/fledge/Noise.h"
 #include "engine/render/Math3D.h"
-#include "../algorithms/Noise.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -64,7 +64,7 @@ inline std::vector<render::float3> taubinSmooth(const MeshTopology& t, std::vect
     return p;
 }
 
-// Displacement along the welded normal. Noise: sum of octaves of integer value noise (Noise.h periodicValueNoise),
+// Displacement along the welded normal. Noise: sum of octaves of value noise (engine/fledge/Noise.h),
 // octave k at frequency * 2^k with seed + k and weight 0.5^k, scaled by amplitude. Constant: amplitude everywhere
 // (offset / solidify). Coordinates are rounded like volume noise fields: llround(double(p * frequency) * 65536); the
 // noise range is |p * frequency * 2^k| < 32768 (GPU 32-bit rounding), otherwise nullopt.
@@ -75,15 +75,14 @@ struct DisplaceOptions {
 };
 inline std::optional<float> displacement(const DisplaceOptions& o, render::float3 p) {
     if (!o.noise) return o.amplitude;
-    using namespace lib::algorithms;
     float sum = 0, weight = 1, freq = o.frequency;
     for (int k = 0; k < o.octaves; ++k) {
         const render::float3 q{p.x * freq, p.y * freq, p.z * freq};
         if (!(std::abs(q.x) < 32768.f && std::abs(q.y) < 32768.f && std::abs(q.z) < 32768.f)) return std::nullopt;
-        auto coord = [](float c) { return int64_t(std::llround(double(c) * noiseOne)); };
-        const auto n = periodicValueNoise<3>({coord(q.x), coord(q.y), coord(q.z)}, uint64_t(int64_t(o.seed) + k));
+        auto coord = [](float c) { return int64_t(std::llround(double(c) * fledge::kNoiseOne)); };
+        const auto n = fledge::valueNoise({coord(q.x), coord(q.y), coord(q.z)}, uint64_t(int64_t(o.seed) + k));
         if (!n) return std::nullopt;
-        sum += weight * float(*n) / float(noiseOne);
+        sum += weight * float(*n) / float(fledge::kNoiseOne);
         weight *= .5f; freq *= 2;
     }
     return o.amplitude * sum;

@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <functional>
+#include <vector>
 
 namespace nemi::roads {
 
@@ -87,70 +87,27 @@ inline nemi::lib::systems::BridgeSpec bridgeSpecForRoadSpan(
     return spec;
 }
 
-struct RoadBridgeSamplePt {
-    render::float3 c{}; // centre on roadway (world units)
-    render::float3 t{}; // unit tangent along edge
-    render::float3 n{}; // unit right normal
-    float y = 0.f;      // roadway height (world units)
-};
-
-// Generates ARCHON bridge geometry for one non-tunnel road span [sA, sB] and streams every
-// spline-deformed triangle to `emitTri(roadViewMat, a, b, c, ua, ub, uc, hintNormal)`.
-// Returns the GeneratedBridge (containing piers/pontoons metadata for NEREID integration).
-template <class SampleFn, class EmitTriFn>
-inline nemi::lib::systems::GeneratedBridge emitRoadBridgeSpanGeometry(
-    const RoadEdge& edge, float sA, float sB, float cm,
-    float cwl, float cwr, float deckWidthM, float deckHeightM,
-    SampleFn&& sampleAt, EmitTriFn&& emitTri) {
+// A bridge as road_strips.fdg bends it along a road: the height of its road, its width and length, then for each triangle the
+// material and three corners (place, normal, u, v), in metres. Empty if this road cannot have one.
+inline std::vector<float> roadBridgeRow(const RoadEdge& edge, float spanLenM, float deckWidthM, float deckHeightM) {
     using namespace nemi::lib::systems;
-    const float spanLenM = std::max(12.f, (sB - sA) * cm);
-    const BridgeSpec spec = bridgeSpecForRoadSpan(edge, spanLenM, deckWidthM, deckHeightM);
-    auto br = generateBridge(defaultRoadBridgeStyle(), spec);
-    if (!br) return br;
-
-    const float invCm = 1.0f / std::max(0.001f, cm);
-    const float centerShift = (cwr - cwl) * 0.5f;
-    const float halfW = spec.width * 0.5f;
-    const float actualSpanM = std::max(0.01f, (sB - sA) * cm);
-    const float scaleX = actualSpanM / spec.length;
-    const RoadBridgeSamplePt pStart = sampleAt(sA);
-    const RoadBridgeSamplePt pEnd = sampleAt(sB);
-
-    auto mapPosAndNrm = [&](const StyledVertex& sv, render::float3& outPos, render::float3& outNrm) {
-        const float distM = sv.pos[0] * scaleX;
-        const float latW = (sv.pos[2] - halfW) * invCm + centerShift;
-        const float dyW = (sv.pos[1] - br.deckTopY) * invCm;
-        RoadBridgeSamplePt P;
-        float extM = 0.f;
-        if (distM < 0.f) { P = pStart; extM = distM; }
-        else if (distM > actualSpanM) { P = pEnd; extM = distM - actualSpanM; }
-        else { P = sampleAt(sA + distM * invCm); }
-        outPos = P.c + P.t * (extM * invCm) + P.n * latW + render::float3{0.f, dyW, 0.f};
-        outNrm = P.t * sv.nrm[0] + render::float3{0.f, sv.nrm[1], 0.f} + P.n * sv.nrm[2];
-    };
-
-    const auto& verts = br.structure.mesh.vertices;
-    const auto& mats = br.structure.mesh.materials;
-    for (const auto& part : br.structure.mesh.parts) {
-        if (part.material < 0 || size_t(part.material) >= mats.size()) continue;
-        const int rvMat = mapBridgeStyleMaterialToRoadView(mats[size_t(part.material)].id);
+    const BridgeSpec spec = bridgeSpecForRoadSpan(edge, std::max(12.f, spanLenM), deckWidthM, deckHeightM);
+    const auto br = generateBridge(defaultRoadBridgeStyle(), spec);
+    if (!br) return {};
+    std::vector<float> row{br.deckTopY, spec.width, spec.length};
+    const auto& mesh = br.structure.mesh;
+    for (const auto& part : mesh.parts) {
+        if (part.material < 0 || size_t(part.material) >= mesh.materials.size()) continue;
+        const float material = float(mapBridgeStyleMaterialToRoadView(mesh.materials[size_t(part.material)].id));
         for (size_t k = 0; k + 2 < part.indices.size(); k += 3) {
-            const auto& va = verts[part.indices[k]];
-            const auto& vb = verts[part.indices[k + 1]];
-            const auto& vc = verts[part.indices[k + 2]];
-            render::float3 pa, pb, pc, na, nb, nc;
-            mapPosAndNrm(va, pa, na);
-            mapPosAndNrm(vb, pb, nb);
-            mapPosAndNrm(vc, pc, nc);
-            const render::float3 hint = na + nb + nc;
-            emitTri(rvMat, pa, pb, pc,
-                    render::float2{va.uv[0], va.uv[1]},
-                    render::float2{vb.uv[0], vb.uv[1]},
-                    render::float2{vc.uv[0], vc.uv[1]},
-                    hint);
+            row.push_back(material);
+            for (size_t c = k; c < k + 3; ++c) {
+                const auto& v = mesh.vertices[part.indices[c]];
+                row.insert(row.end(), {v.pos[0], v.pos[1], v.pos[2], v.nrm[0], v.nrm[1], v.nrm[2], v.uv[0], v.uv[1]});
+            }
         }
     }
-    return br;
+    return row;
 }
 
 } // namespace nemi::roads

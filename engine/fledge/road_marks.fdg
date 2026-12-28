@@ -1,0 +1,488 @@
+// What is painted on the roads of a map and what stands along them: lines, arrows, words, crossings, wheel tracks, lamps,
+// trees, shelters, signs and traffic lights. The lists and measures are those of road_mesh.fdg.
+
+use math
+use road_mesh
+use vectors
+use road_net
+use road_strips
+
+// Uses of lanes, as RoadLaneUse.
+const _BUS_LANE = 1
+const _PARKING = 2
+const _BIKE = 3
+
+// The marks of road_paint.marks.
+const _LINE = 0
+const _AHEAD = 1
+const _LEFT = 2
+const _RIGHT = 3
+const _AHEAD_LEFT = 4
+const _AHEAD_RIGHT = 5
+const _STOP = 6
+const _BUS = 7
+const _LEFT_RIGHT = 8
+
+const _WHITE: long = 0xffe8e8e8
+const _YELLOW: long = 0xff2aa8e6
+
+// How strong wheel tracks are, on roads, at their ends and in junctions.
+const TRACK: f32 = 0.38
+
+// A mark from s0 to s1 around `off`. It points to s1, or to s0 when `dir` is -1. Long ones are laid in pieces.
+fn _paint(w: road_strips.Way, s0, s1, off, wide: f32, mark: int, color: long, dir: int) {
+	let long = s1-s0
+	if long<=0.0001 { return }
+	let m = w.m
+	let u0 = f32(mark%4)*0.25+0.005
+	let v0 = f32(mark/4)*0.25+0.005
+	let n = max(1, int(math.ceil(long/0.5)))
+	let half = wide*0.5*f32(dir)
+	for i in 0..n {
+		let ka = f32(i)/f32(n)
+		let kb = f32(i+1)/f32(n)
+		let a = road_mesh.sample(m, w.r, s0+long*ka)
+		let b = road_mesh.sample(m, w.r, s0+long*kb)
+		let near = v0+0.24*(dir>0 ? 1.0-ka : ka)
+		let far = v0+0.24*(dir>0 ? 1.0-kb : kb)
+		let bl = road_mesh.at(m, b, off-half, 0.0)
+		let br = road_mesh.at(m, b, off+half, 0.0)
+		let ar = road_mesh.at(m, a, off+half, 0.0)
+		let al = road_mesh.at(m, a, off-half, 0.0)
+		road_mesh.ribbon(m.marks, bl, br, ar, al, 0.004, u0, u0+0.24, far, near, color, color)
+	}
+}
+
+// From one of two places to the other, whichever comes first.
+fn _paint_between(w: road_strips.Way, s0, s1, off, wide: f32, mark, dir: int) {
+	_paint(w, min(s0, s1), max(s0, s1), off, wide, mark, _WHITE, dir)
+}
+
+// A white line; `dash` and `gap` in metres, no dashes when the gap is 0. It stops where nothing may be painted.
+fn _line(w: road_strips.Way, s0, s1, off, wide, dash, gap: f32) {
+	let m = w.m
+	let period = dash+gap
+	var s = s0
+	while s<s1-0.001 {
+		var end = s1
+		if gap>0.0 {
+			let x = s*m.cell
+			let phase = x-math.floor(x/period)*period
+			if phase>=dash {
+				s += (period-phase)*m.metre
+				continue
+			}
+			end = min(s1, s+(dash-phase)*m.metre)
+		}
+		var a = s
+		while a<end-0.0001 {
+			var b = min(end, a+0.5)
+			if !road_strips.unmarked(w, (a+b)*0.5) {
+				while b<end-0.0001&&!road_strips.unmarked(w, min(end, b+0.5)-0.25) { b = min(end, b+0.5) }
+				_paint(w, a, b, off, wide*m.metre, _LINE, _WHITE, 1)
+			}
+			a = b
+		}
+		s = end
+	}
+}
+
+// The words of bus lanes, and bays. Lines of lanes are in the picture of the carriageway.
+fn markings(w: road_strips.Way) {
+	let m = w.m
+	let k = w.kind
+	if road_mesh.unpaved(k) { return }
+	for dir in [1, -1] {
+		let side = dir*w.r.dir
+		let sign = f32(side)
+		var off = k.median*0.5
+		for lane in road_mesh.lanes(k, dir) {
+			off += lane.width
+			if lane.use_of!=_BUS_LANE { continue }
+			var s = w.from+8.0*m.metre
+			while s+3.0*m.metre<w.to {
+				if !road_strips.unmarked(w, s) { _paint(w, s, s+3.0*m.metre, sign*(off-lane.width*0.5), lane.width*0.75, _BUS, _WHITE, side) }
+				s += 50.0*m.metre
+			}
+		}
+		if len(road_mesh.lanes(k, dir))==0 { continue }
+		for b in w.r.bays {
+			if b.side!=side { continue }
+			if b.parking {
+				_spaces(w, b, off, sign)
+				continue
+			}
+			_line(w, b.s0, b.s3, sign*(off-0.15*m.metre), 0.2, 1.0, 1.0)
+			let mid = (b.s1+b.s2)*0.5
+			let long = min(3.0*m.metre, (b.s2-b.s1)*0.8)
+			_paint(w, mid-long*0.5, mid+long*0.5, sign*(off+b.width*0.5), b.width*0.7, _BUS, _YELLOW, side)
+		}
+	}
+}
+
+fn _spaces(w: road_strips.Way, b: road_net.PlacedBay[f32], off, sign: f32) {
+	let m = w.m
+	let inner = b.in_lane ? off-b.lane : off
+	let outer = b.in_lane ? off : off+b.width
+	let thick = 0.12*m.metre
+	if !b.in_lane { _line(w, b.s1, b.s2, sign*(off-0.1*m.metre), 0.12, 1.0, 0.0) }
+	let long = b.s2-b.s1
+	let n = max(1, int(math.floor(long/max(0.5, b.stall)+0.01)))
+	for i in 0..n+1 {
+		let s = math.clamp(b.s1+long/f32(n)*f32(i), b.s1, b.s2-thick)
+		if !road_strips.unmarked(w, s) { _paint(w, s, s+thick, sign*(inner+outer)*0.5, outer-inner, _LINE, _WHITE, 1) }
+	}
+}
+
+// Wheel tracks.
+
+fn _track(m: road_mesh.Mesh, a, b: road_mesh.Point, off_a, off_b, half, near, far: f32, color: long) {
+	let bl = road_mesh.at(m, b, off_b-half, 0.0)
+	let br = road_mesh.at(m, b, off_b+half, 0.0)
+	let ar = road_mesh.at(m, a, off_a+half, 0.0)
+	let al = road_mesh.at(m, a, off_a-half, 0.0)
+	road_mesh.slot_ribbon(m, road_mesh.SLOT_TRACK, bl, br, ar, al, 0.0025, far, near, color, color)
+}
+
+// Grey on asphalt; `dirt` takes it to the brown of ruts.
+fn track_color(dirt, alpha: f32) -> long {
+	return road_mesh.color(0.55+0.325*dirt, 0.55+0.24*dirt, 0.55+0.12*dirt, alpha)
+}
+
+fn runs(l: road_net.Lane[f32]) -> bool = l.use_of!=_PARKING&&l.use_of!=_BIKE
+
+// The middle of the lane that a lane with this number runs into, counted from the centre; the last one if there are fewer.
+fn _lane_into(k: road_mesh.Kind, dir, n: int, otherwise: f32) -> f32 {
+	var out = otherwise
+	var off = k.median*0.5
+	var left = n
+	for l in road_mesh.lanes(k, dir) {
+		if runs(l)&&left>=0 {
+			out = off+l.width*0.5
+			left -= 1
+		}
+		off += l.width
+	}
+	return out
+}
+
+// Tracks are not straight: they sway slowly, but not at the ends, where they meet those of junctions.
+fn _sway(w: road_strips.Way, s, scale: f32) -> f32 {
+	let x = s*w.m.cell
+	let k = road_mesh.within(min(s-w.from, w.to-s)/(3.0*w.m.metre))
+	return k*0.12*scale*(math.sin(x*0.21+1.3)+0.6*math.sin(x*0.53+0.4))
+}
+
+// Where the road narrows or loses its asphalt each lane's tracks go to those of the lane it runs into.
+fn tracks(w: road_strips.Way, a, b: road_mesh.Point) {
+	let k = w.kind
+	if road_mesh.unpaved(k)||!k.driven { return }
+	let m = w.m
+	var end = -1
+	var pa: f32 = 0.0
+	var pb: f32 = 0.0
+	for e in 0..2 {
+		if end>=0||!(w.r.wear[e]>0.0)||w.r.into[e]<0 { continue }
+		pa = road_mesh.blend(w.r, e, a.s)
+		pb = road_mesh.blend(w.r, e, b.s)
+		if pa>0.0||pb>0.0 { end = e }
+	}
+	let into = end>=0 ? m.kinds[w.r.into[end]] : k
+	let scale = road_mesh.main_lanes(k)[0].width/3.5
+	let gauge = 0.82*scale
+	let dirt = end>=0&&road_mesh.unpaved(into)
+	let gauge_into = dirt ? 0.8*road_mesh.main_lanes(into)[0].width/3.0 : gauge
+	let long = road_mesh.PAINT_LONG/3.0*m.metre
+	let wa = _sway(w, a.s, scale)*(1.0-pa)
+	let wb = _sway(w, b.s, scale)*(1.0-pb)
+	let color = track_color(dirt ? (pa+pb)*0.5 : 0.0, TRACK)
+	for dir in [1, -1] {
+		let sign = f32(w.r.dir*dir)
+		var off = k.median*0.5
+		var n = 0
+		for l in road_mesh.lanes(k, dir) {
+			let c = off+l.width*0.5
+			off += l.width
+			if !runs(l) { continue }
+			let target = end>=0&&!dirt ? _lane_into(into, w.r.dir*dir, n, c) : c
+			n += 1
+			for wheel in [-1, 1] {
+				let from = sign*c+f32(wheel)*gauge
+				let to = end<0 ? from : dirt ? f32(wheel)*gauge_into : sign*target+f32(wheel)*gauge_into
+				_track(m, a, b, from+(to-from)*pa+wa, from+(to-from)*pb+wb, 0.64*scale, a.s/long, b.s/long, color)
+			}
+		}
+	}
+}
+
+// Whether a road with asphalt wears out into this one at its end, and whether one meets it in a junction.
+fn _paved_before(w: road_strips.Way, end: int) -> [bool] {
+	let node = end==0 ? w.r.a : w.r.b
+	var wears = false
+	var box = false
+	for i in 0..len(w.m.roads) {
+		if wears&&!box { break }
+		if i==w.index { continue }
+		let other = w.m.roads[i]
+		let kind = w.m.kinds[other.kind]
+		for e in 0..2 {
+			if (e==0 ? other.a : other.b)!=node { continue }
+			if other.worn[e] { wears = true } else if kind.driven&&!road_mesh.unpaved(kind) { box = true }
+		}
+	}
+	return [wears, box]
+}
+
+// Broken asphalt and wheel tracks go on for the first metres of a dirt road that follows one with asphalt.
+fn lead_in(w: road_strips.Way, a, b: road_mesh.Point) {
+	let k = w.kind
+	if !road_mesh.unpaved(k)||!k.driven { return }
+	let m = w.m
+	let long = 3.0*m.metre
+	for end in 0..2 {
+		let trim = w.r.trims[end]
+		let da = (end==0 ? a.s : w.r.long-a.s)-trim
+		let db = (end==0 ? b.s : w.r.long-b.s)-trim
+		if min(da, db)>=long { continue }
+		let before = _paved_before(w, end)
+		if !before[0] { continue }
+		let fa = road_mesh.step(1.0-da/long)
+		let fb = road_mesh.step(1.0-db/long)
+		let left = -road_mesh.reach(k, -1)-0.15*m.metre
+		let right = road_mesh.reach(k, 1)+0.15*m.metre
+		let near = before[1] ? 0.3+0.7*road_mesh.step(da/long) : _back_and_forth(a.s*m.cell/3.0)
+		let far = before[1] ? 0.3+0.7*road_mesh.step(db/long) : _back_and_forth(b.s*m.cell/3.0)
+		let bl = road_mesh.at(m, b, left, 0.0)
+		let br = road_mesh.at(m, b, right, 0.0)
+		let ar = road_mesh.at(m, a, right, 0.0)
+		let al = road_mesh.at(m, a, left, 0.0)
+		road_mesh.slot_ribbon(m, road_mesh.SLOT_WEAR, bl, br, ar, al, 0.002, far, near, road_mesh.faded(0xffffff, fb), road_mesh.faded(0xffffff, fa))
+		let scale = road_mesh.main_lanes(k)[0].width/3.0
+		let color = track_color(1.0, TRACK*(fa+fb)*0.5)
+		let turn = road_mesh.PAINT_LONG/3.0*m.metre
+		for wheel in [-0.8, 0.8] {
+			let off = f32(wheel)*scale
+			_track(m, a, b, off, off, 0.64*scale*(3.0/3.5), a.s/turn, b.s/turn, color)
+		}
+	}
+}
+
+fn _back_and_forth(x: f32) -> f32 {
+	return 0.9+0.096*abs(2.0*(x-math.floor(x))-1.0)
+}
+
+// Things along the road.
+
+fn _is_soil(mat: int) -> bool = mat==road_mesh.GRASS||mat==road_mesh.DIRT
+
+fn _place(m: road_mesh.Mesh, shape, model: str, x, z, at: vectors.Vec, scale, over: f32) {
+	let ground = vectors.vec(at.x, at.y+over, at.z)
+	push(m.placed, road_mesh.Placed { shape: shape, model: model, x: x*scale, z: z*scale, at: ground, tall: scale })
+}
+
+fn _splits(w: road_strips.Way, end: int) -> bool {
+	let i = road_mesh.box_at(w.m, w.r, end)
+	return i>=0&&w.m.boxes[i].split
+}
+
+// Whether something may stand there: not in bays, entrances and crossings, nor where another road leaves.
+fn _free(w: road_strips.Way, side: int, s: f32) -> bool {
+	let metre = w.m.metre
+	if side==2 { return !any([s, s-1.5*metre, s+1.5*metre], x => road_mesh.in_gaps(w.zebras, x)) }
+	if any([s, s-1.5*metre, s+1.5*metre], x => road_mesh.in_bay(w.r, side, x)) { return false }
+	if road_mesh.at_entrance(w.r, side, s, 2.0*metre) { return false }
+	let gaps = w.r.gaps[side>0 ? 1 : 0]
+	return !any([s, s-2.5*metre, s+2.5*metre], x => road_mesh.in_gaps(gaps, x))
+}
+
+fn things(w: road_strips.Way) {
+	let m = w.m
+	let k = w.kind
+	let clear = 4.0*m.metre
+	let first = _splits(w, 0)
+	let last = _splits(w, 1)
+	for t in k.things {
+		for side in [-1, 1, 2] {
+			if t.side==2 ? side!=2 : side==2||(t.side!=0&&t.side!=side) { continue }
+			let own = side==-1 ? w.left : w.right
+			let sign: f32 = side==-1 ? -1.0 : 1.0
+			let off = side==2 ? t.offset : sign*(own.steps[2]+own.shoulder+t.offset)
+			let high: f32 = side==2 ? (k.median_curb ? 0.15 : 0.0) : own.walk>0.0 ? own.high : 0.0
+			let soil = side==2 ? _is_soil(k.median_mat) : own.walk==0.0||_is_soil(own.walk_mat)
+			var s = w.from+t.phase+0.25
+			while s<w.to-0.25 {
+				let here = s
+				s += t.spacing
+				if road_strips.unmarked(w, here)||(first&&here<w.from+clear)||(last&&here>w.to-clear)||!_free(w, side, here) { continue }
+				let p = road_mesh.sample(m, w.r, here)
+				if !t.on_bridges&&p.e>1.5 { continue }
+				let at = road_mesh.at(m, p, off, high)
+				_place(m, t.shape, t.model, p.t, p.n*sign, at, t.scale, -road_mesh.LIFT)
+				if t.shape=="tree"&&t.model==""&&!soil { _place(m, "tree_pit", "", p.t, p.n*sign, at, t.scale, 0.002) }
+			}
+		}
+	}
+	for b in w.r.bays {
+		let own = b.side<0 ? w.left : w.right
+		if !b.shelter||own.walk<=0.0 { continue }
+		let p = road_mesh.sample(m, w.r, (b.s1+b.s2)*0.5)
+		let sign = f32(b.side)
+		let at = road_mesh.at(m, p, sign*(own.steps[2]+own.shoulder+b.width+0.5*m.metre), own.high)
+		_place(m, "shelter", "", p.t, p.n*sign, at, 1.0, -road_mesh.LIFT)
+	}
+}
+
+// Junctions seen from a road.
+
+// Which ways out there are for those who come along an arm: ahead, left, right.
+fn _exits(m: road_mesh.Mesh, j: road_net.Junction[f32], arm: int) -> [bool] {
+	let out = [false, false, false]
+	let own = _leaving(m, j, arm)
+	for k in 0..len(j.arms) {
+		if k==arm { continue }
+		let r = m.roads[j.arms[k]]
+		let kind = m.kinds[r.kind]
+		let away = j.ends[k]==0 ? 1 : -1
+		if !kind.driven||len(road_mesh.lanes(kind, away*r.dir))==0 { continue }
+		let o = _leaving(m, j, k)
+		let angle = math.atan2(own.z*o.x-own.x*o.z, -own.x*o.x-own.z*o.z)
+		out[abs(angle)<0.6 ? 0 : angle>0.0 ? 2 : 1] = true
+	}
+	return out
+}
+
+fn _leaving(m: road_mesh.Mesh, j: road_net.Junction[f32], arm: int) -> vectors.Vec {
+	let points = m.roads[j.arms[arm]].points
+	let first = j.ends[arm]==0
+	let t = first ? points[0].t : points[len(points)-1].t
+	return first ? vectors.vec(t.x, 0.0, t.y) : vectors.vec(-t.x, 0.0, -t.y)
+}
+
+fn _arrow(exits: [bool], lane, lanes: int) -> int {
+	let ahead = exits[0]
+	let left = exits[1]
+	let right = exits[2]
+	if lanes==1 {
+		if ahead { return left&&!right ? _AHEAD_LEFT : right&&!left ? _AHEAD_RIGHT : _AHEAD }
+		return left&&right ? _LEFT_RIGHT : left ? _LEFT : _RIGHT
+	}
+	if lane==0&&left { return ahead&&lanes==2 ? _AHEAD_LEFT : _LEFT }
+	if lane==lanes-1&&right { return ahead&&lanes==2 ? _AHEAD_RIGHT : _RIGHT }
+	return ahead ? _AHEAD : left ? _LEFT : _RIGHT
+}
+
+// The mouths of the road at junctions: crossings, lines to stop at, arrows, lights and signs.
+fn mouths(w: road_strips.Way) {
+	if len(road_mesh.main_lanes(w.kind))==0 { return }
+	for end in 0..2 {
+		let i = road_mesh.box_at(w.m, w.r, end)
+		if i>=0&&!w.m.boxes[i].split { _mouth(w, end, w.m.boxes[i]) }
+	}
+}
+
+fn _mouth(w: road_strips.Way, end: int, j: road_net.Junction[f32]) {
+	let m = w.m
+	let k = w.kind
+	let metre = m.metre
+	let paints = !road_mesh.unpaved(k)&&k.lines
+	var arm = 0
+	var widest: f32 = 0.0
+	for i in 0..len(j.arms) {
+		if j.arms[i]==w.index&&j.ends[i]==end { arm = i }
+		widest = max(widest, road_mesh.wide(m.kinds[m.roads[j.arms[i]].kind]))
+	}
+	let start = end==0 ? w.from : w.to
+	let away: f32 = end==0 ? 1.0 : -1.0
+	var d = 0.3*metre
+	if k.crossings&&paints&&road_mesh.crossed(m, w.r, end) {
+		let long = 3.0*metre
+		let median = k.median*0.5
+		var off = 0.3*metre-w.left.steps[2]
+		while off<w.right.steps[2]-0.3*metre {
+			let c = off+0.25*metre
+			if abs(c)>median+0.3*metre||median<=0.0 { _paint_between(w, start+away*d, start+away*(d+long), c, 0.5*metre, _LINE, 1) }
+			off += metre
+		}
+		d += long+0.5*metre
+	}
+	let dir = end==0 ? -1 : 1 // those who come to the junction drive this way along the road
+	let lanes = road_mesh.lanes(k, dir*w.r.dir)
+	if len(lanes)==0 { return }
+	let sign = f32(dir)
+	let own = dir<0 ? w.left : w.right
+	let inner = k.median*0.5
+	let outer = own.steps[2]
+	let many = len(j.arms)>=3
+	let stops = !j.signal&&road_mesh.wide(k)<widest-0.01&&many
+	if (j.signal||stops)&&paints {
+		_stop_line(w, start+away*d, start+away*(d+(stops ? 0.5*metre : 0.4*metre)), sign*inner, sign*outer)
+	}
+	let line = road_mesh.sample(m, w.r, start+away*d)
+	if j.signal&&m.signals { _lights(w, line, own, lanes, sign, -away) }
+	if stops {
+		if paints {
+			let near = start+away*(d+1.5*metre)
+			_paint_between(w, near, near+away*4.0*metre, sign*(inner+outer)*0.5, min(outer-inner, 3.2*metre), _STOP, dir)
+		}
+		let x = line.t*(-away)
+		let at = road_mesh.at(m, line, sign*(outer+own.shoulder+0.6*metre), own.high)
+		_place(m, "stop_sign", "", x, vectors.vec(-x.z, 0.0, x.x), at, 1.0, -road_mesh.LIFT)
+	}
+	if many&&paints {
+		let first = d+(stops ? 7.0*metre : 3.0*metre)
+		let last = first+5.0*metre
+		if last+w.r.trims[end]>=w.r.long*0.5 { return }
+		let exits = _exits(m, j, arm)
+		let n = lanes[len(lanes)-1].use_of==_PARKING ? len(lanes)-1 : len(lanes)
+		var off = inner
+		for i in 0..n {
+			let c = off+lanes[i].width*0.5
+			off += lanes[i].width
+			_paint_between(w, start+away*first, start+away*last, sign*c, lanes[i].width*0.7, _arrow(exits, i, n), dir)
+		}
+	}
+}
+
+fn _stop_line(w: road_strips.Way, s0, s1, off0, off1: f32) {
+	let m = w.m
+	let a = road_mesh.sample(m, w.r, min(s0, s1))
+	let b = road_mesh.sample(m, w.r, max(s0, s1))
+	let low = min(off0, off1)
+	let high = max(off0, off1)
+	let bl = road_mesh.at(m, b, low, 0.0)
+	let br = road_mesh.at(m, b, high, 0.0)
+	let ar = road_mesh.at(m, a, high, 0.0)
+	let al = road_mesh.at(m, a, low, 0.0)
+	road_mesh.ribbon(m.marks, bl, br, ar, al, 0.004, 0.005, 0.245, 0.005, 0.245, _WHITE, _WHITE)
+}
+
+// A pole at the curb with an arm over the lanes that come in, a head for each, and one on the pole for those who walk.
+fn _lights(w: road_strips.Way, p: road_mesh.Point, own: road_mesh.Side, lanes: [road_net.Lane[f32]], sign, facing: f32) {
+	let m = w.m
+	let metre = m.metre
+	let curb = own.steps[2]+own.shoulder+0.5*metre
+	let base = road_mesh.at(m, p, sign*curb, own.high)
+	let out = p.n*sign
+	let ahead = p.t*facing
+	let thin = 0.1*metre
+	road_mesh.box(m, road_mesh.METAL, base+vectors.up(3.0*metre), out*thin, vectors.up(3.0*metre), ahead*thin)
+	let half = (curb-w.kind.median*0.5)*0.5
+	let arm = 0.08*metre
+	road_mesh.box(m, road_mesh.METAL, base+vectors.up(5.7*metre)-out*half, out*half, vectors.up(arm), ahead*arm)
+	var off = w.kind.median*0.5
+	for l in lanes {
+		let c = off+l.width*0.5
+		off += l.width
+		if l.use_of!=_PARKING { _head(m, base-out*(curb-c)+vectors.up(5.0*metre), out, ahead) }
+	}
+	_head(m, base+vectors.up(2.6*metre)+ahead*(0.18*metre), out, ahead)
+}
+
+fn _head(m: road_mesh.Mesh, c, out, ahead: vectors.Vec) {
+	let metre = m.metre
+	road_mesh.box(m, road_mesh.DARK, c, out*(0.18*metre), vectors.up(0.5*metre), ahead*(0.14*metre))
+	for i in 0..3 {
+		let lamp = c+vectors.up((0.32-0.32*f32(i))*metre)+ahead*(0.15*metre)
+		road_mesh.box(m, road_mesh.RED+i, lamp, out*(0.11*metre), vectors.up(0.11*metre), ahead*(0.02*metre))
+	}
+}

@@ -1,0 +1,783 @@
+// Along the roads of a map: carriageways, curbs, sidewalks and verges, entrances, barriers, what is under bridges and around
+// the mouths of tunnels. The lists and measures are those of road_mesh.fdg.
+
+use math
+use road_mesh
+use vectors
+use road_net
+
+// A road that is being made. `left` and `right` are as seen along it, whichever way its kind goes.
+struct Way {
+	m: road_mesh.Mesh
+	r: road_mesh.Road
+	index: int
+	kind: road_mesh.Kind
+	left, right: road_mesh.Side
+	from, to: f32 // between the junctions
+	zebras: [road_net.Gap[f32]]
+}
+
+fn way(m: road_mesh.Mesh, index: int) -> Way {
+	let r = m.roads[index]
+	let kind = m.kinds[r.kind]
+	let from = r.trims[0]
+	let to = r.long-r.trims[1]
+	let zebras: [road_net.Gap[f32]] = []
+	if kind.crossings&&len(road_mesh.main_lanes(kind))>0 {
+		for end in 0..2 {
+			if !road_mesh.crossed(m, r, end) { continue }
+			let near = 0.3*m.metre
+			let far = 3.3*m.metre
+			push(zebras, end==0 ? road_net.Gap { from: from+near, to: from+far } : road_net.Gap { from: to-far, to: to-near })
+		}
+	}
+	return Way {
+		m: m, r: r, index: index, kind: kind, left: road_mesh.side(kind, -r.dir), right: road_mesh.side(kind, r.dir), from: from, to: to,
+		zebras: zebras
+	}
+}
+
+fn in_tunnel(w: Way, s: f32) -> bool {
+	for p in w.r.spans {
+		if p.tunnel&&s>p.s0&&s<p.s1 { return true }
+	}
+	return false
+}
+
+// How broken the asphalt is there: 1 at the node where a road without asphalt goes on.
+fn _worn(w: Way, s: f32) -> f32 {
+	let r = w.r
+	var out: f32 = 0.0
+	if r.worn[0]&&r.wear[0]>0.0&&s<r.wear[0] { out = max(out, 1.0-s/r.wear[0]) }
+	if r.worn[1]&&r.wear[1]>0.0&&s>r.long-r.wear[1] { out = max(out, 1.0-(r.long-s)/r.wear[1]) }
+	return out
+}
+
+fn _narrows(w: Way, s: f32) -> bool {
+	for end in 0..2 {
+		let u = road_mesh.blend(w.r, end, s)
+		if u<=0.0 { continue }
+		let ratio = road_mesh.wide(w.m.kinds[w.r.into[end]])/max(0.01, road_mesh.wide(w.kind))
+		if 1.0+(ratio-1.0)*u<0.999 { return true }
+	}
+	return false
+}
+
+// Nothing is painted there.
+fn unmarked(w: Way, s: f32) -> bool {
+	return in_tunnel(w, s)||_worn(w, s)>0.0||_narrows(w, s)
+}
+
+// Places along the road where something starts or ends, and more between them where a stretch would be too long.
+fn _stations(w: Way) -> [f32] {
+	let r = w.r
+	let marks = [w.from, w.to]
+	for p in r.points {
+		if p.s>w.from&&p.s<w.to { push(marks, p.s) }
+	}
+	for list in [r.gaps[0], r.gaps[1], w.zebras] {
+		for g in list {
+			push(marks, g.from)
+			push(marks, g.to)
+		}
+	}
+	for p in r.spans {
+		push(marks, p.s0)
+		push(marks, p.s1)
+	}
+	for d in r.entrances {
+		let out = d.half+d.flare
+		for off in [-out, -d.half, d.half, out] { push(marks, d.s+off) }
+	}
+	sort(marks)
+	let out: [f32] = []
+	for s in marks {
+		if s<w.from||s>w.to { continue }
+		if len(out)>0 {
+			let last = out[len(out)-1]
+			if s-last<0.02 { continue }
+			let step: f32 = road_mesh.in_gaps(r.gaps[0], s)||road_mesh.in_gaps(r.gaps[1], s) ? 0.15 : 0.5
+			var q = last+step
+			while q<s-step*0.2 {
+				push(out, q)
+				q += step
+			}
+		}
+		push(out, s)
+	}
+	return out
+}
+
+// What a point of the cross-section does beside a bay.
+const _STAYS = 0
+const _CURB = 1 // goes out with the curb
+const _EDGE = 2 // only when the sidewalk would get too narrow
+
+// A point of the cross-section: `mat` is what lies between it and the one before, -1 for nothing.
+value struct _Rim {
+	off, high: f32
+	mat, moves: int
+}
+
+fn _rim(off, high: f32, mat, moves: int) -> _Rim = _Rim { off: off, high: high, mat: mat, moves: moves }
+
+// What is the same for the whole piece of a road between two stations.
+struct _Piece {
+	w: Way
+	a, b: road_mesh.Point
+	sa, sb, mid: f32
+	gap_left, gap_right, fading: bool
+	carriageway: int
+	rims: [_Rim]
+}
+
+fn _carriageway(w: Way, mid: f32, gap_left, gap_right, fading: bool) -> int {
+	let r = w.r
+	let in_right = road_mesh.at_entrance(r, 1, mid, 0.0)
+	let in_left = road_mesh.at_entrance(r, -1, mid, 0.0)
+	let right = gap_right||in_right||road_mesh.in_bay(r, 1, mid)
+	let left = gap_left||in_left||road_mesh.in_bay(r, -1, mid)
+	// 1, 2: no line at the right and the left edge of the kind; 4: no lines; 8: tracks are not in the picture; 16: no line in the middle
+	let ahead = r.dir>0 ? right : left
+	let behind = r.dir>0 ? left : right
+	let lines = fading ? 4 : (ahead ? 1 : 0)|(behind ? 2 : 0)
+	let mat = road_mesh.paint(w.m, r.kind, 8|(in_right||in_left ? 16 : 0)|lines)
+	return mat<0 ? w.kind.surface : mat
+}
+
+// From the left to the right.
+fn _rims(w: Way, mid: f32, gap_left, gap_right, on_ground: bool, mat: int) -> [_Rim] {
+	let out: [_Rim] = []
+	let l = w.left
+	let r = w.right
+	let k = w.kind
+	let top = road_mesh.curb_top(w.m)
+	let left = -l.steps[2]
+	let right = r.steps[2]
+	let left_curb = left-l.shoulder
+	if !gap_left&&l.walk>0.0 {
+		push(out, _rim(left_curb-l.walk, l.high, -1, _EDGE))
+		if l.high>0.0 {
+			push(out, _rim(left_curb-top, l.high, l.walk_mat, _CURB))
+			push(out, _rim(left_curb, l.high, road_mesh.CURB, _CURB))
+			push(out, _rim(left_curb, 0.0, road_mesh.CURB, _CURB))
+		} else { push(out, _rim(left_curb, l.high, l.walk_mat, _CURB)) }
+	}
+	if !gap_left&&l.shoulder>0.0&&!(road_mesh.soft(l)&&on_ground) {
+		if len(out)==0 { push(out, _rim(left_curb, 0.0, -1, _CURB)) }
+		push(out, _rim(left, 0.0, l.shoulder_mat, _CURB))
+	}
+	if len(out)==0 { push(out, _rim(left, 0.0, -1, _CURB)) }
+	push(out, _rim(left, 0.0, mat, _STAYS))
+	if k.median>0.0 {
+		let half = k.median/2.0
+		let cut = road_mesh.in_gaps(w.zebras, mid) // a crossing goes through the median on the level of the road
+		let high: f32 = cut||!k.median_curb ? 0.0 : 0.15
+		push(out, _rim(-half, 0.0, mat, _STAYS))
+		if high>0.0 { push(out, _rim(-half, high, road_mesh.CURB, _STAYS)) }
+		push(out, _rim(half, high, cut ? road_mesh.CONCRETE : k.median_mat, _STAYS))
+		if high>0.0 { push(out, _rim(half, 0.0, road_mesh.CURB, _STAYS)) }
+	}
+	push(out, _rim(right, 0.0, mat, _STAYS))
+	push(out, _rim(right, 0.0, mat, _CURB))
+	if !gap_right&&r.shoulder>0.0&&!(road_mesh.soft(r)&&on_ground) { push(out, _rim(right+r.shoulder, 0.0, r.shoulder_mat, _CURB)) }
+	if !gap_right&&r.walk>0.0 {
+		let curb = right+r.shoulder
+		if r.high>0.0 {
+			push(out, _rim(curb, r.high, road_mesh.CURB, _CURB))
+			push(out, _rim(curb+top, r.high, road_mesh.CURB, _CURB))
+		}
+		push(out, _rim(curb+r.walk, r.high, r.walk_mat, _EDGE))
+	}
+	return out
+}
+
+fn _beside_bay(w: Way, p: _Rim, s: f32) -> f32 {
+	if p.moves==_STAYS { return p.off }
+	let out = road_mesh.bay_wide(w.r, p.off<0.0 ? -1 : 1, s)
+	if out<=0.0 { return p.off }
+	let walk = p.off<0.0 ? w.left.walk : w.right.walk
+	let far = p.moves==_CURB ? out : max(0.0, out-max(0.0, walk-1.5*w.m.metre))
+	return p.off<0.0 ? p.off-far : p.off+far
+}
+
+fn _off(w: Way, p: _Rim, s: f32) -> f32 {
+	return road_mesh.narrowed(w.m, w.r, _beside_bay(w, p, s), s)
+}
+
+// What is left of the height of a curb: it comes down at entrances and towards a road without one.
+fn _raised(w: Way, p: _Rim, s: f32) -> f32 {
+	if p.high<=0.0 { return 1.0 }
+	let dir = p.off<0.0 ? -1 : 1
+	let own = dir<0 ? w.left : w.right
+	var low: f32 = 1.0
+	if abs(p.off)>=own.steps[2]-0.0001 {
+		for d in w.r.entrances {
+			if d.side!=dir { continue }
+			let x = abs(s-d.s)
+			if x>=d.half+d.flare { continue }
+			low = min(low, 0.12+0.88*(x<=d.half ? 0.0 : (x-d.half)/d.flare))
+		}
+	}
+	if low<1.0 { return low }
+	for end in 0..2 {
+		let u = road_mesh.blend(w.r, end, s)
+		if u<=0.0 { continue }
+		let into = w.m.kinds[w.r.into[end]]
+		let median = p.moves==_STAYS&&abs(p.off)<=w.kind.median*0.5+0.0001
+		let goes_on = median ? into.median_curb&&into.median>0.0 : road_mesh.side(into, dir).high>0.0
+		if !goes_on { return 1.0-u }
+	}
+	return 1.0
+}
+
+// Where the road narrows its picture is not squeezed: points keep their distance from the edge on their side.
+fn _across(p: _Piece, off, before, s: f32) -> f32 {
+	let w = p.w
+	if !p.fading||road_mesh.unpaved(w.kind) { return before }
+	let edge = off<0.0 ? -w.left.steps[2] : w.right.steps[2]
+	let out = max(0.0, abs(edge)-(abs(road_mesh.narrowed(w.m, w.r, edge, s))-abs(off)))
+	return off<0.0 ? -out : out
+}
+
+fn _paint_u(p: _Piece, off, before, s: f32) -> f32 {
+	let k = p.w.kind
+	let x = _across(p, off, before, s)
+	return (f32(p.w.r.dir)*x+road_mesh.reach(k, -1)+k.margin)/max(0.01, road_mesh.wide(k)+2.0*k.margin)
+}
+
+// The surface between two points of the cross-section.
+fn _band(p: _Piece, q, r: _Rim) {
+	let w = p.w
+	let m = w.m
+	let k = w.kind
+	let a0 = _off(w, q, p.sa)
+	let a1 = _off(w, r, p.sa)
+	let b0 = _off(w, q, p.sb)
+	let b1 = _off(w, r, p.sb)
+	let face = abs(r.off-q.off)<0.0001&&q.moves==r.moves
+	if !face&&abs(a1-a0)<0.0001&&abs(b1-b0)<0.0001 { return }
+	if face&&abs(r.high-q.high)<0.0001 { return }
+	let pa0 = road_mesh.at(m, p.a, a0, q.high*_raised(w, q, p.sa))
+	let pa1 = road_mesh.at(m, p.a, a1, r.high*_raised(w, r, p.sa))
+	let pb0 = road_mesh.at(m, p.b, b0, q.high*_raised(w, q, p.sb))
+	let pb1 = road_mesh.at(m, p.b, b1, r.high*_raised(w, r, p.sb))
+	if face {
+		let rises = r.high>q.high
+		let high = abs(r.high-q.high)*m.metre
+		let u0: f32 = rises ? 0.0 : high
+		let u1: f32 = rises ? high : 0.0
+		let ta0 = road_mesh.curb_uv(m, p.sa, u0)
+		let ta1 = road_mesh.curb_uv(m, p.sa, u1)
+		let tb1 = road_mesh.curb_uv(m, p.sb, u1)
+		let tb0 = road_mesh.curb_uv(m, p.sb, u0)
+		let out: f32 = rises ? -1.0 : 1.0
+		road_mesh.quad(m, r.mat, pa0, pa1, pb1, pb0, ta0, ta1, tb1, tb0, p.a.n*out)
+		return
+	}
+	let asphalt = r.mat==road_mesh.ASPHALT||r.mat==road_mesh.WORN
+	let drives = asphalt||r.mat==p.carriageway||r.mat==k.surface
+	if drives&&k.driven&&min(p.a.e, p.b.e)>-0.5&&r.high<=0.0001&&q.high<=0.0001 {
+		road_mesh.wet(m, pb0, pb1, pa1, pa0, road_mesh.unpaved(k))
+	}
+	let up = vectors.up(1.0)
+	if r.mat>=road_mesh.PAINTED {
+		let along = m.cell/road_mesh.PAINT_LONG
+		let ta0 = vectors.uv(_paint_u(p, a0, _beside_bay(w, q, p.sa), p.sa), p.sa*along)
+		let ta1 = vectors.uv(_paint_u(p, a1, _beside_bay(w, r, p.sa), p.sa), p.sa*along)
+		let tb1 = vectors.uv(_paint_u(p, b1, _beside_bay(w, r, p.sb), p.sb), p.sb*along)
+		let tb0 = vectors.uv(_paint_u(p, b0, _beside_bay(w, q, p.sb), p.sb), p.sb*along)
+		road_mesh.quad(m, r.mat, pa0, pa1, pb1, pb0, ta0, ta1, tb1, tb0, up)
+		return
+	}
+	if !asphalt {
+		road_mesh.laid_quad(m, r.mat, pa0, pa1, pb1, pb0)
+		return
+	}
+	let tile = m.tile*0.25
+	let ta0 = vectors.uv(a0*tile, p.sa*tile)
+	let ta1 = vectors.uv(a1*tile, p.sa*tile)
+	let tb1 = vectors.uv(a1*tile, p.sb*tile)
+	let tb0 = vectors.uv(a0*tile, p.sb*tile)
+	road_mesh.quad(m, r.mat, pa0, pa1, pb1, pb0, ta0, ta1, tb1, tb0, up)
+}
+
+// A verge from a little over the edge of the carriageway to past the shoulder, in pieces that end where its picture does.
+// The numbers of an end are for `s0` and `s1`.
+fn _verge(w: Way, s0, s1: f32, side: int, wide0, wide1, shoulder: f32, mat: int, alpha0, alpha1: f32) {
+	let m = w.m
+	let long = road_mesh.VERGE_LONG*m.metre
+	let slot = mat==road_mesh.GRASS ? 1 : mat==road_mesh.DIRT ? 2 : 0
+	let out = max(shoulder*0.6, 0.3*m.metre)+0.9*m.metre
+	let dir = f32(side)
+	let gap = s1-s0
+	var a = s0
+	while a<s1-0.0001 {
+		var next = (math.floor(a/long)+1.0)*long
+		// Rounding can put the end of this tile at its beginning.
+		if next<=a { next += long }
+		let b = min(s1, next)
+		let pa = road_mesh.sample(m, w.r, a)
+		let pb = road_mesh.sample(m, w.r, b)
+		let ka = (a-s0)/gap
+		let kb = (b-s0)/gap
+		let wa = wide0+(wide1-wide0)*ka
+		let wb = wide0+(wide1-wide0)*kb
+		let near = a/long-math.floor(a/long)
+		let far = min(1.0, near+(b-a)/long)
+		let inside = 0.12*m.metre
+		let bl = road_mesh.at(m, pb, dir*(wb-inside), 0.0)
+		let br = road_mesh.at(m, pb, dir*(wb+out), 0.0)
+		let ar = road_mesh.at(m, pa, dir*(wa+out), 0.0)
+		let al = road_mesh.at(m, pa, dir*(wa-inside), 0.0)
+		let color_b = road_mesh.faded(0xffffff, alpha0+(alpha1-alpha0)*kb)
+		let color_a = road_mesh.faded(0xffffff, alpha0+(alpha1-alpha0)*ka)
+		road_mesh.slot_ribbon(m, slot, bl, br, ar, al, 0.003, far, near, color_b, color_a)
+		a = b
+	}
+}
+
+fn _verges(p: _Piece) {
+	let w = p.w
+	let m = w.m
+	if !p.a.ground||!p.b.ground { return }
+	for dir in [-1, 1] {
+		let s = dir<0 ? w.left : w.right
+		if dir<0 ? p.gap_left : p.gap_right { continue }
+		if road_mesh.soft(s) {
+			let edge = f32(dir)*s.steps[2]
+			let wide0 = abs(road_mesh.narrowed(m, w.r, edge, p.sa))
+			let wide1 = abs(road_mesh.narrowed(m, w.r, edge, p.sb))
+			_verge(w, p.sa, p.sb, dir, wide0, wide1, s.shoulder, road_mesh.verge_mat(w.kind, s), 1.0, 1.0)
+		}
+	}
+	// A side with a curb that goes on as one without: its verge appears on the way.
+	for end in 0..2 {
+		let ua = road_mesh.blend(w.r, end, p.sa)
+		let ub = road_mesh.blend(w.r, end, p.sb)
+		if ua<=0.0&&ub<=0.0 { continue }
+		let into = m.kinds[w.r.into[end]]
+		for dir in [-1, 1] {
+			let next = road_mesh.side(into, dir)
+			let s = dir<0 ? w.left : w.right
+			if road_mesh.soft(s)||!road_mesh.soft(next)||(dir<0 ? p.gap_left : p.gap_right) { continue }
+			let edge = f32(dir)*s.steps[2]
+			let wide0 = abs(road_mesh.narrowed(m, w.r, edge, p.sa))
+			let wide1 = abs(road_mesh.narrowed(m, w.r, edge, p.sb))
+			_verge(w, p.sa, p.sb, dir, wide0, wide1, next.shoulder, road_mesh.verge_mat(into, next), ua, ub)
+		}
+	}
+}
+
+// Asphalt that breaks up towards the road that goes on without it.
+fn _broken(p: _Piece) {
+	let w = p.w
+	let m = w.m
+	let from = _worn(w, p.sa)
+	let to = _worn(w, p.sb)
+	if !(_worn(w, p.mid)>0.0||from>0.0||to>0.0) { return }
+	let over = 0.15*m.metre
+	let left = _rim(-w.left.steps[2], 0.0, 0, _STAYS)
+	let right = _rim(w.right.steps[2], 0.0, 0, _STAYS)
+	let bl = road_mesh.at(m, p.b, _off(w, left, p.sb)-over, 0.0)
+	let br = road_mesh.at(m, p.b, _off(w, right, p.sb)+over, 0.0)
+	let ar = road_mesh.at(m, p.a, _off(w, right, p.sa)+over, 0.0)
+	let al = road_mesh.at(m, p.a, _off(w, left, p.sa)-over, 0.0)
+	let white: long = 0xffffffff
+	road_mesh.slot_ribbon(m, road_mesh.SLOT_WEAR, bl, br, ar, al, 0.002, math.clamp(to, 0.002, 0.998), math.clamp(from, 0.002, 0.998), white, white)
+}
+
+// Inside what another road cuts out.
+fn _in_cut(m: road_mesh.Mesh, own: int, q: vectors.Vec) -> bool {
+	for c in m.cuts {
+		if c.edge==own { continue }
+		let o = c.outline
+		var left = 0
+		var right = 0
+		for i in 0..len(o) {
+			let a = o[i]
+			let b = o[(i+1)%len(o)]
+			let turn = (b.x-a.x)*(q.z-a.y)-(b.y-a.y)*(q.x-a.x)
+			if turn>0.0 { left += 1 }
+			if turn<0.0 { right += 1 }
+		}
+		if left==0||right==0 { return true }
+	}
+	return false
+}
+
+// What is left of a side where another road leaves, with a curb along the cut.
+fn _clipped(p: _Piece, dir: int) {
+	let w = p.w
+	let m = w.m
+	let s = dir<0 ? w.left : w.right
+	let inner = s.steps[2]
+	let outer = s.steps[3]
+	if outer<=inner+0.0001 { return }
+	let mat = s.walk>0.0 ? s.walk_mat : s.shoulder_mat
+	let n = max(2, int((outer-inner)/0.08))
+	let step = (outer-inner)/f32(n)
+	let sign = f32(dir)
+	let mid = (p.a.c+p.b.c)*0.5
+	let aside = vectors.unit(p.a.n+p.b.n)*sign
+	var k = 0
+	while k<n {
+		var e = k
+		while e<n&&!_in_cut(m, w.index, mid+aside*(inner+step*(f32(e)+0.5))) { e += 1 }
+		if e==k {
+			k += 1
+			continue
+		}
+		let near = sign*(inner+step*f32(k))
+		let far = sign*(inner+step*f32(e))
+		let a0 = road_mesh.at(m, p.a, near, s.high)
+		let a1 = road_mesh.at(m, p.a, far, s.high)
+		let b0 = road_mesh.at(m, p.b, near, s.high)
+		let b1 = road_mesh.at(m, p.b, far, s.high)
+		road_mesh.laid_quad(m, mat, a0, a1, b1, b0)
+		if s.high>0.0 {
+			_cut_face(p, near, s.high, -sign)
+			if e<n { _cut_face(p, far, s.high, sign) }
+		}
+		k = e
+	}
+}
+
+fn _cut_face(p: _Piece, off, high, out: f32) {
+	let m = p.w.m
+	let top = high*m.metre
+	let a0 = road_mesh.at(m, p.a, off, 0.0)
+	let a1 = road_mesh.at(m, p.a, off, high)
+	let b1 = road_mesh.at(m, p.b, off, high)
+	let b0 = road_mesh.at(m, p.b, off, 0.0)
+	let ta0 = road_mesh.curb_uv(m, p.sa, 0.0)
+	let ta1 = road_mesh.curb_uv(m, p.sa, top)
+	let tb1 = road_mesh.curb_uv(m, p.sb, top)
+	let tb0 = road_mesh.curb_uv(m, p.sb, 0.0)
+	road_mesh.quad(m, road_mesh.CURB, a0, a1, b1, b0, ta0, ta1, tb1, tb0, p.a.n*out)
+}
+
+const _GUARDRAIL = 1
+const _BLOCKS = 2
+const _FENCE = 3
+const _WALL = 4
+const _GREEN = 5
+
+fn _barrier_quad(m: road_mesh.Mesh, mat: int, a0, a1, b1, b0, out: vectors.Vec) {
+	let t0 = vectors.uv(0.0, 0.0)
+	let t3 = vectors.uv(1.0, 0.0)
+	road_mesh.quad(m, mat, a0, a1, b1, b0, t0, vectors.uv(0.0, 1.0), vectors.uv(1.0, 1.0), t3, out)
+}
+
+// A post stands in the pieces where `every` metres are full.
+fn _post_here(p: _Piece, every: f32) -> bool {
+	let cell = p.w.m.cell
+	let at = p.sa*cell
+	return at-math.floor(at/every)*every<(p.sb-p.sa)*cell+0.001
+}
+
+// Along an edge at `off`, `base` metres above the road; `out` is 0 in the median, else the side that it keeps to.
+fn _barrier(p: _Piece, kind: int, off, base, out, given: f32) {
+	if kind==0 { return }
+	let m = p.w.m
+	let was = m.bare
+	m.bare = true
+	let o = off-0.06*out
+	let sign: f32 = out==0.0 ? 1.0 : out
+	let aside = p.a.n*sign
+	if kind==_GUARDRAIL {
+		let high: f32 = given>0.0 ? given : 0.75
+		let a0 = road_mesh.at(m, p.a, o, base+high-0.32)
+		let a1 = road_mesh.at(m, p.a, o, base+high)
+		let b1 = road_mesh.at(m, p.b, o, base+high)
+		let b0 = road_mesh.at(m, p.b, o, base+high-0.32)
+		_barrier_quad(m, road_mesh.METAL, a0, a1, b1, b0, aside*(-1.0))
+		_barrier_quad(m, road_mesh.METAL, a0, a1, b1, b0, aside)
+		if _post_here(p, 2.0) {
+			let c = road_mesh.at(m, p.a, o+0.04*sign, base+high*0.5)
+			let thick = 0.08*m.metre
+			road_mesh.box(m, road_mesh.METAL, c, p.a.t*thick, vectors.up(high*0.5*m.metre), p.a.n*thick)
+		}
+	} else if kind==_BLOCKS {
+		// a wide foot and a narrow top
+		let high: f32 = given>0.0 ? given : 0.85
+		let foot = 0.3*m.metre
+		let top = 0.1*m.metre
+		let c = o+out*foot
+		let offs = [c-foot, c-top, c+top, c+foot]
+		for i in 1..4 {
+			let h0: f32 = i==1 ? 0.0 : high
+			let h1: f32 = i==3 ? 0.0 : high
+			let a0 = road_mesh.at(m, p.a, offs[i-1], base+h0)
+			let a1 = road_mesh.at(m, p.a, offs[i], base+h1)
+			let b1 = road_mesh.at(m, p.b, offs[i], base+h1)
+			let b0 = road_mesh.at(m, p.b, offs[i-1], base+h0)
+			let turn: f32 = i==1 ? -1.0 : 1.0
+			_barrier_quad(m, road_mesh.CONCRETE, a0, a1, b1, b0, i==2 ? vectors.up(1.0) : p.a.n*turn)
+		}
+	} else {
+		let high: f32 = given>0.0 ? given : kind==_WALL ? 2.2 : kind==_GREEN ? 1.2 : 1.6
+		let thick: f32 = kind==_GREEN ? 0.45 : kind==_WALL ? 0.25 : 0.03
+		let half = thick*m.metre
+		let mat = kind==_GREEN ? road_mesh.HEDGE : kind==_WALL ? road_mesh.CONCRETE : road_mesh.DARK
+		let c = o+out*half
+		for sign in [-1.0, 1.0] {
+			let d = c+f32(sign)*half
+			let a0 = road_mesh.at(m, p.a, d, base)
+			let a1 = road_mesh.at(m, p.a, d, base+high)
+			let b1 = road_mesh.at(m, p.b, d, base+high)
+			let b0 = road_mesh.at(m, p.b, d, base)
+			_barrier_quad(m, mat, a0, a1, b1, b0, p.a.n*f32(sign))
+		}
+		let a0 = road_mesh.at(m, p.a, c-half, base+high)
+		let a1 = road_mesh.at(m, p.a, c+half, base+high)
+		let b1 = road_mesh.at(m, p.b, c+half, base+high)
+		let b0 = road_mesh.at(m, p.b, c-half, base+high)
+		road_mesh.sheet(m, mat, a0, a1, b1, b0, vectors.up(1.0))
+		if kind==_FENCE&&_post_here(p, 2.5) {
+			let post = 0.05*m.metre
+			let mid = road_mesh.at(m, p.a, c, base+high*0.5)
+			road_mesh.box(m, road_mesh.METAL, mid, p.a.t*post, vectors.up(high*0.5*m.metre), p.a.n*post)
+		}
+	}
+	m.bare = was
+}
+
+fn _is_bridge(e: f32) -> bool = e>1.5
+
+// The sides of a road that is above the ground, and what is under a bridge.
+fn _under(p: _Piece) {
+	let w = p.w
+	let m = w.m
+	let e = max(p.a.e, p.b.e)
+	if e<=0.05 { return }
+	let bridge = _is_bridge(e)
+	let deep = 0.9*m.metre
+	let low = p.rims[0]
+	let high = p.rims[len(p.rims)-1]
+	let mat = bridge ? road_mesh.BRIDGE : road_mesh.CONCRETE
+	for right in [false, true] {
+		let edge = right ? high : low
+		let ta = road_mesh.at(m, p.a, edge.off, edge.high)
+		let tb = road_mesh.at(m, p.b, edge.off, edge.high)
+		let ya = bridge ? p.a.c.y-deep : road_mesh.ground(m, ta.x, ta.z)
+		let yb = bridge ? p.b.c.y-deep : road_mesh.ground(m, tb.x, tb.z)
+		let va = p.sa*m.tile
+		let vb = p.sb*m.tile
+		let sign: f32 = right ? 1.0 : -1.0
+		let ua = vectors.uv(0.0, va)
+		let ub = vectors.uv(0.0, vb)
+		let under_b = vectors.vec(tb.x, yb, tb.z)
+		let under_a = vectors.vec(ta.x, ya, ta.z)
+		road_mesh.quad(m, mat, ta, tb, under_b, under_a, ua, ub, vectors.uv(1.0, vb), vectors.uv(1.0, va), p.a.n*sign)
+		let s = right ? w.right : w.left
+		if bridge&&s.barrier==0 { _barrier(p, _BLOCKS, edge.off, edge.high, sign, 0.0) }
+	}
+	if bridge {
+		let a0 = road_mesh.at(m, p.a, low.off, 0.0)
+		let a1 = road_mesh.at(m, p.a, high.off, 0.0)
+		let b0 = road_mesh.at(m, p.b, low.off, 0.0)
+		let b1 = road_mesh.at(m, p.b, high.off, 0.0)
+		let ya = p.a.c.y-deep
+		let yb = p.b.c.y-deep
+		let under_a0 = vectors.vec(a0.x, ya, a0.z)
+		let under_a1 = vectors.vec(a1.x, ya, a1.z)
+		let under_b0 = vectors.vec(b0.x, yb, b0.z)
+		let under_b1 = vectors.vec(b1.x, yb, b1.z)
+		road_mesh.sheet(m, road_mesh.BRIDGE, under_a0, under_a1, under_b1, under_b0, vectors.up(-1.0))
+	}
+}
+
+// An entrance: asphalt over the lowered sidewalk and into the yard, with low curbs along both edges.
+fn _entrance(w: Way, d: road_net.PlacedEntrance[f32]) {
+	let m = w.m
+	let s = d.side>0 ? w.right : w.left
+	let sign = f32(d.side)
+	let across = 2.0*d.half
+	let first = s.steps[2]-0.02*m.metre
+	let walk = s.steps[3]
+	let rows = [first, walk, walk+d.depth]
+	let lip = s.high*0.12+0.006
+	let mat = road_mesh.paint(m, -2, int(math.round(across*1000.0)))
+	let along = m.cell/road_mesh.PAINT_LONG
+	let up = vectors.up(1.0)
+	for k in 0..4 {
+		let x0 = across*f32(k)/4.0
+		let x1 = across*f32(k+1)/4.0
+		let pa = road_mesh.sample(m, w.r, d.s-d.half+x0)
+		let pb = road_mesh.sample(m, w.r, d.s-d.half+x1)
+		for i in 0..2 {
+			let low: f32 = rows[i+1]-0.0001<=walk ? lip : 0.006
+			let near: f32 = rows[i]<=walk ? lip : 0.006
+			let a0 = road_mesh.at(m, pa, sign*rows[i], near)
+			let a1 = road_mesh.at(m, pa, sign*rows[i+1], low)
+			let b0 = road_mesh.at(m, pb, sign*rows[i], near)
+			let b1 = road_mesh.at(m, pb, sign*rows[i+1], low)
+			// the picture goes a lane past both edges
+			let u0 = (across+x0)/(3.0*across)
+			let u1 = (across+x1)/(3.0*across)
+			let v0 = (rows[i]-first)*along
+			let v1 = (rows[i+1]-first)*along
+			road_mesh.quad(m, mat, a0, a1, b1, b0, vectors.uv(u0, v0), vectors.uv(u0, v1), vectors.uv(u1, v1), vectors.uv(u1, v0), up)
+			road_mesh.wet(m, a0, a1, b1, b0, false)
+		}
+	}
+	for sign_along in [-1.0, 1.0] {
+		let edge = d.s+f32(sign_along)*d.half
+		let inner = road_mesh.sample(m, w.r, edge)
+		let outer = road_mesh.sample(m, w.r, edge+f32(sign_along)*0.15*m.metre)
+		let heights: [f32] = [lip+0.05, lip+0.05, 0.08]
+		for i in 0..2 {
+			let o0 = rows[i]+(i==0 ? 0.08*m.metre : 0.0)
+			let o1 = rows[i+1]
+			let i0 = road_mesh.at(m, inner, sign*o0, heights[i])
+			let i1 = road_mesh.at(m, inner, sign*o1, heights[i+1])
+			let e0 = road_mesh.at(m, outer, sign*o0, heights[i])
+			let e1 = road_mesh.at(m, outer, sign*o1, heights[i+1])
+			let b0 = road_mesh.at(m, inner, sign*o0, o0<=walk ? lip : 0.006)
+			let b1 = road_mesh.at(m, inner, sign*o1, i==0 ? lip : 0.006)
+			let from = o0-first
+			let to = o1-first
+			let ta = road_mesh.curb_uv(m, from, 0.0)
+			let tb = road_mesh.curb_uv(m, to, 0.0)
+			road_mesh.quad(m, road_mesh.CURB, i0, i1, e1, e0, ta, tb, road_mesh.curb_uv(m, to, 0.15), road_mesh.curb_uv(m, from, 0.15), up)
+			let out = vectors.unit(i0-e0)
+			road_mesh.quad(m, road_mesh.CURB, b0, b1, i1, i0, ta, tb, road_mesh.curb_uv(m, to, 0.1), road_mesh.curb_uv(m, from, 0.1), out)
+		}
+	}
+}
+
+// Calls `then` for each piece of the road between two stations that is not in a tunnel.
+fn pieces(w: Way, then: fn(road_mesh.Point, road_mesh.Point)) {
+	let m = w.m
+	let r = w.r
+	let stations = _stations(w)
+	for i in 0..len(stations)-1 {
+		let sa = stations[i]
+		let sb = stations[i+1]
+		let mid = (sa+sb)*0.5
+		if in_tunnel(w, mid) { continue }
+		let a = road_mesh.sample(m, r, sa)
+		let b = road_mesh.sample(m, r, sb)
+		let gap_left = road_mesh.in_gaps(r.gaps[0], mid)
+		let gap_right = road_mesh.in_gaps(r.gaps[1], mid)
+		let fading = _worn(w, mid)>0.0||_narrows(w, mid)
+		let mat = _carriageway(w, mid, gap_left, gap_right, fading)
+		let rims = _rims(w, mid, gap_left, gap_right, a.ground&&b.ground, mat)
+		let p = _Piece {
+			w: w, a: a, b: b, sa: sa, sb: sb, mid: mid, gap_left: gap_left, gap_right: gap_right, fading: fading, carriageway: mat, rims: rims
+		}
+		_verges(p)
+		for q in 1..len(rims) {
+			if rims[q].mat>=0 { _band(p, rims[q-1], rims[q]) }
+		}
+		_broken(p)
+		then(a, b)
+		for d in r.entrances {
+			if d.s>=sa&&d.s<sb { _entrance(w, d) }
+		}
+		if gap_left { _clipped(p, -1) }
+		if gap_right { _clipped(p, 1) }
+		_under(p)
+		let first = rims[0]
+		let last = rims[len(rims)-1]
+		if !gap_left { _barrier(p, w.left.barrier, first.off, first.high, -1.0, w.left.barrier_high) }
+		if !gap_right { _barrier(p, w.right.barrier, last.off, last.high, 1.0, w.right.barrier_high) }
+		_barrier(p, w.kind.median_barrier, 0.0, w.kind.median_curb ? 0.15 : 0.0, 0.0, 0.0)
+	}
+}
+
+// What holds a bridge up.
+fn pillars(w: Way) {
+	let m = w.m
+	let left = w.left.steps[2]
+	let right = w.right.steps[2]
+	for span in w.r.spans {
+		if span.tunnel { continue }
+		let a = max(w.from, span.s0)
+		let b = min(w.to, span.s1)
+		if w.r.bridge {
+			if b-a>=0.5 { _generated(w, a, b) }
+			continue
+		}
+		let n = max(1, int((b-a)/(12.0*m.metre)))
+		for k in 0..n+1 {
+			let p = road_mesh.sample(m, w.r, a+(b-a)*(f32(k)+0.5)/f32(n+1))
+			if p.e<1.3 { continue }
+			let top = p.c.y-0.9*m.metre
+			let bottom = road_mesh.ground(m, p.c.x, p.c.z)-0.5*m.metre
+			if top-bottom<0.05 { continue }
+			let half = (top-bottom)*0.5
+			let wide = (left+right)*0.5
+			let mid = p.c+p.n*((right-left)*0.5)
+			let beam = vectors.vec(mid.x, top-0.5*m.metre, mid.z)
+			road_mesh.box(m, road_mesh.BRIDGE, beam, p.n*(wide*0.95), vectors.up(0.5*m.metre), p.t*(0.7*m.metre))
+			let thick = 0.6*m.metre
+			for off in wide>2.0 ? [-left*0.55, right*0.55] : [(right-left)*0.5] {
+				let c = p.c+p.n*off
+				road_mesh.box(m, road_mesh.BRIDGE, vectors.vec(c.x, bottom+half, c.z), p.n*thick, vectors.up(half), p.t*thick)
+			}
+		}
+	}
+}
+
+// A bridge from the generator comes straight and in metres; it is bent along the road here. First its height at the road, its
+// width and length, then for each triangle the material and three corners: the place, the normal, u and v.
+fn _generated(w: Way, a, b: f32) {
+	let m = w.m
+	let mid = road_mesh.sample(m, w.r, (a+b)*0.5)
+	let wide = (w.left.steps[3]+w.right.steps[3])*m.cell
+	let high = max(2.6, (mid.c.y-road_mesh.ground(m, mid.c.x, mid.c.z))*m.cell)
+	let long = max(0.01, (b-a)*m.cell)
+	let make = m.bridge
+	let list = make(w.index, (b-a)*m.cell, wide, high)
+	if len(list)<3 { return }
+	let was = m.bare
+	m.bare = true
+	let shift = (w.right.steps[2]-w.left.steps[2])*0.5
+	var i = 3
+	while i+25<=len(list) {
+		let places: [vectors.Vec] = []
+		var out = vectors.up(0.0)
+		for c in 0..3 {
+			let at = i+1+c*8
+			let along = list[at]*long/list[2]
+			let within = math.clamp(along, 0.0, long)
+			let p = road_mesh.sample(m, w.r, a+within*m.metre)
+			let q = p.c+p.t*((along-within)*m.metre)+p.n*((list[at+2]-list[1]*0.5)*m.metre+shift)
+			push(places, vectors.vec(q.x, q.y+(list[at+1]-list[0])*m.metre, q.z))
+			out = out+p.t*list[at+3]+vectors.up(list[at+4])+p.n*list[at+5]
+		}
+		let ta = vectors.uv(list[i+7], list[i+8])
+		let tb = vectors.uv(list[i+15], list[i+16])
+		let tc = vectors.uv(list[i+23], list[i+24])
+		road_mesh.triangle(m, int(list[i]), places[0], places[1], places[2], ta, tb, tc, out)
+		i += 25
+	}
+	m.bare = was
+}
+
+// The frames around the mouths of tunnels.
+fn portals(w: Way) {
+	let m = w.m
+	let left = w.left.steps[2]
+	let right = w.right.steps[2]
+	let high = 5.0*m.metre
+	let edge = 0.6*m.metre
+	for span in w.r.spans {
+		if !span.tunnel { continue }
+		for s in [span.s0, span.s1] {
+			if s<=w.from+0.01||s>=w.to-0.01 { continue }
+			let p = road_mesh.sample(m, w.r, s)
+			let thick = p.t*(0.8*m.metre)
+			for off in [-left-0.5*m.metre, right+0.5*m.metre] {
+				let c = p.c+p.n*off
+				let mid = vectors.vec(c.x, p.c.y+high*0.5, c.z)
+				road_mesh.box(m, road_mesh.CONCRETE, mid, p.n*(0.5*m.metre), vectors.up(high*0.5+edge), thick)
+			}
+			let c = p.c+p.n*((right-left)*0.5)
+			let mid = vectors.vec(c.x, p.c.y+high+edge, c.z)
+			road_mesh.box(m, road_mesh.CONCRETE, mid, p.n*((left+right)*0.5+m.metre), vectors.up(edge), thick)
+		}
+	}
+}

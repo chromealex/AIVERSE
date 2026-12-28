@@ -1,0 +1,771 @@
+// C functions of the parts that belong to the simulation, the world and physics.
+use bearing
+use climate
+use cloth
+use disasters
+use heat
+use lightning
+use liquid
+use liquid_flip
+use liquid_lattice
+use liquid_mesh
+use locomotion
+use neural
+use neural_model
+use neural_onnx
+use neural_plan
+use real
+use rubble
+use snow
+use snow_tracks
+use snow_volume
+use soft_body
+use soft_ground
+use space
+use splinters
+use tornado
+use traffic
+use vehicle
+use volume
+use weather
+use winds
+
+// Heat in matter: heat.fdg for engine/world/heat/HeatField.cpp. The names of the materials, and their numbers.
+@export(nemi_fdg_heat_names) fn heat_names() -> [str] = map(heat.materials(), m => m.name)
+@export(nemi_fdg_heat_traits) fn heat_traits() -> [heat.Traits] = map(heat.materials(), m => m.numbers)
+@export(nemi_fdg_heat_problem) fn heat_problem(c: heat.Config) -> str = heat.problem(c)
+@export(nemi_fdg_heat_sound) fn heat_sound(matter: [u8], energy: [int]) -> bool = heat.sound(matter, energy)
+@export(nemi_fdg_heat_checksum) fn heat_checksum(matter: [u8], energy: [int]) -> u64 = heat.checksum(matter, energy)
+
+// `info` gets the number of passes and the conductance of still air.
+@export(nemi_fdg_heat_rates) fn heat_rates(c: heat.Config, used: int, info: [int]) -> [heat.Law] {
+	let r = heat.rates(c, used)
+	info[0] = r.passes
+	info[1] = r.still
+	return r.laws
+}
+
+@export(nemi_fdg_heat_fill) fn heat_fill(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], from, to: [int], material: int, kelvin: f32) {
+	heat.fill(heat.Field { c, laws, matter, was, energy, air, flow }, from[0], from[1], from[2], to[0], to[1], to[2], material, kelvin)
+}
+
+@export(nemi_fdg_heat_blow) fn heat_blow(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], still: int, x, y, z, radius, kelvin, wind: f32) {
+	heat.blow(heat.Field { c, laws, matter, was, energy, air, flow }, still, x, y, z, radius, kelvin, wind)
+}
+
+// Temperature of a cell: that of its matter, or `air` if it has none.
+@export(nemi_fdg_heat_temperature) fn heat_temperature(l: heat.Law, matter, energy, air: int) -> int = matter==0 ? air : heat.temperature_at(l, energy)
+
+// Temperature of all cells.
+@export(nemi_fdg_heat_temperatures) fn heat_temperatures(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow, out: [int]) {
+	let f = heat.Field { c, laws, matter, was, energy, air, flow }
+	for i in 0..len(out) { out[i] = heat.temperature(f, i) }
+}
+
+@export(nemi_fdg_heat_conduct) fn heat_conduct(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], passes, still: int, t, g: [int]) {
+	heat.conduct(heat.Field { c, laws, matter, was, energy, air, flow }, passes, still, t, g)
+}
+
+@export(nemi_fdg_heat_settle) fn heat_settle(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], tick: long, report: [int]) {
+	let r = heat.settle(heat.Field { c, laws, matter, was, energy, air, flow }, tick)
+	report[0] = r.melted
+	report[1] = r.frozen
+	report[2] = r.boiled
+	report[3] = r.moved
+	report[4] = r.fell
+	report[5] = r.drained
+}
+
+// Soft ground: soft_ground.fdg for engine/world/ground/SoftGround.cpp. `size` has the cells along x and z.
+@export(nemi_fdg_ground_names) fn ground_names() -> [str] = map(soft_ground.materials(), m => m.name)
+@export(nemi_fdg_ground_traits) fn ground_traits() -> [soft_ground.Traits] = map(soft_ground.materials(), m => m.numbers)
+@export(nemi_fdg_ground_fixed) fn ground_fixed(metres: f64) -> int = soft_ground.fixed(metres)
+@export(nemi_fdg_ground_limits) fn ground_limits(m: soft_ground.Traits, cell: f32) -> [int] = soft_ground.limits(m, cell)
+
+fn _ground(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long]) -> soft_ground.Field {
+	return soft_ground.Field { nx: size[0], nz: size[1], cell, m, height, top, tiles, state }
+}
+
+@export(nemi_fdg_ground_sound) fn ground_sound(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long]) -> bool {
+	return soft_ground.sound(_ground(size, cell, m, height, top, tiles, state))
+}
+
+@export(nemi_fdg_ground_checksum) fn ground_checksum(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long]) -> u64 {
+	return soft_ground.checksum(_ground(size, cell, m, height, top, tiles, state))
+}
+
+@export(nemi_fdg_ground_heap) fn ground_heap(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long], x, z, radius, up: f32) {
+	soft_ground.heap(_ground(size, cell, m, height, top, tiles, state), x, z, radius, up)
+}
+
+@export(nemi_fdg_ground_fall) fn ground_fall(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long], up: f32) {
+	soft_ground.fall(_ground(size, cell, m, height, top, tiles, state), up)
+}
+
+@export(nemi_fdg_ground_height) fn ground_height(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long], x, z: f32) -> f32 {
+	return soft_ground.height_at(_ground(size, cell, m, height, top, tiles, state), x, z)
+}
+
+@export(nemi_fdg_ground_press) fn ground_press(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long], t: soft_ground.Tool) -> soft_ground.Track {
+	return soft_ground.press(_ground(size, cell, m, height, top, tiles, state), t)
+}
+
+@export(nemi_fdg_ground_step) fn ground_step(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long]) -> bool {
+	return soft_ground.step(_ground(size, cell, m, height, top, tiles, state))
+}
+
+// Soft bodies: soft_body.fdg for engine/world/ground/SoftBody.cpp.
+@export(nemi_fdg_soft_names) fn soft_names() -> [str] = map(soft_body.materials(), m => m.name)
+@export(nemi_fdg_soft_traits) fn soft_traits() -> [soft_body.Traits] = map(soft_body.materials(), m => m.numbers)
+@export(nemi_fdg_soft_possible) fn soft_possible(c: soft_body.Config) -> bool = soft_body.possible(c)
+@export(nemi_fdg_soft_build) fn soft_build(c: soft_body.Config, points, speed: [soft_body.Point]) -> [soft_body.Link] = soft_body.build(c, points, speed)
+@export(nemi_fdg_soft_sound) fn soft_sound(links: [soft_body.Link]) -> bool = soft_body.sound(links)
+@export(nemi_fdg_soft_dent) fn soft_dent(links: [soft_body.Link]) -> f32 = soft_body.dent(links)
+@export(nemi_fdg_soft_checksum) fn soft_checksum(points, speed: [soft_body.Point], links: [soft_body.Link]) -> u64 = soft_body.checksum(points, speed, links)
+
+// On the floor y = 0 if the ground has no cells.
+@export(nemi_fdg_soft_step) fn soft_step(
+	c: soft_body.Config, m: soft_body.Traits, points, speed: [soft_body.Point], links: [soft_body.Link], carried: [long], seconds: f32, presses: [soft_body.Press], weight: [long],
+	size: [int], cell: f32, ground: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long]
+) -> f32 {
+	let body = soft_body.Body { c, m, points, speed, links, carried }
+	let under: soft_ground.Field? = len(height)==0 ? none : _ground(size, cell, ground, height, top, tiles, state)
+	return soft_body.step(body, seconds, under, presses, weight)
+}
+
+// The lattice liquid of LIQUA: liquid_lattice.fdg for engine/fluid/LiquaLattice.h, for both numbers of the simulation.
+fn _lattice[T: real.Real](size: [int], omega: T, solid: [u32], cells, smoke: [T]) -> liquid_lattice.Grid[T] {
+	return liquid_lattice.Grid { nx: size[0], ny: size[1], nz: size[2], omega, solid, cells, smoke }
+}
+
+@export(nemi_fdg_lattice_step) fn lattice_step(size: [int], omega: real.Fix, solid: [u32], cells, smoke, next: [real.Fix]) {
+	liquid_lattice.step(_lattice(size, omega, solid, cells, smoke), next)
+}
+
+@export(nemi_fdg_lattice_step_float) fn lattice_step_float(size: [int], omega: real.Float, solid: [u32], cells, smoke, next: [real.Float]) {
+	liquid_lattice.step(_lattice(size, omega, solid, cells, smoke), next)
+}
+
+@export(nemi_fdg_lattice_blow) fn lattice_blow(size: [int], omega: real.Fix, solid: [u32], cells, smoke, next: [real.Fix]) {
+	liquid_lattice.blow(_lattice(size, omega, solid, cells, smoke), next)
+}
+
+@export(nemi_fdg_lattice_blow_float) fn lattice_blow_float(size: [int], omega: real.Float, solid: [u32], cells, smoke, next: [real.Float]) {
+	liquid_lattice.blow(_lattice(size, omega, solid, cells, smoke), next)
+}
+
+@export(nemi_fdg_lattice_rest) fn lattice_rest(density: real.Fix, u: space.Three[real.Fix], out: [real.Fix]) {
+	liquid_lattice.rest(density, u, out)
+}
+
+@export(nemi_fdg_lattice_rest_float) fn lattice_rest_float(density: real.Float, u: space.Three[real.Float], out: [real.Float]) {
+	liquid_lattice.rest(density, u, out)
+}
+
+// The particle liquid of LIQUA: liquid.fdg for engine/fluid/Liqua.h. `setup` and `counts` are read by liquid.setup.
+@export(nemi_fdg_liquid_possible) fn liquid_possible(setup: [real.Fix], counts: [int]) -> bool {
+	return liquid.possible(liquid.setup(setup, counts))
+}
+
+@export(nemi_fdg_liquid_possible_float) fn liquid_possible_float(setup: [real.Float], counts: [int]) -> bool {
+	return liquid.possible(liquid.setup(setup, counts))
+}
+
+@export(nemi_fdg_liquid_numbers) fn liquid_numbers(setup: [real.Fix], counts, cells: [int]) -> [real.Fix] {
+	return liquid.numbers(liquid.setup(setup, counts), cells)
+}
+
+@export(nemi_fdg_liquid_numbers_float) fn liquid_numbers_float(setup: [real.Float], counts, cells: [int]) -> [real.Float] {
+	return liquid.numbers(liquid.setup(setup, counts), cells)
+}
+
+@export(nemi_fdg_liquid_zone) fn liquid_zone(setup: [real.Fix], counts: [int]) -> [real.Fix] {
+	return liquid.zone(liquid.setup(setup, counts))
+}
+
+@export(nemi_fdg_liquid_zone_float) fn liquid_zone_float(setup: [real.Float], counts: [int]) -> [real.Float] {
+	return liquid.zone(liquid.setup(setup, counts))
+}
+
+@export(nemi_fdg_liquid_placed) fn liquid_placed(setup: [real.Fix], counts: [int], numbers: [real.Fix], world: space.Three[real.Fix]) -> space.Three[real.Fix] {
+	return liquid.placed(liquid.setup(setup, counts), liquid.rules(numbers), world)
+}
+
+@export(nemi_fdg_liquid_placed_float) fn liquid_placed_float(setup: [real.Float], counts: [int], numbers: [real.Float], world: space.Three[real.Float]) -> space.Three[real.Float] {
+	return liquid.placed(liquid.setup(setup, counts), liquid.rules(numbers), world)
+}
+
+@export(nemi_fdg_liquid_kept) fn liquid_kept(numbers, places: [real.Fix]) {
+	let r = liquid.rules(numbers)
+	for i in 0..len(places)/3 {
+		let k = liquid.in_box(r, space.Three { x: places[3*i], y: places[3*i+1], z: places[3*i+2] })
+		places[3*i] = k.x
+		places[3*i+1] = k.y
+		places[3*i+2] = k.z
+	}
+}
+
+@export(nemi_fdg_liquid_kept_float) fn liquid_kept_float(numbers, places: [real.Float]) {
+	let r = liquid.rules(numbers)
+	for i in 0..len(places)/3 {
+		let k = liquid.in_box(r, space.Three { x: places[3*i], y: places[3*i+1], z: places[3*i+2] })
+		places[3*i] = k.x
+		places[3*i+1] = k.y
+		places[3*i+2] = k.z
+	}
+}
+
+@export(nemi_fdg_liquid_fill) fn liquid_fill(setup: [real.Fix], counts: [int], low, high: space.Three[real.Fix], most: int) -> [real.Fix] {
+	return liquid.fill(liquid.setup(setup, counts), low, high, most)
+}
+
+@export(nemi_fdg_liquid_fill_float) fn liquid_fill_float(setup: [real.Float], counts: [int], low, high: space.Three[real.Float], most: int) -> [real.Float] {
+	return liquid.fill(liquid.setup(setup, counts), low, high, most)
+}
+
+@export(nemi_fdg_liquid_emit) fn liquid_emit(setup: [real.Fix], counts: [int], at, speed: space.Three[real.Fix], radius: real.Fix, travel: [real.Fix]) -> [real.Fix] {
+	return liquid.emit(liquid.setup(setup, counts), at, speed, radius, travel)
+}
+
+@export(nemi_fdg_liquid_emit_float) fn liquid_emit_float(setup: [real.Float], counts: [int], at, speed: space.Three[real.Float], radius: real.Float, travel: [real.Float]) -> [real.Float] {
+	return liquid.emit(liquid.setup(setup, counts), at, speed, radius, travel)
+}
+
+@export(nemi_fdg_liquid_ground) fn liquid_ground(solid: [int], solid_at, solid_values: [real.Fix], k: space.Three[real.Fix], out: [real.Fix]) -> bool {
+	let t = liquid.ground(_solid(solid, solid_at, solid_values), k)
+	out[0] = t.distance
+	out[1] = t.normal.x
+	out[2] = t.normal.y
+	out[3] = t.normal.z
+	return t.hit
+}
+
+@export(nemi_fdg_liquid_ground_float) fn liquid_ground_float(solid: [int], solid_at, solid_values: [real.Float], k: space.Three[real.Float], out: [real.Float]) -> bool {
+	let t = liquid.ground(_solid(solid, solid_at, solid_values), k)
+	out[0] = t.distance
+	out[1] = t.normal.x
+	out[2] = t.normal.y
+	out[3] = t.normal.z
+	return t.hit
+}
+
+fn _solid[T: real.Real](n: [int], at, values: [T]) -> liquid.Solid[T] {
+	return liquid.Solid { nx: n[0], ny: n[1], nz: n[2], from: space.Three { x: at[0], y: at[1], z: at[2] }, per_cell: at[3], values }
+}
+
+fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], material: [u32], warmth, next: [T], rows: [u32], solid: [int], solid_at, solid_values: [T], shapes: [u32], bodies, push: [T], pushed: [u32], pressure, ratio, pairs, slopes: [T]) -> liquid.Liquid[T] {
+	return liquid.Liquid {
+		s: liquid.setup(setup, counts), r: liquid.rules(numbers), place, speed, material, heat: warmth, next, rows, solid: _solid(solid, solid_at, solid_values),
+		bodies: liquid.Bodies { shapes, numbers: bodies }, push, pushed, pressure, ratio, pairs, slopes
+	}
+}
+
+@export(nemi_fdg_liquid_predict) fn liquid_predict(setup: [real.Fix], counts: [int], numbers, place, speed: [real.Fix], material: [u32], warmth, next: [real.Fix], rows: [u32], solid: [int], solid_at, solid_values: [real.Fix], shapes: [u32], bodies, push: [real.Fix], pushed: [u32], pressure, ratio, pairs, slopes: [real.Fix], points: [int]) {
+	liquid.predict(_liquid(setup, counts, numbers, place, speed, material, warmth, next, rows, solid, solid_at, solid_values, shapes, bodies, push, pushed, pressure, ratio, pairs, slopes), points)
+}
+
+@export(nemi_fdg_liquid_predict_float) fn liquid_predict_float(setup: [real.Float], counts: [int], numbers, place, speed: [real.Float], material: [u32], warmth, next: [real.Float], rows: [u32], solid: [int], solid_at, solid_values: [real.Float], shapes: [u32], bodies, push: [real.Float], pushed: [u32], pressure, ratio, pairs, slopes: [real.Float], points: [int]) {
+	liquid.predict(_liquid(setup, counts, numbers, place, speed, material, warmth, next, rows, solid, solid_at, solid_values, shapes, bodies, push, pushed, pressure, ratio, pairs, slopes), points)
+}
+
+@export(nemi_fdg_liquid_solve) fn liquid_solve(setup: [real.Fix], counts: [int], numbers, place, speed: [real.Fix], material: [u32], warmth, next: [real.Fix], rows: [u32], solid: [int], solid_at, solid_values: [real.Fix], shapes: [u32], bodies, push: [real.Fix], pushed: [u32], pressure, ratio, pairs, slopes: [real.Fix], body_push: [real.Fix]) {
+	liquid.solve(_liquid(setup, counts, numbers, place, speed, material, warmth, next, rows, solid, solid_at, solid_values, shapes, bodies, push, pushed, pressure, ratio, pairs, slopes), body_push)
+}
+
+@export(nemi_fdg_liquid_solve_float) fn liquid_solve_float(setup: [real.Float], counts: [int], numbers, place, speed: [real.Float], material: [u32], warmth, next: [real.Float], rows: [u32], solid: [int], solid_at, solid_values: [real.Float], shapes: [u32], bodies, push: [real.Float], pushed: [u32], pressure, ratio, pairs, slopes: [real.Float], body_push: [real.Float]) {
+	liquid.solve(_liquid(setup, counts, numbers, place, speed, material, warmth, next, rows, solid, solid_at, solid_values, shapes, bodies, push, pushed, pressure, ratio, pairs, slopes), body_push)
+}
+
+// FLIP and APIC water: liquid_flip.fdg for engine/fluid/LiquaFlip.h.
+@export(nemi_fdg_flip_water) fn flip_water(setup: [real.Fix], counts: [int], kind: int) -> bool = liquid_flip.is_water(liquid.setup(setup, counts), kind)
+@export(nemi_fdg_flip_water_float) fn flip_water_float(setup: [real.Float], counts: [int], kind: int) -> bool = liquid_flip.is_water(liquid.setup(setup, counts), kind)
+
+@export(nemi_fdg_flip_cells) fn flip_cells(setup: [real.Fix], counts: [int], numbers, place: [real.Fix], material: [u32]) -> [int] {
+	return liquid_flip.cells(liquid.setup(setup, counts), liquid.rules(numbers), place, material)
+}
+
+@export(nemi_fdg_flip_cells_float) fn flip_cells_float(setup: [real.Float], counts: [int], numbers, place: [real.Float], material: [u32]) -> [int] {
+	return liquid_flip.cells(liquid.setup(setup, counts), liquid.rules(numbers), place, material)
+}
+
+@export(nemi_fdg_flip_step) fn flip_step(size: [int], place, speed, twist, pull, low, high: [real.Fix], dt: real.Fix, faces: [real.Fix], wet: [u32], pressure: [real.Fix], rounds: int) -> bool {
+	return liquid_flip.step(liquid_flip.Water { place, speed, twist, pull, low, high, dt }, liquid_flip.grid(size), liquid_flip.Work { faces, wet, pressure }, rounds)
+}
+
+@export(nemi_fdg_flip_step_float) fn flip_step_float(size: [int], place, speed, twist, pull, low, high: [real.Float], dt: real.Float, faces: [real.Float], wet: [u32], pressure: [real.Float], rounds: int) -> bool {
+	return liquid_flip.step(liquid_flip.Water { place, speed, twist, pull, low, high, dt }, liquid_flip.grid(size), liquid_flip.Work { faces, wet, pressure }, rounds)
+}
+
+// The surface of a liquid for pictures: liquid_mesh.fdg for engine/fluid/LiquaMesh.h.
+@export(nemi_fdg_liquid_mesh_nodes) fn liquid_mesh_nodes(grid: liquid_mesh.Samples, particles: long) -> int = liquid_mesh.nodes(grid, particles)
+@export(nemi_fdg_liquid_mesh_cases) fn liquid_mesh_cases() -> [u32] = liquid_mesh.cases()
+@export(nemi_fdg_liquid_mesh_build) fn liquid_mesh_build(grid: liquid_mesh.Samples, points: [f32], table: [u32], vertices: [f32], cells: [u32]) -> bool {
+	return liquid_mesh.build(grid, points, table, vertices, cells)
+}
+
+// Cloth: cloth.fdg for engine/cloth/Cloth.cpp.
+@export(nemi_fdg_cloth_points) fn cloth_points(t: cloth.Traits) -> [f32] = cloth.points(t)
+@export(nemi_fdg_cloth_links) fn cloth_links(t: cloth.Traits, rest: [f32]) -> [cloth.Link] = cloth.links(t, rest)
+@export(nemi_fdg_cloth_stretch) fn cloth_stretch(links: [cloth.Link], place: [f32]) -> f32 = cloth.stretch(links, place)
+@export(nemi_fdg_cloth_healthy) fn cloth_healthy(place: [f32]) -> bool = cloth.healthy(place)
+@export(nemi_fdg_cloth_step) fn cloth_step(t: cloth.Traits, air: cloth.Air, capsules: [f32], links: [cloth.Link], rest, place, before, speed, forces, weights: [f32], seconds: f32) -> f32 {
+	return cloth.step(t, air, capsules, links, rest, place, before, speed, forces, weights, seconds)
+}
+
+// Rubble: rubble.fdg for engine/destruction/Debris.h.
+@export(nemi_fdg_rubble_rules) fn rubble_rules(r: rubble.FallRules) -> bool = rubble.sound_rules(r)
+@export(nemi_fdg_rubble_body) fn rubble_body(body: [int]) -> bool = rubble.sound_body(body)
+@export(nemi_fdg_rubble_turn) fn rubble_turn(turn: [int]) -> bool = rubble.sound_turn(turn)
+@export(nemi_fdg_rubble_box) fn rubble_box(box: [int]) -> bool = rubble.sound_box(box)
+@export(nemi_fdg_rubble_matrix) fn rubble_matrix(x, y, z, w: int) -> rubble.RubbleAxes = rubble.matrix(x, y, z, w)
+@export(nemi_fdg_rubble_around) fn rubble_around(turn: [int], x, y, z: int) { rubble.around(turn, 0, x, y, z) }
+@export(nemi_fdg_rubble_rotate) fn rubble_rotate(turn: [int], x, y, z: int) { rubble.rotate(turn, 0, x, y, z) }
+@export(nemi_fdg_rubble_fall) fn rubble_fall(body, turn: [int], r: rubble.FallRules) { rubble.fall(body, 0, turn, 0, r) }
+@export(nemi_fdg_rubble_tick) fn rubble_tick(bodies, turns, boxes: [int], r: rubble.FallRules) { rubble.tick(bodies, turns, boxes, r) }
+
+// Blasts and weight: bearing.fdg for engine/destruction/Load.h.
+@export(nemi_fdg_blast_hits) fn blast_hits(chunks, blasts: [int]) -> [u32] = bearing.hits(chunks, blasts)
+
+@export(nemi_fdg_bearing_sound) fn bearing_sound(mass, anchor, first, beside, height: [u32], box: [int]) -> bool {
+	return bearing.sound(bearing.Graph { mass, anchor, first, beside, height, box })
+}
+
+// Into `level`, `parent` and `load`, one of each chunk.
+@export(nemi_fdg_bearing_loads) fn bearing_loads(mass, anchor, first, beside, height: [u32], shared: bool, level, parent, load: [u32]) {
+	let l = bearing.loads(bearing.Graph { mass, anchor, first, beside, height, box: [] }, shared)
+	for i in 0..len(level) {
+		level[i] = l.level[i]
+		parent[i] = l.parent[i]
+		load[i] = l.load[i]
+	}
+}
+
+@export(nemi_fdg_bearing_bending) fn bearing_bending(mass, first, beside, height: [u32], box: [int], level, parent, load: [u32]) -> [u32] {
+	return bearing.bending(bearing.Graph { mass, anchor: [], first, beside, height, box }, bearing.Loads { level, parent, load })
+}
+
+// For each entry of `beside` the part of the load that this neighbour carries, and into `carries` whether it does.
+@export(nemi_fdg_bearing_shares) fn bearing_shares(mass, first, beside, height, level, parent, load: [u32], carries: [u8]) -> [u32] {
+	return bearing.shares(bearing.Graph { mass, anchor: [], first, beside, height, box: [] }, bearing.Loads { level, parent, load }, carries)
+}
+
+// Pieces of a chunk: splinters.fdg for engine/destruction/Split.h and Shards.h.
+@export(nemi_fdg_split_sound) fn split_sound(grid: int, weights, sites: [int]) -> bool = splinters.sound(grid, weights, sites)
+@export(nemi_fdg_split) fn split(grid: int, weights, sites: [int], labels, cells, contacts: [u32]) {
+	splinters.split(grid, weights, sites, splinters.Split { labels, cells, contacts })
+}
+@export(nemi_fdg_split_sites) fn split_sites(key: u64, grid, many: int, focus: [int], radius: int) -> [int] = splinters.sites(key, grid, many, focus, radius)
+// A solid crosses as one list: how many faces, and of each face the number of its corners, 1 if a cut made it, its normal, its corners.
+@export(nemi_fdg_solid_box) fn solid_box(low, high: [f64]) -> [f64] = splinters.pack([splinters.box(low, high)])
+@export(nemi_fdg_solid_from_mesh) fn solid_from_mesh(points: [f32], triangles: [u32]) -> [f64] = splinters.pack([splinters.from_mesh(points, triangles)])
+
+@export(nemi_fdg_solid_clip) fn solid_clip(solid, normal: [f64], distance: f64, cut: bool) -> [f64] {
+	return splinters.pack([splinters.clip(splinters.unpack(solid), normal, distance, cut)])
+}
+
+@export(nemi_fdg_solid_cells) fn solid_cells(solid, sites: [f64]) -> [f64] = splinters.pack(splinters.cells(splinters.unpack(solid), sites))
+@export(nemi_fdg_solid_cuts) fn solid_cuts(piece, whole: [f64], near: f64) -> [f64] = splinters.pack([splinters.mark_cuts(splinters.unpack(piece), splinters.unpack(whole), near)])
+@export(nemi_fdg_solid_volume) fn solid_volume(solid: [f64]) -> f64 = splinters.volume(splinters.unpack(solid))
+
+// Fills the lists, which have the right lengths.
+@export(nemi_fdg_solid_mesh) fn solid_mesh(solid: [f64], scale: f64, points, normals, uvs: [f32], outside, inside: [u32]) {
+	let m = splinters.mesh(splinters.unpack(solid), scale)
+	for i in 0..len(points) { points[i] = m.points[i] }
+	for i in 0..len(normals) { normals[i] = m.normals[i] }
+	for i in 0..len(uvs) { uvs[i] = m.uvs[i] }
+	for i in 0..len(outside) { outside[i] = m.outside[i] }
+	for i in 0..len(inside) { inside[i] = m.inside[i] }
+}
+
+// The weather of PHYSIS: climate.fdg, snow.fdg, snow_volume.fdg, disasters.fdg and winds.fdg for engine/physis.
+@export(nemi_fdg_climate_start) fn climate_start(air: [real.Fix], at: [int], seed: u64, warm, damp: real.Fix) { climate.start(air, at, seed, warm, damp) }
+@export(nemi_fdg_climate_start_float) fn climate_start_float(air: [real.Float], at: [int], seed: u64, warm, damp: real.Float) { climate.start(air, at, seed, warm, damp) }
+
+@export(nemi_fdg_climate_blow) fn climate_blow(air, push, more: [real.Fix], at: [int], seed, tick: u64, warm, damp: real.Fix) { climate.blow(air, push, more, at, seed, tick, warm, damp) }
+@export(nemi_fdg_climate_blow_float) fn climate_blow_float(air, push, more: [real.Float], at: [int], seed, tick: u64, warm, damp: real.Float) { climate.blow(air, push, more, at, seed, tick, warm, damp) }
+
+@export(nemi_fdg_climate_settle) fn climate_settle(ground, air, matter: [real.Fix], kind: int) { climate.settle(ground, air, matter, kind, real.Fix { raw: 0 }) }
+@export(nemi_fdg_climate_settle_float) fn climate_settle_float(ground, air, matter: [real.Float], kind: int) { climate.settle(ground, air, matter, kind, real.Float { v: 0.0 }) }
+
+@export(nemi_fdg_climate_season) fn climate_season(tick: u64, year, phase: long, zero: real.Fix) -> real.Fix = climate.season(tick, year, phase, zero)
+@export(nemi_fdg_climate_season_float) fn climate_season_float(tick: u64, year, phase: long, zero: real.Float) -> real.Float = climate.season(tick, year, phase, zero)
+
+@export(nemi_fdg_climate_forces) fn climate_forces(push: [real.Fix], at: [int], zones: [real.Fix], years: [long], fronts: [real.Fix], tick: u64) { climate.forces(push, at, zones, years, fronts, tick, real.Fix { raw: 0 }) }
+@export(nemi_fdg_climate_forces_float) fn climate_forces_float(push: [real.Float], at: [int], zones: [real.Float], years: [long], fronts: [real.Float], tick: u64) { climate.forces(push, at, zones, years, fronts, tick, real.Float { v: 0.0 }) }
+
+@export(nemi_fdg_snow_step) fn snow_step(column: [real.Fix], rest: [long], falls, warm, wind: real.Fix, rules: [u32]) -> real.Fix = snow.step(column, 0, rest, 0, falls, warm, wind, rules)
+@export(nemi_fdg_snow_step_float) fn snow_step_float(column: [real.Float], rest: [long], falls, warm, wind: real.Float, rules: [u32]) -> real.Float = snow.step(column, 0, rest, 0, falls, warm, wind, rules)
+
+@export(nemi_fdg_snow_tick) fn snow_tick(columns: [real.Fix], rest: [long], live: [u8], air, freezing: [real.Fix], wide: int, rules: [u32]) -> bool = snow.tick(columns, rest, live, air, freezing, wide, rules, real.Fix { raw: 0 })
+@export(nemi_fdg_snow_tick_float) fn snow_tick_float(columns: [real.Float], rest: [long], live: [u8], air, freezing: [real.Float], wide: int, rules: [u32]) -> bool = snow.tick(columns, rest, live, air, freezing, wide, rules, real.Float { v: 0.0 })
+
+@export(nemi_fdg_snow_depth) fn snow_depth(water: real.Fix, density: long) -> real.Fix = snow.depth(water, density)
+@export(nemi_fdg_snow_depth_float) fn snow_depth_float(water: real.Float, density: long) -> real.Float = snow.depth(water, density)
+
+@export(nemi_fdg_snow_fitted) fn snow_fitted(water, deep: real.Fix, rules: [u32]) -> real.Fix = snow.fitted(water, deep, rules)
+@export(nemi_fdg_snow_fitted_float) fn snow_fitted_float(water, deep: real.Float, rules: [u32]) -> real.Float = snow.fitted(water, deep, rules)
+
+@export(nemi_fdg_snow_sound) fn snow_sound(columns: [real.Fix], rest: [long], live: [u8], rules: [u32]) -> bool = snow.all_sound(columns, rest, live, rules, real.Fix { raw: 0 })
+@export(nemi_fdg_snow_sound_float) fn snow_sound_float(columns: [real.Float], rest: [long], live: [u8], rules: [u32]) -> bool = snow.all_sound(columns, rest, live, rules, real.Float { v: 0.0 })
+
+@export(nemi_fdg_snow_part) fn snow_part(a, b: real.Fix) -> real.Fix = snow.part_of(a, b)
+@export(nemi_fdg_snow_part_float) fn snow_part_float(a, b: real.Float) -> real.Float = snow.part_of(a, b)
+
+@export(nemi_fdg_snow_volume_step) fn snow_volume_step(v: [long], falls, warm, wind: real.Fix, rules: [u32]) -> long = snow_volume.step(v, 0, falls, warm, wind, rules)
+@export(nemi_fdg_snow_volume_step_float) fn snow_volume_step_float(v: [long], falls, warm, wind: real.Float, rules: [u32]) -> long = snow_volume.step(v, 0, falls, warm, wind, rules)
+
+@export(nemi_fdg_snow_volume_fit) fn snow_volume_fit(v: [long], rules: [u32]) { snow_volume.fit(v, 0, rules) }
+@export(nemi_fdg_snow_volume_sound) fn snow_volume_sound(v: [long], rules: [u32]) -> bool = snow_volume.sound(v, 0, rules)
+@export(nemi_fdg_snow_volume_share) fn snow_volume_share(a, b, d: u64) -> u64 = snow_volume.share(a, b, d)
+@export(nemi_fdg_snow_volume_bulk) fn snow_volume_bulk(water, density: long) -> long = snow_volume.bulk(water, density)
+
+@export(nemi_fdg_disasters_step) fn disasters_step(size, at: [int], ground, air, soil: [real.Fix], live: [u8], old, rules, next: [real.Fix], leaves: [long], centres: [int], quakes: [real.Fix], seed, tick: u64, from, to: int) {
+	let g = disasters.Grid { wide: size[0], high: size[1], at, ground, air, soil, live, old, rules, flood: size[2]!=0 }
+	disasters.step(g, next, leaves, centres, quakes, seed, tick, from, to, real.Fix { raw: 0 })
+}
+
+@export(nemi_fdg_disasters_step_float) fn disasters_step_float(size, at: [int], ground, air, soil: [real.Float], live: [u8], old, rules, next: [real.Float], leaves: [long], centres: [int], quakes: [real.Float], seed, tick: u64, from, to: int) {
+	let g = disasters.Grid { wide: size[0], high: size[1], at, ground, air, soil, live, old, rules, flood: size[2]!=0 }
+	disasters.step(g, next, leaves, centres, quakes, seed, tick, from, to, real.Float { v: 0.0 })
+}
+
+@export(nemi_fdg_disasters_run) fn disasters_run(size, at: [int], ground, air, soil: [real.Fix], live: [u8], old, rules, next: [real.Fix], leaves: [long], from, to: int) {
+	let g = disasters.Grid { wide: size[0], high: size[1], at, ground, air, soil, live, old, rules, flood: size[2]!=0 }
+	disasters.run(g, next, leaves, from, to, real.Fix { raw: 0 })
+}
+
+@export(nemi_fdg_disasters_run_float) fn disasters_run_float(size, at: [int], ground, air, soil: [real.Float], live: [u8], old, rules, next: [real.Float], leaves: [long], from, to: int) {
+	let g = disasters.Grid { wide: size[0], high: size[1], at, ground, air, soil, live, old, rules, flood: size[2]!=0 }
+	disasters.run(g, next, leaves, from, to, real.Float { v: 0.0 })
+}
+
+@export(nemi_fdg_wind_local) fn wind_local(zones: [real.Fix], bits: [u64], shelters, storms: [real.Fix], words: [int], times: [u64], places, out: [real.Fix]) {
+	let f = winds.Fields { zones, bits, shelters, storms, words, seed: times[0], tick: times[1] }
+	for i in 0..len(places)/3 { winds.put(out, 3*i, winds.local(f, winds.point(places, 3*i))) }
+}
+
+@export(nemi_fdg_wind_local_float) fn wind_local_float(zones: [real.Float], bits: [u64], shelters, storms: [real.Float], words: [int], times: [u64], places, out: [real.Float]) {
+	let f = winds.Fields { zones, bits, shelters, storms, words, seed: times[0], tick: times[1] }
+	for i in 0..len(places)/3 { winds.put(out, 3*i, winds.local(f, winds.point(places, 3*i))) }
+}
+
+@export(nemi_fdg_wind_plain) fn wind_plain(zones: [real.Fix], bits: [u64], shelters, storms: [real.Fix], words: [int], times: [u64], base, places, out: [real.Fix]) {
+	let f = winds.Fields { zones, bits, shelters, storms, words, seed: times[0], tick: times[1] }
+	for i in 0..len(places)/3 { winds.put(out, 3*i, winds.plain(f, winds.point(base, 3*i), winds.point(places, 3*i))) }
+}
+
+@export(nemi_fdg_wind_plain_float) fn wind_plain_float(zones: [real.Float], bits: [u64], shelters, storms: [real.Float], words: [int], times: [u64], base, places, out: [real.Float]) {
+	let f = winds.Fields { zones, bits, shelters, storms, words, seed: times[0], tick: times[1] }
+	for i in 0..len(places)/3 { winds.put(out, 3*i, winds.plain(f, winds.point(base, 3*i), winds.point(places, 3*i))) }
+}
+
+@export(nemi_fdg_wind_full) fn wind_full(zones: [real.Fix], bits: [u64], shelters, storms: [real.Fix], words: [int], times: [u64], base, places, out: [real.Fix]) {
+	let f = winds.Fields { zones, bits, shelters, storms, words, seed: times[0], tick: times[1] }
+	for i in 0..len(places)/3 { winds.put(out, 3*i, winds.full(f, winds.point(base, 3*i), winds.point(places, 3*i))) }
+}
+
+@export(nemi_fdg_wind_full_float) fn wind_full_float(zones: [real.Float], bits: [u64], shelters, storms: [real.Float], words: [int], times: [u64], base, places, out: [real.Float]) {
+	let f = winds.Fields { zones, bits, shelters, storms, words, seed: times[0], tick: times[1] }
+	for i in 0..len(places)/3 { winds.put(out, 3*i, winds.full(f, winds.point(base, 3*i), winds.point(places, 3*i))) }
+}
+
+@export(nemi_fdg_wind_weight) fn wind_weight(gap: space.Three[real.Fix], radius: real.Fix) -> real.Fix = winds.weight(gap, radius)
+@export(nemi_fdg_wind_weight_float) fn wind_weight_float(gap: space.Three[real.Float], radius: real.Float) -> real.Float = winds.weight(gap, radius)
+
+@export(nemi_fdg_storm_one) fn storm_one(storms: [real.Fix], words: [int], place, out: [real.Fix]) {
+	let s = winds.storm(storms, words, 0, winds.point(place, 0))
+	winds.put(out, 0, s.wind)
+	out[3] = s.rain
+	out[4] = s.pressure
+}
+
+@export(nemi_fdg_storm_one_float) fn storm_one_float(storms: [real.Float], words: [int], place, out: [real.Float]) {
+	let s = winds.storm(storms, words, 0, winds.point(place, 0))
+	winds.put(out, 0, s.wind)
+	out[3] = s.rain
+	out[4] = s.pressure
+}
+
+@export(nemi_fdg_storm_all) fn storm_all(storms: [real.Fix], words: [int], place, out: [real.Fix]) {
+	let s = winds.storms(storms, words, winds.point(place, 0))
+	winds.put(out, 0, s.wind)
+	out[3] = s.rain
+	out[4] = s.pressure
+}
+
+@export(nemi_fdg_storm_all_float) fn storm_all_float(storms: [real.Float], words: [int], place, out: [real.Float]) {
+	let s = winds.storms(storms, words, winds.point(place, 0))
+	winds.put(out, 0, s.wind)
+	out[3] = s.rain
+	out[4] = s.pressure
+}
+
+@export(nemi_fdg_storm_push) fn storm_push(push, storms: [real.Fix], words: [int], places: [real.Fix]) { winds.storm_push(push, storms, words, places, real.Fix { raw: 0 }) }
+@export(nemi_fdg_storm_push_float) fn storm_push_float(push, storms: [real.Float], words: [int], places: [real.Float]) { winds.storm_push(push, storms, words, places, real.Float { v: 0.0 }) }
+
+@export(nemi_fdg_gravity_at) fn gravity_at(fields: [real.Fix], words: [int], ids: [u64], common, most, places, out: [real.Fix]) {
+	for i in 0..len(places)/3 { winds.put(out, 3*i, winds.gravity(fields, words, ids, winds.point(common, 0), most[0], winds.point(places, 3*i))) }
+}
+
+@export(nemi_fdg_gravity_at_float) fn gravity_at_float(fields: [real.Float], words: [int], ids: [u64], common, most, places, out: [real.Float]) {
+	for i in 0..len(places)/3 { winds.put(out, 3*i, winds.gravity(fields, words, ids, winds.point(common, 0), most[0], winds.point(places, 3*i))) }
+}
+
+@export(nemi_fdg_gravity_weight) fn gravity_weight(field: [real.Fix], words: [int], place: [real.Fix]) -> real.Fix = winds.pull_weight(field, words, 0, winds.point(place, 0))
+@export(nemi_fdg_gravity_weight_float) fn gravity_weight_float(field: [real.Float], words: [int], place: [real.Float]) -> real.Float = winds.pull_weight(field, words, 0, winds.point(place, 0))
+
+@export(nemi_fdg_gravity_one) fn gravity_one(field: [real.Fix], words: [int], place, out: [real.Fix], share: real.Fix) { winds.put(out, 0, winds.pull(field, words, 0, winds.point(place, 0), share)) }
+@export(nemi_fdg_gravity_one_float) fn gravity_one_float(field: [real.Float], words: [int], place, out: [real.Float], share: real.Float) { winds.put(out, 0, winds.pull(field, words, 0, winds.point(place, 0), share)) }
+
+@export(nemi_fdg_wind_load) fn wind_load(out, bodies, air, pulls: [real.Fix]) {
+	for i in 0..len(bodies)/winds.BODY { winds.load(out, 9*i, bodies, winds.BODY*i, winds.point(air, 3*i), winds.point(pulls, 3*i)) }
+}
+
+@export(nemi_fdg_wind_load_float) fn wind_load_float(out, bodies, air, pulls: [real.Float]) {
+	for i in 0..len(bodies)/winds.BODY { winds.load(out, 9*i, bodies, winds.BODY*i, winds.point(air, 3*i), winds.point(pulls, 3*i)) }
+}
+
+// Tornadoes: tornado.fdg for PhysisTornado.h and PhysisTornadoNature.h.
+@export(nemi_fdg_tornado_envelope) fn tornado_envelope(age, lasts, ramp: long, zero: real.Fix) -> real.Fix = tornado.envelope(age, lasts, ramp, zero)
+@export(nemi_fdg_tornado_envelope_float) fn tornado_envelope_float(age, lasts, ramp: long, zero: real.Float) -> real.Float = tornado.envelope(age, lasts, ramp, zero)
+
+@export(nemi_fdg_tornado_probes) fn tornado_probes(storm, out: [real.Fix]) { tornado.probes(storm, out) }
+@export(nemi_fdg_tornado_probes_float) fn tornado_probes_float(storm, out: [real.Float]) { tornado.probes(storm, out) }
+
+@export(nemi_fdg_tornado_blow) fn tornado_blow(storm, track, nature: [real.Fix], ticks: [u32], marks: [u8], deep: [real.Fix], envelope: real.Fix) { tornado.blow(storm, track, nature, ticks, marks, deep, envelope) }
+@export(nemi_fdg_tornado_blow_float) fn tornado_blow_float(storm, track, nature: [real.Float], ticks: [u32], marks: [u8], deep: [real.Float], envelope: real.Float) { tornado.blow(storm, track, nature, ticks, marks, deep, envelope) }
+
+@export(nemi_fdg_tornado_window) fn tornado_window(storm: [real.Fix], radius: real.Fix, grid, out: [int]) { tornado.window(storm, radius, grid, out) }
+@export(nemi_fdg_tornado_window_float) fn tornado_window_float(storm: [real.Float], radius: real.Float, grid, out: [int]) { tornado.window(storm, radius, grid, out) }
+
+@export(nemi_fdg_tornado_circle) fn tornado_circle(place: [real.Fix], radius: real.Fix, side: int, box: [int], live: [u8]) { tornado.circle(place, radius, side, box, live) }
+@export(nemi_fdg_tornado_circle_float) fn tornado_circle_float(place: [real.Float], radius: real.Float, side: int, box: [int], live: [u8]) { tornado.circle(place, radius, side, box, live) }
+
+@export(nemi_fdg_tornado_fire) fn tornado_fire(storm, track, nature: [real.Fix], marks: [u8], dice: [u64], side: int, box: [int], cells: [real.Fix], live: [u8]) -> int = tornado.fire(storm, track, nature, marks, dice, side, box, cells, live)
+@export(nemi_fdg_tornado_fire_float) fn tornado_fire_float(storm, track, nature: [real.Float], marks: [u8], dice: [u64], side: int, box: [int], cells: [real.Float], live: [u8]) -> int = tornado.fire(storm, track, nature, marks, dice, side, box, cells, live)
+
+@export(nemi_fdg_tornado_room) fn tornado_room(storm: [real.Fix], side: int) -> int = tornado.room(storm, side)
+@export(nemi_fdg_tornado_room_float) fn tornado_room_float(storm: [real.Float], side: int) -> int = tornado.room(storm, side)
+
+@export(nemi_fdg_tornado_scour) fn tornado_scour(storm, track, nature: [real.Fix], marks: [u8], side: int, at: [int], deep: [real.Fix], counts, grid, box: [int], water: [real.Fix], live: [u8]) -> int = tornado.scour(storm, track, nature, marks, side, tornado.Ground { at, deep, many: counts }, grid, box, water, live)
+@export(nemi_fdg_tornado_scour_float) fn tornado_scour_float(storm, track, nature: [real.Float], marks: [u8], side: int, at: [int], deep: [real.Float], counts, grid, box: [int], water: [real.Float], live: [u8]) -> int = tornado.scour(storm, track, nature, marks, side, tornado.Ground { at, deep, many: counts }, grid, box, water, live)
+
+@export(nemi_fdg_tornado_ground) fn tornado_ground(at: [int], x, z: int) -> int = tornado.find(at, x, z)
+
+@export(nemi_fdg_tornado_embers) fn tornado_embers(storm, track, nature: [real.Fix], dice: [u64], most, lasts, owner, age: long, names: [u32], list: [real.Fix], words: [u32], many, mine: int) -> int = tornado.embers(storm, track, nature, dice, most, lasts, owner, age, names, list, words, many, mine)
+@export(nemi_fdg_tornado_embers_float) fn tornado_embers_float(storm, track, nature: [real.Float], dice: [u64], most, lasts, owner, age: long, names: [u32], list: [real.Float], words: [u32], many, mine: int) -> int = tornado.embers(storm, track, nature, dice, most, lasts, owner, age, names, list, words, many, mine)
+
+@export(nemi_fdg_tornado_debris) fn tornado_debris(storm, track: [real.Fix], dice: [u64], most, lasts, owner, age: long, names: [u32], list: [real.Fix], words: [u32], many, mine: int) -> int = tornado.debris(storm, track, dice, most, lasts, owner, age, names, list, words, many, mine)
+@export(nemi_fdg_tornado_debris_float) fn tornado_debris_float(storm, track: [real.Float], dice: [u64], most, lasts, owner, age: long, names: [u32], list: [real.Float], words: [u32], many, mine: int) -> int = tornado.debris(storm, track, dice, most, lasts, owner, age, names, list, words, many, mine)
+
+@export(nemi_fdg_tornado_raise) fn tornado_raise(list: [real.Fix], step, from: int, ground: [real.Fix], up: real.Fix) { tornado.raise(list, step, from, ground, up) }
+@export(nemi_fdg_tornado_raise_float) fn tornado_raise_float(list: [real.Float], step, from: int, ground: [real.Float], up: real.Float) { tornado.raise(list, step, from, ground, up) }
+
+@export(nemi_fdg_tornado_launch) fn tornado_launch(list: [real.Fix], step, from: int, wind: [real.Fix], up: real.Fix) { tornado.launch(list, step, from, wind, up) }
+@export(nemi_fdg_tornado_launch_float) fn tornado_launch_float(list: [real.Float], step, from: int, wind: [real.Float], up: real.Float) { tornado.launch(list, step, from, wind, up) }
+
+@export(nemi_fdg_tornado_fly) fn tornado_fly(list: [real.Fix], words: [u32], wind, pull: [real.Fix], dt: real.Fix) { tornado.fly(list, words, wind, pull, dt) }
+@export(nemi_fdg_tornado_fly_float) fn tornado_fly_float(list: [real.Float], words: [u32], wind, pull: [real.Float], dt: real.Float) { tornado.fly(list, words, wind, pull, dt) }
+
+@export(nemi_fdg_tornado_fly_embers) fn tornado_fly_embers(list, wind, pull: [real.Fix], dt: real.Fix) { tornado.fly_embers(list, wind, pull, dt) }
+@export(nemi_fdg_tornado_fly_embers_float) fn tornado_fly_embers_float(list, wind, pull: [real.Float], dt: real.Float) { tornado.fly_embers(list, wind, pull, dt) }
+
+@export(nemi_fdg_tornado_settle) fn tornado_settle(list: [real.Fix], words: [u32], wind, ground: [real.Fix]) -> int = tornado.settle(list, words, wind, ground)
+@export(nemi_fdg_tornado_settle_float) fn tornado_settle_float(list: [real.Float], words: [u32], wind, ground: [real.Float]) -> int = tornado.settle(list, words, wind, ground)
+
+@export(nemi_fdg_tornado_glow) fn tornado_glow(list: [real.Fix], words: [u32], ground: [real.Fix]) -> int = tornado.glow(list, words, ground)
+@export(nemi_fdg_tornado_glow_float) fn tornado_glow_float(list: [real.Float], words: [u32], ground: [real.Float]) -> int = tornado.glow(list, words, ground)
+
+@export(nemi_fdg_tornado_catches) fn tornado_catches(nature: [real.Fix], dice: [u64], cell: [real.Fix], deep: real.Fix) -> bool = tornado.catches(nature, dice, cell, deep)
+@export(nemi_fdg_tornado_catches_float) fn tornado_catches_float(nature: [real.Float], dice: [u64], cell: [real.Float], deep: real.Float) -> bool = tornado.catches(nature, dice, cell, deep)
+
+@export(nemi_fdg_tornado_harm_far) fn tornado_harm_far(storm, track, nature: [real.Fix]) -> real.Fix = tornado.harm_far(storm, track, nature)
+@export(nemi_fdg_tornado_harm_far_float) fn tornado_harm_far_float(storm, track, nature: [real.Float]) -> real.Float = tornado.harm_far(storm, track, nature)
+
+@export(nemi_fdg_tornado_harm) fn tornado_harm(storm, track, nature, places, out: [real.Fix]) { tornado.harm(storm, track, nature, places, out) }
+@export(nemi_fdg_tornado_harm_float) fn tornado_harm_float(storm, track, nature, places, out: [real.Float]) { tornado.harm(storm, track, nature, places, out) }
+
+@export(nemi_fdg_tornado_move) fn tornado_move(storm, track: [real.Fix], dice: [u64], mode: int, loops: bool, next: [u32], way: [real.Fix], grid: [int]) { tornado.move(storm, track, dice, mode, loops, next, way, grid) }
+@export(nemi_fdg_tornado_move_float) fn tornado_move_float(storm, track: [real.Float], dice: [u64], mode: int, loops: bool, next: [u32], way: [real.Float], grid: [int]) { tornado.move(storm, track, dice, mode, loops, next, way, grid) }
+
+@export(nemi_fdg_tornado_lift) fn tornado_lift(things: [real.Fix], words: [u32], places, wind: [real.Fix]) { tornado.lift(things, words, places, wind) }
+@export(nemi_fdg_tornado_lift_float) fn tornado_lift_float(things: [real.Float], words: [u32], places, wind: [real.Float]) { tornado.lift(things, words, places, wind) }
+
+@export(nemi_fdg_tornado_carry) fn tornado_carry(things, places, wind, pull: [real.Fix], dt: real.Fix) { tornado.carry(things, places, wind, pull, dt) }
+@export(nemi_fdg_tornado_carry_float) fn tornado_carry_float(things, places, wind, pull: [real.Float], dt: real.Float) { tornado.carry(things, places, wind, pull, dt) }
+
+@export(nemi_fdg_tornado_drop) fn tornado_drop(things: [real.Fix], words: [u32], places, ground: [real.Fix]) -> int = tornado.drop(things, words, places, ground)
+@export(nemi_fdg_tornado_drop_float) fn tornado_drop_float(things: [real.Float], words: [u32], places, ground: [real.Float]) -> int = tornado.drop(things, words, places, ground)
+
+// Tracks in the snow: snow_tracks.fdg for PhysisSnowContact*.h.
+@export(nemi_fdg_tracks_area) fn tracks_area(column: long, parts, x, z: int) -> long = snow_tracks.area(column, parts, x, z)
+@export(nemi_fdg_tracks_limit) fn tracks_limit(bulk: [long], rules: [u32]) -> long = snow_tracks.limit(bulk, 0, rules)
+@export(nemi_fdg_tracks_recover) fn tracks_recover(track: [u32], bulk: [long], fresh: long, rules: [u32]) { snow_tracks.recover(track, 0, bulk, 0, fresh, rules) }
+@export(nemi_fdg_tracks_press) fn tracks_press(bulk: [long], track: [u32], place, force, covered: long, rules: [u32]) -> long = snow_tracks.press(bulk, 0, track, 0, place, force, covered, rules)
+@export(nemi_fdg_tracks_sound) fn tracks_sound(tracks: [u32], rests: [u64], planet: bool, rules: [u32]) -> bool = snow_tracks.sound(tracks, rests, planet, rules)
+@export(nemi_fdg_tracks_tick) fn tracks_tick(rules: [u32], planet: bool, tracks: [u32], rests, columns, loads: [long], new_tracks: [u32], new_rests: [long], counts: [int]) -> bool = snow_tracks.tick(rules, planet, tracks, rests, columns, loads, new_tracks, new_rests, counts)
+@export(nemi_fdg_tracks_depth) fn tracks_depth(tracks: [u32], entity, place: long) -> long = snow_tracks.depth(tracks, entity, place)
+@export(nemi_fdg_tracks_footprint) fn tracks_footprint(x0, z0, x1, z1, force, column: long, rules: [u32], out: [long]) -> int = snow_tracks.footprint(x0, z0, x1, z1, force, column, rules, out)
+@export(nemi_fdg_tracks_spread) fn tracks_spread(places: [long], wanted: long) -> long = snow_tracks.spread(places, wanted)
+@export(nemi_fdg_tracks_pushes) fn tracks_pushes(impulse, rate: long) -> long = snow_tracks.pushes(impulse, rate)
+@export(nemi_fdg_tracks_part) fn tracks_part(steps, side: long, parts: int) -> int = snow_tracks.part(steps, side, parts)
+
+// Weather and lightning: weather.fdg and lightning.fdg for PhysisWeather.h and PhysisLightning.h.
+@export(nemi_fdg_air_power) fn air_power(x, p: real.Fix) -> real.Fix = weather.power(x, p)
+@export(nemi_fdg_air_power_float) fn air_power_float(x, p: real.Float) -> real.Float = weather.power(x, p)
+
+@export(nemi_fdg_air_preset) fn air_preset(kind: int) -> [real.Fix] = weather.preset(kind, real.Fix { raw: 0 })
+@export(nemi_fdg_air_preset_float) fn air_preset_float(kind: int) -> [real.Float] = weather.preset(kind, real.Float { v: 0.0 })
+
+@export(nemi_fdg_air_prepare) fn air_prepare(air: [real.Fix], kind: int) -> bool = weather.prepare(air, kind)
+@export(nemi_fdg_air_prepare_float) fn air_prepare_float(air: [real.Float], kind: int) -> bool = weather.prepare(air, kind)
+
+@export(nemi_fdg_air_hourly) fn air_hourly(air: [real.Fix], falls: real.Fix) -> real.Fix = weather.hourly(air, falls)
+@export(nemi_fdg_air_hourly_float) fn air_hourly_float(air: [real.Float], falls: real.Float) -> real.Float = weather.hourly(air, falls)
+
+@export(nemi_fdg_air_hides) fn air_hides(rain, white, fog, dust: real.Fix) -> [real.Fix] = [weather.rain_hides(rain), weather.snow_hides(white), weather.fog_hides(fog), weather.dust_hides(dust)]
+@export(nemi_fdg_air_hides_float) fn air_hides_float(rain, white, fog, dust: real.Float) -> [real.Float] = [weather.rain_hides(rain), weather.snow_hides(white), weather.fog_hides(fog), weather.dust_hides(dust)]
+
+@export(nemi_fdg_bank_sound) fn bank_sound(bank: [real.Fix], words: [long]) -> bool = weather.sound_bank(weather.bank(bank, words, 0))
+@export(nemi_fdg_bank_sound_float) fn bank_sound_float(bank: [real.Float], words: [long]) -> bool = weather.sound_bank(weather.bank(bank, words, 0))
+
+@export(nemi_fdg_bank_now) fn bank_now(bank: [real.Fix], words: [long], tick: u64, at: space.Three[real.Fix]) -> [real.Fix] = weather.now(weather.bank(bank, words, 0), tick, at)
+@export(nemi_fdg_bank_now_float) fn bank_now_float(bank: [real.Float], words: [long], tick: u64, at: space.Three[real.Float]) -> [real.Float] = weather.now(weather.bank(bank, words, 0), tick, at)
+
+@export(nemi_fdg_bank_way) fn bank_way(bank: [real.Fix], words: [long]) -> space.Three[real.Fix] = weather.way(weather.bank(bank, words, 0))
+@export(nemi_fdg_bank_way_float) fn bank_way_float(bank: [real.Float], words: [long]) -> space.Three[real.Float] = weather.way(weather.bank(bank, words, 0))
+
+@export(nemi_fdg_bank_inside) fn bank_inside(bank: [real.Fix], words: [long], at: space.Three[real.Fix]) -> real.Fix = weather.inside(weather.bank(bank, words, 0), at)
+@export(nemi_fdg_bank_inside_float) fn bank_inside_float(bank: [real.Float], words: [long], at: space.Three[real.Float]) -> real.Float = weather.inside(weather.bank(bank, words, 0), at)
+
+@export(nemi_fdg_bank_wall) fn bank_wall(bank: [real.Fix], words: [long], tick: u64, at: space.Three[real.Fix]) -> real.Fix = weather.wall(weather.bank(bank, words, 0), at, tick)
+@export(nemi_fdg_bank_wall_float) fn bank_wall_float(bank: [real.Float], words: [long], tick: u64, at: space.Three[real.Float]) -> real.Float = weather.wall(weather.bank(bank, words, 0), at, tick)
+
+@export(nemi_fdg_bank_rain) fn bank_rain(push, banks: [real.Fix], words: [long], places: [real.Fix], tick: u64) { weather.rain(push, banks, words, places, tick, real.Fix { raw: 0 }) }
+@export(nemi_fdg_bank_rain_float) fn bank_rain_float(push, banks: [real.Float], words: [long], places: [real.Float], tick: u64) { weather.rain(push, banks, words, places, tick, real.Float { v: 0.0 }) }
+
+@export(nemi_fdg_bank_drift) fn bank_drift(banks: [real.Fix], words: [long], tick: u64) { weather.drift(banks, words, tick, real.Fix { raw: 0 }) }
+@export(nemi_fdg_bank_drift_float) fn bank_drift_float(banks: [real.Float], words: [long], tick: u64) { weather.drift(banks, words, tick, real.Float { v: 0.0 }) }
+
+@export(nemi_fdg_weather_sample) fn weather_sample(out, air: [real.Fix], kind: int, misty: bool, cell: [real.Fix], blows: space.Three[real.Fix], banks: [real.Fix], words: [long], tick: u64, at: space.Three[real.Fix]) { weather.sample(out, air, kind, misty, cell, blows, banks, words, tick, at) }
+@export(nemi_fdg_weather_sample_float) fn weather_sample_float(out, air: [real.Float], kind: int, misty: bool, cell: [real.Float], blows: space.Three[real.Float], banks: [real.Float], words: [long], tick: u64, at: space.Three[real.Float]) { weather.sample(out, air, kind, misty, cell, blows, banks, words, tick, at) }
+
+@export(nemi_fdg_lightning_strokes) fn lightning_strokes(out: [real.Fix], bits: [u64], banks: [real.Fix], words: [long], seed, tick: u64, rate: long) -> int = lightning.strokes(out, bits, banks, words, seed, tick, rate, real.Fix { raw: 0 })
+@export(nemi_fdg_lightning_strokes_float) fn lightning_strokes_float(out: [real.Float], bits: [u64], banks: [real.Float], words: [long], seed, tick: u64, rate: long) -> int = lightning.strokes(out, bits, banks, words, seed, tick, rate, real.Float { v: 0.0 })
+
+@export(nemi_fdg_lightning_thunder) fn lightning_thunder(out: [real.Fix], ticks: [long], start, end, ear: space.Three[real.Fix], power, sound: real.Fix, rate: long) -> bool = lightning.thunder(out, ticks, start, end, ear, power, sound, rate)
+@export(nemi_fdg_lightning_thunder_float) fn lightning_thunder_float(out: [real.Float], ticks: [long], start, end, ear: space.Three[real.Float], power, sound: real.Float, rate: long) -> bool = lightning.thunder(out, ticks, start, end, ear, power, sound, rate)
+
+@export(nemi_fdg_lightning_bolt) fn lightning_bolt(out: [real.Fix], start, end: space.Three[real.Fix], seed: u64) -> int = lightning.bolt(out, start, end, seed)
+@export(nemi_fdg_lightning_bolt_float) fn lightning_bolt_float(out: [real.Float], start, end: space.Three[real.Float], seed: u64) -> int = lightning.bolt(out, start, end, seed)
+
+// Vehicles: vehicle.fdg for engine/mechanics/VehicleControllers.h.
+@export(nemi_fdg_vehicle_sound) fn vehicle_sound(kind: int, numbers: [real.Fix], counts: [int]) -> bool = vehicle.sound(kind, numbers, counts)
+@export(nemi_fdg_vehicle_sound_float) fn vehicle_sound_float(kind: int, numbers: [real.Float], counts: [int]) -> bool = vehicle.sound(kind, numbers, counts)
+
+@export(nemi_fdg_vehicle_sound_state) fn vehicle_sound_state(state: [real.Fix], words: [long]) -> bool = vehicle.sound_state(state, words)
+@export(nemi_fdg_vehicle_sound_state_float) fn vehicle_sound_state_float(state: [real.Float], words: [long]) -> bool = vehicle.sound_state(state, words)
+
+@export(nemi_fdg_vehicle_sound_pedals) fn vehicle_sound_pedals(pedals: [real.Fix]) -> bool = vehicle.sound_pedals(pedals)
+@export(nemi_fdg_vehicle_sound_pedals_float) fn vehicle_sound_pedals_float(pedals: [real.Float]) -> bool = vehicle.sound_pedals(pedals)
+
+@export(nemi_fdg_vehicle_sag) fn vehicle_sag(mass, gravity, stiffness: real.Fix, wheels: int) -> real.Fix = vehicle.sag(mass, gravity, stiffness, wheels)
+@export(nemi_fdg_vehicle_sag_float) fn vehicle_sag_float(mass, gravity, stiffness: real.Float, wheels: int) -> real.Float = vehicle.sag(mass, gravity, stiffness, wheels)
+
+@export(nemi_fdg_vehicle_step) fn vehicle_step(kind: int, numbers: [real.Fix], counts: [int], state: [real.Fix], words: [long], tick: long, dt: real.Fix, pedals: [real.Fix], buttons: int, on_ground: bool, under, wheels: [real.Fix], touch: [int], health, told: [real.Fix], marks: [int], events: [long]) -> int = vehicle.step(kind, numbers, counts, state, words, tick, dt, pedals, buttons, on_ground, under, wheels, touch, health, told, marks, events)
+@export(nemi_fdg_vehicle_step_float) fn vehicle_step_float(kind: int, numbers: [real.Float], counts: [int], state: [real.Float], words: [long], tick: long, dt: real.Float, pedals: [real.Float], buttons: int, on_ground: bool, under, wheels: [real.Float], touch: [int], health, told: [real.Float], marks: [int], events: [long]) -> int = vehicle.step(kind, numbers, counts, state, words, tick, dt, pedals, buttons, on_ground, under, wheels, touch, health, told, marks, events)
+
+// Streets and their traffic: traffic.fdg for engine/mechanics/Traffic.h.
+@export(nemi_fdg_traffic_net) fn traffic_net(wide, high: int, road: [u8], lane: real.Fix, parking, widest: int, road_at, junction_at: [int]) -> [int] = traffic.net(wide, high, road, lane, parking, widest, road_at, junction_at)
+@export(nemi_fdg_traffic_net_float) fn traffic_net_float(wide, high: int, road: [u8], lane: real.Float, parking, widest: int, road_at, junction_at: [int]) -> [int] = traffic.net(wide, high, road, lane, parking, widest, road_at, junction_at)
+
+@export(nemi_fdg_traffic_heading) fn traffic_heading(line, at: [real.Fix], along: real.Fix) -> real.Flat[real.Fix] = traffic.heading(line, at, along)
+@export(nemi_fdg_traffic_heading_float) fn traffic_heading_float(line, at: [real.Float], along: real.Float) -> real.Flat[real.Float] = traffic.heading(line, at, along)
+
+@export(nemi_fdg_traffic_middle) fn traffic_middle(line, at: [real.Fix], size, along: real.Fix) -> real.Flat[real.Fix] = traffic.middle(line, at, size, along)
+@export(nemi_fdg_traffic_middle_float) fn traffic_middle_float(line, at: [real.Float], size, along: real.Float) -> real.Flat[real.Float] = traffic.middle(line, at, size, along)
+
+@export(nemi_fdg_traffic_place) fn traffic_place(line, at: [real.Fix], size, along, across: real.Fix) -> real.Flat[real.Fix] = traffic.place(line, at, size, along, across)
+@export(nemi_fdg_traffic_place_float) fn traffic_place_float(line, at: [real.Float], size, along, across: real.Float) -> real.Flat[real.Float] = traffic.place(line, at, size, along, across)
+
+@export(nemi_fdg_traffic_nearest) fn traffic_nearest(line, at: [real.Fix], p: real.Flat[real.Fix]) -> real.Flat[real.Fix] = traffic.nearest(line, at, p)
+@export(nemi_fdg_traffic_nearest_float) fn traffic_nearest_float(line, at: [real.Float], p: real.Flat[real.Float]) -> real.Flat[real.Float] = traffic.nearest(line, at, p)
+
+@export(nemi_fdg_traffic_lane_line) fn traffic_lane_line(line, at: [real.Fix], size, across, from, to: real.Fix, way: int) -> [real.Fix] = traffic.lane_line(line, at, size, across, from, to, way)
+@export(nemi_fdg_traffic_lane_line_float) fn traffic_lane_line_float(line, at: [real.Float], size, across, from, to: real.Float, way: int) -> [real.Float] = traffic.lane_line(line, at, size, across, from, to, way)
+
+@export(nemi_fdg_traffic_drive) fn traffic_drive(out: [real.Fix], steer, throttle, brake, near, yaw, speed: real.Fix, from, to: real.Flat[real.Fix], wanted: real.Fix) -> bool = traffic.drive(out, traffic.Driver { steer, throttle, brake, near }, yaw, speed, from, to, wanted)
+@export(nemi_fdg_traffic_drive_float) fn traffic_drive_float(out: [real.Float], steer, throttle, brake, near, yaw, speed: real.Float, from, to: real.Flat[real.Float], wanted: real.Float) -> bool = traffic.drive(out, traffic.Driver { steer, throttle, brake, near }, yaw, speed, from, to, wanted)
+
+@export(nemi_fdg_traffic_pursue) fn traffic_pursue(p: real.Flat[real.Fix], points: [real.Fix], ahead: real.Fix) -> real.Flat[real.Fix] = traffic.pursue(p, points, ahead)
+@export(nemi_fdg_traffic_pursue_float) fn traffic_pursue_float(p: real.Flat[real.Float], points: [real.Float], ahead: real.Float) -> real.Flat[real.Float] = traffic.pursue(p, points, ahead)
+
+@export(nemi_fdg_traffic_bend) fn traffic_bend(a, b, c: real.Flat[real.Fix], steps: int) -> [real.Fix] = traffic.bend(a, b, c, steps)
+@export(nemi_fdg_traffic_bend_float) fn traffic_bend_float(a, b, c: real.Flat[real.Float], steps: int) -> [real.Float] = traffic.bend(a, b, c, steps)
+
+@export(nemi_fdg_traffic_walk_field) fn traffic_walk_field(wide, high: int, walk: [u8], start: int, steps, before: [int], most: int) { traffic.walk_field(wide, high, walk, start, steps, before, most) }
+// Empty if there is no way.
+@export(nemi_fdg_traffic_walk_way) fn traffic_walk_way(wide, high: int, walk: [u8], start, goal: int, seen: [int], stamp: int, steps, before: [int], most: int) -> [int] = traffic.walk_way(wide, high, walk, start, goal, seen, stamp, steps, before, most)??[]
+
+// Steps of neural networks: neural.fdg for engine/neural. The memories and numbers of a step are those of StepParams.
+@export(nemi_fdg_neural_parts) fn neural_parts(kernel, count: int, i: [int]) -> int = neural.parts(kernel, count, i)
+@export(nemi_fdg_neural_run) fn neural_run(w, a: [f32], bits, slot, i: [int], f: [f32], kernel, from, to: int) {
+	neural.run(neural.Step { w, a, bits, slot, i, f }, kernel, from, to)
+}
+
+@export(nemi_fdg_neural_fold) fn neural_fold(a: [f64], slot, i: [int], f: [f32], kernel, count: int) {
+	neural.fold(neural.Step { w: a, a, bits: [], slot, i, f }, kernel, count)
+}
+
+@export(nemi_fdg_neural_factor) fn neural_factor(r: f64) -> neural.WholeFactor = neural.factor(r)
+@export(nemi_fdg_neural_requantize) fn neural_requantize(sum, m, n: int) -> int = neural.requantize(sum, m, n)
+
+// Networks as rows of numbers (neural_model.row_of): their files, and the plan of a run (neural_plan.row).
+@export(nemi_fdg_neural_read) fn neural_read(file: [u8]) -> [long]! {
+	return neural_model.row_of(neural_onnx.read(file)?)
+}
+
+@export(nemi_fdg_neural_write) fn neural_write(model: [long]) -> [u8] = neural_onnx.write(neural_model.model_of(model))
+
+// `sizes` has for each name how many axes its shape has, and `axes` all of them. `flags`: 1 joins activations, 2 only exact operators.
+@export(nemi_fdg_neural_plan) fn neural_plan_row(model: [long], names: [str], sizes: [int], axes: [long], other, seed: long, flags, answers: int, numbers: [f32], number: fn(int, int) -> f64) -> [int]! {
+	let shapes: [neural_plan.Given] = []
+	var at = 0
+	for i in 0..len(names) {
+		push(shapes, neural_plan.Given { name: names[i], shape: axes[at..at+sizes[i]] })
+		at += sizes[i]
+	}
+	let s = neural_plan.Settings { shapes, other, fuse: flags&1!=0, exact: flags&2!=0, seed, answers, numbers }
+	return neural_plan.row(neural_plan.plan(neural_model.model_of(model), s, number)?)
+}
+
+// A block of soft matter that a sphere presses: volume.fdg for engine/cloth/Volume.cpp.
+@export(nemi_fdg_volume_problem) fn volume_problem(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> str = volume.mesh(l, layers, start).problem
+@export(nemi_fdg_volume_points) fn volume_points(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> [f32] = volume.numbers(volume.mesh(l, layers, start).points)
+@export(nemi_fdg_volume_rules) fn volume_rules(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> [volume.BlockRule] = volume.mesh(l, layers, start).rules
+@export(nemi_fdg_volume_groups) fn volume_groups(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> [int] = volume.mesh(l, layers, start).groups
+@export(nemi_fdg_volume_solids) fn volume_solids(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> [int] = volume.mesh(l, layers, start).solids
+@export(nemi_fdg_volume_control) fn volume_control(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32]) -> volume.BlockControl = volume.mesh(l, layers, start).control
+@export(nemi_fdg_volume_run) fn volume_run(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32], spheres: [f32]) -> [volume.BlockSample] {
+	return volume.run(volume.mesh(l, layers, start), spheres)
+}
+
+@export(nemi_fdg_volume_frames) fn volume_frames(l: volume.BlockLattice, layers: [volume.BlockLayer], start: [f32], samples: [volume.BlockSample]) -> [volume.BlockFrame] {
+	return volume.frames(volume.mesh(l, layers, start), samples)
+}
+
+// Characters: locomotion.fdg for engine/mechanics/Locomotion.h and LocomotionModes.h.
+@export(nemi_fdg_motion_sound) fn motion_sound(n: [real.Fix], w: [u32]) -> bool = locomotion.sound_motion(n, w)
+@export(nemi_fdg_motion_sound_float) fn motion_sound_float(n: [real.Float], w: [u32]) -> bool = locomotion.sound_motion(n, w)
+
+@export(nemi_fdg_motion_step) fn motion_step(n: [real.Fix], w: [u32], s: [real.Fix], m: [u32], marks: [u8], wx, wz: real.Fix, grounded, pressed, ceiling: bool, tick: long, dt: real.Fix) -> int = locomotion.move(n, w, s, m, marks, wx, wz, grounded, pressed, ceiling, tick, dt, false)
+@export(nemi_fdg_motion_step_float) fn motion_step_float(n: [real.Float], w: [u32], s: [real.Float], m: [u32], marks: [u8], wx, wz: real.Float, grounded, pressed, ceiling: bool, tick: long, dt: real.Float) -> int = locomotion.move(n, w, s, m, marks, wx, wz, grounded, pressed, ceiling, tick, dt, false)
+
+@export(nemi_fdg_locomotion_wrong) fn locomotion_wrong(mn, n: [real.Fix], rmt, rt: [u32], rf: [u8], rl: [long]) -> str = locomotion.wrong(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl })
+@export(nemi_fdg_locomotion_wrong_float) fn locomotion_wrong_float(mn, n: [real.Float], rmt, rt: [u32], rf: [u8], rl: [long]) -> str = locomotion.wrong(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl })
+
+@export(nemi_fdg_locomotion_sound_state) fn locomotion_sound_state(v, s: [real.Fix], mt, t: [u32], mf, f: [u8], l: [long]) -> bool = locomotion.sound_state(v, s, locomotion.Body { mt, t, mf, f, l })
+@export(nemi_fdg_locomotion_sound_state_float) fn locomotion_sound_state_float(v, s: [real.Float], mt, t: [u32], mf, f: [u8], l: [long]) -> bool = locomotion.sound_state(v, s, locomotion.Body { mt, t, mf, f, l })
+
+@export(nemi_fdg_locomotion_step) fn locomotion_step(mn, n: [real.Fix], rmt, rt: [u32], rf: [u8], rl: [long], v, s: [real.Fix], mt, t: [u32], mf, f: [u8], l: [long], p, g: [real.Fix], flags: int, wall, tick: long, dt: real.Fix, owner: int) -> long = locomotion.step(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl }, v, s, locomotion.Body { mt, t, mf, f, l }, p, g, flags, wall, tick, dt, owner)
+@export(nemi_fdg_locomotion_step_float) fn locomotion_step_float(mn, n: [real.Float], rmt, rt: [u32], rf: [u8], rl: [long], v, s: [real.Float], mt, t: [u32], mf, f: [u8], l: [long], p, g: [real.Float], flags: int, wall, tick: long, dt: real.Float, owner: int) -> long = locomotion.step(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl }, v, s, locomotion.Body { mt, t, mf, f, l }, p, g, flags, wall, tick, dt, owner)

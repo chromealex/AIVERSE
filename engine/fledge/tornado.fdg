@@ -1,0 +1,720 @@
+// Tornadoes of PHYSIS (engine/physis/PhysisTornado.h, PhysisTornadoNature.h): how one lives and moves, what it does to fire and ground, what
+// it tears up, throws and carries, and whom it harms. The wind itself is in winds.fdg. Numbers of the simulation (real.fdg), metres.
+//
+// Everything lies in lists of the caller, in the order of its structs: `s` is the storm, `t` its track, `n` its nature. A tornado without
+// nature gives empty lists for that and only blows fires out and fans them.
+use climate
+use real
+use space
+use winds
+
+// The storm: middle, drift, radius of the fiercest wind, outer radius, height, then its winds.
+const CORE = 6
+const OUTER = 7
+const AROUND = 9 // wind around, inwards and up
+
+// The track.
+const SPEED = 0 // metres in a tick
+const HEADING = 1 // turns: 0 is +x, 1/4 is +z
+const TURN = 2 // most change of the heading in a tick
+const LOW = 3 // corners of the box in which it wanders
+const HIGH = 6
+const BASE = 9 // the winds at full strength
+const STRONG = 12 // how much of them blows now
+const MOVED = 13 // by the last tick
+const HARM = 16 // in a tick, in the core
+const HARM_FAR = 17 // 0: twice the core
+const PUTS_OUT = 18 // share of the fire in the core
+const FANS = 19
+const TEARS = 20 // pieces in a tick
+const TORN = 21 // parts of a piece not torn up yet
+const MASS = 22
+const AREA = 23
+
+const WANDERS = 1
+const FOLLOWS = 2 // the points of its way
+
+// The nature.
+const VIGOR = 0 // 0: gone
+const DEEP = 1 // metres of water that count as water
+const TIRES = 2 // over water
+const RECOVERS = 3
+const SPOUT = 4 // strength of a waterspout
+const SPOUT_TIRES = 5 // over land
+const SPRAY = 6
+const HEAT = 7 // square metres of burning ground
+const FIERY = 8 // 0 to 1
+const DRAWN = 9 // fire of the last tick
+const DRAWS = 10
+const COOLS = 11
+const QUENCHED = 12 // over water
+const HALF_HEAT = 13 // the heat that makes it half fiery
+const IGNITES = 14 // chance in a tick
+const FLAME = 15 // of what it ignites
+const THROWS = 16 // embers in a tick
+const THROWN = 17 // parts of an ember not thrown yet
+const EMBER_IGNITES = 18 // chance
+const BURNS = 19 // harm of the heat in a tick
+const SCOURS = 20 // metres in a tick
+const DEEPEST = 21
+const DROPS = 22 // share of the soil it carries, in a tick
+const MOST_SOIL = 23 // cubic metres
+const SOIL = 24
+
+// Marks of the nature.
+const KIND = 0 // 0: decided by the first surface, 1: of the land, 2: of the water
+const KNOWN = 1
+const IS_SPOUT = 2
+const ON_WATER = 3
+const GONE = 4
+const BURNING = 5 // 0: it leaves fires alone
+
+const HAZARD = 4 // fuel, fire, depth of water, shaking (disasters.fdg)
+
+// Pieces torn up: place, speed, mass, area and eight words.
+const PIECE = 12
+const PIECE_WORDS = 24
+const NAME = 16
+const OWNER = 17
+const AGE = 19
+const LASTS = 20
+const RESTS = 21
+const FLIES = 22
+
+// Embers: place, speed and six words.
+const EMBER = 9
+const EMBER_WORDS = 18
+const EMBER_NAME = 12
+const EMBER_OWNER = 13
+const EMBER_AGE = 15
+const EMBER_LASTS = 16
+
+// Things of others that the wind may carry: mass, area, drag, wind that lifts it, speed, height of its ground, and two words: ticks in the
+// air, 1 while it flies.
+const THING = 8
+
+fn _chance[T: real.Real](dice: [u64], zero: T) -> T = real.from_steps(zero, long(_dice(dice)>>48)) // 0 up to 1
+
+fn _dice(dice: [u64]) -> u64 {
+	dice[0] = climate.mix(dice[0]+u64(0x9e3779b97f4a7c15))
+	return dice[0]
+}
+
+fn _turned[T: real.Real](turns: T) -> T {
+	let r = real.steps(turns)%65536
+	return real.from_steps(turns, r<0 ? r+65536 : r)
+}
+
+// On the plane. Far apart is 2000 km: the square of more does not fit.
+fn _apart[T: real.Real](ax, az, bx, bz: T) -> T {
+	let x = ax-bx
+	let z = az-bz
+	let far = real.whole(x, 1000000)
+	if far<real.size(x)||far<real.size(z) { return real.whole(x, 2000000) }
+	return real.root(x*x+z*z)
+}
+
+// 1 up to `core`, straight down to 0 at `outer`.
+fn _share[T: real.Real](far, core, outer: T) -> T {
+	if !(core<far) { return real.whole(far, 1) }
+	if !(far<outer)||!(core<outer) { return real.whole(far, 0) }
+	return (outer-far)/(outer-core)
+}
+
+fn _down(a, b: long) -> long = a%b<0 ? a/b-1 : a/b
+
+// How strong a storm blows at `age` ticks that lasts `lasts` (0: for ever) and takes `ramp` to rise and to end.
+fn envelope[T: real.Real](age, lasts, ramp: long, zero: T) -> T {
+	if ramp==0 { return real.whole(zero, 1) }
+	let rises = real.ratio(zero, min(age+1, ramp), ramp)
+	let left = lasts-age
+	return lasts!=0&&left<ramp ? real.least(rises, real.ratio(zero, left, ramp)) : rises
+}
+
+// The five places whose water says if the storm is over water.
+fn probes[T: real.Real](s, out: [T]) {
+	for i in 0..5 { winds.put(out, 3*i, winds.point(s, 0)) }
+	out[3] = s[0]+s[CORE]
+	out[6] = s[0]-s[CORE]
+	out[11] = s[2]+s[CORE]
+	out[14] = s[2]-s[CORE]
+}
+
+// The strength that the surface leaves it.
+fn _surface[T: real.Real](n: [T], ticks: [u32], marks: [u8], water: bool) -> T {
+	let zero = real.whole(n[VIGOR], 0)
+	if marks[KNOWN]==0 {
+		marks[IS_SPOUT] = marks[KIND]==2||marks[KIND]==0&&water ? 1 : 0
+		marks[KNOWN] = 1
+	}
+	let spout = marks[IS_SPOUT]!=0
+	if water!=(marks[ON_WATER]!=0) {
+		ticks[0] = 0
+	} else if long(ticks[0])<4294967295 {
+		ticks[0] = long(ticks[0])+1
+	}
+	marks[ON_WATER] = water ? 1 : 0
+	let change = spout!=water ? real.minus(n[spout ? SPOUT_TIRES : TIRES]) : n[RECOVERS]
+	n[VIGOR] = real.within(n[VIGOR]+change, zero, real.whole(zero, 1))
+	if !(zero<n[VIGOR]) { marks[GONE] = 1 }
+	return spout ? n[VIGOR]*n[SPOUT] : n[VIGOR]
+}
+
+// Sets the winds of this tick. `deep` is the water at the five places.
+fn blow[T: real.Real](s, t, n: [T], ticks: [u32], marks: [u8], deep: [T], envelope: T) {
+	let zero = real.whole(envelope, 0)
+	var strong = envelope
+	if len(n)>0 {
+		if marks[GONE]!=0 {
+			strong = zero
+		} else if zero<envelope {
+			var wet = 0
+			for i in 0..5 { wet += deep[i]<n[DEEP] ? 0 : 1 }
+			strong = envelope*_surface(n, ticks, marks, wet>=3)
+			n[SPRAY] = wet>=3 ? real.within(envelope*n[VIGOR], zero, real.whole(zero, 1)) : zero
+			if marks[GONE]!=0 { strong = zero }
+		}
+		if !(zero<strong) { n[SPRAY] = zero }
+	}
+	t[STRONG] = strong
+	for i in 0..3 { s[AROUND+i] = t[BASE+i]*strong }
+	if !(zero<strong) { winds.put(t, MOVED, space.Three { x: zero, y: zero, z: zero }) }
+}
+
+// The cells of a grid (corner, width, height, side in metres) that lie within `radius` of the storm: first x, first z, last x, last z.
+fn window[T: real.Real](s: [T], radius: T, grid, out: [int]) {
+	let side = long(grid[4])
+	for a in 0..2 {
+		let low = max(_down(real.floored(s[2*a]-radius), side), long(grid[a]))
+		let high = min(_down(real.floored(s[2*a]+radius), side), long(grid[a])+long(grid[2+a])-1)
+		out[a] = low<=high ? int(low) : 0
+		out[2+a] = low<=high ? int(high) : -1
+	}
+}
+
+// Marks the cells of a window whose middle lies within `radius` of the place `s`, and the cell that has it.
+fn circle[T: real.Real](s: [T], radius: T, side: int, box: [int], live: [u8]) {
+	let half = real.ratio(radius, long(side), 2)
+	let wide = box[2]-box[0]+1
+	for i in 0..len(live) {
+		let x = long(box[0]+i%wide)
+		let z = long(box[1]+i/wide)
+		let own = x==_down(real.floored(s[0]), long(side))&&z==_down(real.floored(s[2]), long(side))
+		let far = _apart(real.whole(half, x*long(side))+half, real.whole(half, z*long(side))+half, s[0], s[2])
+		live[i] = own||!(radius<far) ? 1 : 0
+	}
+}
+
+// Fires under the storm: `cells` are those of `box`, row by row, HAZARD numbers each; `live` is 0 where there is none. Returns how many it set
+// on fire.
+fn fire[T: real.Real](s, t, n: [T], marks: [u8], dice: [u64], side: int, box: [int], cells: [T], live: [u8]) -> int {
+	let strong = t[STRONG]
+	let zero = real.whole(strong, 0)
+	let one = real.whole(strong, 1)
+	let half = real.ratio(zero, long(side), 2)
+	let core = s[CORE]+half
+	let outer = s[OUTER]+half
+	let natural = len(n)>0
+	let water = natural&&marks[ON_WATER]!=0
+	let fiery = natural ? n[FIERY] : zero
+	let flame = natural ? real.within(n[FLAME]*fiery, zero, one) : zero
+	let ignites = natural&&!water&&real.ratio(zero, 1, 50)<fiery&&zero<n[IGNITES]
+	let area = real.whole(zero, long(side)*long(side))
+	let wide = box[2]-box[0]+1
+	var drawn = zero
+	var many = 0
+	for i in 0..(natural&&(marks[BURNING]==0||!(zero<strong)) ? 0 : len(live)) {
+		if live[i]==0 { continue }
+		let c = HAZARD*i
+		var burns = cells[c+1]
+		if !(zero<burns)&&!natural { continue }
+		let fuel = cells[c]
+		let x = real.whole(zero, long(box[0]+i%wide)*long(side))+half
+		let z = real.whole(zero, long(box[1]+i/wide)*long(side))+half
+		let far = _apart(x, z, s[0], s[2])
+		let inside = !(core<far)
+		if !natural {
+			if inside {
+				burns = real.within(burns-burns*real.within(t[PUTS_OUT]*strong, zero, one), zero, one)
+			} else if far<outer&&zero<fuel {
+				burns = real.within(burns+burns*(t[FANS]*strong*_share(far, core, outer)), zero, one)
+			}
+			cells[c+1] = burns
+			continue
+		}
+		if !(far<outer) { continue }
+		let share = inside ? one : _share(far, core, outer)
+		if zero<burns&&!water {
+			let takes = real.least(burns, burns*real.within(n[DRAWS]*strong*share, zero, one))
+			burns = burns-takes
+			drawn = drawn+takes*area
+			if inside {
+				burns = real.within(burns-burns*real.within(t[PUTS_OUT]*strong*(one-fiery), zero, one), zero, one)
+			} else if zero<fuel {
+				burns = real.within(burns+burns*(t[FANS]*strong*share*(one+fiery)), zero, one)
+			}
+		}
+		if ignites&&zero<fuel&&cells[c+2]<n[DEEP]&&burns<flame&&_chance(dice, zero)<n[IGNITES]*fiery*strong*share {
+			burns = flame
+			many += 1
+		}
+		cells[c+1] = burns
+	}
+	if natural { _heat(n, drawn, water) }
+	return many
+}
+
+fn _heat[T: real.Real](n: [T], drawn: T, water: bool) {
+	let zero = real.whole(drawn, 0)
+	n[DRAWN] = drawn
+	var loss = n[HEAT]*n[COOLS]
+	if water { loss = loss+n[HEAT]*n[QUENCHED] }
+	let heat = real.within(n[HEAT]+drawn-loss, zero, real.whole(zero, 1000000))
+	n[HEAT] = heat<real.ratio(zero, 1, 1000) ? zero : heat
+	let whole = n[HEAT]+real.most(n[HALF_HEAT], real.ratio(zero, 1, 100))
+	n[FIERY] = zero<n[HEAT] ? real.within(n[HEAT]/whole, zero, real.whole(zero, 1)) : zero
+}
+
+// The ground that tornadoes changed: cells of `side` metres, sorted by z, then x. In `at` four words of each, first x and z; in `deep` two
+// numbers, the second is the change.
+const MOST_CELLS = 65536
+
+fn _find(at: [int], many, x, z: int) -> int {
+	var low = 0
+	var high = many
+	while low<high {
+		let i = (low+high)/2
+		if at[4*i+1]<z||at[4*i+1]==z&&at[4*i]<x { low = i+1 } else { high = i }
+	}
+	return low
+}
+
+fn find(at: [int], x, z: int) -> int {
+	let i = _find(at, len(at)/4, x, z)
+	return i<len(at)/4&&at[4*i]==x&&at[4*i+1]==z ? i : -1
+}
+
+struct Ground[T] {
+	at: [int]
+	deep: [T]
+	many: [int] // cells, then how often the ground changed
+}
+
+// Changes the cells `where` (sorted) by `by`. Returns the volume that moved. The lists of the ground have room for all of `where`.
+fn _change[T: real.Real](g: Ground[T], where: [int], by: [T], area, limit: T) -> T {
+	var moved = real.whole(area, 0)
+	let low = real.minus(limit)
+	let old = g.many[0]
+	let fresh: [int] = []
+	var next = 0
+	for i in 0..len(by) {
+		let x = where[2*i]
+		let z = where[2*i+1]
+		if by[i]==real.whole(area, 0) { continue }
+		if !(next<old&&g.at[4*next]==x&&g.at[4*next+1]==z) { next = _find(g.at, old, x, z) }
+		let known = next<old&&g.at[4*next]==x&&g.at[4*next+1]==z
+		let before = known ? g.deep[2*next+1] : real.whole(area, 0)
+		let after = real.within(before+by[i], low, limit)
+		if after==before { continue }
+		moved = moved+(after-before)*area
+		if known {
+			g.deep[2*next+1] = after
+			next += 1
+		} else if old+len(fresh)<MOST_CELLS {
+			by[i] = after
+			push(fresh, i)
+		} else {
+			moved = moved-(after-before)*area
+		}
+	}
+	// from the end, so that nothing is written over
+	var from = old-1
+	var to = old+len(fresh)-1
+	var i = len(fresh)-1
+	while i>=0 {
+		let x = where[2*fresh[i]]
+		let z = where[2*fresh[i]+1]
+		if from>=0&&(g.at[4*from+1]>z||g.at[4*from+1]==z&&g.at[4*from]>x) {
+			g.at[4*to] = g.at[4*from]
+			g.at[4*to+1] = g.at[4*from+1]
+			g.deep[2*to+1] = g.deep[2*from+1]
+			from -= 1
+		} else {
+			g.at[4*to] = x
+			g.at[4*to+1] = z
+			g.deep[2*to+1] = by[fresh[i]]
+			i -= 1
+		}
+		to -= 1
+	}
+	g.many[0] = old+len(fresh)
+	g.many[1] += 1
+	return moved
+}
+
+fn _reach[T: real.Real](s: [T], side: int, axis: int, way: long) -> long = _down(real.floored(s[axis]+real.times(real.part(real.times(s[CORE], 5), 2), way)), long(side))
+
+// How many cells of the ground the storm may change at most; 0 if it is far larger than them.
+fn room[T: real.Real](s: [T], side: int) -> int {
+	let wide = _reach(s, side, 0, 1)-_reach(s, side, 0, -1)
+	let high = _reach(s, side, 2, 1)-_reach(s, side, 2, -1)
+	return wide>512||high>512 ? 0 : int((wide+1)*(high+1))
+}
+
+// The core takes ground away and the storm drops it in a band around. `grid` is that of PHYSIS and `water` the depths in its cells `box`,
+// `live` 0 where there is none. Returns how many cells of the ground it touched.
+fn scour[T: real.Real](s, t, n: [T], marks: [u8], side: int, g: Ground[T], grid, box: [int], water: [T], live: [u8]) -> int {
+	let strong = t[STRONG]
+	let zero = real.whole(strong, 0)
+	let one = real.whole(strong, 1)
+	if marks[ON_WATER]!=0 {
+		n[SOIL] = real.most(zero, n[SOIL]-n[SOIL]*real.within(real.times(n[DROPS], 4), zero, one))
+		return 0
+	}
+	if !(zero<strong)||!(zero<n[SCOURS])&&!(zero<n[SOIL])||room(s, side)==0 { return 0 }
+	let area = real.whole(zero, long(side)*long(side))
+	let inner = real.part(s[CORE], 2)
+	let edge = s[CORE]+inner
+	let end = real.part(real.times(s[CORE], 5), 2)
+	let half = real.ratio(zero, long(side), 2)
+	let digs = n[SOIL]<n[MOST_SOIL]&&zero<n[SCOURS]
+	let hard = strong*strong
+	let where: [int] = []
+	let by: [T] = []
+	let band: [int] = []
+	let first = _reach(s, side, 0, -1)
+	let last = _reach(s, side, 0, 1)
+	for gz in _reach(s, side, 2, -1).._reach(s, side, 2, 1)+1 {
+		let z = real.whole(zero, gz*long(side))+half
+		for gx in first..last+1 {
+			let x = real.whole(zero, gx*long(side))+half
+			let far = _apart(x, z, s[0], s[2])
+			if far<edge {
+				if !digs||_wet(grid, box, water, live, x, z, n[DEEP]) { continue }
+				let depth = n[SCOURS]*hard*_share(far, inner, edge)
+				if zero<depth {
+					push(where, int(gx))
+					push(where, int(gz))
+					push(by, real.minus(depth))
+				}
+			} else if far<end {
+				push(band, int(gx))
+				push(band, int(gz))
+			}
+		}
+	}
+	var many = len(by)
+	if many>0 {
+		let taken = real.minus(_change(g, where, by, area, n[DEEPEST]))
+		n[SOIL] = real.least(n[MOST_SOIL], n[SOIL]+real.most(zero, taken))
+	} else {
+		n[SOIL] = real.least(n[MOST_SOIL], n[SOIL]+zero)
+	}
+	let cells = len(band)/2
+	if cells>0&&zero<n[SOIL]&&zero<n[DROPS] {
+		let each = n[SOIL]*real.within(n[DROPS], zero, one)/real.times(area, long(cells))
+		if zero<each {
+			n[SOIL] = real.most(zero, n[SOIL]-real.most(zero, _change(g, band, array(cells, each), area, n[DEEPEST])))
+			many += cells
+		}
+	}
+	return many
+}
+
+fn _wet[T: real.Real](grid, box: [int], water: [T], live: [u8], x, z, deep: T) -> bool {
+	let cx = _down(real.floored(x), long(grid[4]))
+	let cz = _down(real.floored(z), long(grid[4]))
+	if cx<long(box[0])||cx>long(box[2])||cz<long(box[1])||cz>long(box[3]) { return false }
+	let i = int(cz-long(box[1]))*(box[2]-box[0]+1)+int(cx-long(box[0]))
+	return live[i]!=0&&!(water[i]<deep)
+}
+
+// The next name of a piece; 0 is none.
+fn _name(names: [u32]) -> long {
+	let name = long(names[0])
+	names[0] = name==4294967295 ? 1 : name+1
+	return name
+}
+
+// Around the middle of the storm, at `from` and up to `more` radii of its core.
+fn _around[T: real.Real](s, list: [T], at: int, dice: [u64], from, more: T) {
+	let zero = real.whole(from, 0)
+	let turn = _chance(dice, zero)
+	let far = s[CORE]*(from+_chance(dice, zero)*more)
+	list[at] = s[0]+real.cosine(turn)*far
+	list[at+1] = s[1]
+	list[at+2] = s[2]+real.sine(turn)*far
+}
+
+// New embers after the first `many` of the list, which has room for 64 more. `mine` are those of this storm. Returns how many there are then.
+// `raise` and `launch` do the rest.
+fn embers[T: real.Real](s, t, n: [T], dice: [u64], most, lasts, owner, age: long, names: [u32], list: [T], words: [u32], many, mine: int) -> int {
+	let zero = real.whole(t[STRONG], 0)
+	let one = real.whole(zero, 1)
+	n[THROWN] = real.least(n[THROWN]+n[THROWS]*n[FIERY]*t[STRONG], real.whole(zero, 64))
+	var at = many
+	while !(n[THROWN]<one)&&long(mine+at-many)<most&&at<1024 {
+		n[THROWN] = n[THROWN]-one
+		_around(s, list, EMBER*at, dice, one, one)
+		list[EMBER*at+4] = real.times(_chance(dice, zero)*s[CORE], 4)
+		let w = EMBER_WORDS*at
+		words[w+EMBER_NAME] = _name(names)
+		words[w+EMBER_OWNER] = owner
+		words[w+EMBER_OWNER+1] = age
+		words[w+EMBER_AGE] = 0
+		words[w+EMBER_LASTS] = lasts
+		at += 1
+	}
+	return at
+}
+
+// The same for pieces that the core tears up.
+fn debris[T: real.Real](s, t: [T], dice: [u64], most, lasts, owner, age: long, names: [u32], list: [T], words: [u32], many, mine: int) -> int {
+	let zero = real.whole(t[STRONG], 0)
+	let one = real.whole(zero, 1)
+	t[TORN] = real.least(t[TORN]+t[TEARS]*t[STRONG], real.whole(zero, 64))
+	var at = many
+	while !(t[TORN]<one)&&long(mine+at-many)<most&&at<4096 {
+		t[TORN] = t[TORN]-one
+		let p = PIECE*at
+		_around(s, list, p, dice, real.ratio(zero, 1, 4), real.ratio(zero, 3, 4))
+		list[p+4] = zero
+		list[p+6] = t[MASS]*(real.ratio(zero, 1, 2)+_chance(dice, zero))
+		list[p+7] = t[AREA]
+		let w = PIECE_WORDS*at
+		words[w+NAME] = _name(names)
+		words[w+OWNER] = owner
+		words[w+OWNER+1] = age
+		words[w+AGE] = 0
+		words[w+LASTS] = lasts
+		words[w+RESTS] = 0
+		words[w+FLIES] = 1
+		at += 1
+	}
+	return at
+}
+
+// The heights of new things over the ground below them. How far above `up` one starts waits in its speed.
+fn raise[T: real.Real](list: [T], step, from: int, ground: [T], up: T) {
+	for i in 0..len(ground) { list[step*(from+i)+1] = ground[i]+up+list[step*(from+i)+4] }
+}
+
+// They start with half the wind, and `up` more upwards.
+fn launch[T: real.Real](list: [T], step, from: int, wind: [T], up: T) {
+	let half = real.ratio(up, 1, 2)
+	for i in 0..len(wind)/3 {
+		let v = space.scaled(winds.point(wind, 3*i), half)
+		winds.put(list, step*(from+i)+3, space.Three { x: v.x, y: v.y+up, z: v.z })
+	}
+}
+
+// One tick of what is in the air.
+fn fly[T: real.Real](list: [T], words: [u32], wind, pull: [T], dt: T) {
+	let one = real.whole(dt, 1)
+	for i in 0..len(list)/PIECE {
+		let p = PIECE*i
+		if words[PIECE_WORDS*i+FLIES]!=0 { winds.carry(list, p, p+3, list[p+6], list[p+7], one, wind, pull, i, dt) }
+	}
+}
+
+fn fly_embers[T: real.Real](list, wind, pull: [T], dt: T) {
+	let mass = real.ratio(dt, 1, 20)
+	let area = real.ratio(dt, 1, 100)
+	for i in 0..len(list)/EMBER { winds.carry(list, EMBER*i, EMBER*i+3, mass, area, real.whole(dt, 1), wind, pull, i, dt) }
+}
+
+// After `fly`: pieces fall to the ground, rest and are lifted again, get old. Returns how many are left, at the front of the list.
+fn settle[T: real.Real](list: [T], words: [u32], wind, ground: [T]) -> int {
+	var kept = 0
+	for i in 0..len(ground) {
+		let p = PIECE*i
+		let w = PIECE_WORDS*i
+		let zero = real.whole(ground[i], 0)
+		if words[w+FLIES]!=0 {
+			if !(ground[i]<list[p+1]) {
+				list[p+1] = ground[i]
+				winds.put(list, p+3, space.Three { x: zero, y: zero, z: zero })
+				words[w+FLIES] = 0
+			}
+		} else if real.whole(zero, 6)<wind[3*i+1] {
+			words[w+FLIES] = 1
+			words[w+RESTS] = 0
+		} else {
+			words[w+RESTS] = long(words[w+RESTS])+1
+		}
+		words[w+AGE] = long(words[w+AGE])+1
+		if words[w+AGE]>=words[w+LASTS]||words[w+RESTS]>60 { continue }
+		if kept<i {
+			for k in 0..8 { list[PIECE*kept+k] = list[p+k] }
+			for k in NAME..PIECE_WORDS { words[PIECE_WORDS*kept+k] = words[w+k] }
+		}
+		kept += 1
+	}
+	return kept
+}
+
+// Drops the embers that came down (`ground` is below them) or burnt out. Returns how many are left, at the front of the list.
+fn glow[T: real.Real](list: [T], words: [u32], ground: [T]) -> int {
+	var kept = 0
+	for i in 0..len(ground) {
+		let p = EMBER*i
+		let w = EMBER_WORDS*i
+		words[w+EMBER_AGE] = long(words[w+EMBER_AGE])+1
+		if !(ground[i]<list[p+1])||words[w+EMBER_AGE]>=words[w+EMBER_LASTS] { continue }
+		if kept<i {
+			for k in 0..6 { list[EMBER*kept+k] = list[p+k] }
+			for k in EMBER_NAME..EMBER_WORDS { words[EMBER_WORDS*kept+k] = words[w+k] }
+		}
+		kept += 1
+	}
+	return kept
+}
+
+// An ember came down on a cell with water of the depth `deep`. True if it catches fire.
+fn catches[T: real.Real](n: [T], dice: [u64], cell: [T], deep: T) -> bool {
+	let zero = real.whole(deep, 0)
+	let half = real.ratio(zero, 1, 2)
+	if !(zero<cell[0])||!(cell[1]<half)||!(deep<n[DEEP])||!(_chance(dice, zero)<n[EMBER_IGNITES]) { return false }
+	cell[1] = half
+	return true
+}
+
+// How far from its middle a storm harms: by the things in its wind, or by its heat with `n`.
+fn harm_far[T: real.Real](s, t, n: [T]) -> T {
+	if len(n)>0 { return s[OUTER] }
+	return t[HARM_FAR]<=real.whole(s[CORE], 0) ? real.times(s[CORE], 2) : real.most(t[HARM_FAR], s[CORE])
+}
+
+fn harm[T: real.Real](s, t, n, places, out: [T]) {
+	let most = len(n)>0 ? n[BURNS]*n[FIERY]*t[STRONG] : t[HARM]*t[STRONG]
+	let far = harm_far(s, t, n)
+	for i in 0..len(out) { out[i] = most*_share(_apart(places[3*i], places[3*i+2], s[0], s[2]), s[CORE], far) }
+}
+
+// Moves the storm. `way` are the points it follows, `next` the one it goes to; `grid` is that of PHYSIS, in which it wanders without a box of
+// its own, or empty.
+fn move[T: real.Real](s, t: [T], dice: [u64], mode: int, loops: bool, next: [u32], way: [T], grid: [int]) {
+	let zero = real.whole(s[0], 0)
+	let speed = t[SPEED]
+	let x = s[0]
+	let z = s[2]
+	if mode==WANDERS&&zero<speed {
+		let turn = real.from_steps(zero, long(_dice(dice)>>47)-65536)
+		var heading = _turned(t[HEADING]+turn*t[TURN])
+		var low = winds.point(t, LOW)
+		var high = winds.point(t, HIGH)
+		if !(low.x<high.x&&low.z<high.z)&&len(grid)>0 {
+			let side = long(grid[4])
+			low = space.Three { x: real.whole(zero, long(grid[0])*side), y: zero, z: real.whole(zero, long(grid[1])*side) }
+			high = space.Three { x: low.x+real.whole(zero, long(grid[2])*side), y: zero, z: low.z+real.whole(zero, long(grid[3])*side) }
+		}
+		var to_x = x+real.cosine(heading)*speed
+		var to_z = z+real.sine(heading)*speed
+		if low.x<high.x&&low.z<high.z {
+			// it turns back at the walls
+			if to_x<low.x||high.x<to_x {
+				heading = _turned(real.ratio(zero, 1, 2)-heading)
+				to_x = real.within(to_x, low.x, high.x)
+			}
+			if to_z<low.z||high.z<to_z {
+				heading = _turned(real.minus(heading))
+				to_z = real.within(to_z, low.z, high.z)
+			}
+		}
+		t[HEADING] = heading
+		s[0] = to_x
+		s[2] = to_z
+	} else if mode==FOLLOWS&&zero<speed {
+		var left = speed
+		for tries in 0..4 {
+			if !(zero<left)||next[0]>=len(way)/3 { break }
+			let p = 3*int(next[0])
+			let far = _apart(s[0], s[2], way[p], way[p+2])
+			if !(left<far) {
+				s[0] = way[p]
+				s[2] = way[p+2]
+				left = left-far
+				next[0] = p+3>=len(way)&&loops ? 0 : p/3+1
+			} else {
+				s[0] = s[0]+(way[p]-s[0])*left/far
+				s[2] = s[2]+(way[p+2]-s[2])*left/far
+				t[HEADING] = _turned(real.bearing(way[p+2]-z, way[p]-x))
+				left = zero
+			}
+		}
+	}
+	winds.put(t, MOVED, space.Three { x: s[0]-x, y: zero, z: s[2]-z })
+}
+
+// Lifts the things that rest if the wind is strong enough.
+fn lift[T: real.Real](things: [T], words: [u32], places, wind: [T]) {
+	for i in 0..len(things)/THING {
+		if words[2*i+1]!=0 { continue }
+		let x = wind[3*i]
+		let z = wind[3*i+2]
+		let least = things[THING*i+3]
+		if real.size(x)<least&&real.size(z)<least&&real.root(x*x+z*z)<least { continue }
+		let zero = real.whole(x, 0)
+		words[2*i] = 0
+		words[2*i+1] = 1
+		things[THING*i+7] = places[3*i+1]
+		winds.put(things, THING*i+4, space.Three { x: zero, y: real.whole(zero, 2), z: zero })
+	}
+}
+
+fn carry[T: real.Real](things, places, wind, pull: [T], dt: T) {
+	for i in 0..len(things)/THING {
+		let a = THING*i
+		let m = winds.moved(winds.point(places, 3*i), winds.point(things, a+4), things[a], things[a+1], things[a+2], winds.point(wind, 3*i), winds.point(pull, 3*i), dt)
+		winds.put(places, 3*i, m.place)
+		winds.put(things, a+4, m.speed)
+	}
+}
+
+// After `carry`: things that come down, or fly for too long, rest. Returns how many still fly.
+fn drop[T: real.Real](things: [T], words: [u32], places, ground: [T]) -> int {
+	var flying = 0
+	for i in 0..len(ground) {
+		let a = THING*i
+		let zero = real.whole(ground[i], 0)
+		words[2*i] = long(words[2*i])+1
+		let floor = real.most(ground[i], things[a+7])
+		if floor<places[3*i+1]&&words[2*i]<=2400 {
+			flying += 1
+			continue
+		}
+		places[3*i+1] = floor
+		winds.put(things, a+4, space.Three { x: zero, y: zero, z: zero })
+		words[2*i+1] = 0
+	}
+	return flying
+}
+
+fn _n(v: long) -> real.Fix = real.Fix { raw: v*65536 }
+
+test "what the core takes away is what the storm carries and drops" {
+	let s = array(14, _n(0))
+	s[CORE] = _n(4)
+	s[OUTER] = _n(20)
+	let t = array(24, _n(0))
+	t[STRONG] = _n(1)
+	let n = array(25, _n(0))
+	n[SCOURS] = real.Fix { raw: 6554 }
+	n[DEEPEST] = _n(1)
+	n[MOST_SOIL] = _n(40)
+	n[DROPS] = real.Fix { raw: 16384 }
+	let marks: [u8] = [1, 1, 0, 0, 0, 1]
+	let places = room(s, 1)
+	let g = Ground { at: array(4*places, 0), deep: array(2*places, _n(0)), many: [0, 0] }
+	for i in 0..3 { assert(scour(s, t, n, marks, 1, g, [0, 0, 1, 1, 1], [0, 0, -1, -1], [], [])>0) }
+	var sum: long = 0
+	for i in 0..g.many[0] {
+		sum += g.deep[2*i+1].raw
+		if i>0 { assert(g.at[4*i+1]>g.at[4*i-3]||g.at[4*i+1]==g.at[4*i-3]&&g.at[4*i]>g.at[4*i-4]) }
+	}
+	assert(g.many[1]==6&&sum+n[SOIL].raw==0&&find(g.at, 0, 0)>=0)
+}
+
+test "a storm rises, stays and ends" {
+	assert(envelope(0, 100, 10, _n(0)).raw==6554&&envelope(50, 100, 10, _n(0))==_n(1)&&envelope(99, 100, 10, _n(0)).raw==6554)
+}

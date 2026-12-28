@@ -110,7 +110,7 @@ private:
     struct SpawnBudget { double tokens = 0; };
     struct PushSample {
         uint64_t tick;
-        b3Vec3 centre, forward;
+        b3Vec3 centre, forward, way;
         std::vector<std::pair<physics::BodyHandle,b3Vec3>> contacts;
     };
     struct Player {

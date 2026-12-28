@@ -136,7 +136,7 @@ struct Options {
     bool estimate = false;    // --estimate: content packs and size-report.json only, no app build (editor Build window)
     bool checkEngineModules = false;
     bool pack = true;
-    int packLevel = 0;        // 0 = by config: 19 for Release, 3 for Debug
+    int packLevel = 0;        // 0 = by config: 9 for Release, 3 for Debug
     bool atlas = true;
     std::string profile;      // current target: selects the atlas page size
     Json gameJson;
@@ -230,7 +230,7 @@ bool projectUsesRoads(const Options& o) {
     return false;
 }
 
-// True when any project data file (JSON, Lua, RML/RCSS, glTF) contains one of `needles`; with `native`, the
+// True when any project data file (JSON, Lua, Fledge, RML/RCSS, glTF) contains one of `needles`; with `native`, the
 // project's native C++ sources count too. A project that cannot be scanned counts as using everything.
 bool projectTextContains(const Options& o, std::initializer_list<const char*> needles, bool native = false) {
     std::error_code ec;
@@ -245,7 +245,7 @@ bool projectTextContains(const Options& o, std::initializer_list<const char*> ne
         }
         const std::string ext = it->path().extension().string();
         const bool code = native && (ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".cc" || ext == ".mm");
-        if (!code && ext != ".json" && ext != ".lua" && ext != ".rml" && ext != ".rcss" && ext != ".gltf") continue;
+        if (!code && ext != ".json" && ext != ".lua" && ext != ".fdg" && ext != ".rml" && ext != ".rcss" && ext != ".gltf") continue;
         if (it->file_size(ec) > 64ull * 1024 * 1024) continue;
         std::ifstream in(it->path(), std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -664,7 +664,7 @@ fs::path contentPack(Options& o) {
     for (const auto& path : fixedImages) as.resizeFixes.erase(path);
     for (auto& m : as.warnings) info("предупреждение: " + m);
     nemi::pack::WriteOptions wo;
-    wo.level = o.packLevel ? o.packLevel : (o.config == "Debug" ? 3 : 19);
+    wo.level = o.packLevel ? o.packLevel : (o.config == "Debug" ? 3 : 9);
     wo.threads = o.jobs;
     wo.levelRules = levelRules;
     if (protectionOn(o)) { wo.encrypt = true; wo.key = protectedKey(o); info("защищённая сборка: ресурсы шифруются (keySource: " + keySourceOf(o) + ")"); }
@@ -1196,6 +1196,28 @@ std::string bridgeVars(const Options& o) {
            " -DNEMI_BRIDGE_PROJECT="+o.bridgeProject;
 }
 
+// View scripts in Fledge are compiled into the game (docs/fledge/clients.md). Always explicit, so that a reused CMake cache follows
+// the project.
+std::string scriptsVar(const Options& o) {
+    fs::path dir = o.engine / "engine" / "fledge" / "scripts" / "generated";
+    std::error_code ec;
+    bool own = false;
+    for (auto it = fs::recursive_directory_iterator(o.project / "scripts", ec); !ec && it != fs::recursive_directory_iterator();
+         it.increment(ec))
+        own = own || it->path().extension() == ".fdg";
+    if (own) {
+        dir = tempDir(o) / "scripts";
+#if defined(_WIN32)
+        const char* py = std::getenv("NEMI_PYTHON") ? std::getenv("NEMI_PYTHON") : "python";
+#else
+        const char* py = std::getenv("NEMI_PYTHON") ? std::getenv("NEMI_PYTHON") : "python3";
+#endif
+        mustRun(quote(py) + " " + quote(o.engine / "tools" / "fledge" / "scripts.py") + " --project " + quote(o.project) + " --out " +
+                quote(dir));
+    }
+    return " -DNEMI_SCRIPTS_DIR=" + quote(dir);
+}
+
 std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, const fs::path& gen) {
     std::string s;
     s += " -DCMAKE_BUILD_TYPE=" + o.config;
@@ -1209,7 +1231,7 @@ std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, 
     s += " -DNEMI_GAME_BUILD=" + std::to_string(g.build);
     s += " -DNEMI_GAME_EXECUTABLE=" + g.exe;
     s += " -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_HEADLESS=OFF -DNEMI_BUILD_SERVER=OFF -DNEMI_BUILD_FPS_CLIENT=OFF";
-    s += engineModuleVars(o) + bridgeVars(o) + protectVar(o) + releaseSizeVar(o);
+    s += engineModuleVars(o) + scriptsVar(o) + bridgeVars(o) + protectVar(o) + releaseSizeVar(o);
     // Release packages built on a developer's machine (tools/release, release.yml) carry no source, build or
     // home paths (platform/cmake/PortablePaths.cmake). Always explicit, so a reused CMake cache follows the flag.
     s += std::string(" -DNEMI_PORTABLE_PATHS=") + (o.portablePaths ? "ON" : "OFF");
@@ -1254,8 +1276,14 @@ nemi::build::BrandingContext branding(const Game& g, const Options& o) {
 void exportSources(const Options& o, const fs::path& dst) {
     for (const char* d : {"engine", "third_party", "platform", "libraries"}) copyDir(o.engine / d, dst / d);
     copyDir(o.engine / "apps" / "client", dst / "apps" / "client");
-    // Desktop actor projects compile apps/actor/client.cpp into the game client (engine/actor/CMakeLists.txt).
+    // Actor projects compile apps/actor/client.cpp into the game client (engine/actor/CMakeLists.txt), voxel projects
+    // the game code of games/voxel-sandbox (its native/CMakeLists.txt; the root CMakeLists adds it when it is there).
     if (fs::exists(o.engine / "apps" / "actor")) copyDir(o.engine / "apps" / "actor", dst / "apps" / "actor");
+    if (o.gameJson.getStr("module") == "voxel") {
+        const fs::path voxel = fs::path("games") / "voxel-sandbox";
+        if (!fs::exists(o.engine / voxel / "native" / "CMakeLists.txt")) die("проект модуля voxel: в папке движка нет games/voxel-sandbox");
+        copyDir(o.engine / voxel, dst / voxel);
+    }
     if(fs::exists(o.engine / "tools" / "metal")) copyDir(o.engine / "tools" / "metal", dst / "tools" / "metal"); // optional post-link shader compilation
     // The root CMakeLists always adds nemi_project_migrate (project format migrations, docs/api-versioning.md).
     if (fs::exists(o.engine / "tools" / "migrate")) copyDir(o.engine / "tools" / "migrate", dst / "tools" / "migrate");
@@ -1864,7 +1892,7 @@ void usage() {
                  "                [--markup-release]  (MARKUP, LivePatch and the bridge client also in Release: testers only, never with protection; game.json markup.release)\n"
                  "                [--ar] [--ar-probe]  (phone AR, game.json xr.ar: iOS ARKit; Android ARCore, needs ARCORE_SDK_DIR = arcore-android-sdk clone;\n"
                  "                                      --ar-probe logs AR tracking/planes to the console / logcat nemi-ar)\n"
-                 "                [--no-pack] [--pack-level 1..22] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
+                 "                [--no-pack] [--pack-level 1..9] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
                  "                [--shader-warmup all|visible|after-first-frame]  (web: shader links before the first map frame)\n"
               "                [--plugins name,name]   (native plugins; default: game.json \"plugins\")\n"
                  "                [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]\n"

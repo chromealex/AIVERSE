@@ -243,7 +243,7 @@
     "engine/sim/ScenarioTimeline.cpp",
     "engine/spatial/FloatVector.h",
     "engine/spatial/Surface.h",
-    "engine/spatial/TriangleBvh.h",
+    "engine/fledge/RayTree.h",
     "engine/toolkit/voxel/VoxelPersistence.h",
     "engine/toolkit/voxelticks/VoxelTicksPersistence.h",
     "engine/vehicles/DurableRaceState.h",

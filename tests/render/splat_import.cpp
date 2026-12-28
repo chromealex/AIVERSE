@@ -447,7 +447,7 @@ void testAspl() {
             NEMI_TEST_CHECK(std::equal(page.cloud.position.begin(), page.cloud.position.end(), r.cloud.position.begin()));
         };
         auto streamed = streamSplatAspl(file.size(), read, {}, preview, 1);
-        if (compress && splatAsplCanCompress()) {
+        if (compress) {
             NEMI_TEST_CHECK(!streamed && previews == 0 && bytesRead == 64);
         } else {
             NEMI_TEST_CHECK(streamed && streamed->ok && previews == 1 && bytesRead == file.size());
@@ -472,7 +472,7 @@ void testAspl() {
             NEMI_TEST_CHECK(!streamSplatAspl(file.size() - 1, read)->ok);
             NEMI_TEST_CHECK(!streamSplatAspl(file.size(), read, {}, {}, 0)->ok);
         }
-        if (compress && splatAsplCanCompress()) NEMI_TEST_CHECK(file.size() * 3 < ply.size());
+        if (compress) NEMI_TEST_CHECK(file.size() * 3 < ply.size());
         std::printf("splat aspl %s: %zu splats, PLY %zu bytes -> %zu bytes\n", compress ? "zstd" : "stored", size_t(c.count),
                     ply.size(), file.size());
         const SplatCloud& d = r.cloud;

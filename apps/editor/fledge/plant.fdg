@@ -1,0 +1,269 @@
+// A plant made from a photo: its cutout, a normal map and the crossed cards or the closed flower head for the levels of detail.
+// Pictures are width, height and four bytes for each pixel, rows from top to bottom. An empty pixel has alpha 0.
+use math
+
+struct Photo {
+	w, h: int
+	px: [u8]
+}
+
+fn _full(p: Photo, x, y: int) -> bool = p.px[(y*p.w+x)*4+3]!=0
+
+// The part from x0, y0 on, without the pixels that `mask` does not name.
+fn cutout(p: Photo, mask: [u8], x0, y0, w, h: int) -> [u8] {
+	let out: [u8] = array(w*h*4, 0)
+	for y in 0..h {
+		for x in 0..w {
+			let from = (y0+y)*p.w+x0+x
+			if mask[from]==0 { continue }
+			for c in 0..4 { out[(y*w+x)*4+c] = p.px[from*4+c] }
+		}
+	}
+	return out
+}
+
+// Keeps the colours, so that an artist can bring missed leaves back.
+fn hide(p: Photo, mask: [u8]) {
+	for i in 0..len(mask) { if mask[i]==0 { p.px[4*i+3] = 0 } }
+}
+
+fn _light(p: Photo, i: int) -> f32 = f32(int(p.px[i])+2*int(p.px[i+1])+int(p.px[i+2]))/1020.0
+fn _packed(v: f32) -> int = int(math.roundf((v+1.0)*127.5))
+
+// Fine relief from the light of the pigment, without the step at the edge. Gives the empty pixels next to the plant its colour: a
+// picture that is made smaller or larger then has no line of the backdrop around it.
+fn normals(p: Photo) -> [u8] {
+	let out: [u8] = array(p.w*p.h*4, 255)
+	let near = array(4, f32(0.0)) // left, right, up, down
+	for y in 0..p.h {
+		for x in 0..p.w {
+			let i = (y*p.w+x)*4
+			for side in 0..4 {
+				let qx = min(max(x+(side==0 ? -1 : side==1 ? 1 : 0), 0), p.w-1)
+				let qy = min(max(y+(side==2 ? -1 : side==3 ? 1 : 0), 0), p.h-1)
+				let q = (qy*p.w+qx)*4
+				if p.px[q+3]!=0&&p.px[i+3]==0 { for c in 0..3 { p.px[i+c] = p.px[q+c] } }
+				near[side] = _light(p, p.px[q+3]!=0 ? q : i)
+			}
+			let full = p.px[i+3]!=0
+			let nx: f32 = full ? near[0]-near[1] : 0.0
+			let ny: f32 = full ? near[2]-near[3] : 0.0
+			let size = 1.0/sqrt(nx*nx+ny*ny+1.0)
+			out[i] = _packed(nx*size)
+			out[i+1] = _packed(ny*size)
+			out[i+2] = _packed(size)
+		}
+	}
+	return out
+}
+
+// Gives each empty pixel of the first `rows` rows the colour of the nearest full one in its row: triangles of the flower head cover
+// gaps along the edge of its petals. Alpha stays.
+fn spread(p: Photo, rows: int) {
+	for y in 0..rows {
+		var before = -1
+		for x in 0..p.w+1 {
+			let end = x==p.w
+			if !end&&!_full(p, x, y) { continue }
+			if end&&before<0 { break }
+			for i in before+1..x {
+				let nearest = before<0||!end&&x-i<i-before ? x : before
+				for c in 0..3 { p.px[(y*p.w+i)*4+c] = p.px[(y*p.w+nearest)*4+c] }
+			}
+			before = x
+		}
+	}
+}
+
+// The middle of the stem where it meets the soil.
+fn root(p: Photo) -> f32! {
+	var sum: f32 = 0.0
+	var n = 0
+	for x in 0..p.w {
+		if _full(p, x, p.h-1) {
+			sum += f32(x)+0.5
+			n++
+		}
+	}
+	if n==0 { fail("Plant silhouette has no visible base.") }
+	return sum/f32(n)
+}
+
+// ---- meshes
+
+// How the picture of w by h pixels stands: `root` is above 0 0 0, `height` metres tall, moved by `lean` along x for each metre up.
+value struct Clump {
+	w, h: int
+	root, height, lean: f32
+}
+
+value struct _Way {
+	x, y, z: f32
+}
+
+fn _way(x, y, z: f32) -> _Way {
+	let l = sqrt(x*x+y*y+z*z)
+	let k = 1.0/l
+	return l>1e-8 ? _Way { x: x*k, y: y*k, z: z*k } : _Way { x: 0.0, y: 1.0, z: 0.0 }
+}
+
+// A vertex is eight numbers: position, normal, place in the picture from 0 to 1.
+fn _vertex(out: [f32], s: Clump, x, y, z: f32, n0: _Way, u, v: f32) {
+	var n = n0
+	var px = x
+	if s.lean!=0.0 {
+		px = x+y*s.lean
+		n = _way(n.x, n.y-n.x*s.lean, n.z)
+	}
+	push(out, px)
+	push(out, y)
+	push(out, z)
+	push(out, n.x)
+	push(out, n.y)
+	push(out, n.z)
+	push(out, u)
+	push(out, v)
+}
+
+const _PI: f32 = 3.1415927
+
+// `planes` upright cards with the shape `outline` (x, y in pixels), turned around the stem. `fan`: with a vertex in the middle, so
+// that wind bends them between root and tip.
+fn cards(s: Clump, outline: [f32], planes: int, fan: bool) -> [f32] {
+	let n = len(outline)/2
+	var cx: f32 = 0.0
+	var cy: f32 = 0.0
+	for i in 0..n {
+		cx += outline[2*i]/f32(n)
+		cy += outline[2*i+1]/f32(n)
+	}
+	let out: [f32] = []
+	for plane in 0..planes {
+		let angle = _PI*f32(plane)/f32(planes)
+		let c = math.cosf(angle)
+		let sine = math.sinf(angle)
+		for i in 0..(fan ? n+1 : n) {
+			let x = i<n ? outline[2*i] : cx
+			let y = i<n ? outline[2*i+1] : cy
+			let side = (x-s.root)*s.height/f32(s.h)
+			_vertex(out, s, side*c, (f32(s.h)-y)*s.height/f32(s.h), side*sine, _Way { x: -sine, y: 0.0, z: c }, x/f32(s.w), y/f32(s.h))
+		}
+	}
+	return out
+}
+
+// Triangles of `cards`. Pixels go down and the model goes up, so the order is turned around.
+fn card_triangles(n, planes: int, fan: bool) -> [int] {
+	let out: [int] = []
+	for plane in 0..planes {
+		let base = plane*(fan ? n+1 : n)
+		for i in (fan ? 0 : 1)..(fan ? n : n-1) {
+			push(out, fan ? base+n : base)
+			push(out, base+(i+1)%n)
+			push(out, base+i)
+		}
+	}
+	return out
+}
+
+// The first and the last full pixel of a row; first>last: none.
+fn _first(p: Photo, y: int) -> int {
+	for x in 0..p.w { if _full(p, x, y) { return x } }
+	return p.w
+}
+
+fn _last(p: Photo, y: int) -> int {
+	for i in 0..p.w { if _full(p, p.w-1-i, y) { return p.w-1-i } }
+	return -1
+}
+
+// The outline above row `split` turned around the middle of each row: a pole, rows-1 rings of `sides` vertices, a pole. The back
+// has the colours of the front.
+fn bloom(s: Clump, p: Photo, split, rows, sides: int) -> [f32]! {
+	let unit = s.height/f32(p.h)
+	let out: [f32] = []
+	for row in 0..rows+1 {
+		let y = f32(row*split)/f32(rows)
+		let iy = min(int(y), split-1)
+		let left = _first(p, iy)
+		let right = _last(p, iy)
+		if right<left { fail("Flower head has a gap. Adjust bloom height or mask.") }
+		var centre = f32(left+right+1)*0.5
+		var radius = f32(right-left+1)*0.5
+		// rows between this one and its neighbours make torn tips of petals smooth
+		let half = split/(2*rows)
+		for side in 0..2 {
+			let at = min(max(iy+(side==0 ? -half : half), 0), split-1)
+			let l = _first(p, at)
+			let r = _last(p, at)
+			if l<=r {
+				centre += f32(l+r-left-right)*0.125
+				radius += f32(r-l-right+left)*0.125
+			}
+		}
+		let pole = row==0||row==rows
+		for i in 0..(pole ? 1 : sides) {
+			let angle = 2.0*_PI*f32(i)/f32(sides)
+			let c = math.cosf(angle)
+			let sine = math.sinf(angle)
+			let wide: f32 = pole ? 0.0 : radius*c
+			let deep: f32 = pole ? 0.0 : radius*sine*unit*0.65
+			let x = centre+wide
+			var n = _Way { x: 0.0, y: row!=0 ? -1.0 : 1.0, z: 0.0 }
+			if !pole { n = _way(c, 1.0-2.0*f32(row)/f32(rows), sine/0.65) }
+			let u = min(max(x, f32(left)+0.5), f32(right)+0.5)/f32(p.w)
+			_vertex(out, s, (x-s.root)*unit, (f32(p.h)-y)*unit, deep, n, u, (f32(iy)+0.5)/f32(p.h))
+		}
+	}
+	return out
+}
+
+fn _triangle(out: [int], a, b, c: int) {
+	push(out, a)
+	push(out, b)
+	push(out, c)
+}
+
+fn bloom_triangles(rows, sides: int) -> [int] {
+	let bottom = 1+(rows-1)*sides
+	let out: [int] = []
+	for i in 0..sides {
+		let j = (i+1)%sides
+		_triangle(out, 0, 1+j, 1+i)
+		for row in 0..rows-2 {
+			let base = 1+row*sides
+			_triangle(out, base+i, base+j, base+i+sides)
+			_triangle(out, base+j, base+j+sides, base+i+sides)
+		}
+		_triangle(out, bottom, bottom-sides+i, bottom-sides+j)
+	}
+	return out
+}
+
+fn _count(used: {int: int}, key: int) -> int = has(used, key) ? used[key] : 0
+
+test "a closed flower head uses each edge twice" {
+	let t = bloom_triangles(6, 8)
+	let used: {int: int} = {}
+	for i in 0..len(t)/3 {
+		for k in 0..3 {
+			let a = t[3*i+k]
+			let b = t[3*i+(k+1)%3]
+			used[a*1000+b] = _count(used, a*1000+b)+1
+		}
+	}
+	for key in keys(used) {
+		assert used[key]==1
+		assert _count(used, key%1000*1000+key/1000)==1
+	}
+}
+
+test "a gap takes the nearest colour" {
+	let p = Photo { w: 5, h: 1, px: array(20, 0) }
+	p.px[0] = 10
+	p.px[3] = 255
+	p.px[16] = 90
+	p.px[19] = 255
+	spread(p, 1)
+	assert p.px[4]==10&&p.px[12]==90&&p.px[7]==0
+}

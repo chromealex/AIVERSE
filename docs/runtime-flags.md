@@ -124,7 +124,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_HAPTICS_PROBE` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_HDR` | engine/render | `engine/render/Prisma.cpp` |  |
 | `NEMI_HOSTED_MAP` | apps/client | `apps/client/HostedClient.cpp` |  |
-| `NEMI_HW_SHADOW` | apps/client | `apps/client/GameClient.cpp` |  |
+| `NEMI_HW_SHADOW` | apps/client | `apps/client/HostShaderDefines.h` |  |
 | `NEMI_ICB_PROFILE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm`, `engine/render/Renderer3DModelBatches.cpp` |  |
 | `NEMI_ICB_PROFILE_REPORT_EVERY` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
 | `NEMI_ICB_SLOW_TRACE` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
@@ -137,7 +137,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_LENS_LOG` | apps/client | `apps/client/GameClient.cpp` |  |
 | `NEMI_LIGHTS` | engine/render | `engine/render/Lights.cpp` | testing override: off\|low\|medium\|high |
 | `NEMI_LIGHT_CACHE` | apps/renderbench | `apps/renderbench/Bench.h` |  |
-| `NEMI_LIGHT_GRID` | apps/client | `apps/client/GameClient.cpp` |  |
+| `NEMI_LIGHT_GRID` | apps/client | `apps/client/HostShaderDefines.h` |  |
 | `NEMI_LIQUA_MESH` | engine/view | `engine/view/game/GameLiquids.cpp` | Override mesh rendering for LIQUA volumes with 1 or 0. Other values keep the normal selection. |
 | `NEMI_LIVEPATCH_MODULES` | apps/client | `engine/game/NativeHotReload.cpp` |  |
 | `NEMI_LIVEPATCH_PARITY_TICKS` | apps/client | `apps/client/GameClientLivePatch.cpp` |  |
@@ -285,7 +285,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_RENDER_SAFE` | engine/render | `engine/render/GlobalGeometryPool.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/ios/PlatformIOS.mm` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |
 | `NEMI_RENDER_SLOW_MS` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
-| `NEMI_RESOLUTION_GOVERNOR` | apps/client | `apps/client/GameClientMatch.cpp` |  |
+| `NEMI_RESOLUTION_GOVERNOR` | apps/client | `apps/client/GameClientMatch.cpp`, `apps/client/HostQuality.h` |  |
 | `NEMI_RTS_GROUND_CACHE` | engine/view | `engine/view/game/GameView.cpp` |  |
 | `NEMI_RTS_PLACEMENT_CACHE` | engine/view | `engine/view/game/GameViewDraw.cpp` |  |
 | `NEMI_RTS_ROAD_CHUNK_MERGE` | engine/roads | `engine/roads/RoadView.cpp` |  |
@@ -353,7 +353,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_TERRAIN_STATS` | engine/view | `engine/view/game/GamePlanetRender.cpp`, `engine/view/game/GameTerrainDetailMesh.cpp`, `engine/view/game/GameTerrainRender.cpp` |  |
 | `NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
 | `NEMI_TIME_OF_DAY` | engine/view | `engine/view/game/GameLightsData.cpp` |  |
-| `NEMI_TOUCH_CONTROLS` | apps/client | `apps/client/ClientDirectControl.cpp` | testing: desktop screenshots |
+| `NEMI_TOUCH_CONTROLS` | apps/client | `apps/client/ClientDirectControl.cpp`, `engine/ui/TouchControls.h` | testing: desktop screenshots |
 | `NEMI_TOUCH_EMULATE` | engine/platform | `engine/platform/linux/PlatformLinux.cpp` |  |
 | `NEMI_TRACE` | engine/render | `engine/render/Renderer3DTrace.cpp` |  |
 | `NEMI_UI_SAFE_AREA` | apps/client | `apps/client/ClientScript.cpp`, `apps/editor/core/UiOps.cpp` |  |

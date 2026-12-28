@@ -1,0 +1,790 @@
+// Words to sounds of speech, by rules for Russian and English: numbers as words, stress, and which sounds the letters stand for.
+// engine/audio/speech/Speech.h says more.
+// GPU-TWIN: exempt — rules for some hundred letters of a line, one after the other, microseconds.
+
+// The sounds, as the enum Ph has them.
+const SIL = 0
+const A = 1
+const E = 2
+const I = 3
+const O = 4
+const U = 5
+const Y = 6
+const AE = 7
+const AH = 8
+const ER = 9
+const IH = 10
+const UH = 11
+const AW = 12
+const J = 13
+const W = 14
+const L = 15
+const R = 16
+const RR = 17
+const M = 18
+const N = 19
+const NG = 20
+const P = 21
+const B = 22
+const T = 23
+const D = 24
+const K = 25
+const G = 26
+const F = 27
+const V = 28
+const S = 29
+const Z = 30
+const SH = 31
+const ZH = 32
+const H = 33
+const X = 34
+const TH = 35
+const DH = 36
+const CH = 37
+const TS = 38
+const DJ = 39
+const SOUNDS = 40
+
+let NAMES = ["_", "a", "e", "i", "o", "u", "y", "ae", "ah", "er", "ih", "uh", "aw", "j", "w", "l", "r", "rr", "m", "n", "ng", "p", "b", "t", "d", "k", "g", "f", "v", "s", "z", "sh", "zh", "h", "x", "th", "dh", "ch", "ts", "dj"]
+
+// The languages, as the enum Lang has them.
+const ANY = 0
+const RU = 1
+const EN = 2
+
+// A sound of a word.
+value struct Part {
+	size: f32 // factor of its usual length
+	sound: u8
+	stressed: bool
+	soft: bool
+}
+
+fn name(sound: int) -> str {
+	return sound>=0&&sound<SOUNDS ? NAMES[sound] : "?"
+}
+
+fn is_vowel(sound: int) -> bool {
+	return sound>=A&&sound<=AW
+}
+
+// The numbers of the characters of a text. Damaged bytes stand for themselves. `at` gets where each begins, and the end.
+fn codes(text: str, at: [int]) -> [int] {
+	let out: [int] = []
+	let n = len(text)
+	var i = 0
+	while i<n {
+		let c = int(text[i])
+		push(at, i)
+		if c>=0xF0&&i+3<n {
+			push(out, (c&7)<<18|(text[i+1]&63)<<12|(text[i+2]&63)<<6|text[i+3]&63)
+			i += 4
+		} else if c>=0xE0&&i+2<n {
+			push(out, (c&15)<<12|(text[i+1]&63)<<6|text[i+2]&63)
+			i += 3
+		} else if c>=0xC0&&i+1<n {
+			push(out, (c&31)<<6|text[i+1]&63)
+			i += 2
+		} else {
+			push(out, c)
+			i++
+		}
+	}
+	push(at, n)
+	return out
+}
+
+// Writes a character from `at` on; the bytes it took.
+fn put_at(out: [u8], at, code: int) -> int {
+	if code<0x80 {
+		out[at] = code
+		return 1
+	}
+	if code<0x800 {
+		out[at] = 0xC0|code>>6
+		out[at+1] = 0x80|code&63
+		return 2
+	}
+	if code<0x10000 {
+		out[at] = 0xE0|code>>12
+		out[at+1] = 0x80|code>>6&63
+		out[at+2] = 0x80|code&63
+		return 3
+	}
+	out[at] = 0xF0|code>>18
+	out[at+1] = 0x80|code>>12&63
+	out[at+2] = 0x80|code>>6&63
+	out[at+3] = 0x80|code&63
+	return 4
+}
+
+fn text_of(list: [int]) -> str {
+	let out: [u8] = array(len(list)*4, 0)
+	var n = 0
+	for c in list { n += put_at(out, n, c) }
+	return str(out[0..n])
+}
+
+fn _small(c: int) -> int {
+	if c>='A'&&c<='Z'||c>=0x410&&c<=0x42F { return c+32 }
+	return c==0x401 ? 0x451 : c
+}
+
+fn is_russian(code: int) -> bool {
+	let c = _small(code)
+	return c>=0x430&&c<=0x44F||c==0x451
+}
+
+fn is_latin(code: int) -> bool {
+	let c = _small(code)
+	return c>='a'&&c<='z'
+}
+
+// Numbers
+let RU_ONES = ["", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать", "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать"]
+let RU_TENS = ["", "", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят", "семьдесят", "восемьдесят", "девяносто"]
+let RU_HUNDREDS = ["", "сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот"]
+let EN_ONES = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+let EN_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+// Of 10^9, 10^6 and 10^3: after one, after two to four, after more.
+let RU_SCALES = ["миллиард", "миллиарда", "миллиардов", "миллион", "миллиона", "миллионов", "тысяча", "тысячи", "тысяч"]
+let EN_SCALES = ["billion", "million", "thousand"]
+
+const MOST: long = 999999999999
+
+// The words of a number below 1000; `group` 2 counts thousands, which are feminine.
+fn _hundreds(out: [str], number, group: int, ru: bool) {
+	var n = number
+	if n>=100 {
+		if ru {
+			push(out, RU_HUNDREDS[n/100])
+		} else {
+			push(out, EN_ONES[n/100])
+			push(out, "hundred")
+		}
+		n %= 100
+	}
+	if n>=20 {
+		push(out, ru ? RU_TENS[n/10] : EN_TENS[n/10])
+		n %= 10
+	}
+	if n==0 { return }
+	if !ru {
+		push(out, EN_ONES[n])
+	} else if group==2&&n<3 {
+		push(out, n==1 ? "одна" : "две")
+	} else {
+		push(out, RU_ONES[n])
+	}
+}
+
+fn number_words(number: long, ru: bool) -> [str] {
+	let n = min(max(number, 0), MOST)
+	let out: [str] = []
+	if n==0 { return [ru ? "ноль" : "zero"] }
+	var unit: long = 1000000000
+	for group in 0..4 {
+		let part = int(n/unit%1000)
+		if part>0 {
+			_hundreds(out, part, group, ru)
+			if group<3 { push(out, ru ? RU_SCALES[group*3+_plural(part)] : EN_SCALES[group]) }
+		}
+		unit = max(unit/1000, 1)
+	}
+	return out
+}
+
+fn _plural(n: int) -> int {
+	let last = n%10
+	if n%100>=11&&n%100<=14||last==0||last>4 { return 2 }
+	return last==1 ? 0 : 1
+}
+
+// Russian. All its letters take two bytes. Here a letter is its place in this row, and NOTHING where there is none:
+// абвгдежзийклмнопрстуфхцчшщъыьэюяё
+const NOTHING = 33
+const SHCHA = 25
+const YO = 32
+// What a letter is, as bits.
+const CONSONANT = 1
+const VOWEL = 2
+const SOFTENS = 4  // the one before it
+const JOINED = 8   // a vowel that begins with the sound j
+const SIGN = 16
+const SOFT = 32    // always
+const HARD = 64
+let RU_KIND = [2, 1, 1, 1, 1, 14, 65, 1, 6, 33, 1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 65, 33, 65, 33, 16, 2, 20, 2, 14, 14, 14, 0]
+let RU_SOUNDS = [A, B, V, G, D, E, ZH, Z, I, J, K, L, M, N, O, P, RR, S, T, U, F, X, TS, CH, SH, SH, SIL, Y, SIL, E, U, A, O, SIL]
+// Written and spoken.
+let RU_SPOKEN = ["ться", "ца", "тся", "ца", "здравствуй", "здраствуй", "солнц", "сонц", "сердц", "серц", "чтобы", "штобы", "конечно", "конешно", "скучно", "скушно", "сегодня", "севодня"]
+
+// Which vowel of a common word has the stress; -1: a word that is not here.
+fn _ru_stress(w: str) -> int {
+	return match w {
+		"здравствуйте"|"время"|"город"|"выход"|"громкость"|"уровень"|"новая"|"было"|"можно"|"нужно"|"только"|"очень"|"тоже"|"завтра"|"скоро"|"может"|"знаю"|"слушай"|"помощь"|"золото"|"деньги"|"солнце"|"сердце"|"чтобы"|"что"|"этот"|"эта"|"это"|"здесь"|"там"|"добрый"|"день"|"утро"|"вечер"|"друг"|"мама"|"папа"|"нет"|"да"|"голос"|"речи"|"кнопка"|"выбрать"|"выключено"|"громче"|"тише" => 0
+		"привет"|"дела"|"спасибо"|"пожалуйста"|"сейчас"|"работа"|"вода"|"игра"|"меню"|"настройки"|"начать"|"продолжить"|"назад"|"игру"|"тебя"|"меня"|"его"|"она"|"оно"|"они"|"была"|"потом"|"сегодня"|"вчера"|"давай"|"иди"|"сюда"|"туда"|"куда"|"когда"|"зачем"|"конечно"|"смотри"|"опасно"|"враги"|"вперёд"|"готово"|"задание"|"друзья"|"окно"|"дорога"|"сказать"|"скажи"|"пойдём"|"пора"|"озвучка"|"синтез" => 1
+		"хорошо"|"человек"|"голова"|"молоко"|"сохранить"|"загрузить"|"почему"|"говорю"|"помоги"|"интерфейса"|"голоса"|"персонаж"|"включено" => 2
+		"говорить" => 3
+		_ => -1
+	}
+}
+
+// Words that lean on the next one and have no stress.
+fn _ru_leans(w: str) -> bool {
+	return match w {
+		"и"|"в"|"во"|"не"|"ни"|"на"|"с"|"со"|"к"|"ко"|"по"|"за"|"но"|"а"|"о"|"об"|"у"|"из"|"от"|"до"|"бы"|"же"|"ли"|"то"|"под"|"над"|"без"|"для"|"при"|"про"|"через" => true
+		_ => false
+	}
+}
+
+// The words as they are spoken. Most have none of these parts.
+fn _spoken(letters: str) -> str {
+	var found = false
+	for at in 0..len(letters)/2 {
+		for i in 0..len(RU_SPOKEN)/2 {
+			if letters[at*2+1]==RU_SPOKEN[i*2][1]&&_has(letters, at*2, RU_SPOKEN[i*2]) { found = true }
+		}
+	}
+	if !found { return letters }
+	var s = letters
+	for i in 0..len(RU_SPOKEN)/2 { s = replace(s, RU_SPOKEN[i*2], RU_SPOKEN[i*2+1]) }
+	return s
+}
+
+fn _ru_letter(code: int) -> int {
+	return code==0x451 ? YO : code-0x430
+}
+
+fn _letter_at(s: str, at: int) -> int {
+	return at+1<len(s) ? _ru_letter((s[at]&31)<<6|s[at+1]&63) : NOTHING
+}
+
+fn _ru_vowel(letter: int, stressed, before_stress, starts, after_soft, hard_before: bool) -> int {
+	let sound = hard_before&&(letter==8||letter==5&&!stressed) ? Y : RU_SOUNDS[letter] // и, е
+	if stressed { return sound }
+	if sound==O||sound==A&&!after_soft { return before_stress||starts ? A : AH }
+	return sound==E||sound==A ? IH : sound
+}
+
+fn _part(sound: int, stressed, soft: bool, size: f32) -> Part {
+	return Part { size, sound, stressed, soft }
+}
+
+fn russian(code: [int]) -> [Part] {
+	var stress = -1
+	var yo = -1
+	var vowels = 0
+	let small: [int] = []
+	for x in code {
+		if x=='+' { stress = vowels }
+		if !is_russian(x) { continue }
+		let c = _small(x)
+		push(small, c)
+		if c==0x451 { yo = vowels }
+		if RU_KIND[_ru_letter(c)]&VOWEL!=0 { vowels++ }
+	}
+	let letters = text_of(small)
+	let leans = _ru_leans(letters)
+	if stress<0 { stress = yo }
+	if stress<0&&!leans {
+		stress = _ru_stress(letters)
+		if stress<0 { stress = max(vowels-2, 0) }
+	}
+	if leans { stress = -1 }
+	var s = _spoken(letters)
+	if s=="что" { s = "што" }
+	if (ends_with(s, "ого")||ends_with(s, "его"))&&s!="много"&&s!="дорого"&&s!="строго"&&s!="убого" { s = slice(s, 0, len(s)-4)+"во" }
+
+	let out: [Part] = []
+	var v = 0
+	var before = NOTHING
+	var c = NOTHING
+	var next = _letter_at(s, 0)
+	for q in 0..len(s)/2 {
+		before = c
+		c = next
+		next = _letter_at(s, q*2+2)
+		let kind = RU_KIND[c]
+		if kind&CONSONANT!=0 {
+			let sound = RU_SOUNDS[c]
+			let soft = kind&SOFT!=0||kind&HARD==0&&RU_KIND[next]&SOFTENS!=0
+			let last = len(out)-1
+			if last>=0&&before==c&&int(out[last].sound)==sound { // two of the same: a longer one
+				out[last].size += 0.5
+				out[last].soft = soft
+				continue
+			}
+			push(out, _part(sound, false, soft, c==SHCHA ? 1.5 : 1.0))
+			continue
+		}
+		if kind&VOWEL==0 { continue }
+		let stressed = v==stress
+		let starts = len(out)==0
+		if kind&JOINED!=0&&(q==0||RU_KIND[before]&(SIGN|VOWEL)!=0) { push(out, _part(J, false, true, 1.0)) }
+		let after_soft = len(out)>0&&out[len(out)-1].soft
+		push(out, _part(_ru_vowel(c, stressed, stress>=0&&v==stress-1, starts, after_soft, RU_KIND[before]&HARD!=0), stressed, false, stressed ? 1.0 : 0.8))
+		v++
+	}
+	_voicing(out)
+	return out
+}
+
+let VOICED = [B, V, G, D, Z, ZH]
+let VOICELESS = [P, F, K, T, S, SH]
+
+// A voiced sound loses its voice at the end and before a voiceless one; a voiceless one gets it before a voiced one.
+fn _voicing(out: [Part]) {
+	let n = len(out)
+	for q in 0..n {
+		let i = n-1-q
+		let sound = int(out[i].sound)
+		let next = i+1<n ? int(out[i+1].sound) : SIL
+		let voiced = find(VOICED, sound)
+		let voiceless = find(VOICELESS, sound)
+		if voiced>=0 {
+			if i==n-1||is_voiceless(next) { out[i].sound = VOICELESS[voiced] }
+		} else if voiceless>=0&&next!=V&&find(VOICED, next)>=0 {
+			out[i].sound = VOICED[voiceless]
+		}
+	}
+}
+
+fn is_voiceless(sound: int) -> bool {
+	return find(VOICELESS, sound)>=0||sound==X||sound==TS||sound==CH||sound==H
+}
+
+// English. The sounds of common words that do not follow the rules; "": a word that is not here.
+fn _en_known(w: str) -> str {
+	return match w {
+		"the" => "dh ah"
+		"a" => "ah"
+		"an" => "ah n"
+		"of" => "ah v"
+		"to"|"two" => "t u"
+		"and" => "ae n d"
+		"in" => "ih n"
+		"is" => "ih z"
+		"it" => "ih t"
+		"you" => "j u"
+		"your"|"you're" => "j aw r"
+		"was" => "w ah z"
+		"are" => "a r"
+		"were" => "w er"
+		"one" => "w ah n"
+		"said" => "s e d"
+		"says" => "s e z"
+		"have" => "h ae v"
+		"has" => "h ae z"
+		"do" => "d u"
+		"does" => "d ah z"
+		"done" => "d ah n"
+		"what" => "w ah t"
+		"where" => "w e r"
+		"there"|"their" => "dh e r"
+		"they" => "dh e i"
+		"this" => "dh ih s"
+		"that" => "dh ae t"
+		"these" => "dh i z"
+		"those" => "dh o u z"
+		"then" => "dh e n"
+		"than" => "dh ae n"
+		"them" => "dh e m"
+		"with" => "w ih dh"
+		"from" => "f r ah m"
+		"some" => "s ah m"
+		"come" => "k ah m"
+		"give" => "g ih v"
+		"live" => "l ih v"
+		"move" => "m u v"
+		"love" => "l ah v"
+		"gone" => "g aw n"
+		"any" => "'e n i"
+		"many" => "m 'e n i"
+		"people" => "p 'i p ah l"
+		"water" => "w 'aw t er"
+		"hello" => "h ah l 'o u"
+		"okay" => "o u k 'e i"
+		"menu" => "m 'e n j u"
+		"settings" => "s 'e t ih ng z"
+		"options" => "'a p sh ah n z"
+		"continue" => "k ah n t 'ih n j u"
+		"i"|"eye" => "a i"
+		"be" => "b i"
+		"he" => "h i"
+		"me" => "m i"
+		"we" => "w i"
+		"she" => "sh i"
+		"good" => "g uh d"
+		"book" => "b uh k"
+		"look" => "l uh k"
+		"took" => "t uh k"
+		"foot" => "f uh t"
+		"how" => "h a u"
+		"now" => "n a u"
+		"who" => "h u"
+		"could" => "k uh d"
+		"would" => "w uh d"
+		"should" => "sh uh d"
+		"great" => "g r e i t"
+		"friend" => "f r e n d"
+		"again" => "ah g 'e n"
+		"been" => "b ih n"
+		"or" => "aw r"
+		"for" => "f aw r"
+		"by" => "b a i"
+		"my" => "m a i"
+		"so" => "s o u"
+		"no" => "n o u"
+		"go" => "g o u"
+		"get" => "g e t"
+		"yes" => "j e s"
+		"enemy" => "'e n ah m i"
+		"enemies" => "'e n ah m i z"
+		"voice" => "v aw i s"
+		"quit" => "k w ih t"
+		"level" => "l 'e v ah l"
+		"player" => "p l 'e i er"
+		"volume" => "v 'a l j u m"
+		"speech" => "s p i ch"
+		"character" => "k 'ae r ih k t er"
+		"welcome" => "w 'e l k ah m"
+		"traveler" => "t r 'ae v ah l er"
+		"there's" => "dh e r z"
+		"it's" => "ih t s"
+		"don't" => "d o u n t"
+		"can't" => "k ae n t"
+		"i'm" => "a i m"
+		"we're" => "w ih r"
+		"world" => "w er l d"
+		"button" => "b 'ah t ah n"
+		"selected" => "s ih l 'e k t ih d"
+		"back" => "b ae k"
+		"new" => "n u"
+		"game" => "g e i m"
+		"save" => "s e i v"
+		"load" => "l o u d"
+		"start" => "s t a r t"
+		"music" => "m j 'u z ih k"
+		_ => ""
+	}
+}
+
+// Words without a stress in a sentence.
+fn _en_leans(w: str) -> bool {
+	return match w {
+		"the"|"a"|"an"|"of"|"to"|"and"|"in"|"is"|"it"|"as"|"at"|"by"|"for"|"from"|"or"|"but"|"if"|"on"|"with"|"was"|"are"|"be"|"he"|"she"|"we"|"you"|"they"|"i"|"his"|"her"|"its"|"our"|"their"|"that"|"this"|"than"|"then"|"my"|"me"|"him"|"them"|"us"|"your"|"were"|"has"|"have"|"do"|"does"|"can" => true
+		_ => false
+	}
+}
+
+fn _sound(name: str) -> int {
+	return find(NAMES, name)
+}
+
+// Adds sounds by their names. "a-i" glides from one to the other, "'e" has the stress.
+fn _say(out: [Part], names: str) {
+	for word in split(names, " ") {
+		let glide = split(word, "-")
+		for i in 0..len(glide) {
+			let stressed = starts_with(glide[i], "'")
+			let sound = _sound(stressed ? slice(glide[i], 1, len(glide[i])) : glide[i])
+			push(out, _part(sound, stressed, false, len(glide)==1 ? 1.0 : i==0 ? 0.75 : 0.55))
+		}
+	}
+}
+
+// Letters and their sounds, in this order: the first that fits is taken.
+let EN_RULES = ["tion", "sh ah n", "ture", "ch er", "ought", "aw t", "igh", "a-i", "ough", "o-u", "th", "th", "sh", "sh", "tch", "ch", "ch", "ch", "ph", "f", "wh", "w", "ck", "k", "dg", "dj", "qu", "k w", "nk", "ng k", "ee", "i", "ea", "i", "oo", "u", "ou", "a-u", "ai", "e-i", "ay", "e-i", "oa", "o-u", "oi", "aw-i", "oy", "aw-i", "au", "aw", "aw", "aw", "ue", "u", "ew", "u"]
+// Where the endings, the pairs of consonants and the pairs of vowels stop in it.
+const ENDINGS = 5
+const PAIRS = 15
+const TEAMS = 28
+const EN_LETTERS = "bdfhjklmnprtvwz"
+let EN_SOUNDS = [B, D, F, H, DJ, K, L, M, N, P, R, T, V, W, Z]
+
+fn _has(w: str, at: int, part: str) -> bool {
+	if at+len(part)>len(w) { return false }
+	for i in 0..len(part) {
+		if w[at+i]!=part[i] { return false }
+	}
+	return true
+}
+
+// Says the first of the rules `from` to `to` that fits; how many letters it took.
+fn _rule(out: [Part], w: str, at, from, to: int) -> int {
+	for i in from..to {
+		if _has(w, at, EN_RULES[i*2]) {
+			_say(out, EN_RULES[i*2+1])
+			return len(EN_RULES[i*2])
+		}
+	}
+	return 0
+}
+
+fn _en_vowel(c: int) -> bool {
+	return c=='a'||c=='e'||c=='i'||c=='o'||c=='u'||c=='y'
+}
+
+fn _at(w: str, i: int) -> int {
+	return i>=0&&i<len(w) ? int(w[i]) : 0
+}
+
+// Is the vowel followed by one consonant and a silent e that ends the word, as in "make", "makes" and "liked"?
+fn _is_long(w: str, i: int) -> bool {
+	let n = len(w)
+	let c = _at(w, i+1)
+	if c==0||_en_vowel(c)||c=='r'||c=='w'||_at(w, i+2)!='e' { return false }
+	return i+3==n||i+4==n&&(_at(w, i+3)=='s'||_at(w, i+3)=='d')
+}
+
+// Endings and pairs whose sound depends on what is around them; how many letters it took.
+fn _en_special(out: [Part], w: str, i: int) -> int {
+	let n = len(w)
+	let before = _at(w, i-1)
+	let left = n-i
+	if i==0 {
+		if _has(w, 0, "kn")||_has(w, 0, "gn") {
+			_say(out, "n")
+			return 2
+		}
+		if _has(w, 0, "wr")||_has(w, 0, "ps") {
+			_say(out, w[0]=='w' ? "r" : "s")
+			return 2
+		}
+	}
+	if _has(w, i, "sion") {
+		_say(out, _en_vowel(before) ? "zh ah n" : "sh ah n")
+		return 4
+	}
+	let taken = _rule(out, w, i, 0, ENDINGS)
+	if taken>0 { return taken }
+	if left==2&&i>0&&_has(w, i, "le")&&!_en_vowel(before) {
+		_say(out, "ah l")
+		return 2
+	}
+	if left==2&&i>1&&_has(w, i, "ed") {
+		let hushed = before=='h'&&(_at(w, i-2)=='s'||_at(w, i-2)=='c')
+		_say(out, before=='t'||before=='d' ? "ih d" : before=='p'||before=='k'||before=='s'||before=='f'||before=='x'||hushed ? "t" : "d")
+		return 2
+	}
+	let pair = _rule(out, w, i, ENDINGS, PAIRS)
+	if pair>0 { return pair }
+	if _has(w, i, "ng")&&!_en_vowel(_at(w, i+2)) {
+		_say(out, "ng")
+		return 2
+	}
+	if _has(w, i, "gh") {
+		if i==0 { _say(out, "g") }
+		return 2
+	}
+	return _en_with_r(out, w, i)
+}
+
+fn _en_with_r(out: [Part], w: str, i: int) -> int {
+	if _has(w, i, "air")||i+3==len(w)&&_has(w, i, "are") {
+		_say(out, "e-r")
+		return 3
+	}
+	if _has(w, i, "ear")||_has(w, i, "eer") {
+		_say(out, "i-r")
+		return 3
+	}
+	if _at(w, i+1)!='r'||_en_vowel(_at(w, i+2)) { return 0 }
+	match _at(w, i) {
+		'a' => _say(out, "a-r")
+		'o' => _say(out, "aw-r")
+		'e'|'i'|'u' => _say(out, "er")
+		_ => { return 0 }
+	}
+	return 2
+}
+
+// Two vowels together, silent letters e.
+fn _en_team(out: [Part], w: str, i: int) -> int {
+	let ends = i+2==len(w)
+	let c = _at(w, i)
+	let next = _at(w, i+1)
+	if c=='o'&&next=='w' {
+		_say(out, ends ? "o-u" : "a-u")
+		return 2
+	}
+	if c=='i'&&next=='e' {
+		_say(out, ends ? "a-i" : "i")
+		return 2
+	}
+	if c=='e'&&(next=='i'||next=='y') {
+		_say(out, ends ? "i" : "e-i")
+		return 2
+	}
+	let taken = _rule(out, w, i, PAIRS, TEAMS)
+	if taken>0||c!='e' { return taken }
+	if next==0 { return len(out)>0 ? 1 : 0 }
+	let before = _at(w, i-1)
+	if ends&&(next=='s'||next=='d')&&i>1&&!_en_vowel(before) {
+		if next=='s'&&(before=='s'||before=='z'||before=='x'||before=='g') {
+			_say(out, "ih z")
+			return 2
+		}
+		return 1
+	}
+	return 0
+}
+
+fn _en_letter(out: [Part], w: str, i: int) {
+	let n = len(w)
+	let c = _at(w, i)
+	let next = _at(w, i+1)
+	if c=='y' {
+		if i==0 {
+			_say(out, "j")
+		} else if i+1<n {
+			_say(out, "ih")
+		} else {
+			var other = false
+			for k in 0..n-1 { other = other||w[k]!='y'&&_en_vowel(w[k]) }
+			_say(out, other&&n>3 ? "i" : "a-i")
+		}
+		return
+	}
+	if _en_vowel(c) {
+		let long_one = _is_long(w, i)||i+1==n&&n<=3||_has(w, i+2, "ion")||_has(w, i+2, "ia")
+		let names = match c {
+			'a' => long_one ? "e-i" : "ae"
+			'e' => long_one ? "i" : "e"
+			'i' => long_one ? "a-i" : "ih"
+			'o' => long_one ? "o-u" : "a"
+			_ => long_one ? "j u" : "ah"
+		}
+		_say(out, names)
+		return
+	}
+	if c==_at(w, i-1) { return } // two of the same sound like one
+	let front = next=='e'||next=='i'||next=='y'
+	match c {
+		'x' => _say(out, "k s")
+		'c' => _say(out, front ? "s" : "k")
+		'g' => _say(out, front&&i+2<n ? "dj" : "g")
+		's' => {
+			let voiced = _en_vowel(_at(w, i-1))&&_en_vowel(next)||i+1==n&&len(out)>0&&!is_voiceless(out[len(out)-1].sound)
+			_say(out, voiced ? "z" : "s")
+		}
+		_ => {
+			for k in 0..len(EN_LETTERS) {
+				if c==EN_LETTERS[k] { push(out, _part(EN_SOUNDS[k], false, false, 1.0)) }
+			}
+		}
+	}
+}
+
+// By the rules, with the stress on syllable `stress` or the last one.
+fn _en_ruled(w: str, stress: int) -> [Part] {
+	let out: [Part] = []
+	var i = 0
+	while i<len(w) {
+		var taken = _en_special(out, w, i)
+		if taken==0 { taken = _en_team(out, w, i) }
+		if taken==0 {
+			_en_letter(out, w, i)
+			taken = 1
+		}
+		i += taken
+	}
+	let centres: [int] = []
+	for k in 0..len(out) {
+		if is_vowel(out[k].sound)&&!(k>0&&is_vowel(out[k-1].sound)&&out[k].size<0.7) { push(centres, k) }
+	}
+	let count = len(centres)
+	if count==0 { return out }
+	let chosen = min(max(stress, 0), count-1)
+	for q in 0..count {
+		let k = centres[q]
+		if q==chosen {
+			out[k].stressed = true
+			continue
+		}
+		let sound = int(out[k].sound)
+		if (sound==AE||sound==E||sound==A||sound==AH)&&!(k+1<len(out)&&is_vowel(out[k+1].sound)) {
+			out[k].sound = AH
+			out[k].size = 0.7
+		}
+	}
+	return out
+}
+
+let EN_PREFIXES = ["a", "be", "de", "re", "un", "pre", "con", "com", "ex", "in", "pro", "dis", "mis", "for"]
+
+fn english(code: [int]) -> [Part] {
+	var stress = -1
+	var vowels = 0
+	let all: [u8] = []
+	let bare: [u8] = []
+	for x in code {
+		if x=='+' { stress = vowels }
+		let c = _small(x)
+		if c=='\'' { push(all, c) }
+		if c<'a'||c>'z' { continue }
+		if _en_vowel(c) { vowels++ }
+		push(all, c)
+		push(bare, c)
+	}
+	let w = str(bare)
+	let known = _en_known(str(all))
+	if known!="" { return _en_from(known, _en_leans(str(all))) }
+	var out: [Part] = []
+	if stress>=0 {
+		out = _en_ruled(w, stress)
+	} else if len(w)>4&&(ends_with(w, "tion")||ends_with(w, "sion")) {
+		var centres = 0
+		for p in _en_ruled(w, 1000000) {
+			if is_vowel(p.sound)&&p.size>=0.7 { centres++ }
+		}
+		out = _en_ruled(w, centres-2)
+	} else {
+		var syllable = 0
+		if vowels>=2 {
+			for p in EN_PREFIXES {
+				if starts_with(w, p)&&len(w)>len(p)+2 { syllable = 1 }
+			}
+		}
+		out = _en_ruled(w, syllable)
+	}
+	if _en_leans(w) { _unstress(out) }
+	return out
+}
+
+fn _unstress(out: [Part]) {
+	for i in 0..len(out) { out[i].stressed = false }
+}
+
+fn _en_from(names: str, leans: bool) -> [Part] {
+	let out: [Part] = []
+	_say(out, names)
+	if leans {
+		_unstress(out)
+	} else if !contains(names, "'") {
+		for i in 0..len(out) {
+			if is_vowel(out[i].sound) {
+				out[i].stressed = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+fn sounds(code: [int], language: int) -> [Part] {
+	return language==RU ? russian(code) : english(code)
+}
+
+fn language_of(code: [int]) -> int {
+	for c in code {
+		if is_russian(c) { return RU }
+	}
+	return EN
+}
+
+// The names of the sounds of one word, stressed ones with ' in front.
+fn transcribe(word: str, language: int) -> str {
+	let code = codes(word, [])
+	return join(map(sounds(code, language==ANY ? language_of(code) : language), p => (p.stressed ? "'" : "")+name(p.sound)), " ")
+}

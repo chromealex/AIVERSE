@@ -2,7 +2,25 @@
 
 From version 6.0.0 the engine moves from C++ to [Fledge](https://github.com/chromealex/fledge), one module at a time.
 A module is written in Fledge, compared with the C++ it takes the place of, and then the C++ is deleted. The engine
-works after every step. Code that Fledge already has as a package or in its standard library is used from there.
+works after every step.
+
+## First: what Fledge already has
+
+The engine keeps no copies of algorithms (owner, 2026-12-28). Before each part, and before you write a line:
+
+1. Fetch `main` of the Fledge repository and look into `packages/` and `std/` for what the part does.
+2. If a package has it, call the package and delete the C++ of the engine. Do not port that C++.
+3. If a package has most of it, or has it too slow, or lacks an option: extend the package with a pull request to
+   [chromealex/fledge](https://github.com/chromealex/fledge), then use it here.
+4. If nothing has it and it is an algorithm that others can use (search, geometry, packing, codecs), it goes into a package by a
+   pull request too. `engine/fledge` holds only what belongs to this engine: its formats, rules and glue. A module may
+   wait here until its pull request is merged; the page of its area says so.
+
+The result has to run as fast as the C++ or library it takes the place of, or faster (owner, 2026-12-28). Measure both on
+the same data. A part that is slower is not done: speed up the package or the module, and if the language or its compiler is the
+limit, write down what exactly it lacks.
+
+## What has moved
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
@@ -21,9 +39,15 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Silhouettes of pictures: clean masks, outlines, turned profiles | `engine/fledge/silhouettes.fdg` | C++ of `libraries/modeling` |
 | Text and SVG as flat outlines | `engine/fledge/contours.fdg`, `svg.fdg` | C++ of `libraries/modeling` |
 | Regions, caps and bevels of solid text, SVG and outlines | `engine/fledge/outlines.fdg` | C++ of `libraries/modeling` |
-| Field of a generated navigation mesh | `engine/fledge/nav_field.fdg` | C++ of `engine/nav/NavMeshGeneration.h` |
+| Navigation mesh from triangles | package `navigation/ground`, `engine/fledge/nav_ground.fdg` | `engine/nav/NavMeshGeneration.h`, `GpuNavGeneration.h` |
 | Rectangles and portals of a navigation mesh | `engine/fledge/nav_rooms.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Paths over a navigation mesh: search, off-mesh links, funnel | `engine/fledge/nav_path.fdg` | C++ of `engine/nav/NavMesh.h` |
+| Right-to-left text: UTF-8, joined Arabic letters, the order of a line | `engine/fledge/text_direction.fdg` | C++ of `engine/i18n/TextDirection.cpp` |
+| Language tags, plural forms, placeholders, pseudo-localization, keys in UI markup | `engine/fledge/locale_text.fdg` | C++ of `engine/i18n/Localization.cpp` |
+| What MARKUP takes out of texts and pictures before they leave the device | `engine/fledge/redact.fdg` | C++ of `engine/markup/MarkupRedact.h` |
+| JSON of game data with comments, rules.json put together from its files, entries that extend others | `engine/fledge/game_data.fdg` | C++ of `engine/data/JsonCompose.cpp` |
+| Tables of texts, their checks, the round trip of a translation, texts of the data of a game | `engine/fledge/string_table.fdg` | C++ of `engine/i18n/{Translation,SourceStrings}.cpp`, half of `Localization.cpp` and `ProjectLocalization.cpp` |
+| SHA-256, HMAC, CRC-32, Adler-32, base64, hex, PNG files without compression | `engine/fledge/digests.fdg` | C++ of `engine/data/{Sha256,Base64,Checksums,PngWriter}.h`, `engine/meta/Encoding.cpp`, `engine/pack/Sha256.cpp` |
 | Shader of the gradient sky | `engine/render/shaders/sky_dome.fdg`, `colour.fdg` | GLSL and MSL of `SkyDomeShaders.h` |
 | Shaders of the selection outline, plane mirrors and the reactive mask of water sprites and particles | `engine/render/shaders/selection_outline.fdg`, `planar_mirror.fdg`, `sprite_reactive.fdg` | GLSL and MSL of `engine/render` |
 | Shaders that draw particles: quads, multiplied ones, many sources in one buffer, records of the GPU, display colours, round dots, snow crystals, small clouds | `engine/render/shaders/particle_*.fdg` with `particle_look.fdg` and `crystal.fdg` | GLSL and MSL of `engine/fx` |
@@ -58,22 +82,72 @@ works after every step. Code that Fledge already has as a package or in its stan
 | The light of the sky in all roughness bands; rings on the water that a view sees | `engine/compute/shaders/sky_light.fdg`, `ripples.fdg` | the texts in `EnvironmentIblGpu.h`, `NereidRippleGpu*.h` |
 | What the shaders of texture graphs call: noise, the patterns, MACRO relief, formulas | `engine/render/shaders/texture_patterns.fdg`, `macro_morph.fdg`, `texture_formula.fdg` | `TextureGraphGpuPatterns.h`, texts in `engine/render/graph` |
 | Compute shaders of magnets, resonance, shadows that carry, the LIQUA fluids, voxels of a mesh, convex hulls, sliding ground, heat and splats; cells, lines and ways on a planet, ORCA, ways through gates, points on a sphere, distances to simple bodies and meshes; trees of boxes and voxels, grids, casts and swept boxes, pairs of convex bodies, Delaunay fans, portals, occluders, casters of shadows; the draw commands of a scene, what is hidden behind the last picture, the clusters of STRATA | `engine/compute/shaders/*.fdg` | GLSL and MSL text in the headers of their twins (`Gpu*.h`) |
+| Planar geometry, Voronoi, contact faces and their cache, sweeps | package `geometry` (no caller in the engine) | `Geometry2D.h`, `GeometryClip.h`, `Voronoi.h`, `GeometryManifold.h`, `GeometryContactCache.h`, `GeometrySweep.h` of `libraries` |
+| Distributions, sequences and even points | `random`, package `sampling` (no caller in the engine) | `RandomSampling.h`, `RandomSequences.h`, `SpatialSampling.h`, `BlueNoise.h` of `libraries` |
+| Grids: distances, connected parts, spreading values, masks, watershed; the same in space | package `grid` | `Grid.h`, `GridFields.h`, `GridSimd.h`, `GridVolume.h`, `GridWatershed.h` of `libraries` |
+| Noise: value, gradient, simplex, cellular, octaves, warp, curl | package `noise` | `Noise.h`, `NoiseBatch.h`, `NoiseSimd.h` of `libraries` |
+| Numbers beyond 64 bits and their text in 13 languages | package `bignum` | `strategy/BigNumber.h` of `libraries` |
+| Walks, order, cheapest ways and parts of graphs | package `graphs` | `engine/core/Graphs.h`, `GraphFlow.h`, `GraphAnalysis.h` |
+| The search for a move in games of two sides, for Fledge code only | package `gametree` | `bots/TurnSearch.h` of `libraries` |
+| How far apart convex bodies are, how deep in each other; rays, overlaps and nearest points of simple shapes | package `geometry` | `Geometry3D.h`, `GeometryDistance.h`, `GeometryConvex.h`, `GeometryEPA.h`, `GpuConvexReference.h` of `libraries` |
+| Boxes that move, all pairs that meet, for Fledge code only | package `spatial` | `DynamicAabbTree.h`, `SweepAndPrune.h`, `IncrementalSap.h` of `engine/spatial` |
+| Compression in the format of zstd | package `zstd` | `third_party/zstd` |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
+
+## Areas
+
+Several sessions move code at the same time. Each works on its own branch in the code of its area and brings every
+finished stage to the shared branch of the port. The first table above has the parts from before the split.
+
+`python3 tools/fledge/progress.py` counts how much of each area has moved. Every report to the owner names the whole
+percentage.
+
+| Area | Code |
+| --- | --- |
+| [core](fledge/core.md) | navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads`, `mods`, `atlas`, `assets`, `pulse`, `livepatch`, `collab` |
+| [render](fledge/render.md) | `render`, `compute` and what is left of the shaders |
+| [gfx](fledge/gfx.md) | `gfx` |
+| [view](fledge/view.md) | `view`, `fx`, `ui`, `splash`, `spine` |
+| [sim](fledge/sim.md) | `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `destruction`, `vehicles`, `neural`, `toolkit`, `animation`, `scene`, `libraries`, `plugins` |
+| [world](fledge/world.md) | `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots` |
+| [media](fledge/media.md) | `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr` |
+| [apps](fledge/apps.md) | Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps` |
+| [clients](fledge/clients.md) | `apps/client`, `apps/actor`, `games`, `examples` and their Lua |
+
+So that the work of two areas does not meet in one file, each area has its own:
+
+- `engine/fledge/exports/<area>.fdg`: its `@export` functions. `nemi_fdg.fdg` only names these files; do not add functions there.
+- `platform/cmake/fledge/<area>.cmake`: its tests, one line each: `nemi_fledge_test(name)`. CMake finds the `.cpp` files of `engine/fledge`
+  itself.
+- `docs/fledge/<area>.md`: its table of parts, its measurements and its differences from the C++.
+- `docs/features/fledge-<area>.json`: its manifest. `docs/agent-handoffs/fledge-<area>-<stage>.md`: its handoffs.
+
+`engine/fledge/generated` belongs to nobody. A stage brings it along; when two meet there, Git keeps one side and reports a conflict:
+
+```sh
+git fetch origin claude/project-thread-85kgdi && git merge FETCH_HEAD
+python3 tools/fledge/generate.py && git add engine/fledge/generated && git commit --no-edit
+```
+
+Then build `nemi_fledge`, run `ctest -R fledge_` and push. If somebody pushed in between, do it again. Never force a push there.
+Changes to a file of another area, to `Call.h`, `real.fdg`, the lock of the packages or the version of the compiler: tell the other
+sessions first, as every one of them has to make the generated files again.
 
 ## Files
 
-- `engine/fledge/nemi_fdg.fdg` is the root of the library: every `@export` there is a C function. Other modules sit
+- `engine/fledge/nemi_fdg.fdg` is the root of the library. Every `@export` in it and in `exports` is a C function. Other modules sit
   next to it. `fledge.toml` and `fledge.lock` pin the packages.
 - `engine/fledge/generated` holds the C that the compiler makes from it. It is committed, so building the engine needs
   no Fledge compiler. Do not edit it.
 - C++ code does not call the C functions. It uses a small header next to them, such as `engine/fledge/MeshReduce.h`,
   which checks the input, copies the results and frees the memory of the thread.
 - The CMake target is `nemi_fledge` (`platform/cmake/Fledge.cmake`).
+- Studio and the editor have a second library, `apps/editor/fledge` ([apps](fledge/apps.md#the-library-of-the-editor)).
 
 After a change in a `.fdg` file:
 
 ```sh
-cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg nav_rooms.fdg shapes.fdg exact.fdg delaunay.fdg rounding.fdg geodesic.fdg && fledge test nemi_fdg.fdg
+cd engine/fledge && fledge fmt *.fdg exports/*.fdg && fledge test nemi_fdg.fdg
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 
@@ -188,19 +262,18 @@ on 28 December 2026.
 - Record what the C++ gives before you delete it, and keep the numbers in a test (`tests/fledge`). For the simplifier
   these are 16 meshes with the result of meshoptimizer, for the unwrap 12 with that of xatlas,
   for the fonts 5 files with the answers of stb_truetype, for the booleans 7 pairs of bodies,
-  for the navigation field digests of 4 scenes, for bevels and halves 9 cases.
+  for bevels and halves 9 cases.
 - Where the C++ has an error, the port need not repeat it; say so here. xatlas takes 0.0 and -0.0 as different places and
   leaves a cut there, the port joins them. Where two corners of a
   Voronoi cell lie at one angle, the C++ kept the order that the `std::sort` of the platform gave; the port keeps that in
-  which they were found. xatlas also gave other last bits with another C library; the port does not.
+  which they were found. The search for keys in UI markup gave up at a quote without a second one and so lost the keys after
+  the last attribute; the port finds them. xatlas also gave other last bits with another C library; the port does not.
 - Measure both. The simplifier in Fledge takes about 1.3 to 1.5 times as long as the C++ on Linux; it runs at import, not
   in a frame. The unwrap takes about 0.6 of the time of xatlas. A picture of a glyph takes 1.4 to 1.8 times as long as
   with stb_truetype, about 10 microseconds, once for each glyph and size. A short call costs 0.1 to 0.2 microseconds, so
-  the UI keeps the distances of pairs of letters. Booleans take about a ninth of the time of the C++ before,
-  the navigation field as long as before, bevels about half as long. Code of the frame has to be as fast as what it replaces.
+  the UI keeps the distances of pairs of letters. A pattern with values takes 0.27 microseconds instead of 0.04, a line of Arabic as long as before. Booleans take about a ninth of the time of the C++ before, bevels about half as long. Code of the frame has to be as fast as what it replaces.
 - Keep the licence of ported code in `engine/fledge/licenses` and in `third_party/notices.json`.
-- The rules for GPU twins and SIMD ([architecture](agents/contracts/architecture-common.md)) hold for Fledge as for C++. The navigation
-  field has a GPU twin (`GpuNavGeneration.h`); both give the same words.
+- The rules for GPU twins and SIMD ([architecture](agents/contracts/architecture-common.md)) hold for Fledge as for C++.
 
 `GPU-TWIN: exempt` and `SIMD: exempt` for the simplifier, the triangle order and the unwrap: import-time work whose
 results have to be the same to the bit on every platform; each step depends on the one before. For booleans, cells, bevels and halves: work

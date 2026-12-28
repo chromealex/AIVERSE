@@ -1,10 +1,10 @@
 // NAV composite planner: different algorithms for different parts of one map. Checks: grid quadrants solved by
 // grid A*, JPS, Theta* and the navigation mesh joined by grid transitions (reachability equals a whole-grid A*,
 // every segment walkable, costs between the straight distance and the grid path, abstract A* equals Dijkstra);
-// a grid region next to an open field of circles; off-mesh links (teleport, disabled, one-way); a dirty region
+// off-mesh links (teleport, disabled, one-way); a dirty region
 // recomputed after an edit equals a fresh planner; string pulling across regions keeps link ends.
 // Standalone (headers + Fixed.cpp, FixedMath.cpp).
-#include "engine/nav/CompositeRegions.h"
+#include "tests/libraries/nav_composite_regions.h"
 #include <type_traits>
 #include <cmath>
 #include <cstdio>
@@ -165,61 +165,11 @@ void dirtyRegion() {
     std::printf("composite dirty region PASS (%zu cached legs before the edit, %u routes equal a fresh planner)\n", cached, same);
 }
 
-void circlesField() {
-    // west: grid A* with walls (x < 24); east: an open field of circles (x >= 24); transitions every 2 units on x = 24
-    NavGrid g(24, 32);
-    Rng r(5);
-    for (uint32_t i = 0; i < g.cells(); ++i) if (r.next() % 100 < 15) g.cost[i] = 0;
-    CompositeGridFrame f;
-    CompositeGridRegion west(g, f, CompositeGridRegion::AStar, 0, 0, 24, 32);
-    std::vector<NavCircle> cs;
-    for (int i = 0; i < 14; ++i) cs.push_back({{fx(27 + int(r.next() % 30)), fx(1 + int(r.next() % 30))}, fx(1 + int(r.next() % 3), 2)});
-    CircleNavigation circ;
-    CircleNavConfig cfg; cfg.agentRadius = fx(1, 4);
-    CHECK(circ.build(cs, cfg));
-    CompositeCircleRegion east(circ);
-    std::vector<CompositeTransition> ts;
-    for (int y = 0; y < 32; y += 2) {
-        if (!g.passable(23, y)) continue;
-        const Vec2 in = f.center(23, uint32_t(y)), out{fx(24) + fx(1, 2), in.y};
-        if (circle_detail::insideAny(circ.circles(), out, cfg.skin)) continue;
-        ts.push_back({0, 1, in, out, 0});
-    }
-    CompositePlanner p;
-    buildComposite(p, {west, east}, [](Vec2 v) { return v.x < fx(0) || v.y < fx(0) || v.y >= fx(32) || v.x >= fx(60) ? kCompositeNone : v.x < fx(24) ? 0u : 1u; }, ts);
-    uint32_t routes = 0, arcsSeen = 0;
-    for (int t = 0; t < 60; ++t) {
-        const uint32_t a = r.next() % g.cells();
-        if (!g.cost[a]) continue;
-        const Vec2 pa = f.center(a % 24, a / 24), pb{fx(26 + int(r.next() % 32)), fx(int(r.next() % 32)) + fx(1, 2)};
-        if (circle_detail::insideAny(circ.circles(), pb, cfg.skin)) continue;
-        const auto path = p.findPath(pa, pb);
-        if (!path.reached) continue;
-        ++routes;
-        bool crossed = false;
-        for (const auto& st : path.steps) crossed |= st.kind == CompositeStep::Cross;
-        CHECK(crossed);
-        for (size_t i = 1; i < path.points.size(); ++i) {
-            const Vec2 u = path.points[i - 1], v = path.points[i];
-            if (u.x < fx(24) && v.x < fx(24)) CHECK(walkable(g, u, v));
-            else if (u.x >= fx(24) && v.x >= fx(24)) {
-                // arc chords may cut the circle by its sagitta: test against circles shrunk by 1/16
-                std::vector<NavCircle> shrunk = circ.circles();
-                for (auto& c : shrunk) c.r = c.r - fx(1, 16);
-                CHECK(circle_detail::segmentClear(shrunk, u, v, Real{}));
-            }
-        }
-        for (const auto& st : path.steps) arcsSeen += st.kind == CompositeStep::Leg && st.region == 1 && st.last > st.first + 1;
-    }
-    CHECK(routes > 20);
-    std::printf("composite grid + circles PASS (%u routes, %u circle legs with arcs/tangents)\n", routes, arcsSeen);
-}
 } // namespace
 
 int main() {
     static_assert(Source<GridSource> && !std::is_polymorphic_v<GridSource>);
-    static_assert(std::is_aggregate_v<CompositeGridRegion> && std::is_aggregate_v<CompositeMeshRegion> &&
-                  std::is_aggregate_v<CompositeCircleRegion>);
+    static_assert(std::is_aggregate_v<CompositeGridRegion> && std::is_aggregate_v<CompositeMeshRegion>);
     // Changing a selector invalidates both successful and failed cached legs.
     CompositePlanner plan;
     plan.build({0}, [](Vec2) { return 0u; },
@@ -236,7 +186,6 @@ int main() {
     quadrants();
     links();
     dirtyRegion();
-    circlesField();
     if (failures) { std::fprintf(stderr, "nav_composite: %d failures\n", failures); return 1; }
     std::printf("nav_composite PASS\n");
     return 0;

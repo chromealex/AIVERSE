@@ -1,0 +1,113 @@
+// C functions of the parts that belong to views, effects and the interface.
+use fx_effect
+use fx_read
+use fx_shapes
+use fx_write
+use json
+use minimap
+use reflect
+use ui_colour
+use ui_patch
+use ui_reader
+use ui_touch
+
+// The picture of a flat map (engine/fledge/MapPicture.h). `at` has the borders of the part that is shown, `sizes` the pixels of the picture and
+// the cells of the map.
+fn _area(at: [f32], sizes: [int]) -> minimap.Area {
+	return minimap.Area { left: at[0], top: at[1], right: at[2], bottom: at[3], wide: sizes[0], high: sizes[1], columns: sizes[2], rows: sizes[3] }
+}
+
+@export(nemi_fdg_minimap_ground) fn map_ground(at: [f32], sizes: [int], cells, painted: [u8], painted_sizes, out: [int]) {
+	minimap.ground(_area(at, sizes), cells, painted, painted_sizes, out)
+}
+
+@export(nemi_fdg_minimap_fog) fn map_fog(at: [f32], sizes: [int], seen: [u8], pixels: [int]) {
+	minimap.fog(_area(at, sizes), seen, pixels)
+}
+
+@export(nemi_fdg_minimap_dots) fn map_dots(at: [f32], sizes: [int], places: [f32], colours, pixels: [int]) {
+	minimap.dots(_area(at, sizes), places, colours, pixels)
+}
+
+@export(nemi_fdg_minimap_marks) fn map_marks(at: [f32], sizes: [int], places: [f32], colours: [int], rings: [u8], pixels: [int]) {
+	minimap.marks(_area(at, sizes), places, colours, rings, pixels)
+}
+
+@export(nemi_fdg_minimap_frame) fn map_frame(at: [f32], sizes: [int], places: [f32], square: bool, pixels: [int]) {
+	minimap.frame(_area(at, sizes), places, square, pixels)
+}
+
+// Effects of particles as JSON (engine/fledge/EffectFile.h). The effect goes over in the binary form of `reflect`.
+struct EffectFile {
+	errors: [str]
+	effect: fx_effect.Effect
+}
+
+// Empty for a text that is no JSON.
+@export(nemi_fdg_effect_read) fn effect_read(text, place: str, exact: bool) -> [u8] {
+	let errors: [str] = []
+	if let v = json.parse(text) { return reflect.encode(EffectFile { errors, effect: fx_read.read(v, place, exact, errors) }) }
+	return []
+}
+
+// Empty for bytes that are no effect.
+@export(nemi_fdg_effect_write) fn effect_write(effect: [u8]) -> str {
+	if let e = reflect.decode(fx_effect.Effect, effect) { return fx_write.write(e) }
+	return ""
+}
+
+// Particles without files (engine/fx/FxShapes.h).
+@export(nemi_fdg_fx_shape) fn fx_shape(name: str) -> [f32] = fx_shapes.shape(name).vertices
+@export(nemi_fdg_fx_shape_corners) fn fx_shape_corners(name: str) -> [int] = fx_shapes.shape(name).corners
+@export(nemi_fdg_fx_pictures) fn fx_pictures() -> [u8] = fx_shapes.pictures()
+
+// Colours of the interface (engine/ui/UiColor.h).
+@export(nemi_fdg_ui_linear) fn ui_linear(c: f32) -> f32 = ui_colour.linear(c)
+@export(nemi_fdg_ui_encoded) fn ui_encoded(light: f32) -> f32 = ui_colour.encoded(light)
+@export(nemi_fdg_ui_premultiply) fn ui_premultiply(pixels: [u8]) { ui_colour.premultiply(pixels) }
+
+// Stretched pictures (engine/ui/UiPatch.h). `cuts` has x, y, width and height of the outer, the inner, the crest and the fill rectangle.
+fn _rect(r: [int], i: int) -> ui_patch.Rect = ui_patch.Rect { x: r[i], y: r[i+1], w: r[i+2], h: r[i+3] }
+
+fn _cuts(r: [int]) -> ui_patch.Cuts = ui_patch.Cuts { outer: _rect(r, 0), inner: _rect(r, 4), crest: _rect(r, 8), fill: _rect(r, 12) }
+
+@export(nemi_fdg_ui_patch_mode) fn ui_patch_mode(name: str) -> int = ui_patch.mode(name)
+@export(nemi_fdg_ui_patch_sound) fn ui_patch_sound(cuts: [int]) -> bool = ui_patch.sound(_cuts(cuts))
+@export(nemi_fdg_ui_patch_cells) fn ui_patch_cells(cuts: [int], width, height: int, density: f32) -> [ui_patch.Cell] {
+	return ui_patch.cells(_cuts(cuts), width, height, density)
+}
+
+@export(nemi_fdg_ui_patch_samples) fn ui_patch_samples(mode, extent, source: int, scale: f32) -> [int] {
+	return ui_patch.samples(mode, extent, source, scale)
+}
+
+@export(nemi_fdg_ui_patch_quads) fn ui_patch_quads(cuts, modes: [int], picture: [f32], width, height: int, density: f32) -> [f32] {
+	return ui_patch.quads(_cuts(cuts), modes, picture, width, height, density)
+}
+
+// The screen reader (engine/ui/UiScreenReader.h). `flags`: can be checked, is checked, cannot be used, hides its text.
+@export(nemi_fdg_ui_role) fn ui_role(role, language: str) -> str = ui_reader.role_word(role, language)
+@export(nemi_fdg_ui_describe) fn ui_describe(role, name, value, about: str, level: int, flags: [u8], language: str) -> str {
+	return ui_reader.describe(ui_reader.Element { role, name, value, about, level, checkable: flags[0]!=0, checked: flags[1]!=0, disabled: flags[2]!=0, password: flags[3]!=0 }, language)
+}
+
+@export(nemi_fdg_ui_collapse) fn ui_collapse(text: str) -> str = ui_reader.collapse(text)
+
+// A finger on a list (engine/ui/UiTouchScroll.h).
+fn _touch(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32]) -> ui_touch.Touch = ui_touch.Touch { rules, words, now, times, spots }
+
+@export(nemi_fdg_ui_touch_begin) fn ui_touch_begin(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], at: f64) -> bool {
+	return ui_touch.begin(_touch(rules, words, now, times, spots), at)
+}
+
+@export(nemi_fdg_ui_touch_move) fn ui_touch_move(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], dx, dy: f32, at: f64, way: [f32]) {
+	ui_touch.move(_touch(rules, words, now, times, spots), dx, dy, at, way)
+}
+
+@export(nemi_fdg_ui_touch_end) fn ui_touch_end(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], at: f64) -> bool {
+	return ui_touch.end(_touch(rules, words, now, times, spots), at)
+}
+
+@export(nemi_fdg_ui_touch_step) fn ui_touch_step(rules: [f32], words: [int], now: [f32], times: [f64], spots: [f32], dt: f32, way: [f32]) {
+	ui_touch.step(_touch(rules, words, now, times, spots), dt, way)
+}

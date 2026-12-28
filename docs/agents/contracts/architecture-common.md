@@ -118,6 +118,22 @@ twin moves large batches to the GPU, the SIMD path makes the CPU reference and t
   add its vector path with a parity test, or record why not. The kernel table in `docs/simd.md` lists what is
   vectorized, its parity test and the measured speedup.
 
+## New code is Fledge, not C++ or Lua (owner rule, 2026-12-28)
+
+**New code is written in [Fledge](https://github.com/chromealex/fledge) instead of C++ and Lua.** This covers the engine,
+its libraries and tools, shaders, plugins, mods, tests and the logic and UI of games. It replaces the rule of 2026-12-05
+that gameplay is C++ and UI logic is Lua. From 6.0.0 the engine itself has no C++.
+
+- **Use what Fledge has.** Look in its standard library and `packages/` first. Do not write such code again here.
+- **Where.** `engine/fledge` for the CPU, `engine/render/shaders` and `engine/compute/shaders` for the GPU. How to build and
+  check them: [Fledge in the engine](../../fledge-in-engine.md).
+- **Existing C++ and Lua.** A fix may stay in the language of its file. Do not grow such files with new features, and do
+  not port a part on the side: the port has its own order in the guide.
+- **Bridges.** Where the engine cannot call Fledge yet (registration of native modules, scripts of UI documents, APIs of a
+  platform), write only the smallest bridge in the old language, keep the logic in Fledge and name the bridge in the
+  handoff. If that is not possible either, say so in the handoff and why.
+- The other rules hold for Fledge code too: ECS only, determinism, GPU twins, no genre split, tests.
+
 ## ECS only — no object model, ever (owner rule, 2026-12-14)
 
 **Every engine and game system is written for ECS: data lives in components, logic lives in systems. Nemi never
@@ -421,6 +437,7 @@ geometry) and the client no longer fitted in memory. Before a pack goes into a g
 
 ## 6. Code style
 
+- New code is Fledge (rule above), formatted with `fledge fmt`. The points below are for the C++ that is left.
 - C++20, no exceptions in per-frame/per-tick paths (loaders may throw `std::runtime_error` with
   readable messages), no RTTI-heavy designs, no global singletons beyond platform state.
 - Concise code; comments explain *why*, not what. Keep files focused (< ~1000 lines).

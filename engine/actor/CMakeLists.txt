@@ -1,12 +1,12 @@
 add_library(nemi_world STATIC ../../engine/world/LocomotionMap.cpp ../../engine/world/SpatialWorld.cpp ../../engine/world/ChunkScene.cpp ../../engine/world/ChunkStreamer.cpp
     ../../engine/world/AsyncChunkStream.cpp ../../engine/world/WorldAssets.cpp
     ../../engine/world/TriangleCollision.cpp ../../engine/world/CollisionStream.cpp)
-target_link_libraries(nemi_world PUBLIC nemi_engine nemi_pack nemi_zstd_dec)
+target_link_libraries(nemi_world PUBLIC nemi_engine nemi_pack)
 if(NOT EMSCRIPTEN)
     target_link_libraries(nemi_world PUBLIC Threads::Threads)
 endif()
 add_library(nemi_content_reader STATIC ../../engine/platform/ContentReader.cpp)
-target_link_libraries(nemi_content_reader PUBLIC nemi_pack nemi_zstd_dec)
+target_link_libraries(nemi_content_reader PUBLIC nemi_pack)
 add_library(NEMI::world ALIAS nemi_world)
 add_library(nemi_actor STATIC ActorModule.cpp ActorMotor.cpp ActorSystems.cpp ActorProjectiles.cpp ActorStreaming.cpp ActorRegionOwnership.cpp ActorRegionAdmission.cpp ActorRegionResidency.cpp ActorMelee.cpp ActorGridBodies.cpp ActorLastStanding.cpp ActorVehicles.cpp ActorBuildings.cpp ActorBots.cpp)
 # Hitscan selection is a shared native ECS capability, not actor-private logic.
@@ -19,7 +19,7 @@ target_link_libraries(nemi_authority PUBLIC nemi_game nemi_actor nemi_net nemi_c
 add_library(NEMI::authority ALIAS nemi_authority)
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_actor_animation_actions_tests ../../tests/actor/animation_actions.cpp)
-    target_link_libraries(nemi_actor_animation_actions_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_actor_animation_actions_tests PRIVATE NEMI::MotionWeave)
     nemi_keep_test_asserts(nemi_actor_animation_actions_tests)
     add_test(NAME actor_animation_actions COMMAND nemi_actor_animation_actions_tests)
 endif()
@@ -48,11 +48,15 @@ if(NEMI_BUILD_SERVER AND NOT EMSCRIPTEN)
     endif()
 endif()
 # Actor projects run in the one game client (apps/client/main.cpp: game.json "module" "actor").
-if(TARGET nemi_client AND NEMI_DESKTOP AND NOT NEMI_SCENE_CLIENT AND NEMI_GAME_WITH_ACTOR_SYSTEMS)
-    target_sources(nemi_client PRIVATE ../../apps/actor/client.cpp)
-    target_link_libraries(nemi_client PRIVATE NEMI::libraries)   # apps/actor/client.cpp uses library headers
-    target_compile_definitions(nemi_client PRIVATE NEMI_CLIENT_ACTOR=1 NEMI_CLIENT_COMMANDER=1)
-    target_link_libraries(nemi_client PRIVATE nemi_authority nemi_render2d nemi_audio nemi_fx NEMI::MotionWeave NEMI::View nemi_roads_view)
+# Every platform: NEMI_CLIENT_TARGET is "main" (a shared library) on Android, nemi_client elsewhere.
+if(NEMI_BUILD_CLIENT AND NOT NEMI_SCENE_CLIENT AND NEMI_GAME_WITH_ACTOR_SYSTEMS)
+    target_sources(${NEMI_CLIENT_TARGET} PRIVATE ../../apps/actor/client.cpp)
+    target_link_libraries(${NEMI_CLIENT_TARGET} PRIVATE NEMI::libraries)   # apps/actor/client.cpp uses library headers
+    target_compile_definitions(${NEMI_CLIENT_TARGET} PRIVATE NEMI_CLIENT_ACTOR=1)
+    target_link_libraries(${NEMI_CLIENT_TARGET} PRIVATE nemi_authority nemi_render2d nemi_audio nemi_fx NEMI::MotionWeave NEMI::View nemi_roads_view)
+    if(NEMI_DESKTOP)   # a server match with both sides, played from above (apps/client/ClientCommander.cpp)
+        target_compile_definitions(${NEMI_CLIENT_TARGET} PRIVATE NEMI_CLIENT_COMMANDER=1)
+    endif()
 endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_actor_transport_tests ../../tests/actor/transport.cpp)

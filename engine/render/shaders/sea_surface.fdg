@@ -25,10 +25,14 @@ fn corner(lens: sea_lens.Lens, waves, levels: [vec4], moves: texture2d_array, mo
 	let turn = 6.2831855*float(s)/lens.size.z
 	let radius = lens.a.w
 	let t = arc/radius
-	let h = sin(t*0.5)
+	// A graphics card may take sin() to a two thousandth only, and near the eye the angle at the middle of a body is far below that: rings fell
+	// together in steps of metres.
+	let t2 = t*t
+	let along = select(radius*sin(t), arc*(1.0-t2*(1.0-t2*0.05)/6.0), t<0.25)
+	let down = select(radius*(1.0-cos(t)), arc*t*0.5*(1.0-t2*(1.0-t2/30.0)/12.0), t<0.25)
 	let side = lens.a.xyz*cos(turn)+lens.b.xyz*sin(turn)
-	let p = side*(radius*sin(t))-lens.up.xyz*(lens.up.w+2.0*radius*h*h)
-	let up = normalize(lens.up.xyz*cos(t)+side*sin(t))
+	let p = side*along-lens.up.xyz*(lens.up.w+down)
+	let up = normalize(lens.up.xyz*(radius-down)+side*along)
 	let l = length(p)
 	let space = max(arc*lens.grid.x, 0.02)
 	var nearer = float(0.0)
@@ -61,7 +65,7 @@ fn corner(lens: sea_lens.Lens, waves, levels: [vec4], moves: texture2d_array, mo
 			beach = vec3(0.0, m.z*(1.0-share), share)
 			if lift>0.0&&top>0.01&&z<top {
 				let on = smoothstep(0.4, 0.1, d)*lift
-				beach.x = (smoothstep(0.7, 0.4, d)+smoothstep(0.1, -0.05, d))*lift
+				beach.x = smoothstep(0.7, 0.4, d)+smoothstep(0.1, -0.05, d)
 				m.x *= 1.0-on
 				m.y *= 1.0-on
 				// Under an eye that lies on the sand as well, or it looks at bare sand below the film.
@@ -271,10 +275,15 @@ fn shore(lens: sea_lens.Lens, depth, sheet: texture2d, sheet_sampler: sampler, p
 	var h = float(-60.0)
 	var below = vec3(place.uv, 0.0)
 	if lens.more.x>0.0 {
-		if place.dist>500.0 {
+		if place.dist>80.0 {
 			let far = sea_lens.sheet_far(lens, depth, sheet, sheet_sampler, place.uv, -place.eye, place.dist)
 			s = far.sheet
 			h = far.shore
+			let own = sea_lens.shore_at(lens, depth, sheet, place.uv)
+			if own>0.0&&size(depth).x>=int(lens.size.x*0.9)&&sea_lens.land_before(lens, depth, place.uv, -place.eye, place.dist) {
+				s.w = own
+				h = own
+			}
 		} else {
 			s = sea_lens.sheet_at(lens, depth, sheet, sheet_sampler, place.uv)
 			h = sea_lens.shore_at(lens, depth, sheet, place.uv)
@@ -375,14 +384,23 @@ fn surface(
 	let lean_in = clamp(rise*surf.w, vec2(-0.7), vec2(0.7))*smoothstep(3.0, 0.6, pixel)*(1.0-far)
 	let bent = (slope.seen-lean_in)*still
 	let rough = slope.rough*still
+	// Surf lies on a beach. On a wall, and where the picture goes from a rock to the water behind it, the shallows are a line thinner than a pixel:
+	// white dashes. fall: of the bed from one pixel to the next.
+	let fall = max(fwidth(deep), fwidth(soft))
+	let calm = still*mix(1.0, smoothstep(1.2, 0.5, fall*nu/pixel), far)
 	// Fronts thinner than a pixel: their mean.
 	let face = 0.12*8.98*sqrt(waves[1].w*max(soft, 0.02))*max(nu, 0.05)/pixel
-	var foam = (slope.foam+mix(0.10*surf.z, surf.y, smoothstep(0.5, 2.0, face))*smoothstep(6.0, 1.5, pixel))*still
+	var foam = (slope.foam+mix(0.10*surf.z, surf.y, smoothstep(0.5, 2.0, face))*smoothstep(6.0, 1.5, pixel))*calm
 	let m = normalize(up-waves[0].xyz*bent.x-waves[1].xyz*bent.y)
 
 	// What needs the next pixels too is worked out for each of them, before one ends.
 	let behind = sea_lens.ground_far(lens, depth, uv, -eye)
-	let sand_at = sea_waves.place(waves, -eye*behind)
+	// A wave runs up sand only. The bed around the eye knows no land higher than two metres, so the foot of a wall is flat to it: the picture tells
+	// how steep the ground is.
+	let ground_at = -eye*behind
+	let wall = cross(dpdx(ground_at), dpdy(ground_at))
+	let gentle = smoothstep(0.72, 0.88, abs(dot(wall, up))/max(length(wall), 1e-12))
+	let sand_at = sea_waves.place(waves, ground_at)
 	let sand_dx = dpdx(sand_at)
 	let sand_dy = dpdy(sand_at)
 	let q_dx = dpdx(q)
@@ -419,6 +437,7 @@ fn surface(
 	var share = float(0.0)
 	var fade = float(0.0)
 	var film = vec4(0.0)
+	var wet = place.wet
 	if has_sheet&&lens.more.z>0.0&&!coast.none&&corner.beach.x>0.0&&coast.height>-0.17 {
 		let g = sand_at
 		let wide = behind*lens.b.w
@@ -427,12 +446,17 @@ fn surface(
 		// Mostly the bed: every ripple of the sand would cut a tooth into the edge.
 		let h = mix(coast.height, sea_bed.height(levels, bed, g, l), 0.8)
 		let swash = sea_waves.swash(waves, g, h, slant, sea_bed.beach_open(levels, bed, g, l, slant, h).y, wide)
-		share = smoothstep(-0.17, 0.03, coast.height)*smoothstep(0.0, 0.3, corner.beach.x)*corner.beach.z
+		share = smoothstep(-0.17, 0.03, coast.height)*smoothstep(0.0, 0.3, corner.beach.x)
+		// Where that way fades out behind a bank, sand above the waves is dry: the mesh over it is no water, or its cells stand on the beach as
+		// dark teeth.
+		let edge = max(length(slant)*wide*2.0, 0.004)
+		wet *= 1.0-share*smoothstep(-edge, edge, coast.height-corner.beach.y)
+		share *= corner.beach.z
 		if share>0.0 {
 			let picture = foam_at(bubbles, bubbles_sampler, g-swash.slip+waves[19].xy*12.0, sand_dx, sand_dy, vec2(0.0), vec2(0.0), vec2(0.0))
 			film = beach(lens, waves, light, sky, sky_sampler, picture, slant+bent*0.12*min(swash.film.x*12.0, 1.0), swash.film, wide, eye, up, mu)
 		}
-		fade = smoothstep(8.5, 5.0, place.mesh*place.mesh*lens.b.w/max(lens.up.w, 0.3))
+		fade = smoothstep(8.5, 5.0, place.mesh*place.mesh*lens.b.w/max(lens.up.w, 0.3))*gentle
 	}
 	if share>=1.0 { return Seen { light: vec4(0.0), beach: film, share: 1.0, fade: fade, normal: m, sharp: 0.0, air: dist } }
 
@@ -457,7 +481,7 @@ fn surface(
 			let g = min(gap_width, pixel/max(dot(up, eye), 0.002))
 			cover *= mix(smoothstep(0.0, max(g, 0.0001), gap), 1.0, smoothstep(300.0, 500.0, dist))
 		}
-		cover *= place.wet
+		cover *= wet
 		if cover<=0.0 { return Seen { light: vec4(0.0), beach: film, share: share, fade: fade, normal: m, sharp: 0.0, air: dist } }
 	}
 

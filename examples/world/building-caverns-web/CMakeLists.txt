@@ -12,9 +12,11 @@ add_executable(buildings building.cpp
   "${engine_root}/engine/data/Json.cpp"
   "${engine_root}/engine/core/Fixed.cpp"
   "${engine_root}/engine/render/Model.cpp"
-  "${engine_root}/engine/render/TextureCodec.cpp"
-  "${engine_root}/engine/render/ImageDds.cpp"
-  "${engine_root}/third_party/zstd/zstddeclib.c")
+  "${engine_root}/engine/fledge/TextureFiles.cpp"
+  "${engine_root}/engine/fledge/generated/nemi_fdg.c")
+# The flags of platform/cmake/Fledge.cmake.
+set_source_files_properties("${engine_root}/engine/fledge/generated/nemi_fdg.c" PROPERTIES COMPILE_OPTIONS
+  "-std=gnu11;-O3;-fwrapv;-fno-math-errno;-ffp-contract=off;-fno-strict-aliasing;-w;-D__wasi__;-mno-simd128;-fno-lto")
 foreach(target caverns buildings)
   target_include_directories(${target} PRIVATE "${engine_root}" "${engine_root}/libraries/include")
   target_compile_options(${target} PRIVATE -O2)

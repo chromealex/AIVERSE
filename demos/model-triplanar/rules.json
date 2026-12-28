@@ -22,6 +22,6 @@
     "seconds": 86400
   },
   "viewScripts": [
-    "scripts/view/gallery.lua"
+    "scripts/view/gallery.fdg"
   ]
 }

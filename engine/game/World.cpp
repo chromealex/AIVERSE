@@ -1,5 +1,5 @@
 // World rules (vision: Vision.cpp): creep, control points / flags / regions, tickets,
-// neutral creeps and wanderers (waves and victory conditions: lua/waves.lua, lua/victory.lua).
+// neutral creeps and wanderers (waves and victory conditions: StdRules.cpp).
 #include "Internal.h"
 #include "Encounters.h"
 #include <algorithm>
@@ -147,8 +147,5 @@ void sysNeutrals(Simulation& sim) {
     });
     for (auto& [e, p] : moves) core.moveTo(sim, e, p, Real::fromRatio(1, 2));
 }
-
-// waves: engine/game/lua/waves.lua (standard Lua library, std.waves)
-// victory: engine/game/lua/victory.lua (standard Lua library, std.victory)
 
 } // namespace nemi::game

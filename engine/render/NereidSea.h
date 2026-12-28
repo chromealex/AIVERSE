@@ -169,9 +169,11 @@ public:
 
 private:
     struct Open { float share=1, east=0, north=0; };                          // of the waves of an open sea; the way to it
+    struct Level { std::vector<float> height; std::vector<std::pair<std::int64_t,std::int64_t>> of; std::vector<Open> open, even; std::vector<float> ice; std::int64_t x=0, y=0; int next=0, blown=0, due=0, thawed=0; };
     static constexpr int kNearLevels=2;                                       // of 2 and 8 m: as far as the picture of a beach goes
     static constexpr int kCells=128, kLevels=6, kBlock=32, kRings=1200;       // the bed around the eye: levels of cells 2 m to 2 km; the grid by blocks of sectors
     static constexpr double kFine=2, kHalf=52;                                // metres of the finest cell; cells to the side that are always there
+    static constexpr int kAsks=256, kProbes=24;                               // places asked about the ground in a frame where all is known; of these in each near level
     static constexpr int kIcy=4; static constexpr double kCalm=300;            // the finest level that knows the ice; metres of whole ice that leave a third of the waves
     static constexpr float kLand=2.0f;                                         // higher land is the same to the water: a cliff must not end the surf off its foot
     static double cell(int l) { return kFine*double(1<<2*l); }
@@ -193,12 +195,12 @@ private:
             // By the water another ground has come than the one learnt here: the levels around the eye are told anew at once, see sweep().
             if (!step && k<kNearLevels && std::fabs(h-l.height[at])>.25f && std::min(h,l.height[at])<4 && std::max(h,l.height[at])>-1.5f && !sweep_[std::size_t(k)]) sweep_[std::size_t(k)]=kCells*kCells;
             if (h!=l.height[at]) { l.height[at]=h; if (step) fresh[std::size_t(k)]=true; else news(k); }
-            if (step) { l.due=std::min(l.due+4,kCells*kCells); l.open[at]=k==kLevels-1 ? Open{} : openOf(k+1,double(i)*c,double(j)*c); if (!l.ice.empty()) l.ice[at]=exact ? frozen(double(i)*c,double(j)*c) : iceNear(double(i)*c,double(j)*c,1e9); } };
+            if (step) { l.due=std::min(l.due+4,kCells*kCells); l.open[at]=l.even[at]=k==kLevels-1 ? Open{} : openOf(k+1,double(i)*c,double(j)*c); if (!l.ice.empty()) l.ice[at]=exact ? frozen(double(i)*c,double(j)*c) : iceNear(double(i)*c,double(j)*c,1e9); } };
         const auto enter=[&](int k) {                                       // what the step of the eye has brought in
             auto& l=level_[std::size_t(k)]; const double c=cell(k);
             const std::int64_t x=std::int64_t(std::floor(e/c))-kCells/2, y=std::int64_t(std::floor(n/c))-kCells/2;
             const bool first=l.height.empty();
-            if (first) { l.height.assign(kCells*kCells,0); l.open.assign(kCells*kCells,{1,0,0}); l.of.assign(kCells*kCells,{INT64_MIN,0}); if (host_.ice && k>=kIcy) l.ice.assign(kCells*kCells,0); }
+            if (first) { l.height.assign(kCells*kCells,0); l.open.assign(kCells*kCells,{1,0,0}); l.even=l.open; l.of.assign(kCells*kCells,{INT64_MIN,0}); if (host_.ice && k>=kIcy) l.ice.assign(kCells*kCells,0); }
             if (l.x==x && l.y==y && !first) return;
             l.x=x; l.y=y;
             for (int j=0;j<kCells;++j) for (int i=0;i<kCells;++i) if (l.of[std::size_t(wrap(y+j)*kCells+wrap(x+i))]!=std::pair{x+i,y+j}) {
@@ -212,7 +214,7 @@ private:
             if (order_.empty()) { order_.resize(kCells*kCells); for (std::size_t i=0;i<order_.size();++i) order_[i]=std::uint16_t(i);
                 std::sort(order_.begin(),order_.end(),[](int a, int b) { const auto far=[](int i) { const int x=2*(i%kCells)-kCells+1, y=2*(i/kCells)-kCells+1; return x*x+y*y; }; return far(a)!=far(b) ? far(a)<far(b) : a<b; }); }
             const auto cellAt=[&](int k, int i) { const auto& l=level_[std::size_t(k)]; if (!l.height.empty()) ask(k,l.x+i%kCells,l.y+i/kCells,true); };
-            for (int k=0;k<kNearLevels;++k) for (int i=0;i<24;++i) { probe_=(probe_+5167)%(kCells*kCells); cellAt(k,probe_); }
+            for (int k=0;k<kNearLevels;++k) for (int i=0;i<kProbes;++i) { probe_=(probe_+5167)%(kCells*kCells); cellAt(k,probe_); }
             const auto from=std::chrono::steady_clock::now(); bool on=false; int n=0;
             for (int k=0;k<kNearLevels;++k) for (int& left=sweep_[std::size_t(k)];left>0;) {
                 if (n++%32==0 && std::chrono::duration<double>(std::chrono::steady_clock::now()-from).count()>.0025) { on=true; break; }
@@ -220,7 +222,7 @@ private:
             const double dt=std::clamp(std::chrono::duration<double>(from-swept_).count(),0.,.1); swept_=from; unsure_=on ? 1 : std::max(0.,unsure_-dt*2); };
         const auto again=[&](int k) {                                       // tiles of the ground arrive: ask again, a little at a time
             auto& l=level_[std::size_t(k)]; const double c=cell(k); const std::int64_t x=l.x, y=l.y; auto& f=fresh[std::size_t(k)];
-            for (int i=0;i<(instant_ ? 0 : 256);++i) { l.next=(l.next+1)%(kCells*kCells); ask(k,x+l.next%kCells,y+l.next/kCells,true); }
+            for (int i=0;i<(instant_ ? 0 : kAsks-kProbes*kNearLevels);++i) { l.next=(l.next+1)%(kCells*kCells); ask(k,x+l.next%kCells,y+l.next/kCells,true); }
             for (int i=0,m=l.ice.empty() ? 0 : instant_ ? kCells*kCells : 64;i<m;++i) {
                 l.thawed=(l.thawed+1)%(kCells*kCells); const std::int64_t a=x+l.thawed%kCells, b=y+l.thawed/kCells; auto& was=l.ice[std::size_t(wrap(b)*kCells+wrap(a))];
                 if (const float now=frozen(double(a)*c,double(b)*c); now!=was) { was=now; news(k); }
@@ -230,31 +232,44 @@ private:
             for (int i=0;i<winds;++i) {
                 l.blown=(l.blown+1)%(kCells*kCells); const std::int64_t a=x+l.blown%kCells, b=y+l.blown/kCells; const std::size_t at=std::size_t(wrap(b)*kCells+wrap(a));
                 if (l.height[at]>1) continue;
-                const Open o=fetch(k,double(a)*c,double(b)*c); if (std::fabs(o.share-l.open[at].share)+std::fabs(o.east-l.open[at].east)+std::fabs(o.north-l.open[at].north)>.01f) { l.open[at]=o; f=true; }
-            } };
+                const Open o=fetch(k,a,b); if (std::fabs(o.share-l.open[at].share)+std::fabs(o.east-l.open[at].east)+std::fabs(o.north-l.open[at].north)>.01f) {
+                    l.open[at]=o; f=true; if (!instant_) for (int q=0;q<25;++q) if (const std::int64_t u=a+q%5-2, v=b+q/5-2; l.of[std::size_t(wrap(v)*kCells+wrap(u))]==std::pair{u,v}) l.even[std::size_t(wrap(v)*kCells+wrap(u))]=evenOut(l,u,v); }
+            }
+            if (instant_ && winds) for (int j=0;j<kCells;++j) for (int i=0;i<kCells;++i) l.even[std::size_t(wrap(y+j)*kCells+wrap(x+i))]=evenOut(l,x+i,y+j); };
         for (int k=kLevels-1;k>=0;--k) if (seen(k)) { enter(k); if (instant_) again(k); }
         if (instant_ || !host_.heights) { sweep_={}; unsure_=0; } else if (seen(0)) sweep();
         // The levels take turns: one a frame where all is known, and as many as go into two milliseconds where something is new.
         if (!instant_) for (int i=0, turn=turn_++%kLevels;i<kLevels;++i) if (const int k=(turn+i)%kLevels; seen(k) && (i==0 || level_[std::size_t(k)].due>0)) { if (i>0 && spent()>.002) { turn_=k; break; } again(k); }
         for (int k=0;k<kLevels;++k) if (fresh[std::size_t(k)]) {
             const auto& l=level_[std::size_t(k)];
-            sent_.resize(kCells*kCells*4); for (std::size_t i=0;i<l.height.size();++i) { const Open& o=l.open[i]; const float v[4]={std::min(l.height[i],kLand),o.share,o.east,o.north}; std::copy(v,v+4,&sent_[i*4]); }
+            sent_.resize(kCells*kCells*4); for (std::size_t i=0;i<l.height.size();++i) { const Open& o=l.even[i]; const float v[4]={std::min(l.height[i],kLand),o.share,o.east,o.north}; std::copy(v,v+4,&sent_[i*4]); }
             gfx::TextureUploadDesc u; u.x=k*kCells; u.width=u.height=kCells; u.rowPitchBytes=kCells*16; u.slicePitchBytes=kCells*kCells*16; u.data=sent_.data(); dev.updateTextureRegion(bed_,u);
         }
     }
     // The share of an open sea's waves at a place and the way they come from. Waves grow as the root of the way the wind has over
     // water, up to 40 km here; half of the horizon open is an open beach. Twelve ways, in steps that grow. Under ice waves
     // lose themselves within some hundred metres, a swell somewhat later; what has passed the ice and the water left open in it make the rest.
-    Open fetch(int k, double e, double n) const {
-        static const auto ways=[] { std::array<std::array<double,2>,12> w; for (int a=0;a<12;++a) w[std::size_t(a)]={std::cos((a+.5)*kPi/6),std::sin((a+.5)*kPi/6)}; return w; }();
-        double sum=0, east=0, north=0;
-        for (const auto& [x,y]:ways) {
-            double way=0, last=0, pass=1;
-            for (double d=cell(k)*1.5;d<4e4;d*=1.4) { if (heightNear(k,e+x*d,n+y*d,d)>-.05f) break; const double s=icy_ ? double(iceNear(e+x*d,n+y*d,d)) : 0.0; way+=(d-last)*(1-s)*pass; if (s>0) pass*=std::exp(-(d-last)*s/kCalm); last=d; }
+    // An island comes between one of the ways from one cell to the next, and the share jumps. So cells beside each other look along other ways and in
+    // other steps, sixteen kinds in every four by four of them, and evenOut() takes their mean: 48 ways for the work of twelve.
+    Open fetch(int k, std::int64_t i, std::int64_t j) const {
+        static const auto ways=[] { std::array<std::array<double,2>,48> w; for (int a=0;a<48;++a) w[std::size_t(a)]={std::cos((a+.5)*kPi/24),std::sin((a+.5)*kPi/24)}; return w; }();
+        static const std::array<double,4> begin{1,std::pow(1.4,.25),std::pow(1.4,.5),std::pow(1.4,.75)};
+        double sum=0, east=0, north=0; const double e=double(i)*cell(k), n=double(j)*cell(k);
+        for (std::size_t a=std::size_t(i&3);a<48;a+=4) {
+            const auto [x,y]=ways[a]; double way=0, last=0, pass=1;
+            for (double d=cell(k)*1.5*begin[std::size_t(j&3)];d<4e4;d*=1.4) { if (heightNear(k,e+x*d,n+y*d,d)>-.05f) break; const double s=icy_ ? double(iceNear(e+x*d,n+y*d,d)) : 0.0; way+=(d-last)*(1-s)*pass; if (s>0) pass*=std::exp(-(d-last)*s/kCalm); last=d; }
             const double w=std::sqrt(std::min(way/28500,1.0)); sum+=w; east+=x*w; north+=y*w;
         }
         const double l=std::max(std::hypot(east,north),.3);
         return {float(std::min(sum/12*2.2,1.0)),float(east/l),float(north/l)};
+    }
+    // The mean of what the cells around one have found: a whole four by four of them, its rims shared. High land was not asked.
+    Open evenOut(const Level& l, std::int64_t i, std::int64_t j) const {
+        Open o{0,0,0}; float all=0; const std::size_t own=std::size_t(wrap(j)*kCells+wrap(i));
+        for (int b=-2;b<=2;++b) for (int a=-2;a<=2;++a) {
+            const std::size_t at=std::size_t(wrap(j+b)*kCells+wrap(i+a)); if (l.of[at]!=std::pair{i+a,j+b} || l.height[at]>1) continue;
+            const float w=(a==2 || a==-2 ? .5f : 1.f)*(b==2 || b==-2 ? .5f : 1.f); const Open& p=l.open[at]; o.share+=p.share*w; o.east+=p.east*w; o.north+=p.north*w; all+=w; }
+        return all>0 ? Open{o.share/all,o.east/all,o.north/all} : l.open[own];
     }
     // The nearest height known, from the level whose cells suit a look from `d` metres away.
     float heightNear(int k, double e, double n, double d) const {
@@ -294,7 +309,7 @@ private:
     Open openOf(int k, double e, double n) const {
         const auto& l=level_[std::size_t(k)]; if (l.height.empty()) return {};
         const double c=cell(k), x=e/c, y=n/c, fx=x-std::floor(x), fy=y-std::floor(y); const std::int64_t i=std::int64_t(std::floor(x)), j=std::int64_t(std::floor(y)); Open o{0,0,0};
-        for (int q=0;q<4;++q) { const auto& p=l.open[std::size_t(wrap(j+(q>>1))*kCells+wrap(i+(q&1)))]; const float w=float((q&1 ? fx : 1-fx)*(q>>1 ? fy : 1-fy)); o.share+=p.share*w; o.east+=p.east*w; o.north+=p.north*w; }
+        for (int q=0;q<4;++q) { const auto& p=l.even[std::size_t(wrap(j+(q>>1))*kCells+wrap(i+(q&1)))]; const float w=float((q&1 ? fx : 1-fx)*(q>>1 ? fy : 1-fy)); o.share+=p.share*w; o.east+=p.east*w; o.north+=p.north*w; }
         return o;
     }
     double openAt(Vec place) const { return openOf(0,dot(place,waves_.east()),dot(place,waves_.north())).share; }
@@ -373,7 +388,6 @@ private:
 
     void bindAir(gfx::Device& dev,int first) const { if (host_.bindAir) host_.bindAir(dev,first); }
 
-    struct Level { std::vector<float> height; std::vector<std::pair<std::int64_t,std::int64_t>> of; std::vector<Open> open; std::vector<float> ice; std::int64_t x=0, y=0; int next=0, blown=0, due=0, thawed=0; };
     std::vector<float> sent_;
     struct { float clip[16]; float lens[4]; float4 x, y, z, depth, up, a, b, sun, grid, size, kd, lost, more, rows, tint; } u_{};       // sea_lens.fdg has it as Lens
     float4 bedAt_[kLevels]{};

@@ -1,4 +1,5 @@
 #include "UiControls.h"
+#include "apps/editor/fledge/UiKit.h"
 #include "engine/ui/UiPatch.h"
 #include <nemilib/app/Theme.h>
 #include <algorithm>
@@ -86,28 +87,7 @@ Image crop(const Image& src,int x,int y,int w,int h) {
     return part;
 }
 
-// Keep painted shading and specular highlights when changing a material.
-void tint(Image& part,const std::optional<Color>& color,bool solid,const string& state) {
-    if (!color && state=="normal") return;
-    for (size_t i=0;i<part.rgba.size();i+=4) {
-        auto* p=part.rgba.data()+i;
-        if (!p[3]) continue;
-        Color c{p[0]/255.f,p[1]/255.f,p[2]/255.f};
-        if (color) {
-            float v=std::max({c.r,c.g,c.b});
-            c=solid ? *color : v<.64f ? blend(black,*color,v/.64f) : blend(*color,white,(v-.64f)/.36f);
-        }
-        if (state=="hover") c=blend(c,white,.18f);
-        if (state=="pressed") c=blend(c,black,.28f);
-        if (state=="disabled") {
-            float y=c.r*.3f+c.g*.59f+c.b*.11f;
-            c=blend({y,y,y},black,.24f);
-            p[3]=uint8_t(p[3]*.68f);
-        }
-        auto bits=c.rgba8();
-        for (int k=0;k<3;++k) p[k]=uint8_t(bits>>(8*k));
-    }
-}
+fledge::Paint pigment(Color c) { return {c.r,c.g,c.b,c.a}; }
 
 Json rect(int x,int y,int w,int h) {
     Json r=Json::object();
@@ -140,14 +120,14 @@ struct Builder {
                 const auto kind=ui::patch::mode(mode.substr(0,mode.find('-')));
                 bool xAxis=mode.ends_with("-x") || mode.ends_with("-xy");
                 bool yAxis=mode.ends_with("-y") || mode.ends_with("-xy");
-                const ui::patch::Axis xs(kind,w,part.width,unit),ys(kind,h,part.height,unit);
+                const auto xs=ui::patch::samples(kind,w,part.width,unit),ys=ui::patch::samples(kind,h,part.height,unit);
                 Image strip;
                 if (!xAxis || !yAxis) strip=branding::resize(part,xAxis ? part.width : w,yAxis ? part.height : h);
                 const Image& source=xAxis && yAxis ? part : strip;
                 for (int row=0;row<h;++row) {
-                    const int v=yAxis ? ys.sample(row,part.height) : row;
+                    const int v=yAxis ? ys[size_t(row)] : row;
                     for (int col=0;col<w;++col) {
-                        const int u=xAxis ? xs.sample(col,part.width) : col;
+                        const int u=xAxis ? xs[size_t(col)] : col;
                         std::copy_n(source.px(u,v),4,out.image.px(x+col,y+row));
                     }
                 }
@@ -169,52 +149,18 @@ struct Builder {
         rules+=selector+" { decorator: image("+id+" contain); }\n";
     }
 
-    // A material boundary is independent of the mechanical cut lines.
-    // Blend near the transition to keep the engraved details continuous.
     Image material(const Options& o,bool panel) const {
         Image art=panel ? src.frame : src.button;
-        if (o.border || o.surface || o.ornament) {
-            for (int y=0;y<art.height;++y) for (int x=0;x<art.width;++x) {
-                auto* p=art.px(x,y);
-                if (!p[3]) continue;
-                float dx=float(std::min(x,art.width-1-x));
-                float dy=float(std::min(y,art.height-1-y));
-                float edge=std::min(dx,dy);
-                auto weight=[](float d) { return std::clamp(.5f+d,0.f,1.f); };
-                float face,decor;
-                if (src.illustrated) {
-                    face=panel ? weight((edge-55)/15) :
-                        weight(std::min((dx-112)/18,(dy-25)/13));
-                    float mid=panel ? std::max(dx,dy) : dx;
-                    decor=panel ? std::max(weight((mid-92)/16),weight((63-mid)/16)) :
-                                  weight((103-dx)/27);
-                } else {
-                    face=weight((edge-(src.flat ? 9 : 12))/4);
-                    decor=weight((panel ? 41-std::max(dx,dy) : 39-dx)/12);
-                }
-                Color c{p[0]/255.f,p[1]/255.f,p[2]/255.f};
-                float v=std::max({c.r,c.g,c.b});
-                auto dye=[&](std::optional<Color> target) {
-                    if (!target) return c;
-                    if (src.flat) return *target;
-                    if (!src.illustrated)
-                        return blend(*target,v>.92f ? white : black,std::min(.28f,std::abs(v-.92f)*.38f));
-                    return v<.64f ? blend(black,*target,v/.64f) : blend(*target,white,(v-.64f)/.36f);
-                };
-                auto line=o.border;
-                if (!line && !src.illustrated) line=o.surface;
-                Color rim=blend(dye(line),dye(o.ornament ? o.ornament : line),decor);
-                auto color=blend(rim,dye(o.surface),face).rgba8();
-                for(int k=0;k<3;++k) p[k]=uint8_t(color>>(k*8));
-            }
-        }
-        tint(art,{},src.flat,o.state);
+        const auto paint=[](const std::optional<Color>& c) { return pigment(c.value_or(Color{})); };
+        fledge::dyeUiPicture({art.rgba,art.width,art.height},
+            {paint(o.border),paint(o.surface),paint(o.ornament),o.border.has_value(),o.surface.has_value(),o.ornament.has_value(),
+             panel,src.illustrated,src.flat});
+        fledge::showUiState(art.rgba,o.state);
         return art;
     }
 
     void patchControl(const Options& o,bool panel) {
         using ui::patch::Layout;
-        using ui::patch::Rect;
         const int border=src.illustrated ? 68 : 48;
         const int crest=src.illustrated ? 84 : 48;
         const int offset=(256-crest)/2;
@@ -226,7 +172,7 @@ struct Builder {
         const int resolution=panel || !src.illustrated ? 2 : 1;
         auto art=material(o,panel);
         const string center=o.transparent ? "hidden" : o.centerMode;
-        layout.visit(o.w,o.h,float(scale)/resolution,[&](int i,int j,Rect s,Rect d,float unit) {
+        for (const auto& [i,j,s,d,unit] : layout.cells(o.w,o.h,float(scale)/resolution)) {
             const bool face=i==2 && j==2;
             string name;
             if (panel) {
@@ -240,12 +186,12 @@ struct Builder {
             if (mode=="stretch") mode="fit";
             else if (mode!="hidden") mode+=face ? "-xy" : i%2 ? "-x" : "-y";
             add(name,crop(art,s.x,s.y,s.w,s.h),d.x,d.y,d.w,d.h,mode,unit);
-        });
+        }
         if (!record) return;
         out.patch=std::move(art);
         const string id="kit-"+o.kind;
         runtime="@spritesheet "+id+"-patch {\n  src: patch.png;\n  resolution: "+std::to_string(resolution)+"x;\n";
-        auto sprite=[&](const char* suffix,Rect r) {
+        auto sprite=[&](const char* suffix,const ui::patch::Rect& r) {
             runtime+="  "+id+suffix+":";
             for (int v : {r.x,r.y,r.w,r.h}) runtime+=" "+std::to_string(v)+"px";
             runtime+=";\n";
@@ -262,28 +208,12 @@ struct Builder {
         out.manifest.set("patch",Json::string("patch.png"));
     }
 
-    // Rounded tracks and knobs are authored at their target resolution.
-    // The alpha transition is one output pixel even for a fractional radius.
     Image plate(int w,int h,Color color,Color rim,const string& state) const {
-        auto layer=branding::makeImage(w,h);
-        float radius=.5f*std::min(w,h);
-        for (int y=0;y<h;++y) for (int x=0;x<w;++x) {
-            float dx=std::max(0.f,std::abs(x+.5f-w*.5f)-w*.5f+radius);
-            float dy=std::max(0.f,std::abs(y+.5f-h*.5f)-h*.5f+radius);
-            float d=radius-std::sqrt(dx*dx+dy*dy);
-            if (d<-.5f) continue;
-            const float edge=std::min(3.f*scale,radius*.14f);
-            Color face=color;
-            if (!src.flat) {
-                const float t=(y+.5f)/h;
-                face=t<.5f ? blend(color,white,(.5f-t)*.45f) : blend(color,black,(t-.5f)*.45f);
-            }
-            Color c=d<edge ? rim : face;
-            c.a=std::clamp(d+.5f,0.f,1.f);
-            const auto v=c.rgba8();
-            for (int k=0;k<4;++k) layer.px(x,y)[k]=uint8_t(v>>(k*8));
-        }
-        tint(layer,{},src.flat,state);
+        Image layer;
+        layer.width=w;
+        layer.height=h;
+        layer.rgba=fledge::uiPlate(w,h,scale,src.flat,pigment(color),pigment(rim));
+        fledge::showUiState(layer.rgba,state);
         return layer;
     }
 
@@ -302,7 +232,7 @@ struct Builder {
             auto check=o.kind=="checkbox";
             auto id=check ? "tick" : "dot";
             Image mark=glyph(id,color);
-            tint(mark,{},src.flat,o.state);
+            fledge::showUiState(mark.rgba,o.state);
             const int size=std::max(1,d*(check ? 68 : 60)/100);
             add(id,std::move(mark),(o.w-size)/2,(o.h-size)/2,size,size,o.checked ? "fit" : "hidden");
             return;
@@ -371,7 +301,7 @@ struct Builder {
                     layer=branding::resize(background,w,h);
                     int size=w*(src.illustrated ? 48 : 65)/100;
                     Image icon=glyph(role.id,o.mark.value_or(white));
-                    tint(icon,{},src.flat,o.state);
+                    fledge::showUiState(icon.rgba,o.state);
                     branding::blit(layer,branding::resize(icon,size,size),(w-size)/2,(h-size)/2);
                 }
                 string id=string(role.id)+"-"+states[i];

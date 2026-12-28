@@ -1,0 +1,128 @@
+// C functions of the parts that belong to Studio, the programs and scripts.
+use foresight
+use match_rules as rules
+use planet_map
+use real
+
+// Rules of a match (StdRules of engine/game, MatchRules.h), for both numbers of the simulation.
+@export(nemi_fdg_match_lost) fn match_lost(r: rules.MatchRules, sides: [rules.MatchSide], tickets: [real.Fix]) -> [int] {
+	return rules.lost(r, sides, tickets)
+}
+
+@export(nemi_fdg_match_lost_float) fn match_lost_float(r: rules.MatchRules, sides: [rules.MatchSide], tickets: [real.Float]) -> [int] {
+	return rules.lost(r, sides, tickets)
+}
+
+@export(nemi_fdg_match_won) fn match_won(r: rules.MatchRules, sides: [rules.MatchSide], points: [real.Fix], tick: long, share: real.Fix, total: long) -> int {
+	return rules.won(r, sides, points, tick, share, total)
+}
+
+@export(nemi_fdg_match_won_float) fn match_won_float(r: rules.MatchRules, sides: [rules.MatchSide], points: [real.Float], tick: long, share: real.Float, total: long) -> int {
+	return rules.won(r, sides, points, tick, share, total)
+}
+
+@export(nemi_fdg_match_waves) fn match_waves(list: [rules.MatchWave], growth: [real.Fix], groups: [rules.WaveGroup], tick: long) -> [rules.WaveStep] {
+	return rules.waves(list, growth, groups, tick, real.Fix { raw: 65536 })
+}
+
+@export(nemi_fdg_match_offset) fn match_offset(chance, spread: real.Fix) -> real.Fix {
+	return rules.offset(chance, spread)
+}
+
+@export(nemi_fdg_match_waves_float) fn match_waves_float(list: [rules.MatchWave], growth: [real.Float], groups: [rules.WaveGroup], tick: long) -> [rules.WaveStep] {
+	return rules.waves(list, growth, groups, tick, real.Float { v: 1.0 })
+}
+
+@export(nemi_fdg_match_offset_float) fn match_offset_float(chance, spread: real.Float) -> real.Float {
+	return rules.offset(chance, spread)
+}
+
+@export(nemi_fdg_match_pick) fn match_pick(pool, can_build: [int], wanted, kinds: int, below: fn(int) -> int) -> int {
+	return rules.pick(pool, can_build, wanted, kinds, below)
+}
+
+@export(nemi_fdg_match_grown) fn match_grown(cost, growth: real.Fix, built: long) -> real.Fix {
+	return rules.grown(cost, growth, built)
+}
+
+@export(nemi_fdg_match_grown_float) fn match_grown_float(cost, growth: real.Float, built: long) -> real.Float {
+	return rules.grown(cost, growth, built)
+}
+
+@export(nemi_fdg_match_returned) fn match_returned(refund, health, full: real.Fix) -> real.Fix {
+	return rules.returned(refund, health, full)
+}
+
+@export(nemi_fdg_match_returned_float) fn match_returned_float(refund, health, full: real.Float) -> real.Float {
+	return rules.returned(refund, health, full)
+}
+
+// The small map of planets (apps/client, PlanetMap.h).
+@export(nemi_fdg_map_system) fn map_system(pixels: [int], bodies: [planet_map.MapBody], focus: int) {
+	planet_map.system(pixels, bodies, focus)
+}
+
+@export(nemi_fdg_map_system_at) fn map_system_at(bodies: [planet_map.MapBody], u, v: f32) -> int {
+	return planet_map.system_at(bodies, u, v)
+}
+
+@export(nemi_fdg_map_ground) fn map_ground(heights: [f32], flags: [u8], low, high, sea: f32, moon: bool) -> [int] {
+	return planet_map.ground(heights, flags, low, high, sea, moon)
+}
+
+@export(nemi_fdg_map_globe) fn map_globe(cells: [int], shades: [f32], g: planet_map.MapGlobe, sun: vec3, cell_at: fn(f32, f32, f32) -> int) {
+	planet_map.globe(cells, shades, g, sun, cell_at)
+}
+
+@export(nemi_fdg_map_planet) fn map_planet(pixels, colors, cells: [int], shades: [f32], seen: [u8], g: planet_map.MapGlobe, dots: [planet_map.MapDot], half: f32) {
+	planet_map.planet(pixels, colors, cells, shades, seen, g, dots, half)
+}
+
+@export(nemi_fdg_map_planet_at) fn map_planet_at(g: planet_map.MapGlobe, u, v: f32) -> vec3 {
+	return planet_map.planet_at(g, u, v)
+}
+
+// What a player's machine foresees in the world of the server (apps/place, Foresight.h).
+@export(nemi_fdg_foresee_unit) fn foresee_unit(turn: foresight.Attitude) -> foresight.Attitude {
+	return foresight.unit_turn(turn)
+}
+
+@export(nemi_fdg_foresee_spin) fn foresee_spin(from, to: foresight.Attitude, seconds: f32) -> vec3 {
+	return foresight.spin(from, to, seconds)
+}
+
+@export(nemi_fdg_foresee_onward) fn foresee_onward(now: foresight.Stand, speed, spin: vec3, seconds: f32) -> foresight.Stand {
+	return foresight.onward(now, speed, spin, seconds)
+}
+
+@export(nemi_fdg_foresee_bulk) fn foresee_bulk(shape: int, size: vec3, density: f32) -> foresight.Bulk {
+	return foresight.bulk(shape, size, density)
+}
+
+@export(nemi_fdg_foresee_turns) fn foresee_turns(now, before: f32, ticks: int) -> f32 {
+	return foresight.turns(now, before, ticks)
+}
+
+@export(nemi_fdg_foresee_steps) fn foresee_steps(speed: vec3, yaw, walk, run: f32) -> foresight.Steps {
+	return foresight.steps(speed, yaw, walk, run)
+}
+
+@export(nemi_fdg_foresee_slipped) fn foresee_slipped(off, before, now: foresight.Stand) -> foresight.Slip {
+	return foresight.slipped(off, before, now)
+}
+
+@export(nemi_fdg_foresee_faded) fn foresee_faded(off: foresight.Stand, ms: f32) -> foresight.Stand {
+	return foresight.faded(off, ms)
+}
+
+@export(nemi_fdg_foresee_sight) fn foresee_sight(told, body, off: foresight.Stand, centre: vec3, reach: f32) -> foresight.Sight {
+	return foresight.sight(told, body, off, centre, reach)
+}
+
+@export(nemi_fdg_foresee_shove) fn foresee_shove(at: vec3, yaw, reach, height: f32) -> foresight.Shove {
+	return foresight.shove(at, yaw, reach, height)
+}
+
+@export(nemi_fdg_foresee_lift) fn foresee_lift(start, way: vec3, period: f32, tick: long, dt: f32) -> vec3 {
+	return foresight.lift(start, way, period, tick, dt)
+}

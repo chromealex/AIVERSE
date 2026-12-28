@@ -1,0 +1,365 @@
+// Models of Warcraft III as bytes, .mdx: versions 800 (classic) and 900 to 1100 (Reforged).
+use mdx_data as mdx
+use model_draft
+
+struct _File {
+	b: model_draft.Bytes
+	s: mdx.Source
+}
+
+fn _left(f: _File) -> int {
+	return f.b.end-f.b.at
+}
+
+fn _need(f: _File, n: long, what: str) -> ! {
+	if n>_left(f) { fail($"{what}: truncated or broken (needs {n} bytes at offset {f.b.at})") }
+}
+
+fn _need_many(f: _File, count: long, each: int, what: str) -> ! {
+	if count>_left(f)/max(each, 1) { fail($"{what}: count {count} exceeds the data") }
+}
+
+fn _u32(f: _File) -> long! {
+	_need(f, 4, "value")?
+	return model_draft.u32_of(f.b)?
+}
+
+fn _int(f: _File) -> int! {
+	let v = _u32(f)?
+	return unchecked(int(v))
+}
+
+fn _f32(f: _File) -> f32! {
+	let v = model_draft.f32_from(_u32(f)?)
+	return model_draft.finite(v) ? v : 0.0
+}
+
+fn _vec3(f: _File) -> vec3! {
+	let x: f32 = _f32(f)?
+	let y: f32 = _f32(f)?
+	let z: f32 = _f32(f)?
+	return vec3(x, y, z)
+}
+
+fn _tag(f: _File) -> str! {
+	_need(f, 4, "tag")?
+	f.b.at += 4
+	return f.b.data[f.b.at-4..f.b.at]
+}
+
+fn _next_is(f: _File, tag: str) -> bool {
+	return _left(f)>=4&&f.b.data[f.b.at..f.b.at+4]==tag
+}
+
+fn _expect(f: _File, tag, what: str) -> ! {
+	if !_next_is(f, tag) { fail($"{what}: expected {tag}") }
+	f.b.at += 4
+}
+
+fn _text(f: _File, size: int) -> str! {
+	_need(f, size, "string")?
+	let from = f.b.at
+	var n = 0
+	while n<size&&f.b.data[from+n]!=0 { n++ }
+	f.b.at += size
+	return f.b.data[from..from+n]
+}
+
+// Goes into a part that begins with its size, and gives where what is around it ends. `_leave` goes behind the part.
+struct _Part {
+	end: int
+	around: int
+}
+
+fn _enter(f: _File, what: str) -> _Part! {
+	let from = f.b.at
+	let size = _u32(f)?
+	if size<4||size>f.b.end-from { fail($"{what}: bad size {size}") }
+	let p = _Part { end: from+int(size), around: f.b.end }
+	f.b.end = p.end
+	return p
+}
+
+fn _leave(f: _File, p: _Part) {
+	f.b.end = p.around
+	f.b.at = p.end
+}
+
+fn _parts(tag: str) -> int {
+	return match tag {
+		"KGRT"|"KTAR" => 4
+		"KGTR"|"KGSC"|"KGAC"|"KFC3"|"KTAT"|"KTAS"|"KLAC"|"KLBC"|"KRCO" => 3
+		_ => 1
+	}
+}
+
+fn _keys(f: _File, whole: bool, count: int, to: [f32]) -> ! {
+	for _ in 0..count { push(to, whole ? f32(_u32(f)?) : _f32(f)?) }
+}
+
+fn _track(f: _File, tag: str) -> mdx.Track! {
+	let t = mdx.track(_parts(tag))
+	let count = _u32(f)?
+	t.join = _int(f)?
+	t.global = _int(f)?
+	if t.join>3 { fail($"track {tag}: unknown interpolation {t.join}") }
+	_need_many(f, count, 4+t.parts*4*(t.join>1 ? 3 : 1), "track "+tag)?
+	let whole = tag=="KMTF"||tag=="KRTX"||tag=="KCRL"
+	for _ in 0..int(count) {
+		push(t.frames, _int(f)?)
+		_keys(f, whole, t.parts, t.values)?
+		if t.join>1 {
+			_keys(f, whole, t.parts, t.before)?
+			_keys(f, whole, t.parts, t.after)?
+		}
+	}
+	return t
+}
+
+fn _object(f: _File) -> ! {
+	let p = _enter(f, "object")?
+	let o = mdx.object(_text(f, 80)?)
+	o.id = _int(f)?
+	o.parent = _int(f)?
+	o.flags = _int(f)?
+	while _left(f)>=4 {
+		let tag = _tag(f)?
+		if tag=="KGTR" { o.places = _track(f, tag)? } else if tag=="KGRT" { o.turns = _track(f, tag)? } else if tag=="KGSC" { o.sizes = _track(f, tag)? } else { break }
+	}
+	_leave(f, p)
+	push(f.s.objects, o)
+}
+
+fn _chunk(f: _File, tag: str) -> ! {
+	let s = f.s
+	match tag {
+		"VERS" => s.version = _u32(f)?
+		"SEQS" => {
+			for _ in 0.._left(f)/132 {
+				let q = mdx.Sequence { name: _text(f, 80)?, from: _int(f)?, to: _int(f)?, once: false }
+				f.b.at += 4 // speed
+				q.once = _u32(f)?&1!=0
+				f.b.at += 36
+				push(s.sequences, q)
+			}
+		}
+		"GLBS" => {
+			while _left(f)>=4 { push(s.globals, _int(f)?) }
+		}
+		"TEXS" => {
+			for _ in 0.._left(f)/268 {
+				let replaceable = _u32(f)?
+				push(s.textures, mdx.Texture { file: _text(f, 260)?, replaceable: replaceable, flags: _int(f)? })
+			}
+		}
+		"MTLS" => {
+			while _left(f)>0 { _material(f)? }
+		}
+		"GEOS" => {
+			while _left(f)>0 { _geoset(f)? }
+		}
+		"GEOA" => {
+			while _left(f)>0 { _visibility(f)? }
+		}
+		"BONE" => {
+			while _left(f)>0 {
+				_object(f)?
+				_u32(f)?
+				_u32(f)?
+			}
+		}
+		"HELP" => {
+			while _left(f)>0 { _object(f)? }
+		}
+		"ATCH"|"LITE"|"PREM"|"PRE2"|"RIBB"|"CORN" => {
+			while _left(f)>0 {
+				let p = _enter(f, tag)?
+				_object(f)?
+				_leave(f, p)
+			}
+			s.emitters = s.emitters||tag!="ATCH"
+		}
+		"EVTS" => {
+			while _left(f)>0 {
+				_object(f)?
+				if _next_is(f, "KEVT") {
+					f.b.at += 4
+					let n = _u32(f)?
+					_u32(f)?
+					_need_many(f, n, 4, "event track")?
+					f.b.at += int(n)*4
+				}
+			}
+		}
+		"CLID" => {
+			while _left(f)>0 {
+				_object(f)?
+				let kind = _u32(f)?
+				let size = kind==2 ? 12 : 24
+				_need(f, size, "collision shape")?
+				f.b.at += size
+				if kind==2||kind==3 { _u32(f)? }
+			}
+		}
+		"PIVT" => {
+			while _left(f)>=12 { push(s.pivots, _vec3(f)?) }
+		}
+		_ => {}
+	}
+}
+
+fn _visibility(f: _File) -> ! {
+	let p = _enter(f, "geoset animation")?
+	let v = mdx.Visibility { alpha: _f32(f)?, geoset: -1, track: mdx.track(1) }
+	_u32(f)?
+	_vec3(f)?
+	v.geoset = _int(f)?
+	while _left(f)>=4 {
+		let tag = _tag(f)?
+		if tag=="KGAO" { v.track = _track(f, tag)? } else if tag=="KGAC" { _track(f, tag)? } else { break }
+	}
+	_leave(f, p)
+	push(f.s.visibility, v)
+}
+
+fn _layer_track(f: _File) -> bool {
+	return _next_is(f, "KMTA")||_next_is(f, "KMTF")||_next_is(f, "KMTE")||_next_is(f, "KFC3")||_next_is(f, "KFCA")||_next_is(f, "KFTC")
+}
+
+fn _layer(f: _File) -> mdx.Layer! {
+	let p = _enter(f, "layer")?
+	let l = mdx.layer()
+	l.filter = _int(f)?
+	l.shading = _int(f)?
+	l.texture = _int(f)?
+	_u32(f)?
+	_u32(f)?
+	l.alpha = _f32(f)?
+	let version = f.s.version
+	if version>800&&_left(f)>=4&&!_layer_track(f) { f.b.at += 4 } // strength of the glow
+	if version>800&&_left(f)>=20&&!_layer_track(f) { f.b.at += 20 } // light at the edges
+	if version>=1100&&_left(f)>=8&&!_layer_track(f) {
+		_u32(f)?
+		let count = _u32(f)?
+		_need_many(f, count, 8, "layer textures")?
+		for _ in 0..int(count) {
+			push(l.textures, _int(f)?)
+			_u32(f)?
+			if _next_is(f, "KMTF") {
+				f.b.at += 4
+				_track(f, "KMTF")?
+			}
+		}
+		if len(l.textures)>0 { l.texture = l.textures[0] }
+	}
+	while _layer_track(f) {
+		let tag = _tag(f)?
+		let t = _track(f, tag)?
+		if tag=="KMTF"&&l.texture<0&&len(t.values)>0 { l.texture = mdx.whole(t.values[0]) }
+	}
+	_leave(f, p)
+	return l
+}
+
+fn _material(f: _File) -> ! {
+	let p = _enter(f, "material")?
+	let m = mdx.Mat { shader: "", layers: [] }
+	_u32(f)?
+	_u32(f)?
+	if !_next_is(f, "LAYS") { m.shader = _text(f, 80)? } // versions 900 and 1000
+	_expect(f, "LAYS", "material")?
+	let count = _u32(f)?
+	_need_many(f, count, 28, "material layers")?
+	for _ in 0..int(count) { push(m.layers, _layer(f)?) }
+	_leave(f, p)
+	push(f.s.materials, m)
+}
+
+fn _many(f: _File, tag: str, each: int, what: str) -> int! {
+	_expect(f, tag, what)?
+	return _some(f, each, what+" "+tag)?
+}
+
+fn _some(f: _File, each: int, what: str) -> int! {
+	let n = _u32(f)?
+	_need_many(f, n, each, what)?
+	return int(min(n, long(2147483647)))
+}
+
+fn _geoset(f: _File) -> ! {
+	let p = _enter(f, "geoset")?
+	let g = mdx.geoset()
+	let what = $"geoset {len(f.s.geosets)}"
+	for _ in 0.._many(f, "VRTX", 12, what)? { push(g.places, _vec3(f)?) }
+	for _ in 0.._many(f, "NRMS", 12, what)? { push(g.normals, _vec3(f)?) }
+	let kinds: [int] = []
+	for _ in 0.._many(f, "PTYP", 4, what)? { push(kinds, _int(f)?) }
+	let counts: [long] = []
+	for _ in 0.._many(f, "PCNT", 4, what)? { push(counts, _u32(f)?) }
+	let corners: [int] = []
+	for _ in 0.._many(f, "PVTX", 2, what)? { push(corners, model_draft.u16_of(f.b)?) }
+	var at = 0
+	for i in 0..min(len(counts), len(kinds)) {
+		let next = at+int(min(counts[i], long(len(corners)-at)))
+		mdx.add_faces(f.s, g, kinds[i], corners, at, next)
+		at = next
+	}
+	for _ in 0.._many(f, "GNDX", 1, what)? { push(g.group, model_draft.u8_of(f.b)?) }
+	for _ in 0.._many(f, "MTGC", 4, what)? { push(g.sizes, _u32(f)?) }
+	for _ in 0.._many(f, "MATS", 4, what)? { push(g.bones, _int(f)?) }
+	g.material = _int(f)?
+	_u32(f)?
+	_u32(f)?
+	if f.s.version>800 {
+		g.level = _int(f)?
+		_text(f, 80)?
+	}
+	_need(f, 28, what)?
+	f.b.at += 28
+	let boxes = _some(f, 28, what+" extents")?
+	f.b.at += boxes*28
+	if _next_is(f, "TANG") {
+		for _ in 0.._many(f, "TANG", 16, what)? {
+			let t: vec3 = _vec3(f)?
+			let w: f32 = _f32(f)?
+			push(g.tangents, vec4(t, w))
+		}
+	}
+	if _next_is(f, "SKIN") {
+		let n = _many(f, "SKIN", 1, what)?
+		g.skin = f.b.data[f.b.at..f.b.at+n]
+		f.b.at += n
+	}
+	for set in 0.._many(f, "UVAS", 0, what)? {
+		for _ in 0.._many(f, "UVBS", 8, what)? {
+			let u: f32 = _f32(f)?
+			let v: f32 = _f32(f)?
+			if set==0 { push(g.uvs, vec2(u, v)) }
+		}
+	}
+	_leave(f, p)
+	push(f.s.geosets, g)
+}
+
+fn read(file: str) -> mdx.Source! {
+	if !starts_with(file, "MDLX") { fail("not an MDX file (no MDLX header)") }
+	let f = _File { b: model_draft.bytes(file, 4, len(file)), s: mdx.source() }
+	while _left(f)>0 {
+		_need(f, 8, "chunk header")?
+		let tag = _tag(f)?
+		let size = _u32(f)?
+		_need(f, size, "chunk "+tag)?
+		f.b.end = f.b.at+int(size)
+		let end = f.b.end
+		_chunk(f, tag)?
+		f.b.at = end
+		f.b.end = len(file)
+	}
+	return f.s
+}
+
+test "what is no such file" {
+	if let _ = read("MDL") { assert false } else e { assert e=="not an MDX file (no MDLX header)" }
+	if let _ = read("MDLXABCD~\0\0\0") { assert false } else e { assert e=="chunk ABCD: truncated or broken (needs 126 bytes at offset 12)" }
+	if let s = read("MDLXVERS"+chr(4)+"\0\0\0"+chr(76)+chr(4)+"\0\0") { assert s.version==1100 } else e { assert false }
+}

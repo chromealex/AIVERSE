@@ -1,10 +1,7 @@
-// SPATIUM stage 45: shape casts, GJK distance, cascaded shadow culling, grid
-// navigation (Dijkstra fields, flow directions, A*, HPA*) and the CPU side of
-// the GPU kNN packer, against brute-force oracles. Standalone (headers only).
+// SPATIUM stage 45: shape casts, cascaded shadow culling
+// against brute-force oracles. Standalone (headers only).
 #include "engine/spatial/CascadedShadowCulling.h"
-#include "engine/spatial/GpuKdTreeKnn.h"
 #include "engine/spatial/ShapeCast.h"
-#include "libraries/include/nemilib/algorithms/GeometryEPA.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -13,7 +10,6 @@
 
 using namespace nemi;
 using namespace nemi::spatial;
-namespace alg=nemi::lib::algorithms;
 
 static int failures=0;
 #define CHECK(cond) do{if(!(cond)){++failures;std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#cond);if(failures>20)std::exit(1);}}while(0)
@@ -62,41 +58,6 @@ static void testShapeCast(){
     GpuShape bad;bad.extent={-1,0,0,0};CHECK(shapeCastReference(boxes,std::vector<GpuShape>{bad})[0].index==~0u);
     std::printf("  shape cast: %zu hits, %zu misses checked by sampling; packet == brute force\n",hits,misses);
 }
-static void testConvexDistance(){
-    std::mt19937 rng(7);
-    std::uniform_real_distribution<double> u(-1,1),pos(0.2,2);
-    for(int it=0;it<2000;++it){
-        // Two boxes: exact distance is the box-box gap.
-        alg::Point3d ca{u(rng)*6,u(rng)*6,u(rng)*6},cb{u(rng)*6,u(rng)*6,u(rng)*6},ea{pos(rng),pos(rng),pos(rng)},eb{pos(rng),pos(rng),pos(rng)};
-        std::vector<alg::Point3d> A,B;
-        for(int k=0;k<8;++k){
-            A.push_back({ca.x+((k&1)?ea.x:-ea.x),ca.y+((k&2)?ea.y:-ea.y),ca.z+((k&4)?ea.z:-ea.z)});
-            B.push_back({cb.x+((k&1)?eb.x:-eb.x),cb.y+((k&2)?eb.y:-eb.y),cb.z+((k&4)?eb.z:-eb.z)});
-        }
-        double gap2=0;
-        const double ac[3]={ca.x,ca.y,ca.z},bc[3]={cb.x,cb.y,cb.z},ae[3]={ea.x,ea.y,ea.z},be[3]={eb.x,eb.y,eb.z};
-        for(int a=0;a<3;++a){const double g=std::fabs(ac[a]-bc[a])-ae[a]-be[a];if(g>0)gap2+=g*g;}
-        const auto r=alg::convexDistance(A,B);
-        if(gap2>1e-8){
-            CHECK(r.status==alg::ConvexQuery::Separated);
-            CHECK(std::fabs(r.distance-std::sqrt(gap2))<=1e-6);
-            const auto w=r.witnessA-r.witnessB;CHECK(std::fabs(std::sqrt(alg::dot(w,w))-r.distance)<=1e-6);
-        }else if(gap2==0){
-            double overlap=1e9;for(int a=0;a<3;++a)overlap=std::min(overlap,ae[a]+be[a]-std::fabs(ac[a]-bc[a]));
-            if(overlap>1e-6)CHECK(r.status==alg::ConvexQuery::Intersecting);
-        }
-        // Point clouds: never more than the closest vertex pair, agrees with convexIntersect.
-        std::vector<alg::Point3d> P,Q;
-        for(int k=0;k<12;++k){P.push_back({ca.x+u(rng)*ea.x,ca.y+u(rng)*ea.y,ca.z+u(rng)*ea.z});Q.push_back({cb.x+u(rng)*eb.x,cb.y+u(rng)*eb.y,cb.z+u(rng)*eb.z});}
-        const auto rp=alg::convexDistance(P,Q);
-        double minPair=1e300;for(auto& p:P)for(auto& q:Q)minPair=std::min(minPair,std::sqrt(alg::squaredDistance(p,q)));
-        const auto inter=alg::convexIntersect(P,Q);
-        if(rp.status==alg::ConvexQuery::Separated){CHECK(rp.distance<=minPair+1e-9);if(rp.distance>1e-6)CHECK(inter!=alg::ConvexQuery::Intersecting);}
-        if(rp.status==alg::ConvexQuery::Intersecting)CHECK(inter!=alg::ConvexQuery::Separated);
-    }
-    CHECK(alg::convexDistance({},std::vector<alg::Point3d>{{0,0,0}}).status==alg::ConvexQuery::Invalid);
-    std::printf("  convexDistance: boxes exact, point clouds bounded by closest vertex pair\n");
-}
 static void testCascades(){
     const auto s=practicalCascadeSplits(0.5f,500,4,0.8f);
     CHECK(s.size()==5&&s.front()==0.5f&&s.back()==500.f);
@@ -129,29 +90,9 @@ static void testCascades(){
     CHECK(stable>=3);
     std::printf("  cascades: %zu in-slice casters kept, masks equal per-cascade culling\n",inside);
 }
-static void testKnnPacker(){
-    std::mt19937 rng(5);
-    std::vector<KdTree<3>::Point> pts(500);
-    for(auto& p:pts)for(auto& x:p)x=float(int(rng()%2001)-1000);
-    KdTree<3> tree;CHECK(tree.build(pts,4));
-    GpuKnnPacket pk;CHECK(packGpuKnn(tree,pk));
-    CHECK(pk.order.size()==500&&pk.nodes.size()==tree.nodes().size());
-    std::vector<std::array<int32_t,4>> qs{{0,0,0,0},{1500,-20,3,0}};
-    const auto rows=gpuKnnReference(tree,qs,5);
-    for(size_t q=0;q<qs.size();++q){
-        std::vector<std::pair<uint32_t,uint32_t>> all;
-        for(uint32_t i=0;i<500;++i){uint32_t d=0;for(int a=0;a<3;++a){const int64_t e=int64_t(pts[i][a])-qs[q][a];d+=uint32_t(e*e);}all.push_back({d,i});}
-        std::sort(all.begin(),all.end());
-        for(size_t j=0;j<5;++j)CHECK(rows[q*5+j][0]==all[j].second&&rows[q*5+j][1]==all[j].first);
-    }
-    pts[3][1]=0.5f;KdTree<3> frac;CHECK(frac.build(pts,4));CHECK(!packGpuKnn(frac,pk));
-    std::printf("  kNN packer: rows equal brute force, fractional coordinates rejected\n");
-}
 int main(){
     testShapeCast();
-    testConvexDistance();
     testCascades();
-    testKnnPacker();
     if(failures){std::printf("spatium_queries45: %d FAILURES\n",failures);return 1;}
     std::printf("spatium_queries45: all checks passed\n");
     return 0;

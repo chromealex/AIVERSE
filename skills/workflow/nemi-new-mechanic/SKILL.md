@@ -8,7 +8,8 @@ description: Implement any Nemi mechanic as composable genre-independent ECS com
 **Mandatory:** read `AGENTS.md` (universal ECS mechanic contract) and
 `docs/ecs-mechanic-composition.md` before writing feature code. These rules
 supersede the old RTS-only instructions.
-Also binding: the ECS-only rule in `docs/agents/contracts/architecture-common.md`
+New code is Fledge, not C++ or Lua (`docs/agents/contracts/architecture-common.md`).
+Also binding: the ECS-only rule in the same file
 (data in components, logic in systems, no game objects or object hierarchies, ever).
 
 1. **Coordinate branches and handoff.** Find the current integration branch

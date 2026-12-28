@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
     std::ofstream o(out, std::ios::binary | std::ios::trunc);
     o.write(reinterpret_cast<const char*>(aspl.data()), std::streamsize(aspl.size()));
     if (!o) { std::fprintf(stderr, "splatconv: cannot write the output file\n"); return 1; }
-    const bool compressed = compress && splatAsplCanCompress();
+    const bool compressed = compress;
     if (json) {
         std::printf("{\"source\":\"%s\",\"splats\":%u,\"dropped\":%u,\"shDegree\":%u,\"inputBytes\":%zu,\"outputBytes\":%zu,"
                     "\"compressed\":%s,\"warnings\":[",

@@ -233,16 +233,8 @@ same RPC. Modes and captures need a controllable local match. Skill: `skills/cor
 
 ## Integer noise
 
-`libraries/include/nemilib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
-
-| Kind (`GpuNoiseKind`) | CPU reference |
-|---|---|
-| `Value`, `Gradient` | `periodicValueNoiseSample`, `periodicGradientNoiseSample` |
-| `Simplex`, `SimplexSkew` | `simplexNoiseSample`, `simplexSkewNoiseSample` |
-| `Fractal` | `fractalNoiseSample` (all bases and modes) |
-| `DomainWarp` | `domainWarpNoiseSample` |
-| `Cellular` | `cellularNoise` (F1, F2 squared) |
-| `Curl`, `Vector` | `curlNoise`, `vectorNoise` |
+`libraries/include/nemilib/algorithms/GpuNoise.h`, twin of `engine/fledge/Noise.h` (Fledge package `noise`), with all of its
+kinds: `Value`, `Gradient`, `Simplex`, `SimplexSkew`, `Fractal` (all bases and modes), `DomainWarp`, `Cellular`, `Curl`, `Vector`.
 
 ```cpp
 #include <nemilib/algorithms/GpuNoise.h>
@@ -258,17 +250,17 @@ noise.dispatch(device, 2, pointsBuffer, outBuffer, *params);   // inside a GPU f
 auto results = gpuNoiseDecode(readBack);            // GpuNoiseResult: ok, value, v[3]
 ```
 
-`gpuNoiseReference<N>(req, point)` is the CPU result in the same layout. One thread per point; up to
+`gpuNoiseReference<N>(req, points)` gives the CPU results in the same layout. One thread per point; up to
 `spatial::kMaxGpuQueryEntries` points per dispatch.
 
 The map generator noise (`engine/game/gen/GenNoise`) and the voxel generator noise (`engine/toolkit/voxelgen`) are
-separate algorithms with different hashes. They are not merged into `Noise.h`, because that would change generated
+separate algorithms with different hashes. They are not merged with it, because that would change generated
 maps and worlds; each gets its own twin.
 
 ## Grid fields
 
-`libraries/include/nemilib/algorithms/GpuGridFields.h`, twin of `GridFields.h`, `GridVolume.h` and
-`gridComponents` in `Grid.h` (package `grid`).
+`libraries/include/nemilib/algorithms/GpuGridFields.h`, twin of `engine/fledge/Grid.h` (Fledge package
+`grid`).
 
 | GPU call | CPU reference | How it stays bit-identical |
 |---|---|---|
@@ -278,10 +270,6 @@ maps and worlds; each gets its own twin.
 
 Each `volumeStep(pass)` reads buffer `pass % 2`, writes the other and sets `flags[pass]` when a cell changed; the
 caller stops after a pass that changed nothing.
-
-`gridWatershed` has no GPU twin (`GPU-TWIN: exempt`): its key (bottleneck, hops, label) is not monotone under
-extension, because a path with a lower bottleneck can carry more hops. Only the priority order of the CPU flood
-defines the result, and an exact parallel version needs one round per distinct key.
 
 ## BC texture encoding
 
@@ -340,14 +328,6 @@ the SpectraFX static SDF baker and the `bakeSdf` graph action).
   watchdog on Adreno 610 (Galaxy A05s: KGSL timestamp timeout, device lost); with passes the bake passes there.
   `GpuSdfParams::range` holds the pass window (0 = whole lattice, the previous behaviour). Values per node are the
   same either way.
-
-## Planar Voronoi and Delaunay
-
-`libraries/include/nemilib/algorithms/Voronoi.h` (`voronoiCells`, `delaunay`) stays CPU only:
-`GPU-TWIN: exempt`. It is a double-precision API with no engine callers, and GPUs have no portable double.
-For GPU work use SPATIUM's exact integer `Delaunay2` (`engine/spatial/Delaunay2.h`, GPU twin `GpuDelaunay2.h`) or
-`JumpFlood.h` for float sites on a grid. Moving `Voronoi.h` onto `Delaunay2` would quantize the sites and change its
-results, so it was not done.
 
 ## Flat vision
 
@@ -595,8 +575,8 @@ phone times. Fixture: `tests/render/compute_gpu_speech_fixture.h`.
 `engine/audio/gen/GpuNoteRender.h` (`audio.note_render`, `Tolerance`) renders a generated score on the GPU from one
 kernel body: every output frame is a closed-form sum of the notes whose span covers it (analytic phase, ADSR,
 pitch drop, vibrato, partials, integer-hash noise), with notes bucketed per 256 frames (CSR), so frames are
-independent. The CPU reference is `renderScore` in `engine/audio/gen/NoteRender.h`; both share
-`NoteRenderMath.h`. Bound: max error 2e-3, PSNR 70 dB per stem (presentation output). Measured on lavapipe: worst
+independent. The CPU reference is `renderScore` in `engine/audio/gen/NoteRender.h`, Fledge code in
+`engine/fledge/sound.fdg`. Bound: max error 2e-3, PSNR 70 dB per stem (presentation output). Measured on lavapipe: worst
 4.48e-4, 105.3 dB (`runAudioNotes` in the compute GPU fixture). Exempt, with the reason at the CPU entry point:
 `audio.effect_describe` (word matching, a few hundred bytes of control data), `audio.effect_synth`
 (`engine/audio/Synth.h`: short sequential IIR/delay layers rendered once at load) and `audio.spatial_mix`

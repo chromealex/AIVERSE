@@ -1,6 +1,6 @@
 // REEL ISO BMFF container (MP4 / MOV): demuxer and muxer (docs/video.md).
 //
-// Pure C++ without platform code. The demuxer reads box headers through a ByteSource, loads only `moov` into
+// The tables are read and written in Fledge (engine/fledge/movie_file.fdg), without platform code. The demuxer reads box headers through a ByteSource, loads only `moov` into
 // memory and builds per-track sample tables; sample payloads are read on demand. Every size and offset is
 // bounds-checked, so a truncated or hostile file returns an error instead of reading out of range.
 // The muxer writes `ftyp`, one `mdat` (64-bit size, patched at finish) and `moov` at the end.
@@ -95,12 +95,12 @@ public:
 
 // One access unit. Times are in the track timescale. PCM tracks collapse each chunk into one Sample whose
 // duration is its frame count (millions of one-frame samples would otherwise be stored).
-struct Sample {
+struct Sample {   // laid out as in engine/fledge/movie_file.fdg
     uint64_t offset = 0;
-    uint32_t size = 0;
-    uint32_t duration = 0;
     int64_t dts = 0;
     int64_t pts = 0;
+    uint32_t size = 0;
+    uint32_t duration = 0;
     bool sync = true;
 };
 
@@ -176,27 +176,29 @@ public:
     void forceLargeOffsets(bool on) { forceCo64_ = on; }
 
 private:
-    struct Out {
+    struct Info {   // laid out as in engine/fledge/movie_file.fdg
+        int64_t next = 0;                       // time after the last sample
+        uint32_t start = 0;                     // edit list: media time where presentation starts (priming)
+        uint32_t timescale = 0, sampleRate = 0;
+        int rotation = 0;
+        uint16_t width = 0, height = 0, channels = 0;
         TrackKind kind = TrackKind::Other;
         Codec codec = Codec::Unknown;
-        uint32_t timescale = 0;
-        uint16_t width = 0, height = 0, channels = 0;
-        int rotation = 0;
-        uint32_t sampleRate = 0;
-        std::vector<uint8_t> config;
-        std::vector<uint32_t> sizes, durations;
-        std::vector<int32_t> cts;
-        std::vector<uint32_t> syncs;            // 1-based sample numbers
-        std::vector<uint64_t> chunkOffsets;
-        std::vector<uint32_t> chunkSamples;
-        int64_t nextDts = 0;
-        uint32_t mediaStart = 0;                // edit list: media time where presentation starts (priming)
         bool anyCts = false, allSync = true;
     };
+    struct Written {   // the same
+        uint64_t place = 0;
+        uint32_t size = 0, duration = 0;        // PCM: the frames of a chunk
+        int32_t shift = 0;                      // pts - dts
+        bool key = false;
+    };
+    struct Out {
+        Info info;
+        std::vector<uint8_t> config;
+        std::vector<Written> samples;
+    };
     bool fail(std::string why);
-    std::vector<uint8_t> buildMoov() const;
-    void writeTrak(std::vector<uint8_t>& o, const Out& t, uint32_t id) const;
-    void writeStsd(std::vector<uint8_t>& o, const Out& t) const;
+    uint32_t add(Info info, const std::vector<uint8_t>& config);
 
     ByteSink* sink_ = nullptr;
     Brand brand_ = Brand::Mp4;

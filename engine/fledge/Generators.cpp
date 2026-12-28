@@ -4,10 +4,6 @@
 namespace nemi::fledge {
 using namespace detail;
 
-namespace {
-std::string text(const fl_str& s) { return s.ptr ? std::string(s.ptr, size_t(s.len)) : std::string(); }
-} // namespace
-
 std::string generatorKinds() {
     const ThreadMemory memory;
     return text(nemi_fdg_generators());

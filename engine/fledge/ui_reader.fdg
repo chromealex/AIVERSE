@@ -1,0 +1,44 @@
+// What the screen reader says about an element of the interface (engine/ui/UiScreenReader.h).
+
+let _roles = ["button", "link", "checkbox", "radio", "slider", "textbox", "combobox", "option", "heading", "image", "tab", "menuitem", "dialog", "progressbar", "switch"]
+let _english = ["button", "link", "checkbox", "radio button", "slider", "edit text", "list", "option", "heading", "image", "tab", "menu item", "dialog", "progress", "switch"]
+let _russian = ["кнопка", "ссылка", "флажок", "переключатель", "ползунок", "поле ввода", "список", "вариант", "заголовок", "изображение", "вкладка", "пункт меню", "окно", "индикатор", "выключатель"]
+
+struct Element {
+	role, name, value, about: str
+	level: int // of a heading
+	checkable, checked, disabled, password: bool
+}
+
+fn _russian_in(language: str) -> bool = starts_with(language, "ru")
+
+fn role_word(role, language: str) -> str {
+	let i = find(_roles, role)
+	if i<0 { return "" }
+	return _russian_in(language) ? _russian[i] : _english[i]
+}
+
+fn describe(e: Element, language: str) -> str {
+	let ru = _russian_in(language)
+	let level = e.role=="heading"&&e.level>0 ? " "+str(e.level) : ""
+	let parts = [e.name, role_word(e.role, language)+level]
+	if e.checkable { push(parts, e.checked ? (ru ? "отмечен" : "checked") : ru ? "не отмечен" : "not checked") }
+	if e.password {
+		if e.value!="" { push(parts, ru ? "скрытый текст" : "hidden text") }
+	} else if e.value!=e.name {
+		push(parts, e.value)
+	}
+	if e.disabled { push(parts, ru ? "недоступно" : "unavailable") }
+	push(parts, e.about)
+	return join(filter(parts, p => p!=""), ", ")
+}
+
+// Words with one space between them, none at the ends.
+fn collapse(text: str) -> str = join(filter(split(replace(replace(replace(text, "\n", " "), "\t", " "), "\r", " "), " "), w => w!=""), " ")
+
+test "elements in two languages" {
+	let e = Element { role: "checkbox", name: "Звук", value: "", about: "", level: 0, checkable: true, checked: false, disabled: true, password: false }
+	assert describe(e, "ru-RU")=="Звук, флажок, не отмечен, недоступно"
+	assert describe(e, "en")=="Звук, checkbox, not checked, unavailable"
+	assert collapse(" a \n\t b ")=="a b"&&collapse(" \n")==""
+}

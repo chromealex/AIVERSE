@@ -1,10 +1,13 @@
 #pragma once
-// PHYSIS snow column reference. No ECS, renderer, terrain or water dependency.
+// PHYSIS snow columns; the rules are in Fledge (snow.fdg). No ECS, renderer, terrain or water dependency.
 // Fixed Q47.16 metres of water equivalent (SWE) and geometrical snow depth.
 // Transport primitive is topology-neutral, but conserves SWE only between
 // equal-area columns. Unequal-area/planet volume transport needs its own
 // explicit area-aware host policy, never a global XZ projection.
 #include "../core/Fixed.h"
+#include "engine/fledge/Weather.h"
+#include <array>
+#include <bit>
 #include <cstdint>
 
 namespace nemi::physis {
@@ -51,106 +54,31 @@ struct SnowpackInput {
     Real aboveFreezing{};  // Celsius relative to local material freezing point
     Real windSpeed{};      // dominant local horizontal component, m/s
 };
-struct SnowTransfer { Real swe{},depth{}; };
 
-constexpr int64_t snowRateDenominator(const SnowpackConfig& c) noexcept {
-    return int64_t(3600000)*c.tickRate;
+// The config as the nine numbers of snow.fdg, in its order.
+inline std::array<uint32_t,9> snowRules(const SnowpackConfig& c) noexcept {
+    static_assert(sizeof(SnowpackConfig)==9*sizeof(uint32_t));
+    return std::bit_cast<std::array<uint32_t,9>>(c);
 }
-// Nonnegative, bounded operands. One raw Fixed unit is 1/65536 metre;
-// retain the rational remainder so real mm/hour rates work at 60+ Hz.
-inline Real snowRate(uint32_t mmPerHour,Real factor,int64_t& carry,
-                      const SnowpackConfig& c) noexcept {
-    const int64_t den=snowRateDenominator(c);
-    const int64_t numerator=int64_t(mmPerHour)*q16(factor)+carry;
-    carry=numerator%den;
-    return fromQ16(numerator/den);
+inline Real snowDepthFor(Real swe,uint32_t density) { return fledge::snowDepth(swe,density); }
+inline Real snowDensity(SnowColumn a) { return fledge::snowPart(a.swe,a.depth); }
+inline void normalizeSnowDepth(SnowColumn& a,const SnowpackConfig& c) { a.depth=fledge::fittedSnow(a.swe,a.depth,snowRules(c)); }
+inline bool validSnowLayer(Real swe,const SnowpackLayer& l,const SnowpackConfig& c) {
+    const std::array<Real,5> column{swe,l.depth,l.snowfallAccepted,l.snowfallRejected,l.meltedSWE};
+    const std::array<int64_t,4> rest{l.snowfallCarry,l.meltCarry,l.compactCarry,l.driftCarry};
+    const std::array<uint8_t,1> live{1};
+    return fledge::soundSnow<Real>(column,rest,live,snowRules(c));
 }
-inline Real snowDepthFor(Real swe,uint32_t density) noexcept {
-    return fromQ16((q16(swe)*1000+int64_t(density)-1)/density);
-}
-inline Real snowProportion(Real value,Real part,Real total) noexcept {
-    return total > Real{}?fromQ16(q16(value)*q16(part)/q16(total)):Real{};
-}
-inline Real snowUnitRatio(Real value,Real total) noexcept {
-    if(total <= Real{}||value <= Real{})return {};
-    if(value>=total)return Real::fromInt(1);
-    return fromQ16(q16(value)*kQ16One/q16(total));
-}
-inline Real snowDensity(SnowColumn a) noexcept {
-    return snowUnitRatio(a.swe,a.depth);
-}
-inline void normalizeSnowDepth(SnowColumn& a,const SnowpackConfig& c) noexcept {
-    a.depth=fxClamp(a.depth,snowDepthFor(a.swe,c.packedDensityPermille),
-                           snowDepthFor(a.swe,c.freshDensityPermille));
-}
-inline bool validSnowColumn(SnowColumn a,const SnowpackConfig& c) noexcept {
-    return a.swe>=Real{}&&a.swe<=snowpackMaxSWE&&
-        a.depth>=snowDepthFor(a.swe,c.packedDensityPermille)&&
-        a.depth<=snowDepthFor(a.swe,c.freshDensityPermille);
-}
-inline bool validSnowLayer(Real swe,const SnowpackLayer& l,const SnowpackConfig& c) noexcept {
-    const int64_t den=snowRateDenominator(c);
-    const auto carry=[&](int64_t v){return v>=0&&v<den;};
-    return validSnowColumn({swe,l.depth},c)&&carry(l.snowfallCarry)&&carry(l.meltCarry)&&
-        carry(l.compactCarry)&&carry(l.driftCarry)&&
-        l.snowfallAccepted>=Real{}&&l.snowfallAccepted<=snowpackMaxSWE&&
-        l.snowfallRejected>=Real{}&&l.snowfallRejected<=Real::fromInt(100)&&
-        l.meltedSWE>=Real{}&&l.meltedSWE<=snowpackMaxSWE;
-}
+inline bool validSnowColumn(SnowColumn a,const SnowpackConfig& c) { return validSnowLayer(a.swe,{.depth=a.depth},c); }
 
-// Precondition: validated config/column/carries. All rates and temperature
-// factors are bounded. Excess whole-quantum snowfall at the safety cap is
-// reported, not silently counted as accumulated mass. Melt is actual SWE.
-inline Real advanceSnowColumn(SnowColumn& a,SnowpackLayer& l,SnowpackInput input,
-                               const SnowpackConfig& c) noexcept {
-    const auto one=Real::fromInt(1);
-    const auto potential=snowRate(c.snowfallMmPerHour,fxClamp(input.snowfall,Real{},one),l.snowfallCarry,c);
-    l.snowfallAccepted=fxMin(potential,snowpackMaxSWE-a.swe);
-    l.snowfallRejected=potential-l.snowfallAccepted;
-    a.swe+=l.snowfallAccepted;
-    a.depth+=snowDepthFor(l.snowfallAccepted,c.freshDensityPermille);
-
-    const auto warm=fxClamp(input.aboveFreezing,Real{},Real::fromInt(80));
-    if(a.swe>Real{}&&warm>Real{}){
-        const auto demand=snowRate(c.meltMmPerHourPerC,warm,l.meltCarry,c);
-        l.meltedSWE=fxMin(demand,a.swe);
-        a.depth-=snowProportion(a.depth,l.meltedSWE,a.swe);
-        a.swe-=l.meltedSWE;
-    }else {l.meltedSWE={};l.meltCarry=0;}
-
-    const auto minDepth=snowDepthFor(a.swe,c.packedDensityPermille);
-    if(a.swe>Real{}&&a.depth>minDepth){
-        const auto demand=snowRate(c.compactMmPerHour,one,l.compactCarry,c);
-        a.depth=fxMax(minDepth,a.depth-demand);
-    }else l.compactCarry=0;
-    normalizeSnowDepth(a,c);
-    l.depth=a.depth;
-
-    // Only cold snow drifts; progressively compacted snow is less mobile.
-    // Wind and mobility are simple bounded authored proxies, not fluid flow.
-    if(a.swe<=Real{}||warm>Real{}){
-        l.driftCarry=0;if(a.swe==Real{})l.meltCarry=0;
-        return {};
-    }
-    const auto start=Real::fromInt(c.windStartMps),full=Real::fromInt(c.windFullMps);
-    const auto wind=snowUnitRatio(fxClamp(input.windSpeed,Real{},full)-start,full-start);
-    const auto fresh=Real::fromRatio(c.freshDensityPermille,1000);
-    const auto packed=Real::fromRatio(c.packedDensityPermille,1000);
-    const auto mobility=snowUnitRatio(packed-snowDensity(a),packed-fresh);
-    if(wind==Real{}||mobility==Real{}){l.driftCarry=0;return {};}
-    return fxMin(a.swe,snowRate(c.driftMmPerHour,wind*mobility,l.driftCarry,c));
-}
-
-// Plan from the donor's frozen post-local-step column, never its incoming
-// snow. Destination capacity is based on the current accepted result. One
-// call per donor, distinct equal-area columns; caller orders competing edges.
-inline SnowTransfer planSnowTransfer(SnowColumn original,SnowColumn destination,
-                                     Real request) noexcept {
-    const auto amount=fxClamp(request,Real{},fxMin(original.swe,snowpackMaxSWE-destination.swe));
-    return {amount,snowProportion(original.depth,amount,original.swe)};
-}
-inline void applySnowTransfer(SnowColumn& donor,SnowColumn& receiver,SnowTransfer t) noexcept {
-    donor.swe-=t.swe;receiver.swe+=t.swe;
-    donor.depth-=t.depth;receiver.depth+=t.depth;
+// Precondition: validated config/column/carries. Excess whole-quantum snowfall at the safety cap is
+// reported, not silently counted as accumulated mass. Returns the SWE that the wind can take.
+inline Real advanceSnowColumn(SnowColumn& a,SnowpackLayer& l,SnowpackInput input,const SnowpackConfig& c) {
+    std::array<Real,5> column{a.swe,a.depth,l.snowfallAccepted,l.snowfallRejected,l.meltedSWE};
+    std::array<int64_t,4> rest{l.snowfallCarry,l.meltCarry,l.compactCarry,l.driftCarry};
+    const Real request=fledge::stepSnow<Real>(column,rest,input.snowfall,input.aboveFreezing,input.windSpeed,snowRules(c));
+    a={column[0],column[1]};
+    l={column[1],rest[0],rest[1],rest[2],rest[3],column[2],column[3],column[4],l.lastTick};
+    return request;
 }
 } // namespace nemi::physis

@@ -1,0 +1,532 @@
+// The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
+// this file call them (docs/fledge-in-engine.md). A game does not contain this library.
+use atlas_mesh
+use atlas_pack
+use cells as layers
+use game_files
+use ground
+use handles
+use icon_art
+use picking
+use pictures
+use preview_view
+use plant
+use old_names
+use relief
+use resource_repair as repair
+use surface_proxy as proxy
+use ui_art
+use ui_icons
+use ui_tiles
+
+// Links in files of models (ResourceRepair.h).
+@export(nemi_editor_fdg_glb_json) fn glb_json(bytes: str) -> int! {
+	return repair.glb_json(bytes)
+}
+
+@export(nemi_editor_fdg_glb_prefix_fits) fn glb_prefix_fits(prefix: str, tail: long) -> bool {
+	return repair.prefix_fits(prefix, tail)
+}
+
+// Nothing if the file would be too long.
+@export(nemi_editor_fdg_glb_prefix) fn glb_prefix(json: str, tail: long) -> [u8] {
+	return repair.prefix(json, tail)??[]
+}
+
+@export(nemi_editor_fdg_hex) fn hex(bytes: str) -> [u8]! {
+	return repair.hex(bytes)
+}
+
+@export(nemi_editor_fdg_unhex) fn unhex(text: str) -> [u8]! {
+	return repair.unhex(text)
+}
+
+@export(nemi_editor_fdg_wavefront) fn wavefront(text: str, obj: bool) -> [repair.Slot] {
+	return repair.wavefront(text, obj)
+}
+
+@export(nemi_editor_fdg_patched) fn patched(text: str, names: [str], from, to: [int], keys, values: [str]) -> str! {
+	return repair.patched(text, names, from, to, keys, values)
+}
+
+@export(nemi_editor_fdg_utf16_order) fn utf16_order(text: str) -> int {
+	return repair.utf16_order(text)
+}
+
+@export(nemi_editor_fdg_utf16) fn utf16(text: str, order: int) -> [u8]! {
+	return repair.utf16(text, order)
+}
+
+@export(nemi_editor_fdg_xml_escaped) fn xml_escaped(text: str) -> str {
+	return repair.escaped(text)
+}
+
+// Atlases of textures (Atlas.h).
+// The number of pages, width and height of each, then for each item its page, x, y and 1 if it is turned.
+@export(nemi_editor_fdg_atlas_pack) fn pack_atlas(items: [atlas_pack.Sprite], rows: [int], clusters, keys: [str], s: atlas_pack.Settings) -> [int]! {
+	let p = atlas_pack.pack(atlas_pack.Job { items: items, rows: rows, clusters: clusters, keys: keys, set: s, shapes: [] })?
+	let out = [len(p.sizes)/2]
+	for x in p.sizes { push(out, x) }
+	for at in p.places {
+		push(out, at.page)
+		push(out, at.x)
+		push(out, at.y)
+		push(out, at.turned)
+	}
+	return out
+}
+
+// The first row, then the first and the last column of each, the last one not included.
+@export(nemi_editor_fdg_atlas_shape) fn atlas_shape(w, h: int, rows: [int], extrude: int, turned: bool) -> [int] {
+	let m = atlas_pack.written(w, h, rows, extrude, turned)
+	let out = copy(m.rows)
+	insert(out, 0, m.y0)
+	return out
+}
+
+@export(nemi_editor_fdg_atlas_outline) fn atlas_outline(alpha: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
+	return atlas_mesh.outline(alpha, w, h, corners, saving, units)
+}
+
+@export(nemi_editor_fdg_atlas_area) fn atlas_area(polygon: [f32]) -> f64 {
+	return atlas_mesh.area(polygon)
+}
+
+// Pictures for icons and launch screens (Pictures.h).
+@export(nemi_editor_fdg_picture_resized) fn picture_resized(px: [u8], w, h, to_w, to_h: int) -> [u8] {
+	return pictures.resized(pictures.Picture { w: w, h: h, px: px }, to_w, to_h)
+}
+
+@export(nemi_editor_fdg_picture_edge) fn picture_edge(px: [u8], w, h: int) -> pictures.Color {
+	return pictures.edge(pictures.Picture { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_picture_flatten) fn picture_flatten(px: [u8], on: pictures.Color) {
+	pictures.flatten(px, on)
+}
+
+@export(nemi_editor_fdg_picture_blit) fn picture_blit(to: [u8], w, h: int, from: [u8], from_w, from_h, x, y: int, opacity: f32) {
+	pictures.blit(pictures.Picture { w: w, h: h, px: to }, pictures.Picture { w: from_w, h: from_h, px: from }, x, y, opacity)
+}
+
+@export(nemi_editor_fdg_picture_fill) fn picture_fill(px: [u8], w, h, x, y, fill_w, fill_h: int, c: pictures.Color) {
+	pictures.fill(pictures.Picture { w: w, h: h, px: px }, x, y, fill_w, fill_h, c)
+}
+
+@export(nemi_editor_fdg_picture_mask) fn picture_mask(px: [u8], w, h, shape: int, radius: f32) {
+	pictures.mask(pictures.Picture { w: w, h: h, px: px }, shape, radius)
+}
+
+@export(nemi_editor_fdg_icon_mark) fn icon_mark(size: int) -> [u8] {
+	return icon_art.mark(size)
+}
+
+@export(nemi_editor_fdg_icon_page) fn icon_page(size: int) -> [u8] {
+	return icon_art.page(size)
+}
+
+@export(nemi_editor_fdg_icon_halo) fn icon_halo(art: [u8], size, step: int) -> [u8] {
+	return icon_art.halo(art, size, step)
+}
+
+@export(nemi_editor_fdg_picture_quad) fn picture_quad(to: [u8], w, h: int, from: [u8], from_w, from_h: int, q: pictures.Quad) {
+	pictures.quad(pictures.Picture { w: w, h: h, px: to }, pictures.Picture { w: from_w, h: from_h, px: from }, q)
+}
+
+@export(nemi_editor_fdg_picture_letters) fn picture_letters(px: [u8], w, h, x, y: int, text: str, c: pictures.Color, scale: int) {
+	pictures.letters(pictures.Picture { w: w, h: h, px: px }, x, y, text, c, scale)
+}
+
+@export(nemi_editor_fdg_icon_bitmap) fn icon_bitmap(px: [u8], w, h: int) -> [u8] {
+	return pictures.bitmap(pictures.Picture { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_icon_runs) fn icon_runs(px: [u8]) -> [u8] {
+	return pictures.runs(px)
+}
+
+@export(nemi_editor_fdg_ico) fn ico(sizes, lengths: [int], bytes: [u8]) -> [u8] {
+	return pictures.ico(sizes, lengths, bytes)
+}
+
+@export(nemi_editor_fdg_icns) fn icns(names: str, lengths: [int], bytes: [u8]) -> [u8] {
+	return pictures.icns(names, lengths, bytes)
+}
+
+// Pictures of UI kits (UiKit.h).
+@export(nemi_editor_fdg_ui_palette) fn ui_palette(style: str) -> ui_tiles.Palette! {
+	return ui_tiles.named(style)
+}
+
+@export(nemi_editor_fdg_ui_design) fn ui_design(seed: long) -> ui_tiles.Palette {
+	return ui_tiles.generated(seed)
+}
+
+@export(nemi_editor_fdg_ui_control) fn ui_control(p: ui_tiles.Palette, name: str, w, h, scale: int) -> [u8] {
+	let t = ui_tiles.tile(p, w, h, scale)
+	ui_tiles.control(t, name)
+	return ui_tiles.finished(t, scale)
+}
+
+@export(nemi_editor_fdg_ui_resources) fn ui_resources() -> [str] {
+	return ui_icons.names()
+}
+
+@export(nemi_editor_fdg_ui_resource) fn ui_resource(p: ui_tiles.Palette, resource, scale: int) -> [u8] {
+	let t = ui_tiles.tile(p, 64, 64, scale)
+	ui_icons.draw(t, resource)
+	return ui_tiles.finished(t, scale)
+}
+
+@export(nemi_editor_fdg_ui_sign) fn ui_sign(name: str, c: pictures.Color) -> [u8]! {
+	return ui_icons.sign(name, c)
+}
+
+@export(nemi_editor_fdg_ui_cut) fn ui_cut(sheet: [u8], w, h, rows, columns: int) -> [u8]! {
+	return ui_art.cut(pictures.Picture { w: w, h: h, px: sheet }, rows, columns)
+}
+
+@export(nemi_editor_fdg_ui_shade) fn ui_shade(px: [u8], w, h: int, name: str, cool, resource: bool, accent: pictures.Color) {
+	ui_art.shade(pictures.Picture { w: w, h: h, px: px }, name, cool, resource, accent)
+}
+
+@export(nemi_editor_fdg_ui_state) fn ui_state(px: [u8], name: str) {
+	ui_art.state(px, name)
+}
+
+@export(nemi_editor_fdg_ui_dye) fn ui_dye(px: [u8], w, h: int, dyes: ui_art.Dyes) {
+	ui_art.dye(pictures.Picture { w: w, h: h, px: px }, dyes)
+}
+
+@export(nemi_editor_fdg_ui_plate) fn ui_plate(w, h, scale: int, flat: bool, c, rim: pictures.Color) -> [u8] {
+	return ui_art.plate(w, h, scale, flat, c, rim)
+}
+
+// The ground of a map as the editor shows it (Ground.h).
+fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.Land {
+	return ground.Land { w: w, h: h, corners: corners, fine: fine, levels: levels, level: level }
+}
+
+@export(nemi_editor_fdg_ground_corner) fn ground_corner(w, h: int, corners, fine: [i16], levels: [i8], level: f32, x, z: int) -> f32 {
+	return ground.corner(_land(w, h, corners, fine, levels, level), x, z)
+}
+
+@export(nemi_editor_fdg_ground_height) fn ground_height(w, h: int, corners, fine: [i16], levels: [i8], level: f32, scale: int, detail: [i16], x, z: f32) -> f32 {
+	return ground.height(_land(w, h, corners, fine, levels, level), ground.Detail { scale: scale, fine: detail }, x, z)
+}
+
+@export(nemi_editor_fdg_ground_drawn) fn ground_drawn(w, h: int, corners, fine: [i16], levels: [i8], level: f32, scale: int, detail: [i16], x, z: f32) -> f32 {
+	return ground.drawn(_land(w, h, corners, fine, levels, level), ground.Detail { scale: scale, fine: detail }, x, z)
+}
+
+@export(nemi_editor_fdg_ground_span) fn ground_span(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.GroundSpan {
+	return ground.span(_land(w, h, corners, fine, levels, level))
+}
+
+@export(nemi_editor_fdg_ground_borders) fn ground_borders(w, h: int, corners, fine: [i16], levels: [i8], level: f32, regions: [u8], area: ground.GroundArea, on_ground: bool, chosen: int) -> [f32] {
+	return ground.borders(_land(w, h, corners, fine, levels, level), regions, area, on_ground, chosen)
+}
+
+@export(nemi_editor_fdg_ground_cover) fn ground_cover(w, h: int, at, triangles: [f32]) {
+	ground.cover(ground.Top { w: w, h: h, at: at }, triangles)
+}
+
+@export(nemi_editor_fdg_ground_top) fn ground_top(w, h: int, at: [f32], x, z, other: f32) -> f32 {
+	return ground.top_height(ground.Top { w: w, h: h, at: at }, x, z, other)
+}
+
+// A plant made from a photo (Plant.h).
+@export(nemi_editor_fdg_plant_cutout) fn plant_cutout(px: [u8], w: int, mask: [u8], x, y, to_w, to_h: int) -> [u8] {
+	return plant.cutout(plant.Photo { w: w, h: len(px)/4/w, px: px }, mask, x, y, to_w, to_h)
+}
+
+@export(nemi_editor_fdg_plant_hide) fn plant_hide(px, mask: [u8]) {
+	plant.hide(plant.Photo { w: len(mask), h: 1, px: px }, mask)
+}
+
+@export(nemi_editor_fdg_plant_normals) fn plant_normals(px: [u8], w, h: int) -> [u8] {
+	return plant.normals(plant.Photo { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_plant_spread) fn plant_spread(px: [u8], w, h, rows: int) {
+	plant.spread(plant.Photo { w: w, h: h, px: px }, rows)
+}
+
+@export(nemi_editor_fdg_plant_root) fn plant_root(px: [u8], w, h: int) -> f32! {
+	return plant.root(plant.Photo { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_plant_cards) fn plant_cards(s: plant.Clump, outline: [f32], planes: int, fan: bool) -> [f32] {
+	return plant.cards(s, outline, planes, fan)
+}
+
+@export(nemi_editor_fdg_plant_card_triangles) fn plant_card_triangles(n, planes: int, fan: bool) -> [int] {
+	return plant.card_triangles(n, planes, fan)
+}
+
+@export(nemi_editor_fdg_plant_bloom) fn plant_bloom(s: plant.Clump, px: [u8], split, rows, sides: int) -> [f32]! {
+	return plant.bloom(s, plant.Photo { w: s.w, h: s.h, px: px }, split, rows, sides)
+}
+
+@export(nemi_editor_fdg_plant_bloom_triangles) fn plant_bloom_triangles(rows, sides: int) -> [int] {
+	return plant.bloom_triangles(rows, sides)
+}
+
+// Brushes for heights (Relief.h).
+@export(nemi_editor_fdg_relief_sculpt) fn relief_sculpt(corners: [i16], w, h, brush: int, dab: relief.Dab) -> relief.Touched {
+	return relief.sculpt(relief.Corners { w: w, h: h, at: corners }, relief.brush(brush), dab)
+}
+
+@export(nemi_editor_fdg_relief_rows) fn relief_rows(at: [i16], w, h: int, scale, low: f32) -> [u8] {
+	return relief.rows(at, w, h, scale, low)
+}
+
+@export(nemi_editor_fdg_relief_heights) fn relief_heights(px: [u16], from_w, from_h, w, h: int, scale, low: f32) -> [i16] {
+	return relief.heights(px, from_w, from_h, w, h, scale, low)
+}
+
+@export(nemi_editor_fdg_globe_follow) fn globe_follow(cells, scale: int, fine, corners, before: [i16]) {
+	relief.follow(relief.Globe { cells: cells, scale: scale, fine: fine, corners: corners }, before)
+}
+
+@export(nemi_editor_fdg_globe_sculpt) fn globe_sculpt(cells, scale: int, fine, corners: [i16], way: [f32], first: [int], brush: int, spot: relief.Daub) -> int {
+	let globe = relief.Globe { cells: cells, scale: scale, fine: fine, corners: corners }
+	return relief.globe_sculpt(globe, relief.Points { way: way, first: first }, relief.brush(brush), spot)
+}
+
+// A model as flat pictures from its sides (SurfaceSides.h).
+fn _sheet(w: int, color, normal, packed: [u8]) -> proxy.Sheet {
+	return proxy.Sheet { w: w, color: color, normal: normal, packed: packed }
+}
+
+@export(nemi_editor_fdg_side_draw) fn side_draw(at: [f32], look: [int], looks: [proxy.ProxyLook], images: [proxy.ProxyPicture], px: [u8], side: proxy.ProxySide, w: int, color, normal, packed: [u8], left, top, size: int, depth: [f32], work: long) -> long! {
+	let source = proxy.Source { at: at, look: look, looks: looks, pictures: images, px: px }
+	return proxy.draw(source, side, _sheet(w, color, normal, packed), left, top, size, depth, work)
+}
+
+@export(nemi_editor_fdg_side_grow) fn side_grow(w: int, color, normal, packed: [u8], left, top, size, steps: int) {
+	proxy.grow(_sheet(w, color, normal, packed), left, top, size, steps)
+}
+
+// Layers of a map (Cells.h).
+fn _layer(w, h: int, at: [u8]) -> layers.Layer {
+	return layers.Layer { w: w, h: h, at: at }
+}
+
+@export(nemi_editor_fdg_cells_disc) fn cells_disc(w, h: int, at: [u8], x, y, radius, item: int) {
+	layers.disc(_layer(w, h, at), x, y, radius, item)
+}
+
+@export(nemi_editor_fdg_cells_rect) fn cells_rect(w, h: int, at: [u8], x0, y0, x1, y1, item: int) {
+	layers.rect(_layer(w, h, at), x0, y0, x1, y1, item)
+}
+
+@export(nemi_editor_fdg_cells_raise) fn cells_raise(w, h: int, at: [i16], x, y, radius, by: int) {
+	layers.raise(at, w, h, x, y, radius, by)
+}
+
+@export(nemi_editor_fdg_cells_ramps) fn cells_ramps(w, h: int, at: [u8], levels: [i8]) -> [u8] {
+	return layers.ramps(_layer(w, h, at), levels)
+}
+
+@export(nemi_editor_fdg_cells_mirror) fn cells_mirror(w, h: int, at: [u8], size, first: int, turned: bool) {
+	layers.mirror(_layer(w, h, at), size, first, turned)
+}
+
+@export(nemi_editor_fdg_cells_resized) fn cells_resized(w, h: int, at: [u8], size, to_w, to_h, fill: int) -> [u8] {
+	return layers.resized(_layer(w, h, at), size, to_w, to_h, fill)
+}
+
+@export(nemi_editor_fdg_cells_letters) fn cells_letters(w, h: int, at: [u8], levels: [i8], riches: [u8], step: int, things: [int], names: [u8]) -> [u8] {
+	return layers.letters(_layer(w, h, at), levels, riches, step, things, names)
+}
+
+@export(nemi_editor_fdg_json_next) fn json_next(s: str, at: int) -> int {
+	return old_names.next(s, at)
+}
+
+@export(nemi_editor_fdg_json_text_end) fn json_text_end(s: str, at: int) -> int {
+	return old_names.text_end(s, at)
+}
+
+@export(nemi_editor_fdg_json_member) fn json_member(s, name: str) -> int {
+	return old_names.member(s, name)
+}
+
+@export(nemi_editor_fdg_json_object_end) fn json_object_end(s: str, at: int) -> int {
+	return old_names.object_end(s, at)
+}
+
+@export(nemi_editor_fdg_names_key) fn names_key(s, old, now: str) -> [int]! {
+	return old_names.key(s, old, now)
+}
+
+@export(nemi_editor_fdg_names_words) fn names_words(s, name: str) -> [int] {
+	return old_names.words(s, name)
+}
+
+@export(nemi_editor_fdg_names_engine) fn names_engine(s: str) -> [int] {
+	return old_names.engine(s)
+}
+
+@export(nemi_editor_fdg_names_engine_edited) fn names_engine_edited(s: str, edits: [int]) -> [u8] {
+	return old_names.edited(s, edits, old_names.engine_names())
+}
+
+@export(nemi_editor_fdg_names_targets) fn names_targets(s: str, old: [str]) -> [int] {
+	return old_names.targets(s, old)
+}
+
+@export(nemi_editor_fdg_names_edited) fn names_edited(s: str, edits: [int], names: [str]) -> [u8] {
+	return old_names.edited(s, edits, names)
+}
+
+@export(nemi_editor_fdg_lua_defines) fn lua_defines(s, name: str) -> bool {
+	return old_names.defines(s, name)
+}
+
+@export(nemi_editor_fdg_ray_triangles) fn ray_triangles(ray: picking.Ray, corners: [f32], size: int, order: [u32], edge, flat: f32) -> f32 {
+	return picking.triangles(ray, corners, size, order, edge, flat)
+}
+
+@export(nemi_editor_fdg_ray_box) fn ray_box(ray: picking.Ray, box: picking.PickBox) -> f32 {
+	return picking.box(ray, box)
+}
+
+@export(nemi_editor_fdg_ray_boxes) fn ray_boxes(ray: picking.Ray, all: [picking.PickBox]) -> picking.PickHit {
+	return picking.boxes(ray, all)
+}
+
+@export(nemi_editor_fdg_handles_hit) fn handles_hit(m: [f32], eye: handles.HandleEye, of: handles.HandleSet, x, y: f32) -> int {
+	return handles.hit(m, eye, of, x, y)
+}
+
+@export(nemi_editor_fdg_handles_begin) fn handles_begin(m: [f32], eye: handles.HandleEye, of: handles.HandleSet, x, y: f32) -> handles.HandleDrag {
+	return handles.begin(m, eye, of, x, y)
+}
+
+@export(nemi_editor_fdg_handles_drag) fn handles_drag(m: [f32], eye: handles.HandleEye, from: handles.HandleDrag, x, y: f32, steps: handles.HandleSteps, pivots: [f32]) -> handles.HandleDrag {
+	return handles.drag(m, eye, from, x, y, steps, pivots)
+}
+
+@export(nemi_editor_fdg_handles_preview) fn handles_preview(d: handles.HandleDrag) -> [f32] {
+	return handles.preview(d)
+}
+
+@export(nemi_editor_fdg_handles_draw) fn handles_draw(m: [f32], eye: handles.HandleEye, of: handles.HandleSet, d: handles.HandleDrag, turn_step: f32) -> [handles.FlatTriangle] {
+	return handles.draw(m, eye, of, d, turn_step)
+}
+
+@export(nemi_editor_fdg_corner_hit) fn corner_hit(w, h, yaw, pitch, x, y: f32) -> int {
+	return handles.corner_hit(w, h, yaw, pitch, x, y)
+}
+
+@export(nemi_editor_fdg_corner_draw) fn corner_draw(w, h, yaw, pitch: f32, flat: bool) -> [handles.FlatTriangle] {
+	return handles.corner_draw(w, h, yaw, pitch, flat)
+}
+
+@export(nemi_editor_fdg_pull_begin) fn pull_begin(m: [f32], eye: handles.HandleEye, all: [handles.Knob], sizes: bool, x, y: f32) -> handles.PullDrag {
+	return handles.pull_begin(m, eye, all, sizes, x, y)
+}
+
+@export(nemi_editor_fdg_pull_drag) fn pull_drag(m: [f32], eye: handles.HandleEye, drag: handles.PullDrag, x, y: f32, snap: bool) -> handles.PullDrag {
+	return handles.pull_drag(m, eye, drag, x, y, snap)
+}
+
+@export(nemi_editor_fdg_pull_draw) fn pull_draw(m: [f32], eye: handles.HandleEye, all: [handles.Knob], sizes: bool, hot: int) -> [handles.FlatTriangle] {
+	return handles.pull_draw(m, eye, all, sizes, hot)
+}
+
+@export(nemi_editor_fdg_shell_inside) fn shell_inside(corners: [f32], size: int, order: [u32]) -> f32 {
+	return picking.shell_inside(corners, size, order)
+}
+
+@export(nemi_editor_fdg_shell_hides) fn shell_hides(eye, ahead: vec3, flat: bool, center: vec3, bound, inner: f32) -> bool {
+	return picking.shell_hides(eye, ahead, flat, center, bound, inner)
+}
+
+@export(nemi_editor_fdg_preview_press) fn preview_press(before: preview_view.PreviewHand, p: preview_view.PreviewPress) -> preview_view.PreviewAct {
+	return preview_view.press(before, p)
+}
+
+@export(nemi_editor_fdg_preview_go) fn preview_go(view: preview_view.PreviewView, way: preview_view.PreviewWay) -> preview_view.PreviewView {
+	return preview_view.go(view, way)
+}
+
+@export(nemi_editor_fdg_view_nearest) fn view_nearest(from, to: handles.OrbitView) -> handles.OrbitView {
+	return handles.nearest_turn(from, to)
+}
+
+@export(nemi_editor_fdg_view_glide) fn view_glide(from, to: handles.OrbitView, seconds: f32) -> handles.OrbitView {
+	return handles.glide(from, to, seconds)
+}
+
+@export(nemi_editor_fdg_peer_lines) fn peer_lines(eye, at: vec3) -> [handles.PeerLine] {
+	return handles.peer_lines(eye, at)
+}
+
+@export(nemi_editor_fdg_box_beside) fn box_beside(m: [f32], center, half: vec3, margin, distance: f32) -> bool {
+	return handles.box_beside(m, center, half, margin, distance)
+}
+
+@export(nemi_editor_fdg_view_orbit) fn view_orbit(v: handles.OrbitView, dx, dy: f32) -> handles.OrbitView {
+	return handles.orbit(v, dx, dy)
+}
+
+@export(nemi_editor_fdg_view_look) fn view_look(v: handles.OrbitView, eye_x, eye_y, eye_z, dx, dy: f32) -> handles.OrbitView {
+	return handles.look(v, vec3(eye_x, eye_y, eye_z), dx, dy)
+}
+
+@export(nemi_editor_fdg_view_zoom) fn view_zoom(v: handles.OrbitView, wheel, least, most: f32, pushes: bool) -> handles.OrbitView {
+	return handles.zoom(v, wheel, least, most, pushes)
+}
+
+@export(nemi_editor_fdg_view_pan) fn view_pan(v: handles.OrbitView, dx, dy: f32) -> handles.OrbitView {
+	return handles.pan(v, dx, dy)
+}
+
+@export(nemi_editor_fdg_view_walk) fn view_walk(v: handles.OrbitView, right, up, ahead: f32) -> handles.OrbitView {
+	return handles.walk(v, right, up, ahead)
+}
+
+// Sounds and textures of a game that is built (GameFiles.h).
+@export(nemi_editor_fdg_file_adpcm) fn file_adpcm(pcm: [i16], channels, rate: int, loop: bool) -> [u8] {
+	return game_files.adpcm(pcm, channels, rate, loop)
+}
+
+@export(nemi_editor_fdg_file_tga) fn file_tga(px: [u8], w, h: int, alpha: bool) -> [u8] {
+	return game_files.tga(px, w, h, alpha)
+}
+
+@export(nemi_editor_fdg_file_halved) fn file_halved(px: [u8], w, h: int) -> [u8] {
+	return game_files.halved(px, w, h)
+}
+
+@export(nemi_editor_fdg_file_astc) fn file_astc(bytes: [u8]) -> [int] {
+	return game_files.astc(bytes)
+}
+
+@export(nemi_editor_fdg_file_astc_ktx2) fn file_astc_ktx2(block: int, srgb: bool, w, h: int, sizes: [long]) -> [u8] {
+	return game_files.astc_ktx2(block, srgb, w, h, sizes)
+}
+
+// Brushes on a planet (Relief.h) and pictures of ground (Pictures.h).
+@export(nemi_editor_fdg_planet_sculpt) fn planet_sculpt(at: [i16], cells: int, way: [f32], first: [int], brush: int, spot: relief.Daub) -> int {
+	return relief.coarse_sculpt(at, cells, relief.Points { way: way, first: first }, relief.brush(brush), spot)
+}
+
+@export(nemi_editor_fdg_planet_way) fn planet_way(face: int, a, b: f32, cells: int) -> vec3 {
+	return relief.face_way(face, a, b, cells)
+}
+
+@export(nemi_editor_fdg_planet_covered) fn planet_covered(cells: int, x, y, z, radius: f32) -> [int] {
+	return relief.covered(cells, x, y, z, radius)
+}
+
+@export(nemi_editor_fdg_picture_averaged) fn picture_averaged(px: [u8], w, h, to_w, to_h: int, mean: bool) -> [u8] {
+	return pictures.averaged(pictures.Picture { w: w, h: h, px: px }, to_w, to_h, mean)
+}
+
+@export(nemi_editor_fdg_picture_green_down) fn picture_green_down(px: [u8], w, h: int) {
+	pictures.green_down(pictures.Picture { w: w, h: h, px: px })
+}

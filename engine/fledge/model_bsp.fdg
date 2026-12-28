@@ -1,0 +1,373 @@
+// Maps of Quake III, .bsp version 46: a node with one mesh, a part for every surface of triangles. Curved surfaces become triangles, 4
+// steps for each span. Surfaces with baked light have the place in its page in `joints` and no light of vertices. What can be seen from
+// where (render::BspVisibility) comes along. Left out are flares, brushes, and all that games do with a map.
+//
+// Z goes up: (x, y, z) becomes (x, z, -y). Pictures are looked for from the folder above "maps", by the scripts there (bsp_scripts).
+use bsp_scripts
+use model_draft
+
+const _STEPS = 4
+const _PAGE = 128 // pixels across a page of baked light
+const _MOST_VERTICES = 0x200000
+const _MOST_INDICES = 0x600000
+
+value struct _Lump {
+	from, size: long
+}
+
+struct _Reader {
+	d: model_draft.Draft
+	host: model_draft.Host
+	data: str
+	lumps: [_Lump]
+	parts: [model_draft.DraftPart]
+	sight: model_draft.Sight
+}
+
+fn _u32(r: _Reader, at: long) -> long {
+	let i = int(at)
+	let s = r.data
+	return long(s[i]|s[i+1]<<8|s[i+2]<<16)|long(s[i+3])<<24
+}
+
+fn _i32(r: _Reader, at: long) -> int {
+	let v = _u32(r, at)
+	return unchecked(int(v))
+}
+
+fn _f32(r: _Reader, at: long) -> f32! {
+	let v = model_draft.f32_from(_u32(r, at))
+	if !model_draft.finite(v) { fail("non-finite BSP vertex") }
+	return v
+}
+
+fn _vec3(r: _Reader, at: long) -> vec3! {
+	let x: f32 = _f32(r, at)?
+	let y: f32 = _f32(r, at+4)?
+	let z: f32 = _f32(r, at+8)?
+	return model_draft.upright(vec3(x, y, z))
+}
+
+fn _within(first, count, total: long) -> ! {
+	if first>total||count>total-first { fail("invalid BSP range") }
+}
+
+fn _count(r: _Reader, lump, size, most: int) -> int! {
+	let bytes = r.lumps[lump].size
+	if bytes%size!=0||bytes/size>most { fail("invalid BSP record count") }
+	return int(bytes/size)
+}
+
+fn _at(r: _Reader, lump, i, size: long) -> long {
+	return r.lumps[int(lump)].from+i*size
+}
+
+fn _head(r: _Reader) -> ! {
+	let size = len(r.data)
+	if !starts_with(r.data, "IBSP") { fail("expected Quake III IBSP") }
+	if size<8 { fail("unexpected end of file") }
+	if _u32(r, 4)!=46 { fail("unsupported BSP version") }
+	for i in 0..17 {
+		if size<16+i*8 { fail("unexpected end of file") }
+		let l = _Lump { from: _u32(r, 8+i*8), size: _u32(r, 12+i*8) }
+		_within(l.from, l.size, size)?
+		if l.size>0&&l.from<144 { fail("BSP lump overlaps header") }
+		push(r.lumps, l)
+	}
+}
+
+// Pictures and materials
+
+fn _picture(r: _Reader, root, name: str, known: {str: int}) -> int {
+	if has(known, name) { return known[name] }
+	known[name] = -1
+	if !bsp_scripts.allowed(name) { return -1 }
+	let bare = model_draft.bare(name)
+	let short = name[len(model_draft.folder(name))..]
+	let places = contains(short, ".") ? [name] : []
+	for end in [".tga", ".jpg", ".png", ".jpeg"] { push(places, bare+end) }
+	for p in places {
+		let n = r.host.exact(root+p, p)
+		if n>=0 {
+			known[name] = n
+			return n
+		}
+	}
+	return -1
+}
+
+fn _materials(r: _Reader, count: int) {
+	var root = model_draft.folder(r.host.path)
+	if ends_with(lower(root), "maps/") { root = root[..len(root)-5] }
+	let known: {str: int} = {}
+	let scripts = bsp_scripts.scripts(r.host, root)
+	for i in 0..count {
+		let from = int(_at(r, 1, i, 72))
+		var end = from
+		while end<from+64&&r.data[end]!=0 { end++ }
+		let m = model_draft.material(r.data[from..end])
+		m.picture = _picture(r, root, bsp_scripts.picture(scripts, m.name), known)
+		if m.picture<0 { m.picture = _picture(r, root, m.name, known) }
+		push(r.d.materials, m)
+	}
+}
+
+// The pages of baked light as pictures; gives the number of the first.
+fn _pages(r: _Reader, count: int) -> int {
+	var first = -1
+	for page in 0..count {
+		let from = int(_at(r, 14, page, _PAGE*_PAGE*3))
+		let pixels: [u8] = array(_PAGE*_PAGE*4, 255)
+		for i in 0.._PAGE*_PAGE { for k in 0..3 { pixels[i*4+k] = r.data[from+i*3+k] } }
+		let n = r.host.draw($"{r.host.path}#lightmap/{page}", _PAGE, false, str(pixels))
+		if page==0 { first = n }
+	}
+	return first
+}
+
+// Surfaces
+
+fn _with_light(v: model_draft.DraftVertex, uv: vec2) -> model_draft.DraftVertex {
+	var out = v
+	out.joints = model_draft.place_in_light(uv.x, uv.y)
+	return out
+}
+
+fn _light_of(v: model_draft.DraftVertex) -> vec2 {
+	return vec2(f32(v.joints&65535)/65535.0, f32(v.joints>>16&65535)/65535.0)
+}
+
+fn _vertices(r: _Reader, count: int) -> ! {
+	for i in 0..count {
+		let at = _at(r, 10, i, 44)
+		let place = _vec3(r, at)?
+		let u: f32 = _f32(r, at+12)?
+		let v: f32 = _f32(r, at+16)?
+		let light_u: f32 = _f32(r, at+20)?
+		let light_v: f32 = _f32(r, at+24)?
+		var out = model_draft.vertex(place, _vec3(r, at+28)?)
+		out.u = u
+		out.v = v
+		out.colour = _i32(r, at+40)
+		push(r.d.vertices, _with_light(out, vec2(light_u, light_v)))
+	}
+}
+
+fn _weights(x: f32) -> vec3 {
+	return vec3((1.0-x)*(1.0-x), 2.0*x*(1.0-x), x*x)
+}
+
+// A grid of points, each 3 by 3 of which, with shared edges, are a curved span.
+fn _curved(r: _Reader, source, count: int, width, height: long) -> ! {
+	if width<3||height<3||width%2==0||height%2==0||width>129||height>129||width*height!=count { fail("invalid BSP patch grid") }
+	let d = r.d
+	let columns = int((width-1)/2)*_STEPS+1
+	let rows = int((height-1)/2)*_STEPS+1
+	if len(d.vertices)+rows*columns>_MOST_VERTICES||len(d.indices)+(rows-1)*(columns-1)*6>_MOST_INDICES { fail("BSP patch tessellation budget exceeded") }
+	let first = len(d.vertices)
+	for y in 0..rows {
+		let span_y = min(y/_STEPS, int(height-3)/2)
+		let along_y = _weights(f32(y-span_y*_STEPS)/f32(_STEPS))
+		for x in 0..columns {
+			let span_x = min(x/_STEPS, int(width-3)/2)
+			let along_x = _weights(f32(x-span_x*_STEPS)/f32(_STEPS))
+			push(d.vertices, _mixed(d.vertices, source+2*span_y*int(width)+2*span_x, int(width), along_x, along_y))
+		}
+	}
+	for y in 0..rows-1 {
+		for x in 0..columns-1 {
+			let a = first+y*columns+x
+			let b = a+1
+			let c = a+columns
+			let v = d.vertices
+			let at = model_draft.place(v[a])
+			let forward = dot(cross(model_draft.place(v[b])-at, model_draft.place(v[c])-at), model_draft.normal(v[a]))>=0.0
+			for i in (forward ? [a, b, c, b, c+1, c] : [a, c, b, b, c, c+1]) { push(d.indices, i) }
+		}
+	}
+}
+
+fn _mixed(vs: [model_draft.DraftVertex], from, width: int, along_x, along_y: vec3) -> model_draft.DraftVertex {
+	var place = vec3(0.0)
+	var normal = vec3(0.0)
+	var uv = vec2(0.0)
+	var light = vec2(0.0)
+	var colour = vec4(0.0)
+	for j in 0..3 {
+		for i in 0..3 {
+			let w: f32 = along_y[j]*along_x[i]
+			let v = vs[from+j*width+i]
+			place += model_draft.place(v)*w
+			normal += model_draft.normal(v)*w
+			uv += vec2(v.u, v.v)*w
+			light += _light_of(v)*w
+			colour += _colour(v.colour, w)
+		}
+	}
+	var out = model_draft.vertex(place, model_draft.unit(normal))
+	out.u = uv.x
+	out.v = uv.y
+	out.colour = model_draft.colour(colour.x, colour.y, colour.z, colour.w)
+	return _with_light(out, light)
+}
+
+fn _colour(c: int, w: f32) -> vec4 {
+	return vec4(f32(c&255)*w/255.0, f32(c>>8&255)*w/255.0, f32(c>>16&255)*w/255.0, f32(c>>24&255)*w/255.0)
+}
+
+struct _Counts {
+	vertices, indices, surfaces, materials, pages, first_page: int
+}
+
+// Gives the part of every surface, or -1.
+fn _surfaces(r: _Reader, n: _Counts) -> [int]! {
+	let d = r.d
+	let out: [int] = array(n.surfaces, -1)
+	let with_light: {int: int} = {}
+	var skipped = 0
+	for i in 0..n.surfaces {
+		let at = _at(r, 13, i, 104)
+		let kind = _u32(r, at+8)
+		if kind<1||kind>3 {
+			skipped++
+			continue
+		}
+		let first_vertex = _u32(r, at+12)
+		let vertices = _u32(r, at+16)
+		let first_index = _u32(r, at+20)
+		let indices = _u32(r, at+24)
+		_within(first_vertex, vertices, n.vertices)?
+		_within(first_index, indices, n.indices)?
+		if _u32(r, at)>=n.materials||indices%3!=0 { fail("invalid BSP triangle surface") }
+		if kind!=2&&indices==0 { continue }
+		if len(d.indices)+indices>_MOST_INDICES { fail("BSP index budget exceeded") }
+		var material = _i32(r, at)
+		let page = _i32(r, at+28)
+		if page>=n.pages { fail("invalid BSP lightmap index") }
+		if page>=0 {
+			if !has(with_light, material) {
+				with_light[material] = len(d.materials)
+				let from = d.materials[material]
+				let m = model_draft.material(from.name)
+				m.picture = from.picture
+				m.vertex_colours = false
+				push(d.materials, m)
+			}
+			material = with_light[material]
+		}
+		push(r.sight.light, page>=0 ? n.first_page+page : -1)
+		let part_vertex = kind==2 ? len(d.vertices) : int(first_vertex)
+		let part_index = len(d.indices)
+		if kind==2 {
+			_curved(r, int(first_vertex), int(vertices), _u32(r, at+96), _u32(r, at+100))?
+		} else {
+			_flat(r, _at(r, 11, first_index, 4), int(indices), int(first_vertex), vertices)?
+		}
+		out[i] = len(r.parts)
+		push(r.parts, model_draft.DraftPart { first_index: part_index, indices: len(d.indices)-part_index, first_vertex: part_vertex,
+			vertices: kind==2 ? len(d.vertices)-part_vertex : int(vertices), material: material, baked: page>=0 })
+	}
+	if skipped>0 { r.host.warn($"skipped {skipped} non-triangle surfaces") }
+	return out
+}
+
+// The faces of the game turn the other way.
+fn _flat(r: _Reader, from: long, count, first: int, vertices: long) -> ! {
+	for i in 0..count/3 {
+		let a = _u32(r, from+i*12)
+		let b = _u32(r, from+i*12+4)
+		let c = _u32(r, from+i*12+8)
+		if max(a, max(b, c))>=vertices { fail("BSP index outside surface") }
+		push(r.d.indices, first+int(a))
+		push(r.d.indices, first+int(c))
+		push(r.d.indices, first+int(b))
+	}
+}
+
+fn _missing(r: _Reader) {
+	let names: {str: bool} = {}
+	for p in r.parts {
+		let m = r.d.materials[p.material]
+		if m.picture<0 { names[m.name] = true }
+	}
+	let all = keys(names)
+	sort(all)
+	for name in all { r.host.warn($"BSP diffuse image unavailable: {name}") }
+}
+
+// What can be seen from where
+
+fn _sight(r: _Reader, surfaces: [int]) -> ! {
+	let s = r.sight
+	let lump = r.lumps[16]
+	let planes = _count(r, 2, 16, 0x20000)?
+	let branches = _count(r, 3, 36, 0x20000)?
+	let leaves = _count(r, 4, 48, 0x20000)?
+	let references = _count(r, 5, 4, 0x20000)?
+	if lump.size<8||lump.size>0x200008 { fail("invalid BSP visibility size") }
+	let clusters = _u32(r, lump.from)
+	s.row_bytes = _u32(r, lump.from+4)
+	if clusters>0x20000||s.row_bytes<(clusters+7)/8||clusters*s.row_bytes!=lump.size-8 { fail("invalid BSP visibility rows") }
+	s.rows = r.data[int(lump.from)+8..int(lump.from+lump.size)]
+	for i in 0..planes {
+		let at = _at(r, 2, i, 16)
+		let n = _vec3(r, at)?
+		for v in [n.x, n.y, n.z, _f32(r, at+12)?] { push(s.planes, v) }
+	}
+	for i in 0..branches {
+		let at = _at(r, 3, i, 36)
+		if _u32(r, at)>=planes { fail("invalid BSP split plane") }
+		push(s.branches, _i32(r, at))
+		for k in 1..3 {
+			let child = _i32(r, at+k*4)
+			if child>=0 ? child>=branches : -(child+1)>=leaves { fail("invalid BSP child") }
+			push(s.branches, child)
+		}
+	}
+	s.clusters = map(r.parts, p => _none())
+	var memberships = long(0) // many leaves can have the same list
+	for i in 0..leaves {
+		let at = _at(r, 4, i, 48)
+		let cluster = _i32(r, at)
+		if cluster<-1||cluster>=clusters { fail("invalid BSP leaf cluster") }
+		push(s.leaves, cluster)
+		let first = _u32(r, at+32)
+		let count = _u32(r, at+36)
+		_within(first, count, references)?
+		memberships += count
+		if memberships>0x80000 { fail("too many BSP leaf memberships") }
+		for j in 0..int(count) {
+			let surface = _u32(r, _at(r, 5, first+j, 4))
+			if surface>=len(surfaces) { fail("invalid BSP leaf surface") }
+			let part = surfaces[int(surface)]
+			if part>=0&&cluster>=0 { push(s.clusters[part], cluster) }
+		}
+	}
+}
+
+fn _none() -> [int] {
+	return []
+}
+
+fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	let r = _Reader { d: model_draft.draft(), host: host, data: file, lumps: [], parts: [], sight: model_draft.sight() }
+	_head(r)?
+	let vertices = _count(r, 10, 44, 0x80000)?
+	let indices = _count(r, 11, 4, 0x80000)?
+	let surfaces = _count(r, 13, 104, 0x20000)?
+	let materials = _count(r, 1, 72, 0x400)?
+	_materials(r, materials)
+	let pages = _count(r, 14, _PAGE*_PAGE*3, 256)?
+	let first_page = _pages(r, pages)
+	_vertices(r, vertices)?
+	let parts = _surfaces(r, _Counts { vertices, indices, surfaces, materials, pages, first_page })?
+	_missing(r)
+	if len(r.parts)==0 { fail("no supported BSP surfaces") }
+	let mesh = model_draft.mesh("")
+	mesh.parts = r.parts
+	push(r.d.meshes, mesh)
+	push(r.d.nodes, model_draft.node(host.path[len(model_draft.folder(host.path))..], -1, 0))
+	if r.lumps[16].size>0 { _sight(r, parts)? }
+	r.d.sight = r.sight
+	return r.d
+}

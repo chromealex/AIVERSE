@@ -108,7 +108,6 @@ public:
     // error. The key is copied; keep it alive only as long as you must.
     static std::unique_ptr<Pack> open(std::unique_ptr<Source> src, const Key* key, std::string* error = nullptr);
     static std::unique_ptr<Pack> openFile(const std::string& path, const Key* key, std::string* error = nullptr);
-    ~Pack();
 
     const std::string& name() const { return name_; }
     void setName(std::string n) { name_ = std::move(n); }
@@ -157,8 +156,7 @@ private:
     bool verifyAll_ = false;
     std::array<uint8_t, 32> tocDigest_{};
     std::string name_, error_;
-    std::mutex mutex_;           // guards the decoder context and staging buffer
-    void* dctx_ = nullptr;
+    std::mutex mutex_;           // guards the staging buffer
     std::string staging_;
 };
 

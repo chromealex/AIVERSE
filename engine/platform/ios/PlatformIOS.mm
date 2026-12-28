@@ -258,26 +258,66 @@ static bool g_closingKeyboard = false; // resignFirstResponder initiated by stop
 }
 @end
 
+// One window for the whole run: a scene that the system disconnects in the background and connects again gets it back,
+// so the game and its GPU device are never created twice.
 @interface NemiAppDelegate : UIResponder <UIApplicationDelegate>
-@property(strong) UIWindow* window;
+@property(nonatomic, strong) UIWindow* window;
 @end
-@implementation NemiAppDelegate
-- (BOOL)application:(UIApplication*)app didFinishLaunchingWithOptions:(NSDictionary*)opts {
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    self.window.rootViewController = [NemiViewController new];
-    [self.window makeKeyAndVisible];
-    return YES;
+
+// Apps built with the iOS 27 SDK must use the scene life cycle: without it UIKit stops them at launch.
+// Info.plist.in names this class in UIApplicationSceneManifest.
+@interface NemiSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@end
+@implementation NemiSceneDelegate
+static NemiAppDelegate* appDelegate() { return (NemiAppDelegate*)UIApplication.sharedApplication.delegate; }
+static CADisplayLink* displayLink() { return ((NemiViewController*)appDelegate().window.rootViewController).link; }
+- (void)scene:(UIScene*)scene willConnectToSession:(UISceneSession*)session options:(UISceneConnectionOptions*)options {
+    if (![scene isKindOfClass:UIWindowScene.class]) return;
+    NemiAppDelegate* app = appDelegate();
+    if (app.window) {
+        app.window.windowScene = (UIWindowScene*)scene;
+    } else {
+        app.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene*)scene];
+        app.window.rootViewController = [NemiViewController new];
+    }
+    [app.window makeKeyAndVisible];
+    // The links the app was opened with: after the launch has finished, when plugins have added their methods.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self scene:scene openURLContexts:options.URLContexts];
+        for (NSUserActivity* activity in options.userActivities) [self scene:scene continueUserActivity:activity];
+    });
 }
 // iOS kills apps that submit GPU work in the background, so the display link stops while inactive.
-- (void)applicationWillResignActive:(UIApplication*)a {
-    ((NemiViewController*)self.window.rootViewController).link.paused = YES;
+- (void)sceneWillResignActive:(UIScene*)scene {
+    displayLink().paused = YES;
     Event e; e.type = EventType::FocusLost; detail::dispatch(e);
 }
-- (void)applicationDidBecomeActive:(UIApplication*)a {
+- (void)sceneDidBecomeActive:(UIScene*)scene {
     g_last = std::chrono::steady_clock::now(); // no catch-up for the time spent in background
-    ((NemiViewController*)self.window.rootViewController).link.paused = NO;
+    displayLink().paused = NO;
     Event e; e.type = EventType::FocusGained; detail::dispatch(e);
 }
+// UIKit gives links to the scene only; plugins (deeplinks, appsflyer) add the application delegate's methods.
+- (void)scene:(UIScene*)scene openURLContexts:(NSSet<UIOpenURLContext*>*)contexts {
+    UIApplication* app = UIApplication.sharedApplication;
+    if (![app.delegate respondsToSelector:@selector(application:openURL:options:)]) return;
+    for (UIOpenURLContext* c in contexts) {
+        NSMutableDictionary<UIApplicationOpenURLOptionsKey, id>* o = [NSMutableDictionary dictionary];
+        o[UIApplicationOpenURLOptionsSourceApplicationKey] = c.options.sourceApplication;
+        o[UIApplicationOpenURLOptionsAnnotationKey] = c.options.annotation;
+        o[UIApplicationOpenURLOptionsOpenInPlaceKey] = @(c.options.openInPlace);
+        [app.delegate application:app openURL:c.URL options:o];
+    }
+}
+- (void)scene:(UIScene*)scene continueUserActivity:(NSUserActivity*)activity {
+    UIApplication* app = UIApplication.sharedApplication;
+    if ([app.delegate respondsToSelector:@selector(application:continueUserActivity:restorationHandler:)])
+        [app.delegate application:app continueUserActivity:activity restorationHandler:^(NSArray<id<UIUserActivityRestoring>>*) {}];
+}
+@end
+
+@implementation NemiAppDelegate
+- (BOOL)application:(UIApplication*)app didFinishLaunchingWithOptions:(NSDictionary*)opts { return YES; }
 - (void)applicationWillTerminate:(UIApplication*)a { if (state().cb.shutdown) state().cb.shutdown(); g_device.reset(); }
 @end
 
@@ -321,12 +361,18 @@ bool openUrl(const std::string& url) {
     return true;
 }
 
+void resolveContentRoot() {
+    @autoreleasepool {
+        state().contentRoot = std::string([[NSBundle mainBundle] resourcePath].UTF8String) + "/content";
+    }
+}
+
 int run(const AppConfig& cfg, AppCallbacks cb) {
     auto& S = state();
     S.cfg = cfg; S.cb = std::move(cb);
     S.touch = true;
     @autoreleasepool {
-        S.contentRoot = std::string([[NSBundle mainBundle] resourcePath].UTF8String) + "/content";
+        resolveContentRoot();
         NSArray* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
         if (docs.count) S.userDir = [docs[0] UTF8String];
         return UIApplicationMain(g_argc, g_argv, nil, NSStringFromClass([NemiAppDelegate class]));

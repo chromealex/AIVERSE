@@ -1,0 +1,145 @@
+// Boxes of coloured cells as meshes: only the faces that one can see, neighbours of the same kind joined to rectangles.
+use model_draft
+
+// A box of cells, x first. 0 is empty; other keys say how a cell looks.
+struct Cells {
+	size: ivec3
+	key: [u16]
+}
+
+value struct Look {
+	colour: int
+	material: int
+}
+
+fn cells(size: ivec3) -> Cells {
+	return Cells { size: size, key: array(size.x*size.y*size.z, 0) }
+}
+
+fn set(c: Cells, x, y, z, key: int) {
+	c.key[(z*c.size.y+y)*c.size.x+x] = key
+}
+
+struct _Faces {
+	places: [vec3] // four of each face
+	uvs: [vec2]
+	looks: [Look]
+}
+
+// Adds a mesh with a part for each material and gives its number, or -1 if there is nothing to see. `corner` puts corners of cells in
+// the space of the mesh. A picture repeats after 16 cells.
+fn add(d: model_draft.Draft, name: str, c: Cells, look: fn(int) -> Look, corner: fn(vec3) -> vec3) -> int {
+	let faces = _Faces { places: [], uvs: [], looks: [] }
+	let known: {int: Look} = {}
+	let step = ivec3(1, c.size.x, c.size.x*c.size.y)
+	for axis in 0..3 {
+		let u = (axis+1)%3
+		let v = (axis+2)%3
+		let mask: [u16] = array(c.size[u]*c.size[v], 0)
+		for layer in 0..c.size[axis] {
+			for side in 0..2 {
+				let next = side==0 ? layer+1 : layer-1
+				let open = next<0||next>=c.size[axis]
+				let toward = side==0 ? step[axis] : -step[axis]
+				var any = false
+				var at = 0
+				for j in 0..c.size[v] {
+					var cell = layer*step[axis]+j*step[v]
+					for _ in 0..c.size[u] {
+						var k: int = c.key[cell]
+						if k!=0&&!open&&c.key[cell+toward]!=0 { k = 0 }
+						mask[at] = k
+						any = any||k!=0
+						at++
+						cell += step[u]
+					}
+				}
+				if any { _rectangles(faces, c, mask, axis, layer, side, known, look, corner) }
+			}
+		}
+	}
+	let count = len(faces.looks)
+	if count==0 { return -1 }
+	let order = range(0, count)
+	sort_by(order, i => faces.looks[i].material)
+	let mesh = model_draft.mesh(name)
+	var i = 0
+	while i<count {
+		let material = faces.looks[order[i]].material
+		let first_index = len(d.indices)
+		let first_vertex = len(d.vertices)
+		while i<count&&faces.looks[order[i]].material==material {
+			let f = order[i]*4
+			let normal = model_draft.face(faces.places[f], faces.places[f+1], faces.places[f+3])
+			let base = len(d.vertices)
+			for k in 0..4 {
+				var x = model_draft.vertex(faces.places[f+k], normal)
+				x.u = faces.uvs[f+k].x
+				x.v = faces.uvs[f+k].y
+				x.colour = faces.looks[order[i]].colour
+				push(d.vertices, x)
+			}
+			for k in [0, 1, 2, 0, 2, 3] { push(d.indices, base+k) }
+			i++
+		}
+		let part = model_draft.part_from(d, first_index, first_vertex, material)
+		model_draft.tangents(d.vertices, d.indices, first_index, part.indices)
+		push(mesh.parts, part)
+	}
+	push(d.meshes, mesh)
+	return len(d.meshes)-1
+}
+
+// Covers the mask of one layer with rectangles, and empties it.
+fn _rectangles(faces: _Faces, c: Cells, mask: [u16], axis, layer, side: int, known: {int: Look}, look: fn(int) -> Look, corner: fn(vec3) -> vec3) {
+	let u = (axis+1)%3
+	let v = (axis+2)%3
+	let across = c.size[u]
+	for j in 0..c.size[v] {
+		var i = 0
+		while i<across {
+			let k: int = mask[j*across+i]
+			if k==0 {
+				i++
+				continue
+			}
+			var w = 1
+			while i+w<across&&mask[j*across+i+w]==k { w++ }
+			var h = 1
+			while j+h<c.size[v]&&_all(mask, (j+h)*across+i, w, k) { h++ }
+			for y in j..j+h {
+				for x in i..i+w { mask[y*across+x] = 0 }
+			}
+			if !has(known, k) { known[k] = look(k) }
+			push(faces.looks, known[k])
+			for n in 0..4 {
+				// 0, 1, 2, 3 go around; the other way for the side that looks back
+				let a = n==0||n==(side==0 ? 3 : 1) ? 0 : w
+				let b = n==0||n==(side==0 ? 1 : 3) ? 0 : h
+				var p = vec3(0.0)
+				p[axis] = f32(side==0 ? layer+1 : layer)
+				p[u] = f32(i+a)
+				p[v] = f32(j+b)
+				push(faces.places, corner(p))
+				push(faces.uvs, vec2(f32(i+a)/16.0, f32(j+b)/16.0))
+			}
+			i += w
+		}
+	}
+}
+
+fn _all(mask: [u16], from, count, k: int) -> bool {
+	for i in from..from+count {
+		if mask[i]!=k { return false }
+	}
+	return true
+}
+
+test "a row of three cells" {
+	let d = model_draft.draft()
+	let c = cells(ivec3(3, 1, 1))
+	assert add(d, "none", c, k => Look { colour: k, material: 0 }, p => p)==-1
+	for x in 0..3 { set(c, x, 0, 0, x<2 ? 1 : 2) }
+	assert add(d, "row", c, k => Look { colour: k, material: k-1 }, p => p)==0
+	assert len(d.meshes[0].parts)==2&&d.meshes[0].parts[0].vertices==20&&len(d.vertices)==40
+}

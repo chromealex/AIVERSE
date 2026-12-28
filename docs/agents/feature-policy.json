@@ -64,6 +64,7 @@
     "renderer3d-modules": {"requires": [], "roadmap": {"system": "render", "id": "renderer3d-modules"}, "api_paths": ["engine/render/MeshBuilder.h", "engine/render/ModelDraw.h", "engine/render/ModelRenderStats.h", "engine/render/PostProcess.h", "engine/render/RenderSettings.h"]},
     "renderer3d-selection-pass": {"requires": [], "roadmap": {"system": "render", "id": "renderer3d-split"}, "api_paths": []},
     "windows-ctest-fixtures": {"requires": [], "roadmap": {"system": "build", "id": "windows-ctest-fixtures"}, "api_paths": []},
+    "mobile-web-project-hosts": {"requires": [], "roadmap": {"system": "inputflow", "id": "accept-mobile-web-project-hosts"}, "api_paths": ["engine/ui/TouchControls.h"]},
     "player-package-engine-files": {"requires": [], "roadmap": {"system": "studio", "id": "accept-player-package-engine-files"}, "api_paths": []},
     "skill-weather-search": {"requires": [], "roadmap": {"system": "agents", "id": "skill-weather-search"}, "api_paths": []},
     "simd-hot-loops": {"requires": [], "roadmap": {"system": "compute", "id": "simd-hot-loops"}, "api_paths": []},
@@ -2009,7 +2010,7 @@
       },
       "api_paths": [
         "engine/core/FixedQuaternion.h",
-        "libraries/include/nemilib/algorithms/NoiseBatch.h"
+        "engine/fledge/Noise.h"
       ]
     },
     "studio-model-folder-history": {
@@ -2720,7 +2721,7 @@
       "api_paths": [
         "libraries/include/nemilib/mechanics/anatomy/Anatomy.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyEcs.h",
-        "engine/geometry/fracture/MeshFracture.h"
+        "engine/fledge/Breaking.h"
       ]
     },
     "msvc-pcg32-c4146": {
@@ -3368,7 +3369,12 @@
     "shared-work-copies": {"requires": [], "roadmap": {"system": "agents", "id": "shared-work-copies"}, "api_paths": []},
     "msvc-ninja-ccache": {"requires": [], "roadmap": {"system": "build", "id": "msvc-ninja-ccache"}, "api_paths": []},
     "gpu-choice": {"requires": [], "roadmap": {"system": "build", "id": "gpu-choice"}, "api_paths": ["engine/gfx/GpuPreference.h"]},
-    "fledge-engine": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/MeshReduce.h", "engine/fledge/MeshUnwrap.h", "engine/fledge/Font.h", "engine/fledge/Solids.h", "engine/fledge/NavField.h", "engine/fledge/Bevel.h", "engine/fledge/MeshEdit.h", "engine/fledge/Curves.h", "engine/fledge/Outlines.h", "engine/fledge/Contours.h", "engine/fledge/Generators.h", "engine/fledge/Silhouettes.h", "engine/fledge/NavPath.h", "engine/fledge/NavRooms.h", "engine/fledge/Shapes.h", "engine/fledge/Delaunay.h", "engine/fledge/Geodesic.h"]},
+    "fledge-view": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/ui/UiPatch.h", "engine/fledge/MapPicture.h", "engine/fledge/ParticleShapes.h"]},
+    "fledge-sim": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/world/heat/HeatField.h", "engine/world/ground/SoftGround.h", "engine/world/ground/SoftBody.h"]},
+    "fledge-engine": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/MeshReduce.h", "engine/fledge/MeshUnwrap.h", "engine/fledge/Font.h", "engine/fledge/Solids.h", "engine/fledge/NavGround.h", "engine/fledge/Bevel.h", "engine/fledge/MeshEdit.h", "engine/fledge/Curves.h", "engine/fledge/Outlines.h", "engine/fledge/Contours.h", "engine/fledge/Generators.h", "engine/fledge/Silhouettes.h", "engine/fledge/NavPath.h", "engine/fledge/NavRooms.h", "engine/fledge/Shapes.h", "engine/fledge/Delaunay.h", "engine/fledge/Geodesic.h"]},
+    "fledge-clients": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/scripts/Host.h"]},
+    "fledge-gfx": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/gfx/vulkan/VkGlslText.h"]},
+    "fledge-media": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/audio/gen/NoteRender.h", "engine/voice/VoiceDsp.h"]},
     "ground-tread": {"requires": [], "roadmap": {"system": "terraweave", "id": "accept-ground-tread"}, "api_paths": ["engine/render/GroundTread.h"]}
   },
   "claims": []

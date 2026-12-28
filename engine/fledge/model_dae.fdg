@@ -1,0 +1,356 @@
+// Collada files, .dae 1.4 and 1.5: the nodes of the scene (dae_nodes) with their meshes (dae_shape), materials and pictures (dae_data),
+// skins and movements (dae_motion). A node "root" above all has the axes and the unit of the file, all below keeps its numbers.
+//
+// Vertices of a skin have the matrix of its shape in them, and follow their 4 strongest joints; parts have at most 80 joints. Left out are
+// shapes that change into others (the shape itself is used), cameras, lights, physics, and movements of anything but nodes.
+use dae_data as dae
+use dae_motion
+use dae_nodes
+use dae_shape
+use model_draft
+use xml
+
+const _MOST_JOINTS = 80 // kMaxPaletteJoints
+
+struct _Made {
+	f: dae.File
+	n: dae_nodes.Nodes
+	shapes: {str: dae_shape.Shape}
+	meshes: {str: int} // by shape and materials
+}
+
+fn _shape(m: _Made, url: str) -> dae_shape.Shape! {
+	let id = dae.id_of(url)
+	if !has(m.shapes, id) { m.shapes[id] = dae_shape.read(m.f, id)? }
+	return m.shapes[id]
+}
+
+// The material for each name in a shape.
+fn _bound(e: xml.Element) -> {str: str} {
+	let out: {str: str} = {}
+	if let all = dae.child(xml.child(e, "bind_material"), "technique_common") {
+		for i in xml.all(all, "instance_material") { out[xml.value(i, "symbol", "")] = dae.id_of(xml.value(i, "target", "")) }
+	}
+	return out
+}
+
+fn _material(m: _Made, bound: {str: str}, name: str) -> int {
+	if has(bound, name) { return dae.material(m.f, bound[name]) }
+	if name=="" { return dae.plain(m.f) }
+	if let e = dae.named(dae.find_id(m.f, name), "material") { return dae.material(m.f, name) }
+	dae.warn(m.f, $"material symbol '{name}' is not bound; default material used")
+	return dae.plain(m.f)
+}
+
+// Gives the mesh to the node, or to a new one below it if it has one already.
+fn _attach(m: _Made, node, mesh, skin: int) {
+	let nodes = m.f.d.nodes
+	var to = node
+	if nodes[node].mesh>=0 { to = dae_nodes.add(m.n, model_draft.node($"{nodes[node].name}#{len(m.f.d.meshes)}", node, -1)) }
+	nodes[to].mesh = mesh
+	nodes[to].skin = skin
+}
+
+fn _use(m: _Made, u: dae_nodes.Use) -> ! {
+	let f = m.f
+	let bound = _bound(u.what)
+	let url = xml.value(u.what, "url", "")
+	if u.what.name=="instance_geometry" {
+		_stiff_use(m, u.node, url, bound)?
+		return
+	}
+	if let c = dae.named(dae.find_id(f, url), "controller") {
+		let id = xml.value(c, "id", "")
+		if let skin = xml.child(c, "skin") {
+			var shape = xml.value(skin, "source", "")
+			if let below = dae.named(dae.find_id(f, shape), "controller") {
+				dae.warn(f, $"controller '{id}': morph under the skin ignored, base mesh used")
+				if let morph = xml.child(below, "morph") { shape = xml.value(morph, "source", "") }
+			}
+			_skin(m, u, c, skin, _shape(m, shape)?, bound)?
+		} else if let morph = xml.child(c, "morph") {
+			dae.warn(f, $"morph controller '{id}': morph targets ignored, base mesh used")
+			let shape = _shape(m, xml.value(morph, "source", ""))?
+			if len(shape.parts)>0 { _attach(m, u.node, _stiff(m, shape, bound), -1) }
+		}
+	} else {
+		dae.warn(f, $"controller '{url}' not found")
+	}
+}
+
+fn _stiff_use(m: _Made, node: int, url: str, bound: {str: str}) -> ! {
+	let shape = _shape(m, url)?
+	if len(shape.parts)==0 { return }
+	let names = keys(bound)
+	sort(names)
+	var key = dae.id_of(url)
+	for n in names { key += $"|{n}={bound[n]}" }
+	if !has(m.meshes, key) { m.meshes[key] = _stiff(m, shape, bound) }
+	_attach(m, node, m.meshes[key], -1)
+}
+
+fn _stiff(m: _Made, shape: dae_shape.Shape, bound: {str: str}) -> int {
+	let d = m.f.d
+	let mesh = model_draft.mesh(shape.name)
+	for p in shape.parts {
+		let material = _material(m, bound, p.material)
+		let first_index = len(d.indices)
+		let first_vertex = len(d.vertices)
+		for v in p.vertices { push(d.vertices, v) }
+		for i in p.indices { push(d.indices, first_vertex+i) }
+		_finish(d, mesh, first_index, first_vertex, material)
+	}
+	push(d.meshes, mesh)
+	return len(d.meshes)-1
+}
+
+fn _finish(d: model_draft.Draft, mesh: model_draft.Mesh, first_index, first_vertex, material: int) {
+	if d.materials[material].normals>=0 { model_draft.tangents(d.vertices, d.indices, first_index, len(d.indices)-first_index) }
+	push(mesh.parts, model_draft.part_from(d, first_index, first_vertex, material))
+}
+
+// Skins
+
+// The node of a joint: by its sid below the roots of the skeleton, then by sid, id or name anywhere, or -1.
+fn _joint(m: _Made, name: str, roots: [int], by_id: bool) -> int {
+	let n = m.n
+	if by_id { return get(n.by_id, name, -1) }
+	for r in roots { for i in 0..len(n.infos) { if n.infos[i].name==name&&_is_below(m, i, r) { return i } } }
+	for i in 0..len(n.infos) { if n.infos[i].name==name { return i } }
+	if has(n.by_id, name) { return n.by_id[name] }
+	for i in 0..len(m.f.d.nodes) { if m.f.d.nodes[i].name==name { return i } }
+	return -1
+}
+
+fn _is_below(m: _Made, node, root: int) -> bool {
+	var i = node
+	while i>=0&&i!=root { i = m.f.d.nodes[i].parent }
+	return i==root
+}
+
+struct _Weights {
+	joints: [ivec4] // of each place
+	parts: [vec4]
+}
+
+fn _roots(m: _Made, e: xml.Element) -> [int] {
+	let out: [int] = []
+	for s in xml.all(e, "skeleton") {
+		let id = dae.trimmed(s.text)
+		if has(m.n.by_id, dae.id_of(id)) { push(out, m.n.by_id[dae.id_of(id)]) } else { dae.warn(m.f, $"skeleton '{id}' not found") }
+	}
+	return out
+}
+
+fn _joints(m: _Made, name: str, skin: xml.Element, node: int, roots: [int]) -> model_draft.Skin! {
+	let f = m.f
+	let out = model_draft.Skin { name: name, nodes: [], back: [] }
+	var names: [str] = []
+	var back: dae.Source? = none
+	var by_id = false
+	if let e = xml.child(skin, "joints") {
+		for i in xml.all(e, "input") {
+			let url = xml.value(i, "source", "")
+			let kind = xml.value(i, "semantic", "")
+			if kind=="JOINT" {
+				names = dae.source(f, url)?.names
+				by_id = dae.child(dae.find_id(f, url), "IDREF_array")!=none
+			} else if kind=="INV_BIND_MATRIX" {
+				back = dae.source(f, url)?
+			}
+		}
+	} else {
+		fail($"skin '{name}' without <joints>")
+	}
+	if len(names)==0 { fail($"skin '{name}' without joint names") }
+	for j in 0..len(names) {
+		var n = _joint(m, names[j], roots, by_id)
+		if n<0 {
+			dae.warn(f, $"skin '{name}': joint '{names[j]}' not found; bound to the skin's node")
+			n = node
+		}
+		push(out.nodes, n)
+		push(out.back, model_draft.same())
+		if let b = back {
+			if j<b.count&&b.stride==16&&len(b.values)>0 { out.back[j] = dae_nodes.from_rows(b.values, j*16) }
+		} else if j==0 {
+			dae.warn(f, $"skin '{name}': no INV_BIND_MATRIX, identity used")
+		}
+	}
+	return out
+}
+
+// The strongest 4 of what a place follows, together 1.
+fn _strongest(joints: [int], parts: [f32], place: int, to: _Weights) {
+	var chosen = ivec4(0)
+	var strength = vec4(0.0)
+	var sum = f32(0.0)
+	for k in 0..min(len(joints), 4) {
+		var best = -1
+		for i in 0..len(joints) { if parts[i]>0.0&&(best<0||parts[i]>parts[best]||parts[i]==parts[best]&&joints[i]<joints[best]) { best = i } }
+		chosen[k] = joints[best]
+		strength[k] = parts[best]
+		sum += parts[best]
+		parts[best] = 0.0
+	}
+	to.joints[place] = chosen
+	if len(joints)>0 { to.parts[place] = strength/sum }
+}
+
+struct _Columns {
+	joint, weight, count: int
+	weights: dae.Source?
+}
+
+fn _columns(f: dae.File, name: str, e: xml.Element) -> _Columns! {
+	let c = _Columns { joint: -1, weight: -1, count: 1, weights: none }
+	for i in xml.all(e, "input") {
+		let offset = int(min(max(dae.whole(xml.value(i, "offset", "0")), -1), 1000))
+		let kind = xml.value(i, "semantic", "")
+		c.count = max(c.count, offset+1)
+		if kind=="JOINT" { c.joint = offset }
+		if kind=="WEIGHT" {
+			c.weight = offset
+			c.weights = dae.source(f, xml.value(i, "source", ""))?
+		}
+	}
+	if c.joint<0||c.weight<0||c.weights==none||c.count>17 { fail($"skin '{name}': vertex_weights without JOINT / WEIGHT inputs") }
+	return c
+}
+
+fn _numbers(e: xml.Element, name: str) -> [int] {
+	let out: [int] = []
+	if let c = xml.child(e, name) { dae.wholes(c.text, out) }
+	return out
+}
+
+fn _weights(f: dae.File, name: str, e: xml.Element, joints, places: int) -> _Weights! {
+	let out = _Weights { joints: array(places, ivec4(0)), parts: array(places, vec4(0.0)) }
+	let columns = _columns(f, name, e)?
+	let counts = _numbers(e, "vcount")
+	let numbers = _numbers(e, "v")
+	var at = 0
+	var many = false
+	var wrong = false
+	for p in 0..len(counts) {
+		if counts[p]<0||long(counts[p])*columns.count>len(numbers)-at { fail($"skin '{name}': <v> shorter than <vcount> needs") }
+		let chosen: [int] = []
+		let parts: [f32] = []
+		for k in 0..counts[p] {
+			let j = numbers[at+columns.joint]
+			let w = numbers[at+columns.weight]
+			at += columns.count
+			if let s = columns.weights {
+				if w<0||w>=s.count { fail($"skin '{name}': weight index out of range") }
+				if j<0||j>=joints { // -1 is the shape itself
+					wrong = true
+				} else if dae.at(s, w, 0)>0.0 {
+					push(chosen, j)
+					push(parts, dae.at(s, w, 0))
+				}
+			}
+		}
+		if p>=places { continue }
+		if len(chosen)>4 { many = true }
+		_strongest(chosen, parts, p, out)
+	}
+	if many { dae.warn(f, $"skin '{name}': more than 4 influences per vertex; the 4 strongest are kept") }
+	if wrong { dae.warn(f, $"skin '{name}': influences on the bind shape (joint -1) ignored") }
+	if len(counts)<places { dae.warn(f, $"skin '{name}': fewer weights than vertices; the rest follow the first joint") }
+	return out
+}
+
+fn _skin(m: _Made, u: dae_nodes.Use, controller, skin: xml.Element, shape: dae_shape.Shape, bound: {str: str}) -> ! {
+	if len(shape.parts)==0 { return }
+	let f = m.f
+	let name = xml.value(controller, "name", xml.value(controller, "id", ""))
+	let roots = _roots(m, u.what)
+	var bind = model_draft.same()
+	if let b = xml.child(skin, "bind_shape_matrix") {
+		let v = dae.numbers(b.text, [])
+		if len(v)>=16 { bind = dae_nodes.from_rows(v, 0) }
+	}
+	let made = _joints(m, name, skin, u.node, roots)?
+	if let e = xml.child(skin, "vertex_weights") {
+		let weights = _weights(f, name, e, len(made.nodes), shape.places)?
+		push(f.d.skins, made)
+		let mesh = model_draft.mesh(shape.name)
+		for p in shape.parts { _bent(m, mesh, p, _material(m, bound, p.material), weights, bind) }
+		push(f.d.meshes, mesh)
+		_attach(m, u.node, len(f.d.meshes)-1, len(f.d.skins)-1)
+	} else {
+		fail($"skin '{name}' without <vertex_weights>")
+	}
+}
+
+// Parts with as many triangles as have few enough joints together.
+fn _bent(m: _Made, mesh: model_draft.Mesh, p: dae_shape.Part, material: int, weights: _Weights, bind: mat4) {
+	var used: {int: bool} = {}
+	var corners: [int] = []
+	var i = 0
+	while i<len(p.indices) {
+		let joints: {int: bool} = {}
+		for c in p.indices[i..i+3] {
+			let place = p.places[c]
+			for k in 0..4 { if k==0||weights.parts[place][k]>0.0 { joints[weights.joints[place][k]] = true } }
+		}
+		if len(used)+count(keys(joints), j => !has(used, j))>_MOST_JOINTS {
+			_bent_part(m.f.d, mesh, p, corners, material, weights, bind)
+			corners = []
+			used = {}
+		}
+		for j in keys(joints) { used[j] = true }
+		for c in p.indices[i..i+3] { push(corners, c) }
+		i += 3
+	}
+	_bent_part(m.f.d, mesh, p, corners, material, weights, bind)
+}
+
+fn _bent_part(d: model_draft.Draft, mesh: model_draft.Mesh, p: dae_shape.Part, corners: [int], material: int, weights: _Weights, bind: mat4) {
+	let first_index = len(d.indices)
+	let first_vertex = len(d.vertices)
+	let numbers: {int: int} = {}
+	let slots: {int: int} = {}
+	let for_normals = model_draft.for_normals(bind)
+	for c in corners {
+		if !has(numbers, c) {
+			numbers[c] = len(d.vertices)
+			push(d.vertices, _bent_vertex(p.vertices[c], weights.joints[p.places[c]], weights.parts[p.places[c]], slots))
+			let v = p.vertices[c]
+			model_draft.set_place(d.vertices, numbers[c], model_draft.point(bind, model_draft.place(v)))
+			model_draft.set_normal(d.vertices, numbers[c], model_draft.unit(model_draft.direction(for_normals, model_draft.normal(v))))
+		}
+		push(d.indices, numbers[c])
+	}
+	_finish(d, mesh, first_index, first_vertex, material)
+	push(mesh.joints, keys(slots)) // in the order in which they came
+}
+
+// The weights are together 255.
+fn _bent_vertex(v: model_draft.DraftVertex, joints: ivec4, parts: vec4, slots: {int: int}) -> model_draft.DraftVertex {
+	var out = v
+	var slot = ivec4(0)
+	var weight = ivec4(0)
+	for k in 0..4 {
+		if k>0&&parts[k]<=0.0 { continue }
+		if !has(slots, joints[k]) { slots[joints[k]] = len(slots) }
+		slot[k] = slots[joints[k]]
+		weight[k] = k==0&&parts.x<=0.0 ? 255 : int(round(min(max(parts[k], 0.0), 1.0)*255.0))
+	}
+	weight.x = min(max(weight.x+255-(weight.x+weight.y+weight.z+weight.w), 0), 255)
+	out.joints = model_draft.four(slot)
+	out.weights = model_draft.four(weight)
+	return out
+}
+
+fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	let f = dae.open(file, host)?
+	let m = _Made { f: f, n: dae_nodes.read(f)?, shapes: {}, meshes: {} }
+	for u in m.n.uses { _use(m, u)? }
+	dae_motion.read(m.n)?
+	if len(f.d.meshes)==0 {
+		if len(f.d.clips)==0 { fail("no geometry in the visual scene") }
+		dae.warn(f, "no geometry: only the skeleton and its animation are loaded")
+	}
+	return f.d
+}

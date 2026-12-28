@@ -32,13 +32,6 @@ int main() {
     CHECK(data::crc32(std::string_view("")) == 0u);
     const std::string wiki = "Wikipedia";
     CHECK(data::adler32(reinterpret_cast<const uint8_t*>(wiki.data()), wiki.size()) == 0x11e60398u);
-    {
-        const std::string a = "1234", b = "56789";
-        uint32_t c = data::crc32Begin();
-        c = data::crc32Update(c, reinterpret_cast<const uint8_t*>(a.data()), a.size());
-        c = data::crc32Update(c, reinterpret_cast<const uint8_t*>(b.data()), b.size());
-        CHECK(data::crc32End(c) == 0xcbf43926u);
-    }
 
     // PNG: goldens (size, FNV-1a 64 of the file) recorded from the replaced encoders.
     struct Gold { uint32_t w, h; size_t size; uint64_t fnv; };

@@ -1,4 +1,4 @@
-// Fields of cost to the nearest goal over the free cells of bricks (engine/nav/SparseVolumeFlowField.h). Cell k of brick b has number
+// Fields of cost to the nearest goal over the free cells of bricks (engine/fledge/SpaceWays.h). Cell k of brick b has number
 // b*512+k; k counts x, then y, then z. The words: cells, how many links, where the neighbours of the bricks are in `words` (27 for each
 // brick), where the links are ({from, to, cost, highest bit for off}), where those are by `from` ({from, to, cost, off|link}) and how
 // many; from word 8 on the masks of the bricks, 16 words each.

@@ -1,0 +1,302 @@
+// Wavefront OBJ with its materials: places with colours, texture coordinates, normals, faces with any number of corners,
+// numbers from the end, a part for each material, a node for each group or object. It has no bones and no movements.
+use model_draft
+
+// The triangles of one group and material: for each corner the numbers of its place, texture coordinate and normal.
+struct _Group {
+	name: str
+	corners: {int: [int]}
+}
+
+fn _line_end(s: str, at: int) -> int {
+	var i = at
+	while i<len(s)&&s[i]!='\n' { i++ }
+	return i
+}
+
+// s without spaces at both ends, but only those that stand in a line.
+fn _trim(s: str) -> str {
+	var a = 0
+	var b = len(s)
+	while a<b&&(s[a]==' '||s[a]=='\t'||s[a]=='\r') { a++ }
+	while b>a&&(s[b-1]==' '||s[b-1]=='\t'||s[b-1]=='\r') { b-- }
+	return s[a..b]
+}
+
+fn _word_end(s: str, at: int) -> int {
+	var i = at
+	while i<len(s)&&!model_draft.is_space(s[i]) { i++ }
+	return i
+}
+
+// The next number of a line, or `other`.
+fn _next(t: model_draft.Text, other: f32) -> f32 {
+	while t.at<len(t.data)&&model_draft.is_space(t.data[t.at]) { t.at++ }
+	if t.at>=len(t.data) { return other }
+	if model_draft.number(t) { return f32(t.value) }
+	t.data = "" // the rest of the line has no numbers either
+	return 0.0
+}
+
+// Whether there are `n` more numbers, in `out`.
+fn _numbers(t: model_draft.Text, n: int, out: [f32]) -> bool {
+	for i in 0..n {
+		while t.at<len(t.data)&&model_draft.is_space(t.data[t.at]) { t.at++ }
+		if !model_draft.number(t) { return false }
+		out[i] = f32(t.value)
+	}
+	return true
+}
+
+// The file of a texture line: options may stand before it.
+fn _file(rest: str) -> str {
+	let r = _trim(rest)
+	var i = len(r)-1
+	while i>=0&&r[i]!=' '&&r[i]!='\t' { i-- }
+	return r[(i+1)..]
+}
+
+fn _materials(d: model_draft.Draft, host: model_draft.Host, file: str, numbers: {str: int}) {
+	let path = model_draft.folder(host.path)+file
+	if !host.has(path) {
+		host.warn($"material library '{path}' not found")
+		return
+	}
+	let s = host.text()
+	let v: [f32] = array(3, f32(0.0))
+	var current = -1
+	var at = 0
+	while at<len(s) {
+		let end = _line_end(s, at)
+		let line = _trim(s[at..end])
+		at = end+1
+		if line==""||line[0]=='#' { continue }
+		let k = _word_end(line, 0)
+		let key = line[..k]
+		let rest = line[k..]
+		if key=="newmtl" {
+			let m = model_draft.material(_trim(rest))
+			current = len(d.materials)
+			numbers[m.name] = current
+			push(d.materials, m)
+			continue
+		}
+		if current<0 { continue }
+		let m = d.materials[current]
+		let t = model_draft.text(rest, 0)
+		if key=="Kd" {
+			if _numbers(t, 3, v) { m.colour = vec4(v[0], v[1], v[2], m.colour.w) }
+		} else if key=="d" {
+			if _numbers(t, 1, v) { m.colour.w = v[0] }
+		} else if key=="Tr" {
+			if _numbers(t, 1, v) { m.colour.w = 1.0-v[0] }
+		} else if key=="Ns" {
+			if _numbers(t, 1, v) { m.rough = sqrt(2.0/(v[0]+2.0)) }
+		} else if key=="Pr" {
+			if _numbers(t, 1, v) { m.rough = v[0] }
+		} else if key=="Pm" {
+			if _numbers(t, 1, v) { m.metal = v[0] }
+		} else if key=="Ke" {
+			if _numbers(t, 3, v) { m.glow = vec3(v[0], v[1], v[2]) }
+		} else if key=="map_Kd" {
+			m.picture = host.picture(_file(rest), true)
+		} else if key=="map_Bump"||key=="map_bump"||key=="bump"||key=="norm" {
+			m.normals = host.picture(_file(rest), true)
+		} else if key=="map_Ke" {
+			m.glow_picture = host.picture(_file(rest), true)
+			if m.glow.x+m.glow.y+m.glow.z==0.0 { m.glow = vec3(1.0) }
+		} else if key=="map_Pr"||key=="map_Pm"||key=="map_Ks" {
+			host.warn($"material '{m.name}': {key} ignored (use glTF for PBR textures)")
+		}
+	}
+	for m in d.materials {
+		if m.colour.w<0.999 { m.alpha = model_draft.Alpha.Blend }
+	}
+}
+
+// A whole number at `at`, 0 if there is none.
+fn _whole(s: str, at, end: int) -> int {
+	var i = at
+	let down = i<end&&s[i]=='-'
+	if i<end&&(s[i]=='-'||s[i]=='+') { i++ }
+	var n = long(0)
+	while i<end&&s[i]>='0'&&s[i]<='9' {
+		n = min(n*10+(s[i]-'0'), long(2147483647))
+		i++
+	}
+	return int(down ? -n : n)
+}
+
+fn _resolved(n, count: int) -> int {
+	return n<0 ? count+n : n-1
+}
+
+fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	let d = model_draft.draft()
+	let places: [vec3] = []
+	let colours: [vec3] = []
+	let normals: [vec3] = []
+	let coordinates: [vec2] = []
+	let materials: {str: int} = {}
+	var coloured = false
+	let groups = [_Group { name: "obj", corners: {} }]
+	var material = -1
+	let polygon: [int] = []
+	let t = model_draft.text("", 0)
+	var number = 0
+	var at = 0
+	while at<len(file) {
+		let end = _line_end(file, at)
+		let line = _trim(file[at..end])
+		at = end+1
+		number++
+		if line==""||line[0]=='#' { continue }
+		let k = _word_end(line, 0)
+		let key = line[..k]
+		t.data = line
+		t.at = k
+		if key=="v" {
+			let x = _next(t, 0.0)
+			let y = _next(t, 0.0)
+			let z = _next(t, 0.0)
+			push(places, vec3(x, y, z))
+			let r = _next(t, 1.0)
+			let g = _next(t, 1.0)
+			let last = t.at
+			let b = _next(t, 1.0)
+			if t.at>last&&t.data!="" { coloured = true }
+			push(colours, vec3(r, g, b))
+		} else if key=="vt" {
+			let u = _next(t, 0.0)
+			push(coordinates, vec2(u, 1.0-_next(t, 0.0)))
+		} else if key=="vn" {
+			let x = _next(t, 0.0)
+			let y = _next(t, 0.0)
+			let z = _next(t, 0.0)
+			push(normals, model_draft.unit(vec3(x, y, z)))
+		} else if key=="f" {
+			var corners = 0
+			let list = _corners(groups[len(groups)-1], material)
+			var i = k
+			while true {
+				while i<len(line)&&model_draft.is_space(line[i]) { i++ }
+				if i>=len(line) { break }
+				let to = _word_end(line, i)
+				var s1 = i
+				while s1<to&&line[s1]!='/' { s1++ }
+				var s2 = min(s1+1, to)
+				while s2<to&&line[s2]!='/' { s2++ }
+				let v = _resolved(_whole(line, i, s1), len(places))
+				let vt = s1<to ? _whole(line, s1+1, s2) : 0
+				let vn = s2<to ? _whole(line, s2+1, to) : 0
+				let c = vt!=0 ? _resolved(vt, len(coordinates)) : -1
+				let n = vn!=0 ? _resolved(vn, len(normals)) : -1
+				if v<0||v>=len(places)||c>=len(coordinates)||n>=len(normals) { fail($"{host.path}:{number}: face index out of range") }
+				if corners*3>=len(polygon) { for _ in 0..3 { push(polygon, 0) } }
+				polygon[corners*3] = v
+				polygon[corners*3+1] = c
+				polygon[corners*3+2] = n
+				if corners>=2 {
+					for j in 0..3 { push(list, polygon[j]) }
+					for j in 0..6 { push(list, polygon[(corners-1)*3+j]) }
+				}
+				corners++
+				i = to
+			}
+		} else if key=="usemtl" {
+			let name = _trim(line[k..])
+			if has(materials, name) {
+				material = materials[name]
+			} else {
+				host.warn($"unknown material '{name}'")
+				material = -1
+			}
+		} else if key=="mtllib" {
+			_materials(d, host, _trim(line[k..]), materials)
+		} else if key=="o"||key=="g" {
+			let name = _trim(line[k..])
+			if len(groups[len(groups)-1].corners)>0 { push(groups, _Group { name: "", corners: {} }) }
+			groups[len(groups)-1].name = name=="" ? "obj" : name
+		}
+	}
+	var plain = -1
+	push(d.nodes, model_draft.node("root", -1, -1))
+	let heads: [int] = array(len(places), -1)
+	for g in groups {
+		if len(g.corners)==0 { continue }
+		let mesh = model_draft.mesh(g.name)
+		let numbers = keys(g.corners)
+		sort(numbers)
+		for m in numbers {
+			if m<0&&plain<0 {
+				plain = len(d.materials)
+				push(d.materials, model_draft.material("default"))
+			}
+			let part = _part(d, g.corners[m], m<0 ? plain : m, places, coordinates, normals, coloured ? colours : [], heads)
+			if d.materials[part.material].normals>=0 { model_draft.tangents(d.vertices, d.indices, part.first_index, part.indices) }
+			push(mesh.parts, part)
+		}
+		push(d.nodes, model_draft.node(g.name, 0, len(d.meshes)))
+		push(d.meshes, mesh)
+	}
+	if len(d.meshes)==0 { fail($"{host.path}: no faces") }
+	return d
+}
+
+fn _corners(g: _Group, material: int) -> [int] {
+	if !has(g.corners, material) { g.corners[material] = [] }
+	return g.corners[material]
+}
+
+// Corners with the same three numbers are one vertex, but one without a normal belongs to its triangle. `heads` has -1 for each place
+// before and after.
+fn _part(d: model_draft.Draft, corners: [int], material: int, places: [vec3], coordinates: [vec2], normals, colours: [vec3], heads: [int]) -> model_draft.DraftPart {
+	let first = len(d.vertices)
+	let first_index = len(d.indices)
+	let others: [int] = [] // for each vertex the next with the same place
+	let known: [ivec2] = []
+	for i in 0..len(corners)/3 {
+		let p = corners[i*3]
+		let c = corners[i*3+1]
+		let n = corners[i*3+2]
+		var same = n>=0 ? heads[p] : -1
+		while same>=0&&(known[same].x!=c||known[same].y!=n) { same = others[same] }
+		if same>=0 {
+			push(d.indices, first+same)
+			continue
+		}
+		var normal = vec3(0.0)
+		if n>=0 {
+			normal = normals[n]
+		} else {
+			let t = i/3*9
+			normal = model_draft.face(places[corners[t]], places[corners[t+3]], places[corners[t+6]])
+		}
+		var v = model_draft.vertex(places[p], normal)
+		if c>=0 {
+			v.u = coordinates[c].x
+			v.v = coordinates[c].y
+		}
+		if len(colours)>0 { v.colour = model_draft.colour(colours[p].x, colours[p].y, colours[p].z, 1.0) }
+		let number = len(d.vertices)-first
+		push(d.vertices, v)
+		push(d.indices, first+number)
+		push(known, ivec2(c, n))
+		push(others, n>=0 ? heads[p] : -1)
+		if n>=0 { heads[p] = number }
+	}
+	for i in 0..len(corners)/3 { heads[corners[i*3]] = -1 }
+	return model_draft.part_from(d, first_index, first, material)
+}
+
+test "a square of two groups" {
+	let file = "v 0 0 0 1 0 0\nv 1 0 0 1 0 0\nv 1 1 0 1 0 0\nv 0 1 0 1 0 0\nvn 0 0 1\nf 1//1 2//1 3//1 4//1\no other\nf -4 -3 -2\n"
+	if let d = read(file, model_draft.no_host("a.obj")) {
+		assert len(d.nodes)==3&&len(d.meshes)==2&&d.nodes[2].name=="other"
+		assert len(d.vertices)==7&&len(d.indices)==9
+		assert d.vertices[0].colour==unchecked(int(long(0xff0000ff)))&&d.vertices[6].nz==1.0
+	} else e {
+		assert e==""
+	}
+	if let _ = read("v 0 0 0\nf 1 2 3\n", model_draft.no_host("a.obj")) { assert false } else e { assert e=="a.obj:2: face index out of range" }
+}

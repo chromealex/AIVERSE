@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Compiles engine/fledge to the C file and the header that the engine build uses.
+"""Compiles the Fledge libraries of the engine, the editor and Bunker Wars to the C files and headers that the build uses.
 
-    python3 tools/fledge/generate.py            write engine/fledge/generated
-    python3 tools/fledge/generate.py --check    fail if the files there are not what the sources give
+    python3 tools/fledge/generate.py                   write the folders `generated` of all
+    python3 tools/fledge/generate.py nemi_editor_fdg   only that of one library
+    python3 tools/fledge/generate.py --check           fail if the files there are not what the sources give
 
 The C is committed, so that building the engine needs no Fledge compiler and works with the compiler of every
-platform. This script needs one: `fledge` on PATH, or FLEDGE=<path>. engine/fledge/generated/VERSION names the commit
+platform. This script needs one: `fledge` on PATH, or FLEDGE=<path>. `VERSION` there names the commit
 of the compiler that made the files; another one may write other C, so --check asks for the same.
 """
 import argparse
@@ -20,18 +21,27 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "engine/fledge"
-OUT = SOURCE / "generated"
+LIBRARIES = {
+    "nemi_fdg": ROOT / "engine/fledge",
+    "nemi_editor_fdg": ROOT / "apps/editor/fledge",
+    "nemi_bunker_wars_fdg": ROOT / "games/bunker-wars/fledge",
+}
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
+QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
 
 
-def fledge(compiler, *args, **env):
+def fledge(source, compiler, *args, **env):
     env = {**os.environ, **{name: str(value) for name, value in env.items()}}
-    run = subprocess.run([compiler, *map(str, args)], cwd=SOURCE, env=env, capture_output=True, text=True)
+    run = subprocess.run([compiler, *map(str, args)], cwd=source, env=env, capture_output=True, text=True)
     answer = run.stdout.strip().splitlines()
     if run.returncode or (answer and not json.loads(answer[-1]).get("ok")):
         sys.exit(f"fledge {args[0]} failed:\n{run.stdout}{run.stderr}")
+
+
+def shared_vectors(header):
+    """vec2, vec3 and vec4 belong to the language, so all libraries write the same type of them: only the first one counts."""
+    return re.sub(r"^typedef struct (vec[234]) .*$", r"#ifndef FLEDGE_\1\n#define FLEDGE_\1\n\g<0>\n#endif", header, flags=re.M)
 
 
 def without_local_paths(code):
@@ -49,23 +59,34 @@ def without_local_paths(code):
     return code
 
 
-def stub_sdk(folder):
-    """What the compiler looks for before it writes C for 32-bit pointers. Only that C is wanted: nothing is built."""
+def with_likely_loops(code):
+    """A loop has a copy without checks of indexes behind one long condition. GCC takes a chain of a dozen tests for one that
+    hardly ever holds, and then makes no SIMD of the loop behind it. So the condition says that it holds."""
+    code, count = QUICK.subn(r"\1if (__builtin_expect_with_probability(\2, 1, 1.0)) {", code)
+    if not count:
+        sys.exit("no loops without checks found in the generated C: has the compiler changed?")
+    return code
+
+
+def stub_tools(folder):
+    """What the compiler starts after it has written the C: tools that make empty files. Only the C is wanted, and to compile it
+    takes minutes. The folder is the WASI SDK, its `bin` the tools for this computer."""
     clang = folder / "sdk/bin/clang"
     clang.parent.mkdir(parents=True)
     (folder / "sdk/share/wasi-sysroot").mkdir(parents=True)
-    clang.write_text('#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done\n')
+    clang.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "clang version 0"\n'
+                     'while [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done\n')
     clang.chmod(0o755)
-    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld"):
+    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld", "ar", "ranlib", "ld", "objcopy", "strip"):
         shutil.copy(clang, clang.parent / tool)
     return clang.parent.parent
 
 
-def portable(wide, narrow):
+def portable(name, wide, narrow, made_by):
     """One file for both sizes of a pointer. The compiler writes the sizes of array items as numbers, so the C for 64 bits
     corrupts arrays of texts, arrays and structs on 32 bits (WebAssembly, 32-bit ARM). Where the two differ, both stay."""
     wide = wide.splitlines()
-    narrow, glue, _ = narrow.partition("\n/* functions of nemi_fdg for JavaScript")  # the last thing in it
+    narrow, glue, _ = narrow.partition(f"\n/* functions of {name} for JavaScript")  # the last thing in it
     if not glue:
         sys.exit("no functions for JavaScript found in the 32-bit C: has the compiler changed?")
     # the numbers of the layout checks are those of WebAssembly, and other 32-bit processors align otherwise
@@ -73,7 +94,7 @@ def portable(wide, narrow):
     if not any(LAYOUT.match(line) for line in wide):
         sys.exit("no layout checks found in the generated C: has the compiler changed?")
     out = [
-        "// Made by tools/fledge/generate.py from engine/fledge. Do not edit.",
+        f"// Made by {made_by}. Do not edit.",
         "// 32-bit ARM and x86, where only Clang has integers of this size.",
         "#ifndef __SIZEOF_INT128__",
         "#define __int128 _BitInt(128)",
@@ -91,44 +112,67 @@ def portable(wide, narrow):
     return "\n".join(out) + "\n"
 
 
-def make(compiler, folder):
-    fledge(compiler, "fetch", "--locked")
-    fledge(compiler, "build", "--target", "wasm32-browser", "--lib", "static", "nemi_fdg.fdg",
-           "-o", folder / "libnemi_fdg32.a", "--emit-c", folder / "nemi_fdg32.c", WASI_SDK_PATH=stub_sdk(folder))
-    fledge(compiler, "build", "--release", "--lib", "static", "nemi_fdg.fdg",
-           "-o", folder / "libnemi_fdg.a", "--emit-c", folder / "nemi_fdg.c")
+def make(name, compiler, folder, made_by=""):
+    source = LIBRARIES[name]
+    made_by = made_by or f"tools/fledge/generate.py from {source.relative_to(ROOT).as_posix()}"
+    if (source / "fledge.lock").is_file():
+        fledge(source, compiler, "fetch", "--locked")
+    tools = stub_tools(folder)
+    fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
+           "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
+    fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
+           "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
-    wide, narrow = (without_local_paths((folder / name).read_text(encoding="utf-8")) for name in ("nemi_fdg.c", "nemi_fdg32.c"))
+    wide, narrow = (with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
+                    for file in (f"{name}.c", f"{name}32.c"))
+    code = portable(name, wide, narrow, made_by)
+    if name != "nemi_fdg":
+        code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that all libraries would have
     return {
-        "nemi_fdg.c": portable(wide, narrow),
-        "nemi_fdg.h": (folder / "nemi_fdg.h").read_text(encoding="utf-8"),
+        f"{name}.c": code,
+        f"{name}.h": shared_vectors((folder / f"{name}.h").read_text(encoding="utf-8")),
         "VERSION": version,
     }
 
 
+def same_types():
+    """C++ of the editor includes the headers of both libraries, so a type may not have the same name in both. That of a game
+    keeps the types of its library in a namespace."""
+    names = [set(re.findall(r"^typedef struct (\w+) ", (LIBRARIES[name] / f"generated/{name}.h").read_text(encoding="utf-8"), re.M))
+             for name in ("nemi_fdg", "nemi_editor_fdg")]
+    if both := (names[0] & names[1]) - {"vec2", "vec3", "vec4"}:
+        sys.exit(f"both libraries export a type with this name: {', '.join(sorted(both))}; rename one")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("library", nargs="*", metavar="library", help=f"{' or '.join(LIBRARIES)}; without a name all")
     parser.add_argument("--check", action="store_true")
-    check = parser.parse_args().check
+    options = parser.parse_args()
+    for name in options.library:
+        if name not in LIBRARIES:
+            parser.error(f"no library {name}")
     compiler = shutil.which(os.environ.get("FLEDGE") or "fledge")
     if not compiler:
         sys.exit("no Fledge compiler: put `fledge` on PATH or set FLEDGE (https://github.com/chromealex/fledge)")
-    with tempfile.TemporaryDirectory() as folder:
-        files = make(compiler, Path(folder))
-    old = {name: (OUT / name).read_text(encoding="utf-8") if (OUT / name).is_file() else "" for name in files}
-    if check:
-        if old["VERSION"] != files["VERSION"]:
-            sys.exit(f"these files were made by {old['VERSION'].strip()}, this is {files['VERSION'].strip()}")
-        stale = [name for name in files if old[name] != files[name]]
-        if stale:
-            sys.exit(f"not up to date: {', '.join(stale)}; run tools/fledge/generate.py")
-        print("engine/fledge/generated is up to date")
-        return
-    OUT.mkdir(exist_ok=True)
-    for name, text in files.items():
-        (OUT / name).write_text(text, encoding="utf-8", newline="\n")
-    print("wrote " + ", ".join(sorted(files)))
-
+    for library in options.library or LIBRARIES:
+        out = LIBRARIES[library] / "generated"
+        with tempfile.TemporaryDirectory() as folder:
+            files = make(library, compiler, Path(folder))
+        old = {name: (out / name).read_text(encoding="utf-8") if (out / name).is_file() else "" for name in files}
+        if options.check:
+            if old["VERSION"] != files["VERSION"]:
+                sys.exit(f"these files were made by {old['VERSION'].strip()}, this is {files['VERSION'].strip()}")
+            stale = [name for name in files if old[name] != files[name]]
+            if stale:
+                sys.exit(f"not up to date: {', '.join(stale)}; run tools/fledge/generate.py")
+            print(f"{library} is up to date")
+            continue
+        out.mkdir(exist_ok=True)
+        for name, text in files.items():
+            (out / name).write_text(text, encoding="utf-8", newline="\n")
+        print("wrote " + ", ".join(sorted(files)))
+    same_types()
 
 if __name__ == "__main__":
     main()

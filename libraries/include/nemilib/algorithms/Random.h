@@ -1,10 +1,8 @@
 #pragma once
+// The generator of the C++ that has not moved to Fledge yet. New code: `random.pcg` of Fledge.
 #include <cstdint>
 #include "engine/core/HashPrimitives.h"
 #include <optional>
-#include <span>
-#include <utility>
-#include <limits>
 namespace nemi::lib::algorithms {
 inline uint64_t randomMix(uint64_t x){return ::nemi::splitMix64Finalize(x);}
 inline uint64_t deriveSeed(uint64_t root,uint64_t domain,uint64_t key){return randomMix(randomMix(root+0x9e3779b97f4a7c15ull)^randomMix(domain)^randomMix(key+0xd1b54a32d192ed03ull));}
@@ -20,12 +18,4 @@ struct Pcg32 {
         state=am*state+aa;
     }
 };
-template<class T> inline void randomShuffle(std::span<T> values,Pcg32& rng){
-    for(size_t i=values.size();i>1;--i)std::swap(values[i-1],values[size_t(*rng.below(i))]);
-}
-inline std::optional<size_t> weightedRandom(std::span<const uint64_t> weights,Pcg32& rng){
-    uint64_t total=0;for(auto w:weights){if(w>std::numeric_limits<uint64_t>::max()-total)return {};total+=w;}
-    auto r=rng.below(total);if(!r)return {};
-    for(size_t i=0;i<weights.size();++i){if(*r<weights[i])return i;*r-=weights[i];}return {};
-}
 }

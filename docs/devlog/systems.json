@@ -5774,6 +5774,26 @@
       "id": "inputflow",
       "roadmap": [
         {
+          "id": "mobile-web-project-hosts",
+          "status": "done",
+          "date": "2026-12-25",
+          "target": "6.0.0",
+          "title": "Гонки, шутеры и воксельные игры на телефоне и в браузере",
+          "titleEn": "Racing, first person and voxel games on phones and in the browser",
+          "text": "Сборка такой игры для Android, iOS и браузера запускает саму игру, а на сенсорном экране появляются стик и кнопки.",
+          "textEn": "An Android, iOS or browser export of such a game starts the game itself, and a touch screen gets a stick and buttons."
+        },
+        {
+          "id": "accept-mobile-web-project-hosts",
+          "acceptanceOf": "mobile-web-project-hosts",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Гонки, шутеры и воксельные игры на телефоне и в браузере",
+          "titleEn": "Verification — Racing, first person and voxel games on phones and in the browser",
+          "text": "Пройти каждую игру на настоящем iPhone и измерить там частоту кадров. Симулятор iPhone и телефон с Android пройдены.",
+          "textEn": "Play each game on a real iPhone and measure the frame rate there. The iPhone simulator and an Android phone are done."
+        },
+        {
           "id": "inputflow-voice",
           "status": "done",
           "title": "Голосовые команды в InputFlow",

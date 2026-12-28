@@ -282,7 +282,7 @@ static int benchNav(Simulation& sim, const Args& a) {
             return g.canStep(x0, z0, x1, z1, game::kLayerGround) && g.canStep(x1, z1, x0, z0, game::kLayerGround);
         }
     } src(g);
-    nav::Config tc; tc.width = g.w; tc.depth = g.h; tc.tile = game::HpaGraph::kC;
+    nav::Config tc; tc.width = g.w; tc.depth = g.h; tc.tile = fledge::kMapTile;
     tiles.build(src, tc);
     struct Bucket { int tiles = 0, queries = 0; double grid = 0, nav = 0; };
     const double edges[] = {0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 1.01};

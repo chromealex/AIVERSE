@@ -207,6 +207,11 @@ void RayTracingPass::addSource(Renderer3D& r, const RtSourceItem& item,bool incl
     if (rtScene_) rtScene_->add(item);   // frame-scoped (cleared at the next beginScene)
     if(includeAutomatic)r.addAutomaticOpaqueAoSource(item);
 }
+// Out of line: libc++ needs the complete RtSourceItem to copy the span (Renderer3D.h only declares it).
+void Renderer3D::drawCustomOpaqueAo(CustomDraw draw,std::span<const RtSourceItem> sources,
+                                    CustomAoReplay replay){
+    customDraws_.drawOpaqueAo(*this, std::move(draw), sources, replay);
+}
 void CustomDrawQueue::drawOpaqueAo(Renderer3D& r, CustomDraw draw,std::span<const RtSourceItem> sources,
                                     CustomAoReplay replay){
     r.drawCustomOpaque(std::move(draw));

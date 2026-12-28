@@ -1,0 +1,11 @@
+{
+  "sha": "d36cf0002070693fc90da6a0137ef7aeb479eed4",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail; g++ -std=c++20 -Wall -Wextra -Werror -pedantic -I. -Ilibraries/include tests/libraries/enhanced_input_adapter_tests.cpp engine/platform/gamepad/GamepadCommon.cpp -o \"$BUILD/ia\"; \"$BUILD/ia\"; ctest --test-dir \"$BUILD\" -R \"^(aiverse_hosted_view_tests|library_policy_mechanics|voxel_game)$\" --output-on-failure 2>&1 | sed \"s#$BUILD#BUILD#g\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/mobile-web-project-hosts-linux.log.txt",
+  "sha256": "ec742dfc3bd020c27975c96d11512440845ce5830109e31ae5b356b71997e553"
+}

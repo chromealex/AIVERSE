@@ -8,7 +8,7 @@ namespace nemi::lib::algorithms {
 
 // Persistent overlap-pair cache with begin/end events (SPATIUM stage 42),
 // for triggers and sensors. Feed the current sorted unique pair list from
-// any SPATIUM broad phase (SweepAndPrune::pairs, Bvh::selfPairs, ...).
+// any SPATIUM broad phase (Bvh::selfPairs, spatial/sweep of Fledge, ...).
 // began()/ended() are sorted; O(previous + current) per update.
 template<class Id>
 class PairEvents {

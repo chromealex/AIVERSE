@@ -1,9 +1,8 @@
-// Batch 3 of policy_mechanics_tests.cpp: city-policy, transit-schedules, tactics-levels, diplomacy, turn-search, hero-match.
+// Batch 3 of policy_mechanics_tests.cpp: city-policy, transit-schedules, tactics-levels, diplomacy, hero-match.
 #include <nemilib/mechanics/CityPolicy.h>
 #include <nemilib/mechanics/TransitSchedules.h>
 #include <nemilib/mechanics/TacticsLevels.h>
 #include <nemilib/mechanics/Diplomacy.h>
-#include <nemilib/bots/TurnSearch.h>
 #include <nemilib/mechanics/HeroMatch.h>
 #include "policy_mechanics_batch4.inc"
 
@@ -56,19 +55,6 @@ inline void diplomacy(){
     auto adv=adviseStrategy(s,c,facts,3);CHECK(adv.faction==3);auto adv1=adviseStrategy(s,c,facts,1);CHECK(adv1.stance==Stance::Arm&&!adv1.proposals.empty());
     roundtrip(s);
 }
-struct Nim {using State=std::pair<int,int>;using Action=int;                                  // (stones, side to move); take 1..3, taking the last wins
-    std::vector<int> actions(const State& s)const{std::vector<int> a;for(int k=1;k<=3&&k<=s.first;++k)a.push_back(k);return a;}
-    State apply(const State& s,const int& a)const{return {s.first-a,1-s.second};}
-    int side(const State& s)const{return s.second;}
-    std::optional<int64_t> terminal(const State& s)const{if(s.first==0)return s.second==0?-nemi::lib::bots::kSearchWin:nemi::lib::bots::kSearchWin;return std::nullopt;}
-    int64_t evaluate(const State&)const{return 0;}};
-inline void turnSearch(){
-    using namespace nemi::lib::bots;Nim nim;
-    auto r=alphaBeta(nim,{10,0},12,1000000);CHECK(r&&r->action==2&&r->score>0&&r->why.rootScores.size()==3&&!r->why.principal.empty());   // leave a multiple of 4
-    auto r2=alphaBeta(nim,{7,0},12,1000000);CHECK(r2&&r2->action==3);
-    auto cut=alphaBeta(nim,{30,0},20,50);CHECK(cut&&cut->why.exhausted);
-    auto m=mcts(nim,{10,0},4000,42,64,kSearchWin);CHECK(m&&m->action==2);auto m2=mcts(nim,{10,0},4000,42,64,kSearchWin);CHECK(m2->action==m->action&&m2->why.rootScores==m->why.rootScores);
-}
 inline void heroMatch(){
     DraftRules dr{{{1,true},{2,true},{1,false},{2,false},{2,false},{1,false}},100,{1,2,3,4,5,6,7,8}};DraftState ds;
     std::vector<DraftAction> acts{{1,1},{2,1},{2,2}};auto a=stepDraft(dr,ds,1,acts);CHECK(a&&a->size()==2&&ds.bans==std::vector<int64_t>({1,2}));
@@ -87,4 +73,4 @@ inline void heroMatch(){
     for(uint32_t t=322;t<=322+c.recallTicks;++t)stepHeroMatch(c,s,t,{});CHECK(!s.heroes[20].dead&&!s.heroes[10].recalling);
     stepHeroMatch(c,s,2000,std::span(&recall,1));stepHeroMatch(c,s,2001,std::span(&hit,1));CHECK(!s.heroes[10].recalling);roundtrip(s);
 }
-inline void policyBatch3(){city();transit();tacticsLevels();diplomacy();turnSearch();heroMatch();policyBatch4();}
+inline void policyBatch3(){city();transit();tacticsLevels();diplomacy();heroMatch();policyBatch4();}

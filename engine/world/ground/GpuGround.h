@@ -1,5 +1,5 @@
 // GPU twin of the moving slopes of GroundField (world.ground_slide): Vulkan, GLES 3.1 and Metal from one body, integers only, the same bits
-// as groundSlide(). Presses stay on the CPU: a handful of small patches a tick, each needs the ground the one before left.
+// as GroundField::step(). Presses stay on the CPU: a handful of small patches a tick, each needs the ground the one before left.
 //
 //   GpuGround gpu; gpu.initialize(device);
 //   gpu.encode(device, {height, top, next}, field, moves);   // `moves` moves; the result is in `height` when moves is even, else in `next`

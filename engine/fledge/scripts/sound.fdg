@@ -1,0 +1,60 @@
+// Speech of characters (docs/speech.md). Without a mixer nothing plays and every handle is 0.
+// The host is engine/view/game/GameViewScriptFledge.inl. docs/fledge/clients.md
+extern fn nemi_sound_say(text: str, voice: str, seed: int, pitch: f64, speaker: long, label: str, interrupt: bool) -> int
+extern fn nemi_sound_silence(speaker: long, fade: f64)
+extern fn nemi_sound_speaker(speaker: long) -> int
+extern fn nemi_sound_queued(speaker: long) -> int
+extern fn nemi_sound_speaking(line: int, out: [f64]) -> bool
+extern fn nemi_sound_caption(line: int, part: int) -> str
+
+struct Say {
+	voice: str
+	// a shade of the voice for each character
+	seed: int
+	pitch: f64
+	// who speaks: one line at a time, the others wait; 0: at once
+	speaker: long
+	label: str
+	interrupt: bool
+}
+
+struct Speaking {
+	time: f64
+	// from 1; 0 between words
+	word: int
+	aa: f64
+	ee: f64
+	oh: f64
+	fv: f64
+	mbp: f64
+}
+
+// The line that starts or waits, 0 when none does
+fn say(text: str, how: Say) -> int {
+	return nemi_sound_say(text, how.voice, how.seed, how.pitch, how.speaker, how.label, how.interrupt)
+}
+
+fn silence(speaker: long) {
+	nemi_sound_silence(speaker, 0.1)
+}
+
+// The line that a character says now, 0 for none
+fn speaker(id: long) -> int {
+	return nemi_sound_speaker(id)
+}
+
+// How many lines of a character wait
+fn queued(id: long) -> int {
+	return nemi_sound_queued(id)
+}
+
+fn speaking(line: int) -> Speaking? {
+	let v = array(7, 0.0)
+	if !nemi_sound_speaking(line, v) { return none }
+	return Speaking { time: v[0], word: int(v[1]), aa: v[2], ee: v[3], oh: v[4], fv: v[5], mbp: v[6] }
+}
+
+// The line before the word that is spoken now, the word and what follows
+fn caption(line: int) -> [str] {
+	return [nemi_sound_caption(line, 0), nemi_sound_caption(line, 1), nemi_sound_caption(line, 2)]
+}

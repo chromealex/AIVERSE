@@ -1,7 +1,8 @@
-# LIQUA volumetric liquids (4.2.0). Header-only solver core over engine/core and SPATIUM's neighbour grid.
+# LIQUA volumetric liquids (4.2.0): the solvers are Fledge code, the headers hold their memory and SPATIUM's neighbour grid.
 add_library(nemi_fluid INTERFACE)
 target_include_directories(nemi_fluid INTERFACE ${PROJECT_SOURCE_DIR})
 target_compile_features(nemi_fluid INTERFACE cxx_std_20)
+target_link_libraries(nemi_fluid INTERFACE nemi_fledge)
 add_library(NEMI::fluid ALIAS nemi_fluid)
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_liqua_tests ${PROJECT_SOURCE_DIR}/tests/fluid/liqua_test.cpp ${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp)

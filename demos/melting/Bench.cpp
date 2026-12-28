@@ -87,14 +87,16 @@ void Bench::update(double seconds) {
     }
 }
 void Bench::count() {
-    solid_ = liquid_ = 0; hottest_ = 0;
+    solid_ = liquid_ = 0;
     const auto m = field_.matter();
-    const auto& n = field_.config().size;
+    const auto warmth = field_.temperatures();
+    int32_t hottest = 0;
     for (size_t i = 0; i < m.size(); ++i) {
         if (!m[i] || m[i] == kStone) continue;
         ++(field_.liquid(i) ? liquid_ : solid_);
-        hottest_ = std::max(hottest_, field_.kelvin(int(i % size_t(n[0])), int(i / size_t(n[0]) % size_t(n[1])), int(i / size_t(n[0]) / size_t(n[1]))));
+        hottest = std::max(hottest, warmth[i]);
     }
+    hottest_ = float(hottest) / heat::kKelvin;
 }
 
 } // namespace nemi::meltdemo

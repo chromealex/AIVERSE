@@ -7,8 +7,7 @@
 #include <engine/mechanics/PolicyCommon.h>
 #include "engine/mechanics/world/SpatialWorld.h"
 #include "engine/nav/VolumeNavigation.h"
-#include "engine/nav/Flocking.h"
-#include "engine/nav/Formations.h"
+#include "engine/fledge/Crowd.h"
 namespace nemi::lib::bots {
 using namespace nemi::lib::mechanics;
 // ---- The volume grid, line test and 26-neighbour A* moved to the NAV library (engine/nav/VolumeNavigation.h); the
@@ -27,10 +26,9 @@ inline std::optional<VolumeGrid> buildVolumeGrid(const world::Bounds& area,Real 
     return ::nemi::nav::buildVolumeGrid<world::Bounds>(area.min,area.max,cell,radius,obstacles);
 }
 
-// ---- Flocking and 3D formation slots moved to the NAV library (engine/nav/Flocking.h, engine/nav/Formations.h);
-// the names stay available here.
-using ::nemi::nav::FlockConfig;
-using ::nemi::nav::FlockAgent;
-using ::nemi::nav::flockSteer;
-using ::nemi::nav::formationSlot3D;
+// ---- Flocking and 3D formation slots are rules in Fledge (engine/fledge/Crowd.h); the names stay available here.
+using FlockConfig = ::nemi::fledge::FlockRules<Real>;
+using FlockAgent = ::nemi::fledge::FlockBird<Real>;
+using ::nemi::fledge::flock;
+using ::nemi::fledge::formationSlot3D;
 }

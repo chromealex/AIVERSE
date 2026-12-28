@@ -1,17 +1,14 @@
 // NAV stage 2: off-mesh links in every search. Grid A* (whole and sliced),
-// flow fields, HPA*, Theta*, JPS, bidirectional A*, LPA* / D* Lite and graph
-// searches with GridLinks are checked against a brute-force Dijkstra over
+// flow fields, over regions, Theta*, JPS, LPA* / D* Lite and graph searches with GridLinks are checked against a brute-force Dijkstra over
 // cells + link edges; the navigation-mesh route with MeshLinks against its
 // geometry; the off-mesh planner moved from nav-links against a verbatim copy
 // of the old code. Without links every search must keep its old results
-// (nav_search / nav_path_migration cover those). Standalone (headers + Fixed.cpp).
-#include "engine/nav/BidirectionalSearch.h"
+// (nav_search / nav_path_migration cover those).
 #include "engine/nav/GraphSearch.h"
-#include "engine/nav/GridAnyAngle.h"
-#include "engine/nav/GridJumpPoint.h"
-#include "engine/nav/IncrementalPath.h"
 #include "engine/nav/NavMesh.h"
 #include "engine/nav/OffMeshLinks.h"
+#include "engine/nav/GridPathfinding.h"
+#include "tests/libraries/nav_grid_checks.h"
 #include "tests/libraries/nav_links_legacy.h"
 #include <cstdio>
 #include <cstdlib>
@@ -94,38 +91,27 @@ static void gridSearches(){
             const auto truth=bruteFrom(g,L,s);
             const uint32_t want=truth[t];
             ++queries;
-            // A* (whole and sliced)
-            const GridPath a=gridAStar(g,s,t,{},&L);
+            // A*
+            const GridPath a=gridAStar(g,s,t,&L);
             CHECK(a.cost==want);
             if(a.found()){CHECK(legalCost(g,L,a.cells,a.viaLink)==want);for(uint32_t v:a.viaLink)viaLinks+=v!=0;}
-            GridAStarQuery sq;sq.begin(g,s,t,&L);
-            while(!sq.done()){uint32_t b=1+r.below(7);sq.step(b);}
-            CHECK(sq.result().cells==a.cells&&sq.result().viaLink==a.viaLink&&sq.result().cost==a.cost);
-            // no links: the query equals the original gridAStar exactly
-            GridAStarQuery plain;plain.begin(g,s,t);uint32_t big=~0u;plain.step(big);
-            const GridPath ref=gridAStar(g,s,t);
-            CHECK(plain.result().cells==ref.cells&&plain.result().cost==ref.cost&&plain.result().viaLink.empty());
-            // bidirectional
-            const auto b=gridBidirectionalAStar(g,s,t,0,&L);
-            CHECK(b.cost==want);
-            if(b.found())CHECK(legalCost(g,L,b.nodes,b.viaLink)==want);
             // JPS on uniform grids: same cost
             if(uniform){
-                const auto j=gridJumpPointSearch(g,s,t,0,&L);
-                CHECK(j.uniform&&j.cost==want);
+                const auto j=gridFind(g,fledge::GridSearch::Jump,s,t,&L);
+                CHECK(j.cost==want);
                 if(j.found())CHECK(legalCost(g,L,j.cells,j.viaLink)==want);
             }
             // Theta*: found exactly when reachable; segments in line of sight or links
-            const auto th=gridThetaStar(g,s,t,0,&L);
+            const auto th=gridFind(g,fledge::GridSearch::Free,s,t,&L);
             CHECK(th.found()==(want!=kGridInfinity));
             if(th.found()){
                 uint64_t len=0;
-                for(size_t i=1;i<th.vertices.size();++i){
+                for(size_t i=1;i<th.cells.size();++i){
                     if(th.viaLink[i]){
                         const auto& l=L.link(th.viaLink[i]-1);
-                        CHECK(l.enabled&&((l.from==th.vertices[i-1]&&l.to==th.vertices[i])||(l.bidirectional&&l.to==th.vertices[i-1]&&l.from==th.vertices[i])));
+                        CHECK(l.enabled&&((l.from==th.cells[i-1]&&l.to==th.cells[i])||(l.bidirectional&&l.to==th.cells[i-1]&&l.from==th.cells[i])));
                         len+=l.cost;
-                    }else{CHECK(gridLineOfSight(g,th.vertices[i-1],th.vertices[i]));len+=gridEuclid(g,th.vertices[i-1],th.vertices[i]);}
+                    }else{CHECK(gridLineOfSight(g,th.cells[i-1],th.cells[i]));len+=gridStraight(g,th.cells[i-1],th.cells[i]);}
                 }
                 CHECK(len==th.cost);
             }
@@ -137,8 +123,7 @@ static void gridSearches(){
         }
         // flow field to one goal: values = brute force reverse distances; following the directions costs exactly the value
         const uint32_t goal=openCell(r,g);
-        const auto field=gridIntegrationField(g,{goal},&L);
-        const auto dirs=gridFlowDirectionsLinked(g,field,L);
+        const auto [field,dirs]=gridFlow(g,{goal},&L);
         for(uint32_t x=0;x<g.cells();++x){
             if(!g.cost[x])continue;
             CHECK(field[x]==bruteFrom(g,L,x)[goal]);
@@ -153,49 +138,58 @@ static void gridSearches(){
             }
             CHECK(sum==field[x]);
         }
-        // HPA*: found exactly when reachable, legal path
-        GridHpa hpa;hpa.build(g,8,true,&L);
+        // over regions: found exactly when reachable, legal path
         for(int qi=0;qi<6;++qi){
             const uint32_t s=openCell(r,g),t=openCell(r,g);
             const uint32_t want=bruteFrom(g,L,s)[t];
-            const auto p=hpa.find(s,t);
+            const auto p=gridFind(g,fledge::GridSearch::Regions,s,t,&L);
             CHECK(p.found()==(want!=kGridInfinity));
             if(p.found()){CHECK(p.cost>=want);CHECK(legalCost(g,L,p.cells,p.viaLink)==p.cost);}
         }
     }
-    std::printf("NAV links: %zu grid queries (A*, sliced A*, bidirectional, JPS, Theta*, graph, HPA*, flow) match the brute force; %zu link steps\n",queries,viaLinks);
+    std::printf("NAV links: %zu grid queries (A*, sliced A*, JPS, Theta*, graph, regions, flow) match the brute force; %zu link steps\n",queries,viaLinks);
 }
 
 static void incremental(){
+    using Change=fledge::GridChange;
     size_t checks=0;
-    for(int sc=0;sc<12;++sc){
+    for(int sc=0;sc<24;++sc){
         Rng r(700+sc);
+        const bool fromStart=sc%2==0;
         const uint32_t W=10+r.below(20),H=8+r.below(16);
-        NavGrid g=randomGrid(r,W,H,15,sc%2==0);
-        GridLinks L=randomLinks(r,g,1+r.below(8));
-        const uint32_t s=openCell(r,g),t=openCell(r,g);
-        NavGrid gl=g,gd=g;GridLinks LL=L;
-        GridLpaStar lpa;lpa.reset(gl,s,t,&L);
-        GridDStarLite dl;dl.reset(gd,s,t,&L);
+        const NavGrid first=randomGrid(r,W,H,15,sc%4<2);
+        const GridLinks firstLinks=randomLinks(r,first,1+r.below(8));
+        const uint32_t s=openCell(r,first),t=openCell(r,first);
+        NavGrid g=first;GridLinks L=firstLinks;
+        std::vector<Change> changes;
+        struct Want{NavGrid grid;GridLinks links;uint32_t start,cost;};
+        std::vector<Want> want;
         uint32_t robot=s;
         for(int step=0;step<10;++step){
-            const uint32_t c1=lpa.compute(),c2=dl.compute();
-            const uint32_t want=bruteFrom(gl,LL,s)[t],want2=bruteFrom(gd,LL,robot)[t];
-            CHECK(c1==want);CHECK(c2==want2);++checks;
-            if(c1!=kGridInfinity){const auto p=lpa.path();CHECK(legalCost(gl,LL,p,lpa.pathViaLink())==c1);}
-            if(c2!=kGridInfinity){
-                const auto p=dl.path();CHECK(legalCost(gd,LL,p,dl.pathViaLink())==c2);
-                if(p.size()>1&&r.below(2)){robot=p[1];dl.moveStart(robot);}
+            changes.push_back({Change::Ask});
+            want.push_back({g,L,robot,bruteFrom(g,L,robot)[t]});
+            if(!fromStart&&want.back().cost!=kGridInfinity&&robot!=t&&r.below(2)){
+                robot=gridAStar(g,robot,t,&L).cells[1];
+                changes.push_back({Change::Move,int32_t(robot)});
             }
             // change a few cells (never the endpoints) and toggle a link
             for(int k=0;k<3;++k){
                 const uint32_t c=r.below(g.cells());
                 if(c==s||c==t||c==robot)continue;
-                const uint8_t v=gl.cost[c]?0:uint8_t(1+r.below(3));
-                lpa.setCell(c,v);dl.setCell(c,v);
+                g.cost[c]=g.cost[c]?0:uint8_t(1+r.below(3));
+                changes.push_back({Change::Cost,int32_t(c),g.cost[c]});
             }
-            const uint32_t li=r.below(uint32_t(LL.linkCount()));const bool on=!LL.link(li).enabled;
-            LL.setEnabled(li,on);lpa.setLinkEnabled(li,on);dl.setLinkEnabled(li,on);
+            const uint32_t li=r.below(uint32_t(L.linkCount()));const bool on=!L.link(li).enabled;
+            L.setEnabled(li,on);
+            changes.push_back({Change::Open,int32_t(li),on});
+        }
+        const auto got=fledge::gridReplan(gridCosts(first,&firstLinks),{int32_t(s),int32_t(t)},fromStart,changes);
+        CHECK(got.size()==want.size());
+        for(size_t k=0;k<got.size();++k){
+            const auto p=gridPathOf(got[k],true);
+            CHECK(p.cost==want[k].cost);
+            if(p.found())CHECK(p.cells.front()==want[k].start&&p.cells.back()==t&&legalCost(want[k].grid,want[k].links,p.cells,p.viaLink)==p.cost);
+            ++checks;
         }
     }
     std::printf("NAV links: LPA* / D* Lite repairs with cell changes and link toggles equal fresh Dijkstra (%zu checks)\n",checks);

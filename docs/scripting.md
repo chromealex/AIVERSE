@@ -1,6 +1,9 @@
 # Scripting (Lua)
 
-> **Rule (2026-12-05): gameplay logic is C++; Lua is for UI logic only.** Write match rules, victory
+> **New code is Fledge, not C++ or Lua** (owner rule, 2026-12-28, [details](agents/contracts/architecture-common.md#new-code-is-fledge-not-c-or-lua-owner-rule-2026-12-28)).
+> This page describes the Lua that exists. View scripts can already be Fledge: [below](#view-scripts-in-fledge).
+>
+> **Rule before that (2026-12-05): gameplay logic is C++; Lua is for UI logic only.** Write match rules, victory
 > conditions, event reactions, player command handlers and AI as a project C++ module (`native/`,
 > [native-modules.md](native-modules.md)); rules commands name their module with `"native"`. Use Lua for
 > UI scripts (`ui/`), view scripts that present events, and LivePatch previews that are never persisted
@@ -559,6 +562,41 @@ With `"scripted": true` in audio.json the client never starts or stops music by 
 screen keeps ringing into the menu. OpenWar ports Unity's GameAudio this way (`scripts/openwar/audio/`). Tests:
 `audio_voice_handles`, `audio_scripted_music_and_bus_switches`, `view_script_sound_table`.
 
+### View scripts in Fledge
+
+New view scripts are Fledge: `"viewScripts": ["scripts/view/orders.fdg"]`. A script has a state, `start` and `on_event`:
+
+```fledge
+use ui
+use view
+
+struct State { labels: bool }
+
+fn start() -> State {
+	view.listen("order")
+	view.listen("ui.toggle_labels")
+	ui.open("courtyard")
+	return State { labels: true }
+}
+
+// true: this script used the event ("ui.keydown", "ui.back")
+fn on_event(s: State, event: str) -> bool {
+	if event=="order" {
+		if s.labels { view.notice("Order: "+view.text("kind")) }
+		return false
+	}
+	s.labels = !s.labels
+	return false
+}
+```
+
+Only events that a script listens to reach it: names of `view.on`, `frame`, and `ui.NAME` for `event('NAME')` of a document. The modules are
+`view`, `ui`, `game` and `sound` in `engine/fledge/scripts`; each function has a comment there. A project may have scripts of both kinds.
+
+They are machine code of the game, not text that the game reads: `tools/fledge/scripts.py` compiles those of this repository, `nemibuild`
+those of a project (needs `fledge`). A changed script does nothing until the next build, and the log says so. An error ends the script, not
+the match. [What it covers and what stays Lua](fledge/clients.md).
+
 ## Script UI (view scripts drive in-match panels)
 
 View scripts own a data model **`script`** in the client's RmlUi: they set values, open the game's
@@ -605,37 +643,30 @@ Both client and editor play these one-shot requests through the particle system 
 quality budgets. View scripts must throttle repeated trail emissions and avoid replaying
 historical bursts on load; requests are drained once per presentation update.
 
-## Engine standard library (rule-level mechanics in Lua)
+## Rules of every match, and how a game replaces them
 
-Part of the engine's own mechanics is written in Lua: `engine/game/lua/*.lua`, compiled into the
-engine (`embed.cmake` turns them into a header, so every platform loads them without file access)
-and run by every game, before the game's own scripts, in the same deterministic VM. The C++ core
-keeps everything hot (ECS, commands, movement, pathfinding, avoidance, targeting and weapons,
-projectiles, vision, hashing, data parsing) and offers aggregate queries and primitives in the
-low-level `rts` table (`engine/game/ScriptStd.cpp`); Lua decides the rules.
+Victory, waves, triggers, automatic buildings and selling work in every game without scripts. A game can replace them:
 
-| module | replaces (C++) | called |
-|---|---|---|
-| `victory.lua` (`std.victory`) | `GameCore::sysVictory` | "victory" system, every 10 ticks (`std.period.victory`) |
-| `waves.lua` (`std.waves`) | `GameCore::sysWaves` (+ wave objective scan, kept as `rts.wave_objective`) | "waves" system, only in games with waves |
-| `triggers.lua` (`std.triggers`) | `GameCore::sysTriggers`, `triggerConditions`, `runTriggerActions` (parsing stays in `Triggers.cpp`) | "triggers" system, only in games with triggers |
-| `commands.lua` (`std.auto_build`, `std.sell`) | the `kCmdAutoBuild` and `kCmdSell` branches of `GameCore::applyCommand` | from `applyCommand` |
+| file of the game | defines | called | without it |
+|---|---|---|---|
+| `scripts/std/victory.lua` | `std.victory(tick)` | "victory" system | `engine/game/StdRules.cpp`, every 10 ticks |
+| `scripts/std/waves.lua` | `std.waves(tick)` | "waves" system | `StdRules.cpp`, only in games with waves |
+| `scripts/std/commands.lua` | `std.auto_build(tick, player, type)`, `std.sell(tick, player, unit)` | commands `kCmdAutoBuild`, `kCmdSell` | `StdRules.cpp` |
+| `scripts/std/triggers.lua` | `std.triggers(tick)` | "triggers" system | `engine/game/lua/triggers.lua`, only in games with triggers |
 
-Every module is **bit-identical** to the C++ it replaced: same iteration order (ECS order comes from
-the C++ helpers), the same `Fixed` operations (`fx` metamethods call the engine's `Fixed`), the same
-RNG calls. `tests/checksums/check.sh` compares the checksums of every sample game and of the fixtures
-in `tests/checksums/games` (seeds 1-3) with `baseline.txt`, recorded from the C++ implementation;
-`tests/checksums/perf.py` compares two builds (wall time, or exact instruction counts with `--ir`).
+`StdRules.cpp` reads the world and does what the rules say. The rules are Fledge (`engine/fledge/match_rules.fdg`). The triggers
+are still Lua, compiled into the engine by `embed.cmake`.
 
-- Modules run without the instruction budget (engine code) and keep their state in the C++
-  `GameState` (hashed and rolled back as before), so a game with no scripts of its own has
-  unchanged checksums.
-- A module schedules itself: `std.period.<name> = N` (every N ticks; 0 = never in this game).
-- **Override**: a game replaces a module with `scripts/std/<name>.lua` listed in its rules
-  `"scripts"` (same contract: define `std.<name>`). Its changes are then the game's own rules.
-- Kept in C++ after measuring: the per-player economy pass (upkeep, capacity, income) — it runs over
-  all 256 player slots every tick, and the Lua version cost +50% instructions on `ironfront`.
+- List the file in the rules `"scripts"` of the game. It has to define every function of its row. Its changes are then the
+  game's own rules.
+- These files run before the other scripts of the game, without the instruction budget. They keep state in `GameState`, which is
+  hashed and rolled back.
+- `std.period.<name> = N` calls a function every N ticks (0: never in this game). Without it: every tick.
+- The table `core` (`engine/game/ScriptStd.cpp`) has the queries and actions that such a file needs. It may change between
+  versions.
 
+`tests/checksums/check.sh` compares the checksums of every sample game and of the fixtures in `tests/checksums/games` (seeds 1-3)
+with `baseline.txt`; `tests/checksums/perf.py` compares two builds (wall time, or exact instruction counts with `--ir`).
 
 ## Editor, hot reload, MCP
 
