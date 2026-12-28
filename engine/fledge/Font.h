@@ -37,6 +37,9 @@ struct FontPicture {
     std::vector<uint8_t> pixels; // row after row: 0 outside, 255 inside
 };
 
+struct TextLayout;
+struct TextOutlines;
+
 // A view of the bytes of a font file, which must stay where they are as long as it is used. It never changes after
 // `open`, so any number of threads may use one.
 class Font {
@@ -60,6 +63,8 @@ public:
     FontPicture draw(int glyph, float scale) const;
 
 private:
+    friend TextOutlines drawText(const Font& font, std::string_view text, const TextLayout& layout); // Contours.h
+
     std::string_view file_;
     std::array<int32_t, 25> tables_{}; // where the parts are in the file
     int em_ = 1;

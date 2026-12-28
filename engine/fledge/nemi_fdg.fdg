@@ -2,13 +2,16 @@
 // Engine code calls them through the C++ header of each part, such as MeshReduce.h. After a change here or in a package:
 // python3 tools/fledge/generate.py
 use bevel
+use contours
 use curves
 use decimate
 use fonts
+use glyphs
 use mesh_edit
 use nav_field
 use outlines
 use solids
+use svg
 use triangle_order
 use unwrap
 
@@ -182,4 +185,28 @@ fn _give_surface(m: mesh_edit.Surface, made, counts: [int]) -> [mesh_edit.Vertex
 	counts[3] = p.holes
 	width[0] = p.bevel
 	return p.points
+}
+
+// `ends` has room for a third of the most points. `counts` gets the number of outlines, then what the caller wants to know.
+fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
+	counts[0] = len(d.ends)
+	for i in 0..len(d.ends) { ends[i] = d.ends[i] }
+	return d.points
+}
+
+// `missing` has room for a character for each byte of the text, and counts[1] gets how many the font has not.
+@export(nemi_fdg_text_contours) fn text_contours(data: [u8], tables: glyphs.Tables, text: [u8], layout: contours.Layout, ends, missing, counts: [int]) -> [curves.Flat]! {
+	let unknown: [int] = []
+	let d = contours.text(glyphs.Font { data: data, tables: tables }, text, layout, unknown)?
+	for i in 0..len(unknown) { missing[i] = unknown[i] }
+	counts[1] = len(unknown)
+	return _give_drawing(d, ends, counts)
+}
+
+// counts[1..] get how many of each kind in svg.fdg are left out.
+@export(nemi_fdg_svg_contours) fn svg_contours(text: str, width, height, tolerance: f32, ends, counts: [int]) -> [curves.Flat]! {
+	let skipped = map(range(0, svg.KINDS), k => 0)
+	let d = svg.outlines_of(text, width, height, tolerance, skipped)?
+	for i in 0..svg.KINDS { counts[1+i] = skipped[i] }
+	return _give_drawing(d, ends, counts)
 }
