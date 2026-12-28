@@ -1,6 +1,6 @@
 # FPS: reference runtime and examples
 
-Optional FPS skeletal animations are powered by **AIVERSE MotionWeave**.
+Optional FPS skeletal animations are powered by **Nemi Engine MotionWeave**.
 New native modules link `AIVERSE::MotionWeave` and include
 `"engine/animation/MotionWeave.h"`.
 See [MotionWeave](motionweave.md). The old animation ECS target remains valid.

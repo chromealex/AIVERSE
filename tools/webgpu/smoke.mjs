@@ -76,7 +76,7 @@ const cases = [
 const results = [];
 for (const c of cases) {
     // ANGLE on Vulkan + no Graphite on Linux, ANGLE on D3D11 + FXC on Windows (chrome_flags.mjs explains both).
-    const browser = await chromium.launch({ args: chromeFlags() });
+    const browser = await chromium.launch({ args: chromeFlags(process.platform, '', process.env.AIVERSE_WEBGPU_SWIFTSHADER === '1') });
     const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
     const logs = [];
     page.on('console', m => logs.push(m.text()));
@@ -90,6 +90,7 @@ for (const c of cases) {
                                              capture: window.Module && Module.aiverseSmokeQuadrants && Module.aiverseSmokeQuadrants.length === 12 ? Module.aiverseSmokeQuadrants : null,
                                              reads: window.Module ? { support: Module.aiverseSmokeReadSupport || null, texel: Module.aiverseSmokeTexel || null,
                                                                       indices: Module.aiverseSmokeIndices } : null,
+                                             volume: window.Module && Module.aiverseSmokeVolume || null,
                                              timeline: window.Module ? Module.aiverseSmokeTimeline : undefined,
                                              scissor: window.Module ? Module.aiverseSmokeScissor : undefined }));
         if (state.frames >= 90 && state.capture && (state.backend !== 'webgpu' || state.timeline !== 0)) break;
@@ -119,8 +120,10 @@ for (const c of cases) {
     const timelineOk = state.backend !== 'webgpu' || state.timeline === -1 || state.timeline >= 2;
     // Scissor rects are top-left window coordinates on every backend: the top-right corner turns black, the bright bottom-right corner keeps the scene.
     const scissorOk = !!state.scissor && state.scissor[0] < 30 && state.scissor[1] > 150;
-    const ok = state.backend === c.expect && state.frames >= 90 && colourOk && readsOk && timelineOk && scissorOk;
-    results.push({ case: c.name, ok, backend: state.backend, frames: state.frames, capture: state.capture, screenshot: pixel, reads: state.reads,
+    // A 3D texture through a view of its own: both slices and the generated level (WebGPU reads texels back, other backends where they can).
+    const volumeOk = !sup[0] || (!!state.volume && [200, 0, 0, 100, 100, 50].every((v, i) => Math.abs(state.volume[i] - v) <= 2));
+    const ok = volumeOk && state.backend === c.expect && state.frames >= 90 && colourOk && readsOk && timelineOk && scissorOk;
+    results.push({ case: c.name, ok, backend: state.backend, frames: state.frames, capture: state.capture, screenshot: pixel, reads: state.reads, volume: state.volume,
                    log: logs.filter(l => /webgpu|WebGPU|WebGL|gfx|error/i.test(l)).slice(0, 12) });
     console.log(`${ok ? 'PASS' : 'FAIL'} ${c.name}: backend=${state.backend} frames=${state.frames} capture=${JSON.stringify(state.capture)} screenshot=${JSON.stringify(pixel)} reads=${JSON.stringify(state.reads)} timeline=${state.timeline} scissor=${JSON.stringify(state.scissor)}`);
     if (!ok) for (const l of logs.slice(-20)) console.log('   ', l);

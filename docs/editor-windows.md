@@ -1,4 +1,4 @@
-# AIVERSE editor windows
+# Nemi Engine editor windows
 
 For new HTML Studio panels, follow the [Studio UI implementation guide](studio-ui-agent-guide.md) and the [shared design system](studio-design-system.md).
 

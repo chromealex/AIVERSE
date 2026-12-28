@@ -68,3 +68,12 @@ Metal, arm64 Release at 61c19024 with the same sea sources: `nereid_sea_renderer
 seen behind it, because the bed around the eye has cells of 2 m and a film of centimetres would sink into the drawn sand in patches. Heights, times and
 the share of wetness are chosen after look and common measure, not measured. Fronts stood too close on usual sand, `kBeach` .017 became .035.
 `nereid_sea_renderer`, "up the sand", checks that sand under the reach is wet, that water moves on it and that dry sand keeps its picture.
+
+**No pane before the shore (Dec 26 2026).** Seen from 4 to 40 cm over the sand the mesh that carries the run-up came down from the bank in flat facets and was
+shaded as water in its own place. The fragment now moves to the meeting of the ray with the still sea (`calm`), and the edge against the ground is covered by the pixel.
+Looked at in the page of the SDK (WebGL, software) at 22.054051 S 48.057247 E from 23 cm, and with `genesis_sea_stills` old against new on GLES 3: the pictures of a beach
+from 12, 1.6 and 0.35 m and the heights are the same. Not run: `nereid_sea_renderer`, Vulkan, Metal, a real GPU.
+
+**The film under a low eye (Dec 26 2026).** An eye 7 cm over the wet sand lay below the carrier of the run-up and looked at bare sand under it. Where the sand is lower than
+such an eye, the carrier now stays between the two; a ray that meets the ground before the still sea, or looks up, draws no water. `vSand` runs from 0 to 2, above 1 on dry land.
+Stills old against new at 12 and 1.6 m and the heights are the same; the 18 checks of the bed in the SDK (`tools/world/sea_beds.py`) pass. Not run locally: `nereid_sea_renderer`, Vulkan, Metal, a real GPU.

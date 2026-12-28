@@ -1,0 +1,8 @@
+Internal ctest changing into directory: BUILD
+Test project BUILD
+    Start 437: ecs_nereid_spectral_sea_test
+1/1 Test #437: ecs_nereid_spectral_sea_test .....   Passed    0.22 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.27 sec

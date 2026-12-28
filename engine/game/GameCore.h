@@ -109,11 +109,29 @@ inline const std::vector<Entity>& mapPlaced(const World& w) {
     return p ? p->placed : kNone;
 }
 
+// Path searches of the orders pass that wait to run together on the simulation's workers (Units.cpp, sysOrders).
+// Empty between systems, never part of the state.
+struct PathBatch {
+    struct Item { Entity unit; MapPathJob job; };
+    bool collecting = false;
+    uint64_t solved = 0;                              // searches run so far (diagnostics, tests)
+    std::vector<Item> items;                          // request order; a dropped request has no unit
+    std::vector<uint32_t> itemOf;                     // entity index -> item + 1, 0: none
+    std::vector<std::unique_ptr<PathSearch>> lanes;   // search buffers, kept between ticks
+    bool has(Entity e) const { return e.index < itemOf.size() && itemOf[e.index] != 0; }
+    void drop(Entity e) {
+        if (!has(e)) return;
+        items[itemOf[e.index] - 1].unit = kNullEntity;
+        itemOf[e.index] = 0;
+    }
+};
+
 class GameCore final {
 public:
     GameCore();
     explicit GameCore(std::vector<NativeDefinition> nativeDefinitions);
     const std::vector<NativeDefinition>& nativeDefinitions() const { return nativeDefinitions_; }
+    uint64_t batchedPaths() const { return pathBatch_.solved; }   // path searches that ran together on the workers
     ~GameCore();
     // Runtime CPU/GPU choice for the module's compute algorithms (engine/compute/ComputePolicy.h): the host owns the
     // profiler, the policy and a dedicated compute device (never the window's render device). Today the ORCA solve of
@@ -532,7 +550,7 @@ private:
     bool runDig(Simulation& sim, Entity e, Order& o);
     bool runClaimCell(Simulation& sim, Entity e, Order& o);
     bool runNeed(Simulation& sim, Entity e, Order& o);
-    bool campaignGuardCanTarget(World& world, Entity guard, Entity target) const;
+    bool campaignGuardCanTarget(const World& world, Entity guard, Entity target) const;
     Entity stepCampaignFight(Simulation& sim, Entity fighter, uint8_t owner);
     void movePossessed(Simulation& sim);
     void moveAgents(Simulation& sim);     // Avoidance.cpp: path following with ORCA avoidance and yielding
@@ -623,6 +641,10 @@ private:
     // search (Mobile::pathWait) and servePathWaits runs the waiting searches through the NAV path request scheduler.
     void unitPath(Simulation& sim, Entity e, Mobile& m, const UnitType& t, Vec3 from, int maxNodes, int clearance, bool soft, int8_t priority);
     void servePathWaits(Simulation& sim);
+    bool collectsPaths(Simulation& sim) const;   // searches may be collected: workers, synchronous paths
+    void flushPaths(Simulation& sim);            // runs the collected searches and hands the paths out
+    PathBatch pathBatch_;
+    friend void sysOrders(Simulation& sim);
 
     // fidelity mechanics hooks (Originals.cpp)
     friend void sysOriginals(Simulation& sim);

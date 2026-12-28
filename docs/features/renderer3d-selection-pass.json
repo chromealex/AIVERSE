@@ -5,7 +5,7 @@
   "changed_paths": [
     "engine/render/Renderer3DModelStrata.h",
     "engine/render/Renderer3DModelQueue.cpp",
-    "engine/render/Renderer3DModelShadows.cpp",
+    "engine/render/Renderer3DVirtualShadows.cpp",
     "engine/render/Renderer3DModelBatches.cpp",
     "engine/render/Renderer3DModelReplay.cpp",
     "engine/render/Renderer3DModelGpu.cpp",
@@ -99,7 +99,7 @@
         "engine/render/MotionFrame.h",
         "engine/render/Renderer3DModels.cpp",
         "engine/render/Renderer3DModelQueue.cpp",
-        "engine/render/Renderer3DModelShadows.cpp",
+        "engine/render/Renderer3DVirtualShadows.cpp",
         "engine/render/Renderer3DModelBatches.cpp",
         "engine/render/Renderer3DModelReplay.cpp",
         "engine/render/Renderer3DModelGpu.cpp",

@@ -1,4 +1,4 @@
-# Game data format (AIVERSE)
+# Game data format (Nemi Engine)
 
 A game is a folder `<project>/`:
 
@@ -2153,7 +2153,7 @@ it is:
 
 | `"splash"` value | Loading screen |
 |---|---|
-| missing, `null`, `true`, `"default"` | the engine's screen (the AIVERSE mark assembling) |
+| missing, `null`, `true`, `"default"` | the engine's screen (the Nemi Engine mark assembling) |
 | `false`, `"none"`, `{"enabled": false}` | none: the game loads, then shows (no logo, no bar, no labels) |
 | `{"base": "engine", ...}` | the engine's screen with these keys replaced; objects merge, so `{"base": "engine", "progress": {"color": "#00c0ff"}}` only recolours the bar, `"logos": [...]` swaps the art, `"minSeconds": 0` leaves as soon as loading is done |
 | any other object | the project's own screen (format below); background only = `{"background": "#000000", "progress": false}` |
@@ -2210,7 +2210,7 @@ project folder, from the engine's `engine/assets` (`platform::setEngineAssetsDir
   in `platform/web/shell.html` with the `.data` download progress until the wasm starts; macOS and
   Windows: the window background colour.
 - Split builds always keep the splash images in the base pack.
-- Without a `splash` block, the three parts of the mark assemble beside AIVERSE with ENGINE below.
+- Without a `splash` block, the three parts of the mark assemble beside the Nemi Engine name.
   The default animation lasts 3.75 seconds before fade-out. Skip takes effect when loading finishes.
   The peach bar shows actual progress. The atlas is `engine/assets/branding/splash_engine.png`.
   Use `"splash": false` to disable the engine screen. Custom splash definitions and OS icons are independent.

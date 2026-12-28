@@ -20,25 +20,25 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
     const auto drawItem=[&](const DrawItem& it,uint32_t mergedIndexCount=0){drawMainMeshItem(frame,it,mergedIndexCount);};
     // A custom prepass may have changed the mobile route since preparation.
     // Resolve deferred packets before legacy range batching if it did.
-    if(rippleSelectionTexture_.valid()&&!mobileSingleCompare()){
-        materializeDeferredRipplePackets(false);retireRippleAtlas();
-        rippleAtlasStats_.cpuDeferredPackets=0;
-        rippleAtlasStats_.gpuSelectionFallback=true;rippleAtlasStats_.fallback=true;
-        rippleAtlasStats_.scheduler.gpu=false;
-        rippleAtlasStats_.scheduler.reason=RippleSchedulerReason::Unavailable;
+    if(water_.rippleSelectionTexture_.valid()&&!mobileSingleCompare()){
+        water_.materializeDeferredPackets(*this, false);water_.retireAtlas();
+        water_.rippleAtlasStats_.cpuDeferredPackets=0;
+        water_.rippleAtlasStats_.gpuSelectionFallback=true;water_.rippleAtlasStats_.fallback=true;
+        water_.rippleAtlasStats_.scheduler.gpu=false;
+        water_.rippleAtlasStats_.scheduler.reason=RippleSchedulerReason::Unavailable;
     }
     bool any = false;
     gfx::PipelineHandle blendPipe{},boundBlendPipe{};
     const auto prepareBlend=[&] {
         if(any)return;
-        rippleAtlasBinding_=rippleAtlasTexture_.valid()&&mobileSingleCompare();
-        rippleAtlasStats_.active=rippleAtlasBinding_;
-        const bool dual=nereidDualReflectionPipelineReady_&&lights.nereidDualReflectionReady()&&!rippleAtlasBinding_;
-        blendPipe=dual?nereidDualReflectionPipe_:(rippleAtlasBinding_?rippleAtlasPipe_:
-            (mobileBlendPipe_.valid() && mobileSingleCompare() ? mobileBlendPipe_ : litBlendPipe_));
+        water_.rippleAtlasBinding_=water_.rippleAtlasTexture_.valid()&&mobileSingleCompare();
+        water_.rippleAtlasStats_.active=water_.rippleAtlasBinding_;
+        const bool dual=water_.nereidDualReflectionPipelineReady_&&lights.nereidDualReflectionReady()&&!water_.rippleAtlasBinding_;
+        blendPipe=dual?water_.nereidDualReflectionPipe_:(water_.rippleAtlasBinding_?water_.rippleAtlasPipe_:
+            (water_.mobileBlendPipe_.valid() && mobileSingleCompare() ? water_.mobileBlendPipe_ : litBlendPipe_));
         boundBlendPipe=blendPipe;
         dev_->setPipeline(blendPipe);
-        uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); bindTraceTextures();
+        uploadFrameUniforms(false); bindShadowMap(0); lights.bind(2, 1, 2); sceneCapture_.bindTraceTextures(*this);
         if(dual)lights.bindNereidSecondaryReflection(7);
         any = true;
     };
@@ -48,19 +48,19 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
         if(pipe.id==boundBlendPipe.id)return;
         dev_->setPipeline(pipe);boundBlendPipe=pipe;
     };
-    const bool liteRoute=mobileLitePipe_.valid()&&mobileSingleCompare()&&!drawCallDebug_&&studioDebugMode_==0;
+    const bool liteRoute=water_.mobileLitePipe_.valid()&&mobileSingleCompare()&&!drawCallDebug_&&studioDebugMode_==0;
     const bool liteInterior=!lights.interiorVolumes().empty();
     // The refraction capture has finished. Requalify the same primary
     // directional binding for water only; never expose it during replay.
     gfx::PipelineHandle waterVsmPipe{};
-    if(!forwardSsrShade&&!gbufferPass&&!macroSlabCaptureReady_&&
-       !nereidDualReflectionPipelineReady_&&!rippleAtlasTexture_.valid()&&
-       !mobileSingleCompare()&&sunVsmColourRequested_&&
+    if(!forwardSsrShade&&!gbufferPass&&!macro_.macroSlabCaptureReady_&&
+       !water_.nereidDualReflectionPipelineReady_&&!water_.rippleAtlasTexture_.valid()&&
+       !mobileSingleCompare()&&virtualShadows_.sunVsmColourRequested_&&
        std::any_of(items_.begin(),items_.end(),[](const DrawItem& it){
            return (it.flags&kDrawWaterSurface)&&it.color.w<.99f&&
                !(it.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawNereidCascade));
-       })&&prepareSunVsmColour(mainPass,sw,sh)){
-        waterVsmPipe=sunVsmLitPipeline(false,true);
+       })&&virtualShadows_.prepareSunVsmColour(*this, mainPass,sw,sh)){
+        waterVsmPipe=virtualShadows_.sunVsmLitPipeline(*this, false,true);
     }
     closeSunVsmColour();
     const auto encodeWater=[&](const DrawItem& item,uint32_t count,uint32_t sourceRanges) {
@@ -71,27 +71,27 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
            !(item.flags&(kDrawNoReceiveShadow|kDrawUnlit|kDrawNereidCascade))){
             // U1 is extended only for this draw. Preserve the existing
             // optics textures, current range and all per-water parameters.
-            sunVsmColourPass_=true;
-            const auto seed=ssrFrameSeed_;
-            uploadFrameUniforms(false);ssrFrameSeed_=seed;
+            virtualShadows_.sunVsmColourPass_=true;
+            const auto seed=sceneCapture_.ssrFrameSeed_;
+            uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
             const uint32_t drawCount=count?count:(item.waterIndexCount?item.waterIndexCount:item.mesh->indexCount);
-            if(sunVsmColourResourcesCurrent()&&dev_->setPipelineChecked(waterVsmPipe)&&
-               bindSunVsmReceiverTextures()&&bindMeshDrawState(item)){
+            if(virtualShadows_.sunVsmColourResourcesCurrent(*this)&&dev_->setPipelineChecked(waterVsmPipe)&&
+               virtualShadows_.bindSunVsmReceiverTextures(*this)&&bindMeshDrawState(item)){
                 dev_->setVertexBuffer(item.mesh->vb);dev_->setIndexBuffer(item.mesh->ib);
                 encodedVirtual=dev_->drawIndexedChecked(drawCount,item.waterFirstIndex,0,1,true);
             }
             closeSunVsmColour();
             if(!dev_->gpuHealthy())return;
             dev_->setPipeline(blendPipe);boundBlendPipe=blendPipe;
-            uploadFrameUniforms(false);ssrFrameSeed_=seed;
+            uploadFrameUniforms(false);sceneCapture_.ssrFrameSeed_=seed;
             if(encodedVirtual){
-                ++sunVsmLightingStats_.waterDraws;++drawCalls_;
+                ++virtualShadows_.sunVsmLightingStats_.waterDraws;++drawCalls_;
                 profile_.cameraMeshTriangles+=uint64_t(drawCount)/3;
-            }else ++sunVsmLightingStats_.pipelineFallbacks;
+            }else ++virtualShadows_.sunVsmLightingStats_.pipelineFallbacks;
         }
         bool lite=false;
         if(!encodedVirtual){
-        if(liteRoute&&blendPipe.id==mobileBlendPipe_.id){
+        if(liteRoute&&blendPipe.id==water_.mobileBlendPipe_.id){
             NereidMobileLitePacket packet;
             packet.markedWater=(item.flags&kDrawWaterSurface)!=0;
             packet.cascade=(item.flags&kDrawNereidCascade)!=0;
@@ -101,25 +101,25 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
             packet.currentX=item.waterHydraulics.x;packet.currentZ=item.waterHydraulics.y;
             packet.foamDepth=item.color.y;
             lite=nereidMobileLiteEligible(packet)&&item.color.w<0.99f;
-            lite?++mobileLiteDraws_:++mobileLiteFallbackDraws_;
+            lite?++water_.mobileLiteDraws_:++water_.mobileLiteFallbackDraws_;
         }
-        if(blendPipe.id==mobileBlendPipe_.id)selectBlendPipe(lite?mobileLitePipe_:mobileBlendPipe_);
-        packLiteRipples_=lite;
+        if(blendPipe.id==water_.mobileBlendPipe_.id)selectBlendPipe(lite?water_.mobileLitePipe_:water_.mobileBlendPipe_);
+        water_.packLiteRipples_=lite;
         drawItem(item,count);
-        packLiteRipples_=false;
-        if(sunVsmColourRequested_&&drawCalls_!=before)++sunVsmLightingStats_.conventionalWaterDraws;
+        water_.packLiteRipples_=false;
+        if(virtualShadows_.sunVsmColourRequested_&&drawCalls_!=before)++virtualShadows_.sunVsmLightingStats_.conventionalWaterDraws;
         }
         if(drawCalls_!=before) {
-            nereidCaptureControlStats_.drawn+=sourceRanges;
-            ++nereidCaptureControlStats_.encodedDraws;
-            nereidCaptureControlStats_.encodedTriangles+=uint64_t(
+            water_.nereidCaptureControlStats_.drawn+=sourceRanges;
+            ++water_.nereidCaptureControlStats_.encodedDraws;
+            water_.nereidCaptureControlStats_.encodedTriangles+=uint64_t(
                 count?count:(item.waterIndexCount?item.waterIndexCount:item.mesh->indexCount))/3;
         }
     };
     // Only consecutive surviving ranges with exactly the same draw state
     // can share an indexed call. Keep debug draw IDs and all source packets.
     // Per-item GPU masks are not valid for merged geometry ranges.
-    const bool batchWater=nereidRangeBatchingEnabled_&&!rippleCullMask_.valid()&&!rippleSelectionTexture_.valid()&&!drawCallDebug_&&studioDebugMode_==0;
+    const bool batchWater=water_.nereidRangeBatchingEnabled_&&!water_.rippleCullMask_.valid()&&!water_.rippleSelectionTexture_.valid()&&!drawCallDebug_&&studioDebugMode_==0;
     const DrawItem* pending=nullptr;
     uint32_t pendingCount=0,pendingRanges=0;
     const auto flushWater=[&] {
@@ -132,15 +132,15 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
         const bool water=(it.flags&kDrawWaterSurface)!=0;
         // Per-view decision AFTER packet capture. Reflections, residency and
         // retained secondary camera geometry are not filtered here.
-        if (water && nereidRangeCullingEnabled_ &&
+        if (water && water_.nereidRangeCullingEnabled_ &&
             !nereidRangeVisible(it.waterBounds,it.model,viewProj_,clipDepthZeroToOne())) {
             flushWater();
-            if(it.waterFlow.validForReplay())++nereidCaptureControlStats_.culled;
+            if(it.waterFlow.validForReplay())++water_.nereidCaptureControlStats_.culled;
             continue;
         }
-        if (water && nereidCaptureOnlyDiagnostic_) {
+        if (water && water_.nereidCaptureOnlyDiagnostic_) {
             flushWater();
-            if (it.waterFlow.validForReplay()) ++nereidCaptureControlStats_.skipped;
+            if (it.waterFlow.validForReplay()) ++water_.nereidCaptureControlStats_.skipped;
             continue;
         }
         if(!water) {
@@ -159,12 +159,12 @@ void Renderer3D::renderTransparentMeshes(MainViewFrame& frame) {
         }else encodeWater(it,0,1);
     }
     flushWater();
-    if(mobileLitePipe_.valid()&&!mobileLiteReported_&&mobileLiteDraws_+mobileLiteFallbackDraws_>0){
-        mobileLiteReported_=true;   // once: which route the first NEREID water frame took
+    if(water_.mobileLitePipe_.valid()&&!water_.mobileLiteReported_&&water_.mobileLiteDraws_+water_.mobileLiteFallbackDraws_>0){
+        water_.mobileLiteReported_=true;   // once: which route the first NEREID water frame took
         std::fprintf(stderr,"[nereid] mobile lite route: lite draws %llu, mobile draws %llu\n",
-                     static_cast<unsigned long long>(mobileLiteDraws_),static_cast<unsigned long long>(mobileLiteFallbackDraws_));
+                     static_cast<unsigned long long>(water_.mobileLiteDraws_),static_cast<unsigned long long>(water_.mobileLiteFallbackDraws_));
     }
-    retireRippleAtlas(); // slot fence protects immutable payload across views
+    water_.retireAtlas(); // slot fence protects immutable payload across views
 }
 
 } // namespace aiverse::render

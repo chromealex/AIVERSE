@@ -1843,7 +1843,7 @@ bool GeometryScene::submitCheckedSunVsmReplay(Renderer3D& r,size_t expected)cons
     for(const auto& instance:instances_){
         ModelDraw source;source.model=instance.model;source.world=instance.world;
         source.layers=instance.layers;source.sunVsmStaticCaster=true;
-        r.captureSunVsmModel(source);
+        r.virtualShadows_.captureSunVsmModel(r, source);
         // Only the colour submission may borrow the existing rigid CPU
         // cache; the caster certificate always uses the original source.
         // Never reuse a prepared cache after an in-place source revision.
@@ -1982,7 +1982,7 @@ bool GeometryScene::submitCheckedSunVsmResidentReplay(Renderer3D& r,size_t expec
             ++sunVsmResidentReplayStats_.originalFallbacks;
             ModelDraw source;source.model=instance.model;source.world=instance.world;
             source.layers=instance.layers;source.sunVsmStaticCaster=true;
-            r.captureSunVsmModel(source);
+            r.virtualShadows_.captureSunVsmModel(r, source);
             if(cacheEnabled_&&instance.cacheGeometryRevision&&instance.cacheMaterialRevision&&
                instance.cacheGeometryRevision==instance.model->geometryRevision&&
                instance.cacheMaterialRevision==instance.model->materialRevision)
@@ -2572,10 +2572,10 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
         source.sunVsmStaticCaster=true;
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
         const auto portable=strataPortableSources_.find(i.model);
-        r.captureSunVsmModel(source,sunVsmStrataLeafSelectionEnabled_&&i.strataRoute&&
+        r.virtualShadows_.captureSunVsmModel(r, source,sunVsmStrataLeafSelectionEnabled_&&i.strataRoute&&
             portable!=strataPortableSources_.end()?portable->second.get():nullptr);
 #else
-        r.captureSunVsmModel(source);
+        r.virtualShadows_.captureSunVsmModel(r, source);
 #endif
         ++stats_.sunVsmOriginalInstances;
     }

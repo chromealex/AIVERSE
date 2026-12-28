@@ -5,7 +5,8 @@
 //   aiverse_glsl_webgpu_spv pair in.vert.glsl in.frag.glsl out.vert.spv out.frag.spv
 //
 // `pair` links a graphics program's two stages like VkShaderCompiler::compileProgram, so auto-mapped
-// varying locations match between the vertex and fragment WGSL (a stage alone may number them differently).
+// varying locations match between the vertex and fragment WGSL (a stage alone may number them differently);
+// what glslang still numbers differently is matched by name, as OpenGL does (matchVaryings).
 //
 // The WebGPU preparation is a GLSL prelude plus two textual rewrites, never a change of shader bodies:
 //   * isnan/isinf -> bit tests (WGSL cannot represent NaN/Inf, Tint rejects OpIsNan/OpIsInf);
@@ -29,6 +30,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <regex>
 #include <sstream>
@@ -123,6 +125,45 @@ bool readFile(const char* path, std::string& out) {
     return true;
 }
 
+// glslang numbers the varyings of each stage by itself, in the order that stage declares them. OpenGL matches them by
+// name, so a fragment stage that declares them in another order, or only some of them, would read its neighbours'.
+// Every fragment input takes the location of the vertex output of the same name; inputs without one (declared, never
+// written) move behind all of them.
+struct Varying { std::string name; size_t word = 0; };   // word: where the location stands in the module
+
+std::vector<Varying> varyings(const std::vector<uint32_t>& spv, uint32_t storage) {
+    constexpr uint32_t kOpName = 5, kOpVariable = 59, kOpDecorate = 71, kLocation = 30;
+    std::map<uint32_t, std::string> names;
+    std::map<uint32_t, size_t> places;
+    std::vector<Varying> out;
+    for (size_t i = 5; i < spv.size();) {
+        const uint32_t op = spv[i] & 0xffffu, words = spv[i] >> 16;
+        if (!words || i + words > spv.size()) break;
+        if (op == kOpName && words > 2) {
+            std::string& name = names[spv[i + 1]];
+            for (size_t w = i + 2; w < i + words; ++w)
+                for (int b = 0; b < 32 && (spv[w] >> b & 0xffu); b += 8) name += char(spv[w] >> b & 0xffu);
+        } else if (op == kOpDecorate && words == 4 && spv[i + 2] == kLocation) {
+            places[spv[i + 1]] = i + 3;
+        } else if (op == kOpVariable && words >= 4 && spv[i + 3] == storage) {
+            const auto at = places.find(spv[i + 2]);
+            if (at != places.end()) out.push_back({names[spv[i + 2]], at->second});
+        }
+        i += words;
+    }
+    return out;
+}
+
+void matchVaryings(const std::vector<uint32_t>& vert, std::vector<uint32_t>& frag) {
+    constexpr uint32_t kInput = 1, kOutput = 3, kBehind = 1024;
+    std::map<std::string, uint32_t> places;
+    for (const Varying& v : varyings(vert, kOutput)) places[v.name] = vert[v.word];
+    for (const Varying& v : varyings(frag, kInput)) {
+        const auto at = places.find(v.name);
+        frag[v.word] = at != places.end() ? at->second : frag[v.word] + kBehind;
+    }
+}
+
 bool writeSpv(const char* path, const std::vector<uint32_t>& spv) {
     std::FILE* o = std::fopen(path, "wb");
     if (!o) return false;
@@ -174,15 +215,18 @@ int main(int argc, char** argv) {
     if (!prog.link(msgs)) { std::fprintf(stderr, "error: link: %s\n", prog.getInfoLog()); return 1; }
     // Auto-mapped locations are only assigned by mapIO (same as VkShaderCompiler::compileProgram).
     if (!prog.mapIO()) { std::fprintf(stderr, "error: io mapping: %s\n", prog.getInfoLog()); return 1; }
+    std::vector<std::vector<uint32_t>> modules(stages.size());
     for (size_t i = 0; i < stages.size(); ++i) {
-        std::vector<uint32_t> spv;
+        std::vector<uint32_t>& spv = modules[i];
         glslang::SpvOptions opt;
         opt.disableOptimizer = true;
         opt.validate = false;
         glslang::GlslangToSpv(*prog.getIntermediate(stages[i]), spv, &opt);
         if (spv.empty()) { std::fprintf(stderr, "error: empty SPIR-V\n"); return 1; }
-        if (!writeSpv(outputs[i], spv)) return 2;
     }
+    if (pair) matchVaryings(modules[0], modules[1]);
+    for (size_t i = 0; i < stages.size(); ++i)
+        if (!writeSpv(outputs[i], modules[i])) return 2;
     glslang::FinalizeProcess();
     return 0;
 }

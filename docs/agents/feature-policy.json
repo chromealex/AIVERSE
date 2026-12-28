@@ -60,6 +60,7 @@
     "rollback-view-clock": {"requires": ["lockstep-module"], "roadmap": {"system": "network", "id": "accept-rollback-view-clock"}, "api_paths": ["engine/net/Rollback.h"]},
     "markup-entity-trace": {"requires": ["aiverse-markup"], "roadmap": {"system": "markup", "id": "markup-causal-chains"}, "api_paths": ["engine/markup/MarkupRepro.h", "engine/markup/MarkupCauses.h", "engine/sim/ExecutionTrace.h", "engine/sim/Simulation.h"]},
     "ecs-appearance-history": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-ecs-appearance-history"}, "api_paths": []},
+    "renderer3d-modules": {"requires": [], "roadmap": {"system": "render", "id": "renderer3d-modules"}, "api_paths": ["engine/render/MeshBuilder.h", "engine/render/ModelDraw.h", "engine/render/ModelRenderStats.h", "engine/render/PostProcess.h", "engine/render/RenderSettings.h"]},
     "renderer3d-selection-pass": {"requires": [], "roadmap": {"system": "render", "id": "renderer3d-split"}, "api_paths": []},
     "windows-ctest-fixtures": {"requires": [], "roadmap": {"system": "build", "id": "windows-ctest-fixtures"}, "api_paths": []},
     "mobile-web-project-hosts": {"requires": [], "roadmap": {"system": "inputflow", "id": "accept-mobile-web-project-hosts"}, "api_paths": ["engine/ui/TouchControls.h"]},
@@ -89,6 +90,7 @@
     "game-unused-gamestate-refs": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-game-unused-gamestate-refs"}, "api_paths": []},
     "speech-test-portable-sleep": {"requires": [], "roadmap": {"system": "audio", "id": "accept-speech-test-portable-sleep"}, "api_paths": []},
     "webgpu-tools-relative-dir": {"requires": [], "roadmap": {"system": "render", "id": "accept-webgpu-tools-relative-dir"}, "api_paths": []},
+    "site-routes": {"requires": [], "roadmap": {"system": "build", "id": "site-routes"}, "api_paths": []},
     "site-dark-theme": {"requires": [], "roadmap": {"system": "build", "id": "site-dark-theme"}, "api_paths": []},
     "site-system-catalog": {"requires": [], "roadmap": {"system": "build", "id": "site-system-catalog"}, "api_paths": []},
     "ui-touch-scroll": {"requires": [], "roadmap": {"system": "ui", "id": "accept-ui-touch-scroll"}, "api_paths": ["engine/ui/UiTouchScroll.h"]},
@@ -2488,6 +2490,7 @@
         "engine/xr/XrHaptics.h"
       ]
     },
+    "mac-fixes-520": {"requires": [], "roadmap": {"system": "build", "id": "mac-fixes-520"}, "api_paths": []},
     "web-stack-size": {"requires": [], "roadmap": {"system": "build", "id": "accept-web-stack-size"}, "api_paths": []},
     "gl-program-build-order": {"requires": [], "roadmap": {"system": "render", "id": "accept-gl-program-build-order"}, "api_paths": []},
     "xr-inspectors": {
@@ -3206,7 +3209,10 @@
     "engine-release-400": {"requires": [], "roadmap": {"system": "build", "id": "accept-engine-release-400"}, "api_paths": []},
     "engine-release-410": {"requires": [], "roadmap": {"system": "build", "id": "accept-engine-release-410"}, "api_paths": []},
     "engine-release-420": {"requires": [], "roadmap": {"system": "build", "id": "accept-engine-release-420"}, "api_paths": []},
+    "nereid-surf-runup": {"requires": ["nereid-spectral-sea"], "roadmap": {"system": "nereid", "id": "accept-nereid-surf-runup"}, "api_paths": []},
+    "nereid-water-colour": {"requires": ["nereid-spectral-sea"], "roadmap": {"system": "nereid", "id": "accept-nereid-water-colour"}, "api_paths": []},
     "engine-release-510": {"requires": [], "roadmap": {"system": "build", "id": "accept-engine-release-510"}, "api_paths": []},
+    "engine-release-520": {"requires": [], "roadmap": {"system": "build", "id": "accept-engine-release-520"}, "api_paths": []},
     "studio-acceptance-stalls": {"requires": [], "roadmap": {"system": "build", "id": "studio-acceptance-stalls"}, "api_paths": []},
     "engine-3d-demos": {"requires": [], "roadmap": {"system": "render", "id": "engine-3d-demos"}, "api_paths": []},
     "web-shader-warmup-settings-test": {

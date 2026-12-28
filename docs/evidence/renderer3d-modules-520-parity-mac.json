@@ -1,0 +1,11 @@
+{
+  "sha": "034689cd6abd2efeda55b1e3c2b3c713cb5ee977",
+  "argv": [
+    "bash",
+    "-c",
+    "tests/render/renderer3d_split_parity.sh c4f8163f80 \"$BUILD_DIR\" \"$JOBS\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/renderer3d-modules-520-parity-mac.log.txt",
+  "sha256": "aa68d2c4cb65946237a48b8fece49c4c984af16f2db333717486bcd2ff6c0faf"
+}

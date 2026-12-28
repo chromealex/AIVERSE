@@ -1,0 +1,11 @@
+{
+  "sha": "9a9dccf0e94abb5ecea2817bd8b47e14b5fe1cd6",
+  "argv": [
+    "sh",
+    "-c",
+    "python3 tools/site/build.py check --site \"$SITE_OUTPUT\" && python3 tests/site_routes.py \"$SITE_OUTPUT\" && python3 tests/site_brandbook.py \"$SITE_OUTPUT\" && python3 tests/site_web_demos.py WebDemoPublication LiveFeed SystemDirectory RoadmapSummary.test_all_locales_keep_every_station_and_independent_captions"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/site-routes-20261225.log.txt",
+  "sha256": "ea0faf0f5604866279a419512013ac1237c986e19ee631262dafe514b518dc69"
+}

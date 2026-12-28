@@ -143,21 +143,27 @@ def write_json(path: Path, data) -> None:
     os.replace(tmp, path)
 
 
+def open_url(url: str, timeout: float):
+    """urlopen that waits and asks again when the server is busy: CI runners share IPs and read many packages at once."""
+    req = urllib.request.Request(url, headers={'User-Agent': 'aiverse-pkg/1'})
+    for attempt in range(6):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 502, 503, 504) or attempt == 5:
+                raise
+            retry = e.headers.get('Retry-After') or ''
+            # A busy server may answer "Retry-After: 0": without the growing pause all attempts are spent at once.
+            time.sleep(min(60.0, max(float(retry) if retry.isdigit() else 0.0, 2.0 * 2 ** attempt)))
+
+
 def fetch_bytes(url: str) -> bytes:
     if '://' not in url or url.startswith('file://'):
         return Path(urllib.parse.urlparse(url).path if url.startswith('file://') else url).read_bytes()
     if offline():
         raise PkgError(f'offline (AIVERSE_PACKAGES_OFFLINE): cannot fetch {url}')
-    req = urllib.request.Request(url, headers={'User-Agent': 'aiverse-pkg/1'})
-    for attempt in range(6):   # GitHub answers 429 when many packages are read at once (CI runners share IPs)
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                return r.read()
-        except urllib.error.HTTPError as e:
-            if e.code not in (429, 502, 503, 504) or attempt == 5:
-                raise
-            retry = e.headers.get('Retry-After', '')
-            time.sleep(min(60.0, float(retry)) if retry.isdigit() else 2.0 * 2 ** attempt)
+    with open_url(url, 60) as r:
+        return r.read()
 
 
 def download(url: str, dest: Path, expect_sha: str, expect_size: int | None, log) -> None:
@@ -170,8 +176,7 @@ def download(url: str, dest: Path, expect_sha: str, expect_size: int | None, log
     else:
         if offline():
             raise PkgError(f'offline (AIVERSE_PACKAGES_OFFLINE): {dest.name} is not in the cache')
-        req = urllib.request.Request(url, headers={'User-Agent': 'aiverse-pkg/1'})
-        with urllib.request.urlopen(req, timeout=120) as r, open(part, 'wb') as out:
+        with open_url(url, 120) as r, open(part, 'wb') as out:
             total, last = 0, time.time()
             while True:
                 block = r.read(1 << 20)
@@ -186,7 +191,26 @@ def download(url: str, dest: Path, expect_sha: str, expect_size: int | None, log
     if got != expect_sha:
         part.unlink(missing_ok=True)
         raise PkgError(f'{url}: sha256 {got} does not match the index ({expect_sha})')
-    os.replace(part, dest)
+    install_download(part, dest, expect_sha)
+
+
+def install_download(part: Path, dest: Path, expect_sha: str) -> None:
+    """Windows denies replacing a file that another process is replacing or reading: that one may have put the same package there."""
+    for attempt in range(50):
+        try:
+            os.replace(part, dest)
+            return
+        except PermissionError:
+            if attempt == 49:
+                part.unlink(missing_ok=True)
+                raise
+        try:
+            if dest.exists() and sha256_file(dest) == expect_sha:
+                part.unlink(missing_ok=True)
+                return
+        except PermissionError:
+            pass
+        time.sleep(0.1)
 
 
 # ---------------------------------------------------------------- index

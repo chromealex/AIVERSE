@@ -6,14 +6,14 @@
 </p>
 
 <p align="center">
-  <img alt="Release 5.1.0" src="https://img.shields.io/badge/release-5.1.0-2ea44f">
+  <img alt="Release 5.2.0" src="https://img.shields.io/badge/release-5.2.0-2ea44f">
   <img alt="354 agent skills" src="https://img.shields.io/badge/agent%20skills-354-d97757">
   <img alt="166 libraries" src="https://img.shields.io/badge/libraries-166-6a3de8">
   <img alt="Deterministic" src="https://img.shields.io/badge/simulation-deterministic-111">
 </p>
 
 <p align="center">
-  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-chromealex.github.io%2FAIVERSE-2ea44f?style=for-the-badge"></a>
+  <a href="https://nemi.software/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-nemi.software-2ea44f?style=for-the-badge"></a>
 </p>
 
 <h3 align="center">A game engine for any genre, where an AI agent builds the game from data, not code</h3>
@@ -28,7 +28,7 @@
   <img alt="Rendering" src="https://img.shields.io/badge/rendering-Metal%20·%20GLES3%20·%20WebGL2%20·%20Vulkan-6a3de8">
   <img alt="MCP" src="https://img.shields.io/badge/AI%20agents-MCP-d97757">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2ea44f">
-  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Website" src="https://img.shields.io/badge/website-chromealex.github.io%2FAIVERSE-111?logo=googlechrome&logoColor=white"></a>
+  <a href="https://nemi.software/"><img alt="Website" src="https://img.shields.io/badge/website-nemi.software-111?logo=googlechrome&logoColor=white"></a>
   <a href="https://t.me/aiverseengine"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-@aiverseengine-26A5E4?logo=telegram&logoColor=white"></a>
 </p>
 
@@ -196,7 +196,7 @@ The report marks every item as exact, approximate or not transferred. Re-importi
 
 Every template is a fully playable game with bots. Open it in the editor and start changing it.
 
-Templates are packages of the [catalog](https://chromealex.github.io/AIVERSE/catalog.html): the start screen lists the official ones, **More templates** searches the rest.
+Templates are packages of the [catalog](https://nemi.software/catalog.html): the start screen lists the official ones, **More templates** searches the rest.
 
 | Genre | Templates |
 |---|---|

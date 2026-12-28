@@ -1,0 +1,187 @@
+{
+  "schema": 1,
+  "id": "site-routes",
+  "owner": "build",
+  "changed_paths": [
+    "docs/agent-handoffs/site-routes.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/README.md",
+    "docs/devlog/entries/2026-11-25-gameplay-order-upgrade.json",
+    "docs/devlog/entries/2026-12-03-build-engine-splash.json",
+    "docs/devlog/entries/2026-12-03-lighting-directional-bake.json",
+    "docs/devlog/entries/2026-12-15-build-site-theme.json",
+    "docs/devlog/live/entries/2026-11-25.json",
+    "docs/devlog/live/entries/2026-12-03.json",
+    "docs/devlog/live/entries/2026-12-15.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "site/_layout.html",
+    "site/de/devlog.html",
+    "site/de/index.html",
+    "site/demo-player.js",
+    "site/devlog.html",
+    "site/devlog.js",
+    "site/es/devlog.html",
+    "site/es/index.html",
+    "site/fr/devlog.html",
+    "site/fr/index.html",
+    "site/index.html",
+    "site/ja/devlog.html",
+    "site/ja/index.html",
+    "site/ko/devlog.html",
+    "site/ko/index.html",
+    "site/live.js",
+    "site/pt-BR/devlog.html",
+    "site/pt-BR/index.html",
+    "site/ru/devlog.html",
+    "site/ru/index.html",
+    "site/style.css",
+    "site/zh-CN/devlog.html",
+    "site/zh-CN/index.html",
+    "tests/site_brandbook.py",
+    "tests/site_live_parity.mjs",
+    "tests/site_routes.py",
+    "tests/site_web_demos.py",
+    "tools/site/build.py",
+    "tools/site/render.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Extensionless navigation and 351 standalone articles per locale. Checked all localized link targets.",
+      "evidence": [
+        "tools/site/render.py",
+        "tools/site/build.py",
+        "site/devlog.js",
+        "site/live.js"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared language paths and common header and footer for the static site and live lists.",
+      "evidence": [
+        "tools/site/render.py",
+        "site/_layout.html"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Website tooling, no engine API.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "pass",
+      "note": "The existing site publishing and devlog workflows apply.",
+      "evidence": [
+        "skills/workflow/aiverse-site-publish/SKILL.md",
+        "skills/workflow/aiverse-devlog/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No MCP surface: website tooling.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Public website, not Studio.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No saved engine data; the feed is generated from docs/devlog.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graphs.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Article pages are static. The feed keeps its incremental day loading and pagination.",
+      "evidence": [
+        "site/devlog.js",
+        "tests/site_live_parity.mjs"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Nine locales verified in Chrome, including article reload, mobile theme and documentation search.",
+      "evidence": [
+        "tests/site_live_parity.mjs",
+        "docs/agent-handoffs/site-routes.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses the existing static generator and browser tests.",
+      "evidence": [
+        "tools/site/build.py"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No engine runtime.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Website feature; the site itself is the example.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Site graph, shared footer, media, brandbook and targeted regression tests passed.",
+      "evidence": [
+        "docs/evidence/site-routes-20261225-final.json",
+        "tests/site_routes.py"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Implementation SHA, test results and publishing steps.",
+      "evidence": [
+        "docs/agent-handoffs/site-routes.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Documented the URL structure and unique slug requirement.",
+      "evidence": [
+        "docs/devlog/README.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Built the static site for GitHub Pages and checked all generated targets before integration.",
+      "evidence": [
+        "docs/evidence/site-routes-20261225-final.json",
+        "docs/agent-handoffs/site-routes.md"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-devlog",
+      "aiverse-site-publish"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/site-routes-20261225-final.json"
+  ]
+}

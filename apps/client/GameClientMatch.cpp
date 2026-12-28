@@ -19,6 +19,7 @@
 #include "ClientPulse.h"
 #include "StartPlayers.h"
 #include "RegionSettings.h"
+#include "engine/core/WorkerPool.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/game/InitialVars.h"
 #include "engine/game/Localize.h"
@@ -42,6 +43,11 @@ using platform::Key;
 using i18n::Args;
 
 namespace aiverse::client {
+
+const std::shared_ptr<WorkerPool>& GameClient::simWorkers() {
+    if (!simWorkers_) simWorkers_ = std::make_shared<WorkerPool>(WorkerPool::recommendedWorkers(kSimulationWorkers));
+    return simWorkers_;
+}
 
 std::vector<std::string> GameClient::matchFileList(bool replay) const {
     return MatchFiles::list(std::filesystem::path(saveDir())/"matches", replay);
@@ -257,6 +263,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         constexpr bool relaunchRestore = false;
 #endif
         if (file && !file->nativeReplay && !relaunchRestore && content.value() != file->contentHash) throw std::runtime_error("Match rules or map changed");
+        candidate->setWorkers(simWorkers());
         candidate->setup(rules, map);
 #if defined(AIVERSE_DEFORMED_MESH)
         game::installDeformationMeshes(*candidate, [](const std::string& path,std::string& out) {

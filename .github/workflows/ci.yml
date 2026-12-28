@@ -111,7 +111,9 @@ jobs:
           build/linux-release/aiverse_terraweave_mixed_luma_scene_vulkan_test --require-device
 
       - name: Build
-        run: cmake --build build/linux-release
+        # g++ takes 3 to 3.6 GB for each of the big files. After a change to a header that only they include, the cache gives everything else at once,
+        # four of them compile side by side, and the runner runs out of its 16 GB and shuts down.
+        run: cmake --build build/linux-release --parallel ${{ matrix.cc == 'gcc' && 3 || 4 }}
       - name: Tests (all CTest cases, Xvfb for tests that open a window)
         shell: bash
         run: |

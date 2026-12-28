@@ -1,4 +1,4 @@
-# Importing Warcraft III maps into AIVERSE
+# Importing Warcraft III maps into Nemi Engine
 
 Use the project importer to register a map with terrain, units and doodads. Supply extracted Warcraft III game data to resolve models referenced from outside the map. Binary map archives require StormLib.
 
@@ -27,7 +27,7 @@ For an actual binary MPQ archive, install the MIT-licensed
 [StormLib](https://github.com/ladislav-zezula/StormLib) as a **shared**
 library. On macOS, point `AIVERSE_STORMLIB` to `libstorm.dylib`; on Linux
 use `libstorm.so`; on Windows use `StormLib.dll`. This library is not
-vendored or downloaded by AIVERSE.
+vendored or downloaded by Nemi Engine.
 
 Output:
 
@@ -71,7 +71,7 @@ extraction of a known filename may still work.
 - `imports.json`: the IMP import path records with their original flags.
 
 Warcraft uses 128 world units per map cell. The existing native model importer
-maps Warcraft's Z-up orientation to AIVERSE's Y-up axes. Decoded terrain retains
+maps Warcraft's Z-up orientation to Nemi Engine's Y-up axes. Decoded terrain retains
 Warcraft coordinates and heights; a later TerraWeave adapter must apply the
 same transform exactly once.
 
@@ -108,14 +108,14 @@ The importer additionally parses:
   HP/mana overrides, abilities, inventory, hero stats and random unit groups.
 - `war3map.w3u/.w3t/.w3b/.w3d/.w3a/.w3h/.w3q` -> `objects_<ext>.json`:
   typed v1/v2 object modifications and raw metadata field IDs. This is not
-  yet an SLK-merged or AIVERSE gameplay-ready definition.
+  yet an SLK-merged or Nemi Engine gameplay-ready definition.
 - `placements.json`: transformed Warcraft object coordinates and creation IDs;
   intermediate data for scene installation.
-- `studio-map.json`: transposed W3E heightfield using AIVERSE's existing MapDoc
+- `studio-map.json`: transposed W3E heightfield using Nemi Engine's existing MapDoc
   `terrain.corners` representation (signed 1/16 of a map unit). This preview
   is not native Warcraft splat/cliff/water rendering.
 
-To register an imported terrain preview in an **existing** AIVERSE project:
+To register an imported terrain preview in an **existing** Nemi Engine project:
 
 ```bash
 python3 tools/importers/warcraft3/install_map.py \
@@ -212,9 +212,9 @@ run `install_scene.py --project ... --imported ... --game-data ... --dry-run`.
 
 ### Limits of the result
 
-This is **visual object placement into the standard AIVERSE map schema**, not
+This is **visual object placement into the standard Nemi Engine map schema**, not
 a full Warcraft III game or a verified Studio GPU scene. Units have no
-fabricated WC3 health/weapons/AI and are inserted with neutral AIVERSE owner 0;
+fabricated WC3 health/weapons/AI and are inserted with neutral Nemi Engine owner 0;
 the original owner, height, scale, variation, rotation and creation ID are
 retained in the `warcraft3` metadata. The current native MapDoc file stores
 2D positions; applying original Y (vertical) and per-instance scaling to live
@@ -250,7 +250,7 @@ Unpacker archive discovery cannot enumerate protected MPQ entries absent from
 `(listfile)` or known paths. The archive path has been checked with StormLib and a generated MPQ. Gameplay and rendering on a user-supplied map still need verification. Never redistribute or commit extracted copyrighted game
 resources unless the rights allow it.
 
-Run the offline synthetic regression on the AIVERSE checkout:
+Run the offline synthetic regression on the Nemi Engine checkout:
 
 ```bash
 python3 -m unittest discover -s tests/tools -p 'test_warcraft3*.py' -v

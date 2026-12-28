@@ -2961,7 +2961,7 @@
         {
           "id": "video-mocap",
           "status": "in-progress",
-          "target": "5.2.0",
+          "target": null,
           "date": "2026-12-19",
           "title": "Движения пальцев в анимации по видео",
           "titleEn": "Finger animation from video",
@@ -4769,6 +4769,26 @@
           "text": "Проверить на ARM64 отсечение сфер и прямоугольных объёмов на границе кадра. Проверить реализацию, архитектуру, нативный API, навык агента, операции MCP, работу в Studio, инспектор, сохранение и загрузку, графы, быстродействие, работу на целевых платформах, зависимости, работу без графического интерфейса, примеры, результаты тестов, отчёт об изменениях, документацию и материалы для публикации.",
           "textEn": "Check sphere and box visibility at the view boundary on ARM64. Verify implementation, architecture, native API, agent skill, MCP tools, Studio workflows, inspector, save and load, graphs, performance, target platforms, dependencies, headless execution, examples, test results, change report, documentation and publication materials.",
           "displaySystem": "spatium"
+        },
+        {
+          "id": "ecs-parallel-tick",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Тик на нескольких ядрах",
+          "titleEn": "The tick on several cores",
+          "text": "Поиск путей, обход юнитов, выбор целей и обзор считаются на потоках, результат бит в бит равен последовательному. Тесты прошли на Windows, Linux и macOS.",
+          "textEn": "Path searches, avoidance, target search and vision run on threads with results bit-identical to the serial tick. Tests pass on Windows, Linux and macOS.",
+          "date": "2026-12-26"
+        },
+        {
+          "id": "accept-ecs-parallel-tick",
+          "acceptanceOf": "ecs-parallel-tick",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Тик на нескольких ядрах",
+          "titleEn": "Verification — The tick on several cores",
+          "text": "Измерить скорость на телефонах и проверить сетевой матч.",
+          "textEn": "Measure the speed on phones and check a network match."
         }
       ],
       "group": "simulation"
@@ -5634,8 +5654,8 @@
           "date": "2026-12-04",
           "title": "Одни волны в симуляции и на экране",
           "titleEn": "One wave model for simulation and screen",
-          "text": "Корабль поднимается на гребне и опускается во впадине. В трёхмерном демо планету рисует AIVERSE, а NEREID задаёт высоту океана и положение буя.",
-          "textEn": "Ships rise on crests and fall into troughs. The 3D demo uses the AIVERSE planet renderer and NEREID to move the ocean and buoy together."
+          "text": "Корабль поднимается на гребне и опускается во впадине. В трёхмерном демо планету рисует Nemi Engine, а NEREID задаёт высоту океана и положение буя.",
+          "textEn": "Ships rise on crests and fall into troughs. The 3D demo uses the Nemi Engine planet renderer and NEREID to move the ocean and buoy together."
         }
       ],
       "includes": [
@@ -5757,7 +5777,7 @@
           "id": "mobile-web-project-hosts",
           "status": "done",
           "date": "2026-12-25",
-          "target": "5.2.0",
+          "target": "6.0.0",
           "title": "Гонки, шутеры и воксельные игры на телефоне и в браузере",
           "titleEn": "Racing, first person and voxel games on phones and in the browser",
           "text": "Сборка такой игры для Android, iOS и браузера запускает саму игру, а на сенсорном экране появляются стик и кнопки.",
@@ -8214,10 +8234,10 @@
           "status": "done",
           "date": "2026-12-16",
           "target": "5.0.0",
-          "title": "Ссылки на исходники GENESIS",
-          "titleEn": "GENESIS source links",
-          "text": "Инструкция для агента теперь ведёт к шаблону игры, исходникам плагина и заголовку Kit.h в репозитории GENESIS SDK.",
-          "textEn": "The agent guide now links to the game template, plugin sources and Kit.h in the GENESIS SDK repository."
+          "title": "Ссылки на исходники Nemi Space",
+          "titleEn": "Nemi Space source links",
+          "text": "Инструкция для агента теперь ведёт к шаблону игры, исходникам плагина и заголовку Kit.h в репозитории Nemi Space.",
+          "textEn": "The agent guide now links to the game template, plugin sources and Kit.h in the Nemi Space repository."
         },
         {
           "id": "archon-bridge-skill-long-spans",
@@ -8251,8 +8271,8 @@
       "article": "docs/engine-import.md",
       "tagline": "Проекты других движков и карты Warcraft III",
       "taglineEn": "Projects from other engines and Warcraft III maps",
-      "essence": "Импортёр проектов переносит сцены, модели и анимации. Импортёр Warcraft III создаёт карту AIVERSE с рельефом и размещает объекты, для которых нашёл модели.",
-      "essenceEn": "The project importer converts scenes, models and animations. The Warcraft III importer creates an AIVERSE map with terrain and places objects with resolved models.",
+      "essence": "Импортёр проектов переносит сцены, модели и анимации. Импортёр Warcraft III создаёт карту Nemi Engine с рельефом и размещает объекты, для которых нашёл модели.",
+      "essenceEn": "The project importer converts scenes, models and animations. The Warcraft III importer creates a Nemi Engine map with terrain and places objects with resolved models.",
       "roadmap": [
         {
           "id": "forma-modeling",
@@ -8445,6 +8465,16 @@
           "textEn": "The engine on Windows builds with Ninja and keeps compiled files in ccache: a repeat build of the client and the headless runner takes 44 seconds instead of 51 minutes."
         },
         {
+          "id": "mac-fixes-520",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Открытое море и освещение от движущихся предметов снова работают на macOS 27.3",
+          "titleEn": "The open sea and light from moving objects work again on macOS 27.3",
+          "text": "Новый Metal не принимал шейдер волн, и море не запускалось. Ещё исправлена остановка пересчёта отражённого света, когда предмет сдвинулся.",
+          "textEn": "The new Metal refused the wave shader and the sea did not start. Bounced light also no longer stops updating when an object moves.",
+          "date": "2026-12-25"
+        },
+        {
           "id": "web-stack-size",
           "status": "done",
           "target": "5.2.0",
@@ -8473,6 +8503,16 @@
           "titleEn": "The game's WGSL pack stays out of content.rpak",
           "text": "Пак шейдеров WebGPU (webgpu/shaders.wgslpack) уже лежит рядом с index.html и скачивается только на WebGPU, но aiversebuild клал его ещё и в content.rpak, который через index.data получает каждый посетитель. Теперь пак контента его пропускает, и россыпь контента в desktop- и mobile-сборках с --no-pack тоже: на skirmish это около 82 КБ сжатых данных (757 КБ без сжатия) меньше в index.data.",
           "textEn": "The WebGPU shader pack (webgpu/shaders.wgslpack) already ships next to index.html and is fetched only on WebGPU, but aiversebuild also put it into content.rpak, which every visitor downloads with index.data. The content pack now leaves it out, and so does the loose content copy of desktop and mobile --no-pack builds: about 82 KB stored (757 KB raw) less in index.data on the skirmish build."
+        },
+        {
+          "id": "site-routes",
+          "status": "done",
+          "date": "2026-12-25",
+          "target": null,
+          "title": "Прямые ссылки на статьи и разделы сайта",
+          "titleEn": "Direct links to articles and site sections",
+          "text": "Каждая запись дневника открывается на отдельной странице. При смене языка вы остаётесь на той же статье.",
+          "textEn": "Each devlog entry has its own page. Switching languages keeps you on the same article."
         },
         {
           "id": "site-dark-theme",
@@ -9273,8 +9313,8 @@
           "target": "4.1.0",
           "title": "Simulation SDK как плагин Studio",
           "titleEn": "Simulation SDK as a Studio plugin",
-          "text": "Решатель процессов AIVERSE собран в WebAssembly и работает в изолированной панели Studio; операции simulation_sdk_run, simulation_sdk_compare и simulation_sdk_examples доступны агентам. Плагин ставится из каталога как переносимый ZIP.",
-          "textEn": "The AIVERSE process solver is built to WebAssembly and runs in a sandboxed Studio panel; the simulation_sdk_run, simulation_sdk_compare and simulation_sdk_examples ops are available to agents. The plugin installs from the catalog as a portable ZIP."
+          "text": "Решатель процессов Nemi Engine собран в WebAssembly и работает в изолированной панели Studio; операции simulation_sdk_run, simulation_sdk_compare и simulation_sdk_examples доступны агентам. Плагин ставится из каталога как переносимый ZIP.",
+          "textEn": "The Nemi Engine process solver is built to WebAssembly and runs in a sandboxed Studio panel; the simulation_sdk_run, simulation_sdk_compare and simulation_sdk_examples ops are available to agents. The plugin installs from the catalog as a portable ZIP."
         },
         {
           "id": "studio-plugin-manager",
@@ -9312,6 +9352,22 @@
           "target": "4.2.0",
           "title": "Версия 4.2.0 в системе сборки",
           "titleEn": "Version 4.2.0 in the build system"
+        },
+        {
+          "id": "engine-release-510",
+          "status": "done",
+          "date": "2026-12-23",
+          "target": "5.1.0",
+          "title": "Версия 5.1.0 в системе сборки",
+          "titleEn": "Version 5.1.0 in the build system"
+        },
+        {
+          "id": "engine-release-520",
+          "status": "done",
+          "date": "2026-12-26",
+          "target": "5.2.0",
+          "title": "Версия 5.2.0 в системе сборки",
+          "titleEn": "Version 5.2.0 in the build system"
         },
         {
           "id": "engine-release-400",
@@ -9359,8 +9415,8 @@
           "id": "engine-brand-splash",
           "status": "done",
           "date": "2026-12-03",
-          "title": "Заставка AIVERSE ENGINE при запуске",
-          "titleEn": "AIVERSE ENGINE startup animation"
+          "title": "Заставка Nemi Engine при запуске",
+          "titleEn": "Nemi Engine startup animation"
         },
         {
           "id": "web-demo-portable",
@@ -9375,10 +9431,10 @@
           "id": "aiverse-display-font",
           "status": "done",
           "date": "2026-12-05",
-          "title": "Шрифт AIVERSE Display",
-          "titleEn": "AIVERSE Display typeface",
-          "text": "Свой шрифт по логотипу: пять насыщенностей с курсивом, латиница и кириллица, знаки и диакритика, кернинг; лицензия только для AIVERSE.",
-          "textEn": "Own typeface from the wordmark: five weights with italics, Latin and Cyrillic, symbols and accents, kerning; licensed for AIVERSE only."
+          "title": "Фирменный шрифт Nemi Engine",
+          "titleEn": "Nemi Engine typeface",
+          "text": "Свой шрифт по логотипу: пять насыщенностей с курсивом, латиница и кириллица, знаки и диакритика, кернинг; лицензия только для Nemi Engine.",
+          "textEn": "Own typeface from the wordmark: five weights with italics, Latin and Cyrillic, symbols and accents, kerning; licensed for Nemi Engine only."
         },
         {
           "id": "site-brandbook",
@@ -9386,8 +9442,8 @@
           "text": "Брендбук и шаблоны логотипов для плагинов.",
           "textEn": "Brand guidelines and plugin logo templates.",
           "date": "2026-12-03",
-          "title": "Брендбук и логотипы AIVERSE",
-          "titleEn": "AIVERSE brand guide and logos"
+          "title": "Брендбук и логотипы Nemi Engine",
+          "titleEn": "Nemi Engine brand guide and logos"
         },
         {
           "id": "site-devlog-roadmap",
@@ -9667,8 +9723,8 @@
           "target": "4.2.0",
           "title": "Облачная сборка из Studio без своего Mac и SDK",
           "titleEn": "Cloud builds from Studio without your own Mac or SDKs",
-          "text": "Кнопка «Собрать в облаке» в Studio собирает игру под iOS, Android, Windows, macOS, Linux и веб на GitHub Actions в репозитории самого разработчика или на его раннере, показывает прогресс по платформам и скачивает готовые .ipa, .apk, .aab, .exe, .app и веб-билд. Движок даёт общий workflow, заготовку для репозитория игры и мастер секретов подписи; своих серверов у AIVERSE нет, минуты идут из аккаунта разработчика.",
-          "textEn": "A Build in the cloud button in Studio builds the game for iOS, Android, Windows, macOS, Linux and web on GitHub Actions in the developer's own repository or on their own runner, shows progress per platform and downloads the finished .ipa, .apk, .aab, .exe, .app and web build. The engine ships a shared workflow, a starter file for the game repository and a signing secrets wizard; AIVERSE runs no servers, the minutes come from the developer's account.",
+          "text": "Кнопка «Собрать в облаке» в Studio собирает игру под iOS, Android, Windows, macOS, Linux и веб на GitHub Actions в репозитории самого разработчика или на его раннере, показывает прогресс по платформам и скачивает готовые .ipa, .apk, .aab, .exe, .app и веб-билд. Движок даёт общий workflow, заготовку для репозитория игры и мастер секретов подписи; своих серверов у Nemi Engine нет, минуты идут из аккаунта разработчика.",
+          "textEn": "A Build in the cloud button in Studio builds the game for iOS, Android, Windows, macOS, Linux and web on GitHub Actions in the developer's own repository or on their own runner, shows progress per platform and downloads the finished .ipa, .apk, .aab, .exe, .app and web build. The engine ships a shared workflow, a starter file for the game repository and a signing secrets wizard; Nemi Engine runs no servers, the minutes come from the developer's account.",
           "displaySystem": "cloud-build"
         },
         {
@@ -10325,6 +10381,17 @@
           "date": "2026-12-23"
         },
         {
+          "id": "accept-engine-release-520",
+          "acceptanceOf": "engine-release-520",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Приёмка — Версия 5.2.0 в системе сборки",
+          "titleEn": "Verification — Version 5.2.0 in the build system",
+          "text": "CI на всех платформах и быстрые тесты на Mac прошли. Пробные пакеты всех платформ собраны и проверены.",
+          "textEn": "CI on every platform and the Mac quick suite passed. Trial packages of every platform were built and checked.",
+          "date": "2026-12-26"
+        },
+        {
           "id": "accept-walk-bodycam-bar",
           "acceptanceOf": "walk-bodycam-bar",
           "status": "planned",
@@ -10558,8 +10625,8 @@
           "status": "done",
           "date": "2026-12-24",
           "target": "5.2.0",
-          "title": "Игра на AIVERSE прямо в чате",
-          "titleEn": "An AIVERSE game right in the chat",
+          "title": "Игра на Nemi Engine прямо в чате",
+          "titleEn": "A Nemi Engine game right in the chat",
           "text": "Попросить Claude написать игру и сразу играть в неё в артефакте: движок рисует, считает физику, звучит и слушает ввод внутри одной страницы.",
           "textEn": "Ask Claude for a game and play it at once in an artifact: the engine draws, simulates, sounds and reads input inside one page."
         },
@@ -10575,12 +10642,13 @@
         },
         {
           "id": "windows-build-cache",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.2.0",
           "title": "Повторная сборка под Windows без долгого ожидания",
           "titleEn": "Rebuilding for Windows without the long wait",
           "text": "Ninja и ccache берут уже собранные файлы из кэша. В замере клиента и сервера повторная сборка заняла меньше минуты вместо 51.",
-          "textEn": "Ninja and ccache take files that are already built from a cache. In a measurement of the client and the server a repeated build took under a minute instead of 51."
+          "textEn": "Ninja and ccache take files that are already built from a cache. In a measurement of the client and the server a repeated build took under a minute instead of 51.",
+          "date": "2026-12-26"
         }
       ],
       "group": "delivery"
@@ -11276,6 +11344,16 @@
           "date": "2026-12-18"
         },
         {
+          "id": "renderer3d-modules",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Рендерер 3D собран из модулей",
+          "titleEn": "The 3D renderer is made of modules",
+          "text": "Тени, вода, трассировка лучей, зеркала, отражения, история движения и пакетная отрисовка стали отдельными модулями. Каждый хранит свои данные и ресурсы GPU сам, а общий класс только планирует кадр. Кадры на Metal совпадают с прежними до байта.",
+          "textEn": "Shadows, water, ray tracing, mirrors, reflections, motion history and batched drawing are now separate modules. Each keeps its own data and GPU resources, and the main class only schedules the frame. Metal frames match the previous ones byte for byte.",
+          "date": "2026-12-25"
+        },
+        {
           "id": "gpu-twins-webgpu",
           "status": "done",
           "target": "5.0.0",
@@ -11656,8 +11734,8 @@
           "target": "5.1.0",
           "title": "Веб-демо 5.1.0 в 3D на рендере движка",
           "titleEn": "5.1.0 web demos in 3D on the engine renderer",
-          "text": "Деревья, экология, пластина, TRANSMUTE и мастерская механик рисует рендер AIVERSE. На странице остались кнопки и текст.",
-          "textEn": "The AIVERSE renderer draws trees, ecology, the plate, TRANSMUTE and the Workshop. The page keeps only buttons and text."
+          "text": "Деревья, экология, пластина, TRANSMUTE и мастерская механик рисует рендер Nemi Engine. На странице остались кнопки и текст.",
+          "textEn": "The Nemi Engine renderer draws trees, ecology, the plate, TRANSMUTE and the Workshop. The page keeps only buttons and text."
         },
         {
           "id": "client-relief-and-gl-fixes",
@@ -14077,8 +14155,8 @@
       ],
       "cover": {
         "src": "docs/devlog/media/2026-12-13-nature-scenes/nature-scenes-preview.jpg",
-        "caption": "Сосновый лес вечером: кадр клиента AIVERSE с моделями TerraWeave.",
-        "captionEn": "Pine forest at dusk: an AIVERSE client frame with TerraWeave models.",
+        "caption": "Сосновый лес вечером: кадр клиента Nemi Engine с моделями TerraWeave.",
+        "captionEn": "Pine forest at dusk: a Nemi Engine client frame with TerraWeave models.",
         "approved": false
       },
       "roadmap": [

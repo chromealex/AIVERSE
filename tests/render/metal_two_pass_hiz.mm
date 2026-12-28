@@ -214,7 +214,9 @@ fragment float4 fs_main(Out in [[stage_in]],constant uint& wall [[buffer(1)]]){
         // must survive a failed refresh, but disappear behind current depth.
         CHECK(!GpuTwoPassOcclusion::packable(31)&&!GpuTwoPassOcclusion::packable(65536));
         CHECK(GpuTwoPassOcclusion::packable(99)==96);
-        records.assign(99,records.back());
+        // A copy: assign() may free the element it would read from.
+        const auto last=records.back();
+        records.assign(99,last);
         std::vector<float> inst(96*36);
         for(uint32_t i=0;i<99;++i){
             auto& r=records[i];

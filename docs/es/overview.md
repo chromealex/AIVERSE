@@ -1,4 +1,4 @@
-# AIVERSE — visión completa
+# Nemi Engine — visión completa
 
 Una referencia de cada parte del motor: estructura, compilación, formatos, subsistemas, plataformas y estado de verificación.
 La introducción breve —para qué sirve el motor y qué problemas resuelve— está en el [README](../../README.es.md).
@@ -233,7 +233,7 @@ proyecto y guarda datos del editor:
 - En todas partes donde el editor acepta una ruta de proyecto valen tanto `.aiverse` como la carpeta:
   `AiverseStudio.exe --project "My Strategy.aiverse"`, `--project`, «Abrir…» en el centro (muestra `.aiverse` y carpetas de proyectos),
   recientes, MCP `open_game`, `aiversebuild --project x.aiverse`. `.aiverse` no entra en el build.
-- Los proyectos creados antes del cambio de nombre a AIVERSE conservan su `<Nombre>.rtsproj`: se abre igual en todas partes,
+- Los proyectos antiguos conservan su `<Nombre>.rtsproj`: se abre igual en todas partes,
   se reescribe en su sitio y nunca se renombra; si la carpeta tiene ambos, manda `.aiverse`.
 - **HTML5 Studio**
   - macOS (Finder / Terminal): `open -a AiverseStudioHTML5 "My Game.aiverse"`.
@@ -614,7 +614,7 @@ El servidor MCP desde la carpeta descomprimida (las partidas de bots y `balance_
 falta un `aiverse_headless` aparte; el editor es opcional, sin él usa `--no-editor`):
 
 ```bash
-# ARCHIVE is the path to the AIVERSE archive downloaded from index.json.
+# ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
 unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
 ~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
 ```
@@ -626,7 +626,7 @@ un navegador puede quedar en cuarentena: `xattr -dr com.apple.quarantine ~/aiver
 
 Los programas que descargan el motor por su cuenta leen **`index.json`** en la raíz de la rama
 (`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`), no el README. Abajo hay un ejemplo de una entrada
-histórica de AIVERSE; en los builds nuevos las rutas contienen AIVERSE y la clave `rtsmcp` se mantiene:
+histórica de Nemi Engine; en los builds nuevos las rutas contienen `AIVERSE` y la clave `rtsmcp` se mantiene:
 
 ```json
 {

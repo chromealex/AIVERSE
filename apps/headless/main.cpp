@@ -20,6 +20,7 @@
 
 #include "engine/core/Random.h"
 #include "engine/sim/Replay.h"
+#include "engine/core/WorkerPool.h"
 #include "engine/sim/Simulation.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/livepatch/LuaTwinParity.h"
@@ -98,6 +99,7 @@ struct Args {
     std::string checksumLog; // --checksum-log FILE: "tick checksum" every checksum interval (tools/determinism/diff.py)
     std::string tickTimes;  // --tick-times FILE: wall time of every simulation step, "tick microseconds" per line
     bool profile = false;   // --profile: per-system wall time at the end of the match
+    int workers = -1;       // --workers N: simulation worker threads besides the stepping one (-1: the hardware's, 0: none)
     int benchGroup = 0;   // >0: spawn that many units of player 1, order them to one far goal, time movement (--bench-flow on|off)
     int benchFlow = -1;   // -1: rules default, 0: off, 1: on (minGroup 1)   // planets: body index for --bench-paths (default: first surface body)
     bool quiet = false;
@@ -589,6 +591,7 @@ static int play(const Args& a) {
     SimConfig cfg;
     cfg.seed = a.seed;
     Simulation sim(cfg, makeModule(module));
+    sim.setWorkers(std::make_shared<WorkerPool>(a.workers < 0 ? WorkerPool::recommendedWorkers(kSimulationWorkers) : size_t(a.workers)));
     if (!a.generate.empty()) {
         // the map with a "generate" block is written next to the replay (or the scratch output) so that
         // --replay regenerates exactly the same terrain from the recorded seed
@@ -919,6 +922,7 @@ int main(int argc, char** argv) {
         else if (k == "--twin-ticks") a.twinTicks = std::stoull(next());
         else if (k == "--require-twins") a.requireTwins = true;
         else if (k == "--profile") a.profile = true;
+        else if (k == "--workers") a.workers = std::stoi(next());
         else if (k == "--tick-times") a.tickTimes = next();
         else if (k == "--checksum-log") a.checksumLog = next();
         else if (k == "--dump") a.dump = true;
@@ -951,7 +955,7 @@ int main(int argc, char** argv) {
         else if (k == "--frozen-seconds") a.frozenSeconds = std::stod(next());
         else if (k == "--no-frames") a.playtestFrames = false;
         else if (k == "--no-twin") a.playtestTwin = false;
-        else { std::printf("usage: aiverse_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] [--softlock DIR [--no-frames]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B\n"); return 2; }
+        else { std::printf("usage: aiverse_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--workers N] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] [--softlock DIR [--no-frames]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B\n"); return 2; }
     }
     if (a.verifyRestore && (!a.replay.empty() || a.benchPaths>0 || a.benchNav>0 || a.benchGroup>0 || a.maxSeconds==0)) { std::fprintf(stderr,"restore verification requires a normal match\n");return 2; }
     if (!a.desyncDiffA.empty()) return desyncDiff(a);

@@ -29,9 +29,13 @@ void MapGrid::hpaRefresh(HpaGraph& G) {
     recordPathWork(pathTelemetry_.flatHpa,rebuilt,workStart);
 }
 
-bool MapGrid::hpaPath(int sx, int sy, int gx, int gy, uint8_t layer, std::vector<int>& cells) {
+bool MapGrid::hpaPath(PathSearch& s, int sx, int sy, int gx, int gy, uint8_t layer, std::vector<int>& cells) const {
+    const HpaGraph* G = nullptr;
+    for (const auto& g : hpa_) if (g.layer == layer) G = &g;
+    // abstract route: start cell, entrance cells..., goal cell (consecutive cells share a cluster or a border step)
     std::vector<int> way;
-    if (!hpaRoute(sx, sy, gx, gy, layer, way)) return false;
+    if (!G || !nav::cellHpaRoute(*G, w, h, sx, sy, gx, gy, [&](int x, int y) { return passable(x, y, layer); },
+                                 [&](int x, int y, int nx, int ny) { return stepAllowed(x, y, nx, ny, layer); }, way)) return false;
     const int k = HpaGraph::kC;
     // refine: A* between consecutive waypoints (in or next to one cluster, so each search stays small)
     cells.clear();
@@ -41,18 +45,10 @@ bool MapGrid::hpaPath(int sx, int sy, int gx, int gy, uint8_t layer, std::vector
         int a = way[i], b = way[i + 1];
         if (std::max(std::abs(a % w - b % w), std::abs(a / w - b / w)) <= 1) { cells.push_back(b); continue; }
         seg.clear();
-        if (!astarCells(a % w, a / w, b % w, b / w, layer, 4 * k * k, seg)) return false;
+        if (!astarCells(s, a % w, a / w, b % w, b / w, layer, 4 * k * k, seg)) return false;
         cells.insert(cells.end(), seg.begin() + 1, seg.end());
     }
     return true;
-}
-
-// Abstract HPA* route: start cell, entrance cells..., goal cell (consecutive cells share a cluster or a border step).
-bool MapGrid::hpaRoute(int sx, int sy, int gx, int gy, uint8_t layer, std::vector<int>& way) {
-    HpaGraph& G = hpaFor(layer);
-    hpaRefresh(G);
-    return nav::cellHpaRoute(G, w, h, sx, sy, gx, gy, [&](int x, int y) { return passable(x, y, layer); },
-                             [&](int x, int y, int nx, int ny) { return stepAllowed(x, y, nx, ny, layer); }, way);
 }
 
 } // namespace aiverse::game

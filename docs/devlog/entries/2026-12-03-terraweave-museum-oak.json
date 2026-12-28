@@ -7,8 +7,8 @@
   "commit": "5d514b803",
   "title": "От кроны до прожилок дубового листа",
   "titleEn": "From the oak canopy to a single vein",
-  "summary": "В музее AIVERSE камера подлетает к дубу. В тени лист остаётся матовым, а на просвет видны боковые жилки и тонкая сетка между ними.",
-  "summaryEn": "The camera moves into the oak canopy in the AIVERSE Museum. A shaded leaf looks matte until backlight reveals the side veins and the fine network between them.",
+  "summary": "В музее Nemi Engine камера подлетает к дубу. В тени лист остаётся матовым, а на просвет видны боковые жилки и тонкая сетка между ними.",
+  "summaryEn": "The camera moves into the oak canopy in the Nemi Engine Museum. A shaded leaf looks matte until backlight reveals the side veins and the fine network between them.",
   "body": [
     "Подойдите к дереву в центре атриума. Издали видны силуэт кроны и рисунок коры. Вблизи на стволе проступают края пластин и глубокие продольные трещины.",
     "Крона разделена на небольшие группы. Когда камера приближается, ближайшие листья получают более плавный контур и микрорельеф. Дальние сохраняют те же текстуры и пропускают свет. При подготовке дерева генератор поворачивает соседние листья вокруг черешков, чтобы они реже пересекались."

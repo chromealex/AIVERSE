@@ -22,7 +22,7 @@
   "verifiedEn": "The race, the shooter and the block world ran in Chromium, on a normal page and with touches on a phone-sized screen. All three went on after the graphics card was lost and returned. APKs of the race and the block world are built.",
   "limits": "На настоящих телефонах ещё не запускали, сборку для iOS не проверяли. После финиша нет кнопки начать заново.",
   "limitsEn": "Not started on real phones yet, and the iOS build is not checked. There is no restart button after the finish.",
-  "branch": "5.2.0",
+  "branch": "main",
   "commit": null,
   "media": [
     {

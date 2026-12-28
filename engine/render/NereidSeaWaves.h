@@ -14,7 +14,7 @@
 // float then keeps slopes to a thousandth. The levels of the sheets are drawn, the RHI makes none for RGBA16F.
 // GPU-TWIN: the transform runs on the GPU only; the CPU sums the largest of the same waves (NereidSeaHeight.h).
 #include "NereidSeaGpu.h"
-#include "NereidSeaHeight.h"
+#include "NereidSeaSpectrum.h"
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -51,9 +51,10 @@ float noisy(ivec3 b,vec3 f,uint s){ vec3 fl=floor(f); ivec3 i=b+ivec3(fl); vec3 
 
 class SeaWaves {
 public:
-    static constexpr int kBands=5,kTextures=2;
-    static constexpr double kLong[kBands]={2311,367,58.7,9.31,1.483},kTurn[kBands]={0,.42,-.31,.83,-.67},kShoal[kBands]={3.2,1.3,.35,.10,.03};
-    static constexpr double kLoop=1024;                 // seconds until the sea repeats
+    static constexpr int kBands=kSeaBands,kTextures=2;
+    static constexpr const double (&kLong)[kBands]=kSeaLong,(&kTurn)[kBands]=kSeaTurn;
+    static constexpr double kShoal[kBands]={3.2,1.3,.35,.10,.03};
+    static constexpr double kLoop=kSeaLoop;
     static constexpr double kBeach=.035;                // slope of a beach, for the pace of the surf: a gentler one packs the fronts too close on the usual sand
 
     /// side: points of a band, a power of two. 256; 128 for a phone.
@@ -81,28 +82,40 @@ public:
                level_.init(dev,"sea levels",{n+kLevel+kLevelTwo,2,1,four})&&last_level_.init(dev,"sea level",{n+kLevel+kLevelOne,2,1,two})&&
                shrink_.init(dev,"sea bands, an eighth",{n+kLevel+kShrink,2,1,two});
     }
-    void set(const SeaModel& m) {if(key_>=0&&m==model_)return;model_=m;key_=-1;at_={};}
+    /// Other wind or swell over the same sea comes as another belt of wind does (settle()); another sea is there at once.
+    void set(const SeaModel& m) {
+        if(key_>=0&&m==model_)return;
+        const bool same=m.radius==model_.radius&&m.level==model_.level&&m.gravity==model_.gravity&&m.flat==model_.flat&&m.seed==model_.seed&&(m.windMS>0)==windy();
+        if(!same){key_=-1;at_={};}
+        model_=m;stale_=true;
+    }
     const SeaModel& model()const{return model_;}
     bool windy()const{return model_.windMS>0;}
     /// Share of the frames that move the water: 2 on a phone. Between them the surface stands for one frame.
     void setInterval(int frames){interval_=std::max(frames,1);}
 
-    /// Where the waves are counted from. It moves only when the eye has gone a long way: they are too small to see then.
-    void settle(gfx::Device& dev,Vec eye) {
+    /// Once a frame: where the waves are counted from. It moves only when the eye has gone a long way: they are too small to see then.
+    /// In another belt of wind the sea stays as it was for some twenty frames, until the waves of the new wind are worked out;
+    /// place, wind and heights then change together. whole: all in this frame, as for the first sea and for stills.
+    void settle(gfx::Device& dev,Vec eye,bool whole=false) {
+        settled_=true;
         const Vec up=model_.up(eye);
-        if(length(at_)>.5&&dot(up,at_)>.985)return;
-        at_=up;east_=normalize(std::fabs(up.y)>.9999?Vec{0,0,1}:cross({0,1,0},up));north_=cross(up,east_);
-        double blow=model_.heading;
-        if(!model_.ownWind) {                           // trade winds, westerlies, polar winds
-            const double lat=std::asin(std::clamp(up.y,-1.0,1.0)),a=std::fabs(lat)*180/kPi,side=lat<0?-1:1;
-            const bool west=model_.locked||model_.dayHours>200||a<30||a>62;
-            blow=(west?kPi:0)+side*(west?.45:.4);
+        if(!stale_&&length(at_)>.5&&dot(up,at_)>.985){next_.stop();return;}
+        const SeaWind wind=windAt(up);whole|=key_<0;
+        if(key_<0||differs(wind,wind_)) {
+            // A wind that goes on changing does not begin the work anew, or it would never come to an end.
+            if(!next_.busy()||(whole&&differs(wind,next_.wind())))next_.begin(wind,n_);
+            if(!next_.step(whole))return;
+            take(dev);
         }
-        if(key_<0||std::fabs(std::atan2(std::sin(blow-blow_),std::cos(blow-blow_)))>.3){blow_=blow;key_=1;spectrum(dev);}
+        next_.stop();place(up);stale_=differs(wind,wind_);
     }
+    /// The waves of another wind are being worked out.
+    bool settling()const{return next_.busy();}
     /// Once a frame, outside any pass; eye in metres from the centre, body axes. instant: foam as after a while, for stills.
     void prepare(gfx::Device& dev,Vec eye,double altitude,double seconds,bool instant) {
-        settle(dev,eye);
+        if(!settled_)settle(dev,eye,instant);
+        settled_=false;
         const double t=std::fmod(seconds,kLoop);
         if(fresh_) {
             for(int i=instant?14:6;i>0;--i)run(dev,t-i*.22,.22);
@@ -148,7 +161,7 @@ public:
         for(auto& t:small_)drop(dev,t);
         drop(dev,start_);
         for(Program* p:{&moment_,&turn_,&band_,&level_,&last_level_,&shrink_})p->shutdown(dev);
-        key_=-1;at_={};fresh_=true;
+        next_={};key_=-1;at_={};fresh_=stale_=true;settled_=false;
     }
     static std::string glsl(int first) {
         const auto t=[&](int i){return "tex"+std::to_string(first+i);};
@@ -156,64 +169,26 @@ public:
     }
 
 private:
-    static double dir(double x,double m) {
-        const double c=std::cos(std::clamp(std::atan2(std::sin(x),std::cos(x))*m,-kPi/2,kPi/2));return c*c;
+    SeaWind windAt(Vec up)const {
+        double blow=model_.heading;
+        if(!model_.ownWind) {                           // trade winds, westerlies, polar winds
+            const double lat=std::asin(std::clamp(up.y,-1.0,1.0)),a=std::fabs(lat)*180/kPi,side=lat<0?-1:1;
+            const bool west=model_.locked||model_.dayHours>200||a<30||a>62;
+            blow=(west?kPi:0)+side*(west?.45:.4);
+        }
+        return {model_.gravity,model_.windMS,model_.swell,blow,model_.seed};
     }
-
-    void spectrum(gfx::Device& dev) {
-        const double g=model_.gravity,U=std::max(model_.windMS,.5),tau=2*kPi;km_=370*std::sqrt(g/9.81);
-        const auto om=[&](double k){return std::sqrt(g*k*(1+(k/km_)*(k/km_)));};
-        uint32_t seed=1234567u+model_.seed%100003u;
-        const auto rnd=[&]{seed+=0x6D2B79F5u;uint32_t t=(seed^seed>>15)*(1|seed);t=(t+(t^t>>7)*(61|t))^t;return (t^t>>14)/4294967296.0;};
-        // Elfouhaily et al. 1997, waves in balance with the wind; gravity enters through the dispersion.
-        const double O=.84,kp=g*(O/U)*(O/U),cp=om(kp)/kp,z0=3.7e-5*U*U/g*std::pow(U/cp,.9),us=.41*U/std::log(10/z0),cm=std::sqrt(2*g/km_);
-        const double am=.01*std::max(.05,us<cm?1+std::log(us/cm):1+3*std::log(us/cm)),sg=.08*(1+4/(O*O*O));
-        struct Curve {double all,along;};
-        const auto curve=[&](double k) {
-            const double c=om(k)/k,l=std::exp(-1.25*(kp/k)*(kp/k)),r=std::sqrt(k/kp)-1;
-            const double low=.5*.006*std::sqrt(O)*cp/c*l*std::pow(1.7,std::exp(-r*r/(2*sg*sg)))*std::exp(-O/std::sqrt(10)*r);
-            const double high=.5*am*cm/c*std::exp(-.25*(k/km_-1)*(k/km_-1))*l;
-            return Curve{low+high,std::tanh(std::log(2.0)/4+4*std::pow(c/cp,2.5)+.13*us/cm*std::pow(cm/c,2.5))};};
-        // A swell from a wind far away: long, even, from another side.
-        const double ks=kp*.36,sw=blow_+.75,rms=U*U/g*.035*model_.swell,wide=ks*.16;
-        const auto S=[&](double kx,double ky) {
-            const double k=std::hypot(kx,ky),f=std::atan2(ky,kx)-blow_,q=(k-ks)/wide;const Curve b=curve(k);
-            return b.all*(1+b.along*std::cos(2*f))/(tau*k*k*k*k)*(1+std::clamp(std::cos(f)*1.6,-.94,.94))+
-                   rms*rms*std::exp(-q*q/2)/(wide*2.5066*ks)*dir(std::atan2(ky,kx)-sw,4)*4/kPi;};
-        const auto cut=[&](int i){return tau/kLong[i]*n_*(i==0?.25:.21);};
-        const double edge[kBands+1]={0,cut(0),cut(1),cut(2),cut(3),1e9};
-        struct Wave {double kx,ky,k,pace,phase,height;size_t band;};
-        std::vector<float> h(size_t(n_)*size_t(n_)*kBands*4);std::vector<double> one(size_t(n_)*size_t(n_)*2);std::vector<Wave> large;
-        for(int b=0;b<kBands;++b) {
-            const double d=tau/kLong[b],c=std::cos(kTurn[b]),s=std::sin(kTurn[b]);double sum=0,slope=0;
-            for(int y=0,j=0;y<n_;++y)for(int x=0;x<n_;++x,j+=2) {
-                const double X=(x<n_/2?x:x-n_)*d,Y=(y<n_/2?y:y-n_)*d,k=std::hypot(X,Y),r=std::sqrt(-2*std::log(1-rnd()*.9999)),t=tau*rnd();
-                double a=0;
-                if(k>edge[b]&&k<=edge[b+1]&&x!=n_/2&&y!=n_/2){const double p=S(c*X-s*Y,s*X+c*Y)*d*d;a=std::sqrt(p)/2;sum+=p;slope+=p*k*k;}
-                one[size_t(j)]=a*r*std::cos(t);one[size_t(j)+1]=a*r*std::sin(t);
-                // A point of the sheet stands in its middle, half a step from the corner the transform counts from.
-                if(b<3&&a>0)large.push_back({c*X-s*Y,s*X+c*Y,k,std::floor(om(k)/(tau/kLoop)+.5)*(tau/kLoop),t-(X+Y)*kLong[b]/(2*n_),2*a*r,size_t(b)});
-            }
-            scale_[b]=sum>0?float(4/std::sqrt(sum)):1.f;steep_[b]=slope>0?float(std::sqrt(sum/slope)):1.f;
-            for(int y=0;y<n_;++y)for(int x=0;x<n_;++x) {
-                const size_t j=size_t(y*n_+x)*2,m=size_t(((n_-y)%n_)*n_+(n_-x)%n_)*2,o=size_t(y*n_*kBands+b*n_+x)*4;
-                h[o]=float(one[j]*scale_[b]);h[o+1]=float(one[j+1]*scale_[b]);h[o+2]=float(one[m]*scale_[b]);h[o+3]=float(-one[m+1]*scale_[b]);
-            }
-        }
-        // The waves a body rides on: from the largest down to where half a hundredth of their strength is left out.
-        std::sort(large.begin(),large.end(),[](const Wave& a,const Wave& b){return a.height>b.height;});
-        double all=0,sum=0;for(const Wave& w:large)all+=w.height*w.height;
-        big_={};
-        for(size_t i=0;i<large.size()&&sum<all*.995;++i) {
-            const Wave& w=large[i];sum+=w.height*w.height;
-            big_[w.band].add(w.kx/tau,w.ky/tau,w.kx/w.k,w.ky/w.k,w.pace/tau,w.phase/tau,w.height);
-            if(i<800)++big_[w.band].near;
-        }
-        for(auto& b:big_)b.pad();
+    static bool differs(SeaWind a,const SeaWind& b) {
+        const double turn=a.heading-b.heading;a.heading=b.heading;
+        return !(a==b)||std::fabs(std::atan2(std::sin(turn),std::cos(turn)))>.3;
+    }
+    void place(Vec up){at_=up;east_=normalize(std::fabs(up.y)>.9999?Vec{0,0,1}:cross({0,1,0},up));north_=cross(up,east_);}
+    void take(gfx::Device& dev) {
+        wind_=next_.wind();big_=std::move(next_.big);km_=next_.shortest;rest_=next_.rest;
+        std::copy_n(next_.scale,kBands,scale_);std::copy_n(next_.steep,kBands,steep_);
         drop(dev,start_);
-        gfx::TextureDesc d;d.width=n_*kBands;d.height=n_;d.format=gfx::PixelFormat::RGBA32F;d.filter=gfx::Filter::Nearest;d.data=h.data();d.label="sea spectrum";start_=dev.createTexture(d);
-        rest_=0;for(double k=tau/kLong[kBands-1]*n_/2;k<4000;k*=1.03)rest_+=curve(k).all/k*k*.03/2;   // waves shorter than the last band: always roughness
-        fresh_=true;
+        gfx::TextureDesc d;d.width=n_*kBands;d.height=n_;d.format=gfx::PixelFormat::RGBA32F;d.filter=gfx::Filter::Nearest;d.data=next_.start.data();d.label="sea spectrum";start_=dev.createTexture(d);
+        key_=1;fresh_=true;
     }
 
     // One moment of the sea.
@@ -267,8 +242,9 @@ private:
     }
 
     static constexpr int kSmallLevel=3,kSmall=1<<kSmallLevel;
-    int n_=256,levels_=8,key_=-1,interval_=1,waited_=0;size_t flip_=0;bool fresh_=true;
-    double blow_=0,last_=0,km_=370,rest_=0;float scale_[kBands]{},steep_[kBands]{};
+    int n_=256,levels_=8,key_=-1,interval_=1,waited_=0;size_t flip_=0;bool fresh_=true,settled_=false,stale_=true;
+    SeaSpectrum next_;SeaWind wind_;
+    double last_=0,km_=370,rest_=0;float scale_[kBands]{},steep_[kBands]{};
     SeaModel model_;Vec at_{},east_{1,0,0},north_{0,1,0};std::array<WaveList,3> big_;
     std::array<gfx::TextureHandle,4> step_{},flat_{};std::array<gfx::TextureHandle,2> sheet_{},small_{};gfx::TextureHandle start_;
     std::array<gfx::TextureViewHandle,2> view_{};gfx::SamplerHandle sampler_;

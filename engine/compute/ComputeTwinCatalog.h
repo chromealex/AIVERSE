@@ -109,7 +109,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("render.sun_shadow_fit", "render", "engine/render/SunShadowFit.h", "", Exempt) \
     X("render.sun_virtual_shadows", "render", "engine/render/SunVirtualShadows.h", "", Exempt) \
     X("render.motion_frame", "render", "engine/render/MotionFrame.h", "", Exempt) \
-    X("render.model_submission", "render", "engine/render/Renderer3DSubmission.cpp", "", Exempt) \
+    X("render.model_submission", "render", "engine/render/Renderer3DSubmissionLog.cpp", "", Exempt) \
     X("render.strata_archive_name", "render", "engine/render/StrataDiskPages.cpp", "", Exempt) \
     X("game.attachment_order", "game", "engine/view/game/EntityHierarchy.h", "", Exempt) \
     X("game.sprite_lifetime", "game", "engine/view/game/Game2DView.h", "", Exempt) \

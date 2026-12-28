@@ -168,6 +168,24 @@ class SharedDownloads(unittest.TestCase):
             self.assertEqual([r.returncode for r in runs], [0] * 8, errors)
             self.assertEqual([f.name for f in (tmp / "cache").iterdir()], ["x.zip"])
 
+    def test_denied_replace_as_on_windows(self):
+        """Windows denies the replace while another process holds the file; its package must be accepted."""
+        import hashlib
+        from unittest import mock
+        sys.path.insert(0, str(TOOL.parents[1] / "pkg"))
+        import aiverse_pkg as pkg
+        sha = hashlib.sha256(b"zip").hexdigest()
+        for there, denied in ((True, [PermissionError()]), (False, [PermissionError(), PermissionError(), None])):
+            with self.subTest(there=there), tempfile.TemporaryDirectory() as tmp:
+                part, dest = Path(tmp) / "x.1.part", Path(tmp) / "x.zip"
+                part.write_bytes(b"zip")
+                if there:
+                    dest.write_bytes(b"zip")
+                with mock.patch.object(pkg.os, "replace", side_effect=denied) as replace, mock.patch.object(pkg.time, "sleep"):
+                    pkg.install_download(part, dest, sha)
+                self.assertEqual(replace.call_count, len(denied))
+                self.assertEqual(part.exists(), not there)
+
 
 if __name__ == "__main__":
     unittest.main()

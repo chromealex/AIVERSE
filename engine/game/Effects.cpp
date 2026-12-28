@@ -37,10 +37,10 @@ const AbilityDef& GameCore::abilityFor(Simulation& sim, Entity e, int index) con
 }
 
 uint32_t GameCore::statusFlags(Simulation& sim, Entity e) const {
-    World& w = sim.world();
+    const World& w = sim.world();   // const reads: also called from worker lanes (sysTargeting)
     uint32_t f = 0;
-    if (auto* st = w.tryGet<Statuses>(e)) f = st->flags;
-    if (auto* b = w.tryGet<Buffs>(e); b && b->stunUntil > sim.tick()) f |= kStStun;
+    if (auto* st = w.tryGetConst<Statuses>(e)) f = st->flags;
+    if (auto* b = w.tryGetConst<Buffs>(e); b && b->stunUntil > sim.tick()) f |= kStStun;
     return f;
 }
 

@@ -1,6 +1,6 @@
 # Actor and voxel projects on Android, iOS and web, with on-screen controls
 
-Owner: inputflow. Branch `claude/project-thread-onhjrd`, target `5.2.0`.
+Owner: inputflow. Branch `claude/project-thread-onhjrd`, target `main` (after 5.2.0).
 
 ## Problem
 

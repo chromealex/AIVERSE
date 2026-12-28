@@ -116,6 +116,10 @@ public:
         return n;
     }
     bool busy() const {return pendingFence_!=0;}
+    // A source can be published only when no job writes the atlas and no submitted frame still samples it (canMutate).
+    bool sourceBusy() const {
+        return pendingFence_ || (sampledFence_ && device_ && device_->gpuCompletedFence()<sampledFence_);
+    }
     const char* diagnostic() const {return diagnostic_;}
 
     bool publishGeometry(std::shared_ptr<const GiChunkedGeometrySnapshot> scene,uint64_t revision) {

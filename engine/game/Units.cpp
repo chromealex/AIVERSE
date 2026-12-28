@@ -2,6 +2,7 @@
 // reclaim, upkeep), construction in walk/warp/morph modes, repair, entering garrisons, casting.
 #include "DeformationCollision.h"
 #include "Internal.h"
+#include "engine/core/WorkerPool.h"
 #include <algorithm>
 #include <map>
 
@@ -40,6 +41,7 @@ Entity GameCore::findNearestResource(Simulation& sim, uint8_t owner, Vec3 p, int
 // ================================================================= movement helpers
 
 void GameCore::stopMoving(Simulation& sim, Entity e) {
+    pathBatch_.drop(e);
     if (auto* m = sim.world().tryGet<Mobile>(e)) { m->moving = false; m->path.clear(); m->pathPos = 0; m->stuck = Real{}; m->flow = false; }
 }
 
@@ -55,6 +57,7 @@ void GameCore::moveToFlow(Simulation& sim, Entity e, Vec3 goal, Real radius) {
     const int rc = std::clamp(int((radius / cs).floorInt()), 0, 32);
     const int fi = g.flowAcquire(goal, rc, t.pathLayer, MapGrid::clearanceFor(t.radius), sim.tick());
     if (fi < 0) { moveTo(sim, e, goal, radius); return; }
+    pathBatch_.drop(e);
     // the crowd settles from the goal outward: the first followers stop at the goal point, the others when they touch
     // one that arrived (sysFlowFields); radius stays the size of the field's goal area and the contagion limit
     m->goal = goal; m->goalRadius = fxMin(radius, kOne); m->flowArea = radius; m->stuck = Real{}; m->pathPos = 0;
@@ -157,8 +160,54 @@ static void sysFlowFields(Simulation& sim) {
     g.flowHousekeeping();
 }
 
-void GameCore::unitPath(Simulation& sim, Entity, Mobile& m, const UnitType& t, Vec3 from, int maxNodes, int clearance, bool soft, int8_t priority) {
+void GameCore::unitPath(Simulation& sim, Entity e, Mobile& m, const UnitType& t, Vec3 from, int maxNodes, int clearance, bool soft, int8_t priority) {
+    if (pathBatch_.collecting) {   // sysOrders with workers: short answers now, searches together in flushPaths
+        PathBatch& b = pathBatch_;
+        b.drop(e);
+        m.pathPos = 0;
+        PathBatch::Item& it = b.items.emplace_back();
+        it.unit = e;
+        MapPathJob& j = it.job;
+        j.from = from; j.to = m.goal; j.layer = t.pathLayer; j.maxNodes = maxNodes; j.clear = clearance; j.soft = soft;
+        if (state(sim).grid.openPath(j)) { m.path = std::move(j.out); b.items.pop_back(); return; }
+        m.path.clear();
+        if (b.itemOf.size() <= e.index) b.itemOf.resize(size_t(e.index) + 1, 0);
+        b.itemOf[e.index] = uint32_t(b.items.size());
+        return;
+    }
     requestUnitPath(sim, state(sim), *rules_, m, t, from, maxNodes, clearance, soft, priority);
+}
+
+// The searches collected by unitPath, solved on the simulation's workers. Each one is a pure function of its request
+// and of the grid, which nothing changes while requests wait (sysOrders flushes before every order that might), so
+// the paths equal those of searching at once, for any number of workers.
+bool GameCore::collectsPaths(Simulation& sim) const {
+    return !rules_->movement.asyncPaths && sim.workers() && sim.workers()->lanes() > 1;
+}
+
+void GameCore::flushPaths(Simulation& sim) {
+    PathBatch& b = pathBatch_;
+    if (b.items.empty()) return;
+    std::vector<MapPathJob*> jobs;
+    jobs.reserve(b.items.size());
+    for (auto& it : b.items) if (it.unit.valid()) jobs.push_back(&it.job);
+    state(sim).grid.solvePaths(jobs, jobs.size() < 4 ? nullptr : sim.workers(), b.lanes);
+    b.solved += jobs.size();
+    World& w = sim.world();
+    for (auto& it : b.items) {
+        if (!it.unit.valid()) continue;
+        b.itemOf[it.unit.index] = 0;
+        Mobile& m = w.get<Mobile>(it.unit);
+        m.path = std::move(it.job.out);
+        m.moving = !m.path.empty();
+    }
+    b.items.clear();
+}
+
+// Orders that only steer their own unit: nothing in runOrder's branches for them writes the grid, reads the path of
+// any unit or spawns, kills or scripts anything, so their searches may wait for flushPaths.
+static bool pathsMayWait(OrderType t) {
+    return t == OrderType::Move || t == OrderType::Attack || t == OrderType::AttackMove || t == OrderType::Patrol;
 }
 
 // Asynchronous unit paths: the waiting requests (all in ECS, so saves and replays restore them exactly) go through
@@ -187,16 +236,25 @@ void GameCore::servePathWaits(Simulation& sim) {
         queue.submit(uint32_t(i), m.pathWaitPriority, m.pathWaitTick, false);
     }
     MapGrid& g = state(sim).grid;
-    const auto done = queue.tick(sim.tick(), 0, [&](uint32_t key, std::vector<Vec3>& out, uint32_t& work) {
+    // The queue only picks this tick's requests (nothing is cached, a search costs one unit); the searches themselves
+    // are independent and run together on the simulation's workers.
+    std::vector<MapPathJob> jobs(waits.size());
+    std::vector<MapPathJob*> open;
+    const auto done = queue.tick(sim.tick(), 0, [&](uint32_t key, std::vector<Vec3>&, uint32_t& work) {
         const Entity e = waits[key].e;
         const Mobile& m = w.get<Mobile>(e);
         const UnitType& t = rules_->types[w.get<Unit>(e).type];
         work = 1;
-        return g.findPath(w.get<Transform>(e).pos, m.goal, t.pathLayer, out, m.pathWaitNodes, m.pathWaitClear, m.pathWaitSoft != 0);
+        MapPathJob& j = jobs[key];
+        j.from = w.get<Transform>(e).pos; j.to = m.goal; j.layer = t.pathLayer;
+        j.maxNodes = m.pathWaitNodes; j.clear = m.pathWaitClear; j.soft = m.pathWaitSoft != 0;
+        if (!g.openPath(j)) open.push_back(&j);
+        return true;
     });
+    g.solvePaths(open, open.size() < 4 ? nullptr : sim.workers(), pathBatch_.lanes);
     for (const auto& c : done) {
         Mobile& m = w.get<Mobile>(waits[c.id - 1].e);   // ids are 1.. in submit order
-        m.path = c.result;
+        m.path = std::move(jobs[c.id - 1].out);
         m.pathPos = 0;
         m.pathWait = 0;
         m.moving = !m.path.empty();
@@ -218,7 +276,7 @@ void GameCore::moveToVia(Simulation& sim, Entity e, Vec3 goal, Real radius, bool
     m->flowArrived = -1;
     m->flowGoalCell = -1;
     unitPath(sim, e, *m, t, w.get<Transform>(e).pos, 40000, MapGrid::clearanceFor(t.radius), aroundAllies, 1);
-    m->moving = !m->path.empty() || m->pathWait;
+    m->moving = !m->path.empty() || m->pathWait || pathBatch_.has(e);   // a search always leaves a path (finishPath)
 }
 
 // ================================================================= melee surround
@@ -777,6 +835,9 @@ void sysOrders(Simulation& sim) {
     w.each<Combat>([&](Entity e, Combat& c) {
         if (c.slot >= 0 && w.alive(c.slotTarget) && sim.tick() < c.slotTick + 20) coreScratch(sim.world()).slotClaims.push_back({c.slotTarget.packed(), c.slot, e.packed()});
     });
+    PathBatch& batch = core.pathBatch_;
+    const bool parallelPaths = core.collectsPaths(sim);
+    struct Collect { PathBatch& b; ~Collect() { b.collecting = false; b.items.clear(); b.itemOf.clear(); } } collect{batch};
     // Orders may spawn entities (construction), so they run outside the iteration.
     for (Entity e : ents) {
         if (!w.alive(e)) continue;
@@ -789,6 +850,8 @@ void sysOrders(Simulation& sim) {
         auto& q0 = w.get<Orders>(e).queue;
         if (q0.empty()) continue;
         Order o = q0.front();
+        batch.collecting = parallelPaths && pathsMayWait(o.type);
+        if (!batch.collecting) core.flushPaths(sim);
         bool done = core.runOrder(sim, e, o);
         if (!w.alive(e)) continue;
         auto& q = w.get<Orders>(e).queue;
@@ -799,6 +862,7 @@ void sysOrders(Simulation& sim) {
             if (q.empty()) core.stopMoving(sim, e);
         }
     }
+    core.flushPaths(sim);
 }
 
 // ================================================================= movement

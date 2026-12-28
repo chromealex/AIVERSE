@@ -1,5 +1,6 @@
 // macOS: Cocoa window + CAMetalLayer + Metal backend. Objective-C++ with ARC.
 #include "../PlatformCommon.h"
+#include "../GraphicsSettings.h"
 #include "../../pulse/PlatformTiming.h"
 #include "../WindowPresence.h"
 #include "../../gfx/Gfx.h"
@@ -131,13 +132,13 @@ static void updateSizes(NSView* view) {
 - (void)setFrameSize:(NSSize)s {
     [super setFrameSize:s];
     updateSizes(self);
-    Event e; e.type = EventType::Resized; detail::dispatch(e);
+    Event e; e.type = EventType::Resized; platform::detail::dispatch(e);
 }
 - (void)mouse:(NSEvent*)ev type:(EventType)t button:(int)b {
     NSPoint p = [self convertPoint:ev.locationInWindow fromView:nil];
     Event e; e.type = t; e.x = float(p.x); e.y = float(p.y); e.button = b; e.mods = modsFrom(ev.modifierFlags);
     e.deltaX = float(ev.deltaX); e.deltaY = float(ev.deltaY);
-    detail::dispatch(e);
+    platform::detail::dispatch(e);
 }
 - (void)mouseDown:(NSEvent*)e { [self mouse:e type:EventType::MouseDown button:0]; }
 - (void)mouseUp:(NSEvent*)e { [self mouse:e type:EventType::MouseUp button:0]; }
@@ -155,27 +156,27 @@ static void updateSizes(NSView* view) {
     float k = ev.hasPreciseScrollingDeltas ? 0.1f : 1.0f;
     e.wheelX = float(ev.scrollingDeltaX) * k; e.wheelY = float(ev.scrollingDeltaY) * k;
     e.mods = modsFrom(ev.modifierFlags);
-    detail::dispatch(e);
+    platform::detail::dispatch(e);
 }
 - (void)magnifyWithEvent:(NSEvent*)ev { // trackpad pinch -> wheel zoom
     NSPoint p = [self convertPoint:ev.locationInWindow fromView:nil];
     Event e; e.type = EventType::MouseWheel; e.x = float(p.x); e.y = float(p.y); e.wheelY = float(ev.magnification) * 10.0f;
-    detail::dispatch(e);
+    platform::detail::dispatch(e);
 }
 - (void)keyDown:(NSEvent*)ev {
     Event e; e.type = EventType::KeyDown; e.key = mapKeyCode(ev.keyCode); e.mods = modsFrom(ev.modifierFlags); e.repeat = ev.isARepeat;
-    detail::dispatch(e);
+    platform::detail::dispatch(e);
     if (ev.modifierFlags & NSEventModifierFlagCommand) return;
     NSString* chars = ev.characters;
     for (NSUInteger i = 0; i < chars.length; ++i) {
         unichar c = [chars characterAtIndex:i];
         if (c < 32 || c == 127 || (c >= 0xF700 && c <= 0xF8FF)) continue; // control / function keys
-        Event ce; ce.type = EventType::Char; ce.codepoint = c; detail::dispatch(ce);
+        Event ce; ce.type = EventType::Char; ce.codepoint = c; platform::detail::dispatch(ce);
     }
 }
 - (void)keyUp:(NSEvent*)ev {
     Event e; e.type = EventType::KeyUp; e.key = mapKeyCode(ev.keyCode); e.mods = modsFrom(ev.modifierFlags);
-    detail::dispatch(e);
+    platform::detail::dispatch(e);
 }
 - (void)flagsChanged:(NSEvent*)ev {
     Key k = mapKeyCode(ev.keyCode);
@@ -190,7 +191,7 @@ static void updateSizes(NSView* view) {
         default: return;
     }
     Event e; e.type = down ? EventType::KeyDown : EventType::KeyUp; e.key = k; e.mods = modsFrom(f);
-    detail::dispatch(e);
+    platform::detail::dispatch(e);
 }
 @end
 
@@ -276,7 +277,7 @@ static void updateSizes(NSView* view) {
     @autoreleasepool {
         // AIVERSE_SCREENSHOT / AIVERSE_EXIT_AFTER_FRAMES (same hooks as Linux/Win32): fixed 1/60 s steps,
         // capture frame N through the device, write it and quit once the GPU delivered it.
-        static const detail::CaptureRequest capture = detail::captureRequestFromEnv();
+        static const platform::detail::CaptureRequest capture = platform::detail::captureRequestFromEnv();
         static long frameNo = 0;
         static bool armed = false;
         auto now = std::chrono::steady_clock::now();
@@ -297,7 +298,7 @@ static void updateSizes(NSView* view) {
                     std::vector<uint8_t> flipped(px.size()); // capture is top-down, writePPM wants bottom-up
                     size_t row = size_t(w) * 4;
                     for (int y = 0; y < h; ++y) std::memcpy(&flipped[size_t(h - 1 - y) * row], &px[size_t(y) * row], row);
-                    detail::writePPM(path, w, h, flipped.data());
+                    platform::detail::writePPM(path, w, h, flipped.data());
                 }
                 state().quit = true;
             });
@@ -338,11 +339,11 @@ static void updateSizes(NSView* view) {
 // EventType::OpenFile after init (PlatformCommon pluginFrame).
 - (void)application:(NSApplication*)app openURLs:(NSArray<NSURL*>*)urls {
     for (NSURL* u in urls)
-        if (u.isFileURL && u.path) detail::requestOpenFile(u.path.UTF8String);
+        if (u.isFileURL && u.path) platform::detail::requestOpenFile(u.path.UTF8String);
     if (g_window && takesFocus()) [NSApp activateIgnoringOtherApps:YES];
 }
 - (BOOL)windowShouldClose:(NSWindow*)w {
-    Event e; e.type = EventType::QuitRequested; detail::dispatch(e);
+    Event e; e.type = EventType::QuitRequested; platform::detail::dispatch(e);
     return YES;
 }
 - (void)windowWillClose:(NSNotification*)n {
@@ -353,12 +354,12 @@ static void updateSizes(NSView* view) {
 // Fullscreen on notched MacBooks: the menu-bar strip around the camera is not usable.
 static void updateMacSafeArea() {
     NSEdgeInsets in = g_window.contentView.safeAreaInsets;
-    detail::setSafeArea({float(in.left), float(in.top), float(in.right), float(in.bottom)});
+    platform::detail::setSafeArea({float(in.left), float(in.top), float(in.right), float(in.bottom)});
 }
 - (void)windowDidEnterFullScreen:(NSNotification*)n { state().fullscreen = true; updateMacSafeArea(); }
 - (void)windowDidExitFullScreen:(NSNotification*)n { state().fullscreen = false; updateMacSafeArea(); }
-- (void)windowDidBecomeKey:(NSNotification*)n { Event e; e.type = EventType::FocusGained; detail::dispatch(e); }
-- (void)windowDidResignKey:(NSNotification*)n { setPointerLock(false); Event e; e.type = EventType::FocusLost; detail::dispatch(e); }
+- (void)windowDidBecomeKey:(NSNotification*)n { Event e; e.type = EventType::FocusGained; platform::detail::dispatch(e); }
+- (void)windowDidResignKey:(NSNotification*)n { setPointerLock(false); Event e; e.type = EventType::FocusLost; platform::detail::dispatch(e); }
 - (void)applicationWillTerminate:(NSNotification*)n {
     if(self.benchmarkActivity){[[NSProcessInfo processInfo] endActivity:self.benchmarkActivity];self.benchmarkActivity=nil;}
     [self.timer invalidate];
@@ -415,7 +416,7 @@ std::string clipboardText() {
     return s ? std::string(s.UTF8String) : std::string();
 }
 bool openUrl(const std::string& url) {
-    if (!detail::urlAllowed(url)) return false;
+    if (!platform::detail::urlAllowed(url)) return false;
     NSURL* u = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];
     return u && [[NSWorkspace sharedWorkspace] openURL:u];
 }

@@ -3,6 +3,7 @@
 // but looks neighbours up in a one-cell grid over flat arrays instead of the 4-cell spatial hash with
 // component lookups per pair.
 #include "Internal.h"
+#include "engine/core/WorkerPool.h"
 #include "engine/spatial/DenseCellLists.h"
 #include <algorithm>
 
@@ -29,13 +30,19 @@ void GameCore::mechSeparation(Simulation& sim, const std::vector<Real>& weight, 
     const int gw = std::max(1, g.w), gh = std::max(1, g.h);
     // SPATIUM one-cell grid: kept between calls and reset only at the cells used (a fresh map-sized array per call
     // was a memset of the whole map, twice per tick on big maps)
-    thread_local spatial::DenseCellLists cells;
+    thread_local spatial::DenseCellLists ownCells;
+    spatial::DenseCellLists& cells = ownCells;   // the stepping thread's grid, read by every lane below
     cells.build(gw, gh, bodies.size(), [&](size_t i) {
         return spatial::DenseCellLists::clampedCell(bodies[i].pos.x.floorInt(), bodies[i].pos.z.floorInt(), gw, gh);
     });
-    for (size_t i = 0; i < bodies.size(); ++i) {
+    // Every body only reads the others, so the sums run on the simulation's workers; the pushes keep the body order.
+    std::vector<Vec3> sums(bodies.size());
+    std::vector<uint8_t> pushed(bodies.size(), 0);
+    const World& cw = w;
+    forRanges(bodies.size() >= 128 ? sim.workers() : nullptr, bodies.size(), 32, [&](size_t from, size_t to) {
+    for (size_t i = from; i < to; ++i) {
         const Body& a = bodies[i];
-        if (rules_->lanes.enabled && w.has<LaneWalker>(a.e)) continue;   // lane walkers keep strictly to their lane
+        if (rules_->lanes.enabled && cw.has<LaneWalker>(a.e)) continue;   // lane walkers keep strictly to their lane
         const Real reach = a.r + maxR;
         const auto window = cells.clampedRect((a.pos.x - reach).floorInt(), (a.pos.z - reach).floorInt(),
                                               (a.pos.x + reach).floorInt(), (a.pos.z + reach).floorInt());
@@ -63,13 +70,16 @@ void GameCore::mechSeparation(Simulation& sim, const std::vector<Real>& weight, 
             any = true;
         });
         if (any) {
-            const UnitType& t = rules_->types[w.get<Unit>(a.e).type];
+            const UnitType& t = rules_->types[cw.tryGetConst<Unit>(a.e)->type];
             Real len = acc.length();
             Real maxPush = anchored[a.e.index] ? Real::fromRatio(1, 100) : t.speed * dt / 2 + Real::fromRatio(1, 50);
             if (len > maxPush) acc = acc * (maxPush / len);
-            push(a.e, acc);
+            sums[i] = acc;
+            pushed[i] = 1;
         }
     }
+    });
+    for (size_t i = 0; i < bodies.size(); ++i) if (pushed[i]) push(bodies[i].e, sums[i]);
 }
 
 } // namespace aiverse::game

@@ -224,10 +224,10 @@ struct DynamicGiHost {
     // GPU idle for a source change. Devices that can block wait for submitted work; WebGPU without ASYNCIFY
     // cannot, so the change is kept and published by update() after the in-flight job's fence (W6).
     bool gpuIdle(gfx::Device& d) {
-        if(!gpu.busy())return true;
-        if(d.supportsCompute() && d.waitForSubmittedGpuWork()){gpu.poll();return !gpu.busy();}
+        if(!gpu.sourceBusy())return true;
+        if(d.supportsCompute() && d.waitForSubmittedGpuWork()){gpu.poll();return !gpu.sourceBusy();}
         gpu.poll();
-        return !gpu.busy();
+        return !gpu.sourceBusy();
     }
     std::shared_ptr<const render::GiChunkedGeometrySnapshot> deferredScene_;
     uint64_t deferredRevision_=0;
@@ -236,7 +236,7 @@ struct DynamicGiHost {
     bool publishDeferred() {
         if(!deferredPending())return true;
         gpu.poll();
-        if(gpu.busy())return true;
+        if(gpu.sourceBusy())return true;
         if(deferredScene_){
             if(!gpu.publishGeometry(deferredScene_,deferredRevision_))return false;
             deferredScene_.reset();started=std::chrono::steady_clock::now();

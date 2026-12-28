@@ -1,4 +1,4 @@
-# AIVERSE — 詳細な概要
+# Nemi Engine — 詳細な概要
 
 エンジンのあらゆる部分のリファレンスです：構成、ビルド、フォーマット、サブシステム、プラットフォーム、検証状況。
 短い紹介（エンジンの目的と解決する課題）は [README](../../README.ja.md) にあります。
@@ -224,7 +224,7 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
 - エディターがプロジェクトのパスを受け付けるところでは、`.aiverse` とフォルダのどちらも使えます：`AiverseStudio.exe --project "My Strategy.aiverse"`、
   `--project`、ハブの「開く…」（`.aiverse` とプロジェクトフォルダを表示）、最近使ったもの、MCP `open_game`、
   `aiversebuild --project x.aiverse`。`.aiverse` はビルドに含まれません。
-- AIVERSE への改名前に作られたプロジェクトは `<名前>.rtsproj` をそのまま使います。どこでも同じように開け、その場で
+- 従来のプロジェクトは `<名前>.rtsproj` をそのまま使います。どこでも同じように開け、その場で
   上書きされ、名前は変わりません。フォルダーに両方ある場合は `.aiverse` が優先されます。
 - **HTML5 Studio**
   - macOS (Finder / Terminal): `open -a AiverseStudioHTML5 "My Game.aiverse"`.
@@ -581,7 +581,7 @@ Info.plist/Podfile、HTML に自動で書き込みます。Google Play と RuSto
 任意で、なければ `--no-editor`）：
 
 ```bash
-# ARCHIVE is the path to the AIVERSE archive downloaded from index.json.
+# ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
 unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
 ~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
 ```
@@ -592,8 +592,8 @@ aiversemcp が自分の隣でエンジンを探すようになったコミット
 `xattr -dr com.apple.quarantine ~/aiverse/AIVERSE`。
 
 エンジンを自分でダウンロードするプログラムは、README ではなくブランチのルートにある **`index.json`**
-（`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`）を読みます。以下は過去の AIVERSE のエントリの例です。新しい
-ビルドではパスに AIVERSE が含まれ、キー `rtsmcp` は維持されます：
+（`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`）を読みます。以下は過去の Nemi Engine のエントリの例です。新しい
+ビルドではパスに `AIVERSE` が含まれ、キー `rtsmcp` は維持されます：
 
 ```json
 {

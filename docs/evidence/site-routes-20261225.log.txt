@@ -1,0 +1,8 @@
+351 entries, 0 errors
+4554 pages, 3159 articles, 9 languages. Internal URLs and resources OK.
+9 locales, 5 page types, 13 downloads per locale, language links, logo archive and 120 font files in 6 ZIPs OK
+...........
+----------------------------------------------------------------------
+Ran 11 tests in 0.122s
+
+OK
