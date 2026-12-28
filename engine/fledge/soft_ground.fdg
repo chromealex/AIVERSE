@@ -312,7 +312,10 @@ fn _near(hit: [bool], n, x, z, rim: int) -> bool {
 }
 
 // What comes from a neighbour that is `up` higher, less what goes there.
-fn _slide(up, limit, share: int) -> int = unchecked((max(up-limit, 0)>>share)-(max(-up-limit, 0)>>share))
+fn _slide(up, limit, share: int) -> int = unchecked((_over(up-limit)>>share)-(_over(-up-limit)>>share))
+
+// max(v, 0), in a form that every C compiler makes SIMD of.
+fn _over(v: int) -> int = v&~(v>>31)
 
 // One move of the slopes in a row of n cells. `c` has the heights before, with a border of one cell, `wide` cells in a row.
 fn _move(f: Field, c, sums: [int], own, from, wide, straight, corner, n: int) -> bool {
@@ -346,7 +349,7 @@ fn _move(f: Field, c, sums: [int], own, from, wide, straight, corner, n: int) ->
 		let t = top[own+x]
 		height[own+x] = h
 		// matter that comes is loose, matter that goes was on top
-		top[own+x] = max(unchecked(t+min(sum, 0)), h)
+		top[own+x] = unchecked(h+_over(t+(sum&sum>>31)-h))
 		changed = changed|sum
 	}
 	return changed!=0

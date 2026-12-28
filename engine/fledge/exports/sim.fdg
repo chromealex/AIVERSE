@@ -1,5 +1,8 @@
 // C functions of the parts that belong to the simulation, the world and physics.
 use heat
+use liquid
+use liquid_lattice
+use real
 use soft_body
 use soft_ground
 
@@ -105,4 +108,147 @@ fn _ground(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], ti
 	let body = soft_body.Body { c, m, points, speed, links, carried }
 	let under: soft_ground.Field? = len(height)==0 ? none : _ground(size, cell, ground, height, top, tiles, state)
 	return soft_body.step(body, seconds, under, presses, weight)
+}
+
+// The lattice liquid of LIQUA: liquid_lattice.fdg for engine/fluid/LiquaLattice.h, for both numbers of the simulation.
+fn _lattice[T: real.Real](size: [int], omega: T, solid: [u32], cells, smoke: [T]) -> liquid_lattice.Grid[T] {
+	return liquid_lattice.Grid { nx: size[0], ny: size[1], nz: size[2], omega, solid, cells, smoke }
+}
+
+@export(nemi_fdg_lattice_step) fn lattice_step(size: [int], omega: real.Fix, solid: [u32], cells, smoke, next: [real.Fix]) {
+	liquid_lattice.step(_lattice(size, omega, solid, cells, smoke), next)
+}
+
+@export(nemi_fdg_lattice_step_float) fn lattice_step_float(size: [int], omega: real.Float, solid: [u32], cells, smoke, next: [real.Float]) {
+	liquid_lattice.step(_lattice(size, omega, solid, cells, smoke), next)
+}
+
+@export(nemi_fdg_lattice_blow) fn lattice_blow(size: [int], omega: real.Fix, solid: [u32], cells, smoke, next: [real.Fix]) {
+	liquid_lattice.blow(_lattice(size, omega, solid, cells, smoke), next)
+}
+
+@export(nemi_fdg_lattice_blow_float) fn lattice_blow_float(size: [int], omega: real.Float, solid: [u32], cells, smoke, next: [real.Float]) {
+	liquid_lattice.blow(_lattice(size, omega, solid, cells, smoke), next)
+}
+
+@export(nemi_fdg_lattice_rest) fn lattice_rest(density: real.Fix, u: real.Three[real.Fix], out: [real.Fix]) {
+	liquid_lattice.rest(density, u, out)
+}
+
+@export(nemi_fdg_lattice_rest_float) fn lattice_rest_float(density: real.Float, u: real.Three[real.Float], out: [real.Float]) {
+	liquid_lattice.rest(density, u, out)
+}
+
+// The particle liquid of LIQUA: liquid.fdg for engine/fluid/Liqua.h. `setup` and `counts` are read by liquid.setup.
+@export(nemi_fdg_liquid_possible) fn liquid_possible(setup: [real.Fix], counts: [int]) -> bool {
+	return liquid.possible(liquid.setup(setup, counts))
+}
+
+@export(nemi_fdg_liquid_possible_float) fn liquid_possible_float(setup: [real.Float], counts: [int]) -> bool {
+	return liquid.possible(liquid.setup(setup, counts))
+}
+
+@export(nemi_fdg_liquid_numbers) fn liquid_numbers(setup: [real.Fix], counts, cells: [int]) -> [real.Fix] {
+	return liquid.numbers(liquid.setup(setup, counts), cells)
+}
+
+@export(nemi_fdg_liquid_numbers_float) fn liquid_numbers_float(setup: [real.Float], counts, cells: [int]) -> [real.Float] {
+	return liquid.numbers(liquid.setup(setup, counts), cells)
+}
+
+@export(nemi_fdg_liquid_zone) fn liquid_zone(setup: [real.Fix], counts: [int]) -> [real.Fix] {
+	return liquid.zone(liquid.setup(setup, counts))
+}
+
+@export(nemi_fdg_liquid_zone_float) fn liquid_zone_float(setup: [real.Float], counts: [int]) -> [real.Float] {
+	return liquid.zone(liquid.setup(setup, counts))
+}
+
+@export(nemi_fdg_liquid_placed) fn liquid_placed(setup: [real.Fix], counts: [int], numbers: [real.Fix], world: real.Three[real.Fix]) -> real.Three[real.Fix] {
+	return liquid.placed(liquid.setup(setup, counts), liquid.rules(numbers), world)
+}
+
+@export(nemi_fdg_liquid_placed_float) fn liquid_placed_float(setup: [real.Float], counts: [int], numbers: [real.Float], world: real.Three[real.Float]) -> real.Three[real.Float] {
+	return liquid.placed(liquid.setup(setup, counts), liquid.rules(numbers), world)
+}
+
+@export(nemi_fdg_liquid_kept) fn liquid_kept(numbers, places: [real.Fix]) {
+	let r = liquid.rules(numbers)
+	for i in 0..len(places)/3 {
+		let k = liquid.in_box(r, real.Three { x: places[3*i], y: places[3*i+1], z: places[3*i+2] })
+		places[3*i] = k.x
+		places[3*i+1] = k.y
+		places[3*i+2] = k.z
+	}
+}
+
+@export(nemi_fdg_liquid_kept_float) fn liquid_kept_float(numbers, places: [real.Float]) {
+	let r = liquid.rules(numbers)
+	for i in 0..len(places)/3 {
+		let k = liquid.in_box(r, real.Three { x: places[3*i], y: places[3*i+1], z: places[3*i+2] })
+		places[3*i] = k.x
+		places[3*i+1] = k.y
+		places[3*i+2] = k.z
+	}
+}
+
+@export(nemi_fdg_liquid_fill) fn liquid_fill(setup: [real.Fix], counts: [int], low, high: real.Three[real.Fix], most: int) -> [real.Fix] {
+	return liquid.fill(liquid.setup(setup, counts), low, high, most)
+}
+
+@export(nemi_fdg_liquid_fill_float) fn liquid_fill_float(setup: [real.Float], counts: [int], low, high: real.Three[real.Float], most: int) -> [real.Float] {
+	return liquid.fill(liquid.setup(setup, counts), low, high, most)
+}
+
+@export(nemi_fdg_liquid_emit) fn liquid_emit(setup: [real.Fix], counts: [int], at, speed: real.Three[real.Fix], radius: real.Fix, travel: [real.Fix]) -> [real.Fix] {
+	return liquid.emit(liquid.setup(setup, counts), at, speed, radius, travel)
+}
+
+@export(nemi_fdg_liquid_emit_float) fn liquid_emit_float(setup: [real.Float], counts: [int], at, speed: real.Three[real.Float], radius: real.Float, travel: [real.Float]) -> [real.Float] {
+	return liquid.emit(liquid.setup(setup, counts), at, speed, radius, travel)
+}
+
+@export(nemi_fdg_liquid_ground) fn liquid_ground(solid: [int], solid_at, solid_values: [real.Fix], k: real.Three[real.Fix], out: [real.Fix]) -> bool {
+	let t = liquid.ground(_solid(solid, solid_at, solid_values), k)
+	out[0] = t.distance
+	out[1] = t.normal.x
+	out[2] = t.normal.y
+	out[3] = t.normal.z
+	return t.hit
+}
+
+@export(nemi_fdg_liquid_ground_float) fn liquid_ground_float(solid: [int], solid_at, solid_values: [real.Float], k: real.Three[real.Float], out: [real.Float]) -> bool {
+	let t = liquid.ground(_solid(solid, solid_at, solid_values), k)
+	out[0] = t.distance
+	out[1] = t.normal.x
+	out[2] = t.normal.y
+	out[3] = t.normal.z
+	return t.hit
+}
+
+fn _solid[T: real.Real](n: [int], at, values: [T]) -> liquid.Solid[T] {
+	return liquid.Solid { nx: n[0], ny: n[1], nz: n[2], from: real.Three { x: at[0], y: at[1], z: at[2] }, per_cell: at[3], values }
+}
+
+fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], material: [u32], warmth, next: [T], rows: [u32], solid: [int], solid_at, solid_values: [T], shapes: [u32], bodies, push: [T], pushed: [u32], pressure, ratio, pairs, slopes: [T]) -> liquid.Liquid[T] {
+	return liquid.Liquid {
+		s: liquid.setup(setup, counts), r: liquid.rules(numbers), place, speed, material, heat: warmth, next, rows, solid: _solid(solid, solid_at, solid_values),
+		bodies: liquid.Bodies { shapes, numbers: bodies }, push, pushed, pressure, ratio, pairs, slopes
+	}
+}
+
+@export(nemi_fdg_liquid_predict) fn liquid_predict(setup: [real.Fix], counts: [int], numbers, place, speed: [real.Fix], material: [u32], warmth, next: [real.Fix], rows: [u32], solid: [int], solid_at, solid_values: [real.Fix], shapes: [u32], bodies, push: [real.Fix], pushed: [u32], pressure, ratio, pairs, slopes: [real.Fix], points: [int]) {
+	liquid.predict(_liquid(setup, counts, numbers, place, speed, material, warmth, next, rows, solid, solid_at, solid_values, shapes, bodies, push, pushed, pressure, ratio, pairs, slopes), points)
+}
+
+@export(nemi_fdg_liquid_predict_float) fn liquid_predict_float(setup: [real.Float], counts: [int], numbers, place, speed: [real.Float], material: [u32], warmth, next: [real.Float], rows: [u32], solid: [int], solid_at, solid_values: [real.Float], shapes: [u32], bodies, push: [real.Float], pushed: [u32], pressure, ratio, pairs, slopes: [real.Float], points: [int]) {
+	liquid.predict(_liquid(setup, counts, numbers, place, speed, material, warmth, next, rows, solid, solid_at, solid_values, shapes, bodies, push, pushed, pressure, ratio, pairs, slopes), points)
+}
+
+@export(nemi_fdg_liquid_solve) fn liquid_solve(setup: [real.Fix], counts: [int], numbers, place, speed: [real.Fix], material: [u32], warmth, next: [real.Fix], rows: [u32], solid: [int], solid_at, solid_values: [real.Fix], shapes: [u32], bodies, push: [real.Fix], pushed: [u32], pressure, ratio, pairs, slopes: [real.Fix], body_push: [real.Fix]) {
+	liquid.solve(_liquid(setup, counts, numbers, place, speed, material, warmth, next, rows, solid, solid_at, solid_values, shapes, bodies, push, pushed, pressure, ratio, pairs, slopes), body_push)
+}
+
+@export(nemi_fdg_liquid_solve_float) fn liquid_solve_float(setup: [real.Float], counts: [int], numbers, place, speed: [real.Float], material: [u32], warmth, next: [real.Float], rows: [u32], solid: [int], solid_at, solid_values: [real.Float], shapes: [u32], bodies, push: [real.Float], pushed: [u32], pressure, ratio, pairs, slopes: [real.Float], body_push: [real.Float]) {
+	liquid.solve(_liquid(setup, counts, numbers, place, speed, material, warmth, next, rows, solid, solid_at, solid_values, shapes, bodies, push, pushed, pressure, ratio, pairs, slopes), body_push)
 }

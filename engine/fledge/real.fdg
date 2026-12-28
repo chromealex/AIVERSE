@@ -13,6 +13,10 @@ interface Real {
 	fn root(a: Self) -> Self // 0 of a negative number
 	fn whole(a: Self, n: long) -> Self // n as a number of the type of a
 	fn steps(a: Self) -> long // a in steps of 1/65536
+	fn ratio(a: Self, up, down: long) -> Self // up/down as a number of the type of a, down > 0
+	fn floored(a: Self) -> long // the whole number below
+	fn cut(a: Self) -> long // the whole number towards 0
+	fn minus(a: Self) -> Self
 }
 
 // raw/65536
@@ -57,6 +61,13 @@ impl Real for Fix {
 	}
 	fn whole(a: Fix, n: long) -> Fix = Fix { raw: n*65536 }
 	fn steps(a: Fix) -> long = a.raw
+	fn ratio(a: Fix, up, down: long) -> Fix {
+		let n = up*65536
+		return Fix { raw: n>=0 ? (n+down/2)/down : -((-n+down/2)/down) }
+	}
+	fn floored(a: Fix) -> long = a.raw>>16
+	fn cut(a: Fix) -> long = a.raw/65536
+	fn minus(a: Fix) -> Fix = Fix { raw: -a.raw }
 }
 
 fn +(a: Float, b: Float) -> Float = Float { v: a.v+b.v }
@@ -83,6 +94,10 @@ impl Real for Float {
 		if s<=-9.2e18 { return -9200000000000000000 }
 		return s>=0.0 ? long(s+0.5) : -long(-s+0.5)
 	}
+	fn ratio(a: Float, up, down: long) -> Float = Float { v: f64(up)/f64(down) }
+	fn floored(a: Float) -> long = long(floor(a.v))
+	fn cut(a: Float) -> long = long(a.v)
+	fn minus(a: Float) -> Float = Float { v: -a.v }
 }
 
 fn least[T: Real](a, b: T) -> T = a<b ? a : b
@@ -91,6 +106,19 @@ fn most[T: Real](a, b: T) -> T = a<b ? b : a
 struct Flat[T] {
 	x, y: T
 }
+
+struct Three[T] {
+	x, y, z: T
+}
+
+fn plus[T: Real](a, b: Three[T]) -> Three[T] = Three { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn gap[T: Real](a, b: Three[T]) -> Three[T] = Three { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+fn scaled[T: Real](a: Three[T], s: T) -> Three[T] = Three { x: a.x*s, y: a.y*s, z: a.z*s }
+fn over[T: Real](a: Three[T], s: T) -> Three[T] = Three { x: a.x/s, y: a.y/s, z: a.z/s }
+fn dot[T: Real](a, b: Three[T]) -> T = a.x*b.x+a.y*b.y+a.z*b.z
+fn cross[T: Real](a, b: Three[T]) -> Three[T] = Three { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+fn size[T: Real](a: T) -> T = a<whole(a, 0) ? minus(a) : a // without the sign
+fn within[T: Real](v, low, high: T) -> T = v<low ? low : high<v ? high : v
 
 fn across[T: Real](a, b: Flat[T]) -> T = a.x*b.y-a.y*b.x
 fn less[T: Real](a, b: Flat[T]) -> Flat[T] = Flat { x: a.x-b.x, y: a.y-b.y }

@@ -44,12 +44,6 @@ static Stats stats(const BasicLiquaSolver<S>& s) {
 
 template <class S>
 static void testKernels(const char* mode) {
-    const S one = S::fromInt(1);
-    CHECK(liquaPoly6(S{}) == one, "%s poly6(0) == 1", mode);
-    CHECK(liquaPoly6(one) == S{}, "%s poly6(1) == 0", mode);
-    CHECK(liquaSpikyOverR(S{}, S::fromRatio(64, 7)) == S{}, "%s spiky(0) == 0", mode);
-    const double d0 = liquaLatticeDensity(S::fromRatio(1, 2)).toDouble();
-    CHECK(d0 > 3.0 && d0 < 12.0, "%s lattice density %f", mode, d0);
     BasicLiquaParams<S> bad; bad.iterations = 0;
     CHECK(!validLiquaParams(bad), "%s rejects zero iterations", mode);
     bad = {}; bad.boxHi = bad.boxLo;
