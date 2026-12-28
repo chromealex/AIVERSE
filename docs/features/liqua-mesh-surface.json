@@ -68,7 +68,7 @@
     "engine/fluid/LiquaMesh.h",
     "engine/fluid/LiquaRender.cpp",
     "engine/fluid/LiquaRender.h",
-    "engine/fluid/LiquaShaders.h",
+    "engine/render/shaders/liqua_draw.fdg",
     "engine/render/CompositeMesh.h",
     "engine/render/Renderer3D.cpp",
     "engine/view/game/GameLiquids.cpp",

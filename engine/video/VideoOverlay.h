@@ -6,14 +6,14 @@
 //   skipFullscreenVideo(world, e)        Video.Skip on a skippable one: skipped, playing = false, ended = true
 //   VideoOverlay::draw(dev, texture, w, h, rotation, fit)   black screen + the picture (contain / cover), own pass
 //
-// Drawn with the splash pipeline's textured-quad shaders (engine/splash/SplashShaders.h): one quad, any GPU.
+// Drawn with the splash pipeline's textured-quad shaders (engine/compute/shaders/flat_quads.fdg): one quad, any GPU.
 // No GPU twin: presentation and control, under the exemption video.media_clock (VideoClock.h); the colour
 // conversion of the picture runs in VideoColor.h / GpuVideoColor.h like every video texture.
 #pragma once
 #include "VideoComponents.h"
 #include "VideoSystem.h"
 #include "engine/gfx/Gfx.h"
-#include "engine/splash/SplashShaders.h"
+#include "engine/compute/shaders/generated/flat_quads.h"
 
 #include <algorithm>
 #include <cmath>
@@ -76,9 +76,9 @@ public:
         release();
         dev_ = &dev;
         gfx::ShaderDesc sd;
-        sd.glslVertex = splash::shaders::kSplashVS;
-        sd.glslFragment = splash::shaders::kSplashFS;
-        sd.msl = splash::shaders::kSplashMSL;
+        sd.glslVertex = render::flat_quads::splash::kVertex;
+        sd.glslFragment = render::flat_quads::splash::kFragment;
+        sd.msl = render::flat_quads::splash::kMetal;
         sd.textureSlots = 1;
         sd.uniformSlots = 1;
         sd.label = "video fullscreen";

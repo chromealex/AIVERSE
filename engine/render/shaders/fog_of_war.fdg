@@ -1,0 +1,104 @@
+// The looks of the fog of war (engine/view/FogStyle.h). A field has 0 where nobody has been, 0.5 where someone was, 1 in sight.
+
+struct Look {
+	cover: vec4 // over what nobody has seen: colour, how opaque
+	explored: vec4 // over what is remembered
+	edge: vec4 // line around what is in sight
+	pattern: vec4 // 0 plain, 1 clouds, 2 paper, 3 grid, 4 pixels; its size, noise at the edges, seconds
+	grade: vec4 // memory: how grey, how dark, lines of a screen, 1: hard cells
+	tint: vec4 // colour of memory, width of the edge
+	second: vec4 // shade of clouds, ink or grid, how strong
+}
+
+fn random(p: vec2) -> float { return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.547) }
+
+fn noise(p: vec2) -> float {
+	let i = floor(p)
+	let f = fract(p)
+	let u = f*f*(3.0-2.0*f)
+	return mix(mix(random(i), random(i+vec2(1.0, 0.0)), u.x), mix(random(i+vec2(0.0, 1.0)), random(i+vec2(1.0, 1.0)), u.x), u.y)
+}
+
+fn clouds(p: vec2) -> float {
+	return noise(p)*0.5+noise(p*2.03+7.1)*0.27+noise(p*4.11-3.7)*0.15+noise(p*8.3+1.3)*0.08
+}
+
+fn through(v: float, unknown: float, known: float) -> float { return select(mix(known, 0.0, (v-0.5)*2.0), mix(unknown, known, v*2.0), v<0.5) }
+
+// The field, round where its cells would show as steps: a cubic filter from 4 linear ones.
+fn field(seen: texture2d, seen_sampler: sampler, uv: vec2) -> float {
+	let all = vec2(size(seen))
+	let at = uv*all-0.5
+	let i = floor(at)
+	let f = at-i
+	let f2 = f*f
+	let f3 = f2*f
+	let w1 = (4.0-6.0*f2+3.0*f3)/6.0
+	let w3 = f3/6.0
+	let a = (1.0-3.0*f+3.0*f2-f3)/6.0+w1
+	let c0 = (i-0.5+w1/a)/all
+	let c1 = (i+1.5+w3/((1.0+3.0*f+3.0*f2-3.0*f3)/6.0+w3))/all
+	return a.y*(a.x*sample_level(seen, seen_sampler, c0, 0.0).x+(1.0-a.x)*sample_level(seen, seen_sampler, vec2(c1.x, c0.y), 0.0).x) +
+		(1.0-a.y)*(a.x*sample_level(seen, seen_sampler, vec2(c0.x, c1.y), 0.0).x+(1.0-a.x)*sample_level(seen, seen_sampler, c1, 0.0).x)
+}
+
+fn memory(v: float) -> float { return clamp(1.0-abs(v-0.5)*2.0, 0.0, 1.0) }
+
+// The ground as it is remembered. Call it before `covered`.
+fn graded(c: vec3, v: float, look: Look) -> vec3 {
+	let old = select(memory(v), max(memory(v), 1.0-v*2.0), v<0.5)
+	return mix(c, vec3(dot(c, vec3(0.299, 0.587, 0.114)))*look.tint.rgb, old*look.grade.x)*(1.0-old*look.grade.y)
+}
+
+// What lies over the ground, colours of a display. `p` is the place in cells, `pixel` that on the screen. Without `can_grade` the ground
+// cannot be changed, and its memory is a wash of the tint.
+fn covered(field: float, p: vec2, pixel: vec2, can_grade: bool, look: Look) -> vec4 {
+	let kind = int(look.pattern.x+0.5)
+	let scale = max(look.pattern.y, 0.05)
+	let t = look.pattern.w
+	var v = field
+	if look.pattern.z>0.0&&v>0.01&&v<0.99 { v = clamp(v+(clouds(p*0.35/scale+vec2(t*0.05, t*0.03))-0.5)*look.pattern.z*0.7, 0.0, 1.0) }
+	var over = through(v, look.cover.a, 0.0)
+	var old = through(v, 0.0, look.explored.a)
+	var wash = look.explored.rgb
+	if !can_grade&&look.grade.x>0.0 {
+		old = max(old, memory(v)*look.grade.x*0.45)
+		wash = mix(wash, look.tint.rgb*0.42, look.grade.x)
+	}
+	var cover = look.cover.rgb
+	if kind==1 {
+		let q = p/(6.0*scale)+vec2(t*0.012, t*0.007)
+		let n = clouds(q)
+		let shade = clamp(0.75+(n-clouds(q+vec2(0.06, 0.08)))*4.0, 0.45, 1.15)
+		cover = mix(look.second.rgb, look.cover.rgb, smoothstep(0.25, 0.75, n))*shade
+		wash = mix(wash, wash*(0.8+0.4*clouds(p/(3.0*scale)-t*0.01)), look.second.a)
+	} else if kind==2 { // fibres and slanted lines
+		cover = look.cover.rgb*(0.9+0.2*clouds(p/(4.0*scale)))
+		cover = mix(cover, look.second.rgb, (1.0-smoothstep(0.0, 0.12, fract((p.x+p.y)/(0.9*scale))))*0.35*look.second.a)
+	} else if kind==3 {
+		let f = fract(p/scale)
+		let d = min(min(f.x, 1.0-f.x), min(f.y, 1.0-f.y))
+		cover = mix(look.cover.rgb, look.second.rgb, (1.0-smoothstep(0.0, 0.04, d))*look.second.a)
+	} else if kind==4 {
+		let q = ivec2(int(pixel.x)%4, int(pixel.y)%4)
+		let order = (q.x%2)*8+(q.y%2)*4+(q.x/2)*2+q.y/2
+		let least = (float(order)+0.5)/16.0
+		over = select(0.0, look.cover.a, over/max(look.cover.a, 0.001)>least)
+		old = select(0.0, look.explored.a, old/max(look.explored.a, 0.001)>least)
+	}
+	if look.grade.z>0.0&&old>0.0&&int(pixel.y)%3==0 {
+		old = max(old, look.grade.z)
+		wash = wash*0.5
+	}
+	var a = over+old*(1.0-over)
+	var c = (cover*over+wash*old*(1.0-over))/max(a, 0.0001)
+	if look.edge.a>0.0 { // both borders: of what is in sight, and of what was seen
+		let w = max(look.tint.a, 0.02)
+		let d1 = (v-0.75)/w
+		let d2 = (v-0.25)/w
+		let line = max(exp(-d1*d1)*step(0.55, v), exp(-d2*d2)*0.8)*look.edge.a
+		c = mix(c, look.edge.rgb, line/max(a+line, 0.0001))
+		a = max(a, line)
+	}
+	return vec4(c, a)
+}

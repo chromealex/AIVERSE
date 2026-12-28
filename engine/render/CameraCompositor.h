@@ -2,7 +2,7 @@
 // All sources are previously finished offscreen color targets. One screen pass,
 // one clear, ordered sub-viewport rasterization. No game-module/editor dependencies.
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/render/shaders/generated/camera_draw.h"
 #include "../gfx/Gfx.h"
 #include "../sim/CameraViewportComponents.h"
 #include <algorithm>
@@ -48,30 +48,9 @@ public:
         shader.textureSlots=1;
         shader.uniformSlots=1;
         shader.label="lens compositor";
-        shader.glslVertex=R"(
-layout(location=0) in vec2 a_pos;
-out vec2 uv;
-void main(){uv=a_pos*.5+.5;gl_Position=vec4(a_pos,0.,1.);}
-)";
-        shader.glslFragment=R"(
-layout(std140) uniform U0 {vec4 params;};
-uniform sampler2D tex0;
-in vec2 uv;out vec4 outColor;
-void main(){vec2 p=vec2(uv.x,params.x>.5?1.-uv.y:uv.y);
-vec4 color=texture(tex0,p);outColor=vec4(color.rgb,color.a*params.y);}
-)";
-        shader.msl=NEMI_MSL_SOURCE(R"(
-#include <metal_stdlib>
-using namespace metal;
-struct In{float2 pos [[attribute(0)]];};
-struct Out{float4 pos [[position]];float2 uv;};
-vertex Out vs_main(In v [[stage_in]]){Out o;o.pos=float4(v.pos,0,1);o.uv=v.pos*.5+.5;return o;}
-fragment float4 fs_main(Out v [[stage_in]],constant float4& params [[buffer(1)]],
-texture2d<float> source [[texture(0)]],sampler smp [[sampler(0)]]) {
-float2 p=float2(v.uv.x,params.x>.5?1.-v.uv.y:v.uv.y);
-float4 color=source.sample(smp,p);return float4(color.rgb,color.a*params.y);
-}
-)");
+        shader.glslVertex=camera_draw::layer::kVertex;
+        shader.glslFragment=camera_draw::layer::kFragment;
+        shader.msl=camera_draw::layer::kMetal;
         shader_=device.createShader(shader);
         if(!shader_.valid()){shutdownAfterGpuIdle();return false;}
         gfx::PipelineDesc pd;

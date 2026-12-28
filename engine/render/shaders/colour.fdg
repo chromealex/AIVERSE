@@ -3,6 +3,12 @@
 
 const HDR = feature("hdr")
 
+// A colour that is made for the screen.
+fn shown(c: vec4) -> vec4 {
+	if HDR { return vec4(from_srgb(c.rgb), c.a) }
+	return c
+}
+
 fn from_srgb(display: vec3) -> vec3 {
 	let c = max(display, 0.0)
 	let low = c/12.92

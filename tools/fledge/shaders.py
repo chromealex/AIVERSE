@@ -4,12 +4,17 @@
     python3 tools/fledge/shaders.py            write engine/render/shaders/generated and engine/compute/shaders/generated
     python3 tools/fledge/shaders.py --check    fail if the files there are not what the sources give
 
-Every .fdg file of engine/render/shaders with entry points becomes a header: name.fdg gives nemi::render::name::kVertex, kFragment and kMetal
+Every .fdg file of engine/render/shaders that draws, or of engine/compute/shaders where a folder below engine/render needs it, becomes a header: name.fdg gives nemi::render::name::kVertex, kFragment and kMetal
 for a gfx::ShaderDesc. Like the C of tools/fledge/generate.py the headers are committed, so building needs no compiler.
 
 Fledge counts resources in the order of the parameters. The engine binds by slot (engine/gfx/Gfx.h), so this script gives
 each uniform and each texture a slot: in the order of the parameters, first those of the vertex shader and then in the
 fragment shader. The same name in both is the same slot. A sampler has the slot of the texture it is used with.
+A file with several programs has a line `// shaders.py: program NAME = VERTEX FRAGMENT` or `... = VERTEX FRAGMENT: feature_a feature_b`
+for each, and its header has nemi::render::name::NAME::kVertex, kFragment and kMetal.
+Where a parameter has @slot(n), n is its slot: the shaders of a scene share those of Renderer3D::bindLitFrame. Then all of them need one.
+A line `// shaders.py: switch FEATURE DEFINE` puts the text for the feature into the GLSL behind `#ifdef DEFINE`, for what only the host
+knows (gfx::Device::setGlslPrelude). The MSL is made without it, or with it where the line ends with ` metal`.
 A file with the line `// shaders.py: hole NAME` uses the function NAME of a file *_hole.fdg, and its text has only /*NAME*/ in that
 function: the engine fills it in at run time (render::graph::fill).
 A file with the line `// shaders.py: functions` has no entry points. Its header has the text of its functions, kGlsl and kMetal, for
@@ -28,6 +33,7 @@ Kernel::textureSlot. A kernel has no sampler objects in Metal, so the name of a 
 linear_repeat or nearest_repeat. Vulkan and OpenGL ES take the one of the texture.
 """
 import argparse
+import itertools
 import os
 import re
 import shutil
@@ -59,28 +65,31 @@ def replace_once(text, old, new):
 class Slots:
     def __init__(self):
         self.uniforms, self.textures, self.samplers = {}, {}, {}
+        self.fixed = False # each parameter has its number
 
 
-def glsl(text, slots):
-    """The bodies of the vertex and the fragment shader, without the lines that the backends add."""
+def glsl(text, slots, wanted=None):
+    """The bodies of the vertex and the fragment shader, without the lines that the backends add. wanted: the names of both."""
     stages = {}
     for part in re.split(r"^#version 300 es\n", text, flags=re.M)[1:]:
         entry, stage = re.match(r"// fledge entry (\w+) (\w+)", part).groups()
+        if wanted and entry not in wanted:
+            continue
         body = part.split("precision highp int;\n", 1)[1].strip("\n") + "\n"
         # The engine draws instances from 0 on.
         body = body.replace("uniform uint naga_vs_first_instance;\n\n", "").replace("(uint(gl_InstanceID) + naga_vs_first_instance)", "uint(gl_InstanceID)")
-        for name, block in re.findall(rf"^// buffer binding \d+ \({entry}_(\w+)\): (\w+)$", part, re.M):
-            slot = slots.uniforms.setdefault(name, len(slots.uniforms))
+        for number, name, block in re.findall(rf"^// buffer binding (\d+) \({entry}_(\w+)\): (\w+)$", part, re.M):
+            slot = slots.uniforms.setdefault(name, int(number) if slots.fixed else len(slots.uniforms))
             # Both stages of a program must have the same block: its name and those of what is in it.
-            found = re.search(rf"uniform {block} \{{ \w+ (\w+); \}};", body)
+            found = re.search(rf"uniform {block} \{{ \w+ (\w+)(?:\[\d+\])?; \}};", body)
             if not found:
                 sys.exit(f"{entry}: no block {block}")
             body = re.sub(rf"\b{found[1]}\b", f"u{slot}", replace_once(body, f"uniform {block} {{", f"uniform U{slot} {{"))
         # The compiler lists them as the code samples them; the numbers are those of the parameters.
-        for _, name, sampler, both in sorted(re.findall(
+        for number, name, sampler, both in sorted(re.findall(
                 rf"^// texture binding (\d+) \({entry}_(\w+)\)(?: \+ sampler binding \d+ \({entry}_(\w+)\))?: (\w+)$", part, re.M),
                 key=lambda found: int(found[0])):
-            slot = slots.textures.setdefault(name, len(slots.textures))
+            slot = slots.textures.setdefault(name, int(number) if slots.fixed else len(slots.textures))
             if sampler:
                 slots.samplers.setdefault(sampler, slot)
             body = re.sub(rf"\b{both}\b", f"tex{slot}", body)
@@ -98,13 +107,22 @@ def glsl(text, slots):
     return stages["vertex"], stages["fragment"]
 
 
-def msl(text, slots):
+def msl(text, slots, wanted=None):
+    if wanted:
+        for entry in re.findall(r"^(?:vertex|fragment) \w+ (\w+)\(", text, re.M):
+            if entry not in wanted:
+                text = re.sub(rf"^(?:vertex|fragment) \w+ {entry}\(.*?^\}}\n", "", text, flags=re.M | re.S)
+        text = re.sub(rf"^(vertex \w+) {wanted[0]}\(", r"\1 vs_main(", re.sub(rf"^(fragment \w+) {wanted[1]}\(", r"\1 fs_main(", text, flags=re.M), flags=re.M)
+
     def slot(names, name):
         name = name if name in names else name.rstrip("_")
         if name not in names:
             sys.exit(f"{name}: a resource that the GLSL does not have")
         return names[name]
 
+    if slots.fixed:
+        text = re.sub(r"\[\[buffer\((\d+)\)\]\]", lambda m: f"[[buffer({1 + int(m[1])})]]", text)
+        return text.split("using namespace metal;\n", 1)[1].strip("\n") + "\n"
     text = re.sub(r"(\w+) \[\[buffer\(\d+\)\]\]", lambda m: f"{m[1]} [[buffer({1 + slot(slots.uniforms, m[1])})]]", text)
     text = re.sub(r"(\w+) \[\[texture\(\d+\)\]\]", lambda m: f"{m[1]} [[texture({slot(slots.textures, m[1])})]]", text)
     text = re.sub(r"(\w+) \[\[sampler\(\d+\)\]\]", lambda m: f"{m[1]} [[sampler({slot(slots.samplers, m[1])})]]", text)
@@ -144,6 +162,68 @@ def both(plain, hdr):
     return plain if plain == hdr else f"#if NEMI_HDR\n{hdr}#else\n{plain}#endif\n"
 
 
+def comparing(text):
+    """GLSL whose sun_map is a texture that compares: the function sun_compare of sun_shadow.fdg gives the depth as the level."""
+    text = re.sub(r"\bsampler2D (sun_map\w*)", r"sampler2DShadow \1", text)
+    slot = re.search(r"\(fs_main_sun_map\)|(tex0)", text)
+    text = text.replace("uniform highp sampler2D tex0;", "uniform highp sampler2DShadow tex0;") if slot else text
+    text = re.sub(r"textureLod\((sun_map\w*), vec2\((\w+)\), (\w+)\)", r"vec4(texture(\1, vec3(\2, \3)))", text)
+    return text
+
+
+def numbered(text):
+    """GLSL whose variables have numbers that count in their function only, so a function is the same text in all variants."""
+    parts = []
+    for part in text.split("\n\n"):
+        names, seen = {}, {}
+        if re.match(r"(?!layout|struct|uniform)\w+ \w+\([^\n]*\{\n", part):
+            for name in re.findall(r"(?<=[ (])(?:highp )?\w+ ([A-Za-z]\w*)(?=[,)\[;]| = )", part.replace("return ", "return;")):
+                base = name.rstrip("_0123456789")
+                if name not in names:
+                    seen[base] = seen.get(base, 0) + 1
+                    names[name] = f"{base}_{seen[base]}"
+            part = re.sub(r"(?<![.\w])[A-Za-z]\w*", lambda m: names.get(m[0], m[0]), part)
+        parts.append(part)
+    return "\n\n".join(parts)
+
+
+def condition(where, defines):
+    """The #if for the variants `where`, each a tuple of bools, one for each name in `defines`."""
+    if not defines:
+        return bool(where)
+    on, off = (condition({one[1:] for one in where if one[0] == value}, defines[1:]) for value in (True, False))
+    if on == off:
+        return on
+    yes = "NEMI_HDR" if defines[0] == "NEMI_HDR" else f"defined({defines[0]})"
+    parts = [mark if inside is True else f"{mark} && ({inside})" if "||" in inside else f"{mark} && {inside}"
+             for mark, inside in ((yes, on), (f"!{yes}", off)) if inside is not False]
+    return " || ".join(parts)
+
+
+def joined(variants, defines):
+    """One text of the texts for all variants: what is not in each of them stands behind an #if."""
+    order = []
+    split = {which: re.sub(r"^\};\n(?=\w)", "};\n\n", text, flags=re.M).strip("\n").split("\n\n") for which, text in variants.items()}
+    for parts in split.values():
+        at = 0
+        for part in parts:
+            if part in order[at:]:
+                at = order.index(part, at) + 1
+            elif part in order:
+                sys.exit(f"variants have their parts in another order: {part[:80]}")
+            else:
+                order.insert(at, part)
+                at += 1
+    text, before = [], True
+    for part in order:
+        now = condition({which for which, parts in split.items() if part in parts}, defines)
+        if now != before:
+            text += ["#endif"] * (before is not True) + [f"#if {now}"] * (now is not True)
+        text.append(part + "\n")
+        before = now
+    return "\n".join(text + ["#endif"] * (before is not True)) + "\n"
+
+
 def medium(text):
     """A fragment shader in mediump. GLSL ES links a uniform block only if its members have the same precision in both stages."""
     for block in re.findall(r"uniform U\d+ \{ (\w+) ", text):
@@ -166,31 +246,57 @@ def holes(text, source, names):
     return text
 
 
-def header(compiler, file):
-    variants = []
-    names = re.findall(r"^// shaders\.py: hole (\w+)$", file.read_text(encoding="utf-8"), re.M)
-    source = "".join(f.read_text(encoding="utf-8") for f in file.parent.glob("*_hole.fdg")) if names else ""
-    low = re.search(r"^// precision: medium$", file.read_text(encoding="utf-8"), re.M)
-    for hdr in ([], ["--feature", "hdr"]):
+def program(compiler, file, wanted, features):
+    """The three texts of one program, as C++ constants."""
+    variants, glsl_variants = [], ({}, {})
+    source = file.read_text(encoding="utf-8")
+    switches = re.findall(r"^// shaders\.py: switch (\w+) (\w+)( metal)?$", source, re.M)
+    names = re.findall(r"^// shaders\.py: hole (\w+)$", source, re.M)
+    low = re.search(r"^// precision: medium$", source, re.M)
+    holed = "".join(f.read_text(encoding="utf-8") for f in file.parent.glob("*_hole.fdg")) if names else ""
+    if switches:
+        for which in itertools.product((False, True), repeat=1 + len(switches)):
+            here = [name for name, on in zip(["hdr", *(name for name, _, _ in switches)], which) if on]
+            slots = Slots()
+            slots.fixed = "@slot(" in source
+            texts = glsl(compiled(compiler, file, "webgl2", *(["--feature", ",".join(features + here)] if features + here else [])), slots, wanted)
+            for text, found in zip(texts, glsl_variants):
+                text = comparing(text) if "hardware_shadow" in here else text
+                found[which] = numbered(used(tidy(text)))
+    for hdr in ([], ["hdr"]):
+        hdr = hdr + [name for name, _, metal in switches if metal]
+        options = ["--feature", ",".join(features + hdr)] if features + hdr else []
         slots = Slots()
-        vertex, fragment = glsl(compiled(compiler, file, "webgl2", *hdr), slots)
+        slots.fixed = "@slot(" in source
+        vertex, fragment = glsl(compiled(compiler, file, "webgl2", *options), slots, wanted)
         if low:
             fragment = medium(fragment)
-        metal = msl(compiled(compiler, file, "msl", *hdr), slots)
-        variants.append([used(tidy(vertex)), used(holes(tidy(fragment), source, names)), used(holes(tidy(metal), source, names))])
-    vertex, fragment, metal = (literal("\n" + both(*pair)) for pair in zip(*variants))
+        metal = msl(compiled(compiler, file, "msl", *options), slots, wanted)
+        variants.append([used(tidy(vertex)), used(holes(tidy(fragment), holed, names)), used(holes(tidy(metal), holed, names))])
+    vertex, fragment, metal = (both(*pair) for pair in zip(*variants))
+    if switches:
+        metal = joined({(False,): variants[0][2], (True,): variants[1][2]}, ["NEMI_HDR"])
+        vertex, fragment = (joined(found, ["NEMI_HDR", *(define for _, define, _ in switches)]) for found in glsl_variants)
+    vertex, fragment, metal = (literal("\n" + text) for text in (vertex, fragment, metal))
+    return f"""inline constexpr const char* kVertex = {vertex};
+
+inline constexpr const char* kFragment = {fragment};
+
+inline constexpr const char* kMetal = NEMI_MSL_SOURCE({metal});
+"""
+
+
+def header(compiler, file):
+    found = re.findall(r"^// shaders\.py: program (\w+) = (\w+) (\w+)(?:: (.+))?$", file.read_text(encoding="utf-8"), re.M)
+    text = "\n".join(f"namespace {name} {{\n\n{program(compiler, file, (vertex, fragment), features.split())}\n}} // namespace {name}\n"
+                     for name, vertex, fragment, features in found) or program(compiler, file, None, [])
     return f"""// Made by tools/fledge/shaders.py from {file.name}. Do not edit.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
 namespace nemi::render::{file.stem} {{
 
-inline constexpr const char* kVertex = {vertex};
-
-inline constexpr const char* kFragment = {fragment};
-
-inline constexpr const char* kMetal = NEMI_MSL_SOURCE({metal});
-
+{text}
 }} // namespace nemi::render::{file.stem}
 """
 
@@ -404,7 +510,7 @@ def main():
         sys.exit("no Fledge compiler: put `fledge` on PATH or set FLEDGE (https://github.com/chromealex/fledge)")
     files, there = {}, {}
     with ThreadPoolExecutor() as pool:
-        for source, entry, make in ((RENDER, "fragment", header), (RENDER, "functions", functions), (COMPUTE, "functions", functions), (COMPUTE, "compute", kernels)):
+        for source, entry, make in ((RENDER, "fragment", header), (COMPUTE, "fragment", header), (RENDER, "functions", functions), (COMPUTE, "functions", functions), (COMPUTE, "compute", kernels)):
             for path in (source / "generated").glob("*.h"):
                 there[path] = path.read_text(encoding="utf-8")
             for file in sorted(source.glob("*.fdg")):

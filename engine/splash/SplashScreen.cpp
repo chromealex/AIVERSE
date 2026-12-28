@@ -8,7 +8,7 @@
 #endif
 
 #include "engine/atlas/AtlasFormat.h"
-#include "engine/splash/SplashShaders.h"
+#include "engine/compute/shaders/generated/flat_quads.h"
 #include "engine/splash/EngineIntro.h"
 
 namespace nemi::splash {
@@ -84,9 +84,9 @@ bool SplashScreen::init(gfx::Device& dev, const Json& block, ReadFn read) {
     images_ = std::make_unique<atlas::ImageSource>(read_, [](const std::string& b, atlas::Image& o) { return atlas::decodeImageFile(b, o); });
 
     gfx::ShaderDesc sd;
-    sd.glslVertex = shaders::kSplashVS;
-    sd.glslFragment = shaders::kSplashFS;
-    sd.msl = shaders::kSplashMSL;
+    sd.glslVertex = render::flat_quads::splash::kVertex;
+    sd.glslFragment = render::flat_quads::splash::kFragment;
+    sd.msl = render::flat_quads::splash::kMetal;
     sd.textureSlots = 1;
     sd.uniformSlots = 1;
     sd.label = "splash";

@@ -1,6 +1,5 @@
 #include "engine/game/MapZone.h"
 #include "GameOverlays.h"
-#include "GameOverlayShaders.h"
 #include "GameView.h"   // SceneObject / GameScene (data only: nothing here links the renderer)
 #include "../../game/GameCore.h"
 #include "../../platform/Platform.h"

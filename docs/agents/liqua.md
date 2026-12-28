@@ -96,7 +96,7 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
 
 ### F6 (2026-12-12) surface rendering, NEREID hand-over
 
-- `engine/fluid/LiquaRender.{h,cpp}` + `LiquaShaders.h`, target `nemi_fluid_render` (`NEMI::fluid_render`).
+- `engine/fluid/LiquaRender.{h,cpp}` + `engine/render/shaders/liqua_draw.fdg`, target `nemi_fluid_render` (`NEMI::fluid_render`).
   Presentation only (float): render code, outside the compute twin catalog, checked by captured frames. One GLSL ES 3.00 body
   per stage plus MSL (entry points chosen by `#define` per shader). Passes: sphere-impostor depth splat into an
   RGBA16F target with a real depth buffer (linear depth, temperature, material, per-particle seed), additive

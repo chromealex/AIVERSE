@@ -97,6 +97,7 @@
 #include "engine/compute/shaders/generated/ray_boxes.h"
 #include "engine/compute/shaders/generated/ray_casters.h"
 #include "engine/compute/shaders/generated/resonance.h"
+#include "engine/compute/shaders/generated/ripples.h"
 #include "engine/compute/shaders/generated/scene_draws.h"
 #include "engine/compute/shaders/generated/scene_occlusion.h"
 #include "engine/compute/shaders/generated/sculpt.h"
@@ -104,6 +105,7 @@
 #include "engine/compute/shaders/generated/shadow_casters.h"
 #include "engine/compute/shaders/generated/shape_cast.h"
 #include "engine/compute/shaders/generated/shape_field.h"
+#include "engine/compute/shaders/generated/sky_light.h"
 #include "engine/compute/shaders/generated/soft_ground.h"
 #include "engine/compute/shaders/generated/sparse_paths.h"
 #include "engine/compute/shaders/generated/speech.h"
@@ -516,6 +518,8 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"ray_casters fromClusters", ray_casters::fromClusters()},
         {"ray_casters refit", ray_casters::refit()},
         {"resonance levels", resonance::levels(exact)},
+        {"ripples seen", ripples::seen()},
+        {"ripples nearest", ripples::nearest()},
         {"scene_draws choose", scene_draws::choose()},
         {"scene_draws seen", scene_draws::seen()},
         {"scene_draws runs", scene_draws::runs()},
@@ -526,6 +530,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"shadow_casters casters", shadow_casters::casters()},
         {"shape_cast firstHits", shape_cast::firstHits()},
         {"shape_field valuesAt", shape_field::valuesAt()},
+        {"sky_light allBands", sky_light::allBands()},
         {"soft_ground slide", soft_ground::slide()},
         {"sparse_paths search", sparse_paths::search()},
         {"sparse_paths line", sparse_paths::line()},

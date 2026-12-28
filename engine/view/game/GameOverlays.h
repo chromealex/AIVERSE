@@ -5,7 +5,7 @@
 // (OverlayContext), and draws them:
 //   world pass (GameView::draw)          hairlines / flat fills through Renderer3D, textured, additive and
 //                                       always-on-top geometry through a small batched renderer of its
-//                                       own (GameOverlayShaders.h, GLSL + MSL)
+//                                       own (engine/render/shaders/overlay_draw.fdg)
 //   screen pass (GameView::drawOverlays) text, bars, screen-space shapes through the ImGui draw list
 //   minimap marks                       minimapMarks(), rasterized by the client's minimap
 // Presentation only: never writes into the simulation. Per-frame buffers are reused (no allocations in

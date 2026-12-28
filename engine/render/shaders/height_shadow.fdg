@@ -1,0 +1,33 @@
+// The shadow of hills on the ground, also of those outside the map of the sun. A ray to the sun goes over a map of heights in steps that
+// grow, and the nearer a height comes to it, the darker it is.
+
+use scene
+
+// Heights have two bytes, in red and green.
+fn height(frame: scene.Frame, heights: texture2d, height_sampler: sampler, place: vec2) -> float {
+	let uv = (place-frame.field.xy)*frame.field.zw
+	if uv.x<0.0||uv.y<0.0||uv.x>1.0||uv.y>1.0 { return frame.field_height.x-10000.0 }
+	let t = sample_level(heights, height_sampler, uv, 0.0)
+	return frame.field_height.x+frame.field_height.y*(t.x*65280.0+t.y*255.0)/65535.0
+}
+
+fn hill_shadow(frame: scene.Frame, heights: texture2d, height_sampler: sampler, place: vec3) -> float {
+	if frame.field_height.y<=0.0 { return 1.0 }
+	let uv = (place.xz-frame.field.xy)*frame.field.zw
+	if uv.x<0.0||uv.y<0.0||uv.x>1.0||uv.y>1.0 { return 1.0 }
+	let sun = normalize(frame.sun.xyz)
+	let across = length(sun.xz)
+	if sun.y<=0.02||across<0.05 { return 1.0 }
+	let way = sun.xz/across
+	let rise = sun.y/across
+	let grow = pow(frame.field_height.z/0.6, 1.0/20.0)
+	var d = float(0.6)
+	var dark = float(0.0)
+	for i in 0..20 {
+		let over = height(frame, heights, height_sampler, place.xz+way*d)-(place.y+frame.screen_rays.w+rise*d)
+		dark = max(dark, over/(d*frame.field_height.w))
+		if dark>=1.0 { break }
+		d = d*grow
+	}
+	return 1.0-clamp(dark, 0.0, 1.0)
+}

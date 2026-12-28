@@ -2,7 +2,7 @@
 #include "GameOverlays.h"
 #include "GameView.h"
 #include "../../game/GameCore.h"
-#include "GameOverlayShaders.h"
+#include "engine/render/shaders/generated/overlay_draw.h"
 #include "imgui.h"
 
 #include <algorithm>
@@ -176,9 +176,9 @@ void GameOverlays::initGpu(gfx::Device& dev) {
     gfx::TextureHandle stagedWhite{};
     try {
         gfx::ShaderDesc sd;
-        sd.glslVertex=shaders::kOverlayVS;
-        sd.glslFragment=shaders::kOverlayFS;
-        sd.msl=shaders::kOverlayMSL;
+        sd.glslVertex=render::overlay_draw::kVertex;
+        sd.glslFragment=render::overlay_draw::kFragment;
+        sd.msl=render::overlay_draw::kMetal;
         sd.textureSlots=1; sd.uniformSlots=1; sd.label="overlays";
         stagedShader=dev.createShader(sd);
         if(!stagedShader.valid())

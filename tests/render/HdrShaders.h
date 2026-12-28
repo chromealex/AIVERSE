@@ -11,8 +11,8 @@
 #include "engine/render/shaders/generated/particle_volumes.h"
 #include "engine/view/game/GameTerrainShaders.h"
 #include "engine/view/game/GamePlanetShaders.h"
-#include "engine/view/game/GameGroundFxShaders.h"
-#include "engine/view/game/GameOverlayShaders.h"
+#include "engine/render/shaders/generated/ground_marks.h"
+#include "engine/render/shaders/generated/overlay_draw.h"
 #include <cstdio>
 namespace nemi::test {
 inline bool checkHdrShaders(gfx::Device& device) {
@@ -36,8 +36,8 @@ inline bool checkHdrShaders(gfx::Device& device) {
         {"planet",kPlanetVS,kPlanetFS,kPlanetMSL,"#define PLANET_TIER 1\n#define PLANET_DETAIL 1\n"},
         {"sky",kSkyVS,kSkyFS,kSkyMSL,""},
         {"atmosphere",kAtmoVS,kAtmoFS,kAtmoMSL,""},
-        {"ground effects",kGroundFxVS,kGroundFxFS,kGroundFxMSL,""},
-        {"overlay",kOverlayVS,kOverlayFS,kOverlayMSL,""}
+        {"ground effects",nemi::render::ground_marks::kVertex,nemi::render::ground_marks::kFragment,nemi::render::ground_marks::kMetal,""},
+        {"overlay",nemi::render::overlay_draw::kVertex,nemi::render::overlay_draw::kFragment,nemi::render::overlay_draw::kMetal,""}
     };
     for(const auto& source:sources) for(bool hdr:{false,true}) {
         std::string vs=std::string(source.defs)+source.vs,fs=std::string(source.defs)+source.fs,msl=std::string(source.defs)+source.msl;

@@ -2,7 +2,7 @@
 #include "../../render/NativeMeshBatch.h"
 #include "../../render/SunShadowCasterPages.h"
 #include "../../data/JsonCompose.h"
-#include "GameGroundFxShaders.h"
+#include "engine/render/shaders/generated/ground_marks.h"
 #include "GameView.h"
 #include "../../game/GameCore.h"
 
@@ -197,7 +197,7 @@ void GameGroundFx::initUnpublished(gfx::Device& dev, const Rules& rules, const F
     loadTex(terr_.tex); loadTex(lane_.tex); loadTex(road_.tex); loadTex(conc_.tex);
 
     gfx::ShaderDesc sd;
-    sd.glslVertex = shaders::kGroundFxVS; sd.glslFragment = shaders::kGroundFxFS; sd.msl = shaders::kGroundFxMSL;
+    sd.glslVertex = render::ground_marks::kVertex; sd.glslFragment = render::ground_marks::kFragment; sd.msl = render::ground_marks::kMetal;
     sd.uniformSlots = 3; sd.textureSlots = 3; sd.label = "groundfx";
     shader_ = dev.createShader(sd);
     if (shader_.valid()) {
