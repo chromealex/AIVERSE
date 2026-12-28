@@ -19,6 +19,8 @@ menu: their clients were compiled into `aiverse_client` on desktops only. They a
 - The voxel client uses InputFlow actions (`VoxelInput.h`) instead of raw keys, and gets gamepad support with them.
 - `TouchAccessibility.h` moved from the library to `engine/gameplay` (the engine includes it now).
 - `TerraWeaveGrownTreeModel.h`: `std::thread` with join, the Android NDK has no `std::jthread`.
+- `Renderer3D::drawCustomOpaqueAo` moved out of line: main did not compile for Android at all, because the NDK libc++ needs
+  the complete `RtSourceItem` to copy the span.
 - CI web job: racing, fps_arena, voxel_sandbox start their own client, on a desktop page and with touches.
 
 ## Results
