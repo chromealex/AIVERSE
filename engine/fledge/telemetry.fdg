@@ -1,0 +1,268 @@
+// Reports about the devices of players (docs/device-telemetry.md): frame times, memory, heat, crashes as JSON of schema 1, and
+// the rule that no path of a device leaves it. engine/services/Telemetry.h says when a report is made and sent.
+
+use game_data
+
+// Frame times are counted in steps of 0.25 ms up to 50 ms, of 2 ms up to 250 ms, and in one last step for longer ones.
+const FINE = 200
+const COARSE = 100
+const STEPS = 301
+const SCHEMA = 1
+const MOST_FRAMES = 64 // of the stack of a crash
+
+// The places of the numbers of an interval in the row that `interval` takes.
+const LASTED = 0
+const COUNT = 1
+const SUM = 2
+const LONGEST = 3
+const OVER_33 = 4 // frames longer than 1/30 s
+const OVER_50 = 5
+const MEMORY_KNOWN = 6
+const MEMORY = 7
+const PEAK = 8
+const LEFT = 9 // below zero: unknown
+const HEAT_KNOWN = 10
+const HEAT = 11 // seconds in each of the states of `heat_names`
+const THROTTLED = 16
+
+struct Crash {
+	session, kind, name, message: str
+	frames: [str] // "module+0xoffset [symbol]"
+	uptime: f64   // below zero: unknown
+}
+
+fn heat_names() -> [str] = ["unknown", "nominal", "fair", "serious", "critical"]
+
+fn step_of(ms: f64) -> int {
+	if !(ms>0.0) { return 0 }
+	if ms<50.0 { return int(ms*4.0) }
+	return ms<250.0 ? FINE+int((ms-50.0)*0.5) : STEPS-1
+}
+
+fn _step_end(i: int) -> f64 = i<FINE ? 0.25*f64(i+1) : 50.0+2.0*f64(i-FINE+1)
+
+// The time that the share q of the frames did not exceed: the end of its step, so up to one step too long.
+fn percentile(steps: [int], count, longest, q: f64) -> f64 {
+	if count<=0.0 { return 0.0 }
+	var left = long(max(1.0, -floor(-(q*count))))
+	var i = 0
+	for frames in steps[..STEPS-1] {
+		left -= frames
+		if left<=0 { return min(_step_end(i), longest) }
+		i++
+	}
+	return longest
+}
+
+// v with 0, 1 or 2 digits after the point, rounded as printf does it: to the nearest, a tie to the even digit.
+fn decimal(v: f64, places: int) -> str {
+	if v-v!=0.0 { // no number, or without end
+		return decimal(0.0, places)
+	}
+	let size = min(abs(v), 9.0e15)
+	let scale = places==0 ? 1 : places==1 ? 10 : 100
+	var whole = long(size)
+	// Two parts of the rest whose products have no rounding of their own.
+	let rest = size-f64(whole)
+	let high = floor(rest*67108864.0)/67108864.0
+	let low = (rest-high)*f64(scale)
+	var digits = int(high*f64(scale))
+	let over = high*f64(scale)-f64(digits)-0.5
+	if over>-low||over==-low&&(places==0 ? whole%2 : long(digits)%2)==1 { digits++ }
+	if digits==scale {
+		digits = 0
+		whole++
+	}
+	let sign = v<0.0 ? "-" : ""
+	if places==0 { return $"{sign}{whole}" }
+	return $"{sign}{whole}.{places==2&&digits<10 ? "0" : ""}{digits}"
+}
+
+// Tab, line feed, carriage return and " ' ( ) , ; < > as bits, then [ ] { }: what ends a path. A space does too.
+const ENDS = 0x5800138500002600
+
+fn _in_path(c: int) -> bool {
+	if c<64 { return ((ENDS>>c)&1)==0 }
+	return c!='['&&c!=']'&&c!='{'&&c!='}'
+}
+
+fn _letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'
+
+// How many bytes the start of a path takes at i: /x, ~/, \\, C:\, file://. 0: no path starts here.
+fn _path_start(s: str, i: int) -> int {
+	if i+1>=len(s) { return 0 }
+	let c = int(s[i])
+	let next = int(s[i+1])
+	if c=='/' { return next!='/'&&_in_path(next) ? 1 : 0 }
+	if c=='~' { return next=='/'||next=='\\' ? 2 : 0 }
+	if c=='\\' { return next=='\\' ? 2 : 0 }
+	if c=='f'&&next=='i'&&i+7<=len(s)&&s[i..i+7]=="file://" { return 7 }
+	return next==':'&&_letter(c)&&i+2<len(s)&&(s[i+2]=='\\'||s[i+2]=='/') ? 3 : 0
+}
+
+// s with only the last name of every path: "open /data/user/0/save.bin" gives "open save.bin".
+fn without_paths(s: str) -> str {
+	var out = ""
+	var kept = 0
+	var i = 0
+	var fresh = true // a path may start here
+	while i<len(s) {
+		let start = fresh ? _path_start(s, i) : 0
+		if start==0 {
+			let c = int(s[i])
+			fresh = c=='='||c==':'||!_in_path(c)
+			i++
+			continue
+		}
+		out += s[kept..i]
+		var end = i+start
+		var name = end
+		while end<len(s)&&_in_path(int(s[end])) {
+			if s[end]=='/'||s[end]=='\\' { name = end+1 }
+			end++
+		}
+		out += name==end ? "<path>" : s[name..end]
+		fresh = s[end-1]=='='||s[end-1]==':'
+		i = end
+		kept = end
+	}
+	return kept==0 ? s : out+s[kept..]
+}
+
+// A text of a report: without paths, at most `most` bytes and no character cut in two.
+fn _said(s: str, most: int) -> str {
+	let clean = without_paths(s)
+	var end = min(len(clean), most)
+	if end<len(clean) {
+		while end>0&&(int(clean[end])&0xC0)==0x80 { end-- }
+	}
+	return game_data.quoted(clean[..end])
+}
+
+fn _yes(v: f64) -> str = v>0.0 ? "true" : "false"
+
+// What every report starts with. about: the game, its version, the engine, the build, then of the device the platform, the
+// system, the model, the graphics and what draws; size: its cores and memory in MiB.
+fn _head(kind, session: str, about: [str], size: [long]) -> str {
+	let game = $"\"game\":{_said(about[0], 128)},\"version\":{_said(about[1], 32)},\"engine\":{_said(about[2], 32)}"
+	let device = $"\"platform\":{_said(about[4], 16)},\"os\":{_said(about[5], 32)},\"model\":{_said(about[6], 64)}"
+	let drawn = $"\"gpu\":{_said(about[7], 96)},\"backend\":{_said(about[8], 16)},\"cores\":{size[0]},\"ramMiB\":{size[1]}"
+	let start = $"\"schema\":{SCHEMA},\"kind\":\"{kind}\",\"session\":{_said(session, 32)}"
+	return $"{start},{game},\"build\":{_said(about[3], 64)},\"device\":{{{device},{drawn}}}"
+}
+
+fn _worst(row: [f64]) -> str {
+	let names = heat_names()
+	var i = len(names)-1
+	while i>0&&!(row[HEAT+i]>0.0) { i-- }
+	return names[i]
+}
+
+// The report of one interval of a session. steps: how many frames each step has; row: the numbers named above.
+fn interval(session: str, number: long, about: [str], size: [long], steps: [int], row: [f64]) -> str {
+	let count = row[COUNT]
+	let at: fn(f64) -> str = q => decimal(percentile(steps, count, row[LONGEST], q), 2)
+	let mean = decimal(count>0.0 ? row[SUM]/count : 0.0, 2)
+	let times = $"\"p50Ms\":{at(0.5)},\"p95Ms\":{at(0.95)},\"p99Ms\":{at(0.99)},\"maxMs\":{decimal(row[LONGEST], 2)}"
+	let slow = $"\"over33\":{long(row[OVER_33])},\"over50\":{long(row[OVER_50])}"
+	let left = row[LEFT]>=0.0 ? ",\"availMiB\":"+decimal(row[LEFT], 1) : ""
+	let used = $"\"rssMiB\":{decimal(row[MEMORY], 1)},\"peakMiB\":{decimal(row[PEAK], 1)}{left}"
+	let heat = [$"\"known\":{_yes(row[HEAT_KNOWN])}"]
+	let names = heat_names()
+	for i in 1..len(names) { push(heat, $"\"{names[i]}Sec\":{decimal(row[HEAT+i], 1)}") }
+	push(heat, $"\"worst\":\"{_worst(row)}\"")
+	return join([
+		$"{{{_head("interval", session, about, size)}",
+		$"\"seq\":{number},\"durationSec\":{decimal(row[LASTED], 1)}",
+		$"\"frames\":{{\"count\":{long(count)},\"meanMs\":{mean},{times},{slow}}}",
+		$"\"memory\":{{\"known\":{_yes(row[MEMORY_KNOWN])},{used}}}",
+		$"\"thermal\":{{{join(heat, ",")}}}",
+		$"\"throttled\":{_yes(row[THROTTLED])},\"throttleSec\":{decimal(row[THROTTLED], 1)}}}"
+		], ",")
+}
+
+fn crash_report(c: Crash, about: [str], size: [long]) -> str {
+	let frames = map(c.frames[..min(len(c.frames), MOST_FRAMES)], f => _said(f, 200))
+	let uptime = c.uptime>=0.0 ? ",\"uptimeSec\":"+decimal(c.uptime, 1) : ""
+	let what = $"\"type\":{_said(c.kind, 16)},\"name\":{_said(c.name, 64)},\"message\":{_said(c.message, 512)}"
+	return $"{{{_head("crash", c.session, about, size)},\"crash\":{{{what},\"frames\":[{join(frames, ",")}]{uptime}}}}}"
+}
+
+fn _mixed(h: u64, s: str) -> u64 {
+	var out = h
+	for i in 0..len(s) { out = (out^u64(s[i]))*1099511628211 }
+	return (out^255)*1099511628211
+}
+
+// Crashes with the same key are the same one: the kind, the name and the first six places of the stack. FNV-1a from the start number that the server uses too.
+fn signature(c: Crash) -> u64 {
+	var h = _mixed(_mixed(u64(1469598103934665603), c.kind), c.name)
+	for f in c.frames[..min(len(c.frames), 6)] { h = _mixed(h, without_paths(split(f, " ")[0])) }
+	return h
+}
+
+// Reads what CrashCapture wrote: a word and its value on each line. None if it is no such file or says no kind.
+fn read_crash(all: str) -> Crash? {
+	let c = Crash { session: "", kind: "", name: "", message: "", frames: [], uptime: -1.0 }
+	var ours = false
+	var from = 0
+	while from<len(all) {
+		var gap = from
+		while gap<len(all)&&all[gap]!='\n'&&all[gap]!=' ' { gap++ }
+		var next = gap
+		while next<len(all)&&all[next]!='\n' { next++ }
+		let end = next>from&&all[next-1]=='\r' ? next-1 : next
+		let value = gap<end ? all[gap+1..end] : ""
+		match all[from..min(gap, end)] {
+			"frame" => {
+				if len(c.frames)<MOST_FRAMES { push(c.frames, without_paths(value)) }
+			}
+			"aiverse-crash" => { ours = true }
+			"session" => { c.session = value }
+			"type" => { c.kind = value }
+			"name" => { c.name = value }
+			"message" => { c.message = without_paths(value) }
+			"uptime" => { c.uptime = is_f64(value) ? f64(value) : 0.0 }
+			_ => {}
+		}
+		from = next+1
+	}
+	return ours&&c.kind!="" ? c : none
+}
+
+// May reports go to this address? Only https, and http for a server on the same machine.
+fn may_send_to(url: str) -> bool {
+	if starts_with(url, "https://") { return len(url)>8 }
+	if !starts_with(url, "http://") { return false }
+	var end = 7
+	while end<len(url)&&url[end]!='/'&&url[end]!='?'&&url[end]!='#' { end++ }
+	let host = url[7..end]
+	let stop = find(host, starts_with(host, "[") ? "]" : ":")
+	let name = starts_with(host, "[") ? host[..stop+1] : stop<0 ? host : host[..stop]
+	return name=="localhost"||name=="127.0.0.1"||name=="[::1]"
+}
+
+test "numbers are rounded as printf does it" {
+	assert decimal(0.125, 2)=="0.12"&&decimal(0.375, 2)=="0.38"&&decimal(1.005, 2)=="1.00"&&decimal(0.995, 2)=="0.99"
+	assert decimal(0.25, 1)=="0.2"&&decimal(9.96, 1)=="10.0"&&decimal(2.5, 0)=="2"&&decimal(3.5, 0)=="4"&&decimal(-1.5, 1)=="-1.5"
+}
+
+test "paths leave only their last name" {
+	assert without_paths("open /data/user/0/save.bin")=="open save.bin"
+	assert without_paths("C:\\a\\b.dll crashed, path=/home/u/x")=="b.dll crashed, path=x"
+	assert without_paths("40 km/h, 1/2 done, a / b")=="40 km/h, 1/2 done, a / b"
+	assert without_paths("in /home/")=="in <path>"
+}
+
+test "a crash is read and named" {
+	let c = read_crash("aiverse-crash 1\r\ntype signal\nname SIGSEGV\nuptime 12.5\nframe libgame.so+0x1234 _ZN4game4tickEv\nframe libc.so.6+0x29d90\n")
+	if let crash = c {
+		assert crash.uptime==12.5&&len(crash.frames)==2&&signature(crash)==0x380c46fe185a03ca
+	} else { assert false }
+	assert read_crash("type signal\n")==none
+}
+
+test "only safe addresses get reports" {
+	assert may_send_to("https://t.example.com/r")&&may_send_to("http://localhost:8791/r")&&may_send_to("http://[::1]:80/r")
+	assert !may_send_to("http://localhost.example.com/r")&&!may_send_to("http://t.example.com/r")&&!may_send_to("https://")
+}

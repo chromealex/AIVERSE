@@ -66,19 +66,10 @@ std::string randomId() {
     std::snprintf(buf, sizeof buf, "%016llx", static_cast<unsigned long long>(gen()));
     return buf;
 }
-bool isLocalHost(const std::string& host) { return host == "localhost" || host == "127.0.0.1" || host == "[::1]"; }
 }  // namespace
 
 // --- config ----------------------------------------------------------------------------------------------------
-bool Config::endpointAllowed(const std::string& url) {
-    if (url.rfind("https://", 0) == 0) return url.size() > 8;
-    if (url.rfind("http://", 0) != 0) return false;
-    std::string host = url.substr(7);
-    host = host.substr(0, host.find_first_of("/?#"));
-    if (host.size() && host[0] != '[') host = host.substr(0, host.find(':'));
-    else host = host.substr(0, host.find(']') + 1);
-    return isLocalHost(host);
-}
+bool Config::endpointAllowed(const std::string& url) { return sendAllowed(url); }
 
 Config Config::parse(const std::string& sectionJson) {
     Config c;
@@ -178,7 +169,7 @@ void Session::closeInterval(double nowSec) {
     if (intervalStart_ < 0) return;
     cur_.durationSec = nowSec - intervalStart_;
     if (cur_.frames.count > 0 && cur_.durationSec >= 1.0)
-        enqueue(json::dump(intervalJson(id_, ++seq_, build_, device_, cur_)), "interval");
+        enqueue(intervalJson(id_, ++seq_, build_, device_, cur_), "interval");
     const double rss = cur_.rssMiB;
     const bool memKnown = cur_.memoryKnown;
     cur_ = IntervalStats{};
@@ -205,7 +196,7 @@ void Session::update(double nowSec, const std::function<VitalsSample()>& sample)
 
 void Session::addCrash(const CrashRecord& crash) {
     if (!active()) return;
-    enqueue(json::dump(crashJson(crash, build_, device_)), "crash");
+    enqueue(crashJson(crash, build_, device_), "crash");
 }
 
 void Session::flush(double nowSec) {
@@ -287,7 +278,7 @@ SessionStatus Session::status() const {
 std::string Session::intervalPreview() const {
     IntervalStats copy = cur_;
     copy.durationSec = intervalStart_ < 0 || lastSample_ < 0 ? 0 : lastSample_ - intervalStart_;
-    return json::dump(intervalJson(id_, seq_ + 1, build_, device_, copy));
+    return intervalJson(id_, seq_ + 1, build_, device_, copy);
 }
 
 std::string Session::statusJson() const {
