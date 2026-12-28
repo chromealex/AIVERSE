@@ -23,6 +23,14 @@ NEMI_MSL_SOURCE(R"(struct Rays {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint mixed(uint v) {
+    uint x = v;
+    x = (x ^ (x >> 16)) * 2146121005u;
+    x = (x ^ (x >> 15)) * 2221713035u;
+    return x ^ (x >> 16);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], device float4* rays [[buffer(0)]], const device Probe* probes [[buffer(1)]], constant Rays& params [[buffer(8)]]) {
     uint i = id.x;
@@ -81,6 +89,12 @@ NEMI_MSL_SOURCE(R"(struct Query {
 NEMI_MSL_SOURCE(R"(struct Counts {
     uint4 counts;
 };
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool finite(float4 v) {
+    uint e = uint(2139095040);
+    return ((((as_type<uint>(v.x) & e) != e) && ((as_type<uint>(v.y) & e) != e)) && ((as_type<uint>(v.z) & e) != e)) && ((as_type<uint>(v.w) & e) != e);
+}
 
 )"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
@@ -479,12 +493,6 @@ NEMI_MSL_SOURCE(R"(struct Pixels {
     uint4 extent;
     uint4 who;
 };
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool finite(float4 v) {
-    uint e = uint(2139095040);
-    return ((((as_type<uint>(v.x) & e) != e) && ((as_type<uint>(v.y) & e) != e)) && ((as_type<uint>(v.z) & e) != e)) && ((as_type<uint>(v.w) & e) != e);
-}
 
 )"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
@@ -1727,67 +1735,67 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel sendRays() {
-    return {joined(kMetal, {0, 1, 2, 3}),
+    return {joined(kMetal, {0, 1, 2, 3, 4}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5}), 2};
 }
 
 inline Kernel evidence() {
-    return {joined(kMetal, {0, 4, 5}),
+    return {joined(kMetal, {0, 5, 6}),
             joined(kGlsl, {0, 6, 7, 8, 9}), 2};
 }
 
 inline Kernel hitQueries() {
-    return {joined(kMetal, {0, 6, 7, 8}),
+    return {joined(kMetal, {0, 7, 8, 9, 10}),
             joined(kGlsl, {0, 10, 11, 12, 13, 14, 15}), 3};
 }
 
 inline Kernel lightBack() {
-    return {joined(kMetal, {0, 9, 10, 11}),
+    return {joined(kMetal, {0, 11, 12, 13}),
             joined(kGlsl, {0, 16, 11, 17, 18, 19, 20}), 4};
 }
 
 inline Kernel intoLight() {
-    return {joined(kMetal, {0, 12, 13, 14, 15, 16}),
+    return {joined(kMetal, {0, 14, 15, 16, 17, 18}),
             joined(kGlsl, {21, 22, 23, 24, 25, 26, 27, 28, 29}), 2, 64, 1, 1, 0};
 }
 
 inline Kernel intoDistances() {
-    return {joined(kMetal, {0, 12, 13, 14, 15, 17}),
+    return {joined(kMetal, {0, 14, 15, 16, 17, 19}),
             joined(kGlsl, {21, 22, 23, 30, 25, 26, 27, 28, 31}), 2, 64, 1, 1, 0};
 }
 
 inline Kernel blend() {
-    return {joined(kMetal, {0, 18, 19}),
+    return {joined(kMetal, {0, 20, 21}),
             joined(kGlsl, {21, 32, 33, 34, 35, 36}), 0, 64, 1, 1, 2};
 }
 
 inline Kernel scroll() {
-    return {joined(kMetal, {0, 20, 21}),
+    return {joined(kMetal, {0, 22, 23}),
             joined(kGlsl, {21, 37, 38, 39, 40, 41}), 1, 64, 1, 1, 1};
 }
 
 inline Kernel ask() {
-    return {joined(kMetal, {0, 1, 6, 22, 23, 24, 13, 25, 26, 27}),
+    return {joined(kMetal, {0, 1, 7, 24, 25, 26, 15, 27, 28, 29}),
             joined(kGlsl, {21, 42, 43, 44, 45, 46, 47, 26, 48, 49, 50, 51, 52}), 3, 64, 1, 0, 2};
 }
 
 inline Kernel twoGrids() {
-    return {joined(kMetal, {0, 6, 28, 29}),
+    return {joined(kMetal, {0, 7, 30, 25, 31}),
             joined(kGlsl, {0, 53, 54, 55, 18, 56, 48, 57}), 4};
 }
 
 inline Kernel pixelQueries() {
-    return {joined(kMetal, {0, 6, 30, 31, 13, 14, 32}),
+    return {joined(kMetal, {0, 7, 32, 9, 15, 16, 33}),
             joined(kGlsl, {21, 58, 59, 60, 61, 14, 26, 27, 62}), 1, 64, 1, 0, 2};
 }
 
 inline Kernel receivers() {
-    return {joined(kMetal, {0, 6, 33, 34}),
+    return {joined(kMetal, {0, 7, 34, 9, 35}),
             joined(kGlsl, {21, 63, 64, 65, 66, 67, 68, 69, 70, 14, 71}), 4, 64, 1, 0, 3};
 }
 
 inline Kernel changes() {
-    return {joined(kMetal, {0, 33, 35}),
+    return {joined(kMetal, {0, 34, 36}),
             joined(kGlsl, {21, 72, 73, 74, 75, 76, 70, 77}), 4, 64, 1, 1, 0};
 }
 

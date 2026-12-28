@@ -310,6 +310,11 @@ NEMI_MSL_SOURCE(R"(struct S1_Item {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Item empty(uint4 info) {
+    return S1_Item{float4(0.0f), float4(0.0f), info};
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Node* nodes [[buffer(0)]], device S1_Item* wide [[buffer(1)]], device S1_Item* entries [[buffer(2)]], device uint* work [[buffer(3)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -1316,17 +1321,17 @@ inline Kernel finish() {
 }
 
 inline Kernel flatten() {
-    return {joined(kMetal, {0, 23, 11, 2, 24}),
+    return {joined(kMetal, {0, 23, 11, 2, 24, 25}),
             joined(kGlsl, {0, 28, 29, 30, 14, 3, 31, 32}), 4};
 }
 
 inline Kernel updateLeaves() {
-    return {joined(kMetal, {0, 1, 11, 2, 25}),
+    return {joined(kMetal, {0, 1, 11, 2, 4, 26}),
             joined(kGlsl, {0, 11, 33, 3, 5, 34}), 2};
 }
 
 inline Kernel updateRound() {
-    return {joined(kMetal, {0, 11, 2, 17, 18, 26, 27}),
+    return {joined(kMetal, {0, 11, 2, 17, 18, 27, 28}),
             joined(kGlsl, {0, 21, 35, 3, 22, 23, 36, 37}), 2};
 }
 

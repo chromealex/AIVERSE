@@ -111,9 +111,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Pass& u [[bu
     return float4(c * w, 1.0f);
 }
 
-inline __attribute__((always_inline)) float3 ghost(texture2d<float> picture, sampler picture_sampler, float2 q, float2 off, float flip) {
-    return float3(picture.sample(picture_sampler, turned(clamp(q + off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).x, picture.sample(picture_sampler, turned(clamp(q, float2(0.0f), float2(1.0f)), flip), level(0.0f)).y, picture.sample(picture_sampler, turned(clamp(q - off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).z);
-}
 )");
 
 } // namespace prefilter
@@ -212,9 +209,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Pass& u [[bu
     return float4(c * 0.125f, 1.0f);
 }
 
-inline __attribute__((always_inline)) float3 ghost(texture2d<float> picture, sampler picture_sampler, float2 q, float2 off, float flip) {
-    return float3(picture.sample(picture_sampler, turned(clamp(q + off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).x, picture.sample(picture_sampler, turned(clamp(q, float2(0.0f), float2(1.0f)), flip), level(0.0f)).y, picture.sample(picture_sampler, turned(clamp(q - off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).z);
-}
 )");
 
 } // namespace down
@@ -319,9 +313,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Pass& u [[bu
     return float4(c * (u.p0.x / 12.0f) + level_.sample(level_sampler, uv, level(0.0f)).xyz, 1.0f);
 }
 
-inline __attribute__((always_inline)) float3 ghost(texture2d<float> picture, sampler picture_sampler, float2 q, float2 off, float flip) {
-    return float3(picture.sample(picture_sampler, turned(clamp(q + off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).x, picture.sample(picture_sampler, turned(clamp(q, float2(0.0f), float2(1.0f)), flip), level(0.0f)).y, picture.sample(picture_sampler, turned(clamp(q - off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).z);
-}
 )");
 
 } // namespace up
@@ -476,9 +467,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Pass& u [[bu
     return float4(c, 1.0f);
 }
 
-inline __attribute__((always_inline)) float3 ghost(texture2d<float> picture, sampler picture_sampler, float2 q, float2 off, float flip) {
-    return float3(picture.sample(picture_sampler, turned(clamp(q + off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).x, picture.sample(picture_sampler, turned(clamp(q, float2(0.0f), float2(1.0f)), flip), level(0.0f)).y, picture.sample(picture_sampler, turned(clamp(q - off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).z);
-}
 )");
 
 } // namespace blur
@@ -589,9 +577,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Pass& u [[bu
     return float4(c * (m * fall), 1.0f);
 }
 
-inline __attribute__((always_inline)) float3 ghost(texture2d<float> picture, sampler picture_sampler, float2 q, float2 off, float flip) {
-    return float3(picture.sample(picture_sampler, turned(clamp(q + off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).x, picture.sample(picture_sampler, turned(clamp(q, float2(0.0f), float2(1.0f)), flip), level(0.0f)).y, picture.sample(picture_sampler, turned(clamp(q - off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).z);
-}
 )");
 
 } // namespace shafts_mask
@@ -732,9 +717,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Pass& u [[bu
     return float4(acc * (u.p0.w / u.p0.x), 1.0f);
 }
 
-inline __attribute__((always_inline)) float3 ghost(texture2d<float> picture, sampler picture_sampler, float2 q, float2 off, float flip) {
-    return float3(picture.sample(picture_sampler, turned(clamp(q + off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).x, picture.sample(picture_sampler, turned(clamp(q, float2(0.0f), float2(1.0f)), flip), level(0.0f)).y, picture.sample(picture_sampler, turned(clamp(q - off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).z);
-}
 )");
 
 } // namespace shafts
@@ -1071,10 +1053,6 @@ vertex S1_Corner vs_main(screen_vertex_in in_ [[stage_in]]) {
 
 inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
     return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
-}
-
-inline __attribute__((always_inline)) float3 ghost(texture2d<float> picture, sampler picture_sampler, float2 q, float2 off, float flip) {
-    return float3(picture.sample(picture_sampler, turned(clamp(q + off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).x, picture.sample(picture_sampler, turned(clamp(q, float2(0.0f), float2(1.0f)), flip), level(0.0f)).y, picture.sample(picture_sampler, turned(clamp(q - off, float2(0.0f), float2(1.0f)), flip), level(0.0f)).z);
 }
 
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u [[buffer(1)]], texture2d<float> picture [[texture(0)]]) {

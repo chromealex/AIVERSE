@@ -1166,7 +1166,7 @@ do not merge into main without explicit user approval.
 `Renderer3D::renderCurrentFrameReactiveMask()` now prepares a
 separate rigid `objectMotionReactiveCutoutPipeline_` for
 `AlphaMode::Mask` and object-space `dissolve>0`.
-The `Renderer3DReactiveShaders.h` cutout GLSL and Metal
+The `shaders/object_cover.fdg` cutout GLSL and Metal
 variants reproduce material base-alpha/texture-alpha cutoff,
 standard KHR UV offset/scale/rotation, vertex alpha/AO
 rules, TeamMode::BaseAlpha / VertexAlpha overrides, the
@@ -1230,16 +1230,10 @@ features, then enter the common native test phase.
 
 ## Stage 64 — reactive animated alpha/dissolve and actor reveal
 
-Do NOT mutate normal `Renderer3DMotionShaders.h` or the
-established object velocity pipeline to achieve reactive material
-parity. Stage 64 creates *reactive-only shader variants* via
-`reactive_shaders::animatedVertexGlsl(source,baked)` and
-`reactive_shaders::animatedMsl(source,baked)`.
-These adapt existing skin/morph/baked vertex shaders and preserve
-current deformed model-space pose, UV and vertex color alpha.
-They deliberately return empty strings when source anchors
-change; the render path skips such an invalid pipeline rather
-than silently publishing an unshaded mask.
+The programs `posed` and `clip` of `shaders/object_cover.fdg` draw reactive coverage of animated models with the pose,
+UV and vertex alpha of the current frame. `shaders/model_pose.fdg` has skin, morph targets and baked clips for them and for
+`shaders/object_motion.fdg`; `shaders/model_cover.fdg` has the pixels that a model leaves out (LOD pattern, dissolve, Actor
+Reveal, alpha cutoff). Change those files, not one of the programs, so that velocity and coverage stay alike.
 
 The animated fragment has a 160-byte `ReactiveAnimatedU1`:
 `lod,uv0,uv1,maskInfo,world,reveal,revealAxis`.
@@ -1401,7 +1395,7 @@ No merge to main/base without explicit user permission.
 ## Source tree and compatibility
 
 - Canonical core: `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `shaders/prisma_*.fdg`, `PrismaVolumes.h`.
-- Temporal/screen-space: `PrismaScreenLighting.{h,cpp}`, `PrismaScreenLightingShaders.h`.
+- Temporal/screen-space: `PrismaScreenLighting.{h,cpp}`, `shaders/prisma_light.fdg`.
 - Legacy `PostFx*.h`, `ScreenLighting.h` and old ops header are compatibility-only; legacy .cpp shims have no definitions. New engine changes MUST go in PRISMA files.
 - The volume stack remains GPU-free. The main PRISMA chain includes **source-level, experimental** Auto Exposure, DoF, camera/object motion blur, Stages 42–43 native temporal resolve/jitter, Stage 44 temporal upscaling and Stage 45 opt-in **whole-GPU-frame adaptive scale**. RenderGraph execution is partially opt-in; a production-grade dynamic resolution/TSR/FSR system is **not** implemented. Native builds and GPU parity tests remain unrun for these stages; never label them verified or production-ready.
 

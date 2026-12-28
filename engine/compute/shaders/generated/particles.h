@@ -494,17 +494,17 @@ inline Kernel moveToImage() {
 }
 
 inline Kernel moveToBuffer() {
-    return {joined(kMetal, {0, 1, 5}),
+    return {joined(kMetal, {0, 1, 3, 5}),
             joined(kGlsl, {9, 10, 11, 12, 13, 14, 15, 16}), 4};
 }
 
 inline Kernel packSeen() {
-    return {joined(kMetal, {0, 6, 7, 8}),
+    return {joined(kMetal, {0, 6, 7, 2, 8}),
             joined(kGlsl, {0, 17, 18, 19, 20, 21, 6, 22}), 2, 64, 1, 1, 1};
 }
 
 inline Kernel sortByDepth() {
-    return {joined(kMetal, {0, 9, 10, 11}),
+    return {joined(kMetal, {0, 9, 10, 2, 11}),
             joined(kGlsl, {0, 23, 18, 24, 25, 6, 26}), 1, 64, 1, 1, 1};
 }
 

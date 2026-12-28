@@ -3841,7 +3841,7 @@ Stage 54 не изменялись.
 
 **Фактически выполнено:** GitHub readback
 `Renderer3D.{h,cpp}`,
-`Renderer3DReactiveShaders.h`,
+`shaders/object_cover.fdg`,
 `ModelShaders.h` и `Model.h`;
 **51/51 static source-presence, binding и
 ownership checks**, статический баланс
@@ -3868,25 +3868,12 @@ Stage 63: animated skin/morph/baked reactive coverage раньше
 
 ### Reactive-only vertex stage
 
-`Renderer3DReactiveShaders.h` теперь предоставляет две
-проверяемые функции генерации:
-`reactive_shaders::animatedVertexGlsl(source,baked)` и
-`reactive_shaders::animatedMsl(source,baked)`.
-Они принимают существующие `kDeformedVS/kDeformedMSL`
-или `kBakedVS/kBakedMSL`, подставляют UV
-(`ModelVertex` атрибут 2), vertex color/alpha
-(атрибут 4) и **current deformed object-space pose**,
-сохраняя прежние skin/morph/baked источники
-(атрибуты 5/6, U0/U3/U4/U5 и texture 7/8).
-Результирующие локальные текстовые варианты
-передаются в `createShader`; оригинальные
-motion shaders и velocity output остаются прежними.
-Если ожидаемый source anchor отсутствует, генератор
-возвращает пустую строку, а Renderer3D не
-создаёт невалидную реактивную pipeline.
+Программы `posed` и `clip` в `shaders/object_cover.fdg` получают позу, UV
+(`ModelVertex` атрибут 2) и alpha вершины (атрибут 4) текущего кадра.
+Скелет, morph и baked clips они берут из `shaders/model_pose.fdg`, как и
+программы `shaders/object_motion.fdg` (атрибуты 5/6, U0/U3/U4/U5 и texture 7/8).
 
-`kAnimatedFS` (GLSL) и создаваемый MSL fragment
-используют новый `ReactiveAnimatedU1`, 160 bytes:
+Их fragment shader использует новый `ReactiveAnimatedU1`, 160 bytes:
 `lod[4],uv0[4],uv1[4],maskInfo[4],world[16],
 reveal[4],revealAxis[4]`. Он занимает
 обычный uniform slot 1 (Metal buffer 2), не

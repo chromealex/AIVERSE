@@ -426,7 +426,6 @@ void main() {
 )";
 
 inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"(
-#if NEMI_HDR
 struct Air {
     float4x4 model;
     float4 body;
@@ -459,34 +458,6 @@ struct AirCorner {
     float4 position [[position]];
     float3 place [[user(locn0)]];
 };
-
-inline __attribute__((always_inline)) float random(float3 p) {
-    float3 q = fract(p * 0.3183099f + 0.1f) * 17.0f;
-    return fract(q.x * q.y * q.z * (q.x + q.y + q.z));
-}
-
-inline __attribute__((always_inline)) float3 stars(float3 way, float scale, float share) {
-    float3 q = way * scale;
-    float3 cell = floor(q);
-    if (random(cell) > share) {
-        return float3(0.0f);
-    }
-    float3 star = cell + 0.5f + (float3(random(cell + 1.7f), random(cell + 3.1f), random(cell + 5.3f)) - 0.5f) * 0.7f;
-    float bright = (1.0f - smoothstep(0.0f, 0.12f, length(q - star))) * (0.4f + 0.6f * random(cell + 9.0f));
-    return mix(float3(0.75f, 0.82f, 1.0f), float3(1.0f, 0.85f, 0.7f), random(cell + 11.0f)) * bright;
-}
-
-inline __attribute__((always_inline)) float3 encode(float3 c) {
-    {
-        return max(c, float3(0.0f));
-    }
-}
-
-inline __attribute__((always_inline)) float3 tone(float3 c, bool map) {
-    {
-        return max(c, float3(0.0f));
-    }
-}
 
 struct air_vertex_in {
     float3 at [[attribute(0)]];
@@ -529,109 +500,6 @@ fragment float4 fs_main(AirCorner corner [[stage_in]], constant Air& air [[buffe
     float k = clamp(long_, 0.0f, 1.0f);
     return float4(air.colour.xyz * (k * k * 1.4f + k * 0.25f) * lit * air.shell.y + float3(1.0f, 0.75f, 0.5f) * toward * k * lit * 0.5f * air.shell.y, 1.0f);
 }
-#else
-struct Air {
-    float4x4 model;
-    float4 body;
-    float4 shell;
-    float4 colour;
-    float4 sun;
-};
-
-struct S2_Frame {
-    float4x4 view_projection;
-    float4x4 sun_projection;
-    float4x4 from_clip;
-    float4 sun;
-    float4 sun_colour;
-    float4 sky;
-    float4 ground;
-    float4 fog;
-    float4 eye;
-    float4 shadow;
-    float4 quality;
-    float4 field;
-    float4 field_height;
-    float4 view;
-    float4 screen_rays;
-    float4x4 far_sun_projection;
-    float4 far_sun;
-};
-
-struct AirCorner {
-    float4 position [[position]];
-    float3 place [[user(locn0)]];
-};
-
-inline __attribute__((always_inline)) float random(float3 p) {
-    float3 q = fract(p * 0.3183099f + 0.1f) * 17.0f;
-    return fract(q.x * q.y * q.z * (q.x + q.y + q.z));
-}
-
-inline __attribute__((always_inline)) float3 stars(float3 way, float scale, float share) {
-    float3 q = way * scale;
-    float3 cell = floor(q);
-    if (random(cell) > share) {
-        return float3(0.0f);
-    }
-    float3 star = cell + 0.5f + (float3(random(cell + 1.7f), random(cell + 3.1f), random(cell + 5.3f)) - 0.5f) * 0.7f;
-    float bright = (1.0f - smoothstep(0.0f, 0.12f, length(q - star))) * (0.4f + 0.6f * random(cell + 9.0f));
-    return mix(float3(0.75f, 0.82f, 1.0f), float3(1.0f, 0.85f, 0.7f), random(cell + 11.0f)) * bright;
-}
-
-inline __attribute__((always_inline)) float3 encode(float3 c) {
-    return sqrt(c);
-}
-
-inline __attribute__((always_inline)) float3 tone(float3 c, bool map) {
-    if (map) {
-        return clamp(c * (2.51f * c + 0.03f) / (c * (2.43f * c + 0.59f) + 0.14f), float3(0.0f), float3(1.0f));
-    }
-    return clamp(c, float3(0.0f), float3(1.0f));
-}
-
-struct air_vertex_in {
-    float3 at [[attribute(0)]];
-};
-
-vertex AirCorner vs_main(air_vertex_in in_ [[stage_in]], constant Air& air [[buffer(1)]], constant S2_Frame& frame [[buffer(2)]]) {
-    float3 at = in_.at;
-    float4 place = air.model * float4(at, 1.0f);
-    return AirCorner{frame.view_projection * place, place.xyz};
-}
-
-fragment float4 fs_main(AirCorner corner [[stage_in]], constant Air& air [[buffer(1)]], constant S2_Frame& frame [[buffer(2)]]) {
-    float3 way = normalize(corner.place - frame.eye.xyz);
-    float3 from = frame.eye.xyz - air.body.xyz;
-    float outer = air.shell.x;
-    float inner = air.body.w;
-    float b = dot(from, way);
-    float inside = b * b - (dot(from, from) - outer * outer);
-    if (inside <= 0.0f) {
-        if (true) {
-            discard_fragment();
-            return float4(0.0f);
-        }
-    }
-    float half_ = sqrt(max(inside, 0.0f));
-    float first = max((-b) - half_, 0.0f);
-    float last = (-b) + half_;
-    float hits = b * b - (dot(from, from) - inner * inner);
-    if (hits > 0.0f) {
-        float ground = (-b) - sqrt(hits);
-        if (ground > 0.0f) {
-            last = min(last, ground);
-        }
-    }
-    float long_ = max(last - first, 0.0f) / (2.0f * sqrt(max(outer * outer - inner * inner, 0.0001f)));
-    float3 up = normalize(from + way * (0.5f * (first + last)));
-    float3 sun = normalize(air.sun.xyz);
-    float lit = smoothstep(-0.35f, 0.25f, dot(up, sun));
-    float toward = powr(max(dot(way, sun), 0.0f), 6.0f);
-    float k = clamp(long_, 0.0f, 1.0f);
-    return float4(air.colour.xyz * (k * k * 1.4f + k * 0.25f) * lit * air.shell.y + float3(1.0f, 0.75f, 0.5f) * toward * k * lit * 0.5f * air.shell.y, 1.0f);
-}
-#endif
 )");
 
 } // namespace air

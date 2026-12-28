@@ -290,6 +290,14 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint2* fr
 }
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Triangle sorted_one_buf0(const device S1_Triangle* raw, uint i, Sort sort) {
+    if (i < sort.counts.x) {
+        return raw[sort.first.x + i];
+    }
+    return S1_Triangle{float4(0.0f), float4(0.0f), float4(0.0f)};
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device S1_Triangle* raw [[buffer(0)]], const device uint2* pairs [[buffer(1)]], device S1_Triangle* triangles [[buffer(2)]], constant Sort& sort [[buffer(8)]]) {
     if (id.x >= sort.counts.x) {
@@ -1463,32 +1471,32 @@ inline Kernel merge() {
 }
 
 inline Kernel placePairs() {
-    return {joined(kMetal, {0, 2, 17, 24}),
+    return {joined(kMetal, {0, 2, 17, 24, 25}),
             joined(kGlsl, {0, 30, 31, 3, 23, 32, 33}), 3};
 }
 
 inline Kernel numbers() {
-    return {joined(kMetal, {0, 17, 25}),
+    return {joined(kMetal, {0, 17, 26}),
             joined(kGlsl, {0, 34, 35, 23, 36}), 2};
 }
 
 inline Kernel placeNumbers() {
-    return {joined(kMetal, {0, 2, 17, 26}),
+    return {joined(kMetal, {0, 2, 17, 24, 27}),
             joined(kGlsl, {0, 30, 37, 3, 23, 38, 39}), 3};
 }
 
 inline Kernel copies() {
-    return {joined(kMetal, {0, 10, 27, 28, 29, 12, 14, 3, 30, 31, 32, 33}),
+    return {joined(kMetal, {0, 10, 28, 29, 30, 12, 14, 3, 31, 32, 33, 34}),
             joined(kGlsl, {0, 40, 41, 42, 5, 15, 17, 43, 44}), 2};
 }
 
 inline Kernel quality() {
-    return {joined(kMetal, {0, 10, 34, 14, 3, 30, 35, 36, 37}),
+    return {joined(kMetal, {0, 10, 35, 14, 3, 31, 36, 37, 38}),
             joined(kGlsl, {45, 46, 47, 48, 5, 17, 43, 49, 50, 51}), 2, 32, 1, 0, 0};
 }
 
 inline Kernel joins() {
-    return {joined(kMetal, {0, 10, 38, 12, 14, 3, 30, 39}),
+    return {joined(kMetal, {0, 10, 39, 12, 14, 3, 31, 40}),
             joined(kGlsl, {0, 52, 53, 5, 15, 17, 43, 54}), 1};
 }
 

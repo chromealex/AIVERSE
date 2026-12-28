@@ -17,6 +17,11 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float volume(float3 a, float3 b, float3 c) {
+    return a.x * (b.y * c.z - b.z * c.y) - a.y * (b.x * c.z - b.z * c.x) + a.z * (b.x * c.y - b.y * c.x);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* points [[buffer(0)]], const device float* times [[buffer(1)]], device float4* out [[buffer(2)]], constant Params& params [[buffer(8)]]) {
     if (id.x >= params.info.y) {
@@ -134,6 +139,22 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* p
         }
         out[base + j] = float4(out[base + before].xyz + d * (bone.x / l), a.w);
     }
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float seen_scale_buf0(const device float4* points, const device float4* bones, int base, int j, float sure) {
+    float4 bone = bones[j];
+    int before = int(bone.y);
+    if (before < 0) {
+        return 0.0f;
+    }
+    float4 a = points[base + j];
+    float4 b = points[base + before];
+    if (((a.w < sure) || (b.w < sure)) || (bone.x <= 0.0f)) {
+        return 0.0f;
+    }
+    float3 d = a.xyz - b.xyz;
+    return sqrt(d.x * d.x + d.y * d.y) / bone.x;
 }
 
 )"),
@@ -2155,42 +2176,42 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel smoothPoints() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6}), 3};
 }
 
 inline Kernel evenBones() {
-    return {joined(kMetal, {0, 1, 3}),
+    return {joined(kMetal, {0, 1, 4}),
             joined(kGlsl, {0, 1, 7, 3, 4, 8}), 3};
 }
 
 inline Kernel pictureScale() {
-    return {joined(kMetal, {0, 1, 4}),
+    return {joined(kMetal, {0, 1, 5, 6}),
             joined(kGlsl, {0, 1, 7, 9, 4, 10, 11}), 3};
 }
 
 inline Kernel solve() {
-    return {joined(kMetal, {0, 5, 1, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}),
+    return {joined(kMetal, {0, 7, 1, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}),
             joined(kGlsl, {0, 12, 13, 14, 15, 16, 17, 4, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30}), 6};
 }
 
 inline Kernel fingers() {
-    return {joined(kMetal, {0, 5, 1, 6, 7, 8, 9, 10, 11, 14, 13, 19, 20}),
+    return {joined(kMetal, {0, 7, 1, 8, 9, 10, 11, 12, 13, 16, 15, 21, 22}),
             joined(kGlsl, {0, 31, 13, 32, 33, 4, 18, 19, 20, 21, 22, 23, 25, 26, 34}), 4};
 }
 
 inline Kernel face() {
-    return {joined(kMetal, {0, 1, 21, 22, 23, 24}),
+    return {joined(kMetal, {0, 1, 23, 24, 25, 26}),
             joined(kGlsl, {0, 1, 35, 4, 36, 37, 38, 39}), 2};
 }
 
 inline Kernel smoothFace() {
-    return {joined(kMetal, {0, 1, 25}),
+    return {joined(kMetal, {0, 1, 27}),
             joined(kGlsl, {0, 40, 2, 3, 4, 41}), 3};
 }
 
 inline Kernel keepFeet() {
-    return {joined(kMetal, {0, 1, 26}),
+    return {joined(kMetal, {0, 1, 16, 28}),
             joined(kGlsl, {0, 42, 43, 4, 26, 44}), 2};
 }
 

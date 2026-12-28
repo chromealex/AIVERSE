@@ -372,35 +372,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u 
     return float4(ao, 0.0f, 0.0f, 1.0f);
 }
 
-inline __attribute__((always_inline)) float linear_depth(float d, float n, float f, float ortho) {
-    if (ortho > 0.5f) {
-        return mix(n, f, d);
-    }
-    return n * f / max(f - d * (f - n), 0.0001f);
-}
-
-inline __attribute__((always_inline)) float4 none(float4 color) {
-    return color;
-}
-
-inline __attribute__((always_inline)) float ray_length(float len, float t, float k0, float k1) {
-    return len * t * k1 / max(mix(k0, k1, t), 1e-8f);
-}
-
-inline __attribute__((always_inline)) float luma(float3 c) {
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
-inline __attribute__((always_inline)) float3 bounded(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    float l = luma(c);
-    return select(c, c * (32.0f / l), l > 32.0f);
-}
-
-inline __attribute__((always_inline)) float3 limited(float3 c, float lim) {
-    float l = luma(c);
-    return select(c, c * (lim / l), l > lim);
-}
 )");
 
 } // namespace ambient_occlusion
@@ -587,18 +558,6 @@ inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
     return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
 }
 
-inline __attribute__((always_inline)) float3 world(float2 sp, float d, S1_Space u) {
-    float z = select(d * 2.0f - 1.0f, d, u.cam.w > 0.5f);
-    float4 h = u.ivp0 * (sp.x * 2.0f - 1.0f) + u.ivp1 * (sp.y * 2.0f - 1.0f) + u.ivp2 * z + u.ivp3;
-    return h.xyz / select(1e-7f, h.w, abs(h.w) > 1e-7f);
-}
-
-inline __attribute__((always_inline)) float3 projected(float3 p, S1_Space u) {
-    float4 c = u.vp0 * p.x + u.vp1 * p.y + u.vp2 * p.z + u.vp3;
-    float3 n = c.xyz / select(1e-7f, c.w, c.w > 1e-7f);
-    return float3(n.xy * 0.5f + 0.5f, select(n.z * 0.5f + 0.5f, n.z, u.cam.w > 0.5f));
-}
-
 inline __attribute__((always_inline)) float linear_depth(float d, float n, float f, float ortho) {
     if (ortho > 0.5f) {
         return mix(n, f, d);
@@ -640,28 +599,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u 
     return float4(mix(u.p2.xyz * color.xyz, color.xyz, ao), color.w);
 }
 
-inline __attribute__((always_inline)) float4 none(float4 color) {
-    return color;
-}
-
-inline __attribute__((always_inline)) float ray_length(float len, float t, float k0, float k1) {
-    return len * t * k1 / max(mix(k0, k1, t), 1e-8f);
-}
-
-inline __attribute__((always_inline)) float luma(float3 c) {
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
-inline __attribute__((always_inline)) float3 bounded(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    float l = luma(c);
-    return select(c, c * (32.0f / l), l > 32.0f);
-}
-
-inline __attribute__((always_inline)) float3 limited(float3 c, float lim) {
-    float l = luma(c);
-    return select(c, c * (lim / l), l > lim);
-}
 )");
 
 } // namespace occlusion_apply
@@ -1157,13 +1094,6 @@ inline __attribute__((always_inline)) float3 projected(float3 p, S1_Space u) {
     float4 c = u.vp0 * p.x + u.vp1 * p.y + u.vp2 * p.z + u.vp3;
     float3 n = c.xyz / select(1e-7f, c.w, c.w > 1e-7f);
     return float3(n.xy * 0.5f + 0.5f, select(n.z * 0.5f + 0.5f, n.z, u.cam.w > 0.5f));
-}
-
-inline __attribute__((always_inline)) float linear_depth(float d, float n, float f, float ortho) {
-    if (ortho > 0.5f) {
-        return mix(n, f, d);
-    }
-    return n * f / max(f - d * (f - n), 0.0001f);
 }
 
 inline __attribute__((always_inline)) float4 none(float4 color) {
@@ -1866,13 +1796,6 @@ inline __attribute__((always_inline)) float3 projected(float3 p, S1_Space u) {
     float4 c = u.vp0 * p.x + u.vp1 * p.y + u.vp2 * p.z + u.vp3;
     float3 n = c.xyz / select(1e-7f, c.w, c.w > 1e-7f);
     return float3(n.xy * 0.5f + 0.5f, select(n.z * 0.5f + 0.5f, n.z, u.cam.w > 0.5f));
-}
-
-inline __attribute__((always_inline)) float linear_depth(float d, float n, float f, float ortho) {
-    if (ortho > 0.5f) {
-        return mix(n, f, d);
-    }
-    return n * f / max(f - d * (f - n), 0.0001f);
 }
 
 inline __attribute__((always_inline)) float4 none(float4 color) {
@@ -2599,13 +2522,6 @@ inline __attribute__((always_inline)) float3 projected(float3 p, S1_Space u) {
     return float3(n.xy * 0.5f + 0.5f, select(n.z * 0.5f + 0.5f, n.z, u.cam.w > 0.5f));
 }
 
-inline __attribute__((always_inline)) float linear_depth(float d, float n, float f, float ortho) {
-    if (ortho > 0.5f) {
-        return mix(n, f, d);
-    }
-    return n * f / max(f - d * (f - n), 0.0001f);
-}
-
 inline __attribute__((always_inline)) float4 none(float4 color) {
     {
         return float4(0.0f);
@@ -3014,36 +2930,6 @@ inline __attribute__((always_inline)) float3 projected(float3 p, S1_Space u) {
     return float3(n.xy * 0.5f + 0.5f, select(n.z * 0.5f + 0.5f, n.z, u.cam.w > 0.5f));
 }
 
-inline __attribute__((always_inline)) float linear_depth(float d, float n, float f, float ortho) {
-    if (ortho > 0.5f) {
-        return mix(n, f, d);
-    }
-    return n * f / max(f - d * (f - n), 0.0001f);
-}
-
-inline __attribute__((always_inline)) float4 none(float4 color) {
-    return color;
-}
-
-inline __attribute__((always_inline)) float ray_length(float len, float t, float k0, float k1) {
-    return len * t * k1 / max(mix(k0, k1, t), 1e-8f);
-}
-
-inline __attribute__((always_inline)) float luma(float3 c) {
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
-inline __attribute__((always_inline)) float3 bounded(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    float l = luma(c);
-    return select(c, c * (32.0f / l), l > 32.0f);
-}
-
-inline __attribute__((always_inline)) float3 limited(float3 c, float lim) {
-    float l = luma(c);
-    return select(c, c * (lim / l), l > lim);
-}
-
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler picture_sampler [[sampler(0)]], texture2d<float> before [[texture(1)]], sampler before_sampler [[sampler(1)]], texture2d<float> depth [[texture(2)]], sampler depth_sampler [[sampler(2)]]) {
     float2 s = corner_var.at;
     float2 uv = turned(s, u.px.z);
@@ -3310,42 +3196,6 @@ inline __attribute__((always_inline)) float3 world(float2 sp, float d, S1_Space 
     float z = select(d * 2.0f - 1.0f, d, u.cam.w > 0.5f);
     float4 h = u.ivp0 * (sp.x * 2.0f - 1.0f) + u.ivp1 * (sp.y * 2.0f - 1.0f) + u.ivp2 * z + u.ivp3;
     return h.xyz / select(1e-7f, h.w, abs(h.w) > 1e-7f);
-}
-
-inline __attribute__((always_inline)) float3 projected(float3 p, S1_Space u) {
-    float4 c = u.vp0 * p.x + u.vp1 * p.y + u.vp2 * p.z + u.vp3;
-    float3 n = c.xyz / select(1e-7f, c.w, c.w > 1e-7f);
-    return float3(n.xy * 0.5f + 0.5f, select(n.z * 0.5f + 0.5f, n.z, u.cam.w > 0.5f));
-}
-
-inline __attribute__((always_inline)) float linear_depth(float d, float n, float f, float ortho) {
-    if (ortho > 0.5f) {
-        return mix(n, f, d);
-    }
-    return n * f / max(f - d * (f - n), 0.0001f);
-}
-
-inline __attribute__((always_inline)) float4 none(float4 color) {
-    return color;
-}
-
-inline __attribute__((always_inline)) float ray_length(float len, float t, float k0, float k1) {
-    return len * t * k1 / max(mix(k0, k1, t), 1e-8f);
-}
-
-inline __attribute__((always_inline)) float luma(float3 c) {
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
-inline __attribute__((always_inline)) float3 bounded(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    float l = luma(c);
-    return select(c, c * (32.0f / l), l > 32.0f);
-}
-
-inline __attribute__((always_inline)) float3 limited(float3 c, float lim) {
-    float l = luma(c);
-    return select(c, c * (lim / l), l > lim);
 }
 
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler picture_sampler [[sampler(0)]], texture2d<float> traced [[texture(1)]], sampler traced_sampler [[sampler(1)]], texture2d<float> surface [[texture(2)]], sampler surface_sampler [[sampler(2)]], texture2d<float> weight [[texture(3)]], sampler weight_sampler [[sampler(3)]], texture2d<float> surround [[texture(4)]], sampler surround_sampler [[sampler(4)]], texture2d<float> depth [[texture(5)]], sampler depth_sampler [[sampler(5)]], texture2d<float> aux [[texture(6)]], sampler aux_sampler [[sampler(6)]]) {

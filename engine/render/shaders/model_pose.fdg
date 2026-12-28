@@ -1,0 +1,79 @@
+// Where a point of a model is when its shape is mixed from targets (morph) and its bones move it (skin). The bones come from the engine, or
+// from a picture of a clip that is made in advance.
+
+struct Bones {
+	x: vec4
+	y: vec4
+	z: vec4
+}
+
+// The part i of four. A picked index is written out, for v[i] with an index that is not constant ends the shader compiler of Direct3D 11.
+fn part(v: vec4, i: int) -> float {
+	if i==0 { return v.x }
+	if i==1 { return v.y }
+	if i==2 { return v.z }
+	return v.w
+}
+
+// The weights of four bones, whose sum becomes 1.
+fn shares(weights: vec4) -> vec4 {
+	return weights/max(dot(weights, vec4(1.0)), 0.00001)
+}
+
+// The place of a value in a picture that is as wide as `wide`.
+fn cell(index, wide: int) -> ivec2 {
+	return ivec2(index%wide, index/wide)
+}
+
+// p with its targets. weights: eight in the rows from first. info: first texel, first vertex, count of vertices, count of targets.
+fn mixed(p: vec3, vertex: int, rows: [vec4], first: int, info: vec4, wide: int, targets: texture2d) -> vec3 {
+	var moved = p
+	let own = vertex-int(info.y)
+	for k in 0..8 {
+		if k>=int(info.w) { break }
+		let weight = part(rows[first+k/4], k%4)
+		if weight!=0.0 { moved += weight*load(targets, cell(int(info.x)+(k*int(info.z)+own)*2, wide)).xyz }
+	}
+	return moved
+}
+
+fn posed(p: vec3, bones: Bones) -> vec3 {
+	return vec3(dot(bones.x, vec4(p, 1.0)), dot(bones.y, vec4(p, 1.0)), dot(bones.z, vec4(p, 1.0)))
+}
+
+// The four bones of a vertex as one: rows has three rows for each bone.
+fn bones_of(joints, weights: vec4, rows: [vec4]) -> Bones {
+	var b = Bones { x: vec4(0.0), y: vec4(0.0), z: vec4(0.0) }
+	let share = shares(weights)
+	for k in 0..4 {
+		let w = part(share, k)
+		if w>0.0 {
+			let at = int(part(joints, k)+0.5)*3
+			b.x += rows[at]*w
+			b.y += rows[at+1]*w
+			b.z += rows[at+2]*w
+		}
+	}
+	return b
+}
+
+fn clip_row(clips: texture2d, column: int, when: vec4) -> vec4 {
+	return mix(load(clips, ivec2(column, int(when.x+0.5))), load(clips, ivec2(column, int(when.y+0.5))), when.z)
+}
+
+// The same from a clip. when: the two rows of the picture and how far it is between them. palette: which bone of the clip a joint is.
+fn bones_of_clip(joints, weights: vec4, palette: [vec4], clips: texture2d, when: vec4) -> Bones {
+	var b = Bones { x: vec4(0.0), y: vec4(0.0), z: vec4(0.0) }
+	let share = shares(weights)
+	for k in 0..4 {
+		let w = part(share, k)
+		if w>0.0 {
+			let slot = int(part(joints, k)+0.5)
+			let at = int(part(palette[slot/4], slot%4)+0.5)*3
+			b.x += clip_row(clips, at, when)*w
+			b.y += clip_row(clips, at+1, when)*w
+			b.z += clip_row(clips, at+2, when)*w
+		}
+	}
+	return b
+}

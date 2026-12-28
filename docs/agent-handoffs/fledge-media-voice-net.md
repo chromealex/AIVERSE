@@ -13,7 +13,7 @@ Results (Linux container, x64):
 - Old and new code in one program, 3000 random runs of 30 packets, 8 s of a bad network with real decoding, and 600 steps of a relay:
   the same to the bit, sound included. 1500 of them again after the split into queue and decoder.
 - `tests/fledge/voice_net.cpp` records a digest that the old C++ gives too.
-- CTest: @CTEST@
+- CTest: `voice_core`, `voice_net`, `voice_chat` and 33 of the 34 `fledge_` tests pass; `fledge_shaders_gles` was not built.
 
 NOT RUN: tests that need `nemimcp`, MSVC, macOS, iOS, Android, web, the whole suite.
 

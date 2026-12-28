@@ -8,6 +8,7 @@
 #include "RtScene.h"
 #include "../gfx/GpuTier.h"
 #include "Shaders.h"
+#include "shaders/generated/scene_flat.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -86,10 +87,10 @@ bool Renderer3D::init(gfx::Device& dev) {
             }
             ls.uniformSlots = 3; ls.textureSlots = 7; ls.label = "lit"; // 6: immutable NEREID local flow
             litShader_ = dev.createShader(ls);
-            gfx::ShaderDesc ss; ss.glslVertex = shaders::kShadowVS; ss.glslFragment = shaders::kShadowFS; ss.msl = shaders::kShadowMSL;
+            gfx::ShaderDesc ss; ss.glslVertex = scene_flat::shade::kVertex; ss.glslFragment = scene_flat::shade::kFragment; ss.msl = scene_flat::shade::kMetal;
             ss.uniformSlots = 2; ss.label = "shadow";
             shadowShader_ = dev.createShader(ss);
-            gfx::ShaderDesc cs; cs.glslVertex = shaders::kColorVS; cs.glslFragment = shaders::kColorFS; cs.msl = shaders::kColorMSL;
+            gfx::ShaderDesc cs; cs.glslVertex = scene_flat::lines::kVertex; cs.glslFragment = scene_flat::lines::kFragment; cs.msl = scene_flat::lines::kMetal;
             cs.uniformSlots = 2; cs.label = "color";
             colorShader_ = dev.createShader(cs);
             if (!litShader_.valid() || !shadowShader_.valid() || !colorShader_.valid()) return false;

@@ -1,6 +1,6 @@
 #include "Lights.h"
 #include "../gfx/GpuTier.h"
-#include "LightShaders.h"
+#include "shaders/generated/lamp_draw.h"
 #include "VirtualShadowLightMapShader.h"
 #include "VirtualShadowSurfaceLights.h"
 #include "VirtualShadowLegacyGroundDemand.h"
@@ -73,7 +73,9 @@ bool LightSystem::init(gfx::Device& dev) {
     try {
         initialized = [&]() -> bool {
             gfx::ShaderDesc sd;
-            sd.glslVertex = shaders::kLightMapVS; sd.glslFragment = shaders::kLightMapFS; sd.msl = shaders::kLightMapMSL;
+            // The map of the spot compares while it is read (createTexture with `compare`); Metal reads and compares it itself.
+            const std::string ground = std::string("#define NEMI_HW_SHADOW 1\n") + lamp_draw::ground::kFragment;
+            sd.glslVertex = lamp_draw::ground::kVertex; sd.glslFragment = ground.c_str(); sd.msl = lamp_draw::ground::kMetal;
             sd.uniformSlots = 1; sd.textureSlots = 1; sd.label = "lightmap";   // U0 + tex0: spot shadow
             shader_ = dev.createShader(sd);
             if (!shader_.valid()) return false;
@@ -100,7 +102,7 @@ bool LightSystem::init(gfx::Device& dev) {
             black_ = dev.createTexture(td);
 
             gfx::ShaderDesc hs;
-            hs.glslVertex = shaders::kHaloVS; hs.glslFragment = shaders::kHaloFS; hs.msl = shaders::kHaloMSL;
+            hs.glslVertex = lamp_draw::glow::kVertex; hs.glslFragment = lamp_draw::glow::kFragment; hs.msl = lamp_draw::glow::kMetal;
             hs.uniformSlots = 1; hs.label = "halo";
             haloShader_ = dev.createShader(hs);
             if (!haloShader_.valid()) return false;
@@ -120,7 +122,7 @@ bool LightSystem::init(gfx::Device& dev) {
             haloVB_ = dev.createBuffer(hb);
             smallCap_ = hb.size;
             gfx::ShaderDesc ds = hs;
-            ds.glslFragment = shaders::kDecalFS; ds.msl = shaders::kDecalMSL; ds.label = "contact shadow";
+            ds.glslVertex = lamp_draw::contact::kVertex; ds.glslFragment = lamp_draw::contact::kFragment; ds.msl = lamp_draw::contact::kMetal; ds.label = "contact shadow";
             decalShader_ = dev.createShader(ds);
             if (!decalShader_.valid()) return false;
             gfx::PipelineDesc dp = hp;
@@ -129,7 +131,7 @@ bool LightSystem::init(gfx::Device& dev) {
             dp.label = "contact shadow";
             decalPipe_ = dev.createPipeline(dp);
             gfx::ShaderDesc bs = hs;
-            bs.glslFragment = shaders::kBeamFS; bs.msl = shaders::kBeamMSL; bs.label = "light shaft";
+            bs.glslVertex = lamp_draw::beam::kVertex; bs.glslFragment = lamp_draw::beam::kFragment; bs.msl = lamp_draw::beam::kMetal; bs.label = "light shaft";
             beamShader_ = dev.createShader(bs);
             if (!beamShader_.valid()) return false;
             gfx::PipelineDesc bp = hp;
@@ -477,10 +479,9 @@ bool LightSystem::requestSpotShadowDepthReadback(gfx::Device::DepthReadFn callba
 bool LightSystem::ensureLocalVsmMapPipeline(){
     if(localVsmMapAttempted_)return localVsmMapPipe_.valid();
     localVsmMapAttempted_=true;
-    const auto glsl=local_vsm_light_map_shader::glsl(),msl=local_vsm_light_map_shader::metal();
-    if(glsl.empty()||msl.empty())return false;
+    const std::string ground=std::string("#define NEMI_HW_SHADOW 1\n")+lamp_draw::ground_pages::kFragment;
     gfx::ShaderDesc sd;
-    sd.glslVertex=shaders::kLightMapVS;sd.glslFragment=glsl.c_str();sd.msl=msl.c_str();
+    sd.glslVertex=lamp_draw::ground_pages::kVertex;sd.glslFragment=ground.c_str();sd.msl=lamp_draw::ground_pages::kMetal;
     sd.uniformSlots=1;sd.textureSlots=3;sd.requireLinkedProgram=true;sd.label="legacy local VSM ground light map";
     localVsmMapShader_=dev_->createShader(sd);
     if(!localVsmMapShader_.valid())return false;

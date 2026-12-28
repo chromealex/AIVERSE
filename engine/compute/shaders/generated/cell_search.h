@@ -710,7 +710,7 @@ inline Kernel search() {
 }
 
 inline Kernel descend() {
-    return {joined(kMetal, {0, 1, 8}),
+    return {joined(kMetal, {0, 1, 2, 8}),
             joined(kGlsl, {0, 1, 14, 15, 7, 8, 16}), 3};
 }
 

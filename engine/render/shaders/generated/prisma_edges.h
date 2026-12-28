@@ -155,59 +155,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Pass& u [[bu
     return float4(mix(r, c_m, (1.0f - u.p0.x) * 0.5f), 1.0f);
 }
 
-inline __attribute__((always_inline)) float2 search_uv(float2 e, float offset) {
-    float2 scale = float2(66.0f, 33.0f) * float2(0.5f, -1.0f);
-    float2 bias_ = float2(66.0f, 33.0f) * float2(offset, 1.0f);
-    scale = scale + float2(-1.0f, 1.0f);
-    bias_ = bias_ + float2(0.5f, -0.5f);
-    scale = scale * (1.0f / float2(64.0f, 16.0f));
-    bias_ = bias_ * (1.0f / float2(64.0f, 16.0f));
-    return scale * e + bias_;
-}
-
-inline __attribute__((always_inline)) float2 area_uv(float2 dist, float e1, float e2) {
-    float2 tc = float2(16.0f) * floor(4.0f * float2(e1, e2) + float2(0.5f)) + dist;
-    return tc * (1.0f / float2(160.0f, 560.0f)) + 0.5f * (1.0f / float2(160.0f, 560.0f));
-}
-
-inline __attribute__((always_inline)) float3 tap(texture2d<float> picture, sampler picture_sampler, float2 at, float2 texel, float flip) {
-    return picture.sample(picture_sampler, turned(clamp((at + float2(0.5f)) * texel, float2(0.0f), float2(1.0f)), flip), level(0.0f)).xyz;
-}
-
-inline __attribute__((always_inline)) float fsr_luma(float3 c) {
-    return c.z * 0.5f + (c.x * 0.5f + c.y);
-}
-
-inline __attribute__((always_inline)) float3 quadrant(float w, float l_a, float l_b, float l_c, float l_d, float l_e) {
-    float dc = l_d - l_c;
-    float cb = l_c - l_b;
-    float len_x = max(abs(dc), abs(cb));
-    len_x = 1.0f / max(len_x, 1e-6f);
-    float dir_x = l_d - l_b;
-    len_x = clamp(abs(dir_x) * len_x, 0.0f, 1.0f);
-    len_x *= len_x;
-    float ec = l_e - l_c;
-    float ca = l_c - l_a;
-    float len_y = max(abs(ec), abs(ca));
-    len_y = 1.0f / max(len_y, 1e-6f);
-    float dir_y = l_e - l_a;
-    len_y = clamp(abs(dir_y) * len_y, 0.0f, 1.0f);
-    len_y *= len_y;
-    return float3(dir_x * w, dir_y * w, (len_x + len_y) * w);
-}
-
-inline __attribute__((always_inline)) float4 weighed(float2 off, float2 dir, float2 len, float lob, float clp, float3 c) {
-    float2 v = float2(off.x * dir.x + off.y * dir.y, off.x * (-dir.y) + off.y * dir.x);
-    v = v * len;
-    float d2 = min(v.x * v.x + v.y * v.y, clp);
-    float w_b = 2.0f / 5.0f * d2 - 1.0f;
-    float w_a = lob * d2 - 1.0f;
-    w_b *= w_b;
-    w_a *= w_a;
-    w_b = 25.0f / 16.0f * w_b - (25.0f / 16.0f - 1.0f);
-    float w = w_b * w_a;
-    return float4(c * w, w);
-}
 )");
 
 } // namespace fxaa
@@ -348,10 +295,6 @@ inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
     return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
 }
 
-inline __attribute__((always_inline)) float fxaa_luma(float3 c) {
-    return dot(c, float3(0.299f, 0.587f, 0.114f));
-}
-
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler picture_sampler [[sampler(0)]]) {
     float2 s = corner_var.at;
     float2 t = turned(s, u.px.z);
@@ -376,59 +319,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u 
     return float4(edges, 0.0f, 1.0f);
 }
 
-inline __attribute__((always_inline)) float2 search_uv(float2 e, float offset) {
-    float2 scale = float2(66.0f, 33.0f) * float2(0.5f, -1.0f);
-    float2 bias_ = float2(66.0f, 33.0f) * float2(offset, 1.0f);
-    scale = scale + float2(-1.0f, 1.0f);
-    bias_ = bias_ + float2(0.5f, -0.5f);
-    scale = scale * (1.0f / float2(64.0f, 16.0f));
-    bias_ = bias_ * (1.0f / float2(64.0f, 16.0f));
-    return scale * e + bias_;
-}
-
-inline __attribute__((always_inline)) float2 area_uv(float2 dist, float e1, float e2) {
-    float2 tc = float2(16.0f) * floor(4.0f * float2(e1, e2) + float2(0.5f)) + dist;
-    return tc * (1.0f / float2(160.0f, 560.0f)) + 0.5f * (1.0f / float2(160.0f, 560.0f));
-}
-
-inline __attribute__((always_inline)) float3 tap(texture2d<float> picture, sampler picture_sampler, float2 at, float2 texel, float flip) {
-    return picture.sample(picture_sampler, turned(clamp((at + float2(0.5f)) * texel, float2(0.0f), float2(1.0f)), flip), level(0.0f)).xyz;
-}
-
-inline __attribute__((always_inline)) float fsr_luma(float3 c) {
-    return c.z * 0.5f + (c.x * 0.5f + c.y);
-}
-
-inline __attribute__((always_inline)) float3 quadrant(float w, float l_a, float l_b, float l_c, float l_d, float l_e) {
-    float dc = l_d - l_c;
-    float cb = l_c - l_b;
-    float len_x = max(abs(dc), abs(cb));
-    len_x = 1.0f / max(len_x, 1e-6f);
-    float dir_x = l_d - l_b;
-    len_x = clamp(abs(dir_x) * len_x, 0.0f, 1.0f);
-    len_x *= len_x;
-    float ec = l_e - l_c;
-    float ca = l_c - l_a;
-    float len_y = max(abs(ec), abs(ca));
-    len_y = 1.0f / max(len_y, 1e-6f);
-    float dir_y = l_e - l_a;
-    len_y = clamp(abs(dir_y) * len_y, 0.0f, 1.0f);
-    len_y *= len_y;
-    return float3(dir_x * w, dir_y * w, (len_x + len_y) * w);
-}
-
-inline __attribute__((always_inline)) float4 weighed(float2 off, float2 dir, float2 len, float lob, float clp, float3 c) {
-    float2 v = float2(off.x * dir.x + off.y * dir.y, off.x * (-dir.y) + off.y * dir.x);
-    v = v * len;
-    float d2 = min(v.x * v.x + v.y * v.y, clp);
-    float w_b = 2.0f / 5.0f * d2 - 1.0f;
-    float w_a = lob * d2 - 1.0f;
-    w_b *= w_b;
-    w_a *= w_a;
-    w_b = 25.0f / 16.0f * w_b - (25.0f / 16.0f - 1.0f);
-    float w = w_b * w_a;
-    return float4(c * w, w);
-}
 )");
 
 } // namespace smaa_edges
@@ -768,10 +658,6 @@ inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
     return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
 }
 
-inline __attribute__((always_inline)) float fxaa_luma(float3 c) {
-    return dot(c, float3(0.299f, 0.587f, 0.114f));
-}
-
 inline __attribute__((always_inline)) float2 search_uv(float2 e, float offset) {
     float2 scale = float2(66.0f, 33.0f) * float2(0.5f, -1.0f);
     float2 bias_ = float2(66.0f, 33.0f) * float2(offset, 1.0f);
@@ -871,44 +757,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u 
     return weights;
 }
 
-inline __attribute__((always_inline)) float3 tap(texture2d<float> picture, sampler picture_sampler, float2 at, float2 texel, float flip) {
-    return picture.sample(picture_sampler, turned(clamp((at + float2(0.5f)) * texel, float2(0.0f), float2(1.0f)), flip), level(0.0f)).xyz;
-}
-
-inline __attribute__((always_inline)) float fsr_luma(float3 c) {
-    return c.z * 0.5f + (c.x * 0.5f + c.y);
-}
-
-inline __attribute__((always_inline)) float3 quadrant(float w, float l_a, float l_b, float l_c, float l_d, float l_e) {
-    float dc = l_d - l_c;
-    float cb = l_c - l_b;
-    float len_x = max(abs(dc), abs(cb));
-    len_x = 1.0f / max(len_x, 1e-6f);
-    float dir_x = l_d - l_b;
-    len_x = clamp(abs(dir_x) * len_x, 0.0f, 1.0f);
-    len_x *= len_x;
-    float ec = l_e - l_c;
-    float ca = l_c - l_a;
-    float len_y = max(abs(ec), abs(ca));
-    len_y = 1.0f / max(len_y, 1e-6f);
-    float dir_y = l_e - l_a;
-    len_y = clamp(abs(dir_y) * len_y, 0.0f, 1.0f);
-    len_y *= len_y;
-    return float3(dir_x * w, dir_y * w, (len_x + len_y) * w);
-}
-
-inline __attribute__((always_inline)) float4 weighed(float2 off, float2 dir, float2 len, float lob, float clp, float3 c) {
-    float2 v = float2(off.x * dir.x + off.y * dir.y, off.x * (-dir.y) + off.y * dir.x);
-    v = v * len;
-    float d2 = min(v.x * v.x + v.y * v.y, clp);
-    float w_b = 2.0f / 5.0f * d2 - 1.0f;
-    float w_a = lob * d2 - 1.0f;
-    w_b *= w_b;
-    w_a *= w_a;
-    w_b = 25.0f / 16.0f * w_b - (25.0f / 16.0f - 1.0f);
-    float w = w_b * w_a;
-    return float4(c * w, w);
-}
 )");
 
 } // namespace smaa_weights
@@ -1055,25 +903,6 @@ inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
     return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
 }
 
-inline __attribute__((always_inline)) float fxaa_luma(float3 c) {
-    return dot(c, float3(0.299f, 0.587f, 0.114f));
-}
-
-inline __attribute__((always_inline)) float2 search_uv(float2 e, float offset) {
-    float2 scale = float2(66.0f, 33.0f) * float2(0.5f, -1.0f);
-    float2 bias_ = float2(66.0f, 33.0f) * float2(offset, 1.0f);
-    scale = scale + float2(-1.0f, 1.0f);
-    bias_ = bias_ + float2(0.5f, -0.5f);
-    scale = scale * (1.0f / float2(64.0f, 16.0f));
-    bias_ = bias_ * (1.0f / float2(64.0f, 16.0f));
-    return scale * e + bias_;
-}
-
-inline __attribute__((always_inline)) float2 area_uv(float2 dist, float e1, float e2) {
-    float2 tc = float2(16.0f) * floor(4.0f * float2(e1, e2) + float2(0.5f)) + dist;
-    return tc * (1.0f / float2(160.0f, 560.0f)) + 0.5f * (1.0f / float2(160.0f, 560.0f));
-}
-
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler picture_sampler [[sampler(0)]], texture2d<float> weights [[texture(1)]], sampler weights_sampler [[sampler(1)]]) {
     float2 s = corner_var.at;
     float2 t = turned(s, u.px.z);
@@ -1095,44 +924,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u 
     return color;
 }
 
-inline __attribute__((always_inline)) float3 tap(texture2d<float> picture, sampler picture_sampler, float2 at, float2 texel, float flip) {
-    return picture.sample(picture_sampler, turned(clamp((at + float2(0.5f)) * texel, float2(0.0f), float2(1.0f)), flip), level(0.0f)).xyz;
-}
-
-inline __attribute__((always_inline)) float fsr_luma(float3 c) {
-    return c.z * 0.5f + (c.x * 0.5f + c.y);
-}
-
-inline __attribute__((always_inline)) float3 quadrant(float w, float l_a, float l_b, float l_c, float l_d, float l_e) {
-    float dc = l_d - l_c;
-    float cb = l_c - l_b;
-    float len_x = max(abs(dc), abs(cb));
-    len_x = 1.0f / max(len_x, 1e-6f);
-    float dir_x = l_d - l_b;
-    len_x = clamp(abs(dir_x) * len_x, 0.0f, 1.0f);
-    len_x *= len_x;
-    float ec = l_e - l_c;
-    float ca = l_c - l_a;
-    float len_y = max(abs(ec), abs(ca));
-    len_y = 1.0f / max(len_y, 1e-6f);
-    float dir_y = l_e - l_a;
-    len_y = clamp(abs(dir_y) * len_y, 0.0f, 1.0f);
-    len_y *= len_y;
-    return float3(dir_x * w, dir_y * w, (len_x + len_y) * w);
-}
-
-inline __attribute__((always_inline)) float4 weighed(float2 off, float2 dir, float2 len, float lob, float clp, float3 c) {
-    float2 v = float2(off.x * dir.x + off.y * dir.y, off.x * (-dir.y) + off.y * dir.x);
-    v = v * len;
-    float d2 = min(v.x * v.x + v.y * v.y, clp);
-    float w_b = 2.0f / 5.0f * d2 - 1.0f;
-    float w_a = lob * d2 - 1.0f;
-    w_b *= w_b;
-    w_a *= w_a;
-    w_b = 25.0f / 16.0f * w_b - (25.0f / 16.0f - 1.0f);
-    float w = w_b * w_a;
-    return float4(c * w, w);
-}
 )");
 
 } // namespace smaa_blend
@@ -1460,25 +1251,6 @@ inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
     return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
 }
 
-inline __attribute__((always_inline)) float fxaa_luma(float3 c) {
-    return dot(c, float3(0.299f, 0.587f, 0.114f));
-}
-
-inline __attribute__((always_inline)) float2 search_uv(float2 e, float offset) {
-    float2 scale = float2(66.0f, 33.0f) * float2(0.5f, -1.0f);
-    float2 bias_ = float2(66.0f, 33.0f) * float2(offset, 1.0f);
-    scale = scale + float2(-1.0f, 1.0f);
-    bias_ = bias_ + float2(0.5f, -0.5f);
-    scale = scale * (1.0f / float2(64.0f, 16.0f));
-    bias_ = bias_ * (1.0f / float2(64.0f, 16.0f));
-    return scale * e + bias_;
-}
-
-inline __attribute__((always_inline)) float2 area_uv(float2 dist, float e1, float e2) {
-    float2 tc = float2(16.0f) * floor(4.0f * float2(e1, e2) + float2(0.5f)) + dist;
-    return tc * (1.0f / float2(160.0f, 560.0f)) + 0.5f * (1.0f / float2(160.0f, 560.0f));
-}
-
 inline __attribute__((always_inline)) float3 tap(texture2d<float> picture, sampler picture_sampler, float2 at, float2 texel, float flip) {
     return picture.sample(picture_sampler, turned(clamp((at + float2(0.5f)) * texel, float2(0.0f), float2(1.0f)), flip), level(0.0f)).xyz;
 }
@@ -1727,64 +1499,6 @@ vertex S1_Corner vs_main(screen_vertex_in in_ [[stage_in]]) {
 
 inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
     return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
-}
-
-inline __attribute__((always_inline)) float fxaa_luma(float3 c) {
-    return dot(c, float3(0.299f, 0.587f, 0.114f));
-}
-
-inline __attribute__((always_inline)) float2 search_uv(float2 e, float offset) {
-    float2 scale = float2(66.0f, 33.0f) * float2(0.5f, -1.0f);
-    float2 bias_ = float2(66.0f, 33.0f) * float2(offset, 1.0f);
-    scale = scale + float2(-1.0f, 1.0f);
-    bias_ = bias_ + float2(0.5f, -0.5f);
-    scale = scale * (1.0f / float2(64.0f, 16.0f));
-    bias_ = bias_ * (1.0f / float2(64.0f, 16.0f));
-    return scale * e + bias_;
-}
-
-inline __attribute__((always_inline)) float2 area_uv(float2 dist, float e1, float e2) {
-    float2 tc = float2(16.0f) * floor(4.0f * float2(e1, e2) + float2(0.5f)) + dist;
-    return tc * (1.0f / float2(160.0f, 560.0f)) + 0.5f * (1.0f / float2(160.0f, 560.0f));
-}
-
-inline __attribute__((always_inline)) float3 tap(texture2d<float> picture, sampler picture_sampler, float2 at, float2 texel, float flip) {
-    return picture.sample(picture_sampler, turned(clamp((at + float2(0.5f)) * texel, float2(0.0f), float2(1.0f)), flip), level(0.0f)).xyz;
-}
-
-inline __attribute__((always_inline)) float fsr_luma(float3 c) {
-    return c.z * 0.5f + (c.x * 0.5f + c.y);
-}
-
-inline __attribute__((always_inline)) float3 quadrant(float w, float l_a, float l_b, float l_c, float l_d, float l_e) {
-    float dc = l_d - l_c;
-    float cb = l_c - l_b;
-    float len_x = max(abs(dc), abs(cb));
-    len_x = 1.0f / max(len_x, 1e-6f);
-    float dir_x = l_d - l_b;
-    len_x = clamp(abs(dir_x) * len_x, 0.0f, 1.0f);
-    len_x *= len_x;
-    float ec = l_e - l_c;
-    float ca = l_c - l_a;
-    float len_y = max(abs(ec), abs(ca));
-    len_y = 1.0f / max(len_y, 1e-6f);
-    float dir_y = l_e - l_a;
-    len_y = clamp(abs(dir_y) * len_y, 0.0f, 1.0f);
-    len_y *= len_y;
-    return float3(dir_x * w, dir_y * w, (len_x + len_y) * w);
-}
-
-inline __attribute__((always_inline)) float4 weighed(float2 off, float2 dir, float2 len, float lob, float clp, float3 c) {
-    float2 v = float2(off.x * dir.x + off.y * dir.y, off.x * (-dir.y) + off.y * dir.x);
-    v = v * len;
-    float d2 = min(v.x * v.x + v.y * v.y, clp);
-    float w_b = 2.0f / 5.0f * d2 - 1.0f;
-    float w_a = lob * d2 - 1.0f;
-    w_b *= w_b;
-    w_a *= w_a;
-    w_b = 25.0f / 16.0f * w_b - (25.0f / 16.0f - 1.0f);
-    float w = w_b * w_a;
-    return float4(c * w, w);
 }
 
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler picture_sampler [[sampler(0)]]) {

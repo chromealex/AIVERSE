@@ -205,15 +205,6 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int* grid
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
-kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int* from [[buffer(0)]], device int* grid [[buffer(1)]], constant Params& params [[buffer(8)]]) {
-    Place p = place(params, id.x);
-    if (p.on) {
-        grid[p.at] = from[p.at];
-    }
-}
-
-)"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Place place(Params params, uint i) {
     int width = params.rect.z - params.rect.x + 1;
     int height = params.rect.w - params.rect.y + 1;
@@ -223,6 +214,15 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Place place(Params para
     int x = params.rect.x + (int(i) % width);
     int z = params.rect.y + int(i) / width;
     return Place{x, z, uint(z * int(params.info.y) + x), true};
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
+kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int* from [[buffer(0)]], device int* grid [[buffer(1)]], constant Params& params [[buffer(8)]]) {
+    Place p = place(params, id.x);
+    if (p.on) {
+        grid[p.at] = from[p.at];
+    }
 }
 
 )"),
@@ -746,12 +746,12 @@ inline Kernel sculpt() {
 }
 
 inline Kernel keep() {
-    return {joined(kMetal, {0, 1, 5, 12}),
+    return {joined(kMetal, {0, 1, 5, 12, 13}),
             joined(kGlsl, {0, 17, 18, 3, 11, 19}), 2};
 }
 
 inline Kernel paint() {
-    return {joined(kMetal, {0, 1, 5, 13, 2, 3, 14}),
+    return {joined(kMetal, {0, 1, 5, 12, 2, 3, 14}),
             joined(kGlsl, {0, 20, 3, 4, 5, 11, 21}), 1};
 }
 

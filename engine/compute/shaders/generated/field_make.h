@@ -1223,7 +1223,7 @@ inline Kernel planetRegion() {
 }
 
 inline Kernel join() {
-    return {joined(kMetal, {0, 28, 29}),
+    return {joined(kMetal, {0, 28, 4, 29}),
             joined(kGlsl, {0, 37, 38, 15, 39, 5, 40}), 3};
 }
 

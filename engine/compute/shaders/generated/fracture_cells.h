@@ -38,6 +38,14 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int4* sit
 }
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) void touch_buf0(const device uint* labels, device atomic_uint* contacts, uint own, uint next, uint count) {
+    uint other = labels[next];
+    if (other != own) {
+        atomic_fetch_add_explicit(&contacts[int((min(own, other) * count) + max(own, other))], 1u, memory_order_relaxed);
+    }
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* labels [[buffer(0)]], device atomic_uint* cells [[buffer(1)]], device atomic_uint* contacts [[buffer(2)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -208,7 +216,7 @@ inline Kernel label() {
 }
 
 inline Kernel measure() {
-    return {joined(kMetal, {0, 1, 3}),
+    return {joined(kMetal, {0, 1, 3, 4}),
             joined(kGlsl, {0, 5, 6, 7, 3, 8, 9}), 3};
 }
 
