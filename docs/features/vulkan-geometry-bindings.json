@@ -11,7 +11,7 @@
     "docs/luma-native-lighting.md",
     "docs/terrain/geometry-clipmap.md",
     "docs/vulkan.md",
-    "engine/gfx/vulkan/VkCompute.cpp",
+    "engine/gfx/fledge/vulkan/compute.fdg",
     "engine/render/LumaWeaveHybridAoAlphaGather.h",
     "engine/render/LumaWeaveHybridAoGpuBuild.h",
     "engine/render/RtDeform.cpp",
@@ -29,7 +29,7 @@
       "status": "pass",
       "note": "Vulkan checks type, usage and range at binding and submission. Opaque and cutout gathers and storage-backed poses use the explicit geometry read path.",
       "evidence": [
-        "engine/gfx/vulkan/VkCompute.cpp",
+        "engine/gfx/fledge/vulkan/compute.fdg",
         "engine/render/LumaWeaveHybridAoGpuBuild.h",
         "engine/render/LumaWeaveHybridAoAlphaGather.h",
         "engine/render/RtDeform.cpp"
@@ -40,7 +40,7 @@
       "note": "Existing RHI and trusted readonly shader inputs only. No added resource owner, GPU algorithm, simulation state or draw path.",
       "evidence": [
         "engine/gfx/Gfx.h",
-        "engine/gfx/vulkan/VkCompute.cpp",
+        "engine/gfx/fledge/vulkan/compute.fdg",
         "docs/vulkan.md"
       ]
     },
@@ -88,7 +88,7 @@
       "note": "Fixed-size admission checks reuse existing descriptors and memory. Each recorded opaque and cutout gather dispatched once after admission and zero times when either input failed. No additional pass, upload or readback. No frame-rate claim.",
       "evidence": [
         "tests/render/lumaweave_hybrid_ao_gpu_layout.cpp",
-        "engine/gfx/vulkan/VkCompute.cpp",
+        "engine/gfx/fledge/vulkan/compute.fdg",
         "docs/evidence/vulkan-geometry-643.log.txt"
       ]
     },
@@ -105,7 +105,7 @@
       "status": "pass",
       "note": "Only existing RHI calls, shaders and tests changed. Build dependencies, package inventory and licenses are unchanged.",
       "evidence": [
-        "engine/gfx/vulkan/VkCompute.cpp",
+        "engine/gfx/fledge/vulkan/compute.fdg",
         "docs/agent-handoffs/vulkan-geometry-bindings-initial.md"
       ]
     },

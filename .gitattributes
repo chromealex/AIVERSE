@@ -87,3 +87,4 @@ engine/fledge/generated/* -merge
 apps/editor/fledge/generated/* -merge
 games/bunker-wars/fledge/generated/* -merge
 engine/fledge/scripts/generated/* -merge
+engine/gfx/fledge/generated/* -merge
