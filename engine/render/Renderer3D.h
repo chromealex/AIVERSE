@@ -842,7 +842,7 @@ public:
     }
     using CustomAoReplay = CustomDrawQueue::CustomAoReplay;
     void drawCustomOpaqueAo(CustomDraw draw,std::span<const RtSourceItem> sources,
-                            CustomAoReplay replay) { customDraws_.drawOpaqueAo(*this, std::move(draw), sources, replay); }
+                            CustomAoReplay replay);
     // Audited non-occluding background: depth writes disabled.
     void drawCustomAoBackground(CustomDraw draw) { customDraws_.drawAoBackground(*this, std::move(draw)); }
     // Register the three ordinary opaque passes as one checked group.

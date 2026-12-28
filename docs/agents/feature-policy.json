@@ -63,6 +63,7 @@
     "renderer3d-modules": {"requires": [], "roadmap": {"system": "render", "id": "renderer3d-modules"}, "api_paths": ["engine/render/MeshBuilder.h", "engine/render/ModelDraw.h", "engine/render/ModelRenderStats.h", "engine/render/PostProcess.h", "engine/render/RenderSettings.h"]},
     "renderer3d-selection-pass": {"requires": [], "roadmap": {"system": "render", "id": "renderer3d-split"}, "api_paths": []},
     "windows-ctest-fixtures": {"requires": [], "roadmap": {"system": "build", "id": "windows-ctest-fixtures"}, "api_paths": []},
+    "mobile-web-project-hosts": {"requires": [], "roadmap": {"system": "inputflow", "id": "accept-mobile-web-project-hosts"}, "api_paths": ["engine/ui/TouchControls.h"]},
     "player-package-engine-files": {"requires": [], "roadmap": {"system": "studio", "id": "accept-player-package-engine-files"}, "api_paths": []},
     "skill-weather-search": {"requires": [], "roadmap": {"system": "agents", "id": "skill-weather-search"}, "api_paths": []},
     "simd-hot-loops": {"requires": [], "roadmap": {"system": "compute", "id": "simd-hot-loops"}, "api_paths": []},
