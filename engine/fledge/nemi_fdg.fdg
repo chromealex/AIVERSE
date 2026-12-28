@@ -9,6 +9,7 @@ use contours
 use curves
 use decimate
 use delaunay
+use digests
 use exact
 use fonts
 use game_data
@@ -986,4 +987,53 @@ fn _issues(out: [str], of: [string_table.Issue]) {
 
 @export(nemi_fdg_map_stem) fn map_stem(file: str) -> str {
 	return string_table.map_stem(file)
+}
+
+// Checks and codes of bytes: engine/fledge/Digests.cpp. `count` is how many bytes there were before.
+@export(nemi_fdg_sha_start) fn sha_start() -> [u32] {
+	return digests.sha_start()
+}
+
+@export(nemi_fdg_sha_add) fn sha_add(state: [u32], kept: [u8], count: long, data: [u8]) {
+	digests.sha_add(state, kept, count, data)
+}
+
+@export(nemi_fdg_sha_end) fn sha_end(state: [u32], kept: [u8], count: long) -> [u8] {
+	return digests.sha_end(state, kept, count)
+}
+
+@export(nemi_fdg_hmac_sha256) fn hmac_sha256(key, message: [u8]) -> [u8] {
+	return digests.hmac_sha256(key, message)
+}
+
+@export(nemi_fdg_crc32) fn crc32(data: [u8]) -> int {
+	return digests.crc32(data)
+}
+
+@export(nemi_fdg_adler32) fn adler32(data: [u8]) -> int {
+	return digests.adler32(data)
+}
+
+@export(nemi_fdg_base64) fn base64(data: [u8], url, pad: bool) -> [u8] {
+	return digests.base64(data, url, pad)
+}
+
+@export(nemi_fdg_from_base64) fn from_base64(text: [u8], strict, gaps: bool, ok: [int]) -> [u8] {
+	return digests.from_base64(text, strict, gaps, ok)
+}
+
+@export(nemi_fdg_hex) fn hex_of(data: [u8], upper: bool) -> [u8] {
+	return digests.hex(data, upper)
+}
+
+@export(nemi_fdg_from_hex) fn from_hex(text: [u8], ok: [int]) -> [u8] {
+	return digests.from_hex(text, ok)
+}
+
+@export(nemi_fdg_bytes_equal) fn bytes_equal(a, b: [u8]) -> bool {
+	return digests.equal(a, b)
+}
+
+@export(nemi_fdg_png) fn png_file(rgba: [u8], width, height: int) -> [u8] {
+	return digests.png(rgba, width, height)
 }

@@ -29,6 +29,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | What MARKUP takes out of texts and pictures before they leave the device | `engine/fledge/redact.fdg` | C++ of `engine/markup/MarkupRedact.h` |
 | JSON of game data with comments, rules.json put together from its files, entries that extend others | `engine/fledge/game_data.fdg` | C++ of `engine/data/JsonCompose.cpp` |
 | Tables of texts, their checks, the round trip of a translation, texts of the data of a game | `engine/fledge/string_table.fdg` | C++ of `engine/i18n/{Translation,SourceStrings}.cpp`, half of `Localization.cpp` and `ProjectLocalization.cpp` |
+| SHA-256, HMAC, CRC-32, Adler-32, base64, hex, PNG files without compression | `engine/fledge/digests.fdg` | C++ of `engine/data/{Sha256,Base64,Checksums,PngWriter}.h`, `engine/meta/Encoding.cpp`, `engine/pack/Sha256.cpp` |
 | Shader of the gradient sky | `engine/render/shaders/sky_dome.fdg`, `colour.fdg` | GLSL and MSL of `SkyDomeShaders.h` |
 | Shaders of the selection outline, plane mirrors and the reactive mask of water sprites and particles | `engine/render/shaders/selection_outline.fdg`, `planar_mirror.fdg`, `sprite_reactive.fdg` | GLSL and MSL of `engine/render` |
 | Shaders that draw particles: quads, multiplied ones, many sources in one buffer, records of the GPU, display colours, round dots, snow crystals, small clouds | `engine/render/shaders/particle_*.fdg` with `particle_look.fdg` and `crystal.fdg` | GLSL and MSL of `engine/fx` |
@@ -81,7 +82,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 After a change in a `.fdg` file:
 
 ```sh
-cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg nav_rooms.fdg shapes.fdg exact.fdg delaunay.fdg rounding.fdg geodesic.fdg text_direction.fdg locale_text.fdg redact.fdg game_data.fdg string_table.fdg && fledge test nemi_fdg.fdg
+cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg nav_rooms.fdg shapes.fdg exact.fdg delaunay.fdg rounding.fdg geodesic.fdg text_direction.fdg locale_text.fdg redact.fdg game_data.fdg string_table.fdg digests.fdg && fledge test nemi_fdg.fdg
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 

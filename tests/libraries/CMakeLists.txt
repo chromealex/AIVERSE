@@ -188,8 +188,7 @@ find_package(Threads REQUIRED)
 set(NEMI_LIBRARY_WORLD_SOURCES
     ../../engine/world/SpatialWorld.cpp ../../engine/world/TriangleCollision.cpp
     ../../engine/world/WorldAssets.cpp ../../engine/world/CollisionStream.cpp
-    ../../engine/world/ChunkStreamer.cpp ../../engine/world/AsyncChunkStream.cpp
-    ../../engine/pack/Sha256.cpp)
+    ../../engine/world/ChunkStreamer.cpp ../../engine/world/AsyncChunkStream.cpp)
 # Since no-genre stage D the actor host runs on GameCore (engine/game/GameActorHost.cpp), so the FPS bot and
 # navmesh tests need the whole engine. The root CMakeLists builds them (NEMI_BUILD_TESTS, same target names);
 # this standalone tree only keeps them behind an explicit opt-in.
@@ -207,7 +206,7 @@ if(NEMI_LIBRARY_FPS_STANDALONE AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../engin
         ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp ../../engine/data/Json.cpp
         ../../engine/sim/Simulation.cpp ../../engine/sim/ProjectileData.cpp ${NEMI_LIBRARY_FPS_SOURCES}
         ${NEMI_LIBRARY_WORLD_SOURCES})
-    target_link_libraries(nemi_library_combatant_bot_tests PRIVATE NEMI::gameplay_native Threads::Threads)
+    target_link_libraries(nemi_library_combatant_bot_tests PRIVATE NEMI::gameplay_native nemi_fledge Threads::Threads)
     if(NOT MSVC)
         target_compile_options(nemi_library_combatant_bot_tests PRIVATE -Wall -Wextra -Werror -pedantic)
     endif()
@@ -219,7 +218,7 @@ if(TARGET nemi_library_combatant_bot_tests)
         ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp ../../engine/data/Json.cpp
         ../../engine/sim/Simulation.cpp ../../engine/sim/ProjectileData.cpp ${NEMI_LIBRARY_FPS_SOURCES}
         ${NEMI_LIBRARY_WORLD_SOURCES})
-    target_link_libraries(nemi_library_navmesh_tests PRIVATE NEMI::gameplay_native Threads::Threads)
+    target_link_libraries(nemi_library_navmesh_tests PRIVATE NEMI::gameplay_native nemi_fledge Threads::Threads)
     if(NOT MSVC)
         target_compile_options(nemi_library_navmesh_tests PRIVATE -Wall -Wextra -Werror -pedantic)
     endif()
@@ -229,7 +228,7 @@ endif()
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../engine/world/SpatialWorld.cpp")
     add_executable(nemi_library_action_bots_tests action_bots_tests.cpp
         ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp ../../engine/data/Json.cpp ${NEMI_LIBRARY_WORLD_SOURCES})
-    target_link_libraries(nemi_library_action_bots_tests PRIVATE NEMI::gameplay_native Threads::Threads)
+    target_link_libraries(nemi_library_action_bots_tests PRIVATE NEMI::gameplay_native nemi_fledge Threads::Threads)
     if(NOT MSVC)
         target_compile_options(nemi_library_action_bots_tests PRIVATE -Wall -Wextra -Werror -pedantic)
     endif()

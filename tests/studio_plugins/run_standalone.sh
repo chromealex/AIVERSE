@@ -6,13 +6,16 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 cxx="${CXX:-c++}"
+# The engine's Fledge code, with the flags of platform/cmake/Fledge.cmake.
+"${CC:-cc}" -std=gnu11 -O2 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w -fPIC \
+  -c "$root/engine/fledge/generated/nemi_fdg.c" -o "$out/nemi_fdg.o"
 ext=so; [ "$(uname)" = Darwin ] && ext=dylib
 "$cxx" -std=c++20 -shared -fPIC -DNEMI_FAKE_DEPENDENT=0 "$root/tests/studio_plugins/fake_modules.cpp" -o "$out/base.$ext"
 "$cxx" -std=c++20 -shared -fPIC -DNEMI_FAKE_DEPENDENT=1 "$root/tests/studio_plugins/fake_modules.cpp" -o "$out/dependent.$ext"
 "$cxx" -std=c++20 ${CXXFLAGS:-} -I"$root" -I"$root/apps/editor/core" -I"$root/engine" -I"$root/libraries/include" \
   "$root/tests/studio_plugins/loader_test.cpp" "$root/apps/editor/core/StudioPlugin.cpp" "$root/engine/data/Json.cpp" \
-  "$root/engine/pack/Sha256.cpp" "$root/engine/core/Fixed.cpp" "$root/tests/studio_plugins/standalone_stubs.cpp" \
-  ${LDLIBS:--ldl} -o "$out/loader_test"
+  "$root/engine/fledge/Digests.cpp" "$out/nemi_fdg.o" "$root/engine/core/Fixed.cpp" "$root/tests/studio_plugins/standalone_stubs.cpp" \
+  ${LDLIBS:--ldl} -lm -o "$out/loader_test"
 "$out/loader_test" "$out/base.$ext" "$out/dependent.$ext" > "$out/log.txt" 2>&1 || { cat "$out/log.txt"; exit 1; }
 tail -1 "$out/log.txt"
 "$cxx" -std=c++20 ${CXXFLAGS:-} -I"$root" -I"$root/engine" "$root/tests/studio_plugins/op_calls_test.cpp" \

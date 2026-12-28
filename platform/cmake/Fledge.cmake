@@ -13,7 +13,7 @@ enable_language(C)   # engine/meta and other parts also build in projects of C++
 find_package(Threads REQUIRED)
 set(_parts MeshReduce MeshUnwrap Font Solids NavField Bevel MeshEdit Curves Outlines Contours Generators Silhouettes
     NavPath NavRooms Shapes Delaunay Geodesic Grid Noise BigNumber Graphs Zstd
-    Convex Redact)
+    Convex Redact Digests)
 list(TRANSFORM _parts REPLACE "(.+)" "${NEMI_FLEDGE_ROOT}/engine/fledge/\\1.cpp")
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
