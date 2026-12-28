@@ -1,0 +1,185 @@
+// MACRO in the shader of models: the pigment, grains and heights of a material seen from near. The engine chooses with defines.
+// NEMI_MACRO: 0 none, 1 only the look, 2 grains, 3 a picture of heights or a graph, 4 heights with grains on them.
+
+use macro_graph
+use macro_grains
+use macro_height
+use macro_hit
+use macro_look
+use macro_mix
+
+// shaders.py: open has_look = NEMI_MACRO >= 1
+fn has_look() -> bool { return true }
+
+// The ray of a pixel goes on below the triangle, to the grain or height that it meets.
+// shaders.py: open is_traced = NEMI_MACRO >= 2
+fn is_traced() -> bool { return true }
+
+// shaders.py: open has_heights = NEMI_MACRO >= 3
+fn has_heights() -> bool { return true }
+
+// shaders.py: open is_only_look = NEMI_MACRO == 1
+fn is_only_look() -> bool { return true }
+
+// shaders.py: open is_grains = NEMI_MACRO == 2
+fn is_grains() -> bool { return true }
+
+// shaders.py: open is_heights = NEMI_MACRO == 3
+fn is_heights() -> bool { return true }
+
+// shaders.py: open is_both = NEMI_MACRO == 4
+fn is_both() -> bool { return true }
+
+// shaders.py: open has_surface_graph = defined(NEMI_MACRO_GRAPH)
+fn has_surface_graph() -> bool { return true }
+
+// Sand and earth: macro_sediment.fdg.
+// shaders.py: open has_sediment = defined(NEMI_MACRO_SEDIMENT)
+fn has_sediment() -> bool { return true }
+
+// A clear sheet: macro_slab.fdg.
+// shaders.py: open has_slab = defined(NEMI_MACRO_SLAB)
+fn has_slab() -> bool { return true }
+
+// The outputs for the light that is made from the screen, with the surface as MACRO has it.
+// shaders.py: open is_checked_surface = defined(NEMI_CHECKED_SURFACE)
+fn is_checked_surface() -> bool { return true }
+
+// shaders.py: open is_checked_material = defined(NEMI_CHECKED_MATERIAL)
+fn is_checked_material() -> bool { return true }
+
+// Two materials that lie on each other at their edge (macro_mix.fdg). 1: the one below, 2: the loose pieces of the other over it.
+// shaders.py: open is_below = NEMI_MACRO_SIDE == 1
+fn is_below() -> bool { return true }
+
+// shaders.py: open is_above = NEMI_MACRO_SIDE == 2
+fn is_above() -> bool { return true }
+
+// The pieces at the edge are whole grains: those of this material where it is the one below, those of `owner` where it is the other.
+// shaders.py: open has_owner = NEMI_MACRO_OWNER >= 2
+fn has_owner() -> bool { return true }
+
+// shaders.py: open has_owner_heights = NEMI_MACRO_OWNER == 4
+fn has_owner_heights() -> bool { return true }
+
+// The kind of grain as a number of the text, so that a shader has only the shapes of that kind.
+// shaders.py: open has_own_kind = defined(NEMI_MACRO_KIND)
+fn has_own_kind() -> bool { return true }
+
+// shaders.py: open has_owner_kind = defined(NEMI_MACRO_OWNER_KIND)
+fn has_owner_kind() -> bool { return true }
+
+// A part of the picture that is drawn again, larger or with more samples (MacroTileModel.h). 1: only what stands in the middle of the pixels,
+// 2: without grains and heights, 3: with them, 4: beside the colour of the whole picture.
+// shaders.py: open is_tile = NEMI_TILE_PASS >= 1 && NEMI_TILE_PASS <= 3
+fn is_tile() -> bool { return true }
+
+// shaders.py: open is_tile_centre = NEMI_TILE_PASS == 1
+fn is_tile_centre() -> bool { return true }
+
+// shaders.py: open is_tile_try = NEMI_TILE_PASS == 3
+fn is_tile_try() -> bool { return true }
+
+// shaders.py: open is_receiver = NEMI_TILE_PASS == 4
+fn is_receiver() -> bool { return true }
+
+// shaders.py: number own_kind = NEMI_MACRO_KIND
+fn own_kind() -> u32 { return 0 }
+
+// shaders.py: number owner_kind = NEMI_MACRO_OWNER_KIND
+fn owner_kind() -> u32 { return 0 }
+
+struct Tile {
+	crop: vec4 // scale; move, for w = 1
+	screen: vec4 // the first pixel of the whole picture, one over the samples in a pixel
+	owner: vec4 // the number of the thing in two halves; 1: it can be tried; 1, 2: which pixels of a graph have a mark
+}
+
+// Which thing a pixel shows and its depth, as numbers that a picture with 16 bits keeps.
+fn receiver(depth: float, owner: float, route: float) -> vec4 {
+	if !(depth>=0.0&&depth<1.0&&owner>=1.0&&owner<=32.0&&floor(owner)==owner) { return vec4(0.0) }
+	let bits = bitcast_u32(select(depth, 0.0, depth==0.0))
+	return vec4(float(bits&2047), float((bits>>11)&2047), float(bits>>22), owner*2.0+route-1.0)
+}
+
+// A pixel of a triangle: its place, texture coordinates and how both change to the next pixels.
+value struct Pixel {
+	place: vec3
+	n: vec3
+	uv: vec2
+	px: vec3
+	py: vec3
+	ux: vec2
+	uy: vec2
+	in_front: bool
+	depth: float
+}
+
+// normals_how: how strong the picture of normals is, 1: it has two numbers.
+fn traced_grains(at: Pixel, eye: vec3, view_projection: mat4, sun: vec3, metric: vec4, keys: uvec4, grain, shape, view, pigment: vec4, normals: texture2d, normal_sampler: sampler, normals_how: vec2) -> macro_hit.Hit {
+	return macro_grains.trace_grains(at.place, at.n, at.uv, at.px, at.py, at.ux, at.uy, eye, at.in_front, at.depth, view_projection, metric, keys_of(keys), grain, shape, view, sun, pigment.z, normals, normal_sampler, normals_how, false, normals, normal_sampler, macro_hit.missed(at.place, at.n, at.uv, at.depth), 0.0)
+}
+
+fn traced_heights(at: Pixel, eye: vec3, view_projection: mat4, sun: vec3, metric: vec4, keys: uvec4, grain, shape, view, pigment: vec4, normals: texture2d, normal_sampler: sampler, normals_how: vec2, heights: texture2d, height_sampler: sampler) -> macro_hit.Hit {
+	var hit = macro_hit.missed(at.place, at.n, at.uv, at.depth)
+	if is_both() {
+		hit = macro_grains.trace_composite(at.place, at.n, at.uv, at.px, at.py, at.ux, at.uy, eye, at.in_front, at.depth, view_projection, metric, keys_of(keys), grain, shape, view, sun, pigment.z, normals, normal_sampler, normals_how, pigment.w, heights, height_sampler)
+	}
+	if is_heights() {
+		if has_surface_graph() {
+			hit = macro_graph.trace_both(at.place, at.n, at.uv, at.px, at.py, at.ux, at.uy, eye, at.in_front, at.depth, view_projection, metric, grain, shape, view, shape.w, shape.w>0.0, keys.x, heights)
+		} else {
+			hit = macro_height.trace_height(at.place, at.n, at.uv, at.px, at.py, at.ux, at.uy, eye, at.in_front, at.depth, view_projection, metric, grain, shape, view, shape.w, shape.w>0.0, keys.x, heights)
+		}
+	}
+	return hit
+}
+
+fn keys_of(keys: uvec4) -> uvec4 {
+	if has_own_kind() { return uvec4(keys.xyz, own_kind()) }
+	return keys
+}
+
+// The grain of the other material that a pixel shows.
+fn traced_owner(at: Pixel, eye: vec3, view_projection: mat4, sun: vec3, owner: macro_mix.Owner, normals: texture2d, normal_sampler: sampler, heights: texture2d, height_sampler: sampler) -> macro_hit.Hit {
+	var hit = macro_hit.missed(at.place, at.n, at.uv, at.depth)
+	var keys = owner.keys
+	if has_owner_kind() { keys = uvec4(keys.xyz, owner_kind()) }
+	if has_owner_heights() {
+		hit = macro_grains.trace_composite(at.place, at.n, at.uv, at.px, at.py, at.ux, at.uy, eye, at.in_front, at.depth, view_projection, owner.metric, keys, owner.grain, owner.shape, owner.view, sun, 0.0, normals, normal_sampler, owner.rotation.zw, owner.pigment.w, heights, height_sampler)
+	} else {
+		hit = macro_grains.trace_grains(at.place, at.n, at.uv, at.px, at.py, at.ux, at.uy, eye, at.in_front, at.depth, view_projection, owner.metric, keys, owner.grain, owner.shape, owner.view, sun, 0.0, normals, normal_sampler, owner.rotation.zw, false, normals, normal_sampler, hit, 0.0)
+	}
+	return hit
+}
+
+// Clods and cracks of earth on the grains that lie on it: two finer reads of its own pictures.
+struct Earth {
+	n: vec3
+	base: vec3
+}
+
+fn earth(n: vec3, base: vec3, smooth_n: vec3, tangent: vec4, uv, ux, uy: vec2, gain: float, pictures: texture2d, picture_sampler: sampler, normals: texture2d, normal_sampler: sampler) -> Earth {
+	let footprint = max(length(ux), length(uy))
+	let much = gain*(1.0-smoothstep(0.00035, 0.0016, footprint))
+	if much<=0.0 { return Earth { n: n, base: base } }
+	var slope = vec2(0.0)
+	var contrast = float(0.0)
+	for band in 0..2 {
+		let u = select(vec2(5.0, -12.0), vec2(4.0, 3.0), band==0)
+		let v = vec2(-u.y, u.x)
+		let p = vec2(dot(u, uv), dot(v, uv))
+		let x = vec2(dot(u, ux), dot(v, ux))
+		let y = vec2(dot(u, uy), dot(v, uy))
+		let weight = select(0.72*(1.0-smoothstep(0.00014, 0.00055, footprint)), 1.0, band==0)
+		let tone = sample_grad(pictures, picture_sampler, p, x, y).x
+		let mean = sample_grad(pictures, picture_sampler, p, x*6.0, y*6.0).x
+		contrast += weight*(tone-mean)/max(mean, 0.035)
+		let xy = sample_grad(normals, normal_sampler, p, x, y).xy*2.0-1.0
+		slope += weight*(u*xy.x+v*xy.y)/length(u)
+	}
+	var t = tangent.xyz-smooth_n*dot(smooth_n, tangent.xyz)
+	t = t/sqrt(max(dot(t, t), 0.00000001))
+	let offset = t*slope.x+cross(smooth_n, t)*tangent.w*slope.y
+	return Earth { n: normalize(n+(offset-n*dot(n, offset))*(1.9*much)), base: clamp(base*exp2(much*clamp(4.5*contrast, -2.2, 2.7)), vec3(0.0), vec3(1.0)) }
+}

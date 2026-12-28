@@ -102,7 +102,9 @@ layout(std140) uniform U0 { Thing u0; };
 
 layout(std140) uniform U1 { View u1; };
 
+#if defined(NEMI_TILE)
 layout(std140) uniform U7 { Tile u7; };
+#endif
 
 layout(location = 0) in vec3 _p2vs_location0;
 layout(location = 1) in vec3 _p2vs_location1;
@@ -129,7 +131,6 @@ void main() {
     vec4 paint_1 = _p2vs_location2;
     vec3 own_1 = vec3(0.0);
     vec4 position_1 = vec4(0.0);
-    Tile tile_1 = u7;
     own_1 = at_1;
     float _e9 = u0.look.z;
     float _e15 = u0.look.z;
@@ -150,7 +151,7 @@ void main() {
         vec4 _e47 = position_1;
         float _e53 = position_1.w;
         vec4 _e58 = position_1;
-        position_1 = vec4(((_e47.xy * tile_1.crop.xy) + (_e53 * tile_1.crop.zw)), _e58.zw);
+        position_1 = vec4(((_e47.xy * u7.crop.xy) + (_e53 * u7.crop.zw)), _e58.zw);
     }
 #endif
     vec4 _e61 = position_1;
@@ -333,7 +334,9 @@ layout(std140) uniform U2 { vec4 u2[83]; };
 layout(std140) uniform U3 { vec4 u3[246]; };
 #endif
 
+#if defined(NEMI_TILE)
 layout(std140) uniform U7 { Tile u7; };
+#endif
 
 #if defined(NEMI_HW_SHADOW)
 uniform highp sampler2DShadow tex0;
@@ -4079,7 +4082,6 @@ void main() {
     float weight_1 = 1.0;
     float breaks_1 = 0.65;
     View view_1 = u1;
-    Tile tile_1 = u7;
     S7_Frame frame_1 = view_1.frame;
     vec4 look_1 = u0.look;
     vec3 place_1 = corner_1.place;
@@ -4089,8 +4091,8 @@ void main() {
 #if defined(NEMI_TILE)
     {
         vec2 _e26 = pixel_1;
-        pixel_1 = (tile_1.screen.xy + (_e26 * tile_1.screen.z));
-        owner_1 = vec4(corner_1.position.z, tile_1.owner.xyz);
+        pixel_1 = (u7.screen.xy + (_e26 * u7.screen.z));
+        owner_1 = vec4(corner_1.position.z, u7.owner.xyz);
     }
 #endif
     vec3 to_eye_1 = (frame_1.eye.xyz - place_1);
@@ -4328,9 +4330,9 @@ void main() {
             patches_var_1 = mix(_e477, _e479, blend_1);
         }
         vec3 _e481 = base_1;
+        float _e482 = patches_var_1;
 )"
-R"(        float _e482 = patches_var_1;
-        base_1 = (_e481 * (0.84 + (0.22 * _e482)));
+R"(        base_1 = (_e481 * (0.84 + (0.22 * _e482)));
     }
 #if !(defined(NEMI_NEREID_MOBILE_LITE))
     {
@@ -4600,9 +4602,9 @@ R"(        float _e482 = patches_var_1;
             }
         }
         vec3 _e1013 = n_1;
+        float _e1015 = slope_var_1.x;
 )"
-R"(        float _e1015 = slope_var_1.x;
-        float _e1018 = slope_var_1.y;
+R"(        float _e1018 = slope_var_1.y;
         n_1 = normalize((_e1013 + vec3(-(_e1015), 0.0, -(_e1018))));
         vec3 _e1024 = base_1;
         float _e1029 = foam_2;
@@ -4888,9 +4890,9 @@ R"(        float _e1015 = slope_var_1.x;
                         vec4 _e1592 = owner_1;
                         Drawn _e1593 = finished(vec4(0.0, 0.0, 1.0, 1.0), _e1592);
                         _fs2p_location0 = _e1593.colour;
+#if defined(NEMI_TILE)
 )"
-R"(#if defined(NEMI_TILE)
-                        _fs2p_location1 = _e1593.tile;
+R"(                        _fs2p_location1 = _e1593.tile;
 #endif
                         return;
                     }
@@ -5308,9 +5310,9 @@ inline __attribute__((always_inline)) float footprint_of(float2 place, float dis
 }
 
 inline __attribute__((always_inline)) Drawn finished(float4 c, float4 owner) {
-    Drawn drawn = Drawn{c
+    Drawn drawn = Drawn{c,
 #if defined(NEMI_TILE)
-, float4(0.0f)
+float4(0.0f),
 #endif
 };
 #if defined(NEMI_TILE)

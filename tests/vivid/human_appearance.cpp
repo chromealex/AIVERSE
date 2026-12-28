@@ -10,7 +10,7 @@
 #include "engine/character/vivid/GroomSelfCollision.h"
 #include "engine/character/vivid/GroomSegmentCollision.h"
 #include "engine/render/GpuMaterialState.h"
-#include "engine/render/ModelShaders.h"
+#include "tests/render/ModelVariants.h"
 #include "engine/render/Animation.h"
 #include <algorithm>
 #include <array>
@@ -26,7 +26,7 @@ using namespace nemi::vivid;
 namespace {
 void expect(bool ok,const char* reason){if(!ok)throw std::runtime_error(reason);}
 bool finite(render::float3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
-void test() {
+void appearance() {
     {
         HumanPreviewAnimation settings;
         settings.expression="smile";
@@ -442,9 +442,10 @@ void test() {
                mat.cornea.shading==render::ShadingModel::Eye &&
                mat.hair.shading==render::ShadingModel::Hair,
                "human materials did not select dedicated PBR modes");
-        expect(std::string(render::shaders::kModelFS).find("human skin")!=std::string::npos &&
-               std::string(render::shaders::kModelMSL).find("human BRDF lobes")!=std::string::npos,
-               "GLSL/Metal human BRDF source missing");
+        const auto shader=nemi::test::chosen(render::ModelVariant{});
+        for(const auto& text:{shader.fragment,shader.metal})
+            expect(nemi::test::has(text,"bool is_skin") && nemi::test::has(text,"bool is_eye") && nemi::test::has(text,"bool is_hair") && nemi::test::has(text,"hair_shine("),
+                   "GLSL/Metal human BRDF source missing");
         // Skin scattering is the universal subsurface block (preset "skin" scaled by scatteringMm / 6).
         expect(mat.skin.subsurface.preset=="skin" &&
                mat.skin.subsurface.mode==render::SubsurfaceMode::Wrap &&
@@ -1289,28 +1290,27 @@ void test() {
     // 7AC contract: shader-model optical lobes must exist in both
     // backends. Source checks complement (do not replace) GPU image tests.
     {
-        const std::string glsl=render::shaders::kModelFS;
-        const std::string msl=render::shaders::kModelMSL;
-        for(const auto& shader:{glsl,msl}) {
-            expect(shader.find("smoothstep(0.68, 1.10, eyeR)")!=std::string::npos &&
-                   shader.find("filmPower *= mix(1.0 + 0.9 * tear, 0.12, conjunctiva)")!=std::string::npos,
+        render::ModelVariant person;
+        person.normalMap=true;
+        const auto texts=nemi::test::chosen(person);
+        for(const auto& shader:{nemi::test::terms(texts.fragment),nemi::test::terms(texts.metal)}) {
+            expect(nemi::test::has(shader,"white=smoothstep0.68,1.1,") &&
+                   nemi::test::has(shader,"mix1.0+0.9*wet,0.12,white"),
                    "Eye film must broaden smoothly outside the cornea");
-            expect(shader.find("1.0 / filmPower + footprint * footprint * 0.25")!=std::string::npos &&
-                   shader.find("glint + coatDs) * coatFresnel * filmVisibility")!=std::string::npos &&
-                   shader.find("ds * max(coatFresnel")==std::string::npos,
+            expect(nemi::test::has(shader,"power=1.0/1.0/mix105.0,820.0,wet") && nemi::test::has(shader,"white+wide*wide*0.25") &&
+                   nemi::test::count(shader.substr(shader.find("boolis_skin")),"lamps_in_eye")==1,
                    "Wet eye lobe must filter coverage and count finite lights once");
-            expect(shader.find("coatFresnel")!=std::string::npos &&
-                   shader.find("vividHair(")!=std::string::npos &&       // R / TRT / TT strand lobes
-                   shader.find("vividHairDiffuse(")!=std::string::npos,
+            expect(nemi::test::has(shader,"film=head_on*head_on+1.0-head_on*head_on*pow") &&
+                   nemi::test::has(shader,"hair_shine") &&       // R / TRT / TT strand lobes
+                   nemi::test::has(shader,"hair_light"),
                    "VIVID corneal Fresnel or secondary hair BRDF missing");
             // Shared hair contract (both backends): R 0.16 white, TRT 0.07 pigment, TT 0.45 forward.
-            expect(shader.find("pow(s1, e1) * 0.16")!=std::string::npos && shader.find("pow(s2, e2) * 0.07")!=std::string::npos &&
-                   shader.find("* 0.45")!=std::string::npos,
+            expect(nemi::test::has(shader,"60.0,280.0,1.0-wide*0.16") && nemi::test::has(shader,"14.0,64.0,1.0-wide*0.07") &&
+                   nemi::test::has(shader,"0.0*0.45"),
                    "VIVID hair lobe weights differ from shared contract");
+            expect(nemi::test::has(shader,"material.uv1.z") && nemi::test::has(shader,"material.uv1.w"),
+                   "VIVID packed material profile not consumed consistently");
         }
-        expect(glsl.find("m_uv1.z")!=std::string::npos &&
-               msl.find("m.uv1.z")!=std::string::npos,
-               "VIVID packed material profile not consumed consistently");
     }
     // Stage 7AB material-graph variation must reach both shader backends.
     {
@@ -1365,7 +1365,7 @@ void test() {
     expect(skinA.shaderGraph->glsl!=skinB.shaderGraph->glsl &&
            hairA.shaderGraph->msl!=hairB.shaderGraph->msl &&
            eye.humanProfile.x==1.43f &&
-           std::string(render::shaders::kModelMSL).find("cornealIor")!=std::string::npos,
+           nemi::test::has(nemi::test::terms(nemi::test::chosen(render::ModelVariant{}).metal),"index=clampmaterial.uv1.z,1.0,2.0"),
            "DNA wrinkles/melanin/cornea-IOR did not reach real shader programs");
     auto sparseHair=originalDNA;
     sparseHair.groom.density=0.15f;
@@ -1400,5 +1400,5 @@ void test() {
     expect(weights[3]>0.7f,"human smile not mapped to corrective shape");
 }
 }
-int main(){try{test();std::cout<<"VIVID human appearance/groom PASS\n";}
+int main(){try{appearance();std::cout<<"VIVID human appearance/groom PASS\n";}
 catch(const std::exception& e){std::cerr<<"VIVID appearance FAIL: "<<e.what()<<"\n";return 1;}return 0;}

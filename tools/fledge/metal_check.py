@@ -24,7 +24,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 RENDER = ROOT / "engine/render/shaders/generated"
 STAND_IN = Path(__file__).with_name("metal_stand_in.h")
-NUMBERS = {"NEMI_INST": 1, "NEMI_Q": 2, "NEMI_GIQ": 2, "NEMI_SURFACES": 2, "NEMI_BONES": 20, "STUDIO_DEBUG_VIEW": 0}
+NUMBERS = {"NEMI_INST": 1, "NEMI_Q": 2, "NEMI_GIQ": 2, "NEMI_SURFACES": 2, "NEMI_BONES": 20, "STUDIO_DEBUG_VIEW": 0, "NEMI_MACRO": 4,
+           "NEMI_MACRO_SIDE": 0, "NEMI_MACRO_OWNER": 0, "NEMI_MACRO_KIND": 4, "NEMI_MACRO_OWNER_KIND": 4, "NEMI_TILE_PASS": 0}
 # These come from the compiler, or are not for Metal.
 FIXED = {"GL_ES", "__METAL_VERSION__", "NEMI_VULKAN"}
 
@@ -43,8 +44,13 @@ def shaders():
                 yield f"{file.stem} {i + 1} with {name}", f"#define {name} 1\n" + head + text
 
 
-def errors(clang, text):
-    """What clang says about a text. `float3(a, b)` is not C++: mk<float3>(a, b) of the stand-in counts the components."""
+def errors(clang, text, placed=False):
+    """What clang says about a text. `float3(a, b)` is not C++: mk<float3>(a, b) of the stand-in counts the components.
+
+    placed: the slots of the text are those that the engine binds, so Metal has to have them: 16 samplers, 31 buffers, 31 textures on phones."""
+    if placed:
+        for what, kind, most in (("sampler", "sampler", 16), ("texture", r"(?:texture|depth)\w+<[^<>]*>", 31), ("buffer", r"constant [\w:]+ ?[&*]", 31)):
+            text = re.sub(rf"\b({kind}) (\w+) \[\[{what}\((\w+)\)\]\]", rf"nemi_slot<\1, \3, {most}>::type \2", text)
     text = re.sub(r"^#include <[^\n]*$", "", text, flags=re.M)
     text = re.sub(r"\b(float|int|uint|uchar|half|ushort|short)([234])\(", r"mk<\1\2>(", text)
     text = re.sub(r"\bNEMI_V([234])\(", r"mk<float\1>(", text)
@@ -61,11 +67,11 @@ def main():
     if not clang:
         print("no clang++, nothing read")
         return 77
-    texts = list(shaders())
+    texts = [(*one, False) for one in shaders()]
     if options.texts:
         with tempfile.TemporaryDirectory() as there:
             subprocess.run([options.texts, there], check=True)
-            written = [(file.stem, file.read_text(encoding="utf-8")) for file in sorted(Path(there).glob("*.metal"))]
+            written = [(file.stem, file.read_text(encoding="utf-8"), True) for file in sorted(Path(there).glob("*.metal"))]
         if not written:
             sys.exit(f"{options.texts} wrote no texts")
         texts += written
@@ -73,7 +79,7 @@ def main():
         sys.exit("no Metal texts")
     kinds = collections.defaultdict(list)
     with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool:
-        for (name, _), found in zip(texts, pool.map(lambda item: errors(clang, item[1]), texts)):
+        for (name, *_), found in zip(texts, pool.map(lambda item: errors(clang, *item[1:]), texts)):
             for line in found:
                 kinds[line.split("error:", 1)[1].strip()].append(f"{name}, {line.split(' error:', 1)[0]}")
     for what, where in sorted(kinds.items(), key=lambda item: -len(item[1])):

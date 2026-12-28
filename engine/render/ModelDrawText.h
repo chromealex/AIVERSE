@@ -2,6 +2,8 @@
 // The text of engine/render/shaders/model_draw.fdg for one variant. The slots of some textures depend on what else the variant has, so the
 // text from Fledge gives them numbers from 41 on, and `place` puts the real ones there.
 #include "engine/render/ModelGraphText.h"
+#include "engine/render/ShaderText.h"
+#include <cctype>
 #include <string>
 
 namespace nemi::render::model_draw_text {
@@ -11,27 +13,35 @@ struct Slots {
     int boxes = -1;        // of the light from everywhere (GiDynamic.h)
     int boxesUniform = 6;
     int rooms = -1;        // of the reflection probes
+    bool macro = false;    // the program `macro`: what of its slots a variant has is known by the defines (model_macro.fdg)
+    bool tileCentre = false; // the first picture gets what is told about the pixel, and none its colour
 };
 inline constexpr int kAtlasUniform = 6;
+inline constexpr int kTileStandIn = 49, kTileUniform = 7;
+inline constexpr int kNativeCentre = 1, kNativeReceiver = 4; // of macro::TileModelPass
 
-inline void replaceAll(std::string& text, const std::string& from, const std::string& to) {
-    for (size_t at = 0; (at = text.find(from, at)) != std::string::npos; at += to.size()) text.replace(at, from.size(), to);
+// What a variant of the program `macro` has: engine/render/shaders/model_macro.fdg.
+struct Macro {
+    int mode = 0; // 1 only the look, 2 grains, 3 heights, 4 both
+    int side = 0; // of the edge of two materials: 1 the one below, 2 the loose one above
+    int owner = 0; // whose grains the edge follows: 2, 4 as `mode`
+    int kind = 0, ownerKind = 0; // GrainProfile::layoutVersion where the text is made for one
+    int tile = 0; // TileModelPass
+    bool sediment = false, slab = false, graph = false;
+};
+
+inline std::string macroDefines(const Macro& m) {
+    const auto number = [](const char* name, int value) { return std::string("#define ") + name + " " + std::to_string(value) + "\n"; };
+    std::string text = number("NEMI_MACRO", m.mode) + number("NEMI_MACRO_SIDE", m.side) + number("NEMI_MACRO_OWNER", m.owner) + number("NEMI_TILE_PASS", m.tile);
+    if (m.kind >= 2) text += number("NEMI_MACRO_KIND", m.kind);
+    if (m.ownerKind >= 2) text += number("NEMI_MACRO_OWNER_KIND", m.ownerKind);
+    if (m.sediment) text += number("NEMI_MACRO_SEDIMENT", 1);
+    if (m.slab) text += number("NEMI_MACRO_SLAB", 1);
+    if (m.graph) text += number("NEMI_MACRO_GRAPH", 1);
+    return text;
 }
 
-inline void moveTexture(std::string& text, bool metal, int from, int to) {
-    const auto a = std::to_string(from), b = std::to_string(to);
-    if (metal) {
-        replaceAll(text, "[[texture(" + a + ")]]", "[[texture(" + b + ")]]");
-        replaceAll(text, "[[id(" + std::to_string(2 * from) + ")]]", "[[id(" + std::to_string(2 * to) + ")]]");
-    } else {
-        replaceAll(text, "tex" + a, "tex" + b);
-    }
-}
-
-inline void moveUniform(std::string& text, bool metal, int from, int to) {
-    if (metal) replaceAll(text, "[[buffer(" + std::to_string(from + 1) + ")]]", "[[buffer(" + std::to_string(to + 1) + ")]]");
-    else replaceAll(text, "uniform U" + std::to_string(from) + " {", "uniform U" + std::to_string(to) + " {");
-}
+using shader_text::replaceAll, shader_text::moveTexture, shader_text::moveUniform;
 
 inline void place(std::string& fragment, bool metal, const Slots& slots) {
     if (slots.atlas >= 0) {
@@ -44,6 +54,54 @@ inline void place(std::string& fragment, bool metal, const Slots& slots) {
         moveUniform(fragment, metal, 43, slots.boxesUniform);
     }
     if (slots.rooms >= 0) moveTexture(fragment, metal, 44, slots.rooms);
+    if (slots.macro) {
+        moveUniform(fragment, metal, 45, 6);
+        moveTexture(fragment, metal, 45, 13);
+        moveUniform(fragment, metal, 46, 6);
+        moveUniform(fragment, metal, 47, 4);
+        moveTexture(fragment, metal, 47, 7);
+        moveTexture(fragment, metal, 48, 15);
+        moveUniform(fragment, metal, kTileStandIn, kTileUniform);
+    }
+    if (slots.tileCentre) {
+        if (metal) replaceAll(fragment, "[[color(1)]]", "[[color(0)]]");
+        else replaceAll(fragment, "layout(location = 1) out", "layout(location = 0) out");
+    }
+}
+
+// The block of a tile in the vertex shader of GLSL. The text of Metal has both shaders, so `place` has moved it there.
+inline void placeVertex(std::string& vertex) { moveUniform(vertex, false, kTileStandIn, kTileUniform); }
+
+// The graph of a surface that rays meet: `functions` is the text of MacroSurfaceRayGpu.h.
+inline void placeSurfaceRay(std::string& fragment, bool metal, const std::string& functions) {
+    const std::string v2 = metal ? "float2" : "vec2";
+    // $name is the variable of that name nearest before the place: the compiler may have put a number after it.
+    const auto fill = [&](const std::string& mark, std::string code) {
+        const auto at = fragment.find(mark);
+        if (at == std::string::npos) throw std::logic_error("the model shader has no place for the graph of a surface");
+        const auto word = [](const std::string& text, size_t from) {
+            size_t end = from;
+            while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) ++end;
+            return text.substr(from, end - from);
+        };
+        for (auto name = code.find('$'); name != std::string::npos; name = code.find('$', name)) {
+            const std::string wanted = word(code, name + 1);
+            const auto known = fragment.rfind(" " + wanted, at);
+            if (known == std::string::npos) throw std::logic_error("the model shader has no " + wanted);
+            code.replace(name, wanted.size() + 1, word(fragment, known + 1));
+        }
+        fragment.replace(at, mark.size(), code);
+    };
+    const auto first = fragment.find("/*surface_size*/");
+    if (first == std::string::npos) throw std::logic_error("the model shader has no place for the graph of a surface");
+    // Before the function that has the first place: its head is the last line that begins with a word and opens a brace.
+    auto head = first;
+    do head = fragment.rfind('\n', head - 1);
+    while (head != std::string::npos && (fragment[head + 1] == ' ' || fragment[head + 1] == '#' || fragment[head + 1] == '/' || fragment[head + 1] == '\n'));
+    fragment.insert(head + 1, functions + "\n");
+    fill("/*surface_size*/", "{" + v2 + " m=srMetric();$sr_size.x=m.x;$sr_size.y=m.y;$sr_size.z=srBound();}");
+    fill("/*surface_weight*/", "$sr_weight=srPresentationWeight($sr_fp,$sr_cosine);");
+    fill("/*surface_ray*/", "{SurfaceRayShaderResult r=srTrace($sr_q,$sr_d);$sr_hit=r.hit;$sr_normal=r.normal;}");
 }
 
 // How a node reads the virtual texture of the material: as model_fragment does for its own colour.

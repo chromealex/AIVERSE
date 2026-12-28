@@ -11,7 +11,6 @@
 #include "engine/render/RtDenoise.h"
 #include "engine/render/RtDenoiseShaders.h"
 #include "engine/render/RtReflections.h"
-#include "engine/render/SurfaceGBuffer.h"
 #include "engine/render/shaders/generated/prisma_rays.h"
 
 #include <algorithm>
@@ -107,16 +106,6 @@ int nemiMain(int, char**) {
     }
     // ---- SSR hit of hybrid mode: "nothing found" and a hit without the mix with the picture
     CHECK(has(prisma_rays::reflection_hits::kMetal, "float4(0.0f)") && has(prisma_rays::reflection_hits::kMetal, "clamp(fade, 0.0f, 1.0f)"));
-    // ---- specular G-buffer injection (GLSL; MSL structure)
-    {
-        std::string fs = "out vec4 o_color;\nvoid main() {\n#if defined(LUMAWEAVE_SURFACE)\n#endif\n"
-                         "    vec3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;\n}\n";
-        CHECK(gbuffer::injectModelGlsl(fs) && gbuffer::injectSpecularGlsl(fs));
-        CHECK(has(fs, "layout(location = 3) out vec4 o_rtEnvSpecular;") && has(fs, "o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);"));
-        CHECK(fs.find("o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);") < fs.find("vec3 col = diff"));   // captured before use
-        std::string noAnchor = "out vec4 o_color;\nvoid main() {\n#if defined(LUMAWEAVE_SURFACE)\n#endif\n}\n";
-        CHECK(gbuffer::injectModelGlsl(noAnchor) && !gbuffer::injectSpecularGlsl(noAnchor));   // missing anchor reported
-    }
     // ---- denoiser: catalog defaults, JSON, three compute kernels -> SPIR-V, MSL structure (one body each)
     CHECK(d.get("denoise") == 1.0f && d.get("denoiseIterations") == 3.0f && d.get("historyFrames") == 32.0f &&
           d.get("fireflyClamp") == 4.0f && d.get("bounces") == 1.0f && d.get("bounceMaxRoughness") == 0.0f);

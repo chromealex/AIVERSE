@@ -3,7 +3,7 @@
 // cooking helpers for Schism. Included by SchismShardPhysicsPool.h and SchismPhysicsWorld.h.
 
 #include "SofArenaLevel.h"
-#include "engine/geometry/fracture/MeshFractureTypes.h"
+#include "engine/fledge/Breaking.h"
 #include <box3d/box3d.h>
 #include <algorithm>
 #include <cmath>
@@ -90,11 +90,7 @@ struct SchismPhysicsUtil final {
     static constexpr uint32_t kTagKindMask  = 0xFu;
     static constexpr uint32_t kTagIdMask    = 0x0FFFFFFFu;
 
-    struct CookedObbFrame {
-        render::float3 baseR{1.0f, 0.0f, 0.0f};
-        render::float3 baseU{0.0f, 1.0f, 0.0f};
-        render::float3 baseF{0.0f, 0.0f, 1.0f};
-        render::float3 worldCenter{};
+    struct CookedPieceFrame {
         render::float3 scaledHalfExtents{};
         render::quat worldRotation{};
         float uniformScale = 1.0f;
@@ -147,46 +143,28 @@ struct SchismPhysicsUtil final {
         b3Body_SetMassData(body, md);
     }
 
-    static CookedObbFrame cookObbFrame(const geometry::fracture::ShardObb& obb,
-                                       const render::mat4& propWorld) noexcept {
+    // The box of a piece as a body: it turns with the prop.
+    static CookedPieceFrame cookPieceFrame(const fledge::BreakPiece& piece, const render::mat4& propWorld) noexcept {
         using namespace render;
-        constexpr float kAxisEps = 1e-4f;
-        const float sx = std::max(kAxisEps, length(propWorld.transformDir({1.0f, 0.0f, 0.0f})));
-        const float sy = std::max(kAxisEps, length(propWorld.transformDir({0.0f, 1.0f, 0.0f})));
-        const float sz = std::max(kAxisEps, length(propWorld.transformDir({0.0f, 0.0f, 1.0f})));
+        const float3 x = propWorld.transformDir({1.0f, 0.0f, 0.0f});
+        const float3 y = propWorld.transformDir({0.0f, 1.0f, 0.0f});
+        const float3 z = propWorld.transformDir({0.0f, 0.0f, 1.0f});
+        CookedPieceFrame out;
+        out.uniformScale = std::max(1e-4f, (length(x) + length(y) + length(z)) * (1.0f / 3.0f));
 
-        CookedObbFrame out;
-        out.uniformScale = (sx + sy + sz) * (1.0f / 3.0f);
-
-        float3 r{obb.axes[0][0], obb.axes[0][1], obb.axes[0][2]};
-        float3 u{obb.axes[1][0], obb.axes[1][1], obb.axes[1][2]};
-        r = (length(r) < kAxisEps) ? float3{1.0f, 0.0f, 0.0f} : normalize(r);
-        if (length(u) < kAxisEps || std::abs(dot(r, normalize(u))) > 0.99f) {
-            u = (std::abs(r.y) < 0.9f) ? float3{0.0f, 1.0f, 0.0f} : float3{1.0f, 0.0f, 0.0f};
-        }
-        const float3 f = normalize(cross(r, u));
-        u = normalize(cross(f, r));
-        out.baseR = r;
-        out.baseU = u;
-        out.baseF = f;
-
-        const float3 ax0 = normalize(propWorld.transformDir(r));
-        const float3 ax1 = normalize(propWorld.transformDir(u));
-        const float3 ax2 = normalize(cross(ax0, ax1));
-        const float3 ortho1 = normalize(cross(ax2, ax0));
-
+        const float3 ax0 = normalize(x);
+        const float3 ax2 = normalize(cross(ax0, y));
+        const float3 ax1 = cross(ax2, ax0);
         mat4 rotM = mat4::identity();
-        rotM.m[0] = ax0.x;    rotM.m[1] = ax0.y;    rotM.m[2] = ax0.z;
-        rotM.m[4] = ortho1.x; rotM.m[5] = ortho1.y; rotM.m[6] = ortho1.z;
-        rotM.m[8] = ax2.x;    rotM.m[9] = ax2.y;    rotM.m[10] = ax2.z;
-
-        out.worldCenter = propWorld.transformPoint({obb.center[0], obb.center[1], obb.center[2]});
+        rotM.m[0] = ax0.x; rotM.m[1] = ax0.y; rotM.m[2] = ax0.z;
+        rotM.m[4] = ax1.x; rotM.m[5] = ax1.y; rotM.m[6] = ax1.z;
+        rotM.m[8] = ax2.x; rotM.m[9] = ax2.y; rotM.m[10] = ax2.z;
         out.worldRotation = qnormalize(rotationOf(rotM));
-        out.scaledHalfExtents = {
-            std::max(kMinHalfExtent, obb.halfExtents[0] * out.uniformScale),
-            std::max(kMinHalfExtent, obb.halfExtents[1] * out.uniformScale),
-            std::max(kMinHalfExtent, obb.halfExtents[2] * out.uniformScale)
+
+        const auto half = [&](int k) {
+            return std::max(kMinHalfExtent, (piece.high[k] - piece.low[k]) * 0.5f * out.uniformScale);
         };
+        out.scaledHalfExtents = {half(0), half(1), half(2)};
         return out;
     }
 };
