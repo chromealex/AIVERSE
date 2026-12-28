@@ -995,7 +995,7 @@
         "engine/render/RtReflections.h",
         "engine/render/RtReflectionShaders.h",
         "engine/render/RtReflectionShadersMetal.h",
-        "engine/render/RtReflectionComposite.h",
+        "engine/render/shaders/prisma_rays.fdg",
         "engine/render/RtDenoise.h",
         "engine/render/RtScene.h",
         "engine/render/RtDeform.h",

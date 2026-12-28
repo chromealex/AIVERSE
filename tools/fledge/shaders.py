@@ -15,6 +15,9 @@ for each, and its header has nemi::render::name::NAME::kVertex, kFragment and kM
 Where a parameter has @slot(n), n is its slot: the shaders of a scene share those of Renderer3D::bindLitFrame. Then all of them need one.
 A line `// shaders.py: switch FEATURE DEFINE` puts the text for the feature into the GLSL behind `#ifdef DEFINE`, for what only the host
 knows (gfx::Device::setGlslPrelude). The MSL is made without it, or with it where the line ends with ` metal`.
+A line `// shaders.py: open NAME = CONDITION` leaves a branch for the engine, which defines what is in CONDITION before the text: `if NAME() {`
+on a function `fn NAME() -> bool { return true }` of the file becomes `#if CONDITION`. For programs with more switches than one can compile
+in advance. Such a function has to be the whole condition of its `if`. A texture that only such branches read is declared only with them.
 A file with the line `// shaders.py: hole NAME` uses the function NAME of a file *_hole.fdg, and its text has only /*NAME*/ in that
 function: the engine fills it in at run time (render::graph::fill).
 A file with the line `// shaders.py: functions` has no entry points. Its header has the text of its functions, kGlsl and kMetal, for
@@ -33,6 +36,7 @@ Kernel::textureSlot. A kernel has no sampler objects in Metal, so the name of a 
 linear_repeat or nearest_repeat. Vulkan and OpenGL ES take the one of the texture.
 """
 import argparse
+import functools
 import itertools
 import os
 import re
@@ -50,8 +54,37 @@ COMPUTE = ROOT / "engine/compute/shaders"
 CLIP = r"^ *gl_Position\.yz = vec2\(-gl_Position\.y, gl_Position\.z \* 2\.0 - gl_Position\.w\);\n"
 
 
+OPEN = re.compile(r"^// shaders\.py: open (\w+) = (.+)$", re.M)
+
+
+def opens_of(file, seen=None):
+    """The open switches of a file and of the files that it uses: the function and its condition."""
+    seen = set() if seen is None else seen
+    if file in seen or not file.exists():
+        return {}
+    seen.add(file)
+    source = file.read_text(encoding="utf-8")
+    found = dict(OPEN.findall(source))
+    for name in re.findall(r"^use (\w+)$", source, re.M):
+        found |= opens_of(file.with_name(f"{name}.fdg"), seen)
+    return found
+
+
+@functools.cache
+def called(folder):
+    """A copy of the folder where the functions of open switches are written so that the compiler calls each and does not put its value there."""
+    there = tempfile.TemporaryDirectory()
+    for file in folder.glob("*.fdg"):
+        source = file.read_text(encoding="utf-8")
+        for name, _ in OPEN.findall(source):
+            source = replace_once(source, f"fn {name}() -> bool {{ return true }}\n", f"fn {name}() -> bool {{\n\tvar on = false\n\ton = true\n\treturn on\n}}\n")
+        Path(there.name, file.name).write_text(source, encoding="utf-8")
+    return there
+
+
 def compiled(compiler, file, target, *options):
-    run = subprocess.run([compiler, "shader", file.name, "--target", target, *options], cwd=file.parent, capture_output=True, text=True)
+    folder = called(file.parent).name if opens_of(file) else file.parent
+    run = subprocess.run([compiler, "shader", file.name, "--target", target, *options], cwd=folder, capture_output=True, text=True)
     if run.returncode or run.stdout.startswith("{"):
         sys.exit(f"fledge shader {file.name} --target {target} failed:\n{run.stdout}{run.stderr}")
     return run.stdout
@@ -356,6 +389,67 @@ def holes(text, source, names):
     return text
 
 
+def opened(text, opens):
+    """The branches on the functions `opens` stand behind an #if on their conditions, and with them the textures that only these branches read."""
+    if not opens:
+        return text
+    names = "|".join(opens)
+    functions = re.split(r"(?<=^\}\n)", text, flags=re.M)
+    for i, body in enumerate(functions): # GLSL calls them first
+        for local, name in re.findall(rf"^ *bool (_e\d+) = ({names})\(\);\n", body, re.M):
+            body = re.sub(rf"^ *bool {local} = {name}\(\);\n", "", body, flags=re.M)
+            body = re.sub(rf"\(!\({local}\)\)|\b{local}\b", lambda m: f"(!{name}())" if m[0][0] == "(" else f"{name}()", body)
+        functions[i] = body
+    text = re.sub(rf"^[^\n]*\bbool ({names})\(\) \{{\n.*?^\}}\n\n?", "", "".join(functions), flags=re.M | re.S)
+
+    def branch(m):
+        when = f"!({opens[m[3]]})" if m[2] else opens[m[3]]
+        yes, no = (f"{m[1]}{{\n{one}{m[1]}}}\n" if one else "" for one in (m[4], m[5]))
+        return f"#if {when}\n{yes}#else\n{no}#endif\n" if no else f"#if {when}\n{yes}#endif\n"
+
+    pattern = re.compile(rf"^( *)if \((!?)({names})\(\)\) \{{\n(.*?)^\1\}}(?: else \{{\n(.*?)^\1\}})?\n", re.M | re.S)
+    while pattern.search(text):
+        text = pattern.sub(branch, text)
+    left = re.search(rf"^.*\b(?:{names})\(.*$", text, re.M)
+    if left:
+        sys.exit(f"an open switch can only be the whole condition of an if: {left[0].strip()}")
+
+    def readers(body, name):
+        """The condition on which `body` reads `name`: "" when it always does."""
+        stack, found = [], []
+        for line in body.splitlines():
+            if line.startswith("#if "):
+                stack.append(line[4:])
+            elif line == "#else":
+                stack[-1] = f"!({stack[-1]})"
+            elif line == "#endif":
+                stack.pop()
+            elif re.search(rf"\b{name}\b", line):
+                if not stack:
+                    return ""
+                one = " && ".join(f"({part})" for part in stack) if len(stack) > 1 else stack[0]
+                if one not in found:
+                    found.append(one)
+        return " || ".join(f"({one})" for one in found) if len(found) > 1 else "".join(found)
+
+    def declared(m):
+        rest = text[m.end():]
+        when = readers(rest[:rest.index("\nvoid main() {")] + rest[rest.index("\nvoid main() {"):], m[1])
+        return f"#if {when}\n{m[0]}#endif\n" if when else m[0]
+
+    text = re.sub(r"^uniform highp \w+ (\w+);\n", declared, text, flags=re.M)
+    parts = re.split(r"(?=^fragment )", text, flags=re.M)
+    for i, part in enumerate(parts[1:], 1):
+        head, body = part.split("\n", 1)
+        body = body[:body.index("\n}\n")]
+        for item, name in re.findall(r"(, (?:texture\w+<\w+>|sampler) (\w+) \[\[\w+\(\d+\)\]\])", head):
+            when = readers(body, name)
+            if when:
+                head = head.replace(item, f"\n#if {when}\n    {item}\n#endif\n    ")
+        parts[i] = head + "\n" + part.split("\n", 1)[1]
+    return re.sub(r"\n {4}(?=\n#if )", "", "".join(parts))
+
+
 def program(compiler, file, wanted, features, switches, merged):
     """The three texts of one program. merged: what the variants share is there once."""
     source = file.read_text(encoding="utf-8")
@@ -385,10 +479,11 @@ def program(compiler, file, wanted, features, switches, merged):
         if slots.fixed:
             vertex, fragment, metal = (lean(tidy(text)) for text in (vertex, fragment, metal))
         variants.append([used(tidy(vertex)), used(holes(tidy(fragment), holed, names)), used(holes(tidy(metal), holed, names))])
+    opens = opens_of(file)
     if not merged:
-        return tuple(both(*pair) for pair in zip(*variants))
+        return tuple(opened(both(*pair), opens) for pair in zip(*variants))
     metal = joined({(False,): variants[0][2], (True,): variants[1][2]}, ["NEMI_HDR"])
-    return *(joined(found, ["NEMI_HDR", *(define for _, define, _ in switches)]) for found in glsl_variants), metal
+    return tuple(opened(text, opens) for text in (*(joined(found, ["NEMI_HDR", *(define for _, define, _ in switches)]) for found in glsl_variants), metal))
 
 
 def constants(vertex, fragment, metal):

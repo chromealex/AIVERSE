@@ -7,7 +7,7 @@
 #include "engine/world/NereidUnderwaterView.h"
 #include "engine/render/Shaders.h"
 #include "engine/render/PostFx.h"
-#include "engine/render/PostFxShaders.h"
+#include "engine/render/shaders/generated/prisma_composite.h"
 #include "engine/render/NereidWaterReflectionPolicy.h"
 #include "engine/render/NereidRangeBatch.h"
 #include "engine/render/NereidWaveLodPolicy.h"
@@ -849,10 +849,10 @@ int main() {
           metalFoam>metalShader.find("float3 rc = ssrWater"),
           "undistorted contact foam must composite after refraction and SSR");
     // Stage 18: Prisma's underwater shader is an opt-in composite variant.
-    check(std::string(render::postfx::kComposite).find(
-          "#ifdef PF_UNDERWATER")!=std::string::npos &&
-          std::string(render::postfx::kComposite).find(
-          "exp(-underwater1.x * opticalDistance)")!=std::string::npos,
+    check(std::string(render::prisma_composite::kMetal).find(
+          "defined(PF_UNDERWATER)")!=std::string::npos &&
+          std::string(render::prisma_composite::kMetal).find(
+          "exp((-u.underwater1.x) * optical_distance)")!=std::string::npos,
           "Prisma must have a common GLSL/MSL underwater composite body");
     render::PostFxUnderwaterState fadeState{};
     render::PostFxUnderwater fadeTarget{};
@@ -962,10 +962,10 @@ int main() {
     cameraFade=render::advancePostFxUnderwater(cameraFade,cameraTarget,0.1f);
     check(cameraFade.crossing>0.f && cameraFade.blend>0.f,
           "leaving water should generate ripple while tint fades out");
-    const std::string compositeShader(render::postfx::kComposite);
-    check(compositeShader.find("graphFrame.y")!=std::string::npos &&
-          compositeShader.find("TEX0(warped)")!=std::string::npos &&
-          compositeShader.find("scatterWeight")!=std::string::npos,
+    const std::string compositeShader(render::prisma_composite::kMetal);
+    check(compositeShader.find("u.graph_frame.y")!=std::string::npos &&
+          compositeShader.find("scene.sample(scene_sampler, warped")!=std::string::npos &&
+          compositeShader.find("scatter_weight")!=std::string::npos,
           "shared GLSL/Metal compositor must contain ripple and scattering");
     // Stage 20: explicit quality budgets and near-surface camera blend.
     const auto offBudget=render::postFxUnderwaterBudget(render::PostFxQuality::Off);
@@ -1006,27 +1006,27 @@ int main() {
     check(crossingState.blend>partialState.blend &&
           crossingState.crossing>0.f,
           "underwater boundary crossing must fade without a hard color jump");
-    const std::string mobileShader(render::postfx::kComposite);
-    check(mobileShader.find("underwater2.z > 1.5")!=std::string::npos &&
-          mobileShader.find("underwater2.z > 2.5")!=std::string::npos &&
-          mobileShader.find("TEX0(warped)")!=std::string::npos,
+    const std::string mobileShader(render::prisma_composite::kMetal);
+    check(mobileShader.find("underwater2.z > 1.5f")!=std::string::npos &&
+          mobileShader.find("underwater2.z > 2.5f")!=std::string::npos &&
+          mobileShader.find("scene.sample(scene_sampler, warped")!=std::string::npos,
           "shared shader must expose bounded tier-dependent distortion");
     // Stage 21: shared compositor has an optional per-pixel depth path.
     // Backend selects the PF_UNDERWATER_DEPTH shader variant only with a
     // completed non-feedback scene depth texture. Low uses the old fallback.
-    const std::string depthComposite(render::postfx::kComposite);
-    check(depthComposite.find("#ifdef PF_UNDERWATER_DEPTH")!=std::string::npos &&
-          depthComposite.find("PF_DEPTH_SAMPLE(TUV(s))")!=std::string::npos &&
-          depthComposite.find("inverseViewProj0 * clip.x")!=std::string::npos &&
-          depthComposite.find("inverseViewProj3 * clip.w")!=std::string::npos,
+    const std::string depthComposite(render::prisma_composite::kMetal);
+    check(depthComposite.find("defined(PF_UNDERWATER_DEPTH)")!=std::string::npos &&
+          depthComposite.find("depths.sample(depths_sampler, turned(s, u.px.z)")!=std::string::npos &&
+          depthComposite.find("inverse_view_proj0 * clip.x")!=std::string::npos &&
+          depthComposite.find("inverse_view_proj3 * clip.w")!=std::string::npos,
           "underwater shader must reconstruct per-pixel world position from depth");
-    check(depthComposite.find("underwaterCamera.w > 0.5")!=std::string::npos &&
-          depthComposite.find("rawDepth * 2.0 - 1.0")!=std::string::npos &&
-          depthComposite.find("rawDepth < 0.9999")!=std::string::npos,
+    check(depthComposite.find("underwater_camera.w > 0.5f")!=std::string::npos &&
+          depthComposite.find("raw_depth * 2.0f - 1.0f")!=std::string::npos &&
+          depthComposite.find("raw_depth < 0.9999f")!=std::string::npos,
           "underwater shader must handle GL/Metal clip ranges and sky fallback");
-    check(depthComposite.find("length(hitPosition - underwaterCamera.xyz)")!=
+    check(depthComposite.find("length(hit_position - u.underwater_camera.xyz)")!=
           std::string::npos &&
-          depthComposite.find("float opticalDistance = min(underwater1.y + 5.0, 120.0)")!=
+          depthComposite.find("float optical_distance = min(u.underwater1.y + 5.0f, 120.0f)")!=
           std::string::npos,
           "underwater view distance must preserve a depth-free fallback");
     check(render::postFxUnderwaterBudget(render::PostFxQuality::Low).samples==1 &&
@@ -1052,11 +1052,11 @@ int main() {
     const auto rayState=render::advancePostFxUnderwater({},rayTarget,0.1f);
     check(rayState.surfaceOffset==2.5f,
           "Prisma should retain signed water-plane offset from NEREID");
-    check(depthComposite.find("float startDepth = underwater2.w")!=
+    check(depthComposite.find("float start_depth = u.underwater2.w")!=
           std::string::npos &&
-          depthComposite.find("float endDepth = startDepth +")!=
+          depthComposite.find("float end_depth = start_depth +")!=
           std::string::npos &&
-          depthComposite.find("immersedFraction")!=std::string::npos,
+          depthComposite.find("immersed_fraction")!=std::string::npos,
           "shared GL/Metal shader must clip underwater distance to water plane");
     // A resident flow texture supersedes CPU velocity/foam inputs in both
     // lit shaders, but not rapidNoiseScale. Fallbacks remain lazy and exact.

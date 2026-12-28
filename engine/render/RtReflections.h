@@ -1,7 +1,7 @@
 // Hardware ray-traced reflections, stage 4 (rt/reflections): scene resources handed from Renderer3D
 // to the post chain, the draw-object adapter from RtScene to the material tables, and the ray-query
 // reflection kernel. The PRISMA effect `rayTracedReflections` (PrismaData.cpp) drives it; the
-// composite (stage 6) lives in PRISMA (PrismaShadersExtra.h kRtComposite).
+// composite (stage 6) lives in PRISMA (shaders/prisma_rays.fdg, traced_apply).
 //
 // Frame flow (opt-in: an active rayTracedReflections effect, otherwise nothing below runs):
 //   Renderer3D::render

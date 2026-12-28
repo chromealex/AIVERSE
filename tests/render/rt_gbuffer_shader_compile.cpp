@@ -9,10 +9,9 @@
 #include "engine/gfx/ColorSpace.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/render/ModelShaders.h"
-#include "engine/render/PrismaShadersExtra.h"
 #include "engine/render/RtHitShading.h"
-#include "engine/render/RtReflectionComposite.h"
 #include "engine/render/SurfaceGBuffer.h"
+#include "engine/render/shaders/generated/prisma_rays.h"
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 #include <cmath>
@@ -196,26 +195,14 @@ int main() {
         std::printf("NOTE MSL G-buffer permutation compiled only on macOS (check on Mac)\n");
     }
 
-    // ---- PRISMA SSR: depth-normal pass unchanged, G-buffer pass derived from it.
+    // ---- PRISMA reflections: depth normal, surface G-buffer, the hits of hybrid mode, history and composite of ray tracing.
     const std::string vs = "layout(location = 0) in vec2 a_pos;\nout vec2 v_screen;\n"
                            "void main() { v_screen = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
-    check("PRISMA screenSpaceReflections (depth normal)", vs, prismaFs(std::string(prisma::kExtraHelpers) + prisma::kSsrHelpers, prisma::kSsr, 2));
-    const std::string ssrG = gbuffer::prismaSsrBody(prisma::kSsr);
-    require(!ssrG.empty() && count(ssrG, "TEX2(uv)") == 1 && ssrG.find("pxOctDecode") != std::string::npos,
-            "PRISMA SSR G-buffer variant derived from kSsr");
-    if (!ssrG.empty())
-        check("PRISMA screenSpaceReflections (surface G-buffer)", vs,
-              prismaFs(std::string(prisma::kExtraHelpers) + prisma::kSsrHelpers + gbuffer::kPrismaHelpers, ssrG, 3));
-    require(gbuffer::prismaSsrBody("RETURN(vec4(0.0));").empty(), "SSR G-buffer variant refuses a body without anchors");
-    // ---- rt/reflections PRISMA programs: SSR hit (derived), temporal, composite.
-    {
-        const std::string hit = rtrefl::ssrHitBody(ssrG);
-        require(!hit.empty(), "PRISMA SSR hit body derived from the SSR G-buffer variant");
-        if (!hit.empty()) check("PRISMA RT reflections SSR hit (hybrid)", vs,
-                                prismaFs(std::string(prisma::kExtraHelpers) + prisma::kSsrHelpers + gbuffer::kPrismaHelpers, hit, 3));
-        check("PRISMA RT reflections temporal", vs, prismaFs(prisma::kExtraHelpers, rtrefl::kRtTemporal, 3));
-        check("PRISMA RT reflections composite", vs, prismaFs(prisma::kExtraHelpers, rtrefl::kRtComposite, 7));
-    }
+    check("PRISMA screenSpaceReflections (depth normal)", prisma_rays::reflections::kVertex, prisma_rays::reflections::kFragment);
+    check("PRISMA screenSpaceReflections (surface G-buffer)", prisma_rays::surface_reflections::kVertex, prisma_rays::surface_reflections::kFragment);
+    check("PRISMA RT reflections SSR hit (hybrid)", prisma_rays::reflection_hits::kVertex, prisma_rays::reflection_hits::kFragment);
+    check("PRISMA RT reflections temporal", prisma_rays::traced_history::kVertex, prisma_rays::traced_history::kFragment);
+    check("PRISMA RT reflections composite", prisma_rays::traced_apply::kVertex, prisma_rays::traced_apply::kFragment);
 
     // ---- RT hit shading, fragment harness (GLSL ES 3.00 / 3.30 / SPIR-V).
     for (const char* defines : {"", "#define RT_HIT_ENVIRONMENT 1\n", "#define DYNAMIC_GI 1\n",

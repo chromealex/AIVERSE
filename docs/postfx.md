@@ -11,10 +11,10 @@ are drawn after the effects and are never post-processed.
 
 Public C++ class: `nemi::render::Prisma` (`engine/render/Prisma.h`); the `PostFx` type alias, `postfx` JSON block and `postfx_*` editor commands remain compatible.
 
-Canonical PRISMA source: `engine/render/PrismaData.{h,cpp}` (format/catalog/presets/cost), `engine/render/Prisma.{h,cpp}` + `PrismaShaders.h` (GPU renderer), `engine/render/PrismaScreenLighting.{h,cpp}` (TAA and screen lighting); editor `apps/editor/core/PrismaOps.{h,cpp}`, `apps/editor/windows/PrismaWindow.cpp`. Legacy `PostFx*` and `ScreenLighting*` source names are forwarding compatibility shims. See `docs/prisma.md` for SpectraFX ownership boundary.
+Canonical PRISMA source: `engine/render/PrismaData.{h,cpp}` (format/catalog/presets/cost), `engine/render/Prisma.{h,cpp}` + `engine/render/shaders/prisma_*.fdg` (GPU renderer), `engine/render/PrismaScreenLighting.{h,cpp}` (TAA and screen lighting); editor `apps/editor/core/PrismaOps.{h,cpp}`, `apps/editor/windows/PrismaWindow.cpp`. Legacy `PostFx*` and `ScreenLighting*` source names are forwarding compatibility shims. See `docs/prisma.md` for SpectraFX ownership boundary.
 
 Historical module references: `engine/render/PostFxData.*` (format, catalog, presets, cost model; GPU-free),
-`engine/render/PostFx.*` + `PostFxShaders.h` (renderer), `apps/editor/core/PostFxOps.*` (MCP),
+`engine/render/PostFx.*` (renderer), `apps/editor/core/PostFxOps.*` (MCP),
 `apps/editor/windows/PostFxWindow.cpp` (window). Hook: `Renderer3D::render(pass, &prisma)` + `Renderer3D::resolvePrisma()` (legacy `resolvePostFx()` retained).
 
 ## Format
@@ -115,8 +115,8 @@ raise `minQuality` of heavy effects if phones matter) → `view_postfx {quality:
 
 - GLES 3.0 floor: RGBA8 render targets, no depth reads, no compute, no MRT. One full-screen
   triangle per pass. Every pass has a depth attachment (Metal pipelines declare Depth32Float).
-- Shaders are written once in a GLSL/MSL common subset (`PostFxShaders.h`) and wrapped per
-  backend by `buildProgram` (PostFx.cpp): `TEX0..4`, `RETURN`, `TUV` (Metal render targets are
-  top-down, `DeviceInfo::renderTargetFlipY`).
+- Shaders are written once in Fledge (`engine/render/shaders/prisma_*.fdg`, generated for every
+  backend). `post.turned` flips a coordinate where render targets are top-down (Metal,
+  `DeviceInfo::renderTargetFlipY`).
 - Verified: GL 3.3 core and GLES 3.0 (Mesa llvmpipe), screenshots, all 14 effects together.
   Not verified: MSL compile / Metal run, real Android GPUs, WebGL2.

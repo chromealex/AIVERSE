@@ -8,7 +8,7 @@ PRISMA owns **post-processing of the final image**: HDR/tonemapping, Bloom, colo
 
 SpectraFX owns **world visual effects before post-processing**: emitters/particles, smoke, fire, explosions, ribbons, trail streams, CPU/GPU particle simulation, VFX graph authoring and ECS events. SpectraFX produces the scene's HDR contribution; PRISMA may then apply Bloom to the whole scene. The systems do not duplicate each other, do not depend on genre and are not part of deterministic gameplay state.
 
-The canonical sources are now `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `PrismaShaders.h`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` and `apps/editor/windows/PrismaWindow.cpp`. Legacy PostFx headers forward to PRISMA; the legacy .cpp files contain no implementation. The stable JSON `postfx`, MCP `postfx_*` and editor saved id `postfx` must **not be renamed**: they are external formats, not code owners.
+The canonical sources are now `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `shaders/prisma_*.fdg`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` and `apps/editor/windows/PrismaWindow.cpp`. Legacy PostFx headers forward to PRISMA; the legacy .cpp files contain no implementation. The stable JSON `postfx`, MCP `postfx_*` and editor saved id `postfx` must **not be renamed**: they are external formats, not code owners.
 
 ## Current design
 - Main C++ API: `#include "engine/render/Prisma.h"`; class `nemi::render::Prisma`.
@@ -2965,8 +2965,8 @@ been performed**. The scheme does not change serialization, JSON or the MCP API.
 In `Prisma.cpp` the plan is used both when building
 `ShaderDesc.textureSlots`, when forming the masks for GLSL/MSL
 `TEX0..TEX9` and in the actual `Device::setTexture`.
-`PrismaShaders.h` selects `TEX9` only with
-`PF_AUTO_EXPOSURE_SLOT9`, otherwise it keeps `TEX8`.
+`shaders/prisma_composite.fdg` always reads the exposure in slot 9
+and the depth of the scene in slot 14.
 The composite cache key remains `effectMask + ShaderGraph JSON`:
 this is sufficient, since the layout is uniquely determined by the
 graph itself. If building the expanded pipeline fails, PRISMA keeps the
@@ -3609,7 +3609,7 @@ owners were introduced. Rendering keeps the current
 Stage 54 fence-retirement contracts.
 
 **Actual verification:** GitHub readback of
-`PrismaData.cpp`, `PrismaShaders.h`,
+`PrismaData.cpp`, `shaders/prisma_*.fdg`,
 `Prisma.cpp`, `Prisma.h`,
 `PrismaWindow.cpp` and
 `PrismaMotionTextureInput.h`,

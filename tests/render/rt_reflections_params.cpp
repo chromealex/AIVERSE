@@ -8,12 +8,11 @@
 #include "engine/data/Json.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/render/PrismaData.h"
-#include "engine/render/PrismaShadersExtra.h"
-#include "engine/render/RtReflectionComposite.h"
 #include "engine/render/RtDenoise.h"
 #include "engine/render/RtDenoiseShaders.h"
 #include "engine/render/RtReflections.h"
 #include "engine/render/SurfaceGBuffer.h"
+#include "engine/render/shaders/generated/prisma_rays.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -106,11 +105,8 @@ int nemiMain(int, char**) {
         std::printf("kernel capacity %u: %zu SPIR-V words, RayQueryKHR %d, PhysicalStorageBuffer %d\n",
                     capacity, spirv.size(), int(rayQuery), int(psb));
     }
-    // ---- derived SSR hit body
-    const std::string gb = gbuffer::prismaSsrBody(prisma::kSsr);
-    const std::string hit = rtrefl::ssrHitBody(gb);
-    CHECK(!gb.empty() && !hit.empty() && !has(hit, "RETURN(color)") && has(hit, "RETURN(vec4(reflected, clamp(fade, 0.0, 1.0)));"));
-    CHECK(rtrefl::ssrHitBody("RETURN(color);").empty());   // anchors missing -> hybrid disabled
+    // ---- SSR hit of hybrid mode: "nothing found" and a hit without the mix with the picture
+    CHECK(has(prisma_rays::reflection_hits::kMetal, "float4(0.0f)") && has(prisma_rays::reflection_hits::kMetal, "clamp(fade, 0.0f, 1.0f)"));
     // ---- specular G-buffer injection (GLSL; MSL structure)
     {
         std::string fs = "out vec4 o_color;\nvoid main() {\n#if defined(LUMAWEAVE_SURFACE)\n#endif\n"
@@ -153,7 +149,7 @@ int nemiMain(int, char**) {
     CHECK(!has(rtDenoiseTemporalMsl(), "[[texture(4)]],\n    texture2d<float> in0 [[texture(4)]]"));
     CHECK(sizeof(rtdn::Uniforms) == 304);
     // Composite: the denoised branch (p1.z) exists, the stage-4 upsample is kept for denoise off.
-    CHECK(has(rtrefl::kRtComposite, "if (p1.z > 0.5)") && has(rtrefl::kRtComposite, "exp(-abs(a.z - vd)"));
+    CHECK(has(prisma_rays::traced_apply::kMetal, "if (u.p1.z > 0.5f)") && has(prisma_rays::traced_apply::kMetal, "exp((-abs(a.z - vd))"));
     // ---- MSL kernel (structure only; compiled on the Mac by Device::createCompute)
     const std::string msl = rtReflectionKernelMsl(4096);
     CHECK(has(msl, "#include <metal_raytracing>") && has(msl, "kernel void cs_main(") &&
