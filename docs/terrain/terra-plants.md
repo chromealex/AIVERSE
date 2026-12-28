@@ -5,7 +5,7 @@ One generator makes a plant for every distance. The outline of a leaf and its su
 
 | Header (`engine/world/`) | What it does |
 | --- | --- |
-| `TerraWeaveArborGrowth.h`, `TerraWeaveArborForms.h` | growth towards light, whorls, bushes; integers only; species |
+| `TerraWeaveArborGrowth.h`, `TerraWeaveArborForms.h` | growth towards light, whorls, bushes; integers only; species. The growth is `engine/fledge/trees.fdg` |
 | `TerraWeaveArborGrowthMesh.h` | wood, sprig places with crown light, three levels |
 | `TerraWeaveLeafForm.h`, `TerraWeaveLeafSprig.h`, `TerraWeaveSprigAtlas.h` | leaf, shoot, pictures of the shoot |
 | `TerraWeaveGrassTuft.h` | grass, sedge, flowers as geometry, no alpha |

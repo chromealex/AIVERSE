@@ -1,0 +1,155 @@
+{
+  "schema": 1,
+  "id": "fledge-world",
+  "owner": "engine",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/fledge-world-trees.md",
+    "docs/agents/feature-policy.json",
+    "docs/features/fledge-world.json",
+    "docs/fledge/world.md",
+    "docs/terrain/terra-plants.md",
+    "engine/fledge/TreeFoliage.cpp",
+    "engine/fledge/TreeFoliage.h",
+    "engine/fledge/TreeLife.cpp",
+    "engine/fledge/TreeLife.h",
+    "engine/fledge/TreeLook.h",
+    "engine/fledge/TreeMesh.cpp",
+    "engine/fledge/TreeMesh.h",
+    "engine/fledge/TreeShoots.cpp",
+    "engine/fledge/TreeShoots.h",
+    "engine/fledge/Trees.cpp",
+    "engine/fledge/Trees.h",
+    "engine/fledge/exports/world.fdg",
+    "engine/fledge/generated/nemi_fdg.c",
+    "engine/fledge/generated/nemi_fdg.h",
+    "engine/fledge/tree_curves.fdg",
+    "engine/fledge/tree_foliage.fdg",
+    "engine/fledge/tree_life.fdg",
+    "engine/fledge/tree_mesh.fdg",
+    "engine/fledge/tree_shoots.fdg",
+    "engine/fledge/tree_species.fdg",
+    "engine/fledge/trees.fdg",
+    "engine/render/TerraWeaveGrownTreeModel.h",
+    "engine/world/TerraWeaveArbor.h",
+    "engine/world/TerraWeaveArborCones.h",
+    "engine/world/TerraWeaveArborForms.h",
+    "engine/world/TerraWeaveArborGrownTree.h",
+    "engine/world/TerraWeaveArborGrowth.h",
+    "engine/world/TerraWeaveArborGrowthMesh.h",
+    "engine/world/TerraWeaveArborLife.h",
+    "engine/world/TerraWeaveArborMesh.h",
+    "engine/world/TerraWeaveArborShoots.h",
+    "engine/world/TerraWeaveTreeLimbColliders.h",
+    "platform/cmake/fledge/world.cmake",
+    "tests/fledge/tree_foliage.cpp",
+    "tests/fledge/tree_mesh.cpp",
+    "tests/fledge/trees.cpp",
+    "tests/terraweave_grown_plants_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Trees: skeletons, meshes, colliders of limbs, shoots, cones and life (engine/fledge/tree*.fdg) behind the functions of engine/world/TerraWeaveArbor*.h; their C++ is removed.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "One library with the other Fledge parts. Exemptions from GPU twins and SIMD with reasons are in docs/fledge/world.md.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "arborSpecies() gives a vector instead of an array; buildGrownWood takes the place of appendGrownWood; ArborVertex::material and ArborGrowthNode::load are 32 bits.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "The use is the same.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Not applicable: code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Not applicable: code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Not applicable: code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Not applicable: trees are made from their seed; the same seed gives the same tree to the bit.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Not applicable: code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "docs/fledge/world.md: growth 1.2 to 7 times as fast, meshes twice; light in a crown, shoots and views of a life take 1.1 to 1.4 times the time of the C++.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux x64. The others are listed in the handoff.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "None new.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "The library has no window or GPU.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Not applicable: code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "tests/fledge/trees.cpp, tree_foliage.cpp and tree_mesh.cpp hold results of the C++; the terraweave_* tests of trees stay.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "docs/agent-handoffs/fledge-world-trees.md",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/fledge/world.md",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not applicable: code behind the same functions; nothing to edit, call or show changes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

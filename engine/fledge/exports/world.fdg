@@ -1,1 +1,239 @@
 // C functions of the parts that belong to game logic and the world.
+use trees
+use vectors
+use tree_curves
+use tree_foliage
+use tree_life
+use tree_mesh
+use tree_shoots
+use tree_species
+
+// Trees (engine/fledge/Trees.h). A form, a recipe, a growth and a skeleton are each one list, see trees.fdg.
+@export(nemi_fdg_tree_species_texts) fn tree_species_texts() -> [str] {
+	let out: [str] = []
+	for s in tree_species.all() {
+		push(out, s.name)
+		push(out, s.leaf)
+		push(out, s.bark)
+	}
+	return out
+}
+
+// Of each species its form, then size of a sprig, sides and size of a bough.
+@export(nemi_fdg_tree_species_numbers) fn tree_species_numbers() -> [int] {
+	let out: [int] = []
+	for s in tree_species.all() {
+		for n in s.form { push(out, n) }
+		for n in [s.sprig, s.sides, s.bough] { push(out, n) }
+	}
+	return out
+}
+
+@export(nemi_fdg_tree_species_tints) fn tree_species_tints() -> [f32] {
+	let out: [f32] = []
+	for s in tree_species.all() {
+		for n in [s.red, s.green, s.blue] { push(out, n) }
+	}
+	return out
+}
+
+@export(nemi_fdg_tree_sound) fn tree_sound(form: [int]) -> bool = trees.sound(trees.form_of(form))
+
+@export(nemi_fdg_tree_sized) fn tree_sized(form: [int], low, high, trunk, crown, kind: long, seed: u64) -> [int] {
+	return trees.sized(form, low, high, trunk, crown, kind, seed)
+}
+
+// Nothing for a form that is not sound.
+@export(nemi_fdg_tree_grow) fn tree_grow(form: [int], seed: u64) -> [int] {
+	let f = trees.form_of(form)
+	return trees.sound(f) ? trees.row(trees.grow(f, seed)) : []
+}
+
+// The thickest branches of a form that grows, of a growth from C++ (both lists have room for one more than `most`).
+@export(nemi_fdg_tree_skeleton) fn tree_skeleton(form: [int], seed: u64, most: int, branches: [trees.Bough], leaves: [trees.Tuft]) -> int {
+	let f = trees.form_of(form)
+	if !trees.sound(f) { return -1 }
+	let w = trees.grow(f, seed)
+	return trees.thick(w, seed, most, array(trees.chains(w), 0), branches, leaves)
+}
+
+// `owner` gets the branch of each chain.
+@export(nemi_fdg_tree_thick) fn tree_thick(growth: [int], seed: u64, most: int, owner: [int], branches: [trees.Bough], leaves: [trees.Tuft]) -> int {
+	return trees.thick(trees.of_row(growth), seed, most, owner, branches, leaves)
+}
+
+@export(nemi_fdg_tree_recipe_size) fn tree_recipe_size(recipe: [int], kind: long, seed: u64, detail: int) -> trees.Size {
+	return trees.recipe_size(trees.recipe_of(recipe), kind, seed, detail)
+}
+
+@export(nemi_fdg_tree_recipe) fn tree_recipe(recipe: [int], kind: long, seed: u64, detail: int, branches: [trees.Bough], leaves: [trees.Tuft]) {
+	trees.recipe(trees.recipe_of(recipe), kind, seed, detail, branches, leaves)
+}
+
+@export(nemi_fdg_tree_age) fn tree_age(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, dead: int) -> int {
+	return trees.age(branches, leaves, seed, dead)
+}
+
+// Pictures of grown trees (engine/fledge/TreeFoliage.h); a growth is the list of trees.row.
+@export(nemi_fdg_tree_detail) fn tree_detail(level: int, sprig: f32, shoots: int) -> tree_foliage.Detail = tree_foliage.detail(level, sprig, shoots)
+
+@export(nemi_fdg_tree_bare) fn tree_bare(level: int, trunk: f32) -> tree_foliage.Detail = tree_foliage.bare(level, trunk)
+
+@export(nemi_fdg_tree_sprigs) fn tree_sprigs(growth, form: [int], seed: u64, owner: [int], pictures: int) -> [tree_foliage.Sprig] {
+	return tree_foliage.sprigs(trees.of_row(growth), trees.form_of(form), seed, owner, pictures)
+}
+
+value struct TreeFace {
+	a, b, c: int
+}
+
+fn _give_corners(corners: [int], face: fn(TreeFace)) {
+	for i in 0..len(corners)/3 { face(TreeFace { a: corners[3*i], b: corners[3*i+1], c: corners[3*i+2] }) }
+}
+
+// Gives the points and calls `face` for each triangle.
+@export(nemi_fdg_tree_dressed) fn tree_dressed(growth, form: [int], seed: u64, owner: [int], sprigs: [tree_foliage.Sprig], d: tree_foliage.Detail, face: fn(TreeFace)) -> [tree_foliage.Skin] {
+	let m = tree_foliage.dressed(trees.of_row(growth), trees.form_of(form), seed, owner, sprigs, d)
+	_give_corners(m.corners, face)
+	return m.points
+}
+
+@export(nemi_fdg_tree_wood) fn tree_wood(growth, form: [int], seed: u64, owner: [int], d: tree_foliage.Detail, face: fn(TreeFace)) -> [tree_foliage.Skin] {
+	let m = tree_foliage.Mesh { points: [], corners: [] }
+	tree_foliage.wood(m, trees.of_row(growth), trees.form_of(form), seed, owner, d)
+	_give_corners(m.corners, face)
+	return m.points
+}
+
+// The older trees (engine/fledge/TreeMesh.h). `problem` gets the number of what is wrong with the input, and 0 if nothing is:
+const _BAD_LOOK = 1
+const _BAD_AGE = 2
+const _BAD_ORDER = 3
+
+// A tree with what `dead` leaves of it, or nothing for a branch before its parent.
+fn _living(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32, dead: int) -> tree_mesh.Tree? {
+	if dead==0||len(branches)==0 { return tree_mesh.Tree { branches, leaves, seed, height } }
+	let wood = copy(branches)
+	let tufts = copy(leaves)
+	let left = trees.age(wood, tufts, seed, dead)
+	return left<0 ? none : tree_mesh.Tree { branches: wood, leaves: tufts[0..left], seed, height }
+}
+
+@export(nemi_fdg_tree_mesh) fn tree_mesh_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32, look: tree_curves.Look, only: int, outer: bool, face: fn(TreeFace), problem: [int]) -> [tree_foliage.Skin] {
+	problem[0] = tree_mesh.sound(look)&&only>=-1&&only<len(branches) ? 0 : _BAD_LOOK
+	if problem[0]!=0 { return [] }
+	if let tree = _living(branches, leaves, seed, height, look.dead) {
+		if let m = tree_mesh.mesh(tree, look, only, outer, tree_mesh.whole(), false) {
+			_give_corners(m.corners, face)
+			return m.points
+		}
+	}
+	problem[0] = _BAD_ORDER
+	return []
+}
+
+@export(nemi_fdg_tree_mesh_at_age) fn tree_mesh_at_age(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32, look: tree_curves.Look, visible, from, to, taper, leaf_at, leaf_size: [f32],
+	bark, tint: [u32], moss_colour: long, moss: f32, face: fn(TreeFace), problem: [int]) -> [tree_foliage.Skin] {
+	let age = tree_mesh.Age { visible, from, to, taper, leaf_at, leaf_size, bark, tint, moss_colour, moss }
+	problem[0] = !tree_mesh.sound_age(age, look, len(branches), len(leaves)) ? _BAD_AGE : !tree_mesh.sound(look) ? _BAD_LOOK : 0
+	if problem[0]!=0 { return [] }
+	if let m = tree_mesh.mesh(tree_mesh.Tree { branches, leaves, seed, height }, look, -1, false, age, true) {
+		_give_corners(m.corners, face)
+		return m.points
+	}
+	problem[0] = _BAD_ORDER
+	return []
+}
+
+@export(nemi_fdg_tree_capsules) fn tree_capsules(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, look: tree_curves.Look, hard: tree_mesh.Hard, aged: bool, visible, from, to, taper, leaf_at, leaf_size: [f32], problem: [int]) -> [tree_mesh.Capsule] {
+	let age = tree_mesh.Age { visible, from, to, taper, leaf_at, leaf_size, bark: [], tint: [], moss_colour: 0, moss: 0.0 }
+	problem[0] = aged&&!tree_mesh.sound_age(age, look, len(branches), len(leaves)) ? _BAD_AGE : 0
+	if problem[0]!=0 { return [] }
+	if let tree = _living(branches, leaves, seed, 0.0, aged ? 0 : look.dead) {
+		if let out = tree_mesh.capsules(tree, look, hard, age, aged) { return out }
+	}
+	problem[0] = _BAD_ORDER
+	return []
+}
+
+// Of each curve where it starts, how many rings it has and how they are spaced, then of each of its points the place and where it is.
+@export(nemi_fdg_tree_curves) fn tree_curves_of(branches: [trees.Bough], seed: u64, look: tree_curves.Look, problem: [int]) -> [f32] {
+	let out: [f32] = []
+	problem[0] = _BAD_ORDER
+	if let c = tree_curves.curves(branches, seed, look) {
+		problem[0] = 0
+		for i in 0..len(branches) {
+			let s = c.start[i]
+			for n in [s.x, s.y, s.z, f32(c.rings[i]), f32(c.spacing[i])] { push(out, n) }
+			for k in c.first[i]..c.first[i]+c.rings[i]+1 {
+				let p = c.points[k]
+				for n in [c.at[k], p.x, p.y, p.z] { push(out, n) }
+			}
+		}
+	}
+	return out
+}
+
+@export(nemi_fdg_tree_curve_at) fn tree_curve_at(points: [f32], spacing: int, t: f32) -> vectors.Vec = tree_curves.of_points(points, spacing, t)
+
+// Shoots, leaves and cones of a crown (engine/fledge/TreeShoots.h). Gives the shoots and calls `leaf` for each leaf.
+@export(nemi_fdg_tree_shoots) fn tree_shoots_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, look: tree_curves.Look, name: str, most: int, leaf: fn(tree_shoots.ShootLeaf), problem: [int]) -> [tree_shoots.TreeShoot] {
+	problem[0] = _BAD_ORDER
+	if let tree = _living(branches, leaves, seed, 0.0, look.dead) {
+		if let crown = tree_shoots.layout(tree, tree_shoots.kind_of(name), look, most) {
+			problem[0] = 0
+			for l in crown.leaves { leaf(l) }
+			return crown.shoots
+		}
+	}
+	return []
+}
+
+@export(nemi_fdg_tree_shoot_at) fn tree_shoot_at(shoot: [tree_shoots.TreeShoot], station: f32) -> vectors.Vec = tree_shoots.point(shoot[0], station)
+
+@export(nemi_fdg_tree_sprig_copies) fn tree_sprig_copies(shoots: [tree_shoots.TreeShoot], leaves: [tree_shoots.ShootLeaf], name: str) -> [tree_shoots.SprigCopy] {
+	return tree_shoots.copies(tree_shoots.Layout { shoots, leaves }, tree_shoots.kind_of(name))
+}
+
+// Trees bear cones from a third of the way to their maturity; `mature` 0 is a grown tree.
+@export(nemi_fdg_tree_cones) fn tree_cones(shoots: [tree_shoots.TreeShoot], name: str, age, mature: u64) -> [tree_shoots.SeedCone] {
+	return mature>0&&age<mature/3 ? [] : tree_shoots.cones(shoots, name)
+}
+
+// The whole life of a tree (engine/fledge/TreeLife.h). Writes to all lists after `seed`; `times` are low, trunk and span of a Plan.
+@export(nemi_fdg_tree_life) fn tree_life_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, lives: [tree_life.LifeBranch], leaf_at, order, times: [f32]) -> bool {
+	if let p = tree_life.plan(branches, leaves, seed) {
+		for i in 0..len(branches) { lives[i] = p.branches[i] }
+		for i in 0..len(leaves) {
+			leaf_at[i] = p.leaf_at[i]
+			order[i] = p.order[i]
+		}
+		times[0] = p.low
+		times[1] = p.trunk
+		times[2] = p.span
+		return true
+	}
+	return false
+}
+
+value struct TreeMoss {
+	colour: long
+	amount: f32
+}
+
+// Shares of 1000 for how far it has grown, how many leaves it has, how old and how dead it is. Writes to the lists after them.
+@export(nemi_fdg_tree_life_view) fn tree_life_view(branches: [trees.Bough], leaves: [trees.Tuft], lives: [tree_life.LifeBranch], leaf_at, order, times: [f32], grown, cover, aging, dead: int, visible, from, to, taper, at, size: [f32], bark,
+	tint: [u32]) -> TreeMoss {
+	let p = tree_life.Plan { branches: lives, leaf_at, order, low: times[0], trunk: times[1], span: times[2] }
+	let age = tree_mesh.Age { visible, from, to, taper, leaf_at: at, leaf_size: size, bark, tint, moss_colour: 0, moss: 0.0 }
+	tree_life.view(branches, leaves, p, tree_life.State { grown, cover, aging, dead }, age)
+	return TreeMoss { amount: age.moss, colour: age.moss_colour }
+}
+
+@export(nemi_fdg_tree_life_bark) fn tree_life_bark(grown, aging, dead: int) -> tree_life.BarkLight {
+	return tree_life.bark(tree_life.State { grown, cover: 0, aging, dead })
+}
+
+@export(nemi_fdg_tree_life_ages) fn tree_life_ages(mature, lifespan: u64, last: f32, count: int) -> [f32] {
+	return tree_life.key_ages(mature, lifespan, last, count)
+}

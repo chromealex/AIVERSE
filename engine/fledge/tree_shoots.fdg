@@ -1,0 +1,375 @@
+// The fine wood at the ends of the branches of a skeleton, with a place for each leaf or needle, and the cones that sit on it. Each of
+// the ten kinds of tree has a habit of its own: buds one by one or in pairs, rosettes on spurs, needles around a shoot or in tufts.
+// Tree-local centimetres, for drawing only: nothing of it may reach the simulation.
+//
+// GPU-TWIN: exempt. Made once for each tree that is seen from near.
+use math
+use trees
+use tree_curves
+use tree_mesh
+use vectors
+
+const _TURN: f32 = 6.2831855
+const _QUARTER: f32 = 1.5707964
+const _GOLDEN: f32 = 2.3999631 // the golden angle
+
+// Two straight pieces that meet at `mid`.
+value struct TreeShoot {
+	id: u64
+	owner, parent: int // branch of the skeleton; a shoot, or -1 on a branch
+	at, station: f32 // where it leaves the branch, and where the shoot that it grows on
+	base, mid, tip: vectors.Vec
+	foot, end: f32 // radius
+}
+
+value struct ShootLeaf {
+	id: u64
+	shoot: int
+	station: f32
+	base, way, side: vectors.Vec
+	length, width, stalk: f32
+}
+
+struct Layout {
+	shoots: [TreeShoot]
+	leaves: [ShootLeaf]
+}
+
+enum Habit { Alternate, Opposite, Spur, Flush, PairedSpur, Hanging, Needles, FlatNeedles, Bundles, Tuft, LongLarch }
+
+value struct Kind {
+	habit: Habit
+	blade, width, stalk, wood: f32
+}
+
+fn _kind(habit: Habit, blade, width, stalk, wood: f32) -> Kind = Kind { habit, blade, width, stalk, wood }
+
+fn kind_of(name: str) -> Kind {
+	return match name {
+		"spruce" => _kind(Habit.Needles, 1.8, 0.12, 0.06, 7.0)
+		"pine" => _kind(Habit.Bundles, 6.5, 0.15, 0.15, 8.0)
+		"fir" => _kind(Habit.FlatNeedles, 2.6, 0.2, 0.08, 8.0)
+		"larch" => _kind(Habit.Tuft, 2.5, 0.1, 0.05, 2.5)
+		"apple" => _kind(Habit.Spur, 7.2, 3.6, 1.2, 3.2)
+		"maple" => _kind(Habit.Opposite, 8.5, 9.5, 4.5, 12.0)
+		"willow" => _kind(Habit.Hanging, 8.8, 1.6, 0.5, 17.0)
+		"birch" => _kind(Habit.PairedSpur, 5.5, 4.0, 1.6, 9.0)
+		"poplar" => _kind(Habit.Alternate, 7.2, 6.2, 3.4, 11.0)
+		_ => _kind(Habit.Flush, 10.5, 6.2, 0.9, 12.0) // oak and trees of a game
+	}
+}
+
+fn _needle_boughs(k: Kind) -> bool = k.habit==Habit.Needles||k.habit==Habit.FlatNeedles||k.habit==Habit.Bundles
+
+fn _share(seed: u64, channel: int) -> f32 = f32(int(trees.mix(seed+u64(channel)*u64(0x9e3779b97f4a7c15))>>40))*(1.0/16777216.0)
+fn _own(seed: u64, k: int, step: u64) -> u64 = trees.mix(seed^u64(k)*step)
+
+const _BUD: u64 = 0x632be59bd9b4e019
+const _SIDE: u64 = 0xd6e8feb86659fd93
+const _CHILD: u64 = 0x94d049bb133111eb
+
+fn point(s: TreeShoot, station: f32) -> vectors.Vec {
+	let t = tree_curves.within(station, 0.0, 1.0)
+	return t<=0.5 ? s.base+(s.mid-s.base)*(2.0*t) : s.mid+(s.tip-s.mid)*(2.0*t-1.0)
+}
+
+fn _around(way: vectors.Vec, angle: f32) -> vectors.Vec {
+	let side = tree_curves.unit(vectors.cross(way, abs(way.y)<0.9 ? vectors.up(1.0) : vectors.vec(1.0, 0.0, 0.0)))
+	return side*math.cos(angle)+vectors.cross(way, side)*math.sin(angle)
+}
+
+// Level and across the way, or any way across for one that stands.
+fn _level(way: vectors.Vec, angle: f32) -> vectors.Vec {
+	return abs(way.y)<0.98 ? tree_curves.unit(vectors.cross(way, vectors.up(1.0))) : _around(way, angle)
+}
+
+fn _nodes(k: Kind, seed: u64) -> int {
+	let u = _share(seed, 1)
+	return match k.habit {
+		Habit.PairedSpur => 2
+		Habit.Tuft => 30+int(u*10.999)
+		Habit.Spur => 5+int(u*3.0)
+		Habit.Needles => 17+int(u*6.0)
+		_ => k.width<0.5 ? 9+int(u*5.0) : 3+int(u*3.0)
+	}
+}
+
+fn _leaves(out: Layout, index: int, k: Kind) {
+	let s = out.shoots[index]
+	let h = k.habit
+	let pairs = h==Habit.Opposite||h==Habit.Bundles
+	let at_tip = h==Habit.Tuft||h==Habit.Spur||h==Habit.PairedSpur
+	let nodes = _nodes(k, s.id)
+	let phase = _TURN*_share(s.id, 2)
+	// Needles of a pine lean to the bud at the tip; the soft ones of a larch spread upwards from their short shoot.
+	let advance: f32 = h==Habit.LongLarch ? 1.6 : h==Habit.Bundles ? 1.45 : k.width<0.5 ? 0.65 : 0.28
+	let lift: f32 = h==Habit.Tuft ? 0.55 : h==Habit.Hanging ? -0.67 : 0.12
+	for node in 0..nodes {
+		let u = (f32(node)+0.2+0.5*_share(s.id, 20+node))/f32(nodes)
+		let station = at_tip ? 0.75+0.23*u : h==Habit.Flush ? 0.34+0.63*(1.0-(1.0-u)*(1.0-u)) : 0.16+0.79*u
+		let at = point(s, station)
+		let way = tree_curves.unit(station<0.5 ? s.mid-s.base : s.tip-s.mid)
+		for member in 0..(pairs ? 2 : 1) {
+			let id = _own(s.id, 2*node+member+1, _BUD)
+			var angle = phase+f32(node)*_GOLDEN
+			if h==Habit.Opposite { angle = phase+f32(node)*_QUARTER+f32(member)*3.1415927 }
+			if h==Habit.FlatNeedles { angle = phase+f32(node%2)*3.1415927+0.22*_share(id, 1) }
+			if h==Habit.Bundles { angle += f32(member)*0.38 }
+			let ahead = tree_curves.unit(_around(way, angle)+way*advance+vectors.up(lift))
+			let size = 0.82+0.32*_share(id, 3)
+			push(out.leaves, ShootLeaf {
+				id, shoot: index, station, base: at, way: ahead, side: tree_curves.unit(vectors.cross(ahead, way)), length: k.blade*size, width: k.width*size,
+				stalk: k.stalk*size
+			})
+		}
+	}
+}
+
+// A branch of the skeleton, as its shoots see it.
+value struct _Branch {
+	i: int
+	start, line: vectors.Vec
+	curved: bool
+}
+
+fn _on(c: tree_curves.Curves, b: _Branch, t: f32) -> vectors.Vec = b.curved ? tree_curves.sample(c, b.i, t) : b.start+b.line*t
+fn _way(c: tree_curves.Curves, b: _Branch, t: f32) -> vectors.Vec = b.curved ? tree_curves.tangent(c, b.i, t) : tree_curves.unit(b.line)
+
+// Boughs on both sides of a branch of a conifer between two places of it. The tuft says how far they reach, the kind how long needles are.
+fn _boughs(out: Layout, k: Kind, c: tree_curves.Curves, b: _Branch, first, last, reach: f32, seed: u64, leafy: bool) {
+	let pine = k.habit==Habit.Bundles
+	let fir = k.habit==Habit.FlatNeedles
+	let length = tree_curves.long_of(b.line)
+	let many = max(1, min(6, int(math.ceil(length*(last-first)/(pine ? 49.0 : 40.0)))))
+	for j in 0..many {
+		let own = _own(seed, j+1, _CHILD)
+		let t = first+(last-first)*((f32(j)+0.52+0.22*_share(own, 1))/f32(many))
+		let axis = _way(c, b, t)
+		let level = _level(axis, _QUARTER)
+		for flank in 0..2 { // not quite opposite, and of different lengths, so that it is no flat pattern
+			let id = _own(own, flank+1, _SIDE)
+			let u = tree_curves.within(t+(f32(flank)-0.5)*0.023, first, last)
+			let root = _on(c, b, u)
+			let hand: f32 = flank>0 ? 1.0 : -1.0
+			let on: f32 = pine ? 0.82 : 0.55
+			let heading = tree_curves.unit(axis*on+level*hand+vectors.up(pine ? 0.24 : fir ? 0.035 : -0.15))
+			let room = max(reach*0.60, length*0.31)
+			let far = max(k.wood*1.35, room*(0.78+0.37*_share(id, 2))*(1.12-0.65*u))
+			let elbow = root+heading*(far*0.53)
+			let end = elbow+tree_curves.unit(heading+axis*0.26+vectors.up(pine ? 0.25 : fir ? 0.10 : -0.48))*(far*0.47)
+			let radius = tree_curves.within(far*0.015, 0.12, 1.12)
+			let bough = TreeShoot { id, owner: b.i, parent: -1, at: u, station: 0.0, base: root, mid: elbow, tip: end, foot: radius, end: radius*0.32 }
+			let parent = len(out.shoots)
+			push(out.shoots, bough)
+			let dense = far<k.wood*4.4&&_share(id, 13)<0.10
+			let tips = dense ? 10 : 2+int(_share(id, 11)*1.999)
+			for n in 0..tips {
+				let bud = _own(id, n+1, _BUD)
+				let f = 0.19+0.79*(f32(n)+0.30*_share(bud, 1))/(f32(tips)-0.65)
+				let stem = tree_curves.unit(f<0.5 ? elbow-root : end-elbow)
+				let turn: f32 = n%2!=0 ? 1.0 : -1.0
+				let along: f32 = pine ? 1.05 : 0.64
+				let way = tree_curves.unit(stem*along+_level(stem, 0.0)*turn+vectors.up(pine ? 0.30 : fir ? 0.04 : -0.20))
+				let size = k.wood*(0.78+0.45*_share(bud, 2))
+				let base = point(bough, f)
+				let mid = base+way*(size*0.52)
+				push(out.shoots, TreeShoot {
+					id: bud, owner: b.i, parent, at: u, station: f, base, mid, tip: mid+tree_curves.unit(way+stem*0.23)*(size*0.48), foot: 0.14, end: 0.055
+				})
+				if leafy { _leaves(out, len(out.shoots)-1, k) }
+			}
+		}
+	}
+}
+
+// The shoots of a tree with at most `most` clusters on each branch. Nothing for a branch before its parent.
+fn layout(tree: tree_mesh.Tree, k: Kind, l: tree_curves.Look, most: int) -> Layout? {
+	let out = Layout { shoots: [], leaves: [] }
+	if most==0||len(tree.leaves)==0 { return out }
+	if let c = tree_curves.curves(tree.branches, tree.seed, l) {
+		let used = array(len(tree.branches), 0)
+		let before: [f32] = array(len(tree.branches), 0.16)
+		for tuft in tree.leaves {
+			let i = tuft.branch
+			if i<0||i>=len(tree.branches)||used[i]>=most { continue }
+			used[i] += 1
+			let wood = tree.branches[i]
+			let t = tree_curves.within(tree_mesh.station(tuft, wood), 0.25, 1.0)
+			let bits = long(tuft.bits)&0xffffffff
+			let seed = trees.mix(tree.seed^u64(i+1)*u64(0x9e3779b97f4a7c15)^u64(bits))
+			let b = _Branch { i, start: tree_curves.foot(wood), line: tree_curves.way(wood), curved: l.curved }
+			let leafy = bits%1000<l.cover
+			if _needle_boughs(k) {
+				let first = min(before[i], t)
+				if t>first+0.001 { _boughs(out, k, c, b, first, t, f32(tuft.radius), seed, leafy) }
+				before[i] = max(before[i], t)
+			} else {
+				_cluster(out, k, c, b, t, f32(wood.from)+f32(wood.to-wood.from)*t, f32(tuft.radius), seed, leafy)
+			}
+		}
+		return out
+	}
+	return none
+}
+
+// One leading shoot with others on it, which fill the room of a tuft. Leaves keep the size of their kind while the crown grows.
+fn _cluster(out: Layout, k: Kind, c: tree_curves.Curves, b: _Branch, t, wood, room: f32, seed: u64, leafy: bool) {
+	let anchor = _on(c, b, t)
+	let way = _way(c, b, t)
+	let phase = _TURN*_share(seed, 4)
+	let broad = k.width>=0.5
+	let length = wood*1.8+max(k.wood*(1.4+0.7*_share(seed, 5)), broad ? room*(0.75+0.30*_share(seed, 12)) : 0.0)
+	let ahead = tree_curves.unit(way*0.58+_around(way, phase)*0.95)
+	let middle = anchor+ahead*(length*0.50)
+	let end = middle+tree_curves.unit(ahead+_around(ahead, phase+0.9)*0.34)*(length*0.50)
+	let radius = tree_curves.within(max(k.wood*0.025, length*0.009), 0.09, 0.82)
+	let axis = len(out.shoots)
+	let lead = TreeShoot { id: seed, owner: b.i, parent: -1, at: t, station: 0.0, base: anchor, mid: middle, tip: end, foot: radius, end: radius*0.42 }
+	push(out.shoots, lead)
+	let pairs = k.habit==Habit.Opposite
+	let hangs = k.habit==Habit.Hanging
+	let children = pairs ? (_share(seed, 6)<0.20 ? 4 : 2) : 2+int(_share(seed, 6)*2.0)
+	for n in 0..children {
+		let id = _own(seed, n+1, _CHILD)
+		let station = pairs ? 0.51+0.38*f32(n/2) : 0.48+0.46*(f32(n)+0.35*_share(id, 1))/(f32(children-1)+0.35)
+		let base = point(lead, station)
+		let stem = tree_curves.unit(station<0.5 ? middle-anchor : end-middle)
+		// Two buds share a node, and the next pair is a quarter turn on.
+		let flat = _around(ahead, phase+_QUARTER*f32(n/2))
+		let hand: f32 = n%2!=0 ? -1.0 : 1.0
+		let outward = pairs ? tree_curves.unit(flat-stem*vectors.dot(flat, stem))*hand : _around(stem, phase+_GOLDEN*f32(n))
+		let heading = tree_curves.unit(stem*0.52+outward+vectors.up(hangs ? -0.7 : 0.19))
+		let own = _side_kind(k, id, n)
+		let growth = max(own.wood*(0.72+0.55*_share(id, 2)), broad ? room*0.34 : 0.0)
+		let mid = base+heading*(growth*0.48)
+		let index = len(out.shoots)
+		let side = TreeShoot {
+			id, owner: b.i, parent: axis, at: t, station, base, mid, tip: mid+tree_curves.unit(heading+stem*0.23)*(growth*0.52), foot: radius*0.48, end: radius*0.19
+		}
+		push(out.shoots, side)
+		if leafy { _leaves(out, index, own) }
+		// Thin wood on the sides of it, but not for a small bud alone.
+		if !broad||room<=1.3*k.wood||pairs&&_share(id, 17)>=0.50 { continue }
+		for j in 0..2 {
+			let bud = _own(id, j+1, _SIDE)
+			let u: f32 = pairs ? 0.57 : 0.34+0.40*f32(j)+0.12*_share(bud, 1)
+			let root = point(side, u)
+			let other: f32 = j>0 ? -1.0 : 1.0
+			let away = pairs ? _around(heading, phase+_QUARTER*f32(n/2+1))*other : _around(heading, phase+_GOLDEN*f32(j+n))
+			let ray = tree_curves.unit(heading*0.48+away+vectors.up(hangs ? -0.6 : 0.15))
+			let far = own.wood*(0.67+0.48*_share(bud, 2))
+			let elbow = root+ray*(far*0.52)
+			push(out.shoots, TreeShoot {
+				id: bud, owner: b.i, parent: index, at: t, station: u, base: root, mid: elbow, tip: elbow+tree_curves.unit(ray+heading*0.22)*(far*0.48),
+				foot: radius*0.23, end: radius*0.09
+			})
+			if leafy { _leaves(out, len(out.shoots)-1, own) }
+		}
+	}
+}
+
+// Apple has spurs and long shoots, birch pairs and single leaves, and a larch one long shoot with single needles beside short tufts.
+fn _side_kind(k: Kind, id: u64, n: int) -> Kind {
+	var own = k
+	if (k.habit==Habit.Spur||k.habit==Habit.PairedSpur)&&_share(id, 7)<0.31 {
+		own.habit = Habit.Alternate
+		own.wood *= k.habit==Habit.Spur ? 3.0 : 1.55
+	}
+	if k.habit==Habit.Tuft {
+		if n==0 { own.habit = Habit.LongLarch }
+		own.wood *= n==0 ? 3.4 : 0.42
+	}
+	return own
+}
+
+// A place for a whole sprig of needles, which is copied from the shoot `source`.
+value struct SprigCopy {
+	parent, source: int
+	station: f32
+	root, heading, side: vectors.Vec
+}
+
+fn copies(crown: Layout, k: Kind) -> [SprigCopy] {
+	let out: [SprigCopy] = []
+	if !_needle_boughs(k)||len(crown.leaves)==0 { return out }
+	let count = len(crown.shoots)
+	let alive = array(count, false)
+	let children = array(count, 0)
+	for leaf in crown.leaves {
+		let p = crown.shoots[leaf.shoot].parent
+		if p>=0 { alive[p] = true }
+	}
+	for s in crown.shoots { if s.parent>=0 { children[s.parent] += 1 } }
+	let spans = map(crown.shoots, s => tree_curves.long_of(s.tip-s.base))
+	var sources = filter(range(0, count), i => alive[i])
+	if len(sources)==0 { return out }
+	let wanted = k.wood*2.9
+	// Full ones first, then those of the usual length.
+	sort_by(sources, i => (children[i]>=8 ? 0.0 : 1000000000.0)+f64(abs(spans[i]-wanted)))
+	sources = sources[0..min(3, len(sources))]
+	let pine = k.habit==Habit.Bundles
+	let fir = k.habit==Habit.FlatNeedles
+	for i in 0..count {
+		if !alive[i] { continue }
+		let s = crown.shoots[i]
+		let many = max(2, min(18, int(math.ceil(spans[i]/(pine ? 12.0 : 8.0)))))
+		for j in 0..many {
+			let id = _own(s.id, j+1, _BUD)
+			let u = 0.10+0.85*(f32(j)+0.21*_share(id, 1))/(f32(many)-0.77)
+			let axis = tree_curves.unit(u<0.5 ? s.mid-s.base : s.tip-s.mid)
+			let turn: f32 = j%2!=0 ? 1.0 : -1.0
+			let heading = tree_curves.unit(axis*0.70+_level(axis, 0.0)*turn+vectors.up(pine ? 0.24 : fir ? 0.035 : -0.52))
+			let side = abs(heading.y)<0.98 ? tree_curves.unit(vectors.cross(vectors.up(1.0), heading)) : _around(heading, 0.0)
+			push(out, SprigCopy { parent: i, source: sources[int(id%u64(len(sources)))], station: u, root: point(s, u), heading, side })
+		}
+	}
+	return out
+}
+
+value struct SeedCone {
+	id: u64
+	shoot: int
+	station: f32
+	root, axis: vectors.Vec
+	length, radius: f32
+	scales: int
+}
+
+fn _rank(s: TreeShoot) -> u64 = trees.mix(s.id^u64(0x97be6312daba3bc5))
+
+// Seed cones of a grown tree on its upper shoots.
+fn cones(shoots: [TreeShoot], name: str) -> [SeedCone] {
+	let spruce = name=="spruce"
+	let pine = name=="pine"
+	let fir = name=="fir"
+	let larch = name=="larch"
+	if !(spruce||pine||fir||larch) { return [] }
+	var top: f32 = 0.0
+	for s in shoots { top = max(top, s.tip.y) }
+	let low = top*(fir ? 0.65 : 0.43)
+	let ranked: [int] = []
+	for i in 0..len(shoots) {
+		let s = shoots[i]
+		let line = s.tip-s.base
+		if s.parent<0||s.tip.y<low||larch&&vectors.dot(line, line)>1.65*1.65 { continue }
+		push(ranked, i)
+	}
+	sort_by(ranked, i => _rank(shoots[i]))
+	let out: [SeedCone] = []
+	for i in ranked[0..min(len(ranked), fir ? 16 : 24)] {
+		let s = shoots[i]
+		let id = _rank(s)
+		let u = 0.74+0.22*_share(id, 1)
+		let twig = tree_curves.unit(s.tip-s.mid)
+		let lean: f32 = pine ? 0.68 : 0.16
+		let axis = tree_curves.unit(vectors.vec(twig.x*lean, spruce ? -1.0 : pine ? -0.72 : 1.0, twig.z*lean))
+		let size = _share(id, 2)
+		let width = _share(id, 3)
+		push(out, SeedCone {
+			id, shoot: i, station: u, root: point(s, u), axis, length: spruce ? 10.0+size*5.0 : fir ? 10.0+size*4.0 : pine ? 2.8+size*2.0 : 2.5+size*1.6,
+			radius: spruce ? 1.55+width*0.50 : fir ? 1.65+width*0.65 : pine ? 1.1+width*0.55 : 0.85+width*0.36,
+			scales: (spruce ? 95 : fir ? 120 : pine ? 48 : 25)+int(_share(id, 4)*(larch ? 10.0 : 16.0))
+		})
+	}
+	return out
+}
