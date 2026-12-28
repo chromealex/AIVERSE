@@ -14,6 +14,8 @@ namespace nemi::spectra::gpu_program {
 inline constexpr uint32_t kMaxStatements = 64;
 inline constexpr uint32_t kMaxInstructions = 512;
 inline constexpr uint32_t kAbiVersion = 1;
+// Of particle_program.fdg: the operation that reads a field, and the first of the eight own and the eight given fields.
+inline constexpr uint32_t kRead = 1, kAttribute0 = 16, kParam0 = 24;
 
 // Four-byte enum values make the payload independent of C++ enum layout.
 // The consumer MUST validate abiVersion before binding any GPU buffer.
@@ -43,140 +45,32 @@ static_assert(sizeof(Instruction)==16);
 static_assert(sizeof(Statement)==32);
 static_assert(sizeof(Payload)==16+64*32+512*16,
               "Metal VM payload layout changed: update the MSL ABI");
-static_assert(uint32_t(program::Field::Age)==0 &&
-              uint32_t(program::Field::PositionX)==4 &&
-              uint32_t(program::Field::VelocityX)==7 &&
-              uint32_t(program::Field::TintA)==15 &&
-              uint32_t(program::Field::Attribute0)==16 &&
-              uint32_t(program::Field::Attribute7)==23 &&
-              uint32_t(program::Field::Param0)==24 &&
-              uint32_t(program::Field::Param7)==31 &&
-              uint32_t(program::Field::BirthRandom)==32,
-              "Metal VM field IDs changed: update vmRead/vmWrite");
-static_assert(uint32_t(program::Op::Constant)==0 &&
-              uint32_t(program::Op::Read)==1 &&
-              uint32_t(program::Op::Clamp)==17 &&
-              uint32_t(program::Op::Lerp)==18 &&
-              uint32_t(program::Op::CurveSegment)==23,
-              "Metal VM opcode IDs changed: update vmEvaluate");
-static_assert(uint32_t(program::Action::Set)==0 &&
-              uint32_t(program::Action::Add)==1 &&
-              uint32_t(program::Action::AddRate)==2 &&
-              uint32_t(program::Action::Multiply)==3,
-              "Metal VM actions changed: update vmRun");
 
-// The Metal VM has a separate per-physical-slot 32-byte attribute buffer.
-// Rotation/uid and event-only stages still require additional GPU semantics.
-inline bool supportedField(program::Field field, bool target,bool allowBirthRandom=false) {
-    using F=program::Field;
-    switch(field) {
-    case F::PositionX: case F::PositionY: case F::PositionZ:
-    case F::VelocityX: case F::VelocityY: case F::VelocityZ:
-    case F::Size:
-    case F::TintR: case F::TintG: case F::TintB: case F::TintA:
-    case F::Attribute0: case F::Attribute1: case F::Attribute2: case F::Attribute3:
-    case F::Attribute4: case F::Attribute5: case F::Attribute6: case F::Attribute7:
-        return true;
-    case F::BirthRandom:return !target&&allowBirthRandom;
-    case F::Age: case F::AgeNormalized: case F::Dt:
-    case F::Param0: case F::Param1: case F::Param2: case F::Param3:
-    case F::Param4: case F::Param5: case F::Param6: case F::Param7:
-        return !target;
-    default: return false;
-    }
-}
-inline bool supportedOp(program::Op op) {
-    using O=program::Op;
-    switch(op) {
-    case O::Constant: case O::Read: case O::Add: case O::Subtract:
-    case O::Multiply: case O::Min: case O::Max: case O::Abs:
-    case O::Negate: case O::Saturate: case O::Clamp: case O::Lerp:
-    case O::CurveSegment:
-        return true;
-    default: return false;
-    }
-}
-
-inline bool prepare(const program::Program& source, Payload& output,
-                    std::string& reason,bool allowBirthRandom=false) {
-    Payload next{};
-    reason.clear();
-    const auto reject=[&](const char* why) {
-        reason=why;
-        output=Payload{}; // Never expose a partial/usable payload on error.
-        return false;
-    };
-    for(size_t stage=2;stage<size_t(program::Stage::Count);++stage) {
-        if(!source.stages[stage].empty())
-            return reject("GPU VM payload does not support collision, trigger or death stages");
-    }
-    for(uint32_t stage=0;stage<2;++stage) {
-        for(const auto& statement:source.stages[stage]) {
-            if(next.statementCount>=kMaxStatements)
-                return reject("GPU VM statement budget exceeded");
-            if(!supportedField(statement.field,true))
-                return reject("GPU VM unsupported output field");
-            if(statement.code.empty())
-                return reject("GPU VM empty expression");
-            if(statement.code.size()>kMaxInstructions-next.instructionCount)
-                return reject("GPU VM instruction budget exceeded");
-            Statement s{};
-            s.stage=stage;
-            s.action=uint32_t(statement.action);
-            s.target=uint32_t(statement.field);
-            s.firstInstruction=next.instructionCount;
-            s.instructionCount=uint32_t(statement.code.size());
-            if(s.action>uint32_t(program::Action::Multiply))
-                return reject("GPU VM unsupported assignment action");
-            for(const auto& ins:statement.code) {
-                if(!supportedOp(ins.op))
-                    return reject("GPU VM unsupported arithmetic instruction");
-                if(ins.op==program::Op::Read && !supportedField(ins.field,false,allowBirthRandom))
-                    return reject("GPU VM unsupported input field");
-                if(ins.op==program::Op::Constant && !program::number(ins.constant))
-                    return reject("GPU VM constant is not finite or bounded");
-                if(ins.op==program::Op::Read &&
-                   ins.field>=program::Field::Param0 && ins.field<=program::Field::Param7)
-                    next.parameterMask|=uint32_t(1)<<(uint32_t(ins.field)-uint32_t(program::Field::Param0));
-                next.instructions[next.instructionCount++]={
-                    uint32_t(ins.op), uint32_t(ins.field), ins.constant, 0
-                };
-            }
-            next.statements[next.statementCount++]=s;
-        }
-    }
-    output=next;
-    return true;
-}
-
-// Stage 22 executable Metal-subset validation. The ABI can represent more
-// instructions than the first GPU interpreter is allowed to evaluate.
-// This separate gate prevents a program from being partially executed.
+// Whether the interpreter of the card can run a program, which knows fewer operations and fields and has its own limits
+// (particle_program.fdg, card_fault), and the program in its form. Never a part of a program that it cannot run.
 inline bool prepareForMetal(const Json& json,Payload& output,std::string& reason,bool allowBirthRandom=false) {
     output=Payload{};
-    if(json.isNull()) {reason.clear();return true;}
-    program::Program source;
-    std::vector<std::string> errors;
-    if(!program::compile(json,source,errors)) {
-        reason=errors.empty()?"invalid CPU particle program":errors.front();
-        return false;
-    }
-    if(!prepare(source,output,reason,allowBirthRandom))return false;
-    if(output.statementCount>24 || output.instructionCount>192) {
-        reason="GPU VM executable budget: at most 24 statements and 192 instructions";
-        output=Payload{};
-        return false;
-    }
-    for(uint32_t i=0;i<output.statementCount;++i) {
-        const Statement& st=output.statements[i];
-        if(st.instructionCount>48 || st.firstInstruction+st.instructionCount>
-           output.instructionCount) {
-            reason="GPU VM executable statement exceeds 48 instructions";
-            output=Payload{};
-            return false;
-        }
-    }
     reason.clear();
+    if(json.isNull())return true;
+    const std::string text=json.dump(-1);
+    reason=fledge::particleProgramCardFault(text,allowBirthRandom);
+    if(!reason.empty())return false;
+    // Six starts of stages, four numbers for a statement, three for an instruction.
+    const auto packed=fledge::particleProgram(text);
+    const auto at=[&](size_t i){return uint32_t(packed[i]);};
+    const uint32_t statements=at(5);
+    const size_t code=6+4*size_t(statements);
+    output.statementCount=statements;
+    output.instructionCount=uint32_t((packed.size()-code)/3);
+    for(uint32_t i=0;i<statements;++i) {
+        const size_t s=6+4*size_t(i);
+        output.statements[i]={i>=at(1)?1u:0u,at(s),at(s+1),at(s+2),at(s+3)};
+    }
+    for(uint32_t i=0;i<output.instructionCount;++i) {
+        const size_t s=code+3*size_t(i);
+        output.instructions[i]={at(s),at(s+1),packed[s+2]};
+        if(at(s)==kRead&&at(s+1)>=kParam0&&at(s+1)<kParam0+8)output.parameterMask|=1u<<(at(s+1)-kParam0);
+    }
     return true;
 }
 

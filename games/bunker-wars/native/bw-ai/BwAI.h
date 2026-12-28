@@ -20,15 +20,15 @@ namespace nemi::game {
 enum class BwAlgo : uint8_t { None, Ashley, Bishop, AI6 };
 enum class BwRole : uint8_t { Other, House, Tower, Smithy };     // BW PointInfo.Type of a garrison structure
 enum class BwMode : uint8_t { Standard, Domination, KingOfTheHill };
-enum class BwCmp : uint8_t { Less, LessOrEqual, Equal, GreaterOrEqual, Greater, NotEqual };
+enum class BwCmp : int32_t { Less, LessOrEqual, Equal, GreaterOrEqual, Greater, NotEqual };
 
 // Piecewise linear curve (BW AnimationCurve of pointRankFactorAdjustments), keys sorted by time.
 struct BwCurve { std::vector<std::pair<Real, Real>> keys; Real eval(Real t) const; };
 
-struct BwDefeatCheck {   // AI6DefeatConditions.IDefeatCondition
-    enum Kind : uint8_t { Points, Units, Morale, Time } kind = Points;
+struct BwDefeatCheck {   // AI6DefeatConditions.IDefeatCondition; BwCheck of fledge/script.fdg
+    enum Kind : int32_t { Points, Units, Morale, Time } kind = Points;
     BwCmp cmp = BwCmp::Less;
-    int delta = 0;       // botPercentDelta / botPointsDelta / seconds
+    int32_t delta = 0;       // botPercentDelta / botPointsDelta / seconds
 };
 struct BwDefeat { Real timeToCheck = Real::fromInt(10); int chance = 0; std::vector<BwDefeatCheck> checks; };
 
@@ -97,7 +97,7 @@ struct BwDebut {
     int complexity = 0, slot = 0;              // 0: any
     BwMode mode = BwMode::Standard; bool anyMode = true;
     struct Act { uint32_t tick = 0; uint8_t kind = 0; int from = -1, to = -1, count = 0; uint16_t type = 0; int ability = -1; Vec3 point{}; };  // kind 0 send, 1 upgrade, 2 skill
-    struct State { uint32_t tick = 0; int point = 0; uint16_t type = 0; };   // expected type of an own point
+    struct State { int32_t tick = 0, point = 0, type = 0; };   // expected type of an own point: BwLook of fledge/script.fdg
     std::vector<Act> actions;
     std::vector<State> states;
 };
@@ -111,6 +111,19 @@ struct BwTrigger {
     struct Element { bool all = true; std::vector<Cond> conds; std::vector<Action> actions; };
     struct Group { std::string name; bool enabled = true; std::vector<Element> elements; };
     std::vector<Group> groups;
+    // The same as fledge/script.fdg wants it (BwElement, BwWhen, BwDeed, BwSwitch), made by flatten()
+    struct ElementRow { int32_t group, all, when, deeds; };
+    struct WhenRow { Real value, progress; int32_t kind, name, compare, point, from, to, least, outside, who, spare; };
+    struct DeedRow { Real value; int32_t kind, name; };
+    struct SwitchRow { int32_t deed, group, on; };
+    std::vector<ElementRow> elementRows;
+    std::vector<WhenRow> whenRows;
+    std::vector<DeedRow> deedRows;
+    std::vector<SwitchRow> switchRows;
+    std::vector<std::string> names;                              // of timers and values
+    std::vector<std::pair<int, int>> deedOf;                     // deed row -> element row, action of it
+    void flatten();
+    const Action& action(int deed) const;
 };
 
 struct BwAIConfig {

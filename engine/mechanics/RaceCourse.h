@@ -28,21 +28,44 @@ struct RaceRespawn{int64_t racer=0;Vec3 position{};Real yaw{};uint32_t checkpoin
 struct RaceStanding{int64_t racer=0;uint32_t place=0,lap=0,nextCheckpoint=0;Real distanceToNext{};bool finished=false,wrongWay=false;bool operator==(const RaceStanding&)const=default;};
 struct RaceReport{std::vector<RaceEvent> events;std::vector<RaceStanding> standings;std::vector<RaceRespawn> respawns;};
 
-inline bool valid(const RaceCourse& c){
-    if(c.checkpoints.empty()||c.checkpoints.size()>kRaceMaxCheckpoints||c.laps<1||c.laps>1000||c.grid.size()>kRaceMaxRacers)return false;
-    for(const auto& cp:c.checkpoints){
-        auto n=cp.gate.normal;if(!vehicleDetail::vehicleBounded(cp.gate.center,kVehicleCoordLimit)||!vehicleDetail::vehicleBounded(cp.respawn,kVehicleCoordLimit)||!vehicleDetail::vehiclePositive(cp.gate.radius,kVehicleMaxExtent)
-            ||n.lengthSq()<Real::fromRatio(81,100)||n.lengthSq()>Real::fromRatio(121,100)||fxAbs(cp.respawnYaw)>1_fx)return false;
+// The course and its state as race.fdg takes them.
+namespace raceDetail {
+static_assert(sizeof(RaceCheckpoint)==12*sizeof(Real)&&sizeof(RaceGridSlot)==4*sizeof(Real)&&sizeof(RaceSample)==7*sizeof(Real));
+inline fledge::RacePlaces<Real> places(const RaceCourse& c){
+    return {{reinterpret_cast<const Real*>(c.checkpoints.data()),12*c.checkpoints.size()},{reinterpret_cast<const Real*>(c.grid.data()),4*c.grid.size()}};
+}
+inline std::array<int64_t,4> rules(const RaceCourse& c,const RaceConfig& r){return {c.laps,r.wrongWayTicks,r.respawnWrongWayTicks,r.stuckTicks};}
+inline std::array<Real,2> speeds(const RaceConfig& r){return {r.wrongWaySpeed,r.stuckSpeed};}
+// Empty if the racers of the route are not the ones of the race.
+inline std::optional<fledge::RaceRows<Real>> rows(const RaceState& s){
+    if(s.route.racers.size()!=s.racers.size())return {};
+    fledge::RaceRows<Real> out;const auto route=objectiveDetail::row(s.route);out.route.assign(route.begin(),route.end());
+    out.racers=objectiveDetail::racers(s.route);out.states.resize(6*s.racers.size());out.last.resize(3*s.racers.size());
+    auto* w=out.states.data();auto* p=out.last.data();auto same=s.route.racers.begin();
+    for(const auto& [id,r]:s.racers){
+        if((same++)->first!=id)return {};
+        
+        w[0]=r.wrongWayFor;w[1]=r.slowFor;w[2]=r.respawns;w[3]=r.finishTick;w[4]=r.wrongWay;w[5]=r.seen;w+=6;p[0]=r.last.x;p[1]=r.last.y;p[2]=r.last.z;p+=3;
     }
-    for(const auto& g:c.grid)if(!vehicleDetail::vehicleBounded(g.position,kVehicleCoordLimit)||fxAbs(g.yaw)>1_fx)return false;
-    return true;
+    return out;
 }
-inline bool valid(const RaceConfig& c){return c.wrongWayTicks>=1&&c.wrongWayTicks<=100000&&vehicleDetail::vehicleNonneg(c.wrongWaySpeed,kVehicleMaxSpeed)&&c.respawnWrongWayTicks<=100000&&vehicleDetail::vehicleNonneg(c.stuckSpeed,kVehicleMaxSpeed)&&c.stuckTicks<=100000;}
-inline bool valid(const RaceState& s){
-    if(!valid(s.route)||s.route.racers.size()!=s.racers.size())return false;
-    for(const auto& [id,r]:s.racers)if(!s.route.racers.contains(id)||!vehicleDetail::vehicleBounded(r.last,kVehicleCoordLimit)||r.finishTick>s.lastTick)return false;
-    return true;
+inline void back(const fledge::RaceRows<Real>& rows,RaceState& s){
+    objectiveDetail::back(rows.route,rows.racers,s.route);const auto* w=rows.states.data();const auto* p=rows.last.data();
+    for(auto& [id,r]:s.racers){r={{p[0],p[1],p[2]},uint32_t(w[0]),uint32_t(w[1]),uint32_t(w[2]),uint32_t(w[3]),w[4]!=0,w[5]!=0};w+=6;p+=3;}
 }
+inline std::vector<RaceStanding> standings(const RaceCourse& c,const fledge::RaceRows<Real>& rows){
+    std::vector<Real> far;const auto order=fledge::raceOrder<Real>(places(c),rows,far);std::vector<RaceStanding> out;out.reserve(order.size());
+    for(auto i:order){const auto* r=&rows.racers[7*std::size_t(i)];out.push_back({r[0],uint32_t(out.size()+1),uint32_t(r[2]),uint32_t(r[3]),far[std::size_t(i)],r[6]!=0,rows.states[6*std::size_t(i)+4]!=0});}
+    return out;
+}
+inline RaceRespawn respawn(const RaceCourse& c,int64_t racer,int64_t checkpoint,int64_t slot){
+    if(slot>=0){const auto& g=c.grid[std::size_t(slot)];return {racer,g.position,g.yaw,uint32_t(checkpoint)};}
+    const auto& p=c.checkpoints[std::size_t(checkpoint)];return {racer,p.respawn,p.respawnYaw,uint32_t(checkpoint)};
+}
+}
+inline bool valid(const RaceCourse& c){return fledge::soundCourse(raceDetail::places(c),c.laps);}
+inline bool valid(const RaceConfig& c){return fledge::soundRaceRules<Real>(raceDetail::rules({},c),raceDetail::speeds(c));}
+inline bool valid(const RaceState& s){const auto rows=raceDetail::rows(s);return rows&&fledge::soundRace(*rows,s.lastTick);}
 inline RouteConfig raceRouteConfig(const RaceCourse& c){return {uint32_t(c.checkpoints.size()),c.laps};}
 // racers: (racer id, team id), both positive; team = racer id for free-for-all.
 inline std::optional<RaceState> makeRace(const RaceCourse& c,std::span<const std::pair<int64_t,int64_t>> racers){
@@ -52,28 +75,14 @@ inline std::optional<RaceState> makeRace(const RaceCourse& c,std::span<const std
 // Ranking used by stepRace (also callable on a restored state): finished by place, then lap, checkpoint,
 // distance to the next checkpoint (planar), earlier last checkpoint tick, smaller id.
 inline std::vector<RaceStanding> raceStandings(const RaceCourse& c,const RaceState& s){
-    struct Row{RaceStanding st;uint32_t lastGate;};std::vector<Row> rows;
-    for(const auto& [id,p]:s.route.racers){
-        const auto& r=s.racers.at(id);auto gate=c.checkpoints[std::min<std::size_t>(p.nextGate,c.checkpoints.size()-1)].gate.center;
-        auto distance=p.finished?Real{}:Vec2{r.last.x-gate.x,r.last.z-gate.z}.length();
-        rows.push_back({{id,0,p.lap,p.nextGate,distance,p.finished,r.wrongWay},p.lastGateTick});
-    }
-    std::sort(rows.begin(),rows.end(),[&](const Row& a,const Row& b){
-        const auto& x=s.route.racers.at(a.st.racer);const auto& y=s.route.racers.at(b.st.racer);
-        if(x.finished!=y.finished)return x.finished;if(x.finished)return x.place<y.place;
-        if(x.lap!=y.lap)return x.lap>y.lap;if(x.nextGate!=y.nextGate)return x.nextGate>y.nextGate;
-        if(a.st.distanceToNext!=b.st.distanceToNext)return a.st.distanceToNext<b.st.distanceToNext;
-        if(a.lastGate!=b.lastGate)return a.lastGate<b.lastGate;return a.st.racer<b.st.racer;});
-    std::vector<RaceStanding> out;for(std::size_t i=0;i<rows.size();++i){rows[i].st.place=uint32_t(i+1);out.push_back(rows[i].st);}return out;
+    const auto rows=raceDetail::rows(s);if(!rows)return {};
+    return raceDetail::standings(c,*rows);
 }
 // Respawn pose: the last passed checkpoint (the finish line after a lap), else the racer's grid slot (racer order),
 // else the finish line checkpoint.
 inline RaceRespawn raceRespawnPoint(const RaceCourse& c,const RaceState& s,int64_t racer){
-    const auto& p=s.route.racers.at(racer);std::size_t n=c.checkpoints.size();
-    if(p.nextGate>0||p.lap>0){auto i=p.nextGate>0?p.nextGate-1:uint32_t(n-1);return {racer,c.checkpoints[i].respawn,c.checkpoints[i].respawnYaw,i};}
-    std::size_t slot=0;for(const auto& [id,r]:s.route.racers){(void)r;if(id==racer)break;++slot;}
-    if(slot<c.grid.size())return {racer,c.grid[slot].position,c.grid[slot].yaw,uint32_t(n-1)};
-    return {racer,c.checkpoints[n-1].respawn,c.checkpoints[n-1].respawnYaw,uint32_t(n-1)};
+    const auto at=fledge::raceStart(objectiveDetail::racers(s.route),racer,c.checkpoints.size(),c.grid.size());
+    return at.checkpoint<0?RaceRespawn{racer}:raceDetail::respawn(c,racer,at.checkpoint,at.slot);
 }
 
 // One call per strictly increasing tick with every racer's sample (missing racers keep their last position).
@@ -81,45 +90,17 @@ inline RaceRespawn raceRespawnPoint(const RaceCourse& c,const RaceState& s,int64
 // in report.respawns; the owner teleports the vehicle (respawnVehicle) before the next tick. The policy already
 // moves the racer's tracked position there, so the teleport never counts as a crossing.
 inline std::optional<RaceReport> stepRace(const RaceCourse& c,const RaceConfig& cfg,RaceState& s,uint32_t tick,std::span<const RaceSample> samples,std::span<const int64_t> respawnRequests={}){
-    if(!valid(c)||!valid(cfg)||!valid(s)||samples.size()>kRaceMaxRacers||respawnRequests.size()>kRaceMaxRacers||!vehicleDetail::tickOk(s.initialized,s.lastTick,tick))return {};
-    if(s.route.racers.size()&&raceRouteConfig(c).gates<1)return {};
-    std::vector<const RaceSample*> order;
-    for(const auto& x:samples){if(!s.racers.contains(x.racer)||!vehicleDetail::vehicleBounded(x.position,kVehicleCoordLimit)||!vehicleDetail::vehicleBounded(x.velocity,kVehicleMaxSpeed))return {};order.push_back(&x);}
-    for(auto id:respawnRequests)if(!s.racers.contains(id))return {};
-    std::sort(order.begin(),order.end(),[](auto a,auto b){return a->racer<b->racer;});
-    for(std::size_t i=1;i<order.size();++i)if(order[i]->racer==order[i-1]->racer)return {};
-    auto next=s;RaceReport report;using K=RaceEventKind;std::vector<GateCrossing> crossings;
-    const auto n=c.checkpoints.size();
-    for(auto x:order){
-        auto& r=next.racers.at(x->racer);const auto& p=next.route.racers.at(x->racer);
-        if(r.seen&&!p.finished&&crossesGate(c.checkpoints[p.nextGate].gate,r.last,x->position))crossings.push_back({x->racer,p.nextGate});
-        r.last=x->position;r.seen=true;
+    using namespace raceDetail;
+    if(!vehicleDetail::tickOk(s.initialized,s.lastTick,tick))return {};
+    auto row=rows(s);if(!row||!fledge::soundRace(*row,s.lastTick))return {};
+    const auto told=fledge::stepRaceRows<Real>(rules(c,cfg),speeds(cfg),places(c),*row,samples.data(),samples.size(),respawnRequests,tick);if(fledge::unsound(told))return {};
+    back(*row,s);s.lastTick=tick;s.initialized=true;
+    RaceReport report;report.events.reserve(told.size()/4);
+    for(std::size_t i=0;i<told.size();i+=4){
+        const RaceEvent e{RaceEventKind(told[i]),told[i+1],told[i+2]};report.events.push_back(e);
+        if(e.kind==RaceEventKind::RespawnRequested)report.respawns.push_back(respawn(c,e.racer,e.value,told[i+3]));
     }
-    auto route=stepRoute(raceRouteConfig(c),next.route,tick,crossings);if(!route)return {};
-    for(const auto& e:*route){
-        if(e.kind==ObjectiveEventKind::GatePassed)report.events.push_back({K::CheckpointPassed,e.subject,e.value});
-        else if(e.kind==ObjectiveEventKind::LapCompleted)report.events.push_back({K::LapCompleted,e.subject,e.value});
-        else if(e.kind==ObjectiveEventKind::RouteFinished){report.events.push_back({K::Finished,e.subject,e.value});next.racers.at(e.subject).finishTick=tick;}
-    }
-    std::vector<int64_t> respawn(respawnRequests.begin(),respawnRequests.end());
-    for(auto x:order){
-        auto& r=next.racers.at(x->racer);const auto& p=next.route.racers.at(x->racer);if(p.finished){r.wrongWay=false;r.wrongWayFor=0;continue;}
-        auto ahead=c.checkpoints[p.nextGate].gate.center,behind=c.checkpoints[p.nextGate?p.nextGate-1:n-1].gate.center;
-        Vec2 dir{ahead.x-behind.x,ahead.z-behind.z};auto len=dir.length();
-        auto along=len>Real{}?Vec2{x->velocity.x,x->velocity.z}.dot(dir)/len:Real{};
-        if(along< -cfg.wrongWaySpeed)++r.wrongWayFor;else if(along>Real{})r.wrongWayFor=0;
-        if(!r.wrongWay&&r.wrongWayFor>=cfg.wrongWayTicks){r.wrongWay=true;report.events.push_back({K::WrongWay,x->racer,int64_t(r.wrongWayFor)});}
-        else if(r.wrongWay&&r.wrongWayFor==0){r.wrongWay=false;report.events.push_back({K::WrongWayCleared,x->racer,0});}
-        if(Vec2{x->velocity.x,x->velocity.z}.length()<cfg.stuckSpeed)++r.slowFor;else r.slowFor=0;
-        if((cfg.respawnWrongWayTicks&&r.wrongWayFor>=cfg.respawnWrongWayTicks)||(cfg.stuckTicks&&r.slowFor>=cfg.stuckTicks))respawn.push_back(x->racer);
-    }
-    std::sort(respawn.begin(),respawn.end());respawn.erase(std::unique(respawn.begin(),respawn.end()),respawn.end());
-    for(auto id:respawn){
-        if(next.route.racers.at(id).finished)continue;auto spot=raceRespawnPoint(c,next,id);auto& r=next.racers.at(id);
-        r.last=spot.position;r.wrongWay=false;r.wrongWayFor=0;r.slowFor=0;++r.respawns;
-        report.respawns.push_back(spot);report.events.push_back({K::RespawnRequested,id,int64_t(spot.checkpoint)});
-    }
-    next.lastTick=tick;next.initialized=true;report.standings=raceStandings(c,next);s=std::move(next);return report;
+    report.standings=standings(c,*row);return report;
 }
 inline bool raceFinished(const RaceState& s){return s.route.finishers==s.route.racers.size();}
 // Racer with place 1 once someone finished, else 0.

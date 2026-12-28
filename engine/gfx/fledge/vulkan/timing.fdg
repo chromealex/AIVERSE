@@ -1,0 +1,234 @@
+// Time on the GPU: passes for the log (NEMI_VK_GPU_TIMING), scopes and whole frames for the caller. Nothing here waits: times are
+// read when the fence of the frame is known to be done.
+use vk
+use vulkan/state as s
+
+const KEPT = 128 // times waiting for the caller
+const LOG_FRAMES = 120
+const FRAME_TAGS = 64
+
+fn _queries(d: s.Device, count: long) -> ptr {
+	let i = vk.new_QueryPoolCreateInfo(s.scratch(d))
+	vk.QueryPoolCreateInfo_queryType(i, vk.QUERY_TYPE_TIMESTAMP)
+	vk.QueryPoolCreateInfo_queryCount(i, count)
+	let r = vk.CreateQueryPool(d.dev, i, vk.null(), d.w.out)
+	if r==vk.ERROR_DEVICE_LOST { s.lose(d) }
+	return r==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+// Milliseconds between two ticks of a counter with this many valid bits; 0 if they say nothing.
+fn between(from, to: long, bits: int, ns: f64) -> f64 {
+	if bits<=0||bits>64||!(ns>0.0) { return 0.0 }
+	let mask = bits==64 ? long(-1) : bits==63 ? 0x7FFFFFFFFFFFFFFF : (long(1)<<bits)-1
+	let ms = f64((to-from)&mask)*ns*0.000001
+	return ms>0.0&&ms<1.0e300 ? ms : 0.0
+}
+
+// ---- the log
+
+fn open_log(d: s.Device, f: s.Slot) {
+	f.timing = _queries(d, long(s.STAMPS))
+}
+
+fn begin_log(d: s.Device, f: s.Slot) {
+	f.stamps = 0
+	while len(f.labels)>0 { pop(f.labels) }
+	if d.offscreen||vk.is_null(f.timing) { return }
+	vk.CmdResetQueryPool(f.main, f.timing, 0, long(s.STAMPS))
+	d.pass_index = 0
+	stamp(d, "", vk.PIPELINE_STAGE_TOP_OF_PIPE_BIT)
+}
+
+fn stamp(d: s.Device, label: str, stage: long) {
+	let f = s.slot(d)
+	if vk.is_null(f.timing)||!d.recording||d.offscreen||f.stamps>=s.STAMPS { return }
+	vk.CmdWriteTimestamp(f.main, stage, f.timing, long(f.stamps))
+	f.stamps++
+	push(f.labels, label)
+}
+
+fn stamp_pass(d: s.Device) {
+	let several = d.pass_colors>1 ? "-mrt" : ""
+	let depth = d.pass_depth!=vk.FORMAT_UNDEFINED ? "-d" : ""
+	let hdr = d.hdr ? "-hdr" : ""
+	// with its number in the frame, as two passes may have one size
+	stamp(d, $"p{d.pass_index}:{d.pass_width}x{d.pass_height}{several}{depth}{hdr}", vk.PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT)
+	d.pass_index++
+}
+
+fn _add(d: s.Device, label: str, ms: f64) {
+	for t in d.times {
+		if t.label==label {
+			t.ms += ms
+			t.count++
+			return
+		}
+	}
+	push(d.times, s.Label { label, ms, count: 1 })
+}
+
+// Two places after the point.
+fn _short(x: f64) -> str {
+	let n = long(x*100.0+0.5)
+	let small = n%100
+	return $"{n/100}.{small<10 ? "0" : ""}{small}"
+}
+
+// The time of a label is that from the stamp before it.
+fn collect_log(d: s.Device, f: s.Slot) {
+	if vk.is_null(f.timing)||f.stamps<2 { return }
+	let n = f.stamps
+	f.stamps = 0
+	let ticks = vk.alloc(s.scratch(d), long(n)*8)
+	if vk.GetQueryPoolResults(d.dev, f.timing, 0, long(n), long(n)*8, ticks, 8, vk.QUERY_RESULT_64_BIT)!=vk.SUCCESS { return }
+	for i in 1..n { _add(d, f.labels[i], between(vk.u64_at(ticks, i-1), vk.u64_at(ticks, i), d.stamp_bits, d.stamp_ns)) }
+	d.timed_ms += between(vk.u64_at(ticks, 0), vk.u64_at(ticks, n-1), d.stamp_bits, d.stamp_ns)
+	d.timed_frames++
+	if d.timed_frames<LOG_FRAMES { return }
+	let frames = f64(d.timed_frames)
+	var line = $"[vk-gpu] frames={d.timed_frames} gpuFrame={_short(d.timed_ms/frames)}ms"
+	sort_by(d.times, t => t.label)
+	for t in d.times { line += $" {t.label}={_short(t.ms/frames)}ms/x{_short(f64(t.count)/frames)}" }
+	d.host.say(line)
+	while len(d.times)>0 { pop(d.times) }
+	d.timed_frames = 0
+	d.timed_ms = 0.0
+}
+
+// ---- scopes: boundaries on the time line of the GPU, not its own busy time
+
+fn begin_scope(d: s.Device, tag: long) -> bool {
+	if !d.healthy||!d.recording||d.in_pass||d.computing!=0||d.stamp_bits==0 { return false }
+	let f = s.slot(d)
+	if tag==0||f.scope_open||f.scope_count>=s.SCOPES { return false }
+	if vk.is_null(f.scopes) {
+		f.scopes = _queries(d, long(s.SCOPES)*2)
+		if vk.is_null(f.scopes) { return false }
+		vk.CmdResetQueryPool(f.main, f.scopes, 0, long(s.SCOPES)*2)
+	}
+	f.scope_tags[f.scope_count] = tag
+	f.scope_ended[f.scope_count] = false
+	vk.CmdWriteTimestamp(f.main, vk.PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f.scopes, long(f.scope_count)*2)
+	f.scope_count++
+	f.scope_open = true
+	return true
+}
+
+fn end_scope(d: s.Device) {
+	if !d.recording { return }
+	let f = s.slot(d)
+	if !f.scope_open { return }
+	f.scope_open = false
+	if !d.healthy||d.in_pass||d.computing!=0 { return }
+	f.scope_ended[f.scope_count-1] = true
+	vk.CmdWriteTimestamp(f.main, vk.PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f.scopes, long(f.scope_count)*2-1)
+}
+
+fn _two(d: s.Device, pool: ptr, first: long) -> f64 {
+	let ticks = d.w.out
+	let r = vk.GetQueryPoolResults(d.dev, pool, first, 2, 16, ticks, 8, vk.QUERY_RESULT_64_BIT)
+	if r==vk.ERROR_DEVICE_LOST { s.lose(d) }
+	return r==vk.SUCCESS ? between(vk.u64_at(ticks, 0), vk.u64_at(ticks, 1), d.stamp_bits, d.stamp_ns) : 0.0
+}
+
+fn _keep(list: [s.Timing], tag: long, ms: f64) {
+	if len(list)>=KEPT { remove(list, 0) }
+	push(list, s.Timing { tag, ms })
+}
+
+fn collect_scopes(d: s.Device, f: s.Slot, done: bool) {
+	if !f.scope_sent { return }
+	for i in 0..f.scope_count {
+		_keep(d.scope_times, f.scope_tags[i], done&&d.healthy&&f.scope_ended[i] ? _two(d, f.scopes, long(i)*2) : 0.0)
+	}
+	f.scope_sent = false
+	f.scope_count = 0
+	f.scope_open = false
+}
+
+// ---- whole frames
+
+fn begin_frame(d: s.Device, f: s.Slot) {
+	f.scope_count = 0
+	f.scope_open = false
+	f.scope_sent = false
+	f.tag_count = 0
+	f.whole_sent = false
+	f.whole_started = false
+	if !vk.is_null(f.scopes) { vk.CmdResetQueryPool(f.main, f.scopes, 0, long(s.SCOPES)*2) }
+	if d.stamp_bits==0 { return }
+	if vk.is_null(f.whole) { f.whole = _queries(d, 2) }
+	if vk.is_null(f.whole) { return }
+	vk.CmdResetQueryPool(f.main, f.whole, 0, 2)
+	vk.CmdWriteTimestamp(f.main, vk.PIPELINE_STAGE_TOP_OF_PIPE_BIT, f.whole, 0)
+	f.whole_started = true
+}
+
+fn time_frame(d: s.Device, tag: long) -> bool {
+	if !d.healthy||!d.recording { return false }
+	let f = s.slot(d)
+	if !f.whole_started||f.tag_count>=FRAME_TAGS { return false }
+	f.tags[f.tag_count] = tag
+	f.tag_count++
+	return true
+}
+
+// The second stamp of the frame, if somebody asked for its time.
+fn end_frame(f: s.Slot) {
+	f.scope_open = false
+	if f.whole_started&&f.tag_count>0 {
+		vk.CmdWriteTimestamp(f.main, vk.PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, f.whole, 1)
+	} else {
+		f.tag_count = 0
+	}
+}
+
+fn sent(f: s.Slot) {
+	f.scope_sent = f.scope_count>0
+	f.whole_sent = f.tag_count>0
+}
+
+fn collect_frame(d: s.Device, f: s.Slot, done: bool) {
+	if !f.whole_sent { return }
+	let ms = done&&d.healthy ? _two(d, f.whole, 0) : 0.0
+	for i in 0..f.tag_count { _keep(d.frame_times, f.tags[i], ms) }
+	f.whole_sent = false
+	f.tag_count = 0
+}
+
+fn collect(d: s.Device, f: s.Slot, done: bool) {
+	collect_scopes(d, f, done)
+	collect_frame(d, f, done)
+}
+
+// The finished times: tag and picoseconds in turn, at most KEPT; their count. `scopes`, or else whole frames.
+fn take(d: s.Device, scopes: bool, to: ptr) -> long {
+	for f in d.slots {
+		if !(scopes ? f.scope_sent : f.whole_sent) { continue }
+		let r = d.healthy ? vk.GetFenceStatus(d.dev, f.fence) : vk.ERROR_DEVICE_LOST
+		if r==vk.NOT_READY { continue }
+		if r!=vk.SUCCESS { s.lose(d) }
+		if scopes { collect_scopes(d, f, r==vk.SUCCESS) } else { collect_frame(d, f, r==vk.SUCCESS) }
+	}
+	let list = scopes ? d.scope_times : d.frame_times
+	let n = len(list)
+	for i in 0..n {
+		s.put(to, i*2, list[i].tag)
+		s.put(to, i*2+1, long(min(list[i].ms, 1.0e9)*1.0e9+0.5))
+	}
+	while len(list)>0 { pop(list) }
+	return long(n)
+}
+
+fn _near(a, b: f64) -> bool {
+	return a-b<1.0e-12&&b-a<1.0e-12
+}
+
+test "ticks wrap at the valid bits" {
+	assert _near(between(250, 5, 8, 1000.0), 0.011)
+	assert _near(between(-5, 5, 64, 1000.0), 0.01)
+	assert between(1, 1, 64, 1.0)==0.0
+	assert between(1, 2, 0, 1.0)==0.0
+	assert between(1, 2, 65, 1.0)==0.0
+	assert between(1, 2, 64, -1.0)==0.0
+}

@@ -4,7 +4,7 @@
 #include "engine/bake/MeshDistanceGrid.h"
 #include "engine/fx/SpectraSdfBinary.h"
 #include "engine/fx/SpectraVolumeGraph.h"
-#include "engine/fx/SpectraStaticSphereCollision.h"
+#include "engine/fx/ParticleSystem.h"
 #include "engine/fx/SpectraTerrainCollision.h"
 #include "engine/fx/SpectraGpuPoolWorld.h"
 #include "engine/world/SpectraPhysisSnapshot.h"
@@ -43,6 +43,23 @@ static Json graph(bool extra=false) {
         g.find("nodes")->at(1).find("properties")->set("noise",
             Json::parse(R"({"strength":2,"frequency":1})"));
     return g;
+}
+
+// One particle with a body of 0.25 after a step of 0.1 s. `direction` is in the axes of the effect: z points along x of the world.
+static fx::FxParticleInfo afterOneStep(fx::FxCollision collision,render::float3 from,render::float3 direction,float speed) {
+    fx::EffectDef effect;
+    auto& e=effect.emitters.emplace_back();
+    e.burst=1;e.life={10,10};e.size={.5f,.5f};e.speed={speed,speed};e.direction=direction;e.spread=0;
+    e.collision=std::move(collision);
+    e.collision.radius=1;e.collision.bounce=1;e.collision.dampen=0;e.collision.lifeLoss=0;e.collision.scene=false;
+    fx::ParticleSystem particles;
+    particles.init(nullptr);
+    particles.play(particles.define("one",effect),from);
+    particles.update(.1f);
+    std::vector<fx::FxParticleInfo> out;
+    particles.snapshot(out);
+    require(out.size()==1,"one particle");
+    return out[0];
 }
 
 int main() {
@@ -147,10 +164,8 @@ int main() {
     sphereCollision.scene=false;sphereCollision.lifeLoss=0.1f;
     require(!sp::inspectGraphGpuEligibility(alternate,options).eligible,"unsupported collision life loss rejected");
     {
-        render::float3 end{5,0,0},velocity{60,0,0};
-        require(fx::resolveStaticSphere({-1,0,0},end,velocity,{2,0,0},1.25f,1,0)&&
-                std::abs(end.x-0.749f)<0.002f&&velocity.x<0,
-                "analytic sphere swept response");
+        const auto hit=afterOneStep(sphereCollision,{-1,0,0},{0,0,1},60);
+        require(std::abs(hit.pos.x-0.749f)<0.002f&&hit.vel.x<0,"analytic sphere swept response");
     }
 
     {
@@ -166,9 +181,8 @@ int main() {
         fx::EffectDef decoded;
         require(fx::parseEffect(fx::effectToJson(volume),"sdf",decoded,errors)&&
                 decoded.emitters[0].collision.staticSdf.samples==sdf.samples,"SDF roundtrip");
-        render::float3 pos{0,-1,0},vel{0,-20,0};
-        require(fx::resolveStaticSdf(sdf,{0,1,0},pos,vel,.25f,1,0)&&
-                std::abs(pos.y-.25f)<.01f&&vel.y>0,"sampled SDF sweep");
+        const auto hit=afterOneStep(e.collision,{0,1,0},{0,-1,0},20);
+        require(std::abs(hit.pos.y-.25f)<.01f&&hit.vel.y>0,"sampled SDF sweep");
         // Expanded dense lattice keeps the same JSON and GPU source ABI.
         sdf.dimension=32;sdf.spacing=.125f;sdf.origin={-2,-2,-2};sdf.samples.clear();
         for(unsigned z=0;z<32;++z)for(unsigned y=0;y<32;++y)for(unsigned x=0;x<32;++x)
