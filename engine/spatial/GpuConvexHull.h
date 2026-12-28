@@ -1,5 +1,6 @@
 #pragma once
 #include "ConvexHull3.h"
+#include "engine/compute/shaders/generated/convex_hull.h"
 #include "GpuComputeKernel.h"
 
 namespace nemi::spatial {
@@ -39,41 +40,13 @@ inline std::vector<std::vector<HullPlane>> gpuHullPlanes(std::span<const HullPoi
     return out;
 }
 
-namespace gpu_hull_detail {
-inline constexpr char kBody[]=R"S(
-    if(i>=p.info.x)return;
-    uvec4 t=triples[i];
-    uvec2 s=sets[t.w];
-    ivec4 a=pts[s.x+t.x],b=pts[s.x+t.y],c=pts[s.x+t.z];
-    ivec3 u=b.xyz-a.xyz,v=c.xyz-a.xyz;
-    ivec3 n=ivec3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x);
-    uint flag=0u;
-    if(n.x!=0||n.y!=0||n.z!=0){
-        bool pos=false,neg=false;
-        for(uint m=0u;m<s.y&&!(pos&&neg);++m){
-            ivec3 d=pts[s.x+m].xyz-a.xyz;
-            I64 dot=i64add(i64add(i64mul(d.x,n.x),i64mul(d.y,n.y)),i64mul(d.z,n.z));
-            int sg=i64sign(dot);
-            if(sg>0)pos=true;
-            if(sg<0)neg=true;
-        }
-        if(!pos&&neg)flag=1u;
-        else if(pos&&!neg)flag=2u;
-    }
-    flags[i]=flag;
-)S";
-inline std::string source(bool metal){
-    return gpuKernelSource(metal,{{"ivec4","pts"},{"uvec2","sets"},{"uvec4","triples"},{"uint","flags",false}},"uvec4 info;","",kBody);
-}
-} // namespace gpu_hull_detail
-
 class GpuConvexHull {
     GpuKernelSet set_;
 public:
     static bool supported(const gfx::Device& d){return gpuKernelSupported(d,4);}
     bool initialize(gfx::Device& d){
         if(!supported(d))return false;
-        return set_.initialize(d,{{gpu_hull_detail::source(true),gpu_hull_detail::source(false),4}},"SPATIUM GPU convex hull");
+        return set_.initialize(d,{compute::convex_hull::sides()},"SPATIUM GPU convex hull");
     }
     bool dispatch(gfx::Device& d,gfx::BufferHandle points,gfx::BufferHandle sets,gfx::BufferHandle triples,gfx::BufferHandle flags,const GpuHullParams& p){
         if(!set_.ready(d)||!d.frameSerial()||!p.info[0]||!p.info[1]||!gpuBuffersDistinct({points,sets,triples,flags}))return false;

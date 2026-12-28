@@ -133,6 +133,12 @@ NEMI_MSL_SOURCE(R"(struct S1__Parts {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(struct S2_Wide {
+    uint low;
+    uint high;
+};
+
+)"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool _zero(S1_Number a) {
     return (a.low | a.high) == 0u;
 }
@@ -237,7 +243,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number op_div(S1_Num
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number _product(uint a, uint b) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S2_Wide product_u32(uint a, uint b) {
     uint a0 = a & 65535u;
     uint a1 = a >> 16;
     uint b0 = b & 65535u;
@@ -246,7 +252,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number _product(uint
     uint p01 = a0 * b1;
     uint p10 = a1 * b0;
     uint middle = ((p00 >> 16) + (p01 & 65535u)) + (p10 & 65535u);
-    return _number((p00 & 65535u) | (middle << 16), (((a1 * b1) + (p01 >> 16)) + (p10 >> 16)) + (middle >> 16));
+    return S2_Wide{(p00 & 65535u) | (middle << 16), (((a1 * b1) + (p01 >> 16)) + (p10 >> 16)) + (middle >> 16)};
 }
 
 )"),
@@ -258,10 +264,10 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint _carry(uint sum, u
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number op_mul(S1_Number a, S1_Number b) {
     S1_Number x = _size(a);
     S1_Number y = _size(b);
-    S1_Number p00 = _product(x.low, y.low);
-    S1_Number p01 = _product(x.low, y.high);
-    S1_Number p10 = _product(x.high, y.low);
-    S1_Number p11 = _product(x.high, y.high);
+    S2_Wide p00 = product_u32(x.low, y.low);
+    S2_Wide p01 = product_u32(x.low, y.high);
+    S2_Wide p10 = product_u32(x.high, y.low);
+    S2_Wide p11 = product_u32(x.high, y.high);
     uint s1 = p00.high + p01.low;
     uint r1 = s1 + p10.low;
     uint c2 = _carry(s1, p01.low) + _carry(r1, p10.low);
@@ -461,6 +467,10 @@ struct S1_Parts {
     S1_Number q;
     S1_Number r;
 };
+struct S2_Wide {
+    uint low;
+    uint high;
+};
 struct Params {
     uvec4 count;
 };
@@ -635,7 +645,7 @@ R"(S1_Number op_div(S1_Number a_9, S1_Number b_4) {
 }
 
 )",
-R"(S1_Number _product(uint a_10, uint b_5) {
+R"(S2_Wide product_u32_(uint a_10, uint b_5) {
     uint a0_ = (a_10 & 65535u);
     uint a1_ = (a_10 >> 16u);
     uint b0_ = (b_5 & 65535u);
@@ -644,8 +654,7 @@ R"(S1_Number _product(uint a_10, uint b_5) {
     uint p01_ = (a0_ * b1_);
     uint p10_ = (a1_ * b0_);
     uint middle = (((p00_ >> 16u) + (p01_ & 65535u)) + (p10_ & 65535u));
-    S1_Number _e36 = _number(((p00_ & 65535u) | (middle << 16u)), ((((a1_ * b1_) + (p01_ >> 16u)) + (p10_ >> 16u)) + (middle >> 16u)));
-    return _e36;
+    return S2_Wide(((p00_ & 65535u) | (middle << 16u)), ((((a1_ * b1_) + (p01_ >> 16u)) + (p10_ >> 16u)) + (middle >> 16u)));
 }
 
 )",
@@ -660,10 +669,10 @@ R"(S1_Number op_mul(S1_Number a_11, S1_Number b_6) {
     uint top = 0u;
     S1_Number _e2 = _size(a_11);
     S1_Number _e3 = _size(b_6);
-    S1_Number _e6 = _product(_e2.low, _e3.low);
-    S1_Number _e9 = _product(_e2.low, _e3.high);
-    S1_Number _e12 = _product(_e2.high, _e3.low);
-    S1_Number _e15 = _product(_e2.high, _e3.high);
+    S2_Wide _e6 = product_u32_(_e2.low, _e3.low);
+    S2_Wide _e9 = product_u32_(_e2.low, _e3.high);
+    S2_Wide _e12 = product_u32_(_e2.high, _e3.low);
+    S2_Wide _e15 = product_u32_(_e2.high, _e3.high);
     uint s1_ = (_e6.high + _e9.low);
     r1_ = (s1_ + _e12.low);
     uint _e23 = _carry(s1_, _e9.low);
@@ -783,7 +792,7 @@ R"(void store_buf2_(uint k_2, S1_Number a_14) {
 
 inline Kernel levels(bool exact) {
     if (exact)
-        return {joined(kMetal, {0, 16, 17, 2, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 9, 35, 12, 36, 14, 15}),
+        return {joined(kMetal, {0, 16, 17, 18, 2, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 9, 36, 12, 37, 14, 15}),
             joined(kGlsl, {0, 16, 2, 3, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 14, 15}), 2};
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}), 2};

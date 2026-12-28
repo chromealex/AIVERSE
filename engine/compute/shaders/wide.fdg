@@ -1,0 +1,41 @@
+// Whole numbers of 64 bits as two halves: not every graphics API has them. They wrap, as int64_t made with unsigned steps does.
+
+value struct Wide {
+	low: u32
+	high: u32 // with the sign
+}
+
+fn wide(a: int) -> Wide { return Wide { low: u32(a), high: u32(a>>31) } }
+fn +(a, b: Wide) -> Wide {
+	let low = a.low+b.low
+	return Wide { low: low, high: a.high+b.high+select(u32(0), u32(1), low<a.low) }
+}
+fn -(a, b: Wide) -> Wide { return Wide { low: a.low-b.low, high: a.high-b.high-select(u32(0), u32(1), a.low<b.low) } }
+fn <(a, b: Wide) -> bool {
+	if a.high!=b.high { return int(a.high)<int(b.high) }
+	return a.low<b.low
+}
+
+// All bits of the product of two numbers without a sign.
+fn product_u32(a, b: u32) -> Wide {
+	let a0 = a&65535
+	let a1 = a>>16
+	let b0 = b&65535
+	let b1 = b>>16
+	let p00 = a0*b0
+	let p01 = a0*b1
+	let p10 = a1*b0
+	let middle = (p00>>16)+(p01&65535)+(p10&65535)
+	return Wide { low: (p00&65535)|(middle<<16), high: a1*b1+(p01>>16)+(p10>>16)+(middle>>16) }
+}
+
+fn product(a, b: int) -> Wide {
+	let p = product_u32(u32(a), u32(b))
+	return Wide { low: p.low, high: p.high-select(u32(0), u32(b), a<0)-select(u32(0), u32(a), b<0) }
+}
+
+// -1, 0 or 1.
+fn sign_of(a: Wide) -> int {
+	if int(a.high)<0 { return -1 }
+	return select(0, 1, (a.low|a.high)!=0)
+}

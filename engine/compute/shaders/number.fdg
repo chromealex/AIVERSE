@@ -5,6 +5,8 @@
 // A kernel is written once. Buffers hold numbers as words, one or two for each: `load` and `store` count in numbers. So do
 // uniforms, `c: [uvec4; N]`: number k is `pick(params.c[vector(k)], k)`.
 
+use wide
+
 if feature("exact") {
 	value struct Number {
 		low: u32
@@ -42,29 +44,16 @@ if feature("exact") {
 		return a
 	}
 
-	// All 64 bits of the product.
-	fn _product(a, b: u32) -> Number {
-		let a0 = a&65535
-		let a1 = a>>16
-		let b0 = b&65535
-		let b1 = b>>16
-		let p00 = a0*b0
-		let p01 = a0*b1
-		let p10 = a1*b0
-		let middle = (p00>>16)+(p01&65535)+(p10&65535)
-		return _number((p00&65535)|(middle<<16), a1*b1+(p01>>16)+(p10>>16)+(middle>>16))
-	}
-
 	fn _carry(sum, part: u32) -> u32 { return select(u32(0), u32(1), sum<part) }
 
 	// The product of 128 bits, rounded to the nearest at the 16 bits that go away: half goes up.
 	fn *(a, b: Number) -> Number {
 		let x = _size(a)
 		let y = _size(b)
-		let p00 = _product(x.low, y.low)
-		let p01 = _product(x.low, y.high)
-		let p10 = _product(x.high, y.low)
-		let p11 = _product(x.high, y.high)
+		let p00 = wide.product_u32(x.low, y.low)
+		let p01 = wide.product_u32(x.low, y.high)
+		let p10 = wide.product_u32(x.high, y.low)
+		let p11 = wide.product_u32(x.high, y.high)
 		let s1 = p00.high+p01.low
 		var r1 = s1+p10.low
 		let c2 = _carry(s1, p01.low)+_carry(r1, p10.low)
