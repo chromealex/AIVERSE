@@ -180,6 +180,7 @@ public:
 
 private:
     struct Open { float share=1, east=0, north=0; };                          // of the waves of an open sea; the way to it
+    struct Level { std::vector<float> height; std::vector<std::pair<std::int64_t,std::int64_t>> of; std::vector<Open> open, even; std::vector<float> ice; std::int64_t x=0, y=0; int next=0, blown=0, due=0, thawed=0; };
     static constexpr int kNearLevels=2;                                       // of 2 and 8 m: as far as the picture of a beach goes
     static constexpr int kCells=128, kLevels=6, kBlock=32, kRings=1200;       // the bed around the eye: levels of cells 2 m to 2 km; the grid by blocks of sectors
     static constexpr double kFine=2, kHalf=52;                                // metres of the finest cell; cells to the side that are always there
@@ -204,12 +205,12 @@ private:
             // By the water another ground has come than the one learnt here: the levels around the eye are told anew at once, see sweep().
             if (!step && k<kNearLevels && std::fabs(h-l.height[at])>.25f && std::min(h,l.height[at])<4 && std::max(h,l.height[at])>-1.5f && !sweep_[std::size_t(k)]) sweep_[std::size_t(k)]=kCells*kCells;
             if (h!=l.height[at]) { l.height[at]=h; if (step) fresh[std::size_t(k)]=true; else news(k); }
-            if (step) { l.due=std::min(l.due+4,kCells*kCells); l.open[at]=k==kLevels-1 ? Open{} : openOf(k+1,double(i)*c,double(j)*c); if (!l.ice.empty()) l.ice[at]=exact ? frozen(double(i)*c,double(j)*c) : iceNear(double(i)*c,double(j)*c,1e9); } };
+            if (step) { l.due=std::min(l.due+4,kCells*kCells); l.open[at]=l.even[at]=k==kLevels-1 ? Open{} : openOf(k+1,double(i)*c,double(j)*c); if (!l.ice.empty()) l.ice[at]=exact ? frozen(double(i)*c,double(j)*c) : iceNear(double(i)*c,double(j)*c,1e9); } };
         const auto enter=[&](int k) {                                       // what the step of the eye has brought in
             auto& l=level_[std::size_t(k)]; const double c=cell(k);
             const std::int64_t x=std::int64_t(std::floor(e/c))-kCells/2, y=std::int64_t(std::floor(n/c))-kCells/2;
             const bool first=l.height.empty();
-            if (first) { l.height.assign(kCells*kCells,0); l.open.assign(kCells*kCells,{1,0,0}); l.of.assign(kCells*kCells,{INT64_MIN,0}); if (host_.ice && k>=kIcy) l.ice.assign(kCells*kCells,0); }
+            if (first) { l.height.assign(kCells*kCells,0); l.open.assign(kCells*kCells,{1,0,0}); l.even=l.open; l.of.assign(kCells*kCells,{INT64_MIN,0}); if (host_.ice && k>=kIcy) l.ice.assign(kCells*kCells,0); }
             if (l.x==x && l.y==y && !first) return;
             l.x=x; l.y=y;
             for (int j=0;j<kCells;++j) for (int i=0;i<kCells;++i) if (l.of[std::size_t(wrap(y+j)*kCells+wrap(x+i))]!=std::pair{x+i,y+j}) {
@@ -241,31 +242,44 @@ private:
             for (int i=0;i<winds;++i) {
                 l.blown=(l.blown+1)%(kCells*kCells); const std::int64_t a=x+l.blown%kCells, b=y+l.blown/kCells; const std::size_t at=std::size_t(wrap(b)*kCells+wrap(a));
                 if (l.height[at]>1) continue;
-                const Open o=fetch(k,double(a)*c,double(b)*c); if (std::fabs(o.share-l.open[at].share)+std::fabs(o.east-l.open[at].east)+std::fabs(o.north-l.open[at].north)>.01f) { l.open[at]=o; f=true; }
-            } };
+                const Open o=fetch(k,a,b); if (std::fabs(o.share-l.open[at].share)+std::fabs(o.east-l.open[at].east)+std::fabs(o.north-l.open[at].north)>.01f) {
+                    l.open[at]=o; f=true; if (!instant_) for (int q=0;q<25;++q) if (const std::int64_t u=a+q%5-2, v=b+q/5-2; l.of[std::size_t(wrap(v)*kCells+wrap(u))]==std::pair{u,v}) l.even[std::size_t(wrap(v)*kCells+wrap(u))]=evenOut(l,u,v); }
+            }
+            if (instant_ && winds) for (int j=0;j<kCells;++j) for (int i=0;i<kCells;++i) l.even[std::size_t(wrap(y+j)*kCells+wrap(x+i))]=evenOut(l,x+i,y+j); };
         for (int k=kLevels-1;k>=0;--k) if (seen(k)) { enter(k); if (instant_) again(k); }
         if (instant_ || !host_.heights) { sweep_={}; unsure_=0; } else if (seen(0)) sweep();
         // The levels take turns: one a frame where all is known, and as many as go into two milliseconds where something is new.
         if (!instant_) for (int i=0, turn=turn_++%kLevels;i<kLevels;++i) if (const int k=(turn+i)%kLevels; seen(k) && (i==0 || level_[std::size_t(k)].due>0)) { if (i>0 && spent()>.002) { turn_=k; break; } again(k); }
         for (int k=0;k<kLevels;++k) if (fresh[std::size_t(k)]) {
             const auto& l=level_[std::size_t(k)];
-            sent_.resize(kCells*kCells*4); for (std::size_t i=0;i<l.height.size();++i) { const Open& o=l.open[i]; const float v[4]={std::min(l.height[i],kLand),o.share,o.east,o.north}; std::copy(v,v+4,&sent_[i*4]); }
+            sent_.resize(kCells*kCells*4); for (std::size_t i=0;i<l.height.size();++i) { const Open& o=l.even[i]; const float v[4]={std::min(l.height[i],kLand),o.share,o.east,o.north}; std::copy(v,v+4,&sent_[i*4]); }
             gfx::TextureUploadDesc u; u.x=k*kCells; u.width=u.height=kCells; u.rowPitchBytes=kCells*16; u.slicePitchBytes=kCells*kCells*16; u.data=sent_.data(); dev.updateTextureRegion(bed_,u);
         }
     }
     // The share of an open sea's waves at a place and the way they come from. Waves grow as the root of the way the wind has over
     // water, up to 40 km here; half of the horizon open is an open beach. Twelve ways, in steps that grow. Under ice waves
     // lose themselves within some hundred metres, a swell somewhat later; what has passed the ice and the water left open in it make the rest.
-    Open fetch(int k, double e, double n) const {
-        static const auto ways=[] { std::array<std::array<double,2>,12> w; for (int a=0;a<12;++a) w[std::size_t(a)]={std::cos((a+.5)*kPi/6),std::sin((a+.5)*kPi/6)}; return w; }();
-        double sum=0, east=0, north=0;
-        for (const auto& [x,y]:ways) {
-            double way=0, last=0, pass=1;
-            for (double d=cell(k)*1.5;d<4e4;d*=1.4) { if (heightNear(k,e+x*d,n+y*d,d)>-.05f) break; const double s=icy_ ? double(iceNear(e+x*d,n+y*d,d)) : 0.0; way+=(d-last)*(1-s)*pass; if (s>0) pass*=std::exp(-(d-last)*s/kCalm); last=d; }
+    // An island comes between one of the ways from one cell to the next, and the share jumps. So cells beside each other look along other ways and in
+    // other steps, sixteen kinds in every four by four of them, and evenOut() takes their mean: 48 ways for the work of twelve.
+    Open fetch(int k, std::int64_t i, std::int64_t j) const {
+        static const auto ways=[] { std::array<std::array<double,2>,48> w; for (int a=0;a<48;++a) w[std::size_t(a)]={std::cos((a+.5)*kPi/24),std::sin((a+.5)*kPi/24)}; return w; }();
+        static const std::array<double,4> begin{1,std::pow(1.4,.25),std::pow(1.4,.5),std::pow(1.4,.75)};
+        double sum=0, east=0, north=0; const double e=double(i)*cell(k), n=double(j)*cell(k);
+        for (std::size_t a=std::size_t(i&3);a<48;a+=4) {
+            const auto [x,y]=ways[a]; double way=0, last=0, pass=1;
+            for (double d=cell(k)*1.5*begin[std::size_t(j&3)];d<4e4;d*=1.4) { if (heightNear(k,e+x*d,n+y*d,d)>-.05f) break; const double s=icy_ ? double(iceNear(e+x*d,n+y*d,d)) : 0.0; way+=(d-last)*(1-s)*pass; if (s>0) pass*=std::exp(-(d-last)*s/kCalm); last=d; }
             const double w=std::sqrt(std::min(way/28500,1.0)); sum+=w; east+=x*w; north+=y*w;
         }
         const double l=std::max(std::hypot(east,north),.3);
         return {float(std::min(sum/12*2.2,1.0)),float(east/l),float(north/l)};
+    }
+    // The mean of what the cells around one have found: a whole four by four of them, its rims shared. High land was not asked.
+    Open evenOut(const Level& l, std::int64_t i, std::int64_t j) const {
+        Open o{0,0,0}; float all=0; const std::size_t own=std::size_t(wrap(j)*kCells+wrap(i));
+        for (int b=-2;b<=2;++b) for (int a=-2;a<=2;++a) {
+            const std::size_t at=std::size_t(wrap(j+b)*kCells+wrap(i+a)); if (l.of[at]!=std::pair{i+a,j+b} || l.height[at]>1) continue;
+            const float w=(a==2 || a==-2 ? .5f : 1.f)*(b==2 || b==-2 ? .5f : 1.f); const Open& p=l.open[at]; o.share+=p.share*w; o.east+=p.east*w; o.north+=p.north*w; all+=w; }
+        return all>0 ? Open{o.share/all,o.east/all,o.north/all} : l.open[own];
     }
     // The nearest height known, from the level whose cells suit a look from `d` metres away.
     float heightNear(int k, double e, double n, double d) const {
@@ -305,7 +319,7 @@ private:
     Open openOf(int k, double e, double n) const {
         const auto& l=level_[std::size_t(k)]; if (l.height.empty()) return {};
         const double c=cell(k), x=e/c, y=n/c, fx=x-std::floor(x), fy=y-std::floor(y); const std::int64_t i=std::int64_t(std::floor(x)), j=std::int64_t(std::floor(y)); Open o{0,0,0};
-        for (int q=0;q<4;++q) { const auto& p=l.open[std::size_t(wrap(j+(q>>1))*kCells+wrap(i+(q&1)))]; const float w=float((q&1 ? fx : 1-fx)*(q>>1 ? fy : 1-fy)); o.share+=p.share*w; o.east+=p.east*w; o.north+=p.north*w; }
+        for (int q=0;q<4;++q) { const auto& p=l.even[std::size_t(wrap(j+(q>>1))*kCells+wrap(i+(q&1)))]; const float w=float((q&1 ? fx : 1-fx)*(q>>1 ? fy : 1-fy)); o.share+=p.share*w; o.east+=p.east*w; o.north+=p.north*w; }
         return o;
     }
     double openAt(Vec place) const { return openOf(0,dot(place,waves_.east()),dot(place,waves_.north())).share; }
@@ -384,7 +398,6 @@ private:
 
     void bindAir(gfx::Device& dev,int first) const { if (host_.bindAir) host_.bindAir(dev,first); }
 
-    struct Level { std::vector<float> height; std::vector<std::pair<std::int64_t,std::int64_t>> of; std::vector<Open> open; std::vector<float> ice; std::int64_t x=0, y=0; int next=0, blown=0, due=0, thawed=0; };
     std::vector<float> sent_;
     struct { float clip[16]; float lens[4]; float4 x, y, z, depth, up, a, b, sun, grid, size, bed[kLevels], kd, lost, more, rows, tint; } u_{};
     static constexpr int kOwn=8;
@@ -427,14 +440,17 @@ vec3 bedSoft(vec2 q,float level){ float e=exp2(2.*floor(level)); float a=bedAt(q
     static constexpr const char* kVertex=R"(
 out vec3 vStill; out vec3 vPos; out float vSand; out vec2 vLie;       // sand: here the mesh only carries the picture of a beach; lie: height of the waves where no beach is worked out, share of that beach
 void main(){ int r=gl_VertexID/33, s=gl_VertexID%33+(int(uGrid.w)+gl_InstanceID)*32; float arc=r==0?0.:min(exp((uGrid.y+float(r))*uGrid.x),uGrid.z), az=6.28318531*float(s)/uSize.z;
-  float R=uA.w, t=arc/R, h=sin(t*.5); vec3 side=uA.xyz*cos(az)+uB.xyz*sin(az), p=side*(R*sin(t))-uUp.xyz*(uUp.w+2.*R*h*h), up=normalize(uUp.xyz*cos(t)+side*sin(t));
+  float R=uA.w, t=arc/R, t2=t*t;
+  // A graphics card may take sin() to a two thousandth only, and near the eye the angle at the middle of a body is far below that: rings fell together in steps of metres.
+  float along=t<.25?arc*(1.-t2*(1.-t2*.05)/6.):R*sin(t), down=t<.25?arc*t*.5*(1.-t2*(1.-t2/30.)/12.):R*(1.-cos(t));
+  vec3 side=uA.xyz*cos(az)+uB.xyz*sin(az), p=side*along-uUp.xyz*(uUp.w+down), up=normalize(uUp.xyz*(R-down)+side*along);
   float l=length(p), space=max(arc*uGrid.x,.02), nearer=0.; vec3 m=vec3(0.); vSand=0.; vLie=vec2(0.,1.);
   if(l<2e4&&uMore.z>0.){ vec2 q=seaQ(p); float lv=bedOf(q,space), d=-bedAt(q,lv), dc=20.; vec2 rise=vec2(0.); if(d<20.&&space<8.){ vec3 b=bedSoft(q,min(lv+1.,5.)); dc=-b.x; rise=b.yz; } vec2 open=d<.3?beachOpen(q,lv,rise,-d):seaOpen(q,lv,rise); m=seaMove(q,d,dc,space,open,length(rise))*smoothstep(2e4,8e3,l);
     // Up the sand, as far as a wave runs, the mesh lies close over the ground: what the water does there is worked out for the ground itself.
     if(d<.9&&space<8.&&uMore.x>0.){ float b=length(rise), reach=seaReach(b,open.y), top=(1.-uRows.z)*2.6*reach*smoothstep(16.,9.,l*l*uB.w/max(uUp.w,.3)), z=-d;
       // Behind a bank the surf runs up by millimetres and the swell still lifts the sea by more: the mesh stays water there, or a flat bank is flooded cell by cell.
       float lift=smoothstep(.008,.02,reach); vLie=vec2(m.z*(1.-smoothstep(.02,.05,reach)),smoothstep(.02,.05,reach));
-      if(lift>0.&&top>.01&&z<top){ float on=smoothstep(.4,.1,d)*lift; vSand=(smoothstep(.7,.4,d)+smoothstep(.1,-.05,d))*lift; m.xy*=1.-on;
+      if(lift>0.&&top>.01&&z<top){ float on=smoothstep(.4,.1,d)*lift; vSand=smoothstep(.7,.4,d)+smoothstep(.1,-.05,d); m.xy*=1.-on;
         // Under an eye that lies on the sand as well, or it looks at bare sand below the film.
         float lie=z+(.08+space*(.03+.6*min(b,.3)))*on, eye=uUp.w-.03; if(z<eye) lie=min(lie,mix(z,eye,.7)); m.z=mix(m.z,max(m.z,lie),lift); nearer=lift*mix(.5*smoothstep(.9,.5,d),1.,on)*min(.3+.02*l,.3*l); } } }
   vStill=p; vPos=p+wEast.xyz*m.x+wNorth.xyz*m.y+up*m.z; vec3 g=place(vPos*(1.-nearer/max(length(vPos),1e-3))/uClip.w);       // nearer along its own ray: the drawn sand has small forms the bed around the eye does not know
@@ -453,9 +469,11 @@ float groundFar(vec2 uv,vec3 d){ vec2 z=vec2(textureSize(tex5,0)), q=uv*z-.5, f=
 // ground at all: such points say nothing of a shore. -61 where all four are so: open sea.
 float shoreMix(vec4 h,vec2 q){ vec4 w=vec4((1.-q.x)*(1.-q.y),q.x*(1.-q.y),(1.-q.x)*q.y,q.x*q.y)*(1.-step(vec4(5e4),h)); float n=w.x+w.y+w.z+w.w; return n<1e-3?-61.:dot(clamp(h,-60.,60.),w)/n; }
 // Does a point of the picture with ground of height h say anything of the water at `dist`? Not where no ground is seen, and not where land lies
-// far behind: the ray passes over the deep and meets an island, or its shallows, under the horizon. Nor land far before it: a rock is no shore of the sea behind it.
+// far behind: the ray passes over the deep and meets an island, or its shallows, under the horizon. Nor land far before it, or a little before it and high: a rock is no shore of the sea behind it.
 bool farPoint(vec2 uv,float h,vec3 d,float dist){ if(h>5e4) return false; if(h<-90.||dist>2e5) return true; ivec2 z=textureSize(tex5,0); float steep=max(-dot(d,normalize(uUp.xyz*(uUp.w+uA.w)+d*dist)),.002);
-  float t=lensFar(1.-texelFetch(tex5,clamp(ivec2(uv*vec2(z)),ivec2(0),z-1),0).r,lensAlong(d)); return h>0.&&t<dist*.85?false:t<dist*1.05+max(-h,0.)*1.3/steep; }
+  float t=lensFar(1.-texelFetch(tex5,clamp(ivec2(uv*vec2(z)),ivec2(0),z-1),0).r,lensAlong(d)); return h>0.&&t<dist*(h>4.?.985:.85)?false:t<dist*1.05+max(-h,0.)*1.3/steep; }
+// The ground of this very point of the picture stands far before the water at `dist`: there it hides the sea.
+bool landBefore(vec2 uv,vec3 d,float dist){ ivec2 z=textureSize(tex5,0); return lensFar(1.-texelFetch(tex5,clamp(ivec2(uv*vec2(z)),ivec2(0),z-1),0).r,lensAlong(d))<dist*.85; }
 )";
     // The ground as a sheet of its own: colour, height over the sea.
     static constexpr const char* kGiven=R"(vec4 sheetAt(vec2 uv){ return textureLod(tex6,uv,0.); }
@@ -524,20 +542,27 @@ void main(){ vec3 vP=vPos, calm=vStill, V=-normalize(vPos), up=normalize(uUp.xyz
   bool below=uLost.w>.5; float mu=dot(up,uSun.xyz), r=uA.w;
   // Near and flat to the water the depth comes from the bed around the eye, from above from the ground's sheet: it is finer there.
   // Where the picture shows no ground (a small island on an endless sea), the bed is the one the host told.
-  float shore=-60.; vec4 sheet=vec4(0.); if(uMore.x>0.){ if(dist>500.) sheet=sheetFar(uv,-V,dist,shore); else { sheet=sheetAt(uv); shore=shoreAt(uv); } } vec3 col=uMore.x>0.&&dist>200.?seaUnder(calm,up,sheet.a,uv):vec3(uv,0.); col.z*=smoothstep(200.,500.,dist); if(col.z>0.){ vec4 s=sheetAt(col.xy); sheet=sheet.a>5e4?s:mix(sheet,s,col.z); }
+  float shore=-60.; vec4 sheet=vec4(0.); if(uMore.x>0.){ if(dist>80.){ sheet=sheetFar(uv,-V,dist,shore); float own=shoreAt(uv); if(own>0.&&textureSize(tex5,0).x>=int(uSize.x*.9)&&landBefore(uv,-V,dist)) shore=sheet.a=own; } else { sheet=sheetAt(uv); shore=shoreAt(uv); } } vec3 col=uMore.x>0.&&dist>200.?seaUnder(calm,up,sheet.a,uv):vec3(uv,0.); col.z*=smoothstep(200.,500.,dist); if(col.z>0.){ vec4 s=sheetAt(col.xy); sheet=sheet.a>5e4?s:mix(sheet,s,col.z); }
   bool none=sheet.a>5e4; if(none) sheet=vec4(0.,0.,0.,-4e3);
   float far=uMore.x>0.?max(max(smoothstep(4e3,8e3,dist),1.-uMore.z),none?0.:smoothstep(.12,.35,dot(up,V))*smoothstep(80.,300.,dist)):0., dep=4e3, dc=4e3; if(uRows.y>0.5) far=1.; vec2 rise=vec2(0.), open=vec2(1.);
   if(far<1.){ float lv=bedOf(q,pix); dep=-bedAt(q,lv); if(dep<20.&&dist<4e3){ vec3 b=bedSoft(q,min(max(lv,.5)+1.,5.)); dc=-b.x; rise=b.yz; } }
   if(uRows.y<=0.5&&uMore.z>0.&&dist<2e4){ float lv=bedOf(q,pix); open=mix(seaOpen(q,lv,dist<4e3?bedSoft(q,min(max(lv,.5)+1.,5.)).yz:vec2(0.)),vec2(1.),smoothstep(1e4,2e4,dist)); }
   float nu=max(dot(up,V),.002); if(uMore.x<=0.) sheet=vec4(.32,.27,.19,-dep); if(far>0.){ dep=mix(dep,-sheet.a,far); vec2 z=3.5/vec2(textureSize(tex6,0)); dc=mix(dc,-.25*(shoreFar(uv+z,-V,dist)+shoreFar(uv-z,-V,dist)+shoreFar(uv+vec2(z.x,-z.y),-V,dist)+shoreFar(uv+vec2(-z.x,z.y),-V,dist)),far); }
+  float fall=max(fwidth(dep),fwidth(dc));      // of the bed from one point of the picture to the next
   // Shallows calm the waves close by; a pixel of a hundred metres holds open water too, or the sun's path breaks off at every shelf.
   float ice=uMore.y>0.?textureLod(tex7,uv,0.).r:0., still=1.-smoothstep(0.,.35,ice), foam; vec4 sl=seaSlope(q,max(dep,60.*smoothstep(20.,200.,pix)+.02),pix,open.x,foam), sf=seaSurf(q,dc,dep)*open.y; { float near=smoothstep(3.,.6,pix)*(1.-far); sl.xy-=clamp(rise*sf.w,-.7,.7)*near; 
-    float face=.12*8.98*sqrt(wNorth.w*max(dc,.02))*max(nu,.05)/pix; foam+=mix(.10*sf.z,sf.y,smoothstep(.5,2.,face))*smoothstep(6.,1.5,pix); }          // fronts thinner than a pixel: their mean sl*=still; foam*=still;
+    float face=.12*8.98*sqrt(wNorth.w*max(dc,.02))*max(nu,.05)/pix; foam+=mix(.10*sf.z,sf.y,smoothstep(.5,2.,face))*smoothstep(6.,1.5,pix); }      // fronts thinner than a pixel: their mean
+  // Surf lies on a beach. On a wall, and where the picture goes from a rock to the water behind it, the shallows are a line thinner than a pixel: white dashes.
+  if(far>0.) foam*=mix(1.,smoothstep(1.2,.5,fall*nu/pix),far);
+  sl*=still; foam*=still;
   vec3 M=normalize(up-wEast.xyz*sl.x-wNorth.xyz*sl.y), L;
   // The last way of a wave, on the sand itself: a film of water with its foam, going up and back, and the wet sand it leaves.
+  // Only up sand: the bed round the eye knows no land higher than two metres, so the foot of a wall is flat to it. The picture tells how steep the ground is.
+  float gentle=1.; if(vSand>0.&&uMore.x>0.){ vec3 P=-V*groundFar(uv,-V), n=cross(dFdx(P),dFdy(P)); gentle=smoothstep(.72,.88,abs(dot(n,up))/max(length(n),1e-12)); }
   float sand=0.; vec4 run=vec4(0.); if(!below&&uMore.x>0.&&uMore.z>0.&&!none&&vSand>0.&&shore>-.17){ float t=groundFar(uv,-V); vec2 g=seaQ(-V*t), slip, slope; float gp=t*uB.w, lv=bedOf(g,gp); slope=bedSoft(g,min(max(lv,.5)+1.,5.)).yz;
     float h=mix(shore,bedAt(g,lv),.8); vec4 w=seaSwash(g,h,slope,beachOpen(g,lv,slope,h).y,gp,slip);      // mostly the bed: every ripple of the sand would cut a tooth into the edge
-     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand)*vLie.y; if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,mesh*mesh*uB.w/max(uUp.w,.3)); if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
+     // Where that way fades out behind a bank, sand above the waves is dry: the mesh over it is no water, or its cells stand on the beach as dark teeth.
+     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand); float edge=max(length(slope)*gp*2.,.004); wet*=1.-sand*smoothstep(-edge,edge,shore-vLie.x); sand*=vLie.y; if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,mesh*mesh*uB.w/max(uUp.w,.3))*gentle; if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
   if(below){ o=vec4(seaOut(fromBelow(up,V,M,dist,sqrt((sl.z+sl.w)*.5)+.01)),1.); return; }
   // The sheet may have half the points of the picture: from orbit the water reaches one of them over the shore, for the ground leaves it a gap there.
   float cov=1.; if(uMore.x>0.){ float w=clamp(fwidth(shore)*.6,.02,30.); float edge=shore; if(dist>3e4){ vec2 z=1.2/vec2(textureSize(tex6,0)); for(int i=0;i<4;i++){ float e=shoreAt(uv+z*vec2(i<2?1.:-1.,(i&1)==0?1.:-1.)); if(e>-60.5) edge=min(edge,e); } w=clamp(w,.02,8.); }
