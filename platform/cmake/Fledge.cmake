@@ -12,7 +12,7 @@ find_package(Threads REQUIRED)
 add_library(nemi_fledge STATIC engine/fledge/MeshReduce.cpp engine/fledge/MeshUnwrap.cpp engine/fledge/Font.cpp
     engine/fledge/Solids.cpp engine/fledge/NavField.cpp engine/fledge/Bevel.cpp
     engine/fledge/MeshEdit.cpp engine/fledge/Curves.cpp engine/fledge/Outlines.cpp engine/fledge/Contours.cpp
-    engine/fledge/Generators.cpp engine/fledge/Silhouettes.cpp)
+    engine/fledge/Generators.cpp engine/fledge/Silhouettes.cpp engine/fledge/NavPath.cpp)
 target_include_directories(nemi_fledge PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
@@ -92,6 +92,9 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_fledge_silhouettes_tests tests/fledge/silhouettes.cpp)
     target_link_libraries(nemi_fledge_silhouettes_tests PRIVATE nemi_fledge)
     add_test(NAME fledge_silhouettes COMMAND nemi_fledge_silhouettes_tests)
+    add_executable(nemi_fledge_nav_path_tests tests/fledge/nav_path.cpp engine/core/Fixed.cpp)
+    target_link_libraries(nemi_fledge_nav_path_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_nav_path COMMAND nemi_fledge_nav_path_tests)
 endif()
 
 # Puts nemi_fdg.dll next to every program of the build. Call it after the last target.

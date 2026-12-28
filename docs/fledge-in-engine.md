@@ -18,6 +18,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Text and SVG as flat outlines | `engine/fledge/contours.fdg`, `svg.fdg` | C++ of `libraries/modeling` |
 | Regions, caps and bevels of solid text, SVG and outlines | `engine/fledge/outlines.fdg` | C++ of `libraries/modeling` |
 | Field of a generated navigation mesh | `engine/fledge/nav_field.fdg` | C++ of `engine/nav/NavMeshGeneration.h` |
+| Paths over a navigation mesh: search, off-mesh links, funnel | `engine/fledge/nav_path.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
 ## Files
@@ -33,11 +34,19 @@ works after every step. Code that Fledge already has as a package or in its stan
 After a change in a `.fdg` file:
 
 ```sh
-cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg && fledge test nemi_fdg.fdg
+cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg && fledge test nemi_fdg.fdg
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 
 `engine/fledge/generated/VERSION` names the compiler that made the files. `--check` needs the same one.
+
+## Numbers of the simulation
+
+`Real` is `Fixed` in one numeric mode and a double in the other (docs/numeric-mode.md). `engine/fledge/real.fdg` has both, as
+`Fix` and `Float` behind the interface `real.Real`, with the results of `engine/core/Fixed.h` to the bit. Write simulation
+code once, for `[T: real.Real]`, and export a function for each of the two; the C++ header is a template that picks one
+(`NavPath.h`). A plain struct of such numbers crosses to C in place if no statement changes a field of it and it has at
+most 64 bytes.
 
 ## Platforms
 

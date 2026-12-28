@@ -10,7 +10,9 @@ use generators
 use glyphs
 use mesh_edit
 use nav_field
+use nav_path
 use outlines
+use real
 use silhouettes
 use solids
 use svg
@@ -87,6 +89,41 @@ use unwrap
 // Runs the stages of a navigation field on its words. False if a column has too many solid spans.
 @export(nemi_fdg_nav_field) fn nav_field_update(words: [int], grid: nav_field.Grid, places: [nav_field.Place], faces: [nav_field.Face], boxes: [nav_field.Zone], windows: nav_field.Windows) -> bool {
 	return nav_field.update(words, grid, places, faces, boxes, windows)
+}
+
+// A path over the rooms of a navigation mesh: nav_path.find. The last item of `rooms` only says where the doors end.
+// `spot` has x and z of the first column, the size of one and the margin.
+@export(nemi_fdg_nav_find) fn nav_find(rooms: [nav_path.Room], doors: [nav_path.Door[real.Fix]], spot, prices: [real.Fix], areas: u64, from, to: nav_path.Stop[real.Fix], start, end: int, hops: [nav_path.Hop[real.Fix]], most: long, by_doors: bool, marks: [nav_path.Mark[real.Fix]], state: [int], turn: int, row, ways: [int], answer: [nav_path.Answer[real.Fix]]) -> [nav_path.Stop[real.Fix]] {
+	return nav_path.find(_net(rooms, doors, spot, prices, areas), from, to, start, end, hops, most, by_doors, nav_path.Book { marks: marks, state: state, turn: turn }, row, ways, answer)
+}
+
+@export(nemi_fdg_nav_find_float) fn nav_find_float(rooms: [nav_path.Room], doors: [nav_path.Door[real.Float]], spot, prices: [real.Float], areas: u64, from, to: nav_path.Stop[real.Float], start, end: int, hops: [nav_path.Hop[real.Float]], most: long, by_doors: bool, marks: [nav_path.Mark[real.Float]], state: [int], turn: int, row, ways: [int], answer: [nav_path.Answer[real.Float]]) -> [nav_path.Stop[real.Float]] {
+	return nav_path.find(_net(rooms, doors, spot, prices, areas), from, to, start, end, hops, most, by_doors, nav_path.Book { marks: marks, state: state, turn: turn }, row, ways, answer)
+}
+
+fn _net[T: real.Real](rooms: [nav_path.Room], doors: [nav_path.Door[T]], spot, prices: [T], areas: u64) -> nav_path.Net[T] {
+	return nav_path.Net { rooms: rooms, doors: doors, x: spot[0], z: spot[1], cell: spot[2], margin: spot[3], prices: prices, areas: areas }
+}
+
+// The points of a string through the given doors of a row of rooms.
+@export(nemi_fdg_nav_pull) fn nav_pull(rooms: [nav_path.Room], doors: [nav_path.Door[real.Fix]], spot: [real.Fix], from, to: nav_path.Stop[real.Fix], ways, row: [int]) -> [nav_path.Stop[real.Fix]] {
+	let out: [nav_path.Stop[real.Fix]] = []
+	nav_path.pull(_net(rooms, doors, spot, [], 0), from, to, ways, row, out)
+	return out
+}
+
+@export(nemi_fdg_nav_pull_float) fn nav_pull_float(rooms: [nav_path.Room], doors: [nav_path.Door[real.Float]], spot: [real.Float], from, to: nav_path.Stop[real.Float], ways, row: [int]) -> [nav_path.Stop[real.Float]] {
+	let out: [nav_path.Stop[real.Float]] = []
+	nav_path.pull(_net(rooms, doors, spot, [], 0), from, to, ways, row, out)
+	return out
+}
+
+@export(nemi_fdg_nav_bends) fn nav_bends(gates: [nav_path.Gate[real.Fix]]) -> [int] {
+	return nav_path.bends(gates)
+}
+
+@export(nemi_fdg_nav_bends_float) fn nav_bends_float(gates: [nav_path.Gate[real.Float]]) -> [int] {
+	return nav_path.bends(gates)
 }
 
 @export(nemi_fdg_solids_half) fn solids_half(corners: [solids.Corner], axis: int, at, side, slack: f32) -> [solids.Corner] {

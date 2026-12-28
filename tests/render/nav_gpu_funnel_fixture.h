@@ -36,7 +36,7 @@ inline void runFunnel(gfx::Device& d){
         funnelCorners(g,want[q]);
         queries.push_back({uint32_t(gates.size()/2),uint32_t(g.size()),slots,uint32_t(g.size())});
         slots+=uint32_t(g.size());
-        for(const auto& gt:g){gates.push_back(gpuFunnelVec(gt.l));gates.push_back(gpuFunnelVec(gt.r));}
+        for(const auto& gt:g){gates.push_back(gpuFunnelVec(gt.left));gates.push_back(gpuFunnelVec(gt.right));}
         cornersTotal+=uint32_t(want[q].size());
     }
     Buffers b(d);GpuFunnelBuffers fb;

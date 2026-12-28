@@ -1,0 +1,113 @@
+// The number of the simulation, as engine/core/Fixed.h has it: `Fix` in builds where every machine must get the same
+// result to the bit, `Float` in the others. Code for both is generic: `fn f[T: real.Real](x: T)`.
+
+interface Real {
+	fn +(a: Self, b: Self) -> Self
+	fn -(a: Self, b: Self) -> Self
+	fn *(a: Self, b: Self) -> Self
+	fn /(a: Self, b: Self) -> Self
+	fn ==(a: Self, b: Self) -> bool
+	fn <(a: Self, b: Self) -> bool
+	fn times(a: Self, n: long) -> Self
+	fn part(a: Self, n: long) -> Self // a/n
+	fn root(a: Self) -> Self // 0 of a negative number
+	fn whole(a: Self, n: long) -> Self // n as a number of the type of a
+	fn steps(a: Self) -> long // a in steps of 1/65536
+}
+
+// raw/65536
+value struct Fix {
+	raw: long
+}
+
+value struct Float {
+	v: f64
+}
+
+fn +(a: Fix, b: Fix) -> Fix = Fix { raw: a.raw+b.raw }
+fn -(a: Fix, b: Fix) -> Fix = Fix { raw: a.raw-b.raw }
+fn *(a: Fix, b: Fix) -> Fix = Fix { raw: unchecked(long(i128(a.raw)*i128(b.raw)+32768>>16)) }
+
+// By zero: the end of the range.
+fn /(a: Fix, b: Fix) -> Fix {
+	if b.raw==0 { return Fix { raw: a.raw>=0 ? 9223372036854775807 : -9223372036854775807-1 } }
+	let q = a.raw/b.raw
+	return Fix { raw: q*65536+(a.raw-q*b.raw)*65536/b.raw }
+}
+
+fn ==(a: Fix, b: Fix) -> bool = a.raw==b.raw
+fn <(a: Fix, b: Fix) -> bool = a.raw<b.raw
+
+// The largest r with r*r <= n.
+fn _square_root(n: u64) -> u64 {
+	if n==0 { return 0 }
+	var r = min(u64(sqrt(f64(n))), 4294967295)
+	while r*r>n { r -= 1 }
+	while r<4294967295&&(r+1)*(r+1)<=n { r += 1 }
+	return r
+}
+
+impl Real for Fix {
+	fn times(a: Fix, n: long) -> Fix = Fix { raw: a.raw*n }
+	fn part(a: Fix, n: long) -> Fix = Fix { raw: a.raw/n }
+	fn root(a: Fix) -> Fix {
+		if a.raw<=0 { return Fix { raw: 0 } }
+		if a.raw<140737488355328 { return Fix { raw: long(_square_root(u64(a.raw)<<16)) } }
+		return Fix { raw: long(_square_root(u64(a.raw)))<<8 } // large: the last 8 bits are lost
+	}
+	fn whole(a: Fix, n: long) -> Fix = Fix { raw: n*65536 }
+	fn steps(a: Fix) -> long = a.raw
+}
+
+fn +(a: Float, b: Float) -> Float = Float { v: a.v+b.v }
+fn -(a: Float, b: Float) -> Float = Float { v: a.v-b.v }
+fn *(a: Float, b: Float) -> Float = Float { v: a.v*b.v }
+
+fn /(a: Float, b: Float) -> Float {
+	if b.v==0.0 { return Float { v: a.v>=0.0 ? 1.7976931348623157e308 : -1.7976931348623157e308 } }
+	return Float { v: a.v/b.v }
+}
+
+fn ==(a: Float, b: Float) -> bool = a.v==b.v
+fn <(a: Float, b: Float) -> bool = a.v<b.v
+
+impl Real for Float {
+	fn times(a: Float, n: long) -> Float = Float { v: a.v*f64(n) }
+	fn part(a: Float, n: long) -> Float = a/Float { v: f64(n) }
+	fn root(a: Float) -> Float = Float { v: a.v<=0.0 ? 0.0 : sqrt(a.v) }
+	fn whole(a: Float, n: long) -> Float = Float { v: f64(n) }
+	fn steps(a: Float) -> long {
+		let s = a.v*65536.0
+		if s!=s { return 0 }
+		if s>=9.2e18 { return 9200000000000000000 }
+		if s<=-9.2e18 { return -9200000000000000000 }
+		return s>=0.0 ? long(s+0.5) : -long(-s+0.5)
+	}
+}
+
+fn least[T: Real](a, b: T) -> T = a<b ? a : b
+fn most[T: Real](a, b: T) -> T = a<b ? b : a
+
+struct Flat[T] {
+	x, y: T
+}
+
+fn across[T: Real](a, b: Flat[T]) -> T = a.x*b.y-a.y*b.x
+fn less[T: Real](a, b: Flat[T]) -> Flat[T] = Flat { x: a.x-b.x, y: a.y-b.y }
+fn same[T: Real](a, b: Flat[T]) -> bool = a.x==b.x&&a.y==b.y
+
+fn distance[T: Real](a, b: Flat[T]) -> T {
+	let x = a.x-b.x
+	let y = a.y-b.y
+	return root(x*x+y*y)
+}
+
+test "fixed point as in C++" {
+	let a = Fix { raw: 98304 } // 1.5
+	let b = Fix { raw: -13107 } // -0.2
+	assert((a*b).raw==-19660)
+	assert((a/b).raw==-491527)
+	assert(root(Fix { raw: 131072 }).raw==92681)
+	assert((a/Fix { raw: 0 }).raw==9223372036854775807)
+	assert(steps(Float { v: -1.5 })==-98304)
+}

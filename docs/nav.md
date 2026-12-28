@@ -19,7 +19,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | bidirectional A* | `BidirectionalSearch.h` | `GpuGridPathQueries.h` |
 | LPA* / D* Lite | `IncrementalPath.h` | `GpuGridPathQueries.h` |
 | ORCA avoidance | `Orca.h` | `GpuOrca.h` |
-| navigation mesh + funnel | `NavMesh.h` | `GpuNavFunnel.h` |
+| navigation mesh + funnel (searches in `engine/fledge/nav_path.fdg`) | `NavMesh.h` | `GpuNavFunnel.h` |
 | navigation-mesh generation from triangles | `NavMeshGeneration.h` | `GpuNavGeneration.h` |
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
 | corridor following, steering, smoothing | `PathCorridor.h`, `Steering.h` | `GpuNavCorridor.h` |
