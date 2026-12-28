@@ -19,6 +19,8 @@ struct BwOrder {
     int32_t kind, from, to, units;
 };
 
+struct BwRows;
+
 struct BwAI::Ctx {
     Ctx(Simulation& s, GameCore& mod, BwAI& bot, const BwAIConfig& c, const BwProfile& p, Real d);
     ~Ctx();
@@ -33,9 +35,8 @@ struct BwAI::Ctx {
     BwWorld store;
     bool built = false;
     BwWorld& world();
-    struct Rows;                     // what of it goes to the Fledge code
-    std::unique_ptr<Rows> rows_;
-    Rows& rows();
+    std::unique_ptr<BwRows> rows_;   // what of it goes to the Fledge code (BwAIFledge.h)
+    const BwRows& rows();                    // as it is now
     uint8_t me() const { return ai.player_; }
     // ---- relations and routes (AIBase / AI6Shared)
     bool neutral(uint8_t p) const { return p == 0; }
@@ -45,8 +46,6 @@ struct BwAI::Ctx {
     bool route(int i, int j);                                     // an open route now (RoutesModule.FindUnlocked)
     bool screen(int i) { return i >= 0 && size_t(i) < world().pts.size() && world().pts[size_t(i)].onScreen; }   // IsPointInsideScreen
     Real px(int pixels) const { return Real::fromInt(pixels) / cfg.pxPerCell; }
-    int towerKillsOnRoute(int from, int to, int count, uint8_t owner, std::vector<std::pair<int, int>>* byTower = nullptr);
-    int countRole(int player, BwRole r);                           // player < 0: everyone
     Real kothScore(uint8_t player);
     Real kothMax();
     bool blizzard();
@@ -77,7 +76,6 @@ struct BwImpl {
     // BwAIBots.cpp
     static void ashley(Ctx& c);
     static void bishop(Ctx& c);
-    static int needCount(Ctx& c, int source, int target);          // AIBase.GetNeedCount
     // BwAISkills.cpp
     static void initCasters(Ctx& c);
     static void skills(Ctx& c);
