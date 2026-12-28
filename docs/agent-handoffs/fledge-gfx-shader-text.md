@@ -14,3 +14,5 @@ NOT RUN: a browser with WebGPU, Studio, the client, MSVC, macOS, iOS, Android, W
 
 Next: the Vulkan backend itself with `std/vk`, in a Fledge library of its own (`nemi_gfx_fdg`): its state must live longer than the memory
 of a call, which the wrappers of `nemi_fdg` free all the time.
+- PASSED on Linux x64 with all targets built: `ctest -R fledge_`, 79 of 80. The 80th, `fledge_shaders_gles`, needs EGL, which the cloud
+  container does not have: NOT run.
