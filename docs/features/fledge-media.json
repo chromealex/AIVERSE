@@ -5,9 +5,11 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/fledge-media-sound.md",
+    "docs/agent-handoffs/fledge-media-voice-net.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/features/fledge-media.json",
+    "docs/features/voice-chat.json",
     "docs/fledge/media.md",
     "docs/voice-chat.md",
     "engine/audio/Synth.cpp",
@@ -24,6 +26,7 @@
     "engine/audio/gen/SoundDescribe.h",
     "engine/fledge/Sound.cpp",
     "engine/fledge/SoundWords.cpp",
+    "engine/fledge/VoiceNet.cpp",
     "engine/fledge/VoiceSound.cpp",
     "engine/fledge/exports/media.fdg",
     "engine/fledge/generated/VERSION",
@@ -32,13 +35,20 @@
     "engine/fledge/music.fdg",
     "engine/fledge/sound.fdg",
     "engine/fledge/sound_words.fdg",
+    "engine/fledge/voice_net.fdg",
     "engine/fledge/voice_sound.fdg",
     "engine/voice/GpuDenoise.h",
+    "engine/voice/JitterBuffer.cpp",
+    "engine/voice/JitterBuffer.h",
     "engine/voice/VoiceDsp.cpp",
     "engine/voice/VoiceDsp.h",
+    "engine/voice/VoiceFormat.cpp",
+    "engine/voice/VoiceRelay.cpp",
+    "engine/voice/VoiceRelay.h",
     "platform/cmake/fledge/media.cmake",
     "tests/audio/sound_gen_core.cpp",
     "tests/fledge/sound.cpp",
+    "tests/fledge/voice_net.cpp",
     "tests/render/compute_gpu_voice_fixture.h",
     "tests/voice/voice_core_test.cpp"
   ],
@@ -51,7 +61,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Generated effects and notes (engine/fledge/sound.fdg), words to effects and music (sound_words.fdg, music.fdg) and the steps of the microphone (voice_sound.fdg) in Fledge behind engine/audio/Synth.h, gen/NoteRender.h, gen/SoundDescribe.h, gen/MusicCompose.h and engine/voice/VoiceDsp.h. The rest of audio, voice, video, net, platform and xr is still C++.",
+      "note": "Generated effects and notes (engine/fledge/sound.fdg), words to effects and music (sound_words.fdg, music.fdg) and the steps of the microphone (voice_sound.fdg) in Fledge behind engine/audio/Synth.h, gen/NoteRender.h, gen/SoundDescribe.h, gen/MusicCompose.h and engine/voice/VoiceDsp.h. Packets of voice, the buffer against jitter and the relay (voice_net.fdg) behind engine/voice/VoiceFormat.h, JitterBuffer.h, VoiceRelay.h. The rest of audio, voice, video, net, platform and xr is still C++.",
       "evidence": []
     },
     "architecture": {
@@ -121,12 +131,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/sound.cpp holds the results of the C++; voice_core, audio_sound_gen_core, livepatch_sound_gen.",
+      "note": "tests/fledge/sound.cpp and voice_net.cpp hold the results of the C++; voice_core, audio_sound_gen_core, livepatch_sound_gen.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-media-sound.md",
+      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md",
       "evidence": []
     },
     "documentation": {

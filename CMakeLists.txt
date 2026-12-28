@@ -1175,7 +1175,7 @@ add_library(nemi_net_server STATIC
     engine/net/server/BattleControl.cpp
     engine/net/server/ServerReserved.cpp
     engine/net/server/ServerExtension.cpp)
-target_link_libraries(nemi_net_server PUBLIC nemi_net nemi_voice_relay)
+target_link_libraries(nemi_net_server PUBLIC nemi_net nemi_fledge)
 target_link_libraries(nemi_lockstep INTERFACE nemi_net_server)   # lockstep module: the room server too
 
 # Online backend client (engine/net/online/Online.h, docs/online-backend.md): accounts, cloud saves, leaderboards and
@@ -1439,15 +1439,12 @@ target_compile_options(nemi_opus PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
 if(NOT MSVC AND NOT APPLE)
     target_link_libraries(nemi_opus PUBLIC m)
 endif()
-# Header routing only (no codec): the match server links this part.
-add_library(nemi_voice_relay STATIC engine/voice/VoiceFormat.cpp engine/voice/VoiceRelay.cpp)
-target_include_directories(nemi_voice_relay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 add_library(nemi_voice STATIC
-    engine/voice/VoiceCodec.cpp
     engine/voice/JitterBuffer.cpp
+    engine/voice/VoiceCodec.cpp
     engine/voice/VoiceTransmitter.cpp)
 target_include_directories(nemi_voice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
-target_link_libraries(nemi_voice PUBLIC nemi_voice_relay PRIVATE nemi_opus nemi_fledge)
+target_link_libraries(nemi_voice PUBLIC nemi_fledge PRIVATE nemi_opus)
 add_library(NEMI::voice ALIAS nemi_voice)
 # Client session: microphone, playback through the engine mixer, InputFlow actions (VoiceChat.h, VoiceChatInput.h).
 add_library(nemi_voice_chat STATIC engine/voice/VoiceChat.cpp engine/voice/VoiceChatLua.cpp)
@@ -1457,7 +1454,7 @@ add_library(NEMI::voice_chat ALIAS nemi_voice_chat)
 # Standalone relay (party / lobby voice outside a match) and its client: secure UDP + match tickets as voice tokens.
 if(NOT EMSCRIPTEN)
     add_library(nemi_voice_relay_server STATIC engine/voice/VoiceRelayServer.cpp)
-    target_link_libraries(nemi_voice_relay_server PUBLIC nemi_voice_relay nemi_net)
+    target_link_libraries(nemi_voice_relay_server PUBLIC nemi_fledge nemi_net)
     add_library(NEMI::voice_relay_server ALIAS nemi_voice_relay_server)
     # apps/voicerelay is not part of a game's exported sources (nemibuild exportSources).
     if(NOT ANDROID AND NOT IOS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/voicerelay/main.cpp")
@@ -1472,7 +1469,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(nemi_voice_tests PRIVATE nemi_voice)
     add_test(NAME voice_core COMMAND nemi_voice_tests)
     add_executable(nemi_voice_net_tests tests/voice/voice_net_test.cpp)
-    target_link_libraries(nemi_voice_net_tests PRIVATE nemi_net_server nemi_voice_relay)
+    target_link_libraries(nemi_voice_net_tests PRIVATE nemi_net_server)
     add_test(NAME voice_net COMMAND nemi_voice_net_tests)
     add_executable(nemi_voice_chat_tests tests/voice/voice_chat_test.cpp engine/platform/microphone/MicrophoneNone.cpp)
     target_link_libraries(nemi_voice_chat_tests PRIVATE nemi_voice_chat nemi_net_server nemi_voice_relay_server nemi_lua)
