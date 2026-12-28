@@ -1,9 +1,10 @@
 // Sound generation core (engine/audio/gen): words -> effect recipe (EN + RU), words -> music plan and stems, note
 // renderer invariants, providers and registry, audio.json "generate" for sounds and music, offline playback.
 #include "engine/audio/Audio.h"
-#include "engine/audio/gen/NoteRenderMath.h"
+#include "engine/audio/gen/NoteRender.h"
 #include "engine/audio/gen/ProceduralSound.h"
 #include "engine/data/Json.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -111,33 +112,46 @@ static void noteRenderer() {
     CHECK(out[size_t(16000 + 1000 + 400) * 2] == 0, "silent after release");
     // per-frame body == batch renderer
     const auto blocks = bucketNotes(s);
-    float l = 0, r = 0;
-    renderFrame(s, blocks, 5000, l, r);
-    CHECK(l == out[5000 * 2] && r == out[5000 * 2 + 1], "renderFrame == renderScore");
+    const auto part = renderFrames(s, blocks, 5000, 300);
+    CHECK(part.size() == 600 && std::equal(part.begin(), part.end(), out.begin() + 5000 * 2), "renderFrames == renderScore");
     // Non-integral pitch near the end of a long score. Compare directly
     // against double precision, independently of the packed increment.
     {
-        const auto instrument = packInstrument(sine);
         const float hz = 2731.25f;
-        const auto increment = math::phaseIncrement(hz, 48000);
+        const auto increment = phaseIncrement(hz, 48000);
+        Score late;
+        late.sampleRate = 48000;
+        late.frames = kMaxScoreFrames;
+        late.instruments = {sine};
+        Note whole; whole.gate = kMaxScoreFrames; whole.freq = hz;
+        late.notes = {whole};
+        const auto end = renderFrames(late, bucketNotes(late), kMaxScoreFrames - 4096, 4096);
+        CHECK(end.size() == 8192, "last frames of a long score");
         const double step = double(increment) / 4294967296.0;
         CHECK(std::abs(step * 48000.0 - hz) <= 48000.0 / 8589934592.0, "bounded pitch error");
         double worst = 0;
         for (uint32_t i = kMaxScoreFrames - 4096; i < kMaxScoreFrames; ++i) {
             const double expected = std::sin(6.283185307179586 * double(i) * hz / 48000.0);
-            const float actual = math::voiceSample(instrument, i, kMaxScoreFrames, 0, hz, 1, 48000, increment);
-            worst = std::max(worst, std::abs(double(actual) - expected));
+            const size_t at = i - (kMaxScoreFrames - 4096);
+            if (at * 2 < end.size()) worst = std::max(worst, std::abs(double(end[at * 2]) - expected));
         }
         CHECK(worst < 0.0062, "long note phase error bounded by half an increment per frame");
-        CHECK(math::phaseIncrement(0, 48000) == 0 && math::phaseIncrement(48000, 48000) == 0, "whole turns wrap");
+        CHECK(phaseIncrement(0, 48000) == 0 && phaseIncrement(48000, 48000) == 0, "whole turns wrap");
     }
     // pan law
     s.notes[0].pan = 1;
     const auto right = renderScore(s);
     CHECK(right[5013 * 2] == 0 && right[5013 * 2 + 1] != 0, "hard right pan");
-    // noise is integer-hashed: exact values
-    CHECK(math::hashNoise(1, 2) == math::hashNoise(1, 2) && math::hashNoise(1, 2) != math::hashNoise(1, 3), "hash noise");
-    CHECK(math::hashNoise(7, 9) >= -1.0f && math::hashNoise(7, 9) < 1.0f, "hash noise range");
+    // noise is integer-hashed: the same from any start, between -1 and 1
+    {
+        Score hiss = s;
+        hiss.instruments[0].noise = 1;
+        hiss.notes[0].pan = 0;
+        const auto all = renderScore(hiss), some = renderFrames(hiss, bucketNotes(hiss), 2000, 100);
+        CHECK(some.size() == 200 && std::equal(some.begin(), some.end(), all.begin() + 4000), "noise does not depend on the start");
+        CHECK(*std::max_element(all.begin(), all.end()) <= 1.0f && *std::min_element(all.begin(), all.end()) >= -1.0f, "noise range");
+        CHECK(all[4000] != all[4002], "noise changes with the frame");
+    }
     // validation
     Score bad = s; bad.notes[0].instrument = 3;
     CHECK(!validateScore(bad, why), "missing instrument refused");

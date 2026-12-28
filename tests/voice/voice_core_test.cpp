@@ -177,14 +177,14 @@ void testWireFormat() {
 }
 
 void testFft() {
-    std::vector<std::complex<float>> a(1024), ref;
+    std::vector<float> re(1024), im(1024, 0.f);
     Rng rng(3);
-    for (auto& v : a) v = {rng.uniform(-1.f, 1.f), 0.f};
-    ref = a;
-    fftInPlace(a, false);
-    fftInPlace(a, true);
+    for (auto& v : re) v = rng.uniform(-1.f, 1.f);
+    const auto ref = re;
+    fftInPlace(re, im, false);
+    fftInPlace(re, im, true);
     float err = 0;
-    for (size_t i = 0; i < a.size(); ++i) err = std::max(err, std::abs(a[i] - ref[i]));
+    for (size_t i = 0; i < re.size(); ++i) err = std::max(err, std::hypot(re[i] - ref[i], im[i]));
     CHECK(err < 1e-5f, "fft inverse error %g", double(err));
 }
 
@@ -225,11 +225,12 @@ void testNoiseSuppression() {
     // Pure bin update: a bin at the noise floor goes to the floor gain, a loud bin opens.
     DenoiseParams p;
     DenoiseBin quiet{1.f, 1.f, 1.f, 1.f}; // as NoiseSuppressor::reset(): floor starts high and converges down
-    float gq = 1.f;
-    for (int i = 0; i < 300; ++i) gq = denoiseBinUpdate(quiet, 1e-6f, p);
+    std::vector<float> steady(300, 1e-6f), loud(2, 1e-2f), gains(300);
+    denoiseHops({&quiet, 1}, steady, gains, p);
+    const float gq = gains.back();
     CHECK(std::fabs(20 * std::log10(gq) + p.strengthDb) < 0.5f, "noise bin gain %g", double(gq));
-    float gl = denoiseBinUpdate(quiet, 1e-2f, p);
-    gl = denoiseBinUpdate(quiet, 1e-2f, p);
+    denoiseHops({&quiet, 1}, loud, std::span(gains).first(2), p);
+    const float gl = gains[1];
     CHECK(gl > 0.9f, "speech bin gain %g", double(gl));
 }
 

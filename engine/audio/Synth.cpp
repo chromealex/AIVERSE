@@ -7,8 +7,6 @@ namespace nemi::audio {
 
 namespace {
 
-constexpr float kTwoPi = 6.28318530718f;
-
 float num(const Json& j, float def) { return j.isNumber() ? float(j.fx().toDouble()) : def; }
 
 bool parseLayer(const Json& j, SynthLayer& l, std::string& error) {
@@ -54,70 +52,6 @@ bool parseSynth(const Json& j, std::vector<SynthLayer>& out, std::string& error)
     }
     if (out.empty()) { error = "synth has no layers"; return false; }
     return true;
-}
-
-std::vector<int16_t> renderSynth(const std::vector<SynthLayer>& layers, int sampleRate, uint32_t seed) {
-    float total = 0;
-    for (auto& l : layers) total = std::max(total, l.delay + l.duration);
-    const size_t n = size_t(std::ceil(total * float(sampleRate)));
-    std::vector<float> mix(n, 0.0f);
-    const float sr = float(sampleRate);
-
-    uint32_t rng = seed ? seed : 0x9E3779B9u;
-    for (auto& l : layers) {
-        const size_t start = size_t(l.delay * sr);
-        const size_t len = std::min(n - std::min(n, start), size_t(l.duration * sr));
-        const float ratio = l.freqEnd / l.freqStart;
-        const float lp = l.lowpass > 0 ? 1.0f - std::exp(-kTwoPi * l.lowpass / sr) : 1.0f;
-        float phase = 0, filt = 0, noiseHold = 0, noisePhase = 1;
-        for (size_t i = 0; i < len; ++i) {
-            const float t = float(i) / sr;
-            const float u = len > 1 ? float(i) / float(len - 1) : 0;
-            float freq = l.freqStart * std::pow(ratio, u);
-            if (l.vibratoRate > 0) freq *= 1.0f + l.vibratoDepth * std::sin(kTwoPi * l.vibratoRate * t);
-            phase += freq / sr;
-            phase -= std::floor(phase);
-            float s = 0;
-            switch (l.wave) {
-            case Wave::Sine: s = std::sin(kTwoPi * phase); break;
-            case Wave::Square: s = phase < l.duty ? 1.0f : -1.0f; break;
-            case Wave::Saw: s = 2.0f * phase - 1.0f; break;
-            case Wave::Triangle: s = 4.0f * std::fabs(phase - 0.5f) - 1.0f; break;
-            case Wave::Noise:
-                // sample-and-hold noise: `freq` sets the grain rate, so sweeps work on noise too
-                noisePhase += freq / sr;
-                if (noisePhase >= 1.0f) {
-                    noisePhase -= std::floor(noisePhase);
-                    rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-                    noiseHold = float(rng >> 8) / float(1u << 23) - 1.0f;
-                }
-                s = noiseHold;
-                break;
-            }
-            filt += lp * (s - filt);
-            s = filt;
-            float env = 1.0f;
-            if (l.attack > 0 && t < l.attack) env = t / l.attack;
-            const float tail = l.duration - t;
-            if (l.release > 0 && tail < l.release) env *= std::pow(std::max(0.0f, tail / l.release), 1.6f);
-            mix[start + i] += s * env * l.volume;
-        }
-    }
-
-    std::vector<int16_t> pcm(n);
-    for (size_t i = 0; i < n; ++i) {
-        float v = std::clamp(mix[i], -1.0f, 1.0f);
-        pcm[i] = int16_t(std::lrint(v * 32767.0f));
-    }
-    // "crush": N keeps N bits. Applied to the mix (the lowest request wins): for short retro
-    // effects this is indistinguishable from per-layer crushing and keeps the inner loop simple.
-    int bits = 16;
-    for (auto& l : layers) if (l.crush > 0) bits = std::min(bits, l.crush);
-    if (bits < 16) {
-        const int step = 1 << (16 - bits);
-        for (auto& s : pcm) s = int16_t((int(s) + 32768) / step * step - 32768);
-    }
-    return pcm;
 }
 
 } // namespace nemi::audio
