@@ -7,6 +7,7 @@ unwrap = { spec = "git+https://github.com/chromealex/fledge dir:packages/unwrap@
 glyphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/glyphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "glyphs" }
 grid = { spec = "git+https://github.com/chromealex/fledge dir:packages/grid@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "grid" }
 noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "noise" }
+bignum = { spec = "git+https://github.com/chromealex/fledge dir:packages/bignum@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "bignum" }
 
 [[package]]
 id = "decimate"
@@ -47,3 +48,11 @@ source = "git+https://github.com/chromealex/fledge"
 path = "packages/noise"
 rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
 hash = "sha256-5cafcd1a60474f1ced5938031b6acc37a94c8537f639054581be3173efc7d13a"
+
+[[package]]
+id = "bignum"
+name = "bignum"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/bignum"
+rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
+hash = "sha256-13dd492414f39cb435cebf6ce3a3b334d73e63a9892450e80fbb8f68da4815b9"

@@ -44,6 +44,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Distributions, sequences and even points | `random`, package `sampling` (no caller in the engine) | `RandomSampling.h`, `RandomSequences.h`, `SpatialSampling.h`, `BlueNoise.h` of `libraries` |
 | Grids: distances, connected parts, spreading values, masks, watershed; the same in space | package `grid` | `Grid.h`, `GridFields.h`, `GridSimd.h`, `GridVolume.h`, `GridWatershed.h` of `libraries` |
 | Noise: value, gradient, simplex, cellular, octaves, warp, curl | package `noise` | `Noise.h`, `NoiseBatch.h`, `NoiseSimd.h` of `libraries` |
+| Numbers beyond 64 bits and their text in 13 languages | package `bignum` | `strategy/BigNumber.h` of `libraries` |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
 ## Files

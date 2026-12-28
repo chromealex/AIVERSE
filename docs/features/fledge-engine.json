@@ -1031,7 +1031,16 @@
     "docs/agent-handoffs/fledge-engine-noise.md",
     "engine/fledge/Noise.cpp",
     "engine/fledge/Noise.h",
-    "tests/fledge/noise.cpp"
+    "tests/fledge/noise.cpp",
+    "docs/strategy-libraries.md",
+    "libraries/CMakeLists.txt",
+    "libraries/include/nemilib/strategy/BigNumber.h",
+    "libraries/include/nemilib/strategy/Persistence.h",
+    "skills/core/nemi-big-numbers/SKILL.md",
+    "docs/agent-handoffs/fledge-engine-numbers.md",
+    "engine/fledge/BigNumber.cpp",
+    "engine/fledge/BigNumber.h",
+    "tests/fledge/big_number.cpp"
   ],
   "traits": {
     "editable": false,

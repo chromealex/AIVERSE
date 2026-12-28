@@ -1188,7 +1188,9 @@
       "runtime": "header",
       "target": "NEMI::lib_big_numbers",
       "dependencies": [],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "libraries/include/nemilib/strategy/BigNumber.h",
       "keywords": [],

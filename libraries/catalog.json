@@ -1786,23 +1786,24 @@
     },
     {
       "id": "big-numbers",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/nemilib/strategy/BigNumber.h",
       "skill": "skills/core/nemi-big-numbers/SKILL.md",
       "summary": "Exact bounded nonnegative integers (BigNumber), deterministic signed decimal floating numbers far beyond int64 (BigFloat: 18-digit mantissa, exponent up to 10^15, roots, log10, pow) and localized UI number formatting (suffix, scientific, engineering, letters, full)",
-      "notes": "Integer-only arithmetic: bit-identical on every platform, safe in ECS ticks. BigFloat rounds half away from zero at 18 digits. Formatting is presentation only; language presets via numberFormatFor, game tables via applyNumberOverrides. Persist through strategy/Persistence.h in NativeState. Capability I2. Do not duplicate built-in owners.",
-      "verifiedPlatforms": [
-        "macos-arm64"
-      ],
+      "notes": "The code is the Fledge package bignum, called through engine/fledge/BigNumber.h (link nemi_fledge). Integer-only arithmetic: bit-identical on every platform, safe in ECS ticks. BigFloat rounds half away from zero at 18 digits. Formatting is presentation only; language presets via numberFormatFor, game tables via applyNumberOverrides. Persist through strategy/Persistence.h in NativeState. Capability I2. Do not duplicate built-in owners.",
+      "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_big_numbers",
       "dependencies": [
+        "engine/fledge/BigNumber.h",
         "libraries/include/nemilib/strategy/Persistence.h",
         "docs/strategy-libraries.md"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": []
     },
     {

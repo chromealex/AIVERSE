@@ -4,16 +4,18 @@
 # MSVC cannot, so there a GCC or Clang of MinGW-w64 makes nemi_fdg.dll from it; NEMI_FLEDGE_DLL asks for the same in
 # a MinGW build, to test it.
 option(NEMI_FLEDGE_DLL "Windows: the Fledge code is nemi_fdg.dll made by a MinGW-w64 compiler" ${MSVC})
-set(NEMI_FLEDGE_C ${PROJECT_SOURCE_DIR}/engine/fledge/generated/nemi_fdg.c)
+get_filename_component(NEMI_FLEDGE_ROOT ${CMAKE_CURRENT_LIST_DIR}/../.. ABSOLUTE)   # tests/libraries includes this file too
+set(NEMI_FLEDGE_C ${NEMI_FLEDGE_ROOT}/engine/fledge/generated/nemi_fdg.c)
 # What `fledge build --release` gives to the C compiler: numbers must not depend on it.
 set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w)
 
 find_package(Threads REQUIRED)
-add_library(nemi_fledge STATIC engine/fledge/MeshReduce.cpp engine/fledge/MeshUnwrap.cpp engine/fledge/Font.cpp
-    engine/fledge/Solids.cpp engine/fledge/NavField.cpp engine/fledge/Bevel.cpp
-    engine/fledge/MeshEdit.cpp engine/fledge/Curves.cpp engine/fledge/Outlines.cpp engine/fledge/Contours.cpp
-    engine/fledge/Generators.cpp engine/fledge/Silhouettes.cpp engine/fledge/NavPath.cpp engine/fledge/NavRooms.cpp engine/fledge/Shapes.cpp engine/fledge/Delaunay.cpp engine/fledge/Geodesic.cpp engine/fledge/Grid.cpp engine/fledge/Noise.cpp)
-target_include_directories(nemi_fledge PUBLIC ${PROJECT_SOURCE_DIR})
+set(_parts MeshReduce MeshUnwrap Font Solids NavField Bevel MeshEdit Curves Outlines Contours Generators Silhouettes
+    NavPath NavRooms Shapes Delaunay Geodesic Grid Noise BigNumber)
+list(TRANSFORM _parts REPLACE "(.+)" "${NEMI_FLEDGE_ROOT}/engine/fledge/\\1.cpp")
+add_library(nemi_fledge STATIC ${_parts})
+target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
+target_compile_features(nemi_fledge PUBLIC cxx_std_20)
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
 if(NEMI_FLEDGE_DLL)
@@ -113,6 +115,9 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_fledge_noise_tests tests/fledge/noise.cpp)
     target_link_libraries(nemi_fledge_noise_tests PRIVATE nemi_fledge)
     add_test(NAME fledge_noise COMMAND nemi_fledge_noise_tests)
+    add_executable(nemi_fledge_big_number_tests tests/fledge/big_number.cpp)
+    target_link_libraries(nemi_fledge_big_number_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_big_number COMMAND nemi_fledge_big_number_tests)
 endif()
 
 # Puts nemi_fdg.dll next to every program of the build. Call it after the last target.

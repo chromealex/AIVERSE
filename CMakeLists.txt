@@ -5736,7 +5736,7 @@ endif()
 # criteria of docs/capability-status.json (D1, P3, Q1, Q2, Q5, I1, T1, C2, ...), so ./run-tests.sh must run them.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_strategy_library_tests tests/libraries/strategy_tests.cpp)
-    target_link_libraries(nemi_strategy_library_tests PRIVATE nemi_engine NEMI::libraries)
+    target_link_libraries(nemi_strategy_library_tests PRIVATE nemi_engine nemi_fledge NEMI::libraries)
     add_test(NAME strategy_libraries COMMAND nemi_strategy_library_tests)
     add_executable(nemi_prestige_layers_tests tests/libraries/prestige_tests.cpp)
     target_link_libraries(nemi_prestige_layers_tests PRIVATE nemi_engine NEMI::lib_prestige_layers)

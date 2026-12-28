@@ -11,9 +11,13 @@
 #include "engine/core/Archive.h"
 #include "engine/core/NativeBytes.h"
 
-namespace nemi::lib::strategy {
+// Archive finds these by the namespace of the numbers.
+namespace nemi::fledge {
 inline void io(Archive& a,BigNumber& n){auto text=n.decimal();a(text);if(!a.writing()){auto v=BigNumber::parse(text);if(!v||v->decimal()!=text){a.fail();return;}n=std::move(*v);}}
 inline void io(Archive& a,BigFloat& n){auto text=n.text();a(text);if(!a.writing()){auto v=BigFloat::parse(text);if(!v||v->text()!=text){a.fail();return;}n=*v;}}
+}
+
+namespace nemi::lib::strategy {
 inline void io(Archive& a,TurnActor& s){a(s.id,s.owner,s.initiative,s.maxAp,s.ap,s.alive);}
 inline void io(Archive& a,TurnAction& s){a(s.sequence,s.actor,s.target,s.kind,s.cost,s.reaction);}
 inline void io(Archive& a,TurnState& s){uint64_t cursor=s.cursor;a(s.actors,s.order,s.pending,s.round,s.lastSequence,cursor);if(!a.writing()){if(cursor>1024){a.fail();return;}s.cursor=size_t(cursor);}}
