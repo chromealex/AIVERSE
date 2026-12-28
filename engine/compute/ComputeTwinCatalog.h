@@ -72,8 +72,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("nav.corridor", "nav", "engine/nav/PathCorridor.h", "engine/nav/GpuNavCorridor.h", BitExact) \
     X("nav.funnel", "nav", "engine/nav/NavMesh.h", "engine/nav/GpuNavFunnel.h", BitExact) \
     X("nav.mesh_generation", "nav", "engine/nav/NavMeshGeneration.h", "engine/nav/GpuNavGeneration.h", BitExact) \
-    X("nav.groups", "nav", "engine/nav/Flocking.h", "engine/nav/GpuNavGroups.h", BitExact) \
-    X("nav.orca", "nav", "engine/nav/Orca.h", "engine/nav/GpuOrca.h", BitExact) \
+    X("nav.groups", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuNavGroups.h", BitExact) \
+    X("nav.orca", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuOrca.h", BitExact) \
     X("nav.sparse_volume_any_angle", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeAnyAngle.h", BitExact) \
     X("nav.sparse_volume_flow_field", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeFlowField.h", BitExact) \
     X("nav.sparse_volume_hierarchy", "nav", "engine/fledge/SpaceWays.h", "engine/nav/GpuSparseVolumeHierarchy.h", BitExact) \

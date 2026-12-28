@@ -1523,7 +1523,19 @@
     "engine/fledge/sphere_ways.fdg",
     "tests/fledge/sphere_ways.cpp",
     "tests/render/nav_gpu_sphere_fixture.h",
-    "docs/agent-handoffs/fledge-core-sphere-ways.md"
+    "docs/agent-handoffs/fledge-core-sphere-ways.md",
+    "engine/fledge/Crowd.cpp",
+    "engine/fledge/Crowd.h",
+    "engine/fledge/crowd_rules.fdg",
+    "engine/game/Avoidance.cpp",
+    "engine/game/MechGroups.cpp",
+    "libraries/include/nemilib/bots/VolumeNav.h",
+    "tests/libraries/nav_groups.cpp",
+    "tests/libraries/nav_search.cpp",
+    "tests/libraries/policy_mechanics_tests.cpp",
+    "tests/render/nav_gpu_orca_fixture.h",
+    "tests/render/nav_gpu_groups_fixture.h",
+    "docs/agent-handoffs/fledge-core-crowd.md"
   ],
   "traits": {
     "editable": false,

@@ -10,7 +10,7 @@
 #include "engine/spatial/DenseCellLists.h"
 #include "Driving.h"
 #include "engine/core/SweptShapes.h"
-#include "engine/nav/Orca.h"
+#include "engine/fledge/Crowd.h"
 #include "engine/nav/OrcaGpuBatch.h"
 #include <algorithm>
 #include <chrono>
@@ -18,11 +18,17 @@
 namespace nemi::game {
 using namespace detail;
 
-// ORCA itself (half-planes and RVO2's linear program) lives in SPATIUM: engine/nav/Orca.h.
+// ORCA itself is engine/fledge/crowd_rules.fdg.
 namespace {
-using Line = nav::OrcaLine;
-Real det(Vec2 a, Vec2 b) { return nav::orcaDet(a, b); }
-Vec2 normalize(Vec2 v) { return nav::orcaNormalize(v); }
+using Other = fledge::CrowdOther<Real>;
+Real det(Vec2 a, Vec2 b) { return a.x * b.y - a.y * b.x; }
+Vec2 normalize(Vec2 v) {
+    const Real l = v.length();
+    return l > Real{} ? v / l : Vec2{};
+}
+Vec2 keepClear(Vec2 place, Vec2 velocity, Vec2 wish, Real radius, Real speed, std::span<const Other> others, Real ahead, Real step) {
+    return fledge::keepClear<Real>({place, velocity, wish, radius, speed}, others, ahead, step);
+}
 const int kOrcaTwin = compute::computeTwinIndex("nav.orca");
 constexpr size_t kAgentGrain = 32;   // agents per range on the simulation's workers
 } // namespace
@@ -104,17 +110,17 @@ void GameCore::collectAvoidance(Simulation& sim) {
         const auto t0 = std::chrono::steady_clock::now();
         v.resize(S);
         forRanges(sim.workers(), S, kAgentGrain, [&](size_t from, size_t to) {
-        std::vector<Line> lines;
+        std::vector<Other> others;
         for (size_t s = from; s < to; ++s) {
             const AvoidanceJob::Body& a = job->bodies[s];
             const uint32_t* row = job->table.data() + size_t(s) * (job->k + 1);
-            lines.clear();
+            others.clear();
             for (uint32_t i = 0; i < row[0]; ++i) {
                 const AvoidanceJob::Body& b = job->bodies[row[1 + i] & 0x7fffffffu];
                 const Real resp = (row[1 + i] & 0x80000000u) ? kHalf : kOne;
-                lines.push_back(nav::orcaAgentLine(a.p, a.v, a.r, b.p, b.v, b.r, job->invTH, job->invDt, resp));
+                others.push_back({b.p, b.v, b.r, resp});
             }
-            v[s] = nav::orcaSolve(lines, a.speed, a.pref);
+            v[s] = keepClear(a.p, a.v, a.pref, a.r, a.speed, others, job->invTH, job->invDt);
         }
         });
         ++asyncStats_.cpuSolved;
@@ -220,7 +226,7 @@ void GameCore::moveAgents(Simulation& sim) {
     });
     struct YieldReq { Entity who, mover; Vec2 moverPos, dir; Real clear; };
     std::vector<YieldReq> yields;
-    std::vector<Line> lines;
+    std::vector<Other> others;
     // Neighbour lookup: a one-cell grid over the agents (exactly the spatial-hash candidates within `reach`: the
     // hash query covers at least `reach` around the agent), and the distance order is sorted only as far as it
     // is read (the order is total: ties by entity index).
@@ -251,7 +257,7 @@ void GameCore::moveAgents(Simulation& sim) {
     // velocity only, so the agents run on the simulation's workers; the yield requests keep the agents' order. The
     // batch path (GPU, pipelined) appends to shared rows and stays on one thread.
     const auto avoid = [&](size_t from, size_t to, std::vector<YieldReq>& yields, uint64_t& solveNs) {
-    std::vector<Line> lines;
+    std::vector<Other> others;
     std::vector<std::pair<Real, int32_t>> nb;
     std::vector<uint32_t> orcaRow;   // neighbour entries of the agent being processed (GPU path)
     for (size_t ai = from; ai < to; ++ai) {
@@ -290,7 +296,7 @@ void GameCore::moveAgents(Simulation& sim) {
             std::sort(nb.begin(), nb.end(), nearer);
             sorted = nb.size();
         }
-        lines.clear();
+        others.clear();
         orcaRow.clear();
         Vec2 dir = normalize(a.pref);
         int used = 0;
@@ -306,7 +312,7 @@ void GameCore::moveAgents(Simulation& sim) {
             if (a.goal >= 0 && ally && b.arrived == a.goal) {   // settled part of the crowd: a static obstacle to go around
                 ++used;
                 if (orcaBatch) orcaRow.push_back(uint32_t(bi));
-                else lines.push_back(nav::orcaAgentLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, kOne));
+                else others.push_back({b.p, b.v, b.r, kOne});
                 continue;
             }
             if (ally && b.idle && !air) {
@@ -320,7 +326,7 @@ void GameCore::moveAgents(Simulation& sim) {
             ++used;
             Real resp = b.moving ? kHalf : kOne;   // standing units don't dodge: take the whole avoidance
             if (orcaBatch) orcaRow.push_back(uint32_t(bi) | (b.moving ? 0x80000000u : 0u));
-            else lines.push_back(nav::orcaAgentLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, resp));
+            else others.push_back({b.p, b.v, b.r, resp});
         }
         // static colliders (Colliders.h) on the swept path: obstacles that never move, so the walker takes the
         // whole avoidance. The sweep (the "ray" along the wish over the time horizon, widened by both radii) skips
@@ -343,7 +349,7 @@ void GameCore::moveAgents(Simulation& sim) {
                     orcaRow.push_back(uint32_t(orcaStatics.size()) | 0x40000000u);
                     orcaStatics.push_back({c.p, c.r});
                 } else {
-                    lines.push_back(nav::orcaAgentLine(a.p, a.v, a.r, c.p, Vec2{}, c.r, invTH, invDt, kOne));
+                    others.push_back({c.p, Vec2{}, c.r, kOne});
                 }
                 ++added;
                 // the nearest circle ahead decides the side to pass it on: away from its centre, the right-hand side
@@ -363,7 +369,7 @@ void GameCore::moveAgents(Simulation& sim) {
                 a.nv = a.pref;
             }
         }
-        if (orcaBatch ? orcaRow.empty() : lines.empty()) continue;
+        if (orcaBatch ? orcaRow.empty() : others.empty()) continue;
         if (orcaBatch) {
             orcaSolveList.push_back(uint32_t(&a - agents.data()));
             orcaNb.push_back(uint32_t(orcaRow.size()));
@@ -372,7 +378,7 @@ void GameCore::moveAgents(Simulation& sim) {
             continue;
         }
         const auto t0 = compute_.profiler ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-        a.nv = nav::orcaSolve(lines, a.speed, a.pref);
+        a.nv = keepClear(a.p, a.v, a.pref, a.r, a.speed, others, invTH, invDt);
         if (compute_.profiler)
             solveNs += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
     }
@@ -443,24 +449,24 @@ void GameCore::moveAgents(Simulation& sim) {
         if (orcaGpu_->run(*computeDevice_, compute_.profiler, packed, table, orcaK, invTH, invDt, solved)) {
             for (uint32_t s = 0; s < S; ++s) agents[orcaSolveList[s]].nv = solved[s];
         } else {
-            // the device refused the batch: same lines on the CPU (identical result), and no GPU until the host says so
+            // the device refused the batch: same neighbours on the CPU (identical result), and no GPU until the host says so
             compute_.policy->setGpuAvailable(kOrcaTwin, false);
             for (uint32_t s = 0; s < S; ++s) {
                 Agent& a = agents[orcaSolveList[s]];
                 const uint32_t* row = orcaNb.data() + size_t(s) * (orcaK + 1);
-                lines.clear();
+                others.clear();
                 for (uint32_t j = 0; j < row[0]; ++j) {
                     const uint32_t e = row[1 + j] & 0x7fffffffu;
                     const Real resp = (row[1 + j] & 0x80000000u) ? kHalf : Real::fromInt(1);
                     if (e & 0x40000000u) {
                         const auto& [p, r] = orcaStatics[e & 0x3fffffffu];
-                        lines.push_back(nav::orcaAgentLine(a.p, a.v, a.r, p, Vec2{}, r, invTH, invDt, resp));
+                        others.push_back({p, Vec2{}, r, resp});
                     } else {
                         const Agent& b = agents[e];
-                        lines.push_back(nav::orcaAgentLine(a.p, a.v, a.r, b.p, b.v, b.r, invTH, invDt, resp));
+                        others.push_back({b.p, b.v, b.r, resp});
                     }
                 }
-                a.nv = nav::orcaSolve(lines, a.speed, a.pref);
+                a.nv = keepClear(a.p, a.v, a.pref, a.r, a.speed, others, invTH, invDt);
             }
         }
     }

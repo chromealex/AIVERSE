@@ -16,7 +16,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | flow fields, A*, search over regions, sliced A* (in the Fledge package `navigation`) | `GridPathfinding.h`, `engine/fledge/GridWays.h`; `PathScheduler.h` for the sliced one | `GpuGridNavigation.h`, `GpuGridPathQueries.h` |
 | JPS, Theta*, string pulling, LPA* / D* Lite (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` | `GpuGridPathQueries.h` (and a bidirectional A* only there) |
 | grid line of sight with the caller's step rules | `GridLineOfSight.h` | `GpuGridPathQueries.h` |
-| ORCA avoidance | `Orca.h` | `GpuOrca.h` |
+| ORCA avoidance (Fledge, `crowd_rules.fdg`) | `engine/fledge/Crowd.h` | `GpuOrca.h` |
 | navigation mesh + funnel (in `engine/fledge/nav_rooms.fdg` and `nav_path.fdg`) | `NavMesh.h` | `GpuNavFunnel.h` |
 | navigation-mesh generation from triangles | `NavMeshGeneration.h` | `GpuNavGeneration.h` |
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
@@ -24,7 +24,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | cell-grid A*, HPA* (flat clusters and any rect clusters with caller neighbours), flow fields, all with caller step rules (the map grid's own searches) | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h` | `GpuCellSearch.h` (the caller's step rules are baked into a step table: cell A*, intra-cluster costs, abstract routes, flow values, entrance distances, descent) |
 | circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
 | composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
-| formations (slot offsets, march frame, 3D slots), flocking | `Formations.h`, `Flocking.h` | `GpuNavGroups.h` |
+| formations (slot offsets, march frame, 3D slots), flocking | `engine/fledge/Crowd.h` | `GpuNavGroups.h` |
 | ways of agents that never meet: in turn, or the cheapest together (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` (`gridTogether`) | `GpuNavGroups.h` (meetings of pairs) |
 | path request scheduling: priorities, aging, search budget per tick, path cache | `PathScheduler.h`, `PathRequestQueue.h` (whole searches of any caller, e.g. the map grid) | `GpuGridPathQueries.h` kernel AStar as the batch backend |
 | volume navigation: 3D occupancy grid, 26-neighbour A* with links, line of sight, smoothing | `VolumeNavigation.h` | `GpuVolumeNavigation.h` |
@@ -161,14 +161,11 @@ algorithm has its own twin.
 
 NAV stage 2d. All three take off-mesh links where they search and are deterministic fixed-point / integer code.
 
-- **Formations** (`Formations.h`, moved bit-identically from the map grid's group orders and the bots library).
-  `formationOffsets(shape, n, spacing)`: line, box (ceil(sqrt(n)) columns), wedge (1, 3, 5, ... per rank), loose (box
-  with doubled spacing); x to the right of the march direction, z behind the front rank. `formationMarchFrame(delta)`
-  and `formationSlot(target, frame, offset)` place a group ordered to a point so it keeps its shape facing the march
-  direction; `formationSlot3D(leader, yaw, pitch, offset)` for agents in open 3D space.
-- **Flocking** (`Flocking.h`, moved bit-identically from the bots library): `flockSteer(config, self, others, goal,
-  obstaclePush)` returns a bounded acceleration from separation, alignment, cohesion, goal seek and an owner obstacle
-  push; `flockSteerAll` steers a whole flock.
+- **Formations** (`engine/fledge/Crowd.h`): `formation(shape, members, space)`: line, box (ceil(sqrt(n)) columns), wedge (1, 3, 5, ...
+  in a row), loose (box with twice the space); x to the right of the march direction, z behind the front. `formationSlots(target, way,
+  offsets)` places a group ordered to a point so it keeps its shape; `formationSlot3D(leader, yaw, pitch, offset)` for open 3D space.
+- **Flocking** (`fledge::flock`): a bounded acceleration for each bird: apart from those too near, along with the others, to their
+  middle, to its goal and away from walls as the owner says.
 - **Agents that never meet** (`fledge::gridTogether`): ways for several agents on a grid with links. One tick per step or
   wait; a link takes its ticks. Two agents meet in one cell at one tick or when they change places (`fledge::gridMeeting`).
   Agents plan one after the other (fast, may fail), or with `best` for the least cost together within `GridLimits`. They

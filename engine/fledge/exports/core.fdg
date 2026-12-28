@@ -1,5 +1,6 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
+use crowd_rules
 use grid_ways
 use real
 use road_model
@@ -171,4 +172,45 @@ fn _silent(issue: str) {}
 
 @export(nemi_fdg_sphere_levels) fn sphere_levels(frequency: int, cost: [u8], links: [long]) -> [int] {
 	return sphere_ways.levels(frequency, cost, links)
+}
+
+// Units that keep clear of each other, fly as a flock or stand in formation: crowd_rules.fdg says how the rows look.
+@export(nemi_fdg_crowd_avoid) fn crowd_avoid(me, others: [real.Fix], ahead, step: real.Fix) {
+	crowd_rules.avoid(me, others, ahead, step)
+}
+
+@export(nemi_fdg_crowd_avoid_float) fn crowd_avoid_float(me, others: [real.Float], ahead, step: real.Float) {
+	crowd_rules.avoid(me, others, ahead, step)
+}
+
+@export(nemi_fdg_crowd_flock) fn crowd_flock(rules: [real.Fix], ids: [long], birds, goals, pushes: [real.Fix]) -> [real.Fix] {
+	return crowd_rules.flock(rules, ids, birds, goals, pushes)
+}
+
+@export(nemi_fdg_crowd_flock_float) fn crowd_flock_float(rules: [real.Float], ids: [long], birds, goals, pushes: [real.Float]) -> [real.Float] {
+	return crowd_rules.flock(rules, ids, birds, goals, pushes)
+}
+
+@export(nemi_fdg_crowd_formation) fn crowd_formation(shape, n: int, gap: real.Fix) -> [real.Fix] {
+	return crowd_rules.formation(shape, n, gap)
+}
+
+@export(nemi_fdg_crowd_formation_float) fn crowd_formation_float(shape, n: int, gap: real.Float) -> [real.Float] {
+	return crowd_rules.formation(shape, n, gap)
+}
+
+@export(nemi_fdg_crowd_slots) fn crowd_slots(target, way, offsets: [real.Fix]) -> [real.Fix] {
+	return crowd_rules.slots(target, way, offsets)
+}
+
+@export(nemi_fdg_crowd_slots_float) fn crowd_slots_float(target, way, offsets: [real.Float]) -> [real.Float] {
+	return crowd_rules.slots(target, way, offsets)
+}
+
+@export(nemi_fdg_crowd_beside) fn crowd_beside(leader, offset: [real.Fix], yaw, pitch: real.Fix) {
+	crowd_rules.beside(leader, offset, yaw, pitch)
+}
+
+@export(nemi_fdg_crowd_beside_float) fn crowd_beside_float(leader, offset: [real.Float], yaw, pitch: real.Float) {
+	crowd_rules.beside(leader, offset, yaw, pitch)
 }

@@ -34,7 +34,7 @@ game rules (`movement.pathfinding`).
   `gridReplan` (LPA*, D* Lite), `gridTogether` (agents that never meet), `gridMeeting`. New searches on grids go to that package.
   GPU `GpuGridNavigation.h` (fields, flow directions, fields inside clusters), `GpuGridPathQueries.h`.
 - Line of sight with own step rules: `GridLineOfSight.h` (`gridLineWalk`, `stringPullIndices`, used by MapGrid string pulling).
-- Local avoidance: `Orca.h` (fixed-point ORCA lines and linear programs 1-3, used by `engine/game/Avoidance.cpp`);
+- Local avoidance: `fledge::keepClear` in `engine/fledge/Crowd.h` (ORCA, rules in `crowd_rules.fdg`, used by `engine/game/Avoidance.cpp`);
   GPU `GpuOrca.h`.
 - Off-mesh links (`GridLinks.h`): `GridLinks` (directed edges, on/off), `LinkHeuristic` (admissible bound with
   teleports), `withLinks(graph, links)` for graph searches. Every grid search takes `const GridLinks*`
@@ -52,10 +52,8 @@ game rules (`movement.pathfinding`).
 - Composite planner (`CompositePlanner.h`, `CompositeRegions.h`): regions with their own algorithm (grid A* / JPS /
   Theta*, navmesh, circles, any callback), `compositeGridTransitions`, links, `markDirty(region)`, `findPath`; GPU via
   `prepare()` + `GpuGraphSearch`.
-- Groups: `Formations.h` (`formationOffsets` line / box / wedge / loose, `formationMarchFrame`, `formationSlot`,
-  `formationSlot3D`; moved from the map grid's group orders and the bots library), `Flocking.h` (`flockSteer`,
-  `flockSteerAll`; moved from the bots library); ways of agents that never meet: `fledge::gridTogether`. GPU twin
-  `GpuNavGroups.h` (flock, slots, meetings of pairs).
+- Groups: `engine/fledge/Crowd.h` (`formation` line / box / wedge / loose, `formationSlots`, `formationSlot3D`, `flock`); ways of agents
+  that never meet: `fledge::gridTogether`. GPU twin `GpuNavGroups.h` (flock, slots, meetings of pairs).
 - Volume (free 3D space): `VolumeNavigation.h` (`VolumeGrid`, `buildVolumeGrid`, `volumeLineClear`,
   `findVolumePath(grid, start, goal, maxExpanded, smooth, links)`; moved from the bots library, links over cell
   indices). GPU twin `GpuVolumeNavigation.h`.
