@@ -52,7 +52,7 @@
     "tools/web/stage_static.py",
     "tests/webgpu/compute_gpu_web.cpp",
     "engine/spatial/GpuQuery.h",
-    "engine/fx/SpectraFxComputeShaders.h",
+    "engine/compute/shaders/particles.fdg",
     "docs/agent-handoffs/webgpu-web-w4.md",
     "tests/tests_gameplay_kits.cpp",
     "tools/web/smoke.mjs",

@@ -68,11 +68,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Box* boxe
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Light {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Light {
     vec4 ball;
     vec4 apex;
     vec4 axis;
@@ -87,20 +87,20 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { Box b_boxes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { Light b_lights[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { Light b_lights[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_counts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_counts[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uint b_lists[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uint b_lists[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(bool reaches(vec3 low, vec3 high, Light l) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool reaches(vec3 low, vec3 high, Light l) {
     float scale = 0.0;
     float far = 0.0;
     int k = 0;
@@ -159,8 +159,8 @@ R"(bool reaches(vec3 low, vec3 high, Light l) {
     return _e144;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint count = 0u;
     int n = 0;
@@ -227,7 +227,7 @@ R"(void main() {
     }
 }
 
-)"};
+)")};
 
 inline Kernel assign() {
     return {joined(kMetal, {0, 1, 2, 3, 4}),

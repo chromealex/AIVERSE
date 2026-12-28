@@ -165,11 +165,11 @@ kernel void cs_main(uint3 group [[threadgroup_position_in_grid]], uint3 groups [
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Item {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Item {
     vec4 low;
     vec4 high;
     uvec4 info;
@@ -183,29 +183,29 @@ struct Params {
 };
 shared uint query_visible[1];
 
-)",
-R"(shared uint query_group_count[1];
+)"),
+NEMI_COMPUTE_GLSL(R"(shared uint query_group_count[1];
 
-)",
-R"(shared uint query_group_first[1];
+)"),
+NEMI_COMPUTE_GLSL(R"(shared uint query_group_first[1];
 
-)",
-R"(layout(std430, binding = 0) readonly buffer Block0 { S1_Item b_blocks[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 0) readonly buffer Block0 { S1_Item b_blocks[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { S1_Item b_entries[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { S1_Item b_entries[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_seen[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_seen[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uint b_counters[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uint b_counters[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(bool finite(vec3 v) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool finite(vec3 v) {
     int k_2 = 0;
     bool local_3 = false;
     bool loop_init = true;
@@ -237,8 +237,8 @@ R"(bool finite(vec3 v) {
     return true;
 }
 
-)",
-R"(bool valid(vec3 low, vec3 high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool valid(vec3 low, vec3 high) {
     bool local_4 = false;
     bool _e2 = finite(low);
     if (_e2) {
@@ -251,13 +251,13 @@ R"(bool valid(vec3 low, vec3 high) {
     return (((_e7 && (low.x <= high.x)) && (low.y <= high.y)) && (low.z <= high.z));
 }
 
-)",
-R"(bool meet(vec3 a_low, vec3 a_high, vec3 b_low, vec3 b_high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool meet(vec3 a_low, vec3 a_high, vec3 b_low, vec3 b_high) {
     return !(((((((a_high.x < b_low.x) || (b_high.x < a_low.x)) || (a_high.y < b_low.y)) || (b_high.y < a_low.y)) || (a_high.z < b_low.z)) || (b_high.z < a_low.z)));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 group = gl_WorkGroupID;
     uvec3 groups = gl_NumWorkGroups;
     uvec3 local = gl_LocalInvocationID;
@@ -448,7 +448,7 @@ R"(void main() {
     }
 }
 
-)"};
+)")};
 
 inline Kernel query() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}),

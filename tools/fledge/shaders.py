@@ -16,7 +16,9 @@ A file of engine/compute/shaders gives a function for each @compute entry point:
 nemi::compute::name::pairForces(exact), a compute::Kernel (engine/compute/shaders/Kernel.h). `exact` picks the variant made with
 the feature `exact`: numbers of nemi::Fixed instead of floats. A file that begins with `// shaders.py: exact` has that variant
 only. Storage buffers are bound from 0 in the order of the parameters,
-the one uniform block at 8.
+the one uniform block at 8. Images to write and textures count apart, each from 0; in Metal the textures follow the images, that is
+Kernel::textureSlot. A kernel has no sampler objects in Metal, so the name of a sampler says what it is: linear_clamp, nearest_clamp,
+linear_repeat or nearest_repeat. Vulkan and OpenGL ES take the one of the texture.
 """
 import argparse
 import os
@@ -30,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RENDER = ROOT / "engine/render/shaders"
 COMPUTE = ROOT / "engine/compute/shaders"
-CLIP = "    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);\n"
+CLIP = r"^ *gl_Position\.yz = vec2\(-gl_Position\.y, gl_Position\.z \* 2\.0 - gl_Position\.w\);\n"
 
 
 def compiled(compiler, file, target, *options):
@@ -57,6 +59,8 @@ def glsl(text, slots):
     for part in re.split(r"^#version 300 es\n", text, flags=re.M)[1:]:
         entry, stage = re.match(r"// fledge entry (\w+) (\w+)", part).groups()
         body = part.split("precision highp int;\n", 1)[1].strip("\n") + "\n"
+        # The engine draws instances from 0 on.
+        body = body.replace("uniform uint naga_vs_first_instance;\n\n", "").replace("(uint(gl_InstanceID) + naga_vs_first_instance)", "uint(gl_InstanceID)")
         for name, block in re.findall(rf"^// buffer binding \d+ \({entry}_(\w+)\): (\w+)$", part, re.M):
             slot = slots.uniforms.setdefault(name, len(slots.uniforms))
             # Both stages of a program must have the same block: its name and those of what is in it.
@@ -73,7 +77,9 @@ def glsl(text, slots):
         if "_group_0_binding" in re.sub(r"_group_0_binding_\d+_[vf]s\b", "", body) or re.search(r"uniform (?!U\d|highp)", body):
             sys.exit(f"{entry}: a resource without a slot")
         if stage == "vertex":
-            body = replace_once(body, CLIP, "")
+            if not re.search(CLIP, body, re.M): # once for each return
+                sys.exit(f"{entry}: no line for the clip space of OpenGL: has the compiler changed?")
+            body = re.sub(CLIP, "", body, flags=re.M)
         if stage in stages:
             sys.exit(f"{entry}: a second {stage} shader in one file")
         stages[stage] = body
@@ -152,13 +158,22 @@ inline constexpr const char* kMetal = NEMI_MSL_SOURCE({metal});
 
 
 def kernel(compiler, file, entry, exact):
-    """The MSL and the GLSL of a compute shader, and how many storage buffers it has."""
+    """The MSL and the GLSL of a compute shader, and the rest of what compute::Kernel has."""
     options = ["--entry", entry, *(["--feature", "exact"] if exact else [])]
     text = compiled(compiler, file, "glsl", *options)
-    size = re.search(r"^layout\(local_size_x = (\d+), local_size_y = 1, local_size_z = 1\) in;$", text, re.M)
-    if not size or size[1] != "64":
-        sys.exit(f"{entry}: the engine dispatches groups of 64, write @compute(64)")
-    slots, uniforms = {}, []
+    size = re.search(r"^layout\(local_size_x = (\d+), local_size_y = (\d+), local_size_z = 1\) in;$", text, re.M)
+    if not size:
+        sys.exit(f"{entry}: groups have two sizes")
+    slots, uniforms, images, textures = {}, [], {}, {}
+    for name, sampler, code in re.findall(rf"^// texture binding \d+ \({entry}_(\w+)\)(?: \+ sampler binding \d+ \({entry}_(\w+)\))?: (\w+)$", text, re.M):
+        line = re.search(rf"^layout\(binding = \d+(,\w+)?\) (.* {code};)$", text, re.M)
+        of = images if line[1] else textures
+        of[name] = len(of)
+        # The layout of Vulkan: images at 0, textures at 4 and, after 8 of them, at 18.
+        number = of[name] if line[1] else 4 + of[name] if of[name] < 8 else 10 + of[name]
+        text = text.replace(line[0], f"layout(binding = {number}{line[1] or ''}) {line[2]}")
+        text = re.sub(rf"\b{code}\b", f"t_{name}", text)
+    draws = bool(images or textures)
     for name, block in re.findall(rf"^// buffer binding \d+ \({entry}_(\w+)\): (\w+)$", text, re.M):
         line = re.search(rf"^layout\((std430|std140), binding = \d+\) (.*\b{block} \{{.* (\w+)(?:\[\d*\])?; \}};)$", text, re.M)
         if not line:
@@ -166,19 +181,38 @@ def kernel(compiler, file, entry, exact):
         if line[1] == "std140":
             uniforms.append(name)
         slots[name] = 8 if line[1] == "std140" else len(slots) - len(uniforms)
-        text = text.replace(line[0], f"layout({line[1]}, binding = {slots[name]}) {line[2]}")
+        number = slots[name] if not draws else 16 if line[1] == "std140" else 12 + slots[name]
+        text = text.replace(line[0], f"layout({line[1]}, binding = {number}) {line[2]}")
         text = re.sub(rf"\b{line[3]}\b", f"b_{name}", re.sub(rf"\b{block}\b", f"Block{slots[name]}", text))
-    if len(uniforms) != 1 or len(slots) > 9 or "_group_0_binding" in text or re.search(r"^(// texture|.*\buniform (?!Block8\b))", text, re.M):
-        sys.exit(f"{entry}: a kernel has up to 8 storage buffers and one uniform block")
+    if len(uniforms) != 1 or len(slots) > (5 if draws else 9) or len(images) > 4 or len(textures) > 12 or "_group_0_binding" in text:
+        sys.exit(f"{entry}: a kernel has one uniform block and up to 8 storage buffers, or 4 with up to 4 images and 12 textures")
     # GLSL has no atomic read, so Fledge writes atomicOr(x, 0u): that takes the item for itself, and loops over it get twice as
     # slow. A plain read of a 32-bit word is what the engine always used there.
     text = re.sub(r"\batomicOr\((b_\w+\[[^;]*\]|\w+\[\d+\]), 0u\);", r"\1;", text)
-    glsl_text = "#version 450\nlayout(local_size_x = 64) in;\n" + text.split(size[0], 1)[1]
+    group = "local_size_x = 64" if (size[1], size[2]) == ("64", "1") else f"local_size_x = {size[1]}, local_size_y = {size[2]}"
+    # The device adds the version to a kernel with textures.
+    glsl_text = f"{'' if draws else '#version 450' + chr(10)}layout({group}) in;\n" + text.split(size[0], 1)[1]
+
+    def slot(names, name):
+        return names[name if name in names else name.rstrip("_")]
 
     text = compiled(compiler, file, "msl", *options).split("using namespace metal;\n", 1)[1]
-    text = re.sub(r"(\w+) \[\[buffer\(\d+\)\]\]", lambda m: f"{m[1]} [[buffer({slots[m[1] if m[1] in slots else m[1].rstrip('_')]})]]", text)
-    text = "#include <metal_stdlib>\nusing namespace metal;\n" + replace_once(text, f"kernel void {entry}(", "kernel void cs_main(")
-    return used(tidy(text)), used(tidy(glsl_text)), len(slots) - 1
+    text = re.sub(r"(\w+) \[\[buffer\(\d+\)\]\]", lambda m: f"{m[1]} [[buffer({slot(slots, m[1])})]]", text)
+    places = images | {name: len(images) + place for name, place in textures.items()}
+    text = re.sub(r"(\w+) \[\[texture\(\d+\)\]\]", lambda m: f"{m[1]} [[texture({slot(places, m[1])})]]", text)
+    head, body = replace_once(text, f"kernel void {entry}(", "kernel void cs_main(").split("kernel void cs_main(", 1)
+    for name in re.findall(r", sampler (\w+) \[\[sampler\(\d+\)\]\]", body):
+        kind = re.fullmatch(r"(linear|nearest)_(clamp|repeat)", name)
+        if not kind:
+            sys.exit(f"{entry}: the name of the sampler {name} does not say what it is")
+        body = re.sub(rf", sampler {name} \[\[sampler\(\d+\)\]\]", "", body)
+        address = "clamp_to_edge" if kind[2] == "clamp" else "repeat"
+        body = body.replace(") {\n", f") {{\n    constexpr sampler {name}(filter::{kind[1]}, mip_filter::{kind[1]}, address::{address});\n", 1)
+    text = f"#include <metal_stdlib>\nusing namespace metal;\n{head}kernel void cs_main({body}"
+    rest = [str(len(slots) - 1)]
+    if draws or group != "local_size_x = 64":
+        rest += [size[1], size[2], str(len(images)), str(len(textures))]
+    return used(tidy(text)), used(tidy(glsl_text)), ", ".join(rest)
 
 
 def every(files):
@@ -224,7 +258,7 @@ def kernels(compiler, file):
         else:
             functions += f"\ninline Kernel {name}(bool exact) {{\n    if (exact)\n        return {texts[1]};\n    return {texts[0]};\n}}\n"
     metal = ",\n".join(f"NEMI_MSL_SOURCE({literal(part)})" for part in metal)
-    glsl_parts = ",\n".join(literal(part) for part in glsl_parts)
+    glsl_parts = ",\n".join(f"NEMI_COMPUTE_GLSL({literal(part)})" for part in glsl_parts)
     functions = f"\ninline constexpr const char* kMetal[] = {{\n{metal}}};\n\ninline constexpr const char* kGlsl[] = {{\n{glsl_parts}}};\n{functions}"
     return f"""// Made by tools/fledge/shaders.py from {file.name}. Do not edit.
 #pragma once

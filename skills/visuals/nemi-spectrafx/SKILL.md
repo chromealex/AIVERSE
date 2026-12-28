@@ -2357,7 +2357,7 @@ SPATIUM's `GpuMeshSdf` (prepare -> upload -> encode -> read values -> finish). S
 state; tolerance-verified`). The CPU bake stays the reference and the editor default. See docs/compute-gpu.md.
 
 ### GPU twin of the particle evolution kernel (4.1.0)
-`NEMI_SPFX_EVOLUTION_BODY` in `engine/fx/SpectraFxComputeShaders.h` is the ONE body of the evolution kernel for
+`moved` in `engine/compute/shaders/particles.fdg` is the ONE body of the evolution kernel for
 Metal, Vulkan and GLES 3.1 (catalog `fx.particle_evolution`, Tolerance); edit it and `spectraFxEvolveParticle`
 together, never one dialect string. GLES writes a storage buffer copied into the RGBA32F position texture. Checked by
 the `compute_gpu_*` twin fixture (tests/render/compute_gpu_fx_fixture.h). See docs/compute-gpu.md.

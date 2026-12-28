@@ -183,11 +183,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], device float4* pixels 
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 tile;
     vec4 style;
     vec4 depth;
@@ -202,11 +202,11 @@ struct Coat {
 };
 layout(std430, binding = 0) buffer Block0 { vec4 b_pixels[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(uint mixed(uint a) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint mixed(uint a) {
     uint x = 0u;
     x = a;
     uint _e2 = x;
@@ -220,8 +220,8 @@ R"(uint mixed(uint a) {
     return (_e16 ^ (_e17 >> 16u));
 }
 
-)",
-R"(float value(int i, int j, uint columns, uint rows, uint seed) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float value(int i, int j, uint columns, uint rows, uint seed) {
     uint _e7 = uint((j + int(rows)));
     uint _e12 = uint((i + int(columns)));
     uint key = (((_e7 - rows * (_e7 / rows)) * columns) + (_e12 - columns * (_e12 / columns)));
@@ -229,8 +229,8 @@ R"(float value(int i, int j, uint columns, uint rows, uint seed) {
     return ((float((_e16 >> 8u)) / 8388608.0) - 1.0);
 }
 
-)",
-R"(float noise(vec2 at, uint columns_1, uint rows_1, uint seed_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float noise(vec2 at, uint columns_1, uint rows_1, uint seed_1) {
     vec2 p = vec2((at.x * float(columns_1)), (at.y * float(rows_1)));
     int i_2 = int(floor(p.x));
     int j_2 = int(floor(p.y));
@@ -246,8 +246,8 @@ R"(float noise(vec2 at, uint columns_1, uint rows_1, uint seed_1) {
     return (((1.0 - y) * low) + (y * high));
 }
 
-)",
-R"(float hidden_by(vec2 at_1, vec2 step_, float height, uint seed_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float hidden_by(vec2 at_1, vec2 step_, float height, uint seed_2) {
     float _e7 = noise((at_1 + step_), 22u, 6u, seed_2);
     float near = (_e7 - height);
     float _e14 = noise((at_1 + (step_ * 3.0)), 22u, 6u, seed_2);
@@ -256,8 +256,8 @@ R"(float hidden_by(vec2 at_1, vec2 step_, float height, uint seed_2) {
     return ((slope * slope) / (1.0 + (slope * slope)));
 }
 
-)",
-R"(Coat coat(Params params, vec2 place, vec2 at_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Coat coat(Params params, vec2 place, vec2 at_2) {
     float bend = 0.0;
     float hidden = 0.0;
     vec2 lean = vec2(0.0);
@@ -298,13 +298,13 @@ R"(Coat coat(Params params, vec2 place, vec2 at_2) {
     return Coat(vec2(((moved.x + (0.0045 * _e36)) * float(params.tile.y)), (place.y + (0.55 * _e98))), _e161, _e162, _e163, tufts, _e114);
 }
 
-)",
-R"(float byte(uint h, uint shift) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float byte(uint h, uint shift) {
     return float(((h >> uint(shift)) & 255u));
 }
 
-)",
-R"(vec4 hairs(Params params_1, vec2 at_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec4 hairs(Params params_1, vec2 at_3) {
     vec4 sum = vec4(0.0);
     int j_1 = 0;
     int i_1 = 0;
@@ -423,8 +423,8 @@ R"(vec4 hairs(Params params_1, vec2 at_3) {
     return _e235;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     vec4 mean = vec4(0.0);
     int k = 0;
@@ -485,7 +485,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel undercoat() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}),

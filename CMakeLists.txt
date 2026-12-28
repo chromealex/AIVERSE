@@ -3085,7 +3085,7 @@ elseif(NEMI_PLATFORM STREQUAL "web")
     target_sources(nemi_runtime PRIVATE engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)   # without the option: stubs only
     if(NEMI_WEBGPU)
         target_compile_definitions(nemi_runtime PUBLIC NEMI_WITH_WEBGPU=1)
-        # Engine headers keep their WebGPU compute bodies (GiGpuVulkanShaders.h, SpectraFxComputeShaders.h):
+        # Engine headers keep their WebGPU compute bodies (GiGpuVulkanShaders.h, engine/compute/shaders/generated/particles.h):
         # every target of the build must see the same definitions.
         target_compile_definitions(nemi_engine PUBLIC NEMI_WITH_WEBGPU=1)
         if(NEMI_WEBGPU_PACK)   # a build that ships the pack starts on WebGPU (GraphicsSettings.h wantWebGPU)

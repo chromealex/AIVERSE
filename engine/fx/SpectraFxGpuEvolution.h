@@ -5,7 +5,7 @@
 // position texture that the billboard renderer samples directly (GLES: the
 // kernel writes a storage buffer that is copied into that texture on the GPU,
 // because portable GLES compute has no RGBA32F image writes). All three
-// backends run the same kernel body (SpectraFxComputeShaders.h). Regular
+// backends run the same kernel body (engine/compute/shaders/particles.fdg). Regular
 // frames never read particle state back to the CPU.
 //
 // CPU twin mode (init(..., cpuTwin=true), chosen automatically by
@@ -28,7 +28,8 @@
 #include <vector>
 #include "../gfx/Gfx.h"
 #include "../render/Math3D.h"
-#include "SpectraFxComputeShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/particles.h"
 #include "SpectraFxEvolutionKernel.h"
 #include "SpectraFxCrystalIdentity.h"
 
@@ -170,17 +171,12 @@ public:
         gles_=gles;
         if(gles){
             // A shared program built for another backend layout cannot be bound here.
-            gfx::ComputeDesc cd{kSpectraFxComputeMetal,kSpectraFxComputeGLES,"SpectraFX GPU evolution (GLES)",
-                                gfx::VulkanComputeLayout::StorageUniforms,64,1,8,9};
-            cd.glesPortable=true;cd.glesBufferMask=0xfu;
             ownsShader_=true;
-            shader_=device.createCompute(cd);
+            shader_=compute::createPipeline(device,compute::particles::moveToBuffer(),"SpectraFX GPU evolution (GLES)");
         }else{
         ownsShader_=!sharedCompute.valid();
         shader_=sharedCompute.valid()?sharedCompute:
-                 device.createCompute({kSpectraFxComputeMetal,
-                                       kSpectraFxComputeGLSL,
-                                       "SpectraFX GPU evolution"});
+                 compute::createPipeline(device,compute::particles::moveToImage(),"SpectraFX GPU evolution");
         }
         if(!shader_.valid()) {
             error_=device.lastError();
@@ -364,11 +360,9 @@ public:
         device_->setComputeBuffer(0,position_);
         device_->setComputeBuffer(1,velocity_);
         device_->setComputeBuffer(2,impacts_);
-        const bool vulkan=device_->info().backend==gfx::Backend::Vulkan;
         bool bound=true;
         if(gles_)device_->setComputeBuffer(3,renderOut_);
-        else if(vulkan)bound=device_->bindComputeStorageTexture(0,output_);
-        else device_->setComputeTexture(0,output_);
+        else bound=device_->bindComputeStorageTexture(0,output_);
         device_->setComputeUniforms(&params,sizeof(params));
         const bool encoded=bound && device_->dispatchChecked(count_);
         device_->endCompute();

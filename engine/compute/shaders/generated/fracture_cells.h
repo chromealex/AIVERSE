@@ -75,24 +75,24 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* lab
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     ivec4 weight;
 };
 layout(std430, binding = 0) readonly buffer Block0 { ivec4 b_sites[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_labels[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_labels[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint best = 0u;
     uint least = 4294967295u;
@@ -136,21 +136,21 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     ivec4 weight;
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_labels[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_cells[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_cells[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_contacts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_contacts[]; };
 
-)",
-R"(void touch_buf0_(uint own, uint next, uint count) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void touch_buf0_(uint own, uint next, uint count) {
     uint other = b_labels[next];
     if ((other != own)) {
         uint _e15 = atomicAdd(b_contacts[int(((min(own, other) * count) + max(own, other)))], 1u);
@@ -160,8 +160,8 @@ R"(void touch_buf0_(uint own, uint next, uint count) {
     }
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     Params params = b_params;
     uint i = id_1.x;
@@ -200,7 +200,7 @@ R"(void main() {
     }
 }
 
-)"};
+)")};
 
 inline Kernel label() {
     return {joined(kMetal, {0, 1, 2}),

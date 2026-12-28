@@ -25,7 +25,7 @@
     "engine/fx/FxDisplayShaders.h",
     "engine/fx/FxReactiveShaders.h",
     "engine/fx/ParticleShaders.h",
-    "engine/fx/SpectraFxComputeShaders.h",
+    "engine/compute/shaders/particles.fdg",
     "engine/fx/SpectraFxCrystalParticleShaders.h",
     "engine/fx/SpectraFxGpuAlphaSort.h",
     "engine/fx/SpectraFxGpuCompaction.h",

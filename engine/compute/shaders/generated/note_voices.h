@@ -158,11 +158,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Note* not
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Instrument {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Instrument {
     vec4 shape;
     vec4 motion;
     vec4 mix_;
@@ -187,26 +187,26 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { Note b_notes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_lengths[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_lengths[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { Instrument b_instruments[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { Instrument b_instruments[]; };
 
-)",
-R"(layout(std430, binding = 3) readonly buffer Block3 { uint b_firsts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) readonly buffer Block3 { uint b_firsts[]; };
 
-)",
-R"(layout(std430, binding = 4) readonly buffer Block4 { uint b_block_notes[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) readonly buffer Block4 { uint b_block_notes[]; };
 
-)",
-R"(layout(std430, binding = 5) buffer Block5 { vec2 b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 5) buffer Block5 { vec2 b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(float level(vec4 shape, float t) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float level(vec4 shape, float t) {
     if ((t < shape.x)) {
         return (t / shape.x);
     }
@@ -216,8 +216,8 @@ R"(float level(vec4 shape, float t) {
     return shape.z;
 }
 
-)",
-R"(float partial(Instrument instrument, int i) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float partial(Instrument instrument, int i) {
     vec4 four = vec4(0.0);
     four = instrument.partials3_;
     if ((i < 4)) {
@@ -248,8 +248,8 @@ R"(float partial(Instrument instrument, int i) {
     return _e28;
 }
 
-)",
-R"(float hiss(uint seed, uint frame) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float hiss(uint seed, uint frame) {
     uint h = 0u;
     h = (seed ^ (frame * 2654435769u));
     uint _e6 = h;
@@ -265,8 +265,8 @@ R"(float hiss(uint seed, uint frame) {
     return ((float((_e25 >> 8u)) * 1.1920929e-7) - 1.0);
 }
 
-)",
-R"(float voice(Note note, Instrument instrument_1, uint frame_1, float rate) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float voice(Note note, Instrument instrument_1, uint frame_1, float rate) {
     float loud = 0.0;
     float faded = 1.0;
     float cycles = 0.0;
@@ -337,8 +337,8 @@ R"(float voice(Note note, Instrument instrument_1, uint frame_1, float rate) {
     return (((_e124 * _e125) * note.velocity) * instrument_1.mix_.y);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     float left = 0.0;
     float right = 0.0;
@@ -396,7 +396,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel render() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8}),

@@ -47,27 +47,27 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int* heig
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     ivec4 size;
     ivec4 limit;
 };
 layout(std430, binding = 0) readonly buffer Block0 { int b_height[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { int b_top[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { int b_top[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { int b_next[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { int b_next[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     int sum = 0;
     int k = 0;
@@ -119,7 +119,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel slide() {
     return {joined(kMetal, {0, 1, 2}),

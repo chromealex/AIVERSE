@@ -74,11 +74,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* b
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     vec4 center;
     vec4 normal;
@@ -86,26 +86,26 @@ R"(struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { vec4 b_before[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_starts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_starts[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_neighbours[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_neighbours[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { vec4 b_after[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { vec4 b_after[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(bool on_side(uint sides, int axis, float a) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool on_side(uint sides, int axis, float a) {
     uint side = ((sides >> uint((2u * uint(axis)))) & 3u);
     return !((((side == 1u) && !((a >= 0.0))) || ((side == 2u) && !((a < 0.0)))));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     float kept = 0.0;
     bool local = false;
@@ -203,7 +203,7 @@ R"(void main() {
     }
 }
 
-)"};
+)")};
 
 inline Kernel touch() {
     return {joined(kMetal, {0, 1, 2}),

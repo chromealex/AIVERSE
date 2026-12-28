@@ -410,11 +410,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* c
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Near {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Near {
     vec3 at;
     vec3 parts;
 };
@@ -440,22 +440,22 @@ struct Corner {
 };
 layout(std430, binding = 0) readonly buffer Block0 { vec4 b_corners[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uvec4 b_bodies[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uvec4 b_bodies[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { Result b_results[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { Result b_results[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(int bit(int k, bool on) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int bit(int k, bool on) {
     return (on ? (1 << uint(k)) : 0);
 }
 
-)",
-R"(Near nearest(vec3 a_3, vec3 b_2, vec3 c_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Near nearest(vec3 a_3, vec3 b_2, vec3 c_1) {
     vec3 ab = (b_2 - a_3);
     vec3 ac = (c_1 - a_3);
     vec3 ap = -(a_3);
@@ -497,13 +497,13 @@ R"(Near nearest(vec3 a_3, vec3 b_2, vec3 c_1) {
     return Near(((a_3 + (ab * v_4)) + (ac * u)), vec3(((1.0 - v_4) - u), v_4, u));
 }
 
-)",
-R"(Face no_face() {
+)"),
+NEMI_COMPUTE_GLSL(R"(Face no_face() {
     return Face(uvec3(0u), vec4(0.0), false);
 }
 
-)",
-R"(Face face(uint x, uint y, uint z, vec3 a_4, vec3 b_3, vec3 c_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Face face(uint x, uint y, uint z, vec3 a_4, vec3 b_3, vec3 c_2) {
     vec3 n_1 = cross((b_3 - a_4), (c_2 - a_4));
     float l = length(n_1);
     if ((l == 0.0)) {
@@ -518,8 +518,8 @@ R"(Face face(uint x, uint y, uint z, vec3 a_4, vec3 b_3, vec3 c_2) {
     return Face(uvec3(x, y, z), vec4(normal, d_2), (d_2 > 0.0));
 }
 
-)",
-R"(vec3 farthest_buf0_(uint first, uint count, vec3 d_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 farthest_buf0_(uint first, uint count, vec3 d_1) {
     vec3 best_1 = vec3(0.0);
     float far = 0.0;
     int j_9 = 1;
@@ -556,8 +556,8 @@ R"(vec3 farthest_buf0_(uint first, uint count, vec3 d_1) {
     return _e29;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint status = 0u;
     vec4 out_a = vec4(0.0);
@@ -1411,7 +1411,7 @@ R"(                                        }
     return;
 }
 
-)"};
+)")};
 
 inline Kernel pairs() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}),

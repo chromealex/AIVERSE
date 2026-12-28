@@ -165,11 +165,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Level* le
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Level {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Level {
     ivec4 low;
     ivec4 high;
     uvec4 info;
@@ -192,42 +192,42 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { Level b_levels[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { Cell b_cells[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { Cell b_cells[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_in_cells[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_in_cells[]; };
 
-)",
-R"(layout(std430, binding = 3) readonly buffer Block3 { Thing b_things[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) readonly buffer Block3 { Thing b_things[]; };
 
-)",
-R"(layout(std430, binding = 4) readonly buffer Block4 { uint b_others[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) readonly buffer Block4 { uint b_others[]; };
 
-)",
-R"(layout(std430, binding = 5) readonly buffer Block5 { Box b_queries[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 5) readonly buffer Block5 { Box b_queries[]; };
 
-)",
-R"(layout(std430, binding = 6) buffer Block6 { uint b_results[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 6) buffer Block6 { uint b_results[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(int cell_at(int v, int size) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int cell_at(int v, int size) {
     return ((v >= 0) ? (v / size) : (((v + 1) / size) - 1));
 }
 
-)",
-R"(ivec4 cells_at(ivec4 v_1, int size_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(ivec4 cells_at(ivec4 v_1, int size_1) {
     int _e3 = cell_at(v_1.x, size_1);
     int _e5 = cell_at(v_1.y, size_1);
     int _e7 = cell_at(v_1.z, size_1);
     return ivec4(_e3, _e5, _e7, 0);
 }
 
-)",
-R"(bool before(ivec4 a, ivec4 b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool before(ivec4 a, ivec4 b) {
     if ((a.z != b.z)) {
         return (a.z < b.z);
     }
@@ -237,18 +237,18 @@ R"(bool before(ivec4 a, ivec4 b) {
     return (a.x < b.x);
 }
 
-)",
-R"(bool same(ivec4 a_1, ivec4 b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool same(ivec4 a_1, ivec4 b_1) {
     return (((a_1.x == b_1.x) && (a_1.y == b_1.y)) && (a_1.z == b_1.z));
 }
 
-)",
-R"(bool meet(ivec4 a_low, ivec4 a_high, ivec4 b_low, ivec4 b_high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool meet(ivec4 a_low, ivec4 a_high, ivec4 b_low, ivec4 b_high) {
     return ((((((a_low.x <= b_high.x) && (b_low.x <= a_high.x)) && (a_low.y <= b_high.y)) && (b_low.y <= a_high.y)) && (a_low.z <= b_high.z)) && (b_low.z <= a_high.z));
 }
 
-)",
-R"(uint keep_buf0_(uint row, uint most, uint count_1, uint id_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint keep_buf0_(uint row, uint most, uint count_1, uint id_1) {
     uint at = 0u;
     bool local = false;
     uint below = 0u;
@@ -291,8 +291,8 @@ R"(uint keep_buf0_(uint row, uint most, uint count_1, uint id_1) {
     return (count_1 + 1u);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint count = 0u;
     int l = 0;
@@ -477,7 +477,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel query() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}),

@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
 #include "engine/compute/shaders/generated/flat_query.h"
 #include "GpuQueryTypes.h"
 #include "engine/gfx/Gfx.h"
@@ -23,7 +24,7 @@ inline gfx::ComputeHandle createKernel(gfx::Device& d,const char* msl,
 }
 // Its buffers are bound at 0, 1, ... in the order of its parameters.
 inline gfx::ComputeHandle createKernel(gfx::Device& d,const compute::Kernel& kernel,const char* label) {
-    return createKernel(d,kernel.metal.c_str(),kernel.glsl.c_str(),label,(1u<<kernel.buffers)-1u);
+    return compute::createPipeline(d,kernel,label);
 }
 } // namespace gpu_query_detail
 

@@ -18,7 +18,7 @@
 #include "engine/render/GiGpuSmallSceneShaders.h"
 #include "engine/render/GiGpuVulkanShaders.h"
 #include "engine/fx/SpectraFxCrystalParticleShaders.h"
-#include "engine/fx/SpectraFxComputeShaders.h"
+#include "engine/compute/shaders/generated/particles.h"
 #include "engine/fx/SpectraGpuShaders.h"
 #include "engine/fx/SpectraParticleDepositShaders.h"
 #include "engine/fx/SpectraParticleVolumeShaders.h"
@@ -78,8 +78,7 @@ constexpr bool raySourceContract(){
 }
 static_assert(raySourceContract());
 constexpr const char* kSpectraNativeComputeSources[]={
-    nemi::fx::kSpectraFxComputeGLSL,nemi::fx::kSpectraFxComputeMetal,
-    nemi::fx::kSpectraFxAlphaSortMetal,nemi::fx::kSpectraFxCompactMetal,
+    nemi::compute::particles::kGlsl[1],nemi::compute::particles::kMetal[1],
     nemi::spectra::shaders::kGLSL,nemi::spectra::shaders::kMetal,
     nemi::spectra::shaders::kCompactAllocationGLSL,nemi::spectra::shaders::kCompactAllocationMetal,
     nemi::spectra::volume::deposition::glsl,nemi::spectra::volume::deposition::metal,

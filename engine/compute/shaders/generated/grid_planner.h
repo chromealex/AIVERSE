@@ -1063,11 +1063,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* cos
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 caps;
     uvec4 extra;
@@ -1098,51 +1098,51 @@ struct S1_Aim {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_base[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uvec4 b_planners[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uvec4 b_planners[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_cost[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_cost[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uint b_scratch[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uint b_scratch[]; };
 
-)",
-R"(layout(std430, binding = 4) buffer Block4 { uvec4 b_items[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) buffer Block4 { uvec4 b_items[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(Planner planner(Params params, uint i) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Planner planner(Params params, uint i) {
     uint count = params.info.w;
     uint at = (i * params.caps.x);
     return Planner(at, (at + 8u), ((at + 8u) + count), ((at + 8u) + (2u * count)), ((at + 8u) + (3u * count)), ((at + 8u) + (4u * count)), ((at + 8u) + (5u * count)), (i * count), (i * params.caps.y), params.caps.y, params.info.x, params.info.y, count);
 }
 
-)",
-R"(uint none() {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint none() {
     return 4294967295u;
 }
 
-)",
-R"(uint flag() {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint flag() {
     return 2147483648u;
 }
 
-)",
-R"(uint links_none() {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint links_none() {
     return 4294967295u;
 }
 
-)",
-R"(uint sum(uint a_1, uint b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint sum(uint a_1, uint b) {
     uint _e3 = links_none();
     return (((a_1 + b) < a_1) ? _e3 : (a_1 + b));
 }
 
-)",
-R"(uint root(uint n_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint root(uint n_2) {
     uint left = 0u;
     uint r = 0u;
     uint bit = 1073741824u;
@@ -1189,8 +1189,8 @@ R"(uint root(uint n_2) {
     return _e36;
 }
 
-)",
-R"(uint distance_(uint width, uint unit, uint a_2, uint b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint distance_(uint width, uint unit, uint a_2, uint b_1) {
     int dx = abs((int((a_2 - width * (a_2 / width))) - int((b_1 - width * (b_1 / width)))));
     int dy = abs((int((a_2 / width)) - int((b_1 / width))));
     if ((unit == 0u)) {
@@ -1200,8 +1200,8 @@ R"(uint distance_(uint width, uint unit, uint a_2, uint b_1) {
     return (((10u * uint(max(dx, dy))) + (4u * uint(min(dx, dy)))) * unit);
 }
 
-)",
-R"(bool before(uvec4 a_3, uvec4 b_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool before(uvec4 a_3, uvec4 b_2) {
     if ((a_3.x != b_2.x)) {
         return (a_3.x < b_2.x);
     }
@@ -1214,15 +1214,15 @@ R"(bool before(uvec4 a_3, uvec4 b_2) {
     return (a_3.w < b_2.w);
 }
 
-)",
-R"(void full_buf0_(Planner p) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void full_buf0_(Planner p) {
     uint _e11 = b_scratch[(p.at + 7u)];
     b_scratch[(p.at + 7u)] = (_e11 | 2u);
     return;
 }
 
-)",
-R"(void push_buf1_(uint base, uint n_3, uvec4 item) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void push_buf1_(uint base, uint n_3, uvec4 item) {
     uint k_1 = 0u;
     k_1 = n_3;
     while(true) {
@@ -1249,8 +1249,8 @@ R"(void push_buf1_(uint base, uint n_3, uvec4 item) {
     return;
 }
 
-)",
-R"(uint offer_buf2_(uint base_1, uint room, uint n_4, uvec4 item_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint offer_buf2_(uint base_1, uint room, uint n_4, uvec4 item_1) {
     if ((n_4 >= room)) {
         return n_4;
     }
@@ -1258,8 +1258,8 @@ R"(uint offer_buf2_(uint base_1, uint room, uint n_4, uvec4 item_1) {
     return (n_4 + 1u);
 }
 
-)",
-R"(S1_Aim aim_buf3_(Planner p_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Aim aim_buf3_(Planner p_1) {
     uint rows = 0u;
     uint table_7 = b_scratch[p_1.ties];
     uint count_1 = b_scratch[(p_1.ties + 1u)];
@@ -1273,8 +1273,8 @@ R"(S1_Aim aim_buf3_(Planner p_1) {
     return S1_Aim(_e23, (_e29 == 0u), p_1.width, 1u, table_7, _e34, ((p_1.ties + 2u) + count_1));
 }
 
-)",
-R"(uvec4 load_buf4_(uint k_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 load_buf4_(uint k_2) {
     uint _e3 = b_cost[k_2];
     uint _e8 = b_cost[(k_2 + 1u)];
     uint _e13 = b_cost[(k_2 + 2u)];
@@ -1282,15 +1282,15 @@ R"(uvec4 load_buf4_(uint k_2) {
     return uvec4(_e3, _e8, _e13, _e18);
 }
 
-)",
-R"(uvec4 row_buf5_(uint table, uint list, uint j_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 row_buf5_(uint table, uint list, uint j_1) {
     uint _e8 = b_cost[table];
     uvec4 _e13 = load_buf4_(((table + 1u) + (4u * ((list * _e8) + j_1))));
     return _e13;
 }
 
-)",
-R"(uint guess_buf6_(S1_Aim aim_var, uint cell_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint guess_buf6_(S1_Aim aim_var, uint cell_1) {
     uint best_var = 0u;
     int e_1 = 0;
     uint _e5 = distance_(aim_var.width, aim_var.unit, cell_1, aim_var.goal);
@@ -1323,8 +1323,8 @@ R"(uint guess_buf6_(S1_Aim aim_var, uint cell_1) {
     return _e38;
 }
 
-)",
-R"(uvec2 key_buf7_(Planner p_2, uint cell_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec2 key_buf7_(Planner p_2, uint cell_2) {
     uint _e6 = b_scratch[(p_2.costs + cell_2)];
     uint _e11 = b_scratch[(p_2.news + cell_2)];
     uint least_5 = min(_e6, _e11);
@@ -1342,8 +1342,8 @@ R"(uvec2 key_buf7_(Planner p_2, uint cell_2) {
     return uvec2(_e27, least_5);
 }
 
-)",
-R"(void wait_buf8_(Planner p_3, uint cell_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void wait_buf8_(Planner p_3, uint cell_3) {
     uvec2 _e2 = key_buf7_(p_3, cell_3);
     b_scratch[(p_3.first + cell_3)] = _e2.x;
     b_scratch[(p_3.second + cell_3)] = _e2.y;
@@ -1359,8 +1359,8 @@ R"(void wait_buf8_(Planner p_3, uint cell_3) {
     }
 }
 
-)",
-R"(void weigh_buf9_(S1_Aim aim_var_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void weigh_buf9_(S1_Aim aim_var_1) {
     int e_2 = 0;
     int turn = 0;
     uint best_var_1 = 0u;
@@ -1486,8 +1486,8 @@ R"(void weigh_buf9_(S1_Aim aim_var_1) {
     return;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     int c = 0;
     int k = 4;
@@ -1594,8 +1594,8 @@ R"(void main() {
     }
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 caps;
     uvec4 extra;
@@ -1631,32 +1631,32 @@ struct Best {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uvec2 b_changes[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_cost[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_cost[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_scratch[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_scratch[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uvec4 b_items[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uvec4 b_items[]; };
 
-)",
-R"(ivec2 way(int k_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(ivec2 way(int k_3) {
     if ((k_3 < 4)) {
         return ivec2(((k_3 < 2) ? (1 - (2 * k_3)) : 0), ((k_3 >= 2) ? (5 - (2 * k_3)) : 0));
     }
     return ivec2((((k_3 - 2 * (k_3 / 2)) == 0) ? 1 : -1), ((k_3 < 6) ? 1 : -1));
 }
 
-)",
-R"(void full_buf0_res(Planner p_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void full_buf0_res(Planner p_4) {
     uint _e11 = b_scratch[(p_4.at + 7u)];
     atomicExchange(b_scratch[(p_4.at + 7u)], (_e11 | 2u));
     return;
 }
 
-)",
-R"(void push_buf1_res(uint base_2, uint n_5, uvec4 item_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void push_buf1_res(uint base_2, uint n_5, uvec4 item_2) {
     uint k_4 = 0u;
     k_4 = n_5;
     while(true) {
@@ -1683,8 +1683,8 @@ R"(void push_buf1_res(uint base_2, uint n_5, uvec4 item_2) {
     return;
 }
 
-)",
-R"(uint offer_buf2_res(uint base_3, uint room_1, uint n_6, uvec4 item_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint offer_buf2_res(uint base_3, uint room_1, uint n_6, uvec4 item_3) {
     if ((n_6 >= room_1)) {
         return n_6;
     }
@@ -1692,8 +1692,8 @@ R"(uint offer_buf2_res(uint base_3, uint room_1, uint n_6, uvec4 item_3) {
     return (n_6 + 1u);
 }
 
-)",
-R"(S1_Aim aim_buf3_res(Planner p_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Aim aim_buf3_res(Planner p_5) {
     uint rows_1 = 0u;
     uint table_7 = b_scratch[p_5.ties];
     uint count_1 = b_scratch[(p_5.ties + 1u)];
@@ -1707,8 +1707,8 @@ R"(S1_Aim aim_buf3_res(Planner p_5) {
     return S1_Aim(_e23, (_e29 == 0u), p_5.width, 1u, table_7, _e34, ((p_5.ties + 2u) + count_1));
 }
 
-)",
-R"(uvec4 load_buf4_res(uint k_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 load_buf4_res(uint k_5) {
     uint _e3 = b_cost[k_5];
     uint _e8 = b_cost[(k_5 + 1u)];
     uint _e13 = b_cost[(k_5 + 2u)];
@@ -1716,15 +1716,15 @@ R"(uvec4 load_buf4_res(uint k_5) {
     return uvec4(_e3, _e8, _e13, _e18);
 }
 
-)",
-R"(uvec4 row_buf5_res(uint table_1, uint list_1, uint j_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 row_buf5_res(uint table_1, uint list_1, uint j_2) {
     uint _e8 = b_cost[table_1];
     uvec4 _e13 = load_buf4_res(((table_1 + 1u) + (4u * ((list_1 * _e8) + j_2))));
     return _e13;
 }
 
-)",
-R"(uint guess_buf6_res(S1_Aim aim_var_2, uint cell_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint guess_buf6_res(S1_Aim aim_var_2, uint cell_4) {
     uint best_var_2 = 0u;
     int e_4 = 0;
     uint _e5 = distance_(aim_var_2.width, aim_var_2.unit, cell_4, aim_var_2.goal);
@@ -1757,8 +1757,8 @@ R"(uint guess_buf6_res(S1_Aim aim_var_2, uint cell_4) {
     return _e38;
 }
 
-)",
-R"(uvec2 key_buf7_res(Planner p_6, uint cell_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec2 key_buf7_res(Planner p_6, uint cell_5) {
     uint _e6 = b_scratch[(p_6.costs + cell_5)];
     uint _e11 = b_scratch[(p_6.news + cell_5)];
     uint least_5 = min(_e6, _e11);
@@ -1776,8 +1776,8 @@ R"(uvec2 key_buf7_res(Planner p_6, uint cell_5) {
     return uvec2(_e27, least_5);
 }
 
-)",
-R"(void wait_buf8_res(Planner p_7, uint cell_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void wait_buf8_res(Planner p_7, uint cell_6) {
     uvec2 _e2 = key_buf7_res(p_7, cell_6);
     atomicExchange(b_scratch[(p_7.first + cell_6)], _e2.x);
     atomicExchange(b_scratch[(p_7.second + cell_6)], _e2.y);
@@ -1793,16 +1793,16 @@ R"(void wait_buf8_res(Planner p_7, uint cell_6) {
     }
 }
 
-)",
-R"(bool link_is_on_buf9_(Planner p_8, uint row_var) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool link_is_on_buf9_(Planner p_8, uint row_var) {
     uint _e9 = b_scratch[p_8.ties];
     uvec4 _e13 = row_buf5_res(_e9, 2u, (row_var & 2147483647u));
     uint _e17 = b_scratch[((p_8.ties + 2u) + _e13.w)];
     return (_e17 != 0u);
 }
 
-)",
-R"(uint first_buf10_(uint table_2, uint list_2, uint key_var) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint first_buf10_(uint table_2, uint list_2, uint key_var) {
     uint low = 0u;
     uint high = 0u;
     uint count_2 = b_cost[table_2];
@@ -1830,8 +1830,8 @@ R"(uint first_buf10_(uint table_2, uint list_2, uint key_var) {
     return _e30;
 }
 
-)",
-R"(bool free_buf11_(uint base_4, uint width_1, uint height, int x, int y) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool free_buf11_(uint base_4, uint width_1, uint height, int x, int y) {
     if (((((x < 0) || (y < 0)) || (x >= int(width_1))) || (y >= int(height)))) {
         return false;
     }
@@ -1839,8 +1839,8 @@ R"(bool free_buf11_(uint base_4, uint width_1, uint height, int x, int y) {
     return (_e24 != 0u);
 }
 
-)",
-R"(bool may_step_buf12_(uint base_5, uint width_2, uint height_1, int x_1, int y_1, int nx, int ny) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool may_step_buf12_(uint base_5, uint width_2, uint height_1, int x_1, int y_1, int nx, int ny) {
     bool local_2 = false;
     bool _e7 = free_buf11_(base_5, width_2, height_1, nx, ny);
     if (!(_e7)) {
@@ -1860,8 +1860,8 @@ R"(bool may_step_buf12_(uint base_5, uint width_2, uint height_1, int x_1, int y
     return _e19;
 }
 
-)",
-R"(int after_buf13_(uint base_6, uint width_3, uint height_2, uint u, int k_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int after_buf13_(uint base_6, uint width_3, uint height_2, uint u, int k_6) {
     ivec2 _e5 = way(k_6);
     int x_6 = int((u - width_3 * (u / width_3)));
     int y_6 = int((u / width_3));
@@ -1872,8 +1872,8 @@ R"(int after_buf13_(uint base_6, uint width_3, uint height_2, uint u, int k_6) {
     return ((((y_6 + _e5.y) * int(width_3)) + x_6) + _e5.x);
 }
 
-)",
-R"(Best best_buf14_(Planner p_9, uint cell_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Best best_buf14_(Planner p_9, uint cell_7) {
     uint least_1 = 0u;
     uint from = 0u;
     uint flag_var = 0u;
@@ -1974,8 +1974,8 @@ R"(Best best_buf14_(Planner p_9, uint cell_7) {
     return Best(_e121, _e122, _e123);
 }
 
-)",
-R"(void update_buf15_(Planner p_10, uint cell_8) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void update_buf15_(Planner p_10, uint cell_8) {
     uint _e12 = b_scratch[(p_10.at + 6u)];
     atomicExchange(b_scratch[(p_10.at + 6u)], (_e12 + 1u));
     uint _e18 = b_scratch[p_10.at];
@@ -1994,8 +1994,8 @@ R"(void update_buf15_(Planner p_10, uint cell_8) {
     }
 }
 
-)",
-R"(void update_linked_buf16_(Planner p_11, uint cell_9, uint list_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void update_linked_buf16_(Planner p_11, uint cell_9, uint list_3) {
     int j_4 = 0;
     uint _e8 = b_scratch[(p_11.ties + 1u)];
     if ((_e8 == 0u)) {
@@ -2030,8 +2030,8 @@ R"(void update_linked_buf16_(Planner p_11, uint cell_9, uint list_3) {
     return;
 }
 
-)",
-R"(void update_around_buf17_(Planner p_12, uint cell_10) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void update_around_buf17_(Planner p_12, uint cell_10) {
     int k_8 = 0;
     uint _e2 = p_12.width;
     int x_7 = int((cell_10 - _e2 * (cell_10 / _e2)));
@@ -2060,8 +2060,8 @@ R"(void update_around_buf17_(Planner p_12, uint cell_10) {
     return;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     int c_1 = 0;
     int e = 0;
@@ -2150,8 +2150,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 caps;
     uvec4 extra;
@@ -2187,32 +2187,32 @@ struct Best {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_cost[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_scratch[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_scratch[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uvec4 b_items[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uvec4 b_items[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uvec4 b_results[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uvec4 b_results[]; };
 
-)",
-R"(bool less(uvec2 a_4, uvec2 b_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool less(uvec2 a_4, uvec2 b_3) {
     if ((a_4.x != b_3.x)) {
         return (a_4.x < b_3.x);
     }
     return (a_4.y < b_3.y);
 }
 
-)",
-R"(void full_buf0_res_res(Planner p_13) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void full_buf0_res_res(Planner p_13) {
     uint _e11 = b_scratch[(p_13.at + 7u)];
     b_scratch[(p_13.at + 7u)] = (_e11 | 2u);
     return;
 }
 
-)",
-R"(void push_buf1_res_res(uint base_7, uint n_7, uvec4 item_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void push_buf1_res_res(uint base_7, uint n_7, uvec4 item_4) {
     uint k_9 = 0u;
     k_9 = n_7;
     while(true) {
@@ -2239,8 +2239,8 @@ R"(void push_buf1_res_res(uint base_7, uint n_7, uvec4 item_4) {
     return;
 }
 
-)",
-R"(uint offer_buf2_res_res(uint base_8, uint room_2, uint n_8, uvec4 item_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint offer_buf2_res_res(uint base_8, uint room_2, uint n_8, uvec4 item_5) {
     if ((n_8 >= room_2)) {
         return n_8;
     }
@@ -2248,8 +2248,8 @@ R"(uint offer_buf2_res_res(uint base_8, uint room_2, uint n_8, uvec4 item_5) {
     return (n_8 + 1u);
 }
 
-)",
-R"(S1_Aim aim_buf3_res_res(Planner p_14) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Aim aim_buf3_res_res(Planner p_14) {
     uint rows_2 = 0u;
     uint table_7 = b_scratch[p_14.ties];
     uint count_1 = b_scratch[(p_14.ties + 1u)];
@@ -2263,8 +2263,8 @@ R"(S1_Aim aim_buf3_res_res(Planner p_14) {
     return S1_Aim(_e23, (_e29 == 0u), p_14.width, 1u, table_7, _e34, ((p_14.ties + 2u) + count_1));
 }
 
-)",
-R"(uvec4 load_buf4_res_res(uint k_10) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 load_buf4_res_res(uint k_10) {
     uint _e3 = b_cost[k_10];
     uint _e8 = b_cost[(k_10 + 1u)];
     uint _e13 = b_cost[(k_10 + 2u)];
@@ -2272,15 +2272,15 @@ R"(uvec4 load_buf4_res_res(uint k_10) {
     return uvec4(_e3, _e8, _e13, _e18);
 }
 
-)",
-R"(uvec4 row_buf5_res_res(uint table_3, uint list_4, uint j_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 row_buf5_res_res(uint table_3, uint list_4, uint j_5) {
     uint _e8 = b_cost[table_3];
     uvec4 _e13 = load_buf4_res_res(((table_3 + 1u) + (4u * ((list_4 * _e8) + j_5))));
     return _e13;
 }
 
-)",
-R"(uint guess_buf6_res_res(S1_Aim aim_var_3, uint cell_11) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint guess_buf6_res_res(S1_Aim aim_var_3, uint cell_11) {
     uint best_var_3 = 0u;
     int e_5 = 0;
     uint _e5 = distance_(aim_var_3.width, aim_var_3.unit, cell_11, aim_var_3.goal);
@@ -2313,8 +2313,8 @@ R"(uint guess_buf6_res_res(S1_Aim aim_var_3, uint cell_11) {
     return _e38;
 }
 
-)",
-R"(uvec2 key_buf7_res_res(Planner p_15, uint cell_12) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec2 key_buf7_res_res(Planner p_15, uint cell_12) {
     uint _e6 = b_scratch[(p_15.costs + cell_12)];
     uint _e11 = b_scratch[(p_15.news + cell_12)];
     uint least_5 = min(_e6, _e11);
@@ -2332,8 +2332,8 @@ R"(uvec2 key_buf7_res_res(Planner p_15, uint cell_12) {
     return uvec2(_e27, least_5);
 }
 
-)",
-R"(void wait_buf8_res_res(Planner p_16, uint cell_13) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void wait_buf8_res_res(Planner p_16, uint cell_13) {
     uvec2 _e2 = key_buf7_res_res(p_16, cell_13);
     b_scratch[(p_16.first + cell_13)] = _e2.x;
     b_scratch[(p_16.second + cell_13)] = _e2.y;
@@ -2349,16 +2349,16 @@ R"(void wait_buf8_res_res(Planner p_16, uint cell_13) {
     }
 }
 
-)",
-R"(bool link_is_on_buf9_res(Planner p_17, uint row_var_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool link_is_on_buf9_res(Planner p_17, uint row_var_1) {
     uint _e9 = b_scratch[p_17.ties];
     uvec4 _e13 = row_buf5_res_res(_e9, 2u, (row_var_1 & 2147483647u));
     uint _e17 = b_scratch[((p_17.ties + 2u) + _e13.w)];
     return (_e17 != 0u);
 }
 
-)",
-R"(uint first_buf10_res(uint table_4, uint list_5, uint key_var_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint first_buf10_res(uint table_4, uint list_5, uint key_var_1) {
     uint low_1 = 0u;
     uint high_1 = 0u;
     uint count_2 = b_cost[table_4];
@@ -2386,8 +2386,8 @@ R"(uint first_buf10_res(uint table_4, uint list_5, uint key_var_1) {
     return _e30;
 }
 
-)",
-R"(bool free_buf11_res(uint base_9, uint width_4, uint height_3, int x_2, int y_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool free_buf11_res(uint base_9, uint width_4, uint height_3, int x_2, int y_2) {
     if (((((x_2 < 0) || (y_2 < 0)) || (x_2 >= int(width_4))) || (y_2 >= int(height_3)))) {
         return false;
     }
@@ -2395,8 +2395,8 @@ R"(bool free_buf11_res(uint base_9, uint width_4, uint height_3, int x_2, int y_
     return (_e24 != 0u);
 }
 
-)",
-R"(bool may_step_buf12_res(uint base_10, uint width_5, uint height_4, int x_3, int y_3, int nx_1, int ny_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool may_step_buf12_res(uint base_10, uint width_5, uint height_4, int x_3, int y_3, int nx_1, int ny_1) {
     bool local_3 = false;
     bool _e7 = free_buf11_res(base_10, width_5, height_4, nx_1, ny_1);
     if (!(_e7)) {
@@ -2416,8 +2416,8 @@ R"(bool may_step_buf12_res(uint base_10, uint width_5, uint height_4, int x_3, i
     return _e19;
 }
 
-)",
-R"(int after_buf13_res(uint base_11, uint width_6, uint height_5, uint u_1, int k_11) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int after_buf13_res(uint base_11, uint width_6, uint height_5, uint u_1, int k_11) {
     ivec2 _e5 = way(k_11);
     int x_6 = int((u_1 - width_6 * (u_1 / width_6)));
     int y_6 = int((u_1 / width_6));
@@ -2428,8 +2428,8 @@ R"(int after_buf13_res(uint base_11, uint width_6, uint height_5, uint u_1, int 
     return ((((y_6 + _e5.y) * int(width_6)) + x_6) + _e5.x);
 }
 
-)",
-R"(Best best_buf14_res(Planner p_18, uint cell_14) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Best best_buf14_res(Planner p_18, uint cell_14) {
     uint least_2 = 0u;
     uint from_1 = 0u;
     uint flag_var_1 = 0u;
@@ -2530,8 +2530,8 @@ R"(Best best_buf14_res(Planner p_18, uint cell_14) {
     return Best(_e121, _e122, _e123);
 }
 
-)",
-R"(void update_buf15_res(Planner p_19, uint cell_15) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void update_buf15_res(Planner p_19, uint cell_15) {
     uint _e12 = b_scratch[(p_19.at + 6u)];
     b_scratch[(p_19.at + 6u)] = (_e12 + 1u);
     uint _e18 = b_scratch[p_19.at];
@@ -2550,8 +2550,8 @@ R"(void update_buf15_res(Planner p_19, uint cell_15) {
     }
 }
 
-)",
-R"(void update_linked_buf16_res(Planner p_20, uint cell_16, uint list_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void update_linked_buf16_res(Planner p_20, uint cell_16, uint list_6) {
     int j_7 = 0;
     uint _e8 = b_scratch[(p_20.ties + 1u)];
     if ((_e8 == 0u)) {
@@ -2586,8 +2586,8 @@ R"(void update_linked_buf16_res(Planner p_20, uint cell_16, uint list_6) {
     return;
 }
 
-)",
-R"(void update_around_buf17_res(Planner p_21, uint cell_17) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void update_around_buf17_res(Planner p_21, uint cell_17) {
     int k_13 = 0;
     uint _e2 = p_21.width;
     int x_7 = int((cell_17 - _e2 * (cell_17 / _e2)));
@@ -2616,8 +2616,8 @@ R"(void update_around_buf17_res(Planner p_21, uint cell_17) {
     return;
 }
 
-)",
-R"(uvec4 pop_buf18_(uint base_12, uint n_9) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 pop_buf18_(uint base_12, uint n_9) {
     uint k_14 = 0u;
     uint c_2 = 0u;
     uvec4 child = uvec4(0u);
@@ -2670,8 +2670,8 @@ R"(uvec4 pop_buf18_(uint base_12, uint n_9) {
     return top;
 }
 
-)",
-R"(bool is_old_buf19_(Planner p_22, uvec4 item_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool is_old_buf19_(Planner p_22, uvec4 item_6) {
     bool local_4 = false;
     bool local_5 = false;
     uint _e7 = b_scratch[(p_22.waits + item_6.z)];
@@ -2692,8 +2692,8 @@ R"(bool is_old_buf19_(Planner p_22, uvec4 item_6) {
     return _e35;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     uint settled = 0u;
     uint n = 0u;
@@ -2796,14 +2796,14 @@ R"(void main() {
     return;
 }
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uvec4 b_results[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uvec4 b_results[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uint b_path[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uint b_path[]; };
 
-)",
-R"(S1_Aim aim_buf0_(Planner p_23) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Aim aim_buf0_(Planner p_23) {
     uint rows_3 = 0u;
     uint table_7 = b_scratch[p_23.ties];
     uint count_1 = b_scratch[(p_23.ties + 1u)];
@@ -2817,8 +2817,8 @@ R"(S1_Aim aim_buf0_(Planner p_23) {
     return S1_Aim(_e23, (_e29 == 0u), p_23.width, 1u, table_7, _e34, ((p_23.ties + 2u) + count_1));
 }
 
-)",
-R"(uvec4 load_buf1_(uint k_15) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 load_buf1_(uint k_15) {
     uint _e3 = b_cost[k_15];
     uint _e8 = b_cost[(k_15 + 1u)];
     uint _e13 = b_cost[(k_15 + 2u)];
@@ -2826,15 +2826,15 @@ R"(uvec4 load_buf1_(uint k_15) {
     return uvec4(_e3, _e8, _e13, _e18);
 }
 
-)",
-R"(uvec4 row_buf2_(uint table_5, uint list_7, uint j_8) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 row_buf2_(uint table_5, uint list_7, uint j_8) {
     uint _e8 = b_cost[table_5];
     uvec4 _e13 = load_buf1_(((table_5 + 1u) + (4u * ((list_7 * _e8) + j_8))));
     return _e13;
 }
 
-)",
-R"(void weigh_buf3_(S1_Aim aim_var_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void weigh_buf3_(S1_Aim aim_var_4) {
     int e_6 = 0;
     int turn_1 = 0;
     uint best_var_4 = 0u;
@@ -2960,8 +2960,8 @@ R"(void weigh_buf3_(S1_Aim aim_var_4) {
     return;
 }
 
-)",
-R"(uint guess_buf4_(S1_Aim aim_var_5, uint cell_18) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint guess_buf4_(S1_Aim aim_var_5, uint cell_18) {
     uint best_var_5 = 0u;
     int e_8 = 0;
     uint _e5 = distance_(aim_var_5.width, aim_var_5.unit, cell_18, aim_var_5.goal);
@@ -2994,16 +2994,16 @@ R"(uint guess_buf4_(S1_Aim aim_var_5, uint cell_18) {
     return _e38;
 }
 
-)",
-R"(bool link_is_on_buf5_(Planner p_24, uint row_var_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool link_is_on_buf5_(Planner p_24, uint row_var_2) {
     uint _e9 = b_scratch[p_24.ties];
     uvec4 _e13 = row_buf2_(_e9, 2u, (row_var_2 & 2147483647u));
     uint _e17 = b_scratch[((p_24.ties + 2u) + _e13.w)];
     return (_e17 != 0u);
 }
 
-)",
-R"(uint first_buf6_(uint table_6, uint list_8, uint key_var_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint first_buf6_(uint table_6, uint list_8, uint key_var_2) {
     uint low_2 = 0u;
     uint high_2 = 0u;
     uint count_2 = b_cost[table_6];
@@ -3031,8 +3031,8 @@ R"(uint first_buf6_(uint table_6, uint list_8, uint key_var_2) {
     return _e30;
 }
 
-)",
-R"(bool free_buf7_(uint base_13, uint width_7, uint height_6, int x_4, int y_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool free_buf7_(uint base_13, uint width_7, uint height_6, int x_4, int y_4) {
     if (((((x_4 < 0) || (y_4 < 0)) || (x_4 >= int(width_7))) || (y_4 >= int(height_6)))) {
         return false;
     }
@@ -3040,8 +3040,8 @@ R"(bool free_buf7_(uint base_13, uint width_7, uint height_6, int x_4, int y_4) 
     return (_e24 != 0u);
 }
 
-)",
-R"(bool may_step_buf8_(uint base_14, uint width_8, uint height_7, int x_5, int y_5, int nx_2, int ny_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool may_step_buf8_(uint base_14, uint width_8, uint height_7, int x_5, int y_5, int nx_2, int ny_2) {
     bool local_6 = false;
     bool _e7 = free_buf7_(base_14, width_8, height_7, nx_2, ny_2);
     if (!(_e7)) {
@@ -3061,8 +3061,8 @@ R"(bool may_step_buf8_(uint base_14, uint width_8, uint height_7, int x_5, int y
     return _e19;
 }
 
-)",
-R"(int after_buf9_(uint base_15, uint width_9, uint height_8, uint u_2, int k_16) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int after_buf9_(uint base_15, uint width_9, uint height_8, uint u_2, int k_16) {
     ivec2 _e5 = way(k_16);
     int x_6 = int((u_2 - width_9 * (u_2 / width_9)));
     int y_6 = int((u_2 / width_9));
@@ -3073,8 +3073,8 @@ R"(int after_buf9_(uint base_15, uint width_9, uint height_8, uint u_2, int k_16
     return ((((y_6 + _e5.y) * int(width_9)) + x_6) + _e5.x);
 }
 
-)",
-R"(Best best_buf10_(Planner p_25, uint cell_19) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Best best_buf10_(Planner p_25, uint cell_19) {
     uint least_4 = 0u;
     uint from_2 = 0u;
     uint flag_var_2 = 0u;
@@ -3175,8 +3175,8 @@ R"(Best best_buf10_(Planner p_25, uint cell_19) {
     return Best(_e121, _e122, _e123);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     bool local_1 = false;
     uint n_1 = 1u;
@@ -3303,7 +3303,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel begin() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22}),

@@ -95,11 +95,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int4* poi
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Wide {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Wide {
     uint low;
     uint high;
 };
@@ -108,34 +108,34 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { ivec4 b_points[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uvec2 b_sets[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uvec2 b_sets[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { uvec4 b_triangles[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { uvec4 b_triangles[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uint b_flags[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uint b_flags[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(int sign_of(S1_Wide a) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int sign_of(S1_Wide a) {
     if ((int(a.high) < 0)) {
         return -1;
     }
     return (((a.low | a.high) != 0u) ? 1 : 0);
 }
 
-)",
-R"(S1_Wide op_add(S1_Wide a_1, S1_Wide b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide op_add(S1_Wide a_1, S1_Wide b) {
     uint low = (a_1.low + b.low);
     return S1_Wide(low, ((a_1.high + b.high) + ((low < a_1.low) ? 1u : 0u)));
 }
 
-)",
-R"(S1_Wide product(int a_2, int b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide product(int a_2, int b_1) {
     uint a_1_ = uint(a_2);
     uint b_2_ = uint(b_1);
     uint a0_3_ = (a_1_ & 65535u);
@@ -150,8 +150,8 @@ R"(S1_Wide product(int a_2, int b_1) {
     return S1_Wide(p.low, ((p.high - ((a_2 < 0) ? uint(b_1) : 0u)) - ((b_1 < 0) ? uint(a_2) : 0u)));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint flag = 0u;
     bool above = false;
@@ -223,7 +223,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel sides() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7}),

@@ -51,28 +51,28 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], device float4* state [
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     vec4 shape;
     vec4 strength;
     uvec4 info;
 };
 layout(std430, binding = 0) buffer Block0 { vec4 b_state[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { float b_powers[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { float b_powers[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { float b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { float b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     float noise = 0.0;
     float smooth_ = 0.0;
@@ -139,7 +139,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel gains() {
     return {joined(kMetal, {0, 1, 2}),

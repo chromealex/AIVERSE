@@ -5,7 +5,8 @@
 // This is deliberately capped at 4096 slots; CPU particle sorting remains
 // the default when this opt-in backend is unsupported.
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/particles.h"
 
 #include <algorithm>
 #include <array>
@@ -17,69 +18,6 @@
 #include "SpectraFxGpuEvolution.h"
 
 namespace nemi::fx {
-
-#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
-inline constexpr const char* kSpectraFxAlphaSortMetal = "";
-#else
-inline constexpr const char* kSpectraFxAlphaSortMetal=R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct SortItem { float depth; uint slot; };
-struct Params {
-    float4 eye;
-    float4 forward;
-    uint count;
-    uint paddedCount;
-    uint width;
-    uint stage;
-    uint pass;
-    uint mode;
-    uint pad0;
-    uint pad1;
-};
-kernel void cs_main(
-    uint i [[thread_position_in_grid]],
-    device SortItem* items [[buffer(0)]],
-    constant Params& u [[buffer(8)]],
-    texture2d<float,access::read> positions [[texture(0)]],
-    texture2d<float,access::write> indices [[texture(1)]]) {
-    if(i>=u.paddedCount) return;
-    if(u.mode==0u) {
-        float depth=-3.402823466e38f; // inactive/padded slots sort last
-        if(i<u.count) {
-            const float4 p=positions.read(uint2(i%u.width,i/u.width));
-            if(p.w>0.0f) depth=dot(p.xyz-u.eye.xyz,u.forward.xyz);
-        }
-        items[i]={depth,i};
-        return;
-    }
-    if(u.mode==1u) {
-        // Dispatch only paddedCount/2 pair threads, not one thread per
-        // endpoint. Each pair is written exactly once; no atomic operations.
-        if(i>=u.paddedCount/2u || u.pass==0u) return;
-        const uint left=(i/u.pass)*(u.pass*2u)+(i%u.pass);
-        const uint peer=left+u.pass;
-        const SortItem a=items[left];
-        const SortItem b=items[peer];
-        // Stable ordering for equal depth (lower source slot first).
-        const bool aBeforeB=(a.depth>b.depth) ||
-                             (a.depth==b.depth && a.slot<b.slot);
-        const bool descending=(left & u.stage)==0u;
-        if((descending && !aBeforeB) || (!descending && aBeforeB)) {
-            items[left]=b;
-            items[peer]=a;
-        }
-        return;
-    }
-    if(i<u.count) {
-        // The first count items always contain all live source slots;
-        // inactive/padded entries are transparent and stay at the tail.
-        indices.write(float4(float(items[i].slot),0.0f,0.0f,1.0f),
-                      uint2(i%u.width,i/u.width));
-    }
-}
-)MSL";
-#endif
 
 class SpectraFxGpuAlphaSort {
 public:
@@ -107,8 +45,8 @@ public:
         device_=&device;
         ownsShader_=!sharedCompute.valid();
         shader_=sharedCompute.valid()?sharedCompute:
-            device.createCompute({kSpectraFxAlphaSortMetal,nullptr,
-                                  "SpectraFX bitonic alpha depth sorting"});
+            compute::createPipeline(device,compute::particles::sortByDepth(),
+                                    "SpectraFX bitonic alpha depth sorting");
         if(!shader_.valid()) {
             error_=device.lastError();release();return false;
         }
@@ -175,12 +113,13 @@ public:
                 return false;
             }
             device_->setComputeBuffer(0,frame.items);
-            device_->setComputeTexture(0,particles.positionTexture());
-            device_->setComputeTexture(1,frame.sorted);
+            const bool bound=device_->bindComputeStorageTexture(0,frame.sorted);
+            device_->setComputeTexture(1,particles.positionTexture());
             device_->setComputeUniforms(&params,sizeof(params));
-            device_->dispatch(threads);
+            if(bound) device_->dispatch(threads);
             device_->endCompute();
-            return true;
+            if(!bound) error_="SpectraFX GPU alpha sort output texture cannot be written";
+            return bound;
         };
         if(!dispatch(0,0,0,padded_)) return false;
         for(uint32_t stage=2;stage<=padded_;stage<<=1) {

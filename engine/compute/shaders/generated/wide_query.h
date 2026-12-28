@@ -220,11 +220,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint4* no
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Item {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Item {
     vec4 low;
     vec4 high;
     uvec4 info;
@@ -238,25 +238,25 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uvec4 b_nodes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { S1_Item b_entries[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { S1_Item b_entries[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_seen[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_seen[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uint b_counters[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uint b_counters[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(vec4 floats(uvec4 v) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec4 floats(uvec4 v) {
     return vec4(uintBitsToFloat(v.x), uintBitsToFloat(v.y), uintBitsToFloat(v.z), uintBitsToFloat(v.w));
 }
 
-)",
-R"(bool finite(vec3 v_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool finite(vec3 v_1) {
     int k_2 = 0;
     bool local_1 = false;
     bool loop_init = true;
@@ -288,8 +288,8 @@ R"(bool finite(vec3 v_1) {
     return true;
 }
 
-)",
-R"(bool valid(vec3 low, vec3 high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool valid(vec3 low, vec3 high) {
     bool local_2 = false;
     bool _e2 = finite(low);
     if (_e2) {
@@ -302,8 +302,8 @@ R"(bool valid(vec3 low, vec3 high) {
     return (((_e7 && (low.x <= high.x)) && (low.y <= high.y)) && (low.z <= high.z));
 }
 
-)",
-R"(bool right(uvec4 node, uint at_1, uint end, uint entries) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool right(uvec4 node, uint at_1, uint end, uint entries) {
     if ((((node.w > 1u) || (node.z <= at_1)) || (node.z > end))) {
         return false;
     }
@@ -313,13 +313,13 @@ R"(bool right(uvec4 node, uint at_1, uint end, uint entries) {
     return ((((node.y <= 64u) && (node.x <= entries)) && (node.y <= (entries - node.x))) && (node.z == (at_1 + 1u)));
 }
 
-)",
-R"(bool meet(vec3 a_low, vec3 a_high, vec3 b_low, vec3 b_high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool meet(vec3 a_low, vec3 a_high, vec3 b_low, vec3 b_high) {
     return !(((((((a_high.x < b_low.x) || (b_high.x < a_low.x)) || (a_high.y < b_low.y)) || (b_high.y < a_low.y)) || (a_high.z < b_low.z)) || (b_high.z < a_low.z)));
 }
 
-)",
-R"(S1_Item whole_buf0_(uint at_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Item whole_buf0_(uint at_2) {
     uvec4 _e5 = b_nodes[(at_2 * 3u)];
     vec4 _e6 = floats(_e5);
     uvec4 _e13 = b_nodes[((at_2 * 3u) + 1u)];
@@ -328,8 +328,8 @@ R"(S1_Item whole_buf0_(uint at_2) {
     return S1_Item(_e6, _e14, _e21);
 }
 
-)",
-R"(S1_Item node_of_buf1_(uint at_3, bool packed_, vec4 frame_low, vec4 frame_high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Item node_of_buf1_(uint at_3, bool packed_, vec4 frame_low, vec4 frame_high) {
     S1_Item node_1 = S1_Item(vec4(0.0), vec4(0.0), uvec4(0u));
     int a = 0;
     if (!(packed_)) {
@@ -388,8 +388,8 @@ R"(S1_Item node_of_buf1_(uint at_3, bool packed_, vec4 frame_low, vec4 frame_hig
     return _e91;
 }
 
-)",
-R"(S1_Item root_of_buf2_(uint at_4, bool packed_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Item root_of_buf2_(uint at_4, bool packed_1) {
     if (packed_1) {
         uvec4 a_1 = b_nodes[(at_4 * 2u)];
         uvec4 b = b_nodes[((at_4 * 2u) + 1u)];
@@ -399,8 +399,8 @@ R"(S1_Item root_of_buf2_(uint at_4, bool packed_1) {
     return _e36;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint at = 0u;
     int step_ = 0;
@@ -610,7 +610,7 @@ R"(void main() {
     }
 }
 
-)"};
+)")};
 
 inline Kernel query() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}),

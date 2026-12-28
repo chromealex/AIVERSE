@@ -53,7 +53,7 @@ struct SpectraFxBackendDecision {
 // The implemented GPU backend currently handles only simple world-space,
 // unsorted alpha/additive billboards and simple world-Y ground plane bounce.
 // Vulkan and GLES 3.1 are opt-in (same kernel body as Metal, see
-// SpectraFxComputeShaders.h). Auto keeps the historical CPU path there.
+// engine/compute/shaders/particles.fdg). Auto keeps the historical CPU path there.
 // Feedback and sorted alpha require the Metal extensions.
 // Mesh/scene/terrain/depth collisions still stay CPU.
 inline SpectraFxBackendDecision chooseSpectraFxBackend(

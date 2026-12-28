@@ -240,38 +240,38 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* mas
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 extra;
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_seeds[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { int b_sites[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { int b_sites[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { int b_starts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { int b_starts[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { int b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { int b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(int up(int a, int b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int up(int a, int b) {
     if ((a >= 0)) {
         return (((a + b) - 1) / b);
     }
     return -((-(a) / b));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     int count = 0;
     int q = 0;
@@ -393,18 +393,18 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 extra;
 };
 layout(std430, binding = 0) readonly buffer Block0 { int b_rows[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uvec2 b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uvec2 b_out[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     int count_1 = 0;
     int q_1 = 0;
@@ -530,14 +530,14 @@ R"(void main() {
     return;
 }
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uvec2 b_inside[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uvec2 b_inside[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uvec2 b_outside[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uvec2 b_outside[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     uint i = id_2.x;
     uint _e5 = b_params.info.x;
@@ -553,21 +553,21 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 extra;
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_passable[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_source[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_source[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_out[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     Params params = b_params;
     uint i = id_3.x;
@@ -580,14 +580,14 @@ R"(void main() {
     return;
 }
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_now[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_now[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_next[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_next[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_4 = gl_GlobalInvocationID;
     uint best = 0u;
     int dy = -1;
@@ -672,18 +672,18 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 extra;
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_mask[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { int b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { int b_out[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_5 = gl_GlobalInvocationID;
     bool local_1 = false;
     Params params = b_params;
@@ -702,14 +702,14 @@ R"(void main() {
     return;
 }
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_seeds[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_seeds[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { int b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { int b_out[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_6 = gl_GlobalInvocationID;
     uint _e5 = b_params.extra.w;
     if ((id_6.x >= _e5)) {
@@ -725,17 +725,17 @@ R"(void main() {
     }
 }
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { int b_now[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { int b_now[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { int b_next[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { int b_next[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uint b_flags[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uint b_flags[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_7 = gl_GlobalInvocationID;
     int best_1 = 0;
     int dz = -1;
@@ -846,7 +846,7 @@ R"(void main() {
     }
 }
 
-)"};
+)")};
 
 inline Kernel rowDistances() {
     return {joined(kMetal, {0, 1, 2}),

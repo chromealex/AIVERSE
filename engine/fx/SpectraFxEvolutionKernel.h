@@ -1,5 +1,5 @@
 // SpectraFX particle evolution kernel, C++ twin of the Metal/GLSL compute
-// kernel in SpectraFxComputeShaders.h (kSpectraFxComputeMetal / GLSL).
+// kernel in engine/compute/shaders/particles.fdg.
 //
 // ONE authored emitter asset (fx/gpu/<name>.json) runs either on the GPU
 // compute kernel or, when compute is unavailable or the asset/host asks for
@@ -8,8 +8,8 @@
 // renderer, so CPU and GPU results agree within float tolerance
 // (tests/spectrafx_cpu_gpu_parity.mm checks this on a real Metal device).
 //
-// Keep this function and the shader strings in lockstep: every arithmetic
-// step below mirrors one line of cs_main, in the same order.
+// Keep this function and `moved` there in lockstep: every arithmetic
+// step below mirrors one line of it, in the same order.
 #pragma once
 #include <algorithm>
 #include "../render/Math3D.h"

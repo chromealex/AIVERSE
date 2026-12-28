@@ -115,11 +115,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], device uint* words [[b
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Bounds {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Bounds {
     vec4 low;
     vec4 high;
 };
@@ -131,23 +131,23 @@ struct Params {
 };
 shared uint query_group_count[1];
 
-)",
-R"(shared uint query_group_first[1];
+)"),
+NEMI_COMPUTE_GLSL(R"(shared uint query_group_first[1];
 
-)",
-R"(layout(std430, binding = 0) readonly buffer Block0 { S1_Bounds b_boxes[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 0) readonly buffer Block0 { S1_Bounds b_boxes[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_seen[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_seen[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_counters[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_counters[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(bool finite(vec3 v) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool finite(vec3 v) {
     int k_1 = 0;
     bool local_3 = false;
     bool loop_init = true;
@@ -179,8 +179,8 @@ R"(bool finite(vec3 v) {
     return true;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uvec3 local = gl_LocalInvocationID;
     bool emit = false;
@@ -289,17 +289,17 @@ R"(void main() {
     }
 }
 
-)",
-R"(struct Reset {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Reset {
     uvec4 info;
 };
 layout(std430, binding = 0) buffer Block0 { uint b_words[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Reset b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Reset b_params; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     uint _e5 = b_params.info.x;
     if ((id_1.x < _e5)) {
@@ -310,7 +310,7 @@ R"(void main() {
     }
 }
 
-)"};
+)")};
 
 inline Kernel query() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7}),

@@ -321,11 +321,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], device int4* bodies [[
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Axes {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Axes {
     ivec3 x;
     ivec3 y;
     ivec3 z;
@@ -337,14 +337,14 @@ struct Params {
 };
 layout(std430, binding = 0) buffer Block0 { ivec4 b_bodies[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { ivec4 b_spins[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { ivec4 b_spins[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(Axes rows(ivec4 q) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Axes rows(ivec4 q) {
     int xx = ((q.x * q.x) >> 14u);
     int yy = ((q.y * q.y) >> 14u);
     int zz = ((q.z * q.z) >> 14u);
@@ -357,21 +357,21 @@ R"(Axes rows(ivec4 q) {
     return Axes(ivec3((16384 - (2 * (yy + zz))), (2 * (xy - zw)), (2 * (xz + yw))), ivec3((2 * (xy + zw)), (16384 - (2 * (xx + zz))), (2 * (yz - xw))), ivec3((2 * (xz - yw)), (2 * (yz + xw)), (16384 - (2 * (xx + yy)))));
 }
 
-)",
-R"(int part_of(int a, int h) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int part_of(int a, int h) {
     return ((abs(a) * (h >> 14u)) + ((abs(a) * (h & 16383)) >> 14u));
 }
 
-)",
-R"(int along(ivec3 row, ivec3 h_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int along(ivec3 row, ivec3 h_1) {
     int _e4 = part_of(row.x, h_1.x);
     int _e7 = part_of(row.y, h_1.y);
     int _e11 = part_of(row.z, h_1.z);
     return ((_e4 + _e7) + _e11);
 }
 
-)",
-R"(ivec4 extent(ivec4 q_1, ivec4 half_) {
+)"),
+NEMI_COMPUTE_GLSL(R"(ivec4 extent(ivec4 q_1, ivec4 half_) {
     Axes _e2 = rows(q_1);
     int _e5 = along(_e2.x, half_.xyz);
     int _e8 = along(_e2.y, half_.xyz);
@@ -379,8 +379,8 @@ R"(ivec4 extent(ivec4 q_1, ivec4 half_) {
     return ivec4(_e5, _e8, _e11, 0);
 }
 
-)",
-R"(uint whole_root(uint a_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint whole_root(uint a_1) {
     uint n = 0u;
     uint r = 0u;
     uint b = 1073741824u;
@@ -427,8 +427,8 @@ R"(uint whole_root(uint a_1) {
     return _e36;
 }
 
-)",
-R"(ivec4 turned(ivec4 q_2, ivec4 w) {
+)"),
+NEMI_COMPUTE_GLSL(R"(ivec4 turned(ivec4 q_2, ivec4 w) {
     int x = (q_2.x + ((((w.x * q_2.w) + (w.y * q_2.z)) - (w.z * q_2.y)) >> 15u));
     int y = (q_2.y + ((((-(w.x) * q_2.z) + (w.y * q_2.w)) + (w.z * q_2.x)) >> 15u));
     int z = (q_2.z + ((((w.x * q_2.y) - (w.y * q_2.x)) + (w.z * q_2.w)) >> 15u));
@@ -441,8 +441,8 @@ R"(ivec4 turned(ivec4 q_2, ivec4 w) {
     return ivec4(((x * 16384) / l), ((y * 16384) / l), ((z * 16384) / l), ((s * 16384) / l));
 }
 
-)",
-R"(ivec4 fall_over(ivec4 q_3, ivec4 half_1, ivec4 spin_3, int rate) {
+)"),
+NEMI_COMPUTE_GLSL(R"(ivec4 fall_over(ivec4 q_3, ivec4 half_1, ivec4 spin_3, int rate) {
     ivec3 axis_1 = ivec3(0);
     int least = 0;
     if ((rate <= 0)) {
@@ -471,13 +471,13 @@ R"(ivec4 fall_over(ivec4 q_3, ivec4 half_1, ivec4 spin_3, int rate) {
     return ivec4((((-(way_1) * _e58) * rate) / 16384), 0, (((way_1 * _e64) * rate) / 16384), 0);
 }
 
-)",
-R"(bool is_slow(ivec4 speed_3, int limit) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool is_slow(ivec4 speed_3, int limit) {
     return (((abs(speed_3.x) + abs(speed_3.y)) + abs(speed_3.z)) < limit);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     ivec4 at = ivec4(0);
     ivec4 rest = ivec4(0);
@@ -611,25 +611,25 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     ivec4 motion;
     ivec4 limits;
     ivec4 shape;
 };
 layout(std430, binding = 0) readonly buffer Block0 { ivec4 b_bodies[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { ivec4 b_spins[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { ivec4 b_spins[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { ivec4 b_boxes[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { ivec4 b_boxes[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { ivec4 b_contacts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { ivec4 b_contacts[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     ivec4 speed_1 = ivec4(0);
     ivec4 spin_1 = ivec4(0);
@@ -826,11 +826,11 @@ R"(void main() {
     return;
 }
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { ivec4 b_contacts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { ivec4 b_contacts[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     ivec4 at_1 = ivec4(0);
     ivec4 speed_2 = ivec4(0);
@@ -901,7 +901,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel moveBodies() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}),

@@ -138,9 +138,8 @@ int main() {
         check(device->waitIdle(),"storage teardown idle barrier");
         device->destroyBuffer(storage);
 
-        const auto sharedCompute=device->createCompute(
-            {nemi::fx::kSpectraFxComputeMetal,nullptr,
-             "SpectraFX RHI shared GPU evolution"});
+        const auto sharedCompute=nemi::compute::createPipeline(
+            *device,nemi::compute::particles::moveToImage(),"SpectraFX RHI shared GPU evolution");
         check(sharedCompute.valid(),"production Metal compute pipeline");
         nemi::fx::SpectraFxGpuBillboardRenderer renderer;
         check(renderer.init(*device),"production gfx::Device billboard pipelines");

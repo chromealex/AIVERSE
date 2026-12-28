@@ -232,11 +232,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Node* nod
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Hit {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Hit {
     bool hit;
     float t;
 };
@@ -260,30 +260,30 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { Node b_nodes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { Body b_bodies[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { Body b_bodies[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { Shape b_shapes[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { Shape b_shapes[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uvec2 b_hits[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uvec2 b_hits[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(S1_Hit miss() {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Hit miss() {
     return S1_Hit(false, 0.0);
 }
 
-)",
-R"(S1_Hit at(float t) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Hit at(float t) {
     return S1_Hit(true, t);
 }
 
-)",
-R"(S1_Hit enter(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Hit enter(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) {
     float near = 0.0;
     float far = 0.0;
     int a = 0;
@@ -352,8 +352,8 @@ R"(S1_Hit enter(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) {
     return _e71;
 }
 
-)",
-R"(S1_Hit edge(vec3 o_1, vec3 d_1, int axis, float p, float q, float low_1, float high_1, float radius, float from_1, float to_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Hit edge(vec3 o_1, vec3 d_1, int axis, float p, float q, float low_1, float high_1, float radius, float from_1, float to_1) {
     bool local_3 = false;
     int _e11 = (axis + 1);
     int next = (_e11 - 3 * (_e11 / 3));
@@ -402,8 +402,8 @@ R"(S1_Hit edge(vec3 o_1, vec3 d_1, int axis, float p, float q, float low_1, floa
     return _e80;
 }
 
-)",
-R"(S1_Hit ball(vec3 o_2, vec3 d_2, vec3 centre, float radius_1, float from_2, float to_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Hit ball(vec3 o_2, vec3 d_2, vec3 centre, float radius_1, float from_2, float to_2) {
     vec3 c = (o_2 - centre);
     float outside_1 = ((((c.x * c.x) + (c.y * c.y)) + (c.z * c.z)) - (radius_1 * radius_1));
     if ((outside_1 <= 0.0)) {
@@ -430,8 +430,8 @@ R"(S1_Hit ball(vec3 o_2, vec3 d_2, vec3 centre, float radius_1, float from_2, fl
     return _e66;
 }
 
-)",
-R"(S1_Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
     S1_Hit best_1 = S1_Hit(false, 0.0);
     int a_1 = 0;
     vec3 l = vec3(0.0);
@@ -562,8 +562,8 @@ R"(S1_Hit cast_(Shape s, vec3 box_low, vec3 box_high, float to_3) {
     return _e167;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint best = 4294967295u;
     float best_t = 0.0;
@@ -708,7 +708,7 @@ R"(void main() {
     }
 }
 
-)"};
+)")};
 
 inline Kernel firstHits() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}),

@@ -4,7 +4,8 @@
 // count. No GPU->CPU readback. A regular instanced draw remains the fallback.
 // Owner must release() before gfx::Device teardown.
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/particles.h"
 
 #include <array>
 #include <cstddef>
@@ -14,59 +15,6 @@
 #include "SpectraFxGpuEvolution.h"
 
 namespace nemi::fx {
-
-#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
-inline constexpr const char* kSpectraFxCompactMetal = "";
-#else
-inline constexpr const char* kSpectraFxCompactMetal = R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-
-struct DrawArgs {
-    uint indexCount;
-    uint instanceCount;
-    uint firstIndex;
-    int baseVertex;
-    uint firstInstance;
-};
-struct Params {
-    uint count;
-    uint width;
-    uint mode;
-    uint padding;
-};
-
-kernel void cs_main(uint tid [[thread_position_in_grid]],
-                    device atomic_uint* count [[buffer(0)]],
-                    device DrawArgs* command [[buffer(1)]],
-                    constant Params& params [[buffer(8)]],
-                    texture2d<float, access::read> positions [[texture(0)]],
-                    texture2d<float, access::write> denseIndices [[texture(1)]]) {
-    if (params.mode == 0u) {
-        if (tid >= params.count) return;
-        const float4 pos = positions.read(uint2(tid % params.width,
-                                                tid / params.width));
-        if (pos.w <= 0.0f) return;
-        const uint dense = atomic_fetch_add_explicit(
-            &count[0], 1u, memory_order_relaxed);
-        if (dense < params.count) {
-            // All uint32 slot indices <=65535 round-trip exactly in float32.
-            denseIndices.write(float4(float(tid), 0.0f, 0.0f, 1.0f),
-                               uint2(dense % params.width, dense / params.width));
-        }
-    } else if (tid == 0u) {
-        DrawArgs args;
-        args.indexCount = 6u;
-        args.instanceCount = min(atomic_load_explicit(
-            &count[0], memory_order_relaxed), params.count);
-        args.firstIndex = 0u;
-        args.baseVertex = 0;
-        args.firstInstance = 0u;
-        command[0] = args;
-    }
-}
-)MSL";
-#endif
 
 class SpectraFxGpuCompaction {
 public:
@@ -95,8 +43,8 @@ public:
         capacity_ = capacity;
         ownsCompute_=!sharedCompute.valid();
         compute_=sharedCompute.valid()?sharedCompute:
-            device.createCompute({kSpectraFxCompactMetal,nullptr,
-                                  "SpectraFX GPU live-slot compact"});
+            compute::createPipeline(device, compute::particles::packSeen(),
+                                    "SpectraFX GPU live-slot compact");
         if (!compute_.valid()) {
             error_ = device.lastError();
             release();
@@ -165,11 +113,15 @@ public:
             }
             device_->setComputeBuffer(0, frame.counter);
             device_->setComputeBuffer(1, frame.command);
-            device_->setComputeTexture(0, particles.positionTexture());
-            device_->setComputeTexture(1, frame.indices);
+            const bool bound = device_->bindComputeStorageTexture(0, frame.indices);
+            device_->setComputeTexture(1, particles.positionTexture());
             device_->setComputeUniforms(&params, sizeof(params));
-            device_->dispatch(mode == 0 ? capacity_ : 1u);
+            if (bound) device_->dispatch(mode == 0 ? capacity_ : 1u);
             device_->endCompute();
+            if (!bound) {
+                error_ = "SpectraFX GPU compaction output texture cannot be written";
+                return false;
+            }
         }
         frame.preparedSerial = serial;
         frame.sourceTexture = particles.positionTexture();

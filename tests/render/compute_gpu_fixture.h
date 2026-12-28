@@ -59,6 +59,7 @@ inline int run(gfx::Device& d, int argc, char** argv){
         runTerrainBrush(d);
         runModelingImage(d);
         runFxEvolution(d);
+        runFxSortAndPack(d);
         runVideoColor(d);
         runHeat(d);
         runGround(d);

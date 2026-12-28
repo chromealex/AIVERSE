@@ -558,11 +558,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device S1_Node* 
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S5_Wide {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S5_Wide {
     uint low;
     uint high;
 };
@@ -638,29 +638,29 @@ struct Out {
 };
 layout(std430, binding = 0) readonly buffer Block0 { S1_Node b_nodes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { Triangle b_triangles[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { Triangle b_triangles[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { Material b_materials[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { Material b_materials[]; };
 
-)",
-R"(layout(std430, binding = 3) readonly buffer Block3 { Lamp b_lamps[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) readonly buffer Block3 { Lamp b_lamps[]; };
 
-)",
-R"(layout(std430, binding = 4) readonly buffer Block4 { uint b_texels[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) readonly buffer Block4 { uint b_texels[]; };
 
-)",
-R"(layout(std430, binding = 5) readonly buffer Block5 { Texel b_points[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 5) readonly buffer Block5 { Texel b_points[]; };
 
-)",
-R"(layout(std430, binding = 6) buffer Block6 { Out b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 6) buffer Block6 { Out b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(S5_Wide product_u32_(uint a, uint b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S5_Wide product_u32_(uint a, uint b) {
     uint a0_ = (a & 65535u);
     uint a1_ = (a >> 16u);
     uint b0_ = (b & 65535u);
@@ -672,8 +672,8 @@ R"(S5_Wide product_u32_(uint a, uint b) {
     return S5_Wide(((p00_ & 65535u) | (middle << 16u)), ((((a1_ * b1_) + (p01_ >> 16u)) + (p10_ >> 16u)) + (middle >> 16u)));
 }
 
-)",
-R"(S5_Wide after(S5_Wide state_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S5_Wide after(S5_Wide state_1) {
     S5_Wide b_2_ = S5_Wide(1284865837u, 1481765933u);
     S5_Wide _e6 = product_u32_(state_1.low, b_2_.low);
     S5_Wide _e11 = product_u32_(state_1.low, b_2_.high);
@@ -684,8 +684,8 @@ R"(S5_Wide after(S5_Wide state_1) {
     return S5_Wide(low_6_, ((a_4_.high + b_5_.high) + ((low_6_ < a_4_.low) ? 1u : 0u)));
 }
 
-)",
-R"(S5_Wide bits_down(S5_Wide a_1, uint k) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S5_Wide bits_down(S5_Wide a_1, uint k) {
     if ((k >= 32u)) {
         uint low_7_ = (a_1.high >> uint((k - 32u)));
         return S5_Wide(low_7_, 0u);
@@ -693,8 +693,8 @@ R"(S5_Wide bits_down(S5_Wide a_1, uint k) {
     return S5_Wide(((a_1.low >> uint(k)) | (a_1.high << uint((32u - k)))), (a_1.high >> uint(k)));
 }
 
-)",
-R"(float part(S5_Wide state_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float part(S5_Wide state_2) {
     S5_Wide _e2 = bits_down(state_2, 18u);
     S5_Wide _e11 = bits_down(S5_Wide((_e2.low ^ state_2.low), (_e2.high ^ state_2.high)), 27u);
     uint x_11_ = _e11.low;
@@ -702,8 +702,8 @@ R"(float part(S5_Wide state_2) {
     return (float((((x_11_ >> uint(turn_12_)) | (x_11_ << uint(((32u - turn_12_) & 31u)))) >> 8u)) * 5.9604645e-8);
 }
 
-)",
-R"(vec3 direction(vec3 a_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 direction(vec3 a_2) {
     float l = length(a_2);
     if ((l > 1e-8)) {
         return (a_2 * (1.0 / l));
@@ -711,8 +711,8 @@ R"(vec3 direction(vec3 a_2) {
     return vec3(0.0, 1.0, 0.0);
 }
 
-)",
-R"(vec3 around(vec3 n, float r, float z, float part_var) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 around(vec3 n, float r, float z, float part_var) {
     float s_2 = ((n.z >= 0.0) ? 1.0 : -1.0);
     float a_6 = (-1.0 / (s_2 + n.z));
     float b_1 = ((n.x * n.y) * a_6);
@@ -721,24 +721,24 @@ R"(vec3 around(vec3 n, float r, float z, float part_var) {
     return _e49;
 }
 
-)",
-R"(vec3 half_sphere(vec3 n_1, float u1_, float u2_) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 half_sphere(vec3 n_1, float u1_, float u2_) {
     vec3 _e9 = around(n_1, sqrt(u1_), sqrt(max(0.0, (1.0 - u1_))), u2_);
     return _e9;
 }
 
-)",
-R"(float _not_zero(float a_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float _not_zero(float a_3) {
     return ((abs(a_3) > 1e-12) ? a_3 : 1e-12);
 }
 
-)",
-R"(S3_Meet triangle_none() {
+)"),
+NEMI_COMPUTE_GLSL(R"(S3_Meet triangle_none() {
     return S3_Meet(-1.0, 0.0, 0.0);
 }
 
-)",
-R"(S3_Meet meet(vec3 from, vec3 way, vec3 corner, vec3 edge1_, vec3 edge2_) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S3_Meet meet(vec3 from, vec3 way, vec3 corner, vec3 edge1_, vec3 edge2_) {
     vec3 p = cross(way, edge2_);
     float det = dot(edge1_, p);
     if ((abs(det) < 1e-12)) {
@@ -761,38 +761,38 @@ R"(S3_Meet meet(vec3 from, vec3 way, vec3 corner, vec3 edge1_, vec3 edge2_) {
     return S3_Meet((dot(edge2_, q) * scale), u_2, v_2);
 }
 
-)",
-R"(vec3 color(uint c) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 color(uint c) {
     return (vec3(float((c & 255u)), float(((c >> 8u) & 255u)), float(((c >> 16u) & 255u))) * 0.003921569);
 }
 
-)",
-R"(float linear(uint c_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float linear(uint c_1) {
     float s_4 = (float((c_1 & 255u)) / 255.0);
     return (s_4 * ((s_4 * ((s_4 * 0.30530602) + 0.6821711)) + 0.012522878));
 }
 
-)",
-R"(vec3 to_sun(Params params, float u1_1, float u2_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 to_sun(Params params, float u1_1, float u2_1) {
     float c_3 = (1.0 - (u1_1 * (1.0 - params.sun.w)));
     vec3 _e18 = around(params.sun.xyz, sqrt(max(0.0, (1.0 - (c_3 * c_3)))), c_3, u2_1);
     return _e18;
 }
 
-)",
-R"(float brightness(vec3 c_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float brightness(vec3 c_2) {
     return (((0.2126 * c_2.x) + (0.7152 * c_2.y)) + (0.0722 * c_2.z));
 }
 
-)",
-R"(vec2 uv_at_buf0_(uint i, float u, float v) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec2 uv_at_buf0_(uint i, float u, float v) {
     vec4 a_7 = b_triangles[i].uv01_;
     vec4 _e18 = b_triangles[i].uv2_;
     return (((a_7.xy * ((1.0 - u) - v)) + (a_7.zw * u)) + (_e18.xy * v));
 }
 
-)",
-R"(uint texel_buf1_(uvec4 texture_, vec2 uv) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint texel_buf1_(uvec4 texture_, vec2 uv) {
     int w = int(texture_.y);
     int h = int(texture_.z);
     int x = min((w - 1), int(((uv.x - floor(uv.x)) * float(w))));
@@ -801,8 +801,8 @@ R"(uint texel_buf1_(uvec4 texture_, vec2 uv) {
     return _e33;
 }
 
-)",
-R"(bool is_hole_buf2_(uint i_1, float u_1, float v_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool is_hole_buf2_(uint i_1, float u_1, float v_1) {
     uint m = b_triangles[i_1].colors.w;
     uvec4 texture_1 = b_materials[m].texture_;
     if (((texture_1.w & 8u) == 0u)) {
@@ -814,8 +814,8 @@ R"(bool is_hole_buf2_(uint i_1, float u_1, float v_1) {
     return ((float((_e19 >> 24u)) / 255.0) < _e29);
 }
 
-)",
-R"(Hit trace_buf3_(uint count, vec3 from_1, vec3 way_1, float far, bool any_) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Hit trace_buf3_(uint count, vec3 from_1, vec3 way_1, float far, bool any_) {
     Hit hit = Hit(0.0, 0.0, 0.0, 0u, false);
     uint stack[64] = uint[64](0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
     int depth = 1;
@@ -907,8 +907,8 @@ R"(Hit trace_buf3_(uint count, vec3 from_1, vec3 way_1, float far, bool any_) {
     return _e206;
 }
 
-)",
-R"(Light lamps_at_buf4_(Params params_1, vec3 at, vec3 n_2, bool baked) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Light lamps_at_buf4_(Params params_1, vec3 at, vec3 n_2, bool baked) {
     vec3 sum_1 = vec3(0.0);
     vec3 moment_1 = vec3(0.0);
     int i_2 = 0;
@@ -981,8 +981,8 @@ R"(Light lamps_at_buf4_(Params params_1, vec3 at, vec3 n_2, bool baked) {
     return Light(_e124, _e125);
 }
 
-)",
-R"(vec3 albedo_at_buf5_(Hit hit_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 albedo_at_buf5_(Hit hit_1) {
     vec3 a_5 = vec3(0.0);
     uvec4 colors = b_triangles[hit_1.item].colors;
     uvec4 texture_2 = b_materials[colors.w].texture_;
@@ -1008,8 +1008,8 @@ R"(vec3 albedo_at_buf5_(Hit hit_1) {
     return min(_e73, vec3(0.98));
 }
 
-)",
-R"(Path path_buf6_(Params params_2, vec3 start, vec3 first, S5_Wide state_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Path path_buf6_(Params params_2, vec3 start, vec3 first, S5_Wide state_3) {
     Path out_ = Path(vec3(0.0), 0.0, false, S5_Wide(0u, 0u));
     vec3 from_2 = vec3(0.0);
     vec3 way_2 = vec3(0.0);
@@ -1140,8 +1140,8 @@ R"(Path path_buf6_(Params params_2, vec3 start, vec3 first, S5_Wide state_3) {
     return _e229;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     S5_Wide state = S5_Wide(0u, 0u);
     vec3 sum = vec3(0.0);
@@ -1313,7 +1313,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel bake() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44}),

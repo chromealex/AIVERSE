@@ -108,11 +108,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Box* boxe
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Cascade {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Cascade {
     vec4 light;
     vec4 u;
     vec4 v;
@@ -131,17 +131,17 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { Box b_boxes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { Cascade b_cascades[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { Cascade b_cascades[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_masks[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_masks[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(Range along_hull_buf0_(uint c, uint corners, vec2 axis) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Range along_hull_buf0_(uint c, uint corners, vec2 axis) {
     Range r = Range(3.4e38, -3.4e38);
     int k_3 = 0;
     int k_end1_ = int(corners);
@@ -171,8 +171,8 @@ R"(Range along_hull_buf0_(uint c, uint corners, vec2 axis) {
     return _e39;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint mask = 0u;
     int n = 0;
@@ -369,7 +369,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel casters() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5}),

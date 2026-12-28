@@ -251,11 +251,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], device uint* weights [
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     ivec4 rect;
     vec4 brush;
@@ -265,27 +265,27 @@ R"(struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { int b_grid[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { float b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { float b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(float distance_to(Params params, int x_1, int z_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float distance_to(Params params, int x_1, int z_1) {
     float dx = (float(x_1) - params.brush.x);
     float dz = (float(z_1) - params.brush.y);
     return sqrt(((dx * dx) + (dz * dz)));
 }
 
-)",
-R"(float fall(float d, float radius, float hardness) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float fall(float d, float radius, float hardness) {
     float t = clamp(((1.0 - (d / radius)) / max((1.0 - hardness), 0.01)), 0.0, 1.0);
     return ((t * t) * (3.0 - (2.0 * t)));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     float sum = 0.0;
     float weights = 0.0;
@@ -355,8 +355,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     ivec4 rect;
     vec4 brush;
@@ -372,17 +372,17 @@ struct Place {
 };
 layout(std430, binding = 0) readonly buffer Block0 { int b_grid[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { int b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { int b_out[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { float b_stamp[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { float b_stamp[]; };
 
-)",
-R"(layout(std430, binding = 3) readonly buffer Block3 { float b_mean[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) readonly buffer Block3 { float b_mean[]; };
 
-)",
-R"(Place place(Params params_1, uint i) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Place place(Params params_1, uint i) {
     int width = ((params_1.rect.z - params_1.rect.x) + 1);
     int height_var = ((params_1.rect.w - params_1.rect.y) + 1);
     if ((((width <= 0) || (height_var <= 0)) || (int(i) >= (width * height_var)))) {
@@ -394,8 +394,8 @@ R"(Place place(Params params_1, uint i) {
     return Place(x_5, z_3, uint(((z_3 * int(params_1.info.y)) + x_5)), true);
 }
 
-)",
-R"(float value(int x_2, int y, uint seed) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float value(int x_2, int y, uint seed) {
     uint h_1 = 0u;
     h_1 = (((uint(x_2) * 374761393u) + (uint(y) * 668265263u)) + (seed * 2246822519u));
     uint _e14 = h_1;
@@ -406,8 +406,8 @@ R"(float value(int x_2, int y, uint seed) {
     return ((float(((_e21 ^ (_e22 >> 16u)) & 65535u)) * 3.0518044e-5) - 1.0);
 }
 
-)",
-R"(float noise(float x_3, float y_1, uint seed_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float noise(float x_3, float y_1, uint seed_1) {
     float fx = 0.0;
     float fy = 0.0;
     int xi = int(floor(x_3));
@@ -434,8 +434,8 @@ R"(float noise(float x_3, float y_1, uint seed_1) {
     return (low + ((high - low) * _e52));
 }
 
-)",
-R"(int quantized(float h_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int quantized(float h_2) {
     int q = 0;
     float v = clamp((h_2 * 16.0), -32768.0, 32767.0);
     q = int(floor((v + 0.5)));
@@ -446,15 +446,15 @@ R"(int quantized(float h_2) {
     return min(max(_e19, -32768), 32767);
 }
 
-)",
-R"(float height_buf0_(Params params_2, int x_4, int z_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float height_buf0_(Params params_2, int x_4, int z_2) {
     int width_1 = int(params_2.info.y);
     int _e21 = b_grid[((min(max(z_2, 0), (int(params_2.info.z) - 1)) * width_1) + min(max(x_4, 0), (width_1 - 1)))];
     return (float(_e21) / 16.0);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     float h = 0.0;
     float sum_1 = 0.0;
@@ -638,8 +638,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     ivec4 rect;
     vec4 brush;
@@ -655,11 +655,11 @@ struct Place {
 };
 layout(std430, binding = 0) readonly buffer Block0 { int b_from[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { int b_grid[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { int b_grid[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     Params _e2 = b_params;
     Place _e4 = place(_e2, id_2.x);
@@ -672,8 +672,8 @@ R"(void main() {
     }
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     ivec4 rect;
     vec4 brush;
@@ -689,8 +689,8 @@ struct Place {
 };
 layout(std430, binding = 0) buffer Block0 { uint b_weights[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     uint word = 0u;
     int k_1 = 0;
@@ -733,7 +733,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel measure() {
     return {joined(kMetal, {0, 1, 2, 3, 4}),

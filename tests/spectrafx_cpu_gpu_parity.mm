@@ -1,7 +1,7 @@
 // SpectraFX CPU/GPU linkage acceptance on the production Metal RHI.
 //
 // One authored emitter asset, two simulators:
-//   GPU  = Metal compute kernel (kSpectraFxComputeMetal), positions stay on
+//   GPU  = Metal compute kernel (compute::particles::moveToImage), positions stay on
 //          the GPU and the billboard renderer samples them directly;
 //   CPU  = the CPU twin (spectraFxEvolveParticle) of the same kernel, packed
 //          into an RGBA32F texture and drawn by the SAME renderer.

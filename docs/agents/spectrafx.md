@@ -308,7 +308,7 @@ mandatory reading before working in this area). Newest entries are at the end.
 Entity effects are declared in rules/map/type/weapon/ability `"spectraFx"` data and presented by the shared
 `engine/fx/SpectraFxEntityEffects.h` in every host (RTS client, FPS client); never add a host-specific copy. A
 `fx/gpu/*.gpu.json` asset runs on the Metal kernel or its CPU twin (`SpectraFxEvolutionKernel.h`, keep in lockstep
-with `SpectraFxComputeShaders.h`); `spectrafx_cpu_gpu_parity` must stay green.
+with `engine/compute/shaders/particles.fdg`); `spectrafx_cpu_gpu_parity` must stay green.
 
 <!-- Historical incoming Inspector/SpectraFX branch contracts; current integration gates still apply. -->
 **Latest implementation handoff (Stage 44, actual standalone tests RUN):**
@@ -1205,7 +1205,7 @@ bake still calls the CPU path. Details: docs/compute-gpu.md "Offline mesh SDF ba
 
 ## 4.1.0 — single-body evolution twin and live entity effects (2026-12-12)
 
-The evolution kernel (`SpectraFxComputeShaders.h`) is now ONE body (`NEMI_SPFX_EVOLUTION_BODY`) with Metal, Vulkan
+The evolution kernel (`engine/compute/shaders/particles.fdg`) is now ONE body with Metal, Vulkan
 and new GLES 3.1 preludes; the Metal and Vulkan strings keep their names and bindings. `SpectraFxGpuEvolution` runs
 it on GLES through a storage buffer copied into the position texture; `chooseSpectraFxBackend` admits GLES only with
 an explicit GPU preference (like Vulkan); `SpectraFxHybridPlayback` does not share a program on GLES. Catalog row

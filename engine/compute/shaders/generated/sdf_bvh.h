@@ -149,11 +149,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device S1_Node* 
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Node {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Node {
     vec4 low;
     vec4 high;
     uvec4 info;
@@ -173,39 +173,39 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { S1_Node b_nodes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_order[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_order[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { Body b_bodies[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { Body b_bodies[]; };
 
-)",
-R"(layout(std430, binding = 3) readonly buffer Block3 { vec4 b_queries[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) readonly buffer Block3 { vec4 b_queries[]; };
 
-)",
-R"(layout(std430, binding = 4) buffer Block4 { vec4 b_results[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) buffer Block4 { vec4 b_results[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(uint none() {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint none() {
     return 4294967295u;
 }
 
-)",
-R"(float to_box(S1_Node n, vec3 p) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float to_box(S1_Node n, vec3 p) {
     vec3 d_1 = (p - clamp(p, n.low.xyz, n.high.xyz));
     return (((d_1.x * d_1.x) + (d_1.y * d_1.y)) + (d_1.z * d_1.z));
 }
 
-)",
-R"(float length_of(vec3 d) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float length_of(vec3 d) {
     return sqrt((((d.x * d.x) + (d.y * d.y)) + (d.z * d.z)));
 }
 
-)",
-R"(float to_body(Body s, vec3 p_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float to_body(Body s, vec3 p_1) {
     float outside = 0.0;
     float inside = -3.4e38;
     int k = 0;
@@ -256,8 +256,8 @@ R"(float to_body(Body s, vec3 p_1) {
     return (_e96 - s.c.x);
 }
 
-)",
-R"(Found nearest_buf0_(uint count, vec3 p_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Found nearest_buf0_(uint count, vec3 p_2) {
     float best = 3.4e38;
     uint body = 0u;
     uint stack[64] = uint[64](0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
@@ -339,8 +339,8 @@ R"(Found nearest_buf0_(uint count, vec3 p_2) {
     return Found(_e164, _e165);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     float t = 0.0;
     float hit = -1.0;
@@ -384,7 +384,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel query() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}),

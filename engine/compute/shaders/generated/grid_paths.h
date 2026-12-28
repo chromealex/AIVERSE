@@ -1386,11 +1386,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* cos
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Aim {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Aim {
     uint goal;
     bool from_goal;
     uint width;
@@ -1406,42 +1406,42 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_cost[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uvec4 b_queries[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uvec4 b_queries[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_scratch[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_scratch[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uvec4 b_items[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uvec4 b_items[]; };
 
-)",
-R"(layout(std430, binding = 4) buffer Block4 { uvec4 b_results[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) buffer Block4 { uvec4 b_results[]; };
 
-)",
-R"(layout(std430, binding = 5) buffer Block5 { uint b_path[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 5) buffer Block5 { uint b_path[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(uint none() {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint none() {
     return 4294967295u;
 }
 
-)",
-R"(uint links_none() {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint links_none() {
     return 4294967295u;
 }
 
-)",
-R"(uint sum(uint a_1, uint b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint sum(uint a_1, uint b) {
     uint _e3 = links_none();
     return (((a_1 + b) < a_1) ? _e3 : (a_1 + b));
 }
 
-)",
-R"(uint root(uint n_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint root(uint n_6) {
     uint left = 0u;
     uint r = 0u;
     uint bit = 1073741824u;
@@ -1488,8 +1488,8 @@ R"(uint root(uint n_6) {
     return _e36;
 }
 
-)",
-R"(uint distance_(uint width, uint unit, uint a_2, uint b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint distance_(uint width, uint unit, uint a_2, uint b_1) {
     int dx_6 = abs((int((a_2 - width * (a_2 / width))) - int((b_1 - width * (b_1 / width)))));
     int dy_6 = abs((int((a_2 / width)) - int((b_1 / width))));
     if ((unit == 0u)) {
@@ -1499,8 +1499,8 @@ R"(uint distance_(uint width, uint unit, uint a_2, uint b_1) {
     return (((10u * uint(max(dx_6, dy_6))) + (4u * uint(min(dx_6, dy_6)))) * unit);
 }
 
-)",
-R"(bool before(uvec4 a_3, uvec4 b_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool before(uvec4 a_3, uvec4 b_2) {
     if ((a_3.x != b_2.x)) {
         return (a_3.x < b_2.x);
     }
@@ -1513,31 +1513,31 @@ R"(bool before(uvec4 a_3, uvec4 b_2) {
     return (a_3.w < b_2.w);
 }
 
-)",
-R"(ivec2 way(int k_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(ivec2 way(int k_4) {
     if ((k_4 < 4)) {
         return ivec2(((k_4 < 2) ? (1 - (2 * k_4)) : 0), ((k_4 >= 2) ? (5 - (2 * k_4)) : 0));
     }
     return ivec2((((k_4 - 2 * (k_4 / 2)) == 0) ? 1 : -1), ((k_4 < 6) ? 1 : -1));
 }
 
-)",
-R"(uint length_(int k_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint length_(int k_5) {
     return ((k_5 >= 4) ? 14u : 10u);
 }
 
-)",
-R"(uint flag() {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint flag() {
     return 2147483648u;
 }
 
-)",
-R"(uint parent(uint p) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint parent(uint p) {
     return (p & 2147483647u);
 }
 
-)",
-R"(uint trace_buf0_(uint before_var, uint start, uint goal, uint at, uint room) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint trace_buf0_(uint before_var, uint start, uint goal, uint at, uint room) {
     uint count = 1u;
     uint c_5 = 0u;
     uint k_6 = 0u;
@@ -1590,8 +1590,8 @@ R"(uint trace_buf0_(uint before_var, uint start, uint goal, uint at, uint room) 
     return _e48;
 }
 
-)",
-R"(uvec4 load_buf1_(uint k_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 load_buf1_(uint k_7) {
     uint _e3 = b_cost[k_7];
     uint _e8 = b_cost[(k_7 + 1u)];
     uint _e13 = b_cost[(k_7 + 2u)];
@@ -1599,15 +1599,15 @@ R"(uvec4 load_buf1_(uint k_7) {
     return uvec4(_e3, _e8, _e13, _e18);
 }
 
-)",
-R"(uvec4 row_buf2_(uint table, uint list_1, uint j_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 row_buf2_(uint table, uint list_1, uint j_5) {
     uint _e8 = b_cost[table];
     uvec4 _e13 = load_buf1_(((table + 1u) + (4u * ((list_1 * _e8) + j_5))));
     return _e13;
 }
 
-)",
-R"(uint guess_buf3_(S1_Aim aim, uint cell) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint guess_buf3_(S1_Aim aim, uint cell) {
     uint best_1 = 0u;
     int e = 0;
     uint _e5 = distance_(aim.width, aim.unit, cell, aim.goal);
@@ -1640,8 +1640,8 @@ R"(uint guess_buf3_(S1_Aim aim, uint cell) {
     return _e38;
 }
 
-)",
-R"(void push_buf4_(uint base, uint n_7, uvec4 item) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void push_buf4_(uint base, uint n_7, uvec4 item) {
     uint k_8 = 0u;
     k_8 = n_7;
     while(true) {
@@ -1668,8 +1668,8 @@ R"(void push_buf4_(uint base, uint n_7, uvec4 item) {
     return;
 }
 
-)",
-R"(uint offer_buf5_(uint base_1, uint room_1, uint n_8, uvec4 item_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint offer_buf5_(uint base_1, uint room_1, uint n_8, uvec4 item_1) {
     if ((n_8 >= room_1)) {
         return n_8;
     }
@@ -1677,8 +1677,8 @@ R"(uint offer_buf5_(uint base_1, uint room_1, uint n_8, uvec4 item_1) {
     return (n_8 + 1u);
 }
 
-)",
-R"(uint first_buf6_(uint table_1, uint list_2, uint key) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint first_buf6_(uint table_1, uint list_2, uint key) {
     uint low = 0u;
     uint high = 0u;
     uint count_8 = b_cost[table_1];
@@ -1706,8 +1706,8 @@ R"(uint first_buf6_(uint table_1, uint list_2, uint key) {
     return _e30;
 }
 
-)",
-R"(bool grid_steps_free_buf7_(uint base_2, uint width_1, uint height, int x, int y) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool grid_steps_free_buf7_(uint base_2, uint width_1, uint height, int x, int y) {
     if (((((x < 0) || (y < 0)) || (x >= int(width_1))) || (y >= int(height)))) {
         return false;
     }
@@ -1715,8 +1715,8 @@ R"(bool grid_steps_free_buf7_(uint base_2, uint width_1, uint height, int x, int
     return (_e24 != 0u);
 }
 
-)",
-R"(bool may_step_buf8_(uint base_3, uint width_2, uint height_1, int x_1, int y_1, int nx, int ny) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool may_step_buf8_(uint base_3, uint width_2, uint height_1, int x_1, int y_1, int nx, int ny) {
     bool local_10 = false;
     bool _e7 = grid_steps_free_buf7_(base_3, width_2, height_1, nx, ny);
     if (!(_e7)) {
@@ -1736,8 +1736,8 @@ R"(bool may_step_buf8_(uint base_3, uint width_2, uint height_1, int x_1, int y_
     return _e19;
 }
 
-)",
-R"(int after_buf9_(uint base_4, uint width_3, uint height_2, uint u, int k_9) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int after_buf9_(uint base_4, uint width_3, uint height_2, uint u, int k_9) {
     ivec2 _e5 = way(k_9);
     int x_17 = int((u - width_3 * (u / width_3)));
     int y_17 = int((u / width_3));
@@ -1748,8 +1748,8 @@ R"(int after_buf9_(uint base_4, uint width_3, uint height_2, uint u, int k_9) {
     return ((((y_17 + _e5.y) * int(width_3)) + x_17) + _e5.x);
 }
 
-)",
-R"(uvec4 pop_buf10_(uint base_5, uint n_9) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 pop_buf10_(uint base_5, uint n_9) {
     uint k_10 = 0u;
     uint c_6 = 0u;
     uvec4 child = uvec4(0u);
@@ -1802,8 +1802,8 @@ R"(uvec4 pop_buf10_(uint base_5, uint n_9) {
     return top;
 }
 
-)",
-R"(void weigh_buf11_(S1_Aim aim_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void weigh_buf11_(S1_Aim aim_1) {
     int e_1 = 0;
     int turn = 0;
     uint best_2 = 0u;
@@ -1929,8 +1929,8 @@ R"(void weigh_buf11_(S1_Aim aim_1) {
     return;
 }
 
-)",
-R"(bool closed_buf12_(uint count_1, uint start_1, uint goal_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool closed_buf12_(uint count_1, uint start_1, uint goal_1) {
     bool local_11 = false;
     if (((start_1 >= count_1) || (goal_1 >= count_1))) {
         return true;
@@ -1946,8 +1946,8 @@ R"(bool closed_buf12_(uint count_1, uint start_1, uint goal_1) {
     return _e21;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint edges = 0u;
     int c = 0;
@@ -2154,8 +2154,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(uint trace_buf0_res(uint before_var_1, uint start_2, uint goal_2, uint at_1, uint room_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint trace_buf0_res(uint before_var_1, uint start_2, uint goal_2, uint at_1, uint room_2) {
     uint count_2 = 1u;
     uint c_7 = 0u;
     uint k_11 = 0u;
@@ -2208,8 +2208,8 @@ R"(uint trace_buf0_res(uint before_var_1, uint start_2, uint goal_2, uint at_1, 
     return _e48;
 }
 
-)",
-R"(void push_buf1_(uint base_6, uint n_10, uvec4 item_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void push_buf1_(uint base_6, uint n_10, uvec4 item_2) {
     uint k_12 = 0u;
     k_12 = n_10;
     while(true) {
@@ -2236,8 +2236,8 @@ R"(void push_buf1_(uint base_6, uint n_10, uvec4 item_2) {
     return;
 }
 
-)",
-R"(uint offer_buf2_(uint base_7, uint room_3, uint n_11, uvec4 item_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint offer_buf2_(uint base_7, uint room_3, uint n_11, uvec4 item_3) {
     if ((n_11 >= room_3)) {
         return n_11;
     }
@@ -2245,8 +2245,8 @@ R"(uint offer_buf2_(uint base_7, uint room_3, uint n_11, uvec4 item_3) {
     return (n_11 + 1u);
 }
 
-)",
-R"(uvec4 load_buf3_(uint k_13) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 load_buf3_(uint k_13) {
     uint _e3 = b_cost[k_13];
     uint _e8 = b_cost[(k_13 + 1u)];
     uint _e13 = b_cost[(k_13 + 2u)];
@@ -2254,15 +2254,15 @@ R"(uvec4 load_buf3_(uint k_13) {
     return uvec4(_e3, _e8, _e13, _e18);
 }
 
-)",
-R"(uvec4 row_buf4_(uint table_2, uint list_3, uint j_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 row_buf4_(uint table_2, uint list_3, uint j_6) {
     uint _e8 = b_cost[table_2];
     uvec4 _e13 = load_buf3_(((table_2 + 1u) + (4u * ((list_3 * _e8) + j_6))));
     return _e13;
 }
 
-)",
-R"(uint guess_buf5_(S1_Aim aim_2, uint cell_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint guess_buf5_(S1_Aim aim_2, uint cell_1) {
     uint best_3 = 0u;
     int e_3 = 0;
     uint _e5 = distance_(aim_2.width, aim_2.unit, cell_1, aim_2.goal);
@@ -2295,8 +2295,8 @@ R"(uint guess_buf5_(S1_Aim aim_2, uint cell_1) {
     return _e38;
 }
 
-)",
-R"(uint first_buf6_res(uint table_3, uint list_4, uint key_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint first_buf6_res(uint table_3, uint list_4, uint key_1) {
     uint low_1 = 0u;
     uint high_1 = 0u;
     uint count_8 = b_cost[table_3];
@@ -2324,8 +2324,8 @@ R"(uint first_buf6_res(uint table_3, uint list_4, uint key_1) {
     return _e30;
 }
 
-)",
-R"(bool grid_steps_free_buf7_res(uint base_8, uint width_4, uint height_3, int x_2, int y_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool grid_steps_free_buf7_res(uint base_8, uint width_4, uint height_3, int x_2, int y_2) {
     if (((((x_2 < 0) || (y_2 < 0)) || (x_2 >= int(width_4))) || (y_2 >= int(height_3)))) {
         return false;
     }
@@ -2333,8 +2333,8 @@ R"(bool grid_steps_free_buf7_res(uint base_8, uint width_4, uint height_3, int x
     return (_e24 != 0u);
 }
 
-)",
-R"(bool may_step_buf8_res(uint base_9, uint width_5, uint height_4, int x_3, int y_3, int nx_1, int ny_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool may_step_buf8_res(uint base_9, uint width_5, uint height_4, int x_3, int y_3, int nx_1, int ny_1) {
     bool local_12 = false;
     bool _e7 = grid_steps_free_buf7_res(base_9, width_5, height_4, nx_1, ny_1);
     if (!(_e7)) {
@@ -2354,8 +2354,8 @@ R"(bool may_step_buf8_res(uint base_9, uint width_5, uint height_4, int x_3, int
     return _e19;
 }
 
-)",
-R"(bool sees_buf9_(uint base_10, uint width_6, uint height_5, uint a_4, uint b_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool sees_buf9_(uint base_10, uint width_6, uint height_5, uint a_4, uint b_3) {
     int x_4 = 0;
     int y_4 = 0;
     int error = 0;
@@ -2423,8 +2423,8 @@ R"(bool sees_buf9_(uint base_10, uint width_6, uint height_5, uint a_4, uint b_3
     return true;
 }
 
-)",
-R"(int after_buf10_(uint base_11, uint width_7, uint height_6, uint u_1, int k_14) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int after_buf10_(uint base_11, uint width_7, uint height_6, uint u_1, int k_14) {
     ivec2 _e5 = way(k_14);
     int x_17 = int((u_1 - width_7 * (u_1 / width_7)));
     int y_17 = int((u_1 / width_7));
@@ -2435,8 +2435,8 @@ R"(int after_buf10_(uint base_11, uint width_7, uint height_6, uint u_1, int k_1
     return ((((y_17 + _e5.y) * int(width_7)) + x_17) + _e5.x);
 }
 
-)",
-R"(uvec4 pop_buf11_(uint base_12, uint n_12) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 pop_buf11_(uint base_12, uint n_12) {
     uint k_15 = 0u;
     uint c_8 = 0u;
     uvec4 child_1 = uvec4(0u);
@@ -2489,8 +2489,8 @@ R"(uvec4 pop_buf11_(uint base_12, uint n_12) {
     return top;
 }
 
-)",
-R"(void weigh_buf12_(S1_Aim aim_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void weigh_buf12_(S1_Aim aim_3) {
     int e_4 = 0;
     int turn_1 = 0;
     uint best_4 = 0u;
@@ -2616,8 +2616,8 @@ R"(void weigh_buf12_(S1_Aim aim_3) {
     return;
 }
 
-)",
-R"(bool closed_buf13_(uint count_3, uint start_3, uint goal_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool closed_buf13_(uint count_3, uint start_3, uint goal_3) {
     bool local_13 = false;
     if (((start_3 >= count_3) || (goal_3 >= count_3))) {
         return true;
@@ -2633,8 +2633,8 @@ R"(bool closed_buf13_(uint count_3, uint start_3, uint goal_3) {
     return _e21;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     uint edges_1 = 0u;
     int c_1 = 0;
@@ -2875,8 +2875,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(uint also(uint list_5, int dx_1, int dy_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint also(uint list_5, int dx_1, int dy_1) {
     int k_16 = 0;
     if ((dy_1 == 0)) {
         k_16 = ((dx_1 > 0) ? 0 : 1);
@@ -2891,8 +2891,8 @@ R"(uint also(uint list_5, int dx_1, int dy_1) {
     return ((list_5 << 4u) | uint((_e34 + 1)));
 }
 
-)",
-R"(uint trace_buf0_res_res(uint before_var_2, uint start_4, uint goal_4, uint at_2, uint room_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint trace_buf0_res_res(uint before_var_2, uint start_4, uint goal_4, uint at_2, uint room_4) {
     uint count_4 = 1u;
     uint c_9 = 0u;
     uint k_17 = 0u;
@@ -2945,8 +2945,8 @@ R"(uint trace_buf0_res_res(uint before_var_2, uint start_4, uint goal_4, uint at
     return _e48;
 }
 
-)",
-R"(void push_buf1_res(uint base_13, uint n_13, uvec4 item_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void push_buf1_res(uint base_13, uint n_13, uvec4 item_4) {
     uint k_18 = 0u;
     k_18 = n_13;
     while(true) {
@@ -2973,8 +2973,8 @@ R"(void push_buf1_res(uint base_13, uint n_13, uvec4 item_4) {
     return;
 }
 
-)",
-R"(uint offer_buf2_res(uint base_14, uint room_5, uint n_14, uvec4 item_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint offer_buf2_res(uint base_14, uint room_5, uint n_14, uvec4 item_5) {
     if ((n_14 >= room_5)) {
         return n_14;
     }
@@ -2982,8 +2982,8 @@ R"(uint offer_buf2_res(uint base_14, uint room_5, uint n_14, uvec4 item_5) {
     return (n_14 + 1u);
 }
 
-)",
-R"(uvec4 load_buf3_res(uint k_19) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 load_buf3_res(uint k_19) {
     uint _e3 = b_cost[k_19];
     uint _e8 = b_cost[(k_19 + 1u)];
     uint _e13 = b_cost[(k_19 + 2u)];
@@ -2991,15 +2991,15 @@ R"(uvec4 load_buf3_res(uint k_19) {
     return uvec4(_e3, _e8, _e13, _e18);
 }
 
-)",
-R"(uvec4 row_buf4_res(uint table_4, uint list_6, uint j_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 row_buf4_res(uint table_4, uint list_6, uint j_7) {
     uint _e8 = b_cost[table_4];
     uvec4 _e13 = load_buf3_res(((table_4 + 1u) + (4u * ((list_6 * _e8) + j_7))));
     return _e13;
 }
 
-)",
-R"(uint guess_buf5_res(S1_Aim aim_4, uint cell_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint guess_buf5_res(S1_Aim aim_4, uint cell_2) {
     uint best_5 = 0u;
     int e_6 = 0;
     uint _e5 = distance_(aim_4.width, aim_4.unit, cell_2, aim_4.goal);
@@ -3032,8 +3032,8 @@ R"(uint guess_buf5_res(S1_Aim aim_4, uint cell_2) {
     return _e38;
 }
 
-)",
-R"(uint first_buf6_res_res(uint table_5, uint list_7, uint key_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint first_buf6_res_res(uint table_5, uint list_7, uint key_2) {
     uint low_2 = 0u;
     uint high_2 = 0u;
     uint count_8 = b_cost[table_5];
@@ -3061,8 +3061,8 @@ R"(uint first_buf6_res_res(uint table_5, uint list_7, uint key_2) {
     return _e30;
 }
 
-)",
-R"(bool grid_steps_free_buf7_res_res(uint base_15, uint width_8, uint height_7, int x_5, int y_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool grid_steps_free_buf7_res_res(uint base_15, uint width_8, uint height_7, int x_5, int y_5) {
     if (((((x_5 < 0) || (y_5 < 0)) || (x_5 >= int(width_8))) || (y_5 >= int(height_7)))) {
         return false;
     }
@@ -3070,14 +3070,14 @@ R"(bool grid_steps_free_buf7_res_res(uint base_15, uint width_8, uint height_7, 
     return (_e24 != 0u);
 }
 
-)",
-R"(bool free_buf8_(Params params, int x_6, int y_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool free_buf8_(Params params, int x_6, int y_6) {
     bool _e8 = grid_steps_free_buf7_res_res(0u, params.info.x, params.info.y, x_6, y_6);
     return _e8;
 }
 
-)",
-R"(bool starts_link_buf9_(Params params_1, uint cell_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool starts_link_buf9_(Params params_1, uint cell_3) {
     if ((params_1.extra.w == 0u)) {
         return false;
     }
@@ -3091,8 +3091,8 @@ R"(bool starts_link_buf9_(Params params_1, uint cell_3) {
     return (_e17.x == cell_3);
 }
 
-)",
-R"(bool may_step_buf10_(uint base_16, uint width_9, uint height_8, int x_7, int y_7, int nx_3, int ny_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool may_step_buf10_(uint base_16, uint width_9, uint height_8, int x_7, int y_7, int nx_3, int ny_3) {
     bool local_14 = false;
     bool _e7 = grid_steps_free_buf7_res_res(base_16, width_9, height_8, nx_3, ny_3);
     if (!(_e7)) {
@@ -3112,14 +3112,14 @@ R"(bool may_step_buf10_(uint base_16, uint width_9, uint height_8, int x_7, int 
     return _e19;
 }
 
-)",
-R"(bool steps_buf11_(Params params_2, int x_8, int y_8, int dx_2, int dy_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool steps_buf11_(Params params_2, int x_8, int y_8, int dx_2, int dy_2) {
     bool _e12 = may_step_buf10_(0u, params_2.info.x, params_2.info.y, x_8, y_8, (x_8 + dx_2), (y_8 + dy_2));
     return _e12;
 }
 
-)",
-R"(int leap_straight_buf12_(Params params_3, int from_x, int from_y, int dx_3, int dy_3, uint goal_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int leap_straight_buf12_(Params params_3, int from_x, int from_y, int dx_3, int dy_3, uint goal_5) {
     int x_9 = 0;
     int y_9 = 0;
     bool local_15 = false;
@@ -3189,8 +3189,8 @@ R"(int leap_straight_buf12_(Params params_3, int from_x, int from_y, int dx_3, i
     return -1;
 }
 
-)",
-R"(int leap_from_buf13_(Params params_4, int from_x_1, int from_y_1, int dx_4, int dy_4, uint goal_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int leap_from_buf13_(Params params_4, int from_x_1, int from_y_1, int dx_4, int dy_4, uint goal_6) {
     int x_10 = 0;
     int y_10 = 0;
     if (((dx_4 == 0) || (dy_4 == 0))) {
@@ -3242,8 +3242,8 @@ R"(int leap_from_buf13_(Params params_4, int from_x_1, int from_y_1, int dx_4, i
     return -1;
 }
 
-)",
-R"(uint headings_buf14_(Params params_5, int x_11, int y_11, int dx_5, int dy_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint headings_buf14_(Params params_5, int x_11, int y_11, int dx_5, int dy_5) {
     uint list_8 = 0u;
     int j_8 = 0;
     if (((dx_5 == 0) && (dy_5 == 0))) {
@@ -3337,8 +3337,8 @@ R"(uint headings_buf14_(Params params_5, int x_11, int y_11, int dx_5, int dy_5)
     return _e95;
 }
 
-)",
-R"(uvec4 pop_buf15_(uint base_17, uint n_15) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 pop_buf15_(uint base_17, uint n_15) {
     uint k_20 = 0u;
     uint c_10 = 0u;
     uvec4 child_2 = uvec4(0u);
@@ -3391,8 +3391,8 @@ R"(uvec4 pop_buf15_(uint base_17, uint n_15) {
     return top;
 }
 
-)",
-R"(void weigh_buf16_(S1_Aim aim_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void weigh_buf16_(S1_Aim aim_5) {
     int e_7 = 0;
     int turn_2 = 0;
     uint best_6 = 0u;
@@ -3518,8 +3518,8 @@ R"(void weigh_buf16_(S1_Aim aim_5) {
     return;
 }
 
-)",
-R"(bool closed_buf17_(uint count_5, uint start_5, uint goal_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool closed_buf17_(uint count_5, uint start_5, uint goal_7) {
     bool local_17 = false;
     if (((start_5 >= count_5) || (goal_7 >= count_5))) {
         return true;
@@ -3535,8 +3535,8 @@ R"(bool closed_buf17_(uint count_5, uint start_5, uint goal_7) {
     return _e21;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     uint edges_2 = 0u;
     int c_2 = 0;
@@ -3779,8 +3779,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(uint trace_buf0_res_res_res(uint before_var_3, uint start_6, uint goal_8, uint at_3, uint room_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint trace_buf0_res_res_res(uint before_var_3, uint start_6, uint goal_8, uint at_3, uint room_6) {
     uint count_6 = 1u;
     uint c_11 = 0u;
     uint k_21 = 0u;
@@ -3833,8 +3833,8 @@ R"(uint trace_buf0_res_res_res(uint before_var_3, uint start_6, uint goal_8, uin
     return _e48;
 }
 
-)",
-R"(void push_buf1_res_res(uint base_18, uint n_16, uvec4 item_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void push_buf1_res_res(uint base_18, uint n_16, uvec4 item_6) {
     uint k_22 = 0u;
     k_22 = n_16;
     while(true) {
@@ -3861,8 +3861,8 @@ R"(void push_buf1_res_res(uint base_18, uint n_16, uvec4 item_6) {
     return;
 }
 
-)",
-R"(uint offer_buf2_res_res(uint base_19, uint room_7, uint n_17, uvec4 item_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint offer_buf2_res_res(uint base_19, uint room_7, uint n_17, uvec4 item_7) {
     if ((n_17 >= room_7)) {
         return n_17;
     }
@@ -3870,8 +3870,8 @@ R"(uint offer_buf2_res_res(uint base_19, uint room_7, uint n_17, uvec4 item_7) {
     return (n_17 + 1u);
 }
 
-)",
-R"(uvec4 load_buf3_res_res(uint k_23) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 load_buf3_res_res(uint k_23) {
     uint _e3 = b_cost[k_23];
     uint _e8 = b_cost[(k_23 + 1u)];
     uint _e13 = b_cost[(k_23 + 2u)];
@@ -3879,15 +3879,15 @@ R"(uvec4 load_buf3_res_res(uint k_23) {
     return uvec4(_e3, _e8, _e13, _e18);
 }
 
-)",
-R"(uvec4 row_buf4_res_res(uint table_6, uint list_9, uint j_9) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 row_buf4_res_res(uint table_6, uint list_9, uint j_9) {
     uint _e8 = b_cost[table_6];
     uvec4 _e13 = load_buf3_res_res(((table_6 + 1u) + (4u * ((list_9 * _e8) + j_9))));
     return _e13;
 }
 
-)",
-R"(uint guess_buf5_res_res(S1_Aim aim_6, uint cell_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint guess_buf5_res_res(S1_Aim aim_6, uint cell_4) {
     uint best_7 = 0u;
     int e_9 = 0;
     uint _e5 = distance_(aim_6.width, aim_6.unit, cell_4, aim_6.goal);
@@ -3920,8 +3920,8 @@ R"(uint guess_buf5_res_res(S1_Aim aim_6, uint cell_4) {
     return _e38;
 }
 
-)",
-R"(uint first_buf6_res_res_res(uint table_7, uint list_10, uint key_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint first_buf6_res_res_res(uint table_7, uint list_10, uint key_3) {
     uint low_3 = 0u;
     uint high_3 = 0u;
     uint count_8 = b_cost[table_7];
@@ -3949,8 +3949,8 @@ R"(uint first_buf6_res_res_res(uint table_7, uint list_10, uint key_3) {
     return _e30;
 }
 
-)",
-R"(bool grid_steps_free_buf7_res_res_res(uint base_20, uint width_10, uint height_9, int x_12, int y_12) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool grid_steps_free_buf7_res_res_res(uint base_20, uint width_10, uint height_9, int x_12, int y_12) {
     if (((((x_12 < 0) || (y_12 < 0)) || (x_12 >= int(width_10))) || (y_12 >= int(height_9)))) {
         return false;
     }
@@ -3958,8 +3958,8 @@ R"(bool grid_steps_free_buf7_res_res_res(uint base_20, uint width_10, uint heigh
     return (_e24 != 0u);
 }
 
-)",
-R"(bool may_step_buf8_res_res(uint base_21, uint width_11, uint height_10, int x_13, int y_13, int nx_4, int ny_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool may_step_buf8_res_res(uint base_21, uint width_11, uint height_10, int x_13, int y_13, int nx_4, int ny_4) {
     bool local_18 = false;
     bool _e7 = grid_steps_free_buf7_res_res_res(base_21, width_11, height_10, nx_4, ny_4);
     if (!(_e7)) {
@@ -3979,8 +3979,8 @@ R"(bool may_step_buf8_res_res(uint base_21, uint width_11, uint height_10, int x
     return _e19;
 }
 
-)",
-R"(int after_buf9_res(uint base_22, uint width_12, uint height_11, uint u_2, int k_24) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int after_buf9_res(uint base_22, uint width_12, uint height_11, uint u_2, int k_24) {
     ivec2 _e5 = way(k_24);
     int x_17 = int((u_2 - width_12 * (u_2 / width_12)));
     int y_17 = int((u_2 / width_12));
@@ -3991,8 +3991,8 @@ R"(int after_buf9_res(uint base_22, uint width_12, uint height_11, uint u_2, int
     return ((((y_17 + _e5.y) * int(width_12)) + x_17) + _e5.x);
 }
 
-)",
-R"(uvec4 pop_buf10_res(uint base_23, uint n_18) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec4 pop_buf10_res(uint base_23, uint n_18) {
     uint k_25 = 0u;
     uint c_12 = 0u;
     uvec4 child_3 = uvec4(0u);
@@ -4045,8 +4045,8 @@ R"(uvec4 pop_buf10_res(uint base_23, uint n_18) {
     return top;
 }
 
-)",
-R"(void weigh_buf11_res(S1_Aim aim_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void weigh_buf11_res(S1_Aim aim_7) {
     int e_10 = 0;
     int turn_3 = 0;
     uint best_8 = 0u;
@@ -4172,8 +4172,8 @@ R"(void weigh_buf11_res(S1_Aim aim_7) {
     return;
 }
 
-)",
-R"(bool closed_buf12_res(uint count_7, uint start_7, uint goal_9) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool closed_buf12_res(uint count_7, uint start_7, uint goal_9) {
     bool local_19 = false;
     if (((start_7 >= count_7) || (goal_9 >= count_7))) {
         return true;
@@ -4189,8 +4189,8 @@ R"(bool closed_buf12_res(uint count_7, uint start_7, uint goal_9) {
     return _e21;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     uint edges_3 = 0u;
     int c_3 = 0;
@@ -4600,25 +4600,25 @@ R"(                        uint _e424 = best;
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 caps;
     uvec4 extra;
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_cost[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_cells[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_cells[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uvec4 b_results[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uvec4 b_results[]; };
 
-)",
-R"(layout(std430, binding = 4) buffer Block4 { uint b_path[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) buffer Block4 { uint b_path[]; };
 
-)",
-R"(bool grid_steps_free_buf0_(uint base_24, uint width_13, uint height_12, int x_14, int y_14) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool grid_steps_free_buf0_(uint base_24, uint width_13, uint height_12, int x_14, int y_14) {
     if (((((x_14 < 0) || (y_14 < 0)) || (x_14 >= int(width_13))) || (y_14 >= int(height_12)))) {
         return false;
     }
@@ -4626,8 +4626,8 @@ R"(bool grid_steps_free_buf0_(uint base_24, uint width_13, uint height_12, int x
     return (_e24 != 0u);
 }
 
-)",
-R"(bool may_step_buf1_(uint base_25, uint width_14, uint height_13, int x_15, int y_15, int nx_5, int ny_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool may_step_buf1_(uint base_25, uint width_14, uint height_13, int x_15, int y_15, int nx_5, int ny_5) {
     bool local_20 = false;
     bool _e7 = grid_steps_free_buf0_(base_25, width_14, height_13, nx_5, ny_5);
     if (!(_e7)) {
@@ -4647,8 +4647,8 @@ R"(bool may_step_buf1_(uint base_25, uint width_14, uint height_13, int x_15, in
     return _e19;
 }
 
-)",
-R"(bool sees_buf2_(uint base_26, uint width_15, uint height_14, uint a_5, uint b_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool sees_buf2_(uint base_26, uint width_15, uint height_14, uint a_5, uint b_4) {
     int x_16 = 0;
     int y_16 = 0;
     int error_1 = 0;
@@ -4716,8 +4716,8 @@ R"(bool sees_buf2_(uint base_26, uint width_15, uint height_14, uint a_5, uint b
     return true;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_4 = gl_GlobalInvocationID;
     uint n_5 = 1u;
     uint state_4 = 1u;
@@ -4790,7 +4790,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel aStar() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26}),

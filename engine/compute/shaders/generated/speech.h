@@ -62,31 +62,31 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* f
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 range;
     vec4 time;
 };
 layout(std430, binding = 0) readonly buffer Block0 { vec4 b_frames[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { float b_partials[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { float b_partials[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { float b_taps[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { float b_taps[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { float b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { float b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(float noise(uint number) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float noise(uint number) {
     uint x = 0u;
     x = ((number ^ (number >> 16u)) * 2146121005u);
     uint _e7 = x;
@@ -99,8 +99,8 @@ R"(float noise(uint number) {
     return ((float((_e19 >> 8u)) * 1.1920929e-7) - 1.0);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     float voiced = 0.0;
     int k = 0;
@@ -187,7 +187,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel render() {
     return {joined(kMetal, {0, 1, 2}),

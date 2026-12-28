@@ -119,11 +119,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* cel
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Wide {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Wide {
     uint low;
     uint high;
 };
@@ -133,42 +133,42 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_cells[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { int b_viewers[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { int b_viewers[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(bool op_less(S1_Wide a, S1_Wide b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool op_less(S1_Wide a, S1_Wide b) {
     if ((a.high != b.high)) {
         return (int(a.high) < int(b.high));
     }
     return (a.low < b.low);
 }
 
-)",
-R"(S1_Wide wide(int a_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide wide(int a_1) {
     return S1_Wide(uint(a_1), uint((a_1 >> 31u)));
 }
 
-)",
-R"(S1_Wide op_add(S1_Wide a_2, S1_Wide b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide op_add(S1_Wide a_2, S1_Wide b_1) {
     uint low_1 = (a_2.low + b_1.low);
     return S1_Wide(low_1, ((a_2.high + b_1.high) + ((low_1 < a_2.low) ? 1u : 0u)));
 }
 
-)",
-R"(int over(int a_3, int b_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int over(int a_3, int b_2) {
     int q = (abs(a_3) / b_2);
     return ((a_3 < 0) ? -(q) : q);
 }
 
-)",
-R"(S1_Wide product_u32_(uint a_4, uint b_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide product_u32_(uint a_4, uint b_3) {
     uint a0_ = (a_4 & 65535u);
     uint a1_ = (a_4 >> 16u);
     uint b0_ = (b_3 & 65535u);
@@ -180,16 +180,16 @@ R"(S1_Wide product_u32_(uint a_4, uint b_3) {
     return S1_Wide(((p00_ & 65535u) | (middle << 16u)), ((((a1_ * b1_) + (p01_ >> 16u)) + (p10_ >> 16u)) + (middle >> 16u)));
 }
 
-)",
-R"(S1_Wide op_mul(S1_Wide a_5, S1_Wide b_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide op_mul(S1_Wide a_5, S1_Wide b_4) {
     S1_Wide _e4 = product_u32_(a_5.low, b_4.low);
     S1_Wide _e9 = product_u32_(a_5.low, b_4.high);
     S1_Wide _e14 = product_u32_(a_5.high, b_4.low);
     return S1_Wide(_e4.low, ((_e4.high + _e9.low) + _e14.low));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     int low = 0;
     int high = 0;
@@ -302,7 +302,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel see() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}),

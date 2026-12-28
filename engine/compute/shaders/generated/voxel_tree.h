@@ -114,11 +114,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* nod
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Cell {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Cell {
     uint level;
     uint value;
     bool full;
@@ -132,20 +132,20 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_nodes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_values[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_values[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { Ray b_ways[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { Ray b_ways[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uvec4 b_hits[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uvec4 b_hits[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(Cell find_buf0_(uint levels, ivec3 v_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Cell find_buf0_(uint levels, ivec3 v_1) {
     uint node = 0u;
     int l = 0;
     int l_end1_ = int(levels);
@@ -184,8 +184,8 @@ R"(Cell find_buf0_(uint levels, ivec3 v_1) {
     return Cell(0u, 0u, false);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     float near = 0.0;
     float far = 0.0;
@@ -427,7 +427,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel rays() {
     return {joined(kMetal, {0, 1, 2, 3, 4}),

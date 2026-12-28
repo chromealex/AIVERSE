@@ -213,11 +213,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* nod
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S2_Hit {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S2_Hit {
     bool hit;
     float t;
 };
@@ -235,30 +235,30 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_nodes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { S1_Item b_entries[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { S1_Item b_entries[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { Ray b_rays[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { Ray b_rays[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uvec2 b_hits[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uvec2 b_hits[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(float step_of(uint exponents, uint axis) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float step_of(uint exponents, uint axis) {
     return uintBitsToFloat(((((exponents >> uint((8u * axis))) & 255u) - 1u) << 23u));
 }
 
-)",
-R"(S2_Hit miss() {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Hit miss() {
     return S2_Hit(false, 0.0);
 }
 
-)",
-R"(S2_Hit slab_enter(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Hit slab_enter(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) {
     float near = 0.0;
     float far = 0.0;
     int a = 0;
@@ -326,14 +326,14 @@ R"(S2_Hit slab_enter(vec3 o, vec3 d, vec3 low, vec3 high, float from, float to) 
     return S2_Hit(true, t_2_);
 }
 
-)",
-R"(float side_buf0_(uint at_var, uint slot) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float side_buf0_(uint at_var, uint slot) {
     uint _e7 = b_nodes[(at_var + (slot >> 2u))];
     return float(((_e7 >> uint((8u * (slot & 3u)))) & 255u));
 }
 
-)",
-R"(S2_Hit enter_buf1_(uint node, uint slot_1, vec4 o_1, vec4 d_1, float to_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Hit enter_buf1_(uint node, uint slot_1, vec4 o_1, vec4 d_1, float to_1) {
     uint _e7 = b_nodes[node];
     uint _e13 = b_nodes[(node + 1u)];
     uint _e19 = b_nodes[(node + 2u)];
@@ -355,14 +355,14 @@ R"(S2_Hit enter_buf1_(uint node, uint slot_1, vec4 o_1, vec4 d_1, float to_1) {
     return _e61;
 }
 
-)",
-R"(uint about_buf2_(uint node_1, uint slot_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint about_buf2_(uint node_1, uint slot_2) {
     uint _e9 = b_nodes[((node_1 + 6u) + (slot_2 >> 2u))];
     return ((_e9 >> uint((8u * (slot_2 & 3u)))) & 255u);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint best = 4294967295u;
     float best_t = 0.0;
@@ -613,7 +613,7 @@ R"(void main() {
     }
 }
 
-)"};
+)")};
 
 inline Kernel firstHits() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}),

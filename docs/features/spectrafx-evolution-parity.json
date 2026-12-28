@@ -10,7 +10,7 @@
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/spectrafx.md",
-    "engine/fx/SpectraFxComputeShaders.h",
+    "engine/compute/shaders/particles.fdg",
     "engine/fx/SpectraFxExecutionPolicy.h",
     "engine/fx/SpectraFxGpuEvolution.h",
     "engine/fx/FxInternal.h",

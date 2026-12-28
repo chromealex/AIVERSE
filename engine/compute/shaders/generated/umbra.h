@@ -401,11 +401,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* tri
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Number {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Number {
     float v;
 };
 struct S1_Three {
@@ -418,29 +418,29 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_triangles[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(S1_Number whole(int n) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number whole(int n) {
     return S1_Number(float(n));
 }
 
-)",
-R"(S1_Three three(S1_Number x, S1_Number y, S1_Number z) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Three three(S1_Number x, S1_Number y, S1_Number z) {
     return S1_Three(x, y, z);
 }
 
-)",
-R"(S1_Number op_sub(S1_Number a, S1_Number b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number op_sub(S1_Number a, S1_Number b) {
     return S1_Number((a.v - b.v));
 }
 
-)",
-R"(S1_Three number_op_sub(S1_Three a_1, S1_Three b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Three number_op_sub(S1_Three a_1, S1_Three b_1) {
     S1_Number _e4 = op_sub(a_1.x, b_1.x);
     S1_Number _e7 = op_sub(a_1.y, b_1.y);
     S1_Number _e10 = op_sub(a_1.z, b_1.z);
@@ -448,36 +448,36 @@ R"(S1_Three number_op_sub(S1_Three a_1, S1_Three b_1) {
     return _e11;
 }
 
-)",
-R"(S1_Number op_mul(S1_Number a_2, S1_Number b_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number op_mul(S1_Number a_2, S1_Number b_2) {
     return S1_Number((a_2.v * b_2.v));
 }
 
-)",
-R"(S1_Number cross2_(S1_Three a_3, S1_Three b_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number cross2_(S1_Three a_3, S1_Three b_3) {
     S1_Number _e4 = op_mul(a_3.x, b_3.y);
     S1_Number _e7 = op_mul(a_3.y, b_3.x);
     S1_Number _e8 = op_sub(_e4, _e7);
     return _e8;
 }
 
-)",
-R"(bool op_less(S1_Number a_4, S1_Number b_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool op_less(S1_Number a_4, S1_Number b_4) {
     return (a_4.v < b_4.v);
 }
 
-)",
-R"(S1_Number op_neg(S1_Number a_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number op_neg(S1_Number a_5) {
     return S1_Number(-(a_5.v));
 }
 
-)",
-R"(S1_Number op_add(S1_Number a_6, S1_Number b_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number op_add(S1_Number a_6, S1_Number b_5) {
     return S1_Number((a_6.v + b_5.v));
 }
 
-)",
-R"(S1_Number size(S1_Number a_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number size(S1_Number a_7) {
     S1_Number _e2 = whole(0);
     bool _e3 = op_less(a_7, _e2);
     if (_e3) {
@@ -487,8 +487,8 @@ R"(S1_Number size(S1_Number a_7) {
     return a_7;
 }
 
-)",
-R"(bool edge(S1_Three a_8, S1_Three b_6, S1_Three foot, S1_Number radius, bool turned) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool edge(S1_Three a_8, S1_Three b_6, S1_Three foot, S1_Number radius, bool turned) {
     S1_Number side = S1_Number(0.0);
     S1_Three _e5 = number_op_sub(b_6, a_8);
     S1_Three _e6 = number_op_sub(foot, a_8);
@@ -508,8 +508,8 @@ R"(bool edge(S1_Three a_8, S1_Three b_6, S1_Three foot, S1_Number radius, bool t
     return !(_e18);
 }
 
-)",
-R"(bool fits(S1_Three a_9, S1_Three b_7, S1_Three c, S1_Three foot_1, S1_Number radius_1, bool turned_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool fits(S1_Three a_9, S1_Three b_7, S1_Three c, S1_Three foot_1, S1_Number radius_1, bool turned_1) {
     bool local = false;
     bool local_1 = false;
     bool _e6 = edge(a_9, b_7, foot_1, radius_1, turned_1);
@@ -530,8 +530,8 @@ R"(bool fits(S1_Three a_9, S1_Three b_7, S1_Three c, S1_Three foot_1, S1_Number 
     return _e16;
 }
 
-)",
-R"(S1_Number op_div(S1_Number a_10, S1_Number b_8) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number op_div(S1_Number a_10, S1_Number b_8) {
     if ((b_8.v == 0.0)) {
         if ((a_10.v >= 0.0)) {
             return S1_Number(3.402823e38);
@@ -541,8 +541,8 @@ R"(S1_Number op_div(S1_Number a_10, S1_Number b_8) {
     return S1_Number((a_10.v / b_8.v));
 }
 
-)",
-R"(S1_Three number_op_add(S1_Three a_11, S1_Three b_9) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Three number_op_add(S1_Three a_11, S1_Three b_9) {
     S1_Number _e4 = op_add(a_11.x, b_9.x);
     S1_Number _e7 = op_add(a_11.y, b_9.y);
     S1_Number _e10 = op_add(a_11.z, b_9.z);
@@ -550,8 +550,8 @@ R"(S1_Three number_op_add(S1_Three a_11, S1_Three b_9) {
     return _e11;
 }
 
-)",
-R"(S1_Three number_op_mul(S1_Three a_12, S1_Number n_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Three number_op_mul(S1_Three a_12, S1_Number n_1) {
     S1_Number _e3 = op_mul(a_12.x, n_1);
     S1_Number _e5 = op_mul(a_12.y, n_1);
     S1_Number _e7 = op_mul(a_12.z, n_1);
@@ -559,21 +559,21 @@ R"(S1_Three number_op_mul(S1_Three a_12, S1_Number n_1) {
     return _e8;
 }
 
-)",
-R"(S1_Number load_buf0_(uint k) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number load_buf0_(uint k) {
     uint _e3 = b_triangles[k];
     return S1_Number(uintBitsToFloat(_e3));
 }
 
-)",
-R"(void store_buf1_(uint k_1, S1_Number a_13) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void store_buf1_(uint k_1, S1_Number a_13) {
     float v = a_13.v;
     b_out[k_1] = floatBitsToUint(v);
     return;
 }
 
-)",
-R"(S1_Three point_buf2_(uint k_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Three point_buf2_(uint k_2) {
     S1_Number _e1 = load_buf0_(k_2);
     S1_Number _e4 = load_buf0_((k_2 + 1u));
     S1_Number _e6 = whole(0);
@@ -581,8 +581,8 @@ R"(S1_Three point_buf2_(uint k_2) {
     return _e7;
 }
 
-)",
-R"(S1_Three moved_buf3_(uint n_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Three moved_buf3_(uint n_2) {
     bool local_2 = false;
     S1_Number _e2 = whole(0);
     S1_Three _e3 = point_buf2_(n_2);
@@ -637,16 +637,16 @@ R"(S1_Three moved_buf3_(uint n_2) {
     return _e64;
 }
 
-)",
-R"(void store3_buf4_(uint k_3, S1_Three a_14) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void store3_buf4_(uint k_3, S1_Three a_14) {
     store_buf1_((k_3 * 3u), a_14.x);
     store_buf1_(((k_3 * 3u) + 1u), a_14.y);
     store_buf1_(((k_3 * 3u) + 2u), a_14.z);
     return;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     int j = 0;
     Params params = b_params;
@@ -694,8 +694,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct S1_Number {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Number {
     uint low;
     uint high;
 };
@@ -717,37 +717,37 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_triangles[]; };
 
-)",
-R"(S1_Number _number(uint low, uint high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number _number(uint low, uint high) {
     return S1_Number(low, high);
 }
 
-)",
-R"(S1_Number whole(int n) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number whole(int n) {
     S1_Number _e7 = _number((uint(n) << 16u), uint((n >> 16u)));
     return _e7;
 }
 
-)",
-R"(S1_Number op_sub(S1_Number a, S1_Number b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number op_sub(S1_Number a, S1_Number b) {
     S1_Number _e15 = _number((a.low - b.low), ((a.high - b.high) - ((a.low < b.low) ? 1u : 0u)));
     return _e15;
 }
 
-)",
-R"(bool _negative(S1_Number a_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool _negative(S1_Number a_2) {
     return (int(a_2.high) < 0);
 }
 
-)",
-R"(S1_Number op_neg(S1_Number a_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number op_neg(S1_Number a_3) {
     S1_Number _e3 = _number(0u, 0u);
     S1_Number _e4 = op_sub(_e3, a_3);
     return _e4;
 }
 
-)",
-R"(S1_Number _size(S1_Number a_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number _size(S1_Number a_4) {
     bool _e1 = _negative(a_4);
     if (_e1) {
         S1_Number _e2 = op_neg(a_4);
@@ -756,8 +756,8 @@ R"(S1_Number _size(S1_Number a_4) {
     return a_4;
 }
 
-)",
-R"(S2_Wide product_u32_(uint a_5, uint b_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide product_u32_(uint a_5, uint b_2) {
     uint a0_ = (a_5 & 65535u);
     uint a1_ = (a_5 >> 16u);
     uint b0_ = (b_2 & 65535u);
@@ -769,33 +769,33 @@ R"(S2_Wide product_u32_(uint a_5, uint b_2) {
     return S2_Wide(((p00_ & 65535u) | (middle << 16u)), ((((a1_ * b1_) + (p01_ >> 16u)) + (p10_ >> 16u)) + (middle >> 16u)));
 }
 
-)",
-R"(uint _carry(uint sum, uint part) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint _carry(uint sum, uint part) {
     return ((sum < part) ? 1u : 0u);
 }
 
-)",
-R"(bool _zero(S1_Number a_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool _zero(S1_Number a_6) {
     return ((a_6.low | a_6.high) == 0u);
 }
 
-)",
-R"(S1_Number op_add(S1_Number a_7, S1_Number b_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number op_add(S1_Number a_7, S1_Number b_3) {
     uint low_1 = (a_7.low + b_3.low);
     S1_Number _e14 = _number(low_1, ((a_7.high + b_3.high) + ((low_1 < a_7.low) ? 1u : 0u)));
     return _e14;
 }
 
-)",
-R"(bool _below(S1_Number a_8, S1_Number b_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool _below(S1_Number a_8, S1_Number b_4) {
     if ((a_8.high != b_4.high)) {
         return (a_8.high < b_4.high);
     }
     return (a_8.low < b_4.low);
 }
 
-)",
-R"(S1_Number op_mul(S1_Number a_9, S1_Number b_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number op_mul(S1_Number a_9, S1_Number b_5) {
     uint r1_ = 0u;
     S1_Number out_ = S1_Number(0u, 0u);
     uint top = 0u;
@@ -839,24 +839,24 @@ R"(S1_Number op_mul(S1_Number a_9, S1_Number b_5) {
     return _e78;
 }
 
-)",
-R"(S1_Number cross2_(S1_Three a_10, S1_Three b_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number cross2_(S1_Three a_10, S1_Three b_6) {
     S1_Number _e4 = op_mul(a_10.x, b_6.y);
     S1_Number _e7 = op_mul(a_10.y, b_6.x);
     S1_Number _e8 = op_sub(_e4, _e7);
     return _e8;
 }
 
-)",
-R"(bool op_less(S1_Number a_11, S1_Number b_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool op_less(S1_Number a_11, S1_Number b_7) {
     if ((a_11.high != b_7.high)) {
         return (int(a_11.high) < int(b_7.high));
     }
     return (a_11.low < b_7.low);
 }
 
-)",
-R"(S1_Number size(S1_Number a_12) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number size(S1_Number a_12) {
     S1_Number _e2 = whole(0);
     bool _e3 = op_less(a_12, _e2);
     if (_e3) {
@@ -866,8 +866,8 @@ R"(S1_Number size(S1_Number a_12) {
     return a_12;
 }
 
-)",
-R"(bool edge(S1_Three a_13, S1_Three b_8, S1_Three foot, S1_Number radius, bool turned) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool edge(S1_Three a_13, S1_Three b_8, S1_Three foot, S1_Number radius, bool turned) {
     S1_Number side = S1_Number(0u, 0u);
     S1_Three _e5 = number_op_sub(b_8, a_13);
     S1_Three _e6 = number_op_sub(foot, a_13);
@@ -887,8 +887,8 @@ R"(bool edge(S1_Three a_13, S1_Three b_8, S1_Three foot, S1_Number radius, bool 
     return !(_e18);
 }
 
-)",
-R"(bool fits(S1_Three a_14, S1_Three b_9, S1_Three c, S1_Three foot_1, S1_Number radius_1, bool turned_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool fits(S1_Three a_14, S1_Three b_9, S1_Three c, S1_Three foot_1, S1_Number radius_1, bool turned_1) {
     bool local = false;
     bool local_1 = false;
     bool _e6 = edge(a_14, b_9, foot_1, radius_1, turned_1);
@@ -909,8 +909,8 @@ R"(bool fits(S1_Three a_14, S1_Three b_9, S1_Three c, S1_Three foot_1, S1_Number
     return _e16;
 }
 
-)",
-R"(S1_Parts _divide(S1_Number n_1, S1_Number d) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Parts _divide(S1_Number n_1, S1_Number d) {
     S1_Number q = S1_Number(0u, 0u);
     S1_Number r = S1_Number(0u, 0u);
     int i = 0;
@@ -971,8 +971,8 @@ R"(S1_Parts _divide(S1_Number n_1, S1_Number d) {
     return S1_Parts(_e84, _e85);
 }
 
-)",
-R"(S1_Parts _divide_signed(S1_Number a_15, S1_Number b_10) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Parts _divide_signed(S1_Number a_15, S1_Number b_10) {
     S1_Number q_1 = S1_Number(0u, 0u);
     S1_Number r_1 = S1_Number(0u, 0u);
     S1_Number _e2 = _size(a_15);
@@ -998,14 +998,14 @@ R"(S1_Parts _divide_signed(S1_Number a_15, S1_Number b_10) {
     return S1_Parts(_e17, _e18);
 }
 
-)",
-R"(S1_Number _up16_(S1_Number a_16) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number _up16_(S1_Number a_16) {
     S1_Number _e11 = _number((a_16.low << 16u), ((a_16.high << 16u) | (a_16.low >> 16u)));
     return _e11;
 }
 
-)",
-R"(S1_Number op_div(S1_Number a_17, S1_Number b_11) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number op_div(S1_Number a_17, S1_Number b_11) {
     bool _e2 = _zero(b_11);
     if (_e2) {
         bool _e3 = _negative(a_17);
@@ -1024,8 +1024,8 @@ R"(S1_Number op_div(S1_Number a_17, S1_Number b_11) {
     return _e17;
 }
 
-)",
-R"(S1_Three number_op_add(S1_Three a_18, S1_Three b_12) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Three number_op_add(S1_Three a_18, S1_Three b_12) {
     S1_Number _e4 = op_add(a_18.x, b_12.x);
     S1_Number _e7 = op_add(a_18.y, b_12.y);
     S1_Number _e10 = op_add(a_18.z, b_12.z);
@@ -1033,8 +1033,8 @@ R"(S1_Three number_op_add(S1_Three a_18, S1_Three b_12) {
     return _e11;
 }
 
-)",
-R"(S1_Three number_op_mul(S1_Three a_19, S1_Number n_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Three number_op_mul(S1_Three a_19, S1_Number n_2) {
     S1_Number _e3 = op_mul(a_19.x, n_2);
     S1_Number _e5 = op_mul(a_19.y, n_2);
     S1_Number _e7 = op_mul(a_19.z, n_2);
@@ -1042,23 +1042,23 @@ R"(S1_Three number_op_mul(S1_Three a_19, S1_Number n_2) {
     return _e8;
 }
 
-)",
-R"(S1_Number load_buf0_(uint k) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number load_buf0_(uint k) {
     uint _e5 = b_triangles[(k * 2u)];
     uint _e12 = b_triangles[((k * 2u) + 1u)];
     S1_Number _e13 = _number(_e5, _e12);
     return _e13;
 }
 
-)",
-R"(void store_buf1_(uint k_1, S1_Number a_20) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void store_buf1_(uint k_1, S1_Number a_20) {
     b_out[(k_1 * 2u)] = a_20.low;
     b_out[((k_1 * 2u) + 1u)] = a_20.high;
     return;
 }
 
-)",
-R"(S1_Three moved_buf3_(uint n_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Three moved_buf3_(uint n_3) {
     bool local_2 = false;
     S1_Number _e2 = whole(0);
     S1_Three _e3 = point_buf2_(n_3);
@@ -1113,16 +1113,16 @@ R"(S1_Three moved_buf3_(uint n_3) {
     return _e64;
 }
 
-)",
-R"(void store3_buf4_(uint k_3, S1_Three a_21) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void store3_buf4_(uint k_3, S1_Three a_21) {
     store_buf1_((k_3 * 3u), a_21.x);
     store_buf1_(((k_3 * 3u) + 1u), a_21.y);
     store_buf1_(((k_3 * 3u) + 2u), a_21.z);
     return;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     int j = 0;
     Params params = b_params;
@@ -1170,7 +1170,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel shadows(bool exact) {
     if (exact)

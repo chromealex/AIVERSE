@@ -205,11 +205,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Node* nod
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Ratio {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Ratio {
     bool negative;
     uint top;
     uint bottom;
@@ -242,33 +242,33 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { Node b_nodes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_children[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_children[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { Thing b_things[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { Thing b_things[]; };
 
-)",
-R"(layout(std430, binding = 3) readonly buffer Block3 { Mover b_movers[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) readonly buffer Block3 { Mover b_movers[]; };
 
-)",
-R"(layout(std430, binding = 4) buffer Block4 { uint b_rows[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) buffer Block4 { uint b_rows[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(bool meet(ivec4 a_low, ivec4 a_high, ivec4 b_low, ivec4 b_high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool meet(ivec4 a_low, ivec4 a_high, ivec4 b_low, ivec4 b_high) {
     return ((((((a_low.x <= b_high.x) && (b_low.x <= a_high.x)) && (a_low.y <= b_high.y)) && (b_low.y <= a_high.y)) && (a_low.z <= b_high.z)) && (b_low.z <= a_high.z));
 }
 
-)",
-R"(Ratio ratio(int x, int y, int way) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Ratio ratio(int x, int y, int way) {
     return Ratio(((x != y) && ((x < y) != (way < 0))), uint(abs((x - y))), uint(abs(way)));
 }
 
-)",
-R"(S1_Wide product_u32_(uint a, uint b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide product_u32_(uint a, uint b) {
     uint a0_ = (a & 65535u);
     uint a1_ = (a >> 16u);
     uint b0_ = (b & 65535u);
@@ -280,13 +280,13 @@ R"(S1_Wide product_u32_(uint a, uint b) {
     return S1_Wide(((p00_ & 65535u) | (middle << 16u)), ((((a1_ * b1_) + (p01_ >> 16u)) + (p10_ >> 16u)) + (middle >> 16u)));
 }
 
-)",
-R"(bool below(S1_Wide a_1, S1_Wide b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool below(S1_Wide a_1, S1_Wide b_1) {
     return ((a_1.high < b_1.high) || ((a_1.high == b_1.high) && (a_1.low < b_1.low)));
 }
 
-)",
-R"(bool before(Ratio a_2, Ratio b_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool before(Ratio a_2, Ratio b_2) {
     if ((a_2.negative != b_2.negative)) {
         return a_2.negative;
     }
@@ -300,8 +300,8 @@ R"(bool before(Ratio a_2, Ratio b_2) {
     return _e14;
 }
 
-)",
-R"(Touch touch(ivec4 low, ivec4 high, ivec4 way_1, ivec4 to_low_1, ivec4 to_high_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Touch touch(ivec4 low, ivec4 high, ivec4 way_1, ivec4 to_low_1, ivec4 to_high_1) {
     Ratio enter = Ratio(false, 0u, 1u);
     Ratio leave = Ratio(false, 1u, 1u);
     int a_3 = 0;
@@ -380,8 +380,8 @@ R"(Touch touch(ivec4 low, ivec4 high, ivec4 way_1, ivec4 to_low_1, ivec4 to_high
     return Touch(true, _e72);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint count = 0u;
     int still = 0;
@@ -562,7 +562,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel contacts() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}),

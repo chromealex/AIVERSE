@@ -898,9 +898,8 @@ private:
         if(device_.info().backend==gfx::Backend::GLES3) return {};
         if(sharedEvolutionAttempted_) return sharedEvolution_;
         sharedEvolutionAttempted_=true;
-        sharedEvolution_=device_.createCompute({
-            kSpectraFxComputeMetal,kSpectraFxComputeGLSL,
-            "SpectraFX shared GPU evolution"});
+        sharedEvolution_=compute::createPipeline(
+            device_,compute::particles::moveToImage(),"SpectraFX shared GPU evolution");
         if(sharedEvolution_.valid()) ++stats_.sharedComputePrograms;
         else ++stats_.sharedComputeFailures;
         return sharedEvolution_;
@@ -909,8 +908,8 @@ private:
         if(device_.info().backend!=gfx::Backend::Metal) return {};
         if(sharedAlphaSortAttempted_) return sharedAlphaSort_;
         sharedAlphaSortAttempted_=true;
-        sharedAlphaSort_=device_.createCompute({
-            kSpectraFxAlphaSortMetal,nullptr,"SpectraFX shared GPU alpha sort"});
+        sharedAlphaSort_=compute::createPipeline(
+            device_,compute::particles::sortByDepth(),"SpectraFX shared GPU alpha sort");
         if(sharedAlphaSort_.valid()) ++stats_.sharedAlphaPrograms;
         else ++stats_.sharedMetalProgramFailures;
         return sharedAlphaSort_;
@@ -919,8 +918,8 @@ private:
         if(device_.info().backend!=gfx::Backend::Metal) return {};
         if(sharedCompactionAttempted_) return sharedCompaction_;
         sharedCompactionAttempted_=true;
-        sharedCompaction_=device_.createCompute({
-            kSpectraFxCompactMetal,nullptr,"SpectraFX shared live-slot compact"});
+        sharedCompaction_=compute::createPipeline(
+            device_,compute::particles::packSeen(),"SpectraFX shared live-slot compact");
         if(sharedCompaction_.valid()) ++stats_.sharedCompactPrograms;
         else ++stats_.sharedMetalProgramFailures;
         return sharedCompaction_;

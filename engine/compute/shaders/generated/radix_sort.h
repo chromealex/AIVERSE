@@ -129,27 +129,27 @@ kernel void cs_main(uint3 local [[thread_position_in_threadgroup]], uint3 group 
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 sort;
     uvec4 scan;
 };
 shared uint count_digits[1024];
 
-)",
-R"(layout(std430, binding = 0) readonly buffer Block0 { uvec2 b_pairs[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 0) readonly buffer Block0 { uvec2 b_pairs[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_counts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_counts[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 local = gl_LocalInvocationID;
     uvec3 group = gl_WorkGroupID;
     int d = 0;
@@ -228,18 +228,18 @@ R"(void main() {
     }
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 sort;
     uvec4 scan;
 };
 shared uint scan_parts[64];
 
-)",
-R"(layout(std430, binding = 0) buffer Block0 { uint b_counts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 0) buffer Block0 { uint b_counts[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 local_1 = gl_LocalInvocationID;
     uvec3 group_1 = gl_WorkGroupID;
     uvec4 v = uvec4(0u);
@@ -340,15 +340,15 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 sort;
     uvec4 scan;
 };
 layout(std430, binding = 0) buffer Block0 { uint b_counts[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     Params params = b_params;
     uint i = id.x;
@@ -362,21 +362,21 @@ R"(void main() {
     }
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 sort;
     uvec4 scan;
 };
 shared uint scatter_digits[1024];
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uvec2 b_sorted[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uvec2 b_sorted[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_counts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_counts[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 local_2 = gl_LocalInvocationID;
     uvec3 group_2 = gl_WorkGroupID;
     int d_1 = 0;
@@ -491,7 +491,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel count() {
     return {joined(kMetal, {0, 1, 2}),

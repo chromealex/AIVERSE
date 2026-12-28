@@ -159,11 +159,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint4* di
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Wide {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Wide {
     uint low;
     uint high;
 };
@@ -172,34 +172,34 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uvec4 b_directions[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uvec4 b_centres[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uvec4 b_centres[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { uvec4 b_faces[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { uvec4 b_faces[]; };
 
-)",
-R"(layout(std430, binding = 3) readonly buffer Block3 { uint b_first[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) readonly buffer Block3 { uint b_first[]; };
 
-)",
-R"(layout(std430, binding = 4) readonly buffer Block4 { uint b_neighbours[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) readonly buffer Block4 { uint b_neighbours[]; };
 
-)",
-R"(layout(std430, binding = 5) buffer Block5 { uint b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 5) buffer Block5 { uint b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(bool op_less(S1_Wide a, S1_Wide b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool op_less(S1_Wide a, S1_Wide b) {
     if ((a.high != b.high)) {
         return (int(a.high) < int(b.high));
     }
     return (a.low < b.low);
 }
 
-)",
-R"(bool large(S1_Wide a_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool large(S1_Wide a_1) {
     bool local = false;
     S1_Wide most = S1_Wide(16777216u, 0u);
     bool _e5 = op_less(a_1, most);
@@ -213,19 +213,19 @@ R"(bool large(S1_Wide a_1) {
     return _e18;
 }
 
-)",
-R"(S1_Wide halved(S1_Wide a_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide halved(S1_Wide a_2) {
     return S1_Wide(((a_2.low >> 1u) | (a_2.high << 31u)), uint((int(a_2.high) >> 1u)));
 }
 
-)",
-R"(S1_Wide op_add(S1_Wide a_3, S1_Wide b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide op_add(S1_Wide a_3, S1_Wide b_1) {
     uint low_1 = (a_3.low + b_1.low);
     return S1_Wide(low_1, ((a_3.high + b_1.high) + ((low_1 < a_3.low) ? 1u : 0u)));
 }
 
-)",
-R"(S1_Wide product(int a_4, int b_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide product(int a_4, int b_2) {
     uint a_2_ = uint(a_4);
     uint b_3_ = uint(b_2);
     uint a0_4_ = (a_2_ & 65535u);
@@ -240,8 +240,8 @@ R"(S1_Wide product(int a_4, int b_2) {
     return S1_Wide(p.low, ((p.high - ((a_4 < 0) ? uint(b_2) : 0u)) - ((b_2 < 0) ? uint(a_4) : 0u)));
 }
 
-)",
-R"(S1_Wide along(uvec4 a_5, ivec3 d) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide along(uvec4 a_5, ivec3 d) {
     S1_Wide _e5 = product(int(a_5.x), d.x);
     S1_Wide _e9 = product(int(a_5.y), d.y);
     S1_Wide _e10 = op_add(_e5, _e9);
@@ -250,8 +250,8 @@ R"(S1_Wide along(uvec4 a_5, ivec3 d) {
     return _e15;
 }
 
-)",
-R"(int most_steps(uint cells_var) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int most_steps(uint cells_var) {
     uint r = 0u;
     int k = 0;
     int k_1 = 0;
@@ -302,8 +302,8 @@ R"(int most_steps(uint cells_var) {
     return int(((_e39 / 2u) + 16u));
 }
 
-)",
-R"(uint cell_of_buf0_(uint count, uvec4 low, uvec4 high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint cell_of_buf0_(uint count, uvec4 low, uvec4 high) {
     S1_Wide x = S1_Wide(0u, 0u);
     S1_Wide y = S1_Wide(0u, 0u);
     S1_Wide z = S1_Wide(0u, 0u);
@@ -490,8 +490,8 @@ R"(uint cell_of_buf0_(uint count, uvec4 low, uvec4 high) {
     return _e160;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     Params params = b_params;
     uint i = id.x;
@@ -505,7 +505,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel cells() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}),

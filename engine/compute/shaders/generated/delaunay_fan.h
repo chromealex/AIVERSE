@@ -181,11 +181,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int2* poi
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Wide {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Wide {
     uint low;
     uint high;
 };
@@ -194,35 +194,35 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { ivec2 b_points[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uvec2 b_triangles[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uvec2 b_triangles[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_counts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_counts[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(uint none() {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint none() {
     return 4294967295u;
 }
 
-)",
-R"(int sign_of(S1_Wide a) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int sign_of(S1_Wide a) {
     if ((int(a.high) < 0)) {
         return -1;
     }
     return (((a.low | a.high) != 0u) ? 1 : 0);
 }
 
-)",
-R"(S1_Wide op_sub(S1_Wide a_1, S1_Wide b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide op_sub(S1_Wide a_1, S1_Wide b) {
     return S1_Wide((a_1.low - b.low), ((a_1.high - b.high) - ((a_1.low < b.low) ? 1u : 0u)));
 }
 
-)",
-R"(S1_Wide product(int a_2, int b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide product(int a_2, int b_1) {
     uint a_1_ = uint(a_2);
     uint b_2_ = uint(b_1);
     uint a0_3_ = (a_1_ & 65535u);
@@ -237,8 +237,8 @@ R"(S1_Wide product(int a_2, int b_1) {
     return S1_Wide(p_2.low, ((p_2.high - ((a_2 < 0) ? uint(b_1) : 0u)) - ((b_1 < 0) ? uint(a_2) : 0u)));
 }
 
-)",
-R"(int in_circle(ivec2 a_3, ivec2 b_2, ivec2 c, ivec2 d) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int in_circle(ivec2 a_3, ivec2 b_2, ivec2 c, ivec2 d) {
     ivec2 p_3 = (a_3 - d);
     ivec2 q = (b_2 - d);
     ivec2 r = (c - d);
@@ -251,8 +251,8 @@ R"(int in_circle(ivec2 a_3, ivec2 b_2, ivec2 c, ivec2 d) {
     return _e66;
 }
 
-)",
-R"(uint next_buf0_(uint count, uint p, uint from_1, int side_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint next_buf0_(uint count, uint p, uint from_1, int side_1) {
     uint found = 0u;
     ivec2 best = ivec2(0);
     int n = 0;
@@ -313,8 +313,8 @@ R"(uint next_buf0_(uint count, uint p, uint from_1, int side_1) {
     return _e61;
 }
 
-)",
-R"(uint nearest_buf1_(uint count_1, uint p_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint nearest_buf1_(uint count_1, uint p_1) {
     uint found_1 = 0u;
     int best_1 = 0;
     int n_1 = 0;
@@ -363,8 +363,8 @@ R"(uint nearest_buf1_(uint count_1, uint p_1) {
     return _e46;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint made = 0u;
     bool over = false;
@@ -446,7 +446,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel fans() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}),

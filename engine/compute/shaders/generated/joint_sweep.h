@@ -133,11 +133,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* p
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Near {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Near {
     vec3 at;
     uint part;
 };
@@ -153,23 +153,23 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { vec4 b_points[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { vec4 b_corners[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { vec4 b_corners[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { vec4 b_rows[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { vec4 b_rows[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { float b_distances[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { float b_distances[]; };
 
-)",
-R"(layout(std430, binding = 4) buffer Block4 { uint b_inside[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) buffer Block4 { uint b_inside[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(S1_Near nearest(vec3 p, vec3 a_1, vec3 b, vec3 c) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Near nearest(vec3 p, vec3 a_1, vec3 b, vec3 c) {
     vec3 ab = (b - a_1);
     vec3 ac = (c - a_1);
     vec3 ap = (p - a_1);
@@ -206,13 +206,13 @@ R"(S1_Near nearest(vec3 p, vec3 a_1, vec3 b, vec3 c) {
     return S1_Near(((a_1 + (ab * (vb * all_))) + (ac * (vc * all_))), 0u);
 }
 
-)",
-R"(S2_Meet none() {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Meet none() {
     return S2_Meet(-1.0, 0.0, 0.0);
 }
 
-)",
-R"(S2_Meet meet(vec3 from, vec3 way, vec3 corner, vec3 edge1_, vec3 edge2_) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Meet meet(vec3 from, vec3 way, vec3 corner, vec3 edge1_, vec3 edge2_) {
     vec3 p_2 = cross(way, edge2_);
     float det = dot(edge1_, p_2);
     if ((abs(det) < 1e-12)) {
@@ -235,8 +235,8 @@ R"(S2_Meet meet(vec3 from, vec3 way, vec3 corner, vec3 edge1_, vec3 edge2_) {
     return S2_Meet((dot(edge2_, q) * scale), u, v);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint row = 0u;
     int first = 0;
@@ -315,7 +315,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel sweep() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7}),

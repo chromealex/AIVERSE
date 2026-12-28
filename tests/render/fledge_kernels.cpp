@@ -13,11 +13,13 @@ int main() {
             ++count;
             std::vector<uint32_t> spirv;
             std::string error;
-            if (!nemi::gfx::vk::compileComputeProgram(kernel.glsl, spirv, &error)) {
+            const bool draws = kernel.images || kernel.textures; // another layout, not for OpenGL ES
+            if (!(draws ? nemi::gfx::vk::compileComputeProgram(kernel.glsl, spirv, error)
+                        : nemi::gfx::vk::compileComputeProgram(kernel.glsl, spirv, &error))) {
                 ++failures;
                 std::fprintf(stderr, "%s, exact %d: %s\n", name, exact, error.c_str());
             }
-            if (nemi::gfx::makeGlesComputeSource(kernel.glsl, false, (1u << kernel.buffers) - 1, 0).empty()) {
+            if (!draws && nemi::gfx::makeGlesComputeSource(kernel.glsl, false, (1u << kernel.buffers) - 1, 0).empty()) {
                 ++failures;
                 std::fprintf(stderr, "%s, exact %d: bindings that OpenGL ES does not take\n", name, exact);
             }

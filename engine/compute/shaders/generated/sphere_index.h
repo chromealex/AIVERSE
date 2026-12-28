@@ -176,11 +176,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int4* cel
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Wide {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Wide {
     uint low;
     uint high;
 };
@@ -189,23 +189,23 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { ivec4 b_cells[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_first[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_first[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { ivec4 b_points[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { ivec4 b_points[]; };
 
-)",
-R"(layout(std430, binding = 3) readonly buffer Block3 { ivec4 b_queries[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) readonly buffer Block3 { ivec4 b_queries[]; };
 
-)",
-R"(layout(std430, binding = 4) buffer Block4 { uint b_results[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) buffer Block4 { uint b_results[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(S1_Wide square(uint a) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide square(uint a) {
     uint a0_3_ = (a & 65535u);
     uint a1_4_ = (a >> 16u);
     uint b0_5_ = (a & 65535u);
@@ -217,19 +217,19 @@ R"(S1_Wide square(uint a) {
     return S1_Wide(((p00_7_ & 65535u) | (middle_10_ << 16u)), ((((a1_4_ * b1_6_) + (p01_8_ >> 16u)) + (p10_9_ >> 16u)) + (middle_10_ >> 16u)));
 }
 
-)",
-R"(bool below(S1_Wide a_1, S1_Wide b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool below(S1_Wide a_1, S1_Wide b) {
     return ((a_1.high < b.high) || ((a_1.high == b.high) && (a_1.low < b.low)));
 }
 
-)",
-R"(S1_Wide op_add(S1_Wide a_2, S1_Wide b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide op_add(S1_Wide a_2, S1_Wide b_1) {
     uint low = (a_2.low + b_1.low);
     return S1_Wide(low, ((a_2.high + b_1.high) + ((low < a_2.low) ? 1u : 0u)));
 }
 
-)",
-R"(S1_Wide square_between(int a_3, int b_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide square_between(int a_3, int b_2) {
     if ((a_3 >= b_2)) {
         S1_Wide _e5 = square(uint((a_3 - b_2)));
         return _e5;
@@ -238,8 +238,8 @@ R"(S1_Wide square_between(int a_3, int b_2) {
     return _e8;
 }
 
-)",
-R"(S1_Wide chord2_(ivec4 a_4, ivec4 b_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Wide chord2_(ivec4 a_4, ivec4 b_3) {
     S1_Wide _e4 = square_between(a_4.x, b_3.x);
     S1_Wide _e7 = square_between(a_4.y, b_3.y);
     S1_Wide _e8 = op_add(_e4, _e7);
@@ -248,8 +248,8 @@ R"(S1_Wide chord2_(ivec4 a_4, ivec4 b_3) {
     return _e12;
 }
 
-)",
-R"(uint keep_buf0_(uint row, uint most, uint count_2, uint id_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint keep_buf0_(uint row, uint most, uint count_2, uint id_2) {
     uint at_1 = 0u;
     bool local = false;
     uint below_var = 0u;
@@ -292,8 +292,8 @@ R"(uint keep_buf0_(uint row, uint most, uint count_2, uint id_2) {
     return (count_2 + 1u);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint count = 0u;
     int n = 0;
@@ -369,11 +369,11 @@ R"(void main() {
     return;
 }
 
-)",
-R"(layout(std430, binding = 4) buffer Block4 { uvec4 b_results[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 4) buffer Block4 { uvec4 b_results[]; };
 
-)",
-R"(bool before(S1_Wide d, uint point, uvec4 other) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool before(S1_Wide d, uint point, uvec4 other) {
     bool local_1 = false;
     S1_Wide o = S1_Wide(other.y, other.z);
     bool _e6 = below(d, o);
@@ -386,8 +386,8 @@ R"(bool before(S1_Wide d, uint point, uvec4 other) {
     return _e21;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     uint count_1 = 0u;
     int s = 0;
@@ -528,7 +528,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel within() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}),

@@ -102,11 +102,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Splat* sp
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Splat {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Splat {
     vec4 a;
     vec4 b;
     vec4 c;
@@ -117,17 +117,17 @@ struct Light {
 };
 layout(std430, binding = 0) readonly buffer Block0 { Splat b_splats[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { vec4 b_colours[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { vec4 b_colours[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { vec4 b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { vec4 b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Light b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Light b_params; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     vec4 all_ = vec4(0.0);
     vec4 mx = vec4(0.0);
@@ -188,8 +188,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Splat {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Splat {
     vec4 a;
     vec4 b;
     vec4 c;
@@ -201,17 +201,17 @@ struct Grid {
 };
 layout(std430, binding = 0) readonly buffer Block0 { Splat b_splats[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_top[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_top[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_count[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_count[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Grid b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Grid b_params; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     Grid params = b_params;
     if ((id_1.x >= params.info.x)) {
@@ -242,7 +242,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel light() {
     return {joined(kMetal, {0, 1, 2, 3}),

@@ -99,11 +99,11 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Number load_buf0(con
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Number {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Number {
     float v;
 };
 struct Params {
@@ -112,35 +112,35 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_points[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(S1_Number pick(uvec4 words, uint k) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number pick(uvec4 words, uint k) {
     return S1_Number(uintBitsToFloat(words[int((k - 4u * (k / 4u)))]));
 }
 
-)",
-R"(uint vector(uint k_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint vector(uint k_1) {
     return (k_1 / 4u);
 }
 
-)",
-R"(bool op_less(S1_Number a, S1_Number b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool op_less(S1_Number a, S1_Number b) {
     return (a.v < b.v);
 }
 
-)",
-R"(S1_Number load_buf0_(uint k_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number load_buf0_(uint k_2) {
     uint _e3 = b_points[k_2];
     return S1_Number(uintBitsToFloat(_e3));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     bool hit = true;
     int i = 0;
@@ -189,8 +189,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct S1_Number {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Number {
     uint low;
     uint high;
 };
@@ -200,13 +200,13 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_points[]; };
 
-)",
-R"(S1_Number _number(uint low, uint high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number _number(uint low, uint high) {
     return S1_Number(low, high);
 }
 
-)",
-R"(S1_Number pick(uvec4 words, uint k) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number pick(uvec4 words, uint k) {
     if (((k - 2u * (k / 2u)) == 0u)) {
         S1_Number _e8 = _number(words.x, words.y);
         return _e8;
@@ -215,28 +215,28 @@ R"(S1_Number pick(uvec4 words, uint k) {
     return _e11;
 }
 
-)",
-R"(uint vector(uint k_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint vector(uint k_1) {
     return (k_1 / 2u);
 }
 
-)",
-R"(bool op_less(S1_Number a, S1_Number b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool op_less(S1_Number a, S1_Number b) {
     if ((a.high != b.high)) {
         return (int(a.high) < int(b.high));
     }
     return (a.low < b.low);
 }
 
-)",
-R"(S1_Number load_buf0_(uint k_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Number load_buf0_(uint k_2) {
     uint _e5 = b_points[(k_2 * 2u)];
     uint _e12 = b_points[((k_2 * 2u) + 1u)];
     S1_Number _e13 = _number(_e5, _e12);
     return _e13;
 }
 
-)"};
+)")};
 
 inline Kernel inside(bool exact) {
     if (exact)

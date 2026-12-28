@@ -542,7 +542,7 @@ Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an ob
 ## SpectraFX particle evolution
 
 `engine/fx/SpectraFxGpuEvolution.h` (catalog id `fx.particle_evolution`, Tolerance) runs one kernel body
-(`NEMI_SPFX_EVOLUTION_BODY` in `engine/fx/SpectraFxComputeShaders.h`) on Metal, Vulkan and OpenGL ES 3.1; the CPU
+(`moved` in `engine/compute/shaders/particles.fdg`) on Metal, Vulkan and OpenGL ES 3.1; the CPU
 reference is `spectraFxEvolveParticle` (`engine/fx/SpectraFxEvolutionKernel.h`), the same function the CPU twin mode
 runs. Metal writes the RGBA32F position texture directly, Vulkan through its rgba32f storage image, GLES into a storage
 buffer that is copied into the same texture (`copyStorageBufferToTexture2D`; portable GLES compute has no RGBA32F image

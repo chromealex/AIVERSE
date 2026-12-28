@@ -747,11 +747,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint2* sa
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S2_Wide {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S2_Wide {
     uint low;
     uint high;
 };
@@ -770,47 +770,47 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uvec2 b_points[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uvec2 b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uvec2 b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(uvec2 words(S2_Wide a_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec2 words(S2_Wide a_1) {
     return uvec2(a_1.low, a_1.high);
 }
 
-)",
-R"(S2_Wide bits(uint high, uint low) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide bits(uint high, uint low) {
     return S2_Wide(low, high);
 }
 
-)",
-R"(bool op_less(S2_Wide a_2, S2_Wide b_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool op_less(S2_Wide a_2, S2_Wide b_1) {
     if ((a_2.high != b_1.high)) {
         return (int(a_2.high) < int(b_1.high));
     }
     return (a_2.low < b_1.low);
 }
 
-)",
-R"(S2_Wide wide(int a_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide wide(int a_3) {
     return S2_Wide(uint(a_3), uint((a_3 >> 31u)));
 }
 
-)",
-R"(S1_Vec vec(S2_Wide x, S2_Wide y, S2_Wide z) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Vec vec(S2_Wide x, S2_Wide y, S2_Wide z) {
     return S1_Vec(x, y, z);
 }
 
-)",
-R"(bool is_negative(S2_Wide a_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool is_negative(S2_Wide a_4) {
     return (int(a_4.high) < 0);
 }
 
-)",
-R"(S2_Wide ratio(S2_Wide a_5, uint b_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide ratio(S2_Wide a_5, uint b_2) {
     uint r = 0u;
     uint low_1 = 0u;
     int i = 0;
@@ -852,25 +852,25 @@ R"(S2_Wide ratio(S2_Wide a_5, uint b_2) {
     return S2_Wide(_e52, high_2);
 }
 
-)",
-R"(S2_Wide op_sub(S2_Wide a_6, S2_Wide b_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide op_sub(S2_Wide a_6, S2_Wide b_3) {
     return S2_Wide((a_6.low - b_3.low), ((a_6.high - b_3.high) - ((a_6.low < b_3.low) ? 1u : 0u)));
 }
 
-)",
-R"(S2_Wide whole(uint low_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide whole(uint low_2) {
     return S2_Wide(low_2, 0u);
 }
 
-)",
-R"(S2_Wide op_neg(S2_Wide a_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide op_neg(S2_Wide a_7) {
     S2_Wide _e2 = whole(0u);
     S2_Wide _e3 = op_sub(_e2, a_7);
     return _e3;
 }
 
-)",
-R"(S2_Wide size(S2_Wide a_8) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide size(S2_Wide a_8) {
     bool _e1 = is_negative(a_8);
     if (_e1) {
         S2_Wide _e2 = op_neg(a_8);
@@ -879,8 +879,8 @@ R"(S2_Wide size(S2_Wide a_8) {
     return a_8;
 }
 
-)",
-R"(S2_Wide wide_quotient(S2_Wide a_9, uint b_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide wide_quotient(S2_Wide a_9, uint b_4) {
     S2_Wide _e2 = size(a_9);
     S2_Wide _e3 = ratio(_e2, b_4);
     bool _e4 = is_negative(a_9);
@@ -891,14 +891,14 @@ R"(S2_Wide wide_quotient(S2_Wide a_9, uint b_4) {
     return _e3;
 }
 
-)",
-R"(S2_Wide op_add(S2_Wide a_10, S2_Wide b_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide op_add(S2_Wide a_10, S2_Wide b_5) {
     uint low_4 = (a_10.low + b_5.low);
     return S2_Wide(low_4, ((a_10.high + b_5.high) + ((low_4 < a_10.low) ? 1u : 0u)));
 }
 
-)",
-R"(S2_Wide cell_of(S2_Wide a_11, uint size_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide cell_of(S2_Wide a_11, uint size_1) {
     if ((a_11.high == uint((int(a_11.low) >> 31u)))) {
         int v = int(a_11.low);
         if ((v >= 0)) {
@@ -921,8 +921,8 @@ R"(S2_Wide cell_of(S2_Wide a_11, uint size_1) {
     return _e34;
 }
 
-)",
-R"(S1_Vec noise_op_add(S1_Vec a_12, S1_Vec b_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Vec noise_op_add(S1_Vec a_12, S1_Vec b_6) {
     S2_Wide _e4 = op_add(a_12.x, b_6.x);
     S2_Wide _e7 = op_add(a_12.y, b_6.y);
     S2_Wide _e10 = op_add(a_12.z, b_6.z);
@@ -930,8 +930,8 @@ R"(S1_Vec noise_op_add(S1_Vec a_12, S1_Vec b_6) {
     return _e11;
 }
 
-)",
-R"(S2_Wide product_u32_(uint a_13, uint b_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide product_u32_(uint a_13, uint b_7) {
     uint a0_ = (a_13 & 65535u);
     uint a1_ = (a_13 >> 16u);
     uint b0_ = (b_7 & 65535u);
@@ -943,21 +943,21 @@ R"(S2_Wide product_u32_(uint a_13, uint b_7) {
     return S2_Wide(((p00_ & 65535u) | (middle_var << 16u)), ((((a1_ * b1_) + (p01_ >> 16u)) + (p10_ >> 16u)) + (middle_var >> 16u)));
 }
 
-)",
-R"(S2_Wide op_mul(S2_Wide a_14, S2_Wide b_8) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide op_mul(S2_Wide a_14, S2_Wide b_8) {
     S2_Wide _e4 = product_u32_(a_14.low, b_8.low);
     S2_Wide _e9 = product_u32_(a_14.low, b_8.high);
     S2_Wide _e14 = product_u32_(a_14.high, b_8.low);
     return S2_Wide(_e4.low, ((_e4.high + _e9.low) + _e14.low));
 }
 
-)",
-R"(S2_Wide differing(S2_Wide a_15, S2_Wide b_9) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide differing(S2_Wide a_15, S2_Wide b_9) {
     return S2_Wide((a_15.low ^ b_9.low), (a_15.high ^ b_9.high));
 }
 
-)",
-R"(S2_Wide bits_down(S2_Wide a_16, uint k_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide bits_down(S2_Wide a_16, uint k_4) {
     if ((k_4 >= 32u)) {
         S2_Wide _e9 = whole((a_16.high >> uint((k_4 - 32u))));
         return _e9;
@@ -965,8 +965,8 @@ R"(S2_Wide bits_down(S2_Wide a_16, uint k_4) {
     return S2_Wide(((a_16.low >> uint(k_4)) | (a_16.high << uint((32u - k_4)))), (a_16.high >> uint(k_4)));
 }
 
-)",
-R"(S2_Wide mixed(S2_Wide a_17) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide mixed(S2_Wide a_17) {
     S2_Wide x_1 = S2_Wide(0u, 0u);
     S2_Wide _e2 = bits_down(a_17, 30u);
     S2_Wide _e3 = differing(a_17, _e2);
@@ -985,8 +985,8 @@ R"(S2_Wide mixed(S2_Wide a_17) {
     return _e22;
 }
 
-)",
-R"(S2_Wide axis_hash(S2_Wide a_18, int axis) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide axis_hash(S2_Wide a_18, int axis) {
     if ((axis == 0)) {
         S2_Wide _e6 = bits(2654435769u, 2135587861u);
         S2_Wide _e7 = op_add(a_18, _e6);
@@ -1005,21 +1005,21 @@ R"(S2_Wide axis_hash(S2_Wide a_18, int axis) {
     return _e20;
 }
 
-)",
-R"(S2_Wide hash(S2_Wide cell, S2_Wide purpose) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide hash(S2_Wide cell, S2_Wide purpose) {
     S2_Wide _e2 = differing(cell, purpose);
     S2_Wide _e3 = mixed(_e2);
     return _e3;
 }
 
-)",
-R"(int quotient(int a_19, uint b_10) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int quotient(int a_19, uint b_10) {
     int q_1 = int((uint(abs(a_19)) / b_10));
     return ((a_19 < 0) ? -(q_1) : q_1);
 }
 
-)",
-R"(S2_Wide shifted(S2_Wide cell_1, S2_Wide h, int size_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide shifted(S2_Wide cell_1, S2_Wide h, int size_2) {
     S2_Wide _e3 = wide(size_2);
     S2_Wide _e4 = op_mul(cell_1, _e3);
     int _e19 = quotient((((int((h.low & 65535u)) * 2) - 65535) * (size_2 / 8)), 65535u);
@@ -1028,8 +1028,8 @@ R"(S2_Wide shifted(S2_Wide cell_1, S2_Wide h, int size_2) {
     return _e22;
 }
 
-)",
-R"(S1_Vec middle(S1_Vec cell_2, S2_Wide cell_hash, int size_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Vec middle(S1_Vec cell_2, S2_Wide cell_hash, int size_3) {
     S2_Wide _e5 = bits(878893128u, 4114266989u);
     S2_Wide _e6 = hash(cell_hash, _e5);
     S2_Wide _e8 = shifted(cell_2.x, _e6, size_3);
@@ -1043,16 +1043,16 @@ R"(S1_Vec middle(S1_Vec cell_2, S2_Wide cell_hash, int size_3) {
     return _e19;
 }
 
-)",
-R"(uint roll(S2_Wide h_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint roll(S2_Wide h_1) {
     uint _e1 = h_1.high;
     uint _e6 = h_1.low;
     uint _e9 = (((_e1 - 1000u * (_e1 / 1000u)) * 296u) + (_e6 - 1000u * (_e6 / 1000u)));
     return (_e9 - 1000u * (_e9 / 1000u));
 }
 
-)",
-R"(S1_Vec noise_op_sub(S1_Vec a_20, S1_Vec b_11) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Vec noise_op_sub(S1_Vec a_20, S1_Vec b_11) {
     S2_Wide _e4 = op_sub(a_20.x, b_11.x);
     S2_Wide _e7 = op_sub(a_20.y, b_11.y);
     S2_Wide _e10 = op_sub(a_20.z, b_11.z);
@@ -1060,8 +1060,8 @@ R"(S1_Vec noise_op_sub(S1_Vec a_20, S1_Vec b_11) {
     return _e11;
 }
 
-)",
-R"(S2_Wide dot_(S1_Vec a_21, S1_Vec b_12) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide dot_(S1_Vec a_21, S1_Vec b_12) {
     S2_Wide _e4 = op_mul(a_21.x, b_12.x);
     S2_Wide _e7 = op_mul(a_21.y, b_12.y);
     S2_Wide _e8 = op_add(_e4, _e7);
@@ -1070,21 +1070,21 @@ R"(S2_Wide dot_(S1_Vec a_21, S1_Vec b_12) {
     return _e12;
 }
 
-)",
-R"(int sign_of(S2_Wide a_22) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int sign_of(S2_Wide a_22) {
     if ((int(a_22.high) < 0)) {
         return -1;
     }
     return (((a_22.low | a_22.high) != 0u) ? 1 : 0);
 }
 
-)",
-R"(bool is_zero(S2_Wide a_23) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool is_zero(S2_Wide a_23) {
     return ((a_23.low | a_23.high) == 0u);
 }
 
-)",
-R"(S2_Wide down(S2_Wide a_24, uint k_5) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide down(S2_Wide a_24, uint k_5) {
     uint sign_ = uint((int(a_24.high) >> 31u));
     if ((k_5 == 32u)) {
         return S2_Wide(a_24.high, sign_);
@@ -1092,8 +1092,8 @@ R"(S2_Wide down(S2_Wide a_24, uint k_5) {
     return S2_Wide(((a_24.low >> uint(k_5)) | (a_24.high << uint((32u - k_5)))), ((a_24.high >> uint(k_5)) | (sign_ << uint((32u - k_5)))));
 }
 
-)",
-R"(S2_Wide over(S2_Wide a_25, uint k_6) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide over(S2_Wide a_25, uint k_6) {
     bool _e2 = is_negative(a_25);
     if (!(_e2)) {
         S2_Wide _e4 = down(a_25, k_6);
@@ -1105,8 +1105,8 @@ R"(S2_Wide over(S2_Wide a_25, uint k_6) {
     return _e12;
 }
 
-)",
-R"(S1_Vec vec_over(S1_Vec a_26, uint k_7) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Vec vec_over(S1_Vec a_26, uint k_7) {
     S2_Wide _e3 = over(a_26.x, k_7);
     S2_Wide _e5 = over(a_26.y, k_7);
     S2_Wide _e7 = over(a_26.z, k_7);
@@ -1114,8 +1114,8 @@ R"(S1_Vec vec_over(S1_Vec a_26, uint k_7) {
     return _e8;
 }
 
-)",
-R"(S1_Vec noise_op_mul(S1_Vec a_27, S2_Wide n) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Vec noise_op_mul(S1_Vec a_27, S2_Wide n) {
     S2_Wide _e3 = op_mul(a_27.x, n);
     S2_Wide _e5 = op_mul(a_27.y, n);
     S2_Wide _e7 = op_mul(a_27.z, n);
@@ -1123,8 +1123,8 @@ R"(S1_Vec noise_op_mul(S1_Vec a_27, S2_Wide n) {
     return _e8;
 }
 
-)",
-R"(int inside(S1_Vec p, S1_Vec a_28, S1_Vec b_13, int r_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int inside(S1_Vec p, S1_Vec a_28, S1_Vec b_13, int r_1) {
     uint t_2 = 0u;
     bool local = false;
     uint rest = 0u;
@@ -1239,8 +1239,8 @@ R"(int inside(S1_Vec p, S1_Vec a_28, S1_Vec b_13, int r_1) {
     return _e109;
 }
 
-)",
-R"(S2_Wide tunnel_use(int axis_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide tunnel_use(int axis_1) {
     if ((axis_1 == 0)) {
         S2_Wide _e5 = bits(2815722967u, 1192428311u);
         return _e5;
@@ -1253,8 +1253,8 @@ R"(S2_Wide tunnel_use(int axis_1) {
     return _e13;
 }
 
-)",
-R"(S2_Wide field(Params params, S1_Vec p_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide field(Params params, S1_Vec p_1) {
     bool local_1 = false;
     int best = -100000;
     int k_10 = 0;
@@ -1402,14 +1402,14 @@ R"(S2_Wide field(Params params, S1_Vec p_1) {
     return _e169;
 }
 
-)",
-R"(S2_Wide from_words(uvec2 a_29) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S2_Wide from_words(uvec2 a_29) {
     S2_Wide _e3 = bits(a_29.y, a_29.x);
     return _e3;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     Params params_3 = b_params;
     uint i_7 = id.x;
@@ -1429,8 +1429,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct S2_Wide {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S2_Wide {
     uint low;
     uint high;
 };
@@ -1449,8 +1449,8 @@ struct Params {
 };
 layout(std430, binding = 0) buffer Block0 { uvec2 b_out[]; };
 
-)",
-R"(S1_Vec start(Params params_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Vec start(Params params_1) {
     S2_Wide _e3 = from_words(params_1.origin.xy);
     S2_Wide _e6 = from_words(params_1.origin.zw);
     S2_Wide _e9 = from_words(params_1.origin_z.xy);
@@ -1458,8 +1458,8 @@ R"(S1_Vec start(Params params_1) {
     return _e10;
 }
 
-)",
-R"(S1_Vec vec_of(ivec3 a_30) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Vec vec_of(ivec3 a_30) {
     S2_Wide _e2 = wide(a_30.x);
     S2_Wide _e4 = wide(a_30.y);
     S2_Wide _e6 = wide(a_30.z);
@@ -1467,8 +1467,8 @@ R"(S1_Vec vec_of(ivec3 a_30) {
     return _e7;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     Params params_3 = b_params;
     uint i_7 = (id_1.x + params_3.chunk.z);
@@ -1487,8 +1487,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 chance;
     uvec4 band;
@@ -1498,27 +1498,27 @@ R"(struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uvec2 b_samples[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_counts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_counts[]; };
 
-)",
-R"(uvec3 corner(uint k_11) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec3 corner(uint k_11) {
     return uvec3((((k_11 + 1u) >> 1u) & 1u), ((k_11 >> 1u) & 1u), (k_11 >> 2u));
 }
 
-)",
-R"(bool is_inside(uvec2 a_31) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool is_inside(uvec2 a_31) {
     return ((int(a_31.y) >= 0) && ((a_31.x | a_31.y) != 0u));
 }
 
-)",
-R"(uvec3 cube_of(uint i_1, uint cells_var) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec3 cube_of(uint i_1, uint cells_var) {
     uint _e3 = (i_1 / cells_var);
     return uvec3((i_1 - cells_var * (i_1 / cells_var)), (_e3 - cells_var * (_e3 / cells_var)), (i_1 / (cells_var * cells_var)));
 }
 
-)",
-R"(uvec2 tetrahedron(int k_12) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec2 tetrahedron(int k_12) {
     if ((k_12 == 0)) {
         return uvec2(1u, 2u);
     }
@@ -1537,8 +1537,8 @@ R"(uvec2 tetrahedron(int k_12) {
     return uvec2(5u, 1u);
 }
 
-)",
-R"(uint corners_inside_buf0_(uvec3 cube, uint side) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint corners_inside_buf0_(uvec3 cube, uint side) {
     uint mask_1 = 0u;
     int k_13 = 0;
     bool loop_init_5 = true;
@@ -1570,8 +1570,8 @@ R"(uint corners_inside_buf0_(uvec3 cube, uint side) {
     return _e34;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     uint sum_var = 0u;
     int t = 0;
@@ -1614,19 +1614,19 @@ R"(void main() {
     return;
 }
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_masks[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_masks[]; };
 
-)",
-R"(uvec3 edge(uint k_14) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec3 edge(uint k_14) {
     if ((k_14 < 3u)) {
         return uvec3(((k_14 == 0u) ? 1u : 0u), ((k_14 == 1u) ? 1u : 0u), ((k_14 == 2u) ? 1u : 0u));
     }
     return uvec3(((k_14 == 5u) ? 0u : 1u), ((k_14 == 4u) ? 0u : 1u), ((k_14 == 3u) ? 0u : 1u));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     uint mask = 0u;
     int k = 0;
@@ -1672,8 +1672,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct S2_Wide {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S2_Wide {
     uint low;
     uint high;
 };
@@ -1696,14 +1696,14 @@ struct Crossing {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uvec2 b_samples[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_edges[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_edges[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { int b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { int b_out[]; };
 
-)",
-R"(int rounded(S2_Wide origin, int from_1, int a_32, int b_14) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int rounded(S2_Wide origin, int from_1, int a_32, int b_14) {
     int q = 0;
     int rest_3 = 0;
     bool local_2 = false;
@@ -1746,15 +1746,15 @@ R"(int rounded(S2_Wide origin, int from_1, int a_32, int b_14) {
     return (at_3 + 1);
 }
 
-)",
-R"(bool is_half(int a_33, int b_15) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool is_half(int a_33, int b_15) {
     uint _e4 = uint(abs(a_33));
     uint _e6 = uint(abs(b_15));
     return ((2u * (_e4 - _e6 * (_e4 / _e6))) == uint(abs(b_15)));
 }
 
-)",
-R"(Crossing crossing(uvec4 chunk, S1_Vec origin_1, uint id_8, int a_34, int b_16) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Crossing crossing(uvec4 chunk, S1_Vec origin_1, uint id_8, int a_34, int b_16) {
     ivec3 at = ivec3(0);
     bool half_ = false;
     bool local_4 = false;
@@ -1803,8 +1803,8 @@ R"(Crossing crossing(uvec4 chunk, S1_Vec origin_1, uint id_8, int a_34, int b_16
     return Crossing(_e74, _e75);
 }
 
-)",
-R"(S1_Vec beside(S1_Vec p_2, int k_15, int d) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Vec beside(S1_Vec p_2, int k_15, int d) {
     S2_Wide _e9 = wide((((k_15 & 1) != 0) ? -(d) : d));
     if ((k_15 < 2)) {
         S2_Wide _e13 = op_add(p_2.x, _e9);
@@ -1821,8 +1821,8 @@ R"(S1_Vec beside(S1_Vec p_2, int k_15, int d) {
     return _e28;
 }
 
-)",
-R"(void store_vertex_buf0_(uint i_2, Crossing c, ivec3 slope_1, uint id_9, bool half_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(void store_vertex_buf0_(uint i_2, Crossing c, ivec3 slope_1, uint id_9, bool half_1) {
     b_out[(i_2 * 8u)] = c.at.x;
     b_out[((i_2 * 8u) + 1u)] = c.at.y;
     b_out[((i_2 * 8u) + 2u)] = c.at.z;
@@ -1834,8 +1834,8 @@ R"(void store_vertex_buf0_(uint i_2, Crossing c, ivec3 slope_1, uint id_9, bool 
     return;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_4 = gl_GlobalInvocationID;
     ivec3 slope = ivec3(0, 0, 0);
     int first = 0;
@@ -1898,22 +1898,22 @@ R"(void main() {
     return;
 }
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_firsts[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_firsts[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_table[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_table[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { int b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { int b_out[]; };
 
-)",
-R"(uint nibble(uint list, uint k_16) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint nibble(uint list, uint k_16) {
     return ((list >> uint((4u * k_16))) & 15u);
 }
 
-)",
-R"(uint edge_number(uvec3 d_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint edge_number(uvec3 d_1) {
     uint code = ((d_1.x + (2u * d_1.y)) + (4u * d_1.z));
     if ((code == 4u)) {
         return 2u;
@@ -1924,8 +1924,8 @@ R"(uint edge_number(uvec3 d_1) {
     return (code - 1u);
 }
 
-)",
-R"(uint corners_inside_buf0_res(uvec3 cube_1, uint side_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint corners_inside_buf0_res(uvec3 cube_1, uint side_1) {
     uint mask_2 = 0u;
     int k_17 = 0;
     bool loop_init_5 = true;
@@ -1957,8 +1957,8 @@ R"(uint corners_inside_buf0_res(uvec3 cube_1, uint side_1) {
     return _e34;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_5 = gl_GlobalInvocationID;
     uint slot = 0u;
     int t_1 = 0;
@@ -2167,7 +2167,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel atPoints() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43}),

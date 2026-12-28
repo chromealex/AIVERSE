@@ -165,11 +165,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* p
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Part {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Part {
     vec4 a;
     vec4 b;
     vec4 c;
@@ -187,17 +187,17 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { vec4 b_parts[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { vec4 b_places[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { vec4 b_places[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { vec4 b_normals[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { vec4 b_normals[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(vec3 corner(Part p, uint i, uvec4 corners) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 corner(Part p, uint i, uvec4 corners) {
     float x = 0.0;
     float z = 0.0;
     uint code = (corners[int((i / 8u))] >> uint(((i - 8u * (i / 8u)) * 3u)));
@@ -215,8 +215,8 @@ R"(vec3 corner(Part p, uint i, uvec4 corners) {
     return vec3(((_e52 * p.a.w) * 0.5), ((y * p.b.x) * 0.5), ((_e63 * p.b.y) * 0.5));
 }
 
-)",
-R"(vec3 turned(vec3 angles, vec3 v_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 turned(vec3 angles, vec3 v_1) {
     vec3 c = cos(angles);
     vec3 s = sin(angles);
     vec3 a_1 = vec3(v_1.x, ((c.x * v_1.y) - (s.x * v_1.z)), ((s.x * v_1.y) + (c.x * v_1.z)));
@@ -224,8 +224,8 @@ R"(vec3 turned(vec3 angles, vec3 v_1) {
     return vec3(((c.z * b.x) - (s.z * b.y)), ((s.z * b.x) + (c.z * b.y)), b.z);
 }
 
-)",
-R"(vec3 unit(vec3 v_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 unit(vec3 v_2) {
     float l = length(v_2);
     if ((l > 1e-12)) {
         return (v_2 / vec3(l));
@@ -233,18 +233,18 @@ R"(vec3 unit(vec3 v_2) {
     return vec3(0.0, 1.0, 0.0);
 }
 
-)",
-R"(float across(uint corner_var) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float across(uint corner_var) {
     return (((corner_var == 1u) || (corner_var == 2u)) ? 1.0 : 0.0);
 }
 
-)",
-R"(float up(uint corner_var_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float up(uint corner_var_1) {
     return ((corner_var_1 >= 2u) ? 1.0 : 0.0);
 }
 
-)",
-R"(Vertex box(Part p_1, uint k, uvec4 corners_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Vertex box(Part p_1, uint k, uvec4 corners_1) {
     vec3 normal = vec3(0.0);
     uint face = (k / 4u);
     vec3 angles_1 = vec3(p_1.b.z, p_1.b.w, p_1.c.x);
@@ -278,8 +278,8 @@ R"(Vertex box(Part p_1, uint k, uvec4 corners_1) {
     return Vertex((p_1.a.xyz + _e59), _e63, _e64, _e65);
 }
 
-)",
-R"(vec3 side_of(vec3 a) {
+)"),
+NEMI_COMPUTE_GLSL(R"(vec3 side_of(vec3 a) {
     if ((abs(a.y) < 0.99)) {
         vec3 _e10 = unit(cross(vec3(0.0, 1.0, 0.0), a));
         return _e10;
@@ -288,8 +288,8 @@ R"(vec3 side_of(vec3 a) {
     return _e16;
 }
 
-)",
-R"(Vertex tube(Part p_2, uint k_1, uint sides) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Vertex tube(Part p_2, uint k_1, uint sides) {
     float slope = 0.0;
     uint _e4 = (sides + 1u);
     uint j = (k_1 - _e4 * (k_1 / _e4));
@@ -311,8 +311,8 @@ R"(Vertex tube(Part p_2, uint k_1, uint sides) {
     return Vertex((p_2.a.xyz + (out_ * p_2.b.z)), _e41, u, 0.0);
 }
 
-)",
-R"(Vertex card(Part p_3, uint k_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Vertex card(Part p_3, uint k_2) {
     vec3 way = vec3(0.0);
     uint own_1 = (k_2 - 4u * (k_2 / 4u));
     vec3 _e9 = unit(vec3(p_3.a.w, p_3.b.xy));
@@ -335,8 +335,8 @@ R"(Vertex card(Part p_3, uint k_2) {
     return Vertex(((p_3.a.xyz + (_e51 * x_1)) + (_e9 * y_1)), _e58, _e59, _e60);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     Vertex v = Vertex(vec3(0.0), vec3(0.0), 0.0, 0.0);
     Params params = b_params;
@@ -373,7 +373,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel make() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}),

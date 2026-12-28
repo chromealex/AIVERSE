@@ -250,56 +250,56 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* pix
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     uvec4 extra;
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_pixels[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(int channel(uint pixel_var, uint k) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int channel(uint pixel_var, uint k) {
     return int(((pixel_var >> uint((8u * k))) & 255u));
 }
 
-)",
-R"(ivec3 rgb(uint pixel_var_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(ivec3 rgb(uint pixel_var_1) {
     int _e2 = channel(pixel_var_1, 0u);
     int _e4 = channel(pixel_var_1, 1u);
     int _e6 = channel(pixel_var_1, 2u);
     return ivec3(_e2, _e4, _e6);
 }
 
-)",
-R"(uint to_565_(ivec3 c_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint to_565_(ivec3 c_1) {
     return uint(((((((c_1.x * 31) + 127) / 255) << 11u) | ((((c_1.y * 63) + 127) / 255) << 5u)) | (((c_1.z * 31) + 127) / 255)));
 }
 
-)",
-R"(ivec3 from_565_(uint a) {
+)"),
+NEMI_COMPUTE_GLSL(R"(ivec3 from_565_(uint a) {
     int r = int((a >> 11u));
     int g = int(((a >> 5u) & 63u));
     int b_3 = int((a & 31u));
     return ivec3(((r << 3u) | (r >> 2u)), ((g << 2u) | (g >> 4u)), ((b_3 << 3u) | (b_3 >> 2u)));
 }
 
-)",
-R"(int far(ivec3 a_1, ivec3 b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int far(ivec3 a_1, ivec3 b) {
     ivec3 d = (a_1 - b);
     return (((d.x * d.x) + (d.y * d.y)) + (d.z * d.z));
 }
 
-)",
-R"(uint pixel_buf0_(Params params, uint block, int k_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint pixel_buf0_(Params params, uint block, int k_1) {
     uint across = ((params.info.x + 3u) / 4u);
     uint x_1 = min((((block - across * (block / across)) * 4u) + uint((k_1 & 3))), (params.info.x - 1u));
     uint y_1 = min((((block / across) * 4u) + uint((k_1 >> 2u))), (params.info.y - 1u));
@@ -307,8 +307,8 @@ R"(uint pixel_buf0_(Params params, uint block, int k_1) {
     return _e39;
 }
 
-)",
-R"(uvec2 channel_block_buf1_(Params params_1, uint block_1, uint k_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec2 channel_block_buf1_(Params params_1, uint block_1, uint k_2) {
     int low = 255;
     int high = 0;
     int i = 0;
@@ -433,8 +433,8 @@ R"(uvec2 channel_block_buf1_(Params params_1, uint block_1, uint k_2) {
     return uvec2(_e134, _e135);
 }
 
-)",
-R"(uvec2 color_block_buf2_(Params params_2, uint block_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uvec2 color_block_buf2_(Params params_2, uint block_2) {
     ivec3 low_1 = ivec3(255, 255, 255);
     ivec3 high_1 = ivec3(0, 0, 0);
     int k_3 = 0;
@@ -540,8 +540,8 @@ R"(uvec2 color_block_buf2_(Params params_2, uint block_2) {
     return uvec2((_e103 | (_e104 << 16u)), _e108);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uvec2 first = uvec2(0u, 0u);
     uvec2 second = uvec2(0u, 0u);
@@ -583,29 +583,29 @@ R"(void main() {
     return;
 }
 
-)",
-R"(float to_light(float v) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float to_light(float v) {
     if ((v <= 0.04045)) {
         return (v / 12.92);
     }
     return pow(((v + 0.055) / 1.055), 2.4);
 }
 
-)",
-R"(float from_light(float v_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(float from_light(float v_1) {
     if ((v_1 <= 0.0031308)) {
         return (v_1 * 12.92);
     }
     return ((1.055 * pow(v_1, 0.41666666)) - 0.055);
 }
 
-)",
-R"(uint to_byte(float v_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint to_byte(float v_2) {
     return uint(floor(((clamp(v_2, 0.0, 1.0) * 255.0) + 0.5)));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     float alpha = 0.0;
     vec3 sum = vec3(0.0);
@@ -714,7 +714,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel packBlocks() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}),

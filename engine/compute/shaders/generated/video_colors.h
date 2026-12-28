@@ -134,11 +134,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* pix
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     ivec4 size;
     ivec4 a;
     ivec4 b;
@@ -146,29 +146,29 @@ R"(struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_brightness[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_colours[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_colours[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_out[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(int bytes_buf0_(int k_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int bytes_buf0_(int k_3) {
     uint _e5 = b_brightness[(k_3 >> 2u)];
     return int(((_e5 >> uint((uint((k_3 & 3)) * 8u))) & 255u));
 }
 
-)",
-R"(int bytes_buf1_(int k_4) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int bytes_buf1_(int k_4) {
     uint _e5 = b_colours[(k_4 >> 2u)];
     return int(((_e5 >> uint((uint((k_4 & 3)) * 8u))) & 255u));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     int at_u = 0;
     int at_v = 0;
@@ -204,8 +204,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     ivec4 size;
     ivec4 a;
     ivec4 b;
@@ -213,21 +213,21 @@ R"(struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_pixels[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_out[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_out[]; };
 
-)",
-R"(int by(ivec3 a, ivec4 b) {
+)"),
+NEMI_COMPUTE_GLSL(R"(int by(ivec3 a, ivec4 b) {
     return (((a.x * b.x) + (a.y * b.y)) + (a.z * b.z));
 }
 
-)",
-R"(ivec3 rgb(uint word_3) {
+)"),
+NEMI_COMPUTE_GLSL(R"(ivec3 rgb(uint word_3) {
     return ivec3(int((word_3 & 255u)), int(((word_3 >> 8u) & 255u)), int(((word_3 >> 16u) & 255u)));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     uint word = 0u;
     int k = 0;
@@ -267,8 +267,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     uint word_1 = 0u;
     int block = 0;
@@ -338,8 +338,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     uint word_2 = 0u;
     int k_2 = 0;
@@ -382,7 +382,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel toRgba() {
     return {joined(kMetal, {0, 1, 2, 3, 4}),

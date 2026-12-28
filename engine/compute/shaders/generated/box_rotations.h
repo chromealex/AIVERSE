@@ -121,33 +121,33 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], device S1_Node* nodes 
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     vec4 low;
     vec4 scale;
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_parents[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_depth[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_depth[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { uint b_counter[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { uint b_counter[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(uint none() {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint none() {
     return 4294967295u;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint d = 0u;
     uint at = 0u;
@@ -191,8 +191,8 @@ R"(void main() {
     }
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     uvec4 info;
     vec4 low;
     vec4 scale;
@@ -204,17 +204,17 @@ struct S1_Node {
 };
 layout(std430, binding = 0) buffer Block0 { S1_Node b_nodes[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_parents[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_parents[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_depth[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { uint b_depth[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uint b_counter[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uint b_counter[]; };
 
-)",
-R"(uint area(vec4 low, vec4 high, vec4 from, vec4 scale) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint area(vec4 low, vec4 high, vec4 from, vec4 scale) {
     vec3 a = clamp(floor(((low.xyz - from.xyz) * scale.xyz)), vec3(0.0), vec3(1024.0));
     vec3 b = clamp(ceil(((high.xyz - from.xyz) * scale.xyz)), vec3(0.0), vec3(1024.0));
     uint x = (uint(b.x) - uint(a.x));
@@ -223,8 +223,8 @@ R"(uint area(vec4 low, vec4 high, vec4 from, vec4 scale) {
     return (((x * y) + (y * z)) + (z * x));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     int best = 0;
     uint best_area = 0u;
@@ -338,7 +338,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel depths() {
     return {joined(kMetal, {0, 1, 2}),

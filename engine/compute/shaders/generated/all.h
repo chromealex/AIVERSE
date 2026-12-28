@@ -60,6 +60,7 @@
 #include "engine/compute/shaders/generated/orca.h"
 #include "engine/compute/shaders/generated/outline.h"
 #include "engine/compute/shaders/generated/packed_bvh.h"
+#include "engine/compute/shaders/generated/particles.h"
 #include "engine/compute/shaders/generated/parts.h"
 #include "engine/compute/shaders/generated/picture_match.h"
 #include "engine/compute/shaders/generated/ploc_tree.h"
@@ -81,6 +82,7 @@
 #include "engine/compute/shaders/generated/sphere_levels.h"
 #include "engine/compute/shaders/generated/sphere_lines.h"
 #include "engine/compute/shaders/generated/sphere_route.h"
+#include "engine/compute/shaders/generated/splat_view.h"
 #include "engine/compute/shaders/generated/splats.h"
 #include "engine/compute/shaders/generated/swept_boxes.h"
 #include "engine/compute/shaders/generated/terrain_brush.h"
@@ -292,6 +294,10 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"orca velocities", orca::velocities()},
         {"outline rings", outline::rings()},
         {"packed_bvh firstHits", packed_bvh::firstHits()},
+        {"particles moveToImage", particles::moveToImage()},
+        {"particles moveToBuffer", particles::moveToBuffer()},
+        {"particles packSeen", particles::packSeen()},
+        {"particles sortByDepth", particles::sortByDepth()},
         {"parts make", parts::make()},
         {"picture_match draw", picture_match::draw()},
         {"picture_match mask", picture_match::mask()},
@@ -336,6 +342,8 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"sphere_route places", sphere_route::places()},
         {"sphere_route walkCube", sphere_route::walkCube()},
         {"sphere_route walkGeodesic", sphere_route::walkGeodesic()},
+        {"splat_view projectSplats", splat_view::projectSplats()},
+        {"splat_view putInOrder", splat_view::putInOrder()},
         {"splats light", splats::light()},
         {"splats cells", splats::cells()},
         {"swept_boxes contacts", swept_boxes::contacts()},

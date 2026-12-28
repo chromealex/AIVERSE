@@ -437,11 +437,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device S1_Item* 
 )")};
 
 inline constexpr const char* kGlsl[] = {
-R"(#version 450
+NEMI_COMPUTE_GLSL(R"(#version 450
 layout(local_size_x = 64) in;
 
-)",
-R"(struct S1_Bounds {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Bounds {
     vec4 low;
     vec4 high;
 };
@@ -452,14 +452,14 @@ struct Params {
 };
 layout(std430, binding = 0) readonly buffer Block0 { S1_Bounds b_boxes[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uvec2 b_pairs[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uvec2 b_pairs[]; };
 
-)",
-R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Params b_params; };
 
-)",
-R"(bool finite(vec3 v) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool finite(vec3 v) {
     int k = 0;
     bool local_1 = false;
     bool loop_init = true;
@@ -491,8 +491,8 @@ R"(bool finite(vec3 v) {
     return true;
 }
 
-)",
-R"(bool valid(vec3 low, vec3 high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(bool valid(vec3 low, vec3 high) {
     bool local_2 = false;
     bool _e2 = finite(low);
     if (_e2) {
@@ -505,8 +505,8 @@ R"(bool valid(vec3 low, vec3 high) {
     return (((_e7 && (low.x <= high.x)) && (low.y <= high.y)) && (low.z <= high.z));
 }
 
-)",
-R"(uint spread(uint x) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint spread(uint x) {
     uint v_1 = 0u;
     v_1 = (x & 1023u);
     uint _e4 = v_1;
@@ -523,8 +523,8 @@ R"(uint spread(uint x) {
     return ((_e25 | (_e26 << 2u)) & 153391689u);
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint key = 4294967295u;
     Params params = b_params;
@@ -554,19 +554,19 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     vec4 low;
     vec4 high;
     uvec4 info;
 };
 layout(std430, binding = 0) readonly buffer Block0 { uvec2 b_from[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uvec2 b_to[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uvec2 b_to[]; };
 
-)",
-R"(uint merged_place_buf0_(uint i, uint count, uint width) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint merged_place_buf0_(uint i, uint count, uint width) {
     uint low_1 = 0u;
     uint high_1 = 0u;
     uint base = ((i / (2u * width)) * (2u * width));
@@ -601,8 +601,8 @@ R"(uint merged_place_buf0_(uint i, uint count, uint width) {
     return ((base + (i - (left ? base : mid))) + (_e52 - other));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_1 = gl_GlobalInvocationID;
     Params params = b_params;
     uint i_1 = id_1.x;
@@ -615,8 +615,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct S1_Bounds {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Bounds {
     vec4 low;
     vec4 high;
 };
@@ -632,14 +632,14 @@ struct S1_Item {
 };
 layout(std430, binding = 0) readonly buffer Block0 { S1_Bounds b_boxes[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uvec2 b_pairs[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uvec2 b_pairs[]; };
 
-)",
-R"(layout(std430, binding = 2) buffer Block2 { S1_Item b_entries[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) buffer Block2 { S1_Item b_entries[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_2 = gl_GlobalInvocationID;
     S1_Item entry = S1_Item(vec4(0.0), vec4(0.0), uvec4(0u));
     Params params = b_params;
@@ -660,8 +660,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     vec4 low;
     vec4 high;
     uvec4 info;
@@ -673,16 +673,16 @@ struct S1_Item {
 };
 layout(std430, binding = 0) readonly buffer Block0 { S1_Item b_entries[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { S1_Item b_made[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { S1_Item b_made[]; };
 
-)",
-R"(S1_Item empty() {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Item empty() {
     return S1_Item(vec4(0.0), vec4(0.0), uvec4(0u));
 }
 
-)",
-R"(S1_Item join(S1_Item node, S1_Item child, bool first) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Item join(S1_Item node, S1_Item child, bool first) {
     S1_Item n = S1_Item(vec4(0.0), vec4(0.0), uvec4(0u));
     n = node;
     uint _e8 = n.info.w;
@@ -695,8 +695,8 @@ R"(S1_Item join(S1_Item node, S1_Item child, bool first) {
     return _e26;
 }
 
-)",
-R"(S1_Item child_of(vec3 low_2, vec3 high_2) {
+)"),
+NEMI_COMPUTE_GLSL(R"(S1_Item child_of(vec3 low_2, vec3 high_2) {
     S1_Item child_1 = S1_Item(vec4(0.0), vec4(0.0), uvec4(0u));
     S1_Item _e2 = empty();
     child_1 = _e2;
@@ -711,8 +711,8 @@ R"(S1_Item child_of(vec3 low_2, vec3 high_2) {
     return _e14;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_3 = gl_GlobalInvocationID;
     S1_Item leaf = S1_Item(vec4(0.0), vec4(0.0), uvec4(0u));
     int j = 0;
@@ -756,8 +756,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     vec4 low;
     vec4 high;
     uvec4 info;
@@ -769,11 +769,11 @@ struct S1_Item {
 };
 layout(std430, binding = 0) readonly buffer Block0 { S1_Item b_made[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { S1_Item b_nodes[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { S1_Item b_nodes[]; };
 
-)",
-R"(uint nodes_of(uint n_1) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint nodes_of(uint n_1) {
     if ((n_1 == 1u)) {
         return 1u;
     }
@@ -783,8 +783,8 @@ R"(uint nodes_of(uint n_1) {
     return (((1u + n_1) + ((n_1 + 7u) / 8u)) - (((n_1 - 8u * (n_1 / 8u)) == 1u) ? 1u : 0u));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_4 = gl_GlobalInvocationID;
     S1_Item entry_1 = S1_Item(vec4(0.0), vec4(0.0), uvec4(0u));
     S1_Item leaf_1 = S1_Item(vec4(0.0), vec4(0.0), uvec4(0u));
@@ -891,19 +891,19 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     vec4 low;
     vec4 high;
     uvec4 info;
 };
 layout(std430, binding = 0) readonly buffer Block0 { uvec2 b_pairs[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { uint b_places[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { uint b_places[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_5 = gl_GlobalInvocationID;
     Params params = b_params;
     uint i_1 = id_5.x;
@@ -919,16 +919,16 @@ R"(void main() {
     }
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     vec4 low;
     vec4 high;
     uvec4 info;
 };
 layout(std430, binding = 0) buffer Block0 { uint b_flags[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_6 = gl_GlobalInvocationID;
     uint _e5 = b_params.info.y;
     if ((id_6.x <= _e5)) {
@@ -939,8 +939,8 @@ R"(void main() {
     }
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     vec4 low;
     vec4 high;
     uvec4 info;
@@ -952,17 +952,17 @@ struct S1_Item {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_moved[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_places[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_places[]; };
 
-)",
-R"(layout(std430, binding = 2) readonly buffer Block2 { S1_Item b_entries[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 2) readonly buffer Block2 { S1_Item b_entries[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { uint b_flags[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { uint b_flags[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_7 = gl_GlobalInvocationID;
     uint flag = 0u;
     Params params = b_params;
@@ -985,8 +985,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct S1_Bounds {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Bounds {
     vec4 low;
     vec4 high;
 };
@@ -1002,14 +1002,14 @@ struct S1_Item {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_flags[]; };
 
-)",
-R"(layout(std430, binding = 1) readonly buffer Block1 { S1_Bounds b_boxes[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) readonly buffer Block1 { S1_Bounds b_boxes[]; };
 
-)",
-R"(layout(std430, binding = 3) buffer Block3 { S1_Item b_nodes[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 3) buffer Block3 { S1_Item b_nodes[]; };
 
-)",
-R"(uint leaf_node(uint leaf_4, uint leaves_var, uint trees_var) {
+)"),
+NEMI_COMPUTE_GLSL(R"(uint leaf_node(uint leaf_4, uint leaves_var, uint trees_var) {
     uint r = (leaf_4 / 64u);
     uint local_6 = (leaf_4 - 64u * (leaf_4 / 64u));
     uint count_1 = min(64u, (leaves_var - (r * 64u)));
@@ -1024,8 +1024,8 @@ R"(uint leaf_node(uint leaf_4, uint leaves_var, uint trees_var) {
     return (((((start + 1u) + g_2) + (g_2 / 8u)) + ((min(8u, (count_1 - g_2)) > 1u) ? 1u : 0u)) + (local_6 - g_2));
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_8 = gl_GlobalInvocationID;
     bool local = false;
     S1_Item leaf_3 = S1_Item(vec4(0.0), vec4(0.0), uvec4(0u));
@@ -1098,8 +1098,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     vec4 low;
     vec4 high;
     uvec4 info;
@@ -1111,8 +1111,8 @@ struct S1_Item {
 };
 layout(std430, binding = 0) readonly buffer Block0 { uint b_flags[]; };
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_9 = gl_GlobalInvocationID;
     bool changed = false;
     int j_3 = 0;
@@ -1251,8 +1251,8 @@ R"(void main() {
     return;
 }
 
-)",
-R"(struct Params {
+)"),
+NEMI_COMPUTE_GLSL(R"(struct Params {
     vec4 low;
     vec4 high;
     uvec4 info;
@@ -1268,11 +1268,11 @@ struct Packed {
 };
 layout(std430, binding = 0) readonly buffer Block0 { S1_Item b_nodes[]; };
 
-)",
-R"(layout(std430, binding = 1) buffer Block1 { Packed b_packed[]; };
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std430, binding = 1) buffer Block1 { Packed b_packed[]; };
 
-)",
-R"(Packed pack_node(S1_Item node_1, vec4 frame_low, vec4 frame_high) {
+)"),
+NEMI_COMPUTE_GLSL(R"(Packed pack_node(S1_Item node_1, vec4 frame_low, vec4 frame_high) {
     Packed out_ = Packed(uvec4(0u), uvec4(0u));
     bool local_3 = false;
     int a = 0;
@@ -1367,8 +1367,8 @@ R"(Packed pack_node(S1_Item node_1, vec4 frame_low, vec4 frame_high) {
     return _e148;
 }
 
-)",
-R"(void main() {
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
     uvec3 id_10 = gl_GlobalInvocationID;
     int at_1 = 0;
     Params params = b_params;
@@ -1408,7 +1408,7 @@ R"(void main() {
     return;
 }
 
-)"};
+)")};
 
 inline Kernel keys() {
     return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7}),

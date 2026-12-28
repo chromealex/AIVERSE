@@ -12,8 +12,8 @@
 #include "SplatRender.h"
 #include "engine/gfx/BufferTextureCopy.h"
 #include "engine/gfx/Gfx.h"
-#include "engine/gfx/MetalShaderSource.h"
 #include "engine/render/Math3D.h"
+#include "engine/render/shaders/generated/splat_draw.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,105 +22,6 @@
 #include <vector>
 
 namespace nemi::render::splat {
-namespace splat_draw_shaders {
-
-inline constexpr const char* kVS = R"GLSL(
-layout(location=0) in vec2 a_corner;
-layout(std140) uniform U0 { highp mat4 u_proj; highp vec4 u_viewport; highp vec4 u_meta; };
-uniform highp sampler2D tex0;
-out highp vec2 v_off;
-out highp vec3 v_conic;
-out mediump vec4 v_color;
-flat out highp float v_cut;
-void main() {
-    int r=gl_InstanceID;
-    v_cut=u_meta.z;
-    int per=int(u_meta.x);
-    ivec2 at=ivec2(2*(r%per),r/per);
-    vec4 a=texelFetch(tex0,at,0);
-    vec4 b=texelFetch(tex0,at+ivec2(1,0),0);
-    float radius=b.z;
-    if(r>=int(u_meta.y)||!(radius>0.0)){
-        gl_Position=vec4(2.0,2.0,2.0,1.0);v_off=vec2(0.0);v_conic=vec3(0.0);v_color=vec4(0.0);return;
-    }
-    float d=b.y;
-    vec3 vp=vec3((a.x-0.5*u_viewport.x)*d/u_viewport.z,(a.y-0.5*u_viewport.y)*d/u_viewport.w,-d);
-    vec4 clip=u_proj*vec4(vp,1.0);
-    vec2 off=a_corner*radius;
-    clip.xy+=off*2.0/u_viewport.xy*clip.w;
-    gl_Position=clip;
-    v_off=off;
-    v_conic=vec3(a.z,a.w,b.x);
-    uint c=floatBitsToUint(b.w);
-    v_color=vec4(float(c&255u),float((c>>8u)&255u),float((c>>16u)&255u),float(c>>24u))/255.0;
-}
-)GLSL";
-
-inline constexpr const char* kFS = R"GLSL(
-precision highp float;
-in highp vec2 v_off;
-in highp vec3 v_conic;
-in mediump vec4 v_color;
-flat in highp float v_cut;
-out vec4 o_color;
-void main() {
-    float power=-0.5*(v_conic.x*v_off.x*v_off.x+v_conic.z*v_off.y*v_off.y)-v_conic.y*v_off.x*v_off.y;
-    if(power>0.0) discard;
-    float alpha=min(0.99,v_color.a*exp(power));
-    if(alpha<max(1.0/255.0,v_cut)) discard;
-    vec3 rgb=v_color.rgb;
-#if NEMI_HDR
-    rgb=rtsSrgbDecode(rgb);
-#endif
-    o_color=vec4(rgb*alpha,alpha);
-}
-)GLSL";
-
-inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct U0 { float4x4 proj; float4 viewport; float4 meta; };
-struct VIn { float2 corner [[attribute(0)]]; };
-struct VOut { float4 position [[position]]; float2 off; float3 conic; float4 color; float cut [[flat]]; };
-vertex VOut vs_main(VIn in [[stage_in]], uint instance [[instance_id]],
-                    constant U0& u [[buffer(1)]], texture2d<float> tex0 [[texture(0)]]) {
-    VOut o;
-    o.cut=u.meta.z;
-    const uint per=uint(u.meta.x);
-    const uint2 at=uint2(2u*(instance%per),instance/per);
-    const float4 a=tex0.read(at);
-    const float4 b=tex0.read(at+uint2(1u,0u));
-    const float radius=b.z;
-    if(instance>=uint(u.meta.y)||!(radius>0.0f)){
-        o.position=float4(2.0f,2.0f,2.0f,1.0f);o.off=float2(0.0f);o.conic=float3(0.0f);o.color=float4(0.0f);return o;
-    }
-    const float d=b.y;
-    const float3 vp=float3((a.x-0.5f*u.viewport.x)*d/u.viewport.z,(a.y-0.5f*u.viewport.y)*d/u.viewport.w,-d);
-    float4 clip=u.proj*float4(vp,1.0f);
-    const float2 off=in.corner*radius;
-    clip.xy+=off*2.0f/u.viewport.xy*clip.w;
-    o.position=clip;
-    o.off=off;
-    o.conic=float3(a.z,a.w,b.x);
-    const uint c=as_type<uint>(b.w);
-    o.color=float4(float(c&255u),float((c>>8u)&255u),float((c>>16u)&255u),float(c>>24u))/255.0f;
-    return o;
-}
-fragment float4 fs_main(VOut in [[stage_in]]) {
-    const float power=-0.5f*(in.conic.x*in.off.x*in.off.x+in.conic.z*in.off.y*in.off.y)-in.conic.y*in.off.x*in.off.y;
-    if(power>0.0f) discard_fragment();
-    const float alpha=min(0.99f,in.color.a*exp(power));
-    if(alpha<max(1.0f/255.0f,in.cut)) discard_fragment();
-    float3 rgb=in.color.rgb;
-#if NEMI_HDR
-    rgb=rtsSrgbDecode(rgb);
-#endif
-    return float4(rgb*alpha,alpha);
-}
-)MSL");
-
-} // namespace splat_draw_shaders
-
 // Camera of the pass the splats are drawn into (world space). `proj` must be the projection the
 // pass uses (jitter and lens shift included); orthographic projections are not supported yet.
 struct SplatDrawView {
@@ -164,9 +65,9 @@ public:
         if (!d.supports(gfx::PixelFormat::RGBA32F)) { error_ = "splats need RGBA32F vertex texture fetch"; return false; }
         device_ = &d;
         gfx::ShaderDesc sd{};
-        sd.glslVertex = splat_draw_shaders::kVS;
-        sd.glslFragment = splat_draw_shaders::kFS;
-        sd.msl = splat_draw_shaders::kMetal;
+        sd.glslVertex = render::splat_draw::kVertex;
+        sd.glslFragment = render::splat_draw::kFragment;
+        sd.msl = render::splat_draw::kMetal;
         sd.textureSlots = 1;
         sd.uniformSlots = 1;
         sd.label = "Gaussian splats";
