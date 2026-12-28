@@ -95,13 +95,13 @@ fn number(cells: [Cell], firsts: [int]) -> [int] {
 	return out
 }
 
-fn _coarse(x: f32) -> long {
+fn coarse(x: f32) -> long {
 	return long(math.round(f64(x*100000.0)))
 }
 
 // Points nearer than about a hundredth of a millimetre are one.
-fn _points(places: [solids.Vec3], firsts: [int]) -> [int] {
-	return number(map(places, p => Cell { x: _coarse(p.x), y: _coarse(p.y), z: _coarse(p.z) }), firsts)
+fn near(places: [solids.Vec3], firsts: [int]) -> [int] {
+	return number(map(places, p => Cell { x: coarse(p.x), y: coarse(p.y), z: coarse(p.z) }), firsts)
 }
 
 // Joins the vertices in one cell of a grid with this step. `kept` gets the vertices that stay. Triangles without an area
@@ -142,7 +142,7 @@ fn _area(places: [solids.Vec3], a, b, c: int) -> solids.Vec3 {
 
 fn net(places: [solids.Vec3], corners: [int]) -> Net {
 	let first: [int] = []
-	let point = _points(places, first)
+	let point = near(places, first)
 	let id = map(corners, c => point[c])
 	let n = len(first)
 	let normals = array(n, zero())
@@ -284,7 +284,7 @@ fn root(up: [int], point: int) -> int {
 // Moves each connected region of the chosen triangles and joins its border to where it was by walls.
 fn extrude(places, normals: [solids.Vec3], corners, chosen: [int], pull: Pull) -> Edited! {
 	let first: [int] = []
-	let point = _points(places, first)
+	let point = near(places, first)
 	let id = map(corners, c => point[c])
 	let at = map(first, i => places[i])
 	let taken = map(chosen, c => c!=0)

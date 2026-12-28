@@ -38,4 +38,19 @@ inline Mesh meshOf(fledge::SurfaceMesh made) {
     return m;
 }
 
+// UVs, colours and the rest are those of the vertex that each one comes from.
+inline void take(Mesh& m, fledge::EditedMesh made) {
+    require(made.failure.empty(), made.failure);
+    std::vector<ModelVertex> vertices;
+    vertices.reserve(made.vertices.size());
+    for (const auto& p : made.vertices) {
+        auto v = p.source < 0 ? ModelVertex{} : m.vertices[size_t(p.source)];
+        v.pos = {p.position.x, p.position.y, p.position.z};
+        v.nrm = {p.normal.x, p.normal.y, p.normal.z};
+        vertices.push_back(v);
+    }
+    m.vertices = std::move(vertices);
+    m.indices = std::move(made.indices);
+}
+
 } // namespace nemi::modeling

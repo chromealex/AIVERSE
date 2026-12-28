@@ -14,6 +14,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Weld, neighbours, solidify and extrude of the modeling library | `engine/fledge/mesh_edit.fdg` | C++ of `libraries/modeling`, `meshTopology` |
 | Curves, sweep, loft and lathe of the modeling library | `engine/fledge/curves.fdg` | C++ of `libraries/modeling` |
 | Plain shapes, modifiers and collision fits of the modeling library | `engine/fledge/shapes.fdg` | C++ of `libraries/modeling` |
+| Smooth subdivision and bevels of convex meshes | `engine/fledge/rounding.fdg` | C++ of `libraries/modeling` |
 | Delaunay triangulations in the plane and in space, exact signs | `engine/fledge/delaunay.fdg`, `exact.fdg` | C++ of `engine/spatial` |
 | Generators of houses, rooms, stairs, fences, trees, bushes and rocks | `engine/fledge/generators.fdg`, `buildings.fdg`, `plants.fdg`, `model_text.fdg` | C++ of `libraries/modeling` |
 | Silhouettes of pictures: clean masks, outlines, turned profiles | `engine/fledge/silhouettes.fdg` | C++ of `libraries/modeling` |
@@ -37,7 +38,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 After a change in a `.fdg` file:
 
 ```sh
-cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg nav_rooms.fdg shapes.fdg exact.fdg delaunay.fdg && fledge test nemi_fdg.fdg
+cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg nav_rooms.fdg shapes.fdg exact.fdg delaunay.fdg rounding.fdg && fledge test nemi_fdg.fdg
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 

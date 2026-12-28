@@ -14,6 +14,9 @@ SurfaceMesh makeDrum(float bottom, float top, float height, int segments);
 // Cuts every triangle into four, `levels` times. The result has flat shading.
 SurfaceMesh divideMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices, int levels);
 
+// Takes the edges off a closed convex mesh, `amount` deep. The result has flat shading and no texture places.
+SurfaceMesh chamferMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices, float amount);
+
 // As render::ModelVertex, so that meshes are changed in place.
 struct FullVertex {
     EditPlace position, normal;

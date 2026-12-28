@@ -69,4 +69,8 @@ struct FacePull {
 EditedMesh extrudeFaces(std::span<const EditPlace> places, std::span<const EditPlace> normals, std::span<const uint32_t> indices,
                         std::span<const uint32_t> chosen, const FacePull& pull);
 
+// Smooth subdivision (Loop): cuts every triangle into four, `levels` times, and moves the points towards a smooth
+// surface. The result has no normals yet.
+EditedMesh subdivideMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices, int levels);
+
 } // namespace nemi::fledge

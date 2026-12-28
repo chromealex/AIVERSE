@@ -16,6 +16,7 @@ use nav_path
 use nav_rooms
 use outlines
 use real
+use rounding
 use shapes
 use silhouettes
 use solids
@@ -248,6 +249,15 @@ fn _give_surface(m: mesh_edit.Surface, made, counts: [int]) -> [mesh_edit.Vertex
 
 @export(nemi_fdg_drum) fn drum(bottom, top, height: f32, segments: int, made, counts: [int]) -> [mesh_edit.Vertex] {
 	return _give_surface(shapes.drum(bottom, top, height, segments), made, counts)
+}
+
+// Every three vertices are a triangle.
+@export(nemi_fdg_mesh_chamfer) fn mesh_chamfer(places: [solids.Vec3], corners: [int], amount: f32) -> [mesh_edit.Vertex]! {
+	return rounding.chamfer(places, corners, amount)?
+}
+
+@export(nemi_fdg_mesh_subdivide) fn mesh_subdivide(places: [solids.Vec3], corners: [int], levels: int, made, counts: [int]) -> [mesh_edit.Laid]! {
+	return _give(rounding.subdivide(places, corners, levels)?, made, counts)
 }
 
 @export(nemi_fdg_mesh_divide) fn mesh_divide(places: [solids.Vec3], corners: [int], levels: int, made, counts: [int]) -> [mesh_edit.Vertex]! {

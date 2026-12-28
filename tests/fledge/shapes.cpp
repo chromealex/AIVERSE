@@ -87,6 +87,25 @@ static void shapes() {
     check(divideMesh(places(box), many, 1).failure == "subdivision budget exceeded", "too many triangles");
 }
 
+static void rounded() {
+    const auto box = makeBox({1, 2, 3}, 0, 1);
+    const auto cut = chamferMesh(places(box), box.indices, .125f);
+    check(cut.failure.empty() && volumeOf(corners(cut)) < 6 && volumeOf(corners(cut)) > 5, "a box without its edges");
+    recorded("a box without its edges", hashOf(cut), 0x4c5dc13d);
+    check(chamferMesh(places(box), box.indices, 9).failure == "bevel amount removes the entire mesh", "too deep");
+    check(chamferMesh(places(box), std::span(box.indices).first(33), .1f).failure == "bevel requires closed manifold topology", "an open box");
+
+    const auto soft = subdivideMesh(places(box), box.indices, 2);
+    check(soft.failure.empty() && soft.indices.size() == 36 * 16 && soft.vertices.size() == 98, "a soft box");
+    Hash h;
+    for (uint32_t i : soft.indices) h.add(i);
+    for (const auto& v : soft.vertices) h.add(v.position), h.add(uint32_t(v.source));
+    recorded("a soft box", h.value, 0x15840d04);
+    std::vector<uint32_t> thrice(box.indices);
+    thrice.insert(thrice.end(), box.indices.begin(), box.indices.begin() + 3);
+    check(subdivideMesh(places(box), thrice, 1).failure == "subdivision requires manifold edges", "a triangle too many");
+}
+
 static void changes() {
     const auto box = makeBox({1, 2, 3}, .25f, 2);
     const size_t vertices = box.vertices.size(), indices = box.indices.size();
@@ -139,6 +158,7 @@ static void fits() {
 
 int main() {
     shapes();
+    rounded();
     changes();
     fits();
     if (!failures) std::puts("shapes: OK");

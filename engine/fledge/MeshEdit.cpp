@@ -91,4 +91,10 @@ EditedMesh extrudeFaces(std::span<const EditPlace> places, std::span<const EditP
     });
 }
 
+EditedMesh subdivideMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices, int levels) {
+    return edited(indices.size() << (2 * levels), [&](fl_arr_int made, fl_arr_int count, fl_arr_Laid* out) {
+        return nemi_fdg_mesh_subdivide(view(places), detail::view(indices), levels, made, count, out);
+    });
+}
+
 } // namespace nemi::fledge

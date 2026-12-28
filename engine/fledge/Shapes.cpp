@@ -1,6 +1,7 @@
 #include "Shapes.h"
 #include "SurfaceCall.h"
 #include <bit>
+#include <numeric>
 
 namespace nemi::fledge {
 using namespace detail;
@@ -43,6 +44,20 @@ SurfaceMesh divideMesh(std::span<const EditPlace> places, std::span<const uint32
     return surfaceOf(indices.size() << (2 * levels), [&](fl_arr_int made, fl_arr_int count, fl_arr_Vertex* out) {
         return nemi_fdg_mesh_divide(view(places), detail::view(indices), levels, made, count, out);
     });
+}
+
+SurfaceMesh chamferMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices, float amount) {
+    SurfaceMesh result;
+    const ThreadMemory memory;
+    fl_arr_Vertex vertices{};
+    if (nemi_fdg_mesh_chamfer(view(places), detail::view(indices), amount, &vertices)) {
+        result.failure = nemi_fdg_error();
+        return result;
+    }
+    result.vertices = copiedAs<SurfaceVertex>(vertices);
+    result.indices.resize(result.vertices.size());
+    std::iota(result.indices.begin(), result.indices.end(), 0u);
+    return result;
 }
 
 void moveMesh(std::span<FullVertex> vertices, EditPlace by, EditPlace angles, EditPlace scale) {
