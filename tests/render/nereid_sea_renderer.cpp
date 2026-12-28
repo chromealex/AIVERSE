@@ -364,6 +364,12 @@ void stack(gfx::Device& d) {
     }
     std::printf("foot of the rock: %ld white points\n",white);
     require(white<8,"no white line at the foot of a rock");
+    // Nor does a wave run up a wall as it does up sand: light spots stood on the rock itself.
+    long spots=0;for(int y=high;y<low;++y)for(int x=0;x<s.w;++x)if(off(dry,bed,x,y)>30) {
+        const auto at=(size_t(y)*size_t(s.w)+size_t(x))*4;double least=1e9;for(size_t c=0;c<3;++c)least=std::min(least,double(now.p[at+c])-double(dry.p[at+c]));spots+=least>12;
+    }
+    std::printf("wall of the rock: %ld light points\n",spots);
+    require(spots<6,"no beach on the wall of a rock");
     require(side>300&&dashes*100<side,"no dashes along the sides of a rock");
 }
 // The sheltered side of the island, where the run up the sand fades out. How far the water comes changes with the waves, but its edge is a line:

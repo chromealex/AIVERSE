@@ -557,10 +557,12 @@ void main(){ vec3 vP=vPos, calm=vStill, V=-normalize(vPos), up=normalize(uUp.xyz
   sl*=still; foam*=still;
   vec3 M=normalize(up-wEast.xyz*sl.x-wNorth.xyz*sl.y), L;
   // The last way of a wave, on the sand itself: a film of water with its foam, going up and back, and the wet sand it leaves.
+  // Only up sand: the bed round the eye knows no land higher than two metres, so the foot of a wall is flat to it. The picture tells how steep the ground is.
+  float gentle=1.; if(vSand>0.&&uMore.x>0.){ vec3 P=-V*groundFar(uv,-V), n=cross(dFdx(P),dFdy(P)); gentle=smoothstep(.72,.88,abs(dot(n,up))/max(length(n),1e-12)); }
   float sand=0.; vec4 run=vec4(0.); if(!below&&uMore.x>0.&&uMore.z>0.&&!none&&vSand>0.&&shore>-.17){ float t=groundFar(uv,-V); vec2 g=seaQ(-V*t), slip, slope; float gp=t*uB.w, lv=bedOf(g,gp); slope=bedSoft(g,min(max(lv,.5)+1.,5.)).yz;
     float h=mix(shore,bedAt(g,lv),.8); vec4 w=seaSwash(g,h,slope,beachOpen(g,lv,slope,h).y,gp,slip);      // mostly the bed: every ripple of the sand would cut a tooth into the edge
      // Where that way fades out behind a bank, sand above the waves is dry: the mesh over it is no water, or its cells stand on the beach as dark teeth.
-     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand); float edge=max(length(slope)*gp*2.,.004); wet*=1.-sand*smoothstep(-edge,edge,shore-vLie.x); sand*=vLie.y; if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,mesh*mesh*uB.w/max(uUp.w,.3)); if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
+     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand); float edge=max(length(slope)*gp*2.,.004); wet*=1.-sand*smoothstep(-edge,edge,shore-vLie.x); sand*=vLie.y; if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,mesh*mesh*uB.w/max(uUp.w,.3))*gentle; if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
   if(below){ o=vec4(seaOut(fromBelow(up,V,M,dist,sqrt((sl.z+sl.w)*.5)+.01)),1.); return; }
   // The sheet may have half the points of the picture: from orbit the water reaches one of them over the shore, for the ground leaves it a gap there.
   float cov=1.; if(uMore.x>0.){ float w=clamp(fwidth(shore)*.6,.02,30.); float edge=shore; if(dist>3e4){ vec2 z=1.2/vec2(textureSize(tex6,0)); for(int i=0;i<4;i++){ float e=shoreAt(uv+z*vec2(i<2?1.:-1.,(i&1)==0?1.:-1.)); if(e>-60.5) edge=min(edge,e); } w=clamp(w,.02,8.); }
