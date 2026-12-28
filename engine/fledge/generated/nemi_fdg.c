@@ -11736,7 +11736,7 @@ typedef struct S_14_DraftChannel S_14_DraftChannel;
 typedef struct S_14_DraftJoint S_14_DraftJoint;
 typedef struct S_14__Taker S_14__Taker;
 typedef struct S_16_Space S_16_Space;
-typedef struct S_17_Spot S_17_Spot;
+typedef struct S_17_TextSpot S_17_TextSpot;
 typedef struct S_17_Node S_17_Node;
 typedef struct S_17__Reader S_17__Reader;
 typedef struct S_17__Builder S_17__Builder;
@@ -12982,17 +12982,17 @@ _Static_assert(sizeof(struct S_16_Space) == 8, "layout");
 #endif
 static inline S_16_Space *B_S_16_Space(S_16_Space v) { S_16_Space *p = tn_alloc(sizeof(S_16_Space)); *p = v; return p; }
 static inline S_16_Space *BI_S_16_Space(S_16_Space v, tn_side *s) { S_16_Space *p = tn_alloc_in(s, sizeof(S_16_Space)); *p = v; return p; }
-struct S_17_Spot { int32_t f0; int32_t f1; int32_t f2; int32_t f3; };
+struct S_17_TextSpot { int32_t f0; int32_t f1; int32_t f2; int32_t f3; };
 #if __SIZEOF_POINTER__ == 8
-_Static_assert((sizeof(struct S_17_Spot) + 7) / 8 == 2, "layout");
-_Static_assert(__builtin_offsetof(struct S_17_Spot, f0) == 0, "layout");
-_Static_assert(__builtin_offsetof(struct S_17_Spot, f1) == 4, "layout");
-_Static_assert(__builtin_offsetof(struct S_17_Spot, f2) == 8, "layout");
-_Static_assert(__builtin_offsetof(struct S_17_Spot, f3) == 12, "layout");
-_Static_assert(sizeof(struct S_17_Spot) == 16, "layout");
+_Static_assert((sizeof(struct S_17_TextSpot) + 7) / 8 == 2, "layout");
+_Static_assert(__builtin_offsetof(struct S_17_TextSpot, f0) == 0, "layout");
+_Static_assert(__builtin_offsetof(struct S_17_TextSpot, f1) == 4, "layout");
+_Static_assert(__builtin_offsetof(struct S_17_TextSpot, f2) == 8, "layout");
+_Static_assert(__builtin_offsetof(struct S_17_TextSpot, f3) == 12, "layout");
+_Static_assert(sizeof(struct S_17_TextSpot) == 16, "layout");
 #endif
-static inline S_17_Spot *B_S_17_Spot(S_17_Spot v) { S_17_Spot *p = tn_alloc(sizeof(S_17_Spot)); *p = v; return p; }
-static inline S_17_Spot *BI_S_17_Spot(S_17_Spot v, tn_side *s) { S_17_Spot *p = tn_alloc_in(s, sizeof(S_17_Spot)); *p = v; return p; }
+static inline S_17_TextSpot *B_S_17_TextSpot(S_17_TextSpot v) { S_17_TextSpot *p = tn_alloc(sizeof(S_17_TextSpot)); *p = v; return p; }
+static inline S_17_TextSpot *BI_S_17_TextSpot(S_17_TextSpot v, tn_side *s) { S_17_TextSpot *p = tn_alloc_in(s, sizeof(S_17_TextSpot)); *p = v; return p; }
 struct S_17_Row { int32_t f0; int32_t f1; };
 #if __SIZEOF_POINTER__ == 8
 _Static_assert((sizeof(struct S_17_Row) + 7) / 8 == 1, "layout");
@@ -62784,7 +62784,7 @@ tn_arr * t10082 = v0->f4;
 int32_t t10083 = v0->f5;
 int64_t t10084 = (int64_t)t10083;
 if (__builtin_expect((uint64_t)t10084 >= (uint64_t)t10082->len, 0)) tn_panic(1, 301990032, t10084, t10082->len);
-((S_17_Spot *)t10082->p)[t10084] = ((S_17_Spot){ .f0 = v1, .f1 = v2, .f2 = v3, .f3 = v4 });
+((S_17_TextSpot *)t10082->p)[t10084] = ((S_17_TextSpot){ .f0 = v1, .f1 = v2, .f2 = v3, .f3 = v4 });
 int32_t t10085 = v0->f5;
 int32_t t10086; if (__builtin_expect(__builtin_add_overflow(t10085, 1, &t10086), 0)) tn_panic(217, 301990033, 0, 0);
 v0->f5 = t10086;
@@ -63459,7 +63459,7 @@ v0->f1 = t10308;
 tn_arr * t10309 = v0->f4;
 int64_t t10310 = (int64_t)v2;
 if (__builtin_expect((uint64_t)t10310 >= (uint64_t)t10309->len, 0)) tn_panic(1, 301990175, t10310, t10309->len);
-((S_17_Spot *)t10309->p)[t10310].f3 = v3;
+((S_17_TextSpot *)t10309->p)[t10310].f3 = v3;
 return 1;
 }
 static tn_arr * f__bytes_game_data(tn_str * v0) {
@@ -63526,12 +63526,12 @@ tn_str * t10331 = v3->f3;
 return t10331;
 }
 static tn_str * f__text_game_data(S_17__Builder * v0) {
-S_17_Spot v1;
+S_17_TextSpot v1;
 tn_arr * t10332 = v0->f2;
 int32_t t10333 = v0->f3;
 int64_t t10334 = (int64_t)t10333;
 if (__builtin_expect((uint64_t)t10334 >= (uint64_t)t10332->len, 0)) tn_panic(1, 301990202, t10334, t10332->len);
-S_17_Spot t10335 = ((S_17_Spot *)t10332->p)[t10334];
+S_17_TextSpot t10335 = ((S_17_TextSpot *)t10332->p)[t10334];
 v1 = t10335;
 int32_t t10336 = v0->f3;
 int32_t t10337; if (__builtin_expect(__builtin_add_overflow(t10336, 1, &t10337), 0)) tn_panic(217, 301990203, 0, 0);
@@ -63559,14 +63559,14 @@ tn_str * t10346 = tn_str_bytes(t10345);
 return t10346;
 }
 static __attribute__((always_inline)) inline S_17_Node * f__node_game_data__6(S_17__Builder * v0) {
-S_17_Spot v1;
+S_17_TextSpot v1;
 S_17_Node * v2;
 int32_t v3;
 tn_arr * t10347 = v0->f2;
 int32_t t10348 = v0->f3;
 int64_t t10349 = (int64_t)t10348;
 if (__builtin_expect((uint64_t)t10349 >= (uint64_t)t10347->len, 0)) tn_panic(1, 301990208, t10349, t10347->len);
-S_17_Spot t10350 = ((S_17_Spot *)t10347->p)[t10349];
+S_17_TextSpot t10350 = ((S_17_TextSpot *)t10347->p)[t10349];
 v1 = t10350;
 int32_t t10351 = v1.f0;
 if ((t10351 < 4)) {
@@ -63612,14 +63612,14 @@ if (__builtin_expect(t10366->len == t10366->cap, 0)) tn_grow(t10366, 4);
 return v2;
 }
 static __attribute__((always_inline)) inline S_17_Node * f__node_game_data__5(S_17__Builder * v0) {
-S_17_Spot v1;
+S_17_TextSpot v1;
 S_17_Node * v2;
 int32_t v3;
 tn_arr * t10368 = v0->f2;
 int32_t t10369 = v0->f3;
 int64_t t10370 = (int64_t)t10369;
 if (__builtin_expect((uint64_t)t10370 >= (uint64_t)t10368->len, 0)) tn_panic(1, 301990208, t10370, t10368->len);
-S_17_Spot t10371 = ((S_17_Spot *)t10368->p)[t10370];
+S_17_TextSpot t10371 = ((S_17_TextSpot *)t10368->p)[t10370];
 v1 = t10371;
 int32_t t10372 = v1.f0;
 if ((t10372 < 4)) {
@@ -63665,14 +63665,14 @@ if (__builtin_expect(t10387->len == t10387->cap, 0)) tn_grow(t10387, 4);
 return v2;
 }
 static __attribute__((always_inline)) inline S_17_Node * f__node_game_data__4(S_17__Builder * v0) {
-S_17_Spot v1;
+S_17_TextSpot v1;
 S_17_Node * v2;
 int32_t v3;
 tn_arr * t10389 = v0->f2;
 int32_t t10390 = v0->f3;
 int64_t t10391 = (int64_t)t10390;
 if (__builtin_expect((uint64_t)t10391 >= (uint64_t)t10389->len, 0)) tn_panic(1, 301990208, t10391, t10389->len);
-S_17_Spot t10392 = ((S_17_Spot *)t10389->p)[t10391];
+S_17_TextSpot t10392 = ((S_17_TextSpot *)t10389->p)[t10391];
 v1 = t10392;
 int32_t t10393 = v1.f0;
 if ((t10393 < 4)) {
@@ -63718,14 +63718,14 @@ if (__builtin_expect(t10408->len == t10408->cap, 0)) tn_grow(t10408, 4);
 return v2;
 }
 static __attribute__((always_inline)) inline S_17_Node * f__node_game_data__3(S_17__Builder * v0) {
-S_17_Spot v1;
+S_17_TextSpot v1;
 S_17_Node * v2;
 int32_t v3;
 tn_arr * t10410 = v0->f2;
 int32_t t10411 = v0->f3;
 int64_t t10412 = (int64_t)t10411;
 if (__builtin_expect((uint64_t)t10412 >= (uint64_t)t10410->len, 0)) tn_panic(1, 301990208, t10412, t10410->len);
-S_17_Spot t10413 = ((S_17_Spot *)t10410->p)[t10412];
+S_17_TextSpot t10413 = ((S_17_TextSpot *)t10410->p)[t10412];
 v1 = t10413;
 int32_t t10414 = v1.f0;
 if ((t10414 < 4)) {
@@ -63771,14 +63771,14 @@ if (__builtin_expect(t10429->len == t10429->cap, 0)) tn_grow(t10429, 4);
 return v2;
 }
 static __attribute__((always_inline)) inline S_17_Node * f__node_game_data__2(S_17__Builder * v0) {
-S_17_Spot v1;
+S_17_TextSpot v1;
 S_17_Node * v2;
 int32_t v3;
 tn_arr * t10431 = v0->f2;
 int32_t t10432 = v0->f3;
 int64_t t10433 = (int64_t)t10432;
 if (__builtin_expect((uint64_t)t10433 >= (uint64_t)t10431->len, 0)) tn_panic(1, 301990208, t10433, t10431->len);
-S_17_Spot t10434 = ((S_17_Spot *)t10431->p)[t10433];
+S_17_TextSpot t10434 = ((S_17_TextSpot *)t10431->p)[t10433];
 v1 = t10434;
 int32_t t10435 = v1.f0;
 if ((t10435 < 4)) {
@@ -63824,14 +63824,14 @@ if (__builtin_expect(t10450->len == t10450->cap, 0)) tn_grow(t10450, 4);
 return v2;
 }
 static __attribute__((always_inline)) inline S_17_Node * f__node_game_data__1(S_17__Builder * v0) {
-S_17_Spot v1;
+S_17_TextSpot v1;
 S_17_Node * v2;
 int32_t v3;
 tn_arr * t10452 = v0->f2;
 int32_t t10453 = v0->f3;
 int64_t t10454 = (int64_t)t10453;
 if (__builtin_expect((uint64_t)t10454 >= (uint64_t)t10452->len, 0)) tn_panic(1, 301990208, t10454, t10452->len);
-S_17_Spot t10455 = ((S_17_Spot *)t10452->p)[t10454];
+S_17_TextSpot t10455 = ((S_17_TextSpot *)t10452->p)[t10454];
 v1 = t10455;
 int32_t t10456 = v1.f0;
 if ((t10456 < 4)) {
@@ -63877,14 +63877,14 @@ if (__builtin_expect(t10471->len == t10471->cap, 0)) tn_grow(t10471, 4);
 return v2;
 }
 static S_17_Node * f__node_game_data(S_17__Builder * v0) {
-S_17_Spot v1;
+S_17_TextSpot v1;
 S_17_Node * v2;
 int32_t v3;
 tn_arr * t10473 = v0->f2;
 int32_t t10474 = v0->f3;
 int64_t t10475 = (int64_t)t10474;
 if (__builtin_expect((uint64_t)t10475 >= (uint64_t)t10473->len, 0)) tn_panic(1, 301990208, t10475, t10473->len);
-S_17_Spot t10476 = ((S_17_Spot *)t10473->p)[t10475];
+S_17_TextSpot t10476 = ((S_17_TextSpot *)t10473->p)[t10475];
 v1 = t10476;
 int32_t t10477 = v1.f0;
 if ((t10477 < 4)) {
@@ -63936,7 +63936,7 @@ tn_arr * v3;
 tn_str * v4;
 int32_t t10494 = v0->len;
 int32_t t10495 = f_most_rows(t10494);
-tn_arr * t10496 = tn_arr_fill(t10495, (S_17_Spot[]){ ((S_17_Spot){ .f0 = 0, .f1 = 0, .f2 = 0, .f3 = 0 }) }, sizeof(S_17_Spot), 301990220);
+tn_arr * t10496 = tn_arr_fill(t10495, (S_17_TextSpot[]){ ((S_17_TextSpot){ .f0 = 0, .f1 = 0, .f2 = 0, .f3 = 0 }) }, sizeof(S_17_TextSpot), 301990220);
 v1 = t10496;
 tn_arr * t10497 = f__bytes_game_data(v0);
 v2 = t10497;
@@ -384814,13 +384814,13 @@ FL_STATIC_ASSERT(offsetof(Corner, normal) == 12);
 FL_STATIC_ASSERT(offsetof(Corner, u) == 24);
 FL_STATIC_ASSERT(offsetof(Corner, v) == 28);
 FL_STATIC_ASSERT(offsetof(Corner, source) == 32);
-typedef struct exact_Spot { double x; double y; double z; } exact_Spot; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(exact_Spot) == 24);
-FL_STATIC_ASSERT(FL_ALIGNOF(exact_Spot) == 8);
-FL_STATIC_ASSERT(offsetof(exact_Spot, x) == 0);
-FL_STATIC_ASSERT(offsetof(exact_Spot, y) == 8);
-FL_STATIC_ASSERT(offsetof(exact_Spot, z) == 16);
-typedef struct Rim { exact_Spot at; double area; int32_t cell; int32_t side; int32_t neighbour; } Rim; /* fields: largest first, as Fledge keeps them */
+typedef struct Spot { double x; double y; double z; } Spot; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Spot) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(Spot) == 8);
+FL_STATIC_ASSERT(offsetof(Spot, x) == 0);
+FL_STATIC_ASSERT(offsetof(Spot, y) == 8);
+FL_STATIC_ASSERT(offsetof(Spot, z) == 16);
+typedef struct Rim { Spot at; double area; int32_t cell; int32_t side; int32_t neighbour; } Rim; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Rim) == 48);
 FL_STATIC_ASSERT(FL_ALIGNOF(Rim) == 8);
 FL_STATIC_ASSERT(offsetof(Rim, at) == 0);
@@ -385281,13 +385281,13 @@ FL_STATIC_ASSERT(FL_ALIGNOF(Huge) == 8);
 FL_STATIC_ASSERT(offsetof(Huge, digits) == 0);
 FL_STATIC_ASSERT(offsetof(Huge, exponent) == 8);
 FL_STATIC_ASSERT(offsetof(Huge, negative) == 16);
-typedef struct game_data_Spot { int32_t kind; int32_t from; int32_t to; int32_t count; } game_data_Spot; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(game_data_Spot) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(game_data_Spot) == 4);
-FL_STATIC_ASSERT(offsetof(game_data_Spot, kind) == 0);
-FL_STATIC_ASSERT(offsetof(game_data_Spot, from) == 4);
-FL_STATIC_ASSERT(offsetof(game_data_Spot, to) == 8);
-FL_STATIC_ASSERT(offsetof(game_data_Spot, count) == 12);
+typedef struct TextSpot { int32_t kind; int32_t from; int32_t to; int32_t count; } TextSpot; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TextSpot) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(TextSpot) == 4);
+FL_STATIC_ASSERT(offsetof(TextSpot, kind) == 0);
+FL_STATIC_ASSERT(offsetof(TextSpot, from) == 4);
+FL_STATIC_ASSERT(offsetof(TextSpot, to) == 8);
+FL_STATIC_ASSERT(offsetof(TextSpot, count) == 12);
 typedef struct Row { int32_t kind; int32_t size; } Row; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Row) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(Row) == 4);
@@ -386487,10 +386487,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Corner) == FL_ALIGNOF(int64_t));
 typedef struct { Rim *ptr; int64_t len; } fl_arr_Rim;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Rim) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_exact_Spot
-#define FL_TYPE_fl_arr_exact_Spot
-typedef struct { exact_Spot *ptr; int64_t len; } fl_arr_exact_Spot;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_exact_Spot) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Spot
+#define FL_TYPE_fl_arr_Spot
+typedef struct { Spot *ptr; int64_t len; } fl_arr_Spot;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Spot) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Place
 #define FL_TYPE_fl_arr_Place
@@ -386692,10 +386692,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_noise_Vec) == FL_ALIGNOF(int64_t));
 typedef struct { double *ptr; int64_t len; } fl_arr_f64;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_game_data_Spot
-#define FL_TYPE_fl_arr_game_data_Spot
-typedef struct { game_data_Spot *ptr; int64_t len; } fl_arr_game_data_Spot;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_game_data_Spot) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_TextSpot
+#define FL_TYPE_fl_arr_TextSpot
+typedef struct { TextSpot *ptr; int64_t len; } fl_arr_TextSpot;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TextSpot) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Row
 #define FL_TYPE_fl_arr_Row
@@ -387254,7 +387254,7 @@ void nemi_fdg_sphere_chords(fl_arr_geodesic_Point centres, fl_arr_int first, fl_
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_solids_combine(fl_arr_Corner first, fl_arr_Corner second, int32_t operation, fl_arr_Corner *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Rim nemi_fdg_solids_cells(exact_Spot low, exact_Spot high, fl_arr_exact_Spot sites);
+fl_arr_Rim nemi_fdg_solids_cells(Spot low, Spot high, fl_arr_Spot sites);
 bool nemi_fdg_nav_field(fl_arr_int words, Grid grid, fl_arr_Place places, fl_arr_Face faces, fl_arr_Zone boxes, Windows windows);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Stop__712 nemi_fdg_nav_find(fl_arr_Room rooms, fl_arr_Door__713 doors, fl_arr_Fix spot, fl_arr_Fix prices, uint64_t areas, Stop__712 from, Stop__712 to, int32_t start, int32_t end, fl_arr_Hop__714 hops, int64_t most, bool by_doors, fl_arr_Mark__715 marks, fl_arr_int state, int32_t turn, fl_arr_int row, fl_arr_int ways, fl_arr_Answer__717 answer);
@@ -387334,14 +387334,14 @@ int32_t nemi_fdg_silhouette_outlines(fl_arr_u8 mask, int32_t wide, int32_t high,
 fl_arr_Turned nemi_fdg_silhouette_profile(fl_arr_u8 mask, int32_t wide, int32_t high, float height, int32_t count);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_int nemi_fdg_silhouette_widths(fl_arr_u8 mask, int32_t wide, int32_t high, int32_t count);
-int32_t nemi_fdg_exact_side(exact_Spot a, exact_Spot b, exact_Spot c, exact_Spot d, int32_t slow);
-int32_t nemi_fdg_exact_sphere(exact_Spot a, exact_Spot b, exact_Spot c, exact_Spot d, exact_Spot e, int32_t slow);
-int32_t nemi_fdg_exact_turn(exact_Spot a, exact_Spot b, exact_Spot c);
+int32_t nemi_fdg_exact_side(Spot a, Spot b, Spot c, Spot d, int32_t slow);
+int32_t nemi_fdg_exact_sphere(Spot a, Spot b, Spot c, Spot d, Spot e, int32_t slow);
+int32_t nemi_fdg_exact_turn(Spot a, Spot b, Spot c);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Corners nemi_fdg_delaunay_plane(fl_arr_Dot points);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Cell nemi_fdg_delaunay_space(fl_arr_exact_Spot at, fl_arr_int first, fl_arr_int info);
-Found nemi_fdg_delaunay_find(fl_arr_exact_Spot at, fl_arr_Cell cells, fl_arr_Side sides, exact_Spot p, int32_t hint);
+fl_arr_Cell nemi_fdg_delaunay_space(fl_arr_Spot at, fl_arr_int first, fl_arr_int info);
+Found nemi_fdg_delaunay_find(fl_arr_Spot at, fl_arr_Cell cells, fl_arr_Side sides, Spot p, int32_t hint);
 bool nemi_fdg_rtl_language(fl_str tag);
 bool nemi_fdg_rtl_char(int32_t c);
 bool nemi_fdg_text_has_rtl(fl_arr_u8 bytes);
@@ -387435,7 +387435,7 @@ fl_arr_str nemi_fdg_redact_terms(fl_str list);
 void nemi_fdg_redact_cover(fl_arr_u8 rgba, int32_t width, int32_t height, fl_arr_f32 rects);
 int32_t nemi_fdg_data_most_rows(int32_t size);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_str nemi_fdg_data_scan(fl_arr_u8 text, fl_arr_game_data_Spot rows, fl_arr_u8 plain);
+fl_str nemi_fdg_data_scan(fl_arr_u8 text, fl_arr_TextSpot rows, fl_arr_u8 plain);
 int32_t nemi_fdg_data_dump(fl_arr_Row rows, fl_arr_u8 texts, int32_t step, fl_arr_u8 to);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_data_wanted(fl_str path, fl_str text, fl_str first);
@@ -388196,9 +388196,9 @@ FL_STATIC_ASSERT(sizeof(Vec3) == sizeof(S_38_Vec3));
 static inline Corner fl_out_Corner(S_38_Corner v) { Corner r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_38_Corner fl_in_Corner(Corner v) { S_38_Corner r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Corner) == sizeof(S_38_Corner));
-static inline exact_Spot fl_out_exact_Spot(S_10_Spot v) { exact_Spot r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_10_Spot fl_in_exact_Spot(exact_Spot v) { S_10_Spot r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(exact_Spot) == sizeof(S_10_Spot));
+static inline Spot fl_out_Spot(S_10_Spot v) { Spot r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_10_Spot fl_in_Spot(Spot v) { S_10_Spot r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(Spot) == sizeof(S_10_Spot));
 static inline Rim fl_out_Rim(S_38_Rim v) { Rim r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_38_Rim fl_in_Rim(Rim v) { S_38_Rim r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Rim) == sizeof(S_38_Rim));
@@ -388367,9 +388367,9 @@ FL_STATIC_ASSERT(sizeof(noise_Vec) == sizeof(S_31_Vec));
 static inline Huge fl_out_Huge(S_4_Huge v) { Huge r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_4_Huge fl_in_Huge(Huge v) { S_4_Huge r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Huge) == sizeof(S_4_Huge));
-static inline game_data_Spot fl_out_game_data_Spot(S_17_Spot v) { game_data_Spot r; memcpy(&r, &v, sizeof r); return r; }
-static inline S_17_Spot fl_in_game_data_Spot(game_data_Spot v) { S_17_Spot r; memcpy(&r, &v, sizeof r); return r; }
-FL_STATIC_ASSERT(sizeof(game_data_Spot) == sizeof(S_17_Spot));
+static inline TextSpot fl_out_TextSpot(S_17_TextSpot v) { TextSpot r; memcpy(&r, &v, sizeof r); return r; }
+static inline S_17_TextSpot fl_in_TextSpot(TextSpot v) { S_17_TextSpot r; memcpy(&r, &v, sizeof r); return r; }
+FL_STATIC_ASSERT(sizeof(TextSpot) == sizeof(S_17_TextSpot));
 static inline Row fl_out_Row(S_17_Row v) { Row r; memcpy(&r, &v, sizeof r); return r; }
 static inline S_17_Row fl_in_Row(Row v) { S_17_Row r; memcpy(&r, &v, sizeof r); return r; }
 FL_STATIC_ASSERT(sizeof(Row) == sizeof(S_17_Row));
@@ -389313,15 +389313,15 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_solids_combine(fl_arr_Co
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_Rim nemi_fdg_solids_cells(exact_Spot fl_a0, exact_Spot fl_a1, fl_arr_exact_Spot fl_a2) {
+__attribute__((visibility("default"))) fl_arr_Rim nemi_fdg_solids_cells(Spot fl_a0, Spot fl_a1, fl_arr_Spot fl_a2) {
 	tn_lib_frame fr;
 	volatile fl_arr_Rim r;
 	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		S_10_Spot q0 = fl_in_exact_Spot(fl_a0);
-		S_10_Spot q1 = fl_in_exact_Spot(fl_a1);
+		S_10_Spot q0 = fl_in_Spot(fl_a0);
+		S_10_Spot q1 = fl_in_Spot(fl_a1);
 		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(S_10_Spot));
 		tn_arr * x = f_solids_cells(q0, q1, q2);
 		tn_lib_ok();
@@ -390192,17 +390192,17 @@ __attribute__((visibility("default"))) fl_arr_int nemi_fdg_silhouette_widths(fl_
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) int32_t nemi_fdg_exact_side(exact_Spot fl_a0, exact_Spot fl_a1, exact_Spot fl_a2, exact_Spot fl_a3, int32_t fl_a4) {
+__attribute__((visibility("default"))) int32_t nemi_fdg_exact_side(Spot fl_a0, Spot fl_a1, Spot fl_a2, Spot fl_a3, int32_t fl_a4) {
 	tn_lib_frame fr;
 	volatile int32_t r;
 	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		S_10_Spot q0 = fl_in_exact_Spot(fl_a0);
-		S_10_Spot q1 = fl_in_exact_Spot(fl_a1);
-		S_10_Spot q2 = fl_in_exact_Spot(fl_a2);
-		S_10_Spot q3 = fl_in_exact_Spot(fl_a3);
+		S_10_Spot q0 = fl_in_Spot(fl_a0);
+		S_10_Spot q1 = fl_in_Spot(fl_a1);
+		S_10_Spot q2 = fl_in_Spot(fl_a2);
+		S_10_Spot q3 = fl_in_Spot(fl_a3);
 		int32_t q4 = (int32_t)(fl_a4);
 		int32_t x = f_exact_side(q0, q1, q2, q3, q4);
 		tn_lib_ok();
@@ -390211,18 +390211,18 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_exact_side(exact_Spot fl
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) int32_t nemi_fdg_exact_sphere(exact_Spot fl_a0, exact_Spot fl_a1, exact_Spot fl_a2, exact_Spot fl_a3, exact_Spot fl_a4, int32_t fl_a5) {
+__attribute__((visibility("default"))) int32_t nemi_fdg_exact_sphere(Spot fl_a0, Spot fl_a1, Spot fl_a2, Spot fl_a3, Spot fl_a4, int32_t fl_a5) {
 	tn_lib_frame fr;
 	volatile int32_t r;
 	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		S_10_Spot q0 = fl_in_exact_Spot(fl_a0);
-		S_10_Spot q1 = fl_in_exact_Spot(fl_a1);
-		S_10_Spot q2 = fl_in_exact_Spot(fl_a2);
-		S_10_Spot q3 = fl_in_exact_Spot(fl_a3);
-		S_10_Spot q4 = fl_in_exact_Spot(fl_a4);
+		S_10_Spot q0 = fl_in_Spot(fl_a0);
+		S_10_Spot q1 = fl_in_Spot(fl_a1);
+		S_10_Spot q2 = fl_in_Spot(fl_a2);
+		S_10_Spot q3 = fl_in_Spot(fl_a3);
+		S_10_Spot q4 = fl_in_Spot(fl_a4);
 		int32_t q5 = (int32_t)(fl_a5);
 		int32_t x = f_exact_sphere(q0, q1, q2, q3, q4, q5);
 		tn_lib_ok();
@@ -390231,16 +390231,16 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_exact_sphere(exact_Spot 
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) int32_t nemi_fdg_exact_turn(exact_Spot fl_a0, exact_Spot fl_a1, exact_Spot fl_a2) {
+__attribute__((visibility("default"))) int32_t nemi_fdg_exact_turn(Spot fl_a0, Spot fl_a1, Spot fl_a2) {
 	tn_lib_frame fr;
 	volatile int32_t r;
 	memset((void *)&r, 0, sizeof r);
 	tn_lib_enter(&fr, 1);
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
-		S_10_Spot q0 = fl_in_exact_Spot(fl_a0);
-		S_10_Spot q1 = fl_in_exact_Spot(fl_a1);
-		S_10_Spot q2 = fl_in_exact_Spot(fl_a2);
+		S_10_Spot q0 = fl_in_Spot(fl_a0);
+		S_10_Spot q1 = fl_in_Spot(fl_a1);
+		S_10_Spot q2 = fl_in_Spot(fl_a2);
 		int32_t x = f_exact_turn(q0, q1, q2);
 		tn_lib_ok();
 		r = (int32_t)(x);
@@ -390263,7 +390263,7 @@ __attribute__((visibility("default"))) fl_arr_Corners nemi_fdg_delaunay_plane(fl
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_arr_Cell nemi_fdg_delaunay_space(fl_arr_exact_Spot fl_a0, fl_arr_int fl_a1, fl_arr_int fl_a2) {
+__attribute__((visibility("default"))) fl_arr_Cell nemi_fdg_delaunay_space(fl_arr_Spot fl_a0, fl_arr_int fl_a1, fl_arr_int fl_a2) {
 	tn_lib_frame fr;
 	volatile fl_arr_Cell r;
 	memset((void *)&r, 0, sizeof r);
@@ -390280,7 +390280,7 @@ __attribute__((visibility("default"))) fl_arr_Cell nemi_fdg_delaunay_space(fl_ar
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) Found nemi_fdg_delaunay_find(fl_arr_exact_Spot fl_a0, fl_arr_Cell fl_a1, fl_arr_Side fl_a2, exact_Spot fl_a3, int32_t fl_a4) {
+__attribute__((visibility("default"))) Found nemi_fdg_delaunay_find(fl_arr_Spot fl_a0, fl_arr_Cell fl_a1, fl_arr_Side fl_a2, Spot fl_a3, int32_t fl_a4) {
 	tn_lib_frame fr;
 	volatile Found r;
 	memset((void *)&r, 0, sizeof r);
@@ -390290,7 +390290,7 @@ __attribute__((visibility("default"))) Found nemi_fdg_delaunay_find(fl_arr_exact
 		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(S_10_Spot));
 		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(S_8_Cell));
 		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(S_8_Side));
-		S_10_Spot q3 = fl_in_exact_Spot(fl_a3);
+		S_10_Spot q3 = fl_in_Spot(fl_a3);
 		int32_t q4 = (int32_t)(fl_a4);
 		S_8_Found x = f_delaunay_find(q0, q1, q2, q3, q4);
 		tn_lib_ok();
@@ -391185,7 +391185,7 @@ __attribute__((visibility("default"))) int32_t nemi_fdg_data_most_rows(int32_t f
 	} else tn_lib_failed(&fr);
 	return r;
 }
-__attribute__((visibility("default"))) fl_str nemi_fdg_data_scan(fl_arr_u8 fl_a0, fl_arr_game_data_Spot fl_a1, fl_arr_u8 fl_a2) {
+__attribute__((visibility("default"))) fl_str nemi_fdg_data_scan(fl_arr_u8 fl_a0, fl_arr_TextSpot fl_a1, fl_arr_u8 fl_a2) {
 	tn_lib_frame fr;
 	volatile fl_str r;
 	memset((void *)&r, 0, sizeof r);
@@ -391193,7 +391193,7 @@ __attribute__((visibility("default"))) fl_str nemi_fdg_data_scan(fl_arr_u8 fl_a0
 	if (!sigsetjmp(fr.j, 0)) {
 		tn_lib_globals_ready();
 		tn_arr * q0 = tn_lib_view((fl_a0).ptr, (fl_a0).len, sizeof(uint8_t));
-		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(S_17_Spot));
+		tn_arr * q1 = tn_lib_view((fl_a1).ptr, (fl_a1).len, sizeof(S_17_TextSpot));
 		tn_arr * q2 = tn_lib_view((fl_a2).ptr, (fl_a2).len, sizeof(uint8_t));
 		tn_str * x = f_data_scan(q0, q1, q2);
 		tn_lib_ok();

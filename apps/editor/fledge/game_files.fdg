@@ -173,25 +173,23 @@ fn halved(px: [u8], w, h: int) -> [u8] {
 	let out: [u8] = array(to_w*to_h*4, 0)
 	for y in 0..to_h {
 		for x in 0..to_w {
-			var r: f64 = 0.0
-			var g: f64 = 0.0
-			var b: f64 = 0.0
-			var a: f64 = 0.0
-			var sum = 0
+			var r = 0
+			var g = 0
+			var b = 0
+			var a = 0
 			for k in 0..4 {
 				let at = (math.min(h-1, y*2+k/2)*w+math.min(w-1, x*2+k%2))*4
-				let seen = f64(int(px[at+3])+1)/256.0
-				r += f64(int(px[at]))*seen
-				g += f64(int(px[at+1]))*seen
-				b += f64(int(px[at+2]))*seen
+				let seen = int(px[at+3])+1
+				r += int(px[at])*seen
+				g += int(px[at+1])*seen
+				b += int(px[at+2])*seen
 				a += seen
-				sum += int(px[at+3])
 			}
 			let to = (y*to_w+x)*4
-			out[to] = int(math.round(r/a))
-			out[to+1] = int(math.round(g/a))
-			out[to+2] = int(math.round(b/a))
-			out[to+3] = (sum+2)/4
+			out[to] = (2*r+a)/(2*a) // rounded, a half up
+			out[to+1] = (2*g+a)/(2*a)
+			out[to+2] = (2*b+a)/(2*a)
+			out[to+3] = (a-2)/4
 		}
 	}
 	return out

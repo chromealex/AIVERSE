@@ -17,6 +17,8 @@ struct GroundOfMap {
 };
 
 float groundCorner(const GroundOfMap& map, int x, int z);
+// For all corners of a mesh: every `step`-th line of the grid and the last one, row by row.
+std::vector<float> groundCorners(const GroundOfMap& map, int step);
 float groundHeight(const GroundOfMap& map, float x, float z);
 float drawnGroundHeight(const GroundOfMap& map, float x, float z); // of the mesh: at most 256 squares along a side
 

@@ -98,13 +98,13 @@ FL_STATIC_ASSERT(offsetof(Corner, normal) == 12);
 FL_STATIC_ASSERT(offsetof(Corner, u) == 24);
 FL_STATIC_ASSERT(offsetof(Corner, v) == 28);
 FL_STATIC_ASSERT(offsetof(Corner, source) == 32);
-typedef struct exact_Spot { double x; double y; double z; } exact_Spot; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(exact_Spot) == 24);
-FL_STATIC_ASSERT(FL_ALIGNOF(exact_Spot) == 8);
-FL_STATIC_ASSERT(offsetof(exact_Spot, x) == 0);
-FL_STATIC_ASSERT(offsetof(exact_Spot, y) == 8);
-FL_STATIC_ASSERT(offsetof(exact_Spot, z) == 16);
-typedef struct Rim { exact_Spot at; double area; int32_t cell; int32_t side; int32_t neighbour; } Rim; /* fields: largest first, as Fledge keeps them */
+typedef struct Spot { double x; double y; double z; } Spot; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Spot) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(Spot) == 8);
+FL_STATIC_ASSERT(offsetof(Spot, x) == 0);
+FL_STATIC_ASSERT(offsetof(Spot, y) == 8);
+FL_STATIC_ASSERT(offsetof(Spot, z) == 16);
+typedef struct Rim { Spot at; double area; int32_t cell; int32_t side; int32_t neighbour; } Rim; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Rim) == 48);
 FL_STATIC_ASSERT(FL_ALIGNOF(Rim) == 8);
 FL_STATIC_ASSERT(offsetof(Rim, at) == 0);
@@ -565,13 +565,13 @@ FL_STATIC_ASSERT(FL_ALIGNOF(Huge) == 8);
 FL_STATIC_ASSERT(offsetof(Huge, digits) == 0);
 FL_STATIC_ASSERT(offsetof(Huge, exponent) == 8);
 FL_STATIC_ASSERT(offsetof(Huge, negative) == 16);
-typedef struct game_data_Spot { int32_t kind; int32_t from; int32_t to; int32_t count; } game_data_Spot; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(game_data_Spot) == 16);
-FL_STATIC_ASSERT(FL_ALIGNOF(game_data_Spot) == 4);
-FL_STATIC_ASSERT(offsetof(game_data_Spot, kind) == 0);
-FL_STATIC_ASSERT(offsetof(game_data_Spot, from) == 4);
-FL_STATIC_ASSERT(offsetof(game_data_Spot, to) == 8);
-FL_STATIC_ASSERT(offsetof(game_data_Spot, count) == 12);
+typedef struct TextSpot { int32_t kind; int32_t from; int32_t to; int32_t count; } TextSpot; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(TextSpot) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(TextSpot) == 4);
+FL_STATIC_ASSERT(offsetof(TextSpot, kind) == 0);
+FL_STATIC_ASSERT(offsetof(TextSpot, from) == 4);
+FL_STATIC_ASSERT(offsetof(TextSpot, to) == 8);
+FL_STATIC_ASSERT(offsetof(TextSpot, count) == 12);
 typedef struct Row { int32_t kind; int32_t size; } Row; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Row) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(Row) == 4);
@@ -1777,10 +1777,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Corner) == FL_ALIGNOF(int64_t));
 typedef struct { Rim *ptr; int64_t len; } fl_arr_Rim;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Rim) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_exact_Spot
-#define FL_TYPE_fl_arr_exact_Spot
-typedef struct { exact_Spot *ptr; int64_t len; } fl_arr_exact_Spot;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_exact_Spot) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_Spot
+#define FL_TYPE_fl_arr_Spot
+typedef struct { Spot *ptr; int64_t len; } fl_arr_Spot;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Spot) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Place
 #define FL_TYPE_fl_arr_Place
@@ -1982,10 +1982,10 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_noise_Vec) == FL_ALIGNOF(int64_t));
 typedef struct { double *ptr; int64_t len; } fl_arr_f64;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f64) == FL_ALIGNOF(int64_t));
 #endif
-#ifndef FL_TYPE_fl_arr_game_data_Spot
-#define FL_TYPE_fl_arr_game_data_Spot
-typedef struct { game_data_Spot *ptr; int64_t len; } fl_arr_game_data_Spot;
-FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_game_data_Spot) == FL_ALIGNOF(int64_t));
+#ifndef FL_TYPE_fl_arr_TextSpot
+#define FL_TYPE_fl_arr_TextSpot
+typedef struct { TextSpot *ptr; int64_t len; } fl_arr_TextSpot;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_TextSpot) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_Row
 #define FL_TYPE_fl_arr_Row
@@ -2544,7 +2544,7 @@ void nemi_fdg_sphere_chords(fl_arr_geodesic_Point centres, fl_arr_int first, fl_
 /* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 int32_t nemi_fdg_solids_combine(fl_arr_Corner first, fl_arr_Corner second, int32_t operation, fl_arr_Corner *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Rim nemi_fdg_solids_cells(exact_Spot low, exact_Spot high, fl_arr_exact_Spot sites);
+fl_arr_Rim nemi_fdg_solids_cells(Spot low, Spot high, fl_arr_Spot sites);
 bool nemi_fdg_nav_field(fl_arr_int words, Grid grid, fl_arr_Place places, fl_arr_Face faces, fl_arr_Zone boxes, Windows windows);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Stop__712 nemi_fdg_nav_find(fl_arr_Room rooms, fl_arr_Door__713 doors, fl_arr_Fix spot, fl_arr_Fix prices, uint64_t areas, Stop__712 from, Stop__712 to, int32_t start, int32_t end, fl_arr_Hop__714 hops, int64_t most, bool by_doors, fl_arr_Mark__715 marks, fl_arr_int state, int32_t turn, fl_arr_int row, fl_arr_int ways, fl_arr_Answer__717 answer);
@@ -2624,14 +2624,14 @@ int32_t nemi_fdg_silhouette_outlines(fl_arr_u8 mask, int32_t wide, int32_t high,
 fl_arr_Turned nemi_fdg_silhouette_profile(fl_arr_u8 mask, int32_t wide, int32_t high, float height, int32_t count);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_int nemi_fdg_silhouette_widths(fl_arr_u8 mask, int32_t wide, int32_t high, int32_t count);
-int32_t nemi_fdg_exact_side(exact_Spot a, exact_Spot b, exact_Spot c, exact_Spot d, int32_t slow);
-int32_t nemi_fdg_exact_sphere(exact_Spot a, exact_Spot b, exact_Spot c, exact_Spot d, exact_Spot e, int32_t slow);
-int32_t nemi_fdg_exact_turn(exact_Spot a, exact_Spot b, exact_Spot c);
+int32_t nemi_fdg_exact_side(Spot a, Spot b, Spot c, Spot d, int32_t slow);
+int32_t nemi_fdg_exact_sphere(Spot a, Spot b, Spot c, Spot d, Spot e, int32_t slow);
+int32_t nemi_fdg_exact_turn(Spot a, Spot b, Spot c);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_Corners nemi_fdg_delaunay_plane(fl_arr_Dot points);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_arr_Cell nemi_fdg_delaunay_space(fl_arr_exact_Spot at, fl_arr_int first, fl_arr_int info);
-Found nemi_fdg_delaunay_find(fl_arr_exact_Spot at, fl_arr_Cell cells, fl_arr_Side sides, exact_Spot p, int32_t hint);
+fl_arr_Cell nemi_fdg_delaunay_space(fl_arr_Spot at, fl_arr_int first, fl_arr_int info);
+Found nemi_fdg_delaunay_find(fl_arr_Spot at, fl_arr_Cell cells, fl_arr_Side sides, Spot p, int32_t hint);
 bool nemi_fdg_rtl_language(fl_str tag);
 bool nemi_fdg_rtl_char(int32_t c);
 bool nemi_fdg_text_has_rtl(fl_arr_u8 bytes);
@@ -2725,7 +2725,7 @@ fl_arr_str nemi_fdg_redact_terms(fl_str list);
 void nemi_fdg_redact_cover(fl_arr_u8 rgba, int32_t width, int32_t height, fl_arr_f32 rects);
 int32_t nemi_fdg_data_most_rows(int32_t size);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
-fl_str nemi_fdg_data_scan(fl_arr_u8 text, fl_arr_game_data_Spot rows, fl_arr_u8 plain);
+fl_str nemi_fdg_data_scan(fl_arr_u8 text, fl_arr_TextSpot rows, fl_arr_u8 plain);
 int32_t nemi_fdg_data_dump(fl_arr_Row rows, fl_arr_u8 texts, int32_t step, fl_arr_u8 to);
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_arr_str nemi_fdg_data_wanted(fl_str path, fl_str text, fl_str first);

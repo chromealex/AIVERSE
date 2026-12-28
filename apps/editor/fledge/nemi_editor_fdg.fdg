@@ -216,6 +216,10 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 	return ground.corner(_land(w, h, corners, fine, levels, level), x, z)
 }
 
+@export(nemi_editor_fdg_ground_corners) fn ground_corners(w, h: int, corners, fine: [i16], levels: [i8], level: f32, step: int) -> [f32] {
+	return ground.corners_of_grid(_land(w, h, corners, fine, levels, level), step)
+}
+
 @export(nemi_editor_fdg_ground_height) fn ground_height(w, h: int, corners, fine: [i16], levels: [i8], level: f32, scale: int, detail: [i16], x, z: f32) -> f32 {
 	return ground.height(_land(w, h, corners, fine, levels, level), ground.Detail { scale: scale, fine: detail }, x, z)
 }
@@ -228,7 +232,7 @@ fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.La
 	return ground.span(_land(w, h, corners, fine, levels, level))
 }
 
-@export(nemi_editor_fdg_ground_borders) fn ground_borders(w, h: int, corners, fine: [i16], levels: [i8], level: f32, regions: [u8], area: ground.GroundArea, on_ground: bool, chosen: int) -> [f32] {
+@export(nemi_editor_fdg_ground_borders) fn ground_borders(w, h: int, corners, fine: [i16], levels: [i8], level: f32, regions: [u8], area: ground.GroundArea, on_ground: bool, chosen: int) -> [ground.Border] {
 	return ground.borders(_land(w, h, corners, fine, levels, level), regions, area, on_ground, chosen)
 }
 

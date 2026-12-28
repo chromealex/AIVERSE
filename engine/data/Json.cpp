@@ -19,7 +19,7 @@ namespace { const Json kNullJson{}; }
 namespace {
 constexpr int32_t kName = 6;
 constexpr size_t kSmall = 32768;
-struct Spot {
+struct TextSpot {
     int32_t kind, from, to, count;
 };
 struct Row {
@@ -39,10 +39,10 @@ template <class T> struct Kept {
 } // namespace
 
 struct JsonText {
-    // Places in the text of a document that is read, see Spot in game_data.fdg.
+    // Places in the text of a document that is read, see TextSpot in game_data.fdg.
     struct Reading {
         const char *source, *plain; // the second has the texts that had escapes
-        const Spot* at;
+        const TextSpot* at;
 
         void text(std::string& out) {
             const auto& x = *at++;
@@ -111,9 +111,9 @@ Json Json::parse(const std::string& text) {
     const auto most = size_t(nemi_fdg_data_most_rows(int32_t(text.size())));
     // Memory that is not filled first: a document uses a small part of it.
     struct Room {
-        std::unique_ptr<Spot[]> rows;
+        std::unique_ptr<TextSpot[]> rows;
         std::unique_ptr<uint8_t[]> plain;
-        explicit Room(size_t count) : rows(new Spot[count]), plain(new uint8_t[count * 2]) {}
+        explicit Room(size_t count) : rows(new TextSpot[count]), plain(new uint8_t[count * 2]) {}
     };
     static thread_local std::optional<Room> small;
     std::optional<Room> large;

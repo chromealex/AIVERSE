@@ -15,7 +15,7 @@ const NAME = 6
 
 // One value or name of a text, in the order in which they stand there: the items of a LIST or an OBJECT follow it. Rows cost little
 // memory and one call, which matters: every file of a game goes through here.
-value struct Spot {
+value struct TextSpot {
 	kind: int
 	from, to: int // its text; that of a TEXT or a NAME without the quotes
 	count: int // items of a LIST or an OBJECT; 1 if a TEXT or a NAME has escapes: then its text without them is in `plain` of `scan`
@@ -25,7 +25,7 @@ value struct Spot {
 // their parts, so a function changes only what it made.
 struct Node { kind: int, text: str, names: [str], items: [Node] }
 
-struct _Reader { s: [u8], i, depth: int, wrong: str, rows: [Spot], used: int, plain: [u8], filled: int }
+struct _Reader { s: [u8], i, depth: int, wrong: str, rows: [TextSpot], used: int, plain: [u8], filled: int }
 
 fn _plain(kind: int, text: str) -> Node {
 	return Node { kind: kind, text: text, names: [], items: [] }
@@ -141,7 +141,7 @@ fn _hex(c: int) -> int {
 }
 
 fn _give(r: _Reader, kind, from, to, count: int) {
-	r.rows[r.used] = Spot { kind: kind, from: from, to: to, count: count }
+	r.rows[r.used] = TextSpot { kind: kind, from: from, to: to, count: count }
 	r.used++
 }
 
@@ -299,7 +299,7 @@ fn most_rows(size: int) -> int = size/2+DEEPEST+2
 
 // Puts every value of a document into `rows`, which has room for most_rows, and texts that had escapes into `plain`, which is as long as
 // the text; gives the error or an empty text.
-fn scan(text: [u8], rows: [Spot], plain: [u8]) -> str {
+fn scan(text: [u8], rows: [TextSpot], plain: [u8]) -> str {
 	let r = _Reader { s: text, i: 0, depth: 0, wrong: "", rows: rows, used: 0, plain: plain, filled: 0 }
 	if _value(r) {
 		_skip(r)
@@ -308,7 +308,7 @@ fn scan(text: [u8], rows: [Spot], plain: [u8]) -> str {
 	return r.wrong
 }
 
-struct _Builder { s, plain: [u8], rows: [Spot], at: int }
+struct _Builder { s, plain: [u8], rows: [TextSpot], at: int }
 
 fn _text(b: _Builder) -> str {
 	let x = b.rows[b.at]
@@ -329,7 +329,7 @@ fn _node(b: _Builder) -> Node {
 }
 
 fn parse(text: str) -> Node! {
-	let rows = array(most_rows(len(text)), Spot { kind: 0, from: 0, to: 0, count: 0 })
+	let rows = array(most_rows(len(text)), TextSpot { kind: 0, from: 0, to: 0, count: 0 })
 	let s = _bytes(text)
 	let plain: [u8] = array(len(s), 0)
 	let wrong = scan(s, rows, plain)
