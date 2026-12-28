@@ -19,6 +19,10 @@ template <class S> bool soundVehicleState(std::span<const S, 17> state, std::spa
     const ThreadMemory memory;
     return CALL(vehicle_sound_state)(items(state), items(words));
 }
+template <class S> bool soundPedals(std::span<const S, 6> pedals) {
+    const ThreadMemory memory;
+    return CALL(vehicle_sound_pedals)(items(pedals));
+}
 template <class S> S vehicleSag(S mass, S gravity, S stiffness, int32_t wheels) {
     const ThreadMemory memory;
     return std::bit_cast<S>(CALL(vehicle_sag)(value(mass), value(gravity), value(stiffness), wheels));
@@ -32,6 +36,7 @@ template <class S> int32_t stepVehicle(const VehicleRows<S>& v, std::span<S, 17>
 #define BOTH(S) \
     template bool soundVehicle(const VehicleRows<S>&); \
     template bool soundVehicleState(std::span<const S, 17>, std::span<const int64_t, 8>); \
+    template bool soundPedals(std::span<const S, 6>); \
     template S vehicleSag(S, S, S, int32_t); \
     template int32_t stepVehicle(const VehicleRows<S>&, std::span<S, 17>, std::span<int64_t, 8>, uint32_t, S, const VehicleGiven<S>&, const VehicleTold<S>&);
 BOTH(Fixed)

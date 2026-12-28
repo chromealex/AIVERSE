@@ -257,6 +257,12 @@ fn _sound_under[T: real.Real](k: Under[T]) -> bool {
 }
 
 fn _sound_pedals[T: real.Real](p: Pedals[T]) -> bool = _from(p.throttle, 1)&&_from(p.brake, 1)&&_around(p.steer, 1)&&_around(p.pitch, 1)&&_around(p.roll, 1)&&_around(p.yaw, 1)
+// throttle, brake, steer, pitch, roll, yaw
+fn sound_pedals[T: real.Real](p: [T]) -> bool = _sound_pedals(_pedals(p, 0))
+fn _pedals[T: real.Real](p: [T], buttons: int) -> Pedals[T] = Pedals {
+	throttle: p[0], brake: p[1], steer: p[2], pitch: p[3], roll: p[4], yaw: p[5],
+	hand: (buttons&1)!=0, up: (buttons&2)!=0, down: (buttons&4)!=0
+}
 fn _sound_health[T: real.Real](h: Health[T]) -> bool = _from(h.engine, 1)&&_from(h.grip, 1)&&_from(h.steering, 1)&&_from(h.brakes, 1)&&_from(h.lift, 1)
 
 // The numbers of a tracked vehicle, a hovercraft and an aircraft, in the order of their structs.
@@ -817,10 +823,7 @@ fn _fly[T: real.Real](n: [T], r: Ride[T], dt: T, p: Pedals[T], k: Under[T], h: H
 fn step[T: real.Real](kind: int, numbers: [T], counts: [int], state: [T], words: [long], tick: long, dt: T, pedals: [T], buttons: int, on_ground: bool, under, wheels: [T], touch: [int], health, told: [T], marks: [int], events: [long]) -> int {
 	let zero = real.whole(dt, 0)
 	let r = _ride(state, words)
-	let p = Pedals {
-		throttle: pedals[0], brake: pedals[1], steer: pedals[2], pitch: pedals[3], roll: pedals[4], yaw: pedals[5],
-		hand: buttons&1!=0, up: buttons&2!=0, down: buttons&4!=0
-	}
+	let p = _pedals(pedals, buttons)
 	let k = Under { grounded: on_ground, height: under[0], nx: under[1], ny: under[2], nz: under[3], grip: under[4], rolling: under[5], wheels, touch }
 	let h = Health { engine: health[0], grip: health[1], steering: health[2], brakes: health[3], lift: health[4] }
 	if !sound(kind, numbers, counts)||!_sound_ride(r)||!_sound_pedals(p)||!_sound_under(k)||!_sound_health(h) { return -1 }

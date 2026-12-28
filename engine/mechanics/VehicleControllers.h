@@ -208,6 +208,7 @@ inline bool valid(const VehicleTrackedConfig& c){return vehicleDetail::sound(veh
 inline bool valid(const VehicleHoverConfig& c){return vehicleDetail::sound(vehicleDetail::Rows(c));}
 inline bool valid(const VehicleFlightConfig& c){return vehicleDetail::sound(vehicleDetail::Rows(c));}
 inline bool valid(const VehicleControllerDef& d){return vehicleDetail::sound(vehicleDetail::Rows::of(d));}
+inline bool valid(const VehicleInput& in){return fledge::soundPedals<Real>(std::array<Real,6>{in.throttle,in.brake,in.steer,in.pitch,in.roll,in.yaw});}
 inline bool valid(const VehicleState& s){
     const vehicleDetail::StateRows r(s);
     return fledge::soundVehicleState(std::span<const Real,17>(r.numbers),std::span<const int64_t,8>(r.words));

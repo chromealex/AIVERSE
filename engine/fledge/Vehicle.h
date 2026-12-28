@@ -32,6 +32,7 @@ template <class S> struct VehicleTold {
 
 template <class S> bool soundVehicle(const VehicleRows<S>& vehicle);
 template <class S> bool soundVehicleState(std::span<const S, 17> state, std::span<const int64_t, 8> words);
+template <class S> bool soundPedals(std::span<const S, 6> pedals);
 template <class S> S vehicleSag(S mass, S gravity, S stiffness, int32_t wheels);
 // How many events there are, or -1, and nothing written, if something given is not sound.
 template <class S> int32_t stepVehicle(const VehicleRows<S>& vehicle, std::span<S, 17> state, std::span<int64_t, 8> words, uint32_t tick, S dt, const VehicleGiven<S>& given, const VehicleTold<S>& told);
