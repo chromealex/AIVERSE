@@ -633,12 +633,7 @@ std::unique_ptr<Model> loadW3d(const std::string& path, const std::string& bytes
 // "<file>.glb" and loadModel picks it up for the original path.
 bool isNativeModelFormat(const std::string& path);
 
-// Textures of classic formats (decodeImage detects them by magic): Blizzard BLP1 / BLP2 and DDS
-// (DXT1/3/5, BC4/5, uncompressed). Return false when the bytes are not that format or broken.
-bool decodeBlp(const std::string& bytes, Image& out);
-bool decodeDds(const std::string& bytes, Image& out);
-
-// PNG / JPEG / TGA from memory into RGBA8. Returns false on failure.
+// PNG, JPEG, TGA, KTX2, DDS and Blizzard BLP from memory into RGBA8. Returns false on failure.
 bool decodeImage(const std::string& bytes, Image& out);
 // Explicit material loader preserves EXR/RGBE in linear half float; ordinary raster decoding stays unchanged.
 bool decodeMaterialImage(const std::string& bytes, Image& out);
