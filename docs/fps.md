@@ -58,6 +58,8 @@ magazine/reserve, reload state and a hit marker. Flash and hit markers follow ac
 server shot/hit counters (they may be delayed by network latency). They are not a
 complete animated weapon asset. Extended mode adds synthesized audio. Damage and ammo are server-owned.
 
+On a touch screen the client shows a stick and buttons (`docs/enhanced-input.md`, "On-screen controls").
+
 ## Runtime and verification
 
 Build `aiverse_client` (AiverseGame), `aiverse_actor_server`, `aiverse_actor_tests`, `aiverse_headless` with CMake.

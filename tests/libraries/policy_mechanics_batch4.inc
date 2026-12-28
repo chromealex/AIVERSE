@@ -3,7 +3,7 @@
 #include <aiverselib/mechanics/Watercraft.h>
 #include <aiverselib/mechanics/SecretState.h>
 #include <aiverselib/animation/LipSync.h>
-#include <aiverselib/gameplay/TouchAccessibility.h>
+#include <engine/gameplay/TouchAccessibility.h>
 #include <cmath>
 
 inline void watercraft(){

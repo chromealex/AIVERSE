@@ -3364,7 +3364,7 @@
       "version": "0.1.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
-      "source": "libraries/include/aiverselib/gameplay/TouchAccessibility.h",
+      "source": "engine/gameplay/TouchAccessibility.h",
       "skill": "skills/ui/aiverse-touch-accessibility/SKILL.md",
       "summary": "Touch controls (fixed and floating sticks, hold/toggle buttons, tap, double tap, long press, swipe, pinch, rotate, pan) and accessibility settings (colour vision, scales, subtitles, reduced motion, remapping with conflicts)",
       "notes": "Capability U1. No on-screen widgets (draw them with the UI layer); colour compensation is per colour, not a post-process pass. Tests: tests/libraries/policy_mechanics_tests.cpp.",

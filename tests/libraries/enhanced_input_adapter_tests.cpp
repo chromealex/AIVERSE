@@ -19,6 +19,7 @@ static void fakeGamepads(p::GamepadState (&pads)[p::kMaxGamepads]) {
     pads[0].axes[int(p::PadAxis::LX)] = 0.65f;
     pads[0].buttons[int(p::PadButton::A)] = true;
 }
+static void noGamepads(p::GamepadState (&pads)[p::kMaxGamepads]) { for (auto& pad : pads) pad.connected = false; }
 static bool has(std::span<const in::ActionEvent> events, std::string_view name, in::Phase phase) {
     for (const auto& e : events) if (e.action == name && e.phase == phase) return true;
     return false;
@@ -188,6 +189,45 @@ int main() {
     ownership.clearKeyboardOwner();
     CHECK(ownership.keyboardOwner()==p::InputFlowUsers::kUnassigned);
     CHECK(has(ownership.update(10,0.016f),"Walk",in::Phase::Canceled));
+    p::detail::setGamepadBackend(noGamepads);
+
+    // On-screen controls press the binding of an action, whatever the player bound it to.
+    {
+        in::InputFlow flow;
+        for (const char* name : {"Fire", "AltFire", "Jump", "Nothing"}) CHECK(flow.defineAction({name, in::ValueType::Boolean}));
+        CHECK(flow.defineAction({"MoveX", in::ValueType::Axis1D}));
+        in::MappingContext game{"Game"};
+        game.bind("Fire", {in::Device::GamepadButton, int(p::PadButton::B)});
+        game.bind("Fire", {in::Device::MouseButton, 0});   // preferred over the gamepad
+        game.bind("AltFire", {in::Device::MouseButton, 0});
+        game.bind("Jump", {in::Device::GamepadButton, int(p::PadButton::A)});
+        game.bind("MoveX", {in::Device::GamepadAxis, int(p::PadAxis::LX)});
+        CHECK(flow.registerContext(game));
+        p::InputFlowAdapter screen(flow);
+        CHECK(!screen.pressAction("Fire", true));   // no active context yet
+        CHECK(flow.activateContext("Game"));
+        CHECK(!screen.pressAction("Nothing", true) && !screen.pressAction("Fire", false));
+        CHECK(screen.pressAction("Fire", true) && screen.pressAction("AltFire", true) && screen.pressAction("Jump", true));
+        screen.setVirtualAxis(p::PadAxis::LX, -0.5f);
+        screen.pollGamepads();   // no gamepad is connected: the on-screen levels must survive the poll
+        flow.update(0.016f);
+        CHECK(flow.state("Fire")->active && flow.state("Jump")->active);
+        CHECK(std::abs(flow.state("MoveX")->value.x + 0.5f) < 0.001f);
+        CHECK(screen.pressAction("Fire", false));   // the other button still holds the same control
+        CHECK(screen.pressAction("Jump", false));
+        screen.pollGamepads();
+        CHECK(has(flow.update(0.016f), "Jump", in::Phase::Completed));
+        CHECK(flow.state("Fire")->active);
+        CHECK(screen.pressAction("AltFire", false));
+        flow.update(0.016f);
+        CHECK(!flow.state("AltFire")->active && !flow.state("Fire")->active);
+        CHECK(screen.pressAction("Jump", true));
+        screen.focusLost();
+        screen.pollGamepads();
+        flow.update(0.016f);
+        CHECK(!flow.state("Jump")->active && !flow.state("MoveX")->active);
+        CHECK(!screen.pressAction("Jump", false));
+    }
     p::detail::setGamepadBackend(nullptr);
 
     std::cout << "InputFlow platform adapter passed\n";

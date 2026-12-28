@@ -59,5 +59,5 @@ void ChunkRenderer::draw(render::Renderer3D& r,BlockPos origin,int radius)const{
         if(g.has[1])r.drawMesh(g.layer[1],model,{1,1,1,1},flags|render::kDrawTransparent,0.0f);
     }
 }
-void ChunkRenderer::shutdown(gfx::Device& dev){for(auto& [c,g]:chunks_){(void)c;release(dev,g);}chunks_.clear();queue_.clear();}
+void ChunkRenderer::shutdown(gfx::Device& dev){for(auto& [c,g]:chunks_){release(dev,g);queue_.insert(c);}chunks_.clear();}   // queued: meshed again if a lost device comes back
 }
