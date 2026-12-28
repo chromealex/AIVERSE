@@ -608,37 +608,30 @@ Both client and editor play these one-shot requests through the particle system 
 quality budgets. View scripts must throttle repeated trail emissions and avoid replaying
 historical bursts on load; requests are drained once per presentation update.
 
-## Engine standard library (rule-level mechanics in Lua)
+## Rules of every match, and how a game replaces them
 
-Part of the engine's own mechanics is written in Lua: `engine/game/lua/*.lua`, compiled into the
-engine (`embed.cmake` turns them into a header, so every platform loads them without file access)
-and run by every game, before the game's own scripts, in the same deterministic VM. The C++ core
-keeps everything hot (ECS, commands, movement, pathfinding, avoidance, targeting and weapons,
-projectiles, vision, hashing, data parsing) and offers aggregate queries and primitives in the
-low-level `rts` table (`engine/game/ScriptStd.cpp`); Lua decides the rules.
+Victory, waves, triggers, automatic buildings and selling work in every game without scripts. A game can replace them:
 
-| module | replaces (C++) | called |
-|---|---|---|
-| `victory.lua` (`std.victory`) | `GameCore::sysVictory` | "victory" system, every 10 ticks (`std.period.victory`) |
-| `waves.lua` (`std.waves`) | `GameCore::sysWaves` (+ wave objective scan, kept as `rts.wave_objective`) | "waves" system, only in games with waves |
-| `triggers.lua` (`std.triggers`) | `GameCore::sysTriggers`, `triggerConditions`, `runTriggerActions` (parsing stays in `Triggers.cpp`) | "triggers" system, only in games with triggers |
-| `commands.lua` (`std.auto_build`, `std.sell`) | the `kCmdAutoBuild` and `kCmdSell` branches of `GameCore::applyCommand` | from `applyCommand` |
+| file of the game | defines | called | without it |
+|---|---|---|---|
+| `scripts/std/victory.lua` | `std.victory(tick)` | "victory" system | `engine/game/StdRules.cpp`, every 10 ticks |
+| `scripts/std/waves.lua` | `std.waves(tick)` | "waves" system | `StdRules.cpp`, only in games with waves |
+| `scripts/std/commands.lua` | `std.auto_build(tick, player, type)`, `std.sell(tick, player, unit)` | commands `kCmdAutoBuild`, `kCmdSell` | `StdRules.cpp` |
+| `scripts/std/triggers.lua` | `std.triggers(tick)` | "triggers" system | `engine/game/lua/triggers.lua`, only in games with triggers |
 
-Every module is **bit-identical** to the C++ it replaced: same iteration order (ECS order comes from
-the C++ helpers), the same `Fixed` operations (`fx` metamethods call the engine's `Fixed`), the same
-RNG calls. `tests/checksums/check.sh` compares the checksums of every sample game and of the fixtures
-in `tests/checksums/games` (seeds 1-3) with `baseline.txt`, recorded from the C++ implementation;
-`tests/checksums/perf.py` compares two builds (wall time, or exact instruction counts with `--ir`).
+`StdRules.cpp` reads the world and does what the rules say. The rules are Fledge (`engine/fledge/match_rules.fdg`). The triggers
+are still Lua, compiled into the engine by `embed.cmake`.
 
-- Modules run without the instruction budget (engine code) and keep their state in the C++
-  `GameState` (hashed and rolled back as before), so a game with no scripts of its own has
-  unchanged checksums.
-- A module schedules itself: `std.period.<name> = N` (every N ticks; 0 = never in this game).
-- **Override**: a game replaces a module with `scripts/std/<name>.lua` listed in its rules
-  `"scripts"` (same contract: define `std.<name>`). Its changes are then the game's own rules.
-- Kept in C++ after measuring: the per-player economy pass (upkeep, capacity, income) — it runs over
-  all 256 player slots every tick, and the Lua version cost +50% instructions on `ironfront`.
+- List the file in the rules `"scripts"` of the game. It has to define every function of its row. Its changes are then the
+  game's own rules.
+- These files run before the other scripts of the game, without the instruction budget. They keep state in `GameState`, which is
+  hashed and rolled back.
+- `std.period.<name> = N` calls a function every N ticks (0: never in this game). Without it: every tick.
+- The table `core` (`engine/game/ScriptStd.cpp`) has the queries and actions that such a file needs. It may change between
+  versions.
 
+`tests/checksums/check.sh` compares the checksums of every sample game and of the fixtures in `tests/checksums/games` (seeds 1-3)
+with `baseline.txt`; `tests/checksums/perf.py` compares two builds (wall time, or exact instruction counts with `--ir`).
 
 ## Editor, hot reload, MCP
 

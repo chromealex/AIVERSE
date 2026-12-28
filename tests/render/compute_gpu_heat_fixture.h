@@ -21,7 +21,7 @@ inline void runHeat(gfx::Device& d) {
         f.air({{3, 2, 2}, 5, 3000, 8});
         Buffers b(d);
         const GpuHeat::Buffers in{b.upload(heatMatterWords(f)), b.upload(heatLawWords(f)), b.upload(heatAirWords(f)), b.upload(std::vector<int32_t>(f.energies().begin(), f.energies().end())), b.make(f.cells() * 8)};
-        for (int i = 0; i < 3; ++i) { submit(d, [&] { return gpu.encode(d, in, f); }); f.conduct(simd::SimdBackend::Scalar); }
+        for (int i = 0; i < 3; ++i) { submit(d, [&] { return gpu.encode(d, in, f); }); f.conduct(); }
         const auto got = b.read<int32_t>(in.energy, f.cells());
         for (size_t i = 0; i < got.size(); ++i)
             if (got[i] != f.energies()[i]) require(false, "heat cell " + std::to_string(i) + " of " + std::to_string(size[0]) + "x" + std::to_string(size[1]) + "x" + std::to_string(size[2]) + ": gpu " + std::to_string(got[i]) + " cpu " + std::to_string(f.energies()[i]), d);

@@ -1,7 +1,8 @@
 #pragma once
 // LIQUA D3Q19 in a closed, body-local box. One lattice interval per tick.
 // The component owns post-collision populations. Pull streaming only reads the previous tick.
-#include "engine/core/Fixed.h"
+// The rules are in engine/fledge/liquid_lattice.fdg.
+#include "engine/fledge/Liquid.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -66,36 +67,14 @@ template<class S> inline LatticeMoments<S> latticeMoments(const LatticeCell<S>& 
 }
 
 namespace lattice_detail {
-// Isothermal equilibrium with c_s^2 = 1/3. Correct the rounding residual on
-// axial populations then close the mass balance on the rest population.
-template<class S> inline LatticeCell<S> collide(const LatticeCell<S>& f, LatticeMoments<S> m, S omega) {
-    const auto u = m.velocity();
-    const S base = S::fromInt(1) - S::fromRatio(3, 2) * u.dot(u);
-    LatticeCell<S> result{};
-    BasicVec3<S> sum{};
-    S moving{};
-    for (uint32_t q = 1; q < 19; ++q) {
-        const auto c = latticeDirection<S>(q);
-        const S cu = c.dot(u);
-        const S factor = base + S::fromInt(3) * cu + S::fromRatio(9, 2) * (cu * cu);
-        const S weight = q <= 6 ? S::fromRatio(1, 18) : S::fromRatio(1, 36);
-        const S eq = (m.density * weight) * factor;
-        const S pop = f[q] + omega * (eq - f[q]);
-        if (pop < S{}) return f; // unstable local state: keep the streamed, nonnegative distribution
-        result[q] = pop;
-        moving += pop;
-        sum += c * pop;
-    }
-    const auto error = m.momentum - sum;
-    uint32_t axis = 1;
-    for (S diff : {error.x, error.y, error.z}) {
-        result[axis + (diff < S{} ? 1 : 0)] += fxAbs(diff);
-        moving += fxAbs(diff);
-        axis += 2;
-    }
-    if (moving > m.density) return f;
-    result[0] = m.density - moving;
-    return result;
+// A cell of this density that moves at u, in equilibrium.
+template<class S> inline LatticeCell<S> rest(S density, BasicVec3<S> u = {}) {
+    LatticeCell<S> cell{};
+    fledge::restLattice<S>(density, u, cell);
+    return cell;
+}
+template<class S> inline fledge::LiquidLattice<S> view(const BasicLiquaLattice<S>& g) {
+    return {g.size, g.omega, g.solid, {g.cells.data()->data(), g.cells.size() * 19}, g.smoke};
 }
 } // namespace lattice_detail
 
@@ -106,7 +85,7 @@ template<class S> inline bool latticeSeed(BasicLiquaLattice<S>& g, uint32_t i, S
     if (!latticeShapeValid(g) || i >= g.cells.size() || g.solid[i] ||
         !(density >= S::fromRatio(1, 2) && density <= S::fromRatio(3, 2)) ||
         !bounded(u.x) || !bounded(u.y) || !bounded(u.z) || u.dot(u) > vmax * vmax) return false;
-    g.cells[i] = lattice_detail::collide<S>({}, {density, u * density}, S::fromInt(1));
+    g.cells[i] = lattice_detail::rest(density, u);
     return true;
 }
 
@@ -114,7 +93,7 @@ template<class S> inline bool latticeInit(BasicLiquaLattice<S>& grid, LatticeSiz
                                         S omega = S::fromInt(1)) {
     const uint32_t n = latticeCells(size);
     if (!n || !(omega > S{} && omega <= S::fromInt(1))) return false;
-    const auto rest = lattice_detail::collide<S>({}, {S::fromInt(1), {}}, S::fromInt(1));
+    const auto rest = lattice_detail::rest(S::fromInt(1));
     grid = {size, omega, std::vector<uint32_t>(n), std::vector<LatticeCell<S>>(n, rest), {}};
     return true;
 }
@@ -134,28 +113,7 @@ namespace lattice_detail {
 template<class S> inline void latticeSmokeTransport(BasicLiquaLattice<S>& g, std::vector<S>& next) {
     if (g.smoke.empty()) return;
     next.resize(g.cells.size());
-    const auto [nx,ny,nz] = g.size;
-    const auto flux = [](S mass, S along) {
-        const S speed = std::clamp(along,S{},S::fromRatio(1,8));
-        return mass * (S::fromRatio(1,32) + speed);
-    };
-    for (uint32_t i=0; i<g.cells.size(); ++i) {
-        S value = g.smoke[i];
-        if (!g.solid[i]) {
-            const auto v = latticeMoments(g.cells[i]).velocity();
-            for (uint32_t q=1; q<=6; ++q) {
-                const auto& c = kLatticeDirections[q];
-                const uint32_t x = uint32_t(int(i%nx)+c[0]), y = uint32_t(int(i/nx%ny)+c[1]);
-                const uint32_t z = uint32_t(int(i/(nx*ny))+c[2]);
-                const uint32_t j = x + nx*(y+ny*z);
-                if (x>=nx || y>=ny || z>=nz || g.solid[j]) continue;
-                const auto axis = latticeDirection<S>(q);
-                const auto u = latticeMoments(g.cells[j]).velocity();
-                value += flux(g.smoke[j],-u.dot(axis)) - flux(g.smoke[i],v.dot(axis));
-            }
-        }
-        next[i] = value;
-    }
+    fledge::blowLattice<S>(view(g), next);
     g.smoke.swap(next);
 }
 
@@ -167,20 +125,7 @@ template<class S> inline bool latticeStep(BasicLiquaLattice<S>& g, std::vector<L
     std::vector<S> local;
     lattice_detail::latticeSmokeTransport(g,smokeScratch ? *smokeScratch : local);
     scratch.resize(g.cells.size());
-    const auto [nx, ny, nz] = g.size;
-    for (uint32_t i = 0; i < g.cells.size(); ++i) {
-        if (g.solid[i]) { scratch[i] = g.cells[i]; continue; }
-        LatticeCell<S> f;
-        const int x = int(i % nx), y = int(i / nx % ny), z = int(i / (nx * ny));
-        for (uint32_t q = 0; q < 19; ++q) {
-            const auto& c = kLatticeDirections[q];
-            const uint32_t sx = uint32_t(x - c[0]), sy = uint32_t(y - c[1]), sz = uint32_t(z - c[2]);
-            const uint32_t j = sx + nx * (sy + ny * sz);
-            const bool wall = sx >= nx || sy >= ny || sz >= nz || g.solid[j];
-            f[q] = wall ? g.cells[i][c[3]] : g.cells[j][q];
-        }
-        scratch[i] = lattice_detail::collide(f, latticeMoments(f), g.omega);
-    }
+    fledge::stepLattice<S>(lattice_detail::view(g), {scratch.data()->data(), scratch.size() * 19});
     g.cells.swap(scratch);
     return true;
 }

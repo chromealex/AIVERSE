@@ -1,0 +1,169 @@
+/* nemi_editor_fdg.h: the C interface of the Fledge library nemi_editor_fdg, made by `fledge build --release --lib`. Do not edit.
+ * Rules (spec/export.md): call from any thread; a str, array or function value you get stays valid during the next
+ * call on the same thread and is freed when the call after it starts, unless nemi_editor_fdg_keep() keeps it until nemi_editor_fdg_thread_end(). */
+#ifndef FLEDGE_NEMI_EDITOR_FDG_H
+#define FLEDGE_NEMI_EDITOR_FDG_H
+#include <stdint.h>
+#include <stddef.h>
+#ifndef __cplusplus
+#include <stdbool.h>
+#endif
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#ifndef FL_STATIC_ASSERT
+#ifdef __cplusplus
+#define FL_STATIC_ASSERT(x) static_assert(x, #x)
+#else
+#define FL_STATIC_ASSERT(x) _Static_assert(x, #x)
+#endif
+#endif
+
+#ifndef FL_ALIGNOF
+#ifdef __cplusplus
+#define FL_ALIGNOF(T) alignof(T)
+#else
+#define FL_ALIGNOF(T) _Alignof(T)
+#endif
+#endif
+#ifndef FL_TYPE_fl_str
+#define FL_TYPE_fl_str
+/* a text: len bytes at ptr, then a zero byte. Given to Fledge, len -1 means up to the zero byte. */
+typedef struct { const char *ptr; int64_t len; } fl_str;
+static inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; return r; }
+#endif
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
+typedef struct Slot { int32_t line; int32_t key; int32_t key_end; int32_t from; int32_t to; } Slot; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Slot) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Slot) == 4);
+FL_STATIC_ASSERT(offsetof(Slot, line) == 0);
+FL_STATIC_ASSERT(offsetof(Slot, key) == 4);
+FL_STATIC_ASSERT(offsetof(Slot, key_end) == 8);
+FL_STATIC_ASSERT(offsetof(Slot, from) == 12);
+FL_STATIC_ASSERT(offsetof(Slot, to) == 16);
+typedef struct Item { int32_t w; int32_t h; int32_t rotate; int32_t first; int32_t last; } Item; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Item) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Item) == 4);
+FL_STATIC_ASSERT(offsetof(Item, w) == 0);
+FL_STATIC_ASSERT(offsetof(Item, h) == 4);
+FL_STATIC_ASSERT(offsetof(Item, rotate) == 8);
+FL_STATIC_ASSERT(offsetof(Item, first) == 12);
+FL_STATIC_ASSERT(offsetof(Item, last) == 16);
+typedef struct Settings { int32_t most_page; int32_t padding; int32_t extrude; int32_t align; int32_t least_page; int32_t pow2; int32_t tight; } Settings; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Settings) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(Settings) == 4);
+FL_STATIC_ASSERT(offsetof(Settings, most_page) == 0);
+FL_STATIC_ASSERT(offsetof(Settings, padding) == 4);
+FL_STATIC_ASSERT(offsetof(Settings, extrude) == 8);
+FL_STATIC_ASSERT(offsetof(Settings, align) == 12);
+FL_STATIC_ASSERT(offsetof(Settings, least_page) == 16);
+FL_STATIC_ASSERT(offsetof(Settings, pow2) == 20);
+FL_STATIC_ASSERT(offsetof(Settings, tight) == 24);
+typedef struct Color { float r; float g; float b; float a; } Color; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Color) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Color) == 4);
+FL_STATIC_ASSERT(offsetof(Color, r) == 0);
+FL_STATIC_ASSERT(offsetof(Color, g) == 4);
+FL_STATIC_ASSERT(offsetof(Color, b) == 8);
+FL_STATIC_ASSERT(offsetof(Color, a) == 12);
+typedef struct Quad { float cx; float cy; float w; float h; float turn; float opacity; float u0; float v0; float u1; float v1; } Quad; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Quad) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(Quad) == 4);
+FL_STATIC_ASSERT(offsetof(Quad, cx) == 0);
+FL_STATIC_ASSERT(offsetof(Quad, cy) == 4);
+FL_STATIC_ASSERT(offsetof(Quad, w) == 8);
+FL_STATIC_ASSERT(offsetof(Quad, h) == 12);
+FL_STATIC_ASSERT(offsetof(Quad, turn) == 16);
+FL_STATIC_ASSERT(offsetof(Quad, opacity) == 20);
+FL_STATIC_ASSERT(offsetof(Quad, u0) == 24);
+FL_STATIC_ASSERT(offsetof(Quad, v0) == 28);
+FL_STATIC_ASSERT(offsetof(Quad, u1) == 32);
+FL_STATIC_ASSERT(offsetof(Quad, v1) == 36);
+#ifndef FL_TYPE_fl_arr_u8
+#define FL_TYPE_fl_arr_u8
+typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Slot
+#define FL_TYPE_fl_arr_Slot
+typedef struct { Slot *ptr; int64_t len; } fl_arr_Slot;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Slot) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_str
+#define FL_TYPE_fl_arr_str
+typedef struct { fl_str *ptr; int64_t len; } fl_arr_str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_int
+#define FL_TYPE_fl_arr_int
+typedef struct { int32_t *ptr; int64_t len; } fl_arr_int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_int) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Item
+#define FL_TYPE_fl_arr_Item
+typedef struct { Item *ptr; int64_t len; } fl_arr_Item;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Item) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_f32
+#define FL_TYPE_fl_arr_f32
+typedef struct { float *ptr; int64_t len; } fl_arr_f32;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_f32) == FL_ALIGNOF(int64_t));
+#endif
+
+/* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
+#define FLEDGE_NEMI_EDITOR_FDG_ABI_VERSION 1u
+uint32_t nemi_editor_fdg_abi_version(void); /* compare before calling the library */
+void nemi_editor_fdg_init(void);
+void nemi_editor_fdg_keep(void); /* what calls on this thread made so far stays until nemi_editor_fdg_thread_end */
+void nemi_editor_fdg_thread_end(void); /* frees all memory of this thread; call before it ends */
+const char *nemi_editor_fdg_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */
+int32_t nemi_editor_fdg_error_code(void); /* the variant of an error enum after `fail`, else -1 */
+void nemi_editor_fdg_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */
+
+int32_t nemi_editor_fdg_glb_json(fl_str bytes, int32_t *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+bool nemi_editor_fdg_glb_prefix_fits(fl_str prefix, int64_t tail);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_glb_prefix(fl_str json, int64_t tail);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_hex(fl_str bytes, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_unhex(fl_str text, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_Slot nemi_editor_fdg_wavefront(fl_str text, bool obj);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_patched(fl_str text, fl_arr_str names, fl_arr_int from, fl_arr_int to, fl_arr_str keys, fl_arr_str values, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+int32_t nemi_editor_fdg_utf16_order(fl_str text);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_utf16(fl_str text, int32_t order, fl_arr_u8 *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_xml_escaped(fl_str text);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_atlas_pack(fl_arr_Item items, fl_arr_int rows, fl_arr_str clusters, fl_arr_str keys, Settings s, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_atlas_shape(int32_t w, int32_t h, fl_arr_int rows, int32_t extrude, bool turned);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_f32 nemi_editor_fdg_atlas_outline(fl_arr_u8 alpha, int32_t w, int32_t h, int32_t corners, double saving, int32_t units);
+double nemi_editor_fdg_atlas_area(fl_arr_f32 polygon);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_picture_resized(fl_arr_u8 px, int32_t w, int32_t h, int32_t to_w, int32_t to_h);
+Color nemi_editor_fdg_picture_edge(fl_arr_u8 px, int32_t w, int32_t h);
+void nemi_editor_fdg_picture_flatten(fl_arr_u8 px, Color on);
+void nemi_editor_fdg_picture_blit(fl_arr_u8 to, int32_t w, int32_t h, fl_arr_u8 from, int32_t from_w, int32_t from_h, int32_t x, int32_t y, float opacity);
+void nemi_editor_fdg_picture_fill(fl_arr_u8 px, int32_t w, int32_t h, int32_t x, int32_t y, int32_t fill_w, int32_t fill_h, Color c);
+void nemi_editor_fdg_picture_mask(fl_arr_u8 px, int32_t w, int32_t h, int32_t shape, float radius);
+void nemi_editor_fdg_picture_quad(fl_arr_u8 to, int32_t w, int32_t h, fl_arr_u8 from, int32_t from_w, int32_t from_h, Quad q);
+void nemi_editor_fdg_picture_letters(fl_arr_u8 px, int32_t w, int32_t h, int32_t x, int32_t y, fl_str text, Color c, int32_t scale);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_icon_bitmap(fl_arr_u8 px, int32_t w, int32_t h);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_icon_runs(fl_arr_u8 px);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_ico(fl_arr_int sizes, fl_arr_int lengths, fl_arr_u8 bytes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_icns(fl_str names, fl_arr_int lengths, fl_arr_u8 bytes);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
