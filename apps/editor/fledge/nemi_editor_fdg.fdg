@@ -1,6 +1,7 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use agent_settings as agents
+use agent_work
 use asset_links as links
 use atlas
 use audio_bank as sounds
@@ -949,4 +950,14 @@ fn _options(o: optional.Options) -> [str] {
 
 @export(nemi_editor_fdg_tiles_put) fn tiles_put(at: [u8], w, h, size: int, names, texts: [str]) -> str {
 	return map_tiles.put(map_tiles.Grid { bytes: at, w: w, h: h, size: size }, names, texts)
+}
+
+// ---- the agent of the wizard, see AgentWork.h
+
+@export(nemi_editor_fdg_agent_task) fn agent_task(title, dir, base, idea, wishes: str, languages: [str]) -> str {
+	return agent_work.task(title, dir, base, idea, wishes, languages)
+}
+
+@export(nemi_editor_fdg_agent_said) fn agent_said(client: str, line: [u8]) -> [str] {
+	return agent_work.said(client, line)
 }

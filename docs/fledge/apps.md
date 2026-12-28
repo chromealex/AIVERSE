@@ -35,6 +35,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Settings of a build: size, ABIs, exceptions, warmup and graphics of the web, network security, a pack in parts | `apps/editor/fledge/build_settings.fdg` | `tools/nemibuild` `BuildSize.h`, `WebExceptions.h`, `WebShaderWarmup.h`, `WebGraphics.h`, `BridgeNetwork.h`, `splitConfig` of `main.cpp` |
 | Files of a build: rules of `packaging.files`, pictures counted in pixels, names of licenses | `apps/editor/fledge/build_files.fdg` | `tools/nemibuild` `FileRules.cpp` (rest of it: pictures and ASTC), `UiSpriteSheets.h`, `Notices.h` |
 | Map layers in a shared document: changed squares as base64 | `apps/editor/fledge/map_tiles.fdg` | the tiles of `apps/editor/core/MapCollab.cpp` |
+| The task of the agent that finishes the wizard's game, and what its program writes | `apps/editor/fledge/agent_work.fdg` | `apps/editor/core/WizardAgent.cpp` (rest of it: finding and running the program) |
 | Programs that a build needs and where they are: CMake, Emscripten, a JDK, the Android SDK, Xcode, compilers | `tools/nemibuild/fledge/toolchains.fdg` | the search of `tools/nemibuild/Toolchains.cpp` |
 | Installing them | `tools/nemibuild/fledge/tool_install.fdg` | `tools/nemibuild/ToolchainInstall.cpp` (rest of it: starting command lines) |
 | Files that a recorded replay of an effect needs, new names for moved ones | `apps/editor/fledge/replays.fdg` | `SpectraGraphOps.cpp` (rest of it: files, plans, checks of a preset) |

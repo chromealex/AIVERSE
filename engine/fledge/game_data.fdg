@@ -328,13 +328,16 @@ fn _node(b: _Builder) -> Node {
 	return made
 }
 
+// One value of a scanned document, whose first row is `row`.
+fn tree(s, plain: [u8], rows: [TextSpot], row: int) -> Node = _node(_Builder { s: s, plain: plain, rows: rows, at: row })
+
 fn parse(text: str) -> Node! {
 	let rows = array(most_rows(len(text)), TextSpot { kind: 0, from: 0, to: 0, count: 0 })
 	let s = _bytes(text)
 	let plain: [u8] = array(len(s), 0)
 	let wrong = scan(s, rows, plain)
 	if wrong!="" { fail(wrong) }
-	return _node(_Builder { s: s, plain: plain, rows: rows, at: 0 })
+	return tree(s, plain, rows, 0)
 }
 
 // ---- writing

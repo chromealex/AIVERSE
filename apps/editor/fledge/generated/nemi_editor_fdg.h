@@ -862,6 +862,10 @@ fl_arr_str nemi_editor_fdg_tiles_of(fl_arr_u8 at, int32_t w, int32_t h, int32_t 
 bool nemi_editor_fdg_tiles_fit(int64_t w, int64_t h, int64_t size, int64_t usual);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_tiles_put(fl_arr_u8 at, int32_t w, int32_t h, int32_t size, fl_arr_str names, fl_arr_str texts);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_agent_task(fl_str title, fl_str dir, fl_str base, fl_str idea, fl_str wishes, fl_arr_str languages);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_str nemi_editor_fdg_agent_said(fl_str client, fl_arr_u8 line);
 
 #ifdef __cplusplus
 }
