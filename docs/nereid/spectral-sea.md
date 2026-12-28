@@ -64,9 +64,9 @@ Where land reaches past the horizon the sea neither moves its waves nor draws, p
 floats of the GPU never enter the simulation.
 
 The sea learns the ground around the eye from `SeaHost::heights` and asks again all the time, as finer ground may come. Where a place by
-the water has changed, the two finest levels are told anew at once, from the eye outwards, 2.5 ms a frame. Where all is known a frame asks
-256 places, 48 of them in these two levels. Until that is done the mesh
+the water has changed, the two finest levels are told anew at once, from the eye outwards, 2.5 ms a frame. Until that is done the mesh
 does not carry the picture of a beach: part of it lay on the old ground, part on the new one, and water stood up between them as a jagged wall.
+Where nothing has changed a frame asks 256 places, 48 of them in these two levels.
 
 Waves need water to run over. `NereidSea` looks from every cell of the bed around the eye twelve ways, up to 40 km, until land
 stops it: waves grow as the root of that way. A pond and a lagoon behind a narrow mouth have ripples only, and surf breaks where
