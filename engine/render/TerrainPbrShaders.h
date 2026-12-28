@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-// Shared dielectric GGX evaluation; same no-1/pi lighting units as ModelShaders.
+// Shared dielectric GGX evaluation; same no-1/pi lighting units as model_draw.fdg.
 #define NEMI_GLSL_TERRAIN_PBR \
 "\n" \
 "vec3 terrainDielectricPbr(vec3 base, vec3 n, vec3 L, vec3 V, vec3 sun, vec3 ambient, float shadow, float roughness, float ao) {\n" \

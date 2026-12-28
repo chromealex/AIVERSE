@@ -93,7 +93,7 @@ public:
         }
         if(!finite(local))return false;
         if(paletteCount_){
-            // Match ModelShaders: accumulate three weighted vec4 rows, then
+            // Match model_draw.fdg: accumulate three weighted vec4 rows, then
             // dot each with (position,1). Byte weights are UNORM in raster.
             float weights[4]{},sum=0.f;
             for(size_t k=0;k<4;++k){weights[k]=float(vertex.weights[k])/255.f;sum+=weights[k];}

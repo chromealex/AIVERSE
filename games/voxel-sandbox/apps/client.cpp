@@ -14,6 +14,7 @@
 #include "engine/platform/Platform.h"
 #include "apps/client/HostBoot.h"
 #include "apps/client/HostQuality.h"
+#include "apps/client/HostShaderDefines.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/ImGuiLayer.h"
 #include "engine/i18n/Localization.h"
@@ -41,6 +42,7 @@ struct App{
     client::HostQuality quality;   // picture quality by frame time on phones and tablets
     bool breakHeld=false,placeHeld=false,jumpQueued=false,debug=false;int selected=0;double accumulated=0,fpsTime=0;int frames=0,fps=0;
     void init(gfx::Device& device){
+        client::applyHostShaderDefines(renderer,device);
         renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);quality.start(renderer,device);renderer.lighting.tonemap=false;
         gui.init(device,"engine/fonts/ui.ttf",17);
         render::MeshBuilder b;b.color(render::rgba(255,255,255)).box({0,0.5f,0},{1,1,1});cube=b.upload(device);

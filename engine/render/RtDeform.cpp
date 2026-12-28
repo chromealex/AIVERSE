@@ -78,7 +78,7 @@ void main() {
     vec3 n = vec3(uintBitsToFloat(w[3]), uintBitsToFloat(w[4]), uintBitsToFloat(w[5]));
     vec3 t = vec3(uintBitsToFloat(w[8]), uintBitsToFloat(w[9]), uintBitsToFloat(w[10]));
     uint mode = u.b.x;
-    if ((mode & 4u) != 0u) {   // morph targets first (ModelShaders.h deform())
+    if ((mode & 4u) != 0u) {   // morph targets first (model_draw.fdg deform())
         int vid = int(vi) - int(u.c.x), cnt = int(u.c.y), nt = int(u.c.z), tb = int(u.b.w), width = max(int(u.c.w), 1);
         for (uint j = 0u; j < u.b.z && j < 64u; ++j) {
             float wt = rtdPick(P[u.e.x + j / 4u], j % 4u);

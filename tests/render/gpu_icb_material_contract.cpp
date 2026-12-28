@@ -2,7 +2,7 @@
 // Does not require a Metal device: validates the real RHI / renderer headers.
 #include "engine/render/GpuMaterialResourceTable.h"
 #include "engine/render/GpuMaterialState.h"
-#include "engine/render/ModelShaders.h"
+#include "ModelVariants.h"
 #include <cstdio>
 #include <memory>
 #include <limits>
@@ -161,29 +161,27 @@ int main() {
     check(!render::gpuIcbFragmentGraphEligible(m2),
           "graph vertex modifications stay on CPU path");
 
-    // Check the actual MSL fragment argument-buffer source, rather than
-    // duplicating the GPU slot constants in a separate test-only table.
-    const std::string shader=render::shaders::kModelMSL;
-    check(shader.find("texture2d<float> tex16 [[id(32)]];") !=
-          std::string::npos,"fourth Shader Graph source at texture id32");
-    check(shader.find("sampler s16 [[id(33)]];") == std::string::npos,
-          "source tex16 must use constexpr sampler, not sampler slot16");
+    // The table of textures of a graph with 0 to 4 pictures of its own: those, then the atlas and the table of pages.
     for (int n=0;n<=4;++n) {
-        const std::string branch=(n==0 ? "#if " : "#elif ") +
-            std::string("NEMI_SG_TEXTURE_COUNT == ") + std::to_string(n);
-        const auto at=shader.find(branch);
-        check(at!=std::string::npos,"all graph source count variants exist");
-        if (at==std::string::npos) continue;
-        const int atlas=13+n, tableSlot=14+n;
-        const std::string atlasDecl="texture2d_array<float, access::sample> tex"+
-            std::to_string(atlas)+" [[id("+std::to_string(2*atlas)+")]];";
-        const std::string tableDecl="texture2d_array<float, access::read> tex"+
-            std::to_string(tableSlot)+" [[id("+std::to_string(2*tableSlot)+")]];";
-        const auto segment=shader.substr(at,240);
-        check(segment.find(atlasDecl)!=std::string::npos,
-              "graph atlas follows source texture slots");
-        check(segment.find(tableDecl)!=std::string::npos,
-              "graph page table follows atlas slot");
+        std::string graph=R"({"version":1,"domain":"material","nodes":[{"id":"uv","op":"uv"},{"id":"c","op":"constant","value":[1,1,1,1]})";
+        std::string last="c";
+        for(int i=0;i<n;++i){
+            const auto id=std::to_string(i);
+            graph+=R"(,{"id":"t)"+id+R"(","op":"sampleTexture","texture":"p)"+id+R"(.png","inputs":["uv"]},{"id":"m)"+id+R"(","op":"multiply","inputs":[")"+last+R"(","t)"+id+R"("]})";
+            last="m"+id;
+        }
+        const auto program=render::graph::compile(Json::parse(graph+R"(],"outputs":{"color":")"+last+R"("}})"),"material");
+        check(int(program.textures.size())==n,"the graph has its pictures");
+        render::ModelVariant v;
+        v.normalMap=true;v.instances=32;v.gpuBuffer=true;v.graph=&program;v.graphInTable=true;
+        v.pages=render::ModelVariant::Pages::One;v.atlasSlot=13+n;
+        const auto texts=render::modelTexts(v);
+        if(texts.metal.empty())break; // no Metal in this build
+        const auto table=test::Conditions::chosen(texts.metal,{{"NEMI_ICB_PBR","1"},{"__METAL_VERSION__","310"}});
+        for(int slot=13;slot<15+n;++slot)
+            check(test::count(table,"[[id("+std::to_string(2*slot)+")]]")==1,"each picture has its place in the table");
+        check(!test::has(table,"[[id("+std::to_string(2*(15+n))+")]]"),"and there are no more");
+        check(!test::has(table,"[[id(33)]]"),"slot 16 has no sampler of its own: Metal has 16");
     }
 
     if(failures) std::fprintf(stderr,"%d GPU ICB material checks failed\n",failures);

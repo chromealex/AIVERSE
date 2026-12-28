@@ -1,13 +1,9 @@
+#include "ModelVariants.h"
 #include "engine/render/Macro.h"
 #include "engine/render/MacroNormalBake.h"
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/MacroProjectedDetail.h"
-#include "engine/render/MacroParticleMixShaders.h"
-#include "engine/render/ModelShaders.h"
-#include "engine/render/SubsurfaceShaders.h"
-#include "engine/render/MacroCompositeShaders.h"
-#include "engine/render/MacroSedimentSampling.h"
 #include "engine/render/MacroFocus.h"
 #include "engine/render/MacroMaterialAuthoring.h"
 #include "engine/render/MacroSurfaceGraph.h"
@@ -21,12 +17,11 @@
 #include "engine/render/PrismaMacroTriangleVirtualResolveShaders.h"
 #include "MacroRendererTestScene.h"
 #include "MacroSurfaceRayPairFixture.h"
-#include "engine/render/MacroSurfaceRayModelShaders.h"
-#include "engine/render/MacroTileModelShaders.h"
+#include "engine/render/MacroSurfaceRaySources.h"
+#include "engine/render/MacroTileModel.h"
 #include "engine/render/PrismaMacroReceiverShaders.h"
 #include "engine/render/MacroSurfaceRayRasterBudget.h"
 #include "engine/render/MacroSelectedCommands.h"
-#include "engine/render/ModelShaders.h"
 #include "engine/render/graph/TextureGraphTemplates.h"
 #include "engine/render/graph/TextureGraphGpu.h"
 #include "engine/render/ModelMerge.h"
@@ -300,43 +295,36 @@ static void testProjectedDetail(){
 }
 
 static void testThinMacroShaderComposition(){
-    // Exercise the real paired injection anchors, not isolated snippets.
-    using Inject = bool(*)(std::string&,std::string&);
-    const Inject modes[]={injectAppearanceShaders,injectAnalyticShaders,
-                          injectHeightReliefShaders,injectCompositeReliefShaders};
-    for(size_t i=0;i<4;++i){
-        std::string g=shaders::kModelFS,m=shaders::kModelMSL;
-        NEMI_TEST_CHECK(subsurface::injectGlsl(g)&&subsurface::injectMsl(m));
-        NEMI_TEST_CHECK(modes[i](g,m));
-        NEMI_TEST_CHECK(injectSedimentSampling(g,m));
-        NEMI_TEST_CHECK(g.find("textureGrad(t,p,x,y)")!=std::string::npos);
-        NEMI_TEST_CHECK(m.find("t.sample(smp,p,gradient2d(x,y))")!=std::string::npos);
-        NEMI_TEST_CHECK(g.find("NemiSss sss =")!=std::string::npos);
-        NEMI_TEST_CHECK(m.find("NemiSss sss =")!=std::string::npos);
-        if(i>0){
-            NEMI_TEST_CHECK(g.find("sssT = m_sss4.y > 1.5 ? textureGrad")!=std::string::npos);
-            NEMI_TEST_CHECK(m.find("sssT = m.sss4.y > 1.5f ? tex2.sample(s2, macroHit.uv, gradient2d")!=std::string::npos);
-            NEMI_TEST_CHECK(g.find("gl_FragDepth = macroHit.depth")!=std::string::npos);
-            NEMI_TEST_CHECK(m.find("fragment MacroAnalyticOut fs_main(")!=std::string::npos);
+    // Thin materials with sediment in all modes: light goes through them where the ray met them.
+    for(int mode=1;mode<=4;++mode){
+        ModelVariant v;v.normalMap=true;v.subsurface=true;v.macro.mode=mode;v.macro.sediment=true;
+        const auto s=test::chosen(v);
+        auto plain=v;plain.macro.sediment=false;
+        const auto without=test::chosen(plain);
+        for(const bool metal:{false,true}){
+            const auto& text=metal?s.metal:s.fragment;
+            NEMI_TEST_CHECK(test::has(text,"sediment")&&text!=(metal?without.metal:without.fragment));
+            NEMI_TEST_CHECK(test::has(text,metal?"gradient2d(":"textureGrad("));
+            NEMI_TEST_CHECK(test::has(text," = way_through("));
         }
+        NEMI_TEST_CHECK(test::has(s.fragment,"gl_FragDepth = ")==(mode>1)&&test::has(s.metal,"[[depth(any)]]")==(mode>1));
+        NEMI_TEST_CHECK(test::compilesHere(v,true));
     }
 }
 
 static void testParticleLayoutSpecialization(){
-    for(unsigned side : {1u,2u}){
-        std::string v=shaders::kModelVS,g=shaders::kModelFS,m=shaders::kModelMSL;
-        NEMI_TEST_CHECK(injectCompositeReliefShaders(g,m));
-        const unsigned native=side==1?10:3;
-        auto glVertex=v,glFragment=g;
-        NEMI_TEST_CHECK(injectParticleMix(v,g,m,side,4,4,native,10));
-        NEMI_TEST_CHECK(injectParticleMixGlsl(glVertex,glFragment,side,4,4,native,10));
-        NEMI_TEST_CHECK(glVertex==v&&glFragment==g);
-        NEMI_TEST_CHECK(g.find("uvec4(macro_keys.xyz,"+std::to_string(native)+"u)")!=std::string::npos);
-        NEMI_TEST_CHECK(m.find("uint4(macroAppearance.keys.xyz,"+std::to_string(native)+"u)")!=std::string::npos);
-        if(side==2){
-            NEMI_TEST_CHECK(g.find("uvec4(pm_keys.xyz,10u)")!=std::string::npos);
-            NEMI_TEST_CHECK(m.find("uint4(owner.keys.xyz,10u)")!=std::string::npos);
-        }
+    // Each side of an edge is made for one kind of grain, so that neither has the shapes of the other.
+    for(int side:{1,2}){
+        ModelVariant v;v.normalMap=true;
+        v.macro={.mode=4,.side=side,.owner=4,.kind=side==1?10:3,.ownerKind=10};
+        const auto defines=modelDefines(v);
+        NEMI_TEST_CHECK(test::has(defines,"#define NEMI_MACRO_KIND "+std::to_string(v.macro.kind)+"\n")&&test::has(defines,"#define NEMI_MACRO_OWNER_KIND 10\n"));
+        const auto s=test::chosen(v);
+        NEMI_TEST_CHECK(test::has(s.fragment,"uint(NEMI_MACRO_KIND)")&&test::has(s.metal,"uint(NEMI_MACRO_KIND)"));
+        // The grains of the owner are in the uniforms and the textures of the edge.
+        NEMI_TEST_CHECK(test::has(s.fragment,"uint(NEMI_MACRO_OWNER_KIND)")==(side==2)&&test::has(s.metal,"uint(NEMI_MACRO_OWNER_KIND)"));
+        NEMI_TEST_CHECK(test::has(s.fragment,"uniform U4 {")==(side==2)&&test::has(s.fragment,"sampler2D tex7;")==(side==2)&&test::has(s.fragment,"sampler2D tex15;")==(side==2));
+        NEMI_TEST_CHECK(test::compilesHere(v,true));
     }
 }
 
@@ -986,32 +974,20 @@ static void testSurfaceRayProgram(){
     auto sourceVariant=cache.acquire(*p);
     NEMI_TEST_CHECK(sourceVariant&&other->specializationKey()==p->specializationKey()&&
            cache.acquire(*other)==sourceVariant&&cache.size()==1);
-    std::string rasterG=shaders::kModelFS,rasterM=shaders::kModelMSL;
-    NEMI_TEST_CHECK(injectSurfaceRayModelShaders(rasterG,rasterM,*sourceVariant));
-    {
-        std::string glOnly=shaders::kModelFS;
-        NEMI_TEST_CHECK(injectSurfaceRayModelGlsl(glOnly,*sourceVariant));
-        NEMI_TEST_CHECK(glOnly==rasterG);
+    // The graph is in the model shader with the baked heights: these are drawn where its ray is not sure, and in the band where both show.
+    ModelVariant raster;raster.normalMap=true;raster.macro={.mode=3,.graph=true};
+    raster.rayGlsl=&sourceVariant->glsl;raster.rayMetal=&sourceVariant->msl;
+    for(const auto tile:{TileModelPass::None,TileModelPass::NativeCentre,TileModelPass::Candidate}){
+        raster.macro.tile=int(tile);
+        const auto s=test::chosen(raster);
+        for(const auto* text:{&s.fragment,&s.metal}){
+            NEMI_TEST_CHECK(test::has(*text," = trace_both(")&&test::has(*text," = trace_graph(")&&test::has(*text," = trace_height("));
+            NEMI_TEST_CHECK(test::has(*text,"=srTrace(")&&test::has(*text,"=srPresentationWeight(")&&test::has(*text,"=srMetric()"));
+            NEMI_TEST_CHECK(!test::has(*text,"$sr_")&&!test::has(*text,"/*surface_"));
+        }
+        NEMI_TEST_CHECK(test::has(s.fragment,"gl_FragDepth = ")&&test::has(s.metal,"[[depth(any)]]"));
+        NEMI_TEST_CHECK(test::compilesHere(raster,true));
     }
-    NEMI_TEST_CHECK(rasterG.find("gl_FragDepth = macroHit.depth;")!=std::string::npos&&
-           rasterM.find("macroDepth = macroHit.depth;")!=std::string::npos&&
-           rasterG.find("if(graphRay.hit.y==2.0f)")!=std::string::npos&&
-           rasterG.find("macroTraceBakedHeight(")!=std::string::npos&&
-           rasterM.find("macroTraceSurfaceGraph(")!=std::string::npos&&
-           rasterG.find("if(weight>=1.0f)return graph;")!=std::string::npos&&
-           rasterM.find("if(!(weight>0.0f)||!baked.traceComplete")!=std::string::npos&&
-           rasterG.find("if(macroHit.surfaceGraphWeight>=1.0f)n=macroHit.normal;")!=std::string::npos&&
-           rasterM.find("if(macroHit.surfaceGraphWeight>=1.0f)n=macroHit.normal;")!=std::string::npos&&
-           rasterG.find("macroHeightTexel(heightTex")!=std::string::npos);
-    // Graph metadata is only tagged in the opt-in native-centre U7 route.
-    // Candidate/local tile ABI is unchanged. Generated PRISMA shader must
-    // use the disjoint tag and strict native depth, not a tolerant tap.
-    std::string nativeV=shaders::kModelVS,nativeG=rasterG,nativeM=rasterM;
-    NEMI_TEST_CHECK(injectTileModelShaders(nativeV,nativeG,nativeM,TileModelPass::NativeCentre,3));
-    NEMI_TEST_CHECK(nativeG.find("macroTileOwner.w==1.0 && macroHit.hit")!=std::string::npos&&
-           nativeM.find("macroTileState=3.0f")!=std::string::npos&&
-           nativeG.find("macroTileOwner.w==2.0 && macroHit.hit")!=std::string::npos&&
-           nativeM.find("macroTileState=4.0f")!=std::string::npos);
     const auto receiverBody=prisma::macroReceiverResolveBody();
     const std::string pointHelpers=prisma::kMacroReceiverHelpers;
     NEMI_TEST_CHECK(pointHelpers.find("vec4 terms=abs(a*clip.x)+abs(b*clip.y)+abs(c*clip.z)+abs(d)")!=std::string::npos&&
@@ -1033,9 +1009,6 @@ static void testSurfaceRayProgram(){
            prisma::macroReceiverStoreBody().find("receiver.w!=4.0||nativeGraphSample")!=std::string::npos&&
            receiverBody.find("graphPointHistory?0.25:0.98")!=std::string::npos&&
            receiverBody.find("if(graphRayHistory&&(x!=0||y!=0))continue;")!=std::string::npos);
-    const auto stableG=rasterG,stableM=rasterM;
-    NEMI_TEST_CHECK(!injectSurfaceRayModelShaders(rasterG,rasterM,*sourceVariant)&&
-           rasterG==stableG&&rasterM==stableM);
     for(size_t i=0;i<maxSurfaceRaySourceVariants*2;++i){
         auto changedGraph=graph;
         changedGraph.member("nodes").at(0).member("properties").set("seed",Json::number(int64_t(100+i)));

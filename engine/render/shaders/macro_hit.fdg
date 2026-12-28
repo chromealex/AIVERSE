@@ -1,0 +1,61 @@
+// Where the ray of a pixel meets the relief of MACRO, and what grains and heights both need. The same in C++: MacroAnalytic.h.
+
+use macro_look
+
+value struct Hit {
+	position: vec3
+	normal: vec3
+	support_tangent: vec3
+	uv: vec2
+	depth: float
+	hit: bool
+	grain_hit: bool
+	trace_complete: bool
+	ray_metres: float
+	grain_cell: ivec2
+	local_metric: vec2
+	local_footprint: float
+	visibility: float
+	sun_visibility: float
+	by_graph: bool // of the graph of the surface, not of a picture of heights
+	graph_weight: float
+}
+
+fn missed(position: vec3, normal: vec3, uv: vec2, depth: float) -> Hit {
+	return Hit {
+		position: position, normal: normal, support_tangent: vec3(0.0), uv: uv, depth: depth, hit: false, grain_hit: false, trace_complete: true, ray_metres: 0.0,
+		grain_cell: ivec2(0), local_metric: vec2(0.0), local_footprint: 0.0, visibility: 0.0, sun_visibility: 1.0, by_graph: false, graph_weight: 0.0
+	}
+}
+
+fn random(seed: u32, cell: ivec2, channel: u32) -> float {
+	let h = macro_look.mix32(((seed^macro_look.mix32(u32(cell.x)))^macro_look.mix32(u32(cell.y)^2839729435))^macro_look.mix32(channel))
+	return float(h>>8)*(1.0/16777215.0)
+}
+
+// The same visibility field drives relief depth, grain normals, pigment and sunlight.
+// Unit axes reconstructed from neighbouring fragment values inherit the ULP of
+// the unwrapped chart and world position. Convert that absolute error to the
+// chart basis through its inverse Jacobian before checking metric calibration.
+fn chart_tolerance(position: vec3, chart: vec2, mx: vec2, my: vec2, jac: float) -> float {
+	let magnitude = max(max(abs(chart.x), abs(chart.y)), max(max(abs(position.x), abs(position.y)), abs(position.z)))
+	let uncertainty = 4.0*0.00000011920928955078125*magnitude*(length(mx)+length(my))/max(abs(jac), 0.000000000000000000000000000001)
+	return clamp(0.02+uncertainty, 0.02, 0.25)
+}
+
+fn view_angle_fade(cosine: float) -> float {
+	return smoothstep(0.2, 0.6, cosine)
+}
+
+fn bounded_height_fade(footprint_fade: float, dir: vec3, bound: float, pitch_inv: vec2, grain_cell: float, dense_authored: bool) -> float {
+	if !(dir.z>select(0.2, 0.015, dense_authored)) { return 0.0 }
+	let fade = footprint_fade*select(view_angle_fade(dir.z), smoothstep(0.015, 0.12, dir.z), dense_authored)
+	if !(fade>0.0) { return 0.0 }
+	let travel = abs(dir.xy)*(bound*fade/dir.z)
+	var scale = 60.0/max(60.0, dot(travel, pitch_inv))
+	if grain_cell>0.0 {
+		let limit = 8.0*grain_cell
+		scale = min(scale, limit/max(limit, travel.x+travel.y))
+	}
+	return fade*scale
+}

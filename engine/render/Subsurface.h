@@ -63,7 +63,7 @@ Subsurface subsurfaceFrom(std::string_view bytes);
 // The block of the older fields of a Material, for which it gives the same frame.
 Subsurface legacySubsurface(float thinTransmission, float sssStrength, float3 sssColor, float sssScale, float sssThickness);
 
-// Five vec4 appended to the model material block U2 (only in the SUBSURFACE permutation, ModelShaders.h):
+// Five vec4 appended to the model material block U2 (only in the SUBSURFACE permutation, model_draw.fdg):
 //   sss0 color.rgb, strength          sss1 transmissionTint.rgb, wrap
 //   sss2 thickness / mfp (rgb), thickness
 //   sss3 thin * 255 (integer), backlightFalloff, anisotropy, ior

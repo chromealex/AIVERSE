@@ -90,9 +90,8 @@ float16 сохраняют папку маленькой и удобной дл�
 
 ## Хуки для других рендереров
 
-- Модели: автоматически (`Renderer3D::drawModel`, варианты `ModelShaders.h` `LIGHTMAP` / `PROBES`).
-- Рельеф и другие собственные освещённые шейдеры: `NEMI_GLSL_BAKED_TERRAIN(block, lmTex, maskTex)` /
-  `NEMI_MSL_BAKED_TERRAIN` (`engine/render/BakedShaders.h`) и `Renderer3D::bindBakedTerrain(uniformSlot,
+- Модели: автоматически (`Renderer3D::drawModel`, варианты `model_draw.fdg` `LIGHTMAP` / `PROBES`).
+- Рельеф и другие собственные освещённые шейдеры: блок запечённого света и две его текстуры, как они объявлены в `terrain.fdg`, и `Renderer3D::bindBakedTerrain(uniformSlot,
   lightmapSlot, maskSlot)`; плоский рельеф (`RtsTerrainShaders.h`) использует U3 + tex19 / tex20. Рельеф
   запекателя покрывает [0, w] × [0, h] карты.
 

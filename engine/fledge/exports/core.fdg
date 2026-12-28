@@ -1,8 +1,10 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
 use blake
+use breaking
 use collections
 use crowd_rules
+use geometry/space as corner_space
 use grid_ways
 use light_bake
 use map_flow
@@ -584,3 +586,19 @@ fn _route_table[T: real.Real](kind: int, t: map_ways.Tiles, d: map_ways.Doors, n
 @export(nemi_fdg_nav_ground) fn nav_ground_floors(settings: [f64], triangles: [floor_finder.Triangle], boxes: [floor_finder.Box], counts: [int]) -> [nav_ground.GroundFloor] {
 	return nav_ground.floors(settings, triangles, boxes, counts)
 }
+
+// Meshes that break (Breaking.h): breaking.fdg.
+fn _given(b: breaking.Broken, piece: fn(breaking.BreakPiece), triangle: fn(int, int, int, int), beside: fn(int, int)) -> [breaking.BreakCorner] {
+	for p in b.pieces { piece(p) }
+	for i in 0..len(b.beside)/2 { beside(b.beside[2*i], b.beside[2*i+1]) }
+	for t in 0..len(b.triangles)/4 { triangle(b.triangles[4*t], b.triangles[4*t+1], b.triangles[4*t+2], b.triangles[4*t+3]) }
+	return b.corners
+}
+
+@export(nemi_fdg_break_mesh) fn break_mesh(corners: [breaking.BreakCorner], triangles: [int], blow: breaking.Blow, piece: fn(breaking.BreakPiece), triangle: fn(int, int, int, int), beside: fn(int, int)) -> [breaking.BreakCorner] =
+	_given(breaking.broken(corners, triangles, blow), piece, triangle, beside)
+
+@export(nemi_fdg_cut_mesh) fn cut_mesh(corners: [breaking.BreakCorner], triangles: [int], point, normal: vec3, uv: f32, piece: fn(breaking.BreakPiece), triangle: fn(int, int, int, int), beside: fn(int, int)) -> [breaking.BreakCorner] =
+	_given(breaking.cut(corners, triangles, corner_space.vec(f64(point.x), f64(point.y), f64(point.z)), corner_space.vec(f64(normal.x), f64(normal.y), f64(normal.z)), uv), piece, triangle, beside)
+
+@export(nemi_fdg_whole_piece) fn whole_piece(corners: [breaking.BreakCorner], triangles: [int]) -> breaking.BreakPiece = breaking.whole(corners, triangles)
