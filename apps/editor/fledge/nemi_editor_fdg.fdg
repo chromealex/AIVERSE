@@ -4,6 +4,9 @@ use atlas_mesh
 use atlas_pack
 use pictures
 use resource_repair as repair
+use ui_art
+use ui_icons
+use ui_tiles
 
 // Links in files of models (ResourceRepair.h).
 @export(nemi_editor_fdg_glb_json) fn glb_json(bytes: str) -> int! {
@@ -125,4 +128,53 @@ use resource_repair as repair
 
 @export(nemi_editor_fdg_icns) fn icns(names: str, lengths: [int], bytes: [u8]) -> [u8] {
 	return pictures.icns(names, lengths, bytes)
+}
+
+// Pictures of UI kits (UiKit.h).
+@export(nemi_editor_fdg_ui_palette) fn ui_palette(style: str) -> ui_tiles.Palette! {
+	return ui_tiles.named(style)
+}
+
+@export(nemi_editor_fdg_ui_design) fn ui_design(seed: long) -> ui_tiles.Palette {
+	return ui_tiles.generated(seed)
+}
+
+@export(nemi_editor_fdg_ui_control) fn ui_control(p: ui_tiles.Palette, name: str, w, h, scale: int) -> [u8] {
+	let t = ui_tiles.tile(p, w, h, scale)
+	ui_tiles.control(t, name)
+	return ui_tiles.finished(t, scale)
+}
+
+@export(nemi_editor_fdg_ui_resources) fn ui_resources() -> [str] {
+	return ui_icons.names()
+}
+
+@export(nemi_editor_fdg_ui_resource) fn ui_resource(p: ui_tiles.Palette, resource, scale: int) -> [u8] {
+	let t = ui_tiles.tile(p, 64, 64, scale)
+	ui_icons.draw(t, resource)
+	return ui_tiles.finished(t, scale)
+}
+
+@export(nemi_editor_fdg_ui_sign) fn ui_sign(name: str, c: pictures.Color) -> [u8]! {
+	return ui_icons.sign(name, c)
+}
+
+@export(nemi_editor_fdg_ui_cut) fn ui_cut(sheet: [u8], w, h, rows, columns: int) -> [u8]! {
+	return ui_art.cut(pictures.Picture { w: w, h: h, px: sheet }, rows, columns)
+}
+
+@export(nemi_editor_fdg_ui_shade) fn ui_shade(px: [u8], w, h: int, name: str, cool, resource: bool, accent: pictures.Color) {
+	ui_art.shade(pictures.Picture { w: w, h: h, px: px }, name, cool, resource, accent)
+}
+
+@export(nemi_editor_fdg_ui_state) fn ui_state(px: [u8], name: str) {
+	ui_art.state(px, name)
+}
+
+@export(nemi_editor_fdg_ui_dye) fn ui_dye(px: [u8], w, h: int, dyes: ui_art.Dyes) {
+	ui_art.dye(pictures.Picture { w: w, h: h, px: px }, dyes)
+}
+
+@export(nemi_editor_fdg_ui_plate) fn ui_plate(w, h, scale: int, flat: bool, c, rim: pictures.Color) -> [u8] {
+	return ui_art.plate(w, h, scale, flat, c, rim)
 }

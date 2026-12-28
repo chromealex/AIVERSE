@@ -6,6 +6,7 @@
 // token (after the user agreed in Studio's dialog or in the conversation) publishes.
 #include "ModelingPackOps.h"
 #include "PackageTool.h"
+#include "engine/data/Base64.h"
 #include <nemilib/modeling/AssetPack.h>
 #include <algorithm>
 #include <filesystem>
@@ -63,29 +64,10 @@ Json modelDocument(const Workspace &ws, const std::string &name) {
     return state["document"];
 }
 std::string unbase64(const std::string &in) {
-    auto value = [](char c) -> int {
-        if (c >= 'A' && c <= 'Z') return c - 'A';
-        if (c >= 'a' && c <= 'z') return c - 'a' + 26;
-        if (c >= '0' && c <= '9') return c - '0' + 52;
-        if (c == '+' || c == '-') return 62;
-        if (c == '/' || c == '_') return 63;
-        return -1;
-    };
-    std::string text = in;
-    if (auto comma = text.find("base64,"); comma != std::string::npos) text = text.substr(comma + 7);   // data: URL
+    std::string_view text = in;
+    if (auto comma = text.find("base64,"); comma != std::string_view::npos) text.remove_prefix(comma + 7);   // data: URL
     std::string out;
-    int bits = 0, buffer = 0;
-    for (char c : text) {
-        if (c == '=' || c == '\n' || c == '\r' || c == ' ') continue;
-        const int v = value(c);
-        require(v >= 0, "preview is not base64");
-        buffer = (buffer << 6) | v;
-        bits += 6;
-        if (bits >= 8) {
-            bits -= 8;
-            out.push_back(char((buffer >> bits) & 0xff));
-        }
-    }
+    require(data::base64DecodeLenient(text, out, true), "preview is not base64");
     return out;
 }
 // The spec a call names: an inline "pack" object, else the saved models/packs/<id>.pack.json.

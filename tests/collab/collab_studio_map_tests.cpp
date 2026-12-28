@@ -93,8 +93,6 @@ void testCodec() {
     Json bad2 = doc;
     bad2.member("grid").member("heights").member("t").set("0_0", Json::string("@@@@"));
     CHECK(!MapCollabCodec::decode(bad2, back, &err));
-    std::vector<uint8_t> bytes;
-    CHECK(base64Decode(base64Encode(reinterpret_cast<const uint8_t*>("hello!?"), 7), bytes) && bytes.size() == 7);
 }
 
 void spin(MapCollabSession& a, MapDoc& ma, MapCollabSession& b, MapDoc& mb, int ms, const std::function<bool()>& done) {

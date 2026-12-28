@@ -5,6 +5,7 @@
 // All three run without a graphics device (nemimcp, CLI, Studio).
 #include "ModelingImageOps.h"
 #include "BrandingOps.h"
+#include "engine/data/Base64.h"
 #include <nemilib/modeling/ImageMatch.h>
 #include <nemilib/modeling/Modeling.h>
 #include <nemilib/modeling/Outline.h>
@@ -17,23 +18,7 @@ using modeling::require;
 
 std::string decodeBase64(const std::string& text) {
     std::string out;
-    int value = 0, bits = -8;
-    for (char ch : text) {
-        int c;
-        if (ch >= 'A' && ch <= 'Z') c = ch - 'A';
-        else if (ch >= 'a' && ch <= 'z') c = ch - 'a' + 26;
-        else if (ch >= '0' && ch <= '9') c = ch - '0' + 52;
-        else if (ch == '+' || ch == '-') c = 62;
-        else if (ch == '/' || ch == '_') c = 63;
-        else if (ch == '=' || ch == '\n' || ch == '\r' || ch == ' ') continue;
-        else throw std::runtime_error("picture: invalid base64");
-        value = (value << 6) | c;
-        bits += 6;
-        if (bits >= 0) {
-            out.push_back(char((value >> bits) & 0xff));
-            bits -= 8;
-        }
-    }
+    if (!data::base64DecodeLenient(text, out, true)) throw std::runtime_error("picture: invalid base64");
     return out;
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 #include "apps/studio-native/StudioFacialRigDocument.h"
 #include "engine/character/vivid/HumanFaceShape.h"
+#include "engine/data/Base64.h"
 namespace nemi::studio {
 inline bool validStudioHumanLookName(const std::string& name){return validStudioFacialRigName(name);}
 inline bool validStudioHumanLookDraft(const Json& doc,std::string* error){try{(void)vivid::HumanLookPreset::read(doc);return true;}catch(const std::exception& ex){if(error)*error=ex.what();return false;}}
@@ -145,22 +146,6 @@ inline std::filesystem::path studioHumanLookThumbnailFile(
         throw std::runtime_error("Human look thumbnail cannot be a symlink");
     return path;
 }
-inline std::string studioBase64(const std::string& bytes) {
-    static const char* t="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;out.reserve((bytes.size()+2)/3*4);
-    std::size_t i=0;
-    for(;i+2<bytes.size();i+=3){
-        const unsigned v=(unsigned char)bytes[i]<<16|(unsigned char)bytes[i+1]<<8|(unsigned char)bytes[i+2];
-        out+=t[v>>18&63];out+=t[v>>12&63];out+=t[v>>6&63];out+=t[v&63];
-    }
-    if(i<bytes.size()){
-        unsigned v=(unsigned char)bytes[i]<<16;
-        if(i+1<bytes.size())v|=(unsigned char)bytes[i+1]<<8;
-        out+=t[v>>18&63];out+=t[v>>12&63];
-        out+=i+1<bytes.size()?t[v>>6&63]:'=';out+='=';
-    }
-    return out;
-}
 // {name: "data:image/png;base64,..."} for every look that has a picture.
 inline Json readStudioHumanLookThumbnails(const std::string& projectRoot) {
     namespace fs=std::filesystem;
@@ -173,7 +158,7 @@ inline Json readStudioHumanLookThumbnails(const std::string& projectRoot) {
         std::ifstream in(path,std::ios::binary);
         std::string bytes((std::istreambuf_iterator<char>(in)),{});
         if(bytes.size()<8)continue;
-        out.set(n.str(),Json::string("data:image/png;base64,"+studioBase64(bytes)));
+        out.set(n.str(),Json::string("data:image/png;base64,"+data::base64Encode(bytes)));
     }
     return out;
 }

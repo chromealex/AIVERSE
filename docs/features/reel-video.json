@@ -108,7 +108,6 @@
     "engine/video/ClipInput.h",
     "engine/video/ClipRecorder.cpp",
     "engine/video/ClipRecorder.h",
-    "engine/video/CodecConfig.cpp",
     "engine/video/CodecConfig.h",
     "engine/video/GpuVideoColor.h",
     "engine/video/Mp4.cpp",
