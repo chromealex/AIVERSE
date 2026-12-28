@@ -79,17 +79,6 @@ static float4 nemiGbufferEncode(float3 n, float rough, float metallic) {
 struct NemiGbufferOut { float4 color [[color(0)]]; float4 gbuffer [[color(1)]]; };
 )";
 
-// PRISMA helper subset (PF_FN = "" in GLSL, "static" in MSL; vec types are aliased by PRISMA).
-inline const char* kPrismaHelpers = R"(
-PF_FN vec3 pxOctDecode(vec2 e) {
-    vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
-    float t = max(-n.z, 0.0);
-    n.x += n.x >= 0.0 ? -t : t;
-    n.y += n.y >= 0.0 ? -t : t;
-    return normalize(n);
-}
-)";
-
 // ---- Model shader MRT variant (Renderer3DModels.cpp modelPipeline, gbuffer pass only).
 // Anchors that must exist in the final (graph/VT-injected) model sources. Tests assert them.
 inline const char* kGlslOutputAnchor = "out vec4 o_color;";
@@ -258,39 +247,6 @@ inline bool injectSpecularMsl(std::string& msl) {
     while ((r = msl.find(ret, r)) != std::string::npos) { msl.replace(r, ret.size(), retSpec); r += retSpec.size(); ++count; }
     if (!count) return false;
     return detail::insertBeforeLineOf(msl, kSpecularAnchor, kMslSpecularWrite, l);
-}
-
-// ---- PRISMA screenSpaceReflections with the G-buffer (TEX2). The depth-reconstructed normal stays
-// the fallback per pixel (z < valid min); the G-buffer adds per-pixel roughness fade and metallic.
-// p3 = (roughFadeStart, roughCutoff, metallic weight, 1; 0 = model pixels already reflected by the forward
-// model SSR this frame: skipped). Built from the CURRENT kSsr text so the
-// recipe of the depth path is never duplicated. Empty string: anchors missing (variant disabled).
-inline const char* kSsrNormalAnchor = "vec3 N = normalize(cross(ddx, ddy));";
-inline const char* kSsrReflectanceAnchor = "float reflectance = p0.x * mix(1.0, schlick, p1.y);";
-inline std::string prismaSsrBody(const std::string& ssr) {
-    std::string body = ssr;
-    const size_t n = body.find(kSsrNormalAnchor);
-    if (n == std::string::npos) return {};
-    body.insert(n + std::string(kSsrNormalAnchor).size(),
-        "\n    vec4 pxG = TEX2(uv);\n"
-        "    bool pxGValid = pxG.z > 0.02;\n"
-        "    if (pxGValid) N = pxOctDecode(pxG.xy);\n"
-        "    if (pxGValid && pxG.z >= p3.y) RETURN(color);\n"
-        // p3.w < 0.5: the renderer's forward model SSR already reflected every model pixel this frame.
-        "    if (pxGValid && p3.w < 0.5) RETURN(color);");
-    const size_t r = body.find(kSsrReflectanceAnchor);
-    if (r == std::string::npos) return {};
-    body.insert(r + std::string(kSsrReflectanceAnchor).size(),
-        "\n    if (pxGValid) reflectance = mix(reflectance, p0.x, pxG.w * p3.z) * (1.0 - smoothstep(p3.x, p3.y, pxG.z));"
-        // Glossy blur from the surface's own roughness (the recipe roughness is the floor): a polished
-        // floor (0.3..0.4) reflects blurred, a mirror stays sharp.
-        "\n    float pxConeR = pxGValid ? max(p2.z, pxG.z) : p2.z;");
-    const size_t cone = body.find("float cone = p2.z * p2.z * hitD * 0.5;", r);
-    const size_t fadeAt = body.find("fade *= 1.0 - 0.5 * p2.z;", r);
-    if (cone == std::string::npos || fadeAt == std::string::npos) return {};
-    body.replace(fadeAt, std::string("fade *= 1.0 - 0.5 * p2.z;").size(), "fade *= 1.0 - 0.5 * pxConeR;");
-    body.replace(cone, std::string("float cone = p2.z * p2.z * hitD * 0.5;").size(), "float cone = pxConeR * pxConeR * hitD * 0.5;");
-    return body;
 }
 
 // Optional third MRT: exact ordinary PBR ambient diffuse (before AO),

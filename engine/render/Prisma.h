@@ -5,7 +5,7 @@
 //   particles.render(...);       // still part of the scene
 //   r3d.resolvePrisma();         // effects -> `pass`, which stays open for UI
 //
-// Every effect has GLSL + MSL code (PrismaShaders.h, one body for both) and runs per quality tier
+// Every effect is written once in Fledge (shaders/prisma_*.fdg) and runs per quality tier
 // (PrismaQuality, PrismaData plans). RGBA16F on capable High-tier devices, RGBA8 fallback; no compute.
 #pragma once
 #include <chrono>

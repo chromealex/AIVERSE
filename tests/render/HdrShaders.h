@@ -18,7 +18,7 @@
 namespace nemi::test {
 inline bool checkHdrShaders(gfx::Device& device) {
     struct Source {const char* name;const char* vs;const char* fs;const char* msl;const char* defs;};
-    using namespace render::shaders;
+    using namespace render;
     const render::Program low=game::terrainProgram({}),high=game::terrainProgram({.tier=2,.detail=true}),atlas=game::terrainProgram({.tier=2,.normalAtlas=true}),planet=render::planet::detail_textured();
     const Source sources[]={
         {"sprite",sprite_draw::plain::kVertex,sprite_draw::plain::kFragment,sprite_draw::plain::kMetal,""},

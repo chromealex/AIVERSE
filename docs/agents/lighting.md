@@ -208,7 +208,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   `ambientVisibility` in `dynLight` / `dynamicLightAmbient` (GLSL + MSL). Light block (U2 / U4) grew by
   `interiorInfo` + 48 vec4 (`LightUniforms` 332 floats; `RtReflections` mirrors it). Indirect GI / grid light is
   unchanged. CPU twin + test: `tests/render/InteriorVolumes.cpp`; museum_check.py has a Python twin.
-- **PRISMA SSR with the surface G-buffer** (`SurfaceGBuffer.h` `prismaSsrBody`): the glossy cone uses the pixel's
+- **PRISMA SSR with the surface G-buffer** (`shaders/prisma_rays.fdg`): the glossy cone uses the pixel's
   own roughness (`max(recipe roughness, G-buffer roughness)`). The museum recipe now uses `surfaceGBuffer: 1`,
   `fresnel: 1`, `roughCutoff: 0.7` (physical Schlick from F0, metals full, rough surfaces none).
 - **VIVID studio rig in scenes** (`vivid::humanStudioPointLights`, `HumanStudioLighting.h`): the Look Lab presets

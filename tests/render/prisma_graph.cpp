@@ -488,10 +488,10 @@ void compositeTextureLayoutContract() {
         const auto withAE=Layout::plan(n,true);
         check(withoutAE.valid && withAE.valid,
               "bounded ShaderGraph texture count admitted");
-        check(withAE.exposureSlot == (n==4 ? 9 : 8),
-              "AutoExposure moves to slot9 for fourth graph texture");
-        check(withAE.textureSlots == (n==4 ? 10 : 9),
-              "HDR exposure ShaderDesc sampler capacity follows graph");
+        check(withAE.exposureSlot == 9,
+              "AutoExposure keeps slot 9 behind the graph textures");
+        check(withAE.textureSlots == 10,
+              "HDR exposure ShaderDesc sampler capacity covers its slot");
         check(withoutAE.textureSlots == 5 + int(n),
               "no-AutoExposure variant does not allocate extra sampler");
     }

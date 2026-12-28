@@ -8,7 +8,7 @@ PRISMA владеет **постобработкой итогового изоб
 
 SpectraFX владеет **мировыми визуальными эффектами до постобработки**: эмиттеры/частицы, дым, огонь, взрывы, ribbons, trail-потоки, CPU/GPU particle simulation, авторинг VFX graph и события ECS. SpectraFX генерирует HDR вклад сцены, PRISMA затем может применить Bloom ко всей сцене. Системы не дублируют друг друга, не зависят от жанра и не включаются в deterministic gameplay state.
 
-Канонические исходники теперь `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `PrismaShaders.h`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` и `apps/editor/windows/PrismaWindow.cpp`. Legacy PostFx headers forward to PRISMA, legacy .cpp не содержат реализации. Стабильные JSON `postfx`, MCP `postfx_*` и editor saved id `postfx` **не переименовывать**: это внешние форматы, а не владельцы кода.
+Канонические исходники теперь `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `shaders/prisma_*.fdg`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` и `apps/editor/windows/PrismaWindow.cpp`. Legacy PostFx headers forward to PRISMA, legacy .cpp не содержат реализации. Стабильные JSON `postfx`, MCP `postfx_*` и editor saved id `postfx` **не переименовывать**: это внешние форматы, а не владельцы кода.
 
 ## Текущее устройство
 - Основной C++ API: `#include "engine/render/Prisma.h"`; класс `nemi::render::Prisma`.
@@ -2964,8 +2964,8 @@ parity. Корректность сигнальных backend tokens в реал
 В `Prisma.cpp` план используется одновременно при создании
 `ShaderDesc.textureSlots`, формировании masks для GLSL/MSL
 `TEX0..TEX9` и фактическом `Device::setTexture`.
-`PrismaShaders.h` выбирает `TEX9` только с
-`PF_AUTO_EXPOSURE_SLOT9`, иначе сохраняет `TEX8`.
+`shaders/prisma_composite.fdg` всегда читает экспозицию из слота 9
+и глубину сцены из слота 14.
 Ключ кэша composite остаётся `effectMask + ShaderGraph JSON`:
 этого достаточно, поскольку layout однозначно определяется самим
 графом. При ошибке построения expanded pipeline PRISMA сохраняет
@@ -3608,7 +3608,7 @@ owners не введено. Рендер поддерживает текущие
 fence-retirement контракты Stage 54.
 
 **Фактическая проверка:** GitHub readback
-`PrismaData.cpp`, `PrismaShaders.h`,
+`PrismaData.cpp`, `shaders/prisma_*.fdg`,
 `Prisma.cpp`, `Prisma.h`,
 `PrismaWindow.cpp` и
 `PrismaMotionTextureInput.h`,
@@ -4225,8 +4225,8 @@ effect phase must report `encoded`. <!-- internal:start -->Handoff: `docs/handof
 Ten new catalog effects, one new Auto Exposure mode and six stylization presets.
 All are data (`postfx.effects`, camera volumes, MCP `postfx_*`, the editor window),
 GLSL + MSL from one body, quality-tiered, reported per view by `effectReport`.
-Shaders of the multi-pass effects live in `engine/render/PrismaShadersExtra.h`
-(shared uniform block `ExtraU`: view-projection, its inverse, camera, `p0..p3`).
+Shaders of the multi-pass effects live in `engine/render/shaders/prisma_*.fdg`
+(shared uniform block `Space` of `post.fdg`: view-projection, its inverse, camera, `p0..p3`).
 
 | Effect | Runs | Passes / where | Notes |
 |---|---|---|---|
@@ -4267,7 +4267,7 @@ encoded and change the frame in its direction), `prisma_style_presets_fresh`.
 ## Stage 99.1 — screen-space reflections without slices (2026-11-29)
 
 Both SSR paths share one algorithm: the PRISMA `screenSpaceReflections` pass
-(`PrismaShadersExtra.h` `kSsr`) and the renderer's forward SSR of the trace tier
+(`shaders/prisma_rays.fdg` `reflections`) and the renderer's forward SSR of the trace tier
 (`Shaders.h` `NEMI_GLSL_SSR_AT` / `NEMI_MSL_SSR`: `ssrWater` for water, `ssrTrace`
 with the material roughness for glossy PBR models, `NEMI_MODEL_SSR`).
 
@@ -4383,7 +4383,7 @@ Owner report (Windows / Vulkan): "almost every surface is a mirror" — the muse
 reflected with one recipe roughness (0.25) and `intensity` 0.9 x a 0.8-weighted fresnel, whatever its
 material. With `surfaceGBuffer: 1` the pass already took F0 / metallic / the roughness cut-off from the
 G-buffer; now its glossy cone also uses the pixel's roughness (`max(recipe roughness, G-buffer
-roughness)`, `SurfaceGBuffer.h prismaSsrBody`, the single GLSL/MSL source of `kSsrGbuffer`, also feeding the
+roughness)`, `shaders/prisma_rays.fdg`, the one source of `kSsrGbuffer`, also feeding the
 RT hybrid `kSsrHit`). The museum recipe moved to `surfaceGBuffer: 1`, `fresnel: 1`, `intensity: 1`,
 `roughness: 0.08`, `roughCutoff: 0.7`, and its polished concrete to roughness 0.30..0.42. RT reflections
 and probes already weight by the material's split-sum. <!-- internal:start -->Handoff:
@@ -4435,7 +4435,7 @@ pass over the same scene colour/depth and also writes `SurfaceGBuffer.h` (RGBA16
 roughness, metallic; zero where no model surface). SSR uses that normal per pixel (depth reconstruction stays
 the fallback on terrain, lit meshes, sky), fades reflections out above `roughCutoff` and reflects metals at full
 intensity (`metallicBoost`). `PrismaStats::ssrSurfaceGBuffer` reports use. The G-buffer variant is derived from
-the current `kSsr` text at build time (`gbuffer::prismaSsrBody`), so the depth recipe exists once. Without the
+the same text by the feature `surface` (`shaders/prisma_rays.fdg`), so the depth recipe exists once. Without the
 parameter nothing is allocated and model shader sources are byte-identical.
 
 Example: `"postfx": {"effects": [{"type": "screenSpaceReflections", "surfaceGBuffer": 1}]}`.

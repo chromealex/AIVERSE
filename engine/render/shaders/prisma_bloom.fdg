@@ -1,0 +1,212 @@
+// Bloom, sun shafts and lens flares of PRISMA, and the box that brings a frame of more samples back to its size.
+// shaders.py: program prefilter = screen_vertex prefilter
+// shaders.py: program down = screen_vertex down
+// shaders.py: program up = screen_vertex up
+// shaders.py: program blur = screen_vertex blur
+// shaders.py: program shafts_mask = screen_vertex shafts_mask
+// shaders.py: program shafts = screen_vertex shafts
+// shaders.py: program flare_ghosts = screen_vertex flare_ghosts
+// shaders.py: program box_resolve = screen_vertex box_resolve
+
+use post
+
+struct Pass {
+	px: vec4 // size of a texel, or the step between taps; z: 1 where the backend keeps a picture upside down
+	p0: vec4
+	sun: vec4
+}
+
+@vertex
+fn screen_vertex(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
+
+@fragment
+fn prefilter(
+	corner: post.Corner,
+	@slot(0) u: Pass,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let o = u.px.xy
+	let c = (sample_level(picture, picture_sampler, uv+vec2(-o.x, -o.y), 0.0).rgb+sample_level(picture, picture_sampler, uv+vec2(o.x, -o.y), 0.0).rgb +
+		sample_level(picture, picture_sampler, uv+vec2(-o.x, o.y), 0.0).rgb+sample_level(picture, picture_sampler, uv+vec2(o.x, o.y), 0.0).rgb)*0.25
+	let br = max(c.r, max(c.g, c.b))
+	let k = max(u.p0.x*u.p0.y, 0.0001)
+	var soft = clamp(br-u.p0.x+k, 0.0, 2.0*k)
+	soft = soft*soft/(4.0*k+0.0001)
+	let w = max(soft, br-u.p0.x)/max(br, 0.0001)
+	return vec4(c*w, 1.0)
+}
+
+@fragment
+fn down(
+	corner: post.Corner,
+	@slot(0) u: Pass,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let o = u.px.xy
+	let c = sample_level(picture, picture_sampler, uv, 0.0).rgb*4.0+sample_level(picture, picture_sampler, uv+vec2(-o.x, -o.y), 0.0).rgb +
+		sample_level(picture, picture_sampler, uv+vec2(o.x, -o.y), 0.0).rgb+sample_level(picture, picture_sampler, uv+vec2(-o.x, o.y), 0.0).rgb +
+		sample_level(picture, picture_sampler, uv+vec2(o.x, o.y), 0.0).rgb
+	return vec4(c*0.125, 1.0)
+}
+
+@fragment
+fn up(
+	corner: post.Corner,
+	@slot(0) u: Pass,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) level: texture2d,
+	@slot(1) level_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let o = u.px.xy
+	let c = sample_level(picture, picture_sampler, uv+vec2(-2.0*o.x, 0.0), 0.0).rgb +
+		sample_level(picture, picture_sampler, uv+vec2(2.0*o.x, 0.0), 0.0).rgb+sample_level(picture, picture_sampler, uv+vec2(0.0, -2.0*o.y), 0.0).rgb +
+		sample_level(picture, picture_sampler, uv+vec2(0.0, 2.0*o.y), 0.0).rgb +
+		(sample_level(picture, picture_sampler, uv+vec2(-o.x, o.y), 0.0).rgb+sample_level(picture, picture_sampler, uv+vec2(o.x, o.y), 0.0).rgb +
+		sample_level(picture, picture_sampler, uv+vec2(-o.x, -o.y), 0.0).rgb+sample_level(picture, picture_sampler, uv+vec2(o.x, -o.y), 0.0).rgb)*2.0
+	return vec4(c*(u.p0.x/12.0)+sample_level(level, level_sampler, uv, 0.0).rgb, 1.0)
+}
+
+@fragment
+fn blur(
+	corner: post.Corner,
+	@slot(0) u: Pass,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let d = u.px.xy*u.p0.xy
+	if u.p0.z>0.0 {
+		let scale = -0.5/(u.p0.z*u.p0.z)
+		var sum = sample_level(picture, picture_sampler, uv, 0.0).rgb
+		var total = float(1.0)
+		var i = 1
+		while i<=25 {
+			let x = float(i)
+			if x>3.0*u.p0.z { break }
+			let a = exp(scale*x*x)
+			let b = exp(scale*(x+1.0)*(x+1.0))
+			let delta = d*(x+b/(a+b))
+			sum += (sample_level(picture, picture_sampler, uv+delta, 0.0).rgb+sample_level(picture, picture_sampler, uv-delta, 0.0).rgb)*(a+b)
+			total += 2.0*(a+b)
+			i += 2 //LOOP
+		}
+		return vec4(sum/total, 1.0)
+	}
+	let c = sample_level(picture, picture_sampler, uv, 0.0).rgb*0.2270270 +
+		(sample_level(picture, picture_sampler, uv+d*1.3846154, 0.0).rgb+sample_level(picture, picture_sampler, uv-d*1.3846154, 0.0).rgb)*0.3162162 +
+		(sample_level(picture, picture_sampler, uv+d*3.2307692, 0.0).rgb+sample_level(picture, picture_sampler, uv-d*3.2307692, 0.0).rgb)*0.0702703
+	return vec4(c, 1.0)
+}
+
+@fragment
+fn shafts_mask(
+	corner: post.Corner,
+	@slot(0) u: Pass,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let o = u.px.xy
+	let c = (sample_level(picture, picture_sampler, uv+vec2(-o.x, -o.y), 0.0).rgb+sample_level(picture, picture_sampler, uv+vec2(o.x, -o.y), 0.0).rgb +
+		sample_level(picture, picture_sampler, uv+vec2(-o.x, o.y), 0.0).rgb+sample_level(picture, picture_sampler, uv+vec2(o.x, o.y), 0.0).rgb)*0.25
+	let l = max(c.r, max(c.g, c.b))
+	let m = smoothstep(u.p0.x, u.p0.x+0.15, l)
+	var d = uv-u.sun.xy
+	d.x *= u.sun.w
+	let fall = clamp(1.0-length(d)*0.45, 0.0, 1.0)
+	return vec4(c*(m*fall), 1.0)
+}
+
+@fragment
+fn shafts(
+	corner: post.Corner,
+	@slot(0) u: Pass,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let delta = (uv-u.sun.xy)*(u.p0.y/u.p0.x)
+	let pix = floor(s/u.px.xy)
+	let jitter = fract(52.9829189*fract(dot(pix, vec2(0.06711056, 0.00583715))))
+	var acc = vec3(0.0)
+	var illum = float(1.0)
+	var q = uv+delta*jitter
+	for i in 0..64 {
+		if float(i)>=u.p0.x { break }
+		q -= delta
+		acc += sample_level(picture, picture_sampler, q, 0.0).rgb*illum
+		illum *= u.p0.z
+	}
+	return vec4(acc*(u.p0.w/u.p0.x), 1.0)
+}
+
+// The picture at q with its red and blue apart by `off`.
+fn ghost(picture: texture2d, picture_sampler: sampler, q, off: vec2, flip: float) -> vec3 {
+	return vec3(
+		sample_level(picture, picture_sampler, post.turned(clamp(q+off, vec2(0.0), vec2(1.0)), flip), 0.0).r,
+		sample_level(picture, picture_sampler, post.turned(clamp(q, vec2(0.0), vec2(1.0)), flip), 0.0).g,
+		sample_level(picture, picture_sampler, post.turned(clamp(q-off, vec2(0.0), vec2(1.0)), flip), 0.0).b,
+	)
+}
+
+@fragment
+fn flare_ghosts(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let st = vec2(1.0)-s // flip through the lens centre
+	let ghost_vec = (vec2(0.5)-st)*u.p0.y
+	let dir = normalize(ghost_vec+vec2(0.000001))
+	var acc = vec3(0.0)
+	for i in 0..8 {
+		if float(i)>=u.p0.x { break }
+		let q = fract(st+ghost_vec*float(i))
+		let r = length(vec2(0.5)-q)/0.70710678
+		let w = pow(max(1.0-r, 0.0), 8.0)
+		// Ghost colour ring: warm near the centre, blue-violet at the rim.
+		let tint = mix(vec3(1.0, 0.85, 0.6), vec3(0.55, 0.7, 1.0), clamp(r*1.6, 0.0, 1.0))
+		acc += ghost(picture, picture_sampler, q, dir*u.px.xy*u.p1.x*6.0, u.px.z)*w*tint
+	}
+	var hv = dir*u.p0.w
+	hv.x /= max(u.p1.y, 0.0001)
+	let hq = st+hv
+	let hr = length(vec2(0.5)-fract(hq))/0.70710678
+	let hw = pow(max(1.0-hr, 0.0), 5.0)*u.p0.z
+	acc += ghost(picture, picture_sampler, hq, dir*u.px.xy*u.p1.x*12.0, u.px.z)*hw
+	return vec4(acc, 1.0)
+}
+
+@fragment
+fn box_resolve(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let pixel = clamp(floor(post.turned(s, u.px.z)*u.p0.xy), vec2(0.0), u.p0.xy-vec2(1.0))
+	let origin = pixel*u.p0.z
+	var sum = vec4(0.0)
+	let rate = int(u.p0.z)
+	for y in 0..4 {
+		for x in 0..4 {
+			if x<rate&&y<rate { sum += load(picture, ivec2(origin+vec2(float(x), float(y)))) }
+		}
+	}
+	return sum/(u.p0.z*u.p0.z)
+}

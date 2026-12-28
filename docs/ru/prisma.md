@@ -8,7 +8,7 @@ PRISMA владеет **постобработкой итогового изоб
 
 SpectraFX владеет **мировыми визуальными эффектами до постобработки**: эмиттеры/частицы, дым, огонь, взрывы, ribbons, trail-потоки, CPU/GPU particle simulation, авторинг VFX graph и события ECS. SpectraFX генерирует HDR вклад сцены, PRISMA затем может применить Bloom ко всей сцене. Системы не дублируют друг друга, не зависят от жанра и не включаются в deterministic gameplay state.
 
-Канонические исходники теперь `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `PrismaShaders.h`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` и `apps/editor/windows/PrismaWindow.cpp`. Устаревшие заголовки PostFx перенаправляют на PRISMA, устаревшие .cpp не содержат реализации. Стабильные JSON `postfx`, MCP `postfx_*` и editor saved id `postfx` **не переименовывать**: это внешние форматы, а не владельцы кода.
+Канонические исходники теперь `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `shaders/prisma_*.fdg`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` и `apps/editor/windows/PrismaWindow.cpp`. Устаревшие заголовки PostFx перенаправляют на PRISMA, устаревшие .cpp не содержат реализации. Стабильные JSON `postfx`, MCP `postfx_*` и editor saved id `postfx` **не переименовывать**: это внешние форматы, а не владельцы кода.
 
 ## Текущее устройство
 - Основной C++ API: `#include "engine/render/Prisma.h"`; класс `nemi::render::Prisma`.
@@ -2968,8 +2968,8 @@ parity. Корректность сигнальных backend tokens в реал
 В `Prisma.cpp` план используется одновременно при создании
 `ShaderDesc.textureSlots`, формировании masks для GLSL/MSL
 `TEX0..TEX9` и фактическом `Device::setTexture`.
-`PrismaShaders.h` выбирает `TEX9` только с
-`PF_AUTO_EXPOSURE_SLOT9`, иначе сохраняет `TEX8`.
+`shaders/prisma_composite.fdg` всегда читает экспозицию из слота 9
+и глубину сцены из слота 14.
 Ключ кэша composite остаётся `effectMask + ShaderGraph JSON`:
 этого достаточно, поскольку layout однозначно определяется самим
 графом. При ошибке построения expanded pipeline PRISMA сохраняет
@@ -3612,7 +3612,7 @@ owners не введено. Рендер поддерживает текущие
 fence-retirement контракты Stage 54.
 
 **Фактическая проверка:** GitHub readback
-`PrismaData.cpp`, `PrismaShaders.h`,
+`PrismaData.cpp`, `shaders/prisma_*.fdg`,
 `Prisma.cpp`, `Prisma.h`,
 `PrismaWindow.cpp` и
 `PrismaMotionTextureInput.h`,

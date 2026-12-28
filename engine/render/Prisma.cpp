@@ -16,18 +16,20 @@
 #include <cstring>
 #include <limits>
 #include <set>
-#include "PrismaShaders.h"
 #include "PrismaMacroReceiverShaders.h"
 #include "PrismaMacroPlanarResolveShaders.h"
 #include "PrismaMacroTriangleResolveShaders.h"
 #include "PrismaMacroTriangleLargeResolveShaders.h"
 #include "PrismaMacroTriangleVirtualResolveShaders.h"
-#include "PrismaMacroFocusShaders.h"
-#include "PrismaShadersExtra.h"
-#include "SurfaceGBuffer.h"
+#include "shaders/generated/prisma_bloom.h"
+#include "shaders/generated/prisma_composite.h"
+#include "shaders/generated/prisma_edges.h"
+#include "shaders/generated/prisma_exposure.h"
+#include "shaders/generated/prisma_focus.h"
+#include "shaders/generated/prisma_motion.h"
+#include "shaders/generated/prisma_rays.h"
 #include "RtReflections.h"
 #include "RtDenoise.h"
-#include "RtReflectionComposite.h"
 #include "third_party/smaa/AreaTex.h"
 #include "third_party/smaa/SearchTex.h"
 
@@ -81,19 +83,15 @@ struct SimpleU { float px[4]; float p0[4]; float sun[4]; };
 struct ExposureMeterU {
     float px[4], p0[4], sun[4], region[4], regionBox[4];
 };
-const char* kExposureMeterFields[] = {"px", "p0", "sun", "region", "regionBox"};
 // Keep the legacy SimpleU field prefix untouched. New camera-linear DoF
 // uniforms are present only in the separate DepthOfField shader program.
 struct DepthOfFieldU {
     float px[4], p0[4], depthInfo[4], focusInfo[4];
 };
-const char* kDepthOfFieldFields[] = {"px", "p0", "depthInfo", "focusInfo"};
 struct MacroFocusU {float px[4],depthInfo[4],lens[4],focus[4],source[4],plane[4];};
-const char* kMacroFocusFields[]={"px","depthInfo","lens","focus","source","plane"};
 struct MotionBlurU {
     float px[4], p0[4], sun[4], depthInfo[4], tapInfo[4];
 };
-const char* kMotionBlurFields[] = {"px", "p0", "sun", "depthInfo", "tapInfo"};
 struct MotionUniforms {
     float px[4], p0[4], sun[4];
     float inv0[4], inv1[4], inv2[4], inv3[4];
@@ -149,10 +147,6 @@ struct VirtualTriangleReceiverTemporalUniforms {
     float4 page{};
 };
 static_assert(sizeof(VirtualTriangleReceiverTemporalUniforms)==3216u);
-const char* kMotionFields[] = {
-    "px", "p0", "sun", "inv0", "inv1", "inv2", "inv3",
-    "prev0", "prev1", "prev2", "prev3"
-};
 const char* kTemporalFields[] = {
     "px", "p0", "sun", "inv0", "inv1", "inv2", "inv3",
     "prev0", "prev1", "prev2", "prev3", "jitter", "inputPx"
@@ -162,18 +156,13 @@ struct CompositeU {
     // 2026-11-22: lensDistortion, heatHaze + shockwaves, lensFlare (+ dirt), anamorphicStreaks, halation.
     float distort0[4], distort1[4], haze[4], shock0[4], shock1[4], shock2[4], shock3[4], shockS[4], flare[4], streaks[4], halation[4];
 };
-const char* kSimpleFields[] = {"px", "p0", "sun"};
-// Shared uniform block of the PrismaShadersExtra.h passes.
+// Shared uniform block Space of shaders/post.fdg.
 struct ExtraU {
     float px[4], p0[4], p1[4], p2[4], p3[4];
     float vp0[4], vp1[4], vp2[4], vp3[4];
     float ivp0[4], ivp1[4], ivp2[4], ivp3[4];
     float cam[4];
 };
-const char* kExtraFields[] = {"px", "p0", "p1", "p2", "p3", "vp0", "vp1", "vp2", "vp3",
-                              "ivp0", "ivp1", "ivp2", "ivp3", "cam"};
-const char* kCompositeFields[] = {"px", "grade0", "grade1", "lift", "gamma", "gain", "filt", "vig", "bloom", "shafts", "tilt", "fade", "lut", "lbox", "graphFrame", "underwater0", "underwater1", "underwater2", "inverseViewProj0", "inverseViewProj1", "inverseViewProj2", "inverseViewProj3", "underwaterCamera", "lensWater0", "lensWater1", "lensWater2", "waterline0", "waterline1",
-                            "distort0", "distort1", "haze", "shock0", "shock1", "shock2", "shock3", "shockS", "flare", "streaks", "halation"};
 
 struct Built { std::string vs, fs, msl; };
 
@@ -183,7 +172,7 @@ constexpr bool kBuildPrismaMsl = false;
 constexpr bool kBuildPrismaMsl = true;
 #endif
 
-// Wraps a common-subset body (PrismaShaders.h) into GLSL ES 3.00 and MSL.
+// Wraps a common-subset body (PrismaMacroReceiverShaders.h) into GLSL ES 3.00 and MSL.
 Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMask, const std::string& defines,
                    const char* helpers, const char* body, uint32_t depthMask = 0,
                    const char* mslHelpers = nullptr) {
@@ -1951,27 +1940,6 @@ gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayPr
 
 gfx::PipelineHandle Prisma::program(Prog p) {
     if (pipes_[p].valid() || failed_[p]) return pipes_[p];
-    if(p==kMacroFocus||p==kMacroFocusMeter){
-        const bool meter=p==kMacroFocusMeter;
-        const std::string helpers=std::string(prisma::kMacroFocusHelpers)+
-            (meter?"":prisma::kMacroFocusDiskTable);
-        Built b=buildProgram(kMacroFocusFields,6,7u,"",
-            helpers.c_str(),meter?prisma::kMacroFocusMeter:prisma::kMacroFocusFar,1u<<1);
-        gfx::ShaderDesc sd;
-        sd.glslVertex=b.vs.c_str();sd.glslFragment=b.fs.c_str();sd.msl=b.msl.c_str();
-        sd.textureSlots=3;sd.uniformSlots=1;sd.linearTarget=true;
-        sd.label=meter?"PRISMA MACRO autofocus meter":"PRISMA MACRO far defocus";
-        shaders_[p]=dev_->createShader(sd);
-        if(!shaders_[p].valid()){failed_[p]=true;return {};}
-        gfx::PipelineDesc pd;
-        pd.shader=shaders_[p];pd.attrs[0]={0,gfx::VertexFormat::Float2,0};
-        pd.attrCount=1;pd.stride=8;pd.indexType=gfx::IndexType::None;pd.cull=gfx::CullMode::None;
-        pd.depthTest=false;pd.depthWrite=false;
-        pd.colorFormat=meter?gfx::PixelFormat::RGBA32F:gfx::PixelFormat::RGBA16F;pd.label=sd.label;
-        pipes_[p]=dev_->createPipeline(pd);
-        if(!pipes_[p].valid())failed_[p]=true;
-        return pipes_[p];
-    }
     if(p==kMacroReceiverResolve||p==kMacroReceiverStore){
         const bool resolve=p==kMacroReceiverResolve;
         std::vector<std::string> names;
@@ -2002,126 +1970,52 @@ gfx::PipelineHandle Prisma::program(Prog p) {
         if(!pipes_[p].valid())failed_[p]=true;
         return pipes_[p];
     }
-    if (p >= kAo) {
-        // PrismaShadersExtra.h passes: one shared uniform block (ExtraU).
-        struct XDef { const char* body; const char* helpers; uint32_t tex; uint32_t depth; const char* label; };
-        static const XDef xdefs[kProgCount - kAo] = {
-            {prisma::kAo, nullptr, 1, 1, "prisma ambient occlusion"},
-            {prisma::kAoApply, prisma::kAoApplyHelpers, 7, 4, "prisma ambient occlusion apply"},
-            {prisma::kSsr, prisma::kSsrHelpers, 3, 2, "prisma screen-space reflections"},
-            {prisma::kFlareGhost, prisma::kFlareHelpers, 1, 0, "prisma lens flare ghosts"},
-            {prisma::kSmaaEdge, nullptr, 1, 0, "prisma smaa edges"},
-            {prisma::kSmaaWeight, prisma::kSmaaWeightHelpers, 7, 0, "prisma smaa weights"},
-            {prisma::kSmaaBlend, nullptr, 3, 0, "prisma smaa blend"},
-            {prisma::kFsrEasu, prisma::kFsrHelpers, 1, 0, "prisma fsr easu"},
-            {prisma::kFsrRcas, nullptr, 1, 0, "prisma fsr rcas"},
-            {prisma::kHistogram, nullptr, 1, 0, "prisma exposure histogram"},
-            {prisma::kHistogramResolve, nullptr, 1, 0, "prisma exposure histogram percentiles"},
-            // Body derived from the kSsr entry at build time (SurfaceGBuffer.h): tex2 = surface G-buffer.
-            {nullptr, nullptr, 7, 2, "prisma screen-space reflections (surface G-buffer)"},
-            // RT reflections (RtReflectionComposite.h): SSR hit (derived from kSsrGbuffer), temporal, composite.
-            {nullptr, nullptr, 7, 2, "prisma SSR hit (RT reflections hybrid)"},
-            {rtrefl::kRtTemporal, nullptr, 7, 4, "prisma RT reflection temporal"},
-            {rtrefl::kRtComposite, nullptr, 127, 32, "prisma RT reflection composite"},
-            {prisma::kMacroBoxResolve, nullptr, 1, 0, "prisma MACRO raster box resolve"},
-        };
-        XDef d = xdefs[p - kAo];
-        std::string extraHelpers;
-        static const std::string ssrGbufferBody = gbuffer::prismaSsrBody(xdefs[kSsr - kAo].body);
-        static const std::string ssrHitBody = rtrefl::ssrHitBody(ssrGbufferBody);
-        if (p == kSsrHit) {
-            const XDef& depthSsr = xdefs[kSsr - kAo];
-            if (ssrHitBody.empty()) {
-                failed_[p] = true;
-                error_ = "prisma SSR hit variant: kSsr anchors missing";
-                return {};
-            }
-            d.body = ssrHitBody.c_str();
-            extraHelpers = std::string(depthSsr.helpers ? depthSsr.helpers : "") + gbuffer::kPrismaHelpers;
-            d.helpers = extraHelpers.c_str();
-        }
-        if (p == kSsrGbuffer) {
-            const XDef& depthSsr = xdefs[kSsr - kAo];
-            if (ssrGbufferBody.empty()) {
-                failed_[p] = true;
-                error_ = "prisma SSR surface G-buffer variant: kSsr anchors missing";
-                return {};
-            }
-            d.body = ssrGbufferBody.c_str();
-            extraHelpers = std::string(depthSsr.helpers ? depthSsr.helpers : "") + gbuffer::kPrismaHelpers;
-            d.helpers = extraHelpers.c_str();
-        }
-        const std::string helpers = std::string(prisma::kExtraHelpers) + (d.helpers ? d.helpers : "");
-        Built b = buildProgram(kExtraFields, sizeof(kExtraFields) / sizeof(kExtraFields[0]), d.tex, "",
-                               helpers.c_str(), d.body, d.depth);
-        gfx::ShaderDesc sd;
-        sd.glslVertex = b.vs.c_str(); sd.glslFragment = b.fs.c_str(); sd.msl = b.msl.c_str();
-        int slots = 0;
-        for (int t = 0; t < 14; ++t) if (d.tex & (1u << t)) slots = t + 1;
-        sd.textureSlots = slots;
-        sd.uniformSlots = 1; sd.label = d.label;
-        shaders_[p] = dev_->createShader(sd);
-        if (!shaders_[p].valid()) {
-            failed_[p] = true;
-            error_ = std::string(d.label) + ": " + dev_->lastError();
-            std::fprintf(stderr, "[postfx] %s\n", error_.c_str());
-            return {};
-        }
-        gfx::PipelineDesc pd;
-        pd.shader = shaders_[p];
-        pd.attrs[0] = {0, gfx::VertexFormat::Float2, 0};
-        pd.attrCount = 1;
-        pd.stride = 8;
-        pd.indexType = gfx::IndexType::None;
-        pd.cull = gfx::CullMode::None;
-        pd.depthTest = false; pd.depthWrite = false;
-        pd.label = d.label;
-        pipes_[p] = dev_->createPipeline(pd);
-        if (!pipes_[p].valid()) failed_[p] = true;
-        return pipes_[p];
-    }
-    struct Def { const char* body; const char* helpers; uint32_t tex; const char* label; };
-    static const Def defs[kAo] = {
-        {prisma::kPrefilter, nullptr, 1, "postfx prefilter"},
-        {prisma::kDown, nullptr, 1, "postfx down"},
-        {prisma::kUp, nullptr, 3, "postfx up"},
-        {prisma::kBlur, nullptr, 1, "postfx blur"},
-        {prisma::kShaftsPre, nullptr, 1, "postfx shafts mask"},
-        {prisma::kShafts, nullptr, 1, "postfx shafts"},
-        {prisma::kFxaa, prisma::kFxaaHelpers, 1, "postfx fxaa"},
-        {prisma::kDepthOfField, nullptr, 3, "prisma depth of field"},
-        {prisma::kExposureLog, nullptr, 1, "prisma exposure luminance"},
-        {prisma::kExposureReduce, nullptr, 1, "prisma exposure reduce"},
-        {prisma::kExposureAdapt, nullptr, 3, "prisma exposure adapt"},
-        {prisma::kMotionVectors, nullptr, 7, "prisma camera motion vectors"},
-        {prisma::kMotionBlur, prisma::kMotionBlurHelpers, 15, "prisma shutter motion blur"},
-        {prisma::kTemporalResolve, prisma::kTemporalResolveHelpers, 31, "prisma HDR temporal resolve"},
+    struct Pass { const char *vertex, *fragment, *metal; int textures; const char* label; bool light = false; gfx::PixelFormat format = gfx::PixelFormat::RGBA8; };
+#define NEMI_PRISMA_PASS(name) name::kVertex, name::kFragment, name::kMetal
+    static const std::map<Prog, Pass> passes = {
+        {kPrefilter, {NEMI_PRISMA_PASS(prisma_bloom::prefilter), 1, "prisma bloom prefilter"}},
+        {kDown, {NEMI_PRISMA_PASS(prisma_bloom::down), 1, "prisma bloom down"}},
+        {kUp, {NEMI_PRISMA_PASS(prisma_bloom::up), 2, "prisma bloom up"}},
+        {kBlur, {NEMI_PRISMA_PASS(prisma_bloom::blur), 1, "prisma blur"}},
+        {kShaftsPre, {NEMI_PRISMA_PASS(prisma_bloom::shafts_mask), 1, "prisma sun shafts mask"}},
+        {kShafts, {NEMI_PRISMA_PASS(prisma_bloom::shafts), 1, "prisma sun shafts"}},
+        {kFxaa, {NEMI_PRISMA_PASS(prisma_edges::fxaa), 1, "prisma fxaa"}},
+        {kDepthOfField, {NEMI_PRISMA_PASS(prisma_focus::depth_of_field), 2, "prisma depth of field"}},
+        {kExposureLog, {NEMI_PRISMA_PASS(prisma_exposure::light), 1, "prisma exposure luminance"}},
+        {kExposureReduce, {NEMI_PRISMA_PASS(prisma_exposure::reduce), 1, "prisma exposure reduce"}},
+        {kExposureAdapt, {NEMI_PRISMA_PASS(prisma_exposure::adapt), 2, "prisma exposure adapt"}},
+        {kMotionVectors, {NEMI_PRISMA_PASS(prisma_motion::motion_vectors), 3, "prisma camera motion vectors"}},
+        {kMotionBlur, {NEMI_PRISMA_PASS(prisma_motion::motion_blur), 4, "prisma shutter motion blur"}},
+        {kTemporalResolve, {NEMI_PRISMA_PASS(prisma_motion::temporal), 5, "prisma HDR temporal resolve"}},
+        {kAo, {NEMI_PRISMA_PASS(prisma_rays::ambient_occlusion), 1, "prisma ambient occlusion"}},
+        {kAoApply, {NEMI_PRISMA_PASS(prisma_rays::occlusion_apply), 3, "prisma ambient occlusion apply"}},
+        {kSsr, {NEMI_PRISMA_PASS(prisma_rays::reflections), 2, "prisma screen-space reflections"}},
+        {kFlareGhost, {NEMI_PRISMA_PASS(prisma_bloom::flare_ghosts), 1, "prisma lens flare ghosts"}},
+        {kSmaaEdge, {NEMI_PRISMA_PASS(prisma_edges::smaa_edges), 1, "prisma smaa edges"}},
+        {kSmaaWeight, {NEMI_PRISMA_PASS(prisma_edges::smaa_weights), 3, "prisma smaa weights"}},
+        {kSmaaBlend, {NEMI_PRISMA_PASS(prisma_edges::smaa_blend), 2, "prisma smaa blend"}},
+        {kFsrEasu, {NEMI_PRISMA_PASS(prisma_edges::fsr_easu), 1, "prisma fsr easu"}},
+        {kFsrRcas, {NEMI_PRISMA_PASS(prisma_edges::fsr_rcas), 1, "prisma fsr rcas"}},
+        {kHistogram, {NEMI_PRISMA_PASS(prisma_exposure::histogram), 1, "prisma exposure histogram"}},
+        {kHistogramResolve, {NEMI_PRISMA_PASS(prisma_exposure::percentiles), 1, "prisma exposure histogram percentiles"}},
+        {kSsrGbuffer, {NEMI_PRISMA_PASS(prisma_rays::surface_reflections), 3, "prisma screen-space reflections (surface G-buffer)"}},
+        {kSsrHit, {NEMI_PRISMA_PASS(prisma_rays::reflection_hits), 3, "prisma SSR hit (RT reflections hybrid)"}},
+        {kRtTemporal, {NEMI_PRISMA_PASS(prisma_rays::traced_history), 3, "prisma RT reflection temporal"}},
+        {kRtComposite, {NEMI_PRISMA_PASS(prisma_rays::traced_apply), 7, "prisma RT reflection composite"}},
+        {kMacroBoxResolve, {NEMI_PRISMA_PASS(prisma_bloom::box_resolve), 1, "prisma MACRO raster box resolve"}},
+        {kMacroFocus, {NEMI_PRISMA_PASS(prisma_focus::macro_far), 3, "PRISMA MACRO far defocus", true, gfx::PixelFormat::RGBA16F}},
+        {kMacroFocusMeter, {NEMI_PRISMA_PASS(prisma_focus::macro_meter), 3, "PRISMA MACRO autofocus meter", true, gfx::PixelFormat::RGBA32F}},
     };
-    const Def& d = defs[int(p)];
-    const uint32_t sampledDepth = p == kMotionVectors || p == kDepthOfField
-        ? (1u << 1) : (p == kMotionBlur ? (1u << 2) :
-            (p == kTemporalResolve ? (1u << 3) : 0u));
-    Built b = p == kTemporalResolve
-        ? buildProgram(kTemporalFields, 13, d.tex, "", d.helpers, d.body, sampledDepth)
-        : p == kMotionVectors
-            ? buildProgram(kMotionFields, 11, d.tex, "", d.helpers, d.body, sampledDepth)
-        : p == kMotionBlur
-            ? buildProgram(kMotionBlurFields, 5, d.tex, "", d.helpers, d.body, sampledDepth)
-            : p == kExposureLog
-            ? buildProgram(kExposureMeterFields, 5, d.tex, "", d.helpers, d.body, sampledDepth)
-            : p == kDepthOfField
-            ? buildProgram(kDepthOfFieldFields, 4, d.tex, "",
-                prisma::kDepthOfFieldHelpers, d.body, sampledDepth)
-            : buildProgram(kSimpleFields, 3, d.tex, "", d.helpers, d.body, sampledDepth);
+#undef NEMI_PRISMA_PASS
+    const Pass& pass = passes.at(p);
     gfx::ShaderDesc sd;
-    sd.glslVertex = b.vs.c_str(); sd.glslFragment = b.fs.c_str(); sd.msl = b.msl.c_str();
-    sd.textureSlots = p == kTemporalResolve ? 5 :
-        (p == kMotionBlur ? 4 : (p == kMotionVectors ? 3 : 2));
-    sd.uniformSlots = 1; sd.label = d.label;
+    sd.glslVertex = pass.vertex; sd.glslFragment = pass.fragment; sd.msl = pass.metal;
+    sd.textureSlots = pass.textures; sd.uniformSlots = 1; sd.linearTarget = pass.light; sd.label = pass.label;
     shaders_[p] = dev_->createShader(sd);
     if (!shaders_[p].valid()) {
         failed_[p] = true;
-        error_ = std::string(d.label) + ": " + dev_->lastError();
+        if (pass.light) return {}; // an extra of MACRO: the frame goes on without it
+        error_ = std::string(pass.label) + ": " + dev_->lastError();
         std::fprintf(stderr, "[postfx] %s\n", error_.c_str());
         return {};
     }
@@ -2133,7 +2027,8 @@ gfx::PipelineHandle Prisma::program(Prog p) {
     pd.indexType = gfx::IndexType::None;
     pd.cull = gfx::CullMode::None;
     pd.depthTest = false; pd.depthWrite = false;
-    pd.label = d.label;
+    pd.colorFormat = pass.format;
+    pd.label = pass.label;
     pipes_[p] = dev_->createPipeline(pd);
     if (!pipes_[p].valid()) failed_[p] = true;
     return pipes_[p];
@@ -2148,33 +2043,13 @@ gfx::PipelineHandle Prisma::composite(uint32_t mask, const Json* graphData,
     if (compositeFailed_.count(key)) return {};
     std::string defines;
     for (size_t i = 0; i < sizeof(kPfNames)/sizeof(kPfNames[0]); ++i) if (mask & (1u << i)) defines += std::string("#define ") + kPfNames[i] + " 1\n";
-    uint32_t tex = 1;
-    if (mask & kPfUnderwaterDepth) {
-        tex |= 1u << 5;
-        defines += "#define PF_DEPTH_SAMPLE(p) TEX5(p).r\n";
-    }
-    if (mask & kPfBloom) tex |= 2;
-    if (mask & kPfTilt) tex |= 4;
-    if (mask & kPfShafts) tex |= 8;
-    if (mask & kPfLut) tex |= 16;
-    if (mask & kPfFlare) tex |= 1u << 10;
-    if (mask & kPfDirtTex) tex |= 1u << 11;
-    if (mask & kPfStreaks) tex |= 1u << 12;
-    if (mask & kPfHalation) tex |= 1u << 13;
-    std::string body = prisma::kComposite;
     graph::Program graphProgram;
     if (graphData) {
         try {
             graphProgram=graph::compile(*graphData,"postfx");
             graphPaths_[graphText]=graphProgram.textures;
-            const std::string marker="    RETURN(vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0));";
-            std::string macros="\n#define SG_SAMPLE(uv) TEX0(TUV(uv))\n#define SG_SCENE(uv) vec4(pfDisplay(TEX0(TUV(uv)).rgb, filt), 1.0)\n";
-            for(size_t i=0;i<graphProgram.textures.size();++i) {
-                const auto slot=std::to_string(5+i);tex|=1u<<(5+i);
-                macros+="#define SG_TEXTURE"+std::to_string(i)+"(uv) TEX"+slot+"(uv)\n";
-            }
-            body.replace(body.find(marker),marker.size(),macros+"vec2 sg_uv=s,sg_screen=s;vec4 sg_input=vec4(col,1.0);float sg_time=graphFrame.x;\n// SG_CODE\nRETURN("+graphProgram.outputs.at("color")+");\n");
         }catch(const std::exception& ex){error_=ex.what();compositeFailed_[key]=true;return {};}
+        defines += "#define PF_GRAPH 1\n";
     }
     const auto layout = PrismaCompositeTextureLayout::plan(
         graphProgram.textures.size(), (mask & kPfAutoExposure) != 0);
@@ -2183,23 +2058,33 @@ gfx::PipelineHandle Prisma::composite(uint32_t mask, const Json* graphData,
         compositeFailed_[key] = true;
         return {};
     }
-    if (mask & kPfAutoExposure) {
-        tex |= (1u << layout.exposureSlot);
-        if (layout.exposureSlot == 9)
-            defines += "#define PF_AUTO_EXPOSURE_SLOT9 1\n";
-    }
-    Built b=buildProgram(kCompositeFields,int(sizeof(kCompositeFields)/sizeof(kCompositeFields[0])),tex,defines,prisma::kCompositeHelpers,body.c_str(),
-        (mask & kPfUnderwaterDepth) ? (1u << 5) : 0);
-    if(graphData) {
-        auto at=b.fs.find("// SG_CODE");b.fs.replace(at,10,graphProgram.glsl);
-        if constexpr (kBuildPrismaMsl) {
-            at=b.msl.find("// SG_CODE");b.msl.replace(at,10,graphProgram.msl);
+    // The place of the graph in the shader (engine/render/shaders/postfx_hole.fdg); without one nothing calls that function.
+    const auto text = [&](const char* shader, bool metal) {
+        std::string whole = shader;
+        static const std::string kPlace = "/*graph_over*/";
+        const size_t at = whole.find(kPlace);
+        if (at == std::string::npos) return whole; // no MSL in this build
+        std::string body = "return sg_input;";
+        if (graphData) {
+            const std::string pair = metal ? "float2" : "vec2", four = metal ? "float4" : "vec4";
+            const auto sample = [&](const std::string& texture, const std::string& uv) {
+                return metal ? texture + ".sample(" + texture + "_sampler," + uv + ")" : "texture(" + texture + "," + uv + ")";
+            };
+            const std::string drawn = sample("sg_picture", "(sg_flip>0.5?" + pair + "((uv).x,1.0-(uv).y):(uv))");
+            body = "\n#define SG_SAMPLE(uv) " + drawn + "\n#define SG_SCENE(uv) " + four + "(display(" + drawn + ".xyz,sg_filt),1.0)\n";
+            static constexpr const char* kTextures[] = {"sg_first", "sg_second", "sg_third", "sg_fourth"};
+            for (size_t i = 0; i < graphProgram.textures.size(); ++i)
+                body += "#define SG_TEXTURE" + std::to_string(i) + "(uv) " + sample(kTextures[i], "uv") + "\n";
+            body += graph::statements(graphProgram, metal) + "return " + graphProgram.outputs.at("color") + ";";
         }
-    }
+        return defines + whole.replace(at, kPlace.size(), body);
+    };
+    const std::string fragment = text(prisma_composite::kFragment, false), metal = text(prisma_composite::kMetal, true);
     gfx::ShaderDesc sd;
-    sd.glslVertex = b.vs.c_str(); sd.glslFragment = b.fs.c_str(); sd.msl = b.msl.c_str();
-    sd.textureSlots = std::max(layout.textureSlots, (mask & kPfUnderwaterDepth) ? 6 : 0);
-    for (int t = 10; t < 14; ++t) if (tex & (1u << t)) sd.textureSlots = std::max(sd.textureSlots, t + 1);
+    sd.glslVertex = prisma_composite::kVertex; sd.glslFragment = fragment.c_str(); sd.msl = metal.c_str();
+    sd.textureSlots = graphData ? 9 : layout.textureSlots;
+    for (const auto& [bit, slot] : {std::pair<uint32_t, int>{kPfAutoExposure, 9}, {kPfFlare, 10}, {kPfDirtTex, 11}, {kPfStreaks, 12}, {kPfHalation, 13}, {kPfUnderwaterDepth, 14}})
+        if (mask & bit) sd.textureSlots = std::max(sd.textureSlots, slot + 1);
     sd.uniformSlots = 1; sd.label = "postfx composite";
     gfx::ShaderHandle sh = dev_->createShader(sd);
     if (!sh.valid()) {
@@ -5294,10 +5179,10 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         dev.setTexture(3, shaftTex.valid() ? shaftTex : black_);
         const Lut* l = (mask & kPfLut) ? lut(find(PrismaType::Lut)->text) : nullptr;
         dev.setTexture(4, l ? l->tex : black_);
-        if(mask & kPfUnderwaterDepth)dev.setTexture(5,depthTex);
+        if (mask & kPfUnderwaterDepth) dev.setTexture(14, depthTex);
         if (graphCompositePrepared)
-            for (size_t i = 0; i < graphImages.size(); ++i)
-                dev.setTexture(int(i) + 5, graphImages[i]);
+            for (size_t i = 0; i < PrismaCompositeTextureLayout::kMaxGraphTextures; ++i)
+                dev.setTexture(int(i) + 5, i < graphImages.size() ? graphImages[i] : black_);
         if (mask & kPfAutoExposure)
             dev.setTexture(compositeLayout.exposureSlot, automaticExposure);
         if (mask & kPfFlare) dev.setTexture(10, flareTex);
