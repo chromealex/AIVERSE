@@ -2,10 +2,10 @@
 #include "SpectraVolumetricParticleShaders.h"
 #include "SpectraGpuVolumeGrid.h"
 #include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/emitter.h"
 #include "engine/compute/shaders/generated/gas.h"
 #include "engine/compute/shaders/generated/puff_order.h"
 #include "SpectraGpuShaders.h"
-#include "SpectraGpuFramePlan.h"
 #include "SpectraGpuProgram.h"
 #include "SpectraGpuMaterial.h"
 #include "ParticleShaders.h"
@@ -15,6 +15,7 @@
 #include <cstring>
 #include <limits>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace nemi::spectra {
@@ -50,7 +51,7 @@ bool supportsSpectraCompute(const gfx::Device& device,bool ownedAllocation){
     if(!device.supportsCompute())return false;
     if(device.info().backend==gfx::Backend::Metal)return true;
     if(device.info().backend!=gfx::Backend::Vulkan)return false;
-    return device.supportsStorageUniformCompute(ownedAllocation?19u:15u)&&
+    return device.supportsStorageUniformCompute(9u)&&
         (!ownedAllocation||device.supportsGpuAuthoredIndirectDraw());
 }
 bool validComputeEmitter(const ComputeEmitterDesc& d,std::string* why) {
@@ -266,19 +267,9 @@ bool ComputeParticles::initGpu() {
     }
     gpuResetDirty_=false;
     gpuStagingDirty_=false;
-    std::string sourceDefines=gpuAllocationActive_?"#define SPECTRA_GPU_OWNED_ALLOCATION 1\n":
-        hostGraphTokens_?"#define SPECTRA_HOST_SOURCE_TOKENS 1\n":"";
-    if(expandedGraphTokens_)sourceDefines+="#define SPECTRA_EXPANDED_SOURCE_TOKENS 1\n";
-    if(!desc_.legacySizeOverLife.empty())sourceDefines+="#define SPECTRA_LEGACY_SIZE_CURVE 1\n";
-    if(desc_.legacyColorEnabled)sourceDefines+="#define SPECTRA_LEGACY_COLOR_CURVE 1\n";
-    if(!desc_.legacyDragCurve.empty())sourceDefines+="#define SPECTRA_LEGACY_DRAG_CURVE 1\n";
-    const std::string allocationShader=sourceDefines+shaders::kMetal;
-    std::string glsl=shaders::kGLSL;
-    if(!sourceDefines.empty())glsl.insert(glsl.find('\n')+1,sourceDefines);
-    compute_=device_->createCompute({allocationShader.c_str(),
-        glsl.c_str(),"SpectraFX GPU particle simulation",gfx::VulkanComputeLayout::StorageUniforms,
-        gpuAllocationActive_?19u:15u});
-    if(!compute_.valid()) {reason_=device_->lastError();return false;}
+    for(const Step step:gpuAllocationActive_?std::initializer_list<Step>{Admit,GivePlaces,Birth,Move,GatherLiving,Draw,Command}:
+                                             std::initializer_list<Step>{Birth,Move,Draw,Command})
+        if(!prepare(step)){reason_=device_->lastError();return false;}
 
     std::vector<ParticleState> reset(cap);
     for(auto& s:reset) {s.positionAge={0,0,0,-1};s.velocityLife={0,0,0,1};}
@@ -510,9 +501,8 @@ void ComputeParticles::releaseGpu() {
     if(device_) {
         if(pipeline_.valid())device_->destroyPipeline(pipeline_);
         if(vertexShader_.valid())device_->destroyShader(vertexShader_);
-        if(compute_.valid())device_->destroyCompute(compute_);
+        for(const auto step:steps_)if(step.valid())device_->destroyCompute(step);
         if(volumeDragCompute_.valid())device_->destroyCompute(volumeDragCompute_);
-        if(compactAllocationCompute_.valid())device_->destroyCompute(compactAllocationCompute_);
         if(states_.valid())device_->destroyBuffer(states_);
         if(seeds_.valid())device_->destroyBuffer(seeds_);
         if(slots_.valid())device_->destroyBuffer(slots_);
@@ -549,7 +539,7 @@ void ComputeParticles::releaseGpu() {
     volumeLightDirection_={0,1,0};volumeLightColor_={1,1,1};
     gpuAllocationCharge_=0;gpuAllocationLastFence_=0;gpuGrowthBudgetBlocked_=false;
     volumeDragCompute_={};
-    pipeline_={};vertexShader_={};compute_={};compactAllocationCompute_={};states_={};seeds_={};slots_={};
+    pipeline_={};vertexShader_={};steps_={};states_={};seeds_={};slots_={};
     killSlots_={};gpuSourceOwners_={};
     gpuAliveCurrent_={};gpuAliveNext_={};gpuDispatchArgs_={};
     pendingGpuOwners_.clear();pendingGpuKills_.clear();gpuBirthEstimates_.clear();
@@ -1112,7 +1102,29 @@ bool ComputeParticles::stepImpl(float dt) {
             return stagingRejected("live gather slot IDs");
         stats_.uploadedBytes+=size_t(compactCount)*sizeof(uint32_t);
     }
-    if(!device_->beginCompute(compute_)) {
+    Uniforms u=frameUniforms(dt);
+    u.meta={0,desc_.capacity,count,compactCount};
+    // Kills come before the births of the same frame; each index is unique
+    // and never aliases a pending new birth.
+    stepsBegun_=false;
+    bool dispatchOk=true;
+    if(killCount>0) {
+        u.meta[2]=killCount;
+        dispatchOk=beginStep(Kill,{states_,killSlots_},&u,sizeof(u))&&endStep(device_->dispatchChecked(killCount));
+        if(dispatchOk)++stats_.gpuKillScatterDispatches;
+        u.meta[2]=count;
+    }
+    // Spawn runs the birth part of the program and Integrate the rest of
+    // it; vertices are written after that.
+    const auto frame=gpu_pipeline::plan(desc_.capacity,count,updatePrefix,
+                                        compactCount,gpuIndirectActive_,
+                                        mutateParticles);
+    for(uint32_t i=0;dispatchOk&&i<frame.count;++i) {
+        dispatchOk=runPhase(frame.dispatches[i],u);
+        if(dispatchOk&&frame.dispatches[i].phase==gpu_pipeline::Phase::Compact)
+            ++stats_.gpuCompactDispatches;
+    }
+    if(!dispatchOk&&!stepsBegun_) {
         ++stats_.gpuComputeBeginFailures;
         gpuStagingDirty_=true;
         ++vmFrameRevision_;
@@ -1122,57 +1134,6 @@ bool ComputeParticles::stepImpl(float dt) {
                 "retry input uploads before rendering";
         return false; // pending births, ages and slot free lists unchanged
     }
-    device_->setComputeBuffer(0,states_);
-    device_->setComputeBuffer(1,seeds_);
-    device_->setComputeBuffer(2,slots_);
-    device_->setComputeBuffer(3,vertices_);
-    device_->setComputeBuffer(4,liveSlots_);
-    device_->setComputeBuffer(5,aliveCounter_);
-    device_->setComputeBuffer(6,gpuDrawArgs_);
-    device_->setComputeBuffer(7,seedProgramParams_);
-    device_->setComputeBuffer(9,stateProgramParams_);
-    device_->setComputeBuffer(10,gpuVmPayload_);
-    device_->setComputeBuffer(11,stateAttributes_);
-    device_->setComputeBuffer(12,vmErrors_);
-    device_->setComputeBuffer(13,graphSources_);
-    device_->setComputeBuffer(14,killSlots_);
-    Uniforms u{};
-    u.gravityDt={desc_.gravityY,dt,desc_.drag,proceduralActive_?1.f:0.f};
-    u.collisionSphere={desc_.staticSphereCenter.x,desc_.staticSphereCenter.y,desc_.staticSphereCenter.z,desc_.staticSphereRadius};
-    u.collisionResponse={desc_.collisionBounce,desc_.collisionDampen,desc_.collisionRadiusScale,desc_.staticSdf.dimension?float(1u+stats_.sharedSdfOffsetWords):0.f};
-    fillDepthUniforms(u);
-    u.depthEye.w=desc_.reportCollisionEvents?1.f:0.f;
-    u.rightSize={right_.x,right_.y,right_.z,desc_.size};
-    u.up={up_.x,up_.y,up_.z,0};
-    u.meta={0,desc_.capacity,count,compactCount};
-    // Scatter kill first in the SAME compute encoder as the rest of this
-    // frame; each index is unique and never aliases a pending new birth.
-    bool dispatchOk=true;
-    if(killCount>0) {
-        u.meta[0]=6;
-        u.meta[2]=killCount;
-        device_->setComputeUniforms(&u,sizeof(u));
-        dispatchOk=device_->dispatchChecked(killCount);
-        if(dispatchOk){++stats_.gpuDispatches;++stats_.gpuKillScatterDispatches;}
-        u.meta[2]=count;
-    }
-    // Canonical phase order: Spawn VM runs inside mode 0, Update VM
-    // inside mode 1, and vertex publication follows integration. No
-    // separate Stage-23 VM pass must run on these same physical particles.
-    const auto frame=gpu_pipeline::plan(desc_.capacity,count,updatePrefix,
-                                        compactCount,gpuIndirectActive_,
-                                        mutateParticles);
-    for(uint32_t i=0;dispatchOk&&i<frame.count;++i) {
-        const auto& phase=frame.dispatches[i];
-        u.meta[0]=phase.shaderMode;
-        device_->setComputeUniforms(&u,sizeof(u));
-        dispatchOk=device_->dispatchChecked(phase.threads);
-        if(!dispatchOk)break;
-        ++stats_.gpuDispatches;
-        if(phase.phase==gpu_pipeline::Phase::Compact)
-            ++stats_.gpuCompactDispatches;
-    }
-    device_->endCompute();
     if(!dispatchOk){gpuResetDirty_=true;verticesReady_=false;drawCount_=0;stats_.submittedSlots=0;
         reason_="GPU dispatch rejected; checked reset required";return false;}
     // Only a successful ordered compute submission can consume a dirty
@@ -1218,18 +1179,87 @@ bool ComputeParticles::stepImpl(float dt) {
     }
     return true;
 }
-void ComputeParticles::bindGpuAllocationBuffers(){
-    device_->setComputeBuffer(0,states_);device_->setComputeBuffer(1,seeds_);
-    device_->setComputeBuffer(2,slots_);device_->setComputeBuffer(3,vertices_);
-    device_->setComputeBuffer(4,liveSlots_);device_->setComputeBuffer(5,aliveCounter_);
-    device_->setComputeBuffer(6,gpuDrawArgs_);device_->setComputeBuffer(7,seedProgramParams_);
-    device_->setComputeBuffer(9,stateProgramParams_);device_->setComputeBuffer(10,gpuVmPayload_);
-    device_->setComputeBuffer(11,stateAttributes_);device_->setComputeBuffer(12,vmErrors_);
-    device_->setComputeBuffer(13,graphSources_);device_->setComputeBuffer(14,killSlots_);
-    device_->setComputeBuffer(15,gpuSourceOwners_);
-    device_->setComputeBuffer(16,gpuAliveCurrent_);
-    device_->setComputeBuffer(17,gpuAliveNext_);
-    device_->setComputeBuffer(18,gpuDispatchArgs_);
+bool ComputeParticles::prepare(Step step){
+    if(steps_[step].valid())return true;
+    namespace kernels=compute::emitter;
+    const auto make=[&](const compute::Kernel& kernel,const char* label){steps_[step]=compute::createPipeline(*device_,kernel,label);};
+    switch(step){
+    case Admit:make(kernels::admit(),"SpectraFX particles admit births");break;
+    case GivePlaces:make(kernels::givePlaces(),"SpectraFX particles places of births");break;
+    case Birth:make(kernels::birth(),"SpectraFX particles birth");break;
+    case Move:make(kernels::stepSparks(),"SpectraFX particles step");break;
+    case GatherLiving:make(kernels::gatherLiving(),"SpectraFX particles list of living");break;
+    case Kill:make(kernels::kill(),"SpectraFX particles kill");break;
+    case KillSource:make(kernels::killSource(),"SpectraFX particles kill a source");break;
+    case Grow:make(kernels::grow(),"SpectraFX particles more room");break;
+    case Command:make(kernels::command(),"SpectraFX particles draw command");break;
+    case Draw:make(kernels::draw(),"SpectraFX particles vertices");break;
+    case PackRows:make(kernels::packRows(),"SpectraFX particles pack");break;
+    case PackLists:make(kernels::packLists(),"SpectraFX particles pack lists");break;
+    case StepCount:break;
+    }
+    return steps_[step].valid();
+}
+bool ComputeParticles::beginStep(Step step,std::initializer_list<gfx::BufferHandle> buffers,const void* uniforms,size_t bytes){
+    if(!prepare(step)||!device_->beginCompute(steps_[step]))return false;
+    stepsBegun_=true;
+    int slot=0;
+    for(const auto buffer:buffers)device_->setComputeBuffer(slot++,buffer);
+    device_->setComputeUniforms(uniforms,bytes);
+    return true;
+}
+bool ComputeParticles::endStep(bool dispatched){
+    device_->endCompute();
+    if(dispatched)++stats_.gpuDispatches;
+    return dispatched;
+}
+bool ComputeParticles::runPhase(const gpu_pipeline::Dispatch& phase,Uniforms& u){
+    using gpu_pipeline::Phase;
+    const bool owned=gpuAllocationActive_;
+    const auto run=[&](Step step,uint32_t mode,std::initializer_list<gfx::BufferHandle> buffers,bool list=false){
+        u.meta[0]=mode;
+        if(!beginStep(step,buffers,&u,sizeof(u)))return false;
+        const bool indirect=list&&device_->supportsGpuComputeIndirect();
+        const bool ok=endStep(indirect?device_->dispatchGpuIndirect(gpuDispatchArgs_):device_->dispatchChecked(phase.threads));
+        if(ok&&indirect)++stats_.gpuAliveIndirectDispatches;
+        return ok;
+    };
+    const auto draw=[&](uint32_t mode,gfx::BufferHandle living,bool list){
+        return run(Draw,mode,{states_,stateProgramParams_,stateAttributes_,graphSources_,living,
+                              owned?gpuSourceOwners_:slots_,aliveCounter_,vertices_},list);
+    };
+    switch(phase.phase){
+    case Phase::ResetCounter:return run(Command,0,{aliveCounter_,gpuDrawArgs_});
+    case Phase::PublishIndirectArgs:return run(Command,owned?2u:1u,{aliveCounter_,gpuDrawArgs_});
+    case Phase::Spawn:return run(Birth,owned?2u:1u,{states_,seeds_,slots_,seedProgramParams_,stateProgramParams_,
+                                                 stateAttributes_,gpuVmPayload_,vmErrors_});
+    case Phase::Integrate:
+    case Phase::MoveAliveList:return run(Move,owned?1u:0u,{states_,stateProgramParams_,stateAttributes_,gpuVmPayload_,vmErrors_,
+                                                 graphSources_,owned?gpuAliveCurrent_:liveSlots_,aliveCounter_},owned);
+    case Phase::Gather:return draw(0,liveSlots_,false);
+    case Phase::Compact:return draw(1,liveSlots_,false);
+    case Phase::RenderAliveList:return draw(2,gpuAliveNext_,true);
+    case Phase::ReserveFreeSlots:return run(Admit,0,{aliveCounter_,gpuDispatchArgs_});
+    case Phase::PublishAliveList:return run(Admit,1,{aliveCounter_,gpuDispatchArgs_});
+    case Phase::AllocateSpawn:return run(GivePlaces,0,{aliveCounter_,liveSlots_,slots_,gpuSourceOwners_,gpuAliveCurrent_});
+    case Phase::UpdateAliveList:return run(GatherLiving,0,{states_,aliveCounter_,gpuAliveCurrent_,gpuAliveNext_,liveSlots_,
+                                                 gpuSourceOwners_,vmErrors_},true);
+    }
+    return false;
+}
+ComputeParticles::Uniforms ComputeParticles::frameUniforms(float dt){
+    Uniforms u{};
+    u.gravityDt={desc_.gravityY,dt,desc_.drag,proceduralActive_?1.f:0.f};
+    u.collisionSphere={desc_.staticSphereCenter.x,desc_.staticSphereCenter.y,desc_.staticSphereCenter.z,desc_.staticSphereRadius};
+    u.collisionResponse={desc_.collisionBounce,desc_.collisionDampen,desc_.collisionRadiusScale,desc_.staticSdf.dimension?float(1u+stats_.sharedSdfOffsetWords):0.f};
+    fillDepthUniforms(u);
+    u.depthEye.w=desc_.reportCollisionEvents?1.f:0.f;
+    u.rightSize={right_.x,right_.y,right_.z,desc_.size};
+    u.up={up_.x,up_.y,up_.z,0};
+    u.flags={(desc_.legacySizeOverLife.empty()?0u:1u)|(desc_.legacyColorEnabled?2u:0u)|(desc_.legacyDragCurve.empty()?0u:4u),
+        gpuAllocationActive_||hostGraphTokens_?1u:0u,gpuAllocationActive_?0u:uint32_t(hostGraphTokenWordOffset(desc_.capacity)),
+        uint32_t(graphDrawVertexStride(expandedGraphTokens_)/sizeof(uint32_t))};
+    return u;
 }
 bool ComputeParticles::growGpuAllocation(uint32_t required){
     const uint32_t old=physicalCapacity_;
@@ -1319,32 +1349,21 @@ bool ComputeParticles::replaceGpuAllocation(uint32_t next,bool empty,bool compac
     }
     size_t copied=0;
     if(compact){
-        if(!compactAllocationCompute_.valid())
-            compactAllocationCompute_=device_->createCompute({shaders::kCompactAllocationMetal,shaders::kCompactAllocationGLSL,
-                "SpectraFX live allocation compaction",gfx::VulkanComputeLayout::StorageUniforms,14});
-        if(!compactAllocationCompute_.valid()||!device_->beginCompute(compactAllocationCompute_))return discard();
         const auto fence=device_->gpuSubmissionFence();
         candidateFence=fence?fence:GpuAllocationBudget::unknownFence;
         markGpuAllocationUsed();
-        device_->setComputeBuffer(0,states_);
-        device_->setComputeBuffer(1,stateProgramParams_);
-        device_->setComputeBuffer(2,stateAttributes_);
-        device_->setComputeBuffer(3,gpuSourceOwners_);
-        device_->setComputeBuffer(4,gpuAliveCurrent_);
-        device_->setComputeBuffer(5,aliveCounter_);
-        device_->setComputeBuffer(6,replacements[0].fresh);
-        device_->setComputeBuffer(7,replacements[6].fresh);
-        device_->setComputeBuffer(9,replacements[7].fresh);
-        device_->setComputeBuffer(10,replacements[3].fresh);
-        device_->setComputeBuffer(11,replacements[9].fresh);
-        device_->setComputeBuffer(12,replacements[8].fresh);
-        device_->setComputeBuffer(13,counters);
+        bool ok=true;
+        for(const auto& [from,to,bytes]:{std::tuple{states_,replacements[0].fresh,sizeof(ParticleState)},
+                {stateProgramParams_,replacements[6].fresh,sizeof(ProgramParams)},
+                {stateAttributes_,replacements[7].fresh,sizeof(ProgramAttributes)},
+                {gpuSourceOwners_,replacements[3].fresh,2*sizeof(uint32_t)}}){
+            const std::array<uint32_t,4> u{old,next,uint32_t(bytes/sizeof(uint32_t)),0};
+            ok=ok&&beginStep(PackRows,{from,to,gpuAliveCurrent_,aliveCounter_},u.data(),sizeof(u))&&endStep(device_->dispatchChecked(next));
+        }
         const std::array<uint32_t,4> u{old,next,0,0};
-        device_->setComputeUniforms(u.data(),sizeof(u));
-        const bool ok=device_->dispatchChecked(next);
-        device_->endCompute();
+        ok=ok&&beginStep(PackLists,{aliveCounter_,replacements[9].fresh,replacements[8].fresh,counters},u.data(),sizeof(u))&&
+            endStep(device_->dispatchChecked(next));
         if(!ok)return discard();
-        ++stats_.gpuDispatches;
     }else if(!empty){
     // Even a partially encoded copy can retain candidate resources.
     const auto fence=device_->gpuSubmissionFence();
@@ -1359,20 +1378,11 @@ bool ComputeParticles::replaceGpuAllocation(uint32_t next,bool empty,bool compac
     if(!device_->copyStorageBufferChecked(aliveCounter_,counters,8*sizeof(uint32_t)))return discard();
     // All mutations below target unpublished replacement free stack/counters.
     // On a rejected dispatch, old allocator state is still authoritative.
-    if(!device_->beginCompute(compute_))return discard();
-    bindGpuAllocationBuffers();
-    device_->setComputeBuffer(4,replacements[8].fresh);
-    device_->setComputeBuffer(5,counters);
-    Uniforms u{};u.meta={14,next,old,0};
-    device_->setComputeUniforms(&u,sizeof(u));
-    bool ok=device_->dispatchChecked(next-old);
-    if(ok){
-        u.meta[0]=15;device_->setComputeUniforms(&u,sizeof(u));
-        ok=device_->dispatchChecked(1);
-    }
-    device_->endCompute();
+    Uniforms u{};u.meta={0,next,old,0};
+    bool ok=beginStep(Grow,{counters,replacements[8].fresh},&u,sizeof(u))&&endStep(device_->dispatchChecked(next-old));
+    u.meta[0]=1;
+    ok=ok&&beginStep(Grow,{counters,replacements[8].fresh},&u,sizeof(u))&&endStep(device_->dispatchChecked(1));
     if(!ok)return discard();
-    stats_.gpuDispatches+=2;
     }
     for(auto& r:replacements){device_->destroyBuffer(*r.owner);*r.owner=r.fresh;r.fresh={};}
     device_->destroyBuffer(aliveCounter_);aliveCounter_=counters;counters={};
@@ -1491,15 +1501,8 @@ bool ComputeParticles::stepGpuAllocated(float dt){
             return reject("GPU allocator birth upload rejected");
         stats_.uploadedBytes+=size_t(count)*(sizeof(ParticleState)+sizeof(ProgramParams)+8u);
     }
-    if(!device_->beginCompute(compute_))return reject("GPU allocator compute begin rejected");
-    bindGpuAllocationBuffers();
-    Uniforms u{};
-    u.gravityDt={desc_.gravityY,dt,desc_.drag,proceduralActive_?1.f:0.f};
-    u.collisionSphere={desc_.staticSphereCenter.x,desc_.staticSphereCenter.y,desc_.staticSphereCenter.z,desc_.staticSphereRadius};
-    u.collisionResponse={desc_.collisionBounce,desc_.collisionDampen,desc_.collisionRadiusScale,desc_.staticSdf.dimension?float(1u+stats_.sharedSdfOffsetWords):0.f};
-    fillDepthUniforms(u);
-    u.depthEye.w=desc_.reportCollisionEvents?1.f:0.f;
-    u.rightSize={right_.x,right_.y,right_.z,desc_.size};u.up={up_.x,up_.y,up_.z,(dt>0.f||count>0)?1.f:0.f};
+    Uniforms u=frameUniforms(dt);
+    u.up.w=(dt>0.f||count>0)?1.f:0.f;
     u.meta={0,cap,count,0};
     const bool cull=viewReady_&&std::all_of(viewProj_.m,viewProj_.m+16,[](float x){return std::isfinite(x);});
     if(cull){
@@ -1515,28 +1518,25 @@ bool ComputeParticles::stepGpuAllocated(float dt){
             u.lodEye={eye_.x,eye_.y,eye_.z,farDistance*0.25f};
         }
     }
-    const bool indirect=device_->supportsGpuComputeIndirect();
-    auto dispatch=[&](uint32_t mode,uint32_t threads,bool list){
-        u.meta[0]=mode;device_->setComputeUniforms(&u,sizeof(u));
-        const bool ok=list&&indirect?device_->dispatchGpuIndirect(gpuDispatchArgs_):device_->dispatchChecked(threads);
-        if(ok){++stats_.gpuDispatches;if(list&&indirect)++stats_.gpuAliveIndirectDispatches;}
-        return ok;
-    };
+    stepsBegun_=false;
     bool ok=true;
+    const bool indirect=device_->supportsGpuComputeIndirect();
     for(uint64_t token:pendingGpuKills_){
         u.meta[2]=uint32_t(token);u.meta[3]=uint32_t(token>>32);
-        if(!dispatch(9,cap,true)){ok=false;break;}
+        ok=beginStep(KillSource,{states_,gpuAliveCurrent_,aliveCounter_,gpuSourceOwners_},&u,sizeof(u))&&
+            endStep(indirect?device_->dispatchGpuIndirect(gpuDispatchArgs_):device_->dispatchChecked(cap));
+        if(!ok)break;
+        if(indirect)++stats_.gpuAliveIndirectDispatches;
     }
     u.meta[2]=count;u.meta[3]=0;
     const auto frame=gpu_pipeline::gpuAllocationPlan(cap,count,dt>0.f||count>0);
     for(uint32_t i=0;ok&&i<frame.count;++i){
-        const auto& phase=frame.dispatches[i];
-        const bool list=phase.phase==gpu_pipeline::Phase::UpdateAliveList||phase.phase==gpu_pipeline::Phase::RenderAliveList;
-        ok=dispatch(phase.shaderMode,phase.threads,list);
-        if(ok&&phase.phase==gpu_pipeline::Phase::UpdateAliveList)++stats_.gpuCompactDispatches;
-        if(ok&&phase.phase==gpu_pipeline::Phase::ReserveFreeSlots)++stats_.gpuFreeReservationDispatches;
+        const auto phase=frame.dispatches[i].phase;
+        ok=runPhase(frame.dispatches[i],u);
+        if(ok&&phase==gpu_pipeline::Phase::UpdateAliveList)++stats_.gpuCompactDispatches;
+        if(ok&&phase==gpu_pipeline::Phase::ReserveFreeSlots)++stats_.gpuFreeReservationDispatches;
     }
-    device_->endCompute();
+    if(!ok&&!stepsBegun_)return reject("GPU allocator compute begin rejected");
     if(!ok){
         // Some mutations may already have been encoded: never retry births
         // against an uncertain allocator. Checked reset is required.

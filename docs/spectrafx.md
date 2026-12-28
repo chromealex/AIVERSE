@@ -1713,7 +1713,7 @@ same graph also executes under the established CPU VM.
 Actual numerical/image parity has **not** been verified.
 
 **Important separation:** standalone
-`gpu_program::MetalVmPass` is a distinct experimental compute
+`gpu_program::VmPass` is a distinct experimental compute
 utility with a different shader. It does **not** yet have a custom
 attribute buffer. Its initializer explicitly rejects payloads
 reading or writing fields 16–23, rather than silently producing
@@ -2015,7 +2015,7 @@ existing particle snapshot values until explicit `kill(physicalSlot)`.
 Generations never wrap to zero; exhausted slots cannot accidentally validate
 stale handles. The table is presentation-only, not serialized into gameplay ECS.
 
-`gpu_program::MetalVmPass::dispatchSources(states,count,stage,dt,registry)`
+`gpu_program::VmPass::dispatchSources(states,count,stage,dt,registry)`
 now uploads a 48-byte per-slot `ParticleParams` array and reads its individual
 float8 values in the experimental Metal interpreter; legacy `dispatch(...,values)`
 continues supplying one uniform parameter set. GPU particles retain the existing
@@ -2050,7 +2050,7 @@ older particles for that stage. The host acknowledges submission to clear the
 pending flag. `Update` remains applicable to all active particles. This
 corrects the previous risk of repeated Spawn execution on all live particles.
 
-`MetalVmPass::dispatchSources` caches its own previous per-particle values and
+`VmPass::dispatchSources` caches its own previous per-particle values and
 uploads only changed contiguous ranges, instead of uploading the entire active
 prefix every call. On Metal, the RHI enqueues storage-buffer blits in command
 order before a compute encoder. `readErrors(uint32_t&)` provides a strictly
@@ -2066,11 +2066,11 @@ compilation, no GPU/CPU numerical parity and no lossless device-failure migratio
 
 ## Stage 27 — integrated Metal GPU VM error diagnostics and honest fallback accounting
 
-The integrated Metal particle kernel (`SpectraGpuShaders.h`, *not* the
+The integrated particle kernels (`engine/compute/shaders/emitter.fdg`, *not* the
 standalone experimental Stage 23 kernel) now counts failed VM statements,
 invalid arithmetic and nonfinite assignment results into a dedicated atomic
 storage-buffer counter. The counter is reset before a nonempty compute frame
-and bound as Metal compute buffer slot 12. A failed VM statement continues to
+and bound to the kernels `birth` and `step_sparks`. A failed VM statement continues to
 be skipped, as the existing CPU VM semantics require; diagnostics do not enable
 unsupported GPU graph operations.
 
@@ -3031,7 +3031,7 @@ delivered the readback callback because `ComputeParticles::step(0)`
 still dispatched the Update VM, even though the emitter was frozen.
 Stage 40 adds `gpu_pipeline::plan(...,bool integrate=true)`.
 When `dt==0` and there are **no pending births, source kills or
-live VM parameter edits**, a GPU step skips Update VM mode 1,
+live VM parameter edits**, a GPU step skips the kernel `step_sparks`,
 but still executes camera-facing vertex gather/atomic compaction and
 indirect-argument publication. The particle state revision is not
 incremented during this graphics-only redraw. An existing complete

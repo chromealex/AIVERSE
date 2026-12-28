@@ -3,6 +3,7 @@
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/fx/SpectraGpuShaders.h"
+#include "engine/fx/SpectraGpuVmDispatch.h"
 #include "engine/fx/SpectraGpuParticles.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
 #include "engine/fx/SpectraFunctionalPresets.h"
@@ -457,6 +458,34 @@ void functionalVolumeParity(gfx::Device& d){
     }
     d.destroyTexture(color);d.destroyTexture(depth);
 }
+// The program alone, for particles of others: moves by the velocity, a wrong statement leaves the particle as it was.
+void programAlone(gfx::Device& d){
+    using namespace nemi::spectra;
+    using program::Field;using program::Op;
+    struct Particle {std::array<float,4> place,velocity,tint,size;};
+    const std::array<Particle,3> start{{{{1,2,3,0},{4,5,6,1},{1,1,1,1},{1,0,0,0}},{{7,8,9,-1},{4,5,6,1},{1,1,1,1},{1,0,0,0}},
+        {{1e7f,0,0,0},{1e7f,0,0,1},{1,1,1,1},{1,0,0,0}}}};
+    gpu_program::Payload code;code.statementCount=2;code.instructionCount=2;
+    code.statements[0]={1,uint32_t(program::Action::AddRate),uint32_t(Field::PositionX),0,1,{}};
+    code.statements[1]={1,uint32_t(program::Action::Set),uint32_t(Field::Size),1,1,{}};
+    code.instructions[0]={uint32_t(Op::Read),uint32_t(Field::VelocityX),0,0};
+    code.instructions[1]={uint32_t(Op::Read),uint32_t(Field::Param0),0,0};
+    gfx::BufferDesc desc;desc.type=gfx::BufferType::Storage;desc.size=sizeof(start);desc.data=start.data();
+    const auto states=d.createBuffer(desc);
+    gpu_program::VmPass pass;
+    require(states.valid()&&pass.init(&d,code,3),"program pass");
+    {
+        Frame frame(d);
+        require(pass.dispatch(states,3,program::Stage::Update,.5f,{2.5f}),"program dispatch");
+    }
+    std::array<Particle,3> now{};uint32_t errors=0;
+    require(d.waitIdle()&&d.waitForSubmittedGpuWork()&&d.readBuffer(states,now.data(),sizeof(now))&&pass.readErrors(errors),"program readback");
+    require(now[0].place[0]==3&&now[0].size[0]==2.5f&&now[0].place[1]==2,"program result");
+    require(now[1].place==start[1].place&&now[1].size==start[1].size,"program ran for a free particle");
+    require(errors==1&&now[2].place==start[2].place&&now[2].size==start[2].size,"program kept half of a wrong step");
+    pass.shutdown();d.destroyBuffer(states);
+    std::puts("PASS program alone");
+}
 void sceneVolumeLifecycle(gfx::Device& d){
     namespace vol=nemi::spectra::volume;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP scene volume HDR capability");return;}
@@ -521,15 +550,8 @@ void memory(gfx::Device& d){
 }
 
 int main(){
-    std::vector<uint32_t> spv;std::string error;
+    std::string error;
     using namespace nemi::spectra;
-    std::string owned=shaders::kGLSL;
-    owned.insert(owned.find('\n')+1,"#define SPECTRA_GPU_OWNED_ALLOCATION 1\n");
-    for(const char* shader:{shaders::kGLSL,owned.c_str(),shaders::kCompactAllocationGLSL}){
-        if(!gfx::vk::compileComputeProgram(shader,spv,&error)){
-            std::fprintf(stderr,"FAIL Vulkan shader compilation: %s\n",error.c_str());return 1;
-        }
-    }
     gfx::vk::SpirvProgram raster;
     if(!gfx::vk::compileProgram(shaders::kProceduralBillboardGLSLVertex,shaders::kProceduralBillboardGLSLFragment,false,raster)){
         std::fprintf(stderr,"FAIL Vulkan procedural shader: %s\n",raster.error.c_str());return 1;
@@ -548,6 +570,7 @@ int main(){
         denseVolume(*d);
         volumeHdr(*d);
         functionalVolumeParity(*d);
+        programAlone(*d);
         sceneVolumeLifecycle(*d);
         memory(*d);
         std::puts("PASS Vulkan allocator acceptance");return 0;

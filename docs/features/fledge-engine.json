@@ -622,7 +622,22 @@
     "engine/compute/shaders/generated/volume_view.h",
     "engine/compute/shaders/puff_order.fdg",
     "engine/compute/shaders/triangle_pairs.fdg",
-    "engine/compute/shaders/volume_view.fdg"
+    "engine/compute/shaders/volume_view.fdg",
+    "docs/ru/spectrafx.md",
+    "docs/spectrafx.md",
+    "engine/fx/SpectraGpuFramePlan.h",
+    "engine/fx/SpectraGpuParticles.h",
+    "engine/fx/SpectraGpuProgramShaders.h",
+    "engine/fx/SpectraGpuShaders.h",
+    "engine/fx/SpectraGpuVmDispatch.h",
+    "tests/vfx_gpu_backend_test.cpp",
+    "tests/vfx_metal_compaction_smoke.mm",
+    "docs/agent-handoffs/fledge-engine-kernels-11.md",
+    "engine/compute/shaders/emitter.fdg",
+    "engine/compute/shaders/emitter_code.fdg",
+    "engine/compute/shaders/emitter_hits.fdg",
+    "engine/compute/shaders/generated/emitter.h",
+    "engine/compute/shaders/generated/emitter_code.h"
   ],
   "traits": {
     "editable": false,

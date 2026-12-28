@@ -562,8 +562,8 @@ Stage 36 scatter-kill ordering. Do not alter main without request.
 
 **Latest implementation handoff (Stage 36, functional source, execution NOT verified):**
 [docs/agent-handoffs/spectrafx-stage-36-scatter-kills-native-ecs-2026-11-19.md](../../docs/agent-handoffs/spectrafx-stage-36-scatter-kills-native-ecs-2026-11-19.md).
-GPU kill mode 6 operates on a compact uint32 physical-slot list at
-compute buffer slot 14, dispatched **before** Spawn/Integrate/Compact,
+The kernel `kill` operates on a compact uint32 physical-slot list,
+dispatched **before** Spawn/Integrate/Compact,
 replacing fragmented per-range Metal state blits. The Stage 35
 `completedFrameSerial()` quarantine remains mandatory before
 recycling dead physical slots. Do not turn GPU-kill submission into
@@ -635,7 +635,7 @@ verified as passing. Every new VFX stage MUST append a separate handoff commit a
 tests and record exact SHA, verification status and next work.
 
 **Stage 10 — opt-in Metal GPU particle subset (source committed, not verified):**
-`engine/fx/{SpectraGpuParticles.h,SpectraGpuParticles.cpp,SpectraGpuShaders.h}`
+`engine/fx/{SpectraGpuParticles.h,SpectraGpuParticles.cpp}`, `engine/compute/shaders/emitter.fdg`
 and `tests/vfx_gpu_backend_test.cpp`. Public native API:
 `spectra::ComputeParticles`, `ComputeEmitterDesc`,
 `ComputePreference` and `chooseComputeBackend`, available through
@@ -681,7 +681,7 @@ proof of a real shader/GPU render. Mandatory continuation log:
 `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md`.
 
 **Stage 13 — SpectraFX Metal dense vertex gather (source committed,
-NOT TESTED):** `engine/fx/SpectraGpuShaders.h` uses compute storage
+NOT TESTED):** `engine/compute/shaders/emitter.fdg` uses compute storage
 slot 4 for a per-frame CPU-published list of live particle slot IDs,
 and `Uniforms.meta.w` for the post-step alive count. The shader
 gathers physical GPU particle state into contiguous GPU quad vertices;
@@ -911,7 +911,7 @@ compatible across genres.
 tests NOT RUN):** `engine/fx/SpectraGpuProgram.h` already
 defined a fixed ABI payload; Stage 22 adds strict executable
 budget/ABI checks and an **actual MSL interpreter** during GPU
-particle Spawn/Update in `SpectraGpuShaders.h`. No recompilation
+particle Spawn/Update in `engine/compute/shaders/emitter.fdg`. No recompilation
 of user text into MSL is performed. `ComputeEmitterDesc::gpuProgram`
 and `GraphRuntimeOptions::gpuProgram` default to false and
 require explicit opt-in, one simple additive soft-sprite emitter,
@@ -946,7 +946,7 @@ branches and do not merge into `main` without user request.
 (SOURCE COMMITTED, tests deferred by user):**
 `SpectraGpuProgram.h` now accepts VM `attribute0..7`
 reads/writes for the restricted Spawn/Update Metal interpreter.
-`SpectraGpuShaders.h` binds a separate 32-byte-per-physical-slot
+`emitter.fdg` binds a separate 32-byte-per-physical-slot
 attribute storage buffer at compute slot **11**, resets registers
 on every GPU birth and persists changes after every Update.
 `SpectraGpuParticles.{h,cpp}` allocates, releases, and clears that
@@ -955,7 +955,7 @@ vertex format, or VM payload ABI version. Strict whole-effect
 GPU eligibility and CPU fallback remain mandatory; this does
 NOT implement arbitrary `shaderGraph` materials on GPU.
 
-`gpu_program::MetalVmPass` is a **different, standalone**
+`gpu_program::VmPass` is a **different, standalone**
 compute utility without custom register storage. It must
 reject any payload reading/writing attribute fields 16–23;
 never silently substitute zero or report parity.

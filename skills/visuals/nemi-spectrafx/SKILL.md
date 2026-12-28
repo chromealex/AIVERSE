@@ -952,7 +952,7 @@ gate remain in force. The full CPU implementation always remains
 the correct fallback for unsupported graph modules or platforms.
 
 Do NOT assume the separate experimental
-`gpu_program::MetalVmPass` implements attributes: its own
+`gpu_program::VmPass` implements attributes: its own
 kernel lacks register storage, so it now rejects any payload
 reading or writing fields 16–23 rather than silently dropping
 data. Likewise, Stage-21 CPU shader-material `graphInputs`

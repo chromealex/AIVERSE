@@ -29,7 +29,7 @@
     "engine/fx/SpectraFxCrystalParticleShaders.h",
     "engine/fx/SpectraFxGpuAlphaSort.h",
     "engine/fx/SpectraFxGpuCompaction.h",
-    "engine/fx/SpectraGpuProgramShaders.h",
+    "engine/compute/shaders/emitter_code.fdg",
     "engine/fx/SpectraGpuShaders.h",
     "engine/compute/shaders/gas.fdg",
     "engine/compute/shaders/puff_order.fdg",

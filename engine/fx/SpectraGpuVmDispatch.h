@@ -1,10 +1,11 @@
-// SpectraFX Stage 23 experimental VM pass. Standalone Metal compute utility,
-// not an automatic GraphRuntime backend. Caller owns the device and 64-byte
+// SpectraFX Stage 23 experimental VM pass (run_alone in engine/compute/shaders/emitter_code.fdg).
+// Standalone compute utility, not an automatic GraphRuntime backend. Caller owns the device and 64-byte
 // ParticleState buffer, and owns scheduling before the particle render pass.
 #pragma once
 #include "SpectraGpuProgram.h"
-#include "SpectraGpuProgramShaders.h"
 #include "SpectraGpuSourceParameters.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/emitter_code.h"
 #include "engine/gfx/Gfx.h"
 #include <array>
 #include <cstring>
@@ -17,24 +18,27 @@ namespace nemi::spectra::gpu_program {
 struct DispatchUniforms {
     uint32_t particleCount = 0;
     uint32_t stage = 0;
-    float dt = 0;
+    uint32_t ownValues = 0; // 1: each particle has the values of its source
     uint32_t reserved = 0;
+    float dt = 0;
+    float padding[3] = {};
+    std::array<float,8> values{};
 };
-static_assert(sizeof(DispatchUniforms)==16);
+static_assert(sizeof(DispatchUniforms)==64);
 
-class MetalVmPass final {
+class VmPass final {
 public:
-    MetalVmPass() = default;
-    ~MetalVmPass() { shutdown(); }
-    MetalVmPass(const MetalVmPass&)=delete;
-    MetalVmPass& operator=(const MetalVmPass&)=delete;
+    VmPass() = default;
+    ~VmPass() { shutdown(); }
+    VmPass(const VmPass&)=delete;
+    VmPass& operator=(const VmPass&)=delete;
 
     bool init(gfx::Device* device, const Payload& program,
               uint32_t maxParticleSlots=4096) {
         shutdown();
-        if(!device || device->info().backend!=gfx::Backend::Metal ||
-           !device->supportsCompute()) {
-            reason_="SpectraFX VM needs Metal compute";
+        if(!device || !device->supportsCompute() ||
+           (device->info().backend!=gfx::Backend::Metal && !device->supportsStorageUniformCompute(9))) {
+            reason_="SpectraFX VM needs compute with storage buffers";
             return false;
         }
         if(maxParticleSlots==0 || maxParticleSlots>65536 ||
@@ -44,7 +48,7 @@ public:
             reason_="invalid SpectraFX GPU VM ABI or budgets";
             return false;
         }
-        // Standalone MetalVmPass uses a different kernel from
+        // Standalone VmPass uses a different kernel from
         // ComputeParticles and has no custom-attribute storage binding.
         // The integrated GPU particle kernel supports attribute0..7, but
         // accepting such a program here would silently drop its semantics.
@@ -52,7 +56,7 @@ public:
             const auto& st=program.statements[i];
             if(st.target>=uint32_t(program::Field::Attribute0) &&
                st.target<=uint32_t(program::Field::Attribute7)) {
-                reason_="standalone MetalVmPass needs an attribute buffer for custom VM writes";
+                reason_="standalone VmPass needs an attribute buffer for custom VM writes";
                 return false;
             }
         }
@@ -61,7 +65,7 @@ public:
             if(op.opcode==uint32_t(program::Op::Read) &&
                op.field>=uint32_t(program::Field::Attribute0) &&
                op.field<=uint32_t(program::Field::Attribute7)) {
-                reason_="standalone MetalVmPass needs an attribute buffer for custom VM reads";
+                reason_="standalone VmPass needs an attribute buffer for custom VM reads";
                 return false;
             }
         }
@@ -70,10 +74,9 @@ public:
             return false;
         }
         device_=device;
-        compute_=device_->createCompute({
-            kMetalVmKernel, "", "SpectraFX experimental GPU particle VM"});
+        compute_=compute::createPipeline(*device_,compute::emitter_code::runAlone(),"SpectraFX experimental GPU particle VM");
         if(!compute_.valid()) {
-            reason_="Metal VM compute creation: "+device_->lastError();
+            reason_="GPU VM compute creation: "+device_->lastError();
             shutdownResources();
             return false;
         }
@@ -87,16 +90,14 @@ public:
             return device_->createBuffer(desc);
         };
         code_=create(sizeof(Payload),&program,"SpectraFX VM bytecode");
-        std::array<float,8> zeros{};
-        params_=create(sizeof(zeros),zeros.data(),"SpectraFX VM params");
         uint32_t zero=0;
         errors_=create(sizeof(zero),&zero,"SpectraFX VM error count");
         snapshots_=create(size_t(maxParticleSlots)*sizeof(ParticleParams),
                           nullptr,"SpectraFX per-particle VM parameters");
         maxParticleSlots_=maxParticleSlots;
         uploadedSnapshots_.clear();
-        if(!code_.valid()||!params_.valid()||!errors_.valid()||!snapshots_.valid()) {
-            reason_="Metal VM buffer creation: "+device_->lastError();
+        if(!code_.valid()||!errors_.valid()||!snapshots_.valid()) {
+            reason_="GPU VM buffer creation: "+device_->lastError();
             shutdownResources();
             return false;
         }
@@ -129,7 +130,7 @@ public:
     }
 
     bool ready() const {return device_&&compute_.valid()&&code_.valid()
-                                &&params_.valid()&&errors_.valid()&&snapshots_.valid();}
+                                &&errors_.valid()&&snapshots_.valid();}
     const std::string& reason() const {return reason_;}
     // GPU error counter is device-resident; dispatch success does not imply
     // every VM expression succeeded. Host must read and handle errors.
@@ -146,28 +147,27 @@ private:
                       const std::array<float,8>& values,
                       const SourceParameters* sources) {
         if(!ready()||!particleStates.valid()) {
-            reason_="Metal VM not initialized or state buffer missing";
+            reason_="GPU VM not initialized or state buffer missing";
             return false;
         }
         if(stage!=program::Stage::Spawn && stage!=program::Stage::Update) {
-            reason_="Metal VM accepts only Spawn or Update";
+            reason_="GPU VM accepts only Spawn or Update";
             return false;
         }
         if(!program::number(dt)||dt<0.f) {
-            reason_="Metal VM timestep must be finite/nonnegative";
+            reason_="GPU VM timestep must be finite/nonnegative";
             return false;
         }
         for(float v:values)if(!program::number(v)) {
-            reason_="Metal VM parameter is nonfinite or out of range";
+            reason_="GPU VM parameter is nonfinite or out of range";
             return false;
         }
         if(!device_->gpuHealthy()||!device_->canUpdateSharedBuffers()) {
-            reason_="Metal VM dispatch requires a healthy frame outside render/compute passes";
+            reason_="GPU VM dispatch requires a healthy frame outside render/compute passes";
             return false;
         }
         if(particleCount==0)return true;
         const uint32_t zero=0;
-        device_->updateBuffer(params_,values.data(),sizeof(values));
         if(sources) {
             // Diff against this pass's last submitted snapshots. Blits run in
             // command queue order ahead of this compute dispatch.
@@ -197,15 +197,14 @@ private:
         }
         device_->updateBuffer(errors_,&zero,sizeof(zero));
         if(!device_->beginCompute(compute_)) {
-            reason_="Metal VM compute encoder unavailable";
+            reason_="GPU VM compute encoder unavailable";
             return false;
         }
         device_->setComputeBuffer(0,particleStates);
         device_->setComputeBuffer(1,code_);
-        device_->setComputeBuffer(2,params_);
-        device_->setComputeBuffer(3,errors_);
-        device_->setComputeBuffer(4,snapshots_);
-        DispatchUniforms u{particleCount,uint32_t(stage),dt,sources?1u:0u};
+        device_->setComputeBuffer(2,errors_);
+        device_->setComputeBuffer(3,snapshots_);
+        DispatchUniforms u{particleCount,uint32_t(stage),sources?1u:0u,0u,dt,{},values};
         device_->setComputeUniforms(&u,sizeof(u));
         device_->dispatch(particleCount);
         device_->endCompute();
@@ -217,16 +216,15 @@ private:
         if(device_) {
             if(compute_.valid())device_->destroyCompute(compute_);
             if(code_.valid())device_->destroyBuffer(code_);
-            if(params_.valid())device_->destroyBuffer(params_);
             if(errors_.valid())device_->destroyBuffer(errors_);
             if(snapshots_.valid())device_->destroyBuffer(snapshots_);
         }
-        compute_={};code_={};params_={};errors_={};snapshots_={};
+        compute_={};code_={};errors_={};snapshots_={};
         maxParticleSlots_=0;uploadedSnapshots_.clear();device_=nullptr;
     }
     gfx::Device* device_=nullptr;
     gfx::ComputeHandle compute_{};
-    gfx::BufferHandle code_{},params_{},errors_{},snapshots_{};
+    gfx::BufferHandle code_{},errors_{},snapshots_{};
     uint32_t maxParticleSlots_=0;
     std::vector<ParticleParams> uploadedSnapshots_;
     std::string reason_;

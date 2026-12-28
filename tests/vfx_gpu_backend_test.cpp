@@ -3,6 +3,7 @@
 #include "engine/fx/SpectraFX.h"
 #include "engine/fx/SpectraGpuFramePlan.h"
 #include <iostream>
+#include <map>
 #include <cstring>
 #include <vector>
 #include <stdexcept>
@@ -46,12 +47,14 @@ public:
         if(rejectStorageCopy)return false;
         copiedStorageBytes+=size;return !badOrder;
     }
-    uint32_t next=1,lastMode=99,lastDrawCount=0,liveSlotHandle=0;
+    uint32_t next=1,lastDrawCount=0,liveSlotHandle=0;
     uint32_t indirectArgsHandle=0,indirectCalls=0;
     std::array<float,8> lodUniforms{};
     size_t uploadBytes=0;
     std::vector<uint32_t> lastLiveSlots;
-    std::vector<uint32_t> stages;
+    std::map<uint32_t,std::string> kernels;
+    std::string kernel,stage;
+    std::vector<std::string> stages; // name of the kernel and its mode
 
     const gfx::DeviceInfo& info() const override{return description;}
     gfx::BufferHandle createBuffer(const gfx::BufferDesc& desc)override{
@@ -98,25 +101,31 @@ public:
     }
     bool gpuHealthy() const override {return healthy;}
     bool canUpdateSharedBuffers() const override {return !pass && !computing;}
-    gfx::ComputeHandle createCompute(const gfx::ComputeDesc&)override{return {next++};}
+    gfx::ComputeHandle createCompute(const gfx::ComputeDesc& d)override{
+        const std::string label=d.label?d.label:"",prefix="SpectraFX particles ";
+        kernels[next]=label.starts_with(prefix)?label.substr(prefix.size()):label;
+        return {next++};
+    }
     void destroyCompute(gfx::ComputeHandle)override{}
-    bool beginCompute(gfx::ComputeHandle)override{
+    bool beginCompute(gfx::ComputeHandle handle)override{
         if(!frame||pass||computing){badOrder=true;return false;}
-        computing=true;return true;
+        kernel=kernels[handle.id];computing=true;return true;
     }
     void setComputeBuffer(int,gfx::BufferHandle)override{
         if(!computing)badOrder=true;
     }
     void setComputeUniforms(const void* data,size_t size)override{
         if(!computing||size<64){badOrder=true;return;}
-        std::memcpy(&lastMode,static_cast<const uint8_t*>(data)+48,sizeof(uint32_t));
+        uint32_t mode=0;
+        std::memcpy(&mode,static_cast<const uint8_t*>(data)+48,sizeof(mode));
+        stage=kernel+" "+std::to_string(mode);
         constexpr size_t lodOffset=128; // cullControl and lodEye follow the view-projection matrix.
-        if(lastMode==12 && size>=lodOffset+sizeof(lodUniforms))
+        if(stage=="vertices 2" && size>=lodOffset+sizeof(lodUniforms))
             std::memcpy(lodUniforms.data(),static_cast<const uint8_t*>(data)+lodOffset,sizeof(lodUniforms));
     }
     void dispatch(uint32_t n,uint32_t=1)override{
         if(!computing||!n)badOrder=true;
-        stages.push_back(lastMode);
+        stages.push_back(stage);
     }
     void endCompute()override{if(!computing)badOrder=true;computing=false;}
     void beginFrame(int width,int height)override{frame=true;fbW_=width;fbH_=height;}
@@ -156,15 +165,17 @@ static void sparsePageOwnership(){
 }
 static void gpuOwnedFramePlan(){
     const auto plan=spectra::gpu_pipeline::gpuAllocationPlan(65536,128,true);
-    const std::vector<uint32_t> expected{10,8,11,13,12,5};
+    using spectra::gpu_pipeline::Phase;
+    const std::vector<Phase> expected{Phase::ReserveFreeSlots,Phase::AllocateSpawn,Phase::Spawn,Phase::MoveAliveList,
+        Phase::UpdateAliveList,Phase::PublishAliveList,Phase::RenderAliveList,Phase::PublishIndirectArgs};
     check(plan.count==expected.size(),"GPU allocation dispatch count");
-    for(size_t i=0;i<expected.size();++i)check(plan.dispatches[i].shaderMode==expected[i],"GPU allocation phase ordering");
+    for(size_t i=0;i<expected.size();++i)check(plan.dispatches[i].phase==expected[i],"GPU allocation phase ordering");
     check(!spectra::gpu_pipeline::gpuAllocationPlan(16,17,true).needsCompute(),"invalid birth budget accepted");
     check(plan.dispatches[0].threads==1&&plan.dispatches[1].threads==128,"reservation still scans capacity");
     const auto noBirth=spectra::gpu_pipeline::gpuAllocationPlan(65536,0,false);
-    check(noBirth.count==5&&noBirth.dispatches[0].shaderMode==10&&
-          noBirth.dispatches[1].shaderMode==11&&noBirth.dispatches[2].shaderMode==13&&
-          noBirth.dispatches[3].shaderMode==12&&noBirth.dispatches[4].shaderMode==5,
+    check(noBirth.count==5&&noBirth.dispatches[0].phase==Phase::ReserveFreeSlots&&
+          noBirth.dispatches[1].phase==Phase::UpdateAliveList&&noBirth.dispatches[2].phase==Phase::PublishAliveList&&
+          noBirth.dispatches[3].phase==Phase::RenderAliveList&&noBirth.dispatches[4].phase==Phase::PublishIndirectArgs,
           "no-birth frame must compact list without spawning");
 }
 int main() {
@@ -247,7 +258,7 @@ int main() {
     check(mock.stages.empty(),"compute dispatched with rejected staging");
     mock.rejectStorageUpload=false;
     check(emitter.step(1.f/60.f),"GPU queue compute step failed");
-    check(mock.stages==std::vector<uint32_t>({0,1,2}),
+    check(mock.stages==std::vector<std::string>({"birth 1","step 0","vertices 0"}),
           "GPU dispatch order must be spawn, integrate, expand");
     mock.beginPass(gfx::PassDesc{});
     emitter.draw();
@@ -360,7 +371,7 @@ int main() {
     indirectDevice.beginFrame(800,600);
     check(indirectParticles.burstAt({0,2,0}),"indirect GPU spawn");
     check(indirectParticles.step(1.f/60.f),"indirect GPU step");
-    check(indirectDevice.stages==std::vector<uint32_t>({3,0,1,4,5}),
+    check(indirectDevice.stages==std::vector<std::string>({"draw command 0","birth 1","step 0","vertices 1","draw command 1"}),
           "GPU indirect passes must reset,spawn,integrate,compact,write args");
     check(indirectDevice.lastLiveSlots.empty(),
           "GPU-resident compact mode must not upload CPU survivor list");
@@ -403,7 +414,7 @@ int main() {
     noIndirect.beginFrame(800,600);
     check(fallbackGather.burstAt({0,2,0}),"fallback gather burst");
     check(fallbackGather.step(1.f/60.f),"fallback gather step");
-    check(noIndirect.stages==std::vector<uint32_t>({0,1,2}) &&
+    check(noIndirect.stages==std::vector<std::string>({"birth 1","step 0","vertices 0"}) &&
           noIndirect.lastLiveSlots.size()==config.burst,
           "fallback must retain CPU-published live-slot map");
     noIndirect.beginPass(gfx::PassDesc{});
@@ -426,7 +437,7 @@ int main() {
     culled.setView(frameView);
     cullDevice.beginFrame(800,600);
     check(culled.burstAt({0,2,0})&&culled.step(0.f),"GPU-owned cull step");
-    check(cullDevice.stages==std::vector<uint32_t>({10,8,11,13,12,5}),"GPU-owned cull dispatch order");
+    check(cullDevice.stages==std::vector<std::string>({"admit births 0","places of births 0","birth 2","step 1","list of living 0","admit births 1","vertices 2","draw command 2"}),"GPU-owned cull dispatch order");
     culled.setView(frameView); // unchanged view must not invalidate
     cullDevice.beginPass(gfx::PassDesc{});culled.draw();cullDevice.endPass();
     check(cullDevice.indirectCalls==1,"same view did not draw");
@@ -485,7 +496,7 @@ int main() {
     growthDevice.rejectStorageCopy=false;growthDevice.stages.clear();
     check(growth.step(0.f)&&growth.allocatedCapacity()==512&&growth.stats().gpuPhysicalGrowths==1,
           "physical growth retry failed");
-    check(growthDevice.stages==std::vector<uint32_t>({14,15,10,8,11,13,12,5}),"growth publish ordering");
+    check(growthDevice.stages==std::vector<std::string>({"more room 0","more room 1","admit births 0","places of births 0","birth 2","step 1","list of living 0","admit births 1","vertices 2","draw command 2"}),"growth publish ordering");
     check(growth.stats().gpuBytes>initialBytes&&growth.stats().gpuGrowthCopiedBytes==growthDevice.copiedStorageBytes,
           "growth accounting");
     // Reset can reclaim without reading or copying live state.

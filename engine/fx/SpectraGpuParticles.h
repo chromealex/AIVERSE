@@ -4,6 +4,8 @@
 // lifetime, gravity, drag and size. CPU fallback reuses fx::ParticleSystem.
 // GPU simulation/vertices never round-trip to CPU during normal frames.
 #pragma once
+#include "SpectraGpuFramePlan.h"
+#include <initializer_list>
 #include "SpectraDepthCollision.h"
 #include "SpectraGpuCollisionEvents.h"
 
@@ -401,7 +403,7 @@ private:
     static_assert(sizeof(ExpandedSourceVertex)==56);
     struct Uniforms {
         render::float4 gravityDt, rightSize, up;
-        std::array<uint32_t,4> meta;
+        std::array<uint32_t,4> meta; // mode of the kernel, places, how many of the call, how many the CPU lists
         float cullViewProj[16]{};
         render::float4 cullControl{}; // x: valid culling view; yz: viewport pixels; w: LOD far distance
         render::float4 lodEye{}; // xyz: camera position; w: LOD near distance
@@ -409,6 +411,7 @@ private:
         render::float4 collisionResponse{}; // bounce, dampen, radius scale, SDF offset+1 (0 disables)
         float depthViewProj[16]{},depthInverse[16]{};
         render::float4 depthControl{},depthEye{};
+        std::array<uint32_t,4> flags{}; // curves (1 size, 2 color, 4 drag), 1 with source owners, where they start, words of a vertex
     };
     struct DrawUniforms {
         float viewProj[16];
@@ -419,7 +422,7 @@ private:
     static_assert(sizeof(ProgramParams)==32);
     static_assert(sizeof(ProgramAttributes)==32);
     static_assert(sizeof(Vertex)==40);
-    static_assert(sizeof(Uniforms)==352);
+    static_assert(sizeof(Uniforms)==368);
     static_assert(sizeof(DrawUniforms)==144);
     struct GraphDrawUniforms {DrawUniforms base;std::array<render::float4,kGraphLiveAppearanceLimit> keys,tints;};
     static_assert(sizeof(GraphDrawUniforms)==656);
@@ -434,7 +437,13 @@ private:
     void retireAllocationCharge(size_t bytes,uint64_t fence);
     bool shrinkEmptyGpuAllocation();
     void serviceGpuIdleReclaim(uint32_t pendingBirths);
-    void bindGpuAllocationBuffers();
+    // The kernels of engine/compute/shaders/emitter.fdg. Their pipelines are made when first needed.
+    enum Step : uint8_t {Admit,GivePlaces,Birth,Move,GatherLiving,Kill,KillSource,Grow,Command,Draw,PackRows,PackLists,StepCount};
+    bool prepare(Step step);
+    bool beginStep(Step step,std::initializer_list<gfx::BufferHandle> buffers,const void* uniforms,size_t bytes);
+    bool endStep(bool dispatched);
+    bool runPhase(const gpu_pipeline::Dispatch& phase,Uniforms& u);
+    Uniforms frameUniforms(float dt);
     bool initGpu();
     bool initCpu();
     void releaseGpu();
@@ -452,19 +461,21 @@ private:
     ComputeBackend backend_ = ComputeBackend::Cpu;
     fx::ParticleSystem cpu_;
     int cpuEffect_ = -1;
-    gfx::ComputeHandle compute_,compactAllocationCompute_,volumeDragCompute_;
+    std::array<gfx::ComputeHandle,StepCount> steps_{};
+    bool stepsBegun_=false; // since the last upload: a failure after it leaves the particles in an unknown state
+    gfx::ComputeHandle volumeDragCompute_;
     gfx::ShaderHandle vertexShader_;
     gfx::PipelineHandle pipeline_;
     gfx::BufferHandle states_, seeds_, slots_, vertices_, indices_, liveSlots_;
     gfx::BufferHandle gpuAliveCurrent_,gpuAliveNext_,gpuDispatchArgs_;
     gfx::BufferHandle gpuSourceOwners_; // uint2 per physical slot, GPU-owned mode only
-    gfx::BufferHandle killSlots_; // 4 bytes per dead physical slot, scatter mode 6
+    gfx::BufferHandle killSlots_; // 4 bytes per dead physical slot
     gfx::BufferHandle aliveCounter_, gpuDrawArgs_;
     gfx::BufferHandle seedProgramParams_, stateProgramParams_, gpuVmPayload_;
-    gfx::BufferHandle graphSources_; // 4 material lanes + optional immutable SDF, slot 13
+    gfx::BufferHandle graphSources_; // 4 material lanes + optional immutable SDF
     std::shared_ptr<SharedSdfGpuPayload> sharedSdfPayload_;
     gfx::BufferHandle vmErrors_;
-    gfx::BufferHandle stateAttributes_; // compute slot 11, 8 scalar VM registers/particle
+    gfx::BufferHandle stateAttributes_; // 8 scalar VM registers/particle
     gfx::TextureHandle texture_,volumeTexture_,drawVolumeDepth_,volumeBrickMap_;
     render::float4 volumeSparseControl_{};
     gfx::ComputeHandle volumeSortCompute_{};

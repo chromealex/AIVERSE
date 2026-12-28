@@ -18,6 +18,8 @@
 #include "engine/compute/shaders/generated/delaunay_fan.h"
 #include "engine/compute/shaders/generated/dents.h"
 #include "engine/compute/shaders/generated/depth_pyramid.h"
+#include "engine/compute/shaders/generated/emitter.h"
+#include "engine/compute/shaders/generated/emitter_code.h"
 #include "engine/compute/shaders/generated/flat_query.h"
 #include "engine/compute/shaders/generated/flat_vision.h"
 #include "engine/compute/shaders/generated/fracture_cells.h"
@@ -154,6 +156,19 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"dents pushPoints", dents::pushPoints()},
         {"depth_pyramid build", depth_pyramid::build()},
         {"depth_pyramid query", depth_pyramid::query()},
+        {"emitter admit", emitter::admit()},
+        {"emitter givePlaces", emitter::givePlaces()},
+        {"emitter birth", emitter::birth()},
+        {"emitter stepSparks", emitter::stepSparks()},
+        {"emitter gatherLiving", emitter::gatherLiving()},
+        {"emitter kill", emitter::kill()},
+        {"emitter killSource", emitter::killSource()},
+        {"emitter grow", emitter::grow()},
+        {"emitter command", emitter::command()},
+        {"emitter draw", emitter::draw()},
+        {"emitter packRows", emitter::packRows()},
+        {"emitter packLists", emitter::packLists()},
+        {"emitter_code runAlone", emitter_code::runAlone()},
         {"flat_query query", flat_query::query()},
         {"flat_query reset", flat_query::reset()},
         {"flat_vision see", flat_vision::see()},
