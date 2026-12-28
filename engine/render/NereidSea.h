@@ -434,7 +434,7 @@ void main(){ int r=gl_VertexID/33, s=gl_VertexID%33+(int(uGrid.w)+gl_InstanceID)
     if(d<.9&&space<8.&&uMore.x>0.){ float b=length(rise), reach=seaReach(b,open.y), top=(1.-uRows.z)*2.6*reach*smoothstep(16.,9.,l*l*uB.w/max(uUp.w,.3)), z=-d;
       // Behind a bank the surf runs up by millimetres and the swell still lifts the sea by more: the mesh stays water there, or a flat bank is flooded cell by cell.
       float lift=smoothstep(.008,.02,reach); vLie=vec2(m.z*(1.-smoothstep(.02,.05,reach)),smoothstep(.02,.05,reach));
-      if(lift>0.&&top>.01&&z<top){ float on=smoothstep(.4,.1,d)*lift; vSand=(smoothstep(.7,.4,d)+smoothstep(.1,-.05,d))*lift; m.xy*=1.-on;
+      if(lift>0.&&top>.01&&z<top){ float on=smoothstep(.4,.1,d)*lift; vSand=smoothstep(.7,.4,d)+smoothstep(.1,-.05,d); m.xy*=1.-on;
         // Under an eye that lies on the sand as well, or it looks at bare sand below the film.
         float lie=z+(.08+space*(.03+.6*min(b,.3)))*on, eye=uUp.w-.03; if(z<eye) lie=min(lie,mix(z,eye,.7)); m.z=mix(m.z,max(m.z,lie),lift); nearer=lift*mix(.5*smoothstep(.9,.5,d),1.,on)*min(.3+.02*l,.3*l); } } }
   vStill=p; vPos=p+wEast.xyz*m.x+wNorth.xyz*m.y+up*m.z; vec3 g=place(vPos*(1.-nearer/max(length(vPos),1e-3))/uClip.w);       // nearer along its own ray: the drawn sand has small forms the bed around the eye does not know
@@ -456,6 +456,8 @@ float shoreMix(vec4 h,vec2 q){ vec4 w=vec4((1.-q.x)*(1.-q.y),q.x*(1.-q.y),(1.-q.
 // far behind: the ray passes over the deep and meets an island, or its shallows, under the horizon. Nor land far before it: a rock is no shore of the sea behind it.
 bool farPoint(vec2 uv,float h,vec3 d,float dist){ if(h>5e4) return false; if(h<-90.||dist>2e5) return true; ivec2 z=textureSize(tex5,0); float steep=max(-dot(d,normalize(uUp.xyz*(uUp.w+uA.w)+d*dist)),.002);
   float t=lensFar(1.-texelFetch(tex5,clamp(ivec2(uv*vec2(z)),ivec2(0),z-1),0).r,lensAlong(d)); return h>0.&&t<dist*.85?false:t<dist*1.05+max(-h,0.)*1.3/steep; }
+// The ground of this very point of the picture stands far before the water at `dist`: there it hides the sea.
+bool landBefore(vec2 uv,vec3 d,float dist){ ivec2 z=textureSize(tex5,0); return lensFar(1.-texelFetch(tex5,clamp(ivec2(uv*vec2(z)),ivec2(0),z-1),0).r,lensAlong(d))<dist*.85; }
 )";
     // The ground as a sheet of its own: colour, height over the sea.
     static constexpr const char* kGiven=R"(vec4 sheetAt(vec2 uv){ return textureLod(tex6,uv,0.); }
@@ -524,7 +526,7 @@ void main(){ vec3 vP=vPos, calm=vStill, V=-normalize(vPos), up=normalize(uUp.xyz
   bool below=uLost.w>.5; float mu=dot(up,uSun.xyz), r=uA.w;
   // Near and flat to the water the depth comes from the bed around the eye, from above from the ground's sheet: it is finer there.
   // Where the picture shows no ground (a small island on an endless sea), the bed is the one the host told.
-  float shore=-60.; vec4 sheet=vec4(0.); if(uMore.x>0.){ if(dist>500.) sheet=sheetFar(uv,-V,dist,shore); else { sheet=sheetAt(uv); shore=shoreAt(uv); } } vec3 col=uMore.x>0.&&dist>200.?seaUnder(calm,up,sheet.a,uv):vec3(uv,0.); col.z*=smoothstep(200.,500.,dist); if(col.z>0.){ vec4 s=sheetAt(col.xy); sheet=sheet.a>5e4?s:mix(sheet,s,col.z); }
+  float shore=-60.; vec4 sheet=vec4(0.); if(uMore.x>0.){ if(dist>500.){ sheet=sheetFar(uv,-V,dist,shore); float own=shoreAt(uv); if(own>0.&&textureSize(tex5,0).x>=int(uSize.x*.9)&&landBefore(uv,-V,dist)) shore=sheet.a=own; } else { sheet=sheetAt(uv); shore=shoreAt(uv); } } vec3 col=uMore.x>0.&&dist>200.?seaUnder(calm,up,sheet.a,uv):vec3(uv,0.); col.z*=smoothstep(200.,500.,dist); if(col.z>0.){ vec4 s=sheetAt(col.xy); sheet=sheet.a>5e4?s:mix(sheet,s,col.z); }
   bool none=sheet.a>5e4; if(none) sheet=vec4(0.,0.,0.,-4e3);
   float far=uMore.x>0.?max(max(smoothstep(4e3,8e3,dist),1.-uMore.z),none?0.:smoothstep(.12,.35,dot(up,V))*smoothstep(80.,300.,dist)):0., dep=4e3, dc=4e3; if(uRows.y>0.5) far=1.; vec2 rise=vec2(0.), open=vec2(1.);
   if(far<1.){ float lv=bedOf(q,pix); dep=-bedAt(q,lv); if(dep<20.&&dist<4e3){ vec3 b=bedSoft(q,min(max(lv,.5)+1.,5.)); dc=-b.x; rise=b.yz; } }
@@ -537,7 +539,8 @@ void main(){ vec3 vP=vPos, calm=vStill, V=-normalize(vPos), up=normalize(uUp.xyz
   // The last way of a wave, on the sand itself: a film of water with its foam, going up and back, and the wet sand it leaves.
   float sand=0.; vec4 run=vec4(0.); if(!below&&uMore.x>0.&&uMore.z>0.&&!none&&vSand>0.&&shore>-.17){ float t=groundFar(uv,-V); vec2 g=seaQ(-V*t), slip, slope; float gp=t*uB.w, lv=bedOf(g,gp); slope=bedSoft(g,min(max(lv,.5)+1.,5.)).yz;
     float h=mix(shore,bedAt(g,lv),.8); vec4 w=seaSwash(g,h,slope,beachOpen(g,lv,slope,h).y,gp,slip);      // mostly the bed: every ripple of the sand would cut a tooth into the edge
-     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand)*vLie.y; if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,mesh*mesh*uB.w/max(uUp.w,.3)); if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
+     // Where that way fades out behind a bank, sand above the waves is dry: the mesh over it is no water, or its cells stand on the beach as dark teeth.
+     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand); float edge=max(length(slope)*gp*2.,.004); wet*=1.-sand*smoothstep(-edge,edge,shore-vLie.x); sand*=vLie.y; if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,mesh*mesh*uB.w/max(uUp.w,.3)); if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
   if(below){ o=vec4(seaOut(fromBelow(up,V,M,dist,sqrt((sl.z+sl.w)*.5)+.01)),1.); return; }
   // The sheet may have half the points of the picture: from orbit the water reaches one of them over the shore, for the ground leaves it a gap there.
   float cov=1.; if(uMore.x>0.){ float w=clamp(fwidth(shore)*.6,.02,30.); float edge=shore; if(dist>3e4){ vec2 z=1.2/vec2(textureSize(tex6,0)); for(int i=0;i<4;i++){ float e=shoreAt(uv+z*vec2(i<2?1.:-1.,(i&1)==0?1.:-1.)); if(e>-60.5) edge=min(edge,e); } w=clamp(w,.02,8.); }

@@ -178,9 +178,9 @@ void shelter(gfx::Device& d) {
     const auto frame=[&](double x,double z){d.beginFrame(16,16);const double v=open(x,z);d.endFrame();return v;};
     frame(5e6,30);for(;frames<4000&&(std::fabs(slow-bay)>.02||std::fabs(still-far)>.02);++frames){slow=frame(900,-320);still=s.open({0,1e9,-200});}
     for(int i=0;i<1600;++i)frame(900,-320);
-    asked=0;for(int i=0;i<60;++i)frame(900,-320);
+    asked=0;for(int i=0;i<60;++i)frame(900,-320);      // one level in its turn and the places probed on the two levels by the eye
     std::printf("a little in every frame: the bay %.2f and the pond %.2f after %d frames, then %ld questions about the ground in a frame\n",slow,still,frames,asked/60);
-    require(frames<4000&&asked<=60*256,"the bed is learnt a little at a time and then left in peace");
+    require(frames<4000&&asked<=60*(256+2*24),"the bed is learnt a little at a time and then left in peace");
     d.waitIdle();s.shutdown(d);
     std::printf("waves of the open sea: beach %.2f, pond %.2f, bay with a mouth %.2f\n",beach,pond,bay);
     std::printf("waves in winter: deep in the ice %.3f, behind its edge %.2f, open water %.2f, after the thaw %.2f\n",pack,edge,lee,thaw);
@@ -323,6 +323,20 @@ void murk(gfx::Device& d) {
     require(near[0]>near[2]&&bloom[1]>bloom[0]+10&&bloom[1]>bloom[2]+5&&far[2]>far[0],"a diver sees water of the colour it was measured to have");
     for(size_t i=0;i<3;++i)require(std::fabs(old[i]-clear[i])<1,"without SeaHost::murk nothing changes");
 }
+// The sheltered side of the island, where the run up the sand fades out: the edge of the sea is a line, and no cell of its mesh stands on the dry sand over it.
+void lee(gfx::Device& d) {
+    Shot s;s.eye={60,7,20};s.pitch=-.1745f;s.yaw=3.14159f;s.w=1600;s.h=900;s.sea=false;const Image dry=take(d,s);s.sea=true;const Image now=take(d,s);
+    const float half=std::tan(.95f/2);const quat turn=quat::axisAngle({0,1,0},s.yaw)*quat::axisAngle({1,0,0},s.pitch);long sand=0,dark=0;
+    for(int y=500;y<580;++y)for(int x=400;x<1200;++x) {
+        const float3 way=turn.rotate(normalize(float3{((float(x)+.5f)/float(s.w)*2-1)*half*float(s.w)/float(s.h),(1-(float(y)+.5f)/float(s.h)*2)*half,-1}));
+        float t=5,h=0;for(;t<80;t+=.02f){h=ground(s.eye.x+way.x*t,s.eye.z+way.z*t);if(s.eye.y+way.y*t<=h)break;}
+        if(t>=80||h<.08f||h>.6f)continue;
+        const auto at=(size_t(y)*size_t(s.w)+size_t(x))*4;double off=0;for(size_t c=0;c<3;++c)off+=std::fabs(double(now.p[at+c])-double(dry.p[at+c]));
+        ++sand;dark+=off>12;
+    }
+    std::printf("sheltered beach: %ld of %ld points of dry sand lie under water\n",dark,sand);
+    require(sand>5000&&dark<10,"the edge of a sheltered sea is a line, not teeth");
+}
 // The last way of a wave: up the sand over the still sea and back, foam at its edge, wet sand after it. Seen from right above, so that each pixel is a known place.
 void runUp(gfx::Device& d) {
     Shot s;s.eye={0,24,-44};s.pitch=-1.5707f;s.sea=false;const Image dry=take(d,s);s.sea=true;
@@ -342,7 +356,7 @@ void runUp(gfx::Device& d) {
     require(wet>.5,"sand stays wet between the waves");require(most>.15,"water runs up the sand and back");require(high<1,"dry sand stays as it was");
 }
 void checks(gfx::Device& d) {
-    heights(d);shelter(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);beneath(d);surf(d);murk(d);runUp(d);
+    heights(d);shelter(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);beneath(d);surf(d);murk(d);lee(d);runUp(d);
     for(const bool hdr:{false,true}) {
         const std::string mode=hdr?" (HDR)":" (LDR)";
         // Over the open sea, from the beach: water under the horizon, the land above it as it was.
