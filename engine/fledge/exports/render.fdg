@@ -15,6 +15,7 @@ use model_files
 use pose
 use pose_play as plays
 use pose_rules as rules
+use pose_search as motion
 use strata
 use strata_seams
 use subsurface
@@ -747,4 +748,60 @@ fn _tile(heights, normals: [f32], width, height: int, given: bool) -> macro_surf
 
 @export(nemi_fdg_play_second_time) fn play_second_time(t: plays.PlayTrack, first, second: f32) -> f32 {
 	return plays.second_time(t, first, second)
+}
+
+// Without numbers the use of shapes stays.
+@export(nemi_fdg_pose_come_from) fn pose_come_from(rows: [pose.Row], numbers: [f32], other: [pose.Row], other_numbers: [f32], part: f32) {
+	pose.come_from(pose.Pose { rows: rows, numbers: numbers }, pose.Pose { rows: other, numbers: other_numbers }, part)
+}
+
+// Motion matching (engine/render/AnimationMotion.h). The lists of the settings come through the calls.
+@export(nemi_fdg_motion_read) fn motion_read(text: str, node, clip: fn(str) -> int, vector: fn(str) -> bool, bone: fn(int), trail: fn(f32, str, str),
+	use_clip: fn(int, bool), weight: fn(f32)) -> motion.SearchRules! {
+	let set = motion.read(json.parse(text)?, motion.Known { node: node, clip: clip, vector: vector })?
+	for b in set.bones { bone(b) }
+	for t in set.trails { trail(t.time, t.parameter, t.facing) }
+	for c in set.clips { use_clip(c.clip, c.loop) }
+	for w in set.weights { weight(w) }
+	return set.rules
+}
+
+@export(nemi_fdg_motion_moments) fn motion_moments(length, fps: f32) -> int! {
+	return motion.moments(length, fps)
+}
+
+// The row of a moment, or only what is known of its bones.
+@export(nemi_fdg_motion_features) fn motion_features(bind: [pose.Row], parents, order: [int], clip: [pose.ClipTrack], times: [f32], threes: [vec3],
+	fours: [vec4], length: f32, set: motion.SearchRules, bones: [int], trails: [motion.TrailTime], loop: bool, time: f32, out: [f32]) {
+	let rig = pose.Rig { bind: bind, parents: parents, order: order, joints: [], back: [] }
+	let m = motion.mover(rig, clip, pose.ClipNumbers { times: times, values: times, threes: threes, fours: fours }, length)
+	if len(trails)>0 {
+		motion.features(m, set, bones, trails, loop, time, out)
+	} else {
+		motion.bones(m, bones, set.root, set.fps, time, array(len(parents), mat4(1.0)), out)
+	}
+}
+
+@export(nemi_fdg_motion_room) fn motion_room(count, width: int) -> int {
+	return motion.room(count, width)
+}
+
+@export(nemi_fdg_motion_ready) fn motion_ready(rows, weights, out: [f32]) {
+	motion.ready(rows, weights, out)
+}
+
+@export(nemi_fdg_motion_search) fn motion_search(set: motion.SearchRules, moments: [motion.Moment], rows, wish, weights: [f32], now: motion.Moment) -> motion.MotionFound {
+	return motion.search(set, moments, rows, wish, weights, now)
+}
+
+@export(nemi_fdg_motion_go_on) fn motion_go_on(set: motion.SearchRules, now: motion.MotionNow, seconds, length: f32, loop: bool) -> motion.MotionNow {
+	return motion.go_on(set, now, seconds, length, loop)
+}
+
+@export(nemi_fdg_motion_other) fn motion_other(set: motion.SearchRules, now: motion.MotionNow, found: motion.MotionFound, m: motion.Moment) -> bool {
+	return motion.other(set, now, found, m)
+}
+
+@export(nemi_fdg_motion_flat) fn motion_flat(v, other: vec3) -> vec3 {
+	return motion.flat(v, other)
 }

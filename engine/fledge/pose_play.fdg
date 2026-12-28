@@ -59,7 +59,7 @@ fn _rate(fade: f32) -> f32 {
 }
 
 // The rest of a division, exactly, with the sign of `a` as with fmod of C.
-fn _around(a, length: f32) -> f32 {
+fn around(a, length: f32) -> f32 {
 	let x = abs(f64(a))
 	let y = f64(length)
 	var rest = x-math.floor(x/y)*y
@@ -74,7 +74,7 @@ fn towards(x, target, step: f32) -> f32 {
 
 fn _start(time, length: f32, loop: bool) -> f32 {
 	if !(length>0.0)||!_finite(time) { return 0.0 }
-	return loop ? _around(max(0.0, time), length) : _between(time, 0.0, length)
+	return loop ? around(max(0.0, time), length) : _between(time, 0.0, length)
 }
 
 value struct PlayWish {
@@ -162,7 +162,7 @@ fn _on(t: PlayTrack, seconds: f32, clips: Clips) -> PlayTrack {
 	if !(length>0.0) {
 		out.time = 0.0
 	} else if t.loop {
-		out.time = _around(out.time, length)
+		out.time = around(out.time, length)
 		if out.time<0.0 { out.time += length }
 	} else {
 		out.time = _between(out.time, 0.0, length)
@@ -175,7 +175,7 @@ fn go_on(layers: [PlayLayer], extras: [PlayExtra], seconds: f32, clips: Clips) {
 		let e = extras[i]
 		if e.clip>=0 {
 			let length = clips.length(e.clip)
-			extras[i].time = length>0.0 ? _around(e.time+seconds, length) : 0.0
+			extras[i].time = length>0.0 ? around(e.time+seconds, length) : 0.0
 		}
 		extras[i].weight = towards(e.weight, e.target, seconds*e.rate)
 	}

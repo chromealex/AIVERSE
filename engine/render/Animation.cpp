@@ -1,6 +1,5 @@
-#include "Animation.h"
+#include "PoseCalls.h"
 #include "SunShadowBakedSource.h"
-#include "engine/fledge/Call.h"
 
 #include <algorithm>
 #include <array>
@@ -9,44 +8,7 @@
 
 // The poses are made in Fledge: engine/fledge/pose.fdg, pose_play.fdg and pose_rules.fdg.
 namespace nemi::render {
-using namespace fledge::detail;
-
-struct PackedChannels {
-    std::vector<ClipTrack> tracks;
-    std::vector<float> numbers;
-};
-
 namespace {
-static_assert(sizeof(NodePose) == sizeof(Row) && offsetof(NodePose, r) == offsetof(Row, turn) && offsetof(NodePose, s) == offsetof(Row, size) &&
-              offsetof(NodePose, w) == offsetof(Row, bends));
-static_assert(sizeof(mat4) == sizeof(::mat4) && alignof(mat4) >= alignof(::mat4));
-static_assert(int(AnimChannel::Translation) == Path_Place && int(AnimChannel::Rotation) == Path_Turn && int(AnimChannel::Scale) == Path_Size &&
-              int(AnimChannel::Weights) == Path_Bend);
-static_assert(int(AnimChannel::Step) == Join_Steps && int(AnimChannel::Linear) == Join_Lines && int(AnimChannel::CubicSpline) == Join_Curves);
-
-fl_arr_f32 numbers(std::span<const NodePose> pose) {
-    return {const_cast<float*>(reinterpret_cast<const float*>(pose.data())), int64_t(pose.size() * (sizeof(NodePose) / sizeof(float)))};
-}
-
-::mat4 given(const mat4& m) {
-    ::mat4 out;
-    std::memcpy(&out, &m, sizeof out);
-    return out;
-}
-
-// The values of a clip once more, in threes and in fours.
-fl_arr_vec3 threes(std::span<const float> list) {
-    return {reinterpret_cast<vec3*>(const_cast<float*>(list.data())), int64_t(list.size() / 3)};
-}
-
-fl_arr_vec4 fours(std::span<const float> list) {
-    return {reinterpret_cast<vec4*>(const_cast<float*>(list.data())), int64_t(list.size() / 4)};
-}
-
-fl_arr_int whole(std::span<const int> list) {
-    return {const_cast<int*>(list.data()), int64_t(list.size())};
-}
-
 fl_arr_u8 bytes(const std::vector<uint8_t>* mask) {
     return mask ? fl_arr_u8{const_cast<uint8_t*>(mask->data()), int64_t(mask->size())} : fl_arr_u8{nullptr, 0};
 }
@@ -74,6 +36,8 @@ ClipTrack track(const AnimChannel& c, size_t times, size_t values) {
     return t;
 }
 
+} // namespace
+
 PackedChannels packed(const AnimClip& clip) {
     PackedChannels out;
     size_t count = 0;
@@ -97,6 +61,7 @@ PackedChannels packed(const AnimClip& clip) {
     return out;
 }
 
+namespace {
 // The parents are kept from call to call of a thread: a model has them only one by one in its nodes.
 const std::vector<int>& parentsOf(const Model& m) {
     thread_local std::vector<int> parents;
@@ -108,7 +73,7 @@ const std::vector<int>& parentsOf(const Model& m) {
 void put(const AnimClip& clip, float t, Pose& pose, float w, const std::vector<uint8_t>* mask, bool added) {
     if (!(w > 0) || (mask && mask->empty())) return;
     const auto play = [&](std::span<const ClipTrack> tracks, std::span<const float> times, std::span<const float> values) {
-        nemi_fdg_pose_sample(items(std::span(pose)), numbers(pose), items(tracks), view(times), view(values), threes(values), fours(values), t, w,
+        nemi_fdg_pose_sample(rows(pose), numbers(pose), items(tracks), view(times), view(values), threes(values), fours(values), t, w,
                              bytes(mask), added);
     };
     if (const PackedChannels* p = clip.packed.get()) return play(p->tracks, p->numbers, p->numbers);
@@ -145,7 +110,7 @@ void sampleClipAdditive(const AnimClip& clip, float t, Pose& pose, float w) {
 
 void worldMatrices(const Model& m, const Pose& pose, std::vector<mat4>& world) {
     world.resize(m.nodes.size());
-    nemi_fdg_pose_place(items(std::span(pose)), whole(parentsOf(m)), whole(m.order), items(std::span(world)));
+    nemi_fdg_pose_place(rows(pose), whole(parentsOf(m)), whole(m.order), items(std::span(world)));
 }
 
 void paletteMatrices(const Model& m, const Skin& skin, const Primitive& prim, const std::vector<mat4>& world, std::vector<mat4>& out) {
@@ -177,8 +142,7 @@ quat rotationOf(const mat4& m) {
 
 void solveTwoBoneIK(const Model& m, Pose& pose, std::vector<mat4>& world, int a, int b, int c, float3 target, float3 pole, float weight) {
     if (m.nodes.size() != pose.size() || world.size() != pose.size()) return;
-    nemi_fdg_pose_reach(items(std::span(pose)), items(std::span(world)), whole(parentsOf(m)), whole(m.order), a, b, c, {target.x, target.y, target.z},
-                        {pole.x, pole.y, pole.z}, weight);
+    nemi_fdg_pose_reach(rows(pose), items(std::span(world)), whole(parentsOf(m)), whole(m.order), a, b, c, given(target), given(pole), weight);
 }
 
 bool prepareAnimationBake(Model& m, float fps, int maxRows) {
@@ -387,7 +351,7 @@ void Animator::evaluate(const AnimatorPlayback& playback, Pose& pose) {
         if (s.clip < 0) { // back to the pose without any clip
             Pose bind;
             bindPose(*playback.model_, bind);
-            nemi_fdg_pose_mix(items(std::span(pose)), items(std::span(bind)), s.weight);
+            nemi_fdg_pose_mix(rows(pose), rows(bind), s.weight);
             continue;
         }
         const std::vector<uint8_t>& mask = playback.layers_[s.layer].mask;
@@ -439,7 +403,7 @@ void applyProcedural(const std::vector<ProcAnim>& mods, const ProcInputs& in, st
     now.shift = in.phase; now.state = int32_t(in.state); now.aims = in.hasTarget;
     const ::mat4 out = nemi_fdg_pose_rules(items(std::span(rules)), now, view(std::span(in.eventAge)),
                                            view(std::span(in.wheelLift, in.wheelLift ? in.wheelCount : 0)), items(std::span(rt)),
-                                           items(std::span(pose)), given(objectXf));
+                                           rows(pose), given(objectXf));
     std::memcpy(objectXf.m, &out, sizeof out);
 }
 

@@ -19,7 +19,7 @@ scenes. Tests: `tests/fledge/subsurface.cpp`, `macro_profile.cpp`, `macro_plan.c
 
 NOT RUN: a frame, Studio, the client, MSVC, macOS, iOS, Android, WebAssembly.
 
-Slower than the C++, to fix first (owner: not slower): GLB, STL, STRATA, the check of a MACRO profile, a grain, rows and presets of light inside,
+Slower than the C++, to fix first (owner: not slower): the check of a MACRO profile, a grain, rows and presets of light inside,
 a point of a MACRO picture. Numbers: docs/fledge/render.md.
 
-Next: these speeds, pictures for MACRO of a glTF, animation.
+Next: fledge-render-animation-1.md.

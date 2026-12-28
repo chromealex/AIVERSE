@@ -253,6 +253,29 @@ fn mix_all(a, b: [Row], t: f32) {
 	}
 }
 
+// A pose on the way from another one to itself: with a part of 0 it is the other. The shapes count only if both have numbers.
+fn come_from(p, other: Pose, part: f32) {
+	for n in 0..min(len(p.rows), len(other.rows)) {
+		let place = other.rows[n].place
+		let size = other.rows[n].size
+		p.rows[n].place = place+(p.rows[n].place-place)*part
+		p.rows[n].size = size+(p.rows[n].size-size)*part
+		p.rows[n].turn = between(other.rows[n].turn, p.rows[n].turn, part)
+	}
+	for n in 0..min(len(p.numbers), len(other.numbers))/ROW {
+		for k in n*ROW+_BENT..(n+1)*ROW { p.numbers[k] = other.numbers[k]+(p.numbers[k]-other.numbers[k])*part }
+	}
+}
+
+// The rows as in another pose, without the use of shapes.
+fn rest(rows, from: [Row]) {
+	for k in 0..len(rows) {
+		rows[k].place = from[k].place
+		rows[k].turn = from[k].turn
+		rows[k].size = from[k].size
+	}
+}
+
 // Joints
 
 // A node relative to its parent: its size, then its turn, then its place.
@@ -265,6 +288,15 @@ fn _place_node(rows: [Row], parents: [int], node: int, world: [mat4]) {
 	let own = local(rows[node].place, rows[node].turn, rows[node].size)
 	let up = parents[node]
 	if up>=0 { world[node] = world[up]*own } else { world[node] = own }
+}
+
+fn point(m: mat4, p: vec3) -> vec3 {
+	return (m*vec4(p, 1.0)).xyz
+}
+
+// A direction with a length, by a matrix: its place does not matter.
+fn way(m: mat4, v: vec3) -> vec3 {
+	return (m*vec4(v, 0.0)).xyz
 }
 
 // All nodes in the space of the model. `order` has each parent before its children.
@@ -415,11 +447,7 @@ fn bake(r: Rig, clip: [ClipTrack], n: ClipNumbers, rate, length: f32, frames: in
 	let p = Pose { rows: copy(r.bind), numbers: [] }
 	let world = array(len(r.parents), mat4(1.0))
 	for i in 0..frames {
-		for k in 0..len(p.rows) {
-			p.rows[k].place = r.bind[k].place
-			p.rows[k].turn = r.bind[k].turn
-			p.rows[k].size = r.bind[k].size
-		}
+		rest(p.rows, r.bind)
 		sample(p, clip, n, min(f32(i)/rate, length), 1.0, [])
 		place(p.rows, r.parents, r.order, world)
 		_write_joints(r, world, to, i*len(r.joints)*3)

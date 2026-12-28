@@ -21,6 +21,8 @@ Code: `render`, `compute` and what is left of the shaders. Rules: [Fledge in the
 | MACRO on a picture of the screen | `macro_screen.fdg` | the code in `engine/render/MacroScreen.cpp` |
 | Light inside of materials: presets, reading, rows for the shader | `subsurface.fdg` | the code in `engine/render/Subsurface.h` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
+| Poses, clips, layers of an animator, motions by rule, legs that reach a place, the baked table | `pose.fdg`, `pose_play.fdg`, `pose_rules.fdg` | the code in `engine/render/Animation.cpp` |
+| Motion matching: settings, rows of numbers, the search | `pose_search.fdg` | the code in `engine/render/AnimationMotion.cpp` |
 | Borders between the parts of a model, for STRATA | `strata_seams.fdg` | the code in `engine/render/StrataSourceSeams.cpp` |
 
 ## Textures
@@ -73,8 +75,8 @@ reference on the CPU.
 
 Look into `packages/` and `spec/modules/` of Fledge before each new part. General algorithms are used from there and extended there by a pull
 request; the engine keeps no copy (owner, 2026-12-28). In use: `decimate`, `zstd`, `json`, `encoding`, `math`, `sort_by`, `collections`,
-`noise/picture` (texture generator), `noise/lattice` (MACRO), `spatial/curve` (STRATA). The last three are pinned to the commit of
-chromealex/fledge pull request 76 until it is merged. Waiting for the next compiler: `url.decode_loose` (names in glTF), `unicode.from_utf16`
+`noise/picture` (texture generator), `noise/lattice` (MACRO), `spatial/curve` and a mesh prepared once for many reductions (`decimate`, both STRATA).
+`noise`, `spatial` and `decimate` are pinned to the commit of chromealex/fledge pull request 76 until it is merged. Waiting for the next compiler: `url.decode_loose` (names in glTF), `unicode.from_utf16`
 (XML), `random.mix`.
 For the next parts: `image` in place of stb, `inflate`, `simd`, `glyphs`, `vk`, `webgl`, `webgpu`, `com` with `fledge bind` for Direct3D 12, `objc` for Metal.
 
@@ -86,13 +88,40 @@ points of a grain 27.1 / 19.8 ms, a point of a picture 228 / 464 ns (three calls
 ## STRATA
 
 `strata.fdg` builds the whole tree in one call; `engine/render/StrataBuilder.h` and `StrataSeamTopology.h` declare it. A mesh with both a triangle
-that names a point twice and an edge that is there twice may be refused for the other of the two. 500000 triangles: 5.6 / 6.3 seconds.
+that names a point twice and an edge that is there twice may be refused for the other of the two. 245000 triangles: 2.1 / 0.8 seconds.
 What works on a group gives back a number, so that its memory is free at once: with arrays as results the same took 15.8 seconds.
 
 `strata_seams.fdg` checks the borders between parts. Its tree has the segments in the order of a curve through space, where the C++ sorted at
 every level. A model of 1.26 million triangles in four parts, milliseconds before and now: 595 / 325.
 
 `GPU-TWIN: exempt`: work at import, whose steps depend on each other. `SIMD: exempt`: tables of points and edges.
+
+## Animation
+
+`pose.fdg` plays clips into a pose, places the joints, reaches with legs and arms, and bakes the table for the graphics card; `pose_play.fdg` has the
+layers of an animator and their times; `pose_rules.fdg` the motions by rule. `engine/render/Animation.cpp` calls them. `Row` there is
+`render::NodePose`, so the library works in the memory of the engine.
+
+A clip plays from one piece of memory, `AnimClip::packed`: `packClip()` makes it, and `Model::finalize()` and the clip sidecar do so for all clips of a
+model. Channels with the same times share them, and the place between the keys is looked for once. A copy of a clip starts without this memory, so
+that changed keys are never played from old ones; such a clip plays the same, about four times slower. Code that makes a clip and plays it each frame
+calls `packClip()`; so does code that changes keys in place.
+
+60 joints with 180 channels, nanoseconds before and now: a clip 3700 / 2900, added on top 6500 / 5500, a whole animator with two layers and one clip on
+top 10300 / 7700, the joints 670 / 770, a leg 540 / 700, the times of an animator 42 / 82, eight rules 400 / 780. A frame of one model is 11.0 / 8.6
+microseconds. The last four are slower because of what a call into the library costs; that goes away when the callers are in Fledge too.
+A bake of three clips: 710 / 510 microseconds.
+
+Motion matching reads its settings, makes the rows and finds the nearest one in `pose_search.fdg`; `MotionDatabase` keeps the memory. The search takes 16
+rows at once, so the compiler makes vectors of the loops with GCC and Clang alike (vectors of the module `simd` are vectors only with Clang). 1200
+moments of 21 numbers, microseconds before and now: the set 19100 / 11500, a row 15.4 / 9.8, a search 7.8 / 7.1, an update 2.9 / 2.1, a pose 2.7 / 2.7.
+`GPU-TWIN: exempt`: one search has a thousand rows and its answer is needed in the same step.
+
+GCC inlines functions of the generated C only if they are marked, so `tools/fledge/generate.py` marks those that give back a vector, a matrix or another
+struct: this made the pose code 1.3 to 2 times as fast.
+
+`GPU-TWIN`: the baked table and the skinning in the shaders are what the graphics card does of this; the pose itself is presentation of single models.
+`SIMD`: a turn, a place and a matrix are vectors of 4 that the compiler puts into one register.
 
 ## Models
 
@@ -111,8 +140,8 @@ a W3D object on bone 4294967295 is on the first (likewise), and a fault in the f
 In glTF a skinned mesh without normals keeps the joints of its vertices (the C++ read them outside of its memory). JSON is read by the standard:
 no `//` comments and no comma before a closing bracket; the message about a fault in it is another one. An accessor of 2^30 numbers is refused.
 
-A square of 700 x 700 places as OBJ, 49 MB, milliseconds before and now: 3740 / 532. An STL of 500000 triangles: 78 / 126.
+A square of 700 x 700 places as OBJ, 49 MB, milliseconds before and now: 3740 / 532. An STL of 500000 triangles: 83 / 81.
 A VOX with a ball of 200 cubes across: 392 / 314. A DAE of 400 x 400 places, 9 MB: 236 / 96.
-A GLB of 700 x 700 places, 29 MB: 78 / 139, with a skin 1590 / 436.
+A GLB of 700 x 700 places, 29 MB: 90 to 97 / 90, with a skin 1590 / 436.
 
 `GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.
