@@ -1571,11 +1571,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
-# frame reader. No engine dependencies; platform codec backends join in later stages.
+# frame reader. No engine dependencies but the Fledge part; platform codec backends join in later stages.
 add_library(nemi_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
-    engine/video/VideoPlayer.cpp engine/video/CodecConfig.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
+    engine/video/VideoPlayer.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
 target_include_directories(nemi_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_video PUBLIC cxx_std_20)
+target_link_libraries(nemi_video PUBLIC nemi_fledge)   # movies and codec records (engine/fledge)
 if(NOT EMSCRIPTEN)   # web: the player decodes on the caller's thread (Options::threaded = false), no -pthread
     find_package(Threads REQUIRED)
     target_link_libraries(nemi_video PUBLIC Threads::Threads)
@@ -3450,6 +3451,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/CampaignOps.cpp apps/editor/core/StrategicOps.cpp
     apps/editor/core/ToolchainOps.cpp apps/editor/core/CloudBuildOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(nemi_editor_core PUBLIC nemi_game nemi_pack) # Studio history uses shared SHA-256
+    target_link_libraries(nemi_editor_core PUBLIC nemi_editor_fledge)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/ProjectFileEdits.cpp apps/editor/core/ProjectHistoryPersistence.cpp apps/editor/core/MapHistoryPersistence.cpp)
     target_link_libraries(nemi_editor_core PUBLIC NEMI::lib_nereid_water)   # erosion zone ops (NereidErosion soils)
     target_link_libraries(nemi_editor_core PUBLIC nemi_i18n)   # editor messages (editorText)
@@ -4114,7 +4116,7 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS)
     add_library(nemi_atlas_builder STATIC tools/atlas/AtlasPacker.cpp tools/atlas/AtlasMesh.cpp tools/atlas/AtlasBuild.cpp)
     target_include_directories(nemi_atlas_builder PRIVATE third_party/stb_image_write)
-    target_link_libraries(nemi_atlas_builder PUBLIC nemi_atlas nemi_pack_writer)
+    target_link_libraries(nemi_atlas_builder PUBLIC nemi_atlas nemi_pack_writer PRIVATE nemi_editor_fledge)
     foreach(t nemibuild assetpipe nemi_tests)
         if(TARGET ${t})
             target_link_libraries(${t} PRIVATE nemi_atlas_builder)
@@ -4214,7 +4216,7 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
     add_library(nemi_branding STATIC tools/branding/BrandImage.cpp tools/branding/Icons.cpp tools/branding/Splash.cpp)
     target_include_directories(nemi_branding PRIVATE third_party/stb_image_write)
-    target_link_libraries(nemi_branding PUBLIC nemi_splash)
+    target_link_libraries(nemi_branding PUBLIC nemi_splash PRIVATE nemi_editor_fledge)
     set(ui_art_data "${CMAKE_CURRENT_BINARY_DIR}/UiArtData.cpp")
     add_custom_command(OUTPUT "${ui_art_data}"
         COMMAND "${CMAKE_COMMAND}" "-DOUT=${ui_art_data}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/art2d/EmbedArt.cmake"
@@ -4222,7 +4224,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
                 tools/art2d/kingdoms.png tools/art2d/depths.png tools/art2d/stations.png tools/art2d/alien.png
         VERBATIM)
     add_library(nemi_ui_art STATIC tools/art2d/UiSprites.cpp tools/art2d/UiControls.cpp tools/art2d/UiPaint.cpp "${ui_art_data}")
-    target_link_libraries(nemi_ui_art PUBLIC nemi_branding PRIVATE NEMI::lib_themes)
+    target_link_libraries(nemi_ui_art PUBLIC nemi_branding PRIVATE NEMI::lib_themes nemi_editor_fledge)
     if(NEMI_BUILD_TOOLS)
         add_executable(nemi_ui_sprites tools/art2d/ui_sprites_main.cpp)
         target_link_libraries(nemi_ui_sprites PRIVATE nemi_ui_art)
@@ -4296,7 +4298,7 @@ target_sources(nemi_game PRIVATE engine/game/ScriptTerritory.cpp)
 target_sources(nemi_game PRIVATE engine/game/ScriptGrid.cpp)
 target_sources(nemi_game PRIVATE engine/game/Script.cpp engine/game/ScriptEngine.cpp engine/game/ScriptApi.cpp engine/game/ScriptCommands.cpp
     engine/game/GameplayActions.cpp engine/game/NativeLua.cpp
-    engine/game/ScriptStd.cpp engine/game/ScriptIeee.cpp)
+    engine/game/ScriptStd.cpp engine/game/StdRules.cpp engine/game/ScriptIeee.cpp)
 if(NOT MSVC)
     # one IEEE operation per binding: never contract into FMA (ScriptIeee.cpp)
     set_source_files_properties(engine/game/ScriptIeee.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
@@ -8983,7 +8985,7 @@ if(TARGET nemi_modeling)
         target_link_libraries(nemi_photo_foliage PRIVATE nemi_atlas_builder)
     else()
         target_sources(nemi_photo_foliage PRIVATE tools/atlas/AtlasMesh.cpp)
-        target_link_libraries(nemi_photo_foliage PRIVATE nemi_atlas)
+        target_link_libraries(nemi_photo_foliage PRIVATE nemi_atlas nemi_editor_fledge)
     endif()
     if(TARGET nemi_editor_core)
         target_sources(nemi_editor_core PRIVATE apps/editor/core/PhotoFoliageOps.cpp)

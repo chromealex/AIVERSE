@@ -1,0 +1,223 @@
+// Rules of a match that every game has unless it brings its own: who is out and who won, waves of units, the building that
+// the engine picks, the price of what is sold. The host (engine/game/StdRules.cpp) knows the world and does what these say.
+use real
+
+interface Count {
+	fn cut(a: Self) -> long // towards zero
+}
+
+impl Count for real.Fix {
+	fn cut(a: real.Fix) -> long = a.raw>=0 ? a.raw>>16 : -(-a.raw>>16)
+}
+
+impl Count for real.Float {
+	fn cut(a: real.Float) -> long = long(a.v)
+}
+
+// What keeps a side in the match, in the order of VictoryMode (engine/game/GameData.h).
+const NO_STRUCTURES = 0
+const NO_UNITS = 1
+const KEY_UNITS = 3
+const TICKETS = 4
+const SURVIVE = 5
+const SCORE = 6
+const TERRITORY = 7
+
+// What a side has.
+const ANY = 1
+const BUILT = 2
+const UNIT = 4
+const KEY = 8
+const STRUCTURE = 16
+const DEPLOYER = 32
+
+value struct MatchRules {
+	limit: long // ticks
+	mode: int
+	key_loses, any_key: int // 1 or 0; any_key: some type of the game is a key one
+	has_territory: int
+	by_team: int // a side stays while one of its team does
+	wave_team: int // that of the first side that sends waves, else 0
+}
+
+value struct MatchSide {
+	land: long // cells
+	slot, team: int
+	alive, waves, has_tickets: int
+	owns: int // ANY and the others
+}
+
+fn _stays[T: real.Real](r: MatchRules, s: MatchSide, tickets: T) -> bool {
+	if r.mode==TERRITORY&&r.has_territory==1 { return s.land>0 }
+	if r.mode==TICKETS&&s.has_tickets==1&&!(real.whole(tickets, 0)<tickets) { return false }
+	let needed = match r.mode {
+		NO_STRUCTURES => BUILT|DEPLOYER
+		NO_UNITS => UNIT
+		KEY_UNITS => r.any_key==1 ? KEY : BUILT
+		SCORE => r.key_loses==0 ? ANY : r.any_key==1 ? KEY : STRUCTURE
+		_ => ANY
+	}
+	return s.owns&needed!=0
+}
+
+fn _plays(s: MatchSide) -> bool {
+	return s.alive==1&&s.waves==0
+}
+
+// The slots that are out now. tickets: of the team of each side.
+fn lost[T: real.Real](r: MatchRules, sides: [MatchSide], tickets: [T]) -> [int] {
+	let teams: {int: bool} = {}
+	for i in 0..len(sides) {
+		if _plays(sides[i])&&_stays(r, sides[i], tickets[i]) { teams[sides[i].team] = true }
+	}
+	let out: [int] = []
+	for i in 0..len(sides) {
+		let s = sides[i]
+		if _plays(s)&&!_stays(r, s, tickets[i])&&!(r.by_team==1&&has(teams, s.team)) { push(out, s.slot) }
+	}
+	return out
+}
+
+// The team that has won, 0 for nobody; -1 while the match goes on. Elimination alone is not decided here.
+// points: of the team of each side; share: the part of all land that wins; total: all cells that can be taken.
+fn won[T: real.Real](r: MatchRules, sides: [MatchSide], points: [T], tick: long, share: T, total: long) -> int {
+	let zero = real.whole(share, 0)
+	let land: {int: long} = {}
+	let score: {int: T} = {}
+	let teams: [int] = []
+	for i in 0..len(sides) {
+		let s = sides[i]
+		if !_plays(s) { continue }
+		if !has(land, s.team) {
+			land[s.team] = 0
+			score[s.team] = points[i]
+			push(teams, s.team)
+		}
+		land[s.team] += s.land
+	}
+	if r.mode==SURVIVE {
+		if len(teams)==0 { return r.wave_team }
+		if tick>=r.limit { return len(teams)==1 ? teams[0] : 0 }
+	}
+	if r.mode==TERRITORY&&total>0 {
+		let need = real.times(share, total)
+		for t in teams {
+			if !(real.whole(share, land[t])<need) { return t }
+		}
+	}
+	if r.mode==SCORE&&tick>=r.limit {
+		var best = -1
+		var most = zero
+		var tie = false
+		for t in teams {
+			let has_now = score[t]
+			if best<0||most<has_now {
+				best = t
+				most = has_now
+				tie = false
+			} else if has_now==most {
+				tie = true
+			}
+		}
+		return best<0||tie ? 0 : best
+	}
+	return -1
+}
+
+value struct MatchWave {
+	tick, every: long
+	repeats: int // -1: without end
+	done: int
+	first, last: int // its groups, without the last one
+}
+
+value struct WaveGroup {
+	kind: int
+	count: int
+}
+
+// What the host has to do for a wave: send `count` units of `kind`; with kind -1 the wave has been sent, and `count` is how often
+// by now.
+value struct WaveStep {
+	count: long
+	wave: int
+	kind: int
+}
+
+// The waves of this tick. growth: of the counts, each time the wave comes again.
+fn waves[T: real.Real+Count](list: [MatchWave], growth: [T], groups: [WaveGroup], tick: long, one: T) -> [WaveStep] {
+	let out: [WaveStep] = []
+	for i in 0..len(list) {
+		let w = list[i]
+		if w.repeats>=0&&w.done>w.repeats||tick!=w.tick+long(w.done)*w.every||w.done>0&&w.every==0 { continue }
+		var scale = one
+		for _ in 0..w.done { scale = scale*growth[i] }
+		for g in w.first..w.last {
+			push(out, WaveStep { count: cut(real.times(scale, groups[g].count)), wave: i, kind: groups[g].kind })
+		}
+		push(out, WaveStep { count: long(w.every==0 ? w.repeats+1 : w.done+1), wave: i, kind: -1 })
+	}
+	return out
+}
+
+// How far from the place of its wave a unit stands on one axis. chance: from 0 to 1.
+fn offset[T: real.Real](chance, spread: T) -> T {
+	return (real.times(chance, 2)-real.whole(chance, 1))*spread
+}
+
+// The type that is built when the player asks for `wanted` of the pool, or for any (below 0, or no type of the game); -1:
+// none. below(n) is a random number under n.
+fn pick(pool, can_build: [int], wanted, kinds: int, below: fn(int) -> int) -> int {
+	if wanted>=0&&wanted<kinds { return contains(pool, wanted) ? wanted : -1 }
+	let open: [int] = []
+	for i in 0..len(pool) {
+		if can_build[i]==1 { push(open, pool[i]) }
+	}
+	return len(open)>0 ? open[below(len(open))] : -1
+}
+
+// What one thing costs after `built` others.
+fn grown[T: real.Real](cost, growth: T, built: long) -> T {
+	return cost+real.times(cost*growth, built)
+}
+
+// The part of its price that comes back for a thing with this health.
+fn returned[T: real.Real](refund, health, full: T) -> T {
+	return refund*(health/real.most(full, real.whole(full, 1)))
+}
+
+fn _side(slot, team, owns: int, land: long) -> MatchSide {
+	return MatchSide { land: land, slot: slot, team: team, alive: 1, waves: 0, has_tickets: 1, owns: owns }
+}
+
+test "sides" {
+	let r = MatchRules { limit: 10, mode: NO_STRUCTURES, key_loses: 0, any_key: 0, has_territory: 0, by_team: 0, wave_team: 0 }
+	let none = real.Float { v: 0.0 }
+	let zeros = [none, none, none]
+	let sides = [_side(1, 1, ANY|UNIT, 4), _side(2, 1, BUILT, 3), _side(3, 2, DEPLOYER, 9)]
+	assert join(map(lost(r, sides, zeros), x => str(x)), " ")=="1"
+	let team = MatchRules { limit: 10, mode: NO_STRUCTURES, key_loses: 0, any_key: 0, has_territory: 0, by_team: 1, wave_team: 0 }
+	assert len(lost(team, sides, zeros))==0
+	let land = MatchRules { limit: 10, mode: TERRITORY, key_loses: 0, any_key: 0, has_territory: 1, by_team: 0, wave_team: 0 }
+	assert won(land, sides, zeros, 1, real.Float { v: 0.5 }, 16)==2
+	assert won(land, sides, zeros, 1, real.Float { v: 0.75 }, 16)==-1
+	let score = MatchRules { limit: 10, mode: SCORE, key_loses: 0, any_key: 0, has_territory: 0, by_team: 0, wave_team: 0 }
+	assert won(score, sides, zeros, 9, real.Float { v: 0.5 }, 16)==-1
+	assert won(score, sides, zeros, 10, real.Float { v: 0.5 }, 16)==0
+}
+
+test "waves" {
+	let one = real.Fix { raw: 65536 }
+	let list = [MatchWave { tick: 5, every: 10, repeats: 1, done: 1, first: 0, last: 1 }]
+	let steps = waves(list, [real.Fix { raw: 98304 }], [WaveGroup { kind: 7, count: 3 }], 15, one)
+	assert join(map(steps, s => str(s.count)+":"+str(s.kind)), " ")=="4:7 2:-1" // 3*1.5 units
+	assert len(waves(list, [one], [WaveGroup { kind: 7, count: 3 }], 16, one))==0
+	assert(offset(real.Fix { raw: 16384 }, one).raw==-32768)
+}
+
+test "pick" {
+	assert pick([4, 6], [1, 0], 6, 9, n => 0)==6
+	assert pick([4, 6], [1, 0], 5, 9, n => 0)==-1
+	assert pick([4, 6], [1, 1], -1, 9, n => n-1)==6
+	assert pick([4, 6], [0, 0], 9, 9, n => 0)==-1
+}
