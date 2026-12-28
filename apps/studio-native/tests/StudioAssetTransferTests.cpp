@@ -4,6 +4,7 @@
 #include "apps/studio-native/StudioAssetFileDigest.h"
 #include "apps/studio-native/StudioMoveJournal.h"
 #include "engine/pack/Sha256.h"
+#include "apps/studio-native/tests/GlbWords.h"
 #include "tests/TestCheck.h"
 #include <chrono>
 #include <filesystem>

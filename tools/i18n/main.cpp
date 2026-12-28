@@ -358,8 +358,7 @@ int main(int argc, char** argv) {
         if (cmd == "pending") {
             if (lang.empty()) return usage();
             const i18n::Table t = i18n::openTable(p, lang, scope);
-            const auto items = i18n::pendingStrings(t.base, t.baseLang, t.target, t.language, t.todo);
-            std::puts(i18n::pendingBatch(items, t.language, t.baseLang, limit).dump(2).c_str());
+            std::puts(i18n::pendingBatch(t.base, t.baseLang, t.target, t.language, t.todo, limit).dump(2).c_str());
             return 0;
         }
         if (cmd == "apply") {

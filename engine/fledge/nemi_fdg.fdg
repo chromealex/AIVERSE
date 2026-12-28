@@ -1,6 +1,7 @@
 // The parts of the engine that are written in Fledge, as one C library: one runtime for all of them.
 // Engine code calls them through the C++ header of each part, such as MeshReduce.h. After a change here or in a package:
 // python3 tools/fledge/generate.py
+// New functions go into the file of their area in exports/, see docs/fledge-in-engine.md.
 use bevel
 use bignum
 use bignum/format as number_format
@@ -9,8 +10,15 @@ use contours
 use curves
 use decimate
 use delaunay
+use digests
 use exact
+use exports/apps as _apps
+use exports/core as _core
+use exports/media as _media
+use exports/render as _render
+use exports/sim as _sim
 use fonts
+use game_data
 use generators
 use geodesic
 use geometry/convex as bodies
@@ -32,6 +40,7 @@ use rounding
 use shapes
 use silhouettes
 use solids
+use string_table
 use svg
 use text_direction
 use triangle_order
@@ -835,4 +844,202 @@ fn _corners(flat: [f64]) -> [space.Vec] {
 // Writes to the pixels.
 @export(nemi_fdg_redact_cover) fn redact_cover(rgba: [u8], width, height: int, rects: [f32]) {
 	redact.cover(rgba, width, height, rects)
+}
+
+// The files that `text`, the file `path`, asks for. `first` is the file that everything starts with; without a path the
+// answer is that one.
+@export(nemi_fdg_data_wanted) fn data_wanted(path, text, first: str) -> [str] {
+	return game_data.wanted(path, text, first)
+}
+
+// `first` with its includes: the error or an empty text, the document, what data_split needs, then the files in order.
+// With `resolved` every entry holds what it extends.
+@export(nemi_fdg_data_compose) fn data_compose(first: str, paths, texts: [str], resolved: bool) -> [str] {
+	let c = match game_data.compose(first, paths, texts) {
+		ok(x) => x
+		err(e) => return [e]
+	}
+	let doc = match resolved ? game_data.resolve(c.doc) : c.doc {
+		ok(x) => x
+		err(e) => return [e]
+	}
+	let out = ["", game_data.write(doc), game_data.origin_of(c)]
+	for file in c.files { push(out, file) }
+	return out
+}
+
+// The error or an empty text, then the document.
+@export(nemi_fdg_data_resolve) fn data_resolve(text: str) -> [str] {
+	if let doc = game_data.parse(text) {
+		if let whole = game_data.resolve(doc) { return ["", game_data.write(whole)] } else e { return [e] }
+	} else e {
+		return [e]
+	}
+}
+
+// The error or an empty text, then the document of each of `count` files.
+@export(nemi_fdg_data_split) fn data_split(text, origin: str, count: int) -> [str] {
+	let out = [""]
+	if let doc = game_data.parse(text) {
+		if let parts = game_data.split_up(doc, origin, count) {
+			for part in parts { push(out, game_data.write(part)) }
+		} else e {
+			out[0] = e
+		}
+	} else e {
+		out[0] = e
+	}
+	return out
+}
+
+// Tables of texts: engine/i18n/Translation.h. A table is given as the JSON of lang/<tag>.json; one that cannot be read is
+// empty, for callers have read it before.
+fn _table(text: str) -> string_table.Table {
+	return string_table.read(text)??string_table.new_table()
+}
+
+fn _document(text: str) -> game_data.Node {
+	return game_data.parse(text)??game_data.new_object()
+}
+
+// Three texts for each: "1" if it is wrong and not only a note, the key, the message.
+fn _issues(out: [str], of: [string_table.Issue]) {
+	for x in of {
+		push(out, x.wrong ? "1" : "")
+		push(out, x.key)
+		push(out, x.message)
+	}
+}
+
+// The error or an empty text, how many entries there are, eight texts for each: the key, "1" for a plural, then the forms or
+// the plain text as the last of them. After them the names and values of "@language" and the like.
+@export(nemi_fdg_table_read) fn table_read(text: str) -> [str] {
+	if let t = string_table.read(text) {
+		let out = ["", str(len(t.entries))]
+		for key in keys(t.entries) {
+			let e = t.entries[key]
+			push(out, key)
+			push(out, e.plural ? "1" : "")
+			for i in 0..locale_text.OTHER { push(out, e.plural ? e.forms[i] : "") }
+			push(out, e.text)
+		}
+		for key in keys(t.meta) {
+			push(out, key)
+			push(out, t.meta[key])
+		}
+		return out
+	} else e {
+		return [e]
+	}
+}
+
+@export(nemi_fdg_table_check) fn table_check(base, base_tag, text, tag: str) -> [str] {
+	let out: [str] = []
+	_issues(out, string_table.check(_table(base), base_tag, _table(text), tag))
+	return out
+}
+
+@export(nemi_fdg_table_todo) fn table_todo(raw: str) -> [str] {
+	return string_table.todo_keys(raw)
+}
+
+@export(nemi_fdg_language_name) fn language_name(tag: str) -> str {
+	return string_table.self_name(tag)
+}
+
+@export(nemi_fdg_site_languages) fn site_languages() -> [str] {
+	return split(string_table.SITE, " ")
+}
+
+@export(nemi_fdg_table_pending) fn table_pending(base, base_tag, text, tag: str, todo: [str], limit: int) -> str {
+	return game_data.write(string_table.pending(_table(base), base_tag, _table(text), tag, todo, limit))
+}
+
+@export(nemi_fdg_table_status) fn table_status(base, text: str, todo: [str]) -> [int] {
+	return string_table.status(_table(base), _table(text), todo)
+}
+
+// The new text of the file, how many keys it got, the keys, the issues.
+@export(nemi_fdg_table_apply) fn table_apply(raw, base, base_tag, tag, answers: str) -> [str] {
+	let a = string_table.apply(raw, _table(base), base_tag, tag, _document(answers))
+	let out = [a.text, str(len(a.keys))]
+	for key in a.keys { push(out, key) }
+	_issues(out, a.issues)
+	return out
+}
+
+// `strings`: key, text and place of each. `old` is the table as it is, or empty. The error or an empty text, the new table,
+// how many texts have no translation.
+@export(nemi_fdg_table_extract) fn table_extract(game, base_tag, tag: str, strings: [str], base, old: str) -> [str] {
+	let have = match string_table.read(old=="" ? "{}" : old) {
+		ok(x) => x
+		err(e) => return [e]
+	}
+	let list = map(range(0, len(strings)/3), i => string_table.Source { key: strings[i*3], text: strings[i*3+1], place: strings[i*3+2] })
+	let out = string_table.extract(game, base_tag, tag, list, _table(base), have, string_table.todo_keys(old))
+	return ["", out.text, str(out.missing)]
+}
+
+// Key, text and place of every text in the data of a game.
+@export(nemi_fdg_text_sources) fn text_sources(manifest, rules: str, files, maps: [str]) -> [str] {
+	let out: [str] = []
+	for x in string_table.sources(_document(manifest), _document(rules), files, map(maps, x => _document(x))) {
+		push(out, x.key)
+		push(out, x.text)
+		push(out, x.place)
+	}
+	return out
+}
+
+@export(nemi_fdg_map_stem) fn map_stem(file: str) -> str {
+	return string_table.map_stem(file)
+}
+
+// Checks and codes of bytes: engine/fledge/Digests.cpp. `count` is how many bytes there were before.
+@export(nemi_fdg_sha_start) fn sha_start() -> [u32] {
+	return digests.sha_start()
+}
+
+@export(nemi_fdg_sha_add) fn sha_add(state: [u32], kept: [u8], count: long, data: [u8]) {
+	digests.sha_add(state, kept, count, data)
+}
+
+@export(nemi_fdg_sha_end) fn sha_end(state: [u32], kept: [u8], count: long) -> [u8] {
+	return digests.sha_end(state, kept, count)
+}
+
+@export(nemi_fdg_hmac_sha256) fn hmac_sha256(key, message: [u8]) -> [u8] {
+	return digests.hmac_sha256(key, message)
+}
+
+@export(nemi_fdg_crc32) fn crc32(data: [u8]) -> int {
+	return digests.crc32(data)
+}
+
+@export(nemi_fdg_adler32) fn adler32(data: [u8]) -> int {
+	return digests.adler32(data)
+}
+
+@export(nemi_fdg_base64) fn base64(data: [u8], url, pad: bool) -> [u8] {
+	return digests.base64(data, url, pad)
+}
+
+@export(nemi_fdg_from_base64) fn from_base64(text: [u8], strict, gaps: bool, ok: [int]) -> [u8] {
+	return digests.from_base64(text, strict, gaps, ok)
+}
+
+@export(nemi_fdg_hex) fn hex_of(data: [u8], upper: bool) -> [u8] {
+	return digests.hex(data, upper)
+}
+
+@export(nemi_fdg_from_hex) fn from_hex(text: [u8], ok: [int]) -> [u8] {
+	return digests.from_hex(text, ok)
+}
+
+@export(nemi_fdg_bytes_equal) fn bytes_equal(a, b: [u8]) -> bool {
+	return digests.equal(a, b)
+}
+
+@export(nemi_fdg_png) fn png_file(rgba: [u8], width, height: int) -> [u8] {
+	return digests.png(rgba, width, height)
 }

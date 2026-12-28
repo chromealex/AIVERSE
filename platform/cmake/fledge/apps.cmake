@@ -1,0 +1,7 @@
+# CTests of the Fledge parts of this area: nemi_fledge_test(name [sources...]), and for those of the editor, whose library
+# is nemi_editor_fledge, nemi_editor_fledge_test(name [sources...]).
+function(nemi_editor_fledge_test name)
+    nemi_fledge_test(${name} ${ARGN})
+    target_link_libraries(nemi_fledge_${name}_tests PRIVATE nemi_editor_fledge)
+endfunction()
+nemi_editor_fledge_test(resource_repair)

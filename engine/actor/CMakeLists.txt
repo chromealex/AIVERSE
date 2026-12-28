@@ -48,11 +48,15 @@ if(NEMI_BUILD_SERVER AND NOT EMSCRIPTEN)
     endif()
 endif()
 # Actor projects run in the one game client (apps/client/main.cpp: game.json "module" "actor").
-if(TARGET nemi_client AND NEMI_DESKTOP AND NOT NEMI_SCENE_CLIENT AND NEMI_GAME_WITH_ACTOR_SYSTEMS)
-    target_sources(nemi_client PRIVATE ../../apps/actor/client.cpp)
-    target_link_libraries(nemi_client PRIVATE NEMI::libraries)   # apps/actor/client.cpp uses library headers
-    target_compile_definitions(nemi_client PRIVATE NEMI_CLIENT_ACTOR=1 NEMI_CLIENT_COMMANDER=1)
-    target_link_libraries(nemi_client PRIVATE nemi_authority nemi_render2d nemi_audio nemi_fx NEMI::MotionWeave NEMI::View nemi_roads_view)
+# Every platform: NEMI_CLIENT_TARGET is "main" (a shared library) on Android, nemi_client elsewhere.
+if(NEMI_BUILD_CLIENT AND NOT NEMI_SCENE_CLIENT AND NEMI_GAME_WITH_ACTOR_SYSTEMS)
+    target_sources(${NEMI_CLIENT_TARGET} PRIVATE ../../apps/actor/client.cpp)
+    target_link_libraries(${NEMI_CLIENT_TARGET} PRIVATE NEMI::libraries)   # apps/actor/client.cpp uses library headers
+    target_compile_definitions(${NEMI_CLIENT_TARGET} PRIVATE NEMI_CLIENT_ACTOR=1)
+    target_link_libraries(${NEMI_CLIENT_TARGET} PRIVATE nemi_authority nemi_render2d nemi_audio nemi_fx NEMI::MotionWeave NEMI::View nemi_roads_view)
+    if(NEMI_DESKTOP)   # a server match with both sides, played from above (apps/client/ClientCommander.cpp)
+        target_compile_definitions(${NEMI_CLIENT_TARGET} PRIVATE NEMI_CLIENT_COMMANDER=1)
+    endif()
 endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_actor_transport_tests ../../tests/actor/transport.cpp)

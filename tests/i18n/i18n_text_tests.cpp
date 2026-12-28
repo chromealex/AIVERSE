@@ -140,11 +140,9 @@ void testTranslationRoundTrip() {
     const auto todo = todoKeys(raw);
     CHECK(todo.size() == 1 && todo.count("hud.gold"));
     const Catalog target = catalog(raw.c_str());
-    const auto pending = pendingStrings(base, "en", target, "de", todo);
-    CHECK(pending.size() == 3);   // hud.gold (TODO), hud.units, menu.quit
     const auto st = languageStatus(base, target, "de", todo);
     CHECK(st.total == 4 && st.translated == 1 && st.todo == 1 && st.missing == 2);
-    const Json batch = pendingBatch(pending, "de", "en", 2);
+    const Json batch = pendingBatch(base, "en", target, "de", todo, 2);   // hud.gold (TODO), hud.units, menu.quit
     CHECK(batch.getStr("language") == "de" && batch.getStr("direction") == "ltr" && batch["strings"].size() == 2 &&
           batch.getInt("remaining") == 1 && batch["pluralForms"].size() == 2);
     // Answers: one with a wrong placeholder (refused), plural with both forms, the TODO line, a new key.

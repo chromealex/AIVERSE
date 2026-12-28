@@ -25,8 +25,8 @@ add_library(NEMI::meta_client ALIAS nemi_meta_client)
 
 # Codecs for adapters to remote backends (a game's native code): MessagePack (MsgPack.h) and
 # base64 / hex / SHA-256 / HMAC (Encoding.h). Pure host code: no sockets, no threads.
-add_library(nemi_meta_codec STATIC EXCLUDE_FROM_ALL MsgPack.cpp Encoding.cpp)
-target_link_libraries(nemi_meta_codec PUBLIC nemi_meta_data)
+add_library(nemi_meta_codec STATIC EXCLUDE_FROM_ALL MsgPack.cpp)
+target_link_libraries(nemi_meta_codec PUBLIC nemi_meta_data nemi_fledge)
 set_target_properties(nemi_meta_codec PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(NOT MSVC)
     target_compile_options(nemi_meta_codec PRIVATE -Wall -Wextra -Wpedantic)

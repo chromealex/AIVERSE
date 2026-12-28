@@ -4,7 +4,7 @@
 //
 //   ProjectTables p = loadProjectTables("templates/skirmish", "engine/assets");
 //   Table t = openTable(p, "de", TableScope::Game);        // base + lang/de.json + its TODO keys
-//   auto todo = pendingStrings(t.base, t.baseLang, t.target, "de", t.todo);
+//   Json todo = pendingBatch(t.base, t.baseLang, t.target, "de", t.todo);
 //
 // TableScope::Engine works on engine/assets/lang/<tag>.json against en.json instead (engine strings,
 // maintained in the repository). Host tools only: reads and writes files.

@@ -2032,7 +2032,7 @@ Limits: Energy/spectral heuristics, not a phoneme recogniser; Latin text only.
 
 ### Touch controls and accessibility (touch-accessibility 0.1.0, U1)
 
-`libraries/include/nemilib/gameplay/TouchAccessibility.h`, target `NEMI::lib_touch_accessibility`, skill `skills/ui/nemi-touch-accessibility/SKILL.md`.
+`engine/gameplay/TouchAccessibility.h`, target `NEMI::lib_touch_accessibility`, skill `skills/ui/nemi-touch-accessibility/SKILL.md`.
 
 Touch controls (fixed and floating sticks, hold/toggle buttons, tap, double tap, long press, swipe, pinch, rotate, pan) and accessibility settings (colour vision, scales, subtitles, reduced motion, remapping with conflicts).
 
