@@ -3,6 +3,7 @@
 // Each value of a particle is a sum over its neighbours of terms that depend on the pair alone, so the GPU twin
 // (engine/compute/shaders/liqua.fdg) gives the same bits in the numbers of a deterministic build.
 use real
+use space
 
 const SAMPLES = 16 // of the density that a wall adds
 const MATERIALS = 8
@@ -14,9 +15,9 @@ const REACH = 262142 // kernel units that a point of the grid can be away
 // What the owner of the liquid sets, as two rows of numbers. Lengths in metres.
 struct Setup[T] {
 	h, spacing, dt: T // `spacing` in kernel units
-	gravity, low, high: real.Three[T]
+	gravity, low, high: space.Three[T]
 	relaxation, tensile, tensile_at, radius, density, ambient: T
-	limit_low, limit_high: real.Three[T]
+	limit_low, limit_high: space.Three[T]
 	zone_x, zone_z, zone_radius, zone_top, zone_bottom: T
 	materials: [T]
 	iterations, most: int
@@ -34,17 +35,17 @@ fn setup[T: real.Real](p: [T], n: [int]) -> Setup[T] {
 	}
 }
 
-fn _three[T: real.Real](a: [T], i: int) -> real.Three[T] = real.Three { x: a[i], y: a[i+1], z: a[i+2] }
+fn _three[T: real.Real](a: [T], i: int) -> space.Three[T] = space.Three { x: a[i], y: a[i+1], z: a[i+2] }
 
-fn _put[T: real.Real](a: [T], i: int, v: real.Three[T]) {
+fn _put[T: real.Real](a: [T], i: int, v: space.Three[T]) {
 	a[3*i] = v.x
 	a[3*i+1] = v.y
 	a[3*i+2] = v.z
 }
 
-fn _at[T: real.Real](a: [T], i: int) -> real.Three[T] = real.Three { x: a[3*i], y: a[3*i+1], z: a[3*i+2] }
+fn _at[T: real.Real](a: [T], i: int) -> space.Three[T] = space.Three { x: a[3*i], y: a[3*i+1], z: a[3*i+2] }
 
-fn _axis[T: real.Real](v: real.Three[T], a: int) -> T = a==0 ? v.x : a==1 ? v.y : v.z
+fn _axis[T: real.Real](v: space.Three[T], a: int) -> T = a==0 ? v.x : a==1 ? v.y : v.z
 
 // Why the setup cannot run; no text: it can. Written so that a number that is none is refused too.
 fn possible[T: real.Real](s: Setup[T]) -> bool {
@@ -59,7 +60,7 @@ fn possible[T: real.Real](s: Setup[T]) -> bool {
 		if s.materials[m+5]<zero||s.materials[m+6]<zero||one<s.materials[m+6]||s.materials[m+8]<zero { return false }
 	}
 	if !(zero<s.tensile_at)||!(s.tensile_at<one)||s.most<1||s.most>128 { return false }
-	let size = real.gap(s.high, s.low)
+	let size = space.gap(s.high, s.low)
 	if !(zero<size.x)||!(zero<size.y)||!(zero<size.z) { return false }
 	if !s.open {
 		// the grid must stay inside of the coordinates and the cells that the neighbour search has
@@ -69,8 +70,8 @@ fn possible[T: real.Real](s: Setup[T]) -> bool {
 		return true
 	}
 	// the limit holds the box and stays where the hashed grid can count
-	let low = real.over(real.gap(s.limit_low, s.low), s.h)
-	let high = real.over(real.gap(s.limit_high, s.low), s.h)
+	let low = space.over(space.gap(s.limit_low, s.low), s.h)
+	let high = space.over(space.gap(s.limit_high, s.low), s.h)
 	for a in 0..3 {
 		if _axis(low, a)<real.whole(zero, 2-REACH)||zero<_axis(low, a)||real.whole(zero, REACH-2)<_axis(high, a) { return false }
 	}
@@ -130,9 +131,9 @@ fn wall_density[T: real.Real](spacing: T) -> [T] {
 // Numbers that follow from the setup, for this file and for the GPU.
 struct Rules[T] {
 	from_density, scale, from_tensile, per_second: T
-	pull: real.Three[T] // gravity in one step
-	low, high: real.Three[T] // where a particle may be
-	size: real.Three[T]
+	pull: space.Three[T] // gravity in one step
+	low, high: space.Three[T] // where a particle may be
+	size: space.Three[T]
 	wall: [T]
 	zone_x, zone_z, zone_radius, zone_top, zone_bottom: T // radius 0: no zone
 }
@@ -147,16 +148,16 @@ fn zone[T: real.Real](s: Setup[T]) -> [T] {
 fn numbers[T: real.Real](s: Setup[T], cells: [int]) -> [T] {
 	let one = real.whole(s.h, 1)
 	let to = one/s.h
-	let size = real.scaled(real.gap(s.high, s.low), to)
-	var low = real.Three { x: s.radius, y: s.radius, z: s.radius }
-	var high = real.gap(size, low)
+	let size = space.scaled(space.gap(s.high, s.low), to)
+	var low = space.Three { x: s.radius, y: s.radius, z: s.radius }
+	var high = space.gap(size, low)
 	if s.open {
 		// one h past the limit, so that who reaches it is outside and is taken away
-		let ones = real.Three { x: one, y: one, z: one }
-		low = real.gap(real.scaled(real.gap(s.limit_low, s.low), to), ones)
-		high = real.plus(real.scaled(real.gap(s.limit_high, s.low), to), ones)
+		let ones = space.Three { x: one, y: one, z: one }
+		low = space.gap(space.scaled(space.gap(s.limit_low, s.low), to), ones)
+		high = space.plus(space.scaled(space.gap(s.limit_high, s.low), to), ones)
 	}
-	let pull = real.scaled(s.gravity, to*s.dt)
+	let pull = space.scaled(s.gravity, to*s.dt)
 	let out = [one/lattice_density(s.spacing), real.ratio(one, 64, 7), one/poly(s.tensile_at*s.tensile_at), one/s.dt]
 	for v in [pull, low, high, size] {
 		push(out, v.x)
@@ -176,17 +177,17 @@ fn rules[T: real.Real](n: [T]) -> Rules[T] {
 	}
 }
 
-fn in_box[T: real.Real](r: Rules[T], k: real.Three[T]) -> real.Three[T] {
-	return real.Three { x: real.within(k.x, r.low.x, r.high.x), y: real.within(k.y, r.low.y, r.high.y), z: real.within(k.z, r.low.z, r.high.z) }
+fn in_box[T: real.Real](r: Rules[T], k: space.Three[T]) -> space.Three[T] {
+	return space.Three { x: real.within(k.x, r.low.x, r.high.x), y: real.within(k.y, r.low.y, r.high.y), z: real.within(k.z, r.low.z, r.high.z) }
 }
 
 // Where a particle put at a place of the world starts.
-fn placed[T: real.Real](s: Setup[T], r: Rules[T], world: real.Three[T]) -> real.Three[T] {
-	return in_box(r, real.scaled(real.gap(world, s.low), real.whole(s.h, 1)/s.h))
+fn placed[T: real.Real](s: Setup[T], r: Rules[T], world: space.Three[T]) -> space.Three[T] {
+	return in_box(r, space.scaled(space.gap(world, s.low), real.whole(s.h, 1)/s.h))
 }
 
 // Places of the world on the lattice inside of a box, at most `most`.
-fn fill[T: real.Real](s: Setup[T], low, high: real.Three[T], most: int) -> [T] {
+fn fill[T: real.Real](s: Setup[T], low, high: space.Three[T], most: int) -> [T] {
 	let out: [T] = []
 	let step = s.spacing*s.h
 	let half = real.part(step, 2)
@@ -210,30 +211,30 @@ fn fill[T: real.Real](s: Setup[T], low, high: real.Three[T], most: int) -> [T] {
 }
 
 // A nozzle puts out a disc of particles each time its stream has gone one spacing. `travel` holds how far it has gone since.
-fn emit[T: real.Real](s: Setup[T], at, speed: real.Three[T], radius: T, travel: [T]) -> [T] {
+fn emit[T: real.Real](s: Setup[T], at, speed: space.Three[T], radius: T, travel: [T]) -> [T] {
 	let zero = real.whole(radius, 0)
 	let one = real.whole(radius, 1)
 	let out: [T] = []
-	let fast = real.root(real.dot(speed, speed))
+	let fast = real.root(space.dot(speed, speed))
 	if !(zero<fast)||!(zero<radius) { return out }
 	let step = s.spacing*s.h
 	travel[0] = travel[0]+fast*s.dt
 	if travel[0]<step { return out }
 	travel[0] = travel[0]-step
-	let way = real.over(speed, fast)
+	let way = space.over(speed, fast)
 	// any axis that the stream does not follow
 	let up = real.size(way.y)<real.ratio(one, 9, 10)
-	let other = real.Three { x: up ? zero : one, y: up ? one : zero, z: zero }
-	let raw = real.cross(way, other)
-	let u = real.over(raw, real.root(real.dot(raw, raw)))
-	let w = real.cross(way, u)
+	let other = space.Three { x: up ? zero : one, y: up ? one : zero, z: zero }
+	let raw = space.cross(way, other)
+	let u = space.over(raw, real.root(space.dot(raw, raw)))
+	let w = space.cross(way, u)
 	let n = real.cut(radius/step)
 	for b in -n..n+1 {
 		for a in -n..n+1 {
 			let da = step*real.whole(one, a)
 			let db = step*real.whole(one, b)
 			if radius*radius<da*da+db*db { continue }
-			let p = real.plus(real.plus(at, real.scaled(u, da)), real.scaled(w, db))
+			let p = space.plus(space.plus(at, space.scaled(u, da)), space.scaled(w, db))
 			push(out, p.x)
 			push(out, p.y)
 			push(out, p.z)
@@ -245,7 +246,7 @@ fn emit[T: real.Real](s: Setup[T], at, speed: real.Three[T], radius: T, travel: 
 // Solid ground as distances on a grid, in kernel units; no values: there is none.
 struct Solid[T] {
 	nx, ny, nz: int
-	from: real.Three[T]
+	from: space.Three[T]
 	per_cell: T
 	values: [T]
 }
@@ -260,21 +261,21 @@ struct Bodies[T] {
 struct Touch[T] {
 	hit: bool
 	distance: T
-	normal: real.Three[T]
+	normal: space.Three[T]
 }
 
 fn _apart[T: real.Real](like: T) -> Touch[T] {
 	let o = real.whole(like, 0)
-	return Touch { hit: false, distance: o, normal: real.Three { x: o, y: o, z: o } }
+	return Touch { hit: false, distance: o, normal: space.Three { x: o, y: o, z: o } }
 }
 
 fn _mix[T: real.Real](a, b, f: T) -> T = a+(b-a)*f
 
 // The distance to the solid ground and the way out of it. No hit outside of the grid and where the way is not clear.
-fn ground[T: real.Real](g: Solid[T], k: real.Three[T]) -> Touch[T] {
+fn ground[T: real.Real](g: Solid[T], k: space.Three[T]) -> Touch[T] {
 	if len(g.values)==0 { return _apart(k.x) }
 	let zero = real.whole(k.x, 0)
-	let p = real.scaled(real.gap(k, g.from), g.per_cell)
+	let p = space.scaled(space.gap(k, g.from), g.per_cell)
 	if p.x<zero||p.y<zero||p.z<zero { return _apart(zero) }
 	if real.whole(zero, g.nx-1)<p.x||real.whole(zero, g.ny-1)<p.y||real.whole(zero, g.nz-1)<p.z { return _apart(zero) }
 	let ix = int(min(real.floored(p.x), g.nx-2))
@@ -295,36 +296,36 @@ fn ground[T: real.Real](g: Solid[T], k: real.Three[T]) -> Touch[T] {
 	let v111 = g.values[up+g.nx+1]
 	let near = _mix(_mix(v000, v100, fx), _mix(v010, v110, fx), fy)
 	let far = _mix(_mix(v001, v101, fx), _mix(v011, v111, fx), fy)
-	let way = real.Three {
+	let way = space.Three {
 		x: _mix(_mix(v100-v000, v110-v010, fy), _mix(v101-v001, v111-v011, fy), fz),
 		y: _mix(_mix(v010-v000, v110-v100, fx), _mix(v011-v001, v111-v101, fx), fz),
 		z: _mix(_mix(v001-v000, v101-v100, fx), _mix(v011-v010, v111-v110, fx), fy)
 	}
-	let long_ = real.root(real.dot(way, way))
+	let long_ = real.root(space.dot(way, way))
 	if !(zero<long_) { return _apart(zero) }
-	return Touch { hit: true, distance: _mix(near, far, fz), normal: real.over(way, long_) }
+	return Touch { hit: true, distance: _mix(near, far, fz), normal: space.over(way, long_) }
 }
 
-fn body[T: real.Real](b: Bodies[T], i: int, k: real.Three[T]) -> Touch[T] {
+fn body[T: real.Real](b: Bodies[T], i: int, k: space.Three[T]) -> Touch[T] {
 	let n = b.numbers
 	let at = 5*i
 	let zero = real.whole(k.x, 0)
-	let r = real.gap(k, _at(n, at))
+	let r = space.gap(k, _at(n, at))
 	let half = _at(n, at+1)
 	if b.shapes[i]==0 {
-		let far = real.root(real.dot(r, r))
+		let far = real.root(space.dot(r, r))
 		if !(zero<far) { return _apart(zero) }
-		return Touch { hit: true, distance: far-half.x, normal: real.over(r, far) }
+		return Touch { hit: true, distance: far-half.x, normal: space.over(r, far) }
 	}
 	let ax = _at(n, at+2)
 	let ay = _at(n, at+3)
 	let az = _at(n, at+4)
-	let l = real.Three { x: real.dot(r, ax), y: real.dot(r, ay), z: real.dot(r, az) }
+	let l = space.Three { x: space.dot(r, ax), y: space.dot(r, ay), z: space.dot(r, az) }
 	let qx = real.size(l.x)-half.x
 	let qy = real.size(l.y)-half.y
 	let qz = real.size(l.z)-half.z
-	let o = real.Three { x: qx<zero ? zero : qx, y: qy<zero ? zero : qy, z: qz<zero ? zero : qz }
-	let outside = real.root(real.dot(o, o))
+	let o = space.Three { x: qx<zero ? zero : qx, y: qy<zero ? zero : qy, z: qz<zero ? zero : qz }
+	let outside = real.root(space.dot(o, o))
 	if zero<outside {
 		let x = (l.x<zero ? real.minus(o.x) : o.x)/outside
 		let y = (l.y<zero ? real.minus(o.y) : o.y)/outside
@@ -345,8 +346,8 @@ fn body[T: real.Real](b: Bodies[T], i: int, k: real.Three[T]) -> Touch[T] {
 	return Touch { hit: true, distance: most, normal: _turned(ax, ay, az, best==0 ? side : zero, best==1 ? side : zero, best==2 ? side : zero) }
 }
 
-fn _turned[T: real.Real](ax, ay, az: real.Three[T], x, y, z: T) -> real.Three[T] {
-	return real.plus(real.plus(real.scaled(ax, x), real.scaled(ay, y)), real.scaled(az, z))
+fn _turned[T: real.Real](ax, ay, az: space.Three[T], x, y, z: T) -> space.Three[T] {
+	return space.plus(space.plus(space.scaled(ax, x), space.scaled(ay, y)), space.scaled(az, z))
 }
 
 // The particles and what a step writes, all in the memory of the caller; three numbers for a place or a speed.
@@ -382,7 +383,7 @@ fn viscosity[T: real.Real](s: Setup[T], material: int, heat: T) -> T {
 }
 
 // Inside of the box, and of the zone: a hard floor, and a side below the rim.
-fn _kept[T: real.Real](l: Liquid[T], place: real.Three[T]) -> real.Three[T] {
+fn _kept[T: real.Real](l: Liquid[T], place: space.Three[T]) -> space.Three[T] {
 	let r = l.r
 	let k = in_box(r, place)
 	if !(real.whole(k.x, 0)<r.zone_radius) { return k }
@@ -395,10 +396,10 @@ fn _kept[T: real.Real](l: Liquid[T], place: real.Three[T]) -> real.Three[T] {
 		let most = r.zone_radius-l.s.radius
 		if most*most<r2 {
 			let f = most/real.root(r2)
-			return real.Three { x: r.zone_x+dx*f, y, z: r.zone_z+dz*f }
+			return space.Three { x: r.zone_x+dx*f, y, z: r.zone_z+dz*f }
 		}
 	}
-	return real.Three { x: k.x, y, z: k.z }
+	return space.Three { x: k.x, y, z: k.z }
 }
 
 // Where the particles go by themselves, and their points on the grid of the neighbour search, four numbers each.
@@ -408,11 +409,11 @@ fn predict[T: real.Real](l: Liquid[T], points: [int]) {
 		var p = x
 		if frozen(l, i) {
 			let o = real.whole(x.x, 0)
-			_put(l.speed, i, real.Three { x: o, y: o, z: o })
+			_put(l.speed, i, space.Three { x: o, y: o, z: o })
 		} else {
-			let v = real.plus(_at(l.speed, i), l.r.pull)
+			let v = space.plus(_at(l.speed, i), l.r.pull)
 			_put(l.speed, i, v)
-			p = _kept(l, real.plus(x, real.scaled(v, l.s.dt)))
+			p = _kept(l, space.plus(x, space.scaled(v, l.s.dt)))
 		}
 		_put(l.next, i, p)
 		let scale = real.whole(p.x, GRID)
@@ -443,7 +444,7 @@ fn _wall[T: real.Real](r: Rules[T], w: _Walls[T], distance: T, nx, ny, nz: T) ->
 	return _Walls { density: w.density+(from+step*f), x: w.x+nx*slope, y: w.y+ny*slope, z: w.z+nz*slope }
 }
 
-fn _walls[T: real.Real](l: Liquid[T], k: real.Three[T]) -> _Walls[T] {
+fn _walls[T: real.Real](l: Liquid[T], k: space.Three[T]) -> _Walls[T] {
 	let r = l.r
 	let zero = real.whole(k.x, 0)
 	let one = real.whole(k.x, 1)
@@ -488,10 +489,10 @@ fn solve[T: real.Real](l: Liquid[T], body_push: [T]) {
 	for i in 0..n {
 		if frozen(l, i) {
 			_put(l.next, i, _at(l.place, i))
-			_put(way, i, real.Three { x: zero, y: zero, z: zero })
+			_put(way, i, space.Three { x: zero, y: zero, z: zero })
 			continue
 		}
-		_put(way, i, real.scaled(real.gap(_at(l.next, i), _at(l.place, i)), l.r.per_second))
+		_put(way, i, space.scaled(space.gap(_at(l.next, i), _at(l.place, i)), l.r.per_second))
 		thick[i] = viscosity(l.s, int(l.material[i]), l.heat[i])
 	}
 	for i in 0..n { _drag(l, i, way, wall[i], thick[i]) }
@@ -500,17 +501,17 @@ fn solve[T: real.Real](l: Liquid[T], body_push: [T]) {
 		l.heat[i] = wall[i]
 		let slow = l.s.materials[KINDS*int(l.material[i])+8]
 		let v = _at(l.speed, i)
-		if frozen(l, i)||zero<slow&&real.dot(v, v)<slow*slow { _put(l.speed, i, real.Three { x: zero, y: zero, z: zero }) }
+		if frozen(l, i)||zero<slow&&space.dot(v, v)<slow*slow { _put(l.speed, i, space.Three { x: zero, y: zero, z: zero }) }
 	}
 	for b in 0..len(l.bodies.shapes) {
-		var push = real.Three { x: zero, y: zero, z: zero }
+		var push = space.Three { x: zero, y: zero, z: zero }
 		var turn = push
 		let middle = _at(l.bodies.numbers, 5*b)
 		for i in 0..n {
 			if int(l.pushed[i])!=b+1 { continue }
 			let c = _at(l.push, i)
-			push = real.plus(push, c)
-			turn = real.plus(turn, real.cross(real.gap(_at(l.next, i), middle), c))
+			push = space.plus(push, c)
+			turn = space.plus(turn, space.cross(space.gap(_at(l.next, i), middle), c))
 		}
 		_put(body_push, 2*b, push)
 		_put(body_push, 2*b+1, turn)
@@ -556,7 +557,7 @@ fn _press[T: real.Real](l: Liquid[T], i: int, slope, wall: [T]) {
 		gz = gz+az
 		squares = squares+(ax*ax+ay*ay+az*az)
 	}
-	let w = _walls(l, real.Three { x, y, z })
+	let w = _walls(l, space.Three { x, y, z })
 	wall[i] = w.density
 	let bx = w.x*r.from_density
 	let by = w.y*r.from_density
@@ -607,17 +608,17 @@ fn _part[T: real.Real](l: Liquid[T], i: int, slope, way: [T]) {
 }
 
 fn _move[T: real.Real](l: Liquid[T], i: int, way: [T]) {
-	var q = real.plus(_at(l.next, i), _at(way, i))
+	var q = space.plus(_at(l.next, i), _at(way, i))
 	let near = l.s.radius
 	let t = ground(l.solid, q)
-	if t.hit&&t.distance<near { q = real.plus(q, real.scaled(t.normal, near-t.distance)) }
+	if t.hit&&t.distance<near { q = space.plus(q, space.scaled(t.normal, near-t.distance)) }
 	for b in 0..len(l.bodies.shapes) {
 		let c = body(l.bodies, b, q)
 		if !c.hit||!(c.distance<near) { continue }
-		let push = real.scaled(c.normal, near-c.distance)
-		q = real.plus(q, push)
+		let push = space.scaled(c.normal, near-c.distance)
+		q = space.plus(q, push)
 		if l.pushed[i]==0 { l.pushed[i] = b+1 }
-		if int(l.pushed[i])==b+1 { _put(l.push, i, real.plus(_at(l.push, i), push)) }
+		if int(l.pushed[i])==b+1 { _put(l.push, i, space.plus(_at(l.push, i), push)) }
 	}
 	_put(l.next, i, _kept(l, q))
 }

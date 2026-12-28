@@ -1,38 +1,23 @@
 #include "PrismaScreenLighting.h"
-#include "Shaders.h"
-#include "PrismaScreenLightingShaders.h"
+#include "shaders/generated/prisma_light.h"
 #include <algorithm>
 #include <cmath>
 
 namespace nemi::render {
 namespace {
 struct Uniforms { mat4 invVP, prevVP; float4 eye, prevEye, px, params, jitter; mat4 lightVP; float4 sun, sunColor, volume, ambient; };
-struct Source { std::string glslVertex,glslFragment,msl; };
-Source shader(const char* body,bool sunShadow) {
-    const std::string fields="mat4 invVP; mat4 prevVP; vec4 eye; vec4 prevEye; vec4 px; vec4 params; vec4 jitter; mat4 lightVP; vec4 sun; vec4 sunColor; vec4 volume; vec4 ambient;";
-    const std::string common=prismalighting::common;
-    Source s;
-    s.glslVertex="layout(location=0) in vec2 a_pos; out vec2 v_screen; void main(){v_screen=a_pos*0.5+0.5;gl_Position=vec4(a_pos,0.0,1.0);}";
-    s.glslFragment="layout(std140) uniform U0 {"+fields+"};\nin vec2 v_screen;out vec4 o_color;\nuniform sampler2D tex0;uniform highp sampler2D tex1;uniform sampler2D tex2;\n"
-        "#define COLOR(p) texture(tex0,p)\n#define DEPTH(p) texture(tex1,p).r\n#define HISTORY(p) texture(tex2,p)\n#define RETURN(c) {o_color=(c);return;}\n"+
-        (sunShadow?"uniform highp sampler2D tex3;\n" NEMI_GLSL_SUN_FILTER("tex3") "#define SHADOW(uv,d) sunCompare(uv,d)\n":"")+common+"void main(){vec2 s=v_screen;\n"+body+"}\n";
-    s.msl="#include <metal_stdlib>\nusing namespace metal;\n" NEMI_MSL_SUN_FILTER "#define mat4 float4x4\n#define vec2 float2\n#define vec3 float3\n#define vec4 float4\nstruct U0 {"+fields+"};\n"
-        "struct VIn{float2 pos [[attribute(0)]];}; struct VOut{float4 pos [[position]];float2 screen;};\n"
-        "vertex VOut vs_main(VIn in [[stage_in]]){VOut o;o.pos=float4(in.pos,0.0,1.0);o.screen=in.pos*0.5+0.5;return o;}\n"
-        "#define COLOR(p) tex0.sample(s0,p)\n#define DEPTH(p) tex1.sample(s1,p)\n#define HISTORY(p) tex2.sample(s2,p)\n#define RETURN(c) return (c)\n#define SHADOW(uv,d) sunCompare(tex3,uv,d)\n"+common+
-        "fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],sampler s0 [[sampler(0)]],depth2d<float> tex1 [[texture(1)]],sampler s1 [[sampler(1)]],texture2d<float> tex2 [[texture(2)]],sampler s2 [[sampler(2)]]"+(sunShadow?",depth2d<float> tex3 [[texture(3)]],sampler s3 [[sampler(3)]]":"")+"){\n"
-        "const mat4 invVP=u.invVP,prevVP=u.prevVP,lightVP=u.lightVP;const vec4 eye=u.eye,prevEye=u.prevEye,px=u.px,params=u.params,jitter=u.jitter,sun=u.sun,sunColor=u.sunColor,volume=u.volume,ambient=u.ambient;vec2 s=in.screen;\n"+body+"}\n";
-    return s;
-}
 }
 bool PrismaScreenLighting::init(gfx::Device& d, Prisma& post) {
     dev_=&d;post_=&post;
     const float tri[]={-1,-1,3,-1,-1,3};gfx::BufferDesc vb;vb.data=tri;vb.size=sizeof tri;vb.label="screen lighting";
     triangle_=d.createBuffer(vb);
-    const char* bodies[]={prismalighting::bounce,prismalighting::temporal,prismalighting::copy,prismalighting::scatter,prismalighting::copyLinear};
+    struct Program { const char *vertex,*fragment,*metal; int textures; };
+#define NEMI_PRISMA_LIGHT(name,textures) {prisma_light::name::kVertex,prisma_light::name::kFragment,prisma_light::name::kMetal,textures}
+    const Program programs[]={NEMI_PRISMA_LIGHT(bounce,2),NEMI_PRISMA_LIGHT(temporal,3),NEMI_PRISMA_LIGHT(history_copy,1),NEMI_PRISMA_LIGHT(scatter,4),NEMI_PRISMA_LIGHT(picture_copy,1)};
+#undef NEMI_PRISMA_LIGHT
     for(int i=0;i<5;++i) {
-        auto source=shader(bodies[i],i==3);gfx::ShaderDesc desc;desc.uniformSlots=1;desc.textureSlots=i==3?4:3;desc.label="screen lighting";
-        desc.glslVertex=source.glslVertex.c_str();desc.glslFragment=source.glslFragment.c_str();desc.msl=source.msl.c_str();
+        gfx::ShaderDesc desc;desc.uniformSlots=1;desc.textureSlots=programs[i].textures;desc.label="screen lighting";
+        desc.glslVertex=programs[i].vertex;desc.glslFragment=programs[i].fragment;desc.msl=programs[i].metal;
         shaders_[i]=d.createShader(desc);
         if(!shaders_[i].valid()){error_=d.lastError();return false;}
         gfx::PipelineDesc p;p.shader=shaders_[i];p.attrs[0]={0,gfx::VertexFormat::Float2,0};p.attrCount=1;p.stride=8;

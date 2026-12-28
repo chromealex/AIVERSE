@@ -376,6 +376,12 @@ NEMI_MSL_SOURCE(R"(struct Lookup {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool finite3(float3 v) {
+    uint e = uint(2139095040);
+    return (((as_type<uint>(v.x) & e) != e) && ((as_type<uint>(v.y) & e) != e)) && ((as_type<uint>(v.z) & e) != e);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Query* queries [[buffer(0)]], const device Cell* cells [[buffer(1)]], const device uint* indices [[buffer(2)]], const device Surface* surfaces [[buffer(3)]], device Lighting* out [[buffer(4)]], constant Lookup& params [[buffer(8)]]) {
     uint i = id.x;
@@ -1271,7 +1277,7 @@ inline Kernel publish() {
 }
 
 inline Kernel surfacesOf() {
-    return {joined(kMetal, {0, 20, 6, 1, 21, 22, 23}),
+    return {joined(kMetal, {0, 20, 6, 1, 21, 22, 23, 24}),
             joined(kGlsl, {0, 36, 37, 38, 39, 40, 41, 42, 43}), 5};
 }
 

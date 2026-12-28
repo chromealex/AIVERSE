@@ -112,21 +112,6 @@ fragment float4 fs_main(Corner corner [[stage_in]], texture2d<float> picture [[t
     return float4(without_alpha(c), max(c.w, 0.0f));
 }
 
-inline __attribute__((always_inline)) float3 from_srgb(float3 display) {
-    float3 c = max(display, float3(0.0f));
-    float3 low = c / 12.92f;
-    float3 high = powr((c + 0.055f) / 1.055f, float3(2.4f));
-    return float3(select(high.x, low.x, c.x <= 0.04045f), select(high.y, low.y, c.y <= 0.04045f), select(high.z, low.z, c.z <= 0.04045f));
-}
-
-inline __attribute__((always_inline)) float4 light_of(float4 c) {
-    return float4(from_srgb(clamp(without_alpha(c), float3(0.0f), float3(1.0f))) * c.w, c.w);
-}
-
-inline __attribute__((always_inline)) float3 to_srgb(float3 light) {
-    float3 l = clamp(light, float3(0.0f), float3(1.0f));
-    return mix(l * 12.92f, 1.055f * powr(l, float3(1.0f / 2.4f)) - 0.055f, step(float3(0.0031308f), l));
-}
 )");
 
 } // namespace plain
@@ -297,10 +282,6 @@ fragment float4 fs_main(Corner corner [[stage_in]], constant Layer& layer [[buff
     return corner.tint * t;
 }
 
-inline __attribute__((always_inline)) float3 to_srgb(float3 light) {
-    float3 l = clamp(light, float3(0.0f), float3(1.0f));
-    return mix(l * 12.92f, 1.055f * powr(l, float3(1.0f / 2.4f)) - 0.055f, step(float3(0.0031308f), l));
-}
 )");
 
 } // namespace light
@@ -389,22 +370,11 @@ inline __attribute__((always_inline)) float2 turned(float2 uv, float down) {
     return float2(uv.x, select(uv.y, 1.0f - uv.y, down > 0.5f));
 }
 
-inline __attribute__((always_inline)) float3 without_alpha(float4 c) {
-    if (c.w <= 0.0f) {
-        return float3(0.0f);
-    }
-    return c.xyz / c.w;
-}
-
 inline __attribute__((always_inline)) float3 from_srgb(float3 display) {
     float3 c = max(display, float3(0.0f));
     float3 low = c / 12.92f;
     float3 high = powr((c + 0.055f) / 1.055f, float3(2.4f));
     return float3(select(high.x, low.x, c.x <= 0.04045f), select(high.y, low.y, c.y <= 0.04045f), select(high.z, low.z, c.z <= 0.04045f));
-}
-
-inline __attribute__((always_inline)) float4 light_of(float4 c) {
-    return float4(from_srgb(clamp(without_alpha(c), float3(0.0f), float3(1.0f))) * c.w, c.w);
 }
 
 struct screen_vertex_in {

@@ -6686,7 +6686,402 @@ NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant 
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 on_octahedron(float3 n) {
+NEMI_MSL_SOURCE(R"(struct Sides {
+    float3 q;
+    float3 dx;
+    float3 dy;
+    float3 w;
+};
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 three_sides(texture2d<float> picture, sampler picture_sampler, Sides s, float metres) {
+    float3 q = s.q / metres;
+    float3 x = s.dx / metres;
+    float3 y = s.dy / metres;
+    return picture.sample(picture_sampler, q.zy, gradient2d(x.zy, y.zy)).xyz * s.w.x + picture.sample(picture_sampler, q.xz, gradient2d(x.xz, y.xz)).xyz * s.w.y + picture.sample(picture_sampler, q.xy, gradient2d(x.xy, y.xy)).xyz * s.w.z;
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8(Corner corner, Planet planet, S5_Frame frame, constant float4* lamps, texture2d<float> sun_map, texture2d<float> light_map, sampler light_sampler, texture2d<float> seen, sampler seen_sampler, texture2d<float> page, sampler page_sampler, texture2d<float> layer0, texture2d<float> layer1, texture2d<float> layer2, texture2d<float> layer3, sampler layer_sampler, texture2d<float> shade, sampler shade_sampler, texture2d<float> cliff, sampler cliff_sampler) {
+    bool is_sea = planet.change.w > 0.5f;
+    float3 q = corner.place - planet.body.xyz;
+    float3 up = normalize(q);
+    float3 qx = dfdx(q);
+    float3 qy = dfdy(q);
+    float3 n = normalize(corner.n);
+    float hollow = float(1.0f);
+    float steep = 1.0f - dot(n, up);
+    float3 to_eye = frame.eye.xyz - corner.place;
+    float distance_ = length(to_eye);
+    float seconds = frame.eye.w;
+    if (is_sea) {
+        n = swell_normal(round_normal(q, up, seconds, clamp(1.0f - distance_ / 160.0f, 0.3f, 1.0f)), up, planet.swell, planet.swell_size.x, length(q));
+    }
+    S6_SunPlace at = sun_place(frame, corner.place, n, false);
+    float3 paint = select(corner.colour.xyz, planet.water.xyz, is_sea);
+    {
+        if ((!is_sea) && (planet.mode.y > 0.5f)) {
+            float3 a = n * n * n * n;
+            Sides s = Sides{q, qx, qy, a / (a.x + a.y + a.z)};
+            float4 w = corner.materials / max(corner.materials.x + corner.materials.y + corner.materials.z + corner.materials.w, 0.0001f);
+            float3 c = float3(0.0f);
+            if (w.x > 0.002f) {
+                c = c + w.x * three_sides(layer0, layer_sampler, s, planet.metres.x) * planet.tints[0].xyz;
+            }
+            if (w.y > 0.002f) {
+                c = c + w.y * three_sides(layer1, layer_sampler, s, planet.metres.y) * planet.tints[1].xyz;
+            }
+            if (w.z > 0.002f) {
+                c = c + w.z * three_sides(layer2, layer_sampler, s, planet.metres.z) * planet.tints[2].xyz;
+            }
+            if (w.w > 0.002f) {
+                c = c + w.w * three_sides(layer3, layer_sampler, s, planet.metres.w) * planet.tints[3].xyz;
+            }
+            float rocky = smoothstep(planet.cliff.z, planet.cliff.w, steep);
+            if (rocky > 0.002f) {
+                c = mix(c, three_sides(cliff, cliff_sampler, s, planet.cliff.x) * planet.cliff_tint.xyz, rocky);
+            }
+            paint = mix(corner.colour.xyz, c, planet.cliff.y);
+        }
+    }
+    float foam = float(0.0f);
+    if (is_sea) {
+        float3 shallow = min(planet.water.xyz * float3(0.55f, 1.2f, 1.1f) + float3(0.06f, 0.12f, 0.1f), float3(1.0f));
+        paint = mix(shallow, planet.water.xyz, smoothstep(0.0f, 2.5f, max(-corner.over_sea, 0.0f))) * (0.86f + 0.2f * round_patches(q, up, seconds));
+        foam = smoothstep(-0.3f, 0.0f, corner.over_sea) * smoothstep(0.35f, 0.75f, round_foam(q, up, seconds));
+        paint = mix(paint, float3(0.88f, 0.93f, 0.95f), foam * 0.8f);
+    }
+    float3 base = decode(paint);
+    if ((!is_sea) && (planet.rock.w > 0.5f)) {
+        base = mix(base, planet.rock.xyz, clamp(corner.colour.w, 0.0f, 1.0f));
+    }
+    float3 way = normalize(planet.sun.xyz);
+    float3 eye = normalize(to_eye);
+    float facing = max(dot(n, way), 0.0f);
+    float lit = float(1.0f);
+    if ((facing > 0.0f) && (planet.sun.w > 0.5f)) {
+        lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
+    }
+    lit = lit * cloud_shade_buf7(lamps, corner.place);
+    float day = mix(planet.air.w, 1.0f, smoothstep(-0.25f, 0.3f, dot(up, way)));
+    float3 sun = decode(frame.sun_colour.xyz) * frame.sun.w;
+    float3 around = mix(decode(frame.ground.xyz), decode(frame.sky.xyz), dot(n, up) * 0.5f + 0.5f) * day;
+    if ((!is_sea) && (planet.baked.x > 0.5f)) {
+        float2 uv = corner.uv * planet.baked_place.xy + planet.baked_place.zw;
+        float4 made = page.sample(page_sampler, uv);
+        around = made.xyz * (made.w * planet.baked.y);
+        if (planet.baked.x > 2.5f) {
+            lit = 0.0f;
+        } else if (planet.baked.x > 1.5f) {
+            lit = min(lit, shade.sample(shade_sampler, uv).x);
+        }
+    }
+    float shine = select(planet.mode.x, 0.9f, is_sea);
+    float glint = powr(max(dot(n, normalize(way + eye)), 0.0f), select(40.0f, 80.0f, is_sea)) * shine;
+    float rim = powr(1.0f - max(dot(n, eye), 0.0f), 3.0f) * 0.25f;
+    float3 c = base * (around + sun * facing * lit) + sun * glint * lit + around * rim * base;
+    c = c + base * simple_light_buf6(lamps, light_map, light_sampler, corner.place, n, eye, shine);
+    c = fogged(c, decode(frame.fog.xyz), frame.fog.w, distance_);
+    float haze = (1.0f - exp((-distance_) * planet.mode.w)) * 0.6f;
+    c = mix(c, decode(planet.air.xyz) * day, haze);
+    float3 out = encode(tone(c, frame.sky.w > 0.5f));
+    float alpha = float(1.0f);
+    if (is_sea) {
+        alpha = max(mix(planet.water.w, 1.0f, powr(1.0f - max(dot(n, eye), 0.0f), 4.0f)) * mix(0.35f, 1.0f, 1.0f - smoothstep(-0.35f, 0.0f, corner.over_sea)), foam * 0.9f);
+    }
+    float4 known = float4(0.0f, 0.0f, 0.0f, -1.0f);
+    if (planet.mode.z > 0.5f) {
+        float2 uv = corner.uv;
+        if (planet.fog_colour.w > 0.5f) {
+            uv = (floor(uv * planet.fog.zw) + 0.5f) / planet.fog.zw;
+        }
+        float v = seen.sample(seen_sampler, uv).x;
+        float4 fog = covered(v, uv * planet.fog.zw, corner.position.xy, true, planet.look);
+        out = mix(graded(out, v, planet.look), fog.xyz, fog.w);
+        alpha = mix(alpha, 1.0f, fog.w);
+    } else if (!is_sea) {
+        float3 d = base * around * exp((-distance_) * frame.fog.w) * (1.0f - haze);
+        if (((((((((d.x >= 0.0f) && (d.y >= 0.0f)) && (d.z >= 0.0f)) && (d.x <= 65504.0f)) && (d.y <= 65504.0f)) && (d.z <= 65504.0f)) && (d.x <= out.x)) && (d.y <= out.y)) && (d.z <= out.z)) {
+            known = float4(d, 1.0f);
+        }
+    }
+    return Lit{float4(out, alpha), n, known};
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]]) {
+    Lit lit = planet_light_buf8(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler);
+    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
+        {
+            discard_fragment();
+            return float4(0.0f);
+        }
+    }
+    return lit.colour;
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(struct detail_vertex_in {
+    float3 place [[attribute(0)]];
+    float3 n [[attribute(1)]];
+    float4 paint [[attribute(2)]];
+    float3 coarse [[attribute(3)]];
+    float2 uv [[attribute(4)]];
+    float4 materials [[attribute(5)]];
+    float2 detail_uv [[attribute(6)]];
+};
+
+)"),
+NEMI_MSL_SOURCE(R"(vertex Corner vs_main(detail_vertex_in in_ [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]]) {
+    float3 place = in_.place;
+    float3 n = in_.n;
+    float4 paint = in_.paint;
+    float3 coarse = in_.coarse;
+    float2 uv = in_.uv;
+    float4 materials = in_.materials;
+    float2 detail_uv = in_.detail_uv;
+    return corner_of(place, n, paint, coarse, uv, materials, detail_uv, planet, frame);
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8(Corner corner, Planet planet, S5_Frame frame, constant float4* lamps, texture2d<float> sun_map, texture2d<float> light_map, sampler light_sampler, texture2d<float> seen, sampler seen_sampler, texture2d<float> slopes, sampler slopes_sampler, texture2d<float> page, sampler page_sampler, texture2d<float> shade, sampler shade_sampler) {
+    bool is_sea = planet.change.w > 0.5f;
+    float3 q = corner.place - planet.body.xyz;
+    float3 up = normalize(q);
+    float3 qx = dfdx(q);
+    float3 qy = dfdy(q);
+    float3 n = normalize(corner.n);
+    float hollow = float(1.0f);
+    {
+        float4 t = slopes.sample(slopes_sampler, corner.detail_uv);
+        n = normalize((planet.model * float4(t.xyz * 2.0f - 1.0f, 0.0f)).xyz);
+        hollow = mix(1.0f, 0.55f + 0.9f * t.w, planet.detail.x);
+    }
+    float steep = 1.0f - dot(n, up);
+    float3 to_eye = frame.eye.xyz - corner.place;
+    float distance_ = length(to_eye);
+    float seconds = frame.eye.w;
+    if (is_sea) {
+        n = swell_normal(round_normal(q, up, seconds, clamp(1.0f - distance_ / 160.0f, 0.3f, 1.0f)), up, planet.swell, planet.swell_size.x, length(q));
+    }
+    S6_SunPlace at = sun_place(frame, corner.place, n, false);
+    float3 paint = select(corner.colour.xyz, planet.water.xyz, is_sea);
+    {
+        paint = mix(paint, planet.rock.xyz, smoothstep(planet.detail.z, planet.detail.w, steep) * planet.detail.y) * hollow;
+    }
+    float foam = float(0.0f);
+    if (is_sea) {
+        float3 shallow = min(planet.water.xyz * float3(0.55f, 1.2f, 1.1f) + float3(0.06f, 0.12f, 0.1f), float3(1.0f));
+        paint = mix(shallow, planet.water.xyz, smoothstep(0.0f, 2.5f, max(-corner.over_sea, 0.0f))) * (0.86f + 0.2f * round_patches(q, up, seconds));
+        foam = smoothstep(-0.3f, 0.0f, corner.over_sea) * smoothstep(0.35f, 0.75f, round_foam(q, up, seconds));
+        paint = mix(paint, float3(0.88f, 0.93f, 0.95f), foam * 0.8f);
+    }
+    float3 base = decode(paint);
+    if ((!is_sea) && (planet.rock.w > 0.5f)) {
+        base = mix(base, planet.rock.xyz, clamp(corner.colour.w, 0.0f, 1.0f));
+    }
+    float3 way = normalize(planet.sun.xyz);
+    float3 eye = normalize(to_eye);
+    float facing = max(dot(n, way), 0.0f);
+    float lit = float(1.0f);
+    if ((facing > 0.0f) && (planet.sun.w > 0.5f)) {
+        lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
+    }
+    lit = lit * cloud_shade_buf7(lamps, corner.place);
+    float day = mix(planet.air.w, 1.0f, smoothstep(-0.25f, 0.3f, dot(up, way)));
+    float3 sun = decode(frame.sun_colour.xyz) * frame.sun.w;
+    float3 around = mix(decode(frame.ground.xyz), decode(frame.sky.xyz), dot(n, up) * 0.5f + 0.5f) * day;
+    if ((!is_sea) && (planet.baked.x > 0.5f)) {
+        float2 uv = corner.uv * planet.baked_place.xy + planet.baked_place.zw;
+        float4 made = page.sample(page_sampler, uv);
+        around = made.xyz * (made.w * planet.baked.y);
+        if (planet.baked.x > 2.5f) {
+            lit = 0.0f;
+        } else if (planet.baked.x > 1.5f) {
+            lit = min(lit, shade.sample(shade_sampler, uv).x);
+        }
+    }
+    float shine = select(planet.mode.x, 0.9f, is_sea);
+    float glint = powr(max(dot(n, normalize(way + eye)), 0.0f), select(40.0f, 80.0f, is_sea)) * shine;
+    float rim = powr(1.0f - max(dot(n, eye), 0.0f), 3.0f) * 0.25f;
+    float3 c = base * (around + sun * facing * lit) + sun * glint * lit + around * rim * base;
+    c = c + base * simple_light_buf6(lamps, light_map, light_sampler, corner.place, n, eye, shine);
+    c = fogged(c, decode(frame.fog.xyz), frame.fog.w, distance_);
+    float haze = (1.0f - exp((-distance_) * planet.mode.w)) * 0.6f;
+    c = mix(c, decode(planet.air.xyz) * day, haze);
+    float3 out = encode(tone(c, frame.sky.w > 0.5f));
+    float alpha = float(1.0f);
+    if (is_sea) {
+        alpha = max(mix(planet.water.w, 1.0f, powr(1.0f - max(dot(n, eye), 0.0f), 4.0f)) * mix(0.35f, 1.0f, 1.0f - smoothstep(-0.35f, 0.0f, corner.over_sea)), foam * 0.9f);
+    }
+    float4 known = float4(0.0f, 0.0f, 0.0f, -1.0f);
+    if (planet.mode.z > 0.5f) {
+        float2 uv = corner.uv;
+        if (planet.fog_colour.w > 0.5f) {
+            uv = (floor(uv * planet.fog.zw) + 0.5f) / planet.fog.zw;
+        }
+        float v = seen.sample(seen_sampler, uv).x;
+        float4 fog = covered(v, uv * planet.fog.zw, corner.position.xy, true, planet.look);
+        out = mix(graded(out, v, planet.look), fog.xyz, fog.w);
+        alpha = mix(alpha, 1.0f, fog.w);
+    } else if (!is_sea) {
+        float3 d = base * around * exp((-distance_) * frame.fog.w) * (1.0f - haze);
+        if (((((((((d.x >= 0.0f) && (d.y >= 0.0f)) && (d.z >= 0.0f)) && (d.x <= 65504.0f)) && (d.y <= 65504.0f)) && (d.z <= 65504.0f)) && (d.x <= out.x)) && (d.y <= out.y)) && (d.z <= out.z)) {
+            known = float4(d, 1.0f);
+        }
+    }
+    return Lit{float4(out, alpha), n, known};
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> slopes [[texture(3)]], sampler slopes_sampler [[sampler(3)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]]) {
+    Lit lit = planet_light_buf8(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, shade, shade_sampler);
+    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
+        {
+            discard_fragment();
+            return float4(0.0f);
+        }
+    }
+    return lit.colour;
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8(Corner corner, Planet planet, S5_Frame frame, constant float4* lamps, texture2d<float> sun_map, texture2d<float> light_map, sampler light_sampler, texture2d<float> seen, sampler seen_sampler, texture2d<float> slopes, sampler slopes_sampler, texture2d<float> page, sampler page_sampler, texture2d<float> layer0, texture2d<float> layer1, texture2d<float> layer2, texture2d<float> layer3, sampler layer_sampler, texture2d<float> shade, sampler shade_sampler, texture2d<float> cliff, sampler cliff_sampler) {
+    bool is_sea = planet.change.w > 0.5f;
+    float3 q = corner.place - planet.body.xyz;
+    float3 up = normalize(q);
+    float3 qx = dfdx(q);
+    float3 qy = dfdy(q);
+    float3 n = normalize(corner.n);
+    float hollow = float(1.0f);
+    {
+        float4 t = slopes.sample(slopes_sampler, corner.detail_uv);
+        n = normalize((planet.model * float4(t.xyz * 2.0f - 1.0f, 0.0f)).xyz);
+        hollow = mix(1.0f, 0.55f + 0.9f * t.w, planet.detail.x);
+    }
+    float steep = 1.0f - dot(n, up);
+    float3 to_eye = frame.eye.xyz - corner.place;
+    float distance_ = length(to_eye);
+    float seconds = frame.eye.w;
+    if (is_sea) {
+        n = swell_normal(round_normal(q, up, seconds, clamp(1.0f - distance_ / 160.0f, 0.3f, 1.0f)), up, planet.swell, planet.swell_size.x, length(q));
+    }
+    S6_SunPlace at = sun_place(frame, corner.place, n, false);
+    float3 paint = select(corner.colour.xyz, planet.water.xyz, is_sea);
+    {
+        if ((!is_sea) && (planet.mode.y > 0.5f)) {
+            float3 a = n * n * n * n;
+            Sides s = Sides{q, qx, qy, a / (a.x + a.y + a.z)};
+            float4 w = corner.materials / max(corner.materials.x + corner.materials.y + corner.materials.z + corner.materials.w, 0.0001f);
+            float3 c = float3(0.0f);
+            if (w.x > 0.002f) {
+                c = c + w.x * three_sides(layer0, layer_sampler, s, planet.metres.x) * planet.tints[0].xyz;
+            }
+            if (w.y > 0.002f) {
+                c = c + w.y * three_sides(layer1, layer_sampler, s, planet.metres.y) * planet.tints[1].xyz;
+            }
+            if (w.z > 0.002f) {
+                c = c + w.z * three_sides(layer2, layer_sampler, s, planet.metres.z) * planet.tints[2].xyz;
+            }
+            if (w.w > 0.002f) {
+                c = c + w.w * three_sides(layer3, layer_sampler, s, planet.metres.w) * planet.tints[3].xyz;
+            }
+            float rocky = smoothstep(planet.cliff.z, planet.cliff.w, steep);
+            if (rocky > 0.002f) {
+                c = mix(c, three_sides(cliff, cliff_sampler, s, planet.cliff.x) * planet.cliff_tint.xyz, rocky);
+            }
+            paint = mix(corner.colour.xyz, c, planet.cliff.y);
+        }
+    }
+    {
+        paint = mix(paint, planet.rock.xyz, smoothstep(planet.detail.z, planet.detail.w, steep) * planet.detail.y) * hollow;
+    }
+    float foam = float(0.0f);
+    if (is_sea) {
+        float3 shallow = min(planet.water.xyz * float3(0.55f, 1.2f, 1.1f) + float3(0.06f, 0.12f, 0.1f), float3(1.0f));
+        paint = mix(shallow, planet.water.xyz, smoothstep(0.0f, 2.5f, max(-corner.over_sea, 0.0f))) * (0.86f + 0.2f * round_patches(q, up, seconds));
+        foam = smoothstep(-0.3f, 0.0f, corner.over_sea) * smoothstep(0.35f, 0.75f, round_foam(q, up, seconds));
+        paint = mix(paint, float3(0.88f, 0.93f, 0.95f), foam * 0.8f);
+    }
+    float3 base = decode(paint);
+    if ((!is_sea) && (planet.rock.w > 0.5f)) {
+        base = mix(base, planet.rock.xyz, clamp(corner.colour.w, 0.0f, 1.0f));
+    }
+    float3 way = normalize(planet.sun.xyz);
+    float3 eye = normalize(to_eye);
+    float facing = max(dot(n, way), 0.0f);
+    float lit = float(1.0f);
+    if ((facing > 0.0f) && (planet.sun.w > 0.5f)) {
+        lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
+    }
+    lit = lit * cloud_shade_buf7(lamps, corner.place);
+    float day = mix(planet.air.w, 1.0f, smoothstep(-0.25f, 0.3f, dot(up, way)));
+    float3 sun = decode(frame.sun_colour.xyz) * frame.sun.w;
+    float3 around = mix(decode(frame.ground.xyz), decode(frame.sky.xyz), dot(n, up) * 0.5f + 0.5f) * day;
+    if ((!is_sea) && (planet.baked.x > 0.5f)) {
+        float2 uv = corner.uv * planet.baked_place.xy + planet.baked_place.zw;
+        float4 made = page.sample(page_sampler, uv);
+        around = made.xyz * (made.w * planet.baked.y);
+        if (planet.baked.x > 2.5f) {
+            lit = 0.0f;
+        } else if (planet.baked.x > 1.5f) {
+            lit = min(lit, shade.sample(shade_sampler, uv).x);
+        }
+    }
+    float shine = select(planet.mode.x, 0.9f, is_sea);
+    float glint = powr(max(dot(n, normalize(way + eye)), 0.0f), select(40.0f, 80.0f, is_sea)) * shine;
+    float rim = powr(1.0f - max(dot(n, eye), 0.0f), 3.0f) * 0.25f;
+    float3 c = base * (around + sun * facing * lit) + sun * glint * lit + around * rim * base;
+    c = c + base * simple_light_buf6(lamps, light_map, light_sampler, corner.place, n, eye, shine);
+    c = fogged(c, decode(frame.fog.xyz), frame.fog.w, distance_);
+    float haze = (1.0f - exp((-distance_) * planet.mode.w)) * 0.6f;
+    c = mix(c, decode(planet.air.xyz) * day, haze);
+    float3 out = encode(tone(c, frame.sky.w > 0.5f));
+    float alpha = float(1.0f);
+    if (is_sea) {
+        alpha = max(mix(planet.water.w, 1.0f, powr(1.0f - max(dot(n, eye), 0.0f), 4.0f)) * mix(0.35f, 1.0f, 1.0f - smoothstep(-0.35f, 0.0f, corner.over_sea)), foam * 0.9f);
+    }
+    float4 known = float4(0.0f, 0.0f, 0.0f, -1.0f);
+    if (planet.mode.z > 0.5f) {
+        float2 uv = corner.uv;
+        if (planet.fog_colour.w > 0.5f) {
+            uv = (floor(uv * planet.fog.zw) + 0.5f) / planet.fog.zw;
+        }
+        float v = seen.sample(seen_sampler, uv).x;
+        float4 fog = covered(v, uv * planet.fog.zw, corner.position.xy, true, planet.look);
+        out = mix(graded(out, v, planet.look), fog.xyz, fog.w);
+        alpha = mix(alpha, 1.0f, fog.w);
+    } else if (!is_sea) {
+        float3 d = base * around * exp((-distance_) * frame.fog.w) * (1.0f - haze);
+        if (((((((((d.x >= 0.0f) && (d.y >= 0.0f)) && (d.z >= 0.0f)) && (d.x <= 65504.0f)) && (d.y <= 65504.0f)) && (d.z <= 65504.0f)) && (d.x <= out.x)) && (d.y <= out.y)) && (d.z <= out.z)) {
+            known = float4(d, 1.0f);
+        }
+    }
+    return Lit{float4(out, alpha), n, known};
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> slopes [[texture(3)]], sampler slopes_sampler [[sampler(3)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]]) {
+    Lit lit = planet_light_buf8(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler);
+    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
+        {
+            discard_fragment();
+            return float4(0.0f);
+        }
+    }
+    return lit.colour;
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(struct Replay {
+    float4 colour [[color(0)]];
+    float4 surface [[color(1)]];
+    float4 around [[color(2)]];
+};
+
+)"),
+NEMI_MSL_SOURCE(R"(#if NEMI_HDR
+inline __attribute__((always_inline)) float2 on_octahedron(float3 n) {
     float2 p = n.xy / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-8f);
     if (n.z >= 0.0f) {
         return p;
@@ -6695,7 +7090,8 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float2 on_octahedron(fl
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S3_Near near_lamp_buf0_res(constant float4* lamps, int i, float3 place) {
+NEMI_MSL_SOURCE(R"(#endif
+inline __attribute__((always_inline)) S3_Near near_lamp_buf0_res(constant float4* lamps, int i, float3 place) {
     float3 to = lamps[5 + i].xyz - place;
     float square = dot(to, to);
     float radius = lamps[5 + i].w;
@@ -7036,139 +7432,37 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8_r
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(struct Sides {
-    float3 q;
-    float3 dx;
-    float3 dy;
-    float3 w;
-};
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 three_sides(texture2d<float> picture, sampler picture_sampler, Sides s, float metres) {
-    float3 q = s.q / metres;
-    float3 x = s.dx / metres;
-    float3 y = s.dy / metres;
-    return picture.sample(picture_sampler, q.zy, gradient2d(x.zy, y.zy)).xyz * s.w.x + picture.sample(picture_sampler, q.xz, gradient2d(x.xz, y.xz)).xyz * s.w.y + picture.sample(picture_sampler, q.xy, gradient2d(x.xy, y.xy)).xyz * s.w.z;
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8(Corner corner, Planet planet, S5_Frame frame, constant float4* lamps, texture2d<float> sun_map, texture2d<float> light_map, sampler light_sampler, texture2d<float> seen, sampler seen_sampler, texture2d<float> page, sampler page_sampler, texture2d<float> layer0, texture2d<float> layer1, texture2d<float> layer2, texture2d<float> layer3, sampler layer_sampler, texture2d<float> shade, sampler shade_sampler, texture2d<float> cliff, sampler cliff_sampler) {
-    bool is_sea = planet.change.w > 0.5f;
-    float3 q = corner.place - planet.body.xyz;
-    float3 up = normalize(q);
-    float3 qx = dfdx(q);
-    float3 qy = dfdy(q);
-    float3 n = normalize(corner.n);
-    float hollow = float(1.0f);
-    float steep = 1.0f - dot(n, up);
-    float3 to_eye = frame.eye.xyz - corner.place;
-    float distance_ = length(to_eye);
-    float seconds = frame.eye.w;
-    if (is_sea) {
-        n = swell_normal(round_normal(q, up, seconds, clamp(1.0f - distance_ / 160.0f, 0.3f, 1.0f)), up, planet.swell, planet.swell_size.x, length(q));
-    }
-    S6_SunPlace at = sun_place(frame, corner.place, n, false);
-    float3 paint = select(corner.colour.xyz, planet.water.xyz, is_sea);
-    {
-        if ((!is_sea) && (planet.mode.y > 0.5f)) {
-            float3 a = n * n * n * n;
-            Sides s = Sides{q, qx, qy, a / (a.x + a.y + a.z)};
-            float4 w = corner.materials / max(corner.materials.x + corner.materials.y + corner.materials.z + corner.materials.w, 0.0001f);
-            float3 c = float3(0.0f);
-            if (w.x > 0.002f) {
-                c = c + w.x * three_sides(layer0, layer_sampler, s, planet.metres.x) * planet.tints[0].xyz;
-            }
-            if (w.y > 0.002f) {
-                c = c + w.y * three_sides(layer1, layer_sampler, s, planet.metres.y) * planet.tints[1].xyz;
-            }
-            if (w.z > 0.002f) {
-                c = c + w.z * three_sides(layer2, layer_sampler, s, planet.metres.z) * planet.tints[2].xyz;
-            }
-            if (w.w > 0.002f) {
-                c = c + w.w * three_sides(layer3, layer_sampler, s, planet.metres.w) * planet.tints[3].xyz;
-            }
-            float rocky = smoothstep(planet.cliff.z, planet.cliff.w, steep);
-            if (rocky > 0.002f) {
-                c = mix(c, three_sides(cliff, cliff_sampler, s, planet.cliff.x) * planet.cliff_tint.xyz, rocky);
-            }
-            paint = mix(corner.colour.xyz, c, planet.cliff.y);
-        }
-    }
-    float foam = float(0.0f);
-    if (is_sea) {
-        float3 shallow = min(planet.water.xyz * float3(0.55f, 1.2f, 1.1f) + float3(0.06f, 0.12f, 0.1f), float3(1.0f));
-        paint = mix(shallow, planet.water.xyz, smoothstep(0.0f, 2.5f, max(-corner.over_sea, 0.0f))) * (0.86f + 0.2f * round_patches(q, up, seconds));
-        foam = smoothstep(-0.3f, 0.0f, corner.over_sea) * smoothstep(0.35f, 0.75f, round_foam(q, up, seconds));
-        paint = mix(paint, float3(0.88f, 0.93f, 0.95f), foam * 0.8f);
-    }
-    float3 base = decode(paint);
-    if ((!is_sea) && (planet.rock.w > 0.5f)) {
-        base = mix(base, planet.rock.xyz, clamp(corner.colour.w, 0.0f, 1.0f));
-    }
-    float3 way = normalize(planet.sun.xyz);
-    float3 eye = normalize(to_eye);
-    float facing = max(dot(n, way), 0.0f);
-    float lit = float(1.0f);
-    if ((facing > 0.0f) && (planet.sun.w > 0.5f)) {
-        lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
-    }
-    lit = lit * cloud_shade_buf7(lamps, corner.place);
-    float day = mix(planet.air.w, 1.0f, smoothstep(-0.25f, 0.3f, dot(up, way)));
-    float3 sun = decode(frame.sun_colour.xyz) * frame.sun.w;
-    float3 around = mix(decode(frame.ground.xyz), decode(frame.sky.xyz), dot(n, up) * 0.5f + 0.5f) * day;
-    if ((!is_sea) && (planet.baked.x > 0.5f)) {
-        float2 uv = corner.uv * planet.baked_place.xy + planet.baked_place.zw;
-        float4 made = page.sample(page_sampler, uv);
-        around = made.xyz * (made.w * planet.baked.y);
-        if (planet.baked.x > 2.5f) {
-            lit = 0.0f;
-        } else if (planet.baked.x > 1.5f) {
-            lit = min(lit, shade.sample(shade_sampler, uv).x);
-        }
-    }
-    float shine = select(planet.mode.x, 0.9f, is_sea);
-    float glint = powr(max(dot(n, normalize(way + eye)), 0.0f), select(40.0f, 80.0f, is_sea)) * shine;
-    float rim = powr(1.0f - max(dot(n, eye), 0.0f), 3.0f) * 0.25f;
-    float3 c = base * (around + sun * facing * lit) + sun * glint * lit + around * rim * base;
-    c = c + base * simple_light_buf6(lamps, light_map, light_sampler, corner.place, n, eye, shine);
-    c = fogged(c, decode(frame.fog.xyz), frame.fog.w, distance_);
-    float haze = (1.0f - exp((-distance_) * planet.mode.w)) * 0.6f;
-    c = mix(c, decode(planet.air.xyz) * day, haze);
-    float3 out = encode(tone(c, frame.sky.w > 0.5f));
-    float alpha = float(1.0f);
-    if (is_sea) {
-        alpha = max(mix(planet.water.w, 1.0f, powr(1.0f - max(dot(n, eye), 0.0f), 4.0f)) * mix(0.35f, 1.0f, 1.0f - smoothstep(-0.35f, 0.0f, corner.over_sea)), foam * 0.9f);
-    }
-    float4 known = float4(0.0f, 0.0f, 0.0f, -1.0f);
-    if (planet.mode.z > 0.5f) {
-        float2 uv = corner.uv;
-        if (planet.fog_colour.w > 0.5f) {
-            uv = (floor(uv * planet.fog.zw) + 0.5f) / planet.fog.zw;
-        }
-        float v = seen.sample(seen_sampler, uv).x;
-        float4 fog = covered(v, uv * planet.fog.zw, corner.position.xy, true, planet.look);
-        out = mix(graded(out, v, planet.look), fog.xyz, fog.w);
-        alpha = mix(alpha, 1.0f, fog.w);
-    } else if (!is_sea) {
-        float3 d = base * around * exp((-distance_) * frame.fog.w) * (1.0f - haze);
-        if (((((((((d.x >= 0.0f) && (d.y >= 0.0f)) && (d.z >= 0.0f)) && (d.x <= 65504.0f)) && (d.y <= 65504.0f)) && (d.z <= 65504.0f)) && (d.x <= out.x)) && (d.y <= out.y)) && (d.z <= out.z)) {
-            known = float4(d, 1.0f);
-        }
-    }
-    return Lit{float4(out, alpha), n, known};
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]]) {
-    Lit lit = planet_light_buf8(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler);
+NEMI_MSL_SOURCE(R"(#if NEMI_HDR
+fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]]) {
+    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, page, page_sampler, shade, shade_sampler);
     if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
         {
             discard_fragment();
-            return float4(0.0f);
+            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
         }
     }
-    return lit.colour;
+    if ((lit.around.w > 0.0f)) {
+        return Replay{lit.colour, float4(on_octahedron(lit.n), 0.8f, 0.0f), lit.around};
+    }
+    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
 }
+
+)"),
+NEMI_MSL_SOURCE(R"(#endif
+#if !NEMI_HDR
+fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]]) {
+    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, page, page_sampler, shade, shade_sampler);
+    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
+        {
+            discard_fragment();
+            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
+        }
+    }
+    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(#endif
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8_res(Corner corner, Planet planet, S5_Frame frame, constant float4* lamps, texture2d<float> sun_map, texture2d<float> light_map, sampler light_sampler, texture2d<float> seen, sampler seen_sampler, texture2d<float> page, sampler page_sampler, texture2d<float> layer0, texture2d<float> layer1, texture2d<float> layer2, texture2d<float> layer3, sampler layer_sampler, texture2d<float> shade, sampler shade_sampler, texture2d<float> cliff, sampler cliff_sampler) {
@@ -7278,128 +7572,33 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8_r
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(struct detail_vertex_in {
-    float3 place [[attribute(0)]];
-    float3 n [[attribute(1)]];
-    float4 paint [[attribute(2)]];
-    float3 coarse [[attribute(3)]];
-    float2 uv [[attribute(4)]];
-    float4 materials [[attribute(5)]];
-    float2 detail_uv [[attribute(6)]];
-};
-
-)"),
-NEMI_MSL_SOURCE(R"(vertex Corner vs_main(detail_vertex_in in_ [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]]) {
-    float3 place = in_.place;
-    float3 n = in_.n;
-    float4 paint = in_.paint;
-    float3 coarse = in_.coarse;
-    float2 uv = in_.uv;
-    float4 materials = in_.materials;
-    float2 detail_uv = in_.detail_uv;
-    return corner_of(place, n, paint, coarse, uv, materials, detail_uv, planet, frame);
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8(Corner corner, Planet planet, S5_Frame frame, constant float4* lamps, texture2d<float> sun_map, texture2d<float> light_map, sampler light_sampler, texture2d<float> seen, sampler seen_sampler, texture2d<float> slopes, sampler slopes_sampler, texture2d<float> page, sampler page_sampler, texture2d<float> shade, sampler shade_sampler) {
-    bool is_sea = planet.change.w > 0.5f;
-    float3 q = corner.place - planet.body.xyz;
-    float3 up = normalize(q);
-    float3 qx = dfdx(q);
-    float3 qy = dfdy(q);
-    float3 n = normalize(corner.n);
-    float hollow = float(1.0f);
-    {
-        float4 t = slopes.sample(slopes_sampler, corner.detail_uv);
-        n = normalize((planet.model * float4(t.xyz * 2.0f - 1.0f, 0.0f)).xyz);
-        hollow = mix(1.0f, 0.55f + 0.9f * t.w, planet.detail.x);
-    }
-    float steep = 1.0f - dot(n, up);
-    float3 to_eye = frame.eye.xyz - corner.place;
-    float distance_ = length(to_eye);
-    float seconds = frame.eye.w;
-    if (is_sea) {
-        n = swell_normal(round_normal(q, up, seconds, clamp(1.0f - distance_ / 160.0f, 0.3f, 1.0f)), up, planet.swell, planet.swell_size.x, length(q));
-    }
-    S6_SunPlace at = sun_place(frame, corner.place, n, false);
-    float3 paint = select(corner.colour.xyz, planet.water.xyz, is_sea);
-    {
-        paint = mix(paint, planet.rock.xyz, smoothstep(planet.detail.z, planet.detail.w, steep) * planet.detail.y) * hollow;
-    }
-    float foam = float(0.0f);
-    if (is_sea) {
-        float3 shallow = min(planet.water.xyz * float3(0.55f, 1.2f, 1.1f) + float3(0.06f, 0.12f, 0.1f), float3(1.0f));
-        paint = mix(shallow, planet.water.xyz, smoothstep(0.0f, 2.5f, max(-corner.over_sea, 0.0f))) * (0.86f + 0.2f * round_patches(q, up, seconds));
-        foam = smoothstep(-0.3f, 0.0f, corner.over_sea) * smoothstep(0.35f, 0.75f, round_foam(q, up, seconds));
-        paint = mix(paint, float3(0.88f, 0.93f, 0.95f), foam * 0.8f);
-    }
-    float3 base = decode(paint);
-    if ((!is_sea) && (planet.rock.w > 0.5f)) {
-        base = mix(base, planet.rock.xyz, clamp(corner.colour.w, 0.0f, 1.0f));
-    }
-    float3 way = normalize(planet.sun.xyz);
-    float3 eye = normalize(to_eye);
-    float facing = max(dot(n, way), 0.0f);
-    float lit = float(1.0f);
-    if ((facing > 0.0f) && (planet.sun.w > 0.5f)) {
-        lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
-    }
-    lit = lit * cloud_shade_buf7(lamps, corner.place);
-    float day = mix(planet.air.w, 1.0f, smoothstep(-0.25f, 0.3f, dot(up, way)));
-    float3 sun = decode(frame.sun_colour.xyz) * frame.sun.w;
-    float3 around = mix(decode(frame.ground.xyz), decode(frame.sky.xyz), dot(n, up) * 0.5f + 0.5f) * day;
-    if ((!is_sea) && (planet.baked.x > 0.5f)) {
-        float2 uv = corner.uv * planet.baked_place.xy + planet.baked_place.zw;
-        float4 made = page.sample(page_sampler, uv);
-        around = made.xyz * (made.w * planet.baked.y);
-        if (planet.baked.x > 2.5f) {
-            lit = 0.0f;
-        } else if (planet.baked.x > 1.5f) {
-            lit = min(lit, shade.sample(shade_sampler, uv).x);
-        }
-    }
-    float shine = select(planet.mode.x, 0.9f, is_sea);
-    float glint = powr(max(dot(n, normalize(way + eye)), 0.0f), select(40.0f, 80.0f, is_sea)) * shine;
-    float rim = powr(1.0f - max(dot(n, eye), 0.0f), 3.0f) * 0.25f;
-    float3 c = base * (around + sun * facing * lit) + sun * glint * lit + around * rim * base;
-    c = c + base * simple_light_buf6(lamps, light_map, light_sampler, corner.place, n, eye, shine);
-    c = fogged(c, decode(frame.fog.xyz), frame.fog.w, distance_);
-    float haze = (1.0f - exp((-distance_) * planet.mode.w)) * 0.6f;
-    c = mix(c, decode(planet.air.xyz) * day, haze);
-    float3 out = encode(tone(c, frame.sky.w > 0.5f));
-    float alpha = float(1.0f);
-    if (is_sea) {
-        alpha = max(mix(planet.water.w, 1.0f, powr(1.0f - max(dot(n, eye), 0.0f), 4.0f)) * mix(0.35f, 1.0f, 1.0f - smoothstep(-0.35f, 0.0f, corner.over_sea)), foam * 0.9f);
-    }
-    float4 known = float4(0.0f, 0.0f, 0.0f, -1.0f);
-    if (planet.mode.z > 0.5f) {
-        float2 uv = corner.uv;
-        if (planet.fog_colour.w > 0.5f) {
-            uv = (floor(uv * planet.fog.zw) + 0.5f) / planet.fog.zw;
-        }
-        float v = seen.sample(seen_sampler, uv).x;
-        float4 fog = covered(v, uv * planet.fog.zw, corner.position.xy, true, planet.look);
-        out = mix(graded(out, v, planet.look), fog.xyz, fog.w);
-        alpha = mix(alpha, 1.0f, fog.w);
-    } else if (!is_sea) {
-        float3 d = base * around * exp((-distance_) * frame.fog.w) * (1.0f - haze);
-        if (((((((((d.x >= 0.0f) && (d.y >= 0.0f)) && (d.z >= 0.0f)) && (d.x <= 65504.0f)) && (d.y <= 65504.0f)) && (d.z <= 65504.0f)) && (d.x <= out.x)) && (d.y <= out.y)) && (d.z <= out.z)) {
-            known = float4(d, 1.0f);
-        }
-    }
-    return Lit{float4(out, alpha), n, known};
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> slopes [[texture(3)]], sampler slopes_sampler [[sampler(3)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]]) {
-    Lit lit = planet_light_buf8(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, shade, shade_sampler);
+NEMI_MSL_SOURCE(R"(#if NEMI_HDR
+fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]]) {
+    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler);
     if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
         {
             discard_fragment();
-            return float4(0.0f);
+            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
         }
     }
-    return lit.colour;
+    if ((lit.around.w > 0.0f)) {
+        return Replay{lit.colour, float4(on_octahedron(lit.n), 0.8f, 0.0f), lit.around};
+    }
+    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(#endif
+#if !NEMI_HDR
+fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]]) {
+    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler);
+    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
+        {
+            discard_fragment();
+            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
+        }
+    }
+    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
 }
 
 )"),
@@ -7493,130 +7692,33 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8_r
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8(Corner corner, Planet planet, S5_Frame frame, constant float4* lamps, texture2d<float> sun_map, texture2d<float> light_map, sampler light_sampler, texture2d<float> seen, sampler seen_sampler, texture2d<float> slopes, sampler slopes_sampler, texture2d<float> page, sampler page_sampler, texture2d<float> layer0, texture2d<float> layer1, texture2d<float> layer2, texture2d<float> layer3, sampler layer_sampler, texture2d<float> shade, sampler shade_sampler, texture2d<float> cliff, sampler cliff_sampler) {
-    bool is_sea = planet.change.w > 0.5f;
-    float3 q = corner.place - planet.body.xyz;
-    float3 up = normalize(q);
-    float3 qx = dfdx(q);
-    float3 qy = dfdy(q);
-    float3 n = normalize(corner.n);
-    float hollow = float(1.0f);
-    {
-        float4 t = slopes.sample(slopes_sampler, corner.detail_uv);
-        n = normalize((planet.model * float4(t.xyz * 2.0f - 1.0f, 0.0f)).xyz);
-        hollow = mix(1.0f, 0.55f + 0.9f * t.w, planet.detail.x);
-    }
-    float steep = 1.0f - dot(n, up);
-    float3 to_eye = frame.eye.xyz - corner.place;
-    float distance_ = length(to_eye);
-    float seconds = frame.eye.w;
-    if (is_sea) {
-        n = swell_normal(round_normal(q, up, seconds, clamp(1.0f - distance_ / 160.0f, 0.3f, 1.0f)), up, planet.swell, planet.swell_size.x, length(q));
-    }
-    S6_SunPlace at = sun_place(frame, corner.place, n, false);
-    float3 paint = select(corner.colour.xyz, planet.water.xyz, is_sea);
-    {
-        if ((!is_sea) && (planet.mode.y > 0.5f)) {
-            float3 a = n * n * n * n;
-            Sides s = Sides{q, qx, qy, a / (a.x + a.y + a.z)};
-            float4 w = corner.materials / max(corner.materials.x + corner.materials.y + corner.materials.z + corner.materials.w, 0.0001f);
-            float3 c = float3(0.0f);
-            if (w.x > 0.002f) {
-                c = c + w.x * three_sides(layer0, layer_sampler, s, planet.metres.x) * planet.tints[0].xyz;
-            }
-            if (w.y > 0.002f) {
-                c = c + w.y * three_sides(layer1, layer_sampler, s, planet.metres.y) * planet.tints[1].xyz;
-            }
-            if (w.z > 0.002f) {
-                c = c + w.z * three_sides(layer2, layer_sampler, s, planet.metres.z) * planet.tints[2].xyz;
-            }
-            if (w.w > 0.002f) {
-                c = c + w.w * three_sides(layer3, layer_sampler, s, planet.metres.w) * planet.tints[3].xyz;
-            }
-            float rocky = smoothstep(planet.cliff.z, planet.cliff.w, steep);
-            if (rocky > 0.002f) {
-                c = mix(c, three_sides(cliff, cliff_sampler, s, planet.cliff.x) * planet.cliff_tint.xyz, rocky);
-            }
-            paint = mix(corner.colour.xyz, c, planet.cliff.y);
-        }
-    }
-    {
-        paint = mix(paint, planet.rock.xyz, smoothstep(planet.detail.z, planet.detail.w, steep) * planet.detail.y) * hollow;
-    }
-    float foam = float(0.0f);
-    if (is_sea) {
-        float3 shallow = min(planet.water.xyz * float3(0.55f, 1.2f, 1.1f) + float3(0.06f, 0.12f, 0.1f), float3(1.0f));
-        paint = mix(shallow, planet.water.xyz, smoothstep(0.0f, 2.5f, max(-corner.over_sea, 0.0f))) * (0.86f + 0.2f * round_patches(q, up, seconds));
-        foam = smoothstep(-0.3f, 0.0f, corner.over_sea) * smoothstep(0.35f, 0.75f, round_foam(q, up, seconds));
-        paint = mix(paint, float3(0.88f, 0.93f, 0.95f), foam * 0.8f);
-    }
-    float3 base = decode(paint);
-    if ((!is_sea) && (planet.rock.w > 0.5f)) {
-        base = mix(base, planet.rock.xyz, clamp(corner.colour.w, 0.0f, 1.0f));
-    }
-    float3 way = normalize(planet.sun.xyz);
-    float3 eye = normalize(to_eye);
-    float facing = max(dot(n, way), 0.0f);
-    float lit = float(1.0f);
-    if ((facing > 0.0f) && (planet.sun.w > 0.5f)) {
-        lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
-    }
-    lit = lit * cloud_shade_buf7(lamps, corner.place);
-    float day = mix(planet.air.w, 1.0f, smoothstep(-0.25f, 0.3f, dot(up, way)));
-    float3 sun = decode(frame.sun_colour.xyz) * frame.sun.w;
-    float3 around = mix(decode(frame.ground.xyz), decode(frame.sky.xyz), dot(n, up) * 0.5f + 0.5f) * day;
-    if ((!is_sea) && (planet.baked.x > 0.5f)) {
-        float2 uv = corner.uv * planet.baked_place.xy + planet.baked_place.zw;
-        float4 made = page.sample(page_sampler, uv);
-        around = made.xyz * (made.w * planet.baked.y);
-        if (planet.baked.x > 2.5f) {
-            lit = 0.0f;
-        } else if (planet.baked.x > 1.5f) {
-            lit = min(lit, shade.sample(shade_sampler, uv).x);
-        }
-    }
-    float shine = select(planet.mode.x, 0.9f, is_sea);
-    float glint = powr(max(dot(n, normalize(way + eye)), 0.0f), select(40.0f, 80.0f, is_sea)) * shine;
-    float rim = powr(1.0f - max(dot(n, eye), 0.0f), 3.0f) * 0.25f;
-    float3 c = base * (around + sun * facing * lit) + sun * glint * lit + around * rim * base;
-    c = c + base * simple_light_buf6(lamps, light_map, light_sampler, corner.place, n, eye, shine);
-    c = fogged(c, decode(frame.fog.xyz), frame.fog.w, distance_);
-    float haze = (1.0f - exp((-distance_) * planet.mode.w)) * 0.6f;
-    c = mix(c, decode(planet.air.xyz) * day, haze);
-    float3 out = encode(tone(c, frame.sky.w > 0.5f));
-    float alpha = float(1.0f);
-    if (is_sea) {
-        alpha = max(mix(planet.water.w, 1.0f, powr(1.0f - max(dot(n, eye), 0.0f), 4.0f)) * mix(0.35f, 1.0f, 1.0f - smoothstep(-0.35f, 0.0f, corner.over_sea)), foam * 0.9f);
-    }
-    float4 known = float4(0.0f, 0.0f, 0.0f, -1.0f);
-    if (planet.mode.z > 0.5f) {
-        float2 uv = corner.uv;
-        if (planet.fog_colour.w > 0.5f) {
-            uv = (floor(uv * planet.fog.zw) + 0.5f) / planet.fog.zw;
-        }
-        float v = seen.sample(seen_sampler, uv).x;
-        float4 fog = covered(v, uv * planet.fog.zw, corner.position.xy, true, planet.look);
-        out = mix(graded(out, v, planet.look), fog.xyz, fog.w);
-        alpha = mix(alpha, 1.0f, fog.w);
-    } else if (!is_sea) {
-        float3 d = base * around * exp((-distance_) * frame.fog.w) * (1.0f - haze);
-        if (((((((((d.x >= 0.0f) && (d.y >= 0.0f)) && (d.z >= 0.0f)) && (d.x <= 65504.0f)) && (d.y <= 65504.0f)) && (d.z <= 65504.0f)) && (d.x <= out.x)) && (d.y <= out.y)) && (d.z <= out.z)) {
-            known = float4(d, 1.0f);
-        }
-    }
-    return Lit{float4(out, alpha), n, known};
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(fragment float4 fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> slopes [[texture(3)]], sampler slopes_sampler [[sampler(3)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]]) {
-    Lit lit = planet_light_buf8(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler);
+NEMI_MSL_SOURCE(R"(#if NEMI_HDR
+fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> slopes [[texture(3)]], sampler slopes_sampler [[sampler(3)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]]) {
+    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, shade, shade_sampler);
     if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
         {
             discard_fragment();
-            return float4(0.0f);
+            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
         }
     }
-    return lit.colour;
+    if ((lit.around.w > 0.0f)) {
+        return Replay{lit.colour, float4(on_octahedron(lit.n), 0.8f, 0.0f), lit.around};
+    }
+    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(#endif
+#if !NEMI_HDR
+fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> slopes [[texture(3)]], sampler slopes_sampler [[sampler(3)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]]) {
+    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, shade, shade_sampler);
+    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
+        {
+            discard_fragment();
+            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
+        }
+    }
+    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
 }
 
 )"),
@@ -7735,106 +7837,6 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Lit planet_light_buf8_r
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(struct Replay {
-    float4 colour [[color(0)]];
-    float4 surface [[color(1)]];
-    float4 around [[color(2)]];
-};
-
-)"),
-NEMI_MSL_SOURCE(R"(#if NEMI_HDR
-fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]]) {
-    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, page, page_sampler, shade, shade_sampler);
-    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
-        {
-            discard_fragment();
-            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
-        }
-    }
-    if ((lit.around.w > 0.0f)) {
-        return Replay{lit.colour, float4(on_octahedron(lit.n), 0.8f, 0.0f), lit.around};
-    }
-    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(#endif
-#if !NEMI_HDR
-fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]]) {
-    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, page, page_sampler, shade, shade_sampler);
-    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
-        {
-            discard_fragment();
-            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
-        }
-    }
-    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(#endif
-
-)"),
-NEMI_MSL_SOURCE(R"(#if NEMI_HDR
-fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]]) {
-    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler);
-    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
-        {
-            discard_fragment();
-            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
-        }
-    }
-    if ((lit.around.w > 0.0f)) {
-        return Replay{lit.colour, float4(on_octahedron(lit.n), 0.8f, 0.0f), lit.around};
-    }
-    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(#endif
-#if !NEMI_HDR
-fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]]) {
-    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler);
-    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
-        {
-            discard_fragment();
-            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
-        }
-    }
-    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(#if NEMI_HDR
-fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> slopes [[texture(3)]], sampler slopes_sampler [[sampler(3)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]]) {
-    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, shade, shade_sampler);
-    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
-        {
-            discard_fragment();
-            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
-        }
-    }
-    if ((lit.around.w > 0.0f)) {
-        return Replay{lit.colour, float4(on_octahedron(lit.n), 0.8f, 0.0f), lit.around};
-    }
-    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(#endif
-#if !NEMI_HDR
-fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> slopes [[texture(3)]], sampler slopes_sampler [[sampler(3)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]]) {
-    Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, shade, shade_sampler);
-    if ((planet.change.w > 0.5f) && (corner.over_sea > 0.0f)) {
-        {
-            discard_fragment();
-            return Replay{float4(0.0f), float4(0.0f), float4(0.0f)};
-        }
-    }
-    return Replay{lit.colour, float4(0.0f), float4(0.0f, 0.0f, 0.0f, -1.0f)};
-}
-
-)"),
 NEMI_MSL_SOURCE(R"(#if NEMI_HDR
 fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[buffer(1)]], constant S5_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> seen [[texture(2)]], sampler seen_sampler [[sampler(2)]], texture2d<float> slopes [[texture(3)]], sampler slopes_sampler [[sampler(3)]], texture2d<float> page [[texture(4)]], sampler page_sampler [[sampler(4)]], texture2d<float> layer0 [[texture(5)]], texture2d<float> layer1 [[texture(6)]], texture2d<float> layer2 [[texture(7)]], texture2d<float> layer3 [[texture(8)]], sampler layer_sampler [[sampler(5)]], texture2d<float> shade [[texture(9)]], sampler shade_sampler [[sampler(9)]], texture2d<float> cliff [[texture(13)]], sampler cliff_sampler [[sampler(13)]]) {
     Lit lit = planet_light_buf8_res(corner, planet, frame, lamps, sun_map, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler);
@@ -7869,49 +7871,49 @@ fragment Replay fs_main(Corner corner [[stage_in]], constant Planet& planet [[bu
 inline Program plain() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}),
             compute::joined(kGlsl, {0, 1, 2, 3, 10, 11, 12, 13, 14, 15, 4, 5, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94})};
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84})};
 }
 
 inline Program textured() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}),
             compute::joined(kGlsl, {0, 1, 2, 3, 10, 93, 11, 12, 13, 14, 15, 4, 5, 16, 17, 18, 19, 20, 21, 94, 95, 96, 97, 22, 98, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 99, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 100, 101, 102}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 95, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 96, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 97, 98, 85, 86, 87, 88, 89, 90, 91, 92, 93, 99})};
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 85, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 86, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 87, 88})};
 }
 
 inline Program detail() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 103, 7, 8, 104}),
             compute::joined(kGlsl, {0, 1, 2, 3, 10, 11, 12, 13, 14, 15, 4, 5, 16, 17, 18, 19, 20, 105, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 106, 107, 108}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 100, 101, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 102, 103, 85, 86, 87, 88, 89, 90, 91, 92, 93, 104})};
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 89, 90, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 91, 92})};
 }
 
 inline Program detail_textured() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 103, 7, 8, 104}),
             compute::joined(kGlsl, {0, 1, 2, 3, 10, 93, 11, 12, 13, 14, 15, 4, 5, 16, 17, 18, 19, 20, 105, 21, 94, 95, 96, 97, 22, 98, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 99, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 109, 110, 111}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 95, 5, 6, 7, 8, 9, 10, 11, 100, 101, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 96, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 105, 106, 85, 86, 87, 88, 89, 90, 91, 92, 93, 107})};
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 85, 5, 6, 7, 8, 9, 10, 11, 89, 90, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 86, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 93, 94})};
 }
 
 inline Program replay() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}),
             compute::joined(kGlsl, {0, 1, 2, 3, 10, 11, 12, 13, 14, 15, 112, 4, 5, 16, 113, 114, 20, 21, 22, 115, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 116, 44, 45, 117, 118, 51, 52, 119, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 108, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 109, 110, 111})};
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 95, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108})};
 }
 
 inline Program replay_textured() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}),
             compute::joined(kGlsl, {0, 1, 2, 3, 10, 93, 11, 12, 13, 14, 15, 112, 4, 5, 16, 113, 114, 20, 21, 94, 95, 96, 97, 22, 98, 115, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 99, 36, 37, 38, 39, 40, 116, 44, 45, 117, 118, 51, 52, 119, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 136, 137, 138, 135}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 95, 5, 6, 7, 8, 9, 108, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 96, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 97, 85, 86, 87, 88, 89, 90, 91, 92, 93, 99, 112, 113, 111})};
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 85, 5, 6, 7, 8, 9, 95, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 86, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 96, 97, 98, 99, 100, 101, 102, 103, 104, 109, 110, 111, 108})};
 }
 
 inline Program replay_detail() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 103, 7, 8, 104}),
             compute::joined(kGlsl, {0, 1, 2, 3, 10, 11, 12, 13, 14, 15, 112, 4, 5, 16, 113, 114, 20, 105, 21, 22, 115, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 116, 44, 45, 117, 118, 51, 52, 119, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 139, 140, 141, 135}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 108, 10, 11, 100, 101, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 102, 85, 86, 87, 88, 89, 90, 91, 92, 93, 104, 114, 115, 111})};
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 95, 10, 11, 89, 90, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 96, 97, 98, 99, 100, 101, 102, 103, 104, 112, 113, 114, 108})};
 }
 
 inline Program replay_detail_textured() {
     return {compute::joined(kGlsl, {0, 1, 2, 3, 4, 5, 103, 7, 8, 104}),
             compute::joined(kGlsl, {0, 1, 2, 3, 10, 93, 11, 12, 13, 14, 15, 112, 4, 5, 16, 113, 114, 20, 105, 21, 94, 95, 96, 97, 22, 98, 115, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 99, 36, 37, 38, 39, 40, 116, 44, 45, 117, 118, 51, 52, 119, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 142, 143, 144, 135}),
-            compute::joined(kMetal, {0, 1, 2, 3, 4, 95, 5, 6, 7, 8, 9, 108, 10, 11, 100, 101, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 96, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 105, 85, 86, 87, 88, 89, 90, 91, 92, 93, 107, 116, 117, 111})};
+            compute::joined(kMetal, {0, 1, 2, 3, 4, 85, 5, 6, 7, 8, 9, 95, 10, 11, 89, 90, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 86, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 96, 97, 98, 99, 100, 101, 102, 103, 104, 115, 116, 117, 108})};
 }
 
 } // namespace nemi::render::planet

@@ -1,0 +1,28 @@
+// The colours and depths that Renderer3D drew aside come back into the main pass, so that water and what lies over the scene still know
+// how far things are.
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+struct Pixel {
+	@location(0) colour: vec4
+	@builtin(frag_depth) depth: float
+}
+
+// params: 1: the picture is upside down, 1: both targets are the same size and every pixel is taken as it is
+@vertex
+fn vs_main(@location(0) at: vec2, @slot(0) params: vec4) -> Corner {
+	let uv = at*0.5+0.5
+	return Corner { position: vec4(at, 0.0, 1.0), uv: vec2(uv.x, select(uv.y, 1.0-uv.y, params.x>0.5)) }
+}
+
+@fragment
+fn fs_main(corner: Corner, @slot(0) params: vec4, @slot(0) picture: texture2d, @slot(0) picture_sampler: sampler, @slot(1) depths: texture2d, @slot(1) depths_sampler: sampler) -> Pixel {
+	if params.y>0.5 {
+		let pixel = ivec2(corner.position.xy)
+		return Pixel { colour: load(picture, pixel), depth: load(depths, pixel).x }
+	}
+	return Pixel { colour: sample_level(picture, picture_sampler, corner.uv, 0.0), depth: sample_level(depths, depths_sampler, corner.uv, 0.0).x }
+}
