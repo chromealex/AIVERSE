@@ -1,12 +1,11 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/field_trace.h"
 #include "LumaWeaveHybridSdfGpuVolumeTrace.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createSdfVolumeTracePipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=sdfVolumeGpuTraceMetal(),g=sdfVolumeGpuTraceGLSL();gfx::ComputeDesc d{};
- d.msl=m.c_str();d.glsl=g.c_str();d.label="Volumetric SDF trace";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;
- return dev.createCompute(d);
+ return compute::createPipeline(dev,compute::field_trace::traceVolume(),"Volumetric SDF trace");
 }
 inline bool dispatchSdfVolumeTrace(gfx::Device& dev,gfx::ComputeHandle p,
  gfx::BufferHandle words,uint64_t wordBytes,gfx::BufferHandle rays,uint64_t rayBytes,

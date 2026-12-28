@@ -1,48 +1,12 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/probe_light.h"
 #include "LumaWeaveDdgiSpatialGpu.h"
 #include "LumaWeaveDdgiUpdatePass.h"
 namespace nemi::render::hybrid {
-inline std::string ddgiHitQuerySource(bool metal){
- return std::string(metal?NEMI_MSL_SOURCE(R"S(
-#include <metal_stdlib>
-using namespace metal;
-#define V4 float4
-#define V3 float3
-#define U4 uint4
-#define FINITE(v) all(isfinite(v))
-struct Query {float4 position,normal,outgoing;uint4 metadata;};
-kernel void ddgiHitQuery(device const float4* rays [[buffer(0)]],device const float4* hits [[buffer(1)]],
- device Query* queries [[buffer(2)]],constant uint4& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
-)S"):R"S(#version 450
-#define V4 vec4
-#define V3 vec3
-#define U4 uvec4
-#define FINITE(v) (!any(isnan(v))&&!any(isinf(v)))
-struct Query {vec4 position,normal,outgoing;uvec4 metadata;};
-layout(local_size_x=64) in;
-layout(std430,binding=12) readonly buffer Rays {vec4 rays[];};
-layout(std430,binding=13) readonly buffer Hits {vec4 hits[];};
-layout(std430,binding=14) writeonly buffer Queries {Query queries[];};
-layout(std140,binding=16) uniform U {uvec4 u;};
-void main(){uint i=gl_GlobalInvocationID.x;
-)S")+R"S(
- if(i>=u.x)return;
- Query q;q.position=V4(0.0);q.normal=V4(0.0);q.outgoing=V4(0.0);q.metadata=U4(i,u.y,u.z,u.w);
- V4 o=rays[i*2u],d=rays[i*2u+1u],h=hits[i*2u],n=hits[i*2u+1u];
- if(h.y==1.0&&h.x>=0.0&&n.w>0.0&&FINITE(o)&&FINITE(d)&&FINITE(h)&&FINITE(n)&&dot(d.xyz,d.xyz)>1e-8&&dot(n.xyz,n.xyz)>1e-8){
-  V3 dir=normalize(d.xyz),p=o.xyz+dir*h.x;
-  if(FINITE(p)){q.position=V4(p,1.0);q.normal=V4(normalize(n.xyz),1.0);q.outgoing=V4(-dir,1.0);}
- }
- queries[i]=q;
-}
-)S";
-}
 inline gfx::ComputeHandle createDdgiHitQueryPipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=ddgiHitQuerySource(true),g=ddgiHitQuerySource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();desc.label="DDGI hit queries";
- desc.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;return d.createCompute(desc);
+ return compute::createPipeline(d,compute::probe_light::hitQueries(),"DDGI hit queries");
 }
 inline bool dispatchDdgiHitQueries(gfx::Device& d,gfx::ComputeHandle pipeline,gfx::BufferHandle rays,gfx::BufferHandle hits,
  gfx::BufferHandle queries,uint32_t count,uint32_t capacity,uint32_t gridSlot,uint64_t revision){

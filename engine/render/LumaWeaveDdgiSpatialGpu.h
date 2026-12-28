@@ -1,4 +1,6 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/probe_lamps.h"
 #include "LumaWeaveDdgiSpatialLookup.h"
 #include "LumaWeaveDdgiLightAccumulation.h"
 #include "../gfx/Gfx.h"
@@ -24,10 +26,7 @@ public:
   uint64_t bytes=uint64_t(cells)*32+uint64_t(indices)*4+uint64_t(surfaces)*240;
   if(d_||cells<2||(cells&(cells-1))||!indices||!surfaces||bytes>budget||bytes>SIZE_MAX||
    !d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return false;
-  d_=&d;auto m=ddgiSpatialLookupSource(true),g=ddgiSpatialLookupSource(false);
-  gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();desc.label="DDGI spatial lookup";
-  desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
-  pipeline_=d.createCompute(desc);cells_=allocate(uint64_t(cells)*32);indices_=allocate(uint64_t(indices)*4);surfaces_=allocate(uint64_t(surfaces)*80);
+  d_=&d;pipeline_=compute::createPipeline(d,compute::probe_lamps::surfacesOf(),"DDGI spatial lookup");cells_=allocate(uint64_t(cells)*32);indices_=allocate(uint64_t(indices)*4);surfaces_=allocate(uint64_t(surfaces)*80);
   for(auto& h:lit_)h=allocate(uint64_t(surfaces)*80);
   if(!pipeline_.valid()||!cells_.valid()||!indices_.valid()||!surfaces_.valid()||!lit_[0].valid()||!lit_[1].valid()){shutdownAfterGpuIdle();return false;}
   cellCap_=cells;indexCap_=indices;surfaceCap_=surfaces;return true;

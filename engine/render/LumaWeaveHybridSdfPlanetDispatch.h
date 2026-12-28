@@ -1,13 +1,12 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/field_make.h"
 #include "LumaWeaveHybridSdfGpuPlanet.h"
 #include "LumaWeaveHybridSdfHeightDispatch.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createSdfPlanetPipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=sdfPlanetMetal(),g=sdfPlanetGLSL();gfx::ComputeDesc d{};
- d.msl=m.c_str();d.glsl=g.c_str();d.label="SDF planet intervals";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=2;d.localSizeX=64;d.localSizeY=1;
- return dev.createCompute(d);
+ return compute::createPipeline(dev,compute::field_make::planet(),"SDF planet intervals");
 }
 inline bool dispatchSdfPlanet(gfx::Device& dev,gfx::ComputeHandle pipeline,
  const SdfHeightBuffers& b,const SdfGpuPlanetParams& u,uint64_t sampleBudget){

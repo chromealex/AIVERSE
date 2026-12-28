@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
+#include "LumaWeaveHybridTextureFootprint.h"
 #include "LumaWeaveHybridTextureSample.h"
 #include "../gfx/VirtualTextureSampling.h"
 namespace nemi::render::hybrid {

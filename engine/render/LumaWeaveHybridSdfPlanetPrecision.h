@@ -16,13 +16,4 @@ inline std::optional<SdfPlanetPrecisionParams> makeSdfPlanetPrecision(
 }
 // Rationalized radial difference, avoiding subtraction of large radii.
 // Frame origin must be center + radialUp * anchorRadius.
-inline constexpr char sdfPlanetPrecisionMath[]=R"S(
-float regionalRadialOffset(vec3 p,vec4 radial,vec4 offset){
- float R=radial.w;
- vec3 q=p/R;
- float a=dot(radial.xyz,q);
- float b=dot(q,q);
- return offset.x+(2.0*dot(radial.xyz,p)+dot(p,q))/(sqrt(max(0.0,1.0+2.0*a+b))+1.0);
-}
-)S";
 }

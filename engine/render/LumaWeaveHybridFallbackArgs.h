@@ -1,26 +1,12 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/mixed_screen.h"
 #include "../gfx/Gfx.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createFallbackArgsPipeline(gfx::Device& d){
  if(!d.supportsGpuComputeIndirect()||!d.gpuHealthy())return {};
- const char* m=NEMI_MSL_SOURCE(R"S(
-#include <metal_stdlib>
-using namespace metal;
-kernel void fallbackArgs(device const uint* count [[buffer(0)]],device uint* args [[buffer(1)]],constant uint4& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
- if(i!=0)return;uint n=min(count[0],u.x);args[0]=max(1u,(n+63u)/64u);args[1]=1;args[2]=1;
-}
-)S");
- const char* g=R"S(#version 450
-layout(local_size_x=64) in;
-layout(std430,binding=0) readonly buffer Count {uint count;};
-layout(std430,binding=1) buffer Args {uint args[];};
-layout(std140,binding=8) uniform U {uvec4 u;};
-void main(){if(gl_GlobalInvocationID.x!=0u)return;uint n=min(count,u.x);args[0]=max(1u,(n+63u)/64u);args[1]=1u;args[2]=1u;}
-)S";
- gfx::ComputeDesc desc{};desc.msl=m;desc.glsl=g;desc.label="LumaWeave fallback indirect args";
- desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- return d.createCompute(desc);
+ return compute::createPipeline(d,compute::mixed_screen::groupsOf(),
+  "LumaWeave fallback indirect args");
 }
 inline gfx::BufferHandle allocateFallbackArgs(gfx::Device& d){
  if(!d.supportsGpuComputeIndirect())return {};

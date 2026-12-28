@@ -1,4 +1,6 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/mixed_probes.h"
 #include "LumaWeaveHybridDirectionalSample.h"
 #include "LumaWeaveHybridLightingDispatch.h"
 namespace nemi::render::hybrid {
@@ -6,11 +8,8 @@ struct alignas(16) HybridProbeUpdateParams {uint32_t counts[4];float settings[4]
 static_assert(sizeof(HybridProbeUpdateParams)==32);
 inline gfx::ComputeHandle createHybridDirectionalPipeline(gfx::Device& dev,bool update){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=update?hybridDirectionalUpdateMetal():hybridDirectionalSampleMetal();
- auto g=update?hybridDirectionalUpdateGLSL():hybridDirectionalSampleGLSL();
- gfx::ComputeDesc d{};d.msl=m.c_str();d.glsl=g.c_str();d.label=update?"GI probe update":"GI probe sample";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;d.localSizeX=64;d.localSizeY=1;
- return dev.createCompute(d);
+ return compute::createPipeline(dev,update?compute::mixed_probes::intoProbes():compute::mixed_probes::fromProbes(),
+  update?"GI probe update":"GI probe sample");
 }
 inline bool hybridProbeBindings(const HybridLightingBuffer* b,unsigned n){
  for(unsigned i=0;i<n;++i){if(!b[i].handle.valid())return false;

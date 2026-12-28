@@ -1,4 +1,6 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/mixed_screen.h"
 #include "LumaWeaveHybridFallbackQueue.h"
 #include "../gfx/Gfx.h"
 #include <cmath>
@@ -6,10 +8,8 @@ namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createFallbackQueuePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||
  (d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=fallbackQueueSource(true),g=fallbackQueueSource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();
- desc.label="LumaWeave fallback queue";desc.localSizeX=64;desc.localSizeY=1;
- return d.createCompute(desc);
+ return compute::createPipeline(d,compute::mixed_screen::unanswered(),
+  "LumaWeave fallback queue");
 }
 inline gfx::BufferHandle allocateFallbackQueue(gfx::Device& d,uint32_t capacity,uint64_t budget){
  uint64_t bytes=uint64_t(capacity)*48;
@@ -36,7 +36,7 @@ inline bool dispatchFallbackQueue(gfx::Device& d,gfx::ComputeHandle pipeline,
  if(!d.beginCompute(pipeline))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
  FallbackQueueUniforms u{};u.extent[0]=width;u.extent[1]=height;u.extent[2]=capacity;u.params[0]=confidence;
- d.setComputeTexture(d.info().backend==gfx::Backend::Metal?4:0,screen);
+ d.setComputeTexture(d.info().backend==gfx::Backend::Metal?0:0,screen);
  d.setComputeBuffer(0,rays);d.setComputeBuffer(1,queue);d.setComputeBuffer(2,counter);
  d.setComputeUniforms(&u,sizeof u);
  return d.dispatchChecked(uint32_t(count),1);

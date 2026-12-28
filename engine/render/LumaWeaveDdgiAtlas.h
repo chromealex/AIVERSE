@@ -1,7 +1,6 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
-#include <string>
 namespace nemi::render::hybrid {
 struct DdgiAtlasLayout {
  uint32_t probes{},resolution{},stride{},columns{},rows{},width{},height{};
@@ -23,26 +22,5 @@ inline bool planDdgiAtlas(uint32_t probes,uint32_t resolution,uint32_t maxExtent
  uint64_t texels=uint64_t(width)*height;
  if(texels>budget/8)return false;
  out={probes,resolution,stride,columns,rows,width,height,texels*8};return true;
-}
-inline std::string ddgiOctSource(bool metal){
- return std::string(metal?"#define O2 float2\n#define O3 float3\n#define OF static\n":"#define O2 vec2\n#define O3 vec3\n#define OF\n")+R"S(
-OF O2 ddgiSign(O2 v){return O2(v.x>=0.0?1.0:-1.0,v.y>=0.0?1.0:-1.0);}
-OF O2 ddgiOctEncode(O3 n){
- float s=abs(n.x)+abs(n.y)+abs(n.z);
- if(!(s>0.0))return O2(0.5);
- n/=s;O2 p=n.xy;
- if(n.z<0.0)p=(O2(1.0)-abs(p.yx))*ddgiSign(p);
- return p*0.5+O2(0.5);
-}
-OF O3 ddgiOctDecode(O2 uv){
- O2 p=uv*2.0-O2(1.0);
- O3 n=O3(p,1.0-abs(p.x)-abs(p.y));
- if(n.z<0.0)n.xy=(O2(1.0)-abs(p.yx))*ddgiSign(p);
- return normalize(n);
-}
-#undef O2
-#undef O3
-#undef OF
-)S";
 }
 }

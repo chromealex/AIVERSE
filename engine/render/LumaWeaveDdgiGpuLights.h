@@ -21,45 +21,4 @@ bool packDdgiGpuLights(const LumaWeaveRegistry& registry,Point&& point,Direction
  }
  out.swap(next);return true;
 }
-// One candidate per surfel/light pair. Caller tiles candidate batches.
-// Shadow ray direction.w carries per-ray maximum distance, not a global range.
-inline std::string ddgiGpuLightCandidateSource(bool metal){
- return std::string(metal?R"S(
-#define V3 float3
-#define V4 float4
-#define U4 uint4
-#define FN static
-)S":R"S(
-#define V3 vec3
-#define V4 vec4
-#define U4 uvec4
-#define FN
-)S")+R"S(
-struct DdgiLight {V4 positionRange,directionHalfLength,colorIntensity,shape;U4 flags;};
-struct DdgiLightCandidate {V4 origin,direction,irradiance;};
-FN DdgiLightCandidate ddgiLightCandidate(V3 p,V3 n,DdgiLight l,float bias){
- DdgiLightCandidate c;c.origin=V4(0.0);c.direction=V4(0.0);c.irradiance=V4(0.0);
- V3 target=l.positionRange.xyz;
- if(l.flags.x==3u)target+=l.directionHalfLength.xyz*clamp(dot(p-target,l.directionHalfLength.xyz),-l.directionHalfLength.w,l.directionHalfLength.w);
- V3 delta=target-p;float distance=length(delta);
- if(distance<=2.0*bias||distance>=l.positionRange.w)return c;
- V3 dir=delta/distance;float cosine=max(dot(n,dir),0.0);if(cosine<=0.0)return c;
- float t=distance/l.positionRange.w,a=1.0-t*t;
- float attenuation=a*a/max(distance*distance,max(l.shape.x*l.shape.x,0.0001));
- if(l.flags.x==1u){
-  float cone=clamp((-dot(dir,l.directionHalfLength.xyz)-l.shape.z)/max(l.shape.y-l.shape.z,0.00001),0.0,1.0);
-  attenuation*=cone*cone*(3.0-2.0*cone);
- }
- V3 start=p+n*bias;V3 shadow=target-start;float range=length(shadow)-bias;
- if(range<=0.0||attenuation<=0.0)return c;
- c.origin=V4(start,1.0);c.direction=V4(normalize(shadow),range);
- c.irradiance=V4(l.colorIntensity.xyz*l.colorIntensity.w*attenuation*cosine,l.flags.y!=0u?1.0:0.0);
- return c;
-}
-#undef V3
-#undef V4
-#undef U4
-#undef FN
-)S";
-}
 }

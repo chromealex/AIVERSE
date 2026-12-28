@@ -1,13 +1,13 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/probe_light.h"
 #include "LumaWeaveDdgiVolumeRuntime.h"
 #include "LumaWeaveDdgiTracePass.h"
 #include "LumaWeaveDdgiRadiance.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createDdgiRadiancePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=ddgiRadianceSource(true),g=ddgiRadianceSource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();desc.label="DDGI radiance";
- desc.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;return d.createCompute(desc);
+ return compute::createPipeline(d,compute::probe_light::lightBack(),"DDGI radiance");
 }
 inline bool dispatchDdgiRadiance(gfx::Device& d,gfx::ComputeHandle pipeline,gfx::BufferHandle rays,gfx::BufferHandle hits,
  gfx::BufferHandle surfaces,gfx::BufferHandle output,DdgiRadianceUniforms u,uint32_t capacity){

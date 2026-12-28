@@ -1294,18 +1294,9 @@ int main(){
  // Compile the actual composite and DDGI registry in this CPU fixture,
  // not just in the final GameClient translation unit. Quality readback
  // below already exercises valid, stale and malformed GPU ABI samples.
- const auto compositeMsl=compositeMetal();
- const auto compositeGlsl=compositeGLSL(false);
- const auto compositeGuided=compositeGLSL(true);
- check(compositeMsl.find("kernel void cs_main(")!=std::string::npos&&
-       compositeMsl.ends_with(std::string(compositeBody)+"}"),"MSL composite includes kernel and complete body");
- check(compositeGlsl.find("void main()")!=std::string::npos&&
-       compositeGlsl.ends_with(std::string(compositeBody)+"}"),"GLSL composite includes main and complete body");
- check(compositeGlsl.find("sampler2D t8;")==std::string::npos&&
-       compositeGuided.find("sampler2D t8;")!=std::string::npos&&
-       compositeGuided.find("sampler2D t9;")!=std::string::npos&&
-       compositeGuided.find("?guided(t##k,t8,t9")!=std::string::npos,
-       "extended GLSL adds both guidance bindings");
+ const auto composite=nemi::compute::mixed_screen::compose(),guided=nemi::compute::mixed_screen::composeGuided();
+ const auto pictures=[](const std::string& s){size_t n=0;for(size_t at=0;(at=s.find("sampler2D t_",at))!=s.npos;at+=9)++n;return n;};
+ check(pictures(guided.glsl)==pictures(composite.glsl)+2,"the guided composite adds both guidance bindings");
  DdgiViewRegistry emptyRegistry;
  check(emptyRegistry.schedule(1024,0,32,8).empty(),"empty DDGI registry schedules no probes");
  check(DdgiProbe{}.state==uint32_t(DdgiProbeState::Uninitialized)&&sizeof(DdgiProbe)==32,
@@ -1318,7 +1309,7 @@ int main(){
   check(kernel!=std::string::npos&&source.compare(kernel,20,"kernel void cs_main(")==0&&
         source.find("kernel void ",kernel+1)==std::string::npos,"one Metal cs_main entry");
  };
- for(const auto& source:{hybridEvidenceConvertMetal(),compositeMetal()})metalEntry(source);
+ for(const auto& source:{nemi::compute::mixed_rays::oneDistance().metal,composite.metal})metalEntry(source);
  check(!hybridAoGpuTreeLayout(0).valid(),"empty tree refused");
  check(!hybridAoGpuTreeLayout(UINT32_MAX).valid(),"overflow refused");
  for(uint32_t n=1;n<=8192;++n){

@@ -22,14 +22,4 @@ inline bool runDdgiShadowTrace(gfx::Device& d,SparseSdfRuntime& sdf,
  u.counts[0]=queueCapacity;
  return sdf.traceFallback(tracePipeline,queue,counter,hits,args,u,queueCapacity,hitCapacity,maxRaySteps,frame);
 }
-// A clear trace is usable only if it covers the complete shadow segment.
-inline std::string ddgiShadowVisibilitySource(bool metal){
- return std::string(metal?"static float ddgiShadowVisibility(float4 trace,float range,float tracedLimit){":"float ddgiShadowVisibility(vec4 trace,float range,float tracedLimit){")+R"S(
- if(!(range>0.0)||!(tracedLimit>0.0))return -1.0;
- if(trace.y==1.0)return 0.0;
- if(trace.y==2.0&&range<=tracedLimit)return 1.0;
- return -1.0;
-}
-)S";
-}
 }
