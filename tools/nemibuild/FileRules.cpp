@@ -1,5 +1,6 @@
 #include "FileRules.h"
 #include "TextureCompress.h"
+#include "apps/editor/fledge/Pictures.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -62,31 +63,6 @@ void appendRules(const Json& list, std::vector<FileRule>& out, const std::string
         if (f.normalMap) f.srgb = false;
         out.push_back(f);
     }
-}
-
-// Box filter over the source footprint of each destination pixel; alpha-weighted colour so
-// transparent edges don't turn dark.
-std::vector<unsigned char> downscale(const unsigned char* src, int w, int h, int nw, int nh) {
-    std::vector<unsigned char> dst(size_t(nw) * size_t(nh) * 4);
-    for (int y = 0; y < nh; ++y) {
-        const int y0 = y * h / nh, y1 = std::max(y0 + 1, (y + 1) * h / nh);
-        for (int x = 0; x < nw; ++x) {
-            const int x0 = x * w / nw, x1 = std::max(x0 + 1, (x + 1) * w / nw);
-            double r = 0, g = 0, b = 0, a = 0;
-            int n = 0;
-            for (int sy = y0; sy < y1; ++sy)
-                for (int sx = x0; sx < x1; ++sx) {
-                    const unsigned char* p = src + (size_t(sy) * size_t(w) + size_t(sx)) * 4;
-                    const double al = p[3] / 255.0;
-                    r += p[0] * al; g += p[1] * al; b += p[2] * al; a += al; ++n;
-                }
-            unsigned char* d = &dst[(size_t(y) * size_t(nw) + size_t(x)) * 4];
-            if (a > 0) { d[0] = (unsigned char)std::lround(r / a); d[1] = (unsigned char)std::lround(g / a); d[2] = (unsigned char)std::lround(b / a); }
-            else d[0] = d[1] = d[2] = 0;
-            d[3] = (unsigned char)std::lround(a / n * 255.0);
-        }
-    }
-    return dst;
 }
 
 void appendBytes(void* ctx, void* data, int size) { static_cast<std::string*>(ctx)->append(static_cast<const char*>(data), size_t(size)); }
@@ -178,7 +154,7 @@ bool applyFileRules(pack::PackWriter& w, const std::vector<FileRule>& rules, std
             if (size->maxSize > 0 && std::max(iw, ih) * f > size->maxSize) f = double(size->maxSize) / std::max(iw, ih);
             const int nw = std::max(1, int(std::lround(iw * f))), nh = std::max(1, int(std::lround(ih * f)));
             if (nw < iw || nh < ih) {
-                std::vector<unsigned char> out = downscale(px, iw, ih, nw, nh);
+                const auto out = fledge::shrunkPicture({{px, size_t(iw) * size_t(ih) * 4}, iw, ih}, nw, nh);
                 std::string png;
                 stbi_write_png_compression_level = 9;
                 if (!stbi_write_png_to_func(appendBytes, &png, nw, nh, 4, out.data(), nw * 4)) {

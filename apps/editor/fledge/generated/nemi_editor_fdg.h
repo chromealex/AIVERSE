@@ -671,6 +671,8 @@ vec3 nemi_editor_fdg_planet_way(int32_t face, float a, float b, int32_t cells);
 fl_arr_int nemi_editor_fdg_planet_covered(int32_t cells, float x, float y, float z, float radius);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_picture_averaged(fl_arr_u8 px, int32_t w, int32_t h, int32_t to_w, int32_t to_h, bool mean);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_picture_shrunk(fl_arr_u8 px, int32_t w, int32_t h, int32_t to_w, int32_t to_h);
 void nemi_editor_fdg_picture_green_down(fl_arr_u8 px, int32_t w, int32_t h);
 /* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 int32_t nemi_editor_fdg_wizard(fl_str part, fl_str game, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
@@ -694,6 +696,15 @@ int32_t nemi_editor_fdg_links_named(fl_arr_u8 texts, fl_arr_int ends, fl_arr_str
 int32_t nemi_editor_fdg_links_candidates(fl_arr_u8 texts, fl_arr_int ends, fl_arr_str labels, fl_arr_str files, int32_t room, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_int nemi_editor_fdg_links_reached(fl_arr_str document, fl_arr_str path, fl_str start, bool folder, bool back, int32_t most);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_agent_entry(fl_str command, fl_arr_str args, fl_str indent);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_agent_json(fl_arr_u8 text, fl_str name, fl_str entry, fl_arr_int place, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_agent_command(fl_arr_u8 text, fl_str name);
+int32_t nemi_editor_fdg_agent_section(fl_arr_u8 text, fl_str name, fl_str command);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_agent_toml(fl_arr_u8 text, fl_str name, fl_str command, fl_arr_str args, bool remove, fl_arr_int place);
 
 #ifdef __cplusplus
 }

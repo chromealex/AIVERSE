@@ -56,6 +56,70 @@ fn averaged(from: Picture, w, h: int, mean: bool) -> [u8] {
 	return out
 }
 
+// To the nearest whole number, a half goes up. Exact: both are far below what f64 holds.
+fn _mean_of(sum, count: long) -> int = int(f64(sum*2+count)/f64(count*2))
+
+const MOST_LINE = 16384 // so many pixels times alpha fit an int
+
+value struct _Sum {
+	red, green, blue, seen: int
+}
+
+fn _line(px: [u8], from, to: int) -> _Sum {
+	var red = 0
+	var green = 0
+	var blue = 0
+	var seen = 0
+	for i in from..to {
+		let a = int(px[unchecked(i*4+3)])
+		red = unchecked(red+int(px[i*4])*a)
+		green = unchecked(green+int(px[i*4+1])*a)
+		blue = unchecked(blue+int(px[i*4+2])*a)
+		seen = unchecked(seen+a)
+	}
+	return _Sum { red, green, blue, seen }
+}
+
+// A smaller size: the mean of the pixels under each new one, colours by how much is seen of them, so that the clear pixels around a
+// shape do not make its edge dark.
+fn shrunk(from: Picture, w, h: int) -> [u8] {
+	let out: [u8] = array(w*h*4, 0)
+	let px = from.px
+	for y in 0..h {
+		let y0 = int(long(y)*from.h/h)
+		let y1 = max(y0+1, int(long(y+1)*from.h/h))
+		var next = 0
+		for x in 0..w {
+			let x0 = next
+			next = int(long(x+1)*from.w/w)
+			let x1 = max(x0+1, next)
+			var red: long = 0
+			var green: long = 0
+			var blue: long = 0
+			var seen: long = 0
+			for j in y0..y1 {
+				var at = j*from.w+x0
+				let end = j*from.w+x1
+				while at<end {
+					let part = _line(px, at, min(end, at+MOST_LINE))
+					red += part.red
+					green += part.green
+					blue += part.blue
+					seen += part.seen
+					at += MOST_LINE
+				}
+			}
+			if seen==0 { continue }
+			let to = (y*w+x)*4
+			out[to] = _mean_of(red, seen)
+			out[to+1] = _mean_of(green, seen)
+			out[to+2] = _mean_of(blue, seen)
+			out[to+3] = _mean_of(seen, long((y1-y0)*(x1-x0)))
+		}
+	}
+	return out
+}
+
 fn _slope(p: Picture, x, y, channel: int) -> f64 {
 	let at = ((y+p.h)%p.h*p.w+(x+p.w)%p.w)*4
 	return (f64(int(p.px[at+channel]))-127.5)/max(f64(int(p.px[at+2]))-127.5, 6.0)

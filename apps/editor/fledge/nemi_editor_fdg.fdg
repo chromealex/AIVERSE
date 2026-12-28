@@ -1,5 +1,6 @@
 // The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
+use agent_settings as agents
 use asset_links as links
 use atlas_mesh
 use atlas_pack
@@ -549,6 +550,10 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 	return pictures.averaged(pictures.Picture { w: w, h: h, px: px }, to_w, to_h, mean)
 }
 
+@export(nemi_editor_fdg_picture_shrunk) fn picture_shrunk(px: [u8], w, h, to_w, to_h: int) -> [u8] {
+	return pictures.shrunk(pictures.Picture { w: w, h: h, px: px }, to_w, to_h)
+}
+
 @export(nemi_editor_fdg_picture_green_down) fn picture_green_down(px: [u8], w, h: int) {
 	pictures.green_down(pictures.Picture { w: w, h: h, px: px })
 }
@@ -618,4 +623,33 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_links_reached) fn links_reached(document, path: [str], start: str, folder, back: bool, most: int) -> [int] {
 	return links.reached(document, path, start, folder, back, most)
+}
+
+// ---- the engine's server in the settings of AI clients, see AgentSettings.h
+
+@export(nemi_editor_fdg_agent_entry) fn agent_entry(command: str, args: [str], indent: str) -> str {
+	return agents.json_entry(command, args, indent)
+}
+
+// The part that changes goes to `place`: its start and end.
+fn _put(change: agents.Change, place: [int]) -> str {
+	place[0] = change.from
+	place[1] = change.to
+	return change.put
+}
+
+@export(nemi_editor_fdg_agent_json) fn agent_json(text: [u8], name, entry: str, place: [int]) -> str! {
+	return _put(agents.json_change(text, name, entry)?, place)
+}
+
+@export(nemi_editor_fdg_agent_command) fn agent_command(text: [u8], name: str) -> str {
+	return agents.json_command(text, name)
+}
+
+@export(nemi_editor_fdg_agent_section) fn agent_section(text: [u8], name, command: str) -> int {
+	return agents.toml_state(text, name, command)
+}
+
+@export(nemi_editor_fdg_agent_toml) fn agent_toml(text: [u8], name, command: str, args: [str], remove: bool, place: [int]) -> str {
+	return _put(agents.toml_change(text, name, command, args, remove), place)
 }
