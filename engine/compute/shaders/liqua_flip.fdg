@@ -1,0 +1,223 @@
+// A fluid of particles whose pressure is solved on a grid, FLIP and APIC (engine/fluid/LiquaFlip.h, GpuLiquaFlip.h).
+//
+// A particle has 6 numbers, position and velocity, or 15 with the affine part of APIC. A cell has 4: the velocity through its
+// three upper faces, and 1 if fluid is in it.
+use number
+
+struct Params {
+	dims: uvec4 // the cells along x, y and z, and all of them
+	stride: uvec4 // from a cell to the next along x, y and z; w: how many particles
+	c: [uvec4; 6] // gravity in a step, the box: low and high corner, the step, how much of the grid is taken; the last w: numbers of a particle
+}
+
+
+// What the particles bring to the faces of a cell. Each cell takes them in the order of the particles, so the sum is the same
+// in each run; cells times particles is bounded.
+@compute(64)
+fn gather(@builtin(global_invocation_id) id: uvec3, particles, grid, pressure: [u32], params: Params) {
+	let i = id.x
+	if i>=params.dims.w { return }
+	let width = params.c[5].w
+	let zero = number.whole(0)
+	let one = number.whole(1)
+	// Outside the loops: a division of exact numbers has two loops of 64 steps, and some drivers count steps.
+	let half_cell = one/number.whole(2)
+	var fluid = zero
+	var sum = array(3, zero)
+	var weight = array(3, zero)
+	for n in 0..int(params.stride.w) {
+		let at = u32(n)*width
+		var cell = u32(0)
+		var f = array(3, zero)
+		for a in 0..3 {
+			let x = number.load(particles, at+u32(a))
+			let k = number.floor_int(x)
+			cell += u32(k)*params.stride[a]
+			f[a] = x-number.whole(k)
+		}
+		if cell==i { fluid = one }
+		for a in 0..3 {
+			let stride = params.stride[a]
+			if (i/stride)%params.dims[a]+1>=params.dims[a] { continue }
+			if width==15 {
+				var u = number.load(particles, at+3+u32(a))
+				var w = one
+				for t in 0..3 {
+					let x = number.load(particles, at+u32(t))
+					var shift = half_cell
+					if a==t { shift = one }
+					var pos = x-shift
+					let last = number.whole(int(params.dims[t]-1))
+					if a!=t {
+						if pos<zero { pos = zero }
+						if last<pos { pos = last }
+					}
+					let k = number.whole(int((i/params.stride[t])%params.dims[t]))
+					let far = number.size(pos-k)
+					if !(far<one) {
+						w = zero
+						break
+					}
+					w = w*(one-far)
+					u = u+number.load(particles, at+6+u32(a*3+t))*(k+shift-x)
+				}
+				weight[a] = weight[a]+w
+				sum[a] = sum[a]+u*w
+				continue
+			}
+			if cell!=i&&cell!=i+stride { continue }
+			var w = one-f[a]
+			if cell==i { w = f[a] }
+			weight[a] = weight[a]+w
+			sum[a] = sum[a]+number.load(particles, at+3+u32(a))*w
+		}
+	}
+	for a in 0..3 {
+		var v = zero
+		if zero<weight[a] { v = sum[a]/weight[a] }
+		number.store(grid, i*4+u32(a), v)
+	}
+	number.store(grid, i*4+3, fluid)
+	number.store(pressure, i, zero)
+}
+
+// One step of the pressure.
+@compute(64)
+fn relax(@builtin(global_invocation_id) id: uvec3, grid, pressure, out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.dims.w { return }
+	let zero = number.whole(0)
+	var count = 0
+	var left = zero
+	if zero<number.load(grid, i*4+3) {
+		for a in 0..3 {
+			let k = params.stride[a]
+			let c = (i/k)%params.dims[a]
+			let axis = u32(a)
+			let push = number.pick(params.c[number.vector(axis)], axis)
+			if c+1<params.dims[a] {
+				let face = number.load(grid, i*4+axis)+push
+				left = left+(number.load(pressure, i+k)-face)
+				count += 1
+			}
+			if c>0 {
+				let face = number.load(grid, (i-k)*4+axis)+push
+				left = left+(number.load(pressure, i-k)+face)
+				count += 1
+			}
+		}
+	}
+	var value = zero
+	if count>0 {
+		let jacobi = left/number.whole(count)
+		value = (number.load(pressure, i)+jacobi*number.whole(2))/number.whole(3)
+	}
+	number.store(out, i, value)
+}
+
+// The particles take the new velocity from the grid and move.
+@compute(64)
+fn advance(@builtin(global_invocation_id) id: uvec3, particles, grid, pressure, out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.stride.w { return }
+	let width = params.c[5].w
+	let zero = number.whole(0)
+	let one = number.whole(1)
+	let half_cell = one/number.whole(2) // outside the loops, as in gather
+	var cell = u32(0)
+	var f = array(3, zero)
+	for a in 0..3 {
+		let x = number.load(particles, i*width+u32(a))
+		let k = number.floor_int(x)
+		cell += u32(k)*params.stride[a]
+		f[a] = x-number.whole(k)
+	}
+	if cell>=params.dims.w { return }
+	for a in 0..3 {
+		let axis = u32(a)
+		let k = params.stride[a]
+		let push = number.pick(params.c[number.vector(axis)], axis)
+		var v = number.load(particles, i*width+3+axis)
+		if width==15 {
+			var base = array(3, 0)
+			var part = array(3, zero)
+			var slope = array(3, zero)
+			var gradient = array(3, zero)
+			for t in 0..3 {
+				var shift = half_cell
+				if a==t { shift = one }
+				var pos = number.load(particles, i*width+u32(t))-shift
+				let last = number.whole(int(params.dims[t]-1))
+				if a==t||zero<pos&&pos<last { slope[t] = one }
+				if a!=t {
+					if pos<zero { pos = zero }
+					if last<pos { pos = last }
+				}
+				base[t] = number.floor_int(pos)
+				if pos<zero { base[t] = -1 }
+				part[t] = pos-number.whole(base[t])
+			}
+			v = zero
+			for corner in 0..8 {
+				var j = u32(0)
+				var w = array(3, zero)
+				var dw = array(3, zero)
+				var valid = true
+				for t in 0..3 {
+					let high = (corner>>t)&1
+					let index = base[t]+high
+					if index<0||index+select(0, 1, a==t)>=int(params.dims[t]) {
+						valid = false
+						break
+					}
+					j += u32(index)*params.stride[t]
+					if high!=0 {
+						w[t] = part[t]
+						dw[t] = slope[t]
+					} else {
+						w[t] = one-part[t]
+						dw[t] = -slope[t]
+					}
+				}
+				if !valid { continue }
+				let change = push+(number.load(pressure, j)-number.load(pressure, j+k))
+				let face = number.load(grid, j*4+axis)+change
+				v = v+face*(w[0]*w[1]*w[2])
+				gradient[0] = gradient[0]+face*(dw[0]*w[1]*w[2])
+				gradient[1] = gradient[1]+face*(w[0]*dw[1]*w[2])
+				gradient[2] = gradient[2]+face*(w[0]*w[1]*dw[2])
+			}
+			for t in 0..3 { number.store(out, i*width+6+u32(a*3+t), gradient[t]) }
+		} else {
+			var before = zero
+			var more = zero
+			let c = (cell/k)%params.dims[a]
+			for side in 0..2 {
+				if side==0&&c+1>=params.dims[a]||side==1&&c==0 { continue }
+				var j = cell
+				var w = f[a]
+				if side==1 {
+					j = cell-k
+					w = one-f[a]
+				}
+				let change = push+(number.load(pressure, j)-number.load(pressure, j+k))
+				before = before+number.load(grid, j*4+axis)*w
+				more = more+change*w
+			}
+			v = v+(more+(before-v)*number.pick(params.c[number.vector(10)], 10))
+		}
+		let low = number.pick(params.c[number.vector(axis+3)], axis+3)
+		let high = number.pick(params.c[number.vector(axis+6)], axis+6)
+		var x = number.load(particles, i*width+axis)+v*number.pick(params.c[number.vector(9)], 9)
+		if x<low {
+			x = low
+			v = zero
+		}
+		if high<x {
+			x = high
+			v = zero
+		}
+		number.store(out, i*width+axis, x)
+		number.store(out, i*width+3+axis, v)
+	}
+}

@@ -1,0 +1,21 @@
+// Which particles of a fluid are in a box (engine/fluid/LiquaFlood.h, GpuLiquaFlood.h).
+use number
+
+struct Params {
+	count: uvec4 // x: how many particles
+	c: [uvec4; 3] // the corners of the box
+}
+
+@compute(64)
+fn inside(@builtin(global_invocation_id) id: uvec3, points, out: [u32], params: Params) {
+	if id.x>=params.count.x { return }
+	var hit = true
+	for i in 0..3 {
+		let axis = u32(i)
+		let x = number.load(points, id.x*3+axis)
+		let low = number.pick(params.c[number.vector(axis)], axis)
+		let high = number.pick(params.c[number.vector(axis+3)], axis+3)
+		if x<low||!(x<high) { hit = false }
+	}
+	out[id.x] = select(u32(0), u32(1), hit)
+}

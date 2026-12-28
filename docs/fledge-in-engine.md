@@ -26,6 +26,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Paths over a navigation mesh: search, off-mesh links, funnel | `engine/fledge/nav_path.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Shader of the gradient sky | `engine/render/shaders/sky_dome.fdg`, `colour.fdg` | GLSL and MSL of `SkyDomeShaders.h` |
 | Shaders of the selection outline, plane mirrors and the reactive mask of water sprites | `engine/render/shaders/selection_outline.fdg`, `planar_mirror.fdg`, `sprite_reactive.fdg` | GLSL and MSL of `engine/render` |
+| Compute shaders of magnets, resonance, shadows that carry and the LIQUA fluids (particles, lattice, FLIP, flood) | `engine/compute/shaders/*.fdg` | GLSL and MSL text in `engine/mechanics` and `engine/fluid` |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
 ## Files
@@ -73,7 +74,7 @@ the same in a MinGW build.
 `engine/render/shaders/name.fdg` has the vertex and the fragment shader `vs_main` and `fs_main` of one program. After a change:
 
 ```sh
-(cd engine/render/shaders && fledge fmt *.fdg)
+(cd engine/render/shaders && fledge fmt *.fdg) && (cd engine/compute/shaders && fledge fmt *.fdg)
 python3 tools/fledge/shaders.py      # --check only compares
 ```
 
@@ -91,12 +92,31 @@ Three things to know when a shader moves:
 Some C++ changes the text of a shader before it compiles it (`engine/fx/ParticleSystem.cpp` puts graphs into the shaders of the
 particles). Those shaders can move only together with the graphs.
 
-Compute shaders go the same way later; the script does not do them yet. Fledge does not have, so these stay as they are for now:
+### Compute shaders
+
+`engine/compute/shaders/name.fdg` has `@compute(64)` functions. The same script writes `generated/name.h` with a function for each:
+`fn pair_forces` in `polaris.fdg` is `compute::polaris::pairForces(exact)`, a `compute::Kernel` that `spatial::GpuKernelSet` takes.
+
+- Storage buffers are bound from 0 in the order of the parameters, up to 8, and the one uniform block at 8.
+- The numbers of the simulation are `number.Number` (`number.fdg`): with the feature `exact` they are those of `nemi::Fixed` to
+  the bit, otherwise floats. The host packs them with `engine/compute/GpuReal.h`. A file that does not use them has no `exact`.
+- A struct with an array of fixed length cannot go to a function. Where functions need the uniforms, take them as
+  `@uniform(N) c: [uvec4]` (`liqua.fdg`).
+- Compare a new kernel with the one before it on random input, every word, in both modes, before you delete that one. The CTest
+  `fledge_kernels_spirv` compiles all of them for Vulkan; the tests of each twin compare them with the CPU.
+- WebGPU finds the translation of a shader by the hash of its GLSL: record its pack again (docs/webgpu.md).
+
+The shaders need Fledge from its branch `claude/shader-structs` until that is in main: operators and copies of structs of
+another file, `array(N, x)` of a `value struct`. `FLEDGE=<path>` names that compiler for `shaders.py`.
+
+Fledge does not have, so these stay as they are for now:
 
 - a C function that compiles a shader at run time, for the graphs of particles and materials (`engine/render`, `engine/fx`),
 - HLSL for shader models before 6 (`engine/gfx/d3d`),
 - draws encoded on the GPU in Metal, two kernels of `GfxMetal.mm`,
-- addresses of buffers in shaders of Vulkan (`GL_EXT_buffer_reference`): offsets into one buffer take their place.
+- addresses of buffers in shaders of Vulkan (`GL_EXT_buffer_reference`).
+
+All four are being added to Fledge.
 
 ## Order
 

@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""Compiles the shaders of engine/render/shaders to the GLSL and MSL that the engine gives to its graphics backends.
+"""Compiles the shaders of the engine in Fledge to the GLSL and MSL that it gives to its graphics backends.
 
-    python3 tools/fledge/shaders.py            write engine/render/shaders/generated
+    python3 tools/fledge/shaders.py            write engine/render/shaders/generated and engine/compute/shaders/generated
     python3 tools/fledge/shaders.py --check    fail if the files there are not what the sources give
 
-Every .fdg file there with entry points becomes a header: name.fdg gives nemi::render::name::kVertex, kFragment and kMetal
+Every .fdg file of engine/render/shaders with entry points becomes a header: name.fdg gives nemi::render::name::kVertex, kFragment and kMetal
 for a gfx::ShaderDesc. Like the C of tools/fledge/generate.py the headers are committed, so building needs no compiler.
 
 Fledge counts resources in the order of the parameters. The engine binds by slot (engine/gfx/Gfx.h), so this script gives
 each uniform and each texture a slot: in the order in which their names first appear, in the vertex shader and then in the
 fragment shader. The same name in both is the same slot. A sampler has the slot of the texture it is used with.
 Clip space stays that of the engine: its matrices are made for the backend, so what Fledge adds for OpenGL is taken out.
+
+A file of engine/compute/shaders gives a function for each @compute entry point: name.fdg with `fn pair_forces` gives
+nemi::compute::name::pairForces(exact), a compute::Kernel (engine/compute/shaders/Kernel.h). `exact` picks the variant made with
+the feature `exact`: numbers of nemi::Fixed instead of floats. Storage buffers are bound from 0 in the order of the parameters,
+the one uniform block at 8.
 """
 import argparse
 import os
@@ -18,17 +23,17 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "engine/render/shaders"
-OUT = SOURCE / "generated"
+RENDER = ROOT / "engine/render/shaders"
+COMPUTE = ROOT / "engine/compute/shaders"
 CLIP = "    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);\n"
 
 
-def compiled(compiler, file, target, hdr):
-    run = subprocess.run([compiler, "shader", file.name, "--target", target, *(["--feature", "hdr"] if hdr else [])],
-                         cwd=SOURCE, capture_output=True, text=True)
+def compiled(compiler, file, target, *options):
+    run = subprocess.run([compiler, "shader", file.name, "--target", target, *options], cwd=file.parent, capture_output=True, text=True)
     if run.returncode or run.stdout.startswith("{"):
         sys.exit(f"fledge shader {file.name} --target {target} failed:\n{run.stdout}{run.stderr}")
     return run.stdout
@@ -97,7 +102,7 @@ def tidy(text):
 
 def used(text):
     """Without the functions and structs that nothing uses: each stage has those of the whole file."""
-    item = re.compile(r"^(?:struct (\w+) \{|(?!layout|vertex|fragment)\w[\w ()]*?\b(\w+)\([^;{]*\) \{)\n.*?^\};?\n\n?", re.M | re.S)
+    item = re.compile(r"^(?:struct (\w+) \{|(?!layout|vertex|fragment|kernel)\w[\w ()]*?\b(\w+)\([^;{]*\) \{)\n.*?^\};?\n\n?", re.M | re.S)
     while True:
         for found in item.finditer(text):
             name = found[1] or found[2]
@@ -124,10 +129,10 @@ def both(plain, hdr):
 
 def header(compiler, file):
     variants = []
-    for hdr in (False, True):
+    for hdr in ([], ["--feature", "hdr"]):
         slots = Slots()
-        vertex, fragment = glsl(compiled(compiler, file, "webgl2", hdr), slots)
-        variants.append([used(tidy(t)) for t in (vertex, fragment, msl(compiled(compiler, file, "msl", hdr), slots))])
+        vertex, fragment = glsl(compiled(compiler, file, "webgl2", *hdr), slots)
+        variants.append([used(tidy(t)) for t in (vertex, fragment, msl(compiled(compiler, file, "msl", *hdr), slots))])
     vertex, fragment, metal = (literal("\n" + both(*pair)) for pair in zip(*variants))
     return f"""// Made by tools/fledge/shaders.py from {file.name}. Do not edit.
 #pragma once
@@ -145,6 +150,88 @@ inline constexpr const char* kMetal = NEMI_MSL_SOURCE({metal});
 """
 
 
+def kernel(compiler, file, entry, exact):
+    """The MSL and the GLSL of a compute shader, and how many storage buffers it has."""
+    options = ["--entry", entry, *(["--feature", "exact"] if exact else [])]
+    text = compiled(compiler, file, "glsl", *options)
+    size = re.search(r"^layout\(local_size_x = (\d+), local_size_y = 1, local_size_z = 1\) in;$", text, re.M)
+    if not size or size[1] != "64":
+        sys.exit(f"{entry}: the engine dispatches groups of 64, write @compute(64)")
+    slots, uniforms = {}, []
+    for name, block in re.findall(rf"^// buffer binding \d+ \({entry}_(\w+)\): (\w+)$", text, re.M):
+        line = re.search(rf"^layout\((std430|std140), binding = \d+\) (.*\b{block} \{{.* (\w+)(?:\[\d*\])?; \}};)$", text, re.M)
+        if not line:
+            sys.exit(f"{entry}: no block {block}")
+        if line[1] == "std140":
+            uniforms.append(name)
+        slots[name] = 8 if line[1] == "std140" else len(slots) - len(uniforms)
+        text = text.replace(line[0], f"layout({line[1]}, binding = {slots[name]}) {line[2]}")
+        text = re.sub(rf"\b{line[3]}\b", f"b_{name}", re.sub(rf"\b{block}\b", f"Block{slots[name]}", text))
+    if len(uniforms) != 1 or len(slots) > 9 or "_group_0_binding" in text or re.search(r"^(// texture|.*\buniform (?!Block8\b))", text, re.M):
+        sys.exit(f"{entry}: a kernel has up to 8 storage buffers and one uniform block")
+    glsl_text = "#version 450\nlayout(local_size_x = 64) in;\n" + text.split(size[0], 1)[1]
+
+    text = compiled(compiler, file, "msl", *options).split("using namespace metal;\n", 1)[1]
+    text = re.sub(r"(\w+) \[\[buffer\(\d+\)\]\]", lambda m: f"{m[1]} [[buffer({slots[m[1] if m[1] in slots else m[1].rstrip('_')]})]]", text)
+    text = "#include <metal_stdlib>\nusing namespace metal;\n" + replace_once(text, f"kernel void {entry}(", "kernel void cs_main(")
+    return used(tidy(text)), used(tidy(glsl_text)), len(slots) - 1
+
+
+def every(files):
+    """A header with all kernels, for the test that compiles each of them."""
+    names = {file: re.findall(r"^inline Kernel (\w+)\((bool exact)?\)", text, re.M) for file, text in sorted(files.items())}
+    lines = [f"        {{{chr(34)}{file} {name}{chr(34)}, {file}::{name}({'exact' if exact else ''})}},\n" for file in names for name, exact in names[file]]
+    includes = "".join(f"#include {chr(34)}engine/compute/shaders/generated/{file}.h{chr(34)}\n" for file in names)
+    return f"""// Made by tools/fledge/shaders.py. Do not edit. All kernels, for tests.
+#pragma once
+{includes}#include <vector>
+
+namespace nemi::compute {{
+
+struct NamedKernel {{
+    const char* name;
+    Kernel kernel;
+}};
+
+inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {{
+    return {{
+{"".join(lines)}    }};
+}}
+
+}} // namespace nemi::compute
+"""
+
+
+def kernels(compiler, file):
+    metal, glsl_parts = {}, {} # the functions and declarations of all kernels, each once
+
+    def places(parts, text):
+        pieces = [f"{piece}\n\n" for piece in text.strip("\n").split("\n\n")]
+        return "{" + ", ".join(str(parts.setdefault(piece, len(parts))) for piece in pieces) + "}"
+
+    functions = ""
+    for entry in re.findall(r"^@compute\b[^\n]*\nfn (\w+)\(", file.read_text(encoding="utf-8"), re.M):
+        plain, exact = (kernel(compiler, file, entry, exact) for exact in (False, True))
+        texts = [f"{{joined(kMetal, {places(metal, m)}),\n            joined(kGlsl, {places(glsl_parts, g)}), {count}}}" for m, g, count in (plain, exact)]
+        name = re.sub(r"_(\w)", lambda m: m[1].upper(), entry)
+        if plain == exact:
+            functions += f"\ninline Kernel {name}() {{\n    return {texts[0]};\n}}\n"
+        else:
+            functions += f"\ninline Kernel {name}(bool exact) {{\n    if (exact)\n        return {texts[1]};\n    return {texts[0]};\n}}\n"
+    metal = ",\n".join(f"NEMI_MSL_SOURCE({literal(part)})" for part in metal)
+    glsl_parts = ",\n".join(literal(part) for part in glsl_parts)
+    functions = f"\ninline constexpr const char* kMetal[] = {{\n{metal}}};\n\ninline constexpr const char* kGlsl[] = {{\n{glsl_parts}}};\n{functions}"
+    return f"""// Made by tools/fledge/shaders.py from {file.name}. Do not edit.
+#pragma once
+#include "engine/compute/shaders/Kernel.h"
+#include "engine/gfx/MetalShaderSource.h"
+
+namespace nemi::compute::{file.stem} {{
+{functions}
+}} // namespace nemi::compute::{file.stem}
+"""
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true")
@@ -152,21 +239,28 @@ def main():
     compiler = shutil.which(os.environ.get("FLEDGE") or "fledge")
     if not compiler:
         sys.exit("no Fledge compiler: put `fledge` on PATH or set FLEDGE (https://github.com/chromealex/fledge)")
-    files = {f"{file.stem}.h": header(compiler, file) for file in sorted(SOURCE.glob("*.fdg"))
-             if re.search(r"^@fragment\b", file.read_text(encoding="utf-8"), re.M)}
-    there = {path.name: path.read_text(encoding="utf-8") for path in OUT.glob("*.h")}
+    files, there = {}, {}
+    with ThreadPoolExecutor() as pool:
+        for source, entry, make in ((RENDER, "fragment", header), (COMPUTE, "compute", kernels)):
+            for path in (source / "generated").glob("*.h"):
+                there[path] = path.read_text(encoding="utf-8")
+            for file in sorted(source.glob("*.fdg")):
+                if re.search(rf"^@{entry}\b", file.read_text(encoding="utf-8"), re.M):
+                    files[source / "generated" / f"{file.stem}.h"] = pool.submit(make, compiler, file)
+    files = {path: text.result() for path, text in files.items()}
+    files[COMPUTE / "generated/all.h"] = every({path.stem: text for path, text in files.items() if COMPUTE in path.parents})
     if check:
-        stale = sorted(name for name in files.keys() | there.keys() if files.get(name) != there.get(name))
+        stale = sorted(path.relative_to(ROOT).as_posix() for path in files.keys() | there.keys() if files.get(path) != there.get(path))
         if stale:
             sys.exit(f"not up to date: {', '.join(stale)}; run tools/fledge/shaders.py")
-        print("engine/render/shaders/generated is up to date")
+        print("the shaders from Fledge are up to date")
         return
-    OUT.mkdir(exist_ok=True)
-    for name in there.keys() - files.keys():
-        (OUT / name).unlink()
-    for name, text in files.items():
-        (OUT / name).write_text(text, encoding="utf-8", newline="\n")
-    print("wrote " + ", ".join(files))
+    for path in there.keys() - files.keys():
+        path.unlink()
+    for path, text in files.items():
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8", newline="\n")
+    print("wrote " + ", ".join(path.name for path in files))
 
 
 if __name__ == "__main__":

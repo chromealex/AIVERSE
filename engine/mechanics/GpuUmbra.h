@@ -1,62 +1,10 @@
 #pragma once
 #include "UmbraSupport.h"
 #include "engine/compute/GpuReal.h"
+#include "engine/compute/shaders/generated/umbra.h"
 #include "engine/spatial/GpuComputeKernel.h"
 
 namespace nemi::lib::mechanics::umbra {
-namespace detail {
-inline std::string source(bool metal, bool exact) {
-    return spatial::gpuKernelSource(metal, {{"uint","triangles"},{"uint","vertices",false}},
-        "uvec4 count;", compute::gpuRealFunctions(exact) + R"S(
-RT umbCross(R3 a, R3 b) { return rSub(rMul(a.x,b.y),rMul(a.y,b.x)); }
-bool umbEdge(R3 a, R3 b, R3 foot, RT radius, bool rev) {
-    R3 d = r3Sub(b,a);
-    RT side = umbCross(d,r3Sub(foot,a));
-    if (rev) side = rNeg(side);
-    return !rLt(side,rMul(rAdd(rAbs(d.x),rAbs(d.y)),radius));
-}
-bool umbFits(R3 a, R3 b, R3 c, R3 foot, RT radius, bool rev) {
-    return umbEdge(a,b,foot,radius,rev) && umbEdge(b,c,foot,radius,rev) && umbEdge(c,a,foot,radius,rev);
-}
-)S", R"S(
-if (i >= p.count.x) return;
-if (p.count.y != 0u) {
-    uint n = 15u * i;
-#define UMB_POINT(j) mk3(LDR(triangles,n+(j)),LDR(triangles,n+(j)+1u),rZero())
-    R3 a = UMB_POINT(0u), b = UMB_POINT(2u), c = UMB_POINT(4u);
-    R3 x = UMB_POINT(6u), y = UMB_POINT(8u), z = UMB_POINT(10u);
-    R3 foot = UMB_POINT(12u);
-#undef UMB_POINT
-    RT radius = LDR(triangles,n+14u);
-    R3 e = r3Sub(b,a), f = r3Sub(c,a), rel = r3Sub(foot,a);
-    RT area = umbCross(e,f);
-    bool rev = rLt(area,rZero());
-    R3 result = mk3(rZero(),rZero(),rZero());
-    if (rLt(umbCross(r3Sub(y,x),r3Sub(z,x)),rZero()) == rev && umbFits(a,b,c,foot,radius,rev)) {
-        RT u = rDiv(umbCross(rel,f),area), v = rDiv(umbCross(e,rel),area);
-        R3 d = r3Sub(x,a);
-        R3 delta = r3Add(r3Add(d,r3Scale(r3Sub(r3Sub(y,b),d),u)),r3Scale(r3Sub(r3Sub(z,c),d),v));
-        if (umbFits(x,y,z,r3Add(foot,delta),radius,rev)) result = mk3(delta.x,delta.y,rOne());
-    }
-    ST3(vertices,i,result);
-    return;
-}
-uint k = 12u * i;
-RT lx = LDR(triangles,k);
-RT lz = LDR(triangles,k+1u);
-RT height = LDR(triangles,k+2u);
-for (uint j=0u; j<3u; ++j) {
-    uint start = k+3u+j*3u;
-    RT scale = rDiv(height,LDR(triangles,start+2u));
-    RT x = rAdd(lx,rMul(LDR(triangles,start),scale));
-    RT z = rAdd(lz,rMul(LDR(triangles,start+1u),scale));
-    STR(vertices,i*6u+j*2u,x);
-    STR(vertices,i*6u+j*2u+1u,z);
-}
-)S");
-}
-} // namespace detail
-
 template<class S = Real> class GpuUmbra {
     spatial::GpuKernelSet kernel_;
 public:
@@ -89,7 +37,7 @@ public:
     bool initialize(gfx::Device& d) {
         constexpr bool exact = compute::kGpuRealDeterministic<S>;
         return spatial::gpuKernelSupported(d,2) && kernel_.initialize(d,
-            {{detail::source(true,exact),detail::source(false,exact),2}}, "UMBRA triangles");
+            {compute::umbra::shadows(exact)}, "UMBRA triangles");
     }
     void shutdown(gfx::Device& d) { kernel_.shutdown(d); }
     // Complete each output with checkedContour before host use.

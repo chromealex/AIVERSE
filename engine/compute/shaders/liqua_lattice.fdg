@@ -1,0 +1,134 @@
+// A fluid on a grid with 19 directions, D3Q19, and smoke that it carries (engine/fluid/LiquaLattice.h, GpuLiquaLattice.h).
+use number
+
+struct Params {
+	shape: uvec4 // the cells along x, y and z, and all of them
+	dirs: [ivec4; 19] // the directions; w: the opposite one
+	c: [uvec4; 3] // how fast the fluid settles, 1/18, 1/36, 3/2, 9/2
+}
+
+fn direction(d: ivec4) -> number.Three { return number.three(number.whole(d.x), number.whole(d.y), number.whole(d.z)) }
+fn at(p, shape: uvec3) -> u32 { return p.x+shape.x*(p.y+shape.y*p.z) }
+fn outside(p, shape: uvec3) -> bool { return p.x>=shape.x||p.y>=shape.y||p.z>=shape.z }
+fn cell_of(i: u32, shape: uvec3) -> ivec3 { return ivec3(int(i%shape.x), int(i/shape.x%shape.y), int(i/(shape.x*shape.y))) }
+
+fn over(a: number.Three, n: number.Number) -> number.Three { return number.three(a.x/n, a.y/n, a.z/n) }
+
+@compute(64)
+fn flow(@builtin(global_invocation_id) id: uvec3, before, obstacle, after: [u32], params: Params) {
+	let i = id.x
+	if i>=params.shape.w { return }
+	let row = i*19
+	if obstacle[i]!=0 {
+		for q in 0..19 { number.store(after, row+u32(q), number.load(before, row+u32(q))) }
+		return
+	}
+	let shape = params.shape.xyz
+	let cell = cell_of(i, shape)
+	let zero = number.whole(0)
+	let nothing = number.three(zero, zero, zero)
+	var f = array(19, zero)
+	var density = zero
+	var momentum = nothing
+	for q in 0..19 {
+		let d = params.dirs[q]
+		let from = uvec3(cell-d.xyz)
+		let j = at(from, shape)
+		var wall = outside(from, shape)
+		if !wall { wall = obstacle[j]!=0 }
+		let k = select(j*19+u32(q), row+u32(d.w), wall)
+		f[q] = number.load(before, k)
+		density = density+f[q]
+		momentum = momentum+direction(d)*f[q]
+	}
+	var speed = nothing
+	if zero<density { speed = over(momentum, density) }
+	let settle = number.pick(params.c[0], 0)
+	let straight = number.pick(params.c[number.vector(1)], 1)
+	let slanted = number.pick(params.c[number.vector(2)], 2)
+	let base = number.whole(1)-number.pick(params.c[number.vector(3)], 3)*number.dot3(speed, speed)
+	let square = number.pick(params.c[number.vector(4)], 4)
+	var result = array(19, zero)
+	var moving = zero
+	var sum = nothing
+	var valid = true
+	for q in 1..19 {
+		let v = direction(params.dirs[q])
+		let along = number.dot3(v, speed)
+		let factor = base+number.whole(3)*along+square*(along*along)
+		var weight = slanted
+		if q<=6 { weight = straight }
+		let rest = density*weight*factor
+		let there = f[q]+settle*(rest-f[q])
+		if there<zero { valid = false }
+		result[q] = there
+		moving = moving+there
+		sum = sum+v*there
+	}
+	// What rounding took from the momentum goes back along the axes.
+	let error = momentum-sum
+	for a in 0..3 {
+		var part = error.z
+		if a==0 { part = error.x }
+		if a==1 { part = error.y }
+		var q = 1+2*a
+		if part<zero { q += 1 }
+		result[q] = result[q]+number.size(part)
+		moving = moving+number.size(part)
+	}
+	if density<moving { valid = false }
+	result[0] = density-moving
+	for q in 0..19 {
+		var there = f[q]
+		if valid { there = result[q] }
+		number.store(after, row+u32(q), there)
+	}
+}
+
+fn flux(mass, speed: number.Number) -> number.Number {
+	let most = number.whole(1)/number.whole(8)
+	var along = speed
+	if most<speed { along = most }
+	if speed<number.whole(0) { along = number.whole(0) }
+	return mass*(number.whole(1)/number.whole(32)+along)
+}
+
+@compute(64)
+fn smoke(@builtin(global_invocation_id) id: uvec3, fluid, wall, before, after: [u32], params: Params) {
+	let i = id.x
+	if i>=params.shape.w { return }
+	let initial = number.load(before, i)
+	if wall[i]!=0 {
+		number.store(after, i, initial)
+		return
+	}
+	let shape = params.shape.xyz
+	let cell = cell_of(i, shape)
+	let zero = number.whole(0)
+	var origin = number.three(zero, zero, zero)
+	var value = initial
+	for q in 0..7 {
+		let d = params.dirs[q]
+		let from = uvec3(cell+d.xyz)
+		if outside(from, shape) { continue }
+		let j = at(from, shape)
+		if wall[j]!=0 { continue }
+		var density = zero
+		var v = number.three(zero, zero, zero)
+		for k in 0..19 {
+			let f = number.load(fluid, j*19+u32(k))
+			density = density+f
+			v = v+direction(params.dirs[k])*f
+		}
+		if zero<density { v = over(v, density) }
+		if q==0 {
+			origin = v
+			continue
+		}
+		let way = direction(d)
+		let incoming = flux(number.load(before, j), -number.dot3(v, way))
+		let outgoing = flux(initial, number.dot3(origin, way))
+		value = value+(incoming-outgoing)
+	}
+	number.store(after, i, value)
+}

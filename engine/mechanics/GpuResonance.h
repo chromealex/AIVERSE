@@ -1,44 +1,11 @@
 #pragma once
 #include "Resonance.h"
 #include "engine/compute/GpuReal.h"
+#include "engine/compute/shaders/generated/resonance.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
 
 namespace nemi::lib::mechanics::resonance {
-
-namespace detail {
-inline std::string source(bool metal, bool exact) {
-    return spatial::gpuKernelSource(metal, {{"uint", "samples"}, {"uint", "levels", false}},
-        "uvec4 count;", compute::gpuRealFunctions(exact), R"S(
-if (i >= p.count.x) return;
-if (p.count.y != 0u) {
-    uint start = i * 4u;
-    RT share = rDiv(LDR(samples,start),LDR(samples,start+3u));
-    RT passed = rMul(rMul(share,LDR(samples,start+1u)),LDR(samples,start+2u));
-    STR(levels,i,passed);
-    return;
-}
-uint k = i * 5u;
-RT offsetHz = LDR(samples,k);
-RT intensity = LDR(samples,k+1u);
-RT widthHz = LDR(samples,k+2u);
-RT damping = LDR(samples,k+3u);
-RT prior = LDR(samples,k+4u);
-RT band = rMul(widthHz,widthHz);
-RT target = rMul(intensity,rDiv(band,rAdd(band,rMul(offsetHz,offsetHz))));
-RT gap = rAbs(rSub(target,prior));
-RT change = rMul(gap,damping);
-RT least = rDiv(rOne(),rInt(65536));
-if (rLt(change,least)) change = least;
-RT result = target;
-if (rLt(change,gap)) {
-    if (rLt(target,prior)) result = rSub(prior,change);
-    else result = rAdd(prior,change);
-}
-STR(levels,i,result);
-)S");
-}
-} // namespace detail
 
 // Device kernel advances the envelope only. Consumers derive threshold edges
 // from the committed previous and next levels in their simulation mode.
@@ -61,7 +28,7 @@ public:
     bool initialize(gfx::Device& d) {
         constexpr bool exact = compute::kGpuRealDeterministic<S>;
         return spatial::gpuKernelSupported(d, 2) && kernel_.initialize(d,
-            {{detail::source(true, exact), detail::source(false, exact), 2}}, "RESONANCE envelope");
+            {compute::resonance::levels(exact)}, "RESONANCE envelope");
     }
     void shutdown(gfx::Device& d) { kernel_.shutdown(d); }
     bool dispatch(gfx::Device& d, uint32_t count, gfx::BufferHandle samples, gfx::BufferHandle levels) {

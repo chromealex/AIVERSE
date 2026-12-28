@@ -1,0 +1,450 @@
+// The solver of the fluid of particles: position based, in units of the kernel radius (engine/fluid/Liqua.h, GpuLiqua.h).
+//
+// The numbers of a particle: `state` has position, velocity, temperature and material; `lam` the pressure, density ratio,
+// slope of the walls (3), cohesion and density of the walls; `vtmp` velocity, viscosity and density of the walls. `rows` has a
+// row for each particle: how many neighbours, then which.
+//
+// Every kernel has the same uniforms `c`:
+//   c[0]  x: particles, y: neighbours at most, z: bodies, w: where the bodies start in `sdf`
+//   c[1]  xyz: samples of the distance field along each axis, w: 1 if there is one
+//   c[2]  and on: the numbers below
+use number
+
+const INV_DENSITY = 0
+const SLOPE = 1 // of the spiky kernel
+const INV_TENSILE = 2
+const INV_STEP = 3
+const STEP = 4
+const RELAX = 5
+const OPEN = 6 // 1: no walls
+const TENSILE = 7
+const GRAVITY = 8 // times the step
+const LOW = 11
+const HIGH = 14
+const SIZE = 17
+const BOUNDARY = 20 // 17 samples of the density of a wall
+const FIELD_ORIGIN = 37
+const FIELD_SCALE = 40
+const RADIUS = 41
+const AMBIENT = 42
+const MATERIALS = 43 // 10 numbers for each
+const ZONE_X = 123
+const ZONE_Z = 124
+const ZONE_RADIUS = 125 // 0: no round zone
+const ZONE_TOP = 126
+const ZONE_BOTTOM = 127
+
+fn setting(c: [uvec4], k: int) -> number.Number { return number.pick(c[2+number.vector(u32(k))], u32(k)) }
+fn setting3(c: [uvec4], k: int) -> number.Three { return number.three(setting(c, k), setting(c, k+1), setting(c, k+2)) }
+
+// Of a material: 0 viscosity, 1 viscosity when cold, 2 hot, 3 cold, 4 cohesion, 5 cooling, 6 diffusion, 7 solid below, 8 yield speed, 9 solidifies
+fn material(c: [uvec4], m, k: int) -> number.Number { return setting(c, MATERIALS+m*10+k) }
+
+fn at3(words: [u32], k: u32) -> number.Three { return number.three(number.load(words, k), number.load(words, k+1), number.load(words, k+2)) }
+fn put3(words: [u32], k: u32, a: number.Three) {
+	number.store(words, k, a.x)
+	number.store(words, k+1, a.y)
+	number.store(words, k+2, a.z)
+}
+
+fn nothing() -> number.Three { return number.three(number.whole(0), number.whole(0), number.whole(0)) }
+fn over(a: number.Three, n: number.Number) -> number.Three { return number.three(a.x/n, a.y/n, a.z/n) }
+fn mix(a, b, part: number.Number) -> number.Number { return a+(b-a)*part }
+
+fn within(x, low, high: number.Number) -> number.Number {
+	if x<low { return low }
+	if high<x { return high }
+	return x
+}
+
+fn poly6(r2: number.Number) -> number.Number {
+	if !(r2<number.whole(1)) { return number.whole(0) }
+	let t = number.whole(1)-r2
+	return t*t*t
+}
+
+fn spiky(r2, slope: number.Number) -> number.Number {
+	let zero = number.whole(0)
+	if !(r2<number.whole(1))||!(zero<r2) { return zero }
+	let r = number.root(r2)
+	if !(zero<r) { return zero }
+	let t = number.whole(1)-r
+	return slope*t*t/r
+}
+
+// In the box and, below its rim, in the round zone.
+fn clamped(c: [uvec4], p: number.Three) -> number.Three {
+	let low = setting3(c, LOW)
+	let high = setting3(c, HIGH)
+	var q = number.three(within(p.x, low.x, high.x), within(p.y, low.y, high.y), within(p.z, low.z, high.z))
+	let round = setting(c, ZONE_RADIUS)
+	if number.whole(0)<round {
+		let radius = setting(c, RADIUS)
+		let floor = setting(c, ZONE_BOTTOM)+radius
+		if q.y<floor { q.y = floor }
+		if q.y<setting(c, ZONE_TOP) {
+			let x = setting(c, ZONE_X)
+			let z = setting(c, ZONE_Z)
+			let dx = q.x-x
+			let dz = q.z-z
+			let r2 = dx*dx+dz*dz
+			let most = round-radius
+			if most*most<r2 {
+				let part = most/number.root(r2)
+				q.x = x+dx*part
+				q.z = z+dz*part
+			}
+		}
+	}
+	return q
+}
+
+// The density that a wall gives, and its slope.
+value struct Wall {
+	density: number.Number
+	slope: number.Three
+}
+
+fn with_wall(c: [uvec4], old: Wall, distance: number.Number, normal: number.Three) -> Wall {
+	if !(distance<number.whole(1)) { return old }
+	var d = distance
+	if d<number.whole(0) { d = number.whole(0) }
+	let scaled = d*number.whole(16)
+	let k = min(number.floor_int(scaled), 15)
+	let first = setting(c, BOUNDARY+k)
+	let step = setting(c, BOUNDARY+1+k)-first
+	return Wall { density: old.density+(first+step*(scaled-number.whole(k))), slope: old.slope+normal*(step*number.whole(16)) }
+}
+
+value struct Touch {
+	hit: bool
+	distance: number.Number
+	normal: number.Three
+}
+
+fn no_touch() -> Touch { return Touch { hit: false, distance: number.whole(0), normal: nothing() } }
+
+// The cell of a coordinate in the distance field, -1 outside.
+fn cell(x: number.Number, samples: u32) -> int {
+	if x<number.whole(0)||number.whole(int(samples)-1)<x { return -1 }
+	return min(number.floor_int(x), int(samples)-2)
+}
+
+fn field(c: [uvec4], sdf: [u32], p: number.Three) -> Touch {
+	let dims = c[1]
+	if dims.w==0 { return no_touch() }
+	let g = (p-setting3(c, FIELD_ORIGIN))*setting(c, FIELD_SCALE)
+	let ix = cell(g.x, dims.x)
+	let iy = cell(g.y, dims.y)
+	let iz = cell(g.z, dims.z)
+	if ix<0||iy<0||iz<0 { return no_touch() }
+	let fx = g.x-number.whole(ix)
+	let fy = g.y-number.whole(iy)
+	let fz = g.z-number.whole(iz)
+	let b = u32(ix)+dims.x*(u32(iy)+dims.y*u32(iz))
+	let sy = dims.x
+	let sz = dims.x*dims.y
+	let v000 = number.load(sdf, b)
+	let v100 = number.load(sdf, b+1)
+	let v010 = number.load(sdf, b+sy)
+	let v110 = number.load(sdf, b+sy+1)
+	let v001 = number.load(sdf, b+sz)
+	let v101 = number.load(sdf, b+sz+1)
+	let v011 = number.load(sdf, b+sz+sy)
+	let v111 = number.load(sdf, b+sz+sy+1)
+	let near = mix(mix(v000, v100, fx), mix(v010, v110, fx), fy)
+	let far = mix(mix(v001, v101, fx), mix(v011, v111, fx), fy)
+	let x = mix(mix(v100-v000, v110-v010, fy), mix(v101-v001, v111-v011, fy), fz)
+	let y = mix(mix(v010-v000, v110-v100, fx), mix(v011-v001, v111-v101, fx), fz)
+	let z = mix(mix(v001-v000, v101-v100, fx), mix(v011-v010, v111-v110, fx), fy)
+	let way = number.three(x, y, z)
+	let long = number.root(number.dot3(way, way))
+	if !(number.whole(0)<long) { return no_touch() }
+	return Touch { hit: true, distance: mix(near, far, fz), normal: over(way, long) }
+}
+
+// With the sign of `a`.
+fn signed(x, a: number.Number) -> number.Number {
+	if a<number.whole(0) { return -x }
+	return x
+}
+
+fn outer(x: number.Number) -> number.Number {
+	if x<number.whole(0) { return number.whole(0) }
+	return x
+}
+
+// A ball (shape 0) or a turned box: shape, centre, half sizes and three axes.
+fn body(c: [uvec4], sdf: [u32], n: u32, p: number.Three) -> Touch {
+	let at = c[0].w+n*16
+	let zero = number.whole(0)
+	let r = p-at3(sdf, at+1)
+	let extent = at3(sdf, at+4)
+	if number.floor_int(number.load(sdf, at))==0 {
+		let long = number.root(number.dot3(r, r))
+		if !(zero<long) { return no_touch() }
+		return Touch { hit: true, distance: long-extent.x, normal: over(r, long) }
+	}
+	let a0 = at3(sdf, at+7)
+	let a1 = at3(sdf, at+10)
+	let a2 = at3(sdf, at+13)
+	let l = number.three(number.dot3(r, a0), number.dot3(r, a1), number.dot3(r, a2))
+	let q = number.three(number.size(l.x)-extent.x, number.size(l.y)-extent.y, number.size(l.z)-extent.z)
+	let o = number.three(outer(q.x), outer(q.y), outer(q.z))
+	let outside = number.root(number.dot3(o, o))
+	var distance = outside
+	var normal = nothing()
+	if zero<outside {
+		normal = number.three(signed(o.x, l.x)/outside, signed(o.y, l.y)/outside, signed(o.z, l.z)/outside)
+	} else {
+		// Inside: out through the nearest side.
+		let one = number.whole(1)
+		distance = q.x
+		normal.x = signed(one, l.x)
+		if distance<q.y {
+			distance = q.y
+			normal = number.three(zero, signed(one, l.y), zero)
+		}
+		if distance<q.z {
+			distance = q.z
+			normal = number.three(zero, zero, signed(one, l.z))
+		}
+	}
+	return Touch { hit: true, distance: distance, normal: a0*normal.x+a1*normal.y+a2*normal.z }
+}
+
+fn walls(c: [uvec4], sdf: [u32], p: number.Three) -> Wall {
+	let zero = number.whole(0)
+	let one = number.whole(1)
+	var w = Wall { density: zero, slope: nothing() }
+	let round = setting(c, ZONE_RADIUS)
+	if !(zero<setting(c, OPEN)) {
+		w = with_wall(c, w, p.x, number.three(one, zero, zero))
+		w = with_wall(c, w, setting(c, SIZE)-p.x, number.three(-one, zero, zero))
+		w = with_wall(c, w, p.y, number.three(zero, one, zero))
+		w = with_wall(c, w, setting(c, SIZE+1)-p.y, number.three(zero, -one, zero))
+		w = with_wall(c, w, p.z, number.three(zero, zero, one))
+		w = with_wall(c, w, setting(c, SIZE+2)-p.z, number.three(zero, zero, -one))
+	} else if zero<round {
+		w = with_wall(c, w, p.y-setting(c, ZONE_BOTTOM), number.three(zero, one, zero))
+		if p.y<setting(c, ZONE_TOP) {
+			let dx = p.x-setting(c, ZONE_X)
+			let dz = p.z-setting(c, ZONE_Z)
+			let r2 = dx*dx+dz*dz
+			if zero<r2 {
+				let r = number.root(r2)
+				if zero<r { w = with_wall(c, w, round-r, number.three(-(dx/r), zero, -(dz/r))) }
+			}
+		}
+	}
+	let touch = field(c, sdf, p)
+	if touch.hit { w = with_wall(c, w, touch.distance, touch.normal) }
+	return w
+}
+
+fn neighbours(c: [uvec4], rows: [u32], i: u32) -> int { return int(min(rows[i*(c[0].y+1)], c[0].y)) }
+fn neighbour(c: [uvec4], rows: [u32], i: u32, k: int) -> u32 { return rows[i*(c[0].y+1)+1+u32(k)] }
+
+fn frozen(c: [uvec4], m: int, temperature: number.Number) -> bool {
+	return number.whole(0)<material(c, m, 9)&&temperature<material(c, m, 7)
+}
+
+@compute(64)
+fn predict(@builtin(global_invocation_id) id: uvec3, state, pred: [u32], points: [ivec4], @uniform(66) c: [uvec4]) {
+	let i = id.x
+	if i>=c[0].x { return }
+	let x = at3(state, i*8)
+	var q = x
+	if frozen(c, number.floor_int(number.load(state, i*8+7)), number.load(state, i*8+6)) {
+		put3(state, i*8+3, nothing())
+	} else {
+		let v = at3(state, i*8+3)+setting3(c, GRAVITY)
+		put3(state, i*8+3, v)
+		q = clamped(c, x+v*setting(c, STEP))
+	}
+	number.store3(pred, i, q)
+	let g = number.whole(4096)
+	points[i] = ivec4(number.floor_int(q.x*g), number.floor_int(q.y*g), number.floor_int(q.z*g), 0)
+}
+
+// How far the density is from the one at rest, as the pressure that brings it there.
+@compute(64)
+fn pressure(@builtin(global_invocation_id) id: uvec3, pred, rows, lam, sdf: [u32], @uniform(66) c: [uvec4]) {
+	let i = id.x
+	if i>=c[0].x { return }
+	let one = number.whole(1)
+	let p = number.load3(pred, i)
+	let inverse = setting(c, INV_DENSITY)
+	let slope = setting(c, SLOPE)
+	var density = one
+	var squares = number.whole(0)
+	var own = nothing()
+	for k in 0..neighbours(c, rows, i) {
+		let d = p-number.load3(pred, neighbour(c, rows, i, k))
+		let r2 = number.dot3(d, d)
+		density = density+poly6(r2)
+		let g = d*(spiky(r2, slope)*inverse)
+		own = own+g
+		squares = squares+number.dot3(g, g)
+	}
+	let w = walls(c, sdf, p)
+	density = density+w.density
+	let wall = w.slope*inverse
+	own = own-wall
+	let ratio = density*inverse
+	var error = ratio-one
+	let cohesion = -number.load(lam, i*7+5)
+	if error<cohesion { error = cohesion }
+	squares = squares+number.dot3(own, own)
+	number.store(lam, i*7, -error/(squares+setting(c, RELAX)))
+	number.store(lam, i*7+1, ratio)
+	put3(lam, i*7+2, wall)
+	number.store(lam, i*7+6, w.density)
+}
+
+@compute(64)
+fn correct(@builtin(global_invocation_id) id: uvec3, pred, rows, lam, delta: [u32], @uniform(66) c: [uvec4]) {
+	let i = id.x
+	if i>=c[0].x { return }
+	let p = number.load3(pred, i)
+	let slope = setting(c, SLOPE)
+	let own = number.load(lam, i*7)
+	var sum = nothing()
+	for k in 0..neighbours(c, rows, i) {
+		let j = neighbour(c, rows, i, k)
+		let d = p-number.load3(pred, j)
+		let r2 = number.dot3(d, d)
+		let w = poly6(r2)*setting(c, INV_TENSILE)
+		let w2 = w*w
+		let apart = -(setting(c, TENSILE)*(w2*w2)) // keeps particles from clumping
+		sum = sum+d*((own+number.load(lam, j*7)+apart)*spiky(r2, slope))
+	}
+	number.store3(delta, i, sum*-setting(c, INV_DENSITY)+at3(lam, i*7+2)*own)
+}
+
+@compute(64)
+fn apply(@builtin(global_invocation_id) id: uvec3, pred, delta, sdf, contact: [u32], @uniform(66) c: [uvec4]) {
+	let i = id.x
+	if i>=c[0].x { return }
+	var q = number.load3(pred, i)+number.load3(delta, i)
+	let radius = setting(c, RADIUS)
+	let wall = field(c, sdf, q)
+	if wall.hit&&wall.distance<radius { q = q+wall.normal*(radius-wall.distance) }
+	if c[0].z>0 {
+		// The push on the first body that it touches; number 3 is that body, from 1.
+		var push = at3(contact, i*4)
+		var which = number.floor_int(number.load(contact, i*4+3))
+		for b in 0..int(c[0].z) {
+			let touch = body(c, sdf, u32(b), q)
+			if !touch.hit||!(touch.distance<radius) { continue }
+			let out = touch.normal*(radius-touch.distance)
+			q = q+out
+			if which==0 { which = b+1 }
+			if which==b+1 { push = push+out }
+		}
+		put3(contact, i*4, push)
+		number.store(contact, i*4+3, number.whole(which))
+	}
+	number.store3(pred, i, clamped(c, q))
+}
+
+@compute(64)
+fn velocity(@builtin(global_invocation_id) id: uvec3, pred, state, vtmp, lam: [u32], @uniform(66) c: [uvec4]) {
+	let i = id.x
+	if i>=c[0].x { return }
+	let m = number.floor_int(number.load(state, i*8+7))
+	let temperature = number.load(state, i*8+6)
+	let x = at3(state, i*8)
+	var q = number.load3(pred, i)
+	var v = nothing()
+	var viscosity = number.whole(0)
+	if frozen(c, m, temperature) {
+		q = x
+		number.store3(pred, i, q)
+	} else {
+		v = (q-x)*setting(c, INV_STEP)
+		viscosity = material(c, m, 0)
+		let hot = material(c, m, 2)
+		let cold = material(c, m, 3)
+		if cold<hot {
+			let part = within((hot-temperature)/(hot-cold), number.whole(0), number.whole(1))
+			viscosity = viscosity+(material(c, m, 1)-viscosity)*part
+		}
+	}
+	put3(vtmp, i*5, v)
+	number.store(vtmp, i*5+3, viscosity)
+	number.store(vtmp, i*5+4, number.load(lam, i*7+6))
+	put3(state, i*8, q)
+}
+
+@compute(64)
+fn viscosity(@builtin(global_invocation_id) id: uvec3, pred, vtmp, rows, state: [u32], @uniform(66) c: [uvec4]) {
+	let i = id.x
+	if i>=c[0].x { return }
+	let p = number.load3(pred, i)
+	let v = at3(vtmp, i*5)
+	var sum = nothing()
+	for k in 0..neighbours(c, rows, i) {
+		let j = neighbour(c, rows, i, k)
+		let d = p-number.load3(pred, j)
+		sum = sum+(at3(vtmp, j*5)-v)*poly6(number.dot3(d, d))
+	}
+	sum = sum-v*number.load(vtmp, i*5+4)
+	put3(state, i*8+3, v+sum*(number.load(vtmp, i*5+3)*setting(c, INV_DENSITY)))
+}
+
+@compute(64)
+fn heat(@builtin(global_invocation_id) id: uvec3, pred, rows, state, delta: [u32], @uniform(66) c: [uvec4]) {
+	let i = id.x
+	if i>=c[0].x { return }
+	let m = number.floor_int(number.load(state, i*8+7))
+	let p = number.load3(pred, i)
+	let own = number.load(state, i*8+6)
+	var sum = number.whole(0)
+	for k in 0..neighbours(c, rows, i) {
+		let j = neighbour(c, rows, i, k)
+		let d = p-number.load3(pred, j)
+		sum = sum+(number.load(state, j*8+6)-own)*poly6(number.dot3(d, d))
+	}
+	let shared = own+sum*(material(c, m, 6)*setting(c, INV_DENSITY))
+	number.store(delta, i*3, shared-material(c, m, 5)*setting(c, STEP)*(own-setting(c, AMBIENT)))
+}
+
+@compute(64)
+fn settle(@builtin(global_invocation_id) id: uvec3, state, delta: [u32], @uniform(66) c: [uvec4]) {
+	let i = id.x
+	if i>=c[0].x { return }
+	let m = number.floor_int(number.load(state, i*8+7))
+	let temperature = number.load(delta, i*3)
+	number.store(state, i*8+6, temperature)
+	let v = at3(state, i*8+3)
+	let slow = material(c, m, 8)
+	if frozen(c, m, temperature)||number.whole(0)<slow&&number.dot3(v, v)<slow*slow { put3(state, i*8+3, nothing()) }
+}
+
+@compute(64)
+fn clear(@builtin(global_invocation_id) id: uvec3, contact: [u32], @uniform(66) c: [uvec4]) {
+	if id.x>=c[0].x { return }
+	put3(contact, id.x*4, nothing())
+	number.store(contact, id.x*4+3, number.whole(0))
+}
+
+// What the particles do to a body: the push and the turn.
+@compute(64)
+fn bodies(@builtin(global_invocation_id) id: uvec3, pred, contact, sdf, out: [u32], @uniform(66) c: [uvec4]) {
+	let i = id.x
+	if i>=c[0].z { return }
+	let centre = at3(sdf, c[0].w+i*16+1)
+	var push = nothing()
+	var turn = nothing()
+	for n in 0..int(c[0].x) {
+		let k = u32(n)
+		if number.floor_int(number.load(contact, k*4+3))!=int(i)+1 { continue }
+		let f = at3(contact, k*4)
+		let r = number.load3(pred, k)-centre
+		push = push+f
+		turn = turn+number.three(r.y*f.z-r.z*f.y, r.z*f.x-r.x*f.z, r.x*f.y-r.y*f.x)
+	}
+	number.store3(out, i*2, push)
+	number.store3(out, i*2+1, turn)
+}

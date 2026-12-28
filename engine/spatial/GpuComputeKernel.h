@@ -1,8 +1,10 @@
 #pragma once
+#include "engine/compute/shaders/Kernel.h"
 #include "engine/gfx/MetalShaderSource.h"
 #include "GpuQuery.h"
 #include <initializer_list>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nemi::spatial {
@@ -130,7 +132,11 @@ public:
         return true;
     }
     // sources: {metal, glsl, buffer count} per kernel.
-    struct Source {std::string metal,glsl;uint32_t buffers=0;};
+    struct Source {
+        std::string metal,glsl;uint32_t buffers=0;
+        Source(std::string metal_,std::string glsl_,uint32_t buffers_=0):metal(std::move(metal_)),glsl(std::move(glsl_)),buffers(buffers_){}
+        Source(compute::Kernel k):metal(std::move(k.metal)),glsl(std::move(k.glsl)),buffers(k.buffers){} // from Fledge
+    };
     bool initialize(gfx::Device& d,const std::vector<Source>& sources,const char* label){
         if(owner_&&owner_!=&d)return false;
         if(ready(d))return true;

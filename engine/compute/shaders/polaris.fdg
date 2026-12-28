@@ -1,0 +1,34 @@
+// The force between two magnets (engine/mechanics/Polaris.h, GpuPolaris.h): seven numbers for each pair, three out.
+
+use number
+
+struct Params {
+	count: uvec4 // x: how many pairs
+}
+
+fn part(x, gain, limit: number.Number) -> number.Number {
+	let zero = number.whole(0)
+	let force = number.size(x)*gain
+	if (x<zero)!=(limit<zero) { return -force }
+	return force
+}
+
+@compute(64)
+fn pair_forces(@builtin(global_invocation_id) id: uvec3, pairs, forces: [u32], params: Params) {
+	if id.x>=params.count.x { return }
+	let k = id.x*7
+	let radius = number.load(pairs, k+3)
+	let limit = number.load(pairs, k+4)
+	let x = number.load(pairs, k)/radius
+	let y = number.load(pairs, k+1)/radius
+	let z = number.load(pairs, k+2)/radius
+	let way = number.three(x, y, z)
+	let near = number.whole(8191)/number.whole(8192)-number.dot3(way, way)
+	var force = number.three(number.whole(0), number.whole(0), number.whole(0))
+	if number.whole(0)<near {
+		let answer = number.load(pairs, k+5)*number.load(pairs, k+6)
+		let gain = number.size(limit)*answer*(near+near)
+		force = number.three(part(x, gain, limit), part(y, gain, limit), part(z, gain, limit))
+	}
+	number.store3(forces, id.x, force)
+}

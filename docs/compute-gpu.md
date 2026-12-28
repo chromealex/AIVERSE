@@ -621,9 +621,9 @@ The comparison rejects non-finite samples before computing error or PSNR.
 ## Volumetric liquids (LIQUA)
 
 `engine/fluid/GpuLiqua.h` (`GpuLiquaSolver`) is the twin of one substep of the Position Based Fluids solver in
-`engine/fluid/Liqua.h` (catalog id `fluid.liqua_substep`). Kernels are written once over the mode-generic scalar of
-`engine/compute/GpuReal.h` (`RT`, `rAdd`, `rMul`, `rDiv`, `rSqrt`, `R3`), which is a Fixed `uvec2` in the
-deterministic mode and `float` in the float mode. Neighbour lists come from SPATIUM's `GpuNeighborGrid` on the same
+`engine/fluid/Liqua.h` (catalog id `fluid.liqua_substep`). Its kernels are in Fledge (`engine/compute/shaders/liqua.fdg`,
+docs/fledge-in-engine.md), written once for both numeric modes over `number.fdg`: Fixed as two words in the deterministic mode,
+a float in the float mode. Neighbour lists come from SPATIUM's `GpuNeighborGrid` on the same
 quantised points as the CPU's `gpuNeighborReference`.
 
 - Deterministic mode: positions, velocities and body impulses bit for bit after every substep (fixture: 504
