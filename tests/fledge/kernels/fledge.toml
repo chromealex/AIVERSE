@@ -4,6 +4,6 @@ version = "6.0.0"
 capabilities = ""
 
 [dependencies]
-geometry = { git = "file:///home/user/fledge-pr", path = "packages/geometry", rev = "f898be70596291841474058327bb23c0e57aab56" }
-navigation = { git = "file:///home/user/fledge-pr", path = "packages/navigation", rev = "f898be70596291841474058327bb23c0e57aab56" }
-spatial = { git = "file:///home/user/fledge-pr", path = "packages/spatial", rev = "f898be70596291841474058327bb23c0e57aab56" }
+geometry = { git = "file:///home/user/fledge-pr", path = "packages/geometry", rev = "9c9b32625ae1e9a4b5160ae5da865c3d33407698" }
+navigation = { git = "file:///home/user/fledge-pr", path = "packages/navigation", rev = "9c9b32625ae1e9a4b5160ae5da865c3d33407698" }
+spatial = { git = "file:///home/user/fledge-pr", path = "packages/spatial", rev = "9c9b32625ae1e9a4b5160ae5da865c3d33407698" }

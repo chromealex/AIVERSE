@@ -4,6 +4,8 @@
 #include "engine/compute/shaders/generated/all.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <algorithm>
+#include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -64,6 +66,18 @@ class RecordedKernels {
         need(h == digest, "check " + std::to_string(checks_) + ", " + name + ": not what the CPU gave");
         ++checks_;
     }
+    void near(const std::string& name, float tolerance, const std::vector<uint32_t>& right) {
+        std::vector<uint32_t> found(right.size());
+        need(tolerance > 0 && device_.readBuffer(buffers_.at(name), found.data(), found.size() * 4), "read " + name);
+        for (size_t i = 0; i < right.size(); ++i) {
+            if (found[i] == right[i] || right[i] == 0x7fc0dead) continue; // record.any_word
+            const float a = std::bit_cast<float>(found[i]), b = std::bit_cast<float>(right[i]);
+            const bool whole = found[i] < 0x800000 && right[i] < 0x800000;
+            need(!whole && std::fabs(a - b) <= tolerance * (1 + std::fabs(b)),
+                 name + " word " + std::to_string(i) + ": " + std::to_string(a) + ", on the CPU " + std::to_string(b));
+        }
+        ++checks_;
+    }
 
 public:
     explicit RecordedKernels(gfx::Device& device) : device_(device) {
@@ -98,6 +112,10 @@ public:
                 std::vector<gfx::BufferHandle> buffers;
                 while (line >> buffer) buffers.push_back(buffers_.at(buffer));
                 run(name + " " + entry, threads, params, buffers);
+            } else if (what == "near") {
+                float tolerance = 0;
+                line >> tolerance;
+                near(name, tolerance, words(line));
             } else {
                 size_t count = 0;
                 uint64_t digest = 0;

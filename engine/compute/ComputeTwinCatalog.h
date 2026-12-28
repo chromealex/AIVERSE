@@ -34,7 +34,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.cascaded_shadow_cull", "spatial", "engine/spatial/CascadedShadowCulling.h", "engine/spatial/GpuCascadedShadowCull.h", Conservative) \
     X("spatial.clustered_lights", "spatial", "engine/spatial/ClusteredLightGrid.h", "engine/spatial/GpuClusteredLights.h", Conservative) \
     X("spatial.convex_hull", "spatial", "tests/fledge/kernels/bodies.fdg", "engine/compute/shaders/convex_hull.fdg", BitExact) \
-    X("spatial.convex_query", "spatial", "engine/fledge/Convex.h", "engine/spatial/GpuConvexQuery.h", Tolerance) \
+    X("spatial.convex_query", "spatial", "tests/fledge/kernels/convex.fdg", "engine/compute/shaders/convex_pairs.fdg", Tolerance) \
     X("spatial.cube_sphere", "spatial", "engine/spatial/CubeSphere.h", "engine/spatial/GpuCubeSphere.h", BitExact) \
     X("spatial.delaunay2", "spatial", "tests/fledge/kernels/points.fdg", "engine/compute/shaders/delaunay_fan.fdg", BitExact) \
     X("spatial.geodesic_sphere", "spatial", "engine/spatial/SphereTopology.h", "engine/spatial/GpuGeodesicSphere.h", BitExact) \
@@ -56,7 +56,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.ray_query", "spatial", "engine/spatial/GpuRayQuery.h", "engine/spatial/GpuRayQuery.h", Tolerance) \
     X("spatial.box_tree", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/loose_tree.fdg", BitExact) \
     X("spatial.sdf_primitive_bvh", "spatial", "engine/spatial/SdfPrimitiveBvh.h", "engine/spatial/GpuSdfPrimitiveBvh.h", Tolerance) \
-    X("spatial.shape_cast", "spatial", "engine/spatial/ShapeCast.h", "engine/spatial/GpuShapeCast.h", Tolerance) \
+    X("spatial.shape_cast", "spatial", "tests/fledge/kernels/ways.fdg", "engine/compute/shaders/shape_cast.fdg", Tolerance) \
     X("spatial.sparse_voxel_octree", "spatial", "engine/spatial/SparseVoxelOctree.h", "engine/spatial/GpuSparseVoxelOctree.h", BitExact) \
     X("spatial.sphere_index", "spatial", "engine/spatial/SphereIndex.h", "engine/spatial/GpuSphereIndex.h", BitExact) \
     X("spatial.swept_contacts", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/swept_boxes.fdg", BitExact) \

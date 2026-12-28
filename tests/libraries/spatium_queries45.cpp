@@ -1,7 +1,6 @@
-// SPATIUM stage 45: shape casts, cascaded shadow culling
+// SPATIUM stage 45: cascaded shadow culling
 // against brute-force oracles. Standalone (headers only).
 #include "engine/spatial/CascadedShadowCulling.h"
-#include "engine/spatial/ShapeCast.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -14,50 +13,6 @@ using namespace nemi::spatial;
 static int failures=0;
 #define CHECK(cond) do{if(!(cond)){++failures;std::fprintf(stderr,"FAIL %s:%d %s\n",__FILE__,__LINE__,#cond);if(failures>20)std::exit(1);}}while(0)
 
-// Distance from point c to box b grown by e (0 inside).
-static double grownBoxDistance(const GpuShape& s,const GpuBounds& b,double t){
-    double sum=0;
-    for(int a=0;a<3;++a){
-        const double c=double(s.origin[a])+double(s.dir[a])*t,lo=double(b.lo[a])-s.extent[a],hi=double(b.hi[a])+s.extent[a];
-        const double d=c<lo?lo-c:c>hi?c-hi:0;sum+=d*d;
-    }
-    return std::sqrt(sum);
-}
-static void testShapeCast(){
-    std::mt19937 rng(45);
-    std::uniform_real_distribution<float> u(-1,1),pos(0,1);
-    size_t hits=0,misses=0;
-    for(int it=0;it<3000;++it){
-        GpuBounds b;for(int a=0;a<3;++a){const float c=u(rng)*5,e=0.2f+pos(rng)*2;b.lo[a]=c-e;b.hi[a]=c+e;}
-        GpuShape s;
-        for(int a=0;a<3;++a){s.origin[a]=u(rng)*15;s.dir[a]=(it%2?(b.lo[a]+b.hi[a])/2+u(rng)*3-s.origin[a]:u(rng))/20;}
-        if(it%11==0)s.dir[2]=0;
-        s.extent={it%3==0?0:pos(rng)*1.5f,it%3==0?0:pos(rng)*1.5f,it%3==0?0:pos(rng)*1.5f,it%3==1?0:0.1f+pos(rng)*1.5f};
-        s.origin[3]=0;s.dir[3]=40;
-        float t;
-        const double r=s.extent[3];
-        if(shapeCastBox(s,b,s.dir[3],t)){
-            ++hits;
-            const double d=grownBoxDistance(s,b,t);
-            if(t>0)CHECK(std::fabs(d-r)<=2e-3*(1+r));else CHECK(d<=r+1e-4);
-            if(t>1e-3)CHECK(grownBoxDistance(s,b,t-1e-3)>=r-1e-4);
-        }else{
-            ++misses;
-            for(int k=0;k<=400;++k)CHECK(grownBoxDistance(s,b,40.0*k/400)>=r-1e-4);
-        }
-    }
-    CHECK(hits>300&&misses>300);
-    // Packet traversal equals brute force.
-    std::vector<GpuBounds> boxes(3000);
-    for(auto& b:boxes)for(int a=0;a<3;++a){const float c=u(rng)*80,e=0.1f+pos(rng)*3;b.lo[a]=c-e;b.hi[a]=c+e;}
-    const auto pk=buildGpuWideBvh(boxes);
-    std::vector<GpuShape> shapes(800);
-    for(auto& s:shapes){for(int a=0;a<3;++a){s.origin[a]=u(rng)*90;s.dir[a]=u(rng);}s.extent={pos(rng),pos(rng),pos(rng),pos(rng)};s.dir[3]=200;}
-    const auto want=shapeCastReference(boxes,shapes);
-    for(size_t i=0;i<shapes.size();++i){const auto h=shapeCastPacket(pk,shapes[i]);CHECK(h.index==want[i].index&&(h.index==~0u||h.t==want[i].t));}
-    GpuShape bad;bad.extent={-1,0,0,0};CHECK(shapeCastReference(boxes,std::vector<GpuShape>{bad})[0].index==~0u);
-    std::printf("  shape cast: %zu hits, %zu misses checked by sampling; packet == brute force\n",hits,misses);
-}
 static void testCascades(){
     const auto s=practicalCascadeSplits(0.5f,500,4,0.8f);
     CHECK(s.size()==5&&s.front()==0.5f&&s.back()==500.f);
@@ -91,7 +46,6 @@ static void testCascades(){
     std::printf("  cascades: %zu in-slice casters kept, masks equal per-cascade culling\n",inside);
 }
 int main(){
-    testShapeCast();
     testCascades();
     if(failures){std::printf("spatium_queries45: %d FAILURES\n",failures);return 1;}
     std::printf("spatium_queries45: all checks passed\n");

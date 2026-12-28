@@ -3,6 +3,8 @@
 // a word says that it is there N times.
 //
 //   buffer NAME WORDS        run FILE KERNEL THREADS WORDS of the parameters : BUFFERS        check NAME WORDS DIGEST
+//   near NAME TOLERANCE WORDS: as check for kernels that round. A word below 0x800000 is a whole number and has to be the same;
+//   the others are floats that may be off by the tolerance times 1 and their size. `any_word` is right for each.
 use words
 
 fn _hex(w: u32) -> str {
@@ -44,3 +46,10 @@ fn buffer(name: str, list: [uvec4]) { numbers(name, _flat(list)) }
 fn run(kernel: str, threads: int, params: [uvec4], buffers: str) { print($"#run {kernel} {threads} {_all(_flat(params))} : {buffers}") }
 fn check(name: str, list: [uvec4]) { print($"#check {name} {4*len(list)} {words.digest(7, list)}") }
 fn check_numbers(name: str, list: [u32]) { print($"#check {name} {len(list)} {words.digest_numbers(7, list)}") }
+
+fn near(name: str, tolerance: f64, list: [u32]) { print($"#near {name} {tolerance} {_all(list)}") }
+
+fn any_word() -> u32 { return u32(2143346349) } // 0x7fc0dead
+
+// Floats as words.
+fn bits(v: vec4) -> uvec4 = uvec4(bitcast_u32(v.x), bitcast_u32(v.y), bitcast_u32(v.z), bitcast_u32(v.w))

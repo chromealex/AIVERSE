@@ -1,5 +1,6 @@
 // Trees of the package `spatial` as rows for kernels (loose_tree.fdg, swept_boxes.fdg, near_points.fdg).
 use spatial
+use spatial/bvh
 use spatial/kd
 use spatial/rtree
 
@@ -140,4 +141,51 @@ fn _level(out: Levels, list: [_Cell], size: int) {
 		push(out.inside, c.item)
 	}
 	for v in [low.x, low.y, low.z, 0, high.x, high.y, high.z, 0, size, first, len(out.cells)/8-first, 0] { push(out.levels, v) }
+}
+
+// ---- A tree without a stack (ray_boxes.fdg, shape_cast.fdg, wide_query.fdg) ----
+
+// Nodes in the order in which they are visited. The first `roots` rows are parts of the tree with few enough nodes for a kernel:
+// their first node and the end of their nodes.
+struct Forest {
+	roots: int
+	low, high: [spatial.Point] // of each node
+	info: [int] // 4 numbers for each: its first item and how many, 0 above the leaves; the node after it and those in it; 0
+}
+
+const _STEPS = 127 // nodes of a part at most
+
+// The items of the tree in its own order: t.items.
+fn forest(t: bvh.Tree) -> Forest {
+	let n = len(t.nodes)
+	let after = array(n, 0)
+	for i in 0..n {
+		let me = n-1-i
+		let node = t.nodes[me]
+		after[me] = node.count==0 ? me+1 : after[t.kids[node.kid+node.count-1]]
+	}
+	let parts: [int] = []
+	var at = 0
+	while at<n {
+		if after[at]-at<=_STEPS {
+			push(parts, at)
+			at = after[at]
+		} else {
+			at++
+		}
+	}
+	let r = len(parts)
+	let out = Forest { roots: r, low: [], high: [], info: [] }
+	for p in parts { _node(out, t.nodes[p].box, [r+p, 0, r+after[p], 0]) }
+	for i in 0..n {
+		let node = t.nodes[i]
+		_node(out, node.box, [node.count==0 ? node.first : 0, node.count==0 ? node.end-node.first : 0, r+after[i], 0])
+	}
+	return out
+}
+
+fn _node(out: Forest, b: spatial.Box, info: [int]) {
+	push(out.low, b.low)
+	push(out.high, b.high)
+	for v in info { push(out.info, v) }
 }
