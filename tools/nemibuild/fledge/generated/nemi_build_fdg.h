@@ -39,6 +39,21 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
 typedef struct { fl_str *ptr; int64_t len; } fl_arr_str;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_fn_str__void
+#define FL_TYPE_fl_fn_str__void
+typedef struct { void (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__void;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__void) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_str__int
+#define FL_TYPE_fl_fn_str__int
+typedef struct { int32_t (*fn)(void *ctx, fl_str); void *ctx; } fl_fn_str__int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_str__int) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_void__int
+#define FL_TYPE_fl_fn_void__int
+typedef struct { int32_t (*fn)(void *ctx); void *ctx; } fl_fn_void__int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_void__int) == FL_ALIGNOF(void *));
+#endif
 
 /* the library: nemi_build_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_BUILD_FDG_ABI_VERSION 1u
@@ -53,10 +68,12 @@ void nemi_build_fdg_on_error(void (*handler)(void *ctx, const char *json), void 
 /* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
 fl_str nemi_build_fdg_tools_folder(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark);
 /* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
-fl_str nemi_build_fdg_tools_program(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark, fl_str dir, fl_str name);
+fl_str nemi_build_fdg_tools_program(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark, fl_str name);
 /* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
 fl_arr_str nemi_build_fdg_tools_check(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark, fl_str java, fl_str target);
 int32_t nemi_build_fdg_tools_java(fl_str release);
+/* the result lives until the call after next on this thread: copy it, or call nemi_build_fdg_keep() to keep it until nemi_build_fdg_thread_end() */
+fl_str nemi_build_fdg_tools_install(fl_str host, fl_str home, fl_arr_str names, fl_arr_str values, int32_t flags, fl_arr_str system, fl_str mark, fl_str java, fl_str what, fl_fn_str__void say, fl_fn_str__int run, fl_fn_str__void start, fl_fn_void__int state);
 
 #ifdef __cplusplus
 }

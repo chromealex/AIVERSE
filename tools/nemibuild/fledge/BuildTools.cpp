@@ -32,12 +32,23 @@ std::string ownToolFolder(const ToolMachine& m) {
     return text(nemi_build_fdg_tools_folder(given(m.host), given(m.home), g.names, g.values, g.flags, g.system, g.mark));
 }
 
-std::string findToolIn(const ToolMachine& m, const std::string& dir, const std::string& name) {
+std::string findTool(const ToolMachine& m, const std::string& name) {
     Given g(m);
     const BuildMemory memory;
-    return text(nemi_build_fdg_tools_program(given(m.host), given(m.home), g.names, g.values, g.flags, g.system, g.mark, given(dir), given(name)));
+    return text(nemi_build_fdg_tools_program(given(m.host), given(m.home), g.names, g.values, g.flags, g.system, g.mark, given(name)));
 }
-std::string findTool(const ToolMachine& m, const std::string& name) { return findToolIn(m, "", name); }
+
+std::string installTools(const ToolMachine& m, const std::string& what, const std::string& java, bool arm, const ToolWork& work) {
+    Given g(m);
+    void* own = const_cast<ToolWork*>(&work);
+    const fl_fn_str__void say{[](void* w, fl_str s) { static_cast<const ToolWork*>(w)->say(text(s)); }, own};
+    const fl_fn_str__int run{[](void* w, fl_str s) -> int32_t { return static_cast<const ToolWork*>(w)->run(text(s)); }, own};
+    const fl_fn_str__void start{[](void* w, fl_str s) { static_cast<const ToolWork*>(w)->start(text(s)); }, own};
+    const fl_fn_void__int state{[](void* w) -> int32_t { return static_cast<const ToolWork*>(w)->state(); }, own};
+    const BuildMemory memory;
+    return text(nemi_build_fdg_tools_install(given(m.host), given(m.home), g.names, g.values, g.flags | (arm ? 4 : 0), g.system, g.mark,
+                                             given(java), given(what), say, run, start, state));
+}
 
 ToolStatus checkTools(const ToolMachine& m, const std::string& target, const std::string& java) {
     Given g(m);

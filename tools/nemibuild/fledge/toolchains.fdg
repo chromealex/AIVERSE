@@ -45,7 +45,7 @@ fn variable(m: Machine, name: str) -> str {
 fn _is_mark(m: Machine, c: int) -> bool = c=='/'||c==m.mark[0]
 
 // `parts` below `dir`, with / between them.
-fn _in(m: Machine, dir, parts: str) -> str {
+fn inside(m: Machine, dir, parts: str) -> str {
 	if dir=="" { return replace(parts, "/", m.mark) }
 	return dir+(_is_mark(m, dir[len(dir)-1]) ? "" : m.mark)+replace(parts, "/", m.mark)
 }
@@ -56,9 +56,9 @@ fn _cut(m: Machine, path: str) -> int {
 	return i
 }
 
-fn _name(m: Machine, path: str) -> str = slice(path, _cut(m, path)+1, len(path))
+fn last_part(m: Machine, path: str) -> str = slice(path, _cut(m, path)+1, len(path))
 
-fn _folder(m: Machine, path: str) -> str {
+fn folder(m: Machine, path: str) -> str {
 	let end = _cut(m, path)
 	if end<0 { return "" }
 	var i = end
@@ -112,7 +112,7 @@ fn _folders(m: Machine, dir: str) -> [str] {
 	let out: [str] = []
 	if dir=="" { return out }
 	for name in fs.list(dir)??[] {
-		if !fs.is_dir(_in(m, dir, name)) { continue }
+		if !fs.is_dir(inside(m, dir, name)) { continue }
 		push(out, name)
 		var i = len(out)-1
 		while i>0&&_before(name, out[i-1]) {
@@ -121,15 +121,20 @@ fn _folders(m: Machine, dir: str) -> [str] {
 		}
 		out[i] = name
 	}
-	return map(out, x => _in(m, dir, x))
+	return map(out, x => inside(m, dir, x))
 }
 
 // ---- programs
 
-// The first line that a program says, wherever it says it.
-fn _says(command: str, args: [str]) -> str {
+// What a program says, wherever it says it.
+fn output(command: str, args: [str]) -> str {
 	let r = process.run(command, args)??process.Output { code: -1, out: "", err: "" }
-	let all = r.out!="" ? r.out : r.err
+	return r.out!="" ? r.out : r.err
+}
+
+// The first line of it.
+fn says(command: str, args: [str]) -> str {
+	let all = output(command, args)
 	var end = 0
 	while end<len(all)&&all[end]!=10&&all[end]!=13 { end++ }
 	return slice(all, 0, end)
@@ -141,40 +146,40 @@ fn _windows(m: Machine) -> bool = m.host=="windows"
 fn own_folder(m: Machine) -> str {
 	let asked = variable(m, "NEMI_TOOLCHAINS_DIR")
 	if asked!="" { return asked }
-	let now = _in(m, m.home, ".nemi/toolchains")
-	let earlier = _in(m, m.home, ".aiverse/toolchains")
+	let now = inside(m, m.home, ".nemi/toolchains")
+	let earlier = inside(m, m.home, ".aiverse/toolchains")
 	return !_there(now)&&_there(earlier) ? earlier : now
 }
 
 fn _more_folders(m: Machine) -> [str] {
 	let own = own_folder(m)
-	let out = [_in(m, own, _windows(m) ? "py/Scripts" : "py/bin"), _in(m, own, "cmake/bin"), _in(m, own, "cmake/CMake.app/Contents/bin"), _in(m, own, "ninja")]
+	let out = [inside(m, own, _windows(m) ? "py/Scripts" : "py/bin"), inside(m, own, "cmake/bin"), inside(m, own, "cmake/CMake.app/Contents/bin"), inside(m, own, "ninja")]
 	for x in _folders(m, own) {
-		if starts_with(_name(m, x), "gradle-") { push(out, _in(m, x, "bin")) }
+		if starts_with(last_part(m, x), "gradle-") { push(out, inside(m, x, "bin")) }
 	}
 	for x in m.system { push(out, x) }
 	if m.home!="" {
-		push(out, _in(m, m.home, ".local/bin"))
-		for x in _folders(m, _in(m, m.home, "Library/Python")) { push(out, _in(m, x, "bin")) } // pip --user on a Mac
+		push(out, inside(m, m.home, ".local/bin"))
+		for x in _folders(m, inside(m, m.home, "Library/Python")) { push(out, inside(m, x, "bin")) } // pip --user on a Mac
 	}
 	if !_windows(m) { return out }
 	for name in ["ProgramFiles", "ProgramFiles(x86)"] {
 		let dir = variable(m, name)
 		if dir!="" {
-			push(out, _in(m, dir, "CMake/bin"))
-			push(out, _in(m, dir, "Git/cmd"))
+			push(out, inside(m, dir, "CMake/bin"))
+			push(out, inside(m, dir, "Git/cmd"))
 		}
 	}
 	let local = variable(m, "LOCALAPPDATA")
 	if local!="" {
-		for x in _folders(m, _in(m, local, "Programs/Python")) {
+		for x in _folders(m, inside(m, local, "Programs/Python")) {
 			push(out, x)
-			push(out, _in(m, x, "Scripts"))
+			push(out, inside(m, x, "Scripts"))
 		}
 	}
 	let roaming = variable(m, "APPDATA")
 	if roaming!="" {
-		for x in _folders(m, _in(m, roaming, "Python")) { push(out, _in(m, x, "Scripts")) }
+		for x in _folders(m, inside(m, roaming, "Python")) { push(out, inside(m, x, "Scripts")) }
 	}
 	return out
 }
@@ -183,7 +188,7 @@ fn _more_folders(m: Machine) -> [str] {
 fn program_in(m: Machine, dir, name: str) -> str {
 	if dir=="" { return "" }
 	for ending in _windows(m) ? [".exe", ".bat", ".cmd", ""] : [""] {
-		let path = _in(m, dir, name+ending)
+		let path = inside(m, dir, name+ending)
 		if _is_file(path) { return path }
 	}
 	return ""
@@ -212,7 +217,7 @@ fn version_in(line: str) -> str {
 	return best=="" ? line : best
 }
 
-fn _version(m: Machine, path: str) -> str = m.probe&&path!="" ? version_in(_says(path, ["--version"])) : ""
+fn _version(m: Machine, path: str) -> str = m.probe&&path!="" ? version_in(says(path, ["--version"])) : ""
 
 // 17 of JAVA_VERSION="17.0.12", 8 of "1.8.0".
 fn java_version(release: str) -> int {
@@ -265,7 +270,7 @@ fn _by_name(st: Status, m: Machine, n: Need, path, missing: str) -> Need {
 		n.detail = missing
 	} else {
 		_found(n, path, _version(m, path))
-		push(st.bins, _folder(m, path))
+		push(st.bins, folder(m, path))
 	}
 	return n
 }
@@ -273,7 +278,7 @@ fn _by_name(st: Status, m: Machine, n: Need, path, missing: str) -> Need {
 fn _cmake(st: Status, m: Machine) -> Need {
 	let n = _need("cmake", "CMake")
 	n.automatic = true
-	n.install = "pip (cmake + ninja) в "+_in(m, own_folder(m), "py")+", без pip — архив с GitHub"
+	n.install = "pip (cmake + ninja) в "+inside(m, own_folder(m), "py")+", без pip — архив с GitHub"
 	n.size = "≈ 50 МБ"
 	return _by_name(st, m, n, program(m, "cmake"), "не установлен")
 }
@@ -292,7 +297,7 @@ const _APPLE_TOOLS = "/Library/Developer/CommandLineTools"
 fn _apple_tools(m: Machine) -> bool {
 	if _there(_APPLE_TOOLS+"/usr/bin/clang") { return true }
 	if !m.probe { return false }
-	let dir = _says("/usr/bin/xcode-select", ["-p"])
+	let dir = says("/usr/bin/xcode-select", ["-p"])
 	return starts_with(dir, "/")&&_there(dir)
 }
 
@@ -327,12 +332,12 @@ fn _too_old(version: str) -> bool {
 }
 
 fn _emsdk_in(st: Status, m: Machine, n: Need, dir: str) -> bool {
-	let programs = _in(m, dir, "upstream/emscripten")
-	if program_in(m, programs, "emcc")==""||!_is_file(_in(m, dir, ".emscripten")) {
-		if n.detail==""&&_is_file(_in(m, dir, "emsdk.py")) { n.detail = "emsdk есть в "+dir+", но не установлен (emsdk install/activate latest)" }
+	let programs = inside(m, dir, "upstream/emscripten")
+	if program_in(m, programs, "emcc")==""||!_is_file(inside(m, dir, ".emscripten")) {
+		if n.detail==""&&_is_file(inside(m, dir, "emsdk.py")) { n.detail = "emsdk есть в "+dir+", но не установлен (emsdk install/activate latest)" }
 		return false
 	}
-	let version = replace(replace(replace(_read(_in(m, programs, "emscripten-version.txt")), "\"", ""), "\n", ""), "\r", "")
+	let version = replace(replace(replace(_read(inside(m, programs, "emscripten-version.txt")), "\"", ""), "\n", ""), "\r", "")
 	if _too_old(version) {
 		n.detail = "в "+dir+" Emscripten "+version+" — слишком старый (нужен "+_EMSCRIPTEN+"+)"
 		return false
@@ -340,13 +345,13 @@ fn _emsdk_in(st: Status, m: Machine, n: Need, dir: str) -> bool {
 	_found(n, dir, version)
 	push(st.bins, dir)
 	push(st.bins, programs)
-	let nodes = _folders(m, _in(m, dir, "node"))
-	if len(nodes)>0 { push(st.bins, _in(m, nodes[len(nodes)-1], "bin")) }
+	let nodes = _folders(m, inside(m, dir, "node"))
+	if len(nodes)>0 { push(st.bins, inside(m, nodes[len(nodes)-1], "bin")) }
 	_set(st, "EMSDK", dir)
-	_set(st, "EM_CONFIG", _in(m, dir, ".emscripten"))
+	_set(st, "EM_CONFIG", inside(m, dir, ".emscripten"))
 	// on macOS and Windows it brings its own Python
-	for x in _folders(m, _in(m, dir, "python")) {
-		let path = _in(m, x, _windows(m) ? "python.exe" : "bin/python3")
+	for x in _folders(m, inside(m, dir, "python")) {
+		let path = inside(m, x, _windows(m) ? "python.exe" : "bin/python3")
 		if _is_file(path) { _set(st, "EMSDK_PYTHON", path) }
 	}
 	return true
@@ -354,21 +359,21 @@ fn _emsdk_in(st: Status, m: Machine, n: Need, dir: str) -> bool {
 
 fn _emsdk(st: Status, m: Machine) -> Need {
 	let n = _need("emsdk", "Emscripten (emsdk)")
-	let own = _in(m, own_folder(m), "emsdk")
+	let own = inside(m, own_folder(m), "emsdk")
 	n.automatic = true
 	n.install = "git clone emsdk в "+own+", emsdk install latest, emsdk activate latest"
 	n.size = "≈ 400 МБ загрузки, ≈ 1.5 ГБ на диске"
 	let asked = variable(m, "EMSDK")
 	if asked!=""&&_emsdk_in(st, m, n, asked) { return n }
 	if _emsdk_in(st, m, n, own) { return n }
-	if m.home!=""&&_emsdk_in(st, m, n, _in(m, m.home, "emsdk")) { return n }
+	if m.home!=""&&_emsdk_in(st, m, n, inside(m, m.home, "emsdk")) { return n }
 	// that of Homebrew or of a distribution looks after its settings itself
 	let path = program(m, "emcmake")
 	if path=="" {
 		if n.detail=="" { n.detail = "не установлен" }
 		return n
 	}
-	let dir = _folder(m, path)
+	let dir = folder(m, path)
 	let version = _version(m, program(m, "emcc"))
 	if _too_old(version) {
 		n.detail = "найден "+dir+"/emcc "+version+" — слишком старый (нужен "+_EMSCRIPTEN+"+), будет установлен emsdk"
@@ -383,47 +388,47 @@ fn _jdk_places(m: Machine) -> [str] {
 	let out: [str] = []
 	let asked = variable(m, "JAVA_HOME")
 	if asked!="" { push(out, asked) }
-	push(out, _in(m, own_folder(m), "jdk-17"))
+	push(out, inside(m, own_folder(m), "jdk-17"))
 	if m.host=="macos" {
-		let dir = m.probe ? _says("/usr/libexec/java_home", ["-v", "17+"]) : ""
+		let dir = m.probe ? says("/usr/libexec/java_home", ["-v", "17+"]) : ""
 		if starts_with(dir, "/") { push(out, dir) }
 		push(out, "/Applications/Android Studio.app/Contents/jbr")
 		for x in _folders(m, "/Library/Java/JavaVirtualMachines") { push(out, x) }
 	} else if _windows(m) {
 		for name in ["ProgramFiles", "LOCALAPPDATA"] {
 			let dir = variable(m, name)
-			if dir!="" { push(out, _in(m, dir, "Android/Android Studio/jbr")) }
+			if dir!="" { push(out, inside(m, dir, "Android/Android Studio/jbr")) }
 		}
 		let programs = variable(m, "ProgramFiles")
 		if programs!="" {
 			for vendor in ["Eclipse Adoptium", "Java", "Microsoft", "Zulu"] {
-				for x in _folders(m, _in(m, programs, vendor)) { push(out, x) }
+				for x in _folders(m, inside(m, programs, vendor)) { push(out, x) }
 			}
 		}
 	} else {
-		if m.home!="" { push(out, _in(m, m.home, "android-studio/jbr")) }
+		if m.home!="" { push(out, inside(m, m.home, "android-studio/jbr")) }
 		if len(m.system)>0 {
 			for x in _folders(m, "/usr/lib/jvm") { push(out, x) }
 		}
 	}
-	if m.java!="" { push(out, _folder(m, _folder(m, m.java))) }
+	if m.java!="" { push(out, folder(m, folder(m, m.java))) }
 	return out
 }
 
 fn _jdk(st: Status, m: Machine) -> Need {
 	let n = _need("jdk", "JDK 17+ (Java)")
 	n.automatic = true
-	n.install = "Temurin JDK 17 (Adoptium) в "+_in(m, own_folder(m), "jdk-17")
+	n.install = "Temurin JDK 17 (Adoptium) в "+inside(m, own_folder(m), "jdk-17")
 	n.size = "≈ 190 МБ"
 	var too_new = 0
 	for place in _jdk_places(m) {
-		let plain = _is_file(_in(m, place, "release"))&&(_is_file(_in(m, place, "bin/java"))||_is_file(_in(m, place, "bin/java.exe")))
-		let home = plain ? place : _in(m, place, "Contents/Home")
-		if !plain&&!_is_file(_in(m, home, "release")) { continue }
-		let version = java_version(_read(_in(m, home, "release")))
+		let plain = _is_file(inside(m, place, "release"))&&(_is_file(inside(m, place, "bin/java"))||_is_file(inside(m, place, "bin/java.exe")))
+		let home = plain ? place : inside(m, place, "Contents/Home")
+		if !plain&&!_is_file(inside(m, home, "release")) { continue }
+		let version = java_version(_read(inside(m, home, "release")))
 		if version>=17&&version<=23 { // those that Gradle 8.10 and AGP 8.7 run on
 			_found(n, home, str(version))
-			push(st.bins, _in(m, home, "bin"))
+			push(st.bins, inside(m, home, "bin"))
 			_set(st, "JAVA_HOME", home)
 			return n
 		}
@@ -440,25 +445,25 @@ const NDK = "ndk;27.0.12077973"
 const SDK_CMAKE = "cmake;3.22.1"
 
 fn _android_sdk(m: Machine) -> str {
-	let places = [variable(m, "ANDROID_HOME"), variable(m, "ANDROID_SDK_ROOT"), _in(m, own_folder(m), "android-sdk")]
+	let places = [variable(m, "ANDROID_HOME"), variable(m, "ANDROID_SDK_ROOT"), inside(m, own_folder(m), "android-sdk")]
 	if m.home!="" {
-		for x in ["Library/Android/sdk", "Android/Sdk", "Android/sdk"] { push(places, _in(m, m.home, x)) }
+		for x in ["Library/Android/sdk", "Android/Sdk", "Android/sdk"] { push(places, inside(m, m.home, x)) }
 	}
 	let local = variable(m, "LOCALAPPDATA")
-	if local!="" { push(places, _in(m, local, "Android/Sdk")) }
+	if local!="" { push(places, inside(m, local, "Android/Sdk")) }
 	for x in places {
-		if x!=""&&any(["platforms", "cmdline-tools", "platform-tools", "ndk"], part => _there(_in(m, x, part))) { return x }
+		if x!=""&&any(["platforms", "cmdline-tools", "platform-tools", "ndk"], part => _there(inside(m, x, part))) { return x }
 	}
 	return ""
 }
 
 fn _newest(m: Machine, n: Need, sdk, part: str) {
-	let all = _folders(m, _in(m, sdk, part))
+	let all = _folders(m, inside(m, sdk, part))
 	if len(all)==0 {
 		n.detail = "нет в "+sdk
 	} else {
 		let last = all[len(all)-1]
-		_found(n, last, _name(m, last))
+		_found(n, last, last_part(m, last))
 	}
 }
 
@@ -466,7 +471,7 @@ fn _android(st: Status, m: Machine) {
 	let found = _android_sdk(m)
 	let sdk = _need("android-sdk", "Android SDK (platform 35, build-tools, platform-tools)")
 	sdk.automatic = true
-	sdk.install = "Android command line tools + sdkmanager: platform-tools, "+PLATFORM+", "+BUILD_TOOLS+" в "+(found=="" ? _in(m, own_folder(m), "android-sdk") : found)+" (лицензии принимаются автоматически)"
+	sdk.install = "Android command line tools + sdkmanager: platform-tools, "+PLATFORM+", "+BUILD_TOOLS+" в "+(found=="" ? inside(m, own_folder(m), "android-sdk") : found)+" (лицензии принимаются автоматически)"
 	sdk.size = "≈ 300 МБ"
 	let ndk = _need("android-ndk", "Android NDK")
 	ndk.automatic = true
@@ -480,27 +485,27 @@ fn _android(st: Status, m: Machine) {
 		for n in [sdk, ndk, cmake] { n.detail = "Android SDK не найден (ANDROID_HOME)" }
 	} else {
 		var gone = ""
-		if !_there(_in(m, found, "platforms/android-35")) { gone += " "+PLATFORM }
-		if len(_folders(m, _in(m, found, "build-tools")))==0 { gone += " "+BUILD_TOOLS }
-		if !_there(_in(m, found, "platform-tools")) { gone += " platform-tools" }
+		if !_there(inside(m, found, "platforms/android-35")) { gone += " "+PLATFORM }
+		if len(_folders(m, inside(m, found, "build-tools")))==0 { gone += " "+BUILD_TOOLS }
+		if !_there(inside(m, found, "platform-tools")) { gone += " platform-tools" }
 		if gone=="" { _found(sdk, found, "") } else { sdk.detail = "в "+found+" нет:"+gone }
 		_newest(m, ndk, found, "ndk")
 		_newest(m, cmake, found, "cmake")
 		_set(st, "ANDROID_HOME", found)
-		push(st.bins, _in(m, found, "platform-tools"))
+		push(st.bins, inside(m, found, "platform-tools"))
 	}
 	for n in [sdk, ndk, cmake] { push(st.needs, n) }
 	let gradle = _need("gradle", "Gradle")
 	gradle.automatic = true
-	gradle.install = "Gradle 8.10.2 (services.gradle.org) в "+_in(m, own_folder(m), "gradle-8.10.2")
+	gradle.install = "Gradle 8.10.2 (services.gradle.org) в "+inside(m, own_folder(m), "gradle-8.10.2")
 	gradle.size = "≈ 130 МБ"
 	let path = program(m, "gradle")
 	if path=="" {
 		gradle.detail = "не найден"
 	} else {
-		let home = _name(m, _folder(m, _folder(m, path)))
+		let home = last_part(m, folder(m, folder(m, path)))
 		_found(gradle, path, starts_with(home, "gradle-") ? slice(home, 7, len(home)) : "")
-		push(st.bins, _folder(m, path))
+		push(st.bins, folder(m, path))
 	}
 	push(st.needs, gradle)
 }
@@ -510,16 +515,16 @@ fn _command_line_tools(m: Machine) -> Need {
 	n.automatic = true
 	n.install = "xcode-select --install (откроется установщик Apple, нужно подтвердить)"
 	n.size = "≈ 700 МБ"
-	if _apple_tools(m) { _found(n, m.probe ? _says("/usr/bin/xcode-select", ["-p"]) : _APPLE_TOOLS, "") } else { n.detail = "не установлены" }
+	if _apple_tools(m) { _found(n, m.probe ? says("/usr/bin/xcode-select", ["-p"]) : _APPLE_TOOLS, "") } else { n.detail = "не установлены" }
 	return n
 }
 
 fn _xcode(m: Machine) -> Need {
 	let n = _need("xcode", "Xcode (iOS SDK)")
 	n.manual = "установите Xcode из App Store, затем: sudo xcode-select -s /Applications/Xcode.app"
-	let chosen = m.probe ? _says("/usr/bin/xcode-select", ["-p"]) : ""
+	let chosen = m.probe ? says("/usr/bin/xcode-select", ["-p"]) : ""
 	if find(chosen, ".app/")>=0&&_there(chosen) {
-		_found(n, chosen, _says("/usr/bin/xcodebuild", ["-version"]))
+		_found(n, chosen, says("/usr/bin/xcodebuild", ["-version"]))
 	} else {
 		n.detail = _there("/Applications/Xcode.app") ? "Xcode есть, но не выбран: sudo xcode-select -s /Applications/Xcode.app" : "не установлен"
 	}
@@ -531,16 +536,16 @@ fn _visual_studio(st: Status, m: Machine) -> Need {
 	n.manual = "winget install Microsoft.VisualStudio.2022.BuildTools --override \"--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --passive\" или https://visualstudio.microsoft.com/visual-cpp-build-tools/ (нагрузка «Разработка классических приложений на C++»)"
 	n.detail = "не найден (vswhere)"
 	let programs = variable(m, "ProgramFiles(x86)")
-	let search = _in(m, programs=="" ? "C:\\Program Files (x86)" : programs, "Microsoft Visual Studio/Installer/vswhere.exe")
+	let search = inside(m, programs=="" ? "C:\\Program Files (x86)" : programs, "Microsoft Visual Studio/Installer/vswhere.exe")
 	if !m.probe||!_is_file(search) { return n }
-	let path = _says(search, ["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"])
+	let path = says(search, ["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"])
 	if !_there(path) { return n }
 	n.detail = ""
-	_found(n, path, _says(search, ["-latest", "-products", "*", "-property", "catalog_productDisplayVersion"]))
+	_found(n, path, says(search, ["-latest", "-products", "*", "-property", "catalog_productDisplayVersion"]))
 	// its CMake and Ninja are good where there are no others
-	let own = _in(m, path, "Common7/IDE/CommonExtensions/Microsoft/CMake")
-	push(st.bins, _in(m, own, "CMake/bin"))
-	push(st.bins, _in(m, own, "Ninja"))
+	let own = inside(m, path, "Common7/IDE/CommonExtensions/Microsoft/CMake")
+	push(st.bins, inside(m, own, "CMake/bin"))
+	push(st.bins, inside(m, own, "Ninja"))
 	return n
 }
 
@@ -567,7 +572,7 @@ fn _mingw(st: Status, m: Machine) -> Need {
 		n.detail = "не найден — будут только исходники + build.bat"
 	} else {
 		_found(n, path, "")
-		push(st.bins, _folder(m, path))
+		push(st.bins, folder(m, path))
 	}
 	return n
 }
@@ -586,7 +591,7 @@ fn check(target: str, m: Machine) -> Status {
 			push(st.needs, _cmake(st, m))
 			let python = _python(st, m)
 			let emsdk = _emsdk(st, m)
-			if emsdk.found&&has_value(st, "EMSDK_PYTHON") { python.required = false }
+			if emsdk.found&&value(st, "EMSDK_PYTHON")!="" { python.required = false }
 			for n in [python, emsdk, _ninja(st, m)] { push(st.needs, n) }
 		}
 		"android" => {
@@ -616,7 +621,13 @@ fn check(target: str, m: Machine) -> Status {
 	return st
 }
 
-fn has_value(st: Status, name: str) -> bool = contains(st.names, name)
+// A variable for the build, or an empty text.
+fn value(st: Status, name: str) -> str {
+	for i in 0..len(st.names) {
+		if st.names[i]==name { return st.values[i] }
+	}
+	return ""
+}
 
 // ---- what is said of them
 

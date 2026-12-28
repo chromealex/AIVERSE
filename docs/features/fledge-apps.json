@@ -143,6 +143,7 @@
     "apps/editor/fledge/build_files.fdg",
     "apps/editor/fledge/map_tiles.fdg",
     "tools/nemibuild/fledge/toolchains.fdg",
+    "tools/nemibuild/fledge/tool_install.fdg",
     "apps/editor/fledge/game_rows.fdg",
     "engine/fledge/globs.fdg",
     "apps/editor/fledge/BuildSettings.h",

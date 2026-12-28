@@ -36,6 +36,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Files of a build: rules of `packaging.files`, pictures counted in pixels, names of licenses | `apps/editor/fledge/build_files.fdg` | `tools/nemibuild` `FileRules.cpp` (rest of it: pictures and ASTC), `UiSpriteSheets.h`, `Notices.h` |
 | Map layers in a shared document: changed squares as base64 | `apps/editor/fledge/map_tiles.fdg` | the tiles of `apps/editor/core/MapCollab.cpp` |
 | Programs that a build needs and where they are: CMake, Emscripten, a JDK, the Android SDK, Xcode, compilers | `tools/nemibuild/fledge/toolchains.fdg` | the search of `tools/nemibuild/Toolchains.cpp` |
+| Installing them | `tools/nemibuild/fledge/tool_install.fdg` | `tools/nemibuild/ToolchainInstall.cpp` (rest of it: starting command lines) |
 | Files that a recorded replay of an effect needs, new names for moved ones | `apps/editor/fledge/replays.fdg` | `SpectraGraphOps.cpp` (rest of it: files, plans, checks of a preset) |
 | Reports from players' devices: frame times, JSON, crashes, texts without paths | `engine/fledge/telemetry.fdg` | `engine/services/TelemetryReport.cpp`, `Telemetry.cpp` (consent, files, sending) |
 | Smaller pictures in a game package | `apps/editor/fledge/pictures.fdg` (`shrunk`) | `tools/nemibuild/FileRules.cpp` |

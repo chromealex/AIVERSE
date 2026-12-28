@@ -36,7 +36,7 @@ int main() {
     touch(home / "WindowsApps" / "python.exe");
     check(findTool(m, "python").empty(), "python of the Store");
     touch(home / "bin" / "python.bat");
-    check(findTool(m, "python") == utf8(home / "bin" / "python.bat") && findToolIn(m, utf8(home / "WindowsApps"), "python") != "", "by its ending");
+    check(findTool(m, "python") == utf8(home / "bin" / "python.bat"), "by its ending");
 
     auto st = checkTools(m, "web", "");
     check(st.needs.size() == 4 && st.needs[0].found && st.needs[0].path == utf8(own / "py" / "Scripts" / "cmake.exe"), "CMake");

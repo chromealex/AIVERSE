@@ -1,8 +1,6 @@
-// Toolchain detection (see Toolchains.h) is written in Fledge: tools/nemibuild/fledge/toolchains.fdg. Installers are in ToolchainInstall.cpp.
+// Toolchain detection (see Toolchains.h) is written in Fledge: tools/nemibuild/fledge/toolchains.fdg.
 #include "tools/nemibuild/Toolchains.h"
 #include "tools/nemibuild/ToolchainUtil.h"
-
-#include "tools/nemibuild/fledge/BuildTools.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -44,9 +42,6 @@ std::string utf8(const fs::path& p) {
 }
 fs::path pathOf(const std::string& s) { return std::u8string(s.begin(), s.end()); }
 
-bool there(const fs::path& p) { std::error_code ec; return !p.empty() && fs::exists(p, ec); }
-bool isFile(const fs::path& p) { std::error_code ec; return !p.empty() && fs::is_regular_file(p, ec); }
-
 std::string capture(const std::string& cmd) {
 #if defined(_WIN32)
     FILE* p = _popen(sysCmd(cmd + " 2>&1").c_str(), "r");
@@ -65,47 +60,29 @@ std::string capture(const std::string& cmd) {
     return out;
 }
 
-std::string shq(const fs::path& p) {
-#if defined(_WIN32)
-    return "\"" + p.string() + "\"";
-#else
-    std::string s = p.string(), o = "'";
-    for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; }
-    return o + "'";
-#endif
-}
-
 } // namespace tc
 
 // ------------------------------------------------------------------ search
-namespace {
-
-fledge::ToolMachine machine(const ToolEnv& env) {
+fledge::ToolMachine tc::machine(const ToolEnv& env) {
     fledge::ToolMachine m{env.host, utf8(env.home), {}, env.inherit, env.probe, {}};
     for (const auto& [name, value] : env.vars) m.vars[name] = utf8(value);
     for (const auto& dir : env.systemDirs) m.systemDirs.push_back(utf8(dir));
     return m;
 }
 
-} // namespace
+std::string tc::javaBehind(const ToolEnv& env) {
+    std::error_code ec;
+    const fs::path real = fs::canonical(findExecutable("java", env), ec);
+    return ec ? std::string() : utf8(real);
+}
 
 fs::path toolchainsDir(const ToolEnv& env) { return pathOf(fledge::ownToolFolder(machine(env))); }
 fs::path findExecutable(const std::string& name, const ToolEnv& env) { return pathOf(fledge::findTool(machine(env), name)); }
-fs::path tc::exeIn(const fs::path& dir, const std::string& name, const ToolEnv& env) {
-    return dir.empty() ? fs::path() : pathOf(fledge::findToolIn(machine(env), utf8(dir), name));
-}
 
 int javaMajorFromRelease(const std::string& text) { return fledge::javaVersion(text); }
 
 ToolchainStatus checkToolchain(const std::string& target, const ToolEnv& env) {
-    const fledge::ToolMachine m = machine(env);
-    std::string java;
-    if (target == "android") {
-        std::error_code ec;
-        const fs::path real = fs::canonical(pathOf(fledge::findTool(m, "java")), ec);
-        if (!ec) java = utf8(real);
-    }
-    auto found = fledge::checkTools(m, target, java);
+    auto found = fledge::checkTools(machine(env), target, target == "android" ? javaBehind(env) : "");
     ToolchainStatus st;
     st.target = target;
     st.host = env.host;
@@ -154,7 +131,7 @@ void applyToolchainEnv(const ToolchainStatus& st) {
     const std::string path = ToolEnv::current().var("PATH");
     std::string pre;
     for (auto& d : st.binDirs) {
-        if (!there(d)) continue;
+        if (std::error_code ec; !fs::exists(d, ec)) continue;
         std::string s = d.string();
         if ((sep + path + sep).find(sep + s + sep) != std::string::npos) continue;
         pre += s + sep;
