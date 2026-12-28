@@ -1,0 +1,523 @@
+// Files of STRATA models that are ready to use (.stratack), so that a game does not build them: everything that strata.fdg makes, and tables of
+// small groups of triangles for each cluster that go to the graphics card as they are. engine/render/StrataCooked.h says when a file fits a model.
+//
+// All numbers have the lowest byte first: "STRATACK", version, key; since version 2 what the key was made of, how long the building took and the
+// number of triangles; whether the seams are right, shared edges; meshes that were left out, each with a reason; the parts; since version 3 the
+// tables of the parts and their length; "STRATACK". A list is its length in 8 bytes and its items.
+use encoding
+use strata_tree
+
+const MAGIC = "STRATACK"
+const VERSION = 3
+const HEAD = 14 // numbers about a file: why it is not good, version, whether it says what the key was made of, key, milliseconds, triangles
+const PART = 27 // numbers about a part: mesh, place in it, material, seams, parents without them, indices that are elsewhere, then count and place
+// in the file of nodes, boxes, roots, indices, leaves, their points, their corners, groups of each node, words; the rest is 0
+const _BUILDER: u64 = 0x5354524154410006 // grows whenever the same model may give another tree
+const _MOST: long = 2147483648
+const _POINTS = 64 // of a group
+const _TRIANGLES = 124
+
+// What a file was made of. All of them are in `all`; the others say what changed.
+value struct StrataKey {
+	all, builder, options, layout, materials, indices, vertices: u64
+	points, corners: u64 // how many vertices and indices
+}
+
+value struct _Two {
+	all, own: u64
+}
+
+fn _mixed(h, v: u64) -> u64 {
+	var x: u64 = v*0xbf58476d1ce4e5b9
+	x = (x^x>>31)*0x94d049bb133111eb
+	let y: u64 = (h^x)*0x100000001b3
+	return y^y>>29
+}
+
+fn _both(t: _Two, v: u64) -> _Two { return _Two { all: _mixed(t.all, v), own: _mixed(t.own, v) } }
+
+fn _each(all: u64, list: [long]) -> _Two {
+	var t = _Two { all: all, own: _seed() }
+	for v in list { t = _both(t, u64(v)) }
+	return t
+}
+
+fn _seed() -> u64 { return 0x9e3779b97f4a7c15 }
+
+// The words of a list, two at a time, and how many bytes they were.
+fn _words(from: _Two, list: [u32]) -> _Two {
+	var t = from
+	let pairs = len(list)/2
+	for i in 0..pairs { t = _both(t, u64(list[i*2])|u64(list[i*2+1])<<32) }
+	let rest: u64 = len(list)&1==1 ? u64(list[len(list)-1]) : 0
+	return _both(t, rest^u64(len(list))*4<<56)
+}
+
+const VERTEX = 15 // words of a vertex: place, normal, picture, tangent, colour, joints, weights
+const _KEPT = 8 // of them that count for the key; generated tangents may differ in the last bit between compilers
+const _BLOCK = 4096
+
+fn _vertices(from: _Two, list: [u32]) -> _Two {
+	var t = from
+	let count = len(list)/VERTEX
+	for i in 0..count {
+		let at = i*VERTEX
+		for k in 0.._KEPT/2 { t = _both(t, u64(list[at+k*2])|u64(list[at+k*2+1])<<32) }
+		if (i+1)%_BLOCK==0||i+1==count { t = _both(t, u64(i%_BLOCK+1)*32<<56) }
+	}
+	return t
+}
+
+// `options`: the numbers of strata.StrataOptions, the last two as bits, and the two flags of the building. `layout`: how many vertices, indices, meshes and
+// nodes, the mesh of each node, and the parts of the meshes. `looks`: how each material shows what is behind.
+fn key(options, layout, looks: [long], indices, vertices: [u32]) -> StrataKey {
+	let b = _both(_Two { all: _seed(), own: _seed() }, _BUILDER)
+	let o = _each(b.all, options)
+	let l = _each(o.all, layout)
+	let m = _each(l.all, looks)
+	var i = _Two { all: m.all, own: _seed() }
+	if len(indices)>0 { i = _words(i, indices) }
+	let v = _vertices(_Two { all: i.all, own: _seed() }, vertices)
+	return StrataKey {
+		all: v.all, builder: b.own, options: o.own, layout: l.own, materials: m.own, indices: i.own, vertices: v.own,
+		points: u64(len(vertices)/VERTEX), corners: u64(len(indices))
+	}
+}
+
+// What differs between the key of a model and that of a file.
+fn difference(wanted, file: StrataKey) -> str {
+	let out: [str] = []
+	let counts = wanted.points!=file.points||wanted.corners!=file.corners
+	if wanted.builder!=file.builder { push(out, "builder version") }
+	if wanted.options!=file.options { push(out, "build options/staging flags") }
+	if counts||wanted.layout!=file.layout { push(out, "primitive layout/counts") }
+	if wanted.materials!=file.materials { push(out, "material alpha modes") }
+	if wanted.indices!=file.indices { push(out, "indices") }
+	if wanted.vertices!=file.vertices { push(out, "vertices (position/normal/uv)") }
+	let what = len(out)==0&&wanted.all!=file.all ? "signature" : join(out, ", ")
+	if !counts { return what }
+	return $"{what} (vertices {file.points} -> {wanted.points}, indices {file.corners} -> {wanted.corners})"
+}
+
+// The name of a file, from the name of the model.
+fn file_name(name, ending: str) -> str {
+	var h: u64 = 0xcbf29ce484222325
+	for c in name { h = (h^u64(c))*0x100000001b3 }
+	var digits = ""
+	for i in 0..16 { digits += "0123456789abcdef"[int(h>>(60-i*4)&15)..][..1] }
+	return $"strata-{digits}.{ending}"
+}
+
+struct _Out {
+	bytes: [u8]
+	at: int
+}
+
+fn _out(size: int) -> _Out { return _Out { bytes: array(size, 0), at: 0 } }
+
+fn _put(o: _Out, v: long, size: int) {
+	encoding.put_le(o.bytes, o.at, u64(v), size)
+	o.at += size
+}
+
+fn _text(o: _Out, s: str) {
+	for i in 0..len(s) { o.bytes[o.at+i] = s[i] }
+	o.at += len(s)
+}
+
+// A list of `count` items that is in memory as it is in a file.
+fn _list(o: _Out, count: int, from: [u8]) {
+	_put(o, count, 8)
+	let to = o.bytes
+	let at = o.at
+	for i in 0..len(from) { to[at+i] = from[i] }
+	o.at += len(from)
+}
+
+fn _numbers(o: _Out, list: [int]) {
+	let to = o.bytes
+	let at = o.at
+	let pairs = len(list)/2
+	for i in 0..pairs { encoding.put_le(to, at+i*8, u64(long(list[i*2])&0xffffffff)|u64(long(list[i*2+1]))<<32, 8) }
+	if len(list)&1==1 { encoding.put_le(to, at+pairs*8, u64(long(list[len(list)-1])&0xffffffff), 4) }
+	o.at += len(list)*4
+}
+
+// A file is head(), a part() for each part, groups() for each, and tail(). `left` has mesh and place of what was left out.
+fn head(k: StrataKey, milliseconds: f32, certified: bool, shared: long, left: [int], reasons: [str], parts: int) -> [u8] {
+	var size = 128
+	for r in reasons { size += 16+len(r) }
+	let o = _out(size)
+	_text(o, MAGIC)
+	_put(o, VERSION, 4)
+	for v in [k.all, k.builder, k.options, k.layout, k.materials, k.indices, k.vertices, k.points, k.corners] { _put(o, long(v), 8) }
+	_put(o, long(encoding.f32_bits(f64(milliseconds))), 4)
+	_put(o, long(k.corners/3), 8)
+	_put(o, long(certified), 4)
+	_put(o, shared, 8)
+	_put(o, len(reasons), 8)
+	for i in 0..len(reasons) {
+		_put(o, left[i*2], 4)
+		_put(o, left[i*2+1], 4)
+		_put(o, len(reasons[i]), 8)
+		_text(o, reasons[i])
+	}
+	_put(o, parts, 8)
+	return o.bytes[..o.at]
+}
+
+// `about` has the first six numbers of a part. The lists are bytes as they are in memory; `leaves` has 20 for each.
+fn part(about: [long], nodes: [int], boxes, roots, indices, leaves, points, corners: [u8]) -> [u8] {
+	let o = _out(80+len(nodes)*4+len(boxes)+len(roots)+len(indices)+len(leaves)+len(points)+len(corners))
+	for k in 0..3 { _put(o, about[k], 4) }
+	let words = copy(nodes)
+	for i in 0..len(words)/strata_tree.WIDTH { words[i*strata_tree.WIDTH+6] = int(nodes[i*strata_tree.WIDTH+6]&255!=0) }
+	_put(o, len(words)/strata_tree.WIDTH, 8)
+	_numbers(o, words)
+	_list(o, len(boxes)/24, boxes)
+	_list(o, len(roots)/4, roots)
+	_put(o, about[3], 4)
+	_put(o, about[4], 4)
+	_list(o, len(indices)/4, indices)
+	_put(o, about[5], 4)
+	_list(o, len(leaves)/20, leaves)
+	_list(o, len(points)/4, points)
+	_list(o, len(corners), corners)
+	return o.bytes[..o.at]
+}
+
+fn tail(tables: long) -> [u8] {
+	let o = _out(16)
+	_put(o, tables, 8)
+	_text(o, MAGIC)
+	return o.bytes
+}
+
+// The clusters in the order in which they are in the tables: the leaves as they come from the roots, then the others, so that the whole model
+// is one piece.
+fn _order(nodes, roots: [int]) -> [int] {
+	let next: [int] = []
+	for k in 0..len(roots) { push(next, roots[len(roots)-1-k]) }
+	let out: [int] = []
+	let parents: [int] = []
+	while len(next)>0 {
+		let id = pop(next)
+		let child = nodes[id*strata_tree.WIDTH]
+		let children = nodes[id*strata_tree.WIDTH+1]
+		if children>0 { push(parents, id) } else { push(out, id) }
+		for k in 0..children { push(next, child+children-1-k) }
+	}
+	for id in parents { push(out, id) }
+	return out
+}
+
+// The points of a group that is being filled, and a table of where each is.
+struct _Group {
+	points, triangles: [int]
+	count, full: int
+	keys, places, marks: [int]
+	mark: int
+	heads, words: [int] // of all groups
+}
+
+fn _flush(g: _Group) {
+	if g.full>0 {
+		let at = len(g.words)
+		for v in [at, at+g.count, g.count, g.full] { push(g.heads, v) }
+		for i in 0..g.count { push(g.words, g.points[i]) }
+		for i in 0..g.full { push(g.words, g.triangles[i]) }
+	}
+	g.count = 0
+	g.full = 0
+	g.mark += 1
+}
+
+// The place of a point in the group, or -1 if it has no room.
+fn _place(g: _Group, id: int) -> int {
+	var slot = (id^id>>8&0xffffff)&255
+	while g.marks[slot]==g.mark {
+		if g.keys[slot]==id { return g.places[slot] }
+		slot = slot+1&255
+	}
+	if g.count==_POINTS { return -1 }
+	g.marks[slot] = g.mark
+	g.keys[slot] = id
+	g.places[slot] = g.count
+	g.points[g.count] = id
+	g.count += 1
+	return g.count-1
+}
+
+fn _triangle(g: _Group, a, b, c: int) -> bool {
+	let i = _place(g, a)
+	let j = i<0 ? i : _place(g, b)
+	let k = j<0 ? j : _place(g, c)
+	if k<0 { return false }
+	g.triangles[g.full] = i|j<<8|k<<16
+	g.full += 1
+	return true
+}
+
+// Groups of at most 64 points and 124 triangles for every cluster, in the order of its triangles: for each cluster its first group and how many,
+// then the words: for each group where its points and its triangles are and how many, then those.
+fn groups(nodes: [int], numbers: [f32], roots, indices: [int]) -> [u8]! {
+	if !strata_tree.valid(nodes, numbers, roots) { fail("invalid STRATA tree") }
+	let g = _Group {
+		points: array(_POINTS, 0), triangles: array(_TRIANGLES, 0), count: 0, full: 0,
+		keys: array(256, 0), places: array(256, 0), marks: array(256, 0), mark: 1, heads: [], words: []
+	}
+	let spans = array(len(nodes)/strata_tree.WIDTH*2, 0)
+	for id in _order(nodes, roots) {
+		let from = nodes[id*strata_tree.WIDTH+2]
+		let count = nodes[id*strata_tree.WIDTH+3]
+		if from<0||from>len(indices)-count { fail("invalid STRATA export range") }
+		let first = len(g.heads)/4
+		for t in 0..count/3 {
+			let at = from+t*3
+			if g.full==_TRIANGLES { _flush(g) }
+			let kept = g.count
+			if !_triangle(g, indices[at], indices[at+1], indices[at+2]) {
+				g.count = kept
+				_flush(g)
+				_triangle(g, indices[at], indices[at+1], indices[at+2])
+			}
+		}
+		_flush(g)
+		spans[id*2] = first
+		spans[id*2+1] = len(g.heads)/4-first
+	}
+	for i in 0..len(g.heads)/4 {
+		g.heads[i*4] += len(g.heads)
+		g.heads[i*4+1] += len(g.heads)
+	}
+	let o = _out(16+(len(spans)+len(g.heads)+len(g.words))*4)
+	_put(o, len(spans)/2, 8)
+	_numbers(o, spans)
+	_put(o, len(g.heads)+len(g.words), 8)
+	_numbers(o, g.heads)
+	_numbers(o, g.words)
+	return o.bytes
+}
+
+// Whether the tables of a part give exactly the triangles of its clusters and the graphics card reads nothing outside.
+fn grouped(nodes, roots, indices, spans, words: [int], points: long) -> bool {
+	let count = len(nodes)/strata_tree.WIDTH
+	if len(spans)!=count*2 { return false }
+	let order = _order(nodes, roots)
+	var all = 0
+	for id in order {
+		let many = spans[id*2+1]
+		if spans[id*2]!=all||many<0||many>len(words)/4-all { return false }
+		all += many
+	}
+	let most = int(min(points, 2147483648)-1)
+	let group: [int] = array(256, 0)
+	var at = all*4
+	for id in order {
+		var index = nodes[id*strata_tree.WIDTH+2]
+		let size = nodes[id*strata_tree.WIDTH+3]
+		if index<0||index>len(indices)-size { return false }
+		let end = index+size
+		for j in spans[id*2]..spans[id*2]+spans[id*2+1] {
+			let of = words[j*4+2]
+			let full = words[j*4+3]
+			if of<1||of>_POINTS||full<1||full>_TRIANGLES||words[j*4]!=at||words[j*4+1]!=at+of||len(words)-at<of+full||full*3>end-index { return false }
+			var good = true
+			for v in 0..of {
+				let id = words[at+v]
+				if id<0||id>most { good = false }
+				group[v] = id
+			}
+			var last = 0 // of the places in the group
+			var wrong = 0
+			for t in 0..full {
+				let packed = words[at+of+t]
+				let a = packed&255
+				let b = packed>>8&255
+				let c = packed>>16&255
+				last = max(last, max(a, max(b, c)))
+				wrong = wrong|group[a]^indices[index+t*3]|group[b]^indices[index+t*3+1]|group[c]^indices[index+t*3+2]
+			}
+			if !good||last>=of||wrong!=0 { return false }
+			index += full*3
+			at += of+full
+		}
+		if index!=end { return false }
+	}
+	return at==len(words)
+}
+
+struct _In {
+	bytes: [u8]
+	at: int
+	good: bool
+}
+
+fn _next(r: _In, size: int) -> long {
+	if !r.good||len(r.bytes)-r.at<size {
+		r.good = false
+		return 0
+	}
+	r.at += size
+	return long(encoding.get_le(r.bytes, r.at-size, size))
+}
+
+// Adds how many items a list has and where they are.
+fn _found(r: _In, most: long, size: int, out: [long]) {
+	let count = _next(r, 8)
+	if count<0||count>most||long((len(r.bytes)-r.at)/size)<count { r.good = false }
+	push(out, r.good ? count : 0)
+	push(out, r.at)
+	if r.good { r.at += int(count)*size }
+}
+
+// Why a file is not good: the first number of what open() finds.
+const FORMAT = 1
+const NEWER = 2
+const STALE = 3
+const BROKEN = 4
+
+fn _starts(bytes: [u8], from: int) -> bool {
+	for i in 0..len(MAGIC) {
+		if bytes[from+i]!=MAGIC[i] { return false }
+	}
+	return true
+}
+
+// The head of a file; `about` gets HEAD numbers, also if it fails.
+fn open(file: [u8], about: [long]) -> ! {
+	let _ = _opened(file, about)?
+}
+
+fn _opened(file: [u8], about: [long]) -> _In! {
+	for i in 0..HEAD { about[i] = 0 }
+	about[0] = FORMAT
+	if len(file)<32||!_starts(file, 0) { fail("not a STRATA cooked asset") }
+	about[0] = BROKEN
+	if !_starts(file, len(file)-8) { fail("STRATA cooked asset is truncated") }
+	let r = _In { bytes: file, at: 8, good: true }
+	let version = _next(r, 4)
+	about[1] = version
+	if version<1||version>VERSION {
+		about[0] = NEWER
+		fail($"unsupported STRATA cooked format version {version} (this build reads 1..{VERSION})")
+	}
+	about[3] = _next(r, 8)
+	if version>=2 {
+		for i in 4..12 { about[i] = _next(r, 8) }
+		about[12] = _next(r, 4)
+		about[13] = _next(r, 8)
+		if !r.good { fail("corrupt STRATA cooked header") }
+		about[2] = 1
+	}
+	about[0] = 0
+	return r
+}
+
+fn _key(about: [long]) -> StrataKey {
+	return StrataKey {
+		all: u64(about[3]), builder: u64(about[4]), options: u64(about[5]), layout: u64(about[6]), materials: u64(about[7]),
+		indices: u64(about[8]), vertices: u64(about[9]), points: u64(about[10]), corners: u64(about[11])
+	}
+}
+
+// How the parts of a file ended.
+const TABLES = 1 // the tables of a part are broken
+const LENGTH = 2 // their length is not what it says
+const CUT = 3 // something else is
+
+// Where everything is in the file of a model with this key: whether its seams are right, shared edges, how it ends (0: well), how many parts are
+// whole, whether there are tables, how many were left out and how many parts there are; for each that was left out mesh, place, where the reason
+// is and its length; PART numbers for each part. The caller looks at the trees with strata_tree.valid() and at the tables with grouped().
+fn read(file: [u8], wanted: StrataKey, about: [long]) -> [long]! {
+	let r = _opened(file, about)?
+	if u64(about[3])!=wanted.all {
+		about[0] = STALE
+		if about[2]==0 { fail("key differs (format 1 file records no key fields)") }
+		fail($"changed {difference(wanted, _key(about))}")
+	}
+	about[0] = BROKEN
+	let out: [long] = array(7, 0)
+	out[0] = _next(r, 4)
+	out[1] = _next(r, 8)
+	let left = _next(r, 8)
+	if !r.good||left<0||left>65536 { fail("corrupt STRATA cooked skip list") }
+	for i in 0..int(left) {
+		if !r.good { break }
+		push(out, _next(r, 4))
+		push(out, _next(r, 4))
+		_found(r, 4096, 1, out)
+		out[5] += 1
+	}
+	let parts = _next(r, 8)
+	if !r.good||parts<0||parts>65536 { fail("corrupt STRATA cooked primitive list") }
+	let begin = len(out)
+	for i in 0..int(parts) {
+		if !r.good { break }
+		_part(r, out)
+		out[6] += 1
+		if r.good { out[3] += 1 }
+	}
+	if about[1]>=3 {
+		out[4] = 1
+		let start = r.at
+		for i in 0..int(out[6]) {
+			let at = begin+i*PART
+			let found: [long] = []
+			_found(r, out[at+6], 8, found)
+			_found(r, _MOST, 4, found)
+			for k in 0..4 { out[at+20+k] = found[k] }
+			if !r.good {
+				out[2] = TABLES
+				return out
+			}
+		}
+		let length = r.at-start
+		if _next(r, 8)!=length||!r.good {
+			out[2] = LENGTH
+			return out
+		}
+	}
+	if !r.good||r.at+8!=len(file) { out[2] = CUT } else { about[0] = 0 }
+	return out
+}
+
+fn _part(r: _In, out: [long]) {
+	let found: [long] = []
+	for k in 0..3 { push(out, _next(r, 4)) }
+	_found(r, _MOST, strata_tree.WIDTH*4, found)
+	_found(r, _MOST, strata_tree.BOX*4, found)
+	_found(r, _MOST, 4, found)
+	push(out, _next(r, 4))
+	push(out, _next(r, 4))
+	_found(r, _MOST, 4, found)
+	push(out, _next(r, 4))
+	_found(r, _MOST, 20, found)
+	_found(r, _MOST, 4, found)
+	_found(r, _MOST, 1, found)
+	for v in found { push(out, v) }
+	for k in 6+len(found)..PART { push(out, 0) }
+}
+
+test "a file has what went into it" {
+	let nodes = [-1, 0, 0, 6, 0, 0, 1]
+	let numbers: [f32] = array(7, 0.0)
+	let k = key([64], [4, 6], [0], [0, 1, 2, 2, 1, 3], array(60, 7))
+	let start = head(k, 1.5, true, 3, [5, 6], ["no reason"], 1)
+	let middle = part([1, 2, 3, 1, 0, 0], nodes, array(24, 0), array(4, 0), array(24, 0), [], [], [])
+	let tables = groups(nodes, numbers, [0], [0, 1, 2, 2, 1, 3])??[]
+	let file: [u8] = []
+	for piece in [start, middle, tables, tail(len(tables))] {
+		for b in piece { push(file, b) }
+	}
+	let about: [long] = array(HEAD, 0)
+	let table = read(file, k, about)??[]
+	assert about[0]==0&&about[1]==3&&table[2]==0&&table[3]==1&&table[5]==1
+	assert table[7]==5&&table[8]==6&&table[9]==9
+	let words = [4, 8, 4, 2, 0, 1, 2, 3, 0x020100, 0x030102]
+	assert grouped(nodes, [0], [0, 1, 2, 2, 1, 3], [0, 1], words, 4)
+	assert !grouped(nodes, [0], [0, 1, 2, 2, 1, 3], [0, 1], words, 3)
+	assert !grouped(nodes, [0], [0, 1, 2, 2, 1, 0], [0, 1], words, 4)
+	let other = key([65], [4, 6], [0], [0, 1, 2, 2, 1, 3], array(60, 7))
+	assert difference(other, k)=="build options/staging flags"
+}

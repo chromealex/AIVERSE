@@ -6419,14 +6419,15 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
 endif()
 if(NEMI_BUILD_STRATA)
     add_library(nemi_strata_builder STATIC
-        engine/render/StrataBuilder.cpp)
+        engine/render/StrataBuilder.cpp
+        engine/render/StrataTree.cpp)
     target_link_libraries(nemi_strata_builder PUBLIC nemi_fledge)
     target_include_directories(nemi_strata_builder PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     add_library(nemi_strata_model_adapter STATIC
         engine/render/StrataModelAdapter.cpp
         engine/render/StrataCooked.cpp
         engine/render/StrataSourceSeams.cpp)
-    target_link_libraries(nemi_strata_model_adapter PUBLIC nemi_strata_builder nemi_models)
+    target_link_libraries(nemi_strata_model_adapter PUBLIC nemi_strata_builder nemi_models PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_model_adapter PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     # Per-pass CPU reference selection, using existing Geometry.cpp projection.
     # Output is non-submitting source-local index ranges, not GPU commands.
@@ -6455,7 +6456,8 @@ if(NEMI_BUILD_STRATA)
         engine/render/StrataIndexResidency.cpp
         engine/render/StrataIndexPages.cpp)
     target_link_libraries(nemi_strata_portable PUBLIC
-        nemi_strata_view nemi_models nemi_strata_disk)
+        nemi_strata_view nemi_models nemi_strata_disk
+        PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_portable PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR})
     # GPU metadata is a non-drawing, source-revision-checked storage buffer.
