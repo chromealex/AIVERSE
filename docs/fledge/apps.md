@@ -29,6 +29,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Links between files of a project: models to buffers and pictures, moves, paths in maps and rules, what leads on to what | `apps/editor/fledge/asset_links.fdg` | `StudioAssetReferences.h` (rest of it: files, budgets, repairs) |
 | The engine's server in the settings of AI clients (JSON and TOML as text) | `apps/editor/fledge/agent_settings.fdg` | `McpInstall.cpp` (rest of it: files, commands) |
 | Names and versions of plugins, windows, screens and material files; which key was meant, which keys the docs lack | `apps/editor/fledge/names.fdg` | `StudioPlugin.cpp`, `SchemaOps.cpp`, `UiOps.cpp`, `MaterialOps.cpp` (rest of them) |
+| Sounds of a game in a build: codecs of a profile, which file gets which, new names, the bank with them, the report | `apps/editor/fledge/audio_bank.fdg` | `tools/audiopack/AudioPack.cpp` (rest of it: files, decoding, the Vorbis coder) |
 | Files that a recorded replay of an effect needs, new names for moved ones | `apps/editor/fledge/replays.fdg` | `SpectraGraphOps.cpp` (rest of it: files, plans, checks of a preset) |
 | Reports from players' devices: frame times, JSON, crashes, texts without paths | `engine/fledge/telemetry.fdg` | `engine/services/TelemetryReport.cpp`, `Telemetry.cpp` (consent, files, sending) |
 | Smaller pictures in a game package | `apps/editor/fledge/pictures.fdg` (`shrunk`) | `tools/nemibuild/FileRules.cpp` |
@@ -52,6 +53,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
 `json`, because game data has comments and keeps numbers as text.
 
 ## Differences from the code before
+
+- Qualities and lengths in "build" of audio.json are read as they stand; a build with fixed point rounded them to 1/65536 first.
 
 - A GLB with both broken JSON and a broken table of chunks: the message names the table, before it named the JSON. Both refuse the
   file.

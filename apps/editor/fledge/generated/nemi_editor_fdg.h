@@ -397,6 +397,28 @@ FL_STATIC_ASSERT(FL_ALIGNOF(PeerLine) == 4);
 FL_STATIC_ASSERT(offsetof(PeerLine, from) == 0);
 FL_STATIC_ASSERT(offsetof(PeerLine, to) == 12);
 FL_STATIC_ASSERT(offsetof(PeerLine, faint) == 24);
+typedef struct AudioChoice { int32_t sounds; int32_t music; float sound_quality; float music_quality; int32_t max_rate; int32_t mono; float long_sound; int32_t lossy; } AudioChoice; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AudioChoice) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(AudioChoice) == 4);
+FL_STATIC_ASSERT(offsetof(AudioChoice, sounds) == 0);
+FL_STATIC_ASSERT(offsetof(AudioChoice, music) == 4);
+FL_STATIC_ASSERT(offsetof(AudioChoice, sound_quality) == 8);
+FL_STATIC_ASSERT(offsetof(AudioChoice, music_quality) == 12);
+FL_STATIC_ASSERT(offsetof(AudioChoice, max_rate) == 16);
+FL_STATIC_ASSERT(offsetof(AudioChoice, mono) == 20);
+FL_STATIC_ASSERT(offsetof(AudioChoice, long_sound) == 24);
+FL_STATIC_ASSERT(offsetof(AudioChoice, lossy) == 28);
+typedef struct AudioFile { int32_t codec; int32_t long_codec; float quality; float long_quality; int32_t mono; int32_t music; int32_t forced; int32_t repeats; } AudioFile; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(AudioFile) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(AudioFile) == 4);
+FL_STATIC_ASSERT(offsetof(AudioFile, codec) == 0);
+FL_STATIC_ASSERT(offsetof(AudioFile, long_codec) == 4);
+FL_STATIC_ASSERT(offsetof(AudioFile, quality) == 8);
+FL_STATIC_ASSERT(offsetof(AudioFile, long_quality) == 12);
+FL_STATIC_ASSERT(offsetof(AudioFile, mono) == 16);
+FL_STATIC_ASSERT(offsetof(AudioFile, music) == 20);
+FL_STATIC_ASSERT(offsetof(AudioFile, forced) == 24);
+FL_STATIC_ASSERT(offsetof(AudioFile, repeats) == 28);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -486,6 +508,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PeerLine) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_long
 typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_AudioFile
+#define FL_TYPE_fl_arr_AudioFile
+typedef struct { AudioFile *ptr; int64_t len; } fl_arr_AudioFile;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_AudioFile) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -723,6 +750,19 @@ fl_str nemi_editor_fdg_name_meant(fl_arr_str list, fl_str key);
 fl_arr_int nemi_editor_fdg_name_missing(fl_arr_u8 text, fl_arr_str words);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_str nemi_editor_fdg_name_material(fl_str name);
+int32_t nemi_editor_fdg_audio_choice(fl_str bank, fl_str profile, AudioChoice *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_audio_plan(fl_str bank, AudioChoice c, fl_arr_AudioFile files, fl_arr_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+bool nemi_editor_fdg_audio_is_lossy(fl_str path, fl_arr_u8 head);
+int32_t nemi_editor_fdg_audio_codec(fl_str name);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_audio_new_name(fl_str path, int32_t codec, bool codec_too);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_audio_with_names(fl_str bank, fl_arr_str from, fl_arr_str to, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_audio_label(int32_t codec, float quality, bool mono, int32_t rate);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_str nemi_editor_fdg_audio_report(fl_arr_str from, fl_arr_str to, fl_arr_str labels, fl_arr_long sizes, fl_arr_str warnings);
 
 #ifdef __cplusplus
 }

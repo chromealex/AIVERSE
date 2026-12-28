@@ -3,6 +3,7 @@
 use agent_settings as agents
 use asset_links as links
 use atlas
+use audio_bank as sounds
 use geometry/outline as outlines
 use cells as layers
 use game_files
@@ -706,4 +707,46 @@ fn _put(change: agents.Change, place: [int]) -> str {
 
 @export(nemi_editor_fdg_name_material) fn name_material(name: str) -> str {
 	return naming.material_file(name)
+}
+
+// ---- the sounds of a game in a build, see AudioBank.h
+
+@export(nemi_editor_fdg_audio_choice) fn audio_choice(bank, profile: str) -> sounds.AudioChoice! {
+	return sounds.choice(bank, profile)
+}
+
+// `files` has room for as many as the bank has texts. Gives their number as a text, their paths and the warnings.
+@export(nemi_editor_fdg_audio_plan) fn audio_plan(bank: str, c: sounds.AudioChoice, files: [sounds.AudioFile]) -> [str]! {
+	let p = sounds.plan(bank, c)?
+	let out = [str(len(p.paths))]
+	for i in 0..len(p.paths) {
+		files[i] = p.files[i]
+		push(out, p.paths[i])
+	}
+	for w in p.warnings { push(out, w) }
+	return out
+}
+
+@export(nemi_editor_fdg_audio_is_lossy) fn audio_is_lossy(path: str, head: [u8]) -> bool {
+	return sounds.is_lossy(path, head)
+}
+
+@export(nemi_editor_fdg_audio_codec) fn audio_codec(name: str) -> int {
+	return sounds.codec_of(name)
+}
+
+@export(nemi_editor_fdg_audio_new_name) fn audio_new_name(path: str, codec: int, codec_too: bool) -> str {
+	return sounds.new_name(path, codec, codec_too)
+}
+
+@export(nemi_editor_fdg_audio_with_names) fn audio_with_names(bank: str, from, to: [str]) -> str! {
+	return sounds.with_names(bank, from, to)
+}
+
+@export(nemi_editor_fdg_audio_label) fn audio_label(codec: int, quality: f32, mono: bool, rate: int) -> str {
+	return sounds.label(codec, quality, mono, rate)
+}
+
+@export(nemi_editor_fdg_audio_report) fn audio_report(from, to, labels: [str], sizes: [long], warnings: [str]) -> str {
+	return sounds.report(from, to, labels, sizes, warnings)
 }

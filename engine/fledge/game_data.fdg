@@ -541,6 +541,30 @@ fn dump(rows: [Row], texts: [u8], step: int, to: [u8]) -> int {
 	return w.out.size
 }
 
+fn _rows(at: Node, rows: [Row], texts: [u8]) {
+	if at.kind>=LIST {
+		push(rows, Row { kind: at.kind, size: len(at.items) })
+		for i in 0..len(at.items) {
+			if at.kind==OBJECT {
+				push(rows, Row { kind: NAME, size: len(at.names[i]) })
+				for c in at.names[i] { push(texts, c) }
+			}
+			_rows(at.items[i], rows, texts)
+		}
+		return
+	}
+	push(rows, Row { kind: at.kind, size: at.kind==TRUTH ? (at.text=="true" ? 1 : 0) : len(at.text) })
+	if at.kind==NUMBER||at.kind==TEXT { for c in at.text { push(texts, c) } }
+}
+
+// Over several lines, as the files of a game are saved: what `dump` gives for the rows of a document.
+fn indented(at: Node, step: int) -> str {
+	let rows: [Row] = []
+	let texts: [u8] = []
+	_rows(at, rows, texts)
+	return _written(out => _dump(_Writer { out: out, rows: rows, texts: texts, step: step, at: 0, from: 0 }, 0, true))
+}
+
 // ---- one document of several files
 
 // "a/./b//../c" -> "a/c". The empty path is the folder that the program reads from.
