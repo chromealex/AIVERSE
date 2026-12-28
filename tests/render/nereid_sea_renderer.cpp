@@ -356,6 +356,14 @@ void stack(gfx::Device& d) {
         if(by){++side;dashes+=off(now,open,x,y)>90;}
     }
     std::printf("rock in the sea: %ld of %ld points beside it are not the water behind it\n",dashes,side);
+    // At its foot the water is darker or greener than the open sea, but there is no white line.
+    long white=0;for(int y=high+(low-high)*2/3;y<std::min(s.h,low+12);++y)for(int x=0;x<s.w;++x)if(!stone(x,y)) {
+        bool by=false;for(int k=1;k<6;++k)by|=stone(x-k,y)||stone(x+k,y)||(y>=k&&stone(x,y-k));
+        const auto at=(size_t(y)*size_t(s.w)+size_t(x))*4;double least=1e9;for(size_t c=0;c<3;++c)least=std::min(least,double(now.p[at+c])-double(open.p[at+c]));
+        white+=by&&least>30;
+    }
+    std::printf("foot of the rock: %ld white points\n",white);
+    require(white<8,"no white line at the foot of a rock");
     require(side>300&&dashes*100<side,"no dashes along the sides of a rock");
 }
 // The sheltered side of the island, where the run up the sand fades out. How far the water comes changes with the waves, but its edge is a line:

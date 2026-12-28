@@ -440,7 +440,10 @@ vec3 bedSoft(vec2 q,float level){ float e=exp2(2.*floor(level)); float a=bedAt(q
     static constexpr const char* kVertex=R"(
 out vec3 vStill; out vec3 vPos; out float vSand; out vec2 vLie;       // sand: here the mesh only carries the picture of a beach; lie: height of the waves where no beach is worked out, share of that beach
 void main(){ int r=gl_VertexID/33, s=gl_VertexID%33+(int(uGrid.w)+gl_InstanceID)*32; float arc=r==0?0.:min(exp((uGrid.y+float(r))*uGrid.x),uGrid.z), az=6.28318531*float(s)/uSize.z;
-  float R=uA.w, t=arc/R, h=sin(t*.5); vec3 side=uA.xyz*cos(az)+uB.xyz*sin(az), p=side*(R*sin(t))-uUp.xyz*(uUp.w+2.*R*h*h), up=normalize(uUp.xyz*cos(t)+side*sin(t));
+  float R=uA.w, t=arc/R, t2=t*t;
+  // A graphics card may take sin() to a two thousandth only, and near the eye the angle at the middle of a body is far below that: rings fell together in steps of metres.
+  float along=t<.25?arc*(1.-t2*(1.-t2*.05)/6.):R*sin(t), down=t<.25?arc*t*.5*(1.-t2*(1.-t2/30.)/12.):R*(1.-cos(t));
+  vec3 side=uA.xyz*cos(az)+uB.xyz*sin(az), p=side*along-uUp.xyz*(uUp.w+down), up=normalize(uUp.xyz*(R-down)+side*along);
   float l=length(p), space=max(arc*uGrid.x,.02), nearer=0.; vec3 m=vec3(0.); vSand=0.; vLie=vec2(0.,1.);
   if(l<2e4&&uMore.z>0.){ vec2 q=seaQ(p); float lv=bedOf(q,space), d=-bedAt(q,lv), dc=20.; vec2 rise=vec2(0.); if(d<20.&&space<8.){ vec3 b=bedSoft(q,min(lv+1.,5.)); dc=-b.x; rise=b.yz; } vec2 open=d<.3?beachOpen(q,lv,rise,-d):seaOpen(q,lv,rise); m=seaMove(q,d,dc,space,open,length(rise))*smoothstep(2e4,8e3,l);
     // Up the sand, as far as a wave runs, the mesh lies close over the ground: what the water does there is worked out for the ground itself.
