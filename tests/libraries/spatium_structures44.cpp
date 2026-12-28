@@ -1,8 +1,7 @@
 // SPATIUM stage 44 structures: sparse brick volume, Delaunay
-// tetrahedralization, kd-tree and bounding spheres, each against a
+// tetrahedralization and bounding spheres, each against a
 // brute-force oracle on deterministic pseudo-random inputs.
 #include "engine/spatial/BoundingSphere.h"
-#include "engine/spatial/KdTree.h"
 #include "engine/spatial/SparseBrickVolume.h"
 #include "engine/spatial/Tetrahedralization.h"
 #include <algorithm>
@@ -428,63 +427,6 @@ void testDelaunay(){
              <<" locates="<<cnt.locates<<" outside="<<cnt.outside<<" permutationChecks="<<cnt.permutations<<"\n";
 }
 
-// ---------------------------------------------------------------- kd-tree
-template<std::size_t Dim>
-void kdCase(const std::vector<std::array<float,Dim>>& pts,uint32_t leaf,Rng& rng,std::size_t& queries){
-    KdTree<Dim> tree;
-    check(tree.build(pts,leaf),"kd build");
-    using N=typename KdTree<Dim>::Neighbor;
-    for(int q=0;q<60;++q,++queries){
-        std::array<float,Dim> p{};
-        for(std::size_t k=0;k<Dim;++k)p[k]=float(rng.range(-12,13))*0.5f;
-        if(q%4==0&&!pts.empty())p=pts[std::size_t(rng.range(0,int(pts.size())))];
-        const float r=float(rng.range(0,12))*0.5f;
-        std::vector<uint32_t> got,want;
-        tree.radius(p,r,got);
-        for(uint32_t i=0;i<pts.size();++i)if(KdTree<Dim>::squaredDistance(pts[i],p)<=double(r)*double(r))want.push_back(i);
-        check(got==want,"kd radius");
-        std::vector<N> all;
-        for(uint32_t i=0;i<pts.size();++i)all.push_back({i,KdTree<Dim>::squaredDistance(pts[i],p)});
-        std::sort(all.begin(),all.end(),[](const N& a,const N& b){
-            return a.distanceSquared<b.distanceSquared||(a.distanceSquared==b.distanceSquared&&a.id<b.id);});
-        for(std::size_t k:{std::size_t(1),std::size_t(3),std::size_t(10),pts.size()+5}){
-            std::vector<N> knn;
-            tree.nearestK(p,k,knn);
-            const std::size_t m=std::min(k,all.size());
-            bool same=knn.size()==m;
-            for(std::size_t i=0;same&&i<m;++i)same=knn[i].id==all[i].id&&knn[i].distanceSquared==all[i].distanceSquared;
-            check(same,"kd knn");
-        }
-        N best;
-        const bool found=tree.nearest(p,best);
-        check(found==!all.empty()&&(!found||(best.id==all[0].id&&best.distanceSquared==all[0].distanceSquared)),"kd nearest");
-    }
-}
-
-void testKdTree(){
-    std::size_t queries=0,sets=0;
-    for(uint64_t seed=1;seed<=5;++seed){
-        Rng rng(seed+500);
-        for(int n:{0,1,2,7,64,700}){
-            std::vector<F3> pts;
-            for(int i=0;i<n;++i){
-                // Half-integer lattice: many equal coordinates and exact distance ties.
-                pts.push_back({float(rng.range(-10,11))*0.5f,float(rng.range(-10,11))*0.5f,float(rng.range(-4,5))*0.5f});
-                if(i%9==0&&i)pts.push_back(pts[std::size_t(i-1)]);   // duplicates
-            }
-            for(uint32_t leaf:{1u,4u,16u}){kdCase<3>(pts,leaf,rng,queries);++sets;}
-            std::vector<std::array<float,2>> flat;
-            for(const auto& p:pts)flat.push_back({p[0],p[1]});
-            kdCase<2>(flat,4,rng,queries);++sets;
-        }
-    }
-    KdTree<3> t;
-    std::vector<F3> bad{{0,0,0},{std::nanf(""),0,0}};
-    check(!t.build(bad)&&t.empty(),"kd non-finite refused");
-    check(!t.build(std::vector<F3>{{0,0,0}},0),"kd leaf 0 refused");
-    std::cout<<"KdTree: sets="<<sets<<" queries="<<queries<<" (radius + 4 knn sizes + nearest each)\n";
-}
-
 // ---------------------------------------------------------------- spheres
 // Smallest sphere with the given points on its boundary (independent formulas).
 bool boundarySphere(const std::vector<D3>& s,D3& c,double& r){
@@ -602,7 +544,6 @@ void testBoundingSpheres(){
 int main(){
     testBricks();
     testDelaunay();
-    testKdTree();
     testBoundingSpheres();
     if(failures){std::cerr<<"SPATIUM structures44 FAILED checks="<<failures<<"\n";return 1;}
     std::cout<<"SPATIUM structures44 PASS\n";
