@@ -101,7 +101,7 @@ private:
         }
         fx::EffectDef def;
         std::vector<std::string> parseErrors;
-        if (!fx::parseEffect(Json::parse(builtin), std::string("builtin:") + name, def, parseErrors)) {
+        if (!fx::parseEffectText(builtin, std::string("builtin:") + name, def, parseErrors)) {
             if (errors) errors->insert(errors->end(), parseErrors.begin(), parseErrors.end());
             return -1;
         }
