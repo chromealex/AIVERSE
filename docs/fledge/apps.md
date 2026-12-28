@@ -15,6 +15,7 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | Edits of map layers: discs, rectangles, hills, ramps, mirror, another size, the map as letters | `apps/editor/fledge/cells.fdg` | C++ of `apps/editor/core/{MapDoc,TerrainOps}.cpp` |
 | Old names in projects: members of JSON, words and the engine in code, targets in CMake | `apps/editor/fledge/old_names.fdg` | C++ of `tools/migrate/ProjectMigrate.cpp` |
 | What the pointer meets in Studio: ground, turned boxes, the globe of a planet | `apps/editor/fledge/picking.fdg` | C++ of `apps/studio-native/{StudioVisualPicking,StudioPlanetGlobe}.h` |
+| Handles that move, turn and scale, axes in the corner, ways of the camera in Studio | `apps/editor/fledge/handles.fdg` | C++ of `apps/studio-native/StudioScene.cpp` |
 | Base64 and PNG of the editor and Studio | `engine/fledge/digests.fdg` of the engine | Seven copies in `apps/editor/core` and `apps/studio-native` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 

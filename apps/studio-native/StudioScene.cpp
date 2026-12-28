@@ -283,27 +283,6 @@ namespace { struct StudioFrameScope {
     ~StudioFrameScope(){device.endPass();device.endFrame();}
 }; }
 namespace {
-// Shared layout of the native orientation gizmo (top-right corner).
-struct GizmoLayout { float cx, cy, r; };
-GizmoLayout gizmoLayout(float width,float height) {
-    const float r=std::clamp(std::min(width,height)*0.065f,24.0f,160.0f);
-    return {width-r*1.75f,r*1.75f,r};
-}
-struct GizmoBasis { float3 right, up, forward; };
-GizmoBasis gizmoBasis(float yaw,float pitch) {
-    const float cp=std::cos(pitch),sp=std::sin(pitch);
-    const float3 forward{-std::sin(yaw)*cp,-sp,-std::cos(yaw)*cp};
-    const float3 right{std::cos(yaw),0,-std::sin(yaw)};
-    return {right,cross(right,forward),forward};
-}
-float3 gizmoAxis(int arm) {
-    float3 a{0,0,0};
-    const float sign=(arm&1)?-1.0f:1.0f;
-    if(arm/2==0)a.x=sign; else if(arm/2==1)a.y=sign; else a.z=sign;
-    return a;
-}
-}
-namespace {
 // Flat screen-space overlay drawn just beyond the near plane (always on top).
 struct Overlay2D {
     Renderer3D& r; const Camera& view; float W, H, depth;
@@ -369,112 +348,19 @@ struct Overlay2D {
     void tri(float ax,float ay,float bx,float by,float cx,float cy,uint32_t col) const {
         float3 a,b,c; if(at(ax,ay,a)&&at(bx,by,b)&&at(cx,cy,c))r.triangle(a,b,c,col);
     }
+    void triangles(const std::vector<fledge::FlatTriangle>& drawing) const {
+        for(const auto& t:drawing)tri(t.ax,t.ay,t.bx,t.by,t.cx,t.cy,t.color);
+    }
     void segment(float x0,float y0,float x1,float y1,float w,uint32_t col) const {
         const float lx=x1-x0,ly=y1-y0,l=std::hypot(lx,ly); if(l<1e-3f)return;
         const float nx=-ly/l*w*.5f,ny=lx/l*w*.5f;
         tri(x0+nx,y0+ny,x1+nx,y1+ny,x1-nx,y1-ny,col);tri(x0+nx,y0+ny,x1-nx,y1-ny,x0-nx,y0-ny,col);
     }
 };
-// Screen layout of the transform handles for a pivot along three axis directions.
-struct AxisHandles { bool valid=false; float px=0,py=0; float tip[3][2]{}; float pick=8; float lengthPx=1; float worldLength=1; };
-AxisHandles axisHandles(const Camera& view,float3 pivot,const float3* axes,float W,float H) {
-    AxisHandles h; float2 p;
-    if(!view.worldToScreen(pivot,W,H,p))return h;
-    const float lengthPx=std::min(W,H)*0.16f;
-    // World length that projects to ~lengthPx at the pivot depth (foreshortened per axis).
-    float worldPerPixel;
-    if(view.ortho) worldPerPixel=2.0f*view.orthoHalfHeight()/H;
-    else {
-        const float3 eye=view.eye();const float3 fwd=normalize(view.target-eye);
-        const float depth=std::max(0.05f,dot(pivot-eye,fwd));
-        worldPerPixel=2.0f*depth*std::tan(view.fovY*0.5f)/H;
-    }
-    const float S=lengthPx*worldPerPixel;
-    for(int a=0;a<3;++a){
-        float2 q;
-        if(!view.worldToScreen(pivot+axes[a]*S,W,H,q))return h;
-        h.tip[a][0]=q.x;h.tip[a][1]=q.y;
-    }
-    h.px=p.x;h.py=p.y;h.pick=std::max(6.0f,lengthPx*0.09f);h.lengthPx=lengthPx;h.worldLength=S;h.valid=true;return h;
-}
-// Orthonormal basis (u, v) of the plane perpendicular to n.
-void ringBasis(float3 n,float3& u,float3& v){
-    const float3 ref=std::fabs(n.y)<0.9f?float3{0,1,0}:float3{1,0,0};
-    u=normalize(cross(n,ref));v=cross(n,u);
-}
-constexpr int kRingSegments=64;
-// Move plane handle (normal axis n): small square spanned by the two other axes.
-bool planeQuad(const Camera& view,float3 pivot,const float3* axes,int n,float worldLength,float W,float H,float2 out[4]){
-    const float3 a=axes[(n+1)%3],b=axes[(n+2)%3];
-    const float s0=worldLength*0.18f,s1=worldLength*0.42f;
-    const float3 c[4]={pivot+a*s0+b*s0,pivot+a*s1+b*s0,pivot+a*s1+b*s1,pivot+a*s0+b*s1};
-    for(int i=0;i<4;++i)if(!view.worldToScreen(c[i],W,H,out[i]))return false;
-    // An edge-on plane collapses to a line. Suppress it in both drawing and picking.
-    const float2 a2{out[1].x-out[0].x,out[1].y-out[0].y};
-    const float2 b2{out[3].x-out[0].x,out[3].y-out[0].y};
-    const float area=std::abs(a2.x*b2.y-a2.y*b2.x);
-    return area>std::max(std::hypot(a2.x,a2.y),std::hypot(b2.x,b2.y));
-}
-bool insideQuad(const float2* q,float x,float y){
-    bool pos=false,neg=false;
-    for(int i=0;i<4;++i){const float2 a=q[i],b=q[(i+1)%4];
-        const float c=(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);pos|=c>0;neg|=c<0;}
-    return !(pos&&neg);
-}
-// Tiny 7-segment text for gizmo readouts ("-12.5°"): the Metal view covers HTML.
-float overlayTextWidth(const std::string& text,float h){
-    float w=0;for(char c:text)w+=(c=='.'?0.3f:c=='\xb0'?0.45f:c==' '?0.4f:0.7f)*h;return w;
-}
 bool rayPlane(float3 o,float3 d,float3 p,float3 n,float3& hit){
     const float den=dot(d,n);if(std::fabs(den)<1e-5f)return false;
     const float t=dot(p-o,n)/den;if(!(t>0)||!std::isfinite(t))return false;
     hit=o+d*t;return true;
-}
-void overlayText(const Overlay2D& o,float x,float y,float h,const std::string& text,uint32_t col){
-    // segments: a top, b top-right, c bottom-right, d bottom, e bottom-left, f top-left, g middle
-    static const uint8_t digits[10]={0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
-    const float w=h*0.5f,t=std::max(1.2f,h*0.12f);
-    // dark plate for contrast
-    const float pw=overlayTextWidth(text,h)+h*0.5f;
-    o.tri(x-h*0.25f,y-h*0.25f,x+pw-h*0.25f,y-h*0.25f,x+pw-h*0.25f,y+h*1.25f,rgba(10,16,26,200));
-    o.tri(x-h*0.25f,y-h*0.25f,x+pw-h*0.25f,y+h*1.25f,x-h*0.25f,y+h*1.25f,rgba(10,16,26,200));
-    for(char c:text){
-        uint8_t m=0;
-        if(c>='0'&&c<='9')m=digits[c-'0']; else if(c=='-')m=0x40; else if(c=='+')m=0x40;
-        const float X=x,Y=y,M=y+h*0.5f,B=y+h;
-        if(m&0x01)o.segment(X,Y,X+w,Y,t,col);
-        if(m&0x02)o.segment(X+w,Y,X+w,M,t,col);
-        if(m&0x04)o.segment(X+w,M,X+w,B,t,col);
-        if(m&0x08)o.segment(X,B,X+w,B,t,col);
-        if(m&0x10)o.segment(X,M,X,B,t,col);
-        if(m&0x20)o.segment(X,Y,X,M,t,col);
-        if(m&0x40)o.segment(X,M,X+w,M,t,col);
-        if(c=='+')o.segment(X+w*0.5f,M-w*0.5f,X+w*0.5f,M+w*0.5f,t,col);
-        if(c=='.')o.segment(x,B-t*0.5f,x+t,B-t*0.5f,t,col);
-        if(c=='\xb0'){o.segment(X,Y,X+h*0.25f,Y,t*0.8f,col);o.segment(X+h*0.25f,Y,X+h*0.25f,Y+h*0.25f,t*0.8f,col);
-            o.segment(X+h*0.25f,Y+h*0.25f,X,Y+h*0.25f,t*0.8f,col);o.segment(X,Y+h*0.25f,X,Y,t*0.8f,col);}
-        if(c=='x'){o.segment(X,M-w*0.45f,X+w,M+w*0.55f,t,col);o.segment(X+w,M-w*0.45f,X,M+w*0.55f,t,col);} // ×
-        x+=(c=='.'?0.3f:c=='\xb0'?0.45f:c==' '?0.4f:0.7f)*h;
-    }
-}
-// "+1.25" / "-2" / "+0.5": signed, at most 2 decimals, no trailing zeros.
-std::string gizmoNumber(float v,bool sign=true){
-    char b[32];std::snprintf(b,sizeof b,sign?"%+.2f":"%.2f",double(v));
-    std::string s=b;
-    if(s.find('.')!=std::string::npos){while(s.back()=='0')s.pop_back();if(s.back()=='.')s.pop_back();}
-    if(s=="+0"||s=="-0")s="0";
-    return s;
-}
-float segmentDistance(float px,float py,float ax,float ay,float bx,float by){
-    const float vx=bx-ax,vy=by-ay,l2=vx*vx+vy*vy;
-    const float t=l2>0?std::clamp(((px-ax)*vx+(py-ay)*vy)/l2,0.0f,1.0f):0.0f;
-    return std::hypot(px-(ax+vx*t),py-(ay+vy*t));
-}
-// Parameter t of the point on the axis line (pivot + a*t) closest to a ray.
-bool axisParameter(float3 pivot,float3 a,float3 o,float3 d,float& t){
-    const float3 w0=pivot-o;const float b=dot(a,d),dw=dot(a,w0),ew=dot(d,w0);
-    const float denom=1.0f-b*b; if(std::fabs(denom)<1e-5f)return false;
-    t=(b*ew-dw)/denom; return std::isfinite(t);
 }
 }
 struct StudioScene::NatureView : StudioPreviewParticles {
@@ -2814,44 +2700,18 @@ void StudioScene::setSnap(bool enabled,float move,float rotate,float scale) {
     if(std::isfinite(rotate)&&rotate>0)snapRotate_=std::clamp(rotate,0.1f,180.0f);
     if(std::isfinite(scale)&&scale>0)snapScale_=std::clamp(scale,0.001f,10.0f);
 }
-void StudioScene::handleAxes(float3 out[3]) const {
+fledge::HandleSet StudioScene::handleSet() const {
     // Scale always uses the object's own axes (a world-axis scale of a rotated
     // object would shear); Move/Rotate follow the Global/Local toggle.
     const bool local=(planetMode_||tool_==TransformTool::Scale||localSpace_)&&selectedAxesValid_;
-    for(int a=0;a<3;++a)out[a]=local?selectedAxes_[a]:float3{a==0?1.f:0.f,a==1?1.f:0.f,a==2?1.f:0.f};
+    fledge::HandleSet set{selectedPivot_,{{1,0,0},{0,1,0},{0,0,1}},tool_,planetMode_||selectedOrientedCollider_};
+    if(local)std::copy(selectedAxes_,selectedAxes_+3,set.axes);
+    return set;
 }
 int StudioScene::transformGizmoHit(float x,float y,float width,float height) const {
     if((planetMode_&&tool_==TransformTool::Move)||materialMode_||!gizmosVisible_||tool_==TransformTool::View||!selectedPivotValid_||width<4||height<4)return -1;
     if(selectedIsLight_&&tool_!=TransformTool::Move)return -1;
-    const auto view=viewCamera();
-    float3 axes[3];handleAxes(axes);
-    const auto h=axisHandles(view,selectedPivot_,axes,width,height);
-    if(!h.valid)return -1;
-    if(tool_==TransformTool::Scale && std::hypot(x-h.px,y-h.py)<h.pick*1.4f)return 3;
-    int best=-1;float bestD=h.pick;
-    // Plane squares (all tools): Move = drag in the plane, Scale = both plane axes,
-    // Rotate = turn about the plane's normal (same as that axis's ring).
-    for(int n=0;n<3;++n){
-        if((planetMode_||selectedOrientedCollider_)&&tool_==TransformTool::Rotate&&n!=1)continue;
-        float2 q[4];
-        if(planeQuad(view,selectedPivot_,axes,n,h.worldLength,width,height,q)&&insideQuad(q,x,y))
-            return tool_==TransformTool::Rotate?n:4+n;
-    }
-    if(tool_==TransformTool::Rotate) {
-        for(int a=0;a<3;++a){
-            if((planetMode_||selectedOrientedCollider_)&&a!=1)continue;
-            float3 u,v;ringBasis(axes[a],u,v);float2 prev{};bool hasPrev=false;
-            for(int i=0;i<=kRingSegments;++i){
-                const float t=6.2831853f*float(i)/float(kRingSegments);
-                float2 q;if(!view.worldToScreen(selectedPivot_+(u*std::cos(t)+v*std::sin(t))*h.worldLength,width,height,q)){hasPrev=false;continue;}
-                if(hasPrev){const float d=segmentDistance(x,y,prev.x,prev.y,q.x,q.y);if(d<bestD){bestD=d;best=a;}}
-                prev=q;hasPrev=true;
-            }
-        }
-        return best;
-    }
-    for(int a=0;a<3;++a){const float d=segmentDistance(x,y,h.px,h.py,h.tip[a][0],h.tip[a][1]);if(d<bestD){bestD=d;best=a;}}
-    return best;
+    return fledge::handleHit({viewCamera(),width,height},handleSet(),x,y);
 }
 bool StudioScene::beginTransformDrag(float x,float y,float width,float height) {
     if(planetMode_&&tool_==TransformTool::Move){
@@ -2864,34 +2724,12 @@ bool StudioScene::beginTransformDrag(float x,float y,float width,float height) {
         planetDragId_=selectedId_;planetDragOriginal_=at->second;planetDragPlacement_=Json{};
         tween_.active=false;return true;
     }
-    const int axis=transformGizmoHit(x,y,width,height);
-    if(axis<0)return false;
-    const auto view=viewCamera();
-    float3 axes[3];handleAxes(axes);
-    const auto h=axisHandles(view,selectedPivot_,axes,width,height);
-    TransformDrag d;d.axis=axis;d.tool=tool_;d.id=selectedId_;d.pivot=selectedPivot_;
+    if(transformGizmoHit(x,y,width,height)<0)return false;
+    TransformDrag d;
+    static_cast<fledge::HandleDrag&>(d)=fledge::handleDragBegin({viewCamera(),width,height},handleSet(),x,y);
+    if(d.axis<0)return false;
     // Every authored transform is based on the displayed map revision.
-    d.expectedRevision=terrainRevision_;
-    for(int a=0;a<3;++a)d.axes[a]=axes[a];
-    d.dir=axis<3?axes[axis]:float3{1,1,1};d.lengthPx=h.lengthPx;d.worldLength=h.worldLength;
-    d.startX=x;d.value=tool_==TransformTool::Scale?1.0f:0.0f;
-    if(tool_==TransformTool::Rotate) {
-        d.startAngle=d.lastAngle=std::atan2(y-h.py,x-h.px);
-        d.facing=dot(d.dir,view.eye()-d.pivot)>0;
-        d.screenPivot={h.px,h.py};
-        // Direction on the ring plane under the press: the angle readout starts there.
-        float3 ro,rd,hit;float3 bu,bv;ringBasis(d.dir,bu,bv);d.startVec=bu;
-        if(view.screenRay(x,y,width,height,ro,rd)&&rayPlane(ro,rd,d.pivot,d.dir,hit)){
-            const float3 v=hit-d.pivot;const float l=std::sqrt(dot(v,v));if(l>1e-5f)d.startVec=v*(1.0f/l);
-        }
-    } else if(axis>=4) {
-        d.planeNormal=axes[axis-4];
-        float3 o,dir;if(!view.screenRay(x,y,width,height,o,dir))return false;
-        if(!rayPlane(o,dir,d.pivot,d.planeNormal,d.startHit))return false;
-    } else if(axis<3) {
-        float3 o,dir;if(!view.screenRay(x,y,width,height,o,dir))return false;
-        if(!axisParameter(d.pivot,d.dir,o,dir,d.startT))return false;
-    }
+    d.id=selectedId_;d.expectedRevision=terrainRevision_;
     tween_.active=false;
     drag_=d;
     if(planetMode_)planetTransformRevision_=planetRevision_;
@@ -2905,87 +2743,12 @@ void StudioScene::updateTransformDrag(float x,float y,float width,float height,b
         return;
     }
     if(drag_.axis<0)return;
-    const bool snap=snapEnabled_!=invertSnap;
-    drag_.snapping=snap;
-    if(drag_.tool==TransformTool::Rotate) {
-        const float angle=std::atan2(y-drag_.screenPivot.y,x-drag_.screenPivot.x);
-        float step=angle-drag_.lastAngle;
-        if(step>3.14159265f)step-=6.2831853f; else if(step<-3.14159265f)step+=6.2831853f;
-        drag_.lastAngle=angle;drag_.accumulated+=step;
-        // Screen y points down: counter-clockwise on screen is a negative angle.
-        float degrees=drag_.accumulated*57.2957795f*(drag_.facing?-1.0f:1.0f);
-        if(snap)degrees=std::round(degrees/snapRotate_)*snapRotate_;
-        drag_.value=std::clamp(degrees,-36000.0f,36000.0f);
-        return;
-    }
-    if(drag_.tool==TransformTool::Scale && drag_.axis==3) {
-        float f=1.0f+(x-drag_.startX)/std::max(1.0f,drag_.lengthPx);
-        if(snap)f=1.0f+std::round((f-1.0f)/snapScale_)*snapScale_;
-        drag_.value=std::clamp(f,0.01f,100.0f);
-        return;
-    }
-    float3 o,d;if(!viewCamera().screenRay(x,y,width,height,o,d))return;
-    if(drag_.axis>=4 && drag_.tool==TransformTool::Scale) {
-        float3 hit;if(!rayPlane(o,d,drag_.pivot,drag_.planeNormal,hit))return;
-        // Both in-plane axes grow together along the square's diagonal.
-        const float3 diag=normalize(drag_.axes[(drag_.axis-4+1)%3]+drag_.axes[(drag_.axis-4+2)%3]);
-        float f=1.0f+dot(hit-drag_.startHit,diag)/std::max(1e-4f,drag_.worldLength);
-        if(snap)f=1.0f+std::round((f-1.0f)/snapScale_)*snapScale_;
-        drag_.value=std::clamp(f,0.01f,100.0f);
-        return;
-    }
-    if(drag_.axis>=4) {
-        float3 hit;if(!rayPlane(o,d,drag_.pivot,drag_.planeNormal,hit))return;
-        float3 delta=hit-drag_.startHit;
-        // Snap along the two plane axes (world or local).
-        if(snap) for(int k=1;k<=2;++k){const float3 a=drag_.axes[(drag_.axis-4+k)%3];const float c=dot(delta,a);
-            delta=delta+a*(std::round(c/snapMove_)*snapMove_-c);}
-        const float l=std::sqrt(dot(delta,delta));
-        drag_.moveOffset=l>100000.0f?delta*(100000.0f/l):delta;
-        drag_.value=l;
-        return;
-    }
-    if(drag_.tool==TransformTool::Move && pivotSnap_) {
-        // V held: jump to the nearest other object's pivot within 28 px of the cursor.
-        const auto view=viewCamera();float best=28.0f*28.0f;const float3* target=nullptr;
-        for(const auto& [id,p]:snapPivots_) {
-            if(id==drag_.id)continue;
-            float2 s;if(!view.worldToScreen(p,width,height,s))continue;
-            const float dd=(s.x-x)*(s.x-x)+(s.y-y)*(s.y-y);
-            if(dd<best){best=dd;target=&p;}
-        }
-        if(target) {
-            drag_.moveOffset=*target-drag_.pivot;
-            drag_.value=std::sqrt(dot(drag_.moveOffset,drag_.moveOffset));
-            return;
-        }
-    }
-    float t=0;if(!axisParameter(drag_.pivot,drag_.dir,o,d,t))return;
-    float delta=std::clamp(t-drag_.startT,-100000.0f,100000.0f);
-    if(drag_.tool==TransformTool::Move) {
-        if(snap)delta=std::round(delta/snapMove_)*snapMove_;
-        drag_.value=delta;drag_.moveOffset=drag_.dir*delta;
-    } else {
-        float f=1.0f+delta/std::max(1e-4f,drag_.worldLength);
-        if(snap)f=1.0f+std::round((f-1.0f)/snapScale_)*snapScale_;
-        drag_.value=std::clamp(f,0.01f,100.0f);
-    }
+    std::vector<float3> pivots;   // V held: other objects to jump to
+    if(pivotSnap_)for(const auto& [id,at]:snapPivots_)if(id!=drag_.id)pivots.push_back(at);
+    static_cast<fledge::HandleDrag&>(drag_)=fledge::handleDragged({viewCamera(),width,height},drag_,x,y,
+        {snapMove_,snapRotate_,snapScale_,snapEnabled_!=invertSnap},pivots);
 }
-render::mat4 StudioScene::dragPreview() const {
-    if(drag_.axis<0)return mat4{};
-    const float3 p=drag_.pivot;
-    if(drag_.tool==TransformTool::Move)return mat4::translate(drag_.moveOffset);
-    if(drag_.tool==TransformTool::Rotate)
-        return mat4::translate(p)*mat4::rotate(quat::axisAngle(drag_.dir,drag_.value*0.017453292f))*mat4::translate(p*-1.0f);
-    // Scale about the pivot along the object's own axes: B * diag(f) * B^T.
-    mat4 basis,basisT;
-    for(int c=0;c<3;++c){const float3 a=drag_.axes[c];
-        basis.at(0,c)=a.x;basis.at(1,c)=a.y;basis.at(2,c)=a.z;basisT.at(c,0)=a.x;basisT.at(c,1)=a.y;basisT.at(c,2)=a.z;}
-    const float f=drag_.value;
-    auto on=[&](int a){return drag_.axis==3||drag_.axis==a||(drag_.axis>=4&&drag_.axis-4!=a);};
-    const float3 k{on(0)?f:1.f,on(1)?f:1.f,on(2)?f:1.f};
-    return mat4::translate(p)*basis*mat4::scale(k)*basisT*mat4::translate(p*-1.0f);
-}
+render::mat4 StudioScene::dragPreview() const { return fledge::handlePreview(drag_); }
 std::string StudioScene::transformCaption() const {
     if(!planetDragId_.empty())return planetDragPlacement_.isObject()?"Surface move · face "+std::to_string(planetDragPlacement_.getInt("face")):"Surface move · no hit";
     if(drag_.axis<0)return {};
@@ -3022,129 +2785,10 @@ void StudioScene::drawTransformGizmo(const render::Camera& view,int width,int he
     if(selectedIsLight_&&tool_!=TransformTool::Move)return;
     const float W=float(width),H=float(height);
     const bool dragging=drag_.id==selectedId_ && !drag_.id.empty();
-    const float3 pivot=selectedPivot_+(dragging&&drag_.tool==TransformTool::Move?drag_.moveOffset:float3{});
-    float3 axes[3];handleAxes(axes);
-    const auto h=axisHandles(view,pivot,axes,W,H);
-    if(!h.valid)return;
-    Overlay2D o{renderer_,view,W,H,view.ortho?0.5f:view.zNear*1.5f};
-    const uint32_t colors[3]={rgba(232,82,72),rgba(120,205,85),rgba(70,135,240)};
-    const uint32_t active=rgba(255,214,64);
-    const float u=std::min(W,H)*0.16f/110.0f;
-    auto drawPlanes=[&](){
-        for(int n=0;n<3;++n){
-            if((planetMode_||selectedOrientedCollider_)&&tool_==TransformTool::Rotate&&n!=1)continue;
-            float2 q[4];if(!planeQuad(view,pivot,axes,n,h.worldLength,W,H,q))continue;
-            const bool hot=dragging&&(drag_.axis==4+n||(tool_==TransformTool::Rotate&&drag_.axis==n));
-            const uint32_t base=hot?active:colors[n];
-            const uint32_t fill=(base&0x00ffffffu)|(hot?0xa0000000u:0x55000000u);
-            o.tri(q[0].x,q[0].y,q[1].x,q[1].y,q[2].x,q[2].y,fill);o.tri(q[0].x,q[0].y,q[2].x,q[2].y,q[3].x,q[3].y,fill);
-            for(int i=0;i<4;++i)o.segment(q[i].x,q[i].y,q[(i+1)%4].x,q[(i+1)%4].y,1.4f*u,base);
-        }
-    };
-    if(tool_==TransformTool::Rotate) {
-        drawPlanes();
-        const float3 toEye=normalize(view.eye()-pivot);
-        for(int a=0;a<3;++a){
-            if((planetMode_||selectedOrientedCollider_)&&a!=1)continue;
-            const bool hot=dragging&&drag_.axis==a;
-            float3 bu,bv;ringBasis(axes[a],bu,bv);
-            float2 prev{};bool hasPrev=false;
-            for(int i=0;i<=kRingSegments;++i){
-                const float t=6.2831853f*float(i)/float(kRingSegments);
-                const float3 dir=bu*std::cos(t)+bv*std::sin(t);
-                float2 q;if(!view.worldToScreen(pivot+dir*h.worldLength,W,H,q)){hasPrev=false;continue;}
-                // The half facing away from the camera is dimmed, like Unity.
-                const bool back=dot(dir,toEye)<-0.05f;
-                const uint32_t col=hot?active:back?((colors[a]&0x00ffffffu)|0x50000000u):colors[a];
-                if(hasPrev)o.segment(prev.x,prev.y,q.x,q.y,(hot?3.0f:2.2f)*u,col);
-                prev=q;hasPrev=true;
-            }
-        }
-        if(dragging && drag_.tool==TransformTool::Rotate && drag_.axis>=0 && drag_.axis<3) {
-            const float3 axis=drag_.dir,start=drag_.startVec;const float R=h.worldLength;
-            const float deg=drag_.value;
-            float2 c;if(!view.worldToScreen(pivot,W,H,c))return;
-            auto at=[&](float degrees,float radius,float2& out){
-                const float3 v=quat::axisAngle(axis,degrees*0.017453292f).rotate(start);
-                return view.worldToScreen(pivot+v*radius,W,H,out);
-            };
-            // Swept sector (how far it turned) + its two edges.
-            const int steps=std::clamp(int(std::fabs(deg)/4.0f)+1,1,180);
-            float2 prev;bool hasPrev=at(0,R,prev);
-            for(int i=1;i<=steps;++i){
-                float2 q;if(!at(deg*float(i)/float(steps),R,q)){hasPrev=false;continue;}
-                if(hasPrev)o.tri(c.x,c.y,prev.x,prev.y,q.x,q.y,rgba(255,214,64,70));
-                prev=q;hasPrev=true;
-            }
-            float2 a0,a1;
-            if(at(0,R,a0))o.segment(c.x,c.y,a0.x,a0.y,1.6f*u,rgba(255,214,64,200));
-            if(at(deg,R,a1))o.segment(c.x,c.y,a1.x,a1.y,2.2f*u,active);
-            // Snap divisions on the active ring.
-            if(drag_.snapping && snapRotate_>0.5f) {
-                const int count=std::min(720,int(std::round(360.0f/snapRotate_)));
-                for(int i=0;i<count;++i){
-                    const float t=float(i)*snapRotate_;
-                    const bool major=std::fmod(t,90.0f)<0.01f;
-                    float2 p0,p1;
-                    if(at(t,R*(major?0.86f:0.92f),p0)&&at(t,R*1.06f,p1))o.segment(p0.x,p0.y,p1.x,p1.y,(major?2.0f:1.3f)*u,rgba(255,240,190,major?230:170));
-                }
-            }
-            // Angle readout next to the moving edge.
-            char text[32];std::snprintf(text,sizeof text,"%+.1f\xb0",double(deg));
-            std::string label=text;
-            if(label.size()>3&&label.compare(label.size()-3,2,".0")==0)label.erase(label.size()-3,2); // "+15°" not "+15.0°"
-            float2 lp;if(!at(deg,R*1.25f,lp))lp={c.x+R,c.y};
-            const float th=std::max(10.0f,12.0f*u);
-            overlayText(o,lp.x-overlayTextWidth(label,th)*0.5f,lp.y-th*0.5f,th,label,rgba(255,240,190));
-        }
-        return;
-    }
-    int order[3]={0,1,2};
-    const float3 fwd=normalize(view.target-view.eye());
-    std::sort(order,order+3,[&](int l,int r){return std::fabs(dot(axes[l],fwd))>std::fabs(dot(axes[r],fwd));});
-    for(const int a:order){
-        const uint32_t col=dragging&&drag_.axis==a?active:colors[a];
-        float tipX=h.tip[a][0],tipY=h.tip[a][1];
-        if(tool_==TransformTool::Scale && dragging && (drag_.axis==a||drag_.axis==3||(drag_.axis>=4&&drag_.axis-4!=a))){
-            tipX=h.px+(tipX-h.px)*drag_.value;tipY=h.py+(tipY-h.py)*drag_.value;
-        }
-        const float dx=tipX-h.px,dy=tipY-h.py,l=std::hypot(dx,dy);
-        if(l<3*u)continue;
-        const float ux=dx/l,uy=dy/l;
-        if(tool_==TransformTool::Scale){
-            const float b=4.5f*u;
-            o.segment(h.px,h.py,tipX-ux*b,tipY-uy*b,2.4f*u,col);
-            o.tri(tipX-b,tipY-b,tipX+b,tipY-b,tipX+b,tipY+b,col);o.tri(tipX-b,tipY-b,tipX+b,tipY+b,tipX-b,tipY+b,col);
-            continue;
-        }
-        const float cone=std::min(l*0.4f,14*u),half=5*u;
-        const float bx=tipX-ux*cone,by=tipY-uy*cone;
-        o.segment(h.px,h.py,bx,by,2.4f*u,col);
-        o.tri(tipX,tipY,bx-uy*half,by+ux*half,bx+uy*half,by-ux*half,col);
-    }
-    drawPlanes();
-    const float c=(tool_==TransformTool::Scale?4.5f:3.0f)*u;
-    const uint32_t centre=tool_==TransformTool::Scale&&dragging&&drag_.axis==3?active:rgba(235,240,250);
-    o.tri(h.px-c,h.py-c,h.px+c,h.py-c,h.px+c,h.py+c,centre);
-    o.tri(h.px-c,h.py-c,h.px+c,h.py+c,h.px-c,h.py+c,centre);
-    // Live readout: how far it moved (per axis, axis colours) / how much it scaled.
-    if(dragging && drag_.axis>=0) {
-        const float th=std::max(10.0f,12.0f*u);
-        float tx=h.px+16*u,ty=h.py-34*u;
-        if(drag_.tool==TransformTool::Move) {
-            float2 from;
-            if(view.worldToScreen(drag_.pivot,W,H,from))o.segment(from.x,from.y,h.px,h.py,1.4f*u,rgba(255,214,64,180));
-            for(int a=0;a<3;++a){
-                const bool on=drag_.axis==a||(drag_.axis>=4&&drag_.axis-4!=a);
-                if(!on)continue;
-                const std::string text=gizmoNumber(dot(drag_.moveOffset,drag_.axes[a]));
-                overlayText(o,tx,ty,th,text,colors[a]);
-                tx+=overlayTextWidth(text,th)+th*0.6f;
-            }
-        } else if(drag_.tool==TransformTool::Scale) {
-            overlayText(o,tx,ty,th,"x"+gizmoNumber(drag_.value,false),drag_.axis<3?colors[drag_.axis]:rgba(255,240,190));
-        }
-    }
+    auto handles=handleSet();
+    if(dragging&&drag_.tool==TransformTool::Move)handles.pivot=handles.pivot+drag_.moveOffset;
+    Overlay2D{renderer_,view,W,H,view.ortho?0.5f:view.zNear*1.5f}.triangles(
+        fledge::handleDrawing({view,W,H},handles,dragging?drag_:fledge::HandleDrag(),snapRotate_));
 }
 render::Model* StudioScene::builtinPrimitive(bool sphere) {
     auto& slot=sphere?builtinSphere_:builtinCube_;
@@ -3176,20 +2820,7 @@ std::vector<std::string> StudioScene::modelMaterialSlots(const std::string& asse
 }
 int StudioScene::orientationGizmoHit(float x,float y,float width,float height) const {
     if(!orientationGizmo_ || materialMode_ || width<4 || height<4)return -1;
-    const auto g=gizmoLayout(width,height);
-    if(std::hypot(x-g.cx,y-g.cy)>g.r*1.45f)return -1;
-    if(std::hypot(x-g.cx,y-g.cy)<g.r*0.26f)return 6;
-    const auto b=gizmoBasis(camera_.yaw,camera_.pitch);
-    int best=-1;float bestScore=1e9f;
-    for(int arm=0;arm<6;++arm) {
-        const float3 a=gizmoAxis(arm);
-        const float tx=g.cx+dot(a,b.right)*g.r,ty=g.cy-dot(a,b.up)*g.r;
-        const float d=std::hypot(x-tx,y-ty);
-        // Prefer the arm nearer to the viewer when tips overlap.
-        const float score=d+dot(a,b.forward)*g.r*0.15f;
-        if(d<g.r*0.42f && score<bestScore){bestScore=score;best=arm;}
-    }
-    return best;
+    return fledge::cornerAxesHit(width,height,camera_.yaw,camera_.pitch,x,y);
 }
 void StudioScene::activateOrientationGizmo(int hit) {
     if(hit==6){setOrthographic(!camera_.ortho);return;}
@@ -3203,136 +2834,43 @@ void StudioScene::activateOrientationGizmo(int hit) {
     if(!camera_.ortho){camera_.ortho=true;autoIso_=true;}
 }
 void StudioScene::drawOrientationGizmo(const render::Camera& view,int width,int height) {
-    // Drawn flat in screen space (like the HTML gizmo): every vertex is a pixel
-    // position unprojected onto a plane just beyond the near plane, so the corner
-    // placement never adds perspective skew. Overlays are depth-tested without
-    // depth writes; this plane is in front of every scene surface.
+    // Flat in screen space, in front of every scene surface: the corner placement never adds perspective skew.
     const float W=float(width),H=float(height);
-    const auto g=gizmoLayout(W,H);
-    const float depth=view.ortho?0.5f:view.zNear*1.5f;
-    bool ok=true;
-    auto at=[&](float x,float y)->float3 {
-        float3 o,d;
-        if(!view.screenRay(x,y,W,H,o,d)){ok=false;return {};}
-        return o+d*depth;
-    };
-    auto tri=[&](float ax,float ay,float bx,float by,float cx,float cy,uint32_t col){
-        const float3 p=at(ax,ay),q=at(bx,by),r=at(cx,cy);
-        if(ok)renderer_.triangle(p,q,r,col);
-    };
-    auto quad=[&](float ax,float ay,float bx,float by,float cx,float cy,float dx,float dy,uint32_t col){
-        tri(ax,ay,bx,by,cx,cy,col);tri(ax,ay,cx,cy,dx,dy,col);
-    };
-    auto segment=[&](float x0,float y0,float x1,float y1,float w,uint32_t col){
-        const float lx=x1-x0,ly=y1-y0,l=std::hypot(lx,ly);
-        if(l<1e-3f)return;
-        const float nx=-ly/l*w*.5f,ny=lx/l*w*.5f;
-        quad(x0+nx,y0+ny,x1+nx,y1+ny,x1-nx,y1-ny,x0-nx,y0-ny,col);
-    };
-    auto disc=[&](float cx,float cy,float radius,uint32_t col,int segments){
-        for(int i=0;i<segments;++i){
-            const float a0=6.2831853f*float(i)/segments,a1=6.2831853f*float(i+1)/segments;
-            tri(cx,cy,cx+std::cos(a0)*radius,cy+std::sin(a0)*radius,cx+std::cos(a1)*radius,cy+std::sin(a1)*radius,col);
-        }
-    };
-    const float r=g.r,u=r/31.0f; // u: one HTML-gizmo pixel
-    disc(g.cx,g.cy,r+11*u,rgba(27,43,65,150),32);
-    const auto b=gizmoBasis(view.yaw,view.pitch);
-    int order[6]={0,1,2,3,4,5};
-    std::sort(order,order+6,[&](int l,int rr){return dot(gizmoAxis(l),b.forward)>dot(gizmoAxis(rr),b.forward);});
-    const uint32_t colors[3]={rgba(232,102,95),rgba(134,207,108),rgba(95,151,238)};
-    for(const int arm:order) {
-        const float3 a=gizmoAxis(arm);
-        const bool negative=(arm&1)!=0;
-        const uint32_t col=negative?rgba(111,127,150):colors[arm/2];
-        const float ax=dot(a,b.right)*r,ay=-dot(a,b.up)*r;
-        const float len=std::hypot(ax,ay);
-        const float tx=g.cx+ax,ty=g.cy+ay;
-        if(len<=4*u){disc(tx,ty,7*u,col,16);continue;}
-        const float ux=ax/len,uy=ay/len;
-        const float cone=std::min(len,std::max(7*u,15*u*len/r));
-        const float bx=tx-ux*cone,by=ty-uy*cone,half=6*u;
-        segment(g.cx,g.cy,bx,by,2.4f*u,col);
-        tri(tx,ty,bx-uy*half,by+ux*half,bx+uy*half,by-ux*half,col);
-        if(negative)continue;
-        // Axis letter beyond the tip, drawn as strokes.
-        const float lx=tx+ux*9*u,ly=ty+uy*9*u,h=3.6f*u,w=2.4f*u,st=1.6f*u;
-        if(arm/2==0){segment(lx-w,ly-h,lx+w,ly+h,st,col);segment(lx+w,ly-h,lx-w,ly+h,st,col);}
-        else if(arm/2==1){segment(lx-w,ly-h,lx,ly,st,col);segment(lx+w,ly-h,lx,ly,st,col);segment(lx,ly,lx,ly+h,st,col);}
-        else{segment(lx-w,ly-h,lx+w,ly-h,st,col);segment(lx+w,ly-h,lx-w,ly+h,st,col);segment(lx-w,ly+h,lx+w,ly+h,st,col);}
-    }
-    // Centre square: click toggles Persp/Iso (highlighted while Iso).
-    const float c=6.5f*u;
-    quad(g.cx-c,g.cy-c,g.cx+c,g.cy-c,g.cx+c,g.cy+c,g.cx-c,g.cy+c,
-         view.ortho?rgba(130,181,255):rgba(214,224,240));
+    Overlay2D{renderer_,view,W,H,view.ortho?0.5f:view.zNear*1.5f}.triangles(
+        fledge::cornerAxesDrawing(W,H,view.yaw,view.pitch,view.ortho));
 }
 
-void StudioScene::orbit(float dx, float dy) {
+fledge::OrbitView StudioScene::orbitView() const { return {camera_.target,camera_.distance,camera_.yaw,camera_.pitch}; }
+void StudioScene::setOrbitView(const fledge::OrbitView& view) {
     tween_.active=false;
+    camera_.target=view.target;camera_.distance=view.distance;camera_.yaw=view.yaw;camera_.pitch=view.pitch;
+}
+void StudioScene::orbit(float dx, float dy) {
     if(autoIso_){camera_.ortho=false;autoIso_=false;}
     // Unity: drag right turns the view right, drag up looks up (pivot stays centred).
-    camera_.yaw -= dx * 0.007f;
-    camera_.pitch = std::clamp(camera_.pitch + dy * 0.007f, -1.52f, 1.52f);
+    setOrbitView(fledge::orbited(orbitView(),dx,dy));
 }
 void StudioScene::zoom(float wheel) {
-    tween_.active=false;
+    auto view=orbitView();
+    // The character is normalized to two units. Preserve the eye-level
+    // orbit pivot instead of pushing it forward at the world camera limit.
+    if(facialMode_)view=fledge::zoomed(view,wheel,.22f,12.f,false);
+    else if(materialMode_&&macroPreviewPlane_)view=fledge::zoomed(view,wheel,1e-5f,std::max(.1f,macroPreviewHalfExtent_*8.f),false);
+    else if(caveGlobeRequested()){view=fledge::zoomed(view,wheel,12.f,100.f,false);view.target={0,0,0};}
     // Unity-like dolly: zoom toward the pivot; at the minimum distance keep
     // moving forward by pushing the pivot instead of stopping.
-    const float next=camera_.distance*std::exp(-wheel*0.035f);
-    if(facialMode_){
-        // The character is normalized to two units. Preserve the eye-level
-        // orbit pivot instead of pushing it forward at the world camera limit.
-        camera_.distance=std::clamp(next,.22f,12.f);
-        return;
-    }
-    if(materialMode_&&macroPreviewPlane_){
-        camera_.distance=std::clamp(next,1e-5f,std::max(.1f,macroPreviewHalfExtent_*8.f));
-        return;
-    }
-    if(caveGlobeRequested()){camera_.target={0,0,0};camera_.distance=std::clamp(next,12.f,100.f);return;}
-    constexpr float kMinDistance=2.0f;
-    if(next<kMinDistance && wheel>0) {
-        const float cp=std::cos(camera_.pitch),sp=std::sin(camera_.pitch);
-        const float3 forward{-std::sin(camera_.yaw)*cp,-sp,-std::cos(camera_.yaw)*cp};
-        camera_.target+=forward*std::max(0.02f,kMinDistance*(1.0f-std::exp(-wheel*0.035f)));
-        camera_.distance=kMinDistance;
-        return;
-    }
-    camera_.distance = std::clamp(next, kMinDistance, 100000.0f);
+    else view=fledge::zoomed(view,wheel,2.f,100000.f,true);
+    setOrbitView(view);
 }
 void StudioScene::look(float dx, float dy) {
     // First-person free look preserves the camera's world-space eye instead
     // of orbiting around its target. WASD movement then translates the eye.
-    tween_.active=false;
     if(autoIso_){camera_.ortho=false;autoIso_=false;}
-    const float3 position=camera_.eye();
-    camera_.yaw -= dx*0.007f;   // Unity: drag right looks right, drag up looks up
-    camera_.pitch=std::clamp(camera_.pitch+dy*0.007f,-1.52f,1.52f);
-    const float cp=std::cos(camera_.pitch),sp=std::sin(camera_.pitch);
-    const float3 fromTarget{std::sin(camera_.yaw)*cp,sp,std::cos(camera_.yaw)*cp};
-    camera_.target=position-fromTarget*camera_.distance;
+    setOrbitView(fledge::looked(orbitView(),camera_.eye(),dx,dy));
 }
-void StudioScene::pan(float dx, float dy) {
-    // Editor navigation follows camera orientation, not RTS ground-plane input.
-    tween_.active=false;
-    const float speed=std::max(0.005f,camera_.distance*0.0018f);
-    const float yaw=camera_.yaw;
-    const float3 right{std::cos(yaw),0,-std::sin(yaw)};
-    const float3 up{-std::sin(yaw)*std::sin(camera_.pitch),
-                    std::cos(camera_.pitch),
-                    -std::cos(yaw)*std::sin(camera_.pitch)};
-    camera_.target += right*(-dx*speed) + up*(dy*speed);
-}
-void StudioScene::move(float right, float up, float forward) {
-    tween_.active=false;
-    const float speed=std::max(0.025f,camera_.distance*0.045f);
-    const float yaw=camera_.yaw;
-    const float3 side{std::cos(yaw),0,-std::sin(yaw)};
-    const float3 ahead{-std::sin(yaw)*std::cos(camera_.pitch),
-                       -std::sin(camera_.pitch),
-                       -std::cos(yaw)*std::cos(camera_.pitch)};
-    camera_.target += (side*right + float3{0,1,0}*up + ahead*forward)*speed;
-}
+// Editor navigation follows camera orientation, not RTS ground-plane input.
+void StudioScene::pan(float dx, float dy) { setOrbitView(fledge::panned(orbitView(),dx,dy)); }
+void StudioScene::move(float right, float up, float forward) { setOrbitView(fledge::walked(orbitView(),right,up,forward)); }
 const editor::TerrainTileSurface* StudioScene::groundTiles(const editor::MapDoc& map,std::optional<editor::TerrainTileSurface>& dragSurface) {
     auto& tiles=drag_.id.empty()?terrainTileSurface_:dragSurface;
     if(!tiles && map.data.extra.getStr("terrainPresentation")=="entities"){
@@ -6659,7 +6197,7 @@ uint64_t StudioScene::frameSignature(int width,int height,const editor::MapDoc& 
     ids(selection_);ids(hidden_);text(hover_);
     value(natureLayers_.triggerAreas);value(natureLayers_.modelDebugMode);value(natureLayers_.strataColor);value(natureLayers_.strataBounds);value(natureLayers_.strataWire);value(natureLayers_.strataFill);value(natureLayers_.strataRoutes);value(erosionHighlight_);value(natureLayers_.erosionZones);value(natureLayers_.terraTreeWind);value(natureLayers_.terraSlope);value(natureLayers_.terraSlopeAtTarget);value(natureLayers_.nereidFlow);value(natureLayers_.nereidAllWater);value(tool_);value(localSpace_);value(gizmosVisible_);value(natureLayers_.radius);value(natureLayers_.spacing);value(natureLayers_.physisWind);value(natureLayers_.physisFire);value(fieldOutlines_.get());value(heatmapTiles_.get());value(natureFrame_.get());value(worldAxes_);value(objectBounds_);value(selectionBoxVisible_);value(snapEnabled_);value(pivotSnap_);value(orientationGizmo_);
     value(drag_.axis);value(drag_.tool);text(drag_.id);vec(drag_.moveOffset);value(drag_.value);
-    value(drag_.accumulated);value(drag_.lastAngle);value(drag_.snapping);
+    value(drag_.accumulated);value(drag_.lastAngle);value(drag_.snapping!=0);
     value(marquee_.on);value(marquee_.x0);value(marquee_.y0);value(marquee_.x1);value(marquee_.y1);
     value(wind_.revision);value(wind_.enabled);value(wind_.speed);value(wind_.directionDeg);
     value(wind_.gust);value(wind_.scale);value(wind_.debug);

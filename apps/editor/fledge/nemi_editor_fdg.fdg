@@ -4,6 +4,7 @@ use atlas_mesh
 use atlas_pack
 use cells as layers
 use ground
+use handles
 use picking
 use pictures
 use plant
@@ -379,4 +380,52 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_ray_boxes) fn ray_boxes(ray: picking.Ray, all: [picking.PickBox]) -> picking.PickHit {
 	return picking.boxes(ray, all)
+}
+
+@export(nemi_editor_fdg_handles_hit) fn handles_hit(m: [f32], eye: handles.HandleEye, of: handles.HandleSet, x, y: f32) -> int {
+	return handles.hit(m, eye, of, x, y)
+}
+
+@export(nemi_editor_fdg_handles_begin) fn handles_begin(m: [f32], eye: handles.HandleEye, of: handles.HandleSet, x, y: f32) -> handles.HandleDrag {
+	return handles.begin(m, eye, of, x, y)
+}
+
+@export(nemi_editor_fdg_handles_drag) fn handles_drag(m: [f32], eye: handles.HandleEye, from: handles.HandleDrag, x, y: f32, steps: handles.HandleSteps, pivots: [f32]) -> handles.HandleDrag {
+	return handles.drag(m, eye, from, x, y, steps, pivots)
+}
+
+@export(nemi_editor_fdg_handles_preview) fn handles_preview(d: handles.HandleDrag) -> [f32] {
+	return handles.preview(d)
+}
+
+@export(nemi_editor_fdg_handles_draw) fn handles_draw(m: [f32], eye: handles.HandleEye, of: handles.HandleSet, d: handles.HandleDrag, turn_step: f32) -> [handles.FlatTriangle] {
+	return handles.draw(m, eye, of, d, turn_step)
+}
+
+@export(nemi_editor_fdg_corner_hit) fn corner_hit(w, h, yaw, pitch, x, y: f32) -> int {
+	return handles.corner_hit(w, h, yaw, pitch, x, y)
+}
+
+@export(nemi_editor_fdg_corner_draw) fn corner_draw(w, h, yaw, pitch: f32, flat: bool) -> [handles.FlatTriangle] {
+	return handles.corner_draw(w, h, yaw, pitch, flat)
+}
+
+@export(nemi_editor_fdg_view_orbit) fn view_orbit(v: handles.OrbitView, dx, dy: f32) -> handles.OrbitView {
+	return handles.orbit(v, dx, dy)
+}
+
+@export(nemi_editor_fdg_view_look) fn view_look(v: handles.OrbitView, eye_x, eye_y, eye_z, dx, dy: f32) -> handles.OrbitView {
+	return handles.look(v, vec3(eye_x, eye_y, eye_z), dx, dy)
+}
+
+@export(nemi_editor_fdg_view_zoom) fn view_zoom(v: handles.OrbitView, wheel, least, most: f32, pushes: bool) -> handles.OrbitView {
+	return handles.zoom(v, wheel, least, most, pushes)
+}
+
+@export(nemi_editor_fdg_view_pan) fn view_pan(v: handles.OrbitView, dx, dy: f32) -> handles.OrbitView {
+	return handles.pan(v, dx, dy)
+}
+
+@export(nemi_editor_fdg_view_walk) fn view_walk(v: handles.OrbitView, right, up, ahead: f32) -> handles.OrbitView {
+	return handles.walk(v, right, up, ahead)
 }

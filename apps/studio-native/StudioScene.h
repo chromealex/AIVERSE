@@ -31,6 +31,7 @@
 #include <optional>
 #include "apps/studio-native/StudioRegionBorders.h"
 #include "apps/studio-native/StudioModelPicking.h"
+#include "apps/editor/fledge/Handles.h"
 #include "apps/studio-native/StudioDocumentVisuals.h"
 #include "apps/studio-native/StudioPlanetPreview.h"
 #include "apps/studio-native/StudioPlanetProcessOverlays.h"
@@ -426,7 +427,7 @@ public:
     void activateOrientationGizmo(int hit);
     // Transform tools on the selected object (Unity Q/W/E/R). Coordinates in the
     // caller's view units (points) with the view size; same as pick().
-    enum class TransformTool { View = 0, Move = 1, Rotate = 2, Scale = 3 };
+    using TransformTool = fledge::HandleTool;
     void setTransformTool(TransformTool tool);
     TransformTool transformTool() const { return tool_; }
     void setLocalSpace(bool local) { localSpace_ = local; }
@@ -909,14 +910,9 @@ private:
     bool worldAxes_ = false, objectBounds_ = false, selectionBoxVisible_ = true;
     bool localSpace_ = false, gizmosVisible_ = true, snapEnabled_ = false;
     float snapMove_ = 1.0f, snapRotate_ = 15.0f, snapScale_ = 0.1f;
-    struct TransformDrag {
-        int axis = -1; TransformTool tool = TransformTool::Move; std::string id;
-        render::float3 pivot{}, dir{}; render::float3 axes[3]{};
+    struct TransformDrag : fledge::HandleDrag {
+        std::string id;
         std::optional<uint64_t> expectedRevision;
-        float startT = 0, startX = 0, lengthPx = 1, worldLength = 1, value = 0;
-        float startAngle = 0, lastAngle = 0, accumulated = 0; bool facing = false; render::float2 screenPivot{};
-        render::float3 planeNormal{}, startHit{}, moveOffset{}; // Move: world offset (axis or plane)
-        render::float3 startVec{}; bool snapping = false;     // Rotate: ring direction under the press, snap active
     } drag_;
     bool selectedIsLight_ = false, selectedAxesValid_ = false, selectedOrientedCollider_ = false;
     std::set<std::string> selection_, hidden_, locked_;
@@ -925,7 +921,9 @@ private:
     std::string hover_;
     struct Marquee { bool on = false; float x0 = 0, y0 = 0, x1 = 0, y1 = 0; } marquee_;
     render::float3 selectedAxes_[3]{{1,0,0},{0,1,0},{0,0,1}};
-    void handleAxes(render::float3 out[3]) const;
+    fledge::HandleSet handleSet() const;
+    fledge::OrbitView orbitView() const;
+    void setOrbitView(const fledge::OrbitView& view); // stops a flight of the camera
     render::mat4 dragPreview() const;
     std::string selectedId_;
     bool selectedPivotValid_ = false;

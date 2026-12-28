@@ -1,0 +1,121 @@
+// The Scene view of Studio: what the pointer meets (Picking.h), the handles of the selected object and the camera (Handles.h).
+#include "apps/editor/fledge/Handles.h"
+#include "apps/editor/fledge/Picking.h"
+#include "tests/TestCheck.h"
+#include <cmath>
+#include <cstdio>
+#include <limits>
+
+using namespace nemi;
+using render::float2;
+using render::float3;
+
+namespace {
+bool near(float a, float b, float by = 1e-3f) { return std::abs(a - b) <= by; }
+
+constexpr float W = 1200, H = 800;
+
+float2 spot(const render::Camera& camera, float3 at) {
+    float2 out;
+    NEMI_TEST_CHECK(camera.worldToScreen(at, W, H, out));
+    return out;
+}
+
+void picking() {
+    const float triangles[] = {-1, 0, -1, 1, 0, -1, 0, 0, 1, -1, 2, -1, 1, 2, -1, 0, 2, 1};
+    const fledge::Ray down{0, 5, 0, 0, -1, 0};
+    NEMI_TEST_CHECK(fledge::rayTriangles(down, triangles, 3, {}, 0, 1e-8f) == 3);
+    const uint32_t lower[] = {0, 1, 2};
+    NEMI_TEST_CHECK(fledge::rayTriangles(down, triangles, 3, lower, 0, 1e-8f) == 5);
+    NEMI_TEST_CHECK(std::isinf(fledge::rayTriangles({9, 5, 0, 0, -1, 0}, triangles, 3, {}, 0, 1e-8f)));
+    const fledge::PickBox boxes[] = {{0, 0, 0, 1, 1, 1, .7853982f}, {0, -4, 0, 9, 1, 9, 0}};
+    NEMI_TEST_CHECK(fledge::rayBoxes(down, boxes).number == 0);
+    const auto beside = fledge::rayBoxes({.9f, 5, .9f, 0, -1, 0}, boxes); // past the turned corner
+    NEMI_TEST_CHECK(beside.number == 1 && beside.distance == 8);
+    NEMI_TEST_CHECK(fledge::rayBoxes({std::numeric_limits<float>::quiet_NaN(), 0, 0, 0, 1, 0}, boxes).number == -1);
+}
+
+void dragging(bool flat) {
+    render::Camera camera;
+    camera.distance = 12;
+    camera.yaw = .5f;
+    camera.pitch = .6f;
+    camera.ortho = flat;
+    const fledge::HandleView view(camera, W, H);
+    fledge::HandleSet handles{{}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, fledge::HandleTool::Move, 0};
+    const fledge::HandleSteps free{1, 15, .1f, 0}, stepped{1, 15, .1f, 1};
+    NEMI_TEST_CHECK(fledge::handleHit(view, handles, 5, 5) == -1);
+    NEMI_TEST_CHECK(fledge::handleDragBegin(view, handles, 5, 5).axis == -1);
+
+    const auto from = spot(camera, {1, 0, 0}), to = spot(camera, {2.4f, 0, 0});
+    const auto start = fledge::handleDragBegin(view, handles, from.x, from.y);
+    NEMI_TEST_CHECK(start.axis == 0);
+    auto drag = fledge::handleDragged(view, start, to.x, to.y, free, {});
+    NEMI_TEST_CHECK(near(drag.moveOffset.x, 1.4f) && drag.moveOffset.y == 0 && drag.moveOffset.z == 0);
+    NEMI_TEST_CHECK(near(fledge::handlePreview(drag).transformPoint({1, 2, 3}).x, 2.4f));
+    NEMI_TEST_CHECK(fledge::handleDragged(view, start, to.x, to.y, stepped, {}).value == 1);
+    const float3 other[] = {{3, 1, 2}};
+    const auto there = spot(camera, other[0]);
+    NEMI_TEST_CHECK(fledge::handleDragged(view, start, there.x + 5, there.y, free, other).moveOffset.y == 1);
+    // more to draw with the reading
+    const auto idle = fledge::handleDrawing(view, handles, fledge::HandleDrag(), 15);
+    NEMI_TEST_CHECK(fledge::handleDrawing(view, handles, drag, 15).size() > idle.size());
+
+    handles.tool = fledge::HandleTool::Rotate;
+    const auto ring = [&](float angle) {
+        const float r = start.worldLength;
+        return spot(camera, {r * std::cos(angle), 0, -r * std::sin(angle)});
+    };
+    const auto press = ring(-1.2f), release = ring(-.7f);
+    drag = fledge::handleDragBegin(view, handles, press.x, press.y);
+    NEMI_TEST_CHECK(drag.axis == 1);
+    drag = fledge::handleDragged(view, drag, release.x, release.y, stepped, {});
+    NEMI_TEST_CHECK(drag.value > 0 && near(std::remainder(drag.value, 15.f), 0));
+    NEMI_TEST_CHECK(!fledge::handleDrawing(view, handles, drag, 15).empty());
+
+    handles.tool = fledge::HandleTool::Scale;
+    const auto middle = spot(camera, {});
+    drag = fledge::handleDragBegin(view, handles, middle.x, middle.y);
+    NEMI_TEST_CHECK(drag.axis == 3);
+    drag = fledge::handleDragged(view, drag, middle.x + drag.lengthPx, middle.y, free, {});
+    NEMI_TEST_CHECK(near(drag.value, 2) && near(fledge::handlePreview(drag).transformPoint({1, 2, 3}).y, 4));
+}
+
+void corner() {
+    // looks along -z: the arm of x points to the right
+    const float r = std::min(W, H) * .065f, x = W - r * 1.75f, y = r * 1.75f;
+    NEMI_TEST_CHECK(fledge::cornerAxesHit(W, H, 0, 0, x, y) == 6);
+    NEMI_TEST_CHECK(fledge::cornerAxesHit(W, H, 0, 0, x + r, y) == 0);
+    NEMI_TEST_CHECK(fledge::cornerAxesHit(W, H, 0, 0, x, y - r) == 2);
+    NEMI_TEST_CHECK(fledge::cornerAxesHit(W, H, 0, 0, 10, 10) == -1);
+    NEMI_TEST_CHECK(!fledge::cornerAxesDrawing(W, H, .3f, .4f, true).empty());
+}
+
+void camera() {
+    render::Camera at;
+    const auto put = [&](const fledge::OrbitView& v) {
+        at.target = v.target;
+        at.distance = v.distance;
+        at.yaw = v.yaw;
+        at.pitch = v.pitch;
+    };
+    const fledge::OrbitView view{{1, 2, 3}, 10, .4f, .5f};
+    put(view);
+    const auto eye = at.eye();
+    put(fledge::looked(view, eye, 30, -20));
+    NEMI_TEST_CHECK(near(at.eye().x, eye.x) && near(at.eye().y, eye.y) && near(at.eye().z, eye.z) && at.yaw != view.yaw);
+    NEMI_TEST_CHECK(fledge::orbited(view, 0, 1e6f).pitch == 1.52f);
+    NEMI_TEST_CHECK(fledge::zoomed(view, 3, 2, 100, true).distance < 10 && fledge::zoomed(view, 1000, 2, 100, false).distance == 2);
+    NEMI_TEST_CHECK(fledge::zoomed(view, 1000, 2, 100, true).target.y < 2); // goes on ahead, down
+    NEMI_TEST_CHECK(fledge::panned(view, 0, 5).target.y > 2 && near(fledge::walked(view, 0, 1, 0).target.y, 2.45f));
+}
+} // namespace
+
+int main() {
+    picking();
+    dragging(false);
+    dragging(true);
+    corner();
+    camera();
+    std::puts("studio scene: passed");
+}

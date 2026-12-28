@@ -227,6 +227,82 @@ FL_STATIC_ASSERT(sizeof(PickHit) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(PickHit) == 4);
 FL_STATIC_ASSERT(offsetof(PickHit, number) == 0);
 FL_STATIC_ASSERT(offsetof(PickHit, distance) == 4);
+typedef struct vec3 { float x; float y; float z; } vec3; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(vec3) == 12);
+FL_STATIC_ASSERT(FL_ALIGNOF(vec3) == 4);
+FL_STATIC_ASSERT(offsetof(vec3, x) == 0);
+FL_STATIC_ASSERT(offsetof(vec3, y) == 4);
+FL_STATIC_ASSERT(offsetof(vec3, z) == 8);
+typedef struct HandleEye { vec3 at; vec3 ahead; float w; float h; float half; float slope; int32_t flat; } HandleEye; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(HandleEye) == 44);
+FL_STATIC_ASSERT(FL_ALIGNOF(HandleEye) == 4);
+FL_STATIC_ASSERT(offsetof(HandleEye, at) == 0);
+FL_STATIC_ASSERT(offsetof(HandleEye, ahead) == 12);
+FL_STATIC_ASSERT(offsetof(HandleEye, w) == 24);
+FL_STATIC_ASSERT(offsetof(HandleEye, h) == 28);
+FL_STATIC_ASSERT(offsetof(HandleEye, half) == 32);
+FL_STATIC_ASSERT(offsetof(HandleEye, slope) == 36);
+FL_STATIC_ASSERT(offsetof(HandleEye, flat) == 40);
+typedef struct HandleAxes { vec3 x; vec3 y; vec3 z; } HandleAxes; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(HandleAxes) == 36);
+FL_STATIC_ASSERT(FL_ALIGNOF(HandleAxes) == 4);
+FL_STATIC_ASSERT(offsetof(HandleAxes, x) == 0);
+FL_STATIC_ASSERT(offsetof(HandleAxes, y) == 12);
+FL_STATIC_ASSERT(offsetof(HandleAxes, z) == 24);
+typedef struct HandleSet { vec3 pivot; HandleAxes axes; int32_t tool; int32_t upright; } HandleSet; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(HandleSet) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(HandleSet) == 4);
+FL_STATIC_ASSERT(offsetof(HandleSet, pivot) == 0);
+FL_STATIC_ASSERT(offsetof(HandleSet, axes) == 12);
+FL_STATIC_ASSERT(offsetof(HandleSet, tool) == 48);
+FL_STATIC_ASSERT(offsetof(HandleSet, upright) == 52);
+typedef struct HandleDrag { vec3 pivot; vec3 dir; HandleAxes axes; vec3 normal; vec3 start_hit; vec3 start_dir; vec3 move; float start_t; float start_x; float length_px; float reach; float last_angle; float turned; float center_x; float center_y; float value; int32_t axis; int32_t tool; int32_t facing; int32_t snapping; } HandleDrag; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(HandleDrag) == 160);
+FL_STATIC_ASSERT(FL_ALIGNOF(HandleDrag) == 4);
+FL_STATIC_ASSERT(offsetof(HandleDrag, pivot) == 0);
+FL_STATIC_ASSERT(offsetof(HandleDrag, dir) == 12);
+FL_STATIC_ASSERT(offsetof(HandleDrag, axes) == 24);
+FL_STATIC_ASSERT(offsetof(HandleDrag, normal) == 60);
+FL_STATIC_ASSERT(offsetof(HandleDrag, start_hit) == 72);
+FL_STATIC_ASSERT(offsetof(HandleDrag, start_dir) == 84);
+FL_STATIC_ASSERT(offsetof(HandleDrag, move) == 96);
+FL_STATIC_ASSERT(offsetof(HandleDrag, start_t) == 108);
+FL_STATIC_ASSERT(offsetof(HandleDrag, start_x) == 112);
+FL_STATIC_ASSERT(offsetof(HandleDrag, length_px) == 116);
+FL_STATIC_ASSERT(offsetof(HandleDrag, reach) == 120);
+FL_STATIC_ASSERT(offsetof(HandleDrag, last_angle) == 124);
+FL_STATIC_ASSERT(offsetof(HandleDrag, turned) == 128);
+FL_STATIC_ASSERT(offsetof(HandleDrag, center_x) == 132);
+FL_STATIC_ASSERT(offsetof(HandleDrag, center_y) == 136);
+FL_STATIC_ASSERT(offsetof(HandleDrag, value) == 140);
+FL_STATIC_ASSERT(offsetof(HandleDrag, axis) == 144);
+FL_STATIC_ASSERT(offsetof(HandleDrag, tool) == 148);
+FL_STATIC_ASSERT(offsetof(HandleDrag, facing) == 152);
+FL_STATIC_ASSERT(offsetof(HandleDrag, snapping) == 156);
+typedef struct HandleSteps { float move; float turn; float scale; int32_t on; } HandleSteps; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(HandleSteps) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(HandleSteps) == 4);
+FL_STATIC_ASSERT(offsetof(HandleSteps, move) == 0);
+FL_STATIC_ASSERT(offsetof(HandleSteps, turn) == 4);
+FL_STATIC_ASSERT(offsetof(HandleSteps, scale) == 8);
+FL_STATIC_ASSERT(offsetof(HandleSteps, on) == 12);
+typedef struct FlatTriangle { float ax; float ay; float bx; float by; float cx; float cy; uint32_t color; } FlatTriangle; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(FlatTriangle) == 28);
+FL_STATIC_ASSERT(FL_ALIGNOF(FlatTriangle) == 4);
+FL_STATIC_ASSERT(offsetof(FlatTriangle, ax) == 0);
+FL_STATIC_ASSERT(offsetof(FlatTriangle, ay) == 4);
+FL_STATIC_ASSERT(offsetof(FlatTriangle, bx) == 8);
+FL_STATIC_ASSERT(offsetof(FlatTriangle, by) == 12);
+FL_STATIC_ASSERT(offsetof(FlatTriangle, cx) == 16);
+FL_STATIC_ASSERT(offsetof(FlatTriangle, cy) == 20);
+FL_STATIC_ASSERT(offsetof(FlatTriangle, color) == 24);
+typedef struct OrbitView { vec3 target; float distance; float yaw; float pitch; } OrbitView; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(OrbitView) == 24);
+FL_STATIC_ASSERT(FL_ALIGNOF(OrbitView) == 4);
+FL_STATIC_ASSERT(offsetof(OrbitView, target) == 0);
+FL_STATIC_ASSERT(offsetof(OrbitView, distance) == 12);
+FL_STATIC_ASSERT(offsetof(OrbitView, yaw) == 16);
+FL_STATIC_ASSERT(offsetof(OrbitView, pitch) == 20);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -291,6 +367,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u32) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_PickBox
 typedef struct { PickBox *ptr; int64_t len; } fl_arr_PickBox;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PickBox) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_FlatTriangle
+#define FL_TYPE_fl_arr_FlatTriangle
+typedef struct { FlatTriangle *ptr; int64_t len; } fl_arr_FlatTriangle;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FlatTriangle) == FL_ALIGNOF(int64_t));
 #endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
@@ -423,6 +504,21 @@ bool nemi_editor_fdg_lua_defines(fl_str s, fl_str name);
 float nemi_editor_fdg_ray_triangles(Ray ray, fl_arr_f32 corners, int32_t size, fl_arr_u32 order, float edge, float flat);
 float nemi_editor_fdg_ray_box(Ray ray, PickBox box);
 PickHit nemi_editor_fdg_ray_boxes(Ray ray, fl_arr_PickBox all);
+int32_t nemi_editor_fdg_handles_hit(fl_arr_f32 m, HandleEye eye, HandleSet of, float x, float y);
+HandleDrag nemi_editor_fdg_handles_begin(fl_arr_f32 m, HandleEye eye, HandleSet of, float x, float y);
+HandleDrag nemi_editor_fdg_handles_drag(fl_arr_f32 m, HandleEye eye, HandleDrag from, float x, float y, HandleSteps steps, fl_arr_f32 pivots);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_f32 nemi_editor_fdg_handles_preview(HandleDrag d);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_FlatTriangle nemi_editor_fdg_handles_draw(fl_arr_f32 m, HandleEye eye, HandleSet of, HandleDrag d, float turn_step);
+int32_t nemi_editor_fdg_corner_hit(float w, float h, float yaw, float pitch, float x, float y);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_FlatTriangle nemi_editor_fdg_corner_draw(float w, float h, float yaw, float pitch, bool flat);
+OrbitView nemi_editor_fdg_view_orbit(OrbitView v, float dx, float dy);
+OrbitView nemi_editor_fdg_view_look(OrbitView v, float eye_x, float eye_y, float eye_z, float dx, float dy);
+OrbitView nemi_editor_fdg_view_zoom(OrbitView v, float wheel, float least, float most, bool pushes);
+OrbitView nemi_editor_fdg_view_pan(OrbitView v, float dx, float dy);
+OrbitView nemi_editor_fdg_view_walk(OrbitView v, float right, float up, float ahead);
 
 #ifdef __cplusplus
 }
