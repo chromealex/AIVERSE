@@ -56,7 +56,6 @@ def main():
         shutil.copy(source / name, web / name)
     shutil.copy(modules / "three/LICENSE", web / "THREE-LICENSE.txt")
     shutil.copy(root / "LICENSE", web / "Nemi-LICENSE.txt")
-    shutil.copy(root / "third_party/zstd/LICENSE", web / "ZSTD-LICENSE.txt")
     shutil.copy(root / "third_party/stb/LICENSE.txt", web / "STB-LICENSE.txt")
     print(web / "index.html")
 

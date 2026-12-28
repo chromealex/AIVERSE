@@ -1,7 +1,7 @@
 #include "StrataDiskPages.h"
 #include "engine/core/HashPrimitives.h"
 #include "StrataStreamingCoordinator.h"
-#include "third_party/zstd/zstd.h"
+#include "engine/fledge/Zstd.h"
 #include <algorithm>
 #include <atomic>
 #include <array>
@@ -286,24 +286,14 @@ bool decodeCompact(const uint8_t* raw,uint32_t n,uint32_t m,const Grid& grid,Mes
     }
     return true;
 }
-bool compactCompressionAvailable() {
-#if NEMI_STRATA_ZSTD_WRITE
-    return true;
-#else
-    return false;
-#endif
-}
 // Stored page: one method byte, then the planes as they are or zstd'd.
 void packCompact(const std::vector<uint8_t>& raw,std::vector<uint8_t>& out) {
-#if NEMI_STRATA_ZSTD_WRITE
-    out.resize(1+ZSTD_compressBound(raw.size()));
-    const size_t got=ZSTD_compress(out.data()+1,out.size()-1,raw.data(),raw.size(),9);
-    if(!ZSTD_isError(got) && got<raw.size()){
-        out[0]=kZstdPlanes;
-        out.resize(1+got);
+    const std::string small=fledge::zstd({reinterpret_cast<const char*>(raw.data()),raw.size()},6);
+    if(!small.empty() && small.size()<raw.size()){
+        out.assign(1,kZstdPlanes);
+        out.insert(out.end(),small.begin(),small.end());
         return;
     }
-#endif
     out.resize(1+raw.size());
     out[0]=kStoredPlanes;
     if(!raw.empty())std::memcpy(out.data()+1,raw.data(),raw.size());
@@ -337,9 +327,7 @@ bool readPage(const std::string& path,const Entry& entry,MeshPage& out,
             raw.assign(stored.begin()+1,stored.end());
         }else if(stored[0]==kZstdPlanes){
             raw.resize(size_t(rawBytes));
-            const size_t got=ZSTD_decompress(raw.data(),raw.size(),
-                                              stored.data()+1,stored.size()-1);
-            if(ZSTD_isError(got) || got!=raw.size())return false;
+            if(!fledge::unzstd(stored.data()+1,stored.size()-1,raw.data(),raw.size()))return false;
         }else return false;
         if(!decodeCompact(raw.data(),entry.vertices,entry.count,*compact,page) ||
            !verifyPage(entry,page))
@@ -551,7 +539,6 @@ std::string DiskIndexPages::meshArchiveFilename(const std::string& key,
     return "mesh-"+std::to_string(hash)+"-"+archiveFilename(key);
 }
 
-bool DiskIndexPages::compactCompression() { return compactCompressionAvailable(); }
 
 namespace {
 void putDouble(std::ostream& out,double value) {

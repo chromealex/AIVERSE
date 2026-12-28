@@ -136,7 +136,7 @@ struct Options {
     bool estimate = false;    // --estimate: content packs and size-report.json only, no app build (editor Build window)
     bool checkEngineModules = false;
     bool pack = true;
-    int packLevel = 0;        // 0 = by config: 19 for Release, 3 for Debug
+    int packLevel = 0;        // 0 = by config: 9 for Release, 3 for Debug
     bool atlas = true;
     std::string profile;      // current target: selects the atlas page size
     Json gameJson;
@@ -664,7 +664,7 @@ fs::path contentPack(Options& o) {
     for (const auto& path : fixedImages) as.resizeFixes.erase(path);
     for (auto& m : as.warnings) info("предупреждение: " + m);
     nemi::pack::WriteOptions wo;
-    wo.level = o.packLevel ? o.packLevel : (o.config == "Debug" ? 3 : 19);
+    wo.level = o.packLevel ? o.packLevel : (o.config == "Debug" ? 3 : 9);
     wo.threads = o.jobs;
     wo.levelRules = levelRules;
     if (protectionOn(o)) { wo.encrypt = true; wo.key = protectedKey(o); info("защищённая сборка: ресурсы шифруются (keySource: " + keySourceOf(o) + ")"); }
@@ -1864,7 +1864,7 @@ void usage() {
                  "                [--markup-release]  (MARKUP, LivePatch and the bridge client also in Release: testers only, never with protection; game.json markup.release)\n"
                  "                [--ar] [--ar-probe]  (phone AR, game.json xr.ar: iOS ARKit; Android ARCore, needs ARCORE_SDK_DIR = arcore-android-sdk clone;\n"
                  "                                      --ar-probe logs AR tracking/planes to the console / logcat nemi-ar)\n"
-                 "                [--no-pack] [--pack-level 1..22] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
+                 "                [--no-pack] [--pack-level 1..9] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
                  "                [--shader-warmup all|visible|after-first-frame]  (web: shader links before the first map frame)\n"
               "                [--plugins name,name]   (native plugins; default: game.json \"plugins\")\n"
                  "                [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]\n"

@@ -128,7 +128,7 @@ nemibuild --project ... --target web --install-missing   # поставить и
 
 ```bash
 nemibuild ... --no-pack          # класть папки как есть (отладка)
-nemibuild ... --pack-level 9     # уровень zstd (по умолчанию 19 для Release, 3 для Debug)
+nemibuild ... --pack-level 9     # уровень zstd (по умолчанию 9 для Release, 3 для Debug)
 
 assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # собрать пак вручную
 assetpipe list content.rpak       # файлы, размеры, сжатие

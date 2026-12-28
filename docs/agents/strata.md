@@ -743,9 +743,7 @@ upload. GPU-TWIN: not applicable, page residency is control and I/O code.
 Compact pages (version 3, `MeshPageCodec::Compact`): one archive-wide grid
 for positions (24 bit) and UVs (20 bit) written after the directory, so shared
 border records decode identically in every page; octahedral 2×16-bit normals
-and tangents; delta-coded byte planes, zstd per page when the build has the
-encoder (`NEMI_STRATA_ZSTD_WRITE`, from `nemi_zstd`, which
-`NEMI_ZSTD_ENCODER=ON` also brings into packaged builds). Directory
+and tangents; delta-coded byte planes, zstd per page. Directory
 offsets are contiguous and a page's stored size is the gap to the next one.
 Owner rules: checksums cover decoded records (the writer decodes before
 hashing); never key a grid per page; staging budgets stay on decoded bytes.

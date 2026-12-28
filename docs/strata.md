@@ -2843,12 +2843,9 @@ free between pages:
 
 Because every page uses the same grid, a border vertex that two pages share
 decodes to the same floats in both. Each field is delta coded against the
-previous record and split into byte planes. Where the writer has the zstd
-encoder, each page is then compressed on its own. Host tool and test builds
-have it; a packaged game enables it with `-DNEMI_ZSTD_ENCODER=ON`
-(`DiskIndexPages::compactCompression()` reports it). Without the encoder the
-planes are stored uncompressed (45 bytes per vertex instead of 60). Every
-build can read both forms.
+previous record and split into byte planes. Each page is then
+compressed on its own with zstd; a page that does not get smaller stays as planes
+(45 bytes per vertex instead of 60).
 
 The checksum covers the decoded records, so a damaged page fails its read
 like any other. The staging budget still counts decoded bytes. On the lunar

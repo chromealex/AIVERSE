@@ -319,7 +319,7 @@ void registerSplatOps(Workspace& ws) {
             const fs::path out = resolveIn(ws, p.getStr("out"));
             if (lowerExt(out) != ".aspl") throw std::runtime_error("out must be a .aspl file");
             sp::SplatAsplWriteOptions wo;
-            wo.compress = p.getBool("compress", true) && sp::splatAsplCanCompress();
+            wo.compress = p.getBool("compress", true);
             std::vector<uint8_t> bytes;
             std::string err;
             const uint32_t before = r.cloud.count;

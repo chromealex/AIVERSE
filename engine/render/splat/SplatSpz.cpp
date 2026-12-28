@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "third_party/zstd/zstd.h"
+#include "engine/fledge/Zstd.h"
 
 // stb_image with static linkage only for its zlib inflater (other TUs carry their own copies).
 #define STB_IMAGE_STATIC
@@ -133,8 +133,7 @@ bool readNgsp(std::span<const uint8_t> file, Packed& p, const SplatImportOptions
         const uint64_t compressed = le64(file.data() + toc + i * 16), uncompressed = le64(file.data() + toc + i * 16 + 8);
         if (uncompressed != dests[i]->size()) { error = "SPZ stream size mismatch"; return false; }
         if (offset > file.size() || compressed > file.size() - offset) { error = "SPZ stream is truncated"; return false; }
-        const size_t got = ZSTD_decompress(dests[i]->data(), dests[i]->size(), file.data() + offset, size_t(compressed));
-        if (ZSTD_isError(got) || got != dests[i]->size()) { error = "SPZ zstd stream failed to decode"; return false; }
+        if (!fledge::unzstd(file.data() + offset, size_t(compressed), dests[i]->data(), dests[i]->size())) { error = "SPZ zstd stream failed to decode"; return false; }
         offset += compressed;
     }
     return true;

@@ -78,62 +78,62 @@ if(NEMI_VIVID_SCULPT_BENCH)
     add_executable(nemi_vivid_sculpt_pick_bench
         ${PROJECT_SOURCE_DIR}/tools/vivid-creator/sculpt_pick_bench.cpp)
     target_link_libraries(nemi_vivid_sculpt_pick_bench PRIVATE
-        nemi_vivid_human nemi_zstd_dec)
+        nemi_vivid_human)
     target_compile_features(nemi_vivid_sculpt_pick_bench PRIVATE cxx_std_20)
 endif()
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_vivid_human_rig_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_rig.cpp)
-    target_link_libraries(nemi_vivid_human_rig_tests PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_human_rig_tests PRIVATE nemi_vivid_human)
     add_test(NAME vivid_human_rig COMMAND nemi_vivid_human_rig_tests)
 
     add_executable(nemi_vivid_metahuman_adapter_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/metahuman_adapter.cpp)
-    target_link_libraries(nemi_vivid_metahuman_adapter_tests PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_metahuman_adapter_tests PRIVATE nemi_vivid_human)
     add_test(NAME vivid_metahuman_adapter COMMAND nemi_vivid_metahuman_adapter_tests)
     add_executable(nemi_vivid_metahuman_gpu_limits_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/metahuman_gpu_limits.cpp)
-    target_link_libraries(nemi_vivid_metahuman_gpu_limits_tests PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_metahuman_gpu_limits_tests PRIVATE nemi_vivid_human)
     add_test(NAME vivid_metahuman_gpu_limits COMMAND nemi_vivid_metahuman_gpu_limits_tests)
 
     add_executable(nemi_vivid_human_lod_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_lod.cpp)
-    target_link_libraries(nemi_vivid_human_lod_tests PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_human_lod_tests PRIVATE nemi_vivid_human)
     add_test(NAME vivid_human_lod COMMAND nemi_vivid_human_lod_tests)
 
     add_executable(nemi_vivid_human_appearance_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_appearance.cpp)
-    target_link_libraries(nemi_vivid_human_appearance_tests PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_human_appearance_tests PRIVATE nemi_vivid_human)
 
     add_executable(nemi_vivid_human_hair_fringe_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_hair_fringe.cpp)
-    target_link_libraries(nemi_vivid_human_hair_fringe_tests PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_human_hair_fringe_tests PRIVATE nemi_vivid_human)
     add_test(NAME vivid_human_hair_fringe COMMAND nemi_vivid_human_hair_fringe_tests)
 
     add_executable(nemi_vivid_human_import_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_import.cpp)
-    target_link_libraries(nemi_vivid_human_import_tests PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_human_import_tests PRIVATE nemi_vivid_human)
     add_test(NAME vivid_human_import COMMAND nemi_vivid_human_import_tests)
 
     add_executable(nemi_vivid_human_figure_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_figure.cpp)
-    target_link_libraries(nemi_vivid_human_figure_tests PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_human_figure_tests PRIVATE nemi_vivid_human)
     add_test(NAME vivid_human_figure COMMAND nemi_vivid_human_figure_tests)
     # Walk-cycle measurement on captured BVH walks (third-party clips, never committed): seam and stance
     # slip after retargeting to the VIVID figure. Not a CTest: the clip directory is an argument.
     add_executable(nemi_vivid_mocap_walk_measure
         ${PROJECT_SOURCE_DIR}/tests/vivid/mocap_walk_measure.cpp)
-    target_link_libraries(nemi_vivid_mocap_walk_measure PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_mocap_walk_measure PRIVATE nemi_vivid_human)
 
     add_executable(nemi_vivid_human_creator_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_creator.cpp)
-    target_link_libraries(nemi_vivid_human_creator_tests PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_human_creator_tests PRIVATE nemi_vivid_human)
     add_test(NAME vivid_human_creator COMMAND nemi_vivid_human_creator_tests)
 
     add_executable(nemi_vivid_human_dna_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_dna.cpp)
-    target_link_libraries(nemi_vivid_human_dna_tests PRIVATE nemi_vivid_human nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_human_dna_tests PRIVATE nemi_vivid_human)
     add_test(NAME vivid_human_dna COMMAND nemi_vivid_human_dna_tests)
 
     add_executable(nemi_vivid_face_tests ${PROJECT_SOURCE_DIR}/tests/vivid/face.cpp)
@@ -153,7 +153,7 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME vivid_gpu_contract COMMAND nemi_vivid_gpu_contract_tests)
 
     add_executable(nemi_vivid_motionweave_tests ${PROJECT_SOURCE_DIR}/tests/vivid/motionweave_bridge.cpp)
-    target_link_libraries(nemi_vivid_motionweave_tests PRIVATE nemi_vivid_motionweave nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_motionweave_tests PRIVATE nemi_vivid_motionweave)
     add_test(NAME vivid_motionweave_bridge COMMAND nemi_vivid_motionweave_tests)
 
     # Real Metal execution/readback, separate from the fake-RHI GPU contract.
@@ -203,7 +203,7 @@ if(NEMI_BUILD_TESTS)
             ${PROJECT_SOURCE_DIR}/tests/vivid/metal_sculpt_id.mm
             PROPERTIES COMPILE_FLAGS "-fobjc-arc")
         target_link_libraries(nemi_vivid_metal_sculpt_id_tests PRIVATE
-            nemi_vivid_human nemi_zstd_dec
+            nemi_vivid_human
             "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         set_target_properties(nemi_vivid_metal_sculpt_id_tests PROPERTIES
             OBJCXX_STANDARD 20
@@ -220,7 +220,7 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_vivid_human_retirement_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/human_retirement.cpp)
     target_link_libraries(nemi_vivid_human_retirement_tests PRIVATE
-        nemi_vivid_human nemi_vivid_actor nemi_zstd_dec NEMI::MotionWeave)
+        nemi_vivid_human nemi_vivid_actor NEMI::MotionWeave)
     add_test(NAME vivid_human_retirement
         COMMAND nemi_vivid_human_retirement_tests)
 
@@ -230,21 +230,21 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_vivid_cpu_actor_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/cpu_actor.cpp)
     target_link_libraries(nemi_vivid_cpu_actor_tests PRIVATE
-        nemi_vivid_actor nemi_zstd_dec)
+        nemi_vivid_actor)
     add_test(NAME vivid_cpu_actor COMMAND nemi_vivid_cpu_actor_tests)
 
     add_executable(nemi_vivid_actor_retirement_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/actor_retirement.cpp)
     target_link_libraries(nemi_vivid_actor_retirement_tests PRIVATE
-        nemi_vivid_actor nemi_zstd_dec)
+        nemi_vivid_actor)
     add_test(NAME vivid_actor_retirement COMMAND nemi_vivid_actor_retirement_tests)
 
     add_executable(nemi_vivid_vertex_override_tests
         ${PROJECT_SOURCE_DIR}/tests/vivid/render_vertex_override.cpp)
-    target_link_libraries(nemi_vivid_vertex_override_tests PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_vertex_override_tests PRIVATE nemi_models)
     add_test(NAME vivid_vertex_override COMMAND nemi_vivid_vertex_override_tests)
 
     add_executable(nemi_vivid_morph_tests ${PROJECT_SOURCE_DIR}/tests/vivid/morph_binding.cpp)
-    target_link_libraries(nemi_vivid_morph_tests PRIVATE nemi_vivid_render nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_morph_tests PRIVATE nemi_vivid_render)
     add_test(NAME vivid_morph_binding COMMAND nemi_vivid_morph_tests)
 endif()

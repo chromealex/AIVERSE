@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstring>
 
-#include "../../third_party/zstd/zstd.h"
+#include "engine/fledge/Zstd.h"
 
 namespace nemi::render {
 
@@ -462,11 +462,8 @@ bool parseKtx2(const std::string& bytes, CompressedImage& out, std::string& err)
                 err = where + "unexpected uncompressed size"; out = {}; return false;
             }
             dst.resize(size_t(expected));
-            const size_t actual = ZSTD_decompress(dst.data(), dst.size(), data + offset, size_t(length));
-            if (ZSTD_isError(actual) || actual != expected) {
-                err = where + "zstd: " +
-                      (ZSTD_isError(actual) ? ZSTD_getErrorName(actual) : "size mismatch");
-                out = {}; return false;
+            if (!fledge::unzstd(data + offset, size_t(length), dst.data(), dst.size())) {
+                err = where + "zstd: damaged data or size mismatch"; out = {}; return false;
             }
         }
     }

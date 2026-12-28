@@ -3351,7 +3351,7 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
         const auto& level=params["level"];
         const auto value=level.toDouble();
         if (!level.isNumber() || value!=std::floor(value) || value<0 || value>22)
-            throw std::runtime_error("Choose a compression level from 1 to 22, or 0 for automatic.");
+            throw std::runtime_error("Choose a compression level from 1 to 9, or 0 for automatic.");
         if (value!=compression) {
             Json patch=Json::object();patch.set("path",str("packaging.level"));patch.set("value",level);
             const auto saved=ws_.call("set_manifest",patch);

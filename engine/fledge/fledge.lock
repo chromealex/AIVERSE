@@ -9,6 +9,7 @@ grid = { spec = "git+https://github.com/chromealex/fledge dir:packages/grid@ref:
 noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "noise" }
 bignum = { spec = "git+https://github.com/chromealex/fledge dir:packages/bignum@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "bignum" }
 graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "graphs" }
+zstd = { spec = "git+https://github.com/chromealex/fledge dir:packages/zstd@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "zstd" }
 
 [[package]]
 id = "decimate"
@@ -65,3 +66,11 @@ source = "git+https://github.com/chromealex/fledge"
 path = "packages/graphs"
 rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
 hash = "sha256-1cbe1cbbf9e1e6ce8fb0bdd22395896829b254b715142465933cd59d5d022a69"
+
+[[package]]
+id = "zstd"
+name = "zstd"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/zstd"
+rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
+hash = "sha256-fcc7ce00756c5dcc19cbcd2a1dda3bc614141366c275f5750091247c79e6adc2"

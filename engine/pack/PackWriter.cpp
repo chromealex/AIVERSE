@@ -14,7 +14,7 @@
 
 #include "Sha256.h"
 #include "engine/core/Hash.h"
-#include "third_party/zstd/zstd.h"
+#include "engine/fledge/Zstd.h"
 
 namespace fs = std::filesystem;
 
@@ -268,33 +268,21 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
     // Compress in parallel; each file is compressed independently, so output doesn't depend on
     // the thread count.
     std::atomic<size_t> next{0};
-    std::atomic<bool> failed{false};
     auto worker = [&]() {
-        ZSTD_CCtx* c = ZSTD_createCCtx();
-        ZSTD_CCtx_setParameter(c, ZSTD_c_compressionLevel, std::clamp(opt.level, 1, ZSTD_maxCLevel()));
-        ZSTD_CCtx_setParameter(c, ZSTD_c_checksumFlag, 1);
-        const int baseLevel = std::clamp(opt.level, 1, ZSTD_maxCLevel());
-        int curLevel = baseLevel;
         for (size_t k; (k = next++) < blobs.size();) {
             Blob& b = blobs[k];
             if (b.dupOf >= 0 || !opt.compress || b.raw.size() < kMinCompressSize || alreadyCompressed(inputs_[order[k]].path)) continue;
-            int level = baseLevel;
+            int level = std::max(opt.level, 1);
             for (auto& [glob, lv] : opt.levelRules)
                 if (globMatch(glob.c_str(), inputs_[order[k]].path.c_str())) { level = lv; break; }
             if (level <= 0) continue;                                   // stored as is
-            level = std::clamp(level, 1, ZSTD_maxCLevel());
-            if (level != curLevel) { ZSTD_CCtx_setParameter(c, ZSTD_c_compressionLevel, level); curLevel = level; }
-            std::string z(ZSTD_compressBound(b.raw.size()), '\0');
-            size_t n = ZSTD_compress2(c, z.data(), z.size(), b.raw.data(), b.raw.size());
-            if (ZSTD_isError(n)) { failed = true; break; }
-            if (worthIt(b.raw.size(), n)) { z.resize(n); b.stored = std::move(z); b.codec = Codec::Zstd; }
+            std::string z = fledge::zstd(b.raw, level);
+            if (!z.empty() && worthIt(b.raw.size(), z.size())) { b.stored = std::move(z); b.codec = Codec::Zstd; }
         }
-        ZSTD_freeCCtx(c);
     };
     unsigned nt = opt.threads ? opt.threads : std::max(1u, std::thread::hardware_concurrency());
     nt = unsigned(std::min<size_t>(nt, std::max<size_t>(1, blobs.size())));
     runOnThreads(nt, [&](size_t) { worker(); });
-    if (failed) return fail(error, "compression failed");
     auto storedOf = [&](const Blob& b) -> const std::string& { return b.codec == Codec::Zstd ? b.stored : b.raw; };
 
     // ---- placement: chunk index per unique blob (0 = base)
@@ -446,9 +434,8 @@ bool PackWriter::build(std::string& out, std::vector<std::string>& chunkData, co
     if (opt.encrypt) flags |= kFlagEncrypted;
     std::string tocStored = toc;
     if (opt.compress && toc.size() >= kMinCompressSize) {
-        std::string z(ZSTD_compressBound(toc.size()), '\0');
-        size_t n = ZSTD_compress(z.data(), z.size(), toc.data(), toc.size(), std::clamp(opt.level, 1, ZSTD_maxCLevel()));
-        if (!ZSTD_isError(n) && n < toc.size()) { z.resize(n); tocStored = std::move(z); flags |= kFlagTocZstd; }
+        std::string z = fledge::zstd(toc, opt.level);
+        if (!z.empty() && z.size() < toc.size()) { tocStored = std::move(z); flags |= kFlagTocZstd; }
     }
     if (opt.encrypt && opt.encryptToc) {
         tocStored = sealBytes(opt.key, tocNonce(contentValue), tocStored);

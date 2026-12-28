@@ -491,7 +491,7 @@ TEST(terrain_view_grid_corner_from_levels) {
 // ---------------------------------------------------------------------------------------------
 #include "engine/render/TextureCodec.h"
 #include "engine/render/Model.h"
-#include "third_party/zstd/zstd.h"
+#include "engine/fledge/Zstd.h"
 #include <cstring>
 
 using namespace nemi::render;
@@ -526,9 +526,7 @@ std::string makeKtx2(uint32_t vkFormat, uint32_t w, uint32_t h, const std::vecto
     for (size_t l = levels.size(); l-- > 0;) {   // smallest level first in the file, as the spec suggests
         std::string data(levels[l].begin(), levels[l].end());
         if (zstd) {
-            std::string c(ZSTD_compressBound(data.size()), '\0');
-            c.resize(ZSTD_compress(c.data(), c.size(), data.data(), data.size(), 19));
-            data = c;
+            data = nemi::fledge::zstd(data, 9);
         }
         while (s.size() % 8) s.push_back('\0');
         put64(s, 80 + 24 * l, s.size()); put64(s, 88 + 24 * l, data.size()); put64(s, 96 + 24 * l, levels[l].size());

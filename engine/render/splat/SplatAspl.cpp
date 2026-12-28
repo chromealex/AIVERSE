@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstring>
 
-#include "third_party/zstd/zstd.h"
+#include "engine/fledge/Zstd.h"
 
 namespace nemi::render::splat {
 namespace {
@@ -62,14 +62,6 @@ size_t payloadBytes(uint32_t n, uint32_t chunks, size_t restPerSplat) {
 }
 
 } // namespace
-
-bool splatAsplCanCompress() {
-#if NEMI_SPLAT_ZSTD_WRITE
-    return true;
-#else
-    return false;
-#endif
-}
 
 bool writeSplatAspl(const SplatCloud& c, std::vector<uint8_t>& out, std::string* error, const SplatAsplWriteOptions& options) {
     auto fail = [&](const char* why) { if (error) *error = why; return false; };
@@ -139,17 +131,12 @@ bool writeSplatAspl(const SplatCloud& c, std::vector<uint8_t>& out, std::string*
 
     uint8_t flags = c.antialiased ? 1u : 0u;
     std::vector<uint8_t> stored;
-#if NEMI_SPLAT_ZSTD_WRITE
     if (options.compress) {
-        stored.resize(ZSTD_compressBound(payload.size()));
-        const size_t got = ZSTD_compress(stored.data(), stored.size(), payload.data(), payload.size(), options.zstdLevel);
-        if (ZSTD_isError(got)) return fail("zstd compression failed");
-        stored.resize(got);
+        const std::string small = fledge::zstd({reinterpret_cast<const char*>(payload.data()), payload.size()}, options.zstdLevel);
+        if (small.empty()) return fail("zstd compression failed");
+        stored.assign(small.begin(), small.end());
         flags |= 2u;
     }
-#else
-    (void)options;
-#endif
     const std::vector<uint8_t>& body = (flags & 2u) ? stored : payload;
     out.clear();
     out.reserve(kHeaderBytes + body.size());
@@ -306,8 +293,7 @@ SplatImportResult decodeSplatAspl(std::span<const uint8_t> bytes, const SplatImp
     const uint8_t* p = bytes.data() + kHeaderBytes;
     if (flags & 2u) {
         inflated.resize(size_t(payloadSize));
-        const size_t got = ZSTD_decompress(inflated.data(), inflated.size(), p, size_t(storedSize));
-        if (ZSTD_isError(got) || got != inflated.size()) { r.error = ".aspl zstd payload is corrupt"; return r; }
+        if (!fledge::unzstd(p, size_t(storedSize), inflated.data(), inflated.size())) { r.error = ".aspl zstd payload is corrupt"; return r; }
         p = inflated.data();
     }
     r.sourceShDegree = degree;

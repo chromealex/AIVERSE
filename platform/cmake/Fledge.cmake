@@ -12,7 +12,7 @@ set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -
 enable_language(C)   # engine/meta and other parts also build in projects of C++ alone
 find_package(Threads REQUIRED)
 set(_parts MeshReduce MeshUnwrap Font Solids NavField Bevel MeshEdit Curves Outlines Contours Generators Silhouettes
-    NavPath NavRooms Shapes Delaunay Geodesic Grid Noise BigNumber Graphs)
+    NavPath NavRooms Shapes Delaunay Geodesic Grid Noise BigNumber Graphs Zstd)
 list(TRANSFORM _parts REPLACE "(.+)" "${NEMI_FLEDGE_ROOT}/engine/fledge/\\1.cpp")
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
@@ -122,6 +122,9 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_fledge_graphs_tests tests/fledge/graphs.cpp)
     target_link_libraries(nemi_fledge_graphs_tests PRIVATE nemi_fledge)
     add_test(NAME fledge_graphs COMMAND nemi_fledge_graphs_tests)
+    add_executable(nemi_fledge_zstd_tests tests/fledge/zstd.cpp)
+    target_link_libraries(nemi_fledge_zstd_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_zstd COMMAND nemi_fledge_zstd_tests)
 endif()
 
 # Puts nemi_fdg.dll next to every program of the build. Call it after the last target.

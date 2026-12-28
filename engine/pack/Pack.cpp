@@ -7,7 +7,7 @@
 
 #include "third_party/monocypher/monocypher.h"
 #include "engine/core/Obfuscate.h"
-#include "third_party/zstd/zstd.h"
+#include "engine/fledge/Zstd.h"
 
 namespace nemi::pack {
 
@@ -63,9 +63,9 @@ private:
 
 bool fail(std::string* err, const std::string& msg) { if (err) *err = msg; return false; }
 
-// A zstd block decodes to at most ZSTD_BLOCKSIZE_MAX bytes and takes at least 3 bytes, so `stored`
+// A zstd block decodes to at most kZstdBlock bytes and takes at least 3 bytes, so `stored`
 // zstd bytes can never decode to more than this. Checked before allocating a size read from the pack.
-bool zstdCanHold(uint64_t raw, uint64_t stored) { return raw / ZSTD_BLOCKSIZE_MAX <= stored / 3; }
+bool zstdCanHold(uint64_t raw, uint64_t stored) { return raw / fledge::kZstdBlock <= stored / 3; }
 
 } // namespace
 
@@ -149,8 +149,7 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, st
     }
     if (flags & kFlagTocZstd) {
         p->toc_.resize(size_t(tocRaw));
-        size_t r = ZSTD_decompress(p->toc_.data(), p->toc_.size(), stored.data(), stored.size());
-        if (ZSTD_isError(r) || r != tocRaw) { fail(error, "corrupt TOC (decompression failed)"); return nullptr; }
+        if (!fledge::unzstd(stored.data(), stored.size(), p->toc_.data(), p->toc_.size())) { fail(error, "corrupt TOC (decompression failed)"); return nullptr; }
     } else {
         if (tocStored != tocRaw) { fail(error, "corrupt TOC size"); return nullptr; }
         p->toc_ = std::move(stored);
@@ -231,8 +230,6 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, st
     p->src_ = std::move(src);
     return p;
 }
-
-Pack::~Pack() { if (dctx_) ZSTD_freeDCtx(static_cast<ZSTD_DCtx*>(dctx_)); }
 
 bool checkChunkHeader(Source& src, const ChunkInfo& info, size_t index, uint64_t contentHash, std::string* error) {
     uint8_t h[kChunkHeaderSize];
@@ -315,10 +312,9 @@ bool Pack::read(const Entry& e, std::string& out, bool verify) {
             in = staging_.data();
             inLen = staging_.size();
         }
-        if (!dctx_) dctx_ = ZSTD_createDCtx();
-        size_t r = ZSTD_decompressDCtx(static_cast<ZSTD_DCtx*>(dctx_), data.data(), data.size(), in, inLen);
+        const bool decoded = fledge::unzstd(in, inLen, data.data(), data.size());
         if (staging_.capacity() > (size_t(4) << 20)) std::string().swap(staging_); // don't pin big buffers
-        if (ZSTD_isError(r) || r != e.rawSize) return failRead("corrupt data (decompression failed)");
+        if (!decoded) return failRead("corrupt data (decompression failed)");
     }
     if ((verify || verifyAll_) && hashBytes(data.data(), data.size()) != e.hash) return failRead("corrupt data (hash mismatch)");
     out = std::move(data);

@@ -40,9 +40,8 @@ bool buildMeshPage(std::span<const uint32_t> indices,
 // (24 and 20 bits over the asset's extent), so a vertex that two pages share
 // decodes to the same floats; normals and tangent directions are 2x16-bit
 // octahedral (renormalised); tangent w, colour, joints and weights are kept
-// exactly. Fields are delta coded, split into byte planes and, where the
-// build carries the zstd encoder (DiskIndexPages::compactCompression()),
-// compressed per page. Checksums cover the decoded records.
+// exactly. Fields are delta coded, split into byte planes and
+// compressed per page with zstd. Checksums cover the decoded records.
 enum class MeshPageCodec : uint8_t { Raw, Compact };
 #define NEMI_STRATA_COMPACT_PAGES 1
 
@@ -65,10 +64,6 @@ public:
                              std::string* error=nullptr,
                              std::span<const ModelVertex> vertices={},
                              MeshPageCodec codec=MeshPageCodec::Raw);
-    // True when Compact pages are also zstd compressed by this build's
-    // writer (host tool/test builds, or NEMI_ZSTD_ENCODER=ON). Every
-    // build reads both forms.
-    static bool compactCompression();
     // Runtime. Fails on missing/stale/corrupt manifest or unsupported target.
     bool open(const std::string& path, const ModelAsset& asset,
               size_t readyBudgetBytes=4u*1024u*1024u,

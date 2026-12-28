@@ -305,7 +305,6 @@ if(NEMI_BUILD_TESTS AND APPLE)
     set_tests_properties(studio_liqua_session PROPERTIES LABELS "EDITOR;LIQUA" TIMEOUT 90)
     add_executable(nemi_studio_human_creator_tests tests/StudioHumanCreatorTests.cpp)
     target_include_directories(nemi_studio_human_creator_tests PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_studio_human_creator_tests PRIVATE nemi_zstd_dec)
     add_test(NAME studio_human_creator COMMAND nemi_studio_human_creator_tests)
     set_tests_properties(studio_human_creator PROPERTIES LABELS "EDITOR" PASS_REGULAR_EXPRESSION "studio human creator PASS")
     add_executable(nemi_studio_content_tests tests/StudioContentDirectoryTests.cpp)
@@ -372,7 +371,7 @@ if(NEMI_BUILD_TESTS AND APPLE)
     target_include_directories(nemi_studio_facial_runtime_tests
         PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(nemi_studio_facial_runtime_tests
-        PRIVATE nemi_models nemi_zstd_dec NEMI::libraries)
+        PRIVATE nemi_models NEMI::libraries)
     add_test(NAME studio_facial_runtime
         COMMAND nemi_studio_facial_runtime_tests)
     set_tests_properties(studio_facial_runtime PROPERTIES LABELS "EDITOR")
@@ -607,7 +606,7 @@ if(NEMI_BUILD_TESTS)
         target_include_directories(nemi_studio_building_bridge_tests PRIVATE
             "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
         target_link_libraries(nemi_studio_building_bridge_tests PRIVATE
-            SQLite::SQLite3 nemi_lua nemi_editor_core nemi_models nemi_zstd_dec
+            SQLite::SQLite3 nemi_lua nemi_editor_core nemi_models
             nemi_vivid_human nemi_modeling NEMI::libraries)
         add_test(NAME studio_building_bridge
             COMMAND nemi_studio_building_bridge_tests "${PROJECT_SOURCE_DIR}")
@@ -631,7 +630,7 @@ endforeach()
 if(APPLE)
     add_executable(nemi_vivid_assemble ../../tools/vivid-creator/assemble.cpp)
     target_include_directories(nemi_vivid_assemble PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_vivid_assemble PRIVATE nemi_vivid_human nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_assemble PRIVATE nemi_vivid_human nemi_modeling)
 endif()
 
 if(NEMI_BUILD_TESTS)
