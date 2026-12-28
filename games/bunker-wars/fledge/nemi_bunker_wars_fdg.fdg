@@ -5,6 +5,7 @@ use battle
 use bishop
 use ranks
 use real
+use script
 use skills
 
 // What is known of each point. coming, by point and slot, gets the units on their way, times when they come.
@@ -139,4 +140,54 @@ use skills
 // Where hypnotised units go, or -1
 @export(nemi_bw_lead_away_float) fn lead_away_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], geometry: [real.Float], from, owner, count: int, far: real.Float) -> int {
 	return skills.lead_away(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), geometry, from, owner, count, far)
+}
+
+// The mode that the points of the map stand for
+@export(nemi_bw_mode) fn mode(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int]) -> int {
+	return script.mode(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }))
+}
+
+// How a recorded opening goes on: broken, over or on, the next move to come, then the moves to do now
+@export(nemi_bw_opening) fn opening(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], looks: [script.BwLook], moves: [script.BwMove], next, now: int) -> [int] {
+	return script.opening(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), looks, moves, next, now)
+}
+
+// The deeds of triggers to do now. The lists from groups on are the state and are written.
+@export(nemi_bw_fire) fn fire(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], elements: [script.BwElement], when: [script.BwWhen[real.Fix]], deeds: [script.BwDeed[real.Fix]], switches: [script.BwSwitch], groups, done, owners, before: [u8], clocks: [script.BwClock[real.Fix]], passed: real.Fix) -> [int] {
+	return script.fire(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), script.Script { elements: elements, when: when, deeds: deeds, switches: switches, groups: groups, done: done, owners: owners, before: before, clocks: clocks }, passed)
+}
+
+// Whether all checks for giving up hold
+@export(nemi_bw_gives_up) fn gives_up(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], checks: [script.BwCheck]) -> bool {
+	return script.gives_up(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), checks)
+}
+
+// The state of map 11001 after a look; taken is written
+@export(nemi_bw_develops) fn develops(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], state, target: int, side, bots: [int], taken: [u8], first: bool) -> int {
+	return script.develops(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), state, target, side, bots, taken, first)
+}
+
+// The mode that the points of the map stand for
+@export(nemi_bw_mode_float) fn mode_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int]) -> int {
+	return script.mode(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }))
+}
+
+// How a recorded opening goes on: broken, over or on, the next move to come, then the moves to do now
+@export(nemi_bw_opening_float) fn opening_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], looks: [script.BwLook], moves: [script.BwMove], next, now: int) -> [int] {
+	return script.opening(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), looks, moves, next, now)
+}
+
+// The deeds of triggers to do now. The lists from groups on are the state and are written.
+@export(nemi_bw_fire_float) fn fire_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], elements: [script.BwElement], when: [script.BwWhen[real.Float]], deeds: [script.BwDeed[real.Float]], switches: [script.BwSwitch], groups, done, owners, before: [u8], clocks: [script.BwClock[real.Float]], passed: real.Float) -> [int] {
+	return script.fire(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), script.Script { elements: elements, when: when, deeds: deeds, switches: switches, groups: groups, done: done, owners: owners, before: before, clocks: clocks }, passed)
+}
+
+// Whether all checks for giving up hold
+@export(nemi_bw_gives_up_float) fn gives_up_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], checks: [script.BwCheck]) -> bool {
+	return script.gives_up(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), checks)
+}
+
+// The state of map 11001 after a look; taken is written
+@export(nemi_bw_develops_float) fn develops_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], state, target: int, side, bots: [int], taken: [u8], first: bool) -> int {
+	return script.develops(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), state, target, side, bots, taken, first)
 }
