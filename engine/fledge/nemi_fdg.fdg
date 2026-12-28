@@ -1,6 +1,7 @@
 // The parts of the engine that are written in Fledge, as one C library: one runtime for all of them.
 // Engine code calls them through the C++ header of each part, such as MeshReduce.h. After a change here or in a package:
 // python3 tools/fledge/generate.py
+// New functions go into the file of their area in exports/, see docs/fledge-in-engine.md.
 use bevel
 use bignum
 use bignum/format as number_format
@@ -11,6 +12,11 @@ use decimate
 use delaunay
 use digests
 use exact
+use exports/apps as _apps
+use exports/core as _core
+use exports/media as _media
+use exports/render as _render
+use exports/sim as _sim
 use fonts
 use game_data
 use generators

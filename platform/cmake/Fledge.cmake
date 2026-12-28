@@ -11,10 +11,7 @@ set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -
 
 enable_language(C)   # engine/meta and other parts also build in projects of C++ alone
 find_package(Threads REQUIRED)
-set(_parts MeshReduce MeshUnwrap Font Solids NavField Bevel MeshEdit Curves Outlines Contours Generators Silhouettes
-    NavPath NavRooms Shapes Delaunay Geodesic Grid Noise BigNumber Graphs Zstd
-    Convex Redact Digests)
-list(TRANSFORM _parts REPLACE "(.+)" "${NEMI_FLEDGE_ROOT}/engine/fledge/\\1.cpp")
+file(GLOB _parts CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/engine/fledge/*.cpp)
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
 target_compile_features(nemi_fledge PUBLIC cxx_std_20)
@@ -136,6 +133,17 @@ if(NEMI_BUILD_TESTS)
         engine/core/Fixed.cpp)
     target_link_libraries(nemi_fledge_game_data_tests PRIVATE nemi_fledge)
     add_test(NAME fledge_game_data COMMAND nemi_fledge_game_data_tests)
+    # nemi_fledge_test(name [sources...]): the CTest fledge_<name> from tests/fledge/<name>.cpp and the sources.
+    function(nemi_fledge_test name)
+        add_executable(nemi_fledge_${name}_tests tests/fledge/${name}.cpp ${ARGN})
+        target_link_libraries(nemi_fledge_${name}_tests PRIVATE nemi_fledge)
+        add_test(NAME fledge_${name} COMMAND nemi_fledge_${name}_tests)
+    endfunction()
+    # Each area has its own file of tests, so that work on one does not meet work on another.
+    file(GLOB _areas CONFIGURE_DEPENDS ${NEMI_FLEDGE_ROOT}/platform/cmake/fledge/*.cmake)
+    foreach(_area IN LISTS _areas)
+        include(${_area})
+    endforeach()
 endif()
 
 # Puts nemi_fdg.dll next to every program of the build. Call it after the last target.

@@ -69,9 +69,41 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Compression in the format of zstd | package `zstd` | `third_party/zstd` |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
+## Areas
+
+Several sessions move code at the same time. Each works on its own branch in the code of its area and brings every
+finished stage to the shared branch of the port. The first table above has the parts from before the split.
+
+| Area | Code |
+| --- | --- |
+| [core](fledge/core.md) | navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads` |
+| [render](fledge/render.md) | `render`, `gfx`, `fx`, `view`, `ui`, `compute` and what is left of the shaders |
+| [sim](fledge/sim.md) | `sim`, `world`, `game`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `destruction`, `buildings`, `actor`, `neural`, `toolkit`, `libraries/include`, `animation`, `character` |
+| [apps](fledge/apps.md) | `apps`, Studio, MCP, Lua and `services` |
+| [media](fledge/media.md) | `audio`, `voice`, `video`, `net`, `platform`, `xr` |
+
+So that the work of two areas does not meet in one file, each area has its own:
+
+- `engine/fledge/exports/<area>.fdg`: its `@export` functions. `nemi_fdg.fdg` only names these files; do not add functions there.
+- `platform/cmake/fledge/<area>.cmake`: its tests, one line each: `nemi_fledge_test(name)`. CMake finds the `.cpp` files of `engine/fledge`
+  itself.
+- `docs/fledge/<area>.md`: its table of parts, its measurements and its differences from the C++.
+- `docs/features/fledge-<area>.json`: its manifest. `docs/agent-handoffs/fledge-<area>-<stage>.md`: its handoffs.
+
+`engine/fledge/generated` belongs to nobody. A stage brings it along; when two meet there, Git keeps one side and reports a conflict:
+
+```sh
+git fetch origin claude/project-thread-85kgdi && git merge FETCH_HEAD
+python3 tools/fledge/generate.py && git add engine/fledge/generated && git commit --no-edit
+```
+
+Then build `nemi_fledge`, run `ctest -R fledge_` and push. If somebody pushed in between, do it again. Never force a push there.
+Changes to a file of another area, to `Call.h`, `real.fdg`, the lock of the packages or the version of the compiler: tell the other
+sessions first, as every one of them has to make the generated files again.
+
 ## Files
 
-- `engine/fledge/nemi_fdg.fdg` is the root of the library: every `@export` there is a C function. Other modules sit
+- `engine/fledge/nemi_fdg.fdg` is the root of the library. Every `@export` in it and in `exports` is a C function. Other modules sit
   next to it. `fledge.toml` and `fledge.lock` pin the packages.
 - `engine/fledge/generated` holds the C that the compiler makes from it. It is committed, so building the engine needs
   no Fledge compiler. Do not edit it.
@@ -82,7 +114,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 After a change in a `.fdg` file:
 
 ```sh
-cd engine/fledge && fledge fmt nemi_fdg.fdg triangle_order.fdg fonts.fdg solids.fdg nav_field.fdg bevel.fdg mesh_edit.fdg curves.fdg outlines.fdg contours.fdg svg.fdg model_text.fdg buildings.fdg plants.fdg generators.fdg silhouettes.fdg real.fdg nav_path.fdg nav_rooms.fdg shapes.fdg exact.fdg delaunay.fdg rounding.fdg geodesic.fdg text_direction.fdg locale_text.fdg redact.fdg game_data.fdg string_table.fdg digests.fdg && fledge test nemi_fdg.fdg
+cd engine/fledge && fledge fmt *.fdg exports/*.fdg && fledge test nemi_fdg.fdg
 cd ../.. && python3 tools/fledge/generate.py      # --check only compares
 ```
 

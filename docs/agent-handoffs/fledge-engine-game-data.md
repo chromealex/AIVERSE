@@ -23,7 +23,8 @@ Results (Linux container):
 - 450000 random tables with answers: the same checks, batches, patched files, errors; 91000 new tables.
 - rules.json of 360 kB with 3000 entries: 15 ms, 31 before. A table of texts of 40 kB: 1.1 ms, 0.3 before (it goes there and back as text).
 - `fledge_game_data`, `fledge_string_table`: one digest each from the old C++, the new code on x64 and in WebAssembly.
-RESULTS
+- PASS: `fledge_game_data`, `fledge_string_table`, `i18n_text`, `fledge_locale_text`, `mechanic_composer`, `mechanic_composer_demo`; `nemi_i18n check` without errors.
+- Not finished when this was written: the build of `nemi_tests`, `nemi_net_tests` and the tests of the editor. Results: next handoff of `core`.
 
 NOT RUN: Studio and the client with it, MSVC, macOS, iOS, Android, the whole suite.
 
