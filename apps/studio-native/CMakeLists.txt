@@ -513,6 +513,7 @@ if(NEMI_BUILD_TESTS AND APPLE)
     set_tests_properties(studio_background_pointer PROPERTIES LABELS "EDITOR;INPUT")
     add_executable(nemi_studio_panel_input_tests tests/StudioPanelInputTests.cpp
         "${PROJECT_SOURCE_DIR}/engine/data/Json.cpp" "${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp")
+    target_link_libraries(nemi_studio_panel_input_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_studio_panel_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     # StudioPanelInputOwners::closeSender/cancelAll call the speech backend.
     # Link the same implementation as Studio; this fixture does not start

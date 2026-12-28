@@ -93,8 +93,7 @@ private:
     void noteKey(const std::string& key) const;
     void noteIterated() const;
     void noteDefault(const std::string& key, std::string def) const;
-    void dumpTo(std::string& out, int indent, int depth) const;
-    friend class JsonParser;
+    friend struct JsonText;
     Type type_ = Type::Null;
     bool bool_ = false;
     std::string text_; // string value or number literal

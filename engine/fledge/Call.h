@@ -20,9 +20,20 @@ namespace nemi::fledge::detail {
 inline constexpr size_t kMost = size_t(std::numeric_limits<int32_t>::max());
 
 // Frees what the calls of this thread gave, however the scope is left. Every call needs one: a thread_local that frees at
-// the end of the thread would run after nemi_fdg.dll has given up its memory for the thread.
+// the end of the thread would run after nemi_fdg.dll has given up its memory for the thread. Inside of another
+// one (documents of Json, functions that Fledge calls) it keeps what the outer one got and leaves the memory to it.
 struct ThreadMemory {
-    ~ThreadMemory() { nemi_fdg_thread_end(); }
+    ThreadMemory() {
+        if (open++ > 0) nemi_fdg_keep();
+    }
+    ~ThreadMemory() {
+        if (--open == 0) nemi_fdg_thread_end();
+    }
+    ThreadMemory(const ThreadMemory&) = delete;
+    ThreadMemory& operator=(const ThreadMemory&) = delete;
+
+private:
+    static inline thread_local int open = 0;
 };
 
 // Fledge reads this memory in place; const goes only for functions that do not write to it.
