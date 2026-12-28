@@ -245,8 +245,17 @@ int aiverseMain(int argc, char** argv) {
               "GLSL: skin branch kept, its scattering moved to the block");
         check(m.find("transmitted * scatter * 0.12") == std::string::npos && m.find("aiverseSssLocal(sss, lu, tex9") != std::string::npos,
               "MSL: same structure (text check, Metal compiler not available here)");
-        for (const char* name : {"aiverseSssThrough", "aiverseSssLobe", "aiverseSssLocal", "aiverseSssSunScatter", "AiverseSss", "sss_color", "sss_thickness", "sss_transmission"})
+        for (const char* name : {"aiverseSssAmbientThrough", "aiverseSssThrough", "aiverseSssLobe", "aiverseSssLocal", "aiverseSssSunScatter", "AiverseSss", "sss_color", "sss_thickness", "sss_transmission"})
             check(g.find(name) != std::string::npos && m.find(name) != std::string::npos, std::string("GLSL/MSL twins define ") + name);
+        for (const auto* shader : {&g, &m}) {
+            check(shader->find("ambBack * ambientThrough - amb") != std::string::npos &&
+                  shader->find("ambBack * sss_through") == std::string::npos &&
+                  shader->find(" * sss_through - dynamicGiAt") == std::string::npos,
+                  "diffuse hemisphere and GI must not follow the phase of the sun");
+            check(shader->find("ambientThrough *= exp(") != std::string::npos &&
+                  shader->find("backNdl*sss_through") != std::string::npos,
+                  "thin mapped absorption retained alongside directional transmission");
+        }
         std::string again = g;
         check(!subsurface::injectGlsl(again), "injection is not applied twice");
 

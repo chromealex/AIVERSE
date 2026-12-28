@@ -1010,7 +1010,7 @@
       "id": "G2",
       "area": "Подповерхностное рассеяние и просвечивание материала (универсальный блок)",
       "scope": "Блок subsurface в любом материале: режимы wrap / thin / volume, цвет, длина свободного пробега RGB, пропускание, оттенок, толщина и карта толщины, фазовая функция g, ior, лампы и сетка света, окружение и GI; пресеты в данных (foliage, grass, skin, wax, marble, jade, snow, ice, cloth_thin, paper, lampshade, plastic, fruit); glTF KHR_materials_diffuse_transmission / volume / transmission и extras.aiverseSubsurface; выходы Shader Graph subsurfaceColor / thickness / transmission; MCP material_subsurface_catalog, поля Studio; тот же код в RT-отражениях",
-      "acceptance": "Лист против солнца и против лампы светится цветом transmissionTint; толстый воск пропускает меньше тонкого; материалы без блока и старые поля дают кадр байт-в-байт как раньше; кожа VIVID через пресет skin без изменения кадра; GL и Vulkan; MSL синхронно",
+      "acceptance": "При неизменном окружении рассеянный просвет не зависит от направления прямого источника. Лист против солнца и против лампы светится цветом transmissionTint; толстый воск пропускает меньше тонкого; материалы без блока и старые поля дают кадр байт-в-байт как раньше; кожа VIVID через пресет skin без изменения кадра; GL и Vulkan; MSL синхронно",
       "status": "partial",
       "libraries": [],
       "tests": [

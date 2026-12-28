@@ -51,22 +51,27 @@ inline const char* kGlslRows = "vec4 m_eyeOptics; vec4 m_sss0; vec4 m_sss1; vec4
 
 // Shared GLSL core (raster SUBSURFACE permutation and RT hit shading, RtHitShading.h): the block rows
 // (Subsurface.h gpuPackSubsurface) as one struct, and every subsurface formula once.
+#define AIVERSE_SSS_AMBIENT_THROUGH 1
 #define AIVERSE_GLSL_SUBSURFACE_CORE R"(
 // ---- subsurface block (SubsurfaceShaders.h): c0 color.rgb strength, c1 tint.rgb wrap,
 // c2 thickness/mfp.rgb thickness, c3 thin*255 falloff g ior, c4 backlight source channel flags
 struct AiverseSss { vec4 c0; vec4 c1; vec4 c2; vec4 c3; vec4 c4; };
-// Light that crossed the material towards the viewer: tint * phase * Fresnel loss.
-vec3 aiverseSssThrough(AiverseSss s, vec3 L, vec3 V, float ndv) {
+// Diffuse transmission retains tint and exit Fresnel. Only directional sources have a phase angle.
+vec3 aiverseSssAmbientThrough(AiverseSss s, float ndv) {
     vec3 through = s.c1.rgb;
-    float g = s.c3.z;
-    if (g != 0.0) {
-        float c = dot(-L, V);
-        float k = 1.0 + g * g - 2.0 * g * c;
-        through *= min((1.0 - g * g) / (k * sqrt(k)), 16.0);
-    }
     if (s.c3.w > 1.0001) {
         float f0 = (s.c3.w - 1.0) / (s.c3.w + 1.0); f0 *= f0;
         through *= 1.0 - (f0 + (1.0 - f0) * pow(1.0 - clamp(ndv, 0.0, 1.0), 5.0));
+    }
+    return through;
+}
+vec3 aiverseSssThrough(AiverseSss s, vec3 L, vec3 V, float ndv) {
+    vec3 through = aiverseSssAmbientThrough(s, ndv);
+    float g = s.c3.z;
+    if (g != 0.0) {
+        float c = clamp(dot(-L, V), -1.0, 1.0);
+        float k = 1.0 + g * g - 2.0 * g * c;
+        through *= min((1.0 - g * g) / (k * sqrt(k)), 16.0);
     }
     return through;
 }
@@ -112,7 +117,7 @@ vec3 aiverseSssSunAmbient(AiverseSss s, vec3 diff, float metallic, vec3 n, vec3 
         vec3 scatter = aiverseSssSunScatter(s, n, L, ndl, visFront, back * visBack, transmission, through);
         col += diff * s.c0.rgb * sun * scatter * (mod(s.c4.w, 8.0) >= 4.0 ? occlusion : 1.0);
     }
-    if (thin > 0.0 && mod(s.c4.w, 4.0) >= 2.0) col += diff * thin * (ambBack * through - amb) * occlusion;
+    if (thin > 0.0 && mod(s.c4.w, 4.0) >= 2.0) col += diff * thin * (ambBack * aiverseSssAmbientThrough(s, ndv) - amb) * occlusion;
     return col;
 }
 )"
@@ -228,9 +233,12 @@ inline const char* kGlslScatterNew = R"(    if (m_sss0.w > 0.0) {
 #if defined(PROBES) || defined(LIGHTMAP)
         ambBack = amb;
 #endif
-        vec3 backGi = ambBack * sss_through - amb;
+        // A diffuse hemisphere has no sun direction. Retain the sheet absorption and exit Fresnel.
+        vec3 ambientThrough = aiverseSssAmbientThrough(sss, ndv);
+        if (m_sss4.y > 0.5 && m_sss2.w == 0.0) ambientThrough *= exp(-m_sss2.rgb * clamp(sss_thickness, 0.0, 1.0));
+        vec3 backGi = ambBack * ambientThrough - amb;
 #if defined(DYNAMIC_GI)
-        backGi += dynamicGiAt(v_wpos, -n) * sss_through - dynamicGiAt(v_wpos, n);
+        backGi += dynamicGiAt(v_wpos, -n) * ambientThrough - dynamicGiAt(v_wpos, n);
 #endif
         col += diff * thin * backGi * ao;
     }
@@ -261,17 +269,21 @@ inline const char* kMslRows = "float4 eyeOptics; float4 sss0; float4 sss1; float
 #define AIVERSE_MSL_SUBSURFACE_CORE AIVERSE_MSL_SOURCE(R"(
 // ---- subsurface block (SubsurfaceShaders.h), same formulas as AIVERSE_GLSL_SUBSURFACE_CORE
 struct AiverseSss { float4 c0; float4 c1; float4 c2; float4 c3; float4 c4; };
-static float3 aiverseSssThrough(AiverseSss s, float3 L, float3 V, float ndv) {
+static float3 aiverseSssAmbientThrough(AiverseSss s, float ndv) {
     float3 through = s.c1.rgb;
-    float g = s.c3.z;
-    if (g != 0.0f) {
-        float c = dot(-L, V);
-        float k = 1.0f + g * g - 2.0f * g * c;
-        through *= min((1.0f - g * g) / (k * sqrt(k)), 16.0f);
-    }
     if (s.c3.w > 1.0001f) {
         float f0 = (s.c3.w - 1.0f) / (s.c3.w + 1.0f); f0 *= f0;
         through *= 1.0f - (f0 + (1.0f - f0) * pow(1.0f - clamp(ndv, 0.0f, 1.0f), 5.0f));
+    }
+    return through;
+}
+static float3 aiverseSssThrough(AiverseSss s, float3 L, float3 V, float ndv) {
+    float3 through = aiverseSssAmbientThrough(s, ndv);
+    float g = s.c3.z;
+    if (g != 0.0f) {
+        float c = clamp(dot(-L, V), -1.0f, 1.0f);
+        float k = 1.0f + g * g - 2.0f * g * c;
+        through *= min((1.0f - g * g) / (k * sqrt(k)), 16.0f);
     }
     return through;
 }
@@ -310,7 +322,7 @@ static float3 aiverseSssSunAmbient(AiverseSss s, float3 diff, float metallic, fl
         float3 scatter = aiverseSssSunScatter(s, n, L, ndl, visFront, back * visBack, transmission, through);
         col += diff * s.c0.rgb * sun * scatter * (fmod(s.c4.w, 8.0f) >= 4.0f ? occlusion : 1.0f);
     }
-    if (thin > 0.0f && fmod(s.c4.w, 4.0f) >= 2.0f) col += diff * thin * (ambBack * through - amb) * occlusion;
+    if (thin > 0.0f && fmod(s.c4.w, 4.0f) >= 2.0f) col += diff * thin * (ambBack * aiverseSssAmbientThrough(s, ndv) - amb) * occlusion;
     return col;
 }
 )")
@@ -424,9 +436,12 @@ inline const char* kMslScatterNew = R"(    if (m.sss0.w > 0.0f) {
 #if defined(PROBES) || defined(LIGHTMAP)
         ambBack = amb;
 #endif
-        float3 backGi = ambBack * sss_through - amb;
+        // A diffuse hemisphere has no sun direction. Retain the sheet absorption and exit Fresnel.
+        float3 ambientThrough = aiverseSssAmbientThrough(sss, ndv);
+        if (m.sss4.y > 0.5 && m.sss2.w == 0.0f) ambientThrough *= exp(-m.sss2.rgb * clamp(sss_thickness, 0.0f, 1.0f));
+        float3 backGi = ambBack * ambientThrough - amb;
 #if defined(DYNAMIC_GI)
-        backGi += dynamicGiAt(DYNAMIC_GI_TEXTURE, dgi, in.wpos, -n) * sss_through - dynamicGiAt(DYNAMIC_GI_TEXTURE, dgi, in.wpos, n);
+        backGi += dynamicGiAt(DYNAMIC_GI_TEXTURE, dgi, in.wpos, -n) * ambientThrough - dynamicGiAt(DYNAMIC_GI_TEXTURE, dgi, in.wpos, n);
 #endif
         col += diff * thin * backGi * ao;
     }

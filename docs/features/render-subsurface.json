@@ -86,7 +86,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Material::subsurface block (wrap/thin/volume), effective resolution of old fields, SUBSURFACE permutation injected only for active blocks, shared GLSL/MSL core used by raster and RT hits, presets in data, glTF/Shader Graph/JSON inputs. Linux gate on e62fd36f2: 102 ctest PASS, former-main frames byte-identical.",
+      "note": "G2 diffuse hemisphere transmission is independent of the solar phase in raster and ray hits. GLSL and SPIR-V compilation checked, Metal source only. Material::subsurface block (wrap/thin/volume), effective resolution of old fields, SUBSURFACE permutation injected only for active blocks, shared GLSL/MSL core used by raster and RT hits, presets in data, glTF/Shader Graph/JSON inputs. Linux gate on e62fd36f2: 102 ctest PASS, former-main frames byte-identical.",
       "evidence": [
         "engine/render/Subsurface.h",
         "engine/render/SubsurfaceShaders.h",
