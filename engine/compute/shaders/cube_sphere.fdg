@@ -1,0 +1,69 @@
+// shaders.py: exact
+// The cell of a direction on a sphere made from a cube (engine/spatial/CubeSphere.h, GpuCubeSphere.h).
+use number
+use plane
+
+struct Params {
+	info: uvec4 // directions, cells along the side of a face
+}
+
+fn edge(warp: [uvec2], k: int) -> number.Number { return plane.of(warp[k].x, warp[k].y) }
+
+// Where between the edges of the cells `x` is.
+fn place(warp: [uvec2], n: int, x: number.Number) -> int {
+	var at = x
+	if at<edge(warp, 0) { at = edge(warp, 0) }
+	if !(at<edge(warp, n)) { at = edge(warp, n) }
+	var low = 0
+	var high = n
+	while high-low>1 {
+		let middle = (low+high)/2
+		if at<edge(warp, middle) { high = middle } else { low = middle }
+	}
+	return low
+}
+
+fn cell_of(warp: [uvec2], n: int, d: number.Three) -> u32 {
+	let ax = number.size(d.x)
+	let ay = number.size(d.y)
+	let az = number.size(d.z)
+	let zero = number.whole(0)
+	if !(zero<ax)&&!(zero<ay)&&!(zero<az)&&plane.same(ax, zero)&&plane.same(ay, zero)&&plane.same(az, zero) { return u32(n/2*n+n/2) }
+	// The face of the largest part, x before y before z; then along the face and across it.
+	var face = 0
+	var depth = ax
+	var u = d.z
+	var v = -d.y
+	if !(ax<ay)&&!(ax<az) {
+		if d.x<zero { face = 1 } else { u = -d.z }
+	} else if !(ay<az) {
+		depth = ay
+		u = d.x
+		v = d.z
+		face = 2
+		if d.y<zero {
+			face = 3
+			v = -d.z
+		}
+	} else {
+		depth = az
+		u = d.x
+		face = 4
+		if d.z<zero {
+			face = 5
+			u = -d.x
+		}
+	}
+	let x = place(warp, n, u/depth)
+	let y = place(warp, n, v/depth)
+	return u32(face*n*n+y*n+x)
+}
+
+@compute(64)
+fn cells(@builtin(global_invocation_id) id: uvec3, directions: [uvec4], warp: [uvec2], out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let a = plane.from(directions[2*i])
+	let b = plane.from(directions[2*i+1])
+	out[i] = cell_of(warp, int(params.info.y), number.three(a.x, a.y, b.x))
+}

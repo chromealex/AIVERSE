@@ -1,7 +1,7 @@
 #pragma once
 #include "GpuComputeKernel.h"
-#include "GpuFixedPoint.h"
 #include "SphereIndex.h"
+#include "engine/compute/shaders/generated/sphere_index.h"
 
 namespace nemi::spatial {
 
@@ -31,85 +31,6 @@ inline GpuSpherePacket packGpuSphereIndex(const SphereIndex& index){
     return p;
 }
 
-namespace gpu_sphere_detail {
-inline constexpr char kDecl[]=R"S(
-uvec2 sqDiff(int a,int b){uint d=a>=b?uint(a-b):uint(b-a);return mul32(d,d);}
-uvec2 chord2(ivec4 a,ivec4 b){return xAdd(xAdd(sqDiff(a.x,b.x),sqDiff(a.y,b.y)),sqDiff(a.z,b.z));}
-bool uLe(uvec2 a,uvec2 b){return !uLt(b,a);}
-)S";
-inline constexpr char kCap[]=R"S(
-    if(i>=p.info.x)return;
-    ivec4 q=queries[i];
-    uint chord=uint(q.w);
-    uvec2 c2=mul32(chord,chord);
-    uint cap=p.info.y,row=i*(cap+1u),count=0u;
-    if(q.x!=0||q.y!=0||q.z!=0){
-        for(uint c=0u;c<p.info.z;++c){
-            ivec4 b=cells[c];
-            uint r=uint(b.w)+chord;
-            if(!uLe(chord2(b,q),mul32(r,r)))continue;
-            for(uint j=first[c];j<first[c+1u];++j){
-                ivec4 pt=points[j];
-                if(!uLe(chord2(pt,q),c2))continue;
-                uint id=uint(pt.w);uint kept=min(count,cap);
-                if(kept<cap||results[row+kept]>id){
-                    uint pos=row+(kept<cap?kept+1u:kept);
-                    while(pos>row+1u&&results[pos-1u]>id){results[pos]=results[pos-1u];--pos;}
-                    results[pos]=id;
-                }
-                ++count;
-            }
-        }
-    }
-    results[row]=count;
-)S";
-// The running k best live in the thread's own output row (no private arrays: Adreno, Galaxy A05s, lost the device
-// with dynamically indexed local arrays); entries {id, d2 low, d2 high, 0} in (d2, id) order.
-inline constexpr char kNearest[]=R"S(
-    if(i>=p.info.x)return;
-    ivec4 q=queries[i];
-    uint k=p.info.y,row=i*k,n=0u;
-    for(uint s=0u;s<k;++s)results[row+s]=uvec4(0xffffffffu,0u,0u,0u);
-    if(q.x!=0||q.y!=0||q.z!=0){
-        for(uint c=0u;c<p.info.z;++c){
-            ivec4 b=cells[c];
-            if(n==k){
-                uvec4 kth=results[row+k-1u];
-                uint s=uint(sqrt(float(kth.z)*4294967296.0+float(kth.y)))+2u;
-                uint r=uint(b.w)+s;
-                if(!uLe(chord2(b,q),mul32(r,r)))continue;
-            }
-            for(uint j=first[c];j<first[c+1u];++j){
-                ivec4 pt=points[j];
-                uvec2 d=chord2(pt,q);uint id=uint(pt.w);
-                if(n==k){
-                    uvec4 w=results[row+k-1u];
-                    bool better=uLt(d,w.yz);
-                    if(!better&&d.x==w.y&&d.y==w.z&&id<w.x)better=true;
-                    if(!better)continue;
-                }
-                uint pos=k-1u;
-                if(n<k){pos=n;n=n+1u;}
-                for(uint t=0u;t<k;++t){   // insertion, at most k moves
-                    if(pos==0u)break;
-                    uvec4 w=results[row+pos-1u];
-                    bool before=uLt(d,w.yz);
-                    if(!before&&d.x==w.y&&d.y==w.z&&id<w.x)before=true;
-                    if(!before)break;
-                    results[row+pos]=w;pos=pos-1u;
-                }
-                results[row+pos]=uvec4(id,d.x,d.y,0u);
-            }
-        }
-    }
-)S";
-inline std::string source(bool metal,bool nearest){
-    return gpuKernelSource(metal,{{"ivec4","cells"},{"uint","first"},{"ivec4","points"},{"ivec4","queries"},
-                                  {nearest?"uvec4":"uint","results",false}},
-                           "uvec4 info;",std::string(kGpuFixedFunctions)+kDecl,nearest?kNearest:kCap);
-}
-} // namespace gpu_sphere_detail
-
 class GpuSphereIndex {
     GpuKernelSet set_;
     bool check(gfx::Device& d,const GpuSphereBuffers& b,const GpuSphereParams& p,size_t outBytes){
@@ -123,8 +44,7 @@ public:
     static bool supported(const gfx::Device& d){return gpuKernelSupported(d,5);}
     bool initialize(gfx::Device& d){
         if(!supported(d))return false;
-        return set_.initialize(d,{{gpu_sphere_detail::source(true,false),gpu_sphere_detail::source(false,false),5},
-                                  {gpu_sphere_detail::source(true,true),gpu_sphere_detail::source(false,true),5}},
+        return set_.initialize(d,{compute::sphere_index::within(),compute::sphere_index::nearest()},
                                "SPATIUM GPU sphere index");
     }
     // queries: int4 (q xyz raw, chord raw); out: queries*(maxResults+1) uints.

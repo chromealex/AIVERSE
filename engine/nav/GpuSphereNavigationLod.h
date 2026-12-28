@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/compute/shaders/generated/sphere_levels.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include "GpuCellSearch.h"
 #include "SphereNavigationLod.h"
@@ -45,53 +46,12 @@ inline std::vector<uint32_t> packGpuSphereNeighbours(const SphereNavigation& nav
     return packGpuSphereCsr(std::vector<uint32_t>(s.first.begin(), s.first.end()), to);
 }
 
-namespace gpu_sphere_lod_detail {
-// members: packGpuSphereMembers; fine: class per fine cell; outv: class per coarse cell.
-inline constexpr char kAggregateBody[] = R"S(
-    if(i>=p.info.x)return;
-    uint b=members[i],e=members[i+1u],open=0u,sum=0u;
-    for(uint k=b;k<e;++k){uint c=fine[members[k]];if(c!=0u){open+=1u;sum+=c;}}
-    uint r=0u;
-    if(open>0u){uint mean=(sum+open-1u)/open;r=min(255u,(mean*(e-b)+open-1u)/open);}
-    outv[i]=r;
-)S";
-// nbr: packGpuSphereNeighbours; inm / outm: one uint per level cell.
-inline constexpr char kDilateBody[] = R"S(
-    if(i>=p.info.x)return;
-    uint m=inm[i];
-    for(uint k=nbr[i];m==0u&&k<nbr[i+1u];++k)if(inm[nbr[k]]!=0u)m=1u;
-    outm[i]=m;
-)S";
-// data: fine step table packed at word 0; anc: fineToLevel; mask: level mask; outw: same words, masked.
-inline constexpr char kMaskBody[] = R"S(
-    if(i>=p.info.x)return;
-    outw[i]=data[i];
-    if(i+1u==p.info.x)outw[i+1u]=data[i+1u];
-    bool ins=mask[anc[i]]!=0u;
-    for(uint w=data[i];w<data[i+1u];w+=2u){
-        uint v=data[w];
-        outw[w]=(ins&&mask[anc[v]]!=0u)?v:i;
-        outw[w+1u]=data[w+1u];
-    }
-)S";
-inline std::vector<GpuKernelSet::Source> sources() {
-    const std::string params = "uvec4 info;";
-    auto aggregate = [&](bool metal) { return gpuKernelSource(metal, {{"uint", "members"}, {"uint", "fine"}, {"uint", "outv", false}}, params, "", kAggregateBody); };
-    auto dilate = [&](bool metal) { return gpuKernelSource(metal, {{"uint", "nbr"}, {"uint", "inm"}, {"uint", "outm", false}}, params, "", kDilateBody); };
-    auto mask = [&](bool metal) {
-        return gpuKernelSource(metal, {{"uint", "data"}, {"uint", "anc"}, {"uint", "mask"}, {"uint", "outw", false}}, params, "", kMaskBody);
-    };
-    return {GpuKernelSet::Source{aggregate(true), aggregate(false), 3}, GpuKernelSet::Source{dilate(true), dilate(false), 3},
-            GpuKernelSet::Source{mask(true), mask(false), 4}};
-}
-} // namespace gpu_sphere_lod_detail
-
 class GpuSphereLod {
     GpuKernelSet set_;
 public:
     enum Kernel : uint32_t { Aggregate, Dilate, Mask };
     static bool supported(const gfx::Device& d) { return gpuKernelSupported(d, 4); }
-    bool initialize(gfx::Device& d) { return supported(d) && set_.initialize(d, gpu_sphere_lod_detail::sources(), "NAV GPU sphere LOD"); }
+    bool initialize(gfx::Device& d) { return supported(d) && set_.initialize(d, {compute::sphere_levels::aggregate(), compute::sphere_levels::dilate(), compute::sphere_levels::mask()}, "NAV GPU sphere LOD"); }
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
     // p.info[0]: coarse cells. members: packGpuSphereMembers; fine: one uint class per fine cell; out: coarse cells x 4.
     bool encodeAggregate(gfx::Device& d, gfx::BufferHandle members, gfx::BufferHandle fine, gfx::BufferHandle out, const GpuSphereLodParams& p) {

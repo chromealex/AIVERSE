@@ -14,7 +14,8 @@ Clip space stays that of the engine: its matrices are made for the backend, so w
 
 A file of engine/compute/shaders gives a function for each @compute entry point: name.fdg with `fn pair_forces` gives
 nemi::compute::name::pairForces(exact), a compute::Kernel (engine/compute/shaders/Kernel.h). `exact` picks the variant made with
-the feature `exact`: numbers of nemi::Fixed instead of floats. Storage buffers are bound from 0 in the order of the parameters,
+the feature `exact`: numbers of nemi::Fixed instead of floats. A file that begins with `// shaders.py: exact` has that variant
+only. Storage buffers are bound from 0 in the order of the parameters,
 the one uniform block at 8.
 """
 import argparse
@@ -209,9 +210,10 @@ def kernels(compiler, file):
         pieces = [f"{piece}\n\n" for piece in text.strip("\n").split("\n\n")]
         return "{" + ", ".join(str(parts.setdefault(piece, len(parts))) for piece in pieces) + "}"
 
-    functions = ""
-    for entry in re.findall(r"^@compute\b[^\n]*\nfn (\w+)\(", file.read_text(encoding="utf-8"), re.M):
-        plain, exact = (kernel(compiler, file, entry, exact) for exact in (False, True))
+    functions, source = "", file.read_text(encoding="utf-8")
+    for entry in re.findall(r"^@compute\b[^\n]*\nfn (\w+)\(", source, re.M):
+        exact = kernel(compiler, file, entry, True)
+        plain = exact if source.startswith("// shaders.py: exact\n") else kernel(compiler, file, entry, False)
         texts = [f"{{joined(kMetal, {places(metal, m)}),\n            joined(kGlsl, {places(glsl_parts, g)}), {count}}}" for m, g, count in (plain, exact)]
         name = re.sub(r"_(\w)", lambda m: m[1].upper(), entry)
         if plain == exact:

@@ -1,6 +1,6 @@
 #pragma once
+#include "engine/compute/shaders/generated/sphere_lines.h"
 #include "engine/spatial/GpuComputeKernel.h"
-#include "engine/spatial/GpuFixedPoint.h"
 #include "engine/spatial/GpuCubeSphere.h"
 #include "engine/spatial/GpuGeodesicSphere.h"
 #include "GpuGraphSearch.h"
@@ -21,8 +21,8 @@ namespace nemi::nav {
 //    Search over SphereHpaPlan::route (Table heuristic route.heur), each refinement stretch an A* query.
 //  - Great-circle line of sight, one thread per (a, b) query and one dispatch per batch (kernel LineCube or
 //    LineGeodesic): n = floor(chord * kSphereLineSamplesPerStep / minStepChord) + 1 (exact 64-bit isqrt, 0 past
-//    maxSamples), sample i = A (n - i) + B i mapped with SPATIUM's shader cellFromDir (gpuCubeSphereFunctions /
-//    gpuGeodesicSphereFunctions, the same functions GpuCubeSphere / GpuGeodesicSphere run), each new cell entered by
+//    maxSamples), sample i = A (n - i) + B i mapped with cell_of of cube_sphere.fdg / geodesic_sphere.fdg
+//    (the functions GpuCubeSphere / GpuGeodesicSphere run), each new cell entered by
 //    a surface step of surfaceTable() (packed with GpuCellData at word 0). Results uvec4 (clear, stop, cost,
 //    entered) == lineWalk (n past maxSamples: not clear, stop a, like lineWalk).
 //    Smoothing: one batch with every candidate (i, j) of the string-pulling window gives the visibility the CPU's
@@ -30,7 +30,6 @@ namespace nemi::nav {
 
 using spatial::GpuKernelSet;
 using spatial::gpuBuffersDistinct;
-using spatial::gpuKernelSource;
 using spatial::gpuKernelSupported;
 using spatial::kMaxGpuQueryEntries;
 
@@ -71,69 +70,12 @@ inline GpuCellQuery gpuSphereSeedQuery(GpuCellData& data, uint32_t tableAt, uint
     return q;
 }
 
-namespace gpu_sphere_detail {
-inline constexpr char kDecl[] = R"S(
-uint sIsqrt(uvec2 v){
-    uint r=0u;
-    for(int bit=18;bit>=0;--bit){uint c=r|(1u<<uint(bit));if(!uLt(v,mul32(c,c)))r=c;}
-    return r;
-}
-uint sAbs(int a){return uint(a<0?-a:a);}
-)S";
-// centres: uvec4 per cell; queries: uvec4 (a, b, 0, 0); data: surface step table (GpuCellData, word 0);
-// results: uvec4 (clear, stop, cost, entered). CELL_FROM_DIR is the topology's SPATIUM shader function.
-inline constexpr char kLineBody[] = R"S(
-    if(i>=p.info.x)return;
-    uvec4 q=queries[i];
-    ivec3 A=ivec3(int(centres[q.x].x),int(centres[q.x].y),int(centres[q.x].z));
-    ivec3 B=ivec3(int(centres[q.y].x),int(centres[q.y].y),int(centres[q.y].z));
-    uint dx=sAbs(A.x-B.x),dy=sAbs(A.y-B.y),dz=sAbs(A.z-B.z);
-    uint chord=sIsqrt(xAdd(xAdd(mul32(dx,dx),mul32(dy,dy)),mul32(dz,dz)));
-    uint n=chord*p.info.w/p.info.z+1u;
-    if(n>p.extra.x){results[i]=uvec4(0u,q.x,0u,0u);return;}
-    uint cur=q.x,cost=0u,entered=0u;
-    bool ok=true;
-    for(uint s=0u;ok&&s<n;++s){
-        int k=int(s)+1,m=int(n)-k;
-        ivec3 P=A*m+B*k;
-        uvec2 px=uvec2(uint(P.x),P.x<0?0xffffffffu:0u),py=uvec2(uint(P.y),P.y<0?0xffffffffu:0u),pz=uvec2(uint(P.z),P.z<0?0xffffffffu:0u);
-        uint c=CELL_FROM_DIR(px,py,pz);
-        if(c==cur)continue;
-        uint step=0xffffffffu;
-        for(uint w=data[cur];w<data[cur+1u];w+=2u)if(data[w]==c){step=data[w+1u];break;}
-        if(step==0xffffffffu){ok=false;break;}
-        cost+=step;entered+=1u;cur=c;
-    }
-    results[i]=uvec4((ok&&cur==q.y)?1u:0u,cur,cost,entered);
-)S";
-inline std::vector<GpuKernelSet::Source> sources() {
-    const std::string params = "uvec4 info; uvec4 extra;";
-    auto cube = [&](bool metal) {
-        return gpuKernelSource(metal, {{"uvec4", "centres"}, {"uvec4", "queries"}, {"uint", "data"}, {"uvec2", "warp"}, {"uvec4", "results", false}},
-                               params, std::string(spatial::kGpuFixedFunctions) + kDecl +
-                                           "#define CELL_FROM_DIR(dX,dY,dZ) cubeSphereCellFromDir(CUBE_SPHERE_TABLES dX,dY,dZ,int(p.info.y))\n" +
-                                           spatial::gpuCubeSphereFunctions(metal, "warp"),
-                               kLineBody);
-    };
-    // The geodesic tables reuse the cell centres buffer (packGpuGeodesicSphere centres == packGpuSphereCentres).
-    auto geodesic = [&](bool metal) {
-        return gpuKernelSource(metal, {{"uvec4", "centres"}, {"uvec4", "queries"}, {"uint", "data"}, {"uvec4", "faces"}, {"uint", "first"}, {"uint", "adj"},
-                                       {"uvec4", "results", false}},
-                               params, std::string(spatial::kGpuFixedFunctions) + kDecl +
-                                           "#define CELL_FROM_DIR(dX,dY,dZ) geodesicCellFromDir(GEODESIC_TABLES dX,dY,dZ,p.info.y)\n" +
-                                           spatial::gpuGeodesicSphereFunctions(metal, "centres", "faces", "first", "adj"),
-                               kLineBody);
-    };
-    return {GpuKernelSet::Source{cube(true), cube(false), 5}, GpuKernelSet::Source{geodesic(true), geodesic(false), 7}};
-}
-} // namespace gpu_sphere_detail
-
 class GpuSphereLines {
     GpuKernelSet set_;
 public:
     enum Kernel : uint32_t { LineCube, LineGeodesic };
     static bool supported(const gfx::Device& d) { return gpuKernelSupported(d, 7); }
-    bool initialize(gfx::Device& d) { return supported(d) && set_.initialize(d, gpu_sphere_detail::sources(), "NAV GPU sphere lines"); }
+    bool initialize(gfx::Device& d) { return supported(d) && set_.initialize(d, {compute::sphere_lines::lineCube(), compute::sphere_lines::lineGeodesic()}, "NAV GPU sphere lines"); }
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
     // Cube sphere. centres: packGpuSphereCentres; surface: surfaceTable() packed with GpuCellData at word 0;
     // warp: spatial::packGpuCubeSphereWarp; results: queries x 16 bytes.

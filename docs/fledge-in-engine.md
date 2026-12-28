@@ -26,7 +26,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Paths over a navigation mesh: search, off-mesh links, funnel | `engine/fledge/nav_path.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Shader of the gradient sky | `engine/render/shaders/sky_dome.fdg`, `colour.fdg` | GLSL and MSL of `SkyDomeShaders.h` |
 | Shaders of the selection outline, plane mirrors and the reactive mask of water sprites | `engine/render/shaders/selection_outline.fdg`, `planar_mirror.fdg`, `sprite_reactive.fdg` | GLSL and MSL of `engine/render` |
-| Compute shaders of magnets, resonance, shadows that carry, the LIQUA fluids, voxels of a mesh, convex hulls, sliding ground, heat and splats | `engine/compute/shaders/*.fdg` | GLSL and MSL text in the headers of their twins (`Gpu*.h`) |
+| Compute shaders of magnets, resonance, shadows that carry, the LIQUA fluids, voxels of a mesh, convex hulls, sliding ground, heat and splats; cells, lines and ways on a planet, ORCA, ways through gates, points on a sphere, distances to simple bodies | `engine/compute/shaders/*.fdg` | GLSL and MSL text in the headers of their twins (`Gpu*.h`) |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
 ## Files
@@ -99,7 +99,8 @@ particles). Those shaders can move only together with the graphs.
 
 - Storage buffers are bound from 0 in the order of the parameters, up to 8, and the one uniform block at 8.
 - The numbers of the simulation are `number.Number` (`number.fdg`): with the feature `exact` they are those of `nemi::Fixed` to
-  the bit, otherwise floats. The host packs them with `engine/compute/GpuReal.h`. A file that does not use them has no `exact`.
+  the bit, otherwise floats. The host packs them with `engine/compute/GpuReal.h`. A file that does not use them has no `exact`;
+  one that begins with `// shaders.py: exact` is always exact.
 - A struct with an array of fixed length cannot go to a function. Where functions need the uniforms, take them as
   `@uniform(N) c: [uvec4]` (`liqua.fdg`).
 - Compare a new kernel with the one before it on random input, every word, in both modes, before you delete that one. The CTest

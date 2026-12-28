@@ -39,3 +39,8 @@ fn sign_of(a: Wide) -> int {
 	if int(a.high)<0 { return -1 }
 	return select(0, 1, (a.low|a.high)!=0)
 }
+
+// As numbers without a sign.
+fn below(a, b: Wide) -> bool {
+	return a.high<b.high||a.high==b.high&&a.low<b.low
+}
