@@ -26,3 +26,5 @@ Next: the GPU version of the mesh from triangles (`nav_layers.fdg`), the path sc
   across. Fixed.
 - Waiting for the next pull request in fledge (after 78): `navigation/queue` in place of `PathScheduler.h`; `navigation/sphere` with a cube,
   with the kernels `line_cube` and `walk_cube`; `geometry/hull` and `geometry/parts` in place of `ConvexHull3.h` and `ConvexDecomposition.h`.
+
+`nemi_compute_gpu_vulkan` (lavapipe) and `nemi_compute_gpu_gles` (llvmpipe) with the mesh: pass, 236 more recorded runs, same buffers.
