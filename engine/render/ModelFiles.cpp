@@ -1,6 +1,7 @@
 // The readers of model files that are in Fledge (engine/fledge/model_*.fdg): a reader gives what it finds piece by piece, and here a
 // Model is made of it.
 #include "Model.h"
+#include "BspVisibility.h"
 #include "ModelInterchange.h"
 #include "engine/fledge/Call.h"
 #include <cstring>
@@ -49,6 +50,12 @@ struct Taker {
         return number;
     }
 
+    // The picture in the file at `path`; pictures that several models use are kept decoded.
+    int exactly(const std::string& at, std::string name) {
+        Image image;
+        image.name = std::move(name);
+        return readModelImage(at, read, image) ? keep(std::move(image)) : -1;
+    }
     int keep(Image image) {
         m.images.push_back(std::move(image));
         return int(m.images.size()) - 1;
@@ -82,6 +89,7 @@ struct Taker {
         out.firstVertex = uint32_t(p.first_vertex);
         out.vertexCount = uint32_t(p.vertices);
         out.material = p.material;
+        out.lightmapUv = p.baked;
         m.meshes.back().primitives.push_back(std::move(out));
     }
 
@@ -141,6 +149,24 @@ struct Taker {
         out.values.reserve(size_t(c.values));
         m.clips.back().channels.push_back(std::move(out));
     }
+    // A list of render::BspVisibility, by the numbers in exports/render.fdg.
+    void sight(int what, std::string_view bytes) {
+        if (!seen) seen = std::make_shared<BspVisibility>();
+        const auto fill = [&](auto& list) {
+            list.resize(bytes.size() / sizeof list[0]);
+            if (!list.empty()) std::memcpy(list.data(), bytes.data(), list.size() * sizeof list[0]);
+        };
+        switch (what) {
+        case 0: fill(seen->planes); break;
+        case 1: fill(seen->branches); break;
+        case 2: fill(seen->leafClusters); break;
+        case 3: fill(seen->primitiveClusters.emplace_back()); break;
+        case 4: fill(seen->rows); break;
+        case 5: std::memcpy(&seen->rowBytes, bytes.data(), sizeof seen->rowBytes); break;
+        default: fill(seen->lightmapImages); break;
+        }
+    }
+    std::shared_ptr<BspVisibility> seen{};
     size_t times = 0; // of the last channel
 
     void number(float v) {
@@ -177,6 +203,7 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
         const int status = nemi_fdg_model_file(
             format, given(bytes), given(path), function<[](Taker& t, fl_str s) { t.warn(text(s)); }>(taker),
             function<[](Taker& t, fl_str s, bool only) { return int32_t(t.picture(text(s), only)); }>(taker),
+            function<[](Taker& t, fl_str at, fl_str s) { return int32_t(t.exactly(text(at), text(s))); }>(taker),
             function<[](Taker& t, fl_str s) { return bool(t.read(text(s), t.file)); }>(taker),
             function<[](Taker& t) { return given(t.file); }>(taker),
             function<[](Taker& t, fl_str s, bool repeat) { return int32_t(t.decode(text(s), repeat)); }>(taker),
@@ -202,7 +229,8 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
                 clip.name = text(s);
                 clip.duration = length;
             }>(taker),
-            function<[](Taker& t, DraftChannel c) { t.channel(c); }>(taker), function<[](Taker& t, float v) { t.number(v); }>(taker), &vertices);
+            function<[](Taker& t, DraftChannel c) { t.channel(c); }>(taker), function<[](Taker& t, float v) { t.number(v); }>(taker),
+            function<[](Taker& t, int32_t what, fl_str bytes) { t.sight(what, text(bytes)); }>(taker), &vertices);
         if (taker.error) std::rethrow_exception(taker.error);
         if (status) {
             const std::string what = nemi_fdg_error();
@@ -210,6 +238,7 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
         }
         const auto* first = reinterpret_cast<const ModelVertex*>(vertices.ptr);
         model->vertices.assign(first, first + vertices.len);
+        model->bspVisibility = std::move(taker.seen);
     }
     model->finalize();
     return model;
@@ -225,6 +254,9 @@ std::unique_ptr<Model> loadObj(const std::string& path, const std::string& bytes
 #if !defined(NEMI_NO_LEGACY_MODELS)
 std::unique_ptr<Model> load3do(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
     return load(ModelFormat_Ta3do, path, bytes, read, warnings);
+}
+std::unique_ptr<Model> loadBsp(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(ModelFormat_Bsp, path, bytes, read, warnings);
 }
 std::unique_ptr<Model> loadMdl(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
     return load(ModelFormat_Mdl, path, bytes, read, warnings);

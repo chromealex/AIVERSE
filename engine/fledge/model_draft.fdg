@@ -22,6 +22,7 @@ value struct DraftPart {
 	first_vertex: int
 	vertices: int
 	material: int
+	baked: bool // its vertices have the place in a page of baked light in `joints`
 }
 
 struct Mesh {
@@ -93,6 +94,17 @@ struct Skin {
 	back: [mat4] // from the model to the space of each joint
 }
 
+// What can be seen from where in a map: render::BspVisibility.
+struct Sight {
+	planes: [f32] // 4 of each
+	branches: [int] // 3 of each: the plane and what is before and behind it; below 0 a leaf
+	leaves: [int] // the cluster of each
+	clusters: [[int]] // of each part
+	rows: str // a bit for each cluster that can be seen, a row for each cluster
+	row_bytes: long
+	light: [int] // for each part the picture with its baked light, or -1
+}
+
 struct Draft {
 	vertices: [DraftVertex]
 	indices: [int]
@@ -101,6 +113,7 @@ struct Draft {
 	materials: [Material]
 	skins: [Skin]
 	clips: [Clip]
+	sight: Sight?
 }
 
 // The engine around a reader. `picture` gives the number of a picture in the model, or -1.
@@ -108,6 +121,7 @@ struct Host {
 	path: str
 	warn: fn(str)
 	picture: fn(str, bool) -> int // true: only this file, false: also by other names next to the model
+	exact: fn(str, str) -> int // the number of the picture in exactly that file, with a name, or -1
 	has: fn(str) -> bool // reads a file next to the model, for `text`
 	text: fn() -> str
 	decode: fn(str, bool) -> int // the number of the picture in that file, with a name; true: it repeats
@@ -118,7 +132,11 @@ struct Host {
 }
 
 fn draft() -> Draft {
-	return Draft { vertices: [], indices: [], meshes: [], nodes: [], materials: [], skins: [], clips: [] }
+	return Draft { vertices: [], indices: [], meshes: [], nodes: [], materials: [], skins: [], clips: [], sight: none }
+}
+
+fn sight() -> Sight {
+	return Sight { planes: [], branches: [], leaves: [], clusters: [], rows: "", row_bytes: 0, light: [] }
 }
 
 fn vertex(at, normal: vec3) -> DraftVertex {
@@ -138,7 +156,7 @@ fn material(name: str) -> Material {
 // The part of what came after `first_index` and `first_vertex`.
 fn part_from(d: Draft, first_index, first_vertex, material: int) -> DraftPart {
 	return DraftPart { first_index: first_index, indices: len(d.indices)-first_index, first_vertex: first_vertex, vertices: len(d.vertices)-first_vertex,
-		material: material }
+		material: material, baked: false }
 }
 
 fn place(v: DraftVertex) -> vec3 {
@@ -651,7 +669,7 @@ fn number(t: Text) -> bool {
 }
 
 fn no_host(path: str) -> Host {
-	return Host { path: path, warn: s => _nothing(s), picture: (s, only) => -1, has: s => false, text: () => "", decode: (name, repeats) => -1, width: i => 0,
+	return Host { path: path, warn: s => _nothing(s), picture: (s, only) => -1, exact: (path, name) => -1, has: s => false, text: () => "", decode: (name, repeats) => -1, width: i => 0,
 		pixels: i => "", paint: (i, pixels) => _nothing(pixels), draw: (name, width, repeats, pixels) => -1 }
 }
 

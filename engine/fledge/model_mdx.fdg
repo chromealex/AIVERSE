@@ -495,7 +495,7 @@ fn _part(m: _Made, mesh: model_draft.Mesh, material: int, v: _Vertices, corners:
 	let own = [material]
 	if material<len(m.added) { for x in m.added[material] { push(own, x) } }
 	for x in own {
-		push(mesh.parts, model_draft.DraftPart { first_index: first_index, indices: len(corners), first_vertex: 0, vertices: 0, material: x })
+		push(mesh.parts, model_draft.DraftPart { first_index: first_index, indices: len(corners), first_vertex: 0, vertices: 0, material: x, baked: false })
 		push(mesh.joints, joints)
 	}
 }

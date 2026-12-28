@@ -8,6 +8,7 @@ Code: `render`, `gfx`, `fx`, `view`, `ui`, `compute` and what is left of the sha
 | Pictures packed in BC1, BC3, BC4 and BC5, smaller levels, DDS files of them | `texture_pack.fdg` | the code in `engine/render/TextureBcEncode.h` |
 | Files of models: OBJ with its materials, PLY, STL, 3DS; tangents | `model_draft.fdg` (what a reader makes, shared calculations), `model_obj.fdg`, `model_ply.fdg`, `model_stl.fdg`, `model_3ds.fdg` | `engine/render/ModelObj.cpp`, `ModelPly.cpp`, `Model3ds.cpp`, `generateTangents` in `Model.cpp` |
 | Files of models of games: VOX and VXL (cubes), MDX and MDL (Warcraft III), 3DO with GAF pictures (Total Annihilation), W3D (Generals) | `voxel_shape.fdg`, `model_vox.fdg`, `model_vxl.fdg`; `mdx_data.fdg`, `mdx_file.fdg`, `mdx_text.fdg`, `model_mdx.fdg`; `gaf.fdg`, `model_3do.fdg`; `w3d_file.fdg`, `model_w3d.fdg` | `engine/render/ModelVox.cpp`, `ModelMdx.cpp`, `ModelMdl.cpp`, `ModelMdxData.h`, `Model3do.cpp`, `ModelW3d.cpp` |
+| Maps of Quake III, BSP, with their scripts | `model_bsp.fdg`, `bsp_scripts.fdg` | `engine/render/ModelBsp.cpp`, `BspShaderImages.h` |
 
 ## Textures
 

@@ -5,6 +5,7 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/fledge-render-models-games.md",
+    "docs/agent-handoffs/fledge-render-models-maps.md",
     "docs/agent-handoffs/fledge-render-models.md",
     "docs/agent-handoffs/fledge-render-textures.md",
     "docs/features/fledge-engine.json",
@@ -12,6 +13,7 @@
     "docs/fledge/render.md",
     "engine/fledge/TextureFiles.cpp",
     "engine/fledge/TexturePack.cpp",
+    "engine/fledge/bsp_scripts.fdg",
     "engine/fledge/exports/render.fdg",
     "engine/fledge/gaf.fdg",
     "engine/fledge/generated/VERSION",
@@ -22,6 +24,7 @@
     "engine/fledge/mdx_text.fdg",
     "engine/fledge/model_3do.fdg",
     "engine/fledge/model_3ds.fdg",
+    "engine/fledge/model_bsp.fdg",
     "engine/fledge/model_draft.fdg",
     "engine/fledge/model_files.fdg",
     "engine/fledge/model_mdx.fdg",
@@ -37,12 +40,14 @@
     "engine/fledge/texture_pack.fdg",
     "engine/fledge/voxel_shape.fdg",
     "engine/fledge/w3d_file.fdg",
+    "engine/render/BspShaderImages.h",
     "engine/render/ImageBlp.cpp",
     "engine/render/ImageDds.cpp",
     "engine/render/Model.cpp",
     "engine/render/Model.h",
     "engine/render/Model3do.cpp",
     "engine/render/Model3ds.cpp",
+    "engine/render/ModelBsp.cpp",
     "engine/render/ModelFiles.cpp",
     "engine/render/ModelInterchange.h",
     "engine/render/ModelMdl.cpp",
@@ -61,6 +66,7 @@
     "platform/cmake/fledge/render.cmake",
     "skills/visuals/nemi-splats/SKILL.md",
     "skills/workflow/nemi-warcraft3-import/SKILL.md",
+    "tests/fledge/model_bsp.cpp",
     "tests/fledge/model_digest.h",
     "tests/fledge/model_files.cpp",
     "tests/fledge/model_games.cpp",
@@ -82,7 +88,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Textures in blocks, KTX2, DDS and BLP files and the BC packer in Fledge (engine/fledge/texture_*.fdg) behind TextureCodec.h, DdsTexture.h and TextureBcEncode.h. Readers of OBJ, PLY, STL, 3DS, VOX, VXL, MDX, MDL, 3DO and W3D (engine/fledge/model_*.fdg) behind the functions of Model.h.",
+      "note": "Textures in blocks, KTX2, DDS and BLP files and the BC packer in Fledge (engine/fledge/texture_*.fdg) behind TextureCodec.h, DdsTexture.h and TextureBcEncode.h. Readers of OBJ, PLY, STL, 3DS, VOX, VXL, MDX, MDL, 3DO, W3D and BSP (engine/fledge/model_*.fdg) behind the functions of Model.h.",
       "evidence": []
     },
     "architecture": {

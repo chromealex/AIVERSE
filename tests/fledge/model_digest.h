@@ -69,6 +69,7 @@ inline void add(const Model& m) {
         for (const auto& p : mesh.primitives) {
             for (const uint32_t v : {p.firstIndex, p.indexCount, p.firstVertex, p.vertexCount, uint32_t(p.material)}) add(int64_t(v));
             add(p.jointPalette.data(), p.jointPalette.size() * 2);
+            if (p.lightmapUv) add(int64_t(1));
         }
     }
     for (const auto& n : m.nodes) {
