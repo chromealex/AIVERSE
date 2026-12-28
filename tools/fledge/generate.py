@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Compiles the Fledge libraries of the engine and of the editor to the C files and headers that the build uses.
+"""Compiles the Fledge libraries of the engine, of the editor and of nemibuild to the C files and headers that the build uses.
 
-    python3 tools/fledge/generate.py                   write the folders `generated` of both
+    python3 tools/fledge/generate.py                   write the folders `generated` of all
     python3 tools/fledge/generate.py nemi_editor_fdg   only that of one library
     python3 tools/fledge/generate.py --check           fail if the files there are not what the sources give
 
@@ -24,7 +24,9 @@ ROOT = Path(__file__).resolve().parents[2]
 LIBRARIES = {
     "nemi_fdg": ROOT / "engine/fledge",
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
+    "nemi_build_fdg": ROOT / "tools/nemibuild/fledge",
 }
+DESKTOP = {"nemi_build_fdg"}  # runs programs, which WebAssembly and phones do not have
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
@@ -39,7 +41,7 @@ def fledge(source, compiler, *args, **env):
 
 
 def shared_vectors(header):
-    """vec2, vec3 and vec4 belong to the language, so both libraries write the same type of them: only the first one counts."""
+    """vec2, vec3 and vec4 belong to the language, so all libraries write the same type of them: only the first one counts."""
     return re.sub(r"^typedef struct (vec[234]) .*$", r"#ifndef FLEDGE_\1\n#define FLEDGE_\1\n\g<0>\n#endif", header, flags=re.M)
 
 
@@ -117,16 +119,20 @@ def make(name, compiler, folder, made_by=""):
     if (source / "fledge.lock").is_file():
         fledge(source, compiler, "fetch", "--locked")
     tools = stub_tools(folder)
-    fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
-           "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
+    if name not in DESKTOP:
+        fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
+               "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
     fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
            "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
-    wide, narrow = (with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
-                    for file in (f"{name}.c", f"{name}32.c"))
-    code = portable(name, wide, narrow, made_by)
+    read = lambda file: with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
+    if name in DESKTOP:
+        code = (f"// Made by {made_by}. Do not edit.\n#if __SIZEOF_POINTER__ != 8\n#error \"only for computers with 64 bits\"\n#endif\n"
+                + read(f"{name}.c"))
+    else:
+        code = portable(name, read(f"{name}.c"), read(f"{name}32.c"), made_by)
     if name != "nemi_fdg":
-        code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that both libraries would have
+        code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that all libraries would have
     return {
         f"{name}.c": code,
         f"{name}.h": shared_vectors((folder / f"{name}.h").read_text(encoding="utf-8")),
@@ -135,16 +141,17 @@ def make(name, compiler, folder, made_by=""):
 
 
 def same_types():
-    """C++ of the editor includes the headers of both libraries, so a type may not have the same name in both."""
-    names = [set(re.findall(r"^typedef struct (\w+) ", (folder / f"generated/{name}.h").read_text(encoding="utf-8"), re.M))
-             for name, folder in LIBRARIES.items()]
-    if both := (names[0] & names[1]) - {"vec2", "vec3", "vec4"}:
-        sys.exit(f"both libraries export a type with this name: {', '.join(sorted(both))}; rename one")
+    """C++ includes the headers of several libraries, so a type may not have the same name in two of them."""
+    owner = {}
+    for name, folder in LIBRARIES.items():
+        for kind in set(re.findall(r"^typedef struct (\w+) ", (folder / f"generated/{name}.h").read_text(encoding="utf-8"), re.M)):
+            if owner.setdefault(kind, name) != name and kind not in {"vec2", "vec3", "vec4"}:
+                sys.exit(f"{owner[kind]} and {name} export a type with the name {kind}; rename one")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("library", nargs="*", metavar="library", help=f"{' or '.join(LIBRARIES)}; without a name both")
+    parser.add_argument("library", nargs="*", metavar="library", help=f"{' or '.join(LIBRARIES)}; without a name all")
     parser.add_argument("--check", action="store_true")
     options = parser.parse_args()
     for name in options.library:

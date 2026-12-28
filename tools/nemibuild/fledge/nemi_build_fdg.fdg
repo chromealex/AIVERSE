@@ -1,0 +1,28 @@
+// The code of nemibuild that works with files and programs of this computer and so cannot be in the library of the editor, which
+// Studio on the web has too. Every @export is a C function; the headers next to this file call them (docs/fledge/apps.md).
+use toolchains as chains
+
+// ---- programs that a build needs, see BuildTools.h
+
+fn _machine(host, home: str, names, values: [str], flags: int, system: [str], mark, java: str) -> chains.Machine {
+	return chains.Machine {
+		host: host, home: home, names: names, values: values, inherit: flags&1!=0, probe: flags&2!=0, system: system, mark: mark, java: java
+	}
+}
+
+@export(nemi_build_fdg_tools_folder) fn tools_folder(host, home: str, names, values: [str], flags: int, system: [str], mark: str) -> str {
+	return chains.own_folder(_machine(host, home, names, values, flags, system, mark, ""))
+}
+
+@export(nemi_build_fdg_tools_program) fn tools_program(host, home: str, names, values: [str], flags: int, system: [str], mark, dir, name: str) -> str {
+	let m = _machine(host, home, names, values, flags, system, mark, "")
+	return dir=="" ? chains.program(m, name) : chains.program_in(m, dir, name)
+}
+
+@export(nemi_build_fdg_tools_check) fn tools_check(host, home: str, names, values: [str], flags: int, system: [str], mark, java, target: str) -> [str] {
+	return chains.listed(chains.check(target, _machine(host, home, names, values, flags, system, mark, java)))
+}
+
+@export(nemi_build_fdg_tools_java) fn tools_java(release: str) -> int {
+	return chains.java_version(release)
+}

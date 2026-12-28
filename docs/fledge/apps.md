@@ -35,6 +35,7 @@ Code: Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` a
 | Settings of a build: size, ABIs, exceptions, warmup and graphics of the web, network security, a pack in parts | `apps/editor/fledge/build_settings.fdg` | `tools/nemibuild` `BuildSize.h`, `WebExceptions.h`, `WebShaderWarmup.h`, `WebGraphics.h`, `BridgeNetwork.h`, `splitConfig` of `main.cpp` |
 | Files of a build: rules of `packaging.files`, pictures counted in pixels, names of licenses | `apps/editor/fledge/build_files.fdg` | `tools/nemibuild` `FileRules.cpp` (rest of it: pictures and ASTC), `UiSpriteSheets.h`, `Notices.h` |
 | Map layers in a shared document: changed squares as base64 | `apps/editor/fledge/map_tiles.fdg` | the tiles of `apps/editor/core/MapCollab.cpp` |
+| Programs that a build needs and where they are: CMake, Emscripten, a JDK, the Android SDK, Xcode, compilers | `tools/nemibuild/fledge/toolchains.fdg` | the search of `tools/nemibuild/Toolchains.cpp` |
 | Files that a recorded replay of an effect needs, new names for moved ones | `apps/editor/fledge/replays.fdg` | `SpectraGraphOps.cpp` (rest of it: files, plans, checks of a preset) |
 | Reports from players' devices: frame times, JSON, crashes, texts without paths | `engine/fledge/telemetry.fdg` | `engine/services/TelemetryReport.cpp`, `Telemetry.cpp` (consent, files, sending) |
 | Smaller pictures in a game package | `apps/editor/fledge/pictures.fdg` (`shrunk`) | `tools/nemibuild/FileRules.cpp` |
@@ -47,11 +48,15 @@ Studio, the editor and their tools have a library of their own, so that games do
 [the engine's](../fledge-in-engine.md#files): the same `tools/fledge/generate.py` makes the C of both (`generate.py nemi_editor_fdg`
 of this one), and `nemi_editor_fledge_test(name)` in `platform/cmake/fledge/apps.cmake` adds a test.
 
+nemibuild also has one of its own, for code that runs programs: `tools/nemibuild/fledge` (`nemi_build_fdg.fdg`, target
+`nemi_build_fledge`). WebAssembly has no processes, and Studio on the web contains the library of the editor. Its C is made for 64 bits only.
+
 ## Taken from Fledge itself
 
 Before a part moves, look at `std` and `packages/` of Fledge (`origin/main`) and take from there what is ready. In use here:
 
-- `unicode`: small letters of the wizard's words, code points for UTF-16. `encoding`: hex of snapshots, UTF-8 checks, UTF-16.
+- `unicode`: small letters of the wizard's words, code points for UTF-16. `encoding`: hex of snapshots, UTF-8 checks, UTF-16, base64 of shared maps.
+- `fs`, `process`: files, variables and programs for the search of build tools.
 - `atlas`: pages of texture atlases, `geometry/outline`: their outlines. Both came from here (chromealex/fledge PR 82).
 
 Not used, with the reason: `image.resize`, because its colours are not weighted by alpha as here;
@@ -65,8 +70,8 @@ Not used, with the reason: `image.resize`, because its colours are not weighted 
   file.
 - A game script reads the module `std` before its own files run: `std.victory`, `std.waves`, `std.auto_build` and `std.sell` are
   there only when the game brings `scripts/std/<name>.lua`.
-- Base64 that the editor and Studio read: letters of both alphabets count everywhere, a picture for the capture and a tile of a shared
-  map may lack the `=` at the end, and the text of a picture or package ends at the first `=`. Right base64 reads as before.
+- Base64 that the editor and Studio read: letters of both alphabets count everywhere, a picture for the capture may lack
+  the `=` at the end, and the text of a picture or package ends at the first `=`. Right base64 reads as before.
 - The wizard writes the sounds from the user's folder into `audio.json`; the C++ lost them (it kept a reference into a list that had
   moved) although events named them. Its words are compared in small letters of every alphabet, before only of Latin and Russian ones.
 - A failure to write the files of a menu stops the wizard.

@@ -3527,7 +3527,7 @@ if(NEMI_BUILD_TOOLS)
     add_executable(nemibuild tools/nemibuild/main.cpp tools/nemibuild/FileRules.cpp tools/nemibuild/Plugins.cpp)
     target_sources(nemibuild PRIVATE tools/nemibuild/TextureCompress.cpp)   # agent-unity-materials: ASTC packaging
     target_sources(nemibuild PRIVATE tools/nemibuild/Toolchains.cpp tools/nemibuild/ToolchainInstall.cpp)   # toolchains agent
-    target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge)
+    target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge nemi_build_fledge)
     set_property(SOURCE tools/nemibuild/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
     add_executable(assetpipe tools/assetpipe/main.cpp)
     target_link_libraries(assetpipe PRIVATE nemi_pack_writer)
@@ -3878,6 +3878,7 @@ if(NEMI_BUILD_TESTS)
     target_link_libraries(nemi_tests PRIVATE nemi_lua)
     target_link_libraries(nemi_tests PRIVATE nemi_plugins)     # native plugins bridge, store/ads services
     target_sources(nemi_tests PRIVATE tools/nemibuild/Toolchains.cpp)   # toolchain detection (fake HOME)
+    target_link_libraries(nemi_tests PRIVATE nemi_build_fledge)
     target_sources(nemi_tests PRIVATE tools/nemibuild/Plugins.cpp)   # plugin step: Info.plist / SKAdNetwork / Podfile (agent-sdk-plugins)
     target_link_libraries(nemi_tests PRIVATE nemi_editor_fledge)
     if(TARGET nemi_modelconv)   # model conversion step of packs (models agent)

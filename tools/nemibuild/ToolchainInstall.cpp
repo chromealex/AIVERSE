@@ -294,9 +294,9 @@ std::string installAndroid(const std::set<std::string>& ids, const ToolEnv& env,
     }
     const Requirement* jdk = st.find("jdk");
     if (!jdk || !jdk->found) return "нет JDK 17+";
-    setEnvVar("JAVA_HOME", jdk->path);
+    setEnvVar("JAVA_HOME", pathOf(jdk->path).string());
     const fs::path tcd = toolchainsDir(env);
-    fs::path sdk = st.env.count("ANDROID_HOME") ? fs::path(st.env.at("ANDROID_HOME")) : tcd / "android-sdk";
+    fs::path sdk = st.env.count("ANDROID_HOME") ? pathOf(st.env.at("ANDROID_HOME")) : tcd / "android-sdk";
     const bool win = env.host == "windows";
     fs::path mgr = exeIn(sdk / "cmdline-tools" / "latest" / "bin", "sdkmanager", env);
     if (mgr.empty()) {

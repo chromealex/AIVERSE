@@ -7,15 +7,12 @@
 
 namespace nemi::build::tc {
 
+std::string utf8(const fs::path& p);                          // texts of a ToolchainStatus are UTF-8
+fs::path pathOf(const std::string& utf8);
 bool there(const fs::path& p);
 bool isFile(const fs::path& p);
-std::string readFile(const fs::path& p);
-std::vector<fs::path> subdirs(const fs::path& dir);          // sorted, newest version last
 std::string capture(const std::string& cmd);                  // stdout + stderr of a command
 std::string shq(const fs::path& p);                           // shell quoting
-std::string firstLine(const std::string& s);
-char pathSep(const ToolEnv& env);
-std::vector<fs::path> extraDirs(const ToolEnv& env);          // searched after PATH
 fs::path exeIn(const fs::path& dir, const std::string& name, const ToolEnv& env);
 // cmd.exe strips the first and last quote of a command that starts with one: wrap it once more
 inline std::string sysCmd(const std::string& c) {
