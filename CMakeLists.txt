@@ -1044,6 +1044,7 @@ add_library(nemi_net STATIC
     engine/net/Udp.cpp
     engine/net/WebSocket.cpp
     engine/net/Rollback.cpp
+    engine/net/Smoothing.cpp
     engine/net/lockstep/Desync.cpp
     engine/net/lockstep/MatchRecord.cpp
     engine/net/lockstep/TimeTravel.cpp   # time-travel debugger (docs/time-travel.md)
@@ -1250,7 +1251,6 @@ add_library(nemi_audio STATIC
     engine/audio/AudioEngine.cpp
     engine/audio/AudioCapture.cpp
     engine/audio/AudioMixer.cpp
-    engine/audio/AudioReverb.cpp
     engine/audio/AudioDecode.cpp
     engine/audio/Synth.cpp
     engine/audio/propagation/SoundSpace.cpp
