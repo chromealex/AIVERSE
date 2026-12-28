@@ -10,11 +10,19 @@ const LIST = 4
 const OBJECT = 5
 const DEEPEST = 256 // Json::kMaxParseDepth
 
+// `scan` gives the kind of every value and the place of its text, from and to, and these: the name of the next item of an
+// object, the end of a list or an object, a part of the next text or name before an escape, and an escape: its bytes, the
+// first one lowest, and how many. Places cost no memory, which matters: every file of a game goes through here.
+const NAME = 6
+const END = 7
+const PART = 8
+const ESCAPE = 9
+
 // `text` is that of a TEXT, a NUMBER or a TRUTH ("true"), `names` are those of the items of an OBJECT. Documents share
 // their parts, so a function changes only what it made.
 struct Node { kind: int, text: str, names: [str], items: [Node] }
 
-struct _Reader { s: str, i, depth: int }
+struct _Reader { s: str, i, depth: int, wrong: str, give: fn(int, int, int) }
 
 fn _plain(kind: int, text: str) -> Node {
 	return Node { kind: kind, text: text, names: [], items: [] }
@@ -82,7 +90,9 @@ fn _without(at: Node, name: str) -> Node {
 
 // ---- reading
 
-fn _wrong(r: _Reader, message: str) -> str {
+// Keeps the first error; always false.
+fn _wrong(r: _Reader, message: str) -> bool {
+	if r.wrong!="" { return false }
 	var line = 1
 	var column = 1
 	for i in 0..min(r.i, len(r.s)) {
@@ -93,7 +103,8 @@ fn _wrong(r: _Reader, message: str) -> str {
 			column++
 		}
 	}
-	return $"JSON error at {line}:{column}: {message}"
+	r.wrong = $"JSON error at {line}:{column}: {message}"
+	return false
 }
 
 fn _at(r: _Reader, c: int) -> bool {
@@ -127,60 +138,55 @@ fn _hex(c: int) -> int {
 }
 
 // Half of a pair of \u escapes stays by itself, three bytes that are no valid UTF-8, as the engine always read them.
-fn _letter(c: int) -> str {
-	if c<0x80 { return chr(c) }
-	let last = chr(0x80|c&0x3F)
-	return c<0x800 ? chr(0xC0|c>>6)+last : chr(0xE0|c>>12)+chr(0x80|c>>6&0x3F)+last
+fn _letter(r: _Reader, c: int) {
+	let last = 0x80|c&0x3F
+	if c<0x80 {
+		r.give(ESCAPE, c, 1)
+	} else if c<0x800 {
+		r.give(ESCAPE, 0xC0|c>>6|last<<8, 2)
+	} else {
+		r.give(ESCAPE, 0xE0|c>>12|(0x80|c>>6&0x3F)<<8|last<<16, 3)
+	}
 }
 
-fn _string(r: _Reader) -> str! {
+// `kind`: TEXT or NAME.
+fn _string(r: _Reader, kind: int) -> bool {
 	let s = r.s
 	var i = r.i+1
 	var from = i
-	let parts: [str] = []
 	while i<len(s)&&s[i]!='"' {
 		if s[i]!='\\' {
 			i++
 			continue
 		}
-		push(parts, s[from..i])
+		if i>from { r.give(PART, from, i) }
 		i++
 		if i>=len(s) {
 			r.i = i
-			fail(_wrong(r, "bad escape"))
+			return _wrong(r, "bad escape")
 		}
-		let c = s[i]
+		let c = int(s[i])
 		i++
-		from = i
 		if c=='u' {
 			r.i = i
-			if i+4>len(s) { fail(_wrong(r, "bad \\u escape")) }
 			var code = 0
 			for k in 0..4 {
-				let digit = _hex(int(s[i+k]))
-				if digit<0 { fail(_wrong(r, "bad \\u escape")) }
+				let digit = i+4<=len(s) ? _hex(int(s[i+k])) : -1
+				if digit<0 { return _wrong(r, "bad \\u escape") }
 				code = code*16+digit
 			}
 			i += 4
-			from = i
-			push(parts, _letter(code))
+			_letter(r, code)
 		} else {
-			match c {
-				'n' => push(parts, "\n")
-				't' => push(parts, "\t")
-				'r' => push(parts, "\r")
-				'b' => push(parts, chr(8))
-				'f' => push(parts, chr(12))
-				_ => push(parts, chr(int(c)))
-			}
+			r.give(ESCAPE, c=='n' ? 10 : c=='t' ? 9 : c=='r' ? 13 : c=='b' ? 8 : c=='f' ? 12 : c, 1)
 		}
+		from = i
 	}
 	r.i = i
-	if i>=len(s) { fail(_wrong(r, "unterminated string")) }
+	if i>=len(s) { return _wrong(r, "unterminated string") }
 	r.i = i+1
-	if len(parts)==0 { return s[from..i] }
-	push(parts, s[from..i])
-	return join(parts, "")
+	r.give(kind, from, i)
+	return true
 }
 
 fn _word(r: _Reader, word: str) -> bool {
@@ -192,64 +198,114 @@ fn _word(r: _Reader, word: str) -> bool {
 	return true
 }
 
-fn _value(r: _Reader) -> Node! {
+fn _value(r: _Reader) -> bool {
 	_skip(r)
-	if r.i>=len(r.s) { fail(_wrong(r, "unexpected end")) }
+	if r.i>=len(r.s) { return _wrong(r, "unexpected end") }
 	let c = int(r.s[r.i])
-	if c=='{'||c=='[' { return _many(r, c=='{' ? OBJECT : LIST)? }
-	if c=='"' { return _plain(TEXT, _string(r)?) }
-	if _word(r, "true") { return _plain(TRUTH, "true") }
-	if _word(r, "false") { return _plain(TRUTH, "false") }
-	if _word(r, "null") { return _plain(NOTHING, "") }
-	if c!='-'&&!_digit(c) { fail(_wrong(r, "unexpected character '"+chr(c)+"'")) }
+	if c=='{'||c=='[' { return _many(r, c=='{' ? OBJECT : LIST) }
+	if c=='"' { return _string(r, TEXT) }
 	let from = r.i
-	r.i++
-	while r.i<len(r.s) {
-		let d = int(r.s[r.i])
-		if !_digit(d)&&d!='.'&&d!='e'&&d!='E'&&d!='+'&&d!='-' { break }
-		r.i++
+	if _digit(c)||c=='-' {
+		let s = r.s
+		var i = from+1
+		while i<len(s) {
+			let d = int(s[i])
+			if !_digit(d)&&d!='.'&&d!='e'&&d!='E'&&d!='+'&&d!='-' { break }
+			i++
+		}
+		r.i = i
+		r.give(NUMBER, from, i)
+	} else if c=='t'&&_word(r, "true")||c=='f'&&_word(r, "false") {
+		r.give(TRUTH, from, r.i)
+	} else if c=='n'&&_word(r, "null") {
+		r.give(NOTHING, from, from)
+	} else {
+		return _wrong(r, "unexpected character '"+chr(c)+"'")
 	}
-	return _plain(NUMBER, r.s[from..r.i])
+	return true
 }
 
 // An object or an array. A comma may stand after the last item.
-fn _many(r: _Reader, kind: int) -> Node! {
-	if r.depth>=DEEPEST { fail(_wrong(r, $"nesting deeper than {DEEPEST} levels")) }
-	let out = _plain(kind, "")
+fn _many(r: _Reader, kind: int) -> bool {
+	if r.depth>=DEEPEST { return _wrong(r, $"nesting deeper than {DEEPEST} levels") }
+	r.give(kind, r.i, r.i)
 	let end = int(kind==OBJECT ? '}' : ']')
 	r.depth++
 	r.i++
 	_skip(r)
 	while !_at(r, end) {
 		if kind==OBJECT {
-			if !_at(r, '"') { fail(_wrong(r, "expected key")) }
-			push(out.names, _string(r)?)
+			if !_at(r, '"') { return _wrong(r, "expected key") }
+			if !_string(r, NAME) { return false }
 			_skip(r)
-			if !_at(r, ':') { fail(_wrong(r, "expected ':'")) }
+			if !_at(r, ':') { return _wrong(r, "expected ':'") }
 			r.i++
 		}
-		push(out.items, _value(r)?)
+		if !_value(r) { return false }
 		_skip(r)
 		if _at(r, ',') {
 			r.i++
 			_skip(r)
 			// the end of the text where a value should be: _value says so
-			if kind==LIST&&r.i>=len(r.s) { push(out.items, _value(r)?) }
+			if kind==LIST&&r.i>=len(r.s) { return _value(r) }
 		} else if !_at(r, end) {
-			fail(_wrong(r, "expected ',' or '"+chr(end)+"'"))
+			return _wrong(r, "expected ',' or '"+chr(end)+"'")
 		}
 	}
 	r.depth--
 	r.i++
-	return out
+	r.give(END, r.i, r.i)
+	return true
+}
+
+// Gives every value of a document in order, the names of an object before its items; then the error or an empty text.
+fn scan(text: str, give: fn(int, int, int)) -> str {
+	let r = _Reader { s: text, i: 0, depth: 0, wrong: "", give: give }
+	if _value(r) {
+		_skip(r)
+		if r.i!=len(text) { _wrong(r, "trailing characters") }
+	}
+	return r.wrong
+}
+
+// The next value goes to the last one of `open`.
+struct _Builder { s: str, open: [Node], parts: [str] }
+
+fn _add_value(b: _Builder, kind, from, to: int) {
+	if kind==PART {
+		push(b.parts, b.s[from..to])
+		return
+	}
+	if kind==ESCAPE {
+		for i in 0..to { push(b.parts, chr(from>>8*i&0xFF)) }
+		return
+	}
+	if kind==END {
+		pop(b.open)
+		return
+	}
+	var s = b.s[from..to]
+	if len(b.parts)>0 {
+		push(b.parts, s)
+		s = join(b.parts, "")
+		b.parts = []
+	}
+	let into = b.open[len(b.open)-1]
+	if kind==NAME {
+		push(into.names, s)
+		return
+	}
+	let made = _plain(kind, s)
+	push(into.items, made)
+	if kind>=LIST { push(b.open, made) }
 }
 
 fn parse(text: str) -> Node! {
-	let r = _Reader { s: text, i: 0, depth: 0 }
-	let out = _value(r)?
-	_skip(r)
-	if r.i!=len(text) { fail(_wrong(r, "trailing characters")) }
-	return out
+	let all = new_list()
+	let b = _Builder { s: text, open: [all], parts: [] }
+	let wrong = scan(text, (kind, from, to) => _add_value(b, kind, from, to))
+	if wrong!="" { fail(wrong) }
+	return all.items[0]
 }
 
 // ---- writing
@@ -258,22 +314,21 @@ fn _append(out: [u8], s: str) {
 	for c in s { push(out, c) }
 }
 
+fn _escape(c: int) -> str {
+	return match c {
+		'"' => "\\\""
+		'\\' => "\\\\"
+		'\n' => "\\n"
+		'\r' => "\\r"
+		'\t' => "\\t"
+		_ => "\\u00"+(c<16 ? "0" : "1")+"0123456789abcdef"[c%16..c%16+1]
+	}
+}
+
 fn _quote(out: [u8], s: str) {
 	push(out, '"')
 	for c in s {
-		if c=='"'||c=='\\' {
-			push(out, '\\')
-			push(out, c)
-		} else if c>=32 {
-			push(out, c)
-		} else {
-			match c {
-				'\n' => _append(out, "\\n")
-				'\r' => _append(out, "\\r")
-				'\t' => _append(out, "\\t")
-				_ => _append(out, "\\u00"+(c<16 ? "0" : "1")+"0123456789abcdef"[c%16..c%16+1])
-			}
-		}
+		if c>=32&&c!='"'&&c!='\\' { push(out, c) } else { _append(out, _escape(int(c))) }
 	}
 	push(out, '"')
 }
@@ -310,6 +365,109 @@ fn write(at: Node) -> str {
 	let out: [u8] = []
 	_write(out, at)
 	return str(out)
+}
+
+// One value of a document in rows, in the order of `scan`; an item of an object has its name in a row of its own before it.
+value struct Row {
+	kind: int
+	start, size: int // of the text in the common text; a TRUTH has no size and starts at 1 when it is true
+	count: int // items of a LIST or an OBJECT
+	after: int // the row after the last one of this value
+}
+
+struct _Writer { give: fn(str), part: fn(int, int), rows: [Row], texts, space: str, lines: [str] }
+
+fn _line(w: _Writer, deep: int) {
+	while len(w.lines)<=deep { push(w.lines, w.lines[len(w.lines)-1]+w.space) }
+	w.give(w.lines[deep])
+}
+
+fn _quoted(w: _Writer, r: Row, after: str) {
+	w.give("\"")
+	let s = w.texts
+	let end = r.start+r.size
+	var from = r.start
+	for i in from..end {
+		let c = s[i]
+		if c>=32&&c!='"'&&c!='\\' { continue }
+		if i>from { w.part(from, i) }
+		w.give(_escape(int(c)))
+		from = i+1
+	}
+	if end>from { w.part(from, end) }
+	w.give(after)
+}
+
+// Lists of simple values stay on one line, long rows of texts do not.
+fn _one_line_list(w: _Writer, at: int) -> bool {
+	let r = w.rows[at]
+	var size = 0
+	for i in at+1..at+1+r.count {
+		if w.rows[i].kind>=LIST { return false }
+		size += w.rows[i].size+2
+	}
+	return size<80||w.rows[at+1].kind!=TEXT
+}
+
+// So do small objects ({"x": 1, "y": 2}) with nothing deeper than a short list.
+fn _one_line_object(w: _Writer, at: int) -> bool {
+	let r = w.rows[at]
+	if r.count>4 { return false }
+	var size = 0
+	var i = at+1
+	for _ in 0..r.count {
+		let x = w.rows[i+1]
+		if x.kind==OBJECT||x.kind==LIST&&x.count>4 { return false }
+		for k in i+2..i+2+(x.kind==LIST ? x.count : 0) {
+			if w.rows[k].kind>=LIST { return false }
+		}
+		size += w.rows[i].size+x.size+6
+		i = x.after
+	}
+	return size<=90
+}
+
+// `lines`: may take several lines.
+fn _dump(w: _Writer, at, deep: int, lines: bool) {
+	let r = w.rows[at]
+	match r.kind {
+		NOTHING => w.give("null")
+		TRUTH => w.give(r.start!=0 ? "true" : "false")
+		NUMBER => w.part(r.start, r.start+r.size)
+		TEXT => _quoted(w, r, "\"")
+		LIST => {
+			let more = r.count>0&&lines&&!_one_line_list(w, at)
+			w.give("[")
+			var i = at+1
+			for n in 0..r.count {
+				if n>0 { w.give(lines&&!more ? ", " : ",") }
+				if more { _line(w, deep+1) }
+				_dump(w, i, deep+1, more)
+				i = w.rows[i].after
+			}
+			if more { _line(w, deep) }
+			w.give("]")
+		}
+		_ => {
+			let small = lines&&_one_line_object(w, at)
+			w.give("{")
+			var i = at+1
+			for n in 0..r.count {
+				if n>0 { w.give(small ? ", " : ",") }
+				if lines&&!small { _line(w, deep+1) }
+				_quoted(w, w.rows[i], lines ? "\": " : "\":")
+				_dump(w, i+1, deep+1, lines&&!small)
+				i = w.rows[i+1].after
+			}
+			if lines&&!small&&r.count>0 { _line(w, deep) }
+			w.give("}")
+		}
+	}
+}
+
+// Gives the text in pieces: `part` those of `texts`, from and to, `give` all others. `step`: spaces for one level, less than 0: everything in one line without spaces.
+fn dump(rows: [Row], texts: str, step: int, give: fn(str), part: fn(int, int)) {
+	if len(rows)>0 { _dump(_Writer { give: give, part: part, rows: rows, texts: texts, space: join(array(max(0, step), " "), ""), lines: ["\n"] }, 0, 0, step>=0) }
 }
 
 // ---- one document of several files
