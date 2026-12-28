@@ -494,6 +494,7 @@ add_library(nemi_engine STATIC
     engine/spatial/CubeSphere.cpp
     engine/data/Json.cpp
     engine/data/JsonCompose.cpp
+    engine/platform/HapticsData.cpp
     engine/sim/Simulation.cpp
     engine/sim/Replay.cpp
     engine/sim/ReplayKeyframes.cpp
@@ -4560,7 +4561,8 @@ if(NEMI_BUILD_TESTS AND NOT NEMI_PLATFORM STREQUAL "web")
     add_test(NAME xr_panel_view COMMAND nemi_xr_panel_view_tests)
     # XR stage X2b: controller haptics through the shared haptics system (XR controllers as gamepad slots).
     add_executable(nemi_xr_haptics_tests tests/xr/xr_haptics_tests.cpp engine/platform/haptics/HapticsCommon.cpp
-                   engine/platform/haptics/HapticsNone.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+                   engine/platform/haptics/HapticsNone.cpp)
+    target_link_libraries(nemi_xr_haptics_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_haptics_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_haptics_tests PRIVATE cxx_std_20)
     add_test(NAME xr_haptics COMMAND nemi_xr_haptics_tests)

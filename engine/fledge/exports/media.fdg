@@ -2,6 +2,9 @@
 use contact_modes
 use contact_sound
 use desync
+use haptics
+use haptics_file
+use json
 use mixer
 use movie_file
 use music
@@ -12,6 +15,7 @@ use net_message
 use net_pace
 use net_secure
 use net_web
+use reflect
 use replica_client
 use replica_layout
 use replica_server
@@ -930,4 +934,103 @@ use voice_sound
 
 @export(nemi_fdg_mix_limit) fn mix_limit(state: [mixer.MixState], out: [f32], n: int) {
 	mixer.limit(state, out, n)
+}
+
+// What a player feels (engine/platform/HapticsData.h, engine/platform/HapticSources.h).
+@export(nemi_fdg_haptics_sample) fn haptics_sample(keys: [haptics.HapKey], duration, intensity, sharpness, t: f32) -> haptics.HapSample {
+	return haptics.sample(keys, duration, intensity, sharpness, t)
+}
+
+@export(nemi_fdg_haptics_motors) fn haptics_motors(intensity, sharpness: f32) -> haptics.HapMotors {
+	return haptics.motors(intensity, sharpness)
+}
+
+@export(nemi_fdg_haptics_pattern) fn haptics_pattern(keys: [haptics.HapKey], duration, intensity, sharpness, scale: f32, step: int, ms: [u16], strong, sharp: [u8]) -> int {
+	return haptics.pattern(keys, duration, intensity, sharpness, scale, step, ms, strong, sharp)
+}
+
+@export(nemi_fdg_haptics_level) fn haptics_level(low, high, curve, gain, threshold, magnitude: f32) -> f32 {
+	return haptics.level(low, high, curve, gain, threshold, magnitude)
+}
+
+@export(nemi_fdg_haptics_fire) fn haptics_fire(rules: [haptics.HapRule], first, n, event: int, magnitude: f32, now: f64, which: [int], levels: [f32]) -> int {
+	return haptics.fire(rules, first, n, event, magnitude, now, which, levels)
+}
+
+@export(nemi_fdg_haptics_room) fn haptics_room(voices: [haptics.HapVoice], priority: int) -> int {
+	return haptics.room(voices, priority)
+}
+
+@export(nemi_fdg_haptics_advance) fn haptics_advance(voices: [haptics.HapVoice], keys: [haptics.HapKey], stride: int, channels: [haptics.HapChannel], dt: f32, pad: bool) -> haptics.HapMix {
+	return haptics.advance(voices, keys, stride, channels, dt, pad)
+}
+
+@export(nemi_fdg_haptics_strength) fn haptics_strength(v: f32) -> f32 {
+	return haptics.strength(v)
+}
+
+@export(nemi_fdg_haptics_ways) fn haptics_ways(state: [haptics.HapState], target: int, pad: bool) -> int {
+	return haptics.ways(state, target, pad)
+}
+
+@export(nemi_fdg_haptics_turn) fn haptics_turn(state: [haptics.HapState], voices: [haptics.HapVoice], keys: [haptics.HapKey], stride: int, channels: [haptics.HapChannel], seconds: f32, pad, motors, phone: bool) -> haptics.HapStep {
+	return haptics.turn(state, voices, keys, stride, channels, seconds, pad, motors, phone)
+}
+
+@export(nemi_fdg_haptics_ride) fn haptics_ride(before, now: [haptics.HapWheel], last: haptics.HapRide, speed, heave, dt, kerb: f32) -> haptics.HapRide {
+	return haptics.ride(before, now, last, speed, heave, dt, kerb)
+}
+
+@export(nemi_fdg_haptics_hurt) fn haptics_hurt(state: [haptics.HapBody], health, shots, life: long) -> haptics.HapHurt {
+	return haptics.hurt(state, health, shots, life)
+}
+
+@export(nemi_fdg_haptics_closing) fn haptics_closing(ax, ay, az, bx, by, bz, nx, ny, nz: f32) -> f32 {
+	return haptics.closing(vec3(ax, ay, az), vec3(bx, by, bz), vec3(nx, ny, nz))
+}
+
+@export(nemi_fdg_haptics_quake) fn haptics_quake(magnitude, dx, dz, radius: f32) -> f32 {
+	return haptics.quake(magnitude, dx, dz, radius)
+}
+
+// The files about it, in the binary form of `reflect`. An empty text stands for no file at all.
+@export(nemi_fdg_haptics_read) fn haptics_read(text: str, more: bool) -> [u8] {
+	if len(text)==0 { return reflect.encode(haptics_file.usual()) }
+	if let v = json.parse(text) { return reflect.encode(haptics_file.read(v, more)) }
+	return []
+}
+
+@export(nemi_fdg_haptics_write) fn haptics_write(bytes: [u8]) -> str {
+	if let f = reflect.decode(haptics_file.File, bytes) { return haptics_file.write(f) }
+	return ""
+}
+
+struct HapticsEffect {
+	fault: str
+	effect: haptics.Effect
+}
+
+@export(nemi_fdg_haptics_effect) fn haptics_effect(id, text: str) -> [u8] {
+	let fault: [str] = []
+	if let v = json.parse(text) {
+		let effect = haptics_file.effect(id, v, fault)
+		return reflect.encode(HapticsEffect { fault: len(fault)>0 ? fault[0] : "", effect })
+	}
+	return []
+}
+
+// The wishes of a player go to `into`; gives what is wrong, or "".
+@export(nemi_fdg_haptics_wish) fn haptics_wish(text: str, into: [haptics_file.HapWish]) -> str {
+	let fault: [str] = []
+	if let v = json.parse(text) {
+		let w = haptics_file.read_wish(v, fault)
+		if len(fault)>0 { return fault[0] }
+		into[0] = w
+		return ""
+	}
+	return "haptics: no JSON"
+}
+
+@export(nemi_fdg_haptics_wish_text) fn haptics_wish_text(strength: f32, enabled, gamepad, phone: bool) -> str {
+	return haptics_file.write_wish(haptics_file.HapWish { strength, enabled, gamepad, phone })
 }

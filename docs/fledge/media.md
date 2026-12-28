@@ -21,6 +21,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 | Reports of desyncs, traces of checksums and their comparison; the pace of a match with rollback and the offsets after a correction | `engine/fledge/desync.fdg`, `net_pace.fdg` | C++ of `engine/net/lockstep/Desync.cpp`, `TimeTravel.cpp`, `engine/net/Rollback.cpp`, `Smoothing.h`, but for what runs a simulation |
 | Ways of sound through a level: around corners, through openings and walls, the room of the ear | `engine/fledge/sound_space.fdg` | `engine/audio/propagation/SoundSpace.cpp` |
 | The mixer: places in space, limits of voices, resampling and filters, music with layers, reverb, ducking, limiter | `engine/fledge/mixer.fdg` | `engine/audio/AudioMixer.cpp`, `AudioReverb.cpp`, but for clips, feeds, decoders and the queue |
+| What a player feels: effects, rules for events, the mix, what goes to pads and phones, events of vehicles, contacts and earthquakes; the files about it | `engine/fledge/haptics.fdg`, `haptics_file.fdg` | C++ of `engine/platform/HapticsData.h`, `HapticSources.h`, `haptics/HapticsCommon.cpp`, but for the devices |
 
 ## Measurements and differences
 
@@ -87,3 +88,7 @@ Code: `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr`. Rules: [Fledge
 - `GPU-TWIN: exempt` for the mixer: some dozens of voices for each block of 5 ms; for ways of sound: a queue with one small front, and the
   sound thread needs the answer at once.
 - Decoders of music files (miniaudio), devices and the queue between the threads stay C and C++.
+- Haptics: the same numbers and texts as in the C++ for 2 000 random cases. A frame costs 63 ns with nothing to play (C++ 26) and 190 ns with
+  effects (C++ 117 to 164), a vehicle 60 ns (C++ 22 to 29): it is the price of the call from C++, which goes away with the C++ around it. Reading the
+  block of a game takes 22 µs (C++ 16), once at the start. If a file has a field twice, the last one counts; before it was the first.
+  `GPU-TWIN: exempt` and `SIMD: exempt`: at most 16 effects.
