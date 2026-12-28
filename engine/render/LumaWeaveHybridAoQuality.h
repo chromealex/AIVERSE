@@ -1,5 +1,6 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ao_tree.h"
 #include "LumaWeaveHybridAoGpuBuild.h"
 #include <memory>
 #include <array>
@@ -36,76 +37,8 @@ struct alignas(16) HybridAoGpuQualityParams {
  HybridAoGpuQualityRange ranges[kHybridAoQualityProbes]{};
 };
 static_assert(sizeof(HybridAoGpuQualityParams)==528);
-inline constexpr char hybridAoGpuQualityMath[]=R"S(
-bool goodBox(Node b){
- for(uint k=0u;k<3u;++k)
-  if(!(b.lo[k]<=b.hi[k]&&abs(b.lo[k])<=1000001.0&&abs(b.hi[k])<=1000001.0))return false;
- return true;
-}
-float boxArea(vec3 e){return e.x*e.y+e.x*e.z+e.y*e.z;}
-)S";
-inline constexpr char hybridAoGpuQualityBody[]=R"S(
- if(i>=counts.x)return;
- results[i]=vec4(0.0);
- uvec4 r=RANGE(i);
- if(r.y==0u||r.z==0u||r.x>=counts.y||r.z>counts.y-r.x||r.y>(r.z-1u)/2u)return;
- if(!goodBox(nodes[r.x]))return;
- uint samples=min(r.y,64u);
- float cost=0.0,overlap=0.0;
- for(uint j=0u;j<samples;++j){
-  uint local=(j*r.y)/samples,at=r.x+local;
-  uint left=r.x+2u*local+1u,right=left+1u;
-  if(right>=r.x+r.z)return;
-  Node p=nodes[at],a=nodes[left],b=nodes[right];
-  if(!goodBox(p)||!goodBox(a)||!goodBox(b)||
-     p.links.y!=0u||p.links.z!=left||p.links.w!=right)return;
-  vec3 e=p.hi.xyz-p.lo.xyz;
-  float scale=max(e.x,max(e.y,e.z));
-  if(!(scale>0.0))return;
-  float area=boxArea(e/scale);
-  if(!(area>1e-20))return; // degenerate sampled parent: advisory data unavailable
-  float child=(boxArea((a.hi.xyz-a.lo.xyz)/scale)+boxArea((b.hi.xyz-b.lo.xyz)/scale))/area;
-  vec3 overlapExtent=min(a.hi.xyz,b.hi.xyz)-max(a.lo.xyz,b.lo.xyz);
-  bool intersects=true;
-  // Planar nodes may overlap in their nonzero axes; mere boundary contact
-  // on an active parent axis is not counted as spatial overlap.
-  for(uint k=0u;k<3u;++k)if((e[k]>0.0&&overlapExtent[k]<=0.0)||overlapExtent[k]<0.0)intersects=false;
-  float overlapArea=intersects?boxArea(max(overlapExtent,vec3(0.0))/scale)/area:0.0;
-  if(!(child>=0.0&&child<=2.001&&overlapArea>=0.0&&overlapArea<=1.001))return;
-  cost+=child;overlap+=overlapArea;
- }
- results[i]=vec4(cost/float(samples),overlap/float(samples),float(samples),1.0);
-)S";
-inline std::string hybridAoGpuQualityGlsl(){
- return std::string(R"S(#version 450
-#define RANGE(i) ranges[i]
-layout(local_size_x=32) in;
-struct Node{vec4 lo,hi;uvec4 links;};
-layout(std430,binding=0) readonly buffer Nodes{Node nodes[];};
-layout(std430,binding=1) writeonly buffer Results{vec4 results[];};
-layout(std140,binding=8) uniform Params{uvec4 counts;uvec4 ranges[32];};
-)S")+hybridAoGpuQualityMath+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+hybridAoGpuQualityBody+"}";
-}
-inline std::string hybridAoGpuQualityMsl(){
- return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec3 float3
-#define vec4 float4
-#define uvec4 uint4
-#define RANGE(i) p.ranges[i]
-struct Node{float4 lo,hi;uint4 links;};
-struct Params{uint4 counts;uint4 ranges[32];};
-)S"))+hybridAoGpuQualityMath+NEMI_MSL_SOURCE(R"S(
-kernel void cs_main(const device Node* nodes [[buffer(0)]],device float4* results [[buffer(1)]],
- constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
- uint4 counts=p.counts;
-)S")+hybridAoGpuQualityBody+"}";
-}
 inline gfx::ComputeHandle createHybridAoGpuQuality(gfx::Device& d){
- const auto g=hybridAoGpuQualityGlsl(),m=hybridAoGpuQualityMsl();
- gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();desc.label="Hybrid AO BVH quality";
- desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=32;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,3u);
+ return compute::createPipeline(d,compute::ao_tree::quality(),"Hybrid AO BVH quality");
 }
 struct HybridAoQualityTicket {
  HybridAoGpuQualityRange range{};

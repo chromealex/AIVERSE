@@ -1,5 +1,7 @@
 // Made by tools/fledge/shaders.py. Do not edit. All kernels, for tests.
 #pragma once
+#include "engine/compute/shaders/generated/ao_hardware.h"
+#include "engine/compute/shaders/generated/ao_screen.h"
 #include "engine/compute/shaders/generated/ao_trace.h"
 #include "engine/compute/shaders/generated/ao_tree.h"
 #include "engine/compute/shaders/generated/block_textures.h"
@@ -24,6 +26,10 @@
 #include "engine/compute/shaders/generated/depth_pyramid.h"
 #include "engine/compute/shaders/generated/emitter.h"
 #include "engine/compute/shaders/generated/emitter_code.h"
+#include "engine/compute/shaders/generated/field_make.h"
+#include "engine/compute/shaders/generated/field_sparse.h"
+#include "engine/compute/shaders/generated/field_trace.h"
+#include "engine/compute/shaders/generated/field_words.h"
 #include "engine/compute/shaders/generated/flat_query.h"
 #include "engine/compute/shaders/generated/flat_vision.h"
 #include "engine/compute/shaders/generated/fracture_cells.h"
@@ -125,6 +131,20 @@ struct NamedKernel {
 
 inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
     return {
+        {"ao_hardware indexTriangles", ao_hardware::indexTriangles()},
+        {"ao_hardware allRight", ao_hardware::allRight()},
+        {"ao_hardware shorter", ao_hardware::shorter()},
+        {"ao_hardware compare", ao_hardware::compare()},
+        {"ao_hardware decisions", ao_hardware::decisions()},
+        {"ao_hardware answers", ao_hardware::answers()},
+        {"ao_screen ask", ao_screen::ask()},
+        {"ao_screen spread", ao_screen::spread()},
+        {"ao_screen sums", ao_screen::sums()},
+        {"ao_screen shares", ao_screen::shares()},
+        {"ao_screen moved", ao_screen::moved()},
+        {"ao_screen poseBoxes", ao_screen::poseBoxes()},
+        {"ao_screen steady", ao_screen::steady()},
+        {"ao_screen apply", ao_screen::apply()},
         {"ao_trace trace", ao_trace::trace()},
         {"ao_trace traceCopies", ao_trace::traceCopies()},
         {"ao_trace traceHoles", ao_trace::traceHoles()},
@@ -142,6 +162,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"ao_tree placeNumbers", ao_tree::placeNumbers()},
         {"ao_tree copies", ao_tree::copies()},
         {"ao_tree quality", ao_tree::quality()},
+        {"ao_tree joins", ao_tree::joins()},
         {"block_textures packBlocks", block_textures::packBlocks()},
         {"block_textures halve", block_textures::halve()},
         {"bounced_light bounce", bounced_light::bounce()},
@@ -201,6 +222,25 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"emitter packRows", emitter::packRows()},
         {"emitter packLists", emitter::packLists()},
         {"emitter_code runAlone", emitter_code::runAlone()},
+        {"field_make distances", field_make::distances()},
+        {"field_make distancesTree", field_make::distancesTree()},
+        {"field_make carve", field_make::carve()},
+        {"field_make terrain", field_make::terrain()},
+        {"field_make planet", field_make::planet()},
+        {"field_make planetRegion", field_make::planetRegion()},
+        {"field_make join", field_make::join()},
+        {"field_sparse trace", field_sparse::trace()},
+        {"field_trace traceLevels", field_trace::traceLevels()},
+        {"field_trace traceVolume", field_trace::traceVolume()},
+        {"field_trace surface", field_trace::surface()},
+        {"field_trace answers", field_trace::answers()},
+        {"field_words packValues", field_words::packValues()},
+        {"field_words packWithFacts", field_words::packWithFacts()},
+        {"field_words facts", field_words::facts()},
+        {"field_words pairFacts", field_words::pairFacts()},
+        {"field_words packSigned", field_words::packSigned()},
+        {"field_words publish", field_words::publish()},
+        {"field_words publishSigned", field_words::publishSigned()},
         {"flat_query query", flat_query::query()},
         {"flat_query reset", flat_query::reset()},
         {"flat_vision see", flat_vision::see()},

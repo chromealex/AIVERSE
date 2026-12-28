@@ -1,4 +1,6 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ao_hardware.h"
 #include "LumaWeaveHybridAoNativeOpaqueValidation.h"
 #include <array>
 #include <memory>
@@ -29,68 +31,9 @@ inline HybridAoNativeDiagnosticLayout hybridAoNativeDiagnosticLayout(uint64_t ra
  r.bytes+=16ull*(uint64_t(r.aWords)+r.bWords);
  return r;
 }
-#if defined(__EMSCRIPTEN__)
-inline constexpr char hybridAoNativeDiagnosticReduceBody[] = "";
-#else
-inline constexpr char hybridAoNativeDiagnosticReduceBody[]=R"S(
- if(i>=counts.y)return;
- uint first=i*128u,end=first+min(128u,counts.x-first);
- uvec4 sum=uvec4(0u);
- for(uint j=first;j<end;++j){
-  if(counts.z==0u){
-   uint base=j*8u+4u;
-   uint known=inputWords[base],hit=inputWords[base+1u],distance=inputWords[base+2u],conflict=inputWords[base+3u];
-   if(conflict!=0u)sum.z+=1u;
-   else if(known==1u&&hit==1u&&distance==1u)sum.x+=1u;
-   else if(known==1u&&hit==0u&&distance==0u)sum.y+=1u;
-   else sum.w+=1u;
-  }else{
-   uint base=j*4u;
-   sum+=uvec4(inputWords[base],inputWords[base+1u],inputWords[base+2u],inputWords[base+3u]);
-  }
- }
- outputWords[i]=sum;
- if(counts.y==1u)outputWords[1]=uvec4(globalValidity[0],counts.w,0u,0u);
-)S";
-#endif
-inline std::string hybridAoNativeDiagnosticReduceGLSL(){
-#if defined(__EMSCRIPTEN__)
- return {};
-#else
- return std::string(R"S(#version 450
-layout(local_size_x=64) in;
-layout(std430,binding=0) readonly buffer A{uint inputWords[];};
-layout(std430,binding=1) writeonly buffer B{uvec4 outputWords[];};
-layout(std430,binding=2) readonly buffer C{uint globalValidity[];};
-layout(std140,binding=8) uniform Params{uvec4 counts;};
-void main(){uint i=gl_GlobalInvocationID.x;
-)S")+hybridAoNativeDiagnosticReduceBody+"}";
-#endif
-}
-inline std::string hybridAoNativeDiagnosticReduceMetal(){
-#if defined(__EMSCRIPTEN__)
- return {};
-#else
- return std::string(R"S(#include <metal_stdlib>
-using namespace metal;
-#define uvec4 uint4
-kernel void cs_main(const device uint* inputWords [[buffer(0)]],device uint4* outputWords [[buffer(1)]],
- const device uint* globalValidity [[buffer(2)]],constant uint4& counts [[buffer(8)]],
- uint i [[thread_position_in_grid]]){
-)S")+hybridAoNativeDiagnosticReduceBody+"}";
-#endif
-}
 inline gfx::ComputeHandle createHybridAoNativeDiagnosticReduce(gfx::Device& d){
-#if defined(__EMSCRIPTEN__)
- (void)d;return {};
-#else
  if(!hybridAoComputeBackend(d,3))return {};
- auto g=hybridAoNativeDiagnosticReduceGLSL(),m=hybridAoNativeDiagnosticReduceMetal();
- gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();desc.label="Native AO diagnostic counts";
- desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;
- return createHybridAoPortableCompute(d,desc,7u);
-#endif
+ return compute::createPipeline(d,compute::ao_hardware::answers(),"Native AO diagnostic counts");
 }
 struct HybridAoNativeDiagnosticCompleted {
  uint64_t sourceId{},view{},fence{},revision{};

@@ -1,5 +1,6 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ao_screen.h"
 #include "LumaWeaveHybridAoOwner.h"
 #include "LumaWeaveHybridAoComputeBackend.h"
 #include "HybridAoReactiveHistory.h"
@@ -73,153 +74,9 @@ struct alignas(16) HybridAoTemporalUniforms {
  uint32_t gpuControl[4]{}; // extra pose-bounds trailer present, reserved
 };
 static_assert(kHybridAoReactiveBoxes==8&&kHybridAoPoseHistoryBoxes==4&&sizeof(HybridAoTemporalUniforms)==384);
-inline constexpr char hybridAoTemporalFunctions[]=R"S(
-bool aoValid(vec4 a,float minConfidence){
- return a.x>=0.0&&a.x<=1.0&&a.y>=minConfidence&&a.y<=1.0&&a.z>=0.0&&a.z<=a.w&&a.w<=1.0;
-}
-bool guideValid(Receiver r){
- float l=length(r.normalBias.xyz);
- return r.positionRadius.w>0.0&&r.positionRadius.w<=1e6&&l>0.99&&l<1.01&&
- abs(r.positionRadius.x)<=1e6&&abs(r.positionRadius.y)<=1e6&&abs(r.positionRadius.z)<=1e6;
-}
-bool identityValid(uvec4 v){return (v.x!=0u||v.y!=0u)&&v.w!=0u;}
-bool sameIdentity(uvec4 a,uvec4 b){return a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w;}
-bool previousGuideValid(Motion m){
- float l=length(m.previousNormal.xyz);
- return m.previousPosition.w==1.0&&m.previousNormal.w==1.0&&l>0.99&&l<1.01&&
- abs(m.previousPosition.x)<=1e6&&abs(m.previousPosition.y)<=1e6&&abs(m.previousPosition.z)<=1e6;
-}
-bool inReactiveBox(vec3 p,vec3 lo,vec3 hi){
- return p.x>=lo.x&&p.x<=hi.x&&p.y>=lo.y&&p.y<=hi.y&&p.z>=lo.z&&p.z<=hi.z;
-}
-bool inPoseSupport(vec3 p,History h){
- // Empty is explicit. Any malformed/unknown GPU bound rejects history.
- if(h.positionAge.w==0.0)return false;
- if(h.positionAge.w!=1.0||h.normal.w!=1.0)return true;
- for(uint k=0u;k<3u;++k)
-  if(!(h.positionAge[k]<=h.normal[k]&&abs(h.positionAge[k])<=2000000.0&&abs(h.normal[k])<=2000000.0))return true;
- return inReactiveBox(p,h.positionAge.xyz,h.normal.xyz);
-}
-bool closeGuide(vec3 a,vec3 an,vec3 b,vec3 bn,vec4 s){
- vec3 d=b-a;
- float nd=dot(an,bn);
- return length(d)<=s.x&&nd>=s.y&&max(abs(dot(d,an)),abs(dot(d,bn)))<=s.x*0.25;
-}
-)S";
-inline constexpr char hybridAoTemporalBody[]=R"S(
- if(i>=extent.x*extent.y)return;
- Ao a=current[i];Receiver r=receivers[i];
- History outH;outH.ao=a;outH.positionAge=vec4(0.0);outH.normal=vec4(0.0);outH.identity=uvec4(0u);
- if(!guideValid(r)||!aoValid(a.visibility,settings.w)){outputHistory[i]=outH;return;}
- vec3 pos=r.positionRadius.xyz,n=normalize(r.normalBias.xyz);
- vec3 priorPos=pos,priorNormal=n;bool correspondence=true;
- if(control.z==1u){
-  Motion m=motion[i];
-  if(!identityValid(m.identity)){outputHistory[i]=outH;return;}
-  outH.identity=m.identity;correspondence=previousGuideValid(m);
-  if(correspondence){priorPos=m.previousPosition.xyz;priorNormal=normalize(m.previousNormal.xyz);}
- }
- outH.positionAge=vec4(pos,1.0);outH.normal=vec4(n,1.0);
- // Motion of a nearby OCCLUDER can invalidate history even when the
- // receiver has not moved. Keep current evidence and seed fresh age.
- for(uint k=0u;k<control.w;++k)
-  if(inReactiveBox(pos,REACTIVE_LO(k).xyz,REACTIVE_HI(k).xyz))correspondence=false;
- if(gpuControl.x==1u&&extent.z==1u){
-  uint trailer=extent.x*extent.y;
-  for(uint k=0u;k<4u;++k)
-   if(inPoseSupport(pos,outputHistory[trailer+k])||inPoseSupport(pos,previous[trailer+k]))correspondence=false;
- }
- if(extent.z==1u&&correspondence){
-  vec4 clip=previousViewProjection*vec4(priorPos,1.0);
-  if(clip.w>1e-8){
-   vec3 ndc=clip.xyz/clip.w;
-   if(extent.w==1u)ndc.y=-ndc.y;
-   vec2 uv=ndc.xy*0.5+vec2(0.5);
-   if(uv.x>=0.0&&uv.x<1.0&&uv.y>=0.0&&uv.y<1.0&&ndc.z>=(control.y==1u?0.0:-1.0)&&ndc.z<=1.0){
-    uvec2 j=min(uvec2(uv*vec2(extent.xy)),extent.xy-uvec2(1u));
-    History h=previous[j.y*extent.x+j.x];
-    bool priorStable=true;
-    for(uint k=0u;k<control.w;++k)
-     if(inReactiveBox(h.positionAge.xyz,REACTIVE_LO(k).xyz,REACTIVE_HI(k).xyz))priorStable=false;
-    if(gpuControl.x==1u){
-     uint trailer=extent.x*extent.y;
-     for(uint k=0u;k<4u;++k)
-      if(inPoseSupport(h.positionAge.xyz,outputHistory[trailer+k])||
-         inPoseSupport(h.positionAge.xyz,previous[trailer+k]))priorStable=false;
-    }
-    if(priorStable&&h.positionAge.w>=1.0&&h.positionAge.w<=float(control.x)&&h.normal.w==1.0&&
-       aoValid(h.ao.visibility,settings.w)&&(control.z==0u||sameIdentity(outH.identity,h.identity))&&
-       closeGuide(priorPos,priorNormal,h.positionAge.xyz,h.normal.xyz,settings)){
-     float lo=a.visibility.x,hi=lo;
-     for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
-      int x=int(i%extent.x)+dx,y=int(i/extent.x)+dy;
-      if(x<0||y<0||x>=int(extent.x)||y>=int(extent.y))continue;
-      uint k=uint(y)*extent.x+uint(x);Receiver q=receivers[k];Ao v=current[k];
-      if(control.z==1u&&!sameIdentity(outH.identity,motion[k].identity))continue;
-      if(guideValid(q)&&aoValid(v.visibility,settings.w)&&closeGuide(pos,n,q.positionRadius.xyz,normalize(q.normalBias.xyz),settings)){
-       lo=min(lo,v.visibility.x);hi=max(hi,v.visibility.x);
-      }
-     }
-     float w=min(settings.z,h.positionAge.w/(h.positionAge.w+1.0))*min(a.visibility.y,h.ao.visibility.y);
-     outH.ao.visibility.x=mix(a.visibility.x,clamp(h.ao.visibility.x,lo,hi),w);
-     vec3 cb=a.bentNormal.xyz,pb=h.ao.bentNormal.xyz;
-     float cl=length(cb),pl=length(pb);
-     // Bent directions are world-space: without certified frame transport,
-     // independently moving surfaces must keep the CURRENT bent normal.
-     if(control.z==0u&&cl>0.99&&cl<1.01&&pl>0.99&&pl<1.01&&dot(cb,n)>0.0&&dot(pb,n)>0.0&&dot(cb,pb)>0.0){
-      vec3 b=mix(cb,pb,w);if(length(b)>1e-6)outH.ao.bentNormal.xyz=normalize(b);
-     }
-     outH.positionAge.w=min(h.positionAge.w+1.0,float(control.x));
-    }
-   }
-  }
- }
- outputHistory[i]=outH;
-)S";
-inline std::string hybridAoTemporalGLSL(){
- return std::string(R"S(#version 450
-layout(local_size_x=64) in;
-struct Ao{vec4 visibility,bentNormal;};
-struct Receiver{vec4 positionRadius,normalBias,settings;};
-struct History{Ao ao;vec4 positionAge,normal;uvec4 identity;};
-struct Motion{vec4 previousPosition,previousNormal;uvec4 identity;};
-layout(std430,binding=0) readonly buffer A{Ao current[];};
-layout(std430,binding=1) readonly buffer B{Receiver receivers[];};
-layout(std430,binding=2) readonly buffer C{History previous[];};
-layout(std430,binding=3) buffer D{History outputHistory[];};
-layout(std430,binding=4) readonly buffer E{Motion motion[];};
-layout(std140,binding=8) uniform Params{mat4 previousViewProjection;uvec4 extent;vec4 settings;uvec4 control;vec4 reactiveLo[8];vec4 reactiveHi[8];uvec4 gpuControl;};
-#define REACTIVE_LO(k) reactiveLo[k]
-#define REACTIVE_HI(k) reactiveHi[k]
-)S")+hybridAoTemporalFunctions+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+hybridAoTemporalBody+"}";
-}
-inline std::string hybridAoTemporalMetal(){
- return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec2 float2
-#define vec3 float3
-#define vec4 float4
- #define uvec2 uint2
-#define uvec4 uint4
-struct Ao{float4 visibility,bentNormal;};
-struct Receiver{float4 positionRadius,normalBias,settings;};
-struct History{Ao ao;float4 positionAge,normal;uint4 identity;};
-struct Motion{float4 previousPosition,previousNormal;uint4 identity;};
-struct Params{float4x4 previousViewProjection;uint4 extent;float4 settings;uint4 control;float4 reactiveLo[8];float4 reactiveHi[8];uint4 gpuControl;};
-#define REACTIVE_LO(k) p.reactiveLo[k]
-#define REACTIVE_HI(k) p.reactiveHi[k]
-)S"))+hybridAoTemporalFunctions+NEMI_MSL_SOURCE(R"S(
-kernel void cs_main(const device Ao* current [[buffer(0)]],const device Receiver* receivers [[buffer(1)]],
- const device History* previous [[buffer(2)]],device History* outputHistory [[buffer(3)]],
- const device Motion* motion [[buffer(4)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
- auto previousViewProjection=p.previousViewProjection;uint4 extent=p.extent,control=p.control,gpuControl=p.gpuControl;float4 settings=p.settings;
-)S")+hybridAoTemporalBody+"}";
-}
 inline gfx::ComputeHandle createHybridAoTemporal(gfx::Device& dev){
  if(!hybridAoComputeBackend(dev,5))return {};
- auto g=hybridAoTemporalGLSL(),m=hybridAoTemporalMetal();gfx::ComputeDesc d{};
- d.glsl=g.c_str();d.msl=m.c_str();d.label="Hybrid AO temporal reprojection";
- d.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;d.storageUniformSlots=9;return createHybridAoPortableCompute(dev,d,31u,0u);
+ return compute::createPipeline(dev,compute::ao_screen::steady(),"Hybrid AO temporal reprojection");
 }
 inline bool dispatchHybridAoTemporal(gfx::Device& dev,gfx::ComputeHandle p,HybridLightingBuffer raw,HybridLightingBuffer receivers,
  HybridLightingBuffer prev,HybridLightingBuffer out,const HybridAoTemporalUniforms& u,uint64_t budget,

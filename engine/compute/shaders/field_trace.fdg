@@ -1,0 +1,293 @@
+// Rays through bricks of distances (engine/render/LumaWeaveHybridSdf*, words and pages: field_words.fdg).
+
+struct Ray {
+	from: vec4 // w: how far
+	way: vec4 // w: how near to a surface is a hit
+}
+
+// status: 0 unknown, 1 hit, 2 nothing, 3 too many steps; how many steps; after `surface` {1 it is certain that there is a surface, 2 its
+// place is exact, 4 so is its normal}. place: distance and the last value, or distance and normal.
+struct Hit {
+	place: vec4
+	status: uvec4
+}
+
+struct Level {
+	origin: vec4 // w: how far points are apart
+	shape: uvec4 // bricks along a side, first page, cells along the side of a brick
+}
+
+struct Page {
+	identity: uvec4 // place of its words, key, state (1: ready, 5: ready with a sign)
+	facts: uvec4 // scale, error, revision
+}
+
+struct Clip {
+	counts: uvec4 // rays, levels, pages, places for words
+	limits: uvec4 // most steps, words, halvings
+	settings: vec4 // how much faster than distance a value can change, more error, half the length to look at, step for a normal
+}
+
+struct Volume {
+	origin: vec4
+	settings: vec4 // scale, error, how much faster than distance a value can change
+	counts: uvec4 // points along a side, rays, first word, state
+	limits: uvec4 // most steps, words
+}
+
+value struct Sample {
+	found: bool
+	value, error: float
+	state: u32
+}
+
+value struct Eight {
+	right: bool
+	value: float
+}
+
+fn far() -> float { return bitcast_float(u32(2139095039)) }
+
+fn no_sample() -> Sample { return Sample { found: false, value: 0.0, error: 0.0, state: 0 } }
+
+fn decoded(word, half, state: u32, scale: float) -> Eight {
+	let none = Eight { right: false, value: 0.0 }
+	let bits = word>>(16*half)&65535
+	if !(scale>0.0&&scale<far()) { return none }
+	var v = float(bits)*scale
+	if state==1 { if bits>32767 { return none } } else {
+		if state!=5||bits>32760&&bits<32776 { return none }
+		if bits>=32768 { v = float(int(bits)-65536)*scale }
+	}
+	return Eight { right: abs(v)<far(), value: v }
+}
+
+// Between the eight points around f in the cell of b. `first`: word of the brick, `last`: words that there are.
+fn between(words: [u32], first, last, n: u32, b: uvec3, f: vec3, state: u32, scale: float) -> Eight {
+	var s = array(8, float(0.0))
+	for k in 0..u32(8) {
+		let index = b.x+(k&1)+n*(b.y+(k>>1&1)+n*(b.z+(k>>2&1)))
+		let at = first+index/2
+		if at>=last { return Eight { right: false, value: 0.0 } }
+		let d = decoded(words[at], index%2, state, scale)
+		if !d.right { return d }
+		s[k] = d.value
+	}
+	let low = mix(mix(s[0], s[1], f.x), mix(s[2], s[3], f.x), f.y)
+	let high = mix(mix(s[4], s[5], f.x), mix(s[6], s[7], f.x), f.y)
+	return Eight { right: true, value: mix(low, high, f.z) }
+}
+
+// How far a ray can go from a point with this value without passing a surface.
+fn safe_step(v, error, steepest: float, state: u32) -> float {
+	if !(abs(v)<far()&&error>=0.0&&error<far()&&steepest>0.0&&steepest<far()) { return 0.0 }
+	if state==5 { return max(0.0, abs(v)-error)/steepest }
+	if state==1 { return max(0.0, v-error)/steepest }
+	return 0.0
+}
+
+// The value at p from the finest level that has a page there that is ready and still of the revision that the frame knows.
+fn sampled(words: [u32], levels: [Level], pages: [Page], identities: [uvec4], revisions: [u32], params: Clip, p: vec3, with_sign: bool) -> Sample {
+	for l in 0..params.counts.y {
+		let level = levels[l]
+		let side = level.shape.x
+		let cells = level.shape.z
+		let span = level.origin.w*float(cells)
+		if !(span>0.0)||side<2||side>64 { continue }
+		let q = (p-level.origin.xyz)/span
+		let end = float(side)
+		if !(q.x>=0.0&&q.y>=0.0&&q.z>=0.0&&q.x<end&&q.y<end&&q.z<end) { continue }
+		let brick = uvec3(floor(q))
+		let index = (brick.z*side+brick.y)*side+brick.x
+		if level.shape.y>=params.counts.z||index>=params.counts.z-level.shape.y { continue }
+		let at = level.shape.y+index
+		let page = pages[at]
+		let who = page.identity
+		let expected = identities[at]
+		let revision = revisions[at]
+		if who.x!=expected.x||who.y!=expected.y||who.z!=expected.z||who.x>=params.counts.w||who.y==0&&who.z==0 { continue }
+		if who.w!=5&&(with_sign||who.w!=1) { continue }
+		if expected.w==0&&revision==0||page.facts.z!=expected.w||page.facts.w!=revision||cells<4||cells>32 { continue }
+		let n = cells+3
+		let each = (n*n*n+1)/2
+		if who.x>=params.limits.y/each { continue }
+		let error = bitcast_float(page.facts.y)+params.settings.y
+		if !(error>=0.0&&error<far()) { continue }
+		let local = (q-vec3(brick))*float(cells)+vec3(1.0)
+		let b = uvec3(floor(local))
+		if b.x>=n-1||b.y>=n-1||b.z>=n-1 { continue }
+		let v = between(words, who.x*each, params.limits.y, n, b, local-vec3(b), who.w, bitcast_float(page.facts.x))
+		if v.right { return Sample { found: true, value: v.value, error: error, state: who.w } }
+	}
+	return no_sample()
+}
+
+fn right_ray(r: Ray, long: float) -> bool { return long>0.0&&long<far()&&r.from.w>=0.0&&r.from.w<far()&&r.way.w>0.0 }
+
+@compute(64)
+fn trace_levels(@builtin(global_invocation_id) id: uvec3, words: [u32], rays: [Ray], hits: [Hit], levels: [Level], pages: [Page], identities: [uvec4], revisions: [u32], params: Clip) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let ray = rays[i]
+	let long = length(ray.way.xyz)
+	var t = float(0.0)
+	var v = float(0.0)
+	var status = u32(0)
+	var steps = u32(0)
+	if right_ray(ray, long) {
+		let way = ray.way.xyz/long
+		for j in 0..params.limits.x {
+			steps = j+1
+			let s = sampled(words, levels, pages, identities, revisions, params, ray.from.xyz+way*t, false)
+			if !s.found { break }
+			v = s.value
+			let go = safe_step(v, s.error, params.settings.x, s.state)
+			if go<=ray.way.w {
+				status = 1
+				break
+			}
+			if go>ray.from.w-t {
+				t = ray.from.w
+				status = 2
+				break
+			}
+			if !(t+go>t) { break }
+			t += go
+			if j+1==params.limits.x { status = 3 }
+		}
+	}
+	hits[i] = Hit { place: vec4(t, v, 0.0, 0.0), status: uvec4(status, steps, 0, 0) }
+}
+
+// The same for one brick with nothing around it.
+@compute(64)
+fn trace_volume(@builtin(global_invocation_id) id: uvec3, words: [u32], rays: [Ray], hits: [Hit], params: Volume) {
+	let i = id.x
+	if i>=params.counts.y { return }
+	let ray = rays[i]
+	let long = length(ray.way.xyz)
+	let n = params.counts.x
+	let end = float(n-1)
+	let spacing = params.origin.w
+	var t = float(0.0)
+	var v = float(0.0)
+	var status = u32(0)
+	var steps = u32(0)
+	if right_ray(ray, long) {
+		let way = ray.way.xyz/long
+		for j in 0..params.limits.x {
+			steps = j+1
+			let p = (ray.from.xyz+way*t-params.origin.xyz)/spacing+vec3(1.0)
+			if !(p.x>=0.0&&p.y>=0.0&&p.z>=0.0&&p.x<end&&p.y<end&&p.z<end) { break }
+			let b = uvec3(floor(p))
+			let s = between(words, params.counts.z, params.limits.y, n, b, p-vec3(b), params.counts.w, params.settings.x)
+			if !s.right { break }
+			v = s.value
+			let go = safe_step(v, params.settings.y, params.settings.z, params.counts.w)
+			if go<=ray.way.w {
+				status = 1
+				break
+			}
+			var out = far()
+			for k in 0..3 {
+				if way[k]>0.0 { out = min(out, (end-p[k])*spacing/way[k]) }
+				if way[k]<0.0 { out = min(out, -p[k]*spacing/way[k]) }
+			}
+			let by = min(go, out)
+			if by>ray.from.w-t {
+				t = ray.from.w
+				status = 2
+				break
+			}
+			if !(by>0.0&&t+by>t) { break }
+			t += by
+			if by>=out { break }
+			if j+1==params.limits.x { status = 3 }
+		}
+	}
+	hits[i] = Hit { place: vec4(t, v, 0.0, 0.0), status: uvec4(status, steps, 0, 0) }
+}
+
+// The least and the greatest that the signed distance at p can be, the wrong way round if it is not known.
+fn range(words: [u32], levels: [Level], pages: [Page], identities: [uvec4], revisions: [u32], params: Clip, p: vec3) -> vec2 {
+	let s = sampled(words, levels, pages, identities, revisions, params, p, true)
+	if !s.found { return vec2(1.0, -1.0) }
+	return vec2(s.value-s.error, s.value+s.error)
+}
+
+fn right_range(v: vec2) -> bool { return v.x<=v.y&&v.x>=-far()&&v.y<=far() }
+
+// 1 outside, -1 inside, 0 if that is not certain.
+fn side_of(v: vec2) -> int {
+	if !right_range(v) { return 0 }
+	return select(select(0, -1, v.y<0.0), 1, v.x>0.0)
+}
+
+// Looks around the hits of `trace_levels` for the exact place and the normal.
+@compute(64)
+fn surface(@builtin(global_invocation_id) id: uvec3, words: [u32], rays: [Ray], hits: [Hit], levels: [Level], pages: [Page], identities: [uvec4], revisions: [u32], params: Clip) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let ray = rays[i]
+	let hit = hits[i]
+	let long = length(ray.way.xyz)
+	var t = hit.place.x
+	var normal = vec3(0.0)
+	var flags = u32(0)
+	var low = max(0.0, t-params.settings.z)
+	var high = min(ray.from.w, t+params.settings.z)
+	if hit.status.x==1&&long>0.0&&long<far()&&high>low&&params.settings.w>0.0 {
+		let way = ray.way.xyz/long
+		let first = side_of(range(words, levels, pages, identities, revisions, params, ray.from.xyz+way*low))
+		if first!=0&&side_of(range(words, levels, pages, identities, revisions, params, ray.from.xyz+way*high))==-first {
+			flags = 1
+			for j in 0..params.limits.z {
+				let middle = low+(high-low)*0.5
+				if !(middle>low&&middle<high)||high-low<=ray.way.w { break }
+				let side = side_of(range(words, levels, pages, identities, revisions, params, ray.from.xyz+way*middle))
+				if side==0 { break }
+				if side==first { low = middle } else { high = middle }
+			}
+			t = low+(high-low)*0.5
+			if high-low<=ray.way.w { flags |= 2 }
+			let p = ray.from.xyz+way*t
+			var least = vec3(0.0)
+			var most = vec3(0.0)
+			var known = true
+			for k in 0..3 {
+				var step_ = vec3(0.0)
+				step_[k] = params.settings.w
+				let a = range(words, levels, pages, identities, revisions, params, p+step_)
+				let b = range(words, levels, pages, identities, revisions, params, p-step_)
+				if !right_range(a)||!right_range(b) { known = false }
+				least[k] = a.x-b.y
+				most[k] = a.y-b.x
+			}
+			let way_out = least*0.5+most*0.5
+			let size_ = length(way_out)
+			if known&&size_>0.0&&size_<far()&&length(most*0.5-least*0.5)<=0.25*size_ {
+				normal = way_out/size_
+				flags |= 4
+			}
+		}
+	}
+	hits[i] = Hit { place: vec4(t, normal), status: uvec4(hit.status.xy, flags, 0) }
+}
+
+struct Answer {
+	place: vec4 // distance, normal
+	validity: uvec4 // known, 1 for a hit, 1 if the normal is right, 1 if there could be a nearer hit
+}
+
+struct Counts { count: uvec4 }
+
+@compute(64)
+fn answers(@builtin(global_invocation_id) id: uvec3, hits: [Hit], results: [Answer], params: Counts) {
+	let i = id.x
+	if i>=params.count.x { return }
+	let h = hits[i]
+	let there = h.status.x==1&&(h.status.z&1)!=0
+	let hit = select(u32(0), u32(1), there)
+	let normal = there&&(h.status.z&6)==6
+	results[i] = Answer { place: vec4(h.place.x, select(vec3(0.0), h.place.yzw, normal)), validity: uvec4(select(hit, u32(1), h.status.x==2), hit, select(u32(0), u32(1), normal), hit) }
+}

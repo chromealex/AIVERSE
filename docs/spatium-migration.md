@@ -185,7 +185,7 @@ The shared `SpatialPredicates.h` now supplies two explicit slab contracts: direc
 
 ## Stage 33D — shared GPU Morton key/merge shader
 
-`MortonKeyMergeShader.h` shares 10-bit axis interleave, lexicographic `(key, ordinal)` comparison and binary-search merge-rank dispatch across SPATIUM BVH8 and Hybrid AO. The shader macro explicitly accepts input/output element bases: SPATIUM uses zero, AO uses existing region offsets. Invalid sentinel ordering, unique ordinal, partial tail runs and 4,000,000 count limit remain owner contracts. Centroids, validity checks, quantization, scatter, tree shapes, packet ABI, buffer bindings, admission and fences remain separate. Existing CPU merge reference extended with guard-padded subspans; AO fixture checks emitted Metal/GLSL shared fragment and offsets. Source authored, not compiled/run; actual shader compilation and GPU parity pending.
+`engine/compute/shaders/morton.fdg` shares 10-bit axis interleave, lexicographic `(key, ordinal)` comparison and binary-search merge-rank dispatch across SPATIUM BVH8 and Hybrid AO. `merged_place_from` takes the first pair of the input: SPATIUM uses zero, AO uses existing region offsets. Invalid sentinel ordering, unique ordinal, partial tail runs and 4,000,000 count limit remain owner contracts. Centroids, validity checks, quantization, scatter, tree shapes, packet ABI, buffer bindings, admission and fences remain separate. Existing CPU merge reference extended with guard-padded subspans; AO fixture checks emitted Metal/GLSL shared fragment and offsets. Source authored, not compiled/run; actual shader compilation and GPU parity pending.
 
 ## Stage 34A — AI sight and navigation tile addressing
 

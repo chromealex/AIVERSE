@@ -201,7 +201,7 @@
         "engine/spatial/SpatialSimd.h",
         "engine/spatial/GpuMortonBvhTypes.h",
         "engine/spatial/GpuMortonBvhBuild.h",
-        "engine/spatial/MortonKeyMergeShader.h",
+        "engine/compute/shaders/morton.fdg",
         "engine/spatial/GpuMortonMaintenanceTypes.h",
         "engine/spatial/GpuMortonMaintenance.h",
         "engine/spatial/TemporalVisibilityTypes.h",

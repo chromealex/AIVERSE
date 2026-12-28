@@ -162,13 +162,13 @@ public:
   const bool regionalCutout=label=="LumaWeave cutout BVH AO"||label=="LumaWeave transmission BVH AO";
   const bool instancedCutout=label=="LumaWeave instanced cutout BVH AO"||label=="LumaWeave instanced transmission BVH AO";
   const unsigned needed=label=="Hybrid AO regional TLAS"?1u:
-   (regionalCutout||instancedCutout)?7u:
+   instancedCutout?7u:regionalCutout?6u:
    label=="LumaWeave instanced software BVH AO"?5u:
    (label=="LumaWeave software BVH AO"||label=="Hybrid AO cutout gather"||label=="Weighted AO and bent normal")?4u:
    (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge"||label=="AO Morton compact permutation"||label=="Hybrid AO instance leaves"||label=="Hybrid AO BVH quality")?2u:3u;
   if(label=="Hybrid AO GPU triangle gather"){
-   HybridAoGpuGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
-   std::memcpy(&u,uniforms_.data(),sizeof u);gatherOffsets.push_back(u.counts[1]);
+   HybridAoGpuAlphaGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(&u,uniforms_.data(),sizeof u);gatherOffsets.push_back(u.geometry.counts[1]);
   }else if(label=="Hybrid AO cutout gather"){
    HybridAoGpuAlphaGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);
@@ -204,7 +204,6 @@ public:
    std::memcpy(u.data(),uniforms_.data(),sizeof u);weightedParams.push_back(u);
   }
   for(unsigned i=0;i<needed;++i){
-   if(regionalCutout&&i==4)continue;
    auto it=buffers_.find(bindings_[i].id);
    if(it==buffers_.end()){badBindings=true;return false;}
    it->second.lastUse=fence;
@@ -1319,23 +1318,7 @@ int main(){
   check(kernel!=std::string::npos&&source.compare(kernel,20,"kernel void cs_main(")==0&&
         source.find("kernel void ",kernel+1)==std::string::npos,"one Metal cs_main entry");
  };
- for(const auto& source:{hybridAoCompositeMetal(),hybridAoReceiverMetal(),hybridAoRaysMetal(),
-     hybridAoWeightedMetal(),hybridAoGpuGatherMsl(),hybridAoGpuBuildMsl(),hybridAoGpuTopMsl(),
-     hybridAoGpuInstanceMsl(),hybridAoGpuAlphaGatherMsl(),hybridAoGpuQualityMsl(),
-     hybridAoRigidMotionMetal(),hybridAoTemporalMetal(),hybridAoMetal(),hybridEvidenceConvertMetal(),compositeMetal()})
-  metalEntry(source);
- for(auto pass:{HybridAoGpuMortonPass::Keys,HybridAoGpuMortonPass::Merge,HybridAoGpuMortonPass::Scatter,
-                HybridAoGpuMortonPass::Compact,HybridAoGpuMortonPass::OrdinalScatter}){
-  metalEntry(hybridAoGpuMortonMsl(pass));
-  if(pass==HybridAoGpuMortonPass::Merge){
-   for(const auto& src:{hybridAoGpuMortonMsl(pass),hybridAoGpuMortonGlsl(pass)}){
-    check(src.find(nemi::spatial::kMortonKeyMergeShader)!=std::string::npos,"shared Morton shader fragment");
-    check(src.find("SPATIUM_MORTON_MERGE(i,counts.x,width,inputKeys,outputKeys,offsets.x,offsets.y)")!=std::string::npos,"Morton regional element bases");
-   }
-  }
- }
- for(bool instanced:{false,true})for(unsigned mode=0;mode<3;++mode)
-  metalEntry(hybridAoSoftwareTraceMetal(instanced,mode!=0,mode==2));
+ for(const auto& source:{hybridEvidenceConvertMetal(),compositeMetal()})metalEntry(source);
  check(!hybridAoGpuTreeLayout(0).valid(),"empty tree refused");
  check(!hybridAoGpuTreeLayout(UINT32_MAX).valid(),"overflow refused");
  for(uint32_t n=1;n<=8192;++n){
@@ -1400,18 +1383,6 @@ int main(){
  instanceRegression(check,nemi::gfx::Backend::Vulkan,true);
  const auto large=hybridAoGpuTreeLayout(4000000);
  check(large.valid()&&large.leaves==524288&&large.nodes==1048575,"portable maximum layout");
- const auto g=hybridAoGpuGatherGlsl(),m=hybridAoGpuGatherMsl();
- const auto bg=hybridAoGpuBuildGlsl(),bm=hybridAoGpuBuildMsl();
- // Structural shader contracts only; real driver compilation and readback
- // parity are covered by the future Metal/Vulkan acceptance fixture.
- for(const auto* src:{&g,&m}){
-  check(src->find("ids[k]<counts.w||ids[k]>=ranges.z")!=std::string::npos,"fresh pose range guard");
-  check(src->find("triangles[dst]=t;")!=std::string::npos,"invalid triangle written first");
- }
- for(const auto* src:{&bg,&bm}){
-  check(src->find("n.lo=vec4(1.0);n.hi=vec4(-1.0)")!=std::string::npos,"invalid bounds sentinel");
-  check(src->find("x.lo[k]<=x.hi[k]&&y.lo[k]<=y.hi[k]")!=std::string::npos,"invalid child propagates");
- }
  std::cout<<"Hybrid AO GPU layout "<<(checks-fails)<<"/"<<checks<<" passed\n";
  return fails?1:0;
 }

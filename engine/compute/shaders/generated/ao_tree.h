@@ -469,6 +469,33 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device S1_Node* 
     results[id.x] = worth_buf0(nodes, params.counts.y, params.ranges[id.x]);
 }
 
+)"),
+NEMI_MSL_SOURCE(R"(struct Joins {
+    uint4 counts;
+    uint4 links[64];
+};
+
+)"),
+NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
+kernel void cs_main(uint3 id [[thread_position_in_grid]], device S1_Node* nodes [[buffer(0)]], constant Joins& params [[buffer(8)]]) {
+    if (id.x >= params.counts.x) {
+        return;
+    }
+    uint4 l = params.links[id.x];
+    if (l.x >= params.counts.y) {
+        return;
+    }
+    S1_Node made = wrong_node();
+    if (((((l.y < params.counts.y) && (l.z < params.counts.y)) && (l.y != l.z)) && (l.x != l.y)) && (l.x != l.z)) {
+        S1_Node a = nodes[l.y];
+        S1_Node b = nodes[l.z];
+        if (right_box(a) && right_box(b)) {
+            made = S1_Node{min(a.low, b.low), max(a.high, b.high), uint4(0u, 0u, l.y, l.z)};
+        }
+    }
+    nodes[l.x] = made;
+}
+
 )")};
 
 inline constexpr const char* kGlsl[] = {
@@ -716,20 +743,20 @@ NEMI_COMPUTE_GLSL(R"(S1_Node wrong_node() {
 
 )"),
 NEMI_COMPUTE_GLSL(R"(bool right_triangle(S1_Triangle t) {
-    bool local_3 = false;
     bool local_4 = false;
+    bool local_5 = false;
     if (((t.a.w == 1.0) && (t.b.w == 1.0))) {
         if (!((t.c.w == 1.0))) {
-            local_4 = (((t.c.w <= -1.0) && (t.c.w >= -4000000.0)) && (floor(t.c.w) == t.c.w));
+            local_5 = (((t.c.w <= -1.0) && (t.c.w >= -4000000.0)) && (floor(t.c.w) == t.c.w));
         } else {
-            local_4 = true;
+            local_5 = true;
         }
-        bool _e36 = local_4;
-        local_3 = _e36;
+        bool _e36 = local_5;
+        local_4 = _e36;
     } else {
-        local_3 = false;
+        local_4 = false;
     }
-    bool _e38 = local_3;
+    bool _e38 = local_4;
     return _e38;
 }
 
@@ -1079,23 +1106,23 @@ NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Copies b_param
 
 )"),
 NEMI_COMPUTE_GLSL(R"(bool right_box(S1_Node n_1) {
-    bool local_5 = false;
     bool local_6 = false;
+    bool local_7 = false;
     bool _e1 = in_order(n_1);
     if (_e1) {
         bool _e7 = within(n_1.low.xyz, 1000001.0);
-        local_5 = _e7;
-    } else {
-        local_5 = false;
-    }
-    bool _e9 = local_5;
-    if (_e9) {
-        bool _e15 = within(n_1.high.xyz, 1000001.0);
-        local_6 = _e15;
+        local_6 = _e7;
     } else {
         local_6 = false;
     }
-    bool _e17 = local_6;
+    bool _e9 = local_6;
+    if (_e9) {
+        bool _e15 = within(n_1.high.xyz, 1000001.0);
+        local_7 = _e15;
+    } else {
+        local_7 = false;
+    }
+    bool _e17 = local_7;
     return _e17;
 }
 
@@ -1213,12 +1240,12 @@ NEMI_COMPUTE_GLSL(R"(vec4 worth_buf0_(uint count_1, uvec4 r) {
     float cost = 0.0;
     float shared_ = 0.0;
     uint j_1 = 0u;
-    bool local_7 = false;
     bool local_8 = false;
+    bool local_9 = false;
     bool meet = false;
     int k_2 = 0;
-    bool local_9 = false;
     bool local_10 = false;
+    bool local_11 = false;
     float part = 0.0;
     vec4 nothing = vec4(0.0);
     if ((((((r.y == 0u) || (r.z == 0u)) || (r.x >= count_1)) || (r.z > (count_1 - r.x))) || (r.y > ((r.z - 1u) / 2u)))) {
@@ -1255,18 +1282,18 @@ NEMI_COMPUTE_GLSL(R"(vec4 worth_buf0_(uint count_1, uvec4 r) {
             bool _e73 = right_box(p_1);
             if (!(!(_e73))) {
                 bool _e78 = right_box(a);
-                local_7 = !(_e78);
-            } else {
-                local_7 = true;
-            }
-            bool _e81 = local_7;
-            if (!(_e81)) {
-                bool _e85 = right_box(b);
-                local_8 = !(_e85);
+                local_8 = !(_e78);
             } else {
                 local_8 = true;
             }
-            bool _e88 = local_8;
+            bool _e81 = local_8;
+            if (!(_e81)) {
+                bool _e85 = right_box(b);
+                local_9 = !(_e85);
+            } else {
+                local_9 = true;
+            }
+            bool _e88 = local_9;
             if ((((_e88 || (p_1.links.y != 0u)) || (p_1.links.z != left)) || (p_1.links.w != (left + 1u)))) {
                 return nothing;
             }
@@ -1301,18 +1328,18 @@ NEMI_COMPUTE_GLSL(R"(vec4 worth_buf0_(uint count_1, uvec4 r) {
                     int _e159 = k_2;
                     if ((e_1[_e159] > 0.0)) {
                         int _e165 = k_2;
-                        local_9 = (both[_e165] <= 0.0);
+                        local_10 = (both[_e165] <= 0.0);
                     } else {
-                        local_9 = false;
+                        local_10 = false;
                     }
-                    bool _e170 = local_9;
+                    bool _e170 = local_10;
                     if (!(_e170)) {
                         int _e174 = k_2;
-                        local_10 = (both[_e174] < 0.0);
+                        local_11 = (both[_e174] < 0.0);
                     } else {
-                        local_10 = true;
+                        local_11 = true;
                     }
-                    bool _e179 = local_10;
+                    bool _e179 = local_11;
                     if (_e179) {
                         meet = false;
                     }
@@ -1352,6 +1379,59 @@ NEMI_COMPUTE_GLSL(R"(void main() {
     uvec4 _e18 = b_params.ranges[id_8.x];
     vec4 _e19 = worth_buf0_(_e13, _e18);
     b_results[id_8.x] = _e19;
+    return;
+}
+
+)"),
+NEMI_COMPUTE_GLSL(R"(struct S1_Node {
+    vec4 low;
+    vec4 high;
+    uvec4 links;
+};
+struct Joins {
+    uvec4 counts;
+    uvec4 links[64];
+};
+layout(std430, binding = 0) buffer Block0 { S1_Node b_nodes[]; };
+
+)"),
+NEMI_COMPUTE_GLSL(R"(layout(std140, binding = 8) uniform Block8 { Joins b_params; };
+
+)"),
+NEMI_COMPUTE_GLSL(R"(void main() {
+    uvec3 id_9 = gl_GlobalInvocationID;
+    S1_Node made_1 = S1_Node(vec4(0.0), vec4(0.0), uvec4(0u));
+    bool local_3 = false;
+    uint _e5 = b_params.counts.x;
+    if ((id_9.x >= _e5)) {
+        return;
+    }
+    uvec4 l = b_params.links[id_9.x];
+    uint _e16 = b_params.counts.y;
+    if ((l.x >= _e16)) {
+        return;
+    }
+    S1_Node _e18 = wrong_node();
+    made_1 = _e18;
+    uint _e24 = b_params.counts.y;
+    uint _e30 = b_params.counts.y;
+    if ((((((l.y < _e24) && (l.z < _e30)) && (l.y != l.z)) && (l.x != l.y)) && (l.x != l.z))) {
+        S1_Node a = b_nodes[l.y];
+        S1_Node b = b_nodes[l.z];
+        bool _e53 = right_box(a);
+        if (_e53) {
+            bool _e56 = right_box(b);
+            local_3 = _e56;
+        } else {
+            local_3 = false;
+        }
+        bool _e58 = local_3;
+        if (_e58) {
+            made_1 = S1_Node(min(a.low, b.low), max(a.high, b.high), uvec4(0u, 0u, l.y, l.z));
+        }
+    }
+    S1_Node _e74 = made_1;
+    b_nodes[l.x] = _e74;
     return;
 }
 
@@ -1405,6 +1485,11 @@ inline Kernel copies() {
 inline Kernel quality() {
     return {joined(kMetal, {0, 10, 34, 14, 3, 30, 35, 36, 37}),
             joined(kGlsl, {45, 46, 47, 48, 5, 17, 43, 49, 50, 51}), 2, 32, 1, 0, 0};
+}
+
+inline Kernel joins() {
+    return {joined(kMetal, {0, 10, 38, 12, 14, 3, 30, 39}),
+            joined(kGlsl, {0, 52, 53, 5, 15, 17, 43, 54}), 1};
 }
 
 } // namespace nemi::compute::ao_tree

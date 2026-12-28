@@ -1,4 +1,6 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ao_hardware.h"
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridAoNativeOpaqueOwner.h"
 #include "LumaWeaveHybridNativeQuery.h"
@@ -124,86 +126,9 @@ struct alignas(16) HybridAoNativeOpaqueCompareParams {
  float settings[4]{}; // distance guard, maximum distance discrepancy, barycentric guard, reserved
 };
 static_assert(sizeof(HybridAoNativeOpaqueCompareParams)==32);
-#if defined(__EMSCRIPTEN__)
-inline constexpr char hybridAoNativeOpaqueCompareBody[] = "";
-#else
-inline constexpr char hybridAoNativeOpaqueCompareBody[]=R"S(
- if(i>=counts.x)return;
- Evidence outE;outE.distance=vec4(0.0);outE.validity=uvec4(0u);outputs[i]=outE;
- if(globalValidity[0]!=1u)return;
- Ray r=rays[i];Hit h=hits[i];Evidence ref=reference[i];
- float start=r.directionEpsilon.w,end=r.originMax.w,len=length(r.directionEpsilon.xyz);
- if(!(len>0.999&&len<1.001&&start>=0.0&&end>start&&end<=1e6))return;
- for(uint k=0u;k<3u;++k)if(!(abs(r.originMax[k])<=1e6))return;
- if(ref.validity.x!=1u||ref.validity.w!=0u||ref.validity.y>1u)return;
- bool referenceHit=ref.validity.y==1u;
- if(referenceHit&&(ref.validity.z!=1u||!(ref.distance.x>=start&&ref.distance.x<=end)))return;
- if(!referenceHit&&ref.validity.z!=0u)return;
- if(h.status.w!=0u)return;
- bool agreed=false,comparable=false;
- if(h.status.x==2u&&h.status.y==0u&&h.status.z==0u){
-  comparable=true;agreed=!referenceHit;
- }else if(h.status.x==1u&&h.status.y>0u&&h.status.y<=counts.y&&h.status.z<counts.z){
-  float t=h.distanceBary.x,u=h.distanceBary.y,v=h.distanceBary.z,w=1.0-u-v;
-  // Do not turn boundary or edge candidates into certified evidence.
-  if(t>start+settings.x&&t<end-settings.x&&u>settings.z&&v>settings.z&&w>settings.z&&
-     u<=1.0&&v<=1.0&&w<=1.0){
-   comparable=true;agreed=referenceHit&&abs(t-ref.distance.x)<=settings.y;
-  }
- }
- if(agreed)outE=ref;
- else if(comparable)outE.validity.w=1u;
- outputs[i]=outE;
-)S";
-#endif
-inline std::string hybridAoNativeOpaqueCompareGLSL(){
-#if defined(__EMSCRIPTEN__)
- return {};
-#else
- return std::string(R"S(#version 450
-layout(local_size_x=64) in;
-struct Ray{vec4 originMax,directionEpsilon;};
-struct Hit{vec4 distanceBary;uvec4 status;};
-struct Evidence{vec4 distance;uvec4 validity;};
-layout(std430,binding=0) readonly buffer A{Ray rays[];};
-layout(std430,binding=1) readonly buffer B{Hit hits[];};
-layout(std430,binding=2) readonly buffer C{Evidence reference[];};
-layout(std430,binding=3) readonly buffer D{uint globalValidity[];};
-layout(std430,binding=4) writeonly buffer E{Evidence outputs[];};
-layout(std140,binding=8) uniform Params{uvec4 counts;vec4 settings;};
-void main(){uint i=gl_GlobalInvocationID.x;
-)S")+hybridAoNativeOpaqueCompareBody+"}";
-#endif
-}
-inline std::string hybridAoNativeOpaqueCompareMetal(){
-#if defined(__EMSCRIPTEN__)
- return {};
-#else
- return std::string(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec4 float4
-#define uvec4 uint4
-struct Ray{float4 originMax,directionEpsilon;};
-struct Hit{float4 distanceBary;uint4 status;};
-struct Evidence{float4 distance;uint4 validity;};
-struct Params{uint4 counts;float4 settings;};
-kernel void cs_main(const device Ray* rays [[buffer(0)]],const device Hit* hits [[buffer(1)]],
- const device Evidence* reference [[buffer(2)]],const device uint* globalValidity [[buffer(3)]],
- device Evidence* outputs [[buffer(4)]],constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
- uint4 counts=p.counts;float4 settings=p.settings;
-)S")+hybridAoNativeOpaqueCompareBody+"}";
-#endif
-}
 inline gfx::ComputeHandle createHybridAoNativeOpaqueCompare(gfx::Device& d){
-#if defined(__EMSCRIPTEN__)
- (void)d;return {};
-#else
  if(!hybridAoComputeBackend(d,5))return {};
- auto g=hybridAoNativeOpaqueCompareGLSL(),m=hybridAoNativeOpaqueCompareMetal();
- gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();desc.label="Native AO software concordance";
- desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,31u);
-#endif
+ return compute::createPipeline(d,compute::ao_hardware::compare(),"Native AO software concordance");
 }
 struct HybridAoNativeOpaqueValidationBuffers {
  HybridLightingBuffer rays{},hits{},reference{},accepted{};

@@ -1,0 +1,242 @@
+// Distances of a brick as 16 bits each, two in a word (engine/render/LumaWeaveHybridSdf*): a scale from the largest of them, how far off
+// they can be, and a page that rays may use only when all of it is right. Facts: {scale, error, how many are wrong, how many there are}.
+// Without a sign a value goes to 32767, 32768 is unknown; with one from -32760 to 32760, -32768 is unknown.
+
+struct Params {
+	counts: uvec4 // values, mode
+	settings: vec4 // scale, or more error
+}
+
+struct Page {
+	a: uvec4 // page, first half of its key, values, pages
+	b: uvec4 // the rest of the key, its revision
+	c: uvec4 // first word, words that the buffer has
+}
+
+fn far() -> float { return bitcast_float(u32(2139095039)) }
+
+// The least scale, for a brick where all is 0.
+fn scale_for(largest: float) -> float { return max(largest/32760.0, bitcast_float(u32(8388608))) }
+
+fn word_of(value, scale: float) -> u32 {
+	let q = value/scale
+	if q>=0.0&&q<=32767.0 { return u32(floor(q)) }
+	return 32768
+}
+
+// Mode 0 with one invocation: the largest value and how many are wrong. Mode 1: the words, with that scale.
+@compute(64)
+fn pack_values(@builtin(global_invocation_id) id: uvec3, values: [float], words: [u32], params: Params) {
+	let i = id.x
+	let count = params.counts.x
+	if params.counts.y==0 {
+		if i!=0 { return }
+		var most = float(0.0)
+		var wrong = u32(0)
+		for j in 0..count {
+			let d = values[j]
+			if d>=0.0&&d<=far() { most = max(most, d) } else { wrong += 1 }
+		}
+		words[0] = bitcast_u32(most)
+		words[1] = wrong
+		return
+	}
+	if i>=(count+1)/2 { return }
+	var word = word_of(values[i*2], params.settings.x)
+	if i*2+1<count { word |= word_of(values[i*2+1], params.settings.x)<<16 }
+	words[i] = word
+}
+
+// The words with the scale that `facts` made.
+@compute(64)
+fn pack_with_facts(@builtin(global_invocation_id) id: uvec3, values: [float], words, facts_: [u32], params: Params) {
+	let i = id.x
+	let count = params.counts.x
+	if i>=(count+1)/2 { return }
+	let scale = bitcast_float(facts_[0])
+	let right = facts_[2]==0&&facts_[3]==count&&scale>0.0&&scale<=far()
+	var low = u32(32768)
+	var high = u32(32768)
+	if right {
+		low = word_of(values[i*2], scale)
+		if i*2+1<count { high = word_of(values[i*2+1], scale) }
+	}
+	if i*2+1>=count { high = 0 }
+	words[i] = low|high<<16
+}
+
+@compute(64)
+fn facts(@builtin(local_invocation_id) lane: uvec3, values: [float], out: [u32], @workgroup(64) most: [float], @workgroup(64) wrong: [u32], params: Params) {
+	let own = lane.x
+	let count = params.counts.x
+	var m = float(0.0)
+	var bad = u32(0)
+	for k in 0..(count+63-own)/64 {
+		let d = values[own+k*64]
+		if d>=0.0&&d<=far() { m = max(m, d) } else { bad += 1 }
+	}
+	most[own] = m
+	wrong[own] = bad
+	barrier()
+	for level in 0..6 {
+		let stride = u32(32)>>u32(level)
+		if own<stride {
+			most[own] = max(most[own], most[own+stride])
+			wrong[own] += wrong[own+stride]
+		}
+		barrier()
+	}
+	if own==0 {
+		out[0] = bitcast_u32(scale_for(most[0]))
+		out[1] = bitcast_u32(params.settings.x)
+		out[2] = wrong[0]
+		out[3] = count
+	}
+}
+
+// The same from the least and greatest each distance can be; the greatest of them become the values.
+@compute(64)
+fn pair_facts(@builtin(local_invocation_id) lane: uvec3, pairs: [vec2], values: [float], out: [u32], @workgroup(64) most: [float], @workgroup(64) widest: [float], @workgroup(64) wrong: [u32], params: Params) {
+	let own = lane.x
+	let count = params.counts.x
+	var m = float(0.0)
+	var w = float(0.0)
+	var bad = u32(0)
+	for k in 0..(count+63-own)/64 {
+		let j = own+k*64
+		let d = pairs[j]
+		if d.x>=0.0&&d.y>=d.x&&d.y<far() {
+			values[j] = d.y
+			m = max(m, d.y)
+			w = max(w, d.y-d.x)
+		} else {
+			values[j] = -1.0
+			bad += 1
+		}
+	}
+	most[own] = m
+	widest[own] = w
+	wrong[own] = bad
+	barrier()
+	for level in 0..6 {
+		let stride = u32(32)>>u32(level)
+		if own<stride {
+			most[own] = max(most[own], most[own+stride])
+			widest[own] = max(widest[own], widest[own+stride])
+			wrong[own] += wrong[own+stride]
+		}
+		barrier()
+	}
+	if own==0 {
+		let error = widest[0]+params.settings.x
+		out[0] = bitcast_u32(scale_for(most[0]))
+		out[1] = bitcast_u32(error)
+		out[2] = wrong[0]+select(u32(1), u32(0), error>=0.0&&error<far())
+		out[3] = count
+	}
+}
+
+fn right_pair(v: vec2) -> bool { return v.x<=v.y&&abs(v.x)<far()&&abs(v.y)<far() }
+
+fn signed_word(v: vec2, scale: float) -> u32 {
+	if !right_pair(v) { return 32768 }
+	return u32(int(clamp(round((v.x*0.5+v.y*0.5)/scale), -32760.0, 32760.0)))&65535
+}
+
+// Facts and words of distances with a sign.
+@compute(64)
+fn pack_signed(@builtin(local_invocation_id) lane: uvec3, pairs: [vec2], words, out: [u32], @workgroup(64) most: [float], @workgroup(64) widest: [float], @workgroup(64) wrong: [u32], params: Params) {
+	let own = lane.x
+	let count = params.counts.x
+	var m = float(0.0)
+	var w = float(0.0)
+	var bad = u32(0)
+	for k in 0..(count+63-own)/64 {
+		let v = pairs[own+k*64]
+		if right_pair(v) {
+			m = max(m, max(abs(v.x), abs(v.y)))
+			w = max(w, abs(v.y*0.5-v.x*0.5))
+		} else { bad += 1 }
+	}
+	most[own] = m
+	widest[own] = w
+	wrong[own] = bad
+	barrier()
+	for level in 0..6 {
+		let stride = u32(32)>>u32(level)
+		if own<stride {
+			most[own] = max(most[own], most[own+stride])
+			widest[own] = max(widest[own], widest[own+stride])
+			wrong[own] += wrong[own+stride]
+		}
+		barrier()
+	}
+	let scale = scale_for(most[0])
+	let error = widest[0]+2.0*scale+params.settings.x
+	let right = error>=0.0&&error<far()
+	let all = (count+1)/2
+	for n in 0..(all+63-own)/64 {
+		let k = own+n*64
+		var low = u32(32768)
+		var high = u32(32768)
+		if right {
+			low = signed_word(pairs[k*2], scale)
+			if k*2+1<count { high = signed_word(pairs[k*2+1], scale) }
+		}
+		words[k] = low|high<<16
+	}
+	if own==0 {
+		out[0] = bitcast_u32(scale)
+		out[1] = bitcast_u32(error)
+		out[2] = select(count, wrong[0], right)
+		out[3] = count
+	}
+}
+
+const SIGNED = feature("signed")
+// shaders.py: publish = publish
+// shaders.py: publish_signed = publish: signed
+
+fn known(half: u32) -> bool {
+	if SIGNED { return half<=32760||half>=32776 }
+	return half<=32767
+}
+
+// Makes the page ready for rays, or free again if a word or a fact is wrong. A page has 8 words: {number, three words of its key, but
+// state in the fourth}, {scale, error, revision}. States: 2 or 4 (with a sign) while it is made, 1 or 5 when it is ready.
+@compute(64)
+fn publish(@builtin(global_invocation_id) id: uvec3, words, facts_, pages: [u32], params: Page) {
+	let count = params.a.z
+	if id.x!=0||params.a.x>=params.a.w||count==0||count>42875 { return }
+	let at = params.a.x*8
+	var making = u32(2)
+	var ready = u32(1)
+	if SIGNED {
+		making = 4
+		ready = 5
+	}
+	// A page that another job has now is left alone.
+	if pages[at]!=params.a.y||pages[at+1]!=params.b.x||pages[at+2]!=params.b.y||pages[at+6]!=params.b.z||pages[at+7]!=params.b.w||pages[at+3]!=making { return }
+	let n = (count+1)/2
+	if params.c.x>params.c.y||n>params.c.y-params.c.x { return }
+	let scale = bitcast_float(facts_[0])
+	let error = bitcast_float(facts_[1])
+	let bound = error+scale*2.0
+	var right = facts_[2]==0&&facts_[3]==count&&scale>0.0&&scale<=far()&&error>=0.0&&error<=far()&&bound>=error&&bound<=far()
+	if right {
+		for j in 0..n {
+			let w = words[params.c.x+j]
+			if !known(w&65535)||j*2+1<count&&!known(w>>16) {
+				right = false
+				break
+			}
+		}
+	}
+	if !right {
+		pages[at+3] = 0
+		return
+	}
+	pages[at+4] = bitcast_u32(scale)
+	pages[at+5] = bitcast_u32(bound)
+	pages[at+3] = ready
+}

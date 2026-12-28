@@ -247,3 +247,23 @@ fn quality(@builtin(global_invocation_id) id: uvec3, nodes: [scene.Node], result
 	if id.x>=params.counts.x { return }
 	results[id.x] = worth(nodes, params.counts.y, params.ranges[id.x])
 }
+
+struct Joins {
+	counts: uvec4 // nodes to make, nodes that the buffer has
+	links: [uvec4; 64] // node, the two under it
+}
+
+// Nodes over trees that are there already.
+@compute(64)
+fn joins(@builtin(global_invocation_id) id: uvec3, nodes: [scene.Node], params: Joins) {
+	if id.x>=params.counts.x { return }
+	let l = params.links[id.x]
+	if l.x>=params.counts.y { return }
+	var made = scene.wrong_node()
+	if l.y<params.counts.y&&l.z<params.counts.y&&l.y!=l.z&&l.x!=l.y&&l.x!=l.z {
+		let a = nodes[l.y]
+		let b = nodes[l.z]
+		if scene.right_box(a)&&scene.right_box(b) { made = scene.Node { low: min(a.low, b.low), high: max(a.high, b.high), links: uvec4(0, 0, l.y, l.z) } }
+	}
+	nodes[l.x] = made
+}

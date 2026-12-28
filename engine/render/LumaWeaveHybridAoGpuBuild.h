@@ -1,5 +1,6 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ao_tree.h"
 #include "LumaWeaveHybridAoSoftwarePublication.h"
 #include "LumaWeaveHybridAoAlphaAbi.h"
 #include "HybridAoReceiverRegion.h"
@@ -126,140 +127,22 @@ struct alignas(16) HybridAoGpuGatherParams {
  float origin[4];
 };
 static_assert(sizeof(HybridAoGpuGatherParams)==96);
+// Zero for triangles without cutouts.
+struct alignas(16) HybridAoGpuAlphaGatherParams {
+ HybridAoGpuGatherParams geometry{};
+ uint32_t alphaRange[4]{},alphaFlags[4]{};
+ float uvRow0[4]{},uvRow1[4]{},alphaControl[4]{};
+};
+static_assert(sizeof(HybridAoGpuAlphaGatherParams)==176);
 struct alignas(16) HybridAoGpuBuildParams {
  uint32_t counts[4]; // triangles, leaves, first local node, dispatch count
  uint32_t offsets[4]; // triangle base, node base, reserved, reserved
 };
 static_assert(sizeof(HybridAoGpuBuildParams)==32);
 
-inline constexpr char hybridAoGpuGatherBody[]=R"S(
- if(i>=counts.x)return;
- uint dst=counts.y+i;
- if(dst>=counts.z)return;
- Triangle t;t.a=vec4(0.0);t.b=vec4(0.0);t.c=vec4(0.0);
- // w=0 marks invalid; w=1 marks a successfully gathered triangle.
- triangles[dst]=t;
- uint j=ranges.w+i*3u;
- uint ids[3];ids[0]=indices[j];ids[1]=indices[j+1u];ids[2]=indices[j+2u];
- vec4 p[3];
-#ifdef AO_ALPHA_GATHER
- vec2 texcoord[3];float vertexAlpha[3];
-#endif
- for(uint k=0u;k<3u;++k){
-  if(ids[k]<counts.w||ids[k]>=ranges.z)return;
-  uint at=ranges.x+ids[k]*ranges.y;
-  vec4 v=vec4(BITS(vertices[at]),BITS(vertices[at+1u]),BITS(vertices[at+2u]),1.0);
-  if(!(abs(v.x)<=1e9&&abs(v.y)<=1e9&&abs(v.z)<=1e9))return;
-  vec3 q=vec3(dot(row0,v),dot(row1,v),dot(row2,v))-origin.xyz;
-  if(!(abs(q.x)<=1e6&&abs(q.y)<=1e6&&abs(q.z)<=1e6))return;
-  p[k]=vec4(q,1.0);
-#ifdef AO_ALPHA_GATHER
-  vec3 uv=vec3(BITS(vertices[at+alphaRange.w]),BITS(vertices[at+alphaRange.w+1u]),1.0);
-  vec2 mapped=vec2(dot(uvRow0.xyz,uv),dot(uvRow1.xyz,uv));
-  if(!(abs(mapped.x)<=1e6&&abs(mapped.y)<=1e6))return;
-  texcoord[k]=mapped;
-  vertexAlpha[k]=alphaControl.x;
-  if(alphaFlags.y!=0xffffffffu)
-   vertexAlpha[k]*=float((vertices[at+alphaFlags.y]>>24u)&255u)/255.0;
-#endif
- }
- t.a=p[0];t.b=p[1];t.c=p[2];
-#ifdef AO_ALPHA_GATHER
- uint meta=alphaFlags.z+i;
- AlphaTriangle a;
- a.uv01=vec4(texcoord[0],texcoord[1]);
- a.uv2Alpha01=vec4(texcoord[2],vertexAlpha[0],vertexAlpha[1]);
- a.alpha2CutoffError=vec4(vertexAlpha[2],alphaControl.y,alphaControl.z,alphaControl.w);
- a.page=uvec4(alphaRange.xyz,alphaFlags.x);
- alphaTriangles[meta]=a;
- t.c.w=-float(meta+1u); // exact at the bounded 4M arena capacity
-#endif
- triangles[dst]=t;
-)S";
-inline constexpr char hybridAoGpuBuildBody[]=R"S(
- if(i>=counts.w)return;
- uint localId=counts.z+i,id=offsets.y+localId;
- Node n;n.lo=vec4(1.0);n.hi=vec4(-1.0);n.links=uvec4(0u);
- // Invalid bounds propagate to root. The AO tracer validates root bounds
- // before any culling, so malformed GPU input produces unknown for all rays.
- nodes[id]=n;
- uint leafBase=counts.y-1u;
- if(localId>=leafBase){
-  uint leaf=localId-leafBase;
-  uint q=counts.x/counts.y,r=counts.x%counts.y;
-  uint first=leaf*q+min(leaf,r),count=q+(leaf<r?1u:0u);
-  if(count==0u||count>8u||first>=counts.x||count>counts.x-first)return;
-  vec3 lo=vec3(1e6),hi=vec3(-1e6);
-  for(uint j=first;j<first+count;++j){
-   Triangle t=triangles[offsets.x+j];
-   if(t.a.w!=1.0||t.b.w!=1.0||!(t.c.w==1.0||
-      (t.c.w<=-1.0&&t.c.w>=-4000000.0&&floor(t.c.w)==t.c.w)))return;
-   lo=min(lo,min(t.a.xyz,min(t.b.xyz,t.c.xyz)));
-   hi=max(hi,max(t.a.xyz,max(t.b.xyz,t.c.xyz)));
-  }
-  n.lo=vec4(lo,0.0);n.hi=vec4(hi,0.0);n.links=uvec4(offsets.x+first,count,0u,0u);
- }else{
-  uint a=offsets.y+localId*2u+1u,b=a+1u;Node x=nodes[a],y=nodes[b];
-  for(uint k=0u;k<3u;++k)
-   if(!(x.lo[k]<=x.hi[k]&&y.lo[k]<=y.hi[k]))return;
-  n.lo=min(x.lo,y.lo);n.hi=max(x.hi,y.hi);n.links=uvec4(0u,0u,a,b);
- }
- nodes[id]=n;
-)S";
-inline std::string hybridAoGpuGatherGlsl(){
- return std::string(R"S(#version 450
-#define BITS(x) uintBitsToFloat(x)
-layout(local_size_x=64) in;
-struct Triangle{vec4 a,b,c;};
-layout(std430,binding=0) readonly buffer V{uint vertices[];};
-layout(std430,binding=1) readonly buffer I{uint indices[];};
-layout(std430,binding=2) writeonly buffer T{Triangle triangles[];};
-layout(std140,binding=8) uniform Params{uvec4 ranges,counts;vec4 row0,row1,row2,origin;};
-void main(){uint i=gl_GlobalInvocationID.x;
-)S")+hybridAoGpuGatherBody+"}";
-}
-inline std::string hybridAoGpuGatherMsl(){
- return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define BITS(x) as_type<float>(x)
-#define vec3 float3
-#define vec4 float4
-struct Triangle{float4 a,b,c;};
-struct Params{uint4 ranges,counts;float4 row0,row1,row2,origin;};
-kernel void cs_main(const device uint* vertices [[buffer(0)]],const device uint* indices [[buffer(1)]],
- device Triangle* triangles [[buffer(2)]],constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
- uint4 ranges=u.ranges,counts=u.counts;float4 row0=u.row0,row1=u.row1,row2=u.row2,origin=u.origin;
-)S"))+hybridAoGpuGatherBody+"}";
-}
-inline std::string hybridAoGpuBuildGlsl(){
- return std::string(R"S(#version 450
-layout(local_size_x=64) in;
-struct Triangle{vec4 a,b,c;};struct Node{vec4 lo,hi;uvec4 links;};
-layout(std430,binding=0) readonly buffer T{Triangle triangles[];};
-layout(std430,binding=1) buffer N{Node nodes[];};
-layout(std140,binding=8) uniform Params{uvec4 counts,offsets;};
-void main(){uint i=gl_GlobalInvocationID.x;
-)S")+hybridAoGpuBuildBody+"}";
-}
-inline std::string hybridAoGpuBuildMsl(){
- return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec3 float3
-#define vec4 float4
-#define uvec4 uint4
-struct Triangle{float4 a,b,c;};struct Node{float4 lo,hi;uint4 links;};
-struct Params{uint4 counts,offsets;};
-kernel void cs_main(const device Triangle* triangles [[buffer(0)]],device Node* nodes [[buffer(1)]],
- constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){uint4 counts=u.counts,offsets=u.offsets;
-)S"))+hybridAoGpuBuildBody+"}";
-}
 inline gfx::ComputeHandle createHybridAoGpuBuild(gfx::Device& d,bool gather){
- auto g=gather?hybridAoGpuGatherGlsl():hybridAoGpuBuildGlsl();
- auto m=gather?hybridAoGpuGatherMsl():hybridAoGpuBuildMsl();
- gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();
- desc.label=gather?"Hybrid AO GPU triangle gather":"Hybrid AO GPU BVH level";
- desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,gather?7u:3u);
+ return gather?compute::createPipeline(d,compute::ao_tree::gather(),"Hybrid AO GPU triangle gather")
+  :compute::createPipeline(d,compute::ao_tree::boxes(),"Hybrid AO GPU BVH level");
 }
 // Both gather shaders declare slots 0 and 1 readonly. Vulkan requires
 // explicit admission for dedicated draw geometry. Never retry a rejected
@@ -276,13 +159,13 @@ inline bool encodeHybridAoGpuGather(gfx::Device& d,gfx::ComputeHandle p,
  if(src.alpha.enabled||!p.valid()||!src.valid(d,d.gpuSubmissionFence())||!triangles.handle.valid()||
    triangles.handle.id==src.vertices.handle.id||triangles.handle.id==src.indices.handle.id||
    uint64_t(total)*48>triangles.bytes||offset>total||src.indexCount/3>total-offset)return false;
- HybridAoGpuGatherParams u{{src.vertexOffsetWords,src.vertexStrideWords,src.vertexCount,src.firstIndex},
+ HybridAoGpuAlphaGatherParams all{};auto& u=all.geometry;u={{src.vertexOffsetWords,src.vertexStrideWords,src.vertexCount,src.firstIndex},
   {src.indexCount/3,offset,total,src.firstValidVertex},{},{origin[0],origin[1],origin[2],0}};
  for(unsigned row=0;row<3;++row)for(unsigned col=0;col<4;++col)u.rows[row][col]=src.world[col*4+row];
  if(!d.beginCompute(p))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
  if(!bindHybridAoGpuGatherInputs(d,src))return false;
- d.setComputeBuffer(2,triangles.handle);d.setComputeUniforms(&u,sizeof u);
+ d.setComputeBuffer(2,triangles.handle);d.setComputeUniforms(&all,sizeof all);
  return d.dispatchChecked(src.indexCount/3);
 }
 inline bool encodeHybridAoGpuLevels(gfx::Device& d,gfx::ComputeHandle p,

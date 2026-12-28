@@ -1,5 +1,6 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ao_tree.h"
 #include "LumaWeaveHybridAoInstanceAbi.h"
 #include "LumaWeaveHybridAoRegionalArena.h"
 
@@ -11,67 +12,8 @@ struct alignas(16) HybridAoGpuInstanceParams {
 };
 static_assert(sizeof(HybridAoGpuInstanceParams)==2064);
 
-inline constexpr char hybridAoGpuInstanceBody[]=R"S(
- if(i>=counts.x)return;
- BuildRow row=ROWS(i);uvec4 addr=row.addresses;
- if(addr.x>=counts.y||addr.z>=counts.z)return;
- Node n;n.lo=vec4(1.0);n.hi=vec4(-1.0);n.links=uvec4(0u);
- nodes[addr.x]=n;
- Instance rec=row.record;rec.metrics.y=0.0;instances[addr.z]=rec;
- if(addr.y>=counts.y||addr.x==addr.y)return;
- Node root=nodes[addr.y];
- for(uint k=0u;k<3u;++k)
-  if(!(root.lo[k]<=root.hi[k]&&abs(root.lo[k])<=1000001.0&&abs(root.hi[k])<=1000001.0))return;
- if(root.links.y==0xffffffffu||row.record.metrics.y!=1.0)return;
- // Transform all eight corners. Host padding covers float arithmetic and
- // coordinate-frame conversion error, as in the underlying BLAS contract.
- vec3 lo=vec3(1e6),hi=vec3(-1e6);
- for(uint k=0u;k<8u;++k){
-  vec4 p=vec4((k&1u)!=0u?root.hi.x:root.lo.x,
-              (k&2u)!=0u?root.hi.y:root.lo.y,
-              (k&4u)!=0u?root.hi.z:root.lo.z,1.0);
-  vec3 q=vec3(dot(row.f0,p),dot(row.f1,p),dot(row.f2,p));
-  if(!(abs(q.x)<=1e6&&abs(q.y)<=1e6&&abs(q.z)<=1e6))return;
-  lo=min(lo,q);hi=max(hi,q);
- }
- n.lo=vec4(lo,0.0);n.hi=vec4(hi,0.0);
- n.links=uvec4(addr.z,0xffffffffu,addr.y,0u);
- instances[addr.z]=row.record;nodes[addr.x]=n;
-)S";
-inline constexpr char hybridAoGpuInstanceTypes[]=R"S(
-struct Node{vec4 lo,hi;uvec4 links;};
-struct Instance{vec4 i0,i1,i2,metrics;};
-struct BuildRow{uvec4 addresses;vec4 f0,f1,f2;Instance record;};
-)S";
-inline std::string hybridAoGpuInstanceGlsl(){
- return std::string(R"S(#version 450
-#define ROWS(i) rows[i]
-layout(local_size_x=64) in;
-)S")+hybridAoGpuInstanceTypes+R"S(
-layout(std430,binding=0) buffer Nodes{Node nodes[];};
-layout(std430,binding=1) writeonly buffer Instances{Instance instances[];};
-layout(std140,binding=8) uniform Params{uvec4 counts;BuildRow rows[16];};
-void main(){uint i=gl_GlobalInvocationID.x;
-)S"+hybridAoGpuInstanceBody+"}";
-}
-inline std::string hybridAoGpuInstanceMsl(){
- return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec3 float3
-#define vec4 float4
-#define uvec4 uint4
-#define ROWS(i) p.rows[i]
-)S"))+hybridAoGpuInstanceTypes+NEMI_MSL_SOURCE(R"S(
-struct Params{uint4 counts;BuildRow rows[16];};
-kernel void cs_main(device Node* nodes [[buffer(0)]],device Instance* instances [[buffer(1)]],
- constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){uint4 counts=p.counts;
-)S")+hybridAoGpuInstanceBody+"}";
-}
 inline gfx::ComputeHandle createHybridAoGpuInstanceLeaves(gfx::Device& d){
- const auto g=hybridAoGpuInstanceGlsl(),m=hybridAoGpuInstanceMsl();
- gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();desc.label="Hybrid AO instance leaves";
- desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,3u);
+ return compute::createPipeline(d,compute::ao_tree::copies(),"Hybrid AO instance leaves");
 }
 inline bool encodeHybridAoGpuInstanceLeaves(gfx::Device& d,gfx::ComputeHandle pipeline,
  HybridLightingBuffer nodes,uint32_t nc,HybridLightingBuffer instances,uint32_t ic,

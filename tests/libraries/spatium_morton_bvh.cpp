@@ -1,6 +1,4 @@
 #include "engine/spatial/GpuMortonBvhTypes.h"
-#include "engine/spatial/MortonKeyMergeShader.h"
-#include <string_view>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -100,11 +98,6 @@ static void offsetMergeParity(){
         }
         for(uint32_t i=0;i<n;++i)check(input[inBase+i].key==expected[i].key&&input[inBase+i].index==expected[i].index);
     }
-    const std::string_view source(kMortonKeyMergeShader);
-    check(source.find("0x09249249u")!=std::string_view::npos);
-    check(source.find("SPATIUM_MORTON_MERGE")!=std::string_view::npos);
-    check(source.find("lessMorton(INPUT[(INBASE)+smM],smKey)")!=std::string_view::npos);
-    check(source.find("OUTPUT[(OUTBASE)+smBase+smRank]")!=std::string_view::npos);
 }
 int main(){
     offsetMergeParity();

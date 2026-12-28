@@ -1,5 +1,6 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ao_tree.h"
 #include "LumaWeaveHybridAoGpuBuild.h"
 #include <array>
 #include <optional>
@@ -100,51 +101,8 @@ struct alignas(16) HybridAoGpuTopParams {
  HybridAoGpuTopLink links[kHybridAoTopBatch];
 };
 static_assert(sizeof(HybridAoGpuTopParams)==1040);
-inline constexpr char hybridAoGpuTopBody[]=R"S(
- if(i>=counts.x)return;
- uvec4 link=links[i];
- if(link.x>=counts.y)return;
- Node n;n.lo=vec4(1.0);n.hi=vec4(-1.0);n.links=uvec4(0u);
- nodes[link.x]=n;
- if(link.y>=counts.y||link.z>=counts.y||link.y==link.z||
-    link.x==link.y||link.x==link.z)return;
- Node a=nodes[link.y],b=nodes[link.z];
- for(uint k=0u;k<3u;++k){
-  if(!(a.lo[k]<=a.hi[k]&&b.lo[k]<=b.hi[k]&&
-    abs(a.lo[k])<=1000001.0&&abs(a.hi[k])<=1000001.0&&
-    abs(b.lo[k])<=1000001.0&&abs(b.hi[k])<=1000001.0))return;
- }
- n.lo=min(a.lo,b.lo);n.hi=max(a.hi,b.hi);n.links=uvec4(0u,0u,link.y,link.z);
- nodes[link.x]=n;
-)S";
-inline std::string hybridAoGpuTopGlsl(){
- return std::string(R"S(#version 450
-layout(local_size_x=64) in;
-struct Node{vec4 lo,hi;uvec4 links;};
-layout(std430,binding=0) buffer Nodes{Node nodes[];};
-layout(std140,binding=8) uniform Params{uvec4 counts;uvec4 links[64];};
-void main(){uint i=gl_GlobalInvocationID.x;
-)S")+hybridAoGpuTopBody+"}";
-}
-inline std::string hybridAoGpuTopMsl(){
- // MSL uses p.links directly (constant address space).
- std::string body=hybridAoGpuTopBody;
- const auto at=body.find("links[i]");body.replace(at,8,"p.links[i]");
- return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec4 float4
-#define uvec4 uint4
-struct Node{float4 lo,hi;uint4 links;};
-struct Params{uint4 counts;uint4 links[64];};
-kernel void cs_main(device Node* nodes [[buffer(0)]],constant Params& p [[buffer(8)]],
- uint i [[thread_position_in_grid]]){uint4 counts=p.counts;
-)S"))+body+"}";
-}
 inline gfx::ComputeHandle createHybridAoGpuTop(gfx::Device& d){
- const auto g=hybridAoGpuTopGlsl(),m=hybridAoGpuTopMsl();
- gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();desc.label="Hybrid AO regional TLAS";
- desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,1u);
+ return compute::createPipeline(d,compute::ao_tree::joins(),"Hybrid AO regional TLAS");
 }
 inline bool encodeHybridAoGpuTop(gfx::Device& d,gfx::ComputeHandle pipeline,
  HybridLightingBuffer nodes,uint32_t capacity,const HybridAoGpuTopPlan& plan){

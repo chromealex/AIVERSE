@@ -100,14 +100,8 @@ constexpr bool nativeQueryStorageContract(){
 }
 static_assert(nativeQueryStorageContract());
 constexpr const char* kNativeAoSources[]={
-    hybrid::hybridAoNativeOpaquePackBody,
-    hybrid::hybridAoNativeValidityReduceBody,
     hybrid::hybridAoNativeOpaqueQueryGLSL,
-    hybrid::hybridAoNativeOpaqueQueryMetal,
-    hybrid::hybridAoNativeOpaqueCompareBody,
-    hybrid::hybridAoNativePrefixBody,
-    hybrid::hybridAoNativeAssistReduceBody,
-    hybrid::hybridAoNativeDiagnosticReduceBody
+    hybrid::hybridAoNativeOpaqueQueryMetal
 };
 constexpr bool nativeAoStorageContract(){
     for(const auto* source:kNativeAoSources){
@@ -121,29 +115,6 @@ constexpr bool nativeAoStorageContract(){
 }
 static_assert(nativeAoStorageContract());
 int main(int argc,char** argv) {
-    const std::string nativeAoGenerated[]={
-        hybrid::hybridAoNativeOpaquePackMetal(),
-        hybrid::hybridAoNativeOpaquePackGLSL(),
-        hybrid::hybridAoNativeValidityMetal(),
-        hybrid::hybridAoNativeValidityGLSL(),
-        hybrid::hybridAoNativeOpaqueCompareMetal(),
-        hybrid::hybridAoNativeOpaqueCompareGLSL(),
-        hybrid::hybridAoNativePrefixMetal(),
-        hybrid::hybridAoNativePrefixGLSL(),
-        hybrid::hybridAoNativeDiagnosticReduceMetal(),
-        hybrid::hybridAoNativeDiagnosticReduceGLSL()
-    };
-    for(const auto& source:nativeAoGenerated){
-#if defined(__EMSCRIPTEN__)
-        if(!source.empty()){
-            std::cerr<<"FAIL native AO source generated on Web\n";return 1;
-        }
-#else
-        if(source.size()<100){
-            std::cerr<<"FAIL native AO source missing\n";return 1;
-        }
-#endif
-    }
     const char* sharedRtBodies[]={rt::kRtHitGlsl,rt::kRtHitMsl,rtdn::kDnBlock,
         rtdn::kDnHelpers,rtdn::kDnTemporal,rtdn::kDnAtrous,rtdn::kDnUpsample};
     for(const auto* source:sharedRtBodies){

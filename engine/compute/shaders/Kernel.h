@@ -19,7 +19,7 @@ struct Kernel {
     std::string glsl;  // `#version 450`, for Vulkan and, through gfx::makeGlesComputeSource, OpenGL ES
     uint32_t buffers;
     uint32_t groupX = 64, groupY = 1;
-    uint32_t images = 0, textures = 0; // with any of them a kernel has up to 4 storage buffers and does not run on OpenGL ES
+    uint32_t images = 0, textures = 0; // with any of them a kernel has up to 4 storage buffers
 
     // Where gfx::Device::setComputeTexture wants texture k; images are 0, 1, ... of bindComputeStorageTexture.
     uint32_t textureSlot(bool onMetal, uint32_t k) const { return onMetal ? images + k : k; }

@@ -1,5 +1,6 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ao_screen.h"
 #include "LumaWeaveHybridAoWeighted.h"
 #include "LumaWeaveHybridAoTemporal.h"
 #include "LumaWeaveHybridAoRigidMotion.h"
@@ -91,113 +92,6 @@ struct alignas(16) HybridAoCompositeUniforms {
  float receiverYBounds[4]{};
 };
 static_assert(sizeof(HybridAoCompositeUniforms)==160);
-inline constexpr char hybridAoCompositeGuide[]=R"S(
-bool regionContains(vec3 p,vec4 b,vec4 y,float enabled,float boundedY){
- return enabled==0.0||(p.x>b.x&&p.z>b.y&&p.x<b.z&&p.z<b.w&&
-    (boundedY==0.0||(p.y>y.x&&p.y<y.y)));
-}
-bool guide(ivec2 p,float d,vec4 s,OUT(vec3) pos,OUT(vec3) n,mat4 inv,uvec4 extent,uvec4 flags,float clearDepth){
- pos=vec3(0.0);n=vec3(0.0);
- if(!(d>=0.0&&d<=1.0&&abs(d-clearDepth)>1e-7&&s.z>=0.02&&s.z<=1.0&&abs(s.x)<=1.0&&abs(s.y)<=1.0))return false;
- vec2 xy=(vec2(p)+vec2(0.5))/vec2(extent.xy)*2.0-1.0;
- if(flags.x==1u)xy.y=-xy.y;
- vec4 q=inv*vec4(xy,flags.y==1u?d:d*2.0-1.0,1.0);
- if(!(abs(q.w)>1e-8))return false;
- pos=q.xyz/q.w;
- if(!(abs(pos.x)<=1e6&&abs(pos.y)<=1e6&&abs(pos.z)<=1e6))return false;
- n=vec3(s.xy,1.0-abs(s.x)-abs(s.y));
- if(n.z<0.0){vec2 old=n.xy;n.x=(1.0-abs(old.y))*(old.x>=0.0?1.0:-1.0);n.y=(1.0-abs(old.x))*(old.y>=0.0?1.0:-1.0);}
- n=normalize(n);return true;
-}
-)S";
-inline constexpr char hybridAoCompositeBody[]=R"S(
- if(p.x>=extent.x||p.y>=extent.y)return;
- vec4 base=SCENE(p),lobe=LOBE(p);
- if(!(lobe.a>=0.0&&lobe.a<=1.0&&lobe.r>=0.0&&lobe.r<=65504.0&&lobe.g>=0.0&&lobe.g<=65504.0&&lobe.b>=0.0&&lobe.b<=65504.0)){STORE(base);return;}
- vec3 pos,n;
- vec4 surface=SURFACE(p);
- if(depthSettings.y>0.5&&!MATCH_SURFACE(surface,REFERENCE(p))){STORE(base);return;}
- if(!guide(ivec2(p),DEPTH(p),surface,pos,n,inverseViewProjection,extent,flags,depthSettings.x)||!regionContains(pos,receiverBounds,receiverYBounds,depthSettings.z,depthSettings.w)){STORE(base);return;}
- vec2 q=(vec2(p)+vec2(0.5))*vec2(extent.zw)/vec2(extent.xy)-vec2(0.5);
- ivec2 origin=ivec2(floor(q));vec2 f=q-floor(q);
- float delta=0.0;
- for(int y=0;y<2;++y)for(int x=0;x<2;++x){
-  ivec2 k=clamp(origin+ivec2(x,y),ivec2(0),ivec2(extent.zw)-ivec2(1));
-  float w=(x==0?1.0-f.x:f.x)*(y==0?1.0-f.y:f.y);
-  if(w<=0.0)continue;
-  // Same low receiver center as HybridAoReceivers.
-  uvec2 g=min(uvec2((vec2(k)+vec2(0.5))/vec2(extent.zw)*vec2(extent.xy)),extent.xy-uvec2(1u));
-  vec3 gp,gn;vec4 gs=SURFACE(g);
-  if(depthSettings.y>0.5&&!MATCH_SURFACE(gs,REFERENCE(g)))continue;
-  if(!guide(ivec2(g),DEPTH(g),gs,gp,gn,inverseViewProjection,extent,flags,depthSettings.x)||!regionContains(gp,receiverBounds,receiverYBounds,depthSettings.z,depthSettings.w))continue;
-  vec3 d=gp-pos;
-  float plane=max(abs(dot(d,n)),abs(dot(d,gn))),dist=length(d),nd=dot(n,gn);
-  if(!(plane<=settings.y&&dist<=settings.z&&nd>=settings.w))continue;
-  uint stride=flags.w==1u?5u:2u;
-  vec4 a=values[(uint(k.y)*extent.z+uint(k.x))*stride];
-  if(!(a.x>=0.0&&a.x<=1.0&&a.y>0.0&&a.y<=1.0&&a.z>=0.0&&a.z<=a.w&&a.w<=1.0))continue;
-  // Rejected or unknown samples retain their original AO contribution.
-  // Never renormalize them into a full-confidence estimate.
-  float confidence=a.y*(1.0-plane/settings.y)*(1.0-dist/settings.z)*clamp((nd-settings.w)/(1.0-settings.w),0.0,1.0);
-  float change=a.x-lobe.a;
-  if(flags.z==1u)change=min(change,0.0);
-  delta+=w*confidence*change;
- }
- float target=clamp(lobe.a+delta*settings.x,0.0,1.0);
- if(target==lobe.a){STORE(base);return;}
- STORE(vec4(clamp(base.rgb+lobe.rgb*(target-lobe.a),vec3(0.0),vec3(65504.0)),base.a));
-)S";
-inline std::string hybridAoCompositeGLSL(){
- return std::string(R"S(#version 450
-layout(local_size_x=64,local_size_y=1) in;
-layout(binding=0,rgba16f) writeonly uniform image2D dst;
-layout(binding=4) uniform sampler2D sceneTex;
-layout(binding=5) uniform sampler2D lobeTex;
-layout(binding=6) uniform sampler2D depthTex;
-layout(binding=7) uniform sampler2D surfaceTex;
-layout(binding=8) uniform sampler2D referenceTex;
-layout(std430,binding=12) readonly buffer A{vec4 values[];};
-layout(std140,binding=16) uniform Params{mat4 inverseViewProjection;uvec4 extent;vec4 settings;uvec4 flags;vec4 depthSettings;vec4 receiverBounds;vec4 receiverYBounds;};
-#define OUT(T) out T
-#define SCENE(p) texelFetch(sceneTex,ivec2(p),0)
-#define LOBE(p) texelFetch(lobeTex,ivec2(p),0)
-#define DEPTH(p) texelFetch(depthTex,ivec2(p),0).r
-#define SURFACE(p) texelFetch(surfaceTex,ivec2(p),0)
-#define REFERENCE(p) texelFetch(referenceTex,ivec2(p),0)
-#define MATCH_SURFACE(a,b) all(equal(a,b))
-#define STORE(v) imageStore(dst,ivec2(p),v)
-)S")+hybridAoCompositeGuide+"\nvoid main(){uvec2 p=gl_GlobalInvocationID.xy;\n"+hybridAoCompositeBody+"}";
-}
-inline std::string hybridAoCompositeMetal(){
- return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
-using namespace metal;
-#define vec2 float2
-#define vec3 float3
-#define vec4 float4
-#define ivec2 int2
-#define uvec2 uint2
-#define uvec4 uint4
-#define mat4 float4x4
-#define OUT(T) thread T&
-#define SCENE(p) sceneTex.read(p)
-#define LOBE(p) lobeTex.read(p)
-#define DEPTH(p) depthTex.read(p)
-#define SURFACE(p) surfaceTex.read(p)
-#define REFERENCE(p) referenceTex.read(p)
-#define MATCH_SURFACE(a,b) all((a)==(b))
-#define STORE(v) dst.write(v,p)
-struct Params{float4x4 inverseViewProjection;uint4 extent;float4 settings;uint4 flags;float4 depthSettings;float4 receiverBounds;float4 receiverYBounds;};
-)S"))+hybridAoCompositeGuide+NEMI_MSL_SOURCE(R"S(
-kernel void cs_main(texture2d<float,access::write> dst [[texture(0)]],
- texture2d<float,access::read> sceneTex [[texture(4)]],
- texture2d<float,access::read> lobeTex [[texture(5)]],
- depth2d<float> depthTex [[texture(6)]],
- texture2d<float,access::read> surfaceTex [[texture(7)]],
- texture2d<float,access::read> referenceTex [[texture(8)]],
- const device float4* values [[buffer(0)]],constant Params& u [[buffer(8)]],uint2 p [[thread_position_in_grid]]){
- auto inverseViewProjection=u.inverseViewProjection;uint4 extent=u.extent,flags=u.flags;float4 settings=u.settings,depthSettings=u.depthSettings,receiverBounds=u.receiverBounds,receiverYBounds=u.receiverYBounds;
-)S")+hybridAoCompositeBody+"}";
-}
 // GLES uses the original same-pass diffuse sideband, native imageStore and
 // an exact same-format HDR blit. Do not equate compute support with MRT/HDR.
 inline bool hybridAoCompositeBackend(const gfx::Device& dev){
@@ -208,11 +102,7 @@ inline bool hybridAoCompositeBackend(const gfx::Device& dev){
 }
 inline gfx::ComputeHandle createHybridAoComposite(gfx::Device& dev){
  if(!hybridAoCompositeBackend(dev))return {};
- auto g=hybridAoCompositeGLSL(),m=hybridAoCompositeMetal();gfx::ComputeDesc d{};
- d.glsl=g.c_str();d.msl=m.c_str();d.label="Hybrid guided AO diffuse replacement";
- d.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;d.sampledTextureSlots=8;d.localSizeX=64;d.localSizeY=1;
- d.glesPortable=true;d.glesBufferMask=1;d.glesSampledMask=31;d.glesRgba16fOutput=true;
- return dev.createCompute(d);
+ return compute::createPortablePicturePipeline(dev,compute::ao_screen::apply(),"Hybrid guided AO diffuse replacement");
 }
 inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeline,
  gfx::TextureHandle scene,gfx::TextureHandle depth,gfx::TextureHandle surface,
@@ -249,9 +139,10 @@ inline bool dispatchHybridAoComposite(gfx::Device& dev,gfx::ComputeHandle pipeli
  if(!dev.beginCompute(pipeline))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
  if(!dev.bindComputeStorageTexture(0,input.output))return false;
- int b=dev.info().backend==gfx::Backend::Metal?4:0;
- for(int i=0;i<4;++i)dev.setComputeTexture(b+i,textures[i]);
- dev.setComputeTexture(b+4,input.referenceSurface.valid()?input.referenceSurface:surface);
+ const auto slots=compute::ao_screen::apply();
+ const bool metal=dev.info().backend==gfx::Backend::Metal;
+ for(int i=0;i<4;++i)dev.setComputeTexture(slots.textureSlot(metal,i),textures[i]);
+ dev.setComputeTexture(slots.textureSlot(metal,4),input.referenceSurface.valid()?input.referenceSurface:surface);
  dev.setComputeBuffer(0,ao.handle);dev.setComputeUniforms(&u,sizeof u);
  return dev.dispatchChecked(input.width,input.height);
 }

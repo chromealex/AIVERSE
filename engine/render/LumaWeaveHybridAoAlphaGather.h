@@ -1,54 +1,8 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridAoGpuBuild.h"
 namespace nemi::render::hybrid {
-struct alignas(16) HybridAoGpuAlphaGatherParams {
- HybridAoGpuGatherParams geometry{};
- uint32_t alphaRange[4]{},alphaFlags[4]{};
- float uvRow0[4]{},uvRow1[4]{},alphaControl[4]{};
-};
-static_assert(sizeof(HybridAoGpuAlphaGatherParams)==176);
-inline std::string hybridAoGpuAlphaGatherGlsl(){
- return std::string(R"S(#version 450
-#define AO_ALPHA_GATHER 1
-#define BITS(x) uintBitsToFloat(x)
-layout(local_size_x=64) in;
-struct Triangle{vec4 a,b,c;};
-struct AlphaTriangle{vec4 uv01,uv2Alpha01,alpha2CutoffError;uvec4 page;};
-layout(std430,binding=0) readonly buffer V{uint vertices[];};
-layout(std430,binding=1) readonly buffer I{uint indices[];};
-layout(std430,binding=2) writeonly buffer T{Triangle triangles[];};
-layout(std430,binding=3) writeonly buffer A{AlphaTriangle alphaTriangles[];};
-layout(std140,binding=8) uniform Params{uvec4 ranges,counts;vec4 row0,row1,row2,origin;
- uvec4 alphaRange,alphaFlags;vec4 uvRow0,uvRow1,alphaControl;};
-void main(){uint i=gl_GlobalInvocationID.x;
-)S")+hybridAoGpuGatherBody+"}";
-}
-inline std::string hybridAoGpuAlphaGatherMsl(){
- return std::string(NEMI_MSL_SOURCE(R"S(#define AO_ALPHA_GATHER 1
-#include <metal_stdlib>
-using namespace metal;
-#define BITS(x) as_type<float>(x)
-#define vec2 float2
-#define vec3 float3
-#define vec4 float4
-#define uvec4 uint4
-struct Triangle{float4 a,b,c;};
-struct AlphaTriangle{float4 uv01,uv2Alpha01,alpha2CutoffError;uint4 page;};
-struct Params{uint4 ranges,counts;float4 row0,row1,row2,origin;
- uint4 alphaRange,alphaFlags;float4 uvRow0,uvRow1,alphaControl;};
-kernel void cs_main(const device uint* vertices [[buffer(0)]],const device uint* indices [[buffer(1)]],
- device Triangle* triangles [[buffer(2)]],device AlphaTriangle* alphaTriangles [[buffer(3)]],
- constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
- uint4 ranges=u.ranges,counts=u.counts,alphaRange=u.alphaRange,alphaFlags=u.alphaFlags;
- float4 row0=u.row0,row1=u.row1,row2=u.row2,origin=u.origin,uvRow0=u.uvRow0,uvRow1=u.uvRow1,alphaControl=u.alphaControl;
-)S"))+hybridAoGpuGatherBody+"}";
-}
 inline gfx::ComputeHandle createHybridAoGpuAlphaGather(gfx::Device& d){
- const auto g=hybridAoGpuAlphaGatherGlsl(),m=hybridAoGpuAlphaGatherMsl();
- gfx::ComputeDesc desc{};desc.glsl=g.c_str();desc.msl=m.c_str();desc.label="Hybrid AO cutout gather";
- desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;desc.storageUniformSlots=9;
- desc.localSizeX=64;desc.localSizeY=1;return createHybridAoPortableCompute(d,desc,15u);
+ return compute::createPipeline(d,compute::ao_tree::gatherHoles(),"Hybrid AO cutout gather");
 }
 inline bool encodeHybridAoGpuAlphaGather(gfx::Device& d,gfx::ComputeHandle p,
  const HybridAoGpuIndexedSource& src,const float (&origin)[3],
