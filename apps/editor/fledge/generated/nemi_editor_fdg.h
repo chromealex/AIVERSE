@@ -373,6 +373,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PickBox) == FL_ALIGNOF(int64_t));
 typedef struct { FlatTriangle *ptr; int64_t len; } fl_arr_FlatTriangle;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FlatTriangle) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_long
+#define FL_TYPE_fl_arr_long
+typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
+#endif
 
 /* the library: nemi_editor_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_EDITOR_FDG_ABI_VERSION 1u
@@ -525,6 +530,16 @@ OrbitView nemi_editor_fdg_view_look(OrbitView v, float eye_x, float eye_y, float
 OrbitView nemi_editor_fdg_view_zoom(OrbitView v, float wheel, float least, float most, bool pushes);
 OrbitView nemi_editor_fdg_view_pan(OrbitView v, float dx, float dy);
 OrbitView nemi_editor_fdg_view_walk(OrbitView v, float right, float up, float ahead);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_file_adpcm(fl_arr_i16 pcm, int32_t channels, int32_t rate, bool loop);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_file_tga(fl_arr_u8 px, int32_t w, int32_t h, bool alpha);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_file_halved(fl_arr_u8 px, int32_t w, int32_t h);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_file_astc(fl_arr_u8 bytes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_file_astc_ktx2(int32_t block, bool srgb, int32_t w, int32_t h, fl_arr_long sizes);
 
 #ifdef __cplusplus
 }

@@ -3,6 +3,7 @@
 use atlas_mesh
 use atlas_pack
 use cells as layers
+use game_files
 use ground
 use handles
 use icon_art
@@ -441,4 +442,25 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_view_walk) fn view_walk(v: handles.OrbitView, right, up, ahead: f32) -> handles.OrbitView {
 	return handles.walk(v, right, up, ahead)
+}
+
+// Sounds and textures of a game that is built (GameFiles.h).
+@export(nemi_editor_fdg_file_adpcm) fn file_adpcm(pcm: [i16], channels, rate: int, loop: bool) -> [u8] {
+	return game_files.adpcm(pcm, channels, rate, loop)
+}
+
+@export(nemi_editor_fdg_file_tga) fn file_tga(px: [u8], w, h: int, alpha: bool) -> [u8] {
+	return game_files.tga(px, w, h, alpha)
+}
+
+@export(nemi_editor_fdg_file_halved) fn file_halved(px: [u8], w, h: int) -> [u8] {
+	return game_files.halved(px, w, h)
+}
+
+@export(nemi_editor_fdg_file_astc) fn file_astc(bytes: [u8]) -> [int] {
+	return game_files.astc(bytes)
+}
+
+@export(nemi_editor_fdg_file_astc_ktx2) fn file_astc_ktx2(block: int, srgb: bool, w, h: int, sizes: [long]) -> [u8] {
+	return game_files.astc_ktx2(block, srgb, w, h, sizes)
 }

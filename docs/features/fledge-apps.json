@@ -3,6 +3,13 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "tools/nemibuild/TextureCompress.cpp",
+    "tools/audiopack/AudioPack.h",
+    "tools/audiopack/AudioPack.cpp",
+    "tests/fledge/game_files.cpp",
+    "apps/editor/fledge/GameFiles.h",
+    "apps/editor/fledge/GameFiles.cpp",
+    "apps/editor/fledge/game_files.fdg",
     "apps/editor/fledge/icon_art.fdg",
     "tools/branding/ProjectIcon.cpp",
     "tools/branding/Icons.cpp",
