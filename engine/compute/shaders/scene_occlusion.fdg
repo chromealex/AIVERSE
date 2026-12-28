@@ -1,0 +1,94 @@
+// Which draw commands are hidden behind what the last picture, and then this one, drew (engine/render/GpuTwoPassOcclusion.h).
+// The first time each command goes to `early` or to `late`; the second time those of `late` that are hidden are taken out.
+use hidden_box as box
+
+struct Params {
+	view_projection: mat4
+	count: uvec4 // commands, levels, records are so many vec4 apart, 1 for the second time
+	depth: uvec4 // width and height, how many commands to pack, 1 if depth in clip space goes from 0
+	steps: box.Steps
+}
+
+fn far(i: u32, p: ivec2, a, b, c, d, e, f, g, h: texture2d) -> float {
+	if i==0 { return load(a, p).x }
+	if i==1 { return load(b, p).x }
+	if i==2 { return load(c, p).x }
+	if i==3 { return load(d, p).x }
+	if i==4 { return load(e, p).x }
+	if i==5 { return load(f, p).x }
+	if i==6 { return load(g, p).x }
+	return load(h, p).x
+}
+
+fn hidden(records: [vec4], params: Params, r: u32, a, b, c, d, e, f, g, h: texture2d) -> bool {
+	let world = mat4(records[r], records[r+1], records[r+2], records[r+3])
+	let at = box.cover(params.view_projection*world, records[r+4].xyz, records[r+5].xyz, params.depth.xy, params.count.y, params.steps, params.depth.w!=0)
+	if !at.good { return false }
+	for y in int(at.from.y)..int(at.to.y)+1 {
+		for x in int(at.from.x)..int(at.to.x)+1 {
+			if !(at.nearest>far(at.level, ivec2(x, y), a, b, c, d, e, f, g, h)+0.0001) { return false }
+		}
+	}
+	return true
+}
+
+// A command has 5 words: indices, instances, first index, base vertex, first instance.
+fn split_one(records: [vec4], original, early, late: [u32], params: Params, i: u32, a, b, c, d, e, f, g, h: texture2d) -> uvec2 {
+	let second = params.count.w!=0
+	if second&&late[i*5+1]==0 { return uvec2(0, 0) }
+	let instances = original[i*5+1]
+	let away = instances!=0&&hidden(records, params, i*params.count.z, a, b, c, d, e, f, g, h)
+	if second {
+		if away { late[i*5+1] = 0 }
+		return uvec2(0, u32(instances!=0&&!away))
+	}
+	for k in 0..5 {
+		early[i*5+u32(k)] = original[i*5+u32(k)]
+		late[i*5+u32(k)] = original[i*5+u32(k)]
+	}
+	if away { early[i*5+1] = 0 } else { late[i*5+1] = 0 }
+	return uvec2(u32(instances!=0&&!away), u32(away))
+}
+
+@compute(64)
+fn split(@builtin(global_invocation_id) id: uvec3, records: [vec4], original, early, late: [u32], params: Params, a, b, c, d, e, f, g, h: texture2d) {
+	if id.x>=params.count.x { return }
+	let done = split_one(records, original, early, late, params, id.x, a, b, c, d, e, f, g, h)
+}
+
+fn command(to: [u32], at: u32, original: [u32], i, instances: u32) {
+	to[at] = original[i*5]
+	to[at+1] = instances
+	to[at+2] = original[i*5+2]
+	to[at+3] = original[i*5+3]
+	to[at+4] = 0
+}
+
+// The same, and each 32 of the first `packed` commands become one with many instances. It is behind the commands in `early` and in
+// `late`: 8 words with the command, then 36 for each instance. Those of all instances are at the end of `early`.
+@compute(64)
+fn split_packed(@builtin(global_invocation_id) id: uvec3, @builtin(local_invocation_id) local: uvec3, @workgroup(64) seen: [u32], records: [vec4], original, early, late: [u32], params: Params, a, b, c, d, e, f, g, h: texture2d) {
+	let i = id.x
+	var where = uvec2(0, 0)
+	if i<params.count.x { where = split_one(records, original, early, late, params, i, a, b, c, d, e, f, g, h) }
+	seen[local.x] = where.x+(where.y<<16)
+	barrier()
+	let packed = params.depth.z
+	if i>=packed { return }
+	let place = i%32
+	var before = u32(0)
+	for k in int(local.x-place)..int(local.x) { before += seen[u32(k)] }
+	let block = ((params.count.x*20+15)/16*16+i/32*(32+32*144))/4
+	if place==31 {
+		let all = before+seen[local.x]
+		if params.count.w==0 { command(early, block, original, i, all&65535) }
+		command(late, block, original, i, all>>16)
+	}
+	let from = u32(65536*5)-(packed-i)*36
+	if where.x!=0 {
+		for k in 0..36 { early[block+8+(before&65535)*36+u32(k)] = early[from+u32(k)] }
+	}
+	if where.y!=0 {
+		for k in 0..36 { late[block+8+(before>>16)*36+u32(k)] = early[from+u32(k)] }
+	}
+}

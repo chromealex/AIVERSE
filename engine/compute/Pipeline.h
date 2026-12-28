@@ -6,11 +6,13 @@
 namespace nemi::compute {
 
 // A device takes the text of its own language; where that is empty, the result is not valid.
-inline gfx::ComputeHandle createPipeline(gfx::Device& device, const Kernel& kernel, const char* label) {
+// `writesVertexInput`: a draw or a ray tracing structure reads what it writes.
+inline gfx::ComputeHandle createPipeline(gfx::Device& device, const Kernel& kernel, const char* label, bool writesVertexInput = false) {
     gfx::ComputeDesc desc{};
     desc.msl = kernel.metal.c_str();
     desc.glsl = kernel.glsl.c_str();
     desc.label = label;
+    desc.writesVertexInput = writesVertexInput;
     desc.localSizeX = kernel.groupX;
     desc.localSizeY = kernel.groupY;
     if (kernel.images || kernel.textures) {

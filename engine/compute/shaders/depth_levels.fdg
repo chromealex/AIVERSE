@@ -1,0 +1,50 @@
+// The levels of a depth texture: each texel has the farthest depth of its block, or the nearest and the farthest
+// (engine/render/GpuTwoPassOcclusion.h, LumaWeaveHybridDepthPass.h).
+
+struct Params {
+	reversed: u32 // depth goes from 1 to 0
+	smaller: u32 // 0: the source is the depth texture
+	shift: u32 // farthest: a texel for each 1<<shift
+	padding: u32
+}
+
+@compute(8, 8)
+fn farthest(@builtin(global_invocation_id) id: uvec3, @format(r32float) level: image2d, depth: texture2d, params: Params) {
+	let p = ivec2(id.xy)
+	if p.x>=size(level).x||p.y>=size(level).y { return }
+	let side = size(depth)
+	let block = int(1<<params.shift)
+	var far = 0.0
+	for y in 0..block {
+		for x in 0..block {
+			let q = p*block+ivec2(x, y)
+			if q.x>=side.x||q.y>=side.y { continue }
+			let z = load(depth, q).x
+			far = max(far, select(1.0, z, z>=0.0&&z<=1.0))
+		}
+	}
+	store(level, p, vec4(far))
+}
+
+// x: the nearest, y: the farthest, of 2x2.
+@compute(8, 8)
+fn nearest_and_farthest(@builtin(global_invocation_id) id: uvec3, @format(rg32float) level: image2d, depth: texture2d, params: Params) {
+	let p = ivec2(id.xy)
+	if p.x>=size(level).x||p.y>=size(level).y { return }
+	if params.smaller==0 {
+		let z = load(depth, p).x
+		store(level, p, vec4(vec2(select(z, 1.0-z, params.reversed!=0)), 0.0, 0.0))
+		return
+	}
+	let side = size(depth)
+	var range = vec2(1.0, 0.0)
+	for y in 0..2 {
+		for x in 0..2 {
+			let q = p*2+ivec2(x, y)
+			if q.x>=side.x||q.y>=side.y { continue }
+			let d = load(depth, q).xy
+			range = vec2(min(range.x, d.x), max(range.y, d.y))
+		}
+	}
+	store(level, p, vec4(range, 0.0, 0.0))
+}

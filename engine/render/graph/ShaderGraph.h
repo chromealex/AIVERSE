@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/data/Json.h"
+#include <array>
 #include <map>
 #include <string>
 #include <vector>
@@ -39,4 +40,7 @@ Program compile(const Json& graph, const std::string& expectedDomain, SourceTarg
 Program compile(const Json& graph, const std::string& expectedDomain = {});
 Json makeDefault(const std::string& domain);
 std::string statements(const Program& p, bool metal);
+// A shader of particles from Fledge with a graph in it (engine/render/shaders/graph_hole.fdg). `regions` are the parts of the
+// textures that the graph samples, u0 v0 u1 v1, in the order of Program::textures: they can be pictures in an atlas.
+std::string fill(const char* shader, const Program& p, bool metal, const std::vector<std::array<float, 4>>& regions = {});
 }

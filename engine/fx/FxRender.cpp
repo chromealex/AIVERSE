@@ -494,7 +494,7 @@ void ParticleSystem::render(const FxFog& fog,bool deferDisplay) {
         u.params[3] = I.clock;
         I.dev->setUniforms(0, &u, sizeof u);
         I.dev->setTexture(0, batch.tex.valid() ? batch.tex : I.atlas);
-        for(size_t t=0;t<batch.graphTextures.size();++t)I.dev->setTexture(int(t)+1,batch.graphTextures[t].tex);
+        if(!batch.graphKey.empty())I.bindGraphTextures(*I.dev,batch);
         uint32_t first = vstart[i], count = 0;
         for (size_t k = i; k < j; ++k) count += vcount[k];
         if (count > 0) {
@@ -645,8 +645,8 @@ uint32_t ParticleSystem::renderDisplay(gfx::Device& device,gfx::TextureHandle de
         if(!pipe.valid())continue;
         device.setPipeline(pipe);device.setUniforms(0,&u,sizeof u);
         device.setTexture(0,batch.tex.valid()?batch.tex:I.atlas);
-        for(size_t t=0;t<batch.graphTextures.size();++t)device.setTexture(int(t)+1,batch.graphTextures[t].tex);
-        device.setTexture(int(batch.graphTextures.size())+1,depth);
+        if(!batch.graphKey.empty())I.bindGraphTextures(device,batch);
+        device.setTexture(batch.graphKey.empty()?1:5,depth);
         if(run.mesh){device.draw(run.count,run.first);++draws;}
         else for(uint32_t q=0;q<run.count/4;q+=kQuadsPerDraw) {
             const auto n=std::min(kQuadsPerDraw,run.count/4-q);

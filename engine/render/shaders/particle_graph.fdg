@@ -1,0 +1,27 @@
+// Quads of particles whose colour comes from a shader graph (engine/fx/ParticleSystem.cpp).
+// shaders.py: hole graph
+use graph_hole as hole
+use particle_look as look
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) colour: vec4
+	@location(2) particle: vec4 // age, how long it lives, a random number of its own
+	@location(3) world: vec3
+	@location(4) clip: vec4
+}
+
+// view.look.w: time
+@vertex
+fn vs_main(@location(0) at: vec3, @location(1) uv: vec2, @location(2) tint: vec4, @location(3) particle: vec4, view: look.View) -> Corner {
+	let clip = view.projection*vec4(at, 1.0)
+	return Corner { position: clip, uv: uv, colour: look.fogged(tint, at, view.fog, view.camera, view.look), particle: particle, world: at, clip: clip }
+}
+
+@fragment
+fn fs_main(corner: Corner, view: look.View, picture: texture2d, picture_sampler: sampler, first: texture2d, first_sampler: sampler, second: texture2d, second_sampler: sampler, third: texture2d, third_sampler: sampler, fourth: texture2d, fourth_sampler: sampler) -> vec4 {
+	let c = hole.graph(corner.uv, hole.screen(corner.clip), corner.world, view.camera.xyz-corner.world, corner.colour, corner.particle, view.look.w, sample(picture, picture_sampler, corner.uv)*corner.colour, picture, picture_sampler, first, first_sampler, second, second_sampler, third, third_sampler, fourth, fourth_sampler)
+	// A particle that darkens leaves the background as it is where it is transparent.
+	return vec4(mix(c.rgb, mix(vec3(1.0), c.rgb, c.a), view.look.z), c.a)
+}

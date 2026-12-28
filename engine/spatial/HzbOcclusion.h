@@ -1,11 +1,9 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <span>
-#include <string>
 #include <vector>
 
 namespace nemi::spatial {
@@ -13,7 +11,8 @@ namespace nemi::spatial {
 // Hierarchical-Z (HZB) occlusion, owned by SPATIUM (stage 41). One algorithm,
 // three consumers: the CPU reference below, the storage-buffer GPU path in
 // GpuHzbOcclusion.h, and the renderer's texture-based two-pass occlusion,
-// which only supplies texture access (HZB_DEPTH) and draw partitioning.
+// which only supplies texture access and draw partitioning. Both use
+// engine/compute/shaders/hidden_box.fdg.
 //
 // Depth is [0,1] with 1 = far (not reversed). A pyramid texel stores the
 // FARTHEST depth of its footprint; a box is hidden only if its nearest
@@ -113,141 +112,6 @@ inline bool hzbBoxHidden(const HzbPyramid& p,const std::array<float,16>& m,
         if(!(nearest>p.at(level,uint32_t(x),uint32_t(y))+kHzbBias))return false;
     }
     return true;
-}
-
-// Shader sources. The caller defines HZB_DEPTH(level,p) (p: ivec2 in GLSL,
-// uint2 in MSL) and, in MSL, HZB_PARAMS (extra trailing parameters, e.g.
-// ",Pyramid pyramid") before including the returned text.
-//   GLSL: bool hzbHidden(mat4 m,vec3 low,vec3 high,ivec2 size,uint levels)
-//   MSL:  static bool hzbHidden(float4x4 m,float3 low,float3 high,uint2 size,uint levels HZB_PARAMS)
-// size is the full-resolution source extent.
-inline std::string hzbHiddenGlsl(HzbConvention c){
-    const auto n=[](uint32_t v){return std::to_string(v);};
-    std::string s=R"GLSL(
-bool hzbHidden(mat4 m,vec3 low,vec3 high,ivec2 size,uint levels){
-    if(any(isnan(low))||any(isinf(low))||any(isnan(high))||any(isinf(high))||!all(lessThanEqual(low,high)))return false;
-    vec2 lo=vec2(1),hi=vec2(0);
-    float nearest=1.0;
-    for(int k=0;k<8;++k){
-        vec4 q=m*vec4((k&1)!=0?high.x:low.x,(k&2)!=0?high.y:low.y,(k&4)!=0?high.z:low.z,1);
-        if(any(isnan(q))||any(isinf(q))||q.w<=1e-5)return false;
-)GLSL";
-    if(c.zeroToOneClip)s+=R"GLSL(        if(q.z<=0.0||q.z>=q.w||any(greaterThan(abs(q.xy),vec2(q.w))))return false;
-        vec3 uvz=vec3(q.xy/q.w*vec2(0.5,-0.5)+0.5,q.z/q.w);
-)GLSL";
-    else s+=R"GLSL(        if(any(greaterThanEqual(abs(q.xyz),vec3(q.w))))return false;
-        vec3 uvz=q.xyz/q.w*0.5+0.5;
-)GLSL";
-    s+=R"GLSL(        lo=min(lo,uvz.xy); hi=max(hi,uvz.xy); nearest=min(nearest,uvz.z);
-    }
-    ivec2 a=max(ivec2(floor(lo*vec2(size)))-1,ivec2(0));
-    ivec2 b=min(ivec2(ceil(hi*vec2(size)))+1,size-1);
-    a>>=)GLSL"+n(c.baseShift)+"; b>>="+n(c.baseShift)+R"GLSL(;
-    uint level=0u;
-    while(level+1u<levels&&any(greaterThan(b-a,ivec2()GLSL"+n(c.refineSpan)+R"GLSL()))){a>>=)GLSL"+n(c.levelShift)+";b>>="+n(c.levelShift)+R"GLSL(;++level;}
-    if(any(greaterThan(b-a,ivec2()GLSL"+n(c.maxSpan)+R"GLSL())))return false;
-    for(int y=a.y;y<=b.y;++y)for(int x=a.x;x<=b.x;++x)
-        if(!(nearest>HZB_DEPTH(level,ivec2(x,y))+0.0001))return false;
-    return true;
-}
-)GLSL";
-    return s;
-}
-inline std::string hzbHiddenMsl(HzbConvention c){
-    const auto n=[](uint32_t v){return std::to_string(v);};
-    std::string s=R"MSL(
-static bool hzbHidden(float4x4 m,float3 low,float3 high,uint2 size,uint levels HZB_PARAMS){
-    float2 lo=1, hi=0;
-    float nearest=1;
-    if (!all(isfinite(low)) || !all(isfinite(high)) || any(low>high)) return false;
-    for(uint i=0;i<8;++i) {
-        float3 p=float3((i&1)?high.x:low.x,(i&2)?high.y:low.y,(i&4)?high.z:low.z);
-        float4 q=m*float4(p,1);
-        // Never infer coverage across a clip plane or a projection singularity.
-)MSL";
-    if(c.zeroToOneClip)s+=R"MSL(        if(!all(isfinite(q))||q.w<=1e-5f||q.z<=0||q.z>=q.w||any(abs(q.xy)>q.w))return false;
-        float2 uv=q.xy/q.w*float2(.5f,-.5f)+.5f;
-        float z=q.z/q.w;
-)MSL";
-    else s+=R"MSL(        if(!all(isfinite(q))||q.w<=1e-5f||any(abs(q.xyz)>=q.w))return false;
-        float2 uv=q.xy/q.w*.5f+.5f;
-        float z=q.z/q.w*.5f+.5f;
-)MSL";
-    s+=R"MSL(        lo=min(lo,uv);hi=max(hi,uv);nearest=min(nearest,z);
-    }
-    // Expand by a full pixel. Ceil-sized mip levels use integer shifts,
-    // not normalized UV remapping, including at the odd right/bottom edge.
-    uint2 a=uint2(max(floor(lo*float2(size))-1.f,0.f));
-    uint2 b=min(uint2(ceil(hi*float2(size))+1.f),size-1);
-    a>>=)MSL"+n(c.baseShift)+"; b>>="+n(c.baseShift)+R"MSL(;
-    uint level=0;
-    // Prefer a tighter footprint for small objects at depth discontinuities.
-    // Coarse reduction can otherwise pull a clear cell across an occluder.
-    while(level+1<levels && any(b-a>)MSL"+n(c.refineSpan)+R"MSL(u)) { a>>=)MSL"+n(c.levelShift)+"; b>>="+n(c.levelShift)+R"MSL(; ++level; }
-    if(any(b-a>)MSL"+n(c.maxSpan)+R"MSL(u))return false;
-    for(uint y=a.y;y<=b.y;++y)for(uint x=a.x;x<=b.x;++x) {
-        float farthest=HZB_DEPTH(level,uint2(x,y));
-        if(!(nearest>farthest+0.0001f))return false;
-    }
-    return true;
-}
-)MSL";
-    return s;
-}
-// Texture reduction kernels used by the renderer pyramid (farthest depth).
-// MSL: READ_DEPTH selects the depth2d source with sanitising; block = 1<<shift.
-inline std::string hzbReduceTextureMsl(uint32_t shift){
-    const std::string block=std::to_string(1u<<shift);
-    return NEMI_MSL_SOURCE(R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-kernel void cs_main(texture2d<float,access::write> dst [[texture(0)]],
-#if defined(READ_DEPTH)
-                    depth2d<float,access::read> src [[texture(4)]],
-#else
-                    texture2d<float,access::read> src [[texture(4)]],
-#endif
-                    uint2 p [[thread_position_in_grid]]) {
-    if(any(p>=uint2(dst.get_width(),dst.get_height()))) return;
-    uint2 size(src.get_width(),src.get_height());
-    float farthest=0;
-    for(uint y=0;y<)MSL")+block+";++y)for(uint x=0;x<"+block+R"MSL(;++x){
-        uint2 q=p*)MSL"+block+R"MSL(+uint2(x,y);
-        if(any(q>=size))continue;
-#if defined(READ_DEPTH)
-        float z=src.read(q);
-        if(!isfinite(z)||z<0||z>1)z=1;
-#else
-        float z=src.read(q).r;
-#endif
-        farthest=max(farthest,z);
-    }
-    dst.write(float4(farthest),p);
-}
-)MSL";
-}
-// GLSL (Vulkan TextureResources layout): flags.y==0 is the base level.
-inline std::string hzbReduceTextureGlsl(HzbConvention c){
-    return R"GLSL(
-layout(local_size_x=8,local_size_y=8) in;
-layout(binding=0,r32f) writeonly uniform image2D dst;
-layout(binding=4) uniform sampler2D src;
-layout(std140,binding=16) uniform Params { uvec4 flags; };
-void main(){
-    ivec2 p=ivec2(gl_GlobalInvocationID.xy);
-    if(any(greaterThanEqual(p,imageSize(dst)))) return;
-    ivec2 size=textureSize(src,0);
-    int scale=flags.y==0u?)GLSL"+std::to_string(1u<<c.baseShift)+":"+std::to_string(1u<<c.levelShift)+R"GLSL(;
-    float farthest=0.0;
-    for(int y=0;y<scale;++y) for(int x=0;x<scale;++x){
-        ivec2 q=p*scale+ivec2(x,y);
-        if(any(greaterThanEqual(q,size)))continue;
-        float z=texelFetch(src,q,0).r;
-        farthest=max(farthest,(z>=0.0&&z<=1.0)?z:1.0);
-    }
-    imageStore(dst,p,vec4(farthest));
-}
-)GLSL";
 }
 
 } // namespace nemi::spatial

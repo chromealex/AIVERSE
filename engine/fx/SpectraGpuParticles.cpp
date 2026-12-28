@@ -1,4 +1,5 @@
 #include "SpectraGpuParticles.h"
+#include "engine/render/shaders/generated/particle_graph_sources.h"
 #include "engine/render/shaders/generated/particle_quads.h"
 #include "engine/render/shaders/generated/particle_records.h"
 #include "engine/render/shaders/generated/particle_sources.h"
@@ -10,7 +11,6 @@
 #include "engine/compute/shaders/generated/puff_order.h"
 #include "SpectraGpuProgram.h"
 #include "SpectraGpuMaterial.h"
-#include "ParticleShaders.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -403,17 +403,21 @@ bool ComputeParticles::initGpu() {
     }
     gfx::ShaderDesc shader;
     // Shader source storage must outlive createShader() on all RHI backends.
-    gpu_material::Shaders materialShaders;
-    if(materialActive)materialShaders=gpu_material::makeShaders(graphMaterial,expandedGraphTokens_);
+    std::string graphFragment,graphMetal;
+    materialActive_=materialActive;
+    if(materialActive){
+        graphFragment=render::graph::fill(render::particle_graph_sources::kFragment,graphMaterial.compiled,false);
+        graphMetal=render::graph::fill(render::particle_graph_sources::kMetal,graphMaterial.compiled,true);
+    }
     const auto use=[&](const char* vertex,const char* fragment,const char* metal){
         shader.glslVertex=vertex;shader.glslFragment=fragment;shader.msl=metal;
     };
-    if(materialActive)use(materialShaders.glslVertex.c_str(),materialShaders.glslFragment.c_str(),materialShaders.msl.c_str());
-    else if(desc_.volumeMaterial.enabled)use(render::particle_volumes::kVertex,render::particle_volumes::kFragment,render::particle_volumes::kMetal);
+    if(desc_.volumeMaterial.enabled)use(render::particle_volumes::kVertex,render::particle_volumes::kFragment,render::particle_volumes::kMetal);
+    else if(materialActive)use(render::particle_graph_sources::kVertex,graphFragment.c_str(),graphMetal.c_str());
     else if(proceduralActive_)use(render::particle_records::kVertex,render::particle_records::kFragment,render::particle_records::kMetal);
     else if(expandedGraphTokens_)use(render::particle_sources::kVertex,render::particle_sources::kFragment,render::particle_sources::kMetal);
     else use(render::particle_quads::kVertex,render::particle_quads::kFragment,render::particle_quads::kMetal);
-    shader.textureSlots=desc_.volumeMaterial.enabled?3:1;shader.uniformSlots=1;
+    shader.textureSlots=desc_.volumeMaterial.enabled?3:materialActive?5:1;shader.uniformSlots=1;
     shader.label=materialActive?"SpectraFX GPU particle material":"SpectraFX GPU billboard";
     vertexShader_=device_->createShader(shader);
     if(vertexShader_.valid()) {
@@ -424,8 +428,9 @@ bool ComputeParticles::initGpu() {
         pd.attrs[2]={2,gfx::VertexFormat::UByte4N,20};
         const bool proceduralSourceAttribute=proceduralActive_&&!desc_.volumeMaterial.enabled;
         if(materialActive||proceduralSourceAttribute)pd.attrs[3]={3,gfx::VertexFormat::Float4,24};
-        if(expandedGraphTokens_)pd.attrs[4]={4,gfx::VertexFormat::Float4,40};
-        pd.attrCount=expandedGraphTokens_?5:materialActive||proceduralSourceAttribute?4:3;
+        // A material always reads the source; without expanded ones no source has a tint, so any four floats do.
+        if(expandedGraphTokens_||materialActive)pd.attrs[4]={4,gfx::VertexFormat::Float4,expandedGraphTokens_?40u:24u};
+        pd.attrCount=expandedGraphTokens_||materialActive?5:proceduralSourceAttribute?4:3;
         // A material of a graph has its inputs here, the plain shader skips them.
         if(expandedGraphTokens_)pd.attrs[3]={3,gfx::VertexFormat::Float4,24};
         pd.stride=graphDrawVertexStride(expandedGraphTokens_);
@@ -537,7 +542,7 @@ void ComputeParticles::releaseGpu() {
     gpuDemandGrowth_=false;physicalCapacity_=0;
     gpuIdleSteps_=0;gpuBirthEpoch_=0;gpuEmptyProven_=false;gpuCompactTarget_=0;
     vertices_={};indices_={};texture_={};liveSlots_={};
-    aliveCounter_={};gpuDrawArgs_={};vmErrors_={};gpuIndirectActive_=false;proceduralActive_=false;
+    aliveCounter_={};gpuDrawArgs_={};vmErrors_={};gpuIndirectActive_=false;proceduralActive_=false;materialActive_=false;
     hostGraphTokens_=hostGraphTokensDirty_=expandedGraphTokens_=false;
     seedProgramParams_={};stateProgramParams_={};gpuVmPayload_={};
     stateAttributes_={};graphSources_={};
@@ -1696,7 +1701,7 @@ void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& app
             {m.adaptiveLod?1.f:0.f,float(m.minimumSteps),m.lodSmallPixels,m.lodFullPixels},volumeSparseControl_,
             {appearance.tint[0],appearance.tint[1],appearance.tint[2],appearance.tint[3]}};
         device_->setUniforms(0,&v,sizeof(v));
-    }else if(proceduralActive_||expandedGraphTokens_){
+    }else if(proceduralActive_||expandedGraphTokens_||materialActive_){
         u.params[3]=float(sources.count);
         GraphDrawUniforms g{u,sources.keys,sources.tints};
         if(!desc_.volumeMaterial.enabled&&appearance!=fx::LiveFxAppearance{}){
@@ -1713,7 +1718,11 @@ void ComputeParticles::draw(const fx::FxFog& fog,const fx::LiveFxAppearance& app
         device_->setTexture(0,volumeTexture_);
         device_->setTexture(1,desc_.volumeMaterial.depthAware?drawVolumeDepth_:texture_);
         device_->setTexture(2,volumeBrickMap_.valid()?volumeBrickMap_:texture_);
-    }else device_->setTexture(0,texture_);
+    }else{
+        device_->setTexture(0,texture_);
+        // The shader of a material has places for four textures more.
+        if(materialActive_)for(int slot=1;slot<5;++slot)device_->setTexture(slot,texture_);
+    }
     if(gpuIndirectActive_) {
         // No CPU readback, and no unsafe direct-draw fallback when GPU
         // authored arguments cannot be submitted. CPU's count is only an

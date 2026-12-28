@@ -1,6 +1,9 @@
 // Typed materialized compute ABI. Source generation only, no device calls.
 #pragma once
 #include "engine/gfx/BufferTextureCopy.h"
+#include "engine/render/shaders/generated/macro_morph.h"
+#include "engine/render/shaders/generated/texture_formula.h"
+#include "engine/render/shaders/generated/texture_patterns.h"
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -14,10 +17,22 @@ inline void replaceShaderToken(std::string& source,const std::string& from,const
     size_t at=0;
     while((at=source.find(from,at))!=std::string::npos){source.replace(at,from.size(),to);at+=to.size();}
 }
+// The functions of engine/render/shaders that a shader made here calls. Each stands in its text as one of these lines until the
+// text for Metal or for GLSL is made of it.
+inline constexpr const char* useMacroMorph="//use macro_morph\n";
+inline constexpr const char* useTexturePatterns="//use texture_patterns\n";
+inline constexpr const char* useTextureFormula="//use texture_formula\n";
+inline std::string withFunctions(std::string s,bool metal){
+    replaceShaderToken(s,useMacroMorph,metal?macro_morph::kMetal:macro_morph::kGlsl);
+    replaceShaderToken(s,useTexturePatterns,metal?texture_patterns::kMetal:texture_patterns::kGlsl);
+    replaceShaderToken(s,useTextureFormula,metal?texture_formula::kMetal:texture_formula::kGlsl);
+    return s;
+}
+inline std::string metalSource(std::string s){return withFunctions(std::move(s),true);}
 inline std::string materializedGlsl(std::string s){
     replaceShaderToken(s,"float2","vec2");replaceShaderToken(s,"float3","vec3");
     replaceShaderToken(s,"float4","vec4");replaceShaderToken(s,"uint3","uvec3");
-    replaceShaderToken(s,"int2","ivec2");return s;
+    replaceShaderToken(s,"int2","ivec2");return withFunctions(std::move(s),false);
 }
 inline const char* kernelType(KernelValue type){
     switch(type){case KernelValue::Scalar:return "float";case KernelValue::Vector:return "float4";case KernelValue::PackedBytes:return "uint";}
@@ -37,7 +52,7 @@ inline Source materializedKernel(KernelValue output,const std::vector<KernelValu
     const std::string guard="const uint n="+std::to_string(n)+"u;if(tid>=n*n)return;\n";
     msl+=",uint tid [[thread_position_in_grid]]){\n"+guard+body+"\n}\n";
     glsl+="void main(){uint tid=gl_GlobalInvocationID.x;\n"+guard+body+"\n}\n";
-    return {std::move(msl),{},materializedGlsl(std::move(glsl))};
+    return {metalSource(std::move(msl)),{},materializedGlsl(std::move(glsl))};
 }
 inline Source packMaterializedKernelAt(KernelValue input,int n,const std::string& index,bool radiancePreview=false){
     if(input==KernelValue::PackedBytes)throw std::invalid_argument("already packed");

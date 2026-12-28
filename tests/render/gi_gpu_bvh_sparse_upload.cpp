@@ -117,8 +117,8 @@ static void gpuCasterRefitContract(){
     std::vector<GiGpuVertexCasterRange> ranges;
     NEMI_TEST_CHECK(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,64)&&ranges.size()==1);
     NEMI_TEST_CHECK(ranges[0].vertices==draw.vertexOverride&&ranges[0].indices==m.ib);
-    auto expand=dev.createCompute({kGiGpuCasterExpandMsl,nullptr,"caster expand"});
-    auto refit=dev.createCompute({kGiGpuCasterRefitMsl,nullptr,"caster refit"});
+    auto expand=compute::createPipeline(dev,compute::ray_casters::fromVertices(),"caster expand");
+    auto refit=compute::createPipeline(dev,compute::ray_casters::refit(),"caster refit");
     GiGpuCasterCandidateBuffers dst{buffer(18*sizeof(GiGpuBvhTri)),buffer(64*sizeof(GiGpuBvhNode)),buffer(4)};
     GiGpuCasterCandidateReceipt result;
     dev.beginFrame(1,1);
@@ -154,9 +154,6 @@ static void mixedCasterBudgetContract(){
     const std::array<GiGpuClusterCasterBatch,1> invalid{};
     NEMI_TEST_CHECK(!giGpuCasterTriangleCount(0,ranges,invalid,65536,total)&&total==8);
     NEMI_TEST_CHECK(giGpuCasterTriangleCount(0,{},{},65536,total)&&total==0);
-    const std::string_view refit=kGiGpuCasterRefitMsl;
-    NEMI_TEST_CHECK(refit.find("float3 lo=float3(1e30f),hi=float3(-1e30f)")!=std::string_view::npos&&
-                       refit.find("all(t.a.xyz==t.b.xyz)&&all(t.a.xyz==t.c.xyz)")!=std::string_view::npos);
     const std::string_view ray=NEMI_MSL_GI_BVH_RAYQUERY;
     NEMI_TEST_CHECK(ray.find("if(any(node.lo.xyz>node.hi.xyz))return false;")<
                        ray.find("float entry=0.0f, exit=radius;"));
@@ -183,9 +180,6 @@ static void gpuCasterPublicationContract(){
     NEMI_TEST_CHECK(gated.find("#define LUMAWEAVE_GPU_CASTER_STATUS 1")!=std::string_view::npos&&
         gated.find("casterStatus [[buffer(5)]]")!=std::string_view::npos&&
         gated.find("atomic_load_explicit(casterStatus")<gated.find("const float receiverZ="));
-    const std::string_view refit=kGiGpuCasterRefitMsl;
-    NEMI_TEST_CHECK(refit.find("status [[buffer(2)]]")!=std::string_view::npos&&
-        refit.find("nodes[index]=node;")<refit.find("if(index==0u)atomic_fetch_or_explicit"));
     CasterEncodeDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.computeEnabled=true;
     LumaWeavePagedGeometryUpload owner;
     std::vector<GiGpuBvhTri> tris{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}};

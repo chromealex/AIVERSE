@@ -1,5 +1,6 @@
 #include "GpuMorphMeshStream.h"
-#include "GpuMorphMeshShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/vivid.h"
 #include "VividComputePipeline.h"
 
 #include <limits>
@@ -28,8 +29,8 @@ bool GpuMorphMeshStream::initialize(
         return false;
     }
     device_ = &device;
-    compute_ = createVividCompute(device,kVividMeshStreamMSL,kVividMeshStreamGLSL,
-                                     "VIVID ModelVertex stream packing",4,true);
+    compute_ = compute::createPipeline(device,compute::vivid::packVertices(),
+                                       "VIVID ModelVertex stream packing",true);
     if (!compute_.valid()) {
         error_ = "VIVID mesh stream: createCompute failed: " + device.lastError();
         release();

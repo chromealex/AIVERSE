@@ -4,7 +4,7 @@
 // representable. Unknown/custom material graphs remain conservative opaque
 // zero-ID occluders; this never guesses texture alpha on the CPU.
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/render/shaders/generated/sculpt_mask.h"
 #include "SculptGpuSceneOccluders.h"
 #include <array>
 #include <cmath>
@@ -59,96 +59,11 @@ inline bool sculptGpuMaskEligible(const render::Model& model,
     return true;
 }
 
-inline constexpr const char* kSculptGpuMaskVS=R"GLSL(
-precision highp float;
-layout(location=0) in vec3 a_world;
-layout(location=1) in vec4 a_id;
-layout(location=2) in vec4 a_uvAlpha;
-layout(std140) uniform U0 { mat4 u_viewProj; };
-layout(std140) uniform U1 {
-    vec4 u_alpha;
-    vec4 u_uv0;
-    vec4 u_uv1;
-};
-flat out vec4 v_id;
-out vec2 v_uv;
-out float v_vertexAlpha;
-void main() {
-    gl_Position=u_viewProj*vec4(a_world,1.0);
-    v_id=a_id;
-    vec2 uv=a_uvAlpha.xy*u_uv0.zw;
-    float c=cos(u_uv1.x),s=sin(u_uv1.x);
-    v_uv=vec2(c*uv.x+s*uv.y,-s*uv.x+c*uv.y)+u_uv0.xy;
-    v_vertexAlpha=a_uvAlpha.z;
-}
-)GLSL";
-inline constexpr const char* kSculptGpuMaskFS=R"GLSL(
-precision highp float;
-uniform mediump sampler2D tex0;
-layout(std140) uniform U1 {
-    vec4 u_alpha;
-    vec4 u_uv0;
-    vec4 u_uv1;
-};
-flat in vec4 v_id;
-in vec2 v_uv;
-in float v_vertexAlpha;
-layout(location=0) out vec4 outColor;
-void main() {
-    float coverage=texture(tex0,v_uv).a*u_alpha.x*v_vertexAlpha;
-    if(coverage<u_alpha.y)discard;
-    outColor=v_id;
-}
-)GLSL";
-inline constexpr const char* kSculptGpuMaskMSL=NEMI_MSL_SOURCE(R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct MaskInput {
-    float3 world [[attribute(0)]];
-    float4 identifier [[attribute(1)]];
-    float4 uvAlpha [[attribute(2)]];
-};
-struct MaskOutput {
-    float4 position [[position]];
-    float4 identifier [[flat]];
-    float2 uv;
-    float vertexAlpha;
-};
-struct MaskView {float4x4 viewProj;};
-struct MaskMaterial {
-    float4 alpha;
-    float4 uv0;
-    float4 uv1;
-};
-vertex MaskOutput vs_main(
-    MaskInput v [[stage_in]],
-    constant MaskView& view [[buffer(1)]],
-    constant MaskMaterial& m [[buffer(2)]]) {
-    MaskOutput output;
-    output.position=view.viewProj*float4(v.world,1.0);
-    output.identifier=v.identifier;
-    float2 uv=v.uvAlpha.xy*m.uv0.zw;
-    float c=cos(m.uv1.x),s=sin(m.uv1.x);
-    output.uv=float2(c*uv.x+s*uv.y,-s*uv.x+c*uv.y)+m.uv0.xy;
-    output.vertexAlpha=v.uvAlpha.z;
-    return output;
-}
-fragment float4 fs_main(
-    MaskOutput v [[stage_in]],
-    constant MaskMaterial& m [[buffer(2)]],
-    texture2d<float> tex0 [[texture(0)]],
-    sampler s0 [[sampler(0)]]) {
-    float coverage=tex0.sample(s0,v.uv).a*m.alpha.x*v.vertexAlpha;
-    if(coverage<m.alpha.y)discard_fragment();
-    return v.identifier;
-}
-)MSL");
-
 inline gfx::ShaderDesc sculptGpuMaskShaderDesc() noexcept {
     gfx::ShaderDesc desc;
-    desc.glslVertex=kSculptGpuMaskVS;
-    desc.glslFragment=kSculptGpuMaskFS;
-    desc.msl=kSculptGpuMaskMSL;
+    desc.glslVertex=render::sculpt_mask::kVertex;
+    desc.glslFragment=render::sculpt_mask::kFragment;
+    desc.msl=render::sculpt_mask::kMetal;
     desc.textureSlots=1;
     desc.uniformSlots=2;
     desc.label="VIVID alpha-tested triangle ID";

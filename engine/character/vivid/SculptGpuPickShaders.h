@@ -3,7 +3,7 @@
 // Full GPU-only model deformation, occluder integration and async pixel
 // readback are intentionally left to the canonical renderer integration.
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/render/shaders/generated/sculpt_id.h"
 #include "SculptGpuPickContract.h"
 #include "engine/gfx/Gfx.h"
 #include <array>
@@ -102,60 +102,14 @@ inline bool buildSculptGpuIdVertices(
 // the selected mesh. Render the full viewport or scissor 1x1 around a click.
 // Depth must have all scene occluders, which write ZERO ID, not a ghost hit.
 // NOTE: DeviceInfo::clipDepthZeroToOne selects the camera projection matrix.
-inline constexpr const char* kSculptGpuIdVS = R"GLSL(
-precision highp float;
-layout(location=0) in vec3 a_world;
-layout(location=1) in vec4 a_id;
-layout(std140) uniform U0 { mat4 u_viewProj; };
-flat out vec4 v_id;
-void main() {
-    gl_Position=u_viewProj * vec4(a_world,1.0);
-    v_id=a_id;
-}
-)GLSL";
-
-inline constexpr const char* kSculptGpuIdFS = R"GLSL(
-precision highp float;
-flat in vec4 v_id;
-layout(location=0) out vec4 outColor;
-void main() {
-    outColor=v_id;
-}
-)GLSL";
-
-inline constexpr const char* kSculptGpuIdMSL = NEMI_MSL_SOURCE(R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct SculptGpuIdInput {
-    float3 world [[attribute(0)]];
-    float4 identifier [[attribute(1)]];
-};
-struct SculptGpuIdOut {
-    float4 position [[position]];
-    float4 identifier [[flat]];
-};
-struct SculptGpuIdU0 { float4x4 viewProj; };
-vertex SculptGpuIdOut vs_main(
-    SculptGpuIdInput v [[stage_in]],
-    constant SculptGpuIdU0& uniforms [[buffer(1)]]) {
-    SculptGpuIdOut result;
-    result.position=uniforms.viewProj * float4(v.world,1.0);
-    result.identifier=v.identifier;
-    return result;
-}
-fragment float4 fs_main(SculptGpuIdOut input [[stage_in]]) {
-    return input.identifier;
-}
-)MSL");
-
 // Canonical RHI descriptor helpers for a future opt-in GPU pass. They only
 // describe resources: they DO NOT allocate a shader, texture, pipeline, draw,
 // or read pixels. The host owns all resources and all completion fences.
 inline gfx::ShaderDesc sculptGpuIdShaderDesc() noexcept {
     gfx::ShaderDesc d;
-    d.glslVertex=kSculptGpuIdVS;
-    d.glslFragment=kSculptGpuIdFS;
-    d.msl=kSculptGpuIdMSL;
+    d.glslVertex=render::sculpt_id::kVertex;
+    d.glslFragment=render::sculpt_id::kFragment;
+    d.msl=render::sculpt_id::kMetal;
     d.textureSlots=0;
     d.uniformSlots=1;
     d.label="VIVID depth-tested mesh triangle ID";

@@ -1,27 +1,9 @@
-// Portable VIVID compute owner helpers. The Vulkan specialization reuses
-// the exact morph/packing bodies, with the existing buffer-push RHI ABI.
+// Buffers of the VIVID kernels (engine/compute/shaders/vivid.fdg).
 #pragma once
 #include "engine/gfx/Gfx.h"
-#include <string>
-#include <string_view>
+#include <cstdint>
 
 namespace nemi::vivid {
-inline std::string vividVulkanPushSource(std::string_view glsl){
-    constexpr std::string_view prefix="#version 430\n";
-    if(!glsl.starts_with(prefix)||glsl.find("VIVID_VULKAN_PUSH")==std::string_view::npos)return {};
-    return std::string("#version 450\n#define VIVID_VULKAN_PUSH 1\n")+std::string(glsl.substr(prefix.size()));
-}
-inline gfx::ComputeHandle createVividCompute(gfx::Device& dev,const char* msl,const char* glsl,
-                                             const char* label,uint32_t slots,bool writesVertexInput=false){
-    gfx::ComputeDesc desc{msl,glsl,label};
-    desc.writesVertexInput=writesVertexInput;
-    if(dev.info().backend!=gfx::Backend::Vulkan)return dev.createCompute(desc);
-    if(!glsl||!dev.supportsBufferPushConstantCompute(slots))return {};
-    const auto source=vividVulkanPushSource(glsl);
-    if(source.empty())return {};
-    desc.glsl=source.c_str();desc.vulkanLayout=gfx::VulkanComputeLayout::BufferPushConstants;
-    return dev.createCompute(desc);
-}
 inline bool vividComputeBufferFits(const gfx::Device& dev,gfx::BufferHandle h,size_t bytes){
     if(!h.valid()||!bytes)return false;
     if(dev.info().backend!=gfx::Backend::Vulkan)return true;

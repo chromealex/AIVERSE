@@ -153,7 +153,7 @@ public:
     bool publishGpuRefit(gfx::Device& dev,size_t triangles,size_t nodes,Encode&& encode,size_t extraNodes=0){
         const auto fence=dev.gpuSubmissionFence();
         if((device_&&device_!=&dev)||(dev.info().backend!=gfx::Backend::Metal&&
-           !(dev.info().backend==gfx::Backend::Vulkan&&dev.supportsBufferPushConstantCompute(6)&&
+           !(dev.info().backend==gfx::Backend::Vulkan&&dev.supportsStorageUniformCompute(9)&&
              dev.supportsStorageBufferCopy()))||
            !fence||!dev.frameSerial()||!dev.gpuHealthy()||!dev.canUpdateSharedBuffers()||
            !triangles||triangles>GiGpuBvh::kMaxPagedTriangles||

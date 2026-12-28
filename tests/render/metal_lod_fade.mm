@@ -21,7 +21,7 @@ static int probe(bool grouped) { @autoreleasepool {
         if (!lib) NSLog(@"%@",error);
         return lib;
     };
-    auto compute=compile(GpuSceneDrawCommands::metalSource());
+    auto compute=compile(nemi::compute::scene_draws::choose().metal);
     REQUIRE(compute);
     auto pipeline=[dev newComputePipelineStateWithFunction:[compute newFunctionWithName:@"cs_main"] error:&error];
     REQUIRE(pipeline);
@@ -76,7 +76,7 @@ static int probe(bool grouped) { @autoreleasepool {
     td.usage=MTLTextureUsageRenderTarget;
     auto tex=[dev newTextureWithDescriptor:td];
     REQUIRE(tex);
-    struct Params { mat4 clip; uint32_t count=2, compact=1, pad[2]={}, width=200,height=200,unused[2]={}; } params{identity};
+    struct Params { mat4 clip; uint32_t count=2, compact=1, pad[2]={}, width=200,height=200,fromZero=1,unused=0; } params{identity};
     static_assert(sizeof(Params)==96);
     struct Case { float error,scale,shadow,z; int farPixels; int edge=-1; };
     // Reversal, both exact endpoints, a shadow floor, scale and near-plane fallback.

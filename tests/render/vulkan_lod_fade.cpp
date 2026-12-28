@@ -15,7 +15,7 @@ using namespace nemi::gfx;
 static int probe(bool grouped) {
     std::string error;
     std::vector<uint32_t> spv;
-    if (!nemi::gfx::vk::compileComputeProgram(kGpuSceneDrawVulkan,spv,&error)) {
+    if (!nemi::gfx::vk::compileComputeProgram(nemi::compute::scene_draws::choose().glsl,spv,&error)) {
         std::fprintf(stderr,"GLSL: %s\n",error.c_str());
         return 1;
     }

@@ -1,0 +1,16 @@
+// The place of a shader graph in a shader of particles (engine/render/graph/ShaderGraph.h): tools/fledge/shaders.py leaves
+// /*graph*/ instead of the lines in it, and the engine puts there what it makes of the nodes. The names are those that nodes use.
+// The lines here only use each parameter once, so that the compiler keeps it.
+fn graph(sg_uv, sg_screen: vec2, sg_world, sg_view: vec3, sg_color, sg_particle: vec4, sg_time: float, sg_input: vec4, sg_picture: texture2d, sg_picture_sampler: sampler, sg_first: texture2d, sg_first_sampler: sampler, sg_second: texture2d, sg_second_sampler: sampler, sg_third: texture2d, sg_third_sampler: sampler, sg_fourth: texture2d, sg_fourth_sampler: sampler) -> vec4 {
+	var c = sg_input+sg_color+sg_particle+vec4(sg_uv, sg_screen)
+	c = c+vec4(sg_world+sg_view, sg_time)
+	c = c+sample(sg_picture, sg_picture_sampler, sg_uv)
+	c = c+sample(sg_first, sg_first_sampler, sg_uv)
+	c = c+sample(sg_second, sg_second_sampler, sg_uv)
+	c = c+sample(sg_third, sg_third_sampler, sg_uv)
+	c = c+sample(sg_fourth, sg_fourth_sampler, sg_uv)
+	return c
+}
+
+// Where a point is on the screen, from 0 to 1.
+fn screen(clip: vec4) -> vec2 { return clip.xy/max(abs(clip.w), 0.00001)*0.5+0.5 }

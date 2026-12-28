@@ -8,9 +8,9 @@ using namespace nemi::render;
 
 int main() {
     std::string error;
-    for(const auto* src:{occlusion_vk::depth().c_str(),occlusion_vk::filter().c_str()}){
+    for(const auto& kernel:{compute::depth_levels::farthest(),compute::scene_occlusion::split(),compute::scene_occlusion::splitPacked()}){
         std::vector<uint32_t> code;
-        if(!gfx::vk::compileComputeProgram(src,code,error)){
+        if(!gfx::vk::compileComputeProgram(kernel.glsl,code,error)){
             std::fprintf(stderr,"Hi-Z GLSL: %s\n",error.c_str());
             return 1;
         }

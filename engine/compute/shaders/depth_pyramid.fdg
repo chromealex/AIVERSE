@@ -1,6 +1,7 @@
 // The farthest depth of each block of a depth buffer, level by level, and which boxes are hidden behind it
 // (engine/spatial/HzbOcclusion.h, GpuHzbOcclusion.h).
 use bounds
+use hidden_box as box
 
 struct Params {
 	view_projection: mat4
@@ -55,8 +56,6 @@ fn build(@builtin(global_invocation_id) id: uvec3, depth, pyramid: [float], para
 	pyramid[lane(params.first[l/4], l%4)+id.y*width+id.x] = farthest
 }
 
-fn number(x: float) -> bool { return (bitcast_u32(x)&2147483647)<=2139095039 }
-
 // 1 for a box that is hidden.
 @compute(64)
 fn query(@builtin(global_invocation_id) id: uvec3, boxes: [bounds.Bounds], pyramid: [float], hidden: [u32], params: Params) {
@@ -65,48 +64,14 @@ fn query(@builtin(global_invocation_id) id: uvec3, boxes: [bounds.Bounds], pyram
 	hidden[i] = u32(0)
 	let low = boxes[i].low.xyz
 	let high = boxes[i].high.xyz
-	for k in 0..3 {
-		if !number(low[k])||!number(high[k])||!(low[k]<=high[k]) { return }
-	}
-	var from = vec2(1.0)
-	var to = vec2(0.0)
-	var nearest = 1.0
-	for k in 0..8 {
-		let q = params.view_projection*vec4(select(low.x, high.x, k%2!=0), select(low.y, high.y, k/2%2!=0), select(low.z, high.z, k/4!=0), 1.0)
-		if !number(q.x)||!number(q.y)||!number(q.z)||!number(q.w)||q.w<=1e-5 { return }
-		var p = vec3(0.0)
-		if params.spans.z!=0 {
-			if q.z<=0.0||q.z>=q.w||abs(q.x)>q.w||abs(q.y)>q.w { return }
-			p = vec3(q.xy/q.w*vec2(0.5, -0.5)+vec2(0.5), q.z/q.w)
-		} else {
-			if abs(q.x)>=q.w||abs(q.y)>=q.w||abs(q.z)>=q.w { return }
-			p = q.xyz/q.w*0.5+vec3(0.5)
-		}
-		from = min(from, p.xy)
-		to = max(to, p.xy)
-		nearest = min(nearest, p.z)
-	}
-	let size = vec2(float(params.info.z), float(params.info.w))
-	let down = floor(from*size)
-	let up = ceil(to*size)
-	var x0 = u32(max(int(down.x)-1, 0))>>params.level.y
-	var y0 = u32(max(int(down.y)-1, 0))>>params.level.y
-	var x1 = u32(min(int(up.x)+1, int(params.info.z)-1))>>params.level.y
-	var y1 = u32(min(int(up.y)+1, int(params.info.w)-1))>>params.level.y
-	var l = u32(0)
-	while l+1<params.info.y&&(x1-x0>params.spans.x||y1-y0>params.spans.x) {
-		x0 = x0>>params.level.z
-		y0 = y0>>params.level.z
-		x1 = x1>>params.level.z
-		y1 = y1>>params.level.z
-		l += 1
-	}
-	if x1-x0>params.spans.y||y1-y0>params.spans.y { return }
-	let first = lane(params.first[l/4], l%4)
-	let width = lane(params.width[l/4], l%4)
-	for y in int(y0)..int(y1)+1 {
-		for x in int(x0)..int(x1)+1 {
-			if !(nearest>pyramid[first+u32(y)*width+u32(x)]+0.0001) { return }
+	let steps = box.Steps { first: params.level.y, next: params.level.z, fine: params.spans.x, most: params.spans.y }
+	let c = box.cover(params.view_projection, low, high, params.info.zw, params.info.y, steps, params.spans.z!=0)
+	if !c.good { return }
+	let first = lane(params.first[c.level/4], c.level%4)
+	let width = lane(params.width[c.level/4], c.level%4)
+	for y in int(c.from.y)..int(c.to.y)+1 {
+		for x in int(c.from.x)..int(c.to.x)+1 {
+			if !(c.nearest>pyramid[first+u32(y)*width+u32(x)]+0.0001) { return }
 		}
 	}
 	hidden[i] = u32(1)

@@ -51,7 +51,6 @@
     "GpuMorph.h",
     "GpuMorphAssetCache.cpp",
     "GpuMorphAssetCache.h",
-    "GpuMorphMeshShaders.h",
     "GpuMorphMeshStream.cpp",
     "GpuMorphMeshStream.h",
     "GpuMorphSharedAsset.cpp",
@@ -63,7 +62,6 @@
     "MotionWeaveBridge.cpp",
     "MotionWeaveBridge.h",
     "VividComputePipeline.h",
-    "VividComputeShaders.h",
     "VividRendererQuality.h"
    ],
    "authoring": [

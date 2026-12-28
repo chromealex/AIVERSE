@@ -98,7 +98,7 @@ GPU LOD and visibility selection remain available for compatible models.
 
 ## Two-pass GPU occlusion on Metal and Vulkan (2026-12-04)
 
-Ownership (SPATIUM stage 41): the Hi-Z pyramid reduction and the conservative box test live in `engine/spatial/HzbOcclusion.h` (CPU reference + GLSL/MSL generators; storage-buffer GPU path in `GpuHzbOcclusion.h`). `GpuTwoPassOcclusion` and `GpuOcclusionVulkan` only bind textures and partition indirect commands. Change the occlusion math in SPATIUM, never in the renderer copy.
+Ownership (SPATIUM stage 41): the Hi-Z pyramid reduction and the conservative box test live in `engine/spatial/HzbOcclusion.h` (CPU reference) and `engine/compute/shaders/hidden_box.fdg` (GPU; storage-buffer path in `GpuHzbOcclusion.h`). `GpuTwoPassOcclusion` with `scene_occlusion.fdg` only binds textures and partitions indirect commands. Change the occlusion math in SPATIUM, never in the renderer copy.
 
 The shared Renderer3D static opaque indirect path can postpone work using the previous main-camera Hi-Z pyramid. It runs automatically for compatible single-sample offscreen color and stored, sampleable depth targets with depth clear 1. Disable with `NEMI_GPU_TWO_PASS_HIZ=off` or `Renderer3D::setGpuTwoPassOcclusionEnabled(false)`. The first eligible frame establishes history.
 

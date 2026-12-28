@@ -173,7 +173,7 @@ PF_FN bool srPlanarReintersection(SrPlanarView a,SrPlanarView b,SrPlanarChart c,
 )";
 // The generated graph source is engine-owned and uses the reserved sr /
 // SrPlanar identifier families. Rename whole identifiers, not substrings.
-// Both graphs share the graph-independent mg morphology helpers.
+// Both graphs share the functions of macro_morph.fdg.
 inline std::string macroPlanarSecondSymbols(std::string_view source,bool uniforms=false){
     std::string out;out.reserve(source.size()+source.size()/8u);
     const auto alpha=[](char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='_';};
@@ -192,7 +192,7 @@ inline std::string macroPlanarSecondSymbols(std::string_view source,bool uniform
     return out;
 }
 inline std::string macroPlanarSecondGraph(const macro::SurfaceRayProgram& p){
-    const std::string shared=texture_graph::macroMorphShader;
+    const std::string shared=texture_graph::gpu::useMacroMorph;
     const auto source=macro::surfaceRayPairShaderFunctions(p);
     if(shared.empty()||source.compare(0,shared.size(),shared)!=0)return {};
     return macroPlanarSecondSymbols(std::string_view(source).substr(shared.size()));

@@ -91,7 +91,7 @@
     "docs/handoffs/macro-stage20g-strata-graph-frontier-2026-12-01.md",
     "engine/render/StrataGpuCulling.cpp",
     "engine/render/StrataGpuCulling.h",
-    "engine/render/StrataVulkanCullingShaders.h",
+    "engine/compute/shaders/strata_select.fdg",
     "engine/render/StrataVulkanIndirectContract.cpp",
     "docs/handoffs/macro-stage20f-native-ray-pso-2026-12-01.md",
     "engine/render/MacroSurfaceRayRasterBudget.h",

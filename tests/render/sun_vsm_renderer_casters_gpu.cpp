@@ -864,7 +864,7 @@ struct Fixture {
     void certifiedCombinedVividReceiver(){
         if(!modelVertexOverrideBackendSupported(gpu)||!gpu.supportsCompute()||
            (gpu.info().backend==gfx::Backend::Vulkan&&
-            (!gpu.supportsBufferPushConstantCompute(6)||!gpu.supportsStorageBufferCopy()))){
+            (!gpu.supportsStorageUniformCompute(9)||!gpu.supportsStorageBufferCopy()))){
             std::puts("SKIP combined VIVID VSM: native compute geometry unavailable");return;
         }
         MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});

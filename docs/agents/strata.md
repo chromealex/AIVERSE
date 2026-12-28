@@ -339,7 +339,7 @@ Renderer3D indexed draw submission or model metadata. Branch:
   storage descriptors, checked 64-thread dispatch, GPU barriers and
   async fence-completed readback. Preserve legacy Vulkan graphics
   indexing and Storage vertex+index pooled buffer usages.
-- `StrataVulkanCullingShaders.h`: version-2 metadata shared with
+- `engine/compute/shaders/strata_select.fdg`: version-2 metadata shared with
   Metal; GLSL GPU hierarchy selection + GPU indexed-indirect command
   clear/select/safety. Overflow/invalid counters disable partial
   commands on GPU, optionally replacing them with one original indexed

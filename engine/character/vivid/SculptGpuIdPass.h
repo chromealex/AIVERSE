@@ -7,6 +7,8 @@
 #include "SculptGpuPickShaders.h"
 #include "SculptGpuAlphaMask.h"
 #include "SculptGpuVertexSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/vivid.h"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -92,12 +94,10 @@ public:
         // Source override expansion is opt-in: if the compute kernel
         // cannot compile, the legacy CPU-fed GPU diagnostic remains usable.
         if(backend==gfx::Backend::Metal && device.supportsCompute()) {
-            expandCompute_=device.createCompute({
-                kSculptGpuSourceExpandMSL,nullptr,
-                "VIVID ID actual 60B vertex expansion"});
-            expandMaskCompute_=device.createCompute({
-                kSculptGpuSourceMaskExpandMSL,nullptr,
-                "VIVID ID actual GPU source alpha mask expansion"});
+            expandCompute_=compute::createPipeline(device,
+                compute::vivid::sculptCorners(),"VIVID ID actual 60B vertex expansion");
+            expandMaskCompute_=compute::createPipeline(device,
+                compute::vivid::sculptMaskedCorners(),"VIVID ID actual GPU source alpha mask expansion");
         }
         device_=&device;
         shader_=shader;

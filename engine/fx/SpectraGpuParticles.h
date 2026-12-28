@@ -526,6 +526,7 @@ private:
     bool initialized_ = false, viewReady_ = false, verticesReady_ = false;
     bool gpuIndirectActive_ = false;
     bool proceduralActive_ = false;
+    bool materialActive_ = false; // drawn with the shader of a graph
     bool hostGraphTokens_=false,hostGraphTokensDirty_=false;
     bool expandedGraphTokens_=false;
     bool gpuResetDirty_ = false; // failed partial GPU clear; block new births/steps

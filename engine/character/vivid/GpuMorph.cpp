@@ -1,5 +1,6 @@
 #include "GpuMorph.h"
-#include "VividComputeShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/vivid.h"
 #include "VividComputePipeline.h"
 
 #include <algorithm>
@@ -81,7 +82,7 @@ bool GpuMorphDeformer::initialize(gfx::Device& device, const SparseMorphLibrary&
     }
 
     device_ = &device;
-    compute_ = createVividCompute(device,kVividMorphMSL,kVividMorphGLSL,"VIVID sparse morph gather",6);
+    compute_ = compute::createPipeline(device,compute::vivid::morph(),"VIVID sparse morph gather");
     if (!compute_.valid()) {
         error_ = "VIVID: compute pipeline creation failed: " + device.lastError();
         release();

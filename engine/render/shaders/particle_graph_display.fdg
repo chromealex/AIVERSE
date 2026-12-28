@@ -1,0 +1,31 @@
+// Particles of a shader graph that add display colours to the finished picture. The depth of the scene is only read.
+// shaders.py: hole graph
+use graph_hole as hole
+
+struct View {
+	projection: mat4
+	camera: vec4 // w: density of the fog
+	size: vec4 // of the target, time
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) colour: vec4
+	@location(2) particle: vec4
+	@location(3) world: vec3
+	@location(4) clip: vec4
+}
+
+@vertex
+fn vs_main(@location(0) at: vec3, @location(1) uv: vec2, @location(2) tint: vec4, @location(3) particle: vec4, view: View) -> Corner {
+	let clip = view.projection*vec4(at, 1.0)
+	return Corner { position: clip, uv: uv, colour: vec4(tint.rgb, tint.a*exp(-length(at-view.camera.xyz)*view.camera.w)), particle: particle, world: at, clip: clip }
+}
+
+@fragment
+fn fs_main(corner: Corner, view: View, picture: texture2d, picture_sampler: sampler, first: texture2d, first_sampler: sampler, second: texture2d, second_sampler: sampler, third: texture2d, third_sampler: sampler, fourth: texture2d, fourth_sampler: sampler, depth: texture2d, depth_sampler: sampler) -> vec4 {
+	let c = hole.graph(corner.uv, hole.screen(corner.clip), corner.world, view.camera.xyz-corner.world, corner.colour, corner.particle, view.size.z, sample(picture, picture_sampler, corner.uv)*corner.colour, picture, picture_sampler, first, first_sampler, second, second_sampler, third, third_sampler, fourth, fourth_sampler)
+	if corner.position.z>sample_level(depth, depth_sampler, corner.position.xy/view.size.xy, 0.0).x+0.000001 { discard() }
+	return c
+}

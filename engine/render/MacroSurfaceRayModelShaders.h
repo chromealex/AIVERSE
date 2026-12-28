@@ -11,8 +11,8 @@ inline constexpr size_t maxSurfaceRaySourceBytes=512u*1024u;
 struct SurfaceRayShaderSource {
     const std::string key,msl,glsl;
     explicit SurfaceRayShaderSource(const SurfaceRayProgram& p)
-        :key(p.specializationKey()),msl(surfaceRayShaderFunctions(p)),
-         glsl(texture_graph::gpu::materializedGlsl(msl)){}
+        :key(p.specializationKey()),msl(texture_graph::gpu::metalSource(surfaceRayShaderFunctions(p))),
+         glsl(texture_graph::gpu::materializedGlsl(surfaceRayShaderFunctions(p))){}
     size_t bytes()const noexcept{return key.size()+msl.size()+glsl.size();}
 };
 

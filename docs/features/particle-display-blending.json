@@ -33,7 +33,7 @@
     "docs/particles.md",
     "docs/prisma.md",
     "docs/spectrafx.md",
-    "engine/fx/FxDisplayShaders.h",
+    "engine/render/shaders/particle_display.fdg",
     "engine/fx/FxEffect.cpp",
     "engine/fx/FxEffect.h",
     "engine/fx/FxInternal.h",

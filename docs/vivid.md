@@ -428,7 +428,7 @@ End-to-end renderer changes remain pending. The existing 8-target `render::Model
 **Source committed, native build/GPU execution NOT RUN.** This is an *opt-in* RHI adapter, not an integrated renderer/character pipeline.
 
 - `engine/character/vivid/GpuMorph.h/.cpp` adds `GpuMorphDeformer::initialize(gfx::Device&, SparseMorphLibrary, baseVertices)`, `dispatch(weights)`, `outputBuffer()`, `download()` (diagnostic-only between frames), `release()`. Six RHI storage buffers: 48B GPU-packed base vertices, 64B deltas, uint CSR offsets, 8B links, float weights and a 48B packed output stream. A 32B aligned uniform block supplies counts and normalization mode.
-- `VividComputeShaders.h` supplies paired Metal/GLSL compute shaders. Each GPU invocation gathers every sparse morph contribution for one vertex, using the CSR table with no floating-point atomics. Position, normal and tangent are accumulated; normal/tangent normalization is optional. It runs over the existing RHI compute interface; Metal has a concrete compute implementation. GL/Vulkan support depends on actual backend capability and has **not** been proven by simply supplying GLSL source.
+- `engine/compute/shaders/vivid.fdg` has the compute shaders in Fledge. Each GPU invocation gathers every sparse morph contribution for one vertex, using the CSR table with no floating-point atomics. Position, normal and tangent are accumulated; normal/tangent normalization is optional. It runs over the existing RHI compute interface; Metal has a concrete compute implementation. GL/Vulkan support depends on actual backend capability and has **not** been proven by simply supplying GLSL source.
 - Independent link target `NEMI::vivid_gpu`, linked to `nemi_vivid` + `nemi_engine`. `vivid_gpu_contract` CTest uses a fake gfx device to verify buffer allocations, uniforms, dispatch/bindings and failure cleanup. **The fake device does not execute GPU code or validate MSL compilation.**
 - `GpuMorphDeformer` memory allocation is capped to 512 MiB and rejects nonfinite vertices/weights, invalid counts and unsupported compute backends. GPU resources own their device lifetime; do not destroy device before VIVID deformer. `initialize` and `release` are device-thread-only, `dispatch` must run inside a GPU frame but outside render passes.
 - **Missing before production**: actual Apple Metal GPU dispatch/readback numerical parity, GPU-to-Model skinning integration, output vertex format use in existing render passes, buffer synchronization across frame slots, tested GLES/GL/Vulkan fallback, complex-body/facial corrective graph and LOD.
@@ -1438,7 +1438,7 @@ Stage 7AS source mesh/primitive/LOD/override provenance passes,
 `SculptGpuVertexSource.h` builds only original source vertex
 indices, triangle ordinal IDs, immutable local-to-skin influence
 resolution and the current MotionWeave joint matrices. The
-Metal compute kernel `kSculptGpuSourceExpandMSL` reads the
+Metal compute kernel `sculpt_corners` of `vivid.fdg` reads the
 **same current-frame GPU `ModelVertex` buffer** that Renderer3D
 will draw, gathers the already-morphed positions at the exact
 60-byte ABI stride, applies rigid source world or the current

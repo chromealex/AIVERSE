@@ -129,17 +129,7 @@ inline float evaluate(const Program& program,const Values& values){
     return evaluate(program,values,[](unsigned,float,float)->float{throw std::invalid_argument("custom resource sampler required");});
 }
 // All emitted syntax belongs to this compiler. The user token text is never
-// copied into a shader. Helpers evaluate each operand once.
-inline const char* shaderHelpers=R"(
-float tgCustomDiv(float a,float b){return a/(b<0.0f?-max(-b,0.001f):max(b,0.001f));}
-float tgCustomMix(float a,float b,float t){return a+(b-a)*t;}
-float tgCustomSqrt(float a){return sqrt(max(a,0.0f));}
-)";
-inline const char* resourceShaderHelpers=R"(
-float tgAddress(float v,bool repeatUV){return repeatUV?fract(v):clamp(v,0.0f,1.0f);}
-int tgAddressIndex(int x,int n,bool repeatUV){return repeatUV?((x%n)+n)%n:clamp(x,0,n-1);}
-uint tgResourceIndex(int x,int y,uint n,bool repeatUV){return uint(tgAddressIndex(y,int(n),repeatUV))*n+uint(tgAddressIndex(x,int(n),repeatUV));}
-)";
+// copied into a shader. The functions of texture_formula.fdg evaluate each operand once.
 template<class Variable,class Literal,class Sample>
 inline std::string emit(const Program& program,Variable variable,Literal literal,Sample sample){
     std::vector<std::string> stack;stack.reserve(maxInstructions);
@@ -151,12 +141,12 @@ inline std::string emit(const Program& program,Variable variable,Literal literal
             auto v=pop(),u=pop();stack.push_back(sample(op.index,u,v));continue;
         }
         std::string expr;
-        if(op.code==Code::Mix){auto t=pop(),b=pop(),a=pop();expr="tgCustomMix("+a+","+b+","+t+")";}
+        if(op.code==Code::Mix){auto t=pop(),b=pop(),a=pop();expr="formula_mix("+a+","+b+","+t+")";}
         else if(op.code==Code::Add||op.code==Code::Sub||op.code==Code::Mul||op.code==Code::Div||op.code==Code::Min||op.code==Code::Max||op.code==Code::Step){
             auto b=pop(),a=pop();
             switch(op.code){
                 case Code::Add:expr="("+a+"+"+b+")";break;case Code::Sub:expr="("+a+"-"+b+")";break;
-                case Code::Mul:expr="("+a+"*"+b+")";break;case Code::Div:expr="tgCustomDiv("+a+","+b+")";break;
+                case Code::Mul:expr="("+a+"*"+b+")";break;case Code::Div:expr="formula_divide("+a+","+b+")";break;
                 case Code::Min:expr="min("+a+","+b+")";break;case Code::Max:expr="max("+a+","+b+")";break;
                 case Code::Step:expr="step("+a+","+b+")";break;default:break;
             }
@@ -165,7 +155,7 @@ inline std::string emit(const Program& program,Variable variable,Literal literal
             switch(op.code){
                 case Code::Abs:expr="abs("+a+")";break;case Code::Neg:expr="(-"+a+")";break;
                 case Code::Invert:expr="(1.0f-"+a+")";break;case Code::Sat:expr="clamp("+a+",0.0f,1.0f)";break;
-                case Code::Sqrt:expr="tgCustomSqrt("+a+")";break;case Code::Fract:expr="fract("+a+")";break;
+                case Code::Sqrt:expr="formula_root("+a+")";break;case Code::Fract:expr="fract("+a+")";break;
                 case Code::Sin:expr="sin("+a+")";break;case Code::Cos:expr="cos("+a+")";break;default:break;
             }
         }

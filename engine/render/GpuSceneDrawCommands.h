@@ -1,12 +1,12 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
 // Metal and Vulkan GPU-authored indexed draw arguments.
 // A compute pass writes a 20-byte indexed command per eligible opaque model.
 // Render pass consumes the generated arguments with no CPU readback.
 // This is NOT multi-draw: each eligible model still has one API draw submission.
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/scene_draws.h"
 #include "engine/gfx/Gfx.h"
 #include "GpuOwnedMemory.h"
-#include "GpuSceneDrawCommandsVulkan.h"
 #include "GpuLodRuns.h"
 #include "Math3D.h"
 #include <array>
@@ -75,7 +75,7 @@ struct GpuDrawPolicy {
         return p;
     }
     bool available(const gfx::Device& d) const {
-        // WebGPU (W6): the Vulkan kernel through the WGSL pack, resident compute only. Opt-in until real-device
+        // WebGPU (W6): the kernel through the WGSL pack, resident compute only. Opt-in until real-device
         // checks: NEMI_GPU_AUTHORED_DRAWS=1 (web: ?env NEMI_GPU_AUTHORED_DRAWS=1 or the host's setenv).
         if (d.info().backend==gfx::Backend::WebGPU)
             return authored && explicitAuthored && d.supportsResidentCompute() &&
@@ -87,7 +87,6 @@ struct GpuDrawPolicy {
 
 class GpuSceneDrawCommands {
 public:
-    static constexpr const char* metalSource() { return kMetalSource; }
     struct UploadStats { uint32_t records = 0, ranges = 0; size_t bytes = 0; };
     GpuSceneDrawCommands() = default;
     GpuSceneDrawCommands(const GpuSceneDrawCommands&) = delete;
@@ -102,7 +101,7 @@ public:
         for (const auto& r : records)
             if (r.lodCount && (r.lodFirst >= levels.size() ||
                                r.lodCount > levels.size()-r.lodFirst)) return false;
-        // WebGPU runs the Vulkan kernel (same compute ABI) on resident compute.
+        // WebGPU takes the camera of Vulkan on resident compute.
         const bool vulkan=device.info().backend==gfx::Backend::Vulkan ||
                           device.info().backend==gfx::Backend::WebGPU;
         if ((!vulkan && device.info().backend != gfx::Backend::Metal) ||
@@ -110,9 +109,7 @@ public:
             !device.supportsResidentCompute() || !frameSerial || records.empty() ||
             records.size() > UINT32_MAX) return false;
         if (!pipeline_.valid()) {
-            gfx::ComputeDesc desc{kMetalSource, kGpuSceneDrawVulkan, "GPU indexed draw command generator"};
-            if (vulkan) desc.vulkanLayout=gfx::VulkanComputeLayout::BufferPushConstants;
-            pipeline_=device.createCompute(desc);
+            pipeline_ = compute::createPipeline(device, compute::scene_draws::choose(), "GPU indexed draw command generator");
             if (!pipeline_.valid()) return false;
         }
         const size_t frameSlot = frameSerial % slots_.size();
@@ -226,13 +223,14 @@ public:
             uint32_t count = 0;
             uint32_t padding[3] = {};
             uint32_t viewportWidth = 0, viewportHeight = 0;
-            uint32_t unused[2] = {};
+            uint32_t depthFromZero = 0, unused = 0;
         } params{};
         std::memcpy(params.viewProjection, viewProjection.m, sizeof(params.viewProjection));
         params.count = uint32_t(records.size());
         params.padding[0] = compact ? 1u : 0u;
         params.viewportWidth = viewportWidth;
         params.viewportHeight = viewportHeight;
+        params.depthFromZero = vulkan ? 0u : 1u; // a Vulkan camera keeps the depth of GL
         device.setComputeUniforms(&params, sizeof(params));
         static_assert(sizeof(params)==96);
         const bool dispatched=device.dispatchChecked(params.count);
@@ -342,171 +340,6 @@ private:
         capacity = required;
         return true;
     }
-
-    static constexpr const char* kMetalSource = NEMI_MSL_SOURCE(R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct DrawArgs {
-    uint indexCount;
-    uint instanceCount;
-    uint firstIndex;
-    int baseVertex;
-    uint firstInstance;
-};
-struct LodLevel { uint firstIndex, indexCount; float maxPixels; };
-struct alignas(16) Record {
-    float4 c0, c1, c2, c3;
-    float4 lo, hi;
-    DrawArgs draw;
-    uint enabled;
-    uint lodFirst, lodCount;
-    DrawArgs lodAlternate;
-    float lodMaxPixels;
-    float lodError;
-    uint lodEnabled;
-    float lodFadeWidth;
-    uint lodPart;
-    float lodScale, lodShadowPixels;
-};
-struct Params {
-    float4x4 viewProjection;
-    uint count;
-    uint compactEnabled, pad1, pad2;
-    uint viewportWidth, viewportHeight, unused0, unused1;
-};
-struct CompactedDraw {
-    DrawArgs args;
-    uint sourceIndex;
-};
-kernel void cs_main(device const Record* records [[buffer(0)]],
-                    device DrawArgs* output [[buffer(1)]],
-                    device CompactedDraw* dense [[buffer(2)]],
-                    device atomic_uint* visibleCount [[buffer(3)]],
-                    constant Params& params [[buffer(8)]],
-                    uint idx [[thread_position_in_grid]]) {
-    if (idx >= params.count) return;
-    Record r = records[idx];
-    DrawArgs args = r.draw;
-    if (r.enabled == 0 || args.indexCount == 0) {
-        args.instanceCount = 0;
-        output[idx] = args;
-        return;
-    }
-    const float4x4 clip = params.viewProjection *
-        float4x4(r.c0, r.c1, r.c2, r.c3);
-    uint allOutside = 63;
-    for (uint corner = 0; corner < 8; ++corner) {
-        const float3 p = float3(
-            (corner & 1) ? r.hi.x : r.lo.x,
-            (corner & 2) ? r.hi.y : r.lo.y,
-            (corner & 4) ? r.hi.z : r.lo.z);
-        const float4 v = clip * float4(p, 1.0);
-        uint outside = 0;
-        if (v.x < -v.w) outside |= 1;
-        if (v.x > v.w) outside |= 2;
-        if (v.y < -v.w) outside |= 4;
-        if (v.y > v.w) outside |= 8;
-        if (v.z < 0.0) outside |= 16;
-        if (v.z > v.w) outside |= 32;
-        allOutside &= outside;
-    }
-    // Match the CPU geometryErrorPixels projection metric for the strict
-    // rigid, single-primitive LOD chain. Any near-plane crossing,
-    // invalid denominator or projected-size uncertainty keeps full detail.
-    float selectedPixels = INFINITY;
-    if (r.lodEnabled != 0 && params.viewportWidth != 0 &&
-        params.viewportHeight != 0 && r.lodMaxPixels > 0 &&
-        allOutside == 0) {
-        float minW = 1.0e30f, maxAbsX = 0.0f, maxAbsY = 0.0f;
-        bool safe = true;
-        for (uint corner = 0; corner < 8; ++corner) {
-            const float3 p = float3(
-                (corner & 1) ? r.hi.x : r.lo.x,
-                (corner & 2) ? r.hi.y : r.lo.y,
-                (corner & 4) ? r.hi.z : r.lo.z);
-            const float4 q = clip * float4(p, 1.0);
-            if (!all(isfinite(q)) || q.w <= 0.0f || q.z < 0.0f) {
-                safe = false;
-                break;
-            }
-            minW = min(minW, q.w);
-            maxAbsX = max(maxAbsX, abs(q.x));
-            maxAbsY = max(maxAbsY, abs(q.y));
-        }
-        const float xNorm = length(float3(clip[0][0], clip[1][0], clip[2][0]));
-        const float yNorm = length(float3(clip[0][1], clip[1][1], clip[2][1]));
-        const float wNorm = length(float3(clip[0][3], clip[1][3], clip[2][3]));
-        const float deltaW = wNorm * r.lodError;
-        if (safe && minW > deltaW) {
-            const float pixels = 0.5f * max(
-                float(params.viewportWidth) * r.lodError *
-                    (xNorm * minW + maxAbsX * wNorm),
-                float(params.viewportHeight) * r.lodError *
-                    (yNorm * minW + maxAbsY * wNorm)) /
-                    (minW * (minW - deltaW));
-            if (isfinite(pixels) && isfinite(r.lodScale) && r.lodScale > 0.0f &&
-                isfinite(r.lodShadowPixels))
-                selectedPixels = max(pixels*r.lodScale, r.lodShadowPixels);
-        }
-    }
-    // Midpoints partition the chain into adjacent pairs, matching
-    // selectModelLod even when neighboring fade intervals overlap.
-    float upperCap=INFINITY, lowerCap=0.0;
-    if (r.lodEnabled!=0u && r.lodCount!=0u) {
-        device const LodLevel* levels=reinterpret_cast<device const LodLevel*>(visibleCount+1);
-        uint lo=0u, hi=r.lodCount-1u;
-        while (lo<hi) {
-            uint mid=lo+(hi-lo)/2u;
-            uint j=r.lodFirst+mid;
-            float boundary=(levels[j].maxPixels+levels[j+1u].maxPixels)*0.5;
-            if (selectedPixels<boundary) lo=mid+1u;
-            else hi=mid;
-        }
-        uint i=r.lodFirst+lo;
-        LodLevel coarse=levels[i];
-        r.lodMaxPixels=coarse.maxPixels;
-        r.lodAlternate=args;
-        r.lodAlternate.firstIndex=coarse.firstIndex;
-        r.lodAlternate.indexCount=coarse.indexCount;
-        if (lo!=0u) {
-            LodLevel fine=levels[i-1u];
-            args.firstIndex=fine.firstIndex;
-            args.indexCount=fine.indexCount;
-            upperCap=(fine.maxPixels+coarse.maxPixels)*0.5;
-        }
-        if (lo+1u<r.lodCount)
-            lowerCap=(levels[i+1u].maxPixels+coarse.maxPixels)*0.5;
-    }
-    if (r.lodEnabled != 0 && r.lodPart != 0) {
-        const float width = clamp(r.lodFadeWidth, 0.0f, 0.49f);
-        const float upper = min(upperCap,r.lodMaxPixels * (1.0f + width));
-        const float lower = max(lowerCap,r.lodMaxPixels * (1.0f - width));
-        float progress = selectedPixels < r.lodMaxPixels ? 1.0f : 0.0f;
-        if (isfinite(selectedPixels) && isfinite(upper) && upper > lower)
-            progress = saturate((upper - selectedPixels) / (upper - lower));
-        // Number of ranks whose (rank + .5) / 16 is strictly below progress.
-        // Low six bits encode the dither. The upper bits identify an optional
-        // shared uniform row. Ordinary instance indices are always below 256.
-        const uint coverage = uint(clamp(ceil(progress*16.0f - 0.5f), 0.0f, 16.0f));
-        const bool farPart = r.lodPart == 2;
-        if (farPart) args = r.lodAlternate;
-        if (farPart ? coverage == 0 : coverage == 16) args.instanceCount = 0;
-        args.firstInstance = r.draw.firstInstance + (farPart ? 18u : 1u) + coverage;
-    } else if (r.lodEnabled != 0 && selectedPixels < r.lodMaxPixels) {
-        args = r.lodAlternate;
-    }
-    args.instanceCount = (allOutside == 0) ? args.instanceCount : 0;
-    output[idx] = args;
-    if (params.compactEnabled != 0 && args.instanceCount != 0) {
-        const uint position = atomic_fetch_add_explicit(
-            visibleCount, 1u, memory_order_relaxed);
-        CompactedDraw packed{};
-        packed.args = args;
-        packed.sourceIndex = idx;
-        dense[position] = packed;
-    }
-}
-)MSL");
 };
 
 } // namespace nemi::render

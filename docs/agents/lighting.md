@@ -302,7 +302,7 @@ visibility uses the same BVH. `bake_tests` runs in the SPATIUM stage 42 full CTe
 hierarchies with `spatial::buildMedianSplitHierarchy` (`engine/spatial/MedianSplitHierarchy.h`). Node layouts, GPU
 ABIs, leaf sizes, split axes, keys and tie-breaks stay with the owner; nodes, triangle order and GPU packets are
 byte-identical (`spatium_migrations_render`). `StaticLightGrid` light bins use `spatial::binSpheresInDenseGrid`
-(same float arithmetic). `GpuSceneCulling` Metal source is generated from `HomogeneousClipShader.h`; non-finite clip
+(same float arithmetic). `GpuSceneCulling` takes its test from `engine/compute/shaders/clip_box.fdg`; non-finite clip
 results now stay visible (conservative). Metal was not compiled or run here. Traversal shaders stay with lighting.
 See `docs/agent-handoffs/spatium-stage43-migrations.md`.
 

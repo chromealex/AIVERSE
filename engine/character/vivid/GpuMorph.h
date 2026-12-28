@@ -24,7 +24,7 @@ static_assert(offsetof(GpuMorphVertex, normal) == 16);
 static_assert(offsetof(GpuMorphVertex, tangent) == 32);
 
 // std140 (GLSL) / constant buffer (MSL) matching offset/size, slots documented
-// in VividComputeShaders.h.
+// in engine/compute/shaders/vivid.fdg.
 struct alignas(16) GpuMorphUniforms {
     std::uint32_t vertices = 0;
     std::uint32_t targets = 0;

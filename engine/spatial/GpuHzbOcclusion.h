@@ -8,7 +8,7 @@ namespace nemi::spatial {
 // Portable storage-buffer HZB (Vulkan, GLES 3.1, Metal): build a farthest-
 // depth pyramid from a float depth buffer, then classify world-space boxes
 // against it. Same algorithm and conventions as HzbOcclusion.h; the renderer
-// uses the texture variant through the same shader generators.
+// uses the texture variant through the same functions.
 struct alignas(16) GpuHzbParams {
     std::array<float,16> viewProjection{};     // column-major clip-from-world
     std::array<uint32_t,4> info{};             // count, levels, sourceWidth, sourceHeight

@@ -1,5 +1,6 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/scene_draws.h"
 #include "../gfx/metal/MetalOrderedRuns.h"
 #include <vector>
 
@@ -33,78 +34,11 @@ struct GpuLodRuns {
                      gfx::BufferHandle source,uint32_t sparseCount,uint32_t slotCount,uint32_t width=1) {
         if(d.info().backend!=gfx::Backend::Metal || !args.valid() || !source.valid() ||
            (width!=1 && width!=4) || !fits(sparseCount,slotCount))return false;
-        static constexpr char msl[]=NEMI_MSL_SOURCE(R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct Args { uint count, instances, first; int base; uint firstInstance; };
-struct Params { uint count,slots,first,rows,src,width; };
-kernel void cs_main(device uchar* out [[buffer(0)]],device const uchar* input [[buffer(1)]],
-                    constant Params& p [[buffer(8)]],
-                    uint i [[thread_position_in_grid]],uint t [[thread_index_in_threadgroup]]) {
-    threadgroup Args shared[256];
-    threadgroup uint ranks[257];
-    threadgroup uint counts[64];
-    const uint block=(i-t)*p.width, lane=t*p.width;
-    uint active=0;
-    device const float4* src=(device const float4*)(input+p.src);
-    for(uint k=0;k<p.width;++k){
-        uint idx=block+lane+k;
-        Args a={};
-        if(idx<p.slots){
-            uint slot=uint(src[idx*9u+8u].x);
-            if(slot<p.count)a=((device const Args*)out)[slot];
-        }
-        shared[lane+k]=a;
-        active+=uint(a.instances!=0);
-    }
-    counts[t]=active;
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    // Each lane owns consecutive inputs. Prefixes and local order together
-    // assign deterministic rows without an atomic or a global scan.
-    uint rank=0;
-    for(uint j=0;j<t;++j)rank+=counts[j];
-    if(t==63u)ranks[256]=rank+active;
-    for(uint k=0;k<p.width;++k){
-        Args a=shared[lane+k];
-        if(!a.instances)continue;
-        ranks[rank]=lane+k;
-        device const float4* inRow=src+(block+lane+k)*9u;
-        device float4* row=(device float4*)(out+p.rows)+(block+rank)*9u;
-        for(uint j=0;j<8;++j)row[j]=inRow[j];
-        uint mask=a.firstInstance&63u;
-        bool nearPart=mask<18u;
-        row[8]=float4(float(mask-(nearPart?1u:18u))/16.0f,nearPart?1.0f:0.0f,inRow[8].zw);
-        ++rank;
-    }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    const uint live=ranks[256];
-    for(uint k=0;k<p.width;++k){
-        uint n=lane+k;
-        if(block+n>=p.slots)break;
-        Args run={};
-        if(n<live){
-            Args current=shared[ranks[n]];
-            Args prev=shared[ranks[n?n-1:0]];
-            if(n==0 || current.first!=prev.first || current.count!=prev.count || current.base!=prev.base){
-                run=current;
-                run.firstInstance=block+n;
-                run.instances=1;
-                for(uint j=n+1;j<live;++j){
-                    Args next=shared[ranks[j]];
-                    if(next.first!=run.first || next.count!=run.count || next.base!=run.base)break;
-                    ++run.instances;
-                }
-            }
-        }
-        ((device Args*)out)[p.first+block+n]=run;
-    }
-}
-)MSL");
-        if(!pipeline.valid())pipeline=d.createCompute({msl,nullptr,"GPU LOD ordered instance runs"});
+        if(!pipeline.valid())pipeline=compute::createPipeline(d,compute::scene_draws::runs(),"GPU LOD ordered instance runs");
         if(!pipeline.valid() || !d.beginCompute(pipeline))return false;
         d.setComputeBuffer(0,args);d.setComputeBuffer(1,source);
         const uint32_t params[]={sparseCount,slotCount,firstSlot(sparseCount),
-            uint32_t(instanceOffset(sparseCount,slotCount)),uint32_t(sourceOffset(slotCount)),width};
+            uint32_t(instanceOffset(sparseCount,slotCount)/4),uint32_t(sourceOffset(slotCount)/4),width,0,0};
         d.setComputeUniforms(params,sizeof params);
         const bool dispatched=d.dispatchChecked((slotCount+width-1)/width);
         d.endCompute();

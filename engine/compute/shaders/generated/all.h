@@ -17,6 +17,7 @@
 #include "engine/compute/shaders/generated/debris.h"
 #include "engine/compute/shaders/generated/delaunay_fan.h"
 #include "engine/compute/shaders/generated/dents.h"
+#include "engine/compute/shaders/generated/depth_levels.h"
 #include "engine/compute/shaders/generated/depth_pyramid.h"
 #include "engine/compute/shaders/generated/emitter.h"
 #include "engine/compute/shaders/generated/emitter_code.h"
@@ -75,7 +76,10 @@
 #include "engine/compute/shaders/generated/puff_order.h"
 #include "engine/compute/shaders/generated/radix_sort.h"
 #include "engine/compute/shaders/generated/ray_boxes.h"
+#include "engine/compute/shaders/generated/ray_casters.h"
 #include "engine/compute/shaders/generated/resonance.h"
+#include "engine/compute/shaders/generated/scene_draws.h"
+#include "engine/compute/shaders/generated/scene_occlusion.h"
 #include "engine/compute/shaders/generated/sculpt.h"
 #include "engine/compute/shaders/generated/sdf_bvh.h"
 #include "engine/compute/shaders/generated/shadow_casters.h"
@@ -90,12 +94,14 @@
 #include "engine/compute/shaders/generated/sphere_route.h"
 #include "engine/compute/shaders/generated/splat_view.h"
 #include "engine/compute/shaders/generated/splats.h"
+#include "engine/compute/shaders/generated/strata_select.h"
 #include "engine/compute/shaders/generated/swept_boxes.h"
 #include "engine/compute/shaders/generated/terrain_brush.h"
 #include "engine/compute/shaders/generated/texture_baker.h"
 #include "engine/compute/shaders/generated/triangle_pairs.h"
 #include "engine/compute/shaders/generated/umbra.h"
 #include "engine/compute/shaders/generated/video_colors.h"
+#include "engine/compute/shaders/generated/vivid.h"
 #include "engine/compute/shaders/generated/voice_noise.h"
 #include "engine/compute/shaders/generated/volume_mesh.h"
 #include "engine/compute/shaders/generated/volume_paths.h"
@@ -154,6 +160,8 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"debris settle", debris::settle()},
         {"delaunay_fan fans", delaunay_fan::fans()},
         {"dents pushPoints", dents::pushPoints()},
+        {"depth_levels farthest", depth_levels::farthest()},
+        {"depth_levels nearestAndFarthest", depth_levels::nearestAndFarthest()},
         {"depth_pyramid build", depth_pyramid::build()},
         {"depth_pyramid query", depth_pyramid::query()},
         {"emitter admit", emitter::admit()},
@@ -349,7 +357,16 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"radix_sort add", radix_sort::add()},
         {"radix_sort scatter", radix_sort::scatter()},
         {"ray_boxes firstHits", ray_boxes::firstHits()},
+        {"ray_casters fromVertices", ray_casters::fromVertices()},
+        {"ray_casters scan", ray_casters::scan()},
+        {"ray_casters fromClusters", ray_casters::fromClusters()},
+        {"ray_casters refit", ray_casters::refit()},
         {"resonance levels", resonance::levels(exact)},
+        {"scene_draws choose", scene_draws::choose()},
+        {"scene_draws seen", scene_draws::seen()},
+        {"scene_draws runs", scene_draws::runs()},
+        {"scene_occlusion split", scene_occlusion::split()},
+        {"scene_occlusion splitPacked", scene_occlusion::splitPacked()},
         {"sculpt touch", sculpt::touch()},
         {"sdf_bvh query", sdf_bvh::query()},
         {"shadow_casters casters", shadow_casters::casters()},
@@ -373,6 +390,9 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"splat_view putInOrder", splat_view::putInOrder()},
         {"splats light", splats::light()},
         {"splats cells", splats::cells()},
+        {"strata_select selectClusters", strata_select::selectClusters()},
+        {"strata_select clear", strata_select::clear()},
+        {"strata_select finish", strata_select::finish()},
         {"swept_boxes contacts", swept_boxes::contacts()},
         {"terrain_brush measure", terrain_brush::measure()},
         {"terrain_brush sculpt", terrain_brush::sculpt()},
@@ -388,6 +408,10 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"video_colors toBrightness", video_colors::toBrightness()},
         {"video_colors toColours", video_colors::toColours()},
         {"video_colors halve", video_colors::halve()},
+        {"vivid morph", vivid::morph()},
+        {"vivid packVertices", vivid::packVertices()},
+        {"vivid sculptCorners", vivid::sculptCorners()},
+        {"vivid sculptMaskedCorners", vivid::sculptMaskedCorners()},
         {"voice_noise gains", voice_noise::gains()},
         {"volume_mesh samplesOf", volume_mesh::samplesOf()},
         {"volume_mesh vertices", volume_mesh::vertices()},

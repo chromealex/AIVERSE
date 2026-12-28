@@ -121,8 +121,14 @@ void lod(gfx::Device& d,bool procedural){
     p.setView(view());tick(d,p);require(audit(d,p,256).counters.visible==256,"near full density");
     std::printf("PASS LOD procedural=%d far=%u rejected=%u\n",int(procedural),a.counters.visible,a.counters.lodRejected);
 }
-void drawAcceptance(gfx::Device& d,bool procedural){
+void drawAcceptance(gfx::Device& d,bool procedural,bool material=false){
     auto cfg=config(256,procedural);cfg.size=.3f;
+    if(material){
+        cfg.gpuMaterial=true;
+        cfg.shaderGraph=Json::parse(R"({"version":1,"domain":"particle","nodes":[
+            {"id":"uv","op":"uv"},{"id":"picture","op":"texture","inputs":["uv"]},{"id":"color","op":"vertexColor"},
+            {"id":"out","op":"multiply","inputs":["picture","color"]}],"outputs":{"color":"out"}})");
+    }
     ComputeParticles p;require(p.init(&d,cfg),"draw init");
     gfx::TextureDesc tex{};tex.width=tex.height=side;tex.renderTarget=true;
     tex.format=gfx::PixelFormat::RGBA8;auto color=d.createTexture(tex);
@@ -151,7 +157,7 @@ void drawAcceptance(gfx::Device& d,bool procedural){
     require(draw(10,false)<5,"zero-visible indirect draw produced pixels");
     require(draw(0,false)>20,"camera re-entry produced no pixels");
     d.destroyTexture(color);d.destroyTexture(depth);
-    std::printf("PASS real indirect billboard pixels procedural=%d\n",int(procedural));
+    std::printf("PASS real indirect billboard pixels procedural=%d material=%d\n",int(procedural),int(material));
 }
 void liveCompaction(gfx::Device& d,bool procedural){
     auto cfg=config(1024,procedural);cfg.lifetime=60.f;
@@ -560,6 +566,7 @@ int main(){
             for(uint32_t cap:{256u,65536u,262144u})stress(*d,cap,procedural);
             lod(*d,procedural);drawAcceptance(*d,procedural);liveCompaction(*d,procedural);checkpoint(*d,procedural);
         }
+        drawAcceptance(*d,false,true);
         packedSdfAtlas(*d);
         denseVolume(*d);
         volumeHdr(*d);

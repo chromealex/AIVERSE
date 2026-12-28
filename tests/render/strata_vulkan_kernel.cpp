@@ -6,7 +6,7 @@
 #include "engine/render/StrataSpatialIndirectProbe.h"
 #include "engine/render/StrataSpatialBatchMask.h"
 #include "engine/render/StrataSpatialBatchCalibration.h"
-#include "engine/render/StrataVulkanCullingShaders.h"
+#include "engine/compute/shaders/generated/strata_select.h"
 #include "engine/render/StrataGpuCasterFrontier.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
 #include "engine/render/LumaWeaveVulkanShaders.h"
@@ -243,7 +243,7 @@ static void testVulkanTemporalParity(gfx::Device& device) {
 }
 
 static void testCheckedCasterVulkan(gfx::Device& dev){
-    if(!dev.supportsBufferPushConstantCompute(6)||!dev.supportsStorageBufferCopy()||
+    if(!dev.supportsStorageUniformCompute(9)||!dev.supportsStorageBufferCopy()||
        !dev.supportsMultiDrawIndirect()){
         std::cout<<"[strata-vulkan] checked caster route SKIP: required pooled/compute caps unavailable\n";
         return;
@@ -270,9 +270,9 @@ static void testCheckedCasterVulkan(gfx::Device& dev){
     GiGpuCasterStatusTail tail;NEMI_TEST_CHECK(giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),offsetof(GiGpuBvhNode,meta),tail));
     auto allocate=[&](size_t bytes){BufferDesc d{};d.type=BufferType::Storage;d.size=bytes;return dev.createBuffer(d);};
     GiGpuCasterCandidateBuffers dst{allocate(6*sizeof(GiGpuBvhTri)),allocate(tail.physicalNodes*sizeof(GiGpuBvhNode)),allocate(4)};
-    const auto scan=dev.createCompute({nullptr,kGiGpuClusterCasterScanGlsl,"caster scan",VulkanComputeLayout::BufferPushConstants});
-    const auto expand=dev.createCompute({nullptr,kGiGpuClusterCasterExpandGlsl,"caster expansion",VulkanComputeLayout::BufferPushConstants});
-    const auto refit=dev.createCompute({nullptr,kGiGpuCasterRefitGlsl,"caster refit",VulkanComputeLayout::BufferPushConstants});
+    const auto scan=compute::createPipeline(dev,compute::ray_casters::scan(),"caster scan");
+    const auto expand=compute::createPipeline(dev,compute::ray_casters::fromClusters(),"caster expansion");
+    const auto refit=compute::createPipeline(dev,compute::ray_casters::refit(),"caster refit");
     const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrStatus,"caster status PBR"});
     NEMI_TEST_CHECK(scan.valid()&&expand.valid()&&refit.valid()&&pbr.valid());
     GiGpuCasterCandidateReceipt receipt;
@@ -912,7 +912,7 @@ int main(int argc,char** argv) {
     std::string error;
     std::vector<uint32_t> spirv;
     NEMI_TEST_CHECK(nemi::gfx::vk::compileComputeProgram(
-        kVulkanGpuCulling,spirv,&error));
+        compute::strata_select::selectClusters().glsl,spirv,&error));
     NEMI_TEST_CHECK(error.empty() && spirv.size()>20);
     NEMI_TEST_CHECK(spirv.front()==0x07230203u); // SPIR-V magic
     const auto saved=spirv;
@@ -920,11 +920,6 @@ int main(int argc,char** argv) {
         "#version 450\nvoid main(){missing_function();}",spirv,&error));
     NEMI_TEST_CHECK(!error.empty() && spirv==saved);
     std::cout<<"[strata-vulkan] GLSL/SPIR-V compiler contract PASS\n";
-    for(const auto* source:{vulkanCompleteCasterCullingShader(),vulkanSpatialCullingShader(),vulkanSpatialVerifiedCullingShader(),kGiGpuClusterCasterScanGlsl,
-                             kGiGpuClusterCasterExpandGlsl,kGiGpuCasterRefitGlsl}){
-        NEMI_TEST_CHECK(nemi::gfx::vk::compileComputeProgram(source,spirv,&error));
-        NEMI_TEST_CHECK(!spirv.empty()&&spirv.front()==0x07230203u);
-    }
     NEMI_TEST_CHECK(nemi::gfx::vk::compileComputeProgram(luma_vk::kDirectPbrStatus,spirv,error));
     if(compileOnly)return 0;
 

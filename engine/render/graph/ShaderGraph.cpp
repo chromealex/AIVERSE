@@ -224,6 +224,28 @@ Program compile(const Json& g, const std::string& expected) {
 #endif
 }
 std::string statements(const Program& p,bool metal) { return metal?p.msl:p.glsl; }
+std::string fill(const char* shader,const Program& p,bool metal,const std::vector<std::array<float,4>>& regions) {
+    static constexpr const char* kTextures[]={"sg_first","sg_second","sg_third","sg_fourth"};
+    if(regions.size()>std::size(kTextures) || regions.size()!=p.textures.size())fail("a region for each texture is required");
+    const auto sample=[&](const std::string& texture,const std::string& uv) {
+        return metal?texture+".sample("+texture+"_sampler,"+uv+")":"texture("+texture+","+uv+")";
+    };
+    const std::string pair=metal?"float2(":"vec2(";
+    std::string body="\n#define SG_SAMPLE(uv) "+sample("sg_picture","uv")+"\n";
+    for(size_t i=0;i<regions.size();++i) {
+        const auto& r=regions[i];
+        body+="#define SG_TEXTURE"+std::to_string(i)+"(uv) "+sample(kTextures[i],"("+pair+std::to_string(r[0])+","+std::to_string(r[1])+")+fract(uv)*"+
+            pair+std::to_string(r[2]-r[0])+","+std::to_string(r[3]-r[1])+"))")+"\n";
+    }
+    body+=statements(p,metal)+"return "+p.outputs.at("color")+";";
+    static const std::string kPlace="/*graph*/";
+    std::string text=shader;
+    if(text.empty())return text; // no MSL in this build
+    size_t at=text.find(kPlace);
+    if(at==std::string::npos)fail("the shader has no place for a graph");
+    for(;at!=std::string::npos;at=text.find(kPlace,at+body.size()))text.replace(at,kPlace.size(),body);
+    return text;
+}
 Json makeDefault(const std::string& domain) {
     Json g=Json::parse(R"({"version":1,"domain":"material","nodes":[{"id":"input","op":"input","position":[40,60]}],"outputs":{"color":"input"}})");
     g.set("domain",Json::string(domain)); compile(g); return g;

@@ -27,7 +27,11 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Shader of the gradient sky | `engine/render/shaders/sky_dome.fdg`, `colour.fdg` | GLSL and MSL of `SkyDomeShaders.h` |
 | Shaders of the selection outline, plane mirrors and the reactive mask of water sprites and particles | `engine/render/shaders/selection_outline.fdg`, `planar_mirror.fdg`, `sprite_reactive.fdg` | GLSL and MSL of `engine/render` |
 | Shaders that draw particles: quads, multiplied ones, many sources in one buffer, records of the GPU, display colours, round dots, snow crystals, small clouds | `engine/render/shaders/particle_*.fdg` with `particle_look.fdg` and `crystal.fdg` | GLSL and MSL of `engine/fx` |
-| Compute shaders of magnets, resonance, shadows that carry, the LIQUA fluids, voxels of a mesh, convex hulls, sliding ground, heat and splats; cells, lines and ways on a planet, ORCA, ways through gates, points on a sphere, distances to simple bodies and meshes; trees of boxes and voxels, grids, casts and swept boxes, pairs of convex bodies, Delaunay fans, portals, occluders, casters of shadows | `engine/compute/shaders/*.fdg` | GLSL and MSL text in the headers of their twins (`Gpu*.h`) |
+| What a shader graph of particles is put into: quads, display colours, particles of the GPU | `engine/render/shaders/particle_graph*.fdg` with `graph_hole.fdg` | `engine/fx/ParticleShaders.h`, `FxDisplayShaders.h` |
+| Shapes, skin and sculpting of VIVID | `engine/compute/shaders/vivid.fdg`, `engine/render/shaders/sculpt_id.fdg`, `sculpt_mask.fdg` | `VividComputeShaders.h`, `GpuMorphMeshShaders.h` |
+| Triangles for the rays of LumaWeave from vertices on the GPU | `engine/compute/shaders/ray_casters.fdg` | `GiGpuCasterVulkanShaders.h`, the MSL in `GiGpuCasterRefitMetal.h` and `GiGpuClusterCasterBatch.h` |
+| What the shaders of texture graphs call: noise, the patterns, MACRO relief, formulas | `engine/render/shaders/texture_patterns.fdg`, `macro_morph.fdg`, `texture_formula.fdg` | `TextureGraphGpuPatterns.h`, texts in `engine/render/graph` |
+| Compute shaders of magnets, resonance, shadows that carry, the LIQUA fluids, voxels of a mesh, convex hulls, sliding ground, heat and splats; cells, lines and ways on a planet, ORCA, ways through gates, points on a sphere, distances to simple bodies and meshes; trees of boxes and voxels, grids, casts and swept boxes, pairs of convex bodies, Delaunay fans, portals, occluders, casters of shadows; the draw commands of a scene, what is hidden behind the last picture, the clusters of STRATA | `engine/compute/shaders/*.fdg` | GLSL and MSL text in the headers of their twins (`Gpu*.h`) |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
 ## Files
@@ -90,8 +94,14 @@ Three things to know when a shader moves:
 - A depth texture that is only read is a `texture2d` (its `.x`): GLSL ES cannot read a `depth2d` without comparing.
 - The samplers are `highp`. Shaders with `mediump` ones gave slightly coarser colours (plane mirrors: up to 0.0005).
 
-Some C++ changes the text of a shader before it compiles it (`engine/fx/ParticleSystem.cpp` puts graphs into the shaders of the
-particles). Those shaders can move only together with the graphs.
+Some shaders are made at run time, from the graphs that a person draws. The compiler of the graphs is C++ and writes GLSL and MSL;
+what does not depend on the graph is Fledge, in one of two ways:
+
+- A file with `// shaders.py: hole graph` calls the function `graph` of `graph_hole.fdg`. The generated text has only `/*graph*/` in
+  that function, and `render::graph::fill` puts the statements of a graph there. They use its parameters by name.
+- A file with `// shaders.py: functions` has no entry points. Its header has the text of its functions for both languages. The
+  compiler of texture graphs writes a line such as `//use texture_patterns`, and `metalSource` or `materializedGlsl` puts the
+  functions there.
 
 ### Compute shaders
 

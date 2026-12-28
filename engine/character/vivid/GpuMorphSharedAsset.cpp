@@ -1,6 +1,6 @@
 #include "GpuMorphSharedAsset.h"
-#include "GpuMorphMeshShaders.h"
-#include "VividComputeShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/vivid.h"
 #include "VividComputePipeline.h"
 
 #include <algorithm>
@@ -114,14 +114,14 @@ bool GpuMorphSharedAsset::initialize(gfx::Device& device,
     for(const auto& v:vertices)for(size_t k=0;k<4;++k)
         if(v.weights[k])requiredPaletteSlots_=std::max(requiredPaletteSlots_,std::uint32_t(v.joints[k])+1u);
     device_=&device;
-    morphKernel_=createVividCompute(device,kVividMorphMSL,kVividMorphGLSL,
-                                        "VIVID shared morph CSR gather",6);
+    morphKernel_=compute::createPipeline(device,compute::vivid::morph(),
+                                         "VIVID shared morph CSR gather");
     if(!morphKernel_.valid()) {
         error_="VIVID shared morph: morph pipeline: "+device.lastError();
         release();return false;
     }
-    packKernel_=createVividCompute(device,kVividMeshStreamMSL,kVividMeshStreamGLSL,
-                                       "VIVID shared 60B mesh packing",4,true);
+    packKernel_=compute::createPipeline(device,compute::vivid::packVertices(),
+                                        "VIVID shared 60B mesh packing",true);
     if(!packKernel_.valid()) {
         error_="VIVID shared morph: mesh pipeline: "+device.lastError();
         release();return false;

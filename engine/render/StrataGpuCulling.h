@@ -107,8 +107,10 @@ struct alignas(16) GpuSelectionUniforms {
     uint32_t temporalHasPrevious = 0; // verified stateless batch: mask base ordinal
     float hysteresisFraction = 0.f;
     uint32_t temporalReserved = 0; // Vulkan: optional aggregate raster index cap (same ABI)
+    uint32_t flags = 0; // what the kernel writes, and if it reads a mask
+    uint32_t padding[3] = {};
 };
-static_assert(sizeof(GpuSelectionUniforms) == 112);
+static_assert(sizeof(GpuSelectionUniforms) == 128);
 
 struct GpuSelectionSubmission {
     gfx::BufferHandle ranges;
@@ -295,8 +297,6 @@ private:
     static constexpr size_t kMaxTemporalHistories=256;
     std::map<TemporalKey,TemporalRecord> temporal_;
     GpuTemporalStats temporalStats_{};
-    gfx::ComputeHandle temporalResetPipeline_{};
-    gfx::ComputeHandle temporalSafetyPipeline_{};
     // GPU temporal state is a per-source-instance-pass mask, NEVER
     // a property of shared ModelAsset or a synchronous CPU readback.
     bool prepareTemporal(gfx::Device& dev,gfx::BufferHandle metadata,
@@ -341,10 +341,8 @@ private:
     std::array<std::vector<Buffers>, kFramesInFlight> slots_{};
     std::array<uint64_t, kFramesInFlight> epochs_{};
     std::array<size_t, kFramesInFlight> cursors_{};
-    gfx::ComputeHandle pipeline_{},casterVulkanPipeline_{},spatialPipeline_{},spatialVerifiedPipeline_{};
+    gfx::ComputeHandle pipeline_{},clearPipeline_{},finishPipeline_{};
     StrataSpatialPrefilter spatialPrefilter_;
-    gfx::ComputeHandle indirectClearPipeline_{};
-    gfx::ComputeHandle indirectSafetyPipeline_{};
     static bool allocate(gfx::Device& dev, gfx::BufferHandle& handle,
                          size_t& capacity, size_t requested, const char* label);
 };

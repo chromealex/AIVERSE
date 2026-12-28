@@ -1,16 +1,15 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
 // Experimental GPU frustum visibility stage for persistent scene records.
 // This dispatch is diagnostic; results are NOT used to decide draw visibility
 // until shaders/indirect commands can consume the GPU visibility buffer.
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/scene_draws.h"
 #include "engine/gfx/Gfx.h"
 #include "GpuOwnedMemory.h"
 #include "Math3D.h"
-#include "engine/spatial/HomogeneousClipShader.h"
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <string>
 
 namespace nemi::render {
 class GpuSceneCulling {
@@ -25,7 +24,7 @@ public:
         if (device.info().backend != gfx::Backend::Metal || !device.supportsCompute() ||
             !scene.valid() || !objectSlots || !frameIndex) return false;
         if (!pipeline_.valid()) {
-            pipeline_ = device.createCompute({metalShader().c_str(), nullptr, "persistent scene frustum culling"});
+            pipeline_ = compute::createPipeline(device, compute::scene_draws::seen(), "persistent scene frustum culling");
             if (!pipeline_.valid()) return false;
         }
         Slot& slot = slots_[frameIndex % slots_.size()];
@@ -47,6 +46,7 @@ public:
             float viewProj[16];
             uint32_t count;
             uint32_t pad[3] = {};
+            uint32_t view[4] = {0, 0, 1, 0}; // the depth of Metal goes from 0
         } uniforms{};
         std::memcpy(uniforms.viewProj, viewProj.m, sizeof(uniforms.viewProj));
         uniforms.count = objectSlots;
@@ -76,38 +76,5 @@ private:
     struct Slot { gfx::BufferHandle visible{}; size_t bytes = 0; };
     std::array<Slot, 3> slots_{};
     gfx::ComputeHandle pipeline_{};
-    // SPATIUM homogeneous clip test (engine/spatial/HomogeneousClipShader.h), Metal 0..1 depth.
-    static const std::string& metalShader() {
-        static const std::string source = std::string(NEMI_MSL_SOURCE(R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct SceneRecord {
-    float4 c0, c1, c2, c3;
-    float4 lo, hi;
-    uint4 meta;
-};
-struct Uniforms {
-    float4x4 viewProj;
-    uint count;
-    uint pad0, pad1, pad2;
-};
-)MSL")) + spatial::homogeneousClipShader(true) + NEMI_MSL_SOURCE(R"MSL(
-kernel void cs_main(device const SceneRecord* objects [[buffer(0)]],
-                    device uint* visible [[buffer(1)]],
-                    constant Uniforms& uniforms [[buffer(8)]],
-                    uint index [[thread_position_in_grid]]) {
-    if (index >= uniforms.count) return;
-    const SceneRecord object = objects[index];
-    if (object.meta.x == 0) {
-        visible[index] = 0;
-        return;
-    }
-    const float4x4 world(object.c0, object.c1, object.c2, object.c3);
-    const float4x4 clipMatrix = uniforms.viewProj * world;
-    visible[index] = spatiumClipOutside(clipMatrix, object.lo.xyz, object.hi.xyz, true) ? 0 : 1;
-}
-)MSL");
-        return source;
-    }
 };
 } // namespace nemi::render

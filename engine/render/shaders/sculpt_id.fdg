@@ -1,0 +1,19 @@
+// The number of the triangle under each pixel, for the sculpting tool (engine/character/vivid/SculptGpuPickShaders.h).
+// What hides a face draws 0.
+
+struct View {
+	projection: mat4
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) number: uvec4 // four bytes, the same for the whole triangle
+}
+
+@vertex
+fn vs_main(@location(0) world: vec3, @location(1) number: vec4, view: View) -> Corner {
+	return Corner { position: view.projection*vec4(world, 1.0), number: uvec4(number*255.0+0.5) }
+}
+
+@fragment
+fn fs_main(corner: Corner) -> vec4 { return vec4(corner.number)/255.0 }

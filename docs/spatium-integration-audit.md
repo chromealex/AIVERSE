@@ -9,7 +9,7 @@ Snapshot: feature base `ac25f9f9549adbd5178c2a53a809394fd38f4161`, main `466bbd7
 - engine/render/Renderer3D.cpp
 - engine/render/Renderer3DModels.cpp
 - engine/render/StrataGpuCulling.cpp
-- engine/render/StrataVulkanCullingShaders.h
+- engine/compute/shaders/strata_select.fdg
 - tests/tests_world.cpp
 
 An overlapping path is not a proven conflict. Preserve #332 Web shader payload compaction and other main-only corrections. No merge was attempted from the connector, and main remains unchanged.

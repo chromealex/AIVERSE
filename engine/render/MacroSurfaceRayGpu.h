@@ -11,12 +11,12 @@ namespace nemi::render::macro {
 inline constexpr uint32_t maxSurfaceRayBatch=256;
 inline std::string surfaceRayShaderFunctions(const SurfaceRayProgram& p){
     using texture_graph::gpu::literal;
-    std::string s=texture_graph::macroMorphShader;
+    std::string s=texture_graph::gpu::useMacroMorph;
     s+=R"MSL(
 float2 srMorph(float2 uv,float2 radius,float footprint,int kind,int pu,int pv,
                float width,float jitter,float density,uint seed,bool alongU,float feature){
  float fade=footprint<=0.0f?1.0f:smoothstep(1.0f,3.0f,feature/footprint);
- float v=mgMorphField(uv,kind,pu,pv,width,jitter,density,seed,alongU,fade);
+ float v=morph_field(uv,kind,pu,pv,width,jitter,density,seed,alongU,fade);
  float dx=abs(radius.x)*float(pu),dy=abs(radius.y)*float(pv);
  float d=sqrt(dx*dx+dy*dy),r=.6f*width,e=0.0f;
  if(kind==0){
@@ -116,7 +116,7 @@ SurfaceRayShaderResult srTrace(float4 q,float4 d){
  if(!(hi>tol))return srFinish(1u,0u);
  float2 velocity=d.xy/metric;
  if(abs(velocity.x)*hi*periods.x>=4096.0f||abs(velocity.y)*hi*periods.y>=4096.0f)return srFinish(3u,0u);
- float2 base=float2(mgFract(q.x),mgFract(q.y));
+ float2 base=float2(morph_fract(q.x),morph_fract(q.y));
  float fp=max(q.z,max(abs(q.x)*metric.x+abs(d.x)*hi,
                        abs(q.y)*metric.y+abs(d.y)*hi)*0.0000002384185791015625f);
  float2 stack[24];uint top=1u,visits=0u;stack[0]=float2(tol,hi);
@@ -155,8 +155,8 @@ inline texture_graph::gpu::Source compileSurfaceRayCompute(const SurfaceRayProgr
     const auto body="if(tid>="+std::to_string(count)+"u)return; SurfaceRayShaderResult r=srTrace(rays[tid*2u],rays[tid*2u+1u]);\n"
         "results[tid*2u]=r.hit;results[tid*2u+1u]=r.normal;}\n";
     Source out;
-    out.msl="#include <metal_stdlib>\nusing namespace metal;\n"+common+
-        "kernel void cs_main(device float4* results [[buffer(0)]],device const float4* rays [[buffer(1)]],uint tid [[thread_position_in_grid]]){\n"+body;
+    out.msl=metalSource("#include <metal_stdlib>\nusing namespace metal;\n"+common+
+        "kernel void cs_main(device float4* results [[buffer(0)]],device const float4* rays [[buffer(1)]],uint tid [[thread_position_in_grid]]){\n"+body);
     out.glsl=materializedGlsl(common+
         "layout(std430,set=0,binding=12) writeonly buffer Results { float4 results[]; };\n"
         "layout(std430,set=0,binding=13) readonly buffer Rays { float4 rays[]; };\n"
@@ -226,8 +226,8 @@ inline texture_graph::gpu::Source compileSurfaceRayPairCompute(const SurfaceRayP
         "results[b]=r.current.hit;results[b+1u]=r.current.normal;results[b+2u]=r.previous.hit;"
         "results[b+3u]=r.previous.normal;results[b+4u]=r.match;}\n";
     Source out;
-    out.msl="#include <metal_stdlib>\nusing namespace metal;\n"+common+
-        "kernel void cs_main(device float4* results [[buffer(0)]],device const float4* rays [[buffer(1)]],uint tid [[thread_position_in_grid]]){\n"+body;
+    out.msl=metalSource("#include <metal_stdlib>\nusing namespace metal;\n"+common+
+        "kernel void cs_main(device float4* results [[buffer(0)]],device const float4* rays [[buffer(1)]],uint tid [[thread_position_in_grid]]){\n"+body);
     out.glsl=materializedGlsl(common+
         "layout(std430,set=0,binding=12) writeonly buffer Results { float4 results[]; };\n"
         "layout(std430,set=0,binding=13) readonly buffer Rays { float4 rays[]; };\n"

@@ -45,7 +45,5 @@ int main(){
     run(HzbConvention::halving());
     run(HzbConvention::metalTiled());
     check(!buildHzbPyramid(std::vector<float>(3),2,2,HzbConvention::halving(),4).levelCount(),"size mismatch rejected");
-    check(hzbHiddenGlsl(HzbConvention::halving()).find("HZB_DEPTH")!=std::string::npos,"GLSL source uses HZB_DEPTH");
-    check(hzbHiddenMsl(HzbConvention::metalTiled()).find("HZB_PARAMS")!=std::string::npos,"MSL source uses HZB_PARAMS");
     std::cout<<"SPATIUM HZB CPU reference PASS\n";
 }

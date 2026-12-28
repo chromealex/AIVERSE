@@ -933,10 +933,8 @@ private:
     bool ensureGpuCasterPipelines(){
         if(casterExpand_.valid()&&casterRefit_.valid()&&pbrCaster_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
-        const auto expand=dev_->createCompute({kGiGpuCasterExpandMsl,kGiGpuCasterExpandGlsl,
-                                      "Luma GPU caster expansion",gfx::VulkanComputeLayout::BufferPushConstants});
-        const auto refit=dev_->createCompute({kGiGpuCasterRefitMsl,kGiGpuCasterRefitGlsl,
-                                            "Luma GPU caster refit",gfx::VulkanComputeLayout::BufferPushConstants});
+        const auto expand=compute::createPipeline(*dev_,compute::ray_casters::fromVertices(),"Luma GPU caster expansion");
+        const auto refit=compute::createPipeline(*dev_,compute::ray_casters::refit(),"Luma GPU caster refit");
         const auto pbr=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_STATUS,luma_vk::kDirectPbrStatus,
                                             "Luma GPU status-gated direct GGX"});
         if(!expand.valid()||!refit.valid()||!pbr.valid()){
@@ -948,10 +946,8 @@ private:
     bool ensureClusterCasterPipelines(){
         if(clusterCasterScan_.valid()&&clusterCasterExpand_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
-        const auto scan=dev_->createCompute({kGiGpuClusterCasterScanMsl,kGiGpuClusterCasterScanGlsl,
-                                  "Luma GPU cluster caster scan",gfx::VulkanComputeLayout::BufferPushConstants});
-        const auto expand=dev_->createCompute({kGiGpuClusterCasterExpandMsl,kGiGpuClusterCasterExpandGlsl,
-                                  "Luma GPU cluster caster expansion",gfx::VulkanComputeLayout::BufferPushConstants});
+        const auto scan=compute::createPipeline(*dev_,compute::ray_casters::scan(),"Luma GPU cluster caster scan");
+        const auto expand=compute::createPipeline(*dev_,compute::ray_casters::fromClusters(),"Luma GPU cluster caster expansion");
         if(!scan.valid()||!expand.valid()){
             for(auto h:{scan,expand})if(h.valid())dev_->destroyCompute(h);
             return false;

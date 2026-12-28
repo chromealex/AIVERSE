@@ -1,7 +1,8 @@
 // Actual Vulkan checked software pose -> indexed BVH + status parity.
 // Does not enable hardware RT, read back input geometry or claim raster parity.
 #include "engine/render/RtDeformCasterSource.h"
-#include "engine/render/GiGpuCasterVulkanShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ray_casters.h"
 #include "engine/render/LumaWeaveVulkanShaders.h"
 #include "engine/render/LumaGpuReliefPacket.h"
 #include "engine/gfx/vulkan/Vulkan.h"
@@ -22,7 +23,7 @@ int nemiMain(int argc,char** argv){
     std::vector<uint32_t> spirv;std::string error;
     NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(rtDeformVisibilityKernelGlsl(),spirv,error));
     NEMI_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
-    NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(kGiGpuCasterExpandGlsl,spirv,&error));
+    NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(compute::ray_casters::fromVertices().glsl,spirv,&error));
     NEMI_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
     NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(luma_vk::kDirectPbrReliefStatus,spirv,error));
     NEMI_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
@@ -33,7 +34,7 @@ int nemiMain(int argc,char** argv){
     std::cout<<"[rt-deform-visibility-vulkan] GLSL compile PASS\n";
     if(compileOnly)return 0;
     auto device=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);
-    if(!device||!device->supportsComputeGeometryRead()||!device->supportsBufferPushConstantCompute(6)||
+    if(!device||!device->supportsComputeGeometryRead()||!device->supportsStorageUniformCompute(9)||
        !device->supportsStorageBufferCopy()){
         std::cout<<"[rt-deform-visibility-vulkan] "<<(requireDevice?"FAIL":"SKIP")<<" caps/device: "<<error<<"\n";
         return requireDevice?1:77;
@@ -43,8 +44,8 @@ int nemiMain(int argc,char** argv){
         gfx::BufferDesc d{};d.type=type;d.usage=gfx::Usage::Immutable;d.size=bytes;d.data=data;
         return dev.createBuffer(d);
     };
-    const auto expand=dev.createCompute({nullptr,kGiGpuCasterExpandGlsl,"checked pose indexed expansion",gfx::VulkanComputeLayout::BufferPushConstants});
-    const auto refit=dev.createCompute({nullptr,kGiGpuCasterRefitGlsl,"checked pose refit",gfx::VulkanComputeLayout::BufferPushConstants});
+    const auto expand=compute::createPipeline(dev,compute::ray_casters::fromVertices(),"checked pose indexed expansion");
+    const auto refit=compute::createPipeline(dev,compute::ray_casters::refit(),"checked pose refit");
     NEMI_TEST_CHECK(expand.valid()&&refit.valid());
     RtDeform owner(RtDeformPurpose::CheckedVisibility);
     NEMI_TEST_CHECK(owner.supported(dev));

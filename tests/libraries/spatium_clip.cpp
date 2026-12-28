@@ -1,5 +1,4 @@
 #include "engine/spatial/HomogeneousClip.h"
-#include "engine/spatial/HomogeneousClipShader.h"
 #include <array>
 #include <cstdlib>
 #include <iostream>
@@ -35,17 +34,6 @@ static bool legacy(const Case& r){
 }
 int main(int argc,char** argv){
     const std::string_view mode=argc==2?argv[1]:"";
-    if(mode=="--glsl"){
-        std::cout<<"#version 310 es\nprecision highp float;\nprecision highp int;\nlayout(local_size_x=64) in;\n"
-            <<homogeneousClipShader(false)<<R"GLSL(
-struct Row {mat4 clip;vec4 lo,hi;uvec4 info;};
-layout(std430,binding=0) readonly buffer InputRows{Row rows[];};
-layout(std430,binding=1) writeonly buffer OutputRows{uint results[];};
-void main(){uint i=gl_GlobalInvocationID.x;if(i>=uint(rows.length()))return;
-    Row r=rows[i];results[i]=spatiumClipOutside(r.clip,r.lo.xyz,r.hi.xyz,r.info.x!=0u)?1u:0u;}
-)GLSL";
-        return 0;
-    }
     std::vector<Case> cases;
     size_t rejects=0,retains=0;
     auto verify=[&](Case r){

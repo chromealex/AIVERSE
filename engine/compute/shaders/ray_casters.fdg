@@ -1,0 +1,161 @@
+// The triangles and boxes for the rays of LumaWeave, from vertices that are only on the GPU (engine/render/GiGpuCasterRefitMetal.h,
+// GiGpuClusterCasterBatch.h). A triangle that is nothing is three times the same point: no ray hits it.
+
+value struct Triangle {
+	a, b, c, albedo: vec4
+}
+
+const WRONG = 1 // in `status`: do not use the result; the highest bit: complete
+
+// A vertex has 15 words; the first three are its place.
+fn place(world: mat4, words: [u32], at: u32) -> vec4 { return world*vec4(bitcast_float(words[at]), bitcast_float(words[at+1]), bitcast_float(words[at+2]), 1.0) }
+
+fn fits(x: float) -> bool { return abs(x)<=50000000.0 } // also false for what is not a number
+
+fn good(p: vec4) -> bool { return fits(p.x)&&fits(p.y)&&fits(p.z)&&(bitcast_u32(p.w)&2147483647)<=2139095039 }
+
+fn nothing() -> Triangle { return Triangle { a: vec4(0.0), b: vec4(0.0), c: vec4(0.0), albedo: vec4(0.0) } }
+
+struct Vertices {
+	world: mat4
+	range: uvec4 // first index, triangles, where they go, vertices there are
+	span: uvec4 // the vertices of the primitive: first, count
+}
+
+@compute(64)
+fn from_vertices(@builtin(global_invocation_id) id: uvec3, triangles: [Triangle], vertices, indices, status: [u32], params: Vertices) {
+	if id.x>=params.range.y { return }
+	var corners = array(3, vec4(0.0))
+	var right = true
+	for k in 0..3 {
+		let i = indices[params.range.x+id.x*3+u32(k)]
+		if i>=params.range.w||i<params.span.x||i-params.span.x>=params.span.y {
+			right = false
+			break
+		}
+		let p = place(params.world, vertices, i*15)
+		if !good(p) {
+			right = false
+			break
+		}
+		corners[k] = vec4(p.xyz, 0.0)
+	}
+	var t = nothing()
+	if right {
+		t = Triangle { a: corners[0], b: corners[1], c: corners[2], albedo: vec4(0.0) }
+	} else {
+		atomic_or(status[0], u32(WRONG))
+	}
+	triangles[params.range.z+id.x] = t
+}
+
+struct Cluster { // as `select_clusters` writes it
+	what: uvec4 // token, first index, indices, material
+	from: uvec4 // node, primitive, first index in the primitive, 0
+}
+
+struct Clusters {
+	world: mat4
+	range: uvec4 // the most clusters, where the triangles go, room for them, token
+	identity: uvec4 // primitive, material, first node, nodes
+	indices: uvec4 // first index, count, what is added to an index, first vertex
+	vertices: uvec4 // how many
+}
+
+// Where the triangles of each cluster begin.
+@compute(64)
+fn scan(@builtin(global_invocation_id) id: uvec3, clusters: [Cluster], counters, offsets, status: [u32], params: Clusters) {
+	if id.x!=0 { return }
+	offsets[0] = u32(0)
+	let count = counters[0]
+	if counters[1]!=0||counters[3]!=0||count==0||count>params.range.x {
+		atomic_or(status[0], u32(WRONG))
+		return
+	}
+	var sum = u32(0)
+	for i in u32(0)..count {
+		let c = clusters[i]
+		let mine = c.what.x==params.range.w&&c.from.y==params.identity.x&&c.what.w==params.identity.y&&c.from.x>=params.identity.z&&c.from.x-params.identity.z<params.identity.w&&c.from.w==0
+		let whole = c.what.z!=0&&c.what.z%3==0&&c.from.z<params.indices.y&&c.what.z<=params.indices.y-c.from.z&&c.what.y==params.indices.x+c.from.z
+		if !mine||!whole||c.what.z/3>params.range.z-sum {
+			atomic_or(status[0], u32(WRONG))
+			return
+		}
+		sum += c.what.z/3
+		offsets[i+1] = sum
+	}
+}
+
+// All of the room is written, also if something was wrong. `pool` has the vertices and the indices.
+@compute(64)
+fn from_clusters(@builtin(global_invocation_id) id: uvec3, triangles: [Triangle], pool: [u32], clusters: [Cluster], counters, offsets, status: [u32], params: Clusters) {
+	if id.x>=params.range.z { return }
+	var t = nothing()
+	let count = counters[0]
+	if atomic_get(status[0])==0&&count>0&&count<=params.range.x&&id.x<offsets[min(count, params.range.x)] {
+		var low = u32(0)
+		var high = count
+		while low+1<high {
+			let middle = low+(high-low)/2
+			if offsets[middle]<=id.x { low = middle } else { high = middle }
+		}
+		let first = clusters[low].what.y+(id.x-offsets[low])*3
+		var corners = array(3, vec4(0.0))
+		var right = true
+		for k in 0..3 {
+			let i = pool[first+u32(k)]
+			if i<params.indices.w||i-params.indices.w>=params.vertices.x {
+				right = false
+				break
+			}
+			let p = place(params.world, pool, (params.indices.z+i)*15)
+			if !good(p) {
+				right = false
+				break
+			}
+			corners[k] = vec4(p.xyz, 0.0)
+		}
+		if right {
+			t = Triangle { a: corners[0], b: corners[1], c: corners[2], albedo: vec4(0.0) }
+		} else {
+			atomic_or(status[0], u32(WRONG))
+		}
+	}
+	triangles[params.range.y+id.x] = t
+}
+
+struct Node {
+	low, high: vec4
+	links: uvec4 // the two nodes below, or first triangle and count
+}
+
+struct Level {
+	range: uvec4 // the first node of this level, how many
+}
+
+// The boxes of one level; the levels go from the lowest to the root.
+@compute(64)
+fn refit(@builtin(global_invocation_id) id: uvec3, triangles: [Triangle], nodes: [Node], status: [u32], params: Level) {
+	if id.x>=params.range.y { return }
+	let i = params.range.x+id.x
+	let links = nodes[i].links
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	if links.w!=0 {
+		for k in u32(0)..links.w {
+			let t = triangles[links.z+k]
+			let a = t.a.xyz
+			let b = t.b.xyz
+			let c = t.c.xyz
+			if a.x==b.x&&a.y==b.y&&a.z==b.z&&a.x==c.x&&a.y==c.y&&a.z==c.z { continue }
+			low = min(low, min(a, min(b, c)))
+			high = max(high, max(a, max(b, c)))
+		}
+	} else {
+		low = min(nodes[links.x].low.xyz, nodes[links.y].low.xyz)
+		high = max(nodes[links.x].high.xyz, nodes[links.y].high.xyz)
+	}
+	nodes[i].low = vec4(low, 0.0)
+	nodes[i].high = vec4(high, 0.0)
+	if i==0 { atomic_or(status[0], u32(1)<<31) }
+}

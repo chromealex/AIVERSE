@@ -79,7 +79,7 @@ struct VisibilityDevice:FakeDevice {
     }
     bool vkPose=false,refuseGeometryRead=false;
     uint32_t geometryReads=0,statusCopies=0;
-    bool supportsBufferPushConstantCompute(uint32_t n)const override{return vkPose&&n<=6;}
+    bool supportsStorageUniformCompute(uint32_t)const override{return vkPose;}
     bool supportsStorageBufferCopy()const override{return vkPose;}
     bool supportsComputeGeometryRead()const override{return vkPose;}
     std::map<uint32_t,gfx::BufferType> bufferTypes;
@@ -1246,8 +1246,8 @@ static void testFixedMacroReliefRefit(bool vulkan){
     GiGpuCasterStatusTail service{topology.nodes.size(),0};
     if(vulkan)NEMI_TEST_CHECK(giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
                                                      offsetof(GiGpuBvhNode,meta),service));
-    const auto expand=dev.createCompute({kGiGpuCasterExpandMsl,kGiGpuCasterExpandGlsl,"ALR2 refit expand"});
-    const auto refit=dev.createCompute({kGiGpuCasterRefitMsl,kGiGpuCasterRefitGlsl,"ALR2 refit bounds"});
+    const auto expand=compute::createPipeline(dev,compute::ray_casters::fromVertices(),"ALR2 refit expand");
+    const auto refit=compute::createPipeline(dev,compute::ray_casters::refit(),"ALR2 refit bounds");
     GiGpuCasterCandidateBuffers candidate{alloc(3*sizeof(GiGpuBvhTri),gfx::BufferType::Storage),
         alloc((service.physicalNodes+fixed->nodes().size())*sizeof(GiGpuBvhNode),gfx::BufferType::Storage),
         alloc(4,gfx::BufferType::Storage)};
@@ -1433,7 +1433,7 @@ int main(){
     m.meshes[0].primitives[0].jointPalette[0]=0;
     RtDeform deform(RtDeformPurpose::CheckedVisibility);
     NEMI_TEST_CHECK(deform.supported(dev)); // no hardware RT needed
-    const auto expand=dev.createCompute({kGiGpuCasterExpandMsl,nullptr,"caster expand"});
+    const auto expand=compute::createPipeline(dev,compute::ray_casters::fromVertices(),"caster expand");
     const auto tris=buffer(3*sizeof(GiGpuBvhTri));const auto status=buffer(sizeof(uint32_t));
     const uint32_t zero=0;dev.beginFrame(1,1);
     NEMI_TEST_CHECK(dev.updateStorageBufferChecked(status,&zero,sizeof(zero),0));

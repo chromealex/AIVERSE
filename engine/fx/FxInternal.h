@@ -356,6 +356,10 @@ struct ParticleSystem::Impl {
     FxTexture builtin(size_t i) const;
     FxTexture texture(const std::string& name, std::vector<std::string>& errors, const std::string& where);
     int mesh(const std::string& name, std::vector<std::string>& errors, const std::string& where);
+    // The textures of a graph follow the picture of the particle. Its shader has four places for them.
+    void bindGraphTextures(gfx::Device& device,const Batch& batch)const {
+        for(size_t t=0;t<4;++t)device.setTexture(int(t)+1,t<batch.graphTextures.size()?batch.graphTextures[t].tex:atlas);
+    }
     uint16_t batchFor(const FxTexture& t, FxBlend blend, const Json& graph = {}, FxBlendSpace space=FxBlendSpace::Linear);
     void build(EffectRT& e, std::vector<std::string>& errors);
 

@@ -217,7 +217,7 @@
         "engine/spatial/BudgetedPointBvh.h",
         "engine/spatial/OrderedCellMap.h",
         "engine/spatial/HomogeneousClip.h",
-        "engine/spatial/HomogeneousClipShader.h",
+        "engine/compute/shaders/clip_box.fdg",
         "engine/spatial/GpuCandidateMaskTypes.h",
         "engine/spatial/GpuCandidateMask.h",
         "engine/render/StrataSpatialPrefilter.h",

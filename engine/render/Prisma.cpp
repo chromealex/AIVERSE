@@ -1918,7 +1918,7 @@ gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayPr
         auto msl=std::string("\n#pragma clang fp reassociate(off) contract(off)\n"
             "#define NEMI_PAIRED_RAY_FRAGMENT 1\n"
             "#define sqrt(x) metal::precise::sqrt(x)\n")+
-            common+graph+prisma::kMacroPlanarResolveHelpers;
+            common+texture_graph::gpu::metalSource(graph)+prisma::kMacroPlanarResolveHelpers;
         if(second){
             const auto next=prisma::macroPlanarSecondGraph(*second);
             if(next.empty())return {};

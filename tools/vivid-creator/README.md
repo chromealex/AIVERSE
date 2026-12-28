@@ -1008,7 +1008,7 @@ read CPU morph positions from `Model::vertices`. Only topology,
 source IDs, immutable skin weight metadata, and current joint
 transforms are prepared on CPU.
 
-The new `kSculptGpuSourceExpandMSL` kernel reads the first three
+The new `sculpt_corners` kernel reads the first three
 IEEE754 float words from the **borrowed GPU ModelVertex[vertexID]**
 at the same 15×uint (= 60-byte) stride used by
 `GpuMorphMeshStream`. It applies the current source node world
@@ -1107,7 +1107,7 @@ material case. If every selected primitive uses **the same supported
 
 Implementation: `SculptGpuVertexSource::maskedSelection`,
 `maskBaseTexture`, `maskUniform`, `maskInputs`;
-`kSculptGpuSourceMaskExpandMSL`;
+`sculpt_masked_corners`;
 `SculptGpuIdPass::supportsActualGpuMaskedStream()`. The Creator checks
 that the additional native compute pipeline is available before
 recording; the CPU BVH authoring hit is not overwritten by the ID reply.

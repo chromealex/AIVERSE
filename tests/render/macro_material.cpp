@@ -410,7 +410,7 @@ static void testSurfaceGraph(){
     const auto fused=tg::gpu::compile(p,p.outputs.at("normal"),64);
     const auto plan=tg::gpu::plan(p,p.outputs.at("normal"),64);
     const auto materialized=tg::gpu::compileMaterializedNode(p,p.outputs.at("normal"),64);
-    NEMI_TEST_CHECK(fused.msl.find("mgMorph")!=std::string::npos&&fused.glsl.find("vec2")!=std::string::npos);
+    NEMI_TEST_CHECK(fused.msl.find("morph(")!=std::string::npos&&fused.glsl.find("vec2")!=std::string::npos);
     NEMI_TEST_CHECK(plan.twoPass&&plan.second.msl.find("float kx=")!=std::string::npos&&
            materialized.msl.find("float kx=")!=std::string::npos);
     MaterialProfile authored;NEMI_TEST_CHECK(parseMaterialProfile(profile,0,authored,&error));
@@ -671,7 +671,7 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     const auto dualBody=prisma::macroPlanarReceiverResolveBody(true);
     NEMI_TEST_CHECK(!secondGraph.empty()&&secondGraph.find("mp2_srTrace(")!=std::string::npos&&
         secondGraph.find("struct mp2_SurfaceRayShaderResult")!=std::string::npos&&
-        secondGraph.find("float mgFract(")==std::string::npos&&
+        secondGraph.find("macro_morph")==std::string::npos&&
         secondHelpers.find("mp2_srReintersect(")!=std::string::npos&&
         dualBody.find("else if(graphPointHistory&&receiver.y==pair2Gate.x")!=std::string::npos&&
         dualBody.find("keep=mp2_srPlanarReintersection(")!=std::string::npos&&
@@ -1212,7 +1212,7 @@ static void testSurfaceRayProgram(){
     catch(const std::invalid_argument&){pairRefused=true;}
     NEMI_TEST_CHECK(pairRefused);
     const auto source=compileSurfaceRayCompute(*p,7);
-    NEMI_TEST_CHECK(source.msl.find("srTrace")!=std::string::npos&&source.msl.find("mgMorphField")!=std::string::npos);
+    NEMI_TEST_CHECK(source.msl.find("srTrace")!=std::string::npos&&source.msl.find("morph_field")!=std::string::npos);
     NEMI_TEST_CHECK(source.glsl.find("vec2 srField")!=std::string::npos&&source.glsl.find("binding=13")!=std::string::npos);
     NEMI_TEST_CHECK(source.msl.find("texture2d")==std::string::npos&&source.glsl.find("sampler2D")==std::string::npos);
     bool refused=false;try{(void)compileSurfaceRayCompute(*p,maxSurfaceRayBatch+1);}catch(const std::invalid_argument&){refused=true;}NEMI_TEST_CHECK(refused);

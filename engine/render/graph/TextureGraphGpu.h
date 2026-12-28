@@ -6,7 +6,6 @@
 #include "TextureGraphIncremental.h"
 #include "TextureGraphFusion.h"
 #include "TextureGraphKernelSource.h"
-#include "TextureGraphGpuPatterns.h"
 #include "engine/gfx/Gfx.h"
 #include <sstream>
 #include <iomanip>
@@ -24,31 +23,7 @@ inline std::string literal(float v){
 inline std::string metricHeightByte(const std::string& value){
     return "(floor(clamp("+value+",0.0f,1.0f)*255.0f+0.5f)/255.0f)";
 }
-inline std::string pointwiseCommon(){
-    std::string msl=R"MSL(
-uint hash3(int x,int y,uint seed){uint h=uint(x)*374761393u+uint(y)*668265263u+seed*2246822519u;h=(h^(h>>13))*1274126177u;return h^(h>>16);}
-int wrapi(int i,int p){return ((i%p)+p)%p;}
-float rand01(int x,int y,uint seed){return float(hash3(x,y,seed)&0xffffffu)/float(0xffffffu);}
-float periodicNoise(float2 uv,int p,uint seed){
- float2 xy=uv*float(p);int2 cell=int2(floor(xy));float2 f=xy-float2(cell);float2 t=f*f*(3.0f-2.0f*f);
- int x=cell.x,y=cell.y;
- float a=rand01(wrapi(x,p),wrapi(y,p),seed),b=rand01(wrapi(x+1,p),wrapi(y,p),seed);
- float c=rand01(wrapi(x,p),wrapi(y+1,p),seed),d=rand01(wrapi(x+1,p),wrapi(y+1,p),seed);
- return a+(b-a)*t.x+(c-a)*t.y+(a-b-c+d)*t.x*t.y;
-}
-float fractal(float2 uv,int p,int oct,uint seed){float sum=0.0f,amp=0.5f,norm=0.0f;for(int o=0;o<oct;++o){sum+=periodicNoise(uv,p<<o,seed+uint(o)*101u)*amp;norm+=amp;amp*=0.5f;}return sum/norm;}
-float cells(float2 uv,int p,uint seed){
- float2 xy=uv*float(p);int2 c=int2(floor(xy));float best=2.0f;
- for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){int x=c.x+dx,y=c.y+dy;
- float2 point=float2(float(x)+rand01(wrapi(x,p),wrapi(y,p),seed),float(y)+rand01(wrapi(x,p),wrapi(y,p),seed+971u));
- float2 d=point-xy;best=min(best,dot(d,d));}return clamp(sqrt(best),0.0f,1.0f);
-}
-)MSL";
-    msl+=macroMorphShader;
-    msl+=patternShader;
-    msl+=custom_compute::shaderHelpers;
-    return msl;
-}
+inline std::string pointwiseCommon(){return std::string(useMacroMorph)+useTexturePatterns+useTextureFormula;}
 template<class Port>
 inline std::string pointwiseExpression(const Node& node,int n,Port var,std::string* resourceBody=nullptr){
     const auto& q=node.parameters;const std::string id=node.info->id;
@@ -93,10 +68,10 @@ inline std::string pointwiseExpression(const Node& node,int n,Port var,std::stri
                 const std::string repeat=q.getStr("resourceAddress","clamp")=="repeat"?"true":"false";
                 auto& body=*resourceBody;
                 const std::string offset=linear?"-0.5f":"";
-                body+="float "+tag+"X=tgAddress("+u+","+repeat+")*float(n)"+offset+","+tag+"Y=tgAddress("+v+","+repeat+")*float(n)"+offset+";\n";
+                body+="float "+tag+"X=formula_address("+u+","+repeat+")*float(n)"+offset+","+tag+"Y=formula_address("+v+","+repeat+")*float(n)"+offset+";\n";
                 body+="int "+tag+"IX=int(floor("+tag+"X)),"+tag+"IY=int(floor("+tag+"Y));\n";
                 auto texel=[&](int dx,int dy){
-                    return "input"+std::to_string(slot)+"[tgResourceIndex("+tag+"IX+"+std::to_string(dx)+","+tag+"IY+"+std::to_string(dy)+",n,"+repeat+")]"+
+                    return "input"+std::to_string(slot)+"[formula_index("+tag+"IX+"+std::to_string(dx)+","+tag+"IY+"+std::to_string(dy)+",n,"+repeat+")]"+
                         (node.info->inputs[slot]==Kind::Scalar?std::string{}:"."+std::string(1,"xyz"[component]));
                 };
                 if(!linear)body+="float "+tag+"="+texel(0,0)+";\n";
@@ -114,11 +89,11 @@ inline std::string pointwiseExpression(const Node& node,int n,Port var,std::stri
         else if(id=="noise"||id=="fbm"||id=="voronoi"){
             const auto period=std::to_string(integer(q["period"],8,1,256));
             const auto random=std::to_string(seed(q["seed"]))+"u";
-            if(id=="voronoi")expr="float3(cells(uv,"+period+","+random+"))";
-            else expr="float3(fractal(uv,"+period+","+std::to_string(id=="fbm"?integer(q["octaves"],4,1,6):1)+","+random+"))";
+            if(id=="voronoi")expr="float3(pattern_cells(uv,"+period+","+random+"))";
+            else expr="float3(pattern_fractal(uv,"+period+","+std::to_string(id=="fbm"?integer(q["octaves"],4,1,6):1)+","+random+"))";
         }else if(macroMorphId(id)>=0){
             const auto s=macroMorphSpec(id,q);
-            expr="float3(mgMorph(uv,"+std::to_string(s.kind)+","+std::to_string(s.periodU)+","+std::to_string(s.periodV)+","+
+            expr="float3(morph(uv,"+std::to_string(s.kind)+","+std::to_string(s.periodU)+","+std::to_string(s.periodV)+","+
                 literal(s.width)+","+literal(s.jitter)+","+literal(s.density)+","+std::to_string(s.seed)+"u,"+
                 (s.alongU?"true":"false")+","+std::to_string(n)+"))";
         }else if(id=="macroHeight"){
@@ -130,7 +105,7 @@ inline std::string pointwiseExpression(const Node& node,int n,Port var,std::stri
             if(it==names.end())throw std::invalid_argument("unknown GPU pattern");
             const auto palette=texturePatternColors(name);
             auto color=[&](size_t i){const auto& v=palette[std::min(i,palette.size()-1)];return "float3("+literal(float(v[size_t(0)].toDouble()))+","+literal(float(v[size_t(1)].toDouble()))+","+literal(float(v[size_t(2)].toDouble()))+")";};
-            expr="patternValue(uv,"+std::to_string(it-names.begin())+","+std::to_string(integer(q["scale"],8,1,64))+","+std::to_string(seed(q["seed"]))+"u,"+std::to_string(n)+","+(id=="patternMask"?"true":"false")+","+color(0)+","+color(1)+","+color(2)+")";
+            expr="pattern_value(uv,"+std::to_string(it-names.begin())+","+std::to_string(integer(q["scale"],8,1,64))+","+std::to_string(seed(q["seed"]))+"u,"+std::to_string(n)+","+(id=="patternMask"?"true":"false")+","+color(0)+","+color(1)+","+color(2)+")";
         }else if(id=="add")expr="float3("+a()+"+"+b()+")";
         else if(id=="subtract")expr="float3("+a()+"-"+b()+")";
         else if(id=="multiply")expr="float3("+a()+"*"+b()+")";
@@ -147,20 +122,20 @@ inline std::string pointwiseExpression(const Node& node,int n,Port var,std::stri
 inline Source compile(const Program& p,size_t target,int n,bool floatHeight=false){
     require(target<p.nodes.size()&&n>=8&&n<=p.size&&n<=maxBakeSize,"GPU texture resolution must be 8..1024");
     std::vector<bool> needed(p.nodes.size());std::function<void(size_t)> mark=[&](size_t i){if(needed[i])return;needed[i]=true;for(auto j:p.nodes[i].inputs)mark(j);};mark(target);
-    std::string msl="#include <metal_stdlib>\nusing namespace metal;\n"+pointwiseCommon();
+    std::string functions=pointwiseCommon();
     if(floatHeight)require(p.nodes[target].info->output==Kind::Scalar,"height pass requires scalar target");
     // Normal is a terminal typed output. Re-evaluate its scalar DAG at four
     // wrapped neighbors, preserving float precision (no intermediate RGBA8).
     const bool normal=std::string(p.nodes[target].info->id)=="normal";
     const size_t valueTarget=normal?p.nodes[target].inputs[0]:target;
-    msl+="float3 evaluatePoint(float2 uv){\n";
+    functions+="float3 evaluatePoint(float2 uv){\n";
     for(auto i:p.order){
         if(!needed[i]||(normal&&i==target))continue;
         const auto& node=p.nodes[i];
         const auto expr=pointwiseExpression(node,n,[&](size_t j){return "v"+std::to_string(node.inputs[j]);});
-        msl+="float3 v"+std::to_string(i)+"=clamp("+expr+",0.0f,1.0f);\n";
+        functions+="float3 v"+std::to_string(i)+"=clamp("+expr+",0.0f,1.0f);\n";
     }
-    msl+="return v"+std::to_string(valueTarget)+";}\n";
+    functions+="return v"+std::to_string(valueTarget)+";}\n";
     std::string body="const uint n="+std::to_string(n)+"u; if(tid>=n*n)return; uint x=tid%n,y=tid/n; float2 uv=(float2(x,y)+0.5f)/float(n);\n";
     if(normal){
         const auto& q=p.nodes[target].parameters;
@@ -181,13 +156,10 @@ inline Source compile(const Program& p,size_t target,int n,bool floatHeight=fals
     else body+="uint3 rgb=uint3(floor(clamp(result,0.0f,1.0f)*255.0f+0.5f));output[tid]=rgb.x|(rgb.y<<8)|(rgb.z<<16)|0xff000000u;}\n";
     // Same validated numeric program, backend-specific vector spelling and entry ABI.
     // TextureResources uses storage buffer slot 0 => binding 12.
-    auto glsl=msl.substr(msl.find("uint hash3"))+"layout(std430,set=0,binding=12) buffer Result { uint outputPixels[]; };\nvoid main(){uint tid=gl_GlobalInvocationID.x;\n"+body;
-    auto replaceAll=[](std::string& s,const std::string& from,const std::string& to){
-        size_t at=0;while((at=s.find(from,at))!=std::string::npos){s.replace(at,from.size(),to);at+=to.size();}
-    };
-    replaceAll(glsl,"float2","vec2");replaceAll(glsl,"float3","vec3");replaceAll(glsl,"uint3","uvec3");replaceAll(glsl,"int2","ivec2");replaceAll(glsl,"output[tid]","outputPixels[tid]");replaceAll(glsl,"as_type<uint>","floatBitsToUint");
-    msl+="kernel void cs_main(device uint* output [[buffer(0)]],uint tid [[thread_position_in_grid]]){\n"+body;
-    return {std::move(msl),{},std::move(glsl)};
+    auto glsl=functions+"layout(std430,set=0,binding=12) buffer Result { uint outputPixels[]; };\nvoid main(){uint tid=gl_GlobalInvocationID.x;\n"+body;
+    replaceShaderToken(glsl,"output[tid]","outputPixels[tid]");replaceShaderToken(glsl,"as_type<uint>","floatBitsToUint");
+    return {metalSource("#include <metal_stdlib>\nusing namespace metal;\n"+functions+
+        "kernel void cs_main(device uint* output [[buffer(0)]],uint tid [[thread_position_in_grid]]){\n"+body),{},materializedGlsl(std::move(glsl))};
 }
 // Explicit two-pass plan for a terminal neighborhood operation. Scratch
 // contains one float per pixel, reused by the second pass, never quantized.
@@ -374,7 +346,7 @@ inline Source compileMaterializedNode(const Program& p,size_t target,int n){
     else if(op=="hdrBlend")alpha="mix(input0[tid].w,input1[tid].w,input2[tid])";
     else if(op=="hdrSetAlpha")alpha="input1[tid]";
     body+=output==KernelValue::Scalar?"result[tid]=value.x;":"result[tid]=float4(value,"+alpha+");";
-    return materializedKernel(output,types,n,body,isCustomCompute(op)?std::string(custom_compute::shaderHelpers)+(readsCustomResources(node)?custom_compute::resourceShaderHelpers:""):normal||!types.empty()?std::string{}:pointwiseCommon(),isImageSource(op));
+    return materializedKernel(output,types,n,body,isCustomCompute(op)?std::string(useTextureFormula):normal||!types.empty()?std::string{}:pointwiseCommon(),isImageSource(op));
 }
 // Only the known pointwise operations participate. Future neighborhood,
 // sampling or side-effect operations remain materialization boundaries.
