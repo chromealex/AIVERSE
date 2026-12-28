@@ -16,7 +16,7 @@ static bool fault(int n = 40) { return rare && !below(n); }
 
 static std::string three(float size) {
     if (fault()) return below(2) ? "[1,2]" : "{\"x\":1}";
-    return "[" + number(unit() * size) + "," + number(unit() * size) + "," + number(unit() * size) + "]";
+    return joined({"[", number(unit() * size), ",", number(unit() * size), ",", number(unit() * size), "]"});
 }
 
 // The members of one object. `some` leaves a member out half of the time.
@@ -53,7 +53,7 @@ static std::string things() {
         o.some("point", three(1.5f));
         o.some("positionParameter", vector());
         o.some("normal", fault() ? "[0,0,0]" : below(2) ? "[0,1,0]" : three(1));
-        o.some("extent", "[" + number(in(.1f, 1)) + "," + number(in(.1f, 1)) + "," + number(in(.1f, 1)) + "]");
+        o.some("extent", joined({"[", number(in(.1f, 1)), ",", number(in(.1f, 1)), ",", number(in(.1f, 1)), "]"}));
         o.number("radius", .1f, 1);
         return o.done();
     });
@@ -61,7 +61,7 @@ static std::string things() {
 
 static std::string contacts(const Model& m) {
     Object o;
-    o.some("up", fault() ? "[0,0,0]" : "[" + number(unit() * .2f) + ",1," + number(unit() * .2f) + "]");
+    o.some("up", fault() ? "[0,0,0]" : joined({"[", number(unit() * .2f), ",1,", number(unit() * .2f), "]"}));
     o.number("rootAdjust", 0, 1);
     o.number("collisionWeight", 1, 60);
     o.number("maxCorrection", .01f, .3f);
@@ -135,8 +135,8 @@ static void bodyParts(const Model& m, Object& o) {
         j.add("bone", bone(fault() ? any(m) : 0));
         j.number("stiffness", 0, 1);
         if (below(2)) {
-            j.add("min", "[" + number(in(-2, 0)) + "," + number(in(-2, 0)) + "," + number(in(-2, 0)) + "]");
-            j.some("max", "[" + number(in(0, 2)) + "," + number(in(0, 2)) + "," + number(in(0, 2)) + "]");
+            j.add("min", joined({"[", number(in(-2, 0)), ",", number(in(-2, 0)), ",", number(in(-2, 0)), "]"}));
+            j.some("max", joined({"[", number(in(0, 2)), ",", number(in(0, 2)), ",", number(in(0, 2)), "]"}));
         }
         j.some("preferred", three(.5f));
         return j.done();
@@ -292,11 +292,20 @@ static void once(bool faults) {
         ground.ball = mat4::translate({unit(), .3f, unit()});
         ground.there = below(12);
         environment->modelToWorld = below(2) ? mat4{} : mat4::translate({unit() * .1f, 0, unit() * .1f});
-        if (below(2)) p.vectors["v" + std::to_string(below(6))] = {unit() * 2, unit(), unit() * 2};
-        if (!below(3)) p.values["w" + std::to_string(below(4))] = below(20) ? unit() * 1.5f : INFINITY;
+        if (below(2)) {
+            const float3 to{unit() * 2, unit(), unit() * 2};
+            p.vectors["v" + std::to_string(below(6))] = to;
+        }
+        if (!below(3)) {
+            const float to = below(20) ? unit() * 1.5f : INFINITY;
+            p.values["w" + std::to_string(below(4))] = to;
+        }
         if (!below(30)) p.vectors["v0"].x = NAN;
         bindPose(m, pose);
-        for (int i = 0; i < 3; ++i) pose[size_t(below(int(pose.size())))].r = turn();
+        for (int i = 0; i < 3; ++i) {
+            const quat to = turn();
+            pose[size_t(below(int(pose.size())))].r = to;
+        }
         state.pendingTime = float(below(4)) * .03f;
         rig->execute(m, p, pose, world, &state);
         modeldigest::add(pose, loose);
@@ -319,7 +328,8 @@ static void once(bool faults) {
 
 static void shapes() {
     const float3 a{unit(), unit(), unit()}, b{unit() * 2, unit() * 2, unit() * 2}, low{-in(0, 1), -in(0, 1), -in(0, 1)}, high{in(0, 1), in(0, 1), in(0, 1)};
-    const mat4 place = mat4::trs({unit(), unit(), unit()}, below(4) ? turn() : quat{}, {1, 1, 1});
+    const float3 at{unit(), unit(), unit()};
+    const mat4 place = mat4::trs(at, below(4) ? turn() : quat{}, {1, 1, 1});
     const float r = in(0, .8f);
     IKHit h;
     const auto put = [&](bool found) { add(int64_t(found)); add(h.point); add(h.normal); add(h.depth); h = {}; };
@@ -380,5 +390,5 @@ int main(int argc, char** argv) {
     if (argc > 2) state = uint64_t(std::atoll(argv[2]));
     for (int i = 0; i < rounds; ++i) { shapes(); once(i % 2); }
     std::printf("%08x %08x, %d of %d refused\n", hash, loose, refused, rounds);
-    return argc > 1 || hash == 0xa58d012eu ? 0 : 1;
+    return argc > 1 || hash == 0x274f4366u ? 0 : 1;
 }

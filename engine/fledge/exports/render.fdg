@@ -1,5 +1,7 @@
 // C functions of the parts that belong to rendering, effects and views.
 
+use controller as control
+use controller_settings
 use decimate
 use encoding
 use json
@@ -936,4 +938,62 @@ fn _around(h: TouchHost, ray: fn(vec3, vec3) -> touch.TouchHit, ball: fn(vec3, f
 
 @export(nemi_fdg_touch_ball_ball) fn touch_ball_ball(center: vec3, radius: f32, other: vec3, other_radius: f32) -> touch.TouchHit {
 	return touch.ball_ball(center, radius, other, other_radius)
+}
+
+// Controllers (engine/render/AnimationController.h). The host keeps the lists that the settings give, in the order of these calls.
+@export(nemi_fdg_control_read) fn control_read(text: str, clip, node: fn(str) -> int, known: fn(str) -> bool, lengths: [f32], name: fn(str),
+	clips: fn(control.ControlMotion), child: fn(control.ControlChild), state: fn(control.ControlState, str), way: fn(control.ControlWay),
+	condition: fn(control.ControlCondition), layer: fn(control.ControlLayer, str), input: fn(control.ControlInput), trigger: fn(int),
+	mask: fn(controller_settings.ControlMask)) -> ! {
+	let host = controller_settings.ControlHost { clip: clip, node: node, known: known, lengths: lengths }
+	let s = controller_settings.read(json.parse(text)?, host)?
+	let c = s.control
+	for n in s.names { name(n) }
+	for m in c.motions { clips(m) }
+	for k in c.children { child(k) }
+	for i in 0..len(c.states) { state(c.states[i], s.states[i]) }
+	for w in c.ways { way(w) }
+	for k in c.conditions { condition(k) }
+	for i in 0..len(c.layers) { layer(c.layers[i], s.layers[i]) }
+	for i in c.inputs { input(i) }
+	for t in c.triggers { trigger(t) }
+	for m in s.masks { mask(m) }
+}
+
+@export(nemi_fdg_control_start) fn control_start(state: int) -> control.ControlNow {
+	return control.started(state)
+}
+
+// Sets the inputs among `values`. The bits of the answer: layers whose pose the host has to keep now.
+@export(nemi_fdg_control_go_on) fn control_go_on(motions: [control.ControlMotion], children: [control.ControlChild], states: [control.ControlState],
+	ways: [control.ControlWay], conditions: [control.ControlCondition], layers: [control.ControlLayer], inputs: [control.ControlInput], triggers: [int],
+	lengths, values: [f32], now: [control.ControlNow], last: [f32], latched: [u8], scratch: [f32], seconds: f32) -> int {
+	let c = control.Control { motions: motions, children: children, states: states, ways: ways, conditions: conditions, layers: layers, inputs: inputs,
+		triggers: triggers, lengths: lengths, values: values, scratch: scratch }
+	return control.go_on(c, now, last, latched, seconds)
+}
+
+// The steps to the pose of now, or with a layer, 0 and on, to the one that it had when its change was cut.
+@export(nemi_fdg_control_steps) fn control_steps(motions: [control.ControlMotion], children: [control.ControlChild], states: [control.ControlState],
+	layers: [control.ControlLayer], lengths, values: [f32], now: [control.ControlNow], scratch: [f32], cut: int, out: [control.ControlStep]) -> control.ControlPlan {
+	let c = control.Control { motions: motions, children: children, states: states, ways: [], conditions: [], layers: layers, inputs: [], triggers: [],
+		lengths: lengths, values: values, scratch: scratch }
+	return cut<0 ? control.steps(c, now, out) : control.cut_steps(c, cut, now[cut], out)
+}
+
+// The rows of another pose, without the use of shapes.
+@export(nemi_fdg_pose_rest) fn pose_rest(rows, from: [pose.Row]) {
+	pose.rest(rows, from)
+}
+
+// A pose towards another one, with the use of shapes if both have numbers.
+@export(nemi_fdg_pose_towards) fn pose_towards(rows: [pose.Row], numbers: [f32], other: [pose.Row], other_numbers: [f32], part: f32) {
+	pose.towards(pose.Pose { rows: rows, numbers: numbers }, pose.Pose { rows: other, numbers: other_numbers }, part)
+}
+
+// A layer onto a pose: `parts` has the part of each node, or is empty. With `still`, what the layer moves since that is added.
+@export(nemi_fdg_pose_lay) fn pose_lay(rows: [pose.Row], numbers: [f32], layer: [pose.Row], layer_numbers: [f32], still: [pose.Row], still_numbers,
+	parts: [f32], part: f32) {
+	pose.lay(pose.Pose { rows: rows, numbers: numbers }, pose.Pose { rows: layer, numbers: layer_numbers },
+		pose.Pose { rows: still, numbers: still_numbers }, parts, part)
 }

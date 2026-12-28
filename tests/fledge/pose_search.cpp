@@ -45,7 +45,8 @@ static std::string settings(const Model& m, bool faults) {
 }
 
 static Model named(bool faults) {
-    Model m = random(2 + below(12), 1 + below(3), 1 + below(12), false);
+    const int bones = 2 + below(12), clips = 1 + below(3);
+    Model m = random(bones, clips, 1 + below(12), false);
     for (size_t i = 0; i < m.nodes.size(); ++i) m.nodes[i].name = "n" + std::to_string(i);
     for (size_t i = 0; i < m.clips.size(); ++i) {
         m.clips[i].name = "c" + std::to_string(i);
@@ -75,7 +76,8 @@ static void once(bool faults) {
         for (float v : row) add(v);
         for (float& v : row) v += below(3) ? 0 : unit();
         float cost = 0;
-        add(int64_t(db->search(row, below(int(m.clips.size()) + 1) - 1, std::fabs(unit()), cost)));
+        const int clip = below(int(m.clips.size()) + 1) - 1;
+        add(int64_t(db->search(row, clip, std::fabs(unit()), cost)));
         add(cost);
         db->poseFeatures(f.clip, f.time, row);
         for (float v : row) add(v);
@@ -84,7 +86,11 @@ static void once(bool faults) {
     MotionPlayer::reset(play, db);
     Pose pose;
     for (int i = 0; i < 25; ++i) {
-        for (auto& [name, v] : p.vectors) if (!below(4)) v = arrow() * float(below(4));
+        for (auto& [name, v] : p.vectors) {
+            if (below(4)) continue;
+            const float3 to = arrow();
+            v = to * float(below(4));
+        }
         if (faults && !below(20)) p.vectors.erase("c");
         MotionPlayer::update(play, float(below(6)) * .03f, p);
         MotionPlayer::evaluate(play, pose);
@@ -127,5 +133,5 @@ int main(int argc, char** argv) {
     if (argc > 2) state = uint64_t(std::atoll(argv[2]));
     for (int i = 0; i < rounds; ++i) once(i % 3 == 0);
     std::printf("%08x\n", hash);
-    return argc > 1 || hash == 0x8e00a64b ? 0 : 1;
+    return argc > 1 || hash == 0x086acf08u ? 0 : 1;
 }

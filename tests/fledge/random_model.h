@@ -62,7 +62,8 @@ inline Model random(int nodes, int clips, int channels, bool faults) {
     Skin skin;
     for (int i = 0; i < std::min(nodes, 20); ++i) {
         skin.joints.push_back(faults && !below(30) ? -1 : below(nodes));
-        skin.inverseBind.push_back(mat4::trs({unit(), unit(), unit()}, turn(), {1, 1, 1}));
+        const float3 place{unit(), unit(), unit()};
+        skin.inverseBind.push_back(mat4::trs(place, turn(), {1, 1, 1}));
     }
     m.skins.push_back(skin);
     m.meshes.emplace_back();

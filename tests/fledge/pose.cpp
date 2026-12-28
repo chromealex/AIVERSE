@@ -31,7 +31,8 @@ static ProcAnim rule(int nodes) {
 }
 
 static void once(bool faults) {
-    const Model m = random(1 + below(40), 1 + below(5), below(30), faults);
+    const int bones = 1 + below(40), movements = 1 + below(5);
+    const Model m = random(bones, movements, below(30), faults);
     const int nodes = int(m.nodes.size()), clips = int(m.clips.size());
     Pose pose;
     std::vector<mat4> world;
@@ -52,7 +53,8 @@ static void once(bool faults) {
         const int c = below(nodes), b = m.nodes[size_t(c)].parent, a = b < 0 ? -1 : m.nodes[size_t(b)].parent;
         const float far = below(3) ? 1.f : 0.f;
         const float3 target = a >= 0 ? float3{world[size_t(a)].at(0, 3), world[size_t(a)].at(1, 3), world[size_t(a)].at(2, 3)} : float3{};
-        solveTwoBoneIK(m, pose, world, a, b, c, target + float3{unit(), unit(), unit()} * far, {unit(), unit(), unit()}, .5f + unit());
+        const float3 beside{unit(), unit(), unit()}, pole{unit(), unit(), unit()};
+        solveTwoBoneIK(m, pose, world, a, b, c, target + beside * far, pole, .5f + unit());
     }
     add(pose, loose);
     for (const mat4& x : world) add(x, loose);
@@ -71,8 +73,17 @@ static void once(bool faults) {
             }
             case 3: play.stop(layer, float(below(3)) * .2f); break;
             case 4: play.setMask(layer, below(nodes + 1) - 1); break;
-            case 5: play.setBlend(layer, below(clips + 2) - 1, unit() + .5f); break;
-            case 6: play.setAdditive(below(3), below(clips + 2) - 1, unit() + .5f, float(below(3)) * .3f); break;
+            case 5: {
+                const int clip = below(clips + 2) - 1;
+                play.setBlend(layer, clip, unit() + .5f);
+                break;
+            }
+            case 6: {
+                const int on = below(3), clip = below(clips + 2) - 1;
+                const float part = unit() + .5f;
+                play.setAdditive(on, clip, part, float(below(3)) * .3f);
+                break;
+            }
             case 7: add(int64_t(play.seek(layer, unit() * 3))); break;
             default: play.setSpeed(layer, unit() * 2);
         }
@@ -87,7 +98,11 @@ static void once(bool faults) {
     Model baked = m;
     if (prepareAnimationBake(baked, 30, below(4) ? 2048 : 40)) {
         for (float v : baked.baked.pending) add(v);
-        for (int i = 0; i < 5; ++i) add(int64_t(bakedRow(baked, below(clips + 1) - 1, std::fabs(unit()) * 3, below(2))));
+        for (int i = 0; i < 5; ++i) {
+            const int clip = below(clips + 1) - 1;
+            const float time = std::fabs(unit()) * 3;
+            add(int64_t(bakedRow(baked, clip, time, below(2))));
+        }
     }
 
     std::vector<ProcAnim> rules;
@@ -166,5 +181,5 @@ int main(int argc, char** argv) {
     if (argc > 2) state = uint64_t(std::atoll(argv[2]));
     for (int i = 0; i < rounds; ++i) once(i % 2);
     std::printf("%08x %08x\n", hash, loose);
-    return argc > 1 || hash == 0x0c56cc7du ? 0 : 1;
+    return argc > 1 || hash == 0x929c024eu ? 0 : 1;
 }

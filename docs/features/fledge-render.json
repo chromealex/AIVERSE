@@ -188,7 +188,13 @@
     "engine/render/SurfaceLocomotion.h",
     "tests/animation/climbing.inc",
     "tests/animation/contacts.inc",
-    "tests/fledge/rig.cpp"
+    "tests/fledge/rig.cpp",
+    "docs/agent-handoffs/fledge-render-animation-3.md",
+    "engine/fledge/controller.fdg",
+    "engine/fledge/controller_settings.fdg",
+    "engine/render/AnimationController.cpp",
+    "engine/render/AnimationController.h",
+    "tests/fledge/controller.cpp"
   ],
   "traits": {
     "editable": false,

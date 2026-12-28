@@ -253,6 +253,41 @@ fn mix_all(a, b: [Row], t: f32) {
 	}
 }
 
+fn _node_towards(rows: [Row], numbers: [f32], other: [Row], other_numbers: [f32], n: int, t: f32) {
+	let place = rows[n].place
+	let size = rows[n].size
+	rows[n].place = place+(other[n].place-place)*t
+	rows[n].size = size+(other[n].size-size)*t
+	rows[n].turn = between(rows[n].turn, other[n].turn, t)
+	if len(numbers)==0||len(other_numbers)==0 { return }
+	for k in n*ROW+_BENT..(n+1)*ROW { numbers[k] += (other_numbers[k]-numbers[k])*t }
+}
+
+// A pose towards another one, with the use of shapes if both have numbers.
+fn towards(p, other: Pose, t: f32) {
+	for n in 0..min(len(p.rows), len(other.rows)) { _node_towards(p.rows, p.numbers, other.rows, other.numbers, n, t) }
+}
+
+fn _node_added(p, layer, still: Pose, n: int, t: f32) {
+	let to = layer.rows[n]
+	let from = still.rows[n]
+	let turn = between(vec4(0.0, 0.0, 0.0, 1.0), vector.quat_mul(_back(from.turn), to.turn), t)
+	p.rows[n].place = p.rows[n].place+(to.place-from.place)*t
+	p.rows[n].turn = model_draft.unit_turn(vector.quat_mul(p.rows[n].turn, turn))
+	p.rows[n].size = p.rows[n].size+(to.size-from.size)*t
+	if len(p.numbers)==0 { return }
+	for k in n*ROW+_BENT..(n+1)*ROW { p.numbers[k] += (layer.numbers[k]-still.numbers[k])*t }
+}
+
+// A layer onto a pose, by the part of each node if there are such; with `still`, only what the layer moves since that.
+fn lay(p, layer, still: Pose, parts: [f32], part: f32) {
+	for n in 0..len(p.rows) {
+		let t = len(parts)>0 ? part*parts[n] : part
+		if t<=0.0 { continue }
+		if len(still.rows)>0 { _node_added(p, layer, still, n, t) } else { _node_towards(p.rows, p.numbers, layer.rows, layer.numbers, n, t) }
+	}
+}
+
 // A pose on the way from another one to itself: with a part of 0 it is the other. The shapes count only if both have numbers.
 fn come_from(p, other: Pose, part: f32) {
 	for n in 0..min(len(p.rows), len(other.rows)) {

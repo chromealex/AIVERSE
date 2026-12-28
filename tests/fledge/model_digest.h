@@ -27,6 +27,12 @@ template <class T> void putHighFirst(std::string& to, T v) {
     std::memcpy(bytes, &v, sizeof v);
     for (size_t i = sizeof v; i-- > 0;) to += bytes[i];
 }
+// Texts one after another. The parts are made in this order with every compiler, which `+` does not promise.
+inline std::string joined(std::initializer_list<std::string> parts) {
+    std::string out;
+    for (const std::string& part : parts) out += part;
+    return out;
+}
 inline std::string number(float v) {
     char text[32];
     std::snprintf(text, sizeof text, below(4) ? "%.3f" : "%.7g", double(v));

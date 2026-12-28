@@ -10,7 +10,8 @@ Owner: render. Branch `claude/project-thread-nbcijd`, target `6.0.0`. After docs
 - `tests/fledge/rig.cpp`: random rigs with and without faults, bodies, walkers with 3 to 8 legs, a moving floor of the host. Old against new: 49 500
   rigs with five seeds, the same settings, messages and bits (numbers under 1e-30 count as 0).
 
-RESULTS
+Checked on Linux, GCC, Release: `ctest -R "fledge_|animation|motion|unity_anim|retarget|graph"`: all of what can be built here passes. Not built here: what
+needs EGL or GLES headers or a GPU, and five tests that start the `nemimcp` binary.
 
 Speed: docs/fledge/render.md. Everything that runs in a frame is faster than the C++; reading the settings takes 10 microseconds instead of 6.
 
