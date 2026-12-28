@@ -1,0 +1,1218 @@
+// What characters notice of others (engine/mechanics/Senses.h): cones of sight, hearing, traces on the ground, how sure of each target they
+// are, news to allies, searching, disguises and places to hide. Who moves whom is not decided here.
+//
+// Yaw is in turns: 0 looks along +z, +x is to the right. A run of a game is played again from its inputs, so every operation keeps its order.
+use combat
+use real
+use spatial
+use spatial/bvh
+
+const FULL: long = 1000
+const MOST_SCALE: long = 4000
+const MOST_METER: long = 1000000000
+const MOST_AGENTS = 4096
+const MOST_LIST = 64
+const MOST_TICKS: long = 10000000
+const LATEST: long = 0xffffffff
+
+// How sure of a target.
+const UNAWARE = 0
+const SUSPICIOUS = 1
+const SEARCHING = 2
+const ALERT = 3
+
+// By what it was noticed last.
+const NOTHING = 0
+const SIGHT = 1
+const HEARING = 2
+const TRAIL = 3
+const NEWS = 4
+
+// Everything that a tick needs, in words of 8 bytes that are seen as whole numbers and as numbers of the game. First HEAD words, then the
+// lists, each with its place and its length in the head. A place in the world is given by where its three numbers stand.
+struct Row[T] {
+	w: [long]
+	n: [T]
+}
+
+const TICK = 0
+const BEGUN = 1
+const LAST_TICK = 2
+const NEXT_TRACE = 3
+const WATCHERS = 4 // from here on where the list begins, and then how long it is
+const TARGETS = 6
+const NOISES = 8
+const GOALS = 10
+const DISGUISES = 12
+const SPOTS = 14
+const MINDS = 16
+const KNOWN = 18
+const POINTS = 20
+const TRACES = 22
+const NEWS_LIST = 24
+const WORN = 26
+const HIDDEN = 28
+const HEAD = 67
+
+// The rules stand in the head too: numbers, whole numbers.
+const NEAR_RANGE = 30
+const SIGHT_RANGE = 31
+const HALF_ANGLE = 32
+const SIDE_RANGE = 33
+const SIDE_ANGLE = 34
+const MOST_RADIUS = 35
+const TRAIL_RANGE = 36
+const ALERT_RADIUS = 37
+const POINT_RADIUS = 38
+const GOAL_RADIUS = 39
+const ENTER_RANGE = 40
+
+const NEAR_MILLI = 41
+const FAR_MILLI = 42
+const SIDE_MILLI = 43
+const LEAST_SIGHT = 44
+const SIGHT_QUERIES = 45
+const LEAST_HEARD = 46
+const MOST_NOISES = 47
+const HEARING_QUERIES = 48
+const LIFETIME = 49
+const MOST_TRACES = 50
+const LEAST_TRAIL = 51
+const MOST = 52
+const SUSPICIOUS_AT = 53
+const SEARCHING_AT = 54
+const ALERT_AT = 55
+const SIGHT_GAIN = 56
+const HEARING_GAIN = 57
+const TRAIL_GAIN = 58
+const DECAY = 59
+const DECAY_DELAY = 60
+const ALERT_DELAY = 61
+const RECEIVED = 62
+const MOST_NEWS = 63
+const RELAYS = 64
+const GIVES_UP = 65
+const MOST_POINTS = 66
+
+// The lists: how many words one takes, and which. The first is its number, by which the list may come in any order for what is given with
+// each tick; what is kept lies in rising order.
+const WATCHER = 10 // number, team, place, yaw, height of the eyes, how well it sees, hears, follows traces
+const TEAM = 1
+const PLACE = 2
+const YAW = 5
+const EYES = 6
+const SEES = 7
+const HEARS = 8
+const FOLLOWS = 9
+
+const TARGET = 17 // number, team, place, four scales of how well it is seen, zone, actions, disguise, spot, leaves it, leaves traces, how strong
+const LIGHT = 5
+const ZONE = 9
+const ACTIONS = 10 // where they are, how many
+const PUTS_ON = 12
+const ENTERS = 13
+const EXITS = 14
+const TREADS = 15
+const TREAD_MILLI = 16
+
+const NOISE = 8 // number, source, its team, place, radius, loudness
+const SOURCE = 1
+const SOURCE_TEAM = 2
+const NOISE_PLACE = 3
+const RADIUS = 6
+const LOUD = 7
+
+const GOAL = 5 // number, place, spot to look into
+const GOAL_PLACE = 1
+const GOAL_SPOT = 4
+
+const DISGUISE = 10 // number, its own number, scale, scale outside its zones, then teams, zones, actions that give it away: where, how many
+const OWN_NUMBER = 1
+const SCALE = 2
+const SCALE_OUTSIDE = 3
+const TEAMS = 4
+const ZONES = 6
+const GIVEN_AWAY_BY = 8
+
+const SPOT = 6 // number, its own number, place, room
+const SPOT_PLACE = 2
+const ROOM = 5
+
+const MIND = 14 // number, where its targets are, how many; the search: runs, target, place, points: where, how many, next, begun, ends
+const MIND_KNOWN = 1
+const MIND_SEARCH = 3
+const S_TARGET = 4
+const S_PLACE = 5
+const S_POINTS = 8
+const S_NEXT = 10
+const S_BEGUN = 11
+const S_ENDS = 12
+
+const KNOWS = 9 // target, meter, how sure, place, tick of the place, last tick, by what
+const K_METER = 1
+const K_LEVEL = 2
+const K_PLACE = 3
+const K_TICK = 6
+const K_LAST = 7
+const K_SENSE = 8
+
+const POINT = 5 // goal or 0, spot, place
+
+const TRACE = 8 // number, whose, team, place, tick, strength
+const OWNER = 1
+const OWNER_TEAM = 2
+const TRACE_PLACE = 3
+const LAID = 6
+const STRENGTH = 7
+
+const LETTER = 8 // tick to arrive, tick sent, to, from, target, place
+const WEARS = 4 // who, disguise, since, 1 if given away
+const HIDES = 5 // who, spot, since, who knows: where, how many
+
+fn _from(w: [long], list: int) -> int = int(w[list])
+fn _many(w: [long], list: int) -> int = int(w[list+1])
+
+// Where the entry with this number begins, or -1.
+fn _entry(w: [long], list, words: int, id: long) -> int {
+	var low = 0
+	var high = _many(w, list)
+	let first = _from(w, list)
+	while low<high {
+		let middle = (low+high)/2
+		if w[first+words*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<_many(w, list)&&w[first+words*low]==id ? first+words*low : -1
+}
+
+// Is a number in the rising list whose place and length stand at `at`?
+fn _has(w: [long], at: int, id: long) -> bool {
+	var low = int(w[at])
+	let end = low+int(w[at+1])
+	var high = end
+	while low<high {
+		let middle = (low+high)/2
+		if w[middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<end&&w[low]==id
+}
+
+fn _bounded[T: real.Real](n: [T], at: int) -> bool =
+	combat.between(n[at], -combat.FAR, combat.FAR)&&combat.between(n[at+1], -combat.FAR, combat.FAR)&&combat.between(n[at+2], -combat.FAR, combat.FAR)
+
+fn _in(v, low, high: long) -> bool = v>=low&&v<=high
+
+// ---- What is wrong with the rules, "" if nothing.
+fn wrong[T: real.Real](r: Row[T]) -> str {
+	let n = r.n
+	let w = r.w
+	let zero = real.whole(n[SIGHT_RANGE], 0)
+	let half = real.ratio(zero, 1, 2)
+	let far = real.whole(zero, combat.FAR)
+	let long_way = real.whole(zero, 1000)
+	if n[NEAR_RANGE]<zero||n[SIGHT_RANGE]<n[NEAR_RANGE]||far<n[SIGHT_RANGE] { return "sight.nearRange: must be in 0..range (range <= 100000)" }
+	if n[SIDE_RANGE]<zero||far<n[SIDE_RANGE] { return "sight.peripheralRange: must be in 0..100000" }
+	if n[HALF_ANGLE]<zero||n[SIDE_ANGLE]<n[HALF_ANGLE]||half<n[SIDE_ANGLE] { return "sight.halfAngle: must be in 0..peripheralHalfAngle (<= 0.5 turn)" }
+	if !_in(w[NEAR_MILLI], 0, FULL)||!_in(w[FAR_MILLI], 0, FULL)||w[FAR_MILLI]>w[NEAR_MILLI]||!_in(w[SIDE_MILLI], 0, FULL) { return "sight.farMilli: strengths must be 0..1000 with far <= near" }
+	if !_in(w[LEAST_SIGHT], 1, FULL)||w[SIGHT_QUERIES]>MOST_TICKS { return "sight.minMilli: must be 1..1000 (maxQueries <= 10000000)" }
+	if !_in(w[LEAST_HEARD], 1, FULL) { return "hearing.thresholdMilli: must be 1..1000" }
+	if w[MOST_NOISES]>MOST_AGENTS||w[HEARING_QUERIES]>MOST_TICKS { return "hearing.maxNoises: budgets out of range" }
+	if !(zero<n[MOST_RADIUS])||far<n[MOST_RADIUS] { return "hearing.maxRadius: must be in (0,100000]" }
+	if !_in(w[LIFETIME], 1, MOST_TICKS) { return "trail.lifetime: must be 1..10000000 ticks" }
+	if !(zero<n[TRAIL_RANGE])||far<n[TRAIL_RANGE] { return "trail.range: must be in (0,100000]" }
+	if !_in(w[MOST_TRACES], 1, 65536)||!_in(w[LEAST_TRAIL], 1, FULL) { return "trail.maxMarkers: must be 1..65536 (minMilli 1..1000)" }
+	if !_in(w[MOST], 3, MOST_METER) { return "suspicion.maximum: must be 3..1000000000" }
+	if w[SUSPICIOUS_AT]<1||w[SUSPICIOUS_AT]>=w[SEARCHING_AT] { return "suspicion.suspiciousAt: must be >= 1 and below searchingAt" }
+	if w[SEARCHING_AT]>=w[ALERT_AT] { return "suspicion.searchingAt: must be below alertAt" }
+	if w[ALERT_AT]>w[MOST] { return "suspicion.alertAt: must not exceed maximum" }
+	for i in SIGHT_GAIN..TRAIL_GAIN+1 { if !_in(w[i], 0, 1000000) { return "suspicion.sightGain: gains must be 0..1000000" } }
+	if !_in(w[DECAY], 0, MOST_METER)||w[DECAY_DELAY]>MOST_TICKS { return "suspicion.decayPerTick: out of range" }
+	if n[ALERT_RADIUS]<zero||far<n[ALERT_RADIUS] { return "alert.radius: must be in 0..100000" }
+	if !_in(w[ALERT_DELAY], 1, 1000000) { return "alert.delay: must be 1..1000000 ticks" }
+	if !_in(w[RECEIVED], 0, w[MOST]) { return "alert.receivedMilli: must be 0..suspicion.maximum" }
+	if w[MOST_NEWS]>65536 { return "alert.maxPending: must be at most 65536" }
+	if !_in(w[GIVES_UP], 1, MOST_TICKS) { return "search.giveUpTicks: must be 1..10000000" }
+	if !(zero<n[POINT_RADIUS])||long_way<n[POINT_RADIUS] { return "search.pointRadius: must be in (0,1000]" }
+	if n[GOAL_RADIUS]<zero||far<n[GOAL_RADIUS] { return "search.candidateRadius: must be in 0..100000" }
+	if !_in(w[MOST_POINTS], 1, MOST_LIST) { return "search.maxPoints: must be 1..64" }
+	return n[ENTER_RANGE]<zero||long_way<n[ENTER_RANGE] ? "hiding.enterRange: must be in 0..1000" : ""
+}
+
+// Is the list whose place and length stand at `at` in rising order, above 0, and not too long?
+fn _rising(w: [long], at, most: int) -> bool {
+	if w[at+1]>most { return false }
+	var before: long = 0
+	for i in int(w[at])..int(w[at]+w[at+1]) {
+		if w[i]<=before { return false }
+		before = w[i]
+	}
+	return true
+}
+
+fn sound_rules[T: real.Real](r: Row[T]) -> bool {
+	let w = r.w
+	if _many(w, DISGUISES)>MOST_AGENTS||_many(w, SPOTS)>MOST_AGENTS { return false }
+	for i in 0.._many(w, DISGUISES) {
+		let d = _from(w, DISGUISES)+DISGUISE*i
+		if w[d]<=0||w[d+OWN_NUMBER]!=w[d]||!_rising(w, d+TEAMS, MOST_LIST)||!_rising(w, d+ZONES, MOST_LIST)||!_rising(w, d+GIVEN_AWAY_BY, MOST_LIST) { return false }
+		if !_in(w[d+SCALE], 0, MOST_SCALE)||!_in(w[d+SCALE_OUTSIDE], 0, MOST_SCALE) { return false }
+	}
+	for i in 0.._many(w, SPOTS) {
+		let s = _from(w, SPOTS)+SPOT*i
+		if w[s]<=0||w[s+OWN_NUMBER]!=w[s]||!_bounded(r.n, s+SPOT_PLACE)||!_in(w[s+ROOM], 1, MOST_LIST) { return false }
+	}
+	return true
+}
+
+fn _before(w: [long], a, b: int) -> bool {
+	if w[a]!=w[b] { return w[a]<w[b] }
+	if w[a+2]!=w[b+2] { return w[a+2]<w[b+2] }
+	return w[a+4]!=w[b+4] ? w[a+4]<w[b+4] : w[a+3]<w[b+3]
+}
+
+fn _sound_search[T: real.Real](r: Row[T], m: int, last: long) -> bool {
+	let w = r.w
+	let zero = real.whole(r.n[0], 0)
+	let p = m+S_PLACE
+	let many = int(w[m+S_POINTS+1])
+	if w[m+MIND_SEARCH]==0 {
+		return w[m+S_TARGET]==0&&r.n[p]==zero&&r.n[p+1]==zero&&r.n[p+2]==zero&&many==0&&w[m+S_NEXT]==0&&w[m+S_BEGUN]==0&&w[m+S_ENDS]==0
+	}
+	if w[m+S_TARGET]<0||!_bounded(r.n, p)||many==0||many>MOST_LIST||w[m+S_NEXT]>many||w[m+S_BEGUN]>w[m+S_ENDS]||w[m+S_BEGUN]>last { return false }
+	for i in 0..many {
+		let at = int(w[m+S_POINTS])+POINT*i
+		if w[at]<0||w[at+1]<0||!_bounded(r.n, at+2) { return false }
+	}
+	return true
+}
+
+fn _sound_mind[T: real.Real](r: Row[T], m: int, last: long) -> bool {
+	let w = r.w
+	let many = int(w[m+MIND_KNOWN+1])
+	if w[m]<=0||many>MOST_AGENTS+1||!_sound_search(r, m, last) { return false }
+	for i in 0..many {
+		let k = int(w[m+MIND_KNOWN])+KNOWS*i
+		if w[k]<0||!_in(w[k+K_METER], 0, MOST_METER)||w[k+K_LEVEL]>ALERT||w[k+K_SENSE]>NEWS||!_bounded(r.n, k+K_PLACE) { return false }
+		if w[k+K_TICK]>w[k+K_LAST]||w[k+K_LAST]>last { return false }
+	}
+	return true
+}
+
+// Is what is kept from tick to tick sound?
+fn sound_state[T: real.Real](r: Row[T]) -> bool {
+	let w = r.w
+	let last = w[LAST_TICK]
+	let traces = _many(w, TRACES)
+	let letters = _many(w, NEWS_LIST)
+	if w[BEGUN]==0&&(last!=0||_many(w, MINDS)>0||traces>0||w[NEXT_TRACE]!=1||letters>0||_many(w, WORN)>0||_many(w, HIDDEN)>0) { return false }
+	if _many(w, MINDS)>MOST_AGENTS||traces>65536||letters>65536||_many(w, WORN)>MOST_AGENTS||_many(w, HIDDEN)>MOST_AGENTS||w[NEXT_TRACE]<1 { return false }
+	for i in 0.._many(w, MINDS) { if !_sound_mind(r, _from(w, MINDS)+MIND*i, last) { return false } }
+	var before: long = 0
+	for i in 0..traces {
+		let t = _from(w, TRACES)+TRACE*i
+		if w[t]<=before||w[t]>=w[NEXT_TRACE]||w[t+OWNER]<=0||w[t+OWNER_TEAM]<0||!_bounded(r.n, t+TRACE_PLACE)||w[t+LAID]>last||!_in(w[t+STRENGTH], 0, MOST_SCALE) { return false }
+		before = w[t]
+	}
+	for i in 0..letters {
+		let l = _from(w, NEWS_LIST)+LETTER*i
+		if w[l+2]<=0||w[l+3]<=0||w[l+4]<=0||w[l+1]>last||w[l]<=w[l+1]||!_bounded(r.n, l+5)||i>0&&!_before(w, l-LETTER, l) { return false }
+	}
+	for i in 0.._many(w, WORN) {
+		let d = _from(w, WORN)+WEARS*i
+		if w[d]<=0||w[d+1]<=0||w[d+2]>last { return false }
+	}
+	for i in 0.._many(w, HIDDEN) {
+		let h = _from(w, HIDDEN)+HIDES*i
+		if w[h]<=0||w[h+1]<=0||w[h+2]>last||!_rising(w, h+3, MOST_AGENTS) { return false }
+	}
+	return true
+}
+
+// Where the entries of a list are, in rising order of their numbers. Empty with `ok` false if one is not above 0 or there twice.
+struct Order {
+	at: [int]
+	ok: bool
+}
+
+fn _order(w: [long], list, words: int) -> Order {
+	let many = _many(w, list)
+	let first = _from(w, list)
+	let at = array(many, 0)
+	var rising = true
+	for i in 0..many {
+		at[i] = first+words*i
+		if i>0&&w[at[i]]<w[at[i-1]] { rising = false }
+	}
+	if !rising { sort_by(at, i => w[i]) }
+	for i in 0..many { if w[at[i]]<=0||i>0&&w[at[i]]==w[at[i-1]] { return Order { at, ok: false } } }
+	return Order { at, ok: true }
+}
+
+fn _find(w: [long], order: [int], id: long) -> int {
+	var low = 0
+	var high = len(order)
+	while low<high {
+		let middle = (low+high)/2
+		if w[order[middle]]<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(order)&&w[order[low]]==id ? low : -1
+}
+
+fn _sound_given[T: real.Real](r: Row[T], watchers, targets, noises, goals: [int]) -> bool {
+	let w = r.w
+	let n = r.n
+	let zero = real.whole(n[0], 0)
+	for o in watchers {
+		if w[o+TEAM]<0||!_bounded(n, o+PLACE)||!combat.between(n[o+YAW], -1, 1)||!combat.between(n[o+EYES], 0, 100) { return false }
+		for i in SEES..FOLLOWS+1 { if !_in(w[o+i], 0, MOST_SCALE) { return false } }
+	}
+	for t in targets {
+		if w[t+TEAM]<0||!_bounded(n, t+PLACE)||!_in(w[t+TREAD_MILLI], 0, MOST_SCALE)||w[t+ZONE]<0||w[t+ACTIONS+1]>MOST_LIST||w[t+ENTERS]<0||w[t+PUTS_ON]< -1 { return false }
+		for i in LIGHT..ZONE { if !_in(w[t+i], 0, MOST_SCALE) { return false } }
+		if w[t+ENTERS]!=0&&_entry(w, SPOTS, SPOT, w[t+ENTERS])<0||w[t+PUTS_ON]>0&&_entry(w, DISGUISES, DISGUISE, w[t+PUTS_ON])<0 { return false }
+		for i in int(w[t+ACTIONS])..int(w[t+ACTIONS]+w[t+ACTIONS+1]) { if w[i]<=0 { return false } }
+	}
+	for s in noises {
+		if w[s+SOURCE]<0||w[s+SOURCE_TEAM]<0||!_bounded(n, s+NOISE_PLACE)||!(zero<n[s+RADIUS])||n[MOST_RADIUS]<n[s+RADIUS]||!_in(w[s+LOUD], 0, MOST_SCALE) { return false }
+	}
+	for g in goals {
+		if !_bounded(n, g+GOAL_PLACE)||w[g+GOAL_SPOT]<0||w[g+GOAL_SPOT]!=0&&_entry(w, SPOTS, SPOT, w[g+GOAL_SPOT])<0 { return false }
+	}
+	return true
+}
+
+// ---- What one of them notices.
+
+fn _milli[T: real.Real](part, all: T) -> long {
+	let zero = real.whole(all, 0)
+	if !(zero<all) { return zero<part ? FULL : 0 }
+	return min(max(real.steps(part)*FULL/real.steps(all), 0), FULL)
+}
+fn scaled(v, milli: long) -> long = min(v*milli/FULL, MOST_METER)
+
+fn _length[T: real.Real](x, y, z: T) -> T = real.root(x*x+y*y+z*z)
+
+// Zones of sight.
+const NOT_SEEN = 0
+const NEAR = 1
+const AHEAD = 2
+const ASIDE = 3
+
+struct Seen[T] {
+	zone: int
+	far: T
+	base, strength: long
+}
+
+// Ahead it falls from near to far, near it is seen on all sides, aside weakly. The strongest counts; then light, cover, posture and the eyes.
+fn seen[T: real.Real](r: Row[T], o, t: int) -> Seen[T] {
+	let n = r.n
+	let w = r.w
+	let zero = real.whole(n[o], 0)
+	let x = n[t+PLACE]-(n[o+PLACE]+zero)
+	let y = n[t+PLACE+1]-(n[o+PLACE+1]+n[o+EYES])
+	let z = n[t+PLACE+2]-(n[o+PLACE+2]+zero)
+	let far = _length(x, y, z)
+	let s = Seen { zone: NOT_SEEN, far, base: 0, strength: 0 }
+	if n[SIGHT_RANGE]<far&&n[SIDE_RANGE]<far&&n[NEAR_RANGE]<far { return s }
+	let angle = x==zero&&z==zero ? zero : real.size(combat.wrap(real.bearing(x, z)-n[o+YAW]))
+	if !(n[HALF_ANGLE]<angle)&&!(n[SIGHT_RANGE]<far) {
+		let v = !(n[NEAR_RANGE]<far) ? w[NEAR_MILLI] : w[NEAR_MILLI]-(w[NEAR_MILLI]-w[FAR_MILLI])*_milli(far-n[NEAR_RANGE], n[SIGHT_RANGE]-n[NEAR_RANGE])/FULL
+		if v>0 {
+			s.base = v
+			s.zone = AHEAD
+		}
+	}
+	if !(n[NEAR_RANGE]<far)&&w[NEAR_MILLI]>s.base {
+		s.base = w[NEAR_MILLI]
+		s.zone = NEAR
+	}
+	if !(n[SIDE_ANGLE]<angle)&&!(n[SIDE_RANGE]<far)&&w[SIDE_MILLI]>s.base {
+		s.base = w[SIDE_MILLI]
+		s.zone = ASIDE
+	}
+	var v = s.base
+	for i in LIGHT..ZONE { v = min(scaled(v, w[t+i]), FULL) }
+	s.strength = min(scaled(v, w[o+SEES]), FULL)
+	return s
+}
+
+// How loud a noise is at a place, before walls and the ears.
+fn loud[T: real.Real](n: [T], noise, radius: int, loudness: long, x, y, z: T) -> long {
+	let far = _length(x-n[noise], y-n[noise+1], z-n[noise+2])
+	return far<n[radius] ? scaled(loudness, _milli(n[radius]-far, n[radius])) : 0
+}
+
+fn faded(lifetime, laid, strength, tick: long) -> long = tick<laid||tick-laid>=lifetime ? 0 : strength*(lifetime-(tick-laid))/lifetime
+
+fn level(meter, suspicious, searching, alert: long) -> int = meter>=alert ? ALERT : meter>=searching ? SEARCHING : meter>=suspicious ? SUSPICIOUS : UNAWARE
+
+fn _level(w: [long], meter: long) -> int = level(meter, w[SUSPICIOUS_AT], w[SEARCHING_AT], w[ALERT_AT])
+
+fn _hostile(a, b: long) -> bool = a==0||b==0||a!=b
+
+// ---- What changes in a tick. A place is where its numbers stand in the row.
+struct Hit {
+	target: long
+	sight, heard, trail, noise: long
+	seen_at, heard_at, trail_at, told_at: int
+	told: bool
+	told_sent: long
+}
+
+struct Known {
+	target, meter: long
+	level, place: int
+	placed, last: long
+	sense: int
+}
+
+value struct Point {
+	goal, spot: long
+	place: int
+}
+
+struct Search {
+	runs: bool
+	target: long
+	place: int
+	points: [Point]
+	next: int
+	begun, ends: long
+}
+
+struct Mind {
+	known: [Known] // in rising order of the target, as the next
+	hits: [Hit]
+	search: Search
+}
+
+value struct Letter {
+	arrives, sent, to, from, target: long
+	place: int
+}
+
+struct Worn {
+	who, disguise, since: long
+	blown: bool
+}
+
+struct Hidden {
+	who, spot, since: long
+	knows: [long]
+}
+
+fn _no_search() -> Search = Search { runs: false, target: 0, place: 0, points: [], next: 0, begun: 0, ends: 0 }
+
+fn _mind(w: [long], id: long) -> Mind {
+	let out = Mind { known: [], hits: [], search: _no_search() }
+	let m = _entry(w, MINDS, MIND, id)
+	if m<0 { return out }
+	for i in 0..int(w[m+MIND_KNOWN+1]) {
+		let k = int(w[m+MIND_KNOWN])+KNOWS*i
+		push(out.known, Known {
+			target: w[k], meter: w[k+K_METER], level: int(w[k+K_LEVEL]), place: k+K_PLACE, placed: w[k+K_TICK], last: w[k+K_LAST], sense: int(w[k+K_SENSE])
+		})
+	}
+	if w[m+MIND_SEARCH]!=0 {
+		let s = out.search
+		s.runs = true
+		s.target = w[m+S_TARGET]
+		s.place = m+S_PLACE
+		s.next = int(w[m+S_NEXT])
+		s.begun = w[m+S_BEGUN]
+		s.ends = w[m+S_ENDS]
+		for i in 0..int(w[m+S_POINTS+1]) {
+			let p = int(w[m+S_POINTS])+POINT*i
+			push(s.points, Point { goal: w[p], spot: w[p+1], place: p+2 })
+		}
+	}
+	return out
+}
+
+// Where a target stands among the hits, or would.
+fn _hit_at(hits: [Hit], target: long) -> int {
+	var high = len(hits)
+	if high==0||hits[high-1].target<target { return high }
+	var low = 0
+	while low<high {
+		let middle = (low+high)/2
+		if hits[middle].target<target { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn _hit(hits: [Hit], target: long) -> Hit {
+	let at = _hit_at(hits, target)
+	if at==len(hits)||hits[at].target!=target {
+		insert(hits, at, Hit { target, sight: 0, heard: 0, trail: 0, noise: 0, seen_at: 0, heard_at: 0, trail_at: 0, told_at: 0, told: false, told_sent: 0 })
+	}
+	return hits[at]
+}
+
+fn _known_at(known: [Known], target: long) -> int {
+	var low = 0
+	var high = len(known)
+	while low<high {
+		let middle = (low+high)/2
+		if known[middle].target<target { low = middle+1 } else { high = middle }
+	}
+	return low<len(known)&&known[low].target==target ? low : -1
+}
+
+fn _now(h: Hit) -> bool = h.sight>0||h.heard>0||h.trail>0
+
+// The entries near a place, in the order of the list: a tree of boxes if there are many, else all. A metre more covers what rounding takes.
+struct Around {
+	tree: bvh.Tree?
+	all: [long]
+}
+
+fn _around[T: real.Real](r: Row[T], order: [int], place, height, asked: int) -> Around {
+	let many = len(order)
+	if many<32||asked<2 {
+		let all = array(many, long(0))
+		for i in 0..many { all[i] = i }
+		return Around { tree: none, all }
+	}
+	let items: [spatial.Item] = []
+	for i in 0..many {
+		let at = order[i]+place
+		let x = real.steps(r.n[at])
+		let y = real.steps(height<0 ? r.n[at+1] : r.n[at+1]+r.n[order[i]+height])
+		let z = real.steps(r.n[at+2])
+		push(items, spatial.Item { id: i, box: spatial.box(x, y, z, x, y, z) })
+	}
+	return Around { tree: bvh.tree(items), all: [] }
+}
+
+fn _near[T: real.Real](a: Around, x, y, z, range: T) -> [long] {
+	if let t = a.tree {
+		let far = real.steps(range)+65536
+		let px = real.steps(x)
+		let py = real.steps(y)
+		let pz = real.steps(z)
+		return bvh.query(t, spatial.box(px-far, py-far, pz-far, px+far, py+far, pz+far))
+	}
+	return a.all
+}
+
+fn _square[T: real.Real](n: [T], a, b: int) -> T {
+	let x = n[a]-n[b]
+	let y = n[a+1]-n[b+1]
+	let z = n[a+2]-n[b+2]
+	return x*x+y*y+z*z
+}
+
+// The places to look at: where the target was last, then the goals near it, the nearest first.
+fn plan[T: real.Real](r: Row[T], place: int, goals: [int], most: long) -> [Point] {
+	let out = [Point { goal: 0, spot: 0, place }]
+	if most<=1 { return out }
+	let n = r.n
+	let reach = n[GOAL_RADIUS]*n[GOAL_RADIUS]
+	let far: [T] = []
+	for g in goals {
+		let d = _square(n, g+GOAL_PLACE, place)
+		if reach<d||len(far)+1>=most&&!(d<far[len(far)-1]) { continue }
+		var at = len(far)
+		while at>0&&d<far[at-1] { at -= 1 }
+		insert(far, at, d)
+		insert(out, at+1, Point { goal: r.w[g], spot: r.w[g+GOAL_SPOT], place: g+GOAL_PLACE })
+		if len(out)>most {
+			pop(far)
+			pop(out)
+		}
+	}
+	return out
+}
+
+// How much of what is noticed counts, as the target wears a disguise.
+fn disguised(w: [long], disguise, team, zone: long) -> long {
+	let d = _entry(w, DISGUISES, DISGUISE, disguise)
+	if d<0||!_has(w, d+TEAMS, team) { return FULL }
+	return w[d+ZONES+1]==0||_has(w, d+ZONES, zone) ? w[d+SCALE] : w[d+SCALE_OUTSIDE]
+}
+
+fn _worn_at(worn: [Worn], who: long) -> int {
+	var low = 0
+	var high = len(worn)
+	while low<high {
+		let middle = (low+high)/2
+		if worn[middle].who<who { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn _hidden_at(hidden: [Hidden], who: long) -> int {
+	var low = 0
+	var high = len(hidden)
+	while low<high {
+		let middle = (low+high)/2
+		if hidden[middle].who<who { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn _is_hidden(hidden: [Hidden], who: long) -> int {
+	let at = _hidden_at(hidden, who)
+	return at<len(hidden)&&hidden[at].who==who ? at : -1
+}
+
+fn _tell(out: [long], kind: int, watcher, target, value, extra: long) {
+	push(out, kind)
+	push(out, watcher)
+	push(out, target)
+	push(out, value)
+	push(out, extra)
+	out[EVENTS] += 1
+}
+
+// What happened.
+const CHANGED = 0
+const SENT = 1
+const RECEIVED_NEWS = 2
+const DROPPED = 3
+const SEARCH_STARTED = 4
+const SEARCH_UPDATED = 5
+const REACHED = 6
+const FOUND = 7
+const GAVE_UP = 8
+const PUT_ON = 9
+const BLOWN = 10
+const ENTERED = 11
+const REFUSED = 12
+const EXITED = 13
+const REVEALED = 14
+const NOT_HEARD = 15
+
+// What comes out: these counts, five numbers for each event, then what is noticed and what is kept, in the order in which `step` adds it.
+const LOOKED = 0
+const NOT_LOOKED = 1
+const LISTENED = 2
+const NOT_LISTENED = 3
+const NOISES_LEFT = 4
+const EVENTS = 5
+const COUNTS = 6
+
+// One tick. `free` tells if a watcher (its place in the list) can see a target, `heard` how much of a noise comes through, 0 to 1000.
+// Nothing comes out if something is not sound.
+fn step[T: real.Real](r: Row[T], free: fn(int, int) -> bool, heard: fn(int, int) -> long) -> [long] {
+	let w = r.w
+	let n = r.n
+	let tick = w[TICK]
+	let nothing: [long] = []
+	if wrong(r)!=""||!sound_rules(r)||!sound_state(r)||w[BEGUN]!=0&&tick<=w[LAST_TICK] { return nothing }
+	for i in 0..4 { if _many(w, WATCHERS+2*i)>MOST_AGENTS { return nothing } }
+	let given_watchers = _order(w, WATCHERS, WATCHER)
+	let given_targets = _order(w, TARGETS, TARGET)
+	let given_noises = _order(w, NOISES, NOISE)
+	let given_goals = _order(w, GOALS, GOAL)
+	let watchers = given_watchers.at
+	let targets = given_targets.at
+	let goals = given_goals.at
+	if !given_watchers.ok||!given_targets.ok||!given_noises.ok||!given_goals.ok||!_sound_given(r, watchers, targets, given_noises.at, goals) { return nothing }
+	let since = w[BEGUN]!=0 ? w[LAST_TICK] : tick
+	let zero = real.whole(n[0], 0)
+	let out: [long] = [0, 0, 0, 0, 0, 0]
+	let minds: [Mind] = []
+	for o in watchers { push(minds, _mind(w, w[o])) }
+
+	let traces: [int] = []
+	for i in 0.._many(w, TRACES) {
+		let t = _from(w, TRACES)+TRACE*i
+		if tick-w[t+LAID]<w[LIFETIME] { push(traces, t) }
+	}
+	// News that arrive now.
+	let letters: [Letter] = []
+	for i in 0.._many(w, NEWS_LIST) {
+		let l = _from(w, NEWS_LIST)+LETTER*i
+		if w[l]>tick {
+			push(letters, Letter { arrives: w[l], sent: w[l+1], to: w[l+2], from: w[l+3], target: w[l+4], place: l+5 })
+			continue
+		}
+		let to = _find(w, watchers, w[l+2])
+		if to<0 {
+			_tell(out, DROPPED, w[l+3], w[l+4], w[l+2], 0)
+			continue
+		}
+		let h = _hit(minds[to].hits, w[l+4])
+		if !h.told||w[l+1]>h.told_sent {
+			h.told = true
+			h.told_sent = w[l+1]
+			h.told_at = l+5
+		}
+		_tell(out, RECEIVED_NEWS, w[l+2], w[l+4], w[l+3], 0)
+	}
+
+	let worn: [Worn] = []
+	for i in 0.._many(w, WORN) {
+		let d = _from(w, WORN)+WEARS*i
+		push(worn, Worn { who: w[d], disguise: w[d+1], since: w[d+2], blown: w[d+3]!=0 })
+	}
+	let hidden: [Hidden] = []
+	for i in 0.._many(w, HIDDEN) {
+		let h = _from(w, HIDDEN)+HIDES*i
+		push(hidden, Hidden { who: w[h], spot: w[h+1], since: w[h+2], knows: w[int(w[h+3])..int(w[h+3]+w[h+4])] })
+	}
+	let enter = n[ENTER_RANGE]*n[ENTER_RANGE]
+	for t in targets {
+		let id = w[t]
+		if w[t+PUTS_ON]>=0||len(worn)>0 {
+			let at = _worn_at(worn, id)
+			var has = at<len(worn)&&worn[at].who==id
+			if w[t+PUTS_ON]==0&&has {
+				remove(worn, at)
+				has = false
+				_tell(out, PUT_ON, 0, id, 0, 0)
+			} else if w[t+PUTS_ON]>0 {
+				let now = Worn { who: id, disguise: w[t+PUTS_ON], since: tick, blown: false }
+				if has { worn[at] = now } else { insert(worn, at, now) }
+				has = true
+				_tell(out, PUT_ON, 0, id, w[t+PUTS_ON], 0)
+			}
+			if has&&!worn[at].blown {
+				let d = _entry(w, DISGUISES, DISGUISE, worn[at].disguise)
+				if d<0 { return nothing }
+				for i in int(w[t+ACTIONS])..int(w[t+ACTIONS]+w[t+ACTIONS+1]) {
+					if _has(w, d+GIVEN_AWAY_BY, w[i]) {
+						worn[at].blown = true
+						_tell(out, BLOWN, 0, id, w[i], 0)
+						break
+					}
+				}
+			}
+		}
+		let h = _is_hidden(hidden, id)
+		if h>=0 {
+			let spot = _entry(w, SPOTS, SPOT, hidden[h].spot)
+			let away = spot<0||enter<_square(n, t+PLACE, spot+SPOT_PLACE)
+			if w[t+EXITS]!=0||away {
+				_tell(out, EXITED, 0, id, hidden[h].spot, away&&w[t+EXITS]==0 ? 1 : 0)
+				remove(hidden, h)
+			}
+		}
+	}
+
+	// Sight, in the order of watchers and then of targets, as only so many looks are allowed.
+	let crowd = _around(r, targets, PLACE, -1, len(watchers))
+	let sight_range = real.most(n[SIGHT_RANGE], n[SIDE_RANGE])
+	for i in 0..len(watchers) {
+		let o = watchers[i]
+		if w[o+SEES]==0 { continue }
+		for k in _near(crowd, n[o+PLACE], n[o+PLACE+1]+n[o+EYES], n[o+PLACE+2], sight_range) {
+			let t = targets[int(k)]
+			if w[t]==w[o]||!_hostile(w[o+TEAM], w[t+TEAM]) { continue }
+			if len(hidden)>0 {
+				let h = _is_hidden(hidden, w[t])
+				if h>=0&&combat.slot(hidden[h].knows, w[o])>=0 { continue }
+			}
+			let strength = seen(r, o, t).strength
+			if strength<w[LEAST_SIGHT] { continue }
+			if out[LOOKED]>=w[SIGHT_QUERIES] {
+				out[NOT_LOOKED] += 1
+				continue
+			}
+			out[LOOKED] += 1
+			if !free((o-_from(w, WATCHERS))/WATCHER, (t-_from(w, TARGETS))/TARGET) { continue }
+			let h = _hit(minds[i].hits, w[t])
+			h.sight = strength
+			h.seen_at = t+PLACE
+		}
+	}
+	// Who hides now: those who saw it go on seeing it.
+	for t in targets {
+		if w[t+ENTERS]==0 { continue }
+		let spot = _entry(w, SPOTS, SPOT, w[t+ENTERS])
+		var there: long = 0
+		for h in hidden { if h.spot==w[spot] { there += 1 } }
+		if _is_hidden(hidden, w[t])>=0||there>=w[spot+ROOM]||enter<_square(n, t+PLACE, spot+SPOT_PLACE) {
+			_tell(out, REFUSED, 0, w[t], w[spot], 0)
+			continue
+		}
+		let knows: [long] = []
+		for i in 0..len(watchers) {
+			let hits = minds[i].hits
+			let at = _hit_at(hits, w[t])
+			if at<len(hits)&&hits[at].target==w[t]&&hits[at].sight>0 { push(knows, w[watchers[i]]) }
+		}
+		_tell(out, ENTERED, 0, w[t], w[spot], len(knows))
+		insert(hidden, _hidden_at(hidden, w[t]), Hidden { who: w[t], spot: w[spot], since: tick, knows })
+	}
+
+	// Hearing: the loudest first, as only so many noises count.
+	let noises = given_noises.at
+	sort_by(noises, s => -w[s+LOUD])
+	let audible = min(len(noises), int(w[MOST_NOISES]))
+	for i in audible..len(noises) {
+		out[NOISES_LEFT] += 1
+		_tell(out, NOT_HEARD, 0, w[noises[i]+SOURCE], w[noises[i]], 0)
+	}
+	let ears = _around(r, watchers, PLACE, EYES, audible)
+	for i in 0..audible {
+		let s = noises[i]
+		for k in _near(ears, n[s+NOISE_PLACE], n[s+NOISE_PLACE+1], n[s+NOISE_PLACE+2], n[s+RADIUS]) {
+			let o = watchers[int(k)]
+			if w[o+HEARS]==0||w[o]==w[s+SOURCE]||!_hostile(w[o+TEAM], w[s+SOURCE_TEAM]) { continue }
+			let base = loud(n, s+NOISE_PLACE, s+RADIUS, w[s+LOUD], n[o+PLACE]+zero, n[o+PLACE+1]+n[o+EYES], n[o+PLACE+2]+zero)
+			if min(scaled(base, w[o+HEARS]), FULL)<w[LEAST_HEARD] { continue }
+			if out[LISTENED]>=w[HEARING_QUERIES] {
+				out[NOT_LISTENED] += 1
+				continue
+			}
+			out[LISTENED] += 1
+			let through = min(max(heard((o-_from(w, WATCHERS))/WATCHER, (s-_from(w, NOISES))/NOISE), 0), FULL)
+			let strength = min(scaled(scaled(base, through), w[o+HEARS]), FULL)
+			if strength<w[LEAST_HEARD] { continue }
+			let h = _hit(minds[int(k)].hits, w[s+SOURCE])
+			if strength>h.heard||strength==h.heard&&w[s]<h.noise {
+				h.heard = strength
+				h.noise = w[s]
+				h.heard_at = s+NOISE_PLACE
+			}
+		}
+	}
+
+	// Traces: the strongest of each owner.
+	let ground = _around(r, traces, TRACE_PLACE, -1, len(watchers))
+	for i in 0..len(watchers) {
+		let o = watchers[i]
+		if w[o+FOLLOWS]==0 { continue }
+		for k in _near(ground, n[o+PLACE], n[o+PLACE+1], n[o+PLACE+2], n[TRAIL_RANGE]) {
+			let t = traces[int(k)]
+			if w[t+OWNER]==w[o]||!_hostile(w[o+TEAM], w[t+OWNER_TEAM]) { continue }
+			let far = real.root(_square(n, t+TRACE_PLACE, o+PLACE))
+			if n[TRAIL_RANGE]<far { continue }
+			let fresh = scaled(faded(w[LIFETIME], w[t+LAID], w[t+STRENGTH], tick), _milli(n[TRAIL_RANGE]-far, n[TRAIL_RANGE]))
+			let strength = min(scaled(fresh, w[o+FOLLOWS]), FULL)
+			if strength<w[LEAST_TRAIL] { continue }
+			let h = _hit(minds[i].hits, w[t+OWNER])
+			if strength>h.trail {
+				h.trail = strength
+				h.trail_at = t+TRACE_PLACE
+			}
+		}
+	}
+
+	// How sure they are now.
+	let sends: [int] = [] // watcher and where in what it knows
+	for i in 0..len(watchers) {
+		if !_judge(r, watchers[i], minds[i], targets, worn, since, out) { return nothing }
+	}
+	for i in 0..len(watchers) {
+		for k in 0..len(minds[i].known) { if minds[i].known[k].level>=TO_SEND {
+			minds[i].known[k].level = ALERT
+			push(sends, i)
+			push(sends, k)
+		} }
+	}
+	// News to allies that do not know it yet.
+	let old_letters = len(letters)
+	let allies = _around(r, watchers, PLACE, -1, len(sends)/2)
+	let reach = n[ALERT_RADIUS]*n[ALERT_RADIUS]
+	for s in 0..len(sends)/2 {
+		let o = watchers[sends[2*s]]
+		let about = minds[sends[2*s]].known[sends[2*s+1]]
+		if w[o+TEAM]==0 { continue }
+		for k in _near(allies, n[o+PLACE], n[o+PLACE+1], n[o+PLACE+2], n[ALERT_RADIUS]) {
+			let ally = watchers[int(k)]
+			if ally==o||w[ally+TEAM]!=w[o+TEAM]||reach<_square(n, ally+PLACE, o+PLACE) { continue }
+			let known = minds[int(k)].known
+			let at = _known_at(known, about.target)
+			if at>=0&&known[at].level==ALERT { continue }
+			var told = false
+			for l in letters { if l.to==w[ally]&&l.target==about.target { told = true } }
+			if told { continue }
+			if len(letters)>=w[MOST_NEWS] {
+				_tell(out, DROPPED, w[o], about.target, w[ally], 0)
+				continue
+			}
+			let arrives = min(tick+w[ALERT_DELAY], LATEST)
+			if arrives<=tick { return nothing }
+			push(letters, Letter { arrives, sent: tick, to: w[ally], from: w[o], target: about.target, place: about.place })
+			_tell(out, SENT, w[o], about.target, w[ally], 0)
+		}
+	}
+	for i in old_letters..len(letters) {
+		var at = i
+		let l = letters[i]
+		while at>0&&_earlier(l, letters[at-1]) {
+			letters[at] = letters[at-1]
+			at -= 1
+		}
+		letters[at] = l
+	}
+
+	for i in 0..len(watchers) { _look(r, watchers[i], minds[i], targets, goals, hidden, out) }
+
+	return _written(r, out, watchers, minds, targets, traces, letters, worn, hidden)
+}
+
+fn _earlier(a, b: Letter) -> bool {
+	if a.arrives!=b.arrives { return a.arrives<b.arrives }
+	if a.to!=b.to { return a.to<b.to }
+	return a.target!=b.target ? a.target<b.target : a.from<b.from
+}
+
+const TO_SEND = 4 // a level: ALERT, and allies have to hear of it
+
+// How sure one is of each target now. False if there are too many of them.
+fn _judge[T: real.Real](r: Row[T], o: int, m: Mind, targets: [int], worn: [Worn], since: long, out: [long]) -> bool {
+	let w = r.w
+	let tick = w[TICK]
+	let hits = m.hits
+	let before = m.known
+	if len(hits)==0&&len(before)==0 { return true }
+	let known: [Known] = []
+	var i = 0
+	var k = 0
+	while i<len(hits)||k<len(before) {
+		let is_hit = i<len(hits)&&(k==len(before)||hits[i].target<=before[k].target)
+		let was = k<len(before)&&(i==len(hits)||before[k].target<=hits[i].target)
+		let target = was ? before[k].target : hits[i].target
+		let a = was ? before[k] : Known { target, meter: 0, level: UNAWARE, place: 0, placed: 0, last: 0, sense: NOTHING }
+		if was { k += 1 }
+		let old = a.level
+		let cap = target==0 ? w[SEARCHING_AT] : w[MOST]
+		let sought = m.search.runs&&m.search.target==target
+		var sensed = false
+		var told = false
+		if is_hit {
+			let h = hits[i]
+			i += 1
+			sensed = _now(h)
+			told = h.told
+			if sensed {
+				var scale = FULL
+				if target!=0&&len(worn)>0 {
+					let at = _worn_at(worn, target)
+					if at<len(worn)&&worn[at].who==target&&!worn[at].blown {
+						let t = _find(w, targets, target)
+						scale = disguised(w, worn[at].disguise, w[o+TEAM], t<0 ? 0 : w[targets[t]+ZONE])
+					}
+				}
+				let gain = scaled(h.sight*w[SIGHT_GAIN]/FULL+h.heard*w[HEARING_GAIN]/FULL+h.trail*w[TRAIL_GAIN]/FULL, scale)
+				a.meter = min(cap, max(a.meter, min(MOST_METER, a.meter+gain)))
+				a.last = tick
+				a.placed = tick
+				a.place = h.sight>0 ? h.seen_at : h.heard>0 ? h.heard_at : h.trail_at
+				a.sense = h.sight>0 ? SIGHT : h.heard>0 ? HEARING : TRAIL
+			} else if told {
+				a.meter = max(a.meter, min(cap, w[RECEIVED]))
+				a.last = tick
+				if a.sense==NOTHING||h.told_sent>=a.placed {
+					a.place = h.told_at
+					a.placed = h.told_sent
+					a.sense = NEWS
+				}
+			}
+		}
+		if !sensed&&!told {
+			let from = max(since, a.last+w[DECAY_DELAY])
+			if tick>from {
+				let decay = w[DECAY]*(tick-from)
+				let floor = sought&&a.meter>=w[SEARCHING_AT] ? w[SEARCHING_AT] : 0
+				a.meter = decay>=a.meter ? floor : max(floor, a.meter-decay)
+			}
+		}
+		a.level = _level(w, a.meter)
+		if a.level!=old { _tell(out, CHANGED, w[o], target, a.level, old) }
+		if a.level==ALERT&&old!=ALERT&&target!=0&&(sensed||w[RELAYS]!=0) { a.level = TO_SEND }
+		if a.meter>0||sought { push(known, a) }
+	}
+	m.known = known
+	return len(known)<=MOST_AGENTS
+}
+
+fn _start[T: real.Real](r: Row[T], s: Search, place: int, goals: [int]) {
+	s.place = place
+	s.points = plan(r, place, goals, r.w[MOST_POINTS])
+	s.next = 0
+	s.ends = min(r.w[TICK]+r.w[GIVES_UP], LATEST)
+}
+
+// The search of one: at most one point is reached in a tick.
+fn _look[T: real.Real](r: Row[T], o: int, m: Mind, targets, goals: [int], hidden: [Hidden], out: [long]) {
+	let w = r.w
+	let n = r.n
+	let s = m.search
+	let me = w[o]
+	if !s.runs {
+		var best = -1
+		var i = 0
+		for k in 0..len(m.known) {
+			let a = m.known[k]
+			if a.level<SEARCHING||best>=0&&a.meter<=m.known[best].meter { continue }
+			i = _hit_at(m.hits, a.target)
+			if i<len(m.hits)&&m.hits[i].target==a.target&&_now(m.hits[i]) { continue }
+			best = k
+		}
+		if best<0 { return }
+		s.runs = true
+		s.target = m.known[best].target
+		s.begun = w[TICK]
+		_start(r, s, m.known[best].place, goals)
+		_tell(out, SEARCH_STARTED, me, s.target, len(s.points), 0)
+		return
+	}
+	let k = _known_at(m.known, s.target)
+	if k<0 {
+		m.search = _no_search()
+		return
+	}
+	let a = m.known[k]
+	let i = _hit_at(m.hits, s.target)
+	let is_hit = i<len(m.hits)&&m.hits[i].target==s.target
+	if is_hit&&m.hits[i].sight>0&&a.level==ALERT {
+		_tell(out, FOUND, me, s.target, 0, s.next)
+		m.search = _no_search()
+		return
+	}
+	if is_hit&&(_now(m.hits[i])||m.hits[i].told&&!(n[a.place]==n[s.place]&&n[a.place+1]==n[s.place+1]&&n[a.place+2]==n[s.place+2])) {
+		_start(r, s, a.place, goals)
+		_tell(out, SEARCH_UPDATED, me, s.target, len(s.points), 0)
+		return
+	}
+	if s.next<len(s.points) {
+		let p = s.points[s.next]
+		let x = n[o+PLACE]-n[p.place]
+		let z = n[o+PLACE+2]-n[p.place+2]
+		if !(n[POINT_RADIUS]*n[POINT_RADIUS]<x*x+z*z) {
+			_tell(out, REACHED, me, s.target, p.goal, s.next)
+			if p.spot!=0 {
+				for h in hidden {
+					if h.spot!=p.spot||h.who==me { continue }
+					let t = _find(w, targets, h.who)
+					let at = combat.slot(h.knows, me)
+					if t<0||!_hostile(w[o+TEAM], w[targets[t]+TEAM])||at<0 { continue }
+					insert(h.knows, at, me)
+					_tell(out, REVEALED, me, h.who, p.spot, 0)
+				}
+			}
+			s.next += 1
+		}
+	}
+	if s.next>=len(s.points)||w[TICK]>=s.ends {
+		_tell(out, GAVE_UP, me, s.target, 0, s.next)
+		let old = a.level
+		a.meter = min(a.meter, w[SUSPICIOUS_AT])
+		a.level = _level(w, a.meter)
+		m.search = _no_search()
+		if a.level!=old { _tell(out, CHANGED, me, a.target, a.level, old) }
+	}
+}
+
+fn _add(out, list: [long]) { for v in list { push(out, v) } }
+
+// After the events: the number of targets noticed and ten numbers for each. For each watcher how many targets it knows, seven numbers for
+// each, and the search: 1 if it runs, target, place, next, begun, ends, the number of points and three numbers for each. The number of old
+// traces that go and which. The number of new traces and five numbers for each. Letters, disguises and who hides, each after their number.
+fn _written[T: real.Real](r: Row[T], out: [long], watchers: [int], minds: [Mind], targets, traces: [int], letters: [Letter], worn: [Worn], hidden: [Hidden]) -> [long] {
+	let w = r.w
+	let nothing: [long] = []
+	let at = len(out)
+	push(out, 0)
+	var many = _many(w, MINDS)
+	for i in 0..len(watchers) {
+		let m = minds[i]
+		let was = _entry(w, MINDS, MIND, w[watchers[i]])>=0
+		let stays = len(m.known)>0||m.search.runs
+		many += (stays ? 1 : 0)-(was ? 1 : 0)
+		for a in m.known {
+			let k = _hit_at(m.hits, a.target)
+			let is_hit = k<len(m.hits)&&m.hits[k].target==a.target
+			push(out, w[watchers[i]])
+			push(out, a.target)
+			push(out, a.level)
+			push(out, a.meter)
+			push(out, a.place)
+			push(out, a.placed)
+			push(out, a.sense)
+			push(out, is_hit&&m.hits[k].sight>0 ? 1 : 0)
+			push(out, is_hit ? max(m.hits[k].sight, max(m.hits[k].heard, m.hits[k].trail)) : 0)
+			push(out, m.search.runs&&m.search.target==a.target ? 1 : 0)
+			out[at] += 1
+		}
+	}
+	if many>MOST_AGENTS||len(worn)>MOST_AGENTS||len(hidden)>MOST_AGENTS { return nothing }
+	for i in 0..len(watchers) {
+		let m = minds[i]
+		push(out, w[watchers[i]])
+		push(out, len(m.known))
+		for a in m.known {
+			push(out, a.target)
+			push(out, a.meter)
+			push(out, a.level)
+			push(out, a.place)
+			push(out, a.placed)
+			push(out, a.last)
+			push(out, a.sense)
+		}
+		let s = m.search
+		push(out, s.runs ? 1 : 0)
+		if !s.runs { continue }
+		push(out, s.target)
+		push(out, s.place)
+		push(out, s.next)
+		push(out, s.begun)
+		push(out, s.ends)
+		push(out, len(s.points))
+		for p in s.points {
+			push(out, p.goal)
+			push(out, p.spot)
+			push(out, p.place)
+		}
+	}
+
+	// A new trace is laid behind the old ones, and the first one goes if there are too many.
+	let laid: [int] = []
+	for t in targets { if w[t+TREADS]!=0 { push(laid, t) } }
+	if len(laid)>0&&w[NEXT_TRACE]>9223372036854775807-len(laid) { return nothing }
+	let goes = len(laid)==0 ? 0 : max(0, min(len(laid), len(traces)+len(laid)-int(w[MOST_TRACES])))
+	let gone = len(out)
+	push(out, 0)
+	var kept = 0
+	for i in 0.._many(w, TRACES) {
+		let t = _from(w, TRACES)+TRACE*i
+		if kept<len(traces)&&traces[kept]==t {
+			kept += 1
+			if kept>goes { continue }
+		}
+		push(out, i)
+		out[gone] += 1
+	}
+	let skipped = max(0, goes-len(traces))
+	push(out, w[NEXT_TRACE]+len(laid))
+	push(out, len(laid)-skipped)
+	for i in skipped..len(laid) {
+		let t = laid[i]
+		push(out, w[NEXT_TRACE]+i)
+		push(out, w[t])
+		push(out, w[t+TEAM])
+		push(out, t+PLACE)
+		push(out, w[t+TREAD_MILLI])
+	}
+	push(out, len(letters))
+	for l in letters {
+		push(out, l.arrives)
+		push(out, l.sent)
+		push(out, l.to)
+		push(out, l.from)
+		push(out, l.target)
+		push(out, l.place)
+	}
+	push(out, len(worn))
+	for d in worn {
+		push(out, d.who)
+		push(out, d.disguise)
+		push(out, d.since)
+		push(out, d.blown ? 1 : 0)
+	}
+	push(out, len(hidden))
+	for h in hidden {
+		push(out, h.who)
+		push(out, h.spot)
+		push(out, h.since)
+		push(out, len(h.knows))
+		_add(out, h.knows)
+	}
+	return out
+}

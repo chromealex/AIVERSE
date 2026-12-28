@@ -26,6 +26,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | Characters: ground, air, ledges, ladders, walls, water, dashes, ropes, gliding | `locomotion.fdg` | the steps in `mechanics/Locomotion.h`, `LocomotionModes.h` |
 | Close combat: blows, shapes that hit and are hit, dodging, guard, poise, the lock on a target | `combat.fdg` | the steps in `mechanics/Melee.h`, `CombatActions.h` |
 | Attacks on an area that are shown before they strike | `telegraph.fdg` | the steps in `mechanics/Telegraphs.h` |
+| What characters notice: sight, hearing, traces, news to allies, searching, disguises, places to hide | `senses.fdg` | the step in `mechanics/Senses.h` |
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
@@ -60,6 +61,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | PHYSIS, 2500 ticks of tornadoes in random worlds | Fixed 84 to 521 ms, Float 194 to 369 ms | 81 to 332 ms, 107 to 237 ms |
 | PHYSIS, 80 random worlds with tracks in the snow | 164 to 203 ms | 70 to 92 ms |
 | One step of a character, all ways of moving mixed, called from C++ | 0.23 us | 0.26 us (0.24 us with https://github.com/chromealex/fledge/pull/83) |
+| Senses, one tick of 16, 64, 256 watchers and as many targets | Fixed 0.09 ms, 0.38 ms, 3.7 ms | 0.06 ms, 0.32 ms, 3.0 ms |
 | Two shapes that hit or miss | Fixed 0.37 us, Float 0.45 us | 0.32 us, 0.27 us |
 | Whom a blow hits among 1 to 60 bodies, called from C++ | Fixed 0.58 us, Float 0.90 us | 0.98 us, 0.99 us: the shapes of the bodies are copied on the way to Fledge |
 | One tick of the lock on a target, of an attack on an area | Fixed 0.24 us, 0.17 us, Float 0.20 us, 0.21 us | 0.33 us, 0.22 us, 0.26 us, 0.21 us |

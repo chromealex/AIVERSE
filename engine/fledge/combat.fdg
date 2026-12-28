@@ -23,10 +23,10 @@ const SPHERE = 0
 const CAPSULE = 1
 const BOX = 2
 
-fn _between[T: real.Real](v: T, low, high: long) -> bool = !(v<real.whole(v, low))&&!(real.whole(v, high)<v)
+fn between[T: real.Real](v: T, low, high: long) -> bool = !(v<real.whole(v, low))&&!(real.whole(v, high)<v)
 
 fn _inside[T: real.Real](list: [T], at: int, most: long) -> bool =
-	_between(list[at], -most, most)&&_between(list[at+1], -most, most)&&_between(list[at+2], -most, most)
+	between(list[at], -most, most)&&between(list[at+1], -most, most)&&between(list[at+2], -most, most)
 
 fn wrap[T: real.Real](turns: T) -> T {
 	let r = real.steps(turns)%65536
@@ -50,8 +50,8 @@ struct Shape[T] {
 
 fn sound_shape[T: real.Real](n: [T], at, kind: int) -> bool {
 	let zero = real.whole(n[at+RADIUS], 0)
-	if kind<0||kind>BOX||!_inside(n, at+A, FAR)||!_inside(n, at+B, FAR)||!_between(n[at+RADIUS], 0, LARGEST)||!_between(n[at+YAW], -1, 1) { return false }
-	return kind!=BOX||n[at+RADIUS]==zero&&_between(n[at+HALF], 0, LARGEST)&&_between(n[at+HALF+1], 0, LARGEST)&&_between(n[at+HALF+2], 0, LARGEST)
+	if kind<0||kind>BOX||!_inside(n, at+A, FAR)||!_inside(n, at+B, FAR)||!between(n[at+RADIUS], 0, LARGEST)||!between(n[at+YAW], -1, 1) { return false }
+	return kind!=BOX||n[at+RADIUS]==zero&&between(n[at+HALF], 0, LARGEST)&&between(n[at+HALF+1], 0, LARGEST)&&between(n[at+HALF+2], 0, LARGEST)
 }
 
 // A number and its opposite do not round alike, so both ways are kept.
@@ -84,7 +84,7 @@ struct Pose[T] {
 fn _pose[T: real.Real](n: [T], at: int) -> Pose[T] =
 	Pose { x: n[at], y: n[at+1], z: n[at+2], yaw: n[at+3], sine: real.sine(n[at+3]), cosine: real.cosine(n[at+3]) }
 
-fn sound_pose[T: real.Real](n: [T], at: int) -> bool = _inside(n, at, FAR)&&_between(n[at+3], -1, 1)
+fn sound_pose[T: real.Real](n: [T], at: int) -> bool = _inside(n, at, FAR)&&between(n[at+3], -1, 1)
 
 fn _placed[T: real.Real](s: Shape[T], p: Pose[T]) -> Shape[T] {
 	return _turned(Shape {
@@ -109,7 +109,7 @@ fn place[T: real.Real](n, pose, out: [T]) {
 }
 
 fn _near_world[T: real.Real](s: Shape[T]) -> bool =
-	_between(s.ax, -FAR, FAR)&&_between(s.ay, -FAR, FAR)&&_between(s.az, -FAR, FAR)&&_between(s.bx, -FAR, FAR)&&_between(s.by, -FAR, FAR)&&_between(s.bz, -FAR, FAR)
+	between(s.ax, -FAR, FAR)&&between(s.ay, -FAR, FAR)&&between(s.az, -FAR, FAR)&&between(s.bx, -FAR, FAR)&&between(s.by, -FAR, FAR)&&between(s.bz, -FAR, FAR)
 
 // The square of the way from a point to the middle, the line or the box of a shape.
 fn _to_core[T: real.Real](x, y, z: T, s: Shape[T]) -> T {
@@ -533,7 +533,7 @@ struct Crowd[T] {
 
 fn sound_lock[T: real.Real](c: [T], weights: [long]) -> bool {
 	let zero = real.whole(c[0], 0)
-	return zero<c[RANGE]&&!(c[HOLDS]<c[RANGE])&&_between(c[HOLDS], 0, FAR)&&zero<c[WIDE]&&!(real.ratio(zero, 1, 2)<c[WIDE])&&
+	return zero<c[RANGE]&&!(c[HOLDS]<c[RANGE])&&between(c[HOLDS], 0, FAR)&&zero<c[WIDE]&&!(real.ratio(zero, 1, 2)<c[WIDE])&&
 		weights[0]>=0&&weights[0]<=1000000&&weights[1]>=0&&weights[1]<=1000000
 }
 

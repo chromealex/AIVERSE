@@ -17,6 +17,7 @@ use neural_onnx
 use neural_plan
 use real
 use rubble
+use senses
 use snow
 use snow_tracks
 use snow_volume
@@ -830,3 +831,57 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 
 @export(nemi_fdg_telegraph_step) fn telegraph_step(kind: int, numbers: [real.Fix], words, statuses: [long], place: [real.Fix], state: [long], source, team, tick: long, who: [real.Fix], alive, aims: bool, ids: [long], targets: [real.Fix], target_marks: [u8], many: int, hit, out, view: [long]) -> int = telegraph.step(telegraph.Attack { kind, numbers, words, statuses }, telegraph.Run { place, state, source, team }, tick, who, alive, aims, telegraph.Targets { ids, numbers: targets, marks: target_marks, many }, hit, out, view)
 @export(nemi_fdg_telegraph_step_float) fn telegraph_step_float(kind: int, numbers: [real.Float], words, statuses: [long], place: [real.Float], state: [long], source, team, tick: long, who: [real.Float], alive, aims: bool, ids: [long], targets: [real.Float], target_marks: [u8], many: int, hit, out, view: [long]) -> int = telegraph.step(telegraph.Attack { kind, numbers, words, statuses }, telegraph.Run { place, state, source, team }, tick, who, alive, aims, telegraph.Targets { ids, numbers: targets, marks: target_marks, many }, hit, out, view)
+
+// What characters notice of others: senses.fdg for engine/mechanics/Senses.h. The words are given twice, as whole and as real numbers.
+@export(nemi_fdg_senses_scaled) fn senses_scaled(v, milli: long) -> long = senses.scaled(v, milli)
+@export(nemi_fdg_senses_faded) fn senses_faded(lifetime, laid, strength, tick: long) -> long = senses.faded(lifetime, laid, strength, tick)
+@export(nemi_fdg_senses_level) fn senses_level(meter, suspicious, searching, alert: long) -> int = senses.level(meter, suspicious, searching, alert)
+@export(nemi_fdg_senses_disguised) fn senses_disguised(w: [long], disguise, team, zone: long) -> long = senses.disguised(w, disguise, team, zone)
+
+@export(nemi_fdg_senses_wrong) fn senses_wrong(w: [long], n: [real.Fix]) -> str = senses.wrong(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_rules) fn senses_sound_rules(w: [long], n: [real.Fix]) -> bool = senses.sound_rules(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_state) fn senses_sound_state(w: [long], n: [real.Fix]) -> bool = senses.sound_state(senses.Row { w, n })
+// The zone; `out` gets the strength in the zone and the one that counts, `far` the distance.
+@export(nemi_fdg_senses_seen) fn senses_seen(w: [long], n: [real.Fix], watcher, target: int, out: [long], far: [real.Fix]) -> int {
+	let s = senses.seen(senses.Row { w, n }, watcher, target)
+	out[0] = s.base
+	out[1] = s.strength
+	far[0] = s.far
+	return s.zone
+}
+@export(nemi_fdg_senses_loud) fn senses_loud(noise: [real.Fix], loudness: long, x, y, z: real.Fix) -> long = senses.loud(noise, 0, 3, loudness, x, y, z)
+// Three numbers for each point: goal, spot, where its place stands.
+@export(nemi_fdg_senses_plan) fn senses_plan(w: [long], n: [real.Fix], place: int, goals: [int], most: long) -> [long] {
+	let out: [long] = []
+	for p in senses.plan(senses.Row { w, n }, place, goals, most) {
+		push(out, p.goal)
+		push(out, p.spot)
+		push(out, p.place)
+	}
+	return out
+}
+@export(nemi_fdg_senses_step) fn senses_step(w: [long], n: [real.Fix], free: fn(int, int) -> bool, heard: fn(int, int) -> long) -> [long] = senses.step(senses.Row { w, n }, free, heard)
+
+@export(nemi_fdg_senses_wrong_float) fn senses_wrong_float(w: [long], n: [real.Float]) -> str = senses.wrong(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_rules_float) fn senses_sound_rules_float(w: [long], n: [real.Float]) -> bool = senses.sound_rules(senses.Row { w, n })
+@export(nemi_fdg_senses_sound_state_float) fn senses_sound_state_float(w: [long], n: [real.Float]) -> bool = senses.sound_state(senses.Row { w, n })
+// The zone; `out` gets the strength in the zone and the one that counts, `far` the distance.
+@export(nemi_fdg_senses_seen_float) fn senses_seen_float(w: [long], n: [real.Float], watcher, target: int, out: [long], far: [real.Float]) -> int {
+	let s = senses.seen(senses.Row { w, n }, watcher, target)
+	out[0] = s.base
+	out[1] = s.strength
+	far[0] = s.far
+	return s.zone
+}
+@export(nemi_fdg_senses_loud_float) fn senses_loud_float(noise: [real.Float], loudness: long, x, y, z: real.Float) -> long = senses.loud(noise, 0, 3, loudness, x, y, z)
+// Three numbers for each point: goal, spot, where its place stands.
+@export(nemi_fdg_senses_plan_float) fn senses_plan_float(w: [long], n: [real.Float], place: int, goals: [int], most: long) -> [long] {
+	let out: [long] = []
+	for p in senses.plan(senses.Row { w, n }, place, goals, most) {
+		push(out, p.goal)
+		push(out, p.spot)
+		push(out, p.place)
+	}
+	return out
+}
+@export(nemi_fdg_senses_step_float) fn senses_step_float(w: [long], n: [real.Float], free: fn(int, int) -> bool, heard: fn(int, int) -> long) -> [long] = senses.step(senses.Row { w, n }, free, heard)
