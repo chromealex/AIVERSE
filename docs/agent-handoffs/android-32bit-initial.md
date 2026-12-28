@@ -15,3 +15,8 @@ What changed:
 
 Compatibility: the APK grows by the other two native libraries. `["arm64-v8a"]` restores the old size. An AAB is split by Google Play.
 32-bit NEON is not used by `engine/core/simd`: those phones run the scalar reference, with the same results.
+
+Executed (Linux cloud, NDK 27.0.12077973, Release, every engine module, Vulkan on): `libmain.so` for armeabi-v7a links, all of
+its 1288 build steps; `tests/build/build-size/run.sh` PASS; studio-web `buildSize.test.mjs` 2 of 2.
+NOT RUN: an APK or AAB with three ABIs, a start on a 32-bit phone, native Studio, Mac.
+Next: dry run of the Release workflow on the version branch, then the APK on a phone with `adb install --abi armeabi-v7a`.
