@@ -26,6 +26,7 @@ LIBRARIES = {
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
 }
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
+VALUES = re.compile(r"^static (S_\w+ f_\w+\()", re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
 
@@ -64,6 +65,15 @@ def with_likely_loops(code):
     code, count = QUICK.subn(r"\1if (__builtin_expect_with_probability(\2, 1, 1.0)) {", code)
     if not count:
         sys.exit("no loops without checks found in the generated C: has the compiler changed?")
+    return code
+
+
+def with_inlined_values(code):
+    """GCC inlines a function that is not marked only if it is tiny, and a vector or a matrix that a call gives back goes through
+    memory. Marked as in C++, code with vectors takes about two thirds of the time. Clang does this without the mark."""
+    code, count = VALUES.subn(r"static inline \1", code)
+    if not count:
+        sys.exit("no functions with struct results found in the generated C: has the compiler changed?")
     return code
 
 
@@ -117,7 +127,7 @@ def make(name, compiler, folder):
     fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
            "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
-    wide, narrow = (with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
+    wide, narrow = (with_inlined_values(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8"))))
                     for file in (f"{name}.c", f"{name}32.c"))
     code = portable(name, wide, narrow)
     if name != "nemi_fdg":

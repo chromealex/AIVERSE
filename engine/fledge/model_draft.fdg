@@ -185,6 +185,7 @@ struct Texture {
 // The engine around a reader. `picture` gives the number of a picture in the model, or -1.
 struct Host {
 	path: str
+	room: [DraftVertex] // the engine's own memory for the vertices, if their number was known before; or empty
 	warn: fn(str)
 	picture: fn(str, bool) -> int // true: only this file, false: also by other names next to the model
 	exact: fn(str, str) -> int // the number of the picture in exactly that file, with a name, or -1
@@ -658,10 +659,18 @@ fn f32_from(bits: long) -> f32 {
 }
 
 fn vec3_of(b: Bytes) -> vec3! {
-	let x: f32 = f32_of(b)?
-	let y: f32 = f32_of(b)?
-	let z: f32 = f32_of(b)?
-	return vec3(x, y, z)
+	need(b, 12)?
+	b.at += 12
+	return vec3_at(b.data, b.at-12)
+}
+
+// Numbers at a place that is known to be inside: without a result, which takes memory for each number.
+fn f32_at(data: str, at: int) -> f32 {
+	return f32(encoding.from_f32_le(data, at))
+}
+
+fn vec3_at(data: str, at: int) -> vec3 {
+	return vec3(f32_at(data, at), f32_at(data, at+4), f32_at(data, at+8))
 }
 
 // Text up to a zero byte.
@@ -776,7 +785,7 @@ fn number(t: Text) -> bool {
 }
 
 fn no_host(path: str) -> Host {
-	return Host { path: path, warn: s => _nothing(s), picture: (s, only) => -1, exact: (path, name) => -1, has: s => false, text: () => "", decode: (name, repeats) => -1, width: i => 0,
+	return Host { path: path, room: [], warn: s => _nothing(s), picture: (s, only) => -1, exact: (path, name) => -1, has: s => false, text: () => "", decode: (name, repeats) => -1, width: i => 0,
 		pixels: i => "", paint: (i, pixels) => _nothing(pixels), embedded: (i, name, bytes) => _nothing(bytes), texture: t => -1, alias: (name, i) => _nothing(name),
 		dress: (i, m, document, pictures) => m.normals, draw: (name, width, repeats, pixels) => -1 }
 }

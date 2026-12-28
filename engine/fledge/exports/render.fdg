@@ -12,6 +12,9 @@ use macro_screen
 use macro_surface
 use model_draft
 use model_files
+use pose
+use pose_play as plays
+use pose_rules as rules
 use strata
 use strata_seams
 use subsurface
@@ -149,12 +152,18 @@ value struct DraftJoint {
 	dx, dy, dz, dw: f32
 }
 
+// The next corners of triangles, 16 of them or fewer at the end: a call for each would take longer than to read them.
+value struct DraftCorners {
+	count: int
+	a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p: int
+}
+
 // What comes as bytes: lists of i32 and f32, or a name. Those of a mesh, a part, a node or a material come after it.
 enum More { Planes, Branches, Leaves, Clusters, Rows, RowBytes, Baked, Variant, LightName, Light, NodeBends, MeshBends, BendName, Simpler, Looks, Moves, Scatter }
 
 // The engine keeps what it gets.
 struct _Taker {
-	index: fn(int)
+	corners: fn(DraftCorners)
 	mesh: fn(str)
 	part: fn(model_draft.DraftPart)
 	slot: fn(int) // the next joint of the last part
@@ -201,8 +210,22 @@ fn _material(m: model_draft.Material) -> DraftMaterial {
 		eye: m.eye!=none, shadow: m.shadow, vertex_colours: m.vertex_colours, mix_by_alpha: mix.by_alpha }
 }
 
+fn _corners(all: [int], to: fn(DraftCorners)) {
+	let whole = len(all)/16*16
+	var i = 0
+	while i<whole {
+		to(DraftCorners { count: 16, a: all[i], b: all[i+1], c: all[i+2], d: all[i+3], e: all[i+4], f: all[i+5], g: all[i+6], h: all[i+7], i: all[i+8], j: all[i+9], k: all[i+10], l: all[i+11], m: all[i+12], n: all[i+13], o: all[i+14], p: all[i+15] })
+		i += 16
+	}
+	if i<len(all) {
+		let rest = array(16, 0)
+		for k in 0..len(all)-i { rest[k] = all[i+k] }
+		to(DraftCorners { count: len(all)-i, a: rest[0], b: rest[1], c: rest[2], d: rest[3], e: rest[4], f: rest[5], g: rest[6], h: rest[7], i: rest[8], j: rest[9], k: rest[10], l: rest[11], m: rest[12], n: rest[13], o: rest[14], p: rest[15] })
+	}
+}
+
 fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
-	for i in d.indices { to.index(i) }
+	_corners(d.indices, to.corners)
 	for m in d.meshes {
 		to.mesh(m.name)
 		for i in 0..len(m.parts) {
@@ -281,17 +304,23 @@ fn _bytes(all: [int]) -> str {
 	return str(out)
 }
 
-@export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file, path: str, warn: fn(str), picture: fn(str, bool) -> int, exact: fn(str, str) -> int,
+@export(nemi_fdg_model_vertices) fn model_vertices(format: model_files.ModelFormat, file: [u8]) -> int {
+	return model_files.vertices(format, file)
+}
+
+// `room` has the vertices that `nemi_fdg_model_vertices` said, and gets them; without it they are the result.
+@export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file: [u8], path: str, room: [model_draft.DraftVertex], warn: fn(str), picture: fn(str, bool) -> int, exact: fn(str, str) -> int,
 	has: fn(str) -> bool, text: fn() -> str, decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
 	draw: fn(str, int, bool, str) -> int, embedded: fn(int, str, str), texture: fn(DraftTexture, str, str, str) -> int, alias: fn(str, int),
-	dress: fn(int, DraftMaterial, str, str, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
+	dress: fn(int, DraftMaterial, str, str, str) -> int, corners: fn(DraftCorners), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
 	material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint), clip: fn(f32, str), channel: fn(DraftChannel),
 	number: fn(f32), more: fn(More, str)) -> [model_draft.DraftVertex]! {
-	let d = model_files.read(format, file, model_draft.Host { path, warn, picture, exact, has, text, decode, width, pixels, paint, draw, embedded, alias,
+	let d = model_files.read(format, file, model_draft.Host { path, room, warn, picture, exact, has, text, decode, width, pixels, paint, draw, embedded, alias,
 		texture: t => texture(DraftTexture { source: t.source, inside: t.inside, near: t.near, repeats: t.repeats, last: t.last }, t.path, t.name, t.suffix),
 		dress: (i, m, document, pictures) => dress(i, _material(m), m.name, document, _bytes(pictures)) })?
 	if let s = d.sight { _give_sight(s, more) }
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number, more })
+	let vertices = _give(d, _Taker { corners, mesh, part, slot, node, material, skin, joint, clip, channel, number, more })
+	return len(room)>0 ? [] : vertices
 }
 
 @export(nemi_fdg_model_tangents) fn model_tangents(vertices: [model_draft.DraftVertex], indices: [int], first, count: int) {
@@ -648,4 +677,74 @@ fn _tile(heights, normals: [f32], width, height: int, given: bool) -> macro_surf
 @export(nemi_fdg_macro_screen_point) fn macro_screen_point(g: macro_screen.ScreenRaster, p: macro_screen.ScreenPlace, from: [f32], depth: f64,
 	nx, ny, nz, height: f32, out: [f32]) -> bool {
 	return macro_screen.moved(g, p, from, depth, nx, ny, nz, height, out)
+}
+
+// Poses (engine/render/Animation.h). A pose is the engine's own render::NodePose for each node.
+@export(nemi_fdg_pose_sample) fn pose_sample(rows: [pose.Row], numbers: [f32], clip: [pose.ClipTrack], times, values: [f32], threes: [vec3], fours: [vec4],
+	time, weight: f32, mask: [u8], added: bool) {
+	let p = pose.Pose { rows: rows, numbers: numbers }
+	let n = pose.ClipNumbers { times: times, values: values, threes: threes, fours: fours }
+	if added { pose.add(p, clip, n, time, weight) } else { pose.sample(p, clip, n, time, weight, mask) }
+}
+
+@export(nemi_fdg_pose_place) fn pose_place(rows: [pose.Row], parents, order: [int], world: [mat4]) {
+	pose.place(rows, parents, order, world)
+}
+
+@export(nemi_fdg_pose_mix) fn pose_mix(rows, to: [pose.Row], part: f32) {
+	pose.mix_all(rows, to, part)
+}
+
+@export(nemi_fdg_pose_reach) fn pose_reach(rows: [pose.Row], world: [mat4], parents, order: [int], a, b, c: int, target, pole: vec3, weight: f32) {
+	pose.reach(pose.Limb { rows: rows, world: world, parents: parents, order: order }, a, b, c, target, pole, weight)
+}
+
+@export(nemi_fdg_pose_turn_of) fn pose_turn_of(matrix: mat4) -> vec4 {
+	return pose.turn_of(matrix)
+}
+
+// The first row of the table, or with frames the rows of a clip.
+@export(nemi_fdg_pose_bake) fn pose_bake(bind: [pose.Row], parents, order, joints: [int], back, world: [mat4], clip: [pose.ClipTrack], times: [f32],
+	threes: [vec3], fours: [vec4], rate, length: f32, frames: int, out: [vec4]) {
+	let r = pose.Rig { bind: bind, parents: parents, order: order, joints: joints, back: back }
+	let n = pose.ClipNumbers { times: times, values: times, threes: threes, fours: fours }
+	if frames==0 { pose.bake_still(r, world, out) } else { pose.bake(r, clip, n, rate, length, frames, out) }
+}
+
+@export(nemi_fdg_play_start) fn play_start(l: plays.PlayLayer, base: bool, wish: plays.PlayWish, count: int, length: fn(int) -> f32) -> plays.PlayLayer {
+	return plays.play(l, base, wish, plays.Clips { count: count, length: length })
+}
+
+@export(nemi_fdg_play_stop) fn play_stop(l: plays.PlayLayer, base: bool, fade: f32) -> plays.PlayLayer {
+	return plays.stop(l, base, fade)
+}
+
+@export(nemi_fdg_play_seek) fn play_seek(l: plays.PlayLayer, seconds: f32, count: int, length: fn(int) -> f32) -> plays.PlayLayer? {
+	let clips = plays.Clips { count: count, length: length }
+	return seconds-seconds==0.0&&plays.can_seek(l, clips) ? plays.seek(l, seconds, clips) : none
+}
+
+@export(nemi_fdg_play_go_on) fn play_go_on(layers: [plays.PlayLayer], extras: [plays.PlayExtra], seconds: f32, count: int, length: fn(int) -> f32) {
+	plays.go_on(layers, extras, seconds, plays.Clips { count: count, length: length })
+}
+
+@export(nemi_fdg_play_steps) fn play_steps(layers: [plays.PlayLayer], extras: [plays.PlayExtra], count: int, length: fn(int) -> f32, out: [plays.PlayStep]) -> int {
+	return plays.steps(layers, extras, plays.Clips { count: count, length: length }, out)
+}
+
+@export(nemi_fdg_pose_rules) fn pose_rules(list: [rules.PoseRule], now: rules.PoseNow, ages, lifts: [f32], states: [rules.PoseRuleState], rows: [pose.Row],
+	object: mat4) -> mat4 {
+	return rules.apply(list, now, ages, lifts, states, rows, object)
+}
+
+@export(nemi_fdg_play_mix) fn play_mix(l: plays.PlayLayer, clip2: int, part: f32, count: int) -> plays.PlayLayer {
+	return plays.mix(l, clip2, part, count)
+}
+
+@export(nemi_fdg_play_finished) fn play_finished(t: plays.PlayTrack, length: f32) -> bool {
+	return plays.finished(t, length)
+}
+
+@export(nemi_fdg_play_second_time) fn play_second_time(t: plays.PlayTrack, first, second: f32) -> f32 {
+	return plays.second_time(t, first, second)
 }

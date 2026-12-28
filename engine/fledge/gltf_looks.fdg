@@ -3,7 +3,6 @@
 use gltf_data as gltf
 use json
 use json_values as js
-use math
 use model_draft
 use subsurface
 

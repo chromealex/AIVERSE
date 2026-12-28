@@ -2,25 +2,25 @@
 version = "1"
 
 [root]
-decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "decimate" }
+decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:3cfffd1fd2b2a337f6003443d8f97cb34f64fd33", id = "decimate" }
 unwrap = { spec = "git+https://github.com/chromealex/fledge dir:packages/unwrap@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "unwrap" }
 glyphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/glyphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "glyphs" }
 geometry = { spec = "git+https://github.com/chromealex/fledge dir:packages/geometry@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "geometry" }
 grid = { spec = "git+https://github.com/chromealex/fledge dir:packages/grid@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "grid" }
-noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:f4d85ddcd646ef65d72c9fd6e9d7743669e08c84", id = "noise" }
+noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:3cfffd1fd2b2a337f6003443d8f97cb34f64fd33", id = "noise" }
 bignum = { spec = "git+https://github.com/chromealex/fledge dir:packages/bignum@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "bignum" }
 graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "graphs" }
 zstd = { spec = "git+https://github.com/chromealex/fledge dir:packages/zstd@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "zstd" }
 navigation = { spec = "git+https://github.com/chromealex/fledge dir:packages/navigation@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "navigation" }
-spatial = { spec = "git+https://github.com/chromealex/fledge dir:packages/spatial@ref:f4d85ddcd646ef65d72c9fd6e9d7743669e08c84", id = "spatial" }
+spatial = { spec = "git+https://github.com/chromealex/fledge dir:packages/spatial@ref:3cfffd1fd2b2a337f6003443d8f97cb34f64fd33", id = "spatial" }
 
 [[package]]
 id = "decimate"
 name = "decimate"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/decimate"
-rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
-hash = "sha256-3251f776ed27dcbdceb03886adef233bed6505a6f17f9624b347cfd42119bec8"
+rev = "3cfffd1fd2b2a337f6003443d8f97cb34f64fd33"
+hash = "sha256-96f93f0fe0fb9306ec9ee05ce518c0ee0c40e43573fa409db35bb39ce3b4e568"
 
 [[package]]
 id = "unwrap"
@@ -59,7 +59,7 @@ id = "noise"
 name = "noise"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/noise"
-rev = "f4d85ddcd646ef65d72c9fd6e9d7743669e08c84"
+rev = "3cfffd1fd2b2a337f6003443d8f97cb34f64fd33"
 hash = "sha256-caebaa3d2d2798b590d39cee14980b46e1b1afa99baa914233328054b6356cc4"
 
 [[package]]
@@ -99,5 +99,5 @@ id = "spatial"
 name = "spatial"
 source = "git+https://github.com/chromealex/fledge"
 path = "packages/spatial"
-rev = "f4d85ddcd646ef65d72c9fd6e9d7743669e08c84"
+rev = "3cfffd1fd2b2a337f6003443d8f97cb34f64fd33"
 hash = "sha256-3845e2eb2443959ec2582ee9c074a3678f614d3dbf3c0593fa5dc1f2b3ee7e8a"

@@ -93,6 +93,12 @@ struct Taker {
         return keep(std::move(image));
     }
 
+    void corners(const DraftCorners& c) {
+        static_assert(sizeof c == 17 * sizeof(uint32_t));
+        const auto* first = reinterpret_cast<const uint32_t*>(&c.a);
+        m.indices.insert(m.indices.end(), first, first + c.count);
+    }
+
     void part(const DraftPart& p) {
         Primitive out;
         out.firstIndex = uint32_t(p.first_index);
@@ -333,9 +339,11 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
     Taker taker{path, read, warnings, *model};
     {
         const ThreadMemory memory;
+        const fl_arr_u8 data{reinterpret_cast<uint8_t*>(const_cast<char*>(bytes.data())), int64_t(bytes.size())};
+        model->vertices.resize(size_t(nemi_fdg_model_vertices(format, data)));
         fl_arr_DraftVertex vertices{};
         const int status = nemi_fdg_model_file(
-            format, given(bytes), given(path), function<[](Taker& t, fl_str s) { t.warn(text(s)); }>(taker),
+            format, data, given(path), {reinterpret_cast<DraftVertex*>(model->vertices.data()), int64_t(model->vertices.size())}, function<[](Taker& t, fl_str s) { t.warn(text(s)); }>(taker),
             function<[](Taker& t, fl_str s, bool only) { return int32_t(t.picture(text(s), only)); }>(taker),
             function<[](Taker& t, fl_str at, fl_str s) { return int32_t(t.exactly(text(at), text(s))); }>(taker),
             function<[](Taker& t, fl_str s) { return bool(t.read(text(s), t.file)); }>(taker),
@@ -359,7 +367,7 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
             function<[](Taker& t, int32_t i, DraftMaterial m, fl_str s, fl_str json, fl_str pictures) {
                 return int32_t(t.dress(i, m, s, json, text(pictures)));
             }>(taker),
-            function<[](Taker& t, int32_t i) { t.m.indices.push_back(uint32_t(i)); }>(taker),
+            function<[](Taker& t, DraftCorners c) { t.corners(c); }>(taker),
             function<[](Taker& t, fl_str s) { t.m.meshes.emplace_back().name = text(s); }>(taker),
             function<[](Taker& t, DraftPart p) { t.part(p); }>(taker),
             function<[](Taker& t, int32_t j) { t.m.meshes.back().primitives.back().jointPalette.push_back(uint16_t(j)); }>(taker),
@@ -379,8 +387,10 @@ std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const s
             const std::string what = nemi_fdg_error();
             throw std::runtime_error(what.starts_with(path) ? what : path + ": " + what);
         }
-        const auto* first = reinterpret_cast<const ModelVertex*>(vertices.ptr);
-        model->vertices.assign(first, first + vertices.len);
+        if (model->vertices.empty()) {
+            const auto* first = reinterpret_cast<const ModelVertex*>(vertices.ptr);
+            model->vertices.assign(first, first + vertices.len);
+        }
         model->bspVisibility = std::move(taker.seen);
     }
     model->finalize();

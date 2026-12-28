@@ -232,6 +232,7 @@ public:
         };
         r.constraints.clear();
         r.maxEffectorError = r.maxKeyPoseError = r.maxRootError = 0;
+        render::packClip(r.clip);
         render::Pose pose;
         std::vector<render::mat4> world;
         for (size_t f = 0; f < plan.frames.size(); ++f) {
