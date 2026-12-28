@@ -4,6 +4,7 @@
   "owner": "engine",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agent-handoffs/fledge-media-contact.md",
     "docs/agent-handoffs/fledge-media-net-link.md",
     "docs/agent-handoffs/fledge-media-net-message.md",
     "docs/agent-handoffs/fledge-media-sound.md",
@@ -11,14 +12,21 @@
     "docs/agent-handoffs/fledge-media-voice-net.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
+    "docs/contact-sound.md",
     "docs/features/fledge-media.json",
+    "docs/features/material-contact-sound.json",
     "docs/features/reel-video.json",
     "docs/features/voice-chat.json",
     "docs/fledge/media.md",
+    "docs/simd.md",
     "docs/video.md",
     "docs/voice-chat.md",
     "engine/audio/Synth.cpp",
     "engine/audio/Synth.h",
+    "engine/audio/contact/ContactSound.cpp",
+    "engine/audio/contact/ContactSound.h",
+    "engine/audio/contact/ModalShape.cpp",
+    "engine/audio/contact/ModalShape.h",
     "engine/audio/gen/DescribeWords.cpp",
     "engine/audio/gen/GpuNoteRender.h",
     "engine/audio/gen/MusicCompose.cpp",
@@ -29,6 +37,7 @@
     "engine/audio/gen/ProceduralSound.cpp",
     "engine/audio/gen/SoundDescribe.cpp",
     "engine/audio/gen/SoundDescribe.h",
+    "engine/fledge/Contact.cpp",
     "engine/fledge/MovieFile.cpp",
     "engine/fledge/NetLink.cpp",
     "engine/fledge/NetMessage.cpp",
@@ -39,6 +48,8 @@
     "engine/fledge/VideoCodecConfig.cpp",
     "engine/fledge/VoiceNet.cpp",
     "engine/fledge/VoiceSound.cpp",
+    "engine/fledge/contact_modes.fdg",
+    "engine/fledge/contact_sound.fdg",
     "engine/fledge/exports/media.fdg",
     "engine/fledge/generated/VERSION",
     "engine/fledge/generated/nemi_fdg.c",
@@ -79,8 +90,11 @@
     "engine/voice/VoiceRelay.cpp",
     "engine/voice/VoiceRelay.h",
     "platform/cmake/fledge/media.cmake",
+    "skills/world/nemi-contact-sound/SKILL.md",
     "tests/actor/tests.cpp",
+    "tests/audio/contact_sound.cpp",
     "tests/audio/sound_gen_core.cpp",
+    "tests/fledge/contact.cpp",
     "tests/fledge/net.cpp",
     "tests/fledge/net_message.cpp",
     "tests/fledge/sound.cpp",
@@ -102,7 +116,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Generated effects and notes (engine/fledge/sound.fdg), words to effects and music (sound_words.fdg, music.fdg) and the steps of the microphone (voice_sound.fdg) in Fledge behind engine/audio/Synth.h, gen/NoteRender.h, gen/SoundDescribe.h, gen/MusicCompose.h and engine/voice/VoiceDsp.h. Packets of voice, the buffer against jitter and the relay (voice_net.fdg) behind engine/voice/VoiceFormat.h, JitterBuffer.h, VoiceRelay.h. Movies (movie_file.fdg) and codec records (video_codec.fdg) behind engine/video/Mp4.h and CodecConfig.h. Messages over UDP (net_link.fdg), WebSocket and HTTP/1.1 (net_web.fdg), the messages of a match (net_message.fdg) behind engine/net/Protocol.h, BattleProtocol.h, Reliable.h, LatestChannel.h, WebSocket.h and PlainHttp.h. The rest of audio, voice, video, net, platform and xr is still C++.",
+      "note": "Generated effects and notes (engine/fledge/sound.fdg), words to effects and music (sound_words.fdg, music.fdg) and the steps of the microphone (voice_sound.fdg) in Fledge behind engine/audio/Synth.h, gen/NoteRender.h, gen/SoundDescribe.h, gen/MusicCompose.h and engine/voice/VoiceDsp.h. Packets of voice, the buffer against jitter and the relay (voice_net.fdg) behind engine/voice/VoiceFormat.h, JitterBuffer.h, VoiceRelay.h. Movies (movie_file.fdg) and codec records (video_codec.fdg) behind engine/video/Mp4.h and CodecConfig.h. Messages over UDP (net_link.fdg), WebSocket and HTTP/1.1 (net_web.fdg), the messages of a match (net_message.fdg) behind engine/net/Protocol.h, BattleProtocol.h, Reliable.h, LatestChannel.h, WebSocket.h and PlainHttp.h. Sounds of blows and friction (contact_modes.fdg, contact_sound.fdg) behind engine/audio/contact/ModalShape.h and ContactSound.h. The rest of audio, voice, video, net, platform and xr is still C++.",
       "evidence": []
     },
     "architecture": {
@@ -112,7 +126,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "engine/audio/gen/NoteRender.h: noteSpans, renderFrames and packInstruments instead of noteSpan, renderFrame and packInstrument. engine/voice/VoiceDsp.h: denoiseHops instead of denoiseBinUpdate, fftInPlace with two spans; HighPass, VoiceActivity and AutoGain are steps of CaptureChain only. SynthLayer keeps its wave last. MusicPlan::summary is a field; scale and progression follow from the names. engine/video/Mp4.h: the members of Sample are in another order. engine/net/Reliable.h and LatestChannel.h: readPacketHeader, onData and receive take the bytes of a packet instead of a ByteReader; packetBody gives what follows the header. engine/net/WebSocket.h: sha1 and base64 are gone. engine/net/Protocol.h: readCommands, writeCommands and the read and write of NetText are gone. ByteReader has rest and skip.",
+      "note": "engine/audio/gen/NoteRender.h: noteSpans, renderFrames and packInstruments instead of noteSpan, renderFrame and packInstrument. engine/voice/VoiceDsp.h: denoiseHops instead of denoiseBinUpdate, fftInPlace with two spans; HighPass, VoiceActivity and AutoGain are steps of CaptureChain only. SynthLayer keeps its wave last. MusicPlan::summary is a field; scale and progression follow from the names. engine/video/Mp4.h: the members of Sample are in another order. engine/net/Reliable.h and LatestChannel.h: readPacketHeader, onData and receive take the bytes of a packet instead of a ByteReader; packetBody gives what follows the header. engine/net/WebSocket.h: sha1 and base64 are gone. engine/net/Protocol.h: readCommands, writeCommands and the read and write of NetText are gone. ByteReader has rest and skip. engine/audio/contact/ContactSound.h: resonatorBank, Body::omega, decay and pressure are gone, rubbing gives a loop of friction. ModalShape.h: dot and add are gone.",
       "evidence": []
     },
     "skill": {
@@ -147,7 +161,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Linux x64: effects 1.2 times the C++, notes 1.1, a frame of the microphone 0.9. Tables of movies 1.8 times.",
+      "note": "Linux x64: effects 1.2 times the C++, notes 1.1, a frame of the microphone 0.9. Tables of movies 1.8 times. Blows and friction 1.5 times, the analysis of a shape 1.1 times.",
       "evidence": []
     },
     "platforms": {
@@ -172,12 +186,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/sound.cpp, voice_net.cpp, video_file.cpp, net.cpp and net_message.cpp hold the results of the C++; voice_core, audio_sound_gen_core, livepatch_sound_gen.",
+      "note": "tests/fledge/sound.cpp, voice_net.cpp, video_file.cpp, net.cpp, net_message.cpp and contact.cpp hold the results of the C++; voice_core, contact_sound, audio_sound_gen_core, livepatch_sound_gen.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md",
+      "note": "docs/agent-handoffs/fledge-media-sound.md, fledge-media-voice-net.md, fledge-media-video.md, fledge-media-net-link.md, fledge-media-net-message.md, fledge-media-contact.md",
       "evidence": []
     },
     "documentation": {

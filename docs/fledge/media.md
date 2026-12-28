@@ -13,6 +13,7 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
 | Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
 | WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
 | Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
+| Sounds of blows, scraping and rolling: vibrations of a shape, materials, the force, the resonators | `engine/fledge/contact_modes.fdg`, `contact_sound.fdg` | `engine/audio/contact/ModalShape.cpp` and C++ of `ContactSound.cpp`, but for JSON |
 
 ## Measurements and differences
 
@@ -40,3 +41,10 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
 - Messages of a match: ticks without commands are written in 0.45 µs (C++ 0.13) and read in 0.32 µs (0.01), 500 commands (60 KB) in 159 µs
   (114) and 150 µs (78). A refused message leaves the struct as it was; the C++ left half of it there.
 - Sockets, the clock and random numbers of the system stay C++ (`Socket.cpp`, `Udp.cpp`, `Crypto.cpp`): they call the platform.
+- Sounds of contact: the analysis of a shape takes 1.1 times as long as the C++, blows and friction 1.5 times. The sums are added in another
+  order, so the samples differ by less than 1/20 000 of the peak.
+- A cube, a ball, a capsule and a cylinder have pairs of vibrations of the same frequency, and any mix of such a pair is a right answer. The
+  mix comes from the rounding, in the C++ too. It is another one now, and the peak or the friction of these bodies can be louder or
+  quieter (0 to 3 % for a blow on a ball, up to 80 % for the very quiet friction of a small capsule).
+- `GPU-TWIN: exempt` for contact: every sample of a resonator needs the one before; an analysis runs once for each shape when it is loaded.
+- Reading "contact" of audio.json stays C++ (`ContactSound.cpp`) until JSON is Fledge, and so does `PhysicsSound.cpp`, which asks the physics.
