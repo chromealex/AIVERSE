@@ -27,4 +27,4 @@ ground is equal to its SSE2 code (0.55 ms against 0.59 on 512x512 cells). The lo
 ground took 0.28 ms: that needs `fledge build --wide` (https://github.com/chromealex/fledge/pull/77), with which the new code takes 0.30 ms.
 Checked against the C++ with random fields: 18000 steps of heat, 21000 steps of the ground, equal to the bit.
 
-Still slower than before: FLIP and APIC (1.2 to 1.7 times), soft bodies (1.2).
+Third round: FLIP and APIC are as fast as before or faster, soft bodies 1.1 times slower (1.05 with https://github.com/chromealex/fledge/pull/80).

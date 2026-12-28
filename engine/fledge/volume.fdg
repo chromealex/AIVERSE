@@ -191,13 +191,23 @@ fn _color(m: Mesh, list: [BlockRule]) -> bool {
 			used[r.d] = used[r.d]|bit
 		}
 	}
+	// Where the rules of each color go, in the order of the list.
+	var places = map(range(0, COLORS), _ => 0)
+	for k in 0..len(list) { places[colors[k]] += 1 }
+	var at = len(m.rules)
 	for color in 0..COLORS {
-		for k in 0..len(list) {
-			if colors[k]!=color { continue }
-			push(m.rules, list[k])
-			push(m.pulls, 0.0)
-		}
-		if len(m.rules)>m.groups[len(m.groups)-1] { push(m.groups, len(m.rules)) }
+		let many = places[color]
+		places[color] = at
+		at += many
+		if many>0 { push(m.groups, at) }
+	}
+	for r in list {
+		push(m.rules, r)
+		push(m.pulls, 0.0)
+	}
+	for k in 0..len(list) {
+		m.rules[places[colors[k]]] = list[k]
+		places[colors[k]] += 1
 	}
 	return true
 }
@@ -296,15 +306,31 @@ fn _solve(points: [BlockPoint], r: BlockRule, pull, scale: f32) -> f32 {
 
 // All points move at once, away from those that came too near and are no neighbours at rest.
 fn _keep_apart(points: [BlockPoint], apart, near: f32) {
+	// Every point is held against every other: their places in rows of their own.
+	let many = len(points)
+	let xs = array(many, f32(0.0))
+	let ys = array(many, f32(0.0))
+	let zs = array(many, f32(0.0))
+	for i in 0..many {
+		xs[i] = points[i].x
+		ys[i] = points[i].y
+		zs[i] = points[i].z
+	}
+	let least = apart*apart
 	for i in 0..len(points) {
 		let p = points[i]
 		var shift = vec3(0.0, 0.0, 0.0)
 		if p.w>0.0 {
+			let x = p.x
+			let y = p.y
+			let z = p.z
 			for j in 0..len(points) {
+				let dx = x-xs[j]
+				let dy = y-ys[j]
+				let dz = z-zs[j]
+				if dx*dx+dy*dy+dz*dz>=least||i==j { continue }
 				let q = points[j]
 				let away = _place(p)-_place(q)
-				let square = dot(away, away)
-				if i==j||square>=apart*apart { continue }
 				let at_rest = _rest(p)-_rest(q)
 				if dot(at_rest, at_rest)<near { continue }
 				let far = length(away)

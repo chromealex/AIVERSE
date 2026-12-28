@@ -40,24 +40,26 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Heat, settle, 96x32x96 cells | 1.23 ms | 0.6 ms |
 | Soft ground, one step, 512x512 cells | 0.28 ms, 0.59 ms with SSE2 | 0.55 ms (0.30 ms with `--wide`, not in the build yet) |
 | Soft ground, one press of a foot | 9.6 us | 10.4 us |
-| Soft body of 10x10x10 cells, one tick | 6.1 ms | 7.2 ms |
+| Soft body of 10x10x10 cells, one tick | 6.2 ms | 6.8 ms (6.5 ms with https://github.com/chromealex/fledge/pull/80) |
 | 4000 liquid particles, one step | Fixed 12.9 ms, Float 6.3 ms | 13.1 ms, 7.1 ms |
 | Liquid on a lattice of 48x48x48, one step | Fixed 81 ms, Float 40 ms | 28 ms, 22.5 ms |
 | Smoke on the lattice, one step | Fixed 45 ms, Float 19 ms | 11 ms, 10 ms |
-| FLIP, 4096 particles, one step | Fixed 0.40 ms, Float 0.25 ms | 0.47 ms, 0.40 ms |
-| APIC, 4096 particles, one step | Fixed 1.57 ms, Float 1.11 ms | 2.30 ms, 1.88 ms |
+| FLIP, 4096 particles, one step | Fixed 0.39 ms, Float 0.24 ms | 0.29 ms, 0.24 ms |
+| APIC, 4096 particles, one step | Fixed 1.54 ms, Float 1.09 ms | 1.41 ms, 0.87 ms |
 | Surface of 1000 particles on 33x33x29 samples | 178 to 257 ms | 7.7 to 11.3 ms |
 | Cloth of 24x24 cells, one tick | 0.37 ms | 0.375 ms |
 | Debris, 2000 bodies among 1000 boxes, one tick | 10.5 ms | 4.6 ms |
 | Loads of a building of 4000 chunks | 1.46 ms | 1.01 ms |
 | Split of 32x32x32 cells between 32 sites | 2.6 ms | 1.6 ms |
 | PHYSIS, worlds of a random test with all parts | 197 to 236 ms | 213 to 246 ms |
-| One step of a vehicle, all kinds mixed | 0.3 us | 0.5 us |
+| One step of a vehicle, all kinds mixed, called from C++ | 0.3 us | 0.5 us: the step itself takes as long as before, the rest is the way from C++ to Fledge and ends with the C++ |
 | One decision of a driver in traffic | 0.2 us | 0.28 us |
 | Longest ways on foot in a city | 4.8 ms | 3.4 ms |
-| Soft blocks of a random test | 109 to 123 ms | 137 to 160 ms |
-| Network, product of matrices, plain and turned | 2.3 ms, 16.1 ms | 2.3 ms, 18.6 ms |
-| Network, convolution 3x3, 1x1, by channel | 29.3 ms, 11.4 ms, 1.8 ms | 25.9 ms, 18.0 ms, 1.0 ms |
+| Soft blocks of a random test | 13.0 ms | 14.5 ms |
+| Network, product of matrices 256x256, plain and turned | 2.4 ms, 16.1 ms | 1.5 ms, 2.9 ms |
+| Network, convolution 3x3, 1x1, with steps of 2, by channel, transposed | 29.3 ms, 12.0 ms, 13.7 ms, 1.9 ms, 9.3 ms | 20.0 ms, 11.9 ms, 7.2 ms, 1.1 ms, 4.5 ms |
+| Network, softmax, resize, transpose of 262 thousand numbers | 0.88 ms, 2.3 ms, 0.88 ms | 0.84 ms, 0.16 ms, 0.25 ms |
+| Network, whole numbers: product of matrices 128x128, convolution 3x3 | 2.2 ms, 17.4 ms | 0.48 ms, 5.5 ms |
 
 The temperature of one cell costs a call (0.06 us), so code that reads many takes `HeatField::temperatures()` once.
 
@@ -87,6 +89,12 @@ neighbours two at a time.
 
 Do not take big arrays from the system at each call: 0.4 ms for the two of `conduct`. Work with a few rows (`soft_ground.fdg`), or let the
 caller keep them.
+
+Sums that belong together stay in the registers with `f32x4` of the module `simd`: `_tile_wide` in `neural.fdg` holds 32 sums in eight
+vectors. With `f32x8` GCC works on single numbers.
+
+A small function that is called at several places and for every item often stays a call. Write its lines into the loop, or call it at one
+place (`step` in `liquid_flip.fdg`).
 
 A loop with several arrays has one long condition in the C, and GCC then takes the fast copy of the loop for a rare case and makes no
 SIMD of it. `tools/fledge/generate.py` marks these conditions as likely.

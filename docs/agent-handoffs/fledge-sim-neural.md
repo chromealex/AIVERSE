@@ -22,6 +22,10 @@ Results (Linux container, x64, GCC):
   random networks with 24 thousand plans. All equal, except the refusals named above; the C++ crashed on about 1 % of the random networks.
   A plan takes the same time (1.8 ms for all fixtures). `tests/neural/plan_digests.inc` keeps digests of the old C++.
 
+- Speed, second round: every kernel is as fast as its C++ or faster, the numbers are in docs/fledge/sim.md. A convolution and a product of
+  matrices work on tiles of four results times eight columns (`tile`, `Way`); the parts of a convolution are now rows of up to four channels.
+  Equal to the bit with the C++ for all kernels, sizes and parts of a step in random tests of about 8 million numbers.
+
 NOT RUN: `neural_surface`, `neural_mcp`, the GPU twins of the kernels (their code did not change), Metal, WebAssembly, MSVC, macOS, iOS, Android.
 
 Next: data sets, pictures and policies, then the shell of a session.

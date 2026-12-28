@@ -81,8 +81,8 @@ fn fixed(metres: f64) -> int = int(min(max(math.round(metres*65536.0), -10737418
 fn root(v: long) -> long {
 	if v<=0 { return 0 }
 	var r = long(sqrt(f64(v)))
-	while r*r>v { r -= 1 }
-	while (r+1)*(r+1)<=v { r += 1 }
+	while unchecked(r*r)>v { r -= 1 }
+	while unchecked((r+1)*(r+1))<=v { r += 1 }
 	return r
 }
 

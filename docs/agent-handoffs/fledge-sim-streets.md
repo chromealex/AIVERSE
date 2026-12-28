@@ -14,7 +14,8 @@ Results (Linux container, x64, GCC):
 - Old against new side by side with random input, equal to the bit with both numbers of the simulation: 240 thousand steps of vehicles for each
   of two seeds with bad input among them, 60 maps of streets, 400 curved roads, 60 thousand decisions of drivers, 600 ways on foot.
   `tests/fledge/streets.cpp` keeps digests of the old C++ for both.
-@TESTS@
+- CTest: the 16 programs of vehicles, traffic, haptics and shared matches pass, `nemi_tests vehicle` (9103 checks) and `nemi_tests traffic`
+  (31774 checks) too.
 NOT RUN: the whole suite, Metal, WebAssembly, MSVC, macOS, iOS, Android.
 
 Next: the other mechanics (senses, locomotion, perks), tornadoes and tracks in snow.

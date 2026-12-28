@@ -15,7 +15,7 @@ template<class T> struct Step {
     uint32_t kernel = 0, count = 0;
 };
 
-// How many parts of the step can run at the same time: rows of a convolution, else items.
+// How many parts of the step can run at the same time: rows of a convolution (for up to four channels at once), else items.
 uint32_t parts(const Step<float>& s);
 // The parts from..to; several threads may call this for different parts of one step.
 void run(const Step<float>& s, uint32_t from, uint32_t to);
