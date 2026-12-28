@@ -15,7 +15,6 @@
 #include "spatium_gpu_ploc_fixture.h"
 #include "spatium_gpu_cwbvh_fixture.h"
 #include "spatium_gpu45_fixture.h"
-#include "spatium_gpu47_fixture.h"
 #include "spatium_gpu48_fixture.h"
 #include "spatium_gpu49_fixture.h"
 #include "umbra_gpu_fixture.h"
@@ -38,13 +37,9 @@ inline int run(gfx::Device& d) {
             lib::mechanics::resonance::test::run<FloatReal>(d);
             if (only) return 0;
         }
-        // NEMI_SPATIUM_GPU_ONLY=45, 47, 48 or 49 runs only that stage's fixtures (local iteration).
+        // NEMI_SPATIUM_GPU_ONLY=45, 48 or 49 runs only that stage's fixtures (local iteration).
         if(const char* only=std::getenv("NEMI_SPATIUM_GPU_ONLY");only&&std::string(only)=="45"){
             test45::runStage45(d);
-            return 0;
-        }
-        if(const char* only=std::getenv("NEMI_SPATIUM_GPU_ONLY");only&&std::string(only)=="47"){
-            test47::runStage47(d);
             return 0;
         }
         if (const char* only = std::getenv("NEMI_SPATIUM_GPU_ONLY"); !only || std::string(only) == "umbra") {
@@ -147,7 +142,6 @@ inline int run(gfx::Device& d) {
         ploc(d);
         cwbvh(d);
         test45::runStage45(d);
-        test47::runStage47(d);
         test48::runStage48(d);
         test49::runStage49(d);
         return 0;

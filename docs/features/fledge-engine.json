@@ -1614,7 +1614,15 @@
     "engine/render/shaders/land_layers.fdg",
     "engine/render/shaders/land_relief.fdg",
     "engine/render/shaders/macro_chart.fdg",
-    "tests/render/LandVariants.h"
+    "tests/render/LandVariants.h",
+    "tests/fledge/kernels/bodies.fdg",
+    "tests/fledge/kernels/box_trees.fdg",
+    "tests/fledge/kernels/points.fdg",
+    "tests/fledge/kernels/recorded/bodies.txt",
+    "tests/fledge/kernels/recorded/box_trees.txt",
+    "tests/fledge/kernels/recorded/points.txt",
+    "tests/fledge/kernels/recorded/sphere_walks.txt",
+    "tests/fledge/kernels/sphere_walks.fdg"
   ],
   "traits": {
     "editable": false,

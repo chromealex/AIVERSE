@@ -13,7 +13,7 @@ namespace nemi::spatial {
 
 // Exact geometric predicates on double coordinates (every float converts to
 // double exactly): the returned sign is the exact sign of the determinant on
-// every platform (engine/fledge/exact.fdg). Inputs must be finite and below
+// every platform (Fledge package geometry/exact). Inputs must be finite and below
 // ~1e60 in magnitude.
 //
 // orient3d(a,b,c,d) = det[b-a; c-a; d-a]: positive when d lies on the side
@@ -43,7 +43,7 @@ inline int orient2dExact(const P3& a,const P3& b,const P3& c,int i,int j){
 
 } // namespace exact_predicates
 
-// 3D Delaunay tetrahedralization (engine/fledge/delaunay.fdg: Bowyer-Watson with
+// 3D Delaunay tetrahedralization (Fledge package geometry/delaunay: Bowyer-Watson with
 // an infinite vertex / ghost cells for the convex hull) for light probes, volumetric
 // interpolation and meshing.
 //

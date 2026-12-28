@@ -24,10 +24,8 @@ use road_rows
 use road_shapes
 use sealing
 use signing
-use space_rows
 use space_ways
 use spatial
-use spatial/kd
 use sphere_ways
 use vectors
 
@@ -233,29 +231,6 @@ fn _silent(issue: str) {}
 
 @export(nemi_fdg_crowd_beside_float) fn crowd_beside_float(leader, offset: [real.Float], yaw, pitch: real.Float) {
 	crowd_rules.beside(leader, offset, yaw, pitch)
-}
-
-// An R-tree of boxes as space_rows.boxes gives it.
-@export(nemi_fdg_box_tree) fn box_tree(items: [spatial.Item]) -> [int] {
-	return space_rows.boxes(items)
-}
-
-// A kd-tree of points as space_rows.points gives it.
-@export(nemi_fdg_point_tree) fn point_tree(points: [kd.Vec]) -> [f64] {
-	return space_rows.points(points)
-}
-
-@export(nemi_fdg_near_points) fn near_points(points, questions: [kd.Vec], count: int) -> [kd.Neighbor] {
-	return space_rows.nearest(points, questions, count)
-}
-
-// When boxes that move touch. `valid` gets 1 if they are right.
-@export(nemi_fdg_box_contacts) fn box_contacts(movers: [space_rows.Mover], still: [spatial.Item], valid: [int]) -> [space_rows.Contact] {
-	if let found = space_rows.contacts(movers, still) {
-		valid[0] = 1
-		return found
-	}
-	return []
 }
 
 // Content packs, .rpak (engine/pack/Pack.h): pack_file.fdg.

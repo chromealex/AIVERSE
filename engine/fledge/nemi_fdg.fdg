@@ -9,9 +9,9 @@ use bignum/huge
 use contours
 use curves
 use decimate
-use delaunay
+use geometry/delaunay
 use digests
-use exact
+use geometry/exact
 use exports/apps as _apps
 use exports/clients as _clients
 use exports/core as _core
@@ -406,7 +406,7 @@ fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
 	return silhouettes.widths(silhouettes.Mask { pixels: mask, wide: wide, high: high }, count)
 }
 
-// 1, 0 or -1; see exact.fdg. `slow` 1 leaves out the short way for clear cases.
+// 1, 0 or -1; see geometry/exact. `slow` 1 leaves out the short way for clear cases.
 @export(nemi_fdg_exact_side) fn exact_side(a, b, c, d: exact.Spot, slow: int) -> int {
 	return slow==1 ? exact.side_slow(a, b, c, d) : exact.side(a, b, c, d)
 }

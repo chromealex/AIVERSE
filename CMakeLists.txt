@@ -9418,7 +9418,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
         presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists incremental_visibility hzb
         cpu_occlusion swept_events treelet curves shadow_casters portals interest
-        structures44 queries44 lights_jfa44 gpu_builds44_cpu queries45 structures45 structures47)
+        structures44 queries44 lights_jfa44 gpu_builds44_cpu queries45 structures45)
         add_executable(nemi_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(nemi_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
@@ -9431,7 +9431,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     endforeach()
     # Debug builds of the heavier CPU oracles run close to the 60 s default
     # (structures44: 53 s on the Mac Debug gate); give them headroom.
-    set_tests_properties(spatium_structures44 spatium_structures45 spatium_structures47 spatium_queries44 spatium_queries45 PROPERTIES TIMEOUT 240)
+    set_tests_properties(spatium_structures44 spatium_structures45 spatium_queries44 spatium_queries45 PROPERTIES TIMEOUT 240)
     target_link_libraries(nemi_spatium_trees_lists_tests PRIVATE Threads::Threads)
     target_link_libraries(nemi_spatium_structures44_tests PRIVATE nemi_fledge)
     target_link_libraries(nemi_spatium_structures45_tests PRIVATE nemi_fledge)

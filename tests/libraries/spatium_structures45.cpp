@@ -1,9 +1,6 @@
-// SPATIUM stage 45: sparse voxel octree, mesh SDF, SDF primitive BVH, BVH
-// rotations, exact quickhull, solid voxelization + convex decomposition and
-// exact Delaunay/Voronoi, against brute-force oracles. Standalone (headers only).
+// SPATIUM stage 45: sparse voxel octree, mesh SDF, SDF primitive BVH and BVH
+// rotations, against brute-force oracles. Standalone (headers only).
 #include "engine/spatial/BvhRotations.h"
-#include "engine/spatial/ConvexDecomposition.h"
-#include "engine/spatial/Delaunay2.h"
 #include "engine/spatial/MeshSdf.h"
 #include "engine/spatial/SdfPrimitiveBvh.h"
 #include "engine/spatial/SparseVoxelOctree.h"
@@ -108,72 +105,12 @@ static void testBvhRotations(){
     for(uint32_t s:seen)CHECK(s==1);
     std::printf("  BVH rotations: %u passes, %u rotations, SAH proxy %.2f -> %.2f\n",st.passes,st.rotations,before,bvhSurfaceCost(nodes));
 }
-static void testGeometry(){
-
-  std::mt19937 rng(1);
-  // hull vs brute planes
-  for(int it=0;it<200;++it){
-    int n=4+it%40;int R=it%3==0?3:1000;
-    std::uniform_int_distribution<int> u(-R,R);
-    std::vector<HullPoint> p(n);for(auto&q:p)q={u(rng),u(rng),u(rng)};
-    auto h=quickhull3(p);
-    std::set<HullPlane> brute;
-    for(int i=0;i<n;++i)for(int j=0;j<n;++j)for(int k=0;k<n;++k){if(i==j||j==k||i==k)continue;
-      bool pos=false,neg=false;for(int m=0;m<n;++m){auto d=hullOrient(p[i],p[j],p[k],p[m]);pos|=d>0;neg|=d<0;}
-      auto pl=hullFacePlane(p[i],p[j],p[k]);if(pl[0]||pl[1]||pl[2])if(!pos&&neg)brute.insert(pl);}
-    if(h.flat)continue;
-    auto hp=hullPlanes(p,h);
-    CHECK(std::vector<HullPlane>(brute.begin(),brute.end())==hp);
-    // all points inside
-    for(auto&f:h.faces)for(auto&q:p)CHECK(hullOrient(p[f[0]],p[f[1]],p[f[2]],q)<=0);
-  }
-  {std::vector<HullPoint> c;for(int k=0;k<8;++k)c.push_back({k&1?2:0,k&2?2:0,k&4?2:0});c.push_back({1,1,1});
-   auto h=quickhull3(c);CHECK(hullVolume6(c,h)==48);std::printf("  cube vol6=%lld planes=%zu\n",(long long)hullVolume6(c,h),hullPlanes(c,h).size());}
-  // Delaunay vs brute empty circle
-  for(int it=0;it<60;++it){
-    int n=3+it*5;int R=it%4==0?8:5000;std::uniform_int_distribution<int> u(-R,R);
-    std::vector<DelaunayPoint> p(n);for(auto&q:p)q={u(rng),u(rng)};
-    Delaunay2 d;d.build(p);auto t=d.triangles();
-    for(auto&tr:t){CHECK(delaunay_detail::orient(p[tr[0]],p[tr[1]],p[tr[2]])>0);
-      for(int m=0;m<n;++m)CHECK(delaunay_detail::incircle(p[tr[0]],p[tr[1]],p[tr[2]],p[m])<=0);}
-    // Euler: triangles = 2n - 2 - h for unique points in non-degenerate position (check area sum = hull area)
-    // area via 2D hull: sum triangle areas vs hull area by shoelace from fan
-    long long area=0;for(auto&tr:t)area+=delaunay_detail::orient(p[tr[0]],p[tr[1]],p[tr[2]]);
-    // 2D hull area brute: monotone chain
-    std::vector<DelaunayPoint> s=p;std::sort(s.begin(),s.end());s.erase(std::unique(s.begin(),s.end()),s.end());
-    std::vector<DelaunayPoint> H(2*s.size());size_t k=0;
-    for(size_t i=0;i<s.size();++i){while(k>=2&&delaunay_detail::orient(H[k-2],H[k-1],s[i])<=0)--k;H[k++]=s[i];}
-    for(size_t i=s.size()-1,tt=k+1;i>0;--i){while(k>=tt&&delaunay_detail::orient(H[k-2],H[k-1],s[i-1])<=0)--k;H[k++]=s[i-1];}
-    long long ha=0;for(size_t i=1;i+1<k;++i)ha+=delaunay_detail::orient(H[0],H[i],H[i+1]);
-    CHECK(area==ha);
-    if(R==5000){auto f=delaunayFanReference(p);CHECK(f==t);if(f!=t)std::printf("fan %zu vs %zu n=%d\n",f.size(),t.size(),n);}
-    auto cells=d.voronoiCells({-6000,-6000},{6000,6000});
-    double ca=0;for(auto&c:cells){for(size_t i=0;i<c.size();++i){auto&a=c[i];auto&b=c[(i+1)%c.size()];ca+=a[0]*b[1]-a[1]*b[0];}}
-    if(R==5000)CHECK(std::abs(ca/2-144e6)<1);
-  }
-  // voxelize a box mesh and L shape decomposition
-  {
-    std::vector<std::array<float,3>> pos;std::vector<uint32_t> idx;
-    auto box=[&](float x0,float y0,float z0,float x1,float y1,float z1){uint32_t b=uint32_t(pos.size());
-      for(int k=0;k<8;++k)pos.push_back({k&1?x1:x0,k&2?y1:y0,k&4?z1:z0});
-      const uint32_t f[12][3]={{0,2,1},{1,2,3},{4,5,6},{5,7,6},{0,1,4},{1,5,4},{2,6,3},{3,6,7},{0,4,2},{2,4,6},{1,3,5},{3,7,5}};
-      for(auto&t:f)for(int i=0;i<3;++i)idx.push_back(b+t[i]);};
-    box(0,0,0,10,2,2);box(0,2,0,2,10,2);   // L (two touching boxes => internal faces cancel by parity? they coincide; use union shape)
-    VoxelGrid g;g.nx=12;g.ny=12;g.nz=4;g.voxel=1;
-    auto m=snapMeshToVoxels(pos,idx,g);voxelizeSolid(m,g);
-    std::printf("  L voxels=%zu (two boxes, 72 expected)\n",g.count());
-    CHECK(g.count()==72);
-    auto parts=decomposeVoxels(g);
-    std::printf("  parts=%zu\n",parts.size());for(auto&p:parts)std::printf("   part voxels=%zu conc=%.3f verts=%zu\n",p.voxels,p.concavity,p.vertices.size());
-    CHECK(parts.size()==2);
-  }
-  }
 int main(){
     testSvo();
     testMeshSdf();
     testSdfBvh();
     testBvhRotations();
-    testGeometry();
+
     if(failures){std::printf("spatium_structures45: %d FAILURES\n",failures);return 1;}
     std::printf("spatium_structures45: all checks passed\n");
     return 0;

@@ -1,6 +1,6 @@
 #pragma once
 // Delaunay triangulations in the plane and in space, and the exact signs that they rest on. Written in Fledge
-// (delaunay.fdg, exact.fdg). engine/spatial/Delaunay2.h and Tetrahedralization.h are what the engine uses.
+// (packages geometry/delaunay and geometry/exact). Tetrahedralization.h is what the engine uses.
 #include <cstdint>
 #include <span>
 #include <vector>

@@ -1,4 +1,4 @@
-// Which triangles of points lie on the convex hull of their set (engine/spatial/ConvexHull3.h, GpuConvexHull.h): those that have
+// Which triangles of points lie on the convex hull of their set (geometry/hull of the Fledge package on the CPU): those that have
 // no point on one side. 1: seen from outside as (i, j, k), 2: as (i, k, j).
 use wide
 
