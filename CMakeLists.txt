@@ -6216,7 +6216,7 @@ endif()
 if(NEMI_ENABLE_PHYSICS AND NOT EMSCRIPTEN)
     add_library(nemi_place STATIC apps/place/PlaceProtocol.cpp apps/place/PlaceServer.cpp apps/place/PlaceClient.cpp apps/place/PlacePredict.cpp apps/place/PlaceSim.cpp
                 apps/place/PlaceAdmission.cpp apps/place/PlaceLink.cpp)
-    target_link_libraries(nemi_place PUBLIC nemi_net_replica NEMI::physics)
+    target_link_libraries(nemi_place PUBLIC nemi_net_replica NEMI::physics PRIVATE nemi_fledge)
     target_include_directories(nemi_place PUBLIC ${PROJECT_SOURCE_DIR})
 
     # Explicit native performance-acceptance mode for Debug test builds:

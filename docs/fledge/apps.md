@@ -23,6 +23,7 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | Sounds and textures of a built game: IMA ADPCM, TGA and ASTC files, smaller levels, KTX 2.0 | `apps/editor/fledge/game_files.fdg`; WAV from `engine/fledge/sound.fdg` | C++ of `tools/audiopack/AudioPack.cpp` and `tools/nemibuild/TextureCompress.cpp` |
 | Base64 and PNG of the editor and Studio | `engine/fledge/digests.fdg` of the engine | Seven copies in `apps/editor/core` and `apps/studio-native` |
 | The small map of a planet and of a star system: ground, fog, units, orbits, clicks | `engine/fledge/planet_map.fdg` | C++ of `apps/client/MinimapPlanet.cpp` |
+| What a client of the multiplayer place foresees: bodies, steps of others, fading of wrong guesses, pushes, lifts | `engine/fledge/foresight.fdg` | C++ of `apps/place/{PlacePredict,PlaceServer,PlaceProtocol}.cpp` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor
