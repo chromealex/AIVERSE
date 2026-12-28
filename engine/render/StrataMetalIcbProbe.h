@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Explicit backend acceptance probe, not a Renderer3D production packet.
 // The caller owns pipeline, pass, material/uniform bindings and source
@@ -156,4 +156,4 @@ private:
     MetalIcbArguments arguments_;
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

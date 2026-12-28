@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-L = 'libraries/include/aiverselib/'
+L = 'libraries/include/nemilib/'
 TEST = 'tests/libraries/policy_mechanics_tests.cpp'
 
 # id: (source, category, area, summary, title, body lines, limits, aliases, deps)
@@ -23,7 +23,7 @@ P = {
    'Use `pose.eye`, `pose.lookAt`, `pose.fov` for the host camera.'],
   'LENS (engine/render/CameraBehavior.h, docs/camera-behaviors.md) owns view cameras: register this boom as a LENS body (`shoulder`) and an ECS rig mode before using it in a game - not done yet. No collision with moving bodies unless the sweep reports them.',
   'third person camera follow camera orbit camera boom shoulder obstacle avoidance aim camera камера от третьего лица плечо камера препятствия', []),
- 'nav-links': ('libraries/include/aiverselib/bots/NavLinks.h', 'ai', 'F2',
+ 'nav-links': ('libraries/include/nemilib/bots/NavLinks.h', 'ai', 'F2',
   'Off-mesh navigation links (jump, drop, ladder, climb, door, teleport) planned together with any walking mesh, link traversal over ticks, cover spot generation from boxes',
   'Off-mesh navigation links and cover generation',
   ['Describe links as data (`NavLink`: from, to, kind, cost, bidirectional, traverseTicks, arcHeight, enabled).',
@@ -33,7 +33,7 @@ P = {
    'Persist LinkTraversal with mechanics::save/load (kind 201).'],
   'Links are not extracted from geometry automatically; the planner calls meshCost for node pairs (fine for hundreds of links).',
   'offmesh off-mesh link navlink jump link ladder door teleport navmesh links cover generation cover points ссылки навмеш прыжок лестница дверь укрытия генерация', []),
- 'volume-nav': ('libraries/include/aiverselib/bots/VolumeNav.h', 'ai', 'R5',
+ 'volume-nav': ('libraries/include/nemilib/bots/VolumeNav.h', 'ai', 'R5',
   '3D navigation for flyers, ships and swimmers: occupancy grid from boxes, deterministic 26-neighbour A* with smoothing, flock avoidance and 3D formation slots',
   'Volumetric 3D navigation',
   ['Build a grid with `buildVolumeGrid(area, cellSize, agentRadius, obstacleBoxes)`; rebuild when obstacles change.',
@@ -56,11 +56,11 @@ P = {
   'Linked portals with FOLD traversal, bounded rewind, CHRONOS command playback and PALIMPSEST structural history',
   'Portals and time rewind',
   ['Portals: define pairs (`Portal`: center, normal, up, half size, link). Each tick call `crossPortals(portals, cooldowns, tick, previous, bodies)` after movement and apply the crossings.',
-   'FOLD: include `<aiverselib/mechanics/portals-rewind/Fold.h>`. Call `mapFoldPoint(portals, id, local)` with metre coordinates (right, up, zero). Use the returned surface ID, local and world points. Reject an empty result.',
+   'FOLD: include `<nemilib/mechanics/portals-rewind/Fold.h>`. Call `mapFoldPoint(portals, id, local)` with metre coordinates (right, up, zero). Use the returned surface ID, local and world points. Reject an empty result.',
    'Use reciprocal open surfaces with equal apertures, half extents 0.01 to 1000 m, orthonormal frames and speed scale 1. Both directions must match the portal transforms to within 1 mm per axis. For an admitted crossing use `foldRay`, `foldBody` or `foldProjectile`. Resolve the nearest surface before each call and trace the returned remainder. Retain one `FoldBudget` per object or ray for the entire tick. Stop after eight crossings or a refusal. The host owns collisions, region availability and movement authorization.',
    'Rendering recursion: apply `portalTransformPoint/Direction` to the camera once per depth level.',
    'Rewind: `recordRewind(config, history, tick, snapshotBytes)` every tick (use mechanics::save output or a world snapshot); `rewindTo(history, tick)` returns the snapshot to restore and spends energy.',
-   'PALIMPSEST: include <aiverselib/mechanics/portals-rewind/Palimpsest.h>. Attach PalimpsestHistory{owner, pieceId, windowTicks} to one live entity with StructureState. Use stable piece IDs and 1 to 3600 ticks.',
+   'PALIMPSEST: include <nemilib/mechanics/portals-rewind/Palimpsest.h>. Attach PalimpsestHistory{owner, pieceId, windowTicks} to one live entity with StructureState. Use stable piece IDs and 1 to 3600 ticks.',
    'After damage call history.record(world, owner, tick). The first sample requires a live piece. Query history.at(world, owner, pieceId, tick) for an exact observation. An absent piece differs from an unavailable tick. Neither call changes the structural owner or world clock. Persist with mechanics::save/load (kind 177).',
    'This is gameplay rewind; engine/actor rewind history stays lag compensation.',
    'Persist PortalCooldowns (kind 203); RewindHistory (kind 204) only for small histories (save limit 1 MB).'],
@@ -122,7 +122,7 @@ P = {
   ['Fluid: `FluidNetwork` (nodes, pipes); each tick `stepFluid(network, state, tick)`; valves in `state.valves`; report has flow per pipe, delivered/shortfall per sink, spill.',
    'Heat: `HeatNetwork` (rooms, links, devices); each tick `stepHeat(network, state, tick, outdoorMilliDegrees)`; doors in `state.doorOpen`, devices in `state.deviceOn`.',
    'Electricity stays in ColonyPower.h; item transport in production-networks.',
-   'For one confirmed NEXUS pulse, include `<aiverselib/mechanics/NexusHeat.h>`. Call `stepNexusHeat` in place of that tick’s heat step. Give each endpoint a distinct idle device in a different room, authorize it on the host and persist NexusHeatEmitter beside HeatState. See `tests/libraries/rules_host_tests.cpp`.',
+   'For one confirmed NEXUS pulse, include `<nemilib/mechanics/NexusHeat.h>`. Call `stepNexusHeat` in place of that tick’s heat step. Give each endpoint a distinct idle device in a different room, authorize it on the host and persist NexusHeatEmitter beside HeatState. See `tests/libraries/rules_host_tests.cpp`.',
    'Persist FluidState (kind 211) and HeatState (kind 212).'],
   'Pressure is a relaxed approximation, not a hydraulic solver; no gas mixing.',
   'pipes pressure pump valve water supply fluid network heat temperature rooms heating cooling thermostat трубы давление насос клапан водопровод тепло отопление термостат', []),
@@ -172,7 +172,7 @@ P = {
    'Persist DiplomacyState (kind 217).'],
   'No espionage or vassal tribute flows; the economic value of items comes from the owner.',
   'diplomacy treaty alliance war peace truce trade deal relations 4x civilization stellaris strategy ai дипломатия договор союз война мир сделка отношения стратегия', []),
- 'turn-search': ('libraries/include/aiverselib/bots/TurnSearch.h', 'ai', 'T4',
+ 'turn-search': ('libraries/include/nemilib/bots/TurnSearch.h', 'ai', 'T4',
   'Generic game-tree search for any turn rules: iterative-deepening alpha-beta with a node budget and seeded MCTS, both explaining the chosen move',
   'Turn search bots',
   ['Write a rules adapter with actions, apply, side, terminal and evaluate (see the header).',
@@ -210,7 +210,7 @@ P = {
    'Persist SecretState (kind 222, server only; set `secret` from a cryptographic source), CommitRound (kind 223) and SecureCommitRound (kind 224).'],
   'Connection encryption belongs to engine/net (SecureUdp); the default FNV CommitRound and the 64-bit handle key are not cryptographic, use SecureCommitRound and zone commitments when the server is not trusted.',
   'hidden information secret cards hand fog commit reveal simultaneous turns anti cheat reconnect server authority sha256 commitment delta snapshot скрытая информация карты рука коммит раскрытие одновременные ходы античит переподключение', []),
- 'lip-sync': ('libraries/include/aiverselib/animation/LipSync.h', 'visuals', 'A3',
+ 'lip-sync': ('libraries/include/nemilib/animation/LipSync.h', 'visuals', 'A3',
   'Lip-sync viseme tracks from recorded speech (loudness, zero crossings, band energy, closed-lip gaps) or from text, with attack/release smoothing and sampling for the face rig',
   'Lip-sync from audio or text',
   ['Audio: `analyseSpeech(pcm, sampleRate)`; text: `visemesFromText(line, seconds)`.',
@@ -218,7 +218,7 @@ P = {
    'Presentation only; keep the keys with the dialogue line asset.'],
   'Energy/spectral heuristics, not a phoneme recogniser; Latin text only.',
   'lip sync lipsync viseme mouth talking speech dialogue face animation vivid липсинк виземы рот речь диалог лицо анимация', []),
- 'touch-accessibility': ('libraries/include/aiverselib/gameplay/TouchAccessibility.h', 'ui', 'U1',
+ 'touch-accessibility': ('libraries/include/nemilib/gameplay/TouchAccessibility.h', 'ui', 'U1',
   'Touch controls (fixed and floating sticks, hold/toggle buttons, tap, double tap, long press, swipe, pinch, rotate, pan) and accessibility settings (colour vision, scales, subtitles, reduced motion, remapping with conflicts)',
   'Touch controls and accessibility',
   ['Touch: define a `Layout`; each frame `updateTouch(layout, state, touches, dt)` gives stick vectors, button states and gestures; map them to InputFlow actions.',
@@ -229,14 +229,14 @@ P = {
 }
 
 EXAMPLES = {
-    'portals-rewind': """Use `<aiverselib/mechanics/portals-rewind/Chronos.h>` and the same target
-(`aiverse_native_use_libraries(target portals-rewind)`). Record approved single-actor
+    'portals-rewind': """Use `<nemilib/mechanics/portals-rewind/Chronos.h>` and the same target
+(`nemi_native_use_libraries(target portals-rewind)`). Record approved single-actor
 commands only, one per tick or an explicit idle. Exclude opaque arguments, grants,
 spawn actions, system commands and all output from doubles at the host boundary.
 Use a real simulation tick rate of 1..120. Clips retain at most 30 seconds.
 
 ```cpp
-namespace m = aiverse::lib::mechanics;
+namespace m = nemi::lib::mechanics;
 // source and actor are distinct live handles. accepted belongs to source.
 auto& recording = world.add<m::ChronosClip>(source);
 recording.source = source;
@@ -259,7 +259,7 @@ assigns sequence and dispatches once. Self targets follow the double.
 The policy never submits external input. Persist and hash the ECS row through
 save/load and policyHash (kind 176, same numeric mode). See
 `tests/libraries/chronos_tests.cpp` and CTest library_chronos.
-For scheduled ECS playback include `<aiverselib/mechanics/portals-rewind/ChronosEcs.h>`.
+For scheduled ECS playback include `<nemilib/mechanics/portals-rewind/ChronosEcs.h>`.
 During setup register `addChronosPlayback(sim, dispatch, actionAccess)` before
 movement and `addChronosCleanup(sim, release, releaseAccess)` after all consumers.
 Both callbacks take Simulation& followed by const Command& or Entity respectively.
@@ -307,9 +307,9 @@ a two-lever vault.
 
 def skill_md(pid, spec):
     source, cat, area, summary, title, body, limits, aliases, deps = spec
-    name = 'aiverse-' + pid
+    name = 'nemi-' + pid
     lines = [ '---', f'name: {name}', f'description: {summary}.', '---', '', f'# {title}', '',
-        f'Header: `{source.replace("libraries/include/", "<")}>`. Library catalog id `{pid}`, CMake target `AIVERSE::lib_{pid.replace("-", "_")}`.',
+        f'Header: `{source.replace("libraries/include/", "<")}>`. Library catalog id `{pid}`, CMake target `NEMI::lib_{pid.replace("-", "_")}`.',
         f'Capability area {area} in `docs/capability-status.json`. Tests: `{TEST}`.', '',
         ('Presentation policy for the host camera (float math); works in any project.' if pid == 'follow-camera' else
          'Deterministic policy: Fixed/integer math, ascending ids, strictly increasing ticks; repeated or invalid input returns nullopt and leaves state untouched. '
@@ -322,7 +322,7 @@ def skill_md(pid, spec):
 
 # Packages that grew after 2026-11-22 keep their version and link dependencies on re-registration.
 VERSION = {'utility-networks': '0.2.0', 'secret-state': '0.2.0', 'portals-rewind': '0.4.0'}
-LINK = {'secret-state': ['aiverse_engine', 'aiverse_pack']}
+LINK = {'secret-state': ['nemi_engine', 'nemi_pack']}
 
 def main():
     cat_path = ROOT/'libraries/catalog.json'
@@ -332,13 +332,13 @@ def main():
     new_entries = []
     for pid, spec in P.items():
         source, cat, area, summary, title, body, limits, aliases, deps = spec
-        skill = f'skills/{cat}/aiverse-{pid}/SKILL.md'
+        skill = f'skills/{cat}/nemi-{pid}/SKILL.md'
         (ROOT/skill).parent.mkdir(parents=True, exist_ok=True)
         (ROOT/skill).write_text(skill_md(pid, spec))
         entry = {'id': pid, 'version': VERSION.get(pid, '0.1.0'), 'layer': 'presentation' if pid == 'follow-camera' else 'simulation', 'status': 'cpp-subsystem',
                  'source': source, 'skill': skill, 'summary': summary,
                  'notes': f'Capability {area}. {limits} Tests: {TEST}.', 'verifiedPlatforms': [], 'runtime': 'header',
-                 'cmakeTarget': f'AIVERSE::lib_{pid.replace("-", "_")}', 'linkDependencies': LINK.get(pid, ['aiverse_engine'] if pid != 'follow-camera' else []),
+                 'cmakeTarget': f'NEMI::lib_{pid.replace("-", "_")}', 'linkDependencies': LINK.get(pid, ['nemi_engine'] if pid != 'follow-camera' else []),
                  'packageDependencies': deps}
         if pid == 'utility-networks':
             entry['dependencies'] = [L+'mechanics/NexusHeat.h']
@@ -363,7 +363,7 @@ def main():
     alias_path = ROOT/'tools/skills/policy_aliases.json'
     aliases = json.loads(alias_path.read_text()) if alias_path.exists() else {}
     for pid, spec in P.items():
-        aliases['aiverse-' + pid] = spec[7]
+        aliases['nemi-' + pid] = spec[7]
     alias_path.write_text(json.dumps(aliases, ensure_ascii=False, indent=1, sort_keys=True) + '\n')
     # Section in docs/mechanics-packages.md between markers.
     doc = ROOT/'docs/mechanics-packages.md'
@@ -373,7 +373,7 @@ def main():
              f'`{TEST}`. Status per capability area: `docs/capability-status.json`.', '']
     for pid, spec in P.items():
         source, cat, area, summary, title, body, limits, aliases, deps = spec
-        parts += [f'### {title} ({pid} {VERSION.get(pid, "0.1.0")}, {area})', '', f'`{source}`, target `AIVERSE::lib_{pid.replace("-", "_")}`, skill `skills/{cat}/aiverse-{pid}/SKILL.md`.', '',
+        parts += [f'### {title} ({pid} {VERSION.get(pid, "0.1.0")}, {area})', '', f'`{source}`, target `NEMI::lib_{pid.replace("-", "_")}`, skill `skills/{cat}/nemi-{pid}/SKILL.md`.', '',
                   summary + '.', '', '- ' + '\n- '.join(body), '', f'Limits: {limits}', '']
         if pid in EXAMPLES:
             parts += [EXAMPLES[pid], '']

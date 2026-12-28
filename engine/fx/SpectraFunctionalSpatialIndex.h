@@ -3,7 +3,7 @@
 #include "SpectraFunctionalGpuData.h"
 #include "../spatial/FloatCellRange.h"
 #include <limits>
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 inline constexpr unsigned kSpatialAxis=4,kSpatialCells=64,kSpatialRows=66,kSpatialMinParts=24;
 struct SpatialIndex {
     float3 lo{},span{};
@@ -39,7 +39,7 @@ inline bool buildSpatialIndex(const GpuProgram& p,SpatialIndex& out){
     for(unsigned i=0;i<p.count;++i){
         const std::array<double,3> a{lower[i].x,lower[i].y,lower[i].z},b{upper[i].x,upper[i].y,upper[i].z};
         std::array<unsigned,3> first{},last{};
-        if(!aiverse::spatial::clampedNormalizedFloatCellRange(a,b,l,s,kSpatialAxis,.0001,first,last)){
+        if(!nemi::spatial::clampedNormalizedFloatCellRange(a,b,l,s,kSpatialAxis,.0001,first,last)){
             out=SpatialIndex{};return false;
         }
         for(unsigned z=first[2];z<=last[2];++z)for(unsigned y=first[1];y<=last[1];++y)for(unsigned x=first[0];x<=last[0];++x)
@@ -72,4 +72,4 @@ inline void packSpatialIndex(const SpatialIndex& grid,render::float4* rows){
     rows[1]={grid.span.x,grid.span.y,grid.span.z,0};
     for(unsigned i=0;i<kSpatialCells;++i)rows[2+i]=packSpatialBits(grid.cells[i]);
 }
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

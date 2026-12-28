@@ -5,7 +5,7 @@
 #include <atomic>
 #include <memory>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct LumaVsmCounterReport {
     ShadowVisibilityStamp stamp{};
     uint64_t serial=0,maximumEvaluations=0;
@@ -55,4 +55,4 @@ private:
     LumaVsmCounterReport latest_{};
     uint64_t dropped_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

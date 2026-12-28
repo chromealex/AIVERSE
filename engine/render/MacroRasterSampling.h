@@ -3,7 +3,7 @@
 // supersampled extent. PRISMA owns colour resolve; never resolve mixed depth.
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t maxRasterSampleExtent=8192;
 constexpr uint64_t maxRasterSampleBudget=16ull*1024*1024;
@@ -44,4 +44,4 @@ inline uint32_t rasterSamplingRateFromString(const char* value) noexcept {
     return value[0]=='2'?2u:value[0]=='4'?4u:1u;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

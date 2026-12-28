@@ -13,7 +13,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 // Keep standalone interpolation limits tied to both canonical owners.
 static_assert(SnowHeightLattice::worldLimitCm==kWorldLimitCm);
 static_assert(SnowHeightLattice::maxCells==physis::snowpackMaxCells);
@@ -98,4 +98,4 @@ inline std::optional<std::vector<RectCm>> snowHeightDirty(const SnowHeightField&
     if(!dirty||!appendSnowTrackDirty(old.tracks,next.tracks,next.cellMetres,*dirty))return {};
     return dirty;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

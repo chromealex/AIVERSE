@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct DdgiAtlasLayout {
  uint32_t probes{},resolution{},stride{},columns{},rows{},width{},height{};
  uint64_t bytes{};

@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Jump Flooding Algorithm (JFA) on 2D (nz = 1) and 3D cell grids, SPATIUM
 // stage 44. Produces per cell the nearest seed id (discrete Voronoi) and the
@@ -153,4 +153,4 @@ inline JumpFloodErrorStats compareJumpFlood(const JumpFloodResult& approx,const 
     return s;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

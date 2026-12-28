@@ -15,7 +15,7 @@
 
 #include "SpectraFxGpuEmitterAsset.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxGpuEmitterLibrary {
 public:
@@ -116,4 +116,4 @@ private:
     std::unordered_map<std::string,Entry> cache_;
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

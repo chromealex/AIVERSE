@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Contract checks for the terrain-pbr catalog package (AIVERSE-PACKAGES) and the project installer.
-Downloads the package into the cache when missing; with AIVERSE_PACKAGES_OFFLINE=1 and no cached
+Downloads the package into the cache when missing; with NEMI_PACKAGES_OFFLINE=1 and no cached
 copy it skips."""
 from pathlib import Path
 import json,sys,tempfile,subprocess
@@ -8,9 +8,9 @@ import numpy as np
 from PIL import Image
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'tools/pkg'))
-import aiverse_pkg
-try:pack=aiverse_pkg.package_dir('terrain-pbr')
-except aiverse_pkg.PkgError as e:print('SKIP: terrain-pbr package unavailable:',e);sys.exit(0)
+import nemi_pkg
+try:pack=nemi_pkg.package_dir('terrain-pbr')
+except nemi_pkg.PkgError as e:print('SKIP: terrain-pbr package unavailable:',e);sys.exit(0)
 MOUNT='materials/terrain/'
 catalog=json.loads((pack/'catalog.json').read_text());library=json.loads((pack/'materials.json').read_text())
 assert catalog['default']=='checkerboard' and {m['id'] for m in catalog['materials']}>={'grass','soil','sand','rock','snow','forest_floor','wet_soil','gravel_soil','snow_crust','checkerboard'}

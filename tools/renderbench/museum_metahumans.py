@@ -7,7 +7,7 @@
 are Draco-compressed), optional mh_materials.json, textures/ (the companion source maps), LICENSE*,
 SOURCE_SHA.txt, preview.png. For every character this writes <out>/<name>/model.glb plus the side files, and
 <out>/index.json {"packages": [{"name", "model", "materials", "source", "sha256", "baked"}]}, which
-museum_showcase.py reads through AIVERSE_MUSEUM_METAHUMANS=<out>.
+museum_showcase.py reads through NEMI_MUSEUM_METAHUMANS=<out>.
 
 With mh_materials.json and the source maps the character goes through the SAME package step as Studio's
 Ada (tools/vivid-dna-import/package_metahuman.cjs -> bake_materials.cjs: coverage fringe + core, lash

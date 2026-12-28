@@ -7,7 +7,7 @@
 #include <set>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline bool validStudioShaderGraphDraft(const Json& graph) {
     if(!graph.isObject())return false;
     const std::string domain=graph.getStr("domain");
@@ -34,4 +34,4 @@ inline bool validStudioShaderGraphDraft(const Json& graph) {
     const std::string bytes=graph.dump(-1);
     return bytes.size()<=256u*1024u;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -6,8 +6,8 @@
 #include <iostream>
 #include <random>
 
-using namespace aiverse::lib::algorithms;
-namespace sp=aiverse::spatial;
+using namespace nemi::lib::algorithms;
+namespace sp=nemi::spatial;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM swept/events failure: "<<what<<"\n";std::exit(1);}}
 using Box=SpatialGrid<3,uint32_t>::Bounds;
 using Body=SweptBody<3,uint32_t>;

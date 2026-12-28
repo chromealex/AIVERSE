@@ -2,19 +2,19 @@
 // (schema 2, category models, as models/terraweave-rocks of AIVERSE-PACKAGES), LOD triangle counts, GLB round trip,
 // previews (offline thumbnails and supplied engine frames), and the MCP operations modeling_pack_save / list / get /
 // export / publish (plan only: publication needs the user's confirmation token).
-// Usage: aiverse_modeling_pack_tests <examples/modeling/scripts> <engine root> [dump dir]
-#include <aiverselib/modeling/AssetPack.h>
+// Usage: nemi_modeling_pack_tests <examples/modeling/scripts> <engine root> [dump dir]
+#include <nemilib/modeling/AssetPack.h>
 #include "apps/editor/core/ModelingOps.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <set>
 #include <sstream>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 namespace fs = std::filesystem;
 int checks = 0;
 void check(bool b, const std::string &s) {
@@ -50,7 +50,7 @@ const AssetPackFile *fileOf(const AssetPack &p, const std::string &path) {
 
 int main(int argc, char **argv) {
     try {
-        if (argc < 3) throw std::runtime_error("usage: aiverse_modeling_pack_tests <examples dir> <engine root> [dump]");
+        if (argc < 3) throw std::runtime_error("usage: nemi_modeling_pack_tests <examples dir> <engine root> [dump]");
         const fs::path examples = argv[1], engine = argv[2];
         const fs::path dump = argc > 3 ? fs::path(argv[3]) : fs::path();
         std::vector<AssetPackInput> inputs;
@@ -86,7 +86,7 @@ int main(int argc, char **argv) {
         bad("title-xx", Json::string("?"));
         bad("mount", Json::string("../escape"));
         bad("mount", Json::string("/abs"));
-        bad("authors", Json::parse(R"(["AIVERSE"])"));
+        bad("authors", Json::parse(R"(["Nemi"])"));
         bad("homepage", Json::string("http://insecure"));
         bad("models", Json::parse(R"([])"));
         bad("models", Json::parse(R"(["a","a"])"));
@@ -159,7 +159,7 @@ int main(int argc, char **argv) {
         check(jpegSize(fileOf(pack, "files/thumbnails/crate.jpg")->bytes) == std::make_pair(256, 256), "thumbnail 256 px");
         // README names the install command and every model
         const auto &readme = fileOf(pack, "README.md")->bytes;
-        check(readme.find("aiverse_pkg.py add tavern-props") != std::string::npos && readme.find("| Crate |") != std::string::npos, "README");
+        check(readme.find("nemi_pkg.py add tavern-props") != std::string::npos && readme.find("| Crate |") != std::string::npos, "README");
         check(pack.report.getInt("models") == 4 && pack.report.getInt("triangles") > 0, "report");
         // deterministic: same input, same bytes
         auto again = buildAssetPack(spec, inputs);
@@ -226,7 +226,7 @@ int main(int argc, char **argv) {
         }
 
         // --- MCP operations on a project
-        auto root = fs::temp_directory_path() / "aiverse-modeling-pack-test";
+        auto root = fs::temp_directory_path() / "nemi-modeling-pack-test";
         fs::remove_all(root);
         fs::create_directories(root / "models" / "source");
         for (auto &in : inputs) {

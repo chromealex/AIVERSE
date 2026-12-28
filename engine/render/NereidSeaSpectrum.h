@@ -9,7 +9,7 @@
 #include <array>
 #include <cstdint>
 
-namespace aiverse::render::nereidsea {
+namespace nemi::render::nereidsea {
 
 inline constexpr int kSeaBands=5;
 inline constexpr double kSeaLong[kSeaBands]={2311,367,58.7,9.31,1.483},kSeaTurn[kSeaBands]={0,.42,-.31,.83,-.67};
@@ -133,4 +133,4 @@ private:
     std::vector<double> one_;std::vector<Ring> far_;std::vector<Wave> large_;
 };
 
-} // namespace aiverse::render::nereidsea
+} // namespace nemi::render::nereidsea

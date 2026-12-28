@@ -7,14 +7,14 @@
 // ladders, sharp corners, plain legs) and the route sampling (position + heading at given distances) must equal the
 // CPU bit for bit, on the cube-sphere and the geodesic grid, with obstacles and off-mesh links; the route assembled
 // from the GPU walks (with the demotion loop) equals smoothRouteTurns.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 namespace sphere_route_fixture {
 using sphere_fixture::costs;
 using sphere_fixture::links;
 using sphere_fixture::openCell;
 
-struct Counts { size_t routes = 0, walks = 0, clear = 0, samples = 0, fillets = 0, rounds = 0; ::aiverse::test::TwinTally sampleTally, walkTally, routeTally, grazeTally; };
+struct Counts { size_t routes = 0, walks = 0, clear = 0, samples = 0, fillets = 0, rounds = 0; ::nemi::test::TwinTally sampleTally, walkTally, routeTally, grazeTally; };
 
 inline std::vector<std::array<uint32_t, 4>> gpuWalks(gfx::Device& d, GpuSphereRoutes& gr, SphereNavigation& nav, const SphereRoutePlan& plan) {
     Buffers b(d);
@@ -90,7 +90,7 @@ inline void runTopology(gfx::Device& d, GpuSphereRoutes& gr, const spatial::Sphe
             }
             const SphereSmoothRoute c = smoothRouteTurns(nav, route, prm);
             if constexpr (!kDeterministicSimulation)
-                n.routeTally.add(g.cells == c.cells && ::aiverse::test::realNear(g.length, c.length, 1e-3) && g.pieces.size() == c.pieces.size());
+                n.routeTally.add(g.cells == c.cells && ::nemi::test::realNear(g.length, c.length, 1e-3) && g.pieces.size() == c.pieces.size());
             else require(g.cells == c.cells && g.length == c.length && g.pieces.size() == c.pieces.size(), qa + " assembled route", d);
             for (const auto& cr : c.corners) n.fillets += !cr.sharp;
             if (c.pieces.empty()) continue;
@@ -118,9 +118,9 @@ inline void runTopology(gfx::Device& d, GpuSphereRoutes& gr, const spatial::Sphe
                 if constexpr (!kDeterministicSimulation) {   // float: Q16 kernel vs double CPU, poses within 1e-3
                     auto rd = [&](size_t row, int half) { const auto& o = out[i * 4 + row];
                         return fromQ16(int64_t(uint64_t(o[2 * half]) | (uint64_t(o[2 * half + 1]) << 32))); };
-                    const bool near = ::aiverse::test::realNear(rd(0, 0), pz.dir.x, 1e-3) && ::aiverse::test::realNear(rd(0, 1), pz.dir.y, 1e-3) &&
-                                      ::aiverse::test::realNear(rd(1, 0), pz.dir.z, 1e-3) && ::aiverse::test::realNear(rd(1, 1), pz.heading.x, 1e-3) &&
-                                      ::aiverse::test::realNear(rd(2, 0), pz.heading.y, 1e-3) && ::aiverse::test::realNear(rd(2, 1), pz.heading.z, 1e-3);
+                    const bool near = ::nemi::test::realNear(rd(0, 0), pz.dir.x, 1e-3) && ::nemi::test::realNear(rd(0, 1), pz.dir.y, 1e-3) &&
+                                      ::nemi::test::realNear(rd(1, 0), pz.dir.z, 1e-3) && ::nemi::test::realNear(rd(1, 1), pz.heading.x, 1e-3) &&
+                                      ::nemi::test::realNear(rd(2, 0), pz.heading.y, 1e-3) && ::nemi::test::realNear(rd(2, 1), pz.heading.z, 1e-3);
                     n.sampleTally.add(near && out[i * 4 + 3][1] == flags);
                     continue;
                 }
@@ -160,4 +160,4 @@ inline void runSphereRoutes(gfx::Device& d) {
               << n.walks << " clearance walks (" << n.clear << " clear), " << n.samples << " pose samples identical\n";
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

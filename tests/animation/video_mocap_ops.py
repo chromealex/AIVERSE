@@ -1,4 +1,4 @@
-"""MIMIC video mocap stage C8: mocap_* operations end to end through the headless Workspace (aiverse_modeling CLI),
+"""MIMIC video mocap stage C8: mocap_* operations end to end through the headless Workspace (nemi_modeling CLI),
 with native reopen between calls. A synthetic walker is written as a MediaPipe-style keypoint file (world metres,
 jitter, a dropout) and as a projected 2D track; both are imported, cleaned, lifted (2D), grounded, foot-locked and
 solved onto an authoring humanoid; the clip lands in the model through modeling_edit and in a Motion Director sequence.
@@ -8,8 +8,8 @@ estimation errors, inline documents (webcam recordings) and contact flags for th
 
 With the final --files-only argument, use only generated files and the repository REEL test asset.
 
-Usage: video_mocap_ops.py <aiverse_modeling-binary> <engine-root> [aiverse_video_core_test (writes a test clip)]
-       [aiverse_video_mocap_estimate_tests (writes a test SimCC model for mocap_record_camera)]"""
+Usage: video_mocap_ops.py <nemi_modeling-binary> <engine-root> [nemi_video_core_test (writes a test clip)]
+       [nemi_video_mocap_estimate_tests (writes a test SimCC model for mocap_record_camera)]"""
 import base64
 import json
 import math
@@ -181,7 +181,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sequence = call('motion_create', name='scene', skeleton='hero', duration=3, fps=30)
     if '--require-motion-director' in sys.argv or '--studio-takes' in sys.argv:
         assert 'error' not in sequence, 'Motion Director is required for this check'
-    if 'error' not in sequence:   # Motion Director is built (AIVERSE_MOTION_DIRECTOR=ON): the clip joins the sequence
+    if 'error' not in sequence:   # Motion Director is built (NEMI_MOTION_DIRECTOR=ON): the clip joins the sequence
         linked = call('mocap_solve', name='walk_clean', model='hero', expectedModelRevision=3, clip='walk_seq',
                       sequence='scene', expectedSequenceRevision=sequence['revision'])
         assert linked['sequenceRevision'] == sequence['revision'] + 1, linked

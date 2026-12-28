@@ -25,7 +25,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 using namespace render::neural;
@@ -154,4 +154,4 @@ void registerNeuralMaterialOps(Workspace& ws) {
             return ws.call("material_set", set);
         }});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

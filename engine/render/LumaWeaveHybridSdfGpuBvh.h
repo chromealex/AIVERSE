@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfBvh.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) SdfGpuBvhParams {
  float originVoxel[4];uint32_t counts[4];uint32_t limits[4];
 };
@@ -57,14 +57,14 @@ layout(std140,binding=8) uniform Params{vec4 originVoxel;uvec4 counts;uvec4 limi
 )S")+sdfGenerateMath+sdfBvhMath+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+sdfBvhBody+"}";
 }
 inline std::string sdfBvhGenerateMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define FLOATBITS(x) as_type<float>(x)
 struct Triangle{float4 a,b,c;};
 struct Node{float4 lo,hi;uint4 links;};
 struct Params{float4 originVoxel;uint4 counts,limits;};
-)S"))+sdfGenerateMath+sdfBvhMath+AIVERSE_MSL_SOURCE(R"S(
+)S"))+sdfGenerateMath+sdfBvhMath+NEMI_MSL_SOURCE(R"S(
 kernel void generateSdfBvh(const device Triangle* triangles [[buffer(0)]],
  device float* outputValues [[buffer(1)]],const device Node* nodes [[buffer(2)]],
  constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){

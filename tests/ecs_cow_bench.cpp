@@ -1,12 +1,12 @@
 // Measure World deep copy vs opt-in pool-COW snapshots.
-// c++ -std=c++20 -O3 -DNDEBUG -pthread -I. tests/ecs_cow_bench.cpp -o /tmp/aiverse-ecs-cow-bench
+// c++ -std=c++20 -O3 -DNDEBUG -pthread -I. tests/ecs_cow_bench.cpp -o /tmp/nemi-ecs-cow-bench
 #include "engine/core/ECS.h"
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <vector>
-using namespace aiverse;
+using namespace nemi;
 struct Position{int64_t x=0,y=0,z=0;};
 struct Velocity{int64_t x=1,y=2,z=3;};
 struct StaticData{int64_t data[4]{};};

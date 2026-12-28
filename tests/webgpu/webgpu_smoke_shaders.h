@@ -3,7 +3,7 @@
 // into a shader corpus so tools/webgpu/wgsl_pack.py can pack the WGSL the browser needs (docs/webgpu.md).
 #pragma once
 
-namespace aiverse::webgpu_smoke {
+namespace nemi::webgpu_smoke {
 
 // Pass A: a full-target triangle from gl_VertexID; colour = clip position mapped to 0..1 (red right, green up).
 inline const char* kGradientVertex = R"(
@@ -48,4 +48,4 @@ void main() {
 }
 )";
 
-} // namespace aiverse::webgpu_smoke
+} // namespace nemi::webgpu_smoke

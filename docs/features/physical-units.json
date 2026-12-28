@@ -110,7 +110,7 @@
     "docs/evidence/vivid-window-mac.log.txt",
     "docs/features/physical-units.json",
     "engine/core/PhysicalUnits.h",
-    "skills/gameplay/aiverse-physics/SKILL.md",
+    "skills/gameplay/nemi-physics/SKILL.md",
     "tests/physical_units_test.cpp"
   ],
   "traits": {
@@ -148,7 +148,7 @@
       "status": "pass",
       "note": "Extended the existing physics recipe with a compiled conversion example and precision limits. Catalog and routing passed.",
       "evidence": [
-        "skills/gameplay/aiverse-physics/SKILL.md",
+        "skills/gameplay/nemi-physics/SKILL.md",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -217,7 +217,7 @@
       "status": "pass",
       "note": "Compile-time 1250 mm to 1.25 m recipe matches a compiled static assertion.",
       "evidence": [
-        "skills/gameplay/aiverse-physics/SKILL.md",
+        "skills/gameplay/nemi-physics/SKILL.md",
         "tests/physical_units_test.cpp"
       ]
     },
@@ -292,7 +292,7 @@
       "status": "pass",
       "note": "Roadmap, precision, rounding, unit tags and persistence documented.",
       "evidence": [
-        "skills/gameplay/aiverse-physics/SKILL.md",
+        "skills/gameplay/nemi-physics/SKILL.md",
         "engine/core/PhysicalUnits.h"
       ]
     },
@@ -304,7 +304,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-physics"
+      "nemi-physics"
     ],
     "mcp_tools": [],
     "studio_panels": [],

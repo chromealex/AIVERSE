@@ -6,14 +6,14 @@
 #include "engine/render/RenderTargetPool.h"
 #include "engine/render/graph/TriplanarMaterial.h"
 #include "engine/view/AppearanceAuthoringService.h"
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace {
 constexpr int width=512,height=288;
 void check(bool ok,const char* message) { if(!ok) throw std::runtime_error(message); }
@@ -42,8 +42,8 @@ Image texture(bool normal) {
 }
 }
 
-int aiverseMain(int,char**) {
-    const auto folder=std::getenv("AIVERSE_TRIPLANAR_CAPTURE");
+int nemiMain(int,char**) {
+    const auto folder=std::getenv("NEMI_TRIPLANAR_CAPTURE");
     if(!folder)return 77;
     Renderer3D renderer;
     CameraRenderTargetPool targets;

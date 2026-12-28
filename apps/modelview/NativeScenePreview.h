@@ -1,4 +1,4 @@
-// AIVERSE ModelView — opt-in native MotionWeave scene/prefab preview.
+// Nemi ModelView — opt-in native MotionWeave scene/prefab preview.
 // No FPS/RTS glue: one real Simulation, SceneLoadCoordinator and visual
 // GameHost. All GPU operations and scene commits run on the owner thread.
 #pragma once
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::modelview {
+namespace nemi::modelview {
 
 class NativeScenePreview final {
 public:
@@ -54,7 +54,7 @@ public:
 private:
     struct Actor;
     using ActorKey=std::pair<uint64_t,uint64_t>;
-    using Prepared=::aiverse::view::ImportedAttachmentAuthoring::Prepared;
+    using Prepared=::nemi::view::ImportedAttachmentAuthoring::Prepared;
     struct Pending {
         scene::SceneTicket ticket;
         std::string key;
@@ -72,16 +72,16 @@ private:
     std::map<std::string,std::string> clipNames_;
     render::FileReader modelReader_;
     scene::SceneLoadCoordinator::ReadAsset sceneReader_;
-    ::aiverse::view::MotionWeaveScenePrefabBindings bindings_;
-    ::aiverse::view::AppearanceAssetRegistry appearances_;
+    ::nemi::view::MotionWeaveScenePrefabBindings bindings_;
+    ::nemi::view::AppearanceAssetRegistry appearances_;
     std::unique_ptr<Simulation> simulation_;
     std::unique_ptr<SceneHierarchy> hierarchy_;
     std::unique_ptr<scene::SceneLoadCoordinator> coordinator_;
-    std::unique_ptr<::aiverse::view::MotionWeaveSceneGameHost> host_;
+    std::unique_ptr<::nemi::view::MotionWeaveSceneGameHost> host_;
     std::map<uint64_t,scene::SceneAsset> manifests_;
     std::vector<Pending> pending_;
     std::map<ActorKey,std::unique_ptr<Actor>> actors_;
-    ::aiverse::View presentation_;
+    ::nemi::View presentation_;
     std::vector<Prepared> prepared_;
     SimSnapshot snapshot_;
     bool snapshotValid_=false;
@@ -90,4 +90,4 @@ private:
     std::string lastError_;
 };
 
-} // namespace aiverse::modelview
+} // namespace nemi::modelview

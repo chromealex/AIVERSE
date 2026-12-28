@@ -25,7 +25,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ArborLifeState {
     uint32_t maturityPermille = 1000;   // growth clock: 0 seed, 1000 mature
@@ -309,4 +309,4 @@ inline std::vector<float> arborLifeKeyAges(const PlantEnvironment& environment,f
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

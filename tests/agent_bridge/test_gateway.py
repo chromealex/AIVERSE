@@ -58,7 +58,7 @@ class GatewayTest(unittest.TestCase):
         (project / "game.json").write_text('{"id":"com.example.test","name":"Test"}')
         cls.port = free_port()
         cls.wake_out = Path(cls.tmp.name) / "woken.txt"
-        wake = "%s -c \"import os;open(%r,'a').write(os.environ['AIVERSE_FEEDBACK_ID']+chr(10))\"" % (
+        wake = "%s -c \"import os;open(%r,'a').write(os.environ['NEMI_FEEDBACK_ID']+chr(10))\"" % (
             sys.executable, str(cls.wake_out))
         cls.proc = subprocess.Popen(
             [sys.executable, str(TOOLS / "run_bridge.py"), "--home", str(cls.home), "start",

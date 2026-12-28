@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 constexpr int kWidth=192, kHeight=128;
@@ -168,13 +168,13 @@ void compareCaptured(const std::vector<uint8_t>& ordinary,
 }
 } // namespace
 
-int aiverseMain(int,char**) {
-    for(const char* flag:{"AIVERSE_EXPERIMENTAL_METAL_ICB",
-                          "AIVERSE_GPU_ENCODED_ICB",
-                          "AIVERSE_GPU_AUTHORED_DRAWS",
-                          "AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR",
-                          "AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR",
-                          "AIVERSE_EXPERIMENTAL_ICB_SHADER_GRAPH"})
+int nemiMain(int,char**) {
+    for(const char* flag:{"NEMI_EXPERIMENTAL_METAL_ICB",
+                          "NEMI_GPU_ENCODED_ICB",
+                          "NEMI_GPU_AUTHORED_DRAWS",
+                          "NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR",
+                          "NEMI_EXPERIMENTAL_ICB_MIXED_PBR",
+                          "NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH"})
         if (!optIn(flag)) {
             std::fprintf(stderr,"FAIL: explicit opt-in missing: %s\n",flag);
             return 2;
@@ -203,7 +203,7 @@ int aiverseMain(int,char**) {
     std::vector<uint8_t> ordinaryPixels,icbPixels;
 
     platform::AppConfig cfg;
-    cfg.title="AIVERSE experimental Renderer3D Shader Graph GPU ICB";
+    cfg.title="Nemi experimental Renderer3D Shader Graph GPU ICB";
     cfg.width=kWidth;cfg.height=kHeight;cfg.highDpi=false;
     platform::AppCallbacks callbacks;
     callbacks.init=[&](gfx::Device& d) {

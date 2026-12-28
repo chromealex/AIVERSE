@@ -8,7 +8,7 @@
 #include <cstring>
 #include <span>
 
-namespace aiverse::render {
+namespace nemi::render {
 class GiGpuPagedCasterPacket {
 public:
     static constexpr size_t kPageTriangles=2048;
@@ -79,4 +79,4 @@ private:
                               GiGpuPagedBvhArena::kExpandedNodeLimit};
     GiGpuPagedBvhArena::Stats stats_{};
 };
-} // namespace aiverse::render
+} // namespace nemi::render

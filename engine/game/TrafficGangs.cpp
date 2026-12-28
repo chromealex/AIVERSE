@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 namespace tl = lib::mechanics;
 
@@ -263,4 +263,4 @@ void trGangs(Simulation& sim, GameCore& m, TrafficStore& st, const std::vector<V
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

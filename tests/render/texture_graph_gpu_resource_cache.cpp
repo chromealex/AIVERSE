@@ -1,7 +1,7 @@
 #include "engine/render/graph/TextureGraphGpuResourceCache.h"
 #include <cstdlib>
 #include <iostream>
-using aiverse::render::texture_graph::gpu::RetiredBufferSet;
+using nemi::render::texture_graph::gpu::RetiredBufferSet;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     RetiredBufferSet<int> pool;

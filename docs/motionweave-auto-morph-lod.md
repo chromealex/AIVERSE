@@ -10,12 +10,12 @@ The simplification metric protects all 64 possible channels through accumulated 
 
 **Important limitation:** this is a *triangle/index-count* LOD, NOT mesh vertex decimation or morph texture compression. It saves GPU raster/vertex index work but retains the full source vertex buffer and full 64-channel morph texture; do not claim VRAM savings. Real-time skinned morphs, material variants, displaced/cutout/transparent geometry and authored LODs are not modified. To reduce skinned deformable vertex counts or VRAM, a different offline remap/resampling strategy with real joint weights and per-channel morph correspondences is necessary.
 
-Model-level switches are unchanged: `batching.autoLod=false` (asset sidecar) or environment `AIVERSE_AUTOLOD=off` disables CPU generation; `AIVERSE_MORPH_TEXTURE_MIB` limits upload of source morph texels. No new serialization or platform shader variant is required.
+Model-level switches are unchanged: `batching.autoLod=false` (asset sidecar) or environment `NEMI_AUTOLOD=off` disables CPU generation; `NEMI_MORPH_TEXTURE_MIB` limits upload of source morph texels. No new serialization or platform shader variant is required.
 
 Deferred native validation:
 
 ```sh
-cmake --build build/ecs-test --target aiverse_auto_lod_tests
+cmake --build build/ecs-test --target nemi_auto_lod_tests
 ctest --test-dir build/ecs-test --output-on-failure -R '^auto_lod_runtime$'
 ```
 

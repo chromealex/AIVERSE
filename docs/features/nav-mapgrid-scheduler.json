@@ -18,7 +18,7 @@
     "docs/game-format.md",
     "docs/ru/game-format.md",
     "docs/nav.md",
-    "skills/core/aiverse-nav/SKILL.md",
+    "skills/core/nemi-nav/SKILL.md",
     "docs/agent-handoffs/nav-mapgrid-scheduler.md",
     "docs/features/nav-mapgrid-scheduler.json"
   ],
@@ -52,7 +52,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/core/aiverse-nav/SKILL.md describes the option.",
+      "note": "skills/core/nemi-nav/SKILL.md describes the option.",
       "evidence": [
         "docs/agent-handoffs/nav-mapgrid-scheduler.md"
       ]
@@ -107,7 +107,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Runs in the headless simulation (aiverse_tests).",
+      "note": "Runs in the headless simulation (nemi_tests).",
       "evidence": [
         "docs/agent-handoffs/nav-mapgrid-scheduler.md"
       ]
@@ -119,7 +119,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Linux evidence in the handoff (aiverse_tests async_unit_paths, full suite 279655 checks 0 failed); Mac quick gate pending.",
+      "note": "Linux evidence in the handoff (nemi_tests async_unit_paths, full suite 279655 checks 0 failed); Mac quick gate pending.",
       "evidence": []
     },
     "handoff": {
@@ -144,7 +144,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-nav"
+      "nemi-nav"
     ],
     "mcp_tools": [],
     "studio_panels": [],

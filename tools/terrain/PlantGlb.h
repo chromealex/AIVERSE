@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::terrain_export {
+namespace nemi::terrain_export {
 
 struct PlantPrimitive { std::vector<float> position, normal, uv, open, sway, dry; std::vector<uint32_t> index; int material = 0; };
 struct PlantMesh { std::string name; std::vector<PlantPrimitive> parts; };
@@ -88,7 +88,7 @@ struct PlantGlb {
             textureJson += (i ? "," : "") + std::string("{\"source\":") + std::to_string(i) + ",\"sampler\":0}";
         }
         while (bin.size() % 4) bin.push_back('\0');
-        std::string json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"AIVERSE TerraWeave\",\"extras\":" + extras + "},\"scene\":0,\"scenes\":[{\"nodes\":[" + roots + "]}],\"nodes\":[" + nodeJson +
+        std::string json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"Nemi TerraWeave\",\"extras\":" + extras + "},\"scene\":0,\"scenes\":[{\"nodes\":[" + roots + "]}],\"nodes\":[" + nodeJson +
             "],\"meshes\":[" + meshJson + "],\"materials\":[" + materials + "],\"samplers\":[{\"magFilter\":9729,\"minFilter\":9987}]";
         if (!images.empty()) json += ",\"images\":[" + imageJson + "],\"textures\":[" + textureJson + "]";
         json += ",\"accessors\":[" + accessors + "],\"bufferViews\":[" + views + "],\"buffers\":[{\"byteLength\":" + std::to_string(bin.size()) + "}]}";
@@ -102,4 +102,4 @@ struct PlantGlb {
     }
 };
 
-} // namespace aiverse::terrain_export
+} // namespace nemi::terrain_export

@@ -6,7 +6,7 @@
 #include <set>
 #include <string>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 // Compatibility storage: lights[] remains the sole canonical component payload.
 // entityId is editor identity, never an authoritative simulation/GPU handle.
 inline void ensureDocumentLightIds(Json& document,bool legacyLoad=false) {

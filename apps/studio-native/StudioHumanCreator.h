@@ -10,7 +10,7 @@
 #include <map>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 struct StudioHumanCreatorState {
     vivid::HumanCreatorWorkbench creator;
@@ -22,4 +22,4 @@ struct StudioHumanCreatorState {
     Json metaHumanResult;
 };
 
-}  // namespace aiverse::studio
+}  // namespace nemi::studio

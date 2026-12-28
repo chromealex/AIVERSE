@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -576,9 +576,9 @@ bool GameCore::smartTarget(Simulation& sim, uint8_t player, int payload, TargetK
     return found;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 // A unit arrives at a garrison structure (advanced effects): illusions vanish, invulnerable structures
@@ -645,4 +645,4 @@ void GameCore::enterGarrison(Simulation& sim, Entity e, Entity s) {
     die();
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

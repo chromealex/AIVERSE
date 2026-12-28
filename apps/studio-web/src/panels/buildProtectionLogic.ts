@@ -73,7 +73,7 @@ export const STRIP_INFO = 'Hides internal function names and strips the symbol t
   'Control-flow flattening is not available.';
 
 export const OBFUSCATE_INFO = 'Hides the engine\'s protection strings and constants, and the ones you mark with ' +
-  'AIVERSE_OBF(...) in your native modules, with a new seed for every build. On Android and Linux the linker also ' +
+  'NEMI_OBF(...) in your native modules, with a new seed for every build. On Android and Linux the linker also ' +
   'shuffles the code layout per build, so a pattern found in one build does not match the next.';
 
 export const ANTIDEBUG_INFO = 'The game refuses to open its content while a debugger is attached ' +

@@ -11,7 +11,7 @@
 #include <bit>
 #include <type_traits>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct BuildingCacheStats {size_t entries=0,estimatedBytes=0;uint64_t hits=0,misses=0,evictions=0,bypasses=0;};
 class BuildingCacheKey {
 public:
@@ -55,4 +55,4 @@ private:
     mutable std::mutex mutex_;std::map<std::string,Entry> entries_;
     size_t budget_,maxEntries_;uint64_t clock_=0;BuildingCacheStats stats_;
 };
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

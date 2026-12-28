@@ -22,7 +22,7 @@
     "engine/game/MechanicTrial.h",
     "engine/playtest/MechanicComposer.cpp",
     "engine/playtest/MechanicComposer.h",
-    "skills/gameplay/aiverse-mechanic-composer/SKILL.md",
+    "skills/gameplay/nemi-mechanic-composer/SKILL.md",
     "tests/mechanics/mechanic_composer.cpp",
     "tests/mechanics/mechanic_composer_demo.cpp",
     "tests/mechanics/mechanic_mcp.py"
@@ -62,7 +62,7 @@
       "status": "pass",
       "note": "Routing, steps and traps.",
       "evidence": [
-        "skills/gameplay/aiverse-mechanic-composer/SKILL.md"
+        "skills/gameplay/nemi-mechanic-composer/SKILL.md"
       ]
     },
     "mcp": {
@@ -172,7 +172,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-mechanic-composer"
+      "nemi-mechanic-composer"
     ],
     "mcp_tools": [
       "mechanic_blocks",

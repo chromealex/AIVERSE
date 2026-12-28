@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Sphere / Tube are area sources shaded with a representative point (the
 // tube's closest axis point; a sphere's diffuse equals its centre's) and a
@@ -174,4 +174,4 @@ private:
     uint64_t revision_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

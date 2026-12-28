@@ -1,11 +1,11 @@
 // prestige-layers: layered prestige graph over BigFloat values (capability I2).
-#include <aiverselib/mechanics/prestige/Persistence.h>
-#include <aiverselib/mechanics/prestige/PrestigeData.h>
+#include <nemilib/mechanics/prestige/Persistence.h>
+#include <nemilib/mechanics/prestige/PrestigeData.h>
 #include <iostream>
 #include <map>
 #include <stdexcept>
-using namespace aiverse::lib::mechanics;
-using aiverse::lib::strategy::BigFloat;
+using namespace nemi::lib::mechanics;
+using nemi::lib::strategy::BigFloat;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 
 static BigFloat F(const char* s){auto v=BigFloat::parse(s);CHECK(v);return *v;}
@@ -20,11 +20,11 @@ static const char* kGraph=R"({"layers":[
 // Minimal NativeState stand-in with the members runtime::storeBytes/loadBytes use.
 struct FakeNativeState{std::map<std::string,std::vector<int64_t>> arrays;};
 
-static PrestigeGraph graph(){std::string error;auto g=prestigeFromJson(aiverse::Json::parse(kGraph),&error);if(!g)throw std::runtime_error(error);return *g;}
+static PrestigeGraph graph(){std::string error;auto g=prestigeFromJson(nemi::Json::parse(kGraph),&error);if(!g)throw std::runtime_error(error);return *g;}
 
 static void validation(){
     std::string error;
-    auto bad=[&](const char* text){return !prestigeFromJson(aiverse::Json::parse(text),&error);};
+    auto bad=[&](const char* text){return !prestigeFromJson(nemi::Json::parse(text),&error);};
     CHECK(bad(R"({"layers":[]})"));
     CHECK(bad(R"({"layers":[{"id":"run"},{"id":"p","currency":"s","source":"p.x","threshold":1}]})"));          // source not lower
     CHECK(bad(R"({"layers":[{"id":"run"},{"id":"p","currency":"s","source":"run.c","threshold":1,"resets":["p"]}]})")); // resets itself
@@ -78,12 +78,12 @@ static void persistence(){
     auto bytes=savePrestige(g,s,3);CHECK(!bytes.empty());
     PrestigeState copy;CHECK(loadPrestige(g,bytes,copy,3)&&copy==s);
     CHECK(!loadPrestige(g,bytes,copy,4)&&!loadPrestige(g,bytes+"x",copy,3)&&!loadPrestige(g,bytes.substr(0,bytes.size()-1),copy,3));
-    std::string error;auto other=prestigeFromJson(aiverse::Json::parse(R"({"layers":[{"id":"run"}]})"),&error);CHECK(other);
+    std::string error;auto other=prestigeFromJson(nemi::Json::parse(R"({"layers":[{"id":"run"}]})"),&error);CHECK(other);
     CHECK(!loadPrestige(*other,bytes,copy,3));                     // layer count must match
     FakeNativeState native;CHECK(storePrestige(native,"prestige",g,s,3));PrestigeState restored;CHECK(restorePrestige(native,"prestige",g,restored,3)&&restored==s);
     // JSON snapshot round trip (tools, MCP).
     auto json=prestigeStateToJson(g,s);auto back=prestigeStateFromJson(g,json,&error);CHECK(back&&*back==s);
-    CHECK(!prestigeStateFromJson(g,aiverse::Json::parse(R"({"nope":{}})"),&error));
+    CHECK(!prestigeStateFromJson(g,nemi::Json::parse(R"({"nope":{}})"),&error));
 }
 
 static void determinism(){

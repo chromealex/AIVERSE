@@ -56,18 +56,18 @@ jobs:
         run: |
           cmake -S . -B build/spectrafx-studio-preview \
             -DCMAKE_BUILD_TYPE=Debug \
-            -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_CLIENT=OFF \
-            -DAIVERSE_BUILD_TOOLS=ON \
-            -DAIVERSE_BUILD_SERVER=OFF \
-            -DAIVERSE_BUILD_HEADLESS=OFF \
-            -DAIVERSE_BUILD_STUDIO_HTML5=ON \
-            -DAIVERSE_FETCH_TEMPLATES=OFF
+            -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_CLIENT=OFF \
+            -DNEMI_BUILD_TOOLS=ON \
+            -DNEMI_BUILD_SERVER=OFF \
+            -DNEMI_BUILD_HEADLESS=OFF \
+            -DNEMI_BUILD_STUDIO_HTML5=ON \
+            -DNEMI_FETCH_TEMPLATES=OFF
       - name: Compile real Scene GPU fixture and codecs diagnostics target
         run: |
           cmake --build build/spectrafx-studio-preview --parallel 4 \
-            --target aiverse_spectrafx_metal_allocator_test aiverse_studio aiverse_studio_spectrafx_preview_tests aiverse_studio_image_codecs_tests aiverse_vfx_ops_tests aiverse_studio_viewport_layout_tests aiverse_studio_spectra_transfer_tests
+            --target nemi_spectrafx_metal_allocator_test nemi_studio nemi_studio_spectrafx_preview_tests nemi_studio_image_codecs_tests nemi_vfx_ops_tests nemi_studio_viewport_layout_tests nemi_studio_spectra_transfer_tests
       - name: Execute hardware GPU preview and image codec warning contracts
         run: |
           ctest --test-dir build/spectrafx-studio-preview \

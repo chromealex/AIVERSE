@@ -3,7 +3,7 @@
 #include "GpuQuantizedBvhTypes.h"
 #include "GpuGridQuery.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 namespace gpu_wide_detail {
 
 inline constexpr char kTraversal[]=R"S(
@@ -64,7 +64,7 @@ WideNode decodeNode(PackedNode n,Bounds frame) {
 )S";
 
 inline std::string metalSource(bool quantized=false) {
-    return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+    return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec4 uint4
@@ -73,7 +73,7 @@ using namespace metal;
 struct Bounds { float4 lo,hi; };
 struct Params { float4 lo,hi; float4 planes[6]; uint4 info; };
 )S"))+gpu_query_detail::kPredicate+gpu_grid_detail::kBlockPredicate+kTraversal+
-        (quantized?kQuantizedStorage:kPlainStorage)+AIVERSE_MSL_SOURCE(R"S(
+        (quantized?kQuantizedStorage:kPlainStorage)+NEMI_MSL_SOURCE(R"S(
 struct WideParams { Params query; uint4 tree; };
 kernel void cs_main(device const STORAGE_NODE* nodes [[buffer(0)]],
                     device const GridEntry* entries [[buffer(1)]],
@@ -231,4 +231,4 @@ private:
 using GpuWideBvhQuery=BasicGpuWideBvhQuery<false>;
 using GpuQuantizedBvhQuery=BasicGpuWideBvhQuery<true>;
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

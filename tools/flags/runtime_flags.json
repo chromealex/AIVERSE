@@ -1,1552 +1,1552 @@
 {
  "doc": "docs/runtime-flags.md",
  "flags": {
-  "AIVERSE_ADAPTIVE": {
+  "NEMI_ADAPTIVE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_ADAPTIVE_DRAW_GROUPS": {
+  "NEMI_ADAPTIVE_DRAW_GROUPS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_ADAPTIVE_FAKE_MS": {
+  "NEMI_ADAPTIVE_FAKE_MS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_ADAPTIVE_MIN_FPS": {
+  "NEMI_ADAPTIVE_MIN_FPS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_AGENT": {
+  "NEMI_AGENT": {
    "area": "engine/platform",
    "summary": "marks an agent run: windows default to no focus (WindowPresence.h)"
   },
-  "AIVERSE_AGENT_LINK_DIR": {
+  "NEMI_AGENT_LINK_DIR": {
    "area": "apps/editor",
    "summary": ""
   },
-  "AIVERSE_ALPHA_COVERAGE_MIPS": {
+  "NEMI_ALPHA_COVERAGE_MIPS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_ASYNC_COMPUTE": {
+  "NEMI_ASYNC_COMPUTE": {
    "area": "apps/client",
    "summary": "Set to 1 to opt into asynchronous client compute."
   },
-  "AIVERSE_AUDIO": {
+  "NEMI_AUDIO": {
    "area": "apps/actor",
    "summary": "off | null (audio thread without hardware, CI)"
   },
-  "AIVERSE_AUDIO_CAPTURE": {
+  "NEMI_AUDIO_CAPTURE": {
    "area": "apps/actor",
    "summary": ""
   },
-  "AIVERSE_AUDIO_LOG": {
+  "NEMI_AUDIO_LOG": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_AUTOLOD": {
+  "NEMI_AUTOLOD": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_AUTOLOD_TRACE": {
+  "NEMI_AUTOLOD_TRACE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_AUTO_MATERIAL_BATCHES": {
+  "NEMI_AUTO_MATERIAL_BATCHES": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_AUTO_RIGID_MERGE": {
+  "NEMI_AUTO_RIGID_MERGE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_AUTO_SHADOW_BATCHES": {
+  "NEMI_AUTO_SHADOW_BATCHES": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_BACKGROUND": {
+  "NEMI_BACKGROUND": {
    "area": "engine/platform",
    "summary": "never activate, not even on a click; macOS: window off screen, no Dock icon (WindowPresence.h)"
   },
-  "AIVERSE_BAKED": {
+  "NEMI_BAKED": {
    "area": "engine/render",
    "summary": "testing override: off|low|high"
   },
-  "AIVERSE_BATCH_AUTO": {
+  "NEMI_BATCH_AUTO": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_BATCH_AUTO_COST_TRACE": {
+  "NEMI_BATCH_AUTO_COST_TRACE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_BATCH_AUTO_CPU_MIN_ITEMS": {
+  "NEMI_BATCH_AUTO_CPU_MIN_ITEMS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_BATCH_AUTO_TRACE": {
+  "NEMI_BATCH_AUTO_TRACE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_BENCH_ENGINE_DIR": {
+  "NEMI_BENCH_ENGINE_DIR": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_BENCH_EXIT_AFTER_LOAD": {
+  "NEMI_BENCH_EXIT_AFTER_LOAD": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_BENCH_HIST": {
+  "NEMI_BENCH_HIST": {
    "area": "apps/headless",
    "summary": "where the stragglers are: distance histogram, moving / stopped"
   },
-  "AIVERSE_BENCH_QUICK": {
+  "NEMI_BENCH_QUICK": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_BENCH_STARTUP": {
+  "NEMI_BENCH_STARTUP": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_BENCH_TIME_OF_DAY": {
+  "NEMI_BENCH_TIME_OF_DAY": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_BENCH_UNCAPPED": {
+  "NEMI_BENCH_UNCAPPED": {
    "area": "engine/platform",
    "summary": "benchmarks: no vsync cap"
   },
-  "AIVERSE_BIG_CORES": {
+  "NEMI_BIG_CORES": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_BLOCKING_SHADERS": {
+  "NEMI_BLOCKING_SHADERS": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_BODYCAM": {
+  "NEMI_BODYCAM": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_BRIDGE_ORIGIN_E2E": {
+  "NEMI_BRIDGE_ORIGIN_E2E": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_BRIDGE_PAIR_CODE": {
+  "NEMI_BRIDGE_PAIR_CODE": {
    "area": "apps/client",
    "summary": "Single-use Agent Bridge pairing code from the launcher (run_bridge.py launch); MARKUP pairs at startup and removes it from the environment"
   },
-  "AIVERSE_BUILD_TOOL": {
+  "NEMI_BUILD_TOOL": {
    "area": "apps/editor",
    "summary": ""
   },
-  "AIVERSE_BW_GAME_DIR": {
+  "NEMI_BW_GAME_DIR": {
    "area": "games",
    "summary": ""
   },
-  "AIVERSE_CAM": {
+  "NEMI_CAM": {
    "area": "apps/client",
    "summary": "testing (close-up screenshots): \"x,z,distance[,pitchDeg[,yawDeg]]\""
   },
-  "AIVERSE_CAM_FLY": {
+  "NEMI_CAM_FLY": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_CAPTURE_PITCH": {
+  "NEMI_CAPTURE_PITCH": {
    "area": "apps/modelview",
    "summary": "model capture camera pitch, radians (default 0.3)"
   },
-  "AIVERSE_CAPTURE_SIZE": {
+  "NEMI_CAPTURE_SIZE": {
    "area": "apps/modelview",
    "summary": "model capture side in pixels, 64-4096 (default 512)"
   },
-  "AIVERSE_CAPTURE_YAW": {
+  "NEMI_CAPTURE_YAW": {
    "area": "apps/modelview",
    "summary": "model capture camera yaw, radians (default 0.55)"
   },
-  "AIVERSE_CITY": {
+  "NEMI_CITY": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_CITY_PLAYER": {
+  "NEMI_CITY_PLAYER": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_CITY_PREDICT": {
+  "NEMI_CITY_PREDICT": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_CITY_SEATS": {
+  "NEMI_CITY_SEATS": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_CITY_TICKET": {
+  "NEMI_CITY_TICKET": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_CLIENT_PROFILE": {
+  "NEMI_CLIENT_PROFILE": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_CLIP": {
+  "NEMI_CLIP": {
    "area": "apps/client",
    "summary": "Output path for a client video recording."
   },
-  "AIVERSE_CLIP_FPS": {
+  "NEMI_CLIP_FPS": {
    "area": "apps/client",
    "summary": "Target recording frame rate, at least one frame per second."
   },
-  "AIVERSE_CLIP_QUIT": {
+  "NEMI_CLIP_QUIT": {
    "area": "apps/client",
    "summary": "Exit the client after recording finishes."
   },
-  "AIVERSE_CLIP_REPLAY": {
+  "NEMI_CLIP_REPLAY": {
    "area": "apps/client",
    "summary": "Keep the requested number of seconds of replay video for clip export."
   },
-  "AIVERSE_CLIP_SECONDS": {
+  "NEMI_CLIP_SECONDS": {
    "area": "apps/client",
    "summary": "Recording duration in seconds before stopping or exporting a replay clip."
   },
-  "AIVERSE_CLIP_WAIT_MATCH": {
+  "NEMI_CLIP_WAIT_MATCH": {
    "area": "apps/client",
    "summary": "Start recording after loading the match."
   },
-  "AIVERSE_CLOUDS": {
+  "NEMI_CLOUDS": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_COMPUTE": {
+  "NEMI_COMPUTE": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_CONTENT": {
+  "NEMI_CONTENT": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_CONTENT_SOURCES": {
+  "NEMI_CONTENT_SOURCES": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_CPU_MDI_ADAPTIVE": {
+  "NEMI_CPU_MDI_ADAPTIVE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_CPU_MDI_MAX_US_PER_COMMAND": {
+  "NEMI_CPU_MDI_MAX_US_PER_COMMAND": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_DEBUG_SSS": {
+  "NEMI_DEBUG_SSS": {
    "area": "engine/character",
    "summary": ""
   },
-  "AIVERSE_DEPTH_PREPASS": {
+  "NEMI_DEPTH_PREPASS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_DLSS_JITTER_SIGN": {
+  "NEMI_DLSS_JITTER_SIGN": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_DLSS_PROJECT_ID": {
+  "NEMI_DLSS_PROJECT_ID": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_EAGER_LOADING": {
+  "NEMI_EAGER_LOADING": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_EAGER_SHADERS": {
+  "NEMI_EAGER_SHADERS": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_ECS_ACCESS_DISCOVERY": {
+  "NEMI_ECS_ACCESS_DISCOVERY": {
    "area": "engine/sim",
    "summary": "tools: file to append each system's real ECS reads/writes to (tools/ecs/declare_access.py)"
   },
-  "AIVERSE_ENGINE_DIR": {
+  "NEMI_ENGINE_DIR": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_EXIT_AFTER_FRAMES": {
+  "NEMI_EXIT_AFTER_FRAMES": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR": {
+  "NEMI_EXPERIMENTAL_ICB_MIXED_PBR": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_EXPERIMENTAL_ICB_MIXED_VT": {
+  "NEMI_EXPERIMENTAL_ICB_MIXED_VT": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR": {
+  "NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT": {
+  "NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_EXPERIMENTAL_ICB_SHADER_GRAPH": {
+  "NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_EXPERIMENTAL_METAL_ICB": {
+  "NEMI_EXPERIMENTAL_METAL_ICB": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_FAST_FORWARD": {
+  "NEMI_FAST_FORWARD": {
    "area": "apps/client",
    "summary": "testing (screenshots): bots play N game seconds first"
   },
-  "AIVERSE_FIELDS": {
+  "NEMI_FIELDS": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_FILE_ASSOC": {
+  "NEMI_FILE_ASSOC": {
    "area": "apps/editor",
    "summary": ""
   },
-  "AIVERSE_FPS_WATCH": {
+  "NEMI_FPS_WATCH": {
    "area": "apps/actor",
    "summary": ""
   },
-  "AIVERSE_FRAME_MATERIAL_GROUP_CACHE": {
+  "NEMI_FRAME_MATERIAL_GROUP_CACHE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_FRAME_STALLS": {
+  "NEMI_FRAME_STALLS": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_FRAME_TRACE": {
+  "NEMI_FRAME_TRACE": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_FULL_MAP_LOADING": {
+  "NEMI_FULL_MAP_LOADING": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_FX_DEBUG": {
+  "NEMI_FX_DEBUG": {
    "area": "apps/actor",
    "summary": ""
   },
-  "AIVERSE_GEOMETRY_ACTORS": {
+  "NEMI_GEOMETRY_ACTORS": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_GEOMETRY_GROUNDFX": {
+  "NEMI_GEOMETRY_GROUNDFX": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_GEOMETRY_ONLY": {
+  "NEMI_GEOMETRY_ONLY": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_GEOMETRY_POOL": {
+  "NEMI_GEOMETRY_POOL": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GEOMETRY_POOL_RECYCLE": {
+  "NEMI_GEOMETRY_POOL_RECYCLE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GEOMETRY_POOL_RIGID_LOD": {
+  "NEMI_GEOMETRY_POOL_RIGID_LOD": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GEOMETRY_SHADOWS": {
+  "NEMI_GEOMETRY_SHADOWS": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_GEOMETRY_SURFACES": {
+  "NEMI_GEOMETRY_SURFACES": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_GEOMETRY_TERRAIN": {
+  "NEMI_GEOMETRY_TERRAIN": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_GFX": {
+  "NEMI_GFX": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_GL": {
+  "NEMI_GL": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_GLES_GPU_TIMING": {
+  "NEMI_GLES_GPU_TIMING": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_GL_BUILD_THREADS": {
+  "NEMI_GL_BUILD_THREADS": {
    "area": "engine/gfx",
    "summary": "Android GLES background compiler threads. Defaults to one, zero disables the pool."
   },
-  "AIVERSE_GL_NATIVE_BASE_VERTEX": {
+  "NEMI_GL_NATIVE_BASE_VERTEX": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_GL_PROGRAM_CACHE": {
+  "NEMI_GL_PROGRAM_CACHE": {
    "area": "engine/gfx",
    "summary": "Android GLES program binary cache directory. Set to 0 to disable."
   },
-  "AIVERSE_GL_PROGRAM_LOG": {
+  "NEMI_GL_PROGRAM_LOG": {
    "area": "engine/gfx",
    "summary": "Set to 1 to log per-program Android GLES build and cache results."
   },
-  "AIVERSE_GL_UBO": {
+  "NEMI_GL_UBO": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_GL_UNIFORM_MAP": {
+  "NEMI_GL_UNIFORM_MAP": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_GPU": {
+  "NEMI_GPU": {
    "area": "engine/gfx",
    "summary": "high-performance | low-power | system: which GPU of a two-GPU machine; wins over --gpu and game.json (docs/gpu-choice.md)"
   },
-  "AIVERSE_GPU_AUTHORED_DRAWS": {
+  "NEMI_GPU_AUTHORED_DRAWS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GPU_COMPACT_DRAW_RECORDS": {
+  "NEMI_GPU_COMPACT_DRAW_RECORDS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GPU_ENCODED_ICB": {
+  "NEMI_GPU_ENCODED_ICB": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_GPU_ICB_ADAPTIVE": {
+  "NEMI_GPU_ICB_ADAPTIVE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GPU_ICB_LOD": {
+  "NEMI_GPU_ICB_LOD": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GPU_ICB_MIN_COMMANDS": {
+  "NEMI_GPU_ICB_MIN_COMMANDS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GPU_ICB_RIGID": {
+  "NEMI_GPU_ICB_RIGID": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GPU_PASSES": {
+  "NEMI_GPU_PASSES": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_GPU_SCENE_CULL": {
+  "NEMI_GPU_SCENE_CULL": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GPU_TWO_PASS_HIZ": {
+  "NEMI_GPU_TWO_PASS_HIZ": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_GROUNDFX": {
+  "NEMI_GROUNDFX": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_HAPTICS_PROBE": {
+  "NEMI_HAPTICS_PROBE": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_HDR": {
+  "NEMI_HDR": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_HOSTED_MAP": {
+  "NEMI_HOSTED_MAP": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_HW_SHADOW": {
+  "NEMI_HW_SHADOW": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_ICB_PROFILE": {
+  "NEMI_ICB_PROFILE": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_ICB_PROFILE_REPORT_EVERY": {
+  "NEMI_ICB_PROFILE_REPORT_EVERY": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_ICB_SLOW_TRACE": {
+  "NEMI_ICB_SLOW_TRACE": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_ICB_SLOW_TRACE_FROM_FRAME": {
+  "NEMI_ICB_SLOW_TRACE_FROM_FRAME": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_ICB_SLOW_TRACE_MS": {
+  "NEMI_ICB_SLOW_TRACE_MS": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_ICB_SLOW_TRACE_SLOT": {
+  "NEMI_ICB_SLOW_TRACE_SLOT": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_ICB_TRACE": {
+  "NEMI_ICB_TRACE": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_INTRO": {
+  "NEMI_INTRO": {
    "area": "apps/client",
    "summary": "Override the intro video content path or use off to skip it."
   },
-  "AIVERSE_LANG": {
+  "NEMI_LANG": {
    "area": "engine/i18n",
    "summary": ""
   },
-  "AIVERSE_LENS_LOG": {
+  "NEMI_LENS_LOG": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_LIGHTS": {
+  "NEMI_LIGHTS": {
    "area": "engine/render",
    "summary": "testing override: off|low|medium|high"
   },
-  "AIVERSE_LIGHT_CACHE": {
+  "NEMI_LIGHT_CACHE": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_LIGHT_GRID": {
+  "NEMI_LIGHT_GRID": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_LIQUA_MESH": {
+  "NEMI_LIQUA_MESH": {
    "area": "engine/view",
    "summary": "Override mesh rendering for LIQUA volumes with 1 or 0. Other values keep the normal selection."
   },
-  "AIVERSE_LIVEPATCH_MODULES": {
+  "NEMI_LIVEPATCH_MODULES": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_LIVEPATCH_PARITY_TICKS": {
+  "NEMI_LIVEPATCH_PARITY_TICKS": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_LIVEPATCH_RELAUNCH": {
+  "NEMI_LIVEPATCH_RELAUNCH": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_LOAD_TRACE": {
+  "NEMI_LOAD_TRACE": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_LOD_DIAGNOSTICS": {
+  "NEMI_LOD_DIAGNOSTICS": {
    "area": "apps/editor",
    "summary": ""
   },
-  "AIVERSE_LUA_PROFILE": {
+  "NEMI_LUA_PROFILE": {
    "area": "engine/game",
    "summary": ""
   },
-  "AIVERSE_LUA_PROFILE_LINES": {
+  "NEMI_LUA_PROFILE_LINES": {
    "area": "engine/game",
    "summary": ""
   },
-  "AIVERSE_LUA_PROFILE_SLOW": {
+  "NEMI_LUA_PROFILE_SLOW": {
    "area": "engine/game",
    "summary": ""
   },
-  "AIVERSE_LUA_PROFILE_SPLIT": {
+  "NEMI_LUA_PROFILE_SPLIT": {
    "area": "engine/game",
    "summary": ""
   },
-  "AIVERSE_LUA_PROFILE_US": {
+  "NEMI_LUA_PROFILE_US": {
    "area": "engine/game",
    "summary": ""
   },
-  "AIVERSE_LUMA_QUEUE_ORDERED": {
+  "NEMI_LUMA_QUEUE_ORDERED": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_AUTO_DETAIL": {
+  "NEMI_MACRO_AUTO_DETAIL": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_GPU_ICB": {
+  "NEMI_MACRO_GPU_ICB": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_LOCAL_TILES": {
+  "NEMI_MACRO_LOCAL_TILES": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SSAA": {
+  "NEMI_MACRO_SSAA": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY": {
+  "NEMI_MACRO_SURFACE_RAY": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_ADAPTIVE": {
+  "NEMI_MACRO_SURFACE_RAY_ADAPTIVE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_HISTORY": {
+  "NEMI_MACRO_SURFACE_RAY_HISTORY": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY": {
+  "NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY": {
+  "NEMI_MACRO_SURFACE_RAY_POINT_HISTORY": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION": {
+  "NEMI_MACRO_SURFACE_RAY_REINTERSECTION": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE": {
+  "NEMI_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI": {
+  "NEMI_MACRO_SURFACE_RAY_REINTERSECTION_MULTI": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE": {
+  "NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY": {
+  "NEMI_MACRO_SURFACE_RAY_STRATA_REPLAY": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL": {
+  "NEMI_MACRO_SURFACE_RAY_STRATA_TEMPORAL": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL": {
+  "NEMI_MACRO_SURFACE_RAY_TEMPORAL": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE": {
+  "NEMI_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY": {
+  "NEMI_MACRO_SURFACE_RAY_TRIANGLE_REPLAY": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE": {
+  "NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE": {
+  "NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE": {
+  "NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_TEMPORAL_MRT": {
+  "NEMI_MACRO_TEMPORAL_MRT": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_TEMPORAL_RECEIVERS": {
+  "NEMI_MACRO_TEMPORAL_RECEIVERS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MACRO_TILE_DEMANDS": {
+  "NEMI_MACRO_TILE_DEMANDS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MAC_FRAME_HZ": {
+  "NEMI_MAC_FRAME_HZ": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_MARKUP_E2E": {
+  "NEMI_MARKUP_E2E": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_MARKUP_E2E_COMMENT": {
+  "NEMI_MARKUP_E2E_COMMENT": {
    "area": "apps/client",
    "summary": "optional task text for the agent"
   },
-  "AIVERSE_MARKUP_E2E_DELAY_FRAMES": {
+  "NEMI_MARKUP_E2E_DELAY_FRAMES": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_MARKUP_E2E_PATCHES": {
+  "NEMI_MARKUP_E2E_PATCHES": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_MARKUP_E2E_RESUME": {
+  "NEMI_MARKUP_E2E_RESUME": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_MARKUP_E2E_ROLLBACK": {
+  "NEMI_MARKUP_E2E_ROLLBACK": {
    "area": "apps/client",
    "summary": "optional: check the exact rollback instead"
   },
-  "AIVERSE_MARKUP_HOST_FIXTURE": {
+  "NEMI_MARKUP_HOST_FIXTURE": {
    "area": "apps/client",
    "summary": "Set to enable the MARKUP host integration fixture. Presence of the variable selects this mode."
   },
-  "AIVERSE_MARKUP_TRACE_FIXTURE": {
+  "NEMI_MARKUP_TRACE_FIXTURE": {
    "area": "apps/client",
    "summary": "Set to run the MARKUP end-to-end trace fixture. Presence of the variable selects this mode."
   },
-  "AIVERSE_MATERIALS": {
+  "NEMI_MATERIALS": {
    "area": "engine/render",
    "summary": "testing override: low|medium|high"
   },
-  "AIVERSE_MDI_GEOMETRY_SORT": {
+  "NEMI_MDI_GEOMETRY_SORT": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MDI_INSTANCE_PALETTE": {
+  "NEMI_MDI_INSTANCE_PALETTE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MDI_LAYOUT_CACHE": {
+  "NEMI_MDI_LAYOUT_CACHE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_METAL_ARCHIVE_CAPTURE": {
+  "NEMI_METAL_ARCHIVE_CAPTURE": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_CPU_MDI": {
+  "NEMI_METAL_CPU_MDI": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_CPU_MDI_EMPTY_TAIL": {
+  "NEMI_METAL_CPU_MDI_EMPTY_TAIL": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_CPU_MDI_INHERIT_PIPELINE": {
+  "NEMI_METAL_CPU_MDI_INHERIT_PIPELINE": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_CPU_MDI_SKIP_DEPTH_FRAGMENT_UNIFORMS": {
+  "NEMI_METAL_CPU_MDI_SKIP_DEPTH_FRAGMENT_UNIFORMS": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_GPU_WAIT_SECONDS": {
+  "NEMI_METAL_GPU_WAIT_SECONDS": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_ICB_DIRTY_UPDATES": {
+  "NEMI_METAL_ICB_DIRTY_UPDATES": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_LABELS": {
+  "NEMI_METAL_LABELS": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_LATE_DRAWABLE": {
+  "NEMI_METAL_LATE_DRAWABLE": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_LIBRARIES": {
+  "NEMI_METAL_LIBRARIES": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_MDI_MIN_COMMANDS": {
+  "NEMI_METAL_MDI_MIN_COMMANDS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_METAL_MESH": {
+  "NEMI_METAL_MESH": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_PRECOMPILED": {
+  "NEMI_METAL_PRECOMPILED": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_REQUIRE_PRECOMPILED": {
+  "NEMI_METAL_REQUIRE_PRECOMPILED": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_SCOPE_DIAGNOSTICS": {
+  "NEMI_METAL_SCOPE_DIAGNOSTICS": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_SHADER_CACHE": {
+  "NEMI_METAL_SHADER_CACHE": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_SOURCE_CAPTURE": {
+  "NEMI_METAL_SOURCE_CAPTURE": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_SOURCE_SALT": {
+  "NEMI_METAL_SOURCE_SALT": {
    "area": "engine/gfx",
    "summary": "salt \")+e+\"\\n\":std::string();}();"
   },
-  "AIVERSE_METAL_TRACE_FRAME": {
+  "NEMI_METAL_TRACE_FRAME": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_METAL_TRACE_PATH": {
+  "NEMI_METAL_TRACE_PATH": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_MINIMAP_DUMP": {
+  "NEMI_MINIMAP_DUMP": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_MOCK_ADS": {
+  "NEMI_MOCK_ADS": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_MOCK_ANALYTICS_LOG": {
+  "NEMI_MOCK_ANALYTICS_LOG": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_MOCK_ATT": {
+  "NEMI_MOCK_ATT": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_MOCK_CONSENT": {
+  "NEMI_MOCK_CONSENT": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_MOCK_DEFERRED_LINK": {
+  "NEMI_MOCK_DEFERRED_LINK": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_MOCK_LINK": {
+  "NEMI_MOCK_LINK": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_MOCK_PLUGINS": {
+  "NEMI_MOCK_PLUGINS": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_MOCK_PUSH_OPENED": {
+  "NEMI_MOCK_PUSH_OPENED": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_MOCK_SOCIAL_LOG": {
+  "NEMI_MOCK_SOCIAL_LOG": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_MOCK_STORE": {
+  "NEMI_MOCK_STORE": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_MODEL_BATCH_PROFILE": {
+  "NEMI_MODEL_BATCH_PROFILE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MODEL_LOD": {
+  "NEMI_MODEL_LOD": {
    "area": "engine/view",
    "summary": "PULSE model detail override low|medium|high (0.5|0.75|1.0 screen scale and authored distance multiplier)"
   },
-  "AIVERSE_MODEL_SSR": {
+  "NEMI_MODEL_SSR": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_MODS_DIR": {
+  "NEMI_MODS_DIR": {
    "area": "apps/client",
    "summary": "mod authors' folder"
   },
-  "AIVERSE_MORPH_TEXTURE_MIB": {
+  "NEMI_MORPH_TEXTURE_MIB": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MOTION_PROVIDER_HOME": {
+  "NEMI_MOTION_PROVIDER_HOME": {
    "area": "apps/editor",
    "summary": "folder of installed Motion Director motion providers (default: user app data)"
   },
-  "AIVERSE_MULTI_DRAW_INDIRECT": {
+  "NEMI_MULTI_DRAW_INDIRECT": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_MUSEUM_MEMORY": {
+  "NEMI_MUSEUM_MEMORY": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_NATIVE_BUILD_JOBS": {
+  "NEMI_NATIVE_BUILD_JOBS": {
    "area": "apps/editor",
    "summary": ""
   },
-  "AIVERSE_NEREID_CAPTURE_OPT": {
+  "NEMI_NEREID_CAPTURE_OPT": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_NEREID_DIAGNOSTIC": {
+  "NEMI_NEREID_DIAGNOSTIC": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_NEREID_MOBILE_LITE": {
+  "NEMI_NEREID_MOBILE_LITE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_NEREID_OPTICS_LOD": {
+  "NEMI_NEREID_OPTICS_LOD": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_NEREID_RIPPLE_ATLAS": {
+  "NEMI_NEREID_RIPPLE_ATLAS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_NEREID_RIPPLE_FEEDBACK": {
+  "NEMI_NEREID_RIPPLE_FEEDBACK": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_NEREID_RIPPLE_GPU_CULL": {
+  "NEMI_NEREID_RIPPLE_GPU_CULL": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_NEREID_RIPPLE_GPU_SELECTION": {
+  "NEMI_NEREID_RIPPLE_GPU_SELECTION": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_NEREID_WAVE_LOD": {
+  "NEMI_NEREID_WAVE_LOD": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_NIGHT": {
+  "NEMI_NIGHT": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_NO_FOCUS": {
+  "NEMI_NO_FOCUS": {
    "area": "engine/platform",
    "summary": "agent / test runs: window shown but never takes keyboard focus (WindowPresence.h)"
   },
-  "AIVERSE_OSK": {
+  "NEMI_OSK": {
    "area": "engine/ui",
    "summary": ""
   },
-  "AIVERSE_OVERLAYS": {
+  "NEMI_OVERLAYS": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_PACKAGES_HOME": {
+  "NEMI_PACKAGES_HOME": {
    "area": "engine/pack",
    "summary": ""
   },
-  "AIVERSE_PARTICLES": {
+  "NEMI_PARTICLES": {
    "area": "engine/fx",
    "summary": ""
   },
-  "AIVERSE_PERF_LOG": {
+  "NEMI_PERF_LOG": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_PERSISTENT_CPU_MODEL_CACHE": {
+  "NEMI_PERSISTENT_CPU_MODEL_CACHE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PERSISTENT_CPU_PACKETS": {
+  "NEMI_PERSISTENT_CPU_PACKETS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PERSISTENT_GPU_SCENE": {
+  "NEMI_PERSISTENT_GPU_SCENE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PHYSIS_DEBUG": {
+  "NEMI_PHYSIS_DEBUG": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_PLACE_AUTOPILOT": {
+  "NEMI_PLACE_AUTOPILOT": {
    "area": "apps/place",
    "summary": ""
   },
-  "AIVERSE_PLANET_CAM": {
+  "NEMI_PLANET_CAM": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_PLANET_CAM_FIGHT": {
+  "NEMI_PLANET_CAM_FIGHT": {
    "area": "apps/client",
    "summary": "testing: look at a ground unit that is fighting"
   },
-  "AIVERSE_PLANET_CAM_SUN": {
+  "NEMI_PLANET_CAM_SUN": {
    "area": "apps/client",
    "summary": "testing: turn the view towards the lit side (0..1)"
   },
-  "AIVERSE_PLANET_DEBUG": {
+  "NEMI_PLANET_DEBUG": {
    "area": "engine/view",
    "summary": "what the scene holds (screenshot set-ups)"
   },
-  "AIVERSE_PLANET_HPA": {
+  "NEMI_PLANET_HPA": {
    "area": "engine/game",
    "summary": ""
   },
-  "AIVERSE_POSTFX": {
+  "NEMI_POSTFX": {
    "area": "engine/render",
    "summary": "testing override: off|low|medium|high"
   },
-  "AIVERSE_PRISMA_ADAPTIVE": {
+  "NEMI_PRISMA_ADAPTIVE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_AUTO_EXPOSURE": {
+  "NEMI_PRISMA_AUTO_EXPOSURE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_DOF": {
+  "NEMI_PRISMA_DOF": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_GRAPH_BLOOM_CHAIN": {
+  "NEMI_PRISMA_GRAPH_BLOOM_CHAIN": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_GRAPH_BLOOM_POOL": {
+  "NEMI_PRISMA_GRAPH_BLOOM_POOL": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_GRAPH_BLOOM_PREFILTER": {
+  "NEMI_PRISMA_GRAPH_BLOOM_PREFILTER": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_GRAPH_FXAA": {
+  "NEMI_PRISMA_GRAPH_FXAA": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_GRAPH_SUN_SHAFTS": {
+  "NEMI_PRISMA_GRAPH_SUN_SHAFTS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_GRAPH_TILT_SHIFT": {
+  "NEMI_PRISMA_GRAPH_TILT_SHIFT": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_JITTER": {
+  "NEMI_PRISMA_JITTER": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_MACRO_FOCUS": {
+  "NEMI_PRISMA_MACRO_FOCUS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_MOTION_BLUR": {
+  "NEMI_PRISMA_MOTION_BLUR": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_TEMPORAL": {
+  "NEMI_PRISMA_TEMPORAL": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_UPSCALE": {
+  "NEMI_PRISMA_UPSCALE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PULSE_BASELINE": {
+  "NEMI_PULSE_BASELINE": {
    "area": "apps/editor",
    "summary": "Reference capture for the PULSE comparison operation."
   },
-  "AIVERSE_PULSE_CAPTURE": {
+  "NEMI_PULSE_CAPTURE": {
    "area": "apps/client",
    "summary": "Capture file written by the client and read by PULSE analysis tools."
   },
-  "AIVERSE_PULSE_EXPERIMENT": {
+  "NEMI_PULSE_EXPERIMENT": {
    "area": "apps/editor",
    "summary": "Experiment report for the PULSE experiment operation."
   },
-  "AIVERSE_PULSE_GPU": {
+  "NEMI_PULSE_GPU": {
    "area": "apps/client",
    "summary": "Request shared GPU timings with 1 on Metal or Vulkan, or isolated timings with isolated on GL or GLES."
   },
-  "AIVERSE_PULSE_RECOVERY": {
+  "NEMI_PULSE_RECOVERY": {
    "area": "apps/client",
    "summary": "Directory for recoverable PULSE capture data."
   },
-  "AIVERSE_PULSE_REPLAY_SHA256": {
+  "NEMI_PULSE_REPLAY_SHA256": {
    "area": "apps/client",
    "summary": "Expected SHA-256 digest of the local replay file."
   },
-  "AIVERSE_PULSE_REPRODUCTION": {
+  "NEMI_PULSE_REPRODUCTION": {
    "area": "apps/editor",
    "summary": "Reproduction report for the PULSE reproduction operation."
   },
-  "AIVERSE_PULSE_ROUTE": {
+  "NEMI_PULSE_ROUTE": {
    "area": "apps/client",
    "summary": "Load a recorded camera route for a PULSE capture."
   },
-  "AIVERSE_PULSE_SURVEY": {
+  "NEMI_PULSE_SURVEY": {
    "area": "apps/editor",
    "summary": "Survey report for the PULSE survey operation."
   },
-  "AIVERSE_PULSE_TEST_CAPTURE": {
+  "NEMI_PULSE_TEST_CAPTURE": {
    "area": "apps/studio-native",
    "summary": "Enable the Studio test that reads a configured PULSE capture."
   },
-  "AIVERSE_PULSE_THRESHOLD_MS": {
+  "NEMI_PULSE_THRESHOLD_MS": {
    "area": "apps/client",
    "summary": "Frame duration threshold in milliseconds for PULSE capture."
   },
-  "AIVERSE_PULSE_WEB_FRAMES": {
+  "NEMI_PULSE_WEB_FRAMES": {
    "area": "apps/client",
    "summary": "Limit an HTML5 capture to this many gameplay frames outside route replay."
   },
-  "AIVERSE_PYTHON": {
+  "NEMI_PYTHON": {
    "area": "apps/editor",
    "summary": ""
   },
-  "AIVERSE_REFLECTION_PROBES": {
+  "NEMI_REFLECTION_PROBES": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_RENDER_SAFE": {
+  "NEMI_RENDER_SAFE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_RENDER_SCALE": {
+  "NEMI_RENDER_SCALE": {
    "area": "engine/platform",
    "summary": "absolute render scale (0.25..1); overrides the adaptive scale"
   },
-  "AIVERSE_RENDER_SLOW_MS": {
+  "NEMI_RENDER_SLOW_MS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_RESOLUTION_GOVERNOR": {
+  "NEMI_RESOLUTION_GOVERNOR": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_RTS_GROUND_CACHE": {
+  "NEMI_RTS_GROUND_CACHE": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_RTS_PLACEMENT_CACHE": {
+  "NEMI_RTS_PLACEMENT_CACHE": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_RTS_ROAD_CHUNK_MERGE": {
+  "NEMI_RTS_ROAD_CHUNK_MERGE": {
    "area": "engine/roads",
    "summary": ""
   },
-  "AIVERSE_RTS_STATIC_ANIMATE_FAST": {
+  "NEMI_RTS_STATIC_ANIMATE_FAST": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_RTS_VIEW_CULL": {
+  "NEMI_RTS_VIEW_CULL": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_RT_DEBUG": {
+  "NEMI_RT_DEBUG": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_RT_DISTANCE": {
+  "NEMI_RT_DISTANCE": {
    "area": "engine/render",
    "summary": "metres, default 64"
   },
-  "AIVERSE_RT_SCENE": {
+  "NEMI_RT_SCENE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_RT_WHOLE_SCENE": {
+  "NEMI_RT_WHOLE_SCENE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_SCREENSHOT": {
+  "NEMI_SCREENSHOT": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_SCREEN_READER": {
+  "NEMI_SCREEN_READER": {
    "area": "apps/client",
    "summary": "0 = screen reader off, anything else = on (overrides saved setting)"
   },
-  "AIVERSE_SCRIPT_LOG": {
+  "NEMI_SCRIPT_LOG": {
    "area": "apps/client",
    "summary": "view scripts' log lines too (\"[view]\" / \"[view error]\")"
   },
-  "AIVERSE_SEED": {
+  "NEMI_SEED": {
    "area": "apps/client",
    "summary": "testing: reproducible matches"
   },
-  "AIVERSE_SHADER_CORPUS_DIR": {
+  "NEMI_SHADER_CORPUS_DIR": {
    "area": "engine/gfx",
    "summary": "folder to dump compiled GLSL + SPIR-V shader corpus (off when unset)"
   },
-  "AIVERSE_SHADER_WARMUP": {
+  "NEMI_SHADER_WARMUP": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_SHADOWS": {
+  "NEMI_SHADOWS": {
    "area": "engine/render",
    "summary": "testing override: off|low|medium|high"
   },
-  "AIVERSE_SHADOW_SAMPLE": {
+  "NEMI_SHADOW_SAMPLE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_SHADOW_SIZE": {
+  "NEMI_SHADOW_SIZE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_SHADOW_TAPS": {
+  "NEMI_SHADOW_TAPS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_SIMD": {
+  "NEMI_SIMD": {
    "area": "engine/core",
    "summary": "Cap automatic SIMD selection for the process. Use scalar for the reference path, or sse2, avx2, neon or wasm128 for a supported backend."
   },
-  "AIVERSE_SIM_SPEED": {
+  "NEMI_SIM_SPEED": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_SPATIUM_METAL_MIXED_GENERIC": {
+  "NEMI_SPATIUM_METAL_MIXED_GENERIC": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_SPECTRAFX_CPU": {
+  "NEMI_SPECTRAFX_CPU": {
    "area": "engine/fx",
    "summary": ""
   },
-  "AIVERSE_SPECTRA_CINEMATIC_BG": {
+  "NEMI_SPECTRA_CINEMATIC_BG": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_SPECTRA_CINEMATIC_CAPTURE": {
+  "NEMI_SPECTRA_CINEMATIC_CAPTURE": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_SPECTRA_ENGINE_ASSETS": {
+  "NEMI_SPECTRA_ENGINE_ASSETS": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_SPECTRA_FIRE_CAPTURE": {
+  "NEMI_SPECTRA_FIRE_CAPTURE": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_SPECTRA_FIRE_GRAPH_PATH": {
+  "NEMI_SPECTRA_FIRE_GRAPH_PATH": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_SPECTRA_FIRE_TICKS": {
+  "NEMI_SPECTRA_FIRE_TICKS": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_SPECTRA_VOLUME_CAPTURE": {
+  "NEMI_SPECTRA_VOLUME_CAPTURE": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_SPLASH": {
+  "NEMI_SPLASH": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_SPLASH_FRAMES_EVERY": {
+  "NEMI_SPLASH_FRAMES_EVERY": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_SPRITE_STATS": {
+  "NEMI_SPRITE_STATS": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_STALL_MS": {
+  "NEMI_STALL_MS": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_STATIC_CROSS_MODEL_BATCHES": {
+  "NEMI_STATIC_CROSS_MODEL_BATCHES": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_STORM": {
+  "NEMI_STORM": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_STRATA": {
+  "NEMI_STRATA": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_STRATA_COOK_REFRESH": {
+  "NEMI_STRATA_COOK_REFRESH": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_STRATA_DEBUG": {
+  "NEMI_STRATA_DEBUG": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_STRATA_LOG": {
+  "NEMI_STRATA_LOG": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_STRATA_PAGING": {
+  "NEMI_STRATA_PAGING": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_STRATA_TRI_BUDGET": {
+  "NEMI_STRATA_TRI_BUDGET": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_STREAMING": {
+  "NEMI_STREAMING": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_STREAM_MODELS": {
+  "NEMI_STREAM_MODELS": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_STREAM_TRACE": {
+  "NEMI_STREAM_TRACE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_STUDIO_CONTINUOUS_REDRAW": {
+  "NEMI_STUDIO_CONTINUOUS_REDRAW": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_STUDIO_OPENGL": {
+  "NEMI_STUDIO_OPENGL": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_STUDIO_PLUGIN_HOME": {
+  "NEMI_STUDIO_PLUGIN_HOME": {
    "area": "apps/editor",
    "summary": ""
   },
-  "AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP": {
+  "NEMI_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_STUDIO_RENDER_THREAD": {
+  "NEMI_STUDIO_RENDER_THREAD": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_STUDIO_SAFE_MODE": {
+  "NEMI_STUDIO_SAFE_MODE": {
    "area": "apps/editor",
    "summary": ""
   },
-  "AIVERSE_STUDIO_SHOTS_EXIT": {
+  "NEMI_STUDIO_SHOTS_EXIT": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_STUDIO_SHOT_CAMERA": {
+  "NEMI_STUDIO_SHOT_CAMERA": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_STUDIO_SKY_SHOTS": {
+  "NEMI_STUDIO_SKY_SHOTS": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_STUDIO_SPLASH_HOLD": {
+  "NEMI_STUDIO_SPLASH_HOLD": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_STUDIO_VERIFY_VULKAN": {
+  "NEMI_STUDIO_VERIFY_VULKAN": {
    "area": "apps/studio-native",
    "summary": "Windows Studio packaging test. Record the Game and Effects surface backend and verify the isolated loader and driver."
   },
-  "AIVERSE_STUDIO_WIND_SHOTS": {
+  "NEMI_STUDIO_WIND_SHOTS": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_TELEMETRY_ENDPOINT": {
+  "NEMI_TELEMETRY_ENDPOINT": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_TELEMETRY_INTERVAL": {
+  "NEMI_TELEMETRY_INTERVAL": {
    "area": "engine/services",
    "summary": ""
   },
-  "AIVERSE_TELEMETRY_READ_TOKEN": {
+  "NEMI_TELEMETRY_READ_TOKEN": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_TELEMETRY_SERVER": {
+  "NEMI_TELEMETRY_SERVER": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_TEMPLATES_DIR": {
+  "NEMI_TEMPLATES_DIR": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_TERRA": {
+  "NEMI_TERRA": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_TERRAIN": {
+  "NEMI_TERRAIN": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_TERRAIN_STATS": {
+  "NEMI_TERRAIN_STATS": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS": {
+  "NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_TIME_OF_DAY": {
+  "NEMI_TIME_OF_DAY": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_TOUCH_CONTROLS": {
+  "NEMI_TOUCH_CONTROLS": {
    "area": "apps/client",
    "summary": "testing: desktop screenshots"
   },
-  "AIVERSE_TOUCH_EMULATE": {
+  "NEMI_TOUCH_EMULATE": {
    "area": "engine/platform",
    "summary": ""
   },
-  "AIVERSE_TRACE": {
+  "NEMI_TRACE": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_UI_SAFE_AREA": {
+  "NEMI_UI_SAFE_AREA": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_UI_SAVE_DIR": {
+  "NEMI_UI_SAVE_DIR": {
    "area": "apps/client",
    "summary": "previews / tests: never the real save"
   },
-  "AIVERSE_UI_TEXT_REPORT": {
+  "NEMI_UI_TEXT_REPORT": {
    "area": "engine/ui",
    "summary": ""
   },
-  "AIVERSE_UNIT_SHADOWS": {
+  "NEMI_UNIT_SHADOWS": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_UNPACKERS": {
+  "NEMI_UNPACKERS": {
    "area": "engine/pack",
    "summary": ""
   },
-  "AIVERSE_VIEW_PROFILE": {
+  "NEMI_VIEW_PROFILE": {
    "area": "apps/client",
    "summary": "testing: view script cost per frame"
   },
-  "AIVERSE_VISION": {
+  "NEMI_VISION": {
    "area": "engine/game",
    "summary": ""
   },
-  "AIVERSE_VIVID_FACE_STREAM": {
+  "NEMI_VIVID_FACE_STREAM": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_VIVID_SEQUENCE_FIXTURE": {
+  "NEMI_VIVID_SEQUENCE_FIXTURE": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_VIVID_TIMINGS": {
+  "NEMI_VIVID_TIMINGS": {
    "area": "apps/studio-native",
    "summary": ""
   },
-  "AIVERSE_VK_CACHE_DIR": {
+  "NEMI_VK_CACHE_DIR": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VK_DEVICE": {
+  "NEMI_VK_DEVICE": {
    "area": "engine/gfx",
    "summary": "index or part of the name"
   },
-  "AIVERSE_VK_GPU_TIMING": {
+  "NEMI_VK_GPU_TIMING": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VK_GPU_WAIT_SECONDS": {
+  "NEMI_VK_GPU_WAIT_SECONDS": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VK_NO_BINDLESS": {
+  "NEMI_VK_NO_BINDLESS": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VK_NO_USCALED": {
+  "NEMI_VK_NO_USCALED": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VK_PRE_ROTATE": {
+  "NEMI_VK_PRE_ROTATE": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VK_RAYTRACING": {
+  "NEMI_VK_RAYTRACING": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VK_ROBUST": {
+  "NEMI_VK_ROBUST": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VK_SPV_DIR": {
+  "NEMI_VK_SPV_DIR": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VK_SPV_OPT": {
+  "NEMI_VK_SPV_OPT": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VK_VALIDATION": {
+  "NEMI_VK_VALIDATION": {
    "area": "engine/gfx",
    "summary": ""
   },
-  "AIVERSE_VSM_CHECKED_LENS": {
+  "NEMI_VSM_CHECKED_LENS": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_VSM_CHECKED_LENS_COARSE": {
+  "NEMI_VSM_CHECKED_LENS_COARSE": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_VSM_CHECKED_LENS_COARSE_EXPERIMENT": {
+  "NEMI_VSM_CHECKED_LENS_COARSE_EXPERIMENT": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_VSM_CHECKED_LENS_COARSE_PIXELS": {
+  "NEMI_VSM_CHECKED_LENS_COARSE_PIXELS": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_VSM_CHECKED_LENS_STRATA": {
+  "NEMI_VSM_CHECKED_LENS_STRATA": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_VSM_CHECKED_LENS_TIMING": {
+  "NEMI_VSM_CHECKED_LENS_TIMING": {
    "area": "apps/client",
    "summary": ""
   },
-  "AIVERSE_VSM_FIXED_TERRAIN": {
+  "NEMI_VSM_FIXED_TERRAIN": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_VT": {
+  "NEMI_VT": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_VULKAN_POOLED_MDI": {
+  "NEMI_VULKAN_POOLED_MDI": {
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_WALK_AUTOPILOT": {
+  "NEMI_WALK_AUTOPILOT": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_WALK_AUTOPILOT_SWEEP": {
+  "NEMI_WALK_AUTOPILOT_SWEEP": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_WALK_TREE_AGE": {
+  "NEMI_WALK_TREE_AGE": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_WALK_TREE_PLAY": {
+  "NEMI_WALK_TREE_PLAY": {
    "area": "apps/renderbench",
    "summary": ""
   },
-  "AIVERSE_WATER_RENDERER": {
+  "NEMI_WATER_RENDERER": {
    "area": "engine/view",
    "summary": ""
   },
-  "AIVERSE_WEB_MAX_PIXELS": {
+  "NEMI_WEB_MAX_PIXELS": {
    "area": "engine/platform",
    "summary": ""
   }
  },
  "not_flags": [
-  "AIVERSE_CAMERA_BOOKMARKS_V1",
-  "AIVERSE_MACRO_COMPOSITE",
-  "AIVERSE_MARKUP_E2E_COMMENT_",
-  "AIVERSE_PARTICLE_OWNER_COMPOSITE",
-  "AIVERSE_UB4_SCALE_"
+  "NEMI_CAMERA_BOOKMARKS_V1",
+  "NEMI_MACRO_COMPOSITE",
+  "NEMI_MARKUP_E2E_COMMENT_",
+  "NEMI_PARTICLE_OWNER_COMPOSITE",
+  "NEMI_UB4_SCALE_"
  ]
 }

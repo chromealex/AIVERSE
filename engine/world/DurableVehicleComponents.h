@@ -3,7 +3,7 @@
 #include "engine/mechanics/VehiclePersistence.h"
 #include "DurableComponentCodecs.h"
 
-namespace aiverse::vehicles {
+namespace nemi::vehicles {
 // Shared portable vehicle codec; the native rollback/archive wire format
 // stays unchanged. The host owns stable bindings and seat-ID semantics.
 inline bool registerDurableVehicleComponents(world::DurableComponentCodecs& codecs){

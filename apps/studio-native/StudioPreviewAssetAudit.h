@@ -3,7 +3,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // First error is retained for an entire model synchronization pass.
 // Streaming work is not failure; a missing/unsupported dependency is.
 class StudioPreviewAssetAudit {

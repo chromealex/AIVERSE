@@ -1,4 +1,4 @@
-// AIVERSE LENS frame-sequence recorder over the existing screen capture API.
+// Nemi LENS frame-sequence recorder over the existing screen capture API.
 // Each capture is asynchronous. Callbacks run on the device owner thread.
 // Does not claim arbitrary offscreen RT readback or real-time video encoding.
 // CameraHdrFrameRecorder records an RGBA16F camera target into linear EXR
@@ -14,7 +14,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
-namespace aiverse::render {
+namespace nemi::render {
 struct CameraCapturedFrame {
     uint64_t index=0;
     double seconds=0;
@@ -158,4 +158,4 @@ public:
         return true;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

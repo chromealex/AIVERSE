@@ -3,7 +3,7 @@
 #include <map>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 
 // Presentation-only queue. A simulation tick is the index before step() increments it.
 // In a network match, predicted batches are retained until the input is confirmed.
@@ -40,4 +40,4 @@ private:
     std::map<uint32_t, std::vector<Event>> pending_;
 };
 
-} // namespace aiverse
+} // namespace nemi

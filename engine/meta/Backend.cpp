@@ -1,6 +1,6 @@
 #include "Protocol.h"
 
-namespace aiverse::meta {
+namespace nemi::meta {
 void OfflineBackend::request(ServiceRequest r, Callback cb) {
     pending_.emplace_back(std::move(r), std::move(cb));
 }
@@ -27,4 +27,4 @@ void RemoteBackend::pump() {
         if (p.callback)
             p.callback(std::move(p.reply));
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

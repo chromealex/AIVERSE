@@ -3,12 +3,12 @@
 #if defined(__GNUC__)&&!defined(__clang__)
 #pragma GCC diagnostic ignored "-Wmisleading-indentation" // compact one-line checks below
 #endif
-#include <aiverselib/bots/PuzzleBot.h>
+#include <nemilib/bots/PuzzleBot.h>
 #include <iostream>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;using namespace aiverse::lib::mechanics;
-namespace strategy=aiverse::lib::strategy;namespace bots=aiverse::lib::bots;
+using namespace nemi;using namespace nemi::lib::mechanics;
+namespace strategy=nemi::lib::strategy;namespace bots=nemi::lib::bots;
 #define CHECK(x) do{if(!(x)){throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}}while(false)
 template<class State> void roundtrip(const State& s){
     auto bytes=save(s);CHECK(!bytes.empty());State copy;CHECK(load(bytes,copy));CHECK(save(copy)==bytes);CHECK(puzzleHash(copy)==puzzleHash(s));

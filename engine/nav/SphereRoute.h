@@ -56,7 +56,7 @@
 #include "engine/nav/Steering.h"
 #include "engine/spatial/CubeSphere.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 inline constexpr uint32_t kSphereRouteLeg = 0, kSphereRouteFillet = 1, kSphereRouteLink = 2;
 inline constexpr uint32_t kSphereFilletPieces = 8;
@@ -470,4 +470,4 @@ inline SphereFollow followSphereRoute(const SphereSmoothRoute& r, const Vec3& ag
     return f;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

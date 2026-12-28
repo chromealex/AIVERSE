@@ -10,7 +10,7 @@
 #include <limits>
 #include <span>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 // heightImage has already been resolved by the owning asset importer.
 inline bool parseMaterialProfile(const Json& j,int heightImage,MaterialProfile& out,
@@ -208,4 +208,4 @@ inline ViewConfig materialViewConfig(const Material& material,ViewConfig view) {
     return view;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

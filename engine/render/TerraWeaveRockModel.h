@@ -7,7 +7,7 @@
 #include <memory>
 #include <cmath>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 enum class RockShape : uint8_t { Rounded, Boulder, Slab, Shard };
 struct RockProfile {
     RockShape shape=RockShape::Boulder;
@@ -124,4 +124,4 @@ inline RockPose rockPose(const render::Model& model,const RockInstance& at,int64
     const float y=float(at.groundCm)*.01f-(model.boundsMin.y+(model.boundsMax.y-model.boundsMin.y)*float(at.burialPermille)/1000)*scale;
     return {{float(at.xCm-originXcm)*.01f,y,float(at.zCm-originZcm)*.01f},scale,float(at.yawMilliDegrees)*.00001745329252f};
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

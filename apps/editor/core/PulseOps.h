@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 // Read-only offline queries. Only the server operator can select the files via
 // environment. The RPC supplies integers, never a path, executable or command.
@@ -40,15 +40,15 @@ inline void registerPulseOps(Workspace& ws, std::string (*quote)(const std::stri
                 return std::to_string(value);
             };
             if (detail && !p.has("frame")) throw std::runtime_error("Missing PULSE frame id");
-            if (std::string_view(view) == "survey" && !std::getenv("AIVERSE_PULSE_SURVEY"))
-                throw std::runtime_error("Set AIVERSE_PULSE_SURVEY on the server");
-            if (std::string_view(view) == "experiment" && !std::getenv("AIVERSE_PULSE_EXPERIMENT"))
-                throw std::runtime_error("Set AIVERSE_PULSE_EXPERIMENT on the server");
-            if (std::string_view(view) == "reproduction" && !std::getenv("AIVERSE_PULSE_REPRODUCTION"))
-                throw std::runtime_error("Set AIVERSE_PULSE_REPRODUCTION on the server");
-            if (!standalone && !std::getenv("AIVERSE_PULSE_CAPTURE")) throw std::runtime_error("Set AIVERSE_PULSE_CAPTURE on the server");
-            if (std::string_view(view) == "compare" && !std::getenv("AIVERSE_PULSE_BASELINE"))
-                throw std::runtime_error("Set AIVERSE_PULSE_BASELINE on the server");
+            if (std::string_view(view) == "survey" && !std::getenv("NEMI_PULSE_SURVEY"))
+                throw std::runtime_error("Set NEMI_PULSE_SURVEY on the server");
+            if (std::string_view(view) == "experiment" && !std::getenv("NEMI_PULSE_EXPERIMENT"))
+                throw std::runtime_error("Set NEMI_PULSE_EXPERIMENT on the server");
+            if (std::string_view(view) == "reproduction" && !std::getenv("NEMI_PULSE_REPRODUCTION"))
+                throw std::runtime_error("Set NEMI_PULSE_REPRODUCTION on the server");
+            if (!standalone && !std::getenv("NEMI_PULSE_CAPTURE")) throw std::runtime_error("Set NEMI_PULSE_CAPTURE on the server");
+            if (std::string_view(view) == "compare" && !std::getenv("NEMI_PULSE_BASELINE"))
+                throw std::runtime_error("Set NEMI_PULSE_BASELINE on the server");
             if (ws.engineDir.empty()) throw std::runtime_error("Missing engine root");
             namespace fs = std::filesystem;
             std::error_code ec;
@@ -66,7 +66,7 @@ inline void registerPulseOps(Workspace& ws, std::string (*quote)(const std::stri
 #else
             const char* python = "python3";
 #endif
-            const char* overridePython = std::getenv("AIVERSE_PYTHON");
+            const char* overridePython = std::getenv("NEMI_PYTHON");
             std::string cmd = arg(overridePython && *overridePython ? overridePython : python) +
                 " -I -B " + arg(script.string()) + " " + view + " " + integer("fps", 60, 1, 1000) +
                 " " + integer("cellSize", 16, 1, 100000) + " " + integer("limit", 5, 1, 20);
@@ -98,4 +98,4 @@ inline void registerPulseOps(Workspace& ws, std::string (*quote)(const std::stri
     add("pulse_experiment_report", "experiment", "Read the operator-selected PULSE ABBA report, paired deltas and repeat variation. Never launches a game.");
     add("pulse_compare", "compare", "Compare the selected local PULSE capture with the server-selected baseline, including observed mix drift.");
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

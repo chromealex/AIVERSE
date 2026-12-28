@@ -9,7 +9,7 @@
 //     without the effect the floor shows the environment;
 //  C) energy: metallic sphere over the mirror floor in a uniform environment: the ray-traced reflection
 //     of the sphere matches the rasterized sphere within 10 % (mean linear luminance of the LDR pixels);
-//  D) a device without ray tracing (AIVERSE_VK_RAYTRACING=0): the effect reports why it is inactive and
+//  D) a device without ray tracing (NEMI_VK_RAYTRACING=0): the effect reports why it is inactive and
 //     the frame is byte-for-byte the frame without the effect (SSR chain as before).
 //  E) sun energy (rt/fixes-m3): a sun-lit diffuse red box over the mirror floor, eye at the box's mid height (only
 //     its front face is seen, directly and in the mirror): the RT reflection of the face matches the rasterized
@@ -23,7 +23,7 @@
 //     emissive / alpha-tested / blended / unlit / vertex colours / subsurface presets / per-instance overrides /
 //     mirrored) traced with glass, hit AO, shadow rays and 2 bounces; the device stays healthy, every TLAS row has a
 //     record (RtInstanceTable::reserveRows) and the kernel bounds (rtrRecordOk) skip rows without one.
-//     Run with AIVERSE_VK_VALIDATION=1 AIVERSE_VK_ROBUST=1 for the validation layer / robustBufferAccess2;
+//     Run with NEMI_VK_VALIDATION=1 NEMI_VK_ROBUST=1 for the validation layer / robustBufferAccess2;
 //  I) TLAS = raster (phantom geometry in the museum mirrors): a draw faded to zero opacity, a hidden material (alpha
 //     blended at zero opacity, VIVID / MetaHuman eye shells) and a short override list (the raster keeps the
 //     model's materials) -- only what the raster shows is traced.
@@ -49,8 +49,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 int g_errors = 0, g_checks = 0;
@@ -211,9 +211,9 @@ Shot renderFrames(gfx::Device& d, Renderer3D& r, Prisma& post, const Camera& cam
 }
 
 const uint8_t* px(const Shot& s, int x, int y) { return s.rgba.data() + (size_t(y) * W + size_t(x)) * 4; }
-// AIVERSE_RT_TEST_DUMP=<dir>: the checked frames as PPM files (debugging aid).
+// NEMI_RT_TEST_DUMP=<dir>: the checked frames as PPM files (debugging aid).
 void dumpShot(const Shot& s, const char* name) {
-    const char* dir = std::getenv("AIVERSE_RT_TEST_DUMP");
+    const char* dir = std::getenv("NEMI_RT_TEST_DUMP");
     if (!dir || s.rgba.empty()) return;
     const std::string path = std::string(dir) + "/" + name + ".ppm";
     if (FILE* f = std::fopen(path.c_str(), "wb")) {
@@ -242,7 +242,7 @@ float luminance(const uint8_t* p) {
 }
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     std::string err;
     auto dev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);
     if (!dev) { std::printf("rt_reflections_vulkan: SKIPPED (no Vulkan: %s)\n", err.c_str()); return 77; }
@@ -808,15 +808,15 @@ int aiverseMain(int, char**) {
     // ================================================================ D) device without ray tracing
     {
 #ifdef _WIN32
-        _putenv_s("AIVERSE_VK_RAYTRACING", "0");
+        _putenv_s("NEMI_VK_RAYTRACING", "0");
 #else
-        setenv("AIVERSE_VK_RAYTRACING", "0", 1);
+        setenv("NEMI_VK_RAYTRACING", "0", 1);
 #endif
         auto plainDev = gfx::createVulkanDevice(gfx::VulkanWindow{}, &err);
 #ifdef _WIN32
-        _putenv_s("AIVERSE_VK_RAYTRACING", "");   // an empty value removes it on Windows
+        _putenv_s("NEMI_VK_RAYTRACING", "");   // an empty value removes it on Windows
 #else
-        unsetenv("AIVERSE_VK_RAYTRACING");
+        unsetenv("NEMI_VK_RAYTRACING");
 #endif
         CHECK(plainDev && !plainDev->info().rayTracing);
         if (plainDev) {
@@ -871,5 +871,5 @@ int aiverseMain(int, char**) {
 }
 
 #ifdef __ANDROID__
-int main(int argc, char** argv) { return aiverseMain(argc, argv); }
+int main(int argc, char** argv) { return nemiMain(argc, argv); }
 #endif

@@ -3,7 +3,7 @@
 #include <cmath>
 #include "../../data/Json.h"
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 const char* soundKindName(SoundKind k) {
     switch (k) {
@@ -214,4 +214,4 @@ SoundResult generateForBank(const Json& spec, SoundKind kind, const std::string&
     return r;
 }
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

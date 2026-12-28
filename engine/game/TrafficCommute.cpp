@@ -16,7 +16,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 namespace tl = lib::mechanics;
 
@@ -708,4 +708,4 @@ Entity trTripDriverOut(Simulation& sim, GameCore& m, TrafficStore& st, TrafficCa
     return e;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

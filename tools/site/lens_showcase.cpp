@@ -3,9 +3,9 @@
 // thin-lens focus interval and exposure reach PRISMA through CameraPostFxPool.
 // Optional second camera renders into its own target; CameraCompositor puts it
 // over the main frame as picture-in-picture. Capture with the platform hook:
-//   AIVERSE_CONTENT=<dir> AIVERSE_SCREENSHOT=out.ppm AIVERSE_EXIT_AFTER_FRAMES=N
-//   AIVERSE_PRISMA_DOF=0   disables the PRISMA defocus pass (on by default)
-//   LENS_SCENE=scene.json  GeometryScene JSON relative to AIVERSE_CONTENT
+//   NEMI_CONTENT=<dir> NEMI_SCREENSHOT=out.ppm NEMI_EXIT_AFTER_FRAMES=N
+//   NEMI_PRISMA_DOF=0   disables the PRISMA defocus pass (on by default)
+//   LENS_SCENE=scene.json  GeometryScene JSON relative to NEMI_CONTENT
 //   LENS_POST=post.json    PRISMA block; needs depthOfField (+ autoExposure, hdr on)
 //   LENS_EYE="x,y,z" LENS_AT="x,y,z"   main camera position and look-at/focus point
 //   LENS_LENS="focalMm,fNumber,shutterSeconds,iso[,compensationEV,focusMetres]"
@@ -55,8 +55,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 const char* env(const char* k, const char* d) { const char* v = std::getenv(k); return v && *v ? v : d; }
@@ -399,9 +399,9 @@ struct Host {
 std::unique_ptr<Host> g;
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE LENS showcase";
+    cfg.title = "Nemi LENS showcase";
     cfg.width = std::atoi(env("LENS_W", "1920"));
     cfg.height = std::atoi(env("LENS_H", "1080"));
     cfg.highDpi = false;

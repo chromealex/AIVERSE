@@ -4,16 +4,16 @@
 #include "engine/world/nereid/NereidQueryIndex.h"
 #include "engine/world/nereid/NereidWaterSystems.h"
 #include "engine/world/nereid/NereidNativeWater.h"
-#include "aiverselib/world/WorldProcessesMapHydration.h"
+#include "nemilib/world/WorldProcessesMapHydration.h"
 #include <algorithm>
 #include <iostream>
 #include <memory>
 #include <fstream>
 #include <sstream>
 
-using namespace aiverse;
-namespace wp=aiverse::lib::worldprocess::authoring;
-namespace demo=aiverse::examples::world_processes_native;
+using namespace nemi;
+namespace wp=nemi::lib::worldprocess::authoring;
+namespace demo=nemi::examples::world_processes_native;
 struct ForestDemo final {
     std::vector<Entity> entities;
     bool acceptance=false;   // --acceptance: PHYSIS wind / storm volumes for the SPATIUM index checks
@@ -187,7 +187,7 @@ static void checkSpatiumParity(const World& world,SpatiumParity& out){
 }
 int main(int argc,char** argv){
     try{
-        if(argc<2){std::cerr<<"Usage: aiverse_evolve_forest_demo MAP_JSON [ticks] [--replay] [--acceptance] [--load FILE] [--save FILE] [--svg FILE]\n";return 2;}
+        if(argc<2){std::cerr<<"Usage: nemi_evolve_forest_demo MAP_JSON [ticks] [--replay] [--acceptance] [--load FILE] [--save FILE] [--svg FILE]\n";return 2;}
         std::ifstream file(argv[1]);if(!file)throw std::runtime_error("Cannot open demo map");
         std::ostringstream data;data<<file.rdbuf();
         auto map=Json::parse(data.str());

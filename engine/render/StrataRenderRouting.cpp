@@ -5,7 +5,7 @@
 #include <set>
 #include <utility>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 bool fail(std::string* error, const char* reason) {
     if (error) *error = reason;
@@ -186,4 +186,4 @@ bool encodeRendererCommands(const Model& liveSource,
     out = std::move(commands);
     return true;
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

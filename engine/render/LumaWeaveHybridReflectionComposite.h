@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridLightingDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridReflectionCompositeInput {
  float scene[4],existingSpecular[4],hybridSpecular[4];
  uint32_t validity[4]; // certified decomposition, hybrid valid, reserved
@@ -31,7 +31,7 @@ void main(){uint i=gl_GlobalInvocationID.x,count=counts.x;float strength=setting
 )S")+hybridReflectionCompositeBody+"}";
 }
 inline std::string hybridReflectionCompositeMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 struct Input{float4 scene,existingSpecular,hybridSpecular;uint4 validity;};

@@ -56,7 +56,7 @@
       "status": "pass",
       "note": "Voxel game skill and capability-audit skill point at games/voxel-sandbox.",
       "evidence": [
-        "skills/workflow/aiverse-voxel-game/SKILL.md"
+        "skills/workflow/nemi-voxel-game/SKILL.md"
       ]
     },
     "mcp": {
@@ -147,7 +147,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-voxel-game"
+      "nemi-voxel-game"
     ],
     "mcp_tools": [],
     "studio_panels": [],

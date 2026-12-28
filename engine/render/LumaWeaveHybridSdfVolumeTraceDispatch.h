@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfGpuVolumeTrace.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createSdfVolumeTracePipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=sdfVolumeGpuTraceMetal(),g=sdfVolumeGpuTraceGLSL();gfx::ComputeDesc d{};

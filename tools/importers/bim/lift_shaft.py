@@ -69,7 +69,7 @@ def _mesh_wall(lo,hi,openings,normal,kernel):
 
 
 def assemble_shaft(doc,kernel):
-    if doc.get('schema')!=1 or doc.get('format')!='aiverse-lift-shaft-fixture' or doc.get('synthetic') is not True:
+    if doc.get('schema')!=1 or doc.get('format')!='nemi-lift-shaft-fixture' or doc.get('synthetic') is not True:
         raise ValueError('expected explicitly synthetic shaft fixture')
     if doc.get('completeWalls') is not True or doc.get('completeOpenings') is not True:
         raise ValueError('complete synthetic wall and opening inventory required')

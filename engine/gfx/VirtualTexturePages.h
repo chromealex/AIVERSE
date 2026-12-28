@@ -1,4 +1,4 @@
-// AIVERSE virtual texture CPU page cache.
+// Nemi virtual texture CPU page cache.
 // Physical storage is a user-created Texture2DArray atlas: each slice is one
 // fixed-size page. The cache owns *mapping only*, never GPU texture storage.
 // Upload through TextureStreamQueue (arrayLayer = physicalSlice). Pending
@@ -14,7 +14,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 struct VirtualPageKey {
     int mip = -1, x = -1, y = -1, layer = -1;
@@ -299,4 +299,4 @@ private:
     std::map<VirtualPageKey, int> mappings_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

@@ -13,7 +13,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NereidRipple {
     uint64_t waterId=0;      // packed generation-safe entity from WaterInteractionOutput
@@ -358,4 +358,4 @@ private:
     bool hasTick_=false;
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

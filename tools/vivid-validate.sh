@@ -6,9 +6,9 @@
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BRANCH="${AIVERSE_VIVID_REF:-feature/vivid-digital-humans}"
-BUILD="${AIVERSE_VIVID_BUILD_DIR:-$ROOT/build/vivid-onepass}"
-JOBS="${AIVERSE_VIVID_JOBS:-4}"
+BRANCH="${NEMI_VIVID_REF:-feature/vivid-digital-humans}"
+BUILD="${NEMI_VIVID_BUILD_DIR:-$ROOT/build/vivid-onepass}"
+JOBS="${NEMI_VIVID_JOBS:-4}"
 GUI=1
 FULL=0
 for option in "$@"; do
@@ -50,32 +50,32 @@ run_logged optical-python-tests python3 -m unittest discover \
 run_logged texture-overlap-python-tests python3 -m unittest discover \
     -s "$ROOT/tools/vivid-creator" -p "test_texture_rhi_overlap.py"
 run_logged cmake-configure cmake -S "$ROOT" -B "$BUILD" \
-    -DAIVERSE_BUILD_TESTS=ON
+    -DNEMI_BUILD_TESTS=ON
 
 if [[ "$FULL" -eq 1 ]]; then
     run_logged cmake-build cmake --build "$BUILD" -j "$JOBS"
 else
     run_logged cmake-build cmake --build "$BUILD" --target \
-        aiverse_vivid_face_tests \
-        aiverse_vivid_sparse_tests \
-        aiverse_vivid_shape_tests \
-        aiverse_vivid_morph_tests \
-        aiverse_vivid_gpu_contract_tests \
-        aiverse_vivid_metal_gpu_tests \
-        aiverse_vivid_metal_rhi_tests \
-        aiverse_vivid_metal_sculpt_id_tests \
-        aiverse_vivid_vertex_override_tests \
-        aiverse_vivid_actor_retirement_tests \
-        aiverse_vivid_cpu_actor_tests \
-        aiverse_vivid_human_dna_tests \
-        aiverse_vivid_human_rig_tests \
-        aiverse_vivid_human_appearance_tests \
-        aiverse_vivid_human_import_tests \
-        aiverse_vivid_human_creator_tests \
-        aiverse_vivid_creator \
-        aiverse_vivid_motionweave_tests \
-        aiverse_motionweave_api_tests \
-        aiverse_vivid_renderer_preview \
+        nemi_vivid_face_tests \
+        nemi_vivid_sparse_tests \
+        nemi_vivid_shape_tests \
+        nemi_vivid_morph_tests \
+        nemi_vivid_gpu_contract_tests \
+        nemi_vivid_metal_gpu_tests \
+        nemi_vivid_metal_rhi_tests \
+        nemi_vivid_metal_sculpt_id_tests \
+        nemi_vivid_vertex_override_tests \
+        nemi_vivid_actor_retirement_tests \
+        nemi_vivid_cpu_actor_tests \
+        nemi_vivid_human_dna_tests \
+        nemi_vivid_human_rig_tests \
+        nemi_vivid_human_appearance_tests \
+        nemi_vivid_human_import_tests \
+        nemi_vivid_human_creator_tests \
+        nemi_vivid_creator \
+        nemi_vivid_motionweave_tests \
+        nemi_motionweave_api_tests \
+        nemi_vivid_renderer_preview \
         -j "$JOBS"
 fi
 
@@ -88,13 +88,13 @@ else
 fi
 
 if [[ "$GUI" -eq 1 ]]; then
-    PREVIEW="$BUILD/aiverse_vivid_renderer_preview"
+    PREVIEW="$BUILD/nemi_vivid_renderer_preview"
     if [[ ! -x "$PREVIEW" ]]; then
         printf 'Missing GUI preview executable: %s\n' "$PREVIEW" >&2
         exit 1
     fi
     PREFIX="$LOGDIR/vivid"
-    run_logged renderer-preview env AIVERSE_VIVID_PREVIEW_PREFIX="$PREFIX" "$PREVIEW"
+    run_logged renderer-preview env NEMI_VIVID_PREVIEW_PREFIX="$PREFIX" "$PREVIEW"
     for stage in baseline morph motionweave; do
         output="$PREFIX-$stage.ppm"
         if [[ ! -s "$output" ]]; then
@@ -125,8 +125,8 @@ if [[ "$GUI" -eq 1 ]]; then
     # and are then observed in the independent zero-ID mask/depth pass.
     MASK_PREFIX="$LOGDIR/vivid-mask-parity"
     run_logged renderer-mask-parity env \
-        AIVERSE_VIVID_MASK_PARITY=1 \
-        AIVERSE_VIVID_PREVIEW_PREFIX="$MASK_PREFIX" "$PREVIEW"
+        NEMI_VIVID_MASK_PARITY=1 \
+        NEMI_VIVID_PREVIEW_PREFIX="$MASK_PREFIX" "$PREVIEW"
     for stage in baseline morph motionweave; do
         if [[ ! -s "$MASK_PREFIX-$stage.ppm" ]]; then
             printf 'VIVID 7AZ real colour screenshot missing: %s\n' \
@@ -148,8 +148,8 @@ if [[ "$GUI" -eq 1 ]]; then
     # pass with distinct zero-ID mask inputs.
     MULTI_MASK_PREFIX="$LOGDIR/vivid-multi-mask"
     run_logged renderer-multi-mask-parity env \
-        AIVERSE_VIVID_MASK_PARITY=2 \
-        AIVERSE_VIVID_PREVIEW_PREFIX="$MULTI_MASK_PREFIX" "$PREVIEW"
+        NEMI_VIVID_MASK_PARITY=2 \
+        NEMI_VIVID_PREVIEW_PREFIX="$MULTI_MASK_PREFIX" "$PREVIEW"
     for stage in baseline morph motionweave; do
         if [[ ! -s "$MULTI_MASK_PREFIX-$stage.ppm" ]]; then
             printf 'VIVID 7BA real multi-Mask screenshot missing: %s\n' \
@@ -170,11 +170,11 @@ if [[ "$GUI" -eq 1 ]]; then
 
     # A second REAL scene validates 12 GPU actors sharing the same immutable
     # morph data and shader pipelines while producing distinct face streams.
-    CROWD="${AIVERSE_VIVID_CROWD_ACTORS:-12}"
+    CROWD="${NEMI_VIVID_CROWD_ACTORS:-12}"
     CROWD_PREFIX="$LOGDIR/vivid-crowd"
     run_logged renderer-crowd-preview env \
-        AIVERSE_VIVID_PREVIEW_ACTORS="$CROWD" \
-        AIVERSE_VIVID_PREVIEW_PREFIX="$CROWD_PREFIX" "$PREVIEW"
+        NEMI_VIVID_PREVIEW_ACTORS="$CROWD" \
+        NEMI_VIVID_PREVIEW_PREFIX="$CROWD_PREFIX" "$PREVIEW"
     for stage in baseline morph motionweave; do
         output="$CROWD_PREFIX-$stage.ppm"
         if [[ ! -s "$output" ]]; then
@@ -190,14 +190,14 @@ if [[ "$GUI" -eq 1 ]]; then
     # Build and execute the real ImGui Creator shader/material preview in
     # noninteractive capture mode. Tests skin, sclera, iris, cornea, hair
     # cards, user-facing renderer and screenshot data on a Metal GPU.
-    CREATOR="$BUILD/aiverse_vivid_creator"
+    CREATOR="$BUILD/nemi_vivid_creator"
     if [[ ! -x "$CREATOR" ]]; then
         printf 'Missing VIVID Creator executable: %s\n' "$CREATOR" >&2
         exit 1
     fi
     CREATOR_PPM="$LOGDIR/vivid-creator.ppm"
     run_logged creator-gui-preview env \
-        AIVERSE_VIVID_CREATOR_CAPTURE="$CREATOR_PPM" \
+        NEMI_VIVID_CREATOR_CAPTURE="$CREATOR_PPM" \
         "$CREATOR" --smoke
     if [[ ! -s "$CREATOR_PPM" ]]; then
         printf 'VIVID Creator real skin/eye/groom screenshot missing.\n' >&2
@@ -216,12 +216,12 @@ if [[ "$GUI" -eq 1 ]]; then
         rm -f "$material_ppm"
         if [[ "$material_tier" == low ]]; then
             run_logged "creator-material-$material_tier" env \
-                AIVERSE_VIVID_CREATOR_CAPTURE="$material_ppm" \
+                NEMI_VIVID_CREATOR_CAPTURE="$material_ppm" \
                 "$CREATOR" --smoke --presentation-config \
                 "$ROOT/tools/vivid-creator/vivid-presentation.mobile.json"
         else
             run_logged "creator-material-$material_tier" env \
-                AIVERSE_VIVID_CREATOR_CAPTURE="$material_ppm" \
+                NEMI_VIVID_CREATOR_CAPTURE="$material_ppm" \
                 "$CREATOR" --smoke --material-quality "$material_tier"
         fi
         if [[ ! -s "$material_ppm" ]] || \
@@ -233,7 +233,7 @@ if [[ "$GUI" -eq 1 ]]; then
 
     CPU_PPM="$LOGDIR/vivid-creator-cpu.ppm"
     run_logged creator-cpu-preview env \
-        AIVERSE_VIVID_CREATOR_CAPTURE="$CPU_PPM" \
+        NEMI_VIVID_CREATOR_CAPTURE="$CPU_PPM" \
         "$CREATOR" --smoke --cpu-morph
     if [[ ! -s "$CPU_PPM" ]] || \
        ! grep -q 'actor=CPU .*pass=1' "$LOGDIR/creator-cpu-preview.log"; then
@@ -245,7 +245,7 @@ if [[ "$GUI" -eq 1 ]]; then
     # not just Inspector text. Use a separate GUI run with the warm preset.
     WARM_PPM="$LOGDIR/vivid-creator-warm.ppm"
     run_logged creator-warm-preview env \
-        AIVERSE_VIVID_CREATOR_CAPTURE="$WARM_PPM" \
+        NEMI_VIVID_CREATOR_CAPTURE="$WARM_PPM" \
         "$CREATOR" --smoke --preset warm
     if [[ ! -s "$WARM_PPM" ]]; then
         printf 'VIVID warm-skin Creator GPU screenshot missing.\n' >&2
@@ -273,7 +273,7 @@ if [[ "$GUI" -eq 1 ]]; then
         optical_ppm="$LOGDIR/optical-$optical_case.ppm"
         rm -f "$optical_ppm"
         run_logged "creator-optical-$optical_case" env \
-            AIVERSE_VIVID_CREATOR_CAPTURE="$optical_ppm" \
+            NEMI_VIVID_CREATOR_CAPTURE="$optical_ppm" \
             "$CREATOR" --smoke --optical-case "$optical_case"
         if [[ ! -s "$optical_ppm" ]] || \
            ! grep -q 'pass=1' "$LOGDIR/creator-optical-$optical_case.log"; then
@@ -313,7 +313,7 @@ if [[ "$GUI" -eq 1 ]]; then
     # real window. No bundled copyrighted scanned human assets required.
     IMPORT_PPM="$LOGDIR/vivid-imported-head.ppm"
     run_logged creator-import-preview env \
-        AIVERSE_VIVID_CREATOR_CAPTURE="$IMPORT_PPM" \
+        NEMI_VIVID_CREATOR_CAPTURE="$IMPORT_PPM" \
         "$CREATOR" --smoke --asset "$ROOT/tests/vivid/assets/import-head.manifest.json"
     if [[ ! -s "$IMPORT_PPM" ]]; then
         printf 'VIVID imported-head Metal PPM missing/empty.\n' >&2

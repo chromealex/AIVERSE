@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfCsgPacking.h"
 #include <cstring>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfCsgUpload {
  gfx::Device* dev_{};
  gfx::BufferHandle buffer_{};

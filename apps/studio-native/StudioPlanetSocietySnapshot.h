@@ -1,6 +1,6 @@
 // Read-only SOCIETY observations, not a second propagation or NPC dispatcher.
 #pragma once
-#include "aiverselib/world/SocietyNpcTriggers.h"
+#include "nemilib/world/SocietyNpcTriggers.h"
 #include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/game/Components.h"
 #include "engine/data/Json.h"
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline Json samplePlanetSociety(const World& ecs,const game::Surface& surface,
         uint32_t completedTick,size_t personLimit=256,size_t contactLimit=512,size_t auxiliaryLimit=128){
     namespace wp=lib::worldprocess;
@@ -131,4 +131,4 @@ inline Json samplePlanetSociety(const World& ecs,const game::Surface& surface,
     out.set("omittedContacts",Json::number(int64_t(omitted)));out.set("staleOutputs",Json::number(int64_t(stale)));
     out.set("people",std::move(people));out.set("contacts",std::move(contacts));out.set("messages",std::move(messages));out.set("triggers",std::move(triggers));return out;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -27,7 +27,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveGameplayRuntimeFrame {
 public:
     explicit CaveGameplayRuntimeFrame(uint32_t resolution=16,
@@ -778,4 +778,4 @@ private:
     bool restoring_=false;
     CaveGameplayPhysicsBarrier physicsBarrier_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

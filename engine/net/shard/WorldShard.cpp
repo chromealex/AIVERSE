@@ -5,7 +5,7 @@
 #include <cmath>
 #include <set>
 
-namespace aiverse::net::shard {
+namespace nemi::net::shard {
 namespace {
 constexpr uint32_t kMagic = 0x48535641; // "AVSH"
 constexpr uint8_t kPart = 1, kAck = 2;
@@ -33,9 +33,9 @@ struct WorldShard::Message {
 
 struct ShardCodec {
     using S = WorldShard;
-    static void io(Archive& a, S::EntityState& s) { aiverse::io(a, s.id); aiverse::io(a, s.parts); }
+    static void io(Archive& a, S::EntityState& s) { nemi::io(a, s.id); nemi::io(a, s.parts); }
     static void io(Archive& a, S::Orders& o) { list(a, o.effects); list(a, o.moves); }
-    static void io(Archive& a, S::Waiting& w) { aiverse::io(a, w.to); aiverse::io(a, w.tick); aiverse::io(a, w.bytes); }
+    static void io(Archive& a, S::Waiting& w) { nemi::io(a, w.to); nemi::io(a, w.tick); nemi::io(a, w.bytes); }
     static void io(Archive& a, S::Message& m) {
         list(a, m.moves); list(a, m.effects);
         a(m.checksum, m.held, m.spawned, m.removed, m.first);
@@ -44,7 +44,7 @@ struct ShardCodec {
         for (uint32_t i = 0; i < n && a.ok(); ++i) {
             Cell c; uint32_t v = 0;
             if (a.writing()) { c = it->first; v = it->second; ++it; }
-            shard::io(a, c); aiverse::io(a, v);
+            shard::io(a, c); nemi::io(a, v);
             if (!a.writing()) m.load[c] = v;
         }
         list(a, m.arrivals); list(a, m.copies);
@@ -526,4 +526,4 @@ std::vector<uint16_t> WorldShard::waitingFor() const {
     for (int s = 0; s < servers_; ++s) if (s != index_ && (in == inbox_.end() || !in->second.contains(uint16_t(s)))) out.push_back(uint16_t(s));
     return out;
 }
-} // namespace aiverse::net::shard
+} // namespace nemi::net::shard

@@ -19,8 +19,8 @@ int main() { @autoreleasepool {
         std::printf("%s: %s\n",label.c_str(),library?"OK":"FAILED");
         if(!library){++failures;std::fprintf(stderr,"%s\n",[[error localizedDescription] UTF8String]);}
     };
-    using namespace aiverse::render::shaders;
-    const std::string color=aiverse::gfx::colorShaderPrefix(true,false);
+    using namespace nemi::render::shaders;
+    const std::string color=nemi::gfx::colorShaderPrefix(true,false);
     for(bool transition:{false,true}){
         const std::string t=transition?" transition":"";
         compile("clipmap direct PBR"+t,color+geometryClipmapPbrShaderSource(transition).metal);
@@ -29,8 +29,8 @@ int main() { @autoreleasepool {
     }
     for(int tier=0;tier<3;++tier)for(int detail=0;detail<2;++detail)for(int hdr=0;hdr<2;++hdr)
         compile("game terrain tier="+std::to_string(tier)+" detail="+std::to_string(detail)+" hdr="+std::to_string(hdr),
-                aiverse::gfx::colorShaderPrefix(true,hdr)+"#define TERRAIN_TIER "+std::to_string(tier)+"\n#define TERRAIN_DETAIL "+
-                std::to_string(detail)+"\n#define TERRAIN_GL_NORMAL_ATLAS 0\n"+aiverse::game::shaders::kTerrainMSL);
+                nemi::gfx::colorShaderPrefix(true,hdr)+"#define TERRAIN_TIER "+std::to_string(tier)+"\n#define TERRAIN_DETAIL "+
+                std::to_string(detail)+"\n#define TERRAIN_GL_NORMAL_ATLAS 0\n"+nemi::game::shaders::kTerrainMSL);
     std::printf("%s: %d/%d Metal libraries\n",failures?"FAIL":"PASS",count-failures,count);
     return failures?1:0;
 }}

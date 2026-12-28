@@ -13,7 +13,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct alignas(16) VirtualTextureDeformedFeedbackU6 {
     float page[4] = {};       // baseTileCountX,Y,layer,explicitMip
@@ -38,7 +38,7 @@ inline VirtualTextureDeformedFeedbackSources virtualTextureDeformedFeedbackSourc
     bool skinned, bool baked, bool morphed) {
     VirtualTextureDeformedFeedbackSources result;
     const std::string defines =
-        std::string("#define AIVERSE_INST 1\n") +
+        std::string("#define NEMI_INST 1\n") +
         (skinned ? "#define SKINNED\n" : "") +
         (baked ? "#define BAKED\n" : "") +
         (morphed ? "#define MORPH\n" : "");
@@ -70,7 +70,7 @@ layout(location=0) out vec4 outFeedback;
     result.fragment += R"GLSL(
 void main() {
     vec2 virtualUV = v_uv * vtVirtualUv.xy + vtVirtualUv.zw;
-    int mip = aiverseFeedbackMipFromDerivatives(
+    int mip = nemiFeedbackMipFromDerivatives(
         virtualUV,vtTexels.xy,int(vtTexels.z),vtTexels.w);
     if (vtPolicy.x > 0.5) {
         float a = vtAlphaMode.x > 0.5 ?
@@ -86,7 +86,7 @@ void main() {
         if(vtPolicy.w>0.5 ? noise<vtPolicy.z : noise>=vtPolicy.z)
             discard;
     }
-    outFeedback=aiverseMaterialFeedback(
+    outFeedback=nemiMaterialFeedback(
         virtualUV,mip,int(vtPage.z),ivec2(vtPage.xy),
         int(vtAddressModes.x),int(vtAddressModes.y));
 }
@@ -120,7 +120,7 @@ fragment float4 fs_main(VOut in [[stage_in]],
                         texture2d<float> tex15 [[texture(15)]],
                         sampler s15 [[sampler(15)]]) {
     float2 virtualUV = in.uv * vt.virtualUv.xy + vt.virtualUv.zw;
-    int mip = aiverse_feedback_mip_from_derivatives(
+    int mip = nemi_feedback_mip_from_derivatives(
         virtualUV,vt.texels.xy,int(vt.texels.z),vt.texels.w);
     if (vt.policy.x > 0.5) {
         float a = vt.alphaMode.x > 0.5 ?
@@ -136,7 +136,7 @@ fragment float4 fs_main(VOut in [[stage_in]],
         if(vt.policy.w>0.5 ? noise<vt.policy.z : noise>=vt.policy.z)
             discard_fragment();
     }
-    return aiverse_material_feedback(
+    return nemi_material_feedback(
         virtualUV,mip,int(vt.page.z),int2(vt.page.xy),
         uint(vt.addressModes.x),uint(vt.addressModes.y));
 }
@@ -353,4 +353,4 @@ private:
     std::array<std::array<gfx::PipelineHandle,2>,6> pipeline_{};
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

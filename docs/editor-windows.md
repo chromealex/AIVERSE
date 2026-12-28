@@ -10,7 +10,7 @@ For new HTML Studio panels, follow the [Studio UI implementation guide](studio-u
 
 ## ImGui windows removed in 5.0
 
-The Dear ImGui editor (`aiverse_editor`, `apps/editor/*.cpp`, `apps/editor/windows/`) was removed in 5.0. Write
+The Dear ImGui editor (`nemi_editor`, `apps/editor/*.cpp`, `apps/editor/windows/`) was removed in 5.0. Write
 new editor windows as HTML Studio panels: generate one with `python3 tools/studio/new_panel.py`, then follow the
 guides linked above. Expose editor operations to agents from `apps/editor/core/<Subsystem>Ops.cpp` (see
 [MCP coverage](agents/mcp-coverage.md)). The former window IDs still open their Studio panels; the mapping is in

@@ -28,7 +28,7 @@ apps/
   headless/  bot matches and replay checks without graphics
   modelview/ viewer for models, clips, materials and every type of a game
 tools/mcp/      MCP server through which AI agents work with the editor
-tools/aiversebuild/  packager: exe / app / Xcode project / Gradle project / web
+tools/nemibuild/  packager: exe / app / Xcode project / Gradle project / web
 templates/
   skirmish/  "Iron and Gold" — a Warcraft/Red Alert-style sample
   mushrooms/ "Mushroom Clash" — a Mushroom Wars-style sample
@@ -41,30 +41,30 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)
 ```bash
 ./studio_mac.command
 cmake --build build/mac -j 8
-open build/mac/AiverseGame.app                                # game
-./build/mac/aiverse_tests
+open build/mac/NemiGame.app                                # game
+./build/mac/nemi_tests
 ```
 
-エディターで別のゲームを開く：`./studio_mac.command ~/.aiverse/packages/templates/mushrooms`。
-ゲームを別のデータセットで起動するには `-DAIVERSE_CONTENT_DIR=~/.aiverse/packages/templates/mushrooms` を指定します。
+エディターで別のゲームを開く：`./studio_mac.command ~/.nemi/packages/templates/mushrooms`。
+ゲームを別のデータセットで起動するには `-DNEMI_CONTENT_DIR=~/.nemi/packages/templates/mushrooms` を指定します。
 
 ### 複数のエディターを同時に使う
 
 各エディタープロセスは `--project <フォルダ>` で別々のプロジェクトを開けます。`--listen` なしでは最初のインスタンスが MCP ポート `47321`
 を使い、使用中なら OS が空きポートを割り当てます。実際のポートはステータスバーに表示され、**Agent** ウィンドウが接続設定
-（`aiversemcp --port <ポート>`）に書き込みます。自動で割り当てられたポートはエディターの再起動後に変わることがあります。
+（`nemimcp --port <ポート>`）に書き込みます。自動で割り当てられたポートはエディターの再起動後に変わることがあります。
 `--listen <ポート>` でポートを固定し（競合すると MCP は起動しません）、`--listen 0` で MCP を無効にします。接続済みの MCP クライアントが
 自動でウィンドウを切り替えることはありません。
 
-## 各プラットフォーム向けビルド — aiversebuild
+## 各プラットフォーム向けビルド — nemibuild
 
 ```bash
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target macos     # Builds/macos/<Name>.app (ad-hoc signed)
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target ios       # Builds/ios/xcode/AIVERSE.xcodeproj + simulator build
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target android   # Builds/android/<Name>-release.apk when SDK/NDK and gradle are present
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target web       # Builds/web (requires emsdk)
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target windows   # .exe via mingw-w64 (brew install mingw-w64) or sources + build.bat
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target all
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target macos     # Builds/macos/<Name>.app (ad-hoc signed)
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target ios       # Builds/ios/xcode/NEMI.xcodeproj + simulator build
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target android   # Builds/android/<Name>-release.apk when SDK/NDK and gradle are present
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target web       # Builds/web (requires emsdk)
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target windows   # .exe via mingw-w64 (brew install mingw-w64) or sources + build.bat
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target all
 ```
 
 出力は `<プロジェクト>/Builds/<プラットフォーム>/` に置かれます。完成したビルドとサイズレポートだけです。中間生成物（CMake のツリー、パック、
@@ -80,10 +80,10 @@ open build/mac/AiverseGame.app                                # game
 
 ### ビルドツール：確認と自動インストール
 
-ビルド前に `aiversebuild` はプラットフォームに必要なものを確認し、`PATH` 以外も探します（Finder から起動したエディターには
+ビルド前に `nemibuild` はプラットフォームに必要なものを確認し、`PATH` 以外も探します（Finder から起動したエディターには
 `/usr/bin:/bin:/usr/sbin:/sbin` しか見えないため）：Homebrew（`/opt/homebrew/bin`、`/usr/local/bin`）、`~/.local/bin`、
 `~/Library/Python/*/bin`、`~/emsdk`、`$EMSDK`、`ANDROID_HOME` / `ANDROID_SDK_ROOT`、`~/Library/Android/sdk`、`~/Android/Sdk`、
-`%LOCALAPPDATA%\Android\Sdk`、`JAVA_HOME`、`/usr/libexec/java_home`、Visual Studio（vswhere）、そして専用フォルダ `~/.aiverse/toolchains`。
+`%LOCALAPPDATA%\Android\Sdk`、`JAVA_HOME`、`/usr/libexec/java_home`、Visual Studio（vswhere）、そして専用フォルダ `~/.nemi/toolchains`。
 見つかったフォルダは子プロセスの `PATH` に追加されます。
 
 | プラットフォーム | 必要なもの | 自動インストールされるもの |
@@ -96,19 +96,19 @@ open build/mac/AiverseGame.app                                # game
 | linux | C++ コンパイラー、CMake | CMake |
 
 ```bash
-aiversebuild --check-toolchain web            # what is present and what is missing (--json for the editor and MCP)
-aiversebuild --install-toolchain web          # install what is missing (or one id: emsdk, cmake, jdk, android-ndk, gradle, ...)
-aiversebuild --project ... --target web --install-missing   # install and build right away
+nemibuild --check-toolchain web            # what is present and what is missing (--json for the editor and MCP)
+nemibuild --install-toolchain web          # install what is missing (or one id: emsdk, cmake, jdk, android-ndk, gradle, ...)
+nemibuild --project ... --target web --install-missing   # install and build right away
 ```
 
-`--install-missing` なしでツールが足りない場合、ビルドは終了コード 3 と `AIVERSE_MISSING_TOOLCHAIN web: emsdk` という行で止まります
+`--install-missing` なしでツールが足りない場合、ビルドは終了コード 3 と `NEMI_MISSING_TOOLCHAIN web: emsdk` という行で止まります
 （エディターはこれを認識します）。エディターの **ビルド** ウィンドウは選んだプラットフォームについて見つかったもの（パス、バージョン）と
 足りないものを表示し、**自動インストール** ボタンと「足りないものを自動でインストール」チェックボックスを備えています。進捗は **コンソール**
 に表示されます（テキストは選択・コピー可能。「ログフォルダを開く」で `<エンジン>/logs` を開きます）。エージェントは MCP で同じことを行います：
 `toolchain_check`、`toolchain_install`、`build_start {"installMissing": true}`。
 
-すべて `~/.aiverse/toolchains` にインストールされます（Windows：`%USERPROFILE%\.aiverse\toolchains`。別のフォルダは変数
-`AIVERSE_TOOLCHAINS_DIR` で指定）。`sudo` もシステムの変更も不要です：`emsdk/`、`py/`（cmake と ninja を含む venv）、`cmake/`、`ninja/`、
+すべて `~/.nemi/toolchains` にインストールされます（Windows：`%USERPROFILE%\.nemi\toolchains`。別のフォルダは変数
+`NEMI_TOOLCHAINS_DIR` で指定）。`sudo` もシステムの変更も不要です：`emsdk/`、`py/`（cmake と ninja を含む venv）、`cmake/`、`ninja/`、
 `jdk-17/`、`android-sdk/`、`gradle-8.10.2/`。再実行しても安全です（済んでいるものはスキップ）。すべて消すにはこのフォルダを削除します。
 例外：Command Line Tools は Apple のインストーラーが入れ、ユーザーの Android SDK が見つかった場合は `sdkmanager` がそこへ不足パッケージを
 入れます。
@@ -122,10 +122,10 @@ zstd で圧縮され、同一ファイルは 1 回だけ保存され、既に圧
 `dist/<プラットフォーム>/size-report.txt` に書き出します。
 
 ```bash
-aiversebuild ... --no-pack          # ship folders as is (debugging)
-aiversebuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --no-pack          # ship folders as is (debugging)
+nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
 
-assetpipe pack -o content.rpak ~/.aiverse/packages/templates/skirmish engine/assets=engine   # build a pack by hand
+assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
 assetpipe verify content.rpak     # unpack everything and check hashes
 assetpipe extract content.rpak out/
@@ -139,7 +139,7 @@ assetpipe diff old.rpak new.rpak  # what changed between versions (for patches)
 ### ビルドの分割とコンテンツのダウンロード
 
 ビルドは任意で分割できます。アプリには起動に必要なものだけを含むベースパックを入れ、残りは指定サイズの分割ファイル（`content.001.rpkc`、…）
-にして、ゲームが任意の配信元からダウンロードします。すべてゲームの作者が `game.json`（共通設定とプラットフォーム別設定）か `aiversebuild` の
+にして、ゲームが任意の配信元からダウンロードします。すべてゲームの作者が `game.json`（共通設定とプラットフォーム別設定）か `nemibuild` の
 フラグで決めます：
 
 ```json
@@ -158,7 +158,7 @@ assetpipe diff old.rpak new.rpak  # what changed between versions (for patches)
 ```
 
 ```bash
-aiversebuild --project templates/x --target web --split --chunk-size 4MB --base-size 15MB   # flags override game.json
+nemibuild --project templates/x --target web --split --chunk-size 4MB --base-size 15MB   # flags override game.json
 ```
 
 分割ファイルはビルドの隣（`dist/<プラットフォーム>/chunks/`）に置かれ、`sources` のアドレスで公開します（`{hash}` はビルドのコンテンツ
@@ -188,7 +188,7 @@ assetpipe unpackers new tools/unpackers myformat    # scaffold for a new unpacke
 assetpipe unpackers check                           # check all plugins
 ```
 
-どのコマンドにも `--json` があり、MCP サーバーはこれで呼び出します。`game.json` に `"imports"` を列挙すると、`aiversebuild` がビルド時に
+どのコマンドにも `--json` があり、MCP サーバーはこれで呼び出します。`game.json` に `"imports"` を列挙すると、`nemibuild` がビルド時に
 パックへ展開します（`"optional": true` — このマシンにファイルがなければ、それ抜きでビルドを続けます）。インポートしたサードパーティの
 コンテンツを含むパックには「external」フラグが付きます。そうしたビルドは個人利用専用で、コミットや配布はできません。
 
@@ -197,8 +197,8 @@ assetpipe unpackers check                           # check all plugins
 インポーターは手持ちのクラシックゲームのコピーを、エンジン用のゲームフォルダに変換します。現在は Dune II に対応：
 
 ```bash
-python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/AiverseGames/dune2
-aiversebuild --project ~/AiverseGames/dune2 --target macos
+python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/NemiGames/dune2
+nemibuild --project ~/NemiGames/dune2 --target macos
 ```
 
 結果はエンジン形式の 2D ゲームです（`docs/game-format.md`、「2D games」）：見下ろしカメラ、タイルレイヤー付きの 66 のキャンペーンミッション
@@ -208,11 +208,11 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
 近似です：オリジナルの地形生成は使わず、基地は岩の上、スパイスは `Field=` から、ミッションのノルマはトリガーで実装。歩兵、オーニソプター、
 キャリーオールはまだ 3D 形状で描かれます。フォルダには `"external": true` が付いており、コミットや配布はできません。
 
-## プロジェクトファイル .aiverse
+## プロジェクトファイル .nemi
 
 プロジェクトはディスク上の任意の場所にあるフォルダです（`game.json`、`rules.json`、`maps/` など）。そのルートにプロジェクトファイル
-**`<名前>.aiverse`** があり、Unreal の `.uproject` や `project.godot` と同じくダブルクリックで開けます。`game.json` は引き続きゲームの
-マニフェスト（クライアント、aiversebuild、パックが読む）で、`.aiverse` はフォルダをプロジェクトとしてマークし、エディターの情報を保存する
+**`<名前>.nemi`** があり、Unreal の `.uproject` や `project.godot` と同じくダブルクリックで開けます。`game.json` は引き続きゲームの
+マニフェスト（クライアント、nemibuild、パックが読む）で、`.nemi` はフォルダをプロジェクトとしてマークし、エディターの情報を保存する
 だけです：
 
 ```json
@@ -221,20 +221,20 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
 
 - プロジェクトと一緒に作られます（ハブの「新しいプロジェクト」、MCP `create_project`）。これがない古いプロジェクトは、エディターで初めて開いた
   ときに作られます。`templates/*/` のテンプレートには既にあります（新しいプロジェクトにはコピーされず、新しいプロジェクトは自分のものを持ちます）。
-- エディターがプロジェクトのパスを受け付けるところでは、`.aiverse` とフォルダのどちらも使えます：`AiverseStudio.exe --project "My Strategy.aiverse"`、
-  `--project`、ハブの「開く…」（`.aiverse` とプロジェクトフォルダを表示）、最近使ったもの、MCP `open_game`、
-  `aiversebuild --project x.aiverse`。`.aiverse` はビルドに含まれません。
+- エディターがプロジェクトのパスを受け付けるところでは、`.nemi` とフォルダのどちらも使えます：`NemiStudio.exe --project "My Strategy.nemi"`、
+  `--project`、ハブの「開く…」（`.nemi` とプロジェクトフォルダを表示）、最近使ったもの、MCP `open_game`、
+  `nemibuild --project x.nemi`。`.nemi` はビルドに含まれません。
 - 従来のプロジェクトは `<名前>.rtsproj` をそのまま使います。どこでも同じように開け、その場で
-  上書きされ、名前は変わりません。フォルダーに両方ある場合は `.aiverse` が優先されます。
+  上書きされ、名前は変わりません。フォルダーに両方ある場合は `.nemi` が優先されます。
 - **HTML5 Studio**
-  - macOS (Finder / Terminal): `open -a AiverseStudioHTML5 "My Game.aiverse"`.
-  - Windows (PowerShell): `.\AiverseStudio.exe --project "My Game.aiverse"`.
+  - macOS (Finder / Terminal): `open -a NemiStudioHTML5 "My Game.nemi"`.
+  - Windows (PowerShell): `.\NemiStudio.exe --project "My Game.nemi"`.
 
 
 ## ゲームを作る（ウィザード）
 
 プロジェクトウィンドウの **ゲームを作る** ボタン（および **プロジェクト → ゲームを作る…**）：アート、音楽、テキストのフォルダかリンクを
-渡し、アイデアを書けば（何も書かなくてもウィザードが自分で選びます）、完成した `.aiverse` プロジェクトができあがります。適したテンプレートに
+渡し、アイデアを書けば（何も書かなくてもウィザードが自分で選びます）、完成した `.nemi` プロジェクトができあがります。適したテンプレートに
 基づくゲーム、段階的なチュートリアル（強制）と戦闘中のヒント（さりげない）、星と報酬のあるレベル、メタ（メニュー、アップグレード、ショップ、
 デイリー報酬、プロフィール、設定）、必要なら広告と課金、言語、アートから作るアイコンとスプラッシュ画面。ウィザードはボットでチュートリアルを
 自らクリアし、レベルを検証します。何が割り当てられ、何を確認すべきかはプロジェクトの `WIZARD.md` にあります。エージェント向け：MCP
@@ -276,12 +276,12 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
 ```
 
 ```bash
-./build/mac/aiverse_i18n extract --project ~/.aiverse/packages/templates/skirmish --lang de --write   # lang/de.json skeleton, new strings marked // TODO
-./build/mac/aiverse_i18n check   --project ~/.aiverse/packages/templates/skirmish                     # placeholders, plural forms, untranslated strings
+./build/mac/nemi_i18n extract --project ~/.nemi/packages/templates/skirmish --lang de --write   # lang/de.json skeleton, new strings marked // TODO
+./build/mac/nemi_i18n check   --project ~/.nemi/packages/templates/skirmish                     # placeholders, plural forms, untranslated strings
 ```
 
 言語は次の順で選ばれます：メニューでのプレイヤーの選択（記憶される）→ システムの言語 → ゲームの元の言語。確認用：`--lang ru`、
-`AIVERSE_LANG=ru`、疑似言語 `--lang qps`（すべての文字列が変形され長くなるので、未翻訳やはみ出しがすぐ分かります）。複数形は CLDR に従います
+`NEMI_LANG=ru`、疑似言語 `--lang qps`（すべての文字列が変形され長くなるので、未翻訳やはみ出しがすぐ分かります）。複数形は CLDR に従います
 （「1 second / 2 seconds / 5 seconds」）。詳細：`engine/i18n/README.md`。
 
 ## ゲームの UI（RmlUi、HTML/CSS）
@@ -302,7 +302,7 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
 - ドキュメント内のテキストはキー `@menu.play` として書きます。翻訳はドキュメントの読み込み時に `engine/assets/lang`（とゲームの `lang/`）から
   取られ、メニューで言語を切り替えるとドキュメントが再読み込みされます。
 - 画面キーボード（`engine/ui/UiKeyboard.*`）：RmlUi で作られており、タッチデバイスで入力欄にフォーカスすると開きます（PC では
-  `AIVERSE_OSK=1`）。配列（en、ru、記号。Shift、ダブルタップで Caps、言語切り替え）は `keyboard.json`、見た目は `keyboard.rml` /
+  `NEMI_OSK=1`）。配列（en、ru、記号。Shift、ダブルタップで Caps、言語切り替え）は `keyboard.json`、見た目は `keyboard.rml` /
   `keyboard.rcss` にあり、ゲームは自分の `ui/` でどれでも差し替えられます。カーソルが画面下部にあるとキーボードは上に出ます。
 - マルチプレイ（`lobby.rml`、`apps/client/Lobby.cpp`）：サーバーアドレスと名前、サーバーのキューによるクイック対戦、ルーム一覧（参加 / 観戦）、
   自分のルーム（スロット、ボット、準備完了、開始、チャット）。対戦は `NetClient` が進めます：`attach(sim)`、`sim.advance(dt)` の代わりに
@@ -330,9 +330,9 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
   過ぎたときに確定します。遅れたコマンドは次の tick に回るので、ラグのあるプレイヤーが他の人を止めることはありません。クライアントは確定を
   待たずに自分のコマンドで先に進め、食い違いが出たらスナップショットを復元して再計算します（スナップショットは約 10 µs）。
   `rollbackWindow: 0` は性能の低い端末向けの従来型ロックステップです。
-- **`aiverse_server`** はゲームのコンテンツを必要としません：ルーム（スロット、ボット、観戦者、準備完了、データバージョンの確認）、
+- **`nemi_server`** はゲームのコンテンツを必要としません：ルーム（スロット、ボット、観戦者、準備完了、データバージョンの確認）、
   `server.json` のキューによる自動マッチメイキング（幅が広がっていく Elo レーティング、共通マップ、チームバランス、ボットによる補充）、
-  チェックサムの照合（非同期の検出）、リプレイ（`aiverse_headless --replay` で再生）、再接続、遅延付き観戦。
+  チェックサムの照合（非同期の検出）、リプレイ（`nemi_headless --replay` で再生）、再接続、遅延付き観戦。
 - **退出 = 降参。** 退出したプレイヤー（または `reconnectGraceSec` 以内に戻らなかったプレイヤー）は、共通の入力ストリーム内のコマンドで
   降参します。結果はシミュレーションが全員同じように決め、リプレイにも残ります。レーティングは差し引かれます。
 - **サーバーの判定。** 誰も結果を確定しなかった場合（全員退出、結果が食い違う）、サーバーはバックグラウンドスレッドで自分のゲームデータ
@@ -347,11 +347,11 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
   文字列は `engine/assets/lang/*.json` の `net.*` にあります。`server.json` のキュー名もキーです（`"@net.queue.1v1"`）。
 
 ```bash
-./build/mac/aiverse_server --config apps/server/server.json            # UDP 27015, WebSocket 27016
-./build/mac/aiverse_netbot --server 127.0.0.1 --project ~/.aiverse/packages/templates/mushrooms --queue 1v1   # a bot in the queue
-./build/mac/aiverse_netbot --server ws://127.0.0.1:27016 --project ~/.aiverse/packages/templates/mushrooms --queue 1v1
-./build/mac/aiverse_net_tests                                          # network tests
-docker build -f apps/server/Dockerfile -t aiverse-server .             # server in a container
+./build/mac/nemi_server --config apps/server/server.json            # UDP 27015, WebSocket 27016
+./build/mac/nemi_netbot --server 127.0.0.1 --project ~/.nemi/packages/templates/mushrooms --queue 1v1   # a bot in the queue
+./build/mac/nemi_netbot --server ws://127.0.0.1:27016 --project ~/.nemi/packages/templates/mushrooms --queue 1v1
+./build/mac/nemi_net_tests                                          # network tests
+docker build -f apps/server/Dockerfile -t nemi-server .             # server in a container
 ```
 
 `wss://`（HTTPS で配信するゲームページ）には、サーバーの前に TLS プロキシ（nginx、Caddy）を置いてください。
@@ -392,13 +392,13 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # server 
 | イベント（キュー） | `attack hit miss died spawned trainStarted ready buildPlaced buildDone gathered captured lost playerDefeated victory defeat notEnough notEnoughSupply noRoom researched levelUp ability readyToPlace sold regionClaimed wave lowPower upgraded message underAttack baseUnderAttack select move attackOrder buildOrder click error` |
 | 音の検索 | タイプ → ID による武器/能力 → `events` |
 | 音楽 | プレイリスト `menu`、`match`、`battle`、`victory`、`defeat`（と `match.<マップ>`）。クロスフェード、イントロ + 継ぎ目のないループ、戦闘の激しさに応じたレイヤー、拍/小節での遷移、スティンガー、ボイス中の音楽ダッキング |
-| ビルド時の圧縮 | `aiversebuild` はプラットフォームごとに音声を再エンコード：効果音は ADPCM、音楽は Vorbis、サンプルレートを下げ、モノラル化。`audio.json` → `build` の `desktop`/`mobile`/`web` プロファイル。`--audio off` で再エンコードなし |
+| ビルド時の圧縮 | `nemibuild` はプラットフォームごとに音声を再エンコード：効果音は ADPCM、音楽は Vorbis、サンプルレートを下げ、モノラル化。`audio.json` → `build` の `desktop`/`mobile`/`web` プロファイル。`--audio off` で再エンコードなし |
 
 戦闘音は戦場の霧がない場所でのみ聞こえます。「攻撃を受けている」は間隔を置いて、カメラが別の場所を見ているときだけ鳴ります。音量（全体と音楽）は
 ポーズメニューにあり、`userDataDir/audio.cfg` に保存されます。スマートフォンではアプリがバックグラウンドに回ると音が一時停止します。
 
-サウンドカードなしでのデバッグ：`AIVERSE_AUDIO=null`（ハードウェアなしで実際のオーディオスレッドを動かす）、`AIVERSE_AUDIO=off`、
-`AIVERSE_AUDIO_CAPTURE=/tmp/mix.wav`（鳴ったものをすべて WAV に録音）。
+サウンドカードなしでのデバッグ：`NEMI_AUDIO=null`（ハードウェアなしで実際のオーディオスレッドを動かす）、`NEMI_AUDIO=off`、
+`NEMI_AUDIO_CAPTURE=/tmp/mix.wav`（鳴ったものをすべて WAV に録音）。
 
 ## モデル、マテリアル、アニメーション
 
@@ -412,7 +412,7 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # server 
   `build`、`die`、`spawn`、`hit`、`cast`…）、滑らかな遷移、ボーンマスク付きレイヤー（歩きながら上半身で攻撃）、実際の速度に合わせた歩幅。
 - **プロシージャルアニメーション** はモデルの任意のノードや形状に：揺れ、回転（風車、プロペラ）、移動距離に応じた車輪、目標を狙う砲塔、反動、
   旋回時の傾き、死亡時の倒れ込みや沈み込みなど。状態や戦闘イベントで発動します。
-- マテリアルの**品質レベル**（`low` / `medium` / `high`）は影と同様に GPU で選ばれます。テスト用に `AIVERSE_MATERIALS=low|medium|high`
+- マテリアルの**品質レベル**（`low` / `medium` / `high`）は影と同様に GPU で選ばれます。テスト用に `NEMI_MATERIALS=low|medium|high`
   で上書きできます。
 - **群衆**：クリップをテクスチャにベイクし、同じユニットはインスタンシングで描画（アニメーションする 300 ユニットで 1801 ではなく
   61 ドローコール）。距離によるモデルの LOD。画面外や遠くのアニメーションは更新頻度を下げます。
@@ -431,17 +431,17 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # server 
   **マテリアル** ウィンドウと、エージェント用の MCP 操作 `material_*` / `texture_generate`。
 
 壊れたモデルがあってもゲームは壊れません：そのタイプは形状で描かれ、理由はエディターのコンソールに出ます。表示：
-`aiverse_modelview model.glb@Walk` または `aiverse_modelview --game ~/.aiverse/packages/templates/showcase`（ゲームのすべてのタイプを、ゲームが描くとおりに表示）。
+`nemi_modelview model.glb@Walk` または `nemi_modelview --game ~/.nemi/packages/templates/showcase`（ゲームのすべてのタイプを、ゲームが描くとおりに表示）。
 エディターでは **Models** ウィンドウ（クリップ、ノード、マテリアル、ポートレート、モデルファイル保存時の再読み込み）。例：
-`~/.aiverse/packages/templates/showcase`。完全な形式：[models.md](../models.md)。
+`~/.nemi/packages/templates/showcase`。完全な形式：[models.md](../models.md)。
 
 ## ライティング
 
 ダイナミックライトは古い Android（Mali-T、Adreno 3xx/4xx）を想定しています：すべての光源を見えている地面の上の小さなライトマップに描き、
 シェーダーは光源がいくつあっても 1 回のテクスチャサンプルで光を取得します。レベル：`off`、`low`（128² のマップ、1 フレームおきに更新）、
-`medium`（256²）、`high`（+ スペキュラー付きのピクセル単位の光源 8 個）。影と同様に GPU で選ばれ、手動では `AIVERSE_LIGHTS=…`。対戦中に
+`medium`（256²）、`high`（+ スペキュラー付きのピクセル単位の光源 8 個）。影と同様に GPU で選ばれ、手動では `NEMI_LIGHTS=…`。対戦中に
 フレームが継続して予算を超えると、クライアントはライトと影を段階的に下げ（最も重く目立たないものから）、激しい戦闘の後に 1 段階戻します。
-メニューで影を手動で選ぶとこの仕組みは無効になります（`AIVERSE_ADAPTIVE=off`）。マテリアルのレベルも段階に含まれます（影とライトの最上位レベルの後、低レベルの前）。30 fps より遅いフレーム（36.7 ms 超、画面の揺らぎに 10 % の余裕）は、一度も速くなかった端末でも予算超過とみなされるため、最初のフレームから 15〜25 fps の端末も段階を下げます。30 fps の画面上限はそのままです。メニューでマテリアルを手動で選んでも適応は無効になります。
+メニューで影を手動で選ぶとこの仕組みは無効になります（`NEMI_ADAPTIVE=off`）。マテリアルのレベルも段階に含まれます（影とライトの最上位レベルの後、低レベルの前）。30 fps より遅いフレーム（36.7 ms 超、画面の揺らぎに 10 % の余裕）は、一度も速くなかった端末でも予算超過とみなされるため、最初のフレームから 15〜25 fps の端末も段階を下げます。30 fps の画面上限はそのままです。メニューでマテリアルを手動で選んでも適応は無効になります。
 
 - **タイプと戦闘の光** — `view.light`（焚き火、鍛冶場、光るキノコ）、射撃・命中・爆発の閃光、弾の光（`attackLight`、`projectileLight`、
   `hitLight`、`deathLight`）、能力の光（`abilityLights`。既定では色が効果に従う：ダメージはオレンジ、回復は緑）、重い bloom の代わりの
@@ -454,8 +454,8 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # server 
 - **エディター** — 「Lighting」ウィンドウ：時刻と雷雨のプレビュー、ライトの品質レベル、光源一覧。エージェント向け：`light_add`、
   `light_update`、`light_delete`、`light_list`、`lighting_set`、`view_lighting`。
 
-フィールドの形式は `engine/view/game/GameLights.h` のヘッダーにあります。テスト用変数：`AIVERSE_TIME_OF_DAY`、`AIVERSE_NIGHT`、
-`AIVERSE_CLOUDS`、`AIVERSE_STORM`。
+フィールドの形式は `engine/view/game/GameLights.h` のヘッダーにあります。テスト用変数：`NEMI_TIME_OF_DAY`、`NEMI_NIGHT`、
+`NEMI_CLOUDS`、`NEMI_STORM`。
 
 ## MCP によるメカニクスの検証
 
@@ -480,7 +480,7 @@ docker build -f apps/server/Dockerfile -t aiverse-server .             # server 
 3D シーンに重ねるフルスクリーン効果はデータで設定します：`game.json` の `"postfx"` ブロック（マップで上書き可能）。bloom、カラー
 グレーディング、LUT、ビネット、ティルトシフト、太陽光線、FXAA、グレイン、色収差、シャープ、ピクセル化、ポスタリゼーション、色付け、
 レターボックスに加え、既成のセット（シネマ、ビビッド、ノワール、レトロ、ミニチュア、夕暮れ、冬、暗視）があります。各効果には `minQuality`
-があります。レベルは GPU で選ばれます：非力な Android は「低」、スマートフォンは「中」、PC は「高」。`AIVERSE_POSTFX` で上書きできます。
+があります。レベルは GPU で選ばれます：非力な Android は「低」、スマートフォンは「中」、PC は「高」。`NEMI_POSTFX` で上書きできます。
 効果がなければポストプロセスのコストはゼロです。軽い効果は 1 パスにまとめ、重い効果（bloom、FXAA、光線）はそれぞれパスを追加します。
 
 エディター：**ポストエフェクト** ウィンドウ（レベルのプレビュー、端末クラス別のフレームコスト表）。
@@ -490,7 +490,7 @@ MCP：`postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`、`
 ## 検証済み / 未検証
 
 - ✅ Linux：クライアント、エディター、テスト。Windows .exe（MinGW でクロスビルドし Wine で実行）。
-- ✅ macOS：ビルド、テスト、Metal でのゲーム実行。aiversebuild → .app と iOS プロジェクト（+ シミュレーター向けビルド）。
+- ✅ macOS：ビルド、テスト、Metal でのゲーム実行。nemibuild → .app と iOS プロジェクト（+ シミュレーター向けビルド）。
 - ✅ Web：ビルド可能（Emscripten 3.1.50）、ヘッドレス Chromium（WebGL2/SwiftShader）で対戦が動作。
 - ⏳ Android：Gradle プロジェクトは生成される。APK とエミュレーターでの実行は CI（ジョブ `android`）にあり、ローカルではビルドしていない。
 - ⏳ 実機での Windows と iOS — 未実行（CI では MSVC ビルドと iOS シミュレーター向けビルド）。
@@ -502,10 +502,10 @@ MCP：`postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`、`
 | ジョブ | 内容 |
 |---|---|
 | `linux` | gcc と clang（x64）+ gcc（ARM64）、警告はエラー扱い、テスト、ボット対戦、Xvfb でのスクリーンショット |
-| `windows-msvc` | Visual Studio 2022、テスト、対戦、`aiversebuild --target windows` |
+| `windows-msvc` | Visual Studio 2022、テスト、対戦、`nemibuild --target windows` |
 | `windows-mingw` | MinGW-w64 によるクロスビルド、Wine でのテストと対戦 |
-| `macos` | ユニバーサル Xcode ビルド、テスト、対戦、`aiversebuild` → .app とシミュレーター向けビルド付きの iOS プロジェクト |
-| `android` | NDK で `.so`、`aiversebuild` で APK。エミュレーターで：起動 → タップ → バックグラウンド → 復帰 →「戻る」→ 再起動、logcat でクラッシュを確認 |
+| `macos` | ユニバーサル Xcode ビルド、テスト、対戦、`nemibuild` → .app とシミュレーター向けビルド付きの iOS プロジェクト |
+| `android` | NDK で `.so`、`nemibuild` で APK。エミュレーターで：起動 → タップ → バックグラウンド → 復帰 →「戻る」→ 再起動、logcat でクラッシュを確認 |
 | `web` | Emscripten、ヘッドレス Chromium での対戦、コンソールとフレームの確認 |
 | `determinism` | 全プラットフォームの対戦チェックサム（2 ゲーム × 3 シード）を比較 — ビット単位で一致しなければならない |
 
@@ -517,7 +517,7 @@ MCP：`postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`、`
 # Windows .exe from Linux/macOS
 cmake -S . -B build/mingw -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=platform/cmake/mingw-w64.cmake
 # bot matches on every game → a checksum file (compare between machines with diff)
-.github/scripts/headless-checksums.sh build/linux-release/aiverse_headless sums.txt
+.github/scripts/headless-checksums.sh build/linux-release/nemi_headless sums.txt
 # smoke test of the web build
 node platform/web/smoke.mjs build/web
 ```
@@ -543,19 +543,19 @@ Web ビルドではコマンドラインの引数を URL で渡します：`inde
 ### ネイティブプラグイン：決済と広告
 
 どのプラットフォームの SDK も、そのネイティブ言語のプラグインとして接続します — Java（Android）、Objective-C（iOS/macOS）、JavaScript
-（Web）、C++ — 共通の非同期ブリッジ `engine/platform/Plugins.h` 経由です。ゲームは `engine/services` の共通 API `aiverse::store`（課金）と
-`aiverse::ads`（広告）を使い、プロバイダーは `game.json` でプラットフォームごとに選びます。`plugins/` にある既成のプラグイン：**App Store**、
+（Web）、C++ — 共通の非同期ブリッジ `engine/platform/Plugins.h` 経由です。ゲームは `engine/services` の共通 API `nemi::store`（課金）と
+`nemi::ads`（広告）を使い、プロバイダーは `game.json` でプラットフォームごとに選びます。`plugins/` にある既成のプラグイン：**App Store**、
 **Google Play**、**RuStore**、**Yandex Games**（Web：課金と広告）、**Steam**（Inventory Service と DLC による課金、Windows/Linux/macOS）、
 **Yandex Mobile Ads**、**AdMob**、**AppLovin MAX**、**ironSource (Unity LevelPlay)**。ビルドに入るのはゲームが選んだプラグインだけです
 （game.json の `"plugins"` または `--plugins`）。無関係な SDK、依存関係、マニフェスト項目、Info.plist のキーは入らず、CI がそれを確認します。
-デスクトップでのデバッグ用にストアと広告のモック（`mock-store`、`mock-ads`。`AIVERSE_MOCK_STORE`、`AIVERSE_MOCK_ADS`）があり、購入の流れ全体を
-スマートフォンなしで試せます。モックはリリースビルドにはコンパイルされません。aiversebuild はプラグインを Gradle/マニフェスト、
+デスクトップでのデバッグ用にストアと広告のモック（`mock-store`、`mock-ads`。`NEMI_MOCK_STORE`、`NEMI_MOCK_ADS`）があり、購入の流れ全体を
+スマートフォンなしで試せます。モックはリリースビルドにはコンパイルされません。nemibuild はプラグインを Gradle/マニフェスト、
 Info.plist/Podfile、HTML に自動で書き込みます。Google Play と RuStore は別々にビルドしてください：`--plugins googleplay,admob` と
 `--plugins rustore,yandex-ads`。詳細：[plugins.md](../plugins.md)。
 
 ### リリース
 
-`.github/workflows/game-release.yml`：タグ `v1.2.3`（または任意のゲームフォルダを指定した手動実行）で、`aiversebuild` によって全プラットフォームを
+`.github/workflows/game-release.yml`：タグ `v1.2.3`（または任意のゲームフォルダを指定した手動実行）で、`nemibuild` によって全プラットフォームを
 ビルドし GitHub Release を公開します：
 
 | プラットフォーム | 成果物 | 署名（リポジトリのシークレット） |
@@ -569,31 +569,31 @@ Info.plist/Podfile、HTML に自動で書き込みます。Google Play と RuSto
 
 シークレットがなくてもリリースは出ます：APK はデバッグキーで署名、.app は ad-hoc、Windows は署名なしです。
 
-### ビルド済みエンジン（`builds` ブランチ）とコンパイラー不要の aiversemcp
+### ビルド済みエンジン（`builds` ブランチ）とコンパイラー不要の nemimcp
 
-ビルド済みのエディターとツールは **`builds`** ブランチで公開されます：`<platform>/AIVERSE-<version>-<commit>-<platform>.zip`（現在は
+ビルド済みのエディターとツールは **`builds`** ブランチで公開されます：`<platform>/Nemi-<version>-<commit>-<platform>.zip`（現在は
 `windows` x86_64 と `macos` arm64。`linux` x86_64 はインテグレーターが公開したとき）。中にはそのコミット時点のエンジンのソース（テンプレート
-`templates/`、`engine/assets`、`docs/` — MCP サーバーが読む）を含む `AIVERSE/` フォルダと、プログラムを入れた `AIVERSE/bin/` があります。
+`templates/`、`engine/assets`、`docs/` — MCP サーバーが読む）を含む `Nemi/` フォルダと、プログラムを入れた `Nemi/bin/` があります。
 パッケージ化は `tools/release/package_engine.py`、公開は `tools/release/publish_builds.py`。Linux パッケージはエディター
-なしで、`aiversemcp` と `aiverse_headless` だけのこともあります。
+なしで、`nemimcp` と `nemi_headless` だけのこともあります。
 
-展開したフォルダから MCP サーバーを起動（ボット対戦と `balance_*` は aiversemcp の中で動くので別の `aiverse_headless` は不要。エディターは
+展開したフォルダから MCP サーバーを起動（ボット対戦と `balance_*` は nemimcp の中で動くので別の `nemi_headless` は不要。エディターは
 任意で、なければ `--no-editor`）：
 
 ```bash
 # ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
-unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
-~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
+unzip "$ARCHIVE" -d ~/nemi      # unzip keeps the executable bit
+~/nemi/Nemi/bin/nemimcp --no-editor --engine ~/nemi/Nemi
 ```
 
-aiversemcp が自分の隣でエンジンを探すようになったコミット（`engine/platform/EngineDir.h`、エディターと同じ）以降のビルドでは `--engine` を
+nemimcp が自分の隣でエンジンを探すようになったコミット（`engine/platform/EngineDir.h`、エディターと同じ）以降のビルドでは `--engine` を
 省略できます。それより前に公開されたビルドでは必須です。権限を復元しない展開ツール（Python の `zipfile`）を使った場合は、`bin/` のファイルに
 `chmod +x` を実行してください。macOS では、ブラウザーでダウンロードしたファイルが隔離されることがあります：
-`xattr -dr com.apple.quarantine ~/aiverse/AIVERSE`。
+`xattr -dr com.apple.quarantine ~/nemi/Nemi`。
 
 エンジンを自分でダウンロードするプログラムは、README ではなくブランチのルートにある **`index.json`**
 （`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`）を読みます。以下は過去の Nemi Engine のエントリの例です。新しい
-ビルドではパスに `AIVERSE` が含まれ、キー `rtsmcp` は維持されます：
+ビルドではパスに `Nemi` が含まれ、キー `rtsmcp` は維持されます：
 
 ```json
 {
@@ -610,10 +610,10 @@ aiversemcp が自分の隣でエンジンを探すようになったコミット
       "url": "https://raw.githubusercontent.com/chromealex/AIVERSE/builds/macos/AIVERSE-0.2.0-77126fa9-macos.zip",
       "size": 43055202,
       "sha256": "c08044fd5a13648016f4d0f2184edb6054d338a814c2b2de2caab09b4cf4513d",
-      "root": "AIVERSE",
-      "rtsmcp": "AIVERSE/bin/rtsmcp",
-      "editor": "AIVERSE/bin/RTSEditor.app",
-      "headless": "AIVERSE/bin/rts_headless"
+      "root": "Nemi",
+      "rtsmcp": "Nemi/bin/rtsmcp",
+      "editor": "Nemi/bin/RTSEditor.app",
+      "headless": "Nemi/bin/rts_headless"
     }
   ]
 }
@@ -621,18 +621,18 @@ aiversemcp が自分の隣でエンジンを探すようになったコミット
 
 - `packages` は新しい順。必要な `platform` + `arch` に一致する最初のエントリが最新のビルドです。
 - `platform`：`windows` | `macos` | `linux`。`arch`：`x86_64` | `arm64` | `universal`（macOS のユニバーサル）| `null`（判別不能）—
-  zip 内の `aiversemcp` のヘッダーから判定。
+  zip 内の `nemimcp` のヘッダーから判定。
 - `rtsmcp`、`editor`、`headless` はアーカイブ内のパス、またはパッケージにそのプログラムがなければ `null`。`--engine` は `root` フォルダです。
   macOS では `editor` は `.app` バンドルです。
 - `url` は公開のたびに書き換えられるブランチを指します（プラットフォームごとに 5 バージョンを保持）。古いエントリは消えるので、最新の
   `index.json` からダウンロードし `sha256` を確認してください。
 - 新しいフィールドが追加されることがあります。互換性のない形式変更では `schema` が上がります。
 
-確認：`python3 tools/release/test_release.py [build/linux-release/aiversemcp]`（CTest `release_tools`）— `index.json` の形式と、aiversemcp
+確認：`python3 tools/release/test_release.py [build/linux-release/nemimcp]`（CTest `release_tools`）— `index.json` の形式と、nemimcp
 へのパスを渡した場合は Linux パッケージの作成、一時フォルダへの展開、そこから `--engine` なしでの MCP 呼び出し（`tools/list`、
 `create_project`、`map_generate`、`map_validate`、`map_ascii`）。
 
-スクリーンショットモード（`AIVERSE_SCREENSHOT`、`AIVERSE_EXIT_AFTER_FRAMES`）は 1 フレームあたりちょうど 1/60 秒進むので、N 番目の
+スクリーンショットモード（`NEMI_SCREENSHOT`、`NEMI_EXIT_AFTER_FRAMES`）は 1 フレームあたりちょうど 1/60 秒進むので、N 番目の
 フレームはどのマシンでも同じです。
 
 ## 今後
@@ -642,20 +642,20 @@ C# スクリプト（iOS では AOT）。
 
 ## C++ のゲームモジュール
 
-Lua に加えて、プロジェクトには `native/CMakeLists.txt` と C++20 のモジュールを含められます。ビルド時に `aiverse_native_module(...)` で追加し、
+Lua に加えて、プロジェクトには `native/CMakeLists.txt` と C++20 のモジュールを含められます。ビルド時に `nemi_native_module(...)` で追加し、
 `rules.json` の `nativeModules` 配列で有効にします。tick、コマンド、ロールバック、状態の保存に対応し、Lua と C++ は併用できます。C++ を変更
 したらゲームとエディターの再ビルドが必要です。[API、例、ビルド手順](../native-modules.md)。
 
 ## 再利用できる C++ のメタライブラリ
 
-`aiverse::meta` — 設定可能なショップ/オファー/クラフト、通貨とアイテム、クエストとパス、デイリー報酬、スタミナ、メール、ランキング、チャット、
+`nemi::meta` — 設定可能なショップ/オファー/クラフト、通貨とアイテム、クエストとパス、デイリー報酬、スタミナ、メール、ランキング、チャット、
 セグメント。Lua/GPU なしでプロジェクトのネイティブコードから使え、定義は JSON なのでアルゴリズムを生成し直す必要はありません。開始：
 `python3 tools/meta/scaffold.py --preset mobile --out <project>`。ドキュメント：[meta-game.md](../meta-game.md)。エージェント向けは
 `skills/meta/meta-game/SKILL.md`。ローカルのポリシーはサーバーなしで動きますが、端末間の通信やグローバルランキングには実際のバックエンドが必要です。
 完成したクラウドサービスはパッケージに含まれません。
 
 プリセット `full --with-ui` はフレンド/クラン、インスタンスのコレクション、装備、合成、サブスクリプション、トーナメントリーグを追加します。
-`aiverse::meta::Service` は操作をアトミックに実行し、`tools/meta/server.py` はセッション検証付きのローカル HTTP/SQLite ホストです。ブラウザー用の
+`nemi::meta::Service` は操作をアトミックに実行し、`tools/meta/server.py` はセッション検証付きのローカル HTTP/SQLite ホストです。ブラウザー用の
 メタ画面と、エージェント向けの短いレシピのカタログが付属します。[ビルド、起動、制限](../meta-service.md)。
 
 `full` には LiveOps の 15 グループも含まれます：天井付きの宝箱、アルバム/交換、ジョブキュー、研究/プレステージ、複合クエスト、イベント、クラン
@@ -665,12 +665,12 @@ Lua に加えて、プロジェクトには `native/CMakeLists.txt` と C++20 �
 
 ### オプションの 3D 物理
 
-Box3D はフラグ `AIVERSE_ENABLE_PHYSICS=ON` で有効になります。通常の RTS プロジェクトには不要です。独立した例 `aiverse_physics_demo` で、
+Box3D はフラグ `NEMI_ENABLE_PHYSICS=ON` で有効になります。通常の RTS プロジェクトには不要です。独立した例 `nemi_physics_demo` で、
 剛体、衝突、振り子、状態の保存を確認できます。[ビルド、API、統合の制限](../physics.md)。
 
 ### ビジュアル用の XPBD クロス
 
-オプションモジュール `AIVERSE_ENABLE_CLOTH=ON`：独自の XPBD クロスソルバーを CPU または Metal compute で動かし、共有バッチ、時間方向の LOD、
+オプションモジュール `NEMI_ENABLE_CLOTH=ON`：独自の XPBD クロスソルバーを CPU または Metal compute で動かし、共有バッチ、時間方向の LOD、
 自動スリープ、高密度メッシュを 1 回のインスタンス描画で描く機能を備えます。GPU では位置はビデオメモリに置かれたままで、対応していない
 バックエンドは CPU を使います。例では GPU と CPU の参照結果の比較や、スリープ/ウェイクの確認ができます。
 [独立した例、制限、測定値](../cloth.md)。

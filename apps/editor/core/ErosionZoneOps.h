@@ -7,7 +7,7 @@
 #include "engine/world/TerraWeaveErosionZones.h"
 #include <string>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 inline void registerErosionZoneOps(Workspace& ws) {
     Workspace* w = &ws;
@@ -79,4 +79,4 @@ inline void registerErosionZoneOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

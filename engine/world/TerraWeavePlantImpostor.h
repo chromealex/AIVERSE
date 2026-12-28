@@ -5,7 +5,7 @@
 #pragma once
 #include "engine/world/TerraWeaveSprigAtlas.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct PlantImpostor {
     int frames = 8;              // on each side
@@ -110,4 +110,4 @@ inline PlantImpostor bakePlantImpostor(const ArborMesh& mesh, const SprigAtlas& 
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

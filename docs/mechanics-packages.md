@@ -63,11 +63,11 @@ block of eight here before using it.
 
 ## Native/host integration
 
-Include `<aiverselib/mechanics/Configured.h>`, the needed policy header and `genre/Persistence.h`.
-Executable hosts link `AIVERSE::mechanics`; registered OBJECT modules call
-`aiverse_native_use_mechanics(aiverse_native_<id>)` after `aiverse_native_module(...)`. The helper puts collision
-backend dependencies on the owning aiverse_game target, avoiding object-library linkage cycles.
-For header-only policies without projectile collision, `AIVERSE::gameplay_native` is sufficient.
+Include `<nemilib/mechanics/Configured.h>`, the needed policy header and `genre/Persistence.h`.
+Executable hosts link `NEMI::mechanics`; registered OBJECT modules call
+`nemi_native_use_mechanics(nemi_native_<id>)` after `nemi_native_module(...)`. The helper puts collision
+backend dependencies on the owning nemi_game target, avoiding object-library linkage cycles.
+For header-only policies without projectile collision, `NEMI::gameplay_native` is sufficient.
 
 See `examples/native/libraries/ActionBotsConsumer.cpp` for validated settings and NativeState storage.
 The library_demo native module now initializes these records in setup (module VERSION 7: adds the stage 1-4 genre records, including puzzles, cards/tactics, vehicles/sports and settlement/survival).
@@ -210,7 +210,7 @@ definition versions in the project save envelope. `storeBytes/loadBytes` reuse r
 to bridge records to NativeState arrays. Bot persistence uses the same byte bridge.
 
 Run catalog.py check, generate_gameplay.py --check, tests/libraries/run.py and native_consumer.py.
-Run root `aiverse_library_action_bots_tests` and the standalone test under ASan/UBSan. For engine wiring, add
+Run root `nemi_library_action_bots_tests` and the standalone test under ASan/UBSan. For engine wiring, add
 real gameplay acceptance and replay/save checks. Current tests exercise the C++ policies and real
 collision; they are not a claim that a complete platformer/fighting/story UI is shipped. No rendering
 changes in this batch. Windows, Metal presentation, mobile and web runtime paths remain unverified.
@@ -231,8 +231,8 @@ rendered UI remain outside this verification.
 ## Combat actions (combat-actions 0.1.0)
 
 Header `genre/CombatActions.h` (+ `CombatConfigured.h` settings adapters, `CombatData.h` hitbox JSON).
-Target `AIVERSE::lib_combat_actions` (depends on `lib_melee_combat`, `aiverse_engine`); native OBJECT
-modules call `aiverse_native_use_libraries(target combat-actions)`. Skill: `skills/gameplay/aiverse-combat-actions`.
+Target `NEMI::lib_combat_actions` (depends on `lib_melee_combat`, `nemi_engine`); native OBJECT
+modules call `nemi_native_use_libraries(target combat-actions)`. Skill: `skills/gameplay/nemi-combat-actions`.
 
 **Shapes and hits:** Fixed metres; yaw in turns around +Y (yaw 0 faces +Z, +X is right). `CombatShape` is a
 sphere (centre a), capsule (segment a..b) or box (centre a, half extents, yaw-only rotation, radius 0).
@@ -275,8 +275,8 @@ and non-ascending IDs fail with path-qualified messages.
 hash the canonical bytes for the simulation checksum. All steppers reject repeated/backwards ticks.
 `ActionBotsConsumer.cpp` runs one swing into a defender, resolves the contact, applies poise and stores
 `genre.combat`, `genre.combat_swing` and `genre.combat_hash` in NativeState. Verified only with g++ 11
-(Linux VM): header syntax checks, `aiverse_library_action_bots_tests` sources built by hand (also ASan/UBSan) and
-the consumer function in a standalone driver. Full engine build, aiverse_tests, CMake isolation tests,
+(Linux VM): header syntax checks, `nemi_library_action_bots_tests` sources built by hand (also ASan/UBSan) and
+the consumer function in a standalone driver. Full engine build, nemi_tests, CMake isolation tests,
 native module export and headless restore matches were not run for this package.
 
 ## Weapons and ballistics (weapon-policies 0.2.0)
@@ -354,7 +354,7 @@ Verified: header syntax checks (g++ 11, `-Wall -Wextra -Werror -pedantic`), `act
 (also under ASan/UBSan) covering penetration chains, explosion ordering/falloff/occlusion, feed/reload/
 overheat sequences, charge tiers, attachment stacking, aim accuracy, save/restore and invalid data, and a
 standalone run of the ActionBotsConsumer function. Not verified in that change: CMake/full engine build,
-`aiverse_tests`, headless matches, MSVC/clang, platform runtimes.
+`nemi_tests`, headless matches, MSVC/clang, platform runtimes.
 
 ## Match objectives (match-rules 0.2.0)
 
@@ -438,14 +438,14 @@ Verified with g++ 11 only (Linux VM): header syntax checks (`-Wall -Wextra -Werr
 `action_bots_tests.cpp` built by hand and run (also under ASan/UBSan) covering every mode, contest/decay/
 interruption edge cases, a multi-mode 80-tick match restored mid-way with identical hashes, invalid
 records/settings/layouts, and the ActionBotsConsumer chain in a standalone driver. Not verified: CMake/full engine
-build, `aiverse_tests`, native module export, headless matches, clang/MSVC, platform runtimes.
+build, `nemi_tests`, native module export, headless matches, clang/MSVC, platform runtimes.
 
 ## Stealth and senses (stealth-senses 0.1.0)
 
 Headers `genre/Senses.h` (policy), `genre/SensesConfigured.h` (settings adapters), `genre/SensesData.h`
-(disguise/hiding JSON) and `genre/SensesPersistence.h` (save/load, hashing). Target `AIVERSE::lib_stealth_senses`
-(depends on `aiverse_engine`); native OBJECT modules call `aiverse_native_use_libraries(target stealth-senses)`.
-Skill: `skills/gameplay/aiverse-stealth-senses`. This is a generic per-agent perception policy for guards, monsters and
+(disguise/hiding JSON) and `genre/SensesPersistence.h` (save/load, hashing). Target `NEMI::lib_stealth_senses`
+(depends on `nemi_engine`); native OBJECT modules call `nemi_native_use_libraries(target stealth-senses)`.
+Skill: `skills/gameplay/nemi-stealth-senses`. This is a generic per-agent perception policy for guards, monsters and
 bots; RTS fog of war stays in `modules/rts` (RtsVision). Long-term memory/threat ranking can compose `ai-perception`.
 
 **Tick.** `stepSenses(config, defs, state, tick, input, los, occlusion)` once per authoritative tick, strictly
@@ -531,15 +531,15 @@ Verified only with g++ 11 (Linux VM): header syntax checks (`-Wall -Wextra -Werr
 `action_bots_tests.cpp` built by hand (also under ASan/UBSan) covering cones/ranges, LOS order and budget, noise
 occlusion/budget, suspicion thresholds/decay, alert delay/relay, search planning/give-up/re-plan, disguises,
 hiding/reveal, trails, save/restore determinism and invalid data, and the ActionBotsConsumer chain in a standalone
-driver. Not run: CMake/isolation, `aiverse_tests`, native module export, headless restore matches, clang/MSVC.
+driver. Not run: CMake/isolation, `nemi_tests`, native module export, headless restore matches, clang/MSVC.
 
 ## Genre bots (action-bots 0.1.0)
 
 Headers under `bots/`: `ActionBotCommon.h` (difficulty, perception record, target pick), `MeleeBot.h`, `RangedBot.h`,
 `ObjectivePolicy.h`, `SquadRoles.h`, `ActionBotPersistence.h`, umbrella `ActionBots.h`, settings adapters
-`ActionBotConfig.h`. Target `AIVERSE::lib_action_bots` (depends on `combat-actions`, `weapon-policies`,
-`configuration`); native OBJECT modules call `aiverse_native_use_libraries(target action-bots)`. Skill:
-`skills/ai/aiverse-action-bots`. Namespace `aiverse::lib::bots`; the policies are independent of genre labels.
+`ActionBotConfig.h`. Target `NEMI::lib_action_bots` (depends on `combat-actions`, `weapon-policies`,
+`configuration`); native OBJECT modules call `nemi_native_use_libraries(target action-bots)`. Skill:
+`skills/ai/nemi-action-bots`. Namespace `nemi::lib::bots`; the policies are independent of genre labels.
 
 **Contract.** Each policy is a pure decision step: one call per bot (or squad) per strictly increasing tick
 (repeated/backwards ticks and invalid input return nullopt with state untouched). It reads an owner-supplied
@@ -623,7 +623,7 @@ beats easy over seeds with swapped sides. Unit checks cover spacing, reaction de
 combos, lead, reload, heat hysteresis, burst control, cover, role stability, formations, objective scoring,
 persistence and invalid settings/data. Verified only with g++ 11 (Linux VM): header syntax checks, the genre tests
 built by hand (also ASan/UBSan) and a standalone run of the ActionBotsConsumer function. Not verified: CMake/full engine
-build, `aiverse_tests`, CMake isolation, native module export, headless restore matches, MSVC/clang, platform runtimes.
+build, `nemi_tests`, CMake isolation, native module export, headless restore matches, MSVC/clang, platform runtimes.
 
 **Perception from stealth-senses.** `bots/SensesPerception.h` `perceivedFromSenses(records, observer, facts,
 filter)` converts `genre::PerceivedTarget` (stealth-senses) into bot `PerceivedTarget`. A target that is
@@ -715,12 +715,12 @@ canonical and validated on load; `progressionHash` folds them into checksums; bi
 `progressionConfigHash` in the save envelope. `examples/native/libraries/ProgressionConsumer.cpp` runs a kill ->
 orb -> pickup -> offer -> choice chain and stores `genre.perks`, `genre.pickups`, `genre.summons`.
 
-**Verification.** `tests/libraries/perks_tests.cpp` (`aiverse_library_progression_tests <repo>`) covers JSON
+**Verification.** `tests/libraries/perks_tests.cpp` (`nemi_library_progression_tests <repo>`) covers JSON
 errors, deck limits and choice counts, the pipeline order/clamps/bearers/upgrades/health rescale, xp table/curve/
 growth/pickup remainder, offers (recruit-only levels with locked slots, preferred new recruits, explicit picks,
 rerolls, stale revisions, hooks, exhausted pools, bot choice), pickups (landing, ownership, magnet, merge budget,
 expiry, homing/release), summons (progress/reset, restore/confirm, single use, cooldown, squad full, cancel,
-expiry, charges, owner removal), persistence and settings. `aiverse_progression --root <repo> --verify` plays a
+expiry, charges, owner removal), persistence and settings. `nemi_progression --root <repo> --verify` plays a
 5400-tick scripted bot run (kills, orbs, offers, recruits, deaths, summon restores) and requires identical
 checksums for a replay and for a mid-match save/restore. Verified only with g++ 11 on the Linux VM (headers with
 -Wall -Wextra -Werror -pedantic, tests and the headless run built by hand). Not verified: MSVC/clang, CMake isolation,
@@ -736,7 +736,7 @@ extend projectile programs, summon circles spawn real allies, and the battle dec
 
 Headers `genre/NarrativeScenes.h` (policy), `genre/NarrativeCues.h` (the `CueRequest` record shared with cinematic owners),
 `genre/NarrativeSceneData.h` (JSON), `genre/NarrativeScenePersistence.h` (save/load, hashing) and `genre/NarrativeConfigured.h`
-(settings). Target `AIVERSE::lib_narrative_graphs` (now declares `aiverse_engine`). The legacy `Story` / `readStory` /
+(settings). Target `NEMI::lib_narrative_graphs` (now declares `nemi_engine`). The legacy `Story` / `readStory` /
 `chooseStory` / `StoryState` API and record kind 7 are unchanged; `readNarrativeWorld` also loads the legacy
 `examples/libraries/mechanics/story.json` (without `facts`, referenced keys become persistent int facts over the full int64
 range starting at 0; without `scenes`, scene 1 enters the first node; legacy add changes clamp instead of rejecting overflow).
@@ -808,16 +808,16 @@ hand (the narrative-scene tests also standalone under ASan/UBSan) covering legac
 tick-delayed consequences, scene-local reset vs persistent world state, chapter/act, cue ordering and sequences, bark
 priority/cooldowns/once/tie-break, backlog limits, skip-read and auto-advance, save/restore mid-scene with identical
 continuation, rejected ticks/commands and invalid data paths, and the ActionBotsConsumer chain in a standalone driver.
-Not run: CMake/isolation, `aiverse_tests`, native module export, headless restore matches, clang/MSVC.
+Not run: CMake/isolation, `nemi_tests`, native module export, headless restore matches, clang/MSVC.
 
 ## Physical interactions (physical-interactions 0.2.0)
 
 Headers under `genre/`: `PhysicalInteractions.h` (umbrella + `InteractionDefinitions`), `Carry.h`, `Push.h`, `Ropes.h`,
 `Doors.h`, `Platforms.h`, `Breakables.h`, shared `PhysicalCommon.h` (events, `WorldCollision`, swept move) and
 `InteractionConfig.h`, settings adapter `InteractionConfigured.h`, JSON `InteractionData.h`, records
-`InteractionPersistence.h`. Target `AIVERSE::lib_physical_interactions` (depends on `configuration`, `aiverse_engine`,
-`aiverse_world`); native OBJECT modules call `aiverse_native_use_libraries(target physical-interactions)`. Skill:
-`skills/gameplay/aiverse-physical-interactions`. Separate from `object-interactions` (action menus and built-in engine
+`InteractionPersistence.h`. Target `NEMI::lib_physical_interactions` (depends on `configuration`, `nemi_engine`,
+`nemi_world`); native OBJECT modules call `nemi_native_use_libraries(target physical-interactions)`. Skill:
+`skills/gameplay/nemi-physical-interactions`. Separate from `object-interactions` (action menus and built-in engine
 interaction commands): a preview there never authorizes these mutations.
 
 **Determinism and network model.** These policies are the authoritative gameplay state for interactions. They use
@@ -935,7 +935,7 @@ hold without auto-reverse, one-way side, hinged bounds, restore; platform rider 
 for 90 ticks (exact offset when idle, relative walking), ascending rider order, waits, restore; breakable thresholds,
 immunity, duplicates, stages, debris seeds; invalid JSON/settings/inputs. Verified only with g++ 11 (Linux VM): header
 syntax checks, the genre tests built by hand, the physical tests also under ASan/UBSan, and the full ActionBotsConsumer
-chain in a standalone driver. Not verified: CMake/isolation, `aiverse_tests`, native module export, headless restore
+chain in a standalone driver. Not verified: CMake/isolation, `nemi_tests`, native module export, headless restore
 matches, MSVC/clang, platform runtimes, any Box3D debris presentation.
 
 ## Cinematic gameplay (cinematic-gameplay 0.1.0)
@@ -943,9 +943,9 @@ matches, MSVC/clang, platform runtimes, any Box3D debris presentation.
 Headers `genre/CinematicTime.h` (time-scale domains), `genre/CinematicQte.h` (QTE judging),
 `genre/CinematicScene.h` (definitions, state, validation), `genre/CinematicRunner.h` (`stepScene`), umbrella
 `genre/Cinematic.h`, `genre/CinematicData.h` (scene JSON), `genre/CinematicConfigured.h` (settings adapters) and
-`genre/CinematicPersistence.h` (save/load, hashing). Target `AIVERSE::lib_cinematic_gameplay` (depends on
-`aiverse_engine`); native OBJECT modules call `aiverse_native_use_libraries(target cinematic-gameplay)`. Skill:
-`skills/gameplay/aiverse-cinematic-gameplay`. Composes with the animation system (clips/markers are referenced by ID and
+`genre/CinematicPersistence.h` (save/load, hashing). Target `NEMI::lib_cinematic_gameplay` (depends on
+`nemi_engine`); native OBJECT modules call `nemi_native_use_libraries(target cinematic-gameplay)`. Skill:
+`skills/gameplay/nemi-cinematic-gameplay`. Composes with the animation system (clips/markers are referenced by ID and
 reported back; `docs/animation-graphs.md` stays the playback owner) and with `narrative-graphs` (cue triggers).
 
 **Determinism model.** Authoritative, saved and hashed: time-scale requests and per-domain accumulators
@@ -1038,7 +1038,7 @@ built by hand covering time-scale exactness over 300000 ticks, gaps, nesting, st
 cue order with skip/seek, sync timeouts/pause/frozen domains, QTE judging per kind with difficulty and
 accessibility, in-scene branches, staging fallbacks and input locks, checkpoint resume, queued narrative triggers,
 save/restore mid-scene on the example library and invalid data; the cinematic tests also under ASan/UBSan, and the
-ActionBotsConsumer function in a standalone driver. Not run: CMake/isolation, `aiverse_tests`, native module export,
+ActionBotsConsumer function in a standalone driver. Not run: CMake/isolation, `nemi_tests`, native module export,
 headless restore matches, clang/MSVC.
 
 **Narrative cues.** `genre/NarrativeCinematicBridge.h` connects narrative-graphs to scenes. Each tick the owner passes
@@ -1052,13 +1052,13 @@ twice. Unknown cue IDs reach the runner and produce `TriggerIgnored`. `Narrative
 ## Puzzle solvers (puzzle-solvers 0.1.0)
 
 `genre/PuzzleSolvers.h` (headers `Puzzle{Common,Match3,Flood,Sliding,Constraints,Sokoban,Data,Persistence}.h`) and the
-bot policy `bots/PuzzleBot.h`; target `AIVERSE::lib_puzzle_solvers` (depends on `grid-puzzles`, whose
+bot policy `bots/PuzzleBot.h`; target `NEMI::lib_puzzle_solvers` (depends on `grid-puzzles`, whose
 `strategy/Puzzles.h` 0.2.0 adds `pushDeadCells`, `pushDeadlocked`, `solvePushAStar` and `pushHint`). Executable
 example: `examples/libraries/mechanics/puzzles` (CTest `library_puzzles_example`).
 
 **Determinism model.** Integer-only; cells are row-major; neighbours are visited left, right, up, down; candidate
 moves, colors, pieces and values are tried in ascending order; ties always go to the earlier candidate. Randomness
-only through the caller's `aiverse::Random&` (match-3 generation/refill/shuffles, `puzzleTilesShuffle`, bot
+only through the caller's `nemi::Random&` (match-3 generation/refill/shuffles, `puzzleTilesShuffle`, bot
 mistakes). Every stateful puzzle takes one command struct with a `move` number strictly greater than
 `state.lastMove`; `*Apply` re-validates the command against the level and leaves the state untouched on rejection,
 so player input and bot output share one authoritative path.
@@ -1095,7 +1095,7 @@ invariants; after loading re-check against the level (`match3Compatible`, `puzzl
 in the save envelope. `examples/native/libraries/PuzzlesConsumer.cpp` plays match-3 and Sokoban through bot
 commands, proves a 4x4 sudoku unique, applies a hint and stores `genre.puzzles.*` plus `genre.puzzles_hash`.
 
-**Example results** (`aiverse_puzzles_example levels.json`, both runs identical): match-3 won after 20 moves (score
+**Example results** (`nemi_puzzles_example levels.json`, both runs identical): match-3 won after 20 moves (score
 2520, 4 specials, 14 cascading moves), Sokoban solved by A* in 14 moves / 9 pushes (165 nodes) and replayed through
 commands including undo/redo, sudoku unique (30 givens) and filled by the bot in 51 moves; final hash
 `0b6d45dc43315a37`.
@@ -1103,7 +1103,7 @@ commands including undo/redo, sudoku unique (30 givens) and filled by the bot in
 Verified only with g++ 11 (Linux VM): header syntax checks, all genre/bots headers in one TU, the
 `library_puzzles` and `library_puzzles_example` CTests (also under ASan/UBSan), `strategy_libraries`,
 and the consumer in a standalone driver. Not run: the full `tests/libraries/run.py`, native module export,
-`aiverse_tests`, headless matches, clang/MSVC.
+`nemi_tests`, headless matches, clang/MSVC.
 
 ## Cards and turn strategy (card-games 0.1.0, tactics-grid 0.1.0, cards-turns-bots 0.1.0)
 
@@ -1111,9 +1111,9 @@ Headers `genre/CardGame.h` (definitions, rule variants, state, views, legal acti
 (`cardGameSetup`, `stepCardGame`), `genre/CardGameData.h`, `genre/CardGameConfigured.h`, `genre/CardGamePersistence.h`;
 `genre/TacticsGrid.h` (grids, movement, cover, line of fire), `genre/TacticsTurns.h` (AP/initiative turns, views),
 `genre/TacticsWeGo.h`, `genre/TacticsData.h`, `genre/TacticsConfigured.h`, `genre/TacticsPersistence.h`; bots
-`bots/CardBot.h`, `bots/TacticsBot.h`. Targets `AIVERSE::lib_card_games` (depends on `lib_card_runtime`),
-`AIVERSE::lib_tactics_grid`, `AIVERSE::lib_cards_turns_bots` (depends on both); skills `aiverse-card-games`,
-`aiverse-tactics-grid`, `aiverse-cards-turns-bots`.
+`bots/CardBot.h`, `bots/TacticsBot.h`. Targets `NEMI::lib_card_games` (depends on `lib_card_runtime`),
+`NEMI::lib_tactics_grid`, `NEMI::lib_cards_turns_bots` (depends on both); skills `nemi-card-games`,
+`nemi-tactics-grid`, `nemi-cards-turns-bots`.
 
 **Relation to the strategy runtimes.** `card-runtime` (`strategy/Cards.h`) and `turn-scheduler` (`strategy/Turns.h`)
 are unchanged, including their `strategy/Persistence.h` records (kinds 3 and 4). card-games reuses card-runtime's zone
@@ -1123,7 +1123,7 @@ initiative order with host-applied nested reactions; tactics-grid owns a per-rou
 delay) and resolves movement, cover and shots itself, so extending the scheduler in place would have changed its
 saved format and contract.
 
-**Determinism model.** All state is integer; randomness only from the passed-in `aiverse::Random` (card shuffles at
+**Determinism model.** All state is integer; randomness only from the passed-in `nemi::Random` (card shuffles at
 setup and mulligan, one draw per shot). Every mutation goes through one function that takes a command with a
 strictly increasing sequence number (`CardCommand`, `TacticsCommand`, the WeGo `seq`) and validates it against the
 legal action list; an invalid, repeated or out-of-turn command returns nullopt with the state and RNG untouched.
@@ -1224,8 +1224,8 @@ restore matches, clang/MSVC.
 Headers `genre/VehicleControllers.h` (controllers), `genre/VehicleDamage.h` (damage zones), `genre/VehicleSeats.h`
 (seats), `genre/RaceCourse.h` (checkpoints, laps, positions), `bots/RaceBot.h` (race bot), `genre/RaceSession.h` (grid to results), umbrella `genre/Vehicles.h`,
 `genre/VehicleData.h` (JSON), `genre/VehicleConfigured.h` (settings adapters), `genre/VehiclePersistence.h` (records,
-hashing). Target `AIVERSE::lib_vehicle_controllers` (depends on `match-rules`, `configuration`, `aiverse_engine`); native
-OBJECT modules call `aiverse_native_use_libraries(target vehicle-controllers)`. Skill: `skills/gameplay/aiverse-vehicle-controllers`.
+hashing). Target `NEMI::lib_vehicle_controllers` (depends on `match-rules`, `configuration`, `nemi_engine`); native
+OBJECT modules call `nemi_native_use_libraries(target vehicle-controllers)`. Skill: `skills/gameplay/nemi-vehicle-controllers`.
 
 **Determinism and network model.** The controllers are kinematic, authoritative gameplay state: Fixed math, integer
 ticks, ascending-id order, no floating point and no physics backend in the loop. The collision owner reports contacts
@@ -1340,7 +1340,7 @@ states and per-tick reports; bind `vehicleDefinitionHash`, `raceCourseHash` and 
 
 Headers `genre/SportsRules.h` (rules), `genre/SportsFormation.h` (formations), `bots/SportsBot.h` (positioning bot),
 umbrella `genre/Sports.h`, `genre/SportsData.h`, `genre/SportsConfigured.h`, `genre/SportsPersistence.h`. Target
-`AIVERSE::lib_sports_rules` (depends on `configuration`, `aiverse_engine`). Skill: `skills/gameplay/aiverse-sports-rules`.
+`NEMI::lib_sports_rules` (depends on `configuration`, `nemi_engine`). Skill: `skills/gameplay/nemi-sports-rules`.
 
 **Contract.** `stepSports(rules, field, state, tick, dt, players, actions, rng)` once per strictly increasing tick. The
 owner moves the bodies and reports every `SportsPlayer{id, team, position, velocity, tackle/control/accuracy skills,
@@ -1396,7 +1396,7 @@ every record mid-run and prints the results and a final hash. CTest `library_veh
 (`tests/libraries/vehicles_sports_example.cmake`) and requires a race winner, a match winner and equal hashes;
 `library_vehicles_sports` runs `tests/libraries/vehicles_sports_tests.cpp`. `VehiclesSportsConsumer.cpp` is the
 library_demo native consumer. Verified only with g++ (Linux): header syntax checks, all genre/bots headers in one TU,
-the tests and the example built by hand (also ASan/UBSan). Not verified: CMake/isolation, `aiverse_tests`, native
+the tests and the example built by hand (also ASan/UBSan). Not verified: CMake/isolation, `nemi_tests`, native
 module export, headless restore matches, MSVC/clang, platform runtimes.
 
 ## Settlement and production (settlement-production 0.1.0)
@@ -1405,8 +1405,8 @@ Headers `genre/ColonyTypes.h` (definitions, state, commands, validation), `genre
 helpers `colonyAddColonist/Stockpile/Workstation`, `colonySchedule`), `genre/ColonyPower.h` (`stepPower`, `powerAddNode`,
 `powerLink`, `powerComponents`), `genre/ColonyData.h` (JSON), `genre/ColonyConfigured.h` (`colony` settings),
 `genre/ColonyPersistence.h`, umbrella `genre/Colony.h`; bot `bots/ColonyPlanner.h` + `bots/ColonyPlannerData.h`.
-Target `AIVERSE::lib_settlement_production` (tasks, reservations, graphs, configuration, `aiverse_engine`); native OBJECT
-modules call `aiverse_native_use_libraries(target settlement-production)`. Skill: `skills/gameplay/aiverse-settlement-production`.
+Target `NEMI::lib_settlement_production` (tasks, reservations, graphs, configuration, `nemi_engine`); native OBJECT
+modules call `nemi_native_use_libraries(target settlement-production)`. Skill: `skills/gameplay/nemi-settlement-production`.
 
 **Authority split.** Authoritative, saved and hashed: colonists (needs, mood, band, activity, job, schedule, priorities,
 skills), stockpiles with their reservation books, workstations and bills, jobs (lib::Task + progress), alerts, id
@@ -1468,8 +1468,8 @@ validated on load (references between jobs, colonists, reservations and stockpil
 Headers `genre/Survival.h` (body model, `survivalWeatherEffects`, `survivalMood`), `genre/Ecology.h` (populations),
 `genre/EcologyAnimals.h` (behavior), `genre/EcologyResources.h` (renewal), `genre/EcologyData.h` (JSON),
 `genre/SurvivalConfigured.h` (`survival` settings), `genre/SurvivalPersistence.h`, umbrella `genre/SurvivalEcology.h`.
-Target `AIVERSE::lib_survival_ecology` (stealth-senses for `PerceivedTarget`, configuration, `aiverse_engine`); native OBJECT
-modules call `aiverse_native_use_libraries(target survival-ecology)`. Skill: `skills/gameplay/aiverse-survival-ecology`.
+Target `NEMI::lib_survival_ecology` (stealth-senses for `PerceivedTarget`, configuration, `nemi_engine`); native OBJECT
+modules call `nemi_native_use_libraries(target survival-ecology)`. Skill: `skills/gameplay/nemi-survival-ecology`.
 
 **Body model (`stepSurvival`).** Per body and tick: wetness (water sets it to full; precipitation on exposed bodies times
 (1 - waterproof); drying by `dryPerTick` plus warmth above comfort); felt temperature = air, shelter pulls it toward
@@ -1539,10 +1539,10 @@ clang/MSVC.
 
 Headers under `genre/`: `Telegraphs.h` (ground areas + telegraphed attacks), `StatusEffects.h`, `BossEncounter.h`,
 `BossSchedule.h`, `MobBehaviour.h`, `EncounterData.h` (JSON), `EncounterPersistence.h`, `TelegraphDecals.h`
-(presentation), `EncounterScenario.h` (headless reference fight). Target `AIVERSE::lib_boss_encounters` (depends on
+(presentation), `EncounterScenario.h` (headless reference fight). Target `NEMI::lib_boss_encounters` (depends on
 `combat-actions` for the yaw convention and `AttackPhase`); native OBJECT modules call
-`aiverse_native_use_libraries(target boss-encounters)`. Skill: `skills/gameplay/aiverse-boss-encounters`. Tool:
-`aiverse_encounter validate|simulate <file>`. Built for the Drone Fall port (ME.BECS `DelayedAttackSystem`,
+`nemi_native_use_libraries(target boss-encounters)`. Skill: `skills/gameplay/nemi-boss-encounters`. Tool:
+`nemi_encounter validate|simulate <file>`. Built for the Drone Fall port (ME.BECS `DelayedAttackSystem`,
 `TelegraphSystem`, `BossAttackUtils`, `MobsHuntSystem`, `MobAvoidanceJob`, `BossRotationUtils`, personal boss
 requests); generic for any top-down action game.
 
@@ -1632,7 +1632,7 @@ Ground or ModelTop anchor.
 late release, cancel, aim clamp/tracking, periodic and sweep strikes, stacking/immunity/burn timing, phase entry by
 HP and time, alternation, cooldowns from the attack end, transitions, enrage, add caps, weighted determinism, rotation
 order, personal requests / breathers / expiry, every mob mode and swarm splitting, data errors, save/load of every
-state and the reference fight. `aiverse_encounter simulate examples/libraries/mechanics/boss-encounter.json` runs
+state and the reference fight. `nemi_encounter simulate examples/libraries/mechanics/boss-encounter.json` runs
 it: with the default 4-tick reaction the hero beats the giant through all three phases (tick 1897, 15 dodged
 telegraphs); with `--reaction 100000` (no dodging) the hero dies — the telegraphs decide the fight.
 
@@ -1647,8 +1647,8 @@ and the schedule on real units with rules statuses, orders, flow fields, events,
 
 Headers in `engine/mechanics/laststanding/` (the first package in its own folder, no aggregate
 includes): `SafeZone.h`, `Bombardment.h`, `SupplyDrops.h`, `Insertion.h`, `Standings.h`, `Lobby.h`, `Data.h`
-(JSON), `Persistence.h` (records), `LastStanding.h` (all). Target `AIVERSE::lib_last_standing` (aiverse_engine only).
-Recipe: `skills/gameplay/aiverse-last-standing/SKILL.md`; example data: `examples/libraries/mechanics/last-standing/last-standing.json`.
+(JSON), `Persistence.h` (records), `LastStanding.h` (all). Target `NEMI::lib_last_standing` (nemi_engine only).
+Recipe: `skills/gameplay/nemi-last-standing/SKILL.md`; example data: `examples/libraries/mechanics/last-standing/last-standing.json`.
 
 **Safe zone.** `SafeZoneDef` = playable bounds, initial circle, start tick, `centerPull` (0 concentric .. 1 anywhere
 that fits) and up to 32 phases (`wait`, `shrink`, target `radius`, `damage` every `interval` ticks, optional authored
@@ -1702,7 +1702,7 @@ Header-only deterministic policies registered by `tools/skills/policy_packages.p
 
 ### Third-person follow camera (follow-camera 0.1.0, P2)
 
-`libraries/include/aiverselib/gameplay/ThirdPersonCamera.h`, target `AIVERSE::lib_follow_camera`, skill `skills/gameplay/aiverse-follow-camera/SKILL.md`.
+`libraries/include/nemilib/gameplay/ThirdPersonCamera.h`, target `NEMI::lib_follow_camera`, skill `skills/gameplay/nemi-follow-camera/SKILL.md`.
 
 Third-person camera boom: orbit, shoulder offset and swap, obstacle avoidance by owner sphere sweep, recenter behind the target, profile stack with blends.
 
@@ -1716,7 +1716,7 @@ Limits: LENS (engine/render/CameraBehavior.h, docs/camera-behaviors.md) owns vie
 
 ### Off-mesh navigation links and cover generation (nav-links 0.1.0, F2)
 
-`libraries/include/aiverselib/bots/NavLinks.h`, target `AIVERSE::lib_nav_links`, skill `skills/ai/aiverse-nav-links/SKILL.md`.
+`libraries/include/nemilib/bots/NavLinks.h`, target `NEMI::lib_nav_links`, skill `skills/ai/nemi-nav-links/SKILL.md`.
 
 Off-mesh navigation links (jump, drop, ladder, climb, door, teleport) planned together with any walking mesh, link traversal over ticks, cover spot generation from boxes.
 
@@ -1730,7 +1730,7 @@ Limits: Links are not extracted from geometry automatically; the planner calls m
 
 ### Volumetric 3D navigation (volume-nav 0.1.0, R5)
 
-`libraries/include/aiverselib/bots/VolumeNav.h`, target `AIVERSE::lib_volume_nav`, skill `skills/ai/aiverse-volume-nav/SKILL.md`.
+`libraries/include/nemilib/bots/VolumeNav.h`, target `NEMI::lib_volume_nav`, skill `skills/ai/nemi-volume-nav/SKILL.md`.
 
 3D navigation for flyers, ships and swimmers: occupancy grid from boxes, deterministic 26-neighbour A* with smoothing, flock avoidance and 3D formation slots.
 
@@ -1743,7 +1743,7 @@ Limits: Dense grid (up to 4M cells); no hierarchical or streamed volumes yet.
 
 ### Destructible structures (structure-destruction 0.1.0, F3)
 
-`engine/mechanics/StructureDestruction.h`, target `AIVERSE::lib_structure_destruction`, skill `skills/gameplay/aiverse-structure-destruction/SKILL.md`.
+`engine/mechanics/StructureDestruction.h`, target `NEMI::lib_structure_destruction`, skill `skills/gameplay/nemi-structure-destruction/SKILL.md`.
 
 Destructible structures of box pieces: area damage, fracture into fragments, support graph collapse, authoritative debris and dirty regions for collision/navmesh/visibility.
 
@@ -1757,30 +1757,30 @@ Limits: Box pieces only (no arbitrary mesh slicing); support is connectivity, no
 
 ### Portals and time rewind (portals-rewind 0.4.0, Q4)
 
-`libraries/include/aiverselib/mechanics/PortalsRewind.h`, target `AIVERSE::lib_portals_rewind`, skill `skills/gameplay/aiverse-portals-rewind/SKILL.md`.
+`libraries/include/nemilib/mechanics/PortalsRewind.h`, target `NEMI::lib_portals_rewind`, skill `skills/gameplay/nemi-portals-rewind/SKILL.md`.
 
 Linked portals with FOLD traversal, bounded rewind, CHRONOS command playback and PALIMPSEST structural history.
 
 - Portals: define pairs (`Portal`: center, normal, up, half size, link). Each tick call `crossPortals(portals, cooldowns, tick, previous, bodies)` after movement and apply the crossings.
-- FOLD: include `<aiverselib/mechanics/portals-rewind/Fold.h>`. Call `mapFoldPoint(portals, id, local)` with metre coordinates (right, up, zero). Use the returned surface ID, local and world points. Reject an empty result.
+- FOLD: include `<nemilib/mechanics/portals-rewind/Fold.h>`. Call `mapFoldPoint(portals, id, local)` with metre coordinates (right, up, zero). Use the returned surface ID, local and world points. Reject an empty result.
 - Use reciprocal open surfaces with equal apertures, half extents 0.01 to 1000 m, orthonormal frames and speed scale 1. Both directions must match the portal transforms to within 1 mm per axis. For an admitted crossing use `foldRay`, `foldBody` or `foldProjectile`. Resolve the nearest surface before each call and trace the returned remainder. Retain one `FoldBudget` per object or ray for the entire tick. Stop after eight crossings or a refusal. The host owns collisions, region availability and movement authorization.
 - Rendering recursion: apply `portalTransformPoint/Direction` to the camera once per depth level.
 - Rewind: `recordRewind(config, history, tick, snapshotBytes)` every tick (use mechanics::save output or a world snapshot); `rewindTo(history, tick)` returns the snapshot to restore and spends energy.
-- PALIMPSEST: include <aiverselib/mechanics/portals-rewind/Palimpsest.h>. Attach PalimpsestHistory{owner, pieceId, windowTicks} to one live entity with StructureState. Use stable piece IDs and 1 to 3600 ticks.
+- PALIMPSEST: include <nemilib/mechanics/portals-rewind/Palimpsest.h>. Attach PalimpsestHistory{owner, pieceId, windowTicks} to one live entity with StructureState. Use stable piece IDs and 1 to 3600 ticks.
 - After damage call history.record(world, owner, tick). The first sample requires a live piece. Query history.at(world, owner, pieceId, tick) for an exact observation. An absent piece differs from an unavailable tick. Neither call changes the structural owner or world clock. Persist with mechanics::save/load (kind 177).
 - This is gameplay rewind; engine/actor rewind history stays lag compensation.
 - Persist PortalCooldowns (kind 203); RewindHistory (kind 204) only for small histories (save limit 1 MB).
 
 Limits: CHRONOS proposes one action per tick for host validation (kind 176). No portal-in-portal physics for bodies larger than the opening; PALIMPSEST: call `checkPalimpsestRestore(world, owner, tick, original, config, collision, authorize)` with a trusted template and the live collision adapter. The read-only inventory callback checks the current debris ID. Invalid or ambiguous debris, missing support and occupied volume reject the whole proposal. Repeat checks at commit. World mutation remains with the host.
 
-Use `<aiverselib/mechanics/portals-rewind/Chronos.h>` and the same target
-(`aiverse_native_use_libraries(target portals-rewind)`). Record approved single-actor
+Use `<nemilib/mechanics/portals-rewind/Chronos.h>` and the same target
+(`nemi_native_use_libraries(target portals-rewind)`). Record approved single-actor
 commands only, one per tick or an explicit idle. Exclude opaque arguments, grants,
 spawn actions, system commands and all output from doubles at the host boundary.
 Use a real simulation tick rate of 1..120. Clips retain at most 30 seconds.
 
 ```cpp
-namespace m = aiverse::lib::mechanics;
+namespace m = nemi::lib::mechanics;
 // source and actor are distinct live handles. accepted belongs to source.
 auto& recording = world.add<m::ChronosClip>(source);
 recording.source = source;
@@ -1803,7 +1803,7 @@ assigns sequence and dispatches once. Self targets follow the double.
 The policy never submits external input. Persist and hash the ECS row through
 save/load and policyHash (kind 176, same numeric mode). See
 `tests/libraries/chronos_tests.cpp` and CTest library_chronos.
-For scheduled ECS playback include `<aiverselib/mechanics/portals-rewind/ChronosEcs.h>`.
+For scheduled ECS playback include `<nemilib/mechanics/portals-rewind/ChronosEcs.h>`.
 During setup register `addChronosPlayback(sim, dispatch, actionAccess)` before
 movement and `addChronosCleanup(sim, release, releaseAccess)` after all consumers.
 Both callbacks take Simulation& followed by const Command& or Entity respectively.
@@ -1829,7 +1829,7 @@ a two-lever vault. Network replication and authoring are pending.
 
 ### Item affixes, sockets and reactions (item-affixes 0.1.0, A2)
 
-`libraries/include/aiverselib/mechanics/ItemAffixes.h`, target `AIVERSE::lib_item_affixes`, skill `skills/gameplay/aiverse-item-affixes/SKILL.md`.
+`libraries/include/nemilib/mechanics/ItemAffixes.h`, target `NEMI::lib_item_affixes`, skill `skills/gameplay/nemi-item-affixes/SKILL.md`.
 
 Seeded item generation with prefix/suffix affix pools, tiers, groups and item level, crafting rerolls, coloured sockets and gems, elemental auras and reactions, item migration.
 
@@ -1844,7 +1844,7 @@ Limits: No UI; affix text and balance are content.
 
 ### Quest journal (quest-journal 0.1.0, A4)
 
-`libraries/include/aiverselib/mechanics/QuestJournal.h`, target `AIVERSE::lib_quest_journal`, skill `skills/gameplay/aiverse-quest-journal/SKILL.md`.
+`libraries/include/nemilib/mechanics/QuestJournal.h`, target `NEMI::lib_quest_journal`, skill `skills/gameplay/nemi-quest-journal/SKILL.md`.
 
 Quests as data: stages, counted and optional objectives, branches, prerequisites, time limits, abandon/fail/repeat, tracked quest, bounded journal and versioned migration.
 
@@ -1858,7 +1858,7 @@ Limits: No quest UI widgets yet; journal text is content.
 
 ### Wounds and diseases (wounds-disease 0.1.0, S1)
 
-`engine/mechanics/WoundsDisease.h`, target `AIVERSE::lib_wounds_disease`, skill `skills/gameplay/aiverse-wounds-disease/SKILL.md`.
+`engine/mechanics/WoundsDisease.h`, target `NEMI::lib_wounds_disease`, skill `skills/gameplay/nemi-wounds-disease/SKILL.md`.
 
 Wounds by type and body part with bleeding, pain, healing, infection and treatments; diseases with incubation, symptoms, contagion, cures and immunity.
 
@@ -1872,7 +1872,7 @@ Limits: No per-limb loss of function; medical UI is not included.
 
 ### Herds and taming (herds-taming 0.1.0, S2)
 
-`libraries/include/aiverselib/mechanics/HerdsTaming.h`, target `AIVERSE::lib_herds_taming`, skill `skills/gameplay/aiverse-herds-taming/SKILL.md`.
+`libraries/include/nemilib/mechanics/HerdsTaming.h`, target `NEMI::lib_herds_taming`, skill `skills/gameplay/nemi-herds-taming/SKILL.md`.
 
 Herds with leader, cohesion, spreading panic and succession, off-screen aggregate herds, and taming by trust with follow/stay/guard orders.
 
@@ -1886,7 +1886,7 @@ Limits: No breeding of tamed animals or saddles/riding.
 
 ### Colonist relations (colonist-relations 0.1.0, C1)
 
-`libraries/include/aiverselib/mechanics/ColonistRelations.h`, target `AIVERSE::lib_colonist_relations`, skill `skills/gameplay/aiverse-colonist-relations/SKILL.md`.
+`libraries/include/nemilib/mechanics/ColonistRelations.h`, target `NEMI::lib_colonist_relations`, skill `skills/gameplay/nemi-colonist-relations/SKILL.md`.
 
 Colonist families, memories with decay and stacking, opinions, friendships and rivalries with hysteresis, partnerships, item ownership and social mood.
 
@@ -1899,7 +1899,7 @@ Limits: Births and ageing belong to the owner; no conversation generator.
 
 ### Pipes with pressure and heat (utility-networks 0.1.0, C2)
 
-`libraries/include/aiverselib/mechanics/UtilityNetworks.h`, target `AIVERSE::lib_utility_networks`, skill `skills/gameplay/aiverse-utility-networks/SKILL.md`.
+`libraries/include/nemilib/mechanics/UtilityNetworks.h`, target `NEMI::lib_utility_networks`, skill `skills/gameplay/nemi-utility-networks/SKILL.md`.
 
 Pressure-driven pipe networks with sources, sinks, tanks, pumps and valves, and heat exchange between rooms with doors, outdoor boundary and thermostats.
 
@@ -1912,7 +1912,7 @@ Limits: Pressure is a relaxed approximation, not a hydraulic solver; no gas mixi
 
 ### Railways and block signals (railways 0.1.0, C2)
 
-`engine/mechanics/Railways.h`, target `AIVERSE::lib_railways`, skill `skills/gameplay/aiverse-railways/SKILL.md`.
+`engine/mechanics/Railways.h`, target `NEMI::lib_railways`, skill `skills/gameplay/nemi-railways/SKILL.md`.
 
 Trains on a track graph with block signalling, acceleration and braking, looping routes and station stops with dwell times.
 
@@ -1925,7 +1925,7 @@ Limits: No junction pathfinding (routes are explicit), no chain signals, no trai
 
 ### City economy and politics (city-policy 0.1.0, C3)
 
-`libraries/include/aiverselib/mechanics/CityPolicy.h`, target `AIVERSE::lib_city_policy`, skill `skills/gameplay/aiverse-city-policy/SKILL.md`.
+`libraries/include/nemilib/mechanics/CityPolicy.h`, target `NEMI::lib_city_policy`, skill `skills/gameplay/nemi-city-policy/SKILL.md`.
 
 City economy and politics: zoned lots that grow by demand, residents and jobs, taxes, service coverage, budget with loans, policies, faction approval and elections.
 
@@ -1939,7 +1939,7 @@ Limits: Aggregated lots (no individual citizens); land value is data the owner s
 
 ### Transit schedules (transit-schedules 0.1.0, C4)
 
-`libraries/include/aiverselib/mechanics/TransitSchedules.h`, target `AIVERSE::lib_transit_schedules`, skill `skills/gameplay/aiverse-transit-schedules/SKILL.md`.
+`libraries/include/nemilib/mechanics/TransitSchedules.h`, target `NEMI::lib_transit_schedules`, skill `skills/gameplay/nemi-transit-schedules/SKILL.md`.
 
 Public transport and freight lines with timetables, earliest-arrival route planning with transfers, boarding by capacity and stop congestion diagnostics.
 
@@ -1952,7 +1952,7 @@ Limits: Vehicles are timetable entities (the owner moves bodies along roads/rail
 
 ### Multi-level tactics boards (tactics-levels 0.1.0, T2)
 
-`libraries/include/aiverselib/mechanics/TacticsLevels.h`, target `AIVERSE::lib_tactics_levels`, skill `skills/gameplay/aiverse-tactics-levels/SKILL.md`.
+`libraries/include/nemilib/mechanics/TacticsLevels.h`, target `NEMI::lib_tactics_levels`, skill `skills/gameplay/nemi-tactics-levels/SKILL.md`.
 
 Multi-storey tactical boards: stacked tactics-grid levels with stairs and ladders, movement across levels, sight through open floors, height advantage and undoable move plans.
 
@@ -1965,7 +1965,7 @@ Limits: Destructible floors are left to structure-destruction plus a board rebui
 
 ### Diplomacy and strategy AI (diplomacy 0.1.0, T3)
 
-`libraries/include/aiverselib/mechanics/Diplomacy.h`, target `AIVERSE::lib_diplomacy`, skill `skills/gameplay/aiverse-diplomacy/SKILL.md`.
+`libraries/include/nemilib/mechanics/Diplomacy.h`, target `NEMI::lib_diplomacy`, skill `skills/gameplay/nemi-diplomacy/SKILL.md`.
 
 Relations from decaying modifiers, treaties with truce and break penalties, defensive alliances that join wars, deal evaluation and a strategy advisor for AI factions.
 
@@ -1978,7 +1978,7 @@ Limits: No espionage or vassal tribute flows; the economic value of items comes 
 
 ### Turn search bots (turn-search 0.1.0, T4)
 
-`libraries/include/aiverselib/bots/TurnSearch.h`, target `AIVERSE::lib_turn_search`, skill `skills/ai/aiverse-turn-search/SKILL.md`.
+`libraries/include/nemilib/bots/TurnSearch.h`, target `NEMI::lib_turn_search`, skill `skills/ai/nemi-turn-search/SKILL.md`.
 
 Generic game-tree search for any turn rules: iterative-deepening alpha-beta with a node budget and seeded MCTS, both explaining the chosen move.
 
@@ -1990,7 +1990,7 @@ Limits: Two-sided games; hidden information needs determinization by the owner (
 
 ### Hero match (draft, shop, credit) (hero-match 0.1.0, M1)
 
-`libraries/include/aiverselib/mechanics/HeroMatch.h`, target `AIVERSE::lib_hero_match`, skill `skills/gameplay/aiverse-hero-match/SKILL.md`.
+`libraries/include/nemilib/mechanics/HeroMatch.h`, target `NEMI::lib_hero_match`, skill `skills/gameplay/nemi-hero-match/SKILL.md`.
 
 Hero match rules: pick/ban draft with timeouts, in-match shop with recipes, sell-back and courier delivery, recall channel, last hits, denies, assists, bounties and respawn timers.
 
@@ -2003,7 +2003,7 @@ Limits: Lanes, creeps and towers are ordinary units of the host; no MMR here (se
 
 ### Boats, ships and aircraft (watercraft 0.1.0, V2)
 
-`libraries/include/aiverselib/mechanics/Watercraft.h`, target `AIVERSE::lib_watercraft`, skill `skills/gameplay/aiverse-watercraft/SKILL.md`.
+`libraries/include/nemilib/mechanics/Watercraft.h`, target `NEMI::lib_watercraft`, skill `skills/gameplay/nemi-watercraft/SKILL.md`.
 
 Boats and ships from assembled hull blocks with point buoyancy, water drag, thrust and rudder, capsize and sinking, plus an aircraft model with lift, drag, stall and control surfaces.
 
@@ -2016,7 +2016,7 @@ Limits: Simplified rigid model (no wave slamming, no propeller wash); multi-seat
 
 ### Secret state and commit/reveal (secret-state 0.2.0, K2)
 
-`libraries/include/aiverselib/mechanics/SecretState.h`, target `AIVERSE::lib_secret_state`, skill `skills/network/aiverse-secret-state/SKILL.md`.
+`libraries/include/nemilib/mechanics/SecretState.h`, target `NEMI::lib_secret_state`, skill `skills/network/nemi-secret-state/SKILL.md`.
 
 Hidden information for authoritative servers: zones with visibility rules, per-seat opaque handles re-keyed on shuffle, reveal events, SHA-256 zone commitments, per-seat delta transport and reconnect snapshots over engine/net, and FNV or SHA-256 commit/reveal rounds.
 
@@ -2032,7 +2032,7 @@ Limits: Connection encryption belongs to engine/net (SecureUdp); the default FNV
 
 ### Lip-sync from audio or text (lip-sync 0.1.0, A3)
 
-`libraries/include/aiverselib/animation/LipSync.h`, target `AIVERSE::lib_lip_sync`, skill `skills/visuals/aiverse-lip-sync/SKILL.md`.
+`libraries/include/nemilib/animation/LipSync.h`, target `NEMI::lib_lip_sync`, skill `skills/visuals/nemi-lip-sync/SKILL.md`.
 
 Lip-sync viseme tracks from recorded speech (loudness, zero crossings, band energy, closed-lip gaps) or from text, with attack/release smoothing and sampling for the face rig.
 
@@ -2044,7 +2044,7 @@ Limits: Energy/spectral heuristics, not a phoneme recogniser; Latin text only.
 
 ### Touch controls and accessibility (touch-accessibility 0.1.0, U1)
 
-`libraries/include/aiverselib/gameplay/TouchAccessibility.h`, target `AIVERSE::lib_touch_accessibility`, skill `skills/ui/aiverse-touch-accessibility/SKILL.md`.
+`libraries/include/nemilib/gameplay/TouchAccessibility.h`, target `NEMI::lib_touch_accessibility`, skill `skills/ui/nemi-touch-accessibility/SKILL.md`.
 
 Touch controls (fixed and floating sticks, hold/toggle buttons, tap, double tap, long press, swipe, pinch, rotate, pan) and accessibility settings (colour vision, scales, subtitles, reduced motion, remapping with conflicts).
 
@@ -2058,10 +2058,10 @@ Limits: No on-screen widgets (draw them with the UI layer); colour compensation 
 
 ## Anatomy damage (anatomy-damage 0.1.0)
 
-Headers under `libraries/include/aiverselib/mechanics/anatomy/` (`Anatomy.h` umbrella, `AnatomyTypes.h`, `AnatomyBuilder.h`, `AnatomyGeometry.h`, `AnatomySpatialIndex.h`, `AnatomyContext.h`, `AnatomyPasses.h`, `AnatomyRepair.h`, `AnatomyPipeline.h`, `AnatomyWoundAndSupport.h`, `AnatomyData.h`, `AnatomyPersistence.h`, `AnatomyWoundsBridge.h`, optional `AnatomyEcs.h`). Target: `AIVERSE::lib_anatomy_damage` (depends on `combat-actions`, `wounds-disease`, `aiverse_engine`). Skill: `skills/gameplay/aiverse-anatomy-damage/SKILL.md`. Companion presentation/geometry-slicing package: `AIVERSE::lib_mesh_fracture` (`engine/geometry/fracture/MeshFracture.h`, skill `skills/core/aiverse-mesh-fracture/SKILL.md`, zero `engine/render` dependency, backed by SPATIUM).
+Headers under `libraries/include/nemilib/mechanics/anatomy/` (`Anatomy.h` umbrella, `AnatomyTypes.h`, `AnatomyBuilder.h`, `AnatomyGeometry.h`, `AnatomySpatialIndex.h`, `AnatomyContext.h`, `AnatomyPasses.h`, `AnatomyRepair.h`, `AnatomyPipeline.h`, `AnatomyWoundAndSupport.h`, `AnatomyData.h`, `AnatomyPersistence.h`, `AnatomyWoundsBridge.h`, optional `AnatomyEcs.h`). Target: `NEMI::lib_anatomy_damage` (depends on `combat-actions`, `wounds-disease`, `nemi_engine`). Skill: `skills/gameplay/nemi-anatomy-damage/SKILL.md`. Companion presentation/geometry-slicing package: `NEMI::lib_mesh_fracture` (`engine/geometry/fracture/MeshFracture.h`, skill `skills/core/nemi-mesh-fracture/SKILL.md`, zero `engine/render` dependency, backed by SPATIUM).
 
 - **Model:** arbitrary rooted zone tree (`<= 64` zones, `<= 8` ordered layers per zone), damage-type multipliers and `passThroughMilli` across `Slash`/`Blunt`/`Pierce`/`Ballistic`/`Explosive`/`Thermal`/`Acid`/`Custom0..3`. Supports single-layer zonal presets (`examples/libraries/mechanics/anatomy/humanoid_sof.json`), multi-layer tissue presets (`humanoid_flesh.json`), repairable modular vehicles (`combat_mech.json`), and multi-legged creatures (`spider_arachnid.json`).
-- **Outcomes:** `AnatomyFractureEvent` (`result.fractures`) on structural threshold, clean zone severing (`AnatomyZoneState::detached`) with perpendicular `Slash` angle bonus and cascading child subtree detachment (`AnatomyStumpCapEvent` in `result.stumpCaps` + `AnatomySeveredFragmentEvent` in `result.severedFragments` carrying deterministic `cutOrigin`/`cutNormal`/`fractureSeed`/`fractureStyle`/`capSurfaceTag` cues for `AIVERSE::lib_mesh_fracture`), overkill gibbing (`AnatomyZoneState::gibbed` + `isGib = true` fragments) with PCG32 scatter impulses, FIFO fragment budget retirement (`AnatomyFragmentRetiredEvent` in `result.retiredFragments`), persistent local entry/exit wounds (`maxPersistentWounds`), and morphology-agnostic support/capability telemetry (`slotsMilli`, `crawling`, `knockedDown`, `disarmedSlots`, `staggered`, `fatal`, `AnatomySupportReport`).
+- **Outcomes:** `AnatomyFractureEvent` (`result.fractures`) on structural threshold, clean zone severing (`AnatomyZoneState::detached`) with perpendicular `Slash` angle bonus and cascading child subtree detachment (`AnatomyStumpCapEvent` in `result.stumpCaps` + `AnatomySeveredFragmentEvent` in `result.severedFragments` carrying deterministic `cutOrigin`/`cutNormal`/`fractureSeed`/`fractureStyle`/`capSurfaceTag` cues for `NEMI::lib_mesh_fracture`), overkill gibbing (`AnatomyZoneState::gibbed` + `isGib = true` fragments) with PCG32 scatter impulses, FIFO fragment budget retirement (`AnatomyFragmentRetiredEvent` in `result.retiredFragments`), persistent local entry/exit wounds (`maxPersistentWounds`), and morphology-agnostic support/capability telemetry (`slotsMilli`, `crawling`, `knockedDown`, `disarmedSlots`, `staggered`, `fatal`, `AnatomySupportReport`).
 - **Geometry and bridges:** `AnatomyHitResolver` reuses `CombatShape` (`engine/mechanics/CombatActions.h`) with optional 6-DOF `AnatomyOrientedBoxBasis` for ray through-penetration (skipping detached zones) and radial blasts, accelerated optionally by `AnatomyZoneSpatialIndex` (per-tick derived SPATIUM `Bvh<3, uint64_t>`); `AnatomyWoundsBridge` maps events to `NewWound` for `engine/mechanics/WoundsDisease.h`; `AnatomyRepairService` supports `HealLayer`, `RepairArmor` and `ReattachZone` (gated by `regrowable`).
 - **Persistence and ECS:** `saveAnatomy`/`loadAnatomy`/`anatomyHash` reserve record kinds `136..143` (v1 preserved when `maxPersistentWounds == 0`, v2 for persistent wounds). `AnatomyEcsSystem` registers persistent v1 `"anatomy.body"` and `"anatomy.queue"` for save v10 and COW rollback.
-- **Verification:** `library_mesh_fracture`, `library_anatomy_damage`, `library_anatomy_example`, `ecs_cross_genre_anatomy_test`, and `aiverse_animation_tests` pass on Windows MSVC x64 (including `-DAIVERSE_FORCE_PORTABLE_MUL=1` golden hash parity). GCC/Clang/ASan/UBSan and Mac quick gate remain pending.
+- **Verification:** `library_mesh_fracture`, `library_anatomy_damage`, `library_anatomy_example`, `ecs_cross_genre_anatomy_test`, and `nemi_animation_tests` pass on Windows MSVC x64 (including `-DNEMI_FORCE_PORTABLE_MUL=1` golden hash parity). GCC/Clang/ASan/UBSan and Mac quick gate remain pending.

@@ -1,7 +1,7 @@
 #include "PrismaCompositor.h"
 #include "graph/ShaderGraph.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 [[noreturn]] void invalid(const std::string& message) {
     throw std::invalid_argument("postfx.compositor: " + message);
@@ -91,4 +91,4 @@ std::shared_ptr<const PrismaCompositor> PrismaCompositor::compile(const Json& do
         if (consumed[id] != (id != result->output_)) invalid("expected a single output and no disconnected branches");
     return result;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

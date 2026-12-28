@@ -69,9 +69,9 @@ is baked even though its RGB radiance can change instantly.
 ```
 python3 tools/renderbench/probe_gi.py /assets/scene-reference-day-balanced.json
 # Prepare once on a desktop; outputs are snapshots, never overwritten.
-aiverse_renderbench --scene /assets/scene-reference-day-balanced-gi-mobile.json --profile full --camera 0 --write-light-cache /assets/day.avgic --output /tmp/bake.json
+nemi_renderbench --scene /assets/scene-reference-day-balanced-gi-mobile.json --profile full --camera 0 --write-light-cache /assets/day.avgic --output /tmp/bake.json
 # Copy day.avgic along with assets; runtime uses platform::readContentFile.
-aiverse_renderbench --scene /assets/scene-reference-day-balanced-gi-mobile.json --profile full --camera 0 --read-light-cache day.avgic --output /tmp/mobile.json
+nemi_renderbench --scene /assets/scene-reference-day-balanced-gi-mobile.json --profile full --camera 0 --read-light-cache day.avgic --output /tmp/mobile.json
 ```
 
 A `probeGI` block has `quality`, `spacing` (.5..4), `samples` (16..128),
@@ -284,7 +284,7 @@ texel spans about 22 degrees but stored a single centre ray's hit plane. The run
 test treats that plane as an infinite half-space: a finite blocker such as a column or
 curtain edge hides every receiver behind the plane's extension, and a blocker the centre
 ray missed hides nothing. The plane-surface intersection line is the hard band.
-A CPU reproduction (`aiverse_probe_visibility`, below) shows the band with plane
+A CPU reproduction (`nemi_probe_visibility`, below) shows the band with plane
 visibility and none with visibility disabled, matching the GPU capture.
 
 New bakes (`bakeProbeEnvironment` volumes and `bakeDiffuseField`) now store
@@ -312,7 +312,7 @@ blur or random sampling is added.
 Visibility can be rebaked into an existing cache without repeating the transport bake:
 
 ```sh
-aiverse_probe_visibility --scene scene-day-high-local-ao.json --cache day-mobile-dense.avgic \
+nemi_probe_visibility --scene scene-day-high-local-ao.json --cache day-mobile-dense.avgic \
   --moments 4 --write /abs/day-dense-moments.avgic      # never overwrites an existing file
 ```
 

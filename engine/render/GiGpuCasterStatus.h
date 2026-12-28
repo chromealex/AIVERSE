@@ -3,7 +3,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr uint32_t kGiGpuCasterStatusInvalid=1u;
 inline constexpr uint32_t kGiGpuCasterStatusComplete=0x80000000u;
 inline constexpr bool giGpuCasterStatusAccepted(uint32_t status)noexcept{
@@ -16,4 +16,4 @@ struct GiGpuCasterFrameStamp {
         return valid()&&frame==f&&fence==q&&scene==s&&revision==r;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

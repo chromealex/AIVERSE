@@ -7,23 +7,23 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::lib::algorithms;
-using namespace aiverse::spatial;
+using namespace nemi::lib::algorithms;
+using namespace nemi::spatial;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM migration parity failure\n";std::exit(1);}}
 // The previous plane formulas, evaluated like the engine predicates: no FMA contraction (clang contracts a*b+c by
 // default on arm64, the predicates never do), so the comparison holds on every architecture.
-AIVERSE_SIMD_NO_CONTRACT static bool referenceExact(const std::array<float,4>& plane,float qx,float qy,float qz){
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT static bool referenceExact(const std::array<float,4>& plane,float qx,float qy,float qz){
+    NEMI_SIMD_STRICT_FP
     return plane[0]*qx+plane[1]*qy+plane[2]*qz+plane[3]<0.f;
 }
-AIVERSE_SIMD_NO_CONTRACT static bool referenceConservative(const std::array<float,4>& plane,float qx,float qy,float qz){
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT static bool referenceConservative(const std::array<float,4>& plane,float qx,float qy,float qz){
+    NEMI_SIMD_STRICT_FP
     const float a=plane[0]*qx,b=plane[1]*qy,d=plane[2]*qz;
     const float margin=(std::abs(a)+std::abs(b)+std::abs(d)+std::abs(plane[3]))*2e-6f+1e-6f;
     return ((a+b)+d)+plane[3]<-margin;
 }
-AIVERSE_SIMD_NO_CONTRACT static bool referenceSphere(const std::array<float,4>& plane,const std::array<float,3>& c,float radius,float length){
-    AIVERSE_SIMD_STRICT_FP
+NEMI_SIMD_NO_CONTRACT static bool referenceSphere(const std::array<float,4>& plane,const std::array<float,3>& c,float radius,float length){
+    NEMI_SIMD_STRICT_FP
     return plane[0]*c[0]+plane[1]*c[1]+plane[2]*c[2]+plane[3]<-radius*length;
 }
 int main(){

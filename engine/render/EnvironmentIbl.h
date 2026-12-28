@@ -6,7 +6,7 @@
 #include "HdrTexture.h"
 #include <stdexcept>
 #include <span>
-namespace aiverse::render::environment_ibl {
+namespace nemi::render::environment_ibl {
 inline constexpr int width=128,height=64,bandWidth=width+2,bandHeight=height+2,bands=5;
 inline constexpr float pi=3.14159265358979323846f;
 struct Vec {float x=0,y=0,z=0;};
@@ -203,4 +203,4 @@ inline RadianceImage convolveWithBrdf(const RadianceImage& source){
     atlas.rgba16f.insert(atlas.rgba16f.end(),lut.begin(),lut.end());
     atlas.height=combinedHeight;return atlas;
 }
-} // namespace aiverse::render::environment_ibl
+} // namespace nemi::render::environment_ibl

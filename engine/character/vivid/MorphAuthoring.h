@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class MorphAuthoring {
 public:
     static MorphAuthoring fromCompiled(const SparseMorphLibrary& compiled) {
@@ -216,4 +216,4 @@ private:
     std::vector<MorphTargetInput> targets_;
     std::vector<std::vector<MorphTargetInput>> undo_,redo_;
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

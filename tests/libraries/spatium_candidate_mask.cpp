@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM candidate mask parity failure\n";std::exit(1);}}
 int main(int argc,char** argv){
     if(argc==2&&std::string_view(argv[1])=="--glsl"){

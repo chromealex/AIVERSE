@@ -3,7 +3,7 @@
 #include "TextureGraph.h"
 #include <list>
 #include <limits>
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 class EvaluationCache {
     struct Entry {std::string key;std::vector<Image> images;size_t bytes=0;};
     std::list<Entry> entries_;
@@ -58,4 +58,4 @@ public:
         r.set("evictions",Json::string(std::to_string(evictions_)));return r;
     }
 };
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::cloth::test {
+namespace nemi::cloth::test {
 
 struct ParityResult { double maxError = 0, rmsError = 0, cpuStretch = 0, gpuStretch = 0; };
 
@@ -138,4 +138,4 @@ inline int runParity(gfx::Device& d) {
     }
 }
 
-}  // namespace aiverse::cloth::test
+}  // namespace nemi::cloth::test

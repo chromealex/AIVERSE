@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare CPU wall vs calling-thread CPU time in AIVERSE 1k MDI timelines.
+"""Compare CPU wall vs calling-thread CPU time in Nemi 1k MDI timelines.
 
 CPU-only diagnostic: offcpu=wall-thread can include scheduler descheduling,
 blocking syscalls, lock waits and driver activity. It cannot prove GPU waits.

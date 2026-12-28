@@ -1,13 +1,13 @@
-#include <aiverselib/modeling/Modeling.h>
-#include <aiverselib/modeling/Generators.h>
-#include <aiverselib/modeling/Outline.h>
-#include <aiverselib/modeling/SculptDocument.h>
+#include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/Generators.h>
+#include <nemilib/modeling/Outline.h>
+#include <nemilib/modeling/SculptDocument.h>
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <array>
 #include <numeric>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 constexpr float pi = 3.14159265358979323846f;
 void budget(const Mesh &m) {
@@ -352,4 +352,4 @@ void modifier(Mesh &m, const Json &op) {
     budget(m);
     finiteMesh(m);
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

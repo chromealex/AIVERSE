@@ -31,7 +31,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 
@@ -1083,4 +1083,4 @@ std::unique_ptr<Model> loadGltf(const std::string& path, const std::string& byte
     return r.load(bytes);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

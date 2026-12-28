@@ -13,7 +13,7 @@
 
 macOS 15.6 / 24G84, arm64 host. HEAD `3dda6836662c01a11110f9b62d3c5a1a5180d6fe`;
 реализация света `77e23959c1dcf7157f635c5d9b432c8ed65d7bd6`.
-Использована ранее собранная программа $BUILD_VOLUME/native/aiverse_vivid_creator,
+Использована ранее собранная программа $BUILD_VOLUME/native/nemi_vivid_creator,
 новой сборки не было. Фактический SHA256 бинарника:
 `6ec3b625f2d2217d7c1f690bef39388852e74c3335d5889dbe1bce96a9abac20`.
 Ассет Ada-Face-Edited/model.glb, SHA256:
@@ -23,9 +23,9 @@ macOS 15.6 / 24G84, arm64 host. HEAD `3dda6836662c01a11110f9b62d3c5a1a5180d6fe`;
 Артефакты: `$BUILD_VOLUME/AIVERSE-builds/motionweave-vivid/full-character/hair-lashes-qa-20261120/`.
 Там environment.json, materials.json, alpha-analysis.json, source-alpha.json,
 три пары PNG/PPM и логи. Источник модели — внешний тестовый Ada, не файл репозитория.
-Команда для каждого пресета: `aiverse_vivid_creator --smoke --still --portrait
+Команда для каждого пресета: `nemi_vivid_creator --smoke --still --portrait
 --studio-lighting catalog|neutral|rim --asset .../Ada-Face-Edited/manifest.json`;
-AIVERSE_VIVID_CREATOR_CAPTURE указывает соответствующий PPM на BUILD_VOLUME.
+NEMI_VIVID_CREATOR_CAPTURE указывает соответствующий PPM на BUILD_VOLUME.
 PPM преобразован в PNG через sips без изменения сцены/ретуши.
 
 ## Сценарии

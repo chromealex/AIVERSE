@@ -4,7 +4,7 @@
 #include <span>
 #include <vector>
 #include <utility>
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedCheckpointFormat {
 public:
     enum class Kind:uint32_t {Ledger=1,Entities=2,Components=3,Resources=4,Restart=5};

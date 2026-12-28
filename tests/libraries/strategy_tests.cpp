@@ -1,8 +1,8 @@
-#include <aiverselib/strategy/Persistence.h>
+#include <nemilib/strategy/Persistence.h>
 #include <iostream>
 #include "engine/core/Random.h"
 #include <stdexcept>
-using namespace aiverse::lib::strategy;
+using namespace nemi::lib::strategy;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 template<class T> void roundtrip(const T& s){auto b=save(s,7);CHECK(!b.empty());T copy;CHECK(load(b,copy,7));CHECK(save(copy,7)==b);CHECK(!load(b,copy,8));CHECK(!load(b+"x",copy,7));CHECK(!load(b.substr(0,b.size()-1),copy,7));CHECK(save(copy,7)==b);}
 
@@ -130,7 +130,7 @@ void rhythm(){
 void runs(){
     RunConfig c{{1,3,2,1},{3,7,5,3},{{1,5,1},{2,2,3}},{{10,1},{20,2},{30,3}},2};
     for(uint64_t seed=0;seed<200;++seed){
-        aiverse::Random rng(seed),again(seed);
+        nemi::Random rng(seed),again(seed);
         auto s=generateRun(c,[&](int64_t total){return int64_t(rng.below(uint32_t(total)))+1;});
         auto copy=generateRun(c,[&](int64_t total){return int64_t(again.below(uint32_t(total)))+1;});
         CHECK(s&&copy&&*s==*copy&&rng.state()==again.state());

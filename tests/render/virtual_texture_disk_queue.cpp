@@ -7,7 +7,7 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 void require(bool pass, const char* message) {
     if (!pass) throw std::runtime_error(message);
@@ -16,7 +16,7 @@ struct TemporaryPages {
     std::filesystem::path root;
     TemporaryPages() {
         root = std::filesystem::temp_directory_path() /
-            ("aiverse_virtual_disk_" + std::to_string(
+            ("nemi_virtual_disk_" + std::to_string(
                 std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(root);
     }

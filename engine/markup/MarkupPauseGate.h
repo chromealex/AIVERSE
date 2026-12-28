@@ -1,7 +1,7 @@
 #pragma once
 #include "MarkupFrameKey.h"
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 // Owner-thread pause lifecycle. The adapter uses the existing authoritative
 // pause controller, not a second simulation clock. Acknowledge only after the
@@ -77,4 +77,4 @@ private:
     FrameKey current_{};
 };
 
-} // namespace aiverse::markup
+} // namespace nemi::markup

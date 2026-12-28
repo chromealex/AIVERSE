@@ -18,7 +18,7 @@
 #include "engine/data/Json.h"
 #include "engine/game/StrategicDiplomacy.h"
 
-namespace aiverse::strategic {
+namespace nemi::strategic {
 
 struct Stack { std::string type; int count = 0; };
 
@@ -115,4 +115,4 @@ Json campaignDiplomacyView(const StrategicGame& g);
 // builds the unit map JSON of a battle (attacker = player 1 on the left, defender = player 2 on the right)
 Json campaignBattleMap(const StrategicGame& g, const Army& attacker, const Army& defender, int province);
 
-} // namespace aiverse::strategic
+} // namespace nemi::strategic

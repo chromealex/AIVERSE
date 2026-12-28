@@ -39,7 +39,7 @@ def main():
                 path = scene / (stem+".json")
                 path.write_text(json.dumps(recipe))
                 binary = args.baseline if mode=="direct" else args.updated
-                env = dict(os.environ, AIVERSE_METAL_CPU_MDI="1" if mode=="mdi" else "0")
+                env = dict(os.environ, NEMI_METAL_CPU_MDI="1" if mode=="mdi" else "0")
                 with (output/(stem+".log")).open("w") as log:
                     subprocess.run([str(binary.resolve()),"--scene",path.name,"--profile","hdr",
                         "--warmup","30","--samples","120","--camera","0","--benchmark-tour",

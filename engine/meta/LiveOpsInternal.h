@@ -2,7 +2,7 @@
 #include "LiveOps.h"
 #include "ServiceInternal.h"
 #include <algorithm>
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 using namespace detail;
 struct Stop : std::runtime_error {
     Code code;
@@ -64,4 +64,4 @@ struct Call {
     int64_t metric(const std::string &metric, const std::string &player = "") const;
     void once(const std::string &providerEvent);
 };
-} // namespace aiverse::meta::live
+} // namespace nemi::meta::live

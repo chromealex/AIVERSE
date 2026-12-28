@@ -49,7 +49,7 @@
     "engine/view/game/GameView.cpp",
     "engine/view/game/GameView.h",
     "engine/view/game/GameViewDraw.cpp",
-    "skills/gameplay/aiverse-view/SKILL.md",
+    "skills/gameplay/nemi-view/SKILL.md",
     "tests/tests.cpp"
   ],
   "traits": {
@@ -94,7 +94,7 @@
       "status": "pass",
       "note": "Existing View recipe documents the shared native presentation/projection owner, host responsibilities, ordinary authoring route and actual acceptance scenarios without consumer-specific algorithms.",
       "evidence": [
-        "skills/gameplay/aiverse-view/SKILL.md"
+        "skills/gameplay/nemi-view/SKILL.md"
       ]
     },
     "mcp": {
@@ -227,7 +227,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-view"
+      "nemi-view"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -1,12 +1,12 @@
 #pragma once
-#include "aiverselib/world/WorldProcessesNativeModule.h"
+#include "nemilib/world/WorldProcessesNativeModule.h"
 #include "engine/physis/PhysisProjectConfig.h"
-#if defined(AIVERSE_PLANET_FOREST_PHYSICS_HOST)
-#include "aiverselib/world/WorldProcessesPlanetPhysicsHost.h"
+#if defined(NEMI_PLANET_FOREST_PHYSICS_HOST)
+#include "nemilib/world/WorldProcessesPlanetPhysicsHost.h"
 #endif
 #include <stdexcept>
 
-namespace aiverse::examples::planet_processes {
+namespace nemi::examples::planet_processes {
 // Example composition only: PHYSIS owns its fields and their persistence;
 // the existing native World Processes adapter owns all process registration.
 struct PlanetDemoModule final {
@@ -18,7 +18,7 @@ struct PlanetDemoModule final {
         physis::GravitySettings settings;
         settings.baseline = {};
         sim.world().setResource<physis::GravitySettings>(settings);
-#if defined(AIVERSE_PLANET_FOREST_PHYSICS_HOST)
+#if defined(NEMI_PLANET_FOREST_PHYSICS_HOST)
         Processes::install(host, sim, config, &lib::worldprocess::installPlanetForestPhysicsAuthority);
 #else
         Processes::install(host, sim, config, nullptr);

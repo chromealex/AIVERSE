@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::game::view_adapter {
+namespace nemi::game::view_adapter {
 struct ProjectileAppearance {
     std::string model, clip;
     float scale=-1.f; // inherit existing projectileScale
@@ -94,4 +94,4 @@ inline int projectileAppearanceSlot(const Rules& rules,const Projectile& p) {
     }
     return slot>=0&&size_t(slot)<rules.types[p.sourceType].weapons.size()?slot:-1;
 }
-} // namespace aiverse::game::view_adapter
+} // namespace nemi::game::view_adapter

@@ -2,7 +2,7 @@
 #include "FloatBoxHierarchy.h"
 #include <cmath>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // BVH tree rotations (Kensler 2008; SPATIUM stage 45) for a binary
 // FloatBoxHierarchy, e.g. after refits of moving geometry. At an inner node N
@@ -110,4 +110,4 @@ inline double bvhSurfaceCost(const std::vector<GpuBoxNode>& nodes){
     return s/std::max(area(nodes[0]),1e-30);
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

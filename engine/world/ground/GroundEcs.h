@@ -9,7 +9,7 @@
 #include <map>
 #include <string>
 
-namespace aiverse::ground {
+namespace nemi::ground {
 
 struct GroundVolume {
     GroundField field;
@@ -63,4 +63,4 @@ struct GroundScene {
 GroundScene parseGround(const Json& j, const std::string& path = "ground");
 void spawnGround(Simulation& sim, GroundScene& scene);
 
-} // namespace aiverse::ground
+} // namespace nemi::ground

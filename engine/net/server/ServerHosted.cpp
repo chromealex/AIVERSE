@@ -8,7 +8,7 @@
 #include <set>
 #include "../../core/Hash.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 RoomSettings battleSettings(uint32_t tickRate) {
     RoomSettings s;
@@ -374,4 +374,4 @@ SecureStats Server::secureStats() const { return impl_->secure ? impl_->secure->
 void Server::setTicketClock(std::function<uint64_t()> clock) { impl_->ticketClock = std::move(clock); }
 #endif
 
-} // namespace aiverse::net
+} // namespace nemi::net

@@ -37,7 +37,7 @@
     "engine/render/RtReflectionShadersMetal.h",
     "engine/render/RtReflections.cpp",
     "engine/render/RtReflections.h",
-    "skills/visuals/aiverse-prisma/SKILL.md",
+    "skills/visuals/nemi-prisma/SKILL.md",
     "tests/render/rt_denoise_vulkan.cpp",
     "tests/render/rt_reflections_params.cpp",
     "tools/renderbench/rt_reflections.command",
@@ -79,9 +79,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-prisma skill documents bounces and the denoiser.",
+      "note": "nemi-prisma skill documents bounces and the denoiser.",
       "evidence": [
-        "skills/visuals/aiverse-prisma/SKILL.md"
+        "skills/visuals/nemi-prisma/SKILL.md"
       ]
     },
     "mcp": {
@@ -178,7 +178,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-prisma"
+      "nemi-prisma"
     ],
     "mcp_tools": [],
     "studio_panels": [],

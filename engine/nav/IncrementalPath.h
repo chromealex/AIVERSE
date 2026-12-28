@@ -5,7 +5,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // Incremental replanning on NavGrid (SPATIUM stage 46): LPA* (Koenig,
 // Likhachev, Furcy 2004) and D* Lite (Koenig & Likhachev 2002). After cells
@@ -228,4 +228,4 @@ public:
     void reset(NavGrid& grid,uint32_t start,uint32_t goal,const GridLinks* links=nullptr){GridIncrementalPlanner::reset(grid,start,goal,false,links);}
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

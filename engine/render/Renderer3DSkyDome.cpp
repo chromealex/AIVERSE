@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 bool SkyDomePass::init(Renderer3D& r) {
     if (!r.dev_) return false;
@@ -67,4 +67,4 @@ void SkyDomePass::shutdown(Renderer3D& r) {
     skyDomeTriangle_={}; skyDomePipe_={}; skyDomeShader_={};
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

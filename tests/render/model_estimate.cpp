@@ -2,8 +2,8 @@
 #include "engine/render/ModelResidentEstimate.h"
 #include "../AlwaysCheck.h"
 #include <cstdint>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 int main() {
     Model m;
     MeshDef mesh;
@@ -18,12 +18,12 @@ int main() {
     m.images.push_back(borrowed);
     m.baked.tex={5};m.baked.joints=4;m.baked.rows=2;
     const auto estimate=estimateModelResident(m);
-    AIVERSE_TEST_CHECK(estimate.dedicatedGeometryBytes==
+    NEMI_TEST_CHECK(estimate.dedicatedGeometryBytes==
         100*sizeof(ModelVertex)+300*sizeof(uint32_t));
-    AIVERSE_TEST_CHECK(estimate.ownedImageBytes==32*16*4);
-    AIVERSE_TEST_CHECK(estimate.borrowedImages==1);
-    AIVERSE_TEST_CHECK(estimate.poseTextureBytes==4*3*2*16);
-    AIVERSE_TEST_CHECK(estimate.knownBytes()==
+    NEMI_TEST_CHECK(estimate.ownedImageBytes==32*16*4);
+    NEMI_TEST_CHECK(estimate.borrowedImages==1);
+    NEMI_TEST_CHECK(estimate.poseTextureBytes==4*3*2*16);
+    NEMI_TEST_CHECK(estimate.knownBytes()==
         estimate.dedicatedGeometryBytes+
         estimate.ownedImageBytes+estimate.poseTextureBytes);
 }

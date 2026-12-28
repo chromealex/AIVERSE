@@ -51,7 +51,7 @@
     "engine/fx/SpectraSceneVolumetricParticles.h",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
-    "skills/visuals/aiverse-spectrafx/SKILL.md",
+    "skills/visuals/nemi-spectrafx/SKILL.md",
     "tests/render/additive_blend_frame.cpp",
     "tests/render/camera_sprite_vfx_prepared_api.cpp",
     "tests/tests.cpp",
@@ -110,7 +110,7 @@
       "status": "pass",
       "note": "Existing owner recipe documents exact authoring route, shared semantics, example and verified backend limits.",
       "evidence": [
-        "skills/visuals/aiverse-spectrafx/SKILL.md"
+        "skills/visuals/nemi-spectrafx/SKILL.md"
       ]
     },
     "mcp": {
@@ -240,7 +240,7 @@
       "note": "Reference and existing owner skill describe field names, alpha/depth/color-space semantics, real example and verification limits.",
       "evidence": [
         "docs/particles.md",
-        "skills/visuals/aiverse-spectrafx/SKILL.md"
+        "skills/visuals/nemi-spectrafx/SKILL.md"
       ]
     },
     "publishing": {
@@ -256,7 +256,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-spectrafx"
+      "nemi-spectrafx"
     ],
     "mcp_tools": [
       "fx_get",

@@ -27,12 +27,12 @@
 #include "CameraTour.h"
 #include "WalkHost.h"
 #include "VividHumans.h"
-#ifdef AIVERSE_BENCH_VIVID
+#ifdef NEMI_BENCH_VIVID
 #include "engine/character/vivid/HumanStudioLighting.h"
 #endif
 #include <optional>
 #include <cctype>
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
 #include "WalkRange.h"   // hall 6 shooting range (walk mode)
 #endif
 #include "LodExhibit.h"
@@ -67,7 +67,7 @@
 #include "WalkStart.h"
 #include "RecipeCheck.h"
 
-namespace aiverse::bench {
+namespace nemi::bench {
 using namespace render;
 using Clock = std::chrono::steady_clock;
 inline double ms(Clock::time_point a, Clock::time_point b) { return std::chrono::duration<double,std::milli>(b-a).count(); }
@@ -77,7 +77,7 @@ struct Options {
     std::string readLightCache,writeLightCache;
     std::string tourPath; float tourStart=0;
     bool benchmarkTour=false; // sample the complete route at fixed positions without per-frame readback
-    std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (AIVERSE_GFX wins)
+    std::string gfx; // --gfx gl|vulkan: RHI backend on Windows / Linux (NEMI_GFX wins)
     std::string videoDir; float videoFps=30; // --video DIR: offline tour render, one PPM per frame at a fixed 1/fps step
     std::string captureSequence, captureEach; float motionYaw=0, freezeTime=-1, previewSeconds=0, motionSpeed=0.018f;
     bool nereidRangeCulling=true;
@@ -156,7 +156,7 @@ struct Options {
         if(o.textureMiB< -1||o.textureMiB>65536)throw std::runtime_error("--texture-mib: 0..65536 (0 = no budget)");
         if(!o.start.empty()&&!isWalkPoseName(o.start))(void)parseWalkStart(o.start);   // report a malformed value before loading (names resolve against walk.poses)
         if(!o.tourPath.empty()&&(!o.captureSequence.empty()||o.motionYaw!=0))throw std::runtime_error("tour cannot use frame-step validation motion or sequence capture");
-        if(o.scene.empty()||o.warmup<1||o.samples<(std::getenv("AIVERSE_BENCH_QUICK")?1:30)||o.samples>100000||o.warmup>10000||o.camera < -1)throw std::runtime_error("require --scene; warmup 1..10000; samples 30..100000; camera >= 0 (or omit)");
+        if(o.scene.empty()||o.warmup<1||o.samples<(std::getenv("NEMI_BENCH_QUICK")?1:30)||o.samples>100000||o.warmup>10000||o.camera < -1)throw std::runtime_error("require --scene; warmup 1..10000; samples 30..100000; camera >= 0 (or omit)");
         if(o.profile!="baseline"&&o.profile!="hdr"&&o.profile!="low"&&o.profile!="full")throw std::runtime_error("profile: baseline, hdr, full or low");
         if(!std::isfinite(o.motionYaw)||!std::isfinite(o.freezeTime)||std::abs(o.motionYaw)>0.1f||o.freezeTime < -1)throw std::runtime_error("invalid validation motion/time");
         if(!o.captureSequence.empty()&&o.camera<0)throw std::runtime_error("sequence capture requires one --camera");
@@ -206,7 +206,7 @@ struct Bench {
     bool forwardMovingPointLights=false;
     size_t movingLightCount() const {size_t n=0;for(const auto& m:movingLights)n+=m.count();return n;}
     static constexpr uint32_t kVividStudioNamespace=0x56495644;   // 'VIVD': Luma keys (namespace << 32) | human * 4 + light
-#ifdef AIVERSE_BENCH_VIVID
+#ifdef NEMI_BENCH_VIVID
     // Recipe "vivid": {"studioLighting": {preset, rotation, gain, backdrop}, "studioLightingSwitch": id}: the
     // Studio Look Lab rig (vivid::HumanStudioLighting) around every standing VIVID human, as Luma sources.
     std::optional<vivid::HumanStudioLighting> vividStudio;std::string vividStudioSwitch;
@@ -224,7 +224,7 @@ struct Bench {
     render::float3 walkEye{0,0,0};
     WalkHost walk; Clock::time_point lastWalk{};
     VividHumans vivid;   // recipe "vivid": VIVID digital humans (VividHumans.h)
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
     WalkRange range;
 #endif
     // --walk bottom bar (WalkBar.h): time-of-day presets (WalkTimeOfDay.h, keys 1-4) and host hooks.
@@ -294,7 +294,7 @@ struct Bench {
                 std::fprintf(stderr,"[macro-review] preset=%zu flight speed=%.6f m/s\n",reviewIndex+1,reviewFly.speed);
             return;
         }
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
         // Hall 6 range first: E at the weapon stand (or with the pistol in hand), click/R while holding.
         if(walk.enabled&&!walk.autopilot&&range.event(e))return;
 #endif
@@ -303,7 +303,7 @@ struct Bench {
             const bool click=e.type==EventType::MouseDown&&e.button==0&&platform::pointerLocked();
             if ((key || click) && switches.toggle(switches.targeted)) {
                 switchToggled = true;
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
                 const auto& sw = switches.items[size_t(switches.targeted)];
                 range.play(sw.on ? "switch_on" : "switch_off", &sw.position);
 #endif
@@ -363,7 +363,7 @@ struct Bench {
             walkBar.hint=std::string(walk.flying?"Клик — свет":"E / клик — свет")+(sw.label.empty()?"":" · "+sw.label)+(sw.on?" (вкл.)":" (выкл.)")+
                          "   "+(walk.flying?"Click: light":"E / click: light")+(sw.on?" (on)":" (off)");
         }
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
         else if (range.held || range.atPickupStand)
             walkBar.hint = range.held ? "E · Return pistol" : "E · Pick up pistol";
 #endif
@@ -438,7 +438,7 @@ struct Bench {
     void startTimeOfDay(gfx::Device& d,const std::string& id) {
         timeOfDay.load(timeOfDayData(),sceneTimeOfDay());
         int index=-1;for(size_t i=0;i<timeOfDay.presets.size();++i)if(timeOfDay.presets[i].id==id)index=int(i);
-        if(index<0)throw std::runtime_error("AIVERSE_BENCH_TIME_OF_DAY: no walk.timeOfDay preset "+id);
+        if(index<0)throw std::runtime_error("NEMI_BENCH_TIME_OF_DAY: no walk.timeOfDay preset "+id);
         const auto& state=timeOfDay.presets[size_t(index)].state;
         timeOfDay.now=timeOfDay.from=state;timeOfDay.current=timeOfDay.target=index;timeOfDay.changed=false;
         applyTimeOfDay(state);
@@ -457,7 +457,7 @@ struct Bench {
         // A linear scene is required by both the static light grid and LUMA.
         // Keep the receiver passes on Low and scale shadows and screen effects independently.
         post.setQuality(tier==0 && (luma.enabled||config.getBool("staticPointLightGrid",false))?PrismaQuality::Medium:effects[tier]);
-#ifdef AIVERSE_MUSEUM_IOS
+#ifdef NEMI_MUSEUM_IOS
         std::ofstream(std::filesystem::path(platform::userDataDir())/"museum-quality.txt")<<tier;
 #endif
         appliedGraphicsTier=tier;
@@ -481,7 +481,7 @@ struct Bench {
             else requestedGraphicsTier=int(t);
         }
         if(options.tier>=0)requestedGraphicsTier=options.tier;
-#ifdef AIVERSE_MUSEUM_IOS
+#ifdef NEMI_MUSEUM_IOS
         int saved=-1;
         if(std::ifstream(std::filesystem::path(platform::userDataDir())/"museum-quality.txt")>>saved && saved>=0 && saved<=2)
             requestedGraphicsTier=saved;
@@ -506,8 +506,8 @@ struct Bench {
                      "Click: mouse look · WASD · Shift run · Space jump · F fly · 1-4 time of day · E: switch / weapon · T: tree growth, [ ]: stages · L: LOD levels · G: streaming · Esc: release / quit";
         // scene "walk.font" (content path, e.g. a font shipped next to a packaged scene), else the engine UI
         // font of the build tree; ImGuiLayer falls back to engine/fonts/ui.ttf under the content root.
-#ifdef AIVERSE_BENCH_ENGINE_ASSETS
-        std::string font=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
+#ifdef NEMI_BENCH_ENGINE_ASSETS
+        std::string font=NEMI_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
 #else
         std::string font="engine/fonts/ui.ttf";
 #endif
@@ -558,7 +558,7 @@ struct Bench {
     render::float3 tourEye{};bool haveTourEye=false;   // tour camera of the last frame (streaming observer)
     StreamedStaticGeometry streamedStatic;   // streamed "bake"/"collide" models: start-up casters + walk collision
     BenchStreaming streaming;   // recipe "streaming": cells of models / the geometryScene loaded near the camera
-#ifdef AIVERSE_BENCH_TERRA
+#ifdef NEMI_BENCH_TERRA
     BenchTerra terra;   // recipe "terra": TerraWeave forest + Horizon HLOD (mountains, canopy) around the scene
 #endif
     render::ModelVirtualTextureStreaming vt;   // recipe "virtualTextures": streamed base colours (engine)
@@ -602,8 +602,8 @@ struct Bench {
     std::shared_ptr<render::ModelTextureBudgetLedger> textureLedger=std::make_shared<render::ModelTextureBudgetLedger>();   // main + additions + streamed
     WalkStats walkStats;            // --stats / walk.stats overlay
     Json lightCacheInputs;          // autoLightCache: geometry inputs of the bake being written (<cache>.inputs.json)
-    GpuPassStats gpuPasses;         // AIVERSE_GPU_PASSES=1: per-encoder GPU timeline (GpuPassStats.h)
-    FrameStalls stalls;             // --walk (or AIVERSE_FRAME_STALLS=1): frames > 25 ms with their owner-thread breakdown
+    GpuPassStats gpuPasses;         // NEMI_GPU_PASSES=1: per-encoder GPU timeline (GpuPassStats.h)
+    FrameStalls stalls;             // --walk (or NEMI_FRAME_STALLS=1): frames > 25 ms with their owner-thread breakdown
     gfx::Device::PipelineBuildStats lastPipelineStats{};
     uint64_t tag=0;
     gfx::GpuTimingRouter::Subscriber timingSubscriber=0;
@@ -618,7 +618,7 @@ struct Bench {
                 std::fprintf(stderr,"[recipe] %s %s%s%s\n",issue.error?"error":"warning",issue.path.c_str(),issue.path.empty()?"":": ",issue.message.c_str());
                 if(issue.error)++errors;else ignored.push(Json::string(issue.path+": "+issue.message));
             }
-            if(errors)std::fprintf(stderr,"[recipe] %zu error(s); check offline with aiverse_scene_check %s\n",errors,options.scene.c_str());
+            if(errors)std::fprintf(stderr,"[recipe] %zu error(s); check offline with nemi_scene_check %s\n",errors,options.scene.c_str());
             if(ignored.size())report.set("ignoredSettings",ignored);
         }
         if(options.macroReview&&!config.has("macroMode"))throw std::runtime_error("--macro-review requires a MACRO recipe");
@@ -632,9 +632,9 @@ struct Bench {
         if(width<64||height<64||width>8192||height>8192)throw std::runtime_error("invalid resolution");
         content.contentRoot=std::filesystem::absolute(options.scene).parent_path().string();
         {   // Packaged Metal IR libraries (tools/metal/precompile.py --libraries-only): "engine/metal/<sha>.metallib"
-            // resolves under <scene>/engine (or AIVERSE_BENCH_ENGINE_DIR), so no shader compiles from source at
+            // resolves under <scene>/engine (or NEMI_BENCH_ENGINE_DIR), so no shader compiles from source at
             // start. Set before the device exists (its pipeline archive is read at creation).
-            std::error_code ec;const char* dir=std::getenv("AIVERSE_BENCH_ENGINE_DIR");
+            std::error_code ec;const char* dir=std::getenv("NEMI_BENCH_ENGINE_DIR");
             const auto engine=dir&&*dir?std::filesystem::path(dir):std::filesystem::path(content.contentRoot)/"engine";
             if(platform::engineAssetsDir().empty()&&std::filesystem::is_directory(engine/"metal",ec)){
                 platform::setEngineAssetsDir(engine.string());
@@ -657,7 +657,7 @@ struct Bench {
     // ---- Startup in steps (renderbench --walk shows the engine loading screen meanwhile) ----
     // The work of init() is split into kInitSteps steps. A step returns false while it is not finished (work
     // on a worker thread, models or textures one slice per frame) and is called again next frame, so the window
-    // keeps presenting; splash::Boot (BenchSplash.h) draws the AIVERSE screen around them and fills the bar
+    // keeps presenting; splash::Boot (BenchSplash.h) draws the Nemi screen around them and fills the bar
     // from initWeight / initStepProgress. Without the screen (stills, tours, sequences, video, benchmarks)
     // init() runs the same steps back to back, as before; only the warm-up step is skipped there.
     struct InitState {
@@ -725,7 +725,7 @@ struct Bench {
         for(int i=0;i<kInitSteps;++i)while(!initStep(d,i))std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     static std::filesystem::path cacheDirectory(const std::string& root) {
-#ifdef AIVERSE_MUSEUM_IOS
+#ifdef NEMI_MUSEUM_IOS
         return std::filesystem::temp_directory_path()/"museum-cache";
 #else
         return std::filesystem::path(root)/".cache";
@@ -822,8 +822,8 @@ struct Bench {
             st.start=Clock::now();
             // Scene "virtualTextures": base colours of the named materials stream as virtual texture pages
             // (engine ModelVirtualTextureStreaming); the page archive is packed once into <scene>/.cache/vt.
-            // AIVERSE_VT=0 keeps them as ordinary textures (before/after captures).
-            if(const auto& vtj=config["virtualTextures"];vtj.isObject()&&options.profile!="low"&&!(std::getenv("AIVERSE_VT")&&std::string(std::getenv("AIVERSE_VT"))=="0")) {
+            // NEMI_VT=0 keeps them as ordinary textures (before/after captures).
+            if(const auto& vtj=config["virtualTextures"];vtj.isObject()&&options.profile!="low"&&!(std::getenv("NEMI_VT")&&std::string(std::getenv("NEMI_VT"))=="0")) {
                 std::vector<render::ModelVirtualTextureSource> sources;
                 for(const auto& m:vtj["materials"].items())sources.push_back({m.getStr("material"),m.getStr("image")});
                 vtSettings.pageSize=int(vtj["pageSize"].toDouble(vtSettings.pageSize));
@@ -910,8 +910,8 @@ struct Bench {
                 if(!macroHud.groups.empty())renderer.inspectMacroMaterials(*model);
                 if(!macroHud.snapshot(*model))
                     std::fprintf(stderr,"[macro-hud] %s\n",macroHud.reason.c_str());
-#ifdef AIVERSE_BENCH_ENGINE_ASSETS
-                const char* hudFont=AIVERSE_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
+#ifdef NEMI_BENCH_ENGINE_ASSETS
+                const char* hudFont=NEMI_BENCH_ENGINE_ASSETS "/fonts/ui.ttf";
 #else
                 const char* hudFont="engine/fonts/ui.ttf";
 #endif
@@ -949,23 +949,23 @@ struct Bench {
         }
         stalls.configure(options.walk);gpuPasses.configure();
         streaming.stalls=&stalls;
-#ifdef AIVERSE_BENCH_VIVID
+#ifdef NEMI_BENCH_VIVID
         vivid.stalls=&stalls;vivid.renderer=&renderer;
 #endif
         streaming.configure(config,content.contentRoot);   // claims streamed models before the eager load
-#ifdef AIVERSE_BENCH_TERRA
+#ifdef NEMI_BENCH_TERRA
         if(options.profile!="low")terra.configure(config,[root=content.contentRoot](const std::string& p,std::string& out){return readSceneFile(root,p,out);});
         // Enclosed rooms (recipe interiorVolumes, deep inside: sky visibility below 0.1) hide the landscape too.
         terra.hiddenExtra=[this](render::float3 e){return renderer.lights.interiorVolumes().size()&&
             interior_volume::skyVisibility(renderer.lights.interiorVolumes(),e,{0,1,0})<0.9f;};   // any enclosed room
 #endif
-#ifdef AIVERSE_BENCH_VIVID
+#ifdef NEMI_BENCH_VIVID
         vivid.uploadBudgetBytes=streaming.uploadBudgetBytes;
 #endif
         st.resident=streaming.residentConfig(config);
         return true;
     }
-    // Automatic light cache (walk / stills without --read/--write-light-cache; AIVERSE_LIGHT_CACHE=off disables):
+    // Automatic light cache (walk / stills without --read/--write-light-cache; NEMI_LIGHT_CACHE=off disables):
     // <scene>/.cache/lightgrid-<key>.avgic, key = the light recipe (lightCacheKey) + name, size and whole-content
     // hash of every scene geometry file (top level and terra/, GeometryInputs.h), so a regenerated museum
     // bakes again while a copied or packaged scene (museum_package.py keeps scene/.cache) reads it. Present: read
@@ -973,7 +973,7 @@ struct Bench {
     void autoLightCache() {
         if(!options.readLightCache.empty()||!options.writeLightCache.empty()||options.profile=="low")return;
         if(!config.getBool("staticPointLightGrid",false)||config.has("sunStudy"))return;
-        if(const char* e=std::getenv("AIVERSE_LIGHT_CACHE");e&&std::string(e)=="off")return;
+        if(const char* e=std::getenv("NEMI_LIGHT_CACHE");e&&std::string(e)=="off")return;
         namespace fs=std::filesystem;
         Hasher h;h.str(std::to_string(lightCacheKey(config)));
         // Whole-content hashes (GeometryInputs.h): a same-size vertex reorder changes the key; unchanged files are
@@ -1002,7 +1002,7 @@ struct Bench {
                 const auto changed=changedGeometryInputs(baked,inputs);Json list=Json::array();
                 for(const auto& line:changed){std::fprintf(stderr,"light cache: stale geometry %s\n",line.c_str());list.push(Json::string(line));}
                 if(changed.empty())std::fprintf(stderr,"light cache: geometry unchanged since %s; the light recipe changed\n",newest.filename().string().c_str());
-                else std::fprintf(stderr,"light cache: baked light for the old geometry is not reused (rebaking now; AIVERSE_LIGHT_CACHE=off skips the cache, or delete the scene's .cache directory to drop old bakes)\n");
+                else std::fprintf(stderr,"light cache: baked light for the old geometry is not reused (rebaking now; NEMI_LIGHT_CACHE=off skips the cache, or delete the scene's .cache directory to drop old bakes)\n");
                 report.set("lightCacheChangedInputs",list);
             }
         }
@@ -1114,7 +1114,7 @@ struct Bench {
                 if(!spaces.insert(movingLights.back().sourceNamespace).second)throw std::runtime_error("movingLights: every block needs its own namespace");
             }
         } else movingLights.push_back(LumaLightChoreography::parse(config["movingLights"]));
-#ifdef AIVERSE_BENCH_VIVID
+#ifdef NEMI_BENCH_VIVID
         if(config["vivid"].has("studioLighting")){
             vividStudio=vivid::HumanStudioLighting::fromJson(config["vivid"]["studioLighting"]);
             vividStudioSwitch=config["vivid"].getStr("studioLightingSwitch");
@@ -1224,16 +1224,16 @@ struct Bench {
                 std::fprintf(stderr,"[walk] start override %s\n",options.start.c_str());
             }
             walk.initialize(walkSettings,collision,cameras.front().fovY);
-            walk.autopilot=std::getenv("AIVERSE_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
+            walk.autopilot=std::getenv("NEMI_WALK_AUTOPILOT")!=nullptr&&!walk.waypoints.empty();
             walk.stillCamera=options.still||!options.capture.empty();
             if(walk.body.enabled)std::fprintf(stderr,"[walk] bodyCam %s\n",walk.stillCamera?"off (still / capture)":"on");
             walkEye=walk.flyEye;
-            streamDuringStartup=config["walk"].getBool("streamDuringStartup",false) && !std::getenv("AIVERSE_METAL_SOURCE_CAPTURE");
+            streamDuringStartup=config["walk"].getBool("streamDuringStartup",false) && !std::getenv("NEMI_METAL_SOURCE_CAPTURE");
             report.set("walkCollisionTriangles",Json::number(int64_t(walk.collisionTriangles)));
             walk.attach(d,config["walk"],additions);
             if(walk.tree.enabled)walkBar.extra=[this]{ImGui::Separator();walk.tree.drawControls();}; // tree timeline row
         }
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
         if(options.walk || !options.tourPath.empty() || !options.captureEach.empty()) {
             range.initialize(d,config,content.contentRoot);
             range.stalls=&stalls;range.uploadBudgetBytes=streaming.uploadBudgetBytes;
@@ -1245,8 +1245,8 @@ struct Bench {
             if(!platform::readContentFile(file,text))throw std::runtime_error("geometryScene: cannot read "+file);
             const auto geometryStart=Clock::now();
             const Json geometryJson=Json::parse(text);
-            // AIVERSE_STRATA_COOK_REFRESH=1: rewrite a missing / stale STRATA cook (as streaming does).
-            if(const char* refresh=std::getenv("AIVERSE_STRATA_COOK_REFRESH");refresh&&std::string(refresh)=="1"&&!geometryJson["strata"].getStr("cooked").empty())
+            // NEMI_STRATA_COOK_REFRESH=1: rewrite a missing / stale STRATA cook (as streaming does).
+            if(const char* refresh=std::getenv("NEMI_STRATA_COOK_REFRESH");refresh&&std::string(refresh)=="1"&&!geometryJson["strata"].getStr("cooked").empty())
                 geometryScene.setStrataCookWriteDirectory((std::filesystem::path(content.contentRoot)/geometryJson["strata"].getStr("cooked")).string());
             geometryScene.setStrataContentDirectory(content.contentRoot);   // strata.streaming.diskPages
             geometryScene.load(d,geometryJson,[](const std::string& path,std::string& out){return platform::readContentFile(path,out);});
@@ -1356,10 +1356,10 @@ struct Bench {
         renderer.setMaterialQuality(materialQuality);
         report.set("materialQuality",Json::string(materialQuality==MaterialQuality::Low?"low":materialQuality==MaterialQuality::Medium?"medium":"high"));
         renderer.setTraceEnabled(options.profile=="full");
-        // AIVERSE_MODEL_SSR=0: the forward model SSR off (before/after captures; PRISMA's SSR pass is the recipe's).
+        // NEMI_MODEL_SSR=0: the forward model SSR off (before/after captures; PRISMA's SSR pass is the recipe's).
         // Scene "modelReflections": false (the museum) leaves model pixels to PRISMA's G-buffer SSR: the forward
         // model SSR draws every opaque model twice (capture + shaded replay, ~8-11 ms on M3 Ultra at 1080p).
-        {const char* m=std::getenv("AIVERSE_MODEL_SSR");const bool forced=m&&std::strcmp(m,"1")==0;
+        {const char* m=std::getenv("NEMI_MODEL_SSR");const bool forced=m&&std::strcmp(m,"1")==0;
          renderer.setModelReflectionsEnabled(options.profile=="full"&&!(m&&std::strcmp(m,"0")==0)&&(forced||config.getBool("modelReflections",true)));}
         // Walk mode: a model shader/pipeline first needed while walking compiles asynchronously (its draws wait a
         // few frames) instead of freezing the frame for seconds on a cold Metal compile (Renderer3D).
@@ -1388,9 +1388,9 @@ struct Bench {
         }
         report.set("planarMirrors",Json::number(int64_t(renderer.planarMirrors().size())));
         // "reflectionProbes": local box-projected probes (engine ReflectionProbe) where SSR misses;
-        // off in the low profile and with AIVERSE_REFLECTION_PROBES=0 (before/after captures).
+        // off in the low profile and with NEMI_REFLECTION_PROBES=0 (before/after captures).
         {
-            const char* probesEnv=std::getenv("AIVERSE_REFLECTION_PROBES");
+            const char* probesEnv=std::getenv("NEMI_REFLECTION_PROBES");
             const bool probesOff=options.profile=="low"||(probesEnv&&std::strcmp(probesEnv,"0")==0);
             renderer.setReflectionProbes(probesOff?std::vector<ReflectionProbe>{}:reflection_probe::parse(config["reflectionProbes"]));
             if(config["reflectionProbeBake"].has("perFrame"))renderer.setReflectionProbeBakeBudget(int(config["reflectionProbeBake"]["perFrame"].toDouble()));
@@ -1521,13 +1521,13 @@ struct Bench {
         loadTourLighting();
         clearColor=SceneAssets::vector3(config["clearColor"],{.1f,.15f,.23f});
         if(options.walk){if(!walk.autopilot)initWalkBar(d);initSwitches();}   // autopilot: switches bound (not toggled)
-        // AIVERSE_BENCH_TIME_OF_DAY=<preset id> (stills, autopilot): start in that walk.timeOfDay preset at once,
+        // NEMI_BENCH_TIME_OF_DAY=<preset id> (stills, autopilot): start in that walk.timeOfDay preset at once,
         // the same values keys 1-4 give in --walk (Night captures without a person at the keyboard).
-        if(const char* tod=std::getenv("AIVERSE_BENCH_TIME_OF_DAY");tod&&*tod&&(!options.walk||walk.autopilot))startTimeOfDay(d,tod);
+        if(const char* tod=std::getenv("NEMI_BENCH_TIME_OF_DAY");tod&&*tod&&(!options.walk||walk.autopilot))startTimeOfDay(d,tod);
         post.setSettings(s);post.setQuality(options.profile=="low"?PrismaQuality::Low:PrismaQuality::High);
         {std::vector<std::string> issues;prismaVolumes=parsePrismaVolumes(config["prismaVolumes"],Json(),&issues);
          for(const auto& issue:issues)std::fprintf(stderr,"renderbench: prismaVolumes: %s\n",issue.c_str());}
-        report.set("schema",Json::number(int64_t(1)));report.set("engine",Json::string("AIVERSE"));
+        report.set("schema",Json::number(int64_t(1)));report.set("engine",Json::string("Nemi"));
 #if defined(__aarch64__) || defined(__arm64__)
         report.set("binaryArchitecture",Json::string("arm64"));
 #elif defined(__x86_64__) || defined(_M_X64)
@@ -1535,7 +1535,7 @@ struct Bench {
 #else
         report.set("binaryArchitecture",Json::string("other"));
 #endif
-        report.set("revision",Json::string(AIVERSE_BENCH_REVISION));report.set("build",Json::string(AIVERSE_BENCH_BUILD));
+        report.set("revision",Json::string(NEMI_BENCH_REVISION));report.set("build",Json::string(NEMI_BENCH_BUILD));
         std::string hardware=d.info().name;
         if(auto slash=hardware.find(" / ");slash!=std::string::npos)hardware.resize(slash);
         if(auto space=hardware.find(' ');space!=std::string::npos)hardware=hardware.substr(space+1);
@@ -1547,7 +1547,7 @@ struct Bench {
         report.set("scene",config);report.set("warmupPerCamera",Json::number(int64_t(options.warmup)));
         report.set("samplesPerCamera",Json::number(int64_t(options.samples)));
         report.set("presentation",Json::string(readOutput?"offscreen GL; no swap":"platform window; refresh pacing may cap throughput"));
-        std::printf("AIVERSE render benchmark: %s, %zu cameras, %d x %d\n",d.info().name.c_str(),cameras.size(),width,height);
+        std::printf("Nemi render benchmark: %s, %zu cameras, %d x %d\n",d.info().name.c_str(),cameras.size(),width,height);
         std::printf("%s\n",report.dump().c_str());std::fflush(stdout);
         return true;
     }
@@ -1637,10 +1637,10 @@ struct Bench {
         if((st.warmFrames>=12&&giReady&&(st.quietFrames>=8||spawnReady))||ms(st.warmStart,Clock::now())>30000) {
             std::fprintf(stderr,"[init] warm-up: %d real frames, done at +%.2f s%s\n",st.warmFrames,secondsSinceProcessStart(),spawnReady&&giReady?" (spawn ready)":st.quietFrames>=8?"":" (30 s limit)");
             walkFrameMs.clear();lastWalk={};   // the walk's pacing starts with the first visible frame
-            // AIVERSE_BENCH_EXIT_AFTER_LOAD=1 (package preparation, run.command "prepare"): the loading screen did
+            // NEMI_BENCH_EXIT_AFTER_LOAD=1 (package preparation, run.command "prepare"): the loading screen did
             // the work worth keeping (light cache written, every pass variant's pipelines compiled into the OS
-            // shader cache / AIVERSE_METAL_SHADER_CACHE archive): end after the warm-up frames instead of walking.
-            if(const char* e=std::getenv("AIVERSE_BENCH_EXIT_AFTER_LOAD");e&&*e=='1')exitAfterLoadFrames=10;
+            // shader cache / NEMI_METAL_SHADER_CACHE archive): end after the warm-up frames instead of walking.
+            if(const char* e=std::getenv("NEMI_BENCH_EXIT_AFTER_LOAD");e&&*e=='1')exitAfterLoadFrames=10;
             return true;
         }
         return false;
@@ -1655,19 +1655,19 @@ struct Bench {
         bool autoEffect=false;
         for(const auto& e:config["postfx"]["effects"].items())autoEffect|=e.getStr("type")=="autoExposure";
         // "autoExposureEnabled": true turns the PRISMA auto-exposure switch on for this scene (the web build
-        // has no environment); AIVERSE_PRISMA_AUTO_EXPOSURE in the environment still wins.
+        // has no environment); NEMI_PRISMA_AUTO_EXPOSURE in the environment still wins.
         if(config.getBool("autoExposureEnabled",false)){
-            if(!std::getenv("AIVERSE_PRISMA_AUTO_EXPOSURE")){
+            if(!std::getenv("NEMI_PRISMA_AUTO_EXPOSURE")){
 #ifdef _WIN32
-                _putenv_s("AIVERSE_PRISMA_AUTO_EXPOSURE","1");
+                _putenv_s("NEMI_PRISMA_AUTO_EXPOSURE","1");
 #else
-                setenv("AIVERSE_PRISMA_AUTO_EXPOSURE","1",1);
+                setenv("NEMI_PRISMA_AUTO_EXPOSURE","1",1);
 #endif
                 std::fprintf(stderr,"[recipe] autoExposureEnabled: PRISMA auto exposure on\n");}
-            else if(std::strcmp(std::getenv("AIVERSE_PRISMA_AUTO_EXPOSURE"),"1")!=0)note("autoExposureEnabled","is overridden by AIVERSE_PRISMA_AUTO_EXPOSURE in the environment");
+            else if(std::strcmp(std::getenv("NEMI_PRISMA_AUTO_EXPOSURE"),"1")!=0)note("autoExposureEnabled","is overridden by NEMI_PRISMA_AUTO_EXPOSURE in the environment");
         }
-        const char* ae=std::getenv("AIVERSE_PRISMA_AUTO_EXPOSURE");
-        if(autoEffect&&!(ae&&std::strcmp(ae,"1")==0))note("postfx autoExposure","needs \"autoExposureEnabled\": true in the recipe or AIVERSE_PRISMA_AUTO_EXPOSURE=1");
+        const char* ae=std::getenv("NEMI_PRISMA_AUTO_EXPOSURE");
+        if(autoEffect&&!(ae&&std::strcmp(ae,"1")==0))note("postfx autoExposure","needs \"autoExposureEnabled\": true in the recipe or NEMI_PRISMA_AUTO_EXPOSURE=1");
         if(autoEffect&&options.profile=="low")note("postfx autoExposure","needs HDR (profile hdr or full)");
     }
     void fail(std::string s) {failed=true;done=true;error=std::move(s);std::fprintf(stderr,"benchmark: %s\n",error.c_str());}
@@ -1679,7 +1679,7 @@ struct Bench {
     // without a path), scaled by the room's light switch. Busts: the head is known, the rig stands on
     // head - 0.93 x 1.75 m. No shadows: Luma's shadow region is the host's.
     void publishVividStudioLights(const Camera& camera) {
-#ifdef AIVERSE_BENCH_VIVID
+#ifdef NEMI_BENCH_VIVID
         if(!vividStudio||vivid.humans.empty())return;
         // Only while the gallery can be seen from near by: the Luma cluster grid encloses every published
         // source, so far rigs would coarsen the grid of the light corridor for nothing.
@@ -1911,11 +1911,11 @@ struct Bench {
            model->geometry||model->bspVisibility||model->hasPortableImageAlias()||
            !model->vb.valid()||!model->ib.valid()||!model->skins.empty()||!model->clips.empty()||
            config.has("geometryScene")!=hasGeometryScene)return false;
-#ifndef AIVERSE_BENCH_TERRA
+#ifndef NEMI_BENCH_TERRA
         if(config.has("terra"))return false;
         (void)terrainVisible;(void)device;
 #endif
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
         if(range.enabled)return false;
 #endif
         sunVsmSourceRefusal="profile";
@@ -1926,7 +1926,7 @@ struct Bench {
         if(!proof.append({model->boundsMin,model->boundsMax})||
            !additions.appendSunVsmResidentBounds(proof,config["models"].size())||
            (hasGeometryScene&&!geometryScene.appendSunVsmResidentBounds(proof,sunVsmExpectedGeometryInstances)))return false;
-#ifdef AIVERSE_BENCH_TERRA
+#ifdef NEMI_BENCH_TERRA
         if((config.has("terra")||terra.enabled)&&!terra.appendSunVsmResidentBounds(proof,terrainVisible,&device,renderer.sceneWind()))return false;
 #endif
         if(!proof.finish(sunVsmEnvelope)||proof.count()>kSunVsmMaxCasters)return false;
@@ -2040,7 +2040,7 @@ struct Bench {
                 view=int(cameras.size());
             }
         }
-        if(exitAfterLoadFrames>0&&--exitAfterLoadFrames==0){   // AIVERSE_BENCH_EXIT_AFTER_LOAD: a few frames after the warm-up, finish
+        if(exitAfterLoadFrames>0&&--exitAfterLoadFrames==0){   // NEMI_BENCH_EXIT_AFTER_LOAD: a few frames after the warm-up, finish
             std::fprintf(stderr,"[startup] exit after load at +%.2f s\n",secondsSinceProcessStart());view=int(cameras.size());}
         // Match the native three-frame timing queue. Explicit Luma/animated GI
         // synchronization is accounted separately from ordinary submission.
@@ -2069,7 +2069,7 @@ struct Bench {
             if(!walk.enabled&&!tour.shots.empty()){int shot=0;streamEye=haveTourEye?tourEye:tour.sample(options.tourStart,shot).eye();}
             if(frame<2&&view<int(cameras.size()))stalls.startupFrame=true;   // view start: settle, first submissions
             if(vt.ready()){auto scope=stalls.scope("vt.pages");vt.update();}
-#ifdef AIVERSE_BENCH_TERRA
+#ifdef NEMI_BENCH_TERRA
             if(terra.enabled){auto scope=stalls.scope("terra.update");
                 terra.update(d,streamEye);}   // async: Horizon bakes and forest chunks publish over frames (uploads need frame boundaries)
 #endif   // visible pages from last feedback -> disk -> atlas
@@ -2088,7 +2088,7 @@ struct Bench {
                 // published one per frame when ready (the loading screen waits for them first); stills block (complete view).
                 vivid.sync(d,exhibitsReady&&c->state!=scene::StreamingCellState::Unloaded,frame==0&&view<int(cameras.size())&&!walk.enabled);
             }
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
             {   // hall 6 weapons stream with the hall's cell ("hall-range"); without streaming they load at once
                 bool wanted=!streaming.enabled;
                 bool hasCell=false;
@@ -2155,7 +2155,7 @@ struct Bench {
             {auto scope=stalls.scope("walk.update");
             auto pose=walk.update(prewarming?0.0:walk.autopilot?1.0/60.0:dt);pose.zNear=camera.zNear;pose.zFar=camera.zFar;camera=pose;walkEye=camera.eye();}
             {auto scope=stalls.scope("walk.switches");updateSwitches(d,dt,camera);}   // light grid / GI records on a toggle
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
             {auto scope=stalls.scope("range.update");range.update(float(prewarming?0.0:walk.autopilot?1.0/60.0:dt),camera,walk);}
 #endif
             if(walk.autopilotDone&&options.previewSeconds>float(previewTime)+0.05f)options.previewSeconds=float(previewTime)+0.05f; // finish: capture this view
@@ -2277,7 +2277,7 @@ struct Bench {
         const float sceneSeconds=animatedGeometry.enabled?lightingPoseSeconds:options.freezeTime>=0?options.freezeTime:options.previewSeconds>0?float(previewTime+options.tourStart):float(view<int(cameras.size())?frame:options.warmup+options.samples-1)/60.0f;
         if(sunVsm.enabled())additions.prepareAnimation(sceneSeconds);
         bool terrainVisible=true;
-#ifdef AIVERSE_BENCH_TERRA
+#ifdef NEMI_BENCH_TERRA
         terrainVisible=terra.visibleFrom(camera.eye());
 #endif
         // Only the immutable primary model has an exact raster/BVH
@@ -2326,11 +2326,11 @@ struct Bench {
         if(hasGeometryScene)geometryScene.draw(renderer);}
         {auto s=stalls.scope("scene.submit/streaming");
         streaming.observeView(camera,float(width)/float(height));streaming.draw(renderer);}
-#ifdef AIVERSE_BENCH_TERRA
+#ifdef NEMI_BENCH_TERRA
         {auto s=stalls.scope("scene.submit/terra");terra.draw(renderer,terra.visibleFrom(camera.eye()),&d);}
 #endif
         water.draw(renderer);
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
         {auto s=stalls.scope("scene.submit/range");
         range.draw(renderer);}
 #endif
@@ -2349,7 +2349,7 @@ struct Bench {
         renderer.setNereidCaptureTransferDisabled(options.nereidCaptureTransferDisabled);
         renderer.setNereidCaptureDemandDisabled(options.nereidCaptureDemandDisabled);
         renderer.render(pass,luma.enabled?static_cast<PostProcess*>(luma.pipeline.get()):options.profile=="full"?static_cast<PostProcess*>(&screen):static_cast<PostProcess*>(&post));
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
         range.drawEffects(renderer);   // particles into the open scene pass, before post resolves it
 #endif
         renderer.resolvePrisma();
@@ -2744,7 +2744,7 @@ struct Bench {
         vt.shutdown();
         for(auto t:mirrorMasks)d.destroyTexture(t);
         mirrorMasks.clear();
-#ifdef AIVERSE_BENCH_TERRA
+#ifdef NEMI_BENCH_TERRA
         terra.release(d);
 #endif   // closed while loading: joins the worker steps before their inputs go away
         if(options.macroReview){reviewFly.clear();platform::setPointerLock(false);}
@@ -2791,7 +2791,7 @@ struct Bench {
             report.set("lumaLastSamples",Json::number(int64_t(q.samples)));report.set("lumaLastIdle",Json::fromBool(luma.pipeline->stats().idle));}
         if(walk.enabled){
             Json w=Json::object();
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
             w.set("feet",Json::parse("["+std::to_string(walk.state.position.x)+","+std::to_string(walk.state.position.y)+","+std::to_string(walk.state.position.z)+"]"));
             w.set("grounded",Json::fromBool(walk.state.grounded));
 #endif
@@ -2807,7 +2807,7 @@ struct Bench {
             {Json e=Json::array();for(float c:{walkEye.x,walkEye.y,walkEye.z})e.push(Json::number(double(c)));w.set("endEye",e);}   // where the walk stopped (collision proofs)
             if(walk.tree.enabled)w.set("tree",walk.tree.report());
             report.set("walk",w);
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
             report.set("range",range.report());
 #endif
         }
@@ -2840,7 +2840,7 @@ struct Bench {
         if(model)releaseModel(d,*model);
         walkBar.shutdown();
         water.shutdown(d);
-#ifdef AIVERSE_BENCH_RANGE
+#ifdef NEMI_BENCH_RANGE
         range.shutdown(d);
 #endif
         vivid.release(d);walk.release(d);additions.release(d);screen.shutdown();post.shutdown();renderer.shutdown();platform::setHostedView(nullptr);

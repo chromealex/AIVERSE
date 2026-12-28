@@ -7,17 +7,17 @@
 // - a shader made with ShaderDesc::requireLinkedProgram (linked at creation; its HDR variant keeps the flag),
 // - any bind inside a pass made with PassDesc / RenderTargetPassDesc::requireLinkedPrograms: a pass that draws
 //   once into a texture it keeps (capture, bake, cached field) would otherwise stay empty for good,
-// - with AIVERSE_BLOCKING_SHADERS set (the waiting bind of earlier builds).
+// - with NEMI_BLOCKING_SHADERS set (the waiting bind of earlier builds).
 //
 // programDeleteMustWait: with background builds a program that is released while other programs still link is
 // kept and deleted at the first beginFrame with no program linking (or once the context is lost).
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 struct PendingProgramBindState {
     bool deferredBuild = false;        // Device::setDeferredShaderBuild(true)
     bool parallelCompile = false;      // KHR_parallel_shader_compile: the driver builds in the background
-    bool blockingBinds = false;        // AIVERSE_BLOCKING_SHADERS
+    bool blockingBinds = false;        // NEMI_BLOCKING_SHADERS
     bool shaderRequiresLinked = false; // ShaderDesc::requireLinkedProgram (also on its HDR variant)
     bool passRequiresLinked = false;   // PassDesc / RenderTargetPassDesc::requireLinkedPrograms of the open pass
 };
@@ -55,4 +55,4 @@ constexpr bool needsSlicedLoadingShaderWarmup(bool web,bool deferred,bool parall
     return web&&deferred&&!parallel&&!blocking;
 }
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

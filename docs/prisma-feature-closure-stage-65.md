@@ -34,10 +34,10 @@
 | Grain | Final composite | Animated vs static determinism |
 | Fade | Final composite | Черный/белый/full amount |
 | Letterbox | Final composite | Кинорамка до UI/оверлеев |
-| DepthOfField | Full-screen depth defocus | По умолчанию device depth; opt-in metric focus/ortho/silhouette rejection; regular effect (2026-11-21), `AIVERSE_PRISMA_DOF=0` kill switch |
-| AutoExposure | HDR log meter/reduction/adapt + final | Opt-in HDR AE, highlight rejection, frozen/ROI/manual EV и cut reset; `AIVERSE_PRISMA_AUTO_EXPOSURE=1` для автоматического варианта |
-| MotionBlur | Camera/object velocity + HDR shutter | Regular HDR effect (2026-11-21), `AIVERSE_PRISMA_MOTION_BLUR=0` kill switch; depth-edge/reactive-alpha guards |
-| TemporalResolve | Per-camera native-output HDR history | Opt-in `AIVERSE_PRISMA_TEMPORAL=1`, history depth, reactive, jitter, optional upscaling/adaptive quality |
+| DepthOfField | Full-screen depth defocus | По умолчанию device depth; opt-in metric focus/ortho/silhouette rejection; regular effect (2026-11-21), `NEMI_PRISMA_DOF=0` kill switch |
+| AutoExposure | HDR log meter/reduction/adapt + final | Opt-in HDR AE, highlight rejection, frozen/ROI/manual EV и cut reset; `NEMI_PRISMA_AUTO_EXPOSURE=1` для автоматического варианта |
+| MotionBlur | Camera/object velocity + HDR shutter | Regular HDR effect (2026-11-21), `NEMI_PRISMA_MOTION_BLUR=0` kill switch; depth-edge/reactive-alpha guards |
+| TemporalResolve | Per-camera native-output HDR history | Opt-in `NEMI_PRISMA_TEMPORAL=1`, history depth, reactive, jitter, optional upscaling/adaptive quality |
 | ShaderGraph | Bounded final composite | До 4 текстур, graceful fixed-effect fallback, autoexposure slot 8/9 |
 
 Quality defaults/policies are per effect in `PrismaData`, and HDR
@@ -113,14 +113,14 @@ Metal/OpenGL/GLES/Vulkan/WebGL, perf/memory/fence stress and CI.
 
 ```bash
 git fetch origin
-git worktree add ../AIVERSE-prisma-validation origin/feature/prisma-postfx
-cd ../AIVERSE-prisma-validation
+git worktree add ../Nemi-prisma-validation origin/feature/prisma-postfx
+cd ../Nemi-prisma-validation
 
 # Консолидированная конфигурация всего нужного функционала
 cmake -S . -B build/prisma-final \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_HDR_TESTS=ON \
-  -DAIVERSE_BUILD_EDITOR=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_HDR_TESTS=ON \
+  -DNEMI_BUILD_EDITOR=ON
 
 cmake --build build/prisma-final --parallel 4
 
@@ -131,10 +131,10 @@ ctest --test-dir build/prisma-final --output-on-failure -j 4
 Имена GPU-free тестов уже действительно зарегистрированы
 в CMake: `prisma_graph`, `prisma_volume`, `shader_graph`,
 `hdr_policy` (последний только с включённым HDR option
-и доступным desktop target). `aiverse_tests` включает
+и доступным desktop target). `nemi_tests` включает
 `Renderer3D.cpp` и `Prisma.cpp` в native test build.
 Сборка HDR scene и macOS GL fixture предусмотрена опцией
-`AIVERSE_BUILD_HDR_TESTS`, но отдельные visual fixture
+`NEMI_BUILD_HDR_TESTS`, но отдельные visual fixture
 бинарники могут требовать явного запуска/capture вместо CTest.
 
 Критерии следующей приёмки (не «уже PASS»):

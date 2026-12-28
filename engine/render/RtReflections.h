@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class RtScene;
 struct LumaGpuInputPacket;
@@ -152,4 +152,4 @@ std::string rtReflectionKernelMsl(uint32_t textureCapacity);
 // sRGB-authored lighting colour -> scene-linear (the model shader's rtsDecodeScene in HDR frames).
 float rtSrgbDecode(float c);
 
-} // namespace aiverse::render
+} // namespace nemi::render

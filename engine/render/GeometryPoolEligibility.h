@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // CPU-only, read-only diagnostic. No geometry page or GPU handle is allocated.
 enum class RigidGeometryPoolBlock : uint8_t {
@@ -67,4 +67,4 @@ inline bool rigidGeometryPoolCandidate(const Model& model, bool allowRigidLods) 
     return rigidGeometryPoolBlock(model, allowRigidLods) == RigidGeometryPoolBlock::None;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

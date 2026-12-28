@@ -19,8 +19,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-namespace sp = aiverse::spectra;
+using namespace nemi;
+namespace sp = nemi::spectra;
 
 static void require(bool ok,const char* why) {
     if(!ok)throw std::runtime_error(why);

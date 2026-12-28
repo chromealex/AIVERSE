@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 inline int16_t terraWeaveHeightCorner(int32_t cm) {
     const int64_t scaled=int64_t(cm)*16;
@@ -140,4 +140,4 @@ inline void registerTerraWeaveEarthworksOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -11,7 +11,7 @@
 #include <memory>
 #include <utility>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 // The graph shader uses I.anim only for rigid, non-lightmapped instances
 // explicitly opting into ModelDraw::vertexParameters. This Program is trusted
@@ -203,4 +203,4 @@ inline render::float4 canopyWindVertexParameters(
 // component multiplied by (0.62+0.38+0.25) and diagonal displacement.
 inline constexpr float kCanopyGpuWindMaxOffsetMetres=0.65f;
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

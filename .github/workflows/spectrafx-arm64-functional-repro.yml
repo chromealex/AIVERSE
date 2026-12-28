@@ -24,21 +24,21 @@ jobs:
       matrix:
         include:
           - variant: original-O3
-            flags: '-O3 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
+            flags: '-O3 -DNDEBUG -DNEMI_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
           - variant: trace-O3
-            flags: '-O3 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -DAIVERSE_FUNCTIONAL_REPRO_TRACE_ASSERT'
+            flags: '-O3 -DNDEBUG -DNEMI_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -DNEMI_FUNCTIONAL_REPRO_TRACE_ASSERT'
           - variant: no-contract-O3
-            flags: '-O3 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -ffp-contract=off'
+            flags: '-O3 -DNDEBUG -DNEMI_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -ffp-contract=off'
           - variant: original-O2
-            flags: '-O2 -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
+            flags: '-O2 -DNDEBUG -DNEMI_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
           - variant: debug-original-O3
-            flags: '-O3 -g -fno-crossjumping -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
+            flags: '-O3 -g -fno-crossjumping -DNDEBUG -DNEMI_FUNCTIONAL_REPRO_ORIGINAL_ASSERT'
           - variant: split-debug-O3
-            flags: '-O3 -g -fno-crossjumping -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -DAIVERSE_FUNCTIONAL_REPRO_SPLIT_ASSERT'
+            flags: '-O3 -g -fno-crossjumping -DNDEBUG -DNEMI_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -DNEMI_FUNCTIONAL_REPRO_SPLIT_ASSERT'
           - variant: sanitized-O3
-            flags: '-O3 -g -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-error=maybe-uninitialized'
+            flags: '-O3 -g -DNDEBUG -DNEMI_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-error=maybe-uninitialized'
           - variant: sanitized-trace-O3
-            flags: '-O3 -g -DNDEBUG -DAIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -DAIVERSE_FUNCTIONAL_REPRO_TRACE_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-error=maybe-uninitialized'
+            flags: '-O3 -g -DNDEBUG -DNEMI_FUNCTIONAL_REPRO_ORIGINAL_ASSERT -DNEMI_FUNCTIONAL_REPRO_TRACE_ASSERT -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-error=maybe-uninitialized'
     steps:
       - uses: actions/checkout@v4
       - run: |
@@ -56,7 +56,7 @@ jobs:
           FLAGS: ${{ matrix.flags }}
         run: |
           cmake --preset linux-release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_COMPILE_WARNING_AS_ERROR=ON "-DCMAKE_CXX_FLAGS_RELEASE=$FLAGS" "-DCMAKE_EXE_LINKER_FLAGS=$FLAGS"
-          cmake --build build/linux-release --parallel 3 --target aiverse_spectrafx_functional_volume_test
+          cmake --build build/linux-release --parallel 3 --target nemi_spectrafx_functional_volume_test
       - name: Repeat Release test without altering instrumentation
         id: repeat_test
         env:

@@ -1,7 +1,7 @@
 // Camera temporal signatures: per-camera history invalidation, no GPU.
 #include "engine/render/CameraTemporalPolicy.h"
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 static void require(bool v){if(!v)throw std::runtime_error("camera temporal policy");}
 int main() {
     render::EcsCameraView view;

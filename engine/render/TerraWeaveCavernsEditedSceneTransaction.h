@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveEditedSceneTransaction {
 public:
     // Host owner must call only outside a graphics pass, between simulation
@@ -76,4 +76,4 @@ private:
     CaveOwnerBarrier state_;
     CaveOwnerBatchTicket ticket_{};
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

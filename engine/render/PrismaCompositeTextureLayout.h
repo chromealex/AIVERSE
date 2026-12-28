@@ -9,7 +9,7 @@
 // and runtime Device::setTexture bindings.
 #include <cstddef>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct PrismaCompositeTextureLayout {
     static constexpr int kGraphFirst = 5;
@@ -38,4 +38,4 @@ static_assert(PrismaCompositeTextureLayout::plan(4, true).exposureSlot == 9);
 static_assert(PrismaCompositeTextureLayout::plan(4, true).textureSlots == 10);
 static_assert(!PrismaCompositeTextureLayout::plan(5, true).valid);
 
-} // namespace aiverse::render
+} // namespace nemi::render

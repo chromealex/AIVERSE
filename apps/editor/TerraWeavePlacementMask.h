@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 // Authoring space is always 100 cm per map cell. The procedural source may
 // use a different sample spacing, so explicit unit conversion is mandatory.
@@ -107,4 +107,4 @@ inline bool terraWeavePreviewAllowsPlacement(
     return true;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

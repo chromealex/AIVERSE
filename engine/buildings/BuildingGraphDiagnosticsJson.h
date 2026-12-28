@@ -4,7 +4,7 @@
 #include "engine/data/Json.h"
 #include <string>
 
-namespace aiverse::building {
+namespace nemi::building {
 inline Json buildingGraphDiagnosticsJson(const BuildingGraphDiagnostics& d){
     Json out=Json::object();
     out.set("version",Json::number(int64_t(1)));
@@ -43,4 +43,4 @@ inline Json buildingGraphDiagnosticsJson(const BuildingGraphDiagnostics& d){
     }
     return out;
 }
-} // namespace aiverse::building
+} // namespace nemi::building

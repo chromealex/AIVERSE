@@ -4,7 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 using render::float3;
 using render::mat4;
 using namespace ground_cover_detail;
@@ -165,4 +165,4 @@ void GameGroundCover::draw(render::Renderer3D& r, float fx, float fz, const Cell
 
 size_t GameGroundCover::instances() const { return drawn_ + stones_.instances(); }
 
-} // namespace aiverse::game
+} // namespace nemi::game

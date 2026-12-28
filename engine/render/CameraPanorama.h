@@ -1,4 +1,4 @@
-// AIVERSE LENS: six 2D cubemap face textures -> equirectangular GPU RT.
+// Nemi LENS: six 2D cubemap face textures -> equirectangular GPU RT.
 // Expects face order +X,-X,+Y,-Y,+Z,-Z, each authored with a 90-degree FOV.
 // No CPU readback or compression; use completed capture + optional exporter.
 #pragma once
@@ -6,7 +6,7 @@
 #include "../gfx/Gfx.h"
 #include <array>
 #include <cstdint>
-namespace aiverse::render {
+namespace nemi::render {
 class CameraPanorama {
     gfx::Device* device_=nullptr;
     gfx::BufferHandle vertex_{};
@@ -52,7 +52,7 @@ else if(f==2)outColor=texture(tex2,t);else if(f==3)outColor=texture(tex3,t);
 else if(f==4)outColor=texture(tex4,t);else outColor=texture(tex5,t);
 }
 )";
-        shader.msl=AIVERSE_MSL_SOURCE(R"(
+        shader.msl=NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct In{float2 p [[attribute(0)]];};
@@ -115,4 +115,4 @@ if(face==4)return tex4.sample(smp,t);return tex5.sample(smp,t);
         pipeline_={};shader_={};vertex_={};device_=nullptr;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

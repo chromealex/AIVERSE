@@ -8,7 +8,7 @@
 // after loading. Changing light marks the meshes that sample it dirty (VoxelWorld::renderDirty).
 #include "engine/toolkit/voxel/VoxelWorld.h"
 #include <deque>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 namespace voxel_light_detail {
 enum Channel{Sky=0,Block=1};
 // Cached chunk access: the flood fill touches the same chunk thousands of times in a row. Writes go straight

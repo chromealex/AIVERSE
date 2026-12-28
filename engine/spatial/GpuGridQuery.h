@@ -3,7 +3,7 @@
 #include "GpuGridTypes.h"
 #include "GpuQuery.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 namespace gpu_grid_detail {
 
 inline constexpr char kBlockPredicate[]=R"S(
@@ -33,14 +33,14 @@ bool validRange(GridBlock b, uint count) {
 )S";
 
 inline std::string metalSource() {
-    return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+    return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec4 uint4
 #define floatBitsToUint as_type<uint>
 struct Bounds { float4 lo,hi; };
 struct Params { float4 lo,hi; float4 planes[6]; uint4 info; };
-)S"))+gpu_query_detail::kPredicate+kBlockPredicate+AIVERSE_MSL_SOURCE(R"S(
+)S"))+gpu_query_detail::kPredicate+kBlockPredicate+NEMI_MSL_SOURCE(R"S(
 struct GridParams { Params query; uint4 grid; };
 // One threadgroup per block, one thread per entry (coalesced 48-byte rows),
 // 2-D threadgroup grid so the block count is not limited to 65535.
@@ -237,4 +237,4 @@ private:
     gfx::ComputeHandle reset_{},query_{};
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -155,7 +155,7 @@
   "meshOcclusionBakeMs": 43769.703,
   "loadAndUploadMs": 75777.906,
   "schema": 1,
-  "engine": "AIVERSE",
+  "engine": "Nemi",
   "binaryArchitecture": "arm64",
   "revision": "f904de34-dirty",
   "build": "Release",
@@ -244,7 +244,7 @@
     "meshOcclusion": {
       "radius": 0.75,
       "samples": 64,
-      "write": "$BUILD_VOLUME/AIVERSE/Sponza/day-local-ao.avao"
+      "write": "$BUILD_VOLUME/Nemi/Sponza/day-local-ao.avao"
     }
   },
   "warmupPerCamera": 60,

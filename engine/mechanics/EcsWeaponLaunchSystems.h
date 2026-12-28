@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 struct WeaponParametersComponent {
     Real muzzleSpeed=20_fx;
@@ -144,4 +144,4 @@ inline void addProjectileSpawnSystem(Simulation& sim,std::string name) {
     });
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

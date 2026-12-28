@@ -4,7 +4,7 @@
 #pragma once
 #include "engine/data/Json.h"
 #include "engine/core/FixedMath.h"
-namespace aiverse::world {
+namespace nemi::world {
 inline Json nereidEntityManifest(const Json& root) {
     if(root.has("nereidWater")&&!root["nereidWater"].isObject())throw JsonError("nereidWater: expected object");
     auto out=root["nereidWater"].isObject()?root["nereidWater"]:Json::object();
@@ -34,4 +34,4 @@ inline Json nereidEntityManifest(const Json& root) {
     if(surfaces.size())out.set("surfaces",surfaces);
     return out;
 }
-} // namespace aiverse::world
+} // namespace nemi::world

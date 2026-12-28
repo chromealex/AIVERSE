@@ -27,7 +27,7 @@
 #include "apps/studio-native/StudioHost.h"
 #include "apps/studio-native/StudioProjectAssetPath.h"
 #include "engine/platform/EnhancedInputProfileIO.h"
-#if defined(AIVERSE_WITH_VULKAN)
+#if defined(NEMI_WITH_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
 #include "engine/sim/SimulationStepTiming.h"
@@ -67,7 +67,7 @@
 #include "StudioPhysisRemoteFields.h"
 #include "apps/editor/core/PhysisNatureCommandSchema.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Old ImGui/HTML panel ids still accepted by editor_window and editor_ui.
 static std::string currentPanelId(const std::string& id) {
     static const std::map<std::string,std::string> migratedPanels{
@@ -744,7 +744,7 @@ StudioHost::StudioHost(StudioHostPlatform& platform, const std::string& engineRo
         return preview_ ? onScene([&] { return preview_->modelMaterialSlots(asset); }) : std::vector<std::string>{};
     });
     session_->setTextureGraphGpuProvider([this](editor::Workspace& ws,const Json& p){return textureGraphGpu(ws,p);});
-    // Workspace::toolList is the common aiversemcp discovery surface.
+    // Workspace::toolList is the common nemimcp discovery surface.
     // Authenticated agent calls and HTML5 buttons use the same runtime
     // commands, compiled graph validation and render-thread ownership.
     editor::registerStudioPlayTools(session_->workspace(), [this](const std::string& method, const Json& params) {
@@ -766,7 +766,7 @@ void StudioHost::ensurePreviewRenderer(){
     if(!*alive_||projectLoading_||session_->workspace().project.dir.empty())
         throw std::runtime_error("Preview requires an open project");
     if(!renderThread_){
-        const char* threaded=std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+        const char* threaded=std::getenv("NEMI_STUDIO_RENDER_THREAD");
         renderThread_=std::make_unique<StudioRenderThread>(
             [this]{renderSceneFrame();},!(threaded&&std::string(threaded)=="0"));
     }
@@ -774,7 +774,7 @@ void StudioHost::ensurePreviewRenderer(){
         if(!previewRenderer_)previewRenderer_=std::make_unique<StudioPreviewRenderer>([]()->std::unique_ptr<gfx::Device>{
 #if defined(__APPLE__)
             return gfx::createMetalDevice(nullptr);
-#elif defined(AIVERSE_WITH_VULKAN)
+#elif defined(NEMI_WITH_VULKAN)
             std::string error;
             auto device=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);
             if(!device)throw std::runtime_error("Studio preview offscreen Vulkan: "+error);
@@ -984,7 +984,7 @@ void StudioHost::sendEventPayload(const std::string& event, const Json& payload)
     Json packet = Json::object();
     packet.set("event", Json::string(event));
     packet.set("payload", payload);
-    platform_.evaluateScript("window.__aiverseReceive && window.__aiverseReceive(" + packet.dump(-1) + ");", false);
+    platform_.evaluateScript("window.__nemiReceive && window.__nemiReceive(" + packet.dump(-1) + ");", false);
 }
 void StudioHost::sendEvent(const std::string& event, const std::string& message) {
     Json payload = Json::object();
@@ -992,7 +992,7 @@ void StudioHost::sendEvent(const std::string& event, const std::string& message)
     sendEventPayload(event, payload);
 }
 void StudioHost::sendReply(const Json& reply) {
-    platform_.evaluateScript("window.__aiverseReceive && window.__aiverseReceive(" + reply.dump(-1) + ");", true);
+    platform_.evaluateScript("window.__nemiReceive && window.__nemiReceive(" + reply.dump(-1) + ");", true);
 }
 void StudioHost::sendError(const Json& id, const std::string& message) {
     Json r = Json::object();
@@ -1085,7 +1085,7 @@ void StudioHost::sendProjectSplash(const std::string& path) {
         }
     } catch (const std::exception&) {}
     // Automation: keep the finished splash up for N seconds (screenshots of the splash design).
-    if (const char* hold = std::getenv("AIVERSE_STUDIO_SPLASH_HOLD")) payload.set("holdMs", Json::number(std::atof(hold) * 1000.0));
+    if (const char* hold = std::getenv("NEMI_STUDIO_SPLASH_HOLD")) payload.set("holdMs", Json::number(std::atof(hold) * 1000.0));
     sendEventPayload("project.splash", payload);
 }
 void StudioHost::webReady() {
@@ -1176,7 +1176,7 @@ void StudioHost::openProject(const std::string& path, int64_t requestId) {
                 sendReply(reply);
             }
             if (!error->empty()) {
-                platform_.log("AIVERSE open project failed: " + *error);
+                platform_.log("Nemi open project failed: " + *error);
                 sendLoading("error", *error, 0, 0);
             } else {
                 frameHistory_.clear();
@@ -1566,14 +1566,14 @@ void StudioHost::tickAgentScreenshot() {
     else onScene([&]{renderer->captureNextFrame(std::move(capture));});
 }
 // Agent snapshot handshake (MCP studio_character_snapshot): the tool writes
-// <project>/.aiverse/agent-requests/character-snapshot.json {id, view}; the
-// next shown character frame is saved as .aiverse/agent-snapshots/<id>.png.
+// <project>/.nemi/agent-requests/character-snapshot.json {id, view}; the
+// next shown character frame is saved as .nemi/agent-snapshots/<id>.png.
 void StudioHost::pollAgentRequests() {
     const double now = platform_.now();
     if (now < nextAgentPoll_) return;
     nextAgentPoll_ = now + 0.4;
     const fs::path root = fs::path(session_->workspace().project.dir);
-    const fs::path req = root / ".aiverse" / "agent-requests" / "character-snapshot.json";
+    const fs::path req = root / ".nemi" / "agent-requests" / "character-snapshot.json";
     std::error_code ec;
     if (!fs::is_regular_file(req, ec) || fs::file_size(req, ec) > 4096) return;
     std::string bytes;
@@ -1583,7 +1583,7 @@ void StudioHost::pollAgentRequests() {
         const auto r = Json::parse(bytes);
         const std::string id = r.getStr("id");
         if (id.empty() || id.size() > 40 || id.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz-") != std::string::npos) return;
-        const fs::path out = root / ".aiverse" / "agent-snapshots";
+        const fs::path out = root / ".nemi" / "agent-snapshots";
         fs::create_directories(out, ec);
         if (!activeHumanRenderer() || !session_->facialPreviewBinding().bound()) {
             std::ofstream err(out / (id + ".error"));
@@ -1597,7 +1597,7 @@ void StudioHost::pollAgentRequests() {
             (void)request("studio.humanCamera", p);
         }
         if(r.getBool("sequence")) {
-            const auto* fixture=std::getenv("AIVERSE_VIVID_SEQUENCE_FIXTURE");
+            const auto* fixture=std::getenv("NEMI_VIVID_SEQUENCE_FIXTURE");
             if(!fixture || root!=fs::path(fixture) || root.filename()!="fixture")return;
             onScene([&] { activeHumanRenderer()->capturePortraitSequence((out/id).string()); });
             return;
@@ -1980,7 +1980,7 @@ void StudioHost::tickNaturePreview() {
     }
     try {
         if (!renderThread_) {
-            const char* threaded=std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+            const char* threaded=std::getenv("NEMI_STUDIO_RENDER_THREAD");
             renderThread_=std::make_unique<StudioRenderThread>([this]{renderSceneFrame();},!(threaded&&std::string(threaded)=="0"));
         }
         const auto capture=agentShot_ && session_->agentNatureScreenshotPending() && natureShotSource_.lock()==shown
@@ -2007,7 +2007,7 @@ void StudioHost::tickAnimationPreview(StudioSurface surface) {
         const auto& ws=session_->workspace();
         const auto frame=ws.animationPreviews->drawFrame(ws.project.dir,surface==StudioSurface::AnimationRig);
         if(!renderThread_){
-            const char* threaded=std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+            const char* threaded=std::getenv("NEMI_STUDIO_RENDER_THREAD");
             renderThread_=std::make_unique<StudioRenderThread>([this]{renderSceneFrame();},!(threaded&&std::string(threaded)=="0"));
         }
         onScene([&]{platform_.sceneThreadScope([&]{
@@ -2023,7 +2023,7 @@ void StudioHost::tickCharacterPreview(StudioSurface surface) {
     if(!binding.bound()||!asset.placement.visible||!platform_.surfaceDrawable(surface))return;
     try {
         if(!renderThread_){
-            const char* threaded=std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+            const char* threaded=std::getenv("NEMI_STUDIO_RENDER_THREAD");
             renderThread_=std::make_unique<StudioRenderThread>([this]{renderSceneFrame();},!(threaded&&std::string(threaded)=="0"));
         }
         onScene([&]{platform_.sceneThreadScope([&]{
@@ -2048,7 +2048,7 @@ void StudioHost::tickAssetPreview(StudioSurface surface) {
     std::string error;
     try {
         if(!renderThread_) {
-            const char* threaded=std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+            const char* threaded=std::getenv("NEMI_STUDIO_RENDER_THREAD");
             renderThread_=std::make_unique<StudioRenderThread>([this]{renderSceneFrame();},!(threaded&&std::string(threaded)=="0"));
         }
         onScene([&]{
@@ -2074,12 +2074,12 @@ void StudioHost::tickAssetPreview(StudioSurface surface) {
 void StudioHost::ensureScene() {
     if (!renderThread_) {
         // The Scene renders on its own thread (Unreal-style render thread);
-        // AIVERSE_STUDIO_RENDER_THREAD=0 runs it on the UI thread instead.
-        const char* threaded = std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+        // NEMI_STUDIO_RENDER_THREAD=0 runs it on the UI thread instead.
+        const char* threaded = std::getenv("NEMI_STUDIO_RENDER_THREAD");
         renderThread_ = std::make_unique<StudioRenderThread>([this] { renderSceneFrame(); }, !(threaded && std::string(threaded) == "0"));
     }
     if (!preview_) {
-        const char* continuous = std::getenv("AIVERSE_STUDIO_CONTINUOUS_REDRAW");
+        const char* continuous = std::getenv("NEMI_STUDIO_CONTINUOUS_REDRAW");
         const bool always = continuous && std::string(continuous) == "1";
         const bool composite = htmlComposite_;
         renderThread_->invoke([&] {
@@ -2090,7 +2090,7 @@ void StudioHost::ensureScene() {
             created->setBakedSceneEnabled(showSceneBake_);
             created->setOrientationGizmo(!composite);
             // Interactive viewport: redraw on change only, debounce lighting rebuilds.
-            // AIVERSE_STUDIO_CONTINUOUS_REDRAW=1 restores drawing every tick.
+            // NEMI_STUDIO_CONTINUOUS_REDRAW=1 restores drawing every tick.
             created->setContinuousRedraw(always);
             preview_ = std::move(created);
         });
@@ -2163,7 +2163,7 @@ void StudioHost::publishBuildingPanelFrame(){
     buildingPreviewPending_=false;
     // A delayed reply is no longer inside its initiating WebView callback.
     // Bridge request IDs are window-scoped; broadcast the addressed reply.
-    if(*alive_)platform_.evaluateScript("window.__aiverseReceive && window.__aiverseReceive("+reply->dump(-1)+");",false);
+    if(*alive_)platform_.evaluateScript("window.__nemiReceive && window.__nemiReceive("+reply->dump(-1)+");",false);
 }
 void StudioHost::retireBuildingPanelPreview(){
     buildingPreviewActive_=false;
@@ -2180,7 +2180,7 @@ void StudioHost::tickFx() {
     if(!fxPlacement_.visible || !platform_.surfaceDrawable(StudioSurface::Fx))return;
     try {
         if(!renderThread_) {
-            const char* threaded=std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+            const char* threaded=std::getenv("NEMI_STUDIO_RENDER_THREAD");
             renderThread_=std::make_unique<StudioRenderThread>(
                 [this]{renderSceneFrame();},!(threaded&&std::string(threaded)=="0"));
         }
@@ -2208,7 +2208,7 @@ void StudioHost::tickFx() {
             });
         });
     } catch(const std::exception& ex) {
-        platform_.log(std::string("AIVERSE independent FX GPU view: ")+ex.what());
+        platform_.log(std::string("Nemi independent FX GPU view: ")+ex.what());
         ViewportRect hidden;NativeViewportPlacement none;
         (void)platform_.placeSurface(StudioSurface::Fx,hidden,none);
         fxPlacement_={};fxSurfaceVisible_=false;
@@ -2481,7 +2481,7 @@ void StudioHost::tick() {
             if(!status)return false;
             if(*status && session_->workspace().project.dir==player.project){
                 if(player.mode=="standalone"){
-                    const auto message="AiverseGame exited with code "+std::to_string(*status);
+                    const auto message="NemiGame exited with code "+std::to_string(*status);
                     session_->workspace().log("play",message,true);
                     sendEvent("standalonePlay.error",message);
                     return true;
@@ -2545,7 +2545,7 @@ void StudioHost::tick() {
         else if (session_->splineEdit().empty()) splineCache_ = Json();
         rebuildOverlay();
     }
-    editor::physis_remote::link().poll(::aiverse::net::nowMs());
+    editor::physis_remote::link().poll(::nemi::net::nowMs());
     tickAgentScreenshot();
     pollAgentRequests();
     finishLensCapture();
@@ -2571,7 +2571,7 @@ void StudioHost::tick() {
             if(lightingSurface_.renderer)onScene([&]{lightingSurface_.renderer.reset();});
         } else try {
             if(!renderThread_){
-                const char* threaded=std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+                const char* threaded=std::getenv("NEMI_STUDIO_RENDER_THREAD");
                 renderThread_=std::make_unique<StudioRenderThread>([this]{renderSceneFrame();},!(threaded&&std::string(threaded)=="0"));
             }
             const double seconds=platform_.now()-weatherStart_;
@@ -2878,7 +2878,7 @@ void StudioHost::publishSceneFrame(const FrameOutputs& out) {
 }
 void StudioHost::failScene(const std::string& message) {
     closeSceneMarkup();
-    platform_.log("AIVERSE native Scene failed: " + message);
+    platform_.log("Nemi native Scene failed: " + message);
     sendEvent("viewport.error", message);
     readyEmitted_ = false;
     placement_.visible = false;
@@ -2896,7 +2896,7 @@ void StudioHost::failScene(const std::string& message) {
     }
     textureGraphWork_=false;textureGraphScope_.clear();textureGraphError_.clear();
     try { onScene([&] { preview_.reset(); }); }
-    catch (const std::exception& e) { platform_.log(std::string("AIVERSE native Scene release failed: ") + e.what()); }
+    catch (const std::exception& e) { platform_.log(std::string("Nemi native Scene release failed: ") + e.what()); }
 }
 void StudioHost::publishCamera(const StudioScene::CameraState& camera) {
     if (!htmlComposite_) return;
@@ -3089,7 +3089,7 @@ void StudioHost::moveEnd() {
         params.set("key",Json::string("placement"));params.set("value",commit->surfacePlacement);
         if(commit->expectedRevision)params.set("expectedRevision",Json::number(int64_t(*commit->expectedRevision)));
         const auto outcome=request("studio.setProperty",params);
-        if(outcome.has("error"))platform_.log("AIVERSE planet move: "+outcome.getStr("error"));
+        if(outcome.has("error"))platform_.log("Nemi planet move: "+outcome.getStr("error"));
         else sendEvent("document.changed","");
         return;
     }
@@ -3144,7 +3144,7 @@ void StudioHost::moveEnd() {
         set.set("values", values);
         if(commit->expectedRevision)set.set("expectedRevision",Json::number(int64_t(*commit->expectedRevision)));
         const auto outcome = request("studio.setProperties", set);
-        if (outcome.has("error")) platform_.log("AIVERSE transform: " + outcome.getStr("error"));
+        if (outcome.has("error")) platform_.log("Nemi transform: " + outcome.getStr("error"));
     }
     onScene([&] { preview_->clearTransformPreview(); });
     sendEvent("document.changed", "");
@@ -3183,7 +3183,7 @@ void StudioHost::selectionAction(const std::string& method) {
     if (list.size() == 0) return;
     params.set("entityIds", list);
     const auto outcome = request(method.c_str(), params);
-    if (outcome.has("error")) { platform_.log("AIVERSE " + method + ": " + outcome.getStr("error")); return; }
+    if (outcome.has("error")) { platform_.log("Nemi " + method + ": " + outcome.getStr("error")); return; }
     sendEvent("document.changed", "");
     sendEvent("selection.changed", "");
 }
@@ -3768,7 +3768,7 @@ bool StudioHost::worldProcessDrag(int phase,double x,double y,
                 wpDrag_={};
                 if(params){
                     const auto reply=request("studio.op",std::move(*params));
-                    if(reply.has("error"))platform_.log("AIVERSE planet gravity: "+reply.getStr("error"));
+                    if(reply.has("error"))platform_.log("Nemi planet gravity: "+reply.getStr("error"));
                     else sendEvent("document.changed","");
                 }
             }
@@ -3781,7 +3781,7 @@ bool StudioHost::worldProcessDrag(int phase,double x,double y,
             wpDrag_={};
             if(params){
                 const auto reply=request("studio.worldProcessAreaSet",std::move(*params));
-                if(reply.has("error"))platform_.log("AIVERSE planet region: "+reply.getStr("error"));
+                if(reply.has("error"))platform_.log("Nemi planet region: "+reply.getStr("error"));
                 else sendEvent("document.changed","");
             }
         }
@@ -4820,7 +4820,7 @@ bool StudioHost::sceneKey(StudioSceneKey key, bool down, StudioSceneMods mods, u
 }
 
 // ---------------------------------------------------------------- bridge
-// Assets panel thumbnails, cached outside the project (<cache>/AIVERSE/thumbnails): images are scaled here,
+// Assets panel thumbnails, cached outside the project (<cache>/Nemi/thumbnails): images are scaled here,
 // models are rendered offscreen by the Scene (asset.thumbnail event).
 Json StudioHost::assetThumbnail(const std::string& path) {
     const auto& ws = session_->workspace();
@@ -4840,7 +4840,7 @@ Json StudioHost::assetThumbnail(const std::string& path) {
         hash ^= uint8_t(c);
         hash *= 1099511628211ull;
     }
-    const fs::path dir = platform_.cacheDir() / "AIVERSE" / "thumbnails";
+    const fs::path dir = platform_.cacheDir() / "Nemi" / "thumbnails";
     fs::create_directories(dir, ec);
     char name[32];
     std::snprintf(name, sizeof name, "%016llx.png", (unsigned long long)hash);
@@ -7108,7 +7108,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                             const auto record=localMarkupHistory(project).load(id);
                             Json bundle=Json::object();
                             bundle.set("schema",Json::number(int64_t(1)));
-                            bundle.set("kind",Json::string("aiverse-markup-feedback"));
+                            bundle.set("kind",Json::string("nemi-markup-feedback"));
                             bundle.set("recordId",Json::string(id));
                             bundle.set("surface",Json::string(record.surface));
                             bundle.set("text",Json::string(record.text));
@@ -7134,7 +7134,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             throw std::runtime_error("MARKUP Game project or runtime changed");
         const auto action=params.getStr("action");
         Json result=Json::object();
-#if !defined(NDEBUG) && defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
+#if !defined(NDEBUG) && defined(NEMI_STUDIO_MARKUP_LOCAL_OBJECT)
         const bool sameView=sender&&sender==gameMarkupOwner_;
         const auto scopeCurrent=[&] {
             if(!game_||!gameMarkupScope_||!game_->markupActive()||
@@ -7193,11 +7193,11 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             gameMarkupOwner_=sender;
             gameMarkupDelivery_.clear();
             gameMarkupOutcomeArchive_.reset();
-#if defined(AIVERSE_STUDIO_MARKUP_BUILD_SHA)
+#if defined(NEMI_STUDIO_MARKUP_BUILD_SHA)
             if(gameMarkupLaunchHash_&&gameMarkupLaunchProject_==session_->workspace().project.dir) {
                 const auto current=markupProjectHash(gameMarkupLaunchProject_);
                 const auto nonce=markupSessionNonce();
-                if(current&&nonce)gameMarkupScope_=markupNativeScope(AIVERSE_STUDIO_MARKUP_BUILD_SHA,
+                if(current&&nonce)gameMarkupScope_=markupNativeScope(NEMI_STUDIO_MARKUP_BUILD_SHA,
                     *gameMarkupLaunchHash_,*current,*nonce,game_->runtimeEpoch());
             }
 #endif
@@ -7223,7 +7223,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                 if(!game_->endMarkupCapture())throw std::runtime_error("Game owner refused to resume. Retry Close or Stop the game.");
             } else {
                 if(!game_->renewMarkupLease(lease))throw std::runtime_error("MARKUP lease expired");
-#if !defined(NDEBUG) && defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
+#if !defined(NDEBUG) && defined(NEMI_STUDIO_MARKUP_LOCAL_OBJECT)
                 const bool transactionActive=game_->markupObjectStatus().getBool("active");
                 if(action=="objectPreview") {
                     requireLocal();
@@ -7390,7 +7390,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                         result.set("image",Json::string("data:image/png;base64,"+editor::base64Encode(png)));
                         result.set("width",Json::number(int64_t(image->width)));
                         result.set("height",Json::number(int64_t(image->height)));
-#if !defined(NDEBUG) && defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
+#if !defined(NDEBUG) && defined(NEMI_STUDIO_MARKUP_LOCAL_OBJECT)
                         if(sameView)(void)gameMarkupDelivery_.record(sender,lease,frame->key);
 #endif
                     } else if(action=="preview") {
@@ -7492,7 +7492,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         // Status remains visible during a pending/failed verified readback.
         // No publication route is enabled by this read-only response.
         result.set("objectTransaction",game_->markupObjectStatus());
-#if defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
+#if defined(NEMI_STUDIO_MARKUP_LOCAL_OBJECT)
         result.set("objectOutcomeAvailable",Json::fromBool(outcomeAvailable()));
         result.set("objectOutcomeFrameAvailable",Json::fromBool(outcomeFrameAvailable()));
         result.set("objectScopeAvailable",Json::fromBool(gameMarkupOwner_==sender&&sender&&gameMarkupScope_&&
@@ -7756,7 +7756,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         const std::string name = params.getStr("name"), templ = params.getStr("template");
         if (name.empty() || name.size() > 120) { sendError(req["id"], "Give the project a name"); return true; }
         bool known = false;
-        if (editor::isCatalogTemplate(templ)) {   // a catalog template package: its id is checked by aiverse_pkg.py
+        if (editor::isCatalogTemplate(templ)) {   // a catalog template package: its id is checked by nemi_pkg.py
             known = templ.size() > 4 && templ.size() < 70 &&
                     templ.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-", 4) == std::string::npos;
         }
@@ -7793,7 +7793,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         const int64_t requestId = req["id"].integer();
         const auto& ws = session_->workspace();
         if ((ws.map.dirty || ws.project.rulesDirty || ws.project.manifestDirty) &&
-            !platform_.confirmDiscardChanges("Discard unsaved AIVERSE changes?",
+            !platform_.confirmDiscardChanges("Discard unsaved Nemi changes?",
                 "Opening another project discards unsaved map and project changes.", "Discard and Open")) {
             sendProjectCancelled(requestId);
             return true;
@@ -8010,7 +8010,7 @@ void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
     markupAgentReview_.retire(sender);
     markupRecheckReview_.retire(sender);
     markupFreshArmReview_.retire(sender);markupFreshRecheck_.retire(sender);markupRetentionReview_.retire(sender);
-#if !defined(NDEBUG) && defined(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
+#if !defined(NDEBUG) && defined(NEMI_STUDIO_MARKUP_LOCAL_OBJECT)
     if(sender&&gameMarkupOwner_==sender){
         gameMarkupOwner_=0;gameMarkupPreview_.reset();gameMarkupScope_.reset();gameMarkupDelivery_.clear();gameMarkupOutcomeArchive_.reset();
         if(game_&&game_->markupActive())(void)game_->endMarkupCapture();
@@ -8337,7 +8337,7 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
     if (json.size() > 1024 * 1024) return;
     Json req;
     try { req = Json::parse(json); }
-    catch (const std::exception& e) { platform_.log(std::string("AIVERSE bridge: bad message: ") + e.what()); return; }
+    catch (const std::exception& e) { platform_.log(std::string("Nemi bridge: bad message: ") + e.what()); return; }
     try {
         // Reserved views must use the dedicated direct-reply entry point,
         // never the shell route even when the grant is revoked.
@@ -8592,7 +8592,7 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
                 const bool publishing = importedClip ? params["model"].isString() : sourceModel ? (params["model"].isString()||params["type"].isString()) : (gpuEmitter || effectFile) ? params["source"].isString() : params["document"].isObject();
                 if (!renderThread_) {
                     if (!publishing) throw std::runtime_error("Open the attachment preview first");
-                    const char* threaded = std::getenv("AIVERSE_STUDIO_RENDER_THREAD");
+                    const char* threaded = std::getenv("NEMI_STUDIO_RENDER_THREAD");
                     renderThread_ = std::make_unique<StudioRenderThread>([this] { renderSceneFrame(); },
                         !(threaded && std::string(threaded) == "0"));
                 }
@@ -8662,9 +8662,9 @@ void StudioHost::handleMessage(const std::string& json,StudioPreviewWebOwners::V
         afterSessionReply(req, reply);
     } catch (const std::exception& e) {
         // Every request with an id gets an answer: the UI waits for it (there is no RPC timeout).
-        platform_.log(std::string("AIVERSE bridge exception: ") + e.what());
+        platform_.log(std::string("Nemi bridge exception: ") + e.what());
         if (req["id"].isNumber() && req["id"].integer() != 0) sendError(req["id"], e.what());
     }
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

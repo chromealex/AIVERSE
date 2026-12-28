@@ -1,6 +1,6 @@
 #pragma once
 #include "LiveOpsInternal.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 Json matchmake(Call &);
 Json ratings(Call &);
-} // namespace aiverse::meta::live
+} // namespace nemi::meta::live

@@ -2,7 +2,7 @@
 #include "PhysisSnowContacts.h"
 #include "../sim/Simulation.h"
 
-namespace aiverse::physis {
+namespace nemi::physis {
 // Setup-only opt-in. The owner tick and column reader are immutable host
 // callbacks, reused during staged save validation. Existing snow schemas
 // remain unchanged when this feature is disabled.
@@ -47,4 +47,4 @@ inline void registerSnowContactPersistence(Simulation& sim,SnowContactConfig cfg
             return valid?true:fail();
         });
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

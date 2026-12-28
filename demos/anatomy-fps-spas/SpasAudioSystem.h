@@ -1,5 +1,5 @@
 #pragma once
-// Self-contained procedural 3D audio bank built on AIVERSE's canonical AudioEngine (miniaudio/WASAPI).
+// Self-contained procedural 3D audio bank built on Nemi's canonical AudioEngine (miniaudio/WASAPI).
 // Registers 23 spatial/2D sound entries and installs 44.1 kHz PCM clips from SpasAudioSynths.
 
 #include "SpasAudioSynths.h"
@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 class SpasAudioSystem final {
 public:
@@ -151,4 +151,4 @@ private:
     bool muted_ = false;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

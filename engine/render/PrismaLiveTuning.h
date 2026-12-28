@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline bool prismaLiveParameter(PrismaType type,std::string_view name) noexcept {
     using T=PrismaType;
     switch(type){
@@ -473,4 +473,4 @@ private:
     std::optional<PrismaStackLiveTarget> stackObserved_;
     bool stackPending_=false;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

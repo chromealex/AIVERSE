@@ -2,7 +2,7 @@
 
 Native assets such as TerrainData stay binary even under Force Text. Editor-saved files carry a
 type tree, so every field is decoded by name without a Unity runtime. Files without a type tree
-(player builds) are rejected: use tools/importers/unity_project/editor/AiverseTerrainExport.cs.
+(player builds) are rejected: use tools/importers/unity_project/editor/NemiTerrainExport.cs.
 """
 import struct
 from array import array

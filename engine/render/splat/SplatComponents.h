@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 struct SplatScene {
     std::string path;                       // content-relative path of the scan
@@ -56,4 +56,4 @@ inline mat4 splatSceneWorld(const SplatScene& s, float3 position, float3 facing)
            splatSceneLocal(s);
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

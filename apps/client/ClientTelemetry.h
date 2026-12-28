@@ -6,10 +6,10 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::gfx { class Device; }
-namespace aiverse::telemetry { class Session; }
+namespace nemi::gfx { class Device; }
+namespace nemi::telemetry { class Session; }
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class ClientTelemetry {
 public:
@@ -32,4 +32,4 @@ private:
     bool thermalHot_ = false;
 };
 
-}  // namespace aiverse::client
+}  // namespace nemi::client

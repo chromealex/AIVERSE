@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 enum class TreeLOD : uint8_t { High, Medium, Low, Impostor };
 enum class CrownShape : uint8_t { Broadleaf, Conifer, Columnar };
@@ -322,6 +322,6 @@ inline TreeSkeleton generateTree(const TreeProfile& profile,
     return generateTree(profile, instance.key, lod);
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave
 
 #include "engine/world/TerraWeaveArborGrownTree.h"

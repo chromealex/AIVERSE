@@ -5,7 +5,7 @@
 #include "engine/world/TerraWeaveCavernsEntrances.h"
 #include <cmath>
 #include <limits>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct ShaftVertexCm {
     double x=0,y=0,z=0;
 };
@@ -46,4 +46,4 @@ ShaftSurface makeEntranceShaftSurface(const Entrance& entrance,HeightAt heightAt
     }
     return out;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

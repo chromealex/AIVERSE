@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-using namespace aiverse;
+using namespace nemi;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 int main(){
     try{

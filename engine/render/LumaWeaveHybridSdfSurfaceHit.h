@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfClipTrace.h"
 #include "LumaWeaveHybridSdfGpuRefine.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline constexpr char sdfSurfaceSampleBody[]=R"S(
   for(uint l=0u;l<counts.y;++l){
    Level level=levels[l];uint page;vec3 local;
@@ -82,7 +82,7 @@ layout(std140,binding=8) uniform Params{uvec4 counts,limits;vec4 settings;};
 )S")+sdfUnifiedSampleGLSL()+sdfClipLookupGLSL()+sdfGpuRefineGLSL()+"\nvec2 sampleSigned(vec3 p){\n"+sdfSurfaceSampleBody+"}\n#define SAMPLE(p) sampleSigned(p)\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+sdfSurfaceHitBody+"}";
 }
 inline std::string sdfSurfaceHitMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Ray{float4 originMax,directionEpsilon;};
 struct Hit{float4 distanceValue;uint4 status;};
@@ -98,7 +98,7 @@ struct Params{uint4 counts,limits;float4 settings;};
 #define uvec3 uint3
 #define uvec4 uint4
 inline float2 sampleSigned(float3 p,const device uint* words,const device Level* levels,const device Page* pages,const device uint4* identities,const device uint* expectedRevisions,uint4 counts,uint4 limits,float4 settings){
-)S"+sdfSurfaceSampleBody+AIVERSE_MSL_SOURCE(R"S(
+)S"+sdfSurfaceSampleBody+NEMI_MSL_SOURCE(R"S(
 }
 #define SAMPLE(p) sampleSigned(p,words,levels,pages,identities,expectedRevisions,counts,limits,settings)
 kernel void refineClip(const device uint* words [[buffer(0)]],const device Ray* rays [[buffer(1)]],device Hit* hits [[buffer(2)]],const device Level* levels [[buffer(3)]],const device Page* pages [[buffer(4)]],const device uint4* identities [[buffer(5)]],const device uint* expectedRevisions [[buffer(6)]],constant Params& u [[buffer(8)]],uint i [[thread_position_in_grid]]){

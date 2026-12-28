@@ -13,7 +13,7 @@
 #include "engine/game/DeformationMotion.h"
 #include "GameTerrainSurface.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -592,7 +592,7 @@ void Rts2DView::emit(const SpriteLook& L, float3 ground, float3 facing, int act,
 }
 
 void Rts2DView::addObject(const SceneObject& o, float groundY, const EntityFxValues* fx, const std::shared_ptr<const SpriteDeformation>* overrideMesh) {
-    struct Acc {   // AIVERSE_SPRITE_STATS
+    struct Acc {   // NEMI_SPRITE_STATS
         double& ms; std::chrono::steady_clock::time_point t;
         ~Acc() { ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
     } acc{cpuMs_, std::chrono::steady_clock::now()};
@@ -680,8 +680,8 @@ void Rts2DView::submit(Renderer3D& r, const MapGrid& grid, float lh) {
         preparedGpuFrame_=true;
     }
     const bool prepared=preparedGpuFrame_;
-    // AIVERSE_SPRITE_STATS=1: quads / shadow casters / CPU time of the sprite queueing, every 60 frames
-    static const bool printStats = std::getenv("AIVERSE_SPRITE_STATS") != nullptr;
+    // NEMI_SPRITE_STATS=1: quads / shadow casters / CPU time of the sprite queueing, every 60 frames
+    static const bool printStats = std::getenv("NEMI_SPRITE_STATS") != nullptr;
     if (printStats && frame_ % 60 == 0) {
         std::fprintf(stderr, "[sprites] quads %zu casters %zu cpu %.2f ms/frame\n", batch_.size(), batch_.casterCount(), cpuMs_ / 60.0);
         cpuMs_ = 0;
@@ -883,4 +883,4 @@ bool Rts2DView::hit(const Camera& cam, const SceneObject& o, float groundY, floa
     return !(pos && neg);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

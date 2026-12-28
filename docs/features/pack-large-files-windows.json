@@ -74,7 +74,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Focused AppleClang Mac run with unchanged test sources. The full aiverse_tests suite also passed on Windows MSVC and Linux x64 GCC, which report suite totals only. The Mac test does not execute the Windows seek implementation.",
+      "note": "Focused AppleClang Mac run with unchanged test sources. The full nemi_tests suite also passed on Windows MSVC and Linux x64 GCC, which report suite totals only. The Mac test does not execute the Windows seek implementation.",
       "evidence": [
         "docs/agent-handoffs/pack-large-files-windows-initial.md",
         "docs/evidence/host-builds-619.json",

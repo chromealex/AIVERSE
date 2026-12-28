@@ -5,7 +5,7 @@
 #include "engine/render/Model.h"
 #include "engine/render/Animation.h"
 #include "engine/data/Json.h"
-#ifdef AIVERSE_BIM_REPLAY_CAPTURE
+#ifdef NEMI_BIM_REPLAY_CAPTURE
 #include "engine/render/CameraPng.h"
 #include "engine/render/HeadlessModelFrame.h"
 #endif
@@ -20,8 +20,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace fs=std::filesystem;
 static void check(bool accepted,const char* why){if(!accepted)throw std::runtime_error(why);}
 static std::string read(const fs::path& path,size_t limit){
@@ -53,9 +53,9 @@ static Pose at(const Model& model,size_t i){
 }
 int main(int argc,char** argv){
     try{
-        check(argc==3||argc==4,"Usage: aiverse_bim_lift_replay_check <recording.glb> <trace.json> [new-capture-dir]");
-#ifndef AIVERSE_BIM_REPLAY_CAPTURE
-        check(argc==3,"CPU capture not built; enable AIVERSE_BUILD_TOOLS");
+        check(argc==3||argc==4,"Usage: nemi_bim_lift_replay_check <recording.glb> <trace.json> [new-capture-dir]");
+#ifndef NEMI_BIM_REPLAY_CAPTURE
+        check(argc==3,"CPU capture not built; enable NEMI_BUILD_TOOLS");
 #endif
         const auto trace=Json::parse(read(argv[2],16u*1024u*1024u));
         check(trace.getStr("format")=="hospital-native-lift-trace"&&
@@ -114,7 +114,7 @@ int main(int argc,char** argv){
                 !frame.getBool("riding")&&frame.getInt("queuedTrips")==0;
         }
         check(rode&&finished,"Trace does not end with completed rider trip");
-#ifdef AIVERSE_BIM_REPLAY_CAPTURE
+#ifdef NEMI_BIM_REPLAY_CAPTURE
         if(argc==4){
             const fs::path dir=argv[3];
             check(fs::create_directory(dir),"Capture directory must be new");

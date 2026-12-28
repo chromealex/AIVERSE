@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include <iostream>
 
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main() {
     Settings s;
     s.minYcm=-50000; s.maxYcm=0;

@@ -7,7 +7,7 @@
 #include <string>
 #include <unordered_set>
 
-using namespace aiverse::vivid;
+using namespace nemi::vivid;
 namespace {
 void check(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);

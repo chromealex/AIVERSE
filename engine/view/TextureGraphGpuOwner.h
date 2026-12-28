@@ -25,7 +25,7 @@
 #include <memory>
 #include <optional>
 
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 class TextureGraphGpuOwner {
     gpu::TextureRequestQueue pendingRequests_;
     using RequestTicket = decltype(gpu::TextureRequestQueue::Entry::ticket);
@@ -1195,4 +1195,4 @@ public:
     }
     void shutdownAfterIdle(gfx::Device& dev){lastOutputReceipt_.reset();pendingOutputReceipt_.reset();clearQueue();discard("cancelled","owner shutdown");if(dev.gpuHealthy())release(dev,true);else abandon();}
 };
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

@@ -1,13 +1,13 @@
 #include "tests/ecs_library_access_check.h"
-#include "aiverselib/mechanics/NexusHeat.h"
-#include "aiverselib/systems/OathInventory.h"
-#include "aiverselib/systems/Glyph.h"
-#include "aiverselib/world/SocietyForensics.h"
+#include "nemilib/mechanics/NexusHeat.h"
+#include "nemilib/systems/OathInventory.h"
+#include "nemilib/systems/Glyph.h"
+#include "nemilib/world/SocietyForensics.h"
 #include <iostream>
 
-using namespace aiverse;
-using namespace aiverse::lib::systems;
-namespace m=aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib::systems;
+namespace m=nemi::lib::mechanics;
 
 static void check(bool result,const char* why){if(!result)throw std::runtime_error(why);}
 

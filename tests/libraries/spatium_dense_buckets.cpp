@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM dense bucket parity failure\n";std::exit(1);}}
 struct Legacy {
     int cell=4,w=0,h=0;

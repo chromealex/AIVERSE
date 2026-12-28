@@ -15,7 +15,7 @@
 #include <tuple>
 #include <utility>
 
-namespace aiverse::roads {
+namespace nemi::roads {
 
 using namespace render;
 
@@ -225,7 +225,7 @@ private:
     void tri(int mat, float3 a, float3 b, float3 c, float2 ua, float2 ub, float2 uc, float3 hint) {
         // Shared View triangle winding/normal policy. Road material
         // eligibility, UVs, surface ownership remain in this host.
-        const auto facing=::aiverse::view::orientTriangleTo(a,b,c,hint);
+        const auto facing=::nemi::view::orientTriangleTo(a,b,c,hint);
         if(!facing.valid)return;
         if(facing.flip) {std::swap(b,c);std::swap(ub,uc);}
         const float3 nrm=facing.normal;
@@ -2363,10 +2363,10 @@ void RoadView::buildUnpublished(gfx::Device& dev,
     // geometry outside the camera's bounds. Never change road coordinates,
     // material slots, surface collisions or lane/traffic geometry.
     //
-    // AIVERSE_RTS_ROAD_CHUNK_MERGE=off (or 0/1) restores legacy chunks;
+    // NEMI_RTS_ROAD_CHUNK_MERGE=off (or 0/1) restores legacy chunks;
     // =2/4 forces that group size; absent/auto enables the bounded policy.
     const int chunkGroup = [&] {
-        const char* value = std::getenv("AIVERSE_RTS_ROAD_CHUNK_MERGE");
+        const char* value = std::getenv("NEMI_RTS_ROAD_CHUNK_MERGE");
         if (value) {
             if (std::strcmp(value, "off") == 0 ||
                 std::strcmp(value, "0") == 0 || std::strcmp(value, "1") == 0) return 1;
@@ -2944,4 +2944,4 @@ void RoadView::drawPrepared(Renderer3D& r) {
     }
 }
 
-} // namespace aiverse::roads
+} // namespace nemi::roads

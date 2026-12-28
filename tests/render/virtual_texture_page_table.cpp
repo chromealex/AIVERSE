@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 void require(bool good, const char* reason) {
     if (!good) throw std::runtime_error(reason);

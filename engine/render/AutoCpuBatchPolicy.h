@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct AutoCpuBatchPolicy {
     struct Lane {
         double directMs = 0.0, mdiMs = 0.0;
@@ -65,7 +65,7 @@ struct AutoCpuBatchPolicy {
     }
 };
 
-// Per-pass CPU MDI admission under AIVERSE_BATCH_AUTO. A learning pass asks
+// Per-pass CPU MDI admission under NEMI_BATCH_AUTO. A learning pass asks
 // the policy (exactly one useMdi() call per pass). A non-learning pass that
 // is large enough keeps ordinary CPU MDI (as without AUTO); only workloads
 // below the conservative small-item threshold stay on the direct path.
@@ -76,4 +76,4 @@ inline bool autoCpuMdiPermit(AutoCpuBatchPolicy& policy, bool autoMode,
     if (learning) return policy.useMdi(phase, items);
     return items >= minimumItems;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -50,7 +50,7 @@ root = Path("build/merge-stage3-diagnostics")
 paths = subprocess.check_output(
     ["git", "diff", "--name-only", "--diff-filter=U", "-z"]
 ).decode("utf-8").strip("\0").split("\0")
-out = root / "aiverse-texture-stage3-conflicts.zip"
+out = root / "nemi-texture-stage3-conflicts.zip"
 with ZipFile(out, "w", ZIP_DEFLATED) as arc:
     for path in paths:
         file = Path(path)

@@ -3,7 +3,7 @@
 #include "../data/Json.h"
 #include <functional>
 #include <memory>
-namespace aiverse::render {
+namespace nemi::render {
 struct AnimationParameters;
 struct IKHit { float3 point{},normal{0,1,0};float depth=0;uint64_t surface=0; };
 // Queries use world coordinates. Hosts own callbacks; the solver never changes collision/game state.

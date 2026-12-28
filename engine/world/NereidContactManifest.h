@@ -6,7 +6,7 @@
 #include "engine/world/nereid/NereidRiverGrade.h"
 #include "engine/world/nereid/NereidVortices.h"
 
-namespace aiverse::world::nereid_manifest_detail {
+namespace nemi::world::nereid_manifest_detail {
 inline Real coordinate(const Json& j,const char* field,Real max=100000_fx) {
     if(!j.isNumber() || j.fx() < -max || j.fx() > max)
         throw JsonError(std::string("nereidWater.")+field+": invalid number");
@@ -135,4 +135,4 @@ void readContact(const Json& j, Surface& s, lib::nereid::WaterRiverGradeComponen
         if(!validWaterRiverGrade(grade))throw JsonError("nereidWater.grade invalid");
     }
 }
-} // namespace aiverse::world::nereid_manifest_detail
+} // namespace nemi::world::nereid_manifest_detail

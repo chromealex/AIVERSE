@@ -26,7 +26,7 @@
 #include "../core/Archive.h"
 #include <algorithm>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct ActivityAnchor {
     Vec3 position{};                          // Fixed world metres (x/z used)
@@ -112,4 +112,4 @@ inline Entity addActivityAnchor(World& world, Vec3 position, Real radiusMeters) 
     return e;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

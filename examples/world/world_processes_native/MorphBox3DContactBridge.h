@@ -15,7 +15,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 
 struct MorphContactConfig {
     // Quantized spring/velocity impulse for each m/s of closing speed.
@@ -195,4 +195,4 @@ inline physics::BodyDesc makeMorphProxyBox(
     return body;
 }
 
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

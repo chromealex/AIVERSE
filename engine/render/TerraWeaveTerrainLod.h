@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct TerrainPatchLodLevel {
     uint32_t stride=0,triangles=0;
     float errorMetres=0,maxPixels=0;
@@ -149,4 +149,4 @@ inline std::vector<TerrainPatchLodLevel> appendTerrainPatchLods(
     for(size_t i=0;i<extraMeshes.size();++i){model.meshes[0].lods.push_back({int(model.meshes.size()),report[i].maxPixels});model.meshes.push_back(std::move(extraMeshes[i]));}
     model.batching.independentShadowLod=true;model.batching.autoLod=false;model.markGeometryChanged();model.finalize();return report;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 struct AnimationSignificanceComponent {
     // Supplied by camera/visibility host. Approximate on-screen object height.
     float pixels = 0.f;
@@ -91,4 +91,4 @@ inline AnimationBudgetStats assignAnimationBudgets(
     }
     return stats;
 }
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

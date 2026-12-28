@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "../gfx/Gfx.h"
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline constexpr char resolveBody[]=R"S(
  if(any(GE(p,u.xy))) return;
  vec4 hit=LOAD_HIT(p);
@@ -34,7 +34,7 @@ void main(){uvec2 p=gl_GlobalInvocationID.xy;
 )S")+resolveBody+"}";
 }
 inline std::string resolveMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3

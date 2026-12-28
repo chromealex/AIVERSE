@@ -1,6 +1,6 @@
 # “制作游戏”向导
 
-一个窗口（项目中心 → **制作游戏**，或 **项目 → 制作游戏…**）或一次 MCP 调用（`game_make`）即可生成一个带 `.aiverse` 的完整游戏项目：
+一个窗口（项目中心 → **制作游戏**，或 **项目 → 制作游戏…**）或一次 MCP 调用（`game_make`）即可生成一个带 `.nemi` 的完整游戏项目：
 按想法选出的模板游戏、用户的美术 / 模型 / 音乐 / 音效、强制新手教程地图、对局中的轻提示、生成的关卡、元游戏（菜单、升级、商店、
 每日奖励、个人资料、设置、结算）、按需添加的内购和广告、多语言、品牌形象，以及用机器人进行的检查。它写出的所有内容都是普通的游戏数据，
 之后可以随意修改。
@@ -12,7 +12,7 @@
 
 | 分组 | 键 |
 |---|---|
-| 内容 | `artDir`（文件夹：png/jpg/tga、glb/gltf/obj/fbx、wav/ogg/mp3/flac、ttf/otf、md/txt），`artUrl`（单个文件或 .zip / .tar.gz；用系统 curl 下载到 `~/.aiverse/wizard/<时间>`） |
+| 内容 | `artDir`（文件夹：png/jpg/tga、glb/gltf/obj/fbx、wav/ogg/mp3/flac、ttf/otf、md/txt），`artUrl`（单个文件或 .zip / .tar.gz；用系统 curl 下载到 `~/.nemi/wizard/<时间>`） |
 | 想法 | `idea`（任意语言；文件夹里的 .md/.txt 也会被读取），`genre`（模板 id 或 `auto`），`features`（economy base army garrison lanes waves territory heroes spells survival planets 2d casual portrait scifi modern） |
 | 项目 | `title`、`location`、`studio`（bundle id `com.<studio>.<slug>`）、`version`、`orientation`、`languages`、`platforms`、`seed` |
 | 教程 | `tutorial`（`both` / `hard` / `soft` / `none`）、`tutorialForced`、`tutorialSkippable`、`tutorialDim`、`hints` |
@@ -54,10 +54,10 @@
 重建项目：类型、属性、阵营、机制（先用 `rules_schema` 中现成的数据块，不确定时用 `skill_intent` / `skill_search` 查找；没有时才用 Lua；`encounters` 的首领只控制怪物玩家的单位和野怪）、地图、胜利条件、文本；随后用 `rules_lint`、`map_validate`、`match_run` 检查，并在
 WIZARD.md 中写入 “## Агент: что сделано”。
 
-- 连接：向导显示与 Agent 窗口相同的“连接 AI 智能体”面板（`EditorMcpConnect.*`、`core/McpInstall.h`）：点一下就把 aiversemcp 写入
+- 连接：向导显示与 Agent 窗口相同的“连接 AI 智能体”面板（`EditorMcpConnect.*`、`core/McpInstall.h`）：点一下就把 nemimcp 写入
   客户端配置，同一个连接两边共用。
 - 从编辑器启动（`core/WizardAgent.*`，通过用户的登录 shell 运行以便找到 CLI）：Claude Code
-  `claude -p --output-format stream-json --allowedTools mcp__aiverse` 和 Codex CLI `codex exec --full-auto`，任务通过 stdin 传入，
+  `claude -p --output-format stream-json --allowedTools mcp__nemi` 和 Codex CLI `codex exec --full-auto`，任务通过 stdin 传入，
   工作目录为项目文件夹。CLI 会在 PATH、常见安装目录、用户的 shell 以及桌面应用内部查找（Claude Code 位于
   `~/Library/Application Support/Claude/claude-code/<version>/…/claude.app`，Codex 位于 `ChatGPT.app/Contents/Resources/codex-cli`）。
   进度显示在活动动态（Agent 窗口）、状态栏和向导页面（停止按钮）；完整日志在 `logs/wizard-agent-<时间>.log`。
@@ -68,7 +68,7 @@ WIZARD.md 中写入 “## Агент: что сделано”。
 - 规格中的 `ai`（按语言的文本：标语、简介、类型、资源、货币、升级、关卡）让自行调用 `game_make` 的智能体可以传入游戏的名称和文本。
 
 编辑器 Game 视图中的教程：编辑器没有显示步骤面板的游戏 UI，因此视图脚本发送 `wiz_tut_off`，教程地图在那里按普通对局运行。面板、箭头和
-指令过滤在游戏客户端（AiverseGame、构建版本）中生效。编辑器打开的是第一关，而不是教程。
+指令过滤在游戏客户端（NemiGame、构建版本）中生效。编辑器打开的是第一关，而不是教程。
 
 ## 检查
 

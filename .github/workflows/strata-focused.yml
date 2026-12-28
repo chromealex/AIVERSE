@@ -30,22 +30,22 @@ jobs:
       - name: Configure
         run: >
           cmake -S . -B build/strata-focused
-          -DAIVERSE_BUILD_TESTS=ON
-          -DAIVERSE_BUILD_TOOLS=OFF
-          -DAIVERSE_BUILD_EDITOR=OFF
-          -DAIVERSE_BUILD_STRATA=ON
+          -DNEMI_BUILD_TESTS=ON
+          -DNEMI_BUILD_TOOLS=OFF
+          -DNEMI_BUILD_EDITOR=OFF
+          -DNEMI_BUILD_STRATA=ON
           -DCMAKE_BUILD_TYPE=Release
       - name: Build Strata contracts
         run: >
           cmake --build build/strata-focused
           --target
-          aiverse_strata_builder_tests
-          aiverse_strata_model_adapter_tests
-          aiverse_strata_view_tests
-          aiverse_strata_gpu_scene_tests
-          aiverse_strata_gpu_culling_tests
-          aiverse_strata_render_routing_tests
-          aiverse_strata_portable_tests
+          nemi_strata_builder_tests
+          nemi_strata_model_adapter_tests
+          nemi_strata_view_tests
+          nemi_strata_gpu_scene_tests
+          nemi_strata_gpu_culling_tests
+          nemi_strata_render_routing_tests
+          nemi_strata_portable_tests
           --parallel 4
       - name: Test Strata contracts
         run: >
@@ -57,12 +57,12 @@ jobs:
       - name: Compile real Metal parity fixtures (no GPU execution)
         if: matrix.os == 'macos-15'
         run: |
-          cmake -S . -B build/strata-focused -DAIVERSE_STRATA_METAL_GPU_TESTS=ON
+          cmake -S . -B build/strata-focused -DNEMI_STRATA_METAL_GPU_TESTS=ON
           cmake --build build/strata-focused --target \
-            aiverse_strata_metal_parity \
-            aiverse_strata_metal_raster_parity \
-            aiverse_strata_metal_depth_multiview_parity \
-            aiverse_strata_metal_reflection_material_parity --parallel 4
+            nemi_strata_metal_parity \
+            nemi_strata_metal_raster_parity \
+            nemi_strata_metal_depth_multiview_parity \
+            nemi_strata_metal_reflection_material_parity --parallel 4
 
   # Vulkan remains a supported backend. Linux Mesa Lavapipe supplies a
   # software Vulkan ICD for shader/compute/indirect contract validation;
@@ -81,16 +81,16 @@ jobs:
       - name: Configure full Vulkan backend and STRATA
         run: |
           cmake -S . -B build/strata-vulkan \
-            -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_BUILD_TOOLS=OFF \
-            -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_STRATA=ON \
-            -DAIVERSE_VULKAN=ON \
+            -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_BUILD_TOOLS=OFF \
+            -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_STRATA=ON \
+            -DNEMI_VULKAN=ON \
             -DCMAKE_BUILD_TYPE=Release
       - name: Build native Vulkan kernel contract
         run: |
           cmake --build build/strata-vulkan \
-            --target aiverse_strata_vulkan_kernel_tests \
+            --target nemi_strata_vulkan_kernel_tests \
             --parallel 4
       - name: Run Vulkan compute / indirect / temporal parity via Lavapipe
         shell: bash
@@ -104,4 +104,4 @@ jobs:
             -R '^strata_vulkan_compile$' --output-on-failure --no-tests=error
           # This job promises real compute execution: a loader/device/compute
           # failure must fail CI, not turn an optional CTest skip into green.
-          build/strata-vulkan/aiverse_strata_vulkan_kernel_tests --require-device
+          build/strata-vulkan/nemi_strata_vulkan_kernel_tests --require-device

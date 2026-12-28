@@ -30,7 +30,7 @@ if not __debug__:
 
 with tempfile.TemporaryDirectory() as tmp:
     resources = args.resources.resolve() if args.resources else Path(tmp) / "Resources"
-    for folder, name in (("pkg", "AIVERSE_STUDIO_PKG_TOOLS"), ("studio-plugins", "AIVERSE_STUDIO_PLUGIN_TOOLS")):
+    for folder, name in (("pkg", "NEMI_STUDIO_PKG_TOOLS"), ("studio-plugins", "NEMI_STUDIO_PLUGIN_TOOLS")):
         destination = resources / "tools" / folder
         if not args.resources:
             destination.mkdir(parents=True)
@@ -44,12 +44,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 shutil.copy2(source, target)
     run = lambda *args, **kw: subprocess.run([sys.executable, "-I", "-B", *args], capture_output=True, text=True,
                                              encoding="utf-8", **kw)
-    imported = run("-c", "import sys; sys.path.insert(0, sys.argv[1]); import aiverse_pkg, aiverse_signing",
+    imported = run("-c", "import sys; sys.path.insert(0, sys.argv[1]); import nemi_pkg, nemi_signing",
                    str(resources / "tools" / "pkg"), cwd=tmp)
     assert imported.returncode == 0, imported.stderr
-    env = dict(os.environ, AIVERSE_STUDIO_PLUGIN_HOME=str(Path(tmp) / "home"), AIVERSE_PACKAGES_OFFLINE="1")
-    env.pop("AIVERSE_STUDIO_PLUGIN_CATALOG", None)
-    env.pop("AIVERSE_STUDIO_TRUST_FILE", None)
+    env = dict(os.environ, NEMI_STUDIO_PLUGIN_HOME=str(Path(tmp) / "home"), NEMI_PACKAGES_OFFLINE="1")
+    env.pop("NEMI_STUDIO_PLUGIN_CATALOG", None)
+    env.pop("NEMI_STUDIO_TRUST_FILE", None)
     status = run(str(resources / "tools/studio-plugins/manager.py"), "--json", "status", cwd=tmp, env=env)
     assert status.returncode == 0 and status.stdout.strip(), status.stderr
     result = json.loads(status.stdout)["result"]

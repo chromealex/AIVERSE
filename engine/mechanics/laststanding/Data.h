@@ -20,7 +20,7 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct LastStandingRules{
     LastStandingBounds bounds;SafeZoneDef zone;
     std::optional<InsertionFlightDef> flight;SkydiveDef drop;

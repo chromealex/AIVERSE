@@ -1,7 +1,7 @@
 #include "LiveOpsInternal.h"
 #include "Modules.h"
 #include "engine/core/progression/Loot.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 namespace {
 void merge(Bundle &to, const Bundle &from) {
     for (auto &[k, v] : from)
@@ -54,10 +54,10 @@ Json loot(Call &c) {
     c.pay(bundle(c.def["cost"]), reward);
     return row({{"draws", results}, {"reward", encode(reward)}});
 }
-} // namespace aiverse::meta::live
-namespace aiverse::meta {
+} // namespace nemi::meta::live
+namespace nemi::meta {
 void modules::loot(Modules &m) {
     m.features.insert("loot");
     m.live["loot"] = live::loot;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

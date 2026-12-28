@@ -18,7 +18,7 @@
     "engine/assets/ui/theme.rcss",
     "engine/platform/EnhancedInputPresets.h",
     "engine/world/TriangleCollision.cpp",
-    "skills/ui/aiverse-controls/SKILL.md",
+    "skills/ui/nemi-controls/SKILL.md",
     "tests/libraries/enhanced_input_config_tests.cpp",
     "tests/render/client_controls_frame.cpp",
     "apps/editor/core/Workspace.cpp",
@@ -66,7 +66,7 @@
       "status": "pass",
       "note": "Existing controls recipe documents selectionShortcut.hotkey, command-card overrides, text focus, immobile subjects/passives and platform Quit boundary.",
       "evidence": [
-        "skills/ui/aiverse-controls/SKILL.md"
+        "skills/ui/nemi-controls/SKILL.md"
       ]
     },
     "mcp": {
@@ -170,7 +170,7 @@
       "status": "pass",
       "note": "Controls recipe, demo instructions and game-format reference describe authored hotkeys and standard card behavior.",
       "evidence": [
-        "skills/ui/aiverse-controls/SKILL.md",
+        "skills/ui/nemi-controls/SKILL.md",
         "docs/game-format.md",
         "demos/client-command-controls/README.md"
       ]
@@ -188,7 +188,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-controls"
+      "nemi-controls"
     ],
     "mcp_tools": [
       "game_info",

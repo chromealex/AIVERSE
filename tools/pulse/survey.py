@@ -71,7 +71,7 @@ def requested_gpu(isolated_gl):
 
 
 def gpu_mode(data):
-    # Older surveys always used AIVERSE_PULSE_GPU=1. This records the
+    # Older surveys always used NEMI_PULSE_GPU=1. This records the
     # requested mode only. Timing availability is reported by gpuSamples.
     mode = data.get("gpuMode", "1")
     if mode not in ("1", "isolated"):
@@ -81,13 +81,13 @@ def gpu_mode(data):
 
 def environment(options, frames):
     env = client_environment(int(options["seed"]), frames)
-    env["AIVERSE_PULSE_GPU"] = gpu_mode(options)
+    env["NEMI_PULSE_GPU"] = gpu_mode(options)
     # PlatformLinux can select GLES instead of desktop GL. The extension
     # timer must be enabled before device creation, including on each replay.
-    if env["AIVERSE_PULSE_GPU"] == "isolated" and sys.platform == "linux":
-        env["AIVERSE_GLES_GPU_TIMING"] = "1"
+    if env["NEMI_PULSE_GPU"] == "isolated" and sys.platform == "linux":
+        env["NEMI_GLES_GPU_TIMING"] = "1"
     if "replaySha256" in options:
-        env["AIVERSE_PULSE_REPLAY_SHA256"] = options["replaySha256"]
+        env["NEMI_PULSE_REPLAY_SHA256"] = options["replaySha256"]
     return env
 
 
@@ -164,7 +164,7 @@ def run(args):
     for row, (left, right, z, route) in enumerate(routes):
         path = out / f"lane-{row:02d}.jsonl"
         fly = _fly(route, ceiling)
-        env.update(AIVERSE_CAM_FLY=route, AIVERSE_PULSE_CAPTURE=str(path))
+        env.update(NEMI_CAM_FLY=route, NEMI_PULSE_CAPTURE=str(path))
         proc = subprocess.run(command, env=env, cwd=out, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL, timeout=args.timeout)
         if proc.returncode:

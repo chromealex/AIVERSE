@@ -3,8 +3,8 @@
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include <cstdio>
 #include <cstring>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 int main() {
     std::string error;

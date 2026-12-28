@@ -11,7 +11,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::i18n {
+namespace nemi::i18n {
 
 namespace {
 
@@ -310,4 +310,4 @@ std::vector<FitIssue> estimateFit(const ProjectTables& p, const Table& t, float 
     return out;
 }
 
-} // namespace aiverse::i18n
+} // namespace nemi::i18n

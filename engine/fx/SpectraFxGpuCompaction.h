@@ -13,9 +13,9 @@
 #include "../gfx/Gfx.h"
 #include "SpectraFxGpuEvolution.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kSpectraFxCompactMetal = "";
 #else
 inline constexpr const char* kSpectraFxCompactMetal = R"MSL(
@@ -83,7 +83,7 @@ public:
         release();
         error_.clear();
         // Only Metal implements drawIndexedGpuIndirect of GPU-authored
-        // BufferType::Storage in the currently inspected AIVERSE RHI.
+        // BufferType::Storage in the currently inspected Nemi RHI.
         if (device.info().backend != gfx::Backend::Metal ||
             !device.supportsCompute() || !device.frameSerial() ||
             !device.supports(gfx::PixelFormat::RGBA32F) ||
@@ -239,4 +239,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

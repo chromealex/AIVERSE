@@ -1,6 +1,6 @@
 # Virtual sun shadows for a host's own shaders
 
-`engine/render/SunVirtualShadows.h` (`aiverse::render::SunVirtualShadows`) gives a scene that is drawn with
+`engine/render/SunVirtualShadows.h` (`nemi::render::SunVirtualShadows`) gives a scene that is drawn with
 shaders of its own the virtual sun shadow maps of Renderer3D: a clipmap of 8 levels, 128 x 128 pages each, a page
 of 128 x 128 texels, from 7 mm to 0.94 m a texel. It needs no Renderer3D, works in doubles on a planet and runs on
 WebGL2, OpenGL ES 3, desktop GL, Vulkan and Metal: every device with `supportsPersistentDepthAtlas()`.

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 constexpr float kPi = 3.14159265358979f;
@@ -156,4 +156,4 @@ Mesh MeshBuilder::upload(gfx::Device& dev) const {
     return m;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

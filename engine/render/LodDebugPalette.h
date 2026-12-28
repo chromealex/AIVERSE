@@ -6,7 +6,7 @@
 #include "Math3D.h"
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline float3 lodDebugPaletteColor(float level) {
     constexpr float3 palette[5] = {
         {0.10f, 0.80f, 0.20f}, {0.95f, 0.85f, 0.10f}, {1.00f, 0.45f, 0.05f},
@@ -19,4 +19,4 @@ inline float3 lodDebugPaletteColor(float level) {
     const float3 a = palette[lo], b = palette[lo + 1];
     return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
 }
-} // namespace aiverse::render
+} // namespace nemi::render

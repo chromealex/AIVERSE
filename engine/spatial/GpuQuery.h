@@ -4,7 +4,7 @@
 #include "engine/gfx/Gfx.h"
 #include <string>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 namespace gpu_query_detail {
 
 // Shared predicate body for the Metal and portable GLSL entry points.
@@ -37,13 +37,13 @@ bool queryVisible(Bounds b, Params p) {
 )S";
 
 inline std::string metalSource() {
-    return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+    return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define floatBitsToUint as_type<uint>
 struct Bounds { float4 lo,hi; };
 struct Params { float4 lo,hi; float4 planes[6]; uint4 info; };
-)S"))+kPredicate+AIVERSE_MSL_SOURCE(R"S(
+)S"))+kPredicate+NEMI_MSL_SOURCE(R"S(
 kernel void cs_main(device const Bounds* bounds [[buffer(0)]],
                     device uint* indices [[buffer(1)]],
                     device atomic_uint* counters [[buffer(2)]],
@@ -110,7 +110,7 @@ void main() {
 }
 )S";
 }
-inline constexpr char kResetMsl[]=AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+inline constexpr char kResetMsl[]=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 kernel void cs_main(device uint* counters [[buffer(0)]],
                     constant uint4& info [[buffer(8)]],
@@ -231,4 +231,4 @@ private:
     gfx::ComputeHandle reset_{},query_{};
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -5,8 +5,8 @@
 #include "engine/livepatch/SoundGenHost.h"
 #include <iostream>
 
-using namespace aiverse;
-using namespace aiverse::livepatch;
+using namespace nemi;
+using namespace nemi::livepatch;
 
 namespace {
 int failures = 0;

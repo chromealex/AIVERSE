@@ -1,4 +1,4 @@
-// AIVERSE VOICE · per-speaker adaptive jitter buffer with Opus FEC and concealment.
+// Nemi VOICE · per-speaker adaptive jitter buffer with Opus FEC and concealment.
 //
 // push() takes packets as they arrive (any order, duplicates and late packets are dropped); pull() is called once per
 // 20 ms of played audio and always yields exactly one frame. The playout delay adapts to the measured interarrival
@@ -18,7 +18,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 enum class FrameKind : uint8_t { Silence, Decoded, Fec, Concealed };
 
@@ -64,4 +64,4 @@ private:
     int lateBoost_ = 0, sinceLate_ = 0;
 };
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

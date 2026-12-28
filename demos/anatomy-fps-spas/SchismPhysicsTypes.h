@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 enum SchismCollisionCategory : uint64_t {
     kCatArenaStatic = 1ull << 0,
@@ -191,4 +191,4 @@ struct SchismPhysicsUtil final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

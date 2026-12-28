@@ -9,7 +9,7 @@
 #include "engine/platform/Platform.h"
 #include "engine/game/GameCore.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 void ClientFx::init(gfx::Device& dev, const game::Rules& rules) {
     dev_ = &dev;
@@ -57,7 +57,7 @@ void ClientFx::init(gfx::Device& dev, const game::Rules& rules) {
                 gpuPlayback_->setGlobalQuality(*sceneQuality);
             }
             gpuPlayback_->setCpuEncodeProfiling(
-                std::getenv("AIVERSE_FX_DEBUG") != nullptr);
+                std::getenv("NEMI_FX_DEBUG") != nullptr);
             for(const auto& [type,route]:gpuRoutes_)
                 if(route.playback.enabled)
                     gpuPlayback_->route(uint32_t(type),route.playback);
@@ -75,7 +75,7 @@ bool ClientFx::ensureGpuPlayback(gfx::Device& dev) {
     gpuPlayback_=std::make_unique<fx::SpectraFxHybridPlayback>(
         dev,ps_,*gpuLibrary_);
     gpuPlayback_->setGlobalQuality(ps_.quality());
-    gpuPlayback_->setForceCpuTwin(std::getenv("AIVERSE_SPECTRAFX_CPU")!=nullptr);
+    gpuPlayback_->setForceCpuTwin(std::getenv("NEMI_SPECTRAFX_CPU")!=nullptr);
     return true;
 }
 
@@ -575,14 +575,14 @@ void ClientFx::presentGraphSources(Simulation& sim,const game::GameScene& scene,
     } else {
         // Quantized observer region limits cost and avoids a new capture for
         // every interpolated camera movement in the same committed tick.
-        aiverse::world::SpectraFieldRegion region;
+        nemi::world::SpectraFieldRegion region;
         region.spacing=32.f;region.dimensions={9,5,9};
         const auto snap=[](float v){return std::floor(v/32.f)*32.f;};
         const auto target=planet_?space_.inverse().transformPoint(camera.target):camera.target;
         region.origin={snap(target.x)-128.f,snap(target.y)-64.f,snap(target.z)-128.f};
         const Vec3 offset=planet_?game::Surface::anchor(planetBody_):Vec3{};
-        const auto geometry=planet_?aiverse::world::SpectraWaterGeometry::Sphere:
-                                    aiverse::world::SpectraWaterGeometry::Plane;
+        const auto geometry=planet_?nemi::world::SpectraWaterGeometry::Sphere:
+                                    nemi::world::SpectraWaterGeometry::Plane;
         const Real seconds=Real::fromRatio(sim.tick(),std::max<uint32_t>(1,sim.tickRate()));
         const auto registry=liveFields_.publish(world,graphSourceEpoch_,sim.tick(),region,geometry,
             planet_?seconds:Real{},offset,planet_?std::optional<Vec3>(offset):std::nullopt);
@@ -726,7 +726,7 @@ void ClientFx::update(Simulation& sim, const game::GameScene& scene, const rende
     if(graphSources_)graphSources_->sync(graphSourceMirror_.world(),lib::mechanics::SpectraSourceMirror::resolve);
     if(graphPoolOpen_&&!graphPoolResetPending_)graphPool_.drainCollisionChildren(ps_);
     ps_.update(dt);
-    static const bool dbg = std::getenv("AIVERSE_FX_DEBUG") != nullptr;
+    static const bool dbg = std::getenv("NEMI_FX_DEBUG") != nullptr;
     static int frames = 0;
     if(dbg && ++frames%30==0) {
         std::fprintf(stderr,
@@ -877,4 +877,4 @@ void ClientFx::renderPrepared(const render::Camera3D& camera,
     else ps_.render({lighting.fogColor,lighting.fogDensity});
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

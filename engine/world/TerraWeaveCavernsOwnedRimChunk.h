@@ -3,7 +3,7 @@
 #include "engine/world/TerraWeaveCavernsVolumeCollision.h"
 #include "engine/world/TerraWeaveCavernsSeamGate.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveOwnedRimRequest {
     ChunkKey3 key{};
     uint64_t entranceId=0;
@@ -79,4 +79,4 @@ inline CaveOwnedRimChunk prepareOwnedRimChunk(const CaveCertifiedChunk& source,
     result.replacement=std::move(replacement);
     return result;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

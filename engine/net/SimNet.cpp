@@ -4,7 +4,7 @@
 #include <array>
 #include <queue>
 
-namespace aiverse::net {
+namespace nemi::net {
 
 namespace {
 struct Packet {
@@ -248,5 +248,5 @@ int SimulatedPort::recvFrom(Address& from, uint8_t* buf, size_t cap) {
     return n;
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

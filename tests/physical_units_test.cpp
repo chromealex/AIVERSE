@@ -2,8 +2,8 @@
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 
-using aiverse::Real;
-using namespace aiverse::units;
+using nemi::Real;
+using namespace nemi::units;
 
 int main() {
     using enum Unit;
@@ -13,11 +13,11 @@ int main() {
     constexpr auto hi = std::numeric_limits<int64_t>::max();
     auto check = [](Real value, Unit from, Unit to, Real expected) {
         auto result = convert({value, from}, to);
-        if constexpr (aiverse::kDeterministicSimulation) {
-            AIVERSE_TEST_CHECK(result && result->unit == to && result->value == expected);
+        if constexpr (nemi::kDeterministicSimulation) {
+            NEMI_TEST_CHECK(result && result->unit == to && result->value == expected);
         } else {   // float mode: one rounding of a double
             const double e = expected.toDouble(), tol = 1e-12 * (e < 0 ? -e : e) + 1e-12;
-            AIVERSE_TEST_CHECK(result && result->unit == to && result->value.toDouble() - e <= tol && e - result->value.toDouble() <= tol);
+            NEMI_TEST_CHECK(result && result->unit == to && result->value.toDouble() - e <= tol && e - result->value.toDouble() <= tol);
         }
     };
     auto pair = [&](Unit large, Unit small, int64_t factor) {
@@ -46,32 +46,32 @@ int main() {
     check(Real::fromRatio(23315, 100), Kelvin, Celsius, Real::fromInt(-40));
     check(Real::fromInt(90), Degree, Turn, Real::fromRatio(1, 4));
     // Q16 rounding and int64 overflow bounds exist only in the deterministic mode.
-    if constexpr (aiverse::kDeterministicSimulation) {
-    check(aiverse::fromQ16(5), Millimeter, Centimeter, aiverse::fromQ16(1));
-    check(aiverse::fromQ16(-5), Millimeter, Centimeter, aiverse::fromQ16(-1));
-    check(aiverse::fromQ16(-4), Millimeter, Centimeter, {});
-    check(aiverse::fromQ16(lo), Millimeter, Meter, aiverse::fromQ16(-9223372036854776LL));
+    if constexpr (nemi::kDeterministicSimulation) {
+    check(nemi::fromQ16(5), Millimeter, Centimeter, nemi::fromQ16(1));
+    check(nemi::fromQ16(-5), Millimeter, Centimeter, nemi::fromQ16(-1));
+    check(nemi::fromQ16(-4), Millimeter, Centimeter, {});
+    check(nemi::fromQ16(lo), Millimeter, Meter, nemi::fromQ16(-9223372036854776LL));
     for (auto bound : {lo, hi}) {
         for (unsigned i = 0; i < static_cast<unsigned>(Count); ++i) {
             const auto u = static_cast<Unit>(i);
-            AIVERSE_TEST_CHECK(parseUnit(symbol(u)) == u);
-            auto saved = Quantity{aiverse::fromQ16(bound), u};
+            NEMI_TEST_CHECK(parseUnit(symbol(u)) == u);
+            auto saved = Quantity{nemi::fromQ16(bound), u};
             const auto name = symbol(saved.unit);
-            const auto raw = aiverse::q16(saved.value);
-            auto restored = Quantity{aiverse::fromQ16(raw), *parseUnit(name)};
+            const auto raw = nemi::q16(saved.value);
+            auto restored = Quantity{nemi::fromQ16(raw), *parseUnit(name)};
             check(restored.value, restored.unit, u, saved.value);
         }
         const auto limit = bound / 1000000000;
-        check(aiverse::fromQ16(limit), CubicMeter, CubicMillimeter, aiverse::fromQ16(limit * 1000000000));
-        AIVERSE_TEST_CHECK(!convert({aiverse::fromQ16(limit + (bound < 0 ? -1 : 1)), CubicMeter}, CubicMillimeter));
+        check(nemi::fromQ16(limit), CubicMeter, CubicMillimeter, nemi::fromQ16(limit * 1000000000));
+        NEMI_TEST_CHECK(!convert({nemi::fromQ16(limit + (bound < 0 ? -1 : 1)), CubicMeter}, CubicMillimeter));
     }
-    AIVERSE_TEST_CHECK(!convert({aiverse::fromQ16(hi), Celsius}, Kelvin));
-    AIVERSE_TEST_CHECK(!convert({aiverse::fromQ16(lo), Kelvin}, Celsius));
+    NEMI_TEST_CHECK(!convert({nemi::fromQ16(hi), Celsius}, Kelvin));
+    NEMI_TEST_CHECK(!convert({nemi::fromQ16(lo), Kelvin}, Celsius));
     }
-    AIVERSE_TEST_CHECK(!convert({{}, Meter}, SquareMeter));
-    AIVERSE_TEST_CHECK(!convert({{}, Hertz}, Second));
-    AIVERSE_TEST_CHECK(!convert({{}, Count}, Count));
-    AIVERSE_TEST_CHECK(!convert({{}, Meter}, static_cast<Unit>(255)));
-    AIVERSE_TEST_CHECK(!parseUnit("ML") && !parseUnit("") && symbol(Count).empty());
+    NEMI_TEST_CHECK(!convert({{}, Meter}, SquareMeter));
+    NEMI_TEST_CHECK(!convert({{}, Hertz}, Second));
+    NEMI_TEST_CHECK(!convert({{}, Count}, Count));
+    NEMI_TEST_CHECK(!convert({{}, Meter}, static_cast<Unit>(255)));
+    NEMI_TEST_CHECK(!parseUnit("ML") && !parseUnit("") && symbol(Count).empty());
     std::cout << "Physical units: 12 dimensions, 30 symbols, reference conversions and bounds passed\n";
 }

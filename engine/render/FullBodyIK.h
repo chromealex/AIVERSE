@@ -1,6 +1,6 @@
 #pragma once
 #include "AnimationGraph.h"
-namespace aiverse::render {
+namespace nemi::render {
 // Multi-effector damped least-squares coordinate solver. Presentation only.
 class FullBodyIK {
 public:

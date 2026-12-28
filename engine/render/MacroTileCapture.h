@@ -5,7 +5,7 @@
 // geometry. No new resource owner or persistent per-point allocation.
 #include "MacroScreenTiles.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 // Host allocates one nonzero frame-local view epoch per actual render view
 // (including repeated rendering of the same view in a submission). The GPU
@@ -72,4 +72,4 @@ inline bool packTileRasterSample(const ScreenGrid& grid,const ScreenTile& tile,
     out=next;return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

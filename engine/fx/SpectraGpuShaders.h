@@ -3,13 +3,13 @@
 // The Vulkan/GL RHI currently does not expose compute. Never invoke on those backends.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::spectra::shaders {
+namespace nemi::spectra::shaders {
 
 // Dedicated migration kernel: old allocator is read-only, candidate is
 // unpublished. A completed occupancy proof and unchanged birth epoch
 // guarantee the current alive count cannot exceed candidate capacity.
-// AIVERSE_MSL_SOURCE (engine/gfx/MetalShaderSource.h): "" in web / size-optimised non-Apple builds
-inline constexpr const char* kCompactAllocationMetal=AIVERSE_MSL_SOURCE(R"MSL(
+// NEMI_MSL_SOURCE (engine/gfx/MetalShaderSource.h): "" in web / size-optimised non-Apple builds
+inline constexpr const char* kCompactAllocationMetal=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Particle {float4 positionAge,velocityLife,tint,size;};
@@ -49,8 +49,8 @@ kernel void cs_main(uint id [[thread_position_in_grid]],
 }
 )MSL");
 
-// AIVERSE_MSL_SOURCE (engine/gfx/MetalShaderSource.h): "" in web / size-optimised non-Apple builds
-inline constexpr const char* kMetal = AIVERSE_MSL_SOURCE(R"MSL(
+// NEMI_MSL_SOURCE (engine/gfx/MetalShaderSource.h): "" in web / size-optimised non-Apple builds
+inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 
@@ -808,8 +808,8 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
 
 // Metal indexed-instanced billboard expansion. Buffer 0 is the compact
 // compute-written record stream, not a vertex descriptor attribute stream.
-// AIVERSE_MSL_SOURCE (engine/gfx/MetalShaderSource.h): "" in web / size-optimised non-Apple builds
-inline constexpr const char* kProceduralBillboardMetal=AIVERSE_MSL_SOURCE(R"MSL(
+// NEMI_MSL_SOURCE (engine/gfx/MetalShaderSource.h): "" in web / size-optimised non-Apple builds
+inline constexpr const char* kProceduralBillboardMetal=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Record { float x,y,z,u,v; uint rgba; float g0,g1,g2,g3; };
@@ -837,7 +837,7 @@ vertex VOut vs_main(uint vertexIndex [[vertex_id]],uint instance [[instance_id]]
 fragment half4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
                       texture2d<half> tex0 [[texture(0)]],sampler s0 [[sampler(0)]]) {
     float4 c=float4(tex0.sample(s0,in.uv)*in.col);
-#if AIVERSE_HDR
+#if NEMI_HDR
     if(u.params.y>0.5f)c.rgb=rtsSrgbDecode(c.rgb/max(c.a,0.0001f))*c.a;
     else c=rtsDisplay(c);
 #endif
@@ -1650,11 +1650,11 @@ out lowp vec4 o_color;
 layout(std140) uniform U0 {mat4 u_viewProj;vec4 u_fog;vec4 u_camPos;vec4 u_params;vec4 u_right;vec4 u_up;vec4 u_sourceKeys[16];vec4 u_sourceTints[16];};
 void main(){
  vec4 c=texture(tex0,v_uv)*v_col;
-#if AIVERSE_HDR
+#if NEMI_HDR
  if(u_params.y>0.5)c.rgb=rtsSrgbDecode(c.rgb/max(c.a,0.0001))*c.a;
  else c=rtsDisplay(c);
 #endif
  o_color=c;
 }
 )GLSL";
-} // namespace aiverse::spectra::shaders
+} // namespace nemi::spectra::shaders

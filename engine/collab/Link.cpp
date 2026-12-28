@@ -2,7 +2,7 @@
 #include <algorithm>
 #include "engine/net/WebSocket.h"
 
-namespace aiverse::collab {
+namespace nemi::collab {
 
 namespace {
 const char* kPrefix = "aiverse-collab:1:";
@@ -239,4 +239,4 @@ void ParticipantLink::poll(uint64_t now) {
     if (conn_) conn_->update(now);
 }
 
-} // namespace aiverse::collab
+} // namespace nemi::collab

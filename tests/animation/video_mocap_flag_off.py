@@ -1,6 +1,6 @@
-"""MIMIC video mocap: with AIVERSE_VIDEO_MOCAP=OFF (the default until 4.2.0) the MCP server registers no mocap_* tools.
+"""MIMIC video mocap: with NEMI_VIDEO_MOCAP=OFF (the default until 4.2.0) the MCP server registers no mocap_* tools.
 
-Usage: video_mocap_flag_off.py <aiversemcp-binary> <engine-root>"""
+Usage: video_mocap_flag_off.py <nemimcp-binary> <engine-root>"""
 import json, subprocess, sys
 binary, root = sys.argv[1:]
 lines = ['{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}',

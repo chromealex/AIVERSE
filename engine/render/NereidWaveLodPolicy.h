@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum class NereidWaveLodMode { Auto, ForceOn, ForceOff, Invalid };
 enum class NereidWaveLodReason {
     UnsupportedBackend, DiagnosticShader, ForcedOff, InvalidOverride,
@@ -121,4 +121,4 @@ inline const char* nereidWaveLodStatus(const NereidWaveLodDecision& decision,
     if(!eligible)return "quality-ineligible";
     return "active";
 }
-} // namespace aiverse::render
+} // namespace nemi::render

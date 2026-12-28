@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Diagnostic only. Workload identity must be independently certified by
 // the benchmark owner (same scene revision, camera, projection, extent,
 // lights, post effects, backend and configuration). Never infer it from
@@ -128,4 +128,4 @@ private:
     uint64_t workload_=0,lastSerial_=0,lastFrame_=0;
     unsigned streak_=0,hold_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

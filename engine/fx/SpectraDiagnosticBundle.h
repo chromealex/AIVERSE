@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct GpuSafeTimelineFrame {
     uint32_t sample=0;
@@ -143,4 +143,4 @@ inline bool makeSafeGpuDiagnosticZip(
     output.swap(data);
     return true;
 }
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

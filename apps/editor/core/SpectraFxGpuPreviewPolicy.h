@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 class SpectraFxGpuPreviewPolicy {
 public:
@@ -83,4 +83,4 @@ private:
     bool paused_=false,stepPending_=false;
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

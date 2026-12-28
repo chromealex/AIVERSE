@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Run the in-engine neural pose estimator (RTMPose through SYNAPSE) on real footage and compare it with a reference.
 
-    python3 tools/mocap/rtmpose_footage_check.py <aiverse_modeling> <engine-root> --video clip.mp4 \
+    python3 tools/mocap/rtmpose_footage_check.py <nemi_modeling> <engine-root> --video clip.mp4 \
         --model end2end.onnx --preset rtmpose-halpe26 --reference clip_pixels.json --out report.json
 
 The clip is converted to Motion-JPEG (.mov, original size, no sound) with ffmpeg, because REEL decodes that on every
-platform. The estimate runs through the real mocap_estimate operation (flag AIVERSE_VIDEO_MOCAP=ON build), then
+platform. The estimate runs through the real mocap_estimate operation (flag NEMI_VIDEO_MOCAP=ON build), then
 mocap_process (clean, lift, feet). The reference is an image-space keypoint file of the same clip (for example the
 MediaPipe sidecar output, tools/mocap/mediapipe_landmarks.py --image); it is imported with mocap_import and the 12 limb
 joints are compared frame by frame in pixels and as PCK (share within 0.2 of the reference torso height).

@@ -7,17 +7,17 @@
 #include <chrono>
 #include <cstdlib>
 
-namespace aiverse::video {
+namespace nemi::video {
 
-#if defined(__APPLE__) && defined(AIVERSE_VIDEO_APPLE)
+#if defined(__APPLE__) && defined(NEMI_VIDEO_APPLE)
 std::vector<CameraDevice> appleCameraList();
 std::unique_ptr<CameraStream> appleCameraOpen(std::string_view, const CameraConfig&, CameraFrameSink&, std::string*);
 #endif
-#if defined(__ANDROID__) && defined(AIVERSE_VIDEO_ANDROID)
+#if defined(__ANDROID__) && defined(NEMI_VIDEO_ANDROID)
 std::vector<CameraDevice> androidCameraList();
 std::unique_ptr<CameraStream> androidCameraOpen(std::string_view, const CameraConfig&, CameraFrameSink&, std::string*);
 #endif
-#if defined(AIVERSE_CAMERA_V4L2)
+#if defined(NEMI_CAMERA_V4L2)
 std::vector<CameraDevice> v4l2CameraList();
 std::unique_ptr<CameraStream> v4l2CameraOpen(std::string_view, const CameraConfig&, CameraFrameSink&, std::string*);
 #endif
@@ -133,13 +133,13 @@ std::unique_ptr<CameraStream> fileCameraOpen(std::string_view path, const Camera
 }
 
 constexpr CameraBackend kCameraBackends[] = {
-#if defined(__APPLE__) && defined(AIVERSE_VIDEO_APPLE)
+#if defined(__APPLE__) && defined(NEMI_VIDEO_APPLE)
     {"avfoundation", &appleCameraList, &appleCameraOpen},
 #endif
-#if defined(__ANDROID__) && defined(AIVERSE_VIDEO_ANDROID)
+#if defined(__ANDROID__) && defined(NEMI_VIDEO_ANDROID)
     {"camera2", &androidCameraList, &androidCameraOpen},
 #endif
-#if defined(AIVERSE_CAMERA_V4L2)
+#if defined(NEMI_CAMERA_V4L2)
     {"v4l2", &v4l2CameraList, &v4l2CameraOpen},
 #endif
 #if defined(__EMSCRIPTEN__)
@@ -280,4 +280,4 @@ bool CameraCapture::latest(VideoFrame& out) {
 uint64_t CameraCapture::framesDelivered() const { return sink_ ? sink_->count() : 0; }
 std::string CameraCapture::error() const { return sink_ ? sink_->error() : std::string{}; }
 
-} // namespace aiverse::video
+} // namespace nemi::video

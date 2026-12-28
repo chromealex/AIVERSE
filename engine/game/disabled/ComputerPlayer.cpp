@@ -3,7 +3,7 @@
 // an error rather than a silently inactive enemy.
 #include "../ComputerPlayerSystem.h"
 #include <stdexcept>
-namespace aiverse::game {
+namespace nemi::game {
 void ComputerPlayerSystem::updateBuiltin(Simulation&,GameCore&){
     throw std::runtime_error("Built-in computer player is not in this build; add computer-player to packaging.engineModules");
 }

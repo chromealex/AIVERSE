@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Turn measured ECS access into SystemAccess declarations.
 
-Run any simulation with AIVERSE_ECS_ACCESS_DISCOVERY=<file> (tests, headless matches, CTest): every Simulation
+Run any simulation with NEMI_ECS_ACCESS_DISCOVERY=<file> (tests, headless matches, CTest): every Simulation
 appends one JSON line per system with the component / resource types it really read and wrote
 (Simulation::setAccessDiscovery). This tool merges those lines by system name and prints, for each system, the
 SystemAccess builder that covers everything it was seen to touch:
 
-    AIVERSE_ECS_ACCESS_DISCOVERY=$TMPDIR/access.jsonl ./aiverse_tests
-    python3 tools/ecs/declare_access.py $TMPDIR/access.jsonl --undeclared --strip aiverse::game:: --strip aiverse::
+    NEMI_ECS_ACCESS_DISCOVERY=$TMPDIR/access.jsonl ./nemi_tests
+    python3 tools/ecs/declare_access.py $TMPDIR/access.jsonl --undeclared --strip nemi::game:: --strip nemi::
 
 A measured declaration covers only the paths the runs took: read the system before pasting it, add what rare
 branches touch, and keep the access audit (Simulation::setAccessAudit) on in tests so a missed write is reported.
@@ -63,7 +63,7 @@ def builder(name, d, strips, stage=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("files", nargs="+", help="AIVERSE_ECS_ACCESS_DISCOVERY output files")
+    ap.add_argument("files", nargs="+", help="NEMI_ECS_ACCESS_DISCOVERY output files")
     ap.add_argument("--undeclared", action="store_true", help="only systems registered without a SystemAccess")
     ap.add_argument("--system", action="append", default=[], help="only these system names (repeatable)")
     ap.add_argument("--strip", action="append", default=[], help="namespace prefix to drop from type names")

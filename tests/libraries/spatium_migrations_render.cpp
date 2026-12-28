@@ -16,7 +16,7 @@
 #include <random>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 using render::float3;
 
 static int failures=0;

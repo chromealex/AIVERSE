@@ -9,7 +9,7 @@
 // Errors: JsonError("blocks[2].opacity: 0..15").
 #include "engine/toolkit/voxel/VoxelTypes.h"
 #include "engine/data/Json.h"
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 inline BlockRegistry readBlockRegistry(const Json& root){
     const auto& list=root.isArray()?root:root["blocks"];
     if(!list.isArray())throw JsonError("blocks: expected an array");

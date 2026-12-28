@@ -6,7 +6,7 @@
 #include "engine/data/Json.h"
 
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 inline std::vector<GenTriangle> staticMeshSceneTriangles(const Json& scene) {
     const Json& bodies = scene["bodies"];
@@ -41,4 +41,4 @@ inline std::vector<GenTriangle> staticMeshSceneTriangles(const Json& scene) {
     return result;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

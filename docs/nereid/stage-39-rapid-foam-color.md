@@ -39,7 +39,7 @@ Example scene JSON:
 `WaterBodyComponent`, current fields and cascade transfer remain ECS-authoritative. The RGB is render-only configuration, not a component or replay input. Material state flows manifest -> immutable surface style -> resident draw -> `DrawItem` -> aligned U0 -> GLSL/MSL shader. The RGB parameter only affects a rapid-foam branch when the opt-in `rapidFoamStrength` yields intensity above zero. The non-rapid default color exactly matches Stage 38. Changes to palette do not change body geometry, simulation collision or natural-phenomenon ownership.
 
 **Files changed in implementation commit:**
-`libraries/include/aiverselib/water/NereidWaterSurfaceMesh.h`;
+`libraries/include/nemilib/water/NereidWaterSurfaceMesh.h`;
 `engine/render/NereidWaterRenderer.h`;
 `engine/render/NereidSurfaceResident.h`;
 `engine/world/NereidWaterScene.h`;
@@ -55,7 +55,7 @@ Performed: GitHub source inspection, exact-pattern edit checks, atomic tree/comm
 
 Recommended later validation:
 ```sh
-cmake -S . -B build/ecs-test -DAIVERSE_BUILD_TESTS=ON
+cmake -S . -B build/ecs-test -DNEMI_BUILD_TESTS=ON
 cmake --build build/ecs-test -j 4
 ctest --test-dir build/ecs-test --output-on-failure -R '^(ecs_nereid_.*_test|fps|rts)$'
 ```

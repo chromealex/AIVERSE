@@ -1,6 +1,6 @@
 // One server of a distributed world as a process of its own, with its journal in a folder and UDP to the others
 // (docs/distributed-world.md). It runs the trial crowd; a game writes the same loop with its own rules.
-//   aiverse_world_shard_node --index 0 --servers 3 --port 41000 --journal DIR --ticks 600 [--people 200] [--tick-ms 5]
+//   nemi_world_shard_node --index 0 --servers 3 --port 41000 --journal DIR --ticks 600 [--people 200] [--tick-ms 5]
 // Server i listens on port + i. Prints "done <tick> <checksum> <entities>" for its part and serves the others until
 // its input closes.
 #include "engine/net/Udp.h"
@@ -12,9 +12,9 @@
 #include <cstring>
 #include <map>
 #include <thread>
-using namespace aiverse;
-using namespace aiverse::net;
-using namespace aiverse::net::shard;
+using namespace nemi;
+using namespace nemi::net;
+using namespace nemi::net::shard;
 
 int main(int argc, char** argv) {
     std::map<std::string, std::string> arg;

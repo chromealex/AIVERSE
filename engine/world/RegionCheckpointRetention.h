@@ -7,7 +7,7 @@
 #include <charconv>
 #include <limits>
 #include <functional>
-namespace aiverse::world {
+namespace nemi::world {
 struct RegionRetentionPolicy {
     size_t keepPrevious=2;
     uint64_t maxBytes=0; // zero = unlimited; active generation always protected

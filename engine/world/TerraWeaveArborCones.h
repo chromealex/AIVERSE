@@ -2,7 +2,7 @@
 #pragma once
 #include "TerraWeaveArborShoots.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct ArborSeedCone {
     uint64_t id;
     uint32_t ownerShoot;
@@ -47,4 +47,4 @@ inline std::vector<ArborSeedCone> buildArborSeedCones(const ArborShootLayout& cr
     }
     return result;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

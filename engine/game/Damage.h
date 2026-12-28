@@ -10,7 +10,7 @@
 #include "GameData.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // H supplies (all called in this order, each may be a no-op):
 //   bool before(target, source, Fixed& dmg)                  - false: nothing happens (native modules)
@@ -82,4 +82,4 @@ void applyDamage(Simulation& sim, const Rules& rules, Entity target, Real dmg, u
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

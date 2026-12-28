@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfQuantize.h"
 #include "LumaWeaveHybridSparseSdfPolicy.h"
 #include <vector>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class SdfJobState:uint8_t {Free,Encoding,Submitted,Ready,Quarantined};
 struct SdfJobToken {uint32_t slot=UINT32_MAX;uint64_t generation{};};
 class SdfGpuJobs {

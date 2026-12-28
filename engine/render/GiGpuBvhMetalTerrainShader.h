@@ -3,15 +3,15 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "MacroBoundedReliefSearchShaders.h"
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
-#define AIVERSE_MSL_GI_BVH_TERRAIN_PREFIX ""
-#define AIVERSE_MSL_GI_BVH_TERRAIN_BODY ""
-#define AIVERSE_MSL_GI_BVH_TERRAIN ""
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define NEMI_MSL_GI_BVH_TERRAIN_PREFIX ""
+#define NEMI_MSL_GI_BVH_TERRAIN_BODY ""
+#define NEMI_MSL_GI_BVH_TERRAIN ""
 #else
-#define AIVERSE_MSL_GI_BVH_TERRAIN_PREFIX \
+#define NEMI_MSL_GI_BVH_TERRAIN_PREFIX \
     "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
-    AIVERSE_MSL_MACRO_BOUNDED_RELIEF_SEARCH
-#define AIVERSE_MSL_GI_BVH_TERRAIN_BODY \
+    NEMI_MSL_MACRO_BOUNDED_RELIEF_SEARCH
+#define NEMI_MSL_GI_BVH_TERRAIN_BODY \
     "// ALR3 terrain wire offsets are defined by LumaTerrainReliefWire.h.\n" \
     "struct LumaTerrainHeader {\n" \
     "    uint control,side,spacing,used,slots,phases,flags,detail;\n" \
@@ -388,6 +388,6 @@
     "}\n" \
     "#endif\n"
 
-#define AIVERSE_MSL_GI_BVH_TERRAIN \
-    AIVERSE_MSL_GI_BVH_TERRAIN_PREFIX AIVERSE_MSL_GI_BVH_TERRAIN_BODY
+#define NEMI_MSL_GI_BVH_TERRAIN \
+    NEMI_MSL_GI_BVH_TERRAIN_PREFIX NEMI_MSL_GI_BVH_TERRAIN_BODY
 #endif

@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct BankErosionCommit {
     lib::nereid::ShoreErosionCell soil{};
@@ -103,4 +103,4 @@ inline void disturbBankGrass(GrassPatch& patch,
     erodeGrassCoverage(patch,areaLostPermille);
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

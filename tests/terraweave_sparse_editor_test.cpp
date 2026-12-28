@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <stdexcept>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::editor;
+using namespace nemi;
+using namespace nemi::editor;
 static void check(bool ok,const char* why){
     if(!ok)throw std::runtime_error(why);
 }

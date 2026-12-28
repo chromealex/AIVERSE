@@ -44,7 +44,7 @@
     "engine/view/game/GameView.cpp",
     "engine/view/game/GameView.h",
     "engine/view/game/GameViewDraw.cpp",
-    "skills/gameplay/aiverse-view/SKILL.md",
+    "skills/gameplay/nemi-view/SKILL.md",
     "tests/order_upgrade_mcp.py",
     "tests/tests.cpp",
     "docs/evidence/macro-consumer-review-dec02.json",
@@ -91,7 +91,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "SceneObject::modelType and projectProductionAppearance resolve an active upgrade from the ECS queue. Compatibility review for issues #210–224: GameView.h adds projectile provenance/sample storage and a position query; structure upgrade appearance ownership is unchanged. Current order_upgrade_mcp, studio_session and complete aiverse_tests passed; previously captured upgrade scenes remain historical visual evidence.\n2026-12-02 integration: The GameView snow/planet additions are opt-in. order_upgrade_mcp passed using the existing ownership and upgrade flow. 5.0 layer review. GameView.h includes the grid from engine/nav/MapGrid.h. Appearance selection and scene interfaces are unchanged.\nE7.2 compatibility at 9937c7b9c5. GameView history moved to presentation components. SceneObject::modelType and projectProductionAppearance retain the production queue semantics. Recompile GameView consumers.\nE7.3 at e51c36dc92 keeps production appearance and public GameView methods intact. Rebuild consumers of the private layout.\nE7.4 at 62c16eca72 changes private contact storage. The production queue interface is unchanged.\nNEREID spectral sea, 2026-12-22: GameView gains a private sea member, drawn only when a map asks for spectral waves. Structure appearance is unaffected.",
+      "note": "SceneObject::modelType and projectProductionAppearance resolve an active upgrade from the ECS queue. Compatibility review for issues #210–224: GameView.h adds projectile provenance/sample storage and a position query; structure upgrade appearance ownership is unchanged. Current order_upgrade_mcp, studio_session and complete nemi_tests passed; previously captured upgrade scenes remain historical visual evidence.\n2026-12-02 integration: The GameView snow/planet additions are opt-in. order_upgrade_mcp passed using the existing ownership and upgrade flow. 5.0 layer review. GameView.h includes the grid from engine/nav/MapGrid.h. Appearance selection and scene interfaces are unchanged.\nE7.2 compatibility at 9937c7b9c5. GameView history moved to presentation components. SceneObject::modelType and projectProductionAppearance retain the production queue semantics. Recompile GameView consumers.\nE7.3 at e51c36dc92 keeps production appearance and public GameView methods intact. Rebuild consumers of the private layout.\nE7.4 at 62c16eca72 changes private contact storage. The production queue interface is unchanged.\nNEREID spectral sea, 2026-12-22: GameView gains a private sea member, drawn only when a map asks for spectral waves. Structure appearance is unaffected.",
       "evidence": [
         "engine/view/game/GameView.h",
         "engine/view/game/GameView.cpp",
@@ -106,9 +106,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "The existing aiverse-view workflow documents the order ring, the Lua payload and the upgrade appearance option.",
+      "note": "The existing nemi-view workflow documents the order ring, the Lua payload and the upgrade appearance option.",
       "evidence": [
-        "skills/gameplay/aiverse-view/SKILL.md"
+        "skills/gameplay/nemi-view/SKILL.md"
       ]
     },
     "mcp": {
@@ -149,7 +149,7 @@
       "status": "not_applicable",
       "note": "This option consumes authored view data and the existing animation pipeline; no graph nodes or topology change.",
       "evidence": [
-        "skills/gameplay/aiverse-view/SKILL.md"
+        "skills/gameplay/nemi-view/SKILL.md"
       ]
     },
     "performance": {
@@ -195,7 +195,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Current combined Mac quick gate: 587 passed, 5 explicit skips, 0 failures on 0a8ed3c9ef3858d539c1b38ade9036dd8391e64f. GameView.h adds projectile provenance/sample storage and a position query; structure upgrade appearance ownership is unchanged. Current order_upgrade_mcp, studio_session and complete aiverse_tests passed; previously captured upgrade scenes remain historical visual evidence.\nSTRATA frame timing adds private GameView counters only. Rebuilt aiverse_tests and ran structure_upgrade_appearance_projects_only_active_production (6 checks) and order_upgrade_mcp successfully on the updated header.\nE7.2 focused check on Mac arm64. The six assertions of structure_upgrade_appearance_projects_only_active_production ran against the rebuilt GameView.o. Historical full-suite, Studio and visual results above were not repeated in this step.\nE7.3 repeated all six focused production appearance checks on macOS arm64 with the new GameView.o. Historical full gates were not rerun here.\nAll six production appearance assertions passed with the rebuilt GameView.o at 62c16eca72.\nE7.5 at 559a253a41 repeats production appearance checks on the rebuilt GameView.o. Sprite history retains the most recent type for a full source identity. E7.6 at b48f925bad repeated all six production assertions using the current GameView object. The first and last duplicate policies for animation and lighting were checked separately. E7.7 at e8efeab40b reran the six production assertions against the current GameView object after changing source identity storage. At f73c53c3db rebuilt nine GameScene consumers and the scene history fixture, including native bodies, duplicate source and generation tests. Repeated all six upgrade projection assertions on the rebuilt view. Mac x86_64 Debug, no platform or visual gate.",
+      "note": "Current combined Mac quick gate: 587 passed, 5 explicit skips, 0 failures on 0a8ed3c9ef3858d539c1b38ade9036dd8391e64f. GameView.h adds projectile provenance/sample storage and a position query; structure upgrade appearance ownership is unchanged. Current order_upgrade_mcp, studio_session and complete nemi_tests passed; previously captured upgrade scenes remain historical visual evidence.\nSTRATA frame timing adds private GameView counters only. Rebuilt nemi_tests and ran structure_upgrade_appearance_projects_only_active_production (6 checks) and order_upgrade_mcp successfully on the updated header.\nE7.2 focused check on Mac arm64. The six assertions of structure_upgrade_appearance_projects_only_active_production ran against the rebuilt GameView.o. Historical full-suite, Studio and visual results above were not repeated in this step.\nE7.3 repeated all six focused production appearance checks on macOS arm64 with the new GameView.o. Historical full gates were not rerun here.\nAll six production appearance assertions passed with the rebuilt GameView.o at 62c16eca72.\nE7.5 at 559a253a41 repeats production appearance checks on the rebuilt GameView.o. Sprite history retains the most recent type for a full source identity. E7.6 at b48f925bad repeated all six production assertions using the current GameView object. The first and last duplicate policies for animation and lighting were checked separately. E7.7 at e8efeab40b reran the six production assertions against the current GameView object after changing source identity storage. At f73c53c3db rebuilt nine GameScene consumers and the scene history fixture, including native bodies, duplicate source and generation tests. Repeated all six upgrade projection assertions on the rebuilt view. Mac x86_64 Debug, no platform or visual gate.",
       "evidence": [
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
         "docs/evidence/issues-mac-quick-final-raw-20261127/ctest.xml",
@@ -248,7 +248,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-view"
+      "nemi-view"
     ],
     "mcp_tools": [
       "rules_set",

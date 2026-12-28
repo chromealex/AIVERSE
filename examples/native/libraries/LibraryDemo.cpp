@@ -1,21 +1,21 @@
 #include "engine/game/NativeSystem.h"
 #include "Workshop.h"
 #include "engine/core/Graphs.h"
-#include <aiverselib/Behavior.h>
-#include <aiverselib/Logistics.h>
+#include <nemilib/Behavior.h>
+#include <nemilib/Logistics.h>
 #include <array>
 #include <stdexcept>
-#include <aiverselib/gameplay/Configured.h>
-#include <aiverselib/gameplay/Tutorial.h>
-#include <aiverselib/gameplay/NativeCommands.h>
+#include <nemilib/gameplay/Configured.h>
+#include <nemilib/gameplay/Tutorial.h>
+#include <nemilib/gameplay/NativeCommands.h>
 
-bool libraryBotConsumerExample(aiverse::game::NativeState&);
-bool libraryActionBotsConsumerExample(aiverse::game::NativeState&,const aiverse::Json&,const aiverse::Json&);
-bool libraryEncounterConsumerExample(aiverse::game::NativeState&);
+bool libraryBotConsumerExample(nemi::game::NativeState&);
+bool libraryActionBotsConsumerExample(nemi::game::NativeState&,const nemi::Json&,const nemi::Json&);
+bool libraryEncounterConsumerExample(nemi::game::NativeState&);
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::lib::gameplay;
+using namespace nemi;
+using namespace nemi::lib::gameplay;
 struct LibraryDemo {
     struct State {
         // Immutable output from the other startup examples. This is only a compatibility
@@ -31,12 +31,12 @@ struct LibraryDemo {
     static void setup(Simulation&, State& v, const Json& config) {
         game::NativeState state;
         auto document=config;
-        if(document.size()==0) document=aiverse::Json::parse("{\"schemaVersion\":1}");
+        if(document.size()==0) document=nemi::Json::parse("{\"schemaVersion\":1}");
         auto parsed=readGameplaySettings(document);
         if(!parsed.value)throw std::runtime_error("library_demo: "+parsed.errors.front());
         const auto& options=*parsed.value;
         workshop_demo::initialize(v.workshop);
-        auto story=aiverse::Json::parse(R"({"nodes":[{"id":1,"textKey":"demo.story","choices":[{"id":1,"textKey":"demo.finish","next":0}]}]})");
+        auto story=nemi::Json::parse(R"({"nodes":[{"id":1,"textKey":"demo.story","choices":[{"id":1,"textKey":"demo.finish","next":0}]}]})");
         if(!libraryBotConsumerExample(state)||!libraryActionBotsConsumerExample(state,document,story))throw std::runtime_error("action bots initialization failed");
         if(!libraryEncounterConsumerExample(state))throw std::runtime_error("boss encounter initialization failed");
         state.values["cast_ticks"]=options.abilities.castTicks;
@@ -44,11 +44,11 @@ struct LibraryDemo {
         v.ability.target = TargetKind::None;
         v.ability.castTicks = options.abilities.castTicks;
         v.ability.cooldownTicks = options.abilities.cooldownTicks;
-        const auto paths=aiverse::lib::bfs({{1},{2},{}},0);
+        const auto paths=nemi::lib::bfs({{1},{2},{}},0);
         state.values["route_length"]=static_cast<std::int64_t>(paths->distance[2]);
         auto& stock=state.arrays["stock"]; stock={10,5};
-        const std::array recipe{aiverse::lib::Ingredient{0,3},aiverse::lib::Ingredient{1,2}};
-        state.values["recipe_paid"]=aiverse::lib::consume(stock,recipe) ? 1 : 0;
+        const std::array recipe{nemi::lib::Ingredient{0,3},nemi::lib::Ingredient{1,2}};
+        state.values["recipe_paid"]=nemi::lib::consume(stock,recipe) ? 1 : 0;
         v.constants = std::make_shared<const game::NativeState>(std::move(state));
     }
     static void writeProgress(game::NativeState& out, const State& v) {
@@ -115,6 +115,6 @@ struct LibraryDemo {
     }
 };
 }
-std::unique_ptr<aiverse::game::NativeModule> createLibraryDemo() {
-    return aiverse::game::NativeSystem::encoded<LibraryDemo>();
+std::unique_ptr<nemi::game::NativeModule> createLibraryDemo() {
+    return nemi::game::NativeSystem::encoded<LibraryDemo>();
 }

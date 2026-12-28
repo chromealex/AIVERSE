@@ -1,7 +1,7 @@
-# XPBD-ткань AIVERSE
+# XPBD-ткань Nemi
 
-Опциональный модуль визуальной ткани: `AIVERSE::cloth` (CPU) и
-`AIVERSE::cloth_render` (RHI, CPU/GPU представление). Не зависит от Box3D и не меняет RTS/FPS-симуляцию.
+Опциональный модуль визуальной ткани: `NEMI::cloth` (CPU) и
+`NEMI::cloth_render` (RHI, CPU/GPU представление). Не зависит от Box3D и не меняет RTS/FPS-симуляцию.
 В существующий клиент, редактор, Lua и импорт одежды модуль автоматически не включается.
 
 ## Цель и устройство
@@ -45,27 +45,27 @@
 
 ```sh
 cmake -S . -B build/.temp/cloth -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_ENABLE_CLOTH=ON
-cmake --build build/.temp/cloth --target aiverse_cloth_demo aiverse_cloth_bench aiverse_cloth_tests aiverse_cloth_sleep_tests aiverse_cloth_lod_tests aiverse_cloth_gpu_tests aiverse_cloth_render_tests -j8
+  -DNEMI_ENABLE_CLOTH=ON
+cmake --build build/.temp/cloth --target nemi_cloth_demo nemi_cloth_bench nemi_cloth_tests nemi_cloth_sleep_tests nemi_cloth_lod_tests nemi_cloth_gpu_tests nemi_cloth_render_tests -j8
 ctest --test-dir build/.temp/cloth -R '^cloth_' --output-on-failure
-build/.temp/cloth/engine/cloth/aiverse_cloth_demo
+build/.temp/cloth/engine/cloth/nemi_cloth_demo
 ```
 
 На Mac с Apple Silicon добавьте `-DCMAKE_OSX_ARCHITECTURES=arm64`, особенно если
 CMake запущен через Rosetta. Для Xcode добавьте `--config Release`, исполняемые
 файлы находятся в подкаталоге `Release`.
-По умолчанию `AIVERSE_ENABLE_CLOTH=OFF`; стандартные игры не линкуют модуль.
+По умолчанию `NEMI_ENABLE_CLOTH=OFF`; стандартные игры не линкуют модуль.
 
 Пример рассчитан на запуск из исходного дерева (шрифт и локализация читаются через
 `platform::readContentFile`). Параметры:
 
 ```sh
 # 256 объектов: 10 082 треугольника и 289 физических частиц на каждый
-build/.temp/cloth/engine/cloth/aiverse_cloth_demo --objects 256 --cells 16 --workers 8
+build/.temp/cloth/engine/cloth/nemi_cloth_demo --objects 256 --cells 16 --workers 8
 # Одна ткань крупно
-build/.temp/cloth/engine/cloth/aiverse_cloth_demo --objects 1 --cells 24 --workers 1
+build/.temp/cloth/engine/cloth/nemi_cloth_demo --objects 1 --cells 24 --workers 1
 # Прямой расчёт плотной физической сетки
-build/.temp/cloth/engine/cloth/aiverse_cloth_demo --objects 100 --cells 71 --workers 8
+build/.temp/cloth/engine/cloth/nemi_cloth_demo --objects 100 --cells 71 --workers 8
 ```
 
 Дополнительно: `--render-cells 71`, `--lang en|ru`,
@@ -79,7 +79,7 @@ build/.temp/cloth/engine/cloth/aiverse_cloth_demo --objects 100 --cells 71 --wor
 
 ```cpp
 #include "engine/cloth/Cloth.h"
-using namespace aiverse::cloth;
+using namespace nemi::cloth;
 Settings settings;
 settings.cells = 16;
 auto grid = std::make_shared<Grid>(settings);
@@ -119,10 +119,10 @@ Float-ткань служит визуальным эффектом. Совпа�
 
 ```sh
 python3 examples/cloth/run_bench.py \
-  --binary "$PWD/build/.temp/cloth/engine/cloth/aiverse_cloth_bench" \
+  --binary "$PWD/build/.temp/cloth/engine/cloth/nemi_cloth_bench" \
   --out /tmp/cloth-cpu.json
 python3 examples/cloth/run_view_bench.py \
-  --binary "$PWD/build/.temp/cloth/engine/cloth/aiverse_cloth_demo" \
+  --binary "$PWD/build/.temp/cloth/engine/cloth/nemi_cloth_demo" \
   --out /tmp/cloth-view.json
 ```
 
@@ -179,12 +179,12 @@ CPU-бенчмарка; `--wind-groups N` задаёт число вариант
 
 ```sh
 # Плотная физическая сетка, 256 объектов, 16 групп условий
-build/.temp/cloth/engine/cloth/aiverse_cloth_demo --objects 256 --cells 71 --share 1 --wind-groups 16
+build/.temp/cloth/engine/cloth/nemi_cloth_demo --objects 256 --cells 71 --share 1 --wind-groups 16
 python3 examples/cloth/run_sharing_bench.py --mode cpu \
-  --binary "$PWD/build/.temp/cloth/engine/cloth/aiverse_cloth_bench" \
+  --binary "$PWD/build/.temp/cloth/engine/cloth/nemi_cloth_bench" \
   --out /tmp/cloth-sharing-cpu.json
 python3 examples/cloth/run_sharing_bench.py --mode view \
-  --binary "$PWD/build/.temp/cloth/engine/cloth/aiverse_cloth_demo" \
+  --binary "$PWD/build/.temp/cloth/engine/cloth/nemi_cloth_demo" \
   --out /tmp/cloth-sharing-view.json
 ```
 
@@ -276,7 +276,7 @@ Apple M3 Ultra, 28 ядер, 96 GiB RAM, macOS 15.6, AppleClang 17, native arm64
 Пример использует существующую политику размера на экране из RTS-анимации
 (`render::projectedAnimationLod`, пороги не изменены) и существующий
 `QualityGovernor`: каждые две ступени снижения качества добавляют один минимальный
-уровень ткани. `AIVERSE_ADAPTIVE=off` отключает адаптацию к нагрузке.
+уровень ткани. `NEMI_ADAPTIVE=off` отключает адаптацию к нагрузке.
 В окне можно выключить автоматический выбор или весь временной LOD;
 CLI: `--auto-lod 0|1`, `--lod 0|1`, оба включены по умолчанию.
 Хост, который уже выбирает LOD меша/анимации, должен передавать своё итоговое
@@ -402,12 +402,12 @@ Persistent storage обновляется упорядоченной GPU-коп�
 замером производительности, потому что выполняет обе симуляции.
 
 ```sh
-MTL_DEBUG_LAYER=1 AIVERSE_ADAPTIVE=off \
-  build/.temp/cloth/engine/cloth/aiverse_cloth_demo \
+MTL_DEBUG_LAYER=1 NEMI_ADAPTIVE=off \
+  build/.temp/cloth/engine/cloth/nemi_cloth_demo \
   --objects 16 --cells 71 --iterations 8 --wind-groups 4 --gpu 1 --verify-gpu 1 \
   --lod 1 --auto-lod 0 --camera-distance 200 --frames 120 --warmup 0
 python3 examples/cloth/run_gpu_bench.py \
-  build/.temp/cloth/engine/cloth/aiverse_cloth_demo \
+  build/.temp/cloth/engine/cloth/nemi_cloth_demo \
   --out examples/cloth/results/macos-m3-ultra-arm64-gpu.json
 ```
 
@@ -466,7 +466,7 @@ Windows runtime, iOS, Android и web runtime не проверены. Изобр
 ### Сверка GPU с CPU (CTest)
 
 `cloth_gpu_parity_vulkan`, `cloth_gpu_parity_gles` (Linux) и `cloth_gpu_parity_metal` (macOS,
-`AIVERSE_ENABLE_CLOTH=ON` и `AIVERSE_SPATIUM_METAL_GPU_TESTS=ON` в команде configure) из
+`NEMI_ENABLE_CLOTH=ON` и `NEMI_SPATIUM_METAL_GPU_TESTS=ON` в команде configure) из
 `tests/cloth/gpu_parity_fixture.h` запускают `GpuSolver` на реальном устройстве и неизменный
 CPU-решатель на сетке, рёбра которой переставлены в цветной порядок GPU (`ColoredGrid`). Так
 сравнивается только округление float. Сценарии (сон выключен): ветер 0,5 с (три ткани с разным
@@ -529,8 +529,8 @@ CPU-состояния; он не предназначен для покадро
 Проверка сна на реальном GPU (нулевые силы до контрольных пробуждений):
 
 ```sh
-MTL_DEBUG_LAYER=1 AIVERSE_ADAPTIVE=off \
-  build/.temp/cloth/engine/cloth/aiverse_cloth_demo \
+MTL_DEBUG_LAYER=1 NEMI_ADAPTIVE=off \
+  build/.temp/cloth/engine/cloth/nemi_cloth_demo \
   --objects 16 --cells 71 --gpu 1 --verify-sleep 1 \
   --lod 1 --auto-lod 0 --camera-distance 200 --warmup 0 --frames 240
 ```
@@ -564,7 +564,7 @@ GPU-кадр включает отрисовку: измеренное сниж�
 
 ```sh
 python3 examples/cloth/run_sleep_bench.py \
-  --binary build/.temp/cloth/engine/cloth/aiverse_cloth_demo --out /tmp/cloth-sleep.json
+  --binary build/.temp/cloth/engine/cloth/nemi_cloth_demo --out /tmp/cloth-sleep.json
 ```
 
 Пять cloth-наборов, ASan/UBSan для GPU-планирования, 7767 общих проверок и матчи skirmish/mushrooms прошли.

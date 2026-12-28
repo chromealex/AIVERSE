@@ -23,7 +23,7 @@ test('entity ids and project files become links', () => {
 
 test('classifies native builder diagnostics in both output languages', async () => {
   const { buildLineLevel } = await import('../src/panels/consoleLogic.ts');
-  for (const line of ['fatal error: missing file', 'ОШИБКА: файл', '=== FAILED ===', 'AIVERSE_MISSING_TOOLCHAIN']) assert.equal(buildLineLevel(line), 'Errors');
+  for (const line of ['fatal error: missing file', 'ОШИБКА: файл', '=== FAILED ===', 'NEMI_MISSING_TOOLCHAIN']) assert.equal(buildLineLevel(line), 'Errors');
   for (const line of ['clang warning: flag', 'ВНИМАНИЕ', 'предупреждение']) assert.equal(buildLineLevel(line), 'Warnings');
   assert.equal(buildLineLevel('=== OK ==='), 'Success');
   assert.equal(buildLineLevel('0 errors'), 'Info');

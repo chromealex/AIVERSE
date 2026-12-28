@@ -3,9 +3,9 @@ name: studio-ui
 description: Author HTML5 Studio editor windows using shared Studio UI v1 components and the typed native bridge.
 ---
 
-# AIVERSE Studio UI — Skill for AI window authors
+# Nemi Studio UI — Skill for AI window authors
 
-Use this skill whenever an AI agent **creates, redesigns, or migrates** an AIVERSE HTML5 editor window.
+Use this skill whenever an AI agent **creates, redesigns, or migrates** a Nemi HTML5 editor window.
 
 ## Approved design, mandatory reference
 **First Cinematic Concept (approved by user 2026-11-20)** — dark deep-navy workstation with a dominant real 3D viewport, polished softly raised panels, rich blue highlights, restrained violet secondary accents, clear Hierarchy and ECS Inspector, bottom asset thumbnails, small professional toolbars.
@@ -67,7 +67,7 @@ Use only `--au-*` tokens for new colors, spacing, radii, typography, focus and h
 
 ## Independent native preview panels
 
-For independent 3D windows use `apps/studio-web/src/components/NativePreviewViewport.tsx` and the existing editor-extension recipe (`skills/workflow/aiverse-editor-extension/SKILL.md`). See `docs/studio-preview-sessions.md`. This explicit private offscreen Scene snapshot path transports genuine native GPU captures for secondary panels, not a replacement for the main native drawable or a 60 FPS claim. Keep session, camera, selected object and lifecycle private to the panel. No mock images or main-Scene camera mutation. External package-view mounting is not complete.
+For independent 3D windows use `apps/studio-web/src/components/NativePreviewViewport.tsx` and the existing editor-extension recipe (`skills/workflow/nemi-editor-extension/SKILL.md`). See `docs/studio-preview-sessions.md`. This explicit private offscreen Scene snapshot path transports genuine native GPU captures for secondary panels, not a replacement for the main native drawable or a 60 FPS claim. Keep session, camera, selected object and lifecycle private to the panel. No mock images or main-Scene camera mutation. External package-view mounting is not complete.
 
 ## World Persistence panel (W1.26b)
 

@@ -8,8 +8,8 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
-using namespace aiverse;
-using namespace aiverse::editor;
+using namespace nemi;
+using namespace nemi::editor;
 namespace fs=std::filesystem;
 int main(){
     const auto root=fs::temp_directory_path()/("strata-editor-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));

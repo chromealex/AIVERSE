@@ -1,14 +1,14 @@
 // Modeling library: sculpt brushes (push, pull, smooth, flatten, mask), symmetry, strokes in documents and strokes
 // drawn on the preview.
-#include <aiverselib/modeling/SculptDocument.h>
+#include <nemilib/modeling/SculptDocument.h>
 #include <cmath>
 #include <functional>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;

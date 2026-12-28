@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // Each nonzero instance key is a FIFO group: a Stop/Kill can NEVER overtake
 // that instance's Play/Move, even if another effect has higher significance.
@@ -78,4 +78,4 @@ std::vector<size_t> rankPresentationCues(const std::deque<Cue>& queued,
     return result;
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

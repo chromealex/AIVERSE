@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 enum class HorizonPresentationQualityPreset : uint8_t {
     BatterySaver, Mobile, Balanced, Desktop
@@ -70,4 +70,4 @@ inline HorizonPresentationPolicy horizonPresentationPolicyForQuality(
     validateHorizonPresentationPolicy(p);
     return p;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

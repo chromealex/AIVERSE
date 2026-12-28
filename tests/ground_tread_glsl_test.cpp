@@ -14,7 +14,7 @@ static bool compile(const char* label, const std::string& src, int version, EPro
 }
 int main() {
     glslang::InitializeProcess();
-    const auto& g = aiverse::render::treadGraph();
+    const auto& g = nemi::render::treadGraph();
     const std::string body = std::string(R"(
 uniform sampler2D tex13;
 layout(location = 0) in vec3 a_pos;

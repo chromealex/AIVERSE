@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Stable identity of an original ordinal, not a sorted Morton index.
 struct MortonOrdinalIdentity {
@@ -117,4 +117,4 @@ inline bool proposeMortonDelta(const MortonDeltaState& old,
     return true;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

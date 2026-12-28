@@ -2,7 +2,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace aiverse {
+namespace nemi {
 
 Fixed Fixed::operator/(Fixed o) const {
     if (o.raw == 0) return fromRaw(raw >= 0 ? INT64_MAX : INT64_MIN); // saturate; caller bug
@@ -102,4 +102,4 @@ bool moveTowards(FxVec3& from, FxVec3 to, Fixed step) {
     return false;
 }
 
-} // namespace aiverse
+} // namespace nemi

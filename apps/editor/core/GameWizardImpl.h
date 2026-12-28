@@ -13,7 +13,7 @@
 #include <vector>
 #include "GameWizard.h"
 
-namespace aiverse::editor::wiz {
+namespace nemi::editor::wiz {
 
 // What the template's rules offer, read from rules.json (not the parsed Rules: names / ids are enough).
 struct TypeInfo {
@@ -59,9 +59,9 @@ inline std::string utf8Prefix(const std::string& s, size_t n) {
     return s.substr(0, n);
 }
 
-} // namespace aiverse::editor::wiz
+} // namespace nemi::editor::wiz
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct GameMaker::Ctx {
     std::string engineDir, kitDir;           // engine checkout, tools/wizard/kit
@@ -129,4 +129,4 @@ void writeReport(GameMaker::Ctx& c);
 void copyKit(GameMaker::Ctx& c);
 } // namespace wiz
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

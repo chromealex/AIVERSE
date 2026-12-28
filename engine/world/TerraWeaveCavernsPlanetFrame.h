@@ -9,7 +9,7 @@
 #include <string>
 #include <stdexcept>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CavePlanetFrame {
 public:
     static CavePlanetFrame make(std::shared_ptr<const game::Surface> surface,
@@ -90,4 +90,4 @@ private:
     std::shared_ptr<const game::Surface> surface_;
     Vec3 origin_{},east_{},up_{},south_{};
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

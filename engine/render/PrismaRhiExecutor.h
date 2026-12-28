@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline bool prismaRhiFormat(PrismaGraphFormat in, gfx::PixelFormat& out) {
     switch (in) {
@@ -259,4 +259,4 @@ private:
     PrismaGpuRetirementQueue<gfx::TextureHandle> retired_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

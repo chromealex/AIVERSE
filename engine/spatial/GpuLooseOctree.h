@@ -3,7 +3,7 @@
 #include "SpatialTree.h"
 #include <unordered_map>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of the loose octree query (SpatialTree<3,Id,true>::query, SPATIUM
 // stage 45). packGpuLooseOctree flattens a tree snapshot (preorder nodes with
@@ -119,4 +119,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

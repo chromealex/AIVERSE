@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioMarkupInspectorGate {
 public:
     static constexpr std::size_t MaxCandidates=32;
@@ -27,4 +27,4 @@ private:
     markup::FrameKey frame_{};
     std::vector<std::string> refs_;
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

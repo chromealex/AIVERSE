@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 namespace {
 void require(bool ok,const std::string& reason){if(!ok)throw std::runtime_error(reason);}
 struct Phase {
@@ -29,7 +29,7 @@ constexpr Phase phases[]={
 };
 struct Capture {bool ready{};int w{},h{};std::vector<uint8_t> pixels;};
 }
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     require(argc==4,"usage: client_hybrid_ao_frame PROJECT ENGINE_ASSETS CAPTURES");
     constexpr int W=320,H=240;
     client::GameClient client;

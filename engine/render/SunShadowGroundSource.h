@@ -6,7 +6,7 @@
 #include <limits>
 #include <span>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline uint64_t nextSunVsmGroundMeshGeneration()noexcept{
     static std::atomic<uint64_t> next{1};
     auto n=next.load(std::memory_order_relaxed);
@@ -27,4 +27,4 @@ inline bool sunVsmGroundMemoryMatches(std::span<const uint8_t> authored,
     return authored.size()==count&&memory.size()==count&&
         std::equal(authored.begin(),authored.end(),memory.begin());
 }
-} // namespace aiverse::render
+} // namespace nemi::render

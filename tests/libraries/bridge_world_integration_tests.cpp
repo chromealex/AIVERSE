@@ -5,11 +5,11 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::roads;
-using namespace aiverse::lib::systems;
-using namespace aiverse::lib::nereid;
-using namespace aiverse::building;
+using namespace nemi;
+using namespace nemi::roads;
+using namespace nemi::lib::systems;
+using namespace nemi::lib::nereid;
+using namespace nemi::building;
 
 namespace {
 #define CHECK(cond, msg) do { if (!(cond)) { std::fprintf(stderr, "FAIL: %s (%s:%d)\n", (msg), __FILE__, __LINE__); return 1; } } while (0)

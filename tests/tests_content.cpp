@@ -1,6 +1,6 @@
-// aiverse_tests part 1: texture atlases, models, heightfield terrain, split packs, music, audio
+// nemi_tests part 1: texture atlases, models, heightfield terrain, split packs, music, audio
 // packing, particles, abilities and effects (registered after part 0, see tests/UnitTests.h).
-#define AIVERSE_TEST_PART 1
+#define NEMI_TEST_PART 1
 #include "UnitTests.h"
 #include "engine/view/game/MainCameraShake.h"
 #include "engine/i18n/GameLanguage.h"
@@ -31,7 +31,7 @@
 #include "UnitTestsAtlas.h"
 
 TEST(atlas_maxrects_no_overlap_bounds_padding) {
-    using namespace aiverse::atlas;
+    using namespace nemi::atlas;
     for (int pass = 0; pass < 3; ++pass) {
         PackSettings s;
         s.maxPage = pass == 2 ? 256 : 1024;   // pass 2 forces several pages
@@ -94,7 +94,7 @@ TEST(atlas_maxrects_no_overlap_bounds_padding) {
 }
 
 TEST(atlas_build_is_deterministic) {
-    using namespace aiverse::atlas;
+    using namespace nemi::atlas;
     std::vector<SourceImage> in;
     for (int i = 0; i < 40; ++i)
         in.push_back(atlasSrc("units/u" + std::to_string(i % 5) + "/f" + std::to_string(i) + ".png", atlasTestImage(40, 40, i % 7, i % 5, 10 + i % 23, 12 + i % 17, uint32_t(i))));
@@ -117,7 +117,7 @@ TEST(atlas_build_is_deterministic) {
 }
 
 TEST(atlas_dedupe_trim_rotation_extract) {
-    using namespace aiverse::atlas;
+    using namespace nemi::atlas;
     Image blob = atlasTestImage(30, 20, 0, 0, 30, 20, 7);
     auto placed = [&](int cw, int ch, int ox, int oy) {
         Image img;
@@ -161,7 +161,7 @@ TEST(atlas_dedupe_trim_rotation_extract) {
 }
 
 TEST(atlas_grouping_rules) {
-    using namespace aiverse::atlas;
+    using namespace nemi::atlas;
     Image col = atlasTestImage(32, 32, 0, 0, 32, 32, 3, true);
     std::vector<SourceImage> in = {
         atlasSrc("units/knight/body.png", col), atlasSrc("units/knight/body_n.png", atlasTestImage(32, 32, 0, 0, 32, 32, 4, true)),
@@ -197,7 +197,7 @@ TEST(atlas_grouping_rules) {
 }
 
 TEST(atlas_sprite_sheets_are_never_trimmed) {
-    using namespace aiverse;
+    using namespace nemi;
     pack::PackWriter w;
     atlas::Image sheet = atlasTestImage(64, 32, 3, 2, 50, 28, 31), other = atlasTestImage(64, 32, 3, 2, 50, 28, 32);
     CHECK(w.addData("rules.json", R"({"types": {"tank": {"sprite": {"sheet": "sprites/tank.png", "frame": [32, 32]}}}})"));
@@ -217,7 +217,7 @@ TEST(atlas_sprite_sheets_are_never_trimmed) {
 }
 
 TEST(atlas_pack_integration_and_runtime_lookup) {
-    using namespace aiverse;
+    using namespace nemi;
     pack::PackWriter w;
     atlas::Image sprite = atlasTestImage(40, 30, 6, 4, 20, 18, 11), tile = atlasTestImage(16, 16, 0, 0, 16, 16, 12, true);
     CHECK(w.addData("game.json", R"({"name": "t", "atlas": {"maxPage": {"default": 512}}})"));
@@ -415,7 +415,7 @@ TEST(models_procedural_modifiers) {
 
 TEST(models_sample_assets_load) {
     using namespace modeltest;
-    const std::string dir = std::string(AIVERSE_TEMPLATES_DIR) + "/showcase/models/";
+    const std::string dir = std::string(NEMI_TEMPLATES_DIR) + "/showcase/models/";
     std::vector<std::string> warn;
     auto golem = loadModel(dir + "golem.glb", diskReader(), &warn);
     CHECK(golem->clips.size() == 6 && golem->skins.size() == 1 && golem->skins[0].joints.size() == 8);
@@ -468,7 +468,7 @@ TEST(i18n_ui_documents_translated) {
     namespace fs = std::filesystem;
     auto read = contentReader("skirmish");
     int docs = 0;
-    for (auto& entry : fs::directory_iterator(fs::path(AIVERSE_SOURCE_DIR) / "engine" / "assets" / "ui")) {
+    for (auto& entry : fs::directory_iterator(fs::path(NEMI_SOURCE_DIR) / "engine" / "assets" / "ui")) {
         if (entry.path().extension() != ".rml") continue;
         ++docs;
         const std::string doc = entry.path().filename().string();
@@ -496,38 +496,38 @@ TEST(i18n_ui_documents_translated) {
 
 namespace {
 // Records texture creation; everything else is a no-op.
-class FakeDevice final : public aiverse::gfx::Device {
+class FakeDevice final : public nemi::gfx::Device {
 public:
     std::vector<std::pair<int, int>> created;
     int alive = 0;
-    aiverse::gfx::DeviceInfo info_;
+    nemi::gfx::DeviceInfo info_;
     std::string err_;
-    const aiverse::gfx::DeviceInfo& info() const override { return info_; }
+    const nemi::gfx::DeviceInfo& info() const override { return info_; }
     // This recording backend executes all mock work synchronously. A device
     // idle check is therefore successful unless a fault-injection subclass
     // explicitly overrides it to simulate an unresponsive GPU.
     bool waitForResourceIdle() override { return true; }
-    aiverse::gfx::BufferHandle createBuffer(const aiverse::gfx::BufferDesc&) override { return {}; }
-    void updateBuffer(aiverse::gfx::BufferHandle, const void*, size_t, size_t) override {}
-    void destroyBuffer(aiverse::gfx::BufferHandle) override {}
-    aiverse::gfx::TextureHandle createTexture(const aiverse::gfx::TextureDesc& d) override { created.push_back({d.width, d.height}); ++alive; return {uint32_t(created.size())}; }
-    void updateTexture(aiverse::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
-    void destroyTexture(aiverse::gfx::TextureHandle) override { --alive; }
-    aiverse::gfx::ShaderHandle createShader(const aiverse::gfx::ShaderDesc&) override { return {}; }
-    void destroyShader(aiverse::gfx::ShaderHandle) override {}
-    aiverse::gfx::PipelineHandle createPipeline(const aiverse::gfx::PipelineDesc&) override { return {}; }
-    void destroyPipeline(aiverse::gfx::PipelineHandle) override {}
+    nemi::gfx::BufferHandle createBuffer(const nemi::gfx::BufferDesc&) override { return {}; }
+    void updateBuffer(nemi::gfx::BufferHandle, const void*, size_t, size_t) override {}
+    void destroyBuffer(nemi::gfx::BufferHandle) override {}
+    nemi::gfx::TextureHandle createTexture(const nemi::gfx::TextureDesc& d) override { created.push_back({d.width, d.height}); ++alive; return {uint32_t(created.size())}; }
+    void updateTexture(nemi::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
+    void destroyTexture(nemi::gfx::TextureHandle) override { --alive; }
+    nemi::gfx::ShaderHandle createShader(const nemi::gfx::ShaderDesc&) override { return {}; }
+    void destroyShader(nemi::gfx::ShaderHandle) override {}
+    nemi::gfx::PipelineHandle createPipeline(const nemi::gfx::PipelineDesc&) override { return {}; }
+    void destroyPipeline(nemi::gfx::PipelineHandle) override {}
     const std::string& lastError() const override { return err_; }
     void beginFrame(int, int) override {}
     void endFrame() override {}
-    void beginPass(const aiverse::gfx::PassDesc&) override {}
+    void beginPass(const nemi::gfx::PassDesc&) override {}
     void endPass() override {}
-    void setViewport(const aiverse::gfx::Rect&) override {}
-    void setScissor(const aiverse::gfx::Rect&) override {}
-    void setPipeline(aiverse::gfx::PipelineHandle) override {}
-    void setVertexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setIndexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setTexture(int, aiverse::gfx::TextureHandle) override {}
+    void setViewport(const nemi::gfx::Rect&) override {}
+    void setScissor(const nemi::gfx::Rect&) override {}
+    void setPipeline(nemi::gfx::PipelineHandle) override {}
+    void setVertexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setIndexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setTexture(int, nemi::gfx::TextureHandle) override {}
     void setUniforms(int, const void*, size_t) override {}
     void draw(uint32_t, uint32_t) override {}
     void drawIndexed(uint32_t, uint32_t, int32_t, uint32_t) override {}
@@ -535,7 +535,7 @@ public:
 } // namespace
 
 TEST(pack_encrypted_round_trip) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     Key key{};
     for (size_t i = 0; i < key.size(); ++i) key[i] = uint8_t(i * 7 + 1);
 
@@ -604,7 +604,7 @@ TEST(pack_encrypted_round_trip) {
 }
 
 TEST(protected_key_scramble) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     Key k{};
     for (size_t i = 0; i < k.size(); ++i) k[i] = uint8_t(i * 13 + 5);
     Key s = scrambleKey(k);
@@ -619,7 +619,7 @@ TEST(protected_key_scramble) {
 }
 
 TEST(protected_key_layout_and_binding) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     // Stage 5: each build wraps the key with its own random layout (share + byte order).
     Key k{};
     for (size_t i = 0; i < k.size(); ++i) k[i] = uint8_t(i * 13 + 5);
@@ -680,7 +680,7 @@ TEST(protected_key_layout_and_binding) {
 }
 
 TEST(protected_server_grant) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     // Build side: resource key K, build secret S, build id, grant nonce.
     Key k{}, secret{};
     BuildId build{};
@@ -727,7 +727,7 @@ TEST(protected_server_grant) {
 }
 
 TEST(atlas_texture_library_is_transparent) {
-    using namespace aiverse;
+    using namespace nemi;
     pack::PackWriter w;
     atlas::Image a = atlasTestImage(40, 40, 8, 6, 20, 24, 21), b = atlasTestImage(40, 40, 0, 0, 30, 30, 22), m = atlasTestImage(8, 4, 0, 0, 8, 4, 23, true);
     CHECK(w.addData("units/x/a.png", atlas::encodePng(a)));
@@ -858,7 +858,7 @@ TEST(terrain_line_of_sight_behind_ridge) {
 #include "engine/pack/Sha256.h"
 
 TEST(pack_sha256_vectors) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     auto a = sha256("abc", 3);
     CHECK(toHex(a.data(), a.size()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     std::string m(1000000, 'a');
@@ -872,8 +872,8 @@ std::string noise(size_t n, uint32_t seed) {   // incompressible test data (not 
     for (char& c : s) { seed = seed * 1664525u + 1013904223u; c = char(seed >> 24); }
     return s;
 }
-aiverse::pack::PackWriter splitInputs() {
-    aiverse::pack::PackWriter w;
+nemi::pack::PackWriter splitInputs() {
+    nemi::pack::PackWriter w;
     w.addData("game.json", "{\"name\":\"x\"}");
     w.addData("rules.json", "{}");
     w.addData("maps/a.json", noise(3000, 1));
@@ -884,7 +884,7 @@ aiverse::pack::PackWriter splitInputs() {
 } // namespace
 
 TEST(pack_split_layout_and_reading) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     PackWriter w = splitInputs();
     SplitOptions so;
     so.chunkSize = 100000;
@@ -923,7 +923,7 @@ TEST(pack_split_layout_and_reading) {
 }
 
 TEST(pack_split_budgets) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     std::string base, err;
     std::vector<std::string> chunks;
     SplitOptions tight;
@@ -956,7 +956,7 @@ TEST(pack_file_source_over_2gib) {
     tfs::resize_file(p, size, ec);   // extends without writing data (sparse on most file systems)
     if (ec) { std::printf("  (skipped: cannot create a %llu-byte file)\n", (unsigned long long)size); return; }
     {
-        auto src = aiverse::pack::openFileSource(p.string());
+        auto src = nemi::pack::openFileSource(p.string());
         CHECK(src && src->size() == size);
         uint8_t buf[16] = {1};
         CHECK(src && src->read(size - sizeof buf, buf, sizeof buf) && buf[0] == 0);
@@ -965,7 +965,7 @@ TEST(pack_file_source_over_2gib) {
 }
 
 TEST(pack_chunk_manager_sources_cache_and_tampering) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     tfs::path d = testDir("chunks");
     PackWriter w = splitInputs();
     SplitOptions so;
@@ -1357,7 +1357,7 @@ TEST(audiopack_profiles_and_conversion) {
 
 TEST(audiopack_stage_game_folder) {
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "aiverse_audiopack_test";
+    const fs::path root = fs::temp_directory_path() / "nemi_audiopack_test";
     std::error_code cleanup;
     fs::remove_all(root, cleanup);
     fs::create_directories(root / "game" / "music");
@@ -1430,9 +1430,9 @@ TEST(fx_quality_tiers_bound_particles) {
     CHECK(count(fx::FxQuality::Low) == fx::limitsFor(fx::FxQuality::Low).maxParticles);   // budget is a hard cap
     CHECK(count(fx::FxQuality::Medium) == 1400);                                           // 2000 x 0.7, high-only emitter off
     CHECK(count(fx::FxQuality::High) == 2010);
-    CHECK(fx::defaultQualityFor("Mali-T720", true) == fx::FxQuality::Low || std::getenv("AIVERSE_PARTICLES"));
-    CHECK(fx::defaultQualityFor("Adreno (TM) 640", true) == fx::FxQuality::Medium || std::getenv("AIVERSE_PARTICLES"));
-    CHECK(fx::defaultQualityFor("Apple M2", false) == fx::FxQuality::High || std::getenv("AIVERSE_PARTICLES"));
+    CHECK(fx::defaultQualityFor("Mali-T720", true) == fx::FxQuality::Low || std::getenv("NEMI_PARTICLES"));
+    CHECK(fx::defaultQualityFor("Adreno (TM) 640", true) == fx::FxQuality::Medium || std::getenv("NEMI_PARTICLES"));
+    CHECK(fx::defaultQualityFor("Apple M2", false) == fx::FxQuality::High || std::getenv("NEMI_PARTICLES"));
 }
 
 TEST(fx_node_binding_selects_entity_and_falls_back_to_terrain) {
@@ -1638,7 +1638,7 @@ TEST(fx_sample_games_have_valid_effects) {
         CHECK(bridge.init(ps, rules, Json::parse(readSource(dir + "fx/fx.json")), &err));
         for (auto& w : bridge.warnings()) std::printf("    %s: %s\n", g.c_str(), w.c_str());
         CHECK(bridge.warnings().empty());
-        for (auto& entry : std::filesystem::directory_iterator(std::string(AIVERSE_TEMPLATES_DIR) + "/" + g + "/fx")) {
+        for (auto& entry : std::filesystem::directory_iterator(std::string(NEMI_TEMPLATES_DIR) + "/" + g + "/fx")) {
             if (!entry.is_regular_file()) continue;   // fx/gpu/ holds SpectraFX GPU assets, not ParticleSystem effects
             const std::string name = entry.path().stem().string();
             if (name == "fx") continue;
@@ -1649,7 +1649,7 @@ TEST(fx_sample_games_have_valid_effects) {
     }
 }
 
-TEST(fx_aiverse_events_keep_sim_deterministic) {
+TEST(fx_nemi_events_keep_sim_deterministic) {
     // Same bot match with and without effects: identical checksums, and effects actually played.
     const std::string dir = "templates/skirmish/";
     Json rulesJson = Json::parse(readSource(dir + "rules.json"));

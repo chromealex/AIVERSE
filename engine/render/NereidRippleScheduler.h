@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string_view>
-namespace aiverse::render {
+namespace nemi::render {
 enum class RippleSchedulerMode {Off,Auto,Adaptive,ForceGpu,Invalid};
 enum class RippleSchedulerReason {
     Off,Invalid,AwaitingAcceptance,Unavailable,NoWork,NoSlot,Limit,

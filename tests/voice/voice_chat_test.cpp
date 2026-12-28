@@ -24,9 +24,9 @@ extern "C" {
 #include <numbers>
 #include <random>
 
-using namespace aiverse;
-using namespace aiverse::voice;
-namespace in = aiverse::lib::gameplay::inputflow;
+using namespace nemi;
+using namespace nemi::voice;
+namespace in = nemi::lib::gameplay::inputflow;
 
 namespace {
 int g_failed = 0;

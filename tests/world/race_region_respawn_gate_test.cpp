@@ -8,9 +8,9 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
-namespace lm=aiverse::lib::mechanics;
-namespace v=aiverse::vehicles;
+using namespace nemi;
+namespace lm=nemi::lib::mechanics;
+namespace v=nemi::vehicles;
 
 int main() {
     v::VehicleRace race;
@@ -24,7 +24,7 @@ int main() {
     race.course.checkpoints={first,second};
 
     World world;
-    AIVERSE_TEST_CHECK(race.possibleRespawnPositions(world).empty());
+    NEMI_TEST_CHECK(race.possibleRespawnPositions(world).empty());
     v::RaceState rs;
     rs.started=true;
     rs.racers.push_back(world.create());
@@ -33,7 +33,7 @@ int main() {
     lm::RaceCourse course=race.course;
     course.grid=rs.grid;
     const auto initial=lm::makeRace(course,racers);
-    AIVERSE_TEST_CHECK(initial.has_value());
+    NEMI_TEST_CHECK(initial.has_value());
     rs.session.race=*initial;
     world.setResource<v::RaceState>(rs);
 
@@ -41,10 +41,10 @@ int main() {
     // crossed during the same tick.
     const auto expectedInitial=std::vector<Vec3>{
         {4_fx,1_fx,0_fx},{60_fx,1_fx,0_fx}};
-    AIVERSE_TEST_CHECK(race.possibleRespawnPositions(world)==expectedInitial);
+    NEMI_TEST_CHECK(race.possibleRespawnPositions(world)==expectedInitial);
     const auto hash=lm::vehicleHash(world.resourceConst<v::RaceState>()->session.race);
-    AIVERSE_TEST_CHECK(race.possibleRespawnPositions(world)==expectedInitial);
-    AIVERSE_TEST_CHECK(lm::vehicleHash(
+    NEMI_TEST_CHECK(race.possibleRespawnPositions(world)==expectedInitial);
+    NEMI_TEST_CHECK(lm::vehicleHash(
         world.resourceConst<v::RaceState>()->session.race)==hash);
 
     // After passing first gate, the current respawn is checkpoint 0,
@@ -53,12 +53,12 @@ int main() {
     state->session.race.route.racers.at(1).nextGate=1;
     const std::vector<Vec3> expectedNext{
         {60_fx,1_fx,0_fx},{320_fx,1_fx,0_fx}};
-    AIVERSE_TEST_CHECK(race.possibleRespawnPositions(world)==expectedNext);
+    NEMI_TEST_CHECK(race.possibleRespawnPositions(world)==expectedNext);
 
     // Bounded admission retains the current known respawn even when the
     // next checkpoint is far away. If controller state is unavailable,
     // it fails closed by retaining both candidates.
-    AIVERSE_TEST_CHECK(race.imminentRespawnPositions(world,20_fx)==expectedNext);
+    NEMI_TEST_CHECK(race.imminentRespawnPositions(world,20_fx)==expectedNext);
     auto& controller=world.add<v::VehicleDrive>(rs.racers.front());
     controller.type=1;
     lm::VehicleControllerDef definition;
@@ -69,26 +69,26 @@ int main() {
     history.seen=true;
     history.last=controller.controller.position;
     const std::vector<Vec3> onlyCurrent{{60_fx,1_fx,0_fx}};
-    AIVERSE_TEST_CHECK(race.imminentRespawnPositions(world,20_fx)==onlyCurrent);
+    NEMI_TEST_CHECK(race.imminentRespawnPositions(world,20_fx)==onlyCurrent);
     // Approach the gate aperture: next checkpoint becomes possible.
     world.get<v::VehicleDrive>(rs.racers.front()).controller.position=
         {324_fx,1_fx,-3_fx};
     state->session.race.racers.at(1).last=
         world.get<v::VehicleDrive>(rs.racers.front()).controller.position;
-    AIVERSE_TEST_CHECK(race.imminentRespawnPositions(world,20_fx)==expectedNext);
+    NEMI_TEST_CHECK(race.imminentRespawnPositions(world,20_fx)==expectedNext);
     // An externally changed pose with stale last sample remains conservative.
     state->session.race.racers.at(1).last={64_fx,1_fx,-100_fx};
-    AIVERSE_TEST_CHECK(race.imminentRespawnPositions(world,20_fx)==expectedNext);
+    NEMI_TEST_CHECK(race.imminentRespawnPositions(world,20_fx)==expectedNext);
     // Turning pruning off is the previous full-candidate behavior.
-    AIVERSE_TEST_CHECK(race.imminentRespawnPositions(world,Real{})==expectedNext);
+    NEMI_TEST_CHECK(race.imminentRespawnPositions(world,Real{})==expectedNext);
 
     // After all checkpoints this lap, there is no extra next-gate point.
     state->session.race.route.racers.at(1).nextGate=2;
     const std::vector<Vec3> last{{320_fx,1_fx,0_fx}};
-    AIVERSE_TEST_CHECK(race.possibleRespawnPositions(world)==last);
+    NEMI_TEST_CHECK(race.possibleRespawnPositions(world)==last);
     state->session.race.route.racers.at(1).finished=true;
     state->session.race.route.racers.at(1).place=1;
     state->session.race.route.finishers=1;
-    AIVERSE_TEST_CHECK(race.possibleRespawnPositions(world).empty());
+    NEMI_TEST_CHECK(race.possibleRespawnPositions(world).empty());
     std::cout<<"PASS race respawn pre-tick grid/last/next checkpoint candidates\n";
 }

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# One-pass validation of experimental AIVERSE Studio HTML5 on macOS.
+# One-pass validation of experimental Nemi Studio HTML5 on macOS.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/tools/env/build_volume.sh"
-VOLUME="$(aiverse_build_volume || true)"
+VOLUME="$(nemi_build_volume || true)"
 if [[ -z "$VOLUME" || ! -d "$VOLUME" || ! -w "$VOLUME" ]]; then
   echo "The build volume (BUILD_VOLUME) must be mounted and writable; no internal-disk fallback." >&2
   exit 2
 fi
-OUTPUT_ROOT="${AIVERSE_STUDIO_VERIFY_ROOT:-$VOLUME/AIVERSE-builds/studio-html5-verify}"
+OUTPUT_ROOT="${NEMI_STUDIO_VERIFY_ROOT:-$VOLUME/AIVERSE-builds/studio-html5-verify}"
 case "$OUTPUT_ROOT" in
   "$VOLUME"/AIVERSE-builds/*) ;;
   *) echo "Studio QA output must remain on the build volume." >&2; exit 2 ;;
@@ -60,20 +60,20 @@ if [[ ! -f "$WEB_DIST/index.html" ]]; then
   exit 1
 fi
 echo "==== Step 1b: verify bundled ES module asset paths ===="
-AIVERSE_STUDIO_WEB_DIST="$WEB_DIST" python3 -m unittest discover -s tools/studio -p 'test_*.py' -v
+NEMI_STUDIO_WEB_DIST="$WEB_DIST" python3 -m unittest discover -s tools/studio -p 'test_*.py' -v
 
 echo "==== Step 2: CMake configure ===="
 cmake -S "$ROOT" -B "$BUILD_DIR" \
-  -DAIVERSE_BUILD_EDITOR=OFF \
-  -DAIVERSE_BUILD_TOOLS=ON \
-  -DAIVERSE_BUILD_STUDIO_HTML5=ON \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_STUDIO_WEB_DIST="$WEB_DIST" \
+  -DNEMI_BUILD_EDITOR=OFF \
+  -DNEMI_BUILD_TOOLS=ON \
+  -DNEMI_BUILD_STUDIO_HTML5=ON \
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_STUDIO_WEB_DIST="$WEB_DIST" \
   -DCMAKE_BUILD_TYPE="$STUDIO_BUILD_TYPE"
 
 echo "==== Step 3: native target and tests ===="
 cmake --build "$BUILD_DIR" \
-  --target aiverse_studio_verification \
+  --target nemi_studio_verification \
   --parallel 4
 
 echo "==== Step 4: studio contracts ===="
@@ -84,5 +84,5 @@ ctest --test-dir "$BUILD_DIR" --output-on-failure --no-tests=error \
 echo "==== Step 5: required Preview Sessions CTest results ===="
 python3 tools/studio/preview_acceptance.py "$OUTPUT_ROOT/studio-ctest.xml"
 echo "==== Automated verification finished; macOS visual testing still required ===="
-echo "Open the generated AiverseStudioHTML5.app with --project /path/to/project."
+echo "Open the generated NemiStudioHTML5.app with --project /path/to/project."
 echo "Manually verify Metal rendering, resizing, picking, history and native popovers."

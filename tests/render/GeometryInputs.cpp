@@ -9,13 +9,13 @@
 #include <string>
 
 namespace fs = std::filesystem;
-using namespace aiverse;
-using namespace aiverse::bench;
+using namespace nemi;
+using namespace nemi::bench;
 
 static void write(const fs::path& p, const std::string& bytes) { std::ofstream f(p, std::ios::binary); f << bytes; }
 
 int main() {
-    const fs::path root = fs::temp_directory_path() / ("aiverse-geometry-inputs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path root = fs::temp_directory_path() / ("nemi-geometry-inputs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::remove_all(root); fs::create_directories(root / "terra");
     const fs::path memo = root / ".cache" / "geometry-inputs.json";
     // Two "vertices" of 12 bytes each in the middle of a 200 KB buffer (past the old 64 KB head / tail sample).

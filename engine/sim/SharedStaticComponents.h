@@ -1,4 +1,4 @@
-// AIVERSE immutable/shared ECS component storage.
+// Nemi immutable/shared ECS component storage.
 // Opt-in adapters over the production deterministic Sparse Set. No ECS core
 // changes, no pointer handles in serialized state, and no mutable shared data.
 #pragma once
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::storage {
+namespace nemi::storage {
 
 // Each entity stores just four bytes of payload, rather than a copy of T.
 // Slot 0 is invalid. IDs are local to one World SharedStore or StaticTable.
@@ -373,4 +373,4 @@ private:
 static_assert(sizeof(SharedRef<uint64_t>)==sizeof(uint32_t));
 static_assert(sizeof(StaticRef<uint64_t>)==sizeof(uint32_t));
 
-} // namespace aiverse::storage
+} // namespace nemi::storage

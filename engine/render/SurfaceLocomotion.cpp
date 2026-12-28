@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 [[noreturn]] void fail(const std::string& s){throw std::runtime_error("surface locomotion: "+s);}
 float number(const Json& v,float d){if(v.isNull())return d;float f=float(v.toDouble());if(!v.isNumber()||!std::isfinite(f)||std::abs(f)>10000)fail("invalid number");return f;}

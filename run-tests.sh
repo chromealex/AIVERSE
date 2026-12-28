@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AIVERSE: one entry point for all registered tests.
+# Nemi: one entry point for all registered tests.
 # Usage: ./run-tests.sh [--quick] [--jobs N] [--build-dir DIR]
 # Keep compatible with macOS's default Bash 3.2.
 set -Eeuo pipefail
@@ -12,7 +12,7 @@ LOCAL_MAC=0
 # $BUILD_VOLUME, the first line of ~/.config/aiverse/build-volume, else the only mounted
 # volume under /Volumes that holds AIVERSE-builds/.
 resolve_build_volume() {
-    local v cfg found="" count=0 root="${AIVERSE_VOLUMES_ROOT:-/Volumes}"
+    local v cfg found="" count=0 root="${NEMI_VOLUMES_ROOT:-/Volumes}"
     if [[ -n "${BUILD_VOLUME:-}" ]]; then printf '%s\n' "$BUILD_VOLUME"; return 0; fi
     cfg="${XDG_CONFIG_HOME:-$HOME/.config}/aiverse/build-volume"
     if [[ -f "$cfg" ]]; then
@@ -39,7 +39,7 @@ if [[ "$(uname -s)" == Darwin && "${GITHUB_ACTIONS:-}" != true ]]; then
 fi
 JOBS=4
 CTEST_JOBS=2
-# Debug info of the test build (CMake AIVERSE_DEBUG_INFO): "lines" keeps file:line backtraces and
+# Debug info of the test build (CMake NEMI_DEBUG_INFO): "lines" keeps file:line backtraces and
 # needs much less compiler memory than full -g; --debug-info full for stepping through tests in a debugger.
 DEBUG_INFO=lines
 RUN_EXTRA=1
@@ -49,7 +49,7 @@ MANIFEST="$ROOT/tests/extra-test-suites.txt"
 
 usage() {
     cat <<'HELP'
-AIVERSE complete test runner (from any directory)
+Nemi complete test runner (from any directory)
   ./run-tests.sh                  Configure, build, run all CTest + extra suites
   ./run-tests.sh --quick          Configure, build and run all CTest only
   ./run-tests.sh --no-build       Reuse previously configured/built binaries
@@ -140,8 +140,8 @@ if (( LOCAL_MAC )); then
 fi
 
 # Test windows open without taking keyboard focus from the person at this computer (engine/platform/WindowPresence.h);
-# the CMake test registrations set it for every test as well; direct launches here honour AIVERSE_NO_FOCUS=0.
-export AIVERSE_NO_FOCUS="${AIVERSE_NO_FOCUS:-1}"
+# the CMake test registrations set it for every test as well; direct launches here honour NEMI_NO_FOCUS=0.
+export NEMI_NO_FOCUS="${NEMI_NO_FOCUS:-1}"
 
 command -v ctest >/dev/null 2>&1 || die "ctest is missing: install CMake"
 if (( ! SKIP_BUILD )); then
@@ -167,7 +167,7 @@ if command -v git >/dev/null 2>&1; then
 else
     HEAD_SHA="unknown"
 fi
-printf 'AIVERSE tests | commit=%s | build=%s | report=%s\n' "$HEAD_SHA" "$BUILD_DIR" "$LOG_DIR" | tee -a "$SUMMARY"
+printf 'Nemi tests | commit=%s | build=%s | report=%s\n' "$HEAD_SHA" "$BUILD_DIR" "$LOG_DIR" | tee -a "$SUMMARY"
 
 stage() {
     local name="$1"
@@ -195,13 +195,13 @@ if (( ! SKIP_BUILD )); then
     # CTest "Not Run" from missing binaries after an incomplete target build.
     if ! stage configure cmake -S "$ROOT" -B "$BUILD_DIR" \
         -DCMAKE_BUILD_TYPE=Debug \
-        -DAIVERSE_BUILD_TESTS=ON \
-        -DAIVERSE_BUILD_EDITOR=OFF \
-        -DAIVERSE_BUILD_TOOLS=ON \
-        -DAIVERSE_BUILD_HEADLESS=ON \
-        -DAIVERSE_BUILD_SERVER=ON \
-        -DAIVERSE_BUILD_CLIENT=OFF \
-        "-DAIVERSE_DEBUG_INFO=$DEBUG_INFO"; then
+        -DNEMI_BUILD_TESTS=ON \
+        -DNEMI_BUILD_EDITOR=OFF \
+        -DNEMI_BUILD_TOOLS=ON \
+        -DNEMI_BUILD_HEADLESS=ON \
+        -DNEMI_BUILD_SERVER=ON \
+        -DNEMI_BUILD_CLIENT=OFF \
+        "-DNEMI_DEBUG_INFO=$DEBUG_INFO"; then
         printf '\nConfigure failed; tests were NOT RUN. See %s/configure.log\n' "$LOG_DIR" >&2
         exit 1
     fi

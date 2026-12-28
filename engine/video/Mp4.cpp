@@ -5,7 +5,7 @@
 #include <cstring>
 #include <limits>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 std::string_view codecName(Codec c) {
     switch (c) {
@@ -690,7 +690,7 @@ void MovieWriter::writeStsd(std::vector<uint8_t>& o, const Out& t) const {
         else w.zeros(12);
         w.u16(t.width); w.u16(t.height);
         w.u32(0x00480000); w.u32(0x00480000); w.u32(0); w.u16(1);
-        const char* name = t.codec == Codec::Mjpeg ? "Photo - JPEG" : "AIVERSE REEL";
+        const char* name = t.codec == Codec::Mjpeg ? "Photo - JPEG" : "Nemi REEL";
         const size_t len = std::strlen(name);
         w.u8(uint32_t(len));
         w.bytes({reinterpret_cast<const uint8_t*>(name), len});
@@ -882,4 +882,4 @@ bool MovieWriter::finish() {
     return true;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

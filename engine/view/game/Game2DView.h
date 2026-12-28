@@ -24,8 +24,8 @@
 #include "GameSpriteShadow.h"
 #include "EntityFx.h"
 
-namespace aiverse::render {struct SpriteDeformation;}
-namespace aiverse::game {
+namespace nemi::render {struct SpriteDeformation;}
+namespace nemi::game {
 
 struct SceneObject;
 
@@ -224,7 +224,7 @@ private:
     render::float3 casterRight_;            // caster quad axis this frame (GameSpriteShadow casterRight)
     GroundSurface surface_;
     std::vector<render::float3> surfTris_;
-    double cpuMs_ = 0;                      // AIVERSE_SPRITE_STATS
+    double cpuMs_ = 0;                      // NEMI_SPRITE_STATS
     SpriteHistory seen_;
     std::vector<Corpse> corpses_;
 
@@ -240,4 +240,4 @@ private:
     int depletedOf(int terrain) const;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

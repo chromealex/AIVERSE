@@ -1,6 +1,6 @@
 // Actual Metal receiver -> direct compute -> HDR composite acceptance.
 #pragma once
-namespace aiverse::test {
+namespace nemi::test {
 inline void drawLumaScene(HdrScene& s,gfx::Device& d,int w,int h) {
     if(s.ownsFrame)d.beginFrame(w,h);
     const int test=s.probeIndex;
@@ -98,8 +98,8 @@ inline void drawLumaScene(HdrScene& s,gfx::Device& d,int w,int h) {
         const std::string lastError=d.lastError();
         auto receive=[&s,test,expected,stateOk,flags,lastError](int cw,int ch,std::vector<uint8_t> px) {
             if(cw<4||ch<4||px.size()!=size_t(cw*ch*4)){s.failed=true;return;}
-            // AIVERSE_HDR_CAPTURE set: keep each case frame as <path>.luma<case>.ppm.
-            if(std::getenv("AIVERSE_HDR_CAPTURE")) {
+            // NEMI_HDR_CAPTURE set: keep each case frame as <path>.luma<case>.ppm.
+            if(std::getenv("NEMI_HDR_CAPTURE")) {
                 std::ofstream f(s.path+".luma"+std::to_string(test)+".ppm",std::ios::binary);
                 f<<"P6\n"<<cw<<" "<<ch<<"\n255\n";
                 for(size_t i=0;i<px.size();i+=4)f.write(reinterpret_cast<const char*>(px.data()+i),3);

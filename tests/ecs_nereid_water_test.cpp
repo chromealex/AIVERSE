@@ -4,8 +4,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-namespace nw=aiverse::lib::nereid;
+using namespace nemi;
+namespace nw=nemi::lib::nereid;
 static void require(bool yes,const char* msg){if(!yes)throw std::runtime_error(msg);}
 struct ShooterTag {};
 struct StrategyTag {};

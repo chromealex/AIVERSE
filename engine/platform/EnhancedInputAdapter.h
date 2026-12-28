@@ -1,4 +1,4 @@
-// Translates AIVERSE platform events/gamepad polls to the presentation-side AIVerse InputFlow core.
+// Translates Nemi platform events/gamepad polls to the presentation-side Nemi InputFlow core.
 // A hosted view may feed its own forwarded Event stream. Do not feed both host and guest events.
 #pragma once
 #include "input/InputFlowCore.h"
@@ -9,7 +9,7 @@
 #include <iterator>
 #include <map>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 class InputFlowAdapter {
 public:
@@ -88,9 +88,9 @@ public:
     // Do not poll a gamepad backend twice in a single frame when another host owns polling.
     void pollGamepads() {
         using namespace lib::gameplay::inputflow;
-        ::aiverse::platform::pollGamepads();
+        ::nemi::platform::pollGamepads();
         for (int pad = 0; pad < kMaxGamepads; ++pad) {
-            const auto& state = ::aiverse::platform::gamepad(pad);
+            const auto& state = ::nemi::platform::gamepad(pad);
             for (int button = 0; button < int(PadButton::Count); ++button) {
                 const float value = state.connected && state.down(PadButton(button)) ? 1.0f : 0.0f;
                 input_.setControl({Device::GamepadButton, button, pad}, value);
@@ -172,4 +172,4 @@ private:
 
 // Source compatibility for code including the historical EnhancedInputAdapter.h.
 using EnhancedInputAdapter = InputFlowAdapter;
-} // namespace aiverse::platform
+} // namespace nemi::platform

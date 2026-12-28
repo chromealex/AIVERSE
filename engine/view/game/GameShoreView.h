@@ -15,7 +15,7 @@
 #include "engine/render/SunShadowSurfaceSource.h"
 #include "GameWater.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameShoreView {
 public:
@@ -105,4 +105,4 @@ private:
     std::vector<std::string> warnings_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

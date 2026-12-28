@@ -12,7 +12,7 @@
 #include <sstream>
 
 namespace {
-using namespace aiverse;
+using namespace nemi;
 using Clock = std::chrono::steady_clock;
 constexpr int frames = 24;
 

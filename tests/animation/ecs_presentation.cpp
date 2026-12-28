@@ -5,10 +5,10 @@
 #include <cstdlib>
 
 // Host tests do not link the platform runtime, matching animation_graphs.
-namespace aiverse::platform { bool readContentFile(const std::string&,std::string&){return false;} }
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::lib::animation;
+namespace nemi::platform { bool readContentFile(const std::string&,std::string&){return false;} }
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::lib::animation;
 static void require(bool ok,const char* msg) {
     if (!ok) { std::fprintf(stderr,"animation ECS: %s\n",msg); std::exit(1); }
 }

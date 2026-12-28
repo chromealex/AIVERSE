@@ -8,7 +8,7 @@
 #include "engine/net/WebSocket.h"
 #endif
 
-namespace aiverse::grpc::http1 {
+namespace nemi::grpc::http1 {
 
 Parser::Result Parser::feed(std::string &inbox, bool headOnly) {
     if (stage_ == Stage::Head) {
@@ -129,9 +129,9 @@ Parser::Result Parser::finishOnClose() {
     return stage_ == Stage::Done ? Result::Complete : fail("connection closed mid-response");
 }
 
-} // namespace aiverse::grpc::http1
+} // namespace nemi::grpc::http1
 
-namespace aiverse::grpc::ws {
+namespace nemi::grpc::ws {
 
 namespace {
 std::mt19937 &rng() {
@@ -225,4 +225,4 @@ std::string acceptFor(const std::string &key) {
 #endif
 }
 
-} // namespace aiverse::grpc::ws
+} // namespace nemi::grpc::ws

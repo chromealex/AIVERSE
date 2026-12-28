@@ -4,7 +4,7 @@
 #include <cmath>
 #include "engine/spatial/OrientedBox.h"
 
-namespace aiverse::physics {
+namespace nemi::physics {
 using StaticBoxAxes=std::array<std::array<double,3>,3>;
 inline constexpr StaticBoxAxes kStaticBoxIdentity{{{1,0,0},{0,1,0},{0,0,1}}};
 
@@ -58,4 +58,4 @@ inline bool interiorsOverlap(const V& c,const StaticBoxAxes& a,const V& h,
     return spatial::obbInteriorsOverlap<double>({c,a,h},{d,b,k},1e-9,1e-12);
 }
 } // namespace static_box_detail
-} // namespace aiverse::physics
+} // namespace nemi::physics

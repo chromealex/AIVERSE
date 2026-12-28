@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 
 // Receives the events of one RPC. Called only from inside Transport::poll().
 struct StreamSink {
@@ -109,4 +109,4 @@ void decodeBinaryValues(Metadata &md);
 std::string wireValue(const std::string &key, const std::string &value);
 bool isReservedHeader(std::string_view key);
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail

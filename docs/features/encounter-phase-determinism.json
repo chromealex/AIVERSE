@@ -18,7 +18,7 @@
     "docs/evidence/issues-197-202-merged-main-mac.log.txt",
     "docs/features/encounter-phase-determinism.json",
     "engine/game/Encounters.cpp",
-    "skills/gameplay/aiverse-boss-encounters/SKILL.md",
+    "skills/gameplay/nemi-boss-encounters/SKILL.md",
     "tests/checksums/baseline.txt",
     "tests/checksums/check.sh",
     "tests/checksums/runner_test.py",
@@ -57,7 +57,7 @@
       "status": "pass",
       "note": "Boss encounter recipe includes the spawn tick and replay verification.",
       "evidence": [
-        "skills/gameplay/aiverse-boss-encounters/SKILL.md"
+        "skills/gameplay/nemi-boss-encounters/SKILL.md"
       ]
     },
     "mcp": {
@@ -158,7 +158,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-boss-encounters"
+      "nemi-boss-encounters"
     ],
     "mcp_tools": [
       "match_run",

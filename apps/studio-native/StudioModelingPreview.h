@@ -1,8 +1,8 @@
 #pragma once
 #include "StudioPanelModelTarget.h"
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioModelingPreview final : public StudioPanelModelTarget {
 public:
     std::vector<uint8_t> frame(const Json& document, const Json& params) {

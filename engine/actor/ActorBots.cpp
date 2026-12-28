@@ -8,7 +8,7 @@
 #include "engine/bots/Combatant.h"
 #include "engine/bots/Persistence.h"
 #include <algorithm>
-namespace aiverse::actor {
+namespace nemi::actor {
 struct BotHost { lib::bots::ActorConfig config;std::vector<lib::bots::NavMesh> meshes; };
 // Rebuild only derived navigation geometry; never reset BotMemory, controller
 // state or gameplay RNG. Failed construction leaves previous meshes intact.

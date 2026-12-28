@@ -2,8 +2,8 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridDepthDispatch.h"
 #include "LumaWeaveHybridDepthResources.h"
-namespace aiverse::render::hybrid {
-inline constexpr char depthRhiMetal[] = AIVERSE_MSL_SOURCE(R"MSL(
+namespace nemi::render::hybrid {
+inline constexpr char depthRhiMetal[] = NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 kernel void hybridDepthMain(texture2d<float,access::write> dst [[texture(0)]],

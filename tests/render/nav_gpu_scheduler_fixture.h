@@ -5,7 +5,7 @@
 // NAV stage 2e GPU twin: the scheduler's batch backend. Requests leave the queue in scheduling order (takeBatch), run
 // as GpuGridPathQueries AStar queries (one thread per request) and come back through finishBatch; the completions must
 // equal the CPU scheduler's (same ids, paths, link flags, costs and expansions) bit for bit, cache hits included.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 inline void runScheduler(gfx::Device& d) {
     if (!GpuGridPathQueries::supported(d)) { std::cout << "NAV GPU scheduler SKIP\n"; return; }
@@ -93,4 +93,4 @@ inline void runScheduler(gfx::Device& d) {
               << " cache hits, " << viaLinks << " link steps)\n";
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

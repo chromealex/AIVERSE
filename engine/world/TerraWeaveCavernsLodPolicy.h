@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CaveFaceDecision : uint8_t {
     ExactMatch = 0,
     Subdivided = 1,
@@ -113,4 +113,4 @@ inline bool caveFaceLeaseCurrent(const CaveFaceLease& lease,
     return firstRevision!=0&&secondRevision!=0&&
            lease.firstRevision==firstRevision&&lease.secondRevision==secondRevision;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

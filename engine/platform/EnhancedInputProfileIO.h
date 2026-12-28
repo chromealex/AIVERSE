@@ -8,7 +8,7 @@
 #include <string>
 #include <system_error>
 
-namespace aiverse::platform::enhanced_config {
+namespace nemi::platform::enhanced_config {
 namespace detail {
 inline bool ioError(std::string* error,const char* prefix,const std::error_code& ec) {
     if(error)*error=std::string(prefix)+": "+ec.message();
@@ -44,4 +44,4 @@ inline bool saveProfileFile(const std::filesystem::path& file,const Profile& pro
         return detail::inputFileError(error,e.what());
     }
 }
-} // namespace aiverse::platform::enhanced_config
+} // namespace nemi::platform::enhanced_config

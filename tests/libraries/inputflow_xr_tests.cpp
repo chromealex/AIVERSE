@@ -3,10 +3,10 @@
 #include "engine/platform/InputFlow.h"
 #include <cstdlib>
 #include <iostream>
-namespace ei = aiverse::lib::gameplay::inputflow;
-namespace conf = aiverse::platform::inputflow_config;
-using aiverse::platform::XrSimulator;
-using aiverse::platform::Key;
+namespace ei = nemi::lib::gameplay::inputflow;
+namespace conf = nemi::platform::inputflow_config;
+using nemi::platform::XrSimulator;
+using nemi::platform::Key;
 #define CHECK(x) do { if (!(x)) { std::cerr << "InputFlow XR failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 
 static bool has(std::span<const ei::ActionEvent> events, const char *action, ei::Phase phase) {
@@ -43,7 +43,7 @@ int main() {
 
     // ---- Controls through actions, contexts and triggers ----------------------------------------------
     ei::InputFlow input;
-    conf::Asset preset = aiverse::platform::inputflow_presets::xrReference();
+    conf::Asset preset = nemi::platform::inputflow_presets::xrReference();
     CHECK(conf::installAsset(input, preset, &err));
     ei::XrInput xr(input);
     ei::XrFrame frame;
@@ -108,7 +108,7 @@ int main() {
     CHECK(input.state("TeleportAim") && input.state("TeleportAim")->active);
 
     // ---- JSON assets ---------------------------------------------------------------------------------
-    const auto asset = aiverse::Json::parse(R"({"version":1,"actions":[{"name":"Grab","type":"bool"},{"name":"Stick","type":"axis1D"}],
+    const auto asset = nemi::Json::parse(R"({"version":1,"actions":[{"name":"Grab","type":"bool"},{"name":"Stick","type":"axis1D"}],
       "contexts":[{"name":"XR","priority":0,"active":true,"mappings":[
         {"id":1,"action":"Grab","control":{"device":"xrButton","code":"grab","deviceIndex":1}},
         {"id":2,"action":"Stick","control":{"device":"xrAxis","code":"thumbstickY"}}]}]})");
@@ -127,7 +127,7 @@ int main() {
     for (const char *bad : {R"({"device":"xrButton","code":"bogus"})", R"({"device":"xrButton","code":"grab","deviceIndex":2})",
                             R"({"device":"xrAxis","code":99})"}) {
         const std::string text = std::string(R"({"version":1,"actions":[{"name":"A","type":"bool"}],"contexts":[{"name":"W","priority":0,"active":true,"mappings":[{"id":1,"action":"A","control":)") + bad + "}]}]}";
-        CHECK(!conf::readAsset(aiverse::Json::parse(text), parsed, &err));
+        CHECK(!conf::readAsset(nemi::Json::parse(text), parsed, &err));
     }
 
     // ---- Simulator ------------------------------------------------------------------------------------

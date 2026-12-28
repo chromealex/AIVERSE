@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridLightingDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridTemporalPixel {
  float value[4],normalDepth[4],motion[4];
  uint32_t identity[4];
@@ -70,7 +70,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridTemporalBody+"}";
 }
 inline std::string hybridTemporalMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3

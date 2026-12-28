@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor::speech {
+namespace nemi::editor::speech {
 // Words the recognizer should expect in a game pitch: game names (often English inside Russian speech) and genre terms.
 inline const std::vector<std::string>& pitchVocabulary() {
     static const std::vector<std::string> v = {
@@ -38,4 +38,4 @@ bool listening();
 std::string transcript();       // the text heard so far in this session
 bool takeResult(std::string& out);   // the session's final text, once, after it ended
 std::string error();
-} // namespace aiverse::editor::speech
+} // namespace nemi::editor::speech

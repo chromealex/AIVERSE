@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveSdfGpuResidency.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // One table per stable grid. Coordinates are relative to per-level brick origins.
 // Empty entries use slotPlusOne=0. Immutable table per submitted GPU version.
 struct alignas(16) SdfGpuPage {

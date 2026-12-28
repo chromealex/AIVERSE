@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GiGpuCasterStatusTail {
     size_t physicalNodes=0,statusOffset=0;
 };
@@ -14,4 +14,4 @@ constexpr bool giGpuCasterStatusTail(size_t nodes,size_t stride,size_t metaOffse
        nodes>=std::numeric_limits<size_t>::max()/stride)return false;
     out={nodes+1,nodes*stride+metaOffset};return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

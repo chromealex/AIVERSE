@@ -1,5 +1,5 @@
 #pragma once
-#include <aiverselib/BehaviorRuntime.h>
+#include <nemilib/BehaviorRuntime.h>
 #include "engine/game/Script.h"
 #include <algorithm>
 #include <array>
@@ -22,9 +22,9 @@ inline constexpr std::array<std::string_view, 19> actions{
 // GPU-TWIN: exempt — bounded command routing through the existing AI tree.
 // Offers belong to one seat and tick. The graph may select an offered command,
 // never construct a new target or apply an effect to the world.
-inline std::optional<aiverse::Command> propose(const aiverse::lib::AiPlanningDefinition& tree,
-    const aiverse::World& world, uint8_t seat, uint32_t tick, std::span<const aiverse::Command> offers) {
-    using namespace aiverse;
+inline std::optional<nemi::Command> propose(const nemi::lib::AiPlanningDefinition& tree,
+    const nemi::World& world, uint8_t seat, uint32_t tick, std::span<const nemi::Command> offers) {
+    using namespace nemi;
     if (!seat || offers.empty() || offers.size() > actions.size()) return std::nullopt;
     const auto& defs = game::scriptCommands(world);
     std::array<const Command*, actions.size()> slots{};

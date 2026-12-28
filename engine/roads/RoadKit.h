@@ -8,7 +8,7 @@
 #include "engine/render/Model.h"
 #include "RoadNet.h"
 
-namespace aiverse::roads::roadkit {
+namespace nemi::roads::roadkit {
 
 // RGBA8 tile of `size` x `size` (seamless) for a kit material (RoadView::Mat); empty: plain colour material
 render::Image texture(int mat, int size = 256);
@@ -44,4 +44,4 @@ inline render::float4 markUv(int mark) {                // u0, v0, u1, v1 of a m
 // a built-in prop shape at the origin, up +y, facing +x (the road's forward), `s` world units per metre
 void shape(const std::string& id, float s, std::vector<Tri>& out);
 
-} // namespace aiverse::roads::roadkit
+} // namespace nemi::roads::roadkit

@@ -8,12 +8,12 @@
 #include <string>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 class Simulation;
 namespace audio { class AudioEngine; }
 }
 
-namespace aiverse::game {
+namespace nemi::game {
 struct Rules;
 
 class GameAcoustics {
@@ -40,4 +40,4 @@ private:
     double wait_ = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

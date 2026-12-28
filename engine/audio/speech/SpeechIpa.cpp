@@ -7,7 +7,7 @@
 // against espeak change the pronunciation only slightly; symbols missing from a voice's map are skipped.
 #include "Speech.h"
 
-namespace aiverse::audio::speech {
+namespace nemi::audio::speech {
 namespace {
 
 bool hasStress(const Utterance& u, int word) {
@@ -186,4 +186,4 @@ std::string ipaString(std::span<const IpaToken> tokens) {
     return s;
 }
 
-} // namespace aiverse::audio::speech
+} // namespace nemi::audio::speech

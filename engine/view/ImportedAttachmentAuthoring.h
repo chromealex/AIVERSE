@@ -1,4 +1,4 @@
-// AIVERSE generic imported child-model attachment authoring.
+// Nemi generic imported child-model attachment authoring.
 // Game-independent: real cache-resident Model assets, authored appearance
 // snapshots, compiled sockets, and short-lived owner-thread read leases.
 // Never touches gameplay state, simulation, animation clock or GPU fences.
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 class ImportedAttachmentAuthoring final {
 public:
@@ -297,4 +297,4 @@ public:
     }
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

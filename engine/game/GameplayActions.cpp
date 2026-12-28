@@ -6,7 +6,7 @@
 #include <memory>
 #include "Internal.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace detail { void changeUnitType(GameCore& m, Simulation& sim, Entity e, uint16_t type); }   // Effects.cpp
 
 std::vector<Entity> GameCore::unitsOf(Simulation& sim, int owner, int type) const {
@@ -103,4 +103,4 @@ void GameCore::postMessage(Simulation& sim, uint8_t player, const std::string& t
     sim.emit(event);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

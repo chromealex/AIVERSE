@@ -8,7 +8,7 @@
 #include "engine/sim/CommonComponents.h"
 #include "tests/AlwaysCheck.h"
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 // Entities: 1 = slot 1 "wants to move" to (30, 30) but never does; 2 = slot 2 walks +x until 30 s, then stops;
@@ -101,42 +101,42 @@ int main() {
         pc.timelineSeconds = 20;
         playtest::Observer obs(pc);
         obs.begin(sim);
-        AIVERSE_TEST_CHECK(obs.hasIntent());
+        NEMI_TEST_CHECK(obs.hasIntent());
         step(sim, 60, &obs);
         step(plain, 60, nullptr);
-        AIVERSE_TEST_CHECK(sim.checksum() == plain.checksum());   // read-only observer
+        NEMI_TEST_CHECK(sim.checksum() == plain.checksum());   // read-only observer
         obs.finish(sim, true);
 
-        AIVERSE_TEST_CHECK(countKind(obs, playtest::IncidentKind::Stuck) == 1);
+        NEMI_TEST_CHECK(countKind(obs, playtest::IncidentKind::Stuck) == 1);
         const playtest::Incident* stuck = nullptr;
         for (auto& i : obs.incidents()) if (i.kind == playtest::IncidentKind::Stuck) stuck = &i;
-        AIVERSE_TEST_CHECK(stuck && stuck->player == 1 && stuck->hasPos && stuck->hasGoal && stuck->count == 1);
-        AIVERSE_TEST_CHECK(stuck->x > 4.5 && stuck->x < 5.5 && stuck->goalX > 29.0);
-        AIVERSE_TEST_CHECK(stuck->tick >= 10 * sim.tickRate() && stuck->tick <= 12 * sim.tickRate());
-        AIVERSE_TEST_CHECK(countKind(obs, playtest::IncidentKind::DeadEnd) == 1);   // slot 1 commands, nothing changes
+        NEMI_TEST_CHECK(stuck && stuck->player == 1 && stuck->hasPos && stuck->hasGoal && stuck->count == 1);
+        NEMI_TEST_CHECK(stuck->x > 4.5 && stuck->x < 5.5 && stuck->goalX > 29.0);
+        NEMI_TEST_CHECK(stuck->tick >= 10 * sim.tickRate() && stuck->tick <= 12 * sim.tickRate());
+        NEMI_TEST_CHECK(countKind(obs, playtest::IncidentKind::DeadEnd) == 1);   // slot 1 commands, nothing changes
         int idleSlot3 = 0, idleOther = 0;
         for (auto& i : obs.incidents())
             if (i.kind == playtest::IncidentKind::Idle) (i.player == 3 ? idleSlot3 : idleOther)++;
-        AIVERSE_TEST_CHECK(idleSlot3 == 1 && idleOther == 0);   // slot 2 is passive, slot 1 commands
-        AIVERSE_TEST_CHECK(countKind(obs, playtest::IncidentKind::Frozen) == 1);   // b stops at 30 s, frozen at 45 s
+        NEMI_TEST_CHECK(idleSlot3 == 1 && idleOther == 0);   // slot 2 is passive, slot 1 commands
+        NEMI_TEST_CHECK(countKind(obs, playtest::IncidentKind::Frozen) == 1);   // b stops at 30 s, frozen at 45 s
         for (auto& i : obs.incidents())
-            if (i.kind == playtest::IncidentKind::Frozen) AIVERSE_TEST_CHECK(i.tick >= 45 * sim.tickRate() && i.tick <= 46 * sim.tickRate());
-        AIVERSE_TEST_CHECK(countKind(obs, playtest::IncidentKind::Timeout) == 1);
-        AIVERSE_TEST_CHECK(obs.players().size() == 3 && obs.players()[0].commands == 12);
+            if (i.kind == playtest::IncidentKind::Frozen) NEMI_TEST_CHECK(i.tick >= 45 * sim.tickRate() && i.tick <= 46 * sim.tickRate());
+        NEMI_TEST_CHECK(countKind(obs, playtest::IncidentKind::Timeout) == 1);
+        NEMI_TEST_CHECK(obs.players().size() == 3 && obs.players()[0].commands == 12);
 
         // frames: one per incident + timeline (20 s, 40 s, 60 s) + final, all PNG
-        AIVERSE_TEST_CHECK(obs.frames().size() == obs.incidents().size() + 4);
-        for (auto& f : obs.frames()) AIVERSE_TEST_CHECK(f.png.size() > 100 && f.png[1] == 'P' && f.png[2] == 'N' && f.png[3] == 'G');
-        for (auto& i : obs.incidents()) AIVERSE_TEST_CHECK(i.frame >= 0);
+        NEMI_TEST_CHECK(obs.frames().size() == obs.incidents().size() + 4);
+        for (auto& f : obs.frames()) NEMI_TEST_CHECK(f.png.size() > 100 && f.png[1] == 'P' && f.png[2] == 'N' && f.png[3] == 'G');
+        for (auto& i : obs.incidents()) NEMI_TEST_CHECK(i.frame >= 0);
 
         Json run = obs.toJson(sim, "frames/probe-");
         run.set("map", Json::string("maps/probe.json"));
         run.set("seed", Json::number(int64_t(3)));
         run.set("winner", Json::string("none (time limit)"));
-        AIVERSE_TEST_CHECK(run.getStr("schema") == "aiverse.playtest.run/1");
-        AIVERSE_TEST_CHECK(run.getBool("stuckDetection"));
-        AIVERSE_TEST_CHECK(playtest::classify(run) == "timeout");
-        AIVERSE_TEST_CHECK(run["incidents"][size_t(0)].getStr("frame").rfind("frames/probe-incident-", 0) == 0);
+        NEMI_TEST_CHECK(run.getStr("schema") == "aiverse.playtest.run/1");
+        NEMI_TEST_CHECK(run.getBool("stuckDetection"));
+        NEMI_TEST_CHECK(playtest::classify(run) == "timeout");
+        NEMI_TEST_CHECK(run["incidents"][size_t(0)].getStr("frame").rfind("frames/probe-incident-", 0) == 0);
 
         // a crash run fails the report; balance excludes it
         Simulation crashed(cfg, std::make_unique<Probe>());
@@ -147,15 +147,15 @@ int main() {
         co.finish(crashed, false);
         Json crun = co.toJson(crashed, "frames/c-");
         crun.set("seed", Json::number(int64_t(4)));
-        AIVERSE_TEST_CHECK(playtest::classify(crun) == "crash");
+        NEMI_TEST_CHECK(playtest::classify(crun) == "crash");
         const Json summary = playtest::summarize({run, crun});
-        AIVERSE_TEST_CHECK(summary.getBool("failed"));
-        AIVERSE_TEST_CHECK(summary["classes"].getInt("crash") == 1 && summary["classes"].getInt("timeout") == 1);
-        AIVERSE_TEST_CHECK(summary["incidents"]["stuck"].getInt("incidents") == 1);
-        AIVERSE_TEST_CHECK(summary["slots"].size() == 2 && summary["slots"][size_t(0)].getInt("games") == 1);   // passive slot 2 excluded
+        NEMI_TEST_CHECK(summary.getBool("failed"));
+        NEMI_TEST_CHECK(summary["classes"].getInt("crash") == 1 && summary["classes"].getInt("timeout") == 1);
+        NEMI_TEST_CHECK(summary["incidents"]["stuck"].getInt("incidents") == 1);
+        NEMI_TEST_CHECK(summary["slots"].size() == 2 && summary["slots"][size_t(0)].getInt("games") == 1);   // passive slot 2 excluded
         const std::string md = playtest::reportMarkdown(summary, {run, crun}), html = playtest::reportHtml(summary, {run, crun});
-        AIVERSE_TEST_CHECK(md.find("**Result: FAILED**") != std::string::npos && md.find("![stuck](frames/probe-incident-") != std::string::npos);
-        AIVERSE_TEST_CHECK(html.find("<img loading=\"lazy\" src=\"frames/probe-incident-") != std::string::npos);
+        NEMI_TEST_CHECK(md.find("**Result: FAILED**") != std::string::npos && md.find("![stuck](frames/probe-incident-") != std::string::npos);
+        NEMI_TEST_CHECK(html.find("<img loading=\"lazy\" src=\"frames/probe-incident-") != std::string::npos);
 
         // Wilson interval and the imbalance flag: slot 1 wins 10 of 10
         std::vector<Json> wins;
@@ -173,9 +173,9 @@ int main() {
             wins.push_back(r);
         }
         const Json ws = playtest::summarize(wins);
-        AIVERSE_TEST_CHECK(!ws.getBool("failed") && ws["classes"].getInt("win") == 10);
-        AIVERSE_TEST_CHECK(ws["slots"][size_t(0)].getBool("imbalanced") && ws["imbalance"].size() == 2);
-        AIVERSE_TEST_CHECK(ws["slots"][size_t(0)]["winRate95"][size_t(0)].toDouble() > 0.69);
+        NEMI_TEST_CHECK(!ws.getBool("failed") && ws["classes"].getInt("win") == 10);
+        NEMI_TEST_CHECK(ws["slots"][size_t(0)].getBool("imbalanced") && ws["imbalance"].size() == 2);
+        NEMI_TEST_CHECK(ws["slots"][size_t(0)]["winRate95"][size_t(0)].toDouble() > 0.69);
         std::cout << "playtest_test: OK (" << obs.incidents().size() << " incidents, " << obs.frames().size() << " frames)\n";
         return 0;
     } catch (const std::exception& e) {

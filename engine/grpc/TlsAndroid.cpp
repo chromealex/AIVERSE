@@ -1,8 +1,8 @@
 // Android TLS: javax.net.ssl.SSLEngine through JNI (the platform's Conscrypt, system trust store,
 // hostname verification, ALPN from API 29). Runs on the owning thread, which is attached to the VM
-// on first use. AIVERSE_GRPC_JNI_TLS builds the same backend on a desktop JVM (OpenJDK SunJSSE) so
+// on first use. NEMI_GRPC_JNI_TLS builds the same backend on a desktop JVM (OpenJDK SunJSSE) so
 // the JNI flow can be tested off-device; it has not been run on an Android device.
-#if defined(__ANDROID__) || defined(AIVERSE_GRPC_JNI_TLS)
+#if defined(__ANDROID__) || defined(NEMI_GRPC_JNI_TLS)
 #include "Tls.h"
 #include <dlfcn.h>
 #include <jni.h>
@@ -11,14 +11,14 @@
 #include <string>
 #include <type_traits>
 
-namespace aiverse::grpc {
+namespace nemi::grpc {
 namespace {
 JavaVM *g_vm = nullptr;
 }
 void setAndroidJavaVM(void *vm) { g_vm = static_cast<JavaVM *>(vm); }
-} // namespace aiverse::grpc
+} // namespace nemi::grpc
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 namespace {
 
 JavaVM *javaVm() {
@@ -91,7 +91,7 @@ class JniEngine final : public TlsEngine {
     bool init(const TlsConfig &cfg, const std::string &host, const std::vector<std::string> &alpn) {
         JNIEnv *e = env();
         if (!e)
-            return fail("no JavaVM: call aiverse::grpc::setAndroidJavaVM() at startup");
+            return fail("no JavaVM: call nemi::grpc::setAndroidJavaVM() at startup");
         if (!cfg.verifyPeer)
             return fail("TlsConfig::verifyPeer=false is not supported on Android");
         e->PushLocalFrame(64);
@@ -414,5 +414,5 @@ std::unique_ptr<TlsEngine> createTlsServer(const std::string &, const std::strin
     return nullptr;
 }
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail
 #endif

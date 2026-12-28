@@ -8,7 +8,7 @@
 #include <string>
 #include <stdexcept>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 using namespace render;
 
@@ -34,7 +34,7 @@ void main() {
     bool hard = style == 1 || style == 2 || s4.w > 0.5;                         // hard cells
     if (hard) uv = (floor(v_wpos.xz) + 0.5) / size;
     // smooth styles: cubic (4 taps) so the cell grid never shows as stairs; low tier: one bilinear tap
-    float v = hard ? texture(tex0, uv).r : u_p1.w > 0.5 ? aiverseFogSample(tex0, uv) : texture(tex0, uv).r;
+    float v = hard ? texture(tex0, uv).r : u_p1.w > 0.5 ? nemiFogSample(tex0, uv) : texture(tex0, uv).r;
     // past the map edge: never explored (falls to 0 over 1.5 cells; hard styles stop at the cell)
     vec2 oq = hard ? floor(v_wpos.xz) + 0.5 : v_wpos.xz;
     vec2 oo = max(max(-oq, oq - size), vec2(0.0));
@@ -42,7 +42,7 @@ void main() {
     if (u_p2.x > 0.5 && max(max(-v_wpos.x, v_wpos.x - size.x), max(-v_wpos.z, v_wpos.z - size.y)) <= -1.0) discard;   // ground grades itself (the last cell overlaps the edge)
     v *= hard ? step(outside, 0.0) : 1.0 - smoothstep(0.0, 1.5, outside);
     if (style == 0) v = smoothstep(0.0, 1.0, v);                             // softer ramp between the cells
-    vec4 f = aiverseFogCover(v, v_wpos.xz, gl_FragCoord.xy, false, s0, s1, s2, s3, s4, s5, s6);
+    vec4 f = nemiFogCover(v, v_wpos.xz, gl_FragCoord.xy, false, s0, s1, s2, s3, s4, s5, s6);
     float a = f.a;
     float g = 0.0;
     if (u_grid.a > 0.0 && (u_p1.z > 0.5 || a > 0.01)) {
@@ -58,7 +58,7 @@ void main() {
     o_color = rtsDisplay(vec4(col, alpha));
 }
 )";
-const std::string kFogMSL = AIVERSE_MSL_SOURCE(std::string(R"(
+const std::string kFogMSL = NEMI_MSL_SOURCE(std::string(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 { float4x4 viewProj; float4 color; float4 p0; float4 grid; float4 p1; float4 s0; float4 s1; float4 s2; float4 s3; float4 s4; float4 s5; float4 s6; float4 p2; };
@@ -72,14 +72,14 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], text
     int style = int(u.p0.w + 0.5);
     bool hard = style == 1 || style == 2 || u.s4.w > 0.5;
     if (hard) uv = (floor(in.wpos.xz) + 0.5) / size;
-    float v = hard ? tex0.sample(s0, uv).r : u.p1.w > 0.5 ? aiverseFogSample(tex0, s0, uv) : tex0.sample(s0, uv).r;
+    float v = hard ? tex0.sample(s0, uv).r : u.p1.w > 0.5 ? nemiFogSample(tex0, s0, uv) : tex0.sample(s0, uv).r;
     float2 oq = hard ? floor(in.wpos.xz) + 0.5 : in.wpos.xz;
     float2 oo = max(max(-oq, oq - size), float2(0.0));
     float outside = max(oo.x, oo.y);
     if (u.p2.x > 0.5 && max(max(-in.wpos.x, in.wpos.x - size.x), max(-in.wpos.z, in.wpos.z - size.y)) <= -1.0) discard_fragment();
     v *= hard ? step(outside, 0.0) : 1.0 - smoothstep(0.0, 1.5, outside);
     if (style == 0) v = smoothstep(0.0, 1.0, v);
-    float4 f = aiverseFogCover(v, in.wpos.xz, in.pos.xy, false, u.s0, u.s1, u.s2, u.s3, u.s4, u.s5, u.s6);
+    float4 f = nemiFogCover(v, in.wpos.xz, in.pos.xy, false, u.s0, u.s1, u.s2, u.s3, u.s4, u.s5, u.s6);
     float a = f.a;
     float g = 0.0;
     if (u.grid.a > 0.0 && (u.p1.z > 0.5 || a > 0.01)) {
@@ -726,4 +726,4 @@ void VisibilityField::draw(Renderer3D& r, double time, bool lowTier, bool outsid
     });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

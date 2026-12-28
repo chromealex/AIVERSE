@@ -1,8 +1,8 @@
-// Shipped build size settings (tools/aiversebuild/BuildSize.h, docs/build-size.md).
-#include "tools/aiversebuild/BuildSize.h"
+// Shipped build size settings (tools/nemibuild/BuildSize.h, docs/build-size.md).
+#include "tools/nemibuild/BuildSize.h"
 #include <iostream>
-using aiverse::Json;
-using namespace aiverse::build;
+using nemi::Json;
+using namespace nemi::build;
 static bool rejectsSize(const char* json, const char* target){
     try{(void)releaseSizeOn(Json::parse(json),target,"Release");}
     catch(const std::runtime_error&){return true;}
@@ -20,8 +20,8 @@ int main(){
         if(!releaseSizeOn(none,t,"Release"))return 1;
         if(releaseSizeOn(none,t,"Debug"))return 2;
     }
-    if(releaseSizeCmakeVar(none,"linux","Release")!=" -DAIVERSE_RELEASE_SIZE=ON")return 3;
-    if(releaseSizeCmakeVar(none,"linux","Debug")!=" -DAIVERSE_RELEASE_SIZE=OFF")return 4;
+    if(releaseSizeCmakeVar(none,"linux","Release")!=" -DNEMI_RELEASE_SIZE=ON")return 3;
+    if(releaseSizeCmakeVar(none,"linux","Debug")!=" -DNEMI_RELEASE_SIZE=OFF")return 4;
     // Shared switch, per-target override wins.
     const Json off=Json::parse(R"({"packaging":{"optimizeSize":false,"targets":{"android":{"optimizeSize":true}}}})");
     if(releaseSizeOn(off,"linux","Release")||!releaseSizeOn(off,"android","Release"))return 5;

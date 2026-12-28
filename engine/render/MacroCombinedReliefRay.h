@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct CombinedReliefRay {
     double amplitude=0; // |H| <= amplitude, metres
     double slope=0;     // |H(p)-H(q)| <= slope * |p-q|
@@ -59,4 +59,4 @@ CombinedReliefStatus intersectCombinedRelief(const CombinedReliefRay& ray,
     if(!(lo>0))return CombinedReliefStatus::Miss;
     out={lo,hi};return CombinedReliefStatus::Hit;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

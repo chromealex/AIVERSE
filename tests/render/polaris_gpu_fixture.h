@@ -2,7 +2,7 @@
 #include "engine/mechanics/GpuPolaris.h"
 #include "spatium_gpu45_common.h"
 
-namespace aiverse::lib::mechanics::polaris::test {
+namespace nemi::lib::mechanics::polaris::test {
 
 template<class S> void run(gfx::Device& d) {
     using namespace spatial::test45;
@@ -58,4 +58,4 @@ template<class S> void run(gfx::Device& d) {
     std::cout << "POLARIS " << (exact ? "fixed" : "float") << " pairs " << count
               << " max normalized error " << maxError << '\n';
 }
-} // namespace aiverse::lib::mechanics::polaris::test
+} // namespace nemi::lib::mechanics::polaris::test

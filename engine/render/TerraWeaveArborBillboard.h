@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ArborBillboardSettings {
     uint32_t width = 128;
@@ -147,4 +147,4 @@ inline std::unique_ptr<render::Model> makeArborBillboardModel(
     return model;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

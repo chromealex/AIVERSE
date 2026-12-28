@@ -800,7 +800,7 @@ def build():
         nodes.append({"name": key, "mesh": len(meshes) - 1})
         total += m.triangles
     (OUT / "street.bin").write_bytes(bytes(blob))
-    gltf = {"asset": {"version": "2.0", "generator": "AIVERSE tools/renderbench/shatter_street.py"},
+    gltf = {"asset": {"version": "2.0", "generator": "Nemi tools/renderbench/shatter_street.py"},
             "extensionsUsed": ["KHR_materials_emissive_strength"],
             "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
             "materials": materials, "images": [{"uri": u} for u in images], "textures": textures,

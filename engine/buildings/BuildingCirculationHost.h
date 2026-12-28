@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 struct BuildingRiderDisplacement {
     uint64_t actorId=0; // existing game/ECS actor identifier, never a new entity
     uint32_t liftFeature=0;
@@ -377,4 +377,4 @@ private:
     uint32_t yaw_=0;
     uint64_t graphRevision_=0;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

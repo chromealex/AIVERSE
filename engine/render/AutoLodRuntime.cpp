@@ -11,7 +11,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 constexpr size_t kMinPrimitiveIndices = 384; // 128 triangles
 constexpr size_t kMaxVertices = 500000; // bound import latency + temporary memory
@@ -301,4 +301,4 @@ size_t generateMissingModelLods(Model& model) {
     } else info.reason = "simplifier could not reach a useful 20% triangle saving";
     return info.generatedLevels;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

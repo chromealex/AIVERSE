@@ -17,11 +17,11 @@ for (const m of ['setEnabledInfoLog', 'setEnabledVerboseLog', 'configureBuild', 
   'addResourceEvent', 'addBusinessEvent']) GameAnalytics[m] = rec(m);
 const window = {
   gameanalytics: { GameAnalytics, EGAProgressionStatus: { Start: 1, Complete: 2, Fail: 3 }, EGAResourceFlowType: { Source: 1, Sink: 2 } },
-  AiversePlugins: { plugins: {}, register(n, p) { this.plugins[n] = p; } },
+  NemiPlugins: { plugins: {}, register(n, p) { this.plugins[n] = p; } },
 };
 const src = fs.readFileSync(fileURLToPath(new URL('./gameanalytics.js', import.meta.url)), 'utf8');
 vm.runInNewContext(src, { window, Object, Array, String, Number, Math, Error });
-const ga = window.AiversePlugins.plugins.gameanalytics;
+const ga = window.NemiPlugins.plugins.gameanalytics;
 assert.ok(ga, 'registered');
 
 assert.throws(() => ga.event({ name: 'x', fields: {} }), /not initialized/);

@@ -5,7 +5,7 @@
 #include "apps/editor/core/ProjectFileEdits.h"
 #include "engine/collab/Document.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace fs = std::filesystem;
 
 namespace {
@@ -243,4 +243,4 @@ CollabProjectFiles::ApplyResult CollabProjectFiles::apply(const Json& prev, cons
     return r;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

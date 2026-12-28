@@ -24,9 +24,9 @@
 #include "engine/render/Renderer3D.h"
 #include "imgui.h"
 
-using namespace aiverse;
-using namespace aiverse::place;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::place;
+using namespace nemi::render;
 
 namespace {
 float4 colorOf(int64_t rgb, float k = 1) {
@@ -53,7 +53,7 @@ struct View {
     float yaw = 0, pitch = 0.35f, distance = 6;
     bool haveYaw = false;
     float groundTurn = 0;           // yaw a rotating platform turned the character by, not yet in `yaw` (mutex)
-    std::unique_ptr<Bot> autopilot; // AIVERSE_PLACE_AUTOPILOT=<seed>: a bot plays (screenshots, soak runs)
+    std::unique_ptr<Bot> autopilot; // NEMI_PLACE_AUTOPILOT=<seed>: a bot plays (screenshots, soak runs)
     uint64_t resumedUntil = 0;
 
     void netLoop() {
@@ -348,17 +348,17 @@ int runPlaceClient(LinkConfig config, const std::string& language, bool suspendO
     const auto assets = platform::hostExecutablePath(argv0).parent_path();
     if (config.studioSeat && std::filesystem::is_directory(assets / "engine/assets/lang")) {
         std::filesystem::current_path(assets);
-    } else if (auto root = platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argv0); !root.empty()) {
+    } else if (auto root = platform::resolveEngineDir(NEMI_SOURCE_DIR, argv0); !root.empty()) {
         std::filesystem::current_path(root);
     }
     const auto seat = config.studioSeat;
     view.link = std::make_unique<PlaceLink>(std::move(config));
     view.language = language;
     view.suspendOnFocus = suspendOnFocus;
-    if (const char* seed = std::getenv("AIVERSE_PLACE_AUTOPILOT")) view.autopilot = std::make_unique<Bot>(uint32_t(std::strtoul(seed, nullptr, 10)));
+    if (const char* seed = std::getenv("NEMI_PLACE_AUTOPILOT")) view.autopilot = std::make_unique<Bot>(uint32_t(std::strtoul(seed, nullptr, 10)));
     view.net = std::thread([] { view.netLoop(); });
     platform::AppConfig cfg;
-    cfg.title = seat ? "AIVERSE Place - Client " + std::to_string(seat) : "AIVERSE Place";
+    cfg.title = seat ? "Nemi Place - Client " + std::to_string(seat) : "Nemi Place";
     cfg.width = 1280;
     cfg.height = 800;
     platform::AppCallbacks cb;

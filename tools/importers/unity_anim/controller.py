@@ -1,4 +1,4 @@
-"""Unity AnimatorController / AnimatorOverrideController / AvatarMask -> AIVERSE animation graph
+"""Unity AnimatorController / AnimatorOverrideController / AvatarMask -> Nemi animation graph
 with one {kind: "controller"} node (engine/render/AnimationController.h).
 
 `resolve(ref)` maps a Unity motion reference ({fileID, guid}) to an engine clip name (or None); the

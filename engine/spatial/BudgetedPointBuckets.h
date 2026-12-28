@@ -5,7 +5,7 @@
 #include <map>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Immutable after append/build. Point queries visit whole-cell candidates
 // plus global fallbacks in append ordinal order, without allocating scratch.
@@ -84,4 +84,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

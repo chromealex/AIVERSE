@@ -2,8 +2,8 @@
 #include <cstdio>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 namespace {
 int failures = 0;
 #define CHECK(c) do { if(!(c)) { std::printf("PHYSIS INDEX FAIL %s:%d %s\n",__FILE__,__LINE__,#c); ++failures; } } while(0)
@@ -94,16 +94,16 @@ void parityAndSnapshots() {
         for(int x=-1400;x<=1400;x+=140) {
             const Vec3 position{Real::fromInt(x),Real::fromInt(x%7*20),
                                 Real::fromInt(z)};
-            CHECK(index.windAt(position)==aiverse::physis::windAt(world,position));
-            CHECK(index.gravityAt(position)==aiverse::physis::gravityAt(world,position));
-            const auto unindexed = aiverse::physis::stormsAt(
+            CHECK(index.windAt(position)==nemi::physis::windAt(world,position));
+            CHECK(index.gravityAt(position)==nemi::physis::gravityAt(world,position));
+            const auto unindexed = nemi::physis::stormsAt(
                 world, position,world.resourceConst<State>()->tick);
             const auto indexed = index.stormsAt(position);
             CHECK(indexed.wind==unindexed.wind);
             CHECK(indexed.precipitationBoost==unindexed.precipitationBoost);
             CHECK(indexed.pressureOffset==unindexed.pressureOffset);
             CHECK(index.windWithStormsAt(position)==
-                  aiverse::physis::windWithStormsAt(world,position));
+                  nemi::physis::windWithStormsAt(world,position));
             NatureFieldSample reference{}, accelerated{};
             CHECK(sampleNatureField(world,position,reference));
             CHECK(index.sample(position,accelerated));
@@ -125,9 +125,9 @@ void parityAndSnapshots() {
     later.velocity = {40_fx, 0_fx, 0_fx};
     world.add<WindZone>(world.create(), later);
     CHECK(index.windAt(compare) == pinned);
-    CHECK(index.windAt(compare) == aiverse::physis::windAt(old,compare));
+    CHECK(index.windAt(compare) == nemi::physis::windAt(old,compare));
     FieldSpatialIndex rebuilt(world,cfg);
-    CHECK(rebuilt.windAt(compare) == aiverse::physis::windAt(world,compare));
+    CHECK(rebuilt.windAt(compare) == nemi::physis::windAt(world,compare));
 }
 
 void totalReferenceBudgetAndParity() {
@@ -184,15 +184,15 @@ void totalReferenceBudgetAndParity() {
     for (int z = -300; z <= 300; z += 75)
         for (int x = -300; x <= 300; x += 75) {
             const Vec3 pos{Real::fromInt(x), 0_fx, Real::fromInt(z)};
-            CHECK(index.windAt(pos) == aiverse::physis::windAt(world, pos));
-            CHECK(index.gravityAt(pos) == aiverse::physis::gravityAt(world, pos));
-            const auto slowStorm = aiverse::physis::stormsAt(world, pos, 0);
+            CHECK(index.windAt(pos) == nemi::physis::windAt(world, pos));
+            CHECK(index.gravityAt(pos) == nemi::physis::gravityAt(world, pos));
+            const auto slowStorm = nemi::physis::stormsAt(world, pos, 0);
             const auto fastStorm = index.stormsAt(pos);
             CHECK(slowStorm.wind == fastStorm.wind);
             CHECK(slowStorm.precipitationBoost == fastStorm.precipitationBoost);
             CHECK(slowStorm.pressureOffset == fastStorm.pressureOffset);
             CHECK(index.windWithStormsAt(pos) ==
-                  aiverse::physis::windWithStormsAt(world, pos));
+                  nemi::physis::windWithStormsAt(world, pos));
         }
 
     bool rejected = false;
@@ -265,9 +265,9 @@ void invalidConfigurationAndRebuild() {
     CHECK(before.windAt(position)==original);
     FieldSpatialIndex after(world);
     CHECK(after.windAt(position).x == original.x+10_fx);
-    CHECK(after.windAt(position)==aiverse::physis::windAt(world,position));
+    CHECK(after.windAt(position)==nemi::physis::windAt(world,position));
     world = snapshot;
-    CHECK(before.windAt(position)==aiverse::physis::windAt(world,position));
+    CHECK(before.windAt(position)==nemi::physis::windAt(world,position));
 }
 }
 int main() {

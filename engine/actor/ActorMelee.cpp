@@ -2,7 +2,7 @@
 #include "engine/core/FixedMath.h"
 #include <algorithm>
 
-namespace aiverse::actor {
+namespace nemi::actor {
 namespace {
 // Inside the defender's guard arc: the attacker is within guardTurns of where the defender faces.
 bool guarded(const CharacterRef& target,const CharacterRef& attacker,Real guardTurns) {

@@ -2,7 +2,7 @@
 #include "CpuOcclusionRaster.h"
 #include "GpuComputeKernel.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of CpuOcclusionRaster (SPATIUM stage 45): the same conservative
 // corner-coverage occluder raster on Metal/Vulkan/GLES compute, producing the
@@ -142,4 +142,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

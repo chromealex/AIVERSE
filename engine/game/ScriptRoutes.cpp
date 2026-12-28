@@ -3,7 +3,7 @@
 #include "ScriptInternal.h"
 #include "Internal.h"
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 namespace {
 int screen(lua_State* L, Vm& vm) {
     Vec3 c{}; Vec2 sz{};
@@ -49,4 +49,4 @@ void openRoutesApi(Vm& vm) {
     if (vm.mode == Mode::Sim) luaL_setfuncs(vm.L, actions, 0);
 }
 
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 // GPU-TWIN: exempt — bounded validation, native member access and reliable I/O.
 class EcsFields {
@@ -323,4 +323,4 @@ public:
         return true;
     }
 };
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

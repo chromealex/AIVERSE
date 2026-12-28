@@ -1,4 +1,4 @@
-// AIVERSE LENS PNG output: RGBA8 top-down through the engine PNG writer (engine/data/PngWriter.h,
+// Nemi LENS PNG output: RGBA8 top-down through the engine PNG writer (engine/data/PngWriter.h,
 // stored DEFLATE blocks, no external zlib/stb dependency).
 #pragma once
 #include "../data/PngWriter.h"
@@ -7,7 +7,7 @@
 #include <span>
 #include <string>
 #include <vector>
-namespace aiverse::render {
+namespace nemi::render {
 inline bool cameraEncodePngRgba8(int width,int height,
                                 std::span<const uint8_t> rgba,
                                 std::vector<uint8_t>& output) {
@@ -26,4 +26,4 @@ inline bool cameraWritePngRgba8(const std::string& path,int width,int height,
     stream.write(reinterpret_cast<const char*>(png.data()),std::streamsize(png.size()));
     return bool(stream);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

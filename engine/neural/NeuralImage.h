@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 struct ImageRGBA8 {
     uint32_t width = 0, height = 0;
@@ -50,4 +50,4 @@ double psnrRgb(const ImageRGBA8& a, const ImageRGBA8& b);
 bool readPpm(const std::vector<uint8_t>& bytes, ImageRGBA8& out);
 std::vector<uint8_t> writePpm(const ImageRGBA8& image);
 
-} // namespace aiverse::neural
+} // namespace nemi::neural

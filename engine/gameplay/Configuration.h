@@ -5,7 +5,7 @@
 #include <optional>
 #include <string>
 #include <vector>
-namespace aiverse::lib::gameplay {
+namespace nemi::lib::gameplay {
 struct InputSettings {
     std::int64_t deadzone=100;
     std::int64_t dragPixels=8;

@@ -3,7 +3,7 @@
 #include "engine/spatial/MedianSplitHierarchy.h"
 #include <cstdint>
 #include <span>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfCsgIndex {
  struct Node {SdfVec3 lo,hi;size_t begin,end,left{},right{};};
  struct Entry {SdfVec3 lo,hi;size_t index;};

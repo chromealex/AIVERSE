@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <span>
 #include <vector>
-namespace aiverse::world {
+namespace nemi::world {
 struct RegionWalFrame {
     uint64_t sequence=0;
     std::vector<uint8_t> payload;

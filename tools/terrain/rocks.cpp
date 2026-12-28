@@ -1,29 +1,29 @@
 // Offline export of the SAME native TerraWeave generator, not a second solver.
 #include "engine/render/TerraWeaveRockModel.h"
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 namespace fs=std::filesystem;
-using aiverse::Json;
+using nemi::Json;
 static uint32_t u32(const std::string& s,size_t p){return uint32_t(uint8_t(s[p]))|uint32_t(uint8_t(s[p+1]))<<8|uint32_t(uint8_t(s[p+2]))<<16|uint32_t(uint8_t(s[p+3]))<<24;}
 static void write(const fs::path& path,const std::string& s){std::ofstream f(path,std::ios::binary);f.write(s.data(),std::streamsize(s.size()));if(!f)throw std::runtime_error("cannot write "+path.string());}
 int main(int argc,char** argv){try{
     fs::path out,materials;uint64_t seed=1;uint32_t count=8;
     for(int i=1;i<argc;++i){std::string k=argv[i];if(i+1==argc)throw std::runtime_error("missing value: "+k);std::string v=argv[++i];
         if(k=="--out")out=v;else if(k=="--materials")materials=v;else if(k=="--seed")seed=std::stoull(v);else if(k=="--count"){const auto n=std::stoull(v);if(n>64)throw std::runtime_error("count <=64");count=uint32_t(n);}else throw std::runtime_error("unknown option "+k);}
-    if(out.empty() || materials.empty() || count<4 || count%4)throw std::runtime_error("usage: aiverse_terraweave_rocks --out NEW_DIRECTORY --materials TERRAIN_TEXTURE_DIRECTORY [--seed N --count 4..64 multiple of 4]");
+    if(out.empty() || materials.empty() || count<4 || count%4)throw std::runtime_error("usage: nemi_terraweave_rocks --out NEW_DIRECTORY --materials TERRAIN_TEXTURE_DIRECTORY [--seed N --count 4..64 multiple of 4]");
     if(fs::exists(out))throw std::runtime_error("output directory already exists; refusing overwrite");
     const char* suffixes[]={"basecolor","normal","orm","ao"};
     for(auto s:suffixes)if(!fs::is_regular_file(materials/(std::string("rock_")+s+"_repeat.png")))throw std::runtime_error("missing rock PBR texture");
     fs::create_directories(out/"textures");
     for(auto s:suffixes){auto name=std::string("rock_")+s+"_repeat.png";fs::copy_file(materials/name,out/"textures"/name);}
     auto catalog=Json::object();catalog.set("version",Json::number(int64_t(1)));auto list=Json::array();
-    using namespace aiverse::terraweave;
+    using namespace nemi::terraweave;
     for(uint32_t i=0;i<count;++i){RockProfile profile;profile.shape=RockShape(i%4);profile.weatheringPermille=100+(i*173)%700;
         const auto variantSeed=detail::mix64(seed^i);auto model=makeRockModel(profile,variantSeed);
         model->materials[0].baseColor={1,1,1,1};model->materials[0].roughness=1;
-        const std::string glb=aiverse::modeling::exportGlb(*model);const auto jsonBytes=u32(glb,12);auto doc=Json::parse(glb.substr(20,jsonBytes));
+        const std::string glb=nemi::modeling::exportGlb(*model);const auto jsonBytes=u32(glb,12);auto doc=Json::parse(glb.substr(20,jsonBytes));
         const size_t binHeader=20+jsonBytes;const auto binBytes=u32(glb,binHeader);std::string name="rock-"+std::to_string(i);
         doc.member("buffers").at(0).set("uri",Json::string(name+".bin"));
         auto images=Json::array(),textures=Json::array();

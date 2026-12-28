@@ -9,7 +9,7 @@
 #include <cmath>
 #include <memory>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // Scene/PHYSIS metres = (TerraWeave cm - originCm) / 100 + offsetMetres.
 struct GrassPhysisMapping {
@@ -64,4 +64,4 @@ inline void applyPhysisGrassWind(terraweave::GrassPatchRenderer& grass,
     grass.setWind(wx, wz, phase, std::clamp(speed / 25.f, 0.f, 1.f));
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

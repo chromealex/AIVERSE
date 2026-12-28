@@ -13,9 +13,9 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse::render::hybrid;
+using namespace nemi::render::hybrid;
 namespace {
-using namespace aiverse;
+using namespace nemi;
 using Key=std::pair<uint32_t,uint32_t>;
 // CPU emulation of the shader's independent rank writes; detects collisions,
 // holes, incorrect tail-run handling and nondeterminism on equal Morton keys.
@@ -419,7 +419,7 @@ template<class Check>void mortonScratchRegression(Check&& check,gfx::Backend bac
 }
 
 template<class Check>void alphaMaterialRegression(Check&& check){
- using namespace aiverse::render;
+ using namespace nemi::render;
  HybridAoAlphaAtlas atlas{};atlas.revision=1;atlas.certified=true;
  const std::array<uint8_t,8> rgba{0,0,0,0,255,255,255,255};
  uint32_t offset=99;
@@ -452,7 +452,7 @@ template<class Check>void alphaMaterialRegression(Check&& check){
  page.flags|=kHybridAoAlphaFractional;check(!makeHybridAoModelAlphaSource(mat,page,2,true,1),"page resolver cannot select material mode");
 }
 template<class Check>void alphaCaptureRegression(Check&& check,gfx::Backend backend){
- using namespace aiverse::render;
+ using namespace nemi::render;
  RecordingDevice d(backend);HybridAoRendererCapture capture;
  gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=3*sizeof(ModelVertex);
  auto vb=d.createBuffer(bd);bd.type=gfx::BufferType::Index;bd.size=12;auto ib=d.createBuffer(bd);
@@ -484,7 +484,7 @@ template<class Check>void alphaCaptureRegression(Check&& check,gfx::Backend back
 }
 
 template<class Check>void transmissionCaptureRegression(Check&& check,gfx::Backend backend){
- using namespace aiverse::render;
+ using namespace nemi::render;
  RecordingDevice d(backend);HybridAoRendererCapture capture;
  gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=3*sizeof(ModelVertex);
  auto vb=d.createBuffer(bd);bd.type=gfx::BufferType::Index;bd.size=12;auto ib=d.createBuffer(bd);
@@ -518,7 +518,7 @@ template<class Check>void transmissionCaptureRegression(Check&& check,gfx::Backe
 }
 
 template<class Check>void resourceAlphaRegression(Check&& check,gfx::Backend backend){
- using namespace aiverse::render;
+ using namespace nemi::render;
  RecordingDevice d(backend);HybridAoAutoAlphaAtlas registry;
  const auto before=modelAlphaCoverageBytes.load();
  {
@@ -1082,7 +1082,7 @@ template<class Check>void affineRegression(Check&& check){
 }
 
 template<class Check>void automaticCaptureRegression(Check&& check,gfx::Backend backend){
- using namespace aiverse::render;
+ using namespace nemi::render;
  RecordingDevice d(backend);HybridAoRendererCapture capture;HybridAoRegionalOwner owner;
  gfx::BufferDesc bd{};bd.type=gfx::BufferType::Vertex;bd.size=3*sizeof(ModelVertex);
  auto vb=d.createBuffer(bd);bd.type=gfx::BufferType::Index;bd.size=3*sizeof(uint32_t);
@@ -1329,7 +1329,7 @@ int main(){
   metalEntry(hybridAoGpuMortonMsl(pass));
   if(pass==HybridAoGpuMortonPass::Merge){
    for(const auto& src:{hybridAoGpuMortonMsl(pass),hybridAoGpuMortonGlsl(pass)}){
-    check(src.find(aiverse::spatial::kMortonKeyMergeShader)!=std::string::npos,"shared Morton shader fragment");
+    check(src.find(nemi::spatial::kMortonKeyMergeShader)!=std::string::npos,"shared Morton shader fragment");
     check(src.find("SPATIUM_MORTON_MERGE(i,counts.x,width,inputKeys,outputKeys,offsets.x,offsets.y)")!=std::string::npos,"Morton regional element bases");
    }
   }
@@ -1364,22 +1364,22 @@ int main(){
  }
  check(!hybridAoGpuMortonPlan({}).valid(),"Morton rejects empty tree");
  geometryReadRegression(check);
- ownerRegression(check,aiverse::gfx::Backend::Metal);
- ownerRegression(check,aiverse::gfx::Backend::Vulkan);
+ ownerRegression(check,nemi::gfx::Backend::Metal);
+ ownerRegression(check,nemi::gfx::Backend::Vulkan);
  rangeRegression(check);
- nativePlanAndTimingRegression(check,aiverse::gfx::Backend::Metal);
- nativePlanAndTimingRegression(check,aiverse::gfx::Backend::Vulkan);
- regionalRegression(check,aiverse::gfx::Backend::Metal);
- regionalRegression(check,aiverse::gfx::Backend::Vulkan);
+ nativePlanAndTimingRegression(check,nemi::gfx::Backend::Metal);
+ nativePlanAndTimingRegression(check,nemi::gfx::Backend::Vulkan);
+ regionalRegression(check,nemi::gfx::Backend::Metal);
+ regionalRegression(check,nemi::gfx::Backend::Vulkan);
  affineRegression(check);
- automaticCaptureRegression(check,aiverse::gfx::Backend::Metal);
- automaticCaptureRegression(check,aiverse::gfx::Backend::Vulkan);
- instanceRegression(check,aiverse::gfx::Backend::Metal);
- instanceRegression(check,aiverse::gfx::Backend::Vulkan);
- mortonScratchRegression(check,aiverse::gfx::Backend::Metal);
- mortonScratchRegression(check,aiverse::gfx::Backend::Vulkan);
+ automaticCaptureRegression(check,nemi::gfx::Backend::Metal);
+ automaticCaptureRegression(check,nemi::gfx::Backend::Vulkan);
+ instanceRegression(check,nemi::gfx::Backend::Metal);
+ instanceRegression(check,nemi::gfx::Backend::Vulkan);
+ mortonScratchRegression(check,nemi::gfx::Backend::Metal);
+ mortonScratchRegression(check,nemi::gfx::Backend::Vulkan);
  alphaMaterialRegression(check);
- for(auto backend:{aiverse::gfx::Backend::Metal,aiverse::gfx::Backend::Vulkan}){
+ for(auto backend:{nemi::gfx::Backend::Metal,nemi::gfx::Backend::Vulkan}){
   alphaCaptureRegression(check,backend);
   transmissionCaptureRegression(check,backend);
   transmissionRegionalRegression(check,backend,false,false);
@@ -1392,12 +1392,12 @@ int main(){
   alphaRegionalRegression(check,backend,true,false);
   alphaRegionalRegression(check,backend,true,true);
  }
- qualityRegression(check,aiverse::gfx::Backend::Metal);
- qualityRegression(check,aiverse::gfx::Backend::Vulkan);
- regionalMortonRegression(check,aiverse::gfx::Backend::Metal);
- regionalMortonRegression(check,aiverse::gfx::Backend::Vulkan);
- instanceRegression(check,aiverse::gfx::Backend::Metal,true);
- instanceRegression(check,aiverse::gfx::Backend::Vulkan,true);
+ qualityRegression(check,nemi::gfx::Backend::Metal);
+ qualityRegression(check,nemi::gfx::Backend::Vulkan);
+ regionalMortonRegression(check,nemi::gfx::Backend::Metal);
+ regionalMortonRegression(check,nemi::gfx::Backend::Vulkan);
+ instanceRegression(check,nemi::gfx::Backend::Metal,true);
+ instanceRegression(check,nemi::gfx::Backend::Vulkan,true);
  const auto large=hybridAoGpuTreeLayout(4000000);
  check(large.valid()&&large.leaves==524288&&large.nodes==1048575,"portable maximum layout");
  const auto g=hybridAoGpuGatherGlsl(),m=hybridAoGpuGatherMsl();

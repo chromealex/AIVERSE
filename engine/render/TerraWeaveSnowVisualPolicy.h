@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 inline constexpr uint8_t snowTerrainMaxBucket=5;
 inline uint8_t snowTriangleBucket(uint16_t a,uint16_t b,uint16_t c)noexcept{
     const uint32_t sum=uint32_t(a)+b+c;
@@ -34,4 +34,4 @@ inline bool snowBuriesGrass(float maximumVerticalMetres,int32_t depthCm,bool win
     // Keep an extra conservative 0.25 m for the existing vertex wind bound.
     return float(depthCm)*.01f>=maximumVerticalMetres+(windSway?.25f:0.f);
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

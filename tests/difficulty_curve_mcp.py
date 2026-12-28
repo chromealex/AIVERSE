@@ -37,7 +37,7 @@ def wave_fixture(game):
 def verify(server, engine, game, *, full=False, heroes=False, waves=False):
     snapshot = game.parent / "difficulty-snapshot.json"
     proc = subprocess.Popen([server, "--no-editor", "--engine", engine, "--port", "0", "--game", str(game)],
-                            env=dict(os.environ,AIVERSE_DIFFICULTY_REPORT=str(snapshot.resolve())),
+                            env=dict(os.environ,NEMI_DIFFICULTY_REPORT=str(snapshot.resolve())),
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8")
 
     def call(name, fail=False, **args):
@@ -221,7 +221,7 @@ def verify(server, engine, game, *, full=False, heroes=False, waves=False):
         for extra in (dict(rows=[]),dict(spec=alternative),dict(experimentId="campaign_01"),
                       dict(expectedVersion=tuned["version"]),dict(path="other")):
             call("balance_curve_study",fail=True,**dict(remote,**extra))
-        fixture = os.environ.get("AIVERSE_TEST_DIFFICULTY_REPORT")
+        fixture = os.environ.get("NEMI_TEST_DIFFICULTY_REPORT")
         if fixture:
             snapshot.write_bytes(subprocess.check_output([fixture,str(path)]))
             actual = call("balance_curve_study",**remote)
@@ -269,7 +269,7 @@ def verify(server, engine, game, *, full=False, heroes=False, waves=False):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(os.environ.get("AIVERSE_TEMPLATES_DIR") or Path.home() / ".aiverse/packages/templates")
+        root = Path(os.environ.get("NEMI_TEMPLATES_DIR") or Path.home() / ".nemi/packages/templates")
         verify(*sys.argv[1:3], shutil.copytree(root / "skirmish", Path(tmp) / "game"),
                full="--full" in sys.argv[3:])
         verify(*sys.argv[1:3], hero_fixture(shutil.copytree(root / "skirmish", Path(tmp) / "heroes")), heroes=True)

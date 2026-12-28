@@ -7,7 +7,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct SnowHeightLattice {
     int32_t originX=0,originZ=0,width=0,height=0,cellMetres=1;
     std::vector<uint16_t> depthsCm;
@@ -72,4 +72,4 @@ inline std::optional<std::vector<Rect>> snowLatticeDirty(const SnowHeightLattice
     }
     return out;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

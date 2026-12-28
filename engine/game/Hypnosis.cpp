@@ -3,7 +3,7 @@
 // controller asks for them, AIControllerKind::pointStats) and the player-wide stat of a type without an entity.
 #include "Internal.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 
 void GameCore::notePointProduced(Simulation& sim, Entity e, int n) {
@@ -92,4 +92,4 @@ Real GameCore::typeStatWithMorale(Simulation& sim, uint8_t owner, uint16_t type,
     return (base + add) * mul;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -8,14 +8,14 @@
 // The per-project build never touches the engine checkout: the build dir lives in the project's
 // Builds/ (git-ignored at any depth by the engine's .gitignore, and by a .gitignore "*" written into
 // the build dir itself for projects in their own repos), the native registry is generated into the
-// build dir, and the result is never registered as the .aiverse handler (isProjectBuildExe).
+// build dir, and the result is never registered as the .nemi handler (isProjectBuildExe).
 #pragma once
 #include <string>
 #include <vector>
 
 #include "engine/data/Json.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 std::string nativeHost();                                    // "linux" | "macos" | "windows"
 
@@ -34,10 +34,10 @@ struct NativeBuildPlan {
     std::string editorBinary;                   // the executable that the build produces
     std::string launchTarget;                   // what restart launches: the .app bundle on macOS, else editorBinary
     std::string headlessBinary;
-    std::string clientBinary;                   // AiverseGame with the project's modules (the editor's "launch client")
+    std::string clientBinary;                   // NemiGame with the project's modules (the editor's "launch client")
 };
 
-// <project>/Builds/.temp: hidden intermediates of every build of the project (aiversebuild's _build, _pack, ...
+// <project>/Builds/.temp: hidden intermediates of every build of the project (nemibuild's _build, _pack, ...
 // and the per-project editor); Builds/ itself holds only final builds.
 std::string projectBuildsTempDir(const std::string& projectDir);
 // <project>/Builds/.temp/editor-<host>: the whole CMake tree of the per-project editor
@@ -48,7 +48,7 @@ NativeBuildPlan planNativeBuild(const std::string& engineDir, const std::string&
                                 const std::string& cmake, const std::string& ninja, bool cacheExists, int jobs);
 // One shell line: configure && build (stdout + stderr merged by the runner).
 std::string nativeBuildCommand(const NativeBuildPlan& plan);
-// Parallel jobs for the build: AIVERSE_NATIVE_BUILD_JOBS, else half the cores (linking the editor is memory hungry).
+// Parallel jobs for the build: NEMI_NATIVE_BUILD_JOBS, else half the cores (linking the editor is memory hungry).
 int nativeBuildJobs();
 
 // The build dir must not end up in the engine repository: outside the engine tree, or inside it
@@ -83,8 +83,8 @@ NativeOpenAction nativeOpenAction(bool modulesMissing, bool buildReady, bool nat
 // Launch the built HTML Studio detached with the selected project folder.
 std::string nativeRestartCommand(const std::string& host, const std::string& launchTarget, const std::string& projectArg);
 
-// The executable is a per-project build (<...>/Builds/.temp/editor-*/...): it must not take over the .aiverse
+// The executable is a per-project build (<...>/Builds/.temp/editor-*/...): it must not take over the .nemi
 // file association of the regular editor.
 bool isProjectBuildExe(const std::string& exe);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

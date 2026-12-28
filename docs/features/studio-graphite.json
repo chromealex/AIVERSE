@@ -71,7 +71,7 @@
     "apps/studio-web/tests/propertyLogic.test.mjs",
     "docs/agents/feature-policy.json",
     "skills/editor/studio-ui/SKILL.md",
-    "skills/ui/aiverse-input/SKILL.md",
+    "skills/ui/nemi-input/SKILL.md",
     "tests/remote_tests.cpp",
     "tests/skills/audit_test.py",
     "tools/skills/audit.py",
@@ -125,7 +125,7 @@
       "status": "pass",
       "note": "Documented the shared absolute-position widget transport and reference editing.",
       "evidence": [
-        "skills/ui/aiverse-input/SKILL.md",
+        "skills/ui/nemi-input/SKILL.md",
         "skills/editor/studio-ui/SKILL.md",
         "docs/handoff/studio-html5/graphite-workspace.md",
         "tools/skills/audit.py",
@@ -265,7 +265,7 @@
   "integrations": {
     "skills": [
       "studio-ui",
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [
       "material_list",

@@ -1,11 +1,11 @@
-// AIVERSE LENS temporal history invalidation policy. GPU-independent.
+// Nemi LENS temporal history invalidation policy. GPU-independent.
 // Per-camera view variant must have isolated state for TAA, SSR, exposure.
 #pragma once
 #include "EcsCameraRender.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-namespace aiverse::render {
+namespace nemi::render {
 struct CameraTemporalSignature {
     Camera camera{};
     int width=0,height=0;
@@ -36,4 +36,4 @@ inline CameraTemporalSignature cameraSignature(const EcsCameraView& view,int w,i
     sig.hdr=view.output.hdr;sig.valid=(w>0&&h>0);
     return sig;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

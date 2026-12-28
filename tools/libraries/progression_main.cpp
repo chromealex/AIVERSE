@@ -1,15 +1,15 @@
-// aiverse_progression: headless match-progression run (bot hero, kills -> xp orbs -> pickups -> level-up offers ->
+// nemi_progression: headless match-progression run (bot hero, kills -> xp orbs -> pickups -> level-up offers ->
 // bot choices -> recruits as allies -> deaths -> summon circle restores) over the example definitions.
 // --verify replays the run twice and once through a mid-match save/restore and requires identical checksums.
-//   aiverse_progression [--root DIR] [--defs F] [--deck F] [--settings F] [--seed N] [--ticks N] [--verify] [--json]
+//   nemi_progression [--root DIR] [--defs F] [--deck F] [--settings F] [--seed N] [--ticks N] [--verify] [--json]
 #include "engine/mechanics/PerksData.h"
-#include <aiverselib/mechanics/PerksConfigured.h>
+#include <nemilib/mechanics/PerksConfigured.h>
 #include "engine/mechanics/PerksPersistence.h"
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <string>
-using namespace aiverse;using namespace aiverse::lib::mechanics;
+using namespace nemi;using namespace nemi::lib::mechanics;
 namespace {
 struct Run {
     PerkDefinitions defs;std::vector<SummonPointDef> points;PerkConfig perk;PickupConfig pick;SummonConfig summon;BattleDeck deck;
@@ -55,7 +55,7 @@ int main(int argc,char** argv){
     try{
         auto root=arg(argc,argv,"--root",".");auto ex=root+"/examples/libraries/mechanics/";
         auto defsJson=Json::parseFile(arg(argc,argv,"--defs",ex+"perks.json"));
-        auto settings=aiverse::lib::gameplay::readGameplaySettings(Json::parseFile(arg(argc,argv,"--settings",ex+"perks-settings.json")));
+        auto settings=nemi::lib::gameplay::readGameplaySettings(Json::parseFile(arg(argc,argv,"--settings",ex+"perks-settings.json")));
         if(!settings.value){for(auto& e:settings.errors)std::cerr<<e<<'\n';return 2;}
         if(auto e=perkSettingsErrors(*settings.value);!e.empty()){for(auto& x:e)std::cerr<<x<<'\n';return 2;}
         Run base;base.defs=readPerkDefinitions(defsJson);base.points=readSummonPoints(defsJson);

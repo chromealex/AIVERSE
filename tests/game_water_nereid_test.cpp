@@ -7,7 +7,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool v,const std::string& why){if(!v)throw std::runtime_error(why);}
 static world::NereidManifest parse(const Json& j){return world::parseNereidWaterManifest(j);}
 

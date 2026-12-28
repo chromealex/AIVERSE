@@ -3,7 +3,7 @@
   "id": "windows-output-runtime-only",
   "owner": "build",
   "changed_paths": [
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tests/tests_services_build.inc"
   ],
   "traits": {
@@ -69,7 +69,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Windows host with Visual Studio: incremental Release build of the order-upgrade demo with this aiversebuild, game folder 331 MB -> 35 MB, the game starts from it. MinGW, macOS, Linux, web, Android and iOS are unchanged.",
+      "note": "Windows host with Visual Studio: incremental Release build of the order-upgrade demo with this nemibuild, game folder 331 MB -> 35 MB, the game starts from it. MinGW, macOS, Linux, web, Android and iOS are unchanged.",
       "evidence": [
         "docs/agent-handoffs/windows-output-runtime-only-initial.md"
       ]

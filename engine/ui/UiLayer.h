@@ -15,7 +15,7 @@
 
 #include "engine/gfx/Gfx.h"
 #include "engine/platform/Platform.h"
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/markup/MarkupUiCoverage.h"
 #endif
 
@@ -23,7 +23,7 @@ namespace Rml { class Context; class ElementDocument; }
 
 typedef struct lua_State lua_State;
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 class ScreenReader;
 
@@ -52,7 +52,7 @@ public:
     bool pointerHasAttribute(const char* name) const;   // the hovered element or an ancestor carries the attribute
     void update();   // layout + data bindings; call once per frame before render()
     void render();   // inside an active render pass, after the scene
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     // Draw once through the existing renderer and collect same-frame bounds.
     std::optional<markup::UiCoverage> renderMarkupCoverage(markup::FrameKey frame);
 #endif
@@ -93,7 +93,7 @@ public:
     void setImageSource(ImageSource source);
 
     // On-screen keyboard (UiKeyboard): opens when a text field gets focus. Auto = on touch devices
-    // only (or with AIVERSE_OSK=1 in the environment, to try it on a desktop).
+    // only (or with NEMI_OSK=1 in the environment, to try it on a desktop).
     enum class OnScreenKeyboard { Auto, Always, Never };
     void setOnScreenKeyboard(OnScreenKeyboard mode);
     void setKeyboardLanguage(const std::string& tag);  // layout that opens first (UI language)
@@ -141,4 +141,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

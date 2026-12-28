@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveDdgiLightGrid.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Returns cell index, or -1 for no local cell, -2 for invalid coordinate.
 // Global indices occupy the first globalCount entries of the exported index array.
 inline std::string ddgiLightGridLookupSource(bool metal){

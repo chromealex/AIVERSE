@@ -32,8 +32,8 @@
 
 namespace {
 
-namespace json = aiverse::plugins::json;
-using aiverse::plugins::Reply;
+namespace json = nemi::plugins::json;
+using nemi::plugins::Reply;
 using Clock = std::chrono::steady_clock;
 
 constexpr const char* kName = "steam";
@@ -226,7 +226,7 @@ private:
         return {};
     }
 
-    void emitPurchase(const json::Value& p) { aiverse::plugins::emit(kName, "purchase", json::dump(p)); }
+    void emitPurchase(const json::Value& p) { nemi::plugins::emit(kName, "purchase", json::dump(p)); }
 
     STEAM_CALLBACK(Session, onResult, SteamInventoryResultReady_t) {
         SteamInventoryResult_t h = pParam->m_handle;
@@ -281,7 +281,7 @@ private:
 
     STEAM_CALLBACK(Session, onOverlay, GameOverlayActivated_t) {
         // the overlay covers the game: pause the match and mute, like an ad or a store dialog
-        aiverse::plugins::emit(kName, pParam->m_bActive ? "app.pause" : "app.resume", "null");
+        nemi::plugins::emit(kName, pParam->m_bActive ? "app.pause" : "app.resume", "null");
         if (!pParam->m_bActive && purchase_.reply) {
             purchase_.overlayClosedAt = Clock::now();
             purchase_.checks = 0;
@@ -316,7 +316,7 @@ private:
     Purchase purchase_;
 };
 
-class SteamPlugin final : public aiverse::plugins::NativePlugin {
+class SteamPlugin final : public nemi::plugins::NativePlugin {
 public:
     ~SteamPlugin() override {
         if (session_) { social_.reset(); session_.reset(); SteamAPI_Shutdown(); }
@@ -346,14 +346,14 @@ private:
         AppId_t app = static_cast<AppId_t>(config["appId"].i64());
         // Release builds started outside Steam relaunch through it (and this process must quit).
         if (app && config["restartIfNecessary"].boolean(false) && SteamAPI_RestartAppIfNecessary(app)) {
-            aiverse::plugins::emit(kName, "app.log", json::quote("steam: relaunching through the Steam client"));
+            nemi::plugins::emit(kName, "app.log", json::quote("steam: relaunching through the Steam client"));
             std::exit(0);
         }
         SteamErrMsg err = {};
         if (SteamAPI_InitEx(&err) != k_ESteamAPIInitResult_OK) {
             error_ = std::string("SteamAPI_Init failed: ") + err +
                      " (is Steam running? for development put steam_appid.txt with the app id next to the executable)";
-            aiverse::plugins::emit(kName, "app.log", json::quote("steam: " + error_));
+            nemi::plugins::emit(kName, "app.log", json::quote("steam: " + error_));
             return;
         }
         session_ = std::make_unique<Session>(config);
@@ -367,4 +367,4 @@ private:
 
 } // namespace
 
-AIVERSE_PLUGIN("steam", SteamPlugin);
+NEMI_PLUGIN("steam", SteamPlugin);

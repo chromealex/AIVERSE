@@ -1,10 +1,10 @@
-#ifndef AIVERSE_ENGINE_RENDER_HYBRID_AO_RECEIVER_REGION_H_INCLUDED
-#define AIVERSE_ENGINE_RENDER_HYBRID_AO_RECEIVER_REGION_H_INCLUDED
+#ifndef NEMI_ENGINE_RENDER_HYBRID_AO_RECEIVER_REGION_H_INCLUDED
+#define NEMI_ENGINE_RENDER_HYBRID_AO_RECEIVER_REGION_H_INCLUDED
 #pragma once
 #include <array>
 #include <cmath>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // A horizontal column or bounded 3D box of certified RECEIVERS in render-space metres.
 // The producer must prove every possible occluder in the expanded column,
 // including beyond the resident receiver bounds. Never a camera frustum.
@@ -44,4 +44,4 @@ inline bool validHybridAoReceiverBounds(const float (&b)[4]) noexcept {
 }
 }
 
-#endif // AIVERSE_ENGINE_RENDER_HYBRID_AO_RECEIVER_REGION_H_INCLUDED
+#endif // NEMI_ENGINE_RENDER_HYBRID_AO_RECEIVER_REGION_H_INCLUDED

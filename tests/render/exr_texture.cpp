@@ -8,7 +8,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#if defined(AIVERSE_TEXTURE_WITH_OPENEXR)
+#if defined(NEMI_TEXTURE_WITH_OPENEXR)
 #include <OpenEXR/ImfCompression.h>
 #include <OpenEXR/ImfHeader.h>
 #include <OpenEXR/ImfRgbaFile.h>
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 namespace {
 void expect(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
 void u32(std::string& s,uint32_t n){for(int i=0;i<4;++i)s+=char(n>>(8*i));}
@@ -74,13 +74,13 @@ void dimensionsAndColors(){
            img.rgba16f[3]==0x3800u,"optional alpha is parsed");
 }
 
-#if defined(AIVERSE_TEXTURE_WITH_OPENEXR)
+#if defined(NEMI_TEXTURE_WITH_OPENEXR)
 void compressedExrLibrary() {
     namespace Exr = OPENEXR_IMF_NAMESPACE;
     for (Exr::Compression format:{Exr::ZIP_COMPRESSION,Exr::ZIPS_COMPRESSION,
                                  Exr::PIZ_COMPRESSION}) {
         const auto path=std::filesystem::temp_directory_path()/
-            ("aiverse_exr_codec_"+std::to_string(
+            ("nemi_exr_codec_"+std::to_string(
                 std::chrono::steady_clock::now().time_since_epoch().count())+
              "_"+std::to_string(int(format))+".exr");
         try {
@@ -151,7 +151,7 @@ void invalidFiles(){
 }
 int main(){
     try{dimensionsAndColors();invalidFiles();
-#if defined(AIVERSE_TEXTURE_WITH_OPENEXR)
+#if defined(NEMI_TEXTURE_WITH_OPENEXR)
         compressedExrLibrary();
 #endif
     }

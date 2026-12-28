@@ -3,8 +3,8 @@
 #include <cmath>
 #include <cstdio>
 
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 static int g_checks = 0, g_failed = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failed; std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)

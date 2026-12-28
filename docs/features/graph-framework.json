@@ -11,7 +11,7 @@
     "apps/studio-web/tests/graphFramework.test.mjs",
     "apps/studio-web/package.json",
     "docs/agents/graph-framework.md",
-    "skills/workflow/aiverse-graph-authoring/SKILL.md",
+    "skills/workflow/nemi-graph-authoring/SKILL.md",
     "tools/skills/catalog.py",
     "skills/catalog.json",
     "docs/devlog/systems.json",
@@ -123,7 +123,7 @@
     "apps/editor/core/ShaderGraphOps.cpp",
     "apps/editor/windows/ShaderGraphWindow.cpp",
     "apps/editor/windows/SpectraGraphWindow.cpp",
-    "skills/visuals/aiverse-spectrafx/SKILL.md",
+    "skills/visuals/nemi-spectrafx/SKILL.md",
     "apps/studio-web/src/panels/graphSurface.css",
     "apps/studio-web/tests/shaderGraphLayout.test.mjs",
     "apps/studio-web/src/graphs/BuildingGeometryGraphView.tsx",
@@ -230,7 +230,7 @@
     "engine/render/ModelShaders.h",
     "tests/render/hdr_texture.cpp",
     "engine/render/graph/TextureGraphCustomCompute.h",
-    "skills/visuals/aiverse-texture-rhi/SKILL.md",
+    "skills/visuals/nemi-texture-rhi/SKILL.md",
     "apps/editor/core/ProjectAssetWriteLock.h",
     "apps/editor/core/PublicationArchive.h",
     "apps/editor/core/PublicationIntegrity.h",
@@ -312,13 +312,13 @@
     },
     "skill": {
       "status": "pass",
-      "note": "The registered aiverse-graph-authoring recipe describes the native editing, persistence and diagnostics workflows. On 460ce965c the catalog and strict skill audit both passed.",
+      "note": "The registered nemi-graph-authoring recipe describes the native editing, persistence and diagnostics workflows. On 460ce965c the catalog and strict skill audit both passed.",
       "evidence": [
-        "skills/workflow/aiverse-graph-authoring/SKILL.md",
+        "skills/workflow/nemi-graph-authoring/SKILL.md",
         "docs/agent-handoffs/feature-gate-stage44-integration-2026-11-24.md",
         "docs/evidence/feature-gate-a4a078735-catalog.log.txt",
         "docs/evidence/feature-gate-a4a078735-skill-audit.log.txt",
-        "skills/workflow/aiverse-graph-authoring/SKILL.md"
+        "skills/workflow/nemi-graph-authoring/SKILL.md"
       ]
     },
     "mcp": {
@@ -446,7 +446,7 @@
       "note": "The graph authoring skill and native Workspace example describe guarded edits and owner capabilities. The integrated handoff documents the four actual Studio save paths and the supported headless probes.",
       "evidence": [
         "docs/agent-handoffs/studio-guarded-graph-roundtrip-2026-11-25.md",
-        "skills/workflow/aiverse-graph-authoring/SKILL.md",
+        "skills/workflow/nemi-graph-authoring/SKILL.md",
         "docs/agent-handoffs/feature-gate-stage49-acceptance-2026-11-24.md"
       ]
     },
@@ -464,7 +464,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-graph-authoring"
+      "nemi-graph-authoring"
     ],
     "mcp_tools": [
       "shader_graph_catalog",

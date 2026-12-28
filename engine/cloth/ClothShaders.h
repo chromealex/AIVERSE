@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::cloth {
+namespace nemi::cloth {
 inline constexpr const char* kVertex=R"(
 precision highp float;
 precision highp int;
@@ -35,7 +35,7 @@ void main(){
     vec3 c=tint*light*mix(0.7,1.0,check);
     frag=vec4(c,1);
 })";
-inline constexpr const char* kMetal=AIVERSE_MSL_SOURCE(R"(
+inline constexpr const char* kMetal=NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct Uniforms {float4x4 vp;float4 config;};

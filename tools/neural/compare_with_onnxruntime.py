@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Compare SYNAPSE with onnxruntime on any ONNX model (one that is not in the repository too, e.g. a speech voice).
 
-    python3 tools/neural/compare_with_onnxruntime.py --model voice.onnx --binary $BUILD_ROOT/aiverse_neural_tests \
+    python3 tools/neural/compare_with_onnxruntime.py --model voice.onnx --binary $BUILD_ROOT/nemi_neural_tests \
         --input input=int64:1,64:random:10:60 --input input_lengths=int64:1:64 --input scales=float:3:0,1,0
 
 --input name=dtype:shape:values, shape as comma-separated dims, values either a comma-separated list (repeated to
 fill) or random:lo:hi (fixed seed). Runs onnxruntime (single thread), writes the reference in the fixture format of
-tools/neural/make_fixtures.py to a temporary file and runs `aiverse_neural_tests --compare` on it: prints run times,
+tools/neural/make_fixtures.py to a temporary file and runs `nemi_neural_tests --compare` on it: prints run times,
 max error and SNR per output; exit code 0 when every output has SNR >= 60 dB.
 Requires: pip install onnxruntime numpy.
 """
@@ -52,7 +52,7 @@ def write_ref(path, inputs, outputs):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--model', required=True)
-    ap.add_argument('--binary', required=True, help='aiverse_neural_tests executable')
+    ap.add_argument('--binary', required=True, help='nemi_neural_tests executable')
     ap.add_argument('--input', action='append', default=[])
     args = ap.parse_args()
     rng = np.random.default_rng(1)

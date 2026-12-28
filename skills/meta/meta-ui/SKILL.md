@@ -1,6 +1,6 @@
 ---
 name: meta-ui
-description: Reuse AIVERSE meta browser screens and native view projections for shop, quests, leaderboards, chat, community, collection, inbox and tournaments.
+description: Reuse Nemi meta browser screens and native view projections for shop, quests, leaderboards, chat, community, collection, inbox and tournaments.
 ---
 
 For selected screens use `tools/meta/kits.py` and `economy.metadata.metaScreens`; the
@@ -15,4 +15,4 @@ project guide is `meta/AGENTS.md`. Preserve legacy metadata on existing projects
 7. Verify desktop/mobile layouts and actual backend actions. State clearly if screenshots, native embedding or network tests could not run; static checks do not establish visual correctness.
 
 Separate client asset library: `examples/meta/ui/` (copied only when UI is selected).
-No C++ policy archive is required; native hosts use `AIVERSE::meta_client`.
+No C++ policy archive is required; native hosts use `NEMI::meta_client`.

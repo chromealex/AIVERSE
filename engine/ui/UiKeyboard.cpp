@@ -6,7 +6,7 @@
 
 #include "engine/data/Json.h"
 
-namespace aiverse::ui {
+namespace nemi::ui {
 
 namespace {
 
@@ -241,4 +241,4 @@ void UiKeyboard::update() {
     }
 }
 
-} // namespace aiverse::ui
+} // namespace nemi::ui

@@ -41,7 +41,7 @@
     "engine/gfx/Gfx.h",
     "engine/gfx/cpu/GfxCpu.cpp",
     "engine/render/graph/GraphGpuProfile.h",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/render/cpu_device.cpp",
     "tests/render/headless_model_capture.py",
     "tests/render/thumbnail_workload.py",
@@ -88,7 +88,7 @@
       "status": "pass",
       "note": "The modeling skill documents the capture command and backend selection.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md"
+        "skills/visuals/nemi-modeling/SKILL.md"
       ]
     },
     "mcp": {
@@ -194,7 +194,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [],
     "studio_panels": [],

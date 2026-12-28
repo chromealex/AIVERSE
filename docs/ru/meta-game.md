@@ -1,4 +1,4 @@
-# Мета-библиотека C++ (`aiverse::meta`)
+# Мета-библиотека C++ (`nemi::meta`)
 
 Библиотека для переиспользования мета-механик между играми. Работает без RTS-матча,
 Lua, GPU, потока, глобального профиля или сетевого SDK. Подключайте только нужные
@@ -10,7 +10,7 @@ Lua, GPU, потока, глобального профиля или сетев�
 |---|---|---|
 | Валюты, предметы, инвентарь | `Economy::transact`, `Profile::balances` | произвольные ID, cap, целые количества, составные цены/награды |
 | Магазин, обмен, крафт, подарки | `offers`, `buy` | cost/reward, лимит, cooldown, группа, приоритет, metadata |
-| Платёжный магазин | `product`, `reserveOrder`, `fulfillOrder` | связь с продуктом существующего `aiverse::store`, подтверждённый токен |
+| Платёжный магазин | `product`, `reserveOrder`, `fulfillOrder` | связь с продуктом существующего `nemi::store`, подтверждённый токен |
 | Персональные офферы | `Condition`, `visibleOffers` | all/any/none, min/max метрик, обязательные/исключённые теги |
 | LiveOps | `Schedule` | UTC start/end, период, активная часть периода |
 | Задания, достижения, пропуски, награды за уровни | `tracks`, `recordEvent`, `claim` | метрика, пороги, награды, сезон, premiumTag, условия |
@@ -38,9 +38,9 @@ Lua, GPU, потока, глобального профиля или сетев�
 python3 tools/meta/scaffold.py --preset mobile --out /path/to/project
 # minimal: валюта и достижение; mobile: магазин, энергия, пасс; competitive: без энергии.
 # Генератор не перезаписывает существующие определения.
-aiverse_meta_validate economy /path/to/project/meta/economy.json
-aiverse_meta_validate boards /path/to/project/meta/boards.json
-aiverse_meta_validate chats /path/to/project/meta/chats.json
+nemi_meta_validate economy /path/to/project/meta/economy.json
+nemi_meta_validate boards /path/to/project/meta/boards.json
+nemi_meta_validate chats /path/to/project/meta/chats.json
 ```
 
 Меняйте определения, не копируйте реализацию. Начальные готовые конфиги:
@@ -52,14 +52,14 @@ aiverse_meta_validate chats /path/to/project/meta/chats.json
 
 ## Подключение из native C++ проекта
 
-Клиентский target `AIVERSE::meta_client` доступен **до** обработки `native/CMakeLists.txt`. Старый `aiverse::meta` явно подключает все политики и используется только для совместимости:
+Клиентский target `NEMI::meta_client` доступен **до** обработки `native/CMakeLists.txt`. Старый `nemi::meta` явно подключает все политики и используется только для совместимости:
 
 ```cmake
-aiverse_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
-aiverse_native_use_meta(aiverse_native_my_game CLIENT)
+nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
+nemi_native_use_meta(nemi_native_my_game CLIENT)
 ```
 
-Helper линкует object target и конечную `aiverse_game` (простое PRIVATE-связывание object
+Helper линкует object target и конечную `nemi_game` (простое PRIVATE-связывание object
 library не распространяет зависимости через `$<TARGET_OBJECTS:...>`).
 Мета не должна получать сетевые ответы или текущее время внутри `NativeModule::tick`.
 Её обычный владелец — native-хост UI/сервиса проекта. Чистые политики можно использовать
@@ -70,13 +70,13 @@ library не распространяет зависимости через `$<T
 Для отдельного native executable/library:
 
 ```cmake
-add_subdirectory("${AIVERSE_ENGINE_ROOT}/engine/meta" meta-library)
-target_link_libraries(my_native_target PRIVATE AIVERSE::meta_client)
+add_subdirectory("${NEMI_ENGINE_ROOT}/engine/meta" meta-library)
+target_link_libraries(my_native_target PRIVATE NEMI::meta_client)
 ```
 
-Для сервера используйте `aiverse_add_meta_server(game_meta MODULES economy social)` и
+Для сервера используйте `nemi_add_meta_server(game_meta MODULES economy social)` и
 `Service(kits::game_meta(), config, state, commit, draw)`. Готовый subprocess-хост:
-`aiverse_add_meta_service(game_meta_rpc MODULES economy social)`; HTTP/SQLite адаптер
+`nemi_add_meta_service(game_meta_rpc MODULES economy social)`; HTTP/SQLite адаптер
 `tools/meta/server.py` получает его через `--binary`.
 
 Проверяемый внешний потребитель: `examples/meta/` (полный compatibility-пример);
@@ -93,7 +93,7 @@ build/.temp/meta-consumer/meta_consumer
 Библиотека сама не читает файлы и не выбирает пути хранения.
 
 ```cpp
-using namespace aiverse::meta;
+using namespace nemi::meta;
 Config config = Config::parse(json);
 Profile profile = Profile::load(savedJson, config);
 Economy meta(config, profile, commitProfile);
@@ -109,7 +109,7 @@ auto result = meta.buy("daily_exchange", context, "request-unique-id");
 Контекст/теги предоставляет доверенный хост. `Condition` отвергает отсутствующие
 метрики даже для minimum=0. Пустое any не ограничивает условие, пустые all/none
 истинны. Префикс метрики `@meta/` зарезервирован для внутренних счётчиков. Числа/количества/время: целые, максимум 10^12; цены реальных денег берите
-из `aiverse::store::products`, не вычисляйте из валют меты. Балансы неотрицательны;
+из `nemi::store::products`, не вычисляйте из валют меты. Балансы неотрицательны;
 превышение cap отвергает **всю** транзакцию, без скрытого обрезания наград.
 
 ## Экономика и устойчивость к повторам
@@ -141,9 +141,9 @@ Receipt хранит ID и payload. Повтор той же операции в
 
 Используйте существующий `engine/services/Store.h`; не создавайте вторую платёжную
 интеграцию. Порядок: сервер вызывает `reserveOrder(offer, context, orderId)`
-→ `aiverse::store::purchase` → сервер проверяет receipt, product, player и order (и уникальность транзакции между аккаунтами)
+→ `nemi::store::purchase` → сервер проверяет receipt, product, player и order (и уникальность транзакции между аккаунтами)
 → `fulfillOrder(orderId, provider + ":" + transactionId)` → durable commit
-→ `aiverse::store::finish`. Pending не выдаёт награды. Restore идёт тем же путём.
+→ `nemi::store::finish`. Pending не выдаёт награды. Restore идёт тем же путём.
 
 `reserveOrder` сохраняет product и снимок reward, резервирует лимит оффера и проходит
 тот же Commit/CAS. Два одновременных заказа с лимитом 1 не смогут оба завершить
@@ -238,10 +238,10 @@ CAS failure, периоды, premium, ежедневные цепочки, эн�
 ### Проверка реализации (macOS, AppleClang 17)
 
 - 6 CTest-проверок отдельной библиотеки прошли, включая сборку внешнего native-модуля
-  через настоящий `aiverse_native_module` и генерацию/валидацию всех трёх пресетов.
+  через настоящий `nemi_native_module` и генерацию/валидацию всех трёх пресетов.
 - Те же 6 проверок прошли в конфигурации AddressSanitizer + UndefinedBehaviorSanitizer
   (вложенная проверка native_link строит отдельный обычный consumer).
-- `aiverse_meta_tests` собран и запущен также из корневого CMake проекта.
+- `nemi_meta_tests` собран и запущен также из корневого CMake проекта.
 - Объединённое состояние с параллельной foundation-библиотекой и исправлением
   include/linkage в `ScriptIeee.cpp`: 393 общих теста движка прошли.
 - Бот-матчи seed=3: skirmish — Blue, 405 игровых секунд, checksum ae6a5687d79765c2;

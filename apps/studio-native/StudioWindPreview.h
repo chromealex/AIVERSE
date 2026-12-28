@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 struct StudioWindState {
     bool enabled = true;
@@ -153,4 +153,4 @@ inline Json studioWindJson(const StudioWindState& s, const std::string& projectD
     return out;
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

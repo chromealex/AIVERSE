@@ -1,4 +1,4 @@
-// AIVERSE XR stage X6: in-world UI panels — panel frames from ECS (yaw, pitch), ray and poke hit tests, the
+// Nemi XR stage X6: in-world UI panels — panel frames from ECS (yaw, pitch), ray and poke hit tests, the
 // driver's pointer events (hover, press, capture, release, leave), XR.UI context activation, two-hand ownership,
 // poke hysteresis, cancel and persistence.
 #include "engine/xr/XrWorldUi.h"
@@ -9,13 +9,13 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace ax = aiverse::xr;
-namespace ei = aiverse::lib::gameplay::inputflow;
-namespace conf = aiverse::platform::inputflow_config;
-using aiverse::Entity;
-using aiverse::Real;
-using aiverse::Vec3;
-using ET = aiverse::platform::EventType;
+namespace ax = nemi::xr;
+namespace ei = nemi::lib::gameplay::inputflow;
+namespace conf = nemi::platform::inputflow_config;
+using nemi::Entity;
+using nemi::Real;
+using nemi::Vec3;
+using ET = nemi::platform::EventType;
 #define CHECK(x) do { if (!(x)) { std::cerr << "XR world UI failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool near(double a, double b, double eps = 1e-3) { return std::abs(a - b) <= eps; }
 static Real r(float v) { return Real::fromRatio(std::llround(v * 65536.0), 65536); }
@@ -33,16 +33,16 @@ static int count(const std::vector<ax::XrUiEvent>& ev, ET t) {
 }
 
 int main() {
-    aiverse::World world;
+    nemi::World world;
     const Entity panel = world.create(), side = world.create();
-    world.add<aiverse::Transform>(panel).pos = {Real{}, r(1.5f), r(-1.0f)};
+    world.add<nemi::Transform>(panel).pos = {Real{}, r(1.5f), r(-1.0f)};
     // 0.6 × 0.4 m, 1200 × 800 px at density 2 → 600 × 400 points
     world.add<ax::XrWorldPanel>(panel).document = "ui/menu.xml";
     // A second panel to the left, turned a quarter turn to face +X.
     {
-        auto& ts = world.add<aiverse::Transform>(side);
+        auto& ts = world.add<nemi::Transform>(side);
         ts.pos = {r(-2.0f), r(1.5f), Real{}};
-        ts.yaw = aiverse::Real::fromRatio(1, 4);
+        ts.yaw = nemi::Real::fromRatio(1, 4);
     }
     world.add<ax::XrWorldPanel>(side).poke = false;
 
@@ -67,7 +67,7 @@ int main() {
     // Pitched panel: tilted up 1/8 turn, a level ray still hits the centre, the normal points up.
     {
         ax::XrWorldPanel tilted; tilted.pitch = Real::fromRatio(1, 8);
-        aiverse::Transform t; t.pos = world.get<aiverse::Transform>(panel).pos;
+        nemi::Transform t; t.pos = world.get<nemi::Transform>(panel).pos;
         const auto f = ax::panelFrame(panel, t, tilted);
         CHECK(f.normal.y > 0.7f && near(f.up.z, -0.70710678f, 1e-4));
         h = ax::rayPanel(f, {0, 1.5f, 0}, {0, 0, -1}, 5);
@@ -79,7 +79,7 @@ int main() {
     // ---- Driver: ray, pinch/trigger select through XR.UI ----
     ei::InputFlow input;
     std::string err;
-    CHECK(conf::installAsset(input, aiverse::platform::inputflow_presets::xrReference(), &err));
+    CHECK(conf::installAsset(input, nemi::platform::inputflow_presets::xrReference(), &err));
     CHECK(!input.isContextActive("XR.UI"));
     ei::XrInput xr(input);
     ei::XrFrame f;
@@ -147,9 +147,9 @@ int main() {
         saved.pitch = Real::fromRatio(1, 16);
         saved.ray = false;
         std::string bytes;
-        { aiverse::Archive w(&bytes); ax::io(w, saved); }
+        { nemi::Archive w(&bytes); ax::io(w, saved); }
         ax::XrWorldPanel loaded;
-        { aiverse::Archive rd(bytes); ax::io(rd, loaded); }
+        { nemi::Archive rd(bytes); ax::io(rd, loaded); }
         CHECK(loaded == saved && loaded.document == "ui/menu.xml");
     }
     std::cout << "XR world UI: panel frames, ray/poke hits, hover/press/capture/leave, XR.UI context, ownership, poke hysteresis, cancel, persistence passed\n";

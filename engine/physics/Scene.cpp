@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 namespace {
 constexpr float kMaxCoord = 100000, kMaxSpeed = 1000;
 constexpr size_t kMaxMeshVertices = 65536, kMaxMeshTriangles = 131072;

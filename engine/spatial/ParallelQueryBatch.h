@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Deterministic parallel batch query. The caller supplies its own scheduler
 // as parallelFor(chunkCount, fn(chunkIndex)) — SPATIUM owns no threads — and
@@ -31,4 +31,4 @@ void parallelQueryBatch(std::span<const Bounds> queries,std::size_t grain,
     for(const auto& r:results){ids.insert(ids.end(),r.begin(),r.end());offsets.push_back(ids.size());}
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

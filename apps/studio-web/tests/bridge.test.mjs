@@ -8,7 +8,7 @@ import { SceneInputQueue } from '../src/sceneInputQueue.ts';
 function bridge(range = 1) {
   const sent = [], timers = new Map(), delays = new Map();
   let timerId = 0;
-  const window = { crypto: { getRandomValues(array) { array[0]=range; return array; } }, webkit: { messageHandlers: { aiverse: {
+  const window = { crypto: { getRandomValues(array) { array[0]=range; return array; } }, webkit: { messageHandlers: { nemi: {
     postMessage: request => sent.push(request)
   } } } };
   const context = { window,
@@ -28,7 +28,7 @@ for (const method of ['studio.openProject','studio.openMap','studio.newMap','stu
     const b = bridge();
     const result = b.invoke(method, {});
     assert.equal(b.timers.size, 0);
-    b.window.__aiverseReceive({ id: b.sent[0].id, result: { cancelled: true } });
+    b.window.__nemiReceive({ id: b.sent[0].id, result: { cancelled: true } });
     assert.equal((await result).cancelled, true);
   });
 }
@@ -41,7 +41,7 @@ test('slow native calls are logged, never failed, and late replies still resolve
   assert.equal(b.sent.length, 2);
   assert.equal(b.sent[1].method, 'studio.webDiagnostic');
   assert.match(b.sent[1].params.message, /studio.snapshot/);
-  b.window.__aiverseReceive({ id: b.sent[0].id, result: { mode: 'edit' } });
+  b.window.__nemiReceive({ id: b.sent[0].id, result: { mode: 'edit' } });
   assert.equal((await result).mode, 'edit');
 });
 
@@ -51,21 +51,21 @@ test('two WebViews with pending requests resolve only their own broadcast reply'
   const atlasId=first.sent[0].id, sceneId=second.sent[0].id;
   assert.ok(Number.isSafeInteger(atlasId) && atlasId < 2**47);
   assert.notEqual(atlasId,sceneId);
-  for(const web of [first,second])web.window.__aiverseReceive({id:atlasId,result:{png:'atlas'}});
+  for(const web of [first,second])web.window.__nemiReceive({id:atlasId,result:{png:'atlas'}});
   assert.equal((await atlas).png,'atlas');
   assert.equal(second.timers.size,1);
-  second.window.__aiverseReceive({id:sceneId,result:{mode:'edit'}});
+  second.window.__nemiReceive({id:sceneId,result:{mode:'edit'}});
   assert.equal((await snapshot).mode,'edit');
 });
 
 test('Linux window routes requests and replies through its injected transport', async () => {
   const b = bridge();
   const sent = [];
-  b.window.__aiverseLinux = { postMessage: request => sent.push(request) };
+  b.window.__nemiLinux = { postMessage: request => sent.push(request) };
   const pending = b.invoke('studio.snapshot', {});
   assert.equal(b.sent.length, 0);
   assert.equal(sent[0].method, 'studio.snapshot');
-  b.window.__aiverseReceive({ id: sent[0].id, result: { mode: 'edit' } });
+  b.window.__nemiReceive({ id: sent[0].id, result: { mode: 'edit' } });
   assert.equal((await pending).mode, 'edit');
   assert.equal(b.timers.size, 0);
 });
@@ -73,7 +73,7 @@ test('Linux window routes requests and replies through its injected transport', 
 test('native replies clear ordinary call timers', async () => {
   const b = bridge();
   const result = b.invoke('studio.snapshot', {});
-  b.window.__aiverseReceive({ id: b.sent[0].id, result: { mode: 'edit' } });
+  b.window.__nemiReceive({ id: b.sent[0].id, result: { mode: 'edit' } });
   assert.equal((await result).mode, 'edit');
   assert.equal(b.timers.size, 0);
 });
@@ -84,7 +84,7 @@ test('project navigation carries the exact opaque version and reports native con
   assert.equal(b.sent[0].method,'studio.projectHistoryStep');
   assert.equal(b.sent[0].params.direction,'undo');
   assert.equal(b.sent[0].params.expectedVersion,'/game|project|17');
-  b.window.__aiverseReceive({id:b.sent[0].id,error:'Project document changed'});
+  b.window.__nemiReceive({id:b.sent[0].id,error:'Project document changed'});
   await assert.rejects(result,/Project document changed/);
   assert.equal(b.timers.size,0);
 });
@@ -97,9 +97,9 @@ for(const kind of ['sceneCaptureAcquire','sceneCaptureHeartbeat','scenePointer',
     assert.deepEqual([...b.delays.values()],[1500]);
     b.expire();await rejected;assert.equal(b.timers.size,0);
     const next=b.invoke('studio.viewportInput',{kind});
-    b.window.__aiverseReceive({id:oldId,result:{obsolete:true}});
+    b.window.__nemiReceive({id:oldId,result:{obsolete:true}});
     assert.equal(b.timers.size,1);
-    b.window.__aiverseReceive({id:b.sent[1].id,result:{ok:true}});
+    b.window.__nemiReceive({id:b.sent[1].id,result:{ok:true}});
     assert.equal((await next).ok,true);assert.equal(b.timers.size,0);
   });
 }
@@ -107,7 +107,7 @@ test('programmatic viewport command retains diagnostic-only timeout',async()=>{
   const b=bridge();const result=b.invoke('studio.viewportInput',{kind:'tool',tool:'move'});
   assert.deepEqual([...b.delays.values()],[30000]);b.expire();
   assert.equal(b.sent[1].method,'studio.webDiagnostic');
-  b.window.__aiverseReceive({id:b.sent[0].id,result:{ok:true}});assert.equal((await result).ok,true);
+  b.window.__nemiReceive({id:b.sent[0].id,result:{ok:true}});assert.equal((await result).ok,true);
 });
 test('real bridge deadline releases FIFO even when best-effort cancellation never answers',async()=>{
   const b=bridge();let resets=0;const errors=[];
@@ -115,7 +115,7 @@ test('real bridge deadline releases FIFO even when best-effort cancellation neve
     reset:()=>++resets,canRecover:()=>true,onError:e=>errors.push(e)});
   const flush=()=>new Promise(resolve=>setImmediate(resolve));
   queue.enqueue({kind:'scenePointer',phase:'down'},true,true);
-  b.window.__aiverseReceive({id:b.sent[0].id,result:{ok:true,captureGeneration:'7'}});await flush();
+  b.window.__nemiReceive({id:b.sent[0].id,result:{ok:true,captureGeneration:'7'}});await flush();
   const expiredId=b.sent[1].id;
   queue.enqueue({kind:'scenePointer',phase:'up'});
   b.expire();await flush();
@@ -124,17 +124,17 @@ test('real bridge deadline releases FIFO even when best-effort cancellation neve
   assert.equal(queue.busy,false);assert.equal(queue.length,0);assert.equal(resets,1);assert.equal(errors.length,2);
   assert.equal(b.timers.size,0);
   queue.enqueue({kind:'scenePointer',phase:'down'},true,true);
-  b.window.__aiverseReceive({id:expiredId,result:{ok:true}});await flush();
+  b.window.__nemiReceive({id:expiredId,result:{ok:true}});await flush();
   assert.equal(b.sent[3].params.kind,'sceneCaptureAcquire');
-  b.window.__aiverseReceive({id:b.sent[3].id,result:{ok:true,captureGeneration:'8'}});await flush();
+  b.window.__nemiReceive({id:b.sent[3].id,result:{ok:true,captureGeneration:'8'}});await flush();
   assert.equal(b.sent[4].params.captureGeneration,'8');
-  b.window.__aiverseReceive({id:b.sent[4].id,result:{ok:true}});await queue.whenIdle();
+  b.window.__nemiReceive({id:b.sent[4].id,result:{ok:true}});await queue.whenIdle();
   assert.equal(b.sent.filter(r=>r.params.phase==='up').length,0);
 });
 test('lost acquire reply never guesses a lease or leaves a pending request',async()=>{
   const b=bridge();const queue=new SceneInputQueue({send:sample=>b.invoke('studio.viewportInput',sample),reset:()=>{},canRecover:()=>true});
   queue.enqueue({kind:'scenePointer',phase:'down'},true,true);b.expire();await queue.whenIdle();
   assert.equal(queue.busy,false);assert.equal(b.timers.size,0);assert.equal(b.sent.length,1);
-  b.window.__aiverseReceive({id:b.sent[0].id,result:{ok:true,captureGeneration:'99'}});
+  b.window.__nemiReceive({id:b.sent[0].id,result:{ok:true,captureGeneration:'99'}});
   queue.enqueue({kind:'scenePointer',phase:'up'});await queue.whenIdle();assert.equal(b.sent.length,1);
 });

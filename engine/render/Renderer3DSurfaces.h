@@ -13,7 +13,7 @@
 #include <string>
 #include <tuple>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class SurfaceOutputPass {
@@ -94,4 +94,4 @@ private:
     SurfaceGBufferStatus surfaceGBufferStatus_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

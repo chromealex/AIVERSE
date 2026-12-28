@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfPlanetTerrain.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class SdfCubeFace:uint8_t {PosX,NegX,PosY,NegY,PosZ,NegZ};
 struct SdfCubeCoord {SdfCubeFace face;double u,v;};
 inline std::optional<SdfVec3> sdfCubeDirection(SdfCubeFace face,double u,double v){

@@ -40,7 +40,7 @@
     "engine/gfx/d3d/Direct3D.h",
     "engine/gfx/d3d/GfxDirect3D.cpp",
     "engine/render/graph/GraphGpuProfile.h",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/render/direct3d_device.cpp",
     "tests/render/direct3d_rhi.cpp",
     "tests/render/headless_model_capture.py",
@@ -88,7 +88,7 @@
       "status": "pass",
       "note": "The modeling skill documents the capture command and backend selection.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md"
+        "skills/visuals/nemi-modeling/SKILL.md"
       ]
     },
     "mcp": {
@@ -192,7 +192,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [],
     "studio_panels": [],

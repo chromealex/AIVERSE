@@ -16,7 +16,7 @@
 #include <optional>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct HorizonAtlasUploadRect {
     uint32_t x = 0, y = 0, width = 0, height = 0;
@@ -219,4 +219,4 @@ inline bool applyHorizonAtlasUpload(gfx::Device& device,
     return true;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BuildingDualLeafIds {uint32_t first=0,second=0;};
 struct BuildingDualLeafState {
@@ -402,4 +402,4 @@ private:
     bool attached_=false,faulted_=false;
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

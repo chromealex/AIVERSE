@@ -1,9 +1,9 @@
-#include <aiverselib/BehaviorAdaptive.h>
-#include <aiverselib/BehaviorSocial.h>
+#include <nemilib/BehaviorAdaptive.h>
+#include <nemilib/BehaviorSocial.h>
 #include <array>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::lib;
+using namespace nemi::lib;
 static void check(bool ok){if(!ok)std::abort();}
 static void difficultyProfiles() {
     DifficultyPower power;

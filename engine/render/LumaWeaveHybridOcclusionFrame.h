@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSoftContactRays.h"
 #include "LumaWeaveHybridOcclusionComposite.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridOcclusionFrameBuffers {
  HybridLightingBuffer aoReceivers,aoRays,aoRanges,aoEvidence,aoOutput;
  HybridLightingBuffer contactReceivers,contactRays,contactRanges,contactResolved,contactOutput;

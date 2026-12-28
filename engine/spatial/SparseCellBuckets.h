@@ -5,7 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Persistent sparse cell -> bucket storage for per-frame rebuilt indexes
 // (SPATIUM stage 42), e.g. network relevance. Buckets and the cell index
@@ -72,4 +72,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

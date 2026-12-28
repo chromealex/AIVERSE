@@ -1,4 +1,4 @@
-// AIVERSE editor/content pipeline: immutable prefab config definitions.
+// Nemi editor/content pipeline: immutable prefab config definitions.
 // Strict, versioned JSON authoring -> typed native PrefabStaticCatalog<T>.
 // No editor/ImGui or ECS World dependency: tooling may validate, generate,
 // preview and seal the same content without launching gameplay.
@@ -16,7 +16,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 template<class T>
 struct PrefabStaticAuthoring {
@@ -97,4 +97,4 @@ struct PrefabStaticAuthoring {
     }
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

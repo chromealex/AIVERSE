@@ -30,8 +30,8 @@ JSON допускает комментарии `//`. **Числа — обычн
 
 `"module"`: игровой модуль — `"rts"`, `"fps"`, `"voxel"` или `"scene"`. У проекта `"scene"` нет игрового
 модуля: ему нужен только `game.json` (`name`, `id`, `version`, `build`, `"module": "scene"`, необязательный
-`"background": "#rrggbb"`). `aiversebuild` упаковывает его с минимальным клиентом сцены
-(`apps/client/SceneMain.cpp`, CMake `AIVERSE_SCENE_CLIENT`): окно или canvas, пакет контента и пустая
+`"background": "#rrggbb"`). `nemibuild` упаковывает его с минимальным клиентом сцены
+(`apps/client/SceneMain.cpp`, CMake `NEMI_SCENE_CLIENT`): окно или canvas, пакет контента и пустая
 сцена, залитая цветом фона, — без симуляции, рендерера, UI, скриптов и звука, и без
 `engine/assets` в пакете. Web Release с настройками по умолчанию `-Oz` + LTO, 2026-11-21: около 150 KB на
 загрузку (brotli: `index.wasm` 108 KB, `index.js` 40 KB). Проекты без `"module"` остаются RTS-проектами.
@@ -41,7 +41,7 @@ JSON допускает комментарии `//`. **Числа — обычн
 
 Необязательный `"graphics"`: бэкенд RHI на Windows, Linux и Android — `"gl"` (по умолчанию) или `"vulkan"`,
 либо по платформам `{"windows": "vulkan", "android": "gl"}`. Если на машине нет драйвера, Vulkan откатывается на GL;
-`--gfx` и `AIVERSE_GFX` переопределяют значение (docs/vulkan.md). macOS / iOS используют Metal, веб — WebGL2.
+`--gfx` и `NEMI_GFX` переопределяют значение (docs/vulkan.md). macOS / iOS используют Metal, веб — WebGL2.
 
 Необязательный блок `"window"`: как открывается окно игры на десктопах (macOS, Windows, Linux; на телефонах и
 планшетах всегда полноэкранный режим, веб-сборка заполняет страницу). Редактор: **Сборка → Окно игры** (окно «Сборка»).
@@ -61,14 +61,14 @@ JSON допускает комментарии `//`. **Числа — обычн
 | `allowFullscreen` | F11 (Windows, Linux), Alt+Enter (Windows) и зелёная кнопка (macOS) переключают полноэкранный режим (true) |
 | `macos`, `windows`, `linux` | объекты с любыми из ключей выше, переопределяющие их на этой платформе |
 
-Запуски с `AIVERSE_EXIT_AFTER_FRAMES` (скриншоты, CI) и `--size WxH` остаются оконными с запрошенным размером.
-`AIVERSE_NO_FOCUS=1` (macOS, Windows, Linux) открывает окно, не забирая фокус клавиатуры у человека за компьютером:
+Запуски с `NEMI_EXIT_AFTER_FRAMES` (скриншоты, CI) и `--size WxH` остаются оконными с запрошенным размером.
+`NEMI_NO_FOCUS=1` (macOS, Windows, Linux) открывает окно, не забирая фокус клавиатуры у человека за компьютером:
 окно видно, но приложение само не активируется (macOS: без значка в Dock, `orderFrontRegardless`; Windows:
 `SW_SHOWNOACTIVATE`; Linux: `_NET_WM_USER_TIME` 0), режимы окна не применяются; щелчок по окну активирует его как
-обычно. Запуски агентов и тестов включают его по умолчанию (ctest, `run-tests.sh`, Studio, запущенная `aiversemcp`;
+обычно. Запуски агентов и тестов включают его по умолчанию (ctest, `run-tests.sh`, Studio, запущенная `nemimcp`;
 Studio `--no-focus`; любой запуск из оболочки агента или CI, их узнают по `CLAUDECODE`, `CODEX_SANDBOX`, `CI`,
-`GITHUB_ACTIONS` или `AIVERSE_AGENT`, если не задано `AIVERSE_NO_FOCUS=0`; macOS `open` не передаёт окружение,
-запускайте исполняемый файл внутри бандла или `open -g --env AIVERSE_NO_FOCUS=1`). `AIVERSE_BACKGROUND=1` строже: окно не активируется даже по щелчку, а на macOS стоит за пределами
+`GITHUB_ACTIONS` или `NEMI_AGENT`, если не задано `NEMI_NO_FOCUS=0`; macOS `open` не передаёт окружение,
+запускайте исполняемый файл внутри бандла или `open -g --env NEMI_NO_FOCUS=1`). `NEMI_BACKGROUND=1` строже: окно не активируется даже по щелчку, а на macOS стоит за пределами
 всех экранов без значка в Dock (рисует и снимает кадры как обычно); ввода у него нет.
 Код: `engine/platform/WindowSettings.h` (парсер, проверки), `engine/platform/WindowPresence.h` (режимы фокуса),
 поля окна в `AppConfig`, `AppCallbacks::configure`.
@@ -165,7 +165,7 @@ Studio `--no-focus`; любой запуск из оболочки агента 
   типов между файлами в другом порядке — это другая игра для реплеев и сетевых матчей.
 - Ключ или элемент массива с `"id"`, определённый в двух файлах, — ошибка с указанием обоих (`rules/b.json: 'types.knight' is
   already defined in rules/a.json`); то же для цикла включений, отсутствующего файла и пути за пределами папки игры.
-- Всё читает собранные правила: клиент, сетевой хост, headless, реплеи, `aiversebuild`, редактор.
+- Всё читает собранные правила: клиент, сетевой хост, headless, реплеи, `nemibuild`, редактор.
   Хеши данных сети и реплеев охватывают все включённые файлы. Пакеты поставляют включённые файлы, как любые другие данные.
 - Редактор и MCP правят правила как единый документ (`rules_get` / `rules_set` / `rules_merge`); при сохранении каждая
   запись пишется обратно в файл, откуда пришла, а неизменённые файлы не трогаются. Новая запись попадает в файл, где
@@ -263,7 +263,7 @@ Studio `--no-focus`; любой запуск из оболочки агента 
   с регионом на кластер HPA* 16x16 (при любом размере карты) — прямоугольники navmesh в открытых кластерах, A* по сетке в кластерах-лабиринтах (больше
   `movement.hybrid.mazeRatio` прямоугольников на клетку, по умолчанию 0.15: `"hybrid": {"mazeRatio": 0.15}`). Длинные маршруты идут
   по графу, участки используют решатель своего кластера, результат стягивается (string-pulling); поля потока используют тот же граф кластеров.
-  Для больших или смешанных карт (города, пещеры, лабиринты рядом с открытой местностью); измерьте карту командой `aiverse_headless --bench-nav N`
+  Для больших или смешанных карт (города, пещеры, лабиринты рядом с открытой местностью); измерьте карту командой `nemi_headless --bench-nav N`
   (docs/nav.md "Mesh, grid or composite on game maps").
 - `movement.pathRequests: "async"` (правила, по умолчанию `"sync"`): поиски путей юнитов (приказы и перепрокладка) идут через
   планировщик запросов путей NAV (`PathRequestQueue`, docs/nav.md), а не выполняются сразу. Юнит, запросивший путь, ждёт
@@ -626,10 +626,10 @@ Studio `--no-focus`; любой запуск из оболочки агента 
 
 ### Сжатие при сборке
 
-`aiversebuild` перекодирует используемые файлы звуков и музыки для каждой цели перед упаковкой; папка
+`nemibuild` перекодирует используемые файлы звуков и музыки для каждой цели перед упаковкой; папка
 проекта никогда не меняется. Профили: `desktop` (macOS, Windows, Linux), `mobile` (iOS,
 Android), `web`. `--audio mobile` принудительно задаёт профиль, `--audio off` поставляет файлы как есть;
-`aiverse_audiopack --project <game> --profile mobile` показывает, что сделал бы профиль.
+`nemi_audiopack --project <game> --profile mobile` показывает, что сделал бы профиль.
 
 ```json
 "build": {
@@ -914,7 +914,7 @@ game.json (game.json имеет приоритет поблочно; ключи 
 
 То, что видит игрок, подчиняется туману войны: территория, комнаты, скала и дороги обновляются только там, где
 клетка видна (в остальных местах запоминаются). Слабые GPU (`MaterialQuality::Low`; для проверки:
-`AIVERSE_GROUNDFX=low`) не получают пульсации границы, геометрии жил/кристаллов (вместо неё оттенок), фасок скал,
+`NEMI_GROUNDFX=low`) не получают пульсации границы, геометрии жил/кристаллов (вместо неё оттенок), фасок скал,
 краёв дорог, брусчатки и колей линий. Поверх 2D-карт из тайлов наложения не рисуются.
 
 ## Способности игрока
@@ -1540,7 +1540,7 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
 
 ## Полевые сражения, большие армии, логистика
 
-Проверяются в `tests/tests_mech.inc` (`mech_battle`, `mech_flow_fields`, `mech_logistics`; `AIVERSE_BENCH_ARMY=1500` запускает
+Проверяются в `tests/tests_mech.inc` (`mech_battle`, `mech_flow_fields`, `mech_logistics`; `NEMI_BENCH_ARMY=1500` запускает
 бенчмарк на 3000 юнитов).
 
 ### Мораль, бегство, усталость, натиск (Total War, Close Combat)
@@ -1719,7 +1719,7 @@ seed, и проверяет контрольную сумму состояния
 `GameState` (поклеточные слои кодируются RLE). Не сохраняются: правила, триггеры, поверхность планеты (из настройки) и производные
 кэши (проходимость, HPA*, перестраиваются по требованию). Компьютерные игроки хранят свою память, поэтому боты продолжают с загруженного
 состояния со свежими планами. Сторона модуля: `RtsModule::serializeState` (`modules/rts/RtsSave.cpp`); тип компонента, отсутствующий в
-его списке, приводит к ошибке сохранения. `aiverse_headless --save F --save-at S` / `--load F`; MCP `match_run` с `saveCheck` (секунды).
+его списке, приводит к ошибке сохранения. `nemi_headless --save F --save-at S` / `--load F`; MCP `match_run` с `saveCheck` (секунды).
 Матч skirmish на 90 с занимает ~150 КБ. С версии сохранения 9 сохраняется и зафиксированный исход матча (`MatchOutcome`):
 состояние до конца матча, загруженное в симуляцию, которая уже завершилась, больше не сохраняет старый результат (раньше
 компьютерные игроки останавливались, а окна `--verify-restore-at`, пересекающие конец матча, расходились на сериализованном проходе);
@@ -1813,7 +1813,7 @@ player = слот, вызвавший срабатывание) — только
 `native_status` сравнивает `nativeModules` из rules.json с тем, что вкомпилировано в запущенный бинарник редактора
 (`required`, `compiled`, `missing`), и описывает сборку редактора для проекта в `<project>/Builds/.temp/editor-<host>`
 (`editor`, `headless`, `built`, `buildModules`, `upToDate`, `ready`, `why`). `native_build` конфигурирует и собирает там
-`aiverse_studio`, `aiverse_headless` и `aiverse_client` с `-DAIVERSE_CONTENT_DIR=<project>` (Release), выводя ход сборки в журнал сборки
+`nemi_studio`, `nemi_headless` и `nemi_client` с `-DNEMI_CONTENT_DIR=<project>` (Release), выводя ход сборки в журнал сборки
 (`build_status`); `wait: true` блокирует до её завершения и возвращает пути бинарников. См. docs/native-modules.md.
 
 ## Текстурные атласы (`atlas` в game.json, необязательно)
@@ -1827,7 +1827,7 @@ player = слот, вызвавший срабатывание) — только
 noAtlas, ошибки декодирования, единственное изображение в группе) требуют ручного решения. Пересчитайте устаревший
 отчёт, прежде чем применять исправления; кнопка неактивна, пока настройки отличаются от отчёта.
 
-При упаковке игры (`aiversebuild`, `assetpipe pack --atlas <profile>`) мелкие 2D-изображения
+При упаковке игры (`nemibuild`, `assetpipe pack --atlas <profile>`) мелкие 2D-изображения
 упаковываются в страницы атласа: меньше переключений текстур/вызовов отрисовки, обрезанные прозрачные края, одинаковые
 изображения хранятся один раз, а страницы сжимаются zstd пака. Код игры продолжает использовать исходные
 пути (`units/orc/grunt/walk_0.png`); поиск прозрачен во время выполнения. Сборки в виде папки с файлами
@@ -1835,7 +1835,7 @@ noAtlas, ошибки декодирования, единственное из�
 
 ```json
 "atlas": {
-  "enable": true,                                   // false (or aiversebuild --no-atlas): ship images as is
+  "enable": true,                                   // false (or nemibuild --no-atlas): ship images as is
   "maxPage": { "web": 2048, "android": 2048, "default": 4096 },  // or a single number
   "pageSize": "mul4",          // page sides: multiples of 4 (default) or "pow2"
   "padding": 2,                // empty texels between images
@@ -1854,7 +1854,7 @@ noAtlas, ошибки декодирования, единственное из�
 }
 ```
 
-Профили — это цели aiversebuild (`macos`, `ios`, `android`, `web`, `windows`, `linux`); встроенные
+Профили — это цели nemibuild (`macos`, `ios`, `android`, `web`, `windows`, `linux`); встроенные
 ограничения страниц: 2048 для `web`/`android`, 4096 для остальных. Цели с одинаковыми настройками используют один пак.
 
 **Что попадает вместе.** Ключ группы изображения — *группа использования* + *вид* (+ непрозрачное/с альфой, если
@@ -1933,7 +1933,7 @@ uv кадров линейно отображаются на область ат
 ширина, высота, флаги: 1 — альфа, 2 — мипы, 4 — строки с фильтром разности слева) + строки RGBA8 сверху вниз,
 неумноженная альфа. Для одного и того же входа результат идентичен побайтно.
 
-**API времени выполнения** (`engine/atlas/TextureLibrary.h`, линковать `aiverse_atlas`):
+**API времени выполнения** (`engine/atlas/TextureLibrary.h`, линковать `nemi_atlas`):
 
 ```cpp
 atlas::TextureLibrary lib(dev, [](const std::string& p, std::string& o) { return platform::readContentFile(p, o); });
@@ -1959,7 +1959,7 @@ uv кадров остаются точными); обрезанное, повё
 исходного изображения: `lib.loadImage(path, img)` или `atlas::ImageSource` (его использует UI, поэтому RmlUi
 `<img src>` и декораторы продолжают работать с файлами из атласа).
 
-**Отчёт сборки.** `aiversebuild` выводит статистику атласа и записывает `size-report.json` рядом с
+**Отчёт сборки.** `nemibuild` выводит статистику атласа и записывает `size-report.json` рядом с
 `size-report.txt` (`<out>/<target>/`): `pack` {rawBytes, packBytes, entries, duplicates, top[]} и
 `atlas` {enabled, profile, maxPage, candidates, atlased (кадры листов с кадрами считаются по одному), framedSheets, duplicates, pages, occupancyPercent,
 sourceBytes, atlasBytes, storedBytes, bytesSaved, gpuBytesBefore, gpuBytesAfter,
@@ -1969,7 +1969,7 @@ occupancyPercent}, excluded[] {path, reason}}. Предпросмотр: `assetp
 
 ## Иконки и заставка (`icons`, `splash` в game.json, необязательно)
 
-Оба блока читаются `aiversebuild` (все размеры, нужные каждой платформе, генерируются на хосте без
+Оба блока читаются `nemibuild` (все размеры, нужные каждой платформе, генерируются на хосте без
 sips/iconutil — работает и на Linux), клиентом (заставка) и окном редактора
 **Иконки и заставка** (открывается из **Сборка**) / MCP `branding_get`, `branding_set`,
 `icons_preview`, `splash_preview`. Пути относительно папки игры. Код: `tools/branding`
@@ -2000,10 +2000,10 @@ sips/iconutil — работает и на Linux), клиентом (заста�
 `circle`. Предупреждения (журнал сборки, `branding_get`): нет мастер-изображения, оно меньше 1024, не квадратное, изображение iOS
 с прозрачностью (оно накладывается на `background`).
 
-| Платформа | Генерируется (aiversebuild) |
+| Платформа | Генерируется (nemibuild) |
 |---|---|
 | iOS | `gen/Assets.xcassets/AppIcon.appiconset`: iPhone 40..180, iPad 20..167, App Store 1024 + `Contents.json` (непрозрачные) |
-| macOS | `gen/AppIcon.iconset` (16..512@2x) и `gen/AppIcon.icns` (записывается aiversebuild; на Mac `iconutil` перепаковывает его) |
+| macOS | `gen/AppIcon.iconset` (16..512@2x) и `gen/AppIcon.icns` (записывается nemibuild; на Mac `iconutil` перепаковывает его) |
 | Android | `res/mipmap-{mdpi..xxxhdpi}/ic_launcher.png`, `ic_launcher_round.png`, `ic_launcher_foreground.png` (+ `_background`, `_monochrome`), `mipmap-anydpi-v26/ic_launcher(_round).xml`, `values/ic_launcher_background.xml`, `app/src/main/ic_launcher-playstore.png` (512); в манифест добавляется `android:roundIcon` |
 | Windows | `gen/app.ico` (16, 20, 24, 32, 40, 48, 64 BMP + 256 PNG) и `gen/app.rc` (ресурс иконки 1, также иконка окна), вкомпилированные в .exe |
 | Web | `favicon.ico` (16/32/48), `favicon-32.png`, `apple-touch-icon.png` (180, непрозрачная), `icons/icon-{192,512}.png`, `icons/maskable-{192,512}.png`, `manifest.webmanifest` (PWA); ссылки вставляются в `index.html` |
@@ -2064,13 +2064,13 @@ sips/iconutil — работает и на Linux), клиентом (заста�
   каждого фрагмента пака (`platform::contentProgress`).
 - **Заставка в движке**: рисуется через RHI с первого кадра (`engine/splash`, один конвейер текстурированного
   квада, GLSL + MSL; изображения декодируются по одному за кадр и ограничены 2048 px), поэтому работает на
-  любом GPU. `AIVERSE_SPLASH=off` загружает по-старому; с `--map` заставка показывается только на время загрузки
-  (`AIVERSE_SPLASH=full` проигрывает её целиком).
+  любом GPU. `NEMI_SPLASH=off` загружает по-старому; с `--map` заставка показывается только на время загрузки
+  (`NEMI_SPLASH=full` проигрывает её целиком).
 - **Нативный экран запуска** (показывается ОС до старта движка; статичное изображение на цветном фоне —
   `native`, иначе первый логотип на `background`): iOS `LaunchScreen.storyboard` + `LaunchImage` /
   `LaunchBackground` в каталоге ассетов; тема заставки Android 12+ (`windowSplashScreenBackground`,
   `windowSplashScreenAnimatedIcon`: логотип или ваш анимированный векторный drawable `androidIcon`) и
-  drawable `windowBackground` для версий до 12, тема activity `@style/AiverseLaunchTheme`; web: HTML/CSS-заставка
+  drawable `windowBackground` для версий до 12, тема activity `@style/NemiLaunchTheme`; web: HTML/CSS-заставка
   в `platform/web/shell.html` с прогрессом загрузки `.data` до запуска wasm; macOS и
   Windows: цвет фона окна.
 - Раздельные сборки всегда держат изображения заставки в базовом паке.
@@ -2137,13 +2137,13 @@ sips/iconutil — работает и на Linux), клиентом (заста�
 клетки. Рисуется окном редактора **Рельеф** или `terrain_material`.
 
 **Уровни качества** (меню паузы *Текстуры земли*, `Renderer3D::materialQuality()`, ограничен значением устройства по умолчанию;
-`AIVERSE_TERRAIN=low|medium|high` переопределяет для тестирования): Low = вершинные цвета (слабые Mali / Adreno / PowerVR, а также любая
+`NEMI_TERRAIN=low|medium|high` переопределяет для тестирования): Low = вершинные цвета (слабые Mali / Adreno / PowerVR, а также любая
 игра без `layers`), Medium = текстуры сплата + текстура утёсов, High = + карты нормалей и трипланарные утёсы. Шейдеры:
 `modules/rts/view/RtsTerrainShaders.h` (GLSL + MSL, солнце + мягкие тени + точечные источники + облака, как в освещённом шейдере).
 
 **Производительность**: ландшафт разрезан на чанки 32x32 клетки с отсечением по пирамиде видимости; редактор перестраивает только чанки, клетки которых
 изменились; во время матча ничего не перестраивается: ресурсные поля, крип и (на картах с полем высот) туман войны читаются
-шейдером из небольших поклеточных текстур. `AIVERSE_TERRAIN_STATS=1` выводит чанки / треугольники / время кадра. Пример:
+шейдером из небольших поклеточных текстур. `NEMI_TERRAIN_STATS=1` выводит чанки / треугольники / время кадра. Пример:
 `templates/frostcrown` (сгенерированные текстуры CC0, `tools/terrain/make_textures.py`).
 
 **Редактор / MCP** (карты с полем высот, `apps/editor/core/TerrainOps.cpp`, окно **Рельеф**):
@@ -2187,7 +2187,7 @@ sips/iconutil — работает и на Linux), клиентом (заста�
 - **Контрольные суммы**: углы и модель входят в хеш состояния только для игр с полем высот.
 - **Большие карты** (256x256 клеток и больше): длинные пути используют иерархический поиск пути (кластеры 16x16 с входами
   на границах, уточнение A*), построенный в начале матча и перестраиваемый только вокруг строений, блокирующих клетки.
-  `aiverse_headless --project DIR --bench-paths N` замеряет время запросов пути; `python3 tools/templates/mapgen.py --big 1024
+  `nemi_headless --project DIR --bench-paths N` замеряет время запросов пути; `python3 tools/templates/mapgen.py --big 1024
   <scratch>/maps/big.json` записывает тестовую карту 1024x1024 (не кладите её в `templates/`).
 
 MCP: `map_info.heightfield` (`corners`, `min`, `max`, `storage`, `model`), `map_heightfield {"enabled"}` добавляет плоское
@@ -2331,7 +2331,7 @@ MCP: `map_info.heightfield` (`corners`, `min`, `max`, `storage`, `model`), `map_
   соперника, в промилле).
 - Только одно тело: `world.bodies[].generate` (рельеф + найденные места стартов, без объектов), как и раньше.
 
-`aiverse_headless --project templates/planets --generate rocky --seed N --players 3 [--gen-params '{"layout": "separate"}']`.
+`nemi_headless --project templates/planets --generate rocky --seed N --players 3 [--gen-params '{"layout": "separate"}']`.
 
 Все параметры (любой пресет): `shape`, `size` [w, h] (16..1024; собственный размер карты важнее, если не задан `params.size`), `water`
 (доля углов ниже уровня моря), `rivers` (0..1: накопление стока, прорезаемое в реки), `lakes` (глубина впадины, которая остаётся озером),
@@ -2346,7 +2346,7 @@ count, garrison}], `objects` [{type, near, far, centre, owner, garrison, amount}
 
 Игры добавляют пресеты в rules.json: `"mapgen": {"presets": {"my_valley": {"title": "Долина", "base": "classic", "params": {"water": 0.2}}}}`.
 
-**Инструменты**: `aiverse_headless --project DIR --generate PRESET [--seed N] [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]
+**Инструменты**: `nemi_headless --project DIR --generate PRESET [--seed N] [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]
 [--max-seconds 0]` (открытая карта служит шаблоном; `--record` пишет `<replay>.map.json` рядом с повтором, чтобы `--replay` генерировал заново).
 Редактор: окно **Генерация** (пресет, сид, игроки, симметрия, параметры; *Сгенерировать* запекает, *При старте матча* пишет
 `"seed": "match"`). MCP: `gen_presets`, `map_generate {preset, seed, players, symmetry, params, mode: bake | match | fixed,
@@ -2528,7 +2528,7 @@ useTemplate, keepSize}`.
 вдоль него), с текущим кадром анимации и направлением; затем тень падает на рельеф, 3D-модели
 и другие освещённые спрайты с направлением солнца, мягкостью и уровнями PCF из 3D-игр.
 
-| `AIVERSE_SHADOWS` / уровень теней | спрайты с `"shadow": "cast"` |
+| `NEMI_SHADOWS` / уровень теней | спрайты с `"shadow": "cast"` |
 |---|---|
 | Off | только пятна (классический вид, без прохода теней) |
 | Low | здания отбрасывают тень, юниты сохраняют пятна; спрайты не читают карту теней |
@@ -2825,7 +2825,7 @@ id**. Оверлей — это условие (`when`), место (`anchor`), 
 игроком точке и на неизведанной местности. Остальные события отображаются только в видимых клетках.
 Шаблон `local_order_ring` добавляет расширяющееся кольцо. В тексте маркера `{value}` выводит числовой ID приказа.
 
-**Уровни качества** (качество материалов рендерера; `AIVERSE_OVERLAYS=low|medium|high` для проверки): оверлеи
+**Уровни качества** (качество материалов рендерера; `NEMI_OVERLAYS=low|medium|high` для проверки): оверлеи
 игры ограничены на каждый оверлей (48 / 192 / 1024 элемента), на каждую форму grid / cells (600 / 3000 /
 12000 клеток) и по живым всплывающим элементам (24 / 96 / 256); low вдвое уменьшает число сегментов колец. Встроенные оверлеи
 никогда не ограничиваются.

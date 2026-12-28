@@ -12,7 +12,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 // Build once per successful imported-model candidate publication. Generated
 // LOD vertices remain unselectable; only seam-split clones map back to an
 // original authorable vertex. Reject invalid/duplicated clone destinations
@@ -120,4 +120,4 @@ inline SculptPick pickDeformedSculptVertex(
                                    sourceVertexCount,sourceVertexIds);
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

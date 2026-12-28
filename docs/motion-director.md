@@ -3,7 +3,7 @@
 Motion Director builds an animation clip from what the character must do rather than from keys. You draw where the
 character walks, place targets for the hands, feet or pelvis, add key poses and prompts on a timeline, and a **motion
 provider** turns that into an ordinary clip on your skeleton. Studio then measures how well every target was met.
-Available from release 4.1.0 (CMake option `AIVERSE_MOTION_DIRECTOR`, on by default).
+Available from release 4.1.0 (CMake option `NEMI_MOTION_DIRECTOR`, on by default).
 
 ## The sequence
 
@@ -49,8 +49,8 @@ is met (the report says "measured by Studio").
    `{"ok": false, "error": "..."}`.
 2. Describe it in a manifest `<id>.provider.json`:
    `{"id": "studio.mymodel", "name": "My model", "command": ["python3", "/path/to/provider.py"], "capabilities": {"prompts": true, "rootPath": true}, "timeoutSeconds": 120}`.
-3. Put the manifest in your provider folder: the folder named by `AIVERSE_MOTION_PROVIDER_HOME`, otherwise
-   `~/.aiverse/MotionProviders` (macOS, Linux) or `%LOCALAPPDATA%\AIVERSE\MotionProviders` (Windows). Press
+3. Put the manifest in your provider folder: the folder named by `NEMI_MOTION_PROVIDER_HOME`, otherwise
+   `~/.nemi/MotionProviders` (macOS, Linux) or `%LOCALAPPDATA%\Nemi\MotionProviders` (Windows). Press
    **Rescan** in the panel.
 
 A project never carries provider commands, so opening someone else's project cannot start a program; Studio's safe
@@ -62,7 +62,7 @@ walks the root path and sways the spine is in `examples/animation/motion-provide
 Operations: `motion_list`, `motion_create`, `motion_get`, `motion_set`, `motion_undo`, `motion_redo`,
 `motion_validate`, `motion_providers` (`reload` rescans external providers), `motion_sample`, `motion_generate`
 (`dryRun` first, then with `expectedModelRevision`), `motion_retarget` (humanoid or bone-path mapping onto another
-rig). The workflow and rules are in the `aiverse-motionweave` skill.
+rig). The workflow and rules are in the `nemi-motionweave` skill.
 
 ## Native API
 

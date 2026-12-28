@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <map>
 
-namespace aiverse::push {
+namespace nemi::push {
 namespace {
 namespace json = plugins::json;
 
@@ -98,4 +98,4 @@ void reset() {
     s = State{};
 }
 
-} // namespace aiverse::push
+} // namespace nemi::push

@@ -11,7 +11,7 @@
 #include <bit>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Borrowed only for synchronous construction at the actual owner barrier.
 // The later native admission must recheck these live material receipts.
@@ -263,4 +263,4 @@ private:
     std::vector<GiGpuBvhNode> nodes_;
     size_t heightBytes_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

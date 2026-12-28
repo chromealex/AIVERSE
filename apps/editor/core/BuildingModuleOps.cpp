@@ -15,11 +15,11 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 
-using namespace aiverse::building;
-using namespace aiverse::lib::systems;
+using namespace nemi::building;
+using namespace nemi::lib::systems;
 
 bool safeName(const std::string& s) {
     if (s.empty() || s.size() > 64) return false;
@@ -164,4 +164,4 @@ void registerBuildingModuleOps(Workspace& ws) {
     });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

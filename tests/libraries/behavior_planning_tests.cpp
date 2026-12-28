@@ -1,10 +1,10 @@
-#include <aiverselib/BehaviorPlanning.h>
-#include <aiverselib/BehaviorHtn.h>
+#include <nemilib/BehaviorPlanning.h>
+#include <nemilib/BehaviorHtn.h>
 #include <array>
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::lib;
+using namespace nemi::lib;
 static void check(bool ok) {
     if (!ok) std::abort();
 }

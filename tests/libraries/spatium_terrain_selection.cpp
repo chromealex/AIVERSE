@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 using Key=std::pair<int64_t,int64_t>;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM terrain selection failure\n";std::exit(1);}}
 static bool roadReference(const BufferedRoadCm& road,int64_t x,int64_t z){
@@ -87,12 +87,12 @@ int main(){
             if(key.first*span<x+w&&(key.first+1)*span>x&&
                key.second*span<z+h&&(key.second+1)*span>z)expected.push_back(key);
         }
-        aiverse::spatial::visitOrderedCellMap(cells,{x,z},{x+w,z+h},span,
+        nemi::spatial::visitOrderedCellMap(cells,{x,z},{x+w,z+h},span,
             [&](Key key,uint32_t id){check(cells.at(key)==id);actual.push_back(key);});
         check(actual==expected);++queries;
     }
     std::vector<Key> full;
-    aiverse::spatial::visitOrderedCellMap(cells,{INT64_MIN,INT64_MIN},{INT64_MAX,INT64_MAX},1,
+    nemi::spatial::visitOrderedCellMap(cells,{INT64_MIN,INT64_MIN},{INT64_MAX,INT64_MAX},1,
         [&](Key key,uint32_t){full.push_back(key);});
     check(full.size()==cells.size());
     std::cout<<"SPATIUM terrain selection PASS masks="<<masks<<" cellQueries="<<queries<<"\n";

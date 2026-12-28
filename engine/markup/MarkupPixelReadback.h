@@ -5,7 +5,7 @@
 #include <memory>
 #include <mutex>
 
-namespace aiverse::markup {
+namespace nemi::markup {
 
 // The render owner supplies already-written, full-resolution linear RGBA8
 // ID and optional depth attachments. This is a readback adapter, NOT an
@@ -100,4 +100,4 @@ public:
 private:
     std::shared_ptr<State> state_;
 };
-} // namespace aiverse::markup
+} // namespace nemi::markup

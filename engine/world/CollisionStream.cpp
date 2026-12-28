@@ -1,7 +1,7 @@
 #include "engine/mechanics/world/CollisionStream.h"
 #include <algorithm>
 
-namespace aiverse::world {
+namespace nemi::world {
 namespace {
 bool seams(Cell cell,const TerrainTile& tile,const std::map<Cell,TerrainTile>& neighbors) {
     if(!tile.resolution)return true;

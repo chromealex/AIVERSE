@@ -98,7 +98,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "New test script_core_ratio_zero_denominator in tests/tests_world.cpp checks core.ratio(1, 2) == fx(\"0.5\") and that pcall(core.ratio, 1, 0) fails. It fails in fork CI on Linux x64 gcc without the fix (aiverse_tests ***Exception: Numerical) and passes with the fix; see the handoff. No test report file is recorded.",
+      "note": "New test script_core_ratio_zero_denominator in tests/tests_world.cpp checks core.ratio(1, 2) == fx(\"0.5\") and that pcall(core.ratio, 1, 0) fails. It fails in fork CI on Linux x64 gcc without the fix (nemi_tests ***Exception: Numerical) and passes with the fix; see the handoff. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/core-ratio-zero-denominator-initial.md"
       ]

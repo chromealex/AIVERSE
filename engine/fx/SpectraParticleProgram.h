@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX: bounded, allocation-free per-particle expression VM.
+// Nemi SpectraFX: bounded, allocation-free per-particle expression VM.
 // A program is compiled once per emitter from declarative JSON. It executes
 // only built-in math on visual presentation data, never gameplay ECS state.
 // No strings, JSON, heap allocation, function pointers or IO on particle steps.
@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::spectra::program {
+namespace nemi::spectra::program {
 
 enum class Stage : uint8_t { Spawn, Update, Death, Collision, Trigger, Count };
 enum class Action : uint8_t { Set, Add, AddRate, Multiply };
@@ -390,4 +390,4 @@ inline bool execute(const Program& program,Stage stage,Context& context) {
     return allOk;
 }
 
-} // namespace aiverse::spectra::program
+} // namespace nemi::spectra::program

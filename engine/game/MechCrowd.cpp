@@ -7,7 +7,7 @@
 #include "engine/spatial/DenseCellLists.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 void GameCore::mechSeparation(Simulation& sim, const std::vector<Real>& weight, const std::vector<uint8_t>& anchored, Real deadZone, size_t,
@@ -82,4 +82,4 @@ void GameCore::mechSeparation(Simulation& sim, const std::vector<Real>& weight, 
     for (size_t i = 0; i < bodies.size(); ++i) if (pushed[i]) push(bodies[i].e, sums[i]);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

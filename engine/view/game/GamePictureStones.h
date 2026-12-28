@@ -20,7 +20,7 @@
 #include "../../render/PictureStones.h"
 #include "../../render/Renderer3D.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GamePictureStones {
 public:
@@ -103,4 +103,4 @@ inline render::mat4 GamePictureStones::pose(const render::PictureStone& s, const
     return m;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

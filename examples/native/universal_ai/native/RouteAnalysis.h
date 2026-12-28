@@ -1,8 +1,8 @@
 #pragma once
 #include "CollectiveRoute.h"
-#include <aiverselib/BehaviorCounterfactualEcs.h>
-#include <aiverselib/BehaviorLearningEcs.h>
-#include <aiverselib/BehaviorDecisionEcs.h>
+#include <nemilib/BehaviorCounterfactualEcs.h>
+#include <nemilib/BehaviorLearningEcs.h>
+#include <nemilib/BehaviorDecisionEcs.h>
 
 namespace ai_waypoint_demo {
 

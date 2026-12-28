@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 // ---------------------------------------------------------------- VFX plan
 
@@ -358,4 +358,4 @@ inline int addPhysisNatureSounds(Json& bank) {
     return added;
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

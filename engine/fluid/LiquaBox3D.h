@@ -7,7 +7,7 @@
 #include <box3d/box3d.h>
 #include <vector>
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 
 struct LiquaBox3DBody {
     b3BodyId body{};
@@ -50,4 +50,4 @@ inline void liquaApplyBox3DImpulses(const BasicLiquaSolver<S>& solver, const std
     }
 }
 
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

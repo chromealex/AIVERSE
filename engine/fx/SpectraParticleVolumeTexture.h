@@ -3,7 +3,7 @@
 #include "SpectraSdfBinary.h"
 #include <memory>
 #include <array>
-namespace aiverse::spectra {
+namespace nemi::spectra {
 struct ParticleVolumeTexture {
     uint32_t dimension=0,frames=0;
     std::vector<uint8_t> density;

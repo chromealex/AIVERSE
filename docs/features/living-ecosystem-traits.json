@@ -21,9 +21,9 @@
     "docs/terrain/AGENT_HANDOFF.md",
     "docs/terrain/forest-inheritance.md",
     "engine/world/TerraWeaveForestEcology.h",
-    "libraries/include/aiverselib/world/WorldProcessesPlanetForestPipeline.h",
+    "libraries/include/nemilib/world/WorldProcessesPlanetForestPipeline.h",
     "site/manifest.json",
-    "skills/world/aiverse-evolve/SKILL.md",
+    "skills/world/nemi-evolve/SKILL.md",
     "tests/editor/planet_forest_mcp.py",
     "tests/planet_ecology_bench.cpp",
     "tests/terraweave_review_fixes_test.cpp",
@@ -75,7 +75,7 @@
       "status": "pass",
       "note": "EVOLVE authoring guide updated and skills audit passed.",
       "evidence": [
-        "skills/world/aiverse-evolve/SKILL.md"
+        "skills/world/nemi-evolve/SKILL.md"
       ]
     },
     "mcp": {
@@ -136,7 +136,7 @@
       "note": "Uses existing planetary geometry, ECS archive and Studio document operations. No new packages.",
       "evidence": [
         "engine/world/TerraWeaveForestEcology.h",
-        "libraries/include/aiverselib/world/WorldProcessesPlanetForestPipeline.h"
+        "libraries/include/nemilib/world/WorldProcessesPlanetForestPipeline.h"
       ]
     },
     "headless": {
@@ -191,7 +191,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-evolve"
+      "nemi-evolve"
     ],
     "mcp_tools": [
       "planet_forest_get",

@@ -8,7 +8,7 @@
 #include <span>
 #include <string_view>
 
-namespace aiverse::data {
+namespace nemi::data {
 
 // Continues a CRC-32 over more bytes: start from crc32Begin(), finish with crc32End().
 constexpr uint32_t crc32Begin() { return 0xffffffffu; }
@@ -35,4 +35,4 @@ inline uint32_t adler32(const uint8_t* bytes, size_t size) {
 }
 inline uint32_t adler32(std::span<const uint8_t> bytes) { return adler32(bytes.data(), bytes.size()); }
 
-} // namespace aiverse::data
+} // namespace nemi::data

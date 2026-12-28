@@ -22,7 +22,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 enum class ObjectiveEventKind:uint8_t{
     ZoneCaptured,ZoneNeutralized,ZoneContested,ZoneHoldTick,

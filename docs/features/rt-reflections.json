@@ -67,7 +67,7 @@
     "engine/render/RtScene.h",
     "engine/render/SurfaceGBuffer.h",
     "engine/view/game/GameTerrainRender.cpp",
-    "skills/visuals/aiverse-prisma/SKILL.md",
+    "skills/visuals/nemi-prisma/SKILL.md",
     "tests/render/reflection_probes.cpp",
     "tests/render/rt_gbuffer_shader_compile.cpp",
     "tests/render/rt_gbuffer_vulkan.cpp",
@@ -128,9 +128,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-prisma skill documents rayTracedReflections.",
+      "note": "nemi-prisma skill documents rayTracedReflections.",
       "evidence": [
-        "skills/visuals/aiverse-prisma/SKILL.md"
+        "skills/visuals/nemi-prisma/SKILL.md"
       ]
     },
     "mcp": {
@@ -254,7 +254,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-prisma"
+      "nemi-prisma"
     ],
     "mcp_tools": [
       "postfx_catalog",

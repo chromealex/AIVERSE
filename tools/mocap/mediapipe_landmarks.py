@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MIMIC (video mocap) reference sidecar: MediaPipe Pose Landmarker over a video file → AIVERSE keypoint file.
+"""MIMIC (video mocap) reference sidecar: MediaPipe Pose Landmarker over a video file → Nemi keypoint file.
 
 Runs outside the engine (Python, MediaPipe Tasks, OpenCV) and writes the raw-set format that
 engine/animation/capture/LandmarkJson.h imports (parseLandmarkJson, `mocap_import` in Studio / MCP):

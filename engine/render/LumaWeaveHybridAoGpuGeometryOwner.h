@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridAoGeometryRing.h"
 #include "LumaWeaveHybridAoGpuMorton.h"
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class HybridAoGpuBuildOperation : uint8_t { None, Reuse, SourceOrder, MortonBuild, MortonRefit };
 struct HybridAoGpuBuildStats {
  HybridAoGpuBuildOperation operation{HybridAoGpuBuildOperation::None};

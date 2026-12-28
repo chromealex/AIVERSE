@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 struct Scene {
@@ -106,16 +106,16 @@ void runScene(const Scene& s) {
     {
         auto sim = start(s);
         while (sim->tick() < s.ticks) { orders(*sim, s); sim->step(); want.push_back(sim->checksum()); }
-        AIVERSE_TEST_CHECK(sim->module().as<game::GameCore>().batchedPaths() == 0);   // no workers: searched at once
+        NEMI_TEST_CHECK(sim->module().as<game::GameCore>().batchedPaths() == 0);   // no workers: searched at once
     }
     uint64_t batched = 0;
     for (size_t workers : {1u, 3u, 7u}) {
         auto pool = std::make_shared<WorkerPool>(workers);
         auto sim = start(s);
         sim->setWorkers(pool);
-        while (sim->tick() < s.ticks) { orders(*sim, s); sim->step(); AIVERSE_TEST_CHECK(sim->checksum() == want[sim->tick() - 1]); }
+        while (sim->tick() < s.ticks) { orders(*sim, s); sim->step(); NEMI_TEST_CHECK(sim->checksum() == want[sim->tick() - 1]); }
         batched = sim->module().as<game::GameCore>().batchedPaths();
-        AIVERSE_TEST_CHECK(batched >= s.together);
+        NEMI_TEST_CHECK(batched >= s.together);
     }
     // a restored state continues equally, with copy-on-write snapshots and with workers coming and going
     for (bool cow : {false, true}) {
@@ -132,10 +132,10 @@ void runScene(const Scene& s) {
                 sim->setWorkers(round && sim->tick() % 3 == 0 ? nullptr : pool);
                 orders(*sim, s);
                 sim->step();
-                AIVERSE_TEST_CHECK(sim->checksum() == want[sim->tick() - 1]);
+                NEMI_TEST_CHECK(sim->checksum() == want[sim->tick() - 1]);
             }
             sim->loadState(snap);
-            AIVERSE_TEST_CHECK(sim->checksum() == at);
+            NEMI_TEST_CHECK(sim->checksum() == at);
         }
     }
     std::printf("  %-22s %u ticks equal with 0, 1, 3 and 7 workers, %llu searches together\n", s.name, s.ticks, static_cast<unsigned long long>(batched));
@@ -143,7 +143,7 @@ void runScene(const Scene& s) {
 
 // A template with its own bots (planets: cube-sphere grid; skirmish: economy orders between the fighters' ones).
 void runTemplate(const std::string& name, const std::string& map, uint32_t ticks) {
-    const std::string dir = std::string(AIVERSE_TEMPLATES_DIR) + "/" + name;
+    const std::string dir = std::string(NEMI_TEMPLATES_DIR) + "/" + name;
     const auto read = [](const std::string& path, std::string& out) {
         std::ifstream f(path, std::ios::binary);
         if (!f) return false;
@@ -164,7 +164,7 @@ void runTemplate(const std::string& name, const std::string& map, uint32_t ticks
             sim.step();
             if (t % 20) continue;
             if (!workers) want.push_back(sim.checksum());
-            else AIVERSE_TEST_CHECK(sim.checksum() == want[t / 20]);
+            else NEMI_TEST_CHECK(sim.checksum() == want[t / 20]);
         }
     }
     std::printf("  %-22s %u ticks equal with 0 and 5 workers\n", name.c_str(), ticks);
@@ -198,9 +198,9 @@ void runGrids() {
             const int hpa = g.hpaStats[0] + g.hpaStats[1];
             for (auto& j : jobs) if (!g.openPath(j)) open.push_back(&j);
             g.solvePaths(open, &pool, lanes);
-            AIVERSE_TEST_CHECK(open.size() > 50 && lanes.size() == 7);
-            AIVERSE_TEST_CHECK((size == 300) == (g.hpaStats[0] + g.hpaStats[1] > hpa));
-            for (size_t i = 0; i < jobs.size(); ++i) AIVERSE_TEST_CHECK(jobs[i].out == want[i] && jobs[i].found == bool(found[i]));
+            NEMI_TEST_CHECK(open.size() > 50 && lanes.size() == 7);
+            NEMI_TEST_CHECK((size == 300) == (g.hpaStats[0] + g.hpaStats[1] > hpa));
+            for (size_t i = 0; i < jobs.size(); ++i) NEMI_TEST_CHECK(jobs[i].out == want[i] && jobs[i].found == bool(found[i]));
         }
     }
     std::printf("  grids                  searches on 7 lanes equal findPath\n");

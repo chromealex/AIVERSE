@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 inline int64_t mapBoneNameToAnatomyZoneId(const std::string& rawName) {
     std::string s;
@@ -358,4 +358,4 @@ inline void sliceSkinnedModelByAnatomyZone(render::Model& model,
     }
 }
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

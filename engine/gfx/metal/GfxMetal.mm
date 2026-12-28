@@ -33,7 +33,7 @@
 #include <thread>
 #include <cstdlib>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 namespace {
 
 constexpr int kFramesInFlight = 3;
@@ -113,11 +113,11 @@ struct MTShaderCompilation { MTShader value; std::string error; std::atomic<bool
 struct MTPipeline { id<MTLRenderPipelineState> meshState = nil; bool meshAttempted = false; uint32_t meshCapacity=0; id<MTLRenderPipelineState> state; id<MTLRenderPipelineState> icbPbrState; id<MTLArgumentEncoder> icbPbrEncoder; id<MTLDepthStencilState> depth; PipelineDesc desc; PipelineHandle hdr; ShaderHandle hdrShader; bool hdrFailed = false; bool icbDynamicGi = false; Device::ShaderJob hdrShaderJob; Device::PipelineJob hdrPipelineJob; };
 
 // Bounded GPU wait (rt/fixes-m3): waitUntilCompleted has no timeout, so a hung or faulted GPU (a kernel looping on
-// bad data) blocked the process forever. Polls the status up to AIVERSE_METAL_GPU_WAIT_SECONDS (default 60 s);
+// bad data) blocked the process forever. Polls the status up to NEMI_METAL_GPU_WAIT_SECONDS (default 60 s);
 // false on timeout or error, with a log line naming the waiter. Completed in time = the same result as before.
 double metalGpuWaitSeconds() {
     static const double limit = [] {
-        const char* e = std::getenv("AIVERSE_METAL_GPU_WAIT_SECONDS");
+        const char* e = std::getenv("NEMI_METAL_GPU_WAIT_SECONDS");
         const double v = e ? std::atof(e) : 0.0;
         return v > 0.0 ? v : 60.0;
     }();
@@ -668,7 +668,7 @@ public:
                 std::memcpy(target.contents, previous.contents, preserved);
             }
             static const bool dirtyIndirectUpdates = [] {
-                const char* setting = std::getenv("AIVERSE_METAL_ICB_DIRTY_UPDATES");
+                const char* setting = std::getenv("NEMI_METAL_ICB_DIRTY_UPDATES");
                 return setting && std::strcmp(setting, "1") == 0;
             }();
             size_t written = size;
@@ -726,7 +726,7 @@ public:
             b->transferStats.skippedWriteBytes += avoided;
             b->transferStats.allocations += allocated ? 1u : 0u;
             b->transferStats.reused += allocated ? 0u : 1u;
-            if (std::getenv("AIVERSE_ICB_PROFILE")) {
+            if (std::getenv("NEMI_ICB_PROFILE")) {
                 static uint64_t uploads = 0, copied = 0, saved = 0, growths = 0;
                 copied += written;
                 saved += avoided;
@@ -820,7 +820,7 @@ public:
     }
     void destroyCompute(ComputeHandle h) override { computeTableCapacity_.erase(h.id); computes_.remove(h.id); }
     // ---- Bindless texture tables (RT materials). Tier 2 + Metal 3 resource IDs: the shader reads
-    // `constant AiverseTextureTable& [[buffer(10)]]`; every live entry is declared with useResource.
+    // `constant NemiTextureTable& [[buffer(10)]]`; every live entry is declared with useResource.
     static constexpr uint32_t kMetalTableTextures = 16384;
     TextureTableCaps textureTableCaps() const override {
         TextureTableCaps caps;
@@ -1770,11 +1770,11 @@ public:
     }
 
     // ---------- shaders / pipelines ----------
-    // AIVERSE_METAL_SOURCE_SALT=<text> (diagnostic): a comment line before every render shader source, so the
+    // NEMI_METAL_SOURCE_SALT=<text> (diagnostic): a comment line before every render shader source, so the
     // OS Metal compiler cache and packaged libraries miss as on a machine that never ran this build (cold launch
     // measurement without deleting system caches).
     static const std::string& sourceSalt() {
-        static const std::string salt=[]{const char* e=std::getenv("AIVERSE_METAL_SOURCE_SALT");return e&&*e?std::string("// salt ")+e+"\n":std::string();}();
+        static const std::string salt=[]{const char* e=std::getenv("NEMI_METAL_SOURCE_SALT");return e&&*e?std::string("// salt ")+e+"\n":std::string();}();
         return salt;
     }
     ShaderHandle createShader(const ShaderDesc& d) override {
@@ -1877,13 +1877,13 @@ public:
         // Inherited commands can reuse a GPU-instance PSO directly when
         // its fragment stage has no direct texture arguments.
         if(s->source.find("#define GPU_INSTANCE_BUFFER 1")!=std::string::npos &&
-           s->source.find("#define AIVERSE_MODEL_SSR 1")==std::string::npos &&
+           s->source.find("#define NEMI_MODEL_SSR 1")==std::string::npos &&
            device_.argumentBuffersSupport>=MTLArgumentBuffersTier2)
             pd.supportIndirectCommandBuffers=YES;
         // GPU-created ICBs inherit the regular PBR parent pipeline. The
         // feature is explicitly opt-in and never affects production shaders.
-        if (std::getenv("AIVERSE_GPU_ENCODED_ICB") &&
-            std::strcmp(std::getenv("AIVERSE_GPU_ENCODED_ICB"), "1") == 0 &&
+        if (std::getenv("NEMI_GPU_ENCODED_ICB") &&
+            std::strcmp(std::getenv("NEMI_GPU_ENCODED_ICB"), "1") == 0 &&
             supportsMultiDrawIndirect())
             pd.supportIndirectCommandBuffers = YES;
         auto nativeColor = [&](PixelFormat format) {
@@ -1948,21 +1948,21 @@ public:
         // Only the certified native receiver permutation (no U7) may
         // use two-colour CPU ICB. Height maps, when marked, are argument
         // textures at ID 26; unrelated MRTs stay conventional.
-        const bool macroReceiver=src.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos&&
+        const bool macroReceiver=src.find("#define NEMI_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos&&
             pipeline.desc.colorAttachmentCount==2&&pipeline.desc.colorFormat==PixelFormat::RGBA16F&&
             pipeline.desc.additionalColorFormats[0]==PixelFormat::RGBA16F;
         if ((pipeline.desc.colorAttachmentCount > 1&&!macroReceiver) ||
             pipeline.desc.colorFormat==PixelFormat::RGBA32F ||
-            src.find("#define AIVERSE_SURFACE_GBUFFER 1") != std::string::npos) return;
-        const bool macroHeight=src.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos;
+            src.find("#define NEMI_SURFACE_GBUFFER 1") != std::string::npos) return;
+        const bool macroHeight=src.find("#define NEMI_MACRO_MDI_HEIGHT 1")!=std::string::npos;
         if(macroHeight&&(src.find("#define DYNAMIC_GI 1")!=std::string::npos||
-            src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos||
-            src.find("#define AIVERSE_MODEL_ENVIRONMENT 1")!=std::string::npos||
-            src.find("#define AIVERSE_SG_ICB_GRAPH 1")!=std::string::npos||
-            src.find("#define AIVERSE_REFLECTION_PROBES")!=std::string::npos))return;
+            src.find("#define NEMI_MODEL_VT 1")!=std::string::npos||
+            src.find("#define NEMI_MODEL_ENVIRONMENT 1")!=std::string::npos||
+            src.find("#define NEMI_SG_ICB_GRAPH 1")!=std::string::npos||
+            src.find("#define NEMI_REFLECTION_PROBES")!=std::string::npos))return;
         if(src.find("#define DYNAMIC_GI 1")!=std::string::npos &&
-           src.find("#define AIVERSE_MODEL_VT 1")!=std::string::npos) return;
-        if (src.find("#define AIVERSE_MODEL_SSR 1") == std::string::npos ||
+           src.find("#define NEMI_MODEL_VT 1")!=std::string::npos) return;
+        if (src.find("#define NEMI_MODEL_SSR 1") == std::string::npos ||
             src.find("#define LIGHTMAP 1") != std::string::npos ||
             src.find("#define PROBES 1") != std::string::npos ||
             src.find("#define SKINNED 1") != std::string::npos ||
@@ -1970,19 +1970,19 @@ public:
             src.find("#define MORPH 1") != std::string::npos ||
             src.find("#define MATERIAL_PALETTE 1") != std::string::npos ||
             (src.find("#define SG_SAMPLE(") != std::string::npos &&
-             src.find("#define AIVERSE_SG_ICB_GRAPH 1") == std::string::npos))
+             src.find("#define NEMI_SG_ICB_GRAPH 1") == std::string::npos))
             return;
 
         auto& cached = icbPbrShaders_[{src, shader->linear}];
         if (!cached.attempted) {
             cached.attempted = true;
             const std::string variant = colorShaderPrefix(true,shader->linear) +
-                                        "#define AIVERSE_ICB_PBR 1\n" + src;
+                                        "#define NEMI_ICB_PBR 1\n" + src;
             NSError* err = nil;
             id<MTLLibrary> library = [device_ newLibraryWithSource:
                 [NSString stringWithUTF8String:variant.c_str()] options:nil error:&err];
             if (library) cached.fragment = [library newFunctionWithName:@"fs_main"];
-            if (!cached.fragment && std::getenv("AIVERSE_ICB_TRACE"))
+            if (!cached.fragment && std::getenv("NEMI_ICB_TRACE"))
                 std::fprintf(stderr,"[metal-icb] PBR variant failed: %s\n",
                              err ? err.localizedDescription.UTF8String : "missing fs_main");
         }
@@ -1993,7 +1993,7 @@ public:
         NSError* error = nil;
         auto state = [device_ newRenderPipelineStateWithDescriptor:pd error:&error];
         if (!state) {
-            if (std::getenv("AIVERSE_ICB_TRACE"))
+            if (std::getenv("NEMI_ICB_TRACE"))
                 std::fprintf(stderr,"[metal-icb] PBR pipeline rejected: %s\n",
                              error ? error.localizedDescription.UTF8String : "unknown");
             return;
@@ -2198,8 +2198,8 @@ public:
     // The tool clock advances at 60 Hz even if three GPU frames are in flight.
     // Keep its drawables readable, independently of any UI copy request.
     const bool offlineClip_ = [] {
-        const char* path = std::getenv("AIVERSE_CLIP");
-        const char* frames = std::getenv("AIVERSE_EXIT_AFTER_FRAMES");
+        const char* path = std::getenv("NEMI_CLIP");
+        const char* frames = std::getenv("NEMI_EXIT_AFTER_FRAMES");
         return path && *path && frames && std::atol(frames) > 0;
     }();
     struct Captured {
@@ -2414,7 +2414,7 @@ public:
     void beginFrameInternal(int w,int h,bool present) {
         captureIndirectUniforms_ = supportsMultiDrawIndirect();
         fbW_ = w; fbH_ = h;
-        aiverse::pulse::timed(aiverse::pulse::Phase::FrameSlot, [&] { return dispatch_semaphore_wait(frameSemaphore_, DISPATCH_TIME_FOREVER); });
+        nemi::pulse::timed(nemi::pulse::Phase::FrameSlot, [&] { return dispatch_semaphore_wait(frameSemaphore_, DISPATCH_TIME_FOREVER); });
         (void)transientGpuBudget();
         deliverBufferReads();
         deliverDepthReads();
@@ -2456,7 +2456,7 @@ public:
         uniformPage_=uniformOffset_=0;
         gpuIcbInstanceUploadedBytes_ = 0;
         if(present) layer_.drawableSize = CGSizeMake(w, h);
-        // Opt-in late drawable acquisition (AIVERSE_METAL_LATE_DRAWABLE=1): the
+        // Opt-in late drawable acquisition (NEMI_METAL_LATE_DRAWABLE=1): the
         // drawable is taken at the first screen pass, after offscreen passes and
         // the game's CPU work. Default stays here: on the owner's Mac it showed no
         // gain and one run measured ~8 ms vs ~4 ms frames (2026-11-21, unresolved).
@@ -2558,7 +2558,7 @@ public:
                 desc.counterSet = passTimelineSet_;
                 desc.sampleCount = kPassTimelineEncoders * 4;
                 desc.storageMode = MTLStorageModeShared;
-                desc.label = @"AIVERSE GPU pass timeline";
+                desc.label = @"Nemi GPU pass timeline";
                 NSError* error = nil;
                 samples = [device_ newCounterSampleBufferWithDescriptor:desc error:&error];
             }
@@ -2591,9 +2591,9 @@ public:
     }
     // Encoder labels = the current GPU pass label (setGpuPassLabel), so Xcode GPU captures and
     // Instruments' Metal System Trace show render/compute work by engine pass. Only while the GPU
-    // pass timeline or AIVERSE_METAL_LABELS=1 is on: one NSString per encoder.
+    // pass timeline or NEMI_METAL_LABELS=1 is on: one NSString per encoder.
     template <class E> void labelEncoder(E encoder) {
-        static const bool always = [] { const char* v = std::getenv("AIVERSE_METAL_LABELS"); return v && *v == '1'; }();
+        static const bool always = [] { const char* v = std::getenv("NEMI_METAL_LABELS"); return v && *v == '1'; }();
         if (encoder && (always || passCurrent_)) encoder.label = [NSString stringWithUTF8String:passLabel_];
     }
     id<MTLComputeCommandEncoder> newTimedComputeEncoder() {
@@ -2702,7 +2702,7 @@ public:
         if (!timestampScopeMarker_) {
             timestampScopeMarker_=[device_ newBufferWithLength:256 options:MTLResourceStorageModePrivate];
             if (!timestampScopeMarker_) return false;
-            timestampScopeMarker_.label=@"AIVERSE GPU scope marker";
+            timestampScopeMarker_.label=@"Nemi GPU scope marker";
         }
         if (timestampScopeMode_ == 1) {
             id<MTLBlitCommandEncoder> blit = [cmd_ blitCommandEncoder];
@@ -2767,7 +2767,7 @@ public:
                 desc.counterSet=timestampCounterSet_;
                 desc.sampleCount=2;
                 desc.storageMode=MTLStorageModeShared;
-                desc.label=@"AIVERSE scoped GPU timestamps";
+                desc.label=@"Nemi scoped GPU timestamps";
                 NSError* error=nil;
                 samples=[device_ newCounterSampleBufferWithDescriptor:desc error:&error];
             }
@@ -2836,8 +2836,8 @@ public:
                 // Bounded diagnostic: preserve actual counter values for
                 // hardware acceptance, without inventing CPU fallback data.
                 if(!valid && timestampScopeInvalidLogged_<8 &&
-                   (std::getenv("AIVERSE_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS") ||
-                    std::getenv("AIVERSE_METAL_SCOPE_DIAGNOSTICS"))) {
+                   (std::getenv("NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS") ||
+                    std::getenv("NEMI_METAL_SCOPE_DIAGNOSTICS"))) {
                     ++timestampScopeInvalidLogged_;
                     std::fprintf(stderr,"[metal-scope] invalid mode=%d status=%lu ended=%d bytes=%zu samples=%llu,%llu cpu=%llu,%llu gpu=%llu,%llu ms=%.9g\n",
                         timestampScopeMode_,(unsigned long)status,int(t.ended),resolvedBytes,
@@ -3393,7 +3393,7 @@ public:
     }
     bool supportsMeshletTables() const override {
         if (@available(macOS 13.0, iOS 16.0, tvOS 16.0, *)) {
-            const char* mode=std::getenv("AIVERSE_METAL_MESH");
+            const char* mode=std::getenv("NEMI_METAL_MESH");
             return !(mode && (!std::strcmp(mode,"off") || !std::strcmp(mode,"0"))) &&
                 ([device_ supportsFamily:MTLGPUFamilyApple7] || [device_ supportsFamily:MTLGPUFamilyMac2]);
         }
@@ -3430,16 +3430,16 @@ public:
                 p->meshAttempted=true;
                 if (!supportsMeshletTables()) return false;
                 auto* s=shaders_.get(p->desc.shader.id);
-                if (!s || !s->fs || s->source.find("// AIVERSE_RIGID_MESH_ENTRY")==std::string::npos) return false;
+                if (!s || !s->fs || s->source.find("// NEMI_RIGID_MESH_ENTRY")==std::string::npos) return false;
                 const auto capacity=uint32_t(instanceBytes/144);
                 // The shader body has a second, guarded default definition of
-                // AIVERSE_INST. Only the renderer's leading definition counts.
-                const auto def=s->source.find("#define AIVERSE_INST ");
-                const auto expected="#define AIVERSE_INST "+std::to_string(capacity)+"\n";
+                // NEMI_INST. Only the renderer's leading definition counts.
+                const auto def=s->source.find("#define NEMI_INST ");
+                const auto expected="#define NEMI_INST "+std::to_string(capacity)+"\n";
                 if (def==std::string::npos || s->source.compare(def,expected.size(),expected)!=0)
                     return false;
                 p->meshCapacity=capacity;
-                const auto text=sourceSalt()+colorShaderPrefix(true,s->linear)+"#define AIVERSE_MESH_STAGE 1\n"+s->source;
+                const auto text=sourceSalt()+colorShaderPrefix(true,s->linear)+"#define NEMI_MESH_STAGE 1\n"+s->source;
                 NSError* error=nil;
                 id<MTLLibrary> lib=shaderAssets_->library(text);
                 if (!lib && !shaderAssets_->strict()) {
@@ -3545,9 +3545,9 @@ public:
         // CPU-MDI availability to train its CPU fallback; it must NOT enable
         // compute-authored GPU ICB (supportsGpuEncodedIcb has stricter flags).
         // No path is enabled for an ordinary non-AUTO production process.
-        const char* cpu = std::getenv("AIVERSE_METAL_CPU_MDI");
-        const char* experimental = std::getenv("AIVERSE_EXPERIMENTAL_METAL_ICB");
-        const char* autoBatch = std::getenv("AIVERSE_BATCH_AUTO");
+        const char* cpu = std::getenv("NEMI_METAL_CPU_MDI");
+        const char* experimental = std::getenv("NEMI_EXPERIMENTAL_METAL_ICB");
+        const char* autoBatch = std::getenv("NEMI_BATCH_AUTO");
         if (!(cpu && std::strcmp(cpu, "1") == 0) &&
             !(experimental && std::strcmp(experimental, "1") == 0) &&
             !(autoBatch && std::strcmp(autoBatch, "1") == 0)) return false;
@@ -3561,8 +3561,8 @@ public:
     bool supportsGpuEncodedIcb() const override {
         // Do not let the CPU-only opt-in accidentally enable an unvalidated
         // compute-encoded ICB path on a driver with known AGX failures.
-        const char* experimental = std::getenv("AIVERSE_EXPERIMENTAL_METAL_ICB");
-        const char* encoded = std::getenv("AIVERSE_GPU_ENCODED_ICB");
+        const char* experimental = std::getenv("NEMI_EXPERIMENTAL_METAL_ICB");
+        const char* encoded = std::getenv("NEMI_GPU_ENCODED_ICB");
         return experimental && std::strcmp(experimental, "1") == 0 &&
             encoded && std::strcmp(encoded, "1") == 0 &&
             supportsMultiDrawIndirect();
@@ -3594,7 +3594,7 @@ public:
         const void* instanceData, size_t instanceBytes,
         const GpuIcbVirtualMaterial* materials) override {
         static const bool optIn = [] {
-            const char* flag=std::getenv("AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT");
+            const char* flag=std::getenv("NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT");
             return flag && std::strcmp(flag,"1")==0;
         }();
         if (!optIn || !materials) return 0;
@@ -3608,7 +3608,7 @@ public:
         const void* instanceData, size_t instanceBytes,
         const GpuIcbPbrMaterial* materials) override {
         static const bool enabled=[] {
-            const char* flag=std::getenv("AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR");
+            const char* flag=std::getenv("NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR");
             return flag && std::strcmp(flag,"1")==0;
         }();
         if (!enabled || !materials || count<2 || count>256) return 0;
@@ -3634,7 +3634,7 @@ public:
         const void* instanceData, size_t instanceBytes,
         const GpuIcbVirtualMaterial* materials) {
         static const bool enabled = [] {
-            const char* flag = std::getenv("AIVERSE_GPU_ENCODED_ICB");
+            const char* flag = std::getenv("NEMI_GPU_ENCODED_ICB");
             return flag && std::strcmp(flag, "1") == 0;
         }();
         if (!enabled || !supportsGpuEncodedIcb() || !cmd_ || enc_ || compute_ ||
@@ -3986,7 +3986,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
     bool executeGpuEncodedIndexedIcb(uint32_t token) override {
         auto reject = [this](const char* cause) {
             error_ = std::string("GPU-encoded ICB execute rejected: ") + cause;
-            if (std::getenv("AIVERSE_ICB_TRACE"))
+            if (std::getenv("NEMI_ICB_TRACE"))
                 std::fprintf(stderr, "[metal-gpu-icb] %s\n", error_.c_str());
             return false;
         };
@@ -4003,9 +4003,9 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         // consumes the same persistent shared U6 and (for height) PBR
         // argument texture as the ordinary MACRO material, not CPU U0/U7.
         const std::string_view shaderSource=boundShader?std::string_view(boundShader->source):std::string_view{};
-        const bool nativeReceiver=shaderSource.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string_view::npos;
+        const bool nativeReceiver=shaderSource.find("#define NEMI_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string_view::npos;
         const uint8_t macroMode=gpuIcbMacroShaderMode(shaderSource);
-        const bool macroHeight=shaderSource.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string_view::npos;
+        const bool macroHeight=shaderSource.find("#define NEMI_MACRO_MDI_HEIGHT 1")!=std::string_view::npos;
         const bool fused=macroMode>=1&&macroMode<=4;
         const bool macroU6=shaderSource.find("constant MacroAppearanceU& macroAppearance [[buffer(7)]]")!=std::string_view::npos;
         if(macroMode==invalidGpuIcbMacroMode||macroU6!=fused||
@@ -4022,17 +4022,17 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         if(fused&&!nativeReceiver&&pipeline->desc.colorAttachmentCount!=1)
             return reject("MACRO ICB ordinary pass must have one colour attachment");
         if(fused&&(shaderSource.find("#define DYNAMIC_GI 1")!=std::string_view::npos||
-            shaderSource.find("#define AIVERSE_MODEL_VT 1")!=std::string_view::npos||
-            shaderSource.find("#define AIVERSE_MODEL_ENVIRONMENT 1")!=std::string_view::npos||
-            shaderSource.find("#define AIVERSE_SG_ICB_GRAPH 1")!=std::string_view::npos||
+            shaderSource.find("#define NEMI_MODEL_VT 1")!=std::string_view::npos||
+            shaderSource.find("#define NEMI_MODEL_ENVIRONMENT 1")!=std::string_view::npos||
+            shaderSource.find("#define NEMI_SG_ICB_GRAPH 1")!=std::string_view::npos||
             shaderSource.find("#define MATERIAL_PALETTE 1")!=std::string_view::npos||
-            shaderSource.find("#define AIVERSE_REFLECTION_PROBES")!=std::string_view::npos))
+            shaderSource.find("#define NEMI_REFLECTION_PROBES")!=std::string_view::npos))
             return reject("MACRO ICB shared material resources conflict");
         // Direct fragment texture bindings cannot be inherited reliably by
         // a GPU-encoded ICB. VT/R8 permutations MUST use an argument-buffer
         // variant even when the direct pipeline reports ICB support.
         const bool externalMaterialTextures = boundShader &&
-            (boundShader->source.find("#define AIVERSE_MODEL_VT 1") != std::string::npos ||
+            (boundShader->source.find("#define NEMI_MODEL_VT 1") != std::string::npos ||
              boundShader->source.find("#define VIRTUAL_ALPHA_MASK 1") != std::string::npos);
         const size_t frameSlot = frame_ % kFramesInFlight;
         auto& pool = gpuEncodedIcbPool_[frameSlot];
@@ -4110,7 +4110,7 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
         if (perCommandVt && !boundShader)
             return reject("per-command VT requires a model shader");
         if (!perCommandVt && perCommandPbr && boundShader &&
-            (boundShader->source.find("#define AIVERSE_MODEL_VT 1") !=
+            (boundShader->source.find("#define NEMI_MODEL_VT 1") !=
                  std::string::npos ||
              boundShader->source.find("#define VIRTUAL_ALPHA_MASK 1") !=
                  std::string::npos))
@@ -4121,15 +4121,15 @@ kernel void cs_main(device const DrawArgs* generated [[buffer(0)]],
             constexpr int pbrSlots[] = {0,1,2,3,4,5,6,9,10,11,12};
             const auto* pbrShader = shaders_.get(pipeline->desc.shader.id);
             const bool virtualSampling = pbrShader &&
-                pbrShader->source.find("#define AIVERSE_MODEL_VT 1") != std::string::npos;
+                pbrShader->source.find("#define NEMI_MODEL_VT 1") != std::string::npos;
             const bool alphaCoverage = pbrShader &&
                 pbrShader->source.find("#define VIRTUAL_ALPHA_MASK 1") != std::string::npos;
             const bool graphShader = pbrShader &&
-                pbrShader->source.find("#define AIVERSE_SG_ICB_GRAPH 1") != std::string::npos;
+                pbrShader->source.find("#define NEMI_SG_ICB_GRAPH 1") != std::string::npos;
             int shaderGraphCount=0;
             if (graphShader) {
                 const std::string_view source=pbrShader->source;
-                constexpr std::string_view tag="#define AIVERSE_SG_TEXTURE_COUNT ";
+                constexpr std::string_view tag="#define NEMI_SG_TEXTURE_COUNT ";
                 const auto at=source.find(tag);
                 if (at==std::string_view::npos ||
                     at+tag.size()+1>=source.size() ||
@@ -4546,10 +4546,10 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
         const id<MTLBuffer> vertices = current(*vb);
         const bool pbr = p->icbPbrState != nil;
         const auto* sourceShader=shaders_.get(p->desc.shader.id);
-        const bool macroHeight=sourceShader&&sourceShader->source.find("#define AIVERSE_MACRO_MDI_HEIGHT 1")!=std::string::npos;
-        const bool macroReceiver=sourceShader&&sourceShader->source.find("#define AIVERSE_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos;
+        const bool macroHeight=sourceShader&&sourceShader->source.find("#define NEMI_MACRO_MDI_HEIGHT 1")!=std::string::npos;
+        const bool macroReceiver=sourceShader&&sourceShader->source.find("#define NEMI_MACRO_NATIVE_RECEIVER_ICB 1")!=std::string::npos;
         const bool externalMaterialTextures = sourceShader &&
-            (sourceShader->source.find("#define AIVERSE_MODEL_VT 1") != std::string::npos ||
+            (sourceShader->source.find("#define NEMI_MODEL_VT 1") != std::string::npos ||
              sourceShader->source.find("#define VIRTUAL_ALPHA_MASK 1") != std::string::npos);
         if ((externalMaterialTextures||macroHeight||macroReceiver) && !pbr) return false;
         if(macroHeight&&!icbFragmentTextures_[13])return false;
@@ -4557,7 +4557,7 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
         if (!indirectData || !indirectData.contents || !indices || !vertices || !indirectPipeline ||
             !indirectPipeline.supportIndirectCommandBuffers) return false;
 
-        const bool traceIcb = std::getenv("AIVERSE_ICB_PROFILE") != nullptr;
+        const bool traceIcb = std::getenv("NEMI_ICB_PROFILE") != nullptr;
         const auto profileStart = std::chrono::steady_clock::now();
         const size_t frameSlot = frame_ % kFramesInFlight;
         auto& pooled = indirectPool_[frameSlot];
@@ -4571,7 +4571,7 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
         constexpr int pbrSlots[] = {0,1,2,3,4,5,6,9,10,11,12};
         const auto* indirectShader = shaders_.get(p->desc.shader.id);
         const bool virtualSampling = indirectShader &&
-            indirectShader->source.find("#define AIVERSE_MODEL_VT 1") != std::string::npos;
+            indirectShader->source.find("#define NEMI_MODEL_VT 1") != std::string::npos;
         const bool alphaCoverage = indirectShader &&
             indirectShader->source.find("#define VIRTUAL_ALPHA_MASK 1") != std::string::npos;
         if (pbr) {
@@ -4615,7 +4615,7 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
         // Process-level opt-in is captured before the immutable descriptor is
         // first allocated; never mix descriptor settings in one process.
         static const bool inheritCpuIcbPipeline = [] {
-            const char* flag = std::getenv("AIVERSE_METAL_CPU_MDI_INHERIT_PIPELINE");
+            const char* flag = std::getenv("NEMI_METAL_CPU_MDI_INHERIT_PIPELINE");
             return flag && std::strcmp(flag, "1") == 0;
         }();
         // Driver crash fix: explicit vertex/fragment buffer bindings.
@@ -4641,7 +4641,7 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
             uint32_t executedTail = 0;
         };
         static const EmptyTailExperiment emptyTail = [] {
-            const char* flag = std::getenv("AIVERSE_METAL_CPU_MDI_EMPTY_TAIL");
+            const char* flag = std::getenv("NEMI_METAL_CPU_MDI_EMPTY_TAIL");
             if (!flag) return EmptyTailExperiment{};
             if (std::strcmp(flag, "0") == 0) return EmptyTailExperiment{true, 0};
             if (std::strcmp(flag, "128") == 0) return EmptyTailExperiment{true, 128};
@@ -4712,7 +4712,7 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
         };
         static const DepthFragmentUniformExperiment depthFragmentUniforms = [] {
             const char* flag =
-                std::getenv("AIVERSE_METAL_CPU_MDI_SKIP_DEPTH_FRAGMENT_UNIFORMS");
+                std::getenv("NEMI_METAL_CPU_MDI_SKIP_DEPTH_FRAGMENT_UNIFORMS");
             const bool audit = flag && (std::strcmp(flag, "0") == 0 ||
                                         std::strcmp(flag, "1") == 0);
             return DepthFragmentUniformExperiment{
@@ -4812,7 +4812,7 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
         // after a submission, never inside the per-command encode loop.
         // Limit printing to avoid turning ordinary frames into a log benchmark.
         static const bool traceSlowIcb = [] {
-            const char* flag = std::getenv("AIVERSE_ICB_SLOW_TRACE");
+            const char* flag = std::getenv("NEMI_ICB_SLOW_TRACE");
             return flag && std::strcmp(flag, "1") == 0;
         }();
         if (traceSlowIcb) {
@@ -4828,7 +4828,7 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
             const double executeMs = ms(afterEncode, afterExecute);
             const double totalMs = argsMs + allocMs + encodeMs + executeMs;
             static const double slowMs = [] {
-                const char* raw = std::getenv("AIVERSE_ICB_SLOW_TRACE_MS");
+                const char* raw = std::getenv("NEMI_ICB_SLOW_TRACE_MS");
                 if (!raw || !*raw) return 0.15;
                 char* end = nullptr;
                 const double v = std::strtod(raw, &end);
@@ -4839,7 +4839,7 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
             // not exhausted by initial Metal ICB allocations. Optional slot
             // filtering samples equivalent command groups across frames.
             static const uint64_t fromFrame = [] {
-                const char* raw = std::getenv("AIVERSE_ICB_SLOW_TRACE_FROM_FRAME");
+                const char* raw = std::getenv("NEMI_ICB_SLOW_TRACE_FROM_FRAME");
                 if (!raw || !*raw) return uint64_t(0);
                 char* end = nullptr;
                 const unsigned long n = std::strtoul(raw, &end, 10);
@@ -4847,7 +4847,7 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
                     ? uint64_t(n) : uint64_t(0);
             }();
             static const long selectedSlot = [] {
-                const char* raw = std::getenv("AIVERSE_ICB_SLOW_TRACE_SLOT");
+                const char* raw = std::getenv("NEMI_ICB_SLOW_TRACE_SLOT");
                 if (!raw || !*raw) return -1l;
                 char* end = nullptr;
                 const long n = std::strtol(raw, &end, 10);
@@ -4884,7 +4884,7 @@ kernel void encode_runs(device const Draw* args [[buffer(0)]],
             // Override only the reporting interval, never a GPU/CPU path.
             // Small AUTO probes may submit far fewer than 600 ICBs.
             static const uint32_t reportEvery = [] {
-                const char* raw = std::getenv("AIVERSE_ICB_PROFILE_REPORT_EVERY");
+                const char* raw = std::getenv("NEMI_ICB_PROFILE_REPORT_EVERY");
                 if (!raw || !*raw) return 600u;
                 char* end = nullptr;
                 const long n = std::strtol(raw, &end, 10);
@@ -4919,8 +4919,8 @@ private:
         if (gpuTraceAttempted_) return;
         if (!gpuTraceConfigured_) {
             gpuTraceConfigured_ = true;
-            const char* rawFrame = std::getenv("AIVERSE_METAL_TRACE_FRAME");
-            const char* rawPath = std::getenv("AIVERSE_METAL_TRACE_PATH");
+            const char* rawFrame = std::getenv("NEMI_METAL_TRACE_FRAME");
+            const char* rawPath = std::getenv("NEMI_METAL_TRACE_PATH");
             if (!rawFrame || !rawPath || !*rawPath) return;
             char* end = nullptr;
             const unsigned long long parsed = std::strtoull(rawFrame, &end, 10);
@@ -4985,13 +4985,13 @@ private:
     id<CAMetalDrawable> drawable_;
     bool drawablePending_ = false;   // beginFrame ran, nextDrawable not yet called
     const bool lateDrawable_ = [] {
-        const char* v = std::getenv("AIVERSE_METAL_LATE_DRAWABLE");
+        const char* v = std::getenv("NEMI_METAL_LATE_DRAWABLE");
         return v && std::strcmp(v, "1") == 0;
     }();
     id<CAMetalDrawable> acquireDrawable() {
         if (!drawable_ && drawablePending_) {
             drawablePending_ = false;
-            drawable_ = aiverse::pulse::timed(aiverse::pulse::Phase::Drawable, [&] { return [layer_ nextDrawable]; });
+            drawable_ = nemi::pulse::timed(nemi::pulse::Phase::Drawable, [&] { return [layer_ nextDrawable]; });
         }
         return drawable_;
     }
@@ -5083,4 +5083,4 @@ std::unique_ptr<Device> createMetalDevice(void* nativeSurface) {
     return std::make_unique<MetalDevice>((__bridge CAMetalLayer*)nativeSurface);
 }
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

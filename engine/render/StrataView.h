@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // objectToClip is the pass-specific (view-projection * node world) matrix.
 // The same source geometry can therefore select different clusters for sun
@@ -63,4 +63,4 @@ bool planView(const Asset& source, const ViewConfig& config,
               ViewPlan& out, std::string* error = nullptr,
               const std::vector<uint8_t>* residentMask = nullptr);
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

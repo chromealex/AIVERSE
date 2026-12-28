@@ -1,4 +1,4 @@
-# AIVERSE shared C++20 libraries
+# Nemi shared C++20 libraries
 
 Catalog: `libraries/catalog.json`. Repository AI instructions: `skills/<category>/<skill>/SKILL.md`. These instructions are not
 installed personal skills of any assistant. The packages do not depend on Lua.
@@ -8,8 +8,8 @@ installed personal skills of any assistant. The packages do not depend on Lua.
 In `<project>/native/CMakeLists.txt`:
 
 ```cmake
-aiverse_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
-target_link_libraries(aiverse_native_my_game PRIVATE AIVERSE::libraries)
+nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
+target_link_libraries(nemi_native_my_game PRIVATE NEMI::libraries)
 ```
 
 In `<project>/native/MyGame.cpp`:
@@ -19,7 +19,7 @@ In `<project>/native/MyGame.cpp`:
 #include "engine/core/Graphs.h"
 
 // For example, inside setup():
-// auto route = aiverse::lib::bfs({{1}, {2}, {}}, 0);
+// auto route = nemi::lib::bfs({{1}, {2}, {}}, 0);
 // if (route) state.values["distance"] = static_cast<int64_t>(route->distance[2]);
 ```
 
@@ -37,22 +37,22 @@ Ready example: copy the **contents** of `examples/native/libraries/` into your p
 The example uses BFS, recipe payment and an FSM, and keeps its state only in NativeState. After adding C++, rebuild
 the project's editor/client/headless with the standard mechanism.
 
-When exporting for iOS/Android/Windows, `aiversebuild` carries `libraries/` along with the rest of the engine sources;
+When exporting for iOS/Android/Windows, `nemibuild` carries `libraries/` along with the rest of the engine sources;
 native CMake works in the relocated copy too. The test checks this layout on the host, not builds with every target
 platform SDK.
 
 For a standalone tool outside the engine:
 
 ```cmake
-add_subdirectory(/path/to/AIVERSE/libraries rts-libraries)
-target_link_libraries(my_tool PRIVATE AIVERSE::libraries)
+add_subdirectory(/path/to/Nemi/libraries rts-libraries)
+target_link_libraries(my_tool PRIVATE NEMI::libraries)
 ```
 
 In a game's native project there is no need to call add_subdirectory again.
 
 ## API version 0.2.0
 
-Namespace: `aiverse::lib`; visual functions: `aiverse::lib::presentation`. Vertex, resource and cell indices start
+Namespace: `nemi::lib`; visual functions: `nemi::lib::presentation`. Vertex, resource and cell indices start
 at zero. Engine entity references are not these indices: convert them explicitly. A worker ID must be positive.
 
 | Header | Implemented | Contract |
@@ -111,7 +111,7 @@ mass balance testing.
 
 Third-party candidates HFSM2, nanoflann, Tweeny, FastNoiseLite and meshoptimizer are not included yet. Integration
 requires a pinned revision, an approved license, an adapter and checks. MCP library_* and automatic lock checking in
-aiversebuild remain separate tasks.
+nemibuild remain separate tasks.
 
 ## Verified in this version
 
@@ -120,7 +120,7 @@ ASan/UBSan, an external native object target through the real engine CMake and t
 CLI pin/verify detects mismatches. The headless build was fixed: C++ headers and helpers moved out of extern "C" in
 ScriptIeee.cpp. The native example passed snapshot, serialized and fresh-serialized restoration over 200 ticks; the
 standard check_headless_restore.py passed too. All 26 templates with seed=3 finished without crashes: 25 with a winner,
-fourages hit the 1800 game-second limit without a winner. Full aiverse_tests: 5771 checks, 0 failures; the AppleClang
+fourages hit the 1800 game-second limit without a winner. Full nemi_tests: 5771 checks, 0 failures; the AppleClang
 build has no warnings. Windows, Metal, iOS, Android and web checks have not been run yet.
 
 ## Gameplay subsystems
@@ -154,13 +154,13 @@ rules and narrative graphs, with validated settings and native state codecs.
 
 See [strategy-libraries.md](strategy-libraries.md) for initiative/reactions, card zones/priority, Sokoban/undo/solver,
 exact big integers, affine offline progress and production networks. All six packages provide agent skills and share
-`AIVERSE::strategy`. `examples/native/strategy` and `tests/libraries/strategy_native.py` exercise real native commands,
+`NEMI::strategy`. `examples/native/strategy` and `tests/libraries/strategy_native.py` exercise real native commands,
 save/restore and a relocated source-export build. [capability-status.json](capability-status.json) tracks the
 remaining audit scope.
 
 The subsequent strategy extension adds zone softlock proofs, rhythm timing, seeded runs and a bounded puzzle machine,
 each with its catalog skill and native restore scenario. Host-only [session admission and local network
-acceptance](local-network.md) supplies `AIVERSE::session` / `aiverse_native_use_session` and real HTTP/UDP acceptance
+acceptance](local-network.md) supplies `NEMI::session` / `nemi_native_use_session` and real HTTP/UDP acceptance
 tests.
 
 ## City batch (from the top-down city sample work)
@@ -187,11 +187,11 @@ The traffic, pedestrian and driving code of `modules/rts` calls `trafficWideExit
 - Stage 45 (implementation present; verification pending): periodic gradient noise, analytical fixed-point derivative samples, bounded normalized fractal composition (fBm, turbulence, ridged). Keep legacy GenNoise unchanged. Acceptance: seam equality for value and derivatives, deterministic seed, negative coordinates, bounded octaves and input rejection, C++20 standalone use, no allocation. Full native/platform gates pending.
 - Next: bounded domain warp and curl/vector fields; audit integration candidates without replacing existing owners.
 
-Noise package 0.2.0: include `<aiverselib/algorithms/Noise.h>` and link `AIVERSE::lib_noise`. Public functions accept signed Q16 coordinates and integer periods (zero is aperiodic); sample derivatives are signed Q16 per input lattice unit. The value-sample API preserves the original value kernel. Fractal composition uses bounded integer lacunarity and normalized Q16 weights; scaled bounds are checked before multiplication. The new pure APIs do not alter legacy generation, save formats, or ECS ownership. See [noise skill](../skills/core/aiverse-noise/SKILL.md) and `library_noise` CTest for example and checks. No platform acceptance claimed.
+Noise package 0.2.0: include `<nemilib/algorithms/Noise.h>` and link `NEMI::lib_noise`. Public functions accept signed Q16 coordinates and integer periods (zero is aperiodic); sample derivatives are signed Q16 per input lattice unit. The value-sample API preserves the original value kernel. Fractal composition uses bounded integer lacunarity and normalized Q16 weights; scaled bounds are checked before multiplication. The new pure APIs do not alter legacy generation, save formats, or ECS ownership. See [noise skill](../skills/core/nemi-noise/SKILL.md) and `library_noise` CTest for example and checks. No platform acceptance claimed.
 
 - Stage 46 (implemented, verification pending): Billow, periodic vector/Jacobian, domain warp and curl; preserve Stage 44/45 samples. See [delivery record](handoffs/algorithms-stage46-delivery.md).
 
-Noise 0.3.0 adds signed Billow, vector samples, domain warp with chain-rule derivatives, and curl in two and three dimensions. All use the same `AIVERSE::lib_noise` target and integer periods, and reject invalid or exceeded bounds. No legacy generation or persistence change. See the skill for precise units and limits.
+Noise 0.3.0 adds signed Billow, vector samples, domain warp with chain-rule derivatives, and curl in two and three dimensions. All use the same `NEMI::lib_noise` target and integer periods, and reject invalid or exceeded bounds. No legacy generation or persistence change. See the skill for precise units and limits.
 
 - Stage 47 (implemented; isolated verification, full gate pending): deterministic Simplex 2D/3D, analytical derivatives, skew-lattice tiling and fractal composition. See [delivery plan](handoffs/algorithms-stage47-delivery.md).
 
@@ -199,7 +199,7 @@ Noise 0.4.0 adds Cartesian `simplexNoiseSample` / `simplexNoise` and `simplexSke
 
 - Stage 48 (implemented; isolated verification, full gate pending): allocation-free batch sampling with AoS/SoA input, typed caller-owned outputs and explicit invalid-element policies. See [delivery plan](handoffs/algorithms-stage48-delivery.md).
 
-Noise 0.5.0 provides `NoiseBatch.h` on `AIVERSE::lib_noise`: borrowed AoS/SoA points, typed contiguous caller outputs, exact scalar parity, Atomic (two-pass, all-or-nothing) and MarkInvalid (single pass, full byte mask, invalid results unchanged). Reject invalid shape/config/overlap without writes. See the skill for functions and examples. Scalar kernels and saved-world sequences unchanged. SIMD dispatch and measured throughput remain next stages.
+Noise 0.5.0 provides `NoiseBatch.h` on `NEMI::lib_noise`: borrowed AoS/SoA points, typed contiguous caller outputs, exact scalar parity, Atomic (two-pass, all-or-nothing) and MarkInvalid (single pass, full byte mask, invalid results unchanged). Reject invalid shape/config/overlap without writes. See the skill for functions and examples. Scalar kernels and saved-world sequences unchanged. SIMD dispatch and measured throughput remain next stages.
 
 - Stage 49 (implemented; isolated x86 verification, full gate pending): SIMD Value Noise batch interpolation with explicit backend selection and scalar parity. See [delivery plan](handoffs/algorithms-stage49-delivery.md).
 

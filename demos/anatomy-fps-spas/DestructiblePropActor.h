@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 class DestructiblePropActor final : public IRangeTarget {
 public:
@@ -372,4 +372,4 @@ private:
     DestructiblePropColliderSync sync_;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct StrataAutoSelectConfig {
     uint64_t minTriangles = 60000;           // below: LOD path
@@ -62,4 +62,4 @@ inline bool strataPreferred(const StrataSourceFacts& f, const StrataAutoSelectCo
     return pick(true, "large unique mesh: clusters refine it by screen error");
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

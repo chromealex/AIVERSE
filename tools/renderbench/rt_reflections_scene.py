@@ -43,7 +43,7 @@ def glb(path, positions, normals, uvs, indices, material):
     lo = [min(p[i] for p in positions) for i in range(3)]
     hi = [max(p[i] for p in positions) for i in range(3)]
     doc = {
-        "asset": {"version": "2.0", "generator": "aiverse rt_reflections_scene.py"},
+        "asset": {"version": "2.0", "generator": "nemi rt_reflections_scene.py"},
         "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": os.path.basename(path)}],
         "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0}]}],
         "materials": [material],

@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct MaskPointCm {
     int64_t x = 0, z = 0;
@@ -148,4 +148,4 @@ private:
         waterIndex_{{kBucketCm,256,4000000}},footprintIndex_{{kBucketCm,256,4000000}};
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

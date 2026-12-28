@@ -1,14 +1,14 @@
-#include "aiverselib/mechanics/project/RulesBindings.h"
+#include "nemilib/mechanics/project/RulesBindings.h"
 #include "engine/game/Damage.h"
 #include "tests/AlwaysCheck.h"
 #include "tests/RuntimeAccess.h"
 #include <iostream>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::lib::mechanics::authoring;
-using namespace aiverse::lib::systems;
-namespace m=aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib::mechanics::authoring;
+using namespace nemi::lib::systems;
+namespace m=nemi::lib::mechanics;
 constexpr Spec other{"Other","OTHER","Unrelated",{}};
 constexpr uint64_t claimBit=uint64_t{1}<<63;
 constexpr uint64_t reward=uint64_t{1}<<58;
@@ -43,8 +43,8 @@ struct Host {
         const Binding unrelated[]={{hero,&other,Json::object()},{kNullEntity,&rulesSpecs[1],Json::object()}};
         installRules(sim,{});
         installRules(sim,unrelated);
-        AIVERSE_TEST_CHECK(initial==sim.persistentSchemas().size() && count==sim.systemCount());
-        AIVERSE_TEST_CHECK(!w.has<OathState>(hero) && !w.resourceConst<m::NexusDamageCursor>());
+        NEMI_TEST_CHECK(initial==sim.persistentSchemas().size() && count==sim.systemCount());
+        NEMI_TEST_CHECK(!w.has<OathState>(hero) && !w.resourceConst<m::NexusDamageCursor>());
 
         std::vector<Binding> bindings{
             {hero,&rulesSpecs[0],Json::parse(R"({"channel":77,"shareBps":2500})")},
@@ -64,23 +64,23 @@ struct Host {
             {hero,&other,Json::object()}};
         if(reverse)std::reverse(bindings.begin(),bindings.end());
         installRules(sim,bindings);
-        AIVERSE_TEST_CHECK(!w.has<m::NexusDamageLink>(judge) && !w.has<m::NexusDamageLink>(scene));
-        AIVERSE_TEST_CHECK(!w.has<m::HitPointsComponent>(hero) && !w.resourceConst<m::DamageQueue>());
-        AIVERSE_TEST_CHECK(w.get<m::NexusDamageLink>(hero).peer==peer);
-        AIVERSE_TEST_CHECK(w.get<m::NexusDamageLink>(peer).peer==hero);
-        AIVERSE_TEST_CHECK(w.get<m::NexusDamageLink>(peer).shareBps==10000);
-        AIVERSE_TEST_CHECK(w.get<society::Person>(hero).credibility==500);
-        AIVERSE_TEST_CHECK(w.get<society::DisclosureScope>(clue).shareTopics==0);
-        AIVERSE_TEST_CHECK(oathRewardTags(w.get<OathState>(hero))==reward);
-        AIVERSE_TEST_CHECK(w.get<GlyphBook>(hero).lastObservation==1);
-        AIVERSE_TEST_CHECK(w.get<GlyphBook>(peer).lastObservation==2);
+        NEMI_TEST_CHECK(!w.has<m::NexusDamageLink>(judge) && !w.has<m::NexusDamageLink>(scene));
+        NEMI_TEST_CHECK(!w.has<m::HitPointsComponent>(hero) && !w.resourceConst<m::DamageQueue>());
+        NEMI_TEST_CHECK(w.get<m::NexusDamageLink>(hero).peer==peer);
+        NEMI_TEST_CHECK(w.get<m::NexusDamageLink>(peer).peer==hero);
+        NEMI_TEST_CHECK(w.get<m::NexusDamageLink>(peer).shareBps==10000);
+        NEMI_TEST_CHECK(w.get<society::Person>(hero).credibility==500);
+        NEMI_TEST_CHECK(w.get<society::DisclosureScope>(clue).shareTopics==0);
+        NEMI_TEST_CHECK(oathRewardTags(w.get<OathState>(hero))==reward);
+        NEMI_TEST_CHECK(w.get<GlyphBook>(hero).lastObservation==1);
+        NEMI_TEST_CHECK(w.get<GlyphBook>(peer).lastObservation==2);
         // The scene and contact topology belong to their original owners.
         w.add<imprint::Cell>(scene).footprint=90;
         imprint::install(sim);
         sim.addSystem(SystemAccess::named("project.test.strike").include(projectNexusAccess())
             .write<game::Unit,Transform,Owner,game::Guard,game::Combat,game::Statuses>(),
             [target=hero](Simulation& current) {
-                if(current.tick()==0)AIVERSE_TEST_CHECK(strike(current,target,1));
+                if(current.tick()==0)NEMI_TEST_CHECK(strike(current,target,1));
             });
         w.add<society::Contact>(w.create(),society::Contact{hero,judge,800});
         w.add<society::Contact>(w.create(),society::Contact{hero,closed});
@@ -127,7 +127,7 @@ void scenario(bool cow) {
         s->world().enableCowSnapshots(cow);
         runtime_test::traceAccess(*s);
     }
-    AIVERSE_TEST_CHECK(sim.checksum()==restored.checksum());
+    NEMI_TEST_CHECK(sim.checksum()==restored.checksum());
     const auto [reverse,hero,peer,judge,closed,clue,scene]=*host;
     (void)reverse;
     auto& w=sim.world();
@@ -138,47 +138,47 @@ void scenario(bool cow) {
             return learner==hero && c.player==4 && c.type==game::kCmdLock && c.param==2;
         });
     };
-    AIVERSE_TEST_CHECK(!speak(w,4) && observeGlyph(w,hero,words,2,2,2));
-    AIVERSE_TEST_CHECK(speak(w,4) && !speak(w,5));
+    NEMI_TEST_CHECK(!speak(w,4) && observeGlyph(w,hero,words,2,2,2));
+    NEMI_TEST_CHECK(speak(w,4) && !speak(w,5));
     sim.step();
-    AIVERSE_TEST_CHECK(!strike(sim,hero,1));
-    AIVERSE_TEST_CHECK(w.get<game::Unit>(hero).hp==85_fx && w.get<game::Unit>(peer).hp==95_fx);
-    AIVERSE_TEST_CHECK(!(w.get<society::Person>(judge).knowledge&(uint64_t{1}<<4)));
-    AIVERSE_TEST_CHECK(society::recordCustody(w,clue,{1,0,hero,peer,hero,scene,society::TransferKind::Plant}));
-    AIVERSE_TEST_CHECK(society::recordClaim(w,clue,{claimBit,1,hero,peer,society::ClaimKind::Accusation}));
-    AIVERSE_TEST_CHECK(!society::investigate(w,clue,closed,peer,1));
+    NEMI_TEST_CHECK(!strike(sim,hero,1));
+    NEMI_TEST_CHECK(w.get<game::Unit>(hero).hp==85_fx && w.get<game::Unit>(peer).hp==95_fx);
+    NEMI_TEST_CHECK(!(w.get<society::Person>(judge).knowledge&(uint64_t{1}<<4)));
+    NEMI_TEST_CHECK(society::recordCustody(w,clue,{1,0,hero,peer,hero,scene,society::TransferKind::Plant}));
+    NEMI_TEST_CHECK(society::recordClaim(w,clue,{claimBit,1,hero,peer,society::ClaimKind::Accusation}));
+    NEMI_TEST_CHECK(!society::investigate(w,clue,closed,peer,1));
     const auto bytes=sim.serialize();
-    AIVERSE_TEST_CHECK(!bytes.empty());
+    NEMI_TEST_CHECK(!bytes.empty());
     const auto checksum=sim.checksum();
-    AIVERSE_TEST_CHECK(restored.deserialize(bytes));
-    AIVERSE_TEST_CHECK(restored.checksum()==checksum);
-    AIVERSE_TEST_CHECK(!restored.deserialize(bytes.substr(0,bytes.size()-1)));
-    AIVERSE_TEST_CHECK(restored.checksum()==checksum);
+    NEMI_TEST_CHECK(restored.deserialize(bytes));
+    NEMI_TEST_CHECK(restored.checksum()==checksum);
+    NEMI_TEST_CHECK(!restored.deserialize(bytes.substr(0,bytes.size()-1)));
+    NEMI_TEST_CHECK(restored.checksum()==checksum);
     for(auto* current:{&sim,&restored}) {
         auto& world=current->world();
-        AIVERSE_TEST_CHECK(speak(world,4) && !speak(world,5));
-        AIVERSE_TEST_CHECK(!observeGlyph(world,hero,words,2,2,2));
+        NEMI_TEST_CHECK(speak(world,4) && !speak(world,5));
+        NEMI_TEST_CHECK(!observeGlyph(world,hero,words,2,2,2));
         auto finding=society::investigate(world,clue,judge,peer,1);
-        AIVERSE_TEST_CHECK(finding && finding->supportPermille()==500);
-        AIVERSE_TEST_CHECK(!society::investigate(world,clue,closed,peer,1));
-        AIVERSE_TEST_CHECK(world.get<society::ForensicFile>(clue).transfers[0].footprint==80);
-        AIVERSE_TEST_CHECK(!strike(*current,hero,1) && strike(*current,peer,2));
-        AIVERSE_TEST_CHECK(world.get<game::Unit>(hero).hp==65_fx && world.get<game::Unit>(peer).hp==95_fx);
+        NEMI_TEST_CHECK(finding && finding->supportPermille()==500);
+        NEMI_TEST_CHECK(!society::investigate(world,clue,closed,peer,1));
+        NEMI_TEST_CHECK(world.get<society::ForensicFile>(clue).transfers[0].footprint==80);
+        NEMI_TEST_CHECK(!strike(*current,hero,1) && strike(*current,peer,2));
+        NEMI_TEST_CHECK(world.get<game::Unit>(hero).hp==65_fx && world.get<game::Unit>(peer).hp==95_fx);
         auto& vow=world.get<OathState>(hero);
-        AIVERSE_TEST_CHECK(oathRewardTags(vow)==reward);
+        NEMI_TEST_CHECK(oathRewardTags(vow)==reward);
         const OathEvent equip[]={{OathAction::Equip,OathOutcome::Committed,claimBit}};
         auto changes=settleOaths(vow,current->tick(),equip);
-        AIVERSE_TEST_CHECK(changes && changes->count==1 && changes->ended[0].consequence==72);
-        AIVERSE_TEST_CHECK(!settleOaths(vow,current->tick(),equip) && !oathRewardTags(vow));
+        NEMI_TEST_CHECK(changes && changes->count==1 && changes->ended[0].consequence==72);
+        NEMI_TEST_CHECK(!settleOaths(vow,current->tick(),equip) && !oathRewardTags(vow));
         current->step();
-        AIVERSE_TEST_CHECK(oathRewardTags(world.get<OathState>(peer))==2);
+        NEMI_TEST_CHECK(oathRewardTags(world.get<OathState>(peer))==2);
         current->step();
-        AIVERSE_TEST_CHECK(!oathRewardTags(world.get<OathState>(peer)));
+        NEMI_TEST_CHECK(!oathRewardTags(world.get<OathState>(peer)));
         runtime_test::checkAccess(*current,{"project.test.strike","project.oath.expiry","project.forensics.knowledge","imprint.diffusion"});
     }
-    AIVERSE_TEST_CHECK(sim.checksum()==restored.checksum());
+    NEMI_TEST_CHECK(sim.checksum()==restored.checksum());
     w.destroy(peer);
-    AIVERSE_TEST_CHECK(strike(sim,hero,3) && w.get<game::Unit>(hero).hp==45_fx);
+    NEMI_TEST_CHECK(strike(sim,hero,3) && w.get<game::Unit>(hero).hp==45_fx);
     std::cout<<"PASS native NEXUS, OATH, FORENSICS and GLYPH byte restore and resume, COW="<<cow<<'\n';
 }
 
@@ -195,11 +195,11 @@ struct ExistingSociety {
         world.add<society::DisclosureScope>(who,society::DisclosureScope{0,8});
         const Binding row{who,&rulesSpecs[2],Json::parse(R"({"shareEvidence":1,"topicBit":1})")};
         installRules(sim,{&row,1});
-        AIVERSE_TEST_CHECK(count==sim.systemCount() && schemas+1==sim.persistentSchemas().size());
-        AIVERSE_TEST_CHECK(world.has<society::ForensicFile>(who));
-        AIVERSE_TEST_CHECK(world.get<society::Person>(who).knowledge==10);
+        NEMI_TEST_CHECK(count==sim.systemCount() && schemas+1==sim.persistentSchemas().size());
+        NEMI_TEST_CHECK(world.has<society::ForensicFile>(who));
+        NEMI_TEST_CHECK(world.get<society::Person>(who).knowledge==10);
         const auto& policy=world.get<society::DisclosureScope>(who);
-        AIVERSE_TEST_CHECK(policy.shareTopics==0 && policy.receiveTopics==8);
+        NEMI_TEST_CHECK(policy.shareTopics==0 && policy.receiveTopics==8);
     }
     void applyCommand(Simulation&,const Command&){}
     int result(Simulation&){return 0;}

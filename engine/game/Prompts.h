@@ -14,9 +14,9 @@
 #include "../core/ECS.h"
 #include "../data/Json.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; struct Command; }
+namespace nemi { class Simulation; class Hasher; class Archive; struct Command; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 
@@ -67,4 +67,4 @@ std::vector<PromptPick> promptPicks(Simulation& sim);       // this tick's answe
 bool showPrompt(Simulation& sim, uint8_t player, Prompt p); // false: bad player, empty id, no options, too long
 void closePrompt(Simulation& sim, uint8_t player);
 
-} // namespace aiverse::game
+} // namespace nemi::game

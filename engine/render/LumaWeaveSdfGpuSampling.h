@@ -1,6 +1,6 @@
 #pragma once
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Callers provide page and brick buffers, level-relative cell coordinates,
 // voxel scale, truncation and total numerical error. No implicit empty space.
 inline std::string sdfGpuSamplingSource(bool metal){

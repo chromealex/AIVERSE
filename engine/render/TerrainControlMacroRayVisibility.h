@@ -8,7 +8,7 @@
 #include "engine/render/MacroBoundedReliefSearch.h"
 #include <bit>
 
-namespace aiverse::render {
+namespace nemi::render {
 class TerrainControlMacroRayVisibility final {
     struct Slot {
         macro::MaterialProfile profile;
@@ -440,4 +440,4 @@ private:
     size_t decodedBytes_=0;
     float padding_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

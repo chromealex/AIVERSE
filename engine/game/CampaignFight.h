@@ -2,7 +2,7 @@
 #include "engine/mechanics/SensesPersistence.h"
 #include "engine/mechanics/WoundsDisease.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 struct CampaignFight {
     lib::mechanics::SensesState senses;
     lib::mechanics::HealthState health;

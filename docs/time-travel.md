@@ -2,11 +2,11 @@
 
 Open a replay at any tick, step back and forth, read the simulation state there, and find the first tick where two
 runs part, down to the component and the value. Works for every `Replay` (lockstep server replays, client recordings,
-desync replays, `aiverse_headless --record` files) in both numeric modes (a float replay plays only on the build that
+desync replays, `nemi_headless --record` files) in both numeric modes (a float replay plays only on the build that
 recorded it, `Replay::playableHere`).
 
-Native API: `engine/net/lockstep/TimeTravel.h` (part of `AIVERSE::lockstep`). Studio: **Time Travel** panel (runtime
-group, Window menu). MCP: `timetravel_*`. Skill: `skills/network/aiverse-time-travel`.
+Native API: `engine/net/lockstep/TimeTravel.h` (part of `NEMI::lockstep`). Studio: **Time Travel** panel (runtime
+group, Window menu). MCP: `timetravel_*`. Skill: `skills/network/nemi-time-travel`.
 
 ## What it reuses
 
@@ -20,7 +20,7 @@ group, Window menu). MCP: `timetravel_*`. Skill: `skills/network/aiverse-time-tr
 
 New: value capture in the checksum pass, component labels, `ReplaySession`, `findFirstDivergence`, `ChecksumTrace`,
 `checkRestore`, the ops and the panel. `tools/determinism/diff.py` (two bot runs, checksum logs every interval) and
-`aiverse_headless --verify-restore-at` (bot match) stay; the debugger works on recorded replays, per tick.
+`nemi_headless --verify-restore-at` (bot match) stay; the debugger works on recorded replays, per tick.
 
 ## State at a tick
 
@@ -76,7 +76,7 @@ the project or the map (the ops are read-only for undo).
 | `timetravel_close` | free the keyframes |
 
 Replays are re-simulated in the editor process with the project's game module (module `game`); other modules'
-replays are verified by their host (`aiverse_headless --replay`).
+replays are verified by their host (`nemi_headless --replay`).
 
 ## GPU twin
 

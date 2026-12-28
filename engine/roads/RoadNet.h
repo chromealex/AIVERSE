@@ -17,7 +17,7 @@
 #include "engine/core/Fixed.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::roads {
+namespace nemi::roads {
 
 enum class RoadLaneUse : uint8_t { Car = 0, Bus, Parking, Bike, Tram };
 enum class RoadCurb : uint8_t { None = 0, Low, High, Sloped, Shoulder };     // edge of the carriageway
@@ -278,4 +278,4 @@ std::vector<uint8_t> rasterizeRoads(const RoadNetwork& n, const std::vector<Road
 // The geometry must have been built with the ground (absolute heights).
 Json roadDecks(const RoadNetwork& n, const std::vector<RoadTypeDef>& types, const RoadGeometry& g);
 
-} // namespace aiverse::roads
+} // namespace nemi::roads

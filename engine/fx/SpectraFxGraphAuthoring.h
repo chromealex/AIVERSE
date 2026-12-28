@@ -9,7 +9,7 @@
 #include <vector>
 #include "SpectraFxGraph.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxGraphAuthoring {
 public:
@@ -102,4 +102,4 @@ private:
     SpectraFxGraph graph_;
     uint64_t revision_=1;
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

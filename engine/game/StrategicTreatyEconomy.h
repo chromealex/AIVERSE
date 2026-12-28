@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <cstdint>
 
-namespace aiverse::strategic {
+namespace nemi::strategic {
 // Owner-side economic obligations. No replacement treasury or diplomacy
 // state: the caller passes the existing treasury snapshot and signed terms.
 struct TreatyPayment {
@@ -67,4 +67,4 @@ inline bool settleTreatyPayments(TreatyWallet& money,const std::vector<std::stri
     }
     money=std::move(next);return true;
 }
-} // namespace aiverse::strategic
+} // namespace nemi::strategic

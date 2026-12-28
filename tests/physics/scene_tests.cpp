@@ -1,5 +1,5 @@
 // physics::Scene + physics::Character: handles, bodies, queries, events, JSON, controller, input packing.
-// `aiverse_physics_scene_tests <scene.json>` runs the tests; add `--bench` for the 500 bodies + 64 characters timing.
+// `nemi_physics_scene_tests <scene.json>` runs the tests; add `--bench` for the 500 bodies + 64 characters timing.
 #include "engine/physics/Character.h"
 #include "engine/physics/Scene.h"
 #include <algorithm>
@@ -15,8 +15,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::physics;
+using namespace nemi;
+using namespace nemi::physics;
 
 namespace {
 int failures = 0;

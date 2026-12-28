@@ -7,7 +7,7 @@
 #include "../gfx/VirtualTextureFileStreamer.h"
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline bool makeModelVirtualTextureArchiveBinding(
     const gfx::VirtualTextureArchiveVersion& archive,
@@ -59,4 +59,4 @@ inline bool makeModelVirtualTextureArchiveBinding(
             archive,streamer.atlasStreamer(),logicalLayer,out,mipBias,anisotropyTaps);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

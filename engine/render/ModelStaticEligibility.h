@@ -5,7 +5,7 @@
 #include "Model.h"
 #include <cstddef>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct ModelStaticEligibility {
     bool transforms = false;
@@ -42,4 +42,4 @@ inline ModelStaticEligibility classifyModelStaticEligibility(const Model& m) {
     return result;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

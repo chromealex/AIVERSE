@@ -4,21 +4,21 @@
 // UI Lua through `voice.*` (engine/voice/VoiceChatLua.h). Outside a match, a party of the online backend talks
 // on the standalone voice relay (setPartyTicket, engine/voice/VoiceRelayServer.h; native builds: browsers have no UDP). The microphone opens only once the platform permission is
 // granted; settings persist in userDataDir()/voice.cfg. Presentation only: nothing here reaches the simulation.
-// Built without voice (AIVERSE_CLIENT_NO_VOICE, packaging of games without "voice") every call is a no-op.
+// Built without voice (NEMI_CLIENT_NO_VOICE, packaging of games without "voice") every call is a no-op.
 #pragma once
 #include <cstdint>
 #include <memory>
 #include <string>
 
-namespace aiverse {
+namespace nemi {
 class Json;
 namespace audio { class AudioEngine; }
 namespace net { class NetClient; }
 namespace platform { struct Event; }
 namespace voice { class VoiceChat; }
-} // namespace aiverse
+} // namespace nemi
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class ClientVoice {
 public:
@@ -46,4 +46,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

@@ -6,7 +6,7 @@
 #include <optional>
 #include <limits>
 #include <tuple>
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioForestCameraFocus {
     std::string body;
     render::Camera camera;
@@ -37,4 +37,4 @@ struct StudioForestCameraFocus {
         return {facing&&onScreen?0:facing?1:2,d2,target2};
     }
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

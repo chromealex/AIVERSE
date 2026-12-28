@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline static and opt-in skinned glTF LOD generation. Requires the aiverse_lod_simplify host worker."""
+"""Offline static and opt-in skinned glTF LOD generation. Requires the nemi_lod_simplify host worker."""
 import argparse
 import copy
 import hashlib
@@ -101,7 +101,7 @@ def generate(source, output, worker, min_triangles=128, skinned=False):
         doc['accessors'].append(spec)
         return index
 
-    with tempfile.TemporaryDirectory(prefix='aiverse-lod-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='nemi-lod-') as tmp:
         input_file, result_file = Path(tmp)/'input.bin', Path(tmp)/'result.bin'
         for mi, mesh in enumerate(asset.doc['meshes']):
             summary = {'mesh':mi, 'levels':[]}

@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridReflectionMath.h"
 #include "LumaWeaveHybridLightingDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridReflectionReceiver {
  float positionMax[4],normalRoughness[4],viewEpsilon[4],randomBias[4]; // xi.xy, origin bias z
 };
@@ -34,11 +34,11 @@ layout(std140,binding=8) uniform Params{uint count;uint p0,p1,p2;};
 )S")+hybridReflectionGLSL()+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+hybridReflectionRayBody+"}";
 }
 inline std::string hybridReflectionRaysMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 struct Receiver{float4 positionMax,normalRoughness,viewEpsilon,randomBias;};
 struct Ray{float4 originMax,directionEpsilon;};
-)S"))+hybridReflectionMetal()+AIVERSE_MSL_SOURCE(R"S(
+)S"))+hybridReflectionMetal()+NEMI_MSL_SOURCE(R"S(
 #define vec3 float3
 #define vec4 float4
 kernel void reflectionRays(const device Receiver* receivers [[buffer(0)]],device Ray* rays [[buffer(1)]],device float4* samples [[buffer(2)]],constant uint4& p [[buffer(8)]],uint i [[thread_position_in_grid]]){

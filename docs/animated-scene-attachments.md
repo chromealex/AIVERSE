@@ -1,4 +1,4 @@
-# AIVERSE MotionWeave — independently animated child attachments
+# Nemi MotionWeave — independently animated child attachments
 
 **Stage 161.** A child attached to a parent skeleton can now be either:
 
@@ -58,18 +58,18 @@ static attachment path.
 
 // SceneAttachmentHost already has a live cosmetic World, stable
 // scene/object/child keys and a published parent appearance/Model.
-aiverse::view::AnimatedSceneAttachmentSources animated;
-using ChildInput=aiverse::view::AnimatedSceneAttachmentSources::Input;
+nemi::view::AnimatedSceneAttachmentSources animated;
+using ChildInput=nemi::view::AnimatedSceneAttachmentSources::Input;
 std::vector<ChildInput> inputs{
   {{sceneId, "hero-42", "lantern"}, publishedLanternAppearance, {}}
 };
 
-aiverse::view::AnimatedSceneAttachmentSources::Statistics stats;
+nemi::view::AnimatedSceneAttachmentSources::Statistics stats;
 std::string error;
 if(animated.sync(sceneHost, provider.resources(), inputs,
                  dt, stats, &error)) {
   // The parent Animator/Graph has ALREADY evaluated a pose and bone matrices.
-  aiverse::view::AnimatedSceneAttachmentSources::Prepared child;
+  nemi::view::AnimatedSceneAttachmentSources::Prepared child;
   if(animated.prepare(sceneHost, provider.resources(),
        {sceneId, "hero-42", "lantern"}, parentModelDraw,
        parentNodeWorldMatrices, child, &error)) {
@@ -117,7 +117,7 @@ parent/child source retirement; a CPU ModelReadLease is not a GPU fence.
 
 ## Studio
 
-AIVERSE Studio's `MotionWeave — Attachments` window now exposes
+Nemi Studio's `MotionWeave — Attachments` window now exposes
 **Independent animation** and **Child AnimationGraph file** per child.
 During `Reimport & Publish`, it imports the real child Model and compiles
 its authored graph through the existing `AppearanceAssetRegistry`

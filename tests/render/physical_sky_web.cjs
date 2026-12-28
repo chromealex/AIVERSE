@@ -1,4 +1,4 @@
-// Run through tests/site_web_demos.py with AIVERSE_SKY_WEB_DIR pointing at
+// Run through tests/site_web_demos.py with NEMI_SKY_WEB_DIR pointing at
 // the built demo. Read actual WebGL pixels, independent of status labels.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -6,7 +6,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const root = process.env.AIVERSE_SKY_WEB_DIR;
+const root = process.env.NEMI_SKY_WEB_DIR;
 const files = {
   '/': 'text/html',
   '/viewer.js': 'text/javascript',

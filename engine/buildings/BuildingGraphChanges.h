@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 // Independent consumers can coexist. A graph owner registers only the
 // domains it actually supports; these are not interchangeable graph APIs.
@@ -220,4 +220,4 @@ inline BuildingGraphChangeRouter::Consumer buildingNavInvalidator(nav::Mesh& mes
         return true;
     };
 }
-} // namespace aiverse::building
+} // namespace nemi::building

@@ -2,19 +2,19 @@
 // parameters, clamping), joint clip channels (pivot stays fixed, keys subdivided), joint list and edits, Lua, the range
 // sweep (lid closing into its box is blocked, opening is free) with the CPU reference kernel, and, with the physics owner
 // built, the exported Box3D scene: a lid on a limited hinge falls shut, a drawer on a spring slider settles at its target.
-#include <aiverselib/modeling/Joints.h>
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Joints.h>
+#include <nemilib/modeling/Modeling.h>
 #include <cmath>
 #include <functional>
 #include <iostream>
-#ifdef AIVERSE_MODELING_TEST_BOX3D
+#ifdef NEMI_MODELING_TEST_BOX3D
 #include "engine/physics/World.h"
 #endif
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;
@@ -201,7 +201,7 @@ int main() {
             check(std::fabs(hinge["axis"][0].toDouble() + 1) < 1e-5, "world hinge axis");
             check(phys["joints"][2]["a"].str() == "chest.drawer", "the knob hangs on the drawer body");
             check(phys["groups"]["chest.root"].size() == 1, "base alone in the root group");
-#ifdef AIVERSE_MODELING_TEST_BOX3D
+#ifdef NEMI_MODELING_TEST_BOX3D
             auto scene = Json::object();
             scene.set("bodies", phys["bodies"]);
             scene.set("joints", phys["joints"]);

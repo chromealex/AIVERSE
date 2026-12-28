@@ -13,7 +13,7 @@
 #pragma comment(lib, "ws2_32.lib")   // MinGW links ws2_32 through CMake
 #endif
 using socklen_t = int;
-#define AIVERSE_CLOSE closesocket
+#define NEMI_CLOSE closesocket
 static void netInit() { static bool done = false; if (!done) { WSADATA d; WSAStartup(MAKEWORD(2, 2), &d); done = true; } }
 static void setNonBlocking(intptr_t fd) { u_long m = 1; ioctlsocket(SOCKET(fd), FIONBIO, &m); }
 static bool wouldBlock() { return WSAGetLastError() == WSAEWOULDBLOCK; }
@@ -27,7 +27,7 @@ static bool wouldBlock() { return WSAGetLastError() == WSAEWOULDBLOCK; }
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#define AIVERSE_CLOSE ::close
+#define NEMI_CLOSE ::close
 static void netInit() {}
 static void setNonBlocking(intptr_t fd) { fcntl(int(fd), F_SETFL, fcntl(int(fd), F_GETFL, 0) | O_NONBLOCK); }
 static bool wouldBlock() { return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINPROGRESS; }
@@ -37,7 +37,7 @@ static bool wouldBlock() { return errno == EAGAIN || errno == EWOULDBLOCK || err
 #define MSG_NOSIGNAL 0
 #endif
 
-namespace aiverse::editor::net {
+namespace nemi::editor::net {
 
 namespace {
 bool sendAll(intptr_t fd, const std::string& data) {
@@ -70,13 +70,13 @@ bool httpRequestLine(const std::string& line) {
     return false;
 }
 std::filesystem::path agentLinkDir() {
-    if (const char* d = std::getenv("AIVERSE_AGENT_LINK_DIR"); d && *d) return d;
+    if (const char* d = std::getenv("NEMI_AGENT_LINK_DIR"); d && *d) return d;
     const char* home = std::getenv("HOME");
 #if defined(_WIN32)
     if (!home || !*home) home = std::getenv("USERPROFILE");
 #endif
     if (!home || !*home) return {};
-    return std::filesystem::path(home) / ".aiverse" / "agent-link";
+    return std::filesystem::path(home) / ".nemi" / "agent-link";
 }
 bool writeOwnerOnly(const std::filesystem::path& path, const std::string& text) {
     std::error_code ec;
@@ -143,9 +143,9 @@ bool tokenEquals(const std::string& a, const std::string& b) {
 LineServer::~LineServer() { close(); }
 
 void LineServer::close() {
-    for (auto& c : conns_) AIVERSE_CLOSE(c.fd);
+    for (auto& c : conns_) NEMI_CLOSE(c.fd);
     conns_.clear();
-    if (fd_ >= 0) AIVERSE_CLOSE(fd_);
+    if (fd_ >= 0) NEMI_CLOSE(fd_);
     if (tokenPublished_) {
         // remove only our own file (another editor may have taken the port since)
         std::string onDisk;
@@ -162,7 +162,7 @@ void LineServer::close() {
 
 void LineServer::drop(int client) {
     for (size_t i = 0; i < conns_.size(); ++i)
-        if (int(conns_[i].fd) == client) { AIVERSE_CLOSE(conns_[i].fd); conns_.erase(conns_.begin() + long(i)); return; }
+        if (int(conns_[i].fd) == client) { NEMI_CLOSE(conns_[i].fd); conns_.erase(conns_.begin() + long(i)); return; }
 }
 
 void LineServer::setAuthenticated(int client) {
@@ -191,9 +191,9 @@ bool LineServer::listen(int port) {
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&yes), sizeof yes);
 #endif
     sockaddr_in a = loopback(port);
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || ::listen(fd, 4) != 0) { AIVERSE_CLOSE(fd); return false; }
+    if (::bind(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0 || ::listen(fd, 4) != 0) { NEMI_CLOSE(fd); return false; }
     socklen_t size = sizeof a;
-    if (::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &size) != 0) { AIVERSE_CLOSE(fd); return false; }
+    if (::getsockname(fd, reinterpret_cast<sockaddr*>(&a), &size) != 0) { NEMI_CLOSE(fd); return false; }
     setNonBlocking(fd);
     fd_ = fd;
     port_ = ntohs(a.sin_port);
@@ -218,7 +218,7 @@ std::vector<LineServer::Msg> LineServer::poll() {
         intptr_t c = intptr_t(::accept(fd_, nullptr, nullptr));
         if (c < 0) break;
         setNonBlocking(c);
-        if(nextIdentity_>=(uint64_t{1}<<62)){AIVERSE_CLOSE(c);continue;}
+        if(nextIdentity_>=(uint64_t{1}<<62)){NEMI_CLOSE(c);continue;}
         conns_.push_back({c,{},false,nextIdentity_++});
     }
     char buf[65536];
@@ -247,7 +247,7 @@ std::vector<LineServer::Msg> LineServer::poll() {
         }
         if (!bad && conns_[i].in.size() > kMaxLineBytes) bad = true;
         if (bad) { out.resize(first); closed = true; }   // nothing from a rejected client is handled
-        if (closed) { AIVERSE_CLOSE(conns_[i].fd); conns_.erase(conns_.begin() + long(i)); }
+        if (closed) { NEMI_CLOSE(conns_[i].fd); conns_.erase(conns_.begin() + long(i)); }
         else ++i;
     }
     return out;
@@ -260,7 +260,7 @@ void LineServer::send(int client, const std::string& line) {
 LineClient::~LineClient() { close(); }
 
 void LineClient::close() {
-    if (fd_ >= 0) AIVERSE_CLOSE(fd_);
+    if (fd_ >= 0) NEMI_CLOSE(fd_);
     fd_ = -1;
     buf_.clear();
 }
@@ -273,15 +273,15 @@ bool LineClient::connect(int port, int timeoutMs) {
     sockaddr_in a = loopback(port);
     setNonBlocking(fd);
     int r = ::connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a);
-    if (r != 0 && !wouldBlock()) { AIVERSE_CLOSE(fd); return false; }
+    if (r != 0 && !wouldBlock()) { NEMI_CLOSE(fd); return false; }
     if (r != 0) {
         fd_set w; FD_ZERO(&w); FD_SET(fd, &w);
         timeval tv{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
-        if (::select(int(fd + 1), nullptr, &w, nullptr, &tv) <= 0) { AIVERSE_CLOSE(fd); return false; }
+        if (::select(int(fd + 1), nullptr, &w, nullptr, &tv) <= 0) { NEMI_CLOSE(fd); return false; }
         int err = 0;
         socklen_t len = sizeof err;
         getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&err), &len);
-        if (err != 0) { AIVERSE_CLOSE(fd); return false; }
+        if (err != 0) { NEMI_CLOSE(fd); return false; }
     }
     fd_ = fd;
     return true;
@@ -311,4 +311,4 @@ bool LineClient::recv(std::string& line, int timeoutMs) {
     }
 }
 
-} // namespace aiverse::editor::net
+} // namespace nemi::editor::net

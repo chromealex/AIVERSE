@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 // The caller's PHYSIS/character-controller owner must sweep the complete
 // actor shape along [from,to], accounting for risers, ceilings, railings,
@@ -124,4 +124,4 @@ private:
     bool active_=false;
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

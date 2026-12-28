@@ -9,8 +9,8 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::client {
-namespace mdi = aiverse::lib::gameplay::inputflow;
+namespace nemi::client {
+namespace mdi = nemi::lib::gameplay::inputflow;
 class MarkupDrawingInput {
 public:
     using Event=platform::Event;
@@ -226,4 +226,4 @@ private:
         auto old=Gesture{Phase::Cancel,frame_,last_};owner_.reset();return old;
     }
 };
-} // namespace aiverse::client
+} // namespace nemi::client

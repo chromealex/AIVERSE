@@ -15,7 +15,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 std::string lower(std::string s){for(auto& c:s)c=char(std::tolower((unsigned char)c));return s;}
 // glTF importers append "_<index>" / ".001" to duplicate node names.

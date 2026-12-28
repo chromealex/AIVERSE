@@ -2,7 +2,7 @@
 
 Boss fights, telegraphed area attacks, status effects, add waves, personal boss windows and mob behaviour on
 real units of the RTS simulation (Drone Fall port). The decisions come from the `boss-encounters` library
-package (`libraries/include/aiverselib/mechanics/{Telegraphs,StatusEffects,BossEncounter,BossSchedule,MobBehaviour}.h`,
+package (`libraries/include/nemilib/mechanics/{Telegraphs,StatusEffects,BossEncounter,BossSchedule,MobBehaviour}.h`,
 [mechanics-packages.md § Boss encounters](mechanics-packages.md)); `modules/rts/RtsEncounters.*` owns the bodies:
 orders, damage, statuses, spawning, events, saves. Sample: `templates/boss_arena` ("Golem Pit": a top-down hero
 against a three-phase golem with adds and crawler packs).
@@ -170,7 +170,7 @@ randomness from `sim.rng()`. Games without the block keep their checksums and sa
 system before `raid` / `death`, speed stat hook, hash), `Save.cpp` (io), `Combat.cpp` (`castAbility` ->
 `onAbility`), `ComputerPlayer.cpp` (monster players skipped), `Script.cpp` (event names), `ScriptApi.cpp` /
 `ScriptInternal.h` (`encounters` table + reference), `apps/client/GameClient.cpp` (ground decals),
-`CMakeLists.txt` (sources, `AIVERSE::lib_boss_encounters`), `tests/tests.cpp` (include).
+`CMakeLists.txt` (sources, `NEMI::lib_boss_encounters`), `tests/tests.cpp` (include).
 
 When a boss phase spawns reinforcements, the encounter continues to update the same boss entity on the spawn tick. The boss's stopping and facing decisions are included in deterministic replay and restore checks across that transition.
 

@@ -9,7 +9,7 @@
 #include <fstream>
 #include <random>
 
-namespace aiverse::client {
+namespace nemi::client {
 struct MatchFile {
     std::string map, setup, simulation;
     uint64_t seed = 0, contentHash = 0;
@@ -141,4 +141,4 @@ private:
     static constexpr size_t maxBytes=256u<<20;
     static const char* suffix(bool replay) { return replay ? ".avreplay" : ".avsave"; }
 };
-} // namespace aiverse::client
+} // namespace nemi::client

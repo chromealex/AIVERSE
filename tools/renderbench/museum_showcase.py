@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the AIVERSE museum: a walkable renderbench scene.
+"""Generate the Nemi museum: a walkable renderbench scene.
 
 A round atrium (radius 11 m) open to the sky through an oculus, with a spiral ramp climbing
 2.5 turns along the wall. Five themed halls branch off the ramp, one per half turn, and a
@@ -10,7 +10,7 @@ terrace closes the ramp at the top. A sign at every entrance says what the hall 
   hall 3  (4.50 m)  dynamic GI (Cornell)    terrace (11.25 m) atrium: volumetric light, TerraWeave
 
 The TerraWeave tree and grass in the atrium are exported by the engine's own
-aiverse_terraweave_vegetation tool (see demos/museum/run.command); this script writes the
+nemi_terraweave_vegetation tool (see demos/museum/run.command); this script writes the
 ground snapshot for it and leaves a placeholder entry in scene.json that run.command fills.
 
 Usage: python3 museum_showcase.py <output-folder> [--no-strata]
@@ -30,13 +30,13 @@ from PIL import Image, ImageDraw, ImageFont
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "museum")
 WITH_STRATA = "--no-strata" not in sys.argv[2:]
 # Optional hardware ray-traced reflections (PRISMA rayTracedReflections, hybrid: SSR first, rays where SSR
-# misses, then box probes / environment). Off by default; on with --rt or AIVERSE_MUSEUM_RT=1. Devices
+# misses, then box probes / environment). Off by default; on with --rt or NEMI_MUSEUM_RT=1. Devices
 # without ray tracing report the effect inactive and render exactly the scene without it.
 # shadowRays: the sun at reflection hits is occluded by a TLAS ray; without it every indoor hit is sunlit
 # (hall 4 floor: reflected walls ~9x the raster walls; with it 1.06x, lavapipe).
 # glass: the glass cases / panes appear in the floor reflections (rt/shading-complete); hitAo: reflected walls are
 # darkened at contacts like the SSAO-darkened raster walls (hall 4 with SSAO: 1.14 -> 1.05, lavapipe).
-WITH_RT = "--rt" in sys.argv[2:] or os.environ.get("AIVERSE_MUSEUM_RT", "") == "1"
+WITH_RT = "--rt" in sys.argv[2:] or os.environ.get("NEMI_MUSEUM_RT", "") == "1"
 sys.argv = [sys.argv[0], str(OUT)]          # material_showcase reads its output folder from argv
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import material_showcase as ms               # noqa: E402  (shared textures and primitives)
@@ -158,7 +158,7 @@ def sign_texture(name, title, lines, accent):
     y = 230
     for line in lines:
         d.text((80, y), line, font=small, fill=(200, 204, 210)); y += 76
-    d.text((80, H - 90), "AIVERSE · native renderbench", font=ImageFont.truetype(str(FONT_REG), 34), fill=(120, 126, 134))
+    d.text((80, H - 90), "Nemi · native renderbench", font=ImageFont.truetype(str(FONT_REG), 34), fill=(120, 126, 134))
     ms.TEX.mkdir(parents=True, exist_ok=True)
     img.save(ms.TEX / f"sign_{name}.png", optimize=True)
     return f"textures/sign_{name}.png"
@@ -260,7 +260,7 @@ def write_dense_gltf(path, v, f, material):
     lv, ln = len(v) * 12, len(n) * 12
     path.parent.mkdir(parents=True, exist_ok=True)
     path.with_suffix(".bin").write_bytes(blob)
-    g = {"asset": {"version": "2.0", "generator": "AIVERSE museum_showcase.py"}, "scene": 0,
+    g = {"asset": {"version": "2.0", "generator": "Nemi museum_showcase.py"}, "scene": 0,
          "scenes": [{"nodes": [0]}], "nodes": [{"name": path.stem, "mesh": 0}],
          "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0}]}],
          "materials": [material],
@@ -355,7 +355,7 @@ class Scene:
             total += len(idx) // 3
         bin_name = path.with_suffix(".bin").name
         path.with_suffix(".bin").write_bytes(bytes(blob))
-        g = {"asset": {"version": "2.0", "generator": "AIVERSE tools/renderbench/museum_showcase.py"},
+        g = {"asset": {"version": "2.0", "generator": "Nemi tools/renderbench/museum_showcase.py"},
              "extensionsUsed": ["KHR_materials_emissive_strength"],
              "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
              "materials": self.materials, "images": [{"uri": u} for u in self.images], "textures": self.textures,
@@ -570,7 +570,7 @@ def terra_ground_material():
     """Decode terrain layer weights with the optional PBR pack or the built-in landscape palette."""
     import shutil
     import terra_ground_graph
-    src = os.environ.get("AIVERSE_MUSEUM_TERRAIN_PBR", "")
+    src = os.environ.get("NEMI_MUSEUM_TERRAIN_PBR", "")
     if not src or not all(os.path.isfile(os.path.join(src, f)) for f in TERRAIN_PBR):
         terra_ground_graph.write(OUT / "terra-ground-graph.json")
         return {"graph": "terra-ground-graph.json"}
@@ -817,7 +817,7 @@ def build(with_strata=True):
                      "rocky islands rising from the ocean."], (120, 190, 240)),
         "sky": ("Rooftop Sky", ["PRISMA renders the sky and clouds.", "Look through the oculus into the atrium below.",
                 "NEREID renders the ocean around the islands."], (120, 190, 240)),
-        "welcome": ("AIVERSE Museum", ["Click to capture the mouse. Use WASD to walk.", "Hold Shift to run. Press Space to jump.",
+        "welcome": ("Nemi Museum", ["Click to capture the mouse. Use WASD to walk.", "Hold Shift to run. Press Space to jump.",
                     "F to fly, E/Q to rise or descend, Esc to release."], (240, 240, 240)),
     }
 
@@ -1235,7 +1235,7 @@ def build(with_strata=True):
 
 
 def ground_snapshot():
-    """Authoring snapshot for aiverse_terraweave_vegetation: a flat 9 x 9 m bed at y = 0.30.
+    """Authoring snapshot for nemi_terraweave_vegetation: a flat 9 x 9 m bed at y = 0.30.
     The grass must stay inside the planter (soil radius 4.30 m, see museum_arch.planter): blade roots
     spread up to the tuft radius (24 cm) from a tuft centre and the tips sweep and lean up to ~35 cm
     outwards, and the cover field is interpolated bilinearly between grid points. So tuft centres end
@@ -1385,7 +1385,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
             "effects": [
                 # Keep contact darkening close to the plinths and avoid grazing-angle self-occlusion.
                 {"type": "ambientOcclusion", "radius": 0.42, "intensity": 1.0, "power": 1.1, "bias": 0.075},
-                # Eye adaptation (dark room): GPU metering runs only with AIVERSE_PRISMA_AUTO_EXPOSURE=1
+                # Eye adaptation (dark room): GPU metering runs only with NEMI_PRISMA_AUTO_EXPOSURE=1
                 # (run.command sets it for walk/tour); slow to adapt to the dark, faster back to light.
                 {"type": "autoExposure", "keyValue": 0.18, "minEV": -2.0, "maxEV": 3.5, "speedUp": 0.9,
                  "speedDown": 2.2, "compensation": -0.3, "centerWeight": 0.4, "centerRadius": 0.45,
@@ -1422,7 +1422,7 @@ def recipe(tris_arch, lights, cameras, with_strata, switches=(), halls=(), extra
         },
         "materialQuality": "high",
         "walk": {"streamDuringStartup": True, "start": [0.0, 0.05, 7.2], "yawDegrees": 180, "eyeHeight": 1.65, "walkSpeed": 3.2, "runSpeed": 6.5,
-                 # AIVERSE_WALK_AUTOPILOT=1 (run.command walktest): around the sign and the planter, up the ramp into hall 2.
+                 # NEMI_WALK_AUTOPILOT=1 (run.command walktest): around the sign and the planter, up the ramp into hall 2.
                  "autopilot": {"waypoints": autopilot_route()},
                  # Light switches at every room entrance (interaction implemented by walk mode):
                  # lights = pointLights[].id, emissive = glTF nodes (model file + node name) to dim.

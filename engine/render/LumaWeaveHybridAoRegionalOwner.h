@@ -7,7 +7,7 @@
 #include "LumaWeaveHybridAoAlphaGather.h"
 #include <limits>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridAoRegionalStats {
  uint32_t cachedChunks{},reusedChunks{},builtChunks{},evictedChunks{};
  uint32_t mortonRebuiltChunks{},refittedChunks{},mergeRounds{};

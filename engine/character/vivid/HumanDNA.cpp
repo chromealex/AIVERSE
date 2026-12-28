@@ -9,7 +9,7 @@
 #include <string_view>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 void limit(float value,float lo,float hi,const char* field) {
     if(!std::isfinite(value)||value<lo||value>hi)
@@ -330,4 +330,4 @@ HumanDNA HumanDNA::preset(std::string_view which) {
     } else throw std::invalid_argument("VIVID unknown DNA preset");
     dna.validate();return dna;
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

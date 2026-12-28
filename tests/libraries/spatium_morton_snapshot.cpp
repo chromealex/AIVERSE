@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-using namespace aiverse::spatial;
+using namespace nemi::spatial;
 using R=MortonSnapshotRoute;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM snapshot policy failure\n";std::exit(1);}}
 int main(){

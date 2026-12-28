@@ -2,7 +2,7 @@
 #include "ByteStream.h"
 #include "engine/net/Socket.h"
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 
 std::unique_ptr<ByteStream> ByteStream::connect(const std::string &host, uint16_t port, bool tls,
                                                 const TlsConfig &cfg, const std::vector<std::string> &alpn,
@@ -132,5 +132,5 @@ ByteStream::State ByteStream::poll(uint64_t now) {
     return state_;
 }
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail
 #endif

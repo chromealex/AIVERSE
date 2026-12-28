@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // One source fragment for Metal and GLSL. Callers explicitly choose the
 // historical depth convention; no change to transforms or output ABI.
@@ -49,4 +49,4 @@ inline std::string homogeneousClipShader(bool metal){
     return source;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

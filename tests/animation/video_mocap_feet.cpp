@@ -6,10 +6,10 @@
 #include <cstdio>
 #include <numbers>
 
-namespace aiverse::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
+namespace nemi::platform { bool readContentFile(const std::string&, std::string&) { return false; } }
 
-using namespace aiverse;
-using namespace aiverse::animation::capture;
+using namespace nemi;
+using namespace nemi::animation::capture;
 using render::float3;
 using render::quat;
 using J = CaptureJoint;

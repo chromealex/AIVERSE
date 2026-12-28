@@ -1,7 +1,7 @@
 #pragma once
 #include <string>
 #include <cstdint>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) GpuSpatialRadianceQuery {
  float position[4]{}; // xyz grid local, w validity
  float normal[4]{}; // xyz grid local, w normal validity

@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfGeometryRegistry.h"
 #include <memory>
 #include <unordered_map>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfEcsGeometrySnapshot {
  uint64_t world{},tick{};
  std::vector<SdfGeometryEntry> entries;

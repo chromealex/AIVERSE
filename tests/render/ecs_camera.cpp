@@ -1,10 +1,10 @@
-// CPU-only AIVERSE LENS camera ECS contract, no GPU or genre modules.
+// CPU-only Nemi LENS camera ECS contract, no GPU or genre modules.
 #include "engine/render/EcsCameraRender.h"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 
-using namespace aiverse;
+using namespace nemi;
 
 static void require(bool ok, const char* what) {
     if (!ok) throw std::runtime_error(what);
@@ -69,5 +69,5 @@ int main() {
     require(!render::resolveEcsCamera(source,main,first), "stale entity generation");
     require(render::visitEcsCameras(source,[](const auto&){})==1,
             "destroyed camera must not render");
-    std::cout << "AIVERSE LENS ECS camera contract passed\n";
+    std::cout << "Nemi LENS ECS camera contract passed\n";
 }

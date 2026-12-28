@@ -10,7 +10,7 @@
     "apps/studio-native/StudioScene.cpp",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
-    "skills/world/aiverse-terra-vegetation/SKILL.md"
+    "skills/world/nemi-terra-vegetation/SKILL.md"
   ],
   "traits": {
     "editable": false,
@@ -45,9 +45,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/world/aiverse-terra-vegetation/SKILL.md documents the retained preview tiles, trunk bounds in an isolated SpatialWorld, the forestTiles/forestTrunks/forestTrunkInSight report and that game hosts pin simulation tiles separately. Skill catalog check passed on d298efd79.",
+      "note": "skills/world/nemi-terra-vegetation/SKILL.md documents the retained preview tiles, trunk bounds in an isolated SpatialWorld, the forestTiles/forestTrunks/forestTrunkInSight report and that game hosts pin simulation tiles separately. Skill catalog check passed on d298efd79.",
       "evidence": [
-        "skills/world/aiverse-terra-vegetation/SKILL.md",
+        "skills/world/nemi-terra-vegetation/SKILL.md",
         "docs/evidence/feature-gate-skill-catalog-d298efd79.log.txt"
       ]
     },
@@ -128,7 +128,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terra-vegetation"
+      "nemi-terra-vegetation"
     ],
     "mcp_tools": [],
     "studio_panels": [],

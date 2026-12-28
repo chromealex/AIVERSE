@@ -18,7 +18,7 @@ existing surface API. Never silently cast centimetres into old map units.
 
 ## Phase 1 API
 
-Namespace: `aiverse::terraweave`.
+Namespace: `nemi::terraweave`.
 
 - `heightAtCm(TerrainSettings, worldXcm, worldZcm) -> int32_t`: signed terrain elevation in cm.
 - `climateAt(TerrainSettings, BiomeSettings, xCm, zCm) -> ClimateSample`: temperature,
@@ -42,7 +42,7 @@ Sample (C++20; no renderer or RTS dependency):
 
 ```cpp
 #include "engine/world/TerraWeave.h"
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 TerrainSettings terrain;
 BiomeSettings climate;
@@ -106,8 +106,8 @@ a stable removal record, replicated and hashed by the game's simulation owner.
 ## Tests
 
 ```sh
-cmake -S . -B build/terraweave-test -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/terraweave-test --target aiverse_terraweave_test -j
+cmake -S . -B build/terraweave-test -DNEMI_BUILD_TESTS=ON
+cmake --build build/terraweave-test --target nemi_terraweave_test -j
 ctest --test-dir build/terraweave-test --output-on-failure -R '^terraweave$'
 ```
 
@@ -139,7 +139,7 @@ This is independent of any genre, and a native C++ module can include it.
 
 ```cpp
 #include "engine/world/TerraWeaveArborMesh.h"
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 TreeProfile oak;
 oak.speciesId = 1001;
@@ -186,7 +186,7 @@ organizer that does **not** add one ECS entity per grass blade or tree.
 
 ```cpp
 #include "engine/world/TerraWeaveFlora.h"
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 FloraView view;
 view.cameraXcm = cameraXcm;
 view.cameraZcm = cameraZcm;
@@ -233,10 +233,10 @@ adapter into the pre-existing `render::Model` and its
 
 ```cpp
 #include "engine/render/TerraWeaveModelAdapter.h"
-auto tree = aiverse::terraweave::makeArborModel(profile, instance.key);
+auto tree = nemi::terraweave::makeArborModel(profile, instance.key);
 // On the render-owning thread:
-aiverse::render::prepareModelUpload(*tree);
-aiverse::render::uploadModel(device, *tree);
+nemi::render::prepareModelUpload(*tree);
+nemi::render::uploadModel(device, *tree);
 ```
 
 The adapter builds explicit High/Medium/Low mesh variants in a single
@@ -255,7 +255,7 @@ scene draw submission remain unfinished.
 
 `tests/terraweave_model_test.cpp` checks three LOD meshes,
 range/index correctness, bounds, and stable topology. It links
-`aiverse_models`; the target `aiverse_terraweave_model_test` and
+`nemi_models`; the target `nemi_terraweave_model_test` and
 CTest `terraweave_model` are registered in CMake.
 All four TerraWeave test targets explicitly undefine `NDEBUG`
 on GCC/Clang so their assertions execute in Release builds.
@@ -278,12 +278,12 @@ throws instead of corrupting map heights. Offset/spacing can be configured.
 `apps/editor/core/TerraWeaveMapAdapter.h` provides:
 ```cpp
 #include "apps/editor/core/TerraWeaveMapAdapter.h"
-aiverse::editor::bakeTerraWeaveTerrain(
+nemi::editor::bakeTerraWeaveTerrain(
     mapDoc, terrainSettings, {0, 0, 100});
 // For intentional regeneration replacing authored corner data:
-aiverse::editor::bakeTerraWeaveTerrain(
+nemi::editor::bakeTerraWeaveTerrain(
     mapDoc, terrainSettings, {0, 0, 100},
-    aiverse::editor::TerraWeaveExistingTerrain::ReplaceExplicitly);
+    nemi::editor::TerraWeaveExistingTerrain::ReplaceExplicitly);
 ```
 
 The editor adapter writes through `MapDoc::beginEdit()` and
@@ -303,7 +303,7 @@ is not yet exercised end-to-end in a running editor.
 ## Stage 2f — shared forest model submission adapter (CPU / RHI bridge)
 
 `engine/render/TerraWeaveForestAdapter.h` exposes
-`aiverse::terraweave::ArborForestAdapter`. It bridges deterministic
+`nemi::terraweave::ArborForestAdapter`. It bridges deterministic
 `FloraBatch` instances to the **existing** `render::Renderer3D::drawModel`
 path. It does not own or replace Renderer3D, ECS, streaming or shaders.
 
@@ -334,7 +334,7 @@ Minimal native / host render integration sketch:
 
 ```cpp
 #include "engine/render/TerraWeaveForestAdapter.h"
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 ArborForestAdapter forest;
 TreeProfile pine;
@@ -975,7 +975,7 @@ owns this automatically for an opted-in manifest.
   and actual GPU measurements.
 
 Tests added: `tests/terraweave_horizon_test.cpp`
-(`aiverse_terraweave_horizon_test`, CTest `terraweave_horizon`).
+(`nemi_terraweave_horizon_test`, CTest `terraweave_horizon`).
 Tests cover deterministic baking, atlas contents, card/terrain mesh
 bounds, topology and budget, invalid settings, and constructing the
 async host without an initialized GPU. **Tests are authored but not
@@ -1259,11 +1259,11 @@ valid TWH2 archives are skipped; wrong settings/version/CRC/missing
 assets are regenerated. The tool never accesses the GPU or
 authoritative ECS.
 
-`aiverse_horizon_bake` is a host-only CMake target built with
-`AIVERSE_BUILD_TOOLS=ON`, disabled for Emscripten. Example:
+`nemi_horizon_bake` is a host-only CMake target built with
+`NEMI_BUILD_TOOLS=ON`, disabled for Emscripten. Example:
 
 ```sh
-aiverse_horizon_bake \
+nemi_horizon_bake \
   --manifest content/world.json \
   --out content/world/horizon-cache \
   --cells -4 -4 4 4
@@ -1634,7 +1634,7 @@ forest remain in the same standard GPU Model.
 **Archive format:** TWH3 (version/magic 3) stores both global
 slopes and skirt depth; its fingerprint also changes to reflect
 the new lattice. Previous TWH1/TWH2 binaries are deliberately
-rejected. Use `aiverse_horizon_bake` to rebuild static-world
+rejected. Use `nemi_horizon_bake` to rebuild static-world
 `.twh` assets or rely on the existing runtime regeneration
 fallback. Earlier TWH1/TWH2 references in this document describe
 historical stages, **not the current on-disk format**.
@@ -1731,7 +1731,7 @@ byte-per-cell near-ground ownership map;
 its fingerprint includes
 `terrainGridSnapSteps` and inner lip depth.
 Old TWH1, TWH2 and TWH3 files are **not**
-compatible; rebuild with `aiverse_horizon_bake`
+compatible; rebuild with `nemi_horizon_bake`
 or allow the existing runtime worker fallback.
 Older sections of this document describing
 TWH1–TWH3 reflect past implementation phases.
@@ -1819,7 +1819,7 @@ now **TWH5**, not TWH4. The wire format stores bounded
 `nearClipRects` and `maxNearClipTriangles`; the
 generator fingerprint includes clip triangle budget
 and archive version. Existing TWH1–TWH4 assets must be
-regenerated with the offline `aiverse_horizon_bake`
+regenerated with the offline `nemi_horizon_bake`
 or the existing asynchronous runtime fallback.
 
 **Limits:** This is precise **horizontal X/Z coverage**
@@ -1884,7 +1884,7 @@ No measured GPU timings or screenshot-quality guarantees are implied.
 fingerprint. TWH6 includes a bounded count and Q16 X/Z + i32 near height
 per sample (20 bytes each; up to 4096 samples, ~80KiB before in-memory
 container overhead). Existing **TWH1–TWH5** files are incompatible and
-must be regenerated using `aiverse_horizon_bake` or the worker fallback.
+must be regenerated using `nemi_horizon_bake` or the worker fallback.
 The earlier TWH1–TWH5 sections in this document are retained as
 historical implementation phases, not current format guidance.
 
@@ -1943,7 +1943,7 @@ It adds the seam slope limit, normal blend percentage and
 per-bake slope-fallback flag to the binary payload.
 The fingerprint includes both configuration settings.
 Earlier TWH1–TWH6 `.twh` files are intentionally rejected
-and must be regenerated by `aiverse_horizon_bake` or the
+and must be regenerated by `nemi_horizon_bake` or the
 existing runtime fallback.
 
 **Known limits:** the default 2500 permille is a *guard for
@@ -2025,7 +2025,7 @@ table adds at most 48KiB of normal metadata compared
 to TWH7; no new GPU memory allocation is required
 beyond existing model vertex attributes. TWH1–TWH7
 archives are intentionally stale and should be
-rebaked with `aiverse_horizon_bake` or regenerated
+rebaked with `nemi_horizon_bake` or regenerated
 through the existing worker fallback. Old version
 sections below/above are historical only.
 
@@ -2165,7 +2165,7 @@ Use the **game's own deterministic simulation tick** — not wall-clock time —
 
 ```cpp
 #include "engine/world/TerraWeaveForestScene.h"
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 // Use an existing configured scene and a stable ID obtained from foliage.
 ForestTreeIdentity oak{stableTreeKey, 1001};
@@ -2209,7 +2209,7 @@ const std::vector<terraweave::RectCm>& vegetationClearings() const;
 Clearings are **signed world-centimetre half-open X/Z rectangles**, not RTS map-grid units. A game can use them to clear whole construction areas, timber harvest zones, or landscape patches (unlike the individual per-tree `ForestRegrowthSchedule` in Stage 24). All input rectangles must be nonempty and inside TerraWeave's `+/-kWorldLimitCm` extent; at most 4096 are accepted. The setter normalizes order and removes exact duplicates; passing an identical canonical set is a no-op. The returned list is suitable for caller-owned save/replication; the engine does **not** create authoritative gameplay events, collision edits, or a new save schema.
 
 ```cpp
-using aiverse::terraweave::RectCm;
+using nemi::terraweave::RectCm;
 worldScene.setVegetationClearings({
     RectCm{siteX0cm,siteZ0cm,siteX1cm,siteZ1cm}
 });
@@ -2261,7 +2261,7 @@ The engine now accepts a **host-owned seasonal appearance state**, not a built-i
 ```cpp
 #include "engine/world/TerraWeavePhenology.h"
 // A non-default fall/autumn profile; choose values in the host.
-aiverse::terraweave::CanopyPhenology autumn;
+nemi::terraweave::CanopyPhenology autumn;
 autumn.broadleafCoverPermille = 480;
 autumn.evergreenCoverPermille = 960;
 autumn.tintRPermille = 1350;
@@ -2302,7 +2302,7 @@ ForestLeanMilliDegrees forestTreeLean(
 Both wind components use signed **world X/Z centimetres per second**. A state is valid when the horizontal magnitude is no more than 5000cm/s (50m/s), `gustPermille` in 0..1000, `cycleTicks` in 8..4096 and `maxLeanMilliDegrees` in 0..3000. The helper computes a bounded integer triangle-wave phase using `mix64(stableTreeKey)`; each tree has a stable offset instead of the entire forest tilting in lockstep. The zero-wind default preserves identical model transforms.
 
 ```cpp
-aiverse::terraweave::ForestWindState wind;
+nemi::terraweave::ForestWindState wind;
 wind.xCmPerSec = 900;   // 9 m/s toward +X
 wind.zCmPerSec = -300;
 worldScene.setVegetationWind(wind);
@@ -2354,7 +2354,7 @@ Example (on the owning host/update thread):
 if(auto* forest = worldScene.forestScene()) {
     forest->setBranchPoseBudgetBytes(4u * 1024u * 1024u);
 }
-aiverse::terraweave::ForestWindState wind;
+nemi::terraweave::ForestWindState wind;
 wind.xCmPerSec=700;
 wind.gustPermille=450;
 wind.branchFlexPermille=850; // optional, 0 = whole-tree-only
@@ -2393,7 +2393,7 @@ This is a trusted engine-generated program, not a user-authored shader source in
 **API example:**
 
 ```cpp
-aiverse::terraweave::ForestWindState wind;
+nemi::terraweave::ForestWindState wind;
 wind.xCmPerSec = 650;
 wind.zCmPerSec = -250;
 wind.branchFlexPermille = 700; // 0 restores root-only sway
@@ -2412,7 +2412,7 @@ worldScene.setVegetationPresentationTick(gameplayTick);
 Native games/PHYSIS can publish one bounded, **immutable spatial wind snapshot** for near Arbor trees and far Horizon, without linking PHYSIS to the forest renderer. The new `engine/world/TerraWeaveWindField.h` defines `ForestWindField` as a regular X/Z lattice of `ForestWindSample {xCmPerSec,zCmPerSec,gustPermille}`, all in signed **world centimetres** and cm/sec. The caller owns sampling from its actual PHYSIS wind/weather field; TerraWeave performs only the render-side interpolation:
 
 ```cpp
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 auto mutableField=std::make_shared<ForestWindField>();
 mutableField->originXcm=-12800;
 mutableField->originZcm=-12800;
@@ -2557,7 +2557,7 @@ for active + outgoing crossfade GPU regions), `maxSparseRanges=8` and
 thread or directly on the optional `TerraWeaveHorizonScene`:
 
 ```cpp
-aiverse::terraweave::HorizonWindUploadPolicy policy;
+nemi::terraweave::HorizonWindUploadPolicy policy;
 policy.maxBytesPerUpdate = 256u * 1024u; // e.g. mobile: 256 KiB/update
 policy.maxSparseRanges = 4;              // <= 4 runs per region
 policy.fullFallbackPercent = 85;         // full range if >=85% dirty
@@ -2615,7 +2615,7 @@ Stage37 adds a separate **inactive cache** CPU budget via
 `<engine/world/TerraWeaveWindShadowCachePolicy.h>`:
 
 ```cpp
-aiverse::terraweave::HorizonWindShadowCachePolicy cpuPolicy{};
+nemi::terraweave::HorizonWindShadowCachePolicy cpuPolicy{};
 cpuPolicy.maxCachedShadowBytes=1u*1024u*1024u;
 worldScene.setVegetationHorizonWindShadowCachePolicy(cpuPolicy);
 auto configured=worldScene.vegetationHorizonWindShadowCachePolicy();
@@ -2694,7 +2694,7 @@ remain unchanged.
 Use the public **Stage37** policy from a native project:
 
 ```cpp
-aiverse::terraweave::HorizonWindShadowCachePolicy policy;
+nemi::terraweave::HorizonWindShadowCachePolicy policy;
 policy.maxCachedShadowBytes=2u*1024u*1024u;
 policy.compressCachedShadows=true;  // Stage38 optional; default false
 worldScene.setVegetationHorizonWindShadowCachePolicy(policy);
@@ -2820,7 +2820,7 @@ terrain geometry and wind field distribution and need device QA.
 ### Native project API
 
 ```cpp
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 worldScene.setVegetationHorizonPresentationQualityPreset(
     HorizonPresentationQualityPreset::Mobile);
 
@@ -2898,7 +2898,7 @@ supplies measured CPU and/or completed GPU frame times in **microseconds**,
 with a monotonically increasing frame index:
 
 ```cpp
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 HorizonAdaptiveQualityConfig adaptive;
 adaptive.enabled=true;
 adaptive.minimum=HorizonPresentationQualityPreset::Mobile;
@@ -3179,7 +3179,7 @@ feedback. Samples use signed integer centimetres and Q16 arithmetic. It is a
 stateless generation profile, not a hydraulic erosion or rock-physics solver.
 Peak support, shear, height and valley protection retain their existing bounds.
 
-The native `aiverse_terraweave_landscape` exporter accepts each peak's
+The native `nemi_terraweave_landscape` exporter accepts each peak's
 `"morphology":"ridged_massif"`, `"cragged_massif"` or `"legacy"`. Unknown names reject.
 `CraggedMassif` retains the same bounded support while moving modest relief to
 one-third-radius scales with .42 octave amplitude rolloff and a higher broad
@@ -3190,8 +3190,8 @@ its broad mountain range behind the forest area, with 128 terrain tiles and an
 explicit NEREID river. Export to a new directory on the external build drive:
 
 ```sh
-aiverse_terraweave_landscape --recipe examples/terraweave/alpine-valley.json \
-  --out NEW_PACK --materials "$(python3 tools/pkg/aiverse_pkg.py fetch terrain-pbr)/textures"
+nemi_terraweave_landscape --recipe examples/terraweave/alpine-valley.json \
+  --out NEW_PACK --materials "$(python3 tools/pkg/nemi_pkg.py fetch terrain-pbr)/textures"
 python3 tests/terrain/check_landscape_export.py NEW_PACK
 ```
 

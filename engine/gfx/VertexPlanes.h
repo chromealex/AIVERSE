@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 // Attribute boundaries in a tightly packed record, including its end.
 // The plane for byte offset x begins at x * vertexCount.
 struct VertexPlanes {
@@ -32,4 +32,4 @@ struct VertexPlanes {
         }
     }
 };
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

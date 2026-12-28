@@ -188,18 +188,18 @@
     "examples/native/mechanics520/native/Workshop.cpp",
     "examples/native/mechanics520/online/allocate.json",
     "examples/native/mechanics520/rules.json",
-    "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h",
-    "libraries/include/aiverselib/mechanics/project/PhysicsActions.h",
-    "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
-    "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
-    "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
-    "libraries/include/aiverselib/mechanics/project/ProjectView.h",
-    "libraries/include/aiverselib/mechanics/project/TimeActions.h",
-    "libraries/include/aiverselib/mechanics/project/TimeView.h",
-    "libraries/include/aiverselib/world/ResonanceHost.h",
+    "libraries/include/nemilib/mechanics/portals-rewind/Palimpsest.h",
+    "libraries/include/nemilib/mechanics/project/PhysicsActions.h",
+    "libraries/include/nemilib/mechanics/project/PhysicsBindings.h",
+    "libraries/include/nemilib/mechanics/project/ProjectActions.h",
+    "libraries/include/nemilib/mechanics/project/ProjectMechanics.h",
+    "libraries/include/nemilib/mechanics/project/ProjectView.h",
+    "libraries/include/nemilib/mechanics/project/TimeActions.h",
+    "libraries/include/nemilib/mechanics/project/TimeView.h",
+    "libraries/include/nemilib/world/ResonanceHost.h",
     "site/manifest.json",
     "skills/catalog.json",
-    "skills/workflow/aiverse-project-mechanics/SKILL.md",
+    "skills/workflow/nemi-project-mechanics/SKILL.md",
     "tests/ai_graph_mcp_test.py",
     "tests/compute/compute_policy_test.cpp",
     "tests/i18n/i18n_text_tests.cpp",
@@ -263,10 +263,10 @@
       "evidence": [
         "engine/mechanics/Resonance.h",
         "engine/mechanics/GpuResonance.h",
-        "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
+        "libraries/include/nemilib/mechanics/project/ProjectActions.h",
         "tests/libraries/mechanics520_actions_tests.cpp",
         "docs/evidence/mechanics-520-actions.log.txt",
-        "libraries/include/aiverselib/mechanics/project/ProjectView.h",
+        "libraries/include/nemilib/mechanics/project/ProjectView.h",
         "tests/libraries/mechanics520_view_tests.cpp",
         "docs/evidence/mechanics-520-client.log.txt",
         "apps/client/ScriptCommandInput.h",
@@ -298,16 +298,16 @@
       "evidence": [
         "engine/mechanics/Resonance.h",
         "engine/mechanics/GpuResonance.h",
-        "libraries/include/aiverselib/world/ResonanceHost.h",
-        "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+        "libraries/include/nemilib/world/ResonanceHost.h",
+        "libraries/include/nemilib/mechanics/project/ProjectMechanics.h",
         "tests/libraries/mechanics520_project_tests.cpp",
         "docs/evidence/mechanics-520-project.log.txt",
-        "libraries/include/aiverselib/mechanics/project/PhysicsActions.h",
+        "libraries/include/nemilib/mechanics/project/PhysicsActions.h",
         "engine/game/NativeSystem.h",
-        "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
+        "libraries/include/nemilib/mechanics/project/ProjectActions.h",
         "tests/libraries/mechanics520_actions_tests.cpp",
         "docs/evidence/mechanics-520-actions.log.txt",
-        "libraries/include/aiverselib/mechanics/project/ProjectView.h",
+        "libraries/include/nemilib/mechanics/project/ProjectView.h",
         "tests/libraries/mechanics520_view_tests.cpp",
         "docs/evidence/mechanics-520-client.log.txt"
       ]
@@ -316,7 +316,7 @@
       "status": "pass",
       "note": "Workshop routing, MCP intent, search and read, integer edits, stale refusal, undo/redo and saved map checks passed. GameCore accepted the authored components and exercised all 19 cards.",
       "evidence": [
-        "skills/workflow/aiverse-project-mechanics/SKILL.md",
+        "skills/workflow/nemi-project-mechanics/SKILL.md",
         "docs/evidence/mechanics-520-authoring-verified.json",
         "docs/evidence/mechanics-520-authoring-verified.log.txt",
         "tests/skills/catalog_test.py",
@@ -357,7 +357,7 @@
       "note": "Workshop saves from 3c3272df40 at ticks 8, 13 and 31 resume through tick 160 in Fixed and Float. All 32 v1 schemas are unchanged. Incompatible versions and mixed-mode CHRONOS clips fail atomically. Float imports the two Fixed saves without recorded clips. Requires matching project rules and map.",
       "evidence": [
         "engine/mechanics/PhysicsFields.h",
-        "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
+        "libraries/include/nemilib/mechanics/project/PhysicsBindings.h",
         "tests/libraries/PhysicsBindings.cpp",
         "tests/libraries/mechanics520_project_tests.cpp",
         "docs/evidence/mechanics-520-project.log.txt",
@@ -440,7 +440,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Interactive RESONANCE exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host. See the native project and the interactive AIVERSE lab. The workshop includes selectable command cards and steps to record and replay the action scenario. See the native client frames and the command-to-effect guide.",
+      "note": "Interactive RESONANCE exhibit. Both actions, reset, navigation and direct entry verified in the Nemi WebGPU host. See the native project and the interactive Nemi lab. The workshop includes selectable command cards and steps to record and replay the action scenario. See the native client frames and the command-to-effect guide.",
       "evidence": [
         "demos/mechanics520/Resonance.cpp",
         "demos/mechanics520/README.md",
@@ -554,7 +554,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-project-mechanics"
+      "nemi-project-mechanics"
     ],
     "mcp_tools": [
       "mechanic_list",

@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -505,4 +505,4 @@ void arsenalNeutralKill(Simulation& sim, GameCore& m, Entity victim, uint8_t kil
     m.payUnitBounty(sim, victim, killer);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

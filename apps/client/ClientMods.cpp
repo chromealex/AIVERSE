@@ -15,7 +15,7 @@ extern "C" {
 #include "engine/mods/Mods.h"
 #include "engine/platform/Platform.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 namespace {
 std::mutex g_mutex;
@@ -64,7 +64,7 @@ void activatePlayerMods() {
     if (!warning.empty()) std::fprintf(stderr, "[mods] %s\n", warning.c_str());
     std::vector<std::string> folders{modsFolder()};
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    if (const char* dev = std::getenv("AIVERSE_MODS_DIR"); dev && *dev) folders.push_back(dev);   // mod authors' folder
+    if (const char* dev = std::getenv("NEMI_MODS_DIR"); dev && *dev) folders.push_back(dev);   // mod authors' folder
 #endif
     std::string orderText;
     mods::diskReader()(modsFolder() + "/order.json", orderText);
@@ -95,4 +95,4 @@ void openPlayerModsLua(lua_State* L) {
     lua_setglobal(L, "mods");
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

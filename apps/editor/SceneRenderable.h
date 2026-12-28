@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct SceneRenderable {
     uint64_t entity = 0;                 // authored source reference; 0 = non-document entity
@@ -45,7 +45,7 @@ inline int pickSceneRenderable(const std::vector<SceneRenderable>& objects,
         const auto& o = objects[i];
         if (!o.pickable) continue;
         float nearT=0,farT=0;
-        const bool hit=aiverse::spatial::rayAabbPickInterval<aiverse::spatial::RaySlabArithmetic::MultiplyInverse>(
+        const bool hit=nemi::spatial::rayAabbPickInterval<nemi::spatial::RaySlabArithmetic::MultiplyInverse>(
             std::array<float,3>{o.boundsMin.x,o.boundsMin.y,o.boundsMin.z},
             std::array<float,3>{o.boundsMax.x,o.boundsMax.y,o.boundsMax.z},
             std::array<float,3>{origin.x,origin.y,origin.z},
@@ -67,9 +67,9 @@ inline void submitSceneRenderables(render::Renderer3D& renderer,
             draw.tint = object.tint;
             if (object.selected) draw.outline = {0.25f, 0.62f, 1.0f, 0.035f};
             else if (object.hovered) draw.outline = {0.75f, 0.8f, 0.85f, 0.025f};
-            ::aiverse::View::submitModel(renderer,draw);
+            ::nemi::View::submitModel(renderer,draw);
         } else if (object.mesh) {
-            ::aiverse::view::MeshObject packet;
+            ::nemi::view::MeshObject packet;
             packet.mesh=object.mesh;
             packet.world=object.world;
             packet.color=object.tint;
@@ -77,7 +77,7 @@ inline void submitSceneRenderables(render::Renderer3D& renderer,
             packet.selectionColor=object.selected
                 ? render::float4{0.25f, 0.62f, 1.0f, 1.0f}
                 : render::float4{0.75f, 0.8f, 0.85f, 1.0f};
-            ::aiverse::View::submitMesh(renderer,packet);
+            ::nemi::View::submitMesh(renderer,packet);
             if (!renderer.sceneSelectionOutlineEnabled() && object.pickable &&
                 (object.selected || object.hovered)) {
                 const auto lo = object.boundsMin, hi = object.boundsMax;
@@ -90,7 +90,7 @@ inline void submitSceneRenderables(render::Renderer3D& renderer,
                                               {0,4},{1,5},{2,6},{3,7}};
                 const uint32_t color = object.selected ? render::rgba(64,158,255) : render::rgba(180,190,205);
                 for (const auto& edge:edges) {
-                    ::aiverse::View::submitLine(renderer,
+                    ::nemi::View::submitLine(renderer,
                         {corners[edge[0]],corners[edge[1]],color});
                 }
             }
@@ -98,4 +98,4 @@ inline void submitSceneRenderables(render::Renderer3D& renderer,
     }
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

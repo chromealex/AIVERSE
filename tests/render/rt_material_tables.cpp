@@ -13,9 +13,9 @@
 #include <cstdio>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::rt;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::rt;
 
 namespace {
 int failures = 0;

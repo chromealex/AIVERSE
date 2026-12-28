@@ -5,7 +5,7 @@
 #include "Math3D.h"
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GiEnvironmentLight {
     // World-space direction FROM receiver TOWARD the sun (same as Lighting::sunDir).
@@ -42,4 +42,4 @@ struct GiEnvironmentLight {
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

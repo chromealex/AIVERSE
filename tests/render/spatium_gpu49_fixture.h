@@ -6,11 +6,11 @@
 #include <cstdlib>
 #include <type_traits>
 
-namespace aiverse::spatial::test49 {
+namespace nemi::spatial::test49 {
 using test45::Buffers;using test45::Rng;using test45::require;using test45::submit;
 inline constexpr size_t kBatch49=1024;
-// AIVERSE_GPU_DUMP=1: progress before every submission and the first mismatches (device runs)
-inline bool gpuDump49(){static const bool on=std::getenv("AIVERSE_GPU_DUMP")!=nullptr;return on;}
+// NEMI_GPU_DUMP=1: progress before every submission and the first mismatches (device runs)
+inline bool gpuDump49(){static const bool on=std::getenv("NEMI_GPU_DUMP")!=nullptr;return on;}
 template<class T>inline void dumpMismatches49(const std::string& at,const std::vector<T>& got,const std::vector<T>& want,
                                               const std::vector<std::array<uint32_t,4>>& packed){
     if(!gpuDump49())return;
@@ -124,4 +124,4 @@ inline void runSharedFunctions(gfx::Device& d){
     std::cout<<"SPATIUM GPU sphere shader functions PASS ("<<want.size()<<" directions on both grids, bit-identical)\n";
 }
 inline void runStage49(gfx::Device& d){runGeodesic(d);runSharedFunctions(d);}
-} // namespace aiverse::spatial::test49
+} // namespace nemi::spatial::test49

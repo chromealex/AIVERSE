@@ -9,7 +9,7 @@
 #include "engine/view/game/GameTerrainSurface.h"
 #include "engine/world/TerrainScatter.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
@@ -141,4 +141,4 @@ void registerTerrainScatterOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

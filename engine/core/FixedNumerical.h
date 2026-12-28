@@ -2,7 +2,7 @@
 #include "Fixed.h"
 #include <optional>
 #include <cstddef>
-namespace aiverse {
+namespace nemi {
 inline bool fxNumericalBounded(Real x){constexpr int64_t l=int64_t(1)<<30;return q16(x)>=-l&&q16(x)<=l;}
 // Callbacks return optional<Fixed>; invalid samples abort the calculation.
 template<class Fn> inline std::optional<Real> fxIntegrateTrapezoid(Fn f,Real a,Real b,size_t steps=128){

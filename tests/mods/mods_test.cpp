@@ -11,8 +11,8 @@
 #include "engine/pack/Sha256.h"
 #include "third_party/monocypher/monocypher.h"
 
-using namespace aiverse;
-using namespace aiverse::mods;
+using namespace nemi;
+using namespace nemi::mods;
 namespace fs = std::filesystem;
 
 static int g_fail = 0, g_checks = 0;
@@ -35,7 +35,7 @@ static std::string b64(const uint8_t* p, size_t n) {
     return o;
 }
 
-// RFC 8032 Ed25519 signing for the tests (the engine only verifies; authors sign with tools/mods/aiverse_mod.py).
+// RFC 8032 Ed25519 signing for the tests (the engine only verifies; authors sign with tools/mods/nemi_mod.py).
 struct TestKey { std::array<uint8_t, 32> seed, pub; };
 static TestKey makeKey(const std::array<uint8_t, 32>& seed) {
     TestKey k{seed, {}};
@@ -95,7 +95,7 @@ static bool conflict(const ModSet& s, const std::string& kind, const std::string
 }
 
 int main(int argc, char** argv) {
-    // tools/mods/test_aiverse_mod.py: aiverse_mods_tests --resolve MODS_FOLDER GAME_JSON -> 0 when every mod there is
+    // tools/mods/test_nemi_mod.py: nemi_mods_tests --resolve MODS_FOLDER GAME_JSON -> 0 when every mod there is
     // active and trusted (the engine accepts what the author tool signed).
     if (argc == 4 && std::string(argv[1]) == "--resolve") {
         std::string game;
@@ -129,10 +129,10 @@ int main(int argc, char** argv) {
         CHECK(publicKeyFromBase64(b64(k1.pub.data(), 32)) == std::optional<PublicKey>(k1.pub));
         CHECK(!publicKeyFromBase64("abc"));
         CHECK(!signatureFromBase64(b64(k1.pub.data(), 32)));
-        // A signature made by tools/pkg/aiverse_signing.py (seed 32 x 0x01, message "aiverse").
+        // A signature made by tools/pkg/nemi_signing.py (seed 32 x 0x01, message "nemi").
         auto pyKey = publicKeyFromBase64("iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w=");
         auto pySig = signatureFromBase64("ugHpCO46OWS+2hkpcXGtiPE7wjdbVfZp+Q0jhlYImZh/f6QXqYlc1RP16bG2mHFLMXf0FB795b0b1XWYvKfrCw==");
-        CHECK(pyKey && pySig && ed25519Verify(*pyKey, "aiverse", *pySig));
+        CHECK(pyKey && pySig && ed25519Verify(*pyKey, "nemi", *pySig));
     }
     // Versions and ranges (Studio plugin syntax).
     CHECK(versionInRange("1.2.3", ">=1.0.0 <2.0.0"));
@@ -191,7 +191,7 @@ int main(int argc, char** argv) {
         CHECK(fromFile.authors.size() == 1 && fromFile.authors[0].name == "someone");
     }
     // Resolution on disk.
-    const fs::path root = fs::temp_directory_path() / ("aiverse_mods_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const fs::path root = fs::temp_directory_path() / ("nemi_mods_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::remove_all(root);
     const fs::path game = root / "game", mods = root / "mods";
     put(game / "rules.json", R"({"types":{"tank":{"hp":100,"speed":3}},"nativeModules":[{"id":"income","config":{"amount":5}}]})");

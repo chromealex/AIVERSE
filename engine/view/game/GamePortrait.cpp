@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -121,7 +121,7 @@ bool Portrait::renderAppearance(const ModelDraw& draw,
                                 const Camera& camera,float4 background) {
     if(!dev_ || !color_.valid() || !draw.model)return false;
     sceneView_.beginScene(r3d_,camera,size_,size_);
-    ::aiverse::View::submitModel(r3d_,draw);
+    ::nemi::View::submitModel(r3d_,draw);
     gfx::PassDesc pass;
     pass.colorTarget=color_;
     pass.depthTarget=depth_;
@@ -155,8 +155,8 @@ bool Portrait::renderStaticModel(render::ModelAssetProvider& provider,
     return renderAppearance(draw,cam,{0.12f,0.14f,0.18f,1.f});
 }
 
-bool Portrait::renderModelPreview(::aiverse::view::ModelPreview& preview,
-                                  const ::aiverse::view::PortraitOptions& options,
+bool Portrait::renderModelPreview(::nemi::view::ModelPreview& preview,
+                                  const ::nemi::view::PortraitOptions& options,
                                   float3 team,double time) {
     if(!dev_ || !color_.valid() || !preview.prepare(*dev_,options,team,time))return false;
     sceneView_.beginScene(r3d_,preview.camera(),size_,size_);
@@ -225,7 +225,7 @@ void Portrait::render(GameView& view, uint16_t type, uint8_t owner, double time,
     // geometry policy and tint) without routing this static packet through
     // any legacy animation evaluation or a second graph owner.
     view_adapter::StaticPreviewModel resolved;
-    ::aiverse::view::Object packet;
+    ::nemi::view::Object packet;
     if(view.resolveStatic(type,owner,resolved) &&
        view_adapter::buildStaticPreviewPacket(resolved,previewYaw,packet)) {
         (void)renderAppearance(packet.draw,cam,background);
@@ -246,4 +246,4 @@ void Portrait::render(GameView& view, uint16_t type, uint8_t owner, double time,
     dev_->endPass();
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

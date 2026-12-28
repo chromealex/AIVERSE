@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 struct ScalarScratchKey {
     std::uint64_t request=0;
     std::size_t node=0;
@@ -27,4 +27,4 @@ public:
     void accept(){if(pending_)accepted_=pending_;pending_.reset();}
     void invalidate(){accepted_.reset();pending_.reset();}
 };
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

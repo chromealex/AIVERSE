@@ -4,7 +4,7 @@
 #include "HdrTexture.h"
 #include "engine/world/NereidFlowMap.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 struct NereidFlowTextureVersion {
     gfx::TextureHandle texture{};
     double minX=0,minZ=0,worldWidth=0,worldDepth=0;

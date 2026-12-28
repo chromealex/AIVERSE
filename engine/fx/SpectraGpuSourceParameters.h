@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX Stage 24: presentation-only generation-safe GPU VM
+// Nemi SpectraFX Stage 24: presentation-only generation-safe GPU VM
 // parameter snapshots. This CPU mirror is intended for *future* GPU upload;
 // neither the authoritative ECS nor default Metal emitter depends on it.
 #pragma once
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spectra::gpu_program {
+namespace nemi::spectra::gpu_program {
 
 // Packed buffer-friendly snapshot. Particle slot metadata remains separate
 // from the 64-byte Metal particle state and cannot change its vertex ABI.
@@ -160,4 +160,4 @@ private:
     uint64_t revision_=0;
 };
 
-} // namespace aiverse::spectra::gpu_program
+} // namespace nemi::spectra::gpu_program

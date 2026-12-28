@@ -1,4 +1,4 @@
-// AIVerse InputFlow · XR simulator. Keyboard and mouse drive a virtual headset, two controllers or two tracked
+// Nemi InputFlow · XR simulator. Keyboard and mouse drive a virtual headset, two controllers or two tracked
 // hands, so XR games, Studio and agents run and test without a headset (InputFlow Stage 68).
 //
 // The simulator owns its own InputFlow and "XR.Simulator" context (rebindable like any asset); the host forwards
@@ -20,7 +20,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 struct XrSimulatorOptions {
     float eyeHeight = 1.6f;          // metres above the tracking origin
@@ -58,7 +58,7 @@ public:
         fl::MappingContext c{"XR.Simulator"};
         const auto swapYX = Modifier::swapXY();
         Modifier toZ; toZ.kind = fl::ModifierKind::Swizzle; toZ.swizzle = {1, 2, 0};  // x → z
-        // SimMove / SimHandMove: x = right, y = up, z = back (AIVERSE −Z forward).
+        // SimMove / SimHandMove: x = right, y = up, z = back (Nemi −Z forward).
         c.bind("SimMove", key(Key::D)); c.bind("SimMove", key(Key::A), {Modifier::negate()});
         c.bind("SimMove", key(Key::E), {swapYX}); c.bind("SimMove", key(Key::Q), {swapYX, Modifier::negate()});
         c.bind("SimMove", key(Key::S), {toZ}); c.bind("SimMove", key(Key::W), {toZ, Modifier::negate()});
@@ -135,7 +135,7 @@ public:
             if (!handMode_) {
                 auto& pad = frame.controllers[std::size_t(h)];
                 pad.active = true;
-                pad.profile = "/interaction_profiles/aiverse/simulator";
+                pad.profile = "/interaction_profiles/nemi/simulator";
                 pad.grip = grip;
                 pad.aim = {grip.position, look, true};
                 pad.button(fl::XrButton::Trigger) = trigger;
@@ -233,4 +233,4 @@ private:
     ActiveHand active_ = ActiveHand::Right;
 };
 
-} // namespace aiverse::platform
+} // namespace nemi::platform

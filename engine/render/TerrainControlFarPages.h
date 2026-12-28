@@ -4,7 +4,7 @@
 #include "engine/render/TerrainControlMapRhi.h"
 #include <tuple>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr uint32_t kTerrainControlFarPageSide=32;
 inline constexpr uint32_t kTerrainControlFarPageGrid=4;
 inline constexpr uint32_t kTerrainControlFarSide=kTerrainControlFarPageSide*kTerrainControlFarPageGrid;
@@ -290,4 +290,4 @@ inline bool publishTerrainControlFarTexture(gfx::Device& d,gfx::TextureHandle te
             return d.updateTextureRegion(texture,u);
         });
 }
-} // namespace aiverse::render
+} // namespace nemi::render

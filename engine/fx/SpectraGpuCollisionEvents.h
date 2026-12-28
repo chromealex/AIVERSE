@@ -6,7 +6,7 @@
 #include <cstring>
 #include <vector>
 #include <functional>
-namespace aiverse::spectra {
+namespace nemi::spectra {
 inline constexpr uint32_t kGpuCollisionEventCapacity=64;
 inline constexpr size_t kGpuCollisionEventBytes=(2+8*kGpuCollisionEventCapacity)*sizeof(uint32_t);
 enum class GpuCollisionKind:uint32_t { Sphere=1,Sdf=2,Depth=3 };

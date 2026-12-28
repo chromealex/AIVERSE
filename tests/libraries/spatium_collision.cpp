@@ -3,8 +3,8 @@
 #include <iostream>
 #include <limits>
 
-using namespace aiverse;
-using namespace aiverse::world;
+using namespace nemi;
+using namespace nemi::world;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM collision parity failure\n";std::exit(1);}}
 static Vec3 point(int x,int y,int z){return {Real::fromInt(x),Real::fromInt(y),Real::fromInt(z)};}
 static Bounds box(int x,int y,int z,int extent){return {point(x,y,z),point(x+extent,y+extent,z+extent)};}
@@ -28,7 +28,7 @@ static void sameHit(Hit a,Hit b){
     check(a.hit==b.hit&&a.id==b.id&&a.fraction==b.fraction&&a.normal==b.normal);
 }
 int main(){
-    using namespace aiverse::lib::algorithms;
+    using namespace nemi::lib::algorithms;
     // Both bucket accumulation policies share the same exact grid algorithm.
     using Plain=SpatialGrid3D<uint32_t>;
     using Ordered=OrderedSpatialGrid<3,uint32_t>;

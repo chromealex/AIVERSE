@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BuildingApertureCommand {
     uint64_t sceneId=0;
@@ -251,4 +251,4 @@ private:
     uint16_t stepPermille_=100;
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

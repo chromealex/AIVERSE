@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfGpuBvh.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createSdfGenerationPipeline(gfx::Device& dev,bool bvh){
  if(!dev.supportsCompute()||!dev.gpuHealthy())return {};
  if(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)return {};

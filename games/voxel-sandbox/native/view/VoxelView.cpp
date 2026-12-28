@@ -1,7 +1,7 @@
 #include "VoxelView.h"
 #include <algorithm>
 #include <vector>
-namespace aiverse::voxelgame::view {
+namespace nemi::voxelgame::view {
 using namespace lib::systems;
 uint32_t vertexColor(const BlockDef& def,const VoxelVertex& v,float day){
     int face=v.ny<0?2:v.ny>0?3:(v.nx&&v.nz)?0:v.nx<0?0:v.nx>0?1:v.nz<0?4:5;

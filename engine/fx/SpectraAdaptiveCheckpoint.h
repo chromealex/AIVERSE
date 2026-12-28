@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct AdaptiveCheckpointPolicy {
     bool enabled = false;                 // opt in, otherwise fixed cadence
@@ -81,4 +81,4 @@ private:
     uint64_t nextDue_=0;
 };
 
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct ImpactMark {
     uint32_t parent = 0;      // 0: world space; otherwise the host's frame id
@@ -73,4 +73,4 @@ private:
     std::vector<ImpactMark> marks_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

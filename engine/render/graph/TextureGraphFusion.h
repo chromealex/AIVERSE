@@ -2,7 +2,7 @@
 #pragma once
 #include "TextureGraphLiveness.h"
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 struct FusionRegion {
     std::vector<size_t> nodes; // topological order, ending at the root
     std::vector<size_t> inputs; // external nodes in stable first-use order
@@ -63,4 +63,4 @@ inline FusionPlan planPointwiseFusion(const std::vector<std::vector<size_t>>& in
     }
     return plan;
 }
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

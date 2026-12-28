@@ -3,7 +3,7 @@
 #include "MacroSnowDepthCoating.h"
 #include "../physis/Physis.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline bool snowCoatingFromSurface(const physis::SnowSurfaceSample& snow,
                                    SnowCoatingPolicy policy,CoatingProfile& out)noexcept{
     if(snow.waterEquivalent<Real{}||snow.waterEquivalent>physis::snowpackMaxSWE||
@@ -20,4 +20,4 @@ inline bool applySnowpackCoating(const MaterialProfile& base,
     if(!snowCoatingFromSurface(snow,policy,coat))return false;
     return applySnowDepthCoating(base,float(snow.depth.toDouble()),policy,out);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

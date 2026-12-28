@@ -5,7 +5,7 @@
 #include "engine/mechanics/EcsLocomotionSystems.h"
 #include <span>
 
-namespace aiverse::lib::mechanics::umbra {
+namespace nemi::lib::mechanics::umbra {
 
 // A single support primitive tracked between two adjacent simulation ticks.
 // The three caster vertices must retain their correspondence.
@@ -149,4 +149,4 @@ bool stepRider(World& world, Entity rider, uint32_t confirmed, Real dt, const Su
     world.get<LocomotionOutputComponent>(rider) = {*result,confirmed,true};
     return true;
 }
-} // namespace aiverse::lib::mechanics::umbra
+} // namespace nemi::lib::mechanics::umbra

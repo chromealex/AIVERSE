@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfBvh.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfSurfaceCertificate {double upperBound{};uint64_t samples{};};
 // For each subtriangle, distance at one vertex plus maximum edge length
 // bounds the distance everywhere on that subtriangle by 1-Lipschitz continuity.

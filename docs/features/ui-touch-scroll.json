@@ -21,7 +21,7 @@
     "engine/ui/UiLayer.h",
     "engine/ui/UiTextFit.cpp",
     "engine/ui/UiTouchScroll.h",
-    "skills/ui/aiverse-input/SKILL.md",
+    "skills/ui/nemi-input/SKILL.md",
     "tests/ui_touch_scroll.cpp",
     "tests/ui_viewport.cpp"
   ],
@@ -50,7 +50,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverse::ui::TouchScroll and UiLayer::touchScrolling().",
+      "note": "nemi::ui::TouchScroll and UiLayer::touchScrolling().",
       "evidence": [
         "engine/ui/UiTouchScroll.h",
         "engine/ui/UiLayer.h"
@@ -58,9 +58,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-input skill: use overflow-y:auto, no custom drag handlers.",
+      "note": "nemi-input skill: use overflow-y:auto, no custom drag handlers.",
       "evidence": [
-        "skills/ui/aiverse-input/SKILL.md"
+        "skills/ui/nemi-input/SKILL.md"
       ]
     },
     "mcp": {
@@ -123,7 +123,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_ui_viewport_tests (touch scroll section) on Linux.",
+      "note": "nemi_ui_viewport_tests (touch scroll section) on Linux.",
       "evidence": [
         "tests/ui_touch_scroll.cpp",
         "docs/evidence/ui-touch-scroll-linux.json"
@@ -154,7 +154,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "nemi-input"
     ],
     "mcp_tools": [],
     "studio_panels": [],

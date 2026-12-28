@@ -40,8 +40,8 @@
     "examples/world/picture-stones/textures/soil.stones.json",
     "examples/world/picture-stones/textures/soil_height.png",
     "examples/world/picture-stones/textures/soil_normal.png",
-    "skills/visuals/aiverse-macro/SKILL.md",
-    "skills/world/aiverse-terrain/SKILL.md",
+    "skills/visuals/nemi-macro/SKILL.md",
+    "skills/world/nemi-terrain/SKILL.md",
     "tests/render/macro_material.cpp",
     "tests/render/picture_stones.cpp",
     "tests/render/stochastic_tile_test.cpp",
@@ -83,15 +83,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-terrain and aiverse-macro cover the kinds with stones and the presets.",
+      "note": "nemi-terrain and nemi-macro cover the kinds with stones and the presets.",
       "evidence": [
-        "skills/world/aiverse-terrain/SKILL.md",
-        "skills/visuals/aiverse-macro/SKILL.md"
+        "skills/world/nemi-terrain/SKILL.md",
+        "skills/visuals/nemi-macro/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "terrain_picture_stones on a real aiversemcp process: height and normal maps, saved list and kind.",
+      "note": "terrain_picture_stones on a real nemimcp process: height and normal maps, saved list and kind.",
       "evidence": [
         "tests/terrain_picture_stones_mcp.py",
         "docs/evidence/terrain-picture-stones.json"
@@ -194,8 +194,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terrain",
-      "aiverse-macro"
+      "nemi-terrain",
+      "nemi-macro"
     ],
     "mcp_tools": [
       "terrain_picture_stones",

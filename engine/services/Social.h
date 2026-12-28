@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::social {
+namespace nemi::social {
 
 struct User { std::string id, name, language, country; bool ok = false; std::string error; };
 struct Achievement { std::string id, name, description; bool unlocked = false; int64_t unlockTime = 0; float progress = 0; };
@@ -58,4 +58,4 @@ void removeListener(int id);
 
 void reset();   // tests: forget the provider, re-read game.json on next use
 
-} // namespace aiverse::social
+} // namespace nemi::social

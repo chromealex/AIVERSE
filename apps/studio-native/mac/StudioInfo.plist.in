@@ -6,7 +6,7 @@
     <key>CFBundleExecutable</key><string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
     <key>CFBundleIdentifier</key><string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>AIVERSE Studio</string>
+    <key>CFBundleName</key><string>Nemi Studio</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
     <key>CFBundleVersion</key><string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
@@ -15,26 +15,26 @@
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
-            <key>CFBundleTypeName</key><string>AIVERSE Project</string>
+            <key>CFBundleTypeName</key><string>Nemi Project</string>
             <key>CFBundleTypeRole</key><string>Editor</string>
             <key>LSHandlerRank</key><string>Owner</string>
             <key>LSItemContentTypes</key>
-            <array><string>com.aiverse.project</string></array>
+            <array><string>software.nemi.project</string></array>
         </dict>
     </array>
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>
-            <key>UTTypeIdentifier</key><string>com.aiverse.project</string>
-            <key>UTTypeDescription</key><string>AIVERSE Project</string>
+            <key>UTTypeIdentifier</key><string>software.nemi.project</string>
+            <key>UTTypeDescription</key><string>Nemi Project</string>
             <!-- public.data, not public.json: the type is ours, so a double-click opens the editor
                  instead of a text editor that claims JSON -->
             <key>UTTypeConformsTo</key>
             <array><string>public.data</string><string>public.content</string></array>
             <key>UTTypeTagSpecification</key>
             <dict>
-                <key>public.filename-extension</key><array><string>aiverse</string><string>rtsproj</string></array>
-                <key>public.mime-type</key><array><string>application/x-aiverse-project</string></array>
+                <key>public.filename-extension</key><array><string>nemi</string><string>rtsproj</string></array>
+                <key>public.mime-type</key><array><string>application/x-nemi-project</string></array>
             </dict>
         </dict>
     </array>

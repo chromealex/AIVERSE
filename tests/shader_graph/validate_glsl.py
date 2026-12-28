@@ -19,7 +19,7 @@ stream = connection.makefile('rb')
 
 # Agent link protocol 2 (docs/mcp-agent-link.md): authenticate with the editor's session token.
 import os
-_token_dir = Path(os.environ.get('AIVERSE_AGENT_LINK_DIR') or Path.home() / '.aiverse' / 'agent-link')
+_token_dir = Path(os.environ.get('NEMI_AGENT_LINK_DIR') or Path.home() / '.nemi' / 'agent-link')
 connection.sendall((json.dumps({'id': 0, 'method': 'hello',
     'token': (_token_dir / f'{args.port}.token').read_text().strip()}) + '\n').encode())
 if not json.loads(stream.readline())['result'].get('ok'):
@@ -35,7 +35,7 @@ def call(name, arguments=None):
 
 ops = call('shader_graph_catalog')['nodes']
 count = 0
-with tempfile.TemporaryDirectory(prefix='aiverse-glsl-') as directory:
+with tempfile.TemporaryDirectory(prefix='nemi-glsl-') as directory:
     for domain in ('material', 'postfx', 'particle'):
         for op in ops:
             if domain not in op['domains']:

@@ -1,8 +1,8 @@
-// AIVERSE LENS capture-view construction, CPU contract only.
+// Nemi LENS capture-view construction, CPU contract only.
 #include "engine/render/CameraCaptureViews.h"
 #include <cmath>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool ok){if(!ok)throw std::runtime_error("capture views");}
 int main() {
     render::Camera main;

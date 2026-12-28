@@ -5,9 +5,9 @@
 // Terrain brushes (engine/world/TerrainBrush.h) vs their GPU twin (GpuTerrainBrush.h): every sculpt op as a stroke of
 // dabs on a rough 129 x 97 grid (k = 4), then material paint. Tolerance (authoring data): every height sample within
 // one step (1/16 unit) of the CPU after the whole stroke, every splat byte within one step; most samples identical.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 inline void runTerrainBrush(gfx::Device& d) {
-    namespace tb = aiverse::world::terrain_brush;
+    namespace tb = nemi::world::terrain_brush;
     if (!tb::GpuTerrainBrush::supported(d)) { std::cout << "COMPUTE GPU terrain brush SKIP\n"; return; }
     tb::GpuTerrainBrush gpu;
     require(gpu.initialize(d), "compile terrain brush kernels", d);
@@ -74,4 +74,4 @@ inline void runTerrainBrush(gfx::Device& d) {
     std::cout << "COMPUTE GPU terrain brush PASS (max " << worst << " height step, " << differing << " of " << total
               << " samples differ)\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

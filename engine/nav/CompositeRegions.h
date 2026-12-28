@@ -11,7 +11,7 @@
 #include "engine/nav/GridPathfinding.h"
 #include "engine/nav/NavMesh.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // Cells <-> world points of a NavGrid: cell (x, y) covers origin + [x, x + 1) * cell along x (world x) and y (world z).
 struct CompositeGridFrame {
@@ -173,4 +173,4 @@ inline std::vector<CompositeTransition> compositeGridTransitions(uint32_t w, uin
     return out;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

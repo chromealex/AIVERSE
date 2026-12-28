@@ -1,5 +1,5 @@
 #pragma once
-// aiverse_tests helpers: synthetic WAV clips, offline audio rendering.
+// nemi_tests helpers: synthetic WAV clips, offline audio rendering.
 #include "UnitTests.h"
 #include "engine/audio/Audio.h"
 #include "tools/audiopack/AudioPack.h"
@@ -48,9 +48,9 @@ inline bool loadBank(audio::AudioEngine& a, const std::string& json, std::string
 }
 
 inline std::string readSource(const std::string& rel) {
-    // "templates/<id>/..." are the sample games, installed from the package catalog (AIVERSE_TEMPLATES_DIR)
-    const std::string path = rel.rfind("templates/", 0) == 0 ? std::string(AIVERSE_TEMPLATES_DIR) + "/" + rel.substr(10)
-                                                             : std::string(AIVERSE_SOURCE_DIR) + "/" + rel;
+    // "templates/<id>/..." are the sample games, installed from the package catalog (NEMI_TEMPLATES_DIR)
+    const std::string path = rel.rfind("templates/", 0) == 0 ? std::string(NEMI_TEMPLATES_DIR) + "/" + rel.substr(10)
+                                                             : std::string(NEMI_SOURCE_DIR) + "/" + rel;
     std::ifstream f(path, std::ios::binary);
     std::stringstream s;
     s << f.rdbuf();

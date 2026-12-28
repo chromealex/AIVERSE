@@ -3,7 +3,7 @@
 #pragma once
 #include "engine/render/GeometryClipmapMacroShaders.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr uint8_t kGeometryClipmapMaterialReceiver=1u;
 inline constexpr uint8_t kGeometryClipmapSurfaceReceiver=2u;
 inline constexpr uint8_t kGeometryClipmapReceivers=3u;
@@ -45,4 +45,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapReceiverShaderSource(
     return s;
 }
 } // namespace shaders
-} // namespace aiverse::render
+} // namespace nemi::render

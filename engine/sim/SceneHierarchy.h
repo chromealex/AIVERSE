@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 namespace hierarchy_detail {
 inline AffineTransform localAffine(LocalTransform t) {
     const auto q=t.rotation;
@@ -276,4 +276,4 @@ public:
         return lastUpdated_;
     }
 };
-} // namespace aiverse
+} // namespace nemi

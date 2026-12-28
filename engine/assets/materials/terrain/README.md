@@ -9,7 +9,7 @@ The full terrain library (grass, soils, sands, rock, snow and more, with this ch
 catalog package **terrain-pbr** in AIVERSE-PACKAGES:
 
 ```sh
-python3 tools/pkg/aiverse_pkg.py add terrain-pbr --project <project>
+python3 tools/pkg/nemi_pkg.py add terrain-pbr --project <project>
 ```
 
 It installs over the empty project's checkerboard without conflicts (same files, same id). Its

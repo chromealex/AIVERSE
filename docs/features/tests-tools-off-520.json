@@ -103,7 +103,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "CMake defines AIVERSE_TESTS_EDITOR_CORE exactly when it links aiverse_editor_core.",
+      "note": "CMake defines NEMI_TESTS_EDITOR_CORE exactly when it links nemi_editor_core.",
       "evidence": [
         "docs/agent-handoffs/tests-tools-off-520-initial.md"
       ]

@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 inline constexpr std::array<const char*, static_cast<std::size_t>(Key::Count)> kKeyNames = {{
     "Unknown", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T",
@@ -35,4 +35,4 @@ inline Key keyFromName(std::string_view n) {
     return Key::Unknown;
 }
 
-} // namespace aiverse::platform
+} // namespace nemi::platform

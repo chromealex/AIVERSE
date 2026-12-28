@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NereidCascadeManifest {
     std::vector<NereidCascadeSource> sources;
@@ -134,4 +134,4 @@ inline NereidCascadeManifest parseNereidCascadeManifest(const Json& root) {
     }
     return out;
 }
-} // namespace aiverse::world
+} // namespace nemi::world

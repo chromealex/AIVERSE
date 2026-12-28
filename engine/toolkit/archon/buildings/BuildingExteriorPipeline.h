@@ -9,7 +9,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::lib::systems::archon {
+namespace nemi::lib::systems::archon {
 
 // Pipeline stage interface (C# equivalent: interface IBuildingExteriorPass).
 class IBuildingExteriorPass {
@@ -504,4 +504,4 @@ private:
     std::vector<std::unique_ptr<IBuildingExteriorPass>> passes_;
 };
 
-} // namespace aiverse::lib::systems::archon
+} // namespace nemi::lib::systems::archon

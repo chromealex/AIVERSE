@@ -12,7 +12,7 @@ extern "C" {
 #include <new>
 #include <string>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 namespace {
 struct Ctx { std::function<VoiceChat*()> session; };
 
@@ -180,4 +180,4 @@ void openVoiceLua(lua_State* L, std::function<VoiceChat*()> session) {
     lua_pop(L, 1);
 }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

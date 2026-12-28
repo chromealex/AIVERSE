@@ -1,18 +1,18 @@
-#include <aiverselib/app/Binding.h>
-#include <aiverselib/app/Screens.h>
-#include <aiverselib/app/Theme.h>
-#include <aiverselib/app/Lifecycle.h>
-#include <aiverselib/app/MatchBridge.h>
-#include <aiverselib/app/Session.h>
-#include <aiverselib/app/Content.h>
-#include <aiverselib/app/Balance.h>
-#include <aiverselib/app/Scenario.h>
-#include <aiverselib/app/Performance.h>
-#include <aiverselib/app/Planner.h>
+#include <nemilib/app/Binding.h>
+#include <nemilib/app/Screens.h>
+#include <nemilib/app/Theme.h>
+#include <nemilib/app/Lifecycle.h>
+#include <nemilib/app/MatchBridge.h>
+#include <nemilib/app/Session.h>
+#include <nemilib/app/Content.h>
+#include <nemilib/app/Balance.h>
+#include <nemilib/app/Scenario.h>
+#include <nemilib/app/Performance.h>
+#include <nemilib/app/Planner.h>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
-using namespace aiverse::lib::app;
+using namespace nemi::lib::app;
 #define CHECK(x) do { if(!(x)){std::cerr<<"failed line "<<__LINE__<<": "<<#x<<'\n';std::exit(1);} } while(false)
 int main(){
     BindingModel model;CHECK(model.set("gold",std::int64_t{10}));CHECK(!model.set("gold",std::int64_t{10}));

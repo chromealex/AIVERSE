@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Cell-and-portal visibility (SPATIUM stage 42) for interiors, caves and
 // buildings. Depth-first through portals: each portal polygon is clipped by
@@ -106,4 +106,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

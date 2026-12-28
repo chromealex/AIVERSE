@@ -5,7 +5,7 @@
 #include "engine/world/TerraWeaveCavernsShadowOwners.h"
 #include <optional>
 #include <stdexcept>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CaveBox3DShadow {
 public:
     bool prepared()const noexcept{return bool(staged_);}
@@ -113,4 +113,4 @@ private:
     bool candidateInstalled_=false;
     uint64_t stagedRevision_=0,activeRevision_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

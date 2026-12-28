@@ -1,4 +1,4 @@
-// AIVERSE LENS + MotionWeave: borrowed visual frame that reuses a single
+// Nemi LENS + MotionWeave: borrowed visual frame that reuses a single
 // animation evaluation across multiple ECS cameras. No game-module dependency.
 // The host calls View::update() ONCE, then submits this frame to N cameras.
 // Borrowed model/pose/material arrays must remain alive until submission ends.
@@ -8,10 +8,10 @@
 #include <span>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct MotionWeaveCameraFrame {
-    const ::aiverse::view::View* animatedView=nullptr;
-    std::span<const ::aiverse::view::Object> objects;
+    const ::nemi::view::View* animatedView=nullptr;
+    std::span<const ::nemi::view::Object> objects;
     CameraVisualFrameId id{};
 
     bool valid()const noexcept {
@@ -33,4 +33,4 @@ inline auto makeMotionWeaveCameraVisualFrame(
             data.submit(camera,renderer);
         });
 }
-} // namespace aiverse::render
+} // namespace nemi::render

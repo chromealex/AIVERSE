@@ -28,7 +28,7 @@ sock = connect(); buf = b""; seq = 0
 
 def _hello():
     global buf
-    directory = os.environ.get("AIVERSE_AGENT_LINK_DIR", os.path.expanduser("~/.aiverse/agent-link"))
+    directory = os.environ.get("NEMI_AGENT_LINK_DIR", os.path.expanduser("~/.nemi/agent-link"))
     path = os.path.join(directory, "%d.token" % port)
     for _ in range(120):
         if os.path.exists(path): break

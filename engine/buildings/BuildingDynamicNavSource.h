@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 class BuildingDynamicNavSource final {
 public:
@@ -169,4 +169,4 @@ inline BuildingGraphChangeRouter::Consumer buildingDualLeafNavInvalidator(
         return true;
     };
 }
-} // namespace aiverse::building
+} // namespace nemi::building

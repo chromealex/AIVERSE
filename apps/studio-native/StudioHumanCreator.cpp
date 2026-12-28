@@ -23,7 +23,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 void StudioHumanCreatorStateDeleter::operator()(StudioHumanCreatorState* state) const noexcept { delete state; }
 
@@ -400,4 +400,4 @@ void StudioSession::dispatchHuman(const std::string& method, const Json& params,
     } else throw std::runtime_error("Unknown Studio method");
 }
 
-}  // namespace aiverse::studio
+}  // namespace nemi::studio

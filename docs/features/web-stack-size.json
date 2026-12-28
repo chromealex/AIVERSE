@@ -14,7 +14,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "aiverse_runtime links every web page with -sSTACK_SIZE=4MB; the separate value of the museum is gone.",
+      "note": "nemi_runtime links every web page with -sSTACK_SIZE=4MB; the separate value of the museum is gone.",
       "evidence": [
         "docs/agent-handoffs/web-stack-size-initial.md"
       ]

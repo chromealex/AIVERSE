@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::render::macro_fixture {
+namespace nemi::render::macro_fixture {
 
 inline void addQuad(Model& model,MeshDef& mesh,float left,float right,float bottom,float top,
              float z,int material){
@@ -111,4 +111,4 @@ inline std::unique_ptr<Model> makeScene(){
     return model;
 }
 
-} // namespace aiverse::render::macro_fixture
+} // namespace nemi::render::macro_fixture

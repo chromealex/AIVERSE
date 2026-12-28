@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class SkinWeightLodTransfer final {
 public:
     struct Stats {std::size_t transferred=0;};
@@ -171,4 +171,4 @@ public:
         return {staged.size()};
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

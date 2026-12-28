@@ -37,7 +37,7 @@ extern "C" {
 #include "engine/ui/UiLua.h"
 #include "engine/pulse/LuaScopes.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 namespace {
 
@@ -285,10 +285,10 @@ struct LuaApi {
     }
     static int notice(lua_State* L) { client(L).notice(luaL_checkstring(L, 1), luaL_optnumber(L, 2, 2.5), luaL_optstring(L, 3, "")); return 0; }
     static int lastResult(lua_State* L) { ui::luaPushJson(L, client(L).lastResult_); return 1; }
-    // game.safeArea() -> {left, top, right, bottom} in dp: notch, home indicator, ad banner (AIVERSE_UI_SAFE_AREA="l,t,r,b" for previews)
+    // game.safeArea() -> {left, top, right, bottom} in dp: notch, home indicator, ad banner (NEMI_UI_SAFE_AREA="l,t,r,b" for previews)
     static int safeArea(lua_State* L) {
         platform::Insets in = platform::safeAreaInsets();
-        if (const char* e = std::getenv("AIVERSE_UI_SAFE_AREA"); e && *e) std::sscanf(e, "%f,%f,%f,%f", &in.left, &in.top, &in.right, &in.bottom);
+        if (const char* e = std::getenv("NEMI_UI_SAFE_AREA"); e && *e) std::sscanf(e, "%f,%f,%f,%f", &in.left, &in.top, &in.right, &in.bottom);
         lua_createtable(L, 0, 4);
         lua_pushnumber(L, in.left); lua_setfield(L, -2, "left");
         lua_pushnumber(L, in.top); lua_setfield(L, -2, "top");
@@ -534,7 +534,7 @@ const char* GameClient::screenName() const {
 }
 
 std::string GameClient::saveDir() const {
-    if (const char* d = std::getenv("AIVERSE_UI_SAVE_DIR"); d && *d) return d;   // previews / tests: never the real save
+    if (const char* d = std::getenv("NEMI_UI_SAVE_DIR"); d && *d) return d;   // previews / tests: never the real save
     std::string id = manifest_.getStr("id", "game");
     for (char& ch : id) if (!(std::isalnum(static_cast<unsigned char>(ch)) || ch == '.' || ch == '-' || ch == '_')) ch = '_';
     return platform::userDataDir() + "/" + id;
@@ -573,7 +573,7 @@ void GameClient::initLua() {
                   {"show", LuaApi::adsShow}, {"banner", LuaApi::adsBanner}, {"enabled", LuaApi::adsEnabled}});
     services::openServicesLua(lua_, luaAlive_);   // analytics.* / privacy.* (engine/services/ServicesLua.h)
     openOnline();   // online.* (engine/net/online/OnlineLua.h)
-#ifndef AIVERSE_CLIENT_NO_VOICE
+#ifndef NEMI_CLIENT_NO_VOICE
     voice::openVoiceLua(lua_, [this] { return voice_.session(); });   // voice.* (engine/voice/VoiceChatLua.h)
 #endif
     openPlayerModsLua(lua_);                      // mods.* (player mods, docs/mods.md)
@@ -581,7 +581,7 @@ void GameClient::initLua() {
     lua_pushcclosure(lua_, LuaApi::log, 1);
     lua_setglobal(lua_, "print");   // print -> the client log
     game::openScriptSound(lua_, &scriptSound_);
-#ifndef AIVERSE_CLIENT_NO_SPINE
+#ifndef NEMI_CLIENT_NO_SPINE
     openSpineLua(lua_, &spine_);   // `spine`: skeleton views (ClientSpine.h)
 #endif
     spine_.onEvent = [this](const Json& e) { luaEmit("spine", e); };
@@ -633,12 +633,12 @@ void GameClient::runGameScript() {
     std::string err;
     if (pulse_) {
         lua_pushcfunction(lua_, pulse::uiEventCall);
-        lua_setglobal(lua_, "_aiversePulseEvent");
+        lua_setglobal(lua_, "_nemiPulseEvent");
     }
     if (!ui::luaRunFile(lua_, readContent, "engine/ui/lib/meta.lua", &err)) std::fprintf(stderr, "[lua] %s\n", err.c_str());
     if (pulse_) {
         lua_pushnil(lua_);
-        lua_setglobal(lua_, "_aiversePulseEvent");
+        lua_setglobal(lua_, "_nemiPulseEvent");
     }
     initScriptUi();   // ClientScriptUi.cpp: data model "script" for view scripts (before ui/main.lua: games may extend it)
     std::string text;
@@ -694,4 +694,4 @@ void GameClient::shutdownLua() {   // after the UI: RmlUi's documents hold refer
     lua_ = nullptr;
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

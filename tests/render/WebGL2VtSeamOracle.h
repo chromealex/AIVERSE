@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::test {
+namespace nemi::test {
 class WebGL2VtSeamOracle {
     using Color=std::array<uint8_t,4>;
     static constexpr int kTile=8,kInterior=6,kLogicalWidth=12,kLogicalHeight=6;
@@ -139,7 +139,7 @@ void main() {
     // seam midpoint, and an outer Repeat/MirrorRepeat wrap boundary.
     int col=int(gl_FragCoord.x);
     float u=col==0?0.48:(col==1?0.5:(col==2?0.52:1.02));
-    outColor=aiverseSampleVirtual(tex0,tex1,vec2(u,0.5),0,1.0,
+    outColor=nemiSampleVirtual(tex0,tex1,vec2(u,0.5),0,1.0,
                                   vec4(0.0),mode,0);
 }
 )GLSL";
@@ -214,4 +214,4 @@ void main() {
         target_={};pipeline_={};shader_={};table_={};atlas_[0]={};atlas_[1]={};
     }
 };
-} // namespace aiverse::test
+} // namespace nemi::test

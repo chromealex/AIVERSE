@@ -12,7 +12,7 @@
 #include <cstring>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 class GpuSceneCulling {
 public:
     GpuSceneCulling() = default;
@@ -78,7 +78,7 @@ private:
     gfx::ComputeHandle pipeline_{};
     // SPATIUM homogeneous clip test (engine/spatial/HomogeneousClipShader.h), Metal 0..1 depth.
     static const std::string& metalShader() {
-        static const std::string source = std::string(AIVERSE_MSL_SOURCE(R"MSL(
+        static const std::string source = std::string(NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct SceneRecord {
@@ -91,7 +91,7 @@ struct Uniforms {
     uint count;
     uint pad0, pad1, pad2;
 };
-)MSL")) + spatial::homogeneousClipShader(true) + AIVERSE_MSL_SOURCE(R"MSL(
+)MSL")) + spatial::homogeneousClipShader(true) + NEMI_MSL_SOURCE(R"MSL(
 kernel void cs_main(device const SceneRecord* objects [[buffer(0)]],
                     device uint* visible [[buffer(1)]],
                     constant Uniforms& uniforms [[buffer(8)]],
@@ -110,4 +110,4 @@ kernel void cs_main(device const SceneRecord* objects [[buffer(0)]],
         return source;
     }
 };
-} // namespace aiverse::render
+} // namespace nemi::render

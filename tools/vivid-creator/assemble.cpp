@@ -2,7 +2,7 @@
 #include <iostream>
 int main(int argc,char** argv){try{
  if(argc==6&&std::string(argv[1])=="--compare-body") {
-  using namespace aiverse;using namespace render;
+  using namespace nemi;using namespace render;
   const auto reader=studio::humanCharacterReader(std::filesystem::path(argv[2])/"content");
   auto source=loadModel(argv[3],reader),baked=loadModel(argv[4],reader);
   const auto look=vivid::HumanAppearance::fromJson(Json::parseFile(argv[5]));
@@ -17,9 +17,9 @@ int main(int argc,char** argv){try{
  }
 
  if(argc!=7&&argc!=8){std::cerr<<"usage: vivid_assemble PROJECT SOURCE_REL WARDROBE_JSON LOOK_JSON NAME RESOLUTION [FACE_JSON]\n";return 2;}
- const auto recipe=aiverse::Json::parseFile(argv[3]);const auto look=aiverse::vivid::HumanAppearance::fromJson(aiverse::Json::parseFile(argv[4]));
- auto editable=aiverse::Json::object();editable.set("source",aiverse::Json::string(argv[2]));editable.set("wardrobe",recipe);editable.set("look",look.toJson());
- if(argc==8)editable.set("face",aiverse::Json::parseFile(argv[7]));
- const auto result=aiverse::studio::buildStudioHumanCharacter(argv[1],argv[2],recipe,look,argv[5],std::stoi(argv[6]),editable);
+ const auto recipe=nemi::Json::parseFile(argv[3]);const auto look=nemi::vivid::HumanAppearance::fromJson(nemi::Json::parseFile(argv[4]));
+ auto editable=nemi::Json::object();editable.set("source",nemi::Json::string(argv[2]));editable.set("wardrobe",recipe);editable.set("look",look.toJson());
+ if(argc==8)editable.set("face",nemi::Json::parseFile(argv[7]));
+ const auto result=nemi::studio::buildStudioHumanCharacter(argv[1],argv[2],recipe,look,argv[5],std::stoi(argv[6]),editable);
  std::cout<<result.dump(2)<<'\n';return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

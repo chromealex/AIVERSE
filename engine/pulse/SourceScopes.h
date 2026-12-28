@@ -10,7 +10,7 @@
 #include <cstdio>
 #include <span>
 
-namespace aiverse::pulse {
+namespace nemi::pulse {
 
 // GPU-TWIN: exempt — bounded host timing and formatting for diagnostic I/O.
 class SourceScopes {
@@ -146,4 +146,4 @@ public:
     };
 };
 
-} // namespace aiverse::pulse
+} // namespace nemi::pulse

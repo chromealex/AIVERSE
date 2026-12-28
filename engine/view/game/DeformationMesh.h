@@ -3,7 +3,7 @@
 #include "engine/render/Model.h"
 #include "engine/sim/Simulation.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 // Derived host resource. Never serialize native handles or use them in lockstep.
 struct DeformationMeshes {
     std::shared_ptr<physics::Scene> scene;
@@ -21,4 +21,4 @@ void publishDeformationMotion(Simulation&);
 // for hosts which already step physics. Only the default offline scene is stepped here.
 bool installDeformationMeshes(Simulation&,const render::FileReader&,
                               std::shared_ptr<physics::Scene> existing={});
-} // namespace aiverse::game
+} // namespace nemi::game

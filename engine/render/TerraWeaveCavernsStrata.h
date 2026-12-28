@@ -2,7 +2,7 @@
 // Cave mesh presentation contract for STRATA. Pure revision routing metadata.
 // No STRATA GPU APIs here: GeometryScene remains the sole STRATA owner.
 #include "engine/render/TerraWeaveCavernsResident.h"
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CaveGeometryRoute : uint8_t { Renderer3DFallback=0, StrataEligible=1 };
 struct CaveGeometryLease {
     ChunkKey3 key{};
@@ -35,4 +35,4 @@ inline bool caveStrataLeaseCurrent(const CaveGeometryLease& lease,
            lease.sourceRevision==sourceRevision &&
            lease.renderRevision==renderRevision;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

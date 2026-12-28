@@ -1,6 +1,6 @@
 // Bunker Wars computer player (rules ai.controller "bw", games/bunker-wars/native/bw-ai)
 #include "games/bunker-wars/native/bw-ai/BwAI.h"
-static const std::string kBwaiShroom = std::string(AIVERSE_TEMPLATES_DIR) + "/shroomwars";
+static const std::string kBwaiShroom = std::string(NEMI_TEMPLATES_DIR) + "/shroomwars";
 
 static Json bwaiRules(const std::string& bw = "") {
     Json r = Json::parseFile(kBwaiShroom + "/rules.json");
@@ -244,15 +244,15 @@ TEST(bwai_trigger_actions) {
     CHECK(rejected);
 }
 
-// The real Bunker Wars game (outside this repository: AIVERSE_BW_GAME_DIR, skipped without) with BW groups (rows paid as
+// The real Bunker Wars game (outside this repository: NEMI_BW_GAME_DIR, skipped without) with BW groups (rows paid as
 // they leave): Expert beats Ashley from both sides
 TEST(bwai_bunkerwars_expert_beats_ashley) {
-    const char* gameDir = std::getenv("AIVERSE_BW_GAME_DIR");
-    if (!gameDir || !*gameDir) { std::printf("  skipped: AIVERSE_BW_GAME_DIR is not set\n"); return; }
+    const char* gameDir = std::getenv("NEMI_BW_GAME_DIR");
+    if (!gameDir || !*gameDir) { std::printf("  skipped: NEMI_BW_GAME_DIR is not set\n"); return; }
     const std::string game = gameDir;
     Json rules = Json::parseFile(game + "/rules.json");
     if (rules.has("nativeModules") && rules["nativeModules"].size() > 0) {   // the game's own C++ is not in this binary
-        std::printf("  skipped: the game needs its native modules (build with -DAIVERSE_CONTENT_DIR; its tests live in the game)\n");
+        std::printf("  skipped: the game needs its native modules (build with -DNEMI_CONTENT_DIR; its tests live in the game)\n");
         return;
     }
     rules.set("ai", Json::parse(R"({"controller":"bw"})"));

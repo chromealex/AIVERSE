@@ -26,7 +26,7 @@
 #include "engine/nav/GridLineOfSight.h"
 #include "engine/nav/GridLinks.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 inline constexpr uint32_t kCompositeNone = 0xffffffffu;
 
@@ -292,4 +292,4 @@ private:
     CompositeLegCache* external_ = nullptr;
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

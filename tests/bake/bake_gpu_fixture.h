@@ -6,9 +6,9 @@
 #include <cmath>
 #include <memory>
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace bakegpu {
-using namespace aiverse::bake;
+using namespace nemi::bake;
 inline BakeMesh quad(float size, float3 c, bool wall = false) {
     BakeMesh m;
     const float h = size * 0.5f;
@@ -102,7 +102,7 @@ inline Diff compare(const LightmapData& a, const LightmapData& b, gfx::Device& d
 } // namespace bakegpu
 
 inline int runLightBake(gfx::Device& d) {
-    using namespace aiverse::bake;
+    using namespace nemi::bake;
     try {
         if (!GpuLightBaker::supported(d)) { std::cout << "GPU light bake SKIP (device limits)\n"; return 77; }
         GpuLightBaker baker;
@@ -139,4 +139,4 @@ inline int runLightBake(gfx::Device& d) {
     }
     return 0;
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

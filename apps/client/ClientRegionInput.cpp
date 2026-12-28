@@ -2,7 +2,7 @@
 #include "engine/view/game/RegionSwipe.h"
 #include "engine/view/game/EntityActionControls.h"
 #include "RegionSettings.h"
-namespace aiverse::client {
+namespace nemi::client {
 bool GameClient::regionEvent(const platform::Event& e,bool uiWants){
     using namespace platform;
     regionSwipe_->configure(manifest_);if(!regionSwipe_->enabled||spectator_)return false;

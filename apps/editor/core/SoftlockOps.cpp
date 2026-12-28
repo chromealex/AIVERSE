@@ -6,11 +6,11 @@
 #include <fstream>
 #include "SimTools.h"
 #include "Workspace.h"
-#include "aiverselib/mechanics/PuzzleVerdict.h"
+#include "nemilib/mechanics/PuzzleVerdict.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/SoftlockMap.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 namespace fs = std::filesystem;
 
@@ -81,4 +81,4 @@ void registerSoftlockOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

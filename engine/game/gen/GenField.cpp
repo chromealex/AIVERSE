@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <queue>
 
-namespace aiverse::gen {
+namespace nemi::gen {
 
 // ---------------------------------------------------------------- symmetry
 
@@ -250,4 +250,4 @@ int32_t quantile(std::vector<int32_t> vals, int32_t q) {
     return vals[k];
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

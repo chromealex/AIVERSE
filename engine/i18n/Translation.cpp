@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace aiverse::i18n {
+namespace nemi::i18n {
 
 namespace {
 
@@ -155,7 +155,7 @@ Json pendingBatch(const std::vector<PendingString>& items, const std::string& ta
              "Plural keys: answer an object with every form listed in pluralForms (e.g. {\"one\": ..., \"other\": ...}).",
              "Keep markup, line breaks (\\n) and leading/trailing spaces; do not add quotes or explanations.",
              "Prefer a length close to the source: UI buttons and labels have fixed widths.",
-             "Answer with {\"<key>\": \"<translation>\", ...} and pass it to i18n_apply (or aiverse_i18n apply)."})
+             "Answer with {\"<key>\": \"<translation>\", ...} and pass it to i18n_apply (or nemi_i18n apply)."})
         rules.push(Json::string(r));
     b.set("rules", rules);
     Json strings = Json::array();
@@ -351,4 +351,4 @@ LanguageStatus languageStatus(const Catalog& base, const Catalog& target, const 
     return s;
 }
 
-} // namespace aiverse::i18n
+} // namespace nemi::i18n

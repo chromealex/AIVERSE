@@ -2,7 +2,7 @@
 #pragma once
 #include <cstddef>
 
-namespace aiverse::render {
+namespace nemi::render {
 class GiGpuCasterTriangleBudget {
 public:
     explicit constexpr GiGpuCasterTriangleBudget(size_t limit)noexcept:limit_(limit){}
@@ -18,4 +18,4 @@ public:
 private:
     size_t limit_=0,used_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

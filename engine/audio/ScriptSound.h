@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct ScriptSoundPlay {
     float gain = 1, pan = 0, pitch = 1, at = 0;   // at: seconds into the clip
@@ -76,4 +76,4 @@ public:
     virtual bool prepare(const std::string&, const std::string&, uint32_t) { return true; }      // false = rendering
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

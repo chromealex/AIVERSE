@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct FallenRenderOriginCm {
     int64_t x=0,y=0,z=0;
@@ -243,4 +243,4 @@ private:
     std::map<AnchoredPlantId,FallenPlantBodyInfo> bodies_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

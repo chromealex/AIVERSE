@@ -12,9 +12,9 @@
 #include <iostream>
 #include <iterator>
 
-std::unique_ptr<aiverse::game::NativeModule> createPulseModule();
+std::unique_ptr<nemi::game::NativeModule> createPulseModule();
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 int failures = 0;
@@ -27,7 +27,7 @@ game::GameCore& core(Simulation& sim) { return sim.module().as<game::GameCore>()
 
 int main() {
     if (!game::nativeHotReloadAvailable()) { std::cout << "livepatch_hot: not a desktop platform, skipped\n"; return 0; }
-    const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms/";
+    const std::string base = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms/";
     Json rules, map;
     try {
         rules = readComposedJson(base + "rules.json", fileReader());
@@ -41,7 +41,7 @@ int main() {
     rules.set("nativeModules", std::move(modules));
     const std::vector<game::NativeDefinition> defs{{"pulse", 1, &createPulseModule}};
     std::string why;
-    const char* oldLibraries[] = {AIVERSE_OLD_ABI_1, AIVERSE_OLD_ABI_2};
+    const char* oldLibraries[] = {NEMI_OLD_ABI_1, NEMI_OLD_ABI_2};
     for (unsigned abi = 1; abi <= 2; ++abi) {
         why.clear();
         check(!game::loadNativeCode(oldLibraries[abi - 1], "pulse", &why), "old ABI rejected before factory");
@@ -49,8 +49,8 @@ int main() {
               why.find("rebuild") != std::string::npos && why.find("ABI 3") != std::string::npos,
               "old ABI reports its version and how to rebuild");
     }
-    check(!game::loadNativeCode(AIVERSE_PULSE_V2_LIB, "other", &why) && !why.empty(), "module id checked");
-    auto v2 = game::loadNativeCode(AIVERSE_PULSE_V2_LIB, "pulse", &why);
+    check(!game::loadNativeCode(NEMI_PULSE_V2_LIB, "other", &why) && !why.empty(), "module id checked");
+    auto v2 = game::loadNativeCode(NEMI_PULSE_V2_LIB, "pulse", &why);
     check(v2.has_value(), "v2 library loads with a matching ABI");
     if (!v2) { std::cerr << "  " << why << '\n'; return 1; }
     auto make = [&](bool offer) {
@@ -100,10 +100,10 @@ int main() {
     // go through the same folder offer and ABI checks (web: <id>.<sha16>.wasm in the in-memory file system).
     {
         namespace fs = std::filesystem;
-        std::ifstream in(AIVERSE_PULSE_V2_LIB, std::ios::binary);
+        std::ifstream in(NEMI_PULSE_V2_LIB, std::ios::binary);
         const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         std::error_code ec;
-        const fs::path dir = fs::temp_directory_path(ec) / ("aiverse-stage-test-" + v2->sha256.substr(0, 8));
+        const fs::path dir = fs::temp_directory_path(ec) / ("nemi-stage-test-" + v2->sha256.substr(0, 8));
         fs::remove_all(dir, ec);
         check(!game::stageNativeCode(dir.string(), "pulse", std::string(64, 'a'), bytes, &why) &&
               why.find("hash") != std::string::npos, "staging refuses bytes of another hash");

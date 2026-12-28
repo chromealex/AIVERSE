@@ -1,6 +1,6 @@
 #pragma once
 #include "RegionWalCommit.h"
-namespace aiverse::world {
+namespace nemi::world {
 // Host-owned, never an ECS snapshot resource. Only finalized authoritative
 // transactions may enter this session; speculative ticks must not append.
 class RegionWalFinality {

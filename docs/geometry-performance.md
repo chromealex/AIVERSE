@@ -31,8 +31,8 @@ Offscreen objects may still cast visible shadows and are retained when the light
 
 Offline mesh LOD tools are reused from commit 837b0211 (Sponza work), with meshoptimizer v1.3,
 MIT, pinned source/hash manifest in third_party/meshoptimizer/UPSTREAM.json. Build with
-`-DAIVERSE_BUILD_AUTOLOD=ON`, target `aiverse_lod_simplify`, then run
-`tools/models/autolod.py source.gltf destination.gltf --worker /path/aiverse_lod_simplify`.
+`-DNEMI_BUILD_AUTOLOD=ON`, target `nemi_lod_simplify`, then run
+`tools/models/autolod.py source.gltf destination.gltf --worker /path/nemi_lod_simplify`.
 The existing Python generator accepts unpacked external-buffer glTF; it preserves source
 resources. With `--skinned`, four-influence skins use canonical per-joint weight attributes (weight 8) in the simplification metric; joint IDs are never treated as continuous values. Without the flag skins are skipped. Morph targets remain unsupported. Retained vertices keep their original position, UVs, joints and weights byte-for-byte. Up to 32 total simplification attribute components are supported; larger joint regions require splitting. This is an attribute-aware error estimate, not a guarantee for arbitrary unbounded bone transformations; inspect extreme animation poses. Include referenced resources when distributing output.
 `meshes[].extras.rtsLods` persists descending pixel thresholds and target meshes. Nested/cyclic chains, morph targets and mismatched skin targets are rejected. Skinned target meshes inherit the source skin even though they have no scene node. The renderer chooses using both main-camera and
@@ -54,7 +54,7 @@ Prepared-scene profiles use identical source-node decomposition in both A/B phas
 runtime options; CPU mesh preparation is outside timed frames. `all` combines applicable
 features; explicit surfaces still prevent parent HLOD from bypassing their threshold. Legacy
 visibleInputTriangles is -1 for grouped/LOD profiles; use per-pass triangles0..4 counters.
-The instances profile on Bistro is not a repeated-mesh stress test; use aiverse_instance_preview
+The instances profile on Bistro is not a repeated-mesh stress test; use nemi_instance_preview
 for 1025 identical meshes, forced 32/default batches, GPU timing and screenshot comparison.
 
 Prepared C++ scenes retain a 2-million source-vertex default. A caller may explicitly request
@@ -72,7 +72,7 @@ above four draws, or when the removed indices do not pay a heuristic 4096-triang
 extra draw. This prevents fewer triangles from creating hundreds of extra CPU draw calls.
 The heuristic is a bounded fallback to exact geometry, not a universal hardware cost model.
 
-For a macOS throughput diagnostic only, `AIVERSE_BENCH_UNCAPPED=1` disables CAMetalLayer
+For a macOS throughput diagnostic only, `NEMI_BENCH_UNCAPPED=1` disables CAMetalLayer
 presentation sync, uses a 1 ms app timer and holds a user-initiated latency activity until
 termination. Normal applications keep their existing pacing. This is not a perfectly uncapped
 busy loop: report actual frame intervals and CPU/GPU times, and do not compare results against
@@ -87,12 +87,12 @@ Measured benefits and regressions are retained in
 
 Palette-skinned draws with a current pose and node-world matrices select embedded AutoLODs, retaining animation graphs, per-instance shoulder edits and sockets. Selection bounds conservatively enclose transformed source primitive boxes for every influencing joint; main-camera and sun-shadow size both constrain detail. Original LOD0 remains available. Baked-only draws without current pose bounds retain LOD0 (no claim of skeletal AutoLOD in that mode). Material overrides stay on the shared material indices. Morph LODs remain unsupported.
 
-`aiverse_modelview model.glb@Run --time 0.16 --distance 20 --lod-report` prints actual selected LOD-node count and main/shadow submitted triangles. `--no-lod` supplies a LOD0 A/B reference.
+`nemi_modelview model.glb@Run --time 0.16 --distance 20 --lod-report` prints actual selected LOD-node count and main/shadow submitted triangles. `--no-lod` supplies a LOD0 A/B reference.
 
 
 ### Incremental rigid CPU transform cache (opt-in)
 
-`AIVERSE_PERSISTENT_CPU_MODEL_CACHE=1` enables an engine-level, backend- and
+`NEMI_PERSISTENT_CPU_MODEL_CACHE=1` enables an engine-level, backend- and
 genre-independent `Renderer3D` cache for `ModelDraw` submissions with a
 nonzero stable `persistentId` and `kDrawStatic`. The first eligible draw
 precomputes the existing `StaticModelCache` (model-space bind transforms
@@ -138,7 +138,7 @@ is independent and should stay disabled during the initial A/B on Metal.
 
 ### Persistent rigid CPU render packets (experimental)
 
-`AIVERSE_PERSISTENT_CPU_PACKETS=1` enables a **second independent opt-in**
+`NEMI_PERSISTENT_CPU_PACKETS=1` enables a **second independent opt-in**
 in `Renderer3D`. It caches each eligible rigid `ModelDraw`'s material/primitive
 selection, static item transforms, and per-mesh colour/shadow batch
 representation as `ModelItem` templates. A warm hit copies those item
@@ -271,9 +271,9 @@ validated with owner Mac build/GPU capture yet.
 
 ### Real-backend persistent packet parity fixture
 
-The focused GPU batching workflow now runs the existing `aiverse_material_batches`
-program on macOS with `AIVERSE_PALETTE_TEST_CASE=static_packets` and
-`AIVERSE_PERSISTENT_CPU_PACKETS=1`. It uses an inline 16-part,
+The focused GPU batching workflow now runs the existing `nemi_material_batches`
+program on macOS with `NEMI_PALETTE_TEST_CASE=static_packets` and
+`NEMI_PERSISTENT_CPU_PACKETS=1`. It uses an inline 16-part,
 three-material rigid fixture with a copied material vector and a stable
 entity key, to exercise the native material-override code path without
 external assets. The first reference frame is submitted with
@@ -287,12 +287,12 @@ and make the test measure an unsupported asset-lifecycle violation.
 Run on the Mac with the HDR fixture enabled:
 
 ```sh
-cmake -S . -B build/metal-packets -DAIVERSE_BUILD_HDR_TESTS=ON \\
-  -DAIVERSE_BUILD_EDITOR=OFF -DCMAKE_BUILD_TYPE=Release
-cmake --build build/metal-packets --target aiverse_material_batches -j8
-AIVERSE_PERSISTENT_CPU_PACKETS=1 AIVERSE_PALETTE_TEST_CASE=static_packets \\
-  AIVERSE_MULTI_DRAW_INDIRECT=off \\
-  ./build/metal-packets/aiverse_material_batches unused.obj /tmp/static-packets
+cmake -S . -B build/metal-packets -DNEMI_BUILD_HDR_TESTS=ON \\
+  -DNEMI_BUILD_EDITOR=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build/metal-packets --target nemi_material_batches -j8
+NEMI_PERSISTENT_CPU_PACKETS=1 NEMI_PALETTE_TEST_CASE=static_packets \\
+  NEMI_MULTI_DRAW_INDIRECT=off \\
+  ./build/metal-packets/nemi_material_batches unused.obj /tmp/static-packets
 ```
 
 This is a visual + CPU policy regression, **not** a CPU/GPU throughput
@@ -337,8 +337,8 @@ The Scene → Batching panel reports model classification hits, misses, live
 entries and evictions.
 
 Both existing environment gates remain unchanged and OFF by default:
-`AIVERSE_PERSISTENT_CPU_MODEL_CACHE=1` for transform reuse, and
-`AIVERSE_PERSISTENT_CPU_PACKETS=1` for packet replay. The memo is only active
+`NEMI_PERSISTENT_CPU_MODEL_CACHE=1` for transform reuse, and
+`NEMI_PERSISTENT_CPU_PACKETS=1` for packet replay. The memo is only active
 with at least one of these paths. Camera/shadow frustum culling, LOD choices,
 per-draw appearance and material GPU state checks continue every frame. No
 GPU indirect submissions, shader output or simulation code is affected.
@@ -362,7 +362,7 @@ whenever that owner's material factors, shader graphs, texture bindings,
 content or vector layout mutate. The renderer must not infer material state
 from `Material*` identity. If either value is zero the standard exact
 resolved-GPU-state comparison remains mandatory. The optimization remains
-behind `AIVERSE_PERSISTENT_CPU_PACKETS=1`; providing version fields alone
+behind `NEMI_PERSISTENT_CPU_PACKETS=1`; providing version fields alone
 never enables caching or bypasses eligibility checks.
 
 Example:
@@ -386,7 +386,7 @@ cannot guarantee version propagation; the existing unversioned path is
 available and checks the full material state.
 
 **Implemented shared material-state memo:** With
-`AIVERSE_PERSISTENT_CPU_PACKETS=1` and both nonzero owner fields,
+`NEMI_PERSISTENT_CPU_PACKETS=1` and both nonzero owner fields,
 `Renderer3D` maintains a separate cache keyed by
 `(Model*, materialOwnerKey)`. For a newly observed owner revision it
 computes resolved GPU material fingerprints once, plus the minimum shader
@@ -428,7 +428,7 @@ unversioned path for data without reliable revision propagation.
 
 ### Static cross-model GPU-page groups (experimental CPU MDI)
 
-`AIVERSE_STATIC_CROSS_MODEL_BATCHES=1` enables a targeted **CPU-side**
+`NEMI_STATIC_CROSS_MODEL_BATCHES=1` enables a targeted **CPU-side**
 grouping policy for rigid static ModelDraw primitives originating from
 *different Models* that share exactly the same pooled GPU geometry page
 (`Model::geometryPoolPage`, vertex and index buffers). It does **not**
@@ -437,7 +437,7 @@ on the renderer's existing indexed multi-draw indirect (MDI) backend and
 its per-command `firstIndex + gpuFirstIndex`, `gpuBaseVertex` and
 `firstInstance` offsets. The opt-in therefore also needs the normal
 model MDI option and `Device::supportsMultiDrawIndirect()`. The Metal
-command threshold remains governed by `AIVERSE_METAL_MDI_MIN_COMMANDS`
+command threshold remains governed by `NEMI_METAL_MDI_MIN_COMMANDS`
 (default 16 unique commands); smaller groups keep their ordinary draws.
 
 **Two separate stages preserve correctness:**
@@ -462,9 +462,9 @@ LOD crossfade, GPU-authored LOD, material-batch roles, baked GI, shader
 graphs and unpooled geometry. It does not reorder blended passes,
 reflection/auxiliary rendering or editor draw-call debug mode. Vulkan
 indirect draws with nonzero `gpuBaseVertex` use the existing direct
-fallback. `AIVERSE_RENDER_SAFE=1` or
-`AIVERSE_MULTI_DRAW_INDIRECT=off` disables the optimization. It is
-independent of `AIVERSE_PERSISTENT_CPU_PACKETS` and can group ordinary
+fallback. `NEMI_RENDER_SAFE=1` or
+`NEMI_MULTI_DRAW_INDIRECT=off` disables the optimization. It is
+independent of `NEMI_PERSISTENT_CPU_PACKETS` and can group ordinary
 static ModelItems with no retained packet cache.
 
 The common policy lives in
@@ -477,7 +477,7 @@ and grouping using the existing CPU MDI backend.
 **successfully submitted** multi-model CPU MDI groups, not merely
 candidates. See Scene → Batching → Instancing and indirect details.
 Ordinary model MDI already supported limited mixed-model grouping via
-`AIVERSE_MDI_GEOMETRY_SORT=1`; this opt-in provides a narrower
+`NEMI_MDI_GEOMETRY_SORT=1`; this opt-in provides a narrower
 static-only sorting and shared-page contract rather than replacing it.
 
 ### Page-aware static MDI preflight (Stage 18)
@@ -495,7 +495,7 @@ raw material pointer identity. A group is **ready** only when it includes
 at least two distinct Model objects, at least the backend's minimum number
 of distinct primitive commands, and enough items to cover those commands
 within `Renderer3D::instanceLimit()`. On Metal this uses the existing
-`AIVERSE_METAL_MDI_MIN_COMMANDS` (2–32, default 16); other backends use
+`NEMI_METAL_MDI_MIN_COMMANDS` (2–32, default 16); other backends use
 the existing four-command threshold. The same primitive repeated many
 times counts as **one** potential indexed command, never as enough MDI
 work by itself.
@@ -517,8 +517,8 @@ actual count of contiguous primitive runs; it falls back to ordinary
 instancing/direct draws where a real group is too small or incompatible.
 The cross-model sort remains disabled in transparency, reflection,
 auxiliary/debug, unsafe or unsupported GPU paths, and while
-`AIVERSE_MDI_INSTANCE_PALETTE` is active (the separate palette sorter
-already handles that experiment). The normal `AIVERSE_MDI_GEOMETRY_SORT`
+`NEMI_MDI_INSTANCE_PALETTE` is active (the separate palette sorter
+already handles that experiment). The normal `NEMI_MDI_GEOMETRY_SORT`
 path remains independent.
 
 Scene → Batching now displays preflight groups, ready/rejected groups and
@@ -539,11 +539,11 @@ tests at the user's request.
 
 ### Adaptive static pooled CPU MDI feedback (Stage 19)
 
-`AIVERSE_CPU_MDI_ADAPTIVE=1` optionally makes the **Stage 17/18 static
+`NEMI_CPU_MDI_ADAPTIVE=1` optionally makes the **Stage 17/18 static
 pooled-page** CPU MDI path select between its extra cross-model grouping and
 the ordinary instancing/direct path using recent renderer-side **CPU**
 preparation cost. It only activates when
-`AIVERSE_STATIC_CROSS_MODEL_BATCHES=1` is also enabled. Both are OFF
+`NEMI_STATIC_CROSS_MODEL_BATCHES=1` is also enabled. Both are OFF
 by default; GPU-authored ICB, dynamic models, general CPU MDI and other
 render passes keep their existing policies.
 
@@ -563,7 +563,7 @@ speedup.
 The first two measured attempts are treated as warmup; feedback then
 tracks an exponential moving average (15% new sample), and starts gating
 after eight usable samples. A separate threshold,
-`AIVERSE_CPU_MDI_MAX_US_PER_COMMAND` (default **25**, accepted numeric
+`NEMI_CPU_MDI_MAX_US_PER_COMMAND` (default **25**, accepted numeric
 range **1..1000**), determines whether the observed normalized CPU
 submission cost is too high for this workload. The default is a
 **provisional heuristic**, not a benchmark-derived platform optimum.
@@ -587,7 +587,7 @@ average in microseconds/unique command for shadow and opaque, its sample
 count, adaptive skip/probe pass counts and measured attempts, alongside
 successful cross-model CPU MDI submissions and total actual draw calls.
 These are diagnostics for later A/B/A benchmarks, not proof of faster
-rendering. Compare `AIVERSE_CPU_MDI_ADAPTIVE=0/1` with the same camera,
+rendering. Compare `NEMI_CPU_MDI_ADAPTIVE=0/1` with the same camera,
 scene and backend on Metal and other supported GPUs, tracking rendered
 pixels, CPU scene time and GPU frame time. Tests and runtime benchmarking
 remain deferred by the user's feature-first request.
@@ -597,8 +597,8 @@ remain deferred by the user's feature-first request.
 
 Stage 20 replaces the Stage 19 **pass-wide admission decision** with a
 **per-geometry-page** decision. Enable the existing pair of experimental
-flags, `AIVERSE_STATIC_CROSS_MODEL_BATCHES=1` and
-`AIVERSE_CPU_MDI_ADAPTIVE=1`, to use this path. There is no new default-on
+flags, `NEMI_STATIC_CROSS_MODEL_BATCHES=1` and
+`NEMI_CPU_MDI_ADAPTIVE=1`, to use this path. There is no new default-on
 behavior and no genre-specific policy. The Stage 19 `CpuMdiAdaptiveFeedback`
 EMA remains the same; it is now maintained independently for each live
 GPU geometry page and for the shadow (phase 0) and opaque (phase 1) passes.
@@ -631,7 +631,7 @@ for diagnostics only and is **never** used to block a page.
 Actual CPU wall time from the *permitted* page's indirect preparation
 and submission is recorded against that page's own feedback, normalized
 by its unique indexed commands. The same two warmup attempts, eight
-usable EMA samples, budget `AIVERSE_CPU_MDI_MAX_US_PER_COMMAND` (default
+usable EMA samples, budget `NEMI_CPU_MDI_MAX_US_PER_COMMAND` (default
 25 us) and periodic one-in-32 *page* recovery probe apply. The existing
 exact GPU page, material, shadow, pipeline, command-offset and LOD
 checks remain mandatory. This signal still measures **CPU overhead
@@ -684,8 +684,8 @@ the reusable buffers, rather than retaining large buffers after asset
 streaming changes. Model asset unloading still follows the existing
 renderer submission-thread and source-lifetime rules.
 
-The original conservative `AIVERSE_STATIC_CROSS_MODEL_BATCHES=1`
-flag and optional `AIVERSE_CPU_MDI_ADAPTIVE=1` gate this path (both
+The original conservative `NEMI_STATIC_CROSS_MODEL_BATCHES=1`
+flag and optional `NEMI_CPU_MDI_ADAPTIVE=1` gate this path (both
 default OFF). Independent per-object camera/sun-shadow culling,
 occlusion, dynamic LOD and material-state equality still run before
 preflight; the final CPU MDI builder independently checks compatibility
@@ -742,7 +742,7 @@ behavior changes, and experimental flags remain disabled by default.
 
 ### Per-pass ranked static group sorting (Stage 23)
 
-The optional `AIVERSE_STATIC_CROSS_MODEL_BATCHES=1` path previously
+The optional `NEMI_STATIC_CROSS_MODEL_BATCHES=1` path previously
 repeated multiple expensive `ModelItem` comparisons inside the full
 `std::sort` comparator for every eligible pair. These included reading
 resolved material-group IDs, shared GPU geometry-page pointers, vertex/
@@ -789,7 +789,7 @@ until the later test phase.
 
 ### Ranked page buckets instead of global candidate sort (Stage 24)
 
-When `AIVERSE_STATIC_CROSS_MODEL_BATCHES=1` and this view has permitted
+When `NEMI_STATIC_CROSS_MODEL_BATCHES=1` and this view has permitted
 page-aware static CPU MDI groups, the renderer partitions the current-view
 visible `order_` into admitted (mode 1) and ordinary/fallback entries. This
 matches the prior candidate-first total ordering. For at least **64**
@@ -845,7 +845,7 @@ Scene → Batching reports `mdiLayoutZeroCopySubmissions` and
 copy, only when the indirect backend submission actually succeeds).
 These are **CPU-memory-copy savings**, not GPU traffic eliminated:
 `createBuffer/updateBuffer` are still called exactly as before.
-The existing `AIVERSE_MDI_LAYOUT_CACHE=off` mode bypasses reuse.
+The existing `NEMI_MDI_LAYOUT_CACHE=off` mode bypasses reuse.
 Source/connector consistency was inspected, but **native compilation,
 CTest, Metal image parity and CPU/GPU benchmarks were not run**;
 the experimental cross-model path remains OFF by default.
@@ -881,7 +881,7 @@ a safe full-signature miss/rebuild rather than stale reuse. Entry
 vector memory is reclaimed when substantially underused after pruning.
 Scene → Batching exposes retained CPU layout entries/bytes, cumulative
 retirements and current-scene capacity bypass attempts; these figures
-do not describe GPU memory or GPU performance. `AIVERSE_MDI_LAYOUT_CACHE=off`
+do not describe GPU memory or GPU performance. `NEMI_MDI_LAYOUT_CACHE=off`
 continues to disable all command caching. Feature-first implementation
 is **not yet compiled, CTest-validated, visually compared on Metal or
 A/B benchmarked**.
@@ -906,11 +906,11 @@ the capacity at the same completed frame-slot/submission ordinal.
 It skips copying an old snapshot's unused tail before an offset-zero
 update; partial or non-opted-in updates preserve the existing
 previous-contents path. With the **existing optional**
-`AIVERSE_METAL_ICB_DIRTY_UPDATES=1`, a completed snapshot may have
+`NEMI_METAL_ICB_DIRTY_UPDATES=1`, a completed snapshot may have
 128-byte chunks compared to the new command stream and only changed
 chunks copied. This incurs additional `memcmp` CPU work and is still
 OFF by default until measurements justify it. Under
-`AIVERSE_ICB_PROFILE=1` the backend logs requested CPU writes avoided,
+`NEMI_ICB_PROFILE=1` the backend logs requested CPU writes avoided,
 actual copied bytes and snapshot reallocations every 600 indirect
 updates. The flag does not elide the logical RHI update/draw or
 permit reuse of an in-flight snapshot.
@@ -1031,7 +1031,7 @@ and `backendSubmitMs` for the synchronous
 `totalMs` measures the whole model pass, including conventional
 instancing and fallback draws, so the component timings should not
 be summed to recreate it. The old `profile_` totals and opt-in
-`AIVERSE_ICB_PROFILE` log output remain separate.
+`NEMI_ICB_PROFILE` log output remain separate.
 
 Normal operation does not add new high-resolution timestamps for
 Stage 30 when `profiling_` is false. The editor displays these two
@@ -1201,7 +1201,7 @@ only**, and **Disable in Scene only**. The renderer's corresponding
 `StaticCrossModelBatchMode` value is evaluated at `beginScene()`.
 Game and other views retain the environment-controlled opt-in because
 Scene restores the override after rendering. This avoids setting
-`AIVERSE_STATIC_CROSS_MODEL_BATCHES` for the whole editor process
+`NEMI_STATIC_CROSS_MODEL_BATCHES` for the whole editor process
 just to inspect static grouped batching. The Scene-only mode does
 not enable GPU-authored ICB, switch shared geometry pooling on, bypass
 normal MDI disable/safety flags, alter PBR/material equivalence or
@@ -1222,15 +1222,15 @@ The genre-independent `Renderer3D` exposes
 `setCpuMdiAdaptiveMode`, `setMdiLayoutCacheMode` and
 `setMdiGeometrySortMode` setters and getters. These resolve on
 `beginScene()` to effective per-view state. When each remains
-`Environment`, the original `AIVERSE_CPU_MDI_ADAPTIVE=1`,
-`AIVERSE_MDI_LAYOUT_CACHE=off/0` (default cache ON) and
-`AIVERSE_MDI_GEOMETRY_SORT=1` flags have unchanged semantics.
+`Environment`, the original `NEMI_CPU_MDI_ADAPTIVE=1`,
+`NEMI_MDI_LAYOUT_CACHE=off/0` (default cache ON) and
+`NEMI_MDI_GEOMETRY_SORT=1` flags have unchanged semantics.
 Adaptive CPU page feedback still requires effective static cross-model
 MDI enabled; the CPU MDI geometry sort keeps material palette ordering
 independent and never skips per-item material/geometry checks.
 
 `setCpuMdiAdaptiveBudgetOverrideUs(double)` accepts `0` to inherit
-`AIVERSE_CPU_MDI_MAX_US_PER_COMMAND` (default 25 µs per command),
+`NEMI_CPU_MDI_MAX_US_PER_COMMAND` (default 25 µs per command),
 or a runtime budget from 1–1000 µs, inclusive. Invalid values
 are ignored; it affects admission feedback, not GPU time or global
 process settings. Studio Scene → Batching now provides the three
@@ -1355,7 +1355,7 @@ GPU A/B measurements are not yet performed.
 The common `uploadModel(Device&, Model&)` pipeline now exposes
 `rigidLodGeometryPoolingEnabled()` and
 `setRigidLodGeometryPoolingEnabled(bool)`; the default is governed by
-`AIVERSE_GEOMETRY_POOL_RIGID_LOD=1` (unset means OFF). This is
+`NEMI_GEOMETRY_POOL_RIGID_LOD=1` (unset means OFF). This is
 **independent** of CPU cross-model MDI opt-in and runtime AutoLOD
 generation. Enabling it can place a safe, immutable **rigid LOD**
 model's vertex/index streams into a shared GPU page so different
@@ -1403,7 +1403,7 @@ The same choice may be saved to the optional model sidecar
 `"geometryPool": "inherit" | "dedicated" | "rigidLod"`.
 Invalid JSON values are rejected during import. Per-model options
 do not change the global settings or force an unsupported GPU backend
-to accept shared buffers; `AIVERSE_RENDER_SAFE`, global pool-disable
+to accept shared buffers; `NEMI_RENDER_SAFE`, global pool-disable
 and format/size checks still take precedence. Selection occurs only
 at upload, never at camera render time; reload an asset to apply
 a changed sidecar or enum. Native projects using multiple genres
@@ -1539,7 +1539,7 @@ suballocation reuse globally without actual fence/visual parity.
 
 ### GPU-completed geometry pair recycling (Stage 45, default OFF)
 
-`AIVERSE_GEOMETRY_POOL_RECYCLE=1` optionally allows one live
+`NEMI_GEOMETRY_POOL_RECYCLE=1` optionally allows one live
 `GeometryPoolPage` to recycle **whole vertex+index allocation pairs**
 after their owning Model is removed **and** the original frame
 has been confirmed complete via `Device::completedFrameSerial()`.
@@ -1562,7 +1562,7 @@ default until genuine Metal/Vulkan visual and memory tests.
 
 ### Vulkan indexed base-vertex parity for rigid pooled CPU MDI (Stage 46)
 
-`AIVERSE_VULKAN_POOLED_MDI=1` (default **OFF**) enables the
+`NEMI_VULKAN_POOLED_MDI=1` (default **OFF**) enables the
 Vulkan-standard indexed `baseVertex` addressing path for
 eligible **static, rigid, pooled** ModelItems. Historically the
 Vulkan RHI `drawIndexed` shifted its VB binding by baseVertex
@@ -1587,7 +1587,7 @@ material-state equality and transparency ordering stay mandatory.
 
 ### Stage 47 — full reservation preservation when recycling
 
-When `AIVERSE_GEOMETRY_POOL_RECYCLE=1` uses a whole retired
+When `NEMI_GEOMETRY_POOL_RECYCLE=1` uses a whole retired
 vertex/index pair for a *smaller* Model, the Model must own the
 original pair's **full reserved lengths**, not only the
 newly uploaded payload sizes. Otherwise the unused tails silently
@@ -1608,7 +1608,7 @@ Scene → Batching now displays live `GeometryPoolStats`
 `retiredPairs`, `reusablePairs` (GPU-fence-ready), and
 `recycledUploads` alongside the existing geometry page and
 high-water capacity figures. The widget is read-only; it does
-not enable `AIVERSE_GEOMETRY_POOL_RECYCLE` or perform GPU
+not enable `NEMI_GEOMETRY_POOL_RECYCLE` or perform GPU
 readback. Values are **per gfx::Device**, not necessarily
 one Scene viewport, and do not represent GPU frame time or
 measured memory savings. All safety/enable defaults unchanged.
@@ -1667,7 +1667,7 @@ supplied `draw.pose` or `nodeWorld` must disable static cache.
 No engine cache policy was relaxed. The four other Mac tests were
 NOT RUN because their executables did not exist in `build-metal`;
 the branch's CMakeLists.txt defines them under
-`AIVERSE_BUILD_TESTS=ON`. Reconfigure CMake and build targets
+`NEMI_BUILD_TESTS=ON`. Reconfigure CMake and build targets
 before rerunning CTest. Neither Mac rerun nor real GPU validation
 has yet been reported.
 
@@ -1694,7 +1694,7 @@ performance checks remain pending; PR #34 is still Draft.
 ### Focused Mac Studio CPU checks — Stage 54
 
 Owner-supplied macOS output for source HEAD `a0376d1` confirms
-`aiverse_model_batching_policy_tests` compiled and linked,
+`nemi_model_batching_policy_tests` compiled and linked,
 then CTest `model_batching_policy` **PASSED (0.33 s)** with 0
 failures after the Stage 53 fixture correction. The previous
 five-case local run confirmed the other four ECS tests **PASSED**
@@ -1712,7 +1712,7 @@ validation complete. Keep experimental GPU flags OFF.
 
 ### Real Metal GPU fixture results (Stage 55, Mac Studio)
 
-Owner ran `aiverse_material_batches` successfully on Metal.
+Owner ran `nemi_material_batches` successfully on Metal.
 **CPU MDI:** 30/30 fixture CPU checks, shadow and opaque
 tracked model calls **32→1 each**, 66→4 total renderer calls,
 2 CPU indirect submissions containing 64 commands,
@@ -1741,7 +1741,7 @@ material CPU checks passed, baseline 32 shadow / 32 opaque
 model calls reduced to 1 / 1, 66→4 aggregate renderer
 calls, `changed_channels=0`, no renderer error and no
 pipeline failures. Under the previously prescribed
-`AIVERSE_EXPECT_GPU_ICB=1` environment, the fixture
+`NEMI_EXPECT_GPU_ICB=1` environment, the fixture
 requires nonzero GPU-authored ICB submissions/commands
 or exits with failure. Its successful completion therefore
 supports actual GPU ICB parity **for this fixture**, not

@@ -3,7 +3,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace aiverse::meta {
+namespace nemi::meta {
 namespace {
 [[noreturn]] void bad(const std::string &p, const std::string &msg) {
     throw std::runtime_error("meta " + p + ": " + msg);
@@ -466,4 +466,4 @@ Profile Profile::load(const Json &j, const Config &c) {
     }
     return p;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

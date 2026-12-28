@@ -7,7 +7,7 @@
 #include <set>
 #include <numeric>
 
-namespace aiverse::render {
+namespace nemi::render {
 GeometryPolicy parseGeometryPolicy(const Json& j) {
     GeometryPolicy p;
     if (j.isNull()) return p;

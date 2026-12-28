@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 namespace buildingLiftCommandWire {
 constexpr uint32_t kMagic=0x444D434Cu; // LCMD little-endian
 constexpr uint16_t kVersion=1;
@@ -90,4 +90,4 @@ inline bool decodeBuildingLiftCommand(std::span<const uint8_t> data,
     if(error)error->clear();
     return true;
 }
-} // namespace aiverse::building
+} // namespace nemi::building

@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE mesh-fracture: exact-predicate 2D polygon utilities, Eberly hole bridging,
+// Nemi mesh-fracture: exact-predicate 2D polygon utilities, Eberly hole bridging,
 // and deterministic rotating-cursor ear-clipping triangulation.
 // Reuses SPATIUM exact_predicates (engine/spatial/Tetrahedralization.h).
 // Zero dependency on engine/render.
@@ -14,7 +14,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::geometry::fracture::cap_detail {
+namespace nemi::geometry::fracture::cap_detail {
 
 inline constexpr double kOrientFastFilterEps = 3.3306690738754716e-16;
 inline constexpr double kSegmentLenSqEps = 1e-24;
@@ -349,4 +349,4 @@ inline std::vector<std::array<std::size_t, 3>> earClipPolygon(const std::vector<
     return tris;
 }
 
-} // namespace aiverse::geometry::fracture::cap_detail
+} // namespace nemi::geometry::fracture::cap_detail

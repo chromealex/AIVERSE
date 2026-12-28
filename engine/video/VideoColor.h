@@ -15,7 +15,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 enum class YuvMatrix : uint8_t { Bt601, Bt709 };
 enum class YuvRange : uint8_t { Limited, Full };
@@ -195,4 +195,4 @@ inline bool rgbaHalve(std::span<const uint32_t> rgba, int w, int h, std::vector<
     return true;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

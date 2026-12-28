@@ -3,7 +3,7 @@
 // No geometry, accumulation, mass, transparent slab or multi-layer BSDF.
 #include "MacroMicrofacet.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct CoatingField {CoatingKind kind=CoatingKind::None;float coverage=0.f,weight=0.f;};
 inline float coatingExtinction(CoatingKind kind) noexcept {
     switch(kind){
@@ -67,4 +67,4 @@ inline CoatingSurface applyCoating(CoatingSurface s,CoatingField layer) noexcept
     s.metallic=std::lerp(s.metallic,0.f,w);
     return s;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

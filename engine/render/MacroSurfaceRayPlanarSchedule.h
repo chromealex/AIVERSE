@@ -5,7 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr uint64_t maxSurfaceRayPlanarSchedulePixels=1920ull*1080;
 inline constexpr uint32_t maxSurfaceRayPlanarResolveSites=2048; // legacy fixed ceiling
 inline constexpr uint32_t minSurfaceRayPlanarAdaptiveSites=512;
@@ -66,4 +66,4 @@ struct SurfaceRayPlanarBudgetGovernor {
     }
     void encoded()noexcept{++ordinal;} // advance only after an encoded paired resolve
 };
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

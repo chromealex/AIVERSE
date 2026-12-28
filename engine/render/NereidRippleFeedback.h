@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct RippleFeedbackKey {
     uint32_t events=0,uniqueQueries=0,eligibleRows=0,dispatchRows=0;
     uint32_t totalBudget=0;

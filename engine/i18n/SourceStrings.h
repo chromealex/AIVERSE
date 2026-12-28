@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 std::string mapStem(const std::string& mapFile);
 
@@ -13,9 +13,9 @@ std::string mapStem(const std::string& mapFile);
 inline std::string scriptCommandLabelKey(const std::string& id) { return "scriptCommand." + id; }
 
 // Every translatable data string of a game as (key, source text), in a stable order: game.json,
-// maps, then rules. Used by the aiverse_i18n tool to create/update tables.
+// maps, then rules. Used by the nemi_i18n tool to create/update tables.
 struct SourceString { std::string key, text, where; };
 std::vector<SourceString> collectSourceStrings(const Json& manifest, const Json& rules,
                                                const std::vector<std::pair<std::string, Json>>& maps);
 
-} // namespace aiverse::game
+} // namespace nemi::game

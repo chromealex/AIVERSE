@@ -56,13 +56,13 @@ and realtime objects match where nothing occludes.
 ## Quality tiers
 
 `Renderer3D::setBakedQuality(Off | Low | High)`, default Low on phones (`defaultBakedQualityFor`),
-`AIVERSE_BAKED=off|low|high` overrides. Low: lightmaps + shadow mask, probes from the nearest probe
+`NEMI_BAKED=off|low|high` overrides. Low: lightmaps + shadow mask, probes from the nearest probe
 (3 texel fetches per vertex). High: trilinear probes (24 fetches per vertex). Off: realtime only. Lightmaps
 cost one RGBM fetch (+ one mask fetch in shadowmask mode) per pixel on every tier.
 
 ## Baker
 
-`engine/bake` (host library `aiverse_bake`, also usable without the editor — see `tests/bake`):
+`engine/bake` (host library `nemi_bake`, also usable without the editor — see `tests/bake`):
 
 - `SceneBuilder` loads models (CPU geometry), unwraps, converts materials (base colour × base texture
   for albedo, alpha test for masked foliage, emissive; unlit materials glow), adds a terrain mesh from
@@ -104,8 +104,8 @@ other file). Settings live in the map's `"bake"` block.
 ## Hooks for other renderers
 
 - Models: automatic (`Renderer3D::drawModel`, `ModelShaders.h` variants `LIGHTMAP` / `PROBES`).
-- Terrain and other custom lit shaders: `AIVERSE_GLSL_BAKED_TERRAIN(block, lmTex, maskTex)` /
-  `AIVERSE_MSL_BAKED_TERRAIN` (`engine/render/BakedShaders.h`) and `Renderer3D::bindBakedTerrain(uniformSlot,
+- Terrain and other custom lit shaders: `NEMI_GLSL_BAKED_TERRAIN(block, lmTex, maskTex)` /
+  `NEMI_MSL_BAKED_TERRAIN` (`engine/render/BakedShaders.h`) and `Renderer3D::bindBakedTerrain(uniformSlot,
   lightmapSlot, maskSlot)`; the flat terrain (`GameTerrainShaders.h`) uses U3 + tex19 / tex20. The baker's
   terrain covers [0, w] × [0, h] of the map.
 
@@ -146,9 +146,9 @@ Keep lamps realtime if they must stay bright at night. This option has no effect
 
 ## Bringing lighting from Unity and Bakery
 
-1. Copy `tools/importers/unity_project/editor/AiverseLightmapExport.cs` into your Unity project's
+1. Copy `tools/importers/unity_project/editor/NemiLightmapExport.cs` into your Unity project's
    `Assets/Editor`. Bake in Full HDR. For Bakery select Unity-compatible lightmap output.
-2. Choose **Tools → `AIVERSE` → Export HDR Lightmaps** and select an empty directory.
+2. Choose **Tools → `Nemi` → Export HDR Lightmaps** and select an empty directory.
 3. For each entry in `unityRenderers` in `lightmap.json`, set the Nemi Engine model path `model`, node index
    `node` and Nemi Engine world transform `world` (16 numbers in column-major order).
    Preserve UV2, `page` and `scaleOffset`. The importer flips V automatically.

@@ -3,7 +3,7 @@
 #include "../data/Json.h"
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 // A map replaces the complete project atmosphere. Never publish a partial list.
 inline bool readLocalFog(const Json& game, const Json& map, LocalFogSettings& settings,
                          LocalFogScene& scene, std::vector<std::string>* issues = nullptr) {
@@ -66,4 +66,4 @@ inline bool readLocalFog(const Json& game, const Json& map, LocalFogSettings& se
     scene = next;
     return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

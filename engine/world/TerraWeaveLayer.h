@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct LegacyRebaseResult {
     std::vector<int16_t> corners;
@@ -129,4 +129,4 @@ inline LegacyRebaseResult rebaseLegacyHeightfield(
     return output;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

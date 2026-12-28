@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiViewRegistry.h"
 #include "LumaWeaveDdgiPbrResolve.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class DdgiHost {
  DdgiViewRegistry registry_;
  DdgiBudgetGovernor governor_;

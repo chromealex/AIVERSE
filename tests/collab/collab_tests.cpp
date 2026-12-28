@@ -11,10 +11,10 @@
 #include "engine/collab/Session.h"
 #include "tests/TestCheck.h"
 
-using namespace aiverse;
-using namespace aiverse::collab;
+using namespace nemi;
+using namespace nemi::collab;
 
-#define CHECK AIVERSE_TEST_CHECK
+#define CHECK NEMI_TEST_CHECK
 
 namespace {
 Json J(const char* text) { return Json::parse(text); }

@@ -1,17 +1,17 @@
 // Modeling library M10: edge bevels and fillets on any manifold mesh (convex and concave edges, corners, tapering
 // crease ends), symmetrize / reflect / mirrored nodes, curve offset, curve patterns, snapping, gizmo snap steps and
 // placement on a surface, Lua rotation helpers, mirror() and place().
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <map>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 static int checks = 0;
 static void check(bool b, const std::string &s) {
     ++checks;

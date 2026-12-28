@@ -4,7 +4,7 @@
 #pragma once
 #include "MacroCompositeShaders.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline bool deferMacroModelReceiverOutputs(std::string& glsl,std::string& msl,bool buildMsl){
     const auto move=[](std::string& src)->bool{
         constexpr std::string_view surface="#if defined(LUMAWEAVE_SURFACE)";
@@ -46,4 +46,4 @@ inline bool injectCheckedMacroModelReceiverShaders(std::string& glsl,std::string
 inline bool injectCheckedMacroModelReceiverShaders(std::string& glsl,std::string& msl,uint8_t mode){
     return injectCheckedMacroModelReceiverShaders(glsl,msl,mode,true);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

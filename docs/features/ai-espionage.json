@@ -3,23 +3,23 @@
   "id": "ai-espionage",
   "owner": "shared behavior / fictional game intelligence",
   "changed_paths": [
-    "libraries/include/aiverselib/BehaviorIntelligence.h",
-    "libraries/include/aiverselib/BehaviorIntelligenceEcs.h",
-    "libraries/include/aiverselib/BehaviorAdmission.h",
-    "libraries/include/aiverselib/BehaviorBudgetEcs.h",
-    "libraries/include/aiverselib/BehaviorData.h",
-    "libraries/include/aiverselib/BehaviorDiagnostics.h",
+    "libraries/include/nemilib/BehaviorIntelligence.h",
+    "libraries/include/nemilib/BehaviorIntelligenceEcs.h",
+    "libraries/include/nemilib/BehaviorAdmission.h",
+    "libraries/include/nemilib/BehaviorBudgetEcs.h",
+    "libraries/include/nemilib/BehaviorData.h",
+    "libraries/include/nemilib/BehaviorDiagnostics.h",
     "docs/schemas/ai-authoring.schema.json",
     "apps/studio-web/src/graphs/aiRuntimeSettings.ts",
     "apps/studio-web/src/panels/AiLivingDiagnostics.tsx",
     "libraries/catalog.json",
-    "skills/ai/aiverse-behavior/SKILL.md",
+    "skills/ai/nemi-behavior/SKILL.md",
     "docs/genre-mechanics-roadmap.md",
-    "skills/world/aiverse-society/SKILL.md",
+    "skills/world/nemi-society/SKILL.md",
     "tools/skills/policy_aliases.json",
     "skills/catalog.json",
     "docs/features/ai-espionage.json",
-    "libraries/include/aiverselib/world/SocietyEcs.h",
+    "libraries/include/nemilib/world/SocietyEcs.h",
     "docs/features/ai-espionage.json",
     "docs/agent-handoffs/ai-espionage-stage1-20261205.md"
   ],
@@ -127,8 +127,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-behavior",
-      "aiverse-society"
+      "nemi-behavior",
+      "nemi-society"
     ],
     "mcp_tools": [
       "ai_graph_validate",

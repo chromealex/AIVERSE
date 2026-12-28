@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class ModelStagingTransaction final {
 public:
@@ -81,4 +81,4 @@ private:
     bool committed_=false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

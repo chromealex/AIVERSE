@@ -5,8 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 int main(){
     EGLDisplay display=eglGetDisplay(EGL_DEFAULT_DISPLAY);

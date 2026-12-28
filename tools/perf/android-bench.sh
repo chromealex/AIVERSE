@@ -3,18 +3,18 @@
 # Git Bash: pass --out, --fast needs rsync).
 #   tools/perf/android-bench.sh [--no-build | --fast] [--project <game dir>] [--map 0] [--frames 1200]
 #                               [--cases quick|features] [--out $BUILD_VOLUME/AIVERSE-builds/android-bench]
-# Builds aiversebuild (host), packages the project as a Release APK, installs it and runs every case
-# twice (gles, vulkan). Settings reach the game through debug.aiverse.* properties (PlatformAndroid.cpp);
+# Builds nemibuild (host), packages the project as a Release APK, installs it and runs every case
+# twice (gles, vulkan). Settings reach the game through debug.nemi.* properties (PlatformAndroid.cpp);
 # frame times come from its "[perf]" logcat lines. Results: <out>/results.tsv, raw logs in <out>/runs/.
 # The project defaults to the skirmish template package (tools/pkg/fetch_templates.py). With several
 # devices connected, ANDROID_SERIAL picks one (otherwise the first).
 set -u
 # bash reads a script while running it: run a private copy so edits of this file can't hit a running bench
-if [ -z "${AIVERSE_BENCH_ROOT:-}" ]; then
-  export AIVERSE_BENCH_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+if [ -z "${NEMI_BENCH_ROOT:-}" ]; then
+  export NEMI_BENCH_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
   c="${TMPDIR:-/tmp}/android-bench.$$.sh"; cp "$0" "$c"; exec bash "$c" "$@"
 fi
-ROOT="$AIVERSE_BENCH_ROOT"
+ROOT="$NEMI_BENCH_ROOT"
 XENV=""; PROFILE=""; PSEC=12; OFFCPU=""
 PROJECT=""; MAP=0; FRAMES=1200; CASES=features; BUILD=1
 OUT=""   # default: $BUILD_VOLUME/AIVERSE-builds/android-bench (tools/env/build_volume.sh)
@@ -25,7 +25,7 @@ if [ -z "$PROJECT" ]; then
   # sample games are template packages (b1c578d30); only a full build needs the files
   NAME=skirmish
   if [ $BUILD = 1 ]; then
-    TPL="${AIVERSE_TEMPLATES_DIR:-}"
+    TPL="${NEMI_TEMPLATES_DIR:-}"
     if [ -z "$TPL" ]; then
       # First Python 3 that runs: on Windows python3 is often missing or the Microsoft Store stub (exits 9009).
       py3='import sys; sys.exit(sys.version_info[0] < 3)'
@@ -33,7 +33,7 @@ if [ -z "$PROJECT" ]; then
       elif python3 -c "$py3" >/dev/null 2>&1; then PY=(python3)
       elif python -c "$py3" >/dev/null 2>&1; then PY=(python)
       elif py -3 -c "$py3" >/dev/null 2>&1; then PY=(py -3)
-      else echo "android-bench.sh: no working Python 3 (tried \$PYTHON, python3, python, py -3); set PYTHON or AIVERSE_TEMPLATES_DIR" >&2; exit 1
+      else echo "android-bench.sh: no working Python 3 (tried \$PYTHON, python3, python, py -3); set PYTHON or NEMI_TEMPLATES_DIR" >&2; exit 1
       fi
       # fetch_templates.py prints only the folder on stdout (progress goes to stderr)
       TPL="$("${PY[@]}" "$ROOT/tools/pkg/fetch_templates.py")"
@@ -50,7 +50,7 @@ export MSYS2_ARG_CONV_EXCL="/data/"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 if [ -z "$OUT" ]; then
   . "$ROOT/tools/env/build_volume.sh"
-  VOLUME="$(aiverse_build_volume || true)"
+  VOLUME="$(nemi_build_volume || true)"
   if [ -z "$VOLUME" ] || [ ! -w "$VOLUME" ]; then echo "ОШИБКА: внешний диск сборок не подключён (задайте BUILD_VOLUME или --out)"; exit 1; fi
   OUT="$VOLUME/AIVERSE-builds/android-bench"
 fi
@@ -61,28 +61,28 @@ say() { echo "== $(date +%H:%M:%S) $*"; echo "$(date +%H:%M:%S) $*" >> "$STATUS"
 
 # ---- adb
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-for c in "$SDK" "$HOME/.aiverse/toolchains/android-sdk" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
+for c in "$SDK" "$HOME/.nemi/toolchains/android-sdk" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
   [ -n "$c" ] && [ -x "$c/platform-tools/adb" ] && { SDK="$c"; break; }; done
 ADB="$(command -v adb || true)"; [ -x "$SDK/platform-tools/adb" ] && ADB="$SDK/platform-tools/adb"
 
 # ---- build
 APK_DIR="$OUT/apk/$NAME"
 if [ $BUILD = 1 ]; then
-  say "host: aiversebuild"
-  cmake -S "$ROOT" -B "$OUT/host" -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_EDITOR=OFF > "$OUT/host-configure.log" 2>&1 \
+  say "host: nemibuild"
+  cmake -S "$ROOT" -B "$OUT/host" -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=OFF -DNEMI_BUILD_EDITOR=OFF > "$OUT/host-configure.log" 2>&1 \
     || { say "FAIL host configure (host-configure.log)"; tail -30 "$OUT/host-configure.log"; exit 1; }
-  cmake --build "$OUT/host" --target aiversebuild --config Release -j 8 > "$OUT/host-build.log" 2>&1 \
+  cmake --build "$OUT/host" --target nemibuild --config Release -j 8 > "$OUT/host-build.log" 2>&1 \
     || { say "FAIL host build (host-build.log)"; grep -E "error" "$OUT/host-build.log" | head -30; exit 1; }
-  AB="$(find "$OUT/host" \( -name aiversebuild -o -name aiversebuild.exe \) -type f -perm -u+x | head -1)"
+  AB="$(find "$OUT/host" \( -name nemibuild -o -name nemibuild.exe \) -type f -perm -u+x | head -1)"
   say "project copy: $NAME"
   mkdir -p "$OUT/projects"; rm -rf "$OUT/projects/$NAME"; cp -R "$PROJECT" "$OUT/projects/$NAME"
-  say "android: aiversebuild --target android --config Release (долго: движок x2 ABI)"
+  say "android: nemibuild --target android --config Release (долго: движок x2 ABI)"
   "$AB" --project "$OUT/projects/$NAME" --engine "$ROOT" --target android --config Release --out "$APK_DIR" --install-missing > "$OUT/android-build.log" 2>&1
   rc=$?
   grep -E "error:|ОШИБКА|FAILURE|APK" "$OUT/android-build.log" | sort -u | head -40
   [ $rc = 0 ] || { say "FAIL android build rc=$rc (android-build.log)"; exit 1; }
-  G="$(ls -d "$APK_DIR"/.temp/build/android/*/ 2>/dev/null | head -1)"; [ -n "$G" ] && git -C "$ROOT" rev-parse HEAD > "$G/.aiverse-export-commit"
-  for c in "$HOME/.aiverse/toolchains/android-sdk" "$HOME/Library/Android/sdk"; do
+  G="$(ls -d "$APK_DIR"/.temp/build/android/*/ 2>/dev/null | head -1)"; [ -n "$G" ] && git -C "$ROOT" rev-parse HEAD > "$G/.nemi-export-commit"
+  for c in "$HOME/.nemi/toolchains/android-sdk" "$HOME/Library/Android/sdk"; do
     [ -z "$ADB" ] && [ -x "$c/platform-tools/adb" ] && { SDK="$c"; ADB="$c/platform-tools/adb"; }; done
 fi
 # --fast: reuse the exported Gradle project of the last full build, copy only the engine files whose
@@ -97,16 +97,16 @@ if [ $BUILD = 2 ]; then
   done
   # files added since the export (the content sync above only updates existing ones): copy them when
   # their folder is part of the exported tree
-  BASE="$(cat "$GP/.aiverse-export-commit" 2>/dev/null || echo f53826ef9)"
+  BASE="$(cat "$GP/.nemi-export-commit" 2>/dev/null || echo f53826ef9)"
   git -C "$ROOT" diff --no-renames --name-only --diff-filter=A "$BASE" -- . 2>/dev/null | while read -r f; do
     [ -d "$GP/app/src/main/cpp/$(dirname "$f")" ] && cp "$ROOT/$f" "$GP/app/src/main/cpp/$f" && echo "fast: + $f"; done
   sed -i.bak "s/abiFilters 'arm64-v8a', 'x86_64'/abiFilters 'arm64-v8a'/" "$GP/app/build.gradle"
   # profiling over adb (simpleperf --app) without making the APK debuggable; bench builds only
   M="$GP/app/src/main/AndroidManifest.xml"
   grep -q "<profileable" "$M" || perl -0pi -e 's/(<application[^>]*>)/$1\n        <profileable android:shell="true" \/>/' "$M"
-  # the same JDK range aiversebuild accepts (Gradle 8.10 / AGP 8.7 need 17..23)
+  # the same JDK range nemibuild accepts (Gradle 8.10 / AGP 8.7 need 17..23)
   unset JAVA_HOME
-  for j in "$HOME/.aiverse/toolchains"/*/ "$HOME/.aiverse/toolchains"/*/Contents/Home/ /Library/Java/JavaVirtualMachines/*/Contents/Home/ \
+  for j in "$HOME/.nemi/toolchains"/*/ "$HOME/.nemi/toolchains"/*/Contents/Home/ /Library/Java/JavaVirtualMachines/*/Contents/Home/ \
            "/Applications/Android Studio.app/Contents/jbr/Contents/Home/" "$HOME/Library/Java/JavaVirtualMachines"/*/Contents/Home/; do
     [ -x "$j/bin/java" ] && [ -f "$j/release" ] || continue
     v="$(grep -m1 '^JAVA_VERSION=' "$j/release" | tr -d '"' | cut -d= -f2 | cut -d. -f1)"
@@ -116,7 +116,7 @@ if [ $BUILD = 2 ]; then
   (cd "$GP" && ./gradlew assembleRelease --console=plain) > "$OUT/android-build.log" 2>&1 \
     || { say "FAIL fast build (android-build.log)"; grep -E "error:" "$OUT/android-build.log" | sort -u | head -30; exit 1; }
   APK="$GP/app/build/outputs/apk/release/app-release.apk"
-  for c in "$HOME/.aiverse/toolchains/android-sdk" "$HOME/Library/Android/sdk"; do
+  for c in "$HOME/.nemi/toolchains/android-sdk" "$HOME/Library/Android/sdk"; do
     [ -z "$ADB" ] && [ -x "$c/platform-tools/adb" ] && { SDK="$c"; ADB="$c/platform-tools/adb"; }; done
 else
   # the newest APK: the full build's, or the --fast one when it was built later
@@ -143,7 +143,7 @@ say "install $PKG"
 A install -r "$APK" > "$OUT/install.log" 2>&1 || { say "FAIL install"; cat "$OUT/install.log"; exit 1; }
 ACT="$(A shell cmd package resolve-activity --brief "$PKG" | tail -1 | tr -d '\r')"
 
-clearprops() { A shell setprop debug.aiverse.args "''"; for i in $(seq 0 15); do A shell setprop debug.aiverse.env$i "''"; done; }
+clearprops() { A shell setprop debug.nemi.args "''"; for i in $(seq 0 15); do A shell setprop debug.nemi.env$i "''"; done; }
 # tr: adb on Windows ends lines with \r
 thermal() { A shell dumpsys thermalservice 2>/dev/null | tr -d '\r' | grep -m1 -i "Thermal Status" | grep -oE "[0-9]+$"; }
 battemp() { A shell dumpsys battery | tr -d '\r' | grep -m1 temperature | grep -oE "[0-9]+$"; }
@@ -153,17 +153,17 @@ run() {
   local name="$1" gfx="$2"; shift 2
   local tag="${name}_${gfx}" log="$OUT/runs/${NAME}_${name}_${gfx}.log"
   A shell am force-stop "$PKG"; clearprops
-  A shell setprop debug.aiverse.args "'--map $MAP --spectate --gfx $gfx'"
+  A shell setprop debug.nemi.args "'--map $MAP --spectate --gfx $gfx'"
   local i=0
-  for kv in AIVERSE_PERF_LOG=5 AIVERSE_EXIT_AFTER_FRAMES=$FRAMES AIVERSE_SEED=3 AIVERSE_GFX=$gfx $XENV "$@"; do
-    A shell setprop debug.aiverse.env$i "'$kv'"; i=$((i+1)); done
+  for kv in NEMI_PERF_LOG=5 NEMI_EXIT_AFTER_FRAMES=$FRAMES NEMI_SEED=3 NEMI_GFX=$gfx $XENV "$@"; do
+    A shell setprop debug.nemi.env$i "'$kv'"; i=$((i+1)); done
   local th0="$(thermal)" bt0="$(battemp)"
   A logcat -c; A shell am start -W -n "$ACT" > /dev/null
   local t=0 res=""
   [ -f "$OUT/abort" ] && { rm -f "$OUT/abort"; say "aborted"; A shell am force-stop "$PKG"; clearprops; exit 3; }
   while [ $t -lt $((FRAMES/20 + 150)) ]; do
     sleep 2; t=$((t+2))
-    res="$(A logcat -d -s AIVERSE:I | grep -m1 '\[perf\] summary')"
+    res="$(A logcat -d -s Nemi:I | grep -m1 '\[perf\] summary')"
     [ -n "$res" ] && break
     if [ $t -gt 20 ] && [ -z "$(A shell pidof "$PKG" | tr -d '\r')" ]; then res="CRASH"; break; fi
   done
@@ -183,7 +183,7 @@ run() {
 }
 
 printf "case\tgfx\tbackend\tfps\twall_avg\tp50\tp95\tp99\tmax\tcpu_avg\tjank33\tthermal0\tbattemp0\tfail\tgpu\n" > "$OUT/results.tsv"
-U="AIVERSE_ADAPTIVE=off AIVERSE_BENCH_UNCAPPED=1"
+U="NEMI_ADAPTIVE=off NEMI_BENCH_UNCAPPED=1"
 cases_quick() {
   for g in gl vulkan; do run vsync_default $g; done
   for g in gl vulkan; do run uncapped $g $U; done
@@ -192,84 +192,84 @@ cases_quick() {
 cases_scale() {
   for g in gl vulkan; do run vsync_default $g; done
   for g in gl vulkan; do run uncapped $g $U; done
-  for g in gl vulkan; do run native_res $g $U AIVERSE_RENDER_SCALE=1; done
-  for g in gl vulkan; do run scale_050 $g $U AIVERSE_RENDER_SCALE=0.5; done
+  for g in gl vulkan; do run native_res $g $U NEMI_RENDER_SCALE=1; done
+  for g in gl vulkan; do run scale_050 $g $U NEMI_RENDER_SCALE=0.5; done
 }
 # GPU bisect on the default (mobile) tiers: what is left of the frame, one feature at a time
 cases_gpu() {
   local G="${GFXLIST:-gl}"
-  for c in "base" "scale_050 AIVERSE_RENDER_SCALE=0.5" "scale_033 AIVERSE_RENDER_SCALE=0.333" "shadows_off AIVERSE_SHADOWS=off" \
-           "postfx_off AIVERSE_POSTFX=off" "particles_off AIVERSE_PARTICLES=off" "lights_off AIVERSE_LIGHTS=off" \
-           "groundfx_low AIVERSE_GROUNDFX=low" "fields_low AIVERSE_FIELDS=low" "overlays_low AIVERSE_OVERLAYS=low" "hdr_off AIVERSE_HDR=off"; do
+  for c in "base" "scale_050 NEMI_RENDER_SCALE=0.5" "scale_033 NEMI_RENDER_SCALE=0.333" "shadows_off NEMI_SHADOWS=off" \
+           "postfx_off NEMI_POSTFX=off" "particles_off NEMI_PARTICLES=off" "lights_off NEMI_LIGHTS=off" \
+           "groundfx_low NEMI_GROUNDFX=low" "fields_low NEMI_FIELDS=low" "overlays_low NEMI_OVERLAYS=low" "hdr_off NEMI_HDR=off"; do
     set -- $c; local n="$1"; shift
     for g in ${G//,/ }; do run "$n" $g $U "$@"; done
   done
 }
 # GLES uniform upload strategy (GfxGL.cpp poolUniforms) + Vulkan, uncapped
 cases_ubo() {
-  run pool gl $U; run ring gl $U AIVERSE_GL_UBO=ring; run base vulkan $U
-  run pool_s050 gl $U AIVERSE_RENDER_SCALE=0.5; run vsync gl; run vsync vulkan
+  run pool gl $U; run ring gl $U NEMI_GL_UBO=ring; run base vulkan $U
+  run pool_s050 gl $U NEMI_RENDER_SCALE=0.5; run vsync gl; run vsync vulkan
 }
 # CPU placement + render scale on the current defaults
 cases_cpu() {
-  run big gl $U; run nobig gl $U AIVERSE_BIG_CORES=0; run big_s050 gl $U AIVERSE_RENDER_SCALE=0.5
-  run big vulkan $U; run nobig vulkan $U AIVERSE_BIG_CORES=0
+  run big gl $U; run nobig gl $U NEMI_BIG_CORES=0; run big_s050 gl $U NEMI_RENDER_SCALE=0.5
+  run big vulkan $U; run nobig vulkan $U NEMI_BIG_CORES=0
 }
 # a phone screenshot of the running match: shot name gfx env... -> $OUT/shots/<project>_<name>_<gfx>.png
 shot() {
   local name="$1" gfx="$2"; shift 2
   mkdir -p "$OUT/shots"
   A shell am force-stop "$PKG"; clearprops
-  A shell setprop debug.aiverse.args "'--map $MAP --spectate --gfx $gfx'"
+  A shell setprop debug.nemi.args "'--map $MAP --spectate --gfx $gfx'"
   local i=0
-  for kv in AIVERSE_PERF_LOG=2 AIVERSE_SEED=3 AIVERSE_GFX=$gfx $XENV "$@"; do A shell setprop debug.aiverse.env$i "'$kv'"; i=$((i+1)); done
+  for kv in NEMI_PERF_LOG=2 NEMI_SEED=3 NEMI_GFX=$gfx $XENV "$@"; do A shell setprop debug.nemi.env$i "'$kv'"; i=$((i+1)); done
   A logcat -c; A shell am start -W -n "$ACT" > /dev/null
-  local t=0; while [ $t -lt 120 ] && [ "$(A logcat -d -s AIVERSE:I | grep -c '\[perf\] window')" -lt 4 ]; do sleep 2; t=$((t+2)); done
+  local t=0; while [ $t -lt 120 ] && [ "$(A logcat -d -s Nemi:I | grep -c '\[perf\] window')" -lt 4 ]; do sleep 2; t=$((t+2)); done
   A exec-out screencap -p > "$OUT/shots/${NAME}_${name}_${gfx}.png"
   A shell am force-stop "$PKG"
   say "shot $name $gfx -> shots/${NAME}_${name}_${gfx}.png"
 }
-cases_shots() { shot hw gl; shot manual gl AIVERSE_HW_SHADOW=0; shot off gl AIVERSE_SHADOWS=off; shot native gl AIVERSE_RENDER_SCALE=1 AIVERSE_SHADOWS=medium; }
-cases_scaleshots() { shot env067 gl AIVERSE_RENDER_SCALE=0.667; shot env050 gl AIVERSE_RENDER_SCALE=0.5; shot default gl; shot native gl AIVERSE_RENDER_SCALE=1; shot vkdefault vulkan; }
-# one traced run: RtsView / client stage times in logcat (AIVERSE_FRAME_TRACE, AIVERSE_VIEW_PROFILE)
-cases_trace() { run trace gl $U AIVERSE_FRAME_TRACE=1 AIVERSE_VIEW_PROFILE=1 AIVERSE_CLIENT_PROFILE=1; }
+cases_shots() { shot hw gl; shot manual gl NEMI_HW_SHADOW=0; shot off gl NEMI_SHADOWS=off; shot native gl NEMI_RENDER_SCALE=1 NEMI_SHADOWS=medium; }
+cases_scaleshots() { shot env067 gl NEMI_RENDER_SCALE=0.667; shot env050 gl NEMI_RENDER_SCALE=0.5; shot default gl; shot native gl NEMI_RENDER_SCALE=1; shot vkdefault vulkan; }
+# one traced run: RtsView / client stage times in logcat (NEMI_FRAME_TRACE, NEMI_VIEW_PROFILE)
+cases_trace() { run trace gl $U NEMI_FRAME_TRACE=1 NEMI_VIEW_PROFILE=1 NEMI_CLIENT_PROFILE=1; }
 # what the remaining (Low) shadow cost is: sampling taps vs the shadow-map pass
 cases_shadow() {
-  run base gl $U; run off gl $U AIVERSE_SHADOWS=off; run taps1 gl $U AIVERSE_SHADOW_TAPS=1
-  run base_s050 gl $U AIVERSE_RENDER_SCALE=0.5; run off_s050 gl $U AIVERSE_RENDER_SCALE=0.5 AIVERSE_SHADOWS=off
-  run taps1_s050 gl $U AIVERSE_RENDER_SCALE=0.5 AIVERSE_SHADOW_TAPS=1
+  run base gl $U; run off gl $U NEMI_SHADOWS=off; run taps1 gl $U NEMI_SHADOW_TAPS=1
+  run base_s050 gl $U NEMI_RENDER_SCALE=0.5; run off_s050 gl $U NEMI_RENDER_SCALE=0.5 NEMI_SHADOWS=off
+  run taps1_s050 gl $U NEMI_RENDER_SCALE=0.5 NEMI_SHADOW_TAPS=1
 }
 # Vulkan: what costs ~100 ms of GPU whatever the resolution
 cases_vk() {
-  for c in "base" "shadows_off AIVERSE_SHADOWS=off" "postfx_off AIVERSE_POSTFX=off" "particles_off AIVERSE_PARTICLES=off" \
-           "mdi_off AIVERSE_MULTI_DRAW_INDIRECT=off" "pool_off AIVERSE_GEOMETRY_POOL=off" "batches_off AIVERSE_AUTO_MATERIAL_BATCHES=off" \
-           "lights_off AIVERSE_LIGHTS=off" "overlays_low AIVERSE_OVERLAYS=low"; do
+  for c in "base" "shadows_off NEMI_SHADOWS=off" "postfx_off NEMI_POSTFX=off" "particles_off NEMI_PARTICLES=off" \
+           "mdi_off NEMI_MULTI_DRAW_INDIRECT=off" "pool_off NEMI_GEOMETRY_POOL=off" "batches_off NEMI_AUTO_MATERIAL_BATCHES=off" \
+           "lights_off NEMI_LIGHTS=off" "overlays_low NEMI_OVERLAYS=low"; do
     set -- $c; local n="$1"; shift
     run "$n" vulkan $U "$@"
   done
 }
 # what is left on the GLES defaults (weak GPU: 540p, Low tiers, one-tap shadows)
 cases_gles() {
-  run base gl $U; run sm512 gl $U AIVERSE_SHADOW_SIZE=512; run sm256 gl $U AIVERSE_SHADOW_SIZE=256; run shadows_off gl $U AIVERSE_SHADOWS=off
-  run s044 gl $U AIVERSE_RENDER_SCALE=0.444; run vsync gl
+  run base gl $U; run sm512 gl $U NEMI_SHADOW_SIZE=512; run sm256 gl $U NEMI_SHADOW_SIZE=256; run shadows_off gl $U NEMI_SHADOWS=off
+  run s044 gl $U NEMI_RENDER_SCALE=0.444; run vsync gl
 }
 # weak-GPU unit shadows: contact blobs (default) vs casting into the shadow map
-cases_units() { run blobs gl $U; run cast gl $U AIVERSE_UNIT_SHADOWS=1; run blobs_vsync gl; }
+cases_units() { run blobs gl $U; run cast gl $U NEMI_UNIT_SHADOWS=1; run blobs_vsync gl; }
 # where the Low shadow cost is: the pass, the sampling, or the off-tier differences
 cases_shsplit() {
-  run base gl $U; run nosample gl $U AIVERSE_SHADOW_SAMPLE=0; run nearest gl $U AIVERSE_SHADOW_TAPS=0.5
-  run off gl $U AIVERSE_SHADOWS=off
+  run base gl $U; run nosample gl $U NEMI_SHADOW_SAMPLE=0; run nearest gl $U NEMI_SHADOW_TAPS=0.5
+  run off gl $U NEMI_SHADOWS=off
 }
-# hardware PCF (AIVERSE_HW_SHADOW) against the manual one-tap filter and no shadows
-cases_hwshadow() { run hw gl $U; run manual gl $U AIVERSE_HW_SHADOW=0; run off gl $U AIVERSE_SHADOWS=off; run hw_vsync gl; run vk vulkan $U; }
+# hardware PCF (NEMI_HW_SHADOW) against the manual one-tap filter and no shadows
+cases_hwshadow() { run hw gl $U; run manual gl $U NEMI_HW_SHADOW=0; run off gl $U NEMI_SHADOWS=off; run hw_vsync gl; run vk vulkan $U; }
 # the defaults with a picture check: screenshot first, then the numbers
-cases_verify() { shot default gl; shot vkdefault vulkan; run hw gl $U; run manual gl $U AIVERSE_HW_SHADOW=0; run off gl $U AIVERSE_SHADOWS=off; run hw_vsync gl; }
-cases_vkverify() { shot vkdefault vulkan; run vk vulkan $U; run vk_native vulkan $U AIVERSE_RENDER_SCALE=1; shot default gl; run hw gl $U; }
+cases_verify() { shot default gl; shot vkdefault vulkan; run hw gl $U; run manual gl $U NEMI_HW_SHADOW=0; run off gl $U NEMI_SHADOWS=off; run hw_vsync gl; }
+cases_vkverify() { shot vkdefault vulkan; run vk vulkan $U; run vk_native vulkan $U NEMI_RENDER_SCALE=1; shot default gl; run hw gl $U; }
 cases_features() {
   cases_quick
-  for c in "shadows_off AIVERSE_SHADOWS=off" "shadows_high AIVERSE_SHADOWS=high" "postfx_off AIVERSE_POSTFX=off" "postfx_high AIVERSE_POSTFX=high" \
-           "hdr_off AIVERSE_HDR=off" "particles_off AIVERSE_PARTICLES=off" "lights_off AIVERSE_LIGHTS=off" "materials_low AIVERSE_MATERIALS=low" \
-           "groundfx_low AIVERSE_GROUNDFX=low" "fields_low AIVERSE_FIELDS=low" "all_low AIVERSE_SHADOWS=off AIVERSE_POSTFX=off AIVERSE_LIGHTS=low AIVERSE_MATERIALS=low AIVERSE_PARTICLES=low"; do
+  for c in "shadows_off NEMI_SHADOWS=off" "shadows_high NEMI_SHADOWS=high" "postfx_off NEMI_POSTFX=off" "postfx_high NEMI_POSTFX=high" \
+           "hdr_off NEMI_HDR=off" "particles_off NEMI_PARTICLES=off" "lights_off NEMI_LIGHTS=off" "materials_low NEMI_MATERIALS=low" \
+           "groundfx_low NEMI_GROUNDFX=low" "fields_low NEMI_FIELDS=low" "all_low NEMI_SHADOWS=off NEMI_POSTFX=off NEMI_LIGHTS=low NEMI_MATERIALS=low NEMI_PARTICLES=low"; do
     set -- $c; local n="$1"; shift
     for g in gl vulkan; do run "$n" $g $U "$@"; done
   done
@@ -279,12 +279,12 @@ cases_features() {
 profile() {
   local gfx="$1"; local P="$OUT/profile_${NAME}_$gfx"; mkdir -p "$P"
   A shell am force-stop "$PKG"; clearprops
-  A shell setprop debug.aiverse.args "'--map $MAP --spectate --gfx $gfx'"
+  A shell setprop debug.nemi.args "'--map $MAP --spectate --gfx $gfx'"
   local i=0
-  for kv in AIVERSE_PERF_LOG=2 AIVERSE_SEED=3 AIVERSE_GFX=$gfx $XENV; do A shell setprop debug.aiverse.env$i "'$kv'"; i=$((i+1)); done
+  for kv in NEMI_PERF_LOG=2 NEMI_SEED=3 NEMI_GFX=$gfx $XENV; do A shell setprop debug.nemi.env$i "'$kv'"; i=$((i+1)); done
   A logcat -c; A shell am start -W -n "$ACT" > /dev/null
   say "profile $gfx: waiting for the match"
-  local t=0; while [ $t -lt 120 ] && ! A logcat -d -s AIVERSE:I | grep -q '\[perf\] window'; do sleep 2; t=$((t+2)); done
+  local t=0; while [ $t -lt 120 ] && ! A logcat -d -s Nemi:I | grep -q '\[perf\] window'; do sleep 2; t=$((t+2)); done
   sleep 4
   say "profile $gfx: simpleperf ${PSEC}s"
   A shell rm -f /data/local/tmp/perf.data

@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Hierarchical-Z (HZB) occlusion, owned by SPATIUM (stage 41). One algorithm,
 // three consumers: the CPU reference below, the storage-buffer GPU path in
@@ -198,7 +198,7 @@ static bool hzbHidden(float4x4 m,float3 low,float3 high,uint2 size,uint levels H
 // MSL: READ_DEPTH selects the depth2d source with sanitising; block = 1<<shift.
 inline std::string hzbReduceTextureMsl(uint32_t shift){
     const std::string block=std::to_string(1u<<shift);
-    return AIVERSE_MSL_SOURCE(R"MSL(
+    return NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 kernel void cs_main(texture2d<float,access::write> dst [[texture(0)]],
@@ -250,4 +250,4 @@ void main(){
 )GLSL";
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -5,7 +5,7 @@ Mandatory reading before changing `engine/fluid/` or anything that feeds it. New
 ## Ownership
 
 - LIQUA owns particle liquids: water in vessels, jets, viscous lava, mud. Module `engine/fluid`, CMake target
-  `aiverse_fluid` (`AIVERSE::fluid`), namespace `aiverse::fluid`. Roadmap: system `physics`, item
+  `nemi_fluid` (`NEMI::fluid`), namespace `nemi::fluid`. Roadmap: system `physics`, item
   `liqua-volumetric-liquids` (target 4.2.0). Feature manifest `docs/features/liqua-fluids.json`.
 - NEREID keeps surface water (rivers, ocean, height-field buoyancy). LIQUA never re-implements it; liquid that
   reaches a NEREID body is handed over (`engine/fluid/LiquaNereid.h`, stage F6).
@@ -92,11 +92,11 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   `liquaApplyBox3DImpulses`). Deterministic projects drive bodies from their own fixed-point integrator.
 - Tests: `liqua_ecs` (save mid-run, load into a fresh Simulation, 20 more ticks with identical checksums; emitter,
   drain, buoyant impulse) and `liqua_box3d` (real Box3D boxes: 400 kg/m^3 floats at 0.245 m, 3000 kg/m^3 sinks).
-  Header compiles in the float numeric mode (`-DAIVERSE_NUMERIC_FLOAT=1`).
+  Header compiles in the float numeric mode (`-DNEMI_NUMERIC_FLOAT=1`).
 
 ### F6 (2026-12-12) surface rendering, NEREID hand-over
 
-- `engine/fluid/LiquaRender.{h,cpp}` + `LiquaShaders.h`, target `aiverse_fluid_render` (`AIVERSE::fluid_render`).
+- `engine/fluid/LiquaRender.{h,cpp}` + `LiquaShaders.h`, target `nemi_fluid_render` (`NEMI::fluid_render`).
   Presentation only (float): render code, outside the compute twin catalog, checked by captured frames. One GLSL ES 3.00 body
   per stage plus MSL (entry points chosen by `#define` per shader). Passes: sphere-impostor depth splat into an
   RGBA16F target with a real depth buffer (linear depth, temperature, material, per-particle seed), additive
@@ -131,15 +131,15 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
 - MCP (`apps/editor/core/LiquaOps.cpp`): `liqua_presets`, `liqua_list`, `liqua_get`, `liqua_set`, `liqua_delete`
   (map history, undoable), `liqua_preview` (read-only). Registry baseline in `tools/mcp/audit_registry.py`.
 - Studio: tool panel `liqua` ("Liquids", World group and workspace) over the same ops (`toolPanels.ts`,
-  `StudioTools.h`). Skill `skills/world/aiverse-liqua/SKILL.md`; user guide `docs/liqua.md`.
+  `StudioTools.h`). Skill `skills/world/nemi-liqua/SKILL.md`; user guide `docs/liqua.md`.
 - Tests: `liqua_data`, `liqua_gamecore` (mushrooms template: 672 -> 737 particles in 40 ticks, 20 ticks identical
-  after load, invalid section rejected), `liqua_mcp` (built aiversemcp end to end: set/list/get, validation with no
+  after load, invalid section rejected), `liqua_mcp` (built nemimcp end to end: set/list/get, validation with no
   change, preview hash stable and equal after save/reload, undo/redo, delete). Render tests gained an occlusion
   case (the composite writes the surface depth; 0 px leaked through an occluder on Vulkan and GLES).
 
 ### F7b (2026-12-13) game view, demo project
 
-- `engine/view/game/GameLiquids.{h,cpp}` (in `aiverse_game_view`, links `aiverse_fluid_render`):
+- `engine/view/game/GameLiquids.{h,cpp}` (in `nemi_game_view`, links `nemi_fluid_render`):
   `liquidsFromWorld` (const world read: particles of every enabled volume, look per material slot, largest splat
   radius, between-tick placement along the velocity) and `GameLiquidsView` (lazy `LiquaRenderer`, upload + prepare
   during `GameView::draw`, composite registered with `Renderer3D::drawCustom`, RGBA8 pipeline, depth tested).
@@ -154,7 +154,7 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   floor, identical results (checked against the old bit loop on 25M inputs incl. all perfect squares +-3 up to
   2^32 and the edges); it was 37% of the deterministic solver's time.
 - Float-mode build fix: `liquaRealJson` is a template (Json::number has no FloatReal overload).
-- Demo `demos/liqua-pools` (map data only). Frame: `docs/evidence/liqua-f7b-game-vulkan.png` (AiverseGame, Vulkan
+- Demo `demos/liqua-pools` (map data only). Frame: `docs/evidence/liqua-f7b-game-vulkan.png` (NemiGame, Vulkan
   lavapipe, 14 s of game time).
 - Tests: `liqua_game_view` (sceneFromSim frame: all 1968 particles, look water/lava/mud per slot, authored radius,
   half-tick shift 2 cm, no frame without the section; guesses for all five presets), `liqua_gamecore` updated
@@ -173,8 +173,8 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   stepper on the GPU path (refusal: CPU and twin unavailable) and times the CPU path (`ComputeScope`). `setCompute`
   drops the stepper with the device and reports availability (`setLiquaCompute`).
 - Tests: live stepper case in the LIQUA compute fixture (Vulkan lavapipe + GLES llvmpipe: 48 substeps, 367..564
-  particles with a jet and a drain, hash and body impulses bit-identical). AiverseGame on demos/liqua-pools with
-  `AIVERSE_COMPUTE=gpu` (lavapipe): stepper called from liqua.step (gdb backtrace), liquids move and render.
+  particles with a jet and a drain, hash and body impulses bit-identical). NemiGame on demos/liqua-pools with
+  `NEMI_COMPUTE=gpu` (lavapipe): stepper called from liqua.step (gdb backtrace), liquids move and render.
 - Not yet: batching substeps without emitters/drains into one GPU frame, GPU-resident render upload from the twin's
   state buffer, Metal run.
 
@@ -216,9 +216,9 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   refusal, then steps on the CPU. Volumes with bodies keep count 1 (per-substep impulses).
 - Evidence: compute_gpu_vulkan (lavapipe) and compute_gpu_gles (llvmpipe): new batched case 12 ticks x 4 substeps,
   11 GPU frames, 1 reserve retry, hash bit-identical; old cases unchanged. liqua ctests 9/9 (data test: slope SDF,
-  200 particles, 0 below ground after 60 ticks; render keys round trip; look v2 recorded). AiverseGame
+  200 particles, 0 below ground after 60 ticks; render keys round trip; look v2 recorded). NemiGame
   demos/liqua-pools under Xvfb + lavapipe: map 1 glass walls (`docs/evidence/liqua-f9-walls-vulkan.png`, with
-  AIVERSE_COMPUTE=gpu; gdb hit `LiquaGpuStepper::substeps` from liqua.step), map 2 slope
+  NEMI_COMPUTE=gpu; gdb hit `LiquaGpuStepper::substeps` from liqua.step), map 2 slope
   (`liqua-f9-slope-vulkan.png`), half resolution (`liqua-f9-half-vulkan.png`).
 - Not done: GPU-resident render upload. The compute device is a dedicated device of the host, not the window's
   render device, and gfx has no cross-device buffers; the CPU stays the authority (drains, NEREID, saves,
@@ -238,8 +238,8 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   (it z-fought with the ground).
 - Opaque materials: world-space Voronoi plates (`cells`): lava crust with cracks widening with temperature and a
   dark red..yellow ramp (replaces per-particle seed spots); mud gets soft colour variation.
-- Evidence: liqua_* + compute_gpu ctests on Linux (Vulkan lavapipe, GLES llvmpipe); frames from AiverseGame with
-  AIVERSE_CAM close-ups in `docs/devlog/media/2026-12-14-liqua-look/`. MSL updated in lockstep; Mac Metal PASS on 826a2a04 (liqua_render_metal, compute_gpu_metal).
+- Evidence: liqua_* + compute_gpu ctests on Linux (Vulkan lavapipe, GLES llvmpipe); frames from NemiGame with
+  NEMI_CAM close-ups in `docs/devlog/media/2026-12-14-liqua-look/`. MSL updated in lockstep; Mac Metal PASS on 826a2a04 (liqua_render_metal, compute_gpu_metal).
 
 ### F10b edges and lava (2026-12-15, user: "края жидкости всё ещё сферами", "лава вообще странная")
 

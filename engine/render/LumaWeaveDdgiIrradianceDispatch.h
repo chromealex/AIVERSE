@@ -2,7 +2,7 @@
 #include "LumaWeaveDdgiIrradiance.h"
 #include "LumaWeaveDdgiRays.h"
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createDdgiIrradiancePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=ddgiIrradianceSource(true),g=ddgiIrradianceSource(false);

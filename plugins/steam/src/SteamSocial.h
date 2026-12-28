@@ -8,7 +8,7 @@
 // game.json: "steam": { "achievements": { "first_win": "ACH_WIN_ONE_GAME" }, "stats": { "wins": "NumWins" },
 //                       "floatStats": ["playtime"] }    // ids missing from the maps are used as they are
 // Since Steamworks 1.61 the client loads the current stats itself (no RequestCurrentStats).
-// Included by SteamPlugin.cpp only (one translation unit: the plugin is one AIVERSE_PLUGIN).
+// Included by SteamPlugin.cpp only (one translation unit: the plugin is one NEMI_PLUGIN).
 #pragma once
 
 #include <algorithm>
@@ -19,8 +19,8 @@
 
 namespace steam_social {
 
-namespace json = aiverse::plugins::json;
-using aiverse::plugins::Reply;
+namespace json = nemi::plugins::json;
+using nemi::plugins::Reply;
 
 inline std::string cs(const char* p) { return p ? p : ""; }   // the SDK may hand back null
 
@@ -191,7 +191,7 @@ private:
     void emitJoin(const std::string& connect, const std::string& who) {
         json::Value e = json::Value::object();
         e.set("connect", json::Value::string(connect)).set("friend", json::Value::string(who));
-        aiverse::plugins::emit("steam", "join", json::dump(e));
+        nemi::plugins::emit("steam", "join", json::dump(e));
     }
 
     STEAM_CALLBACK(Social, onJoin, GameRichPresenceJoinRequested_t) {
@@ -202,12 +202,12 @@ private:
         if (pParam->m_nMaxProgress != 0) return;   // a progress popup, not an unlock
         json::Value e = json::Value::object();
         e.set("id", json::Value::string(gameId(pParam->m_rgchAchievementName)));
-        aiverse::plugins::emit("steam", "achievement", json::dump(e));
+        nemi::plugins::emit("steam", "achievement", json::dump(e));
     }
     STEAM_CALLBACK(Social, onPresence, FriendRichPresenceUpdate_t) {
         json::Value e = json::Value::object();
         e.set("friend", json::Value::string(std::to_string(static_cast<unsigned long long>(pParam->m_steamIDFriend.ConvertToUint64()))));
-        aiverse::plugins::emit("steam", "presence", json::dump(e));
+        nemi::plugins::emit("steam", "presence", json::dump(e));
     }
 
     json::Value config_;

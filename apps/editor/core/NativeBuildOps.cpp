@@ -11,7 +11,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 std::string findOnPath(const std::string& name) {
@@ -30,8 +30,8 @@ std::string findOnPath(const std::string& name) {
     // a GUI app started from Finder has a minimal PATH
     for (const char* d : {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"}) dirs.push_back(d);
     if (const char* h = std::getenv("HOME")) {
-        dirs.push_back(fs::path(h) / ".aiverse" / "toolchains" / "py" / "bin");
-        dirs.push_back(fs::path(h) / ".aiverse" / "toolchains" / "py" / "bin"); // existing installations
+        dirs.push_back(fs::path(h) / ".nemi" / "toolchains" / "py" / "bin");
+        dirs.push_back(fs::path(h) / ".nemi" / "toolchains" / "py" / "bin"); // existing installations
         dirs.push_back(fs::path(h) / ".local" / "bin");
     }
     std::error_code ec;
@@ -60,7 +60,7 @@ NativeTools findNativeTools(const Workspace& ws) {
                 t.problem = r.getStr("name", id) + " не найден: " + r.getStr("detail") + (r.has("manual") ? " (" + r.getStr("manual") + ")" : "");
         }
     } catch (const std::exception&) {
-        // aiversebuild missing or too old: plain search
+        // nemibuild missing or too old: plain search
         t.cmake = findOnPath("cmake");
         t.ninja = findOnPath("ninja");
         if (t.cmake.empty()) { t.problem = "CMake не найден (PATH, /opt/homebrew/bin, /usr/local/bin)"; t.cmakeAutoInstall = true; }
@@ -78,7 +78,7 @@ NativeBuildPlan nativePlanFor(const Workspace& ws, const NativeTools& tools) {
     const auto bin = platform::hostExecutablePath(nullptr).parent_path();
     const auto bundled = plan.host == "macos" ? bin.parent_path() / "Resources/studio-web" : bin / "studio-web";
     if (!isProjectBuildExe(bin.string()) && fs::is_regular_file(bundled / "index.html", ec))
-        plan.configureArgs.push_back("-DAIVERSE_STUDIO_WEB_DIST=" + bundled.string());
+        plan.configureArgs.push_back("-DNEMI_STUDIO_WEB_DIST=" + bundled.string());
     return plan;
 }
 
@@ -91,13 +91,13 @@ std::string startNativeBuild(Workspace& ws, const NativeBuildPlan& plan) {
     if (ws.project.dir.empty()) return fail("проект не открыт");
     if (ws.building()) return fail("уже идёт другая сборка (" + ws.runLabel() + ")");
     if (plan.cmake == "cmake" && findOnPath("cmake").empty()) return fail("CMake не найден");
-    if (!fs::exists(fs::path(plan.engineDir) / "CMakeLists.txt")) return fail("нет исходников движка в " + plan.engineDir + " (AIVERSE_SOURCE_DIR)");
+    if (!fs::exists(fs::path(plan.engineDir) / "CMakeLists.txt")) return fail("нет исходников движка в " + plan.engineDir + " (NEMI_SOURCE_DIR)");
     if (std::string p = nativeBuildDirProblem(plan.engineDir, plan.buildDir); !p.empty()) return fail(p);
     std::error_code ec;
     fs::create_directories(plan.buildDir, ec);
     if (ec) return fail("не удалось создать " + plan.buildDir + ": " + ec.message());
     // ignored in any repository the project may live in (its own git, not only the engine's)
-    if (std::ofstream f(fs::path(plan.buildDir) / ".gitignore"); f) f << "# per-project editor build (AIVERSE): never commit\n*\n";
+    if (std::ofstream f(fs::path(plan.buildDir) / ".gitignore"); f) f << "# per-project editor build (Nemi): never commit\n*\n";
     if (std::string p = nativeBuildGitProblem(plan.buildDir); !p.empty()) return fail(p);
     const std::string cmd = nativeBuildCommand(plan);
     try { ws.startCommand(cmd, "$ " + cmd, kNativeBuildLabel); }
@@ -124,8 +124,8 @@ NativeBuilt findNativeBuilt(const Workspace& ws) {
 bool nativeBuildReady(const Workspace& ws, const NativeBuilt& b, const std::string& engineExe, std::string* why) {
     if (b.editor.empty()) { if (why) *why = "редактор для проекта ещё не собран"; return false; }
     if (!nativeBuildUpToDate(b.editor, ws.project.dir, engineExe.empty() ? ws.buildTool : engineExe, why)) return false;
-    std::error_code ec;   // older project builds had no client: Play / launch would fall back to the regular AiverseGame
-    if (!b.client.empty() && !fs::exists(b.client, ec)) { if (why) *why = "в сборке проекта нет клиента игры (AiverseGame)"; return false; }
+    std::error_code ec;   // older project builds had no client: Play / launch would fall back to the regular NemiGame
+    if (!b.client.empty() && !fs::exists(b.client, ec)) { if (why) *why = "в сборке проекта нет клиента игры (NemiGame)"; return false; }
     return nativeBuildHasModules(nativeBuildDir(ws.project.dir, nativeHost()), requiredNativeModules(ws.project.rulesJson), why);
 }
 
@@ -189,10 +189,10 @@ void registerNativeBuildOps(Workspace& ws, const std::string& engineExe) {
         "binary paths, built, buildModules, upToDate (newer than native/ sources and the engine binary), ready (up to date and has every module: the editor switches to it on open without asking), why. See docs/native-modules.md.",
         Json::parse("{}"), [w, engineExe](const Json&) { return nativeStatus(*w, engineExe); }, false});
     ws.registerOp({"native_build",
-        "Configure + build the engine for the open project (-DAIVERSE_CONTENT_DIR=<project>, Release, targets aiverse_studio, plus aiverse_headless and aiverse_client: "
-        "the AiverseGame the editor launches then has the project's modules too) "
+        "Configure + build the engine for the open project (-DNEMI_CONTENT_DIR=<project>, Release, targets nemi_studio, plus nemi_headless and nemi_client: "
+        "the NemiGame the editor launches then has the project's modules too) "
         "into <project>/Builds/.temp/editor-<host> (git-ignored; never touches the engine checkout). Output streams into the build log: "
-        "poll build_status, then native_status. wait=true blocks until the build ends (aiversemcp without the editor; inside the "
+        "poll build_status, then native_status. wait=true blocks until the build ends (nemimcp without the editor; inside the "
         "editor the window freezes meanwhile). Returns the editor / headless / client binary paths. Restart into it: GUI only.",
         Json::parse(R"({"properties": {"wait": {"type": "boolean"}}})"), [w, engineExe](const Json& p) {
             if (w->project.dir.empty()) throw std::runtime_error("no game is open");
@@ -226,4 +226,4 @@ void registerNativeBuildOps(Workspace& ws, const std::string& engineExe) {
         }, false});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -3,7 +3,7 @@
 // with the engine parsers (tests/render/museum_range_content_test.cpp).
 #pragma once
 
-namespace aiverse::bench::range_content {
+namespace nemi::bench::range_content {
 inline constexpr const char* kMuzzleFx = R"({"emitters":[
             {"texture":"builtin:soft","blend":"additive","burst":1,"life":0.05,"speed":0,"size":[0.16,0.22],
              "color":[[0,"#fff2c8ff"],[1,"#ff9a3000"]]},

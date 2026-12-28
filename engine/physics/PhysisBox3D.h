@@ -1,4 +1,4 @@
-// Optional PHYSIS -> AIVERSE Box3D Scene bridge. Physics owns integration.
+// Optional PHYSIS -> Nemi Box3D Scene bridge. Physics owns integration.
 // PHYSIS engine/physis core has NO dependency on physics or a game.
 #pragma once
 #include "Scene.h"
@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 
 struct PhysisBodyMaterial {
     Real dragCoefficient = Real::fromRatio(1, 2);
@@ -38,7 +38,7 @@ inline b3Vec3 physisB3(Vec3 value) {
 // Scene uses its original gravity for normal Box3D integration; to avoid
 // doubling it, apply only mass * (PHYSIS gravity - Box3D gravity) * scale.
 // Wind drag is in Newtons and uses PHYSIS storms/gusts at current positions.
-inline bool applyPhysisToBody(Scene& scene, const aiverse::World& physisWorld,
+inline bool applyPhysisToBody(Scene& scene, const nemi::World& physisWorld,
                               BodyHandle handle,
                               const PhysisBodyMaterial& material = {},
                               Vec3 simulationOffset = {}) {
@@ -84,4 +84,4 @@ inline bool applyPhysisToBody(Scene& scene, const aiverse::World& physisWorld,
     return scene.applyForce(handle, physisB3(bounded));
 }
 
-} // namespace aiverse::physics
+} // namespace nemi::physics

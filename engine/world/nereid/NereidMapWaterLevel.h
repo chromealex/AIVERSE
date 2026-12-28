@@ -12,7 +12,7 @@
 #include "engine/core/Fixed.h"
 #include "engine/core/ECS.h"
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct MapWaterLevel {
     Real rise{};   // metres above the authored level (negative: a drop)
@@ -28,4 +28,4 @@ inline Real mapWaterRise(const World& world) {
     return level ? level->rise : Real{};
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

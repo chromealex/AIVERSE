@@ -1,4 +1,4 @@
-"""Published package paths remain discoverable across the AIVERSE rename."""
+"""Published package paths remain discoverable across the Nemi rename."""
 import importlib.util
 from pathlib import Path
 import tempfile
@@ -16,7 +16,7 @@ class ReleaseIndexTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             packages = []
-            for brand, prefix, mcp in [('AIVERSE', 'rts', 'rtsmcp'), ('AIVERSE', 'aiverse', 'aiversemcp')]:
+            for brand, prefix, mcp in [('Nemi', 'rts', 'rtsmcp'), ('Nemi', 'nemi', 'nemimcp')]:
                 rel = f'linux/{brand}-0.2.0-12345678-linux.zip'
                 archive = root / rel
                 archive.parent.mkdir(exist_ok=True)
@@ -26,7 +26,7 @@ class ReleaseIndexTest(unittest.TestCase):
                 packages.append(rel)
             index = publish.write_index(temp, packages, 'chromealex/AIVERSE')
             self.assertEqual(index['schema'], 1)
-            for entry, mcp in zip(index['packages'], ['rtsmcp', 'aiversemcp']):
+            for entry, mcp in zip(index['packages'], ['rtsmcp', 'nemimcp']):
                 self.assertEqual(entry['arch'], 'x86_64')
                 self.assertEqual(entry['rtsmcp'], f"{entry['root']}/bin/{mcp}")
                 with zipfile.ZipFile(root / entry['file']) as z:

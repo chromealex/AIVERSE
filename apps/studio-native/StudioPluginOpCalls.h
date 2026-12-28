@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioPluginOpCalls {
 public:
@@ -73,4 +73,4 @@ private:
     std::mt19937_64 random_{std::random_device{}()};
 };
 
-}  // namespace aiverse::studio
+}  // namespace nemi::studio

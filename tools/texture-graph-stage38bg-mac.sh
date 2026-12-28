@@ -5,12 +5,12 @@ source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$source_dir"
 if [[ "$(uname -s)" != Darwin ]]; then echo "This runner requires macOS and real Metal hardware" >&2; exit 2; fi
 . "$source_dir/tools/env/build_volume.sh"
-volume="$(aiverse_build_volume || true)"
+volume="$(nemi_build_volume || true)"
 [[ -n "$volume" && -d "$volume" ]] || { echo "Mount the build volume first (or set BUILD_VOLUME)" >&2; exit 2; }
 sha="$(git rev-parse HEAD)"
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "Use a clean tracked checkout" >&2; exit 2; }
-jobs="${AIVERSE_JOBS:-8}"
-[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid AIVERSE_JOBS" >&2; exit 2; }
+jobs="${NEMI_JOBS:-8}"
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid NEMI_JOBS" >&2; exit 2; }
 root="$volume/AIVERSE-builds/texture-graph-38bg-${sha:0:12}-$(uname -m)"
 mkdir -p "$root"
 logs="$(mktemp -d "$root/qa-logs.XXXXXX")"
@@ -42,16 +42,16 @@ run web-build npm --prefix "$web" run build
 build="$root/native"
 run configure cmake -S "$source_dir" -B "$build" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" \
-    -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_CLIENT=ON \
-    -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_BUILD_STUDIO_HTML5=ON \
-    -DAIVERSE_TEXTURE_GRAPH_GPU_TESTS=ON -DAIVERSE_STUDIO_WEB_DIST="$web/dist"
-run studio-mcp-build cmake --build "$build" --config Release --parallel "$jobs" --target aiverse_studio aiversemcp
+    -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_CLIENT=ON \
+    -DNEMI_BUILD_TOOLS=ON -DNEMI_BUILD_STUDIO_HTML5=ON \
+    -DNEMI_TEXTURE_GRAPH_GPU_TESTS=ON -DNEMI_STUDIO_WEB_DIST="$web/dist"
+run studio-mcp-build cmake --build "$build" --config Release --parallel "$jobs" --target nemi_studio nemimcp
 run native-acceptance python3 tools/texture-graph-stage38-acceptance.py --build-dir "$build" --backend metal --full --parallel "$jobs"
-mcp="$(find "$build" -type f -name aiversemcp -perm -111 -print | sed -n '1p')"
+mcp="$(find "$build" -type f -name nemimcp -perm -111 -print | sed -n '1p')"
 [[ -n "$mcp" ]] || { echo "MCP executable not found"; exit 1; }
 run mcp-audit python3 tools/mcp/audit_registry.py "$mcp" --engine "$source_dir" --feature-manifest docs/features/graph-framework.json
 [[ "$(git rev-parse HEAD)" == "$sha" && -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "Checkout changed during QA"; exit 1; }
-app="$(find "$build" -type d -name AiverseStudioHTML5.app -print | sed -n '1p')"
+app="$(find "$build" -type d -name NemiStudioHTML5.app -print | sed -n '1p')"
 [[ -n "$app" ]] || { echo "Studio bundle not found"; exit 1; }
 printf 'STUDIO_APP=%s\n' "$app" | tee "$logs/studio-app.txt"
 echo "Automated acceptance passed; live Studio/MCP, Vulkan hardware and merged-tree gate remain separate."

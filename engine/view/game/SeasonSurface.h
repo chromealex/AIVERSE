@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // PHYSIS snow and ice of a frame, copied from the simulation (GameScene::seasonSurface): the climate grid,
 // cell (i, j) covering world [x0 + i x cellSize, x0 + (i + 1) x cellSize) (z alike), per cell Surface.snowpack
@@ -24,4 +24,4 @@ struct SeasonSurface {
     float at(const std::vector<float>& v, float x, float z) const;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

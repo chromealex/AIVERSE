@@ -4,7 +4,7 @@
 #include "engine/game/MechanicTrial.h"
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 const char* kAsk = R"J("text":{"type":"string","maxLength":4000,"description":"what the unit does, Russian or English: 'The archer slows enemies by 30 % for 4 seconds on a hit'"},
 "type":{"type":"string","description":"the unit type when the text does not name it"},
@@ -97,4 +97,4 @@ void registerMechanicComposerOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -5,7 +5,7 @@ computer keep their lanes, turn at junctions and stop at red lights; traffic lig
 pedestrians walk the sidewalks, wait at the kerb and cross at the junctions on "walk", and run away from gunfire.
 Simulation: `engine/game/Traffic.{h,cpp}`; the reusable kernels (road network, lanes, signal phases, the bot
 driver's pedals, sidewalk paths) are header-only in `engine/mechanics/Traffic.h` and can be used
-by a game's native module without the RTS module. Tests: `aiverse_tests traffic_`.
+by a game's native module without the RTS module. Tests: `nemi_tests traffic_`.
 
 ## How it works
 
@@ -87,7 +87,7 @@ Example: 200000 citizens, 60 Hz, target 120 ticks, cap 1000 gives 1000 visits/ti
 ## The living city: incidents and services
 
 `engine/game/TrafficCity.cpp`. Things happen, and the service that answers that kind of thing sends a vehicle.
-Tests: `aiverse_tests traffic_city`.
+Tests: `nemi_tests traffic_city`.
 
 | incident | raised when | answered by (`answers`) | what the service does |
 |---|---|---|---|
@@ -133,7 +133,7 @@ team is hostile to the heroes' to fight them. Service keys default to `range` 90
 ## Population: homes, jobs, shifts
 
 `engine/game/TrafficPopulation.cpp` (who, where, when) and `TrafficCommute.cpp` (how they get there), rules
-`traffic.population`. Tests: `aiverse_tests traffic_population`.
+`traffic.population`. Tests: `nemi_tests traffic_population`.
 
 - **Places** are homes and workplaces: map objects of the types in `objects` and the entries of the map's
   `"places": [{"kind": "shop", "pos": [x, z]}]`. A place kind says how many people live there (`lives`) and how
@@ -250,7 +250,7 @@ to the point (within 3 cells) for traffic along that axis (default: the axis of 
 
 ## Gangs (crime that starts by itself)
 
-`engine/game/TrafficGangs.cpp`, rules `traffic.gangs` (needs `traffic.population`). Tests: `aiverse_tests traffic_gang`.
+`engine/game/TrafficGangs.cpp`, rules `traffic.gangs` (needs `traffic.population`). Tests: `nemi_tests traffic_gang`.
 
 ```json
 "gangs": {"every": [120, 300], "size": [2, 4], "targets": {"shop": 400, "bank": 8000}, "rob": 8, "jail": 240,

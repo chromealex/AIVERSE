@@ -23,7 +23,7 @@ def capture(studio, root, wet):
             id=1, kind='ocean', shape='infinite', surfaceY=2, bottomY=-200, oceanLod='rings',
             oceanPatchRadius=6000, oceanInnerCell=4, oceanInnerCells=16, lod='medium', rippleTileGrid=4,
             style=dict(deepColor=[.02, .16, .24], absorption=.35, depthTint=.8, opacity=.9))])
-    files = {'Ocean.aiverse': dict(format=1, name='Ocean', engine='3.2.0', manifest='game.json'),
+    files = {'Ocean.nemi': dict(format=1, name='Ocean', engine='3.2.0', manifest='game.json'),
              'game.json': dict(name='Ocean', id='com.aiverse.oceanqa', module='rts', rules='rules.json',
                                maps=[dict(file='map.json', title='Coast')]),
              'rules.json': dict(levelHeight=1.5, types={"unit": {}}), 'map.json': scene}
@@ -31,8 +31,8 @@ def capture(studio, root, wet):
         (project/name).write_text(json.dumps(data))
     shots = project/'shots'
     shots.mkdir()
-    env = dict(os.environ, AIVERSE_STUDIO_WIND_SHOTS=str(shots), AIVERSE_STUDIO_SHOTS_EXIT='1',
-               AIVERSE_STUDIO_SHOT_CAMERA='27 2 24 34 0 0.65')
+    env = dict(os.environ, NEMI_STUDIO_WIND_SHOTS=str(shots), NEMI_STUDIO_SHOTS_EXIT='1',
+               NEMI_STUDIO_SHOT_CAMERA='27 2 24 34 0 0.65')
     with (project/'studio.log').open('w') as log:
         subprocess.run([studio, '--project', project], env=env, stdout=log, stderr=subprocess.STDOUT,
                        timeout=180, check=True)

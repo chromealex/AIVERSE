@@ -24,7 +24,7 @@
     "engine/world/LocomotionMap.cpp",
     "engine/world/NereidContactManifest.h",
     "engine/world/NereidWaterManifest.h",
-    "skills/gameplay/aiverse-character-locomotion/SKILL.md",
+    "skills/gameplay/nemi-character-locomotion/SKILL.md",
     "tests/actor/locomotion.inc",
     "tests/actor/locomotion_mcp.py",
     "tests/fps/tests.cpp",
@@ -64,7 +64,7 @@
       "status": "pass",
       "note": "The catalogued character-locomotion skill explains map setup and authoring.",
       "evidence": [
-        "skills/gameplay/aiverse-character-locomotion/SKILL.md"
+        "skills/gameplay/nemi-character-locomotion/SKILL.md"
       ]
     },
     "mcp": {
@@ -175,7 +175,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-character-locomotion"
+      "nemi-character-locomotion"
     ],
     "mcp_tools": [
       "actor_get",

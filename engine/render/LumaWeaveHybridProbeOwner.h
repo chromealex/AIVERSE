@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridProbeRetention.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class HybridProbeOwner {
  gfx::Device* dev_{};
  gfx::BufferHandle buffers_[2]{};

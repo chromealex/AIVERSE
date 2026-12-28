@@ -12,7 +12,7 @@
 // SPATIUM stage 44: GPU PLOC build/refit parity against the CPU reference
 // (buildPlocCpu / refitPlocCpu / flattenPlocCpu), then the GPU-built forest
 // is consumed in the same frame sequence by GpuRayQuery and GpuWideBvhQuery.
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void plocRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -190,4 +190,4 @@ inline void ploc(gfx::Device& d) {
     runPlocVariant(d,700,2,false);   // two iterations: the sequential finish builds the top
     runPlocVariant(d,70001,0,true);  // three scan levels, multi-root forest
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

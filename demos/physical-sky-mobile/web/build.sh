@@ -6,10 +6,10 @@ root=$(CDPATH= cd -- "$src/../../.." && pwd)
 mkdir -p "$out"
 compiler=$(command -v "${EMXX:-em++}")
 # Match the engine WebAssembly default in this standalone compile and link.
-case "${AIVERSE_WEB_SIMD:-ON}" in
+case "${NEMI_WEB_SIMD:-ON}" in
   ON) set -- -msimd128 ;;
   OFF) set -- ;;
-  *) echo "AIVERSE_WEB_SIMD must be ON or OFF" >&2; exit 2 ;;
+  *) echo "NEMI_WEB_SIMD must be ON or OFF" >&2; exit 2 ;;
 esac
 "$compiler" "$@" "$src/sky.cpp" "$root/engine/render/PhysicalSky.cpp" "$root/engine/gfx/gl/GfxGL.cpp" \
   -I"$root" -std=c++20 -Oz -DNDEBUG -ffile-prefix-map="$root"=. --no-entry \

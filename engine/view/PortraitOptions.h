@@ -5,7 +5,7 @@
 #include <cmath>
 #include <string>
 
-namespace aiverse::view {
+namespace nemi::view {
 // Presentation-only settings, shared by HUDs and native preview consumers.
 // The host supplies the subject's colour; this code has no player/type lookup.
 struct PortraitOptions {
@@ -42,4 +42,4 @@ struct PortraitOptions {
         return out;
     }
 };
-} // namespace aiverse::view
+} // namespace nemi::view

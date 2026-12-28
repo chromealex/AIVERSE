@@ -141,7 +141,7 @@ def publish(folder: Path, repo: str, confirm: str, dry_run: bool, remote_url: st
         if login.lower() != owner.lower():
             gh_json('-X', 'POST', f'repos/{repo}/forks')   # idempotent: returns the existing fork
             head_owner = login
-    tmp = Path(tempfile.mkdtemp(prefix='aiverse-publish-')) if work is None else work
+    tmp = Path(tempfile.mkdtemp(prefix='nemi-publish-')) if work is None else work
     try:
         checkout = tmp / 'catalog'
         url = remote_url or f'https://github.com/{repo}.git'
@@ -173,7 +173,7 @@ def publish(folder: Path, repo: str, confirm: str, dry_run: bool, remote_url: st
         run(['git', 'checkout', '-q', '-b', branch], cwd=checkout)
         run(['git', 'add', '-A', info['target']], cwd=checkout)
         title = f"{info['id']} {info['version']}: {info['title']}".strip()
-        run(['git', '-c', 'user.name=AIVERSE modeling', '-c', 'user.email=modeling@users.noreply.github.com',
+        run(['git', '-c', 'user.name=Nemi modeling', '-c', 'user.email=modeling@users.noreply.github.com',
              'commit', '-q', '-m', title], cwd=checkout)
         commit = run(['git', 'rev-parse', 'HEAD'], cwd=checkout).stdout.strip()
         result = {'id': info['id'], 'version': info['version'], 'target': info['target'], 'branch': branch,
@@ -190,7 +190,7 @@ def publish(folder: Path, repo: str, confirm: str, dry_run: bool, remote_url: st
             return result
         body = (f"Asset pack **{info['title']}** `{info['id']}` {info['version']} ({info['count']} files, "
                 f"{info['bytes'] // 1024} KB), licence {info['license']}.\n\n"
-                "Exported from the AIVERSE modeling library (modeling_pack_export) and published after the author "
+                "Exported from the Nemi modeling library (modeling_pack_export) and published after the author "
                 "confirmed it. `tools/catalog.py check` passed before the push. Accept with the label `accept`: "
                 "files/ becomes the release archive and does not enter main.")
         pr = gh_json('-X', 'POST', f'repos/{repo}/pulls', '-f', f'title={title}', '-f', f'head={head_owner}:{branch}',

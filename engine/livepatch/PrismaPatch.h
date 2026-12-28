@@ -5,7 +5,7 @@
 #include "engine/view/LiveAppearanceMaterialTarget.h"
 #include <functional>
 #include <charconv>
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 inline std::optional<uint64_t> parsePrismaPublication(std::string_view s,std::string_view prefix)noexcept{
     if(!s.starts_with(prefix))return {};
     s.remove_prefix(prefix.size());
@@ -175,4 +175,4 @@ public:
     }
 private:Begin begin_;BeginOutput output_;BeginHdr hdr_;BeginGraph graph_;BeginStack stack_;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

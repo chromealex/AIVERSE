@@ -75,7 +75,7 @@ def write_glb(path, pos, nrm, idx, colour, name):
     for b in blobs:
         offsets.append(len(bin_)); bin_ += b + b"\0" * ((4 - len(b) % 4) % 4)
     gltf = {
-        "asset": {"version": "2.0", "generator": "aiverse make_sphere_field.py"},
+        "asset": {"version": "2.0", "generator": "nemi make_sphere_field.py"},
         "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": name}],
         "meshes": [{"name": name, "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 2, "material": 0}]}],
         "materials": [{"name": name, "pbrMetallicRoughness": {"baseColorFactor": [*colour, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.55}}],

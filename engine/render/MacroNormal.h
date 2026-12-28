@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t maxNormalTileSide = 512;
 // Explicit, already uploaded height fields need no normal integration workspace.
@@ -47,4 +47,4 @@ struct ReliefSample {
 // Periodic bilinear sample in post-transform material UV; no allocations.
 bool sampleNormalHeight(const NormalHeightTile& tile, float2 uv, ReliefSample& out);
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -1,7 +1,7 @@
 #pragma once
 #include "HumanAppearance.h"
 #include "HumanFaceShape.h"
-namespace aiverse::vivid {
+namespace nemi::vivid {
 // Content-relative asset keys are resolved exclusively by the host FileReader.
 // Recipe v1: hiddenMeshes:string[], items:[{id,asset,slot,enabled,bone,translation,
 // rotation,scale,hideMeshes:string[],masks:[{material,texture}],tint?:[r,g,b]}] (tint multiplies the item colour).

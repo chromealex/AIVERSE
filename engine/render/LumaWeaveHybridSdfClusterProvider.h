@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfBvh.h"
 #include "LumaWeaveHybridSdfDirty.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfClusterProxy {
  uint64_t id{},revision{};
  SdfDirtyRegion bounds{};

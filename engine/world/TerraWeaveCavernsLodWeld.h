@@ -10,7 +10,7 @@
 #include <map>
 #include <queue>
 #include <stdexcept>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct WeldResult { CaveMesh mesh; size_t merged=0,degenerates=0; };
 inline WeldResult weldCaveMesh(const CaveMesh& source) {
     if(source.indices.size()%3)throw std::invalid_argument("Caverns weld triangle indices");
@@ -100,4 +100,4 @@ inline CaveLodPlan planCaveSeamSafeLod(std::vector<CaveLodEntry> entries){
         [](const auto& a,const auto& b){return KeyLess{}(a.key,b.key);});
     return out;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -8,7 +8,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 constexpr std::size_t kAssetBudget = 512ull*1024ull*1024ull;
 bool addBytes(std::size_t count,std::size_t stride,std::size_t& total) noexcept {
@@ -108,7 +108,7 @@ bool GpuMorphSharedAsset::initialize(gfx::Device& device,
         return false;
     }
 
-    positionEnvelopeValid_=::aiverse::vivid::positionEnvelope(library,vertices,positionLo_,positionHi_);
+    positionEnvelopeValid_=::nemi::vivid::positionEnvelope(library,vertices,positionLo_,positionHi_);
     // Packing preserves joint/weight bytes; both shaders skip zero weights.
     requiredPaletteSlots_=0;
     for(const auto& v:vertices)for(size_t k=0;k<4;++k)
@@ -205,4 +205,4 @@ void GpuMorphSharedAsset::release() noexcept {
     vertexCount_=targetCount_=gpuBytes_=0;
     params_={};positionEnvelopeValid_=false;positionLo_=positionHi_={};requiredPaletteSlots_=0;
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

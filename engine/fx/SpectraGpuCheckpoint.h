@@ -1,4 +1,4 @@
-// AIVERSE SpectraFX — Stage 28 GPU checkpoint format.
+// Nemi SpectraFX — Stage 28 GPU checkpoint format.
 // Presentation-only data, NEVER part of an authoritative ECS save/rollback.
 // Captures raw GPU particle state and VM sidecar registers without converting
 // to the legacy CPU ParticleSystem (which has no state import API).
@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 
 struct GpuCheckpointParticle {
     render::float4 positionAge{}, velocityLife{}, tint{}, size{};
@@ -60,4 +60,4 @@ inline bool validOwnedGpuCheckpoint(const GpuCheckpoint& c){
     for(float v:c.birthParameters)if(!std::isfinite(v))return false;
     return true;
 }
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

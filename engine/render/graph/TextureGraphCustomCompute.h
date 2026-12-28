@@ -13,7 +13,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-namespace aiverse::render::texture_graph::custom_compute {
+namespace nemi::render::texture_graph::custom_compute {
 inline constexpr size_t maxInstructions=48,maxCodeBytes=1024,maxWork=64u*1024u*1024u;
 enum class Code:uint8_t {Literal,Variable,Add,Sub,Mul,Div,Min,Max,Abs,Neg,Invert,Sat,Sqrt,Fract,Sin,Cos,Step,Mix,Sample};
 struct Instruction {Code code;float value=0;unsigned index=0;};
@@ -177,4 +177,4 @@ template<class Variable,class Literal>
 inline std::string emit(const Program& program,Variable variable,Literal literal){
     return emit(program,variable,literal,[](unsigned,const std::string&,const std::string&)->std::string{throw std::invalid_argument("custom resource sampler required");});
 }
-} // namespace aiverse::render::texture_graph::custom_compute
+} // namespace nemi::render::texture_graph::custom_compute

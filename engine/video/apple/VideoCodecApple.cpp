@@ -1,5 +1,5 @@
 // REEL platform backend for macOS / iOS (docs/video.md, stage V3): H.264 / HEVC through VideoToolbox and AAC
-// through AudioToolbox. C APIs only (no Objective-C), compiled when AIVERSE_VIDEO_APPLE is defined (CMake).
+// through AudioToolbox. C APIs only (no Objective-C), compiled when NEMI_VIDEO_APPLE is defined (CMake).
 //
 // Video: the avcC / hvcC parameter sets become a CMVideoFormatDescription; samples go to a VTDecompressionSession
 // in their MP4 (length-prefixed) form and come back as NV12 CVPixelBuffers (VideoToolbox converts 10-bit streams).
@@ -21,7 +21,7 @@
 
 #include <cstring>
 
-namespace aiverse::video {
+namespace nemi::video {
 namespace {
 
 constexpr int64_t kMicro = 1000000;
@@ -277,4 +277,4 @@ std::unique_ptr<AudioDecoder> appleAudioDecoder(const Track& track) {
     return d;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

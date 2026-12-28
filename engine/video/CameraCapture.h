@@ -28,7 +28,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 enum class CameraFacing : uint8_t { Unknown, Front, Back, External };
 const char* cameraFacingName(CameraFacing f);
@@ -126,4 +126,4 @@ const CameraMode* chooseCameraMode(std::span<const CameraMode> modes, int width,
 // frame with the standard DHT segment inserted before the first SOS when it has none, unchanged otherwise.
 std::vector<uint8_t> mjpegWithHuffmanTables(std::span<const uint8_t> jpeg);
 
-} // namespace aiverse::video
+} // namespace nemi::video

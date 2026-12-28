@@ -4,7 +4,7 @@
 #include "../gfx/Gfx.h"
 #include <string>
 #include <cmath>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) TraceUniforms {
  uint32_t rects[15][4]{};
  uint32_t extent[4]{}; // base width,height,levels,budget

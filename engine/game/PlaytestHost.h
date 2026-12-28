@@ -8,7 +8,7 @@
 #include "../playtest/Playtest.h"
 #include "../sim/Replay.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 class GameCore;
 
 // Called from GameCore::setup on grid maps (before setup completes). Read-only, not hashed, not persisted.
@@ -41,4 +41,4 @@ std::vector<uint8_t> passiveSlotsOfMap(const Json& map);
 // bot become a "crash" incident (the run stops there); new script errors become "script-error" incidents.
 PlaytestMatchResult runPlaytestMatch(Simulation& sim, uint64_t seed, const PlaytestMatchOptions& o, const std::string& framePrefix = "frames/");
 
-} // namespace aiverse::game
+} // namespace nemi::game

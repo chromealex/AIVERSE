@@ -6,7 +6,7 @@
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // Stance: how an idle unit reacts to enemies.
 struct Stance { uint8_t mode = 0; Vec3 home{}; bool homeSet = false; };
@@ -86,4 +86,4 @@ struct MechState {
     uint32_t turnIndex = 0, turnStart = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

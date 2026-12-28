@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct ProceduralPbrUtil final {
     static constexpr float kPi = 3.14159265359f;
@@ -317,4 +317,4 @@ struct ProceduralPbrUtil final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

@@ -49,10 +49,10 @@ def main():
         else:
             (overlay/item.name).symlink_to(item, target_is_directory=item.is_dir())
     libraries = overlay/'engine/metal'; libraries.mkdir(parents=True)
-    env = {k:v for k,v in os.environ.items() if not k.startswith(('AIVERSE_', 'BUILD_VOLUME'))}
-    env.update(AIVERSE_CONTENT=str(content), AIVERSE_SEED='7', AIVERSE_SPLASH='off', AIVERSE_BENCH_STARTUP='1')
+    env = {k:v for k,v in os.environ.items() if not k.startswith(('NEMI_', 'BUILD_VOLUME'))}
+    env.update(NEMI_CONTENT=str(content), NEMI_SEED='7', NEMI_SPLASH='off', NEMI_BENCH_STARTUP='1')
     command = [str(executable)] + (shlex.split(args.client_args) if args.client_args else ['--map', args.map, '--size', '1280x800'])
-    capture_env = dict(env, AIVERSE_METAL_SOURCE_CAPTURE=str(sources), AIVERSE_METAL_PRECOMPILED='off')
+    capture_env = dict(env, NEMI_METAL_SOURCE_CAPTURE=str(sources), NEMI_METAL_PRECOMPILED='off')
     for item in args.env:
         key, _, value = item.partition('=')
         capture_env[key] = value
@@ -78,8 +78,8 @@ def main():
         package(content, work, libraries, executable, files, archive=False)
         return
     # Archive must be built from these exact offline libraries, not runtime-compiled functions.
-    archive_env = dict(env, AIVERSE_CONTENT=str(overlay), AIVERSE_METAL_REQUIRE_PRECOMPILED='1',
-                       AIVERSE_METAL_ARCHIVE_CAPTURE=str(libraries/'pipelines.metallib'))
+    archive_env = dict(env, NEMI_CONTENT=str(overlay), NEMI_METAL_REQUIRE_PRECOMPILED='1',
+                       NEMI_METAL_ARCHIVE_CAPTURE=str(libraries/'pipelines.metallib'))
     print('Building host-GPU pipeline archive from packaged libraries...', flush=True)
     run(command, work/'capture-pipelines.log', env=archive_env, cwd=overlay, timeout=240)
     log = (work/'capture-pipelines.log').read_text()
@@ -87,7 +87,7 @@ def main():
         raise RuntimeError('Pipeline capture failed validation; inspect '+str(work/'capture-pipelines.log'))
     if not (libraries/'pipelines.metallib').is_file():
         raise RuntimeError('Pipeline archive was not serialized')
-    verify_env = dict(env, AIVERSE_CONTENT=str(overlay), AIVERSE_METAL_REQUIRE_PRECOMPILED='1')
+    verify_env = dict(env, NEMI_CONTENT=str(overlay), NEMI_METAL_REQUIRE_PRECOMPILED='1')
     print('Verifying with source compilation and archive misses forbidden...', flush=True)
     run(command, work/'verify.log', env=verify_env, cwd=overlay, timeout=120)
     log = (work/'verify.log').read_text()

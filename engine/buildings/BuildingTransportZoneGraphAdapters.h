@@ -1,5 +1,5 @@
 #pragma once
-// Building-dependent graph snapshots over EXISTING AIVERSE graph APIs.
+// Building-dependent graph snapshots over EXISTING Nemi graph APIs.
 // They never mutate an ECS road network or a persisted ZoneState.
 // Owner supplies physically committed access policy for each edge.
 #include "engine/buildings/BuildingGraphChanges.h"
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 // Read-only filtered copy of the game's real road graph. A closed building
 // gate can disable selected links without destroying source road entities.
@@ -200,4 +200,4 @@ inline BuildingGraphChangeRouter::Consumer buildingRailOwnerInvalidator(
     };
 }
 
-} // namespace aiverse::building
+} // namespace nemi::building

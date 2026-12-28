@@ -28,7 +28,7 @@
 #include <vector>
 #include "engine/net/Conn.h"
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 
 constexpr uint32_t kProtocol = 2;     // 2: object generations, delta-coded numbers
 // 0 = none; ids are reused only after every client acked the destroy. Each reuse bumps a generation that travels
@@ -301,4 +301,4 @@ private:
     std::deque<Frame> pending_;
 };
 
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

@@ -4,7 +4,7 @@
 #include <cassert>
 #include <thread>
 #include <atomic>
-using namespace aiverse::render;
+using namespace nemi::render;
 int main(int argc,char**argv){
  auto all=texture_graph::templates();int count=0;auto info=fopen("catalog.txt","w");
  for(auto& row:all.items()){

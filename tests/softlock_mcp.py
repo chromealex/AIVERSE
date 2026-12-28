@@ -1,4 +1,4 @@
-"""map_softlock_check through the standalone MCP server and aiverse_headless --softlock (docs/softlock-check.md) on a small
+"""map_softlock_check through the standalone MCP server and nemi_headless --softlock (docs/softlock-check.md) on a small
 game written here: a dead end, its repair, puzzles given to the real solvers, the playtest report section, refused paths
 and untouched game data. Usage: softlock_mcp.py MCP ENGINE [HEADLESS]"""
 import json

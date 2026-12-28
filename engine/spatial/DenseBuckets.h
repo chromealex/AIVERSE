@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Ordered broad-phase bucket candidates, NOT an exact point/radius query.
 // Coordinates passed to planar helpers are already floored world units.
@@ -117,4 +117,4 @@ struct DenseBuckets {
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

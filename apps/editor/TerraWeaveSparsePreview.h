@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 class TerraWeaveSparsePreview {
 public:
     using Retire=std::function<void(std::unique_ptr<render::Model>&)>;
@@ -237,4 +237,4 @@ private:
     std::unique_ptr<terraweave::SparseTerrainAuthoring> authoring_;
     std::map<world::Cell,ModelEntry> models_;
 };
-} // namespace aiverse::editor
+} // namespace nemi::editor

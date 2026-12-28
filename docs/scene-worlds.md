@@ -1,4 +1,4 @@
-# AIVERSE — multiple scenes and multiple ECS worlds
+# Nemi — multiple scenes and multiple ECS worlds
 
 Status: **Stage 2 API and async coordinator implemented, native tests pending**, branch
 `feature/scene-runtime-multiworld`. Handoffs:
@@ -77,12 +77,12 @@ Example from a native project's `GameModule::setup`:
 ```cpp
 #include "engine/scene/SceneRuntime.h"
 
-void MyModule::setup(aiverse::Simulation& sim,
-                     const aiverse::Json& rules,
-                     const aiverse::Json& initialMap) {
-    aiverse::scene::registerScenePersistence(sim);
-    aiverse::scene::SceneRuntime scenes(sim.world());
-    auto shared = scenes.beginLoad("levels/global", aiverse::scene::LoadMode::Additive, true);
+void MyModule::setup(nemi::Simulation& sim,
+                     const nemi::Json& rules,
+                     const nemi::Json& initialMap) {
+    nemi::scene::registerScenePersistence(sim);
+    nemi::scene::SceneRuntime scenes(sim.world());
+    auto shared = scenes.beginLoad("levels/global", nemi::scene::LoadMode::Additive, true);
     auto city = scenes.beginLoad("levels/city");
     // Populate each scene with owned entities in your asset-instantiation layer.
     auto sun = scenes.createEntity(shared);
@@ -117,7 +117,7 @@ replacement request is rejected until `activate` or `cancel`. Scene IDs are neve
 `engine/scene/SimulationHost.h`:
 
 ```cpp
-aiverse::scene::SimulationHost host;
+nemi::scene::SimulationHost host;
 auto first = host.insert(std::move(firstSimulation));   // set up before insertion
 auto second = host.insert(std::move(secondSimulation));
 host.setPaused(second, true);
@@ -173,8 +173,8 @@ To run on the user's native workstation (from this branch):
 git fetch origin feature/scene-runtime-multiworld
 git switch feature/scene-runtime-multiworld
 git pull --ff-only origin feature/scene-runtime-multiworld
-cmake -S . -B build/scene-worlds -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/scene-worlds --target aiverse_ecs_scene_runtime_test aiverse_ecs_multiworld_test -j8
+cmake -S . -B build/scene-worlds -DNEMI_BUILD_TESTS=ON
+cmake --build build/scene-worlds --target nemi_ecs_scene_runtime_test nemi_ecs_multiworld_test -j8
 ctest --test-dir build/scene-worlds --output-on-failure -R '^(ecs_scene_runtime_test|ecs_multiworld_test)$'
 ```
 
@@ -244,8 +244,8 @@ components. The native project supplies this as a callback.
 
 ```cpp
 #include "engine/scene/SceneLoadCoordinator.h"
-using namespace aiverse;
-namespace sc = aiverse::scene;
+using namespace nemi;
+namespace sc = nemi::scene;
 
 // The module registers aiverse.scene.owner + aiverse.scene.state during setup.
 // Bind this coordinator to the existing World and SceneHierarchy.
@@ -344,8 +344,8 @@ unverified as of this document.
 git fetch origin feature/scene-runtime-multiworld
 git switch feature/scene-runtime-multiworld
 git pull --ff-only origin feature/scene-runtime-multiworld
-cmake -S . -B build/scene-worlds -DAIVERSE_BUILD_TESTS=ON
-cmake --build build/scene-worlds --target aiverse_ecs_scene_load_coordinator_test -j8
+cmake -S . -B build/scene-worlds -DNEMI_BUILD_TESTS=ON
+cmake --build build/scene-worlds --target nemi_ecs_scene_load_coordinator_test -j8
 ctest --test-dir build/scene-worlds -R '^ecs_scene_load_coordinator_test$' --output-on-failure
 ```
 

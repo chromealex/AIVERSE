@@ -10,7 +10,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::lib::systems::archon {
+namespace nemi::lib::systems::archon {
 
 struct BuildingExteriorContext {
     buildingStyleDetail::Mesher& mesh;
@@ -269,4 +269,4 @@ public:
     }
 };
 
-} // namespace aiverse::lib::systems::archon
+} // namespace nemi::lib::systems::archon

@@ -6,7 +6,7 @@
 #include <span>
 #include <type_traits>
 
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 inline constexpr size_t maxLiveProceduralImages=24;
 inline constexpr size_t maxHistoricalProceduralSlots=4096;
 
@@ -97,4 +97,4 @@ inline GraphImageReclaimResult reclaimGraphImages(Model& model,gfx::Device& devi
     rollback.retire(device,std::move(batch));
     result=graphImageStats(model,rollback);result.detached=indices.size();return result;
 }
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

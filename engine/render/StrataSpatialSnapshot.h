@@ -6,7 +6,7 @@
 #include <set>
 #include <utility>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // CPU-side prepared packet, not an uploaded-buffer or GPU lease receipt.
 // Do not use this packet alone to set SpatialDiagnosticInput::certified.
@@ -120,4 +120,4 @@ inline bool proposeSpatialSnapshotDelta(const PreparedSpatialSnapshot& packet,
         identities,packet.bounds,out);
 }
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

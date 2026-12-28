@@ -25,7 +25,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::render::graph {
+namespace nemi::render::graph {
 
 // A node without "expr" passes its first input through (or black without inputs), so catalog-built and
 // freshly added editor nodes compile before the author writes code.
@@ -221,4 +221,4 @@ private:
     std::size_t at_ = 0, temps_ = 0;
 };
 
-} // namespace aiverse::render::graph
+} // namespace nemi::render::graph

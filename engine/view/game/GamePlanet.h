@@ -16,7 +16,7 @@
 #include "engine/nav/MapGrid.h"
 #include "engine/spatial/Surface.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 constexpr float kPlanetDetailUnit = 256.0f;   // explicit planet detail heights: value / 256 world units
 
@@ -179,4 +179,4 @@ private:
     render::float3 sampleNormal(int face, int i, int j) const;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

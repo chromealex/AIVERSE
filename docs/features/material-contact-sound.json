@@ -26,7 +26,7 @@
     "engine/audio/contact/PhysicsSound.h",
     "engine/physics/Scene.cpp",
     "engine/physics/Scene.h",
-    "skills/world/aiverse-contact-sound/SKILL.md",
+    "skills/world/nemi-contact-sound/SKILL.md",
     "tests/audio/contact_sound.cpp",
     "tests/audio/contact_sound_demo.cpp",
     "tests/audio/contact_sound_mcp.py",
@@ -68,7 +68,7 @@
       "status": "pass",
       "note": "Routing, steps and traps.",
       "evidence": [
-        "skills/world/aiverse-contact-sound/SKILL.md"
+        "skills/world/nemi-contact-sound/SKILL.md"
       ]
     },
     "mcp": {
@@ -178,7 +178,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-contact-sound"
+      "nemi-contact-sound"
     ],
     "mcp_tools": [
       "audio_contact_materials",

@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 
@@ -187,4 +187,4 @@ void GameCore::mechTickGroups(Simulation& sim) {
     });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

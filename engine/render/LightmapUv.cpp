@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 constexpr uint64_t kFnvBasis = 1469598103934665603ull;   // historical basis (cache keys stay stable)
 void mix(uint64_t& h, const void* p, size_t n) { h = fnv1a64(static_cast<const uint8_t*>(p), n, h); }
@@ -142,4 +142,4 @@ bool applyLightmapUvs(Model& m, const std::string& bytes, std::string* error) {
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

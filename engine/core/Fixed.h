@@ -3,8 +3,8 @@
 // Fixed is Q47.16 stored in int64: bit-identical on every CPU, compiler and WASM, as lockstep, rollback over inputs
 // and cross-machine replays/checksums need. Fixed point is optional per project (owner rule 2026-12-12,
 // docs/agents/contracts/architecture-common.md, GPU twin section): the build-time numeric mode picks what Real is.
-//   deterministic (AIVERSE_NUMERIC_FLOAT=0, default until the staged migration ends): Real = Fixed
-//   float         (AIVERSE_NUMERIC_FLOAT=1, CMake AIVERSE_NUMERIC_MODE=float):       Real = FloatReal (double)
+//   deterministic (NEMI_NUMERIC_FLOAT=0, default until the staged migration ends): Real = Fixed
+//   float         (NEMI_NUMERIC_FLOAT=1, CMake NEMI_NUMERIC_MODE=float):       Real = FloatReal (double)
 // Shared simulation algorithms are written against Real / Vec2 / Vec3 and never touch Fixed::raw, kFracBits or
 // kOne (tools/numeric/check_numeric_mode.py keeps that debt shrinking). Use Fixed by name only where a value must
 // stay deterministic in every mode (network input quantization, data hashes). Use bits() to hash a value.
@@ -17,7 +17,7 @@
 #include <string>
 #include "NumericMode.h"
 
-namespace aiverse {
+namespace nemi {
 
 namespace detail {
 // Portable signed 64x64 -> 128 multiply, then shift right by `shift` with round-half-up.
@@ -25,7 +25,7 @@ namespace detail {
 // Works on MSVC (no __int128), GCC, Clang, Emscripten; both paths are bit-identical.
 inline int64_t mulShift(int64_t a, int64_t b, int shift) {
     const uint64_t half = uint64_t(1) << (shift - 1);
-#if defined(__SIZEOF_INT128__) && !defined(AIVERSE_FORCE_PORTABLE_MUL)
+#if defined(__SIZEOF_INT128__) && !defined(NEMI_FORCE_PORTABLE_MUL)
     __extension__ typedef __int128 i128;
     i128 p = static_cast<i128>(a) * b + static_cast<i128>(half);
     return static_cast<int64_t>(p >> shift);
@@ -149,7 +149,7 @@ inline constexpr FloatReal fxMax(FloatReal a, FloatReal b) { return a < b ? b : 
 inline constexpr FloatReal fxClamp(FloatReal v, FloatReal lo, FloatReal hi) { return fxMin(fxMax(v, lo), hi); }
 inline FloatReal fxSqrt(FloatReal a) { return a.v <= 0.0 ? FloatReal{} : FloatReal::fromDouble(std::sqrt(a.v)); }
 
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
 using Real = FloatReal;
 #else
 using Real = Fixed;
@@ -176,7 +176,7 @@ inline constexpr int64_t q16(FloatReal f) {
     return s >= 0.0 ? static_cast<int64_t>(s + 0.5) : -static_cast<int64_t>(-s + 0.5);
 }
 inline constexpr Real fromQ16(int64_t q) {
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
     return FloatReal::fromDouble(static_cast<double>(q) / static_cast<double>(kQ16One));
 #else
     return Fixed::fromRaw(q);
@@ -184,7 +184,7 @@ inline constexpr Real fromQ16(int64_t q) {
 }
 // Inverse of bits(): rebuilds a Real of this build's mode from its value bits (snapshots of script values etc.).
 inline constexpr Real realFromBits(uint64_t b) {
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
     return FloatReal::fromDouble(std::bit_cast<double>(b));
 #else
     return Fixed::fromRaw(static_cast<int64_t>(b));
@@ -198,7 +198,7 @@ inline bool isWhole(FloatReal f) { return std::floor(f.v) == f.v; }
 // Boundary from floating-point data (render, import, authoring) into the simulation scalar: Q16 rounding to nearest
 // in the deterministic mode (the platform's double must be exact there, as for any such boundary), exact in float.
 inline Real realFromDouble(double d) {
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
     return FloatReal::fromDouble(d);
 #else
     return Fixed::fromRaw(static_cast<int64_t>(std::llround(d * static_cast<double>(Fixed::kOne))));
@@ -252,4 +252,4 @@ inline bool moveTowards(FloatVec3& from, FloatVec3 to, FloatReal step) {
     return false;
 }
 
-} // namespace aiverse
+} // namespace nemi

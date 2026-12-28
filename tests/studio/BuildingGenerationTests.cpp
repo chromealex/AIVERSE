@@ -8,14 +8,14 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-using namespace aiverse::studio;
+using namespace nemi;
+using namespace nemi::studio;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 int main(int argc,char** argv){
     namespace fs=std::filesystem;
     if(argc<2)return 2;
     fs::path temp=fs::temp_directory_path()/(
-        "aiverse-studio-buildings-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        "nemi-studio-buildings-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     try{
         fs::create_directory(temp);
         const fs::path engine=argv[1];
@@ -204,13 +204,13 @@ int main(int argc,char** argv){
             mesh.vertices.push_back(vertex);part->indices[k]=firstRoomVertex+uint32_t(k);
         }
         partitioned.roomVisualRanges.push_back({"room/test",firstRoomVertex,3});
-        const auto groups=aiverse::lib::systems::buildingVisualGroups(partitioned,mesh);
+        const auto groups=nemi::lib::systems::buildingVisualGroups(partitioned,mesh);
         CHECK(groups.size()==2&&groups[1].name=="room/test");
         CHECK(groups[1].indices.at(part->material).size()==3);
         size_t groupedTriangles=0;
         for(const auto& group:groups)for(const auto& [mat,idx]:group.indices){(void)mat;groupedTriangles+=idx.size()/3;}
         CHECK(groupedTriangles==mesh.triangles());
-        aiverse::lib::systems::buildingExport::Glb groupedGlb;
+        nemi::lib::systems::buildingExport::Glb groupedGlb;
         groupedGlb.add(mesh,"test",&partitioned);
         CHECK(groupedGlb.nMesh==2&&groupedGlb.nNode==2);
         CHECK(groupedGlb.nMat==int(mesh.materials.size()));
@@ -220,7 +220,7 @@ int main(int argc,char** argv){
         auto remapped=mesh;
         std::reverse(remapped.vertices.begin(),remapped.vertices.end());
         for(auto& p:remapped.parts)for(auto& idx:p.indices)idx=uint32_t(remapped.vertices.size()-1-idx);
-        const auto remappedGroups=aiverse::lib::systems::buildingVisualGroups(partitioned,remapped);
+        const auto remappedGroups=nemi::lib::systems::buildingVisualGroups(partitioned,remapped);
         const auto& roomIndices=remappedGroups[1].indices.at(part->material);
         CHECK(roomIndices.size()==3&&roomIndices[0]==remapped.vertices.size()-1-firstRoomVertex);
         // Use a real source mesh with one triangle removed to verify the GLB
@@ -231,7 +231,7 @@ int main(int argc,char** argv){
         CHECK(reduced!=cheaper.parts.end());
         reduced->indices.resize(reduced->indices.size()-3);
         lodAsset.visualLods.push_back({1,220.f,std::move(cheaper)});
-        aiverse::lib::systems::buildingExport::Glb lodGlb;
+        nemi::lib::systems::buildingExport::Glb lodGlb;
         lodGlb.addSemanticLods(lodAsset,"test-lod");
         CHECK(lodGlb.nMesh==2&&lodGlb.nNode==1);
         CHECK(lodGlb.nMat==int(mesh.materials.size()));

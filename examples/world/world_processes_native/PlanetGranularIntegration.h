@@ -2,9 +2,9 @@
 // Both publishers already own lifetime/fences. No new GPU/physics registry.
 #pragma once
 #include "GranularWorldIntegration.h"
-#include "aiverselib/world/PlanetGranularPhysicalFrame.h"
+#include "nemilib/world/PlanetGranularPhysicalFrame.h"
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 struct PlanetGranularPlacement {
     std::string bodyId;
     int32_t cellSizeCm=100,depthCm=100,bottomClearanceCm=0;
@@ -91,4 +91,4 @@ inline GranularPreparedFrame preparePlanetGranularBodyFrame(
     return preparePlanetGranularFrame(ecs,surface,terrainRevision,requested,placements,
         completedTick,budget,bodyId);
 }
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

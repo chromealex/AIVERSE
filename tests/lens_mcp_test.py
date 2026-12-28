@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 server, engine = sys.argv[1:]
-with tempfile.TemporaryDirectory(prefix='aiverse-lens-mcp-') as directory:
+with tempfile.TemporaryDirectory(prefix='nemi-lens-mcp-') as directory:
     root = Path(directory)
     (root / 'game.json').write_text('{"name":"LENS MCP test","rules":"rules.json"}')
     (root / 'rules.json').write_text('{"types":{"unit":{}}}')

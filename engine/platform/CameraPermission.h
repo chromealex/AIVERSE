@@ -10,7 +10,7 @@
 #pragma once
 #include "engine/platform/Microphone.h"   // Permission, permissionName
 
-namespace aiverse::platform::camera {
+namespace nemi::platform::camera {
 
 using microphone::Permission;
 using microphone::permissionName;
@@ -18,4 +18,4 @@ using microphone::permissionName;
 Permission permission();
 void request();
 
-} // namespace aiverse::platform::camera
+} // namespace nemi::platform::camera

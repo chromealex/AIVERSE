@@ -29,7 +29,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 inline constexpr std::size_t kMaxRequestsPerTick = 4096;
 inline constexpr std::int64_t kMaxHealth = 1000000000;
@@ -821,7 +821,7 @@ inline void publishStage(World& world, std::uint32_t tick) {
 // (DebrisSettings::external, see engine/destruction/DestructionDebris.h). Chunk boxes stay as authored; the current
 // box of a chunk is its box moved by the body's offset (chunkBox).
 inline bool externalDebrisAllowed() {
-#if AIVERSE_NUMERIC_FLOAT
+#if NEMI_NUMERIC_FLOAT
     return true;
 #else
     return false;  // deterministic mode: gameplay debris is simulation state, moved by the integer integrator
@@ -1406,4 +1406,4 @@ inline void install(Simulation& sim) {
         .read<RuntimeFracture>().changesStructure(), [](Simulation& s) { debrisStage(s.world(), s.tick()); });
 }
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

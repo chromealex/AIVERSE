@@ -1,16 +1,16 @@
 // The fixture is the diplomacy turn owner. It uses the real shared policy
 // and registered state, not a second treaty/wallet representation.
 #include "tests/ecs_library_access_check.h"
-#include <aiverselib/BehaviorDecisionEcs.h>
-#include <aiverselib/BehaviorTreaty.h>
+#include <nemilib/BehaviorDecisionEcs.h>
+#include <nemilib/BehaviorTreaty.h>
 #include "tests/AlwaysCheck.h"
 #include <array>
 #include <iostream>
 #include <memory>
 
-using namespace aiverse;
-using namespace aiverse::lib;
-namespace dip=aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib;
+namespace dip=nemi::lib::mechanics;
 namespace {
 const std::array<AiTreatyOffer,2> offers{{{1,1,2,dip::Treaty::TradePact},
     {UINT64_MAX,1,2,dip::Treaty::OpenBorders}}};
@@ -27,13 +27,13 @@ public:
         sim.registerPersistentResource<dip::DiplomacyState>("test.diplomacy.owner",1);
         auto& world=sim.world();
         dip::DiplomacyState state;state.factions={1,2};
-        AIVERSE_TEST_CHECK(dip::addModifier(state,1,2,{1,200,0,0}));
+        NEMI_TEST_CHECK(dip::addModifier(state,1,2,{1,200,0,0}));
         world.setResource<dip::DiplomacyState>(std::move(state));
         const auto agent=world.create();
         sim.addSystem("test.diplomacy.observe",[agent](Simulation& current){
             auto& w=current.world();
             const auto* state=static_cast<const World&>(w).resourceConst<dip::DiplomacyState>();
-            AIVERSE_TEST_CHECK(state);
+            NEMI_TEST_CHECK(state);
             auto& p=w.get<AiBudgetParticipant>(agent);
             p.sampleTick=current.tick();p.revision=std::uint64_t(state->turn)+1;
         });
@@ -57,10 +57,10 @@ public:
             auto& w=current.world();
             const World& read=w;
             auto* state=w.resource<dip::DiplomacyState>();
-            AIVERSE_TEST_CHECK(state);
+            NEMI_TEST_CHECK(state);
             const auto turn=current.tick()+1;
             const auto* p=read.tryGetConst<AiBudgetParticipant>(agent);
-            AIVERSE_TEST_CHECK(p);
+            NEMI_TEST_CHECK(p);
             const auto commit=[&](Entity e,AiChannel channel,std::uint64_t id){
                 if(e!=agent||channel!=AiChannel::Negotiation)return false;
                 const auto selected=std::find_if(offers.begin(),offers.end(),[&](const auto& offer){return offer.id==id;});
@@ -76,14 +76,14 @@ public:
             };
             const auto status=dispatchAiDecision(current,agent,AiChannel::Negotiation,commit);
             if(turn<=2){
-                AIVERSE_TEST_CHECK(status==AiDispatchStatus::Accepted);
-                AIVERSE_TEST_CHECK(dispatchAiDecision(current,agent,AiChannel::Negotiation,commit)==AiDispatchStatus::Duplicate);
+                NEMI_TEST_CHECK(status==AiDispatchStatus::Accepted);
+                NEMI_TEST_CHECK(dispatchAiDecision(current,agent,AiChannel::Negotiation,commit)==AiDispatchStatus::Duplicate);
             }else{
-                AIVERSE_TEST_CHECK(status==AiDispatchStatus::Stale);
+                NEMI_TEST_CHECK(status==AiDispatchStatus::Stale);
                 // No proposal: the owner still advances its existing turn once.
-                AIVERSE_TEST_CHECK(dip::stepDiplomacy(config,*state,turn,{},facts,{}).has_value());
+                NEMI_TEST_CHECK(dip::stepDiplomacy(config,*state,turn,{},facts,{}).has_value());
             }
-            AIVERSE_TEST_CHECK(state->turn==turn);
+            NEMI_TEST_CHECK(state->turn==turn);
         });
     }
     void applyCommand(Simulation&,const Command&){}
@@ -99,25 +99,25 @@ std::unique_ptr<Simulation> make(bool cow){
 }
 void checkTreaties(const Simulation& sim,std::size_t count){
     const auto* state=sim.world().resourceConst<dip::DiplomacyState>();
-    AIVERSE_TEST_CHECK(state&&state->pairs.at({1,2}).treaties.size()==count&&state->turn==sim.tick());
+    NEMI_TEST_CHECK(state&&state->pairs.at({1,2}).treaties.size()==count&&state->turn==sim.tick());
 }
 }
 int main(){
     auto sim=make(true),peer=make(false);
-    aiverse::test::auditedLibraryStep(*sim);aiverse::test::auditedLibraryStep(*peer);checkTreaties(*sim,1);
-    AIVERSE_TEST_CHECK(sim->checksum()==peer->checksum());
+    nemi::test::auditedLibraryStep(*sim);nemi::test::auditedLibraryStep(*peer);checkTreaties(*sim,1);
+    NEMI_TEST_CHECK(sim->checksum()==peer->checksum());
     SimSnapshot snap;sim->saveState(snap);
     const auto bytes=sim->serialize();const auto digest=sim->checksum();
-    AIVERSE_TEST_CHECK(!bytes.empty());
+    NEMI_TEST_CHECK(!bytes.empty());
     auto loaded=make(false);std::string error;
-    AIVERSE_TEST_CHECK(loaded->deserialize(bytes,&error)&&loaded->checksum()==digest);
+    NEMI_TEST_CHECK(loaded->deserialize(bytes,&error)&&loaded->checksum()==digest);
     const auto finish=[](Simulation& s){
-        aiverse::test::auditedLibraryStep(s);checkTreaties(s,2);
-        aiverse::test::auditedLibraryStep(s);checkTreaties(s,2);
+        nemi::test::auditedLibraryStep(s);checkTreaties(s,2);
+        nemi::test::auditedLibraryStep(s);checkTreaties(s,2);
         return s.checksum();
     };
     const auto expected=finish(*sim);
-    AIVERSE_TEST_CHECK(finish(*peer)==expected&&finish(*loaded)==expected);
-    sim->loadState(snap);AIVERSE_TEST_CHECK(sim->checksum()==digest&&finish(*sim)==expected);
+    NEMI_TEST_CHECK(finish(*peer)==expected&&finish(*loaded)==expected);
+    sim->loadState(snap);NEMI_TEST_CHECK(sim->checksum()==digest&&finish(*sim)==expected);
     std::cout<<"PASS shared AI negotiation through real diplomacy turn owner and persistent replay\n";
 }

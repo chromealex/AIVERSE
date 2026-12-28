@@ -21,7 +21,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Source in main: engine/render/OpenXrStereo.{h,cpp}, engine/gfx/gl/WglWindow.h and GfxGL.cpp behind optional AIVERSE_OPENXR (default OFF). The Win32 GL host owns the XR session, spaces and colour swapchains; the callback supplies resolved RGBA8 LENS targets for one presentation epoch. Never linked against the Khronos loader or run; no depth layer, touch input or headset validation.",
+      "note": "Source in main: engine/render/OpenXrStereo.{h,cpp}, engine/gfx/gl/WglWindow.h and GfxGL.cpp behind optional NEMI_OPENXR (default OFF). The Win32 GL host owns the XR session, spaces and colour swapchains; the callback supplies resolved RGBA8 LENS targets for one presentation epoch. Never linked against the Khronos loader or run; no depth layer, touch input or headset validation.",
       "evidence": [
         "docs/agent-handoffs/lens-openxr-initial.md",
         "docs/agent-handoffs/lens-openxr-2026-12-04.md",
@@ -46,7 +46,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Integration lists aiverse-lens-native, but that skill does not mention OpenXR; not updated.",
+      "note": "Integration lists nemi-lens-native, but that skill does not mention OpenXR; not updated.",
       "evidence": []
     },
     "mcp": {
@@ -88,7 +88,7 @@
     },
     "dependencies": {
       "status": "not_run",
-      "note": "Optional Khronos OpenXR SDK and loader (AIVERSE_OPENXR, default OFF). feature-policy requires [] is unreviewed.",
+      "note": "Optional Khronos OpenXR SDK and loader (NEMI_OPENXR, default OFF). feature-policy requires [] is unreviewed.",
       "evidence": []
     },
     "headless": {
@@ -117,7 +117,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "docs/camera-system.md section \"OpenXR stereo on Windows\" documents -DAIVERSE_OPENXR=ON and owner-thread creation from a GL33 device.",
+      "note": "docs/camera-system.md section \"OpenXR stereo on Windows\" documents -DNEMI_OPENXR=ON and owner-thread creation from a GL33 device.",
       "evidence": [
         "docs/camera-system.md"
       ]
@@ -130,7 +130,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lens-native"
+      "nemi-lens-native"
     ],
     "mcp_tools": [],
     "studio_panels": [],

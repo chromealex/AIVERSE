@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 struct AdaptiveWaterSamplingConfig {
     size_t minWaterBodies=16;
     size_t minProbes=8;
@@ -55,4 +55,4 @@ inline void addAdaptiveWaterSamplingSystem(Simulation& sim,std::string name,
         }
     });
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

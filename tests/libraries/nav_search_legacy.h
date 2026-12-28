@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace aiverse::legacy46 {
+namespace nemi::legacy46 {
 inline const Real kOne = Real::fromInt(1);
 inline const Real kHalf = Real::fromRatio(1, 2);
 namespace orca {
@@ -148,4 +148,4 @@ std::vector<size_t> stringPull(size_t count, size_t window, Visible&& visible) {
     }
     return pts;
 }
-} // namespace aiverse::legacy46
+} // namespace nemi::legacy46

@@ -1,4 +1,4 @@
-// AIVERSE XR stage X5: teleport — ballistic arc against a test world (floor, steep wall, non-walkable water,
+// Nemi XR stage X5: teleport — ballistic arc against a test world (floor, steep wall, non-walkable water,
 // range, navigation snap), the physics adapter, validated jumps in the tick (range, cooldown, server check,
 // no interpolation streak), persistence and the presentation driver with fade end to end.
 #include "engine/xr/XrTeleport.h"
@@ -10,12 +10,12 @@
 #include <iostream>
 #include <optional>
 
-namespace ax = aiverse::xr;
-namespace ei = aiverse::lib::gameplay::inputflow;
-namespace conf = aiverse::platform::inputflow_config;
-using aiverse::Entity;
-using aiverse::Real;
-using aiverse::Vec3;
+namespace ax = nemi::xr;
+namespace ei = nemi::lib::gameplay::inputflow;
+namespace conf = nemi::platform::inputflow_config;
+using nemi::Entity;
+using nemi::Real;
+using nemi::Vec3;
 #define CHECK(x) do { if (!(x)) { std::cerr << "XR teleport failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool near(double a, double b, double eps = 1e-3) { return std::abs(a - b) <= eps; }
 static Vec3 v3(float x, float y, float z) { return {ax::xrReal(x), ax::xrReal(y), ax::xrReal(z)}; }
@@ -87,19 +87,19 @@ int main() {
     CHECK(!ax::computeTeleportArc(aimPose(0.3f), ax::physicsArcRay(scene, FakeScene::Filter{0})).valid());
 
     // ---- Simulation ----
-    aiverse::World world;
+    nemi::World world;
     const Entity rig = world.create(), bare = world.create();
-    world.add<aiverse::Transform>(rig).pos = v3(1, 0, 1);
+    world.add<nemi::Transform>(rig).pos = v3(1, 0, 1);
     world.add<ax::XrRig>(rig);
     world.add<ax::XrTeleporter>(rig);
-    world.add<aiverse::Transform>(bare);
+    world.add<nemi::Transform>(bare);
     world.add<ax::XrRig>(bare);
     const Real tick = Real::fromRatio(1, 60);
     std::vector<ax::XrTeleportCommand> cmds{{rig, v3(1, 0, -4), Real::fromRatio(1, 8)}, {bare, v3(0, 0, -1), Real{}}};
     auto res = ax::applyXrTeleportCommands(world, cmds, tick);
     CHECK(res.size() == 2 && res[0].accepted() && res[1].reject == ax::XrTeleportReject::NoRig);
-    auto& t = world.get<aiverse::Transform>(rig);
-    CHECK(t.pos == v3(1, 0, -4) && t.prevPos == t.pos && t.yaw == aiverse::Real::fromRatio(1, 8));
+    auto& t = world.get<nemi::Transform>(rig);
+    CHECK(t.pos == v3(1, 0, -4) && t.prevPos == t.pos && t.yaw == nemi::Real::fromRatio(1, 8));
     // Cooldown: an immediate second jump is refused, accepted after 0.25 s of ticks.
     cmds = {{rig, v3(1, 0, -6), Real{}}};
     CHECK(ax::applyXrTeleportCommands(world, cmds, tick)[0].reject == ax::XrTeleportReject::Cooldown);
@@ -117,21 +117,21 @@ int main() {
     cmds = {{rig, v3(1, 0, -5), Real::fromInt(3)}};
     const auto yawBefore = t.yaw;
     CHECK(ax::applyXrTeleportCommands(world, cmds, tick)[0].accepted());
-    CHECK(ax::detail::wrapTurns(t.yaw - yawBefore) == aiverse::Real::fromRatio(1, 2));
+    CHECK(ax::detail::wrapTurns(t.yaw - yawBefore) == nemi::Real::fromRatio(1, 2));
     // Persistence.
     {
         ax::XrTeleporter saved; saved.maxDistance = Real::fromInt(9); saved.cooldownLeft = Real::fromRatio(1, 10);
         std::string bytes;
-        { aiverse::Archive w(&bytes); ax::io(w, saved); }
+        { nemi::Archive w(&bytes); ax::io(w, saved); }
         ax::XrTeleporter loaded;
-        { aiverse::Archive r(bytes); ax::io(r, loaded); }
+        { nemi::Archive r(bytes); ax::io(r, loaded); }
         CHECK(loaded == saved);
     }
 
     // ---- Presentation driver: hold the right stick forward to aim, release to jump after the fade ----
     ei::InputFlow input;
     std::string err;
-    CHECK(conf::installAsset(input, aiverse::platform::inputflow_presets::xrReference(), &err));
+    CHECK(conf::installAsset(input, nemi::platform::inputflow_presets::xrReference(), &err));
     ei::XrInput xr(input);
     ax::XrTeleportDriverOptions opts; opts.fadeOutSeconds = 0.1f; opts.fadeInSeconds = 0.1f;
     ax::XrTeleportDriver driver(rig, opts);

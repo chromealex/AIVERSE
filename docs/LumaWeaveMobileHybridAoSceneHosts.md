@@ -77,7 +77,7 @@ Exact verified Git blobs:
 The test exercises the actual shared policy, not the full renderer or JSON bridge. Extended the existing Studio persistence/undo/redo fixture for normalized nested settings, invalid edits, partial patch preservation and explicit reset/undo. Registered the policy test in CTest. No complete checkout/engine C++ build, Studio native tests, TypeScript/Vite build, real GameClient or Studio render, or physical GPU acceptance was performed in this session.
 
 ```bash
-cmake --build "$BUILD_DIR" --target aiverse_hybrid_ao_scene_policy_test aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_hybrid_ao_scene_policy_test nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^(hybrid_ao_scene_policy|lumaweave_hybrid_ao_gpu_layout|studio_render_lighting)$'
 ```
 

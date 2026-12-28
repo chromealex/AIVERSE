@@ -4,7 +4,7 @@
 #pragma once
 #include "NereidWater.h"
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct WaterWakeDirectionComponent {
     Vec2 direction{};           // normalized X/Z movement; zero if stationary
@@ -27,4 +27,4 @@ inline void io(Archive& archive,WaterWakeDirectionComponent& value) {
     archive(value.direction.x,value.direction.y,
             value.travelled,value.sampledTick);
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

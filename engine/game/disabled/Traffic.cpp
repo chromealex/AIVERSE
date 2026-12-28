@@ -1,11 +1,11 @@
 // City traffic adapter for packaged clients built without the "traffic" engine module
-// (packaging.engineModules, CMake AIVERSE_GAME_WITH_TRAFFIC=OFF). Traffic stays inactive, so the
+// (packaging.engineModules, CMake NEMI_GAME_WITH_TRAFFIC=OFF). Traffic stays inactive, so the
 // simulation never registers its system, hash or save block: games without rules "traffic" run,
 // hash and save exactly as with the full module. Rules that enable traffic fail at match start.
 #include "../Traffic.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 [[noreturn]] void missingModule() {
     throw std::runtime_error("rules.traffic: this client was built without the traffic module; "
@@ -59,4 +59,4 @@ int trafficStripAt(const TrafficData&, int) { return -1; }
 void trafficUnitDied(Simulation&, Entity) {}
 bool trafficWalkAllowed(Simulation&, int) { return true; }
 
-} // namespace aiverse::game
+} // namespace nemi::game

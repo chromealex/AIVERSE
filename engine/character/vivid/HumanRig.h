@@ -10,7 +10,7 @@
 #include <span>
 #include <string>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct HumanRigBinding {
     int root=-1,head=-1,jaw=-1,leftEye=-1,rightEye=-1;
     // Node parents captured by compile(): compose() carries each facial
@@ -42,4 +42,4 @@ inline render::mat4 humanRigidMatrix(render::mat4 m) noexcept {
     }
     return m;
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

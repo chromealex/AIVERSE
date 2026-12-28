@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 
 // Presentation-world component. Local cameras and remote rigs sample the
 // same envelopes, with no writes to the motor or replicated transforms.
@@ -51,4 +51,4 @@ struct TraversalPresentation {
     }
 };
 
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

@@ -8,7 +8,7 @@
 // queries (abstract A* with closed-form clusters and off-mesh links, refinement to voxels; one thread per query) must
 // equal SparseVolumeHierarchy bit for bit: tables, found / expanded / cost / abstract length / touched nodes and every
 // path voxel with its link flag.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 namespace sparse_hier_fixture {
 struct Scene {
@@ -206,4 +206,4 @@ inline void runSparseHierarchy(gfx::Device& d) {
     gh.shutdown(d);
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

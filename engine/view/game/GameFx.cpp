@@ -5,7 +5,7 @@
 #include "engine/game/GameCore.h"
 #include "GameView.h"   // SceneObject (plain struct, no link dependency)
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using fx::float3;
 using fx::float4;
@@ -553,4 +553,4 @@ void GameFx::update(Simulation& sim, const std::vector<SceneObject>* scene, floa
     retireMissing(statusLoops_);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

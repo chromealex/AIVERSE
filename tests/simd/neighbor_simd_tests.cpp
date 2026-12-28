@@ -1,7 +1,7 @@
 #include "engine/spatial/GpuNeighborGrid.h"
 #include <cstdio>
 #include <random>
-using namespace aiverse;
+using namespace nemi;
 using namespace spatial;
 
 // Independent all-pairs oracle. One cell forces tied distances and truncated rows.

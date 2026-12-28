@@ -1,12 +1,12 @@
 #pragma once
 #include "compute_gpu_common.h"
-#include "libraries/include/aiverselib/modeling/GpuJointSweep.h"
+#include "libraries/include/nemilib/modeling/GpuJointSweep.h"
 
 // Modeling joint sweep (JointSweep.h jointSweepItem) vs its GPU twin (GpuJointSweep.h): a closed box (the moving part,
 // hinged off-centre) swung through a closed UV sphere and a box wall over 48 samples, so points start outside, pass
 // through and leave. Tolerance check (authoring query, not simulation state): distance within 1e-5 + 1e-5 d; inside
 // flags equal on at least 99.9% of the items. Catalog: modeling.joint_sweep.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace modeling_joints {
 using Tri = std::array<float, 4>;
 inline void box(std::vector<Tri>& tris, std::vector<Tri>& pts, render::float3 lo, render::float3 hi) {
@@ -38,7 +38,7 @@ inline void sphere(std::vector<Tri>& tris, std::vector<Tri>& pts, render::float3
 } // namespace modeling_joints
 
 inline void runModelingJoints(gfx::Device& d) {
-    using namespace aiverse::modeling;
+    using namespace nemi::modeling;
     using namespace modeling_joints;
     if (!GpuJointSweep::supported(d)) {
         std::cout << "COMPUTE GPU modeling joint sweep SKIP\n";
@@ -91,4 +91,4 @@ inline void runModelingJoints(gfx::Device& d) {
     std::cout << "COMPUTE GPU modeling joint sweep PASS items=" << in.items() << " inside=" << insideCount
               << " flagsDiffer=" << flagDiffer << " maxDistanceError=" << maxError << "\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

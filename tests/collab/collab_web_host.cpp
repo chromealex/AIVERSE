@@ -19,8 +19,8 @@
 #include "engine/collab/Relay.h"
 #include "engine/net/Crypto.h"
 
-using namespace aiverse;
-using namespace aiverse::collab;
+using namespace nemi;
+using namespace nemi::collab;
 
 namespace {
 std::string hexOf(const std::vector<uint8_t>& b) { return net::toHexString(b.data(), b.size()); }

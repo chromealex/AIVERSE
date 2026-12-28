@@ -1,20 +1,20 @@
 #include "tests/NumericCheck.h"
 #include "engine/physis/PhysisGravity.h"
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 namespace {
 int failures=0;
 #define CHECK(v) do { if (!(v)) { std::printf("PHYSIS GRAVITY FAIL %s:%d %s\n", __FILE__, __LINE__, #v); ++failures; } } while(0)
 void testGravity() {
     World world;
     const Vec3 origin{0_fx, 0_fx, 0_fx};
-    CHECK(aiverse::test::realNear(gravityAt(world, origin).y, Real::fromRatio(-981,100)));
+    CHECK(nemi::test::realNear(gravityAt(world, origin).y, Real::fromRatio(-981,100)));
     const Entity global = world.create();
     GravityField f;
     f.acceleration = {0_fx, 1_fx, 0_fx};
     world.add<GravityField>(global, f);
-    CHECK(aiverse::test::realNear(gravityAt(world, origin).y, Real::fromRatio(-881,100)));
+    CHECK(nemi::test::realNear(gravityAt(world, origin).y, Real::fromRatio(-881,100)));
 
     const Entity lunar = world.create();
     GravityField low;
@@ -25,10 +25,10 @@ void testGravity() {
     low.priority = 10;
     world.add<GravityField>(lunar, low);
     // Local override replaces baseline at the exact centre. Additive +1 remains.
-    CHECK(aiverse::test::realNear(gravityAt(world, origin).y, Real::fromRatio(-62,100)));
-    CHECK(aiverse::test::realNear(gravityAt(world, {100_fx, 0_fx, 0_fx}).y, Real::fromRatio(-881,100)));
+    CHECK(nemi::test::realNear(gravityAt(world, origin).y, Real::fromRatio(-62,100)));
+    CHECK(nemi::test::realNear(gravityAt(world, {100_fx, 0_fx, 0_fx}).y, Real::fromRatio(-881,100)));
     world.get<GravityField>(lunar).enabled=false;
-    CHECK(aiverse::test::realNear(gravityAt(world, origin).y, Real::fromRatio(-881,100)));
+    CHECK(nemi::test::realNear(gravityAt(world, origin).y, Real::fromRatio(-881,100)));
 }
 void testLargePlanetField() {
     World world;

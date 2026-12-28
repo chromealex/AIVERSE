@@ -20,11 +20,11 @@
 #include "../sim/Simulation.h"
 #include "SpectraFxCueBridge.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // Simulation's Fixed -> float conversion is presentation-only. No floats are
 // returned to authoritative systems or included in state/checksum/save.
-inline float3 spectraFxPosition(const aiverse::Vec3& pos) {
+inline float3 spectraFxPosition(const nemi::Vec3& pos) {
     return {static_cast<float>(pos.x.toDouble()),
             static_cast<float>(pos.y.toDouble()),
             static_cast<float>(pos.z.toDouble())};
@@ -35,15 +35,15 @@ inline float3 spectraFxPosition(const aiverse::Vec3& pos) {
 // ".collect" suffix makes this collector eligible for Simulation::present().
 // No mutation of sim.world(), RNG, game state or event buffer occurs here.
 template<class Translator>
-void installSpectraFxCollector(aiverse::Simulation& sim,
+void installSpectraFxCollector(nemi::Simulation& sim,
                                SpectraFxCueBridge& bridge,
                                SpectraFxCommandQueue& queue,
                                Translator translator) {
     sim.addSystem(SystemAccess::named("spectrafx.collect").hasOrderedEffects().stage("presentation.collect"),
         [&bridge, &queue, translator = std::move(translator)]
-        (aiverse::Simulation& simulation) mutable {
+        (nemi::Simulation& simulation) mutable {
             bridge.translate(simulation.events(), translator, queue);
         });
 }
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

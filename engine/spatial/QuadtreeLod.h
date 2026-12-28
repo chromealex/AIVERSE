@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Quadtree LOD selection (SPATIUM stage 44). Two layers:
 //
@@ -233,4 +233,4 @@ bool selectQuadtreeLod(const QuadLodConfig& cfg,Ops& ops,QuadLodResult& out){
     return true;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -7,7 +7,7 @@
 #include "SplatRenderer.h"
 #include "engine/render/Renderer3D.h"
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 // The view Renderer3D::beginScene() set up (same projection formula, jitter and lens shift included).
 inline SplatDrawView splatDrawView(const Renderer3D& r) {
@@ -30,4 +30,4 @@ inline bool drawSplats(Renderer3D& r, SplatRenderer& renderer, SplatDrawInstance
     return true;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

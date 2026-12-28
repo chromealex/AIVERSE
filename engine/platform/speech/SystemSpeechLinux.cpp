@@ -12,7 +12,7 @@
 
 extern char** environ;
 
-namespace aiverse::platform {
+namespace nemi::platform {
 namespace {
 bool findSpdSay() {
     static const bool found = [] {
@@ -60,4 +60,4 @@ bool systemSpeak(const std::string& text, const std::string& lang, bool interrup
 }
 void systemSpeechStop() { if (findSpdSay()) run({"spd-say", "-C"}); }
 bool systemScreenReaderActive() { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform

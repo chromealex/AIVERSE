@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 class VisualAssetDependencyService final {
 public:
@@ -131,4 +131,4 @@ private:
     game::view_adapter::ModelSourceDependencyIndex dependencies_;
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -3,7 +3,7 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
-namespace aiverse::meta {
+namespace nemi::meta {
 namespace {
 void valid(bool ok) {
     if (!ok)
@@ -75,4 +75,4 @@ Rating glicko2(Rating p, std::span<const RatedGame> games, double tau) {
     valid(std::isfinite(result.value) && std::isfinite(result.deviation) && std::isfinite(result.volatility));
     return result;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

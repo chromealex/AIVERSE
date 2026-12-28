@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 class BuildingAuthoredNavSource final {
 public:
     static bool validConfig(const nav::Config& cfg,Real height){
@@ -102,4 +102,4 @@ private:
     std::set<uint32_t> supports_;
     mutable std::map<size_t,std::vector<nav::Span>> columns_;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

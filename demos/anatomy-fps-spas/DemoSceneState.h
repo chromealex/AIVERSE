@@ -7,13 +7,13 @@
 #include "SofArenaLevel.h"
 #include "SpasArmoryTypes.h"
 #include "VividEnemyTypes.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 // Single source of truth for the 4 painted test bays in the 30.8m x 29.0m tactical yard.
 // Player spawns at {0, 0, -4.4} looking along +Z (yaw = pi).
@@ -111,4 +111,4 @@ struct DemoCliOptions {
     ArmoryWeaponKind initialWeapon = ArmoryWeaponKind::SpasBuckshot;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

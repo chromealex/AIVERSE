@@ -5,7 +5,7 @@
 #include "engine/gfx/Gfx.h"
 #include "engine/render/Math3D.h"
 #include <cmath>
-namespace aiverse::spectra {
+namespace nemi::spectra {
 inline constexpr uint32_t kDepthCollisionSide=64;
 inline constexpr size_t kDepthCollisionBytes=kDepthCollisionSide*kDepthCollisionSide*sizeof(float);
 struct DepthCollisionSnapshot {
@@ -51,7 +51,7 @@ public:
         next.zeroToOne=device.info().clipDepthZeroToOne;next.directControl=device.info().renderTargetFlipY;
         device_=&device;
         if(!compute_.valid()){
-            static constexpr const char* shader=AIVERSE_MSL_SOURCE(R"MSL(
+            static constexpr const char* shader=NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 kernel void cs_main(uint id [[thread_position_in_grid]],

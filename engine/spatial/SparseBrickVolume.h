@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Sparse voxel volume (VDB / brickmap style): a top-level ordered index of
 // 8x8x8 bricks keyed by integer brick coordinates, each brick holding a dense
@@ -290,4 +290,4 @@ private:
     std::size_t activeVoxels_=0;
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -35,7 +35,7 @@ Base: 030fdcc0. This stage introduces an opt-in two-level software AO hierarchy 
 Independent JavaScript CPU stress of the committed first-fit/coalescing algorithm passed 262208 allocator-state checks (64 deterministic churn trials, 4096 mutations each plus final coalescing); independent TLAS connectivity model passed 1024 region sizes and 523776 links, including sparse absolute root indices and odd levels. These are arithmetic/algorithm checks, NOT the registered C++ test or a GPU execution. GitHub diff and source reviewed. Repository is not checked out in this session: full build, CTest, Metal MSL and Vulkan GLSL compilation, real GPU parity and performance are unverified.
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_gpu_layout$'
 ```
 

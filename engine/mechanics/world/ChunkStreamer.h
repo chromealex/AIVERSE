@@ -2,7 +2,7 @@
 #include "SpatialWorld.h"
 #include <span>
 
-namespace aiverse::world {
+namespace nemi::world {
 struct StreamObserver { Cell cell; int radius=2; };
 struct StreamLimits {
     size_t residentBytes=64*1024*1024;

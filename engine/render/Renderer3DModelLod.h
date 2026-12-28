@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class ModelLodSettings {
@@ -46,4 +46,4 @@ private:
     float modelLodScale_=1.f, shadowLodScale_=1.f, reflectionCullPixels_=0.f;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

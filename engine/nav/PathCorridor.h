@@ -17,7 +17,7 @@
 #include <vector>
 #include "engine/nav/NavMesh.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 inline constexpr uint32_t kCornerEnd = 1u, kCornerLink = 2u;
 struct CorridorCorner { Vec3 pos; uint32_t flags = 0; uint32_t link = Mesh::kNone; };
@@ -235,4 +235,4 @@ inline std::vector<Vec2> smoothPath(const Mesh& m, uint32_t start, const std::ve
     return cur;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

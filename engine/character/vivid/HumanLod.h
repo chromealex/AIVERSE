@@ -5,7 +5,7 @@
 // and meshes that already have LODs are left untouched.
 #include "engine/render/Model.h"
 #include <cstddef>
-namespace aiverse::vivid {
+namespace nemi::vivid {
 // Returns the number of LOD meshes added (0 when meshoptimizer is unavailable).
 size_t generateHumanCharacterLods(render::Model& model);
 }

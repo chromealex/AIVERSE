@@ -13,8 +13,8 @@
 #include <cstdio>
 #include <sstream>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 std::string syntheticBvh(float period, float seconds, float fps, float headX = 0, float backX = 0, float growth = 0) {
@@ -73,7 +73,7 @@ int main() {
     Model model = motionweave_fixture::makeHumanoidSkeleton(&b);
     model.finalize();
     const BvhMotion motion = parseBvhMotion(syntheticBvh(1.0f, 3.2f, 60.f));
-    AIVERSE_TEST_CHECK(motion.frames.size() > 100);
+    NEMI_TEST_CHECK(motion.frames.size() > 100);
     std::vector<BvhRetargetBone> bones;
     const auto add = [&](const char* s, int t, const char* aim = "", int ta = -1) {
         BvhRetargetBone bone; bone.source = s; bone.target = t; bone.sourceAim = aim; bone.targetAim = ta; bones.push_back(bone);
@@ -100,23 +100,23 @@ int main() {
                                    BvhWalkLeg{b.thigh[1], b.shin[1], b.foot[1], b.toe[1], "RightFoot", "RightToeBase"}};
     const BvhWalkCycle cycle = retargetBvhWalkCycle(motion, model, b.root, b.hips, bones, legs);
     // One gait period (1 s), frames after the rest pose.
-    AIVERSE_TEST_CHECK(std::fabs(cycle.clip.duration - 1.0f) < 0.05f);
-    AIVERSE_TEST_CHECK(cycle.firstFrame >= 1 && cycle.lastFrame > cycle.firstFrame);
-    AIVERSE_TEST_CHECK(cycle.mappedBones == int(bones.size()));
+    NEMI_TEST_CHECK(std::fabs(cycle.clip.duration - 1.0f) < 0.05f);
+    NEMI_TEST_CHECK(cycle.firstFrame >= 1 && cycle.lastFrame > cycle.firstFrame);
+    NEMI_TEST_CHECK(cycle.mappedBones == int(bones.size()));
     // Stride: 110 source units/s over 1 s, scaled by leg lengths (target 0.84 / source 80).
-    AIVERSE_TEST_CHECK(std::fabs(cycle.strideLength - 110.f * cycle.clip.duration * 0.84f / 80.f) < 0.03f);
-    AIVERSE_TEST_CHECK(std::fabs(cycle.speed - cycle.strideLength / cycle.clip.duration) < 1e-4f);
+    NEMI_TEST_CHECK(std::fabs(cycle.strideLength - 110.f * cycle.clip.duration * 0.84f / 80.f) < 0.03f);
+    NEMI_TEST_CHECK(std::fabs(cycle.speed - cycle.strideLength / cycle.clip.duration) < 1e-4f);
     // Loop: every rotation key at the end equals the start; root travel = stride along +Z.
     for (const auto& c : cycle.clip.channels) {
-        AIVERSE_TEST_CHECK(c.times.size() >= 2 && c.values.size() == c.times.size() * c.comps);
+        NEMI_TEST_CHECK(c.times.size() >= 2 && c.values.size() == c.times.size() * c.comps);
         const size_t last = c.values.size() - c.comps;
         if (c.path == AnimChannel::Rotation) {
             const quat a{c.values[0], c.values[1], c.values[2], c.values[3]};
             const quat z{c.values[last], c.values[last + 1], c.values[last + 2], c.values[last + 3]};
-            AIVERSE_TEST_CHECK(std::fabs(dot(a, z)) > 0.9995f);
+            NEMI_TEST_CHECK(std::fabs(dot(a, z)) > 0.9995f);
         } else if (c.node == b.root) {
-            AIVERSE_TEST_CHECK(std::fabs(c.values[last + 2] - c.values[2] - cycle.strideLength) < 1e-3f);
-            AIVERSE_TEST_CHECK(std::fabs(c.values[last] - c.values[0]) < 1e-3f);
+            NEMI_TEST_CHECK(std::fabs(c.values[last + 2] - c.values[2] - cycle.strideLength) < 1e-3f);
+            NEMI_TEST_CHECK(std::fabs(c.values[last] - c.values[0]) < 1e-3f);
         }
     }
     // Pose checks over the cycle.
@@ -140,13 +140,13 @@ int main() {
             const float3 ankle = w[size_t(b.foot[s])].transformPoint({});
             const float3 mid = (hip + ankle) * 0.5f;
             forwardKnee = std::max(forwardKnee, knee.z - mid.z);
-            AIVERSE_TEST_CHECK(std::fabs(knee.x - mid.x) < 0.03f);
+            NEMI_TEST_CHECK(std::fabs(knee.x - mid.x) < 0.03f);
         }
         lowestError = std::max(lowestError, std::fabs(low));
     }
-    AIVERSE_TEST_CHECK(lowestError < 0.02f);
-    AIVERSE_TEST_CHECK(armDown > 0.9f);
-    AIVERSE_TEST_CHECK(forwardKnee > 0.01f);
+    NEMI_TEST_CHECK(lowestError < 0.02f);
+    NEMI_TEST_CHECK(armDown > 0.9f);
+    NEMI_TEST_CHECK(forwardKnee > 0.01f);
     // Posture levelling: the capture leans its back 14 degrees and tilts its head 25 degrees.
     {
         const BvhMotion tilted = parseBvhMotion(syntheticBvh(1.0f, 3.2f, 60.f, -25.f, 14.f));
@@ -167,42 +167,42 @@ int main() {
         const BvhWalkCycle raw = retargetBvhWalkCycle(tilted, model, b.root, b.hips, bones, legs);
         gaze(raw.clip, lo, hi, lean);
         // Unlevelled, the capture's posture arrives as is: trunk 14 degrees forward, gaze 25 - 14 = 11 up.
-        AIVERSE_TEST_CHECK(lean > 12.f && lo > 8.f);
+        NEMI_TEST_CHECK(lean > 12.f && lo > 8.f);
         BvhWalkCycleOptions options;
         options.trunkBase = b.spine; options.trunkTop = b.upperChest; options.neckBase = b.neck; options.head = b.head;
         const BvhWalkCycle level = retargetBvhWalkCycle(tilted, model, b.root, b.hips, bones, legs, options);
         gaze(level.clip, lo, hi, lean);
         std::fprintf(stderr, "levelled gaze %.1f..%.1f lean %.1f (corrections %.1f / %.1f)\n", lo, hi, lean, level.trunkLeanCorrection, level.gazeCorrection);
-        AIVERSE_TEST_CHECK(lo > -3.f && hi < 3.f);                           // gaze level over the whole cycle
-        AIVERSE_TEST_CHECK(std::fabs(lean - options.trunkLeanDegrees) < 2.f);
-        AIVERSE_TEST_CHECK(std::fabs(level.gazePitchMin - lo) < 1.5f && std::fabs(level.gazePitchMax - hi) < 1.5f);
-        AIVERSE_TEST_CHECK(std::fabs(level.strideLength - raw.strideLength) < 1e-3f);   // legs and travel untouched
+        NEMI_TEST_CHECK(lo > -3.f && hi < 3.f);                           // gaze level over the whole cycle
+        NEMI_TEST_CHECK(std::fabs(lean - options.trunkLeanDegrees) < 2.f);
+        NEMI_TEST_CHECK(std::fabs(level.gazePitchMin - lo) < 1.5f && std::fabs(level.gazePitchMax - hi) < 1.5f);
+        NEMI_TEST_CHECK(std::fabs(level.strideLength - raw.strideLength) < 1e-3f);   // legs and travel untouched
     }
     // Stance data: each leg planted for part of the cycle and swinging for another; cyclic.
     for (int s = 0; s < 2; ++s) {
         const auto& w = cycle.stance[size_t(s)];
-        AIVERSE_TEST_CHECK(w.size() == size_t(cycle.lastFrame - cycle.firstFrame + 1));
-        AIVERSE_TEST_CHECK(std::fabs(w.front() - w.back()) < 1e-6f);
+        NEMI_TEST_CHECK(w.size() == size_t(cycle.lastFrame - cycle.firstFrame + 1));
+        NEMI_TEST_CHECK(std::fabs(w.front() - w.back()) < 1e-6f);
         float lo = 1, hi = 0;
         for (float v : w) { lo = std::min(lo, v); hi = std::max(hi, v); }
-        AIVERSE_TEST_CHECK(lo < 0.05f && hi > 0.5f);
-        AIVERSE_TEST_CHECK(std::fabs(bvhWalkStanceAt(cycle, s, cycle.clip.duration) - w.front()) < 1e-4f);
+        NEMI_TEST_CHECK(lo < 0.05f && hi > 0.5f);
+        NEMI_TEST_CHECK(std::fabs(bvhWalkStanceAt(cycle, s, cycle.clip.duration) - w.front()) < 1e-4f);
     }
-    AIVERSE_TEST_CHECK(cycle.cycles == 1 && std::fabs(cycle.keyTime - 1.f / 60.f) < 1e-6f);
+    NEMI_TEST_CHECK(cycle.cycles == 1 && std::fabs(cycle.keyTime - 1.f / 60.f) < 1e-6f);
     // Two gait cycles per loop: twice the duration and stride, same speed, still a closed loop, and each
     // leg planted twice as often.
     {
         BvhWalkCycleOptions two; two.cycles = 2;
         const BvhWalkCycle loop2 = retargetBvhWalkCycle(motion, model, b.root, b.hips, bones, legs, two);
-        AIVERSE_TEST_CHECK(loop2.cycles == 2 && std::fabs(loop2.clip.duration - 2.0f) < 0.06f);
-        AIVERSE_TEST_CHECK(std::fabs(loop2.speed - cycle.speed) < 0.03f * cycle.speed);
-        AIVERSE_TEST_CHECK(std::fabs(loop2.strideLength - 2.f * cycle.strideLength) < 0.06f * cycle.strideLength);
+        NEMI_TEST_CHECK(loop2.cycles == 2 && std::fabs(loop2.clip.duration - 2.0f) < 0.06f);
+        NEMI_TEST_CHECK(std::fabs(loop2.speed - cycle.speed) < 0.03f * cycle.speed);
+        NEMI_TEST_CHECK(std::fabs(loop2.strideLength - 2.f * cycle.strideLength) < 0.06f * cycle.strideLength);
         for (const auto& c : loop2.clip.channels)
             if (c.path == AnimChannel::Rotation) {
                 const size_t last = c.values.size() - 4;
                 const quat a{c.values[0], c.values[1], c.values[2], c.values[3]};
                 const quat z{c.values[last], c.values[last + 1], c.values[last + 2], c.values[last + 3]};
-                AIVERSE_TEST_CHECK(std::fabs(dot(a, z)) > 0.9995f);
+                NEMI_TEST_CHECK(std::fabs(dot(a, z)) > 0.9995f);
             }
         const auto rises = [](const std::vector<float>& w) {   // planted onsets in one loop (cyclic)
             int n = 0;
@@ -210,14 +210,14 @@ int main() {
             return n;
         };
         for (int s = 0; s < 2; ++s) {
-            AIVERSE_TEST_CHECK(rises(cycle.stance[size_t(s)]) >= 1);
-            AIVERSE_TEST_CHECK(rises(loop2.stance[size_t(s)]) == 2 * rises(cycle.stance[size_t(s)]));
+            NEMI_TEST_CHECK(rises(cycle.stance[size_t(s)]) >= 1);
+            NEMI_TEST_CHECK(rises(loop2.stance[size_t(s)]) == 2 * rises(cycle.stance[size_t(s)]));
         }
         // A capture shorter than the requested loop is rejected (the caller falls back to fewer cycles).
         BvhWalkCycleOptions four; four.cycles = 4;
         bool shortRejected = false;
         try { (void)retargetBvhWalkCycle(motion, model, b.root, b.hips, bones, legs, four); } catch (const std::invalid_argument&) { shortRejected = true; }
-        AIVERSE_TEST_CHECK(shortRejected);
+        NEMI_TEST_CHECK(shortRejected);
     }
     // Run-time stance lock: the clip played along a curve (the placement turns 1.2 rad/s about the
     // walker, the path carries the travel). Without the lock a planted ankle skates sideways; with it the
@@ -252,41 +252,41 @@ int main() {
                     skateFree += length(a); skateLocked += length(c); ++planted;
                 }
                 if (weight[size_t(s)] < 0.01f) {   // swing: the lock leaves the leg as sampled
-                    AIVERSE_TEST_CHECK(length(locked - freeAnkle[size_t(s)]) < 1e-4f);
+                    NEMI_TEST_CHECK(length(locked - freeAnkle[size_t(s)]) < 1e-4f);
                 }
                 lastFree[size_t(s)] = freeAnkle[size_t(s)]; lastLocked[size_t(s)] = locked;
             }
         }
         std::fprintf(stderr, "stance lock on a curve: planted samples %d, skate free %.4f locked %.4f, max correction %.4f\n",
                      planted, skateFree, skateLocked, maxCorrection);
-        AIVERSE_TEST_CHECK(planted > 8);
-        AIVERSE_TEST_CHECK(skateFree > 0.02f);
-        AIVERSE_TEST_CHECK(skateLocked < 0.75f * skateFree);   // the straight synthetic stance leg cannot reach every anchor
-        AIVERSE_TEST_CHECK(maxCorrection <= lock.maxOffset + 1e-4f);
+        NEMI_TEST_CHECK(planted > 8);
+        NEMI_TEST_CHECK(skateFree > 0.02f);
+        NEMI_TEST_CHECK(skateLocked < 0.75f * skateFree);   // the straight synthetic stance leg cannot reach every anchor
+        NEMI_TEST_CHECK(maxCorrection <= lock.maxOffset + 1e-4f);
     }
     // Loop quality (render::measureWalkLoop) and the toe pivot: the toe point is the rig's ball joint, it
     // has its own cyclic stance weights, the loop closes (C0) and the toe lock never skates more than the
     // ankle-only lock.
     {
         for (int s = 0; s < 2; ++s) {
-            AIVERSE_TEST_CHECK(cycle.toeNode[size_t(s)] == b.toe[s]);
+            NEMI_TEST_CHECK(cycle.toeNode[size_t(s)] == b.toe[s]);
             const auto& t = cycle.toeStance[size_t(s)];
-            AIVERSE_TEST_CHECK(t.size() == cycle.stance[size_t(s)].size() && std::fabs(t.front() - t.back()) < 1e-6f);
+            NEMI_TEST_CHECK(t.size() == cycle.stance[size_t(s)].size() && std::fabs(t.front() - t.back()) < 1e-6f);
         }
         const auto measure = [&](const BvhWalkCycle& c) {
             WalkLoopQualityOptions o; o.toeNode = c.toeNode; o.toeLocal = c.toeLocal;
             return measureWalkLoop(model, c.clip, legs, c.stance, c.keyTime, o);
         };
         const WalkLoopQuality q = measure(cycle);
-        AIVERSE_TEST_CHECK(q.keys == cycle.lastFrame - cycle.firstFrame);
-        AIVERSE_TEST_CHECK(q.seamGap < 1e-3f);
-        AIVERSE_TEST_CHECK(std::fabs(length(q.stride) - cycle.strideLength) < 1e-3f && q.stride.z > 0);
-        for (int s = 0; s < 2; ++s) AIVERSE_TEST_CHECK(q.legs[size_t(s)].plants >= 1);
+        NEMI_TEST_CHECK(q.keys == cycle.lastFrame - cycle.firstFrame);
+        NEMI_TEST_CHECK(q.seamGap < 1e-3f);
+        NEMI_TEST_CHECK(std::fabs(length(q.stride) - cycle.strideLength) < 1e-3f && q.stride.z > 0);
+        for (int s = 0; s < 2; ++s) NEMI_TEST_CHECK(q.legs[size_t(s)].plants >= 1);
         BvhWalkCycleOptions ankleOnly; ankleOnly.lockToes = false;
         const WalkLoopQuality qa = measure(retargetBvhWalkCycle(motion, model, b.root, b.hips, bones, legs, ankleOnly));
         const float skate = q.legs[0].skateDistance + q.legs[1].skateDistance, skateAnkle = qa.legs[0].skateDistance + qa.legs[1].skateDistance;
         std::fprintf(stderr, "toe pivot: skate %.4f (ankle-only %.4f), seam ratio %.2f\n", skate, skateAnkle, q.seamRatio);
-        AIVERSE_TEST_CHECK(skate <= skateAnkle * 1.05f + 1e-3f);
+        NEMI_TEST_CHECK(skate <= skateAnkle * 1.05f + 1e-3f);
     }
     // Seam cross-fade: a capture whose swing grows over time never repeats exactly, so the linear
     // closure leaves a velocity jump at the loop point; blending the end into the frames that lead into
@@ -300,7 +300,7 @@ int main() {
             for (const auto& ch : c.clip.channels)
                 if (ch.path == AnimChannel::Rotation) {   // still a closed loop
                     const size_t last = ch.values.size() - 4;
-                    AIVERSE_TEST_CHECK(std::fabs(dot(quat{ch.values[0], ch.values[1], ch.values[2], ch.values[3]},
+                    NEMI_TEST_CHECK(std::fabs(dot(quat{ch.values[0], ch.values[1], ch.values[2], ch.values[3]},
                                                      quat{ch.values[last], ch.values[last + 1], ch.values[last + 2], ch.values[last + 3]})) > 0.9995f);
                 }
             return measureWalkLoop(model, c.clip, legs, c.stance, c.keyTime);
@@ -309,14 +309,14 @@ int main() {
         const WalkLoopQuality linear = seam(0.f, linearKeys), blended = seam(0.25f, blendKeys);
         std::fprintf(stderr, "seam: linear jump %.4f (ratio %.2f), blended jump %.4f (ratio %.2f, %d keys)\n",
                      linear.seamJump, linear.seamRatio, blended.seamJump, blended.seamRatio, blendKeys);
-        AIVERSE_TEST_CHECK(linearKeys == 0 && blendKeys == 15);
-        AIVERSE_TEST_CHECK(blended.seamGap < 1e-3f);
-        AIVERSE_TEST_CHECK(blended.seamJump < linear.seamJump);
-        AIVERSE_TEST_CHECK(blended.seamRatio < 2.f);
+        NEMI_TEST_CHECK(linearKeys == 0 && blendKeys == 15);
+        NEMI_TEST_CHECK(blended.seamGap < 1e-3f);
+        NEMI_TEST_CHECK(blended.seamJump < linear.seamJump);
+        NEMI_TEST_CHECK(blended.seamRatio < 2.f);
     }
     // Malformed input is rejected, not guessed.
     bool rejected = false;
     try { (void)retargetBvhWalkCycle(motion, model, b.root, -1, bones, legs); } catch (const std::invalid_argument&) { rejected = true; }
-    AIVERSE_TEST_CHECK(rejected);
+    NEMI_TEST_CHECK(rejected);
     return 0;
 }

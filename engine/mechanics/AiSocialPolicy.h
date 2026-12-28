@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::lib {
+namespace nemi::lib {
 
 // Own knowledge is read from SOCIETY; relationship observations and action
 // admission come from existing owners. No independent social graph or memory.
@@ -82,4 +82,4 @@ inline AiNegotiationChoice chooseNegotiation(std::span<const AiNegotiatingParty>
     return out;
 }
 
-} // namespace aiverse::lib
+} // namespace nemi::lib

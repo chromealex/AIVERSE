@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::grpc::hpack {
+namespace nemi::grpc::hpack {
 
 using Header = std::pair<std::string, std::string>;
 using HeaderList = std::vector<Header>;
@@ -41,4 +41,4 @@ bool huffmanDecode(std::string_view in, std::string &out);
 void huffmanEncode(std::string_view in, std::string &out);
 size_t huffmanLength(std::string_view in);
 
-} // namespace aiverse::grpc::hpack
+} // namespace nemi::grpc::hpack

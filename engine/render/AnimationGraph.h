@@ -11,7 +11,7 @@
 #include <span>
 #include <functional>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct AnimationRigState;
 struct AnimationParameters {
     std::shared_ptr<const AnimationEnvironment> environment;
@@ -259,4 +259,4 @@ private:
     static void bindChild(AnimationGraphPlayback&, size_t node);
     static void traitFailure(AnimationGraphPlayback&, size_t node, size_t trait);
 };
-} // namespace aiverse::render
+} // namespace nemi::render

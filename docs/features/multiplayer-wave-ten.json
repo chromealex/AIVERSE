@@ -9,7 +9,7 @@
     "apps/studio-web/tests/lobbyPolicy.test.mjs",
     "docs/agents/feature-policy.json",
     "docs/online-backend.md",
-    "skills/network/aiverse-online-backend/SKILL.md",
+    "skills/network/nemi-online-backend/SKILL.md",
     "tests/online/online_backend_test.py",
     "tests/online_mcp.py",
     "tools/online/server.py"
@@ -39,7 +39,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Existing aiverse_server, BattleControl status and allocate operations plus the Online request poll API. No new game-side calls.",
+      "note": "Existing nemi_server, BattleControl status and allocate operations plus the Online request poll API. No new game-side calls.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-ten.md",
         "docs/evidence/multiplayer-wave-ten-2a5eedd70d.json"
@@ -47,7 +47,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-online-backend describes enabling workers and polling after loss.",
+      "note": "nemi-online-backend describes enabling workers and polling after loss.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-ten.md",
         "docs/evidence/multiplayer-wave-ten-2a5eedd70d.json"
@@ -167,7 +167,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-online-backend"
+      "nemi-online-backend"
     ],
     "mcp_tools": [
       "online_server_config_get",

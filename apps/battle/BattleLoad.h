@@ -1,7 +1,7 @@
 // Headless battle load / soak run: one battle server process with N hosted matches (HeroDuel or a unit project),
 // every player a bot client with its own simulation, secure transport over the simulated mobile
 // network (loss, bursts, latency, jitter, NAT rebinding, app suspend), all on a virtual clock.
-// Used by the tests (small), the aiverse_battle tool (`aiverse_battle load ...`) and the MCP op.
+// Used by the tests (small), the nemi_battle tool (`nemi_battle load ...`) and the MCP op.
 #pragma once
 #include <cstdint>
 #include <map>
@@ -15,7 +15,7 @@
 #include "engine/net/server/Server.h"
 #include "engine/sim/Simulation.h"
 
-namespace aiverse::battle {
+namespace nemi::battle {
 
 // A bot's virtual thumbs (state a BattleGame keeps per player between frames).
 struct BotThumbs {
@@ -83,4 +83,4 @@ struct BattleLoadResult {
 
 BattleLoadResult runBattleLoad(const BattleLoadConfig& cfg);
 
-} // namespace aiverse::battle
+} // namespace nemi::battle

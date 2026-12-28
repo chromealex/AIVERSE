@@ -3,7 +3,7 @@
 #include "engine/physis/PhysisPresentation.h"
 #include "engine/render/Prisma.h"
 
-namespace aiverse::world {
+namespace nemi::world {
 struct PhysisSkyPolicy {
     float dryCoverage=.15f, humidCoverage=.65f, stormCoverage=.9f;
     float stormExtinctionMultiplier=2, stormHazeMultiplier=3;

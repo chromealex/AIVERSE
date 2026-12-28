@@ -1,5 +1,5 @@
-#include <aiverselib/modeling/Modeling.h>
-#include <aiverselib/modeling/SdfField.h>
+#include <nemilib/modeling/Modeling.h>
+#include <nemilib/modeling/SdfField.h>
 #include "engine/bake/MeshDistanceGrid.h"
 #include "engine/world/TerraWeaveCavernsMesh.h"
 #include <array>
@@ -8,7 +8,7 @@
 #include <map>
 #include <unordered_map>
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 int integer(const Json& value, int fallback, int min, int max, const char* label) {
     if (value.isNull()) return fallback;
@@ -309,4 +309,4 @@ Mesh remeshVolume(const Mesh& source,int resolution,int dimension,const std::ato
     program.lipschitz=false;
     return meshFieldProgram(program,resolution,centre-float3{half,half,half},centre+float3{half,half,half},false,cancel);
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

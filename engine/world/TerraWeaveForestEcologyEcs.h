@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline void registerTerraWeaveForestEcologyPersistence(Simulation& sim){
     sim.registerPersistentResource<ForestEcologyResource>(
@@ -213,4 +213,4 @@ inline void addTerraWeaveForestEcologySystem(
         });
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

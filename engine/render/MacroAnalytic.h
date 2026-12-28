@@ -11,7 +11,7 @@
 #include <bit>
 #include <cmath>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 // Conservative admission for the bounded candidate window and view-angle cap.
 // Layouts 1..4 retain the original half-cell radius/height envelope.
@@ -486,4 +486,4 @@ inline AnalyticHit intersectAnalyticGrains(const MaterialProfile& p,const Analyt
         [](int32_t,int32_t,float,float,float& z){z=0;return true;},complete);
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

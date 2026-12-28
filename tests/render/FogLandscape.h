@@ -1,6 +1,6 @@
 #pragma once
 // Asset-free lighting/occlusion reference fixture; intentionally simple geometry.
-namespace aiverse::test {
+namespace nemi::test {
 inline void initFogLandscape(HdrScene& s,gfx::Device& d,const std::string& which){
     s.fogLandscape=true;const bool valley=which.starts_with("valley");
     auto height=[&](float x,float z){return valley?.035f*x*x+1.2f*std::sin(z*.16f)*std::sin(x*.13f):.5f*std::sin(x*.21f)+.4f*std::cos(z*.18f);};

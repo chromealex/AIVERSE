@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 // Append six indices per quad, splitting by diagonal a-d. The exact
 // ordering (a,d,b / a,c,d) matches existing terrain and spherical face
 // tessellation, including their later host-specific winding correction.
@@ -36,4 +36,4 @@ inline void appendQuadGridIndices(std::vector<uint32_t>& out,
         }
     }
 }
-} // namespace aiverse::view
+} // namespace nemi::view

@@ -4,8 +4,8 @@
 #include "engine/platform/Platform.h"
 #include <cstdio>
 #include <cstdlib>
-using namespace aiverse;
-int aiverseMain(int argc,char** argv){
+using namespace nemi;
+int nemiMain(int argc,char** argv){
     const std::string mode=argc>1?argv[1]:"plane";const float yaw=argc>2?std::strtof(argv[2],nullptr):0;
     auto source=modeling::build(proxytest::wallDocument(mode=="hole"));
     auto options=Json::parse(R"({"mode":"plane","resolution":128,"axis":"z"})");if(mode=="box")options.set("mode",Json::string("box"));
@@ -14,7 +14,7 @@ int aiverseMain(int argc,char** argv){
     const auto bytes=modeling::exportGlb(*baked.model);auto proxy=render::loadModel("proxy.glb",[&](const std::string&,std::string& b){b=bytes;return true;});
     std::printf("%s\n",baked.report.dump().c_str());
     render::Renderer3D renderer;gfx::Device* device=nullptr;
-    platform::AppConfig cfg;cfg.title="AIVERSE Surface Proxy: source left, proxy right";cfg.width=1200;cfg.height=720;
+    platform::AppConfig cfg;cfg.title="Nemi Surface Proxy: source left, proxy right";cfg.width=1200;cfg.height=720;
     platform::AppCallbacks cb;
     cb.init=[&](gfx::Device& dev){device=&dev;renderer.init(dev);renderer.setShadowQuality(render::ShadowQuality::Off);render::uploadModel(dev,*source.model);render::uploadModel(dev,*proxy);};
     cb.frame=[&](gfx::Device& dev,double){render::Camera cam;cam.distance=15;cam.target={0,0,0};cam.yaw=0;cam.pitch=0;

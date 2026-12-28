@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 struct GraphHierarchyStats {
     uint32_t clusters=0,portalEdges=0;
     bool usedHierarchy=false,fallback=false;
@@ -60,7 +60,7 @@ GraphRoute findGraphHierarchical(const Graph& graph,
         graph.neighbors(node,edges);
         for(auto e:edges) {
             if(e.to>=graph.size()||!e.cost)
-                throw std::invalid_argument("AIVERSE hierarchical graph edge");
+                throw std::invalid_argument("Nemi hierarchical graph edge");
             if(owner[e.to]==UINT32_MAX||owner[e.to]==owner[node])continue;
             auto key=std::pair{owner[node],owner[e.to]};
             auto [it,inserted]=portals.try_emplace(key,e.cost);
@@ -111,4 +111,4 @@ GraphRoute findGraphHierarchical(const Graph& graph,
     if(stats)stats->fallback=true;
     return findGraphDijkstra(graph,start,goal,maxVisits);
 }
-} // namespace aiverse::nav
+} // namespace nemi::nav

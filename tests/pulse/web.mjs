@@ -1,4 +1,4 @@
-// Real HTML5 game built with -DAIVERSE_WEB_PRE_JS="$PWD/tests/pulse/web-pre.js".
+// Real HTML5 game built with -DNEMI_WEB_PRE_JS="$PWD/tests/pulse/web-pre.js".
 // node tests/pulse/web.mjs build/web web-pulse-smoke
 import {chromium} from 'playwright';
 import {execFileSync} from 'node:child_process';

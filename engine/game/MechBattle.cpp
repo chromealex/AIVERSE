@@ -4,7 +4,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -215,4 +215,4 @@ void GameCore::mechArmyBlock(Simulation& sim, const std::vector<Entity>& ms, Vec
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

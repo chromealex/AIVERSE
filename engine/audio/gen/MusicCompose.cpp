@@ -7,7 +7,7 @@
 #include <cstring>
 #include <cctype>
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 namespace {
 
@@ -424,4 +424,4 @@ std::vector<float> foldLoop(const std::vector<float>& stereo, uint32_t loopFrame
     return out;
 }
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

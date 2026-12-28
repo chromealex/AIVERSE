@@ -1,6 +1,6 @@
 -- VOCE web demo: pick a line and a voice, hear it, watch the mouth follow the phonemes (sound.speaking viseme
 -- weights) and the karaoke caption (sound.caption). "neural" / "neural_male" play lines baked with Kokoro neural
--- voices through VOCE's on-device path (aiverse_speech_say, audio/speech_providers.json; the engine places lips and
+-- voices through VOCE's on-device path (nemi_speech_say, audio/speech_providers.json; the engine places lips and
 -- words on the recording), the other voices are VOCE's formant synthesizer running on the device. docs/speech.md
 local LINES = {
   {short = "Стой!", text = "Стой! Кто идёт?", lang = "ru"},

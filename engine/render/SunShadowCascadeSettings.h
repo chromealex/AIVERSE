@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct SunShadowCascadeSettings {
     float radius = 0.0f;
     int size = 4096;
@@ -85,4 +85,4 @@ inline SunVsmSettings parseSunVsmSettings(const Json& project,const Json& map=Js
     }
     return out;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

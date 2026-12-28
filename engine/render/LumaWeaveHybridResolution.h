@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <cmath>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct TraceExtent{uint32_t width{},height{},divisor{};};
 class TraceResolutionGovernor {
  uint32_t divisor_=2,over_=0,under_=0;

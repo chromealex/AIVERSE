@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 // Object-to-world must include the Model node's bind transform. The caller
 // supplies the same per-pass view/projection as used by CPU planView.
@@ -348,4 +348,4 @@ private:
     static bool allocate(gfx::Device& dev, gfx::BufferHandle& handle,
                          size_t& capacity, size_t requested, const char* label);
 };
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

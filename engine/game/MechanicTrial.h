@@ -7,7 +7,7 @@
 #include <map>
 #include <memory>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // One of the two matches. A demo or an editor view may step and draw it; mechanicTrial() below runs both to the end.
 class MechanicStage {
@@ -39,4 +39,4 @@ private:
 // {passed, parts: [{part, systems, components, shows, with, without, pass, text}]}
 Json mechanicTrial(const Json& rules, const playtest::MechanicPlan& plan, uint64_t seed = 1);
 
-} // namespace aiverse::game
+} // namespace nemi::game

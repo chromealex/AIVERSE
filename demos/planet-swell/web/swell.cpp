@@ -3,8 +3,8 @@
 #include "engine/world/nereid/NereidSphereSwell.h"
 #include <emscripten.h>
 
-using namespace aiverse;
-namespace nw = aiverse::lib::nereid;
+using namespace nemi;
+namespace nw = nemi::lib::nereid;
 namespace {
 World world;
 Entity ocean, marker;
@@ -104,12 +104,12 @@ extern "C" EMSCRIPTEN_KEEPALIVE void control(int action, int value) {
     if (action == 2) amplitude = std::clamp(value, 0, 200);
 }
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     platform::AppConfig cfg;
     cfg.width = 960;
     cfg.height = 440;
     cfg.highDpi = false;
-    cfg.title = "AIVERSE · NEREID";
+    cfg.title = "Nemi · NEREID";
     platform::AppCallbacks cb;
     cb.init = initialize;
     cb.frame = frame;

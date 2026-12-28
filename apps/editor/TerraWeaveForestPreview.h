@@ -1,4 +1,4 @@
-// Optional TerraWeave forest visualization in the existing AIVERSE editor Scene.
+// Optional TerraWeave forest visualization in the existing Nemi editor Scene.
 // No gameplay ECS mutations; generated vegetation is an editor-only overlay.
 #pragma once
 
@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 class TerraWeaveForestPreview {
 public:
@@ -54,7 +54,7 @@ public:
     void setEngineDir(std::string dir) { engineDir_ = std::move(dir); }
     void setProjectDir(std::string dir) { projectDir_ = std::move(dir); }
     // Where the vegetation-pbr textures are: installed into the project
-    // (aiverse_pkg.py add vegetation-pbr) or in the package cache (fetch).
+    // (nemi_pkg.py add vegetation-pbr) or in the package cache (fetch).
     std::string vegetationTextureDir() const {
         namespace fs = std::filesystem;
         std::error_code ec;
@@ -62,7 +62,7 @@ public:
             const fs::path p = fs::path(projectDir_) / "materials/vegetation/textures";
             if (fs::is_directory(p, ec)) return p.string();
         }
-        const fs::path cached = aiverse::pack::cachedPackageDir("vegetation-pbr");
+        const fs::path cached = nemi::pack::cachedPackageDir("vegetation-pbr");
         if (!cached.empty() && fs::is_directory(cached / "textures", ec)) return (cached / "textures").string();
         return {};
     }
@@ -329,4 +329,4 @@ private:
     std::unique_ptr<terraweave::ArborForestAdapter> forest_;
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

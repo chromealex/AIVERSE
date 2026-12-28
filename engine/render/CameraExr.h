@@ -1,4 +1,4 @@
-// AIVERSE LENS portable OpenEXR writer for linear HDR captures.
+// Nemi LENS portable OpenEXR writer for linear HDR captures.
 // Single-part scanline image, HALF channels A,B,G,R, no compression, so it
 // needs no external library (TinyEXR/OpenEXR optional, not required). Input
 // rows are top-down RGBA in half floats (the readback layout of RGBA16F) or
@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // IEEE 754 binary32 -> binary16, round to nearest even, Inf/NaN preserved.
 inline uint16_t cameraFloatToHalf(float value) {
@@ -128,4 +128,4 @@ inline bool cameraWriteExrRgba16F(const std::string& path,int width,int height,
     out.write(reinterpret_cast<const char*>(file.data()),std::streamsize(file.size()));
     return bool(out);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

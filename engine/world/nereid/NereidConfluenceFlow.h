@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct WaterConfluenceFlowContribution {
     uint64_t confluenceId=0;
@@ -121,4 +121,4 @@ inline void applyWaterConfluenceFlow(const World& world,Vec3 position,
     sample.flow=blendWaterConfluenceContributions(
         sample.flow,entries,used);
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

@@ -2,7 +2,7 @@
 #include "GpuComputeKernel.h"
 #include "PortalVisibility.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of PortalGraph::visibleCells (SPATIUM stage 45) for many viewers
 // at once (AI sight, server-side relevance, split screen): one thread per eye
@@ -165,4 +165,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

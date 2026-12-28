@@ -9,7 +9,7 @@
 #include <set>
 #include <stdexcept>
 
-namespace aiverse::modelview {
+namespace nemi::modelview {
 namespace {
 
 // The preview uses a genuine GameModule/Simulation for canonical SceneOwner
@@ -463,4 +463,4 @@ bool NativeScenePreview::shutdown(std::string& error) {
     return true;
 }
 
-} // namespace aiverse::modelview
+} // namespace nemi::modelview

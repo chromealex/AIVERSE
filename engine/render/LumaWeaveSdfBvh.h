@@ -3,7 +3,7 @@
 #include "engine/spatial/MedianSplitHierarchy.h"
 #include <cstdint>
 #include <span>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfBvh {
  struct Node { SdfBounds bounds; size_t begin{},end{},left{},right{}; };
  std::vector<SdfTriangle> triangles_;

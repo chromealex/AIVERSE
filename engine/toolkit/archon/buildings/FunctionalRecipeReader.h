@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::systems::archon {
+namespace nemi::lib::systems::archon {
 
 class FunctionalRecipeReader final {
 public:
@@ -466,4 +466,4 @@ private:
     }
 };
 
-} // namespace aiverse::lib::systems::archon
+} // namespace nemi::lib::systems::archon

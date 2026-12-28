@@ -8,7 +8,7 @@
 #include "engine/audio/Audio.h"
 #include <map>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 class PhysisNatureAudioHost {
 public:
@@ -93,4 +93,4 @@ private:
     std::map<std::pair<std::uint8_t, std::uint64_t>, audio::VoiceId> voices_;
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

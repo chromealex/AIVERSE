@@ -20,7 +20,7 @@
     "engine/render/SunShadowFeedbackShaders.h",
     "engine/render/SunShadowReceiverFeedback.h",
     "engine/render/SunVirtualShadows.h",
-    "skills/visuals/aiverse-lighting/SKILL.md",
+    "skills/visuals/nemi-lighting/SKILL.md",
     "tests/libraries/glyph_tests.cpp",
     "tests/render/sun_virtual_shadows_fixture.h",
     "tests/render/sun_virtual_shadows_gpu.cpp"
@@ -57,9 +57,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Section in aiverse-lighting.",
+      "note": "Section in nemi-lighting.",
       "evidence": [
-        "skills/visuals/aiverse-lighting/SKILL.md"
+        "skills/visuals/nemi-lighting/SKILL.md"
       ]
     },
     "mcp": {
@@ -146,7 +146,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lighting"
+      "nemi-lighting"
     ],
     "mcp_tools": [],
     "studio_panels": [],

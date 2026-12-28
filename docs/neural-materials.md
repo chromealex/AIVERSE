@@ -4,7 +4,7 @@ The colour, normal, roughness, metalness and occlusion maps of one surface repea
 shaded at once. Ordinary compression packs every map alone. `render::neural` stores them together: two small RGBA8 images of learned features and a network of
 616 numbers that turns them back into all eight values inside the material shader.
 
-Code: `engine/render/neural/NeuralSurface.h`. Command line: `aiverse_neural_bake`. Page: `demos/neural-materials`.
+Code: `engine/render/neural/NeuralSurface.h`. Command line: `nemi_neural_bake`. Page: `demos/neural-materials`.
 
 ## Use
 

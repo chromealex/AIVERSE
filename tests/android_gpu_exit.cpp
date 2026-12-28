@@ -2,7 +2,7 @@
 #include "tests/AlwaysCheck.h"
 
 int main() {
-    using aiverse::platform::detail::finishAndroidGpu;
+    using nemi::platform::detail::finishAndroidGpu;
     struct Device {
         bool healthy = false, idle = false;
         int waits = 0;
@@ -11,14 +11,14 @@ int main() {
     } d;
     int shutdowns = 0;
     auto shutdown = [&] { ++shutdowns; };
-    AIVERSE_TEST_CHECK(!finishAndroidGpu(&d, shutdown));
-    AIVERSE_TEST_CHECK(!d.waits && !shutdowns);
+    NEMI_TEST_CHECK(!finishAndroidGpu(&d, shutdown));
+    NEMI_TEST_CHECK(!d.waits && !shutdowns);
     d.healthy = true;
-    AIVERSE_TEST_CHECK(!finishAndroidGpu(&d, shutdown));
-    AIVERSE_TEST_CHECK(d.waits == 1 && !shutdowns);
+    NEMI_TEST_CHECK(!finishAndroidGpu(&d, shutdown));
+    NEMI_TEST_CHECK(d.waits == 1 && !shutdowns);
     d.idle = true;
-    AIVERSE_TEST_CHECK(finishAndroidGpu(&d, shutdown));
-    AIVERSE_TEST_CHECK(d.waits == 2 && shutdowns == 1);
-    AIVERSE_TEST_CHECK(finishAndroidGpu<Device>(nullptr, shutdown));
-    AIVERSE_TEST_CHECK(shutdowns == 2);
+    NEMI_TEST_CHECK(finishAndroidGpu(&d, shutdown));
+    NEMI_TEST_CHECK(d.waits == 2 && shutdowns == 1);
+    NEMI_TEST_CHECK(finishAndroidGpu<Device>(nullptr, shutdown));
+    NEMI_TEST_CHECK(shutdowns == 2);
 }

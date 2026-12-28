@@ -5,7 +5,7 @@
 #include "engine/spatial/GpuPortalVisibility.h"
 #include <cmath>
 
-namespace aiverse::spatial::test45 {
+namespace nemi::spatial::test45 {
 // Column-major perspective * look-at (GL clip convention).
 inline std::array<float,16> viewProjection(std::array<float,3> eye,std::array<float,3> at,float fovY,float aspect,float n,float f){
     auto sub=[](auto a,auto b){return std::array<double,3>{a[0]-b[0],a[1]-b[1],a[2]-b[2]};};
@@ -137,4 +137,4 @@ inline void runCascades(gfx::Device& d){
     gc.shutdown(d);
     std::cout<<"SPATIUM GPU cascaded shadow cull parity PASS ("<<same<<"/"<<n<<" identical masks, "<<any<<" casters needed)\n";
 }
-} // namespace aiverse::spatial::test45
+} // namespace nemi::spatial::test45

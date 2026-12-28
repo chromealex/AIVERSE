@@ -2,12 +2,12 @@
 // never mutate live ECS, rules files, or an independent undo stack.
 #pragma once
 #include "apps/editor/core/MapDoc.h"
-#include "aiverselib/world/WorldProcessesPlanetForestPipeline.h"
+#include "nemilib/world/WorldProcessesPlanetForestPipeline.h"
 #include "engine/mechanics/world/WorldAssets.h"
 #include "engine/world/TerraWeaveForestSpeciesProfile.h"
 #include <algorithm>
 #include <set>
-namespace aiverse::editor {
+namespace nemi::editor {
 inline const Json* planetForestModuleConfig(const Json& rules){
     for(const auto& entry:rules["nativeModules"].items())
         if(entry.getStr("id")=="world_processes")return &entry["config"];
@@ -189,4 +189,4 @@ inline bool removeStudioPlanetForest(MapDoc& doc,const Json& rules,const Json& p
     Json patch=params;patch.set("forest",forest);patch.set("catalog",state["catalog"]);
     return editStudioPlanetForest(doc,rules,patch);
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

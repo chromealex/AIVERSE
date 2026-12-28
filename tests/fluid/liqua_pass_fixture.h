@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace aiverse::game::test {
+namespace nemi::game::test {
 // Switch only the representation of one frozen water volume. A planar
 // receiver triggers the real mirrored pass. It never casts a shadow.
 inline int checkLiquidPasses() {
@@ -104,4 +104,4 @@ inline int checkLiquidPasses() {
     platform::run(cfg,app);
     return complete && !failed ? 0 : 1;
 }
-} // namespace aiverse::game::test
+} // namespace nemi::game::test

@@ -12,14 +12,14 @@ attachment modes are unchanged by default.
 ## Try the actual content
 
 ```sh
-cmake --build build/ecs-test --target aiverse_modelview \
-    aiverse_animation_scene_game_host_api_tests \
-    aiverse_animation_scene_preview_assets_tests
+cmake --build build/ecs-test --target nemi_modelview \
+    nemi_animation_scene_game_host_api_tests \
+    nemi_animation_scene_preview_assets_tests
 ctest --test-dir build/ecs-test --output-on-failure \
     -R '^animation_scene_(game_host_api|preview_assets)$'
 
-# From the AIVERSE checkout root, on the owner's graphics device:
-./build/ecs-test/aiverse_modelview --scene-preview templates/showcase
+# From the Nemi checkout root, on the owner's graphics device:
+./build/ecs-test/nemi_modelview --scene-preview templates/showcase
 ```
 
 If your generator places binaries elsewhere, use that output directory.

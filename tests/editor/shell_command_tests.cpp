@@ -22,8 +22,8 @@
 #include <string>
 #include <thread>
 
-using namespace aiverse::editor;
-using aiverse::Json;
+using namespace nemi::editor;
+using nemi::Json;
 namespace fs = std::filesystem;
 
 static void require(bool condition, const char* what) {
@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
     require(shellClose(pipe) == 7, "shellClose returns the exit code");
 
     // quoting: a script and an argument with spaces
-    const fs::path dir = fs::temp_directory_path() / "aiverse shell command test";
+    const fs::path dir = fs::temp_directory_path() / "nemi shell command test";
     fs::create_directories(dir);
     const fs::path script = dir / "echo arg.cmd";
     { std::ofstream(script) << "@echo %~1\r\n@exit /b 3\r\n"; }
@@ -134,11 +134,11 @@ int main(int argc, char** argv) {
     // std::system replacement
     require(shellRun("exit 5") == 5, "shellRun returns the exit code");
     require(shellRun("\"\"" + std::string(self) + "\" --console >NUL\"") == 7, "shellRun runs a quoted program");
-    require(shellRun("where aiverse-no-such-tool-xyz >NUL 2>NUL") != 0, "shellRun reports failure");
+    require(shellRun("where nemi-no-such-tool-xyz >NUL 2>NUL") != 0, "shellRun reports failure");
     const std::string treeCommand = "\"" + quoted(self) + " --tree\"";
 #else
     const std::string self = fs::absolute(argv[0]).string();
-    const fs::path dir = fs::temp_directory_path() / "aiverse shell command test";
+    const fs::path dir = fs::temp_directory_path() / "nemi shell command test";
     fs::create_directories(dir);
     const std::string treeCommand = quoted(self) + " --tree";
 #endif

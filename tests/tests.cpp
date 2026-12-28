@@ -1,8 +1,8 @@
-// Dependency-free unit tests. Run: ctest  (or ./aiverse_tests [name filter])
+// Dependency-free unit tests. Run: ctest  (or ./nemi_tests [name filter])
 // The suite is split into ordered parts (build memory: one 32k-line unit peaked at 4.3 GB in clang).
 // tests/UnitTests.h holds the harness; this part holds the runner and the core tests:
 // fixed point, ECS, JSON, commands, generic RTS gameplay, i18n, packs, audio, importers, game modes.
-#define AIVERSE_TEST_PART 0
+#define NEMI_TEST_PART 0
 #include "UnitTests.h"
 #include "apps/client/NoticeEvents.h"
 #include "engine/view/game/MainCameraShake.h"
@@ -227,7 +227,7 @@ TEST(command_serialization_roundtrip) {
 
 // ---------------- Generic RTS gameplay ----------------
 
-TEST(aiverse_rules_load) {
+TEST(nemi_rules_load) {
     game::Rules r = game::loadRules(Json::parseFile(kSkirmish + "/rules.json"));
     CHECK(r.findType("peasant") >= 0 && r.findType("townhall") >= 0);
     CHECK(r.types[size_t(r.findType("archer"))].weapons[0].projectileSpeed > Real{});
@@ -247,7 +247,7 @@ TEST(aiverse_rules_load) {
     }
 }
 
-TEST(aiverse_pathfinding_avoids_water) {
+TEST(nemi_pathfinding_avoids_water) {
     game::MapGrid g;
     g.init(20, 10);
     for (int y = 0; y < 9; ++y) g.flags[size_t(g.index(10, y))] = game::kCellWater; // wall with a gap at y=9
@@ -320,7 +320,7 @@ TEST(map_path_requests) {
     }
 }
 
-TEST(aiverse_train_and_gather) {
+TEST(nemi_train_and_gather) {
     auto sim = makeSim(kSkirmish, "maps/valley.json", 1);
     World& w = sim->world();
     int gold = mod(*sim).rules().findResource("gold");
@@ -377,7 +377,7 @@ TEST(construction_shared_grid_preview) {
 }
 
 TEST(construction_demo_placement) {
-    const std::string root = std::string(AIVERSE_SOURCE_DIR) + "/demos/construction-preview";
+    const std::string root = std::string(NEMI_SOURCE_DIR) + "/demos/construction-preview";
     for (const auto* id : {"house", "hall"}) {
         auto sim = makeSim(root, "garden.json", 1);
         auto& core = mod(*sim);
@@ -437,7 +437,7 @@ TEST(construction_recheck_after_preview) {
     CHECK(placed == 0);
 }
 
-TEST(aiverse_build_structure) {
+TEST(nemi_build_structure) {
     auto sim = makeSim(kSkirmish, "maps/valley.json", 1);
     Entity worker = findType(*sim, "peasant", 1);
     Command c; c.player = 1; c.type = game::kCmdBuild; c.units = {worker};
@@ -454,7 +454,7 @@ TEST(aiverse_build_structure) {
     CHECK(farms == 2); // the starting farm + the new one
 }
 
-TEST(aiverse_invalid_commands_ignored) {
+TEST(nemi_invalid_commands_ignored) {
     auto sim = makeSim(kSkirmish, "maps/valley.json", 1);
     Entity enemyHall = findType(*sim, "townhall", 2);
     Command c; c.player = 1; c.type = game::kCmdTrain; c.units = {enemyHall}; c.param = 0;
@@ -465,7 +465,7 @@ TEST(aiverse_invalid_commands_ignored) {
     CHECK(sim->world().get<game::Production>(enemyHall).queue.empty());
 }
 
-TEST(aiverse_garrison_send_and_capture) {
+TEST(nemi_garrison_send_and_capture) {
     auto sim = makeSim(kMushrooms, "maps/duel.json", 1);
     World& w = sim->world();
     Entity home, target;
@@ -525,7 +525,7 @@ TEST(client_match_save_and_replay_slots) {
     namespace fs = std::filesystem;
     using client::MatchFile;
     using client::MatchFiles;
-    const auto root = fs::temp_directory_path() / ("aiverse-match-slots-" + std::to_string(std::random_device{}()));
+    const auto root = fs::temp_directory_path() / ("nemi-match-slots-" + std::to_string(std::random_device{}()));
     CHECK(fs::create_directory(root));
     struct Cleanup {
         fs::path root;
@@ -995,12 +995,12 @@ TEST(i18n_localize_rules_changes_only_names) {
 #include <random>
 #include "engine/pack/PackWriter.h"
 
-static std::unique_ptr<aiverse::pack::Pack> openPackBytes(const std::string& bytes, std::string* err = nullptr) {
-    return aiverse::pack::Pack::open(aiverse::pack::memorySource(bytes), err);
+static std::unique_ptr<nemi::pack::Pack> openPackBytes(const std::string& bytes, std::string* err = nullptr) {
+    return nemi::pack::Pack::open(nemi::pack::memorySource(bytes), err);
 }
 
 TEST(pack_roundtrip_codecs_and_dedup) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     std::string text;
     for (int i = 0; i < 2000; ++i) text += "{\"unit\": \"peasant\", \"hp\": " + std::to_string(i % 37) + "},\n";
     std::string noise(50000, '\0');
@@ -1038,7 +1038,7 @@ TEST(pack_roundtrip_codecs_and_dedup) {
 }
 
 TEST(pack_output_is_reproducible) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     auto build = [](unsigned threads, bool reverse) {
         PackWriter w;
         std::vector<std::string> names = {"a.json", "b/c.json", "b/d.json", "z.txt"};
@@ -1054,7 +1054,7 @@ TEST(pack_output_is_reproducible) {
 }
 
 TEST(pack_rejects_corruption) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     PackWriter w;
     std::string text(20000, 'x');
     for (size_t i = 0; i < text.size(); i += 7) text[i] = char('a' + i % 13);
@@ -1075,7 +1075,7 @@ TEST(pack_rejects_corruption) {
 // Sizes from the header and TOC are checked against what the zstd bytes can decode to before
 // anything is allocated (fuzzing found 1.5 GiB and 1 TiB allocations from 400-byte packs).
 TEST(pack_rejects_sizes_its_data_cannot_hold) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     auto put64 = [](std::string& s, size_t at, uint64_t v) { for (int i = 0; i < 8; ++i) s[at + i] = char(uint8_t(v >> (8 * i))); };
     auto get64 = [](const std::string& s, size_t at) { uint64_t v = 0; for (int i = 7; i >= 0; --i) v = v << 8 | uint8_t(s[at + i]); return v; };
     std::string err;
@@ -1116,7 +1116,7 @@ TEST(pack_rejects_sizes_its_data_cannot_hold) {
 // 3 zero bytes and 255 valid chunk records, so a wrapped check that reads the chunk count from
 // the byte before the TOC buffer would accept the pack instead of failing.
 TEST(pack_v2_chunk_table_offset_cannot_wrap) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     std::string toc(3, '\0');
     for (int i = 0; i < 255; ++i) toc += std::string(8 + 32, '\0') + "\x01" + std::string(1, '\0') + "c";
     std::string bytes = "RPAK" + std::string(kHeaderSize - 4, '\0');
@@ -1130,7 +1130,7 @@ TEST(pack_v2_chunk_table_offset_cannot_wrap) {
 }
 
 TEST(pack_paths_and_ignore_rules) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     CHECK(normalizePath("./maps//a.json") == "maps/a.json");
     CHECK(normalizePath("ui\\hud\\.\\x.rml") == "ui/hud/x.rml");
     CHECK(normalizePath("/abs/") == "abs" && normalizePath(".") == "");
@@ -1146,11 +1146,11 @@ TEST(pack_paths_and_ignore_rules) {
 
 // A match loaded from a pack must be bit-identical to one loaded from the folder.
 TEST(pack_sample_games_match_folder) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     for (auto [game, map] : {std::pair{kSkirmish, std::string("maps/valley.json")}, std::pair{kMushrooms, std::string("maps/duel.json")}}) {
         PackWriter w;
         CHECK(w.addDirectory(game, "", IgnoreRules{}) > 0);
-        CHECK(w.addDirectory(std::string(AIVERSE_SOURCE_DIR) + "/engine/assets", "engine", IgnoreRules{}) > 0);
+        CHECK(w.addDirectory(std::string(NEMI_SOURCE_DIR) + "/engine/assets", "engine", IgnoreRules{}) > 0);
         std::string bytes;
         CHECK(w.writeToString(bytes, WriteOptions{}));
         auto p = openPackBytes(bytes);
@@ -1572,7 +1572,7 @@ TEST(build_button_missing_resource_audio) {
     CHECK(sound.played() == 2 && audioEngine.play("genericVoice") == audio::kNoVoice);
 }
 
-TEST(audio_aiverse_mapping_warnings) {
+TEST(audio_nemi_mapping_warnings) {
     auto a = offlineAudio();
     CHECK(loadBank(*a, R"({"sounds":{"s":{"synth":{}}}})"));
     game::Rules rules = game::loadRules(Json::parse(R"({"resources":{"gold":{"kind":"stock"}},"types":{"guy":{"weapons":[{"id":"axe"}]}}})"));
@@ -1584,7 +1584,7 @@ TEST(audio_aiverse_mapping_warnings) {
     CHECK(!s.init(*a, rules, Json::parse(R"({"types":[1,2]})"), &err) && err.find("\"types\" must be an object") != std::string::npos);
 }
 
-TEST(audio_aiverse_events_keep_sim_deterministic) {
+TEST(audio_nemi_events_keep_sim_deterministic) {
     // The same bot match with and without sound attached must produce identical checksums, and the
     // attached run must actually produce sounds (combat, deaths, the viewer's notifications).
     const std::string dir = "templates/skirmish/";
@@ -1653,7 +1653,7 @@ TEST(audio_decode_and_stream_ogg_vorbis) {
 #include "UnitTestsFiles.h"
 
 TEST(pack_external_flag_and_merge) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     PackWriter a;
     a.addData("x.txt", "hello");
     WriteOptions ext; ext.external = true;
@@ -1677,7 +1677,7 @@ TEST(pack_external_flag_and_merge) {
 }
 
 TEST(unpacker_manifests_are_validated) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     tfs::path d = testDir("manifests");
     writeFile(d / "good" / "unpacker.json", R"({"protocol":1,"name":"good","extensions":["ABC"],"magic":[{"offset":-4,"ascii":"TAIL"}],"command":["tool"]})");
     writeFile(d / "oldproto" / "unpacker.json", R"({"protocol":7,"name":"old","extensions":[".x"],"command":["t"]})");
@@ -1699,7 +1699,7 @@ TEST(unpacker_manifests_are_validated) {
 TEST(unpacker_extract_refuses_paths_outside_the_output) {
     // A third-party .rpak is untrusted: an entry path with "..", a root or a drive must not be
     // written outside the output folder, and extract must fail before it writes anything.
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     tfs::path d = testDir("extract_traversal");
     UnpackerRegistry reg;
     const UnpackerInfo* u = reg.byName("rpak");
@@ -1734,11 +1734,11 @@ TEST(unpacker_extract_refuses_paths_outside_the_output) {
 }
 
 TEST(unpacker_plugins_import_synthetic_archives) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     if (!havePython()) { std::printf("  (python3 not found: plugin tests skipped)\n"); return; }
     tfs::path d = testDir("plugins");
     UnpackerRegistry reg;
-    reg.addDefaultDirs(AIVERSE_SOURCE_DIR);
+    reg.addDefaultDirs(NEMI_SOURCE_DIR);
     CHECK(reg.errors().empty());
     for (const char* n : {"zip", "tar", "war", "zpac", "zrsc", "dmg"}) {
         const UnpackerInfo* u = reg.byName(n);
@@ -1788,7 +1788,7 @@ TEST(unpacker_plugins_import_synthetic_archives) {
 
 #if !defined(_WIN32)
 TEST(unpacker_hostile_plugin_is_contained) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     if (!havePython()) return;
     tfs::path d = testDir("hostile");
     writeFile(d / "plug" / "unpacker.json", R"({"protocol":1,"name":"evil","extensions":[".evil"],"command":["python3","p.py"]})");
@@ -1826,7 +1826,7 @@ elif m == 'extract':
 #endif
 
 TEST(unpacker_westwood_pak) {
-    using namespace aiverse::pack;
+    using namespace nemi::pack;
     if (!havePython()) return;
     tfs::path d = testDir("wwpak");
     // Dune II layout: (offset, name\0)... 0 terminator, then data.
@@ -1836,7 +1836,7 @@ TEST(unpacker_westwood_pak) {
     writeFile(d / "T.PAK", pak);
     writeFile(d / "Q.PAK", "PACK" + std::string(12, '\0'));  // Quake pak must not be taken for Westwood
     UnpackerRegistry reg;
-    reg.addDefaultDirs(AIVERSE_SOURCE_DIR);
+    reg.addDefaultDirs(NEMI_SOURCE_DIR);
     std::string why;
     const UnpackerInfo* u = reg.detect((d / "T.PAK").string(), &why);
     CHECK(u && u->name == "wwpak");
@@ -1864,7 +1864,7 @@ TEST(importer_dune2_rules_and_synthetic_scenario) {
     auto q = [](const std::string& s) { return "'" + s + "'"; };
     const std::string devnull = " >/dev/null";
 #endif
-    CHECK(std::system(("python3 " + q(AIVERSE_SOURCE_DIR "/tools/importers/lib/selftest.py") + devnull).c_str()) == 0);
+    CHECK(std::system(("python3 " + q(NEMI_SOURCE_DIR "/tools/importers/lib/selftest.py") + devnull).c_str()) == 0);
     tfs::path d = testDir("dune2");
     // A made-up scenario in the Dune II INI layout (no game data): two houses, a base, units, spice.
     std::string ini = "[BASIC]\nMapScale=1\nWinFlags=6\n[MAP]\nField=1300\nBloom=2409\nSeed=353\n"
@@ -1874,7 +1874,7 @@ TEST(importer_dune2_rules_and_synthetic_scenario) {
                       "[STRUCTURES]\nID000=Atreides,Const Yard,256,1630\nID001=Ordos,Windtrap,256,2660\nGEN2662=Ordos,Wall\nGEN2663=Ordos,Concrete\n";
     std::string pak = le32(4 + 13 + 4) + std::string("SCENA001.INI\0", 13) + le32(0) + ini;
     writeFile(d / "src" / "SCENARIO.PAK", pak);
-    std::string cmd = "python3 " + q(AIVERSE_SOURCE_DIR "/tools/importers/dune2/import.py") + " --maps-only --json --source " + q((d / "src").string()) +
+    std::string cmd = "python3 " + q(NEMI_SOURCE_DIR "/tools/importers/dune2/import.py") + " --maps-only --json --source " + q((d / "src").string()) +
                       " --out " + q((d / "out").string()) + " > " + q((d / "report.json").string());
     CHECK(std::system(cmd.c_str()) == 0);
     Json rep = Json::parseFile((d / "report.json").string());
@@ -2450,7 +2450,7 @@ TEST(sample_games_bot_matches_deterministic) {
         {"borderrush", "maps/five_lands.json"}, {"hearthhaul", "maps/green_dale.json"}, {"sporelanes", "maps/spore_field.json"},
         {"spellbunkers", "maps/rune_field.json"}};
     for (auto& g : games) {
-        std::string dir = std::string(AIVERSE_TEMPLATES_DIR) + "/" + g[0];
+        std::string dir = std::string(NEMI_TEMPLATES_DIR) + "/" + g[0];
         std::vector<Command> cmds;
         uint64_t a = botMatch(dir, g[1], 3, 20 * 60, &cmds), b = botMatch(dir, g[1], 3, 20 * 60);
         bool ok = a == b && !cmds.empty();
@@ -2508,7 +2508,7 @@ TEST(tiles2d_terrain_applied_to_map_idempotent) {
 
 TEST(tiles2d_sample_games_deterministic) {
     for (const char* g : {"tiles2d", "km2d"}) {
-        std::string dir = std::string(AIVERSE_TEMPLATES_DIR) + "/" + g;
+        std::string dir = std::string(NEMI_TEMPLATES_DIR) + "/" + g;
         Json manifest = Json::parseFile(dir + "/game.json");
         auto run = [&] {
             Json map = Json::parseFile(dir + "/" + manifest["maps"][size_t(0)].getStr("file"));
@@ -2538,7 +2538,7 @@ int g_failed = 0, g_checks = 0;
 
 TestList& testRegistry(int part) {
     static TestList parts[kTestParts];
-    if (part < 0 || part >= kTestParts) { std::fprintf(stderr, "aiverse_tests: bad AIVERSE_TEST_PART %d\n", part); std::abort(); }
+    if (part < 0 || part >= kTestParts) { std::fprintf(stderr, "nemi_tests: bad NEMI_TEST_PART %d\n", part); std::abort(); }
     return parts[part];
 }
 
@@ -2546,11 +2546,11 @@ int main(int argc, char** argv) {
     // Diagnostic-only crash localization. CTest captures and buffers stdout,
     // so the last visible [ OK ] line can precede the actual crashing case
     // by many tests. Stderr is explicitly flushed before EACH invocation.
-    // No output/timing overhead unless AIVERSE_TEST_TRACE=1.
-    const char* traceEnv = std::getenv("AIVERSE_TEST_TRACE");
+    // No output/timing overhead unless NEMI_TEST_TRACE=1.
+    const char* traceEnv = std::getenv("NEMI_TEST_TRACE");
     const bool trace = traceEnv && std::string(traceEnv) == "1";
     for (int part = 0; part < kTestParts; ++part) for (auto& [name, fn] : testRegistry(part)) {   // parts in order
-        if (argc > 1 && std::string(name).find(argv[1]) == std::string::npos) continue;   // aiverse_tests [name filter]
+        if (argc > 1 && std::string(name).find(argv[1]) == std::string::npos) continue;   // nemi_tests [name filter]
         if (trace) {
             std::fprintf(stderr, "[ RUN ] %s\n", name);
             std::fflush(stderr);

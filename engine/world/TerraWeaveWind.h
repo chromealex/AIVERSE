@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ForestWindState {
     int32_t xCmPerSec = 0, zCmPerSec = 0; // horizontal world-space wind
@@ -57,4 +57,4 @@ inline ForestLeanMilliDegrees forestTreeLean(
     return {angle(wind.xCmPerSec),angle(wind.zCmPerSec)};
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

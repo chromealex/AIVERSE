@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct WalkSwitch {
     std::string id, label, rocker;
     render::float3 position{}, normal{};

@@ -5,8 +5,8 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 namespace {
 void expect(bool ok,const char* reason){if(!ok)throw std::runtime_error(reason);}
 template<class F> void reject(F fn) {

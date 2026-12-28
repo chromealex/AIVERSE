@@ -1,11 +1,11 @@
-#include "aiverselib/mechanics/project/RulesActions.h"
+#include "nemilib/mechanics/project/RulesActions.h"
 #include "engine/game/NativeSystem.h"
 #include "tests/AlwaysCheck.h"
 #include "tests/RuntimeAccess.h"
 #include <iostream>
 
 namespace {
-using namespace aiverse;
+using namespace nemi;
 namespace a=lib::mechanics::authoring;
 namespace m=lib::mechanics;
 namespace s=lib::systems;
@@ -92,13 +92,13 @@ void issue(Simulation& sim,const char* action,Entity source,bool accepted,Entity
     cmd.player=1;
     cmd.type=game::kCmdScript;
     cmd.param=game::scriptCommandIndex(game::scriptCommands(sim.world()),action);
-    AIVERSE_TEST_CHECK(cmd.param>=0);
+    NEMI_TEST_CHECK(cmd.param>=0);
     cmd.units={source};
     if(target.valid())cmd.args.push_back(int64_t(target.packed()));
     sim.submit(cmd);
     sim.step();
-    AIVERSE_TEST_CHECK(sim.world().resourceConst<Receipt>()->accepted==before+unsigned(accepted));
-    AIVERSE_TEST_CHECK(sim.accessViolations().empty());
+    NEMI_TEST_CHECK(sim.world().resourceConst<Receipt>()->accepted==before+unsigned(accepted));
+    NEMI_TEST_CHECK(sim.accessViolations().empty());
 }
 
 bool locked(const Simulation& sim,Entity gate) {
@@ -106,7 +106,7 @@ bool locked(const Simulation& sim,Entity gate) {
     const auto& grid=world.resourceConst<game::GameState>()->grid;
     const auto& f=*world.tryGetConst<game::Footprint>(gate);
     const bool isLocked=!world.tryGetConst<game::BridgeLaid>(gate)->laid;
-    AIVERSE_TEST_CHECK(isLocked==(grid.blocked.at(grid.index(f.x,f.y))!=0));
+    NEMI_TEST_CHECK(isLocked==(grid.blocked.at(grid.index(f.x,f.y))!=0));
     return isLocked;
 }
 }
@@ -114,28 +114,28 @@ bool locked(const Simulation& sim,Entity gate) {
 int main() {
     auto passive=start(false);
     const auto actor=game::mapPlaced(passive->world())[0];
-    AIVERSE_TEST_CHECK(!passive->world().has<m::InventoryEquipment>(actor));
-    AIVERSE_TEST_CHECK(!passive->world().has<society::Contact>(actor));
-    AIVERSE_TEST_CHECK(!passive->world().has<s::GlyphGateCursor>(actor));
+    NEMI_TEST_CHECK(!passive->world().has<m::InventoryEquipment>(actor));
+    NEMI_TEST_CHECK(!passive->world().has<society::Contact>(actor));
+    NEMI_TEST_CHECK(!passive->world().has<s::GlyphGateCursor>(actor));
 
     auto foreign=start(true,true);
     const auto bearer=game::mapPlaced(foreign->world())[0];
     issue(*foreign,"oath_equip",bearer,false);
-    AIVERSE_TEST_CHECK(foreign->world().get<m::InventoryEquipment>(bearer).slots.empty());
-    AIVERSE_TEST_CHECK(s::oathRewardTags(foreign->world().get<s::OathState>(bearer))==4);
+    NEMI_TEST_CHECK(foreign->world().get<m::InventoryEquipment>(bearer).slots.empty());
+    NEMI_TEST_CHECK(s::oathRewardTags(foreign->world().get<s::OathState>(bearer))==4);
 
     auto first=start();
     auto& w=first->world();
     const auto ids=game::mapPlaced(w);
     const auto hero=ids[0],peer=ids[1],gate=ids[2];
-    AIVERSE_TEST_CHECK(!locked(*first,gate));
+    NEMI_TEST_CHECK(!locked(*first,gate));
     issue(*first,"glyph_toggle",hero,false,gate);
     issue(*first,"glyph_learn",hero,false,ids[3]);
     issue(*first,"glyph_learn",hero,false,ids[4]);
     issue(*first,"glyph_learn",hero,true,gate);
     issue(*first,"glyph_learn",hero,false,gate);
     issue(*first,"glyph_toggle",hero,true,gate);
-    AIVERSE_TEST_CHECK(locked(*first,gate));
+    NEMI_TEST_CHECK(locked(*first,gate));
     auto& share=w.get<society::DisclosureScope>(peer);
     share.shareTopics=0;
     issue(*first,"forensics_interview",hero,false,peer);
@@ -145,43 +145,43 @@ int main() {
     w.get<society::Person>(hero).acceptance=800000;
     w.get<society::Person>(peer).knowledge|=8;
     issue(*first,"forensics_interview",hero,true,peer);
-    AIVERSE_TEST_CHECK(!w.get<society::Contact>(hero).enabled && w.get<society::Person>(hero).knowledge==6);
+    NEMI_TEST_CHECK(!w.get<society::Contact>(hero).enabled && w.get<society::Person>(hero).knowledge==6);
     issue(*first,"forensics_interview",hero,false,peer);
     issue(*first,"nexus_pulse",hero,true);
-    AIVERSE_TEST_CHECK(w.get<game::Unit>(hero).hp==85_fx && w.get<game::Unit>(peer).hp==95_fx);
-    AIVERSE_TEST_CHECK(s::oathRewardTags(w.get<s::OathState>(hero))==4);
+    NEMI_TEST_CHECK(w.get<game::Unit>(hero).hp==85_fx && w.get<game::Unit>(peer).hp==95_fx);
+    NEMI_TEST_CHECK(s::oathRewardTags(w.get<s::OathState>(hero))==4);
     w.get<m::InventoryEquipment>(hero).slots.push_back({0,777});
     issue(*first,"oath_equip",hero,false);
-    AIVERSE_TEST_CHECK(w.get<m::InventoryEquipment>(hero).slots[0].type==777);
+    NEMI_TEST_CHECK(w.get<m::InventoryEquipment>(hero).slots[0].type==777);
     w.get<m::InventoryEquipment>(hero).slots.clear();
     w.get<s::OathState>(hero).active[0].breachEffect=72;
     issue(*first,"oath_equip",hero,false);
-    AIVERSE_TEST_CHECK(w.get<m::InventoryEquipment>(hero).slots.empty());
-    AIVERSE_TEST_CHECK(s::oathRewardTags(w.get<s::OathState>(hero))==4);
+    NEMI_TEST_CHECK(w.get<m::InventoryEquipment>(hero).slots.empty());
+    NEMI_TEST_CHECK(s::oathRewardTags(w.get<s::OathState>(hero))==4);
     w.get<s::OathState>(hero).active[0].breachEffect=1;
     issue(*first,"oath_equip",hero,true);
-    AIVERSE_TEST_CHECK(w.get<game::Unit>(hero).hp==75_fx && !s::oathRewardTags(w.get<s::OathState>(hero)));
+    NEMI_TEST_CHECK(w.get<game::Unit>(hero).hp==75_fx && !s::oathRewardTags(w.get<s::OathState>(hero)));
     const auto bytes=first->serialize();
     auto next=start();
-    AIVERSE_TEST_CHECK(!bytes.empty() && next->deserialize(bytes) && first->checksum()==next->checksum());
-    AIVERSE_TEST_CHECK(!next->deserialize(bytes.substr(0,bytes.size()-1)) && first->checksum()==next->checksum());
+    NEMI_TEST_CHECK(!bytes.empty() && next->deserialize(bytes) && first->checksum()==next->checksum());
+    NEMI_TEST_CHECK(!next->deserialize(bytes.substr(0,bytes.size()-1)) && first->checksum()==next->checksum());
     for(auto* sim:{first.get(),next.get()}) {
         auto& world=sim->world();
-        AIVERSE_TEST_CHECK(world.get<m::InventoryEquipment>(hero).slots.size()==1);
-        AIVERSE_TEST_CHECK(world.get<society::Person>(hero).knowledge==6);
-        AIVERSE_TEST_CHECK(locked(*sim,gate));
-        AIVERSE_TEST_CHECK(world.get<s::GlyphGateCursor>(hero).lastEvent==1);
+        NEMI_TEST_CHECK(world.get<m::InventoryEquipment>(hero).slots.size()==1);
+        NEMI_TEST_CHECK(world.get<society::Person>(hero).knowledge==6);
+        NEMI_TEST_CHECK(locked(*sim,gate));
+        NEMI_TEST_CHECK(world.get<s::GlyphGateCursor>(hero).lastEvent==1);
         issue(*sim,"oath_equip",hero,false);
         issue(*sim,"glyph_toggle",hero,true,gate);
-        AIVERSE_TEST_CHECK(!locked(*sim,gate));
+        NEMI_TEST_CHECK(!locked(*sim,gate));
         issue(*sim,"nexus_pulse",hero,true);
-        AIVERSE_TEST_CHECK(world.get<game::Unit>(hero).hp==60_fx && world.get<game::Unit>(peer).hp==90_fx);
-        AIVERSE_TEST_CHECK(world.resourceConst<m::NexusDamageCursor>()->lastEventId==2);
+        NEMI_TEST_CHECK(world.get<game::Unit>(hero).hp==60_fx && world.get<game::Unit>(peer).hp==90_fx);
+        NEMI_TEST_CHECK(world.resourceConst<m::NexusDamageCursor>()->lastEventId==2);
         runtime_test::checkAccess(*sim,{"project.forensics.close","project.forensics.knowledge"});
     }
-    AIVERSE_TEST_CHECK(first->checksum()==next->checksum());
+    NEMI_TEST_CHECK(first->checksum()==next->checksum());
     w.get<Owner>(peer).player=2;
     issue(*first,"nexus_pulse",hero,false);
-    AIVERSE_TEST_CHECK(w.get<game::Unit>(hero).hp==60_fx && w.get<game::Unit>(peer).hp==90_fx);
+    NEMI_TEST_CHECK(w.get<game::Unit>(hero).hp==60_fx && w.get<game::Unit>(peer).hp==90_fx);
     std::cout<<"PASS GameCore rule actions, ownership, range, privacy, equipment, grid, restore and resume\n";
 }

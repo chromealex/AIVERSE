@@ -7,8 +7,8 @@
 #include <cmath>
 #include <limits>
 #include <string>
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 
 static void hysteresisSelectorAndCoverage() {
     // An independent projected-error series across frames: cold start uses

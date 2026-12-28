@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class TerraWeaveVirtualTextureFeedback {
 public:
@@ -253,4 +253,4 @@ private:
     VirtualTextureDeformedModelFeedback deformed_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

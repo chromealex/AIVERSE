@@ -1,4 +1,4 @@
-// AIVerse InputFlow: shared, presentation-side semantic RTS shortcuts. Input rules are independent of ECS and Commands.
+// Nemi InputFlow: shared, presentation-side semantic RTS shortcuts. Input rules are independent of ECS and Commands.
 // The UI owns text/modal capture; no raw key state may enter the deterministic simulation.
 #pragma once
 #include "engine/platform/input/InputFlowCore.h"
@@ -8,8 +8,8 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::client {
-namespace ei = aiverse::lib::gameplay::inputflow;
+namespace nemi::client {
+namespace ei = nemi::lib::gameplay::inputflow;
 
 class ClientInputRouting {
 public:
@@ -155,4 +155,4 @@ private:
     ei::InputFlow input_;
     platform::InputFlowAdapter adapter_{input_};
 };
-} // namespace aiverse::client
+} // namespace nemi::client

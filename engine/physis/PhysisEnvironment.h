@@ -3,7 +3,7 @@
 #pragma once
 #include "PhysisClimate.h"
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // Optional per-cell physical material. An asset/importer may configure these
 // from a terrain biome, snow surface or water shore; PHYSIS doesn't own assets.
@@ -73,4 +73,4 @@ inline bool environmentAt(const World& world, std::int32_t x,
     return true;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

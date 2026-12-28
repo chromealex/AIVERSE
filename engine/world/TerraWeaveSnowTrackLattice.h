@@ -7,7 +7,7 @@
 #include <utility>
 #include <limits>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct SnowTrackLattice {
     using Key=std::pair<int64_t,int64_t>; // global lattice x,z
     using Values=std::map<Key,uint16_t>;
@@ -78,4 +78,4 @@ inline bool appendSnowTrackDirty(const SnowTrackLattice& old,const SnowTrackLatt
     return changed(old.depressions,next.depressions,next.subdivisions)&&
            changed(old.meanCorrections,next.meanCorrections,1);
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

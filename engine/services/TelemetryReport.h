@@ -18,7 +18,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::telemetry {
+namespace nemi::telemetry {
 
 inline constexpr int kSchema = 1;
 
@@ -275,4 +275,4 @@ inline bool parseCrashFile(std::string_view text, CrashRecord& out) {
     return magic && !out.type.empty();
 }
 
-}  // namespace aiverse::telemetry
+}  // namespace nemi::telemetry

@@ -1,13 +1,13 @@
-// AIVERSE XR · rig (roadmap xr-ar, stage X3).
+// Nemi XR · rig (roadmap xr-ar, stage X3).
 //
-// Split by authority, as for every input in AIVERSE:
+// Split by authority, as for every input in Nemi:
 //  * Simulation (ECS, authoritative): an entity with Transform + XrRig is the player's tracking origin on the floor.
 //    It only moves through XrRigCommand, applied by applyXrRigCommands() inside the tick. Commands are validated
 //    (speed limit, finite values) and quantised at the boundary (xrReal), so deterministic projects stay bit exact.
 //  * Presentation (client): XrRigDriver reads InputFlow actions and XrInput tracking every frame, builds commands
 //    (move relative to where the head looks, snap or smooth turn), keeps the head/hand poses in rig space, applies
 //    recentering and reports a comfort vignette strength for the post stack. Poses never enter the simulation.
-// Coordinates: AIVERSE right-handed, +Y up, −Z forward, metres; Transform::yaw is in turns [0,1), positive = left
+// Coordinates: Nemi right-handed, +Y up, −Z forward, metres; Transform::yaw is in turns [0,1), positive = left
 // (counter-clockwise seen from above), matching a rotation about +Y.
 //
 // GPU-TWIN: exempt — one rig per local player, a handful of commands per tick; control code.
@@ -24,7 +24,7 @@
 #include <span>
 #include <string>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 enum class XrTurnMode : std::uint8_t { Snap, Smooth, Off };
 
@@ -195,4 +195,4 @@ private:
     bool snapArmed_ = true;
 };
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

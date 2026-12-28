@@ -4,7 +4,7 @@
 #include <limits>
 #include <cstdint>
 #include <string>
-namespace aiverse::fx {
+namespace nemi::fx {
 // Future births only. Absolute values, independent of render appearance.
 // No program replacement, burst replay, RNG or scheduler reset.
 struct LiveGraphEmission {
@@ -73,4 +73,4 @@ private:
     inline static std::atomic<uint64_t> serial_{0};
 
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

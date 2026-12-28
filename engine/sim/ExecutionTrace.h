@@ -8,7 +8,7 @@
 #include <deque>
 #include <string_view>
 
-namespace aiverse {
+namespace nemi {
 
 class ExecutionTrace {
 public:
@@ -197,4 +197,4 @@ private:
         if(depth_)--depth_;
     }
 };
-} // namespace aiverse
+} // namespace nemi

@@ -2,7 +2,7 @@
 #include <algorithm>
 #include "apps/editor/core/WorldInspect.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Keep project entries first so existing bridge callers retain their indices.
 inline editor::WorldConfig studioHierarchyConfig(const Json& manifest) {
     auto config = editor::parseWorldConfig(manifest);

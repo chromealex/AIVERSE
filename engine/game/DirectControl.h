@@ -21,16 +21,16 @@
 #include "../net/HeroInput.h"
 #include "GameState.h"   // sideOf / allSides over the pilots (ECS-only E1.7)
 
-namespace aiverse { class Simulation; class Hasher; class Archive; struct Command; }
+namespace nemi { class Simulation; class Hasher; class Archive; struct Command; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 
 // ---- command payloads: the engine's hero wire format (engine/net/HeroInput.h). kCmdDirectControl = net::kCmdHeroInput
 // carries direct_control::pack(Input) (binary-turn angles: 0 = +Z, 16384 = +X), kCmdDirectControlAbility = net::kCmdHeroAbility
 // carries direct_control::abilityParam(Ability) (index, tap / press / release / cancel, optional stick direction).
-namespace direct_control = ::aiverse::direct_control;
+namespace direct_control = ::nemi::direct_control;
 
 // ---- rules "directControl"
 enum class RetargetMode : uint8_t { Nearest, Keep };
@@ -180,4 +180,4 @@ std::vector<DirectControlAimCandidate> directControlAimCandidates(Simulation& si
 // rules "directControl" with type names resolved against `typeIds` (throws readable errors)
 DirectControlRules parseDirectControl(const Json& j, const std::vector<std::string>& ids);
 
-} // namespace aiverse::game
+} // namespace nemi::game

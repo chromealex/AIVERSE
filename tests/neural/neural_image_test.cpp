@@ -12,7 +12,7 @@
 #include <iterator>
 #include <stdexcept>
 
-using namespace aiverse::neural;
+using namespace nemi::neural;
 
 static void check(bool ok, const std::string& why) {
     if (!ok) throw std::runtime_error(why);

@@ -1,6 +1,6 @@
 """Generate a mixed glTF and verify a clean Studio Scene capture (Pillow).
 
-Run with a new directory, open Test.aiverse and maps/test.json, then capture
+Run with a new directory, open Test.nemi and maps/test.json, then capture
 view_screenshot window=scene x=8 y=1.5 z=8 distance=7 pitch=10 yaw=0
 width=960 height=600. Run again with the resulting PNG. See the stage handoff.
 """
@@ -48,7 +48,7 @@ def fixture(root):
     write(asset, dict(asset=dict(version='2.0'), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0)],
                       meshes=[dict(primitives=primitives)], materials=materials, accessors=accessors,
                       bufferViews=views, buffers=[dict(byteLength=len(blob), uri='test.bin')]))
-    write('Test.aiverse', dict(format=1, name='Transparency', manifest='game.json'))
+    write('Test.nemi', dict(format=1, name='Transparency', manifest='game.json'))
     write('game.json', dict(name='Transparency', id='org.aiverse.transparency', module='game', version='1.0.0',
                             rules='rules.json', maps=[dict(file='maps/test.json', title='Test')]))
     write('rules.json', dict(victory='noEntities', types=dict(panel=dict(

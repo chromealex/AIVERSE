@@ -9,15 +9,15 @@
 // 8-bit encoding are linear setup / post passes over the mesh or texel list (memory bound, no per-texel search);
 // the per-texel trace, occlusion and wear work runs in the twinned kernels.
 #include "FurBuild.h"
-#include <aiverselib/modeling/Fur.h>
-#include <aiverselib/modeling/TextureBake.h>
+#include <nemilib/modeling/Fur.h>
+#include <nemilib/modeling/TextureBake.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <set>
 #include <thread>
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 
 float3 color3(const Json& value, float3 fallback, const std::string& path) {
@@ -481,9 +481,9 @@ Json applyTextureBakes(Model& m, const Json& doc, const std::map<std::string, Me
     return reports;
 }
 
-} // namespace aiverse::modeling
+} // namespace nemi::modeling
 
-namespace aiverse::modeling {
+namespace nemi::modeling {
 int furMaterial(Model& model, int base, const Json& spec, FurBuild& state, const std::atomic<bool>* cancel) {
     require(spec.isObject(), "fur must be an object");
     for (const auto& [key, value] : spec.members()) {
@@ -567,4 +567,4 @@ int furMaterial(Model& model, int base, const Json& spec, FurBuild& state, const
     model.materials.push_back(std::move(mt));
     return int(model.materials.size()) - 1;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

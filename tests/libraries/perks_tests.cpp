@@ -1,10 +1,10 @@
 // match-progression: perks/modifier pipeline, xp + level curve + offers, xp pickups, summons, battle deck.
 #include "engine/mechanics/PerksData.h"
-#include <aiverselib/mechanics/PerksConfigured.h>
+#include <nemilib/mechanics/PerksConfigured.h>
 #include "engine/mechanics/PerksPersistence.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;using namespace aiverse::lib::mechanics;
+using namespace nemi;using namespace nemi::lib::mechanics;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
 std::string root;
@@ -199,11 +199,11 @@ void summons(){
     (void)d;
 }
 void settings(){
-    auto parsed=aiverse::lib::gameplay::readGameplaySettings(file("perks-settings.json"));CHECK(parsed.value&&perkSettingsErrors(*parsed.value).empty());
+    auto parsed=nemi::lib::gameplay::readGameplaySettings(file("perks-settings.json"));CHECK(parsed.value&&perkSettingsErrors(*parsed.value).empty());
     auto p=perkConfig(*parsed.value);auto x=pickupConfig(*parsed.value);auto s=summonConfig(*parsed.value);
     CHECK(p.rerolls==1&&p.maxSquad==15&&x.collectRadius==Real::fromRatio(5,2)&&x.magnetRadius==30_fx&&x.landing==10&&s.progressTicks==90);
     CHECK(perkConfigError(p).empty()&&pickupConfigError(x).empty()&&summonConfigError(s).empty());
-    auto read=[](const char* text){return aiverse::lib::gameplay::readGameplaySettings(Json::parse(text));};
+    auto read=[](const char* text){return nemi::lib::gameplay::readGameplaySettings(Json::parse(text));};
     auto r=read(R"({"schemaVersion":1,"perks":{"offerChoices":9}})");CHECK(!r.value&&r.errors.at(0)=="perks.offerChoices: integer out of range");
     r=read(R"({"schemaVersion":1,"perks":{"pickupAttractSpeedMilli":3000}})");CHECK(!r.value&&r.errors.at(0)=="perks.pickupAttractSpeedMilli: must not exceed pickupMaxSpeedMilli");
     r=read(R"({"schemaVersion":1,"perks":{"summonChargeRechargeTicks":5}})");CHECK(r.value&&perkSettingsErrors(*r.value).at(0)=="perks.summonChargeRechargeTicks: requires summonCharges");

@@ -80,7 +80,7 @@ node, the joint each bone aims at, optional left/right side pair for pelvis and 
   heel-off. `lockToes = false` restores the ankle-only lock.
 - **Measurement.** `render::measureWalkLoop` (`WalkLoopQuality.h`) reports the seam (pose gap and
   velocity jump against the clip's own step-to-step variation) and, per foot, planted-ankle speed and
-  drift, heel/toe skating, floor penetration and swing clearance. `aiverse_vivid_mocap_walk_measure
+  drift, heel/toe skating, floor penetration and swing clearance. `nemi_vivid_mocap_walk_measure
   <bvh-dir>` applies it to the museum's CMU walks on the VIVID figure (clips are not in the repository).
 
 VIVID's `humanMocapWalk(model, motion)` maps MotionBuilder joint names to UE / MetaHuman names,
@@ -137,30 +137,30 @@ Montages, root motion, ragdoll poses, inertialization and animation LOD/GPU crow
 Use the new CMake target and the branded public header in native projects:
 
 ```cmake
-target_link_libraries(my_game PRIVATE AIVERSE::MotionWeave)
+target_link_libraries(my_game PRIVATE NEMI::MotionWeave)
 ```
 
 ```cpp
 #include "engine/animation/MotionWeave.h"
 
 // Separate client presentation ECS World; never Simulation::world().
-aiverse::World presentation;
+nemi::World presentation;
 // Configure animation asset, player and output pose components first.
-aiverse::motionweave::MotionWeave::update(presentation, frameDt);
+nemi::motionweave::MotionWeave::update(presentation, frameDt);
 ```
 
 This is the *same* implementation as the existing library, not a second engine:
 
 | Recommended new symbol | Compatible existing symbol |
 | --- | --- |
-| `AIVERSE::MotionWeave` | `AIVERSE::animation_ecs` |
-| `AIVERSE::motionweave` | `AIVERSE::animation_ecs` |
-| `aiverse::motionweave` | `aiverse::lib::animation` |
+| `NEMI::MotionWeave` | `NEMI::animation_ecs` |
+| `NEMI::motionweave` | `NEMI::animation_ecs` |
+| `nemi::motionweave` | `nemi::lib::animation` |
 | `MotionWeave::update(world,dt)` | `stepAnimationPresentation(world,dt)` |
 | `"engine/animation/MotionWeave.h"` | `"engine/animation/EcsAnimationSystems.h"` |
 
 All specialist libraries still have their historical
-`<aiverselib/animation/...>` paths. Existing `render::AnimationGraph`,
+`<nemilib/animation/...>` paths. Existing `render::AnimationGraph`,
 `render::Animator` and `Pose` names are deliberately unchanged.
 
 ## Runtime design
@@ -181,7 +181,7 @@ Persisted asset schemas and editor IDs do not change with branding.
 ## Status and verification
 
 New standalone test `tests/animation/motionweave_api.cpp` is registered as
-`motionweave_api` (target `aiverse_motionweave_api_tests`).
+`motionweave_api` (target `nemi_motionweave_api_tests`).
 <!-- internal:start -->**NOT RUN**: the user requested to defer tests, CMake builds and visual QA.<!-- internal:end -->
 Naming changes do not imply the large animation PR is feature-complete.
 
@@ -197,8 +197,8 @@ scheduler once and pass it to the three-argument MotionWeave update:
 ```cpp
 #include "engine/animation/MotionWeave.h"
 
-aiverse::motionweave::MotionWeaveScheduler scheduler;
-auto stats = aiverse::motionweave::MotionWeave::update(
+nemi::motionweave::MotionWeaveScheduler scheduler;
+auto stats = nemi::motionweave::MotionWeave::update(
     presentationWorld, frameDt, scheduler);
 ```
 
@@ -250,12 +250,12 @@ benchmarks before declaring production readiness.
 ### CPU performance fixture (deferred)
 
 Build the standalone (no GPU/model files) benchmark after configuring
-`AIVERSE_BUILD_TOOLS=ON`:
+`NEMI_BUILD_TOOLS=ON`:
 
 ```sh
-cmake --build build/ecs-test --target aiverse_motionweave_bench
-./build/ecs-test/aiverse_motionweave_bench --actors 1000 --frames 120
-./build/ecs-test/aiverse_motionweave_bench --actors 5000 --frames 120 --ik
+cmake --build build/ecs-test --target nemi_motionweave_bench
+./build/ecs-test/nemi_motionweave_bench --actors 1000 --frames 120
+./build/ecs-test/nemi_motionweave_bench --actors 5000 --frames 120 --ik
 ```
 
 It creates identical serial and persistent-worker Worlds, warms both,
@@ -301,9 +301,9 @@ generic ECS `AnimationMontageSlotsComponent` definition.
 
 ## Engine View migration
 
-The canonical scene/view type is `aiverse::View` (also
-`aiverse::view::View`) in `engine/view/View.h`, linked through
-`AIVERSE::view`. Host code supplies `aiverse::view::Object`
+The canonical scene/view type is `nemi::View` (also
+`nemi::view::View`) in `engine/view/View.h`, linked through
+`NEMI::view`. Host code supplies `nemi::view::Object`
 records containing stable IDs, generic `render::ModelDraw` packets,
 optional AnimationGraph and named parameters. The generic View
 manages independent presentation ECS states, animation LOD budgets,
@@ -328,7 +328,7 @@ canonical engine View and should not be used in new projects.
 
 Both existing game frontends now send at least their supported
 animated-model draws through the universal engine
-`aiverse::View::submitOne`:
+`nemi::View::submitOne`:
 
 - The legacy game-side `game::GameView` delegates a strictly
   eligible subset of pure AnimationGraph pose evaluation and the
@@ -338,10 +338,10 @@ animated-model draws through the universal engine
   the precomputed pose. Its replicated gameplay state never enters
   engine View.
 
-The common CMake name `AIVERSE::View` (legacy lowercase
-`AIVERSE::view` also works) and public
+The common CMake name `NEMI::View` (legacy lowercase
+`NEMI::view` also works) and public
 `<engine/view/View.h>` describe the preferred engine API. The
-old `aiverse_game_view`/RTS-specific presentation remains
+old `nemi_game_view`/RTS-specific presentation remains
 compatibility code during migration; it is **not** identical to
 the new generic View yet. Shared camera/culling/terrain/lighting
 composition and full legacy game adapter removal require further
@@ -351,9 +351,9 @@ refactoring. No source-level genre dependency is allowed inside
 ### Render-resource owner (Stage 99)
 
 MotionWeave graph and pose state does **not** own GPU Model allocations.
-Generic native hosts can use `aiverse::render::ModelResourceCache`
+Generic native hosts can use `nemi::render::ModelResourceCache`
 (`engine/render/ModelResourceCache.h`) with a separate presentation
-`World`/`aiverse::View`. The cache owns the model map and shared
+`World`/`nemi::View`. The cache owns the model map and shared
 texture leases. On model/graph replacement, hosts must detach affected
 `AnimationSourceFrame` and pose/graph players **before** moving the
 old model to the cache's deferred retirement queue. At the next safe
@@ -374,7 +374,7 @@ GPU/backend and animation parity tests are **NOT RUN**.
 Model and texture GPU lifetime is independent of MotionWeave player state.
 A native host can own `render::ModelAssetProvider` (from
 `engine/render/ModelAssetProvider.h`) without loading RTS/FPS headers,
-then submit its borrowed model through `aiverse::View::submitModel` or
+then submit its borrowed model through `nemi::View::submitModel` or
 the generic ordered `ScenePacketBatch`. After graph/source invalidation,
 detach the owning presentation ECS sources before moving models into
 `render::ModelResourceCache` retirement. Only one animation owner
@@ -402,7 +402,7 @@ Animation graphs remain separate from render-resource loading. Native
 project hosts can use `render::ModelAssetProvider::requestAsync(path)`
 for bounded, single-worker CPU model import, then call
 `publishReady(device, maxCount)` on the owning render thread before
-constructing `aiverse::View` packets. The CPU queue records source
+constructing `nemi::View` packets. The CPU queue records source
 revisions: invalidating a model source makes any older worker result
 unpublishable even if the CPU task completes later. MotionWeave source
 identity/generation and any live pose/graph players must still be
@@ -449,8 +449,8 @@ texture leases or shared geometry pages and is NOT an exact VRAM
 reading. Never release an object because a limit is reached; only
 its own completed GPU fence authorizes destruction.
 
-The standalone `aiverse_modelview --provider --no-merge` is a second
-real generic `aiverse::View` consumer for static raw assets, alongside
+The standalone `nemi_modelview --provider --no-merge` is a second
+real generic `nemi::View` consumer for static raw assets, alongside
 the editor's opt-in independent raw preview. Precomputed poses on the
 legacy animated modelview path remain authored by the existing host;
 View only submits them once. The game-specific `GameView` adapter is
@@ -504,7 +504,7 @@ figures are source-derived RGBA8-equivalent diagnostics, not exact
 driver VRAM usage.
 
 The editor `SceneRenderable` source now uses the canonical
-`aiverse::View::submitModel` and `submitMesh` for ordinary model
+`nemi::View::submitModel` and `submitMesh` for ordinary model
 and mesh submissions. Selected/hovered specialized mesh silhouettes
 retain their previous renderer-specific path. The owner still
 constructs the ModelDraw transformation, tint and outline; View
@@ -538,10 +538,10 @@ currently resident and GPU-retired models. The device's global
 geometry pool remains the authoritative page capacity owner, and
 shared textures remain counted by their texture-cache owner.
 
-`aiverse::view::MeshObject` now has genre-independent
+`nemi::view::MeshObject` now has genre-independent
 `selectionOutline` / `selectionColor` styling. The editor's
 `SceneRenderable` selected/hovered mesh submissions and selection
-edge lines are routed through `aiverse::View::submitMesh/submitLine`
+edge lines are routed through `nemi::View::submitMesh/submitLine`
 with the legacy renderer-specific silhouette implementation
 preserved internally. This does not tick an animation graph or add
 gameplay selection components to MotionWeave.
@@ -609,7 +609,7 @@ authoritative gameplay or existing MotionWeave graph clocks.
 
 The model material-preview shape now delegates offscreen draw
 to the same generic `Portrait::renderAppearance` +
-`aiverse::View::submitModel` path as native static models
+`nemi::View::submitModel` path as native static models
 and precomputed poses. Material authoring still happens through
 the old RTS-compatible host; dynamic/complex animation fallback
 has not been removed and retains exactly one animation writer.
@@ -717,7 +717,7 @@ The original legacy RTS path had omitted `View::Object::animationModelGeneration
 
 ## Stage 148 — universal ECS Graph-only replacement and single source owner
 
-For any host with an existing presentation ECS Graph player, use `aiverse::motionweave::rebindAnimationPresentationGraph(world, entity, *immutableModel, nextGraph)` on the presentation thread after workers join, while the previous CPU Model/Graph are readable. Returns `AnimationGraphRebindResult {replaced, playbackCaptured}`. The new compiled Graph must target the same immutable Model as the current asset. The helper tries to preserve compatible named state/clip phases, fails closed to authored defaults, invalidates old skin pose immediately and clears obsolete montage and graph-notify queues; it never touches simulation ECS or invokes a second evaluator. Only the next normal MotionWeave update evaluates the replaced graph.
+For any host with an existing presentation ECS Graph player, use `nemi::motionweave::rebindAnimationPresentationGraph(world, entity, *immutableModel, nextGraph)` on the presentation thread after workers join, while the previous CPU Model/Graph are readable. Returns `AnimationGraphRebindResult {replaced, playbackCaptured}`. The new compiled Graph must target the same immutable Model as the current asset. The helper tries to preserve compatible named state/clip phases, fails closed to authored defaults, invalidates old skin pose immediately and clears obsolete montage and graph-notify queues; it never touches simulation ECS or invokes a second evaluator. Only the next normal MotionWeave update evaluates the replaced graph.
 
 Source replacement remains `MotionWeaveSourceBridge::forgetForReimport`, not graph-only helper. A detached same-Model/same-nonzero-epoch graph replacement must have a distinct compiled Graph identity (integer-only old pointer guard, never dereferenced); different Model requires a genuinely advanced nonzero publication epoch and different Model address. The core always invalidates stale poses when a source asset changes, even if the following animation tick is skipped.
 
@@ -739,7 +739,7 @@ No genre/gameplay/network dependencies were added; there remains a single graph 
 
 Every `View::Object` continues to use exactly one MotionWeave graph/pose writer independently of its chosen visual Model LOD or attachments. The View now invalidates render-only hysteresis based on complete authored LOD configuration revisions (all levels' Model address/epoch, threshold and optional retarget/compiled-plan identity), not just the previously selected level. Comparison snapshots are rebuilt only when the layout changes and contain no live Model ownership.
 
-A generic native host may compile a named or indexed attachment with `aiverse::view::compileModelSocket(rig, epoch, socketName, socketIndex)` at asset publication time, then share that immutable `CompiledModelSocket` through appended `ModelAttachment::compiledSocket`. The View's revision-aware `composeAttachment` checks exact rig/epoch/authored selector; expired compiled sockets fail closed and require recompilation. Legacy uncompiled sockets and root attachments remain available. Host owns CPU Model/GPU retirement and must not mutate a published Model in place without a new epoch. The animation core has no FPS/RTS/RPG dependencies.
+A generic native host may compile a named or indexed attachment with `nemi::view::compileModelSocket(rig, epoch, socketName, socketIndex)` at asset publication time, then share that immutable `CompiledModelSocket` through appended `ModelAttachment::compiledSocket`. The View's revision-aware `composeAttachment` checks exact rig/epoch/authored selector; expired compiled sockets fail closed and require recompilation. Legacy uncompiled sockets and root attachments remain available. Host owns CPU Model/GPU retirement and must not mutate a published Model in place without a new epoch. The animation core has no FPS/RTS/RPG dependencies.
 
 <!-- internal:start -->See [Stage 150 handoff](agent-handoffs/animation-stage150-complete-lod-signatures-compiled-sockets-2026-11-19.md).<!-- internal:end --> <!-- internal:start -->**NOT RUN:** compiler, native CTest, current passing CI, real Metal/Vulkan/GLES visuals, sanitizers or benchmarks pending the user's feature-first single validation pass.<!-- internal:end -->
 
@@ -771,7 +771,7 @@ Choose `ViewEvaluates` when `View::update` is the ONE animation graph owner, or 
 
 ## Stage 154 — ModelView real imported child attachment workflow
 
-The reusable `ImportedAttachmentAuthoring` is now called by the native `aiverse_modelview` asset preview. Real child Model files and the parent share the same `ModelAssetProvider` owner, while published Appearance snapshots provide materials/epochs and compiled named sockets provide bone placement. CLI `--attach child.glb@SocketName` and `--attachments-file config.json` are backed by an Attachments ImGui window with add, toggle, Detach, Rebuild and Save. Owner thread applies edits between completed frames, with short-lived source/child read leases held until synchronous `View::submitOne`.
+The reusable `ImportedAttachmentAuthoring` is now called by the native `nemi_modelview` asset preview. Real child Model files and the parent share the same `ModelAssetProvider` owner, while published Appearance snapshots provide materials/epochs and compiled named sockets provide bone placement. CLI `--attach child.glb@SocketName` and `--attachments-file config.json` are backed by an Attachments ImGui window with add, toggle, Detach, Rebuild and Save. Owner thread applies edits between completed frames, with short-lived source/child read leases held until synchronous `View::submitOne`.
 
 ModelView's existing Animator is the only animation writer; its already evaluated Pose is handed to generic View with `HostPrecomputed`, so the View will not schedule an extra MotionWeave Graph. No host/game genre types entered MotionWeave or engine View. This is not yet full Nemi Engine Studio authoring and does not hot-reimport changed on-disk child bytes; provider GPU cache and deferred retirement remain host-owned. <!-- internal:start -->[Stage 154 handoff](agent-handoffs/animation-stage154-modelview-attachment-workflow-2026-11-19.md) / [user workflow](modelview-attachments.md).<!-- internal:end --> Native build/CTest/actual GPU Metal/Vulkan/GLES/sanitizers/benchmarks **NOT RUN**, deferred to genuine feature freeze.
 
@@ -820,7 +820,7 @@ These documents are **ready for future scene/prefab serialization**, but do not 
 
 ## Stage 159 — real presentation ECS attachment scene/prefab bridge
 
-`view::EcsAttachmentScene` provides a genre-independent authoring-to-runtime bridge from pointer-free `AttachmentLayout` JSON to actual child Entities of an **isolated presentation** `aiverse::World`. Parent remains externally owned; Root and Child components record unique instance revision, generation-aware parent Entity, published source Model epoch, slot ordering, Model path, socket and full local/child transforms. `publish` compiles all published child Model sockets and validates CPU leases BEFORE world structure changes; replacement removes only old owned child handles. `restore` rehydrates fresh child Entities, `save` preserves only authored data, `forget` releases exact owned children and `valid/prepare` fail closed on stale ECS handles. The renderer continues using ONE host-computed parent pose plus existing static attachment composition; no duplicate graph writer.
+`view::EcsAttachmentScene` provides a genre-independent authoring-to-runtime bridge from pointer-free `AttachmentLayout` JSON to actual child Entities of an **isolated presentation** `nemi::World`. Parent remains externally owned; Root and Child components record unique instance revision, generation-aware parent Entity, published source Model epoch, slot ordering, Model path, socket and full local/child transforms. `publish` compiles all published child Model sockets and validates CPU leases BEFORE world structure changes; replacement removes only old owned child handles. `restore` rehydrates fresh child Entities, `save` preserves only authored data, `forget` releases exact owned children and `valid/prepare` fail closed on stale ECS handles. The renderer continues using ONE host-computed parent pose plus existing static attachment composition; no duplicate graph writer.
 
 Studio now uses this ECS World/bridge directly in its native attachment 3D preview and staged reimport, rather than only keeping a plain compiled vector. <!-- internal:start -->Full SceneLoadCoordinator/game-scene/prefab activation integration is still missing because `engine/scene` is absent from this divergent feature branch; review the peer scene agent's API before integrating.<!-- internal:end --> Animated child graphs, true ModelAssetProvider GPU token shutdown and advanced morph retarget remain open. <!-- internal:start -->See [Stage 159 handoff](agent-handoffs/animation-stage159-presentation-ecs-attachment-prefab-restore-2026-11-20.md).<!-- internal:end --> Native C++/CTest/Metal-Vulkan-GLES/sanitizer/failure injection **NOT RUN**.
 
@@ -864,7 +864,7 @@ assets, Metal/Vulkan/GLES GPU parity and performance **NOT RUN**.
 
 ## Stage 183 — native facial preview from Studio-authored JSON (source-only)
 
-`<aiverselib/animation/FacialPreviewSession.h>` exposes a reusable
+`<nemilib/animation/FacialPreviewSession.h>` exposes a reusable
 host-facing compiled expression/IK session that consumes **real**
 imported Model morph/rig signatures and the existing HTML5 Studio
 `facial-rigs/<name>.json` v1 schema. It applies after a single parent
@@ -909,17 +909,17 @@ repo, so the test character is procedural).
   `solveTwoBoneIK` and baked to 30 Hz keys: `Idle` 2 s, `Walk` 1.2 m/s,
   `Run` 3.0 m/s, `Stop` (walk → idle in 0.36 m), `TurnLeft` (90° in place),
   their in-place `*_IP` variants and optional `GaitNN` speed variants.
-- `aiverse_motionweave_core_tests` (CTest `motionweave_core`, 292 checks):
+- `nemi_motionweave_core_tests` (CTest `motionweave_core`, 292 checks):
   sampling, world matrices, blend/mask, sync groups, morph-free path,
   two-bone IK, rig world reuse, motion matching and a foot-slide regression.
-- `aiverse_motionweave_locomotion_review <dir>` (tools) drives the humanoid
+- `nemi_motionweave_locomotion_review <dir>` (tools) drives the humanoid
   through idle → start → walk → run → walk+turn → stop → idle → turn in place
   with three graphs (`blend`, `blend-sync`, `motion-matching`) and reports
   planted-foot slide, pops (joint acceleration, rotation step) and broken
   poses; `tools/animation/motionweave_review_render.py <dir>` renders
   contact sheets, footprints, slide plots and an MP4.
   Committed output: `docs/qa/motionweave-locomotion-2026-11-22/`.
-- `aiverse_motionweave_humanoid_bench` (tools): per-character CPU cost for
+- `nemi_motionweave_humanoid_bench` (tools): per-character CPU cost for
   1/10/100/1000 actors and the building blocks; uses only graph features that
   exist on `origin/main`, so the same source measures before/after.
 
@@ -983,10 +983,10 @@ cost ≈1 ms/frame.
 ### Commands
 
 ```sh
-cmake --build <build> --target aiverse_motionweave_core_tests \
-  aiverse_motionweave_humanoid_bench aiverse_motionweave_locomotion_review
+cmake --build <build> --target nemi_motionweave_core_tests \
+  nemi_motionweave_humanoid_bench nemi_motionweave_locomotion_review
 ctest --test-dir <build> -R "motionweave|animation"      # 42/42 passed
-<build>/aiverse_motionweave_humanoid_bench --repeats 3
-<build>/aiverse_motionweave_locomotion_review /tmp/mw-review
+<build>/nemi_motionweave_humanoid_bench --repeats 3
+<build>/nemi_motionweave_locomotion_review /tmp/mw-review
 python3 tools/animation/motionweave_review_render.py /tmp/mw-review
 ```

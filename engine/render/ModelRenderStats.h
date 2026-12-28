@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct ModelRenderStats {
     SunVsmResidentRasterStats sunVsmResidentRaster{};
@@ -113,4 +113,4 @@ struct ModelRenderStats {
     uint64_t mdiStateBreaks = 0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfCsgIndex.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class SdfCsgUpdate {Rejected,Refitted,Rebuilt,DeferredRebuild};
 class SdfCsgController {
  SdfCsgIndex index_;

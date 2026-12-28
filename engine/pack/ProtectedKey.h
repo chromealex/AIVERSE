@@ -22,7 +22,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 // XOR a key with a fixed in-code keystream. Symmetric: applying it twice returns the original, so
 // the build tool scrambles and the runtime unscrambles with the same call. Used to avoid storing a
@@ -31,7 +31,7 @@ Key scrambleKey(const Key& k);
 
 // Per-build key layout (Stage 5): a random 32-byte share and a byte permutation, drawn for every build. The
 // binary stores stored[perm[i]] = k[i] ^ share[i] ^ pad[i], pad = BLAKE2b(fixed secret, "…layout-v1" | share), so
-// the key bytes sit at different places with a different mask in every game: one generic "AIVERSE unpacker"
+// the key bytes sit at different places with a different mask in every game: one generic "Nemi unpacker"
 // that knows the engine's fixed secret does not lift the key out of another build.
 struct KeyLayout {
     Key share{};
@@ -45,18 +45,18 @@ Key unwrapBuildKey(const Key& stored, const KeyLayout& layout);
 // keystream from the layout, so they do not show up in `strings` of the binary.
 void maskWithLayout(uint8_t* data, size_t size, const KeyLayout& layout);
 
-// The build's offline resource key, rebuilt into `out` from the layout compiled in (AIVERSE_PROTECTED_KEY +
-// AIVERSE_PROTECT_SHARE / _PERM). False in an ordinary build and in server-key builds. Nothing keeps the key in
+// The build's offline resource key, rebuilt into `out` from the layout compiled in (NEMI_PROTECTED_KEY +
+// NEMI_PROTECT_SHARE / _PERM). False in an ordinary build and in server-key builds. Nothing keeps the key in
 // the clear: callers wipe `out` (wipeBytes) when done.
 bool protectedBuildKey(Key& out);
 
 // True when this binary was built protected (offline or online key).
 bool isProtectedBuild();
 // Protected builds only accept their own content: an encrypted pack whose tocDigest() matches the digest
-// compiled in (AIVERSE_PROTECT_CONTENT, per target). On success the pack also verifies every read against the
+// compiled in (NEMI_PROTECT_CONTENT, per target). On success the pack also verifies every read against the
 // entry hashes. Ordinary builds accept any pack. `why` explains a refusal.
 bool acceptProtectedPack(class Pack& pack, std::string* why);
-// Anti-debug (game.json protection.antiDebug, AIVERSE_PROTECT_ANTIDEBUG): when compiled in and a debugger is
+// Anti-debug (game.json protection.antiDebug, NEMI_PROTECT_ANTIDEBUG): when compiled in and a debugger is
 // attached, the key is not handed out. A speed bump against casual attach and automated dumpers, not a wall.
 bool protectedAntiDebug();
 bool debuggerAttached();
@@ -91,7 +91,7 @@ bool parseGrant(const std::string& body, const BuildId& build, ServerGrant& out,
 // (http://localhost, http://127.0.0.1) for local testing. Shared by the build tool and Studio.
 bool validKeyServerUrl(const std::string& url);
 
-// Server-mode settings compiled into this binary (AIVERSE_PROTECT_SERVER_URL etc.), or nullptr.
+// Server-mode settings compiled into this binary (NEMI_PROTECT_SERVER_URL etc.), or nullptr.
 struct ServerConfig {
     std::string url;
     BuildId build{};
@@ -119,4 +119,4 @@ void forgetWebGrant(const ServerConfig& config);
 bool fetchServerGrant(const ServerConfig& config, const std::string& gameId, uint32_t timeoutMs,
                       ServerGrant& out, std::string* error);
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

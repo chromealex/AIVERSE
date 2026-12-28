@@ -10,12 +10,12 @@
 #include <cstdint>
 #include <functional>
 
-namespace aiverse::roads {
+namespace nemi::roads {
 
 // Zero-I/O inline architectural material table used when RoadView builds a ARCHON bridge
 // directly from RoadEdge::bridge without requiring a separate JSON style file on disk.
-inline const aiverse::lib::systems::BuildingStyle& defaultRoadBridgeStyle() {
-    using namespace aiverse::lib::systems;
+inline const nemi::lib::systems::BuildingStyle& defaultRoadBridgeStyle() {
+    using namespace nemi::lib::systems;
     static const BuildingStyle kStyle = [] {
         BuildingStyle s;
         s.id = "road-bridge-builtin";
@@ -67,9 +67,9 @@ inline int mapBridgeStyleMaterialToRoadView(const std::string& matId) {
     return RoadView::kBridge;
 }
 
-inline aiverse::lib::systems::BridgeSpec bridgeSpecForRoadSpan(
+inline nemi::lib::systems::BridgeSpec bridgeSpecForRoadSpan(
     const RoadEdge& edge, float spanLenM, float deckWidthM, float deckHeightM) {
-    using namespace aiverse::lib::systems;
+    using namespace nemi::lib::systems;
     BridgeSpec spec;
     spec.scheme = parseBridgeScheme(edge.bridge.scheme);
     spec.material = parseBridgeMaterial(edge.bridge.material);
@@ -98,11 +98,11 @@ struct RoadBridgeSamplePt {
 // spline-deformed triangle to `emitTri(roadViewMat, a, b, c, ua, ub, uc, hintNormal)`.
 // Returns the GeneratedBridge (containing piers/pontoons metadata for NEREID integration).
 template <class SampleFn, class EmitTriFn>
-inline aiverse::lib::systems::GeneratedBridge emitRoadBridgeSpanGeometry(
+inline nemi::lib::systems::GeneratedBridge emitRoadBridgeSpanGeometry(
     const RoadEdge& edge, float sA, float sB, float cm,
     float cwl, float cwr, float deckWidthM, float deckHeightM,
     SampleFn&& sampleAt, EmitTriFn&& emitTri) {
-    using namespace aiverse::lib::systems;
+    using namespace nemi::lib::systems;
     const float spanLenM = std::max(12.f, (sB - sA) * cm);
     const BridgeSpec spec = bridgeSpecForRoadSpan(edge, spanLenM, deckWidthM, deckHeightM);
     auto br = generateBridge(defaultRoadBridgeStyle(), spec);
@@ -153,4 +153,4 @@ inline aiverse::lib::systems::GeneratedBridge emitRoadBridgeSpanGeometry(
     return br;
 }
 
-} // namespace aiverse::roads
+} // namespace nemi::roads

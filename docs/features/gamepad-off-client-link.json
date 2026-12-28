@@ -16,7 +16,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "ClientGamepad::keyName and keyFromName move unchanged to apps/client/ClientGamepadKeys.cpp, which every client target and aiverse_tests compile, so a client built without the gamepad module links again.",
+      "note": "ClientGamepad::keyName and keyFromName move unchanged to apps/client/ClientGamepadKeys.cpp, which every client target and nemi_tests compile, so a client built without the gamepad module links again.",
       "evidence": [
         "docs/agent-handoffs/gamepad-off-client-link-initial.md"
       ]

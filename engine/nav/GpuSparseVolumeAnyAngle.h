@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twins of SparseVolumeAnyAngle.h, bit-identical, from one shader body (Vulkan, GLES 3.1, Metal):
 //  - Line:   sparseLineWalk, one thread per segment. Segments: 2 uvec4 per query, (a.xyz, skip bricks 0 / 1) and
@@ -507,4 +507,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

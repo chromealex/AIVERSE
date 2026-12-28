@@ -9,7 +9,7 @@
 #include <span>
 #include <stdexcept>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 
 // Host-owned mapping rebuilt from live handles at the pre-step barrier.
 // Use one Scene per gameplay World. Resolve handles again on restore.
@@ -35,7 +35,7 @@ inline SystemAccess polarisAccess() {
 // GPU-TWIN: exempt — native Scene queries, ECS validation and ordered Box3D commands.
 // Pair arithmetic uses the CPU reference with its existing GpuPolaris RHI twin.
 // SIMD: exempt — scattered owner lookups and serial native world mutation.
-inline std::optional<PolarisReport> applyPolaris(aiverse::World& world, Scene& scene,
+inline std::optional<PolarisReport> applyPolaris(nemi::World& world, Scene& scene,
                                                 uint64_t expectedTick, std::span<const PolarisBinding> bindings) {
     using namespace lib::mechanics::polaris;
     const auto* previous = world.resourceConst<PolarisPass>();
@@ -112,4 +112,4 @@ inline std::optional<PolarisReport> applyPolaris(aiverse::World& world, Scene& s
     report.impulses = commands.size();
     return report;
 }
-} // namespace aiverse::physics
+} // namespace nemi::physics

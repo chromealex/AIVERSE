@@ -13,7 +13,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;using namespace aiverse::lib;using namespace aiverse::lib::systems;
+using namespace nemi;using namespace nemi::lib;using namespace nemi::lib::systems;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
 template<class F> void expectError(F&& f,const std::string& part){
@@ -274,7 +274,7 @@ void ticks(){
 
 // Pre-migration voxelPath (std::set open list), verbatim: the SPATIUM search must give the same paths.
 namespace legacy_voxel45 {
-using namespace ::aiverse::lib;using namespace ::aiverse::lib::bots;
+using namespace ::nemi::lib;using namespace ::nemi::lib::bots;
 inline std::optional<VoxelPathResult> legacyVoxelPath(const VoxelWorld& w,const BlockRegistry& r,const VoxelAgent& a,BlockPos start,BlockPos goal,int goalRadius=0){
     if(!voxelStandable(w,r,a,start))return {};
     auto h=[&](BlockPos p){return 10*(std::abs(p.x-goal.x)+std::abs(p.z-goal.z))+8*std::abs(p.y-goal.y);};

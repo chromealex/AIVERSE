@@ -85,7 +85,7 @@ TEST(analytics_fans_out_to_every_provider) {
     analytics::reset();
 }
 
-#if AIVERSE_WITH_MOCK_PLUGINS
+#if NEMI_WITH_MOCK_PLUGINS
 TEST(privacy_att_answer_reaches_ads_and_analytics) {
     auto adsRec = std::make_shared<RecorderPlugin>();
     plugins::configureGame(R"({
@@ -104,7 +104,7 @@ TEST(privacy_att_answer_reaches_ads_and_analytics) {
     plugins::pump();
     CHECK(privacy::tracking() == privacy::Tracking::NotDetermined && !privacy::trackingAllowed());
 
-    setEnvVar("AIVERSE_MOCK_ATT", "denied");
+    setEnvVar("NEMI_MOCK_ATT", "denied");
     std::vector<privacy::Tracking> answers;
     privacy::requestTracking([&](privacy::Tracking t) { answers.push_back(t); });
     plugins::pump();
@@ -114,7 +114,7 @@ TEST(privacy_att_answer_reaches_ads_and_analytics) {
     CHECK(contains(log, R"(consent {"analytics":true,"tracking":false})"));
 
     // the prompt is shown once; a later request just reports the answer
-    setEnvVar("AIVERSE_MOCK_ATT", "authorized");
+    setEnvVar("NEMI_MOCK_ATT", "authorized");
     privacy::requestTracking([&](privacy::Tracking t) { answers.push_back(t); });
     plugins::pump();
     CHECK(answers.size() == 2 && answers[1] == privacy::Tracking::Denied);
@@ -147,7 +147,7 @@ TEST(privacy_att_answer_reaches_ads_and_analytics) {
     log = services::mockAnalyticsLog(true);
     CHECK(contains(log, R"(consent {"analytics":true,"tracking":true})"));
 
-    setEnvVar("AIVERSE_MOCK_ATT", "authorized");
+    setEnvVar("NEMI_MOCK_ATT", "authorized");
     plugins::unregisterPlugin("mock-ads");
     services::registerMockPlugin("mock-ads");
     privacy::reset();
@@ -162,7 +162,7 @@ TEST(services_lua_tables) {
     privacy::reset();
     analytics::reset();
     services::mockAnalyticsLog(true);
-    setEnvVar("AIVERSE_MOCK_DEFERRED_LINK", "dronefall://promo/42");
+    setEnvVar("NEMI_MOCK_DEFERRED_LINK", "dronefall://promo/42");
     lua_State* L = luaL_newstate();
     luaL_requiref(L, "_G", luaopen_base, 1);
     lua_pop(L, 1);
@@ -214,7 +214,7 @@ TEST(services_lua_tables) {
     lua_close(L);
     *alive = false;
     plugins::pump();
-    setEnvVar("AIVERSE_MOCK_DEFERRED_LINK", "");
+    setEnvVar("NEMI_MOCK_DEFERRED_LINK", "");
     privacy::reset();
     analytics::reset();
 }

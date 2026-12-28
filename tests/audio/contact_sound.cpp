@@ -1,5 +1,5 @@
 // Contact sound (docs/contact-sound.md): vibrations against theory, the blow, friction, the SIMD path, the bank and a physics scene.
-#if AIVERSE_CONTACT_SOUND_SCENE
+#if NEMI_CONTACT_SOUND_SCENE
 #include "engine/audio/contact/PhysicsSound.h"
 #endif
 #include "engine/audio/Audio.h"
@@ -11,9 +11,9 @@
 #include <cstring>
 #include <numbers>
 #include <random>
-using namespace aiverse;
-using namespace aiverse::audio;
-using namespace aiverse::audio::contact;
+using namespace nemi;
+using namespace nemi::audio;
+using namespace nemi::audio::contact;
 
 static int failed = 0;
 #define CHECK(x, ...) do { if (!(x)) { ++failed; std::printf("FAIL line %d: %s ", __LINE__, #x); std::printf(__VA_ARGS__); std::puts(""); } } while (0)
@@ -131,7 +131,7 @@ static void bank() {
                             R"({"contact":{"material":"steel","shape":{"sphere":0.1},"speed":-2}})", R"({"contact":{"material":"steel","shape":{"sphere":0.1}},"file":"a.wav"})"})
         CHECK(!load(bad) && error.find("contact") != std::string::npos, "%s -> %s", bad, error.c_str());
 }
-#if AIVERSE_CONTACT_SOUND_SCENE
+#if NEMI_CONTACT_SOUND_SCENE
 static void scene() {
     const char* json = R"({"bodies":[
         {"id":"floor","motion":"static","size":[20,1,20],"position":[0,-0.5,0],"sound":"stone"},
@@ -178,7 +178,7 @@ static void scene() {
 
 int main() {
     vibrations(); blow(); friction(); parity(); bank();
-#if AIVERSE_CONTACT_SOUND_SCENE
+#if NEMI_CONTACT_SOUND_SCENE
     scene();
 #endif
     std::puts(failed ? "contact sound: FAILED" : "contact sound: OK");

@@ -17,7 +17,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::i18n {
+namespace nemi::i18n {
 
 enum class Direction : uint8_t { Auto, Ltr, Rtl };
 
@@ -41,4 +41,4 @@ std::u32string visualOrder(std::u32string_view logical, Direction base = Directi
 // unless base is Rtl (then neutral punctuation at the ends moves to the right side).
 std::string toVisual(std::string_view utf8, Direction base = Direction::Auto);
 
-} // namespace aiverse::i18n
+} // namespace nemi::i18n

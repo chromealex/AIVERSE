@@ -107,7 +107,7 @@
     "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
     "apps/studio-web/src/windowGroups.ts",
     "apps/studio-web/src/workspaces.ts",
-    "skills/visuals/aiverse-splats/SKILL.md",
+    "skills/visuals/nemi-splats/SKILL.md",
     "tools/skills/catalog.py",
     "demos/splat-scene/game.json",
     "demos/splat-scene/rules.json",
@@ -178,15 +178,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/visuals/aiverse-splats/SKILL.md registered in tools/skills/catalog.py; catalog check OK (339 skills).",
+      "note": "skills/visuals/nemi-splats/SKILL.md registered in tools/skills/catalog.py; catalog check OK (339 skills).",
       "evidence": [
         "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
-        "skills/visuals/aiverse-splats/SKILL.md"
+        "skills/visuals/nemi-splats/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Seven scan tools registered. tests/render/splat_ops.py verified map placement, conversions, ambient and static outputs through aiversemcp on Mac.",
+      "note": "Seven scan tools registered. tests/render/splat_ops.py verified map placement, conversions, ambient and static outputs through nemimcp on Mac.",
       "evidence": [
         "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
@@ -253,14 +253,14 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Vulkan (lavapipe) and GLES 3.1 (llvmpipe): projection/sort, draw, depth from alpha and proxy twin verified in the cloud; Renderer3D frame and AiverseGame client frame on Vulkan; Mac Metal fixture passed; WebGL2 uses the CPU path (browser NOT RUN).",
+      "note": "Vulkan (lavapipe) and GLES 3.1 (llvmpipe): projection/sort, draw, depth from alpha and proxy twin verified in the cloud; Renderer3D frame and NemiGame client frame on Vulkan; Mac Metal fixture passed; WebGL2 uses the CPU path (browser NOT RUN).",
       "evidence": [
         "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json"
       ]
     },
     "dependencies": {
       "status": "pass",
-      "note": "aiverse_splat links aiverse_zstd_dec (existing; full aiverse_zstd in host builds for the .aspl writer) and a static stb_image zlib copy; no new third-party code.",
+      "note": "nemi_splat links nemi_zstd_dec (existing; full nemi_zstd in host builds for the .aspl writer) and a static stb_image zlib copy; no new third-party code.",
       "evidence": [
         "CMakeLists.txt",
         "docs/agent-handoffs/gaussian-splat-scenes-g6e-placement.md"
@@ -268,7 +268,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "MCP ops run in headless aiversemcp (--no-editor); splat_preview draws on the CPU.",
+      "note": "MCP ops run in headless nemimcp (--no-editor); splat_preview draws on the CPU.",
       "evidence": [
         "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
@@ -277,7 +277,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "demos/splat-scene: synthetic 40k-splat garden + soldier, real client frame on Vulkan (lavapipe) via AIVERSE_SCREENSHOT. Metal scan-only frame captured at 960x540.",
+      "note": "demos/splat-scene: synthetic 40k-splat garden + soldier, real client frame on Vulkan (lavapipe) via NEMI_SCREENSHOT. Metal scan-only frame captured at 960x540.",
       "evidence": [
         "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.png",
@@ -371,7 +371,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-splats"
+      "nemi-splats"
     ],
     "mcp_tools": [
       "splat_convert",

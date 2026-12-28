@@ -20,8 +20,8 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 constexpr int W = 640, H = 360, N = 64;
@@ -93,8 +93,8 @@ int changes(const SeasonPixels& a, const SeasonPixels& b, int start, int width =
 }
 }
 
-int aiverseMain(int, char**) {
-    const auto folder = std::getenv("AIVERSE_SEASON_CAPTURE");
+int nemiMain(int, char**) {
+    const auto folder = std::getenv("NEMI_SEASON_CAPTURE");
     if (!folder) return 77;
     std::filesystem::create_directories(folder);
     Renderer3D renderer;
@@ -140,7 +140,7 @@ int aiverseMain(int, char**) {
     constexpr int count = int(std::size(phases));
     std::array<SeasonPixels, count> frames;
     Json replay = Json::object();
-    const auto exportReplay = std::getenv("AIVERSE_SEASON_WEB");
+    const auto exportReplay = std::getenv("NEMI_SEASON_WEB");
     gfx::Device* device = nullptr;
     int submitted = 0, captured = 0, ticks = 0;
     bool failed = false, done = false;

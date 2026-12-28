@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/fx/SpectraFunctionalRayPlan.h"
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 template<class Check> void rayPlanContracts(Check check){
     Definition d;Part part;part.radius={.25f,.25f,.25f};part.duration=5;part.strength={1,1,1,.5f};part.density=1;
     part.center={0,0,1};d.parts[d.count++]=part;

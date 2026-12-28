@@ -1,4 +1,4 @@
-"""Migrate a throwaway copy of the pre-5.0 catalog template using aiversebuild."""
+"""Migrate a throwaway copy of the pre-5.0 catalog template using nemibuild."""
 
 import argparse
 import json
@@ -25,7 +25,7 @@ def check(build_tool, template):
         def migrate(*flags):
             run = subprocess.run([build_tool, '--project', project, '--migrate', '--json', *flags],
                                  capture_output=True, text=True, timeout=60)
-            assert run.returncode == 0, f'aiversebuild exited with status {run.returncode}'
+            assert run.returncode == 0, f'nemibuild exited with status {run.returncode}'
             return json.loads(run.stdout)
 
         before = snapshot(project)

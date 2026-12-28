@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class RetirementDiagnosticKind : uint8_t {
     Enqueued, TokenSubmitted, Pending, Completed, Failed,
@@ -227,4 +227,4 @@ private:
     std::deque<Batch> batches_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

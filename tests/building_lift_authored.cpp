@@ -1,9 +1,9 @@
 #include "engine/buildings/BuildingLiftAuthoredPose.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::building;
-using namespace aiverse::lib::systems;
+using namespace nemi;
+using namespace nemi::building;
+using namespace nemi::lib::systems;
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(){
     const auto json=Json::parse(R"layout({"schema":1,"format":"aiverse-lift-motion-layout","synthetic":true,"units":"mm","axis":"Y-up","sourceAnchorM":[-0.2,-0.3,-1],"referencePlatformYmm":900,"floorThicknessMm":100,"platformXZMm":[300,-2200,2100,-400],"floors":[{"id":"stop-0","platformYmm":900},{"id":"stop-1","platformYmm":3900}],"nodes":[{"id":"c-east","group":"cabin","closedMm":[2000,1000,-500],"slideMm":[0,0,0],"stopMask":0},{"id":"c-floor","group":"cabin","closedMm":[300,900,-400],"slideMm":[0,0,0],"stopMask":0},{"id":"c-north","group":"cabin","closedMm":[300,1000,-2100],"slideMm":[0,0,0],"stopMask":0},{"id":"c-opening-left","group":"cabin-door","closedMm":[850,1000,-510],"slideMm":[-350,0,0],"stopMask":3},{"id":"c-opening-right","group":"cabin-door","closedMm":[1200,1000,-510],"slideMm":[350,0,0],"stopMask":3},{"id":"c-roof","group":"cabin","closedMm":[300,3300,-400],"slideMm":[0,0,0],"stopMask":0},{"id":"c-south","group":"cabin","closedMm":[300,1000,-400],"slideMm":[0,0,0],"stopMask":0},{"id":"c-west","group":"cabin","closedMm":[300,1000,-500],"slideMm":[0,0,0],"stopMask":0},{"id":"e","group":"shaft","closedMm":[2200,0,-300],"slideMm":[0,0,0],"stopMask":0},{"id":"n","group":"shaft","closedMm":[0,0,-2300],"slideMm":[0,0,0],"stopMask":0},{"id":"opening-0-left","group":"landing-door","closedMm":[850,1000,0],"slideMm":[-350,0,0],"stopMask":1},{"id":"opening-0-right","group":"landing-door","closedMm":[1200,1000,0],"slideMm":[350,0,0],"stopMask":1},{"id":"opening-1-left","group":"landing-door","closedMm":[850,4000,0],"slideMm":[-350,0,0],"stopMask":2},{"id":"opening-1-right","group":"landing-door","closedMm":[1200,4000,0],"slideMm":[350,0,0],"stopMask":2},{"id":"s","group":"shaft","closedMm":[0,0,-100],"slideMm":[0,0,0],"stopMask":0},{"id":"w","group":"shaft","closedMm":[0,0,-300],"slideMm":[0,0,0],"stopMask":0}]})layout");

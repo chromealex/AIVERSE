@@ -8,7 +8,7 @@
 
 // SPATIUM stage 44: GPU closest-hit traversal of the compressed 8-wide BVH
 // against the CPU traversal (which equals gpuRayReference exactly).
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void cwbvhRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -82,4 +82,4 @@ inline void cwbvh(gfx::Device& d) {
     std::cout<<"SPATIUM native GPU CWBVH ray parity PASS ("<<exact<<"/"<<rays.size()<<" bit-exact, "<<hitCount
              <<" hits, "<<packet.nodes.size()<<" nodes x "<<sizeof(GpuCwbvhNode)<<" B, depth "<<packet.depth<<")\n";
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

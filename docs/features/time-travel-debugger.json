@@ -45,7 +45,7 @@
     "engine/sim/Simulation.cpp",
     "engine/sim/Simulation.h",
     "skills/catalog.json",
-    "skills/network/aiverse-time-travel/SKILL.md",
+    "skills/network/nemi-time-travel/SKILL.md",
     "tests/net_tests.cpp",
     "tests/timetravel_mcp.py",
     "tools/mcp/audit_registry.py",
@@ -85,15 +85,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/network/aiverse-time-travel registered in the generated catalog; catalog check passes.",
+      "note": "skills/network/nemi-time-travel registered in the generated catalog; catalog check passes.",
       "evidence": [
-        "skills/network/aiverse-time-travel/SKILL.md",
+        "skills/network/nemi-time-travel/SKILL.md",
         "docs/evidence/time-travel-guards-2026-12-12.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Ten timetravel_* ops; CTest timetravel_mcp drives the built aiversemcp on a copied project with a headless-recorded replay and a copy with one input dropped: seek back/forward matches recorded checksums, state with component labels, inputs, first divergence (tick, last equal tick, component, values), trace write/compare, snapshot and save restore checks, path confinement. audit_registry family timetravel PASS; lockstep_mcp still passes.",
+      "note": "Ten timetravel_* ops; CTest timetravel_mcp drives the built nemimcp on a copied project with a headless-recorded replay and a copy with one input dropped: seek back/forward matches recorded checksums, state with component labels, inputs, first divergence (tick, last equal tick, component, values), trace write/compare, snapshot and save restore checks, path confinement. audit_registry family timetravel PASS; lockstep_mcp still passes.",
       "evidence": [
         "tests/timetravel_mcp.py",
         "docs/evidence/time-travel-mcp-2026-12-12.json"
@@ -101,7 +101,7 @@
     },
     "studio": {
       "status": "pass",
-      "note": "Time Travel panel (runtime group, on demand) over studio.op with the ops allowlisted and read-only. tsc and Studio web dock/shell tests pass; captures in the Studio web shell driven by real aiversemcp replies (900 and 380 px). Native Studio on macOS (Metal, main d43e1377, 2026-12-13): two showcase replays (seed 7 and 8, 11171 ticks) open and compare (recording matches, compared replay differs), steps +-100 and Go to tick 5000 (250.00 s, checksum 8c098b5e0edcf06c, 51 keyframes), Find first divergence reports different match seeds. Not run natively: same-seed divergence between builds, Restore check (both covered by timetravel_mcp on Linux).",
+      "note": "Time Travel panel (runtime group, on demand) over studio.op with the ops allowlisted and read-only. tsc and Studio web dock/shell tests pass; captures in the Studio web shell driven by real nemimcp replies (900 and 380 px). Native Studio on macOS (Metal, main d43e1377, 2026-12-13): two showcase replays (seed 7 and 8, 11171 ticks) open and compare (recording matches, compared replay differs), steps +-100 and Go to tick 5000 (250.00 s, checksum 8c098b5e0edcf06c, 51 keyframes), Find first divergence reports different match seeds. Not run natively: same-seed divergence between builds, Restore check (both covered by timetravel_mcp on Linux).",
       "evidence": [
         "apps/studio-web/src/panels/generated/TimeTravelPanel.tsx",
         "docs/evidence/time-travel-studio-web-2026-12-12.json",
@@ -134,7 +134,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Normal checksums: one predictable branch per primitive (sections_ null), label() returns at once; aiverse_tests and net replays unchanged. Divergence search costs end/stride checksums plus one keyframe interval of stepping; keyframes bounded (64, thinned). Measured: 400-tick bot replay tests (3 cases) 1.1 s total; timetravel_mcp (2400-tick replay ops) ~1 s. Value capture allocates per call (diagnosis only).",
+      "note": "Normal checksums: one predictable branch per primitive (sections_ null), label() returns at once; nemi_tests and net replays unchanged. Divergence search costs end/stride checksums plus one keyframe interval of stepping; keyframes bounded (64, thinned). Measured: 400-tick bot replay tests (3 cases) 1.1 s total; timetravel_mcp (2400-tick replay ops) ~1 s. Value capture allocates per call (diagnosis only).",
       "evidence": [
         "docs/evidence/time-travel-net-2026-12-12.json",
         "docs/evidence/time-travel-mcp-2026-12-12.json"
@@ -142,21 +142,21 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Linux x64 GCC Release deterministic: pass. macOS merged-tree Mac quick gate r419 on main b0bf2013 (contains f83977e6): aiverse_net_tests (137 s), timetravel_mcp, lockstep_mcp, building_native_world_lockstep and aiverse_tests pass; later gates r420-r424 quick set green. Native Studio on macOS Metal checked (see studio). Not run: Windows, Android, iOS, web, float build (debugger is a desktop Studio/MCP tool over deterministic replays).",
+      "note": "Linux x64 GCC Release deterministic: pass. macOS merged-tree Mac quick gate r419 on main b0bf2013 (contains f83977e6): nemi_net_tests (137 s), timetravel_mcp, lockstep_mcp, building_native_world_lockstep and nemi_tests pass; later gates r420-r424 quick set green. Native Studio on macOS Metal checked (see studio). Not run: Windows, Android, iOS, web, float build (debugger is a desktop Studio/MCP tool over deterministic replays).",
       "evidence": [
         "docs/evidence/time-travel-aiverse-tests-2026-12-12.json"
       ]
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new dependency. TimeTravel.cpp joins aiverse_net (AIVERSE::lockstep); TimeTravelOps.cpp joins aiverse_editor_core (already links aiverse_net).",
+      "note": "No new dependency. TimeTravel.cpp joins nemi_net (NEMI::lockstep); TimeTravelOps.cpp joins nemi_editor_core (already links nemi_net).",
       "evidence": [
         "CMakeLists.txt"
       ]
     },
     "headless": {
       "status": "pass",
-      "note": "Everything runs headless through aiversemcp --no-editor (timetravel_mcp); replays from aiverse_headless --record.",
+      "note": "Everything runs headless through nemimcp --no-editor (timetravel_mcp); replays from nemi_headless --record.",
       "evidence": [
         "docs/evidence/time-travel-mcp-2026-12-12.json"
       ]
@@ -171,7 +171,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_net_tests time_travel_* (3 new), desync, replay; aiverse_tests 279743 checks 0 failed on the tree merged with main; timetravel_mcp, lockstep_mcp; Studio web tsc + dock/shell tests. Full aiverse_net_tests: only transport_udp_survives_packet_loss fails (no IPv6 loopback in the container, pre-existing).",
+      "note": "nemi_net_tests time_travel_* (3 new), desync, replay; nemi_tests 279743 checks 0 failed on the tree merged with main; timetravel_mcp, lockstep_mcp; Studio web tsc + dock/shell tests. Full nemi_net_tests: only transport_udp_survives_packet_loss fails (no IPv6 loopback in the container, pre-existing).",
       "evidence": [
         "docs/evidence/time-travel-net-2026-12-12.json",
         "docs/evidence/time-travel-mcp-2026-12-12.json",
@@ -204,7 +204,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-time-travel"
+      "nemi-time-travel"
     ],
     "mcp_tools": [
       "timetravel_open",

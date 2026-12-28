@@ -2,7 +2,7 @@
 #include "Delaunay2.h"
 #include "GpuComputeKernel.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of the 2D Delaunay triangulation (SPATIUM stage 45). One thread
 // per point walks its Delaunay fan exactly like delaunayFanReference(): start
@@ -124,4 +124,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

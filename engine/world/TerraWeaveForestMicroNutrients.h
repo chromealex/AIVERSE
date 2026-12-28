@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ForestMicroKey {
     uint64_t bodyKey=0; // NEREID packed Entity + 1
@@ -452,4 +452,4 @@ inline uint64_t exportForestMicroDissolvedNutrients(
     return exported;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/fx/SpectraFunctionalSpatialIndex.h"
 #include "examples/spectrafx/functional_fire.h"
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 inline uint64_t exactPackedCandidates(const GpuProgram& p,float3 q){
     uint64_t bits=0;
     for(unsigned i=0;i<p.count;++i){const auto& a=p.parts[i];
@@ -63,7 +63,7 @@ template<class Check> void checkSpatialBuilderParity33B(const GpuProgram& p,Chec
 }
 template<class Check> void spatialIndexContracts(Check check){
     {
-        using aiverse::spatial::clampedNormalizedFloatCellRange;
+        using nemi::spatial::clampedNormalizedFloatCellRange;
         const std::array<double,3> origin{-4,-4,-4},span{8,8,8};
         std::array<unsigned,3> first{9,9,9},last{9,9,9};
         check(clampedNormalizedFloatCellRange(std::array<double,3>{-2,0,2},

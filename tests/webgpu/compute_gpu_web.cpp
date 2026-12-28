@@ -13,7 +13,7 @@
 #include <sstream>
 #include <string>
 
-using namespace aiverse;
+using namespace nemi;
 
 int main() {
     std::unique_ptr<gfx::Device> device;
@@ -37,7 +37,7 @@ int main() {
         {"terrain-brush", t::runTerrainBrush}, {"modeling-image", t::runModelingImage},
         {"fx-evolution", t::runFxEvolution}, {"video-color", t::runVideoColor}, {"speech", t::runSpeech},
         {"audio-notes", t::runAudioNotes}, {"neural", t::runNeural}, {"destruction", t::runDestruction},
-        {"voice-denoise", t::runVoiceDenoise}, {"liqua", t::runLiqua}, {"gi", t::runGi}, {"orca", aiverse::nav::test::runOrca},
+        {"voice-denoise", t::runVoiceDenoise}, {"liqua", t::runLiqua}, {"gi", t::runGi}, {"orca", nemi::nav::test::runOrca},
     };
     // A family that finds its twin unsupported prints "... SKIP" and returns: captured per family so a
     // skip is never counted as a pass.

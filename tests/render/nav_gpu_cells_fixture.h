@@ -1,7 +1,7 @@
 #pragma once
 #include "nav_gpu_paths_fixture.h"
 #include "engine/nav/GpuCellSearch.h"
-#if AIVERSE_NAV_GPU_MAP_GRID   // runners that link the map grid (Linux Vulkan / GLES, Metal)
+#if NEMI_NAV_GPU_MAP_GRID   // runners that link the map grid (Linux Vulkan / GLES, Metal)
 #include "engine/nav/MapGrid.h"
 #endif
 
@@ -9,7 +9,7 @@
 // fallbacks), HPA* intra-cluster costs and abstract routes (flat clusters and stitched clusters across a wrapped
 // seam), flow-field values (full and per cluster, with penalties), entrance distances D and descent directions must
 // equal the CPU functions bit for bit, over a grid with levels, closed cells, clearance and soft cells.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 namespace cells_detail {
 struct RuleGrid {
@@ -428,7 +428,7 @@ inline void runCells(gfx::Device& d) {
     // ---- the map grid's asynchronous requests with the A* stage as a GPU batch: begin on the CPU, search on the GPU
     //      over the grid's own step table, finish (string pulling) on the CPU; must equal findPath bit for bit
     size_t gridGpu = 0, gridWhole = 0;
-#if AIVERSE_NAV_GPU_MAP_GRID
+#if NEMI_NAV_GPU_MAP_GRID
     constexpr uint8_t kGround = 1;   // the map grid's walking layer
     for (int big = 0; big < 2; ++big) {
         game::MapGrid g;
@@ -473,4 +473,4 @@ inline void runCells(gfx::Device& d) {
               << " descents; map grid requests: " << gridGpu << " A* stages on the GPU, " << gridWhole << " answered before A*)\n";
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 using Point=std::array<double,3>;
 using Edge=std::pair<uint32_t,uint32_t>;
@@ -325,4 +325,4 @@ bool auditModelSourceSeams(const Model& model,const ModelAsset& asset,
     report=next;
     return true;
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

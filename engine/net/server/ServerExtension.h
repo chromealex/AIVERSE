@@ -1,7 +1,7 @@
-// Server extensions: code a game project links into aiverse_server (its native/ folder) to connect the
+// Server extensions: code a game project links into nemi_server (its native/ folder) to connect the
 // game server to its own backend — reserve matches an external matchmaker formed (Server::reserve),
 // check tickets, report results and statistics, run an internal API. The server knows no backend:
-//   aiverse_server --extension <name>[=config.json]
+//   nemi_server --extension <name>[=config.json]
 // creates the extension registered under <name>, lets it adjust the ServerConfig (ticketCheck,
 // onExternalMatchStarted / onExternalMatchEnd, queues...) before the Server exists, then calls
 // start() once the server listens and update() after every Server::update(). Everything runs on the
@@ -15,7 +15,7 @@
 #include "Server.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 class ServerExtension {
 public:
@@ -32,9 +32,9 @@ void registerServerExtension(const std::string& name, ServerExtensionFactory fac
 std::unique_ptr<ServerExtension> makeServerExtension(const std::string& name);   // nullptr: not in this build
 std::vector<std::string> serverExtensions();                                     // sorted names
 
-// Static registration in the extension's .cpp:  AIVERSE_SERVER_EXTENSION("my-backend", MyExtension)
-#define AIVERSE_SERVER_EXTENSION(name, Class) \
-    static const bool aiverseServerExtension_##Class = \
-        (::aiverse::net::registerServerExtension(name, [] { return std::unique_ptr<::aiverse::net::ServerExtension>(new Class()); }), true)
+// Static registration in the extension's .cpp:  NEMI_SERVER_EXTENSION("my-backend", MyExtension)
+#define NEMI_SERVER_EXTENSION(name, Class) \
+    static const bool nemiServerExtension_##Class = \
+        (::nemi::net::registerServerExtension(name, [] { return std::unique_ptr<::nemi::net::ServerExtension>(new Class()); }), true)
 
-} // namespace aiverse::net
+} // namespace nemi::net

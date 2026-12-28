@@ -24,7 +24,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 
@@ -79,19 +79,19 @@ fs::path home() {
 }
 
 bool automated() {
-    if (const char* v = std::getenv("AIVERSE_FILE_ASSOC"); v && (std::string(v) == "off" || std::string(v) == "0")) return true;
-    return std::getenv("AIVERSE_SCREENSHOT") || std::getenv("AIVERSE_EXIT_AFTER_FRAMES");
+    if (const char* v = std::getenv("NEMI_FILE_ASSOC"); v && (std::string(v) == "off" || std::string(v) == "0")) return true;
+    return std::getenv("NEMI_SCREENSHOT") || std::getenv("NEMI_EXIT_AFTER_FRAMES");
 }
 
-[[maybe_unused]] fs::path iconsDir() { return home() / ".aiverse" / "icons"; }
+[[maybe_unused]] fs::path iconsDir() { return home() / ".nemi" / "icons"; }
 
 std::string& logoPath() { static std::string p; return p; }
 
 // ------------------------------------------------------------------------------------- Linux
 #if !defined(_WIN32) && !defined(__APPLE__)
-const char* kIconName = "application-x-aiverse-project";
-const char* kAppIconName = "aiverse-editor";
-const char* kMimeXml = "aiverse-project.xml";
+const char* kIconName = "application-x-nemi-project";
+const char* kAppIconName = "nemi-editor";
+const char* kMimeXml = "nemi-project.xml";
 
 fs::path desktopFile() { return fs::path(xdgDataHome()) / "applications" / kEditorDesktopId; }
 fs::path mimeXmlFile() { return fs::path(xdgDataHome()) / "mime" / "packages" / kMimeXml; }
@@ -138,15 +138,15 @@ bool setDefaultHandler() {
 
 std::string mimeXml() {
     return R"(<?xml version="1.0" encoding="UTF-8"?>
-<!-- AIVERSE project file; installed by the AIVERSE editor (apps/editor/core/FileAssoc.cpp) -->
+<!-- Nemi project file; installed by the Nemi editor (apps/editor/core/FileAssoc.cpp) -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type=")" + std::string(kProjectMimeType) + R"(">
-    <comment>AIVERSE project</comment>
-    <comment xml:lang="ru">Проект AIVERSE</comment>
+    <comment>Nemi project</comment>
+    <comment xml:lang="ru">Проект Nemi</comment>
     <sub-class-of type="application/json"/>
     <icon name=")" + kIconName + R"("/>
     <generic-icon name=")" + kIconName + R"("/>
-    <glob pattern="*.aiverse" weight="80"/>
+    <glob pattern="*.nemi" weight="80"/>
     <glob pattern="*.rtsproj" weight="80"/>
   </mime-type>
 </mime-info>
@@ -154,27 +154,27 @@ std::string mimeXml() {
 }
 
 std::string desktopEntry(const std::string& exe) {
-    const bool studio = fs::path(exe).filename() == "AiverseStudio";
+    const bool studio = fs::path(exe).filename() == "NemiStudio";
     return std::string("[Desktop Entry]\n"
            "Type=Application\n"
            "Version=1.0\n") +
-           (studio ? "Name=AIVERSE Studio\nName[ru]=AIVERSE Studio\n" :
-                     "Name=AIVERSE Editor\nName[ru]=Редактор AIVERSE Engine\n") +
+           (studio ? "Name=Nemi Studio\nName[ru]=Nemi Studio\n" :
+                     "Name=Nemi Editor\nName[ru]=Редактор Nemi Engine\n") +
            "GenericName=Game Editor\n"
-           "Comment=Edit AIVERSE game projects\n"
-           "Comment[ru]=Редактор проектов игр AIVERSE\n"
+           "Comment=Edit Nemi game projects\n"
+           "Comment[ru]=Редактор проектов игр Nemi\n"
            "Exec=" + desktopExec(exe) + "\n"
            "Icon=" + kAppIconName + "\n"
            "Terminal=false\n"
            "Categories=Development;Game;\n"
            "MimeType=" + kProjectMimeType + ";\n"
-           + (studio ? "" : "StartupWMClass=aiverse_editor\n") +
-           "X-AIVERSE-Exe=" + exe + "\n";
+           + (studio ? "" : "StartupWMClass=nemi_editor\n") +
+           "X-Nemi-Exe=" + exe + "\n";
 }
 
 bool globsKnow() {   // update-mime-database ran over our package
     const std::string g = readText(fs::path(xdgDataHome()) / "mime" / "globs2");   // both extensions of the type
-    return g.find("*.aiverse") != std::string::npos && g.find("*.rtsproj") != std::string::npos;
+    return g.find("*.nemi") != std::string::npos && g.find("*.rtsproj") != std::string::npos;
 }
 
 AssocStatus statusLinux(const std::string& exe) {
@@ -183,19 +183,19 @@ AssocStatus statusLinux(const std::string& exe) {
     if (!s.supported) { s.detail = "нет домашней папки (HOME)"; return s; }
     std::error_code ec;
     const std::string entry = readText(desktopFile());
-    const bool desk = entry.find("X-AIVERSE-Exe=" + exe + "\n") != std::string::npos &&
-                      (fs::path(exe).filename() != "AiverseStudio" || entry.find("\nName=AIVERSE Studio\n") != std::string::npos);
-    const bool mime = readText(mimeXmlFile()).find("*.aiverse") != std::string::npos;   // installs before .aiverse re-register
+    const bool desk = entry.find("X-Nemi-Exe=" + exe + "\n") != std::string::npos &&
+                      (fs::path(exe).filename() != "NemiStudio" || entry.find("\nName=Nemi Studio\n") != std::string::npos);
+    const bool mime = readText(mimeXmlFile()).find("*.nemi") != std::string::npos;   // installs before .nemi re-register
     const std::string def = defaultHandler();
     s.otherDefault = !def.empty() && def != kEditorDesktopId;
-    if (s.otherDefault) s.detail = "по умолчанию .aiverse открывает " + def;
-    else if (!mime || !fs::exists(desktopFile(), ec)) s.detail = "тип .aiverse не зарегистрирован";
-    else if (!desk) s.detail = ".aiverse открывает другой редактор: " + desktopFile().string();
+    if (s.otherDefault) s.detail = "по умолчанию .nemi открывает " + def;
+    else if (!mime || !fs::exists(desktopFile(), ec)) s.detail = "тип .nemi не зарегистрирован";
+    else if (!desk) s.detail = ".nemi открывает другой редактор: " + desktopFile().string();
     else if (def.empty()) s.detail = "редактор не выбран программой по умолчанию";
     else {
         s.registered = true;
-        s.detail = globsKnow() ? ".aiverse открывается этим редактором"
-                               : ".aiverse зарегистрирован; файловые менеджеры увидят тип после update-mime-database (пакет shared-mime-info)";
+        s.detail = globsKnow() ? ".nemi открывается этим редактором"
+                               : ".nemi зарегистрирован; файловые менеджеры увидят тип после update-mime-database (пакет shared-mime-info)";
     }
     return s;
 }
@@ -230,7 +230,7 @@ bool registerLinux(const std::string& exe, std::string* msg) {
         return false;
     }
     if (msg) {
-        *msg = "Файлы .aiverse и .rtsproj открываются этим редактором (" + desktopFile().string() + ")";
+        *msg = "Файлы .nemi и .rtsproj открываются этим редактором (" + desktopFile().string() + ")";
         for (auto& n : notes) *msg += "; " + n;
     }
     return true;
@@ -276,9 +276,9 @@ std::wstring regGet(const std::wstring& sub, const wchar_t* name) {
     return v;
 }
 const std::wstring kClasses = L"Software\\Classes\\";
-const wchar_t* const kExts[] = {L".aiverse", L".rtsproj"};   // current + legacy project files, one ProgID
+const wchar_t* const kExts[] = {L".nemi", L".rtsproj"};   // current + legacy project files, one ProgID
 std::wstring progId() { return utf8ToWide(kProjectProgId); }
-const wchar_t* const kTypeName = L"AIVERSE Project";   // as the Linux MIME comment and the macOS CFBundleTypeName
+const wchar_t* const kTypeName = L"Nemi Project";   // as the Linux MIME comment and the macOS CFBundleTypeName
 std::wstring openCommand() { return L"\"" + selfExe() + L"\" \"%1\""; }
 
 AssocStatus statusWindows() {
@@ -296,11 +296,11 @@ AssocStatus statusWindows() {
         s.otherDefault = true;
         s.detail = "в Windows выбрана другая программа: " + wideToUtf8(choice);
     }
-    else if (!extOk || cmd.empty()) s.detail = "тип .aiverse не зарегистрирован";
-    else if (_wcsicmp(cmd.c_str(), openCommand().c_str()) != 0) s.detail = ".aiverse открывает другой редактор: " + wideToUtf8(cmd);
+    else if (!extOk || cmd.empty()) s.detail = "тип .nemi не зарегистрирован";
+    else if (_wcsicmp(cmd.c_str(), openCommand().c_str()) != 0) s.detail = ".nemi открывает другой редактор: " + wideToUtf8(cmd);
     // our own older registration (Russian type name) counts as missing, so it is written again
-    else if (regGet(kClasses + progId(), L"FriendlyTypeName") != kTypeName) s.detail = "тип .aiverse не зарегистрирован";
-    else { s.registered = true; s.detail = ".aiverse открывается этим редактором"; }
+    else if (regGet(kClasses + progId(), L"FriendlyTypeName") != kTypeName) s.detail = "тип .nemi не зарегистрирован";
+    else { s.registered = true; s.detail = ".nemi открывается этим редактором"; }
     return s;
 }
 
@@ -315,14 +315,14 @@ bool registerWindows(std::string* msg) {
              regSet(kClasses + e, L"Content Type", utf8ToWide(kProjectMimeType)) &&
              regSet(kClasses + e + L"\\OpenWithProgids", pid.c_str(), L"");
     // FriendlyAppName names the registering app, as the Linux desktop entry does.
-    const bool studio = _wcsicmp(fs::path(selfExe()).stem().c_str(), L"AiverseStudio") == 0;
+    const bool studio = _wcsicmp(fs::path(selfExe()).stem().c_str(), L"NemiStudio") == 0;
     ok = ok && regSet(kClasses + pid, nullptr, kTypeName) &&
               regSet(kClasses + pid, L"FriendlyTypeName", kTypeName) &&
               regSet(kClasses + pid + L"\\DefaultIcon", nullptr, L"\"" + ico + L"\",0") &&
-              regSet(kClasses + pid + L"\\shell\\open", L"FriendlyAppName", studio ? L"AIVERSE Studio" : L"AIVERSE Editor") &&
+              regSet(kClasses + pid + L"\\shell\\open", L"FriendlyAppName", studio ? L"Nemi Studio" : L"Nemi Editor") &&
               regSet(kClasses + pid + L"\\shell\\open\\command", nullptr, openCommand());
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
-    if (msg) *msg = ok ? "Файлы .aiverse и .rtsproj открываются этим редактором (HKCU\\Software\\Classes)" : "не удалось записать реестр HKCU\\Software\\Classes";
+    if (msg) *msg = ok ? "Файлы .nemi и .rtsproj открываются этим редактором (HKCU\\Software\\Classes)" : "не удалось записать реестр HKCU\\Software\\Classes";
     return ok;
 }
 #endif
@@ -335,8 +335,8 @@ std::string bundleOf(const std::string& exe) {
     const size_t at = exe.find(".app/Contents/MacOS/");
     return at == std::string::npos ? std::string() : exe.substr(0, at + 4);
 }
-fs::path stateFile() { return home() / ".aiverse" / "fileassoc.json"; }
-// "types": 2 = the bundle was registered with .aiverse in its Info.plist (1 / missing: .rtsproj only,
+fs::path stateFile() { return home() / ".nemi" / "fileassoc.json"; }
+// "types": 2 = the bundle was registered with .nemi in its Info.plist (1 / missing: .rtsproj only,
 // LaunchServices has to read the plist again).
 constexpr int kMacTypesVersion = 2;
 std::string registeredBundle() {
@@ -353,7 +353,7 @@ std::string cf(CFStringRef s) {
 std::string ownBundleId() {
     CFBundleRef b = CFBundleGetMainBundle();
     std::string id = b ? cf(CFBundleGetIdentifier(b)) : std::string();
-    return id.empty() ? "com.aiverse.editor" : id;
+    return id.empty() ? "software.nemi.editor" : id;
 }
 std::string defaultHandlerMac() {
     CFStringRef uti = CFStringCreateWithCString(nullptr, kProjectUti, kCFStringEncodingUTF8);
@@ -368,19 +368,19 @@ AssocStatus statusMac(const std::string& exe) {
     AssocStatus s;
     const std::string bundle = bundleOf(exe);
     s.supported = !bundle.empty();
-    if (!s.supported) { s.detail = "редактор запущен не из AiverseEditor.app: тип .aiverse объявляет Info.plist бандла"; return s; }
+    if (!s.supported) { s.detail = "редактор запущен не из NemiEditor.app: тип .nemi объявляет Info.plist бандла"; return s; }
     const std::string h = defaultHandlerMac();
     s.otherDefault = !h.empty() && h != ownBundleId();
-    if (s.otherDefault) s.detail = "по умолчанию .aiverse открывает " + h;
+    if (s.otherDefault) s.detail = "по умолчанию .nemi открывает " + h;
     else if (registeredBundle() != bundle) s.detail = "бандл " + bundle + " ещё не зарегистрирован в LaunchServices";
-    else if (h.empty()) s.detail = "у .aiverse нет программы по умолчанию";
-    else { s.registered = true; s.detail = ".aiverse открывается этим редактором"; }
+    else if (h.empty()) s.detail = "у .nemi нет программы по умолчанию";
+    else { s.registered = true; s.detail = ".nemi открывается этим редактором"; }
     return s;
 }
 
 bool registerMac(const std::string& exe, std::string* msg) {
     const std::string bundle = bundleOf(exe);
-    if (bundle.empty()) { if (msg) *msg = "запустите редактор из AiverseEditor.app"; return false; }
+    if (bundle.empty()) { if (msg) *msg = "запустите редактор из NemiEditor.app"; return false; }
     const char* ls = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
     std::error_code ec;
     if (fs::exists(ls, ec)) run(shellQuote(ls) + " -f " + shellQuote(bundle));
@@ -397,7 +397,7 @@ bool registerMac(const std::string& exe, std::string* msg) {
     j.set("macos", Json::string(bundle));
     j.set("types", Json::number(int64_t(kMacTypesVersion)));
     writeText(stateFile(), j.dump(2) + "\n");
-    if (msg) *msg = st == noErr ? "Файлы .aiverse и .rtsproj открываются " + bundle : "бандл зарегистрирован, но LaunchServices не принял программу по умолчанию (" + std::to_string(int(st)) + ")";
+    if (msg) *msg = st == noErr ? "Файлы .nemi и .rtsproj открываются " + bundle : "бандл зарегистрирован, но LaunchServices не принял программу по умолчанию (" + std::to_string(int(st)) + ")";
     return st == noErr;
 }
 #pragma clang diagnostic pop
@@ -466,4 +466,4 @@ std::string ensureFileAssociation(const std::string& editorExe) {
     return msg;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

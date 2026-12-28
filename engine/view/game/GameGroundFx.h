@@ -14,7 +14,7 @@
 //   "terrain": { "territory": {...}, "dig": {...}, "lanes": {...}, "roads": {...} }  (any block may be false)
 // Keys are documented in docs/game-format.md ("Terrain overlays"). Without them: built-in defaults.
 // Quality: MaterialQuality::Low (weak Android GPUs) drops the glow pulse, vein crystals, side lanes
-// and road edge/cobble geometry; AIVERSE_GROUNDFX=low|high overrides for testing.
+// and road edge/cobble geometry; NEMI_GROUNDFX=low|high overrides for testing.
 #pragma once
 #include <cstdint>
 #include <map>
@@ -29,9 +29,9 @@
 #include "../../game/GameData.h"
 #include "engine/nav/MapGrid.h"
 
-namespace aiverse::render { class NativeMeshBatch; }
+namespace nemi::render { class NativeMeshBatch; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct GameScene;
 class GameView;
@@ -260,4 +260,4 @@ private:
     float time_ = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

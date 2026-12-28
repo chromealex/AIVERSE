@@ -19,7 +19,7 @@ Rules:
   in its header and listed below with the reason.
 
 Tests: `compute_gpu_vulkan`, `compute_gpu_gles` (Linux; lavapipe / llvmpipe in CI) and `compute_gpu_metal`
-(macOS, with `AIVERSE_SPATIUM_METAL_GPU_TESTS=ON`). The runners link only the graphics backend (plus
+(macOS, with `NEMI_SPATIUM_METAL_GPU_TESTS=ON`). The runners link only the graphics backend (plus
 `engine/game/gen/GenNoise.cpp` for the map generator reference).
 
 ## Twin catalog
@@ -37,7 +37,7 @@ exemptions: SPATIUM, NAV and the twins on this page. Each row has a stable id (`
 
 ```cpp
 #include "engine/compute/ComputeTwinCatalog.h"
-using namespace aiverse::compute;
+using namespace nemi::compute;
 for (const TwinInfo& t : computeTwins())
     if (t.switchableLive()) { /* t.id, t.cpu, t.gpu */ }
 const TwinInfo* orca = findComputeTwin("nav.orca");
@@ -77,7 +77,7 @@ projection error was 0.00038293 m. All six GLES variants compiled and linked
 offline. Dispatch on a GLES device and native Vulkan drivers remains pending.
 
 Headers below are relative to `engine/mechanics/`. Use the SPATIUM tests
-with `AIVERSE_SPATIUM_GPU_ONLY` set to `polaris`, `resonance` or `umbra`.
+with `NEMI_SPATIUM_GPU_ONLY` set to `polaris`, `resonance` or `umbra`.
 
 | Catalog id | CPU | GPU | FloatReal criterion |
 |---|---|---|---|
@@ -92,23 +92,23 @@ path for UMBRA is separate from the parallel support geometry above.
 
 | Catalog id | CPU | GPU | Exemption |
 |---|---|---|---|
-| `gameplay.chronos_clip` | `libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h` | - | One command and bounded archive validation |
-| `gameplay.chronos_lifetime` | `libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h` | - | Ordered ECS admission and lifetime management |
-| `gameplay.fold_crossing` | `libraries/include/aiverselib/mechanics/portals-rewind/Fold.h` | - | One seam, current residency, navigation link and crossing selected by the spatial owner |
-| `gameplay.forensics_disclosure` | `libraries/include/aiverselib/world/SocietyForensics.h` | - | Single-item evidence admission, viewer authorization and archive I/O |
-| `gameplay.glyph_commands` | `libraries/include/aiverselib/systems/Glyph.h` | - | One language command and archive validation |
+| `gameplay.chronos_clip` | `libraries/include/nemilib/mechanics/portals-rewind/Chronos.h` | - | One command and bounded archive validation |
+| `gameplay.chronos_lifetime` | `libraries/include/nemilib/mechanics/portals-rewind/ChronosEcs.h` | - | Ordered ECS admission and lifetime management |
+| `gameplay.fold_crossing` | `libraries/include/nemilib/mechanics/portals-rewind/Fold.h` | - | One seam, current residency, navigation link and crossing selected by the spatial owner |
+| `gameplay.forensics_disclosure` | `libraries/include/nemilib/world/SocietyForensics.h` | - | Single-item evidence admission, viewer authorization and archive I/O |
+| `gameplay.glyph_commands` | `libraries/include/nemilib/systems/Glyph.h` | - | One language command and archive validation |
 | `gameplay.glyph_gate` | `engine/game/GateLock.h` | - | Existing lock dispatch and grid edits |
 | `gameplay.nexus_damage` | `engine/mechanics/EcsDamageSystems.h` | - | Ordered event routing with a receiver dependency at each hop |
-| `gameplay.nexus_heat` | `libraries/include/aiverselib/mechanics/NexusHeat.h` | - | One confirmed transfer delegated to the heat owner |
+| `gameplay.nexus_heat` | `libraries/include/nemilib/mechanics/NexusHeat.h` | - | One confirmed transfer delegated to the heat owner |
 | `gameplay.nexus_impulse` | `engine/physics/NexusImpulse.h` | - | One pre-step host event |
 | `gameplay.nexus_movement` | `engine/mechanics/EcsLocomotionSystems.h` | - | One generation-checked command selection |
-| `gameplay.oath_lifecycle` | `libraries/include/aiverselib/systems/Oath.h` | - | One command and bounded archive validation |
-| `gameplay.oath_inventory` | `libraries/include/aiverselib/systems/OathInventory.h` | - | Bounded receipts and ordered effect dispatch |
-| `gameplay.palimpsest_history` | `libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h` | - | Single-piece archive and restoration through existing collision and support queries |
-| `gameplay.parallax_placement` | `libraries/include/aiverselib/mechanics/Parallax.h` | - | One proposal, spatial query and exclusive placement commit |
-| `gameplay.polaris_host` | `libraries/include/aiverselib/world/PolarisHost.h` | - | Ordered CIRCUIT command and Box3D dispatch |
+| `gameplay.oath_lifecycle` | `libraries/include/nemilib/systems/Oath.h` | - | One command and bounded archive validation |
+| `gameplay.oath_inventory` | `libraries/include/nemilib/systems/OathInventory.h` | - | Bounded receipts and ordered effect dispatch |
+| `gameplay.palimpsest_history` | `libraries/include/nemilib/mechanics/portals-rewind/Palimpsest.h` | - | Single-piece archive and restoration through existing collision and support queries |
+| `gameplay.parallax_placement` | `libraries/include/nemilib/mechanics/Parallax.h` | - | One proposal, spatial query and exclusive placement commit |
+| `gameplay.polaris_host` | `libraries/include/nemilib/world/PolarisHost.h` | - | Ordered CIRCUIT command and Box3D dispatch |
 | `gameplay.polaris_scene` | `engine/physics/PolarisBox3D.h` | - | Scene queries, ECS validation and ordered Box3D commands |
-| `gameplay.resonance_host` | `libraries/include/aiverselib/world/ResonanceHost.h` | - | One confirmed pulse delivered to the circuit and destruction owners |
+| `gameplay.resonance_host` | `libraries/include/nemilib/world/ResonanceHost.h` | - | One confirmed pulse delivered to the circuit and destruction owners |
 | `gameplay.resonance_links` | `engine/world/ResonanceLinks.h` | - | Endpoint validation, existing BFS and event ordering |
 | `gameplay.umbra_arbitration` | `engine/mechanics/UmbraSupport.h` | - | ECS admission and ordered contact arbitration |
 
@@ -152,7 +152,7 @@ library twins).
 | ORCA step, 10 neighbours | `nav.orca` | 256 / 4,096 / 32,768 agents |
 
 ```sh
-aiverse_twin_bench_vulkan [--only nav.] [--reps 7] [--sizes 3] [--json bench.json]   # also _gles; Metal runner on macOS
+nemi_twin_bench_vulkan [--only nav.] [--reps 7] [--sizes 3] [--json bench.json]   # also _gles; Metal runner on macOS
 ```
 
 The run fails (exit 1) when a supported case breaks parity, so CTest `twin_bench_vulkan` / `twin_bench_gles` double
@@ -206,7 +206,7 @@ device is separate from the window's render device (a twin opens and waits for i
 host-supplied factory: headless Vulkan on Vulkan builds, Metal on Apple; GL backends get none, so their algorithms stay
 on the CPU. `GameClient` (standalone client and Studio's Game window) owns one: every frame it attaches it to the
 match's `GameCore` (`GameCore::setCompute(ctx, device)`) and calls `runtime.frame(cpuFrameMs, device.gpuFrameMs())`.
-`AIVERSE_COMPUTE=auto|cpu|gpu` sets the starting mode of every algorithm (`cpu` also skips creating the device).
+`NEMI_COMPUTE=auto|cpu|gpu` sets the starting mode of every algorithm (`cpu` also skips creating the device).
 
 | call site | twin | GPU path | evidence |
 |---|---|---|---|
@@ -229,11 +229,11 @@ Every other catalogued twin still runs only in tests and the twin bench; each ne
   the twin.
 
 MCP: `studio_compute_profile {expectedProject, action: status|mode|capture|stop, twin, mode, frames}` routes to the
-same RPC. Modes and captures need a controllable local match. Skill: `skills/core/aiverse-compute-profiler`.
+same RPC. Modes and captures need a controllable local match. Skill: `skills/core/nemi-compute-profiler`.
 
 ## Integer noise
 
-`libraries/include/aiverselib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
+`libraries/include/nemilib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
 
 | Kind (`GpuNoiseKind`) | CPU reference |
 |---|---|
@@ -245,8 +245,8 @@ same RPC. Modes and captures need a controllable local match. Skill: `skills/cor
 | `Curl`, `Vector` | `curlNoise`, `vectorNoise` |
 
 ```cpp
-#include <aiverselib/algorithms/GpuNoise.h>
-using namespace aiverse::lib::algorithms;
+#include <nemilib/algorithms/GpuNoise.h>
+using namespace nemi::lib::algorithms;
 GpuNoiseRequest req{};
 req.kind = GpuNoiseKind::Fractal;
 req.dimensions = 2;
@@ -267,7 +267,7 @@ maps and worlds; each gets its own twin.
 
 ## Grid fields
 
-`libraries/include/aiverselib/algorithms/GpuGridFields.h`, twin of `GridFields.h`, `GridVolume.h` and
+`libraries/include/nemilib/algorithms/GpuGridFields.h`, twin of `GridFields.h`, `GridVolume.h` and
 `gridComponents` in `Grid.h` (package `grid`).
 
 | GPU call | CPU reference | How it stays bit-identical |
@@ -343,7 +343,7 @@ the SpectraFX static SDF baker and the `bakeSdf` graph action).
 
 ## Planar Voronoi and Delaunay
 
-`libraries/include/aiverselib/algorithms/Voronoi.h` (`voronoiCells`, `delaunay`) stays CPU only:
+`libraries/include/nemilib/algorithms/Voronoi.h` (`voronoiCells`, `delaunay`) stays CPU only:
 `GPU-TWIN: exempt`. It is a double-precision API with no engine callers, and GPUs have no portable double.
 For GPU work use SPATIUM's exact integer `Delaunay2` (`engine/spatial/Delaunay2.h`, GPU twin `GpuDelaunay2.h`) or
 `JumpFlood.h` for float sites on a grid. Moving `Voronoi.h` onto `Delaunay2` would quantize the sites and change its
@@ -368,8 +368,8 @@ results, so it was not done.
 
 ## Modeling volume fields
 
-`libraries/include/aiverselib/modeling/GpuSdfField.h` (`GpuSdfField`), twin of `sampleSdfLattice` /
-`evaluateSdf` in `libraries/include/aiverselib/modeling/SdfField.h` (catalog `modeling.sdf_field`, Tolerance: geometry
+`libraries/include/nemilib/modeling/GpuSdfField.h` (`GpuSdfField`), twin of `sampleSdfLattice` /
+`evaluateSdf` in `libraries/include/nemilib/modeling/SdfField.h` (catalog `modeling.sdf_field`, Tolerance: geometry
 input, not simulation state).
 
 - One thread per lattice node runs the whole field program: legacy sphere/box/cylinder/density/noise and hard booleans,
@@ -382,7 +382,7 @@ input, not simulation state).
 - Check: `|gpu - cpu| <= 2e-4 + 2e-5 |cpu|`, fixture `tests/render/compute_gpu_modeling_fixture.h` in
   `compute_gpu_vulkan` / `compute_gpu_gles` / `compute_gpu_metal`; 16384 nodes per submission.
 
-`libraries/include/aiverselib/modeling/GpuVolumeMesh.h` (`GpuVolumeMesh`), twin of the surface extraction in
+`libraries/include/nemilib/modeling/GpuVolumeMesh.h` (`GpuVolumeMesh`), twin of the surface extraction in
 `volumeCsgGeometry` (catalog `modeling.volume_mesh`, Tolerance). It runs the Caverns mesh pipeline below (counts and
 edge masks, CPU prefix and edge table, one thread per crossing edge, emission as edge references, `gpuCaveCompact`)
 with two modeling kernels: `quantize` turns the volume lattice into chunk samples `llround(double(v) * 1e6)` exactly
@@ -394,19 +394,19 @@ identical too (positions and normals 0 error); on Metal positions are exact and 
 stays Tolerance (positions exact except ties, normals 5e-4) because the GPU float trilinear may differ in the last
 bit on other drivers. Whole GPU volume vs CPU mesh: area within 1e-3, triangle count within 1%.
 
-`libraries/include/aiverselib/modeling/GpuMeshOps.h` (`GpuMeshOps`), twins of `MeshOps.h` (catalog
+`libraries/include/nemilib/modeling/GpuMeshOps.h` (`GpuMeshOps`), twins of `MeshOps.h` (catalog
 `modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance `1e-5 + 1e-5 |p|`): one Jacobi step of Taubin smoothing per
 dispatch on the welded CSR topology (neighbours summed in the CPU order), and displacement along welded normals (noise
 octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
 Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
 
-`libraries/include/aiverselib/modeling/GpuSculpt.h` (`GpuSculpt`), twin of the sculpt dab in `Sculpt.h` (catalog
+`libraries/include/nemilib/modeling/GpuSculpt.h` (`GpuSculpt`), twin of the sculpt dab in `Sculpt.h` (catalog
 `modeling.sculpt`, Tolerance `1e-5 + 1e-5 |p|`, mask `1e-5`): one dispatch per dab over the welded vertices (float4
 position + mask), ping-pong between two buffers; smooth reads neighbours in the CPU's CSR order. Fixture
 `tests/render/compute_gpu_sculpt_fixture.h`: every brush, pressure ramps, x / y / xz / xyz mirrors, mask paint, erase,
 invert and clear, as one dab sequence and stroke by stroke.
 
-`libraries/include/aiverselib/modeling/GpuJointSweep.h` (`GpuJointSweep`), twin of the joint sweep work item in
+`libraries/include/nemilib/modeling/GpuJointSweep.h` (`GpuJointSweep`), twin of the joint sweep work item in
 `JointSweep.h` (catalog `modeling.joint_sweep`, Tolerance: distance `1e-5 + 1e-5 d`, inside flags equal on at least
 99.9 % of the items): one thread per (joint sample, surface point) poses the point with the sample's 3x4 transform (or
 its inverse for the other parts' points) and returns the nearest-triangle distance and the parity of a fixed ray's
@@ -414,7 +414,7 @@ crossings against the opposite triangle set. Fixture `tests/render/compute_gpu_m
 swung through a sphere and a wall over 48 samples; lavapipe and llvmpipe give distance error 1.2e-7 and equal flags.
 Joint parsing, clip expansion and the physics export (`modeling.joints`) are exempt control code.
 
-`libraries/include/aiverselib/modeling/GpuTextureBake.h` (`GpuTextureBake`), twins of the texture bake kernels in
+`libraries/include/nemilib/modeling/GpuTextureBake.h` (`GpuTextureBake`), twins of the texture bake kernels in
 `TextureBake.h` (catalog `modeling.texture_bake_trace`, `modeling.texture_bake_wear`, Tolerance: baked texture data).
 Trace: one thread per texel walks the uploaded `FloatBoxHierarchy` with the CPU's stack order, slab test and
 Möller–Trumbore, front-facing cage ray, then occlusion rays from the same cosine direction table rotated by the same
@@ -424,7 +424,7 @@ integer hash (no trigonometry on the GPU). Wear: edge wear, dirt and chips throu
 wear 2/255 for 99% of texels. Measured on lavapipe and llvmpipe: 0 on every channel. Texel rasterization, source
 curvature and seam dilation are exempt (`modeling.texture_bake_setup`, linear passes).
 
-`libraries/include/aiverselib/modeling/GpuImageMatch.h` (`GpuImageMatch`), twins of `ImageMatch.h` (model from a
+`libraries/include/nemilib/modeling/GpuImageMatch.h` (`GpuImageMatch`), twins of `ImageMatch.h` (model from a
 picture): `raster` (catalog `modeling.view_raster`, Tolerance) draws the screen triangles of `renderView` one thread per
 pixel with the same bounds test, edge functions and depth rule as `rasterizeView` (nearest z, ties keep the lower
 index). Check: triangle ids differ on at most 0.5% of the covered pixels and only next to coverage edges, depth error
@@ -434,7 +434,7 @@ per model pixel class, atomic class counts and per-row / per-column extents, equ
 `compareMasks`. Mask cleanup, boundary tracing and simplification are exempt (`modeling.image_contour`: sequential
 flood fill and boundary chaining, once per request).
 
-`libraries/include/aiverselib/modeling/GpuOutline.h` (`GpuOutline`), twin of `outlineRingVertex` in `Outline.h` (3D
+`libraries/include/nemilib/modeling/GpuOutline.h` (`GpuOutline`), twin of `outlineRingVertex` in `Outline.h` (3D
 text and logos, catalog `modeling.outline_extrude`, Tolerance `1e-6 + 1e-6 |p|` for positions, `1e-5` for normals): one
 thread per (profile ring, contour vertex) computes `point (1 - t) + target t` and the profile normals; full-bevel rings
 (t = 1) hit the shared target exactly on both sides, so collapsed corners weld. Measured on lavapipe and llvmpipe: 0.
@@ -537,12 +537,12 @@ Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an ob
   vertex colours, an emissive cube, sun, sky, point and spot lights.
 - Measured on lavapipe and llvmpipe: worst 47.1 dB, mean abs <= 0.15 % of peak, mask <= 0.15/255. Scaling the
   indirect term by 0.7 fails the check.
-- Tests: `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal` (link `aiverse_bake`).
+- Tests: `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal` (link `nemi_bake`).
 
 ## SpectraFX particle evolution
 
 `engine/fx/SpectraFxGpuEvolution.h` (catalog id `fx.particle_evolution`, Tolerance) runs one kernel body
-(`AIVERSE_SPFX_EVOLUTION_BODY` in `engine/fx/SpectraFxComputeShaders.h`) on Metal, Vulkan and OpenGL ES 3.1; the CPU
+(`NEMI_SPFX_EVOLUTION_BODY` in `engine/fx/SpectraFxComputeShaders.h`) on Metal, Vulkan and OpenGL ES 3.1; the CPU
 reference is `spectraFxEvolveParticle` (`engine/fx/SpectraFxEvolutionKernel.h`), the same function the CPU twin mode
 runs. Metal writes the RGBA32F position texture directly, Vulkan through its rgba32f storage image, GLES into a storage
 buffer that is copied into the same texture (`copyStorageBufferToTexture2D`; portable GLES compute has no RGBA32F image

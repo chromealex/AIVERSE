@@ -3,7 +3,7 @@
 //
 // Enabled at device creation only when every extension and feature is present (instance API is
 // 1.1, so buffer_device_address / descriptor_indexing / spirv_1_4 / shader_float_controls are
-// enabled as extensions). AIVERSE_VK_RAYTRACING=0 keeps it off. Without ray tracing nothing in
+// enabled as extensions). NEMI_VK_RAYTRACING=0 keeps it off. Without ray tracing nothing in
 // the backend changes: buffer usage and memory flags stay as before.
 //
 // Synchronization (single graphics queue, frame command buffer, outside render passes):
@@ -22,7 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 namespace {
 
 bool hasExt(const std::vector<VkExtensionProperties>& list, const char* name) {
@@ -61,8 +61,8 @@ const void* VulkanDevice::prepareRayTracing(const std::vector<VkExtensionPropert
                                             std::vector<const char*>& extensions) {
     rayTracing_ = false;
     rayTracingFirstExtension_ = extensions.size();
-    if (envDisabled("AIVERSE_VK_RAYTRACING")) {
-        std::fprintf(stderr, "[gfx] Vulkan ray tracing: disabled by AIVERSE_VK_RAYTRACING=0\n");
+    if (envDisabled("NEMI_VK_RAYTRACING")) {
+        std::fprintf(stderr, "[gfx] Vulkan ray tracing: disabled by NEMI_VK_RAYTRACING=0\n");
         return nullptr;
     }
     for (const char* name : kRayTracingExtensions)
@@ -669,4 +669,4 @@ bool VulkanDevice::bindComputeAccel(int slot, AccelerationStructureHandle tlas) 
     return true;
 }
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

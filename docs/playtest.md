@@ -7,17 +7,17 @@ same way. Every finding comes with a top-down frame of the moment, every run wit
 reproduces it, and all runs together give bot-vs-bot balance numbers. The result is a report page (`report.html`,
 `report.md`) and a `summary.json` for agents. Since 4.1.0.
 
-Skill: `skills/verification/aiverse-playtest/SKILL.md`.
+Skill: `skills/verification/nemi-playtest/SKILL.md`.
 
 ## Three ways to run it
 
 | Where | Command | Catches hard crashes |
 |---|---|---|
-| Terminal, every map x seed | `python3 tools/playtest/playtest.py --headless <build>/aiverse_headless --project <game> --seeds 1,2,3 --max-seconds 900 --jobs 2 --out playtest-out` | yes: each run is its own process |
-| Terminal, one run | `aiverse_headless --project <game> [--map maps/x.json] --seed 3 --max-seconds 900 --playtest out/` then `aiverse_headless --playtest-report out/` | no |
+| Terminal, every map x seed | `python3 tools/playtest/playtest.py --headless <build>/nemi_headless --project <game> --seeds 1,2,3 --max-seconds 900 --jobs 2 --out playtest-out` | yes: each run is its own process |
+| Terminal, one run | `nemi_headless --project <game> [--map maps/x.json] --seed 3 --max-seconds 900 --playtest out/` then `nemi_headless --playtest-report out/` | no |
 | MCP / Studio | `playtest_run {"runs": 4, "seed": 1, "seconds": 900}`, `playtest_report_get`; Studio panel **Playtest** (Gameplay group) | no (exceptions only) |
 
-The terminal driver runs `aiverse_headless --playtest` once per map and seed. When a runner dies (signal, abort) or
+The terminal driver runs `nemi_headless --playtest` once per map and seed. When a runner dies (signal, abort) or
 hangs past `--wall-timeout`, the driver writes a `crash` run itself: the last tick the runner reported
 (`Playtest-tick:` lines), the end of its error output, the partial replay it saved every 30 game seconds and the repro
 command. The simulation is deterministic, so the same seed reproduces the crash. Exit code 1 when any run crashed, hit
@@ -57,7 +57,7 @@ kind, per slot games / decided / wins / win rate with a 95% Wilson interval, exp
 (at least 6 decided matches and the expectation outside the interval), commands and peak objects per game, module
 counters (built / trained / lost / gathered per type on GameCore), match length. `OUT/runs/<map>-s<seed>.json`
 (`aiverse.playtest.run/1`) holds one run; `OUT/frames/` the PNG frames; `OUT/replays/` the `.rpl` replays, which
-`aiverse_headless --replay` and `lockstep_replay_verify` check.
+`nemi_headless --replay` and `lockstep_replay_verify` check.
 
 Win rates count decided matches only. Bot-vs-bot numbers measure the built-in bots on the chosen seeds; they are no
 proof of balance against people (deeper balance work: `balance_batch`, `balance_duel`, `balance_matrix`).
@@ -79,7 +79,7 @@ the game client by opening the run's replay.
 - `engine/game/PlaytestHost.h` — `runPlaytestMatch`: ComputerPlayer bots in every seat, acting only through
   `Simulation::submit` (the player command stream, the same input a human player's UI sends; no internal shortcuts),
   per-player counters from events, script-error watch, replay with checksums, and the determinism check.
-- `aiverse_headless --playtest` / `--playtest-report`, `tools/playtest/playtest.py` (reuses `tools/bots/sweep.py` map
+- `nemi_headless --playtest` / `--playtest-report`, `tools/playtest/playtest.py` (reuses `tools/bots/sweep.py` map
   discovery), `apps/editor/core/PlaytestOps.cpp` (`playtest_run`, `playtest_report_get`), Studio tool panel `playtest`.
 
 Scope: projects on the GameCore host (grid and world-space maps through HostSystems). Stuck detection needs a module

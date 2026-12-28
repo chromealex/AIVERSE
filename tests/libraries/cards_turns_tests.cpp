@@ -1,17 +1,17 @@
 // Tests for card-games, tactics-grid and their bots (CardBot, TacticsBot). Usage: <test> <repository root>
-#include <aiverselib/mechanics/CardGameData.h>
-#include <aiverselib/mechanics/CardGamePersistence.h>
-#include <aiverselib/mechanics/CardGameConfigured.h>
-#include <aiverselib/mechanics/TacticsData.h>
-#include <aiverselib/mechanics/TacticsPersistence.h>
-#include <aiverselib/mechanics/TacticsConfigured.h>
-#include <aiverselib/bots/CardBot.h>
-#include <aiverselib/bots/TacticsBot.h>
+#include <nemilib/mechanics/CardGameData.h>
+#include <nemilib/mechanics/CardGamePersistence.h>
+#include <nemilib/mechanics/CardGameConfigured.h>
+#include <nemilib/mechanics/TacticsData.h>
+#include <nemilib/mechanics/TacticsPersistence.h>
+#include <nemilib/mechanics/TacticsConfigured.h>
+#include <nemilib/bots/CardBot.h>
+#include <nemilib/bots/TacticsBot.h>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;using namespace aiverse::lib;using namespace aiverse::lib::mechanics;
+using namespace nemi;using namespace nemi::lib;using namespace nemi::lib::mechanics;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 template<class State> void roundtrip(const State& s){
     auto bytes=save(s);CHECK(!bytes.empty());State copy;CHECK(load(bytes,copy));CHECK(copy==s);CHECK(save(copy)==bytes);

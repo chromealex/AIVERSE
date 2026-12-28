@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class ModelPipelineCache {
@@ -115,4 +115,4 @@ private:
     std::vector<std::pair<ModelShaderKey, gfx::PipelineHandle>> modelPipes_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

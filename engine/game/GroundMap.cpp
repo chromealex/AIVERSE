@@ -5,7 +5,7 @@
 #include "engine/world/ground/GroundEcs.h"
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 void setupGround(Simulation& sim, GameCore& core, const Json& map) {
     if (map["ground"].isNull()) return;                        // nothing registered: other maps keep saves and checksums
@@ -28,4 +28,4 @@ void setupGround(Simulation& sim, GameCore& core, const Json& map) {
     ground::spawnGround(sim, scene);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

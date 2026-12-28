@@ -4,7 +4,7 @@
 #include <cmath>
 #include <string_view>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline bool validLightingScalar(std::string_view key, double value) {
     if (!std::isfinite(value)) return false;
     if (key == "time" || key == "clouds" || key == "storm" || key == "nightLevel")
@@ -40,4 +40,4 @@ inline bool validLightText(std::string_view key, std::string_view value) {
 inline bool validLightBoolean(std::string_view key) {
     return key == "nightOnly" || key == "electric";
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -1,4 +1,4 @@
-// AIVERSE — game-independent native scene visual owner.
+// Nemi — game-independent native scene visual owner.
 // Combines transactional cosmetic scene publication with REAL per-scene
 // ModelAssetProvider ownership and the GPU-fenced provider retirement queue.
 // No authoritative ECS/SceneOwner or gameplay components are imported.
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 class MotionWeaveSceneOwnedHost final {
 public:
@@ -351,4 +351,4 @@ private:
     uint64_t orphanedLive_=0;
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

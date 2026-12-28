@@ -48,7 +48,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "aiverse-physis and aiverse-spectrafx not updated for spacing, coals or flipbook borders.",
+      "note": "nemi-physis and nemi-spectrafx not updated for spacing, coals or flipbook borders.",
       "evidence": []
     },
     "mcp": {
@@ -130,8 +130,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-physis",
-      "aiverse-spectrafx"
+      "nemi-physis",
+      "nemi-spectrafx"
     ],
     "mcp_tools": [],
     "studio_panels": [],

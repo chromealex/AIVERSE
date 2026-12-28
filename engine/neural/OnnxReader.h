@@ -10,7 +10,7 @@
 #include <span>
 #include <string>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 
 // Parses `bytes` into `out`. Returns false and a readable `error` when the model cannot be read.
 bool loadOnnx(std::span<const uint8_t> bytes, NeuralModel& out, std::string& error);
@@ -22,4 +22,4 @@ bool loadOnnxFile(const std::string& path, NeuralModel& out, std::string& error)
 // models built or transformed in the engine (quantized policies, tests).
 std::vector<uint8_t> saveOnnx(const NeuralModel& model);
 
-}  // namespace aiverse::neural
+}  // namespace nemi::neural

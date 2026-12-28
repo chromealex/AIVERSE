@@ -8,11 +8,11 @@
     "docs/asset-licenses.md",
     "tests/asset_license_audit.cpp",
     "tests/asset_license_import.py",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "apps/editor/core/NativeBuildOps.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-web/src/panels/BuildPanel.tsx",
-    "skills/workflow/aiverse-release-build/SKILL.md",
+    "skills/workflow/nemi-release-build/SKILL.md",
     "CMakeLists.txt",
     "engine/compute/ComputeTwinCatalog.h"
   ],
@@ -181,7 +181,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-release-build"
+      "nemi-release-build"
     ],
     "mcp_tools": [
       "asset_license_check"

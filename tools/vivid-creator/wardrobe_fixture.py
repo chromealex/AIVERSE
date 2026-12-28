@@ -42,7 +42,7 @@ def tube(curve,radius,bone,name,color):
   if typ=='VEC3':a.update(min=[min(values[k::3]) for k in range(3)],max=[max(values[k::3]) for k in range(3)])
   accessors.append(a);return len(accessors)-1
  pos=accessor(vertices,'f',3,'VEC3');normal=accessor(normals,'f',3,'VEC3');idx=accessor(indices,'I',1,'SCALAR')
- model={'asset':{'version':'2.0','generator':'AIVERSE wardrobe test fixture'},'scene':0,'scenes':[{'nodes':[0]}],'nodes':[{'name':name,'mesh':0}],'meshes':[{'name':name,'primitives':[{'attributes':{'POSITION':pos,'NORMAL':normal},'indices':idx,'material':0}]}],'materials':[{'name':name,'pbrMetallicRoughness':{'baseColorFactor':color+[1],'metallicFactor':.9,'roughnessFactor':.28}}],'buffers':[{'uri':'data:application/octet-stream;base64,'+base64.b64encode(data).decode(),'byteLength':len(data)}],'bufferViews':views,'accessors':accessors}
+ model={'asset':{'version':'2.0','generator':'Nemi wardrobe test fixture'},'scene':0,'scenes':[{'nodes':[0]}],'nodes':[{'name':name,'mesh':0}],'meshes':[{'name':name,'primitives':[{'attributes':{'POSITION':pos,'NORMAL':normal},'indices':idx,'material':0}]}],'materials':[{'name':name,'pbrMetallicRoughness':{'baseColorFactor':color+[1],'metallicFactor':.9,'roughnessFactor':.28}}],'buffers':[{'uri':'data:application/octet-stream;base64,'+base64.b64encode(data).decode(),'byteLength':len(data)}],'bufferViews':views,'accessors':accessors}
  if name=='SilverWatchBand':
   center=point(matrix(bone),[0,0,0]);center[2]+=.055
   def part(label,verts,inds,color,metal=0):

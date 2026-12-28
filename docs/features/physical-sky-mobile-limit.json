@@ -67,7 +67,7 @@
       "status": "pass",
       "note": "The existing sky recipe links the updated quality limits and identifies mobile testing guidance.",
       "evidence": [
-        "skills/visuals/aiverse-physical-sky/SKILL.md",
+        "skills/visuals/nemi-physical-sky/SKILL.md",
         "docs/physical-sky.md"
       ]
     },
@@ -189,7 +189,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-physical-sky"
+      "nemi-physical-sky"
     ],
     "mcp_tools": [],
     "studio_panels": [],

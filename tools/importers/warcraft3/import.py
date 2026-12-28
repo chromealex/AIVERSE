@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Import a Warcraft III map archive or unpacked .w3x/.w3m folder into AIVERSE Assets.
+"""Import a Warcraft III map archive or unpacked .w3x/.w3m folder into Nemi Assets.
 
-python3 tools/importers/warcraft3/import.py --source MAP.w3x --out MY_AIVERSE_PROJECT
+python3 tools/importers/warcraft3/import.py --source MAP.w3x --out MY_NEMI_PROJECT
 
 Creates content/Warcraft3/<map>/ with original resources (native MDX/MDL/BLP
 loaders already exist) and decoded terrain/pathing/strings/manifest JSON.
@@ -66,7 +66,7 @@ def write_json(path, obj):
 def run(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--source', type=Path, required=True)
-    ap.add_argument('--out', type=Path, required=True, help='existing AIVERSE project root')
+    ap.add_argument('--out', type=Path, required=True, help='existing Nemi project root')
     ap.add_argument('--strict', action='store_true',
                     help='abort import on any unsupported or malformed decoded file')
     args = ap.parse_args(argv)

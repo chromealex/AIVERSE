@@ -9,7 +9,7 @@ import type {DockTree,StudioPanel} from '../nestedDock';
 import {dockTarget,panelBounds,placePanel,windowHandles} from '../dockPlacement';
 import type {Box,DockArea,Placement} from '../dockPlacement';
 
-const MIME='application/x-aiverse-studio-tab';
+const MIME='application/x-nemi-studio-tab';
 const carriesTab=(e:DragEvent)=>Array.from(e.dataTransfer.types).includes(MIME);
 type Options={
   tree:DockTree;

@@ -5,7 +5,7 @@
 #include "GameData.h"
 #include "engine/spatial/Surface.h"
 
-namespace aiverse::game::detail {
+namespace nemi::game::detail {
 
 inline const Real kHalf = Real::fromRatio(1, 2);
 inline const Real kOne = Real::fromInt(1);
@@ -30,4 +30,4 @@ inline bool inRangeEllipse(Vec3 a, Vec3 b, Real r, Real aspect) {
 }
 inline Real secondsToTicks(Real s, uint32_t rate) { return s * int64_t(rate); }
 
-} // namespace aiverse::game::detail
+} // namespace nemi::game::detail

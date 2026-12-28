@@ -13,7 +13,7 @@
   "engine/character/vivid/MetaHumanAdapter.cpp",
   "engine/character/vivid/MetaHumanAdapter.h",
   "engine/render/BvhWalkCycle.h",
-  "skills/editor/aiverse-human-creator/SKILL.md",
+  "skills/editor/nemi-human-creator/SKILL.md",
   "tests/animation/bvh_walk_cycle.cpp",
   "tests/vivid/metahuman_adapter.cpp",
   "tools/renderbench/museum_assets.py",
@@ -60,9 +60,9 @@
   },
   "skill": {
    "status": "pass",
-   "note": "aiverse-human-creator: companion maps are required; package_metahuman.cjs.",
+   "note": "nemi-human-creator: companion maps are required; package_metahuman.cjs.",
    "evidence": [
-    "skills/editor/aiverse-human-creator/SKILL.md"
+    "skills/editor/nemi-human-creator/SKILL.md"
    ]
   },
   "mcp": {
@@ -160,7 +160,7 @@
  },
  "integrations": {
   "skills": [
-   "aiverse-human-creator"
+   "nemi-human-creator"
   ],
   "mcp_tools": [],
   "studio_panels": [],

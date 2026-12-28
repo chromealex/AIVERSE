@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 struct GraphEdge { uint32_t to=0, cost=0; };
 struct GraphRoute {
     std::vector<uint32_t> nodes;
@@ -67,7 +67,7 @@ GraphRoute findGraphAStar(const Graph& graph,uint32_t start,uint32_t goal,
             graph.neighbors(item.node,edges);
             for(const auto edge:edges) {
                 if(edge.to>=count||edge.cost==0)
-                    throw std::invalid_argument("AIVERSE graph malformed edge");
+                    throw std::invalid_argument("Nemi graph malformed edge");
                 const uint32_t candidate=graph_detail::addCost(
                     item.actual,edge.cost);
                 if(candidate==UINT32_MAX||candidate>=distance[edge.to])continue;
@@ -104,7 +104,7 @@ GraphFlow buildGraphFlow(const Graph& graph,
                          uint32_t maxVisits=65536) {
     const size_t count=graph.size();
     if(!count||count>1048576||!maxVisits)
-        throw std::invalid_argument("AIVERSE flow graph budget");
+        throw std::invalid_argument("Nemi flow graph budget");
     std::vector<std::vector<GraphEdge>> reverse(count);
     std::vector<GraphEdge> edges;
     for(uint32_t node=0;node<count;++node) {
@@ -112,7 +112,7 @@ GraphFlow buildGraphFlow(const Graph& graph,
         graph.neighbors(node,edges);
         for(const auto edge:edges) {
             if(edge.to>=count||!edge.cost)
-                throw std::invalid_argument("AIVERSE flow malformed edge");
+                throw std::invalid_argument("Nemi flow malformed edge");
             reverse[edge.to].push_back({node,edge.cost});
         }
     }
@@ -144,4 +144,4 @@ GraphFlow buildGraphFlow(const Graph& graph,
         });
     return result;
 }
-} // namespace aiverse::nav
+} // namespace nemi::nav

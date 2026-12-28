@@ -4,7 +4,7 @@
 #pragma once
 #include "engine/render/GeometryClipmapGpuRenderer.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TerrainControlFeedbackSettings {
     uint32_t width=256,height=144;
     size_t maxRequestsPerDomain=16;
@@ -162,4 +162,4 @@ struct TerrainControlFeedbackCapture {
     TerrainControlVirtualFeedbackSession* session=nullptr;
     int sceneWidth=0,sceneHeight=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

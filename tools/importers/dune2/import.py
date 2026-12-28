@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Dune II importer: turns the user's own copy of Dune II into an AIVERSE game folder.
+"""Dune II importer: turns the user's own copy of Dune II into a Nemi game folder.
 
-    python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/AiverseGames/dune2 [--json]
+    python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/NemiGames/dune2 [--json]
 
 Reads every .PAK under --source (Westwood PAK, see tools/unpackers/wwpak) and writes:
   game.json (top-down ortho camera), rules.json (our balance, tools/importers/dune2/rules.json), lang/{en,ru}.json,
@@ -13,7 +13,7 @@ Reads every .PAK under --source (Westwood PAK, see tools/unpackers/wwpak) and wr
   pictures/*.png, pictures/anim/*.png   CPS pictures and WSA animation sheets
   audio/*.wav + audio.json   VOC sounds and voices mapped to engine sound events
 
-Everything written is derived from copyrighted data: game.json is marked "external", so aiversebuild
+Everything written is derived from copyrighted data: game.json is marked "external", so nemibuild
 flags the pack, and the output must never be committed or redistributed.
 
 Terrain: Dune II scenarios store only a seed for the original procedural landscape generator. The
@@ -825,7 +825,7 @@ def run(src, out, only_maps=False):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Import Dune II into an AIVERSE game folder')
+    ap = argparse.ArgumentParser(description='Import Dune II into a Nemi game folder')
     ap.add_argument('--source', required=True, help='Dune II folder (contains DUNE.PAK, SCENARIO.PAK, ...)')
     ap.add_argument('--out', required=True, help='output game folder (outside the repository)')
     ap.add_argument('--maps-only', action='store_true', help='rules, maps and lang only (fast)')

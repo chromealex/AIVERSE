@@ -10,7 +10,7 @@
 //   BridgeSpecialSchemes.h — Movable (Bascule/Lift/Swing), Pontoon strategies + BridgeSchemeFactory
 #include "archon/bridges/BridgeSpecialSchemes.h"
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 
 inline GeneratedBridge generateBridge(const BuildingStyle& style, const BridgeSpec& spec,
                                       Vec3 origin = {}, uint32_t yaw = 0) {
@@ -71,4 +71,4 @@ inline void generateBridgeVisualLods(const BuildingStyle& style, const BridgeSpe
     }
 }
 
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

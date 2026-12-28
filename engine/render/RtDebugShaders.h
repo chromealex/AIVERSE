@@ -13,7 +13,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-namespace aiverse::render::rt_debug {
+namespace nemi::render::rt_debug {
 
 struct Uniforms {
     float invViewProj[16];
@@ -113,7 +113,7 @@ out vec4 o_color;
 void main() { o_color = vec4(texture(tex0, v_uv).rgb, 1.0); }
 )";
 #endif
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kBlitMetal = "";
 #else
 inline constexpr const char* kBlitMetal = R"(
@@ -133,4 +133,4 @@ fragment float4 fs_main(VOut in [[stage_in]], texture2d<float> tex0 [[texture(0)
 )";
 #endif
 
-} // namespace aiverse::render::rt_debug
+} // namespace nemi::render::rt_debug

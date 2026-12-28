@@ -7,7 +7,7 @@
 #include <limits>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct SceneDiagnosticTile {
     std::int32_t cellX = 0, cellZ = 0;
@@ -67,4 +67,4 @@ inline std::vector<SceneDiagnosticTile> makeSceneDiagnosticTiles(
     return result;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

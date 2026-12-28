@@ -8,8 +8,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::fluid;
+using namespace nemi;
+using namespace nemi::fluid;
 
 static int failures = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++failures; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)

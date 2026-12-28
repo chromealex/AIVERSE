@@ -10,7 +10,7 @@
 #include "../../render/TextureCache.h"
 #include "ViewCanvas.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameGroundCanvas {
 public:
@@ -37,4 +37,4 @@ private:
     bool failed_ = false;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

@@ -1,4 +1,4 @@
-// AIVERSE LENS: execute an ECS CameraRenderPlan into screen and managed RTs.
+// Nemi LENS: execute an ECS CameraRenderPlan into screen and managed RTs.
 // The host owns Device::beginFrame/endFrame, the renderer, and scene data;
 // this layer owns no gameplay state and never modifies the ECS World.
 // A renderer pass must not sample its own output; all camera-produced RT reads
@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class CameraExecutionIssue : uint8_t {
     MissingInput, TargetUnavailable, InvalidFramebuffer, SharedPostProcess, DeviceLost, CompositeFailed
@@ -460,4 +460,4 @@ private:
     CameraHdrResolve hdrResolve_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -2,7 +2,7 @@
 #include "engine/bots/Combatant.h"
 #include "engine/core/NativeBytes.h"
 #include <string>
-namespace aiverse::lib::bots {
+namespace nemi::lib::bots {
 inline void io(Archive& a,ActorState& s){a(s.slot,s.target,s.life,s.targetLife,s.lastTick,s.lastSensor,s.acquired,s.lastSeen,s.sequence,s.initialized,s.lastKnown,s.patrol,s.decision);}
 inline std::string saveFps(ActorState state){
     if(!valid(state))return {};

@@ -4,7 +4,7 @@
 #pragma once
 #include "SunShadowWindPose.h"
 #include "ModelCheckedAlphaDrawSidecars.h"
-namespace aiverse::render {
+namespace nemi::render {
 inline bool sunVsmCanopyBounds(SunVsmWorldBounds local,float4 anim,SunVsmWorldBounds& out)noexcept{
     if(!local.valid()||!canonicalCanopyParamsValid(anim))return false;
     // The existing graph uses UNORM alpha squared and a wave bounded by
@@ -86,4 +86,4 @@ inline std::optional<SunVsmImpostorSource> prepareSunVsmImpostorSource(const gfx
     if(!out.current(dev,m))return {};
     return out;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -22,7 +22,7 @@ def stage(player, output, mac, windows):
     for archive in (mac, windows):
         if archive:
             shutil.copy2(archive, downloads / archive.name)
-    html = html.replace("../AIVERSE-Museum-MACRO-macOS-arm64.zip", "downloads/" + mac.name)
+    html = html.replace("../Nemi-Museum-MACRO-macOS-arm64.zip", "downloads/" + mac.name)
     if windows:
         html = html.replace("https://github.com/chromealex/AIVERSE/actions/runs/46942011212",
                             "downloads/" + windows.name).replace(" · артефакты сборки", "")

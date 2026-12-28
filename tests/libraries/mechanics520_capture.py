@@ -62,8 +62,8 @@ def capture(client, output, mode, frames):
             rules.write_text(json.dumps(data))
             (project / "capture.lua").write_text(PLAY if mode == "active" else SHADOW)
         frame = Path(temp) / "frame.ppm"
-        env = dict(os.environ, AIVERSE_NO_FOCUS="1", AIVERSE_BACKGROUND="1", AIVERSE_AUDIO="off",
-                   AIVERSE_SPLASH="off", AIVERSE_EXIT_AFTER_FRAMES=str(frames), AIVERSE_SCREENSHOT=str(frame))
+        env = dict(os.environ, NEMI_NO_FOCUS="1", NEMI_BACKGROUND="1", NEMI_AUDIO="off",
+                   NEMI_SPLASH="off", NEMI_EXIT_AFTER_FRAMES=str(frames), NEMI_SCREENSHOT=str(frame))
         with (output / (mode + ".log")).open("wb") as log:
             subprocess.run([client, "--project", project, "--map", "0", "--lang", "en", "--size", "1440x880"],
                            env=env, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)

@@ -8,7 +8,7 @@
 #include <map>
 #include <memory>
 #include <stdexcept>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 struct CaveSnapshotRebuildResult {
     CaveRebuildRequest request{};
@@ -93,4 +93,4 @@ private:
     std::shared_ptr<const CaveSnapshotSpatialIndex> indexed_;
     std::map<ChunkKey3,std::future<CaveSnapshotRebuildResult>,KeyLess> jobs_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

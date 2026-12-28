@@ -1,4 +1,4 @@
-"""Unity Shader Graph (.shadergraph / .shadersubgraph, serialization v3) -> AIVERSE Shader Graph (docs/shader-graph.md).
+"""Unity Shader Graph (.shadergraph / .shadersubgraph, serialization v3) -> Nemi Shader Graph (docs/shader-graph.md).
 
 A Unity graph is converted once into a template; every material that uses it gets a copy with its
 property values (`parameters`) and texture paths filled in (`instantiate`). Coverage is the node set

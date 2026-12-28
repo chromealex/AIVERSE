@@ -7,7 +7,7 @@
     "engine/render/QualityGovernor.h",
     "tests/tests_view.cpp",
     "docs/agents/lighting.md",
-    "skills/visuals/aiverse-lighting/SKILL.md"
+    "skills/visuals/nemi-lighting/SKILL.md"
   ],
   "traits": {
     "editable": false,
@@ -39,9 +39,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/visuals/aiverse-lighting/SKILL.md describes the sustained-window rule.",
+      "note": "skills/visuals/nemi-lighting/SKILL.md describes the sustained-window rule.",
       "evidence": [
-        "skills/visuals/aiverse-lighting/SKILL.md"
+        "skills/visuals/nemi-lighting/SKILL.md"
       ]
     },
     "mcp": {
@@ -100,7 +100,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "aiverse_tests lighting_quality_governor (Windows MSVC Release): 5 tests, 120 checks, 0 failed. The new checks fail on the previous code (21 of 120 on the branch before the fix, 22 on main). No test report file is recorded.",
+      "note": "nemi_tests lighting_quality_governor (Windows MSVC Release): 5 tests, 120 checks, 0 failed. The new checks fail on the previous code (21 of 120 on the branch before the fix, 22 on main). No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/quality-governor-noisy-no-gain-initial.md"
       ]
@@ -127,7 +127,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lighting"
+      "nemi-lighting"
     ],
     "mcp_tools": [],
     "studio_panels": [],

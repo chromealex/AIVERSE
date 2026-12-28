@@ -17,7 +17,7 @@ Existing scenes without a STRATA block keep their original route until saved.
 For compact vertex pages, set `strata.streaming.vertexBudgetMB` to a per-source
 arena size in MiB (1–1024). Keep disk paging enabled. For example, use
 `"strata":{"cooked":"strata-cooked","streaming":{"vertexBudgetMB":16}}`.
-Run `aiverse_strata_cook --project <dir> --scene <scene.json>` after editing a
+Run `nemi_strata_cook --project <dir> --scene <scene.json>` after editing a
 model. This CLI writes both the index archive and a compact mesh archive while
 each prepared model is alive. Its `--check` also checks for the corresponding
 mesh file. In Studio use Static Geometry → STRATA vertex pages. Select a per-model
@@ -43,9 +43,9 @@ The editor builds these tables. Scene staging releases their CPU payload
 after upload. On capable Metal devices, opaque rigid draws reuse meshlet
 vertices. Vulkan uses the selected indexed geometry. Fragmented ranges, streaming pages and older
 archives can use the selected resident index stream directly. Shader graphs, other unsupported permutations and pipeline
-creation failures keep the regular draw. Set `AIVERSE_METAL_MESH=off` to compare,
-or `AIVERSE_STRATA=off` to bypass STRATA. Run the Metal portable parity fixture
-with `AIVERSE_REQUIRE_MESH=1` to fail when no hardware draw was encoded.
+creation failures keep the regular draw. Set `NEMI_METAL_MESH=off` to compare,
+or `NEMI_STRATA=off` to bypass STRATA. Run the Metal portable parity fixture
+with `NEMI_REQUIRE_MESH=1` to fail when no hardware draw was encoded.
 The separate experimental GPU-encoded ICB policy remains opt-in. Ordered LOD
 pages use their own internal Metal encoder when the pass is eligible.
 Compatible static aliases with the same primitive and cooked range use a 2D
@@ -87,9 +87,9 @@ checks the number and order of the actual nonempty GPU commands by readback.
 
 The STRATA hierarchy keeps its existing temporal selection policy. Vulkan requires
 `drawIndirectFirstInstance` and uses the GL clip interval before vertex depth remapping.
-Run `AIVERSE_REQUIRE_GPU_LOD=1 ctest -R ^vulkan_lod_fade$ --output-on-failure` on the target device.
-Set `AIVERSE_GPU_ICB_LOD=off` to restore CPU LOD selection or
-`AIVERSE_GPU_AUTHORED_DRAWS=off` to disable the whole model indirect path.
+Run `NEMI_REQUIRE_GPU_LOD=1 ctest -R ^vulkan_lod_fade$ --output-on-failure` on the target device.
+Set `NEMI_GPU_ICB_LOD=off` to restore CPU LOD selection or
+`NEMI_GPU_AUTHORED_DRAWS=off` to disable the whole model indirect path.
 The explicit value `1` for authored draws retains the broader experimental eligibility.
 Encoded ICB, adaptive ICB and automatic batch selection remain separate policies.
 
@@ -100,13 +100,13 @@ GPU LOD and visibility selection remain available for compatible models.
 
 Ownership (SPATIUM stage 41): the Hi-Z pyramid reduction and the conservative box test live in `engine/spatial/HzbOcclusion.h` (CPU reference + GLSL/MSL generators; storage-buffer GPU path in `GpuHzbOcclusion.h`). `GpuTwoPassOcclusion` and `GpuOcclusionVulkan` only bind textures and partition indirect commands. Change the occlusion math in SPATIUM, never in the renderer copy.
 
-The shared Renderer3D static opaque indirect path can postpone work using the previous main-camera Hi-Z pyramid. It runs automatically for compatible single-sample offscreen color and stored, sampleable depth targets with depth clear 1. Disable with `AIVERSE_GPU_TWO_PASS_HIZ=off` or `Renderer3D::setGpuTwoPassOcclusionEnabled(false)`. The first eligible frame establishes history.
+The shared Renderer3D static opaque indirect path can postpone work using the previous main-camera Hi-Z pyramid. It runs automatically for compatible single-sample offscreen color and stored, sampleable depth targets with depth clear 1. Disable with `NEMI_GPU_TWO_PASS_HIZ=off` or `Renderer3D::setGpuTwoPassOcclusionEnabled(false)`. The first eligible frame establishes history.
 
 The first GPU dispatch partitions the existing draw arguments using the previous matrix. After the early color pass, the GPU rebuilds the LumaWeave depth pyramid and checks only deferred draws with the current matrix. It zeros still-hidden draws and submits the rest into the same loaded attachments. The test covers every overlapped cell, expands by one pixel and uses a device-depth bias of 0.0001. Invalid projection or a clip-plane crossing stays visible. Failure to refresh depth leaves all deferred draws enabled. Depth history is camera-local to the renderer's first eligible submission per frame. Secondary submissions, skipped frames and resizes never consume stale classification results.
 
 Each opaque LOD pair uses the same conservative bounds. The second pass rebinds only slots submitted through the early partition. On failure the renderer retries the affected slot from the original GPU buffer, preserving the dither mask. ICB groups, independently selected STRATA Vulkan cluster ranges, MRT, capture, shadow, auxiliary cameras and explicit CPU occlusion keep their existing owners. On Metal, matching static non-LOD runs of 32 source slots compact their surviving instances into the free tails of the two command buffers. Mixed and partial groups retain individual commands. `gpuOcclusionRetestSlots()` counts logical slots, including zero-count draws. Use the opaque draw counter for the physical command count. No production GPU readback occurs. The bounded extra allocations are two 65,536-command buffers (2.5 MiB total) and up to 96 MiB of active Hi-Z levels. Replaced levels retire on the completed graphics fence. Measure CPU/GPU costs on representative workloads before claiming a speedup.
 
-Build with `AIVERSE_STRATA_METAL_GPU_TESTS=ON` and run `MTL_DEBUG_LAYER=1 ctest -R '^strata_metal_two_pass_hiz$' --output-on-failure`. This real RHI fixture checks indexed raster, draw arguments, loss of depth, single-pixel visibility and disocclusion on an odd-sized target. Vulkan uses R32F maximum depth with up to eight separate samplers. A footprint larger than 4 by 4 cells at the last level stays visible. Disabling depth stores, comparison samplers and the narrow dependency experiment exclude depth replay. Run vulkan_two_pass_hiz and vulkan_lod_fade on Vulkan. Run tools/strata/metal-hiz-scene.py with the Metal parity build directory and --mode mesh, hiz, lod or lod-hiz for A/B/A timing and exact image comparisons.
+Build with `NEMI_STRATA_METAL_GPU_TESTS=ON` and run `MTL_DEBUG_LAYER=1 ctest -R '^strata_metal_two_pass_hiz$' --output-on-failure`. This real RHI fixture checks indexed raster, draw arguments, loss of depth, single-pixel visibility and disocclusion on an odd-sized target. Vulkan uses R32F maximum depth with up to eight separate samplers. A footprint larger than 4 by 4 cells at the last level stays visible. Disabling depth stores, comparison samplers and the narrow dependency experiment exclude depth replay. Run vulkan_two_pass_hiz and vulkan_lod_fade on Vulkan. Run tools/strata/metal-hiz-scene.py with the Metal parity build directory and --mode mesh, hiz, lod or lod-hiz for A/B/A timing and exact image comparisons.
 
 Metal reduces the depth attachment directly into 4×4 maximum-depth tiles and repeats that reduction for up to four R32F levels. Odd edges use the original pixel extent. A footprint exceeding 12×12 cells at the coarsest level stays visible. At 960×540 this uses 138,348 bytes. A missing or invalid depth sample keeps the tile visible.
 
@@ -162,9 +162,9 @@ rebuild takes; format 1 files still load when the signature matches.
   sources `prepareStrataSourceOffThread` prepared; `loadPrepared(..., prestaged)` then only uploads on the
   owner thread. Renderbench streaming uses it; its report has `streaming.strata` (and per cell `strata`):
   counts, per-source records, worker / owner / upload times.
-- `setStrataCookWriteDirectory` (renderbench: `AIVERSE_STRATA_COOK_REFRESH=1`) rewrites the cook of every
+- `setStrataCookWriteDirectory` (renderbench: `NEMI_STRATA_COOK_REFRESH=1`) rewrites the cook of every
   source it had to build in an explicit offline refresh. Game loads leave this directory empty.
-- `aiverse_strata_cook --project <dir> --scene <scene.json> --check` reports CURRENT / MISSING / STALE
+- `nemi_strata_cook --project <dir> --scene <scene.json> --check` reports CURRENT / MISSING / STALE
   (+ changed fields) without building; without `--check` it cooks only missing or stale sources, with the
   same STRATA-only preparation as GeometryScene (`strata::prepareStrataOnlySource`).
 - Tests: `tests/render/strata_cooked.cpp` (key equal in a child process with another cwd and env, golden
@@ -309,7 +309,7 @@ A separate WebGL 2 flight moved from `32,40,26,38,200` to
 The model used the prepared hierarchy throughout, with no fallback draws.
 The earlier native measurements only cover the fixed view.
 
-Set `AIVERSE_STRATA_LOG=1` to log every 300 frames. Each view now starts
+Set `NEMI_STRATA_LOG=1` to log every 300 frames. Each view now starts
 its clock on the first observation. The first result covers 299 intervals,
 then each window covers 300. Replacing the scene resets the measurements.
 
@@ -318,7 +318,7 @@ then each window covers 300. Replacing the scene resets the measurements.
 Historical results below predate editor cooking and automatic archive selection.
 
 Real-hardware run of the portable STRATA path against the LOD/instancing path
-(`AIVERSE_STRATA=off`) on the same scenes. The Mac was under concurrent load (load average 4–23). Treat Mac frame times as
+(`NEMI_STRATA=off`) on the same scenes. The Mac was under concurrent load (load average 4–23). Treat Mac frame times as
 ±15 %; every mode ran twice, alternating.
 
 ### What could run where
@@ -349,7 +349,7 @@ Configure with `-DCMAKE_OSX_ARCHITECTURES=arm64` (as `accept-mac.sh` does);
 
 ### Load time (staging) on real assets
 
-`aiverse_strata_stage_bench <model>` (tests/render/strata_stage_bench.cpp):
+`nemi_strata_stage_bench <model>` (tests/render/strata_stage_bench.cpp):
 load → `prepareModelUpload` → `SceneStaging::stage` with tolerant source seams,
 as GeometryScene does. `geometry_stats.strata.stageMs` reports the same in the editor.
 
@@ -408,7 +408,7 @@ STRATA on and off and looks the same. A strict pixel diff is not meaningful
 there: captures happen at different game-clock times (day cycle, units,
 water), and off-vs-off GLES vs Vulkan already differs in 8.75 % of castle
 pixels by more than 8 levels, while on-vs-off differs in 2.61 % (GLES) and
-3.08 % (Vulkan). `AIVERSE_STRATA_LOG=1` prints the `[strata]` counters to logcat
+3.08 % (Vulkan). `NEMI_STRATA_LOG=1` prints the `[strata]` counters to logcat
 (`cameraModelTris` reads 0 at that point of the RTS frame; use draw calls and
 clusters). The Vulkan backend counts draw calls differently from GLES.
 
@@ -425,7 +425,7 @@ only when **all** hold on Metal, Vulkan and GLES (and WebGL once it can run):
 4. Pixels within the noise floor of the LOD path (lossy ROI rules of
    `strata-stage18-visual-acceptance.md`); lossless fixtures exact.
 5. Peak memory within the mobile budget for the target asset size.
-6. `AIVERSE_STRATA=off` and instance `"strata": false` keep working.
+6. `NEMI_STRATA=off` and instance `"strata": false` keep working.
 
 Result 2026-11-22: criteria 2, 3, 4 and 6 pass (Metal, GLES, Vulkan).
 Criteria 1 and 5 fail, so **STRATA stays OFF by default** (only scenes with
@@ -461,11 +461,11 @@ draw owner, with the original geometry/material ownership and Legacy fallback.
 - `engine/render/StrataModelAdapter.h`: `ModelAsset`,
   `ModelPrimitiveAsset`, `ModelPrimitiveSkip`, `buildModelAsset()`.
   This is a read-only, opt-in adapter for CPU `Model` assets, not a renderer hook.
-- Link `aiverse_strata_builder` or `aiverse_strata_model_adapter` in project
-  CMake when `AIVERSE_BUILD_STRATA=ON` (ON by default). Both reuse the pinned
-  `aiverse_meshoptimizer_lod` dependency. Runtime integration uses the separate
-  `aiverse_strata_view`, `aiverse_strata_portable`, `aiverse_strata_gpu_scene`,
-  `aiverse_strata_gpu_culling` and `aiverse_strata_render_routing` targets.
+- Link `nemi_strata_builder` or `nemi_strata_model_adapter` in project
+  CMake when `NEMI_BUILD_STRATA=ON` (ON by default). Both reuse the pinned
+  `nemi_meshoptimizer_lod` dependency. Runtime integration uses the separate
+  `nemi_strata_view`, `nemi_strata_portable`, `nemi_strata_gpu_scene`,
+  `nemi_strata_gpu_culling` and `nemi_strata_render_routing` targets.
 - `build()` accepts **one material partition per invocation**; vertex
   positions begin with three floats and may be interleaved. Source indices
   and positions are borrowed during the call only. On failure, output stays
@@ -520,7 +520,7 @@ const auto* cpuAsset = scene.strataAsset("models/stone.glb");
 scene.shutdown(device); // invalidates cpuAsset and all staging handles
 ```
 
-Staging is compiled only when `AIVERSE_BUILD_STRATA=ON`, and is inert unless
+Staging is compiled only when `NEMI_BUILD_STRATA=ON`, and is inert unless
 `setStrataStagingEnabled(true)` is called before loading a scene.
 `strataStagingSupported()` reports compile-time availability. The method
 returns false on builds where Strata was disabled. Scene staging is configured
@@ -619,9 +619,9 @@ The resulting ranges identify node ID, firstIndex, indexCount and material
 group in their individual `strata::Asset` index stream; stats include
 tested/cut nodes, triangles, residency misses and budget pressure.
 
-The planner is packaged as `aiverse_strata_view`, using the existing
-`aiverse_models` geometry helpers. The CTest target is
-`aiverse_strata_view_tests` / `strata_view`. Neither test execution nor
+The planner is packaged as `nemi_strata_view`, using the existing
+`nemi_models` geometry helpers. The CTest target is
+`nemi_strata_view_tests` / `strata_view`. Neither test execution nor
 Metal/Vulkan validation has been claimed. The implementation remains a
 CPU reference path to compare eventual compute culling against; there is
 **no GPU scene buffer, RHI command upload or Strata draw path** yet.
@@ -683,7 +683,7 @@ the pool's admission/ownership policy explicitly; do not bypass its safety
 guards. This stage leaves `GlobalGeometryPool.cpp`, active `Renderer3D`
 batching, all render passes, ECS and saved scene formats unmodified.
 
-`aiverse_strata_gpu_scene` builds the metadata and shared-page sidecar layer; CTest
+`nemi_strata_gpu_scene` builds the metadata and shared-page sidecar layer; CTest
 `strata_gpu_scene` checks CPU binary layout, multi-primitive global
 offsets, source flags, malformed ranges and transactional failure.
 **Native compilation and GPU/CTest execution have not been verified**.
@@ -727,7 +727,7 @@ to be usable. `geometryPoolStats` now reports separate *actual*
 `liveModels` and live/retired/reusable auxiliary index counters.
 
 Released auxiliary spans may be recycled only when the existing
-`AIVERSE_GEOMETRY_POOL_RECYCLE=1` opt-in is enabled **and** the backend
+`NEMI_GEOMETRY_POOL_RECYCLE=1` opt-in is enabled **and** the backend
 reports a nonzero, healthy `completedFrameSerial()` at or past the recorded
 release `frameSerial()`. Otherwise, storage remains conservatively
 quarantined/stranded until the entire page is destroyed. This is intentional:
@@ -774,7 +774,7 @@ then implement a capability-gated single render submission owner.
 ## Stage 8 — diagnostic Metal GPU cluster culling
 
 **Experimental, no render integration or visual parity claim.** The
-`aiverse_strata_gpu_culling` library adds a Metal compute kernel that traverses
+`nemi_strata_gpu_culling` library adds a Metal compute kernel that traverses
 the version-2 Strata GPU metadata hierarchy for each static source instance
 and applies the same projected-error and conservative frustum policies as
 the CPU `strata::planView` reference.
@@ -843,7 +843,7 @@ destroyed. Metal-only capability gate rejects other backends; the legacy
 renderer is untouched.
 
 Targeted tests:
-`aiverse_strata_gpu_culling_tests` (`strata_gpu_culling`) uses recording
+`nemi_strata_gpu_culling_tests` (`strata_gpu_culling`) uses recording
 RHI assertions for CPU reference transform composition, disabled backends,
 Metal compute dispatch setup, independent same-frame submissions, frame-slot
 retirement and zero draw calls. This does **not** compile the shader through
@@ -862,7 +862,7 @@ before even considering using compacted ranges in an indirect path.
 ## Stage 8.2 — asynchronous readback, CPU oracle and real Metal parity runner
 
 The owner ran the **previous Stage 8 code** on Mac Studio on 2026-11-19.
-`aiverse_strata_gpu_culling_tests` built, and all five focused CTests
+`nemi_strata_gpu_culling_tests` built, and all five focused CTests
 (`strata_builder`, `strata_model_adapter`, `strata_view`,
 `strata_gpu_scene`, `strata_gpu_culling`) **passed (5/5, 1.19 s)**.
 That evidence proves the prior native C++ tests, **not** actual Metal shader
@@ -909,7 +909,7 @@ for production draw submission.
 
 A separate **real Metal GPU** executable was added at
 `tests/render/strata_metal_parity.cpp`, gated by the CMake option
-`AIVERSE_STRATA_METAL_GPU_TESTS=ON` (default OFF, macOS only).
+`NEMI_STRATA_METAL_GPU_TESTS=ON` (default OFF, macOS only).
 It uses the real `platform::run` + CAMetalLayer, actual
 `GlobalGeometryPool` source upload, Strata metadata v2, diagnostic compute
 and asynchronous GPU readback. It executes five cases: fine LOD with
@@ -917,22 +917,22 @@ two instances (four leaves), coarse LOD (two parents), frustum rejection,
 a disabled instance, and deliberate output overflow. It reports the
 result of each GPU/CPU comparison on the console and exits nonzero on
 failure. It enables only the old **CPU shared pool admission**
-(`AIVERSE_METAL_CPU_MDI=1`) locally for the fixture; it does not submit
+(`NEMI_METAL_CPU_MDI=1`) locally for the fixture; it does not submit
 ICB or Strata draws.
 
 Mac Studio commands:
 
 ```sh
-cd ~/Projects/AIVERSE-strata-stage8
+cd ~/Projects/Nemi-strata-stage8
 git status --short
 git fetch origin feature/strata-virtual-geometry
 git switch --detach origin/feature/strata-virtual-geometry
 cmake -S . -B build/strata \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_STRATA=ON \
-  -DAIVERSE_STRATA_METAL_GPU_TESTS=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_STRATA=ON \
+  -DNEMI_STRATA_METAL_GPU_TESTS=ON
 cmake --build build/strata \
-  --target aiverse_strata_gpu_culling_tests aiverse_strata_metal_parity \
+  --target nemi_strata_gpu_culling_tests nemi_strata_metal_parity \
   --parallel 8
 ctest --test-dir build/strata \
   -R '^strata_(builder|model_adapter|view|gpu_scene|gpu_culling)
@@ -966,7 +966,7 @@ belong to the existing batching implementation.
 preflight and exclusive source route decision** (not a live submission path).
 
 ```cpp
-using namespace aiverse::render;
+using namespace nemi::render;
 strata::RenderCandidate candidate;
 strata::ViewConfig view; // pass object-to-clip, viewport & error budget
 // Scene must have been staged with both CPU and pooled-GPU Strata enabled.
@@ -1017,7 +1017,7 @@ visual parity pass, including sun shadows, reflections, material/LOD
 transitions and multiple instances. Never submit a Strata candidate in
 addition to the corresponding `ModelDraw`.
 
-A new `aiverse_strata_render_routing` static target and focused CTest
+A new `nemi_strata_render_routing` static target and focused CTest
 `strata_render_routing` cover the gate, pooled index translation,
 per-pass parent/leaf choices, fully culled primitives, live source
 mutation, revoked/invalid GPU leases and absence of actual raster/
@@ -1091,7 +1091,7 @@ a confirmed **older** code snapshot, not Stage 10 verification.
 
 Native macOS focused suite: **6/6 CTest PASS**, 0 failed, including
 `strata_gpu_culling` and `strata_render_routing`.
-Owner also compiled and ran the actual `aiverse_strata_metal_parity`
+Owner also compiled and ran the actual `nemi_strata_metal_parity`
 executable on Mac Studio. The real GPU created the Strata Metal compute
 pipeline, dispatched it, copied visible clusters asynchronously and
 compared them to the CPU oracle. All five supplied fixture cases passed:
@@ -1107,7 +1107,7 @@ preview remains opt-in. The next required gate is real Metal raster/image
 parity with the source geometry and sun shadow/reflective passes, with
 no duplicate primitive submission and a conservative fallback.
 
-A separate `AIVERSE-static-scene` full CTest run reported 125/127 PASS;
+A separate `Nemi-static-scene` full CTest run reported 125/127 PASS;
 its two skill-registration failures were unrelated to this Strata
 GPU fixture and should not be conflated with Strata's 6/6 focused tests.
 
@@ -1115,8 +1115,8 @@ GPU fixture and should not be conflated with Strata's 6/6 focused tests.
 
 `tests/render/strata_metal_raster_parity.cpp` is an **opt-in
 macOS Metal raster parity probe** built by target
-`aiverse_strata_metal_raster_parity` when
-`AIVERSE_STRATA_METAL_GPU_TESTS=ON`. The target is purposefully not
+`nemi_strata_metal_raster_parity` when
+`NEMI_STRATA_METAL_GPU_TESTS=ON`. The target is purposefully not
 an unattended CTest because it opens a real CAMetalLayer.
 
 The fixture creates one simple rigid, opaque, UV-mapped quad and
@@ -1147,7 +1147,7 @@ by default (`strata-raster-empty.ppm`,
 `strata-raster-legacy.ppm`,
 `strata-raster-strata-fine.ppm`,
 `strata-raster-strata-coarse.ppm`). Set
-`AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=/path/to/prefix` to choose
+`NEMI_STRATA_RASTER_CAPTURE_PREFIX=/path/to/prefix` to choose
 the location. It checks a single ModelDraw submission per candidate
 frame, nonzero main and sun-shadow submission counters and
 zero changed channels in the compared screenshots.
@@ -1158,15 +1158,15 @@ separate acceptance tests.
 
 Manual validation on a Mac Studio:
 ```sh
-cd ~/Projects/AIVERSE-strata-validation
+cd ~/Projects/Nemi-strata-validation
 git status --short
 git fetch origin feature/strata-virtual-geometry
 # If clean (or after preserving local modifications):
 git switch --detach origin/feature/strata-virtual-geometry
-cmake -S . -B build/strata -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_STRATA=ON -DAIVERSE_STRATA_METAL_GPU_TESTS=ON
+cmake -S . -B build/strata -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_STRATA=ON -DNEMI_STRATA_METAL_GPU_TESTS=ON
 cmake --build build/strata --target \
-  aiverse_strata_metal_parity aiverse_strata_metal_raster_parity \
+  nemi_strata_metal_parity nemi_strata_metal_raster_parity \
   --parallel 8
 ctest --test-dir build/strata \
   -R '^strata_(builder|model_adapter|view|gpu_scene|gpu_culling|render_routing)
@@ -1189,7 +1189,7 @@ ctest --test-dir build/strata \
 
 ## Stage 11.1 — Metal raster capture alignment fix (2026-11-19)
 
-The owner compiled the real Metal `aiverse_strata_metal_raster_parity`
+The owner compiled the real Metal `nemi_strata_metal_raster_parity`
 fixture and ran it on Mac Studio. The prior GPU cluster compute parity
 **remains PASS (5/5)**, but the raster fixture reported:
 
@@ -1244,12 +1244,12 @@ From the existing worktree, after making sure local changes are
 preserved:
 
 ```sh
-cd ~/Projects/AIVERSE-strata-validation
+cd ~/Projects/Nemi-strata-validation
 git status --short
 git fetch origin feature/strata-virtual-geometry
 git switch --detach origin/feature/strata-virtual-geometry
-cmake --build build/strata --target aiverse_strata_metal_raster_parity --parallel 8
-./build/strata/aiverse_strata_metal_raster_parity
+cmake --build build/strata --target nemi_strata_metal_raster_parity --parallel 8
+./build/strata/nemi_strata_metal_raster_parity
 ```
 
 If the corrected baseline still fails, inspect the new
@@ -1284,7 +1284,7 @@ LOD error-budget tests before production draw routing.
 **Actual native Mac Studio output**, after the Metal screenshot scheduling
 fix `bcc471e93c9a4a35f7fda457d4fa15ccbda13fe9`, confirms:
 
-- `aiverse_strata_metal_raster_parity` successfully built and executed.
+- `nemi_strata_metal_raster_parity` successfully built and executed.
 - Capture requests/callbacks: Empty frame 4→6; Legacy 15→17;
   Strata Fine 26→28; Strata Coarse 37→39. All four capture callbacks
   returned **1,920,000 bytes**, consistent with 800 × 600 × 4.
@@ -1358,8 +1358,8 @@ second GPU geometry pool.
 ### Stage 12 executable
 
 `tests/render/strata_metal_depth_multiview_parity.cpp` builds as
-`aiverse_strata_metal_depth_multiview_parity` on macOS with
-`AIVERSE_STRATA_METAL_GPU_TESTS=ON`. It is intentionally not
+`nemi_strata_metal_depth_multiview_parity` on macOS with
+`NEMI_STRATA_METAL_GPU_TESTS=ON`. It is intentionally not
 registered as a headless CTest, since it opens a real CAMetalLayer.
 
 For each of TWO independent cameras (view 0: pitch 0.2, yaw 0,
@@ -1398,23 +1398,23 @@ By default the runner saves eight `strata-depth-view{0|1}-MODE.ppm`
 color captures and eight
 `strata-depth-view{0|1}-MODE-shadow.f32` packed little-endian
 32-bit float raw depth snapshots in the working directory.
-Set `AIVERSE_STRATA_DEPTH_CAPTURE_PREFIX=/path/prefix` to adjust.
+Set `NEMI_STRATA_DEPTH_CAPTURE_PREFIX=/path/prefix` to adjust.
 With 512² float32 values, each depth file is 1 MiB.
 
 Manual Mac Studio build/run:
 
 ```sh
-cd ~/Projects/AIVERSE-strata-validation
+cd ~/Projects/Nemi-strata-validation
 git status --short
 git fetch origin feature/strata-virtual-geometry
 git switch --detach origin/feature/strata-virtual-geometry
 cmake -S . -B build/strata \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_STRATA=ON \
-  -DAIVERSE_STRATA_METAL_GPU_TESTS=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_STRATA=ON \
+  -DNEMI_STRATA_METAL_GPU_TESTS=ON
 cmake --build build/strata --target \
-  aiverse_strata_metal_depth_multiview_parity --parallel 8
-./build/strata/aiverse_strata_metal_depth_multiview_parity
+  nemi_strata_metal_depth_multiview_parity --parallel 8
+./build/strata/nemi_strata_metal_depth_multiview_parity
 ```
 
 <!-- internal:start -->Switching commits requires a clean worktree or saved local edits.<!-- internal:end -->
@@ -1447,7 +1447,7 @@ before considering a production default.
 
 Owner-supplied Mac Studio terminal output confirms **successful native
 compilation and runtime execution** of the Stage 12 manual fixture
-`aiverse_strata_metal_depth_multiview_parity`.
+`nemi_strata_metal_depth_multiview_parity`.
 
 - Earlier real Metal GPU compute selection fixture was rerun and
   confirmed `[strata-metal] cases=5/5 status=PASSED`.
@@ -1539,8 +1539,8 @@ create a second GPU geometry pool or double-submit source geometry.
 ### Stage 13 manual Metal fixture
 
 \`tests/render/strata_metal_reflection_material_parity.cpp\`,
-target \`aiverse_strata_metal_reflection_material_parity\`, is
-built on macOS only when \`AIVERSE_STRATA_METAL_GPU_TESTS=ON\`.
+target \`nemi_strata_metal_reflection_material_parity\`, is
+built on macOS only when \`NEMI_STRATA_METAL_GPU_TESTS=ON\`.
 The fixture uses two physical adjacent opaque mesh primitives,
 with a shared x=0 boundary but **duplicated seam vertices,
 independent UV coordinates and distinct PBR materials**. Each
@@ -1592,16 +1592,16 @@ reflection support on every RHI backend.
 Manual owner verification on Mac Studio:
 
 \`\`\`sh
-cd ~/Projects/AIVERSE-strata-validation
+cd ~/Projects/Nemi-strata-validation
 git status --short
 git fetch origin feature/strata-virtual-geometry
 git switch --detach origin/feature/strata-virtual-geometry
-cmake -S . -B build/strata -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_STRATA=ON \
-  -DAIVERSE_STRATA_METAL_GPU_TESTS=ON
+cmake -S . -B build/strata -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_STRATA=ON \
+  -DNEMI_STRATA_METAL_GPU_TESTS=ON
 cmake --build build/strata --target \
-  aiverse_strata_metal_reflection_material_parity --parallel 8
-./build/strata/aiverse_strata_metal_reflection_material_parity
+  nemi_strata_metal_reflection_material_parity --parallel 8
+./build/strata/nemi_strata_metal_reflection_material_parity
 \`\`\`
 
 Preserve any local uncommitted work before the branch switch.
@@ -1628,7 +1628,7 @@ reflection parity, and controlled real GPU performance benchmarks.
 ## Stage 13.1 hardware verification — actual Metal planar reflection RTT PASS (2026-11-19)
 
 The owner supplied the **actual Mac Studio build and GPU runtime log**
-for `aiverse_strata_metal_reflection_material_parity`. It was
+for `nemi_strata_metal_reflection_material_parity`. It was
 successfully compiled and linked, then completed with
 
 ```text
@@ -1659,8 +1659,8 @@ hierarchy. This is real renderer parity evidence, not a
 surrogate screenshot of the screen or a mocked RHI.
 
 The owner ran the new fixture inside a clean isolated
-`AIVERSE-strata-stage13` worktree, after the earlier
-`AIVERSE-strata-validation` worktree was found dirty.
+`Nemi-strata-stage13` worktree, after the earlier
+`Nemi-strata-validation` worktree was found dirty.
 The user log does **not** include a printed `git rev-parse HEAD`
 for that run: the exact tested source SHA was not independently
 observed; do not invent one.
@@ -1795,9 +1795,9 @@ existing Stage 8–13 results refer to earlier fixtures,
 not the new portable draw route.
 
 New test targets staged for the final run:
-\`aiverse_strata_portable_tests\` (recording GLES3/Vulkan/
+\`nemi_strata_portable_tests\` (recording GLES3/Vulkan/
 Metal/GL backend index+LOD/lease contract) and
-\`aiverse_strata_metal_portable_parity\` (actual native Metal
+\`nemi_strata_metal_portable_parity\` (actual native Metal
 same Renderer3D raster path). Source and target
 in \`tests/render/strata_portable.cpp\`,
 \`tests/render/strata_metal_portable_parity.cpp\`,
@@ -2089,7 +2089,7 @@ in to the Strata portable + incremental disk route.
 ```cpp
 // Configures one shared native background pool. Call once before the
 // first archive request. Defaults: 2 threads and 64 MiB CPU ready cache.
-aiverse::render::strata::configureSharedDiskIo(
+nemi::render::strata::configureSharedDiskIo(
     2, 64u * 1024u * 1024u);
 
 render::GeometryScene worldA;
@@ -2160,7 +2160,7 @@ CPU-selected immutable-buffer route without disk-native worker support.
 
 **Code and new regression fixtures are committed, but Stage 15.4
 has not been natively compiled or run.** The
-`aiverse_strata_streaming_coordinator_tests` target covers two-world
+`nemi_strata_streaming_coordinator_tests` target covers two-world
 GPU leases, cross-world per-frame transfer counters and 24 archive
 instances sharing two workers. ModelAdapter/View/Disk tests additionally
 exercise release of staged CPU indices after verification. <!-- internal:start -->Full
@@ -2584,10 +2584,10 @@ protection, 32 MiB caps and default-stateless behavior.
 Real Vulkan offscreen GPU fixtures queue four consecutive
 frames and compare asynchronously returned selected clusters
 and refined-node masks against the CPU cold/warm oracle.
-A separate opt-in macOS `aiverse_strata_metal_temporal`
+A separate opt-in macOS `nemi_strata_metal_temporal`
 runner covers the first three consecutive GPU temporal frames
 on actual Metal. These are **NOT compiled or run** yet.
-`AIVERSE_STRATA_METAL_GPU_TESTS=ON` builds that native Metal
+`NEMI_STRATA_METAL_GPU_TESTS=ON` builds that native Metal
 runner. No Metal/Vulkan temporal pixel/depth, shadow or
 reflection parity is yet certified. GLES3/GL33/WebGL2 still
 use Stage17.3 CPU/portable hysteresis, without GPU compute.
@@ -2606,11 +2606,11 @@ single final full build, CTest and real hardware acceptance.
 
 ## Engine skill and MCP authoring (2026-11-20)
 
-The engine skill is [aiverse-strata](../skills/visuals/aiverse-strata/SKILL.md),
+The engine skill is [nemi-strata](../skills/visuals/nemi-strata/SKILL.md),
 registered in `skills/catalog.json` (regenerate with `python3 tools/skills/catalog.py generate`).
 It ships with the engine; no global Codex skill installation is required.
 
-Rebuild `aiversemcp` and the editor to expose the shared Workspace operations:
+Rebuild `nemimcp` and the editor to expose the shared Workspace operations:
 
 - `strata_capabilities {}` reports whether this executable includes the builder,
   analysis limits and documentation paths. `gpuVerified: false` means this command
@@ -2624,7 +2624,7 @@ Rebuild `aiversemcp` and the editor to expose the shared Workspace operations:
 Analysis allows at most 250000 vertices, 750000 indices and 64 MiB cumulative
 file reads. All dependency paths are project-contained, including resolved
 symlinks. These bounds limit importer input and builder work, not decoded image
-memory. `AIVERSE_BUILD_STRATA=OFF` retains capability discovery and returns an
+memory. `NEMI_BUILD_STRATA=OFF` retains capability discovery and returns an
 explicit unavailable error for analysis. CPU eligibility and seam certification
 are not GPU visual parity, draw-call counts, VRAM usage or measured speedups.
 
@@ -2644,7 +2644,7 @@ selection, routing or parity change. Per-cluster colours remain the StrataDebugV
 
 ## Debug visualisation of clusters and geometry (2026-11-21)
 
-`engine/render/StrataDebugView.{h,cpp}` (in `aiverse_strata_portable`) draws
+`engine/render/StrataDebugView.{h,cpp}` (in `nemi_strata_portable`) draws
 the **actually selected** portable frontier as an overlay. It is presentation
 only: it consumes `PortableSource::debugSelection()` — the exact clusters the
 last successful `prepareModel` wrote into the alias — and emits immediate
@@ -2690,10 +2690,10 @@ Limits and honesty rules:
   shadow (+ finest for reflections), not a main-camera-only cut.
 - HLOD group proxies and surface proxies are not STRATA draws and are not
   shown as clusters.
-- For a scene with geometry, GameView accepts `AIVERSE_STRATA_DEBUG=bounds`,
+- For a scene with geometry, GameView accepts `NEMI_STRATA_DEBUG=bounds`,
   `wire` or `fill`. Add `,lod` to colour clusters by depth. The default
   inset can expand to the right half with `,half` or fill the frame with
-  `,full`. For example, `AIVERSE_STRATA_DEBUG=fill,lod,half` shows the
+  `,full`. For example, `NEMI_STRATA_DEBUG=fill,lod,half` shows the
   cluster colours on the right.
 
 Verification: `strata_debug_view` CTest (recording RHI + recording sink:
@@ -2761,13 +2761,13 @@ All participating automatic calibration clients on one `gfx::Device` now reserve
 
 `GpuClusterCulling::ownsVerifiedMetalSelection` identifies a successful current-frame verified single-instance Metal selection by slot, range/counter handles, metadata, device, fence, maintenance route, exact transform and selector pass. Ordinary unverified selection cannot satisfy this receipt. `StrataMetalIcbProbe` uses strict pooled source preflight and `repeatMetalIcbInstanceRow` (2–256 slots, same 36-float row and exact transform per slot) to prepare the existing RHI GPU-encoded ICB. It owns private command/status buffers in three fence-retained slots, stores source/revision, pass and row identity, finishes the native preparation encoder, and allows one attempted diagnostic execution per receipt. Caller must bind correct pipeline, pass, VB/IB and uniform/material resources. No raw ICB token or command buffer leaves the owner. This is not Renderer3D production integration or PBR parity.
 
-The opt-in native test `strata_metal_spatium_icb_probe` (enable `AIVERSE_STRATA_METAL_GPU_TESTS` and `AIVERSE_SPATIUM_METAL_ICB_PROBE_TESTS`) uses the existing Metal ICB encoder and a simple texture-free instance shader, comparing ordinary source raster against selected/fallback ICB and outside/empty output. It requires actual physical Metal ICB support, not a CPU fallback. The normal Metal fixture remains at 41 expected readbacks; opt-in adds four raster captures for 45. Authored, not executed. Isolated exact-blob row-packing CPU fixture passed GCC/Clang and ASan/UBSan.
+The opt-in native test `strata_metal_spatium_icb_probe` (enable `NEMI_STRATA_METAL_GPU_TESTS` and `NEMI_SPATIUM_METAL_ICB_PROBE_TESTS`) uses the existing Metal ICB encoder and a simple texture-free instance shader, comparing ordinary source raster against selected/fallback ICB and outside/empty output. It requires actual physical Metal ICB support, not a CPU fallback. The normal Metal fixture remains at 41 expected readbacks; opt-in adds four raster captures for 45. Authored, not executed. Isolated exact-blob row-packing CPU fixture passed GCC/Clang and ASan/UBSan.
 
 ## SPATIUM Stage 29C — Renderer3D Metal PBR ICB probe
 
 `Renderer3D::queueStrataMetalIcbProbe` explicitly queues an independently gated Metal selection after the ordinary `drawModel` and before `render`. The caller retains the staged source, verified selector and probe through the last GPU fence. `StrataSpatialBatchMask::verifiedMetalSelector` borrows the selector only for a matching current-fence receipt. This first tier requires exactly one renderer ModelItem, one seam-certified rigid opaque PBR primitive, the main view, no shadows/reflections/VT/GI/deformation/MACRO/AO replay or special passes, physical Metal GPU ICB, and explicit selection/raster/cost gates. The renderer packs its own exact 36-float row, prepares through its existing pre-pass command generation, binds the existing PBR GPU-instance permutation via a checked pipeline bind, and executes the private ICB only in the main opaque loop. Successful execution replaces the original draw; recoverable refusal falls through to the ordinary item with reset pipeline/material cache. No fallback draw is attempted on unhealthy GPU. Requests expire at view boundaries. Separate prepared/submitted/fallback counters are CPU encode telemetry, not completed GPU evidence.
 
-Opt-in native `strata_metal_spatium_pbr_probe` requires `AIVERSE_STRATA_METAL_GPU_TESTS=ON` and `AIVERSE_SPATIUM_METAL_PBR_PROBE_TESTS=ON`; uses the existing Metal raster fixture with original PBR source, selected ICB and overflow-fallback ICB in separate steady frames, requires actual ICB submission counters and pixel equality. Test-only gates are not production acceptance. Authored, not compiled or executed. No automatic GeometryScene Metal routing or measured Metal cost admission yet.
+Opt-in native `strata_metal_spatium_pbr_probe` requires `NEMI_STRATA_METAL_GPU_TESTS=ON` and `NEMI_SPATIUM_METAL_PBR_PROBE_TESTS=ON`; uses the existing Metal raster fixture with original PBR source, selected ICB and overflow-fallback ICB in separate steady frames, requires actual ICB submission counters and pixel equality. Test-only gates are not production acceptance. Authored, not compiled or executed. No automatic GeometryScene Metal routing or measured Metal cost admission yet.
 
 ## Mesh pages — vertices stream with their indices (5.1.0)
 
@@ -2845,7 +2845,7 @@ Because every page uses the same grid, a border vertex that two pages share
 decodes to the same floats in both. Each field is delta coded against the
 previous record and split into byte planes. Where the writer has the zstd
 encoder, each page is then compressed on its own. Host tool and test builds
-have it; a packaged game enables it with `-DAIVERSE_ZSTD_ENCODER=ON`
+have it; a packaged game enables it with `-DNEMI_ZSTD_ENCODER=ON`
 (`DiskIndexPages::compactCompression()` reports it). Without the encoder the
 planes are stored uncompressed (45 bytes per vertex instead of 60). Every
 build can read both forms.

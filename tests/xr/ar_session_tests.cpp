@@ -1,5 +1,5 @@
 #include "../PresentationAccess.h"
-// AIVERSE XR stage X7: phone AR core — record a synthetic session (floor grows, a wall appears, a plane is merged
+// Nemi XR stage X7: phone AR core — record a synthetic session (floor grows, a wall appears, a plane is merged
 // away), play it back through ArRecording, check change reports, plane filtering, hit tests against
 // outlines, anchors (create on a hit, refine, survive plane removal, destroy), light estimate, the ECS mirror
 // (plane/anchor entities, attached entities following their anchor) and the triangulation.
@@ -10,8 +10,8 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace ax = aiverse::xr;
-using aiverse::Entity;
+namespace ax = nemi::xr;
+using nemi::Entity;
 #define CHECK(x) do { if (!(x)) { std::cerr << "AR session failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool near(double a, double b, double eps = 1e-3) { return std::abs(a - b) <= eps; }
 static bool has(const std::vector<std::uint64_t>& v, std::uint64_t id) { return std::find(v.begin(), v.end(), id) != v.end(); }
@@ -64,7 +64,7 @@ int main() {
     CHECK(backend->recording->frameCount() == 5 && near(backend->recording->length(), 2.0));
     ax::ArSession session(std::move(backend));
     CHECK(session.start());
-    aiverse::World world;
+    nemi::World world;
     ax::ArSceneSync sync;
 
     auto ch = session.update(0.1);
@@ -75,7 +75,7 @@ int main() {
     sync.apply(world, session, ch);
     const Entity floorE = sync.planeEntity(1);
     CHECK(world.alive(floorE) && world.get<ax::ArPlane>(floorE).extentX == 1.0f);
-    CHECK(near(world.get<aiverse::Transform>(floorE).pos.y.toDouble(), -1.2, 1e-4));
+    CHECK(near(world.get<nemi::Transform>(floorE).pos.y.toDouble(), -1.2, 1e-4));
     CHECK(session.update(0.7).empty());  // same frame again: nothing changed
 
     // Hit test straight down over the floor centre.
@@ -92,14 +92,14 @@ int main() {
 
     ch = session.update(1.1);
     CHECK(has(ch.planesUpdated, 1) && has(ch.planesAdded, 2) && has(ch.planesAdded, 3) && ch.anchorsRemoved.empty());
-    aiverse::WorldAccessAudit audit;
+    nemi::WorldAccessAudit audit;
     world.setAccessAudit(&audit);
     sync.apply(world, session, ch);
     world.setAccessAudit(nullptr);
     CHECK(exactPresentationAccess(ax::arSceneSyncAccess(), audit));
     CHECK(world.get<ax::ArPlane>(floorE).extentX == 2.0f && world.alive(sync.planeEntity(2)) && world.alive(sync.anchorEntity(anchorId)));
-    const auto& ct = world.get<aiverse::Transform>(cube);
-    CHECK(near(ct.pos.y.toDouble(), -1.1, 1e-4) && near(ct.pos.z.toDouble(), -1.0, 1e-4) && ct.yaw == aiverse::Real::fromRatio(1, 4));
+    const auto& ct = world.get<nemi::Transform>(cube);
+    CHECK(near(ct.pos.y.toDouble(), -1.1, 1e-4) && near(ct.pos.z.toDouble(), -1.0, 1e-4) && ct.yaw == nemi::Real::fromRatio(1, 4));
     // Now 1.0 m off-centre hits the 2 m floor; the wall answers a forward ray from either side.
     CHECK(session.hitTest({0.9f, 0, -1}, {0, -1, 0}).size() == 1);
     hits = session.hitTest({0, 0, 0}, {0, 0, -1});
@@ -119,7 +119,7 @@ int main() {
     ch = session.update(2.5);
     CHECK(has(ch.planesRemoved, 1) && has(ch.planesRemoved, 3) && ch.anchorsRemoved.empty());
     sync.apply(world, session, ch);
-    CHECK(!world.alive(floorE) && sync.planeEntity(1) == aiverse::kNullEntity && world.alive(sync.anchorEntity(anchorId)));
+    CHECK(!world.alive(floorE) && sync.planeEntity(1) == nemi::kNullEntity && world.alive(sync.anchorEntity(anchorId)));
     CHECK(session.hitTest({0, 0, -1}, {0, -1, 0}).empty());
 
     // Destroying the anchor removes it on the next frame report.
@@ -128,7 +128,7 @@ int main() {
     ch = session.update(2.6);
     CHECK(!session.anchor(anchorId) && has(ch.anchorsRemoved, anchorId));
     sync.apply(world, session, ch);
-    CHECK(!world.alive(anchorE) && sync.anchorEntity(anchorId) == aiverse::kNullEntity);
+    CHECK(!world.alive(anchorE) && sync.anchorEntity(anchorId) == nemi::kNullEntity);
 
     // Plane filtering by config.
     ax::ArSession horizontalOnly(ax::recordedAr(json));
@@ -146,7 +146,7 @@ int main() {
     CHECK(!foreign.start());
 
     // Recording round trip keeps planes, outline and light.
-    const auto round = ax::arFrameFromJson(ax::arFrameToJson(ax::arFrameFromJson(aiverse::Json::parse(json)["frames"][2])));
+    const auto round = ax::arFrameFromJson(ax::arFrameToJson(ax::arFrameFromJson(nemi::Json::parse(json)["frames"][2])));
     CHECK(round.planes.size() == 3 && round.planes[0].polygon.size() == 4 && near(round.planes[0].polygon[1].x, 1.0) && round.light.valid);
 
     // Triangulation: fan over the outline, extent quad without one.

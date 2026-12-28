@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct SparseTerrainLod {
     // Nested intervals: 32,16,8,4 segments, plus a SINGLE flat quad.
@@ -299,4 +299,4 @@ inline TerrainPatch bakeSparseTerrainVisual(
         }
     return patch;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

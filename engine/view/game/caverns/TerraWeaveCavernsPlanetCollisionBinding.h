@@ -3,7 +3,7 @@
 #include "engine/world/TerraWeaveCavernsPlanetBaselineCollision.h"
 #include "TerraWeaveCavernsPlanetNativeOwner.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CavePlanetCollisionBinding {
     using Owner=CavePlanetNativeOwner;
 public:
@@ -167,4 +167,4 @@ private:
     std::shared_ptr<const CavePlanetBodyCutPlan> pending_;
     bool recovery_=false;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

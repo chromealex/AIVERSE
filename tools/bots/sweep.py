@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Bot sweep: play every map of a game with bots in all slots and classify the outcomes.
 
-  python3 tools/bots/sweep.py --headless build/linux-release/aiverse_headless --project templates/skirmish \
+  python3 tools/bots/sweep.py --headless build/linux-release/nemi_headless --project templates/skirmish \
       [--seeds 1,2,3] [--max-seconds 1800] [--maps valley,forest] [--json out.json] [--jobs 2]
 
-Runs aiverse_headless once per map and seed (the headless runner automates every slot with ComputerPlayer) and reports,
+Runs nemi_headless once per map and seed (the headless runner automates every slot with ComputerPlayer) and reports,
 per run: winner, game seconds, commands per slot, checksum, and a class:
   win      - a winner before the limit
   draw     - the simulation ended in a draw

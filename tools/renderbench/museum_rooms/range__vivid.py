@@ -4,7 +4,7 @@ A portrait gallery of four procedural VIVID humans on plinths at eye level, set 
 key light with a cool rim light behind them (2 point lights), a sign in Russian and a plaque per bust;
 two full-body VIVID figures walk a loop in the right half of the front area, stop and turn.
 The humans themselves are built by renderbench at load time (recipe "vivid", apps/renderbench/
-VividHumans.h) from human_edit transactions — the same preset + DNA keys as the aiversemcp
+VividHumans.h) from human_edit transactions — the same preset + DNA keys as the nemimcp
 human_edit tool and the Studio Human Creator (vivid::applyHumanCreatorEdit).
 
 Front area: u 0..12, v -6..6, floor 1.125 m (hall-local y 0), door at u 0, v 0.
@@ -132,10 +132,10 @@ def _scene_path(path, base, scene):
 
 def metahuman_packages(scene=""):
     """MetaHuman packages prepared by tools/renderbench/museum_metahumans.py (never in the repository; a
-    packaged build carries them inside its scene folder): $AIVERSE_MUSEUM_METAHUMANS/index.json ->
+    packaged build carries them inside its scene folder): $NEMI_MUSEUM_METAHUMANS/index.json ->
     [{"name", "model", "materials"?}], ordered by PREFERRED then name. "model" / "materials" come back in
     scene form (see _scene_path), "modelFile" is the absolute file."""
-    folder = os.environ.get("AIVERSE_MUSEUM_METAHUMANS", "")
+    folder = os.environ.get("NEMI_MUSEUM_METAHUMANS", "")
     index = os.path.join(folder, "index.json") if folder else ""
     if not index or not os.path.isfile(index):
         return []
@@ -155,9 +155,9 @@ def metahuman_packages(scene=""):
 
 
 def mocap_clips(scene=""):
-    """Captured walks (museum_mocap.py): $AIVERSE_MUSEUM_MOCAP/index.json -> [{"name", "file", ...}] that
+    """Captured walks (museum_mocap.py): $NEMI_MUSEUM_MOCAP/index.json -> [{"name", "file", ...}] that
     exist; "file" in scene form (see _scene_path)."""
-    folder = os.environ.get("AIVERSE_MUSEUM_MOCAP", "")
+    folder = os.environ.get("NEMI_MUSEUM_MOCAP", "")
     index = os.path.join(folder, "index.json") if folder else ""
     if not index or not os.path.isfile(index):
         return []
@@ -197,7 +197,7 @@ def build(hall, ctx):
     cu, cv = ARC_CENTRE
     packages = metahuman_packages(str(ctx.out))
     if not packages:
-        print("museum: no MetaHuman packages (AIVERSE_MUSEUM_METAHUMANS unset or empty): "
+        print("museum: no MetaHuman packages (NEMI_MUSEUM_METAHUMANS unset or empty): "
               "hall 6 portraits use VIVID procedural humans", file=sys.stderr)
     for k, (hid, title, caption, edit) in enumerate(PORTRAITS):
         a = math.radians(ARC_ANGLES[k])
@@ -239,7 +239,7 @@ def build(hall, ctx):
     sign_lines = list(SIGN[1])
     clips = mocap_clips(str(ctx.out))
     if not clips:
-        print("museum: no mocap clips (AIVERSE_MUSEUM_MOCAP unset or empty): "
+        print("museum: no mocap clips (NEMI_MUSEUM_MOCAP unset or empty): "
               "hall 6 walkers use the MotionWeave generated walk", file=sys.stderr)
     if clips:
         # The walkers move with real motion capture (credit required by the CMU database terms).

@@ -6,7 +6,7 @@
 #include "engine/world/TerraWeaveCavernsTerrainBinding.h"
 #include "engine/render/LumaMixedSceneOwners.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 // Borrow one real native runtime and its paired immutable surface group.
 // Only the canonical TerrainMutationCoordinator resident fallback owns the
@@ -74,4 +74,4 @@ inline std::optional<render::LumaMixedSceneOwner> makeCaveLumaSceneOwner(
     }
     return result;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

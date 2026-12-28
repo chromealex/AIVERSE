@@ -4,7 +4,7 @@
 #include "Internal.h"
 #include "Career.h"
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 
 namespace {
 
@@ -102,4 +102,4 @@ void openCareerApi(Vm& vm) {
     lua_setglobal(L, "career");
 }
 
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct HumanIdleFaceSettings {
     std::uint32_t seed=1;
@@ -245,4 +245,4 @@ inline render::AnimClip humanBustIdleClip(const render::Model& model,int headNod
     return clip;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

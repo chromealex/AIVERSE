@@ -12,7 +12,7 @@
 #include <cstring>
 #include <map>
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 namespace {
 
 struct BrowserCall {
@@ -327,5 +327,5 @@ std::unique_ptr<TlsEngine> createTlsServer(const std::string &, const std::strin
     return nullptr;
 }
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail
 #endif

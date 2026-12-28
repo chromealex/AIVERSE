@@ -10,9 +10,9 @@
 #include "engine/game/GridFieldData.h"
 #include "engine/view/game/GameFieldView.h"
 
-namespace aiverse::game { struct GameScene; }
+namespace nemi::game { struct GameScene; }
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 void registerFieldOps(Workspace& ws);
 
@@ -37,4 +37,4 @@ private:
     uint32_t version_ = 0;
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

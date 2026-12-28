@@ -30,7 +30,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 // ---- Gameplay / AI facade -------------------------------------------------
 
@@ -365,4 +365,4 @@ inline Json buildingModuleSandboxJson(const BuildingModuleSandboxResult& r){
     return out;
 }
 
-} // namespace aiverse::building
+} // namespace nemi::building

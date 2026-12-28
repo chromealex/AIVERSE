@@ -9,13 +9,13 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 static void check(bool ok, const char* what) {
     if (!ok) throw std::runtime_error(what);
 }
 
 int main() {
-    check(std::string(spectra::kName)=="AIVERSE SpectraFX","public SpectraFX identity");
+    check(std::string(spectra::kName)=="Nemi SpectraFX","public SpectraFX identity");
     const Json base = Json::parse(R"JSON({
       "version": 1,
       "parameters": {

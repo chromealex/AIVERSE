@@ -4,7 +4,7 @@
 #include "TextureGraphPassSchedule.h"
 #include <limits>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 struct MaterializedDagPlan {
     PassSchedule schedule;
     std::vector<size_t> outputSlots; // caller target order, including duplicates
@@ -66,4 +66,4 @@ inline MaterializedDagPlan lowerDagSlots(
     if(!validPassSchedule(schedule,budget))throw std::logic_error("invalid lowered pass schedule");
     return result;
 }
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

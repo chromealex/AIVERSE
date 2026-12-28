@@ -4,12 +4,12 @@
   "provides": ["ads"],
   "android": {
     "java": "android/java",
-    "classes": { "applovin": "com.aiverse.plugins.AppLovinMaxPlugin" },
+    "classes": { "applovin": "software.nemi.plugins.AppLovinMaxPlugin" },
     "dependencies": ["com.applovin:applovin-sdk:13.6.3", "com.google.android.gms:play-services-ads-identifier:18.1.0"]
   },
   "ios": {
     "sources": ["ios/*.mm"],
-    "classes": { "applovin": "AiverseAppLovinMaxPlugin" },
+    "classes": { "applovin": "NemiAppLovinMaxPlugin" },
     "pods": ["pod 'AppLovinSDK', '13.6.3'"],
     "skAdNetworks": ["ludvb6z3bs"]
   }

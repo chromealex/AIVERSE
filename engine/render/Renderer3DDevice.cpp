@@ -20,7 +20,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 bool Renderer3D::mobileGlslBackend(const gfx::Device& dev) {
     return detail::mobileGlslBackend(dev);
@@ -33,7 +33,7 @@ bool Renderer3D::vsmBackend(const gfx::Device& dev) {
 }
 
 ShadowQuality Renderer3D::defaultQualityFor(const gfx::Device& dev, bool mobile) {
-    if (const char* q = std::getenv("AIVERSE_SHADOWS")) { // testing override: off|low|medium|high
+    if (const char* q = std::getenv("NEMI_SHADOWS")) { // testing override: off|low|medium|high
         std::string v = q;
         return v == "off" ? ShadowQuality::Off : v == "low" ? ShadowQuality::Low : v == "high" ? ShadowQuality::High : ShadowQuality::Medium;
     }
@@ -71,7 +71,7 @@ bool Renderer3D::init(gfx::Device& dev) {
         initialized = [&]() -> bool {
             gfx::ShaderDesc ls; ls.glslVertex = shaders::kLitVS; ls.glslFragment = shaders::kLitFS; ls.msl = shaders::kLitMSL;
             // Explicit read-only water inspection; no scene/material mutation.
-            const char* diagnostic=std::getenv("AIVERSE_NEREID_DIAGNOSTIC");
+            const char* diagnostic=std::getenv("NEMI_NEREID_DIAGNOSTIC");
             const int diagnosticMode=diagnostic && std::string(diagnostic)=="depth"?1:
                 diagnostic && std::string(diagnostic)=="coefficients"?2:
                 diagnostic && std::string(diagnostic)=="basecolor"?3:
@@ -80,7 +80,7 @@ bool Renderer3D::init(gfx::Device& dev) {
                 diagnostic && std::string(diagnostic)=="flow"?6:0;
             std::string diagnosticGlsl,diagnosticMsl;
             if(diagnosticMode){
-                const auto prefix="#define AIVERSE_NEREID_DIAGNOSTIC "+std::to_string(diagnosticMode)+"\n";
+                const auto prefix="#define NEMI_NEREID_DIAGNOSTIC "+std::to_string(diagnosticMode)+"\n";
                 diagnosticGlsl=prefix+ls.glslFragment;diagnosticMsl=prefix+ls.msl;
                 ls.glslFragment=diagnosticGlsl.c_str();ls.msl=diagnosticMsl.c_str();
             }
@@ -104,7 +104,7 @@ bool Renderer3D::init(gfx::Device& dev) {
             litPipe_ = dev.createPipeline(mp);
             mp.blend = gfx::BlendMode::Alpha; mp.depthWrite = false;
             litBlendPipe_ = dev.createPipeline(mp);
-            const char* captureMode=std::getenv("AIVERSE_NEREID_CAPTURE_OPT");
+            const char* captureMode=std::getenv("NEMI_NEREID_CAPTURE_OPT");
             sceneCapture_.captureDecision_=chooseNereidCaptureForDevice(
                 parseNereidWaveLodMode(captureMode?captureMode:""),
                 mobileGlslBackend(dev),diagnosticMode!=0,dev.info().name);
@@ -197,7 +197,7 @@ void Renderer3D::setShadowQuality(ShadowQuality q) {
     int size=q==ShadowQuality::High?sunShadow_.highShadowSize_:
              q==ShadowQuality::Medium?1536:1024;
     if(q==ShadowQuality::Off)size=0;
-    static const int sizeOverride=[]{const char* e=std::getenv("AIVERSE_SHADOW_SIZE");return e?std::atoi(e):0;}();
+    static const int sizeOverride=[]{const char* e=std::getenv("NEMI_SHADOW_SIZE");return e?std::atoi(e):0;}();
     if(size>0 && sizeOverride>=256)size=std::min(sizeOverride,4096);   // testing
     if(size==sunShadow_.shadowSize_ && sunShadow_.shadowMap_.valid()) {
         sunShadow_.quality_=q;return;
@@ -440,7 +440,7 @@ void Renderer3D::closeSections() {
     section(nullptr);
     if (dev_) dev_->setGpuPassLabel("frame");
     double total = 0; for (const auto& s : renderSections_) total += s.ms;
-    static const double slow = [] { const char* e = std::getenv("AIVERSE_RENDER_SLOW_MS"); const double v = e ? std::atof(e) : 100.0; return v > 0 ? v : 100.0; }();
+    static const double slow = [] { const char* e = std::getenv("NEMI_RENDER_SLOW_MS"); const double v = e ? std::atof(e) : 100.0; return v > 0 ? v : 100.0; }();
     if (total < slow) return;
     std::string line;
     char buf[96];
@@ -454,4 +454,4 @@ void Renderer3D::closeSections() {
     std::fprintf(timingStream, "[render] slow frame: %.1f ms CPU in render/resolve: %s\n", total, line.c_str());
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

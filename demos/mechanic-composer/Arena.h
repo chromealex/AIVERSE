@@ -6,7 +6,7 @@
 #include <array>
 #include <memory>
 
-namespace aiverse::composerdemo {
+namespace nemi::composerdemo {
 struct Body {                              // a unit between two ticks, metres from the centre of the field
     std::string type;
     demo::float3 at{};
@@ -51,4 +51,4 @@ private:
     int shown_ = 0;
     double clock_ = 0, rest_ = 0;
 };
-} // namespace aiverse::composerdemo
+} // namespace nemi::composerdemo

@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <climits>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 inline std::unique_ptr<terraweave::TerraWeaveHorizonScene>
 horizonSceneFromManifest(
@@ -192,4 +192,4 @@ horizonSceneFromManifest(
     return scene;
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

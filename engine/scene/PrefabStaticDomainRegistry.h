@@ -1,4 +1,4 @@
-// Multi-domain immutable prefab configuration composition for AIVERSE.
+// Multi-domain immutable prefab configuration composition for Nemi.
 // Multiple independent config types (weapon/AI/inventory/etc) are assigned
 // to one SceneAsset prefab while each static value is shared globally.
 // Stable domain-key ordering, preflight before any Entity mutation and
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::scene {
+namespace nemi::scene {
 
 // Owner-thread registration and use. Not an ECS system and never stores
 // mutable T configuration inside an Entity. The domain list is frozen at
@@ -206,4 +206,4 @@ private:
     bool sealed_=false;
 };
 
-} // namespace aiverse::scene
+} // namespace nemi::scene

@@ -1,4 +1,4 @@
 #include "PlanetDemoModule.h"
-std::unique_ptr<aiverse::game::NativeModule> createWorldProcessesModule() {
-    return aiverse::examples::planet_processes::create();
+std::unique_ptr<nemi::game::NativeModule> createWorldProcessesModule() {
+    return nemi::examples::planet_processes::create();
 }

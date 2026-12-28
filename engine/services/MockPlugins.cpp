@@ -1,11 +1,11 @@
 // Desktop stand-ins for store and ad SDKs, so purchase and ad flows can be built and tested without
-// a phone. The bridge registers one when game.json "plugins" lists it (or AIVERSE_MOCK_PLUGINS=1);
-// packaged builds leave this file out unless the game lists a mock (CMake AIVERSE_MOCK_PLUGINS).
+// a phone. The bridge registers one when game.json "plugins" lists it (or NEMI_MOCK_PLUGINS=1);
+// packaged builds leave this file out unless the game lists a mock (CMake NEMI_MOCK_PLUGINS).
 //
-//   AIVERSE_MOCK_STORE = purchased (default) | pending | cancelled | failed   — outcome of purchase()
-//   AIVERSE_MOCK_ADS   = ok (default) | noreward | fail                        — outcome of show()
-//   AIVERSE_MOCK_ATT   = authorized (default) | denied | restricted           — answer to the ATT prompt
-//   AIVERSE_MOCK_ANALYTICS_LOG = file                                         — mock-analytics appends every call
+//   NEMI_MOCK_STORE = purchased (default) | pending | cancelled | failed   — outcome of purchase()
+//   NEMI_MOCK_ADS   = ok (default) | noreward | fail                        — outcome of show()
+//   NEMI_MOCK_ATT   = authorized (default) | denied | restricted           — answer to the ATT prompt
+//   NEMI_MOCK_ANALYTICS_LOG = file                                         — mock-analytics appends every call
 #include "MockPlugins.h"
 
 #include "engine/platform/PluginJson.h"
@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::services {
+namespace nemi::services {
 namespace {
 namespace json = plugins::json;
 
@@ -51,7 +51,7 @@ public:
             return;
         }
         if (method == "purchase") {
-            std::string outcome = env("AIVERSE_MOCK_STORE", "purchased");
+            std::string outcome = env("NEMI_MOCK_STORE", "purchased");
             if (outcome == "cancelled") { reply.fail("cancelled"); return; }
             if (outcome == "failed") { reply.fail("mock store: payment declined"); return; }
             json::Value p = json::Value::object();
@@ -111,7 +111,7 @@ public:
         if (method == "load") { plugins::emit("mock-ads", "loaded", json::dump(ev)); reply.ok(); return; }
         if (method == "banner") { reply.ok(); return; }
         if (method == "show") {
-            std::string outcome = env("AIVERSE_MOCK_ADS", "ok");
+            std::string outcome = env("NEMI_MOCK_ADS", "ok");
             if (outcome == "fail") { reply.fail("mock ads: no fill"); return; }
             plugins::emit("mock-ads", "app.pause", "{}");
             plugins::emit("mock-ads", "opened", json::dump(ev));
@@ -130,7 +130,7 @@ std::mutex& analyticsMutex() { static std::mutex m; return m; }
 std::vector<std::string>& analyticsLog() { static std::vector<std::string> v; return v; }
 
 // Records every analytics call as "method {args}" (mockAnalyticsLog), and appends it to the file named
-// by AIVERSE_MOCK_ANALYTICS_LOG, so a desktop run shows exactly what a phone build would send.
+// by NEMI_MOCK_ANALYTICS_LOG, so a desktop run shows exactly what a phone build would send.
 class MockAnalytics : public plugins::NativePlugin {
 public:
     void call(const std::string& method, const std::string& args, plugins::Reply reply) override {
@@ -140,12 +140,12 @@ public:
             std::lock_guard<std::mutex> l(analyticsMutex());
             analyticsLog().push_back(line);
         }
-        if (const char* path = std::getenv("AIVERSE_MOCK_ANALYTICS_LOG"); path && *path) {
+        if (const char* path = std::getenv("NEMI_MOCK_ANALYTICS_LOG"); path && *path) {
             if (FILE* f = std::fopen(path, "a")) { std::fprintf(f, "%s\n", line.c_str()); std::fclose(f); }
         }
-        if (method == "deferredLink") { // AIVERSE_MOCK_DEFERRED_LINK: pretend the install came from this ad link
+        if (method == "deferredLink") { // NEMI_MOCK_DEFERRED_LINK: pretend the install came from this ad link
             json::Value o = json::Value::object();
-            if (const char* url = std::getenv("AIVERSE_MOCK_DEFERRED_LINK"); url && *url) o.set("url", json::Value::string(url));
+            if (const char* url = std::getenv("NEMI_MOCK_DEFERRED_LINK"); url && *url) o.set("url", json::Value::string(url));
             reply.ok(json::dump(o));
             return;
         }
@@ -154,7 +154,7 @@ public:
 };
 
 // iOS App Tracking Transparency stand-in: the status starts "notDetermined"; the prompt answers
-// AIVERSE_MOCK_ATT (authorized by default, or denied / restricted). Config "prompt": "ready" asks by
+// NEMI_MOCK_ATT (authorized by default, or denied / restricted). Config "prompt": "ready" asks by
 // itself on the first interactive frame and sends the answer as a "status" event, like the real plugin.
 class MockAtt : public plugins::NativePlugin {
 public:
@@ -174,7 +174,7 @@ private:
     void ask() {
         std::lock_guard<std::mutex> l(m_);
         if (status_ != "notDetermined") return; // iOS shows the prompt once per install
-        status_ = env("AIVERSE_MOCK_ATT", "authorized");
+        status_ = env("NEMI_MOCK_ATT", "authorized");
         ++prompts_;
     }
     std::string statusJson() {
@@ -209,4 +209,4 @@ void registerMockPlugins() {
     for (const char* n : kMockPlugins) registerMockPlugin(n);
 }
 
-} // namespace aiverse::services
+} // namespace nemi::services

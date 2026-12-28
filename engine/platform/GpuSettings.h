@@ -3,7 +3,7 @@
 //   "gpu": "high-performance" | "low-power" | "system"                 // every platform
 //   "gpu": {"windows": "high-performance", "macos": "low-power"}      // per platform, others keep the default
 //
-// Shared by the platform layer, aiversebuild (CMake AIVERSE_GPU_PREFERENCE), the editor op gpu_preference (MCP)
+// Shared by the platform layer, nemibuild (CMake NEMI_GPU_PREFERENCE), the editor op gpu_preference (MCP)
 // and Studio's Build window. Without the key: high-performance.
 #pragma once
 #include "engine/data/Json.h"
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 inline constexpr const char* kGpuPlatforms[] = {"windows", "linux", "macos", "web"};   // the rest has one GPU
 inline bool gpuPlatformValid(const std::string& p) {
@@ -59,4 +59,4 @@ inline Json withGpuPreference(const Json& game, const std::string& platform, gfx
     return first == gfx::GpuPreference::HighPerformance ? Json() : Json::string(gfx::gpuPreferenceName(first));
 }
 
-} // namespace aiverse::platform
+} // namespace nemi::platform

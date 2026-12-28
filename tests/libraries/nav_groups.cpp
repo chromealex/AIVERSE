@@ -9,8 +9,8 @@
 #include <cstdlib>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::nav;
+using namespace nemi;
+using namespace nemi::nav;
 
 namespace {
 int failures = 0;
@@ -93,7 +93,7 @@ int main() {
             check(formationSlot(point, formationMarchFrame(d), off) == former, "formation slot " + std::to_string(i));
         }
         const Vec3 s = formationSlot3D({}, Real::fromRatio(1, 4), Real{}, {Real{}, Real{}, Real::fromInt(2)});
-        check(aiverse::test::realNear(s.x, Real::fromInt(2), 1e-12) && aiverse::test::realNear(s.z, Real{}, 1e-12), "3D slot quarter-turn yaw");
+        check(nemi::test::realNear(s.x, Real::fromInt(2), 1e-12) && nemi::test::realNear(s.z, Real{}, 1e-12), "3D slot quarter-turn yaw");
         std::printf("formations: %zu offsets equal the former engine code; slots equal\n", compared);
     }
     // ---- flocking

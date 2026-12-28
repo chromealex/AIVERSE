@@ -1,4 +1,4 @@
-// AIVERSE XR stage X9b: the WebXR host glue end to end in a real browser (headless Chromium) with a mocked
+// Nemi XR stage X9b: the WebXR host glue end to end in a real browser (headless Chromium) with a mocked
 // navigator.xr — EM_JS install, isSessionSupported, session start pausing the window loop, XR frames copied into
 // the heap, decoded into XrInput / InputFlow and ArBackend, views and the layer framebuffer name, present(),
 // session end resuming the window loop. Built with Emscripten by tests/xr/web/build.sh; driven by run.mjs.
@@ -8,18 +8,18 @@
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
-namespace ei = aiverse::lib::gameplay::inputflow;
-namespace wx = aiverse::platform::webxr;
+namespace ei = nemi::lib::gameplay::inputflow;
+namespace wx = nemi::platform::webxr;
 
 namespace {
 ei::InputFlow g_input;
 ei::XrInput* g_xr = nullptr;
-aiverse::xr::ArBackend g_ar;
+nemi::xr::ArBackend g_ar;
 int g_windowFrames = 0, g_xrFrames = 0, g_views = 0, g_framebuffer = -1, g_presentOk = 0, g_useRight = 0, g_screen = 0, g_planes = 0;
 int g_blits = 0;
 }
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 // The test has no gfx device: count blits and keep the destination the host asked for.
 bool blitGlColorToFramebuffer(Device&, TextureHandle, unsigned framebuffer, int, int, int w, int h) {
     g_framebuffer = int(framebuffer);
@@ -28,7 +28,7 @@ bool blitGlColorToFramebuffer(Device&, TextureHandle, unsigned framebuffer, int,
 }
 }
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 void runWebFrame() {
     ++g_xrFrames;
     g_input.update(1.0f / 72);
@@ -36,10 +36,10 @@ void runWebFrame() {
     g_useRight = s ? int(s->value.x * 100 + 0.5f) : -1;
     g_views = int(wx::views().size());
     g_screen = int(wx::decoded().screen.size());
-    aiverse::xr::ArFrame f;
-    if (aiverse::xr::pollAr(g_ar, 0, f)) g_planes = int(f.planes.size());
-    std::vector<aiverse::gfx::TextureHandle> targets(wx::views().size());
-    g_presentOk = wx::present(*reinterpret_cast<aiverse::gfx::Device*>(&g_input), targets) ? 1 : 0;  // device unused by the stub
+    nemi::xr::ArFrame f;
+    if (nemi::xr::pollAr(g_ar, 0, f)) g_planes = int(f.planes.size());
+    std::vector<nemi::gfx::TextureHandle> targets(wx::views().size());
+    g_presentOk = wx::present(*reinterpret_cast<nemi::gfx::Device*>(&g_input), targets) ? 1 : 0;  // device unused by the stub
 }
 }
 
@@ -76,7 +76,7 @@ int main() {
     if (ctx <= 0) { emscripten_log(EM_LOG_ERROR, "no WebGL2"); return 1; }
     emscripten_webgl_make_context_current(ctx);
     std::string err;
-    aiverse::platform::inputflow_config::installAsset(g_input, aiverse::platform::inputflow_presets::xrReference(), &err);
+    nemi::platform::inputflow_config::installAsset(g_input, nemi::platform::inputflow_presets::xrReference(), &err);
     g_xr = new ei::XrInput(g_input);
     wx::attachInput(g_xr);
     wx::attachAr(&g_ar);

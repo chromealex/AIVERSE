@@ -8,13 +8,13 @@ const assert = require("node:assert/strict"), { chromium } = require("playwright
     const page = await browser.newPage(options), errors = []; page.setDefaultTimeout(150000); page.on("pageerror", e => errors.push(e.message));
     await page.goto(url + "?lang=" + lang); if (name !== "grove") await page.click("#" + name);
     const game = page.frameLocator("#game"), frame = async () => { for (;;) { const f = page.frames().find(f => f.url().includes("/" + name + ".html")); if (f) return f; await page.waitForTimeout(50); } };
-    const f = await frame(); await f.waitForFunction(() => document.body?.dataset.ready || globalThis.AIVERSE?.errors.length);
+    const f = await frame(); await f.waitForFunction(() => document.body?.dataset.ready || globalThis.NEMI?.errors.length);
     assert.equal(await game.locator(".panel h1").textContent(), title); assert.equal(await page.getAttribute("#" + name, "aria-pressed"), "true");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the page is wider than the window");
     await page.screenshot({ path: `${frames}/${name}-${lang}.png` });
-    await game.locator(".panel button").click(); await f.waitForFunction(() => AIVERSE.game.running && AIVERSE.game.ticks > 60);
+    await game.locator(".panel button").click(); await f.waitForFunction(() => NEMI.game.running && NEMI.game.ticks > 60);
     await page.screenshot({ path: `${frames}/${name}-${lang}-play.png` });
-    assert.deepEqual([errors, await f.evaluate(() => AIVERSE.errors.map(String))], [[], []]); await page.close(); console.log("ok", name, lang);
+    assert.deepEqual([errors, await f.evaluate(() => NEMI.errors.map(String))], [[], []]); await page.close(); console.log("ok", name, lang);
   };
   const wide = { viewport: { width: 960, height: 640 } };
   await Promise.all([visit("grove", "en", "Crystal grove", wide), visit("tower", "ru", "Сбей башни", wide)]);

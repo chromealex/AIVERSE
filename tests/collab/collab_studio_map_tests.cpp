@@ -15,11 +15,11 @@
 #include <random>
 #include "tests/TestCheck.h"
 
-using namespace aiverse;
-using namespace aiverse::editor;
-using aiverse::editor::MapCollabSession;
+using namespace nemi;
+using namespace nemi::editor;
+using nemi::editor::MapCollabSession;
 
-#define CHECK AIVERSE_TEST_CHECK
+#define CHECK NEMI_TEST_CHECK
 
 namespace {
 bool sameGrids(const MapData& a, const MapData& b) {
@@ -190,9 +190,9 @@ void testFilesUnit() {
     CHECK(!CollabProjectFiles::shareablePath("content/../game.json") && !CollabProjectFiles::shareablePath("content/.hidden/a.json"));
     CHECK(!CollabProjectFiles::shareablePath("rules.json") && !CollabProjectFiles::shareablePath("content/a.png"));
     CHECK(!CollabProjectFiles::shareablePath("content/a\\b.json") && !CollabProjectFiles::shareablePath("content//a.json"));
-    CHECK(!CollabProjectFiles::shareablePath("content/c:/a.json") && !CollabProjectFiles::shareablePath("content/.aiverse-collab-a.json.tmp"));
+    CHECK(!CollabProjectFiles::shareablePath("content/c:/a.json") && !CollabProjectFiles::shareablePath("content/.nemi-collab-a.json.tmp"));
 
-    const fs::path root = fs::temp_directory_path() / ("aiverse-collab-files-" + std::to_string(std::random_device{}()));
+    const fs::path root = fs::temp_directory_path() / ("nemi-collab-files-" + std::to_string(std::random_device{}()));
     fs::remove_all(root);
     writeFile(root / "content/a.json", R"({"x":1})");
     writeFile(root / "content/sub/b.json", R"({"list":[1,2]})");
@@ -263,7 +263,7 @@ void testFilesUnit() {
 }
 
 void testFilesTwoStudios() {
-    const fs::path base = fs::temp_directory_path() / ("aiverse-collab-two-" + std::to_string(std::random_device{}()));
+    const fs::path base = fs::temp_directory_path() / ("nemi-collab-two-" + std::to_string(std::random_device{}()));
     const fs::path hostDir = base / "host", guestDir = base / "guest";
     fs::remove_all(base);
     writeFile(hostDir / "content/materials/stone.json", R"({"name":"Stone","roughness":0.8,"color":[0.5,0.5,0.5]})");

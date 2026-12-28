@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::place {
+namespace nemi::place {
 namespace {
 constexpr uint8_t kMagic0 = 'P', kMagic1 = 'L';
 constexpr uint8_t kHello = 'H', kChallenge = 'C', kProof = 'P', kAdmit = 'A', kReject = 'R';

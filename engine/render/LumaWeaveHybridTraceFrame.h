@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridBackendPolicy.h"
 #include "LumaWeaveHybridEvidenceFusion.h"
 #include "LumaWeaveHybridMaterialQuery.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridTraceFrameBuffers {
  HybridLightingBuffer rays,nativeHits,evidence,fused;
 };

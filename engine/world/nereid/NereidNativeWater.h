@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct NativeWaterPipelineConfig {
     bool enableGeometry=false;
@@ -94,4 +94,4 @@ inline std::vector<Entity> spawnNativeWaterBodies(
     }
     return result;
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

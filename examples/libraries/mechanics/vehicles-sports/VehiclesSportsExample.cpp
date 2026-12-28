@@ -3,22 +3,22 @@
 // checkpoints/laps/positions, race bots with overtaking and rubber band) and a 3v3 arcade football match
 // (possession, passes, shots, tackles/fouls, restarts, periods with stoppage, golden goal, positioning bots).
 // Both simulations save every record mid-run, continue from the loaded copies and print a final hash.
-// Usage: aiverse_vehicles_sports_example <data dir with vehicles.json, sports.json, settings.json>
+// Usage: nemi_vehicles_sports_example <data dir with vehicles.json, sports.json, settings.json>
 #include "engine/mechanics/VehicleConfigured.h"
 #include "engine/mechanics/VehicleData.h"
 #include "engine/mechanics/VehiclePersistence.h"
-#include <aiverselib/mechanics/SportsConfigured.h>
-#include <aiverselib/mechanics/SportsData.h>
-#include <aiverselib/mechanics/SportsPersistence.h>
+#include <nemilib/mechanics/SportsConfigured.h>
+#include <nemilib/mechanics/SportsData.h>
+#include <nemilib/mechanics/SportsPersistence.h>
 #include <cinttypes>
 #include <cstdio>
 #include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
-using namespace aiverse;
-using namespace aiverse::lib;
-using namespace aiverse::lib::mechanics;
+using namespace nemi;
+using namespace nemi::lib;
+using namespace nemi::lib::mechanics;
 namespace {
 void require(bool ok,const char* what){if(!ok)throw std::runtime_error(what);}
 template<class T> T roundtrip(const T& value){T copy;require(load(save(value),copy),"record failed to load");return copy;}

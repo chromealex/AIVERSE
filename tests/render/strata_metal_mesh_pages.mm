@@ -13,12 +13,12 @@
 #include <cstdio>
 #include <thread>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string& out){out.clear();return false;}
 }
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 
 // Render the same square at root and leaf resolution. Both child pages
 // must be reloaded after every eviction, including their rebased indices.

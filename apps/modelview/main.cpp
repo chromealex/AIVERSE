@@ -1,15 +1,15 @@
-// aiverse_modelview: look at models the way the game renders them (materials, shadows, skinning,
+// nemi_modelview: look at models the way the game renders them (materials, shadows, skinning,
 // clips, variants, team colours, quality tiers). For artists checking an export and for CI
 // screenshots of the model pipeline.
 //
-//   aiverse_modelview a.glb b.gltf@Walk c.obj [--clip Walk] [--time 0.4] [--variant winter] [--baked]
+//   nemi_modelview a.glb b.gltf@Walk c.obj [--clip Walk] [--time 0.4] [--variant winter] [--baked]
 //                 [--team 0.9,0.2,0.2] [--quality low|medium|high] [--height 1.5] [--native] [--distance 6]
 //                 [--yaw 20] [--pitch 30] [--spacing 2.2]
 //                 [--lod-report] [--no-lod] [--lod-fade 0.15] [--shadows off|low|medium|high] [--detail-shadows] [--sun-dir x,y,z]
 //   file@Clip plays that clip on that instance. Keys: Space next clip, Q quality, V variant,
-//   P pause, T team colour; drag to orbit, wheel to zoom. AIVERSE_SCREENSHOT works as in the client.
+//   P pause, T team colour; drag to orbit, wheel to zoom. NEMI_SCREENSHOT works as in the client.
 //
-//   aiverse_modelview --game templates/showcase [--types footman,catapult] [--start 4] [--fixed-dt 0.016]
+//   nemi_modelview --game templates/showcase [--types footman,catapult] [--start 4] [--fixed-dt 0.016]
 //   gallery: every type of the game through the game's own view (view blocks, overrides,
 //   procedural animation), cycling idle -> move -> attack -> death -> respawn.
 #include "../../engine/platform/Platform.h"
@@ -46,12 +46,12 @@
 #include <span>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 
-using Imported = ::aiverse::view::ImportedAttachmentAuthoring;
+using Imported = ::nemi::view::ImportedAttachmentAuthoring;
 struct AttachmentSpec {
     std::string modelSource;
     std::string socketName;
@@ -71,7 +71,7 @@ struct Instance {
     std::vector<mat4> world;
     int clip = -1, variant = -1;
     mat4 fix;
-    ::aiverse::view::AppearanceAssetRegistry::Snapshot publishedAppearance;
+    ::nemi::view::AppearanceAssetRegistry::Snapshot publishedAppearance;
     Imported::Compiled compiledAttachments;
     bool attachmentsReady=false;
     std::string lastAttachmentError;
@@ -81,15 +81,15 @@ struct Instance {
 // provider that created them until a GPU completion proof permits retirement.
 struct NativeAttachmentGeneration {
     World world;
-    std::unique_ptr<::aiverse::view::SceneAttachmentHost> scenes;
-    ::aiverse::view::AnimatedSceneAttachmentSources animations;
+    std::unique_ptr<::nemi::view::SceneAttachmentHost> scenes;
+    ::nemi::view::AnimatedSceneAttachmentSources animations;
     // Host-owned live overrides, distinct from immutable Graph defaults.
     std::map<std::pair<size_t,std::string>,render::AnimationParameters>
         parameterOverrides;
     std::vector<std::map<std::string,
-        ::aiverse::view::AppearanceAssetRegistry::Snapshot>> childGraphs;
+        ::nemi::view::AppearanceAssetRegistry::Snapshot>> childGraphs;
     NativeAttachmentGeneration()
-        : scenes(std::make_unique<::aiverse::view::SceneAttachmentHost>(world)) {}
+        : scenes(std::make_unique<::nemi::view::SceneAttachmentHost>(world)) {}
     void clear() {
         animations.clear();
         scenes->clear();
@@ -101,7 +101,7 @@ struct NativeAttachmentGeneration {
 
 struct RetiredNativeScene {
     std::unique_ptr<ModelAssetProvider> provider;
-    std::unique_ptr<::aiverse::view::AppearanceAssetRegistry> appearances;
+    std::unique_ptr<::nemi::view::AppearanceAssetRegistry> appearances;
     std::vector<Instance> instances;
     std::unique_ptr<NativeAttachmentGeneration> generation;
 };
@@ -156,16 +156,16 @@ struct Viewer {
     std::map<std::string, std::unique_ptr<Model>> models;
     std::unique_ptr<ModelAssetProvider> nativeModels=
         std::make_unique<ModelAssetProvider>();
-    std::unique_ptr<::aiverse::view::AppearanceAssetRegistry> attachmentsRegistry=
-        std::make_unique<::aiverse::view::AppearanceAssetRegistry>();
+    std::unique_ptr<::nemi::view::AppearanceAssetRegistry> attachmentsRegistry=
+        std::make_unique<::nemi::view::AppearanceAssetRegistry>();
     std::vector<std::unique_ptr<RetiredNativeScene>> retiredNativeScenes;
     static constexpr size_t kRetiredNativeLimit=8;
     bool reimportRequested=false, watchModelFiles=false;
     double watchElapsed=0.;
     std::map<std::string,std::filesystem::file_time_type> sourceStamps;
     std::string nativeReloadError;
-    ::aiverse::View attachmentView; // compose borrowed precomputed poses only
-    ::aiverse::View animatedChildView; // graphless independently evaluated poses
+    ::nemi::View attachmentView; // compose borrowed precomputed poses only
+    ::nemi::View animatedChildView; // graphless independently evaluated poses
     std::unique_ptr<NativeAttachmentGeneration> attachmentGeneration;
     std::vector<AttachmentSpec> attachmentSpecs;
     std::string attachmentConfigPath;
@@ -209,7 +209,7 @@ struct Viewer {
         if (length(sunDirection)>0.f) r3d.lighting.sunDir=sunDirection;
         // Share the runtime's opt-in HDR sampling contract. Keep the HUD and
         // input coordinates at output size even when the scene is supersampled.
-        if (macro::rasterSamplingRateFromString(std::getenv("AIVERSE_MACRO_SSAA")) > 1) {
+        if (macro::rasterSamplingRateFromString(std::getenv("NEMI_MACRO_SSAA")) > 1) {
             rasterPreview = std::make_unique<Prisma>();
             if (rasterPreview->init(d)) {
                 PrismaSettings settings;
@@ -410,8 +410,8 @@ struct Viewer {
         std::string contents;
         if(!readFile(attachmentConfigPath,contents))return; // new file
         try {
-            ::aiverse::view::AttachmentLayout document;
-            ::aiverse::view::AttachmentLayoutCodec::read(
+            ::nemi::view::AttachmentLayout document;
+            ::nemi::view::AttachmentLayoutCodec::read(
                 Json::parse(contents),document);
             std::vector<AttachmentSpec> fromFile;
             fromFile.reserve(document.attachments.size()+attachmentSpecs.size());
@@ -432,7 +432,7 @@ struct Viewer {
             if(attachmentConfigPath.empty())
                 attachmentConfigPath=files.empty()?"attachments.json":
                     files.front().first+".attachments.json";
-            ::aiverse::view::AttachmentLayout document;
+            ::nemi::view::AttachmentLayout document;
             document.parent=files.empty()?std::string{}:files.front().first;
             for(const auto& entry:attachmentSpecs)
                 document.attachments.push_back({
@@ -441,7 +441,7 @@ struct Viewer {
                     entry.animated,entry.animationGraph});
             // Validate duplicate authored IDs and transform matrices BEFORE
             // opening/truncating a previously valid on-disk layout file.
-            const auto root=::aiverse::view::AttachmentLayoutCodec::write(document);
+            const auto root=::nemi::view::AttachmentLayoutCodec::write(document);
             std::ofstream file(attachmentConfigPath,std::ios::binary|std::ios::trunc);
             if(!file || !(file<<root.dump(2)))
                 log.push_back("failed to save attachment config: "+attachmentConfigPath);
@@ -456,28 +456,28 @@ struct Viewer {
     // genre-neutral API. No live instance is mutated before all entries pass.
     bool buildAttachmentLayout(
             ModelAssetProvider& provider,
-            ::aiverse::view::AppearanceAssetRegistry& registry,
+            ::nemi::view::AppearanceAssetRegistry& registry,
             std::vector<Instance>& actors,
             std::unique_ptr<NativeAttachmentGeneration>& outputGeneration,
             std::string& error) {
         std::vector<Imported::Compiled> staged;
-        std::vector<::aiverse::view::AppearanceAssetRegistry::Snapshot> parents;
+        std::vector<::nemi::view::AppearanceAssetRegistry::Snapshot> parents;
         staged.reserve(actors.size());
         parents.reserve(actors.size());
-        std::map<std::string,::aiverse::view::AppearanceAssetRegistry::Snapshot> children;
+        std::map<std::string,::nemi::view::AppearanceAssetRegistry::Snapshot> children;
         auto generation=std::make_unique<NativeAttachmentGeneration>();
         generation->childGraphs.resize(actors.size());
         try {
             // Authoring identity/affine validation happens BEFORE any GPU
             // import, including disabled entries and duplicate stable IDs.
-            ::aiverse::view::AttachmentLayout check;
+            ::nemi::view::AttachmentLayout check;
             check.parent=files.empty()?std::string{}:files.front().first;
             for(const auto& child:attachmentSpecs)
                 check.attachments.push_back({
                     child.modelSource,child.socketName,child.enabled,
                     child.local,child.childWorld,child.id,
                     child.animated,child.animationGraph});
-            (void)::aiverse::view::AttachmentLayoutCodec::write(check);
+            (void)::nemi::view::AttachmentLayoutCodec::write(check);
             // Animated child sources are intentionally excluded from static
             // parent sockets. Their graph clocks belong to this generation.
             // Import every real child Model before taking any source read
@@ -488,8 +488,8 @@ struct Viewer {
                     throw std::invalid_argument(
                         "attachment needs a Model file and named socket");
                 if(entry.animated || children.count(entry.modelSource))continue;
-                ::aiverse::view::AppearanceAssetRegistry::Snapshot published;
-                ::aiverse::view::AppearanceAssetRegistry::Request request;
+                ::nemi::view::AppearanceAssetRegistry::Snapshot published;
+                ::nemi::view::AppearanceAssetRegistry::Request request;
                 if(!Imported::importChild(
                         provider,*dev,registry,
                         "modelview/child/"+entry.modelSource,
@@ -517,7 +517,7 @@ struct Viewer {
                 if(!lease)
                     throw std::invalid_argument(
                         "parent Model must belong to the same provider");
-                ::aiverse::view::AppearanceAssetRegistry::Request req;
+                ::nemi::view::AppearanceAssetRegistry::Request req;
                 req.model=actor.model;
                 req.sources.push_back(actor.path);
                 const auto key="modelview/source/"+std::to_string(i);
@@ -529,7 +529,7 @@ struct Viewer {
                 for(const auto& entry:attachmentSpecs) {
                     if(!entry.enabled || entry.animated)continue;
                     requested.push_back(Imported::childFromLayout(
-                        ::aiverse::view::AttachmentLayoutItem{
+                        ::nemi::view::AttachmentLayoutItem{
                             entry.modelSource,entry.socketName,entry.enabled,
                             entry.local,entry.childWorld,entry.id,
                             entry.animated,entry.animationGraph},
@@ -543,7 +543,7 @@ struct Viewer {
                     const auto& child=attachmentSpecs[j];
                     if(!child.enabled || !child.animated)continue;
                     Model* model=animatedModels.at(child.modelSource);
-                    ::aiverse::view::AppearanceAssetRegistry::Request childRequest;
+                    ::nemi::view::AppearanceAssetRegistry::Request childRequest;
                     childRequest.model=model;
                     childRequest.sources.push_back(child.modelSource);
                     childRequest.animationGraph=Json::string(child.animationGraph);
@@ -557,7 +557,7 @@ struct Viewer {
                         throw std::runtime_error("animated child Graph/model mismatch");
                     generation->childGraphs[i].emplace(child.id,std::move(graph));
                 }
-                ::aiverse::view::AttachmentLayout document;
+                ::nemi::view::AttachmentLayout document;
                 document.parent=actor.path;
                 for(const auto& child:attachmentSpecs)
                     document.attachments.push_back({
@@ -565,16 +565,16 @@ struct Viewer {
                         child.local,child.childWorld,child.id,
                         child.animated,child.animationGraph});
                 const auto resolver=[&](const std::string& source)
-                    ->::aiverse::view::AppearanceAssetRegistry::Snapshot {
+                    ->::nemi::view::AppearanceAssetRegistry::Snapshot {
                     const auto found=children.find(source);
                     return found==children.end()
-                        ?::aiverse::view::AppearanceAssetRegistry::Snapshot{}
+                        ?::nemi::view::AppearanceAssetRegistry::Snapshot{}
                         :found->second;
                 };
                 const Entity parentEntity=generation->world.create();
                 if(!generation->scenes->activate(
                         {1,"actor-"+std::to_string(i)},parentEntity,
-                        ::aiverse::view::AttachmentLayoutCodec::write(document),
+                        ::nemi::view::AttachmentLayoutCodec::write(document),
                         parent,provider.resources(),resolver,&error))
                     throw std::runtime_error("animated scene activate: "+error);
                 staged.push_back(std::move(compiled));
@@ -664,7 +664,7 @@ struct Viewer {
         auto candidate=std::make_unique<RetiredNativeScene>();
         candidate->provider=std::make_unique<ModelAssetProvider>(readFile);
         candidate->appearances=
-            std::make_unique<::aiverse::view::AppearanceAssetRegistry>();
+            std::make_unique<::nemi::view::AppearanceAssetRegistry>();
         std::string error;
         try {
             if(nativeModels->resources().activeModelReaders()!=0)
@@ -735,7 +735,7 @@ struct Viewer {
                         const auto& previous=attachmentGeneration->childGraphs[i];
                         if(previous.find(childId)==previous.end() ||
                            !snapshot || !snapshot->model)continue;
-                        const ::aiverse::view::AnimatedSceneAttachmentSources::Key
+                        const ::nemi::view::AnimatedSceneAttachmentSources::Key
                             key{1,"actor-"+std::to_string(i),childId};
                         const auto playback=
                             attachmentGeneration->animations.capturePlayback(key);
@@ -981,7 +981,7 @@ struct Viewer {
         animatedChildView.beginPreparedFrame();
         std::vector<Imported::Prepared> attachmentPackets;
         attachmentPackets.reserve(inst.size());
-        std::vector<::aiverse::view::AnimatedSceneAttachmentSources::Prepared>
+        std::vector<::nemi::view::AnimatedSceneAttachmentSources::Prepared>
             childPackets;
         // Parent Animators write their own poses before child graph updates.
         for(auto& actor:inst) {
@@ -1003,7 +1003,7 @@ struct Viewer {
         }
         bool childReady=false;
         if(attachmentGeneration) {
-            std::vector<::aiverse::view::AnimatedSceneAttachmentSources::Input> inputs;
+            std::vector<::nemi::view::AnimatedSceneAttachmentSources::Input> inputs;
             for(size_t i=0;i<attachmentGeneration->childGraphs.size();++i)
                 for(const auto& [id,published]:attachmentGeneration->childGraphs[i]) {
                     auto parameters=published->parameters;
@@ -1019,7 +1019,7 @@ struct Viewer {
                         published,std::move(parameters)});
                 }
             childPackets.reserve(inputs.size());
-            ::aiverse::view::AnimatedSceneAttachmentSources::Statistics stats;
+            ::nemi::view::AnimatedSceneAttachmentSources::Statistics stats;
             std::string error;
             childReady=attachmentGeneration->animations.sync(
                 *attachmentGeneration->scenes,nativeModels->resources(),
@@ -1075,7 +1075,7 @@ struct Viewer {
                         for(const auto& [childId,published]:
                             attachmentGeneration->childGraphs[actorIndex]) {
                             (void)published;
-                            ::aiverse::view::AnimatedSceneAttachmentSources::Prepared child;
+                            ::nemi::view::AnimatedSceneAttachmentSources::Prepared child;
                             std::string childError;
                             if(attachmentGeneration->animations.prepare(
                                     *attachmentGeneration->scenes,
@@ -1101,7 +1101,7 @@ struct Viewer {
                 }
             }
             if(!presented)
-                ::aiverse::View::submitModel(r3d,md);
+                ::nemi::View::submitModel(r3d,md);
         }
         if(scenePreview) {
             std::string error;
@@ -1411,7 +1411,7 @@ struct Viewer {
         if (!dev->gpuHealthy() || !dev->waitForSubmittedGpuWork() ||
             !dev->waitForResourceIdle()) {
             std::fprintf(stderr,
-                "aiverse_modelview: GPU shutdown barrier failed; GPU owners quarantined\n");
+                "nemi_modelview: GPU shutdown barrier failed; GPU owners quarantined\n");
             // Viewer is static. A mere early return would allow its
             // unique_ptr members to destroy GPU-live Models on process
             // teardown. Explicitly orphan owners when idle cannot be proven.
@@ -1439,7 +1439,7 @@ struct Viewer {
         if(scenePreview) {
             std::string error;
             if(!scenePreview->shutdown(error)) {
-                std::fprintf(stderr,"aiverse_modelview: %s\n",error.c_str());
+                std::fprintf(stderr,"nemi_modelview: %s\n",error.c_str());
                 (void)scenePreview.release();
                 (void)sceneLifetime.release();
             }else {
@@ -1456,7 +1456,7 @@ struct Viewer {
                 // destructor when provider shutdown reports GPU failure.
                 (void)nativeModels.release();
                 std::fprintf(stderr,
-                    "aiverse_modelview: provider shutdown failed; GPU owner retained\n");
+                    "nemi_modelview: provider shutdown failed; GPU owner retained\n");
             }
         }
         (void)collectRetiredNativeScenes(true);
@@ -1491,10 +1491,10 @@ float3 parse3(const std::string& s) {
 
 } // namespace
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     if(argc>1 && std::string_view(argv[1])=="--headless-capture") {
         if(argc!=5) {
-            std::fprintf(stderr,"usage: aiverse_modelview --headless-capture BACKEND MODEL OUTPUT.png\n");
+            std::fprintf(stderr,"usage: nemi_modelview --headless-capture BACKEND MODEL OUTPUT.png\n");
             return 2;
         }
         return modelview::captureHeadlessModel(argv[2],argv[3],argv[4]);
@@ -1639,8 +1639,8 @@ int aiverseMain(int argc, char** argv) {
             return 2;
         }
         try {
-            ::aiverse::view::AttachmentLayout doc;
-            ::aiverse::view::AttachmentLayoutCodec::read(
+            ::nemi::view::AttachmentLayout doc;
+            ::nemi::view::AttachmentLayoutCodec::read(
                 Json::parse(bytes),doc);
             if(!doc.parent.empty())
                 v.files.push_back({doc.parent,{}});
@@ -1650,16 +1650,16 @@ int aiverseMain(int argc, char** argv) {
         }
     }
     if (v.files.empty() && v.gameDir.empty() && v.sceneRoot.empty()) {
-        std::printf("usage: aiverse_modelview model.glb [model2.gltf@Clip ...] [--clip C] [--time T] [--variant V] [--quality low|medium|high] [--no-merge] [--provider]\n"
-                    "       aiverse_modelview --headless-capture cpu|d3d9|d3d11|d3d11-warp MODEL OUTPUT.png\n"
-                    "       aiverse_modelview parent.glb@Walk --attach child.glb@Hand.R [--attachments-file file.json]\n"
-                    "       aiverse_modelview --game templates/<id> [--types a,b] [--start T] [--fixed-dt S]\n"
-                    "       aiverse_modelview --scene-preview templates/showcase [--scene-start scenes/motionweave-global]\n"
-                    "       aiverse_modelview face.glb --facial-rig project/facial-rigs/face.json [--face jawOpen=0.8] [--face-vector lookAt=1,2,3]\n");
+        std::printf("usage: nemi_modelview model.glb [model2.gltf@Clip ...] [--clip C] [--time T] [--variant V] [--quality low|medium|high] [--no-merge] [--provider]\n"
+                    "       nemi_modelview --headless-capture cpu|d3d9|d3d11|d3d11-warp MODEL OUTPUT.png\n"
+                    "       nemi_modelview parent.glb@Walk --attach child.glb@Hand.R [--attachments-file file.json]\n"
+                    "       nemi_modelview --game templates/<id> [--types a,b] [--start T] [--fixed-dt S]\n"
+                    "       nemi_modelview --scene-preview templates/showcase [--scene-start scenes/motionweave-global]\n"
+                    "       nemi_modelview face.glb --facial-rig project/facial-rigs/face.json [--face jawOpen=0.8] [--face-vector lookAt=1,2,3]\n");
         return 1;
     }
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE model viewer";
+    cfg.title = "Nemi model viewer";
     cfg.width = 1280; cfg.height = 720;
     platform::AppCallbacks cb;
     cb.init = [](gfx::Device& d) { g_viewer->init(d); };

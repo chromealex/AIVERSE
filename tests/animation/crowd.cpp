@@ -1,9 +1,9 @@
 #include "../PresentationAccess.h"
-#include <aiverselib/animation/AnimationCrowdSystems.h>
+#include <nemilib/animation/AnimationCrowdSystems.h>
 #include "../AlwaysCheck.h"
-using namespace aiverse;
-using namespace aiverse::lib::animation;
-namespace aiverse::platform {bool readContentFile(const std::string&,std::string&){return false;}}
+using namespace nemi;
+using namespace nemi::lib::animation;
+namespace nemi::platform {bool readContentFile(const std::string&,std::string&){return false;}}
 int main(){
     // GPU textures require a real Device; validate the opt-in no-GPU guard.
     World world;Entity e=world.create();
@@ -13,11 +13,11 @@ int main(){
     world.setAccessAudit(&audit);
     stepAnimationCrowd(world,.1f);
     world.setAccessAudit(nullptr);
-    AIVERSE_TEST_CHECK(exactPresentationAccess(animationCrowdAccess(),audit));
-    AIVERSE_TEST_CHECK(!world.get<AnimationCrowdSampleComponent>(e).valid);
+    NEMI_TEST_CHECK(exactPresentationAccess(animationCrowdAccess(),audit));
+    NEMI_TEST_CHECK(!world.get<AnimationCrowdSampleComponent>(e).valid);
     state.speed=1.f;
     stepAnimationCrowd(world,.1f);
-    AIVERSE_TEST_CHECK(!world.get<AnimationCrowdSampleComponent>(e).valid);
+    NEMI_TEST_CHECK(!world.get<AnimationCrowdSampleComponent>(e).valid);
     render::Model model;
     model.clips.resize(2);
     model.clips[0].duration=1.f;
@@ -29,7 +29,7 @@ int main(){
     auto& other=copy.get<AnimationCrowdComponent>(e);
     render::Animator::update(other.playback,.2f);
     const auto sample=render::Animator::baseSample(other.playback);
-    AIVERSE_TEST_CHECK(sample.clipA==0 && sample.clipB==1 && sample.timeA>0.f && sample.timeB==2*sample.timeA);
-    AIVERSE_TEST_CHECK(render::Animator::baseSample(state.playback).timeA==0.f);
+    NEMI_TEST_CHECK(sample.clipA==0 && sample.clipB==1 && sample.timeA>0.f && sample.timeB==2*sample.timeA);
+    NEMI_TEST_CHECK(render::Animator::baseSample(state.playback).timeA==0.f);
     return 0;
 }

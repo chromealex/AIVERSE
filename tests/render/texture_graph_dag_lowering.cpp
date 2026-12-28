@@ -3,7 +3,7 @@
 #include "engine/render/graph/TextureGraphOutputReuse.h"
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::render::texture_graph::gpu;
+using namespace nemi::render::texture_graph::gpu;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     const std::vector<std::vector<size_t>> edges={{},{0},{0,0},{1,2}, {3}, {}};

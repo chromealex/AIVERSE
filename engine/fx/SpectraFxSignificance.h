@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <unordered_map>
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxSignificance {
 public:
@@ -95,4 +95,4 @@ private:
     std::unordered_map<uint32_t,float> weights_;
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

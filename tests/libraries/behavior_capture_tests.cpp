@@ -1,7 +1,7 @@
-#include <aiverselib/BehaviorCapture.h>
+#include <nemilib/BehaviorCapture.h>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::lib;
+using namespace nemi::lib;
 static void check(bool value){if(!value)std::abort();}
 int main(){
     using R=AiCaptureStatus;

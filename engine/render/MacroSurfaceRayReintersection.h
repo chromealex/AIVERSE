@@ -5,7 +5,7 @@
 // current/prior raster rays before this result can authorize history.
 #include "MacroSurfaceRayProgram.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 enum class SurfaceRayPairStatus:uint32_t {
     Invalid=0, Unresolved=1, CurrentUncertified=2, PreviousUncertified=3,
     DifferentPoint=4, Match=5
@@ -86,4 +86,4 @@ inline SurfaceRayPairResult reintersectSurfaceRayPair(const SurfaceRayProgram& p
         return finish(SurfaceRayPairStatus::DifferentPoint);
     return finish(SurfaceRayPairStatus::Match);
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

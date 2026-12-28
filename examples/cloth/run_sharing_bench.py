@@ -16,15 +16,15 @@ for path in sorted((root/'engine/cloth').glob('*'))+sorted((root/'examples/cloth
     if path.is_file():digest.update(str(path.relative_to(root)).encode());digest.update(path.read_bytes())
 report={'source_sha256':digest.hexdigest(),'mode':a.mode,'method':'dense 71x71 cells (5184 simulated particles and 10082 rendered triangles per cloth); 8 workers; 2 substeps x 4 iterations; one local capsule per cloth; same total objects with and without sharing; copy and exact comparisons included in simulation time','runs':[]}
 env=os.environ.copy()
-for key in ('AIVERSE_SCREENSHOT','AIVERSE_EXIT_AFTER_FRAMES'):env.pop(key,None)
-env['AIVERSE_AUDIO']='off'
+for key in ('NEMI_SCREENSHOT','NEMI_EXIT_AFTER_FRAMES'):env.pop(key,None)
+env['NEMI_AUDIO']='off'
 for count,share,groups in [(256,0,1),(256,1,1),(256,1,16),(256,1,256),(512,1,1),(512,1,16)]:
     for repeat in range(a.repeats):
         if a.mode=='cpu':
             cmd=[str(a.binary),str(count),'71','8',str(a.frames),str(a.warmup),'4',str(share),str(groups)]
             row=json.loads(subprocess.check_output(cmd,text=True,env=env,timeout=300))
         else:
-            with tempfile.TemporaryDirectory(prefix='aiverse-cloth-sharing-') as tmp:
+            with tempfile.TemporaryDirectory(prefix='nemi-cloth-sharing-') as tmp:
                 path=Path(tmp)/'report.json'
                 cmd=[str(a.binary),'--objects',str(count),'--cells','71','--workers','8','--frames',str(a.frames),'--warmup',str(a.warmup),'--share',str(share),'--wind-groups',str(groups),'--report',str(path),'--lod','0','--auto-lod','0','--gpu','0']
                 result=subprocess.run(cmd,text=True,capture_output=True,env=env,timeout=300)

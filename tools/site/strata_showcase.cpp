@@ -1,8 +1,8 @@
 // STRATA showcase host: loads a static scene through GeometryScene with the
 // portable STRATA route and (optionally) the presentation-only debug view, so a
 // frame can be captured with the platform hook:
-//   AIVERSE_CONTENT=<dir with the model>  AIVERSE_SCREENSHOT=out.ppm  AIVERSE_EXIT_AFTER_FRAMES=N
-//   STRATA_MODEL=a.gltf,b.gltf  comma-separated models relative to AIVERSE_CONTENT (one instance each)
+//   NEMI_CONTENT=<dir with the model>  NEMI_SCREENSHOT=out.ppm  NEMI_EXIT_AFTER_FRAMES=N
+//   STRATA_MODEL=a.gltf,b.gltf  comma-separated models relative to NEMI_CONTENT (one instance each)
 //   STRATA_SCENE=scene.json   optional full GeometryScene JSON instead of STRATA_MODEL
 //   STRATA_VIEW=normal|cluster|lod|error|material   (default cluster)
 //   STRATA_FILL=1 STRATA_WIRE=1 STRATA_BOUNDS=0     debug overlay parts
@@ -20,8 +20,8 @@
 #include <sstream>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 const char* env(const char* k, const char* d) { const char* v = std::getenv(k); return v && *v ? v : d; }
@@ -122,9 +122,9 @@ struct Host {
 std::unique_ptr<Host> g;
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE STRATA showcase";
+    cfg.title = "Nemi STRATA showcase";
     cfg.width = std::atoi(env("STRATA_W", "1920"));
     cfg.height = std::atoi(env("STRATA_H", "1080"));
     cfg.highDpi = false;

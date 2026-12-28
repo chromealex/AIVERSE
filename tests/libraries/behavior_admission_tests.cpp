@@ -1,7 +1,7 @@
-#include <aiverselib/BehaviorAdmission.h>
+#include <nemilib/BehaviorAdmission.h>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::lib;
+using namespace nemi::lib;
 static void check(bool value){if(!value)std::abort();}
 int main(){
     const AiSharedBudgetConfig config;

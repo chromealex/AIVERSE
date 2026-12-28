@@ -2,7 +2,7 @@
 #include "RenderLightingSettings.h"
 #include "DynamicGiHost.h"
 #include "HybridAoSceneHost.h"
-namespace aiverse::render {
+namespace nemi::render {
 // One presentation owner for editor and other native hosts. Reconfigure between
 // GPU frames; caller retains geometry and downstream until shutdown succeeds.
 struct RenderLightingRuntime {

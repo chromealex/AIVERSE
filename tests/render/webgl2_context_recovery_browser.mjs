@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Real browser WebGL2 context-loss acceptance for an AIVERSE Emscripten build.
+// Real browser WebGL2 context-loss acceptance for a Nemi Emscripten build.
 // Requires: npm install --no-save playwright, Playwright Chromium installation.
 // Usage: node tests/render/webgl2_context_recovery_browser.mjs http://localhost:8000/index.html
 import { chromium } from "playwright";
 
 const url = process.argv[2];
 if (!url || !/^https?:\/\//.test(url)) {
-  console.error("Usage: node tests/render/webgl2_context_recovery_browser.mjs http://host/AIVERSE.html");
+  console.error("Usage: node tests/render/webgl2_context_recovery_browser.mjs http://host/Nemi.html");
   process.exit(2);
 }
 const verifyVT = process.argv.includes("--vt");
-// --vt requires the standalone AIVERSE production VirtualTextureStreamer app.
+// --vt requires the standalone Nemi production VirtualTextureStreamer app.
 const assert = (condition, message) => {
   if (!condition) throw new Error("FAIL: " + message);
 };
@@ -22,25 +22,25 @@ try {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   const metric = key => page.evaluate(name => {
     const m = globalThis.Module;
-    const f = m && m["_aiverse_web_test_" + name];
+    const f = m && m["_nemi_web_test_" + name];
     return typeof f === "function" ? f() : null;
   }, key);
   await page.waitForFunction(() => {
     const m = globalThis.Module;
-    return m && typeof m._aiverse_web_test_generation === "function"
-      && m._aiverse_web_test_generation() === 1
-      && m._aiverse_web_test_frames() > 2;
+    return m && typeof m._nemi_web_test_generation === "function"
+      && m._nemi_web_test_generation() === 1
+      && m._nemi_web_test_frames() > 2;
   }, null, { timeout: 30000 });
   const vt = key => page.evaluate(name => {
-    const f = globalThis.Module?.["_aiverse_web_vt_" + name];
+    const f = globalThis.Module?.["_nemi_web_vt_" + name];
     return typeof f === "function" ? f() : null;
   }, key);
   if (verifyVT) {
     await page.waitForFunction(() => {
       const m = globalThis.Module;
-      return m && typeof m._aiverse_web_vt_completed === "function"
-        && m._aiverse_web_vt_completed() === 1
-        && m._aiverse_web_vt_failures() === 0;
+      return m && typeof m._nemi_web_vt_completed === "function"
+        && m._nemi_web_vt_completed() === 1
+        && m._nemi_web_vt_failures() === 0;
     }, null, { timeout: 30000 });
     assert((await vt("stage")) === 6 && (await vt("gpu_reads")) === 3 &&
       (await vt("shader_verified")) === 1 &&
@@ -48,10 +48,10 @@ try {
       "production VT completes physical atlas and table GPU readback");
   }
   const initialFrames = await metric("frames");
-  assert(initialFrames > 2, "AIVERSE rendering started");
+  assert(initialFrames > 2, "Nemi rendering started");
 
   // Browser-only low-level pixel oracle. The lifecycle counters above belong to
-  // the real AIVERSE platform. This separate oracle checks restored WebGL2
+  // the real Nemi platform. This separate oracle checks restored WebGL2
   // array/mip upload and framebuffer readback; it does NOT claim VT integration.
   const checkTexture = () => page.evaluate(() => {
     const canvas = globalThis.Module?.canvas || document.querySelector("canvas");
@@ -109,38 +109,38 @@ try {
       const gl = canvas.getContext("webgl2");
       const ext = gl.getExtension("WEBGL_lose_context");
       if (!ext) throw new Error("FAIL: WEBGL_lose_context extension unavailable");
-      globalThis.__aiverseLoseContextExt = ext;
+      globalThis.__nemiLoseContextExt = ext;
       ext.loseContext();
     });
     await page.waitForFunction(expected => {
       const m = globalThis.Module;
-      return m && m._aiverse_web_test_losses() === expected &&
-             m._aiverse_web_test_suspended() === 1;
+      return m && m._nemi_web_test_losses() === expected &&
+             m._nemi_web_test_suspended() === 1;
     }, cycle, { timeout: 10000 });
     // One rAF interval may have been queued before the loss notification.
     await page.waitForTimeout(100);
     const stopped = await metric("frames");
     await page.waitForTimeout(250);
     assert((await metric("frames")) === stopped, "frame count frozen while context lost");
-    await page.evaluate(() => globalThis.__aiverseLoseContextExt.restoreContext());
+    await page.evaluate(() => globalThis.__nemiLoseContextExt.restoreContext());
     await page.waitForFunction(expected => {
       const m = globalThis.Module;
-      return m && m._aiverse_web_test_generation() === expected + 1 &&
-             m._aiverse_web_test_suspended() === 0;
+      return m && m._nemi_web_test_generation() === expected + 1 &&
+             m._nemi_web_test_suspended() === 0;
     }, cycle, { timeout: 15000 });
     const before = await metric("frames");
-    await page.waitForFunction(previous => globalThis.Module._aiverse_web_test_frames() > previous + 2,
+    await page.waitForFunction(previous => globalThis.Module._nemi_web_test_frames() > previous + 2,
                                before, { timeout: 10000 });
     if (verifyVT) {
       await page.waitForFunction(expected => {
         const m = globalThis.Module;
-        return m && m._aiverse_web_vt_generation() === expected + 1
-          && m._aiverse_web_vt_completed() === expected + 1
-          && m._aiverse_web_vt_shutdowns() >= expected
-          && m._aiverse_web_vt_stage() === 6 && m._aiverse_web_vt_gpu_reads() === 3 &&
-          m._aiverse_web_vt_shader_verified() === 1 &&
-          m._aiverse_web_vt_seam_verified() === 1
-          && m._aiverse_web_vt_failures() === 0;
+        return m && m._nemi_web_vt_generation() === expected + 1
+          && m._nemi_web_vt_completed() === expected + 1
+          && m._nemi_web_vt_shutdowns() >= expected
+          && m._nemi_web_vt_stage() === 6 && m._nemi_web_vt_gpu_reads() === 3 &&
+          m._nemi_web_vt_shader_verified() === 1 &&
+          m._nemi_web_vt_seam_verified() === 1
+          && m._nemi_web_vt_failures() === 0;
       }, cycle, { timeout: 30000 });
       assert((await vt("failures")) === 0,
         "production VT no streaming failures after restore cycle " + cycle);
@@ -149,7 +149,7 @@ try {
     console.log("PASS: WebGL2 restore cycle " + cycle + ", generation=" + await metric("generation"));
   }
   assert(errors.length === 0, "no page errors: " + errors.join("; "));
-  console.log("PASS: AIVERSE WebGL2 context-loss suspension, device regeneration, browser texture-array readback");
+  console.log("PASS: Nemi WebGL2 context-loss suspension, device regeneration, browser texture-array readback");
   if (verifyVT) console.log("PASS: production VT atlas/table, trilinear and Repeat/MirrorRepeat nonuniform seam GPU parity after two context restores");
 } finally {
   await browser.close();

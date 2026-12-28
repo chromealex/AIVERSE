@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Read-only projected ECS rows. The render thread never owns or reads the preview world.
 struct StudioHierarchyFrame {
     struct Item {

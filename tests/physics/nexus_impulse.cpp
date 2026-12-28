@@ -2,8 +2,8 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
-using namespace aiverse;
-namespace p=aiverse::physics;
+using namespace nemi;
+namespace p=nemi::physics;
 using Result=p::NexusImpulseResult;
 
 static void check(bool result,const char* why) {

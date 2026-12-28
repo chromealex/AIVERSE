@@ -8,7 +8,7 @@
 #import <AppKit/AppKit.h>
 #endif
 
-namespace aiverse::platform {
+namespace nemi::platform {
 namespace {
 AVSpeechSynthesizer* synth() {
     static AVSpeechSynthesizer* s = [[AVSpeechSynthesizer alloc] init];
@@ -38,4 +38,4 @@ bool systemScreenReaderActive() {
     return [[NSWorkspace sharedWorkspace] isVoiceOverEnabled];
 #endif
 }
-} // namespace aiverse::platform
+} // namespace nemi::platform

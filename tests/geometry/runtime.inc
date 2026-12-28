@@ -83,10 +83,10 @@ TEST(geometry_hlod_scene_switch_and_validation) {
     CHECK(scene.stats().proxies==0); // identical low-poly sources already use one instanced draw
     scene.shutdown(dev);r.shutdown();
 }
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 TEST(geometry_mcp_analyze_apply_scene_roundtrip) {
     namespace fs=std::filesystem;
-    const auto root=fs::temp_directory_path()/"aiverse-geometry-mcp-test";
+    const auto root=fs::temp_directory_path()/"nemi-geometry-mcp-test";
     fs::create_directories(root);
     fs::copy(kSkirmish,root/"game",fs::copy_options::recursive|fs::copy_options::overwrite_existing);
     {std::ofstream f(root/"game"/"box.obj");f<<geometrytest::boxObj();}
@@ -209,8 +209,8 @@ TEST(geometry_offscreen_rigid_caster_is_retained) {
     releaseModel(dev,m);r.shutdown();
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE
-#include "libraries/include/aiverselib/modeling/Modeling.h"
+#ifdef NEMI_TESTS_EDITOR_CORE
+#include "libraries/include/nemilib/modeling/Modeling.h"
 TEST(geometry_mesh_lod_glb_roundtrip_rejects_cycles) {
     using namespace render;auto m=geometrytest::grid(4);m.meshes.push_back(m.meshes[0]);m.meshes[1].primitives[0].indexCount=6;m.meshes[0].lods.push_back({1,64});m.finalize();
     auto bytes=modeling::exportGlb(m);auto loaded=loadModel("lod.glb",[&](const std::string&,std::string& out){out=bytes;return true;});

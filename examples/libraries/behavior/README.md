@@ -9,15 +9,15 @@ loader. They do not constitute a complete playable template.
   labelled observations. Sample IDs/masks use decimal strings, including
   values beyond JavaScript's safe integer range.
 
-Build the desktop tool with `cmake --build <build-dir> --target aiverse_ai_tool`.
+Build the desktop tool with `cmake --build <build-dir> --target nemi_ai_tool`.
 Validate/canonicalize and train offline:
 
 ~~~sh
-aiverse_ai_tool planning examples/libraries/behavior/planning.json
-aiverse_ai_tool director examples/libraries/behavior/director.json
-aiverse_ai_tool environment examples/libraries/behavior/environment.json
-aiverse_ai_tool dataset examples/libraries/behavior/model.json examples/libraries/behavior/dataset.json
-aiverse_ai_tool train examples/libraries/behavior/model.json examples/libraries/behavior/dataset.json 4 1
+nemi_ai_tool planning examples/libraries/behavior/planning.json
+nemi_ai_tool director examples/libraries/behavior/director.json
+nemi_ai_tool environment examples/libraries/behavior/environment.json
+nemi_ai_tool dataset examples/libraries/behavior/model.json examples/libraries/behavior/dataset.json
+nemi_ai_tool train examples/libraries/behavior/model.json examples/libraries/behavior/dataset.json 4 1
 ~~~
 
 The tool writes canonical JSON to stdout for planning, model, dataset and
@@ -26,17 +26,17 @@ model, game or network. A project defines the eight feature meanings and
 provides authorized, labelled demonstrations; training accuracy is not
 guaranteed. Never train a live simulation model.
 
-Native setup (link `AIVERSE::lib_behavior` and the existing engine Json/simulation
+Native setup (link `NEMI::lib_behavior` and the existing engine Json/simulation
 target; no genre module required):
 
 ~~~cpp
-#include <aiverselib/BehaviorData.h>
-#include <aiverselib/BehaviorEcs.h>
+#include <nemilib/BehaviorData.h>
+#include <nemilib/BehaviorEcs.h>
 
 // During GameModule::setup, after installing the observation owner:
-auto authored = aiverse::lib::readAiPlanning(aiJson);
-aiverse::lib::registerAiPlanningComponents(sim);
-aiverse::lib::addAiPlanningSystem(sim, "ai.plan",
+auto authored = nemi::lib::readAiPlanning(aiJson);
+nemi::lib::registerAiPlanningComponents(sim);
+nemi::lib::addAiPlanningSystem(sim, "ai.plan",
     std::move(authored.definitions), authored.tickCredits, authored.desiredPeriod);
 ~~~
 
@@ -64,10 +64,10 @@ Acceptance targets: `library_behavior_data`, `library_behavior_cli`,
 Native setup after the observation and SOCIETY stages:
 
 ~~~cpp
-#include <aiverselib/BehaviorAuthoredEcs.h>
-auto authored = aiverse::lib::readAiPlanning(aiJson);
+#include <nemilib/BehaviorAuthoredEcs.h>
+auto authored = nemi::lib::readAiPlanning(aiJson);
 // Only an explicitly authorized project command owner may pass true:
-aiverse::lib::installAiAuthoredRuntime(sim, std::move(authored), true);
+nemi::lib::installAiAuthoredRuntime(sim, std::move(authored), true);
 ~~~
 
 Register remaining decision channels afterward; attach participating entities and refresh observation revisions before the shared budget stage. Capture configuration is not a recording hook; only authorized accepted commands with verified receipts may record samples. No training of live models.

@@ -6,7 +6,7 @@
 #include <span>
 #include <utility>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 constexpr size_t planetSnowRegionMaxVertices=65536,planetSnowRegionMaxTriangles=131072;
 constexpr size_t planetSnowRenderMaxLeaves=4096,planetSnowRenderMaxBytes=256ull*1024*1024;
 struct PlanetSnowRegionRect {
@@ -101,4 +101,4 @@ inline std::optional<PlanetSnowRegionMesh> buildPlanetSnowRegionMesh(
     }
     return out;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

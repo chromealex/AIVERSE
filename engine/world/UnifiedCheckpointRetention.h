@@ -3,7 +3,7 @@
 #include "RegionCheckpointRetention.h"
 #include <set>
 
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedCheckpointRetention {
     static bool matchesActive(const std::filesystem::path& dir,const RegionCheckpointManifest& active){
         std::error_code ec;

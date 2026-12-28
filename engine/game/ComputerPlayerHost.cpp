@@ -4,7 +4,7 @@
 #include "../core/Archive.h"
 #include "../sim/LocalInputHistory.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 bool applyAIPreset(AIConfig& c, const std::string& p) {
     if (p == "easy") { c.thinkTicks = 30; c.workersPerBase = 10; c.firstAttackArmy = 12; c.aggression = Real::fromRatio(3, 4); }
     else if (p == "hard") { c.thinkTicks = 5; c.workersPerBase = 18; c.firstAttackArmy = 6; c.maxAttackArmy = 24; }
@@ -132,4 +132,4 @@ void ComputerPlayer::release(Simulation& sim) const {
     sim.world().remove<ComputerPlayerState>(sim.playerEntity(player_));
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

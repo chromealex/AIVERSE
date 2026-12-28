@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridSdfTriangle.h"
 #include <optional>
 #include <vector>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Bilinear heightfield in region-local metres, Y up. Bounds apply to
 // this patch only, not missing neighbouring terrain or caves.
 class SdfHeightfield {

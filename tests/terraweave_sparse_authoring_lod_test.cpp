@@ -8,8 +8,8 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse;
-namespace tw=aiverse::terraweave;
+using namespace nemi;
+namespace tw=nemi::terraweave;
 static void check(bool ok,const char* msg){
     if(!ok)throw std::runtime_error(msg);
 }

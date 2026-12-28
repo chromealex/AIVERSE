@@ -5,7 +5,7 @@
 #include <string>
 #include "Math3D.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class SubsurfaceMode : uint8_t { None, Wrap, Thin, Volume };
 
@@ -62,4 +62,4 @@ inline bool parseSubsurfaceMode(const std::string& s, SubsurfaceMode& out) {
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

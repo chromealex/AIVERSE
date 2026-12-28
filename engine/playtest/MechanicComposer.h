@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::playtest {
+namespace nemi::playtest {
 
 struct MechanicPart {
     std::string effect;              // id of mechanicEffects()
@@ -57,4 +57,4 @@ std::vector<std::string> mechanicComponents(const MechanicPart& p);
 struct MechanicSign { std::string measure; bool more = true; };
 MechanicSign mechanicSign(const MechanicPart& p);
 
-} // namespace aiverse::playtest
+} // namespace nemi::playtest

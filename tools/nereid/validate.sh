@@ -3,7 +3,7 @@
 # Usage:
 #   bash tools/nereid/validate.sh --focused  # NEREID + VFX + skill checks
 #   bash tools/nereid/validate.sh --full     # focused checks, then all CTest
-# Optional: AIVERSE_NEREID_BUILD_DIR=build/nereid-test AIVERSE_NEREID_JOBS=4
+# Optional: NEMI_NEREID_BUILD_DIR=build/nereid-test NEMI_NEREID_JOBS=4
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -13,11 +13,11 @@ if [[ "$#" -gt 1 || ( "$MODE" != "--focused" && "$MODE" != "--full" ) ]]; then
     echo "Usage: bash tools/nereid/validate.sh [--focused|--full]" >&2
     exit 2
 fi
-BUILD_DIR="${AIVERSE_NEREID_BUILD_DIR:-build/nereid-validation}"
+BUILD_DIR="${NEMI_NEREID_BUILD_DIR:-build/nereid-validation}"
 if [[ "$BUILD_DIR" != /* ]]; then BUILD_DIR="$ROOT/$BUILD_DIR"; fi
-JOBS="${AIVERSE_NEREID_JOBS:-4}"
+JOBS="${NEMI_NEREID_JOBS:-4}"
 if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
-    echo "AIVERSE_NEREID_JOBS must be a positive integer" >&2
+    echo "NEMI_NEREID_JOBS must be a positive integer" >&2
     exit 2
 fi
 LOG_DIR="$BUILD_DIR/nereid-logs"
@@ -51,10 +51,10 @@ run_stage() {
 run_stage skill-catalog python3 tools/skills/catalog.py check
 run_stage skill-routing python3 tests/skills/catalog_test.py
 run_stage skill-audit python3 tools/skills/audit.py --skills \
-    aiverse-nereid-water,aiverse-nereid-buoyancy,aiverse-nereid-interactions,aiverse-nereid-cascades,aiverse-nereid-currents,aiverse-nereid-vortices
+    nemi-nereid-water,nemi-nereid-buoyancy,nemi-nereid-interactions,nemi-nereid-cascades,nemi-nereid-currents,nemi-nereid-vortices
 
 run_stage configure cmake -S "$ROOT" -B "$BUILD_DIR" \
-    -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=ON
+    -DCMAKE_BUILD_TYPE=Release -DNEMI_BUILD_TESTS=ON
 
 # A --full run builds everything first, so ctest cannot silently execute
 # stale test binaries from a previous source revision.
@@ -63,19 +63,19 @@ if [[ "$MODE" == "--full" ]]; then
 else
     run_stage build-focused cmake --build "$BUILD_DIR" --parallel "$JOBS" \
         --target \
-        aiverse_ecs_nereid_water_test \
-        aiverse_ecs_nereid_buoyancy_test \
-        aiverse_ecs_nereid_geometry_test \
-        aiverse_ecs_nereid_query_index_test \
-        aiverse_ecs_nereid_legacy_raster_test \
-        aiverse_ecs_nereid_native_pipeline_test \
-        aiverse_ecs_nereid_surface_mesh_test \
-        aiverse_ecs_nereid_renderer_contract_test \
-        aiverse_ecs_nereid_confluence_contract_test \
-        aiverse_vfx_graph_tests \
-        aiverse_vfx_ecs_tests \
-        aiverse_vfx_assets_tests \
-        aiverse_ecs_native_unit_integration_test
+        nemi_ecs_nereid_water_test \
+        nemi_ecs_nereid_buoyancy_test \
+        nemi_ecs_nereid_geometry_test \
+        nemi_ecs_nereid_query_index_test \
+        nemi_ecs_nereid_legacy_raster_test \
+        nemi_ecs_nereid_native_pipeline_test \
+        nemi_ecs_nereid_surface_mesh_test \
+        nemi_ecs_nereid_renderer_contract_test \
+        nemi_ecs_nereid_confluence_contract_test \
+        nemi_vfx_graph_tests \
+        nemi_vfx_ecs_tests \
+        nemi_vfx_assets_tests \
+        nemi_ecs_native_unit_integration_test
 fi
 
 FOCUSED='^(ecs_nereid_.*_test|ecs_native_unit_integration_test|vfx_(graph_compiler|ecs_presentation|graph_assets)|skill_(catalog|routing|audit))$'

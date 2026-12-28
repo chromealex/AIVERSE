@@ -3,7 +3,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::art2d::paint {
+namespace nemi::art2d::paint {
 std::string kingdomsPng();
 std::string depthsPng();
 std::string stationsPng();
@@ -147,4 +147,4 @@ Image sprite(std::string_view name, int resource, int width, int height,
     branding::blit(out,layer,(w-layer.width)/2,name=="pressed" ? pad+3*scale : (h-layer.height)/2);
     return out;
 }
-} // namespace aiverse::art2d::paint
+} // namespace nemi::art2d::paint

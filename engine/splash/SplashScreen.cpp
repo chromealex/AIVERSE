@@ -11,7 +11,7 @@
 #include "engine/splash/SplashShaders.h"
 #include "engine/splash/EngineIntro.h"
 
-namespace aiverse::splash {
+namespace nemi::splash {
 
 namespace {
 constexpr int kMaxTexture = 2048;   // splash images are downscaled to this on load (weak GPUs, memory)
@@ -67,8 +67,8 @@ bool SplashScreen::init(gfx::Device& dev, const Json& block, ReadFn read) {
     // Continue the shell animation once. Map loads and custom splash layers have their own clocks.
     if (spec_.layers.size() == 1 && intro::usesAtlas(spec_.layers.front())) {
         elapsed_ = timeline_ = float(EM_ASM_DOUBLE({
-            const start = globalThis.aiverseIntroStart;
-            delete globalThis.aiverseIntroStart;
+            const start = globalThis.nemiIntroStart;
+            delete globalThis.nemiIntroStart;
             return typeof start === "number" ? Math.max(0, performance.now() - start) / 1000 : 0;
         }));
     }
@@ -262,4 +262,4 @@ void SplashScreen::draw(gfx::Device& dev, float opacity, bool clear, float pixel
     dev.endPass();
 }
 
-} // namespace aiverse::splash
+} // namespace nemi::splash

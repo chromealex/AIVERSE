@@ -5,7 +5,7 @@
 #include <atomic>
 #include <limits>
 #include <mutex>
-namespace aiverse::render {
+namespace nemi::render {
 // Per-content session. CPU access is synchronized; GPU methods belong to the render thread.
 // The owning view shuts this down after releasing all models/native consumers.
 class ModelTextureCache : public std::enable_shared_from_this<ModelTextureCache> {

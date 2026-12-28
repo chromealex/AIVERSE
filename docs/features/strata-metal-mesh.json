@@ -102,7 +102,7 @@
     "engine/render/StrataModelAdapter.h",
     "engine/render/StrataPortableRender.cpp",
     "engine/render/StrataPortableRender.h",
-    "skills/visuals/aiverse-strata/SKILL.md",
+    "skills/visuals/nemi-strata/SKILL.md",
     "tests/render/metal_hiz_scene.mm",
     "tests/render/strata_cooked.cpp",
     "tests/render/strata_metal_portable_parity.cpp",
@@ -145,7 +145,7 @@
       "status": "pass",
       "note": "Added editor save, packaging, cook rejection and hardware verification to the existing workflow.",
       "evidence": [
-        "skills/visuals/aiverse-strata/SKILL.md"
+        "skills/visuals/nemi-strata/SKILL.md"
       ]
     },
     "mcp": {
@@ -267,7 +267,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-strata"
+      "nemi-strata"
     ],
     "mcp_tools": [
       "geometry_scene_set",

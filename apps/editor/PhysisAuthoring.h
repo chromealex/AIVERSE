@@ -17,7 +17,7 @@
 #include <set>
 #include <vector>
 
-namespace aiverse::editor::physis_authoring {
+namespace nemi::editor::physis_authoring {
 
 inline const Json& read(const MapDoc& doc) {
     return doc.data.extra["physis"];
@@ -106,14 +106,14 @@ inline bool validate(const Json& v, std::string* error = nullptr) {
     // Share the exact native parser: editor and runtime agree on IDs, types,
     // coordinate limits, storm radii and required enable/persistence switches.
     try {
-        aiverse::physis::InstallOptions options;
+        nemi::physis::InstallOptions options;
         options.enableStorms = v.getBool("enableStorms", false);
         options.enableWindZones = v.getBool("enableWindZones", false);
         options.enableGravityFields = v.getBool("enableGravityFields", false);
-        (void)aiverse::physis::parseFieldAssets(v, options);
+        (void)nemi::physis::parseFieldAssets(v, options);
         // Tornadoes: same parser as the runtime (tick rate only scales rates).
-        (void)aiverse::physis::parseTornadoes(v, 20);
-        (void)aiverse::physis::parseWeather(v, 20);
+        (void)nemi::physis::parseTornadoes(v, 20);
+        (void)nemi::physis::parseWeather(v, 20);
     } catch (const std::exception& e) {
         if (error) *error = e.what();
         return false;
@@ -147,35 +147,35 @@ inline Json point(double x, double y, double z) {
     return result;
 }
 
-inline const char* collectionKey(aiverse::physis::AuthoredFieldKind kind) {
+inline const char* collectionKey(nemi::physis::AuthoredFieldKind kind) {
     switch (kind) {
-        case aiverse::physis::AuthoredFieldKind::Wind: return "windZones";
-        case aiverse::physis::AuthoredFieldKind::Storm: return "storms";
-        case aiverse::physis::AuthoredFieldKind::Gravity: return "gravityFields";
+        case nemi::physis::AuthoredFieldKind::Wind: return "windZones";
+        case nemi::physis::AuthoredFieldKind::Storm: return "storms";
+        case nemi::physis::AuthoredFieldKind::Gravity: return "gravityFields";
     }
     return "windZones";
 }
-inline const char* enabledKey(aiverse::physis::AuthoredFieldKind kind) {
+inline const char* enabledKey(nemi::physis::AuthoredFieldKind kind) {
     switch (kind) {
-        case aiverse::physis::AuthoredFieldKind::Wind: return "enableWindZones";
-        case aiverse::physis::AuthoredFieldKind::Storm: return "enableStorms";
-        case aiverse::physis::AuthoredFieldKind::Gravity: return "enableGravityFields";
+        case nemi::physis::AuthoredFieldKind::Wind: return "enableWindZones";
+        case nemi::physis::AuthoredFieldKind::Storm: return "enableStorms";
+        case nemi::physis::AuthoredFieldKind::Gravity: return "enableGravityFields";
     }
     return "enableWindZones";
 }
 
-inline Json fieldTemplate(aiverse::physis::AuthoredFieldKind kind,
+inline Json fieldTemplate(nemi::physis::AuthoredFieldKind kind,
                           const std::string& id, double x, double y, double z) {
     Json entry = Json::object();
     entry.set("id", Json::string(id));
     entry.set("center", point(x,y,z));
     switch (kind) {
-        case aiverse::physis::AuthoredFieldKind::Wind:
+        case nemi::physis::AuthoredFieldKind::Wind:
             entry.set("radiusMeters", Json::number(int64_t(100)));
             entry.set("velocity", point(10,0,0));
             entry.set("gustAmplitude", Json::number(int64_t(2)));
             break;
-        case aiverse::physis::AuthoredFieldKind::Storm:
+        case nemi::physis::AuthoredFieldKind::Storm:
             entry.set("kind", Json::string("Tornado"));
             entry.set("eyeRadiusMeters", Json::number(int64_t(20)));
             entry.set("outerRadiusMeters", Json::number(int64_t(200)));
@@ -183,7 +183,7 @@ inline Json fieldTemplate(aiverse::physis::AuthoredFieldKind kind,
             entry.set("tangentialWind", Json::number(int64_t(45)));
             entry.set("updraft", Json::number(int64_t(20)));
             break;
-        case aiverse::physis::AuthoredFieldKind::Gravity:
+        case nemi::physis::AuthoredFieldKind::Gravity:
             entry.set("mode", Json::string("Uniform"));
             entry.set("radiusMeters", Json::number(int64_t(120)));
             entry.set("acceleration", point(0,-2,0));
@@ -211,7 +211,7 @@ inline bool findField(const Json& config, const std::string& id,
 }
 
 // Every Add/Remove is one complete validated MapDoc undo transaction.
-inline bool addField(MapDoc& doc, aiverse::physis::AuthoredFieldKind kind,
+inline bool addField(MapDoc& doc, nemi::physis::AuthoredFieldKind kind,
                      double x, double y, double z, std::string& insertedId,
                      std::string* error = nullptr) {
     Json config = read(doc);
@@ -220,8 +220,8 @@ inline bool addField(MapDoc& doc, aiverse::physis::AuthoredFieldKind kind,
         return false;
     }
     const char* name = collectionKey(kind);
-    const char* prefix = kind == aiverse::physis::AuthoredFieldKind::Wind ? "wind-" :
-                         kind == aiverse::physis::AuthoredFieldKind::Storm ? "storm-" : "gravity-";
+    const char* prefix = kind == nemi::physis::AuthoredFieldKind::Wind ? "wind-" :
+                         kind == nemi::physis::AuthoredFieldKind::Storm ? "storm-" : "gravity-";
     std::string candidate;
     std::size_t index = 0;
     for (std::size_t serial = 1; serial <= 2049; ++serial) {
@@ -568,15 +568,15 @@ inline bool transformFields(MapDoc& doc, const std::vector<std::string>& ids,
                     field.set(fieldKey,Json::number(value*uniformScale,3));
                 };
                 if (std::string(key)=="storms") {
-                    const aiverse::physis::StormEvent defaults{};
+                    const nemi::physis::StormEvent defaults{};
                     scaleLength("eyeRadiusMeters",defaults.eyeRadiusMeters.toDouble());
                     scaleLength("outerRadiusMeters",defaults.outerRadiusMeters.toDouble());
                     scaleLength("heightMeters",defaults.heightMeters.toDouble());
                 } else if (std::string(key)=="windZones") {
-                    const aiverse::physis::WindZone defaults{};
+                    const nemi::physis::WindZone defaults{};
                     scaleLength("radiusMeters",defaults.radiusMeters.toDouble());
                 } else {
-                    const aiverse::physis::GravityField defaults{};
+                    const nemi::physis::GravityField defaults{};
                     scaleLength("radiusMeters",defaults.radiusMeters.toDouble());
                 }
             }
@@ -682,4 +682,4 @@ inline bool computeFieldPivot(const Json& config,
     return true;
 }
 
-} // namespace aiverse::editor::physis_authoring
+} // namespace nemi::editor::physis_authoring

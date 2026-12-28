@@ -2,7 +2,7 @@
 // idle -> walk -> run -> walk+turn -> stop -> idle -> turn-in-place with three
 // MotionWeave graphs and reports foot sliding, pops and broken poses.
 //
-//   aiverse_motionweave_locomotion_review <out-dir>
+//   nemi_motionweave_locomotion_review <out-dir>
 //
 // Writes <out-dir>/<variant>.csv (per-frame joint positions in world space for
 // the contact-sheet renderer tools/animation/motionweave_review_render.py) and
@@ -20,11 +20,11 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-namespace fx = aiverse::motionweave_fixture;
+using namespace nemi;
+using namespace nemi::render;
+namespace fx = nemi::motionweave_fixture;
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&, std::string&) { return false; }
 }
 

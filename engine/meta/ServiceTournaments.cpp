@@ -1,5 +1,5 @@
 #include "ServicePolicy.h"
-namespace aiverse::meta {
+namespace nemi::meta {
 using namespace detail;
 using namespace policy;
 namespace {
@@ -141,4 +141,4 @@ void modules::tournaments(Modules &m) {
     m.handlers["tournament"] = handle;
     m.views.push_back(project);
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

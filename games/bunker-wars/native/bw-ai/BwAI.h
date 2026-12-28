@@ -13,9 +13,9 @@
 #include "engine/core/Random.h"
 #include "engine/game/GameCore.h"
 
-namespace aiverse { class Archive; class Json; }
+namespace nemi { class Archive; class Json; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 enum class BwAlgo : uint8_t { None, Ashley, Bishop, AI6 };
 enum class BwRole : uint8_t { Other, House, Tower, Smithy };     // BW PointInfo.Type of a garrison structure
@@ -258,4 +258,4 @@ struct BwAI {
     BwRoutes routes_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

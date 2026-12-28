@@ -3,7 +3,7 @@
 #include "TemporalVisibilityTypes.h"
 #include "GpuQuery.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 namespace gpu_temporal_detail {
 
 inline constexpr char kUpdateBody[]=R"S(
@@ -45,7 +45,7 @@ layout(std430,binding=2) buffer Counters { uint counters[]; };
 #define ADD_COUNTER(n) atomicAdd(counters[n],1u)
 )S";
 inline std::string source(bool compact,bool metal){
-    std::string s=metal?AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+    std::string s=metal?NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec2 uint2
@@ -168,4 +168,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

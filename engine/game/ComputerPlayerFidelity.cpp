@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 void ComputerPlayerSystem::fidelity(Simulation& sim, GameCore& m) {
     World& w = sim.world();
@@ -58,4 +58,4 @@ void ComputerPlayerSystem::fidelity(Simulation& sim, GameCore& m) {
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

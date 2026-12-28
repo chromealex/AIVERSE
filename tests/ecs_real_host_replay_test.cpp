@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 enum class Genre { Rts, Fps };
@@ -22,12 +22,12 @@ void require(bool ok,const std::string& reason) {
 }
 
 std::unique_ptr<Simulation> make(Genre genre,bool cow) {
-    const std::string root=AIVERSE_SOURCE_DIR;
+    const std::string root=NEMI_SOURCE_DIR;
     Json rules,map;
     std::unique_ptr<game::GameCore> module;
     uint32_t tickRate=20;
     if(genre==Genre::Rts) {
-        const std::string base=std::string(AIVERSE_TEMPLATES_DIR)+"/mushrooms/";
+        const std::string base=std::string(NEMI_TEMPLATES_DIR)+"/mushrooms/";
         rules=readComposedJson(base+"rules.json",fileReader());
         map=Json::parseFile(base+"maps/duel.json");
         module=std::make_unique<game::GameCore>();
@@ -142,7 +142,7 @@ uint64_t run(Genre genre,bool cow) {
             (!cow || a->world().sharedResourceCount()==sharedResources),
             "checksum detached COW resources");
     const std::string saved=a->serialize();
-    require(saved.size()>8 && uint8_t(saved[4])==(aiverse::kDeterministicSimulation?9:15),
+    require(saved.size()>8 && uint8_t(saved[4])==(nemi::kDeterministicSimulation?9:15),
             "real genre without registered native types must retain v9 save");
     require(a->checksum()==savedHash,"serialization mutated live simulation");
     auto restored=make(genre,cow);

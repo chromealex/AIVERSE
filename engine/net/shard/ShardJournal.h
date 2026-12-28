@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::net::shard {
+namespace nemi::net::shard {
 class ShardJournal {
 public:
     virtual ~ShardJournal() = default;
@@ -54,4 +54,4 @@ private:
 // In a folder of its own: `world.<n>.snapshot` published by rename, `world.<n>.wal` in the frames of the region WAL.
 std::unique_ptr<ShardJournal> openFileJournal(const std::string& folder);
 #endif
-} // namespace aiverse::net::shard
+} // namespace nemi::net::shard

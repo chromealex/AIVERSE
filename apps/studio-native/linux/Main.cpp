@@ -18,7 +18,7 @@
 #include <map>
 #include <regex>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 static bool previewWebFocused(WebKitWebView* web){
     auto* widget=GTK_WIDGET(web);auto* top=gtk_widget_get_toplevel(widget);
     if(!GTK_IS_WINDOW(top)||!gtk_window_is_active(GTK_WINDOW(top)))return false;
@@ -80,7 +80,7 @@ public:
         std::erase_if(packageWindows_,[](const auto& view){return view->closed();});
         if(fixtureAttempted_||host_.projectLoading()||host_.session().workspace().project.dir.empty())return;
         fixtureAttempted_=true;
-        if(const char* map=std::getenv("AIVERSE_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP");map&&*map){
+        if(const char* map=std::getenv("NEMI_STUDIO_PREVIEW_PACKAGE_FIXTURE_MAP");map&&*map){
             try{
                 StudioPreviewPackageScopes::Grant grant{"preview-fixture",host_.session().workspace().project.dir,{map},false};
                 host_.openPreviewPackageWindow(grant,previewPackageFixtureBody());
@@ -174,7 +174,7 @@ private:
         },[this,web]{host_.closePreviewWebView(reinterpret_cast<std::uintptr_t>(web));});
         if (!bridge->registered()) { g_object_ref_sink(web);g_object_unref(web);throw std::runtime_error("Floating bridge unavailable"); }
         auto* win=GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
-        gtk_window_set_title(win,title.empty()?"AIVERSE Studio":title.c_str());
+        gtk_window_set_title(win,title.empty()?"Nemi Studio":title.c_str());
         int width=std::clamp<int64_t>(params.getInt("width",640),220,6000);
         int height=std::clamp<int64_t>(params.getInt("height",560),160,4000);
         if (params["x"].isNumber() && params["y"].isNumber()) {
@@ -229,7 +229,7 @@ private:
             }
         }),this);
         gtk_widget_show_all(GTK_WIDGET(win));
-        webkit_web_view_load_uri(web,("aiverse-studio://shell/index.html?window="+key+"&panels="+panels).c_str());
+        webkit_web_view_load_uri(web,("nemi-studio://shell/index.html?window="+key+"&panels="+panels).c_str());
         return true;
     }
     void releaseSurfaces(GtkOverlay* overlay) {
@@ -253,35 +253,35 @@ private:
 };
 }
 
-int aiverseMain(int argc,char** argv) {
-    using namespace aiverse::studio;
+int nemiMain(int argc,char** argv) {
+    using namespace nemi::studio;
     gdk_set_allowed_backends("x11");
     if (!gtk_init_check(&argc,&argv)) { std::cerr << "Studio requires an X11 display\n"; return 1; }
-    std::string project, root=aiverse::platform::resolveEngineDir(AIVERSE_STUDIO_SOURCE_DIR,argv[0]);
+    std::string project, root=nemi::platform::resolveEngineDir(NEMI_STUDIO_SOURCE_DIR,argv[0]);
     int listenPort=0;
     for (int i=1;i<argc;++i) {
         const std::string option=argv[i];
         if (i+1<argc && option=="--project") project=argv[++i];
         else if (i+1<argc && option=="--listen") {
-            listenPort=aiverse::editor::net::parseListenPort(argv[++i]);
+            listenPort=nemi::editor::net::parseListenPort(argv[++i]);
             if (!listenPort) { std::cerr << "Invalid Studio listener port\n"; return 2; }
         }
         else if (i+1<argc && option=="--engine") root=argv[++i];
-        else if (const auto p=aiverse::platform::windowPresenceArgument(argv[i]);p!=aiverse::platform::WindowPresence::Foreground)
-            setenv(aiverse::platform::windowPresenceEnvName(p),"1",1);   // Studio and every game it starts
-        else if (project.empty() && aiverse::editor::isProjectFilePath(option)) {
+        else if (const auto p=nemi::platform::windowPresenceArgument(argv[i]);p!=nemi::platform::WindowPresence::Foreground)
+            setenv(nemi::platform::windowPresenceEnvName(p),"1",1);   // Studio and every game it starts
+        else if (project.empty() && nemi::editor::isProjectFilePath(option)) {
             std::string error;
-            project=aiverse::editor::resolveProjectDir(option,&error);
+            project=nemi::editor::resolveProjectDir(option,&error);
             if (project.empty()) { std::cerr << error << '\n'; return 2; }
         }
         else { std::cerr << "Unexpected Studio argument: " << option << '\n'; return 2; }
     }
     if (project.empty()) project=loadStudioLastProject();
     auto* window=GTK_WINDOW(gtk_window_new(GTK_WINDOW_TOPLEVEL));
-    gtk_window_set_title(window,"AIVERSE Studio");
+    gtk_window_set_title(window,"Nemi Studio");
     gtk_window_set_default_size(window,1280,800);
-    // --no-focus / AIVERSE_NO_FOCUS (agent runs, MCP launch): mapped without taking keyboard focus
-    if (!aiverse::platform::windowTakesFocus(aiverse::platform::windowPresenceFromEnv())) gtk_window_set_focus_on_map(window,FALSE);
+    // --no-focus / NEMI_NO_FOCUS (agent runs, MCP launch): mapped without taking keyboard focus
+    if (!nemi::platform::windowTakesFocus(nemi::platform::windowPresenceFromEnv())) gtk_window_set_focus_on_map(window,FALSE);
     auto* overlay=GTK_OVERLAY(gtk_overlay_new());
     auto* web=WEBKIT_WEB_VIEW(webkit_web_view_new());
     gtk_container_add(GTK_CONTAINER(overlay),GTK_WIDGET(web));
@@ -293,19 +293,19 @@ int aiverseMain(int argc,char** argv) {
         const auto dist=executable.parent_path()/"studio-web";
         if (!std::filesystem::is_regular_file(dist/"index.html")) throw std::runtime_error("Studio HTML bundle missing");
         registerStudioWebAssets(webkit_web_view_get_context(web),dist);
-        aiverse::platform::setEngineAssetsDir((dist.parent_path()/"engine").string());
+        nemi::platform::setEngineAssetsDir((dist.parent_path()/"engine").string());
         GtkStudio studio(overlay,window,web,root);
-        studio.host().session().setBuildTool(aiverse::editor::findBuildTool(dist.parent_path().string(),root));
-        studio.host().session().setMcpTool((dist.parent_path()/"aiversemcp").string());
+        studio.host().session().setBuildTool(nemi::editor::findBuildTool(dist.parent_path().string(),root));
+        studio.host().session().setMcpTool((dist.parent_path()/"nemimcp").string());
         if (listenPort && !studio.host().session().listenForAgent(listenPort))
             throw std::runtime_error("Could not start the authenticated Studio agent listener");
-        // An agent / no-focus run without --listen still answers aiversemcp on the default port when it is free
+        // An agent / no-focus run without --listen still answers nemimcp on the default port when it is free
         // (token-authenticated, localhost), so MCP reaches this Studio instead of starting a second one.
-        else if (listenPort==0 && !aiverse::platform::windowTakesFocus(aiverse::platform::windowPresenceFromEnv()) &&
-                 !studio.host().session().listenForAgent(aiverse::editor::net::kDefaultPort))
-            std::fprintf(stderr,"[agent-link] port %d is busy: aiversemcp cannot reach this Studio; start it with --listen PORT\n",
-                         aiverse::editor::net::kDefaultPort);
-        const auto association=aiverse::editor::ensureFileAssociation(executable.string());
+        else if (listenPort==0 && !nemi::platform::windowTakesFocus(nemi::platform::windowPresenceFromEnv()) &&
+                 !studio.host().session().listenForAgent(nemi::editor::net::kDefaultPort))
+            std::fprintf(stderr,"[agent-link] port %d is busy: nemimcp cannot reach this Studio; start it with --listen PORT\n",
+                         nemi::editor::net::kDefaultPort);
+        const auto association=nemi::editor::ensureFileAssociation(executable.string());
         if (!association.empty()) std::cerr << association << '\n';
         studio.host().setPendingProject(project);
         g_signal_connect(web,"load-failed",G_CALLBACK(+[](WebKitWebView*,WebKitLoadEvent,const gchar*,GError* error,gpointer data)->gboolean {
@@ -327,7 +327,7 @@ int aiverseMain(int argc,char** argv) {
             static_cast<GtkStudio*>(data)->tick();
             return G_SOURCE_CONTINUE;
         },&studio,nullptr);
-        webkit_web_view_load_uri(web,"aiverse-studio://shell/index.html");
+        webkit_web_view_load_uri(web,"nemi-studio://shell/index.html");
         gtk_main();
         g_source_remove(timer);
         g_signal_handlers_disconnect_by_data(window,&studio);

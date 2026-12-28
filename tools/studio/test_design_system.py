@@ -1,4 +1,4 @@
-"""Stable contract checks for the agent-facing AIVERSE Studio UI design system."""
+"""Stable contract checks for the agent-facing Nemi Studio UI design system."""
 from pathlib import Path
 import re
 import unittest

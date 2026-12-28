@@ -3,7 +3,7 @@
 #include "LumaWeaveHybridAoAlphaAbi.h"
 #include <array>
 #include <type_traits>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // One request per view. The host certifies the current material-aware
 // snapshot and its coverage; availability of a TLAS alone is not proof.
 struct HybridAoViewRequest {

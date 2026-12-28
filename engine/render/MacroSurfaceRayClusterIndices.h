@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <span>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr uint32_t maxSurfaceRayClusterSourceFaces=2048;
 inline constexpr uint32_t maxSurfaceRayClusterSourceCatalogFaces=4096;
 inline constexpr uint32_t maxSurfaceRayClusterFaces=128;
@@ -54,4 +54,4 @@ public:
         out=next;return true;
     }
 };
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

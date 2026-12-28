@@ -5,7 +5,7 @@
 #include <optional>
 #include <limits>
 #include <span>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 enum class MatchPhase:uint8_t {Warmup,Live,Overtime,Intermission,Finished};
 struct MatchConfig {uint32_t warmupTicks=60,roundTicks=3600,overtimeTicks=600,intermissionTicks=120,roundsToWin=1,maxRounds=5;int64_t scoreToWin=10;};
 struct TeamScore {int64_t score=0;uint32_t wins=0;uint64_t lastEvent=0;};

@@ -1,6 +1,6 @@
 #pragma once
 #include "../data/Json.h"
-namespace aiverse::render {
+namespace nemi::render {
 // Bound recursion before entering the general JSON parser. Strings/comments do not count.
 inline Json parseAnimationAsset(const std::string& text) {
     if(text.size()>256*1024)throw std::runtime_error("animation asset exceeds 256 KiB");

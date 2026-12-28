@@ -8,7 +8,7 @@
 
 #include <string>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 namespace {
 ISpVoice* voice() {
     static ISpVoice* v = [] {
@@ -41,4 +41,4 @@ bool systemScreenReaderActive() {
     BOOL on = FALSE;
     return SystemParametersInfoW(SPI_GETSCREENREADER, 0, &on, 0) && on;
 }
-} // namespace aiverse::platform
+} // namespace nemi::platform

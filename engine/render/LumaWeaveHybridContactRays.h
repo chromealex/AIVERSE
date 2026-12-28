@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridAoWeighted.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridContactReceiver {
  float positionRange[4],normalBias[4],light[4],settings[4];
  uint32_t mode[4]; // 0 directional toward light, 1 local position
@@ -38,7 +38,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridContactBody+"}";
 }
 inline std::string hybridContactMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4

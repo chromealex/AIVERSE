@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""REEL stage V2 end to end in the real game client: run demos/video-screen in AiverseGame twice (frame 150 and
+"""REEL stage V2 end to end in the real game client: run demos/video-screen in NemiGame twice (frame 150 and
 330), check that both in-world screens show a moving picture (their regions change between the captures) and that
-the clip's sound reaches the mix (AIVERSE_AUDIO_CAPTURE). Stage V5: the same clip as a full-screen intro
-(AIVERSE_INTRO, 4:3 window: black bars above and below the 16:9 picture) and the menu once it has ended. Needs a display (e.g. Xvfb) and a Vulkan driver.
+the clip's sound reaches the mix (NEMI_AUDIO_CAPTURE). Stage V5: the same clip as a full-screen intro
+(NEMI_INTRO, 4:3 window: black bars above and below the 16:9 picture) and the menu once it has ended. Needs a display (e.g. Xvfb) and a Vulkan driver.
 
-Usage: video_demo_frames.py <AiverseGame> [--gfx vulkan] [--out DIR]"""
+Usage: video_demo_frames.py <NemiGame> [--gfx vulkan] [--out DIR]"""
 import argparse
 import math
 import os
@@ -67,14 +67,14 @@ def region_change(a, b, x0, y0, x1, y1):
 
 def run(frames, tmp, capture=None, intro=False):
     shot = tmp / (f"intro{frames}.ppm" if intro else f"f{frames}.ppm")
-    env = dict(os.environ, AIVERSE_AUDIO="null", AIVERSE_SCREENSHOT=str(shot), AIVERSE_EXIT_AFTER_FRAMES=str(frames))
+    env = dict(os.environ, NEMI_AUDIO="null", NEMI_SCREENSHOT=str(shot), NEMI_EXIT_AFTER_FRAMES=str(frames))
     for k in ("HTTPS_PROXY", "https_proxy"):
         env.pop(k, None)
     if capture:
-        env["AIVERSE_AUDIO_CAPTURE"] = str(capture)
+        env["NEMI_AUDIO_CAPTURE"] = str(capture)
     args = ["--map", "0", "--size", "960x540"]
     if intro:   # the demo's clip as the intro, on the start screen, in a 4:3 window
-        env.update(AIVERSE_INTRO="videos/reel-demo.mov", AIVERSE_SPLASH="off")
+        env.update(NEMI_INTRO="videos/reel-demo.mov", NEMI_SPLASH="off")
         args = ["--size", "640x480"]
     subprocess.run([a.game, "--project", str(root / "demos" / "video-screen"), *args, "--gfx", a.gfx], env=env, check=True,
                    timeout=900, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -73,7 +73,7 @@ std::string curvedPatch() {
     return bytes;
 }
 auto load(const std::string& bytes) {
-    return aiverse::render::loadModel("maps/test.bsp", [&](const std::string& path, std::string& data) {
+    return nemi::render::loadModel("maps/test.bsp", [&](const std::string& path, std::string& data) {
         if (path != "maps/test.bsp") return false;
         data = bytes;
         return true;
@@ -92,7 +92,7 @@ int main() {
     lump(lit,14,int(start),int(pageSize));
     put(lit,388,0);
     lit.replace(144,20,std::string("textures/test/stone")+char(0));
-    const auto loaded=aiverse::render::loadModel("pack/maps/test.bsp",[&](const std::string& file,std::string& out){
+    const auto loaded=nemi::render::loadModel("pack/maps/test.bsp",[&](const std::string& file,std::string& out){
         if(file=="pack/maps/test.bsp"){out=lit;return true;}
         if(file=="pack/scripts/shaderlist.txt"){out="// enabled scripts\ncustom";return true;}
         if(file=="pack/scripts/custom.shader"){out="textures/test/stone { { map $lightmap } { map textures/tiles/red.tga } }";return true;}

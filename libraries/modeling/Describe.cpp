@@ -5,12 +5,12 @@
 // rest on the ground plane y = 0. An agent compares the numbers with the real-world sizes it planned and fixes the
 // script before looking at a preview. Bounds are a per-node reduction over vertices done once per request (control
 // path, not bulk simulation work), so there is no GPU twin.
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 struct Box {
     float3 lo{}, hi{};
@@ -127,4 +127,4 @@ Json describeModel(const Model &model) {
     out.set("warnings", warnings);
     return out;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

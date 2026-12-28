@@ -2,7 +2,7 @@
 #include "UnifiedWorldTransaction.h"
 #include <memory>
 #include <functional>
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedWorldReplay {
 public:
     struct State {RegionEntityLedger ledger;World world;uint64_t sequence=0;std::string restart;};

@@ -3,7 +3,7 @@
 #include <string>
 #include "../../../engine/view/FogStyle.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 // Keys of the "fogOfWar" block that belong to the game (simulation), not to the look: kept when a preset is applied.
@@ -105,4 +105,4 @@ void registerFogOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-using namespace aiverse::markup;
+using namespace nemi::markup;
 static void check(bool ok,const char* why) {
     if(!ok){std::fprintf(stderr,"MARKUP redact: %s\n",why);std::abort();}
 }
@@ -39,7 +39,7 @@ int main() {
     r.clearRects();
     check(r.rects().empty()&&r.terms().size()==2,"new frame drops pixel masks but preserves text scrub terms");
     const std::string text="Alice saw it in project nova at /Users/alice/Games/x.json and C:\\Users\\a\\b.txt, "
-                           "logs ~/aiverse/log.txt; mail alice@example.com; target material:1:2:3 "
+                           "logs ~/nemi/log.txt; mail alice@example.com; target material:1:2:3 "
                            "map maps/valley.json url https://example.com/home/page \\\\server\\share\\f";
     const auto out=scrubText(text,r.terms());
     check(out.find("Alice")==std::string::npos&&out.find("nova")==std::string::npos,"terms (case-insensitive)");

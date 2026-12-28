@@ -16,9 +16,9 @@
 #include "../core/Fixed.h"
 #include "../data/Json.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; struct Command; }
+namespace nemi { class Simulation; class Hasher; class Archive; struct Command; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct CareerRank {
     std::string name;
@@ -78,4 +78,4 @@ Json careerSave(const World& w, uint8_t player);
 void careerLoad(World& w, uint8_t player, const Json& data);
 void careerClear(World& w, uint8_t player);
 
-} // namespace aiverse::game
+} // namespace nemi::game

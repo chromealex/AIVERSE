@@ -32,7 +32,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::animation::capture {
+namespace nemi::animation::capture {
 
 using GpuVec4 = std::array<float, 4>;
 using GpuUVec4 = std::array<uint32_t, 4>;
@@ -784,4 +784,4 @@ public:
     }
 };
 
-} // namespace aiverse::animation::capture
+} // namespace nemi::animation::capture

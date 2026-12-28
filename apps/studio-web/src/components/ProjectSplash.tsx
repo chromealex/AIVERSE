@@ -40,7 +40,7 @@ export default function ProjectSplash({ state, onClose, onHub }: { state: Projec
       setInfo(p); setDismissed(false); setHoldUntil(p.holdMs ? performance.now() + p.holdMs : 0);
     }
   }), []);
-  // Host automation (AIVERSE_STUDIO_SPLASH_HOLD) keeps the finished splash up for a screenshot.
+  // Host automation (NEMI_STUDIO_SPLASH_HOLD) keeps the finished splash up for a screenshot.
   const [holdUntil, setHoldUntil] = useState(0);
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -77,7 +77,7 @@ export default function ProjectSplash({ state, onClose, onHub }: { state: Projec
       : SKIES.length ? <div className="psplash__art is-sky" style={{ backgroundImage: `url(${SKIES[pickSky(info.name, SKIES.length)]})` }}/>
       : <SplashArt seed={info.name}/>}
     <div className="psplash__shade"/>
-    <div className="psplash__brand">AIVERSE</div>
+    <div className="psplash__brand">Nemi</div>
     {info.logo && <img className="psplash__logo" src={info.logo} alt=""/>}
     <div className="psplash__title">
       <small>{failed ? 'Could not open the project' : 'Opening project'}</small>

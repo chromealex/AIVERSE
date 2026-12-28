@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfSurfaceHit.h"
 #include "LumaWeaveHybridSdfClipTraceDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createSdfSurfaceHitPipeline(gfx::Device& dev){
  if(!dev.supportsCompute()||!dev.gpuHealthy()||(dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan))return {};
  auto m=sdfSurfaceHitMetal(),g=sdfSurfaceHitGLSL();gfx::ComputeDesc d{};

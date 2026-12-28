@@ -8,8 +8,8 @@
 #include <stdexcept>
 #include <utility>
 #include <vector>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 static int errors = 0;
 static void expect(bool ok, const char* label) {

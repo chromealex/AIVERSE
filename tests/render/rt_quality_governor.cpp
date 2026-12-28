@@ -10,8 +10,8 @@
 #include <cstdio>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 int g_errors = 0, g_checks = 0;
@@ -23,7 +23,7 @@ int feed(RtQualityGovernor& g, double ms, int samples, double budget = 16.7) {
 }
 } // namespace
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     using gfx::RayTracingTier;
     // ---- device ceilings
     CHECK(gfx::rayTracingTierFor("Apple M3 Max", true, true) == RayTracingTier::Full);

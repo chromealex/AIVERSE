@@ -4,7 +4,7 @@
 #include "engine/fx/SpectraGpuPoolWorld.h"
 #include <cmath>
 #include <stdexcept>
-namespace aiverse::spectra {
+namespace nemi::spectra {
 inline bool readScenePoolEmission(const Json& graph,PoolContinuousEmission& out){
     const auto& p=graph["scenePoolEmission"];
     if(p.isNull())return false;

@@ -4,7 +4,7 @@ extern "C" {
 #include <lua.h>
 }
 
-namespace aiverse::net::replica {
+namespace nemi::net::replica {
 namespace rpc_lua {
 // The host owns the VM and must retire it before destroying its endpoint.
 // No code or function names from the network are evaluated in Lua.
@@ -119,4 +119,4 @@ template<class ClientHost> void openRpcClient(lua_State* L,ClientHost& client) {
 template<class ServerHost> void openRpcServer(lua_State* L,ServerHost& server) {
     rpc_lua::Api<ServerHost,true>::open(L,server);
 }
-} // namespace aiverse::net::replica
+} // namespace nemi::net::replica

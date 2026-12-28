@@ -19,7 +19,7 @@
 #include "engine/render/StrataPortableRender.h"
 #include "MacroRendererTestScene.h"
 #include "MacroMaterialGallery.h"
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/render/StrataVulkanIndirectContract.h"
 #endif
@@ -40,8 +40,8 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace {
 constexpr int normalSide=32;
 constexpr float chartMetres=.04f;
@@ -564,39 +564,39 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
     struct ScopedPlanarProof {
         bool had=false;std::string old;
         ScopedPlanarProof(){
-            const char* v=std::getenv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION");
+            const char* v=std::getenv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION");
             had=v!=nullptr;if(v)old=v;
 #ifdef _WIN32
-            _putenv_s("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION","1");
+            _putenv_s("NEMI_MACRO_SURFACE_RAY_REINTERSECTION","1");
 #else
-            setenv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION","1",1);
+            setenv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION","1",1);
 #endif
         }
         ~ScopedPlanarProof(){
 #ifdef _WIN32
-            _putenv_s("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION",had?old.c_str():"");
+            _putenv_s("NEMI_MACRO_SURFACE_RAY_REINTERSECTION",had?old.c_str():"");
 #else
-            if(had)setenv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION",old.c_str(),1);
-            else unsetenv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION");
+            if(had)setenv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION",old.c_str(),1);
+            else unsetenv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION");
 #endif
         }
     } planarFlag;
     struct ScopedStrataProof {
         bool had=false;std::string old;
         ScopedStrataProof(){
-            const char* v=std::getenv("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY");had=v!=nullptr;if(v)old=v;
+            const char* v=std::getenv("NEMI_MACRO_SURFACE_RAY_STRATA_REPLAY");had=v!=nullptr;if(v)old=v;
 #ifdef _WIN32
-            _putenv_s("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY","1");
+            _putenv_s("NEMI_MACRO_SURFACE_RAY_STRATA_REPLAY","1");
 #else
-            setenv("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY","1",1);
+            setenv("NEMI_MACRO_SURFACE_RAY_STRATA_REPLAY","1",1);
 #endif
         }
         ~ScopedStrataProof(){
 #ifdef _WIN32
-            _putenv_s("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY",had?old.c_str():"");
+            _putenv_s("NEMI_MACRO_SURFACE_RAY_STRATA_REPLAY",had?old.c_str():"");
 #else
-            if(had)setenv("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY",old.c_str(),1);
-            else unsetenv("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY");
+            if(had)setenv("NEMI_MACRO_SURFACE_RAY_STRATA_REPLAY",old.c_str(),1);
+            else unsetenv("NEMI_MACRO_SURFACE_RAY_STRATA_REPLAY");
 #endif
         }
     } strataProofFlag;
@@ -693,24 +693,24 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         };
         struct SavedEnv{const char* key;std::string value;bool present;};
         std::vector<SavedEnv> saved;
-        for(const auto* key:{"AIVERSE_PRISMA_TEMPORAL","AIVERSE_PRISMA_JITTER",
-                "AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","AIVERSE_MACRO_SURFACE_RAY_HISTORY","AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY",
-                "AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL","AIVERSE_MACRO_TEMPORAL_RECEIVERS","AIVERSE_MACRO_TEMPORAL_MRT"}){
+        for(const auto* key:{"NEMI_PRISMA_TEMPORAL","NEMI_PRISMA_JITTER",
+                "NEMI_MACRO_SURFACE_RAY_TEMPORAL","NEMI_MACRO_SURFACE_RAY_HISTORY","NEMI_MACRO_SURFACE_RAY_POINT_HISTORY","NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY",
+                "NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","NEMI_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","NEMI_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","NEMI_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","NEMI_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","NEMI_MACRO_SURFACE_RAY_STRATA_TEMPORAL","NEMI_MACRO_TEMPORAL_RECEIVERS","NEMI_MACRO_TEMPORAL_MRT"}){
             const auto* v=std::getenv(key);saved.push_back({key,v?v:"",v!=nullptr});
         }
-        setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL","1");setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL","0");
-        setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+        setEnv("NEMI_PRISMA_TEMPORAL","1");setEnv("NEMI_PRISMA_JITTER","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TEMPORAL","1");setEnv("NEMI_MACRO_SURFACE_RAY_HISTORY","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY","0");setEnv("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_STRATA_TEMPORAL","0");
+        setEnv("NEMI_MACRO_TEMPORAL_RECEIVERS","1");setEnv("NEMI_MACRO_TEMPORAL_MRT","1");
         constexpr uint64_t rayView=725,mixedView=726,coldView=727;
         const auto single=[&](uint64_t view,const char* name,const Camera& cam,bool enabled,
                 uint64_t sites=macro::defaultSurfaceRayRasterSites,const mat4& world=mat4::identity()){
@@ -769,7 +769,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         prisma.retireView(rayView);prisma.retireView(mixedView);
         // Stage 20L is a separate opt-in. The same canonical view/pose
         // and native ray grid can accumulate only full graph-hit texels.
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_HISTORY","1");
         constexpr uint64_t graphView=734,graphCold=735,graphOther=736;
         const auto historySeed=single(graphView,"surface_ray_history_seed",camera,true);
         require(historySeed.receiverReplayEncoded&&historySeed.receiverHistoryStored&&
@@ -886,7 +886,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         // Stage 20N2: the ordinary ortho projection spans 1200 m.
         // On this sub-millimetre chart it must reject approximate history,
         // even though the CPU can still encode a candidate source row.
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY","1");
         constexpr uint64_t pointView=739,pointCold=740;
         const auto pointCase=[&](const Camera& first,const Camera& next,const char* prefix,bool expectBlend){
             const auto name=[&](const char* suffix){return std::string(prefix)+suffix;};
@@ -1005,7 +1005,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         // Stage 20O2: production graph-specialized PRISMA resolve.
         // Compare matched native scene captures, then inspect every pixel
         // whose resolved HDR history differs from the cold reference.
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
         constexpr uint64_t pairedView=743,pairedCold=744;
         renderer.lighting.sunIntensity=oldSun;
         const auto pairedSeed=single(pairedView,"surface_ray_paired_seed",perspectiveCam,true);
@@ -1063,7 +1063,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         prisma.retireView(pairedView);
         // Stage 20O4: inject synthetic per-view pressure at real completed
         // fences to validate the production schedule, not GPU performance.
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","1");
         constexpr uint64_t adaptivePairView=747,adaptivePairCold=748;
         const double targetMs=defaultPrismaEffect(PrismaType::TemporalResolve).get("targetGpuMs");
         require(targetMs>0.,"paired adaptive authored view target");
@@ -1128,11 +1128,11 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         require(adaptiveReset.graphReintersectionMappedSources==1&&adaptiveReset.graphReintersectionCap==2048&&
             adaptiveReset.graphReintersectionPhaseCode==1&&!adaptiveReset.graphReintersectionTimingUsed,"cut resets paired budget and phase");
         prisma.retireView(adaptivePairView);
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE","0");
         std::printf("[macro-materials] PASS adaptive planar graph history expandedBlended=%zu (synthetic scoped pressure)\n",adaptiveChanged);
         // Stage 20O5: distinct uploaded graphs on adjacent independent
         // rigid models, both sampled by one shared bounded resolve.
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","1");
         auto secondGraphModel=makeReliefScene();
         secondGraphModel->path="macro-paired-second-graph";
         if(!pooled)secondGraphModel->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
@@ -1221,14 +1221,14 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             "positive accumulation for both graphs within ONE view cap");
         prisma.retireView(multiCold);prisma.retireView(multiView);
         require(dev.waitForResourceIdle(),"dual graph fixture idle");releaseModel(dev,*secondGraphModel);
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_MULTI","0");
         std::printf("[macro-materials] PASS dual planar graph history sites=%u blended=%zu,%zu\n",
             multiWarm.graphReintersectionSites,multiChanged[0],multiChanged[1]);
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
         // Stage 20P1: real folded indexed chart and native D32 reference
         // queries. No production paired history is authorized for it.
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","1");
         auto folded=makeReliefScene();folded->path="macro-folded-metric-chart";
         if(!pooled)folded->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
         macro_fixture::foldMetricQuad(*folded,.06f);folded->finalize();
@@ -1279,9 +1279,9 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         require(foldedMatched[0]>0&&foldedMatched[1]>0,"independent actual native root matches on both folded faces");
         // Stage 20P2: the actual production history consumer must now
         // change color only at scheduled, independently certified roots.
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
         constexpr uint64_t foldedCold=752;
         renderer.lighting.sunIntensity=oldSun*.98f;
         const auto foldedResolved=foldedCapture("surface_ray_folded_paired",foldedCamera,foldedView);
@@ -1329,8 +1329,8 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         const auto foldedCut=foldedCapture("surface_ray_folded_cut",foldedCamera,foldedView);
         require(!foldedCut.graphReintersectionMappedSources&&!foldedCut.receiverHistoryUsed,
             "triangle paired history rejects camera cut");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
         std::printf("[macro-materials] PASS production triangle graph history sites=%u blended=%u,%u\n",
             foldedResolved.graphReintersectionSites,foldedBlended[0],foldedBlended[1]);
         prisma.retireView(foldedView);require(dev.waitForResourceIdle(),"folded graph reference idle");releaseModel(dev,*folded);
@@ -1349,8 +1349,8 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             bentGrid->macroSurfaceRayPlanarCatalog&&bentGrid->macroSurfaceRayPlanarCatalog->trianglePatches.size()==1&&
             bentGrid->macroSurfaceRayPlanarCatalog->trianglePatches[0].faces.size()==16,
             "actual complete uploaded sixteen-face patch");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
         constexpr uint64_t gridView=753,gridCold=754;
         const auto gridCapture=[&](uint64_t id,const char* label,const Camera& cam){
             return captureView(dev,renderer,prisma,*bentGrid,nullptr,cam,96,96,id,false,0,label,folder,
@@ -1362,7 +1362,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         require(gridSeed.receiverHistoryStored&&gridDisabled.receiverHistoryStored&&
             !gridDisabled.graphReintersectionMappedSources&&!gridDisabled.graphPointHistoryMappedSources,
             "legacy two-face route rejects the complete sixteen-face patch");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","1");
         renderer.lighting.sunIntensity=oldSun*.98f;
         const auto gridWarm=gridCapture(gridView,"surface_ray_grid_warm",gridCamera);
         const auto gridFresh=gridCapture(gridCold,"surface_ray_grid_cold",gridCamera);
@@ -1412,9 +1412,9 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         prisma.retireView(gridView);require(dev.waitForResourceIdle(),"large triangle fixture idle");releaseModel(dev,*bentGrid);
         std::printf("[macro-materials] PASS production large triangle graph history faces=16 touched=%zu sites=%u blended=%u competitorLimit=%u\n",
             size_t(touched),gridSchedule.sites,gridChanged,gridWarm.graphReintersectionTriangleTestLimit);
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE","0");
         // Stage 20P4c: complete 128-face upload and guarded BVH history.
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","1");
         auto virtualGrid=makeReliefScene();virtualGrid->path="macro-virtual-128-face-grid";
         if(!pooled)virtualGrid->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
         macro_fixture::makeMetricBentGrid(*virtualGrid,.04f,.04f,.006f,8,8);virtualGrid->finalize();
@@ -1423,8 +1423,8 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             virtualGrid->macroSurfaceRayPlanarCatalog&&virtualGrid->macroSurfaceRayPlanarCatalog->trianglePatches.size()==1&&
             virtualGrid->macroSurfaceRayPlanarCatalog->trianglePatches[0].faces.size()==128,
             "actual complete uploaded 128-face patch");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
         constexpr uint64_t virtualView=755,virtualCold=756;
         const auto virtualCapture=[&](uint64_t id,const char* label,const Camera& cam){
             return captureView(dev,renderer,prisma,*virtualGrid,nullptr,cam,96,96,id,false,0,label,folder,
@@ -1436,7 +1436,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         require(virtualSeed.receiverHistoryStored&&virtualDisabled.receiverHistoryStored&&
             !virtualDisabled.graphReintersectionMappedSources&&!virtualDisabled.graphPointHistoryMappedSources,
             "virtual capture alone does not authorize history");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","1");
         renderer.lighting.sunIntensity=oldSun*.98f;
         const auto virtualWarm=virtualCapture(virtualView,"surface_ray_virtual_warm",gridCamera);
         const auto virtualFresh=virtualCapture(virtualCold,"surface_ray_virtual_cold",gridCamera);
@@ -1493,17 +1493,17 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         prisma.retireView(virtualView);require(dev.waitForResourceIdle(),"virtual triangle fixture idle");releaseModel(dev,*virtualGrid);
         std::printf("[macro-materials] PASS production virtual triangle graph history faces=128 touched=%zu sites=%u blended=%u competitorLimit=%u\n",
             size_t(virtualTouched),virtualSchedule.sites,virtualChanged,virtualWarm.graphReintersectionTriangleTestLimit);
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","0");
         std::printf("[macro-materials] PASS folded triangle graph reference attempted=%u matched=%u,%u\n",
             foldedAttempted,foldedMatched[0],foldedMatched[1]);
         std::printf("[macro-materials] PASS production planar graph history sites=%u blended=%zu\n",
             pairedWarm.graphReintersectionSites,pairedChanged);
         renderer.lighting.sunIntensity=oldSun;
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY","0");
         std::printf("[macro-materials] PASS bounded graph point history blended=%zu\n",pointBlended);
         // Stage 20N3: two real Halton phases with native per-texel colour
         // and D32 metadata, not bilinear de-jittered graph labels.
@@ -1520,9 +1520,9 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
             require(effect.get("jitterPixels")==.00390625f,"small real jitter amplitude");
         }
         prisma.setSettings(jitterSettings);
-        setEnv("AIVERSE_PRISMA_JITTER","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
+        setEnv("NEMI_PRISMA_JITTER","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
         constexpr uint64_t jitterView=741,jitterCold=742;
         const auto jitterSeed=single(jitterView,"surface_ray_jitter_seed",perspectiveCam,true);
         require(jitterSeed.receiverHistoryStored&&jitterSeed.receiverSources.size()==1&&
@@ -1531,13 +1531,13 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         // Advance the independent cold view through the identical first
         // Halton phase without a labelled graph history. Its SECOND
         // phase is a matched native-grid reference with no graph mapping.
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
         const auto jitterColdSeed=single(jitterCold,"surface_ray_jitter_disabled_seed",perspectiveCam,true);
         require(jitterColdSeed.receiverSources.size()==1&&
             !jitterColdSeed.receiverSources[0].graphHistory.generation,
             "disabled jitter opt-in cannot publish graph hit proof");
         equalCapture(jitterSeed,jitterColdSeed,"native jitter seed independent of history opt-in");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
         renderer.lighting.sunIntensity=oldSun*.98f;
         const auto jitterWarm=single(jitterView,"surface_ray_jitter_warm",perspectiveCam,true);
         const auto jitterFresh=single(jitterCold,"surface_ray_jitter_cold",perspectiveCam,true);
@@ -1606,19 +1606,19 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         prisma.retireView(jitterView);
         // Stage 20O3: production paired program on two actual jittered
         // projections, against an independently phased cold view.
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
         constexpr uint64_t pairedJitterView=745,pairedJitterCold=746;
         renderer.lighting.sunIntensity=oldSun;
         const auto pjSeed=single(pairedJitterView,"surface_ray_paired_jitter_seed",perspectiveCam,true);
         require(pjSeed.receiverHistoryStored&&pjSeed.receiverSources.size()==1&&
             pjSeed.receiverSources[0].graphHistory.nativeJitterGrid&&!pjSeed.graphReintersectionMappedSources,
             "paired jitter seed has native proof but no prior pair");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
         const auto pjColdSeed=single(pairedJitterCold,"surface_ray_paired_jitter_disabled_seed",perspectiveCam,true);
         require(pjColdSeed.receiverSources.size()==1&&!pjColdSeed.receiverSources[0].graphHistory.generation,
             "paired cold view first phase has no graph proof");
         equalCapture(pjSeed,pjColdSeed,"paired jitter seed native equality");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
         renderer.lighting.sunIntensity=oldSun*.98f;
         const auto pjWarm=single(pairedJitterView,"surface_ray_paired_jitter_warm",perspectiveCam,true);
         const auto pjFresh=single(pairedJitterCold,"surface_ray_paired_jitter_cold",perspectiveCam,true);
@@ -1673,12 +1673,12 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         require(pjStored>32&&pjPriorStored>32&&pjChanged>0&&pjChanged<=pjWarm.graphReintersectionSites,
             "positive bounded actual paired native jitter accumulation");
         prisma.retireView(pairedJitterCold);
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
         const auto pjDisabled=single(pairedJitterView,"surface_ray_paired_jitter_disabled",perspectiveCam,true);
         require(!pjDisabled.graphReintersectionMappedSources&&!pjDisabled.graphHistoryMappedSources&&
             pjDisabled.receiverSources.size()==1&&!pjDisabled.receiverSources[0].graphHistory.generation,
             "disabled native jitter route cannot consume or publish graph proof");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY","1");
         const auto pjReenabled=single(pairedJitterView,"surface_ray_paired_jitter_reenabled",perspectiveCam,true);
         require(!pjReenabled.graphReintersectionMappedSources&&!pjReenabled.graphHistoryMappedSources,
             "no paired history from a disabled previous phase");
@@ -1687,13 +1687,13 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         require(!pjCut.graphReintersectionMappedSources&&!pjCut.receiverHistoryUsed,
             "camera cut rejects paired jitter history");
         prisma.retireView(pairedJitterView);
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","0");
         std::printf("[macro-materials] PASS production planar graph jitter history sites=%u blended=%zu stored=%zu prior=%zu\n",
             pjWarm.graphReintersectionSites,pjChanged,pjStored,pjPriorStored);
         renderer.lighting.sunIntensity=oldSun;
-        setEnv("AIVERSE_PRISMA_JITTER","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","0");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
+        setEnv("NEMI_PRISMA_JITTER","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY","0");
         std::printf("[macro-materials] PASS native graph jitter history stored=%zu prior=%zu blended=%zu\n",
             jitterStored,jitterPriorStored,jitterBlended);
         // Stage 20P5b: exercise real in-memory STRATA streaming. Two
@@ -1701,13 +1701,13 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         // right root changes alias ordinal and physical IB generation,
         // but must retain its exact logical node proof.
         prisma.setSettings(settings);
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_HISTORY","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","1");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
-        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_STRATA_TEMPORAL","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_HISTORY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_REPLAY","1");
+        setEnv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE","1");
+        setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
         auto clusterModel=makeReliefScene();clusterModel->path="macro-strata-streaming-paired-clusters";
         if(!pooled)clusterModel->batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
         macro_fixture::makeMetricBentGrid(*clusterModel,.04f,.04f,.006f,2,1);clusterModel->finalize();
@@ -1834,7 +1834,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
         const auto clusterOther=clusterCapture(fineClusters,clusterView,"surface_ray_strata_paired_other_instance",clusterMoved,914);
         require(!clusterOther.graphHistoryMappedSources&&!clusterOther.graphReintersectionMappedSources,
             "same cluster on another entity cannot borrow history");
-        setEnv("AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL","0");
+        setEnv("NEMI_MACRO_SURFACE_RAY_STRATA_TEMPORAL","0");
         const auto clusterDisabled=clusterCapture(fineClusters,clusterView,"surface_ray_strata_paired_disabled",clusterMoved,914);
         require(!clusterDisabled.graphHistoryMappedSources&&!clusterDisabled.graphReintersectionMappedSources,
             "runtime disabled route cannot consume portable graph history");
@@ -1909,7 +1909,7 @@ void surfaceRayCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prism
     portable.shutdown(dev);
     require(!macro::residentSurfaceRayBinding(dev,parent,parent.materials[0]),"revoked alias refuses graph");
 
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
     if(pooled&&dev.supportsCompute()&&dev.supportsMultiDrawIndirect()&&dev.canUpdateSharedBuffers()){
         strata::GpuMetadataScene metadataScene;
         require(metadataScene.stage(dev,"surface-ray-strata",*model,asset),"graph native GPU metadata");
@@ -2161,7 +2161,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             disabledView,false,0,"default_lens_disabled",folder);
         const auto automatic=captureView(dev,renderer,prisma,*model,&macro3,close,96,96,
             automaticView,false,0,"default_lens_automatic",folder);
-        const char* global=std::getenv("AIVERSE_PRISMA_MACRO_FOCUS");
+        const char* global=std::getenv("NEMI_PRISMA_MACRO_FOCUS");
         const bool lensEnabled=!global||std::strcmp(global,"0")!=0;
         require(!reference.macroFocusEncoded&&automatic.macroFocusEncoded==lensEnabled&&
                 automatic.macroFocusAutoDepth==lensEnabled,
@@ -2735,17 +2735,17 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             if(value)setenv(key,value,1);else unsetenv(key);
 #endif
         };
-        const char* oldT=std::getenv("AIVERSE_PRISMA_TEMPORAL");
+        const char* oldT=std::getenv("NEMI_PRISMA_TEMPORAL");
         const bool hadT=oldT!=nullptr;const std::string savedT=oldT?oldT:"";
-        const char* oldJ=std::getenv("AIVERSE_PRISMA_JITTER");
+        const char* oldJ=std::getenv("NEMI_PRISMA_JITTER");
         const bool hadJ=oldJ!=nullptr;const std::string savedJ=oldJ?oldJ:"";
-        setEnv("AIVERSE_PRISMA_TEMPORAL","1");setEnv("AIVERSE_PRISMA_JITTER","1");
-        const char* oldR=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
+        setEnv("NEMI_PRISMA_TEMPORAL","1");setEnv("NEMI_PRISMA_JITTER","1");
+        const char* oldR=std::getenv("NEMI_MACRO_TEMPORAL_RECEIVERS");
         const bool hadR=oldR!=nullptr;const std::string savedR=oldR?oldR:"";
-        const char* oldMrt=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
+        const char* oldMrt=std::getenv("NEMI_MACRO_TEMPORAL_MRT");
         const bool hadMrt=oldMrt!=nullptr;const std::string savedMrt=oldMrt?oldMrt:"";
-        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
-        setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
+        setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
+        setEnv("NEMI_MACRO_TEMPORAL_RECEIVERS","0");
         constexpr uint64_t viewA=917,viewB=918,viewMixed=919;
         auto moved=mat4::identity();moved.at(0,3)=.0001f;
         const auto identity=mat4::identity();
@@ -2783,7 +2783,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         // Opt-in raw receiver production. Two half-screen charts use
         // different depths and identities; the second is an ordinary PBR
         // occluder. Verify FP32 owner words against actual native D32 bytes.
-        setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","1");
+        setEnv("NEMI_MACRO_TEMPORAL_RECEIVERS","1");
         constexpr uint64_t receiverView=920;
         const auto left=mat4::translate({-.02f,0,0});
         const auto right=mat4::translate({.019f,0,-.002f});
@@ -2820,7 +2820,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         };
         // Use an unjittered paired capture for the actual per-pixel HDR
         // rejection oracle, after the earlier jittered canonical fixtures.
-        setEnv("AIVERSE_PRISMA_JITTER","0");
+        setEnv("NEMI_PRISMA_JITTER","0");
         const auto first=receiverCapture("receivers_first",left,right,packed,receiverView);
         verifyReceivers(first);
         require(first.receiverHistoryStored&&!first.receiverHistoryUsed&&first.receiverMatchedSources==0,
@@ -2902,7 +2902,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         // Same real scene, source poses and material states. Native MRT
         // must replace the original opaque direct draws, not replay them.
         constexpr uint64_t mrtView=924;
-        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+        setEnv("NEMI_MACRO_TEMPORAL_MRT","1");
         const auto mrtSeed=receiverCapture("receivers_mrt_seed",left,right,packed,mrtView);
         const auto mrtMove=receiverCapture("receivers_mrt_move",movedLeft,movedRight,packed,mrtView);
         verifyReceivers(mrtSeed);verifyReceivers(mrtMove);
@@ -2927,7 +2927,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         std::printf("[macro-materials] native MRT parity hdrMax=%g depthUlps=%u\n",
             double(std::max(seedParity.hdrMax,moveParity.hdrMax)),std::max(seedParity.depthUlps,moveParity.depthUlps));
         prisma.retireView(mrtView);
-        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+        setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
         std::puts("[macro-materials] PASS native receiver MRT colour depth parity, mixed motion and replay fallback");
         // All logical screen tiers, at unchanged resolution/material. The
         // mode-0/1 retreat must not lose the native receiver source table.
@@ -2938,7 +2938,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             std::vector<macro::TemporalReceiverSource> previous;
             std::array<Capture,4> approach{};
             const auto autoCapture=[&](size_t pose,bool native){
-                setEnv("AIVERSE_MACRO_TEMPORAL_MRT",native?"1":"0");
+                setEnv("NEMI_MACRO_TEMPORAL_MRT",native?"1":"0");
                 auto camera=receiverCam;camera.orthoHalfHeightOverride=halfHeights[pose];
                 const std::string label="receivers_auto_"+std::to_string(pose)+(native?"_mrt":"_ordinary");
                 return captureView(dev,renderer,prisma,*model,&automatic,camera,96,96,
@@ -2985,7 +2985,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 else (void)compareZoomReference(approach[6-pose],native);
             }
             prisma.retireView(autoRawView);prisma.retireView(autoMrtView);
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
             std::puts("[macro-materials] PASS automatic native MRT base colour height composite approach and retreat");
         }
         // Depth-based macro lens acceptance: actual near MACRO chart and
@@ -3029,7 +3029,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             auto disabledFocus=enabledFocus;disabledFocus.enabled=false;
             const std::array<const std::vector<Material>*,4> materials{&off,&macro1,&normal2,&macro3};
             float lastRadius=0.f;
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","1");
             for(unsigned tier=0;tier<4;++tier){
                 const uint64_t rawView=1000+tier*2,blurView=rawView+1;
                 prisma.setViewMacroFocus(rawView,disabledFocus);
@@ -3189,7 +3189,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 require(different>32&&economyEdges<rawEdges,"bounded economy gather still defocuses the far checker");
                 // Expensive native-resolution review is explicit. It uses
                 // real renderer/PRISMA output, not fake dimensions or CPU timing.
-                if(const char* review=std::getenv("AIVERSE_MACRO_BOKEH_BUDGET_REVIEW");review&&std::strcmp(review,"1")==0){
+                if(const char* review=std::getenv("NEMI_MACRO_BOKEH_BUDGET_REVIEW");review&&std::strcmp(review,"1")==0){
                     for(int scale:{1,2}){
                         const int width=1920*scale,height=1080*scale;
                         const uint64_t id=1022+uint64_t(scale);
@@ -3335,7 +3335,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             prisma.retireView(lensView);prisma.setSettings(priorDither);
             require(dev.waitForResourceIdle(),"macro lens fixture resource lifetime");
             releaseModel(dev,*background);
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
             std::puts("[macro-materials] PASS PRISMA macro focus tier blur sharp foreground and clean temporal history");
         }
         // Both models now share the same primitive/material and must
@@ -3350,7 +3350,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
         };
         const auto rawBatchSeed=batchCapture("receivers_batch_raw_seed",left,right,batchReplayView);
         const auto rawBatchMove=batchCapture("receivers_batch_raw_move",movedLeft,movedRight,batchReplayView);
-        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+        setEnv("NEMI_MACRO_TEMPORAL_MRT","1");
         const auto mrtBatchSeed=batchCapture("receivers_batch_mrt_seed",left,right,batchMrtView);
         const auto mrtBatchMove=batchCapture("receivers_batch_mrt_move",movedLeft,movedRight,batchMrtView);
         const auto compareBatch=[&](const Capture& raw,const Capture& actual){
@@ -3398,7 +3398,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             "independent rigid instance motion uses both stable mappings");
         prisma.retireView(batchReplayView);prisma.retireView(batchMrtView);
         renderer.setModelInstancingEnabled(false);
-        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+        setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
         std::puts("[macro-materials] PASS native instanced receiver MRT batch parity and independent owner motion");
         // Pooled Metal explicitly enables CPU MDI in CTest. Vulkan tests
         // exercise it when the real backend advertises the capability.
@@ -3437,7 +3437,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             };
             const auto rawMdiSeed=mdiCapture("receivers_mdi_raw_seed",a,b,rawMdiView);
             const auto rawMdiMove=mdiCapture("receivers_mdi_raw_move",aMoved,bMoved,rawMdiView);
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","1");
             const auto mrtMdiSeed=mdiCapture("receivers_mdi_mrt_seed",a,b,mrtMdiView);
             const auto mrtMdiMove=mdiCapture("receivers_mdi_mrt_move",aMoved,bMoved,mrtMdiView);
             const auto compareMdi=[&](const Capture& raw,const Capture& actual){
@@ -3479,7 +3479,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 mrtMdiMove.receiverHistoryUsed&&mrtMdiMove.receiverMatchedSources==32,"32 independent stable mappings");
             verifyStored(mrtMdiMove);
             prisma.retireView(rawMdiView);prisma.retireView(mrtMdiView);
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
             // Derive and publish a real resident height map on the same
             // source Model. Two 16-command groups select modes 3 and 4.
             auto mdiHeight=mdi->materials;
@@ -3541,7 +3541,7 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                     false,0,label,folder,false,false,a,true,true,&b,&mdiComposite,{},0);
             };
             const auto dualRaw=dualCapture("receivers_dual_mdi_raw",dualRawView);
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","1");
             const auto dualMrt=dualCapture("receivers_dual_mdi_mrt",dualMrtView);
             verifyMixed(dualRaw,dualMrt,32,2,32,0,0,16,16);
             verifyStored(dualMrt);
@@ -3569,12 +3569,12 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 return captureView(dev,renderer,prisma,*mdi,&mdiComposite,cameraAt(0,0,.024f),96,96,id,
                     false,0,label,folder,false,false,pose,true,false,nullptr,nullptr,extras,0);
             };
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
             const auto mixedRawSeed=mixedCapture("receivers_mixed_routes_raw_seed",mixedRawView,a);
             extras[0].world=mat4::translate({-.0119f,.014f,0});
             const auto mixedRawMove=mixedCapture("receivers_mixed_routes_raw_move",mixedRawView,aMoved);
             extras[0].world=mat4::translate({-.012f,.014f,0});
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","1");
             const auto mixedMrtSeed=mixedCapture("receivers_mixed_routes_mrt_seed",mixedMrtView,a);
             extras[0].world=mat4::translate({-.0119f,.014f,0});
             const auto mixedMrtMove=mixedCapture("receivers_mixed_routes_mrt_move",mixedMrtView,aMoved);
@@ -3588,14 +3588,14 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             require(dev.waitForResourceIdle(),"mixed route resources retired");
             releaseModel(dev,*extra);
             std::puts("[macro-materials] PASS native mixed CPU routes and height composite MDI owner parity");
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
             renderer.setModelMultiDrawEnabled(false);renderer.setModelInstancingEnabled(false);
             renderer.setCpuMdiAdaptiveMode(oldAdaptive);renderer.setInstanceLimit(savedLimit);
             require(dev.waitForResourceIdle(),"MDI fixture resource lifetime");
             releaseModel(dev,*mdi);
             std::puts("[macro-materials] PASS native CPU MDI receiver MRT exact runs and firstInstance owner parity");
         }else std::puts("[macro-materials] native CPU MDI receiver capability unavailable");
-#if defined(AIVERSE_MACRO_TEST_VULKAN)
+#if defined(NEMI_MACRO_TEST_VULKAN)
         if(dev.supportsCompute()&&dev.supportsMultiDrawIndirect()&&dev.canUpdateSharedBuffers()){
             // Same production metadata/pooled index owner and guarded
             // single-source GPU compute contract as GeometryScene.
@@ -3666,14 +3666,14 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
                 return c;
             };
             constexpr uint64_t strataRawView=933,strataMrtView=934,strataColdView=935;
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
             const auto strataRawParent=gpuCapture("receivers_gpu_strata_raw_parent",strataRawView,100000.f,gpuRight,1);
             const auto strataRawLeaf=gpuCapture("receivers_gpu_strata_raw_leaf",strataRawView,.001f,gpuRightMoved,2);
             require(strataRawParent.strataGpuSubmitted==1&&strataRawLeaf.strataGpuSubmitted==1&&
                 !strataRawParent.receiversRequested&&!strataRawLeaf.receiversRequested,
                 "ordinary selected GPU frontier without receiver MRT");
             prisma.retireView(strataRawView);
-            setEnv("AIVERSE_MACRO_TEMPORAL_MRT","1");
+            setEnv("NEMI_MACRO_TEMPORAL_MRT","1");
             const auto strataParent=gpuCapture("receivers_gpu_strata_mrt_parent",strataMrtView,100000.f,gpuRight,1);
             const auto strataLeaf=gpuCapture("receivers_gpu_strata_mrt_leaf",strataMrtView,.001f,gpuRightMoved,2);
             const auto strataCold=gpuCapture("receivers_gpu_strata_mrt_cold",strataColdView,.001f,gpuRightMoved,2);
@@ -3727,20 +3727,20 @@ void materialCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& prisma,
             std::puts("[macro-materials] PASS Vulkan GPU STRATA native receiver exact cut and current-only history");
         }else std::puts("[macro-materials] Vulkan GPU STRATA receiver capability unavailable");
 #endif
-        setEnv("AIVERSE_MACRO_TEMPORAL_MRT","0");
-        setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS","0");
+        setEnv("NEMI_MACRO_TEMPORAL_MRT","0");
+        setEnv("NEMI_MACRO_TEMPORAL_RECEIVERS","0");
         const auto disabled=receiverCapture("receivers_disabled",left,right,packed,receiverView);
         require(!disabled.receiversRequested&&!disabled.receiverReplayEncoded&&!disabled.receiverHistoryStored&&
             !prisma.macroReceiverHistoryForDiagnostics(receiverView).valid(),"no stale metadata after opt-out");
-        setEnv("AIVERSE_PRISMA_JITTER","1");
-        setEnv("AIVERSE_MACRO_TEMPORAL_RECEIVERS",hadR?savedR.c_str():nullptr);
-        setEnv("AIVERSE_MACRO_TEMPORAL_MRT",hadMrt?savedMrt.c_str():nullptr);
+        setEnv("NEMI_PRISMA_JITTER","1");
+        setEnv("NEMI_MACRO_TEMPORAL_RECEIVERS",hadR?savedR.c_str():nullptr);
+        setEnv("NEMI_MACRO_TEMPORAL_MRT",hadMrt?savedMrt.c_str():nullptr);
         prisma.retireView(receiverView);
         std::puts("[macro-materials] PASS receiver-aware temporal motion, local material rejection and history lifetime");
         std::puts("[macro-materials] PASS native receiver identity, depth agreement, stable source lookup and opt-out");
         prisma.retireView(viewA);prisma.retireView(viewB);prisma.retireView(viewMixed);
-        setEnv("AIVERSE_PRISMA_JITTER",hadJ?savedJ.c_str():nullptr);
-        setEnv("AIVERSE_PRISMA_TEMPORAL",hadT?savedT.c_str():nullptr);
+        setEnv("NEMI_PRISMA_JITTER",hadJ?savedJ.c_str():nullptr);
+        setEnv("NEMI_PRISMA_TEMPORAL",hadT?savedT.c_str():nullptr);
         prisma.setSettings(savedSettings);
         std::puts("[macro-materials] PASS canonical temporal history static pan, rigid depth motion, mixed rejection, material tier cut and view isolation");
     }
@@ -4007,9 +4007,9 @@ void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& p
     renderer.setGpuAuthoredDrawEnabled(true);renderer.setCpuMdiAdaptiveMode(Renderer3D::CpuMdiPolicyMode::Forbid);
     const auto setMrt=[](bool enabled){
 #if defined(_WIN32)
-        _putenv_s("AIVERSE_MACRO_TEMPORAL_MRT",enabled?"1":"0");
+        _putenv_s("NEMI_MACRO_TEMPORAL_MRT",enabled?"1":"0");
 #else
-        setenv("AIVERSE_MACRO_TEMPORAL_MRT",enabled?"1":"0",1);
+        setenv("NEMI_MACRO_TEMPORAL_MRT",enabled?"1":"0",1);
 #endif
     };
     const auto cam=cameraAt(0,0,.024f);
@@ -4101,7 +4101,7 @@ void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& p
         macro::residentHeightReliefTexture(dev,*ordinary,height[0]).valid()&&
         macro::residentHeightReliefTexture(dev,*ordinary,composite[0]).valid()&&
         macro::analyticSurfaceEnabled(composite[0].macro),"actual four fused ICB material permutations");
-    const char* macroFlag=std::getenv("AIVERSE_MACRO_GPU_ICB");
+    const char* macroFlag=std::getenv("NEMI_MACRO_GPU_ICB");
     require(macroFlag&&std::strcmp(macroFlag,"1")==0,"explicit fused GPU ICB opt-in");
     const std::array<const std::vector<Material>*,4> modes{&colour,&grains,&height,&composite};
     for(uint8_t mode=1;mode<=4;++mode){
@@ -4199,9 +4199,9 @@ void gpuIcbReceiverCases(gfx::Device& dev,Renderer3D& renderer,ObservedPrisma& p
     // Disabling only the fused opt-in preserves CPU analytical shading;
     // GPU-authored selection stays enabled for supported ordinary groups.
 #if defined(_WIN32)
-    _putenv_s("AIVERSE_MACRO_GPU_ICB","0");
+    _putenv_s("NEMI_MACRO_GPU_ICB","0");
 #else
-    setenv("AIVERSE_MACRO_GPU_ICB","0",1);
+    setenv("NEMI_MACRO_GPU_ICB","0",1);
 #endif
     // Keep GPU authoring and MDI enabled: only the fused opt-in changed.
     // Restore the exact seed pose for the CPU fallback comparison.
@@ -4520,7 +4520,7 @@ void explicitGrainSubstrateCases(gfx::Device& dev,Renderer3D& renderer,ObservedP
 
 } // namespace
 
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     std::puts("CTEST_FULL_OUTPUT");
     require(argc==3||argc==4,"capture directory, dedicated/pooled mode and optional gallery");
     const bool gallery=argc==4&&std::strcmp(argv[3],"gallery")==0;
@@ -4534,9 +4534,9 @@ int aiverseMain(int argc,char** argv){
     require(pooled||std::strcmp(argv[2],"dedicated")==0,"explicit geometry allocation mode");
     require(!gallery||!pooled,"gallery uses dedicated source storage");
     require(!icb||pooled,"ICB fixture requires explicitly enabled Metal indirect backend");
-    require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
-        std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,"explicit opt-in only");
-    #if defined(AIVERSE_MACRO_TEST_VULKAN)
+    require(!std::getenv("NEMI_MACRO_LOCAL_TILES")||
+        std::strcmp(std::getenv("NEMI_MACRO_LOCAL_TILES"),"1")!=0,"explicit opt-in only");
+    #if defined(NEMI_MACRO_TEST_VULKAN)
     std::string error;auto device=gfx::createVulkanDevice({},&error);
     if(!device){std::fprintf(stderr,"[macro-materials] Vulkan unavailable: %s\n",error.c_str());return 77;}
     require(device->info().backend==gfx::Backend::Vulkan,"native Vulkan backend");

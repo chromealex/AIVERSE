@@ -3,7 +3,7 @@
 #include "../data/Json.h"
 #include <array>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Presentation-only policies. No dependency on simulation or hardware compute features.
 struct GeometryPolicy {
     bool clusters = false, occlusion = false, occluder = false, shadowClusters = false;

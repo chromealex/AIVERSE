@@ -1,7 +1,7 @@
 #include "engine/physis/PhysisDiagnostics.h"
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 
 namespace {
 int failures = 0;

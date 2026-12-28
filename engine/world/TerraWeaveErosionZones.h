@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ErosionZone {
     std::string id;
@@ -147,4 +147,4 @@ private:
     std::vector<ErosionZone> zones_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

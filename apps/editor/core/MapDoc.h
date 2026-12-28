@@ -17,7 +17,7 @@
 #include "engine/i18n/Localization.h"
 #include "engine/game/GameData.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct DocEntity {
     std::string id;          // optional; required for road endpoints
@@ -117,7 +117,7 @@ struct Issue {
 
 // Editor messages through the engine string tables (engine/assets/lang/<language>.json, "editor.*" keys).
 // The editor UI speaks Russian (English fallback); setEditorLanguage is called once the engine checkout is known
-// (editor, aiversemcp). Without it, or for a missing key, `fallback` is used.
+// (editor, nemimcp). Without it, or for a missing key, `fallback` is used.
 void setEditorLanguage(const std::string& langDir, const std::string& language = "ru");
 std::string editorText(const char* key, const std::string& fallback, const i18n::Args& args = {});
 
@@ -262,4 +262,4 @@ private:
     void pushUndo(MapData&& before);
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

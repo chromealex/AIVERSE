@@ -10,7 +10,7 @@ public:
     void start(HWND owner){
         WNDCLASSEXW wc{sizeof(wc)};
         wc.lpfnWndProc=windowProc;wc.hInstance=GetModuleHandleW(nullptr);
-        wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.lpszClassName=L"AiversePreviewPackage";
+        wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.lpszClassName=L"NemiPreviewPackage";
         if(!RegisterClassExW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)
             throw std::runtime_error("Package window class registration failed");
         hwnd_=CreateWindowExW(0,wc.lpszClassName,widen(grant_.package).c_str(),WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,
@@ -62,7 +62,7 @@ public:
         page_.clear();
     }
 private:
-    static constexpr wchar_t uri[]=L"https://preview-package.aiverse/index.html";
+    static constexpr wchar_t uri[]=L"https://preview-package.nemi/index.html";
     studio::StudioHost* host_;
     Grant grant_;
     std::string page_;
@@ -190,7 +190,7 @@ private:
         check(web_->add_WebMessageReceived(cb.p,&messageToken_),"Package message channel failed");messageRegistered_=true;}
         const auto js=widen("if(window===window.top&&location.href==='"+narrow(uri)+"'){"+
             studio::previewPackageGrantScript(grant_)+
-            "Object.defineProperty(window,'__aiverseLinux',{value:Object.freeze({postMessage:m=>window.chrome.webview.postMessage(m)}),writable:false,configurable:false});}");
+            "Object.defineProperty(window,'__nemiLinux',{value:Object.freeze({postMessage:m=>window.chrome.webview.postMessage(m)}),writable:false,configurable:false});}");
         // Wait until document-start script is installed before navigation.
         Com<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler> done;
         done.reset(makeCallback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler,HRESULT,LPCWSTR>(
@@ -231,7 +231,7 @@ private:
         try{
             host_->handlePackagePreviewMessage(body,identity(),[this](const Json& reply){
                 if(!closed_&&web_){
-                    const auto code=widen("window.__aiverseReceive && window.__aiverseReceive("+reply.dump(-1)+");");
+                    const auto code=widen("window.__nemiReceive && window.__nemiReceive("+reply.dump(-1)+");");
                     web_->ExecuteScript(code.c_str(),nullptr);
                 }
             },hwnd_&&GetForegroundWindow()==hwnd_);

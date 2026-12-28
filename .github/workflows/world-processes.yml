@@ -3,7 +3,7 @@ name: World processes focused ECS acceptance
 on:
   pull_request:
     paths:
-      - 'libraries/include/aiverselib/world/**'
+      - 'libraries/include/nemilib/world/**'
       - 'examples/world/world_processes_native/**'
       - 'examples/world/world_processes_planet_demo/**'
       - 'engine/physics/**'
@@ -52,7 +52,7 @@ jobs:
         if: matrix.compiler == 'clang++'
         env:
           CXX: clang++
-          AIVERSE_SANITIZE: '1'
+          NEMI_SANITIZE: '1'
         run: bash tests/world_processes_verify.sh
 
   planet-native:

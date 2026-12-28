@@ -1,4 +1,4 @@
-// AIVERSE LENS: reusable, game-independent startup loader for cameras.json.
+// Nemi LENS: reusable, game-independent startup loader for cameras.json.
 // The application owns World and SceneHierarchy and explicitly calls this at
 // a safe initialization point. No implicit mutation of gameplay camera state.
 #pragma once
@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 inline bool loadProjectCameras(World& world,SceneHierarchy& hierarchy,
                                const std::filesystem::path& projectDirectory,
                                std::vector<Entity>* created=nullptr,
@@ -26,4 +26,4 @@ inline bool loadProjectCameras(World& world,SceneHierarchy& hierarchy,
         return false;
     }
 }
-} // namespace aiverse
+} // namespace nemi

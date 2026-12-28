@@ -9,7 +9,7 @@
 #include <map>
 #include <random>
 
-using namespace aiverse::lib::algorithms;
+using namespace nemi::lib::algorithms;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM pairs/knn failure: "<<what<<"\n";std::exit(1);}}
 
 template<size_t N> using B=typename SpatialGrid<N,uint32_t>::Bounds;

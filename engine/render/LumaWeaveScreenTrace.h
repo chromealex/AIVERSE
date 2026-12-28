@@ -2,7 +2,7 @@
 #include "LumaWeaveDepthPyramid.h"
 #include <limits>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct ScreenPoint { float x,y,z; }; // base pixel coordinates, normalized device depth
 enum class ScreenTraceStatus { Miss, Hit, BudgetExceeded, Invalid };
 struct ScreenTraceResult {

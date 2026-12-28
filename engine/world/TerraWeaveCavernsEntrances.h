@@ -3,7 +3,7 @@
 #include "TerraWeaveCavernsMesh.h"
 #include <optional>
 #include <limits>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct SurfaceRectCm {int64_t minX=0,minZ=0,maxX=0,maxZ=0;};
 struct EntranceSettings {
     uint64_t seed=0x5eeda3ULL;
@@ -103,4 +103,4 @@ inline CaveMesh generateCaveMeshWithEntrances(const Settings& s,const std::vecto
     return generateCaveMeshSampled(s,key,resolution,spacingCm,
         [&](PointCm p){return combinedFieldCm(s,entrances,p);});
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

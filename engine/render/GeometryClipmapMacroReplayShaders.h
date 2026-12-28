@@ -5,7 +5,7 @@
 #include "engine/render/GeometryClipmapMacroShaders.h"
 #include "engine/render/MacroTileModelShaders.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 inline GeometryClipmapPbrShaderSource geometryClipmapMacroReplayShaderSource(
         bool transition,bool virtualColor,bool far,bool appearance,bool nativeCentre) {
     auto s=appearance?geometryClipmapMacroShaderSource(transition,virtualColor,far):
@@ -62,4 +62,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapMacroReplayShaderSource(
     // owner.w is 1 for native/base, 0 for candidate (occluder depth only).
     return s;
 }
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

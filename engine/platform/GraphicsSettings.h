@@ -4,7 +4,7 @@
 //   game.json  "graphics": "vulkan"                                 // every platform that has it
 //              "graphics": {"windows": "vulkan", "android": "gl"}   // per platform, others keep GL
 //              "graphics": {"web": "webgl2"}                        // web: "webgpu" | "webgl2"
-//   command line  --gfx vulkan|gl        environment  AIVERSE_GFX=vulkan|gl   (wins over both)
+//   command line  --gfx vulkan|gl        environment  NEMI_GFX=vulkan|gl   (wins over both)
 //
 // GL is the default. A Vulkan request falls back to GL when the machine has no Vulkan driver.
 #pragma once
@@ -15,7 +15,7 @@
 #include "Platform.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 // "webgpu" / "webgl2" only mean something on the web; other platforms treat them as GL.
 inline bool graphicsNameValid(const std::string& s) { return s == "gl" || s == "vulkan" || s == "webgpu" || s == "webgl2"; }
@@ -45,36 +45,36 @@ inline void applyGpuSettings(AppConfig& cfg, const Json& game, const std::string
     cfg.gpu = gfx::gpuPreferenceName(gpuPreferenceFor(game, platform));
 }
 
-// CMake AIVERSE_GPU_PREFERENCE: what aiversebuild read from game.json. The web page needs it (its context exists
+// CMake NEMI_GPU_PREFERENCE: what nemibuild read from game.json. The web page needs it (its context exists
 // before the content), and the Windows executable is linked with or without the driver exports.
-#if defined(AIVERSE_GPU_LOW_POWER)
+#if defined(NEMI_GPU_LOW_POWER)
 inline constexpr gfx::GpuPreference kGpuPreferenceOfBuild = gfx::GpuPreference::LowPower;
-#elif defined(AIVERSE_GPU_SYSTEM)
+#elif defined(NEMI_GPU_SYSTEM)
 inline constexpr gfx::GpuPreference kGpuPreferenceOfBuild = gfx::GpuPreference::System;
 #else
 inline constexpr gfx::GpuPreference kGpuPreferenceOfBuild = gfx::GpuPreference::HighPerformance;
 #endif
-// Every platform calls it before the device: AIVERSE_GPU, then cfg.gpu (--gpu, game.json), then the build.
+// Every platform calls it before the device: NEMI_GPU, then cfg.gpu (--gpu, game.json), then the build.
 inline gfx::GpuPreference resolveGpuPreference(const AppConfig& cfg) {
     gfx::GpuPreference p = kGpuPreferenceOfBuild;
     gfx::parseGpuPreference(cfg.gpu, p);
-    if (const char* e = std::getenv("AIVERSE_GPU")) gfx::parseGpuPreference(e, p);
+    if (const char* e = std::getenv("NEMI_GPU")) gfx::parseGpuPreference(e, p);
     gfx::setGpuPreference(p);
     return p;
 }
 
-// The backend to try first: AIVERSE_GFX, then cfg.graphics.
+// The backend to try first: NEMI_GFX, then cfg.graphics.
 inline bool wantVulkan(const AppConfig& cfg) {
-    if (const char* e = std::getenv("AIVERSE_GFX"); e && e[0]) return std::string(e) == "vulkan";
+    if (const char* e = std::getenv("NEMI_GFX"); e && e[0]) return std::string(e) == "vulkan";
     return cfg.graphics == "vulkan";
 }
 
 // Web: game.json "graphics" -> "webgpu" asks for the WebGPU backend, "webgl2" (or "gl") keeps WebGL2.
 // The page URL `?gfx=webgpu|webgl2` overrides it (PlatformWeb). Without either, builds that ship a WGSL
-// pack (CMake AIVERSE_WEBGPU + AIVERSE_WEBGPU_PACK -> AIVERSE_WEBGPU_DEFAULT) start on WebGPU (stage W5
+// pack (CMake NEMI_WEBGPU + NEMI_WEBGPU_PACK -> NEMI_WEBGPU_DEFAULT) start on WebGPU (stage W5
 // of docs/webgpu.md), others on WebGL2. WebGPU falls back to WebGL2 when the browser has no adapter or
 // device, when the pack is missing, and reloads on WebGL2 on a pack miss or a lost device.
-#if defined(AIVERSE_WEBGPU_DEFAULT)
+#if defined(NEMI_WEBGPU_DEFAULT)
 inline constexpr bool kWebGPUByDefault = true;
 #else
 inline constexpr bool kWebGPUByDefault = false;
@@ -112,4 +112,4 @@ inline std::string webGPUAutoPrefersWebGL2(std::string vendor, std::string arch,
     return "Adreno 6xx or older: WebGL2 is faster here";
 }
 
-} // namespace aiverse::platform
+} // namespace nemi::platform

@@ -1,12 +1,12 @@
 #pragma once
 #include "engine/data/Json.h"
-#include "libraries/include/aiverselib/BehaviorAdaptive.h"
+#include "libraries/include/nemilib/BehaviorAdaptive.h"
 #include <charconv>
 #include <cmath>
 #include <stdexcept>
 #include <string_view>
 
-namespace aiverse::editor::difficulty {
+namespace nemi::editor::difficulty {
 // Percent of first attempts lost at successive tenths of the campaign.
 // Profile observations are editable examples, never measured outcomes.
 inline const Json& catalog() {
@@ -220,4 +220,4 @@ inline Json evaluate(const Json& spec,const Json& report,const Json& args) {
         out.set("settings",report["settings"][selected.str()]);
     return out;
 }
-} // namespace aiverse::editor::difficulty
+} // namespace nemi::editor::difficulty

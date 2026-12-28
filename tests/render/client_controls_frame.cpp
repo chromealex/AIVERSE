@@ -5,7 +5,7 @@
 #include <RmlUi/Core.h>
 #include <filesystem>
 #include <iostream>
-using namespace aiverse;
+using namespace nemi;
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 Rml::Element* element(const char* selector) {
@@ -24,7 +24,7 @@ Rml::Element* button(const char* text) {
     }return nullptr;
 }
 }
-int aiverseMain(int argc,char** argv) {
+int nemiMain(int argc,char** argv) {
     require(argc>=3,"usage: client_controls_frame PROJECT ENGINE_ASSETS [CAPTURES]");
     client::GameClient client;render::CameraRenderTargetPool targets;
     platform::HostedView hosted;hosted.width=hosted.fbWidth=1280;hosted.height=hosted.fbHeight=760;

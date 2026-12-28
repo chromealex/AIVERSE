@@ -9,16 +9,16 @@
 #include <dlfcn.h>
 #endif
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 
 PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
-#define AIVERSE_VK_DEFINE(name) PFN_##name name = nullptr;
-AIVERSE_VK_GLOBAL_FUNCS(AIVERSE_VK_DEFINE)
-AIVERSE_VK_INSTANCE_FUNCS(AIVERSE_VK_DEFINE)
-AIVERSE_VK_SURFACE_FUNCS(AIVERSE_VK_DEFINE)
-AIVERSE_VK_DEVICE_FUNCS(AIVERSE_VK_DEFINE)
-AIVERSE_VK_SWAPCHAIN_FUNCS(AIVERSE_VK_DEFINE)
-#undef AIVERSE_VK_DEFINE
+#define NEMI_VK_DEFINE(name) PFN_##name name = nullptr;
+NEMI_VK_GLOBAL_FUNCS(NEMI_VK_DEFINE)
+NEMI_VK_INSTANCE_FUNCS(NEMI_VK_DEFINE)
+NEMI_VK_SURFACE_FUNCS(NEMI_VK_DEFINE)
+NEMI_VK_DEVICE_FUNCS(NEMI_VK_DEFINE)
+NEMI_VK_SWAPCHAIN_FUNCS(NEMI_VK_DEFINE)
+#undef NEMI_VK_DEFINE
 
 bool loadLoader() {
     if (vkGetInstanceProcAddr) return true;
@@ -42,21 +42,21 @@ bool loadLoader() {
     vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(lib, "vkGetInstanceProcAddr"));
 #endif
     if (!vkGetInstanceProcAddr) return false;
-#define AIVERSE_VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(nullptr, #name));
-    AIVERSE_VK_GLOBAL_FUNCS(AIVERSE_VK_LOAD)
-#undef AIVERSE_VK_LOAD
+#define NEMI_VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(nullptr, #name));
+    NEMI_VK_GLOBAL_FUNCS(NEMI_VK_LOAD)
+#undef NEMI_VK_LOAD
     return vkCreateInstance != nullptr; // vkEnumerateInstanceVersion is missing on 1.0 loaders
 }
 
 bool loadInstanceFunctions(VkInstance instance) {
     bool ok = true;
-#define AIVERSE_VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name)); ok = ok && name;
-    AIVERSE_VK_INSTANCE_FUNCS(AIVERSE_VK_LOAD)
-#undef AIVERSE_VK_LOAD
+#define NEMI_VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name)); ok = ok && name;
+    NEMI_VK_INSTANCE_FUNCS(NEMI_VK_LOAD)
+#undef NEMI_VK_LOAD
     // absent without VK_KHR_surface (offscreen devices); a later offscreen instance keeps a window instance's entries
-#define AIVERSE_VK_LOAD(name) if (auto f = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name))) name = f;
-    AIVERSE_VK_SURFACE_FUNCS(AIVERSE_VK_LOAD)
-#undef AIVERSE_VK_LOAD
+#define NEMI_VK_LOAD(name) if (auto f = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name))) name = f;
+    NEMI_VK_SURFACE_FUNCS(NEMI_VK_LOAD)
+#undef NEMI_VK_LOAD
     return ok;
 }
 
@@ -71,22 +71,22 @@ static bool g_deviceLoaded = false;
 bool loadDeviceFunctions(VkInstance instance, VkDevice device) {
     bool ok = true;
     if (!g_deviceLoaded) {
-#define AIVERSE_VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name)); ok = ok && name;
-        AIVERSE_VK_DEVICE_FUNCS(AIVERSE_VK_LOAD)
-#undef AIVERSE_VK_LOAD
-#define AIVERSE_VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name));
-        AIVERSE_VK_SWAPCHAIN_FUNCS(AIVERSE_VK_LOAD)   // absent on headless devices
-#undef AIVERSE_VK_LOAD
+#define NEMI_VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name)); ok = ok && name;
+        NEMI_VK_DEVICE_FUNCS(NEMI_VK_LOAD)
+#undef NEMI_VK_LOAD
+#define NEMI_VK_LOAD(name) name = reinterpret_cast<PFN_##name>(vkGetDeviceProcAddr(device, #name));
+        NEMI_VK_SWAPCHAIN_FUNCS(NEMI_VK_LOAD)   // absent on headless devices
+#undef NEMI_VK_LOAD
         g_deviceLoaded = ok;
         return ok;
     }
-#define AIVERSE_VK_LOAD(name) if (auto f = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name))) name = f; else ok = false;
-    AIVERSE_VK_DEVICE_FUNCS(AIVERSE_VK_LOAD)
-#undef AIVERSE_VK_LOAD
-#define AIVERSE_VK_LOAD(name) if (auto f = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name))) name = f;
-    AIVERSE_VK_SWAPCHAIN_FUNCS(AIVERSE_VK_LOAD)
-#undef AIVERSE_VK_LOAD
+#define NEMI_VK_LOAD(name) if (auto f = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name))) name = f; else ok = false;
+    NEMI_VK_DEVICE_FUNCS(NEMI_VK_LOAD)
+#undef NEMI_VK_LOAD
+#define NEMI_VK_LOAD(name) if (auto f = reinterpret_cast<PFN_##name>(vkGetInstanceProcAddr(instance, #name))) name = f;
+    NEMI_VK_SWAPCHAIN_FUNCS(NEMI_VK_LOAD)
+#undef NEMI_VK_LOAD
     return ok;
 }
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

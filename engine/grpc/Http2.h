@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::grpc::h2 {
+namespace nemi::grpc::h2 {
 
 enum ErrorCode : uint32_t {
     NoError = 0, ProtocolError = 1, InternalError = 2, FlowControlError = 3, SettingsTimeout = 4,
@@ -87,4 +87,4 @@ class Connection {
 constexpr uint32_t kOurInitialWindow = 1u << 20; // per stream
 constexpr uint32_t kOurConnWindow = 16u << 20;
 
-} // namespace aiverse::grpc::h2
+} // namespace nemi::grpc::h2

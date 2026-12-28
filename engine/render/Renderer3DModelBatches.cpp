@@ -23,7 +23,7 @@
 #include "engine/gfx/GpuIcbMacroContract.h"
 #include "StaticModelCachePolicy.h"
 #include "StaticCrossModelBatchPolicy.h"
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
 #include "StrataGpuCulling.h"
 #include "StrataMetalIcbProbe.h"
 #include "StrataPortableRender.h"
@@ -42,7 +42,7 @@
 #include "Renderer3DModelDetails.h"
 #include "Renderer3DModelShadowChecks.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 using namespace model_detail;
 
 
@@ -104,7 +104,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             if(items[n]>=modelItems_.size()||items[n]>=macro::maxTemporalReceiverSources)return false;
     if(checkedMacro&&(!submit||count!=1||phase!=1||tilePass||gpuInstances||instancePalette||
        forcedMacroMode<2||forcedMacroMode>4))return false;
-    const bool tracePreparation = !submit && std::getenv("AIVERSE_ICB_PROFILE") != nullptr;
+    const bool tracePreparation = !submit && std::getenv("NEMI_ICB_PROFILE") != nullptr;
     const auto prepStart = tracePreparation ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     const ModelItem& it = modelItems_[items[0]];
     const bool residentSplit=it.sunVsmResidentRasterRole!=SunVsmResidentRasterRole::Ordinary;
@@ -349,7 +349,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         }
     }
     bool exactResidentReceiver=false,coarseResidentReceiver=false;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(dev_&&it.sunVsmResidentPacket&&!instanced&&sunVsmCheckedBorrowing()&&
        it.sunVsmResidentPacket->view()==virtualShadows_.sunVsmAudience_.view&&
        &it.sunVsmResidentPacket->model()==it.model&&it.sunVsmResidentPacket->current(*dev_)&&
@@ -955,7 +955,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
     const auto packStart = cpuStages
         ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (cpuStages) ++cpuStages->indirectAttempts;
-    const bool traceIndirect = std::getenv("AIVERSE_ICB_PROFILE") != nullptr;
+    const bool traceIndirect = std::getenv("NEMI_ICB_PROFILE") != nullptr;
     const auto indirectStart = std::chrono::steady_clock::now();
     // Exact-signature validation makes this safe across changing visibility,
     // model reloads and mixed geometry pages. Static scenes reuse layouts
@@ -1236,4 +1236,4 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

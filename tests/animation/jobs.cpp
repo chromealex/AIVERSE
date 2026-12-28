@@ -1,10 +1,10 @@
 #include "engine/animation/AnimationJobScheduler.h"
 #include "../AlwaysCheck.h"
 #include <cmath>
-using namespace aiverse;
-using namespace aiverse::lib::animation;
-using namespace aiverse::render;
-namespace aiverse::platform {bool readContentFile(const std::string&,std::string&){return false;}}
+using namespace nemi;
+using namespace nemi::lib::animation;
+using namespace nemi::render;
+namespace nemi::platform {bool readContentFile(const std::string&,std::string&){return false;}}
 int main() {
     Model m;m.nodes.resize(1);m.nodes[0].name="root";m.order={0};
     AnimClip clip;clip.name="Move";clip.duration=1;
@@ -27,13 +27,13 @@ int main() {
     auto aa=populate(a),bb=populate(b);
     stepAnimationPresentation(a,.25f);
     const bool used=stepAnimationPresentationParallel(b,.25f,4);
-    AIVERSE_TEST_CHECK(used);
+    NEMI_TEST_CHECK(used);
     for(size_t i=0;i<aa.size();++i) {
         const auto& x=a.get<AnimationPoseComponent>(aa[i]);
         const auto& y=b.get<AnimationPoseComponent>(bb[i]);
-        AIVERSE_TEST_CHECK(x.valid && y.valid);
-        AIVERSE_TEST_CHECK(std::abs(x.local[0].t.x-y.local[0].t.x)<1.e-5f);
+        NEMI_TEST_CHECK(x.valid && y.valid);
+        NEMI_TEST_CHECK(std::abs(x.local[0].t.x-y.local[0].t.x)<1.e-5f);
     }
-    AIVERSE_TEST_CHECK(canEvaluateAnimationParallel(b));
+    NEMI_TEST_CHECK(canEvaluateAnimationParallel(b));
     return 0;
 }

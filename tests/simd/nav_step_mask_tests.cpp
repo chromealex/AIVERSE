@@ -7,8 +7,8 @@
 #include <cstdio>
 #include <vector>
 
-using namespace aiverse::nav;
-using aiverse::simd::SimdBackend;
+using namespace nemi::nav;
+using nemi::simd::SimdBackend;
 static uint32_t rng=0x1234567u;
 static uint32_t next(){rng^=rng<<13u;rng^=rng>>17u;rng^=rng<<5u;return rng;}
 int main(){
@@ -27,11 +27,11 @@ int main(){
         std::vector<uint8_t> want(n);
         for(int y=0;y<h;++y)for(int x=0;x<w;++x)want[size_t(y*w+x)]=gridStepMaskRef(g,x,y);
         for(auto be:backends){
-            if(!aiverse::simd::simdBackendAvailable(be))continue;
+            if(!nemi::simd::simdBackendAvailable(be))continue;
             ++runs;
             std::vector<uint8_t> got(n,0x5A);
             gridStepMasks(g,got.data(),0,0,w-1,h-1,be);
-            if(got!=want){++failures;std::printf("FAIL full %s %dx%d\n",aiverse::simd::simdBackendName(be),w,h);}
+            if(got!=want){++failures;std::printf("FAIL full %s %dx%d\n",nemi::simd::simdBackendName(be),w,h);}
             // dirty rectangle: only cells inside change
             std::vector<uint8_t> part(n,0x5A);
             const int x0=int(next()%uint32_t(w))-2,y0=int(next()%uint32_t(h))-2,x1=x0+int(next()%40u),y1=y0+int(next()%20u);
@@ -39,7 +39,7 @@ int main(){
             for(int y=0;y<h;++y)for(int x=0;x<w;++x){
                 const bool inside=x>=x0&&x<=x1&&y>=y0&&y<=y1;
                 const uint8_t expect=inside?want[size_t(y*w+x)]:0x5A;
-                if(part[size_t(y*w+x)]!=expect){++failures;std::printf("FAIL rect %s %dx%d at %d,%d\n",aiverse::simd::simdBackendName(be),w,h,x,y);y=h;break;}
+                if(part[size_t(y*w+x)]!=expect){++failures;std::printf("FAIL rect %s %dx%d at %d,%d\n",nemi::simd::simdBackendName(be),w,h,x,y);y=h;break;}
             }
         }
     }
@@ -69,20 +69,20 @@ int main(){
             for(int c=0;c<n;++c)if(gridStepMaskRef(g,c%w,c/w)!=want[size_t(c)]){++failures;std::printf("FAIL sphere-vs-flat %dx%d at %d\n",w,h,c);break;}
         }
         for(auto be:backends){
-            if(!aiverse::simd::simdBackendAvailable(be))continue;
+            if(!nemi::simd::simdBackendAvailable(be))continue;
             ++runs;
             std::vector<uint8_t> got(sn,0x5A);
             sphereStepMasks(p,got.data(),0,n,be);
-            if(got!=want){++failures;std::printf("FAIL sphere %s n=%d\n",aiverse::simd::simdBackendName(be),n);}
+            if(got!=want){++failures;std::printf("FAIL sphere %s n=%d\n",nemi::simd::simdBackendName(be),n);}
             const int a=int(next()%uint32_t(n)),b=a+int(next()%400u);
             std::vector<uint8_t> part(sn,0x5A);
             sphereStepMasks(p,part.data(),a,b,be);
             for(int c=0;c<n;++c){
                 const uint8_t expect=c>=a&&c<b?want[size_t(c)]:0x5A;
-                if(part[size_t(c)]!=expect){++failures;std::printf("FAIL sphere range %s n=%d at %d\n",aiverse::simd::simdBackendName(be),n,c);break;}
+                if(part[size_t(c)]!=expect){++failures;std::printf("FAIL sphere range %s n=%d at %d\n",nemi::simd::simdBackendName(be),n,c);break;}
             }
         }
     }
-    std::printf("nav_step_mask_simd: widest=%s runs=%d failures=%d\n",aiverse::simd::simdBackendName(aiverse::simd::simdWidestBackend()),runs,failures);
+    std::printf("nav_step_mask_simd: widest=%s runs=%d failures=%d\n",nemi::simd::simdBackendName(nemi::simd::simdWidestBackend()),runs,failures);
     return failures?1:0;
 }

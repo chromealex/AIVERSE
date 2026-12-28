@@ -28,7 +28,7 @@ apps/
   headless/  bot matches and replay checks without graphics
   modelview/ viewer for models, clips, materials and every type of a game
 tools/mcp/      MCP server through which AI agents work with the editor
-tools/aiversebuild/  packager: exe / app / Xcode project / Gradle project / web
+tools/nemibuild/  packager: exe / app / Xcode project / Gradle project / web
 templates/
   skirmish/  "Iron and Gold" — a Warcraft/Red Alert-style sample
   mushrooms/ "Mushroom Clash" — a Mushroom Wars-style sample
@@ -41,29 +41,29 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)
 ```bash
 ./studio_mac.command
 cmake --build build/mac -j 8
-open build/mac/AiverseGame.app                                # game
-./build/mac/aiverse_tests
+open build/mac/NemiGame.app                                # game
+./build/mac/nemi_tests
 ```
 
-에디터에서 다른 게임 열기: `./studio_mac.command ~/.aiverse/packages/templates/mushrooms`.
-게임을 다른 데이터 세트로 실행하려면 `-DAIVERSE_CONTENT_DIR=~/.aiverse/packages/templates/mushrooms`를 지정합니다.
+에디터에서 다른 게임 열기: `./studio_mac.command ~/.nemi/packages/templates/mushrooms`.
+게임을 다른 데이터 세트로 실행하려면 `-DNEMI_CONTENT_DIR=~/.nemi/packages/templates/mushrooms`를 지정합니다.
 
 ### 여러 에디터를 동시에 사용하기
 
 각 에디터 프로세스는 `--project <폴더>`로 서로 다른 프로젝트를 열 수 있습니다. `--listen` 없이 실행하면 첫 인스턴스가 MCP 포트
 `47321`을 사용하고, 사용 중이면 OS가 빈 포트를 할당합니다. 실제 포트는 상태 표시줄에 표시되며 **Agent** 창이 연결 설정
-(`aiversemcp --port <포트>`)에 기록합니다. 자동으로 할당된 포트는 에디터를 다시 시작하면 바뀔 수 있습니다. `--listen <포트>`로 포트를
+(`nemimcp --port <포트>`)에 기록합니다. 자동으로 할당된 포트는 에디터를 다시 시작하면 바뀔 수 있습니다. `--listen <포트>`로 포트를
 고정하고(충돌하면 MCP가 시작되지 않음), `--listen 0`으로 MCP를 끕니다. 이미 연결된 MCP 클라이언트가 자동으로 창을 바꾸지는 않습니다.
 
-## 플랫폼별 빌드 — aiversebuild
+## 플랫폼별 빌드 — nemibuild
 
 ```bash
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target macos     # Builds/macos/<Name>.app (ad-hoc signed)
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target ios       # Builds/ios/xcode/AIVERSE.xcodeproj + simulator build
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target android   # Builds/android/<Name>-release.apk when SDK/NDK and gradle are present
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target web       # Builds/web (requires emsdk)
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target windows   # .exe via mingw-w64 (brew install mingw-w64) or sources + build.bat
-./build/mac/aiversebuild --project ~/.aiverse/packages/templates/skirmish --target all
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target macos     # Builds/macos/<Name>.app (ad-hoc signed)
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target ios       # Builds/ios/xcode/NEMI.xcodeproj + simulator build
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target android   # Builds/android/<Name>-release.apk when SDK/NDK and gradle are present
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target web       # Builds/web (requires emsdk)
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target windows   # .exe via mingw-w64 (brew install mingw-w64) or sources + build.bat
+./build/mac/nemibuild --project ~/.nemi/packages/templates/skirmish --target all
 ```
 
 결과물은 `<프로젝트>/Builds/<플랫폼>/`에 놓이며, 완성된 빌드와 크기 보고서만 들어갑니다. 중간 산출물(CMake 트리, 팩, 재인코딩된 오디오,
@@ -79,10 +79,10 @@ game.json의 `"appleTeamId"`). 팀을 지정하고 `--install`을 주면 서명�
 
 ### 빌드 도구: 확인과 자동 설치
 
-빌드 전에 `aiversebuild`는 플랫폼에 필요한 것을 확인하며 `PATH` 밖도 찾아봅니다(Finder에서 실행한 에디터는
+빌드 전에 `nemibuild`는 플랫폼에 필요한 것을 확인하며 `PATH` 밖도 찾아봅니다(Finder에서 실행한 에디터는
 `/usr/bin:/bin:/usr/sbin:/sbin`만 보기 때문): Homebrew(`/opt/homebrew/bin`, `/usr/local/bin`), `~/.local/bin`,
 `~/Library/Python/*/bin`, `~/emsdk`, `$EMSDK`, `ANDROID_HOME` / `ANDROID_SDK_ROOT`, `~/Library/Android/sdk`, `~/Android/Sdk`,
-`%LOCALAPPDATA%\Android\Sdk`, `JAVA_HOME`, `/usr/libexec/java_home`, Visual Studio(vswhere), 그리고 전용 폴더 `~/.aiverse/toolchains`.
+`%LOCALAPPDATA%\Android\Sdk`, `JAVA_HOME`, `/usr/libexec/java_home`, Visual Studio(vswhere), 그리고 전용 폴더 `~/.nemi/toolchains`.
 찾은 폴더는 자식 프로세스의 `PATH`에 추가됩니다.
 
 | 플랫폼 | 필요한 것 | 자동 설치되는 것 |
@@ -95,17 +95,17 @@ game.json의 `"appleTeamId"`). 팀을 지정하고 `--install`을 주면 서명�
 | linux | C++ 컴파일러, CMake | CMake |
 
 ```bash
-aiversebuild --check-toolchain web            # what is present and what is missing (--json for the editor and MCP)
-aiversebuild --install-toolchain web          # install what is missing (or one id: emsdk, cmake, jdk, android-ndk, gradle, ...)
-aiversebuild --project ... --target web --install-missing   # install and build right away
+nemibuild --check-toolchain web            # what is present and what is missing (--json for the editor and MCP)
+nemibuild --install-toolchain web          # install what is missing (or one id: emsdk, cmake, jdk, android-ndk, gradle, ...)
+nemibuild --project ... --target web --install-missing   # install and build right away
 ```
 
-`--install-missing` 없이 도구가 부족하면 빌드는 종료 코드 3과 `AIVERSE_MISSING_TOOLCHAIN web: emsdk` 줄로 멈춥니다(에디터가 이를
+`--install-missing` 없이 도구가 부족하면 빌드는 종료 코드 3과 `NEMI_MISSING_TOOLCHAIN web: emsdk` 줄로 멈춥니다(에디터가 이를
 인식합니다). 에디터의 **빌드** 창은 선택한 플랫폼에 대해 찾은 것(경로, 버전)과 부족한 것을 보여 주며, **자동 설치** 버튼과 "부족한 것을
 자동으로 설치" 체크박스가 있습니다. 진행 상황은 **콘솔**에 표시됩니다(텍스트 선택과 복사 가능, "로그 폴더 열기"로 `<엔진>/logs`를 엽니다).
 에이전트는 MCP로 같은 일을 합니다: `toolchain_check`, `toolchain_install`, `build_start {"installMissing": true}`.
 
-모든 것은 `~/.aiverse/toolchains`에 설치됩니다(Windows: `%USERPROFILE%\.aiverse\toolchains`, 다른 폴더는 변수 `AIVERSE_TOOLCHAINS_DIR`로
+모든 것은 `~/.nemi/toolchains`에 설치됩니다(Windows: `%USERPROFILE%\.nemi\toolchains`, 다른 폴더는 변수 `NEMI_TOOLCHAINS_DIR`로
 지정). `sudo`도 시스템 변경도 필요 없습니다: `emsdk/`, `py/`(cmake와 ninja가 든 venv), `cmake/`, `ninja/`, `jdk-17/`, `android-sdk/`,
 `gradle-8.10.2/`. 다시 실행해도 안전합니다(이미 된 것은 건너뜀). 모두 지우려면 이 폴더를 삭제합니다. 예외: Command Line Tools는 Apple
 설치 프로그램이 설치하며, 사용자의 Android SDK가 발견되면 `sdkmanager`가 거기에 부족한 패키지를 설치합니다.
@@ -118,10 +118,10 @@ aiversebuild --project ... --target web --install-missing   # install and build 
 겹칠 수 있습니다(패치, DLC). 각 빌드는 크기 보고서를 출력하고 `dist/<플랫폼>/size-report.txt`에 씁니다.
 
 ```bash
-aiversebuild ... --no-pack          # ship folders as is (debugging)
-aiversebuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --no-pack          # ship folders as is (debugging)
+nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
 
-assetpipe pack -o content.rpak ~/.aiverse/packages/templates/skirmish engine/assets=engine   # build a pack by hand
+assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
 assetpipe verify content.rpak     # unpack everything and check hashes
 assetpipe extract content.rpak out/
@@ -135,7 +135,7 @@ assetpipe diff old.rpak new.rpak  # what changed between versions (for patches)
 ### 빌드 분할과 콘텐츠 다운로드
 
 빌드는 선택적으로 분할할 수 있습니다. 앱에는 시작에 필요한 것만 담은 기본 팩을 넣고, 나머지는 지정한 크기의 조각(`content.001.rpkc`, …)으로
-만들어 게임이 원하는 배포처에서 내려받습니다. 모든 것은 게임 제작자가 `game.json`(공통 설정과 플랫폼별 설정)이나 `aiversebuild` 플래그로
+만들어 게임이 원하는 배포처에서 내려받습니다. 모든 것은 게임 제작자가 `game.json`(공통 설정과 플랫폼별 설정)이나 `nemibuild` 플래그로
 정합니다:
 
 ```json
@@ -154,7 +154,7 @@ assetpipe diff old.rpak new.rpak  # what changed between versions (for patches)
 ```
 
 ```bash
-aiversebuild --project templates/x --target web --split --chunk-size 4MB --base-size 15MB   # flags override game.json
+nemibuild --project templates/x --target web --split --chunk-size 4MB --base-size 15MB   # flags override game.json
 ```
 
 조각은 빌드 옆(`dist/<플랫폼>/chunks/`)에 놓이며 `sources`의 주소로 공개합니다(`{hash}`는 빌드의 콘텐츠 해시라서 버전이 섞이지 않습니다).
@@ -182,7 +182,7 @@ assetpipe unpackers new tools/unpackers myformat    # scaffold for a new unpacke
 assetpipe unpackers check                           # check all plugins
 ```
 
-모든 명령에는 `--json`이 있으며 MCP 서버가 이를 통해 호출합니다. `game.json`에 `"imports"`를 나열하면 `aiversebuild`가 빌드 시 팩에
+모든 명령에는 `--json`이 있으며 MCP 서버가 이를 통해 호출합니다. `game.json`에 `"imports"`를 나열하면 `nemibuild`가 빌드 시 팩에
 풀어 넣습니다(`"optional": true` — 이 컴퓨터에 파일이 없으면 그것 없이 빌드를 계속). 가져온 서드파티 콘텐츠가 든 팩에는 "external"
 플래그가 붙습니다. 그런 빌드는 개인 용도로만 쓸 수 있으며 커밋하거나 배포할 수 없습니다.
 
@@ -191,8 +191,8 @@ assetpipe unpackers check                           # check all plugins
 임포터는 사용자가 가진 고전 게임 사본을 엔진용 게임 폴더로 변환합니다. 현재 Dune II를 지원합니다:
 
 ```bash
-python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/AiverseGames/dune2
-aiversebuild --project ~/AiverseGames/dune2 --target macos
+python3 tools/importers/dune2/import.py --source "~/Downloads/Dune II" --out ~/NemiGames/dune2
+nemibuild --project ~/NemiGames/dune2 --target macos
 ```
 
 결과는 엔진 형식의 2D 게임입니다(`docs/game-format.md`, "2D games"): 위에서 내려다보는 카메라, 타일 레이어가 있는 캠페인 미션 66개
@@ -202,11 +202,11 @@ aiversebuild --project ~/AiverseGames/dune2 --target macos
 근사치입니다: 원래의 지형 생성은 쓰지 않으며, 기지는 바위 위에, 스파이스는 `Field=`에서, 미션 목표는 트리거로 구현합니다. 보병,
 오니솝터, 캐리올은 아직 3D 도형으로 그려집니다. 폴더에는 `"external": true`가 붙어 있어 커밋하거나 배포할 수 없습니다.
 
-## 프로젝트 파일 .aiverse
+## 프로젝트 파일 .nemi
 
-프로젝트는 디스크의 아무 곳에나 있는 폴더입니다(`game.json`, `rules.json`, `maps/` 등). 그 루트에 프로젝트 파일 **`<이름>.aiverse`**가 있어
-Unreal의 `.uproject`나 `project.godot`처럼 더블 클릭으로 열 수 있습니다. `game.json`은 계속 게임 매니페스트이며(클라이언트, aiversebuild,
-팩이 읽음), `.aiverse`는 폴더를 프로젝트로 표시하고 에디터 정보를 저장할 뿐입니다:
+프로젝트는 디스크의 아무 곳에나 있는 폴더입니다(`game.json`, `rules.json`, `maps/` 등). 그 루트에 프로젝트 파일 **`<이름>.nemi`**가 있어
+Unreal의 `.uproject`나 `project.godot`처럼 더블 클릭으로 열 수 있습니다. `game.json`은 계속 게임 매니페스트이며(클라이언트, nemibuild,
+팩이 읽음), `.nemi`는 폴더를 프로젝트로 표시하고 에디터 정보를 저장할 뿐입니다:
 
 ```json
 {"format": 1, "name": "My Strategy", "engine": "0.2.0", "manifest": "game.json", "created": "2026-10-28"}
@@ -214,20 +214,20 @@ Unreal의 `.uproject`나 `project.godot`처럼 더블 클릭으로 열 수 있�
 
 - 프로젝트와 함께 만들어집니다(허브의 "새 프로젝트", MCP `create_project`). 이것이 없는 예전 프로젝트는 에디터에서 처음 열 때 만들어집니다.
   `templates/*/`의 템플릿에는 이미 있습니다(새 프로젝트로 복사되지 않으며, 새 프로젝트는 자기 것을 가집니다).
-- 에디터가 프로젝트 경로를 받는 곳이면 어디서나 `.aiverse`와 폴더 모두 쓸 수 있습니다: `AiverseStudio.exe --project "My Strategy.aiverse"`,
-  `--project`, 허브의 "열기…"(`.aiverse`와 프로젝트 폴더를 표시), 최근 항목, MCP `open_game`, `aiversebuild --project x.aiverse`.
-  `.aiverse`는 빌드에 포함되지 않습니다.
+- 에디터가 프로젝트 경로를 받는 곳이면 어디서나 `.nemi`와 폴더 모두 쓸 수 있습니다: `NemiStudio.exe --project "My Strategy.nemi"`,
+  `--project`, 허브의 "열기…"(`.nemi`와 프로젝트 폴더를 표시), 최근 항목, MCP `open_game`, `nemibuild --project x.nemi`.
+  `.nemi`는 빌드에 포함되지 않습니다.
 - 기존 프로젝트는 `<이름>.rtsproj`를 그대로 유지합니다. 어디서나 똑같이 열리고, 제자리에서
-  다시 저장되며 이름이 바뀌지 않습니다. 폴더에 둘 다 있으면 `.aiverse`가 우선합니다.
+  다시 저장되며 이름이 바뀌지 않습니다. 폴더에 둘 다 있으면 `.nemi`가 우선합니다.
 - **HTML5 Studio**
-  - macOS (Finder / Terminal): `open -a AiverseStudioHTML5 "My Game.aiverse"`.
-  - Windows (PowerShell): `.\AiverseStudio.exe --project "My Game.aiverse"`.
+  - macOS (Finder / Terminal): `open -a NemiStudioHTML5 "My Game.nemi"`.
+  - Windows (PowerShell): `.\NemiStudio.exe --project "My Game.nemi"`.
 
 
 ## 게임 만들기(마법사)
 
 프로젝트 창의 **게임 만들기** 버튼(및 **프로젝트 → 게임 만들기…**): 아트, 음악, 텍스트가 든 폴더나 링크를 주고 아이디어를 적으면(아무것도
-적지 않아도 마법사가 직접 고릅니다) 완성된 `.aiverse` 프로젝트가 만들어집니다. 알맞은 템플릿 기반의 게임, 단계별 튜토리얼(강제)과 전투 중
+적지 않아도 마법사가 직접 고릅니다) 완성된 `.nemi` 프로젝트가 만들어집니다. 알맞은 템플릿 기반의 게임, 단계별 튜토리얼(강제)과 전투 중
 힌트(은근한), 별과 보상이 있는 레벨, 메타(메뉴, 업그레이드, 상점, 일일 보상, 프로필, 설정), 필요하면 광고와 결제, 언어, 아트로 만든 아이콘과
 스플래시 화면. 마법사는 봇으로 튜토리얼을 직접 통과하고 레벨을 검증합니다. 무엇이 할당되었고 무엇을 확인해야 하는지는 프로젝트의
 `WIZARD.md`에 있습니다. 에이전트용: MCP `game_make_options` / `game_make_plan` / `game_make`. 자세히: [game-wizard.md](game-wizard.md).
@@ -267,11 +267,11 @@ Unreal의 `.uproject`나 `project.godot`처럼 더블 클릭으로 열 수 있�
 ```
 
 ```bash
-./build/mac/aiverse_i18n extract --project ~/.aiverse/packages/templates/skirmish --lang de --write   # lang/de.json skeleton, new strings marked // TODO
-./build/mac/aiverse_i18n check   --project ~/.aiverse/packages/templates/skirmish                     # placeholders, plural forms, untranslated strings
+./build/mac/nemi_i18n extract --project ~/.nemi/packages/templates/skirmish --lang de --write   # lang/de.json skeleton, new strings marked // TODO
+./build/mac/nemi_i18n check   --project ~/.nemi/packages/templates/skirmish                     # placeholders, plural forms, untranslated strings
 ```
 
-언어는 다음 순서로 정해집니다: 메뉴에서 플레이어가 고른 것(기억됨) → 시스템 언어 → 게임의 원래 언어. 확인용: `--lang ru`, `AIVERSE_LANG=ru`,
+언어는 다음 순서로 정해집니다: 메뉴에서 플레이어가 고른 것(기억됨) → 시스템 언어 → 게임의 원래 언어. 확인용: `--lang ru`, `NEMI_LANG=ru`,
 의사 언어 `--lang qps`(모든 문자열이 변형되고 길어져서 번역 누락과 넘침이 바로 보입니다). 복수형은 CLDR을 따릅니다("1 second / 2 seconds /
 5 seconds"). 자세히: `engine/i18n/README.md`.
 
@@ -291,7 +291,7 @@ Unreal의 `.uproject`나 `project.godot`처럼 더블 클릭으로 열 수 있�
   있으며 PC에서는 `--size 540x960`으로 확인할 수 있습니다.
 - 문서 안의 텍스트는 키 `@menu.play`로 씁니다. 번역은 문서를 불러올 때 `engine/assets/lang`(과 게임의 `lang/`)에서 가져오며, 메뉴에서
   언어를 바꾸면 문서가 다시 로드됩니다.
-- 화면 키보드(`engine/ui/UiKeyboard.*`): RmlUi로 만들어졌으며 터치 기기에서 입력 칸에 포커스하면 열립니다(PC에서는 `AIVERSE_OSK=1`).
+- 화면 키보드(`engine/ui/UiKeyboard.*`): RmlUi로 만들어졌으며 터치 기기에서 입력 칸에 포커스하면 열립니다(PC에서는 `NEMI_OSK=1`).
   배열(en, ru, 기호, Shift, 두 번 탭하면 Caps, 언어 전환)은 `keyboard.json`, 외관은 `keyboard.rml` / `keyboard.rcss`에 있으며, 게임은
   자기 `ui/`에서 어느 것이든 바꿀 수 있습니다. 커서가 화면 아래쪽에 있으면 키보드는 위에 열립니다.
 - 멀티플레이(`lobby.rml`, `apps/client/Lobby.cpp`): 서버 주소와 이름, 서버 대기열을 통한 빠른 대전, 방 목록(참가 / 관전), 내 방(슬롯, 봇,
@@ -318,8 +318,8 @@ Linux x86-64(GCC, Clang, MinGW), Linux ARM64(GCC), macOS ARM64(AppleClang) — �
 - **롤백이 있는 락스텝.** 서버는 각 tick의 입력을 모든 플레이어의 명령이 도착했을 때 또는 마감(`lagToleranceMs`)이 지났을 때 확정합니다.
   늦은 명령은 다음 tick으로 넘어가므로 지연이 큰 플레이어가 다른 사람을 멈추지 않습니다. 클라이언트는 확정을 기다리지 않고 자기 명령으로
   먼저 진행하며, 어긋나면 스냅숏을 복원하고 다시 계산합니다(스냅숏은 약 10 µs). `rollbackWindow: 0`은 저사양 기기용 고전적 락스텝입니다.
-- **`aiverse_server`**는 게임 콘텐츠가 필요 없습니다: 방(슬롯, 봇, 관전자, 준비, 데이터 버전 확인), `server.json`의 대기열을 통한 자동
-  매치메이킹(범위가 넓어지는 Elo 레이팅, 공통 맵, 팀 균형, 봇으로 채우기), 체크섬 대조(비동기 감지), 리플레이(`aiverse_headless --replay`로
+- **`nemi_server`**는 게임 콘텐츠가 필요 없습니다: 방(슬롯, 봇, 관전자, 준비, 데이터 버전 확인), `server.json`의 대기열을 통한 자동
+  매치메이킹(범위가 넓어지는 Elo 레이팅, 공통 맵, 팀 균형, 봇으로 채우기), 체크섬 대조(비동기 감지), 리플레이(`nemi_headless --replay`로
   재생), 재접속, 지연 관전.
 - **퇴장 = 항복.** 나간 플레이어(또는 `reconnectGraceSec` 안에 돌아오지 않은 플레이어)는 공통 입력 스트림의 명령으로 항복합니다. 결과는
   시뮬레이션이 모두에게 똑같이 정하며 리플레이에도 남습니다. 레이팅이 차감됩니다.
@@ -335,11 +335,11 @@ Linux x86-64(GCC, Clang, MinGW), Linux ARM64(GCC), macOS ARM64(AppleClang) — �
   문자열은 `engine/assets/lang/*.json`의 `net.*`에 있습니다. `server.json`의 대기열 이름도 키입니다(`"@net.queue.1v1"`).
 
 ```bash
-./build/mac/aiverse_server --config apps/server/server.json            # UDP 27015, WebSocket 27016
-./build/mac/aiverse_netbot --server 127.0.0.1 --project ~/.aiverse/packages/templates/mushrooms --queue 1v1   # a bot in the queue
-./build/mac/aiverse_netbot --server ws://127.0.0.1:27016 --project ~/.aiverse/packages/templates/mushrooms --queue 1v1
-./build/mac/aiverse_net_tests                                          # network tests
-docker build -f apps/server/Dockerfile -t aiverse-server .             # server in a container
+./build/mac/nemi_server --config apps/server/server.json            # UDP 27015, WebSocket 27016
+./build/mac/nemi_netbot --server 127.0.0.1 --project ~/.nemi/packages/templates/mushrooms --queue 1v1   # a bot in the queue
+./build/mac/nemi_netbot --server ws://127.0.0.1:27016 --project ~/.nemi/packages/templates/mushrooms --queue 1v1
+./build/mac/nemi_net_tests                                          # network tests
+docker build -f apps/server/Dockerfile -t nemi-server .             # server in a container
 ```
 
 `wss://`(HTTPS로 제공되는 게임 페이지)에는 서버 앞에 TLS 프록시(nginx, Caddy)를 두세요.
@@ -379,13 +379,13 @@ audio.json 절에 있습니다. 개요:
 | 이벤트(큐) | `attack hit miss died spawned trainStarted ready buildPlaced buildDone gathered captured lost playerDefeated victory defeat notEnough notEnoughSupply noRoom researched levelUp ability readyToPlace sold regionClaimed wave lowPower upgraded message underAttack baseUnderAttack select move attackOrder buildOrder click error` |
 | 소리 검색 | 타입 → ID별 무기/능력 → `events` |
 | 음악 | 재생 목록 `menu`, `match`, `battle`, `victory`, `defeat`(와 `match.<맵>`). 크로스페이드, 인트로 + 이음매 없는 루프, 전투 강도에 따른 레이어, 박자/마디 단위 전환, 스팅어, 음성 중 음악 더킹 |
-| 빌드 시 압축 | `aiversebuild`는 플랫폼별로 오디오를 재인코딩: 효과음은 ADPCM, 음악은 Vorbis, 샘플 레이트 낮춤, 모노 변환. `audio.json` → `build`의 `desktop`/`mobile`/`web` 프로필, `--audio off`면 재인코딩 없음 |
+| 빌드 시 압축 | `nemibuild`는 플랫폼별로 오디오를 재인코딩: 효과음은 ADPCM, 음악은 Vorbis, 샘플 레이트 낮춤, 모노 변환. `audio.json` → `build`의 `desktop`/`mobile`/`web` 프로필, `--audio off`면 재인코딩 없음 |
 
 전투 소리는 전장의 안개가 없는 곳에서만 들립니다. "공격받는 중"은 간격을 두고, 카메라가 다른 곳을 보고 있을 때만 울립니다. 음량(전체와 음악)은
 일시 정지 메뉴에 있으며 `userDataDir/audio.cfg`에 저장됩니다. 스마트폰에서는 앱이 백그라운드로 가면 소리가 일시 정지됩니다.
 
-사운드 카드 없이 디버깅: `AIVERSE_AUDIO=null`(하드웨어 없이 실제 오디오 스레드), `AIVERSE_AUDIO=off`,
-`AIVERSE_AUDIO_CAPTURE=/tmp/mix.wav`(재생된 것을 모두 WAV로 녹음).
+사운드 카드 없이 디버깅: `NEMI_AUDIO=null`(하드웨어 없이 실제 오디오 스레드), `NEMI_AUDIO=off`,
+`NEMI_AUDIO_CAPTURE=/tmp/mix.wav`(재생된 것을 모두 WAV로 녹음).
 
 ## 모델, 머티리얼, 애니메이션
 
@@ -399,7 +399,7 @@ audio.json 절에 있습니다. 개요:
   `hit`, `cast`…), 부드러운 전환, 본 마스크가 있는 레이어(걸으면서 상체로 공격), 실제 속도에 맞춘 보폭.
 - **절차적 애니메이션**을 모델의 어떤 노드나 도형에도: 흔들림, 회전(풍차, 프로펠러), 이동 거리에 따른 바퀴, 목표를 조준하는 포탑, 반동,
   선회 시 기울기, 죽을 때 쓰러지거나 가라앉기 등. 상태나 전투 이벤트로 발동합니다.
-- 머티리얼 **품질 단계**(`low` / `medium` / `high`)는 그림자와 마찬가지로 GPU에 따라 정해집니다. 테스트용으로 `AIVERSE_MATERIALS=low|medium|high`로
+- 머티리얼 **품질 단계**(`low` / `medium` / `high`)는 그림자와 마찬가지로 GPU에 따라 정해집니다. 테스트용으로 `NEMI_MATERIALS=low|medium|high`로
   덮어쓸 수 있습니다.
 - **군중**: 클립을 텍스처에 굽고 같은 유닛은 인스턴싱으로 그립니다(애니메이션 중인 유닛 300개에서 1801 대신 61 드로 콜). 거리에 따른 모델 LOD.
   화면 밖이나 먼 곳의 애니메이션은 덜 자주 갱신합니다.
@@ -418,16 +418,16 @@ audio.json 절에 있습니다. 개요:
   `texture_generate`.
 
 망가진 모델이 있어도 게임은 깨지지 않습니다: 그 타입은 도형으로 그려지고 이유는 에디터 콘솔에 나옵니다. 보기:
-`aiverse_modelview model.glb@Walk` 또는 `aiverse_modelview --game ~/.aiverse/packages/templates/showcase`(게임의 모든 타입을 게임이 그리는 그대로 표시). 에디터에서는
-**Models** 창(클립, 노드, 머티리얼, 초상화, 모델 파일 저장 시 다시 불러오기). 예: `~/.aiverse/packages/templates/showcase`. 전체 형식: [models.md](../models.md).
+`nemi_modelview model.glb@Walk` 또는 `nemi_modelview --game ~/.nemi/packages/templates/showcase`(게임의 모든 타입을 게임이 그리는 그대로 표시). 에디터에서는
+**Models** 창(클립, 노드, 머티리얼, 초상화, 모델 파일 저장 시 다시 불러오기). 예: `~/.nemi/packages/templates/showcase`. 전체 형식: [models.md](../models.md).
 
 ## 라이팅
 
 동적 조명은 구형 Android(Mali-T, Adreno 3xx/4xx)를 전제로 합니다: 모든 광원을 보이는 지면 위의 작은 라이트 맵에 그리고, 셰이더는 광원이 몇
 개든 텍스처 샘플 한 번으로 빛을 얻습니다. 단계: `off`, `low`(128² 맵, 한 프레임 걸러 갱신), `medium`(256²), `high`(+ 스페큘러가 있는 픽셀 단위
-광원 8개). 그림자와 마찬가지로 GPU에 따라 정해지며 수동으로는 `AIVERSE_LIGHTS=…`. 대전 중 프레임이 계속 예산을 넘으면 클라이언트는 조명과
+광원 8개). 그림자와 마찬가지로 GPU에 따라 정해지며 수동으로는 `NEMI_LIGHTS=…`. 대전 중 프레임이 계속 예산을 넘으면 클라이언트는 조명과
 그림자를 단계적으로 낮추고(가장 무겁고 덜 눈에 띄는 것부터), 격렬한 전투가 끝나면 한 단계 되돌립니다. 메뉴에서 그림자를 직접 고르면 이 기능은
-꺼집니다(`AIVERSE_ADAPTIVE=off`). 재질 단계도 단계에 포함됩니다(그림자와 조명의 최상위 단계 다음, 낮은 단계 이전). 30 fps보다 느린 프레임(36.7 ms 초과, 화면 지터에 10 % 여유)은 한 번도 더 빠르지 않았던 기기에서도 예산 초과로 간주되므로, 첫 프레임부터 15–25 fps인 휴대폰도 단계를 낮춥니다. 30 fps 화면 제한은 건드리지 않습니다. 메뉴에서 재질을 직접 고르면 적응도 꺼집니다.
+꺼집니다(`NEMI_ADAPTIVE=off`). 재질 단계도 단계에 포함됩니다(그림자와 조명의 최상위 단계 다음, 낮은 단계 이전). 30 fps보다 느린 프레임(36.7 ms 초과, 화면 지터에 10 % 여유)은 한 번도 더 빠르지 않았던 기기에서도 예산 초과로 간주되므로, 첫 프레임부터 15–25 fps인 휴대폰도 단계를 낮춥니다. 30 fps 화면 제한은 건드리지 않습니다. 메뉴에서 재질을 직접 고르면 적응도 꺼집니다.
 
 - **타입과 전투의 빛** — `view.light`(모닥불, 대장간, 빛나는 버섯), 사격·명중·폭발 섬광, 투사체 빛(`attackLight`, `projectileLight`,
   `hitLight`, `deathLight`), 능력의 빛(`abilityLights`, 기본적으로 색이 효과를 따름: 피해는 주황, 회복은 초록), 무거운 bloom 대신 `halo`
@@ -440,8 +440,8 @@ audio.json 절에 있습니다. 개요:
 - **에디터** — "Lighting" 창: 시각과 뇌우 미리 보기, 조명 품질 단계, 광원 목록. 에이전트용: `light_add`, `light_update`, `light_delete`,
   `light_list`, `lighting_set`, `view_lighting`.
 
-필드 형식은 `engine/view/game/GameLights.h` 헤더에 있습니다. 테스트 변수: `AIVERSE_TIME_OF_DAY`, `AIVERSE_NIGHT`, `AIVERSE_CLOUDS`,
-`AIVERSE_STORM`.
+필드 형식은 `engine/view/game/GameLights.h` 헤더에 있습니다. 테스트 변수: `NEMI_TIME_OF_DAY`, `NEMI_NIGHT`, `NEMI_CLOUDS`,
+`NEMI_STORM`.
 
 ## MCP를 통한 메커니즘 검증
 
@@ -465,7 +465,7 @@ audio.json 절에 있습니다. 개요:
 3D 장면 위에 얹는 전체 화면 효과는 데이터로 설정합니다: `game.json`의 `"postfx"` 블록(맵에서 덮어쓰기 가능). bloom, 색 보정, LUT, 비네트,
 틸트 시프트, 햇살, FXAA, 그레인, 색수차, 샤프닝, 픽셀화, 포스터화, 색조, 레터박스에 더해 기성 세트(시네마, 비비드, 누아르, 레트로, 미니어처,
 노을, 겨울, 야간 투시)가 있습니다. 각 효과에는 `minQuality`가 있습니다. 단계는 GPU에 따라 정해집니다: 약한 Android는 "낮음", 스마트폰은
-"중간", PC는 "높음". `AIVERSE_POSTFX`로 덮어쓸 수 있습니다. 효과가 없으면 후처리 비용은 0입니다. 가벼운 효과는 한 패스로 합치고, 무거운
+"중간", PC는 "높음". `NEMI_POSTFX`로 덮어쓸 수 있습니다. 효과가 없으면 후처리 비용은 0입니다. 가벼운 효과는 한 패스로 합치고, 무거운
 효과(bloom, FXAA, 광선)는 각각 패스를 추가합니다.
 
 에디터: **포스트 이펙트** 창(단계 미리 보기, 기기 등급별 프레임 비용 표).
@@ -475,7 +475,7 @@ MCP: `postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`, `vi
 ## 검증됨 / 미검증
 
 - ✅ Linux: 클라이언트, 에디터, 테스트. Windows .exe(MinGW로 크로스 빌드하고 Wine에서 실행).
-- ✅ macOS: 빌드, 테스트, Metal에서 게임 실행. aiversebuild → .app과 iOS 프로젝트(+ 시뮬레이터용 빌드).
+- ✅ macOS: 빌드, 테스트, Metal에서 게임 실행. nemibuild → .app과 iOS 프로젝트(+ 시뮬레이터용 빌드).
 - ✅ Web: 빌드 가능(Emscripten 3.1.50), 헤드리스 Chromium(WebGL2/SwiftShader)에서 대전이 동작.
 - ⏳ Android: Gradle 프로젝트가 생성됨. APK와 에뮬레이터 실행은 CI(작업 `android`)에 있으며 로컬에서는 빌드하지 않음.
 - ⏳ 실제 하드웨어의 Windows와 iOS — 아직 실행하지 않음(CI에서는 MSVC 빌드와 iOS 시뮬레이터용 빌드).
@@ -487,10 +487,10 @@ MCP: `postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`, `vi
 | 작업 | 내용 |
 |---|---|
 | `linux` | gcc와 clang(x64) + gcc(ARM64), 경고를 오류로 처리, 테스트, 봇 대전, Xvfb에서 스크린숏 |
-| `windows-msvc` | Visual Studio 2022, 테스트, 대전, `aiversebuild --target windows` |
+| `windows-msvc` | Visual Studio 2022, 테스트, 대전, `nemibuild --target windows` |
 | `windows-mingw` | MinGW-w64 크로스 빌드, Wine에서 테스트와 대전 |
-| `macos` | 유니버설 Xcode 빌드, 테스트, 대전, `aiversebuild` → .app과 시뮬레이터용 빌드가 있는 iOS 프로젝트 |
-| `android` | NDK로 `.so`, `aiversebuild`로 APK. 에뮬레이터에서: 시작 → 탭 → 백그라운드 → 복귀 → "뒤로" → 재시작, logcat으로 크래시 확인 |
+| `macos` | 유니버설 Xcode 빌드, 테스트, 대전, `nemibuild` → .app과 시뮬레이터용 빌드가 있는 iOS 프로젝트 |
+| `android` | NDK로 `.so`, `nemibuild`로 APK. 에뮬레이터에서: 시작 → 탭 → 백그라운드 → 복귀 → "뒤로" → 재시작, logcat으로 크래시 확인 |
 | `web` | Emscripten, 헤드리스 Chromium에서 대전, 콘솔과 프레임 확인 |
 | `determinism` | 모든 플랫폼의 대전 체크섬(게임 2개 × seed 3개)을 비교 — 비트 단위로 일치해야 함 |
 
@@ -502,7 +502,7 @@ MCP: `postfx_catalog/get/add/set/remove/preset/enable/estimate/lut_neutral`, `vi
 # Windows .exe from Linux/macOS
 cmake -S . -B build/mingw -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=platform/cmake/mingw-w64.cmake
 # bot matches on every game → a checksum file (compare between machines with diff)
-.github/scripts/headless-checksums.sh build/linux-release/aiverse_headless sums.txt
+.github/scripts/headless-checksums.sh build/linux-release/nemi_headless sums.txt
 # smoke test of the web build
 node platform/web/smoke.mjs build/web
 ```
@@ -528,18 +528,18 @@ Web 빌드에서는 명령줄 인수를 URL로 전달합니다: `index.html?map=
 ### 네이티브 플러그인: 결제와 광고
 
 어떤 플랫폼 SDK든 그 네이티브 언어의 플러그인으로 연결합니다 — Java(Android), Objective-C(iOS/macOS), JavaScript(Web), C++ — 공통 비동기
-브리지 `engine/platform/Plugins.h`를 통해서입니다. 게임은 `engine/services`의 공통 API `aiverse::store`(인앱 결제)와 `aiverse::ads`(광고)를
+브리지 `engine/platform/Plugins.h`를 통해서입니다. 게임은 `engine/services`의 공통 API `nemi::store`(인앱 결제)와 `nemi::ads`(광고)를
 쓰고, 제공자는 `game.json`에서 플랫폼별로 고릅니다. `plugins/`에 있는 기성 플러그인: **App Store**, **Google Play**, **RuStore**,
 **Yandex Games**(Web: 결제와 광고), **Steam**(Inventory Service와 DLC를 통한 결제, Windows/Linux/macOS), **Yandex Mobile Ads**, **AdMob**,
 **AppLovin MAX**, **ironSource (Unity LevelPlay)**. 빌드에는 게임이 고른 플러그인만 들어갑니다(game.json의 `"plugins"` 또는 `--plugins`).
 관련 없는 SDK, 의존성, 매니페스트 항목, Info.plist 키는 들어가지 않으며 CI가 이를 확인합니다. 데스크톱 디버깅용으로 상점과 광고의 모의
-구현(`mock-store`, `mock-ads`, `AIVERSE_MOCK_STORE`, `AIVERSE_MOCK_ADS`)이 있어 결제 흐름 전체를 스마트폰 없이 시험할 수 있습니다. 모의 구현은
-릴리스 빌드에 컴파일되지 않습니다. aiversebuild는 플러그인을 Gradle/매니페스트, Info.plist/Podfile, HTML에 자동으로 기록합니다. Google Play와
+구현(`mock-store`, `mock-ads`, `NEMI_MOCK_STORE`, `NEMI_MOCK_ADS`)이 있어 결제 흐름 전체를 스마트폰 없이 시험할 수 있습니다. 모의 구현은
+릴리스 빌드에 컴파일되지 않습니다. nemibuild는 플러그인을 Gradle/매니페스트, Info.plist/Podfile, HTML에 자동으로 기록합니다. Google Play와
 RuStore는 따로 빌드하세요: `--plugins googleplay,admob`과 `--plugins rustore,yandex-ads`. 자세히: [plugins.md](../plugins.md).
 
 ### 릴리스
 
-`.github/workflows/game-release.yml`: 태그 `v1.2.3`(또는 원하는 게임 폴더를 지정한 수동 실행)으로 `aiversebuild`가 모든 플랫폼을 빌드하고 GitHub
+`.github/workflows/game-release.yml`: 태그 `v1.2.3`(또는 원하는 게임 폴더를 지정한 수동 실행)으로 `nemibuild`가 모든 플랫폼을 빌드하고 GitHub
 Release를 게시합니다:
 
 | 플랫폼 | 산출물 | 서명(저장소 시크릿) |
@@ -553,29 +553,29 @@ Release를 게시합니다:
 
 시크릿이 없어도 릴리스는 나옵니다: APK는 디버그 키로 서명, .app은 ad-hoc, Windows는 서명 없음.
 
-### 미리 빌드된 엔진(`builds` 브랜치)과 컴파일러 없는 aiversemcp
+### 미리 빌드된 엔진(`builds` 브랜치)과 컴파일러 없는 nemimcp
 
-미리 빌드된 에디터와 도구는 **`builds`** 브랜치에 게시됩니다: `<platform>/AIVERSE-<version>-<commit>-<platform>.zip`(현재 `windows` x86_64와
+미리 빌드된 에디터와 도구는 **`builds`** 브랜치에 게시됩니다: `<platform>/Nemi-<version>-<commit>-<platform>.zip`(현재 `windows` x86_64와
 `macos` arm64, `linux` x86_64는 통합 담당자가 게시할 때). 안에는 해당 커밋의 엔진 소스(템플릿 `templates/`, `engine/assets`, `docs/` — MCP
-서버가 읽음)가 든 `AIVERSE/` 폴더와 프로그램이 든 `AIVERSE/bin/`이 있습니다. 패키징은 `tools/release/package_engine.py`, 게시는
-`tools/release/publish_builds.py`. Linux 패키지는 에디터 없이 `aiversemcp`와 `aiverse_headless`만 있을 수도 있습니다.
+서버가 읽음)가 든 `Nemi/` 폴더와 프로그램이 든 `Nemi/bin/`이 있습니다. 패키징은 `tools/release/package_engine.py`, 게시는
+`tools/release/publish_builds.py`. Linux 패키지는 에디터 없이 `nemimcp`와 `nemi_headless`만 있을 수도 있습니다.
 
-압축을 푼 폴더에서 MCP 서버 실행(봇 대전과 `balance_*`는 aiversemcp 안에서 돌아가므로 별도의 `aiverse_headless`가 필요 없음. 에디터는 선택이며,
+압축을 푼 폴더에서 MCP 서버 실행(봇 대전과 `balance_*`는 nemimcp 안에서 돌아가므로 별도의 `nemi_headless`가 필요 없음. 에디터는 선택이며,
 없으면 `--no-editor`):
 
 ```bash
 # ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
-unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
-~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
+unzip "$ARCHIVE" -d ~/nemi      # unzip keeps the executable bit
+~/nemi/Nemi/bin/nemimcp --no-editor --engine ~/nemi/Nemi
 ```
 
-aiversemcp가 자기 옆에서 엔진을 찾게 된 커밋(`engine/platform/EngineDir.h`, 에디터와 동일) 이후의 빌드에서는 `--engine`을 생략할 수 있습니다.
+nemimcp가 자기 옆에서 엔진을 찾게 된 커밋(`engine/platform/EngineDir.h`, 에디터와 동일) 이후의 빌드에서는 `--engine`을 생략할 수 있습니다.
 그보다 먼저 게시된 빌드에서는 필수입니다. 권한을 복원하지 않는 압축 해제 도구(Python의 `zipfile`)를 썼다면 `bin/`의 파일에 `chmod +x`를
-실행하세요. macOS에서는 브라우저로 내려받은 파일이 격리될 수 있습니다: `xattr -dr com.apple.quarantine ~/aiverse/AIVERSE`.
+실행하세요. macOS에서는 브라우저로 내려받은 파일이 격리될 수 있습니다: `xattr -dr com.apple.quarantine ~/nemi/Nemi`.
 
 엔진을 직접 내려받는 프로그램은 README가 아니라 브랜치 루트의 **`index.json`**
 (`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`)을 읽습니다. 아래는 과거 Nemi Engine 항목의 예입니다. 새 빌드는 경로에
-`AIVERSE`를 쓰고 키 `rtsmcp`는 유지됩니다:
+`Nemi`를 쓰고 키 `rtsmcp`는 유지됩니다:
 
 ```json
 {
@@ -592,10 +592,10 @@ aiversemcp가 자기 옆에서 엔진을 찾게 된 커밋(`engine/platform/Engi
       "url": "https://raw.githubusercontent.com/chromealex/AIVERSE/builds/macos/AIVERSE-0.2.0-77126fa9-macos.zip",
       "size": 43055202,
       "sha256": "c08044fd5a13648016f4d0f2184edb6054d338a814c2b2de2caab09b4cf4513d",
-      "root": "AIVERSE",
-      "rtsmcp": "AIVERSE/bin/rtsmcp",
-      "editor": "AIVERSE/bin/RTSEditor.app",
-      "headless": "AIVERSE/bin/rts_headless"
+      "root": "Nemi",
+      "rtsmcp": "Nemi/bin/rtsmcp",
+      "editor": "Nemi/bin/RTSEditor.app",
+      "headless": "Nemi/bin/rts_headless"
     }
   ]
 }
@@ -603,18 +603,18 @@ aiversemcp가 자기 옆에서 엔진을 찾게 된 커밋(`engine/platform/Engi
 
 - `packages`는 최신순입니다. 필요한 `platform` + `arch`에 맞는 첫 항목이 최신 빌드입니다.
 - `platform`: `windows` | `macos` | `linux`. `arch`: `x86_64` | `arm64` | `universal`(macOS 유니버설) | `null`(판별 불가) — zip 안
-  `aiversemcp`의 헤더로 판정.
+  `nemimcp`의 헤더로 판정.
 - `rtsmcp`, `editor`, `headless`는 아카이브 안의 경로이며, 패키지에 해당 프로그램이 없으면 `null`. `--engine`은 `root` 폴더입니다. macOS에서
   `editor`는 `.app` 번들입니다.
 - `url`은 게시할 때마다 다시 쓰이는 브랜치를 가리킵니다(플랫폼별 5개 버전 유지). 오래된 항목은 사라지므로 최신 `index.json`에서 내려받고
   `sha256`을 확인하세요.
 - 새 필드가 추가될 수 있습니다. 호환되지 않는 형식 변경이 있으면 `schema`가 올라갑니다.
 
-확인: `python3 tools/release/test_release.py [build/linux-release/aiversemcp]`(CTest `release_tools`) — `index.json` 형식과, aiversemcp
+확인: `python3 tools/release/test_release.py [build/linux-release/nemimcp]`(CTest `release_tools`) — `index.json` 형식과, nemimcp
 경로를 주면 Linux 패키지 생성, 임시 폴더에 압축 해제, 그곳에서 `--engine` 없이 MCP 호출(`tools/list`, `create_project`, `map_generate`,
 `map_validate`, `map_ascii`).
 
-스크린숏 모드(`AIVERSE_SCREENSHOT`, `AIVERSE_EXIT_AFTER_FRAMES`)는 프레임마다 정확히 1/60초씩 진행하므로 N번째 프레임은 어느 컴퓨터에서나
+스크린숏 모드(`NEMI_SCREENSHOT`, `NEMI_EXIT_AFTER_FRAMES`)는 프레임마다 정확히 1/60초씩 진행하므로 N번째 프레임은 어느 컴퓨터에서나
 같습니다.
 
 ## 앞으로
@@ -623,19 +623,19 @@ glTF 모델과 애니메이션, 사운드, 네트워크(락스텝), 데이터로
 
 ## C++ 게임 모듈
 
-Lua 외에도 프로젝트에 `native/CMakeLists.txt`와 C++20 모듈을 넣을 수 있습니다. 빌드할 때 `aiverse_native_module(...)`로 추가하고 `rules.json`의
+Lua 외에도 프로젝트에 `native/CMakeLists.txt`와 C++20 모듈을 넣을 수 있습니다. 빌드할 때 `nemi_native_module(...)`로 추가하고 `rules.json`의
 `nativeModules` 배열로 켭니다. tick, 명령, 롤백, 상태 저장을 지원하며 Lua와 C++를 함께 쓸 수 있습니다. C++를 바꾸면 게임과 에디터를 다시
 빌드해야 합니다. [API, 예제, 빌드 방법](../native-modules.md).
 
 ## 재사용 가능한 C++ 메타 라이브러리
 
-`aiverse::meta` — 설정 가능한 상점/오퍼/제작, 통화와 아이템, 퀘스트와 패스, 일일 보상, 에너지, 우편함, 순위표, 채팅, 세그먼트. Lua/GPU 없이
+`nemi::meta` — 설정 가능한 상점/오퍼/제작, 통화와 아이템, 퀘스트와 패스, 일일 보상, 에너지, 우편함, 순위표, 채팅, 세그먼트. Lua/GPU 없이
 프로젝트의 네이티브 코드에서 쓸 수 있고, 정의는 JSON이므로 알고리즘을 다시 생성할 필요가 없습니다. 시작:
 `python3 tools/meta/scaffold.py --preset mobile --out <project>`. 문서: [meta-game.md](../meta-game.md). 에이전트용은
 `skills/meta/meta-game/SKILL.md`. 로컬 정책은 서버 없이 동작하지만, 기기 간 통신이나 전역 순위표에는 실제 백엔드가 필요합니다. 완성된 클라우드
 서비스는 패키지에 포함되지 않습니다.
 
-프리셋 `full --with-ui`는 친구/클랜, 인스턴스 컬렉션, 장비, 합성, 구독, 토너먼트 리그를 추가합니다. `aiverse::meta::Service`는 작업을
+프리셋 `full --with-ui`는 친구/클랜, 인스턴스 컬렉션, 장비, 합성, 구독, 토너먼트 리그를 추가합니다. `nemi::meta::Service`는 작업을
 원자적으로 실행하고, `tools/meta/server.py`는 세션 검증이 있는 로컬 HTTP/SQLite 호스트입니다. 브라우저용 메타 화면과 에이전트를 위한 짧은
 레시피 카탈로그가 함께 제공됩니다. [빌드, 실행, 제한](../meta-service.md).
 
@@ -646,11 +646,11 @@ PvP, 파티 매치메이킹, Elo/Glicko-2, 추천/프로모 코드, 보상형 �
 
 ### 선택적 3D 물리
 
-Box3D는 플래그 `AIVERSE_ENABLE_PHYSICS=ON`으로 켭니다. 일반 RTS 프로젝트에는 필요 없습니다. 독립 예제 `aiverse_physics_demo`에서 강체, 충돌,
+Box3D는 플래그 `NEMI_ENABLE_PHYSICS=ON`으로 켭니다. 일반 RTS 프로젝트에는 필요 없습니다. 독립 예제 `nemi_physics_demo`에서 강체, 충돌,
 진자, 상태 저장을 확인할 수 있습니다. [빌드, API, 통합 제한](../physics.md).
 
 ### 시각 효과용 XPBD 천
 
-선택 모듈 `AIVERSE_ENABLE_CLOTH=ON`: 자체 XPBD 천 솔버를 CPU 또는 Metal compute에서 실행하며, 공유 배치, 시간 방향 LOD, 자동 휴면, 고밀도
+선택 모듈 `NEMI_ENABLE_CLOTH=ON`: 자체 XPBD 천 솔버를 CPU 또는 Metal compute에서 실행하며, 공유 배치, 시간 방향 LOD, 자동 휴면, 고밀도
 메시를 인스턴스 드로 한 번으로 그리는 기능을 갖췄습니다. GPU에서는 위치가 비디오 메모리에 머물고, 지원하지 않는 백엔드는 CPU를 씁니다.
 예제에서 GPU와 CPU 기준 결과 비교, 휴면/깨어남 확인을 할 수 있습니다. [독립 예제, 제한, 측정값](../cloth.md).

@@ -1,5 +1,5 @@
-# Builds the Studio HTML5 bundle (apps/studio-web) into ${out} with Vite; run by the aiverse_studio_web_bundle target
-# whenever a web source changes, so `cmake --build --target aiverse_studio` never stages a stale bundle.
+# Builds the Studio HTML5 bundle (apps/studio-web) into ${out} with Vite; run by the nemi_studio_web_bundle target
+# whenever a web source changes, so `cmake --build --target nemi_studio` never stages a stale bundle.
 # npm install runs only when node_modules is missing or package.json changed since the last install here.
 cmake_minimum_required(VERSION 3.22)
 if(NOT EXISTS "${web}/package.json" OR NOT npm OR NOT out)

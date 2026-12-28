@@ -1,4 +1,4 @@
-"""Page generators for the AIVERSE website, one call per language (stdlib only).
+"""Page generators for the Nemi website, one call per language (stdlib only).
 
 English pages are written to the site root, other languages (ru) to <lang>/ with the same
 file names. Shared assets (style.css, favicon.svg, media/) stay at the root; `B` is
@@ -13,11 +13,11 @@ import re
 from mdhtml import Converter
 
 _ARM = '-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58'
-# Animated AIVERSE mark for every loading state of the site (copy kept in sync by tools/branding/logo/loader.py).
+# Animated Nemi mark for every loading state of the site (copy kept in sync by tools/branding/logo/loader.py).
 LOADER_SVG = (
-    # aiverse-loader:begin (tools/branding/logo/loader.py)
+    # nemi-loader:begin (tools/branding/logo/loader.py)
 "<svg class=\"aiv-mark\" viewBox=\"0 60 1000 880\" role=\"img\" aria-label=\"Loading\"><style>.aiv-mark{display:block;overflow:visible}.aiv-mark .aiv-b{fill:var(--aiv-mark-ink,#141210);opacity:0;animation:.55s cubic-bezier(.2,.7,.25,1) forwards}.aiv-mark .aiv-t{animation-name:aiv-t}.aiv-mark .aiv-l{animation-name:aiv-l;animation-delay:.1s}.aiv-mark .aiv-r{animation-name:aiv-r;animation-delay:.2s}.aiv-mark .aiv-d{fill:var(--aiv-mark-accent,#E9C3A4);opacity:0;transform-box:view-box;transform-origin:500px 588px;animation:aiv-d .5s .55s cubic-bezier(.2,.7,.25,1) forwards,aiv-p 1.6s 1.05s ease-in-out infinite}@keyframes aiv-t{from{opacity:0;transform:translate(0,-70px)}to{opacity:1;transform:none}}@keyframes aiv-l{from{opacity:0;transform:translate(-60px,32px)}to{opacity:1;transform:none}}@keyframes aiv-r{from{opacity:0;transform:translate(60px,32px)}to{opacity:1;transform:none}}@keyframes aiv-d{from{opacity:0;transform:rotate(-90deg) scale(.3)}to{opacity:1;transform:none}}@keyframes aiv-p{0%,100%{opacity:1;transform:none}50%{opacity:1;transform:scale(1.07)}}@media (prefers-reduced-motion:reduce){.aiv-mark .aiv-b,.aiv-mark .aiv-d{animation:none;opacity:1}}</style><polygon class=\"aiv-b aiv-t\" points=\"500,94 373,179 373,476 500,397 627,476 627,179\"/><polygon class=\"aiv-b aiv-l\" points=\"433,741 147,907 23,833 23,719 307,561 307,663\"/><polygon class=\"aiv-b aiv-r\" points=\"567,741 853,907 977,833 977,719 693,561 693,663\"/><polygon class=\"aiv-d\" points=\"500,438 350,588 500,738 650,588\"/></svg>"
-    # aiverse-loader:end
+    # nemi-loader:end
 )
 
 
@@ -1005,8 +1005,8 @@ def catalog_page(cfg, ctx):
             f'<p class="cat-status">{loader("aiv-loader", T["catLoading"])}</p>'
             f'<div class="cat-grid"></div>'
             f'<section class="cat-howto"><div><h2>{T["catHowTitle"]}</h2><p>{T["catHowLead"]}</p>'
-            f'<pre><code>python3 tools/pkg/aiverse_pkg.py search terrain\n'
-            f'python3 tools/pkg/aiverse_pkg.py add terrain-pbr --project ~/Games/MyGame</code></pre></div>'
+            f'<pre><code>python3 tools/pkg/nemi_pkg.py search terrain\n'
+            f'python3 tools/pkg/nemi_pkg.py add terrain-pbr --project ~/Games/MyGame</code></pre></div>'
             f'<div id="add"><h2>{T["catAddTitle"]}</h2><p>{T["catAddLead"]}</p>'
             f'<ol class="cat-steps">{"".join(f"<li>{x}</li>" for x in T["catAddSteps"])}</ol>'
             f'<p><a class="btn btn-ink btn-sm" href="{ctx.root}docs/packages#{T["catAddAnchor"]}">{T["catAddBtn"]}</a> '
@@ -1035,7 +1035,7 @@ var d=loc(p,'description');if(d){var det=el('details','cat-more');det.appendChil
 var facts=el('dl','cat-facts');[[T.engine,(v.minEngine||'—')+'+'],[T.size,mb(v.size)],[T.license,p.license||'—'],[T.kind,cfg.kinds[p.kind]||p.kind]].forEach(function(f){
 var w=el('div');w.appendChild(el('dt',null,f[0]));w.appendChild(el('dd',null,f[1]));facts.appendChild(w);});body.appendChild(facts);
 var cmd=(p.kind==='content'?'add '+p.id+' --project <project>':p.kind==='template'?'create '+p.id+' <folder>':'fetch '+p.id);
-var pre=el('div','cat-cmd'),code=el('code',null,'python3 tools/pkg/aiverse_pkg.py '+cmd),cp=el('button','cat-copy',T.copy);cp.type='button';
+var pre=el('div','cat-cmd'),code=el('code',null,'python3 tools/pkg/nemi_pkg.py '+cmd),cp=el('button','cat-copy',T.copy);cp.type='button';
 cp.onclick=function(){navigator.clipboard&&navigator.clipboard.writeText(code.textContent).then(function(){cp.textContent=T.copied;setTimeout(function(){cp.textContent=T.copy;},1500);});};
 pre.appendChild(code);pre.appendChild(cp);body.appendChild(pre);
 var act=el('div','cat-actions'),dl=el('a','btn btn-ink btn-sm',T.download+' '+mb(v.size));dl.href=v.url;dl.title='sha256 '+v.sha256;act.appendChild(dl);
@@ -1044,7 +1044,7 @@ a.item=0;a.link=function(){return location.origin+location.pathname+'#pkg-'+p.id
 function viewerUrl(item){try{var u=new URL(p.viewer,location.href);if(!/^https?:$/.test(u.protocol)||u.username||u.password)return null;u.searchParams.set('lang',lang);if(item)u.searchParams.set('item',String(item));else u.searchParams.delete('item');return u;}catch(e){return null;}}
 if(typeof p.viewer==='string'&&p.viewer&&viewerUrl(0)){var v3=el('a','btn btn-accent btn-sm cat-3d',T.view3d);
 var vurl=viewerUrl(0);v3.href=vurl.href;v3.target='_blank';v3.rel='noopener';
-a.open3d=function(item){var player=window.AiverseMediaPlayer;if(!player)return false;
+a.open3d=function(item){var player=window.NemiMediaPlayer;if(!player)return false;
 var selected=Number.isSafeInteger(item)&&item>=0?item:0;var u=viewerUrl(selected);
 return player.open(u,loc(p,'title')+' — '+T.view3d,v3,{onOpen:function(){a.item=selected;history.replaceState(null,'','#pkg-'+p.id+(a.item?'/'+a.item:''));},
 onMessage:function(d){if(!d||d.cv!=='item'||!Number.isSafeInteger(d.item)||d.item<0)return;a.item=d.item;
@@ -1077,7 +1077,7 @@ var h=location.hash.match(/^#([a-z]+)$/);if(h){var b=bar.querySelector('[data-ca
 status.textContent='';apply();
 var m=location.hash.match(/^#pkg-([a-z0-9-]+)(?:[/]([0-9]+))?/);if(m){var t=document.getElementById('pkg-'+m[1]);
 if(t){t.scrollIntoView({block:'nearest'});if(t.open3d){var open=function(){t.open3d(parseInt(m[2]||'0',10));};
-if(window.AiverseMediaPlayer)open();else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',open,{once:true});}}}
+if(window.NemiMediaPlayer)open();else if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',open,{once:true});}}}
 }).catch(function(){status.textContent=T.error;});
 search.addEventListener('input',apply);})();
 </script>"""

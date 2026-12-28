@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 struct MorphLodMapping {
     static constexpr std::uint32_t kVersion=1;
     std::uint32_t sourceVertices=0;
@@ -181,4 +181,4 @@ struct MorphLodMapping {
         return MorphLodSurface::transfer(morphs,indices,samples);
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

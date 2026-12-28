@@ -6,8 +6,8 @@
 #include <stdexcept>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 void check(bool p,const char* msg){if(!p)throw std::runtime_error(msg);}
 struct FenceDevice final:FakeDevice {
     std::uint64_t nextToken=1;

@@ -1,10 +1,10 @@
 #pragma once
-// aiverse_tests helpers: model loading fixtures (glTF, readers, a recording null device, MDX).
+// nemi_tests helpers: model loading fixtures (glTF, readers, a recording null device, MDX).
 #include "UnitTests.h"
 #include "engine/render/Model.h"
 #include "engine/gfx/Gfx.h"
 namespace modeltest {
-using namespace aiverse::render;
+using namespace nemi::render;
 inline bool near(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
 inline std::string b64(const std::string& in) {
     static const char* a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -66,45 +66,45 @@ inline std::string skinnedGltf(const char* extraRequired = "", std::string* bina
 } // namespace modeltest
 namespace modeltest {
 // Records textures so baking / uploads can be checked without a GPU.
-class NullDevice final : public aiverse::gfx::Device {
+class NullDevice final : public nemi::gfx::Device {
 public:
-    struct Tex { aiverse::gfx::TextureDesc desc; std::vector<float> data; };
+    struct Tex { nemi::gfx::TextureDesc desc; std::vector<float> data; };
     std::vector<Tex> textures;
-    const aiverse::gfx::DeviceInfo& info() const override { return info_; }
-    aiverse::gfx::BufferHandle createBuffer(const aiverse::gfx::BufferDesc&) override { return {++next_}; }
-    void updateBuffer(aiverse::gfx::BufferHandle, const void*, size_t, size_t) override {}
-    void destroyBuffer(aiverse::gfx::BufferHandle) override {}
-    aiverse::gfx::TextureHandle createTexture(const aiverse::gfx::TextureDesc& d) override {
+    const nemi::gfx::DeviceInfo& info() const override { return info_; }
+    nemi::gfx::BufferHandle createBuffer(const nemi::gfx::BufferDesc&) override { return {++next_}; }
+    void updateBuffer(nemi::gfx::BufferHandle, const void*, size_t, size_t) override {}
+    void destroyBuffer(nemi::gfx::BufferHandle) override {}
+    nemi::gfx::TextureHandle createTexture(const nemi::gfx::TextureDesc& d) override {
         Tex t; t.desc = d;
-        if (d.format == aiverse::gfx::PixelFormat::RGBA32F && d.data) {
+        if (d.format == nemi::gfx::PixelFormat::RGBA32F && d.data) {
             const float* f = static_cast<const float*>(d.data);
             t.data.assign(f, f + size_t(d.width) * size_t(d.height) * 4);
         }
         textures.push_back(std::move(t));
         return {uint32_t(textures.size())};
     }
-    void updateTexture(aiverse::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
-    void destroyTexture(aiverse::gfx::TextureHandle) override {}
-    aiverse::gfx::ShaderHandle createShader(const aiverse::gfx::ShaderDesc&) override { return {++next_}; }
-    void destroyShader(aiverse::gfx::ShaderHandle) override {}
-    aiverse::gfx::PipelineHandle createPipeline(const aiverse::gfx::PipelineDesc&) override { return {++next_}; }
-    void destroyPipeline(aiverse::gfx::PipelineHandle) override {}
+    void updateTexture(nemi::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
+    void destroyTexture(nemi::gfx::TextureHandle) override {}
+    nemi::gfx::ShaderHandle createShader(const nemi::gfx::ShaderDesc&) override { return {++next_}; }
+    void destroyShader(nemi::gfx::ShaderHandle) override {}
+    nemi::gfx::PipelineHandle createPipeline(const nemi::gfx::PipelineDesc&) override { return {++next_}; }
+    void destroyPipeline(nemi::gfx::PipelineHandle) override {}
     const std::string& lastError() const override { return err_; }
     void beginFrame(int, int) override {}
     void endFrame() override {}
-    void beginPass(const aiverse::gfx::PassDesc&) override {}
+    void beginPass(const nemi::gfx::PassDesc&) override {}
     void endPass() override {}
-    void setViewport(const aiverse::gfx::Rect&) override {}
-    void setScissor(const aiverse::gfx::Rect&) override {}
-    void setPipeline(aiverse::gfx::PipelineHandle) override {}
-    void setVertexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setIndexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setTexture(int, aiverse::gfx::TextureHandle) override {}
+    void setViewport(const nemi::gfx::Rect&) override {}
+    void setScissor(const nemi::gfx::Rect&) override {}
+    void setPipeline(nemi::gfx::PipelineHandle) override {}
+    void setVertexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setIndexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setTexture(int, nemi::gfx::TextureHandle) override {}
     void setUniforms(int, const void*, size_t) override {}
     void draw(uint32_t, uint32_t) override {}
     void drawIndexed(uint32_t, uint32_t, int32_t, uint32_t) override {}
 private:
-    aiverse::gfx::DeviceInfo info_;
+    nemi::gfx::DeviceInfo info_;
     std::string err_;
     uint32_t next_ = 0;
 };
@@ -118,7 +118,7 @@ inline std::unique_ptr<Model> chainModel() {
 }
 } // namespace modeltest
 namespace mdxtest {
-using namespace aiverse::render;
+using namespace nemi::render;
 using modeltest::put;
 inline std::string cstr(const std::string& s, size_t n) { std::string r = s; r.resize(n, '\0'); return r; }
 inline std::string u32s(std::initializer_list<uint32_t> v) { std::string b; put<uint32_t>(b, v); return b; }

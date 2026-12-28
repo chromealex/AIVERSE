@@ -2,15 +2,15 @@
 """Agent playtest: bots play every map of a game over several seeds; crashes, dead ends and stuck objects are reported
 with frames and replays, plus bot-vs-bot balance numbers (docs/playtest.md).
 
-  python3 tools/playtest/playtest.py --headless <build>/aiverse_headless --project templates/skirmish \
+  python3 tools/playtest/playtest.py --headless <build>/nemi_headless --project templates/skirmish \
       [--seeds 1,2,3] [--maps maps/valley.json,...] [--max-seconds 900] [--jobs 2] [--out playtest-out] \
       [--difficulty 1] [--stuck-seconds 30] [--dead-end-seconds 180] [--no-frames] [--no-twin]
 
-Each map x seed runs `aiverse_headless --playtest OUT` in its own process, so a hard crash (signal, abort) or a hang is
+Each map x seed runs `nemi_headless --playtest OUT` in its own process, so a hard crash (signal, abort) or a hang is
 caught here and recorded as a "crash" run with the last tick the runner reported, its partial replay and the exact repro
 command (the simulation is deterministic: the same seed reproduces the crash). The runner itself records stuck objects,
 dead ends, idle players, frozen worlds, script errors, timeouts and nondeterminism (replay re-simulation), with a top-down
-frame per incident. At the end `aiverse_headless --playtest-report OUT` writes OUT/summary.json, report.md and
+frame per incident. At the end `nemi_headless --playtest-report OUT` writes OUT/summary.json, report.md and
 report.html. Exit code 1 when any run crashed, hit a script error or was nondeterministic.
 """
 import argparse
@@ -67,7 +67,7 @@ def crash_run(out, map_file, seed, args, code, stdout, stderr, wall):
 
 
 def repro(args, map_file, seed):
-    return (f'aiverse_headless --project {args.project} --map {map_file} --seed {seed} --max-seconds {args.max_seconds} '
+    return (f'nemi_headless --project {args.project} --map {map_file} --seed {seed} --max-seconds {args.max_seconds} '
             f'--playtest {args.out}')
 
 

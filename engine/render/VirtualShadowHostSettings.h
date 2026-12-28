@@ -5,7 +5,7 @@
 #include <string_view>
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 inline ShadowVisibilityMode parseShadowVisibilityMode(std::string_view mode){
     if(mode=="auto")return ShadowVisibilityMode::Auto;
     if(mode=="vsm")return ShadowVisibilityMode::VirtualShadowMaps;
@@ -48,4 +48,4 @@ inline LocalShadowHostPolicy localShadowHostPolicy(const Json& input){
     return {parseShadowVisibilityMode(j.getStr("mode")),j.getBool("certified"),
         int(j.getInt("faceBudget")),int(j.getInt("pageJobs")),j.getBool("diagnostics")};
 }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::i18n {
+namespace nemi::i18n {
 
 struct ProjectSource { std::string key, text, where; };
 
@@ -76,4 +76,4 @@ struct FitIssue { std::string key, source, text; float sourceWidth = 0, width = 
 // (source under 24 px) and plain copies are skipped; `ratio` is the threshold (1.5 = 50% wider).
 std::vector<FitIssue> estimateFit(const ProjectTables& p, const Table& t, float ratio = 1.5f, size_t limit = 50);
 
-} // namespace aiverse::i18n
+} // namespace nemi::i18n

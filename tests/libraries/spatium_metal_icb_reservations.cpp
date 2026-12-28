@@ -1,7 +1,7 @@
 #include "engine/render/StrataMetalIcbRoster.h"
 #include <array>
 #include <cstdlib>
-using namespace aiverse::render::strata;
+using namespace nemi::render::strata;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     constexpr uint32_t n=kMetalIcbMaxRoster;

@@ -2,8 +2,8 @@
 // One body for GLSL ES 3.00 and MSL: the macros of WeatherVolumes.cpp hide the difference.
 // Helpers take what they need as arguments, because MSL helpers cannot see the uniforms.
 #include "WebShaderSource.h"
-namespace aiverse::render::weather {
-AIVERSE_WEB_SHADER_SOURCE(helpers,
+namespace nemi::render::weather {
+NEMI_WEB_SHADER_SOURCE(helpers,
     R"(
 // how: radius, grown, waterspout, angle; lean: x, z, phase of the waves, rise of the noise in cells.
 vec2 funnelAxis(float s,float ceiling,vec4 how,vec4 lean){
@@ -90,7 +90,7 @@ vec2 cylinderHit(vec3 o,vec3 d,float radius,float low,float high,float cap){
     return vec2(t0,t1);
 }
 )");
-AIVERSE_WEB_SHADER_SOURCE(body,
+NEMI_WEB_SHADER_SOURCE(body,
     R"(
 vec2 uv=UV(s);vec4 background=COLOR(uv);float depth=DEPTH(uv);
 // The ray comes from the camera's own axes: from an inverted matrix it would shake over tens of kilometres.
@@ -162,7 +162,7 @@ RETURN(vec4(color,background.a));
 )");
 // A line of two world points that keeps its width in metres and never gets thinner than a pixel.
 // style: side -1..1, end 0 or 1, half width in metres, brightness; tint.w: 1 for light, 0 for matter.
-AIVERSE_WEB_SHADER_SOURCE(lineVertex,
+NEMI_WEB_SHADER_SOURCE(lineVertex,
     R"(
 vec4 A=vp*vec4(a,1),B=vp*vec4(b,1);vec4 pos=vec4(2,2,2,1);float fade=0.0;float nearW=.05;
 if(A.w>nearW||B.w>nearW){
@@ -176,7 +176,7 @@ if(A.w>nearW||B.w>nearW){
     fade=style.w*mix(sqrt(min(half_/least,1.0)),1.0,tint.w);
 }
 )");
-AIVERSE_WEB_SHADER_SOURCE(lineFragment,
+NEMI_WEB_SHADER_SOURCE(lineFragment,
     R"(
 if(FRAG.z>DEPTH(FRAG.xy*px.xy))DISCARD;
 float x=abs(across.x),core=1.0-smoothstep(.12,.34,x),halo=exp(-x*x*7.0)*.10*(1.0-x);

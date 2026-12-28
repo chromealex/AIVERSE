@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::vehicles {
+namespace nemi::vehicles {
 
 std::shared_ptr<const VehicleRace> VehicleRace::read(World& w, const Json& rules, const Json& map, Real metresPerUnit,
                                                      uint32_t tickRate, const DriveRules& drive) {
@@ -151,4 +151,4 @@ void VehicleRace::io(Archive& a, RaceState& rs) {
                          (rs.started && rs.racers.size() != rs.session.race.racers.size()))) a.fail();
 }
 
-} // namespace aiverse::vehicles
+} // namespace nemi::vehicles

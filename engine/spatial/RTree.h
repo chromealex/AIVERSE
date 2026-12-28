@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Dynamic integer R-tree (SPATIUM stage 47) for N = 1..3. Inclusive integer
 // bounds within the int32 range. Each node holds up to M children (leaves:
@@ -396,4 +396,4 @@ public:
     }
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

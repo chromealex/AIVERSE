@@ -7,7 +7,7 @@
 #include <memory>
 #include <utility>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t maxDerivedReliefImages=32;
 constexpr uint64_t maxDerivedReliefTexels=1024ull*1024ull;
@@ -84,4 +84,4 @@ inline bool prepareNormalReliefImage(Model& model,Material& m,std::string* error
     if(error)error->clear();return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

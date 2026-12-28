@@ -1,7 +1,7 @@
 #pragma once
 // Presentation locomotion & collapse adapter bridging deterministic AnatomySupportReport
 // (disabledSupportZoneIds, limpFactorMilli, balanceShiftMilli, collapseReason)
-// to AIVERSE's native engine/render/SurfaceLocomotion controller and Box3D ragdoll.
+// to Nemi's native engine/render/SurfaceLocomotion controller and Box3D ragdoll.
 // Arena AnimationEnvironment and leg-binding discovery live in ArenaLocomotionEnv.h.
 
 #include "ArenaLocomotionEnv.h"
@@ -9,7 +9,7 @@
 #include "engine/data/Json.h"
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/SurfaceLocomotion.h"
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SpiderLocomotionConfig {
     std::string bodyBone = "body";
@@ -351,4 +351,4 @@ private:
     render::float3 smoothedTilt_{};
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

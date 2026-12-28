@@ -27,4 +27,4 @@ After `deserialize` succeeds, restore each payload with `bot.loadState(sim, byte
 before the next decision. Loading validates the slot, RNG stream, controller kind
 and complete archive before replacing the component.
 
-Validation: `aiverse_tests aiverse_scripted_ai_controller` covers default/explicit built-in, invalid configuration, no commands or state difference against an unautomated reference, manual training, and absence of wave-player exemptions. Game-level tests must separately prove that the supplied director still acts.
+Validation: `nemi_tests nemi_scripted_ai_controller` covers default/explicit built-in, invalid configuration, no commands or state difference against an unautomated reference, manual training, and absence of wave-player exemptions. Game-level tests must separately prove that the supplied director still acts.

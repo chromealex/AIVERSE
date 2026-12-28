@@ -6,7 +6,7 @@ SpectraFX owns **world-space visual** gas, smoke and combustion. PHYSIS and NERE
 
 ```cpp
 #include "engine/fx/SpectraFX.h"
-using namespace aiverse::spectra::volume;
+using namespace nemi::spectra::volume;
 
 Config cfg;
 GasGrid grid;

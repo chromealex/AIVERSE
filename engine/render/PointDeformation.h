@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct alignas(16) PointPush {
     float3 center;
     float radius;
@@ -107,4 +107,4 @@ inline bool dispatchPointDeformation(gfx::Device& dev,gfx::ComputeHandle pipelin
     bool ok=dev.dispatchChecked(count);
     dev.endCompute();return ok;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

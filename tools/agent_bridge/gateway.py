@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AIVERSE Agent Bridge TLS gateway for a local network (LAN) development computer.
+"""Nemi Agent Bridge TLS gateway for a local network (LAN) development computer.
 
 Serves the device API (/v1/*, the same routes and store calls as device_http.py) over HTTPS on the
 computer's LAN address, with connection, rate, body and pairing-attempt limits, and optionally runs
@@ -92,7 +92,7 @@ class Limits:
 class Waker:
     """Runs the configured local command once per new feedback burst (single flight, coalesced).
 
-    The command gets AIVERSE_FEEDBACK_ID and AIVERSE_BRIDGE_HOME in its environment; no credential is
+    The command gets NEMI_FEEDBACK_ID and NEMI_BRIDGE_HOME in its environment; no credential is
     passed (the agent's MCP server reads its own token file). Output goes to a private log file.
     """
 
@@ -113,8 +113,8 @@ class Waker:
 
     def _loop(self, feedback_id):
         while feedback_id:
-            env = dict(os.environ, AIVERSE_FEEDBACK_ID=feedback_id, AIVERSE_BRIDGE_HOME=self.home)
-            env.pop("AIVERSE_BRIDGE_TOKEN", None)
+            env = dict(os.environ, NEMI_FEEDBACK_ID=feedback_id, NEMI_BRIDGE_HOME=self.home)
+            env.pop("NEMI_BRIDGE_TOKEN", None)
             started = time.strftime("%H:%M:%S")
             rc = None
             try:
@@ -138,7 +138,7 @@ class Waker:
 
 
 class GatewayHandler(DeviceHandler):
-    server_version = "AIVERSE-Bridge"
+    server_version = "Nemi-Bridge"
     sys_version = ""
 
     def client_key(self):
@@ -174,7 +174,7 @@ class GatewayHandler(DeviceHandler):
             self.send_json(429, {"error": "too many requests"})
             return
         # Reachability check for the device hint and the launcher self-test. No session data.
-        self.send_json(200, {"bridge": "aiverse", "api": 1})
+        self.send_json(200, {"bridge": "nemi", "api": 1})
 
     def do_POST(self):
         t0 = time.monotonic()

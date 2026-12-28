@@ -9,7 +9,7 @@
 #include <string_view>
 #include <utility>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 namespace {
 void require(bool condition,const char* message){
     if(!condition)throw std::invalid_argument(message);
@@ -359,4 +359,4 @@ HumanImportedAsset importHumanAsset(const HumanImportManifest& m,
     }
     return out;
 }
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

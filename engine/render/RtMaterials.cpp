@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::render::rt {
+namespace nemi::render::rt {
 
 // ---------------------------------------------------------------- slot allocator
 uint32_t RtSlotAllocator::allocate(const RtFences& f) {
@@ -393,4 +393,4 @@ void RtSceneTables::releaseGpu(gfx::Device& dev) {
     memory_ = {};
 }
 
-} // namespace aiverse::render::rt
+} // namespace nemi::render::rt

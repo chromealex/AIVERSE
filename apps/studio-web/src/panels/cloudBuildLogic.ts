@@ -48,7 +48,7 @@ export const STEP_TEXT: Record<SetupStep, string> = {
   'install-gh': 'Install the GitHub CLI: Studio talks to GitHub through it, and it keeps your sign-in.',
   login: 'Sign in to GitHub. The build runs in your repository on your Actions minutes.',
   repository: 'Put the game folder in a GitHub repository (git init, a github.com remote "origin", push).',
-  workflow: 'Add the cloud build workflow file to the repository (.github/workflows/aiverse-build.yml).',
+  workflow: 'Add the cloud build workflow file to the repository (.github/workflows/nemi-build.yml).',
   push: 'Commit and push the workflow file to the default branch: GitHub starts only workflows it can see there.',
   unpushed: 'Push your commits: the cloud builds what is on GitHub, not your local changes.',
   ready: 'Ready: pick platforms and build.',

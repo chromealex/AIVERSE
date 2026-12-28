@@ -7,7 +7,7 @@
 #include "engine/render/LumaWeaveDdgiHost.h"
 #include "engine/render/LumaWeaveHybridAoGeometryCooker.h"
 #include "engine/render/LumaWeaveHybridAoRendererCapture.h"
-namespace aiverse::render {
+namespace nemi::render {
 // Explicit native owner. Unsupported auto mode retains the existing LightSystem.
 // Settings (map/recipe "luma" block):
 //   backend   "auto" | "gpu"

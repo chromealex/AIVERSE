@@ -5,7 +5,7 @@
 #include "engine/render/GeometryClipmapMacroShaders.h"
 #include "engine/render/LightShaders.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr int kGeometryClipmapLocalLightUniformSlot=6;
 inline constexpr int geometryClipmapLocalLightTextureSlot(bool vt,bool far) {
     return (vt?13:7)+(far?1:0);
@@ -19,10 +19,10 @@ inline GeometryClipmapPbrShaderSource geometryClipmapLocalLightShaderSource(
     auto s=appearance?geometryClipmapMacroShaderSource(transition,vt,far):
         far?geometryClipmapFarControlShaderSource(transition,vt,false):
         vt?geometryClipmapVirtualShaderSource(transition,false):geometryClipmapPbrShaderSource(transition);
-    const char* lights=vt?(far?AIVERSE_GLSL_LIGHTS_AT("U6","tex14"):
-                               AIVERSE_GLSL_LIGHTS_AT("U6","tex13")):
-                         (far?AIVERSE_GLSL_LIGHTS_AT("U6","tex8"):
-                              AIVERSE_GLSL_LIGHTS_AT("U6","tex7"));
+    const char* lights=vt?(far?NEMI_GLSL_LIGHTS_AT("U6","tex14"):
+                               NEMI_GLSL_LIGHTS_AT("U6","tex13")):
+                         (far?NEMI_GLSL_LIGHTS_AT("U6","tex8"):
+                              NEMI_GLSL_LIGHTS_AT("U6","tex7"));
     terrainVirtualReplace(s.fragment,"void main() {",std::string("\n")+lights+"\nvoid main() {");
     terrainVirtualReplace(s.fragment,"    vec3 col=terrainDielectricPbr(",
         "    float localRough=clamp(s.roughness,0.045,1.0);\n"
@@ -36,7 +36,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapLocalLightShaderSource(
 #if !defined(__EMSCRIPTEN__)
     const auto slot=std::to_string(geometryClipmapLocalLightTextureSlot(vt,far));
     const std::string entry="fragment float4 fs_main(VOut in [[stage_in]],";
-    terrainVirtualReplace(s.metal,entry,std::string("\n")+AIVERSE_MSL_LIGHTS+"\n"+entry+
+    terrainVirtualReplace(s.metal,entry,std::string("\n")+NEMI_MSL_LIGHTS+"\n"+entry+
         "constant LightU& terrainLights [[buffer(7)]],texture2d<float> terrainLightMap [[texture("+slot+
         ")]],sampler terrainLightSampler [[sampler("+slot+")]],");
     terrainVirtualReplace(s.metal,"    float3 col=terrainDielectricPbr(",
@@ -52,4 +52,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapLocalLightShaderSource(
     return s;
 }
 } // namespace shaders
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -69,16 +69,16 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-xr covers recorded sessions, InputFlow and simulated input.",
+      "note": "nemi-xr covers recorded sessions, InputFlow and simulated input.",
       "evidence": [
         "docs/evidence/xr-5-native.json",
         "docs/agent-handoffs/xr-5-native.md",
-        "skills/ui/aiverse-xr/SKILL.md"
+        "skills/ui/nemi-xr/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Built aiversemcp checked the registered XR family, summary, timed hits, invalid inputs and project boundaries.",
+      "note": "Built nemimcp checked the registered XR family, summary, timed hits, invalid inputs and project boundaries.",
       "evidence": [
         "docs/evidence/xr-5-native.json",
         "docs/agent-handoffs/xr-5-native.md",
@@ -188,8 +188,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input",
-      "aiverse-xr"
+      "nemi-input",
+      "nemi-xr"
     ],
     "mcp_tools": [
       "xr_bindings",

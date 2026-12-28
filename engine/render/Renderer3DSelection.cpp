@@ -4,7 +4,7 @@
 #include "SelectionOutlineShaders.h"
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 using renderer3d_detail::DrawUniforms;
 
 void Renderer3D::drawSelectionMesh(const Mesh& mesh, const mat4& model,
@@ -194,4 +194,4 @@ void SelectionOutlinePass::shutdown(Renderer3D& r) {
     sceneSelectionEdgeShader_={};
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

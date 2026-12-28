@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct alignas(16) LocalVsmLightMapUniforms {
     float spotVP[16]{};
     float spotInfo[4]{};
@@ -54,4 +54,4 @@ inline std::string metal(){
     return s;
 }
 }
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -19,7 +19,7 @@
 #include <cmath>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct WalkLoopQualityOptions {
     float contactHeight = -1;        // model units above a contact's ground level that count as touching (<0: 0.5 % of the leg)
@@ -248,4 +248,4 @@ inline WalkLoopQuality measureWalkLoop(const Model& model, const AnimClip& clip,
     return q;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

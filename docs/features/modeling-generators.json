@@ -27,15 +27,15 @@
     "examples/modeling/generators/garden.lua",
     "examples/modeling/generators/house-with-stairs.lua",
     "examples/modeling/generators/village.lua",
-    "libraries/include/aiverselib/modeling/Generators.h",
-    "libraries/include/aiverselib/modeling/GpuGenerators.h",
+    "libraries/include/nemilib/modeling/Generators.h",
+    "libraries/include/nemilib/modeling/GpuGenerators.h",
     "libraries/modeling/Document.cpp",
     "libraries/modeling/Generators.cpp",
     "libraries/modeling/Geometry.cpp",
     "libraries/modeling/Parts.cpp",
     "libraries/modeling/Script.cpp",
-    "skills/visuals/aiverse-modeling/SKILL.md",
-    "skills/visuals/aiverse-modeling/references/text-to-model.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/references/text-to-model.md",
     "tests/modeling/generators.cpp",
     "tests/modeling/modeling.cpp",
     "tests/render/compute_gpu_modeling_fixture.h"
@@ -52,12 +52,12 @@
       "note": "Seven parametric generators (building, room, stairs, fence, tree, bush, rock) with integer SplitMix64 seeds, per-parameter vary ranges, generatorVariants (1-64), generator nodes expanded before parts with document parameter references and material maps. Uses M9 curves: fence path curves, spiral stair handrail sweep.",
       "evidence": [
         "libraries/modeling/Generators.cpp",
-        "libraries/include/aiverselib/modeling/Generators.h"
+        "libraries/include/nemilib/modeling/Generators.h"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Lives in AIVERSE::lib_modeling, no genre logic in engine; authoring-only float geometry (no simulation state, so no Real/fixed point). Small hooks in Geometry/Parts/Document/Script. Layout exempt: GPU-TWIN: exempt — branching parameter layout; element mesh twin by tolerance.",
+      "note": "Lives in NEMI::lib_modeling, no genre logic in engine; authoring-only float geometry (no simulation state, so no Real/fixed point). Small hooks in Geometry/Parts/Document/Script. Layout exempt: GPU-TWIN: exempt — branching parameter layout; element mesh twin by tolerance.",
       "evidence": [
         "libraries/modeling/Generators.cpp",
         "engine/compute/ComputeTwinCatalog.h"
@@ -67,15 +67,15 @@
       "status": "pass",
       "note": "generatorCatalog, generateDocument, generatorVariants, expandGenerators, geometry kinds boxes/skeleton/foliage.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/Generators.h"
+        "libraries/include/nemilib/modeling/Generators.h"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-modeling skill and text-to-model reference: check generators first.",
+      "note": "nemi-modeling skill and text-to-model reference: check generators first.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md",
-        "skills/visuals/aiverse-modeling/references/text-to-model.md"
+        "skills/visuals/nemi-modeling/SKILL.md",
+        "skills/visuals/nemi-modeling/references/text-to-model.md"
       ]
     },
     "mcp": {
@@ -176,7 +176,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "modeling_generators",

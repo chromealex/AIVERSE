@@ -4,7 +4,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::algorithms {
+namespace nemi::lib::algorithms {
 
 // Persistent overlap-pair cache with begin/end events (SPATIUM stage 42),
 // for triggers and sensors. Feed the current sorted unique pair list from
@@ -39,4 +39,4 @@ public:
     const std::vector<Pair>& ended()const noexcept{return ended_;}
 };
 
-} // namespace aiverse::lib::algorithms
+} // namespace nemi::lib::algorithms

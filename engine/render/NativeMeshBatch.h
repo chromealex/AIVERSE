@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class NativeMeshBatch final {
 public:
@@ -83,4 +83,4 @@ private:
     bool published_=false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

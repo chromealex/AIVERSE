@@ -11,7 +11,7 @@
 #include <sstream>
 #include <string>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 namespace {
 
 std::string lower(std::string_view s) {
@@ -420,4 +420,4 @@ SplatImportResult importSplats(std::string_view fileName, std::span<const uint8_
     return r;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

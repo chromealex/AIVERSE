@@ -110,7 +110,7 @@ def twin_payload(payload):
 
 
 def twin_parity_ok(report, module):
-    """The aiverse_headless --lua-twin-parity report proves the ported C++ equals the accepted twin."""
+    """The nemi_headless --lua-twin-parity report proves the ported C++ equals the accepted twin."""
     return (isinstance(report, dict) and report.get("ok") is True and type(report.get("ticks")) is int
             and report["ticks"] >= MIN_TWIN_PARITY_TICKS and isinstance(report.get("twinned"), list)
             and module in report["twinned"] and module not in (report.get("refused") or [])
@@ -837,7 +837,7 @@ class Store:
             stored = ""
             if status=="carried_over" and module and twin_payload(row["payload"]) is not None:
                 require(twin_parity_ok(parity,module),
-                        f"lua:{module}: carried_over needs a passing aiverse_headless --lua-twin-parity report of this "
+                        f"lua:{module}: carried_over needs a passing nemi_headless --lua-twin-parity report of this "
                         f"build (ok, >= {MIN_TWIN_PARITY_TICKS} ticks, {module} twinned, no divergence)")
                 stored = json.dumps({k:parity[k] for k in ("ok","ticks","twinned","seed") if k in parity},
                                     sort_keys=True,separators=(",",":"))

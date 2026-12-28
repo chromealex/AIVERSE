@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 constexpr float kPi=3.14159265f;
 constexpr float kFallBox=26;    // metres round the eye that drops fill

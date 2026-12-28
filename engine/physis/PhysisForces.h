@@ -5,7 +5,7 @@
 #pragma once
 #include "PhysisStorm.h"
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // Optional native ECS input. The host (Physics, movement, automation) owns the
 // canonical motion and writes this proxy before a PHYSIS force-sampling pass.
@@ -91,4 +91,4 @@ inline void advanceForces(World& world) {
     }
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

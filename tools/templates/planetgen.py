@@ -10,7 +10,7 @@ mirrored for player 2 on face 5 (-Z).
 import json, math, os
 import os
 # Sample games live in the package catalog: these generators edit the installed copies
-# (tools/pkg/fetch_templates.py, AIVERSE_TEMPLATES_DIR); republish the package afterwards.
+# (tools/pkg/fetch_templates.py, NEMI_TEMPLATES_DIR); republish the package afterwards.
 import sys as _sys
 _sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'pkg'))
 from fetch_templates import default_dir as _templates_dir  # noqa: E402
@@ -149,6 +149,6 @@ if __name__ == "__main__":
     with open(path, "w", encoding="utf-8") as f: f.write(compact(build()) + "\n")
     print("wrote", path)
     # maps/big_planet.json comes from the engine's planet generator (noise relief, coasts that follow the heights):
-    #   aiverse_headless --project <copy of templates/planets with big_planet.json first> --generate rocky --seed 11 \
+    #   nemi_headless --project <copy of templates/planets with big_planet.json first> --generate rocky --seed 11 \
     #       --players 2 --gen-out templates/planets/maps/big_planet.json
     # build_big() below is the old hand-made version, kept for reference only.

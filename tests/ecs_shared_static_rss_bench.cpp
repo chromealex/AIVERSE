@@ -1,7 +1,7 @@
-// Separate-process memory and read latency benchmark for AIVERSE config stores.
+// Separate-process memory and read latency benchmark for Nemi config stores.
 // Run ONCE per mode through tools/ecs-static-scene-validate.sh after feature work.
 // Each process reports real OS resident bytes, not just logical payload.
-// Usage: aiverse_ecs_shared_static_rss_bench ordinary|shared|static [entities] [unique]
+// Usage: nemi_ecs_shared_static_rss_bench ordinary|shared|static [entities] [unique]
 #include "engine/sim/SharedStaticComponents.h"
 #include <algorithm>
 #include <array>
@@ -27,7 +27,7 @@ namespace benchmark {
 struct Config {
     std::array<int32_t,32> values{}; // 128 bytes, like typical immutable config
 };
-inline void io(aiverse::Archive& archive,Config& config) {
+inline void io(nemi::Archive& archive,Config& config) {
     for(auto& value:config.values) archive(value);
 }
 static Config value(uint32_t n) {
@@ -75,8 +75,8 @@ static double medianMs(Fn&& fn,int samples=11) {
 } // namespace benchmark
 
 int main(int argc,char** argv) {
-    using namespace aiverse;
-    namespace st=aiverse::storage;
+    using namespace nemi;
+    namespace st=nemi::storage;
     if(argc<2 || argc>4) {
         std::cerr<<"usage: "<<argv[0]
                  <<" ordinary|shared|static [entities] [unique]\n";

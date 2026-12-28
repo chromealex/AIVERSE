@@ -52,11 +52,11 @@ Strata — необязательное представление геомет�
 - `engine/render/StrataModelAdapter.h`: `ModelAsset`,
   `ModelPrimitiveAsset`, `ModelPrimitiveSkip`, `buildModelAsset()`.
   Это адаптер только для чтения, включаемый явно, для CPU-ассетов `Model`, а не хук рендерера.
-- Подключайте `aiverse_strata_builder` или `aiverse_strata_model_adapter` в CMake
-  проекта при `AIVERSE_BUILD_STRATA=ON` (по умолчанию ON). Оба переиспользуют
-  закреплённую зависимость `aiverse_meshoptimizer_lod`. Интеграция во время выполнения
-  использует отдельные цели `aiverse_strata_view`, `aiverse_strata_portable`,
-  `aiverse_strata_gpu_scene`, `aiverse_strata_gpu_culling` и `aiverse_strata_render_routing`.
+- Подключайте `nemi_strata_builder` или `nemi_strata_model_adapter` в CMake
+  проекта при `NEMI_BUILD_STRATA=ON` (по умолчанию ON). Оба переиспользуют
+  закреплённую зависимость `nemi_meshoptimizer_lod`. Интеграция во время выполнения
+  использует отдельные цели `nemi_strata_view`, `nemi_strata_portable`,
+  `nemi_strata_gpu_scene`, `nemi_strata_gpu_culling` и `nemi_strata_render_routing`.
 - `build()` принимает **один раздел материала за вызов**; позиции вершин
   начинаются с трёх float и могут быть чередующимися. Исходные индексы
   и позиции заимствуются только на время вызова. При сбое выход остаётся
@@ -111,7 +111,7 @@ const auto* cpuAsset = scene.strataAsset("models/stone.glb");
 scene.shutdown(device); // invalidates cpuAsset and all staging handles
 ```
 
-Staging компилируется только при `AIVERSE_BUILD_STRATA=ON` и бездействует, пока
+Staging компилируется только при `NEMI_BUILD_STRATA=ON` и бездействует, пока
 перед загрузкой сцены не вызван `setStrataStagingEnabled(true)`.
 `strataStagingSupported()` сообщает о доступности на этапе компиляции. Метод
 возвращает false в сборках, где Strata отключена. Staging сцены настраивается
@@ -210,9 +210,9 @@ bool ok = scene.planStrataView(
 материала в индексном потоке соответствующего `strata::Asset`; статистика включает
 проверенные/отброшенные узлы, треугольники, промахи резидентности и давление бюджета.
 
-Планировщик упакован как `aiverse_strata_view` и использует существующие
-вспомогательные функции геометрии `aiverse_models`. Цель CTest —
-`aiverse_strata_view_tests` / `strata_view`. Ни выполнение тестов, ни
+Планировщик упакован как `nemi_strata_view` и использует существующие
+вспомогательные функции геометрии `nemi_models`. Цель CTest —
+`nemi_strata_view_tests` / `strata_view`. Ни выполнение тестов, ни
 проверка на Metal/Vulkan не заявлены. Реализация остаётся
 эталонным CPU-путём для сравнения с будущим отсечением вычислительными шейдерами;
 **буфера сцены на GPU, загрузки команд в RHI или пути отрисовки Strata** пока нет.
@@ -274,7 +274,7 @@ indirect-отрисовки по этим смещениям метаданны�
 проверки. Этот этап оставляет `GlobalGeometryPool.cpp`, активный батчинг `Renderer3D`,
 все проходы рендеринга, ECS и форматы сохранённых сцен без изменений.
 
-`aiverse_strata_gpu_scene` собирает слой метаданных и сайдкаров общей страницы; CTest
+`nemi_strata_gpu_scene` собирает слой метаданных и сайдкаров общей страницы; CTest
 `strata_gpu_scene` проверяет двоичную раскладку на CPU, глобальные смещения
 для нескольких примитивов, флаги источника, некорректные диапазоны и транзакционный сбой.
 **Нативная компиляция и выполнение GPU/CTest не проверены**.
@@ -318,7 +318,7 @@ legacy-рендерер. Если запись в RHI не удалась, в а
 `liveModels` и счётчики живых/выведенных/переиспользуемых вспомогательных индексов.
 
 Освобождённые вспомогательные диапазоны можно переиспользовать, только если включён существующий
-`AIVERSE_GEOMETRY_POOL_RECYCLE=1` **и** бэкенд
+`NEMI_GEOMETRY_POOL_RECYCLE=1` **и** бэкенд
 сообщает ненулевой, исправный `completedFrameSerial()`, не меньший записанного
 при освобождении `frameSerial()`. Иначе хранилище консервативно остаётся
 в карантине/неиспользуемым, пока не будет уничтожена вся страница. Это сделано намеренно:
@@ -365,7 +365,7 @@ if (scene.strataGpuIndexBinding("models/stone.glb", binding)) {
 ## Этап 8 — диагностическое отсечение кластеров на GPU Metal
 
 **Экспериментально, без интеграции в рендеринг и без заявлений о визуальном паритете.**
-Библиотека `aiverse_strata_gpu_culling` добавляет вычислительное ядро Metal, которое обходит
+Библиотека `nemi_strata_gpu_culling` добавляет вычислительное ядро Metal, которое обходит
 иерархию метаданных Strata на GPU версии 2 для каждого статического экземпляра источника
 и применяет те же политики спроецированной ошибки и консервативного отсечения по пирамиде, что и
 эталонный CPU-`strata::planView`.
@@ -434,7 +434,7 @@ bool encoded = scene.dispatchStrataGpuView(
 рендерер не затрагивается.
 
 Целевые тесты:
-`aiverse_strata_gpu_culling_tests` (`strata_gpu_culling`) использует проверки
+`nemi_strata_gpu_culling_tests` (`strata_gpu_culling`) использует проверки
 записывающего RHI для композиции преобразований эталона CPU, отключённых бэкендов,
 настройки запуска вычислений Metal, независимых отправок в том же кадре, вывода слотов
 кадров из оборота и нулевого числа вызовов отрисовки. Это **не** компилирует шейдер через
@@ -453,7 +453,7 @@ workflow `.github/workflows/strata-focused.yml` настраивает и зап
 ## Этап 8.2 — асинхронное чтение, CPU-оракул и запуск реального паритета на Metal
 
 Владелец запустил **предыдущий код этапа 8** на Mac Studio 2026-11-19.
-`aiverse_strata_gpu_culling_tests` собрался, и все пять целевых CTest
+`nemi_strata_gpu_culling_tests` собрался, и все пять целевых CTest
 (`strata_builder`, `strata_model_adapter`, `strata_view`,
 `strata_gpu_scene`, `strata_gpu_culling`) **прошли (5/5, 1.19 s)**.
 Это доказывает прежние нативные C++-тесты, но **не** реальное выполнение шейдера Metal
@@ -500,7 +500,7 @@ pooledFirstIndex должен быть исходной базой привяз�
 
 Добавлен отдельный исполняемый файл для **реального GPU Metal**:
 `tests/render/strata_metal_parity.cpp`, закрытый опцией CMake
-`AIVERSE_STRATA_METAL_GPU_TESTS=ON` (по умолчанию OFF, только macOS).
+`NEMI_STRATA_METAL_GPU_TESTS=ON` (по умолчанию OFF, только macOS).
 Он использует реальные `platform::run` + CAMetalLayer, фактическую
 загрузку источника в `GlobalGeometryPool`, метаданные Strata v2, диагностические вычисления
 и асинхронное чтение с GPU. <!-- internal:start -->Он выполняет пять случаев: детальный LOD с
@@ -508,22 +508,22 @@ pooledFirstIndex должен быть исходной базой привяз�
 отключённый экземпляр и намеренное переполнение вывода.<!-- internal:end --> Он выводит в консоль
 результат каждого сравнения GPU/CPU и завершается с ненулевым кодом при
 сбое. Он локально для фикстуры включает только старый **допуск общего пула на CPU**
-(`AIVERSE_METAL_CPU_MDI=1`); он не отправляет
+(`NEMI_METAL_CPU_MDI=1`); он не отправляет
 ICB или отрисовку Strata.
 
 Команды для Mac Studio:
 
 ```sh
-cd ~/Projects/AIVERSE-strata-stage8
+cd ~/Projects/Nemi-strata-stage8
 git status --short
 git fetch origin feature/strata-virtual-geometry
 git switch --detach origin/feature/strata-virtual-geometry
 cmake -S . -B build/strata \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_STRATA=ON \
-  -DAIVERSE_STRATA_METAL_GPU_TESTS=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_STRATA=ON \
+  -DNEMI_STRATA_METAL_GPU_TESTS=ON
 cmake --build build/strata \
-  --target aiverse_strata_gpu_culling_tests aiverse_strata_metal_parity \
+  --target nemi_strata_gpu_culling_tests nemi_strata_metal_parity \
   --parallel 8
 ctest --test-dir build/strata \
   -R '^strata_(builder|model_adapter|view|gpu_scene|gpu_culling)
@@ -557,7 +557,7 @@ Renderer3D, StaticModelCache, GlobalGeometryPool и CPU MDI/GPU ICB по-пре�
 кандидата и решение об исключительном маршруте источника** (а не живой путь отправки).
 
 ```cpp
-using namespace aiverse::render;
+using namespace nemi::render;
 strata::RenderCandidate candidate;
 strata::ViewConfig view; // pass object-to-clip, viewport & error budget
 // Scene must have been staged with both CPU and pooled-GPU Strata enabled.
@@ -608,7 +608,7 @@ commands)` переводит диапазоны геометрии в общи�
 и несколько экземпляров. Никогда не отправляйте кандидата Strata
 вдобавок к соответствующему `ModelDraw`.
 
-Новая статическая цель `aiverse_strata_render_routing` и целевой CTest
+Новая статическая цель `nemi_strata_render_routing` и целевой CTest
 `strata_render_routing` покрывают шлюз, перевод пулированных индексов,
 выбор родителя/листа для каждого прохода, полностью отсечённые примитивы, изменение живого
 источника, отозванные/некорректные аренды GPU и отсутствие реальной растровой/
@@ -682,7 +682,7 @@ RHI, чтобы убедиться в правильных счётчиках п
 
 Нативный целевой набор на macOS: **6/6 CTest PASS**, 0 сбоев, включая
 `strata_gpu_culling` и `strata_render_routing`.
-Владелец также скомпилировал и запустил реальный исполняемый файл `aiverse_strata_metal_parity`
+Владелец также скомпилировал и запустил реальный исполняемый файл `nemi_strata_metal_parity`
 на Mac Studio. Реальный GPU создал вычислительный конвейер Metal Strata,
 запустил его, асинхронно скопировал видимые кластеры и
 сравнил их с CPU-оракулом. Все пять предоставленных случаев фикстуры прошли:
@@ -698,7 +698,7 @@ Production по-прежнему рисует ровно одну legacy-мод�
 на Metal с исходной геометрией и проходами солнечной тени/отражений, без
 дублирующейся отправки примитивов и с консервативным откатом.
 
-Отдельный полный прогон CTest `AIVERSE-static-scene` показал 125/127 PASS;
+Отдельный полный прогон CTest `Nemi-static-scene` показал 125/127 PASS;
 два его сбоя регистрации навыков не связаны с этой GPU-фикстурой
 Strata, и их не следует смешивать с 6/6 целевыми тестами Strata.
 
@@ -706,8 +706,8 @@ Strata, и их не следует смешивать с 6/6 целевыми �
 
 `tests/render/strata_metal_raster_parity.cpp` — это **включаемый явно
 зонд паритета растра Metal на macOS**, собираемый целью
-`aiverse_strata_metal_raster_parity` при
-`AIVERSE_STRATA_METAL_GPU_TESTS=ON`. Цель намеренно не является
+`nemi_strata_metal_raster_parity` при
+`NEMI_STRATA_METAL_GPU_TESTS=ON`. Цель намеренно не является
 автономным CTest, потому что открывает реальный CAMetalLayer.
 
 Фикстура создаёт один простой жёсткий непрозрачный квад с UV-развёрткой и
@@ -738,7 +738,7 @@ Legacy и fine, Legacy и coarse. Эта **точная**
 `strata-raster-legacy.ppm`,
 `strata-raster-strata-fine.ppm`,
 `strata-raster-strata-coarse.ppm`). Задайте
-`AIVERSE_STRATA_RASTER_CAPTURE_PREFIX=/path/to/prefix`, чтобы выбрать
+`NEMI_STRATA_RASTER_CAPTURE_PREFIX=/path/to/prefix`, чтобы выбрать
 место. Он проверяет одну отправку ModelDraw на каждый кадр кандидата,
 ненулевые счётчики отправок основного прохода и солнечной тени и
 нулевое число изменённых каналов в сравниваемых снимках экрана.
@@ -749,15 +749,15 @@ Legacy и fine, Legacy и coarse. Эта **точная**
 
 Ручная проверка на Mac Studio:
 ```sh
-cd ~/Projects/AIVERSE-strata-validation
+cd ~/Projects/Nemi-strata-validation
 git status --short
 git fetch origin feature/strata-virtual-geometry
 # If clean (or after preserving local modifications):
 git switch --detach origin/feature/strata-virtual-geometry
-cmake -S . -B build/strata -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_STRATA=ON -DAIVERSE_STRATA_METAL_GPU_TESTS=ON
+cmake -S . -B build/strata -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_STRATA=ON -DNEMI_STRATA_METAL_GPU_TESTS=ON
 cmake --build build/strata --target \
-  aiverse_strata_metal_parity aiverse_strata_metal_raster_parity \
+  nemi_strata_metal_parity nemi_strata_metal_raster_parity \
   --parallel 8
 ctest --test-dir build/strata \
   -R '^strata_(builder|model_adapter|view|gpu_scene|gpu_culling|render_routing)
@@ -780,7 +780,7 @@ ctest --test-dir build/strata \
 
 ## Этап 11.1 — исправление синхронизации захвата растра Metal (2026-11-19)
 
-Владелец скомпилировал реальную фикстуру Metal `aiverse_strata_metal_raster_parity`
+Владелец скомпилировал реальную фикстуру Metal `nemi_strata_metal_raster_parity`
 и запустил её на Mac Studio. Предыдущий паритет вычислений кластеров на GPU
 **остаётся PASS (5/5)**, но растровая фикстура сообщила:
 
@@ -835,12 +835,12 @@ drawable имеет `framebufferOnly`, `captureNextFrame` устанавлива
 сохранены:
 
 ```sh
-cd ~/Projects/AIVERSE-strata-validation
+cd ~/Projects/Nemi-strata-validation
 git status --short
 git fetch origin feature/strata-virtual-geometry
 git switch --detach origin/feature/strata-virtual-geometry
-cmake --build build/strata --target aiverse_strata_metal_raster_parity --parallel 8
-./build/strata/aiverse_strata_metal_raster_parity
+cmake --build build/strata --target nemi_strata_metal_raster_parity --parallel 8
+./build/strata/nemi_strata_metal_raster_parity
 ```
 
 Если исправленный эталон всё равно не проходит, изучите новые
@@ -876,7 +876,7 @@ LOD перед маршрутизацией отрисовки в production.
 **Фактический нативный вывод с Mac Studio** после исправления планирования
 скриншотов Metal `bcc471e93c9a4a35f7fda457d4fa15ccbda13fe9` подтверждает:
 
-- `aiverse_strata_metal_raster_parity` успешно собран и выполнен.
+- `nemi_strata_metal_raster_parity` успешно собран и выполнен.
 - Запросы/колбэки захвата: Empty кадр 4→6; Legacy 15→17;
   Strata Fine 26→28; Strata Coarse 37→39. Все четыре колбэка захвата
   вернули **1,920,000 байт**, что соответствует 800 × 600 × 4.
@@ -949,8 +949,8 @@ LOD перед маршрутизацией отрисовки в production.
 ### Исполняемый файл этапа 12
 
 `tests/render/strata_metal_depth_multiview_parity.cpp` собирается как
-`aiverse_strata_metal_depth_multiview_parity` на macOS при
-`AIVERSE_STRATA_METAL_GPU_TESTS=ON`. Он намеренно не
+`nemi_strata_metal_depth_multiview_parity` на macOS при
+`NEMI_STRATA_METAL_GPU_TESTS=ON`. Он намеренно не
 зарегистрирован как headless CTest, поскольку открывает реальный CAMetalLayer.
 
 Для каждой из ДВУХ независимых камер (вид 0: pitch 0.2, yaw 0,
@@ -989,23 +989,23 @@ RGBA-изображения Legacy для двух видов камеры.
 и восемь
 сырых снимков глубины `strata-depth-view{0|1}-MODE-shadow.f32` — упакованные 32-битные
 float в little-endian — в рабочий каталог.
-Задайте `AIVERSE_STRATA_DEPTH_CAPTURE_PREFIX=/path/prefix`, чтобы изменить это.
+Задайте `NEMI_STRATA_DEPTH_CAPTURE_PREFIX=/path/prefix`, чтобы изменить это.
 При 512² значений float32 каждый файл глубины занимает 1 MiB.
 
 Ручная сборка и запуск на Mac Studio:
 
 ```sh
-cd ~/Projects/AIVERSE-strata-validation
+cd ~/Projects/Nemi-strata-validation
 git status --short
 git fetch origin feature/strata-virtual-geometry
 git switch --detach origin/feature/strata-virtual-geometry
 cmake -S . -B build/strata \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_STRATA=ON \
-  -DAIVERSE_STRATA_METAL_GPU_TESTS=ON
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_STRATA=ON \
+  -DNEMI_STRATA_METAL_GPU_TESTS=ON
 cmake --build build/strata --target \
-  aiverse_strata_metal_depth_multiview_parity --parallel 8
-./build/strata/aiverse_strata_metal_depth_multiview_parity
+  nemi_strata_metal_depth_multiview_parity --parallel 8
+./build/strata/nemi_strata_metal_depth_multiview_parity
 ```
 
 <!-- internal:start -->Переключение коммитов требует чистого рабочего дерева или сохранённых локальных правок.<!-- internal:end -->
@@ -1038,7 +1038,7 @@ LOD с потерями/трещины на рёбрах, жизненный ц�
 
 Вывод терминала с Mac Studio, предоставленный владельцем, подтверждает **успешную нативную
 компиляцию и выполнение** ручного фикстура этапа 12
-`aiverse_strata_metal_depth_multiview_parity`.
+`nemi_strata_metal_depth_multiview_parity`.
 
 - Прежний фикстур выбора на реальном Metal GPU compute был перезапущен и
   подтвердил `[strata-metal] cases=5/5 status=PASSED`.
@@ -1130,8 +1130,8 @@ PR в состоянии Draft. Он не вводит продакшн-марш
 ### Ручной фикстур Metal этапа 13
 
 \`tests/render/strata_metal_reflection_material_parity.cpp\`,
-цель \`aiverse_strata_metal_reflection_material_parity\`,
-собирается на macOS только при \`AIVERSE_STRATA_METAL_GPU_TESTS=ON\`.
+цель \`nemi_strata_metal_reflection_material_parity\`,
+собирается на macOS только при \`NEMI_STRATA_METAL_GPU_TESTS=ON\`.
 Фикстур использует два физических соседних непрозрачных меш-примитива
 с общей границей x=0, но **продублированными вершинами шва,
 независимыми UV-координатами и разными PBR-материалами**. Каждый
@@ -1183,16 +1183,16 @@ view-projection отражения для каждого материала. О�
 Ручная проверка владельцем на Mac Studio:
 
 \`\`\`sh
-cd ~/Projects/AIVERSE-strata-validation
+cd ~/Projects/Nemi-strata-validation
 git status --short
 git fetch origin feature/strata-virtual-geometry
 git switch --detach origin/feature/strata-virtual-geometry
-cmake -S . -B build/strata -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_STRATA=ON \
-  -DAIVERSE_STRATA_METAL_GPU_TESTS=ON
+cmake -S . -B build/strata -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_STRATA=ON \
+  -DNEMI_STRATA_METAL_GPU_TESTS=ON
 cmake --build build/strata --target \
-  aiverse_strata_metal_reflection_material_parity --parallel 8
-./build/strata/aiverse_strata_metal_reflection_material_parity
+  nemi_strata_metal_reflection_material_parity --parallel 8
+./build/strata/nemi_strata_metal_reflection_material_parity
 \`\`\`
 
 Сохраните локальную незакоммиченную работу перед переключением ветки.
@@ -1219,7 +1219,7 @@ cmake --build build/strata --target \
 ## Аппаратная проверка этапа 13.1 — RTT планарного отражения на реальном Metal: PASS (2026-11-19)
 
 Владелец предоставил **фактический лог сборки и выполнения на GPU Mac Studio**
-для `aiverse_strata_metal_reflection_material_parity`. Он был
+для `nemi_strata_metal_reflection_material_parity`. Он был
 успешно скомпилирован и слинкован, а затем завершился с
 
 ```text
@@ -1250,8 +1250,8 @@ Empty/Legacy/Strata Fine/Strata Coarse. Захваты
 экрана и не имитированный RHI.
 
 Владелец запустил новый фикстур в чистом изолированном рабочем дереве
-`AIVERSE-strata-stage13`, после того как прежнее рабочее дерево
-`AIVERSE-strata-validation` оказалось грязным.
+`Nemi-strata-stage13`, после того как прежнее рабочее дерево
+`Nemi-strata-validation` оказалось грязным.
 Лог пользователя **не** содержит выведенного `git rev-parse HEAD`
 для этого прогона: точный SHA проверенного исходного кода независимо
 не наблюдался; не выдумывайте его.
@@ -1384,9 +1384,9 @@ LOD-меши. Эти альтернативные меши остаются не
 а не к новому переносимому маршруту отрисовки.
 
 Новые тестовые цели, подготовленные к финальному прогону:
-\`aiverse_strata_portable_tests\` (контракт индексов+LOD/аренды бэкендов
+\`nemi_strata_portable_tests\` (контракт индексов+LOD/аренды бэкендов
 GLES3/Vulkan/Metal/GL на записывающем устройстве) и
-\`aiverse_strata_metal_portable_parity\` (тот же путь растеризации
+\`nemi_strata_metal_portable_parity\` (тот же путь растеризации
 Renderer3D на реальном нативном Metal). Исходный код и цель
 в \`tests/render/strata_portable.cpp\`,
 \`tests/render/strata_metal_portable_parity.cpp\`,
@@ -1679,7 +1679,7 @@ sidecar и выбором на CPU, независимо от поддержки
 ```cpp
 // Configures one shared native background pool. Call once before the
 // first archive request. Defaults: 2 threads and 64 MiB CPU ready cache.
-aiverse::render::strata::configureSharedDiskIo(
+nemi::render::strata::configureSharedDiskIo(
     2, 64u * 1024u * 1024u);
 
 render::GeometryScene worldA;
@@ -1750,7 +1750,7 @@ sidecar; у разных объектов устройств независим�
 
 **Код и новые регрессионные фикстуры закоммичены, но этап 15.4
 не компилировался и не запускался нативно.** Цель
-`aiverse_strata_streaming_coordinator_tests` покрывает аренды GPU для двух миров,
+`nemi_strata_streaming_coordinator_tests` покрывает аренды GPU для двух миров,
 покадровые счётчики передачи между мирами и 24 экземпляра архивов,
 разделяющих два рабочих потока. Тесты ModelAdapter/View/Disk дополнительно
 проверяют освобождение подготовленных индексов на CPU после проверки. <!-- internal:start -->Полная
@@ -2173,10 +2173,10 @@ ABI шейдера. `GpuSelectionSubmission::temporalApplied`
 Реальные offscreen-фикстуры Vulkan на GPU ставят в очередь четыре последовательных
 кадра и сравнивают асинхронно возвращённые выбранные кластеры
 и маски детализированных узлов с холодным/тёплым эталоном CPU.
-Отдельный включаемый по желанию runner для macOS `aiverse_strata_metal_temporal`
+Отдельный включаемый по желанию runner для macOS `nemi_strata_metal_temporal`
 покрывает первые три последовательных временных кадра GPU
 на реальном Metal. Они **ещё НЕ скомпилированы и не запускались**.
-`AIVERSE_STRATA_METAL_GPU_TESTS=ON` собирает этот нативный Metal-
+`NEMI_STRATA_METAL_GPU_TESTS=ON` собирает этот нативный Metal-
 runner. Совпадение пикселей/глубины, теней и отражений для временного
 режима Metal/Vulkan пока не сертифицировано. GLES3/GL33/WebGL2 по-прежнему
 используют CPU/портативный гистерезис Stage17.3, без GPU compute.
@@ -2195,11 +2195,11 @@ runner. Совпадение пикселей/глубины, теней и от
 
 ## Навык движка и авторинг через MCP (2026-11-20)
 
-Навык движка — [aiverse-strata](../skills/visuals/aiverse-strata/SKILL.md),
+Навык движка — [nemi-strata](../skills/visuals/nemi-strata/SKILL.md),
 он зарегистрирован в `skills/catalog.json` (перегенерировать командой `python3 tools/skills/catalog.py generate`).
 Он поставляется вместе с движком; глобальная установка навыка Codex не требуется.
 
-Пересоберите `aiversemcp` и редактор, чтобы открыть общие операции Workspace:
+Пересоберите `nemimcp` и редактор, чтобы открыть общие операции Workspace:
 
 - `strata_capabilities {}` сообщает, включает ли этот исполняемый файл сборщик,
   пределы анализа и пути к документации. `gpuVerified: false` означает, что эта команда
@@ -2213,7 +2213,7 @@ runner. Совпадение пикселей/глубины, теней и от
 Анализ допускает не более 250000 вершин, 750000 индексов и 64 MiB суммарного
 чтения файлов. Все пути зависимостей должны находиться внутри проекта, включая разрешённые
 символические ссылки. Эти границы ограничивают вход импортера и работу сборщика, а не память
-декодированных изображений. `AIVERSE_BUILD_STRATA=OFF` сохраняет обнаружение возможностей и возвращает
+декодированных изображений. `NEMI_BUILD_STRATA=OFF` сохраняет обнаружение возможностей и возвращает
 явную ошибку недоступности для анализа. Подходность для CPU и сертификация швов
 не являются визуальным совпадением на GPU, числом вызовов отрисовки, использованием VRAM или измеренным ускорением.
 
@@ -2223,7 +2223,7 @@ runner. Совпадение пикселей/глубины, теней и от
 
 ## Отладочная визуализация кластеров и геометрии (2026-11-21)
 
-`engine/render/StrataDebugView.{h,cpp}` (в `aiverse_strata_portable`) рисует
+`engine/render/StrataDebugView.{h,cpp}` (в `nemi_strata_portable`) рисует
 **фактически выбранный** портативный фронтир в виде оверлея. Это только
 представление: он потребляет `PortableSource::debugSelection()` — именно те кластеры, которые
 последний успешный `prepareModel` записал в алиас, — и выдаёт непосредственные

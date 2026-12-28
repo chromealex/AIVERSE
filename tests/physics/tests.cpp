@@ -3,7 +3,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 void require(bool b,const char* why){if(!b)throw std::runtime_error(why);}
 void verifyComponents(const physics::World& scene){
     const auto& ecs=scene.ecs();

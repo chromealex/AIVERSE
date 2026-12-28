@@ -3,7 +3,7 @@
 #include "LumaWeaveHybridSdfClipTraceDispatch.h"
 #include <cstring>
 #include <type_traits>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class SdfClipUpload {
  gfx::Device* dev_{};
  gfx::BufferHandle levels_{},pages_{},identities_{},revisions_{};

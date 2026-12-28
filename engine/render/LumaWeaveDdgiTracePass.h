@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveDdgiRayDispatch.h"
 #include "LumaWeaveSdfRuntime.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Both buffers are borrowed, must survive submission and have actual capacities.
 // A false result invalidates the batch; no CPU readback is needed.
 inline bool runDdgiTrace(gfx::Device& d,SparseSdfRuntime& sdf,

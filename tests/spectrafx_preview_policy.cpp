@@ -5,7 +5,7 @@
 #include <limits>
 #include "apps/editor/core/SpectraFxGpuPreviewPolicy.h"
 
-using aiverse::editor::SpectraFxGpuPreviewPolicy;
+using nemi::editor::SpectraFxGpuPreviewPolicy;
 namespace {
 int failures=0;
 void check(bool ok,const char* why) {

@@ -28,9 +28,9 @@
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 
-using namespace aiverse;
-using namespace aiverse::meta;
-namespace mp = aiverse::meta::msgpack;
+using namespace nemi;
+using namespace nemi::meta;
+namespace mp = nemi::meta::msgpack;
 
 static int g_failed = 0, g_checks = 0;
 #define CHECK(cond) do { ++g_checks; if (!(cond)) { ++g_failed; std::printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -38,10 +38,10 @@ static std::vector<std::pair<const char*, std::function<void()>>>& registry() { 
 struct Reg { Reg(const char* n, std::function<void()> f) { registry().push_back({n, std::move(f)}); } };
 #define TEST(name) static void name(); static Reg reg_##name(#name, name); static void name()
 
-#ifndef AIVERSE_SOURCE_DIR
-#define AIVERSE_SOURCE_DIR "."
+#ifndef NEMI_SOURCE_DIR
+#define NEMI_SOURCE_DIR "."
 #endif
-static const std::string kMushrooms = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms";
+static const std::string kMushrooms = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms";
 static std::string hex(const mp::Bytes& b) { return enc::hexUpper(b.data(), b.size()); }
 static uint64_t wallMs() { return uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); }
 
@@ -271,7 +271,7 @@ TEST(chunk_download_resumes_a_partial_file_over_2gib) {
     net::HttpServer srv([&](const pack::HttpCall& r) { seen = r; pack::HttpReply res; res.status = 416; return res; });
     if (!srv.listen(0, true)) { std::printf("  (no loopback sockets: skipped)\n"); return; }
     std::error_code ec;
-    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "aiverse_remote_resume";
+    const std::filesystem::path dir = std::filesystem::temp_directory_path(ec) / "nemi_remote_resume";
     const std::filesystem::path p = dir / "chunk.part";
     std::filesystem::create_directories(dir, ec);
     { std::ofstream f(p, std::ios::binary); }
@@ -352,7 +352,7 @@ struct TestBackend final : net::ServerExtension {
     bool start(net::Server&, std::string*) override { startedUp = true; return true; }
     void update(uint64_t) override { ++updates; }
 };
-AIVERSE_SERVER_EXTENSION("test-backend", TestBackend);
+NEMI_SERVER_EXTENSION("test-backend", TestBackend);
 
 TEST(server_extension_registry) {
     auto names = net::serverExtensions();
@@ -461,7 +461,7 @@ TEST(external_match_reservation_tickets_spectators_report) {
 
 int main(int argc, char** argv) {
     for (auto& [name, fn] : registry()) {
-        if (argc > 1 && std::string(name).find(argv[1]) == std::string::npos) continue;   // ./aiverse_remote_tests <name filter>
+        if (argc > 1 && std::string(name).find(argv[1]) == std::string::npos) continue;   // ./nemi_remote_tests <name filter>
         const int before = g_failed;
         fn();
         std::printf("%s %s\n", g_failed == before ? "[ OK ]" : "[FAIL]", name);

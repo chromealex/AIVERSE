@@ -9,17 +9,17 @@
 
 // Dedicated ephemeral session for constrained requests. The delegate receives
 // decoded body chunks and refuses redirects before credentials can be forwarded.
-@interface AiverseBoundedHttpDelegate : NSObject <NSURLSessionDataDelegate> {
+@interface NemiBoundedHttpDelegate : NSObject <NSURLSessionDataDelegate> {
 @public
-    aiverse::pack::HttpReply reply;
-    std::function<void(aiverse::pack::HttpReply)> completion;
+    nemi::pack::HttpReply reply;
+    std::function<void(nemi::pack::HttpReply)> completion;
     std::size_t limit;
     BOOL forbidRedirects;
     BOOL exceeded;
 }
 @end
 
-@implementation AiverseBoundedHttpDelegate
+@implementation NemiBoundedHttpDelegate
 - (void)URLSession:(NSURLSession*)session task:(NSURLSessionTask*)task
     willPerformHTTPRedirection:(NSHTTPURLResponse*)response
     newRequest:(NSURLRequest*)request completionHandler:(void (^)(NSURLRequest*))handler {
@@ -60,7 +60,7 @@
     didCompleteWithError:(NSError*)error {
     (void)task;
     if(exceeded||error) {
-        reply=aiverse::pack::HttpReply{};
+        reply=nemi::pack::HttpReply{};
         reply.timeout=!exceeded&&error.code==NSURLErrorTimedOut;
         reply.error=exceeded?"response limit exceeded":"request failed";
     }
@@ -70,7 +70,7 @@
 }
 @end
 
-namespace aiverse::pack {
+namespace nemi::pack {
 
 std::unique_ptr<Download> fetchHttp(const std::string& url, const std::string& destPath, std::string& error) {
     NSURL* u = [NSURL URLWithString:[NSString stringWithUTF8String:url.c_str()]];
@@ -134,7 +134,7 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
         [req setValue:[NSString stringWithUTF8String:v.c_str()] forHTTPHeaderField:[NSString stringWithUTF8String:k.c_str()]];
     if (!call.body.empty()) req.HTTPBody = [NSData dataWithBytes:call.body.data() length:call.body.size()];
     if(call.forbidRedirects || call.maxReplyBytes) {
-        AiverseBoundedHttpDelegate* delegate=[AiverseBoundedHttpDelegate new];
+        NemiBoundedHttpDelegate* delegate=[NemiBoundedHttpDelegate new];
         delegate->completion=std::move(done);
         delegate->limit=call.maxReplyBytes;
         delegate->forbidRedirects=call.forbidRedirects;
@@ -172,4 +172,4 @@ bool httpRequest(const HttpCall& call, std::function<void(HttpReply)> done) {
 
 void setAndroidJavaVm(void*) {}
 
-} // namespace aiverse::pack
+} // namespace nemi::pack

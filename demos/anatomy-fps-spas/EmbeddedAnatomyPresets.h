@@ -1,13 +1,13 @@
 #pragma once
 // Self-contained embedded fallback presets for standalone double-click launch of
-// aiverse_demo_anatomy_fps_spas.exe without external JSON files.
+// nemi_demo_anatomy_fps_spas.exe without external JSON files.
 // Mirrors examples/libraries/mechanics/anatomy/humanoid_sof.json and humanoid_flesh.json
 // verbatim and is enforced for 100% field-by-field parity by tests/libraries/anatomy_tests.cpp.
 
-#include <aiverselib/mechanics/anatomy/Anatomy.h>
+#include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <string>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 inline std::string embeddedHumanoidSofJson() {
     return std::string(R"AIV_JSON(
@@ -677,4 +677,4 @@ inline lib::mechanics::AnatomyProfileDef buildEmbeddedSpiderArachnidProfile() {
     return lib::mechanics::AnatomyJsonReader::parseText(embeddedSpiderArachnidJson());
 }
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

@@ -10,7 +10,7 @@
 #include "engine/spatial/GpuComputeKernel.h"
 #include <string>
 
-namespace aiverse::heat {
+namespace nemi::heat {
 
 inline constexpr int kHeatLawWords = 12;
 inline std::vector<int32_t> heatLawWords(const HeatField& f) {
@@ -107,4 +107,4 @@ private:
     spatial::GpuKernelSet set_;
 };
 
-} // namespace aiverse::heat
+} // namespace nemi::heat

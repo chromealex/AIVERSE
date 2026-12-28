@@ -29,7 +29,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 
@@ -432,7 +432,7 @@ void registerSplatOps(Workspace& ws) {
                 if (lowerExt(out) != ".obj") throw std::runtime_error("out must be .obj or .proxy.json");
                 fs::create_directories(out.parent_path());
                 std::ofstream f(out, std::ios::trunc);
-                f << "# splat proxy of " << p.getStr("path") << " (AIVERSE splat_proxy, cell " << g.cell << " m)\n";
+                f << "# splat proxy of " << p.getStr("path") << " (Nemi splat_proxy, cell " << g.cell << " m)\n";
                 char line[96];
                 for (size_t i = 0; i < m.positions.size(); i += 3) {
                     std::snprintf(line, sizeof line, "v %.4f %.4f %.4f\n", double(m.positions[i]), double(m.positions[i + 1]),
@@ -536,4 +536,4 @@ void registerSplatOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

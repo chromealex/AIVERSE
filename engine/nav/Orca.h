@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // ORCA local avoidance (SPATIUM stage 46): optimal reciprocal collision
 // avoidance after RVO2 (van den Berg et al.), in deterministic fixed point.
@@ -131,4 +131,4 @@ inline Vec2 orcaSolve(const std::vector<OrcaLine>& lines,Real maxSpeed,Vec2 pref
     return res;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

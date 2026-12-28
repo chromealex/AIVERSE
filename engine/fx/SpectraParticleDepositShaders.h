@@ -2,8 +2,8 @@
 // Reuses one uint per gas cell, allocated lazily under the Device ledger.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::spectra::volume::deposition {
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+namespace nemi::spectra::volume::deposition {
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* metal = "";
 #else
 inline constexpr const char* metal=R"MSL(

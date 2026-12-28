@@ -1,7 +1,7 @@
 // Stage 185: CPU-only 52-channel semantic/IK runtime contract for Studio.
 // This is a real MotionWeave FacialControlRig/FacialPreviewSession test,
 // not a replacement for native Metal/Vulkan/GLES rendering acceptance.
-#include "aiverselib/animation/FacialPreviewSession.h"
+#include "nemilib/animation/FacialPreviewSession.h"
 #include "engine/render/Animation.h"
 #include "engine/render/Model.h"
 #include "tests/AlwaysCheck.h"
@@ -11,9 +11,9 @@
 #include <vector>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::lib::animation;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::lib::animation;
 
 static Model makeFace() {
     Model model;
@@ -93,12 +93,12 @@ static void testGltfImport52() {
     };
     std::vector<std::string> warnings;
     auto model=loadGltf("face.gltf",gltf52(52),read,&warnings);
-    AIVERSE_TEST_CHECK(bool(model));
-    AIVERSE_TEST_CHECK(model->nodes.size()==1);
-    AIVERSE_TEST_CHECK(model->meshes[0].morphTargetNames.size()==52);
-    AIVERSE_TEST_CHECK(model->meshes[0].morphTargetNames[51]=="expression51");
-    AIVERSE_TEST_CHECK(model->meshes[0].primitives[0].morphTargets==52);
-    AIVERSE_TEST_CHECK(model->meshes[0].primitives[0].morphDeltas.size()
+    NEMI_TEST_CHECK(bool(model));
+    NEMI_TEST_CHECK(model->nodes.size()==1);
+    NEMI_TEST_CHECK(model->meshes[0].morphTargetNames.size()==52);
+    NEMI_TEST_CHECK(model->meshes[0].morphTargetNames[51]=="expression51");
+    NEMI_TEST_CHECK(model->meshes[0].primitives[0].morphTargets==52);
+    NEMI_TEST_CHECK(model->meshes[0].primitives[0].morphDeltas.size()
                        ==size_t(52*3*6));
     const Json document=Json::parse(R"({"version":1,"morphs":[
       {"parameter":"expression51","node":"Face","target":"expression51"}
@@ -106,17 +106,17 @@ static void testGltfImport52() {
     FacialPreviewSession session;
     FacialPreviewSession::Scalars scalars{{"expression51",0.75f}};
     std::string error;
-    AIVERSE_TEST_CHECK(session.configure(*model,document,scalars,{},error));
+    NEMI_TEST_CHECK(session.configure(*model,document,scalars,{},error));
     Animator animator;animator.setModel(model.get());
     Pose pose;animator.evaluate(pose);
-    AIVERSE_TEST_CHECK(session.apply(*model,pose,.016f,error));
-    AIVERSE_TEST_CHECK(std::abs(pose[0].w[51]-.75f)<.001f);
+    NEMI_TEST_CHECK(session.apply(*model,pose,.016f,error));
+    NEMI_TEST_CHECK(std::abs(pose[0].w[51]-.75f)<.001f);
 
     // 65 is rejected at import, never silently truncated to 64.
     bool rejected=false;
     try {(void)loadGltf("face.gltf",gltf52(65),read,&warnings);}
     catch(const std::exception&){rejected=true;}
-    AIVERSE_TEST_CHECK(rejected);
+    NEMI_TEST_CHECK(rejected);
 }
 
 static void testAuthoredSemanticLod() {
@@ -141,18 +141,18 @@ static void testAuthoredSemanticLod() {
     levels.push(std::move(level));
     doc.member("meshes").at(0).member("extras").set("aiverseLods",std::move(levels));
     auto model=loadGltf("face.gltf",doc.dump(-1),read,nullptr);
-    AIVERSE_TEST_CHECK(model && model->meshes.size()==2);
-    AIVERSE_TEST_CHECK(model->meshes[0].lods.size()==1);
-    AIVERSE_TEST_CHECK(model->meshes[0].lods[0].morphSourceForTarget.size()==1);
-    AIVERSE_TEST_CHECK(model->meshes[0].lods[0].morphSourceForTarget[0]==51);
-    AIVERSE_TEST_CHECK(model->meshes[1].morphTargetNames.size()==1);
+    NEMI_TEST_CHECK(model && model->meshes.size()==2);
+    NEMI_TEST_CHECK(model->meshes[0].lods.size()==1);
+    NEMI_TEST_CHECK(model->meshes[0].lods[0].morphSourceForTarget.size()==1);
+    NEMI_TEST_CHECK(model->meshes[0].lods[0].morphSourceForTarget[0]==51);
+    NEMI_TEST_CHECK(model->meshes[1].morphTargetNames.size()==1);
     // An expression present only on the coarse mesh is a hard import error.
     doc.member("meshes").at(1).member("extras").member("targetNames")
        .at(0)=Json::string("inventedChannel");
     bool rejected=false;
     try {(void)loadGltf("face.gltf",doc.dump(-1),read,nullptr);}
     catch(const std::exception&){rejected=true;}
-    AIVERSE_TEST_CHECK(rejected);
+    NEMI_TEST_CHECK(rejected);
 }
 
 int main() {
@@ -169,34 +169,34 @@ int main() {
         scalars.emplace("expression"+std::to_string(i),i%2?0.f:1.f);
     scalars.emplace("gazeWeight",1.f);
     std::string error;
-    AIVERSE_TEST_CHECK(session.configure(model,document,scalars,vectors,error));
-    AIVERSE_TEST_CHECK(session.ready());
+    NEMI_TEST_CHECK(session.configure(model,document,scalars,vectors,error));
+    NEMI_TEST_CHECK(session.ready());
     Animator animator;animator.setModel(&model); // exactly one parent pose owner
     Pose pose;animator.evaluate(pose);
-    AIVERSE_TEST_CHECK(session.apply(model,pose,.016f,error));
-    AIVERSE_TEST_CHECK(pose.size()==2);
+    NEMI_TEST_CHECK(session.apply(model,pose,.016f,error));
+    NEMI_TEST_CHECK(pose.size()==2);
     for(int i=0;i<52;++i)
-        AIVERSE_TEST_CHECK(std::abs(pose[0].w[i]-(i%2?0.f:1.f))<.001f);
-    AIVERSE_TEST_CHECK(pose[1].r.w<.999f); // existing eye Aim IK
-    AIVERSE_TEST_CHECK(!session.scalar("absent",.5f));
-    AIVERSE_TEST_CHECK(!session.scalar("expression0",2.f));
-    AIVERSE_TEST_CHECK(session.scalar("expression0",.8f));
+        NEMI_TEST_CHECK(std::abs(pose[0].w[i]-(i%2?0.f:1.f))<.001f);
+    NEMI_TEST_CHECK(pose[1].r.w<.999f); // existing eye Aim IK
+    NEMI_TEST_CHECK(!session.scalar("absent",.5f));
+    NEMI_TEST_CHECK(!session.scalar("expression0",2.f));
+    NEMI_TEST_CHECK(session.scalar("expression0",.8f));
     animator.evaluate(pose);
-    AIVERSE_TEST_CHECK(session.apply(model,pose,.016f,error));
-    AIVERSE_TEST_CHECK(pose[0].w[0]>.79f && pose[0].w[0]<.99f);
+    NEMI_TEST_CHECK(session.apply(model,pose,.016f,error));
+    NEMI_TEST_CHECK(pose[0].w[0]>.79f && pose[0].w[0]<.99f);
 
     // Invalid edits must preserve last valid compiled program and state.
     Json invalid=authored();
     invalid.member("morphs").at(0).set(
         "target",Json::string("nonexistent"));
-    AIVERSE_TEST_CHECK(!session.configure(model,invalid,scalars,vectors,error));
-    AIVERSE_TEST_CHECK(session.ready());
+    NEMI_TEST_CHECK(!session.configure(model,invalid,scalars,vectors,error));
+    NEMI_TEST_CHECK(session.ready());
     animator.evaluate(pose);
-    AIVERSE_TEST_CHECK(session.apply(model,pose,.016f,error));
+    NEMI_TEST_CHECK(session.apply(model,pose,.016f,error));
 
     // In-place importer generation mutation invalidates compiled semantic rig.
     model.meshes[0].morphTargetNames[0]="renamed";
     animator.evaluate(pose);
-    AIVERSE_TEST_CHECK(!session.apply(model,pose,.016f,error));
-    AIVERSE_TEST_CHECK(!error.empty());
+    NEMI_TEST_CHECK(!session.apply(model,pose,.016f,error));
+    NEMI_TEST_CHECK(!error.empty());
 }

@@ -1,6 +1,6 @@
 #pragma once
 #include <string>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // 0 unresolved, 1 screen hit, 2 SDF approximate hit, 3 SDF clear.
 // Low-confidence screen hits remain fallback when SDF is unknown.
 inline std::string hybridHitSelectionSource(bool metal){

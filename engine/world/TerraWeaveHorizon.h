@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct HorizonSettings {
     int32_t middleTileCm = 12800;       // one 128m forest cluster
@@ -825,4 +825,4 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

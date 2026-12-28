@@ -11,7 +11,7 @@
     "apps/studio-web/tests/lobbyPolicy.test.mjs",
     "docs/agents/feature-policy.json",
     "docs/online-backend.md",
-    "skills/network/aiverse-online-backend/SKILL.md",
+    "skills/network/nemi-online-backend/SKILL.md",
     "tests/online/online_backend_test.py",
     "tests/online_mcp.py",
     "tools/online/server.py"
@@ -49,7 +49,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-online-backend describes fleet hosting.",
+      "note": "nemi-online-backend describes fleet hosting.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-fifteen.md",
         "docs/evidence/multiplayer-wave-fifteen-bb5a323140.json"
@@ -170,7 +170,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-online-backend"
+      "nemi-online-backend"
     ],
     "mcp_tools": [
       "online_rooms_get",

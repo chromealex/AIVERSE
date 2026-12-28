@@ -14,7 +14,7 @@
     "tests/vivid/portrait_mcp.py",
     "docs/agents/feature-policy.json",
     "docs/vivid.md",
-    "skills/editor/aiverse-human-creator/SKILL.md"
+    "skills/editor/nemi-human-creator/SKILL.md"
   ],
   "traits": {
     "editable": true,
@@ -49,7 +49,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Updated existing aiverse-human-creator recipe. Catalog check passed.",
+      "note": "Updated existing nemi-human-creator recipe. Catalog check passed.",
       "evidence": [
         "docs/agent-handoffs/vivid-humanoit.md",
         "docs/evidence/vivid-humanoit-907e98d0ad.json"
@@ -175,7 +175,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-human-creator"
+      "nemi-human-creator"
     ],
     "mcp_tools": [
       "human_look_schema",

@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <map>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 enum class TargetVisualStyle : uint8_t {
     OrganicBlood = 0,
@@ -22,7 +22,7 @@ enum class TargetVisualStyle : uint8_t {
     StructuralDust = 3
 };
 
-// Bounded projected splatter decal buffer reusing AIVERSE's canonical render::ImpactMarkBuffer.
+// Bounded projected splatter decal buffer reusing Nemi's canonical render::ImpactMarkBuffer.
 // Supports parent IDs (0 = static arena walls/crates/floor; >0 = breakable props cleared on shatter),
 // face-edge clamping (zero corner overhang), grazing elongation, and serial depth bias (zero Z-fighting).
 class ProjectedSplatterBuffer final {
@@ -216,4 +216,4 @@ private:
     std::map<uint64_t, EntryMeta> metaBySerial_;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

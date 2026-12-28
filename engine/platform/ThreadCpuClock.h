@@ -19,7 +19,7 @@
 #include <time.h>
 #endif
 
-namespace aiverse::platform {
+namespace nemi::platform {
 // GPU-TWIN: exempt — current host thread accounting, independent of simulation dt.
 // CPU time excludes sleep and preemption. The difference from wall time cannot
 // distinguish between them or identify a lock holder.
@@ -39,4 +39,4 @@ inline std::optional<double> threadCpuMilliseconds() noexcept {
 #endif
     return {};
 }
-} // namespace aiverse::platform
+} // namespace nemi::platform

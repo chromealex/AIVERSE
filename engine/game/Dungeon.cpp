@@ -5,7 +5,7 @@
 #include "CampaignFight.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -1256,4 +1256,4 @@ void GameCore::hashDungeon(Simulation& sim, Hasher& h) {
     w.each<Possessed>([&](Entity e, Possessed& p) { h.u64(e.packed()); h.v3(p.dir); h.u32(p.fire); h.u32(p.lastTick); });
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

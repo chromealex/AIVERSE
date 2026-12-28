@@ -2,7 +2,7 @@
 #include "engine/mechanics/world/RegionEntityLedger.h"
 #include "RegionWalFrame.h"
 #include <bit>
-namespace aiverse::world {
+namespace nemi::world {
 class RegionWalTransaction {
     static constexpr size_t prefix=16,row=29;
     static void put(std::vector<uint8_t>& b,uint64_t v,size_t n){for(size_t i=0;i<n;++i)b.push_back(uint8_t(v>>(8*i)));}

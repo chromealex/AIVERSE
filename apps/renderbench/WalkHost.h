@@ -11,7 +11,7 @@
 #include "engine/data/Json.h"
 #include "WalkTree.h"
 #include "WalkBodyCam.h"
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
 #include "engine/physics/Character.h"
 #include "engine/physics/Scene.h"
 #endif
@@ -25,13 +25,13 @@
 #include <string>
 #include <vector>
 
-#ifdef AIVERSE_MUSEUM_IOS
+#ifdef NEMI_MUSEUM_IOS
 #include "engine/view/game/DirectControls.h"
 #endif
-namespace aiverse::bench {
+namespace nemi::bench {
 struct WalkHost {
     bool enabled=false, flying=false;
-#ifdef AIVERSE_MUSEUM_IOS
+#ifdef NEMI_MUSEUM_IOS
     game::VirtualStick movementStick;
     int64_t lookFinger=-1;
     float lookX=0, lookY=0;
@@ -66,14 +66,14 @@ struct WalkHost {
     size_t collisionTriangles=0;
     // Optional autopilot (verification): walk through xz waypoints, then report. Enabled by the host.
     std::vector<render::float3> waypoints; size_t waypoint=0; bool autopilot=false, autopilotDone=false;
-    double sweepLeft=0,sweepTotal=1;float sweepYaw0=0;uint64_t sweepFrames=0;   // AIVERSE_WALK_AUTOPILOT_SWEEP
+    double sweepLeft=0,sweepTotal=1;float sweepYaw0=0;uint64_t sweepFrames=0;   // NEMI_WALK_AUTOPILOT_SWEEP
     float maxHeight=0; int stuckSteps=0; size_t lastWaypoint=0;
     WalkBodyCam body;   // walk.bodyCam: worn-camera motion (WalkBodyCam.h); presentation only
     float lastMoveX=0;
     bool stillCamera=false;   // host: --capture / --still keep the plain eye (pixel-identical stills)
     WalkTree tree; // growing/dying tree (WalkTree.h); its controls go into the shared bar (WalkBar.h)
     std::function<void(platform::Key)> onKeyDown;   // host hook: extra keys (e.g. L = LOD levels view)
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
     std::unique_ptr<physics::Scene> world;
     physics::CharacterParams params;
     physics::CharacterState state;
@@ -83,9 +83,9 @@ struct WalkHost {
 
     // `geometry`: world-space opaque triangles of every collidable model.
     void initialize(const Json& settings,const render::StaticShadowGeometry& geometry,float fovYRadians) {
-#ifndef AIVERSE_BENCH_WALK
+#ifndef NEMI_BENCH_WALK
         (void)settings;(void)geometry;(void)fovYRadians;
-        throw std::runtime_error("--walk needs renderbench built with the physics library (AIVERSE::physics)");
+        throw std::runtime_error("--walk needs renderbench built with the physics library (NEMI::physics)");
 #else
         auto v3=[](const Json& j,render::float3 f){return j.isArray()&&j.size()==3?render::float3{float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())}:f;};
         const auto start=v3(settings["start"],{0,0,0});
@@ -146,7 +146,7 @@ struct WalkHost {
     // Tree life cycle and the bottom bar; walk.tree in the recipe (WalkTree.h).
     void attach(gfx::Device& d,const Json& settings,SceneAssets& assets) {
         if(!enabled)return;
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
         if(settings.has("tree"))tree.initialize(d,settings["tree"],assets,world.get());
 #else
         if(settings.has("tree"))tree.initialize(d,settings["tree"],assets,nullptr);
@@ -155,7 +155,7 @@ struct WalkHost {
     void release(gfx::Device& d){tree.release(d);}
     void event(const platform::Event& e) {
         if(!enabled)return;
-#ifdef AIVERSE_MUSEUM_IOS
+#ifdef NEMI_MUSEUM_IOS
         touchEvent(e);
 #endif
         if(tree.event(e))return;
@@ -175,7 +175,7 @@ struct WalkHost {
     }
     bool key(platform::Key k)const{return keys[size_t(k)];}
     void toggleFly() {
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
         if(!flying){flyEye={state.position.x,state.position.y+eyeHeight,state.position.z};previousEye=flyEye;flying=true;return;}
         // Landing: put the capsule where the flying eye is; the next steps let it fall.
         state.position={flyEye.x,flyEye.y-eyeHeight,flyEye.z};state.velocity={0,0,0};previousEye=flyEye;
@@ -186,20 +186,20 @@ struct WalkHost {
     render::Camera update(double dt) {
         render::float3 eye=flyEye;
         tree.update(dt);
-#ifdef AIVERSE_BENCH_WALK
+#ifdef NEMI_BENCH_WALK
         using platform::Key;
         float mx=float(key(Key::D)||key(Key::Right))-float(key(Key::A)||key(Key::Left));
         float mz=float(key(Key::W)||key(Key::Up))-float(key(Key::S)||key(Key::Down));
-#ifdef AIVERSE_MUSEUM_IOS
+#ifdef NEMI_MUSEUM_IOS
         if(movementStick.active()) { movementStick.value(mx,mz); mz=-mz; }
 #endif
         if(autopilot&&!flying) {
             while(waypoint<waypoints.size()&&std::hypot(waypoints[waypoint].x-state.position.x,waypoints[waypoint].z-state.position.z)<0.5f)++waypoint;
             if(waypoint!=lastWaypoint){
                 lastWaypoint=waypoint;stuckSteps=0;
-                // AIVERSE_WALK_AUTOPILOT_SWEEP=<seconds>: at every waypoint stand and turn a full circle
+                // NEMI_WALK_AUTOPILOT_SWEEP=<seconds>: at every waypoint stand and turn a full circle
                 // (stall check: camera turns must not publish / release or compile anything).
-                static const double sweep=[]{const char* e=std::getenv("AIVERSE_WALK_AUTOPILOT_SWEEP");return e?std::atof(e):0.0;}();
+                static const double sweep=[]{const char* e=std::getenv("NEMI_WALK_AUTOPILOT_SWEEP");return e?std::atof(e):0.0;}();
                 if(sweep>0){sweepLeft=sweep;sweepTotal=sweep;sweepYaw0=look.yaw;}
             }
             if(sweepLeft>0&&!autopilotDone) {                // fixed 1/60 s per update in autopilot

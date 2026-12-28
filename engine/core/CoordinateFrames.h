@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::frames {
+namespace nemi::frames {
 
 // World positions of local (0,0,0), (1,0,0), (0,1,0) and (0,0,1).
 // The host names frames and worlds. Zero is reserved for unknown identity.
@@ -185,4 +185,4 @@ private:
     std::vector<Entry> entries_;
 };
 
-} // namespace aiverse::frames
+} // namespace nemi::frames

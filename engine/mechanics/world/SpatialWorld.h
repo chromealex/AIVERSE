@@ -7,7 +7,7 @@
 #include <functional>
 #include <cstdint>
 
-namespace aiverse::world {
+namespace nemi::world {
 struct Cell {
     int32_t x=0, y=0, z=0;
     auto operator<=>(const Cell&) const = default;

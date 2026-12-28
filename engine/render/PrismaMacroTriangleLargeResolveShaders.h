@@ -4,7 +4,7 @@
 #include "PrismaMacroTriangleResolveShaders.h"
 #include "MacroSurfaceRayTriangleLargeResolve.h"
 
-namespace aiverse::render::prisma {
+namespace nemi::render::prisma {
 inline const char* kMacroTriangleLargeResolveHelpers=R"(
 struct SrTriangleLargeFound {
     int face; SrPlanarBase base; float reserve;
@@ -126,4 +126,4 @@ inline std::string macroTriangleLargeReceiverResolveBody(){
     if(!replaceMacroReceiverAnchor(body,old,replacement))return {};
     return body;
 }
-} // namespace aiverse::render::prisma
+} // namespace nemi::render::prisma

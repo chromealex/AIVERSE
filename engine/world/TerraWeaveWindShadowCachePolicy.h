@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct HorizonWindShadowCachePolicy {
     // CPU bytes retained for wind overlays inside INACTIVE GPU cache entries.
@@ -24,4 +24,4 @@ inline void validateHorizonWindShadowCachePolicy(
         throw std::invalid_argument("TerraWeave wind shadow cache budget");
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

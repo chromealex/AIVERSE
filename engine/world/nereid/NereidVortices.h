@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 // Horizontal X/Z centre and finite radius in metres. Positive circulation
 // rotates counterclockwise in X/Z, positive radial pushes outward.
@@ -74,4 +74,4 @@ inline void io(Archive& a,WaterVortexFieldComponent& f) {
     if(!a.writing())f.vortices.assign(count,{});
     for(uint32_t i=0;i<count && a.ok();++i)a(f.vortices[i]);
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

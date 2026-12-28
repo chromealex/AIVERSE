@@ -20,9 +20,9 @@ static NSError* studioAssetError(NSString* description) {
 - (void)webView:(WKWebView*)webView startURLSchemeTask:(id<WKURLSchemeTask>)task {
     (void)webView;
     NSURL* url=task.request.URL;
-    if (![url.scheme isEqualToString:@"aiverse-studio"] ||
+    if (![url.scheme isEqualToString:@"nemi-studio"] ||
         ![url.host isEqualToString:@"shell"]) {
-        [task didFailWithError:studioAssetError(@"Invalid AIVERSE Studio origin")];
+        [task didFailWithError:studioAssetError(@"Invalid Nemi Studio origin")];
         return;
     }
 
@@ -32,7 +32,7 @@ static NSError* studioAssetError(NSString* description) {
         [task didFailWithError:studioAssetError(@"Invalid Studio asset path")];
         return;
     }
-    auto asset=aiverse::studio::studioWebAsset(root_.fileSystemRepresentation,
+    auto asset=nemi::studio::studioWebAsset(root_.fileSystemRepresentation,
         std::string_view(static_cast<const char*>(path.bytes),path.length));
     if (!asset) {
         [task didFailWithError:studioAssetError(@"Missing Studio web asset")];

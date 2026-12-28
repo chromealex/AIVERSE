@@ -1,9 +1,9 @@
-// aiverse_battle: tools for hosted battles (docs/battle-net.md).
-//   aiverse_battle keygen                                   new 32-byte key (hex) for server / control keys
-//   aiverse_battle ticket --key-file F --match ID --player P --slot N --compat KEY [--ttl SEC] [--server host:port]
-//   aiverse_battle control --key-file F --address host:port (allocate FILE.json | release ID | status | reports)
-//   aiverse_battle ping host:port                           unconnected battle ping (server selection)
-//   aiverse_battle load [--matches N] [--players N] [--seconds S] [--profile lan|wifi|4g|3g|bad] [--loss P]
+// nemi_battle: tools for hosted battles (docs/battle-net.md).
+//   nemi_battle keygen                                   new 32-byte key (hex) for server / control keys
+//   nemi_battle ticket --key-file F --match ID --player P --slot N --compat KEY [--ttl SEC] [--server host:port]
+//   nemi_battle control --key-file F --address host:port (allocate FILE.json | release ID | status | reports)
+//   nemi_battle ping host:port                           unconnected battle ping (server selection)
+//   nemi_battle load [--matches N] [--players N] [--seconds S] [--profile lan|wifi|4g|3g|bad] [--loss P]
 //                       [--rtt MS] [--jitter MS] [--tick-rate N] [--suspend] [--rebind] [--seed N] [--json]
 //                       [--project DIR [--map FILE] [--rules-patch JSON]]   top-down unit project instead of HeroDuel
 #include <chrono>
@@ -22,10 +22,10 @@
 #include "engine/net/Socket.h"
 #include "engine/net/server/BattleControl.h"
 
-using namespace aiverse;
+using namespace nemi;
 
 static int usage() {
-    std::printf("usage: aiverse_battle keygen | ticket ... | control ... | ping host:port | load ... (see docs/battle-net.md)\n");
+    std::printf("usage: nemi_battle keygen | ticket ... | control ... | ping host:port | load ... (see docs/battle-net.md)\n");
     return 2;
 }
 

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 // Canonical per-socket functional module state (doors, gates, operable
 // windows, sliding roof). The physical owner is SpatialWorld; this record
@@ -320,4 +320,4 @@ private:
     std::string lastError_;
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

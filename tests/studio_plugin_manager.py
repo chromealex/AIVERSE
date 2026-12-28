@@ -30,13 +30,13 @@ with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp)
     home = base / "plugins"
     index_file = base / "index.json"
-    os.environ.update(AIVERSE_STUDIO_PLUGIN_HOME=str(home), AIVERSE_STUDIO_PLUGIN_CATALOG=str(index_file),
-                      AIVERSE_PACKAGES_OFFLINE="1")
+    os.environ.update(NEMI_STUDIO_PLUGIN_HOME=str(home), NEMI_STUDIO_PLUGIN_CATALOG=str(index_file),
+                      NEMI_PACKAGES_OFFLINE="1")
     # Unsigned test builds: the first part runs with a keyless trust file (the shipped one lists the author's key).
     keyless = base / "keyless-trust.json"
-    keyless.write_text(json.dumps({"schema": 3, "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": []}]}),
+    keyless.write_text(json.dumps({"schema": 3, "authors": [{"github": "chromealex", "name": "Nemi", "keys": []}]}),
                        encoding="utf-8")
-    os.environ["AIVERSE_STUDIO_TRUST_FILE"] = str(keyless)
+    os.environ["NEMI_STUDIO_TRUST_FILE"] = str(keyless)
     entries = {}
 
     def write_index():
@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Verified author: the repository's GitHub owner, listed in verified-authors.json, with a build from that account.
     authors = m.verified_authors()
-    assert authors.get("chromealex") == "AIVERSE", authors
+    assert authors.get("chromealex") == "Nemi", authors
     gh = lambda u: "https://github.com/" + u
     entry = dict(repository=gh("chromealex/x"), build=dict(url=gh("chromealex/x/releases/download/v1/x.zip")))
     url = lambda b: b["url"]
@@ -314,8 +314,8 @@ with tempfile.TemporaryDirectory() as tmp:
     trust_file = base / "trust.json"
     def write_trust(author_keys=()):
         trust_file.write_text(json.dumps({"schema": 3,
-                                          "authors": [{"github": "chromealex", "name": "AIVERSE", "keys": list(author_keys)}]}), encoding="utf-8")
-    os.environ["AIVERSE_STUDIO_TRUST_FILE"] = str(trust_file)
+                                          "authors": [{"github": "chromealex", "name": "Nemi", "keys": list(author_keys)}]}), encoding="utf-8")
+    os.environ["NEMI_STUDIO_TRUST_FILE"] = str(trust_file)
     write_trust()
     publish_plugin("signed-pro", "1.0.0", trust="trusted")
     entries["signed-pro"]["repository"] = "https://github.com/chromealex/signed-pro"
@@ -374,7 +374,7 @@ with tempfile.TemporaryDirectory() as tmp:
         raise AssertionError("keygen overwrote a key")
     except SystemExit:
         pass
-    os.environ["AIVERSE_STUDIO_TRUST_FILE"] = str(keyless)
+    os.environ["NEMI_STUDIO_TRUST_FILE"] = str(keyless)
 
     # Dev mode (P5b): install from a folder on this computer, trusted plugins included, reload after edits.
     import shutil
@@ -434,7 +434,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert m.read_state(home) == {"schema": 1, "disabled": [], "permissions": {}, "devMode": False, "local": {}}
 
     # A relative catalog path is refused.
-    os.environ["AIVERSE_STUDIO_PLUGIN_CATALOG"] = "index.json"
+    os.environ["NEMI_STUDIO_PLUGIN_CATALOG"] = "index.json"
     assert "absolute" in m.manage("status")["warning"]
 
 # The bundled catalog matches the site index layout and lists every plugin.
@@ -443,9 +443,9 @@ ids = [p["id"] for p in bundled["plugins"]]
 assert {"medical-sdk", "hospital-sdk", "vision-sdk"} <= set(ids), ids
 assert any(b["target"] == "aiverse-panel-1" for p in bundled["plugins"] for b in p["builds"])
 # The shipped trust file parses, keeps chromealex verified and holds only public keys.
-os.environ.pop("AIVERSE_STUDIO_TRUST_FILE", None)
+os.environ.pop("NEMI_STUDIO_TRUST_FILE", None)
 shipped = m.trust_config()
-assert shipped["authors"].get("chromealex") == "AIVERSE", shipped
+assert shipped["authors"].get("chromealex") == "Nemi", shipped
 # The author key the catalog's signatures.json files are signed with (AIVERSE-PACKAGES 914d683).
 assert shipped["keys"]["chromealex"] == ["25o7Y+je0zndX/HVXYGWbVQVfYM9UdslDPuKSYn/QE8="] and m.signing_enforced(shipped), shipped
 print("PASS studio plugin manager: catalog listing, panel, native and studio-plugin-1 install, dependencies, enable/disable, update, rollback, removal, signed catalog, Dev mode folder installs")

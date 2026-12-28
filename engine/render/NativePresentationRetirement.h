@@ -1,4 +1,4 @@
-// AIVERSE: generic native presentation GPU-resource retirement.
+// Nemi: generic native presentation GPU-resource retirement.
 //
 // Designed for lightweight scene hosts (roads, shores, previews) that own
 // Models and occasional standalone vertex buffers without ModelResourceCache.
@@ -14,7 +14,7 @@
 #include <thread>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class NativePresentationRetirement final {
     struct Resource {
@@ -228,4 +228,4 @@ private:
     size_t orphaned_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

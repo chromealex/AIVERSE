@@ -4,7 +4,7 @@
 #include "PhysisPlanetSnowIntegration.h"
 #include "../physis/PhysisSnowContactIntegration.h"
 
-namespace aiverse::physis {
+namespace nemi::physis {
 inline bool planetSnowContactTick(const World& world,uint64_t tick)noexcept{
     const auto* state=world.resourceConst<PlanetSnowpackState>();
     return state&&validSnowpackConfig(state->config)&&state->lastTick==tick&&
@@ -149,4 +149,4 @@ inline Real samplePlanetSnowTrackRelief(const World& world,const game::Surface& 
     const int64_t taper=std::min({one,2*gu,2*gv,2*(n*one-gu),2*(n*one-gv)});
     return fromQ16(depth*taper/one);
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

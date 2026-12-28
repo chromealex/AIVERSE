@@ -8,9 +8,9 @@
 #include <cstdio>
 #include <limits>
 #include <cstdlib>
-using namespace aiverse;
-using namespace aiverse::render;
-namespace aiverse::platform { bool readContentFile(const std::string&,std::string&) { return false; } }
+using namespace nemi;
+using namespace nemi::render;
+namespace nemi::platform { bool readContentFile(const std::string&,std::string&) { return false; } }
 static int checks=0;
 void check(bool ok,const char* message) { ++checks;if(!ok){std::fprintf(stderr,"FAIL: %s\n",message);std::exit(1);} }
 bool near(float a,float b){return std::abs(a-b)<.002f;}

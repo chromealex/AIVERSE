@@ -6,7 +6,7 @@
 #include "engine/world/TerraWeaveTerrainPatch.h"
 #include <tuple>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct TerraWeaveClipmapTileCertificate {
     render::GeometryClipmapSurfaceKind kind=render::GeometryClipmapSurfaceKind::Unknown;
     uint32_t triangles=0,drawCalls=0;
@@ -148,4 +148,4 @@ inline TerraWeaveClipmapTileCertificate makeTerraWeaveClipmapTileCertificate(
     }
     return out;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::view {
+namespace nemi::view {
 
 struct AppearanceChoicePlan final {
     struct ExtraMaterial {
@@ -105,4 +105,4 @@ public:
     }
 };
 
-} // namespace aiverse::view
+} // namespace nemi::view

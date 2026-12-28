@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarise a renderbench frame trace (AIVERSE_FRAME_TRACE=<file>, optional AIVERSE_GPU_PASSES=1).
+"""Summarise a renderbench frame trace (NEMI_FRAME_TRACE=<file>, optional NEMI_GPU_PASSES=1).
 
     frame_trace_report.py <trace.jsonl> [--scene scene.json] [--top 12]
 

@@ -18,7 +18,7 @@
 #include <vector>
 #include "SpineData.h"
 
-namespace aiverse::spine {
+namespace nemi::spine {
 
 struct Bone {
     float x = 0, y = 0, rotation = 0, scaleX = 1, scaleY = 1, shearX = 0, shearY = 0;   // local pose
@@ -186,4 +186,4 @@ bool setPoseSkin(SkeletonPose& pose, const std::string& skin);   // false: no su
 // Bounds to fit: the posed attachments now (exported header bounds are often stale); minX, minY, maxX, maxY.
 void poseBounds(SkeletonPose& pose, float out[4]);
 
-} // namespace aiverse::spine
+} // namespace nemi::spine

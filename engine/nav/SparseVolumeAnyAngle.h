@@ -50,7 +50,7 @@
 #include "GridLinks.h"
 #include "SparseNavVolume.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 inline constexpr int32_t kSparseAnyAngleMaxSide = 1 << 20;   // per axis: keys fit 60 bits, 100 * d^2 fits 64 bits
 inline constexpr uint32_t kSparseAnyInfinity = 0xffffffffu;
@@ -426,4 +426,4 @@ inline std::vector<NavVoxel> sparseStringPull(const SparseNavVolume& vol, const 
     return out;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

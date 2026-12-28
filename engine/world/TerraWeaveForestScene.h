@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ForestSceneSettings {
     TerrainSettings terrain;
@@ -1280,4 +1280,4 @@ private:
     std::set<world::Cell> asyncCatalog_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

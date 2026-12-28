@@ -6,7 +6,7 @@
 #include "Macro.h"
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t maxScreenDimension=16384;
 constexpr uint64_t maxScreenSamples=uint64_t(maxScreenDimension)*maxScreenDimension*16;
@@ -86,4 +86,4 @@ bool makeScreenPoint(const ScreenGrid& grid,const ScreenLocation& location,
                      const VisibleSurfaceSample& surface,float3 tangentNormal,
                      float heightMetres,ScreenPoint& out);
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

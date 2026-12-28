@@ -14,7 +14,7 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 void require(bool value, const char* reason) {
     if (!value) throw std::runtime_error(reason);
@@ -23,7 +23,7 @@ struct TestFiles {
     std::filesystem::path root;
     TestFiles() {
         root = std::filesystem::temp_directory_path() /
-            ("aiverse_vt_file_streamer_" + std::to_string(
+            ("nemi_vt_file_streamer_" + std::to_string(
                  std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(root);
     }

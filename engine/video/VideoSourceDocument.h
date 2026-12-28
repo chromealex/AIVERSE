@@ -9,7 +9,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::video {
+namespace nemi::video {
 
 inline constexpr const char* kVideoSourceDocumentKey = "VideoSource";
 
@@ -86,4 +86,4 @@ inline Json writeVideoFullscreenDocument(const VideoFullscreen& f) {
     return o;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

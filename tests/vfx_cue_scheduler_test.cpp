@@ -1,14 +1,14 @@
 // SpectraFX genre-neutral scheduler: queues, budgets, ECS attachments,
 // tick deduplication, entity generation and rollback ownership.
-#include <aiverselib/mechanics/SpectraFX.h>
+#include <nemilib/mechanics/SpectraFX.h>
 #include "engine/fx/SpectraCueScheduler.h"
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-namespace sp = aiverse::spectra;
+using namespace nemi;
+namespace sp = nemi::spectra;
 static void check(bool ok,const char* why) { if(!ok)throw std::runtime_error(why); }
 
 static fx::EffectDef effect(bool looping,int burst) {

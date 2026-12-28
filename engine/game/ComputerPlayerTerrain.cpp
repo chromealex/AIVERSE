@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <queue>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 void AITerrain::build(Simulation& sim, GameCore& m, const std::vector<uint8_t>* savedPass) {
     World& wd = sim.world();
@@ -170,4 +170,4 @@ void AITerrain::distances(const MapGrid& g, const std::vector<int>& from, int32_
     }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

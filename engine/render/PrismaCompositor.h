@@ -5,7 +5,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class PrismaCompositorOp { Downsample, Bright, BlurX, BlurY, Add, ShaderGraph };
 struct PrismaCompositorCommand {
@@ -39,4 +39,4 @@ private:
     PrismaGraphId output_ = kInvalidPrismaGraphId;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

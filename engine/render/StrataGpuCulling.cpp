@@ -12,7 +12,7 @@
 #include <set>
 #include <utility>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 // GPU selection is diagnostic until it is proven equivalent to CPU planView.
 // Metal-only first path: other RHI implementations must return false safely.
@@ -1254,4 +1254,4 @@ void GpuClusterCulling::shutdown(gfx::Device& dev) {
     indirectClearPipeline_ = {};
     indirectSafetyPipeline_ = {};
 }
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

@@ -1,5 +1,5 @@
 // Package catalog (AIVERSE-PACKAGES) for the editor and MCP: package_search / info / add / remove /
-// status / install / skill run tools/pkg/aiverse_pkg.py --json and return its result, so agents and the
+// status / install / skill run tools/pkg/nemi_pkg.py --json and return its result, so agents and the
 // Studio Catalog window install content into the open project without a shell.
 #include "PackageOps.h"
 #include "PackageTool.h"
@@ -9,7 +9,7 @@
 #include <iterator>
 #include <stdexcept>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 std::string requireId(const Json& p) {
     std::string id = p.getStr("id");
@@ -101,7 +101,7 @@ void registerPackageOps(Workspace& ws) {
             return runPythonJsonTool(ws.engineDir, "tools/skills/catalog.py", args);
         }, false});
     ws.registerOp({"skill_read",
-        "Text of one engine skill (its SKILL.md) by catalog id, e.g. aiverse-prisma: {id, path, text}. Engine skills are "
+        "Text of one engine skill (its SKILL.md) by catalog id, e.g. nemi-prisma: {id, path, text}. Engine skills are "
         "not project files, so game_file_read cannot open them.",
         Json::parse(R"({"properties":{"id":{"type":"string"}},"required":["id"]})"),
         [&ws](const Json& p) {

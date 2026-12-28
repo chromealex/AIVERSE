@@ -17,8 +17,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <regex>
-using namespace aiverse::spectra::functional;
-#if defined(AIVERSE_FUNCTIONAL_REPRO_TRACE_ASSERT)
+using namespace nemi::spectra::functional;
+#if defined(NEMI_FUNCTIONAL_REPRO_TRACE_ASSERT)
 static const char* activeContract="main";
 #if defined(__GNUC__) && !defined(__clang__)
 __attribute__((noinline,noclone))
@@ -31,8 +31,8 @@ __attribute__((noinline,noclone))
 }
 // Header contract suites use the existing function-pointer callback.
 static void check(bool b){if(!b)failAt(0,"suite callback");}
-#define AIVERSE_FUNCTIONAL_CONTRACT(name) do { activeContract=#name; \
-    aiverse::spectra::functional::tests::name(check); } while(false)
+#define NEMI_FUNCTIONAL_CONTRACT(name) do { activeContract=#name; \
+    nemi::spectra::functional::tests::name(check); } while(false)
 // In the main body every assertion retains its expression and unique failure
 // argument, including checks on the same line. Do not rely on a shared abort PC.
 #define check(...) do { if(!(__VA_ARGS__))failAt(__LINE__,#__VA_ARGS__); } while(false)
@@ -59,42 +59,42 @@ static bool kernelLocalsAvoidParameters(const std::string& source,const char* la
     return ok;
 }
 int main(){
-#if defined(AIVERSE_FUNCTIONAL_REPRO_TRACE_ASSERT)
-    AIVERSE_FUNCTIONAL_CONTRACT(rayPlanContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(rayBinContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(screenQualityContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(continuousQualityContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(timingQualityContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(filteredLodContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(spatialIndexContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(batchContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(batchTileContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(sceneSchedulerContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(functionalAssetContracts);
-    AIVERSE_FUNCTIONAL_CONTRACT(mixedPresentationContracts);
+#if defined(NEMI_FUNCTIONAL_REPRO_TRACE_ASSERT)
+    NEMI_FUNCTIONAL_CONTRACT(rayPlanContracts);
+    NEMI_FUNCTIONAL_CONTRACT(rayBinContracts);
+    NEMI_FUNCTIONAL_CONTRACT(screenQualityContracts);
+    NEMI_FUNCTIONAL_CONTRACT(continuousQualityContracts);
+    NEMI_FUNCTIONAL_CONTRACT(timingQualityContracts);
+    NEMI_FUNCTIONAL_CONTRACT(filteredLodContracts);
+    NEMI_FUNCTIONAL_CONTRACT(spatialIndexContracts);
+    NEMI_FUNCTIONAL_CONTRACT(batchContracts);
+    NEMI_FUNCTIONAL_CONTRACT(batchTileContracts);
+    NEMI_FUNCTIONAL_CONTRACT(sceneSchedulerContracts);
+    NEMI_FUNCTIONAL_CONTRACT(functionalAssetContracts);
+    NEMI_FUNCTIONAL_CONTRACT(mixedPresentationContracts);
     activeContract="main";
 #else
-    aiverse::spectra::functional::tests::rayPlanContracts(check);
-    aiverse::spectra::functional::tests::rayBinContracts(check);
-    aiverse::spectra::functional::tests::screenQualityContracts(check);
-    aiverse::spectra::functional::tests::continuousQualityContracts(check);
-    aiverse::spectra::functional::tests::timingQualityContracts(check);
-    aiverse::spectra::functional::tests::filteredLodContracts(check);
-    aiverse::spectra::functional::tests::spatialIndexContracts(check);
-    aiverse::spectra::functional::tests::batchContracts(check);
-    aiverse::spectra::functional::tests::batchTileContracts(check);
-    aiverse::spectra::functional::tests::sceneSchedulerContracts(check);
-    aiverse::spectra::functional::tests::functionalAssetContracts(check);
-    aiverse::spectra::functional::tests::mixedPresentationContracts(check);
+    nemi::spectra::functional::tests::rayPlanContracts(check);
+    nemi::spectra::functional::tests::rayBinContracts(check);
+    nemi::spectra::functional::tests::screenQualityContracts(check);
+    nemi::spectra::functional::tests::continuousQualityContracts(check);
+    nemi::spectra::functional::tests::timingQualityContracts(check);
+    nemi::spectra::functional::tests::filteredLodContracts(check);
+    nemi::spectra::functional::tests::spatialIndexContracts(check);
+    nemi::spectra::functional::tests::batchContracts(check);
+    nemi::spectra::functional::tests::batchTileContracts(check);
+    nemi::spectra::functional::tests::sceneSchedulerContracts(check);
+    nemi::spectra::functional::tests::functionalAssetContracts(check);
+    nemi::spectra::functional::tests::mixedPresentationContracts(check);
 #endif
     Definition d; Part p; p.center={0,0,0};p.radius={1,1,1};
     p.start=1;p.duration=2;p.period=3;p.density=2;p.temperature=3;p.emission={4,2,1};
     p.strength={0,1,0,.5f};d.parts[d.count++]=p;
     Field f; Sample s;
-#if defined(AIVERSE_FUNCTIONAL_REPRO_ORIGINAL_ASSERT)
+#if defined(NEMI_FUNCTIONAL_REPRO_ORIGINAL_ASSERT)
     // Keep the reported expression and layout available for native ARM64
     // reproduction, since diagnostic output can mask the failure.
-#if defined(AIVERSE_FUNCTIONAL_REPRO_SPLIT_ASSERT)
+#if defined(NEMI_FUNCTIONAL_REPRO_SPLIT_ASSERT)
     // Keep the original conditions; distinct source lines make the optimized
     // abort location distinguish compile failure from sampling/density.
     check(f.compile(d));
@@ -114,7 +114,7 @@ int main(){
     check(f.sample({},3.5f,0,s)&&s.density==0);
     check(f.sample({5,0,0},2,0,s)&&s.density==0);
     d.parts[0].radius.x=0;check(!f.compile(d));check(f.sample({},2,0,s)&&s.density==2);
-    aiverse::spectra::volume::RayResult ray;
+    nemi::spectra::volume::RayResult ray;
     check(f.march({0,0,-2},{0,0,1},0,4,2,0,32,1,ray)&&ray.alpha>0&&ray.alpha<1&&ray.radiance.x>0);
     check(f.march({0,0,-2},{0,0,1},0,1,2,0,32,1,ray)&&ray.alpha==0);
     check(f.compile(examples::fire()));
@@ -212,7 +212,7 @@ int main(){
                 check(std::abs(xx)<bounds.y&&std::abs(zz)<bounds.z);
         }
     }
-    using namespace aiverse::spectra::volume::render_shaders;
+    using namespace nemi::spectra::volume::render_shaders;
     check(kFunctionalMetalSource.find("device const float4* cells [[buffer(0)]]")!=std::string::npos);
     check(kFunctionalGLSLSource.find("float4 cells[];")!=std::string::npos);
     check(kFunctionalGLSLSource.find("MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){")!=std::string::npos);
@@ -406,7 +406,7 @@ int main(){
     check(absorbOptics.compile(absorber));
     check(compileGpuProgram(absorber,1,0,program)&&program.transportReaction.w==1);
     Lighting ambientOnly;ambientOnly.ambient={1,1,1};
-    aiverse::spectra::volume::RayResult absorbed,scattered;
+    nemi::spectra::volume::RayResult absorbed,scattered;
     check(absorbOptics.march({0,0,-2},{0,0,1},0,4,1,0,64,2,absorbed,ambientOnly));
     check(absorbed.alpha>0&&absorbed.radiance.x==0);
     absorber.transport.sootAbsorption=0;check(legacyOptics.compile(absorber));

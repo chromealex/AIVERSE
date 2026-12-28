@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 
 constexpr int kFramesInFlight = 2;
 constexpr size_t kUniformRange = 4096;   // Device::maxUniformBytes: one descriptor range per uniform slot
@@ -221,7 +221,7 @@ struct FrameSlot {
     VkBuffer uniforms = VK_NULL_HANDLE;
     Allocation uniformAlloc;
     size_t uniformSize = 0, uniformOffset = 0;
-    // AIVERSE_VK_GPU_TIMING: GPU timestamps of this slot's frame (labels per query)
+    // NEMI_VK_GPU_TIMING: GPU timestamps of this slot's frame (labels per query)
     VkQueryPool timing = VK_NULL_HANDLE;
     uint32_t timingCount = 0;
     std::vector<std::string> timingLabels;   // one per query, "" = frame start
@@ -312,8 +312,8 @@ public:
     SamplerHandle createSampler(const SamplerDesc& desc) override;
     void destroySampler(SamplerHandle h) override;
     bool bindTextureView(int slot, TextureViewHandle view, SamplerHandle sampler = {}) override;
-    // Host GLSL defines (as the GL backend): GameClient's mobile switches (AIVERSE_HW_SHADOW,
-    // AIVERSE_NO_LIGHT_GRID) reach the SPIR-V programs too. Set before the pipelines that read them.
+    // Host GLSL defines (as the GL backend): GameClient's mobile switches (NEMI_HW_SHADOW,
+    // NEMI_NO_LIGHT_GRID) reach the SPIR-V programs too. Set before the pipelines that read them.
     void setGlslPrelude(const std::string& defines) override { glslPrelude_ = defines; }
     ShaderHandle createShader(const ShaderDesc& d) override;
     // GLSL -> SPIR-V on a worker thread (compileProgram is thread-safe); the job's poll on the device
@@ -331,7 +331,7 @@ public:
     }
     PipelineBuildStats pipelineBuildStats() const override { return buildStats_; }
     // Persistent VkPipelineCache + SPIR-V program cache folder (createVulkanDevice sets a per-user
-    // default for windowed desktop devices; AIVERSE_VK_CACHE_DIR overrides, "off" disables).
+    // default for windowed desktop devices; NEMI_VK_CACHE_DIR overrides, "off" disables).
     void setPipelineCacheDirectory(const std::string& dir) { cacheDir_ = dir; }
     bool copyColor(TextureHandle from, TextureHandle to) override;
     bool readTextureAsync(TextureHandle, TextureReadbackDesc, TextureReadFn) override;
@@ -434,7 +434,7 @@ public:
 private:
     // VkRayTracing.cpp
     // Before vkCreateDevice: when every required extension/feature is present (and
-    // AIVERSE_VK_RAYTRACING is not 0) appends the extensions and returns the feature chain.
+    // NEMI_VK_RAYTRACING is not 0) appends the extensions and returns the feature chain.
     const void* prepareRayTracing(const std::vector<VkExtensionProperties>& available,
                                   std::vector<const char*>& extensions);
     void finishRayTracing();   // after vkCreateDevice: functions, limits, DeviceInfo flags
@@ -610,8 +610,8 @@ private:
     int rotatePresent_ = 0;
     // Pass invariants used by resource admission and depth readback.
     static constexpr bool narrowDeps_ = false, depthStore_ = true;
-    bool gpuTiming_ = false; // AIVERSE_VK_GPU_TIMING=1 logs timing every 120 frames
-    int timingPassIndex_ = 0;   // AIVERSE_VK_GPU_TIMING: ordinal of the next ended pass in this frame
+    bool gpuTiming_ = false; // NEMI_VK_GPU_TIMING=1 logs timing every 120 frames
+    int timingPassIndex_ = 0;   // NEMI_VK_GPU_TIMING: ordinal of the next ended pass in this frame
     std::string glslPrelude_;   // setGlslPrelude: host #defines put in front of every graphics shader
     bool preUploadAllowed_ = false;   // updateTexture() inside a pass: upload via the pre-frame buffer
     double timestampNs_ = 1.0;
@@ -753,4 +753,4 @@ private:
     std::vector<uint8_t> computeUniforms_;
 };
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

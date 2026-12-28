@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 // Units: metres, seconds, radians, newton-seconds. +Y up. position = the feet (capsule bottom).
 struct CharacterParams {
     float radius = 0.35f;

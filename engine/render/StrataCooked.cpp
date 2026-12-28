@@ -10,7 +10,7 @@
 #include <sstream>
 #include <type_traits>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 
 constexpr char kMagic[8] = {'S', 'T', 'R', 'A', 'T', 'A', 'C', 'K'};
@@ -434,4 +434,4 @@ bool writeCookedAsset(const std::string& path, const ModelAsset& asset,
     return true;
 }
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

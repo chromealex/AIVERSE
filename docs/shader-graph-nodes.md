@@ -1,6 +1,6 @@
 # Shader Graph: каталог нод и вершинный этап
 
-В каталоге AIVERSE **103 операции**. Формат ассетов остаётся `version: 1`, старые
+В каталоге Nemi **103 операции**. Формат ассетов остаётся `version: 1`, старые
 графы продолжают загружаться. Реальный каталог доступен через `shader_graph_catalog`:
 для каждой операции возвращаются `id`, количество `inputs`, список `domains` и
 `vertex` — допустима ли операция на пути к вершинному выходу.
@@ -170,7 +170,7 @@ MaterialQuality; по умолчанию low для совместимости. 
   голубого к розовому по нормализованному возрасту, с исходной прозрачностью.
 
 Сохранение/применение — как в [руководстве агента](shader-graph-agents.md).
-CPU-тест: `aiverse_shader_graph_tests`. GPU: `tests/shader_graph/editor_smoke.py`
+CPU-тест: `nemi_shader_graph_tests`. GPU: `tests/shader_graph/editor_smoke.py`
 с `--port`, `--texture textures/test.png` (реальный файл в тестовом проекте) и
 `--screenshots`. Проверка синтаксиса обеих версий GLSL:
 `tests/shader_graph/validate_glsl.py --port PORT`, нужен `glslangValidator`.

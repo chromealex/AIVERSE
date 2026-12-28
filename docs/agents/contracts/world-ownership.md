@@ -1,21 +1,21 @@
-# AIVERSE mandatory world-ownership rules
+# Nemi mandatory world-ownership rules
 
 Extracted verbatim from the previous root AGENTS.md; original section numbering and repository-root-relative paths remain intentional. Follow cross-references via the root routing table. These rules are binding, not optional guidance.
 
 ## Terra-first game creation (user policy, 2026-11-20)
 
-For every new game and environment task, read `skills/workflow/aiverse-terra-first/SKILL.md`.
+For every new game and environment task, read `skills/workflow/nemi-terra-first/SKILL.md`.
 Use TerraWeave terrain/Arbor/Flora/rocks and existing companion owners first; write
 custom project code only for a verified missing capability. Configure or adapt existing
 native APIs before introducing a second procedural generator. This is capability routing,
 not a mandate to add terrain to UI-only/indoor/2D games or overwrite authored worlds.
-Vegetation recipes: `skills/world/aiverse-terra-vegetation/SKILL.md`. Distinguish exported
+Vegetation recipes: `skills/world/nemi-terra-vegetation/SKILL.md`. Distinguish exported
 assets from live native terrain/streaming/ecology/physics and record actual verification.
 
 ## Water ownership for all new worlds (user policy, 2026-11-20)
 
 All new water uses NEREID: rivers, lakes, sea/ocean, flow and water interactions.
-Read `skills/gameplay/aiverse-nereid-water/SKILL.md`. Do not substitute static PBR
+Read `skills/gameplay/nemi-nereid-water/SKILL.md`. Do not substitute static PBR
 planes or scene-local wave solvers. All terrain and vegetation use TerraWeave first.
 Together these are the required environment foundation for games and showcases.
 Add missing host adapters through the native shared systems. Preserve existing
@@ -26,15 +26,15 @@ retain sky/weather/VFX ownership rather than duplicating them in Terra or NEREID
 ## City block authoring
 
 For plazas, courtyards, planting beds and street furniture, read
-`skills/world/aiverse-city-blocks/SKILL.md`. Resolve curb elevations from the road renderer's
+`skills/world/nemi-city-blocks/SKILL.md`. Resolve curb elevations from the road renderer's
 units and support surfaces; keep soil inside planter walls. Project generators and assets
 stay in the game's repository. Workflow ownership: city-blocks task; additive catalog routing.
 
 ## Rigid-body physics
 
 For Box3D collisions, sensors, queries, joints, motors or detachable assemblies, read
-`skills/gameplay/aiverse-physics/SKILL.md` before writing an adapter. Reuse the optional
-`AIVERSE::physics` target; distinguish its fixed-manifest JSON wrapper from the direct
+`skills/gameplay/nemi-physics/SKILL.md` before writing an adapter. Reuse the optional
+`NEMI::physics` target; distinguish its fixed-manifest JSON wrapper from the direct
 C API. Copy transient events before mutations, wake reactivated joints, and validate
 real contacts. Physics needs an explicit host and never feeds float state into RTS
 Fixed lockstep implicitly. Deterministic vehicle/interaction policies retain their

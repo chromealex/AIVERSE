@@ -5,7 +5,7 @@
   "defaults": { "usage": "This identifier will be used to deliver personalized ads to you.", "prompt": "manual", "delay": 1 },
   "ios": {
     "sources": ["ios/*.mm"],
-    "classes": { "att": "AiverseAttPlugin" },
+    "classes": { "att": "NemiAttPlugin" },
     "frameworks": ["AppTrackingTransparency", "AdSupport"],
     "plist": ["<key>NSUserTrackingUsageDescription</key><string>${usage}</string>"]
   }

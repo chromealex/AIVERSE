@@ -3,7 +3,7 @@
 #include "engine/data/Json.h"
 #include "engine/data/JsonCompose.h"
 #include <functional>
-namespace aiverse::voxelgame {
+namespace nemi::voxelgame {
 struct Project{Json manifest,rules,map;};
 using Reader=std::function<bool(const std::string&,std::string&)>;
 inline Project readProject(const Reader& read){

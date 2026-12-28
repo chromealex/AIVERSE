@@ -9,8 +9,8 @@
 #include <cstdio>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 static void check(bool value, const std::string& why) { if (!value) throw std::runtime_error(why); }
 static PrismaEffect parse(const char* json) { return parsePrismaEffect(Json::parse(json), true); }
 

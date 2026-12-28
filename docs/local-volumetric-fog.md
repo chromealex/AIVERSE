@@ -11,10 +11,10 @@ Call after `Prisma::configure`, on the renderer thread between submissions:
 
 ```cpp
 #include "engine/render/Prisma.h"
-using namespace aiverse::render;
+using namespace nemi::render;
 
 // Host already owns/initializes Prisma and passes it to Renderer3D.
-post.configure(aiverse::Json::parse(R"({"hdr":"on"})"), {});
+post.configure(nemi::Json::parse(R"({"hdr":"on"})"), {});
 post.setQuality(PrismaQuality::High); // Medium also supported with explicit HDR
 LocalFogSettings fog;
 fog.enabled = true;
@@ -103,16 +103,16 @@ transient regions after map configure/load, from their own authored data.
 
 ## Verification
 
-`aiverse_local_fog_tests` / CTest `local_fog` checks region math, rotated OBB,
+`nemi_local_fog_tests` / CTest `local_fog` checks region math, rotated OBB,
 soft edges, reveal union, runtime movement/removal, bounded transactional updates,
 invalid input, quality gating and GPU pipeline lifetime/failure behavior. Passing
 one optional filename prefix writes the exact GLSL/MSL used by the mock device.
 
-`AIVERSE_LOCAL_FOG_TEST=off|sphere|reveal|move|obb|obb-reveal|medium|ortho|combined|behind|inside`
-in `aiverse_hdr_scene` (Metal) / `aiverse_hdr_gl` selects an opt-in real GPU fixture.
+`NEMI_LOCAL_FOG_TEST=off|sphere|reveal|move|obb|obb-reveal|medium|ortho|combined|behind|inside`
+in `nemi_hdr_scene` (Metal) / `nemi_hdr_gl` selects an opt-in real GPU fixture.
 `move` moves the reveal away on frame 3; frame 5 must match `sphere`. Full reveal
 must match `off`. `combined` enables sky/clouds and local fog together.
-Use `AIVERSE_HDR_CAPTURE=/tmp/fog.ppm` and `AIVERSE_AUDIO=off`.
+Use `NEMI_HDR_CAPTURE=/tmp/fog.ppm` and `NEMI_AUDIO=off`.
 
 The legacy `PostFx` alias forwards to `Prisma` and retains these APIs. On main,
 atmosphere/fog feed exposure metering, motion/temporal resolve and bloom.
@@ -199,7 +199,7 @@ Height is **world Y, not automatic terrain-following**: place multiple regions f
 sloped ground. Geometry occludes the fog using scene depth; no terrain/physics
 simulation dependency is introduced.
 
-`AIVERSE_LOCAL_FOG_TEST=forest|valley` selects native synthetic landscape fixtures;
+`NEMI_LOCAL_FOG_TEST=forest|valley` selects native synthetic landscape fixtures;
 `-off`, `-reveal`, `-wind` suffixes check disabled fog, full clearing and wind at 8s.
 `tests/render/FogLandscape.h` contains their explicit settings and simple geometry.
 These demonstrate density, height and occlusion, not parity with a finished game's
@@ -244,7 +244,7 @@ minimal; add weak background haze separately when the scene calls for it.
 
 ## Project configuration
 
-Studio Scene and AiverseGame read the same optional `postfx.localFog` object through Prisma::configure. A map block replaces the whole project block. Set `enabled` to false to clear it. With HDR and Medium or High quality the existing LocalFog pass integrates scattering along the depth ray. The field affects presentation only. It does not simulate transport through windows.
+Studio Scene and NemiGame read the same optional `postfx.localFog` object through Prisma::configure. A map block replaces the whole project block. Set `enabled` to false to clear it. With HDR and Medium or High quality the existing LocalFog pass integrates scattering along the depth ray. The field affects presentation only. It does not simulate transport through windows.
 
 ```json
 {"postfx":{"hdr":"on","localFog":{"enabled":true,"ambient":2.65,"volumes":[

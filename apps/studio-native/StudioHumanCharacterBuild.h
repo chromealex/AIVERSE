@@ -10,9 +10,9 @@
 #include <optional>
 #include "engine/character/vivid/HumanWardrobe.h"
 #include "engine/character/vivid/HumanLod.h"
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <sys/stat.h>
-namespace aiverse::studio {
+namespace nemi::studio {
 inline render::FileReader humanCharacterReader(const std::filesystem::path& content) {
  return [root=std::filesystem::weakly_canonical(content)](const std::string& key,std::string& out){
   namespace fs=std::filesystem;out.clear();const fs::path relative(key);if(relative.empty()||relative.is_absolute())return false;

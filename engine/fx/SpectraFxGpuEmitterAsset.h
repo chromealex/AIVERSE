@@ -9,7 +9,7 @@
 #include "../data/Json.h"
 #include "SpectraFxHybridEmitter.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 class SpectraFxGpuEmitterAsset {
 public:
@@ -297,4 +297,4 @@ private:
         dst={x,y,z};return true;
     }
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

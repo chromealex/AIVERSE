@@ -1,11 +1,11 @@
-// Light baking operations of the editor core (agent-lightbake). GPU-free part, works in aiversemcp too:
+// Light baking operations of the editor core (agent-lightbake). GPU-free part, works in nemimcp too:
 // the map's "bake" settings block and the bake folder next to the map (maps/<map>.bake, engine/bake).
 // The desktop host supplies the runtime for lightbake_bake / lightbake_status. See docs/lightbake.md.
 #pragma once
 #include "Workspace.h"
 #include "engine/bake/BakeScene.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 using LightBakeRuntimeHandler = std::function<Json(const std::string&,const Json&)>;
 void registerLightBakeRuntimeOps(Workspace& ws,const LightBakeRuntimeHandler& handler = {});
@@ -19,4 +19,4 @@ void applyLightBakeSettings(Workspace& ws,const bake::BakeSettings& settings);
 Json lightBakeInfo(const Workspace& ws);
 Json lightBakeAtlasPreview(const std::string& project,const std::string& relativeMap,const Json& params);
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

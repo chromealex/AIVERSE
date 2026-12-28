@@ -15,7 +15,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct RegionActivationQueue {
     static constexpr uint32_t kSchema=1;
@@ -272,4 +272,4 @@ public:
     }
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

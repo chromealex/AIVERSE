@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void neighborRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -78,4 +78,4 @@ inline void runNeighbor(gfx::Device& d) {
     grid.shutdown(d);
     std::cout<<"SPATIUM native GPU neighbour grid parity PASS (clamped, hashed, k-nearest)\n";
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

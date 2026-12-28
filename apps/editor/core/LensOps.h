@@ -7,7 +7,7 @@
 #include "engine/data/Json.h"
 #include <string>
 
-namespace aiverse::editor::lens {
+namespace nemi::editor::lens {
 
 // Revision of a missing cameras.json (an empty v1 scene is implied).
 inline constexpr const char* kMissingRevision = "missing";
@@ -42,4 +42,4 @@ struct SaveResult {
 SaveResult saveScene(const std::string& projectDir, const Json& scene,
                      const std::string& expectedRevision);
 
-} // namespace aiverse::editor::lens
+} // namespace nemi::editor::lens

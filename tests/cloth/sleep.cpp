@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include <cstring>
 #include <limits>
-using namespace aiverse::cloth;
+using namespace nemi::cloth;
 void check(bool b,const char* s){if(!b)throw std::runtime_error(s);}
 int main(){try{
     Settings settings;settings.cells=8;auto grid=std::make_shared<Grid>(settings);

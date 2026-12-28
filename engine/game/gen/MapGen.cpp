@@ -3,7 +3,7 @@
 #include "GenSeed.h"
 #include "engine/core/Hash.h"
 
-namespace aiverse::gen {
+namespace nemi::gen {
 
 namespace {
 
@@ -295,4 +295,4 @@ bool applyGenerate(Json& map, const game::Rules& rules, const Json& rulesJson, u
     return true;
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

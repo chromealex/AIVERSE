@@ -5,7 +5,7 @@
 #include <cmath>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 class MainCameraShake {
     struct Impulse {
         CameraShakeComponent shake;
@@ -49,4 +49,4 @@ public:
         return camera;
     }
 };
-} // namespace aiverse::game
+} // namespace nemi::game

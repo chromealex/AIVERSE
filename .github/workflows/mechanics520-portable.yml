@@ -6,7 +6,7 @@ on:
     paths:
       - '.github/workflows/mechanics520-portable.yml'
       - 'demos/mechanics520/**'
-      - 'libraries/include/aiverselib/mechanics/**'
+      - 'libraries/include/nemilib/mechanics/**'
       - 'engine/net/Rollback.*'
       - 'tests/libraries/mechanics520_*.cpp'
       - 'tests/libraries/palimpsest_tests.cpp'
@@ -46,7 +46,7 @@ jobs:
           g++ "${flags[@]}" -O2 -Werror=mismatched-new-delete -c tests/libraries/mechanics520_bench.cpp -o "$RUNNER_TEMP/bench.o"
           g++ "${flags[@]}" -fsyntax-only tests/libraries/mechanics520_project_tests.cpp
           if [[ "$RUNNER_OS" == Linux ]]; then
-            clang++ "${flags[@]}" -DAIVERSE_SOURCE_DIR='"."' -fsyntax-only tests/net_mobile/battle_tests.cpp
+            clang++ "${flags[@]}" -DNEMI_SOURCE_DIR='"."' -fsyntax-only tests/net_mobile/battle_tests.cpp
           fi
       - name: Run the eleven native exhibits in both numeric modes
         shell: bash
@@ -68,8 +68,8 @@ jobs:
             flags+=(-pthread)
           fi
           for mode in 0 1; do
-            echo "AIVERSE_NUMERIC_FLOAT=$mode"
-            g++ "${flags[@]}" -DAIVERSE_NUMERIC_FLOAT="$mode" "${src[@]}" -Wl,--gc-sections -o "lab-$mode.exe"
+            echo "NEMI_NUMERIC_FLOAT=$mode"
+            g++ "${flags[@]}" -DNEMI_NUMERIC_FLOAT="$mode" "${src[@]}" -Wl,--gc-sections -o "lab-$mode.exe"
             "./lab-$mode.exe" | tee "lab-$mode.log"
             for scene in chronos nexus polaris palimpsest oath resonance parallax forensics umbra fold glyph; do
               tr -d '\r' < "lab-$mode.log" | grep -Fx "$scene"
@@ -101,7 +101,7 @@ jobs:
             engine/gfx/gl/GfxGL.cpp engine/core/{Fixed,FixedMath}.cpp engine/spatial/CubeSphere.cpp \
             -Wl,--gc-sections -lEGL -lGLESv2 -pthread -o lab-gles
           for scene in polaris resonance umbra; do
-            AIVERSE_SPATIUM_GPU_ONLY="$scene" ./lab-gles | tee "$scene.log"
+            NEMI_SPATIUM_GPU_ONLY="$scene" ./lab-gles | tee "$scene.log"
             for mode in fixed float; do
               grep -i "^$scene $mode " "$scene.log"
             done

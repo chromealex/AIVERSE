@@ -3,8 +3,8 @@
 #include <cstdlib>
 #include <iostream>
 #include <tuple>
-using namespace aiverse::terraweave;
-using aiverse::world::Cell;
+using namespace nemi::terraweave;
+using nemi::world::Cell;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM terrain parity failure\n";std::exit(1);}}
 static bool sameRect(RectCm a,RectCm b){
     return std::tie(a.minX,a.minZ,a.maxX,a.maxZ)==std::tie(b.minX,b.minZ,b.maxX,b.maxZ);
@@ -128,7 +128,7 @@ int main(){
     const TerraStreamObserver huge{0,0,100000000,0};
     try{planner.update(std::span(&huge,1));}catch(const std::invalid_argument&){rejected=true;}
     check(rejected&&planner.pinned()==saved);
-    aiverse::spatial::BudgetedPointBuckets<2> buckets({1,1,1});
+    nemi::spatial::BudgetedPointBuckets<2> buckets({1,1,1});
     buckets.append({0,0},{0,0});buckets.append({0,0},{0,0});
     size_t visited=0;
     check(buckets.anyCandidate({0,0},[&](size_t i){++visited;return i==1;})&&visited==1);

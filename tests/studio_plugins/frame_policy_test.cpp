@@ -2,13 +2,13 @@
 #include <cstdio>
 
 int main() {
-    using aiverse::studio::studioChildFrameUrlAllowed;
+    using nemi::studio::studioChildFrameUrlAllowed;
     int failures = 0;
     auto expect = [&](bool ok, const char* what) { if (!ok) { std::printf("FAIL %s\n", what); ++failures; } };
     expect(studioChildFrameUrlAllowed("about:srcdoc"), "srcdoc frame allowed");
     expect(studioChildFrameUrlAllowed("about:blank"), "initial blank frame allowed");
     expect(!studioChildFrameUrlAllowed("about:srcdoc#x"), "decorated srcdoc refused");
-    expect(!studioChildFrameUrlAllowed("aiverse-studio://shell/index.html"), "shell in a child frame refused");
+    expect(!studioChildFrameUrlAllowed("nemi-studio://shell/index.html"), "shell in a child frame refused");
     expect(!studioChildFrameUrlAllowed("https://example.com/"), "remote page refused");
     expect(!studioChildFrameUrlAllowed("file:///x.html"), "file refused");
     expect(!studioChildFrameUrlAllowed("data:text/html,x"), "data document refused");

@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioMarkupHistory {
 public:
     static constexpr std::size_t MaxText=256u*1024u,MaxPng=8u*1024u*1024u,
@@ -170,4 +170,4 @@ private:
         return result;
     }
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

@@ -94,7 +94,7 @@
 <li><span class="n">2</span><strong>‘게임 만들기’ 마법사</strong><span>또는 MCP를 쓰는 에이전트: 레벨, 튜토리얼, 메타, 상점, 아이콘, 스플래시.</span></li>
 <li><span class="n">3</span><strong>프로젝트 = 데이터</strong><span>game.json, rules.json, levels, ui, fx, audio.</span></li>
 <li><span class="n">4</span><strong>검증 ↺</strong><span>봇이 튜토리얼과 모든 레벨을 플레이하고, 발견한 문제는 수정으로 돌아갑니다.</span></li>
-<li class="ink"><span class="n">5</span><strong>aiversebuild</strong><span>.app, Xcode, Gradle/APK, web, .exe를 명령 하나로.</span></li>
+<li class="ink"><span class="n">5</span><strong>nemibuild</strong><span>.app, Xcode, Gradle/APK, web, .exe를 명령 하나로.</span></li>
 </ol>
 </div>
 </section>
@@ -133,9 +133,9 @@
 <p style="margin:0;color:var(--muted);max-width:420px">메커닉은 데이터로 켜고 자유롭게 조합합니다. 모든 라이브러리는 결정론적이고, 테스트되었으며, 저장할 수 있고, 자기 설정을 검증합니다.</p>
 </div>
 <div class="grid genres">
-<article class="card genre"><div class="genre-top"><h3>군대, 건물, 경제</h3></div><p>데이터로 정의하는 유닛과 건물, 최대 2048² 맵에서 수천 유닛을 위한 A*/HPA*/플로 필드, 자원, 전장의 안개, 진영 사령관 AI.</p><code>템플릿 26개, aiverse-bots-commander</code></article>
+<article class="card genre"><div class="genre-top"><h3>군대, 건물, 경제</h3></div><p>데이터로 정의하는 유닛과 건물, 최대 2048² 맵에서 수천 유닛을 위한 A*/HPA*/플로 필드, 자원, 전장의 안개, 진영 사령관 AI.</p><code>템플릿 26개, nemi-bots-commander</code></article>
 <article class="card genre"><div class="genre-top"><h3>캐릭터와 네트워크 전투</h3></div><p>지연 보정이 있는 권한 서버, 최대 100명의 대형 스트리밍 월드, 반동과 탄도, 봇.</p><code>weapon-policies, match-rules</code></article>
-<article class="card genre"><div class="genre-top"><h3>탈것과 레이싱</h3></div><p>좌석이 있는 바퀴형, 궤도형, 호버, 비행 탈것; 스플라인 도로 위 코스, 출발 그리드, 체크포인트, 랩, 레이스 봇.</p><code>vehicle-controllers, aiverse-races</code></article>
+<article class="card genre"><div class="genre-top"><h3>탈것과 레이싱</h3></div><p>좌석이 있는 바퀴형, 궤도형, 호버, 비행 탈것; 스플라인 도로 위 코스, 출발 그리드, 체크포인트, 랩, 레이스 봇.</p><code>vehicle-controllers, nemi-races</code></article>
 <article class="card genre"><div class="genre-top"><h3>근접 전투</h3></div><p>히트박스, 콤보와 캔슬 구간, 회피 무적 프레임, 패리, 록온.</p><code>combat-actions, melee-combat</code></article>
 <article class="card genre"><div class="genre-top"><h3>이동과 월드</h3></div><p>코요테 타임, 점프 버퍼, 난간, 사다리, 수영; 능력 게이트와 소프트락 부재 증명.</p><code>character-locomotion, zone-graph</code></article>
 <article class="card genre"><div class="genre-top"><h3>감각과 상호작용</h3></div><p>시야 원뿔, 청각, 의심과 경보, 변장; 들기, 던지기, 로프, 문.</p><code>stealth-senses, physical-interactions</code></article>
@@ -144,7 +144,7 @@
 <article class="card genre"><div class="genre-top"><h3>퍼즐, 리듬, 스포츠</h3></div><p>소코반 규칙, 실행 취소/다시 실행과 솔버, 퍼즐 VM; 템포 맵; 볼 소유, 패스, 슛, 피리어드.</p><code>grid-puzzles, rhythm-timing, sports-rules</code></article>
 <article class="card genre"><div class="genre-top"><h3>런과 전리품</h3></div><p>시드 기반 런, 인카운터 예산, 희귀 드롭이 보장되는 전리품 테이블.</p><code>run-graph, loot-tables</code></article>
 <article class="card genre"><div class="genre-top"><h3>큰 수와 생산</h3></div><p>정확한 오프라인 진행, 다층 프레스티지, 생산 네트워크와 물류.</p><code>big-numbers, offline-production</code></article>
-<article class="card genre"><div class="genre-top"><h3>모바일 게임 메타</h3></div><p>상점, 화폐, 퀘스트, 패스, 에너지, 클랜, 토너먼트, 상자 — 모두 JSON으로.</p><code>aiverse::meta, LiveOps</code></article>
+<article class="card genre"><div class="genre-top"><h3>모바일 게임 메타</h3></div><p>상점, 화폐, 퀘스트, 패스, 에너지, 클랜, 토너먼트, 상자 — 모두 JSON으로.</p><code>nemi::meta, LiveOps</code></article>
 </div>
 <div class="card card-ink plugins" style="margin-top:20px">
 <span class="tag">나만의 메커닉</span>
@@ -186,7 +186,7 @@
 <div class="grid net-cards">
 <article class="card"><span class="tag">네트워크, 모델 1</span><h3>Rollback lockstep</h3><p>네트워크로는 명령만 오갑니다. 해시 검증이 있는 입력 롤백, 보정 스무딩, 재접속과 중도 참여.</p></article>
 <article class="card"><span class="tag">네트워크, 모델 2</span><h3>권한 서버</h3><p>클라이언트와 모든 것을 결정하는 서버: 최대 100명의 대형 스트리밍 월드와 서버의 봇.</p></article>
-<article class="card"><span class="tag">셀프 호스팅</span><h3>나만의 대전 서버</h3><p>내 컴퓨터에서 도는 aiverse_server: 암호화된 UDP와 WebSocket, 매치 티켓, 서버 핑, Elo 매치메이킹, 리플레이 기반 판정.</p></article>
+<article class="card"><span class="tag">셀프 호스팅</span><h3>나만의 대전 서버</h3><p>내 컴퓨터에서 도는 nemi_server: 암호화된 UDP와 WebSocket, 매치 티켓, 서버 핑, Elo 매치메이킹, 리플레이 기반 판정.</p></article>
 <article class="card meta"><span class="tag">메타, LiveOps</span><h3>메타 서비스</h3><p>상점, 화폐, 퀘스트, 패스, 에너지, 리더보드, 채팅, 친구와 클랜, 토너먼트 — JSON으로, 자체 백엔드와 완성된 클라이언트까지.</p></article>
 </div>
 </div>
@@ -212,7 +212,7 @@
 <div class="wrap" style="padding:100px 32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr));gap:48px">
 <div style="display:flex;flex-direction:column;gap:20px">
 <h2 style="font:600 36px/1.15 var(--display)">여섯 플랫폼. 명령 하나.</h2>
-<p style="margin:0;font-size:17px;color:var(--text-2)">aiversebuild는 빌드에 서명하고, 아이콘과 스플래시 화면을 만들고, 게임이 고른 플러그인만 포함합니다.</p>
+<p style="margin:0;font-size:17px;color:var(--text-2)">nemibuild는 빌드에 서명하고, 아이콘과 스플래시 화면을 만들고, 게임이 고른 플러그인만 포함합니다.</p>
 <div class="platforms"><span>iOS</span><span>Android</span><span>Web</span><span>Windows</span><span>macOS</span><span>Linux</span></div>
 </div>
 <div style="display:flex;flex-direction:column;gap:16px">
@@ -229,7 +229,7 @@
 <pre>./studio_mac.command</pre>
 <span style="font-size:14px;color:var(--muted)">컴파일하고 싶지 않다면 <a href="{{L}}releases">빌드된 에디터를 내려받으세요</a>.</span></div>
 <div><span class="tag">02 — 게임 만들기</span><div class="box">허브에서 <strong>Make a game</strong>을 누르거나 템플릿으로 프로젝트를 만드세요. Game 창에서 바로 봇과 대전할 수 있습니다.</div></div>
-<div><span class="tag">03 — 에이전트 연결</span><div class="box accent">에디터의 <strong>Agent</strong> 창에 완성된 aiversemcp 설정이 표시됩니다. Claude Code나 다른 MCP 클라이언트에 붙여 넣으세요.</div></div>
+<div><span class="tag">03 — 에이전트 연결</span><div class="box accent">에디터의 <strong>Agent</strong> 창에 완성된 nemimcp 설정이 표시됩니다. Claude Code나 다른 MCP 클라이언트에 붙여 넣으세요.</div></div>
 </div>
 </section>
 </main>

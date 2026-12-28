@@ -6,7 +6,7 @@
 #include "engine/gfx/VirtualTextureFeedback.h"
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct alignas(16) LocalShadowFeedbackUniforms {
     mat4 inverseViewProj;
     float4 source{},grid{},control{}; // width,height,clip convention,flipY; grid; count,phase
@@ -80,7 +80,7 @@ layout(location=0) out vec4 outFeedback;
 #define LFB_FINITE(v) (!any(isnan(v))&&!any(isinf(v)))
 #define LFB_DEPTH(uv) texelFetch(tex0,ivec2(vec2((uv).x,source.w>.5?1.0-(uv).y:(uv).y)*source.xy),0).r
 #define LFB_RETURN(v) {outFeedback=(v);return;}
-#define LFB_ENCODE(v) aiverseEncodeFeedback(v)
+#define LFB_ENCODE(v) nemiEncodeFeedback(v)
 #define LFB_PROJECTION(i) projections[i]
 #define LFB_LAYER(i) layers[i].x
 )";
@@ -99,7 +99,7 @@ using namespace metal;
 #define LFB_FINITE(v) all(isfinite(v))
 #define LFB_DEPTH(uv) tex0.sample(nearestDepth,float2((uv).x,source.w>.5?1.0-(uv).y:(uv).y))
 #define LFB_RETURN(v) return (v)
-#define LFB_ENCODE(v) aiverse_encode_feedback(v)
+#define LFB_ENCODE(v) nemi_encode_feedback(v)
 #define LFB_PROJECTION(i) u.projections[i]
 #define LFB_LAYER(i) u.layers[i].x
 struct U0 {
@@ -123,4 +123,4 @@ fragment float4 fs_main(Out in [[stage_in]],constant U0& u [[buffer(1)]],depth2d
     s+=body;s+="}\n";return s;
 }
 }
-} // namespace aiverse::render
+} // namespace nemi::render

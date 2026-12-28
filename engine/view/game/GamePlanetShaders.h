@@ -21,17 +21,17 @@
 #include "../../render/Shaders.h"
 #include "../FogStyle.h"
 
-namespace aiverse::game::shaders {
+namespace nemi::game::shaders {
 
-#define AIVERSE_PLANET_GLSL_U0 \
+#define NEMI_PLANET_GLSL_U0 \
     "layout(std140) uniform U0 { mat4 p_model; vec4 p_morph; vec4 p_body; vec4 p_opts; vec4 p_scale; vec4 p_tint[4];\n" \
     "  vec4 p_cliff; vec4 p_cliffTint; vec4 p_water; vec4 p_fog; vec4 p_fogColor; vec4 p_atmo; vec4 p_sun; vec4 p_bakeST; vec4 p_bakeInfo; vec4 p_detail; vec4 p_rock; vec4 p_wave; vec4 p_swell; vec4 p_fs[7]; };\n"
-#define AIVERSE_PLANET_MSL_U0 \
+#define NEMI_PLANET_MSL_U0 \
     "struct PU0 { float4x4 model; float4 morph; float4 body; float4 opts; float4 scale; float4 tint[4];\n" \
     "  float4 cliff; float4 cliffTint; float4 water; float4 fog; float4 fogColor; float4 atmo; float4 sun; float4 bakeST; float4 bakeInfo; float4 detail; float4 rock; float4 wave; float4 swell; float4 fs[7]; };\n"
 
-AIVERSE_WEB_SHADER_SOURCE(kPlanetVS,
-    AIVERSE_PLANET_GLSL_U0 AIVERSE_NEREID_SWELL("vec3","vec4") AIVERSE_GLSL_FRAME
+NEMI_WEB_SHADER_SOURCE(kPlanetVS,
+    NEMI_PLANET_GLSL_U0 NEMI_NEREID_SWELL("vec3","vec4") NEMI_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec3 a_nrm;
@@ -77,10 +77,10 @@ void main() {
 }
 )");
 
-AIVERSE_WEB_SHADER_SOURCE(kPlanetFS,
+NEMI_WEB_SHADER_SOURCE(kPlanetFS,
     "#ifndef PLANET_AO_REPLAY\n#define PLANET_AO_REPLAY 0\n#endif\n"
-    AIVERSE_PLANET_GLSL_U0 AIVERSE_NEREID_SWELL("vec3","vec4") AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_NEREID_WAVES
-    AIVERSE_FOG_STYLE_GLSL
+    NEMI_PLANET_GLSL_U0 NEMI_NEREID_SWELL("vec3","vec4") NEMI_GLSL_FRAME NEMI_GLSL_SHADOW NEMI_GLSL_LIGHTS NEMI_GLSL_NEREID_WAVES
+    NEMI_FOG_STYLE_GLSL
     R"(
 uniform mediump sampler2D tex2;
 uniform sampler2D tex5;
@@ -194,8 +194,8 @@ void main() {
         vec2 uv = v_uv;
         if (p_fogColor.w > 0.5) uv = (floor(uv * p_fog.zw) + 0.5) / p_fog.zw;
         float v = texture(tex2, uv).r;
-        outc = aiverseFogGrade(outc, v, p_fs[0], p_fs[1], p_fs[2], p_fs[3], p_fs[4], p_fs[5], p_fs[6]);   // FogStyle.h
-        vec4 fcv = aiverseFogCover(v, uv * p_fog.zw, gl_FragCoord.xy, true, p_fs[0], p_fs[1], p_fs[2], p_fs[3], p_fs[4], p_fs[5], p_fs[6]);
+        outc = nemiFogGrade(outc, v, p_fs[0], p_fs[1], p_fs[2], p_fs[3], p_fs[4], p_fs[5], p_fs[6]);   // FogStyle.h
+        vec4 fcv = nemiFogCover(v, uv * p_fog.zw, gl_FragCoord.xy, true, p_fs[0], p_fs[1], p_fs[2], p_fs[3], p_fs[4], p_fs[5], p_fs[6]);
         float a = fcv.a;
         outc = mix(outc, fcv.rgb, a);
         alpha = mix(alpha, 1.0, a);
@@ -203,7 +203,7 @@ void main() {
     o_color = vec4(outc, alpha);
 #if PLANET_AO_REPLAY
     o_surface=vec4(0.0);o_indirectDiffuse=vec4(0.0,0.0,0.0,-1.0);
-    if(AIVERSE_HDR!=0&&!ocean&&p_opts.z<=0.5){
+    if(NEMI_HDR!=0&&!ocean&&p_opts.z<=0.5){
         // Ambient diffuse ONLY, through the same linear fog/haze attenuation.
         // Keep sun, dynamic lights, specular and the artistic rim unchanged.
         vec3 diffuse=base*amb*exp(-dist*u_fog.w)*(1.0-(1.0-exp(-dist*p_opts.w))*0.6);
@@ -216,13 +216,13 @@ void main() {
 }
 )");
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 // WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
 inline constexpr const char* kPlanetMSL = "";
 #else
 inline const char* kPlanetMSL =
-    "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_PLANET_MSL_U0 AIVERSE_NEREID_SWELL("float3","float4") AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_NEREID_WAVES
-    AIVERSE_FOG_STYLE_MSL
+    "#include <metal_stdlib>\nusing namespace metal;\n" NEMI_PLANET_MSL_U0 NEMI_NEREID_SWELL("float3","float4") NEMI_MSL_FRAME NEMI_MSL_SHADOW NEMI_MSL_LIGHTS NEMI_MSL_NEREID_WAVES
+    NEMI_FOG_STYLE_MSL
     R"(
 struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float4 col [[attribute(2)]]; float3 morph [[attribute(3)]];
              float2 uv [[attribute(4)]]; float4 splat [[attribute(5)]];
@@ -364,15 +364,15 @@ fragment float4 fs_main(
         float2 uv = in.uv;
         if (u.fogColor.w > 0.5) uv = (floor(uv * u.fog.zw) + 0.5) / u.fog.zw;
         float v = tex2.sample(s2, uv).r;
-        outc = aiverseFogGrade(outc, v, u.fs[0], u.fs[1], u.fs[2], u.fs[3], u.fs[4], u.fs[5], u.fs[6]);   // FogStyle.h
-        float4 fcv = aiverseFogCover(v, uv * u.fog.zw, in.pos.xy, true, u.fs[0], u.fs[1], u.fs[2], u.fs[3], u.fs[4], u.fs[5], u.fs[6]);
+        outc = nemiFogGrade(outc, v, u.fs[0], u.fs[1], u.fs[2], u.fs[3], u.fs[4], u.fs[5], u.fs[6]);   // FogStyle.h
+        float4 fcv = nemiFogCover(v, uv * u.fog.zw, in.pos.xy, true, u.fs[0], u.fs[1], u.fs[2], u.fs[3], u.fs[4], u.fs[5], u.fs[6]);
         float a = fcv.a;
         outc = mix(outc, fcv.rgb, a);
         alpha = mix(alpha, 1.0, a);
     }
     #if PLANET_AO_REPLAY
     PlanetAoOut result{float4(outc,alpha),float4(0.0f),float4(0.0f,0.0f,0.0f,-1.0f)};
-    if(AIVERSE_HDR!=0&&!ocean&&u.opts.z<=0.5f){
+    if(NEMI_HDR!=0&&!ocean&&u.opts.z<=0.5f){
         float3 diffuse=base*amb*exp(-dist*f.fog.w)*(1.0f-(1.0f-exp(-dist*u.opts.w))*0.6f);
         if(all(diffuse>=float3(0.0f))&&all(diffuse<=float3(65504.0f))&&all(diffuse<=outc)){
             result.surface=float4(planetOct(n),0.8f,0.0f);
@@ -393,11 +393,11 @@ fragment float4 fs_main(
 //            vec4 starColor (rgb, w intensity)
 //   U0 atmo: mat4 model (unit sphere -> world); vec4 body (xyz centre, w planet radius); vec4 shell (x outer radius,
 //            y strength); vec4 color (rgb); vec4 sun (xyz direction to the star)
-#define AIVERSE_SKY_GLSL_U0 "layout(std140) uniform U0 { mat4 s_inv; vec4 s_eye; vec4 s_star; vec4 s_starColor; };\n"
-#define AIVERSE_ATMO_GLSL_U0 "layout(std140) uniform U0 { mat4 a_model; vec4 a_body; vec4 a_shell; vec4 a_color; vec4 a_sun; };\n"
+#define NEMI_SKY_GLSL_U0 "layout(std140) uniform U0 { mat4 s_inv; vec4 s_eye; vec4 s_star; vec4 s_starColor; };\n"
+#define NEMI_ATMO_GLSL_U0 "layout(std140) uniform U0 { mat4 a_model; vec4 a_body; vec4 a_shell; vec4 a_color; vec4 a_sun; };\n"
 
-AIVERSE_WEB_SHADER_SOURCE(kSkyVS,
-    AIVERSE_SKY_GLSL_U0
+NEMI_WEB_SHADER_SOURCE(kSkyVS,
+    NEMI_SKY_GLSL_U0
     R"(
 out vec2 v_ndc;
 void main() {
@@ -407,8 +407,8 @@ void main() {
 }
 )");
 
-AIVERSE_WEB_SHADER_SOURCE(kSkyFS,
-    AIVERSE_SKY_GLSL_U0
+NEMI_WEB_SHADER_SOURCE(kSkyFS,
+    NEMI_SKY_GLSL_U0
     R"(
 in vec2 v_ndc;
 out vec4 o_color;
@@ -432,11 +432,11 @@ void main() {
     col += starLayer(d, 180.0, 0.05 * s_eye.w) * 0.7;
     float g = max(dot(d, normalize(s_star.xyz)), 0.0);
     col += s_starColor.rgb * s_starColor.w * (pow(g, s_star.w) * 0.6 + pow(g, s_star.w * 12.0) * 2.0);
-    o_color = vec4(rtsEncodeScene(AIVERSE_HDR != 0 ? col : clamp(col, 0.0, 1.0)), 1.0);
+    o_color = vec4(rtsEncodeScene(NEMI_HDR != 0 ? col : clamp(col, 0.0, 1.0)), 1.0);
 }
 )");
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 // WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
 inline constexpr const char* kSkyMSL = "";
 #else
@@ -472,13 +472,13 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]]) {
     col += starLayer(d, 180.0, 0.05 * u.eye.w) * 0.7;
     float g = max(dot(d, normalize(u.star.xyz)), 0.0);
     col += u.starColor.rgb * u.starColor.w * (pow(g, u.star.w) * 0.6 + pow(g, u.star.w * 12.0) * 2.0);
-    return float4(rtsEncodeScene(AIVERSE_HDR != 0 ? col : clamp(col, 0.0, 1.0)), 1.0);
+    return float4(rtsEncodeScene(NEMI_HDR != 0 ? col : clamp(col, 0.0, 1.0)), 1.0);
 }
 )";
 #endif
 
-AIVERSE_WEB_SHADER_SOURCE(kAtmoVS,
-    AIVERSE_ATMO_GLSL_U0 AIVERSE_GLSL_FRAME
+NEMI_WEB_SHADER_SOURCE(kAtmoVS,
+    NEMI_ATMO_GLSL_U0 NEMI_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
 out vec3 v_wpos;
@@ -491,8 +491,8 @@ void main() {
 
 // Optical depth of the view ray through the shell, minus the part hidden by the planet; lit by the
 // star (forward scattering towards the star, a thin bright terminator ring).
-AIVERSE_WEB_SHADER_SOURCE(kAtmoFS,
-    AIVERSE_ATMO_GLSL_U0 AIVERSE_GLSL_FRAME
+NEMI_WEB_SHADER_SOURCE(kAtmoFS,
+    NEMI_ATMO_GLSL_U0 NEMI_GLSL_FRAME
     R"(
 in vec3 v_wpos;
 out vec4 o_color;
@@ -519,13 +519,13 @@ void main() {
 }
 )");
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 // WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
 inline constexpr const char* kAtmoMSL = "";
 #else
 inline const char* kAtmoMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
-    "struct AU0 { float4x4 model; float4 body; float4 shell; float4 color; float4 sun; };\n" AIVERSE_MSL_FRAME
+    "struct AU0 { float4x4 model; float4 body; float4 shell; float4 color; float4 sun; };\n" NEMI_MSL_FRAME
     R"(
 struct VIn { float3 pos [[attribute(0)]]; };
 struct VOut { float4 pos [[position]]; float3 wpos; };
@@ -560,4 +560,4 @@ fragment float4 fs_main(VOut in [[stage_in]], constant AU0& u [[buffer(1)]], con
 )";
 #endif
 
-} // namespace aiverse::game::shaders
+} // namespace nemi::game::shaders

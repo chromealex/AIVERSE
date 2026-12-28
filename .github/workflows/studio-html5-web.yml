@@ -1,4 +1,4 @@
-name: AIVERSE HTML5 Studio checks
+name: Nemi HTML5 Studio checks
 on:
   push:
     branches: [feature/studio-html5, feature/aiv20261124_texture_graph_gpu_slots, feature/studio-preview-sessions]
@@ -98,15 +98,15 @@ jobs:
         run: |
           cmake -S . -B build/studio-native-ci \
             -DCMAKE_BUILD_TYPE=Debug \
-            -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_CLIENT_BUNDLE_CONTENT=OFF \
-            -DAIVERSE_BUILD_TOOLS=ON \
-            -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_BUILD_STUDIO_HTML5=ON
+            -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_CLIENT=ON -DNEMI_CLIENT_BUNDLE_CONTENT=OFF \
+            -DNEMI_BUILD_TOOLS=ON \
+            -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_BUILD_STUDIO_HTML5=ON
       - name: Compile Metal host and native contracts
         run: |
           cmake --build build/studio-native-ci \
-            --target aiverse_studio aiversemcp aiverse_studio_owner_history_tests aiverse_studio_content_tests aiverse_studio_asset_catalog_tests aiverse_studio_asset_transfer_tests aiverse_studio_move_journal_tests aiverse_studio_visual_picking_tests aiverse_studio_model_picking_tests aiverse_studio_session_tests aiverse_studio_lighting_validation_tests aiverse_studio_material_validation_tests aiverse_studio_pbr_adapter_tests aiverse_studio_shader_graph_name_tests aiverse_studio_shader_graph_draft_tests aiverse_studio_light_preview_math_tests aiverse_studio_authored_lights_tests aiverse_studio_fps_lighting_contract_tests aiverse_studio_fps_lighting_document_tests aiverse_studio_scene_nodes_tests aiverse_studio_document_visuals_tests aiverse_studio_viewport_layout_tests aiverse_studio_terrain_tests aiverse_studio_render_lighting_tests \
+            --target nemi_studio nemimcp nemi_studio_owner_history_tests nemi_studio_content_tests nemi_studio_asset_catalog_tests nemi_studio_asset_transfer_tests nemi_studio_move_journal_tests nemi_studio_visual_picking_tests nemi_studio_model_picking_tests nemi_studio_session_tests nemi_studio_lighting_validation_tests nemi_studio_material_validation_tests nemi_studio_pbr_adapter_tests nemi_studio_shader_graph_name_tests nemi_studio_shader_graph_draft_tests nemi_studio_light_preview_math_tests nemi_studio_authored_lights_tests nemi_studio_fps_lighting_contract_tests nemi_studio_fps_lighting_document_tests nemi_studio_scene_nodes_tests nemi_studio_document_visuals_tests nemi_studio_viewport_layout_tests nemi_studio_terrain_tests nemi_studio_render_lighting_tests \
             --parallel 3
       # studio_metal_lighting is left out: it opens an NSWindow and needs a Metal device.
       - name: Run native contract tests
@@ -115,7 +115,7 @@ jobs:
       - name: Compile Preview Sessions and InputFlow contracts
         run: |
           cmake --build build/studio-native-ci \
-            --target aiverse_studio_preview_sessions_tests aiverse_studio_preview_readback_tests aiverse_studio_preview_map_scope_tests aiverse_studio_preview_asset_audit_tests aiverse_studio_preview_asset_versions_tests aiverse_studio_preview_installed_package_tests aiverse_studio_preview_package_scopes_tests aiverse_studio_preview_web_owners_tests aiverse_studio_preview_input_tests aiverse_studio_scene_shortcut_input_tests aiverse_studio_scene_edit_input_tests aiverse_studio_scene_navigation_input_tests aiverse_studio_scene_capture_generation_tests \
+            --target nemi_studio_preview_sessions_tests nemi_studio_preview_readback_tests nemi_studio_preview_map_scope_tests nemi_studio_preview_asset_audit_tests nemi_studio_preview_asset_versions_tests nemi_studio_preview_installed_package_tests nemi_studio_preview_package_scopes_tests nemi_studio_preview_web_owners_tests nemi_studio_preview_input_tests nemi_studio_scene_shortcut_input_tests nemi_studio_scene_edit_input_tests nemi_studio_scene_navigation_input_tests nemi_studio_scene_capture_generation_tests \
             --parallel 3
       - name: Run required non-GPU Preview contracts
         run: |
@@ -150,9 +150,9 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
       - name: Configure Studio (Visual Studio 2022, x64)
-        run: cmake -S . -B build/studio-windows-ci -G "Visual Studio 17 2022" -A x64 -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_BUILD_CLIENT=ON -DAIVERSE_CLIENT_BUNDLE_CONTENT=OFF -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_STUDIO_HTML5=ON
-      - name: Build AiverseStudio.exe and the session contract
-        run: cmake --build build/studio-windows-ci --config Release --target aiverse_studio aiversemcp aiverse_studio_owner_history_tests aiverse_studio_session_tests aiverse_studio_asset_transfer_tests aiverse_studio_move_journal_tests aiverse_studio_win_device_overlay_tests aiverse_studio_game_surface_tests --parallel 4
+        run: cmake -S . -B build/studio-windows-ci -G "Visual Studio 17 2022" -A x64 -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=ON -DNEMI_BUILD_CLIENT=ON -DNEMI_CLIENT_BUNDLE_CONTENT=OFF -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_STUDIO_HTML5=ON
+      - name: Build NemiStudio.exe and the session contract
+        run: cmake --build build/studio-windows-ci --config Release --target nemi_studio nemimcp nemi_studio_owner_history_tests nemi_studio_session_tests nemi_studio_asset_transfer_tests nemi_studio_move_journal_tests nemi_studio_win_device_overlay_tests nemi_studio_game_surface_tests --parallel 4
       - name: Studio session contract (Windows)
         run: ctest --test-dir build/studio-windows-ci -C Release --output-on-failure --no-tests=error -R "^studio_(session|asset_transfers|move_journal|owner_history|mcp_registry|win_device_overlay|game_surface)$"
       - name: Launch the staged Studio distribution and open a project
@@ -161,5 +161,5 @@ jobs:
         run: ./apps/studio-native/tests/stage_windows_launch.ps1 -OutputDirectory build/studio-windows-ci/apps/studio-native/Release
       - uses: actions/upload-artifact@v4
         with:
-          name: aiverse-studio-windows
+          name: nemi-studio-windows
           path: ${{ runner.temp }}/Studio distribution/

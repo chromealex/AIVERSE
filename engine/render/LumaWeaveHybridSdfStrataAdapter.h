@@ -2,7 +2,7 @@
 #include "StrataBuilder.h"
 #include "LumaWeaveHybridSdfClusterProvider.h"
 #include <cstring>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Transform maps source vertices to region-local metres. Certificate callback
 // returns a conservative two-sided error in metres, not raster geometricError.
 // CPU index payload must be retained or restored by the archive owner.

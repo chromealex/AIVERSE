@@ -7,7 +7,7 @@
 #include "engine/render/ModelVertexStreamOverride.h"
 #include "engine/core/SceneRows.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 class ObjectDeformationCache {
     using Shape=std::shared_ptr<const DeformationShape>;
     struct Entry {
@@ -114,4 +114,4 @@ public:
         }
     }
 };
-} // namespace aiverse::game
+} // namespace nemi::game

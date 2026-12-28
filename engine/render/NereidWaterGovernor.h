@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <map>
-namespace aiverse::render {
+namespace nemi::render {
 enum class NereidWaterTier:uint8_t {Full,Moderate,Reduced,Minimum};
 struct NereidWaterBudget {
     NereidWaterTier tier=NereidWaterTier::Full;

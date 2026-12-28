@@ -5,7 +5,7 @@
 #include <cctype>
 #include <cstdio>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 using game::CommerceOp;
 
@@ -181,4 +181,4 @@ void GameClient::commerceTop(std::vector<UiItem>& top) {
                        choices[i].career < 0 && game::commerceRefusal(*sim_, mod(), human_, choices[i].op, choices[i].premise, choices[i].value) != nullptr});
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

@@ -11,7 +11,7 @@
 // One search from the ear finds the shortest way to every cell (any angle, lazy Theta*), so a source costs one look-up and may
 // move freely. Bending around an edge costs loudness and highs by Maekawa's formula from the detour; a wall lets through
 // what its surface says. Both arrive together, the louder one gives the direction. Rays from the ear measure the room.
-// Presentation only, never simulation state: creatures hear through ECHO (libraries/include/aiverselib/world/EchoEcs.h).
+// Presentation only, never simulation state: creatures hear through ECHO (libraries/include/nemilib/world/EchoEcs.h).
 //
 // GPU-TWIN: exempt — the audio thread needs the answer on the CPU, and the search is a priority queue with one small front.
 #pragma once
@@ -22,7 +22,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 using SoundPoint = std::array<float, 3>;
 
@@ -111,4 +111,4 @@ private:
     float reach_ = 60;
 };
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

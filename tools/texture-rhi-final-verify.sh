@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# AIVERSE Texture RHI native macOS one-shot validation.
+# Nemi Texture RHI native macOS one-shot validation.
 # Verify a clean main or feature checkout at an explicit revision.
 # bash tools/texture-rhi-final-verify.sh --build-root PATH [--expected-ref REF] [--full-engine] [--jobs N]
 # GPU tests are always separate processes and run sequentially.
 set -euo pipefail
 JOBS=4
 FULL_ENGINE=0
-BUILD_ROOT="${AIVERSE_TEXTURE_FINAL_BUILD_ROOT:-}"
+BUILD_ROOT="${NEMI_TEXTURE_FINAL_BUILD_ROOT:-}"
 EXPECTED_REF=HEAD
 usage() {
   echo "Usage: bash tools/texture-rhi-final-verify.sh --build-root ABSOLUTE_PATH [--expected-ref REF] [--full-engine] [--jobs N]"
@@ -81,27 +81,27 @@ run_logged() {
 printf 'HEAD=%s jobs=%s full-engine=%s\n' "$(git rev-parse HEAD)" "$JOBS" "$FULL_ENGINE"
 
 run_logged safe-configure cmake -S . -B "$SAFE" \
-  -DCMAKE_BUILD_TYPE=Debug -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_ICB_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_SEAM_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS=OFF \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_GUTTER_GPU_TESTS=OFF
+  -DCMAKE_BUILD_TYPE=Debug -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_ICB_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_SEAM_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS=OFF \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_GUTTER_GPU_TESTS=OFF
 safe_targets=(
-  aiverse_shader_graph_tests
-  aiverse_texture_contract_test aiverse_render_target_set_test
-  aiverse_ktx2_layers_test aiverse_ktx2_transcode_test
-  aiverse_texture_asset_test aiverse_hdr_texture_test
-  aiverse_exr_texture_test aiverse_dds_layers_test
-  aiverse_texture_streaming_test aiverse_texture_mip_residency_test
-  aiverse_texture_resident_streamer_test
-  aiverse_virtual_texture_pages_test aiverse_virtual_texture_page_table_test
-  aiverse_virtual_texture_streamer_test aiverse_virtual_texture_mip_pipeline_test aiverse_virtual_texture_disk_queue_test
-  aiverse_virtual_texture_file_streamer_test aiverse_virtual_texture_prefetch_test
-  aiverse_virtual_texture_feedback_test aiverse_virtual_texture_feedback_pass_test
-  aiverse_gpu_icb_material_contract_test
+  nemi_shader_graph_tests
+  nemi_texture_contract_test nemi_render_target_set_test
+  nemi_ktx2_layers_test nemi_ktx2_transcode_test
+  nemi_texture_asset_test nemi_hdr_texture_test
+  nemi_exr_texture_test nemi_dds_layers_test
+  nemi_texture_streaming_test nemi_texture_mip_residency_test
+  nemi_texture_resident_streamer_test
+  nemi_virtual_texture_pages_test nemi_virtual_texture_page_table_test
+  nemi_virtual_texture_streamer_test nemi_virtual_texture_mip_pipeline_test nemi_virtual_texture_disk_queue_test
+  nemi_virtual_texture_file_streamer_test nemi_virtual_texture_prefetch_test
+  nemi_virtual_texture_feedback_test nemi_virtual_texture_feedback_pass_test
+  nemi_gpu_icb_material_contract_test
 )
 safe_tests=(
   shader_graph texture_contract render_target_set ktx2_layers ktx2_transcode
@@ -130,21 +130,21 @@ fi
 # The eight real Metal tests are opt-in and compiled from current source
 # before ANY CTest executes. CTest tests run serially, in fresh processes.
 run_logged gpu-configure cmake -S . -B "$GPU" \
-  -DCMAKE_BUILD_TYPE=Debug -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_GPU_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_ICB_GPU_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_SEAM_GPU_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS=ON \
-  -DAIVERSE_TEXTURE_METAL_GRAPH_VT_GUTTER_GPU_TESTS=ON
+  -DCMAKE_BUILD_TYPE=Debug -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_GPU_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_ICB_GPU_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_RENDERER_GRAPH_GPU_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_ICB_GPU_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_SEAM_GPU_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS=ON \
+  -DNEMI_TEXTURE_METAL_GRAPH_VT_GUTTER_GPU_TESTS=ON
 gpu_targets=(
-  aiverse_metal_texture_gpu_test aiverse_metal_texture_icb_graph_gpu_test
-  aiverse_metal_renderer_graph_icb_gpu_test
-  aiverse_metal_renderer_graph_vt_icb_gpu_test
-  aiverse_metal_renderer_graph_vt_seam_gpu_test
-  aiverse_metal_vt_bilinear_gpu_test
-  aiverse_metal_renderer_graph_vt_gutter_gpu_test
+  nemi_metal_texture_gpu_test nemi_metal_texture_icb_graph_gpu_test
+  nemi_metal_renderer_graph_icb_gpu_test
+  nemi_metal_renderer_graph_vt_icb_gpu_test
+  nemi_metal_renderer_graph_vt_seam_gpu_test
+  nemi_metal_vt_bilinear_gpu_test
+  nemi_metal_renderer_graph_vt_gutter_gpu_test
 )
 gpu_tests=(
   metal_texture_gpu metal_texture_icb_graph_gpu

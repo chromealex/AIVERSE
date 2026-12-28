@@ -3,7 +3,7 @@
 #include "engine/spatial/GpuBvhRotations.h"
 #include "engine/spatial/GpuLooseOctree.h"
 
-namespace aiverse::spatial::test45 {
+namespace nemi::spatial::test45 {
 inline void runLooseOctree(gfx::Device& d){
     if(!GpuLooseOctree::supported(d)){std::cout<<"SPATIUM GPU loose octree SKIP\n";return;}
     GpuLooseOctree go;require(go.initialize(d),"compile loose octree kernel",d);
@@ -90,4 +90,4 @@ inline void runBvhRotations(gfx::Device& d){
     gr.shutdown(d);
     std::cout<<"SPATIUM GPU BVH rotations parity PASS (bit-identical trees)\n";
 }
-} // namespace aiverse::spatial::test45
+} // namespace nemi::spatial::test45

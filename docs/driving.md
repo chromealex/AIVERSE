@@ -1,10 +1,10 @@
 # Driving (the top-down hero at the wheel)
 
 The hero of a top-down game (docs/direct-control.md) gets into vehicles and drives them. There is **one vehicle system**
-for every host (AGENTS.md "no genre split"): `engine/vehicles/Vehicles.{h,cpp}` (target `AIVERSE::vehicles`) and the
+for every host (AGENTS.md "no genre split"): `engine/vehicles/Vehicles.{h,cpp}` (target `NEMI::vehicles`) and the
 race adapter `engine/vehicles/VehicleRace.{h,cpp}`. The vehicle dynamics are the controllers of the
 vehicle-controllers library (`engine/mechanics/VehicleControllers.h`, docs/mechanics-packages.md
-§ Vehicles). Tests: `aiverse_tests driving_`, `traffic_`; FPS `typedVehicles`, `raceMode`.
+§ Vehicles). Tests: `nemi_tests driving_`, `traffic_`; FPS `typedVehicles`, `raceMode`.
 
 ## The vehicle system (engine/vehicles)
 
@@ -65,7 +65,7 @@ A map `"race"` block makes the map's cars race (the shared race capability, [rac
 `i`-th car (entity order) of player `i + 1`, whose hero is seated in it at the start; players marked `"bot"` or
 without a hero race with the race bot. Adapter: the shared `vehicles::VehicleRace` (engine/vehicles/VehicleRace.h);
 the grid map only seats the racers (`Driving::Seats`); state: `vehicles::RaceState`, hashed and saved only on maps
-with a race. Tests: `aiverse_tests driving_race_`.
+with a race. Tests: `nemi_tests driving_race_`.
 
 ## Computer drivers
 
@@ -145,7 +145,7 @@ on the ground level (decks keep the default). Cars push each other apart through
   fixed to the body. Planet placements and Studio-authored hierarchy children keep their frames (children follow the
   parent's body). No skid marks, dust or spray yet: the `vehicle-fx` library's `TyreTrails` exists but no host view
   draws it, and no ground-FX owner consumes the wheel telemetry (`locked`, `slipping`, `surface`).
-  Tests: `vehicle_body_presentation`; capture fixture `aiverse_vehicle_body_capture`.
+  Tests: `vehicle_body_presentation`; capture fixture `nemi_vehicle_body_capture`.
 - **Per-vehicle handling.** `tools/citygen/vehicle_handling.py <project>` writes `wheeled` for every vehicle from a
   table (mass, torque, top speed, grip, steering, brakes, drive layout, reverse speed) and takes the wheel positions
   from the model's `wheel_<axle>_<side>` nodes, plus the `steer` / `wheel` procedurals. The library defaults are a

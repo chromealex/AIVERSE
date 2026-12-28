@@ -33,12 +33,12 @@ static bool bounded(const char* label, const std::string& src, const char* clamp
     return ok;
 }
 static bool linkModelES(int instances, bool opaque, int quality) {
-    using namespace aiverse::render::shaders;
+    using namespace nemi::render::shaders;
     const std::string prefix = "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
-        aiverse::gfx::colorShaderPrefix(false, false) + "#define AIVERSE_INST " + std::to_string(instances) +
-        "\n#define AIVERSE_Q " + std::to_string(quality) + "\n" + (opaque ? "#define AIVERSE_OPAQUE_UNLIT 1\n" : "");
+        nemi::gfx::colorShaderPrefix(false, false) + "#define NEMI_INST " + std::to_string(instances) +
+        "\n#define NEMI_Q " + std::to_string(quality) + "\n" + (opaque ? "#define NEMI_OPAQUE_UNLIT 1\n" : "");
     const std::string guard = std::string(opaque && instances == 1 ? "\n#ifndef" : "\n#ifdef") +
-        " AIVERSE_DRAW_UNIFORMS\n#error wrong model parameter path\n#endif\n";
+        " NEMI_DRAW_UNIFORMS\n#error wrong model parameter path\n#endif\n";
     glslang::TShader vs(EShLangVertex), fs(EShLangFragment);
     glslang::TProgram program;
     auto add = [&](glslang::TShader& shader, const char* source) {
@@ -59,9 +59,9 @@ static bool linkModelES(int instances, bool opaque, int quality) {
 }
 
 int main() {
-    using namespace aiverse::render::shaders;
-    bool ok = bounded("GLSL", AIVERSE_GLSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;");
-    ok = bounded("MSL", AIVERSE_MSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;") && ok;
+    using namespace nemi::render::shaders;
+    bool ok = bounded("GLSL", NEMI_GLSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;");
+    ok = bounded("MSL", NEMI_MSL_SHADOW, "if (slope > slopeLimit) gradient *= slopeLimit / slope;") && ok;
     // Both backends must evaluate material graphs and auxiliary outputs before
     // bypassing lighting, then finish emission, fog and alpha for both branches.
     auto unlit = [](const std::string& src, const std::string& uv) {
@@ -80,26 +80,26 @@ int main() {
     std::printf("Unlit bypass and shared finish: %s\n", bypass ? "OK" : "FAILED");
     ok = bypass && ok;
     glslang::InitializeProcess();
-    const std::string defs = "#define AIVERSE_INST 28\n#define AIVERSE_Q 2\n";
-    ok = compile("model FS GLSL 330 core", "#version 330 core\n" + aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS,
+    const std::string defs = "#define NEMI_INST 28\n#define NEMI_Q 2\n";
+    ok = compile("model FS GLSL 330 core", "#version 330 core\n" + nemi::gfx::colorShaderPrefix(false, false) + defs + kModelFS,
                  330, ECoreProfile) && ok;
     ok = compile("model FS GLSL ES 300", "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
-                 aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS, 300, EEsProfile) && ok;
-    ok = compile("model FS GLSL 450", "#version 450\n" + aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS,
+                 nemi::gfx::colorShaderPrefix(false, false) + defs + kModelFS, 300, EEsProfile) && ok;
+    ok = compile("model FS GLSL 450", "#version 450\n" + nemi::gfx::colorShaderPrefix(false, false) + defs + kModelFS,
                  450, ECoreProfile) && ok;
-    ok = compile("model FS GLSL 450 Vulkan (far cascade)", "#version 450\n#define AIVERSE_VULKAN 1\n" +
-                 aiverse::gfx::colorShaderPrefix(false, false) + defs + kModelFS, 450, ECoreProfile) && ok;
+    ok = compile("model FS GLSL 450 Vulkan (far cascade)", "#version 450\n#define NEMI_VULKAN 1\n" +
+                 nemi::gfx::colorShaderPrefix(false, false) + defs + kModelFS, 450, ECoreProfile) && ok;
     for(bool model:{false,true})for(bool split:{false,true}){
         std::string v=model?kModelVS:kLitVS,g=model?kModelFS:kLitFS,m=model?kModelMSL:kLitMSL;
-        const bool injected=aiverse::render::sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,model,split);
+        const bool injected=nemi::render::sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,model,split);
         ok=injected&&ok;
         if(injected)ok=compile(split?(model?"split VSM model GLSL 450 Vulkan":"split VSM lit GLSL 450 Vulkan"):
             (model?"VSM model GLSL 450 Vulkan":"VSM lit GLSL 450 Vulkan"),
-            "#version 450\n#define AIVERSE_VULKAN 1\n"+aiverse::gfx::colorShaderPrefix(false,false)+defs+g,
+            "#version 450\n#define NEMI_VULKAN 1\n"+nemi::gfx::colorShaderPrefix(false,false)+defs+g,
             450,ECoreProfile)&&ok;
     }
     ok=compile("VSM decimated feedback GLSL 450 Vulkan",
-        "#version 450\n#define AIVERSE_VULKAN 1\n"+aiverse::render::sun_vsm_feedback_shader::glsl(),
+        "#version 450\n#define NEMI_VULKAN 1\n"+nemi::render::sun_vsm_feedback_shader::glsl(),
         450,ECoreProfile)&&ok;
     auto has = [&](const char* label, const std::string& src, const char* what) {
         const bool found = src.find(what) != std::string::npos;
@@ -112,38 +112,38 @@ int main() {
     has("MSL ICB model encodes texture 24", kModelMSL, "depth2d<float> tex24 [[id(48)]]");
     has("GLSL lit uses the far cascade", kLitFS, "shadowCascadeAt(v_wpos, n, 0.0)");
     has("MSL lit binds texture 24", kLitMSL, "depth2d<float> tex24 [[texture(24)]]");
-    has("GLSL far cascade is Vulkan-only", AIVERSE_GLSL_SHADOW, "#ifdef AIVERSE_VULKAN\nuniform highp sampler2D tex24;");
+    has("GLSL far cascade is Vulkan-only", NEMI_GLSL_SHADOW, "#ifdef NEMI_VULKAN\nuniform highp sampler2D tex24;");
     ok = compile("mobile low quality alpha mask", "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
-                 aiverse::gfx::colorShaderPrefix(false, false) +
-                 "#define AIVERSE_INST 28\n#define AIVERSE_Q 0\n#define ALPHAMASK 1\n" + kModelFS, 300, EEsProfile) && ok;
+                 nemi::gfx::colorShaderPrefix(false, false) +
+                 "#define NEMI_INST 28\n#define NEMI_Q 0\n#define ALPHAMASK 1\n" + kModelFS, 300, EEsProfile) && ok;
     for (int q : {0, 1, 2}) {
         ok = linkModelES(1, true, q) && ok;
         ok = linkModelES(1, false, q) && ok;
         ok = linkModelES(28, false, q) && ok;
-        const std::string plain = "#define AIVERSE_INST 1\n#define AIVERSE_OPAQUE_UNLIT 1\n#define AIVERSE_Q " +
+        const std::string plain = "#define NEMI_INST 1\n#define NEMI_OPAQUE_UNLIT 1\n#define NEMI_Q " +
                                   std::to_string(q) + "\n" + kModelFS;
         ok = compile("opaque Unlit ES 300", "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
-                     aiverse::gfx::colorShaderPrefix(false, false) + plain, 300, EEsProfile) && ok;
+                     nemi::gfx::colorShaderPrefix(false, false) + plain, 300, EEsProfile) && ok;
         ok = compile("opaque Unlit 450 HDR", "#version 450\n" +
-                     aiverse::gfx::colorShaderPrefix(false, true) + plain, 450, ECoreProfile) && ok;
+                     nemi::gfx::colorShaderPrefix(false, true) + plain, 450, ECoreProfile) && ok;
     }
     for (bool hardware : {false, true}) {
         const std::string es = std::string("#version 300 es\nprecision highp float;\nprecision highp int;\n") +
-            aiverse::gfx::colorShaderPrefix(false, false) +
-            (hardware ? "#define AIVERSE_HW_SHADOW 1\n" : "") +
-            "#define AIVERSE_MOBILE_SINGLE_COMPARE 1\n";
+            nemi::gfx::colorShaderPrefix(false, false) +
+            (hardware ? "#define NEMI_HW_SHADOW 1\n" : "") +
+            "#define NEMI_MOBILE_SINGLE_COMPARE 1\n";
         ok = compile("single compare model", es + defs + kModelFS, 300, EEsProfile) && ok;
         ok = compile("single compare lit", es + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare NEREID wave LOD", es +
-                     "#define AIVERSE_NEREID_WAVE_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
+                     "#define NEMI_NEREID_WAVE_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare NEREID optics LOD", es +
-                     "#define AIVERSE_NEREID_OPTICS_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
+                     "#define NEMI_NEREID_OPTICS_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare NEREID combined LOD", es +
-                     "#define AIVERSE_NEREID_WAVE_LOD 1\n#define AIVERSE_NEREID_OPTICS_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
+                     "#define NEMI_NEREID_WAVE_LOD 1\n#define NEMI_NEREID_OPTICS_LOD 1\n" + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare NEREID transmission", es +
-                     "#define AIVERSE_NEREID_DIAGNOSTIC 4\n" + kLitFS, 300, EEsProfile) && ok;
+                     "#define NEMI_NEREID_DIAGNOSTIC 4\n" + kLitFS, 300, EEsProfile) && ok;
         ok = compile("single compare terrain", es + "#define TERRAIN_TIER 0\n#define TERRAIN_DETAIL 0\n" +
-                     aiverse::game::shaders::kTerrainFS, 300, EEsProfile) && ok;
+                     nemi::game::shaders::kTerrainFS, 300, EEsProfile) && ok;
     }
     glslang::FinalizeProcess();
     return ok ? 0 : 1;

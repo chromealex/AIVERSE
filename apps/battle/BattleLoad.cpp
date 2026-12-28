@@ -10,7 +10,7 @@
 #include "engine/net/SecureUdp.h"
 #include "engine/net/Smoothing.h"
 
-namespace aiverse::battle {
+namespace nemi::battle {
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -293,4 +293,4 @@ BattleLoadResult runBattleLoad(const BattleLoadConfig& cfg) {
     return res;
 }
 
-} // namespace aiverse::battle
+} // namespace nemi::battle

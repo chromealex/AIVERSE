@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Render-owner-only transfer storage. An explicit clock makes expiry testable.
 struct SpectraTransferLease {
     using Clock=std::chrono::steady_clock;

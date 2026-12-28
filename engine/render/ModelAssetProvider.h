@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class SceneModelProviderRetirement;
 
@@ -216,4 +216,4 @@ private:
     std::vector<std::string> warnings_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

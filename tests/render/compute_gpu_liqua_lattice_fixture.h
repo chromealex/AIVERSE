@@ -2,11 +2,11 @@
 #include "compute_gpu_common.h"
 #include "engine/fluid/GpuLiquaLattice.h"
 
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 
 // Odd dimensions exercise padded workgroups, all six walls and obstacle bounce-back.
 template<class S> inline void runLiquaLattice(gfx::Device& d) {
-    using namespace aiverse::fluid;
+    using namespace nemi::fluid;
     BasicLiquaLattice<S> g;
     require(latticeInit(g, {7, 5, 3}, S::fromRatio(4,5)), "lattice init", d);
     for (uint32_t i = 0; i < g.cells.size(); ++i) {
@@ -81,4 +81,4 @@ template<class S> inline void runLiquaLattice(gfx::Device& d) {
     std::cout << "D3Q19 " << ticks << " steps, " << g.cells.size() << (tracer ? " cells with smoke, " : " cells, ")
               << (compute::kGpuRealDeterministic<S> ? "bit-exact" : "float") << ", max error " << maxError << '\n';
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

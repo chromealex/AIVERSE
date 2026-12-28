@@ -16,7 +16,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 
@@ -305,7 +305,7 @@ void registerLocalizationOps(Workspace& ws) {
                     if (!screen.empty()) q.set("screen", Json::string(screen));
                     q.set("frames", Json::number(int64_t(p["frames"].integer(40))));
                     const fs::path report = fs::temp_directory_path() /
-                        ("aiverse-fit-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json");
+                        ("nemi-fit-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".json");
                     Json run = Json::object();
                     run.set("language", Json::string(lang));
                     run.set("screen", Json::string(screen.empty() ? "start" : screen));
@@ -316,7 +316,7 @@ void registerLocalizationOps(Workspace& ws) {
                         ss << f.rdbuf();
                         std::error_code ec;
                         fs::remove(report, ec);
-                        if (ss.str().empty()) throw std::runtime_error("the client wrote no text report (old AiverseGame build?)");
+                        if (ss.str().empty()) throw std::runtime_error("the client wrote no text report (old NemiGame build?)");
                         const Json rep = Json::parse(ss.str());
                         run.set("overflows", rep["overflows"]);
                         problems += rep["overflows"].size();
@@ -335,4 +335,4 @@ void registerLocalizationOps(Workspace& ws) {
         }});
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

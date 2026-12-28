@@ -3,7 +3,7 @@
 #pragma once
 #include "PhysisEnvironment.h"
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // Local additive wind volume. A zero duration means it is active indefinitely.
 // Gusts use quantized tick/sample cells and seeded integer mixing, never wall time.
@@ -121,4 +121,4 @@ inline Vec3 windAt(const World& world, Vec3 position) {
         [&](auto&& callback) { world.eachExistingConst<WindShelter>(callback); });
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

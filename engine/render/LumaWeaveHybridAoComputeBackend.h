@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Low-level software AO compute, not a promise of HDR/depth replay support.
 inline bool hybridAoComputeBackend(const gfx::Device& d,uint32_t blocks=4,uint32_t textures=0){
  const auto backend=d.info().backend;

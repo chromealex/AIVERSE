@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Shared top-down median-split hierarchy builder (object-median BVH).
 // The owner keeps its node/item layout (GPU ABIs included); SPATIUM owns the
@@ -58,4 +58,4 @@ uint32_t buildMedianSplitHierarchy(std::span<Item> items,MedianPartition partiti
     return buildMedianSplitHierarchy(items,partition,ops);
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

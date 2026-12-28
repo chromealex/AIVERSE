@@ -15,7 +15,7 @@
 #include <algorithm>
 #include <chrono>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 // ORCA itself (half-planes and RVO2's linear program) lives in SPATIUM: engine/nav/Orca.h.
@@ -568,4 +568,4 @@ void GameCore::moveAgents(Simulation& sim) {
         }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

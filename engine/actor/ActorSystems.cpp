@@ -6,7 +6,7 @@
 #include "engine/mechanics/EcsDamageSystems.h"
 #include <algorithm>
 #include <optional>
-namespace aiverse::actor {
+namespace nemi::actor {
 namespace {
 Vec3 position(const Json& j) {
     if(!j.isArray()||j.size()!=3)throw JsonError("actor object: expected position [x,y,z]");

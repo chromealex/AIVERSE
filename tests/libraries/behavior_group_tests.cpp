@@ -1,7 +1,7 @@
-#include <aiverselib/BehaviorGroup.h>
+#include <nemilib/BehaviorGroup.h>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse::lib;
+using namespace nemi::lib;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     std::array<AiGroupMember,2> members{};

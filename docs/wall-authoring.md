@@ -1,8 +1,8 @@
 # Close-up walls: piers, corners, window reveals and broken masonry
 
 For first-person scenes where a wall is seen from arm's length. Structure comes from
-[building generation](../skills/world/aiverse-building-gen/SKILL.md), surface relief from
-[MACRO](../skills/visuals/aiverse-macro/SKILL.md), materials from the material library ([models.md](models.md)).
+[building generation](../skills/world/nemi-building-gen/SKILL.md), surface relief from
+[MACRO](../skills/visuals/nemi-macro/SKILL.md), materials from the material library ([models.md](models.md)).
 This page joins them in two worked examples. Issue #479.
 
 ## The layers of a wall

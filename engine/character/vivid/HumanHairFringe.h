@@ -20,7 +20,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 inline constexpr const char* kHumanHairFringeSuffix = "#vivid-fringe";
 
@@ -137,4 +137,4 @@ inline HumanCardTexture inspectHumanCardTexture(const render::Model& m, const re
     return r;
 }
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

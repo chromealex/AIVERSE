@@ -3,7 +3,7 @@
 
     python3 tools/pkg/fetch_templates.py [--out DIR] [--only skirmish,mushrooms]
 
-DIR defaults to $AIVERSE_TEMPLATES_DIR or ~/.aiverse/templates. Each package that declares
+DIR defaults to $NEMI_TEMPLATES_DIR or ~/.nemi/templates. Each package that declares
 provides.engineTemplate goes to DIR/<engineTemplate>/ (the layout tests and CI used to read from
 the engine's templates/ folder). Packages already present at the same version are left alone,
 so a second run is offline and instant. Prints DIR on the last line.
@@ -18,13 +18,13 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import aiverse_pkg as pkg  # noqa: E402
+import nemi_pkg as pkg  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'env'))
 from file_lock import try_lock  # noqa: E402
 
 
 def default_dir() -> Path:
-    env = os.environ.get('AIVERSE_TEMPLATES_DIR')
+    env = os.environ.get('NEMI_TEMPLATES_DIR')
     return Path(env) if env else pkg.home() / 'templates'
 
 

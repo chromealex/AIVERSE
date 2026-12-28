@@ -3,7 +3,7 @@
 #include "GiChunkedGeometry.h"
 #include <span>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Optional CPU-world producer utility. Positions must be the authoritative
 // world-space triangles for this view (including the evaluated deformation,
 // not bind pose). Opaque coverage/semantics and numerical certification remain

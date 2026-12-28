@@ -8,7 +8,7 @@
 #include <string_view>
 
 namespace {
-using namespace aiverse;
+using namespace nemi;
 struct Part {
     std::string filename;
     branding::Image pixels;
@@ -107,7 +107,7 @@ std::string pack(Preview& preview) {
     zip.reserve(size_t(size));
     for (auto [name, data] : files) {
         const auto offset = uint32_t(zip.size());
-        const auto checksum = aiverse::data::crc32(data);
+        const auto checksum = nemi::data::crc32(data);
         put32(zip, 0x04034b50);
         put32(directory, 0x02014b50);
         put16(directory, 20);
@@ -152,7 +152,7 @@ EMSCRIPTEN_KEEPALIVE int component(uint32_t seed, int scale, const char* accent,
 }
 EMSCRIPTEN_KEEPALIVE int gallery() {
     try {
-        if (galleryPng.empty()) galleryPng = aiverse::branding::encodePng(aiverse::art2d::bakeUiIllustratedGallery());
+        if (galleryPng.empty()) galleryPng = nemi::branding::encodePng(nemi::art2d::bakeUiIllustratedGallery());
         return expose(galleryPng);
     } catch (...) { return 0; }
 }

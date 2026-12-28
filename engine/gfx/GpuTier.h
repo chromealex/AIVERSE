@@ -4,7 +4,7 @@
 #pragma once
 #include <string>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 inline bool isWeakMobileGpu(const std::string& name) {
     for (const char* weak : {"Mali-4", "Mali-T", "Mali-G31", "Mali-G51", "Mali-G52",
@@ -35,4 +35,4 @@ inline const char* rayTracingTierName(RayTracingTier t) {
     return t == RayTracingTier::Full ? "full" : t == RayTracingTier::Hybrid ? "hybrid" : "off";
 }
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

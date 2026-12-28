@@ -17,7 +17,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool value,const char* message) {
     if(!value)throw std::runtime_error(message);
 }

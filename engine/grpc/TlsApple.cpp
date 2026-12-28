@@ -13,7 +13,7 @@
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
-namespace aiverse::grpc::detail {
+namespace nemi::grpc::detail {
 namespace {
 
 std::string osError(const char *what, OSStatus s) { return std::string(what) + " failed (OSStatus " + std::to_string(int(s)) + ")"; }
@@ -222,7 +222,7 @@ std::unique_ptr<TlsEngine> createTlsServer(const std::string &, const std::strin
     return nullptr;
 }
 
-} // namespace aiverse::grpc::detail
+} // namespace nemi::grpc::detail
 
 #pragma clang diagnostic pop
 #endif

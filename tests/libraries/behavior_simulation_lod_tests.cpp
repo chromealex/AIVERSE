@@ -1,8 +1,8 @@
-#include <aiverselib/BehaviorSimulationLod.h>
+#include <nemilib/BehaviorSimulationLod.h>
 #include <cstdlib>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     world::SimulationLodConfig cfg;cfg.enabled=true;

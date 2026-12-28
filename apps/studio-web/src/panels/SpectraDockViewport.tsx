@@ -41,7 +41,7 @@ export default function SpectraDockViewport({id='fx',label='Native GPU particle 
       if(!viewportRectChanged(id,rect))return;
       void invoke('studio.viewportRect',{id,liveNature,...rect}).catch(error=>{
         forgetViewportRect(id);
-        console.warn('AIVERSE SpectraFX native viewport:',error);
+        console.warn('Nemi SpectraFX native viewport:',error);
       });
     };
     const publish=()=>{
@@ -78,7 +78,7 @@ export default function SpectraDockViewport({id='fx',label='Native GPU particle 
   return <div ref={ref} className={id==='fx'?'spectra-native__surface':'asset-native-surface'}
     role="img" aria-label={label}>
     {!native&&<div className="spectra-native__surface-hint">
-      Native Metal/Vulkan preview is available in AIVERSE Studio, not the browser demo.
+      Native Metal/Vulkan preview is available in Nemi Studio, not the browser demo.
     </div>}
   </div>;
 }

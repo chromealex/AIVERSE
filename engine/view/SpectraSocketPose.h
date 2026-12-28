@@ -4,7 +4,7 @@
 #include "engine/view/ModelComposition.h"
 #include "engine/fx/SpectraGraphRuntime.h"
 #include <cmath>
-namespace aiverse::spectra {
+namespace nemi::spectra {
 struct SocketEmissionPose {
     fx::float3 position{},direction{0,1,0};
 };

@@ -43,7 +43,7 @@
 #include "ParticleSystem.h"
 #include "SpectraFxCueBridge.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraFxEffectRef {
     enum class When : uint8_t { Always, Moving, Idle, Damaged };
@@ -530,4 +530,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

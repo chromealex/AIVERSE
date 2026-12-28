@@ -2,7 +2,7 @@
 #include "GpuCandidateMaskTypes.h"
 #include "GpuQuery.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 class GpuCandidateMask {
     gfx::Device* owner_=nullptr;
     gfx::ComputeHandle clear_{},mark_{};
@@ -49,4 +49,4 @@ public:
         clear_={};mark_={};owner_=nullptr;
     }
 };
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

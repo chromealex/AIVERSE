@@ -1,6 +1,6 @@
 # Building styles
 
-Generated buildings (`building-gen`, `libraries/include/aiverselib/systems/BuildingGen.h`) are collision:
+Generated buildings (`building-gen`, `libraries/include/nemilib/systems/BuildingGen.h`) are collision:
 axis-aligned boxes with floors, a door, windows and stairs. A **building style** gives them the look of a
 setting. The style is a data file, `engine/assets/building-styles/<id>.json`; the code that reads it
 (`building-style`, `engine/toolkit/BuildingStyle.h`) knows only generic elements, so a
@@ -74,13 +74,13 @@ vent grilles and roof props.
 ## Tools
 
 ```sh
-aiverse_building_export --style engine/assets/building-styles/scifi.json --out barracks.glb --structure barracks --seed 3 --ground
-aiverse_building_export --style engine/assets/building-styles/modern.json --out street.glb --street 10 --seed 3 --ground
-aiverse_building_export --style engine/assets/building-styles/scifi.json --out house.glb --building def.json --seed 7
-aiverse_modelview street.glb
+nemi_building_export --style engine/assets/building-styles/scifi.json --out barracks.glb --structure barracks --seed 3 --ground
+nemi_building_export --style engine/assets/building-styles/modern.json --out street.glb --street 10 --seed 3 --ground
+nemi_building_export --style engine/assets/building-styles/scifi.json --out house.glb --building def.json --seed 7
+nemi_modelview street.glb
 ```
 
-Tests: `aiverse_library_building_style_tests <repo>` (CTest `library_building_style`).
+Tests: `nemi_library_building_style_tests <repo>` (CTest `library_building_style`).
 
 ## Budget
 
@@ -112,7 +112,7 @@ StyledStructure model = dressStructure(style, "factory", seed, origin, yaw, dims
 ```
 
 ```sh
-aiverse_building_export --style engine/assets/building-styles/scifi.json \\
+nemi_building_export --style engine/assets/building-styles/scifi.json \\
   --structure factory --size 24 12 18 --seed 482733 --out factory.glb
 ```
 

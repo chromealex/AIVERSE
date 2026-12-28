@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct Spas12RigModel {
     std::unique_ptr<render::Model> model;
@@ -244,4 +244,4 @@ struct WeaponMeshFactory final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

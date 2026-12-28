@@ -5,7 +5,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;
+using namespace nemi;
 namespace custom {
 struct Ammo {int32_t current=30,reserve=90;};
 struct Funds {int64_t value=100;};
@@ -52,8 +52,8 @@ int main(){
     check(s->checksum()==reverse->checksum(),"registration order changed hash");
     auto legacy=make(false);
     const std::string legacyBytes=legacy->serialize();
-    check(uint8_t(legacyBytes[4])==(aiverse::kDeterministicSimulation?9:15),"legacy format changed");
-    check(uint8_t(s->serialize()[4])==(aiverse::kDeterministicSimulation?10:15),"native save not version 10");
+    check(uint8_t(legacyBytes[4])==(nemi::kDeterministicSimulation?9:15),"legacy format changed");
+    check(uint8_t(s->serialize()[4])==(nemi::kDeterministicSimulation?10:15),"native save not version 10");
     Entity e=s->module().as<Host>().entity;
     s->world().get<Ammo>(e).current=7;
     s->world().resource<Funds>()->value=555;

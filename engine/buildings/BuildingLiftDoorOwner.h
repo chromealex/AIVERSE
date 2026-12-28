@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 struct BuildingLiftDoorKey {
     uint32_t feature=0,floor=0;
     auto operator<=>(const BuildingLiftDoorKey&) const = default;
@@ -240,4 +240,4 @@ private:
     }
     std::map<BuildingLiftDoorKey,Door> entries_;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::render::sun_vsm_sampling_shader {
+namespace nemi::render::sun_vsm_sampling_shader {
 inline constexpr char glslStruct[]=R"(
 struct SunVsmSampleU {
     vec4 right,up,towardsSun,depthRange,source,layoutInfo;
@@ -351,7 +351,7 @@ static float sunVsmCascadeAt(constant U1& f,float3 wpos,float3 n,float2 fragCoor
     if(!once(g,glslCascadeAnchor,gw)||!onceMsl(m,metalCascadeAnchor,mw))return false;
     // Native direct argument path only. ICB/mesh-stage promotion needs its
     // own table binding/validation and is forbidden for this permutation.
-    if(!m.empty())m.insert(0,"#if defined(AIVERSE_ICB_PBR) || defined(AIVERSE_MESH_STAGE)\n#error VSM direct receiver variant only\n#endif\n");
+    if(!m.empty())m.insert(0,"#if defined(NEMI_ICB_PBR) || defined(NEMI_MESH_STAGE)\n#error VSM direct receiver variant only\n#endif\n");
     const std::string nativeArgs="depth2d<float> tex24 [[texture(24)]],\n"
         "                        depth2d<float> tex25 [[texture(25)]],\n"
         "                        texture2d_array<float,access::read> tex26 [[texture(26)]]";
@@ -438,4 +438,4 @@ static float sunVsmTerrainAt(constant U1& f,float3 wpos,float3 n,float2 fragCoor
        !onceMsl(m,"shadowAt(f, in.wpos, n, in.pos.xy, tex0, s0)",call))return false;
     vs.swap(v);fs.swap(g);msl.swap(m);return true;
 }
-} // namespace aiverse::render::sun_vsm_sampling_shader
+} // namespace nemi::render::sun_vsm_sampling_shader

@@ -1,4 +1,4 @@
-// aiverse_neural_bake COLOR NORMAL ORM OUT_PREFIX [detail|small] [steps] [halve]: compresses the maps of one surface outside a project.
+// nemi_neural_bake COLOR NORMAL ORM OUT_PREFIX [detail|small] [steps] [halve]: compresses the maps of one surface outside a project.
 // "-" stands for a missing map; `halve` makes the source smaller that many times by two and saves it as OUT_PREFIX_{color,normal,orm}.png.
 // Writes OUT_PREFIX_TIER_a.png, _b.png and .json (the "neural" block of a material) and prints the comparison.
 // GPU-TWIN: exempt — a command line around engine/render/neural.
@@ -23,8 +23,8 @@
 #if defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 static std::vector<uint8_t> read(const std::string& path, neural::SurfaceMaps& m) {
     if (path == "-") return {};
@@ -41,7 +41,7 @@ static void write(const std::string& path, int w, int h, const std::vector<uint8
     if (!stbi_write_png(path.c_str(), w, h, channels, p.data(), w * channels)) throw std::runtime_error("cannot write " + path);
 }
 int main(int argc, char** argv) try {
-    if (argc < 5) { std::cerr << "usage: aiverse_neural_bake COLOR NORMAL ORM OUT_PREFIX [detail|small] [steps] [halve]\n"; return 2; }
+    if (argc < 5) { std::cerr << "usage: nemi_neural_bake COLOR NORMAL ORM OUT_PREFIX [detail|small] [steps] [halve]\n"; return 2; }
     neural::SurfaceMaps m;
     m.color = read(argv[1], m); m.normal = read(argv[2], m); m.orm = read(argv[3], m);
     const std::string out = argv[4], tier = argc > 5 ? argv[5] : "detail";

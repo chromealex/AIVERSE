@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::actor {
+namespace nemi::actor {
 
 // Shared per-projectile implementation. No gameplay state is mirrored into
 // another projectile owner while this function runs. All direct effects

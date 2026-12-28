@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 namespace {
 constexpr int kBlock = 256;             // frames mixed per inner iteration
@@ -755,4 +755,4 @@ void Mixer::render(float* out, int frames) {
     }
 }
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

@@ -32,7 +32,7 @@
 #include "engine/atlas/AtlasFormat.h"
 #include "engine/ui/UiColor.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 using i18n::Args;
 
@@ -373,7 +373,7 @@ void GameClient::renderSelectionPortrait() {
     const auto owner = world.get<Owner>(portraitSubject_).player;
     const auto& options = rules_.types[type].view["portrait"];
     const auto& defaults = manifest_["ui"]["portrait"];
-    const auto look=::aiverse::view::PortraitOptions::resolve(options,defaults,GameView::playerColor(owner));
+    const auto look=::nemi::view::PortraitOptions::resolve(options,defaults,GameView::playerColor(owner));
     const auto color=GameView::playerColor(owner);
     const bool separate=!look.model.empty() && selectionPortrait_->renderModelPreview(
         *portraitModel_,look,{color.x,color.y,color.z},time_);
@@ -562,7 +562,7 @@ void GameClient::updateUi() {
             quality_.lock();   // the player chose: no adaptive changes any more
         }
         if (matQuality_ != boundMatQuality_) { // changed from the pause menu
-            r3d_->setMaterialQuality(aiverse::render::MaterialQuality(std::clamp(matQuality_, 0, 2)));
+            r3d_->setMaterialQuality(nemi::render::MaterialQuality(std::clamp(matQuality_, 0, 2)));
             boundMatQuality_ = matQuality_;
             quality_.lock();   // the player chose: no adaptive changes any more
         }
@@ -583,7 +583,7 @@ void GameClient::updateUi() {
         saveScreenReader();
     }
     ui_.update();
-    {   // localization fit check (AIVERSE_UI_TEXT_REPORT, used by i18n_fit_check)
+    {   // localization fit check (NEMI_UI_TEXT_REPORT, used by i18n_fit_check)
         static long uiFrames = 0;
         ui::writeUiTextReport(ui_, loc_.language() + (loc_.pseudo() ? "-qps" : ""), ++uiFrames);
     }
@@ -1102,4 +1102,4 @@ void GameClient::buildOverlays(UiState& s) {
     }
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

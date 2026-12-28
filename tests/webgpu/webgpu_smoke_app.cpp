@@ -15,7 +15,7 @@
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 const char* backendName(gfx::Backend b) {
@@ -82,9 +82,9 @@ void createScene(gfx::Device& d) {
 }
 }
 
-int aiverseMain(int, char**) {
+int nemiMain(int, char**) {
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE WebGPU smoke";
+    cfg.title = "Nemi WebGPU smoke";
     platform::AppCallbacks cb;
     cb.init = [](gfx::Device& d) {
         // Exercise the resource paths of W1: a vertex buffer with an unaligned update and an RGBA8 texture.
@@ -106,11 +106,11 @@ int aiverseMain(int, char**) {
         createScene(d);
         std::printf("[webgpu-smoke] init backend=%s name=%s buffer=%d texture=%d scene=%d\n", backendName(d.info().backend),
                     d.info().name.c_str(), int(b.valid()), int(t.valid()), int(g_scene.ok));
-        EM_ASM({ Module.aiverseSmokeBackend = UTF8ToString($0); }, backendName(d.info().backend));
+        EM_ASM({ Module.nemiSmokeBackend = UTF8ToString($0); }, backendName(d.info().backend));
     };
     cb.frame = [](gfx::Device& d, double) {
         // GPU pass timeline (W5): on from frame 10 where supported; frames with labelled passes come back late.
-        if (g_frames == 10) EM_ASM({ Module.aiverseSmokeTimeline = $0 ? 0 : -1; }, int(d.enableGpuPassTimeline(true)));
+        if (g_frames == 10) EM_ASM({ Module.nemiSmokeTimeline = $0 ? 0 : -1; }, int(d.enableGpuPassTimeline(true)));
         if (g_frames > 10) {
             for (const auto& f : d.takeGpuPassTimeline()) {
                 bool labelled = false;
@@ -120,7 +120,7 @@ int aiverseMain(int, char**) {
                     if (!printed && (printed = true))
                         std::printf("[webgpu-smoke] timeline frame=%llu passes=%zu frameMs=%.3f\n",
                                     static_cast<unsigned long long>(f.frame), f.passes.size(), f.frameMs);
-                    EM_ASM({ Module.aiverseSmokeTimeline = $0; }, int(f.passes.size()));
+                    EM_ASM({ Module.nemiSmokeTimeline = $0; }, int(f.passes.size()));
                 }
             }
         }
@@ -178,21 +178,21 @@ int aiverseMain(int, char**) {
                 }
                 std::printf("[webgpu-smoke] capture %dx%d TL=%d,%d,%d TR=%d,%d,%d BL=%d,%d,%d BR=%d,%d,%d\n", w, h,
                             c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11]);
-                EM_ASM({ Module.aiverseSmokeQuadrants = []; }, 0);
+                EM_ASM({ Module.nemiSmokeQuadrants = []; }, 0);
                 // Scissor corners: top-right (w - 8, 8) black, bottom-right (w - 8, h - 8) bright scene; sum of RGB.
                 if (w > 16 && h > 16 && rgba.size() >= size_t(w) * h * 4) {
                     auto sum = [&](int x, int y) { const uint8_t* p = &rgba[(size_t(y) * w + x) * 4]; return int(p[0]) + p[1] + p[2]; };
                     std::printf("[webgpu-smoke] scissor TR=%d BR=%d\n", sum(w - 8, 8), sum(w - 8, h - 8));
-                    EM_ASM({ Module.aiverseSmokeScissor = new Array(2); Module.aiverseSmokeScissor[0] = $0; Module.aiverseSmokeScissor[1] = $1; }, sum(w - 8, 8), sum(w - 8, h - 8));
+                    EM_ASM({ Module.nemiSmokeScissor = new Array(2); Module.nemiSmokeScissor[0] = $0; Module.nemiSmokeScissor[1] = $1; }, sum(w - 8, 8), sum(w - 8, h - 8));
                 }
-                for (int v : c) EM_ASM({ Module.aiverseSmokeQuadrants.push($0); }, v);
+                for (int v : c) EM_ASM({ Module.nemiSmokeQuadrants.push($0); }, v);
             });
         }
         if (g_frames == 50 && g_scene.ok) {
             // Async readbacks (W2): one render-target texel (top-left coordinates) and the quad's index buffer.
             const bool px = d.readTexturePixelAsync(g_scene.target, 48, 16, [](std::vector<uint8_t> v) {
                 std::printf("[webgpu-smoke] texel %d,%d,%d\n", v.size() == 4 ? v[0] : -1, v.size() == 4 ? v[1] : -1, v.size() == 4 ? v[2] : -1);
-                if (v.size() == 4) EM_ASM({ Module.aiverseSmokeTexel = new Array(3); Module.aiverseSmokeTexel[0] = $0; Module.aiverseSmokeTexel[1] = $1; Module.aiverseSmokeTexel[2] = $2; }, v[0], v[1], v[2]);
+                if (v.size() == 4) EM_ASM({ Module.nemiSmokeTexel = new Array(3); Module.nemiSmokeTexel[0] = $0; Module.nemiSmokeTexel[1] = $1; Module.nemiSmokeTexel[2] = $2; }, v[0], v[1], v[2]);
             });
             // Volume: bottom left and right (slices), top (generated level): 200,0 | 0,100 | 100,50.
             static int volume[6] = {-1, -1, -1, -1, -1, -1};
@@ -202,21 +202,21 @@ int aiverseMain(int, char**) {
                     if (v.size() == 4) { volume[i * 2] = v[0]; volume[i * 2 + 1] = v[1]; }
                     if (i < 2) return;
                     std::printf("[webgpu-smoke] volume %d,%d %d,%d %d,%d\n", volume[0], volume[1], volume[2], volume[3], volume[4], volume[5]);
-                    EM_ASM({ Module.aiverseSmokeVolume = []; }, 0);
-                    for (int c : volume) EM_ASM({ Module.aiverseSmokeVolume.push($0); }, c);
+                    EM_ASM({ Module.nemiSmokeVolume = []; }, 0);
+                    for (int c : volume) EM_ASM({ Module.nemiSmokeVolume.push($0); }, c);
                 });
             const bool buf = d.readBufferAsync(g_scene.indices, 12, [](std::vector<uint8_t> v) {
                 uint16_t idx[6] = {};
                 if (v.size() == 12) std::memcpy(idx, v.data(), 12);
                 std::printf("[webgpu-smoke] indices %u %u %u %u %u %u\n", idx[0], idx[1], idx[2], idx[3], idx[4], idx[5]);
-                EM_ASM({ Module.aiverseSmokeIndices = $0; }, v.size() == 12 && idx[2] == 2 && idx[5] == 3 ? 1 : 0);
+                EM_ASM({ Module.nemiSmokeIndices = $0; }, v.size() == 12 && idx[2] == 2 && idx[5] == 3 ? 1 : 0);
             });
-            EM_ASM({ Module.aiverseSmokeReadSupport = new Array(2); Module.aiverseSmokeReadSupport[0] = $0; Module.aiverseSmokeReadSupport[1] = $1; }, int(px), int(buf));
+            EM_ASM({ Module.nemiSmokeReadSupport = new Array(2); Module.nemiSmokeReadSupport[0] = $0; Module.nemiSmokeReadSupport[1] = $1; }, int(px), int(buf));
         }
         if (g_frames % 30 == 0) {
             std::printf("[webgpu-smoke] frame=%llu backend=%s\n", static_cast<unsigned long long>(g_frames),
                         backendName(d.info().backend));
-            EM_ASM({ Module.aiverseSmokeFrames = $0; }, double(g_frames));
+            EM_ASM({ Module.nemiSmokeFrames = $0; }, double(g_frames));
         }
     };
     return platform::run(cfg, std::move(cb));

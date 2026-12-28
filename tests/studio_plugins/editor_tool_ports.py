@@ -1,13 +1,13 @@
 """MCP tools that the removed ImGui editor served, now hosted by HTML5 Studio (studio/imgui-editor-removal).
 
-Runs a disposable copy of a catalog template in a real Studio with a linked stdio aiversemcp and calls every
+Runs a disposable copy of a catalog template in a real Studio with a linked stdio nemimcp and calls every
 ported tool: device_list, device_set, play_units, play_command, region_ownership_diagnostics, the four
 graph_*_owner_* hooks (through graph_live_snapshot / graph_live_watch / graph_live_profile / graph_gpu_profile),
 view_lighting, fx_preview, material_preview, shader_graph_preview, shader_graph_preview_status and
 animation_assets_open. Without --studio it checks the standalone refusal only.
 
-    python3 tests/studio_plugins/editor_tool_ports.py --mcp $BUILD/aiversemcp --template $TEMPLATES/skirmish \
-        [--studio $BUILD/apps/studio-native/AiverseStudio] [--frames $OUT]
+    python3 tests/studio_plugins/editor_tool_ports.py --mcp $BUILD/nemimcp --template $TEMPLATES/skirmish \
+        [--studio $BUILD/apps/studio-native/NemiStudio] [--frames $OUT]
 
 Linux needs a display (Xvfb) and a Vulkan driver (Mesa lavapipe works). The test uses widget-level panel
 actions through editor_ui, never physical keyboard or pointer input.
@@ -60,7 +60,7 @@ class Mcp:
         self.process.stdin.flush()
         line = self.process.stdout.readline()
         if not line:
-            raise RuntimeError('aiversemcp closed the session during ' + method)
+            raise RuntimeError('nemimcp closed the session during ' + method)
         reply = json.loads(line)
         assert reply.get('id') == self.seq and 'result' in reply, method
         return reply['result']
@@ -127,8 +127,8 @@ def linked(args, project, engine, effect, phone, work, log, stack):
     home.mkdir()
     link = work / 'link'
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / 'config'), XDG_CACHE_HOME=str(home / 'cache'),
-               XDG_DATA_HOME=str(home / 'data'), AIVERSE_PACKAGES_OFFLINE='1', AIVERSE_AGENT_LINK_DIR=str(link),
-               AIVERSE_STUDIO_PLUGIN_HOME=str(work / 'plugins'), AIVERSE_NO_FOCUS='1', AIVERSE_AUDIO='off')
+               XDG_DATA_HOME=str(home / 'data'), NEMI_PACKAGES_OFFLINE='1', NEMI_AGENT_LINK_DIR=str(link),
+               NEMI_STUDIO_PLUGIN_HOME=str(work / 'plugins'), NEMI_NO_FOCUS='1', NEMI_AUDIO='off')
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = str(sock.getsockname()[1])
@@ -266,7 +266,7 @@ def main():
     parser.add_argument('--log', type=Path)
     args = parser.parse_args()
     engine = Path(__file__).resolve().parents[2]
-    with tempfile.TemporaryDirectory(prefix='aiverse-tool-ports-') as tmp, ExitStack() as stack:
+    with tempfile.TemporaryDirectory(prefix='nemi-tool-ports-') as tmp, ExitStack() as stack:
         work = Path(tmp)
         log = stack.enter_context(open(args.log, 'wb')) if args.log else subprocess.DEVNULL
         project = work / 'project'

@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveSdfJobs.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfBounds { SdfPosition min,max; };
 inline bool validSdfBounds(const SdfBounds& b){
  return std::isfinite(b.min.x)&&std::isfinite(b.min.y)&&std::isfinite(b.min.z)&&

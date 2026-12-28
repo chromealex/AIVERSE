@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfVolumetricTrace.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfSurfaceBracket {double lo,hi;bool converged;};
 // Callback returns signed interval of the same continuous field throughout
 // the bracket. Opposite certified signs establish a zero by continuity.

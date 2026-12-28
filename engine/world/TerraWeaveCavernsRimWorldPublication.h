@@ -6,7 +6,7 @@
 #include "engine/world/TerraWeaveCavernsRuntimeFrame.h"
 #include "engine/world/TerraWeaveCavernsTerrainBinding.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 // Owner-side entry point after actual ECS reconcile and cave edit/restore.
 // Build one refined surface plan from the canonical frozen authority and
 // the existing terrain coordinator's immutable soil snapshot.
@@ -102,4 +102,4 @@ inline CaveRimWorldProgress advanceRimWorldPublication(
         frame.quarantineRimPublication();throw;
     }
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

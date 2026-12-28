@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct HybridAoArenaRange {
  uint32_t first{},count{};
  bool valid()const{return count!=0;}
@@ -130,7 +130,7 @@ inline std::string hybridAoGpuTopMsl(){
  // MSL uses p.links directly (constant address space).
  std::string body=hybridAoGpuTopBody;
  const auto at=body.find("links[i]");body.replace(at,8,"p.links[i]");
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec4 float4
 #define uvec4 uint4

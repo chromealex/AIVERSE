@@ -2,7 +2,7 @@
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 int main(){
     CavePreviewPacer pacer(5);
     pacer.reset(8,3);

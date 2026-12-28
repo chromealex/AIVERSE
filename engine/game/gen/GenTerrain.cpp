@@ -6,7 +6,7 @@
 #include <cstdlib>
 #include <queue>
 
-namespace aiverse::gen {
+namespace nemi::gen {
 
 const char* biomeName(int b) {
     static const char* n[] = {"ocean", "coast", "grass", "forest", "desert", "steppe", "rock", "snow", "swamp"};
@@ -590,4 +590,4 @@ Json heightsOut(const Ctx& c) {
     return any ? a : Json();
 }
 
-} // namespace aiverse::gen
+} // namespace nemi::gen

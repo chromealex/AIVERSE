@@ -1,5 +1,5 @@
 // Boss encounter adapter for packaged clients built without the "encounters" engine module
-// (packaging.engineModules, CMake AIVERSE_GAME_WITH_ENCOUNTERS=OFF). Encounters stay inactive, so no
+// (packaging.engineModules, CMake NEMI_GAME_WITH_ENCOUNTERS=OFF). Encounters stay inactive, so no
 // system, hash or save block is registered - games without rules "encounters" run as with the full
 // module. Rules with an "encounters" block fail at match start with a readable error. The Lua table
 // `encounters` keeps only active() (false).
@@ -7,7 +7,7 @@
 #include "../ScriptInternal.h"
 #include <stdexcept>
 
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 [[noreturn]] void missingModule() {
     throw std::runtime_error("rules.encounters: this client was built without the encounters module; "
@@ -52,4 +52,4 @@ void openEncounterApi(Vm& vm) {
 }
 } // namespace script
 
-} // namespace aiverse::game
+} // namespace nemi::game

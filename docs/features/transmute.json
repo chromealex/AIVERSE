@@ -114,7 +114,7 @@
     "site/docs.json",
     "site/manifest.json",
     "skills/catalog.json",
-    "skills/gameplay/aiverse-transmute/SKILL.md",
+    "skills/gameplay/nemi-transmute/SKILL.md",
     "tests/ecs_transmute_gamecore_test.cpp",
     "tests/ecs_transmute_host_test.cpp",
     "tests/ecs_transmute_test.cpp",
@@ -172,7 +172,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "A separate CMake project linked AIVERSE::lib_transmute for both numeric modes. Host, document, policy and demo consumers passed.",
+      "note": "A separate CMake project linked NEMI::lib_transmute for both numeric modes. Host, document, policy and demo consumers passed.",
       "evidence": [
         "engine/mechanics/EcsTransmuteHost.h",
         "tests/ecs_transmute_host_test.cpp",
@@ -185,7 +185,7 @@
       "note": "Skill index, strict audit and library catalog passed. The gameplay skill covers map editing, command ownership and behavior authoring.",
       "evidence": [
         "skills/catalog.json",
-        "skills/gameplay/aiverse-transmute/SKILL.md",
+        "skills/gameplay/nemi-transmute/SKILL.md",
         "docs/evidence/transmute-rhi-510.log.txt",
         "docs/evidence/transmute-main-510.log.txt"
       ]
@@ -330,7 +330,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Recorded the native phases, initial demo, Studio, graph, integration and replacement of browser drawing by AIVERSE. Earlier captures are historical.",
+      "note": "Recorded the native phases, initial demo, Studio, graph, integration and replacement of browser drawing by Nemi. Earlier captures are historical.",
       "evidence": [
         "docs/agent-handoffs/transmute-demo.md",
         "docs/agent-handoffs/transmute.md",
@@ -372,7 +372,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-transmute"
+      "nemi-transmute"
     ],
     "mcp_tools": [
       "transmute_get",

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::graph_gpu_profile {
+namespace nemi::graph_gpu_profile {
 struct TextureGroupScope {
     size_t ordinal=0,slot=0,slotBytes=0;
     std::string root;
@@ -36,4 +36,4 @@ public:
         ++used_;return true;
     }
 };
-} // namespace aiverse::graph_gpu_profile
+} // namespace nemi::graph_gpu_profile

@@ -1,4 +1,4 @@
-// AIVERSE agent playtest (docs/playtest.md): bots play a project and an observer looks for crashes, dead ends and stuck
+// Nemi agent playtest (docs/playtest.md): bots play a project and an observer looks for crashes, dead ends and stuck
 // objects, collects per-player statistics and keeps a top-down frame of every incident. The report (PlaytestReport.cpp)
 // folds many runs into balance numbers and a Markdown / HTML page with frames, replays and repro commands.
 //
@@ -14,7 +14,7 @@
 #include "../data/Json.h"
 #include "../sim/Simulation.h"
 
-namespace aiverse::playtest {
+namespace nemi::playtest {
 
 // Diagnostic source a gameplay module may register (Simulation::registerDiagnosticSource). reader(tick) returns
 //   {"bounds": [x0, z0, x1, z1],                          optional world rectangle for frames
@@ -141,4 +141,4 @@ std::string reportHtml(const Json& summary, const std::vector<Json>& runs);
 // Stuck objects, dead ends, idle players and frozen worlds are findings counted per run, not a class.
 std::string classify(const Json& run);
 
-} // namespace aiverse::playtest
+} // namespace nemi::playtest

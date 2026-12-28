@@ -3,7 +3,7 @@
 #include <charconv>
 #include <stdexcept>
 
-namespace aiverse::meta {
+namespace nemi::meta {
 namespace {
 bool utf8(const std::string &s) {
     for (size_t i = 0; i < s.size();) {
@@ -309,4 +309,4 @@ Result Chat::restore(const Json &j) {
         return {Code::Invalid, e.what()};
     }
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

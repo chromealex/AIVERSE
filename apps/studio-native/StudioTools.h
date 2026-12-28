@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 struct StudioToolGroup { const char* panel; std::vector<const char*> ops; };
 
@@ -82,11 +82,11 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"anim_rig", {"animation_avatar_suggest", "animation_avatar_validate", "rig_auto_weights", "rig_edit", "animation_ragdoll_generate",
                       "animation_root_motion_generate"}},
         {"model_anim", {"model_info", "animation_editor", "animation_edit"}},
-        // Motion Director (guided animation sequencer). Its ops exist only when the build has AIVERSE_MOTION_DIRECTOR;
+        // Motion Director (guided animation sequencer). Its ops exist only when the build has NEMI_MOTION_DIRECTOR;
         // without them studio.ops returns an empty list and Studio hides the panel.
         {"motion_director", {"motion_list", "motion_create", "motion_get", "motion_set", "motion_undo", "motion_redo", "motion_validate",
                              "motion_providers", "motion_sample", "motion_generate", "motion_retarget", "modeling_list"}},
-        // Video mocap (MIMIC). Its ops exist only when the build has AIVERSE_VIDEO_MOCAP; without them the panel is hidden.
+        // Video mocap (MIMIC). Its ops exist only when the build has NEMI_VIDEO_MOCAP; without them the panel is hidden.
         // The panel also reads modeling_list / modeling_get / motion_list / motion_get, allowed through their own groups.
         {"video_mocap", {"mocap_estimators", "mocap_list", "mocap_import", "mocap_estimate", "mocap_get", "mocap_process", "mocap_solve",
                          "mocap_frame", "mocap_estimate_picture", "mocap_record_camera"}},
@@ -242,4 +242,4 @@ inline StudioAuditResult studioAssetAudit(const std::filesystem::path& project, 
     return out;
 }
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

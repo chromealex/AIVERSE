@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 class PcmFeed {
 public:
@@ -58,4 +58,4 @@ private:
     std::atomic<uint64_t> underruns_{0};
 };
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

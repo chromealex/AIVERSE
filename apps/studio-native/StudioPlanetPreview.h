@@ -13,7 +13,7 @@
 #include <set>
 #include <limits>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioPlanetPreview {
     std::string bodyId;
     int faceSize=0;
@@ -224,4 +224,4 @@ struct StudioPlanetPreview {
         return id;
     }
 };
-} // namespace aiverse::studio
+} // namespace nemi::studio

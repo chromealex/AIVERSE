@@ -1,4 +1,4 @@
-"""Agent playtest through aiverse_headless on a copied template game (docs/playtest.md): --playtest runs (frames, replay,
+"""Agent playtest through nemi_headless on a copied template game (docs/playtest.md): --playtest runs (frames, replay,
 run record, the runner's usual Result/Player/Checksum lines), the replay verifies, observing does not change the match
 (same checksum as a plain run), --playtest-report writes summary/report pages, and tools/playtest/playtest.py drives it.
 Usage: playtest_headless.py HEADLESS ENGINE"""
@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 headless, engine = sys.argv[1:3]
-templates = os.environ.get("AIVERSE_TEMPLATES_DIR") or str(Path.home() / ".aiverse/packages/templates")
+templates = os.environ.get("NEMI_TEMPLATES_DIR") or str(Path.home() / ".nemi/packages/templates")
 
 
 def run(*args, ok=(0,)):

@@ -6,8 +6,8 @@
 #include <cstdlib>
 #include <vector>
 #include <algorithm>
-using namespace aiverse::gfx;
-namespace v = aiverse::gfx::vk;
+using namespace nemi::gfx;
+namespace v = nemi::gfx::vk;
 #define REQUIRE(c) do { if (!(c)) {std::fprintf(stderr, "check failed at %d: %s\n", __LINE__, #c);std::exit(2);} } while(0)
 static PFN_vkGetBufferMemoryRequirements getReq;
 static PFN_vkAllocateMemory allocate;

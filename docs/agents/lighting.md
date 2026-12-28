@@ -19,9 +19,9 @@ All builds for this task must stay on BUILD_VOLUME, as required by the owner.
 
 ## Agent lighting/entity tools (2026-11-20)
 
-Use `skills/editor/aiverse-scene-entities/SKILL.md` for native scene entities and
-component edits, and `skills/visuals/aiverse-lighting/SKILL.md` for Light/GI/Luma.
-The existing AIVERSE MCP exposes scene_entity_list/get, scene_component_set,
+Use `skills/editor/nemi-scene-entities/SKILL.md` for native scene entities and
+component edits, and `skills/visuals/nemi-lighting/SKILL.md` for Light/GI/Luma.
+The existing Nemi MCP exposes scene_entity_list/get, scene_component_set,
 scene_light_create/delete and scene_render_lighting_get/set through the shared
 Workspace registry. Use returned entity IDs, native component validation and
 map_save; never create independent light state. See docs/studio-light-entities.md.
@@ -48,7 +48,7 @@ height/road queries are scoped to that preparation and must restore on failure.
 Keep immutable GPU packets and host-boundary completion-token retirement;
 preparation atomicity does not roll back GPU execution or the separate legacy
 paint/field providers. `lens_metal_frame` requires explicit
-`AIVERSE_LENS_METAL_VALIDATE=1`; a skipped test is not GPU validation.
+`NEMI_LENS_METAL_VALIDATE=1`; a skipped test is not GPU validation.
 Preserve the native failure/retry, temporary Mesh lifetime and pixel parity
 fixtures, and record actual platform coverage in the handoff. Build/cache/log
 paths for this integration are on BUILD_VOLUME, per the user's instruction.
@@ -56,8 +56,8 @@ paths for this integration are on BUILD_VOLUME, per the user's instruction.
 
 ## LENS authoring tools and engine skills
 
-Use `skills/visuals/aiverse-lens/SKILL.md` for project camera authoring and
-`skills/visuals/aiverse-lens-native/SKILL.md` for native presentation integration.
+Use `skills/visuals/nemi-lens/SKILL.md` for project camera authoring and
+`skills/visuals/nemi-lens-native/SKILL.md` for native presentation integration.
 `apps/editor/core/LensOps.cpp` registers five CPU-only lens_scene_* / lens_camera_*
 operations through Workspace for both editor and standalone MCP. Writes require
 the exact expectedScene from the last read, validate in a scratch World and
@@ -167,7 +167,7 @@ box projection, weights, front-to-back blend, per-frame selection, uniform packi
   prefilter into the probe's 130x264 tile of a one-row RGBA16F atlas (bands 0..3 exactly like
   `EnvironmentIbl.h`). `beginScene` keeps models near pending probes in the item list
   (`probeCaptureKeep_`); rigid parts are re-culled per face (`auxiliaryModelPass_`).
-- Shading: `AIVERSE_REFLECTION_PROBES` model permutation (shader key bit 21) when at least one probe
+- Shading: `NEMI_REFLECTION_PROBES` model permutation (shader key bit 21) when at least one probe
   is baked; the atlas takes the first texture slot the permutation leaves free
   (`modelUsedTextureSlots` + `modelReflectionProbeSlot`; none left: global path for that material).
   Up to 8 visible probes ride in the U1 tail (`FrameUniforms::reflectionProbe`, std140 order checked
@@ -197,7 +197,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   `"bake": true` (or `"collide": true`) is read once on the CPU at start (no GPU upload) so the baked point
   shadows, bounce / probe fields, dynamic GI and Luma occlusion and the walk collision include it; drawing still
   follows its cell. Light-emitting materials of streamed content are not baked occluders (`dropEmissiveCasters`,
-  `ShadowGeometry.h`: a bulb around its own light). `AIVERSE_STREAMING=off` builds the same casters / collision
+  `ShadowGeometry.h`: a bulb around its own light). `NEMI_STREAMING=off` builds the same casters / collision
   (`SceneAssets::collectCollision`). Collision takes every rigid triangle (glass blocks collide).
 - **Baked cube shadow filter** (`LightShaders.h` `gridVisibility`, GLSL + MSL twins): `taps >= 6` is a 6x6-compare
   separable cubic B-spline PCF over 1.5 texels (C2 in the sub-texel position, static, no noise); `gridLight`
@@ -249,7 +249,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   Test: `lighting_quality_governor` (crawl case). Handoff: docs/agent-handoffs/quality-governor-long-frames.md.
 - **Absolute bound = minimum frame rate**: a frame over `absoluteSlowMs()` = 1000 / `minFps()` x 1.1 is slow whatever the
   best frame was, so a device that is slow from its first frame steps down (a 68 ms phone used to keep its start tiers).
-  `setMinFps` (default `kDefaultMinFps` = 30, kept across `reset`, 0 = off; env `AIVERSE_ADAPTIVE_MIN_FPS`) is the floor
+  `setMinFps` (default `kDefaultMinFps` = 30, kept across `reset`, 0 = off; env `NEMI_ADAPTIVE_MIN_FPS`) is the floor
   target the owner set (every scene at least 30 fps on the Galaxy A05s). A steady 30 fps display cap (33.3 ms) and 35 ms
   never step; 40 ms does (pinned by `lighting_quality_governor_absolute_materials`). When the ladder is exhausted the
   governor can do nothing more: a device that starts on the floor tiers needs other rungs (resolution, scene budgets).
@@ -277,21 +277,21 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   (net) steps. Handoff: `docs/agent-handoffs/quality-governor-absolute-materials-initial.md`.
 - **Resolution rung (2026-12-05, a05s-30fps, branch feature/a05s-30fps-dec05)**: after the floor tiers, the same governor
   steps the render resolution (`setResolutionSteps`, `kResolutionScales` 1 / 0.8 / 2/3 relative to the platform default;
-  host opt-in; the client enables it by default, `AIVERSE_RESOLUTION_GOVERNOR=0` turns it off; Galaxy A05s wet ocean: settles at 2/3, 800x360, 38 fps GLES / 37 fps Vulkan). It is the last step down and the first given back, and it goes back up only when the fill-bound estimate
+  host opt-in; the client enables it by default, `NEMI_RESOLUTION_GOVERNOR=0` turns it off; Galaxy A05s wet ocean: settles at 2/3, 800x360, 38 fps GLES / 37 fps Vulkan). It is the last step down and the first given back, and it goes back up only when the fill-bound estimate
   at the larger size stays under the bound (no half-minute oscillation). A window 1.4x over the absolute bound takes it
   after one slow window and jumps to the level that brings the mean under the bound. The client enables it where
   `platform::setRenderScaleFactor` works (Android: window buffers / Vulkan swapchain, applied between frames, Resized
-  follows; `AIVERSE_RENDER_SCALE` disables it) and resets to 1 on every map. Pinned by `lighting_quality_governor_resolution`.
+  follows; `NEMI_RENDER_SCALE` disables it) and resets to 1 on every map. Pinned by `lighting_quality_governor_resolution`.
 - **Mobile GLSL path is per GPU, not per API (2026-12-05, a05s-30fps stage 3)**: `Renderer3D::mobileGlslBackend(dev)` is
   GLES3, or Vulkan on a mobile GPU family (`gfx::isMobileGpu`). It gates the single shadow compare
   (`mobileSingleCompare`), the NEREID mobile water programs and their LOD policies, and the client's host prelude
-  (`AIVERSE_NO_LIGHT_GRID`, `AIVERSE_HW_SHADOW` on touch devices). The Vulkan backend applies `setGlslPrelude` like GL.
+  (`NEMI_NO_LIGHT_GRID`, `NEMI_HW_SHADOW` on touch devices). The Vulkan backend applies `setGlslPrelude` like GL.
   Do not gate a mobile shading shortcut on `Backend::GLES3` alone: Vulkan on the Galaxy A05s otherwise ran the desktop path.
 
 ## Light baker BVH moved to SPATIUM (2026-12-10)
 
 `engine/bake/Bvh.h` is an adapter over `spatial::TriangleBvh` (`engine/spatial/TriangleBvh.h`, header-only;
-`engine/bake/Bvh.cpp` removed from `aiverse_bake`). Build (binned SAH), traversal and hit rules are the former
+`engine/bake/Bvh.cpp` removed from `nemi_bake`). Build (binned SAH), traversal and hit rules are the former
 baker code verbatim; `intersect`/`occluded` gained an optional `tmin` (default 0 = old behaviour). VIVID garment
 visibility uses the same BVH. `bake_tests` runs in the SPATIUM stage 42 full CTest (see that handoff).
 
@@ -382,7 +382,7 @@ Authoring uses the existing lighting block: `sunVsmMode: "off"|"auto"|"combined"
 
 ### Virtual sun shadow maps — stage 17 (2026-12-06)
 
-GeometryScene can now enumerate exact resident original rigid sources for CPU portable STRATA. Before selecting a camera cut, the existing owner captures each original ModelDraw once in the VSM roster; the selected alias and any partial-material raster submissions use a private Renderer3D path that does not capture those sources again. Ordinary color and conventional shadow selection are unchanged. No GPU indirect frontier, HLOD/proxy, translated source, legacy cluster or deformation certification. Original full-detail VB/IB must remain resident and immutable, with existing per-view resource epochs; uncatalogued aliases are refused. STRATA aliases themselves still receive conventional shadows, while their original source can cast into VSM for supported receivers. This is a full-original-triangle reference producer, not page-local STRATA culling. Native test added under AIVERSE_BUILD_STRATA, NOT RUN. See stage 17 handoff.
+GeometryScene can now enumerate exact resident original rigid sources for CPU portable STRATA. Before selecting a camera cut, the existing owner captures each original ModelDraw once in the VSM roster; the selected alias and any partial-material raster submissions use a private Renderer3D path that does not capture those sources again. Ordinary color and conventional shadow selection are unchanged. No GPU indirect frontier, HLOD/proxy, translated source, legacy cluster or deformation certification. Original full-detail VB/IB must remain resident and immutable, with existing per-view resource epochs; uncatalogued aliases are refused. STRATA aliases themselves still receive conventional shadows, while their original source can cast into VSM for supported receivers. This is a full-original-triangle reference producer, not page-local STRATA culling. Native test added under NEMI_BUILD_STRATA, NOT RUN. See stage 17 handoff.
 
 ### Virtual sun shadow maps — stage 18 (2026-12-06)
 

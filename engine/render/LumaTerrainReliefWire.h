@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct LumaTerrainReliefWire {
     static constexpr uint32_t kMagic=0x414c5233u; // ALR3, never ALR2 or ALPH
     static constexpr uint32_t kTerrainTag=0xfffffffcu; // not a public GiCpuAlphaTriangle tag
@@ -32,4 +32,4 @@ struct LumaTerrainReliefWire {
     static_assert(HeaderReserved+1==kHeaderWords&&SlotReserved2+1==kSlotWords&&
                   PatchZ+1==kPhaseWords&&MipByteCount+1==kMipWords);
 };
-} // namespace aiverse::render
+} // namespace nemi::render

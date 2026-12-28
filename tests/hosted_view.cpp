@@ -1,13 +1,13 @@
 // platform::HostedView (the editor hosting the game client, apps/editor/ClientHost.h): while set, window /
 // content queries answer for the hosted view, requestQuit is recorded, "engine/..." maps to the engine
-// assets; clearing it restores the app's. Its own executable: the platform layer (aiverse_runtime) owns main().
+// assets; clearing it restores the app's. Its own executable: the platform layer (nemi_runtime) owns main().
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include "engine/platform/Platform.h"
 #include "engine/pack/PackWriter.h"
-#ifdef AIVERSE_TEST_HOSTED_CLIENT
+#ifdef NEMI_TEST_HOSTED_CLIENT
 #include "apps/client/HostedClient.h"
 #include "apps/editor/ClientHost.h"
 #include <type_traits>
@@ -15,51 +15,51 @@
 #include <vector>
 #include <utility>
 #include "imgui.h"
-class HostedFakeDevice final : public aiverse::gfx::Device {
+class HostedFakeDevice final : public nemi::gfx::Device {
 public:
     std::vector<std::pair<int, int>> created;
     int alive = 0;
-    aiverse::gfx::DeviceInfo info_;
+    nemi::gfx::DeviceInfo info_;
     std::string err_;
-    const aiverse::gfx::DeviceInfo& info() const override { return info_; }
-    aiverse::gfx::BufferHandle createBuffer(const aiverse::gfx::BufferDesc&) override { return {1}; }
-    void updateBuffer(aiverse::gfx::BufferHandle, const void*, size_t, size_t) override {}
-    void destroyBuffer(aiverse::gfx::BufferHandle) override {}
-    aiverse::gfx::TextureHandle createTexture(const aiverse::gfx::TextureDesc& d) override { created.push_back({d.width, d.height}); ++alive; return {uint32_t(created.size())}; }
-    void updateTexture(aiverse::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
-    void destroyTexture(aiverse::gfx::TextureHandle) override { --alive; }
-    aiverse::gfx::ShaderHandle createShader(const aiverse::gfx::ShaderDesc&) override { return {1}; }
-    void destroyShader(aiverse::gfx::ShaderHandle) override {}
-    aiverse::gfx::PipelineHandle createPipeline(const aiverse::gfx::PipelineDesc&) override { return {1}; }
-    void destroyPipeline(aiverse::gfx::PipelineHandle) override {}
+    const nemi::gfx::DeviceInfo& info() const override { return info_; }
+    nemi::gfx::BufferHandle createBuffer(const nemi::gfx::BufferDesc&) override { return {1}; }
+    void updateBuffer(nemi::gfx::BufferHandle, const void*, size_t, size_t) override {}
+    void destroyBuffer(nemi::gfx::BufferHandle) override {}
+    nemi::gfx::TextureHandle createTexture(const nemi::gfx::TextureDesc& d) override { created.push_back({d.width, d.height}); ++alive; return {uint32_t(created.size())}; }
+    void updateTexture(nemi::gfx::TextureHandle, int, int, int, int, const void*, int) override {}
+    void destroyTexture(nemi::gfx::TextureHandle) override { --alive; }
+    nemi::gfx::ShaderHandle createShader(const nemi::gfx::ShaderDesc&) override { return {1}; }
+    void destroyShader(nemi::gfx::ShaderHandle) override {}
+    nemi::gfx::PipelineHandle createPipeline(const nemi::gfx::PipelineDesc&) override { return {1}; }
+    void destroyPipeline(nemi::gfx::PipelineHandle) override {}
     const std::string& lastError() const override { return err_; }
     // The fake device executes all commands synchronously and queues no GPU
     // work, so every submitted operation is already idle on return.
     bool waitForResourceIdle() override { return true; }
     void beginFrame(int, int) override {}
     void endFrame() override {}
-    void beginPass(const aiverse::gfx::PassDesc&) override {}
+    void beginPass(const nemi::gfx::PassDesc&) override {}
     void endPass() override {}
-    void setViewport(const aiverse::gfx::Rect&) override {}
-    void setScissor(const aiverse::gfx::Rect&) override {}
-    void setPipeline(aiverse::gfx::PipelineHandle) override {}
-    void setVertexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setIndexBuffer(aiverse::gfx::BufferHandle, size_t) override {}
-    void setTexture(int, aiverse::gfx::TextureHandle) override {}
+    void setViewport(const nemi::gfx::Rect&) override {}
+    void setScissor(const nemi::gfx::Rect&) override {}
+    void setPipeline(nemi::gfx::PipelineHandle) override {}
+    void setVertexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setIndexBuffer(nemi::gfx::BufferHandle, size_t) override {}
+    void setTexture(int, nemi::gfx::TextureHandle) override {}
     void setUniforms(int, const void*, size_t) override {}
     void draw(uint32_t, uint32_t) override {}
     void drawIndexed(uint32_t, uint32_t, int32_t, uint32_t) override {}
 };
-static_assert(std::is_same_v<aiverse::client::HostedClient, aiverse::editor::ClientHost>);
+static_assert(std::is_same_v<nemi::client::HostedClient, nemi::editor::ClientHost>);
 #endif
 
-using namespace aiverse;
+using namespace nemi;
 
 static int g_failed = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "FAILED %s:%d: %s\n", __FILE__, __LINE__, #c); ++g_failed; } } while (0)
 
-int aiverseMain(int, char**) {
-#ifdef AIVERSE_TEST_HOSTED_CLIENT
+int nemiMain(int, char**) {
+#ifdef NEMI_TEST_HOSTED_CLIENT
     // Both shells share the same implementation. A stopped host must ignore
     // queued focus/input/frame callbacks without a graphics device or client.
     {
@@ -126,7 +126,7 @@ int aiverseMain(int, char**) {
     }
 #endif
     namespace fs = std::filesystem;
-    const fs::path root = fs::temp_directory_path() / "aiverse_hosted_view_test";
+    const fs::path root = fs::temp_directory_path() / "nemi_hosted_view_test";
     std::error_code ec;
     fs::remove_all(root, ec);
     fs::create_directories(root / "game", ec);
@@ -159,7 +159,7 @@ int aiverseMain(int, char**) {
     pack::PackWriter packed;
     CHECK(packed.addData("game.json", "{\"module\": \"actor\"}") && packed.addData("maps/a.json", "map"));
     CHECK(packed.write((root / "export" / "content.rpak").string(), {}));
-    setenv("AIVERSE_CONTENT", (root / "export").string().c_str(), 1);
+    setenv("NEMI_CONTENT", (root / "export").string().c_str(), 1);
     platform::resolveContentRoot();
     CHECK(platform::contentRoot() == (root / "export").string());
     CHECK(platform::readContentFile("game.json", text) && text.find("actor") != std::string::npos);

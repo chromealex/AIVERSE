@@ -11,20 +11,20 @@
 #include "GiGpuBvhVulkanReliefShader.h"
 #include "GiGpuBvhVulkanTerrainShader.h"
 
-namespace aiverse::render::luma_vk {
+namespace nemi::render::luma_vk {
 
 #if defined(__EMSCRIPTEN__)
 // Vulkan storage buffers/images and compute dispatch are unavailable on WebGL.
-#define AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON ""
-#define AIVERSE_GLSL_LUMA_VK_LIGHTS_PREFIX ""
-#define AIVERSE_GLSL_LUMA_VK_RAYQUERY_PREFIX ""
-#define AIVERSE_GLSL_LUMA_VK_RAYQUERY_SUFFIX ""
-#define AIVERSE_GLSL_LUMA_VK_RAYQUERY ""
-#define AIVERSE_GLSL_LUMA_VK_CLUSTERS ""
-#define AIVERSE_GLSL_LUMA_VK_LIGHTS ""
-#define AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON ""
-#define AIVERSE_GLSL_LUMA_VK_DIRECT_BODY ""
-#define AIVERSE_GLSL_LUMA_VK_DENOISE_BODY ""
+#define NEMI_GLSL_LUMA_VK_SCREEN_COMMON ""
+#define NEMI_GLSL_LUMA_VK_LIGHTS_PREFIX ""
+#define NEMI_GLSL_LUMA_VK_RAYQUERY_PREFIX ""
+#define NEMI_GLSL_LUMA_VK_RAYQUERY_SUFFIX ""
+#define NEMI_GLSL_LUMA_VK_RAYQUERY ""
+#define NEMI_GLSL_LUMA_VK_CLUSTERS ""
+#define NEMI_GLSL_LUMA_VK_LIGHTS ""
+#define NEMI_GLSL_LUMA_VK_DIRECT_COMMON ""
+#define NEMI_GLSL_LUMA_VK_DIRECT_BODY ""
+#define NEMI_GLSL_LUMA_VK_DENOISE_BODY ""
 inline constexpr const char* kDirect = "";
 inline constexpr const char* kDirectPbr = "";
 inline constexpr const char* kDirectPbrStatus = "";
@@ -37,7 +37,7 @@ inline constexpr const char* kDirectPbrTerrainReliefStatus = "";
 inline constexpr const char* kDenoise = "";
 inline constexpr const char* kDenoisePbr = "";
 #else
-#define AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON R"GLSL(
+#define NEMI_GLSL_LUMA_VK_SCREEN_COMMON R"GLSL(
 struct LumaScreenParams {
     mat4 invVP;
     vec4 eye;          // xyz world, w = texture-Y inverted relative to NDC
@@ -78,7 +78,7 @@ vec3 lumaNormal(vec2 uv,float center,sampler2D depth,LumaScreenParams p) {
 
 // Sources, candidate lookup and the shared BVH shadow query (same intersection
 // as GiGpuBvhMetalShader.h / the GI Vulkan kernel).
-#define AIVERSE_GLSL_LUMA_VK_LIGHTS_PREFIX R"GLSL(
+#define NEMI_GLSL_LUMA_VK_LIGHTS_PREFIX R"GLSL(
 struct LumaLight {
     vec4 positionRadius, colorIntensity, directionCone, settings;
     uvec4 identity; // key lo, key hi, kind, indirect-GI flag
@@ -164,7 +164,7 @@ vec3 lumaR2(uint n){return fract(vec3(0.5)+vec3(0.8191725134,0.6710436067,0.5497
 
 // The same traversal source is also used by the native ray acceptance
 // fixture. The including shader supplies Tri/Node arrays and p.control.
-#define AIVERSE_GLSL_LUMA_VK_RAYQUERY_PREFIX R"GLSL(
+#define NEMI_GLSL_LUMA_VK_RAYQUERY_PREFIX R"GLSL(
 bool hitsBox(vec3 o,vec3 d,float radius,Node node) {
     if(any(greaterThan(node.lo.xyz,node.hi.xyz)))return false;
     float entry=0.0,exit=radius;
@@ -299,7 +299,7 @@ float lumaGrainDistance(uint triangle,float u,float v,float baseHit,float limit,
     return corrected>0.001&&corrected<=baseHit?corrected:baseHit;
 }
 )GLSL"
-#define AIVERSE_GLSL_LUMA_VK_RAYQUERY_SUFFIX R"GLSL(
+#define NEMI_GLSL_LUMA_VK_RAYQUERY_SUFFIX R"GLSL(
 bool alphaAccept(uint triangle,float u,float v,float hit,float limit,vec2 cone,
                       vec3 e1,vec3 e2,vec3 direction) {
     uvec4 header=nodes[alphaHeaderNode()].meta;
@@ -406,11 +406,11 @@ float traceDistance(vec3 origin,vec3 direction,float limit,uint nodeCount
     return best;
 }
 )GLSL"
-#define AIVERSE_GLSL_LUMA_VK_RAYQUERY \
-    AIVERSE_GLSL_LUMA_VK_RAYQUERY_PREFIX AIVERSE_GLSL_GI_BVH_RELIEF \
-    AIVERSE_GLSL_GI_BVH_TERRAIN AIVERSE_GLSL_LUMA_VK_RAYQUERY_SUFFIX
+#define NEMI_GLSL_LUMA_VK_RAYQUERY \
+    NEMI_GLSL_LUMA_VK_RAYQUERY_PREFIX NEMI_GLSL_GI_BVH_RELIEF \
+    NEMI_GLSL_GI_BVH_TERRAIN NEMI_GLSL_LUMA_VK_RAYQUERY_SUFFIX
 
-#define AIVERSE_GLSL_LUMA_VK_CLUSTERS R"GLSL(
+#define NEMI_GLSL_LUMA_VK_CLUSTERS R"GLSL(
 // Cluster lookup: count of candidates and whether all lights apply.
 void cellFor(vec3 world,out uint first,out uint count,out bool full) {
     vec3 grid=(world-p.origin.xyz)/p.cellSize.xyz;
@@ -431,13 +431,13 @@ void cellFor(vec3 world,out uint first,out uint count,out bool full) {
 )GLSL"
 
 // Preserve the original complete lighting source macro for existing callers.
-#define AIVERSE_GLSL_LUMA_VK_LIGHTS \
-    AIVERSE_GLSL_LUMA_VK_LIGHTS_PREFIX AIVERSE_GLSL_LUMA_VK_RAYQUERY AIVERSE_GLSL_LUMA_VK_CLUSTERS
-#define AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON \
-    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_LIGHTS
+#define NEMI_GLSL_LUMA_VK_LIGHTS \
+    NEMI_GLSL_LUMA_VK_LIGHTS_PREFIX NEMI_GLSL_LUMA_VK_RAYQUERY NEMI_GLSL_LUMA_VK_CLUSTERS
+#define NEMI_GLSL_LUMA_VK_DIRECT_COMMON \
+    NEMI_GLSL_LUMA_VK_SCREEN_COMMON NEMI_GLSL_LUMA_VK_LIGHTS
 
 // Screen direct (diffuse incident) or, with LUMAWEAVE_PBR, material-reflected GGX.
-#define AIVERSE_GLSL_LUMA_VK_DIRECT_BODY R"GLSL(
+#define NEMI_GLSL_LUMA_VK_DIRECT_BODY R"GLSL(
 layout(set=0,binding=0,rgba16f) writeonly uniform image2D outputImage;
 layout(set=0,binding=4) uniform sampler2D sceneDepth;
 // Exact estimator, half-resolution shadows (limits.y, same contract as LumaWeaveMetalScreenCommon.h):
@@ -702,36 +702,36 @@ void main() {
 )GLSL"
 
 inline constexpr const char* kDirect =
-    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    NEMI_GLSL_LUMA_VK_DIRECT_COMMON NEMI_GLSL_LUMA_VK_DIRECT_BODY;
 inline constexpr const char* kDirectPbr = "#define LUMAWEAVE_PBR 1\n"
-    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    NEMI_GLSL_LUMA_VK_DIRECT_COMMON NEMI_GLSL_LUMA_VK_DIRECT_BODY;
 
 inline constexpr const char* kDirectPbrStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
-    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    NEMI_GLSL_LUMA_VK_DIRECT_COMMON NEMI_GLSL_LUMA_VK_DIRECT_BODY;
 
 inline constexpr const char* kDirectPbrAlpha = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n"
-    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    NEMI_GLSL_LUMA_VK_DIRECT_COMMON NEMI_GLSL_LUMA_VK_DIRECT_BODY;
 
 inline constexpr const char* kDirectPbrAlphaStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
-    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    NEMI_GLSL_LUMA_VK_DIRECT_COMMON NEMI_GLSL_LUMA_VK_DIRECT_BODY;
 
 // ALR2 uses distinct magic. The refit variant checks the existing
 // mirrored status node before the following sidecar header.
 inline constexpr const char* kDirectPbrRelief = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
-    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    NEMI_GLSL_LUMA_VK_DIRECT_COMMON NEMI_GLSL_LUMA_VK_DIRECT_BODY;
 
 inline constexpr const char* kDirectPbrReliefStatus = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
-    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    NEMI_GLSL_LUMA_VK_DIRECT_COMMON NEMI_GLSL_LUMA_VK_DIRECT_BODY;
 
 // Distinct staged ALR3 consumers. The status variant keeps the existing
 // mirrored status service node and four production SSBO bindings.
 inline constexpr const char* kDirectPbrTerrainRelief = "#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n"
-    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    NEMI_GLSL_LUMA_VK_DIRECT_COMMON NEMI_GLSL_LUMA_VK_DIRECT_BODY;
 inline constexpr const char* kDirectPbrTerrainReliefStatus = "#define LUMAWEAVE_GPU_CASTER_STATUS 1\n#define LUMAWEAVE_PBR 1\n#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n"
-    AIVERSE_GLSL_LUMA_VK_DIRECT_COMMON AIVERSE_GLSL_LUMA_VK_DIRECT_BODY;
+    NEMI_GLSL_LUMA_VK_DIRECT_COMMON NEMI_GLSL_LUMA_VK_DIRECT_BODY;
 
 // Spatial edge-aware 3x3 + temporal reprojected history (Metal LumaWeaveDenoise).
-#define AIVERSE_GLSL_LUMA_VK_DENOISE_BODY R"GLSL(
+#define NEMI_GLSL_LUMA_VK_DENOISE_BODY R"GLSL(
 layout(set=0,binding=16,std140) uniform Params {
     LumaScreenParams current;
     mat4 prevVP;
@@ -827,9 +827,9 @@ void main() {
 )GLSL"
 
 inline constexpr const char* kDenoise =
-    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_DENOISE_BODY;
+    NEMI_GLSL_LUMA_VK_SCREEN_COMMON NEMI_GLSL_LUMA_VK_DENOISE_BODY;
 inline constexpr const char* kDenoisePbr = "#define LUMAWEAVE_PBR_NORMALS 1\n"
-    AIVERSE_GLSL_LUMA_VK_SCREEN_COMMON AIVERSE_GLSL_LUMA_VK_DENOISE_BODY;
+    NEMI_GLSL_LUMA_VK_SCREEN_COMMON NEMI_GLSL_LUMA_VK_DENOISE_BODY;
 
 #endif
 
@@ -883,4 +883,4 @@ void main() {
 }
 )GLSL";
 
-} // namespace aiverse::render::luma_vk
+} // namespace nemi::render::luma_vk

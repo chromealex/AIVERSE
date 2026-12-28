@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twins of VolumeNavigation.h, bit-identical, one thread per query:
 //  - Search: findVolumePath's A* over 26 neighbours (keys (f, g, cell), no corner cutting, link edges after the 26
@@ -260,4 +260,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

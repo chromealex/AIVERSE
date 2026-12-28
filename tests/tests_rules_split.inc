@@ -8,7 +8,7 @@ namespace fs = std::filesystem;
 struct Dir {
     fs::path root;
     explicit Dir(const char* tag)
-        : root(fs::temp_directory_path() / (std::string("aiverse_rules_") + tag + "_" +
+        : root(fs::temp_directory_path() / (std::string("nemi_rules_") + tag + "_" +
                                             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))) {
         fs::create_directories(root);
     }
@@ -155,7 +155,7 @@ TEST(rules_extends_inherits_entries) {
     CHECK(botChecksum(based, map, 900) == botChecksum(whole, map, 900));
 }
 
-#ifdef AIVERSE_TESTS_EDITOR_CORE   // the editor tests need apps/editor/core (Workspace)
+#ifdef NEMI_TESTS_EDITOR_CORE   // the editor tests need apps/editor/core (Workspace)
 TEST(rules_split_editor_saves_back) {
     using namespace rules_split;
     Dir d("editor");
@@ -167,7 +167,7 @@ TEST(rules_split_editor_saves_back) {
     splitSkirmish(d);
     const std::string rootBefore = d.get("rules.json"), typesBefore = d.get("rules/types.json");
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame(d.root.string(), &err));
     CHECK(ws.project.rulesFiles().size() == 3 && ws.project.rules.findType("peasant") >= 0);
@@ -202,7 +202,7 @@ TEST(rules_split_editor_saves_back) {
     CHECK(w.has("error") && w.getStr("error").find("rules") != std::string::npos);
     // reopened: the same rules
     editor::Workspace ws2;
-    ws2.engineDir = AIVERSE_SOURCE_DIR;
+    ws2.engineDir = NEMI_SOURCE_DIR;
     CHECK(ws2.openGame(d.root.string(), &err) && ws2.project.rules.findType("scout") >= 0 &&
           ws2.project.rules.types.size() == ws.project.rules.types.size());
 }
@@ -221,7 +221,7 @@ TEST(rules_edit_reports_load_error_not_unread_keys) {
     m.member("entities").push(Json::parse(R"({"type": "ghost", "owner": 1, "pos": [3, 3]})"));
     d.put("maps/valley.json", m.dump());
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame(d.root.string(), &err));
     CHECK(!ws.call("map_open", Json::parse(R"({"file": "maps/valley.json"})")).has("error"));
@@ -249,7 +249,7 @@ TEST(rules_prune_drops_engine_defaults) {
     r.set("supplyCap", Json::number(int64_t(100)));                               // not the default (200)
     d.put("rules.json", r.dump());
     editor::Workspace ws;
-    ws.engineDir = AIVERSE_SOURCE_DIR;
+    ws.engineDir = NEMI_SOURCE_DIR;
     std::string err;
     CHECK(ws.openGame(d.root.string(), &err));
     Json dry = ws.call("rules_prune", Json::object());

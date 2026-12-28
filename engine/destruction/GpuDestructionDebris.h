@@ -9,7 +9,7 @@
 #include <array>
 #include <string>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 namespace gpu_debris_detail {
 // Shared helpers (same expressions as Debris.h: debrisIsqrt, debrisRotate, debrisExtent).
@@ -182,7 +182,7 @@ inline std::string source(Phase phase, bool metal) {
     std::string s;
     const char* body = phase == Integrate ? kIntegrate : phase == Contact ? kContact : kApply;
     if (metal) {
-        s = AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s = NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define ivec4 int4
 #define ivec3 int3
@@ -291,4 +291,4 @@ public:
     }
 };
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

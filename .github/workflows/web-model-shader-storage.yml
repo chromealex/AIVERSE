@@ -34,7 +34,7 @@ jobs:
           "$RUNNER_TEMP/native" "$RUNNER_TEMP/native-src"
           clang++ -std=c++20 -I. -D__EMSCRIPTEN__ tests/render/model_shader_source_storage.cpp -o "$RUNNER_TEMP/web"
           "$RUNNER_TEMP/web" "$RUNNER_TEMP/web-src"
-          clang++ -std=c++20 -I. -D__EMSCRIPTEN__ -DAIVERSE_WEB_KEEP_SHADER_COMMENTS tests/render/model_shader_source_storage.cpp -o "$RUNNER_TEMP/optout"
+          clang++ -std=c++20 -I. -D__EMSCRIPTEN__ -DNEMI_WEB_KEEP_SHADER_COMMENTS tests/render/model_shader_source_storage.cpp -o "$RUNNER_TEMP/optout"
           "$RUNNER_TEMP/optout" "$RUNNER_TEMP/optout-src"
           for part in vs fs shadow-vs shadow-fs appearance analytic relief composite crystal; do
             cmp "$RUNNER_TEMP/native-src.$part" "$RUNNER_TEMP/optout-src.$part"

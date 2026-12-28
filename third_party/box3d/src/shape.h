@@ -20,7 +20,7 @@ typedef enum b3ShapeFlags
 	b3_enableCustomFiltering = 0x04,
 	b3_enableHitEvents = 0x08,
 	b3_enablePreSolveEvents = 0x10,
-	b3_enableMeshPairs = 0x20, // AIVERSE opt-in for triangle pair manifolds
+	b3_enableMeshPairs = 0x20, // Nemi opt-in for triangle pair manifolds
 	b3_enableSpeculative = 0x40,
 } b3ShapeFlags;
 

@@ -7,7 +7,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 struct Source {std::string msl,reason,glsl;};
 enum class KernelValue { Scalar, Vector, PackedBytes };
 inline void replaceShaderToken(std::string& source,const std::string& from,const std::string& to){
@@ -84,4 +84,4 @@ inline TextureTransferPack packMaterializedTextureKernel(KernelValue input,int n
     return {packMaterializedKernelAt(input,n,"(tid/n)*"+stride+"u+tid%n"),
         {n,n,0,layout.rowPitchBytes},layout.bytes};
 }
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

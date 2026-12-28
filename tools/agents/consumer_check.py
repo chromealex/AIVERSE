@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check an AIVERSE engine checkout used from another project (docs/agents/using-aiverse.md, issue #483).
+"""Check a Nemi engine checkout used from another project (docs/agents/using-nemi.md, issue #483).
 
     python3 tools/agents/consumer_check.py --engine <engine dir> [--rev <tag or commit>] [--target web|native] [--json]
 
@@ -16,12 +16,12 @@ from pathlib import Path
 
 REQUIRED = [
     'AGENTS.md',
-    'docs/agents/using-aiverse.md',
+    'docs/agents/using-nemi.md',
     'docs/agents/templates/project-AGENTS.md',
     'skills/catalog.json',
     'tools/skills/catalog.py',
     'tools/skills/intents.json',
-    'skills/workflow/aiverse-orchestrator/SKILL.md',
+    'skills/workflow/nemi-orchestrator/SKILL.md',
     'docs/enhanced-input.md',
     'CMakeLists.txt',
 ]
@@ -44,10 +44,10 @@ def check(engine: Path, rev, target):
         out.append({'check': name, 'ok': ok, 'detail': detail, 'fix': '' if ok else fix})
 
     if not (engine / 'AGENTS.md').is_file():
-        add('engine', False, 'no AIVERSE checkout at --engine',
+        add('engine', False, 'no Nemi checkout at --engine',
             'git clone https://github.com/chromealex/AIVERSE.git <engine dir>')
         return out
-    add('engine', True, 'AIVERSE checkout found')
+    add('engine', True, 'Nemi checkout found')
 
     missing = [p for p in REQUIRED if not (engine / p).is_file()]
     add('instruction files', not missing, 'all present' if not missing else 'missing: ' + ', '.join(missing),
@@ -97,7 +97,7 @@ def check(engine: Path, rev, target):
         tested = version.startswith(WEB_TESTED_EMSCRIPTEN)
         add('toolchain: emscripten version', tested,
             f'{version}' + ('' if tested else f' (tested: {", ".join(v + ".x" for v in WEB_TESTED_EMSCRIPTEN)})'),
-            'emsdk install 6.0.13 && emsdk activate 6.0.13; or run aiversebuild --check-toolchain web')
+            'emsdk install 6.0.13 && emsdk activate 6.0.13; or run nemibuild --check-toolchain web')
     return out
 
 
@@ -115,7 +115,7 @@ def main():
     else:
         for r in result:
             print(('ok   ' if r['ok'] else 'FAIL ') + f"{r['check']}: {r['detail']}" + (f"\n     fix: {r['fix']}" if r['fix'] else ''))
-        print('next: read docs/agents/using-aiverse.md, then tools/skills/catalog.py intent "<feature>"')
+        print('next: read docs/agents/using-nemi.md, then tools/skills/catalog.py intent "<feature>"')
     return 1 if failed else 0
 
 

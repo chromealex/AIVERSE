@@ -1,5 +1,5 @@
-// c++ -std=c++20 -O2 -I. tests/ecs_snapshot_delta_test.cpp -o /tmp/aiverse-ecs-delta
-// /tmp/aiverse-ecs-delta
+// c++ -std=c++20 -O2 -I. tests/ecs_snapshot_delta_test.cpp -o /tmp/nemi-ecs-delta
+// /tmp/nemi-ecs-delta
 #include "tests/ecs/experiments/EcsSnapshotDelta.h"
 #include <cstdlib>
 #include <cstdint>
@@ -11,7 +11,7 @@
 #define CHECK(...) do { if (!(__VA_ARGS__)) { \
     std::cerr << "ECS regression failed at " << __FILE__ << ":" << __LINE__ \
               << ": " << #__VA_ARGS__ << "\n"; std::abort(); } } while(false)
-using namespace aiverse::ecs_experiment;
+using namespace nemi::ecs_experiment;
 int main() {
     std::string baseline(1024*1024,'X');
     for(size_t i=0;i<baseline.size();++i)baseline[i]=char(i%251);

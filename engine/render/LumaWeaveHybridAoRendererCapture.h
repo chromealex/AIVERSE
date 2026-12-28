@@ -9,7 +9,7 @@
 #include <bit>
 #include <functional>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Host chooses a complete AO region and certifies the numerical/material
 // semantics. Automatic capture enumerates geometry, not world completeness.
 // Call after beginScene/beginView and BEFORE any scene submission.

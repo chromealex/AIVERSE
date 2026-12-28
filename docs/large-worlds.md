@@ -10,7 +10,7 @@ Moving a camera or evicting a visual chunk does not despawn or transfer an ECS a
 Live component deactivation/reification and collision/navmesh barriers remain W1 work.
 
 
-`AIVERSE::world` provides a shared loader, `world::ChunkStreamer`, for the game host. It does not depend on FPS, the GPU,
+`NEMI::world` provides a shared loader, `world::ChunkStreamer`, for the game host. It does not depend on FPS, the GPU,
 threads or the file system. The host defines the chunk catalog, observers, pinned chunks and the functions that load and
 unload resources. The existing FPS client uses it through `ChunkScene` for the earlier box scenes. For terrain, models and
 collision there is an asynchronous `world.async` path, described below.
@@ -100,7 +100,7 @@ residency scheduler.
 ## Check
 
 ```sh
-cmake --build <build> --target aiverse_world_tests aiverse_actor_tests
+cmake --build <build> --target nemi_world_tests nemi_actor_tests
 ctest --test-dir <build> -R '^(world_streaming|fps)$' --output-on-failure
 ```
 
@@ -114,9 +114,9 @@ a bounded number of resident resources.
 A working example: `examples/world/streamed`. Run:
 
 ```sh
-<build>/AiverseGame --project examples/world/streamed
-<build>/engine/actor/aiverse_actor_server --project examples/world/streamed --ticks 600
-<build>/aiverse_headless --project examples/world/streamed --max-seconds 5 --verify-restore-at 1 --verify-restore-ticks 30
+<build>/NemiGame --project examples/world/streamed
+<build>/engine/actor/nemi_actor_server --project examples/world/streamed --ticks 600
+<build>/nemi_headless --project examples/world/streamed --max-seconds 5 --verify-restore-at 1 --verify-restore-ticks 30
 ```
 
 `examples/world/generate_streamed.py` reproduces the original assets: 16 terrain chunks of 128×128, arches with a real
@@ -236,29 +236,29 @@ terrain, unloading/saving of dynamic entities and a streamed navmesh are not add
 
 ### Async path checks
 
-`aiverse_world_async_tests` checks real work on another thread, cancellation with late completion, keeping the staging
+`nemi_world_async_tests` checks real work on another thread, cancellation with late completion, keeping the staging
 reservation until completion, publishing on the owner thread, SHA-256, bad seams, triangles, movement on a slope and an
 identical continuation of the simulation after a cold save load. An integration test passes through an arch and a chunk
 border through the real authority/client loopback, then checks stopping before the arch's column. The test's working
 directory is the engine root.
 
 ```sh
-cmake --build <build> --target aiverse_world_async_tests
+cmake --build <build> --target nemi_world_async_tests
 ctest --test-dir <build> -R '^(world_async|world_streaming|fps)$' --output-on-failure
 ```
 
 
-Checking the real GPU lifecycle: `aiverse_world_preview` goes through three camera positions, fully unloads the scene,
+Checking the real GPU lifecycle: `nemi_world_preview` goes through three camera positions, fully unloads the scene,
 then loads it again. It checks the number of resident chunks and the reservation at each stage and exits with an error on
 failure.
 
 ```sh
-AIVERSE_SCREENSHOT=world.ppm AIVERSE_EXIT_AFTER_FRAMES=400 <build>/engine/actor/aiverse_world_preview examples/world/streamed
+NEMI_SCREENSHOT=world.ppm NEMI_EXIT_AFTER_FRAMES=400 <build>/engine/actor/nemi_world_preview examples/world/streamed
 ```
 
 ## Статичный мир в любом жанре: общие модели и клиент RTS / top-down
 
-Потоковая сцена не привязана к жанру. Клиент `AiverseGame` (RTS, top-down и прочие игры на модуле `rts`) читает
+Потоковая сцена не привязана к жанру. Клиент `NemiGame` (RTS, top-down и прочие игры на модуле `rts`) читает
 тот же блок из ключа карты **`streamedWorld`** — в этих картах `world` занят планетной системой; FPS-карты
 по-прежнему держат блок в `world`. Клиент подгружает участки вокруг точки, на которую смотрит камера
 (`viewRadius` 0..4 участка, по умолчанию 2), и рисует их тем же `Renderer3D`. Симуляция о сцене не знает:

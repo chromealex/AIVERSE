@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Negative inside solid, positive outside. Interval encloses a certified
 // signed field; unknown is represented by nullopt, never by zero.
 struct SdfSignedInterval {

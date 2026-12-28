@@ -39,7 +39,7 @@ Exact tested blob SHAs:
 The fixture also exercises a striped alpha mask for which a spatial interval can certify a region that a global interval cannot, stable append prefixes, atlas budget fallback, explicit chain validation, base-level constant preservation and CPU retention release. It does not compile Model.cpp or execute the shader. Full repository engine build, CTest invocation against the configured project, real Metal/Vulkan R8 upload/driver shader acceptance and measured rendering performance remain unverified.
 
 ```sh
-cmake --build "$BUILD_DIR" --target aiverse_lumaweave_hybrid_ao_spatial_mips_test aiverse_lumaweave_hybrid_ao_gpu_layout_test --parallel
+cmake --build "$BUILD_DIR" --target nemi_lumaweave_hybrid_ao_spatial_mips_test nemi_lumaweave_hybrid_ao_gpu_layout_test --parallel
 ctest --test-dir "$BUILD_DIR" --output-on-failure -R '^lumaweave_hybrid_ao_(spatial_mips|alpha_registry|transmission_math|gpu_layout)$'
 ```
 

@@ -6,8 +6,8 @@
 #include <chrono>
 #include <random>
 
-using namespace aiverse;
-using namespace aiverse::world;
+using namespace nemi;
+using namespace nemi::world;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM world cast failure: "<<what<<"\n";std::exit(1);}}
 static Real fx(std::mt19937_64& rng,int range){return fromQ16(int64_t(rng()%uint64_t(range)*kQ16One/16)-int64_t(range)*kQ16One/32);}
 static Hit scanCast(const SpatialWorld& world,Vec3 p,Vec3 d,Vec3 half){

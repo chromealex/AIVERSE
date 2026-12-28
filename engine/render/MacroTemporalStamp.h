@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline uint64_t temporalMix(uint64_t x) noexcept { return splitMix64Finalize(x); }
 struct TemporalMemberHash {
     uint64_t value=0x6d6163726f74656dull;
@@ -46,4 +46,4 @@ inline bool permitTemporalHistory(const TemporalStamp& previous,const TemporalSt
     return !previous.surfaceGraphMembers&&!current.surfaceGraphMembers&&
         !previous.uncertain&&!current.uncertain&&previous==current;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

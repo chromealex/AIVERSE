@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::timeline {
+namespace nemi::timeline {
 // Inputs at the fork tick belong to the new branch. The source is tick ordered.
 template<class T,class Tick>
 std::vector<T> inputPrefix(const std::vector<T>& events,uint32_t tick,Tick tickOf){

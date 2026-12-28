@@ -31,7 +31,7 @@
 #include "third_party/smaa/AreaTex.h"
 #include "third_party/smaa/SearchTex.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 
@@ -44,10 +44,10 @@ namespace {
 // passes) still need "1".
 bool prismaOptIn(const char* key) {
     const char* flag = std::getenv(key);
-    if (std::strcmp(key, "AIVERSE_PRISMA_DOF") == 0 ||
-        std::strcmp(key, "AIVERSE_PRISMA_MOTION_BLUR") == 0 ||
-        std::strcmp(key, "AIVERSE_PRISMA_MACRO_FOCUS") == 0 ||
-        std::strcmp(key, "AIVERSE_PRISMA_TEMPORAL") == 0)
+    if (std::strcmp(key, "NEMI_PRISMA_DOF") == 0 ||
+        std::strcmp(key, "NEMI_PRISMA_MOTION_BLUR") == 0 ||
+        std::strcmp(key, "NEMI_PRISMA_MACRO_FOCUS") == 0 ||
+        std::strcmp(key, "NEMI_PRISMA_TEMPORAL") == 0)
         return !(flag && std::strcmp(flag, "0") == 0);
     return flag && std::strcmp(flag, "1") == 0;
 }
@@ -246,7 +246,7 @@ void put(float* d, float a, float b, float c, float e) { d[0] = a; d[1] = b; d[2
 } // namespace
 
 PrismaQuality Prisma::defaultQualityFor(const gfx::Device& dev, bool mobile) {
-    if (const char* q = std::getenv("AIVERSE_POSTFX")) {   // testing override: off|low|medium|high
+    if (const char* q = std::getenv("NEMI_POSTFX")) {   // testing override: off|low|medium|high
         PrismaQuality r;
         if (parsePrismaQuality(q, r)) return r;
     }
@@ -902,7 +902,7 @@ bool Prisma::prepareLiveHdr(uint64_t publication,uint64_t version,HdrMode mode){
     const auto& t=liveTuning_.hdrTarget();
     if(!t||t->publication!=publication||t->version!=version||t->quality!=quality_||
        !liveTuning_.ready()||!dev_||!dev_->gpuHealthy()||!dev_->canUpdateSharedBuffers()||
-       std::getenv("AIVERSE_HDR")||!dev_->supports(gfx::PixelFormat::RGBA16F)||
+       std::getenv("NEMI_HDR")||!dev_->supports(gfx::PixelFormat::RGBA16F)||
        !prismaLiveHdrReserveBounded(t->width,t->height)||
        (mode!=HdrMode::On&&mode!=HdrMode::Off&&mode!=HdrMode::Auto))return false;
     const auto dimensions=viewDimensions_.find(t->view);
@@ -1239,7 +1239,7 @@ std::pair<int,int> Prisma::renderSizeForOutput(int width,int height) {
     if (spatialUpscaleActive())
         return prismaScaledRenderSize(width,height,settings_.find(PrismaType::Fsr)->get("renderScale"));
     const uint32_t rate=macroRasterRequested_?macroRasterRequested_:
-        macro::rasterSamplingRateFromString(std::getenv("AIVERSE_MACRO_SSAA"));
+        macro::rasterSamplingRateFromString(std::getenv("NEMI_MACRO_SSAA"));
     if(rate>1&&macroRasterCompatible()){
         macro::RasterSamplingPlan plan;
         if(macro::planRasterSampling(uint32_t(width),uint32_t(height),rate,macroRasterBudget_,plan)){
@@ -1267,9 +1267,9 @@ std::pair<int,int> Prisma::temporalRenderSizeForOutput(int width,int height) {
         return {width,height};
     }
     const auto* effect=settings_.find(PrismaType::TemporalResolve);
-    const bool temporal=prismaOptIn("AIVERSE_PRISMA_TEMPORAL");
-    const char* upscale=std::getenv("AIVERSE_PRISMA_UPSCALE");
-    const char* jitter=std::getenv("AIVERSE_PRISMA_JITTER");
+    const bool temporal=prismaOptIn("NEMI_PRISMA_TEMPORAL");
+    const char* upscale=std::getenv("NEMI_PRISMA_UPSCALE");
+    const char* jitter=std::getenv("NEMI_PRISMA_JITTER");
     // History quotas must protect normal 1:1 temporal resolve too; Stage 42
     // can accumulate without jitter and without temporal upscaling.
     const bool temporalActive=effect && effect->enabled &&
@@ -1324,7 +1324,7 @@ std::pair<int,int> Prisma::temporalRenderSizeForOutput(int width,int height) {
     const float ceiling=PrismaAdaptiveResolution::quantize(
         std::clamp(effect->get("renderScale"),0.5f,1.0f));
     float scale=ceiling;
-    const char* adaptiveFlag=std::getenv("AIVERSE_PRISMA_ADAPTIVE");
+    const char* adaptiveFlag=std::getenv("NEMI_PRISMA_ADAPTIVE");
     const bool adaptiveRequested=adaptiveFlag &&
         std::strcmp(adaptiveFlag,"1")==0 &&
         effect->get("adaptiveResolution")>0.5f;
@@ -1419,8 +1419,8 @@ std::pair<int,int> Prisma::temporalRenderSizeForOutput(int width,int height) {
 Camera Prisma::jitteredCamera(Camera camera, int width, int height) {
     if (width <= 0 || height <= 0) return camera;
     const auto* effect = settings_.find(PrismaType::TemporalResolve);
-    const bool temporal = prismaOptIn("AIVERSE_PRISMA_TEMPORAL");
-    const char* jitter = std::getenv("AIVERSE_PRISMA_JITTER");
+    const bool temporal = prismaOptIn("NEMI_PRISMA_TEMPORAL");
+    const char* jitter = std::getenv("NEMI_PRISMA_JITTER");
     bool eligible = dev_ && dev_->gpuHealthy() &&
         enabled_ && settings_.enabled &&
         quality_ == PrismaQuality::High && hdrRequested() &&
@@ -1536,10 +1536,10 @@ bool Prisma::wantsObjectMotionVectors() const {
         return effect && effect->enabled &&
             int(quality_) >= int(effect->minQuality) && prismaOptIn(flag);
     };
-    const bool blur = activeEffect(PrismaType::MotionBlur, "AIVERSE_PRISMA_MOTION_BLUR") &&
+    const bool blur = activeEffect(PrismaType::MotionBlur, "NEMI_PRISMA_MOTION_BLUR") &&
         settings_.find(PrismaType::MotionBlur)->get("intensity") > 0 &&
         settings_.find(PrismaType::MotionBlur)->get("maxPixels") > 0;
-    const bool temporal = activeEffect(PrismaType::TemporalResolve, "AIVERSE_PRISMA_TEMPORAL") &&
+    const bool temporal = activeEffect(PrismaType::TemporalResolve, "NEMI_PRISMA_TEMPORAL") &&
         settings_.find(PrismaType::TemporalResolve)->get("historyWeight") > 0;
     return blur || temporal;
 }
@@ -1679,10 +1679,10 @@ Prisma::RuntimeCapabilities Prisma::runtimeCapabilities() const {
     out.hdrRequested=hdrRequested();
     out.hdrEffectiveLastFrame=hdrFrame_ && stats_.width>0 && sceneReady_;
     const auto* effect=settings_.find(PrismaType::TemporalResolve);
-    const bool temporal=prismaOptIn("AIVERSE_PRISMA_TEMPORAL");
-    const char* jitter=std::getenv("AIVERSE_PRISMA_JITTER");
-    const char* upscale=std::getenv("AIVERSE_PRISMA_UPSCALE");
-    const char* adaptive=std::getenv("AIVERSE_PRISMA_ADAPTIVE");
+    const bool temporal=prismaOptIn("NEMI_PRISMA_TEMPORAL");
+    const char* jitter=std::getenv("NEMI_PRISMA_JITTER");
+    const char* upscale=std::getenv("NEMI_PRISMA_UPSCALE");
+    const char* adaptive=std::getenv("NEMI_PRISMA_ADAPTIVE");
     out.temporalRequested=effect && effect->enabled &&
         temporal && effect->get("historyWeight")>0;
     out.temporalPipelinePrepared=pipes_[kTemporalResolve].valid();
@@ -1746,7 +1746,7 @@ bool Prisma::hdrRequested() const {
 }
 
 HdrMode Prisma::hdrModeWithEnv(HdrMode authored) {
-    if (const char* e = std::getenv("AIVERSE_HDR")) {
+    if (const char* e = std::getenv("NEMI_HDR")) {
         const std::string v = e;
         if (v == "off" || v == "0") return HdrMode::Off;
         if (v == "on" || v == "1") return HdrMode::On;
@@ -1916,7 +1916,7 @@ gfx::PipelineHandle Prisma::macroPlanarReceiverProgram(const macro::SurfaceRayPr
         // tracer. Inlining the specialized graph at every site can spend
         // minutes in the Metal compiler before displaying the first frame.
         auto msl=std::string("\n#pragma clang fp reassociate(off) contract(off)\n"
-            "#define AIVERSE_PAIRED_RAY_FRAGMENT 1\n"
+            "#define NEMI_PAIRED_RAY_FRAGMENT 1\n"
             "#define sqrt(x) metal::precise::sqrt(x)\n")+
             common+graph+prisma::kMacroPlanarResolveHelpers;
         if(second){
@@ -2307,7 +2307,7 @@ bool Prisma::dlssActive(std::string* reason) const {
     if (!enabled_ || !settings_.enabled || quality_ == PrismaQuality::Off) return refuse("Prisma disabled");
     if (int(quality_) < int(e->minQuality)) return refuse("below effect minimum quality tier");
     if (!hdrRequested()) return refuse("requires linear HDR output");
-    if (!externalUpscaler_) return refuse("no external upscaler registered (NVIDIA NGX SDK not configured: AIVERSE_DLSS_SDK_DIR)");
+    if (!externalUpscaler_) return refuse("no external upscaler registered (NVIDIA NGX SDK not configured: NEMI_DLSS_SDK_DIR)");
     if (!dev_) return refuse("no GPU device");
     std::string why;
     if (!externalUpscaler_->supported(*dev_, why)) { if (reason) *reason = why.empty() ? "external upscaler unsupported on this device" : why; return false; }
@@ -2431,7 +2431,7 @@ void Prisma::acceptSurfaceGBuffer(gfx::TextureHandle texture, int w, int h) {
 bool Prisma::admitMacroReceiverScene(const gfx::PassDesc& out,int w,int h) {
     // Reject expensive replay BEFORE main-opaque inventory/encoding for
     // settings and dimensions that the receiver resolve cannot consume.
-    const char* flag=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
+    const char* flag=std::getenv("NEMI_MACRO_TEMPORAL_RECEIVERS");
     if(!flag||std::strcmp(flag,"1")!=0||!hdrFrame_||!sceneReady_||!dev_||
        !canonicalTemporalRequested()||!dev_->gpuHealthy()||!dev_->gpuSubmissionFence()||
        (dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan)||
@@ -2457,8 +2457,8 @@ bool Prisma::admitMacroReceiverScene(const gfx::PassDesc& out,int w,int h) {
     const auto* temporal=active(PrismaType::TemporalResolve);
     if(!temporal||temporal->get("historyWeight")<=0.f)return false;
     if(const auto* motion=active(PrismaType::MotionBlur);
-       motion&&prismaOptIn("AIVERSE_PRISMA_MOTION_BLUR")&&motion->get("intensity")>0.f&&motion->get("maxPixels")>0.f)return false;
-    if(const auto* dof=active(PrismaType::DepthOfField);dof&&prismaOptIn("AIVERSE_PRISMA_DOF")){
+       motion&&prismaOptIn("NEMI_PRISMA_MOTION_BLUR")&&motion->get("intensity")>0.f&&motion->get("maxPixels")>0.f)return false;
+    if(const auto* dof=active(PrismaType::DepthOfField);dof&&prismaOptIn("NEMI_PRISMA_DOF")){
         const auto lens=viewDepthOfField_.find(viewId_);
         const bool overridden=lens!=viewDepthOfField_.end();
         if((!overridden||lens->second.enabled)&&dof->get("intensity")>0.f&&
@@ -2480,7 +2480,7 @@ bool Prisma::admitMacroReceiverScene(const gfx::PassDesc& out,int w,int h) {
     return program(kMacroReceiverResolve).valid()&&program(kMacroReceiverStore).valid();
 }
 bool Prisma::wantsMacroReceiverReplay() const {
-    const char* flag=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
+    const char* flag=std::getenv("NEMI_MACRO_TEMPORAL_RECEIVERS");
     return flag&&std::strcmp(flag,"1")==0&&macroReceiverSceneAdmitted_&&
         hdrFrame_&&sceneReady_&&dev_&&dev_->gpuHealthy()&&macroReceiverSceneView_==viewId_&&
         macroReceiverSceneFence_&&macroReceiverSceneFence_==dev_->gpuSubmissionFence()&&
@@ -3328,7 +3328,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         ? std::clamp(manualRawEV,-12.0f,12.0f) : 0.0f;
     const bool preserveManualHistory=manualSelected&&(liveTuning_.hasManualOverride(viewId_)||liveTuning_.hdrExposureHold(viewId_));
     if(manualSelected&&!preserveManualHistory)resetAutoExposure(viewId_);
-    const char* autoFlag = std::getenv("AIVERSE_PRISMA_AUTO_EXPOSURE");
+    const char* autoFlag = std::getenv("NEMI_PRISMA_AUTO_EXPOSURE");
     const bool autoRequested = hdrFrame_ && autoEffect && !manualSelected &&
         autoFlag && std::strcmp(autoFlag, "1") == 0;
     // Native stable-view overrides take precedence over volume/profile
@@ -3567,9 +3567,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const PrismaEffect* motionEffect = find(PrismaType::MotionBlur);
     const PrismaEffect* temporalEffect = find(PrismaType::TemporalResolve);
 
-    const bool temporalFlag = prismaOptIn("AIVERSE_PRISMA_TEMPORAL");
+    const bool temporalFlag = prismaOptIn("NEMI_PRISMA_TEMPORAL");
     const bool motionRequested = hdrFrame_ && motionEffect &&
-        prismaOptIn("AIVERSE_PRISMA_MOTION_BLUR") && motionEffect->get("intensity")>0 &&
+        prismaOptIn("NEMI_PRISMA_MOTION_BLUR") && motionEffect->get("intensity")>0 &&
         motionEffect->get("maxPixels")>0;
     const bool rejectedHistory = viewHistoryAdmissionRejected_.count(viewId_) != 0 ||
         (temporalViews_.count(viewId_) != 0 &&
@@ -3686,7 +3686,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         const bool lensOverride = lensDof != viewDepthOfField_.end();
         const float dofMaxBlur = lensOverride ? lensDof->second.maxBlur
                                               : dof->get("maxBlur");
-        if (prismaOptIn("AIVERSE_PRISMA_DOF") &&
+        if (prismaOptIn("NEMI_PRISMA_DOF") &&
             (!lensOverride || lensDof->second.enabled) &&
             dof->get("intensity") > 0.0f && dofMaxBlur > 0.0f &&
             program(kDepthOfField).valid()) {
@@ -3761,7 +3761,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             // RenderGraph, with the same pipeline/uniforms/inputs as the fixed path.
             // Off by default; the fallback is kept for unsupported devices/errors.
             bool graphDrawn = false;
-            const char* optIn = std::getenv("AIVERSE_PRISMA_GRAPH_FXAA");
+            const char* optIn = std::getenv("NEMI_PRISMA_GRAPH_FXAA");
             if (optIn && std::strcmp(optIn, "1") == 0 && fxaaOutput.tex.valid()) {
                 const gfx::TextureHandle aaDepth = depthFor(set, w, h, true);
                 if (aaDepth.valid()) {
@@ -3856,11 +3856,11 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             const bool receiverWanted=(stats_.macroReceiverReplayEncoded||stats_.macroReceiverMrtEncoded)&&
                 w==outW&&h==outH&&!rasterSceneReady&&!motionRequested&&!motionBlurEncoded&&!depthOfFieldEncoded;
             bool receiverMode=receiverWanted&&prepareMacroReceiverHistory(history,w,h);
-            const bool pointOptIn=prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY");
+            const bool pointOptIn=prismaOptIn("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY");
             const bool unresolvedJitter=f.resolvedJitter.x==0.f&&f.resolvedJitter.y==0.f;
             const bool nativeJitterNow=receiverMode&&stats_.macroReceiverReplayEncoded&&
                 !stats_.macroReceiverMrtEncoded&&pointOptIn&&
-                prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY")&&history.jitterActive&&unresolvedJitter&&
+                prismaOptIn("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY")&&history.jitterActive&&unresolvedJitter&&
                 macro::nativeGraphJitterFrameMatches(f.macroReceivers.sources,f.viewProj,uint32_t(w),uint32_t(h),
                     history.currentJitterUv);
             macro::ReceiverMotionMappings mappings{};
@@ -3888,15 +3888,15 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             gfx::TextureHandle virtualPage{};float4 virtualInfo{};bool virtualReused=false;
             gfx::PipelineHandle planarPipe{};
             const bool pairedRequested=macro::surfaceRayPlanarOptIn()&&
-                prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE");
-            const bool adaptivePlanar=pairedRequested&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE");
-            const bool multiPlanar=pairedRequested&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_MULTI");
-            const bool triangleRequested=pairedRequested&&prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE");
+                prismaOptIn("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE");
+            const bool adaptivePlanar=pairedRequested&&prismaOptIn("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_ADAPTIVE");
+            const bool multiPlanar=pairedRequested&&prismaOptIn("NEMI_MACRO_SURFACE_RAY_REINTERSECTION_MULTI");
+            const bool triangleRequested=pairedRequested&&prismaOptIn("NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE");
             const bool largeTriangleRequested=triangleRequested&&
-                prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE")&&
+                prismaOptIn("NEMI_MACRO_SURFACE_RAY_TRIANGLE_LARGE_RESOLVE")&&
                 dev.maxUniformBytes()>=sizeof(LargeTriangleReceiverTemporalUniforms);
             const bool virtualTriangleRequested=triangleRequested&&macro::surfaceRayTriangleVirtualOptIn()&&
-                prismaOptIn("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE")&&
+                prismaOptIn("NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_RESOLVE")&&
                 dev.maxUniformBytes()>=sizeof(VirtualTriangleReceiverTemporalUniforms)&&dev.maxFragmentTextureSlots()>=8&&
                 dev.supports(gfx::PixelFormat::RGBA32F);
             if(!adaptivePlanar)history.planarBudget={};
@@ -4161,7 +4161,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // effect. Only native-size HDR depth/colour grids are certified here.
     {
         auto focusSettings=macro::automaticMacroFocusSettings();
-        focusSettings.enabled=prismaOptIn("AIVERSE_PRISMA_MACRO_FOCUS");
+        focusSettings.enabled=prismaOptIn("NEMI_PRISMA_MACRO_FOCUS");
         if(const auto it=viewMacroFocus_.find(viewId_);it!=viewMacroFocus_.end())
             focusSettings=it->second;
         const auto plan=macro::planMacroFocus(f.macroFocus,focusSettings,f.depthNear,f.depthFar);
@@ -4317,9 +4317,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const PrismaEffect* bloom = find(PrismaType::Bloom);
     if (bloom && program(kPrefilter).valid() && program(kDown).valid() && program(kUp).valid()) {
         const BloomPlan plan = bloomPlan(quality_);
-        const char* chainFlag = std::getenv("AIVERSE_PRISMA_GRAPH_BLOOM_CHAIN");
+        const char* chainFlag = std::getenv("NEMI_PRISMA_GRAPH_BLOOM_CHAIN");
         const bool chainEnabled = chainFlag && std::strcmp(chainFlag, "1") == 0;
-        const char* poolFlag = std::getenv("AIVERSE_PRISMA_GRAPH_BLOOM_POOL");
+        const char* poolFlag = std::getenv("NEMI_PRISMA_GRAPH_BLOOM_POOL");
         const bool pooledBloom = chainEnabled && poolFlag && std::strcmp(poolFlag, "1") == 0;
         std::vector<Target> down;
         int lw = std::max(1, w / plan.startDiv), lh = std::max(1, h / plan.startDiv);
@@ -4470,7 +4470,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
             // through the same graph/RHI contract used by experimental FXAA.
             // The remaining bloom down/up passes keep the existing path.
             bool bloomGraphDrawn = false;
-            const char* bloomOptIn = std::getenv("AIVERSE_PRISMA_GRAPH_BLOOM_PREFILTER");
+            const char* bloomOptIn = std::getenv("NEMI_PRISMA_GRAPH_BLOOM_PREFILTER");
             if (bloomOptIn && std::strcmp(bloomOptIn, "1") == 0 &&
                 src.tex.valid() && down[0].tex.valid()) {
                 const gfx::TextureHandle prefilterDepth =
@@ -4637,7 +4637,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         const SimpleU verticalU = u;
 
         bool graphHandled = false;
-        const char* graphFlag = std::getenv("AIVERSE_PRISMA_GRAPH_TILT_SHIFT");
+        const char* graphFlag = std::getenv("NEMI_PRISMA_GRAPH_TILT_SHIFT");
         if (graphFlag && std::strcmp(graphFlag, "1") == 0 &&
             src.tex.valid() && a.tex.valid() && b.tex.valid()) {
             const auto depth = depthFor(set, a.w, a.h, true);
@@ -4750,7 +4750,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 put(u.p0, float(plan.samples), 0.3f + 0.6f * shafts->get("length"), 0.97f, 1.6f);
                 const SimpleU radialU = u;
                 bool shaftGraphHandled = false;
-                const char* graphFlag = std::getenv("AIVERSE_PRISMA_GRAPH_SUN_SHAFTS");
+                const char* graphFlag = std::getenv("NEMI_PRISMA_GRAPH_SUN_SHAFTS");
                 if (graphFlag && std::strcmp(graphFlag, "1") == 0 &&
                     src.tex.valid() && a.tex.valid() && b.tex.valid()) {
                     const auto depth = depthFor(set, a.w, a.h, true);
@@ -5472,7 +5472,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                     state.encoded = effectReport.manualExposureEncoded;
                     if (!state.encoded)
                         state.reason = "manual EV final HDR composite unavailable";
-                } else if (requireHdrFlag("AIVERSE_PRISMA_AUTO_EXPOSURE")) {
+                } else if (requireHdrFlag("NEMI_PRISMA_AUTO_EXPOSURE")) {
                     state.pipelinePrepared = pipes_[kExposureLog].valid() &&
                         pipes_[kExposureReduce].valid() && pipes_[kExposureAdapt].valid();
                     state.encoded = compositeEncoded && (mask & kPfAutoExposure) != 0;
@@ -5490,9 +5490,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 // The legacy DoF pass is allowed in SDR as well when a
                 // project explicitly lowers minQuality. Report the actual
                 // runtime gate, not the stricter HDR rule of Temporal AA.
-                if (!optIn("AIVERSE_PRISMA_DOF")) {
+                if (!optIn("NEMI_PRISMA_DOF")) {
                     state.requested = false;
-                    state.reason = "disabled by AIVERSE_PRISMA_DOF=0";
+                    state.reason = "disabled by NEMI_PRISMA_DOF=0";
                 } else {
                     if (authored.get("intensity") <= 0 ||
                         authored.get("maxBlur") <= 0) {
@@ -5513,7 +5513,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 }
                 break;
             case PrismaType::MotionBlur:
-                if (requireHdrFlag("AIVERSE_PRISMA_MOTION_BLUR")) {
+                if (requireHdrFlag("NEMI_PRISMA_MOTION_BLUR")) {
                     if (authored.get("intensity") <= 0 ||
                         authored.get("maxPixels") <= 0) {
                         state.requested = false;
@@ -5530,7 +5530,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 }
                 break;
             case PrismaType::TemporalResolve:
-                if (requireHdrFlag("AIVERSE_PRISMA_TEMPORAL")) {
+                if (requireHdrFlag("NEMI_PRISMA_TEMPORAL")) {
                     if (quality_ != PrismaQuality::High) {
                         state.requested = false;
                         state.reason = "requires High tier";
@@ -5660,7 +5660,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         if(it==effectReport.effects.end()||!it->requested||!it->encoded||it->degraded)hdrPassesAccepted=false;
     }
     const bool hdrSwitchCompatible=liveTuning_.outputApplies(viewId_)&&
-        !std::getenv("AIVERSE_HDR")&&!std::getenv("AIVERSE_MACRO_SSAA")&&macroRasterRequested_<=1&&
+        !std::getenv("NEMI_HDR")&&!std::getenv("NEMI_MACRO_SSAA")&&macroRasterRequested_<=1&&
         dev.supports(gfx::PixelFormat::RGBA16F)&&w==outW&&h==outH&&
         !skySettings_.enabled&&!fogSettings_.enabled&&!weather_.enabled&&underwater_.blend<=0.f&&
         prismaLiveHdrCompatible(settings_,quality_);
@@ -5677,4 +5677,4 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     collectLiveHdrReserve();
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

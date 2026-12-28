@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::animation::director {
+namespace nemi::animation::director {
 
 using render::float3;
 
@@ -102,4 +102,4 @@ private:
     }
 };
 
-} // namespace aiverse::animation::director
+} // namespace nemi::animation::director

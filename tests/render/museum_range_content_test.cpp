@@ -12,13 +12,13 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)
 
 int main(int argc, char** argv) {
     if (argc < 2) return 1;
-    namespace rc = aiverse::bench::range_content;
+    namespace rc = nemi::bench::range_content;
     for (const char* text : {rc::kMuzzleFx, rc::kSparksFx, rc::kDustFx}) {
         fx::EffectDef def; std::vector<std::string> errors;
         const bool ok = fx::parseEffect(Json::parse(text), "range", def, errors);

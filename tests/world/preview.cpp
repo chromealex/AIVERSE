@@ -2,15 +2,15 @@
 #include "engine/platform/Platform.h"
 #include "engine/platform/ContentReader.h"
 #include <cstdio>
-using namespace aiverse;
-int aiverseMain(int argc,char** argv) {
+using namespace nemi;
+int nemiMain(int argc,char** argv) {
     try {
         const std::string root=argc>1?argv[1]:"examples/world/streamed";
         auto reader=platform::makeContentReader(root);std::string text;
         if(!reader("map.json",text))return 2;
         world::WorldScene scene(Json::parse(text)["world"],reader);
         render::Renderer3D renderer;gfx::Device* device=nullptr;int frame=0;bool failed=false;
-        platform::AppConfig config;config.title="AIVERSE Async World Verification";config.width=960;config.height=640;
+        platform::AppConfig config;config.title="Nemi Async World Verification";config.width=960;config.height=640;
         platform::AppCallbacks callbacks;
         callbacks.init=[&](gfx::Device& d){device=&d;renderer.init(d);renderer.setShadowQuality(render::ShadowQuality::Low);};
         callbacks.frame=[&](gfx::Device& d,double){

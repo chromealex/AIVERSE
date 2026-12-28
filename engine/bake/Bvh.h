@@ -3,11 +3,11 @@
 #pragma once
 #include "engine/spatial/TriangleBvh.h"
 
-namespace aiverse::bake {
+namespace nemi::bake {
 
 using render::float3;
 using BvhTri = spatial::TriangleBvhTri;
 using BvhHit = spatial::TriangleBvhHit;
 using Bvh = spatial::TriangleBvh;
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

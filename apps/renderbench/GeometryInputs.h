@@ -18,7 +18,7 @@
 #include <system_error>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct GeometryInput {
     std::string name;      // "/scene.gltf", "terra/ground.bin"
     uint64_t size = 0;
@@ -127,4 +127,4 @@ inline std::vector<std::string> changedGeometryInputs(const Json& baked, const s
     for (const auto& [name, row] : baked.members()) if (!current.has(name)) lines.push_back(name + ": removed");
     return lines;
 }
-}  // namespace aiverse::bench
+}  // namespace nemi::bench

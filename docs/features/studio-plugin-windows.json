@@ -29,7 +29,7 @@
     "docs/features/studio-plugin-windows.json",
     "docs/handoff/studio-html5/plugin-manager.md",
     "docs/handoff/studio-html5/plugin-windows.md",
-    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "skills/workflow/nemi-editor-extension/SKILL.md",
     "tests/studio_plugin_manager.py",
     "tools/medical-sdk/manager.py",
     "tools/studio-plugins/catalog.json",
@@ -72,12 +72,12 @@
       "status": "pass",
       "note": "Editor extension skill covers catalog install and Window → Plugins.",
       "evidence": [
-        "skills/workflow/aiverse-editor-extension/SKILL.md"
+        "skills/workflow/nemi-editor-extension/SKILL.md"
       ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "studio_plugins_status now returns plugins[] and windows[]; the built aiversemcp audit was not run in this Linux container.",
+      "note": "studio_plugins_status now returns plugins[] and windows[]; the built nemimcp audit was not run in this Linux container.",
       "evidence": []
     },
     "studio": {
@@ -173,7 +173,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-editor-extension"
+      "nemi-editor-extension"
     ],
     "mcp_tools": [
       "studio_plugins_status"

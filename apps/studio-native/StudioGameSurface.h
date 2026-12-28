@@ -22,9 +22,9 @@
 #include "engine/render/graph/GraphWatch.h"
 #include <map>
 
-namespace aiverse::world { struct NaturePresentationFrame; }
-namespace aiverse::livepatch { struct Scope; struct Barrier; }
-namespace aiverse::studio {
+namespace nemi::world { struct NaturePresentationFrame; }
+namespace nemi::livepatch { struct Scope; struct Barrier; }
+namespace nemi::studio {
 // Independent native surface; the authoring Scene keeps its own device/epoch.
 class StudioGameSurface final {
 public:

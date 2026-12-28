@@ -3,7 +3,7 @@
 #include <cstring>
 #include <map>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 struct FakeDevice: gfx::Device {
     struct Texture {int w,h;std::vector<render::float4> data;};
     gfx::DeviceInfo info_;std::string error;uint32_t next=1,instances=0,indices=0;

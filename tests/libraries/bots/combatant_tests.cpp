@@ -1,9 +1,9 @@
 #include "engine/bots/Persistence.h"
 #include "engine/game/GameCore.h"
-#include <aiverselib/bots/Waypoints.h>
+#include <nemilib/bots/Waypoints.h>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;using namespace aiverse::lib::bots;
+using namespace nemi;using namespace nemi::lib::bots;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 Json rules(){return Json::parse(R"({"actor":{"mode":"deathmatch","roundTicks":10000,"weapon":{"magazine":3,"reserve":100,"reloadTicks":15}}})");}
 Json map(){return Json::parse(R"({"players":[{"name":"A","team":1},{"name":"B","team":2},{"name":"C","team":1}],"spawns":[[0,0.01,0],[0,0.01,10],[20,0.01,0]],"colliders":[{"id":1,"min":[-100,-2,-100],"max":[100,0,100]}]})");}

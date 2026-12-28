@@ -1,9 +1,9 @@
 #include "engine/render/AnimationGraph.h"
 #include "../AlwaysCheck.h"
 #include <cmath>
-using namespace aiverse;
-using namespace aiverse::render;
-namespace aiverse::platform {bool readContentFile(const std::string&,std::string&){return false;}}
+using namespace nemi;
+using namespace nemi::render;
+namespace nemi::platform {bool readContentFile(const std::string&,std::string&){return false;}}
 int main(){
     Model m;m.nodes.resize(1);m.nodes[0].name="root";m.order={0};
     AnimClip c;c.name="Loop";c.duration=.25f;
@@ -15,13 +15,13 @@ int main(){
         "output":"run"})"));
     AnimationGraphInstance a;a.reset(graph);
     a.update(.5f);
-    AIVERSE_TEST_CHECK(a.notifies().size()==5);
-    AIVERSE_TEST_CHECK(a.notifies()[0].name=="step");
-    AIVERSE_TEST_CHECK(a.notifies()[1].name=="lift");
-    AIVERSE_TEST_CHECK(a.notifies()[2].name=="step");
-    AIVERSE_TEST_CHECK(a.notifies()[3].name=="lift");
-    AIVERSE_TEST_CHECK(a.notifies()[4].name=="step");
+    NEMI_TEST_CHECK(a.notifies().size()==5);
+    NEMI_TEST_CHECK(a.notifies()[0].name=="step");
+    NEMI_TEST_CHECK(a.notifies()[1].name=="lift");
+    NEMI_TEST_CHECK(a.notifies()[2].name=="step");
+    NEMI_TEST_CHECK(a.notifies()[3].name=="lift");
+    NEMI_TEST_CHECK(a.notifies()[4].name=="step");
     a.update(.125f);
-    AIVERSE_TEST_CHECK(a.notifies().size()==1 && a.notifies()[0].name=="lift");
+    NEMI_TEST_CHECK(a.notifies().size()==1 && a.notifies()[0].name=="lift");
     return 0;
 }

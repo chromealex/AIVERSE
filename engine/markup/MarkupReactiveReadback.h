@@ -4,7 +4,7 @@
 #include "MarkupReactiveCoverage.h"
 #include "engine/gfx/Gfx.h"
 
-namespace aiverse::markup {
+namespace nemi::markup {
 inline std::shared_ptr<ReactiveCoverage> scheduleReactiveReadback(gfx::Device& dev,FrameKey frame,
         gfx::TextureHandle mask,ReactiveDrawCounts draws) {
     gfx::TextureInfo info{};
@@ -23,4 +23,4 @@ inline std::shared_ptr<ReactiveCoverage> scheduleReactiveReadback(gfx::Device& d
     }))return {};
     return evidence;
 }
-} // namespace aiverse::markup
+} // namespace nemi::markup

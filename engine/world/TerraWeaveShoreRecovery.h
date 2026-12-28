@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct ShoreRecoverySettings {
     uint32_t periodTicks=600;                  // 1..100000 simulation ticks
@@ -311,4 +311,4 @@ private:
     lib::algorithms::SortedCellGrid<2,uint32_t> grid_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

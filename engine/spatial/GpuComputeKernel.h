@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Shared kernel scaffolding for SPATIUM stage 45 GPU twins. One shader body is
 // written once in a small GLSL/MSL common subset and wrapped for Metal and for
@@ -28,7 +28,7 @@ struct GpuKernelBinding {
 };
 
 namespace gpu_kernel_detail {
-inline constexpr char kMetalPrelude[]=AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+inline constexpr char kMetalPrelude[]=NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define uvec2 uint2
 #define uvec3 uint3
@@ -167,4 +167,4 @@ inline bool gpuKernelSupported(const gfx::Device& d,uint32_t storageBuffers,bool
     return GpuFlatQuery::supportedOn(d,resident)&&(d.info().backend!=gfx::Backend::GLES3||d.supportsGlesComputeResources(storageBuffers,0));
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

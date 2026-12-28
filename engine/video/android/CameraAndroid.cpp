@@ -16,7 +16,7 @@
 #include <cstring>
 #include <cstdlib>
 
-namespace aiverse::video {
+namespace nemi::video {
 namespace {
 
 CameraFacing facingOf(ACameraMetadata* meta) {
@@ -214,4 +214,4 @@ std::unique_ptr<CameraStream> androidCameraOpen(std::string_view localId, const 
     return cam;
 }
 
-} // namespace aiverse::video
+} // namespace nemi::video

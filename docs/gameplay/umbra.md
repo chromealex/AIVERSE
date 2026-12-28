@@ -9,8 +9,8 @@
 ```cpp
 #include "engine/mechanics/Umbra.h"
 
-using namespace aiverse;
-using namespace aiverse::lib::mechanics::umbra;
+using namespace nemi;
+using namespace nemi::lib::mechanics::umbra;
 Projection p;
 p.source = {0_fx,2_fx,0_fx};
 p.caster = {{{0_fx,1_fx,0_fx}, {1_fx,1_fx,0_fx}, {0_fx,1_fx,1_fx}}};
@@ -22,7 +22,7 @@ Select the active source, authorized caster and receiver from the same committed
 
 For each vertex, multiply its XZ displacement from the source by the ratio of light height above the plane to light height above the vertex, then add the source XZ. The output preserves input vertex order. A contour with twice its projected area below 0.001 m² is rejected. An empty optional means no usable contour. The example produces (0,0), (2,0), (0,2). SIMD: exempt — single primitive without CPU batch traversal.
 
-`GpuUmbra<>::append` stores twelve packed reals per eligible primitive. A rejected input adds no packet. The caller owns separate RHI storage buffers and retains them to the completion fence. Dispatch within a device frame. Decode six reals in XZ pairs per primitive and apply `checkedContour` before use. Each real uses `compute::kGpuRealWords<Real>` words. Use the scalar fallback when compute is unavailable. SPATIUM runners with `AIVERSE_SPATIUM_GPU_ONLY=umbra` compare Fixed coordinates bit for bit and FloatReal with maximum absolute error 0.0015 m per axis. The host must keep one simulation authority. Floating-point classification near the minimum-area boundary can differ across devices.
+`GpuUmbra<>::append` stores twelve packed reals per eligible primitive. A rejected input adds no packet. The caller owns separate RHI storage buffers and retains them to the completion fence. Dispatch within a device frame. Decode six reals in XZ pairs per primitive and apply `checkedContour` before use. Each real uses `compute::kGpuRealWords<Real>` words. Use the scalar fallback when compute is unavailable. SPATIUM runners with `NEMI_SPATIUM_GPU_ONLY=umbra` compare Fixed coordinates bit for bit and FloatReal with maximum absolute error 0.0015 m per axis. The host must keep one simulation authority. Floating-point classification near the minimum-area boundary can differ across devices.
 
 The headless and device fixtures cover geometry. Live server/client sessions with different graphics settings, scene binding, ECS installation, editor workflows and support transitions remain pending. See [handoff](../agent-handoffs/umbra.md).
 

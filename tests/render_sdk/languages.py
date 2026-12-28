@@ -11,7 +11,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 SDK = ROOT / "sdk/render"
 sys.path.insert(0, str(SDK / "python"))
-from aiverse_render import Renderer
+from nemi_render import Renderer
 
 
 def main():
@@ -63,7 +63,7 @@ def main():
             subprocess.run(command, cwd=temp, env=env, check=True)
         run("dotnet", "build", "RenderFrame.csproj", "--nologo", "-v:q")
         run("dotnet", "bin/Debug/net8.0/RenderFrame.dll", model, "csharp.rgba")
-        run("javac", "-d", temp, SDK/"java/org/aiverse/render/RenderModel.java", fixture/"RenderFrame.java")
+        run("javac", "-d", temp, SDK/"java/software/nemi/render/RenderModel.java", fixture/"RenderFrame.java")
         run("java", "-Djava.library.path="+str(native.parent), "-cp", temp, "RenderFrame", model, "java.rgba")
         for lang in ("csharp", "java"):
             if (temp/(lang+".rgba")).read_bytes() != reference:

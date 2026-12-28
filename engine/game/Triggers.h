@@ -19,7 +19,7 @@
 #include "../data/Json.h"
 #include "GameData.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 enum class TrigEvent : uint8_t {
     Start, Time, Every, EnterArea, LeaveArea, UnitDied, Built, Trained, Researched, Captured,
@@ -145,4 +145,4 @@ inline void initTriggerHandlers(TriggerState& state, const std::vector<TriggerDe
         state.handlers.appendSequential(Entity{uint32_t(i), 1}, TriggerRuntime{}).enabled = defs[i].enabled;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

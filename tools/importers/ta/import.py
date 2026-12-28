@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Total Annihilation data -> an AIVERSE game folder (rules, maps, models), from the user's own copy of the game.
+"""Total Annihilation data -> a Nemi game folder (rules, maps, models), from the user's own copy of the game.
 
     python3 tools/importers/ta/import.py --source <TA folder | extracted folder> --out <game folder> [--json]
 

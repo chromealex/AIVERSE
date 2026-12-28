@@ -2,7 +2,7 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridAoResolve.h"
 #include "LumaWeaveHybridAoComputeBackend.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridAoReceiver {float positionRadius[4],normalBias[4],settings[4];};
 static_assert(sizeof(HybridAoReceiver)==48);
 inline constexpr char hybridAoRayBody[]=R"S(
@@ -40,7 +40,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAoRayBody+"}";
 }
 inline std::string hybridAoRaysMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4

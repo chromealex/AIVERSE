@@ -225,11 +225,11 @@ function Profiler({project,snapshot:studio}:{project:string;snapshot:StudioSnaps
       if(token!==generation.current)return;
       if(e instanceof Error && e.message==='changed') {
         setData(undefined); setError('Capture changed. Reload the overview.');
-      } else if (op==='pulse_survey_report') setError('Check AIVERSE_PULSE_SURVEY and reload the report.');
-      else if (op==='pulse_reproduction_report') setError('Check AIVERSE_PULSE_REPRODUCTION and reload the report.');
-      else if (op==='pulse_experiment_report') setError('Check AIVERSE_PULSE_EXPERIMENT and reload the report.');
-      else setError(op==='pulse_compare'?'Check AIVERSE_PULSE_BASELINE and retry.':op==='pulse_frame'?
-        'Could not load this frame. Check the ID and reload.':'Set AIVERSE_PULSE_CAPTURE before launching Studio, then open a valid recording.');
+      } else if (op==='pulse_survey_report') setError('Check NEMI_PULSE_SURVEY and reload the report.');
+      else if (op==='pulse_reproduction_report') setError('Check NEMI_PULSE_REPRODUCTION and reload the report.');
+      else if (op==='pulse_experiment_report') setError('Check NEMI_PULSE_EXPERIMENT and reload the report.');
+      else setError(op==='pulse_compare'?'Check NEMI_PULSE_BASELINE and retry.':op==='pulse_frame'?
+        'Could not load this frame. Check the ID and reload.':'Set NEMI_PULSE_CAPTURE before launching Studio, then open a valid recording.');
     } finally { if(token===generation.current)setPending(false); }
   }
   useEffect(()=>{

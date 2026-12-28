@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 struct TimingQualityPolicy {
     bool enabled=false;
     double targetMs=2.0;
@@ -53,4 +53,4 @@ public:
 private:
     TimingQualityStats stats_{};uint32_t over_=0,under_=0;
 };
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

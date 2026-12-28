@@ -2,7 +2,7 @@
 #include "../Gfx.h"
 #include <span>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 // Relative to the first command of a ticket. Nonempty pages execute
 // independently. The GPU writes a compact execution range for each.
 struct MetalOrderedRange {uint32_t first,count;};

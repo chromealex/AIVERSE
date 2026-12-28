@@ -1,6 +1,6 @@
 #include "HumanWardrobe.h"
 #include <set>
-namespace aiverse::vivid {
+namespace nemi::vivid {
 using namespace render;
 namespace {
 float3 direction(const mat4& m,float3 v){auto r=m*float4{v.x,v.y,v.z,0};return {r.x,r.y,r.z};}

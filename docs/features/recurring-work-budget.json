@@ -13,10 +13,10 @@
     "engine/game/Traffic.h",
     "engine/game/TrafficPopulation.cpp",
     "libraries/catalog.json",
-    "libraries/include/aiverselib/runtime/WorkBudget.h",
+    "libraries/include/nemilib/runtime/WorkBudget.h",
     "skills/catalog.json",
-    "skills/core/aiverse-work-budget/SKILL.md",
-    "skills/gameplay/aiverse-city-traffic/SKILL.md",
+    "skills/core/nemi-work-budget/SKILL.md",
+    "skills/gameplay/nemi-city-traffic/SKILL.md",
     "tests/libraries/runtime_tests.cpp",
     "tests/simulation_budget_mcp_test.py",
     "tests/tests_traffic.inc",
@@ -35,7 +35,7 @@
       "note": "Traffic population calls the deterministic engine scheduling functions. The public WorkBudget API refers to the same functions. The existing traffic cursor remains the only mutable owner. Native regressions cover fairness, restoration and determinism. The engine no longer links the higher-level work-budget library.",
       "evidence": [
         "engine/sim/RecurringWork.h",
-        "libraries/include/aiverselib/runtime/WorkBudget.h",
+        "libraries/include/nemilib/runtime/WorkBudget.h",
         "engine/game/TrafficPopulation.cpp",
         "docs/evidence/recurring-budget-native-b1bb89949.log.txt"
       ]
@@ -45,7 +45,7 @@
       "note": "Traffic population calls the deterministic engine scheduling functions. The public WorkBudget API refers to the same functions. The existing traffic cursor remains the only mutable owner. Native regressions cover fairness, restoration and determinism. The engine no longer links the higher-level work-budget library.",
       "evidence": [
         "engine/sim/RecurringWork.h",
-        "libraries/include/aiverselib/runtime/WorkBudget.h",
+        "libraries/include/nemilib/runtime/WorkBudget.h",
         "engine/game/TrafficPopulation.cpp",
         "docs/evidence/recurring-budget-native-b1bb89949.log.txt"
       ]
@@ -63,8 +63,8 @@
       "status": "pass",
       "note": "The catalog audit passed. The documented budget planner returned the capped and uncapped visit counts for a population of 200000 via native MCP.",
       "evidence": [
-        "skills/core/aiverse-work-budget/SKILL.md",
-        "skills/gameplay/aiverse-city-traffic/SKILL.md",
+        "skills/core/nemi-work-budget/SKILL.md",
+        "skills/gameplay/nemi-city-traffic/SKILL.md",
         "docs/evidence/integration-acceptance-d5608fb7f.json"
       ]
     },
@@ -169,7 +169,7 @@
       "note": "The native API, Traffic adapter, planner inputs and update cadence are documented.",
       "evidence": [
         "docs/traffic.md",
-        "skills/core/aiverse-work-budget/SKILL.md"
+        "skills/core/nemi-work-budget/SKILL.md"
       ]
     },
     "publishing": {
@@ -184,8 +184,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-work-budget",
-      "aiverse-city-traffic"
+      "nemi-work-budget",
+      "nemi-city-traffic"
     ],
     "mcp_tools": [
       "simulation_budget_plan"

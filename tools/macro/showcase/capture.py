@@ -39,7 +39,7 @@ for name, (url, digest) in json.loads((src / "sources.json").read_text()).items(
 
 cpp = ["clang++", "-std=c++20", "-O3"]
 run(*cpp, "-arch", "x86_64", "-mmacosx-version-min=15.6", "-I", root, src / "sample.cpp",
-    *(build / f"libaiverse_{name}.a" for name in ("models", "macro", "engine")), "-o", "sample")
+    *(build / f"libnemi_{name}.a" for name in ("models", "macro", "engine")), "-o", "sample")
 run("./sample")
 catalog = work / "catalog.txt"
 rows = {line.split()[0]: line for line in catalog.read_text().splitlines()}

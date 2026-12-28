@@ -6,7 +6,7 @@
 #include "TerraWeave.h"
 #include "../physis/Physis.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct SnowTerrainSurface {
     Real substrateHeight{},snowTopHeight{}; // absolute metres in planar Y
     physis::SnowSurfaceSample snow{};
@@ -36,4 +36,4 @@ inline bool sampleSnowTerrainSurface(const World& world,int64_t xCm,int64_t zCm,
         return false;
     return composeSnowTerrainSurface(substrateHeightCm,snow,out);
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

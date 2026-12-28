@@ -14,7 +14,7 @@
 #include <string_view>
 #include <utility>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 enum class Kind : std::uint8_t {
     PresentationSettings, Material, Texture, ShaderGraph, Animation, Effect, Ui,
@@ -258,4 +258,4 @@ private:
     std::array<std::array<char,32>,MaxStagedIds> seen_{};
     std::size_t seenCount_=0;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 // Pure load-time aggregate budget arbitration. Each request already has
 // its per-source cap applied; sources that cannot pin roots are declined.
 // A sceneBudget of zero grants each compatible source its cap.
@@ -161,4 +161,4 @@ private:
     void shutdownIncremental(gfx::Device& device);
     IndexResidencyStats stats_{};
 };
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

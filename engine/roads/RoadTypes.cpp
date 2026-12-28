@@ -5,7 +5,7 @@
 #include <map>
 #include <stdexcept>
 
-namespace aiverse::roads {
+namespace nemi::roads {
 
 namespace {
 
@@ -351,4 +351,4 @@ Json roadTypeToJson(const RoadTypeDef& t) {
     return j;
 }
 
-} // namespace aiverse::roads
+} // namespace nemi::roads

@@ -16,7 +16,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 using BotanicalTextureReader = std::function<bool(const std::string& path, std::string& bytes)>;
 
@@ -77,4 +77,4 @@ struct BotanicalMaterialTable {
     }
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

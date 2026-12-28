@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct LumaGpuLight {
     float4 positionRadius{}; // xyz world, w = finite radius
@@ -106,4 +106,4 @@ inline LumaGpuInputPacket packLumaSources(const LumaWeaveRegistry& registry,
     return packet;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

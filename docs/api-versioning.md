@@ -9,7 +9,7 @@ Roadmap items: `build/api-version-policy`, `build/project-migrate-5` (plan: [rel
 - **Major** = engine major. It changes only in a major release (5.0, 6.0). Only a major may remove or change
   something in a way that breaks existing projects, native modules, Lua scripts, MCP clients or Studio plugins.
 - **Minor** grows when a minor release adds API (5.1 -> `5.1`). Code written for `5.x` runs on any engine
-  `5.y` with `y >= x` (`aiverse::apiCompatible(major, minor)`).
+  `5.y` with `y >= x` (`nemi::apiCompatible(major, minor)`).
 - **Deprecation**: a name or operation that will go away is marked in a minor release and keeps working until the
   next major:
   - C++: `[[deprecated("use X; removed in 6.0")]]`;
@@ -17,7 +17,7 @@ Roadmap items: `build/api-version-policy`, `build/project-migrate-5` (plan: [rel
   - MCP: the tool description starts with `Deprecated: use <tool>; removed in 6.0.` and the result carries
     `"deprecated": "<replacement>"`;
   - Studio plugins: the member keeps working and `studio.deprecated` (added with the first deprecation) lists it;
-  - project data (game.json, rules, maps): the old key still loads; `aiversebuild --migrate` renames it.
+  - project data (game.json, rules, maps): the old key still loads; `nemibuild --migrate` renames it.
   Every deprecation is listed in [breaking-changes-5.0.md](breaking-changes-5.0.md) (for 6.0: its own file) with the
   replacement. Nothing is removed without a migration step or a written replacement.
 - A surface never carries its own version number next to this one. Where a surface had its own number before 5.0,
@@ -27,8 +27,8 @@ Roadmap items: `build/api-version-policy`, `build/project-migrate-5` (plan: [rel
 
 | Surface | Where the version is reported | State |
 |---|---|---|
-| Project format | project file `<Title>.aiverse`: `"format": 5` (`kProjectFormat` in `apps/editor/core/ProjectFile.h`); 4.x files carry `1` | shared version from 5.0; `aiversebuild --migrate` writes it |
-| `aiversebuild` | `aiversebuild --version [--json]`: engine version, API version, project format | shared |
+| Project format | project file `<Title>.nemi`: `"format": 5` (`kProjectFormat` in `apps/editor/core/ProjectFile.h`); 4.x files carry `1` | shared version from 5.0; `nemibuild --migrate` writes it |
+| `nemibuild` | `nemibuild --version [--json]`: engine version, API version, project format | shared |
 | MCP | `initialize` result: `serverInfo.version` (engine version) and `serverInfo.apiVersion` | shared |
 | Native modules | C++ systems use `kApiVersionString` from `engine/core/ApiVersion.h` | shared public version. The dynamic loader separately checks the binary layout revision `kNativeModuleAbi` (3 in 5.0) from the `aiverse_native_module_abi_v1` entry |
 | Lua | `game.api_version()` in simulation and view scripts returns `kApiVersionString` | shared with the `apiVersion` field of `scriptApiReference()` |
@@ -62,7 +62,7 @@ The host validates the open workspace and the reviewed input and output bytes ag
 the project document journal. A new review is required if those bytes change or the project is reopened.
 Studio reloads the project on success. Use a project copy for installed templates.
 When a folder has no descriptor, Studio and standalone MCP defer creation of the
-new `.aiverse` file until migration is applied. Studio checks that the name is
+new `.nemi` file until migration is applied. Studio checks that the name is
 still free when publishing the reviewed changes. Existing `.rtsproj` files
 keep their names. The legacy editor still creates a missing descriptor on open.
 
@@ -73,7 +73,7 @@ in Studio to confirm it against the open document. This preserves the journal
 and the checks for unsaved changes and stale previews.
 
 
-`aiversebuild --project <dir> --migrate [--dry-run] [--json]` and the MCP operation `project_migrate {dryRun}`
+`nemibuild --project <dir> --migrate [--dry-run] [--json]` and the MCP operation `project_migrate {dryRun}`
 (default dry run) run the same steps ([`tools/migrate/ProjectMigrate.h`](../tools/migrate/ProjectMigrate.h)):
 
 | Step | What it changes |
@@ -84,10 +84,10 @@ and the checks for unsaved changes and stale previews.
 | `actor-mode` | value `battleRoyale` → `lastStanding` in `actor.mode` |
 | `input-context` | version 1 InputFlow asset context names and profile rebinding contexts in the project’s `input/` directory |
 | `native-target` | retired CMake link names and package IDs in `CMakeLists.txt` and `*.cmake`, listed below |
-| `project-file` | project file `"format"` -> 5 and `"engine"` -> the engine version; creates `<name>.aiverse` when missing |
+| `project-file` | project file `"format"` -> 5 and `"engine"` -> the engine version; creates `<name>.nemi` when missing |
 
 If a project already carries format 5 from an earlier development build, rerun
-`aiversebuild --project <dir> --migrate --dry-run` to check for additional renames.
+`nemibuild --project <dir> --migrate --dry-run` to check for additional renames.
 Generate another preview after resolving conflicting map or rules keys, including
 a block defined both at the top level and under `actor`.
 
@@ -101,12 +101,12 @@ converted names during preview.
 
 | Previous link name | Current link name |
 |---|---|
-| `aiverse_fps` | `aiverse_actor` |
-| `AIVERSE::fps` | `AIVERSE::actor` |
-| `aiverse_fps_bots` | `aiverse_combatant_bots` |
-| `AIVERSE::fps_bots` | `AIVERSE::combatant_bots` |
-| `AIVERSE::lib_battle_royale` | `AIVERSE::lib_last_standing` |
-| `battle-royale` in `aiverse_native_use_libraries` | `last-standing` |
+| `nemi_fps` | `nemi_actor` |
+| `NEMI::fps` | `NEMI::actor` |
+| `nemi_fps_bots` | `nemi_combatant_bots` |
+| `NEMI::fps_bots` | `NEMI::combatant_bots` |
+| `NEMI::lib_battle_royale` | `NEMI::lib_last_standing` |
+| `battle-royale` in `nemi_native_use_libraries` | `last-standing` |
 
 The planner recognizes direct link declarations, literal target lists and generator expression
 payloads. Check computed names and custom CMake helpers manually. Bracket literals and comments

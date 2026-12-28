@@ -1,5 +1,5 @@
 // "Make a game" (Сделать игру): a whole game project from a few answers. Takes art / music / content from a folder or a
-// link, the user's idea (or none), and the choices of the wizard window, and writes a ready project with its .aiverse:
+// link, the user's idea (or none), and the choices of the wizard window, and writes a ready project with its .nemi:
 // a template's game (picked by the idea when not given), a hard tutorial map (step by step, only the needed commands
 // pass, the enemy waits), soft hints in every match, the meta game (levels with stars and rewards, upgrades, shop,
 // daily reward, profile, settings, ads and purchases when asked), branding from the art, music and sounds, languages.
@@ -13,12 +13,12 @@
 #include "Workspace.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct WizardSpec {
     // project
     std::string title = "Моя стратегия";
-    std::string location;                    // parent folder ("" = ~/AiverseProjects)
+    std::string location;                    // parent folder ("" = ~/NemiProjects)
     std::string studio = "mystudio";         // bundle id: com.<studio>.<slug>
     std::string version = "0.1.0";
     // sources: a folder with art, music, models, fonts, texts (a GDD in .md / .txt is read as the idea too),
@@ -110,4 +110,4 @@ private:
     std::shared_ptr<Ctx> ctx_;
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

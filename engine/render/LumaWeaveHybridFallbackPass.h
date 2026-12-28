@@ -2,7 +2,7 @@
 #include "LumaWeaveSdfRuntime.h"
 #include "LumaWeaveHybridFallbackDispatch.h"
 #include "LumaWeaveHybridFallbackArgs.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Borrowed resources and pipelines must survive the current GPU submission.
 // The caller owns ray export and must invalidate outputs on any failure.
 inline bool runHybridFallback(gfx::Device& d,SparseSdfRuntime& sdf,

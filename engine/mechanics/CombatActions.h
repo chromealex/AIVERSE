@@ -15,7 +15,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr Real kCombatCoordLimit=Real::fromInt(100000);
 inline constexpr Real kCombatSizeLimit=Real::fromInt(1000);
 inline constexpr std::size_t kCombatMaxShapes=64,kCombatMaxBodies=4096;

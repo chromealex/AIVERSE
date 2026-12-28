@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 namespace {
 void require(bool ok, const std::string& message) { if (!ok) throw std::runtime_error(message); }
 }
@@ -138,9 +138,9 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]) {
     return done&&!failed?0:1;
 }
 
-int aiverseMain(int, char**) {
-    if (std::getenv("AIVERSE_MACRO_SSAA_GPU")) return runMacroRasterAcceptance();
-    if (!std::getenv("AIVERSE_PRISMA_COMPOSITOR_GPU")) return 77;
+int nemiMain(int, char**) {
+    if (std::getenv("NEMI_MACRO_SSAA_GPU")) return runMacroRasterAcceptance();
+    if (!std::getenv("NEMI_PRISMA_COMPOSITOR_GPU")) return 77;
     constexpr int width = 96, height = 64;
     render::Prisma prisma;
     gfx::Device* device = nullptr;

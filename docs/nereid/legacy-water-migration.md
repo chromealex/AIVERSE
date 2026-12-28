@@ -16,7 +16,7 @@ never writes cells, `waterNetwork`, saves or the checksum.
 
 - `terrain.water.renderer`: `"legacy"` (default, the old mesh) or `"nereid"`
   (game.json `terrain` block or rules `terrain`, game.json wins per key).
-  `AIVERSE_WATER_RENDERER=legacy|nereid` overrides it for A/B checks.
+  `NEMI_WATER_RENDERER=legacy|nereid` overrides it for A/B checks.
 - `terrain.water.nereid`: optional overrides - NEREID surface keys (`lod`, `uvScale`,
   `rippleTileGrid`, ...) and a `style` object (`absorption`, `turbidity`, ...).
   Geometry keys (`shape`, `center`, `halfExtents`, `surfaceY`, `bottomY`, `id`) stay
@@ -45,7 +45,7 @@ author NEREID water by hand afterwards; the converter does not do that by itself
 ## Templates (before/after, native Metal editor, clean Scene captures)
 
 Captured by `tools/editor/nereid_legacy_water_shots.py` (same camera framing the water
-cells; legacy = `AIVERSE_WATER_RENDERER=legacy`, NEREID = `=nereid`), then re-captured
+cells; legacy = `NEMI_WATER_RENDERER=legacy`, NEREID = `=nereid`), then re-captured
 with **no override** after switching the template to confirm the config path.
 Images (`<template>-{legacy,nereid}-{near,wide}.png`,
 `sheet-near-*.jpg` side by side) and `migration-config/`.
@@ -83,7 +83,7 @@ repeated (`migration-postmerge/`).
 ## Not done / not verified
 
 - Web (WASM) client and Studio HTML5 builds were not rebuilt; GL/Vulkan/mobile pixels not
-  captured. Native client (`aiverse_client`) compiles and links with the change; a played
+  captured. Native client (`nemi_client`) compiles and links with the change; a played
   match was not captured.
 - Heightfield maps with several bodies at different levels: only covered by the unit test
   (exact rectangle cover, level per body); no engine template has one.

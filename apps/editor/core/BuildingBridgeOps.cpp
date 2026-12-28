@@ -14,10 +14,10 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 namespace {
 
-using namespace aiverse::lib::systems;
+using namespace nemi::lib::systems;
 
 // ==================== VALIDATION & FILE I/O HELPERS ====================
 
@@ -553,4 +553,4 @@ void registerBuildingBridgeOps(Workspace& ws) {
     registerBuildingModuleOps(ws);
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

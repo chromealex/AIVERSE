@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-namespace pn = aiverse::physis;
+using namespace nemi;
+namespace pn = nemi::physis;
 static void require(bool value, const char* reason) {
     if (!value) throw std::runtime_error(reason); // also active in Release
 }

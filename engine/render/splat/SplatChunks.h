@@ -18,7 +18,7 @@
 #include <numeric>
 #include <vector>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 
 inline constexpr uint32_t kSplatChunkShift = 8;
 inline constexpr uint32_t kSplatChunkSize = 1u << kSplatChunkShift;   // splats per chunk
@@ -103,4 +103,4 @@ inline SplatChunkOrder buildSplatChunkOrder(const SplatCloud& c) {
     return out;
 }
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

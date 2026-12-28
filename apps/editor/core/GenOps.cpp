@@ -6,7 +6,7 @@
 #include "engine/game/gen/GenSeed.h"
 #include "engine/game/Tiles.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
@@ -181,4 +181,4 @@ void registerGenOps(Workspace& ws) {
         });
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

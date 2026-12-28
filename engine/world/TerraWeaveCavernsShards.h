@@ -11,7 +11,7 @@
 #include <set>
 #include <stdexcept>
 #include <vector>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CaveShardKey {
     int64_t x=0,y=0,z=0;
     constexpr bool operator==(const CaveShardKey&)const=default;
@@ -121,4 +121,4 @@ private:
     uint64_t next_=0;
     std::map<CaveShardKey,Group,CaveShardLess> groups_;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

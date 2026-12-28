@@ -1,5 +1,5 @@
 #pragma once
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Shared GLSL/MSL body. MSL caller aliases vec2/3/4, mat4 and defines
 // HYBRID_FN as static; GLSL defines HYBRID_FN empty.
 // Matrices operate in the same camera-relative coordinate system.

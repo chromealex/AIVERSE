@@ -3,7 +3,7 @@
 #include "ImportedTexturePatch.h"
 #include "engine/render/graph/TextureGraph.h"
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 struct TextureCandidate {
     view::LiveAppearanceMaterialTarget identity;
     Json graph;
@@ -109,4 +109,4 @@ public:
 private:
     Begin begin_;
 };
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

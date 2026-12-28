@@ -9,8 +9,8 @@
 #include <unordered_set>
 #include "engine/fx/SpectraFxHybridPlayback.h"
 
-using namespace aiverse;
-using namespace aiverse::fx;
+using namespace nemi;
+using namespace nemi::fx;
 
 namespace {
 int failures=0;

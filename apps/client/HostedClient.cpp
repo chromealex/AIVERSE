@@ -7,7 +7,7 @@
 #include "engine/render/PrismaReportJson.h"
 #include "engine/render/StaticGeometryReport.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 using platform::Event;
 using platform::EventType;
@@ -100,7 +100,7 @@ void HostedClient::start(gfx::Device& dev, const std::string& projectDir, const 
 }
 
 void HostedClient::setStartCamera(float x, float z, float distance, float pitchDeg, float yawDeg) {
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(studioObjectPatchLocked())return;
 #endif
     if (client_ && currentEpochValid()) client_->setStartCamera(x, z, distance, pitchDeg, yawDeg);
@@ -221,7 +221,7 @@ float HostedClient::progress() const {
 void HostedClient::frame(double dt, gfx::TextureHandle color, gfx::TextureHandle depth, int w, int h, float pointsW, float pointsH,
                        bool touch, const platform::Insets& safe) {
     if (!client_ || !currentEpochValid() || w <= 0 || h <= 0 || pointsW <= 0 || pointsH <= 0) return;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(studioObjectPatchLocked())return;
 #endif
     const bool resized = view_.fbWidth != w || view_.fbHeight != h || view_.width != pointsW || view_.height != pointsH ||
@@ -235,10 +235,10 @@ void HostedClient::frame(double dt, gfx::TextureHandle color, gfx::TextureHandle
     client_->setHostTarget(color, depth, w, h);
     if (step_ < kSteps) {
         client_->initStep(*dev_, step_++);
-        // AIVERSE_HOSTED_MAP=<index>: straight into a match of that map (automated tests / profiling, like the client's --map)
+        // NEMI_HOSTED_MAP=<index>: straight into a match of that map (automated tests / profiling, like the client's --map)
         if (step_ == kSteps) {
             if (initialMap_) client_->autostart(*initialMap_,initialSeat_);
-            else if (const char* m = std::getenv("AIVERSE_HOSTED_MAP"); m && *m) client_->autostart(size_t(std::atoi(m)));
+            else if (const char* m = std::getenv("NEMI_HOSTED_MAP"); m && *m) client_->autostart(size_t(std::atoi(m)));
         }
         return;
     }
@@ -251,7 +251,7 @@ void HostedClient::place(float x,float y,float k,bool focused) {
     const bool previous=focused_;
     focused_=focused;
     if(previous==focused_ || !client_ || !currentEpochValid() || step_<kSteps) return;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(studioObjectPatchLocked())return;
 #endif
     // Moving from Game to Inspector is not an OS focus event: release hosted input.
@@ -266,7 +266,7 @@ void HostedClient::suspendInput() {
     const bool held=focused_||captured_;
     focused_=captured_=finger_=false;
     if(!held || !client_ || !currentEpochValid() || step_<kSteps)return;
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(studioObjectPatchLocked())return;
 #endif
     Event e;e.type=EventType::FocusLost;
@@ -275,12 +275,12 @@ void HostedClient::suspendInput() {
 }
 
 void HostedClient::event(const Event& in) {
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(studioObjectPatchLocked())return;
 #endif
     if (!client_ || !currentEpochValid() || step_ < kSteps) return;
     Event e = in;
-    // A touch device profile gets touches, as on the phone (and as AIVERSE_TOUCH_EMULATE in PlatformLinux): the left button
+    // A touch device profile gets touches, as on the phone (and as NEMI_TOUCH_EMULATE in PlatformLinux): the left button
     // is finger 1 (TouchBegin / Move / End, no hover moves), so the client's touch paths run - one-finger pan, touch
     // map-drags (view.targeting().touch: e.g. an aim offset above the finger). Right / middle button and wheel stay mouse.
     const bool left = (in.type == EventType::MouseDown || in.type == EventType::MouseUp) && in.button == 0;
@@ -332,7 +332,7 @@ bool HostedClient::canDebug() const { return canControl() && client_->hostCanDeb
 bool HostedClient::uiReadsScreen() const {
     return client_ && currentEpochValid() && step_ >= kSteps && client_->ui_.linearBlending();
 }
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 bool HostedClient::studioObjectPatchLocked() const noexcept {
     return client_&&client_->studioObjectAuthority_.locked();
 }
@@ -410,7 +410,7 @@ bool HostedClient::stepOnce() {
     Scope scope(*this);return client_->requestHostStep();
 }
 bool HostedClient::updateCavernsVisual(const Json& authored) {
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(studioObjectPatchLocked())return false;
 #endif
     if(!client_||step_<kSteps||!client_->inMatch())return false;
@@ -443,7 +443,7 @@ Json HostedClient::staticGeometryReport() const {
 }
 
 void HostedClient::setPostQuality(render::PrismaQuality quality) {
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     if(studioObjectPatchLocked())return;
 #endif
     if (client_ && currentEpochValid()) client_->setHostPostQuality(quality);
@@ -473,4 +473,4 @@ std::optional<size_t> HostedClient::currentMapIndex() const {
     return inMatch()?std::optional<size_t>(client_->hostMapIndex()):std::nullopt;
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

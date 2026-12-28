@@ -30,10 +30,10 @@ test('native file names reject traversal and file extensions',()=>{
 });
 test('browser demo cannot claim facial model preview/real asset writes',async()=>{
   assert.deepEqual(await mockInvoke('studio.facialRigList',{}),{rigs:[]});
-  await assert.rejects(mockInvoke('studio.facialRigGet',{name:'hero'}),/native AIVERSE host/);
+  await assert.rejects(mockInvoke('studio.facialRigGet',{name:'hero'}),/native Nemi host/);
   await assert.rejects(mockInvoke('studio.facialRigSave',{
     name:'hero',rig:arkitFaceMapping()
-  }),/native AIVERSE host/);
+  }),/native Nemi host/);
   await assert.rejects(mockInvoke('studio.facialRigValidate',{
     rig:arkitFaceMapping()
   }),/native validation/);

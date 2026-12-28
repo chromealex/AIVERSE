@@ -5,7 +5,7 @@
 #include <array>
 #include <cstring>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Each probe samples at most 64 internal heap nodes. This is a relative
 // spatial-quality heuristic, not a measured traversal time or exact SAH.
 inline constexpr uint32_t kHybridAoQualitySamples=64,kHybridAoQualityProbes=32;
@@ -87,7 +87,7 @@ layout(std140,binding=8) uniform Params{uvec4 counts;uvec4 ranges[32];};
 )S")+hybridAoGpuQualityMath+"\nvoid main(){uint i=gl_GlobalInvocationID.x;\n"+hybridAoGpuQualityBody+"}";
 }
 inline std::string hybridAoGpuQualityMsl(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec3 float3
 #define vec4 float4
@@ -95,7 +95,7 @@ using namespace metal;
 #define RANGE(i) p.ranges[i]
 struct Node{float4 lo,hi;uint4 links;};
 struct Params{uint4 counts;uint4 ranges[32];};
-)S"))+hybridAoGpuQualityMath+AIVERSE_MSL_SOURCE(R"S(
+)S"))+hybridAoGpuQualityMath+NEMI_MSL_SOURCE(R"S(
 kernel void cs_main(const device Node* nodes [[buffer(0)]],device float4* results [[buffer(1)]],
  constant Params& p [[buffer(8)]],uint i [[thread_position_in_grid]]){
  uint4 counts=p.counts;

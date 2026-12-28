@@ -1,7 +1,7 @@
 #pragma once
 #include <filesystem>
 #include <stdexcept>
-namespace aiverse::editor {
+namespace nemi::editor {
 inline void archivePublicationJournal(const std::filesystem::path& active){
     namespace fs=std::filesystem;
     if(fs::is_symlink(active)||!fs::is_directory(active))throw std::runtime_error("Invalid publication journal");

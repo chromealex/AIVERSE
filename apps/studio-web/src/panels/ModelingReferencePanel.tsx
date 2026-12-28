@@ -34,7 +34,7 @@ export default function ModelingReferencePanel({name,revision,nodeIds,busy,edit}
   const [height,setHeight]=useState(1);
   const [match,setMatch]=useState<Json|null>(null);
   const [overlay,setOverlay]=useState('');
-  const [text,setText]=useState('AIVERSE');
+  const [text,setText]=useState('Nemi');
   const [font,setFont]=useState('inter-semibold');
   const [fonts,setFonts]=useState<string[]>(['inter-semibold','inter']);
   const [size,setSize]=useState(0.2);

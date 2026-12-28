@@ -2,7 +2,7 @@
 #include "LiquaMesh.h"
 #include "engine/spatial/GpuComputeKernel.h"
 
-namespace aiverse::fluid {
+namespace nemi::fluid {
 namespace mesh_detail {
 struct alignas(16) Params {
     std::array<uint32_t,4> size;
@@ -109,4 +109,4 @@ public:
                kernel_.encode(d,1,{field,table,vertices,triangles},&p,sizeof p,n);
     }
 };
-} // namespace aiverse::fluid
+} // namespace nemi::fluid

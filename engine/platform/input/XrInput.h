@@ -1,4 +1,4 @@
-// AIVerse InputFlow · XR. Headset controllers and tracked hands become ordinary InputFlow controls.
+// Nemi InputFlow · XR. Headset controllers and tracked hands become ordinary InputFlow controls.
 //
 // An XR runtime host (OpenXR, WebXR, the XrSimulator) samples devices once per frame and calls
 // XrInput::submit(). Buttons and analog values land on Control{Device::XrButton|XrAxis, code, hand}
@@ -7,7 +7,7 @@
 // readable through XrInput::tracking() for presentation (rig, hand meshes, pointers). Tracked hands without a
 // controller are turned into the same controls by a gesture recogniser (pinch, grab, point), so one binding
 // serves both. Presentation-only: authoritative ECS receives validated Commands built from Actions, never raw
-// poses. Standard library only; all poses use AIVERSE's right-handed +Y-up, -Z-forward space in metres.
+// poses. Standard library only; all poses use Nemi's right-handed +Y-up, -Z-forward space in metres.
 //
 // GPU-TWIN: exempt — per-frame control code over 2 hands × 26 joints and ≤ 2 controllers; nothing to batch.
 #pragma once
@@ -21,7 +21,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::lib::gameplay::enhanced {
+namespace nemi::lib::gameplay::enhanced {
 
 enum class XrHand : std::uint8_t { Left = 0, Right = 1 };
 
@@ -233,4 +233,4 @@ private:
     std::array<XrGestureState, 2> gestures_{};
 };
 
-} // namespace aiverse::lib::gameplay::enhanced
+} // namespace nemi::lib::gameplay::enhanced

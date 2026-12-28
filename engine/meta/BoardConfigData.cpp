@@ -3,7 +3,7 @@
 #include <charconv>
 #include <stdexcept>
 
-namespace aiverse::meta {
+namespace nemi::meta {
 namespace {
 inline int64_t readInt(const Json &j, int64_t low = 0, int64_t high = kMaxAmount) {
     if (!j.isNumber())
@@ -76,4 +76,4 @@ BoardConfig BoardConfig::parse(const Json &j) {
     }
     return c;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

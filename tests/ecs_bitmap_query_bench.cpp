@@ -1,7 +1,7 @@
 // Experimental ECS query/storage comparison. Does not change production World.
 // Build from repository root:
-// c++ -std=c++20 -O3 -DNDEBUG -I. tests/ecs_bitmap_query_bench.cpp -o /tmp/aiverse-ecs-bitmap
-// /tmp/aiverse-ecs-bitmap [entity_count]
+// c++ -std=c++20 -O3 -DNDEBUG -I. tests/ecs_bitmap_query_bench.cpp -o /tmp/nemi-ecs-bitmap
+// /tmp/nemi-ecs-bitmap [entity_count]
 #include "engine/core/ECS.h"
 #include <algorithm>
 #include <bit>
@@ -14,7 +14,7 @@
 #include <vector>
 #include <utility>
 
-using namespace aiverse;
+using namespace nemi;
 using Clock = std::chrono::steady_clock;
 
 struct Position { int64_t x=0, y=0, z=0; };

@@ -8,7 +8,7 @@
 #include <memory>
 #include "Socket.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 class DatagramPort {
 public:
@@ -21,5 +21,5 @@ public:
 // Real UDP. port 0 = ephemeral; family 0 = dual stack. nullptr when the socket cannot be opened.
 std::unique_ptr<DatagramPort> openUdpPort(uint16_t port = 0, int family = 0, bool loopbackOnly = false);
 
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

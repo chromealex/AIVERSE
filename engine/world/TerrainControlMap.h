@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terrain {
+namespace nemi::terrain {
 
 inline constexpr int64_t kTerrainControlWorldLimitCm=1000000000;
 inline constexpr size_t kTerrainControlMaxOverrides=1048576;
@@ -240,4 +240,4 @@ private:
     std::map<TerrainControlCell,uint32_t> cells_;
     std::optional<TerrainControlChange> last_;
 };
-} // namespace aiverse::terrain
+} // namespace nemi::terrain

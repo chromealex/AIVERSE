@@ -25,7 +25,7 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Test modelled on tests/build/web-exceptions/settings.cpp; it calls the existing tools/aiversebuild/WebShaderWarmup.h unchanged.",
+      "note": "Test modelled on tests/build/web-exceptions/settings.cpp; it calls the existing tools/nemibuild/WebShaderWarmup.h unchanged.",
       "evidence": [
         "docs/agent-handoffs/web-shader-warmup-settings-test-initial.md"
       ]

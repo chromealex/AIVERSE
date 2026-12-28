@@ -6,14 +6,14 @@
 #include "engine/game/GameCore.h"
 #pragma warning(pop)
 #endif
-#include "aiverselib/systems/Glyph.h"
+#include "nemilib/systems/Glyph.h"
 #include "engine/game/GateLock.h"
 #include "engine/i18n/Localization.h"
 #include "engine/data/Json.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::lib::systems;
+using namespace nemi;
+using namespace nemi::lib::systems;
 
 static void check(bool result,const char* why) {
     if(!result)throw std::runtime_error(why);

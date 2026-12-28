@@ -21,9 +21,9 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::strata;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::strata;
 
 class DiskRecorder final : public gfx::Device {
 public:

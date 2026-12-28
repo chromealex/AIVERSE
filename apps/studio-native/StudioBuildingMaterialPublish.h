@@ -6,7 +6,7 @@
 #include <functional>
 #include "apps/editor/core/ProjectAssetWriteLock.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 using BuildingMaterialPublishSave=std::function<void(const std::string&,const Json&)>;
 inline Json studioBuildingPublishMaterial(const std::filesystem::path& engine,
     const std::filesystem::path& project,const Json& params,
@@ -122,4 +122,4 @@ inline Json studioBuildingPublishMaterial(const std::filesystem::path& engine,
         throw;
     }
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

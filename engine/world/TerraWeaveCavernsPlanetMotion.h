@@ -6,7 +6,7 @@
 #include "engine/mechanics/Locomotion.h"
 #include "CaveEcsSteering.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 struct CavePlanetMotionBasis {
     Vec3 right{},up{},back{},acceleration{};
     Real magnitude{};
@@ -91,4 +91,4 @@ inline std::optional<CavePlanetMotorIntent> cavePlanetMotorIntent(
         out.simulationDirection=fxNormalize(delta);return out;
     }catch(const std::exception&){return {};}
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

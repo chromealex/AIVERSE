@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridSdfReduction.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Convert intervals to upper endpoints and charge maximum interval width
 // to the existing per-brick error. Unknown intervals remain invalid.
 inline constexpr char sdfIntervalReduceBody[]=R"S(
@@ -37,7 +37,7 @@ void main(){uint lane=gl_LocalInvocationID.x,count=counts.x;float error=settings
 )S")+sdfIntervalReduceBody+"}";
 }
 inline std::string sdfIntervalReduceMetal(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+ return std::string(NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define SYNC threadgroup_barrier(mem_flags::mem_threadgroup)

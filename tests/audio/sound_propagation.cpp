@@ -9,8 +9,8 @@
 #include <numbers>
 #include <queue>
 #include <random>
-using namespace aiverse;
-using namespace aiverse::audio;
+using namespace nemi;
+using namespace nemi::audio;
 
 static int failed = 0;
 #define CHECK(x, ...) do { if (!(x)) { ++failed; std::printf("FAIL line %d: %s ", __LINE__, #x); std::printf(__VA_ARGS__); std::puts(""); } } while (0)

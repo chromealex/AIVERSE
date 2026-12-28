@@ -2,7 +2,7 @@
 // shadow receiver. The host supplies identical clip windows/texel sizes.
 // Macros are supplied by the GLSL/MSL source builders and kept local.
 #pragma once
-namespace aiverse::render::sun_vsm_selection_shader {
+namespace nemi::render::sun_vsm_selection_shader {
 inline constexpr char source[]=R"(
 VSM_FN vec4 vsmWorld(VSM_MAT inv, vec2 uv,float depth,float zeroToOne) {
     return inv*vec4(uv*2.0-1.0,zeroToOne>.5?depth:2.0*depth-1.0,1.0);

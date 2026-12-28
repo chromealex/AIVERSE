@@ -25,7 +25,7 @@
 #pragma GCC diagnostic pop
 #endif
 
-namespace aiverse::atlas {
+namespace nemi::atlas {
 
 namespace {
 
@@ -619,4 +619,4 @@ std::string AtlasStats::report() const {
     return s;
 }
 
-} // namespace aiverse::atlas
+} // namespace nemi::atlas

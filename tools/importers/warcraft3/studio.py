@@ -1,4 +1,4 @@
-"""AIVERSE MapDoc heightfield preview from decoded Warcraft III W3E.
+"""Nemi MapDoc heightfield preview from decoded Warcraft III W3E.
 
 Uses existing map terrain.corners (signed 1/16 of one map cell), i.e. the
 heightfield/Studio/TerraWeave bridge. No new terrain renderer or entities.
@@ -28,8 +28,8 @@ def placements(terrain, doodads=None, units=None):
                 'sourceTransform': item['positionWar3'],
             })
     return {'format': 'aiverse.warcraft3.placements.v1',
-            'axisTransform': 'war3.x,y,z -> aiverse.y,z,x; horizontal map origin is W3E offset',
-            'warcraftUnitsPerAiverseUnit': 128, 'placements': results}
+            'axisTransform': 'war3.x,y,z -> nemi.y,z,x; horizontal map origin is W3E offset',
+            'warcraftUnitsPerNemiUnit': 128, 'placements': results}
 
 
 def mapdoc(terrain, info=None, placement_data=None):

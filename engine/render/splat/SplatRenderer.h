@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::splat {
+namespace nemi::render::splat {
 namespace splat_draw_shaders {
 
 inline constexpr const char* kVS = R"GLSL(
@@ -69,14 +69,14 @@ void main() {
     float alpha=min(0.99,v_color.a*exp(power));
     if(alpha<max(1.0/255.0,v_cut)) discard;
     vec3 rgb=v_color.rgb;
-#if AIVERSE_HDR
+#if NEMI_HDR
     rgb=rtsSrgbDecode(rgb);
 #endif
     o_color=vec4(rgb*alpha,alpha);
 }
 )GLSL";
 
-inline constexpr const char* kMetal = AIVERSE_MSL_SOURCE(R"MSL(
+inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 { float4x4 proj; float4 viewport; float4 meta; };
@@ -112,7 +112,7 @@ fragment float4 fs_main(VOut in [[stage_in]]) {
     const float alpha=min(0.99f,in.color.a*exp(power));
     if(alpha<max(1.0f/255.0f,in.cut)) discard_fragment();
     float3 rgb=in.color.rgb;
-#if AIVERSE_HDR
+#if NEMI_HDR
     rgb=rtsSrgbDecode(rgb);
 #endif
     return float4(rgb*alpha,alpha);
@@ -383,4 +383,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::render::splat
+} // namespace nemi::render::splat

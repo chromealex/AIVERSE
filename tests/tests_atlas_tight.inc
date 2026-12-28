@@ -8,8 +8,8 @@
 namespace {
 // shape 0 disc, 1 triangle (top-left half), 2 diagonal band, 3 L, 4 full, 5 one pixel; transparent
 // pixels stay 0 so a rebuilt image compares equal
-aiverse::atlas::Image atlasShape(int w, int h, int shape, uint32_t seed) {
-    aiverse::atlas::Image img;
+nemi::atlas::Image atlasShape(int w, int h, int shape, uint32_t seed) {
+    nemi::atlas::Image img;
     img.width = w; img.height = h;
     img.rgba.assign(size_t(w) * size_t(h) * 4, 0);
     uint32_t s = seed * 2654435761u + 7;
@@ -43,14 +43,14 @@ bool meshConvex(const std::vector<float>& m) {
 } // namespace
 
 TEST(atlas_mesh_is_convex_and_covers_every_visible_pixel) {
-    using namespace aiverse::atlas;
+    using namespace nemi::atlas;
     const int sizes[][2] = {{40, 40}, {64, 24}, {17, 53}, {9, 9}};
     int meshed = 0;
     for (auto& sz : sizes)
         for (int shape = 0; shape < 6; ++shape) {
-            aiverse::atlas::Image img = atlasShape(sz[0], sz[1], shape, uint32_t(shape * 31 + sz[0]));
+            nemi::atlas::Image img = atlasShape(sz[0], sz[1], shape, uint32_t(shape * 31 + sz[0]));
             int ox, oy;
-            aiverse::atlas::Image t = img;   // as the build sees it: trimmed
+            nemi::atlas::Image t = img;   // as the build sees it: trimmed
             {
                 int x0 = img.width, yy0 = img.height, x1 = -1, yy1 = -1;
                 for (int y = 0; y < img.height; ++y) for (int x = 0; x < img.width; ++x)
@@ -89,7 +89,7 @@ TEST(atlas_mesh_is_convex_and_covers_every_visible_pixel) {
 }
 
 TEST(atlas_tight_packing_keeps_shapes_apart_and_saves_area) {
-    using namespace aiverse::atlas;
+    using namespace nemi::atlas;
     std::vector<PackItem> items;
     for (int i = 0; i < 70; ++i) {
         const int w = 14 + (i * 37) % 50, h = 12 + (i * 23) % 44, shape = i % 5 == 4 ? 4 : i % 4;
@@ -152,14 +152,14 @@ TEST(atlas_tight_packing_keeps_shapes_apart_and_saves_area) {
 }
 
 TEST(atlas_tight_build_rebuilds_images_through_their_meshes) {
-    using namespace aiverse::atlas;
+    using namespace nemi::atlas;
     std::vector<SourceImage> in;
-    std::map<std::string, aiverse::atlas::Image> orig;
+    std::map<std::string, nemi::atlas::Image> orig;
     for (int i = 0; i < 24; ++i) {
         const std::string p = "units/u" + std::to_string(i % 3) + "/s" + std::to_string(i) + ".png";
         // shapes inside a transparent margin: trim + mesh both matter
-        aiverse::atlas::Image shape = atlasShape(20 + (i * 7) % 30, 18 + (i * 11) % 26, i % 4, uint32_t(i + 3));
-        aiverse::atlas::Image img;
+        nemi::atlas::Image shape = atlasShape(20 + (i * 7) % 30, 18 + (i * 11) % 26, i % 4, uint32_t(i + 3));
+        nemi::atlas::Image img;
         img.width = shape.width + 6; img.height = shape.height + 4;
         img.rgba.assign(size_t(img.width) * size_t(img.height) * 4, 0);
         for (int y = 0; y < shape.height; ++y) std::memcpy(img.px(3, 1 + y), shape.px(0, y), size_t(shape.width) * 4);
@@ -180,7 +180,7 @@ TEST(atlas_tight_build_rebuilds_images_through_their_meshes) {
         CHECK(r != nullptr);
         if (!r) continue;
         meshes += !r->mesh.empty();
-        aiverse::atlas::Image out;
+        nemi::atlas::Image out;
         back &= extractRegion(tight.pageImages[size_t(r->page)], *r, out) && sameImage(out, img);
     }
     CHECK(back);
@@ -195,16 +195,16 @@ TEST(atlas_tight_build_rebuilds_images_through_their_meshes) {
     CHECK(sameMesh);
     // a mesh vertex outside its content is a readable error
     std::string text = tight.manifest.serialize();
-    aiverse::Json j = aiverse::Json::parse(text);
-    aiverse::Json meshesJ = aiverse::Json::object();
-    meshesJ.set(orig.begin()->first, aiverse::Json::parse("[0, 0, 99999, 0, 0, 16]"));
+    nemi::Json j = nemi::Json::parse(text);
+    nemi::Json meshesJ = nemi::Json::object();
+    meshesJ.set(orig.begin()->first, nemi::Json::parse("[0, 0, 99999, 0, 0, 16]"));
     j.set("meshes", meshesJ);
     std::string err;
     CHECK(!m.parse(j.dump(), &err) && err.find("mesh") != std::string::npos);
 }
 
 TEST(atlas_framed_sheets_split_into_trimmed_frames) {
-    using namespace aiverse;
+    using namespace nemi;
     // 4 x 2 frames of 32 x 32, each a different shape at a different place in its cell
     atlas::Image sheet;
     sheet.width = 128; sheet.height = 64;

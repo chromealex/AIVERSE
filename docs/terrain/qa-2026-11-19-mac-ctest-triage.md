@@ -14,11 +14,11 @@ CTest summary.
   **33 were Not Run** (missing executable) and only **4 executed
   tests ended with Failed**.
 - Not Run examples:
-  `aiverse_replica_tests`, `aiverse_tests`,
-  `aiverse_terraweave_native_micro_compile_test`,
-  `aiverse_terraweave_forest_scene_test`,
-  `aiverse_terraweave_horizon_test`,
-  `aiverse_headless` was also absent for importer integration tests.
+  `nemi_replica_tests`, `nemi_tests`,
+  `nemi_terraweave_native_micro_compile_test`,
+  `nemi_terraweave_forest_scene_test`,
+  `nemi_terraweave_horizon_test`,
+  `nemi_headless` was also absent for importer integration tests.
   CTest prints `Could not find executable` at the configured
   build directory. This means the intended executable was not
   present when CTest attempted to run; it is NOT evidence that
@@ -27,12 +27,12 @@ CTest summary.
 - Three of four *executed* failure records were importers:
   `project_importer`, `world_importer` and `ta_importer`.
   Each terminated with `FileNotFoundError` trying to launch
-  `build/terraweave-final-qa/aiverse_headless`. They are
+  `build/terraweave-final-qa/nemi_headless`. They are
   missing-binary/dependency failures, not confirmed faulty
   project/world/TA import logic.
 - The fourth executed failure was `skill_audit`. It reported
   **3 missing path references**, all in
-  `skills/world/aiverse-terraweave/SKILL.md`:
+  `skills/world/nemi-terraweave/SKILL.md`:
   1. `apps/client/GameClient.h/.cpp` (not one path).
   2. `docs/nereid/TERRAIN_EROSION.md\` (stray backslash).
   3. `examples/world/terraweave_native/Integration.h::configureFloodRiverPorts`
@@ -85,30 +85,30 @@ CTest summary.
 ## Reliable Mac Studio reproduction / build-first gate
 
 Use a separate **detached** worktree to avoid changing the active
-`AIVERSE-static-scene` checkout and other agents' branches.
+`Nemi-static-scene` checkout and other agents' branches.
 If the target worktree directory already exists, pick a new empty
 directory, do not overwrite it.
 
 ```bash
-cd ~/Projects/AIVERSE-static-scene
+cd ~/Projects/Nemi-static-scene
 git status --short
 git rev-parse HEAD
 git branch --show-current
 git fetch origin feature/terraweave
-git worktree add --detach ~/Projects/AIVERSE-terraweave-qa-1919 \
+git worktree add --detach ~/Projects/Nemi-terraweave-qa-1919 \
   origin/feature/terraweave
 
-cd ~/Projects/AIVERSE-terraweave-qa-1919
+cd ~/Projects/Nemi-terraweave-qa-1919
 set -euo pipefail
 cmake -S . -B build/terraweave-final-qa \
-  -DAIVERSE_BUILD_TESTS=ON \
-  -DAIVERSE_BUILD_HEADLESS=ON \
-  -DAIVERSE_BUILD_EDITOR=OFF \
-  -DAIVERSE_BUILD_CLIENT=OFF \
-  -DAIVERSE_BUILD_SERVER=OFF
+  -DNEMI_BUILD_TESTS=ON \
+  -DNEMI_BUILD_HEADLESS=ON \
+  -DNEMI_BUILD_EDITOR=OFF \
+  -DNEMI_BUILD_CLIENT=OFF \
+  -DNEMI_BUILD_SERVER=OFF
 cmake --build build/terraweave-final-qa --parallel 4 \
   2>&1 | tee build/terraweave-final-qa/build.log
-python3 tools/skills/audit.py --skills aiverse-terraweave
+python3 tools/skills/audit.py --skills nemi-terraweave
 ctest --test-dir build/terraweave-final-qa \
   --output-on-failure --parallel 2 \
   2>&1 | tee build/terraweave-final-qa/ctest.log

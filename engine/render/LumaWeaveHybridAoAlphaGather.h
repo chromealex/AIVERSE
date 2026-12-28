@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveHybridAoGpuBuild.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) HybridAoGpuAlphaGatherParams {
  HybridAoGpuGatherParams geometry{};
  uint32_t alphaRange[4]{},alphaFlags[4]{};
@@ -25,7 +25,7 @@ void main(){uint i=gl_GlobalInvocationID.x;
 )S")+hybridAoGpuGatherBody+"}";
 }
 inline std::string hybridAoGpuAlphaGatherMsl(){
- return std::string(AIVERSE_MSL_SOURCE(R"S(#define AO_ALPHA_GATHER 1
+ return std::string(NEMI_MSL_SOURCE(R"S(#define AO_ALPHA_GATHER 1
 #include <metal_stdlib>
 using namespace metal;
 #define BITS(x) as_type<float>(x)

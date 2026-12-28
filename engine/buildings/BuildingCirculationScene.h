@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 // SpatialWorld reserves group zero for independent shapes, whereas the
 // first live ECS entity is {index=0, generation=0}. Keep actor keys in the
@@ -477,4 +477,4 @@ private:
     uint32_t yaw_=0;
     bool attached_=false,faulted_=false;
 };
-} // namespace aiverse::building
+} // namespace nemi::building

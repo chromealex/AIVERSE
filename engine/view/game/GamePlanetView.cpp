@@ -16,7 +16,7 @@
 #include "engine/world/TerraWeavePlanetSnowSurface.h"
 #include "engine/view/View.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -401,7 +401,7 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
                 }
         planets_->setVision(int(bi), &pv, fog_->look());
     }
-    if (std::getenv("AIVERSE_PLANET_DEBUG")) { // AIVERSE_PLANET_DEBUG: what the scene holds (screenshot set-ups)
+    if (std::getenv("NEMI_PLANET_DEBUG")) { // NEMI_PLANET_DEBUG: what the scene holds (screenshot set-ups)
         int tr = 0, orbit = 0, moon = 0;
         for (auto& o : s.objects) {
             if (o.isProjectile) continue;
@@ -597,11 +597,11 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
                         drawProjectile(r,key,shot,dt,radial,false);
                 } else {
                     // Preserve the original planet-ball fallback transform.
-                    ::aiverse::view::MeshObject packet;
+                    ::nemi::view::MeshObject packet;
                     packet.mesh=&projectile_;
                     packet.world=mat4::translate(place.transformPoint({0,0.3f,0}));
                     packet.color={1,0.95f,0.8f,1}; packet.flags=kDrawUnlit;
-                    ::aiverse::View::submitMesh(r,packet);
+                    ::nemi::View::submitMesh(r,packet);
                 }
             }
             continue;
@@ -805,4 +805,4 @@ void sceneFromSphere(Simulation& sim, GameCore& m, const Surface& S, GameScene& 
         }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

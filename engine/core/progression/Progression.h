@@ -1,5 +1,5 @@
 #pragma once
-// Moved from libraries/include/aiverselib/Progression.h (2026-11-21, docs/architecture-layers.md L1); the old include still works.
+// Moved from libraries/include/nemilib/Progression.h (2026-11-21, docs/architecture-layers.md L1); the old include still works.
 #include <cstdint>
 #include <cstddef>
 #include <optional>
@@ -7,7 +7,7 @@
 #include <limits>
 #include <type_traits>
 #include <utility>
-namespace aiverse::lib {
+namespace nemi::lib {
 struct Weighted { std::int64_t id,weight; };
 // draw(total) supplies simulation RNG, integer in [1,total]; zero total is empty.
 template<class Draw>

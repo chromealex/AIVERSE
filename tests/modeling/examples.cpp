@@ -1,20 +1,20 @@
 // Modeling library M7: every example model script (examples/modeling/scripts/*.lua) runs, builds, rests on y = 0,
 // has no floating or tiny parts (describeModel) and gives the same document twice.
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <cstdlib>
 #include <sstream>
-using namespace aiverse;
-using namespace aiverse::modeling;
-namespace aiverse::platform {
+using namespace nemi;
+using namespace nemi::modeling;
+namespace nemi::platform {
 bool readContentFile(const std::string &, std::string &) { return false; }
-} // namespace aiverse::platform
+} // namespace nemi::platform
 int main(int argc, char **argv) {
     if (argc < 2) {
-        std::cerr << "usage: aiverse_modeling_examples_tests <scripts-dir>\n";
+        std::cerr << "usage: nemi_modeling_examples_tests <scripts-dir>\n";
         return 2;
     }
     std::vector<std::filesystem::path> files;
@@ -36,7 +36,7 @@ int main(int argc, char **argv) {
             for (auto &w : d["warnings"].items()) problems += "\n    " + w.str();
             if (!problems.empty()) throw std::runtime_error("describe warnings:" + problems);
             // Optional review dump: world-space triangles with base colours (tools only, not part of the check).
-            if (const char *dir = std::getenv("AIVERSE_MODELING_DUMP_DIR")) {
+            if (const char *dir = std::getenv("NEMI_MODELING_DUMP_DIR")) {
                 std::ofstream glb(std::filesystem::path(dir) / (name + ".glb"), std::ios::binary);
                 const auto bytes = exportGlb(*built.model);
                 glb.write(bytes.data(), std::streamsize(bytes.size()));

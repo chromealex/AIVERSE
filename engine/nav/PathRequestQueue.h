@@ -25,7 +25,7 @@
 #include <memory>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct PathQueueConfig {
     uint32_t budgetPerTick = 8;   // work units per tick (>= 1)
@@ -236,4 +236,4 @@ private:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 namespace vivid_ai {
 constexpr float kPi = 3.14159265f;
@@ -361,4 +361,4 @@ struct VividEnemyAiLocomotion final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

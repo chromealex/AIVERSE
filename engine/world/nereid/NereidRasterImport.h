@@ -1,4 +1,4 @@
-// AIVERSE NEREID: generic, opt-in import of legacy water-cell rasters.
+// Nemi NEREID: generic, opt-in import of legacy water-cell rasters.
 // Conversion is an editor/load-time operation, NEVER a simulation-tick system.
 // Its input is a row-major binary raster, independent of games and renderer.
 #pragma once
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 struct WaterRasterImportConfig {
     Real cellMeters=4_fx;
@@ -88,4 +88,4 @@ inline std::vector<WaterBodyComponent> waterBodiesFromRaster(
     return bodies;
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

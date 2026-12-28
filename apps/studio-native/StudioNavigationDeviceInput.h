@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Shared physical standard-pad adapter. The browser layout differs from the
 // engine's PadButton enum after RB. Native state is normalized to this layout.
 struct StudioNavigationPad {

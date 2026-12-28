@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class HumanCreatorSession {
 public:
     // Default DNA is built in the .cpp: a `HumanDNA dna=HumanDNA{}` default argument
@@ -34,4 +34,4 @@ private:
     std::size_t revision_=0;
     bool dirty_=false;
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

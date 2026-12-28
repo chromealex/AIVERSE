@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct TerrainPatchRenderOriginCm {
     int64_t x=0,y=0,z=0;
@@ -478,4 +478,4 @@ private:
     std::vector<TerrainPatchDirtyRegion> dirty_;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

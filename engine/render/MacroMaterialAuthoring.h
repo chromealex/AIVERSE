@@ -6,7 +6,7 @@
 #include <initializer_list>
 #include <string_view>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 inline bool validMacroLibraryTexturePath(std::string_view path) noexcept {
     if(path.empty()||path.size()>1024||path.front()=='/'||path.front()=='#')return false;
@@ -108,4 +108,4 @@ bool applyLibraryMacroProfile(Material& material,const Json& source,LoadTexture&
     return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

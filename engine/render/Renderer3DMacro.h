@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class MacroSurfacePass {
@@ -188,4 +188,4 @@ private:
     bool macroPortableReplaySeen_=false; // always veto canonical fallback after local replay
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

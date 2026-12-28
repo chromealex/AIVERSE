@@ -6,7 +6,7 @@
 #include "engine/spatial/Surface.h"
 #include <optional>
 
-namespace aiverse::game {
+namespace nemi::game {
 // Type defaults are immutable rule data. Instance changes live only in ObjectDeformation.
 // GPU-TWIN: exempt — contact-level lookup for an existing candidate, in simulation Real.
 struct DeformationContacts {
@@ -134,4 +134,4 @@ inline std::optional<Real> sweptDeformation(const DeformedContact& body,Vec3 off
     }
     return {};
 }
-} // namespace aiverse::game
+} // namespace nemi::game

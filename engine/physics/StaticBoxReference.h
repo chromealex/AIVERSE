@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 // Immutable asset identity/revision and scene-local Y-up translation, in metres.
 struct StaticBoxAssetRef {
     std::uint64_t assetId=0, revision=0;
@@ -38,4 +38,4 @@ void transferStaticBoxRef(ArchiveT& a,StaticBoxAssetRef& ref) {
     if(!a.ok()||!validStaticBoxRef(next)){a.fail();return;}
     if(!a.writing())ref=next;
 }
-} // namespace aiverse::physics
+} // namespace nemi::physics

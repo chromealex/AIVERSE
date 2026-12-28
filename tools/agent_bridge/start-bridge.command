@@ -1,16 +1,16 @@
 #!/bin/bash
-# AIVERSE Agent Bridge: one-click start on macOS (double-click in Finder) and Linux (run in a terminal).
+# Nemi Agent Bridge: one-click start on macOS (double-click in Finder) and Linux (run in a terminal).
 # Starts the store, the TLS device gateway on this computer's LAN address and prints the pairing code.
 # Usage: start-bridge.command [GAME_FOLDER] [extra run_bridge.py start options]
 #   The game folder is remembered in the bridge home (launcher.conf) after the first run.
-# Environment: AIVERSE_BRIDGE_HOME (default ~/.aiverse/agent-bridge), AIVERSE_BRIDGE_WAKE (e.g. claude),
-#   AIVERSE_BRIDGE_PORT (default 8443). Keeps the computer awake while it runs (caffeinate / systemd-inhibit).
+# Environment: NEMI_BRIDGE_HOME (default ~/.nemi/agent-bridge), NEMI_BRIDGE_WAKE (e.g. claude),
+#   NEMI_BRIDGE_PORT (default 8443). Keeps the computer awake while it runs (caffeinate / systemd-inhibit).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO="${AIVERSE_ENGINE_DIR:-$(cd "$HERE/../.." && pwd)}"
+REPO="${NEMI_ENGINE_DIR:-$(cd "$HERE/../.." && pwd)}"
 BR="$REPO/tools/agent_bridge"
-[ -f "$BR/run_bridge.py" ] || { echo "Engine checkout not found next to this script. Set AIVERSE_ENGINE_DIR."; read -r -p "Press Enter to close." _; exit 2; }
-HOME_DIR="${AIVERSE_BRIDGE_HOME:-$HOME/.aiverse/agent-bridge}"
+[ -f "$BR/run_bridge.py" ] || { echo "Engine checkout not found next to this script. Set NEMI_ENGINE_DIR."; read -r -p "Press Enter to close." _; exit 2; }
+HOME_DIR="${NEMI_BRIDGE_HOME:-$HOME/.nemi/agent-bridge}"
 mkdir -p "$HOME_DIR" && chmod 700 "$HOME_DIR"
 CONF="$HOME_DIR/launcher.conf"
 PROJECT="${1:-}"; [ $# -gt 0 ] && shift
@@ -31,11 +31,11 @@ if [ ! -x "$VENV/bin/python" ]; then
     || echo "NOTE: MCP SDK install failed (offline?). The device bridge still works; the agent needs: pip install -r tools/agent_bridge/requirements.txt"
 fi
 [ -x "$VENV/bin/python" ] && "$VENV/bin/python" -c 'import mcp' 2>/dev/null && PY="$VENV/bin/python"
-ARGS=(--home "$HOME_DIR" start --project "$PROJECT" --engine "$REPO" --port "${AIVERSE_BRIDGE_PORT:-8443}")
-[ -n "${AIVERSE_BRIDGE_WAKE:-}" ] && ARGS+=(--wake "$AIVERSE_BRIDGE_WAKE")
+ARGS=(--home "$HOME_DIR" start --project "$PROJECT" --engine "$REPO" --port "${NEMI_BRIDGE_PORT:-8443}")
+[ -n "${NEMI_BRIDGE_WAKE:-}" ] && ARGS+=(--wake "$NEMI_BRIDGE_WAKE")
 AWAKE=()
 if command -v caffeinate >/dev/null 2>&1; then AWAKE=(caffeinate -i)
-elif command -v systemd-inhibit >/dev/null 2>&1; then AWAKE=(systemd-inhibit --what=idle:sleep --why="AIVERSE Agent Bridge")
+elif command -v systemd-inhibit >/dev/null 2>&1; then AWAKE=(systemd-inhibit --what=idle:sleep --why="Nemi Agent Bridge")
 else echo "NOTE: keep this computer awake while testing (sleep stops the bridge)."; fi
 "${AWAKE[@]+"${AWAKE[@]}"}" "$PY" "$BR/run_bridge.py" "${ARGS[@]}" "$@"
 rc=$?

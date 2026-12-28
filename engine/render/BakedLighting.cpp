@@ -1,7 +1,7 @@
 #include "BakedLighting.h"
 #include <algorithm>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 BakedLighting::~BakedLighting() { release(); }
 
@@ -94,4 +94,4 @@ bool BakedLighting::terrainBlock(float o[12]) const {
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

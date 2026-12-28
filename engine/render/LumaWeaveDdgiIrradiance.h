@@ -1,14 +1,14 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 #include "LumaWeaveDdgiAtlas.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct alignas(16) DdgiIrradianceUniforms {
  uint32_t layout[4]{}; // resolution,stride,columns,probe count
  uint32_t batch[4]{}; // first,updated,rays per probe,reserved
 };
 static_assert(sizeof(DdgiIrradianceUniforms)==32);
 inline std::string ddgiIrradianceSource(bool metal){
- return std::string(metal?AIVERSE_MSL_SOURCE(R"S(
+ return std::string(metal?NEMI_MSL_SOURCE(R"S(
 #include <metal_stdlib>
 using namespace metal;
 #define V2 float2
@@ -22,7 +22,7 @@ using namespace metal;
 #define V4 vec4
 #define U2 uvec2
 #define U4 uvec4
-)S")+ddgiOctSource(metal)+(metal?AIVERSE_MSL_SOURCE(R"S(
+)S")+ddgiOctSource(metal)+(metal?NEMI_MSL_SOURCE(R"S(
 struct U {uint4 layout,batch;};
 kernel void ddgiIrradiance(texture2d<float,access::write> atlas [[texture(0)]],
  device const float4* rays [[buffer(0)]],device const float4* radiance [[buffer(1)]],

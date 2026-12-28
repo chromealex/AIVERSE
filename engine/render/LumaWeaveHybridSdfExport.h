@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfGpuSnapshot.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfExport {std::vector<SdfGpuPage> pages;std::vector<uint32_t> samples;uint32_t wordsPerBrick{};};
 inline std::optional<SdfExport> exportSdf(const SdfClipmap& clip,const SdfBrickPool& pool,uint64_t budget){
  if(clip.bytes()>budget||!pool.samplesPerBrick())return std::nullopt;

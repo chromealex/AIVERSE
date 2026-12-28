@@ -5,7 +5,7 @@
 #include "engine/core/Random.h"
 #include "engine/net/shard/WorldShard.h"
 
-namespace aiverse::net::shard {
+namespace nemi::net::shard {
 
 // The trial world: people walk between places, step aside for each other, throw coins to someone near, have children
 // and leave: who leaves says so first, so nobody throws him a coin, and hands over his purse. The coins of the world, with those in the air, never change.
@@ -61,4 +61,4 @@ struct TrialResult {
 };
 struct TrialOptions { CrowdOptions crowd; int servers = 4; uint64_t ticks = 300; uint32_t stops = 3; ShardNetwork network{5, 5, 40}; };
 TrialResult shardTrial(const TrialOptions& options);
-} // namespace aiverse::net::shard
+} // namespace nemi::net::shard

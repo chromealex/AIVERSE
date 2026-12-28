@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // WebGPU web backend smoke (docs/webgpu.md, stages W1-W2). Serves a build of tests/webgpu/webgpu_smoke_app.cpp
-// (webgpu-smoke.html, linked with -DAIVERSE_WEBGPU_SMOKE_PACK=<pack of its programs>) and checks, in headless
+// (webgpu-smoke.html, linked with -DNEMI_WEBGPU_SMOKE_PACK=<pack of its programs>) and checks, in headless
 // Chromium:
 //   1. ?gfx=webgpu                      -> platform picks WebGPU and draws the scene;
 //   2. ?gfx=webgpu, navigator.gpu gone  -> falls back to WebGL2 on the same build and draws it;
@@ -76,7 +76,7 @@ const cases = [
 const results = [];
 for (const c of cases) {
     // ANGLE on Vulkan + no Graphite on Linux, ANGLE on D3D11 + FXC on Windows (chrome_flags.mjs explains both).
-    const browser = await chromium.launch({ args: chromeFlags(process.platform, '', process.env.AIVERSE_WEBGPU_SWIFTSHADER === '1') });
+    const browser = await chromium.launch({ args: chromeFlags(process.platform, '', process.env.NEMI_WEBGPU_SWIFTSHADER === '1') });
     const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
     const logs = [];
     page.on('console', m => logs.push(m.text()));
@@ -86,13 +86,13 @@ for (const c of cases) {
     let state = {};
     const t0 = Date.now();
     while (Date.now() - t0 < 60000) {
-        state = await page.evaluate(() => ({ backend: window.Module && Module.aiverseSmokeBackend, frames: window.Module && Module.aiverseSmokeFrames || 0,
-                                             capture: window.Module && Module.aiverseSmokeQuadrants && Module.aiverseSmokeQuadrants.length === 12 ? Module.aiverseSmokeQuadrants : null,
-                                             reads: window.Module ? { support: Module.aiverseSmokeReadSupport || null, texel: Module.aiverseSmokeTexel || null,
-                                                                      indices: Module.aiverseSmokeIndices } : null,
-                                             volume: window.Module && Module.aiverseSmokeVolume || null,
-                                             timeline: window.Module ? Module.aiverseSmokeTimeline : undefined,
-                                             scissor: window.Module ? Module.aiverseSmokeScissor : undefined }));
+        state = await page.evaluate(() => ({ backend: window.Module && Module.nemiSmokeBackend, frames: window.Module && Module.nemiSmokeFrames || 0,
+                                             capture: window.Module && Module.nemiSmokeQuadrants && Module.nemiSmokeQuadrants.length === 12 ? Module.nemiSmokeQuadrants : null,
+                                             reads: window.Module ? { support: Module.nemiSmokeReadSupport || null, texel: Module.nemiSmokeTexel || null,
+                                                                      indices: Module.nemiSmokeIndices } : null,
+                                             volume: window.Module && Module.nemiSmokeVolume || null,
+                                             timeline: window.Module ? Module.nemiSmokeTimeline : undefined,
+                                             scissor: window.Module ? Module.nemiSmokeScissor : undefined }));
         if (state.frames >= 90 && state.capture && (state.backend !== 'webgpu' || state.timeline !== 0)) break;
         await page.waitForTimeout(250);
     }

@@ -3,8 +3,8 @@
 #include "apps/editor/PhysisNaturePreview.h"
 #include <cstdio>
 
-using namespace aiverse;
-using namespace aiverse::editor;
+using namespace nemi;
+using namespace nemi::editor;
 namespace {
 int failed = 0;
 #define CHECK(c) do { if(!(c)) { std::printf("NATURE PREVIEW FAIL %s:%d %s\n",__FILE__,__LINE__,#c);++failed; } } while(0)

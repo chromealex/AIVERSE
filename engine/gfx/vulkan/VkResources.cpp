@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace aiverse::gfx::vk {
+namespace nemi::gfx::vk {
 
 bool VulkanDevice::supportsStorageTexture(PixelFormat f, TextureDimension dim) const {
     // SpectraFX stores full-precision position/age in a 2D image. Keep
@@ -1326,4 +1326,4 @@ void VulkanDevice::destroyTexture(TextureHandle h) {
     descriptorsDirty_ = true;
 }
 
-} // namespace aiverse::gfx::vk
+} // namespace nemi::gfx::vk

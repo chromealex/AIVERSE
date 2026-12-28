@@ -2,7 +2,7 @@
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse::terraweave::caverns;
+using namespace nemi::terraweave::caverns;
 static CaveBatchChunk chunk(ChunkKey3 key,uint64_t revision,bool visible) {
     CaveBatchChunk c;c.mesh.key=key;c.revision=revision;
     c.generatorVersion=7;c.resolution=4;c.spacingCm=100;

@@ -3,7 +3,7 @@
 #include "LumaWeaveHybridAoNativeOpaqueOwner.h"
 #include "LumaWeaveHybridNativeQuery.h"
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Dedicated opaque hardware query, no bindless materials/reflection TLAS.
 // A globally invalid staged scene emits only unknown candidates, including
 // rays nowhere near the malformed primitive. Validity is GPU authored.
@@ -42,7 +42,7 @@ void main(){
 }
 )S";
 #endif
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr char hybridAoNativeOpaqueQueryMetal[] = "";
 #else
 inline constexpr char hybridAoNativeOpaqueQueryMetal[]=R"S(#include <metal_stdlib>

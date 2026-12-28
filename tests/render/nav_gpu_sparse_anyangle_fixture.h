@@ -7,7 +7,7 @@
 // Sparse volume any-angle GPU twins (NAV stage 3c): the brick-skipping and plain line walks and Theta* / Lazy Theta*
 // (with and without off-mesh links, full and partial) must equal sparseLineWalk and sparseAnyAngleSearch bit for
 // bit, on free and solid backgrounds, negative coordinates and a 4096^3 sparse volume.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 namespace sparse_any_fixture {
 // Dense occupancy with brick structure (free / solid / mixed 8^3 bricks), as a sparse volume at offset `lo`,
@@ -45,7 +45,7 @@ inline void checkLines(gfx::Device& d, GpuSparseVolumeAnyAngle& gk, Buffers& b, 
     const auto sb = b.upload(sw), ob = b.make(segs.size() * 16);
     GpuSparseAnyParams p;
     p.info[0] = uint32_t(segs.size());
-    if (std::getenv("AIVERSE_GPU_DUMP")) std::cout << "DUMP " << at << " lines " << segs.size() << std::endl;
+    if (std::getenv("NEMI_GPU_DUMP")) std::cout << "DUMP " << at << " lines " << segs.size() << std::endl;
     submit(d, [&] { return gk.encodeLines(d, vb, sb, ob, p); });
     const auto out = b.read<std::array<uint32_t, 4>>(ob, segs.size());
     for (size_t k = 0; k < segs.size(); ++k) {
@@ -78,7 +78,7 @@ inline void checkSearches(gfx::Device& d, GpuSparseVolumeAnyAngle& gk, const Spa
             p.step = {kSparseAnyPops, 1, 0, 0};   // resumable: a bounded number of heap pops per submission (mobile)
             const auto qb = b.upload(qw), sb = b.make(size_t(p.extra[3]) * m * 4), hb = b.make(size_t(heapCap) * m * 16);
             const auto rb = b.make(m * 16), pb = b.make(size_t(pathCap) * m * 8);
-            if (std::getenv("AIVERSE_GPU_DUMP")) std::cout << "DUMP " << at << " searches " << c0 << "+" << m << std::endl;
+            if (std::getenv("NEMI_GPU_DUMP")) std::cout << "DUMP " << at << " searches " << c0 << "+" << m << std::endl;
             submit(d, [&] { return gk.encodeSearch(d, vb, qb, sb, hb, rb, pb, p); });
             auto r = b.read<std::array<uint32_t, 4>>(rb, m);
             p.step[1] = 0;
@@ -184,4 +184,4 @@ inline void runSparseAnyAngle(gfx::Device& d) {
     gk.shutdown(d);
 }
 
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

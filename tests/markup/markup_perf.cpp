@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <limits>
 #include <iostream>
-using namespace aiverse::markup;
+using namespace nemi::markup;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     ClipPerfCounters c;

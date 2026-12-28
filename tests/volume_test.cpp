@@ -4,8 +4,8 @@
 #include <bit>
 #include <iostream>
 
-using namespace aiverse;
-using namespace aiverse::volume;
+using namespace nemi;
+using namespace nemi::volume;
 namespace {
 void rejects(auto fn) {
     try { fn(); } catch (const std::exception&) { return; }
@@ -35,7 +35,7 @@ Field fixture(Scalar scalar) {
 }
 std::shared_ptr<pack::Pack> openPack(std::string bytes) {
     auto p=pack::Pack::open(pack::memorySource(std::move(bytes)));
-    AIVERSE_TEST_CHECK(p);
+    NEMI_TEST_CHECK(p);
     return p;
 }
 void streamSplitPack() {
@@ -48,17 +48,17 @@ void streamSplitPack() {
     split.chunkSize=8192;
     std::string base;
     std::vector<std::string> chunks;
-    AIVERSE_TEST_CHECK(writer.writeSplit(base,chunks,options,split));
+    NEMI_TEST_CHECK(writer.writeSplit(base,chunks,options,split));
     auto p=openPack(std::move(base));
     Reader reader(p);
-    AIVERSE_TEST_CHECK(reader.sample(0,0,0,1,0,coarse.level)==f.sample(0,0,0,1));
+    NEMI_TEST_CHECK(reader.sample(0,0,0,1,0,coarse.level)==f.sample(0,0,0,1));
     rejects([&]{reader.sample(0,0,0);});
     const auto id=p->find(Block{}.path())->chunk;
-    AIVERSE_TEST_CHECK(id>0 && id<=chunks.size());
+    NEMI_TEST_CHECK(id>0 && id<=chunks.size());
     auto& chunk=chunks[id-1];
-    AIVERSE_TEST_CHECK(pack::sha256(chunk.data(),chunk.size())==p->chunks().at(id-1).sha256);
-    AIVERSE_TEST_CHECK(p->attachChunk(id,pack::memorySource(std::move(chunk))));
-    AIVERSE_TEST_CHECK(reader.sample(0,0,0)==f.sample(0,0,0));
+    NEMI_TEST_CHECK(pack::sha256(chunk.data(),chunk.size())==p->chunks().at(id-1).sha256);
+    NEMI_TEST_CHECK(p->attachChunk(id,pack::memorySource(std::move(chunk))));
+    NEMI_TEST_CHECK(reader.sample(0,0,0)==f.sample(0,0,0));
 }
 void roundTrip(Scalar type) {
     const auto f=fixture(type);
@@ -66,12 +66,12 @@ void roundTrip(Scalar type) {
     std::string data;
     pack::WriteOptions opt; opt.threads=1; opt.level=3;
     pack::WriteStats stats;
-    AIVERSE_TEST_CHECK(writer.writeToString(data,opt,&stats));
-    AIVERSE_TEST_CHECK(stats.packBytes<stats.rawBytes);
+    NEMI_TEST_CHECK(writer.writeToString(data,opt,&stats));
+    NEMI_TEST_CHECK(stats.packBytes<stats.rawBytes);
     auto p=openPack(data);
     const size_t budget=4096*f.layout.stride();
     Reader stream(p,budget);
-    AIVERSE_TEST_CHECK(stream.stats().loads==0);
+    NEMI_TEST_CHECK(stream.stats().loads==0);
     for (uint32_t t:{0,2,1,0}) {
         for (uint32_t level=0;level<f.layout.levels();++level) {
             const auto frame=stream.frame(t,level);
@@ -80,14 +80,14 @@ void roundTrip(Scalar type) {
                 for (uint32_t y=0;y<s.y;++y)
                     for (uint32_t x=0;x<s.x;++x)
                         for (uint32_t c=0;c<2;++c)
-                            AIVERSE_TEST_CHECK(frame.sample(x,y,z,c)==f.sample(x<<level,y<<level,z<<level,c,t));
-            AIVERSE_TEST_CHECK(frame.layout.axes.z.z==Real::fromInt(2<<level));
+                            NEMI_TEST_CHECK(frame.sample(x,y,z,c)==f.sample(x<<level,y<<level,z<<level,c,t));
+            NEMI_TEST_CHECK(frame.layout.axes.z.z==Real::fromInt(2<<level));
         }
         for (uint32_t x:{0,15,16,31,32})
             for (uint32_t c:{0,1})
-                AIVERSE_TEST_CHECK(stream.sample(x,16,16,c,t)==f.sample(x,16,16,c,t));
+                NEMI_TEST_CHECK(stream.sample(x,16,16,c,t)==f.sample(x,16,16,c,t));
     }
-    AIVERSE_TEST_CHECK(stream.stats().residentBytes<=budget && stream.stats().evictions && stream.stats().hits);
+    NEMI_TEST_CHECK(stream.stats().residentBytes<=budget && stream.stats().evictions && stream.stats().hits);
     rejects([&]{Reader tiny(p,budget-1);});
     rejects([&]{stream.frame(0,0,128);});
     rejects([&]{stream.sample(33,0,0);});
@@ -95,11 +95,11 @@ void roundTrip(Scalar type) {
     rejects([&]{stream.frame(3);});
     rejects([&]{stream.frame(0,f.layout.levels());});
     const auto entry=p->find(Block{}.path());
-    AIVERSE_TEST_CHECK(entry && entry->codec==pack::Codec::Zstd);
+    NEMI_TEST_CHECK(entry && entry->codec==pack::Codec::Zstd);
     data.at(entry->offset)^=1;
     Reader damaged(openPack(std::move(data)));
     rejects([&]{damaged.sample(0,0,0);});
-    AIVERSE_TEST_CHECK(damaged.stats().residentBytes==0);
+    NEMI_TEST_CHECK(damaged.stats().residentBytes==0);
 }
 } // namespace
 int main() {
@@ -107,9 +107,9 @@ int main() {
     for (auto type:{Scalar::U8,Scalar::I8,Scalar::U16,Scalar::I16,Scalar::U32,Scalar::I32,Scalar::F32})
         roundTrip(type);
     Field f; f.bytes={255};
-    AIVERSE_TEST_CHECK(f.sample(0,0,0)==255);
+    NEMI_TEST_CHECK(f.sample(0,0,0)==255);
     f.layout.scalar=Scalar::I8;
-    AIVERSE_TEST_CHECK(f.sample(0,0,0)==-1);
+    NEMI_TEST_CHECK(f.sample(0,0,0)==-1);
     f.layout.axes.y=f.layout.axes.x;
     rejects([&]{buildPack(f);});
     f.layout=Layout{}; f.bytes.clear();

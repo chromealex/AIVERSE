@@ -17,11 +17,11 @@
 #include <string>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 class Json;
 }
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 struct EffectRecipe {
     std::string archetype;              // e.g. "explosion"; "blip" when nothing matched
@@ -43,4 +43,4 @@ Json synthToJson(const std::vector<SynthLayer>& layers);
 // Archetype names the vocabulary knows (for docs, Studio hints and tests).
 std::vector<std::string> effectArchetypes();
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

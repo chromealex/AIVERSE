@@ -10,8 +10,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-namespace lg=aiverse::lib::mechanics;
+using namespace nemi;
+namespace lg=nemi::lib::mechanics;
 static void require(bool condition,const char* message) {
     if(!condition)throw std::runtime_error(message);
 }
@@ -94,7 +94,7 @@ uint64_t run(bool cow) {
     auto* game=host.get();
     Simulation sim(SimConfig{7,20,0,true},std::move(host));
     sim.setup(Json::object(),Json::object());
-    aiverse::runtime_test::traceAccess(sim);
+    nemi::runtime_test::traceAccess(sim);
     if(cow)sim.world().enableCowSnapshots(true);
     SimSnapshot start;
     sim.saveState(start);
@@ -112,7 +112,7 @@ uint64_t run(bool cow) {
     require(sim.world().tryGetConst<lg::HitPointsComponent>(game->target) && sim.world().tryGetConst<lg::HitPointsComponent>(game->target)->current==100,"rollback did not restore health");
     for(int i=0;i<8;++i)sim.step();
     require(sim.checksum()==expected,"rollback continuation checksum mismatch");
-    aiverse::runtime_test::checkAccess(sim, {"shared-projectile-flight", "shared-damage-commit"});
+    nemi::runtime_test::checkAccess(sim, {"shared-projectile-flight", "shared-damage-commit"});
     return expected;
 }
 

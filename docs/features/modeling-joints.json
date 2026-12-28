@@ -29,12 +29,12 @@
     "engine/physics/World.cpp",
     "engine/physics/World.h",
     "examples/modeling/scripts/chest.lua",
-    "libraries/include/aiverselib/modeling/GpuJointSweep.h",
-    "libraries/include/aiverselib/modeling/JointSweep.h",
-    "libraries/include/aiverselib/modeling/Joints.h",
+    "libraries/include/nemilib/modeling/GpuJointSweep.h",
+    "libraries/include/nemilib/modeling/JointSweep.h",
+    "libraries/include/nemilib/modeling/Joints.h",
     "libraries/modeling/Document.cpp",
     "libraries/modeling/Joints.cpp",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/modeling/joints.cpp",
     "tests/modeling/modeling.cpp",
     "tests/physics/tests.cpp",
@@ -60,9 +60,9 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Library layer (AIVERSE::lib_modeling) for authoring; physics joints extend the one Box3D owner (engine/physics), shared by World and Scene instead of a second joint parser. No genre code. Joints are float authoring data; simulation state stays Box3D's (float mode).",
+      "note": "Library layer (NEMI::lib_modeling) for authoring; physics joints extend the one Box3D owner (engine/physics), shared by World and Scene instead of a second joint parser. No genre code. Joints are float authoring data; simulation state stays Box3D's (float mode).",
       "evidence": [
-        "libraries/include/aiverselib/modeling/Joints.h",
+        "libraries/include/nemilib/modeling/Joints.h",
         "engine/physics/JointJson.h",
         "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
@@ -71,15 +71,15 @@
       "status": "pass",
       "note": "Joints.h (parseJoints, jointMatrix, applyJoints, jointList, setJointValues, setJoint, jointClip, jointPhysics, jointSweep, jointCatalog), JointSweep.h, GpuJointSweep.h, physics::createJsonJoint, World::joints/jointValue.",
       "evidence": [
-        "libraries/include/aiverselib/modeling/Joints.h",
+        "libraries/include/nemilib/modeling/Joints.h",
         "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-modeling skill lists the joint key and the six joint ops.",
+      "note": "nemi-modeling skill lists the joint key and the six joint ops.",
       "evidence": [
-        "skills/visuals/aiverse-modeling/SKILL.md",
+        "skills/visuals/nemi-modeling/SKILL.md",
         "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
@@ -144,7 +144,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Library and MCP ops run headless (tests, aiverse_modeling CLI).",
+      "note": "Library and MCP ops run headless (tests, nemi_modeling CLI).",
       "evidence": [
         "tests/modeling/joints.cpp",
         "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
@@ -195,7 +195,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-modeling"
+      "nemi-modeling"
     ],
     "mcp_tools": [
       "modeling_joints",

@@ -1,4 +1,4 @@
-// aiverse_catalogview: the website's 3D preview of catalog packages (docs/packages.md § Web viewer).
+// nemi_catalogview: the website's 3D preview of catalog packages (docs/packages.md § Web viewer).
 // Shows the materials of a material library on a chosen shape (sphere, cube, cylinder) or on a tiled
 // ground slab (plane), or glTF / GLB models with a LOD / STRATA switch, through the engine's own
 // Renderer3D (the same PBR path games use), with an orbit camera. Textures are shown as published.
@@ -7,7 +7,7 @@
 // "viewer" block): <src>/view.json + the files it lists, laid out with the project-relative paths
 // the package uses (materials.json texture paths resolve as they would inside a project).
 //
-//   native:  aiverse_catalogview --src DIR [--item N] [--shape sphere|cube|cylinder|plane]
+//   native:  nemi_catalogview --src DIR [--item N] [--shape sphere|cube|cylinder|plane]
 //                                [--lod auto|strata|N] [--clusters] [--wire] [--yaw deg] [--pitch deg]
 //   web:     catalogview/index.html?src=<url of the view folder>&item=N&shape=cube&lod=strata
 //            the page fetches view.json and the files of the shown item into the in-memory file
@@ -49,8 +49,8 @@
 #include <emscripten.h>
 #endif
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 
@@ -319,7 +319,7 @@ struct App {
             if (!readFile(path(view.getStr("library", "materials.json")), text)) { log("material library missing"); return false; }
             try {
                 library=Json::parse(text);
-                if(library.has("materials"))library.set("materials",aiverse::view::materialLibraryFromIndex(library,
+                if(library.has("materials"))library.set("materials",nemi::view::materialLibraryFromIndex(library,
                     [&](const std::string& file,std::string& bytes){return readFile(path(file),bytes);}));
             } catch (const std::exception& e) { log(std::string("library: ") + e.what()); return false; }
         }
@@ -690,7 +690,7 @@ CV_EXPORT void cv_clusters(int on) {
 }
 }
 
-int aiverseMain(int argc, char** argv) {
+int nemiMain(int argc, char** argv) {
     static App app;
     g_app = &app;
     app.root = "/view";
@@ -713,7 +713,7 @@ int aiverseMain(int argc, char** argv) {
         else if (a == "--pitch") pitchDeg = float(std::atof(next().c_str()));
     }
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE catalog preview";
+    cfg.title = "Nemi catalog preview";
     cfg.width = 960;
     cfg.height = 540;
     cfg.orientation = "any";

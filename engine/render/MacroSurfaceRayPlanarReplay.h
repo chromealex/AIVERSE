@@ -6,7 +6,7 @@
 #include "MacroSurfaceRayReintersection.h"
 #include "MacroTemporalReceivers.h"
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct SurfaceRayPlanarRasterSample {
     uint32_t x=0,y=0; // native raster index, BEFORE backend Y flip
     float4 metadata{}; // actual replay metadata (prior may be unpacked)
@@ -224,4 +224,4 @@ inline bool verifySurfaceRayPlanarReintersection(const TemporalReceiverSource& c
        !temporalReceiverDepthMatch(da,a.nativeDepth)||!temporalReceiverDepthMatch(db,b.nativeDepth))return false;
     out=result;return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -7,7 +7,7 @@
 #include "../render/Model.h"
 #include "Half.h"
 
-namespace aiverse::bake {
+namespace nemi::bake {
 
 float LightmapData::daylight(float3 sky, float3 ground, float3 sun, float elevation) {
     const auto energy = (sky + ground)*0.5f + sun*std::max(0.f,elevation);
@@ -159,7 +159,7 @@ bool loadLightmapData(const std::string& folder, const ReadFn& read, LightmapDat
         out.regions[key] = r;
     }
     // Unity and Bakery share Renderer.lightmapIndex and lightmapScaleOffset.
-    // The target transform is the AIVERSE node matrix, in column-major order.
+    // The target transform is the Nemi node matrix, in column-major order.
     if (j.has("unityRenderers")) {
         const auto& receivers = j["unityRenderers"];
         if (!receivers.isArray() || !receivers.size()) { error = where + ": no Unity receivers"; return false; }
@@ -219,4 +219,4 @@ bool loadLightmapData(const std::string& folder, const ReadFn& read, LightmapDat
     return true;
 }
 
-} // namespace aiverse::bake
+} // namespace nemi::bake

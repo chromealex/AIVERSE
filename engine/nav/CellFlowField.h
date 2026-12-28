@@ -1,5 +1,5 @@
 // Flow fields over a cell grid with clusters (NAV). Moved from engine/game (FlowField.cpp: the map grid's flow fields,
-// flat and cube-sphere); results are bit-identical (tests `flow` in aiverse_tests).
+// flat and cube-sphere); results are bit-identical (tests `flow` in nemi_tests).
 //
 // One integration field per goal area: integer cost to the goal area (10 straight / 14 diagonal, the caller's step
 // rules, an optional per-cell penalty) and lazily cached descent directions. Full fields: one backward Dijkstra over
@@ -28,7 +28,7 @@
 #include <vector>
 #include "engine/nav/BestFirstSearch.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 struct CellFlowField {
     static constexpr uint32_t kInf = 0xFFFFFFFFu;
@@ -270,4 +270,4 @@ int cellFlowDescent(const M& m, int cell, uint32_t v, int clear, ValueOf&& value
     return best;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

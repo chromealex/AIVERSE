@@ -1,5 +1,5 @@
 #pragma once
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Shader arithmetic shared by Metal and Vulkan. Interpolate the certified
 // interval at the hit, not the triangle centroid. Keep unknown on an
 // uncertain texel footprint, malformed metadata, or uncertain cutoff.

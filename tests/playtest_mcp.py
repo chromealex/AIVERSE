@@ -1,4 +1,4 @@
-"""playtest_* operations through the standalone MCP server (aiversemcp) on a copied game (docs/playtest.md): bots play
+"""playtest_* operations through the standalone MCP server (nemimcp) on a copied game (docs/playtest.md): bots play
 the open map over seeds, the report, frames and replays land in the project-relative output folder, the replay verifies
 through lockstep_replay_verify, playtest_report_get reads it back, and paths outside the project are refused.
 Usage: playtest_mcp.py MCP ENGINE"""
@@ -39,7 +39,7 @@ def error(reply):
     return reply["content"][0]["text"]
 
 
-templates = os.environ.get("AIVERSE_TEMPLATES_DIR") or str(Path.home() / ".aiverse/packages/templates")
+templates = os.environ.get("NEMI_TEMPLATES_DIR") or str(Path.home() / ".nemi/packages/templates")
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp) / "game"
     shutil.copytree(Path(templates) / "skirmish", project)

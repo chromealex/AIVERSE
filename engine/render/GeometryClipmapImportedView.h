@@ -5,7 +5,7 @@
 #include "engine/render/GeometryClipmapGpuRenderer.h"
 #include "engine/render/TerrainControlMacroAssetPublication.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 struct GeometryClipmapImportedViewSettings {
     float heightBlendStrength=2.f;
     uint8_t macroDetailCap=3;
@@ -74,4 +74,4 @@ inline std::optional<GeometryClipmapImportedView> prepareGeometryClipmapImported
     return GeometryClipmapImportedView{assets,material,geometry,bool(settings.displacement),
         bool(geometry->displacement)};
 }
-} // namespace aiverse::render
+} // namespace nemi::render

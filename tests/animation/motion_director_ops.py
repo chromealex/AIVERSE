@@ -1,10 +1,10 @@
-"""Motion Director stage G3: motion_* operations end to end through the headless Workspace (aiverse_modeling CLI),
+"""Motion Director stage G3: motion_* operations end to end through the headless Workspace (nemi_modeling CLI),
 with native reopen between calls: create/get/set/undo/redo with revisions, validation, sampling, providers,
 generation into an authoring model through modeling_edit, and humanoid retarget to a second rig. G7: the neural
 provider is listed, an external provider (examples/animation/motion-provider) runs from the user's provider home and
 its clip is audited by the host (missed targets reported), safe mode and project-escaping model paths are refused.
 
-Usage: motion_director_ops.py <aiverse_modeling-binary> <engine-root>"""
+Usage: motion_director_ops.py <nemi_modeling-binary> <engine-root>"""
 import json
 import math
 import os
@@ -38,8 +38,8 @@ def skeleton(prefix='', scale=1.0):
 
 with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as home:
     project = Path(tmp)
-    env = dict(os.environ, AIVERSE_MOTION_PROVIDER_HOME=home)
-    env.pop('AIVERSE_STUDIO_SAFE_MODE', None)
+    env = dict(os.environ, NEMI_MOTION_PROVIDER_HOME=home)
+    env.pop('NEMI_STUDIO_SAFE_MODE', None)
     (project / 'game.json').write_text('{"name":"Motion","id":"motion","maps":[]}')
     (project / 'rules.json').write_text('{"types":{"object":{}}}')
 
@@ -120,7 +120,7 @@ with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as home
     ids = [p['id'] for p in listed['providers']]
     assert 'example.sway' in ids and next(p for p in listed['providers'] if p['id'] == 'example.sway')['external'], listed
     assert [e['file'] for e in listed['externalErrors']] == ['broken.provider.json'], listed['externalErrors']
-    safe = call('motion_providers', environment=dict(env, AIVERSE_STUDIO_SAFE_MODE='1'))
+    safe = call('motion_providers', environment=dict(env, NEMI_STUDIO_SAFE_MODE='1'))
     assert 'example.sway' not in [p['id'] for p in safe['providers']], 'safe mode loads no external provider'
     (project / 'motion' / 'evil.provider.json').write_text(json.dumps(manifest | {'id': 'project.evil'}))
     assert 'project.evil' not in ids, 'project files never register providers'

@@ -6,7 +6,7 @@
 #include "../render/Renderer3D.h"
 #include <stdexcept>
 
-namespace aiverse::bake {
+namespace nemi::bake {
 struct StaticSurface {
     std::string id;
     render::MeshBuilder mesh;
@@ -60,4 +60,4 @@ struct StaticSurface {
         target.surfaces.try_emplace(path(),std::make_shared<const StaticSurface>(*this));
     }
 };
-} // namespace aiverse::bake
+} // namespace nemi::bake

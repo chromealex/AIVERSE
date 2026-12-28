@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace aiverse::terraweave;
+using namespace nemi::terraweave;
 
 namespace {
 void checkPartitionStable() {

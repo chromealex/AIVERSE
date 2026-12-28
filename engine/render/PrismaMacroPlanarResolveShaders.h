@@ -7,7 +7,7 @@
 #include "MacroSurfaceRayPlanarResolve.h"
 #include <string_view>
 
-namespace aiverse::render::prisma {
+namespace nemi::render::prisma {
 inline const char* kMacroPlanarResolveHelpers=R"(
 struct SrPlanarView {
     vec4 p0,p1,p2,p3,i0,i1,i2,i3,ray;
@@ -260,4 +260,4 @@ inline std::string macroPlanarReceiverResolveBody(bool dual=false,uint32_t rowCo
     body.replace(at,end-at,insert+original+"                    }\n");
     return body;
 }
-} // namespace aiverse::render::prisma
+} // namespace nemi::render::prisma

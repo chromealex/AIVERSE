@@ -3,7 +3,7 @@
 #include <map>
 #include <array>
 #include <algorithm>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 class DdgiLightGrid {
  using Key=std::array<int32_t,3>;
  std::map<Key,std::vector<uint32_t>> cells_;

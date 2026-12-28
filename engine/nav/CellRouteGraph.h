@@ -9,7 +9,7 @@
 #include "engine/nav/CellGridSearch.h"
 #include "engine/nav/CellHpa.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // Abstract route graphs: node ids as in cellHpaRoute / cellClusterHpaRoute (entrances by cluster, start, goal last).
 struct CellRouteGraph {
@@ -103,4 +103,4 @@ CellRouteGraph bakeClusterHpaRoute(const CellClusterHpaGraph& G, const CellClust
     return bakeClusterHpaRoute(G, T, sc, gc, heurCell, fromS, toT, [](int, int) { return 10u; });
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

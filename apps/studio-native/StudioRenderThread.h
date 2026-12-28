@@ -23,7 +23,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioRenderThread {
 public:
@@ -162,4 +162,4 @@ private:
     std::thread worker_;
 };
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

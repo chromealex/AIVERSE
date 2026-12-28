@@ -3,7 +3,7 @@
 #include "DurableComponentTransaction.h"
 #include "DurableResourceTransaction.h"
 #include "NativeRestartState.h"
-namespace aiverse::world {
+namespace nemi::world {
 class UnifiedWorldTransaction {
 public:
     using Record=DurableComponentTransaction::Record;

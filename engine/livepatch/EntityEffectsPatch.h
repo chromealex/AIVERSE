@@ -19,7 +19,7 @@
 #include <optional>
 #include <string>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 inline constexpr std::string_view kEntityEffectsTarget = "fx-entities";
 inline constexpr std::size_t MaxEntityEffectsPayload = 64u * 1024u;
@@ -77,4 +77,4 @@ private:
     std::string lastError_;
 };
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

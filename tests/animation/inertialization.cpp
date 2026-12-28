@@ -2,9 +2,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-using namespace aiverse::render;
-using namespace aiverse::lib::animation;
-namespace aiverse::platform {bool readContentFile(const std::string&,std::string&){return false;}}
+using namespace nemi::render;
+using namespace nemi::lib::animation;
+namespace nemi::platform {bool readContentFile(const std::string&,std::string&){return false;}}
 static void check(bool b,const char* msg){if(!b){std::fprintf(stderr,"inertial: %s\n",msg);std::exit(1);}}
 int main() {
     Pose out(1),in(1);out[0].t={2,0,0};in[0].t={0,0,0};

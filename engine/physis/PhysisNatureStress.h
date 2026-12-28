@@ -8,7 +8,7 @@
 #include "PhysisForces.h"
 #include <cstdint>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // Optional authored per-entity (or per-foliage-cluster) material properties.
 // Force limit is shear/uplift Newtons; bending limit is Newton-metres.
@@ -150,4 +150,4 @@ inline void advanceNatureStress(World& world) {
     }
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

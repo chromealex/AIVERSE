@@ -5,11 +5,11 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 // Headless, source-compiled fixture with no packaged shader archive.
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string& out){out.clear();return false;}
 }
 int main() {

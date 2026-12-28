@@ -5,7 +5,7 @@
 #include <charconv>
 #include <string_view>
 
-namespace aiverse::lib::mechanics::authoring {
+namespace nemi::lib::mechanics::authoring {
 inline constexpr std::span<const Spec> groups[]{timeSpecs,physicsSpecs,rulesSpecs};
 
 inline const Spec* findSpec(std::string_view id) {
@@ -60,4 +60,4 @@ inline Json editedConfig(const Spec& spec,const Json& original,const Json& patch
         throw std::invalid_argument(std::string("Check ")+spec.title+" field names and integer ranges");
     return config;
 }
-} // namespace aiverse::lib::mechanics::authoring
+} // namespace nemi::lib::mechanics::authoring

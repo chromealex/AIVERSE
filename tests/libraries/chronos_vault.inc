@@ -29,7 +29,7 @@ struct VaultHost {
                 current.world().eachExisting<Walker>([&](Entity, Walker& walker) {
                     const auto step = stepMotion({}, walker.motion, {walker.wish, true},
                                                  current.tick(), current.dt());
-                    AIVERSE_TEST_CHECK(step);
+                    NEMI_TEST_CHECK(step);
                     walker.position += step->velocity * current.dt();
                     walker.wish = {};
                 });
@@ -90,7 +90,7 @@ void delayedSpawn() {
     const auto source = sim.world().create();
     sim.world().add<Walker>(source);
     sim.world().add<ChronosAdmission>(source);
-    AIVERSE_TEST_CHECK(beginChronosRecording(sim, source, 1));
+    NEMI_TEST_CHECK(beginChronosRecording(sim, source, 1));
     auto count = [](Simulation& current) {
         size_t actors = 0;
         current.world().eachExistingConst<ChronosClip>([&](Entity, const ChronosClip& c) {
@@ -105,7 +105,7 @@ void delayedSpawn() {
     sim.world().get<Walker>(source).owner = 2;
     sim.step();
     sim.step();
-    AIVERSE_TEST_CHECK(count(sim) == 0 && !sim.world().get<ChronosAdmission>(source).accepted);
+    NEMI_TEST_CHECK(count(sim) == 0 && !sim.world().get<ChronosAdmission>(source).accepted);
     sim.world().get<Walker>(source).owner = 1;
     sim.submit(request); // stale issued tick
     sim.submit(chronosSpawnRequest(spawn, 1, source, sim.tick(), 2)); // missing serial 1
@@ -113,31 +113,31 @@ void delayedSpawn() {
     malformed.args.push_back(1);
     sim.submit(malformed);
     for (int i = 0; i < 3; ++i) sim.step();
-    AIVERSE_TEST_CHECK(count(sim) == 0);
+    NEMI_TEST_CHECK(count(sim) == 0);
     request = chronosSpawnRequest(spawn, 1, source, sim.tick(), 1);
     sim.submit(request);
     sim.submit(request);
     sim.step();
     Simulation loaded(cfg, std::make_unique<VaultHost>());
     setup(loaded);
-    AIVERSE_TEST_CHECK(loaded.deserialize(sim.serialize()));
+    NEMI_TEST_CHECK(loaded.deserialize(sim.serialize()));
     for (auto* run : {&sim, &loaded}) {
         run->step();
-        AIVERSE_TEST_CHECK(count(*run) == 0);
+        NEMI_TEST_CHECK(count(*run) == 0);
         run->step();
-        AIVERSE_TEST_CHECK(count(*run) == 1 && run->world().get<ChronosAdmission>(source).accepted == 1);
-        AIVERSE_TEST_CHECK(run->accessViolations().empty());
+        NEMI_TEST_CHECK(count(*run) == 1 && run->world().get<ChronosAdmission>(source).accepted == 1);
+        NEMI_TEST_CHECK(run->accessViolations().empty());
     }
-    AIVERSE_TEST_CHECK(sim.checksum() == loaded.checksum());
+    NEMI_TEST_CHECK(sim.checksum() == loaded.checksum());
     Simulation resumed(cfg, std::make_unique<VaultHost>());
     setup(resumed);
-    AIVERSE_TEST_CHECK(resumed.deserialize(loaded.serialize()));
+    NEMI_TEST_CHECK(resumed.deserialize(loaded.serialize()));
     resumed.submit(chronosSpawnRequest(spawn, 1, source, resumed.tick(), 1));
     for (int i = 0; i < 3; ++i) resumed.step();
-    AIVERSE_TEST_CHECK(count(resumed) == 1);
+    NEMI_TEST_CHECK(count(resumed) == 1);
     resumed.submit(chronosSpawnRequest(spawn, 1, source, resumed.tick(), 2));
     for (int i = 0; i < 3; ++i) resumed.step();
-    AIVERSE_TEST_CHECK(count(resumed) == 2 && resumed.accessViolations().empty());
+    NEMI_TEST_CHECK(count(resumed) == 2 && resumed.accessViolations().empty());
     std::cout << "CHRONOS delayed authority, pending restore and persistent replay protection passed\n";
 }
 
@@ -151,18 +151,18 @@ void exercise() {
     const auto source = w.create(), vault = w.create();
     w.add<Walker>(source);
     w.add<Lock>(vault);
-    AIVERSE_TEST_CHECK(beginChronosRecording(sim, source, 1));
+    NEMI_TEST_CHECK(beginChronosRecording(sim, source, 1));
     for (int i = 0; i != 4; ++i) issue(sim, source, vault, move);
     const auto walked = w.get<Walker>(source).position.x;
-    AIVERSE_TEST_CHECK(walked > Real{});
+    NEMI_TEST_CHECK(walked > Real{});
     issue(sim, source, vault, grip);
     for (int i = 0; i != 4; ++i) sim.step();
     VaultHost::release(sim, source);
     const auto a = spawnChronosDouble(sim, source, 1, 2);
     const auto b = spawnChronosDouble(sim, source, 1, 2);
-    AIVERSE_TEST_CHECK(w.alive(a) && w.alive(b) && a.packed() < b.packed());
-    AIVERSE_TEST_CHECK(!beginChronosRecording(sim, b, 1));
-    AIVERSE_TEST_CHECK(!spawnChronosDouble(sim, source, 1, 2).valid());
+    NEMI_TEST_CHECK(w.alive(a) && w.alive(b) && a.packed() < b.packed());
+    NEMI_TEST_CHECK(!beginChronosRecording(sim, b, 1));
+    NEMI_TEST_CHECK(!spawnChronosDouble(sim, source, 1, 2).valid());
     w.add<Walker>(a);
     w.add<Walker>(b);
     // Deliberately invert dense order before the contention tick.
@@ -170,27 +170,27 @@ void exercise() {
     w.remove<ChronosClip>(a);
     w.add<ChronosClip>(a, std::move(copy));
     for (int i = 0; i != 4; ++i) sim.step();
-    AIVERSE_TEST_CHECK(w.get<Walker>(a).position.x == walked && w.get<Walker>(b).position.x == walked);
+    NEMI_TEST_CHECK(w.get<Walker>(a).position.x == walked && w.get<Walker>(b).position.x == walked);
     SimSnapshot contest;
     sim.saveState(contest);
     issue(sim, source, vault, grip);
-    AIVERSE_TEST_CHECK(w.get<Lock>(vault).left == source);
+    NEMI_TEST_CHECK(w.get<Lock>(vault).left == source);
     sim.loadState(contest);
     sim.step();
-    AIVERSE_TEST_CHECK(w.get<Lock>(vault).left == a);
+    NEMI_TEST_CHECK(w.get<Lock>(vault).left == a);
     SimSnapshot held;
     sim.saveState(held);
-    AIVERSE_TEST_CHECK(!cancelChronosDouble(sim, source, a, 2));
-    AIVERSE_TEST_CHECK(!cancelChronosDouble(sim, b, a, 1));
-    AIVERSE_TEST_CHECK(cancelChronosDouble(sim, source, a, 1));
-    AIVERSE_TEST_CHECK(!cancelChronosDouble(sim, source, a, 1));
+    NEMI_TEST_CHECK(!cancelChronosDouble(sim, source, a, 2));
+    NEMI_TEST_CHECK(!cancelChronosDouble(sim, b, a, 1));
+    NEMI_TEST_CHECK(cancelChronosDouble(sim, source, a, 1));
+    NEMI_TEST_CHECK(!cancelChronosDouble(sim, source, a, 1));
     sim.step();
-    AIVERSE_TEST_CHECK(!w.alive(a) && w.alive(b) && !w.get<Lock>(vault).left.valid());
+    NEMI_TEST_CHECK(!w.alive(a) && w.alive(b) && !w.get<Lock>(vault).left.valid());
     sim.loadState(held);
     const auto bytes = sim.serialize();
     Simulation restored(cfg, std::make_unique<VaultHost>());
     setup(restored);
-    AIVERSE_TEST_CHECK(!bytes.empty() && restored.deserialize(bytes));
+    NEMI_TEST_CHECK(!bytes.empty() && restored.deserialize(bytes));
     const auto expectedTick = sim.tick() + 1;
     for (auto* run : {&sim, &restored}) {
         Command c;
@@ -203,15 +203,15 @@ void exercise() {
         run->submit(c);
         run->step();
         issue(*run, source, vault, open);
-        AIVERSE_TEST_CHECK(run->world().get<Lock>(vault).openedAt == expectedTick);
+        NEMI_TEST_CHECK(run->world().get<Lock>(vault).openedAt == expectedTick);
         run->step();
         run->step();
         const auto& lock = run->world().get<Lock>(vault);
-        AIVERSE_TEST_CHECK(!lock.left.valid() && lock.right == source);
-        AIVERSE_TEST_CHECK(!run->world().alive(a) && !run->world().alive(b));
-        AIVERSE_TEST_CHECK(run->accessViolations().empty());
+        NEMI_TEST_CHECK(!lock.left.valid() && lock.right == source);
+        NEMI_TEST_CHECK(!run->world().alive(a) && !run->world().alive(b));
+        NEMI_TEST_CHECK(run->accessViolations().empty());
     }
-    AIVERSE_TEST_CHECK(sim.checksum() == restored.checksum());
+    NEMI_TEST_CHECK(sim.checksum() == restored.checksum());
     std::cout << "CHRONOS second host, motion, deterministic contention, cancellation and vault reload passed\n";
 }
 } // namespace vault

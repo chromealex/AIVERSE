@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 void registerSpectraFunctionOps(Workspace& ws); // reusable v2 function libraries
 
@@ -1408,4 +1408,4 @@ void registerSpectraGraphOps(Workspace& ws) {
     registerSpectraFunctionOps(ws);
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

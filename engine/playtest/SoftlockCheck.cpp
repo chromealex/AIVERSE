@@ -7,7 +7,7 @@
 #include <string_view>
 #include <unordered_map>
 
-namespace aiverse::playtest {
+namespace nemi::playtest {
 
 const char* softlockStatusName(SoftlockStatus s) {
     switch (s) {
@@ -587,4 +587,4 @@ SoftlockResult checkSoftlock(const SoftlockMap& map, const SoftlockOptions& opti
     return r;
 }
 
-} // namespace aiverse::playtest
+} // namespace nemi::playtest

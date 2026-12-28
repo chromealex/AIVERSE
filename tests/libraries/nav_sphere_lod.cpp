@@ -15,8 +15,8 @@
 #include <memory>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::nav;
+using namespace nemi;
+using namespace nemi::nav;
 
 namespace {
 int failures = 0;

@@ -9,7 +9,7 @@
 #include "Model.h"
 #include <memory>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class FailedModelUploadDisposition {
     NoModel,
@@ -38,4 +38,4 @@ inline FailedModelUploadDisposition abortFailedModelUpload(
     return FailedModelUploadDisposition::OrphanedWithoutGpuProof;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

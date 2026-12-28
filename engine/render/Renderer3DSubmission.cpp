@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 constexpr float kPi = 3.14159265358979f;
@@ -157,17 +157,17 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     motion_.motionReactiveDraws_.clear();
     modelItems_.clear(); jointData_.clear(); morphData_.clear(); modelStats_ = {};
     macro_.clearScene(); // never carry another view's demands
-    const char* autoDetail=std::getenv("AIVERSE_MACRO_AUTO_DETAIL");
+    const char* autoDetail=std::getenv("NEMI_MACRO_AUTO_DETAIL");
     macro_.macroAutoDetail_=autoDetail&&std::strcmp(autoDetail,"1")==0;
-    const char* surfaceRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY");
+    const char* surfaceRay=std::getenv("NEMI_MACRO_SURFACE_RAY");
     setMacroSurfaceRay(surfaceRay&&std::strcmp(surfaceRay,"1")==0);
-    const char* adaptiveRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_ADAPTIVE");
+    const char* adaptiveRay=std::getenv("NEMI_MACRO_SURFACE_RAY_ADAPTIVE");
     setMacroSurfaceRayAdaptive(adaptiveRay&&std::strcmp(adaptiveRay,"1")==0);
-    const char* temporalRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_TEMPORAL");
+    const char* temporalRay=std::getenv("NEMI_MACRO_SURFACE_RAY_TEMPORAL");
     setMacroSurfaceRayTemporal(temporalRay&&std::strcmp(temporalRay,"1")==0);
-    const char* historyRay=std::getenv("AIVERSE_MACRO_SURFACE_RAY_HISTORY");
+    const char* historyRay=std::getenv("NEMI_MACRO_SURFACE_RAY_HISTORY");
     setMacroSurfaceRayHistory(historyRay&&std::strcmp(historyRay,"1")==0);
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     markupOpaqueRequest_={};markupOpaqueResult_.reset();
     markupReactiveRequest_={};markupReactiveResult_.reset();
 #endif
@@ -178,7 +178,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     submissions_.beginScene();
     // Explicit diagnostic/native-size opt-in for existing hosts. No local
     // scene composition is enabled; never change resolution or depth here.
-    if(const char* demand=std::getenv("AIVERSE_MACRO_TILE_DEMANDS");demand&&std::strcmp(demand,"1")==0)
+    if(const char* demand=std::getenv("NEMI_MACRO_TILE_DEMANDS");demand&&std::strcmp(demand,"1")==0)
         beginMacroTileDemandCollection();
     modelLod_.lodDebugSample_ = {}; // selected instance is tracked per viewport beginScene
     modelLod_.modelLodReport_.clear(); // per-draw LOD report is per beginScene too
@@ -213,7 +213,7 @@ void Renderer3D::discardSceneCpuSubmission() noexcept {
     modelItems_.clear();jointData_.clear();morphData_.clear();
     macro_.clearScene();
     setMacroSurfaceRay(false);setMacroSurfaceRayAdaptive(false);setMacroSurfaceRayTemporal(false);setMacroSurfaceRayHistory(false);
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
     markupOpaqueRequest_={};markupOpaqueResult_.reset();
     markupReactiveRequest_={};markupReactiveResult_.reset();
 #endif
@@ -319,4 +319,4 @@ void Renderer3D::circleXZ(float3 c, float r, uint32_t col, int seg, float y) {
     }
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

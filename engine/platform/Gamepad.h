@@ -12,7 +12,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 
 enum class PadButton : uint8_t { A, B, X, Y, LB, RB, Back, Start, LStick, RStick, Up, Down, Left, Right, Guide, Count };
 enum class PadAxis : uint8_t { LX, LY, RX, RY, LT, RT, Count };   // sticks -1..1 (LY / RY: down = +1), triggers 0..1
@@ -47,4 +47,4 @@ void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]);
 void setGamepadBackend(void (*poll)(GamepadState (&pads)[kMaxGamepads]));
 } // namespace detail
 
-} // namespace aiverse::platform
+} // namespace nemi::platform

@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::physis::remote {
+namespace nemi::physis::remote {
 inline constexpr std::uint32_t kMagic=0x53594850u; // PHYS, little endian
 inline constexpr std::uint16_t kVersion=1;
 inline constexpr std::size_t kMaxFrame=40u*1024u;
@@ -132,4 +132,4 @@ inline bool decode(const net::Bytes& bytes,Packet& output,std::string* error=nul
     if(error)error->clear();
     return true;
 }
-} // namespace aiverse::physis::remote
+} // namespace nemi::physis::remote

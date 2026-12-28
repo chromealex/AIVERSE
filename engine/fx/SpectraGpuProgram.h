@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <string>
 
-namespace aiverse::spectra::gpu_program {
+namespace nemi::spectra::gpu_program {
 
 inline constexpr uint32_t kMaxStatements = 64;
 inline constexpr uint32_t kMaxInstructions = 512;
@@ -194,4 +194,4 @@ inline bool compatibleLiveProgram(const Json& oldProgram,const Json& nextProgram
     }
     return true;
 }
-} // namespace aiverse::spectra::gpu_program
+} // namespace nemi::spectra::gpu_program

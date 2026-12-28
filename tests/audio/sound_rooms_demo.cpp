@@ -2,8 +2,8 @@
 #include "demos/sound-rooms/House.h"
 #include <cmath>
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::roomsdemo;
+using namespace nemi;
+using namespace nemi::roomsdemo;
 static int failed = 0;
 #define CHECK(x, ...) do { if (!(x)) { ++failed; std::printf("FAIL line %d: %s ", __LINE__, #x); std::printf(__VA_ARGS__); std::puts(""); } } while (0)
 static float db(const House& h, int i) { return 20 * std::log10(std::max(1e-6f, h.path(i).gain)); }

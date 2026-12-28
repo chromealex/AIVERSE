@@ -58,7 +58,7 @@ mass, gravity), `rayleigh` = surface number density times the gas mix's Rayleigh
 cross section relative to Earth air (CO2 is about 2.5x N2), `mie` and `mieTint`
 from water haze and mineral dust, and the star's colour through
 `Renderer3D::lighting.sunColor` (the atmosphere is lit by it). The Rayleigh
-spectral shape stays the lambda^-4 of any gas. The AIVERSE GENESIS plugin derives
+spectral shape stays the lambda^-4 of any gas. The Nemi GENESIS plugin derives
 all of these from its planet parameters.
 
 `render::physicalSkyRadiance(settings, sunDir, dir, altitude)` is the CPU twin of
@@ -101,11 +101,11 @@ surface lighting remains host-owned. No weather simulation is implemented here.
 
 `./run-tests.sh --filter '^physical_sky$'` reaches the CPU configuration, quality,
 resource lifetime, framebuffer-feedback and shader-failure regression test.
-The ordinary HDR GPU fixture accepts `AIVERSE_PHYSICAL_SKY_TEST` values `clouds`,
+The ordinary HDR GPU fixture accepts `NEMI_PHYSICAL_SKY_TEST` values `clouds`,
 `clear`, `no-rays`, `sunset`, `inside`, `above`, `medium`, `ortho`, `night`, `night-clear`, `night-wide`,
 `night-moon`, `night-crescent`, `night-clouds`, `twilight`, with fixed animation time and
-`AIVERSE_HDR_CAPTURE` as the output path. Build `aiverse_hdr_scene` with
-`AIVERSE_BUILD_HDR_TESTS=ON`; run the same fixture on Metal and `aiverse_hdr_gl`
+`NEMI_HDR_CAPTURE` as the output path. Build `nemi_hdr_scene` with
+`NEMI_BUILD_HDR_TESTS=ON`; run the same fixture on Metal and `nemi_hdr_gl`
 for GL. Exact executed results and remaining platforms are in
 [the handoff](agent-handoffs/physical-sky-clouds-2026-11-20.md).
 
@@ -260,6 +260,6 @@ Read settings and ranges with `postfx_physical_sky_get {"scope":"map"}`. For exa
 
 ### Try the mobile limit in WebGL 2
 
-Build the [standalone view](../demos/physical-sky-mobile/web/) with Emscripten using `sh demos/physical-sky-mobile/web/build.sh "$OUT"` in the repository root. Choose an empty output directory on the build volume. The standalone build enables WebAssembly SIMD128 by default. Use `AIVERSE_WEB_SIMD=OFF` for the fallback build in a second directory. Run the pixel check below on both builds with the same browser and adapter and compare the four scene hashes. Serve that directory over local HTTP with the WebAssembly MIME type. The demo needs WebGL 2 and renderable RGBA16F. It renders a fixed instant through the GLES3 backend, even on a desktop browser. Change the sun and clouds, then compare High with shafts requested against Low with shafts off. The rendered sky should stay identical for a fixed view.
+Build the [standalone view](../demos/physical-sky-mobile/web/) with Emscripten using `sh demos/physical-sky-mobile/web/build.sh "$OUT"` in the repository root. Choose an empty output directory on the build volume. The standalone build enables WebAssembly SIMD128 by default. Use `NEMI_WEB_SIMD=OFF` for the fallback build in a second directory. Run the pixel check below on both builds with the same browser and adapter and compare the four scene hashes. Serve that directory over local HTTP with the WebAssembly MIME type. The demo needs WebGL 2 and renderable RGBA16F. It renders a fixed instant through the GLES3 backend, even on a desktop browser. Change the sun and clouds, then compare High with shafts requested against Low with shafts off. The rendered sky should stay identical for a fixed view.
 
-With Chrome installed and Playwright available to Node, run `AIVERSE_SKY_WEB_DIR="$OUT" python3 tests/site_web_demos.py MobileSky`. The test serves the build on loopback and compares RGBA8 readbacks across four scenes, reset and cold and repeat visits. Its touch layout uses the host GPU.
+With Chrome installed and Playwright available to Node, run `NEMI_SKY_WEB_DIR="$OUT" python3 tests/site_web_demos.py MobileSky`. The test serves the build on loopback and compares RGBA8 readbacks across four scenes, reset and cold and repeat visits. Its touch layout uses the host GPU.

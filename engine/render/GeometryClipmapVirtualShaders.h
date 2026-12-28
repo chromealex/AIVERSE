@@ -6,7 +6,7 @@
 #include "engine/gfx/VirtualTextureSampling.h"
 #include "engine/gfx/VirtualTextureFeedback.h"
 
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 inline constexpr const char* kTerrainVirtualUniformGLSL=R"GLSL(
 layout(std140) uniform U3 {
     ivec4 u_virtualLayers[32];
@@ -16,7 +16,7 @@ layout(std140) uniform U3 {
     vec4 u_feedbackScale;
 };
 )GLSL";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kTerrainVirtualUniformMSL="";
 #else
 inline constexpr const char* kTerrainVirtualUniformMSL=R"MSL(
@@ -59,7 +59,7 @@ AvStochasticChart terrainStochasticVirtualChart(ivec2 anchor,vec2 localUv,vec2 d
     return avStochasticChart(avStochasticPatchOrigin(anchor),localUv,max(length(dx),length(dy)),slot^0x5bd1e995u);
 }
 )GLSL";
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kTerrainVirtualTapMSL="";
 #else
 inline constexpr const char* kTerrainVirtualTapMSL=R"MSL(
@@ -100,21 +100,21 @@ vec4 terrainVirtualChannel(highp sampler2DArray atlas,highp sampler2DArray table
         TerrainVirtualTap t,int layer,int channel,vec4 fallback) {
     if(layer<0)return fallback;
     vec4 p=u_virtualParams[channel];
-    float lod=aiverseVirtualMipLod(t.dx,t.dy,p.xy,p.w);
-    return aiverseSampleVirtualTrilinear(atlas,table,t.uv,layer,p.z,fallback,
+    float lod=nemiVirtualMipLod(t.dx,t.dy,p.xy,p.w);
+    return nemiSampleVirtualTrilinear(atlas,table,t.uv,layer,p.z,fallback,
         t.dx,t.dy,lod,u_virtualLayout[channel].z,1,1);
 }
 float terrainVerifiedHeightMip(TerrainVirtualTap tap,int logical,int mip,int directLayer){
     int levels=u_virtualLayout[2].z;
     if(mip<levels){
-        AiverseVirtualPage page=aiverseLookupVirtual(tex11,tex12,tap.uv,logical*levels+mip,u_virtualParams[2].z,1,1);
+        NemiVirtualPage page=nemiLookupVirtual(tex11,tex12,tap.uv,logical*levels+mip,u_virtualParams[2].z,1,1);
         if(page.valid&&page.residentMip==mip)
             return textureLod(tex11,vec3(page.uv,float(page.layer)),0.0).r;
     }
     return textureLod(tex5,vec3(tap.uv,float(directLayer)),float(mip)).r;
 }
 float terrainVerifiedHeight(TerrainVirtualTap tap,int logical,int directLayer){
-    float lod=clamp(aiverseVirtualMipLod(tap.dx,tap.dy,u_virtualParams[2].xy,0.0),0.0,u_materialParams.w);
+    float lod=clamp(nemiVirtualMipLod(tap.dx,tap.dy,u_virtualParams[2].xy,0.0),0.0,u_materialParams.w);
     int m=int(floor(lod));
     float low=terrainVerifiedHeightMip(tap,logical,m,directLayer);
     return fract(lod)==0.0?low:mix(low,terrainVerifiedHeightMip(tap,logical,m+1,directLayer),fract(lod));
@@ -159,7 +159,7 @@ TerrainControlSurface terrainVirtualMaterial(vec3 layers,ivec2 anchor,vec2 uv,ve
 }
 )GLSL";
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kTerrainVirtualColorMSL="";
 #else
 inline constexpr const char* kTerrainVirtualColorMSL=R"MSL(
@@ -167,8 +167,8 @@ static float4 terrainVirtualChannel(texture2d_array<float> atlas,texture2d_array
         sampler pageSampler,TerrainVirtualTap t,int layer,int channel,constant U3& v,float4 fallback) {
     if(layer<0)return fallback;
     float4 p=v.virtualParams[channel];
-    float lod=aiverse_virtual_mip_lod(t.dx,t.dy,p.xy,p.w);
-    return aiverse_sample_virtual_trilinear(atlas,table,pageSampler,t.uv,uint(layer),p.z,fallback,
+    float lod=nemi_virtual_mip_lod(t.dx,t.dy,p.xy,p.w);
+    return nemi_sample_virtual_trilinear(atlas,table,pageSampler,t.uv,uint(layer),p.z,fallback,
         t.dx,t.dy,lod,uint(v.pageLayout[channel].z),1u,1u);
 }
 static float terrainVerifiedHeightMip(texture2d_array<float> atlas,texture2d_array<float,access::read> table,
@@ -176,7 +176,7 @@ static float terrainVerifiedHeightMip(texture2d_array<float> atlas,texture2d_arr
         int logical,int mip,uint directLayer,constant U3& v){
     uint levels=uint(v.pageLayout[2].z);
     if(uint(mip)<levels){
-        AiverseVirtualPage page=aiverse_lookup_virtual(atlas,table,tap.uv,uint(logical)*levels+uint(mip),
+        NemiVirtualPage page=nemi_lookup_virtual(atlas,table,tap.uv,uint(logical)*levels+uint(mip),
             v.virtualParams[2].z,1u,1u);
         if(page.valid&&page.residentMip==uint(mip))
             return atlas.sample(pageSampler,page.uv,page.layer,level(0.f)).r;
@@ -199,7 +199,7 @@ static TerrainControlSurface terrainVirtualMaterial(constant U3& v,
         if(t.weight<=0.0)continue;
         float4 h=tex5.sample(repeatSampler,t.uv,uint(layers.z),gradient2d(t.dx,t.dy));
         if(v.virtualLayers[slot].w==1){
-            float lod=clamp(aiverse_virtual_mip_lod(t.dx,t.dy,v.virtualParams[2].xy,0.f),0.f,float(tex5.get_num_mip_levels()-1));
+            float lod=clamp(nemi_virtual_mip_lod(t.dx,t.dy,v.virtualParams[2].xy,0.f),0.f,float(tex5.get_num_mip_levels()-1));
             int m=int(floor(lod));
             float low=terrainVerifiedHeightMip(tex11,tex12,tex5,pageSampler,repeatSampler,t,ids.z,m,uint(layers.z),v);
             h.r=fract(lod)==0.f?low:mix(low,terrainVerifiedHeightMip(tex11,tex12,tex5,pageSampler,repeatSampler,t,ids.z,m+1,uint(layers.z),v),fract(lod));
@@ -267,13 +267,13 @@ void main() {
         t=terrainStochasticVirtualTap(terrainStochasticVirtualChart(anchor,uv,gx,gy,slot),gx,gy,min(u_feedback.z,2));
     if(t.weight<=0.0)return;
     vec4 vp=u_virtualParams[channel];ivec4 layoutInfo=u_virtualLayout[channel];
-    float lod=clamp(aiverseVirtualMipLod(t.dx,t.dy,vp.xy,vp.w),0.0,float(layoutInfo.z-1));
+    float lod=clamp(nemiVirtualMipLod(t.dx,t.dy,vp.xy,vp.w),0.0,float(layoutInfo.z-1));
     int mip=min(int(floor(lod))+u_feedback.w,layoutInfo.z-1);
-    o_feedback=aiverseMaterialFeedback(t.uv,mip,layer,layoutInfo.xy,1,1);
+    o_feedback=nemiMaterialFeedback(t.uv,mip,layer,layoutInfo.xy,1,1);
 }
 )GLSL";
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kTerrainVirtualFeedbackMSL="";
 #else
 inline constexpr const char* kTerrainVirtualFeedbackMSL=R"MSL(
@@ -302,9 +302,9 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U2& u [[buffer(3)]],
         t=terrainStochasticVirtualTap(terrainStochasticVirtualChart(anchor,uv,gx,gy,slot),gx,gy,min(v.feedback.z,2));
     if(t.weight<=0.0)return float4(0.0);
     float4 vp=v.virtualParams[channel];int4 layoutInfo=v.pageLayout[channel];
-    float lod=clamp(aiverse_virtual_mip_lod(t.dx,t.dy,vp.xy,vp.w),0.0,float(layoutInfo.z-1));
+    float lod=clamp(nemi_virtual_mip_lod(t.dx,t.dy,vp.xy,vp.w),0.0,float(layoutInfo.z-1));
     int mip=min(int(floor(lod))+v.feedback.w,layoutInfo.z-1);
-    return aiverse_material_feedback(t.uv,mip,layer,layoutInfo.xy,1u,1u);
+    return nemi_material_feedback(t.uv,mip,layer,layoutInfo.xy,1u,1u);
 }
 )MSL";
 #endif
@@ -366,4 +366,4 @@ inline GeometryClipmapPbrShaderSource geometryClipmapVirtualShaderSource(bool tr
 #endif
     return s;
 }
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

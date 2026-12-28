@@ -1,11 +1,11 @@
-// AIVERSE NEREID -- entry / exit / switch / surface-wake events for sphere water (planet seas), any game.
+// Nemi NEREID -- entry / exit / switch / surface-wake events for sphere water (planet seas), any game.
 // The same WaterInteraction components and output as plane water (NereidInteractions.h); positions are on the
 // sphere surface, wakes measure the 3D distance moved. Schedule after addSphereWaterSamplingSystem.
 #pragma once
 #include "engine/world/nereid/NereidInteractions.h"
 #include "engine/world/nereid/NereidSphereWater.h"
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 // Separate history for sphere contacts (the plane interaction system resets its own state on entities
 // without a plane contact). Same fields; previousSurfaceY holds the surface radius.
@@ -113,4 +113,4 @@ inline void registerNereidSphereInteractionPersistence(Simulation& sim) {
     sim.registerPersistentComponent<WaterSphereInteractionStateComponent>("nereid.sphere_interaction_state", 1);
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

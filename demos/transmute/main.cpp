@@ -14,10 +14,10 @@
 #endif
 
 namespace {
-using namespace aiverse;
-namespace motion = aiverse::lib::mechanics;
+using namespace nemi;
+namespace motion = nemi::lib::mechanics;
 namespace tx = motion::transmute;
-namespace flow = aiverse::lib::gameplay::inputflow;
+namespace flow = nemi::lib::gameplay::inputflow;
 
 using Slot = tx::Lease<tx::Restitution>;
 struct Plate { Real threshold = 5_fx; bool pressed = false; };
@@ -184,25 +184,25 @@ DEMO_API double readLab(int field) {
 
 #if !defined(__EMSCRIPTEN__) && !defined(TRANSMUTE_NATIVE_WINDOW)
 int main() {
-    AIVERSE_TEST_CHECK(initialize());
+    NEMI_TEST_CHECK(initialize());
     runtime->setAccessAudit(true);
     for (int i = 0; i < 120; ++i) tick();
-    AIVERSE_TEST_CHECK(readLab(0) == 1 && readLab(1) == 9 && !readLab(2));
-    AIVERSE_TEST_CHECK(readLab(6) > 0.06 && readLab(6) < 0.2);
+    NEMI_TEST_CHECK(readLab(0) == 1 && readLab(1) == 9 && !readLab(2));
+    NEMI_TEST_CHECK(readLab(6) > 0.06 && readLab(6) < 0.2);
     pulse(0, 0); tick();
-    AIVERSE_TEST_CHECK(readLab(0) == 9 && readLab(1) == 1 && readLab(2));
+    NEMI_TEST_CHECK(readLab(0) == 9 && readLab(1) == 1 && readLab(2));
     pulse(1, 1); tick();
-    AIVERSE_TEST_CHECK(readLab(3) > 0.89 && readLab(4) < 0.21);
+    NEMI_TEST_CHECK(readLab(3) > 0.89 && readLab(4) < 0.21);
     for (int i = 1; i < 120; ++i) tick();
-    AIVERSE_TEST_CHECK(readLab(6) > 2.2 && readLab(6) < 2.6);
+    NEMI_TEST_CHECK(readLab(6) > 2.2 && readLab(6) < 2.6);
     pulse(2, 1); tick();
-    AIVERSE_TEST_CHECK(readLab(7) < 4);
+    NEMI_TEST_CHECK(readLab(7) < 4);
     for (int i = 121; i < 360; ++i) tick();
-    AIVERSE_TEST_CHECK(readLab(3) < 0.21 && !readLab(7));
+    NEMI_TEST_CHECK(readLab(3) < 0.21 && !readLab(7));
     pulse(2, 1); tick();
     pulse(3, 3); tick();
-    AIVERSE_TEST_CHECK(!readLab(2) && !readLab(7) && readLab(0) == 1);
-    AIVERSE_TEST_CHECK(runtime->accessViolations().empty());
+    NEMI_TEST_CHECK(!readLab(2) && !readLab(7) && readLab(0) == 1);
+    NEMI_TEST_CHECK(runtime->accessViolations().empty());
     std::cout << "TRANSMUTE mass, plate, rebound, slot expiry, reset and ECS access checks passed\n";
 }
 #endif

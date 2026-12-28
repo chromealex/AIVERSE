@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twins of the level-of-detail planet search (SphereNavigationLod.h), bit-identical, one shader body for
 // Vulkan / GLES / Metal:
@@ -112,4 +112,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

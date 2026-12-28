@@ -51,7 +51,7 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "aiverse-spectrafx not updated for opt-in Vulkan billboard evolution or emission shapes.",
+      "note": "nemi-spectrafx not updated for opt-in Vulkan billboard evolution or emission shapes.",
       "evidence": []
     },
     "mcp": {
@@ -137,7 +137,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-spectrafx"
+      "nemi-spectrafx"
     ],
     "mcp_tools": [],
     "studio_panels": [],

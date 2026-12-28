@@ -18,13 +18,13 @@
 #include "engine/view/game/GameOverlayData.h"
 #include "engine/view/game/GameOverlays.h"
 
-using namespace aiverse;
+using namespace nemi;
 using platform::Event;
 using platform::EventType;
 using platform::Key;
 using i18n::Args;
 
-namespace aiverse::client {
+namespace nemi::client {
 
 // After the simulation advanced: sounds of what happened, acknowledgements, listener at the camera.
 void GameClient::acknowledgeSelectionClick(Entity target) {
@@ -89,7 +89,7 @@ bool GameClient::panPointAt(float sx, float sy, float3& out) const {
     return cam_.screenToGround(sx, sy, float(platform::windowWidth()), float(platform::windowHeight()), out, cam_.target.y);
 }
 
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)   // declared only in Debug builds (GameClient.h), like the other MARKUP hooks
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)   // declared only in Debug builds (GameClient.h), like the other MARKUP hooks
 bool GameClient::markupCameraAvailable() const {
     return !planet() && !directControlActive() && !campaignCamera_;
 }
@@ -784,4 +784,4 @@ void GameClient::processEvents() {
     }
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

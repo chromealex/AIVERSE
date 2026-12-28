@@ -38,7 +38,7 @@ def experiment_snapshot():
     # Project only the measured numeric fields. Never follow filenames in the
     # report or pass arbitrary strings back to a remote caller.
     from experiment import LEVELS, SETTINGS, DETAIL, _delta, observed
-    stream, digest = selected("AIVERSE_PULSE_EXPERIMENT")
+    stream, digest = selected("NEMI_PULSE_EXPERIMENT")
     data = json.load(stream)
     if (data["schema"] != 1 or data["order"] != "ABBA" or data["sameObservedRoute"] is not True
             or data["confidence"] != "descriptive" or data["setting"] not in SETTINGS
@@ -91,7 +91,7 @@ def reproduction_snapshot():
     import re
     from reproduce import verdict
     from survey import gpu_mode
-    stream, digest = selected("AIVERSE_PULSE_REPRODUCTION")
+    stream, digest = selected("NEMI_PULSE_REPRODUCTION")
     data = json.load(stream)
     source = data["summary"]
     if (type(data["schema"]) is not int or data["schema"] != 1 or data["view"] != "reproduction"
@@ -149,16 +149,16 @@ def query(args):
         return reproduction_snapshot()
     if args.view == "survey":
         from survey import snapshot
-        stream, digest = selected("AIVERSE_PULSE_SURVEY")
+        stream, digest = selected("NEMI_PULSE_SURVEY")
         result = snapshot(json.load(stream))
         result["reportSha256"] = digest
         return result
     if args.view == "experiment":
         return experiment_snapshot()
-    trace, digest = selected("AIVERSE_PULSE_CAPTURE")
+    trace, digest = selected("NEMI_PULSE_CAPTURE")
     baseline = None
     if args.view == "compare":
-        baseline, previous = selected("AIVERSE_PULSE_BASELINE")
+        baseline, previous = selected("NEMI_PULSE_BASELINE")
     result = analyze(trace, view=args.view, baseline=baseline, limit=args.limit,
                      budget_ms=1000 / args.fps, frame=args.frame, cell_size=args.cell)
     result["snapshotOnly"] = True

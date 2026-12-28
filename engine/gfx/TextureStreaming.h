@@ -1,4 +1,4 @@
-// AIVERSE texture streaming: deterministic CPU staging and bounded render-thread uploads.
+// Nemi texture streaming: deterministic CPU staging and bounded render-thread uploads.
 // Presentation-only; never an authoritative ECS state or a replacement for asynchronous
 // native GPU readback. Device::updateTextureRegion MUST copy the supplied bytes during the call.
 #pragma once
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 struct TextureStreamId {
     uint64_t value = 0;
@@ -320,4 +320,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

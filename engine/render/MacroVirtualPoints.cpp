@@ -6,7 +6,7 @@
 #include <tuple>
 #include <utility>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 namespace {
 
 PointD3 sub(PointD3 a,PointD3 b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
@@ -158,4 +158,4 @@ bool planVirtualPoints(const PointShape& shape,const PointView& view,
     out=std::move(next);if(error)error->clear();return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -20,7 +20,7 @@
 #include "engine/render/TextureCache.h"
 #include "RoadNet.h"
 
-namespace aiverse::roads {
+namespace nemi::roads {
 
 
 class RoadView {
@@ -232,4 +232,4 @@ private:
     int wetStep_ = -1, puddleStep_ = -1;
 };
 
-} // namespace aiverse::roads
+} // namespace nemi::roads

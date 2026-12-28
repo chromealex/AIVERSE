@@ -11,8 +11,8 @@
 #include <sstream>
 #include <future>
 #include <chrono>
-using namespace aiverse;
-using namespace aiverse::meta;
+using namespace nemi;
+using namespace nemi::meta;
 namespace {
 std::string env(const char* key) { auto p=std::getenv(key); return p?p:""; }
 std::string read(const std::string& path) { std::ifstream f(path); return {std::istreambuf_iterator<char>(f),{}}; }
@@ -88,5 +88,5 @@ public:
         if(!submitted){std::cout<<"META_FAIL begin\n"<<std::flush;done=true;}
     }
 };
-AIVERSE_PLUGIN("meta-game",MetaGamePlugin);
+NEMI_PLUGIN("meta-game",MetaGamePlugin);
 }

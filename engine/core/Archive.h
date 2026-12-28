@@ -14,7 +14,7 @@
 #include "Fixed.h"
 #include "Hash.h"
 
-namespace aiverse {
+namespace nemi {
 
 class Archive {
 public:
@@ -129,4 +129,4 @@ template <class T, class... R> void Archive::operator()(T& v, R&... rest) {
     if constexpr (sizeof...(R) > 0) (*this)(rest...);
 }
 
-} // namespace aiverse
+} // namespace nemi

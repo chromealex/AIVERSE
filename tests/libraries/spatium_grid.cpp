@@ -12,7 +12,7 @@ static void check(bool ok) {
 }
 
 template<size_t N> static void integerGrid() {
-    using Index=aiverse::lib::algorithms::AdaptiveSpatial<N>;
+    using Index=nemi::lib::algorithms::AdaptiveSpatial<N>;
     using Backend=typename Index::Backend;
     using Multi=typename Index::MultiGrid;
     using Bounds=typename Index::Bounds;
@@ -74,7 +74,7 @@ template<size_t N> static void integerGrid() {
 }
 
 static void floatGrid() {
-    using namespace aiverse::spatial;
+    using namespace nemi::spatial;
     std::vector<GpuBounds> rows;
     for(uint32_t i=0;i<513;++i) {
         float x=float(int(i%33)-16)*100.f;
@@ -138,7 +138,7 @@ static void floatGrid() {
     check(empty.entries.empty()&&empty.blocks.empty());
 }
 static void orderedRangeAndRanking(){
-    using namespace aiverse::spatial;
+    using namespace nemi::spatial;
     using Cell=std::array<int64_t,3>;
     for(int r=0;r<=4;++r){
         std::vector<Cell> expected,actual;
@@ -174,7 +174,7 @@ static void orderedRangeAndRanking(){
     check(std::vector<Ranked>(unique.begin(),unique.end())==std::vector<Ranked>{{0,1},{1,3}});
 }
 static void pickingAndRegionParity(){
-    using namespace aiverse::spatial;
+    using namespace nemi::spatial;
     using P=std::array<float,3>;
     const float inf=std::numeric_limits<float>::infinity();
     const P lo{-1,-2,-3},hi{1,2,3};

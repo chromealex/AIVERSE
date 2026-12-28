@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 enum class CaveOwnerPart : uint32_t {
     Geometry=1,Spatial=2,Box3D=4,Navigation=8
 };
@@ -74,4 +74,4 @@ private:
     CaveOwnerBarrierState state_=CaveOwnerBarrierState::Idle;
     uint32_t prepared_=0;
 };
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

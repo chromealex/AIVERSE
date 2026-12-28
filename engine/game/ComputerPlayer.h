@@ -11,7 +11,7 @@
 #include "../core/Random.h"
 #include "GameCore.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct AIConfig {
     uint32_t thinkTicks = 10;     // reaction time
@@ -29,7 +29,7 @@ struct AIConfig {
     uint32_t escalateSeconds = 300; // no enemy structure destroyed for this long: escalate (bigger waves, siege, economy targets)
     int invasionSize = 6;         // planets: orbit units gathered before an invasion of another body
 };
-// Bot presets (map players[i].ai.preset, aiverselib bots-commander settings): changes only the fields the preset names.
+// Bot presets (map players[i].ai.preset, nemilib bots-commander settings): changes only the fields the preset names.
 // False for an unknown name (isAIPreset in GameData.h lists the same names).
 bool applyAIPreset(AIConfig& c, const std::string& name);
 struct AITerrain;
@@ -103,7 +103,7 @@ public:
     ComputerPlayer(uint8_t player, uint64_t seed, AIConfig cfg = {}) : player_(player), seed_(seed), cfg_(cfg) {}
     void update(Simulation& sim) const;
     static constexpr bool builtinAvailable() {
-#if defined(AIVERSE_GAME_NO_BUILTIN_COMPUTER_PLAYER)
+#if defined(NEMI_GAME_NO_BUILTIN_COMPUTER_PLAYER)
         return false;
 #else
         return true;
@@ -121,4 +121,4 @@ private:
     AIConfig cfg_;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

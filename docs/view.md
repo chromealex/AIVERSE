@@ -1,9 +1,9 @@
-# AIVERSE View: genre-independent scene
+# Nemi View: genre-independent scene
 
 The canonical engine-level scene presentation class is
-`aiverse::View` (alias `aiverse::view::View`),
+`nemi::View` (alias `nemi::view::View`),
 available from `<engine/view/View.h>` and CMake
-`AIVERSE::View` (legacy spelling `AIVERSE::view`).
+`NEMI::View` (legacy spelling `NEMI::view`).
 
 It is not an RTS view, FPS view, map editor view or RPG view. All
 hosts project their objects into generic scene data. The core
@@ -15,10 +15,10 @@ weapon IDs, AI states or gameplay module classes.
 ```cpp
 #include <engine/view/View.h>
 
-aiverse::View scene;
-std::vector<aiverse::view::Object> objects;
+nemi::View scene;
+std::vector<nemi::view::Object> objects;
 
-aiverse::view::Object object;
+nemi::view::Object object;
 object.id = stableSourceId;
 object.generation = sourceGeneration;
 object.draw.model = model;
@@ -34,7 +34,7 @@ scene.submit(renderer, objects); // inside an initialized renderer frame
 
 For ordinary meshes:
 ```cpp
-aiverse::view::MeshObject mesh;
+nemi::view::MeshObject mesh;
 mesh.mesh = uploadedMesh;
 mesh.world = modelToWorld;
 mesh.color = {1, 1, 1, 1};
@@ -57,7 +57,7 @@ a second material or GPU backend.
 ```text
 Game, Editor, UI, Network, Simulation host adapters
                     ↓
-             AIVERSE View
+             Nemi View
                     ↓
       MotionWeave + Renderer3D / RHI
 ```
@@ -70,7 +70,7 @@ authoritative and separate from presentation.
 
 The old `game::GameView` is a compatibility adapter, not the canonical
 View. A subset of simple AnimationGraph objects already delegates
-pose evaluation and styled ModelDraw submission to `aiverse::View`;
+pose evaluation and styled ModelDraw submission to `nemi::View`;
 complex procedural/contact IK and RTS-specific object decisions remain
 in the game adapter until parity is established.
 
@@ -94,7 +94,7 @@ entry in `docs/agent-handoffs/animation-universal.md`.
 ## Camera API migration
 
 The engine renderer's target/orbit camera is now named
-`aiverse::render::Camera3D`. `render::Camera` remains an
+`nemi::render::Camera3D`. `render::Camera` remains an
 exact `using` alias for source compatibility: no duplicate data,
 no copy/conversion and no change to the existing camera math.
 
@@ -125,7 +125,7 @@ must submit a collection of heterogeneous model, mesh, line
 and triangle draw packets in the **exact original order**:
 
 ```cpp
-aiverse::view::ScenePacketBatch packets;
+nemi::view::ScenePacketBatch packets;
 packets.reserve(expectedDraws);
 packets.add(modelObject);
 packets.add(meshObject);
@@ -181,7 +181,7 @@ retaining their existing geometry algorithms and order.
 
 ### Fully prepared draw packets
 
-Use `aiverse::View::submitModel(renderer, draw)` for a
+Use `nemi::View::submitModel(renderer, draw)` for a
 precomputed `render::ModelDraw`. Unlike `View::submitOne`,
 this does not read animation ECS or require a source ID.
 It forwards existing staged/LOD model variants, baked samples,
@@ -200,8 +200,8 @@ submission.
 
 The previously game-local visual fog implementation has moved to
 `engine/view/VisibilityField.h/.cpp` under
-`aiverse::view::VisibilityField` and
-`aiverse::view::VisibilityLook`. It accepts only a host-provided
+`nemi::view::VisibilityField` and
+`nemi::view::VisibilityLook`. It accepts only a host-provided
 0/1/2 byte visibility mask, visual settings, elapsed presentation
 time and a height sampler for the GPU sheet. Grid blur/fade,
 visibility texture upload and draw are reusable in strategy,
@@ -214,7 +214,7 @@ engine types and `game::parseFogLook` forwards to
 editor behavior can retain their original names.
 
 Link the optional compiled presentation effect target
-`AIVERSE::view_visibility` when using the standalone
+`NEMI::view_visibility` when using the standalone
 visibility system. This is a render effect, not the
 authoritative visibility or enemy-detection algorithm.
 
@@ -249,7 +249,7 @@ allocating a temporary `std::vector`:
 
 ```cpp
 #include <engine/view/VisibilityField.h>
-aiverse::view::VisibilityField visibleLayer;
+nemi::view::VisibilityField visibleLayer;
 visibleLayer.init(device);
 visibleLayer.setLook(viewLook);
 visibleLayer.build(device,width,height,heightSampler);
@@ -285,7 +285,7 @@ through these same generic packets.
 The reusable `view::VisibilityField` has a **visual-only**
 0/1/2 visibility mask supplied by the host. Import
 `<engine/view/VisibilityField.h>` and separately link
-`AIVERSE::view_visibility` when the effect is needed.
+`NEMI::view_visibility` when the effect is needed.
 Call `init(device)`, `setLook()` (or
 `parseVisibilityLook` from generic JSON), `build(device,
 w,h,heightSampler)` when the ground geometry changes,
@@ -390,8 +390,8 @@ Hosts that build one ordered `view::ScenePacketBatch` can now use that
 same batch to drive MotionWeave before submitting the renderer commands:
 
 ```cpp
-aiverse::View scene;
-aiverse::view::ScenePacketBatch batch;
+nemi::View scene;
+nemi::view::ScenePacketBatch batch;
 batch.add(animatedObject); // view::Object with stable ID + optional graph
 batch.add(staticMesh);     // view::MeshObject
 batch.add(debugLine);      // view::LineObject
@@ -481,7 +481,7 @@ Deferred test: `view_geometry_bounds` in
 
 `view::QuadXZObject { start, end, width, rgba, y }` is an ordered
 `ScenePacket` for drawing an XZ ground ribbon. Use
-`aiverse::View::submitQuadXZ(renderer, packet)` or add it to
+`nemi::View::submitQuadXZ(renderer, packet)` or add it to
 `view::ScenePacketBatch` and call `submitPackets`. The renderer's
 existing `quadXZ` implementation owns the tessellation and GPU path;
 View contains no road, RTS, terrain or gameplay rule. Invalid width
@@ -495,7 +495,7 @@ variant and parameter ordering but has **NOT RUN** as of this stage.
 
 ## Universal View owns the synchronous layer submission barrier (Stage 82)
 
-The canonical `aiverse::View` now exposes two static submission APIs:
+The canonical `nemi::View` now exposes two static submission APIs:
 
 ```cpp
 View::submitLayers(layerQueue);
@@ -511,7 +511,7 @@ terrain, roads, visibility decisions and effects remain owned by their
 adapters.
 
 The legacy RTS host delegates both normal and planet-scene layer
-submission to `aiverse::View`. The old `GameView` still constructs
+submission to `nemi::View`. The old `GameView` still constructs
 some passes and handles gameplay-derived authoring; it cannot yet be
 removed. A deferred `tests/view/view.cpp` regression covers disabled
 layers, ordering, single submission and provider collection.
@@ -568,7 +568,7 @@ presentation descriptions, independent of the `game::GameView` class:
 The legacy `GameView::drawGhost` and `drawPreview` now consume these
 descriptions. Complex model choice, placement-on-planets, LODs, material
 overrides and GPU submissions remain in the specialized host renderer,
-which already forwards reusable draw commands to `aiverse::View`.
+which already forwards reusable draw commands to `nemi::View`.
 The former `static EntityAnim ghost` has been changed to the
 instance-owned `ghostAnim_`, preventing ghost runtime state from
 crossing independent editor/client `GameView` instances.
@@ -615,7 +615,7 @@ style and model-space correction. Its
 `buildStaticPreviewPacket(spec,yaw,packet)` emits a genre-free
 `view::Object` with a complete borrowed `render::ModelDraw`.
 `submitStaticPreview(renderer,packet)` delegates to
-`aiverse::View::submitModel`. It does **not** construct an ECS
+`nemi::View::submitModel`. It does **not** construct an ECS
 animation player, simulate gameplay or depend on `GameView`.
 
 `GameView::drawPreview` now uses this independent renderer path
@@ -651,7 +651,7 @@ pulsating ghost tint, disables shadow casting and does not classify ghost
 models as immutable/light-baked static scenery.
 
 `GameView::drawGhost` now submits eligible flat-ground rigid objects
-directly via `aiverse::View::submitModel`. Its eligibility deliberately
+directly via `nemi::View::submitModel`. Its eligibility deliberately
 requires one model choice without stage/LOD overrides, imported clips,
 AnimationGraph, pose/baked skinning, procedural animation/IK,
 attachments, weapon poses, additive overlays or effects. Planetary
@@ -696,7 +696,7 @@ sanitizer checks remain deferred.
 `submitResolvedPreview(resources,renderer,type,owner,yaw)` helper.
 The provider resolves model residency and appearance into the existing
 borrowed `StaticPreviewModel`; the helper produces one generic
-`view::Object` and submits it through `aiverse::View` without an
+`view::Object` and submits it through `nemi::View` without an
 animation update. It returns false for unsupported assets, allowing
 the consumer to invoke its existing animated/complex fallback.
 
@@ -953,7 +953,7 @@ failed loads, late variants and nested objects). Streaming
 Affected `TypeLook` and `EntityAnim` records and per-model compiled graph
 caches are invalidated, then only previously loaded affected types are
 reconstructed. `MotionWeaveSourceBridge::forget` and
-`aiverse::view::View::forgetSources` remove only affected presentation ECS
+`nemi::view::View::forgetSources` remove only affected presentation ECS
 entities; unrelated animation clocks are not deliberately restarted.
 The ephemeral ghost animator is reset conservatively. There is no second
 animation tick or owner.
@@ -1129,11 +1129,11 @@ async fence/timeline implementation.
 **New genre-independent ownership classes:**
 
 - `<engine/render/ModelPreparationService.h>` —
-  `aiverse::render::ModelPreparationService`: host-owned CPU worker,
+  `nemi::render::ModelPreparationService`: host-owned CPU worker,
   ordered path requests and progress with explicit render-thread GPU
   publication policy.
 - `<engine/render/ModelResourceCache.h>` —
-  `aiverse::render::ModelResourceCache`: per-host owning source map,
+  `nemi::render::ModelResourceCache`: per-host owning source map,
   texture cache, preparation worker, generation, model variants and
   resource invalidation. Native FPS, RTS, editor and standalone project
   code can instantiate this without importing RTS modules.
@@ -1180,7 +1180,7 @@ and not while a current frame has unsubmitted references.
   remain as before.
 - Resource cache API is usable from native project C++ by including
   `engine/render/ModelResourceCache.h` and linking the existing
-  `aiverse_models`/engine rendering target.
+  `nemi_models`/engine rendering target.
 
 **Deferred tests:** source fixtures
 `tests/render/resource_retirement.cpp` and
@@ -1246,7 +1246,7 @@ source loader, uploading and caching ordinary authored models through
 warnings, selective source invalidation, async retirement collection and
 explicit shutdown. It knows no RTS, FPS, editor or simulation entities.
 Native projects may pass its borrowed `Model*` to the existing generic
-`aiverse::View::submitModel` or construct their own `view::Object`.
+`nemi::View::submitModel` or construct their own `view::Object`.
 
 `game::Portrait::renderStaticModel(ModelAssetProvider&,source,yaw)` is a
 real static model consumer: its renderer and canonical View submit the
@@ -1336,7 +1336,7 @@ provider.publishReady(device, 1);
 if (const auto* model = provider.find("models/prop.glb")) {
     render::ModelDraw draw;
     draw.model = model;
-    aiverse::View::submitModel(renderer, draw);
+    nemi::View::submitModel(renderer, draw);
 }
 // During project shutdown, on the device owner thread:
 provider.shutdown(device);
@@ -1355,7 +1355,7 @@ threads are required for browser projects.
 models. Only when this inspection mode is selected, the window owns a
 separate `ModelAssetProvider`, asynchronously imports the raw model,
 and calls `Portrait::renderStaticModel(provider,path,...)` through the
-canonical `aiverse::View`. The imported original deliberately omits
+canonical `nemi::View`. The imported original deliberately omits
 type-level colour, material overrides, graph/procedural animation,
 attachments and authored transform correction. This is **not** a
 replacement for the normal type-appearance preview; the latter remains
@@ -1441,14 +1441,14 @@ placement semantics.
 
 ### Second real native View consumer
 
-The standalone `aiverse_modelview` tool has an opt-in
+The standalone `nemi_modelview` tool has an opt-in
 `--provider --no-merge` path for ordinary raw static assets with no
 requested animation clip and no baked-skinning mode. It loads those
 models through its own `render::ModelAssetProvider` instead of the
 legacy raw ownership map. Both the opt-in and legacy paths now submit
 their existing `ModelDraw` (world transform, imported materials,
 variants, team colour and precomputed animation pose) through canonical
-`aiverse::View::submitModel` without a second graph tick.
+`nemi::View::submitModel` without a second graph tick.
 The option intentionally excludes merge and animated-model paths,
 which retain their previous import/motion logic. It is a comparable
 static source inspection path, NOT a blanket switch of all games to a
@@ -1540,9 +1540,9 @@ source-derived approximations, not vendor GPU heap measurements.
 ### Additional real editor render consumer
 
 `apps/editor/SceneRenderable.h` now routes authored
-`SceneRenderable::model` through `aiverse::View::submitModel`
+`SceneRenderable::model` through `nemi::View::submitModel`
 and normal unselected meshes through
-`aiverse::View::submitMesh`. Existing `ModelDraw` transform,
+`nemi::View::submitMesh`. Existing `ModelDraw` transform,
 tint and selected/hovered model outline fields are unchanged.
 Special selected/hovered mesh drawing continues using the
 renderer-specific selection silhouette path; pickable debug
@@ -1644,9 +1644,9 @@ counted once by their resource owner, not multiplied per model.
 
 ### Canonical View selection/outline packets
 
-`aiverse::view::MeshObject` has two additive opt-in fields,
+`nemi::view::MeshObject` has two additive opt-in fields,
 `selectionOutline` and `selectionColor`. When enabled,
-`aiverse::View::submitMesh` forwards the exact legacy selection
+`nemi::View::submitMesh` forwards the exact legacy selection
 silhouette call to `Renderer3D::drawSelectionMesh`; otherwise it
 retains the original ordinary mesh submission (including flags,
 specular and emissive settings). These are genre-independent
@@ -1737,7 +1737,7 @@ const render::ModelDraw&,const render::Camera&,float4 background)`
 accepts *fully authored, borrowed* model packets, including material
 overrides, node-material assignments, geometry policy, team tint,
 variant and optionally already-evaluated pose. It submits through
-the canonical `aiverse::View::submitModel` exactly once and draws
+the canonical `nemi::View::submitModel` exactly once and draws
 the offscreen target using a caller-provided camera and clear colour.
 Existing native raw-model `renderStaticModel` and precomputed-pose
 `renderPose` now delegate to this one generic path, retaining
@@ -1839,7 +1839,7 @@ statistics panel exposes per-scene failed token batches.
 The material-library preview in `game::Portrait::renderMaterial`
 now assembles its existing authored `ModelDraw` (preview shape,
 material override, team and rotation) and submits through
-`Portrait::renderAppearance` / `aiverse::View`, using the same
+`Portrait::renderAppearance` / `nemi::View`, using the same
 camera, clear colour and portrait render targets. The actual
 `view.applyMaterial` authoring still resides in the compatibility
 adapter. This unifies another static preview with native model
@@ -2650,7 +2650,7 @@ See [Stage 118 handoff](agent-handoffs/animation-stage118-gpu-init-rollback-2026
 
 ## Stage 119 — hot reload continuity and orphan-safe RTT fallback
 
-Generic `aiverse::View` still updates one presentation ECS graph
+Generic `nemi::View` still updates one presentation ECS graph
 clock per source. `MotionWeaveSourceBridge` transfers a
 `PlaybackSnapshot` when an authored graph or model changes without
 changing source generation or compatible bone ancestry. The new
@@ -2695,7 +2695,7 @@ sanitizers. [Stage 120 handoff](agent-handoffs/animation-stage120-canvas-gpu-ret
 
 ## Stage 121 — whole-asset LOD, source rig and generic socket attachments
 
-Canonical `aiverse::View` now has opt-in whole-model LOD and socket
+Canonical `nemi::View` now has opt-in whole-model LOD and socket
 attachment composition, independent of FPS/RTS and separate from the
 existing renderer's per-mesh projected-pixel LOD.
 
@@ -2734,7 +2734,7 @@ or performance benchmarks. This source-only stage is not release validated.
 
 ## Stage 122 — explicit visual rig retargeting and prepared-packet frame lifecycle
 
-The canonical `aiverse::View` accepts optional `ModelLod::retarget`
+The canonical `nemi::View` accepts optional `ModelLod::retarget`
 maps from `engine/animation/ModelPoseRetarget.h`. An explicit, target-indexed
 mapping identifies which source animation node drives each visible
 LOD node; -1 preserves that visual node's bind TRS. Visual skeleton
@@ -2767,7 +2767,7 @@ tests, sanitizers or benchmarks. Review [Stage 122 handoff](agent-handoffs/anima
 
 ## Stage 123 — precompiled asset-generation retarget plans for crowds
 
-The genre-neutral `aiverse::View` now supports immutable
+The genre-neutral `nemi::View` now supports immutable
 `CompiledModelPoseRetarget` plans for whole-model visual LODs.
 `compileModelPoseRetarget` verifies authored target-to-source
 node/morph mappings, source/target bind transforms and scales at
@@ -2805,7 +2805,7 @@ Pose into caller-owned output storage and computes target
 previous temporary-return path, actor submissions may reuse
 capacity across a large sequence of retargeted models.
 
-`aiverse::View` now owns one `RetargetScratch` (Pose + mat4
+`nemi::View` now owns one `RetargetScratch` (Pose + mat4
 vector) per presentation View, avoiding a fresh pair of
 temporary vectors per ordinary submit. An RAII busy guard
 handles nested `Renderer3D::drawModel` capture callbacks by
@@ -2831,7 +2831,7 @@ tests, sanitizers or profiling.
 
 ## Stage 125 — bounded CPU Pose retention and global Model generations
 
-`aiverse::View` now bounds *retained* transient Pose/matrix
+`nemi::View` now bounds *retained* transient Pose/matrix
 capacity: 512 KiB per View by default, configurable with
 `setRetargetScratchBudgetBytes` (0 means no retention).
 Large animated models are still drawn at full detail; excess
@@ -3063,7 +3063,7 @@ See [Stage 131 handoff](agent-handoffs/animation-stage131-streaming-cache-read-r
 
 ## Stage 149 — animated identity and LOD publication safety
 
-Generic `aiverse::View::update` requires an immutable animation source Model and a **stable nonzero** `Object::id` whenever `Object::graph` is supplied. It rejects anonymous Graph+Model objects before animation ECS update; graphless model draws, precomputed poses and ordinary meshes remain valid without an ID. The `Object::generation` is logical source identity, independent of `Object::animationModelGeneration` for authored asset publication.
+Generic `nemi::View::update` requires an immutable animation source Model and a **stable nonzero** `Object::id` whenever `Object::graph` is supplied. It rejects anonymous Graph+Model objects before animation ECS update; graphless model draws, precomputed poses and ordinary meshes remain valid without an ID. The `Object::generation` is logical source identity, independent of `Object::animationModelGeneration` for authored asset publication.
 
 The View's per-ID Model LOD hysteresis now invalidates when that source generation/publication changes, the last selected visual LOD model address/visual epoch/threshold changes or the number of LOD levels changes. Source detach via either `forgetSources` or `forgetSourcesForReimport` drops the visual LOD cache entry. Render metadata compares old addresses without dereferencing retired resources. For generic `ModelAttachment` draws, View-generated `persistentId` values incorporate the parent's Model-publication epoch as well as logical identity and index; explicit host-provided IDs are retained. LODs do not start extra animation graph instances or tick a pose source.
 
@@ -3073,7 +3073,7 @@ These are source-level changes; the full authoring/retargeting integration still
 
 ## Stage 150 — exact complete Model LOD revisions and compiled attachment sockets
 
-Generic `aiverse::View` now tracks **all** authored `view::ModelLod` entries for hysteresis invalidation, including currently unselected levels. Comparison-only metadata records each LOD Model address, asset publication generation, threshold and retarget/compiled-plan identity, plus the base Model/source rig and original asset revision. No old Model pointer is dereferenced. An edited LOD or changed hysteresis configuration resets the previous selection; the new revision vector is allocated only when the authored configuration changes. Native hosts should benchmark high-crowd memory/CPU during the final validation pass.
+Generic `nemi::View` now tracks **all** authored `view::ModelLod` entries for hysteresis invalidation, including currently unselected levels. Comparison-only metadata records each LOD Model address, asset publication generation, threshold and retarget/compiled-plan identity, plus the base Model/source rig and original asset revision. No old Model pointer is dereferenced. An edited LOD or changed hysteresis configuration resets the previous selection; the new revision vector is allocated only when the authored configuration changes. Native hosts should benchmark high-crowd memory/CPU during the final validation pass.
 
 For frequently repeated named or indexed child-model sockets, an authoring/import step can call `view::compileModelSocket(*sourceRig, nonzeroPublicationEpoch, "Hand.R", -1)`, retaining a shared immutable `CompiledModelSocket` on each `ModelAttachment::compiledSocket`. `View::submitOne` supplies the current `Object::animationModelGeneration` and checks the compiled binding against that rig, nonzero publication epoch, authored socket name and optional index before using the cached node index. A mismatch skips the attachment instead of silently using an old skeleton's bone. If no compiled socket is provided, earlier runtime name/index composition remains supported. No game-genre logic or additional animation graph evaluation is introduced.
 
@@ -3111,15 +3111,15 @@ Common native projects may use `engine/view/ImportedAttachmentAuthoring.h` to im
 
 ## Stage 154 — ModelView imported attachment authoring consumer
 
-The existing native `aiverse_modelview` application now integrates the generic `ImportedAttachmentAuthoring` API, rather than only leaving attachment authoring as an unused library helper. It can load a real static child Model on a named source socket through `--attach child.glb@SocketName`, read/write `--attachments-file file.json`, and manage the layout through an Attachments window (toggle, attach, detach, rebuild, save). Parent and child Models live in the SAME generic `ModelAssetProvider` cache. New authored configurations are compiled at the next Device-owner preframe boundary, preserving the previous compiled layout if a new imported child/socket is invalid. The parent Animator computes pose once; `ImportedAttachmentAuthoring::prepare(...,HostPrecomputed)` gets per-model CPU read leases, and `View::submitOne` draws its socket children without ticking another AnimationGraph.
+The existing native `nemi_modelview` application now integrates the generic `ImportedAttachmentAuthoring` API, rather than only leaving attachment authoring as an unused library helper. It can load a real static child Model on a named source socket through `--attach child.glb@SocketName`, read/write `--attachments-file file.json`, and manage the layout through an Attachments window (toggle, attach, detach, rebuild, save). Parent and child Models live in the SAME generic `ModelAssetProvider` cache. New authored configurations are compiled at the next Device-owner preframe boundary, preserving the previous compiled layout if a new imported child/socket is invalid. The parent Animator computes pose once; `ImportedAttachmentAuthoring::prepare(...,HostPrecomputed)` gets per-model CPU read leases, and `View::submitOne` draws its socket children without ticking another AnimationGraph.
 
-Note: **Detach** removes a child from the authored layout but leaves its Model resident in the provider cache until normal retirement/shutdown. Rebuild uses current cached Models; it does not re-read changed child file bytes, since proper source-file hot reimport must coordinate CPU and GPU barriers. AIVERSE Studio Modeling/AnimationEditor previews are still separate owners and have NOT been integrated. Source code and limitations: [Stage 154 handoff](agent-handoffs/animation-stage154-modelview-attachment-workflow-2026-11-19.md); user workflow: [ModelView attachments](modelview-attachments.md). Actual native compiler/CTest/Metal/GLES/Vulkan/visual parity/sanitizer/perf **NOT RUN**.
+Note: **Detach** removes a child from the authored layout but leaves its Model resident in the provider cache until normal retirement/shutdown. Rebuild uses current cached Models; it does not re-read changed child file bytes, since proper source-file hot reimport must coordinate CPU and GPU barriers. Nemi Studio Modeling/AnimationEditor previews are still separate owners and have NOT been integrated. Source code and limitations: [Stage 154 handoff](agent-handoffs/animation-stage154-modelview-attachment-workflow-2026-11-19.md); user workflow: [ModelView attachments](modelview-attachments.md). Actual native compiler/CTest/Metal/GLES/Vulkan/visual parity/sanitizer/perf **NOT RUN**.
 
 
 
 ## Stage 155 — Studio attachment editor with staged on-disk Model reimport
 
-The generic `ImportedAttachmentAuthoring` system is now used from a **real AIVERSE Studio attachment authoring window** (`apps/editor/windows/AttachmentAuthoringWindow.cpp`). The native window registers automatically with the Editor's window registry in the Look workspace. It can edit a project-relative parent Model and child Model/socket list, toggle/Detach entries, Load/Save JSON and explicitly **Reimport & Publish**. Modeling and AnimationGraph toolbars can open it via **Attachments**, without sharing their directly-owned GPU Model pointers or starting another animation evaluator.
+The generic `ImportedAttachmentAuthoring` system is now used from a **real Nemi Studio attachment authoring window** (`apps/editor/windows/AttachmentAuthoringWindow.cpp`). The native window registers automatically with the Editor's window registry in the Look workspace. It can edit a project-relative parent Model and child Model/socket list, toggle/Detach entries, Load/Save JSON and explicitly **Reimport & Publish**. Modeling and AnimationGraph toolbars can open it via **Attachments**, without sharing their directly-owned GPU Model pointers or starting another animation evaluator.
 
 Each Studio publication first imports the entire source and child set into a new, separate `ModelAssetProvider`/ModelResourceCache bound to the current Editor GPU Device generation. This is a real file reread and compiled socket validation; failed import or socket validation retains the last-good published session. A **full GPU idle proof** is deliberately required before replacing the old provider and retiring its GPU handles. This is conservative **blocking** authoring; the existing provider and file-backed JSON metadata do NOT implement in-viewport 3D attachment visualization or deferred nonblocking hot reload yet. Nonproven GPU resources are deliberately held alive instead of freed; investigate with the eventual fence fault-injection tests.
 
@@ -3130,7 +3130,7 @@ There is no gameplay/genre logic in the new shared code; the studio editor is on
 
 The Studio `MotionWeave — Attachments` tab now renders the real compiled
 source/child Models using its own `Viewport`, `Renderer3D`,
-`ImportedAttachmentAuthoring::prepare` and generic `aiverse::View::submitOne`.
+`ImportedAttachmentAuthoring::prepare` and generic `nemi::View::submitOne`.
 A transient preview pose is evaluated from the source Model's first imported
 clip (or bind pose) and submitted as `AnimationOwner::HostPrecomputed`,
 without registering another graph writer. Owner-thread parent/child
@@ -3149,7 +3149,7 @@ GPU-fence failure injection, sanitizers and performance.
 
 ## Stage 157 — ModelView atomic on-disk parent + child Model hot reload
 
-The native `aiverse_modelview` example can now re-read the **actual source and child Model files** into a newly owned ModelAssetProvider, re-create each old parent Animator against the new Model (matching clip by exact name and optionally preserving normalized phase), publish a fresh AppearanceAssetRegistry and compile all named attachment sockets before switching the visible Scene generation. Invalid Model import/GPU upload/retarget/bone/socket refuses the candidate and leaves prior live source+attachment draw layout unchanged. The generic View still consumes a precomputed pose with `AnimationOwner::HostPrecomputed`; it does not evaluate the same graph twice.
+The native `nemi_modelview` example can now re-read the **actual source and child Model files** into a newly owned ModelAssetProvider, re-create each old parent Animator against the new Model (matching clip by exact name and optionally preserving normalized phase), publish a fresh AppearanceAssetRegistry and compile all named attachment sockets before switching the visible Scene generation. Invalid Model import/GPU upload/retarget/bone/socket refuses the candidate and leaves prior live source+attachment draw layout unchanged. The generic View still consumes a precomputed pose with `AnimationOwner::HostPrecomputed`; it does not evaluate the same graph twice.
 
 The ModelView Attachments window has **Reload model files** (unlike cached-layout **Rebuild**) and optional **Watch source files**. CLI `--watch-model-files` polls parent/enabled child file modification times about once per second and schedules reload on the NEXT render-owner pre-Device-frame boundary. Old parent instances/Animators, appearance metadata and provider GPU resources are retained in a whole-generation queue until an explicit GPU-idle proof, capped by advisory 8 generations. On no GPU completion it intentionally quarantines GPU owners rather than freeing them; a true per-provider async GPU fence solution is still missing. See [Stage 157 handoff](agent-handoffs/animation-stage157-modelview-atomic-model-file-reimport-2026-11-20.md) and [ModelView guide](modelview-attachments.md). **NOT RUN:** native compile/CTest, real Metal/Vulkan/GLES rendering, file watcher/manual reload visual tests, sanitizer and high-crowd performance.
 
@@ -3164,11 +3164,11 @@ ModelView now reads/writes this complete JSON and can open `--attachments-file f
 
 ## Stage 159 — ECS scene instance identity for genre-neutral static attachments
 
-Generic `engine/view/EcsAttachmentScene.h` builds real **presentation ECS Entities** for source-neutral attachment scene/prefab documents. Parent is an existing host-owned `aiverse::Entity` in an isolated presentation `World`; `SceneAttachmentRootComponent` stores publication generation and instance revision, and `SceneAttachmentChildComponent` stores each child Entity's parent, authored slot, model source, named socket, visibility and complete affine matrices. Disabled children still exist for authoring/restore bookkeeping, but do not import/draw. Runtime source/child compiled Models are owned by the host's ModelAssetProvider, not stored as ECS or GPU serialization.
+Generic `engine/view/EcsAttachmentScene.h` builds real **presentation ECS Entities** for source-neutral attachment scene/prefab documents. Parent is an existing host-owned `nemi::Entity` in an isolated presentation `World`; `SceneAttachmentRootComponent` stores publication generation and instance revision, and `SceneAttachmentChildComponent` stores each child Entity's parent, authored slot, model source, named socket, visibility and complete affine matrices. Disabled children still exist for authoring/restore bookkeeping, but do not import/draw. Runtime source/child compiled Models are owned by the host's ModelAssetProvider, not stored as ECS or GPU serialization.
 
 `EcsAttachmentScene::publish` preflights the complete layout and all enabled child appearance/ModelReadLease/socket bindings before allocating any World entities, commits the source's root as the last ECS write, then destroys only old owned child entities. `save/restore` roundtrip the exact pointer-free Stage 158 AttachmentLayout document and rehydrate fresh Entity generation handles; `forget` removes only exact parent/instance-revision child handles, never a parent owned by another scene. `valid/prepare` check all generations, bound source publication and child authored state before handing a graphless HostPrecomputed packet to generic View — no second animation writer.
 
-AIVERSE Studio's attachment authoring/3D preview now USES this presentation World and bridge for real child creation, reimport and deletion. **Excluded:** the separate `engine/scene` SceneLoadCoordinator isn't in this animation branch and automatic native game-scene activation/unload isn't wired; do not claim authoritative ECS save/load or animated child Graph integration. See [Stage 159 handoff](agent-handoffs/animation-stage159-presentation-ecs-attachment-prefab-restore-2026-11-20.md). **NOT RUN:** C++/CMake/CTest, actual Studio/Metal/Vulkan/GLES, sanitizer or high-crowd resource tests.
+Nemi Studio's attachment authoring/3D preview now USES this presentation World and bridge for real child creation, reimport and deletion. **Excluded:** the separate `engine/scene` SceneLoadCoordinator isn't in this animation branch and automatic native game-scene activation/unload isn't wired; do not claim authoritative ECS save/load or animated child Graph integration. See [Stage 159 handoff](agent-handoffs/animation-stage159-presentation-ecs-attachment-prefab-restore-2026-11-20.md). **NOT RUN:** C++/CMake/CTest, actual Studio/Metal/Vulkan/GLES, sanitizer or high-crowd resource tests.
 
 
 

@@ -18,7 +18,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct ModelUploadSlices {
     size_t nextImage = 0;
@@ -70,4 +70,4 @@ struct ModelUploadSlices {
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

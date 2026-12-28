@@ -8,9 +8,9 @@
 #include <map>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::livepatch;
-using namespace aiverse::fx;
+using namespace nemi;
+using namespace nemi::livepatch;
+using namespace nemi::fx;
 
 namespace {
 int failures = 0;

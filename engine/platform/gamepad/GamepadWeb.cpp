@@ -4,10 +4,10 @@
 
 #include <emscripten.h>
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 namespace {
 // out: 4 pads x (connected, 17 buttons, 4 axes) floats
-EM_JS(int, aiverse_web_gamepads, (float* out), {
+EM_JS(int, nemi_web_gamepads, (float* out), {
     var pads = navigator.getGamepads ? navigator.getGamepads() : [];
     var n = 0;
     for (var i = 0; i < 4; i++) {
@@ -24,7 +24,7 @@ EM_JS(int, aiverse_web_gamepads, (float* out), {
 
 void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) {
     float raw[kMaxGamepads * 22] = {};
-    aiverse_web_gamepads(raw);
+    nemi_web_gamepads(raw);
     static const PadButton kMap[17] = {PadButton::A, PadButton::B, PadButton::X, PadButton::Y, PadButton::LB, PadButton::RB,
                                        PadButton::Count, PadButton::Count,   // 6, 7: triggers (axes below)
                                        PadButton::Back, PadButton::Start, PadButton::LStick, PadButton::RStick,
@@ -43,4 +43,4 @@ void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) {
     }
 }
 
-} // namespace aiverse::platform::detail
+} // namespace nemi::platform::detail

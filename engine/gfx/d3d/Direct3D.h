@@ -10,7 +10,7 @@ struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct IDirect3DDevice9;
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 class Device;
 enum class Direct3DVersion { D3D9, D3D11 };
 class Direct3DTarget {

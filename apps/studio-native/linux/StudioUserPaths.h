@@ -4,9 +4,9 @@
 #include <filesystem>
 #include <string>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline std::filesystem::path studioLastProjectFile() {
-    return std::filesystem::path(g_get_user_config_dir()) / "AIVERSE" / "Studio" / "last-project";
+    return std::filesystem::path(g_get_user_config_dir()) / "Nemi" / "Studio" / "last-project";
 }
 
 inline void storeStudioLastProject(const std::string& path) {

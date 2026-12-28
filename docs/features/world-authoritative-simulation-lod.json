@@ -9,7 +9,7 @@
     "docs/region-entity-ledger.md",
     "engine/actor/ActorBots.cpp",
     "engine/mechanics/world/SimulationLod.h",
-    "skills/world/aiverse-region-lifecycle/SKILL.md",
+    "skills/world/nemi-region-lifecycle/SKILL.md",
     "tests/world/actor_region_lifecycle_test.cpp",
     "tests/world/world_persistence_mcp_test.py",
     "docs/agent-handoffs/roadmap-world-2026-12-03.md"
@@ -46,7 +46,7 @@
       "status": "pass",
       "note": "Use the documented observer lifecycle.",
       "evidence": [
-        "skills/world/aiverse-region-lifecycle/SKILL.md"
+        "skills/world/nemi-region-lifecycle/SKILL.md"
       ]
     },
     "mcp": {
@@ -149,7 +149,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-region-lifecycle"
+      "nemi-region-lifecycle"
     ],
     "mcp_tools": [
       "world_simulation_lod_get",

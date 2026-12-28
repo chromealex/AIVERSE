@@ -27,7 +27,7 @@
 #include "Renderer3DModelDetails.h"
 #include "Renderer3DModelStrata.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 using namespace model_detail;
 
 static_assert(sizeof(macro::AppearanceGpuParams)==gfx::gpuIcbMacroUniformBytes(1));
@@ -41,7 +41,7 @@ bool Renderer3D::canSubmitStrataGpuPacket(const ModelItem& strataItem,
         const GpuIndexedSelectionPacket& packet,int phase) const {
     if(!dev_||!packet.valid())return false;
     if(packet.spatialBatch){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
         if(phase!=1||packet.pass!=GpuIndexedPass::MainOpaque||auxiliaryModelPass_||
            sunShadow_.quality_!=ShadowQuality::Off||!packet.selector||!strataItem.model||
            packet.allowSpotShadow||packet.allowReflection)return false;
@@ -368,7 +368,7 @@ bool StrataIcbProbePass::queue(Renderer3D& r, strata::StrataMetalIcbProbe& probe
         const strata::GpuSceneInstance& instance,const strata::GpuPassConfig& pass,
         const strata::GpuSelectionSubmission& selection,bool selectionVerified,
         bool rasterVerified,bool costVerified){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!selectionVerified||!rasterVerified||!costVerified||!r.dev_||
        strataMetalIcbRequests_.size()>=strata::kMetalIcbMaxRoster||r.submissions_.modelSubmissionMainEncoded()||
        r.dev_->info().backend!=gfx::Backend::Metal||!r.dev_->supportsGpuEncodedIcb()||
@@ -401,7 +401,7 @@ bool StrataIcbProbePass::queue(Renderer3D& r, strata::StrataMetalIcbProbe& probe
 }
 
 strata::StrataMetalRendererRequest* StrataIcbProbePass::find(uint32_t item)const{
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     for(const auto& q:strataMetalIcbRequests_)if(q->item==item)return q.get();
 #else
     (void)item;
@@ -410,7 +410,7 @@ strata::StrataMetalRendererRequest* StrataIcbProbePass::find(uint32_t item)const
 }
 
 bool StrataIcbProbePass::itemEligible(const Renderer3D& r, uint32_t item,const strata::StrataMetalRendererRequest& q)const{
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!r.dev_||!r.dev_->gpuHealthy()||
        !r.dev_->supportsGpuEncodedIcb()||r.dev_->info().backend!=gfx::Backend::Metal||
        item!=q.item||item>=r.modelItems_.size()||r.modelItems_.size()!=q.rosterSize||
@@ -450,7 +450,7 @@ bool StrataIcbProbePass::itemEligible(const Renderer3D& r, uint32_t item,const s
 }
 
 bool StrataIcbProbePass::prepare(Renderer3D& r){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     bool any=false;
     for(const auto& request:strataMetalIcbRequests_){
         auto& q=*request;
@@ -472,7 +472,7 @@ bool StrataIcbProbePass::prepare(Renderer3D& r){
 }
 
 bool StrataIcbProbePass::submit(Renderer3D& r, uint32_t item,int phase){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(phase!=1||!r.geometryMainView_||r.auxiliaryModelPass_)return false;
     auto* request=find(item);
     if(!request)return false;
@@ -543,14 +543,14 @@ void GpuModelDraws::prepare(Renderer3D& r) {
         const auto on=[](const char* name){
             const char* flag=std::getenv(name);return flag&&std::strcmp(flag,"1")==0;
         };
-        if(!on("AIVERSE_SPATIUM_METAL_MIXED_GENERIC")||
-           !on("AIVERSE_GPU_ENCODED_ICB")||!GpuDrawPolicy::current().explicitAuthored||
-           gpuHiZEnabled_||on("AIVERSE_BATCH_AUTO")||on("AIVERSE_GPU_ICB_ADAPTIVE")||
-           on("AIVERSE_ADAPTIVE_DRAW_GROUPS")||
+        if(!on("NEMI_SPATIUM_METAL_MIXED_GENERIC")||
+           !on("NEMI_GPU_ENCODED_ICB")||!GpuDrawPolicy::current().explicitAuthored||
+           gpuHiZEnabled_||on("NEMI_BATCH_AUTO")||on("NEMI_GPU_ICB_ADAPTIVE")||
+           on("NEMI_ADAPTIVE_DRAW_GROUPS")||
            std::any_of(r.modelItems_.begin(),r.modelItems_.end(),[](const ModelItem& it){
                return it.gpuLodAvailable||it.gpuLodFadeWidth>0;
            }))return;
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
         for(const auto& q:r.strataProbe_.strataMetalIcbRequests())spatialReserved.reserve(q->item);
 #endif
     }
@@ -561,7 +561,7 @@ void GpuModelDraws::prepare(Renderer3D& r) {
     // Feedback from the previous completed pass, sampled before counters reset.
     // This is CPU submission feedback, not measured GPU busy-time.
     static const bool autoBatch = [] {
-        const char* flag = std::getenv("AIVERSE_BATCH_AUTO");
+        const char* flag = std::getenv("NEMI_BATCH_AUTO");
         return flag && std::strcmp(flag, "1") == 0;
     }();
     if (r.modelEnvironment_.valid() || r.reflectionProbesBound() || !gpuAuthoredDrawEnabled_ ||
@@ -571,11 +571,11 @@ void GpuModelDraws::prepare(Renderer3D& r) {
     // ICB but covered very few unit objects. Rigid non-static primitives can
     // use the same code: draw records and uniforms are refreshed each frame.
     static const bool includeRigidDynamic = [] {
-        const char* value = std::getenv("AIVERSE_GPU_ICB_RIGID");
+        const char* value = std::getenv("NEMI_GPU_ICB_RIGID");
         return value && std::strcmp(value, "1") == 0;
     }();
     static const bool graphIcbEnabled=[] {
-        const char* flag=std::getenv("AIVERSE_EXPERIMENTAL_ICB_SHADER_GRAPH");
+        const char* flag=std::getenv("NEMI_EXPERIMENTAL_ICB_SHADER_GRAPH");
         return flag && std::strcmp(flag,"1")==0;
     }();
     const bool automatic=!GpuDrawPolicy::current().explicitAuthored;
@@ -646,7 +646,7 @@ void GpuModelDraws::prepare(Renderer3D& r) {
     // exact equivalence and command encoding observe the SAME VT domain.
     // Revision changes between frames invalidate GPU batch signatures.
     static const bool gpuIcb = [] {
-        const char* flag = std::getenv("AIVERSE_GPU_ENCODED_ICB");
+        const char* flag = std::getenv("NEMI_GPU_ENCODED_ICB");
         return flag && std::strcmp(flag, "1") == 0;
     }();
     const size_t vtCount=gpuIcb || r.modelVirtualTextureResolver_ ? r.modelItems_.size() : 0;
@@ -675,9 +675,9 @@ void GpuModelDraws::prepare(Renderer3D& r) {
     // same GPU-equivalent non-graph material. It requires the actual
     // per-command Metal fragment ABI, never the ordinary homogeneous ICB.
     static const bool mixedVtGroups = [] {
-        const char* mixed = std::getenv("AIVERSE_EXPERIMENTAL_ICB_MIXED_VT");
+        const char* mixed = std::getenv("NEMI_EXPERIMENTAL_ICB_MIXED_VT");
         const char* perCommand =
-            std::getenv("AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT");
+            std::getenv("NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT");
         return mixed && std::strcmp(mixed,"1")==0 &&
                perCommand && std::strcmp(perCommand,"1")==0;
     }();
@@ -685,13 +685,13 @@ void GpuModelDraws::prepare(Renderer3D& r) {
     // materials. A separate VT flag remains mandatory for virtual
     // materials. Source Shader Graph/alpha blending is still excluded.
     static const bool mixedPbrGroups = [] {
-        const char* mixed=std::getenv("AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR");
-        const char* command=std::getenv("AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR");
+        const char* mixed=std::getenv("NEMI_EXPERIMENTAL_ICB_MIXED_PBR");
+        const char* command=std::getenv("NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR");
         return mixed && std::strcmp(mixed,"1")==0 &&
                command && std::strcmp(command,"1")==0;
     }();
     static const bool pbrVtAvailable=[] {
-        const char* command=std::getenv("AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT");
+        const char* command=std::getenv("NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT");
         return command && std::strcmp(command,"1")==0;
     }();
     const auto mayMixPbr = [&](uint32_t index) {
@@ -750,15 +750,15 @@ void GpuModelDraws::prepare(Renderer3D& r) {
     // broadening group equivalence yet. It is OFF by default, and
     // heterogeneous VT grouping is a separately gated feature stage.
     static const bool perCommandVt = [] {
-        const char* flag = std::getenv("AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_VT");
+        const char* flag = std::getenv("NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT");
         return flag && std::strcmp(flag,"1")==0;
     }();
     static const bool adaptiveGpuIcb = [] {
-        const char* flag = std::getenv("AIVERSE_GPU_ICB_ADAPTIVE");
+        const char* flag = std::getenv("NEMI_GPU_ICB_ADAPTIVE");
         return flag && std::strcmp(flag, "1") == 0;
     }() || autoBatch;
     static const uint32_t minGpuIcbCommands = [] {
-        const char* raw = std::getenv("AIVERSE_GPU_ICB_MIN_COMMANDS");
+        const char* raw = std::getenv("NEMI_GPU_ICB_MIN_COMMANDS");
         if (!raw || !*raw) return 2u;
         char* end = nullptr;
         const long value = std::strtol(raw, &end, 10);
@@ -1012,7 +1012,7 @@ void GpuModelDraws::prepare(Renderer3D& r) {
     // The previous implementation always ran compute even if adaptive policy
     // selected zero ICB groups, wasting work for the CPU fallback.
     static const bool groupAdaptive = [] {
-        const char* flag = std::getenv("AIVERSE_ADAPTIVE_DRAW_GROUPS");
+        const char* flag = std::getenv("NEMI_ADAPTIVE_DRAW_GROUPS");
         return flag && std::strcmp(flag, "1") == 0;
     }();
     // Reuse a tiny CPU scratch array instead of allocating an unordered_set
@@ -1071,8 +1071,8 @@ void GpuModelDraws::prepare(Renderer3D& r) {
             // Preparation precedes PRISMA scene admission. Populate the
             // otherwise-unused lod.z lane only for bounded opt-in views;
             // ordinary non-palette GPU shaders never consume this lane.
-            const char* receiverFlag=std::getenv("AIVERSE_MACRO_TEMPORAL_RECEIVERS");
-            const char* mrtFlag=std::getenv("AIVERSE_MACRO_TEMPORAL_MRT");
+            const char* receiverFlag=std::getenv("NEMI_MACRO_TEMPORAL_RECEIVERS");
+            const char* mrtFlag=std::getenv("NEMI_MACRO_TEMPORAL_MRT");
             const bool receiverOwners=receiverFlag&&std::strcmp(receiverFlag,"1")==0&&
                 mrtFlag&&std::strcmp(mrtFlag,"1")==0&&
                 macro::temporalReceiverBudget(r.sceneW_,r.sceneH_,r.modelItems_.size());
@@ -1289,7 +1289,7 @@ void GpuModelDraws::prepare(Renderer3D& r) {
 
 void Renderer3D::prepareStrataAuxiliaryGpuPackets(
         GpuIndexedPass pass,const mat4& projection,int width,int height) {
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!dev_ || !dev_->gpuHealthy() ||
        dev_->info().backend!=gfx::Backend::Vulkan ||
        !dev_->supportsCompute() || !dev_->supportsMultiDrawIndirect() ||
@@ -1406,4 +1406,4 @@ void GpuModelDraws::shutdown(gfx::Device& dev) {
     gpuModelCommands_.release(dev);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

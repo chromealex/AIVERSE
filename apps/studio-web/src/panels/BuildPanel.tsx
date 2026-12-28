@@ -93,7 +93,7 @@ function PackageLimit({field, original, inherited, disabled, save}: {
   </StudioField>;
 }
 
-/** Publish: package the open game for a platform with aiversebuild (background run, streamed log). */
+/** Publish: package the open game for a platform with nemibuild (background run, streamed log). */
 type LicenceReport={ok:boolean;blocked:boolean;count:number;issues:string[]};
 function AssetLicences({project}:{project:string}) {
   const [report,setReport]=useState<LicenceReport>();
@@ -126,7 +126,7 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
     const saved = window.localStorage.getItem('aiverse.studio.build.target');
     if (saved) return saved;
     if (/^Win/i.test(navigator.platform)) return 'windows';
-    return window.__aiverseLinux || /Linux/i.test(navigator.platform) ? 'linux' : 'macos';
+    return window.__nemiLinux || /Linux/i.test(navigator.platform) ? 'linux' : 'macos';
   });
   const [config, setConfig] = useState<'Release' | 'Debug'>('Release');
   // Debug MARKUP (Send to Agent) and "install and run on the phone": together the phone pairs with the agent itself.
@@ -176,7 +176,7 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
   // Saved project history can change manifest identity without changing the project path.
   useEffect(() => { if (snapshot?.project.historyVersion) void refreshInfo(); }, [snapshot?.project.historyVersion, refreshInfo]);
 
-  // Toolchain of the selected platform (aiversebuild --check-toolchain, about a second).
+  // Toolchain of the selected platform (nemibuild --check-toolchain, about a second).
   useEffect(() => {
     if (!projectPath || !info?.toolFound) { setToolchain(null); return; }
     let live = true;
@@ -372,8 +372,8 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
     </aside>
     <section className="build__main" aria-label="Build status">
       {(error||transcriptError) && <StudioAlert tone="danger">{error || transcriptError}{error && <button type="button" className="build__dismiss" aria-label="Dismiss" onClick={() => setError('')}>×</button>}</StudioAlert>}
-      {info && !info.toolFound && <StudioAlert tone="danger" title="aiversebuild not found">
-        The packager is built with Studio (CMake target aiversebuild). Rebuild Studio, or set AIVERSE_BUILD_TOOL.</StudioAlert>}
+      {info && !info.toolFound && <StudioAlert tone="danger" title="nemibuild not found">
+        The packager is built with Studio (CMake target nemibuild). Rebuild Studio, or set NEMI_BUILD_TOOL.</StudioAlert>}
       {info?.dirty && <StudioAlert tone="warning" title="Unsaved changes">A build packs the files on disk.
         <StudioButton size="sm" onClick={() => void save()}><Save size={13}/>Save and continue</StudioButton></StudioAlert>}
       <div className={'build__status build__status--' + phase} role="status">

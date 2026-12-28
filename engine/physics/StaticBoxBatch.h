@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::physics {
+namespace nemi::physics {
 struct StaticBoxInput {
     std::array<double,3> centerM{}, halfExtentsM{};
     StaticBoxAxes axes=kStaticBoxIdentity; // local basis vectors, Y-up world
@@ -111,4 +111,4 @@ private:
     Backend backend_;
     std::vector<std::uint32_t> handles_;
 };
-} // namespace aiverse::physics
+} // namespace nemi::physics

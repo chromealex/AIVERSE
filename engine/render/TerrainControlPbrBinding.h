@@ -10,7 +10,7 @@
 #include <functional>
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TerrainControlPhaseKey {
     int64_t originXcm=0,originZcm=0;
     std::array<uint32_t,32> repeats{};
@@ -310,4 +310,4 @@ inline void bindTerrainControlPbr(gfx::Device& d,const TerrainControlPbrView& p,
 inline void bindTerrainControlMacroAppearance(gfx::Device& d,const TerrainControlPbrView& p) {
     if(p.macroAppearance)d.setUniforms(5,&*p.macroAppearance,sizeof(TerrainControlMacroGpuUniforms));
 }
-} // namespace aiverse::render
+} // namespace nemi::render

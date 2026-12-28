@@ -61,8 +61,8 @@ jobs:
     env:
       EGL_PLATFORM: surfaceless
       LIBGL_ALWAYS_SOFTWARE: '1'
-      AIVERSE_NEREID_GLES_JOBS: '3'
-      AIVERSE_NEREID_GLES_BUILD_DIR: build/nereid-gles-capture
+      NEMI_NEREID_GLES_JOBS: '3'
+      NEMI_NEREID_GLES_BUILD_DIR: build/nereid-gles-capture
     steps:
       - uses: actions/checkout@v4
         with:

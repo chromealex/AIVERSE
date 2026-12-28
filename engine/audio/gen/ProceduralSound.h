@@ -16,11 +16,11 @@
 #include <memory>
 #include <string>
 
-namespace aiverse {
+namespace nemi {
 class Json;
 }
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 inline constexpr int kEffectSampleRate = 44100;
 inline constexpr int kMusicSampleRate = 32000;
@@ -58,4 +58,4 @@ Json soundRequestToJson(const SoundRequest& r, const std::string& provider = {})
 // value has none, so a description gives the same sound in every build.
 SoundResult generateForBank(const Json& spec, SoundKind kind, const std::string& name, std::string& error);
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

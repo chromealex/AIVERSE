@@ -9,12 +9,12 @@
 
 #include "engine/splash/SplashScreen.h"
 
-namespace aiverse::splash {
+namespace nemi::splash {
 
 class Boot {
 public:
     // Full: the whole screen (minimum time, skippable). LoadingOnly: leave as soon as loading is done (tests,
-    // screenshots, --map runs). Off: no screen, every step runs inside init (AIVERSE_SPLASH=off).
+    // screenshots, --map runs). Off: no screen, every step runs inside init (NEMI_SPLASH=off).
     enum class Mode { Full, LoadingOnly, Off };
     struct Hooks {
         int steps = 1;                                                  // load steps, one per frame after the first
@@ -64,4 +64,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::splash
+} // namespace nemi::splash

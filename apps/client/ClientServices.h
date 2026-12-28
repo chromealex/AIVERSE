@@ -7,7 +7,7 @@
 
 struct lua_State;
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class ClientServices {
 public:
@@ -21,4 +21,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

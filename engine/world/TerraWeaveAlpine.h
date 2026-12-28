@@ -2,7 +2,7 @@
 #pragma once
 #include "engine/world/TerraWeave.h"
 #include "engine/core/Fixed.h"
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 enum class AlpineMorphology : uint8_t { LegacyCone=0, RidgedMassif=1, CraggedMassif=2 };
 struct AlpinePeak {
     int64_t xCm=0,zCm=0;
@@ -67,4 +67,4 @@ inline int32_t alpineHeightCm(const TerrainSettings& terrain,
     if(valleyHalfWidthCm){const int64_t t=std::clamp<int64_t>((std::abs(x)-valleyHalfWidthCm)*65536/valleyBlendCm,0,65536);const auto blend=t*t/65536*(196608-2*t)/65536;mountain=mountain*blend/65536;}
     return int32_t(std::clamp<int64_t>(int64_t(heightAtCm(terrain,x,z))+mountain,-1000000,1000000));
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

@@ -3,7 +3,7 @@
 #include <array>
 #include <string>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 // The optional VividActors skin contains eight bundles with six head-local
 // samples. Only the private presentation pose is changed, never animation ECS.
 class ActorHair {
@@ -54,4 +54,4 @@ public:
         return true;
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

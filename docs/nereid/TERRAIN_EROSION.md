@@ -1,7 +1,7 @@
 # NEREID ↔ TerraWeave — shore erosion, earthworks, roots and plant lifecycle
 
 Status: **source implemented on \`feature/terraweave\`, native compilation/runtime QA pending**.
-NEREID is the **only** AIVERSE water solver. TerraWeave does not duplicate
+NEREID is the **only** Nemi water solver. TerraWeave does not duplicate
 WaterBody, currents, confluence, cascade, underwater, rendering or PHYSIS wind.
 
 ## Ownership

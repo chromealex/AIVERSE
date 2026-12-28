@@ -2,7 +2,7 @@
 #include "BakeScene.h"
 #include <map>
 
-namespace aiverse::bake {
+namespace nemi::bake {
 // Everything a bake needs, copied on the main thread (the job never touches the editor).
 struct CapturedBake {
     struct Draw {
@@ -44,4 +44,4 @@ struct CapturedBakeResult {
 
 CapturedBakeResult runCapturedBake(const CapturedBake& input, const ReadFn& read,
                                    const WriteFn& write, const ProgressFn& progress);
-} // namespace aiverse::bake
+} // namespace nemi::bake

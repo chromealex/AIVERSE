@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::series {
+namespace nemi::series {
 
 enum class Quality { Missing, Recorded, Interpolated };
 // `exact` is the exact Q16 integer of the recording format (AITS1). In the float numeric mode a
@@ -149,4 +149,4 @@ private:
     std::vector<Channel> channels_;
     size_t total_ = 0;
 };
-} // namespace aiverse::series
+} // namespace nemi::series

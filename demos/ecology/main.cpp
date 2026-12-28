@@ -1,13 +1,13 @@
 // TerraWeave ecology in 3D: EVOLVE decides who lives, sprouts and dies on an ECS World, the engine's renderer draws the plot.
-#include "aiverselib/world/EvolvePlanetForestEcology.h"
+#include "nemilib/world/EvolvePlanetForestEcology.h"
 #include "demos/shared/Stage.h"
 #include "engine/render/TerraWeaveGrownTreeModel.h"
 #include "engine/render/TerraWeaveVertexWind.h"
 #include "engine/world/TerraWeaveGrassTuft.h"
 #include <cinttypes>
 
-using namespace aiverse;
-using namespace aiverse::terraweave;
+using namespace nemi;
+using namespace nemi::terraweave;
 using demo::require;
 using render::float3;
 using render::float4;
@@ -257,4 +257,4 @@ DEMO_API const char* snapshot() {
 }
 DEMO_API void control(int device, int widget, float value) { command(device, widget, value); }
 DEMO_API void cancelInput() { stage.cancelInput(); }
-int aiverseMain(int argc, char** argv) { return demo::run(stage, "AIVERSE · Ecology", {init, frame, command}, argc, argv); }
+int nemiMain(int argc, char** argv) { return demo::run(stage, "Nemi · Ecology", {init, frame, command}, argc, argv); }

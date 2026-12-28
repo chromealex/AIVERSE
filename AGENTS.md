@@ -1,14 +1,14 @@
-# AIVERSE
+# Nemi
 
-Using the engine externally? Start [here](docs/agents/using-aiverse.md).
+Using the engine externally? Start [here](docs/agents/using-nemi.md).
 
 **Privacy overrides examples.** Never expose local paths, drives, mounts, accounts or private layouts anywhere. Use repo paths, URLs or unexpanded variables. Before sharing, committing or publishing, scan diffs, captures, generated files, binaries and archives including metadata. Fix at source, regenerate and recheck. Never quote leaks.
 
-Before edits read this file, then the binding [feature contract](docs/agents/feature-contract.md), [workflow skill](skills/workflow/aiverse-new-feature/SKILL.md), [architecture](docs/agents/contracts/architecture-common.md), [Git](docs/agents/contracts/workflow-parallel.md), [build](docs/agents/contracts/build-testing.md), [release](docs/agents/contracts/release-site.md), applicable rules below and latest handoff. Cross-system work starts with `skills/workflow/aiverse-orchestrator/SKILL.md` and catalog search.
+Before edits read this file, then the binding [feature contract](docs/agents/feature-contract.md), [workflow skill](skills/workflow/nemi-new-feature/SKILL.md), [architecture](docs/agents/contracts/architecture-common.md), [Git](docs/agents/contracts/workflow-parallel.md), [build](docs/agents/contracts/build-testing.md), [release](docs/agents/contracts/release-site.md), applicable rules below and latest handoff. Cross-system work starts with `skills/workflow/nemi-orchestrator/SKILL.md` and catalog search.
 
-- Own branch/worktree from synced target. Take and hand back copies with [aiverse-work-copies](skills/workflow/aiverse-work-copies/SKILL.md); reading needs no copy. Branch from `origin/X.Y.Z` for releases and target `X.Y.Z`. Only MAIN integrates versions, tags and publishes releases. Preserve others’ work, never force-push or prune others’ trees. Finish or hand back work before exceeding five active areas.
+- Own branch/worktree from synced target. Take and hand back copies with [nemi-work-copies](skills/workflow/nemi-work-copies/SKILL.md); reading needs no copy. Branch from `origin/X.Y.Z` for releases and target `X.Y.Z`. Only MAIN integrates versions, tags and publishes releases. Preserve others’ work, never force-push or prune others’ trees. Finish or hand back work before exceeding five active areas.
 - Reuse shared owners. No genre splits or parallel solvers. ECS only, one authority, explicit dependencies, deterministic ticks. Every scene object is an entity. Follow architecture for GPU twins, SIMD, parity, benchmarks and exemptions.
-- All physical controls use [InputFlow](docs/enhanced-input.md) and its [skill](skills/ui/aiverse-input/SKILL.md). Hosts only forward normalized input. Extend shared APIs first, migrate touched bypasses and regression-test.
+- All physical controls use [InputFlow](docs/enhanced-input.md) and its [skill](skills/ui/nemi-input/SKILL.md). Hosts only forward normalized input. Extend shared APIs first, migrate touched bypasses and regression-test.
 
 ## Area rules — read the file for your area before changing it
 
@@ -24,7 +24,7 @@ Under `docs/agents/` read each matching `<name>.md`:
 - water → nereid · weather/fire/quake → physis · caves/SDF → caverns · terrain/foliage/shore/ecology → terraweave · fluids → liqua
 - animation/VIVID/View → motionweave · climbing/legs → surface-locomotion · fracture/debris → destruction · XR/AR → xr
 
-New mechanics require `skills/workflow/aiverse-new-mechanic/SKILL.md`. World Processes (ECHO, FRACTURE, AETHER, MORPH, CROWD, IMPRINT, CIRCUIT, GRANULAR, EVOLVE, SOCIETY) use `skills/world/aiverse-<mechanic>/SKILL.md`, plus `aiverse-world-processes` across systems. Use generated `skills/catalog.json` only. Generate via `tools/skills/catalog.py`. No per-skill CMake targets. Keep PR #112 draft.
+New mechanics require `skills/workflow/nemi-new-mechanic/SKILL.md`. World Processes (ECHO, FRACTURE, AETHER, MORPH, CROWD, IMPRINT, CIRCUIT, GRANULAR, EVOLVE, SOCIETY) use `skills/world/nemi-<mechanic>/SKILL.md`, plus `nemi-world-processes` across systems. Use generated `skills/catalog.json` only. Generate via `tools/skills/catalog.py`. No per-skill CMake targets. Keep PR #112 draft.
 
 ## Mandatory feature delivery gate
 

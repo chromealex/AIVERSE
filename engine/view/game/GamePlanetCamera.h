@@ -5,7 +5,7 @@
 #include "../../render/CameraSphereOrbit.h"
 #include "GamePlanet.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class PlanetCamera : public render::CameraSphereOrbit {
 public:
@@ -45,4 +45,4 @@ private:
     int body_ = 0;
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

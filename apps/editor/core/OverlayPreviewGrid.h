@@ -3,7 +3,7 @@
 #include "engine/nav/MapGrid.h"
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 // Both the full editor view and a cropped placement preview sample the same authored cells.
 inline void copyPreviewCell(const MapData& d, const game::Rules& rules, size_t source,
@@ -26,4 +26,4 @@ inline float snapPlacementCenter(float position, int footprint) {
     return footprint % 2 ? std::floor(position) + 0.5f : std::round(position);
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

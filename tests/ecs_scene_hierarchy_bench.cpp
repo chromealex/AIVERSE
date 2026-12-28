@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <iostream>
 #include <vector>
-using namespace aiverse;
+using namespace nemi;
 using Clock=std::chrono::steady_clock;
 static LocalTransform loc(int n) {
     LocalTransform t;t.position.x=Real::fromInt(n);

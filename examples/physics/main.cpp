@@ -6,8 +6,8 @@
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace {
 Json content(const std::string& path){std::string s;if(!platform::readContentFile(path,s))throw JsonError("Cannot read "+path);return Json::parse(s);}
 struct Sandbox {
@@ -23,11 +23,11 @@ struct Sandbox {
     double accumulator=0;
     std::string snapshot,error,language;
     void init(gfx::Device& d){
-        device=&d;scene=content(std::string(AIVERSE_SOURCE_DIR)+"/examples/physics/scene.json");
+        device=&d;scene=content(std::string(NEMI_SOURCE_DIR)+"/examples/physics/scene.json");
         world=std::make_unique<physics::World>(scene);
-        for(auto lang:{"en","ru"})loc.addTable(lang,content(std::string(AIVERSE_SOURCE_DIR)+"/engine/assets/lang/"+lang+".json"));
+        for(auto lang:{"en","ru"})loc.addTable(lang,content(std::string(NEMI_SOURCE_DIR)+"/engine/assets/lang/"+lang+".json"));
         loc.setLanguage(language.empty()?i18n::negotiate(i18n::systemLanguages(),{"en","ru"},"en"):language);
-        renderer.init(d);renderer.setShadowQuality(ShadowQuality::Medium);gui.init(d,AIVERSE_SOURCE_DIR "/engine/assets/fonts/ui.ttf",16);
+        renderer.init(d);renderer.setShadowQuality(ShadowQuality::Medium);gui.init(d,NEMI_SOURCE_DIR "/engine/assets/fonts/ui.ttf",16);
         camera.target={0,2,0};camera.distance=25;camera.pitch=.55f;camera.yaw=.25f;
         for(auto& o:world->objects()){
             MeshBuilder m;m.color(rgbaf({o.color.x,o.color.y,o.color.z,1}));
@@ -65,9 +65,9 @@ struct Sandbox {
 };
 Sandbox demo;
 }
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     if(argc==3&&std::string(argv[1])=="--lang")demo.language=argv[2];
-    platform::AppConfig cfg;cfg.title="AIVERSE — Box3D";cfg.width=1280;cfg.height=800;
+    platform::AppConfig cfg;cfg.title="Nemi — Box3D";cfg.width=1280;cfg.height=800;
     platform::AppCallbacks cb;cb.init=[](gfx::Device& d){demo.init(d);};cb.frame=[](gfx::Device& d,double dt){demo.frame(d,dt);};
     cb.event=[](const platform::Event& e){demo.gui.handleEvent(e);};cb.shutdown=[](){demo.shutdown();};
     return platform::run(cfg,cb);

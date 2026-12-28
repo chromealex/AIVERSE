@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 struct EditorSceneNode {
     DocumentEntityRef ref;
@@ -59,4 +59,4 @@ inline std::vector<EditorSceneNode> enumerateDocumentSceneNodes(
     return nodes;
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

@@ -32,13 +32,13 @@ the result is easy to reason about and every participant converges to the host's
 
 ## Code
 
-- `engine/collab/` (target `AIVERSE::collab`): document operations, host sequencer, replica,
+- `engine/collab/` (target `NEMI::collab`): document operations, host sequencer, replica,
   per-author undo, presence and the wire codec. Genre-free; no Studio or library includes.
   `GPU-TWIN: exempt — control and I/O (operation log, merge of authored documents), no bulk numeric work.`
 - Studio integration (`apps/studio-native`): `StudioSession::dispatch` turns the before/after
   snapshot of an edit into operations and sends them to the host; remote operations are applied
   to `MapDoc` without entering the local snapshot history.
-- Agents join through the existing agent link (`aiversemcp`) as named participants.
+- Agents join through the existing agent link (`nemimcp`) as named participants.
 - Input (follow participant, jump to cursor, invite) goes through InputFlow actions.
 
 ## Studio scene (C3)
@@ -112,7 +112,7 @@ journaled changes; a participant: its recent 64), shown under **Show full histor
 
 ## Over the internet (C8)
 
-No AIVERSE server is involved. The developer runs the room relay `aiverse_collab_relay` (built with the engine;
+No Nemi server is involved. The developer runs the room relay `nemi_collab_relay` (built with the engine;
 `tools/collab/relay_main.cpp`, default port 47391) on any machine the participants can reach: their own VPS, a
 home server with a forwarded port. The hosting Studio enters the relay address in the Collaboration panel
 ("Over the internet, through my relay"; `studio.collabHost {relay}`, MCP `collab_host {relay}`), keeps one
@@ -125,7 +125,7 @@ participants per room and oversized messages; when the relay or the host's link 
 again and participants reconnect on their own. The native client speaks ws:// only (no TLS), which is safe here
 because of the end-to-end sealing; put the relay behind a TLS proxy when browsers on HTTPS pages join (C10).
 
-    aiverse_collab_relay --port 47391          # on your server; open TCP 47391
+    nemi_collab_relay --port 47391          # on your server; open TCP 47391
     # Studio A: Collaboration > Over the internet > relay.example.org:47391 > Start session, send the invite
     # Studio B: Collaboration > Join > paste the invite
 
@@ -153,7 +153,7 @@ Addresses: a page served over plain HTTP (local `npm run dev`, an intranet serve
 it). Frames stay sealed end to end, so the proxy sees only ciphertext.
 
 Tests: `apps/studio-web/tests/collabMapView.test.mjs` (pure) and `tests/collabWebInterop.test.mjs`, which runs the
-browser code under Node against the native host helper `aiverse_collab_web_host` (CTest `collab_web_interop`):
+browser code under Node against the native host helper `nemi_collab_web_host` (CTest `collab_web_interop`):
 crypto equal to Monocypher, join directly and through the relay, edits both ways, insert / remove / undo,
 presence, convergence of all replicas, a wrong key never joins, and the Studio routing.
 
@@ -163,7 +163,7 @@ An agent works inside a session through the linked Studio's agent link. Every ma
 a change by that Studio with author "agent": a separate undo stack (`collab_undo` / `collab_redo`), the agent's
 name in the change (`by`, shown in History and in `collab_status.recent`), and an `agent {name, status}` entry in
 the Studio's presence. Tools: `collab_status`, `collab_host`, `collab_join`, `collab_leave`, `collab_presence`,
-`collab_undo`, `collab_redo` (linked Studio only; skill `skills/editor/aiverse-collab`). Map and project switching
+`collab_undo`, `collab_redo` (linked Studio only; skill `skills/editor/nemi-collab`). Map and project switching
 tools are refused while in a session.
 
 ## Stages
@@ -178,6 +178,6 @@ tools are refused while in a session.
 | C5 | Presence in Studio: selections and cameras in Scene, follow a participant's camera, Collaboration panel (host/join/invite, participants, own undo, changes with authors), Hierarchy dots |
 | C6 | Agents as participants: name, undo, status, area lease; MCP `collab_*` tools; skill |
 | C7 | Host journal (`collab-journal.jsonl`), restore after a crash, full session history with authors |
-| C8 | Over the internet: self-hosted room relay `aiverse_collab_relay` (end-to-end sealed, reconnects) |
+| C8 | Over the internet: self-hosted room relay `nemi_collab_relay` (end-to-end sealed, reconnects) |
 | C10 | Browser participant: the HTML5 Studio joins a session (TypeScript port of the protocol and XChaCha20-Poly1305), Hierarchy / Inspector on the shared map, own undo, presence; relay+wss for HTTPS pages |
 | C9 | Documentation, example, devlog with frames, roadmap done |

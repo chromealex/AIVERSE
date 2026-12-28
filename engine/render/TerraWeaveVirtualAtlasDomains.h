@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class TerraWeaveVirtualAtlasDomains {
 public:
@@ -396,4 +396,4 @@ private:
     DomainId nextDomainHint_=1;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

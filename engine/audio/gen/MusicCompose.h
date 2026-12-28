@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 struct MusicPlan {
     std::string mood = "calm";
@@ -56,4 +56,4 @@ std::vector<float> foldLoop(const std::vector<float>& stereo, uint32_t loopFrame
 std::vector<std::string> musicMoods();
 std::vector<std::string> musicStyles();
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

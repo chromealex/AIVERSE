@@ -9,9 +9,9 @@
 // composed music in several moods / styles (additive partials, odd partials, pitch drop, vibrato, noise drums, swing),
 // plus a synthetic score with chunked dispatch. Tolerance check (presentation audio): per stem
 // max |gpu - cpu| <= 2e-3 and PSNR >= 70 dB against the stem's peak.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace audio_notes {
-using namespace aiverse::audio::gen;
+using namespace nemi::audio::gen;
 
 struct Stats { double maxErr = 0, psnr = 999; };
 
@@ -125,4 +125,4 @@ inline void runAudioNotes(gfx::Device& d) {
     std::cout << line;
     gpu.shutdown(d);
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

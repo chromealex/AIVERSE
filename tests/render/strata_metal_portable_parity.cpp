@@ -19,8 +19,8 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 namespace {
 constexpr int kWidth = 800, kHeight = 600;
@@ -192,7 +192,7 @@ struct Fixture {
 
         bool initialize(gfx::Device& d) {
         device = &d;
-        if(const char* auxiliary=std::getenv("AIVERSE_STRATA_AUX_PACKET");
+        if(const char* auxiliary=std::getenv("NEMI_STRATA_AUX_PACKET");
            auxiliary&&std::string(auxiliary)=="1")
             auxiliaryPool=std::make_unique<strata::ResidentViewPacketPool>(d);
         if (d.info().backend != gfx::Backend::Metal ||
@@ -221,7 +221,7 @@ struct Fixture {
             return false;
         }
         makeSource();
-        if (!std::getenv("AIVERSE_TEST_RAW_INDICES")) {
+        if (!std::getenv("NEMI_TEST_RAW_INDICES")) {
             const auto key=strata::cookKey(source,{},true,true);
             const auto bytes=strata::encodeCookedAsset(asset,key);
             std::string why;
@@ -291,7 +291,7 @@ struct Fixture {
             }
             const auto mode = Mode(idx);
             std::string prefix = "strata-portable";
-            if (const char* p = std::getenv("AIVERSE_STRATA_RASTER_CAPTURE_PREFIX"))
+            if (const char* p = std::getenv("NEMI_STRATA_RASTER_CAPTURE_PREFIX"))
                 prefix = p;
             std::ofstream ppm(prefix + "-" + modeName(mode) + ".ppm",
                               std::ios::binary);
@@ -496,11 +496,11 @@ struct Fixture {
         fine=Model{};
         coarse=Model{};
         std::printf("[strata-portable] table draws=%llu\n",(unsigned long long)device->meshletTableDrawCount());
-        if (std::getenv("AIVERSE_REQUIRE_MESH") && !std::getenv("AIVERSE_TEST_RAW_INDICES") &&
+        if (std::getenv("NEMI_REQUIRE_MESH") && !std::getenv("NEMI_TEST_RAW_INDICES") &&
             (!device->meshletTableDrawCount() || device->meshletTableDrawCount()!=device->meshDrawCount()))
             fail("missing cooked meshlet dispatch");
         std::printf("[strata-portable] mesh draws=%llu\n",(unsigned long long)device->meshDrawCount());
-        if (std::getenv("AIVERSE_REQUIRE_MESH") && !device->meshDrawCount())
+        if (std::getenv("NEMI_REQUIRE_MESH") && !device->meshDrawCount())
             fail("required Metal mesh dispatch was never encoded");
         portable.shutdown(*device);
         releaseModelGeometryPool(*device,source);
@@ -511,9 +511,9 @@ struct Fixture {
 };
 }
 
-int aiverseMain(int,char**) {
+int nemiMain(int,char**) {
     // Existing CPU MDI admission switch only: GPU-authored draws remain OFF.
-    if (setenv("AIVERSE_METAL_CPU_MDI","1",1) != 0) return 2;
+    if (setenv("NEMI_METAL_CPU_MDI","1",1) != 0) return 2;
     Fixture fixture;
     platform::AppConfig cfg;
     cfg.title="Strata real Metal PortableSource Renderer3D A/B";

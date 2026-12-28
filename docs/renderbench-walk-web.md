@@ -1,6 +1,6 @@
 # Walk mode on the web: URL parameters, recipe keys, stills
 
-`aiverse_renderbench --walk` is the first-person host behind the engine museum and external walk-through
+`nemi_renderbench --walk` is the first-person host behind the engine museum and external walk-through
 demos. This page lists what a scene recipe (`scene.json`) and the page URL can change without patching
 `apps/renderbench`, and how to take a fixed-view still for before/after comparisons. Added for 4.1.0
 after the external demo reports #484, #485 and #486.
@@ -49,16 +49,16 @@ settings are unchanged. GPU-TWIN: exempt — asset queue control and HTTP delive
 
 One Emscripten version: `platform/web/emscripten-version.txt` (CI and releases use the same one).
 Configuring with another major version stops with the `emsdk install` command to run; another minor
-version only warns. `-DAIVERSE_ALLOW_UNTESTED_EMSCRIPTEN=ON` turns the stop into a warning.
+version only warns. `-DNEMI_ALLOW_UNTESTED_EMSCRIPTEN=ON` turns the stop into a warning.
 
 Minimal web configure for a walk scene (content folder holds `scene.json` and its models):
 
 ```sh
 emcmake cmake -S <engine dir> -B build-web-walk -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_BUILD_CLIENT=OFF \
-  -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF \
-  -DAIVERSE_CONTENT_DIR=<content dir>
-ninja -C build-web-walk aiverse_renderbench
+  -DNEMI_ENABLE_PHYSICS=ON -DNEMI_BUILD_RENDERBENCH=ON -DNEMI_BUILD_CLIENT=OFF \
+  -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_TOOLS=OFF -DNEMI_BUILD_TESTS=OFF \
+  -DNEMI_CONTENT_DIR=<content dir>
+ninja -C build-web-walk nemi_renderbench
 ```
 
 The content folder is preloaded into `index.data` at link time. Every file in it (and in
@@ -105,8 +105,8 @@ names as command-line options (`--start`, `--tier`, `--stats`, `--texture-mib`, 
 ## Recipe keys
 
 All keys and their ranges: [renderbench-scene-reference.md](renderbench-scene-reference.md). Check a recipe
-offline, every problem in one pass: `aiverse_scene_check <scene.json> [--profile full]` (built with
-`AIVERSE_BUILD_TOOLS`). renderbench prints the same list as `[recipe] error|warning ...` at load.
+offline, every problem in one pass: `nemi_scene_check <scene.json> [--profile full]` (built with
+`NEMI_BUILD_TOOLS`). renderbench prints the same list as `[recipe] error|warning ...` at load.
 
 Added for walk demos:
 
@@ -119,8 +119,8 @@ Added for walk demos:
 | `walk.controlBar` | `false` hides the control bar (number keys still switch tier / time of day). A capture without the bar is a cleaner regression still. |
 | `walk.hideBarWhenLocked` | Show only the crosshair while mouse-look is captured. |
 | `walk.crosshair` | `false` removes the centre dot. |
-| `walk.bodyCam` | Worn-camera motion: look lag, footfall dip, stride sway and roll, landing spring, lean into strafes, breathing and hand tremor. Keys (all optional): `strideLength` 0.74 m, `bob` 0.032 m, `runBob` 1.7, `sway` 0.022 m, `rollDegrees` 1.6, `joltDegrees` 0.9, `breathDegrees` 0.35, `tremorDegrees` 0.22, `lagSeconds` 0.075, `landDip` 0.09 m, `leanDegrees` 2.2, `enabled`. Presentation only; off with `?still`, `--capture`, the autopilot or `AIVERSE_BODYCAM=0`. |
-| `autoExposureEnabled` | `true` turns on PRISMA auto exposure for this scene (the switch is otherwise the `AIVERSE_PRISMA_AUTO_EXPOSURE=1` environment variable, which a web page cannot set). The environment variable still wins. |
+| `walk.bodyCam` | Worn-camera motion: look lag, footfall dip, stride sway and roll, landing spring, lean into strafes, breathing and hand tremor. Keys (all optional): `strideLength` 0.74 m, `bob` 0.032 m, `runBob` 1.7, `sway` 0.022 m, `rollDegrees` 1.6, `joltDegrees` 0.9, `breathDegrees` 0.35, `tremorDegrees` 0.22, `lagSeconds` 0.075, `landDip` 0.09 m, `leanDegrees` 2.2, `enabled`. Presentation only; off with `?still`, `--capture`, the autopilot or `NEMI_BODYCAM=0`. |
+| `autoExposureEnabled` | `true` turns on PRISMA auto exposure for this scene (the switch is otherwise the `NEMI_PRISMA_AUTO_EXPOSURE=1` environment variable, which a web page cannot set). The environment variable still wins. |
 
 ## Settings that do not apply
 
@@ -137,14 +137,14 @@ A recipe key that the chosen profile or environment switches off is printed as
 and ends the run. The log says `[capture] walk still after N frames (dynamic GI converged|off|NOT
 converged: frame limit)`; the report records `walkCaptureFrames` and `walkCaptureGiConverged`.
 
-On the web the still stays in memory: the page gets `window.aiverseCapture` (PPM bytes), an
+On the web the still stays in memory: the page gets `window.nemiCapture` (PPM bytes), an
 `aiverse-capture` event and the console line `[capture] ready`. A browser test can wait for that line
 and read the bytes:
 
 ```js
 await page.goto(url + '?start=0,0.05,3,0&tier=2&capture&capture-frames=60');
 await page.waitForEvent('console', m => m.text().startsWith('[capture] ready'));
-const ppm = await page.evaluate(() => Array.from(window.aiverseCapture));
+const ppm = await page.evaluate(() => Array.from(window.nemiCapture));
 ```
 
 Software GL (headless Chrome with SwiftShader) runs at a few frames per second: keep `capture-frames`
@@ -182,8 +182,8 @@ Name the poses you check in the recipe and capture them before and after an edit
 ```
 
 Each pose is `[x, y, z, yawDegrees?, pitchDegrees?]` (feet position). `?start=entry` (native `--start entry`)
-spawns there; numbers still work. With `?capture`, the page gets the still as `window.aiverseCapture` and,
-when the run ends, the run report as `window.aiverseReport` (`walkPose`, `walk.framePacing` p50 / p95,
+spawns there; numbers still work. With `?capture`, the page gets the still as `window.nemiCapture` and,
+when the run ends, the run report as `window.nemiReport` (`walkPose`, `walk.framePacing` p50 / p95,
 `gpuTimingSupported`, `gpuPasses`, `dynamicGiConvergenceMs`, `lightCacheChangedInputs`).
 
 ```sh
@@ -210,7 +210,7 @@ pacing grows (p50 by more than 10 %, p95 by more than 20 %, and by more than 1 m
 dispatch the workflow with `update_baseline`; nothing else replaces the baseline. Run it locally the same way:
 
 ```sh
-python3 tools/perf/pose_regress.py --renderbench "$BUILD_ROOT/aiverse_renderbench" --out perf/current \
+python3 tools/perf/pose_regress.py --renderbench "$BUILD_ROOT/nemi_renderbench" --out perf/current \
     --baseline perf/baseline [--update-baseline] [--scene examples/web-walk-project/scene/scene.json]
 ```
 
@@ -219,7 +219,7 @@ python3 tools/perf/pose_regress.py --renderbench "$BUILD_ROOT/aiverse_renderbenc
 The automatic light cache (`staticPointLightGrid`) is keyed by the light recipe and the whole content of every
 scene geometry file, so a vertex reorder with the same byte count bakes again. When the cache misses, the console
 lists what changed (`light cache: stale geometry /room.bin: content changed, same size …`) and the report has
-`lightCacheChangedInputs`. `AIVERSE_LIGHT_CACHE=off` skips the cache; deleting the scene's `.cache` directory drops
+`lightCacheChangedInputs`. `NEMI_LIGHT_CACHE=off` skips the cache; deleting the scene's `.cache` directory drops
 old bakes.
 
 ## Dynamic GI on WebGL2

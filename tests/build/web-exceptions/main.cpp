@@ -42,18 +42,18 @@ bool luaContract(){
 int main(){
     if(test_longjmp()!=7)return 1;
     if(!luaContract())return 2;
-    if(aiverse::Json::parse(R"({"seed":330})").getInt("seed")!=330)return 3;
+    if(nemi::Json::parse(R"({"seed":330})").getInt("seed")!=330)return 3;
 #ifdef TEST_WASM_EXCEPTIONS
     bool caught=false;
     try{loadBrokenMap();}
     catch(const std::exception& e){caught=std::string(e.what())=="broken map fixture";}
     if(!caught)return 4;
     caught=false;
-    try{(void)aiverse::Json::parse("{ broken");}
-    catch(const aiverse::JsonError& e){caught=std::string(e.what()).find("JSON error at")!=std::string::npos;}
+    try{(void)nemi::Json::parse("{ broken");}
+    catch(const nemi::JsonError& e){caught=std::string(e.what()).find("JSON error at")!=std::string::npos;}
     if(!caught)return 5;
     // The same VM ABI remains usable after native C++ exception unwinding.
-    if(!luaContract()||aiverse::Json::parse(R"({"seed":331})").getInt("seed")!=331)return 6;
+    if(!luaContract()||nemi::Json::parse(R"({"seed":331})").getInt("seed")!=331)return 6;
 #endif
     std::puts("PASS Web exception, C longjmp, engine JSON and vendored Lua recovery ABI");
     return 0;

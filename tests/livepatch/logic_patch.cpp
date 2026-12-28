@@ -12,8 +12,8 @@
 #include <iostream>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::livepatch;
+using namespace nemi;
+using namespace nemi::livepatch;
 
 namespace {
 int failures = 0;
@@ -233,7 +233,7 @@ void toyTests() {
 }
 
 void gameCoreTests() {
-    const std::string base = std::string(AIVERSE_TEMPLATES_DIR) + "/mushrooms/";
+    const std::string base = std::string(NEMI_TEMPLATES_DIR) + "/mushrooms/";
     Json rules, map;
     try {
         rules = readComposedJson(base + "rules.json", fileReader());

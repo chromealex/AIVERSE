@@ -9,7 +9,7 @@
 #include <cmath>
 #include <limits>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 struct ReliefRay {
     double u=0,v=0; // canonical post-transform UV, unwrapped
@@ -175,4 +175,4 @@ inline ReliefRayStatus intersectContinuousRelief(const MaterialProfile& p,
     return ReliefRayStatus::BudgetLimited;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -13,7 +13,7 @@
 
 namespace fs = std::filesystem;
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 namespace {
 
@@ -58,7 +58,7 @@ std::string canonical(const std::string& dir) {
 bool skipped(const fs::path& rel) {
     const std::string top = rel.begin() == rel.end() ? std::string() : rel.begin()->string();
     if (std::distance(rel.begin(), rel.end()) == 1 && isProjectFilePath(top)) return true;   // the new project gets its own
-    return top == "Builds" || top == "dist" || top == "logs" || top == "Logs" || top == ".aiverse" || top == ".aiverse";
+    return top == "Builds" || top == "dist" || top == "logs" || top == "Logs" || top == ".nemi" || top == ".nemi";
 }
 
 const char* kEmptyRules = R"({
@@ -89,7 +89,7 @@ std::vector<TemplateInfo> listTemplates(const std::string& engineDir) {
     out.push_back(empty);
     std::error_code ec;
     std::vector<TemplateInfo> found;
-    for (auto& e : fs::directory_iterator(fs::path(aiverse::platform::templatesDir(engineDir)), ec)) {
+    for (auto& e : fs::directory_iterator(fs::path(nemi::platform::templatesDir(engineDir)), ec)) {
         if (!e.is_directory() || !fs::exists(e.path() / "game.json")) continue;
         TemplateInfo t;
         t.id = e.path().filename().string();
@@ -166,13 +166,13 @@ std::vector<TemplateInfo> hubTemplates(const std::string& engineDir, bool cached
 }
 
 std::string projectsRegistry() {
-    const auto current = home() / ".aiverse" / "projects.json";
-    const auto legacy = home() / ".aiverse" / "projects.json";
+    const auto current = home() / ".nemi" / "projects.json";
+    const auto legacy = home() / ".nemi" / "projects.json";
     std::error_code ec;
     if (!fs::exists(current, ec) && fs::exists(legacy, ec)) return legacy.string();
     return current.string();
 }
-std::string defaultProjectsDir() { return (home() / "AiverseProjects").string(); }
+std::string defaultProjectsDir() { return (home() / "NemiProjects").string(); }
 
 std::vector<ProjectInfo> recentProjects() {
     std::vector<ProjectInfo> out;
@@ -237,7 +237,7 @@ std::string createProject(const std::string& engineDir, const std::string& templ
     const fs::path dst = fs::absolute(fs::path(parentDir) / name, ec);
     if (fs::exists(dst, ec) && !fs::is_empty(dst, ec)) return fail("папка уже существует и не пуста: " + dst.string());
     if (isCatalogTemplate(templateId)) {
-        // a template package: aiverse_pkg.py downloads (or takes from the cache), verifies and unpacks it,
+        // a template package: nemi_pkg.py downloads (or takes from the cache), verifies and unpacks it,
         // then installs the packages its game.json lists
         try {
             runPackageTool(engineDir, {"create", templateId.substr(4), dst.string()});
@@ -249,7 +249,7 @@ std::string createProject(const std::string& engineDir, const std::string& templ
     if (ec) return fail("не удалось создать " + dst.string() + ": " + ec.message());
     try {
         if (templateId != "empty" && !isCatalogTemplate(templateId)) {
-            const fs::path src = fs::path(aiverse::platform::templatesDir(engineDir)) / templateId;
+            const fs::path src = fs::path(nemi::platform::templatesDir(engineDir)) / templateId;
             if (!fs::exists(src / "game.json")) return fail("шаблон '" + templateId + "' не найден");
             // per file: MinGW's recursive fs::copy fails into an existing folder
             for (auto it = fs::recursive_directory_iterator(src); it != fs::recursive_directory_iterator(); ++it) {
@@ -257,7 +257,7 @@ std::string createProject(const std::string& engineDir, const std::string& templ
                 if (skipped(rel)) { if (it->is_directory()) it.disable_recursion_pending(); continue; }
                 const fs::path to = dst / rel;
                 if (it->is_directory()) fs::create_directories(to);
-                else aiverse::pack::copyFileReplaceOrThrow(it->path(), to);
+                else nemi::pack::copyFileReplaceOrThrow(it->path(), to);
             }
         } else if (templateId == "empty") {   // a catalog template is already unpacked above
             writeFile(dst / "rules.json", kEmptyRules);
@@ -297,7 +297,7 @@ std::string createProject(const std::string& engineDir, const std::string& templ
             // New blank projects start with a neutral scale reference, never procedural grass.
             // Copy runtime assets into the project so packaging stays self-contained. The engine
             // ships only the checkerboard; the full library is the catalog package terrain-pbr
-            // (tools/pkg/aiverse_pkg.py add terrain-pbr). Only textures/ is copied, so that package
+            // (tools/pkg/nemi_pkg.py add terrain-pbr). Only textures/ is copied, so that package
             // installs over it without conflicts (identical checkerboard files and material id).
             const fs::path pack = fs::path(engineDir) / "engine/assets/materials/terrain";
             if (!fs::exists(pack / "default-terrain.json"))
@@ -306,7 +306,7 @@ std::string createProject(const std::string& engineDir, const std::string& templ
             for (const auto& entry : fs::recursive_directory_iterator(pack / "textures")) {
                 const fs::path target = dst / "materials/terrain/textures" / fs::relative(entry.path(), pack / "textures");
                 if (entry.is_directory()) fs::create_directories(target);
-                else aiverse::pack::copyFileReplaceOrThrow(entry.path(), target);
+                else nemi::pack::copyFileReplaceOrThrow(entry.path(), target);
             }
             const Json terrain = Json::parseFile((pack / "default-terrain.json").string());
             const Json library = Json::parseFile((pack / "materials.json").string());
@@ -326,4 +326,4 @@ std::string createProject(const std::string& engineDir, const std::string& templ
     return dst.lexically_normal().string();
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

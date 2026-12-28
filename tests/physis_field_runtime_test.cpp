@@ -5,8 +5,8 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 namespace {
 int failures=0;
 #define CHECK(e) do { if(!(e)){std::printf("PHYSIS RUNTIME FAIL %s:%d: %s\n",__FILE__,__LINE__,#e);++failures;} } while(0)

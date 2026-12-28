@@ -8,7 +8,7 @@
 #include "engine/render/MacroReliefGpu.h"
 #include <limits>
 
-namespace aiverse::render {
+namespace nemi::render {
 constexpr int kTerrainMacroReliefTextureSlot=14;
 constexpr int kTerrainMacroReliefTextureSlots=15;
 constexpr uint64_t kTerrainMacroReliefTexelBudget=macro::maxDerivedReliefTexels;
@@ -257,4 +257,4 @@ inline bool promoteTerrainMacroCompositeSlot(const TerrainMacroReliefLayout& l,u
     q.pigment[2]=1.f;q.pigment[3]=substrate.shape[3];
     substrate=q;return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

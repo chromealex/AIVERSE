@@ -5,8 +5,8 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace aiverse;
-using namespace aiverse::vivid;
+using namespace nemi;
+using namespace nemi::vivid;
 namespace {
 struct TestDevice:FakeDevice {
     bool waitForResourceIdle()override{return !inFrame;}

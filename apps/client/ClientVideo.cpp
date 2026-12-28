@@ -13,7 +13,7 @@
 #include <cstdlib>
 #include <filesystem>
 
-namespace aiverse::client {
+namespace nemi::client {
 
 // Content path -> bytes: a loose file under the content root streams from disk (large clips stay out of memory);
 // packaged / overlaid / downloaded content goes through readContentFile.
@@ -51,7 +51,7 @@ void GameClient::videoUpdate(float dt) {
 #endif
     // Capture runs step frames by a fixed 1/60 s (desktop) but the audio device plays in real time: picture by game
     // time and decoded in the frame, so frame N picks the same picture on every machine.
-    if (std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) { host.audioClock = false; host.threaded = false; }
+    if (std::getenv("NEMI_EXIT_AFTER_FRAMES")) { host.audioClock = false; host.threaded = false; }
     const auto dtUs = int64_t(std::llround(double(std::max(0.0f, dt)) * 1e6));
     video_->update(world, dtUs, host);
 
@@ -86,4 +86,4 @@ void GameClient::videoShutdown() {
     video_->clear(host);
 }
 
-} // namespace aiverse::client
+} // namespace nemi::client

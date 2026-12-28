@@ -12,8 +12,8 @@
 #include <optional>
 #include <stdexcept>
 #include <string_view>
-namespace aiverse::studio {
-namespace pi = aiverse::lib::gameplay::inputflow;
+namespace nemi::studio {
+namespace pi = nemi::lib::gameplay::inputflow;
 // One InputFlow owner per private preview; no game or main Scene input.
 class StudioPreviewInput {
 public:

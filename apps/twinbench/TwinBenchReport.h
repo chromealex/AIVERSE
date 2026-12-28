@@ -1,11 +1,11 @@
-// Text table and JSON of a twin bench run, shared by the per-backend aiverse_twin_bench runners.
+// Text table and JSON of a twin bench run, shared by the per-backend nemi_twin_bench runners.
 #pragma once
 #include "TwinBenchCases.h"
 #include <cstdio>
 #include <fstream>
 #include <string>
 
-namespace aiverse::twinbench {
+namespace nemi::twinbench {
 
 inline const char* backendName(gfx::Backend b) {
     switch (b) {
@@ -34,7 +34,7 @@ inline bool parseArgs(int argc, char** argv, BenchArgs& a) {
         else if (s == "--sizes" && value(v)) a.options.maxSizes = std::stoul(v);
         else if (s == "--no-parity-gate") a.requireParity = false;
         else {
-            std::printf("usage: aiverse_twin_bench [--only <id prefix>] [--reps N] [--sizes N] [--json FILE] [--no-parity-gate]\n");
+            std::printf("usage: nemi_twin_bench [--only <id prefix>] [--reps N] [--sizes N] [--json FILE] [--no-parity-gate]\n");
             return false;
         }
     }
@@ -73,4 +73,4 @@ inline int report(gfx::Device& d, const std::vector<compute::TwinBenchResult>& r
     return rc;
 }
 
-}  // namespace aiverse::twinbench
+}  // namespace nemi::twinbench

@@ -56,7 +56,7 @@
         "компонент glyph"
       ],
       "skills": [
-        "aiverse-project-mechanics"
+        "nemi-project-mechanics"
       ],
       "owner": "Studio Inspector, MCP map operations and the GameCore project_mechanics module",
       "use": "Read mechanic_list and mechanic_get, submit an integer patch with the current map and revision to mechanic_set, then save and verify the next match.",
@@ -81,12 +81,12 @@
         "погод меня мир"
       ],
       "skills": [
-        "aiverse-physis"
+        "nemi-physis"
       ],
       "owner": "PHYSIS (engine/physis/PhysisEnvironment.h)",
       "use": "Configure the map's physis block with a grid and climate. Read wind, rain, snow and surface wetness from the simulation cells.",
       "webgl2": "Weather state runs in the simulation independently of the renderer.",
-      "fallback": "For presentation-only showers and gusts, see aiverse-weather-timeline.",
+      "fallback": "For presentation-only showers and gusts, see nemi-weather-timeline.",
       "docs": [
         "docs/physis.md"
       ]
@@ -103,9 +103,9 @@
         "пятн тени"
       ],
       "skills": [
-        "aiverse-look",
-        "aiverse-lighting",
-        "aiverse-prisma"
+        "nemi-look",
+        "nemi-lighting",
+        "nemi-prisma"
       ],
       "owner": "render::LightSystem (engine/render/Lights.h)",
       "use": "Data: rules type \"contactShadow\" 0..1 and \"contactShape\" box|round (engine/view/game/GameLights.h). C++ host: LightSystem::addContactShadow(center, halfX, halfZ, strength, box, softness) per object, setContactShadows(true).",
@@ -129,8 +129,8 @@
         "ao"
       ],
       "skills": [
-        "aiverse-prisma",
-        "aiverse-look"
+        "nemi-prisma",
+        "nemi-look"
       ],
       "owner": "PRISMA effect ambientOcclusion (engine/render/PrismaData.cpp)",
       "use": "postfx effects: {\"type\":\"ambientOcclusion\",\"intensity\":1,\"radius\":1}. MCP postfx_add / postfx_set. PRISMA applies it in the scene-lighting stage, before lens effects such as lensDistortion; do not write a second AO pass after distortion.",
@@ -138,7 +138,7 @@
       "fallback": "Contact shadows (contactShadow) on Low; baked lightmaps carry static occlusion.",
       "docs": [
         "docs/prisma.md",
-        "skills/visuals/aiverse-prisma/SKILL.md"
+        "skills/visuals/nemi-prisma/SKILL.md"
       ]
     },
     {
@@ -152,8 +152,8 @@
         "отбрасыва тен"
       ],
       "skills": [
-        "aiverse-lighting",
-        "aiverse-look"
+        "nemi-lighting",
+        "nemi-look"
       ],
       "owner": "Renderer3D sun shadow pass (engine/render/Renderer3D.h)",
       "use": "Renderer3D::lighting.sunDir / sun colour and intensity; meshes and models drawn through drawMesh / drawModel cast and receive by default. Game data: the lighting block in game.json or the map (lighting_set).",
@@ -161,7 +161,7 @@
       "fallback": "contactShadow under objects when shadows are off.",
       "docs": [
         "docs/overview.md",
-        "skills/visuals/aiverse-lighting/SKILL.md"
+        "skills/visuals/nemi-lighting/SKILL.md"
       ]
     },
     {
@@ -179,8 +179,8 @@
         "отражени"
       ],
       "skills": [
-        "aiverse-prisma",
-        "aiverse-look"
+        "nemi-prisma",
+        "nemi-look"
       ],
       "owner": "PRISMA screenSpaceReflections; rayTracedReflections on ray tracing devices",
       "use": "postfx effects: {\"type\":\"screenSpaceReflections\",\"intensity\":0.5} plus a low-roughness floor material (material_set). SSR picks surfaces by normal (minNormalY), so floors and wet roads reflect.",
@@ -205,9 +205,9 @@
         "небо"
       ],
       "skills": [
-        "aiverse-physical-sky",
-        "aiverse-look",
-        "aiverse-prisma"
+        "nemi-physical-sky",
+        "nemi-look",
+        "nemi-prisma"
       ],
       "owner": "PRISMA Physical Sky + the scene sun (Renderer3D::lighting)",
       "use": "Low sun: set lighting time (lighting_set) or Renderer3D::lighting.sunDir a few degrees above the horizon. Sky: postfx.hdr \"on\" and postfx.physicalSky.enabled true (examples/render/physical-sky.json). Warm grade: postfx_preset sunset.",
@@ -215,7 +215,7 @@
       "fallback": "Sun colour and the sunset colour grade alone; check the background visually.",
       "docs": [
         "docs/physical-sky.md",
-        "skills/visuals/aiverse-physical-sky/SKILL.md"
+        "skills/visuals/nemi-physical-sky/SKILL.md"
       ]
     },
     {
@@ -229,16 +229,16 @@
         "экспозици"
       ],
       "skills": [
-        "aiverse-prisma",
-        "aiverse-look"
+        "nemi-prisma",
+        "nemi-look"
       ],
       "owner": "PRISMA HDR resolve (docs/hdr.md)",
-      "use": "postfx.hdr auto|on|off in game.json or the map; AIVERSE_HDR overrides for comparisons. Bloom, exposure and ACES apply in the single resolve.",
+      "use": "postfx.hdr auto|on|off in game.json or the map; NEMI_HDR overrides for comparisons. Bloom, exposure and ACES apply in the single resolve.",
       "webgl2": "Needs half-float colour rendering (EXT_color_buffer_float); auto uses it on High, on also on Medium. This is HDR rendering resolved to SDR, not HDR10 output.",
       "fallback": "Unavailable format or failed allocation falls back to the RGBA8 path automatically.",
       "docs": [
         "docs/hdr.md",
-        "skills/visuals/aiverse-prisma/references/bright-sun-and-interiors.md"
+        "skills/visuals/nemi-prisma/references/bright-sun-and-interiors.md"
       ]
     },
     {
@@ -257,12 +257,12 @@
         "лайтмап"
       ],
       "skills": [
-        "aiverse-lighting",
-        "aiverse-shader-graph",
-        "aiverse-prisma"
+        "nemi-lighting",
+        "nemi-shader-graph",
+        "nemi-prisma"
       ],
-      "owner": "Light baker (engine/bake), probe GI and LumaWeave (aiverse-lighting)",
-      "use": "Static scenes: bake lightmaps and probes (lights \"bake\": mixed|baked, MCP lightbake_set / lightbake_bake); the bake hash skips unchanged rebakes. Dynamic: probe GI and Luma through aiverse-lighting.",
+      "owner": "Light baker (engine/bake), probe GI and LumaWeave (nemi-lighting)",
+      "use": "Static scenes: bake lightmaps and probes (lights \"bake\": mixed|baked, MCP lightbake_set / lightbake_bake); the bake hash skips unchanged rebakes. Dynamic: probe GI and Luma through nemi-lighting.",
       "webgl2": "Baked lightmaps and probes load on every backend. Dynamic probe GI and ray-traced paths are not verified on WebGL2.",
       "fallback": "Baked lighting for the browser; keep dynamic GI for native targets.",
       "docs": [
@@ -284,15 +284,15 @@
         "лучи солнц"
       ],
       "skills": [
-        "aiverse-prisma",
-        "aiverse-physical-sky"
+        "nemi-prisma",
+        "nemi-physical-sky"
       ],
       "owner": "PRISMA atmosphere: local fog volumes, sunShafts, Physical Sky clouds",
-      "use": "Local sphere/OBB fog and god rays: skills/visuals/aiverse-prisma/references/atmosphere.md. Screen shafts: {\"type\":\"sunShafts\"} (High tier).",
+      "use": "Local sphere/OBB fog and god rays: skills/visuals/nemi-prisma/references/atmosphere.md. Screen shafts: {\"type\":\"sunShafts\"} (High tier).",
       "webgl2": "sunShafts needs the High tier; volumetric clouds need HDR.",
       "fallback": "Distance fog in the lighting block.",
       "docs": [
-        "skills/visuals/aiverse-prisma/references/atmosphere.md"
+        "skills/visuals/nemi-prisma/references/atmosphere.md"
       ]
     },
     {
@@ -311,8 +311,8 @@
         "цветокоррекц"
       ],
       "skills": [
-        "aiverse-prisma",
-        "aiverse-look"
+        "nemi-prisma",
+        "nemi-look"
       ],
       "owner": "PRISMA effect catalog",
       "use": "MCP postfx_catalog lists every effect with parameters, cost and minimum tier; postfx_preset, postfx_add, postfx_set. C++: Prisma::configure(game[\"postfx\"], map[\"postfx\"]) takes the postfx OBJECTS, not the enclosing document.",
@@ -321,7 +321,7 @@
       "docs": [
         "docs/prisma.md",
         "docs/postfx.md",
-        "skills/visuals/aiverse-prisma/references/bright-sun-and-interiors.md"
+        "skills/visuals/nemi-prisma/references/bright-sun-and-interiors.md"
       ]
     },
     {
@@ -337,12 +337,12 @@
         "сгенерир меш"
       ],
       "skills": [
-        "aiverse-modeling",
-        "aiverse-building-gen",
-        "aiverse-geometry"
+        "nemi-modeling",
+        "nemi-building-gen",
+        "nemi-geometry"
       ],
       "owner": "render::MeshBuilder / Renderer3D::drawMesh; models (render::Model) for textured meshes",
-      "use": "MeshBuilder box/cylinder/cone/sphere/disc/quad -> upload(device) -> Renderer3D::drawMesh (position, normal, vertex colour; casts and receives sun shadows). Textured, UV-mapped procedural geometry goes through a model (in-engine modeling via aiverse-modeling) or building generation.",
+      "use": "MeshBuilder box/cylinder/cone/sphere/disc/quad -> upload(device) -> Renderer3D::drawMesh (position, normal, vertex colour; casts and receives sun shadows). Textured, UV-mapped procedural geometry goes through a model (in-engine modeling via nemi-modeling) or building generation.",
       "webgl2": "Yes.",
       "fallback": "MeshVertex has no UVs: use a model for textured surfaces.",
       "docs": [
@@ -366,18 +366,18 @@
         "откос"
       ],
       "skills": [
-        "aiverse-macro",
-        "aiverse-building-gen",
-        "aiverse-look"
+        "nemi-macro",
+        "nemi-building-gen",
+        "nemi-look"
       ],
       "owner": "MACRO surface relief; building generation for structure",
-      "use": "docs/wall-authoring.md: keep structural boxes for collision and navigation (aiverse-building-gen), add a visible shell on top with metric UVs, materials through material_set, millimetre relief through MACRO (macro_surface_validate -> surfaceRay or bakedOnly).",
+      "use": "docs/wall-authoring.md: keep structural boxes for collision and navigation (nemi-building-gen), add a visible shell on top with metric UVs, materials through material_set, millimetre relief through MACRO (macro_surface_validate -> surfaceRay or bakedOnly).",
       "webgl2": "Baked MACRO relief and normal maps; the direct SurfaceRay route is opt-in on Metal/Vulkan. Silhouettes need geometry.",
       "fallback": "Normal maps plus bevelled or displaced geometry with a closed backing for silhouettes.",
       "docs": [
         "docs/wall-authoring.md",
-        "skills/visuals/aiverse-macro/SKILL.md",
-        "skills/world/aiverse-building-gen/SKILL.md"
+        "skills/visuals/nemi-macro/SKILL.md",
+        "skills/world/nemi-building-gen/SKILL.md"
       ],
       "exclude": [
         "parallax board",
@@ -402,9 +402,9 @@
         "walk around the scene"
       ],
       "skills": [
-        "aiverse-input",
-        "aiverse-view",
-        "aiverse-scene-entities"
+        "nemi-input",
+        "nemi-view",
+        "nemi-scene-entities"
       ],
       "owner": "InputFlow (mandatory for all controls) + the FPS module",
       "use": "Bind Move/Look actions in an InputFlow mapping context (docs/enhanced-input.md); never map DOM keys to the camera directly. FPS games: docs/fps.md.",
@@ -412,7 +412,7 @@
       "fallback": "",
       "docs": [
         "docs/enhanced-input.md",
-        "skills/ui/aiverse-input/SKILL.md",
+        "skills/ui/nemi-input/SKILL.md",
         "docs/fps.md"
       ]
     },
@@ -430,16 +430,16 @@
         "веб-сборк"
       ],
       "skills": [
-        "aiverse-release-build",
-        "aiverse-qa-pass"
+        "nemi-release-build",
+        "nemi-qa-pass"
       ],
-      "owner": "aiversebuild --target web",
-      "use": "aiversebuild --check-toolchain web, then aiversebuild --project <game> --target web. The output is a static folder; serve it under any URL subpath.",
+      "owner": "nemibuild --target web",
+      "use": "nemibuild --check-toolchain web, then nemibuild --project <game> --target web. The output is a static folder; serve it under any URL subpath.",
       "webgl2": "WebGL2 only; HDR and heavy effects depend on the device tier.",
       "fallback": "",
       "docs": [
         "docs/overview.md",
-        "skills/workflow/aiverse-release-build/SKILL.md",
+        "skills/workflow/nemi-release-build/SKILL.md",
         "examples/web-walk-project/README.md",
         "docs/renderbench-walk-web.md"
       ]
@@ -459,7 +459,7 @@
         "время кадр"
       ],
       "skills": [
-        "aiverse-qa-pass"
+        "nemi-qa-pass"
       ],
       "owner": "Renderbench walk (apps/renderbench) and tools/web/walk_regress.mjs",
       "use": "Name poses in walk.poses, then node tools/web/walk_regress.mjs --poses a,b --out before; edit, rebuild, rerun with --out after --compare before. Prints PSNR, changed pixels and frame pacing p50/p95 per pose; summary.json for agents.",
@@ -483,14 +483,14 @@
         "пуст проект"
       ],
       "skills": [
-        "aiverse-orchestrator"
+        "nemi-orchestrator"
       ],
-      "owner": "docs/agents/using-aiverse.md",
-      "use": "Start with docs/agents/using-aiverse.md: full checkout at a pinned revision (no sparse checkout), tools/agents/consumer_check.py, then intent search here.",
+      "owner": "docs/agents/using-nemi.md",
+      "use": "Start with docs/agents/using-nemi.md: full checkout at a pinned revision (no sparse checkout), tools/agents/consumer_check.py, then intent search here.",
       "webgl2": "",
       "fallback": "",
       "docs": [
-        "docs/agents/using-aiverse.md",
+        "docs/agents/using-nemi.md",
         "examples/web-walk-project/README.md",
         "docs/renderbench-walk-web.md"
       ]
@@ -524,10 +524,10 @@
         "сохранялось"
       ],
       "skills": [
-        "aiverse-save-migrations",
-        "aiverse-persistent-world"
+        "nemi-save-migrations",
+        "nemi-persistent-world"
       ],
-      "owner": "Saves (aiverse-save-migrations); durable world ledger (aiverse-persistent-world)",
+      "owner": "Saves (nemi-save-migrations); durable world ledger (nemi-persistent-world)",
       "use": "Versioned save state with migrations and checksummed backups; long-running worlds use the persistent world ledger. Simulation state is ECS and saved with the world.",
       "webgl2": "No rendering dependency.",
       "fallback": "",
@@ -557,11 +557,11 @@
         "выпадение"
       ],
       "skills": [
-        "aiverse-loot-tables",
+        "nemi-loot-tables",
         "meta-loot",
-        "aiverse-inventory"
+        "nemi-inventory"
       ],
-      "owner": "Loot tables (aiverse-loot-tables); meta chests (meta-loot)",
+      "owner": "Loot tables (nemi-loot-tables); meta chests (meta-loot)",
       "use": "Weighted loot with exclusions and a guaranteed rare threshold; chests with pity and duplicate protection on the meta side. Studio games: call rules_schema without a path and configure the data block before writing Lua.",
       "webgl2": "No rendering dependency.",
       "fallback": "",
@@ -587,11 +587,11 @@
         "стаки"
       ],
       "skills": [
-        "aiverse-inventory",
-        "aiverse-ecs-inventory",
+        "nemi-inventory",
+        "nemi-ecs-inventory",
         "meta-economy"
       ],
-      "owner": "Inventory (aiverse-inventory, ECS transactions in aiverse-ecs-inventory)",
+      "owner": "Inventory (nemi-inventory, ECS transactions in nemi-ecs-inventory)",
       "use": "Stacked inventory with weight / slot limits, atomic transfer, equipment and crafting; shop and currencies on the meta side (meta-economy). Studio games: call rules_schema without a path and configure the data block before writing Lua.",
       "webgl2": "No rendering dependency.",
       "fallback": "",
@@ -612,10 +612,10 @@
         "размещение построек"
       ],
       "skills": [
-        "aiverse-construction",
-        "aiverse-building-gen"
+        "nemi-construction",
+        "nemi-building-gen"
       ],
-      "owner": "Construction grids (aiverse-construction); procedural buildings (aiverse-building-gen)",
+      "owner": "Construction grids (nemi-construction); procedural buildings (nemi-building-gen)",
       "use": "Grid placement checks, resource explanations, refunds and native construction commands; enterable procedural buildings for level geometry.",
       "webgl2": "Placement is data; generated buildings render on every backend.",
       "fallback": "",
@@ -642,11 +642,11 @@
         "ботам"
       ],
       "skills": [
-        "aiverse-bots-configure",
-        "aiverse-action-bots",
-        "aiverse-behavior"
+        "nemi-bots-configure",
+        "nemi-action-bots",
+        "nemi-behavior"
       ],
-      "owner": "Computer players (aiverse-bots-configure, docs/bots.md); action bots; behaviour AI",
+      "owner": "Computer players (nemi-bots-configure, docs/bots.md); action bots; behaviour AI",
       "use": "Configure rules.ai and play styles first; action bots for melee / shooter tactics; GOAP / HTN / BT behaviour for NPCs.",
       "webgl2": "No rendering dependency.",
       "fallback": "",
@@ -687,9 +687,9 @@
       ],
       "skills": [
         "meta-economy",
-        "aiverse-economy-model"
+        "nemi-economy-model"
       ],
-      "owner": "Meta economy (meta-economy); design-time model (aiverse-economy-model)",
+      "owner": "Meta economy (meta-economy); design-time model (nemi-economy-model)",
       "use": "Shop offers, currencies, crafting rewards and payments on the meta server; tune prices and pacing with the economy model.",
       "webgl2": "No rendering dependency.",
       "fallback": "",
@@ -712,9 +712,9 @@
         "фаз босс"
       ],
       "skills": [
-        "aiverse-boss-encounters"
+        "nemi-boss-encounters"
       ],
-      "owner": "rules encounters (docs/encounters.md); telegraphed attacks (aiverse-boss-encounters)",
+      "owner": "rules encounters (docs/encounters.md); telegraphed attacks (nemi-boss-encounters)",
       "use": "rules \"encounters.bosses\" gives phases and enrage. It steers only units of monster players (\"monsters\": true) and hostile creeps (owner 255): an enemy boss needs such a player or creep; phases for a unit the player hires stay in Lua.",
       "webgl2": "No rendering dependency.",
       "fallback": "Lua for a boss on the player's own side.",
@@ -770,10 +770,10 @@
         "поручени"
       ],
       "skills": [
-        "aiverse-quest-journal",
+        "nemi-quest-journal",
         "meta-quests"
       ],
-      "owner": "Quest journal (aiverse-quest-journal); meta quests (meta-quests)",
+      "owner": "Quest journal (nemi-quest-journal); meta quests (meta-quests)",
       "use": "Quests as data: stages, counted and optional objectives, branches, prerequisites, time limits; daily / compound quests on the meta side.",
       "webgl2": "No rendering dependency.",
       "fallback": "",
@@ -794,9 +794,9 @@
         "шаги звук"
       ],
       "skills": [
-        "aiverse-audio"
+        "nemi-audio"
       ],
-      "owner": "audio.json (aiverse-audio)",
+      "owner": "audio.json (nemi-audio)",
       "use": "Sounds, buses, music and event bindings in audio.json, verified by recording the mix.",
       "webgl2": "Web Audio in the browser.",
       "fallback": "",
@@ -848,13 +848,13 @@
         "инопланетн жизн"
       ],
       "skills": [
-        "aiverse-genesis-world"
+        "nemi-genesis-world"
       ],
       "owner": "GENESIS SDK plugin (external, AIVERSE-SDK-GENESIS repository): Studio plugin for designers, C++ game kit for games",
       "use": "Studio: MCP genesis_world with preset/planet keys, seed, style, budgetMs and creatures [{role, count, legs, scary, minSizeMm, maxSizeMm}] and summary:true; genesis_describe drafts a request from text, genesis_catalog saves and lists worlds, genesis_share gives world codes, timeline/atEpoch/interventions steer evolution. Report design.requests[].unmet, warnings and evolution.events. Own C++ game: copy templates/planet-game of the GENESIS repository (plugin compiled from plugins/genesis/src/*.cpp, engine runtime at the revision pinned in its AGENTS.md); plugin method world with {\"preset\"|\"planet\":<catalogue id>|own keys, \"schema\":30}, then src/Kit.h: kit::read (reply to plans), kit::bakeAnimal / kit::bakePlant (skinned GLB with gait, swim, flight and emotion clips in 10-100 ms, load with render::loadModel), kit::species + kit::config for living::World (herds, hunters, reactions to the player), kit::Animator for clips. Offline photoreal bake: examples/world.py.",
       "fallback": "Without the plugin the tools and the world method are absent: install GENESIS (Studio Plugin Manager, or clone it into the game's plugins/genesis); do not imitate creatures with other tools.",
       "docs": [
-        "skills/world/aiverse-genesis-world/SKILL.md"
+        "skills/world/nemi-genesis-world/SKILL.md"
       ]
     }
   ]

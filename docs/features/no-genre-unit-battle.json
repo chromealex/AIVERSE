@@ -74,7 +74,7 @@
     "examples/libraries/bots/rts-hard.json",
     "examples/libraries/bots/rts-normal.json",
     "examples/libraries/bots/rts-rush.json",
-    "skills/ui/aiverse-input/SKILL.md",
+    "skills/ui/nemi-input/SKILL.md",
     "tests/ecs_native_rts_integration_test.cpp",
     "tests/ecs_native_unit_integration_test.cpp",
     "tests/libraries/CMakeLists.txt",
@@ -118,7 +118,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "UnitBattleOptions / unitBattleGame; validActorLightingChange / editActorLighting; target aiverse_battle_units.",
+      "note": "UnitBattleOptions / unitBattleGame; validActorLightingChange / editActorLighting; target nemi_battle_units.",
       "evidence": [
         "docs/agent-handoffs/no-genre-unit-battle-initial.md"
       ]
@@ -188,7 +188,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Linux: aiverse_battle_tests, view_unit_selection_presentation, view_unit_preview_presentation, ecs_native_unit_integration_test, library_enhanced_units_input, library_combatant_bots, genre_free_engine passed. unit_authored_pose_test not built (needs EGL headers here); editor and Studio not built. Mac quick gate not run.",
+      "note": "Linux: nemi_battle_tests, view_unit_selection_presentation, view_unit_preview_presentation, ecs_native_unit_integration_test, library_enhanced_units_input, library_combatant_bots, genre_free_engine passed. unit_authored_pose_test not built (needs EGL headers here); editor and Studio not built. Mac quick gate not run.",
       "evidence": [
         "docs/agent-handoffs/no-genre-unit-battle-initial.md"
       ]
@@ -215,7 +215,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-action-bots"
+      "nemi-action-bots"
     ],
     "mcp_tools": [],
     "studio_panels": [],

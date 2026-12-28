@@ -4,7 +4,7 @@
 #include <limits>
 #include <memory>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline bool samplePhysisCell(const World& world, int x, int z, physis::NatureFieldSample& sample) {
     const auto* state = world.resourceConst<physis::State>();
     if (!state) return false;
@@ -20,7 +20,7 @@ inline bool samplePhysisCell(const World& world, int x, int z, physis::NatureFie
 
 inline std::unique_ptr<World> makePhysisDiagnosticDemo() {
     using namespace physis;
-    auto world = std::make_unique<aiverse::World>();
+    auto world = std::make_unique<nemi::World>();
     Settings config;
     config.originX = -16;
     config.originZ = -16;

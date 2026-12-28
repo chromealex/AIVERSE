@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 class GiDynamicProbeTexture {
 public:
@@ -165,4 +165,4 @@ private:
     GpuResourceRetirement retirement_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

@@ -14,7 +14,7 @@
     "tests/view/ground_cover.cpp",
     "CMakeLists.txt",
     "docs/game-format.md",
-    "skills/world/aiverse-terrain/SKILL.md",
+    "skills/world/nemi-terrain/SKILL.md",
     "apps/studio-native/StudioTools.h",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/tests/StudioSessionTests.cpp",
@@ -53,9 +53,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/world/aiverse-terrain documents terrain.groundCover.",
+      "note": "skills/world/nemi-terrain documents terrain.groundCover.",
       "evidence": [
-        "skills/world/aiverse-terrain/SKILL.md"
+        "skills/world/nemi-terrain/SKILL.md"
       ]
     },
     "mcp": {
@@ -132,7 +132,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Taiga demo (AIVERSE-Demo-Bear) authors four kinds.",
+      "note": "Taiga demo (Nemi-Demo-Bear) authors four kinds.",
       "evidence": [
         "docs/evidence/terrain-ground-cover-taiga.jpg"
       ]
@@ -172,7 +172,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terrain"
+      "nemi-terrain"
     ],
     "mcp_tools": [
       "terrain_ground_cover"

@@ -1,4 +1,4 @@
-# AIVERSE scene runtime — local agent instructions
+# Nemi scene runtime — local agent instructions
 
 Scope: `engine/scene/`. Read `docs/scene-worlds.md`,
 `docs/agent-handoffs/scene-worlds-stage1-2026-11-19.md`,
@@ -7,7 +7,7 @@ Scope: `engine/scene/`. Read `docs/scene-worlds.md`,
 before modifying scene/world lifecycle code.
 
 - One Scene = independently unloadable set of entities in ONE
-  `aiverse::World`. Do not implement a new ECS allocator per level or
+  `nemi::World`. Do not implement a new ECS allocator per level or
   reinterpret `world::WorldScene` (it streams visual/spatial chunks).
 - One `Simulation` owns one `World` and one deterministic tick/RNG/command
   stream. `SimulationHost` holds multiple independent Simulations.
@@ -67,7 +67,7 @@ Stage 1; this stage supplies deterministic ECS ownership and lifecycle APIs.
   is per coordinator; cross-world shared GPU assets require an external
   cache. Resource `release` must not throw. Bound the incoming byte stream
   in the Reader before accepting untrusted files.
-- Native validation target: `aiverse_ecs_scene_load_coordinator_test`.
+- Native validation target: `nemi_ecs_scene_load_coordinator_test`.
   Keep it green together with Stage 1 and hierarchy tests; actual native
   results are still outstanding. Do not describe Stage 2 as tested.
 - Next stage should integrate existing world streaming and presentation
@@ -156,7 +156,7 @@ Stage 1; this stage supplies deterministic ECS ownership and lifecycle APIs.
   Live editor edits go to source assets and explicit revision migration
   (future work), NOT into immutable runtime tables.
 - `ecs_static_scene_editor_contract_test` covers authoring and
-  read-only Inspector schema; `aiverse_ecs_shared_static_rss_bench`
+  read-only Inspector schema; `nemi_ecs_shared_static_rss_bench`
   samples actual process RSS separately for ordinary/shared/static
   and checksums rather than merely estimating payload sizes.
 - User requested **complete feature work before any more native tests**.
@@ -226,8 +226,8 @@ Stage 1; this stage supplies deterministic ECS ownership and lifecycle APIs.
   Never update only the generated `skills/catalog.json`; run
   `python3 tools/skills/catalog.py generate` and verify with
   `python3 tools/skills/catalog.py check`.
-- This branch's `aiverse-ecs-shared-static` is a native opt-in
-  gameplay recipe, **not** a separate AIVERSE CMake library.
+- This branch's `nemi-ecs-shared-static` is a native opt-in
+  gameplay recipe, **not** a separate Nemi CMake library.
   It is registered with `runtime=none`, `domain=gameplay`,
   `target=null` and source
   `engine/sim/SharedStaticComponents.h`. Do not add a fictitious
@@ -240,7 +240,7 @@ Stage 1; this stage supplies deterministic ECS ownership and lifecycle APIs.
 ## Native validation evidence (Mac Studio, 2026-11-19)
 
 The final default Release one-shot validation in the isolated
-`AIVERSE-static-scene` worktree has now completed successfully:
+`Nemi-static-scene` worktree has now completed successfully:
 the script exited `SUCCESS: complete all run`, CTest elapsed
 517.25 seconds, and all 9 separate-process RSS samples produced
 matching checksums. Previous full run had 129 registered tests;

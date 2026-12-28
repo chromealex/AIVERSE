@@ -1,6 +1,6 @@
 // agent-mech tests (included at the end of tests.cpp: uses its helpers). One block per mechanic.
 
-#include "UnitTestsMech.h"   // helpers shared with other aiverse_tests units
+#include "UnitTestsMech.h"   // helpers shared with other nemi_tests units
 
 // ---- agent-mech-tools: JsonAccessLog (rules_lint / rules_schema) and kEvTriggerFired (scenario_run trigger log)
 TEST(tools_json_access_log) {
@@ -580,7 +580,7 @@ static Json mechLoadMap(const std::string& dir, const std::string& file) {
 TEST(mech_save_states_all_games) {
     namespace fs = std::filesystem;
     std::vector<std::string> games;
-    for (auto& e : fs::directory_iterator(std::string(AIVERSE_TEMPLATES_DIR)))
+    for (auto& e : fs::directory_iterator(std::string(NEMI_TEMPLATES_DIR)))
         if (e.is_directory() && fs::exists(e.path() / "rules.json") && e.path().filename().string()[0] != '_') games.push_back(e.path().string());
     std::sort(games.begin(), games.end());
     CHECK(games.size() >= 20);
@@ -808,7 +808,7 @@ TEST(mech_rounds) {
 }
 
 // ---------------------------------------------------------------- UD: unit designs from chassis + parts
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
 #include "apps/editor/core/SchemaOps.h"
 TEST(rules_lint_recognizes_view_script_roots) {
     Json rules = Json::parse(R"({"types":{"scout":{"health":{"max":10}}},"viewScripts":["scripts/view/hud.lua"]})");
@@ -845,7 +845,7 @@ TEST(mech_designs) {
     bool threw = false;
     try { game::loadRules(Json::parse(bad)); } catch (const std::exception& e) { threw = std::string(e.what()).find("slot") != std::string::npos; }
     CHECK(threw);
-#ifdef AIVERSE_TESTS_EDITOR_CORE
+#ifdef NEMI_TESTS_EDITOR_CORE
     // rules_lint reads the expanded types: no false "unknown key" for design / slots
     std::string err;
     Json issues = editor::lintGameData(Json::parse(rules), Json::parse(flatMap(20, 20, "")), &err);
@@ -982,18 +982,18 @@ TEST(mech_flow_fields) {
         int diverged = -1;
         for (int i = 0; i < 20 * 25 && diverged < 0; ++i) { fast->step(); slow->step(); if (fast->checksum() != slow->checksum()) diverged = i; }
         // bit-identical only in the deterministic mode; float sums in another order
-        if (aiverse::kDeterministicSimulation) CHECK(diverged < 0);
+        if (nemi::kDeterministicSimulation) CHECK(diverged < 0);
     }
     std::printf("  flow fields: 400 units through a gap, 40 s of play %.0f ms (A*: %.0f ms), arrived %d (A*: %d)\n", msF, msA, arrF, arrA);
     CHECK(arrF >= arrA * 9 / 10 && arrF > 200);
 }
 
-// AIVERSE_BENCH_ARMY=N: N units per side walk into each other on a 160x100 map (prints ms per tick; no checks).
+// NEMI_BENCH_ARMY=N: N units per side walk into each other on a 160x100 map (prints ms per tick; no checks).
 TEST(mech_bench_army) {
-    const char* env = std::getenv("AIVERSE_BENCH_ARMY");
+    const char* env = std::getenv("NEMI_BENCH_ARMY");
     if (!env) return;
     const int n = std::atoi(env);
-    const bool flow = std::getenv("AIVERSE_BENCH_NOFLOW") == nullptr;
+    const bool flow = std::getenv("NEMI_BENCH_NOFLOW") == nullptr;
     std::string rules = std::string(R"({"resources": {"gold": {}}, "victory": {"mode": "score", "seconds": 10000, "keyLoses": false},)") +
         (flow ? R"("flowFields": true,)" : "") +
         R"("types": {"hq": {"structure": {"footprint": [2, 2]}, "health": {"max": 100}},
@@ -1234,7 +1234,7 @@ TEST(mech_space_flight) {
 TEST(gamecore_systems_stay_inside_declared_access) {
     namespace fs = std::filesystem;
     std::vector<fs::path> games;
-    for (const auto& dir : fs::directory_iterator(AIVERSE_TEMPLATES_DIR))
+    for (const auto& dir : fs::directory_iterator(NEMI_TEMPLATES_DIR))
         if (fs::exists(dir.path() / "rules.json") && fs::is_directory(dir.path() / "maps")) games.push_back(dir.path());
     std::sort(games.begin(), games.end());
     CHECK(games.size() >= 10);

@@ -167,15 +167,15 @@ existing components. Only the authored scene creation path initializes
 new members from defaults.
 
 ```cpp
-namespace replica = aiverse::net::replica;
-auto policy = replica::EcsFields::read(aiverse::Json::parse(R"({
+namespace replica = nemi::net::replica;
+auto policy = replica::EcsFields::read(nemi::Json::parse(R"({
   "replication": [
     {"key":"Pose.pos","binding":"Transform.pos","type":"vec3",
      "min":-100,"max":100,"initial":[0,0,0],"read":"public","write":"server"}
   ]
 })"));
 auto id = server.entities().bind(existing, "crate", policy);
-if (id) server.entities().set(id, "Pose.pos", aiverse::Json::parse("[2,3,4]"));
+if (id) server.entities().set(id, "Pose.pos", nemi::Json::parse("[2,3,4]"));
 ```
 
 A host with its own World registers `EcsEntities::define` on both schemas,
@@ -204,7 +204,7 @@ server scene containing private defaults. The client never accepts component
 bindings from a packet. For example, after the public position has arrived:
 
 ```cpp
-auto policy = replica::EcsFields::read(aiverse::Json::parse(R"({"replication":[
+auto policy = replica::EcsFields::read(nemi::Json::parse(R"({"replication":[
   {"key":"Pose.pos","type":"vec3","binding":"Transform.pos","read":"public",
    "write":"server","min":-100,"max":100,"initial":[0,0,0]}
 ]})"));
@@ -482,5 +482,5 @@ For C++ hosts, wrap the UDP port in `net::SimulatedPort` with a seed, call `setP
 Run the Place, Replica, execution and Studio session tests. For the packaged
 sample use `python3 tests/place/studio_group.py "$PLAYER" "$SCENE"` and repeat
 with `--windows`. The headless run also exercises concurrent isolated groups.
-Use AIVERSE_PLACE_FAST_DEBUG for the Debug load budget. Process control,
+Use NEMI_PLACE_FAST_DEBUG for the Debug load budget. Process control,
 admission and field routing are CPU control and I/O. Physics stays with Box3D.

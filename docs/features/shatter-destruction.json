@@ -86,10 +86,10 @@
     "engine/render/HeadlessModelFrame.h",
     "examples/destruction/building_demo.cpp",
     "examples/destruction/gate_demo.cpp",
-    "libraries/include/aiverselib/mechanics/BreakablesShatter.h",
-    "libraries/include/aiverselib/modeling/Modeling.h",
+    "libraries/include/nemilib/mechanics/BreakablesShatter.h",
+    "libraries/include/nemilib/modeling/Modeling.h",
     "libraries/modeling/Destruction.cpp",
-    "skills/visuals/aiverse-modeling/SKILL.md",
+    "skills/visuals/nemi-modeling/SKILL.md",
     "tests/destruction_adapters_test.cpp",
     "tests/destruction_bake.py",
     "tests/destruction_box3d_test.cpp",
@@ -143,15 +143,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/world/aiverse-shatter/SKILL.md (API, realistic buildings: shared load, columns, splitOnImpact; MCP workflow), indexed in skills/catalog.json; catalog check passes.",
+      "note": "skills/world/nemi-shatter/SKILL.md (API, realistic buildings: shared load, columns, splitOnImpact; MCP workflow), indexed in skills/catalog.json; catalog check passes.",
       "evidence": [
-        "skills/world/aiverse-shatter/SKILL.md",
+        "skills/world/nemi-shatter/SKILL.md",
         "skills/catalog.json"
       ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "destruction_bake, destruction_inspect, destruction_preview registered in ModelingOps (shared by MCP, CLI, Studio) and exercised through the CLI (tests/destruction_bake.py); built aiversemcp registry audit not run. D9: destruction_preview takes \"settings\" (applySettingsJson: sharedLoad, debris brittle/scatter/tumble/topple/splitOnDetach/splitOnImpact/maxBodies/lifetime), covered by tests/destruction_bake.py and destruction_split_test.",
+      "note": "destruction_bake, destruction_inspect, destruction_preview registered in ModelingOps (shared by MCP, CLI, Studio) and exercised through the CLI (tests/destruction_bake.py); built nemimcp registry audit not run. D9: destruction_preview takes \"settings\" (applySettingsJson: sharedLoad, debris brittle/scatter/tumble/topple/splitOnDetach/splitOnImpact/maxBodies/lifetime), covered by tests/destruction_bake.py and destruction_split_test.",
       "evidence": [
         "apps/editor/core/ModelingOps.cpp",
         "tests/destruction_bake.py"
@@ -244,7 +244,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-shatter"
+      "nemi-shatter"
     ],
     "mcp_tools": [
       "destruction_bake",

@@ -6,7 +6,7 @@
 #include <cmath>
 #include "../render/Math3D.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 struct SpectraFxView {
     render::float3 eye{0,0,0};
@@ -49,4 +49,4 @@ struct SpectraFxView {
         return out;
     }
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

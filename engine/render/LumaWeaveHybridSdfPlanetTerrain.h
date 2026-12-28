@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfTriangle.h"
 #include <optional>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfPlanetRadiusSample {double radius{},error{};};
 struct SdfPlanetDistanceBounds {double lower{},upper{};};
 // Sample returns radial surface radius for a unit direction. The caller

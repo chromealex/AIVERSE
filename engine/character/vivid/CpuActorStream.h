@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 class CpuActorStream {
 public:
     bool initialize(gfx::Device& device,const render::Model& model,
@@ -139,4 +139,4 @@ private:
     bool hasOutput_=false;
     std::string error_;
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

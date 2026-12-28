@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 
 constexpr uint32_t stableTileScratchJobsPerSubmission=2;
 constexpr uint32_t burstTileScratchJobsPerSubmission=3;
@@ -116,4 +116,4 @@ private:
     uint32_t slow_=0,fast_=0,cooldown_=0;
 };
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/fx/SpectraFunctionalRayBins.h"
-namespace aiverse::spectra::functional::tests {
+namespace nemi::spectra::functional::tests {
 template<class Check> void rayBinContracts(Check check){
     check(rayBinMask(0,16,0,16)==65535u);
     check(rayBinMask(1,2,0,16)==6u);

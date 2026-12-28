@@ -1,15 +1,15 @@
 // Presentation of boss encounters (rules "encounters", Encounters.h): telegraph progress decals on the ground
 // (background shape + a fill that grows with the windup, for circles, cones and lines,
-// drawn by aiverselib TelegraphDecals.h) and status markers (rings under slowed / rooted / stunned / burning units).
+// drawn by nemilib TelegraphDecals.h) and status markers (rings under slowed / rooted / stunned / burning units).
 // Read-only on the sim; the result is appended to the view.draw_ground batches (GameGroundCanvas). docs/encounters.md.
 #pragma once
 #include <cstdint>
 #include <vector>
 #include "ViewCanvas.h"
 
-namespace aiverse { class Simulation; }
+namespace nemi { class Simulation; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 class GameView;
@@ -18,4 +18,4 @@ class GameView;
 // viewer's fog shows; "own" telegraphs are those of the viewer's team). Nothing without rules "encounters".
 void appendEncounterDecals(Simulation& sim, GameCore& m, const GameView& view, uint8_t viewer, std::vector<ViewGroundBatch>& out);
 
-} // namespace aiverse::game
+} // namespace nemi::game

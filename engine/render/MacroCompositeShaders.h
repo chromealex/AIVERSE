@@ -4,8 +4,8 @@
 // Shared positive-ray union of the existing continuous height and grain kernels.
 #include "MacroReliefShaders.h"
 
-namespace aiverse::render::macro {
-AIVERSE_WEB_CONSTEXPR_SHADER_SOURCE(kCompositeGlsl,
+namespace nemi::render::macro {
+NEMI_WEB_CONSTEXPR_SHADER_SOURCE(kCompositeGlsl,
     R"GLSL(
 bool macroAnchorHeight(highp sampler2D heightTex,vec2 uv,ivec2 size,float bound,out float height) {
     float encoding=bound<0.0?0.0:1.0;bound=abs(bound);
@@ -37,7 +37,7 @@ MacroRayHit macroTraceComposite(vec3 position,vec3 normal,vec2 uv,
 }
 )GLSL");
 // WebGL has no Metal backend; keep the source interface without its payload.
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kCompositeMsl="";
 #else
 inline constexpr const char* kCompositeMsl=R"MSL(
@@ -139,12 +139,12 @@ inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl,bool b
     if(!injectAnalyticShaders(g,m,buildMsl))return false;
     // The existing analytic kernel has one bounded anchored permutation.
     // The regular grain and height-only permutations are unchanged.
-    if(!replaceAppearanceAnchor(g,"struct MacroRayHit {","#define AIVERSE_MACRO_COMPOSITE 1\nstruct MacroRayHit {")||
-       (buildMsl && !replaceAppearanceAnchor(m,"struct MacroRayHit {","#define AIVERSE_MACRO_COMPOSITE 1\nstruct MacroRayHit {"))||
+    if(!replaceAppearanceAnchor(g,"struct MacroRayHit {","#define NEMI_MACRO_COMPOSITE 1\nstruct MacroRayHit {")||
+       (buildMsl && !replaceAppearanceAnchor(m,"struct MacroRayHit {","#define NEMI_MACRO_COMPOSITE 1\nstruct MacroRayHit {"))||
        !replaceAppearanceAnchor(g,"void main() {",std::string(kHeightReliefGlsl)+kCompositeGlsl+"\nvoid main() {")||
        (buildMsl && !replaceAppearanceAnchor(m,"struct MacroAnalyticOut {",std::string(kHeightReliefMsl)+kCompositeMsl+"\nstruct MacroAnalyticOut {"))||
        (buildMsl && !replaceAppearanceAnchor(m,"constant MacroAppearanceU& macroAppearance [[buffer(7)]],",
-           "constant MacroAppearanceU& macroAppearance [[buffer(7)]],\n#if !defined(AIVERSE_ICB_PBR)\n                        texture2d<float> tex13 [[texture(13)]],\n#endif\n"))||
+           "constant MacroAppearanceU& macroAppearance [[buffer(7)]],\n#if !defined(NEMI_ICB_PBR)\n                        texture2d<float> tex13 [[texture(13)]],\n#endif\n"))||
        !replaceAppearanceAnchor(g,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceComposite(")||
        (buildMsl && !replaceAppearanceAnchor(m,"MacroRayHit macroHit = macroTraceGrains(","MacroRayHit macroHit = macroTraceComposite("))||
        !replaceAppearanceAnchor(g,"macro_metric,macro_keys,macro_grain,macro_shape,macro_view,u_sunDir.xyz,macro_pigment.z,tex3,vec2(m_pbr.z,mod(m_misc.w,64.0)>=32.0?1.0:0.0));",
@@ -161,7 +161,7 @@ inline bool injectCompositeReliefShaders(std::string& fs,std::string& msl,bool b
        (buildMsl && !replaceAppearanceAnchor(m,msMetallic,sedimentFacetSource(true)+msMetallic)))return false;
     // CPU ICB uses the ordinary model PBR argument table at buffer 8.
     // The direct texture declaration is excluded in that permutation.
-    if(buildMsl)m.insert(0,"#define AIVERSE_MACRO_MDI_HEIGHT 1\n");
+    if(buildMsl)m.insert(0,"#define NEMI_MACRO_MDI_HEIGHT 1\n");
     fs.swap(g);if(buildMsl)msl.swap(m);return true;
 }
 
@@ -173,4 +173,4 @@ inline bool injectCompositeReliefGlsl(std::string& fs) {
     return injectCompositeReliefShaders(fs,unused,false);
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

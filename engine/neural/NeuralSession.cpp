@@ -17,7 +17,7 @@
 #include <stdexcept>
 #include <unordered_map>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 namespace {
 
 struct PlanError : std::runtime_error {
@@ -2328,4 +2328,4 @@ const Shape* NeuralSession::outputShape(std::string_view name) const {
     return nullptr;
 }
 
-}  // namespace aiverse::neural
+}  // namespace nemi::neural

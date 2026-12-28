@@ -1,4 +1,4 @@
-// AIVERSE VOICE · InputFlow actions for voice chat. Every voice control goes through InputFlow (AGENTS.md): the
+// Nemi VOICE · InputFlow actions for voice chat. Every voice control goes through InputFlow (AGENTS.md): the
 // game installs these actions and context, players rebind them like any other action, and VoiceChatInput turns
 // action state into VoiceChat calls. Losing focus cancels the context, which releases push-to-talk.
 //
@@ -13,7 +13,7 @@
 
 #include <span>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 inline constexpr const char* kVoicePushToTalk = "Voice.PushToTalk";
 inline constexpr const char* kVoiceToggleMute = "Voice.ToggleMute";
@@ -67,4 +67,4 @@ private:
     TalkMode beforeMute_ = TalkMode::PushToTalk;
 };
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

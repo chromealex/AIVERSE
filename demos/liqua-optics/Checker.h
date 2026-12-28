@@ -3,7 +3,7 @@
 #include "engine/gfx/Gfx.h"
 #include "engine/render/Math3D.h"
 
-namespace aiverse::fluid::demo {
+namespace nemi::fluid::demo {
 inline constexpr const char* kBgVertex = R"(
 layout(location=0) in vec3 pos;
 layout(std140) uniform U0 {mat4 vp;};
@@ -20,7 +20,7 @@ void main(){
     frag=vec4(base*mix(0.75,1.0,c),1.0);
 })";
 
-inline constexpr const char* kBgMetal = AIVERSE_MSL_SOURCE(R"(
+inline constexpr const char* kBgMetal = NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 {float4x4 vp;};
@@ -59,4 +59,4 @@ struct Background {
     }
 };
 
-} // namespace aiverse::fluid::demo
+} // namespace nemi::fluid::demo

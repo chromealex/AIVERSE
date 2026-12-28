@@ -2,7 +2,7 @@
 #include "engine/meta/Modules.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse; using namespace aiverse::meta;
+using namespace nemi; using namespace nemi::meta;
 #define CHECK(x) do { if(!(x)) throw std::runtime_error(std::string("line ")+std::to_string(__LINE__)+": " #x); } while(false)
 int main(int argc,char** argv) {try {
     CHECK(argc==2); auto json=Json::parseFile(argv[1]);

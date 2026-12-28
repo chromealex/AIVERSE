@@ -10,7 +10,7 @@
 #include <cstdlib>
 #include <queue>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 uint8_t cellFlagsFromChar(char c) {
     switch (c) {
@@ -688,10 +688,10 @@ void SpatialHash::insert(Entity e, Vec3 p) {
     insertPlanar(e, p.x.floorInt(), p.z.floorInt());
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game
 
 // ---- navigation mesh (engine/nav) over the grid of one path layer ----
-namespace aiverse::game {
+namespace nemi::game {
 namespace {
 struct GridNavSource final {
     const MapGrid& g;
@@ -825,4 +825,4 @@ bool MapGrid::hybridPath(PathSearch& s, Vec3 from, Vec3 to, int sx, int sy, int 
     return true;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

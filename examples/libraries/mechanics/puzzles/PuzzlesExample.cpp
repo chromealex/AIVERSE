@@ -1,15 +1,15 @@
 // Executable puzzle-solvers example: a match-3 level with goals played to completion by the puzzle bot, a Sokoban
 // level solved by the A* solver and replayed through the same move commands a player sends, and a sudoku checked for
 // a unique solution and filled in by the bot. Every state goes through save/load; the run prints a final hash and
-// repeats the whole scenario to prove the result is identical. Usage: aiverse_puzzles_example [levels.json]
+// repeats the whole scenario to prove the result is identical. Usage: nemi_puzzles_example [levels.json]
 #if defined(__GNUC__)&&!defined(__clang__)
 #pragma GCC diagnostic ignored "-Wmisleading-indentation" // compact one-line checks below
 #endif
-#include <aiverselib/bots/PuzzleBot.h>
+#include <nemilib/bots/PuzzleBot.h>
 #include <cstdio>
 #include <string>
-using namespace aiverse;
-using namespace aiverse::lib;
+using namespace nemi;
+using namespace nemi::lib;
 namespace {
 struct Outcome {bool complete=false;uint64_t hash=0;std::string log;};
 template<class State> bool persisted(const State& s){auto bytes=mechanics::save(s);State copy;return !bytes.empty()&&mechanics::load(bytes,copy)&&mechanics::save(copy)==bytes;}

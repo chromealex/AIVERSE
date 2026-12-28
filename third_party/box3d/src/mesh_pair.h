@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// AIVERSE extension to the Box3D mesh contact path. The existing BVHs,
+// Nemi extension to the Box3D mesh contact path. The existing BVHs,
 // distance solver, manifold reduction, warm start and impulse solver own their work.
 #pragma once
 #include "math_internal.h"

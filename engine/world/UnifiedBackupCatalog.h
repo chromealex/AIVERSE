@@ -4,7 +4,7 @@
 #include <charconv>
 #include <string_view>
 
-namespace aiverse::world {
+namespace nemi::world {
 enum class UnifiedBackupStatus { MetadataOnly, Recoverable, InvalidMetadata, WrongWorld, MissingCheckpoint, RecoveryFailed };
 struct UnifiedBackupEntry {
     uint64_t generation=0;

@@ -3,7 +3,7 @@
 #pragma once
 #include "TextureBcEncode.h"
 #include "engine/spatial/GpuComputeKernel.h"
-namespace aiverse::render::bc_encode {
+namespace nemi::render::bc_encode {
 inline size_t gpuBlockCount(int n){return size_t((n+3)/4)*((n+3)/4);}
 inline size_t gpuBcBytes(int n,Format f,bool mips){
     size_t bytesTotal=0;for(;;){bytesTotal+=gpuBlockCount(n)*bytes(f);if(!mips||n==1)return bytesTotal;n=std::max(1,n/2);}
@@ -238,4 +238,4 @@ public:
     }
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
-} // namespace aiverse::render::bc_encode
+} // namespace nemi::render::bc_encode

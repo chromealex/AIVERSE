@@ -2,7 +2,7 @@
 #include "Bvh.h"
 #include "IntegerCellRange.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Immutable after build. Small influences are whole-cell candidates;
 // large/over-budget influences use exact inclusive AABB point traversal.
@@ -54,4 +54,4 @@ public:
         overflow_.visitPoint(p,visitor);
     }
 };
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

@@ -1,12 +1,12 @@
 // Desktop stand-ins for the client platform services: "mock-social" (Steam-like
 // achievements, stats, friends, presence, overlay), "mock-push" (local notifications, a fake token),
 // "mock-links" (deep links) and "mock-consent" (a CMP form). Registered like the store / ads mocks (MockPlugins.cpp): listed in
-// game.json "plugins" or AIVERSE_MOCK_PLUGINS=1; compiled out of packaged builds.
+// game.json "plugins" or NEMI_MOCK_PLUGINS=1; compiled out of packaged builds.
 //
-//   AIVERSE_MOCK_LINK=<url>              mock-links: the launch link
-//   AIVERSE_MOCK_PUSH_OPENED=<json>      mock-push: started from a notification with this data
-//   AIVERSE_MOCK_SOCIAL_LOG=<file>       mock-social: every call appended as "method {json}"
-//   AIVERSE_MOCK_CONSENT=granted|denied|outside   mock-consent: the player's answer / not in a consent region
+//   NEMI_MOCK_LINK=<url>              mock-links: the launch link
+//   NEMI_MOCK_PUSH_OPENED=<json>      mock-push: started from a notification with this data
+//   NEMI_MOCK_SOCIAL_LOG=<file>       mock-social: every call appended as "method {json}"
+//   NEMI_MOCK_CONSENT=granted|denied|outside   mock-consent: the player's answer / not in a consent region
 #include "MockPlugins.h"
 
 #include "engine/platform/PluginJson.h"
@@ -19,7 +19,7 @@
 #include <memory>
 #include <string>
 
-namespace aiverse::services {
+namespace nemi::services {
 namespace {
 namespace json = plugins::json;
 
@@ -32,7 +32,7 @@ class MockSocial : public plugins::NativePlugin {
 public:
     void call(const std::string& method, const std::string& args, plugins::Reply reply) override {
         json::Value a = json::parseOr(args);
-        if (std::string log = env("AIVERSE_MOCK_SOCIAL_LOG"); !log.empty())
+        if (std::string log = env("NEMI_MOCK_SOCIAL_LOG"); !log.empty())
             if (FILE* f = std::fopen(log.c_str(), "a")) { std::fprintf(f, "%s %s\n", method.c_str(), args.c_str()); std::fclose(f); }
         if (method == "init") { config_ = a; reply.ok(); return; }
         if (method == "lifecycle") { reply.ok(); return; }
@@ -145,7 +145,7 @@ public:
             json::Value t = json::Value::object();
             t.set("token", json::Value::string("mock-push-token"));
             plugins::emit("mock-push", "token", json::dump(t));
-            if (std::string opened = env("AIVERSE_MOCK_PUSH_OPENED"); !opened.empty()) {
+            if (std::string opened = env("NEMI_MOCK_PUSH_OPENED"); !opened.empty()) {
                 json::Value e = json::Value::object();
                 e.set("data", json::parseOr(opened));
                 plugins::emit("mock-push", "opened", json::dump(e));
@@ -202,7 +202,7 @@ public:
         if (method == "init" || method == "lifecycle") { reply.ok(); return; }
         if (method == "initial") {
             json::Value v = json::Value::object();
-            v.set("url", json::Value::string(env("AIVERSE_MOCK_LINK")));
+            v.set("url", json::Value::string(env("NEMI_MOCK_LINK")));
             reply.ok(json::dump(v));
             return;
         }
@@ -221,7 +221,7 @@ public:
     void call(const std::string& method, const std::string&, plugins::Reply reply) override {
         if (method == "init" || method == "lifecycle") { reply.ok(); return; }
         if (method != "request" && method != "options") { reply.fail("mock-consent: unknown method " + method); return; }
-        std::string answer = env("AIVERSE_MOCK_CONSENT");
+        std::string answer = env("NEMI_MOCK_CONSENT");
         json::Value r = json::Value::object();
         bool outside = answer == "outside", granted = answer.empty() || answer == "granted";
         r.set("status", json::Value::string(outside ? "notRequired" : "obtained")).set("canRequestAds", json::Value::boolean_(true))
@@ -241,4 +241,4 @@ bool registerClientMockPlugin(const std::string& name) {
     return true;
 }
 
-} // namespace aiverse::services
+} // namespace nemi::services

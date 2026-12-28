@@ -3,7 +3,7 @@
 #include <chrono>
 #include <iostream>
 
-using namespace aiverse;
+using namespace nemi;
 using Inspector = studio::StudioLuaInspector;
 using Call = Inspector::Call;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error("Inspector check at line " + std::to_string(__LINE__) + ": " #x); } while (false)

@@ -1,11 +1,11 @@
 #pragma once
-// aiverse_tests helpers: texture atlas test images and configs.
+// nemi_tests helpers: texture atlas test images and configs.
 #include "UnitTests.h"
 #include "tools/atlas/AtlasBuild.h"
 namespace {
 // Opaque blob of `w x h` inside a transparent canvas at (ox, oy); `seed` varies the pixels.
-inline aiverse::atlas::Image atlasTestImage(int cw, int ch, int ox, int oy, int w, int h, uint32_t seed, bool opaqueCanvas = false) {
-    aiverse::atlas::Image img;
+inline nemi::atlas::Image atlasTestImage(int cw, int ch, int ox, int oy, int w, int h, uint32_t seed, bool opaqueCanvas = false) {
+    nemi::atlas::Image img;
     img.width = cw; img.height = ch;
     img.rgba.assign(size_t(cw) * size_t(ch) * 4, 0);
     uint32_t s = seed * 2654435761u + 1;
@@ -19,9 +19,9 @@ inline aiverse::atlas::Image atlasTestImage(int cw, int ch, int ox, int oy, int 
         }
     return img;
 }
-inline aiverse::atlas::SourceImage atlasSrc(const std::string& path, const aiverse::atlas::Image& img) { return {path, aiverse::atlas::encodePng(img)}; }
-inline aiverse::atlas::AtlasConfig atlasCfg(const std::string& json, const std::string& profile = "linux") {
-    return aiverse::atlas::AtlasConfig::fromGame(aiverse::Json::parse(json), profile);
+inline nemi::atlas::SourceImage atlasSrc(const std::string& path, const nemi::atlas::Image& img) { return {path, nemi::atlas::encodePng(img)}; }
+inline nemi::atlas::AtlasConfig atlasCfg(const std::string& json, const std::string& profile = "linux") {
+    return nemi::atlas::AtlasConfig::fromGame(nemi::Json::parse(json), profile);
 }
-inline bool sameImage(const aiverse::atlas::Image& a, const aiverse::atlas::Image& b) { return a.width == b.width && a.height == b.height && a.rgba == b.rgba; }
+inline bool sameImage(const nemi::atlas::Image& a, const nemi::atlas::Image& b) { return a.width == b.width && a.height == b.height && a.rgba == b.rgba; }
 } // namespace

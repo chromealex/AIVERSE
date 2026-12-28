@@ -1,5 +1,5 @@
 // Twin bench cases: CPU reference vs GPU twin on generated inputs, for engine/compute/TwinBench.h.
-// Shared by the aiverse_twin_bench CLI and the Studio Compute Profiler (Compare). Lives in apps/ because it uses
+// Shared by the nemi_twin_bench CLI and the Studio Compute Profiler (Compare). Lives in apps/ because it uses
 // both engine twins and library twins (engine code does not include libraries).
 //
 // Add a case per catalogued twin as areas adopt the bench: derive from BenchCaseBase, generate inputs once per size in
@@ -9,13 +9,13 @@
 #include "engine/compute/TwinBench.h"
 #include "engine/nav/GpuOrca.h"
 #include "engine/spatial/GpuJumpFlood.h"
-#include "libraries/include/aiverselib/algorithms/GpuGridFields.h"
-#include "libraries/include/aiverselib/algorithms/GpuNoise.h"
+#include "libraries/include/nemilib/algorithms/GpuGridFields.h"
+#include "libraries/include/nemilib/algorithms/GpuNoise.h"
 #include <cstring>
 #include <memory>
 #include <vector>
 
-namespace aiverse::twinbench {
+namespace nemi::twinbench {
 using compute::TwinParity;
 
 struct BenchRng {
@@ -321,4 +321,4 @@ inline std::vector<std::unique_ptr<compute::TwinBenchCase>> makeTwinBenchCases()
     return c;
 }
 
-}  // namespace aiverse::twinbench
+}  // namespace nemi::twinbench

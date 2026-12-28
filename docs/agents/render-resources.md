@@ -7,7 +7,7 @@ mandatory reading before working in this area). Newest entries are at the end.
 
 For any native game project needing Texture2D/3D/arrays/cubes,
 offscreen rendering, KTX2/DDS assets or mip streaming, **start with**
-`skills/visuals/aiverse-texture-rhi/SKILL.md` and
+`skills/visuals/nemi-texture-rhi/SKILL.md` and
 `docs/texture-rhi.md`. Use the existing `gfx::Device`,
 `gfx::RenderTargetSet`, `gfx::TextureStreamQueue`,
 `gfx::TextureMipResidency`, `gfx::TextureResidentStreamer`,
@@ -46,8 +46,8 @@ until source integration and graphics validation gates pass.
 
 **Incremental static CPU cache, LOD-aware packets and ECS presentation (2026-11-19, opt-in):**
 The common `engine/render/Renderer3D` owns experimental per-`persistentId`
-transform reuse (`AIVERSE_PERSISTENT_CPU_MODEL_CACHE=1`) and immutable
-`ModelItem` packet reuse (`AIVERSE_PERSISTENT_CPU_PACKETS=1`). The packet
+transform reuse (`NEMI_PERSISTENT_CPU_MODEL_CACHE=1`) and immutable
+`ModelItem` packet reuse (`NEMI_PERSISTENT_CPU_PACKETS=1`). The packet
 requires nonzero `ModelDraw::staticPacketRevision`; it validates resolved
 GPU material state on each hit, including native/RTS per-draw material copies,
 and remaps the material pointer by index. A pointer-stable material mutation
@@ -98,7 +98,7 @@ through `Renderer3D::invalidateModelCachesFor(model)`.
 packet cache runs without the global experimental flag.
 
 **Cross-model static CPU MDI (experimental, 2026-11-19):**
-`AIVERSE_STATIC_CROSS_MODEL_BATCHES=1` enables a separate, static-only
+`NEMI_STATIC_CROSS_MODEL_BATCHES=1` enables a separate, static-only
 cross-model sort in the existing CPU indexed-indirect batching path.
 The common `engine/render/StaticCrossModelBatchPolicy.h` requires distinct
 Models to share one `geometryPoolPage` AND identical GPU VB/IB handles.
@@ -125,13 +125,13 @@ compatibility checks or per-entity culling/LOD. Stats report **ready groups
 versus actual successful CPU MDI submissions**, so neither number alone is
 a proven frame-time improvement. Do not use cross-model preflight while
 the separate instance-material-palette sorter is active. Stage 19
-adds the optional `AIVERSE_CPU_MDI_ADAPTIVE=1` cost-feedback loop,
-only active with `AIVERSE_STATIC_CROSS_MODEL_BATCHES=1`.
+adds the optional `NEMI_CPU_MDI_ADAPTIVE=1` cost-feedback loop,
+only active with `NEMI_STATIC_CROSS_MODEL_BATCHES=1`.
 `engine/render/CpuMdiAdaptivePolicy.h` tracks measured **CPU API
 preparation/submission time per distinct indexed command**, separately
 for sun-shadow and opaque. It warms up for two attempts, uses a 15% EMA,
 and after eight usable samples temporarily prefers ordinary instancing
-when the EMA exceeds `AIVERSE_CPU_MDI_MAX_US_PER_COMMAND` (default
+when the EMA exceeds `NEMI_CPU_MDI_MAX_US_PER_COMMAND` (default
 25 us; experimental, user-tunable). Stage 20 scopes those decisions
 **per shared GPU geometry page and pass**, not globally per pass:
 `CpuMdiPageKey` includes the page address + VB/IB handles, and the
@@ -255,7 +255,7 @@ Do not cache these ranks across passes or change transparency ordering.
  the complete readable command prefix. Renderer3D alone opts into it.
  Metal keeps an independent snapshot for **every** submission and frame
  slot, grows snapshot capacity geometrically, and skips old-tail copies
- for opted-in prefix updates. `AIVERSE_METAL_ICB_DIRTY_UPDATES=1`
+ for opted-in prefix updates. `NEMI_METAL_ICB_DIRTY_UPDATES=1`
  may compare/copy only changed 128-byte chunks of a *completed* slot;
  it stays OFF by default because memcmp costs CPU. Vulkan can omit
  carrying shadow-tail bytes into a new GPU-safe version, but retains
@@ -340,16 +340,16 @@ Any genre host transforms its own state OUTSIDE the animation library.
 Core provides reusable ECS components, graph sampling, montage,
 retargeting, IK, root-motion policy, scheduling, pose/skin output.
 Never fork an algorithm per genre or put genre-specific events in
-`engine/render`, `libraries/include/aiverselib/animation` or
+`engine/render`, `libraries/include/nemilib/animation` or
 `engine/animation`. Use
 `"engine/animation/MotionWeaveSourceBridge.h"`.
 Document each implementation stage in a separate handoff commit.
 
-**AIVERSE MotionWeave — canonical modular animation system.**
+**Nemi MotionWeave — canonical modular animation system.**
 For new projects use `"engine/animation/MotionWeave.h"`,
-`aiverse::motionweave`, `motionweave::MotionWeave::update` and
-`AIVERSE::MotionWeave`. Legacy `aiverse::lib::animation`,
-`AIVERSE::animation_ecs`, `AnimationGraph`, existing JSON asset IDs and
+`nemi::motionweave`, `motionweave::MotionWeave::update` and
+`NEMI::MotionWeave`. Legacy `nemi::lib::animation`,
+`NEMI::animation_ecs`, `AnimationGraph`, existing JSON asset IDs and
 editor window IDs remain source/asset compatible. See `docs/motionweave.md`.
 
 **Active animation PR #22 (`feature/universal-ecs-animation-pipeline`):**
@@ -385,10 +385,10 @@ CI results must be reported only when the corresponding workflow run
 actually completes, not inferred from test source or staging.
 
 
-## AIVERSE Stage 99 render resource lifetime — mandatory for all genres
+## Nemi Stage 99 render resource lifetime — mandatory for all genres
 
 The generic per-host resource owner is
-`aiverse::render::ModelResourceCache` in
+`nemi::render::ModelResourceCache` in
 `engine/render/ModelResourceCache.h` (with the optional
 `ModelPreparationService` CPU worker). Existing
 `game::view_adapter::GameModelResourceCache` and
@@ -418,16 +418,16 @@ changed files, actual tests (or **NOT RUN**) and the next specific
 stage. Do not merge to main based only on source inspection; native
 builds and GPU lifetime checks are still deferred by user instruction.
 
-## AIVERSE Stage 100 nonblocking GPU resource retirement
+## Nemi Stage 100 nonblocking GPU resource retirement
 
 For new native code, the generic owned-model entrypoint is
 `engine/render/ModelAssetProvider.h` with
-`aiverse::render::ModelAssetProvider` and
-`aiverse::render::ModelResourceCache`. It accepts a project
+`nemi::render::ModelAssetProvider` and
+`nemi::render::ModelResourceCache`. It accepts a project
 `FileReader` and returns borrowed `render::Model*` valid until
 source invalidation/shutdown. Never store a borrowed pointer past a
 host resource replacement/trim or create a second MotionWeave animation
-World during `aiverse::View` packet submission.
+World during `nemi::View` packet submission.
 
 The GPU completion API is:
 `gfx::Device::beginResourceRetirement()` (token, zero means no
@@ -451,7 +451,7 @@ tests are authored but **NOT RUN** by user request. Follow
 and the next exact work item. Never merge PR #22 to main on
 source inspection alone; wait for native/runtime checks.
 
-## AIVERSE Stage 101 async model resources and GPU retirement pressure
+## Nemi Stage 101 async model resources and GPU retirement pressure
 
 For any native project (independent of FPS/RTS/genre), prefer
 `render::ModelAssetProvider` and `AsyncModelCpuQueue` from
@@ -483,7 +483,7 @@ CMake/compiler/GPU tests remain **NOT RUN** as requested. Follow the
 latest `docs/agent-handoffs/animation-universal.md` and add the
 next handoff as a SEPARATE commit after each feature stage.
 
-## AIVERSE Stage 102 — source-derived GPU memory estimates and model import policy
+## Nemi Stage 102 — source-derived GPU memory estimates and model import policy
 
 New project code should include `engine/render/ModelResidentEstimate.h`
 for read-only estimates of dedicated model geometry, owned image base
@@ -503,10 +503,10 @@ preempted. `ModelAssetProvider::publishReady(device,maxCount,budgetMs)`
 must run on the render/device thread before scene submissions. The
 count cap is hard; elapsed milliseconds are advisory and one upload
 may exceed them. Never make a CPU worker invoke `gfx::Device`,
-renderer, presentation `World` or `aiverse::View` operations.
+renderer, presentation `World` or `nemi::View` operations.
 Handle stale source revisions and project switches before publication.
 
-The standalone `aiverse_modelview --provider --no-merge` routes
+The standalone `nemi_modelview --provider --no-merge` routes
 static raw files through the independent `ModelAssetProvider`, then
 canonical View. The legacy path is preserved for merging and
 animated-model parity. Editor raw preview remains opt-in, with
@@ -516,7 +516,7 @@ Test fixture code is committed but **NOT RUN**; follow
 `docs/agent-handoffs/animation-universal.md` Stage 102 for exact
 next tasks and maintain a separate handoff commit after each stage.
 
-## AIVERSE Stage 103 — bounded multi-worker model preparation and resource owner accounting
+## Nemi Stage 103 — bounded multi-worker model preparation and resource owner accounting
 
 For genre-neutral C++ model loading, use
 `engine/render/AsyncModelCpuQueue.h` through
@@ -549,7 +549,7 @@ the number of models or hosts. All byte counts are estimates,
 not precise driver VRAM allocations.
 
 The editor `SceneRenderable` model/unselected mesh path uses
-`aiverse::View` while selected meshes keep their specialized
+`nemi::View` while selected meshes keep their specialized
 silhouette, and the old RTS appearance/animated portrait adapter
 still exists. Keep the generic View independent of genre classes.
 New tests are authored but **NOT RUN** under the features-first
@@ -557,7 +557,7 @@ rule. After each implementation stage append a separate handoff
 in `docs/agent-handoffs/animation-universal.md` with exact source
 SHAs, changed paths, reality of test execution, risks and next step.
 
-## AIVERSE Stage 104 — persistent CPU workers, shared geometry page accounting and View selection
+## Nemi Stage 104 — persistent CPU workers, shared geometry page accounting and View selection
 
 Use `render::ModelAssetProvider` / `AsyncModelCpuQueue` for
 genre-neutral model imports. The CPU queue now keeps up to 8
@@ -583,7 +583,7 @@ texture owner for distinct textures. These are allocator/format
 estimates, not driver VRAM readings. Retired-but-fenced models
 remain page borrowers until GPU completion is verified.
 
-`aiverse::view::MeshObject` now carries the optional
+`nemi::view::MeshObject` now carries the optional
 `selectionOutline` and `selectionColor` fields. Native
 editor/scene clients should use `View::submitMesh` for both
 unselected and selected/hovered meshes and `View::submitLine`
@@ -600,7 +600,7 @@ architecture, changed files, actual validation, known risks,
 current ref and next exact step. Do not merge unvalidated changes
 to main based only on source-level inspection.
 
-## AIVERSE Stage 105 — multi-host resource groups and authored static portraits
+## Nemi Stage 105 — multi-host resource groups and authored static portraits
 
 For native model resource aggregation, use
 `engine/render/RenderResourceOwnerGroup.h`. A group can
@@ -620,7 +620,7 @@ until the host resolves backend loss (no timeout-based release).
 
 For static previews that require full authored appearance,
 use `game::Portrait::renderAppearance(ModelDraw,camera,...)`
-or submit a `view::Object` to `aiverse::View`. The host owns
+or submit a `view::Object` to `nemi::View`. The host owns
 model/material vectors, variant, geometry policy, tint and
 optional precomputed pose until the synchronous submit returns.
 The normal `Portrait::render(GameView&,...)` now delegates
@@ -637,7 +637,7 @@ append a separate detailed handoff to
 `docs/agent-handoffs/animation-universal.md` including
 exact Git refs, actual tests, limitations and next step.
 
-## AIVERSE Stage 106 — expiring resource owners and failed GPU retirement tokens
+## Nemi Stage 106 — expiring resource owners and failed GPU retirement tokens
 
 Use `ModelResourceCache::lifetimeToken()` when observing native
 render caches across project boundaries. `RenderResourceOwnerGroup`
@@ -665,7 +665,7 @@ admission; it does not kill gameplay or rewind MotionWeave.
 
 The live material library preview now uses the generic
 `Portrait::renderAppearance` draw packet and canonical
-`aiverse::View`. It still resolves materials in the existing
+`nemi::View`. It still resolves materials in the existing
 compatibility host and must not create a second MotionWeave
 animation player or replace the authored-animated fallback
 without verified visual parity.
@@ -676,7 +676,7 @@ commits, changed paths, actual tests and next action after each
 stage, in a separate handoff commit. Do not merge source-only
 unverified changes to main.
 
-## AIVERSE Stage 107 — scoped GPU device ownership, replayable fence diagnostics and appearance packet providers
+## Nemi Stage 107 — scoped GPU device ownership, replayable fence diagnostics and appearance packet providers
 
 For all NEW native render hosts, call
 `ModelResourceCache::bindResourceDevice(device)` before GPU
@@ -723,7 +723,7 @@ by user request; handoff in
 source changes, limitations and the next agent step. Do not
 merge unverified GPU/resource/animation changes to main.
 
-## AIVERSE Stage 108 — explicit GPU device epochs, bounded retirement traces and independent appearance authoring
+## Nemi Stage 108 — explicit GPU device epochs, bounded retirement traces and independent appearance authoring
 
 A native host that supports GPU device recreation must create
 one `render::RenderDeviceLifetime` **per actual device
@@ -762,7 +762,7 @@ The legacy RtsLook and runtime RtsAnimate graph compilation
 now delegate to it while retaining host-specific rules,
 material texture residency, attachments and pose authority.
 For rendering use the canonical `view::AppearanceSpec`
-and `aiverse::View`; there is exactly ONE graph evaluator
+and `nemi::View`; there is exactly ONE graph evaluator
 for each presentation source.
 
 Stage 108 test sources/CTest entries exist but are **NOT RUN**
@@ -782,7 +782,7 @@ uncompiled GPU/resource/animation source into main.
 
 ### Animation/View Stage 110: appearance choice and hot reload contract
 
-- AIVERSE scene/animation modules are **genre-neutral**. Material
+- Nemi scene/animation modules are **genre-neutral**. Material
   `materials`, node `assign`, and `variant` are now authored through
   `engine/view/AppearanceChoiceAuthoring.h`, not copied into each RTS/FPS
   game. Retain `*`-before-named layer ordering, case-insensitive descendant
@@ -965,11 +965,11 @@ The pooled static CPU MDI opt-in no longer requires a process restart
 when testing **Scene viewport** features in the editor. The renderer
 has `Renderer3D::StaticCrossModelBatchMode` with `Environment`,
 `Enable` and `Forbid`; the default is `Environment`, preserving
-`AIVERSE_STATIC_CROSS_MODEL_BATCHES=1` behavior and default OFF.
+`NEMI_STATIC_CROSS_MODEL_BATCHES=1` behavior and default OFF.
 `SceneWindow` explicitly sets this before `ed.renderScene` and
 restores `Environment` after Scene rendering, before Game.
 `Renderer3D::beginScene` resolves the effective mode once per view.
-The optional `AIVERSE_CPU_MDI_ADAPTIVE=1` feedback only runs if the
+The optional `NEMI_CPU_MDI_ADAPTIVE=1` feedback only runs if the
 *effective* cross-model mode is enabled. UI preflight counters must
 work for the Scene-only Enable mode, not just an environment flag.
 Do not auto-enable GPU ICB, change global geometry pooling or skip
@@ -1060,7 +1060,7 @@ compatibility. PR #34 Draft, native validation deferred as directed.
 ## Rigid LOD shared GPU geometry pool — Stage 37
 
 The public shared geometry upload code now has an **experimental**
-`AIVERSE_GEOMETRY_POOL_RIGID_LOD=1` opt-in (default OFF) plus
+`NEMI_GEOMETRY_POOL_RIGID_LOD=1` opt-in (default OFF) plus
 `rigidLodGeometryPoolingEnabled()`/
 `setRigidLodGeometryPoolingEnabled(bool)`.
 `GeometryPoolEligibility.h::rigidGeometryPoolCandidate` is the
@@ -1190,7 +1190,7 @@ all features before test phase.
 ## Stage 45 — quarantined reusable geometry suballocations
 
 Model `gpuPoolVertexBytes`/`gpuPoolIndexBytes` retain byte
-extents after CPU data discard. `AIVERSE_GEOMETRY_POOL_RECYCLE=1`
+extents after CPU data discard. `NEMI_GEOMETRY_POOL_RECYCLE=1`
 (default OFF) allows the common pool to remember no more than 256
 retired vertex+index pairs per page. Only reuse a whole pair when
 the **same** Device reports a nonzero completed GPU frame serial
@@ -1205,7 +1205,7 @@ Native/Metal/Vulkan/concurrency tests NOT RUN; PR #34 Draft.
 
 ## Stage 46 — Vulkan pooled rigid nonzero base-vertex (opt-in)
 
-`AIVERSE_VULKAN_POOLED_MDI=1` (default OFF) makes eligible
+`NEMI_VULKAN_POOLED_MDI=1` (default OFF) makes eligible
 static, rigid, pooled, no-ShaderGraph ModelDraw calls use
 `Device::drawIndexedCanonical()` on Vulkan, so direct and
 indexed-indirect paths both apply `baseVertex` as GPU
@@ -1240,7 +1240,7 @@ and actually recycled GPU geometry allocation pairs via
 `geometryPoolStats()`. Keep the distinction: retired
 may still be in-flight; ready != submitted; high-water
 occupied is not live VRAM residency. Renderer and RHI
-behavior unchanged, `AIVERSE_GEOMETRY_POOL_RECYCLE` OFF by
+behavior unchanged, `NEMI_GEOMETRY_POOL_RECYCLE` OFF by
 default. No native compilation/GPU tests run yet. See Stage 48
 handoff and maintain per-stage documentation.
 
@@ -1274,7 +1274,7 @@ No new GPU stalls/changes to batching output; native tests NOT RUN.
 Do **not** rely on `assert(expr)` as the only test assertion in
 Release builds compiled with `-DNDEBUG`; all checks become no-ops,
 and under `-Werror` test variables can trigger unused warnings.
-`tests/TestCheck.h` now exposes `AIVERSE_TEST_CHECK(expr)`
+`tests/TestCheck.h` now exposes `NEMI_TEST_CHECK(expr)`
 to evaluate/abort with a source location in both Debug and Release.
 Four ECS regression files use it after a genuine Linux ARM64 CI
 compile failure (run 44540545468 / job 135617454000). These changes
@@ -1295,7 +1295,7 @@ Test both sides; do not weaken production cache eligibility.
 
 The 4 ECS CTest entries were **NOT RUN**, because requested
 executables were not built and `make` reported a missing target.
-Reconfigure `build-metal` with `-DAIVERSE_BUILD_TESTS=ON`
+Reconfigure `build-metal` with `-DNEMI_BUILD_TESTS=ON`
 and explicitly build their targets, or use a fresh independent
 build directory. All CTest/Mac/GPU outcomes after this stage
 remain unverified. PR #34 stays Draft, no experimental defaults.
@@ -1316,7 +1316,7 @@ handoff protocol.
 
 ## Stage 54 — documented user Mac CTest success
 
-Owner's latest macOS `aiverse_model_batching_policy_tests`
+Owner's latest macOS `nemi_model_batching_policy_tests`
 build **succeeded**; `ctest -R '^model_batching_policy$'`
 **PASSED (0.33 s)**. Prior local Mac CTest confirmed four
 ECS tests PASS, so 5 distinct focused tests have now passed
@@ -1330,7 +1330,7 @@ MDI flags OFF until real GPU and broader test evidence.
 ## Stage 55 — Metal raster fixture success and remaining gates
 
 User-supplied real Mac Studio results: CPU MDI fixture
-`AIVERSE_PALETTE_TEST_CASE=indirect` achieved 2 CPU MDI
+`NEMI_PALETTE_TEST_CASE=indirect` achieved 2 CPU MDI
 submissions / 64 indexed commands with 32→1 shadow,
 32→1 opaque calls and `changed_channels=0`. The
 persistent static packet fixture achieved 1 warm packet
@@ -1341,7 +1341,7 @@ failures. Do not confuse raster/submission reductions
 with proven FPS, CPU or GPU speedup. These are actual
 Mac fixture outputs but GitHub CI remains queued.
 Next hardware gate is GPU-authored Metal ICB using
-`AIVERSE_EXPECT_GPU_ICB=1`, then Vulkan parity,
+`NEMI_EXPECT_GPU_ICB=1`, then Vulkan parity,
 recycle safety and performance A/B/A. Experimental flags
 remain OFF, Draft PR #34; document each subsequent stage.
 
@@ -1351,7 +1351,7 @@ remain OFF, Draft PR #34; document each subsequent stage.
 On Mac Studio the owner supplied GPU ICB fixture output
 (30 CPU checks passed, 32/32 model submissions reduced
 to 1/1, `changed_channels=0`, zero pipeline errors).
-When run with the prescribed `AIVERSE_EXPECT_GPU_ICB=1`,
+When run with the prescribed `NEMI_EXPECT_GPU_ICB=1`,
 the fixture internally rejects zero GPU-encoded submissions
 and commands: it is valid evidence of GPU ICB output parity
 for that scenario. **Do not misread** the historical
@@ -1380,7 +1380,7 @@ GPU upload and retirement stay on the owner thread. What moved:
   abandoned half way is released with `releaseModel` after its fence. Hosts: renderbench
   `BenchStreaming` (streamed halls), `VividHumans` (MetaHuman packages), `WalkRange` (weapons).
 - CPU halves on workers: `prepareModelUpload` for range weapons, VIVID hair cards and procedural
-  heads (the head keeps it on the owner only with `AIVERSE_VIVID_FACE_STREAM=1`).
+  heads (the head keeps it on the owner only with `NEMI_VIVID_FACE_STREAM=1`).
 - Retirement in those hosts never waits for idle while fences work: a fence that has not passed
   keeps the content (logged after 600 frames), `waitForResourceIdle` only without fences or at shutdown.
 - `Device::pipelineBuildStats()`: device-thread shader / pipeline-variant build counts and ms
@@ -1388,9 +1388,9 @@ GPU upload and retirement stay on the owner thread. What moved:
 - Vulkan: `createShaderAsync` compiles GLSL on a worker (thread-safe `compileProgram`), the poll
   creates the modules; `warmPipelineColorStatus(h, RGBA16F)` builds the variants for every HDR /
   RGBA16F pass configuration drawn so far (was a no-op: variants and the HDR SPIR-V were built at the
-  first draw). Windowed desktop devices get a per-user cache folder (`AIVERSE_VK_CACHE_DIR`, `off`;
-  default `%LOCALAPPDATA%\AIVERSE\vk-cache`, `$XDG_CACHE_HOME/aiverse/vk-cache` or
-  `~/.cache/aiverse/vk-cache`) holding the SPIR-V program cache (per translator build) and the
+  first draw). Windowed desktop devices get a per-user cache folder (`NEMI_VK_CACHE_DIR`, `off`;
+  default `%LOCALAPPDATA%\Nemi\vk-cache`, `$XDG_CACHE_HOME/nemi/vk-cache` or
+  `~/.cache/nemi/vk-cache`) holding the SPIR-V program cache (per translator build) and the
   `VkPipelineCache` (`pipelines-<vendor>-<device>.bin`, header checked against the GPU and driver,
   saved at teardown).
 Handoff: `docs/handoffs/museum-strata-stream-stalls-2026-11-30.md`.

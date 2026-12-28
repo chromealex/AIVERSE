@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::spine {
+namespace nemi::spine {
 
 namespace {
 
@@ -1294,4 +1294,4 @@ void poseBounds(SkeletonPose& pose, float out[4]) {
     if (out[2] <= out[0] && d.width > 0) { out[0] = d.x; out[1] = d.y; out[2] = d.x + d.width; out[3] = d.y + d.height; }
 }
 
-} // namespace aiverse::spine
+} // namespace nemi::spine

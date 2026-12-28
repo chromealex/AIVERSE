@@ -7,7 +7,7 @@
 #include <vector>
 #include "Json.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 inline constexpr const char* kCameraPresetsJson = R"json({
   "overhead":           {"projection": "perspective", "pitch": 54.4, "fov": 43, "rotate": true},
@@ -60,4 +60,4 @@ inline std::string cameraPresetBody(const std::string& name) {
     return "";
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

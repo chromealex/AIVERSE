@@ -5,10 +5,10 @@
 #include "engine/gfx/MetalShaderSource.h"
 #include "GiGpuBvhMetalReliefShader.h"
 #include "GiGpuBvhMetalTerrainShader.h"
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
-#define AIVERSE_MSL_GI_BVH_RAYQUERY ""
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define NEMI_MSL_GI_BVH_RAYQUERY ""
 #else
-#define AIVERSE_MSL_GI_BVH_RAYQUERY \
+#define NEMI_MSL_GI_BVH_RAYQUERY \
     "\n" \
     "struct Tri {\n" \
     "    float4 a, b, c, albedo;\n" \
@@ -128,8 +128,8 @@
     "    float corrected=baseHit-best*cell;\n" \
     "    return corrected>0.001f&&corrected<=baseHit?corrected:baseHit;\n" \
     "}\n" \
-    AIVERSE_MSL_GI_BVH_RELIEF \
-    AIVERSE_MSL_GI_BVH_TERRAIN \
+    NEMI_MSL_GI_BVH_RELIEF \
+    NEMI_MSL_GI_BVH_TERRAIN \
     "static bool alphaAccept(device const Node* nodes,uint nodeCount,uint triangle,float u,float v,float hit,float limit,float2 cone,\n" \
     "                      float3 e1,float3 e2,float3 direction) {\n" \
     "    uint4 header=nodes[nodeCount].meta;\n" \

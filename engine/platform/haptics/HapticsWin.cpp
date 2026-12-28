@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 
-namespace aiverse::platform::haptics::detail {
+namespace nemi::platform::haptics::detail {
 namespace {
 using SetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_VIBRATION*);
 SetStateFn g_set = nullptr;
@@ -54,4 +54,4 @@ const Backend& platformBackend() {
     static const Backend b{"xinput", devices, motors, nullptr, stop};
     return b;
 }
-} // namespace aiverse::platform::haptics::detail
+} // namespace nemi::platform::haptics::detail

@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct MechRigBundle final {
     std::unique_ptr<render::Model> model;
@@ -378,4 +378,4 @@ struct ArchetypeRigBuilders final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

@@ -4,7 +4,7 @@
 # This is CPU renderer.render() timing, NOT GPU execution time/FPS.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BIN="${AIVERSE_BATCH_BENCH_BIN:-build/batching-gpu-verify/aiverse_material_batches}"
+BIN="${NEMI_BATCH_BENCH_BIN:-build/batching-gpu-verify/nemi_material_batches}"
 ITEMS="${1:-1024}"
 OUT="${2:-build/batching-gpu-verify/stage80}"
 if ! [[ "$ITEMS" =~ ^[0-9]+$ ]] || (( ITEMS < 64 || ITEMS > 100000 )); then
@@ -12,7 +12,7 @@ if ! [[ "$ITEMS" =~ ^[0-9]+$ ]] || (( ITEMS < 64 || ITEMS > 100000 )); then
   exit 2
 fi
 if [[ ! -x "$BIN" ]]; then
-  echo "Build fixture first: cmake --build build/batching-gpu-verify --target aiverse_material_batches --parallel 8" >&2
+  echo "Build fixture first: cmake --build build/batching-gpu-verify --target nemi_material_batches --parallel 8" >&2
   exit 2
 fi
 mkdir -p "$OUT"
@@ -22,20 +22,20 @@ run_mode() {
   echo "===== ${label} ====="
   # unset inherited experimental GPU ICB/auto switches so a prior shell
   # session cannot contaminate CPU-only comparisons.
-  local -a opts=(AIVERSE_PALETTE_TEST_CASE=auto_stress
-    AIVERSE_BATCH_STRESS_ITEMS="$ITEMS" AIVERSE_BATCH_CPU_TIMING=1
-    AIVERSE_BATCH_STRESS_POLICY="$mode")
+  local -a opts=(NEMI_PALETTE_TEST_CASE=auto_stress
+    NEMI_BATCH_STRESS_ITEMS="$ITEMS" NEMI_BATCH_CPU_TIMING=1
+    NEMI_BATCH_STRESS_POLICY="$mode")
   if [[ "$mode" == auto ]]; then
-    opts+=(AIVERSE_BATCH_AUTO=1)
+    opts+=(NEMI_BATCH_AUTO=1)
   else
-    opts+=(AIVERSE_METAL_CPU_MDI=1)
+    opts+=(NEMI_METAL_CPU_MDI=1)
   fi
   if [[ "$mode" == mdi ]]; then
-    opts+=(AIVERSE_CAPTURE_SUCCESSFUL_MDI=1)
+    opts+=(NEMI_CAPTURE_SUCCESSFUL_MDI=1)
   fi
-  env -u AIVERSE_BATCH_AUTO -u AIVERSE_EXPERIMENTAL_METAL_ICB \
-    -u AIVERSE_GPU_ENCODED_ICB -u AIVERSE_GPU_AUTHORED_DRAWS \
-    -u AIVERSE_GPU_ICB_RIGID -u AIVERSE_BATCH_BENCH_MODE \
+  env -u NEMI_BATCH_AUTO -u NEMI_EXPERIMENTAL_METAL_ICB \
+    -u NEMI_GPU_ENCODED_ICB -u NEMI_GPU_AUTHORED_DRAWS \
+    -u NEMI_GPU_ICB_RIGID -u NEMI_BATCH_BENCH_MODE \
     "${opts[@]}" "$BIN" unused.obj "$OUT/$label" \
     2>&1 | tee "$OUT/$label.log"
   grep -q 'changed_channels=0' "$OUT/$label.log"

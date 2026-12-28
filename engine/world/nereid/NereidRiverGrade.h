@@ -1,7 +1,7 @@
 // Optional deterministic water plane grade and friction-limited current.
 #pragma once
 #include "NereidGeometry.h"
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 struct WaterRiverGradeComponent {
     Vec2 origin{};
     Vec2 risePerMetre{}; // signed dY/dX,dY/dZ; downhill is negative gradient
@@ -41,4 +41,4 @@ inline void io(Archive& a,WaterRiverGradeComponent& g){
     a(g.origin.x,g.origin.y,g.risePerMetre.x,g.risePerMetre.y,g.responseSeconds,g.maxSpeed,g.automaticCurrent,g.enabled);
     if(!a.writing()&&g.enabled&&!validWaterRiverGrade(g))a.fail();
 }
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

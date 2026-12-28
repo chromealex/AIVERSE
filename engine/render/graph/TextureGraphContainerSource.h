@@ -4,7 +4,7 @@
 #include "engine/render/DdsTexture.h"
 #include "engine/render/Ktx2Transcode.h"
 
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 inline uint32_t containerU32(std::string_view s,size_t at){
     require(at<=s.size()&&s.size()-at>=4,"truncated texture container header");
     return uint32_t(uint8_t(s[at]))|(uint32_t(uint8_t(s[at+1]))<<8)|(uint32_t(uint8_t(s[at+2]))<<16)|(uint32_t(uint8_t(s[at+3]))<<24);
@@ -67,4 +67,4 @@ inline ImageSource decodeContainerSource(const std::string& encoded,size_t budge
     require(result.rgb.size()==texels,"container mip chain size mismatch");
     return result;
 }
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

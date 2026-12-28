@@ -7,7 +7,7 @@
 #include "../render/TextureCache.h"
 #include "SpineShaders.h"
 
-namespace aiverse::spine {
+namespace nemi::spine {
 
 namespace {
 
@@ -172,4 +172,4 @@ void fitMatrix(const float bounds[4], int width, int height, float pad, bool fli
     out[15] = 1;
 }
 
-} // namespace aiverse::spine
+} // namespace nemi::spine

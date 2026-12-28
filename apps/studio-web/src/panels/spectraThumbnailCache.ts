@@ -14,7 +14,7 @@ let dbPromise:Promise<IDBDatabase>|undefined;
 function database():Promise<IDBDatabase>{
   if(!dbPromise)dbPromise=new Promise((resolve,reject)=>{
     if(typeof indexedDB==='undefined'){reject(new Error('IndexedDB unavailable'));return;}
-    const req=indexedDB.open('aiverse-spectrafx-thumbnails',1);
+    const req=indexedDB.open('nemi-spectrafx-thumbnails',1);
     req.onupgradeneeded=()=>{req.result.createObjectStore('frames',{keyPath:'id'});};
     req.onsuccess=()=>resolve(req.result);
     req.onerror=()=>reject(req.error);

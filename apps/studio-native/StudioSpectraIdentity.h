@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // Process-wide opaque identities, exactly representable by JSON/JavaScript.
 // Never recycle an identity across preview devices, graph swaps or transfers.
 inline uint64_t nextSpectraIdentity() {

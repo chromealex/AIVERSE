@@ -1,10 +1,10 @@
 // SIMD parity: gridPropagate and gridMorphology on every compiled backend equal the Scalar reference bit for bit
 // (random grids including widths/heights below and around the vector width, both connectivities).
-#include "libraries/include/aiverselib/algorithms/GridFields.h"
+#include "libraries/include/nemilib/algorithms/GridFields.h"
 #include <cstdio>
 
-using namespace aiverse::lib;
-using aiverse::simd::SimdBackend;
+using namespace nemi::lib;
+using nemi::simd::SimdBackend;
 static uint32_t rng=0x2545f491u;
 static uint32_t next(){rng^=rng<<13u;rng^=rng>>17u;rng^=rng<<5u;return rng;}
 int main(){
@@ -27,16 +27,16 @@ int main(){
                 (void)wantM;
             }
             for(auto be:backends){
-                if(!aiverse::simd::simdBackendAvailable(be))continue;
+                if(!nemi::simd::simdBackendAvailable(be))continue;
                 ++runs;
-                if(gridPropagate(w,h,pass,src,loss,iters,mode,be)!=wantP){++failures;std::printf("FAIL propagate %s %zux%zu\n",aiverse::simd::simdBackendName(be),w,h);}
+                if(gridPropagate(w,h,pass,src,loss,iters,mode,be)!=wantP){++failures;std::printf("FAIL propagate %s %zux%zu\n",nemi::simd::simdBackendName(be),w,h);}
                 for(auto op:{GridMorphology::Dilate,GridMorphology::Erode})
                     for(size_t it:{size_t(1),size_t(3)})
                         if(gridMorphology(w,h,mask,op,it,mode,be)!=gridMorphology(w,h,mask,op,it,mode,SimdBackend::Scalar)){
-                            ++failures;std::printf("FAIL morphology %s %zux%zu op %d\n",aiverse::simd::simdBackendName(be),w,h,int(op));}
+                            ++failures;std::printf("FAIL morphology %s %zux%zu op %d\n",nemi::simd::simdBackendName(be),w,h,int(op));}
             }
         }
     }
-    std::printf("grid_simd: widest=%s runs=%d failures=%d\n",aiverse::simd::simdBackendName(aiverse::simd::simdWidestBackend()),runs,failures);
+    std::printf("grid_simd: widest=%s runs=%d failures=%d\n",nemi::simd::simdBackendName(nemi::simd::simdWidestBackend()),runs,failures);
     return failures?1:0;
 }

@@ -4,7 +4,7 @@
 #include "PhysisWind.h"
 #include <cstdint>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct GravitySettings {
     // Standard earth baseline, independent of the optional Box3D default.
@@ -102,4 +102,4 @@ inline Vec3 gravityAt(const World& world, Vec3 position) {
         [&](auto&& callback) { world.eachExistingConst<GravityField>(callback); });
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

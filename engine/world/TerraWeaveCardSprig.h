@@ -4,7 +4,7 @@
 #include "engine/world/TerraWeaveArborGrowthMesh.h"
 #include "engine/world/TerraWeaveLeafSprig.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 inline LeafSprig cardSprig(const ArborSpecies& s, uint64_t seed) {
     return s.boughSides ? makeBough(s.leaf, seed, int(s.boughSides), float(s.boughPermille) * .001f) : makeSprig(s.leaf, seed);
@@ -21,4 +21,4 @@ inline GrownTierSettings speciesTier(const ArborSpecies& s, TreeLOD level, float
     return tier;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

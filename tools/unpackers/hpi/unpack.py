@@ -15,7 +15,7 @@ import zlib
 
 sys.dont_write_bytecode = True  # keep the plugin folder clean
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from aiverseunpack import run, Entry  # noqa: E402
+from nemiunpack import run, Entry  # noqa: E402
 
 MARKER, VERSION, SQSH = 0x49504148, 0x00010000, 0x48535153
 

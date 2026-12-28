@@ -17,7 +17,7 @@
 #include "GpuIcbPolicy.h"
 #include "engine/gfx/GpuIcbReceiverOwners.h"
 #include "engine/gfx/GpuIcbMacroContract.h"
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
 #include "StrataGpuCulling.h"
 #include "StrataMetalIcbProbe.h"
 #include "StrataPortableRender.h"
@@ -32,7 +32,7 @@
 #include <functional>
 #include "Renderer3DModelDetails.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 using namespace model_detail;
 
 
@@ -42,7 +42,7 @@ bool MacroSurfacePass::canBindCustom(const Renderer3D& r, const macro::SelectedO
         bool(r.customDraws_.customOpaque()[command.sourceSlot].selected)&&bool(r.customDraws_.customOpaque()[command.sourceSlot].bind);
 }
 
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 bool Renderer3D::bindMarkupOpaqueModel(const macro::SelectedOpaqueCommand& command,std::uint32_t token) {
     // Reuse the native-centre PBR metadata permutation at identity crop.
     // No rerun of game/view update or independent LOD/material selection.
@@ -174,7 +174,7 @@ bool MacroSurfacePass::bindModel(Renderer3D& r, const macro::TileReplayContext& 
 }
 
 uint32_t MacroSurfacePass::strataRayBound(const Renderer3D& r, const ModelItem& item,const GpuIndexedSelectionPacket& packet)const{
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!r.dev_||!item.model||!packet.selector||!packet.metadata.valid()||!packet.valid())return 0;
     const uint64_t first=uint64_t(item.model->gpuFirstIndex)+packet.sourceFirstIndex;
     if(first>UINT32_MAX)return 0;
@@ -189,7 +189,7 @@ uint32_t MacroSurfacePass::strataRayBound(const Renderer3D& r, const ModelItem& 
 // Separate opt-in for existing homogeneous GPU-authored ICB. Do not
 // silently move other material/LOD/graph routes into the fused permutation.
 bool MacroSurfacePass::icbMaterialEligible(const Renderer3D& r, const ModelItem& it) const {
-    const char* flag=std::getenv("AIVERSE_MACRO_GPU_ICB");
+    const char* flag=std::getenv("NEMI_MACRO_GPU_ICB");
     if(!flag||std::strcmp(flag,"1")!=0||!r.dev_||
        r.dev_->info().backend!=gfx::Backend::Metal||!r.dev_->supportsGpuEncodedIcb()||
        r.dynamicGiAtlas_.valid()||r.modelEnvironment_.valid()||
@@ -363,8 +363,8 @@ bool MacroSurfacePass::makeTemporalReceiverSource(const Renderer3D& r, const mac
     source.graphCurrentOnly=bool(cmd.surfaceRay);
     source.historyEligible=!frameLocal&&!source.graphCurrentOnly;
     const float2 graphJitterUv{r.cam_.jitter.x*.5f,r.cam_.jitter.y*.5f};
-    const char* graphPointFlag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY");
-    const char* graphJitterFlag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_JITTER_HISTORY");
+    const char* graphPointFlag=std::getenv("NEMI_MACRO_SURFACE_RAY_POINT_HISTORY");
+    const char* graphJitterFlag=std::getenv("NEMI_MACRO_SURFACE_RAY_JITTER_HISTORY");
     const bool nativeGraphJitter=graphPointFlag&&std::strcmp(graphPointFlag,"1")==0&&
         graphJitterFlag&&std::strcmp(graphJitterFlag,"1")==0&&
         macro::validSurfaceRayNativeJitter(graphJitterUv,macroSurfaceRayWidth_,macroSurfaceRayHeight_);
@@ -1185,4 +1185,4 @@ bool MacroSurfacePass::setOpaqueTilePass(Renderer3D& r, uint64_t tileSampleBudge
     macroLocalTilesRequested_=false;return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

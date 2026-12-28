@@ -10,7 +10,7 @@ GPU or driver may not, so capture the base build twice first: the difference bet
   python3 tools/renderbench/renderer_parity.py compare frames/base1 frames/base2
   python3 tools/renderbench/renderer_parity.py compare frames/base1 frames/new
 
-BIN_DIR holds aiverse_renderbench and aiverse_client (or AiverseGame). Build both with -DAIVERSE_BUILD_RENDERBENCH=ON
+BIN_DIR holds nemi_renderbench and nemi_client (or NemiGame). Build both with -DNEMI_BUILD_RENDERBENCH=ON
 and the same options. The scene (museum/) and the demo projects come from --content, this checkout by default: keep it the
 same for all captures. The scene is copied next to the --out folder, without the two generated plants the checkout lacks.
 The client demos run in real time and can shift between runs (model-triplanar always has several variants): repeat a
@@ -55,14 +55,14 @@ VARIANTS = {
     "rtview": ({"rayTracing": {"scene": True, "debugView": "instance"}}, (3,)),
 }
 SWITCHES = {
-    "gpuscene": {"AIVERSE_PERSISTENT_GPU_SCENE": "1"},
-    "cpucache": {"AIVERSE_PERSISTENT_CPU_MODEL_CACHE": "1"},
-    "packets": {"AIVERSE_PERSISTENT_CPU_PACKETS": "1"},
-    "mdi": {"AIVERSE_METAL_CPU_MDI": "1", "AIVERSE_STATIC_CROSS_MODEL_BATCHES": "1", "AIVERSE_MDI_GEOMETRY_SORT": "1",
-            "AIVERSE_CPU_MDI_ADAPTIVE": "1"},
-    "icb": {"AIVERSE_GPU_ICB_RIGID": "1"},
-    "macro": {"AIVERSE_MACRO_AUTO_DETAIL": "1", "AIVERSE_MACRO_LOCAL_TILES": "1", "AIVERSE_MACRO_TILE_DEMANDS": "1"},
-    "layoutoff": {"AIVERSE_MDI_LAYOUT_CACHE": "off"},
+    "gpuscene": {"NEMI_PERSISTENT_GPU_SCENE": "1"},
+    "cpucache": {"NEMI_PERSISTENT_CPU_MODEL_CACHE": "1"},
+    "packets": {"NEMI_PERSISTENT_CPU_PACKETS": "1"},
+    "mdi": {"NEMI_METAL_CPU_MDI": "1", "NEMI_STATIC_CROSS_MODEL_BATCHES": "1", "NEMI_MDI_GEOMETRY_SORT": "1",
+            "NEMI_CPU_MDI_ADAPTIVE": "1"},
+    "icb": {"NEMI_GPU_ICB_RIGID": "1"},
+    "macro": {"NEMI_MACRO_AUTO_DETAIL": "1", "NEMI_MACRO_LOCAL_TILES": "1", "NEMI_MACRO_TILE_DEMANDS": "1"},
+    "layoutoff": {"NEMI_MDI_LAYOUT_CACHE": "off"},
 }
 
 
@@ -108,8 +108,8 @@ def program(folder, names):
 
 
 def capture(a):
-    bench = program(a.bin, ("aiverse_renderbench",))
-    client = program(a.bin, ("aiverse_client", "AiverseGame"))
+    bench = program(a.bin, ("nemi_renderbench",))
+    client = program(a.bin, ("nemi_client", "NemiGame"))
     a.out.mkdir(parents=True, exist_ok=True)
     scene = a.out.parent / "parity-scene"
     prepare_scene(a.content / "museum", scene)
@@ -118,12 +118,12 @@ def capture(a):
         name, source, camera, profile, extra, env = shot
         image = a.out / f"{name}.ppm"
         image.unlink(missing_ok=True)
-        e = dict(os.environ, AIVERSE_SEED="7", AIVERSE_ENGINE_DIR=str(a.content), AIVERSE_AUDIO="off",
-                 AIVERSE_NO_FOCUS="1", AIVERSE_BACKGROUND="1", **env)
+        e = dict(os.environ, NEMI_SEED="7", NEMI_ENGINE_DIR=str(a.content), NEMI_AUDIO="off",
+                 NEMI_NO_FOCUS="1", NEMI_BACKGROUND="1", **env)
         if a.gfx:
-            e["AIVERSE_GFX"] = a.gfx
+            e["NEMI_GFX"] = a.gfx
         if camera is None:
-            e.update(AIVERSE_SCREENSHOT=str(image), AIVERSE_EXIT_AFTER_FRAMES="90")
+            e.update(NEMI_SCREENSHOT=str(image), NEMI_EXIT_AFTER_FRAMES="90")
             cmd = [client, "--project", str(a.content / source), "--map", "0"]
         else:
             cmd = [bench, "--scene", str(scene / source), "--profile", profile, "--camera", str(camera), "--warmup", "24",

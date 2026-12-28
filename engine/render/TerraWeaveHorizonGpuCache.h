@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct HorizonGpuRegion {
     std::unique_ptr<render::Model> model;
@@ -281,4 +281,4 @@ private:
     uint64_t stamp_=0;
 };
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

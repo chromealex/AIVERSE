@@ -106,7 +106,7 @@ scattering) still work: with `mode: none` the renderer derives the block from th
 (`legacySubsurface`, `effectiveSubsurface`) with no lamps, no ambient transmission and occlusion on the sun
 scatter, exactly what they did. The derived rows reproduce the former packing (thin quantised to 1/255, the
 depth read back from the same float, ratio thickness/mfp = 3) and the frames are byte-identical to the
-previous main on GLES3 and Vulkan (`subsurface_frame` with `AIVERSE_SSS_BASELINE_DIR`).
+previous main on GLES3 and Vulkan (`subsurface_frame` with `NEMI_SSS_BASELINE_DIR`).
 
 ## Cost
 
@@ -117,19 +117,19 @@ previous main on GLES3 and Vulkan (`subsurface_frame` with `AIVERSE_SSS_BASELINE
   (per-pixel lights up to 8, or the grid cell's lights with one cube-shadow tap each) and, for thin sheets
   with ambient transmission, one more dynamic-GI lookup when dynamic GI is on. They stay on regular draws
   (not the experimental Metal GPU ICB path).
-- No frame-time measurements were taken on devices; profile with `aiverse_renderbench` before relying on
+- No frame-time measurements were taken on devices; profile with `nemi_renderbench` before relying on
   dense subsurface foliage on phones.
 
 ## Ray tracing
 
 RT reflection hits evaluate the same block: `RtMaterialGpu` (176 bytes) carries the five rows after the PBR
 fields, `RtSurface::sss` holds them at the hit, and the hit shading (`RtHitShading.h`, `RtReflectionShaders.h`,
-`RtReflectionShadersMetal.h`) calls the shared core of `SubsurfaceShaders.h` (`AIVERSE_GLSL/MSL_SUBSURFACE_CORE`
+`RtReflectionShadersMetal.h`) calls the shared core of `SubsurfaceShaders.h` (`NEMI_GLSL/MSL_SUBSURFACE_CORE`
 and `_LOCAL`, the functions the model shader uses):
 
 - sun: thin split with the far side's visibility from a shadow ray started below the surface (shadowRays on),
   wrap + backlight; there is no sun shadow map at a hit, so `volume` uses the constant path thickness / 2;
-- local lights: `aiverseSssLocal` with the hit's light block (per-pixel lights or the static grid);
+- local lights: `nemiSssLocal` with the hit's light block (per-pixel lights or the static grid);
 - ambient: the far hemisphere / environment band for thin sheets.
 
 The thickness texture is not read at hits (constant thickness). Materials without a block have all-zero rows
@@ -137,11 +137,11 @@ and skip the code (one branch per hit).
 
 ## Tests
 
-- `subsurface` (`aiverse_subsurface_tests <repo>`): presets, JSON, legacy packing, material resolution,
+- `subsurface` (`nemi_subsurface_tests <repo>`): presets, JSON, legacy packing, material resolution,
   batching keys, glTF extensions, graph outputs, injection anchors and every SUBSURFACE permutation compiled
   as GLSL ES 3.00, GLSL 3.30 and Vulkan SPIR-V. The MSL twin is checked as text (Metal compiler: Mac only).
 - `rt_material_tables` (ABI 176 B, rows), `rt_shader_compile` (RT kernel with the core).
 - `subsurface_frame_gles3`, `subsurface_frame_vulkan`: back-lit leaf in the tint colour, lamp behind the leaf
   (per-pixel lights and static light grid), wax thin vs thick, former frames byte-identical; on Vulkan with ray
   query, a back-lit leaf seen in a ray-traced mirror floor glows like the leaf itself.
-  `AIVERSE_SSS_EVIDENCE_DIR=<dir>` writes the preset comparison captures.
+  `NEMI_SSS_EVIDENCE_DIR=<dir>` writes the preset comparison captures.

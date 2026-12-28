@@ -14,8 +14,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::spectra;
+using namespace nemi;
+using namespace nemi::spectra;
 namespace {
 constexpr int side=128;
 void require(bool ok,const char* label){
@@ -267,7 +267,7 @@ void packedSdfAtlas(gfx::Device& d){
     std::puts("PASS packed SDF atlas offsets, contacts and fence quarantine");
 }
 void denseVolume(gfx::Device& d){
-    namespace vol=aiverse::spectra::volume;
+    namespace vol=nemi::spectra::volume;
     require(vol::supportsGpuVolume(d),"dense GPU volume capability");
     auto budget=d.acquireGpuAllocationBudget();
     require(bool(budget),"volume canonical budget");
@@ -336,7 +336,7 @@ void denseVolume(gfx::Device& d){
     std::puts("PASS dense GPU volume parity, SDF mask, impulse, lifecycle and budget");
 }
 void volumeHdr(gfx::Device& d){
-    namespace vol=aiverse::spectra::volume;
+    namespace vol=nemi::spectra::volume;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP volume HDR storage capability");return;}
     auto budget=d.acquireGpuAllocationBudget();
     require(bool(budget),"volume HDR canonical budget");
@@ -396,7 +396,7 @@ void volumeHdr(gfx::Device& d){
     std::puts("PASS dense volume HDR emission, depth clipping and empty field");
 }
 void sceneVolumeLifecycle(gfx::Device& d){
-    namespace vol=aiverse::spectra::volume;
+    namespace vol=nemi::spectra::volume;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP scene volume HDR capability");return;}
     auto budget=d.acquireGpuAllocationBudget();require(bool(budget),"scene volume ledger");
     require(d.waitIdle()&&d.waitForSubmittedGpuWork(),"scene volume initial idle");
@@ -460,15 +460,15 @@ void memory(gfx::Device& d){
 
 int main(){
     std::vector<uint32_t> spv;std::string error;
-    using namespace aiverse::spectra;
+    using namespace nemi::spectra;
     std::string owned=shaders::kGLSL;
     owned.insert(owned.find('\n')+1,"#define SPECTRA_GPU_OWNED_ALLOCATION 1\n");
-    for(const char* shader:{shaders::kGLSL,owned.c_str(),shaders::kCompactAllocationGLSL,aiverse::spectra::volume::shaders::kGLSL}){
+    for(const char* shader:{shaders::kGLSL,owned.c_str(),shaders::kCompactAllocationGLSL,nemi::spectra::volume::shaders::kGLSL}){
         if(!gfx::vk::compileComputeProgram(shader,spv,&error)){
             std::fprintf(stderr,"FAIL Vulkan shader compilation: %s\n",error.c_str());return 1;
         }
     }
-    if(!gfx::vk::compileComputeProgram(aiverse::spectra::volume::render_shaders::kGLSL,spv,error)){
+    if(!gfx::vk::compileComputeProgram(nemi::spectra::volume::render_shaders::kGLSL,spv,error)){
         std::fprintf(stderr,"FAIL Vulkan volume HDR shader: %s\n",error.c_str());return 1;
     }
     gfx::vk::SpirvProgram raster;

@@ -1,6 +1,6 @@
 #include "Renderer3D.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 bool CustomDrawQueue::drawCheckedSurfaceReceivers(Renderer3D& r, const PostProcess* post, CheckedSurfaceReceiverPlan plan, std::function<bool(gfx::Device&)> colour, std::function<bool(gfx::Device&)> material, std::function<bool(gfx::Device&)> surface) {
     if(!post||!plan.valid()||post->planCheckedSurfaceReceivers(plan.geometryRevision)!=plan||
@@ -62,4 +62,4 @@ void CustomDrawQueue::clearScene() noexcept {
     displayDraws_.clear();
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

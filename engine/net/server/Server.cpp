@@ -4,7 +4,7 @@
 #include <set>
 #include "../../data/Json.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 // Text typed by players is shown as is: clients treat a leading "@" as a localization key
 // (titles from the server config may use that), so escape it ("@@x" displays "@x").
@@ -485,4 +485,4 @@ void Server::Impl::sweepRooms() {
     }
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net

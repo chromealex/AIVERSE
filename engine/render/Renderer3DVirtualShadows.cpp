@@ -39,7 +39,7 @@
 #include "Renderer3DModelDetails.h"
 #include "Renderer3DModelShadowChecks.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 using namespace model_detail;
 using renderer3d_detail::DrawUniforms;
 using renderer3d_detail::FrameUniforms;
@@ -290,8 +290,8 @@ bool VirtualShadowPass::prepareSunVsmColour(Renderer3D& r, const gfx::PassDesc& 
        r.water_.rippleAtlasBinding()||!pass.clearColorEnabled||!pass.clearDepthEnabled||pass.clearDepth!=1.f||
        !pass.colorTarget.valid()||!pass.depthTarget.valid()||w<1||h<1)return false;
     // The existing colour ABI remains unchanged on any failed preflight.
-    if(const char* noSample=std::getenv("AIVERSE_SHADOW_SAMPLE");noSample&&*noSample=='0')return false;
-    if(const char* waterDebug=std::getenv("AIVERSE_NEREID_DIAGNOSTIC");waterDebug&&*waterDebug)return false;
+    if(const char* noSample=std::getenv("NEMI_SHADOW_SAMPLE");noSample&&*noSample=='0')return false;
+    if(const char* waterDebug=std::getenv("NEMI_NEREID_DIAGNOSTIC");waterDebug&&*waterDebug)return false;
     gfx::TextureInfo colour{},depth{},atlas{},table{};
     const auto fence=r.dev_->gpuSubmissionFence();
     const auto b=borrowed?borrowed->binding:sunVsmCasterPages_->bindingForFrame(fence);
@@ -707,7 +707,7 @@ void VirtualShadowPass::renderSunVsmCasterPages(Renderer3D& r) {
 }
 
 void VirtualShadowPass::captureSunVsmModel(Renderer3D& r, const ModelDraw& d,const strata::PortableSource* portable) {
-#if !defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if !defined(NEMI_STRATA_STAGING_ENABLED)
     (void)portable;
 #endif
     if(!sunVsmCasterCollecting_||!sunVsmCasterPages_)return;
@@ -1010,7 +1010,7 @@ void VirtualShadowPass::captureSunVsmModel(Renderer3D& r, const ModelDraw& d,con
                     shaderAnimation?d.sunVsmAnimationBoundsMax:prim.boundsMax+margin)){
                 roster.refuse(SunVsmCasterRefusal::Bounds);return;
             }
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
             // Exact equivalent depth geometry only. Original record remains
             // the invalidation identity and fallback for every page.
             if(portable&&!masked&&!predeformed&&!shaderAnimation)record.strataLeaves=portable->sunVsmLeafBinding(
@@ -1023,7 +1023,7 @@ void VirtualShadowPass::captureSunVsmModel(Renderer3D& r, const ModelDraw& d,con
 
 bool VirtualShadowPass::submitCheckedSunVsmResidentPacket(Renderer3D& r, const strata::ResidentViewPacket& packet,
         const Model& original,const mat4& world,uint32_t layers){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     if(!r.dev_||!r.sunVsmCheckedBorrowing()||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
        !r.geometryMainView_||r.auxiliaryModelPass_||r.probes_.probeBakePass()||r.submissions_.modelSubmissionMainEncoded()||
        sunVsmAudienceChanged_||sunVsmAudience_.layers!=r.visibilityMask_||
@@ -1053,7 +1053,7 @@ bool VirtualShadowPass::submitCheckedSunVsmResidentPacket(Renderer3D& r, const s
 bool VirtualShadowPass::submitDiagnosticSunVsmCoarseResidentPacket(Renderer3D& r,
         const strata::ResidentViewPacket& packet,const Model& original,
         const mat4& world,uint32_t layers,SunVsmCoarseReceiverMode mode){
-#if defined(AIVERSE_STRATA_STAGING_ENABLED)
+#if defined(NEMI_STRATA_STAGING_ENABLED)
     // Keep this separate from exact admission. Refuse before any draw or
     // roster mutation if the explicit checked native experiment is unsafe.
     if((mode!=SunVsmCoarseReceiverMode::Conventional&&
@@ -1174,4 +1174,4 @@ void VirtualShadowPass::shutdown(Renderer3D& r) {
     sunVsmLitPipe_={};sunVsmLitShader_={};sunVsmLitAttempted_={};
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

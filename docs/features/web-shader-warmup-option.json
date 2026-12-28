@@ -8,16 +8,16 @@
     "apps/client/GameClient.cpp",
     "apps/client/main.cpp",
     "apps/editor/core/Workspace.cpp",
-    "tools/aiversebuild/main.cpp",
-    "tools/aiversebuild/WebShaderWarmup.h",
+    "tools/nemibuild/main.cpp",
+    "tools/nemibuild/WebShaderWarmup.h",
     "platform/cmake/WebShaderWarmup.cmake",
     "CMakeLists.txt",
     "tests/build/web-shader-warmup/settings.cpp",
     ".github/workflows/web-shader-warmup-contract.yml",
-    "aiverse-release-build",
+    "nemi-release-build",
     "docs/startup-loading.md",
     "docs/agent-handoffs/web-shader-warmup-option-initial.md",
-    "skills/workflow/aiverse-release-build/SKILL.md",
+    "skills/workflow/nemi-release-build/SKILL.md",
     "docs/devlog/systems.json",
     "docs/agent-handoffs/web-shader-warmup-default-after-first-frame.md",
     "docs/agent-handoffs/web-shader-warmup-default-all.md"
@@ -31,7 +31,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Build option packaging.targets.web.shaderWarmup (all|visible|after-first-frame): aiversebuild --shader-warmup / MCP build_start shaderWarmup -> CMake AIVERSE_WEB_SHADER_WARMUP -> ClientLoading.cpp. On sliced web loading (no KHR_parallel_shader_compile) types outside the chosen set are queued and linked after the first map frame, one program per frame (GameClient::framePostLoadWarm). Client --shader-warmup / URL ?shader-warmup= overrides at run time. Default all (kWebShaderWarmupDefault, CMake cache default, ClientLoading fallback define 0); after-first-frame was the default briefly and was returned to all after Nord 2 measurements (#427).",
+      "note": "Build option packaging.targets.web.shaderWarmup (all|visible|after-first-frame): nemibuild --shader-warmup / MCP build_start shaderWarmup -> CMake NEMI_WEB_SHADER_WARMUP -> ClientLoading.cpp. On sliced web loading (no KHR_parallel_shader_compile) types outside the chosen set are queued and linked after the first map frame, one program per frame (GameClient::framePostLoadWarm). Client --shader-warmup / URL ?shader-warmup= overrides at run time. Default all (kWebShaderWarmupDefault, CMake cache default, ClientLoading fallback define 0); after-first-frame was the default briefly and was returned to all after Nord 2 measurements (#427).",
       "evidence": [
         "docs/agent-handoffs/web-shader-warmup-option-initial.md",
         "docs/agent-handoffs/web-shader-warmup-default-after-first-frame.md",
@@ -47,14 +47,14 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "aiversebuild --shader-warmup; tools/aiversebuild/WebShaderWarmup.h; CMake AIVERSE_WEB_SHADER_WARMUP.",
+      "note": "nemibuild --shader-warmup; tools/nemibuild/WebShaderWarmup.h; CMake NEMI_WEB_SHADER_WARMUP.",
       "evidence": [
         "docs/agent-handoffs/web-shader-warmup-option-initial.md"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "skills/workflow/aiverse-release-build step 3d asks the question and passes build_start {shaderWarmup}.",
+      "note": "skills/workflow/nemi-release-build step 3d asks the question and passes build_start {shaderWarmup}.",
       "evidence": [
         "docs/agent-handoffs/web-shader-warmup-option-initial.md"
       ]
@@ -150,7 +150,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-release-build"
+      "nemi-release-build"
     ],
     "mcp_tools": [
       "build_start"

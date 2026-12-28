@@ -20,11 +20,11 @@ if ! git merge-base --is-ancestor "origin/$EXPECTED_BRANCH" HEAD 2>/dev/null; th
   echo "Current HEAD=$HEAD" >&2
   exit 2
 fi
-BUILD="${AIVERSE_BATCH_BUILD_DIR:-$ROOT/build/batching-stage141}"
-CAPTURES="${AIVERSE_BATCH_CAPTURE_ROOT:-$BUILD/captures}"
-JOBS="${AIVERSE_BATCH_BUILD_JOBS:-8}"
+BUILD="${NEMI_BATCH_BUILD_DIR:-$ROOT/build/batching-stage141}"
+CAPTURES="${NEMI_BATCH_CAPTURE_ROOT:-$BUILD/captures}"
+JOBS="${NEMI_BATCH_BUILD_JOBS:-8}"
 if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]] || (( JOBS > 32 )); then
-  echo "AIVERSE_BATCH_BUILD_JOBS must be 1..32" >&2
+  echo "NEMI_BATCH_BUILD_JOBS must be 1..32" >&2
   exit 2
 fi
 if [[ "$BUILD" != /* || "$CAPTURES" != /* ]]; then
@@ -48,10 +48,10 @@ PROVENANCE="$BUILD/native-provenance.txt"
 } > "$PROVENANCE"
 
 cmake -S "$ROOT" -B "$BUILD" \
-  -DAIVERSE_BUILD_HDR_TESTS=ON -DAIVERSE_BUILD_TESTS=OFF \
-  -DAIVERSE_BUILD_EDITOR=OFF -DCMAKE_BUILD_TYPE=Release
-cmake --build "$BUILD" --target aiverse_material_batches --parallel "$JOBS"
-BIN="$BUILD/aiverse_material_batches"
+  -DNEMI_BUILD_HDR_TESTS=ON -DNEMI_BUILD_TESTS=OFF \
+  -DNEMI_BUILD_EDITOR=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build "$BUILD" --target nemi_material_batches --parallel "$JOBS"
+BIN="$BUILD/nemi_material_batches"
 if [[ ! -x "$BIN" ]]; then
   echo "Stage141 missing rebuilt executable $BIN" >&2
   exit 2
@@ -65,8 +65,8 @@ python3 -m py_compile tools/batching-stage127-analyze.py \
 python3 tools/batching-stage141-analyze.py --self-test
 "$BIN" --unit
 
-AIVERSE_BATCH_BENCH_BIN="$BIN" \
-AIVERSE_BATCH_CAPTURE_ROOT="$CAPTURES" \
-AIVERSE_BATCH_NATIVE_PROVENANCE_FILE="$PROVENANCE" \
+NEMI_BATCH_BENCH_BIN="$BIN" \
+NEMI_BATCH_CAPTURE_ROOT="$CAPTURES" \
+NEMI_BATCH_NATIVE_PROVENANCE_FILE="$PROVENANCE" \
   bash tools/batching-stage141-trials.sh
 printf 'Stage141 native acceptance: 12-process empty ICB tail A/B complete; inspect native raster parity and matched GPU timings\n'

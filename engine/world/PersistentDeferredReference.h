@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/mechanics/world/PersistentEntityReferences.h"
-namespace aiverse::world {
+namespace nemi::world {
 // Durable value: never caches a runtime handle across materialization or rollback.
 struct PersistentDeferredReference {
     RegionEntityId id=0;

@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ match modes (Modes.cpp)
-#include "UnitTests.h"   // helpers shared with other aiverse_tests units
+#include "UnitTests.h"   // helpers shared with other nemi_tests units
 
 TEST(modes_domination_ffa_hold_timer) {
     using namespace modes_t;
@@ -262,7 +262,7 @@ namespace hooks_t {
 // player 2 grows at double rate (GarrisonGrowthMod), upgrades of player 1 cost nothing and take twice as long,
 // upgrades of player 2 are refused (UpgradeModifier): the gameplay data is written in setup (ECS-only E4.2).
 struct HookProbe {
-    static aiverse::SystemAccess tickAccess() { return game::nativeOpsAccess(game::NativeOps::None); }   // tick reads events only
+    static nemi::SystemAccess tickAccess() { return game::nativeOpsAccess(game::NativeOps::None); }   // tick reads events only
     static void setup(game::GameCore& g, Simulation& sim, game::NativeState& s, const Json&) {
         s.values["mapKey"] = g.matchMap().getInt("probeKey", -1);
         World& w = sim.world();

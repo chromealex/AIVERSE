@@ -5,7 +5,7 @@
 #include "engine/world/TerraWeaveLeafSprig.h"
 #include <stdexcept>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct SprigAtlas {
     int size = 0;
@@ -110,4 +110,4 @@ inline void bleedSprigAtlas(SprigAtlas& atlas) {
     }
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

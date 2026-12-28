@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <vector>
-namespace aiverse::bench {
+namespace nemi::bench {
 // Offline diagnostic: rank sun directions against artist-marked screen-space receivers.
 // Uses the existing opaque BVH; candidates still require a real shader/shadow-map capture.
 inline Json studySun(const render::StaticShadowGeometry& geometry,const render::Camera& camera,

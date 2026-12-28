@@ -9,7 +9,7 @@
 #include <memory>
 #include <utility>
 
-namespace aiverse::spectra::volume {
+namespace nemi::spectra::volume {
 struct GpuCell {render::float4 velocity{},fields{};}; // density, temperature, fuel, reserved
 static_assert(sizeof(GpuCell)==32);
 struct GpuSourceData {render::float4 positionRadius{},rates{},acceleration{};};

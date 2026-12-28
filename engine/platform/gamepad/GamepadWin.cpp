@@ -6,7 +6,7 @@
 #include <windows.h>
 #include <xinput.h>
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 namespace {
 using GetStateFn = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
 GetStateFn g_get = nullptr;
@@ -49,4 +49,4 @@ void pollGamepadBackend(GamepadState (&pads)[kMaxGamepads]) {
     }
 }
 
-} // namespace aiverse::platform::detail
+} // namespace nemi::platform::detail

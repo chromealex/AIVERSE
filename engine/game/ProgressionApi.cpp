@@ -8,10 +8,10 @@
 #include "Internal.h"
 #include "engine/mechanics/PerksData.h"
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 
 namespace {
-namespace lg = aiverse::lib::mechanics;
+namespace lg = nemi::lib::mechanics;
 
 const ProgressionConfig* progOf(Vm& vm) {
     const ProgressionConfig* p = vm.sim ? progressionConfig(vm.sim->world()) : nullptr;
@@ -273,4 +273,4 @@ void openProgressionApi(Vm& vm) {
     lua_setglobal(L, "progression");
 }
 
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

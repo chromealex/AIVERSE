@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <string>
 
-using namespace aiverse;
-using namespace aiverse::physics;
+using namespace nemi;
+using namespace nemi::physics;
 namespace {
 void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
 struct Host final {
@@ -63,9 +63,9 @@ int main(){
     check(host->admitted&&host->duplicateRefused,"single installation");
     const Entity e=host->entity;
     check(sim.systemCount()>=3,"scheduler fixture systems");
-    aiverse::runtime_test::traceAccess(sim);
+    nemi::runtime_test::traceAccess(sim);
     sim.step();
-    aiverse::runtime_test::checkAccess(sim, {"physics.static-box-host"});
+    nemi::runtime_test::checkAccess(sim, {"physics.static-box-host"});
     check(host->physicsCalls==1&&host->scene.tick()==1&&host->scene.bodyCount()==4,"one native physics step");
     auto hit=[&](){return host->scene.raycast({-1.5f,2,0},{0,-4,0}).body;};
     auto old=hit();

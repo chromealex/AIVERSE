@@ -28,10 +28,10 @@ extern char** environ;
 #include <utility>
 #include <unordered_set>
 #include <vector>
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string&){return false;}
 }
-using namespace aiverse;
+using namespace nemi;
 class StubDevice final: public gfx::Device {
 public:
     gfx::DeviceInfo d{};

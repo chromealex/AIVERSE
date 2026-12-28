@@ -5,7 +5,7 @@
 #include "engine/world/TerraWeaveCavernsPlanetDemand.h"
 #include "engine/world/TerraWeaveCavernsNavigationEnvironment.h"
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 class CavePlanetNavigationCoverage {
 public:
     static CavePlanetNavigationCoverage certify(const CavePlanetAnchor& anchor,
@@ -76,4 +76,4 @@ inline std::shared_ptr<const CaveNavigationDataProvider> makeResidentCavePlanetN
             return coverage.contains(lo,hi);
         },scopeId);
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -11,7 +11,7 @@
 #include <cstring>
 #include <functional>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace {
 
 uint64_t mix(uint64_t h, uint64_t v) {
@@ -666,4 +666,4 @@ void RtDebugPass::draw() {
     dev_->draw(3);
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

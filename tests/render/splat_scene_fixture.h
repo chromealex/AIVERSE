@@ -1,7 +1,7 @@
 // Stage G3 engine frame: a splat scan drawn through Renderer3D (drawSplats -> drawCustom) with an
 // ordinary mesh in front of it, in the LDR pass and in the HDR (PRISMA) pass. Checks that the mesh
 // occludes the scan through the depth test, that the scan shows around it with its own colours in
-// both colour paths, and writes captures when AIVERSE_SPLAT_CAPTURE is set.
+// both colour paths, and writes captures when NEMI_SPLAT_CAPTURE is set.
 #pragma once
 #include "splat_gpu_fixture.h"
 #include "engine/render/Prisma.h"
@@ -9,7 +9,7 @@
 
 #include <memory>
 
-namespace aiverse::render::splat::test {
+namespace nemi::render::splat::test {
 
 inline void runScene(gfx::Device& d) {
     constexpr int W = 480, H = 320;
@@ -47,7 +47,7 @@ inline void runScene(gfx::Device& d) {
     dd.format = gfx::PixelFormat::Depth; dd.label = "splat scene depth";
     const gfx::TextureHandle colour = d.createTexture(cd), depth = d.createTexture(dd);
     require(colour.valid() && depth.valid(), "scene targets", d);
-    const char* captureDir = std::getenv("AIVERSE_SPLAT_CAPTURE");
+    const char* captureDir = std::getenv("NEMI_SPLAT_CAPTURE");
 
     Prisma post;
     const bool hdrAvailable = post.init(d);
@@ -116,4 +116,4 @@ inline void runScene(gfx::Device& d) {
     std::cout << "splat scene frame PASS\n";
 }
 
-} // namespace aiverse::render::splat::test
+} // namespace nemi::render::splat::test

@@ -5,7 +5,7 @@
 #include "TerraWeavePlanetSnowSurface.h"
 #include "TerraWeavePlanetSnowTrackField.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 static_assert(planetSnowMeshOne==kQ16One);
 struct PlanetSnowFineConfig {
     // Explicit physical resolution. A 128x grid can resolve the centres
@@ -121,4 +121,4 @@ inline std::shared_ptr<const PlanetSnowSurfaceSnapshot> freezePlanetSnowFineSurf
     else result->fine=std::move(fine);
     return result;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

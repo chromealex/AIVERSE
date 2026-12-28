@@ -14,7 +14,7 @@
 #include "engine/core/FixedMath.h"
 #include <algorithm>
 #include <set>
-namespace aiverse::actor {
+namespace nemi::actor {
 using namespace lib::mechanics;
 namespace vs = vehicles;
 namespace {

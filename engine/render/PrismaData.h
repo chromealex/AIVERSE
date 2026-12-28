@@ -1,6 +1,6 @@
 // Post-processing effects as data: the "postfx" block of game.json (and of a map, which overrides
 // it), the catalog of effects with their parameters, presets, and a frame-cost estimate per device
-// class. GPU-free (links into the editor core, aiversemcp and tests); the renderer is Prisma.h.
+// class. GPU-free (links into the editor core, nemimcp and tests); the renderer is Prisma.h.
 //
 // Format (game.json, the same block in a map overrides it):
 //   "postfx": {
@@ -19,7 +19,7 @@
 // DoF, TemporalResolve and bounded ShaderGraph; see docs/prisma.md.
 // Every effect has "enabled" and "minQuality"
 // (low | medium | high: the effect is skipped on lower post-processing tiers; the default depends on
-// how heavy the effect is). The tier is chosen per GPU (old Android: low), AIVERSE_POSTFX=off|low|medium|high.
+// how heavy the effect is). The tier is chosen per GPU (old Android: low), NEMI_POSTFX=off|low|medium|high.
 // The whole post chain costs nothing when no effect is active (the scene renders straight to the screen).
 #pragma once
 #include <memory>
@@ -28,7 +28,7 @@
 #include <vector>
 #include "engine/data/Json.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 enum class PrismaQuality { Off = 0, Low = 1, Medium = 2, High = 3 };
 enum class HdrMode { Auto, Off, On };
@@ -199,4 +199,4 @@ Json prismaCostReport(const PrismaSettings& s);
 // Warnings for one effect only (MCP add / set): heavy, or heavy forced onto low tiers.
 std::vector<std::string> prismaEffectWarnings(const PrismaEffect& e);
 
-} // namespace aiverse::render
+} // namespace nemi::render

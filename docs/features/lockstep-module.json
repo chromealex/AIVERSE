@@ -67,10 +67,10 @@
     "engine/sim/Simulation.cpp",
     "engine/sim/Simulation.h",
     "skills/catalog.json",
-    "skills/network/aiverse-lockstep/SKILL.md",
+    "skills/network/nemi-lockstep/SKILL.md",
     "tests/lockstep_mcp.py",
     "tests/net_tests.cpp",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "tools/mcp/audit_registry.py",
     "tools/skills/catalog.py",
     "docs/devlog/live/site.json",
@@ -96,7 +96,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "L1-L5: numeric-mode guard (RollbackSession/NetClient/Server refuse a float build, compatibility key, Replay v3), per-section state hashes and desync reports, client match recording, replay keyframes, in-client desync diagnosis, Lockstep.h facade, AIVERSE::lockstep, game.json multiplayer.mode check, MCP, Studio panel. Existing session/server/replay code reused, not rewritten. The lockstep client falls back to smoothed application ping replies when the transport does not provide RTT. Live and queued timing samples use the same estimate. Local and network match startup now use the same view script and lighting setup. The network slot identifies the player or spectator. Ending a network match releases the Lua state, UI and pending canvas batches. The lockstep client falls back to smoothed application ping replies when the transport does not provide RTT. Live and queued timing samples use the same estimate.",
+      "note": "L1-L5: numeric-mode guard (RollbackSession/NetClient/Server refuse a float build, compatibility key, Replay v3), per-section state hashes and desync reports, client match recording, replay keyframes, in-client desync diagnosis, Lockstep.h facade, NEMI::lockstep, game.json multiplayer.mode check, MCP, Studio panel. Existing session/server/replay code reused, not rewritten. The lockstep client falls back to smoothed application ping replies when the transport does not provide RTT. Live and queued timing samples use the same estimate. Local and network match startup now use the same view script and lighting setup. The network slot identifies the player or spectator. Ending a network match releases the Lua state, UI and pending canvas batches. The lockstep client falls back to smoothed application ping replies when the transport does not provide RTT. Live and queued timing samples use the same estimate.",
       "evidence": [
         "engine/net/lockstep/Lockstep.h",
         "engine/net/LockstepMode.h",
@@ -133,15 +133,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/network/aiverse-lockstep registered in the generated catalog; catalog check and strict skill audit pass.",
+      "note": "skills/network/nemi-lockstep registered in the generated catalog; catalog check and strict skill audit pass.",
       "evidence": [
-        "skills/network/aiverse-lockstep/SKILL.md",
+        "skills/network/nemi-lockstep/SKILL.md",
         "docs/evidence/lockstep-module-guards-2026-12-12.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Five lockstep_* ops in Workspace; CTest lockstep_mcp drives the built aiversemcp on a copied project with a real recorded replay (refusal without explicit deterministic mode, setDeterministic, read-back, verify, reports, diff, path confinement); audit_registry family PASS.",
+      "note": "Five lockstep_* ops in Workspace; CTest lockstep_mcp drives the built nemimcp on a copied project with a real recorded replay (refusal without explicit deterministic mode, setDeterministic, read-back, verify, reports, diff, path confinement); audit_registry family PASS.",
       "evidence": [
         "tests/lockstep_mcp.py",
         "docs/evidence/lockstep-module-mcp-2026-12-12.json"
@@ -201,14 +201,14 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new third-party dependency. aiverse_headless and aiverse_editor_core now link aiverse_net; AIVERSE::lockstep is an INTERFACE over aiverse_net and aiverse_net_server.",
+      "note": "No new third-party dependency. nemi_headless and nemi_editor_core now link nemi_net; NEMI::lockstep is an INTERFACE over nemi_net and nemi_net_server.",
       "evidence": [
         "CMakeLists.txt"
       ]
     },
     "headless": {
       "status": "pass",
-      "note": "aiverse_headless --replay (refuses unplayable replays), --desync-report, --desync-diff; lockstep_mcp uses a headless-recorded replay.",
+      "note": "nemi_headless --replay (refuses unplayable replays), --desync-report, --desync-diff; lockstep_mcp uses a headless-recorded replay.",
       "evidence": [
         "apps/headless/main.cpp",
         "docs/evidence/lockstep-module-mcp-2026-12-12.json"
@@ -224,7 +224,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac regional recovery repeat passed eight targeted suites, including lockstep MCP, rollback, numeric modes and network clock tests, plus three graphical profiles. Earlier evidence follows. aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. For #630 the view script lifecycle, local order, selection and lighting cases passed 54 checks. Both GameClient translation units passed syntax checks. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. On 0de9830107 the six focused cases including both interpolation cases passed 184 checks on Mac. A real two-browser latency test remains outstanding. The initial full 5.0 run failed one replay assertion after two matches received identical file timestamps. Repeat after isolating test artifacts. At 908b913722 the replay case passed. The first run failed the separate LAN discovery case. It passed three isolated runs and the same complete suite then passed 1175 checks on Mac. Browser and wider Lockstep readiness are still pending.",
+      "note": "Mac regional recovery repeat passed eight targeted suites, including lockstep MCP, rollback, numeric modes and network clock tests, plus three graphical profiles. Earlier evidence follows. nemi_net_tests new/affected cases, ecs_cow_rollback_session_test, nemi_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full nemi_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. For #630 the view script lifecycle, local order, selection and lighting cases passed 54 checks. Both GameClient translation units passed syntax checks. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. On 0de9830107 the six focused cases including both interpolation cases passed 184 checks on Mac. A real two-browser latency test remains outstanding. The initial full 5.0 run failed one replay assertion after two matches received identical file timestamps. Repeat after isolating test artifacts. At 908b913722 the replay case passed. The first run failed the separate LAN discovery case. It passed three isolated runs and the same complete suite then passed 1175 checks on Mac. Browser and wider Lockstep readiness are still pending.",
       "evidence": [
         "docs/evidence/recovery-fast-3234f5a6.json",
         "docs/agent-handoffs/graphical-online-510.md",
@@ -276,7 +276,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-lockstep"
+      "nemi-lockstep"
     ],
     "mcp_tools": [
       "lockstep_project_get",

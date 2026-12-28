@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Register a generated Warcraft III heightfield preview with an AIVERSE Studio project.
+"""Register a generated Warcraft III heightfield preview with a Nemi Studio project.
 
 No game objects are spawned: the preview is terrain-only until rawcode/model
 mapping and ECS installation are implemented. Does not alter project rules.

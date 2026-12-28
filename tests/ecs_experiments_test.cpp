@@ -1,5 +1,5 @@
-// c++ -std=c++20 -O3 -pthread -I. tests/ecs_experiments_test.cpp -o /tmp/aiverse-ecs-experiments-test
-// /tmp/aiverse-ecs-experiments-test
+// c++ -std=c++20 -O3 -pthread -I. tests/ecs_experiments_test.cpp -o /tmp/nemi-ecs-experiments-test
+// /tmp/nemi-ecs-experiments-test
 #include "tests/ecs/experiments/EcsExperiments.h"
 #include "tests/ecs/experiments/EcsDependencyPlan.h"
 #include <cstdlib>
@@ -15,8 +15,8 @@
 #define CHECK(...) do { if (!(__VA_ARGS__)) { \
     std::cerr << "ECS regression failed at " << __FILE__ << ":" << __LINE__ \
               << ": " << #__VA_ARGS__ << "\n"; std::abort(); } } while(false)
-using namespace aiverse;
-using namespace aiverse::ecs_experiment;
+using namespace nemi;
+using namespace nemi::ecs_experiment;
 struct Position { int64_t x=0; };
 struct Velocity { int64_t x=1; };
 static uint64_t result(World& world) {

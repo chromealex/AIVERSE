@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridSdfClipmap.h"
 #include "LumaWeaveHybridSdfTriangle.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfDirtyRegion {
  uint64_t world{},region{};SdfVec3 lo{},hi{};
  bool valid()const{return lo.finite()&&hi.finite()&&lo.x<=hi.x&&lo.y<=hi.y&&lo.z<=hi.z;}

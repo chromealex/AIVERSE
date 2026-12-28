@@ -9,7 +9,7 @@
 #include "ModelVertexStreamOverride.h"
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 // Full-audience reference path only. A complete visible list does not
 // establish absence of concealed actors. Restricted audiences must use a
 // separate owner-issued membership and cache namespace in a later route.
@@ -233,4 +233,4 @@ inline bool sunVsmCertifyTransientActorDraw(ModelDraw& d,uint64_t generation,Sun
     d.sunVsmAnimationBoundsMax=proof.sunVsmAnimationBoundsMax;
     out=actual;return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

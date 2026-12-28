@@ -44,7 +44,7 @@
 #include <vector>
 #include <algorithm>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 inline constexpr std::int32_t kMaxDebrisSpeed = 1 << 22;   // 64 m per tick
 inline constexpr std::int32_t kMaxDebrisGround = 1 << 29;  // |groundY| in Q8
@@ -358,4 +358,4 @@ inline void debrisStepReference(std::span<DebrisState> bodies, const DebrisParam
     for (auto& b : bodies) debrisStep(b, p);
 }
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

@@ -297,9 +297,9 @@
     "engine/world/WorldScene.cpp",
     "engine/world/WorldScene.h",
     "site/manifest.json",
-    "skills/visuals/aiverse-macro/SKILL.md",
-    "skills/world/aiverse-terraweave-caverns/SKILL.md",
-    "skills/world/aiverse-terraweave/SKILL.md",
+    "skills/visuals/nemi-macro/SKILL.md",
+    "skills/world/nemi-terraweave-caverns/SKILL.md",
+    "skills/world/nemi-terraweave/SKILL.md",
     "tests/geometry_clipmap_coverage_test.cpp",
     "tests/geometry_clipmap_gpu_test.cpp",
     "tests/geometry_clipmap_height_test.cpp",
@@ -365,7 +365,7 @@
       "note": "The registered TerraWeave skill documents editing, saving, clearing and streamed-world eligibility. Catalog verification and strict audit passed. The documented native operations were exercised through stdio.",
       "evidence": [
         "docs/agent-handoffs/terra-clipmap-map-authoring-dec02.md",
-        "skills/world/aiverse-terraweave/SKILL.md",
+        "skills/world/nemi-terraweave/SKILL.md",
         "docs/evidence/terrain-clipmap-mcp-roundtrip-dec02.json"
       ]
     },
@@ -460,7 +460,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terraweave"
+      "nemi-terraweave"
     ],
     "mcp_tools": [
       "terraweave_clipmap_get",

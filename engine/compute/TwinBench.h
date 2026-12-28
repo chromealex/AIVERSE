@@ -1,5 +1,5 @@
-// AIVERSE twin bench: runs a catalogued algorithm's CPU reference and its GPU twin on the same input, at a few input
-// sizes, and reports time and parity. Used by the Compute Profiler's Compare view (Studio, MCP), the aiverse_twin_bench
+// Nemi twin bench: runs a catalogued algorithm's CPU reference and its GPU twin on the same input, at a few input
+// sizes, and reports time and parity. Used by the Compute Profiler's Compare view (Studio, MCP), the nemi_twin_bench
 // CLI, and as the start-up prior of the automatic CPU/GPU policy.
 //
 // A case owns its inputs, kernels and buffers; the runner owns timing:
@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::compute {
+namespace nemi::compute {
 
 struct TwinParity {
     bool ok = false;           // within the twin's contract (bit-identical, or within the stated tolerance)
@@ -206,4 +206,4 @@ inline std::string twinBenchJson(std::span<const TwinBenchResult> results, std::
     return o + "]}";
 }
 
-}  // namespace aiverse::compute
+}  // namespace nemi::compute

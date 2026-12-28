@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 struct PointCm { int64_t x=0, y=0, z=0; constexpr bool operator==(const PointCm&) const = default; };
 struct ChunkKey3 { int64_t x=0, y=0, z=0; constexpr bool operator==(const ChunkKey3&) const = default; };
@@ -140,4 +140,4 @@ inline VolumeChunk generateChunk(const Settings& s,ChunkKey3 key,
     }
     return out;
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

@@ -20,7 +20,7 @@
     "engine/character/vivid/HumanWalkPreview.h",
     "engine/render/BvhWalkCycle.h",
     "engine/render/WalkLoopQuality.h",
-    "skills/gameplay/aiverse-motionweave/SKILL.md",
+    "skills/gameplay/nemi-motionweave/SKILL.md",
     "tests/animation/bvh_walk_cycle.cpp",
     "tests/vivid/mocap_walk_measure.cpp"
   ],
@@ -60,9 +60,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-motionweave skill gains a captured-walk section (retarget, seam, stance/toe lock, measurement).",
+      "note": "nemi-motionweave skill gains a captured-walk section (retarget, seam, stance/toe lock, measurement).",
       "evidence": [
-        "skills/gameplay/aiverse-motionweave/SKILL.md"
+        "skills/gameplay/nemi-motionweave/SKILL.md"
       ]
     },
     "mcp": {
@@ -113,7 +113,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "aiverse_vivid_mocap_walk_measure ran headless on the Mac over the four CMU clips (job 93, report docs/evidence/walk-cycle-mac-d844a98cd.json).",
+      "note": "nemi_vivid_mocap_walk_measure ran headless on the Mac over the four CMU clips (job 93, report docs/evidence/walk-cycle-mac-d844a98cd.json).",
       "evidence": [
         "docs/evidence/walk-cycle-mac-d844a98cd.json",
         "tests/vivid/mocap_walk_measure.cpp"
@@ -161,7 +161,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-motionweave"
+      "nemi-motionweave"
     ],
     "mcp_tools": [],
     "studio_panels": [],

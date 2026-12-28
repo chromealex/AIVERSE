@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct NereidNutrientJunctionSettings {
     uint32_t maxLinks=64;
@@ -210,4 +210,4 @@ buildNereidNutrientJunctionPlan(
     return out;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

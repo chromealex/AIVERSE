@@ -1,2 +1,2 @@
-aiverse_native_module(ID ai_waypoints VERSION 1 ENTRY createAiWaypoints SOURCES WaypointModule.cpp)
-aiverse_native_use_libraries(aiverse_native_ai_waypoints behavior)
+nemi_native_module(ID ai_waypoints VERSION 1 ENTRY createAiWaypoints SOURCES WaypointModule.cpp)
+nemi_native_use_libraries(nemi_native_ai_waypoints behavior)

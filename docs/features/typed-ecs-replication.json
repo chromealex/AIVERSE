@@ -20,8 +20,8 @@
     "engine/net/replica/EcsEntities.h",
     "engine/net/replica/EcsFields.h",
     "examples/place/arena.json",
-    "skills/network/aiverse-place-server/SKILL.md",
-    "skills/network/aiverse-replica/SKILL.md",
+    "skills/network/nemi-place-server/SKILL.md",
+    "skills/network/nemi-replica/SKILL.md",
     "tests/editor/replica_fields_mcp.py",
     "tests/place/place_tests.cpp",
     "docs/evidence/network-feed-38fe19dd48.json",
@@ -64,8 +64,8 @@
       "status": "pass",
       "note": "Place and Replica host instructions.",
       "evidence": [
-        "skills/network/aiverse-replica/SKILL.md",
-        "skills/network/aiverse-place-server/SKILL.md"
+        "skills/network/nemi-replica/SKILL.md",
+        "skills/network/nemi-place-server/SKILL.md"
       ]
     },
     "mcp": {
@@ -182,7 +182,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-replica"
+      "nemi-replica"
     ],
     "mcp_tools": [
       "game_file_read",

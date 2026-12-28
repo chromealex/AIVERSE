@@ -28,23 +28,23 @@ def main():
     build = args.build.resolve()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    # HTML5 Studio is the only editor host since 5.0 (the ImGui aiverse_editor was removed).
+    # HTML5 Studio is the only editor host since 5.0 (the ImGui nemi_editor was removed).
     studio = True
-    name = Path('AiverseStudioHTML5.app/Contents/MacOS/AiverseStudioHTML5') if sys.platform == 'darwin' else Path('AiverseStudio.exe' if os.name == 'nt' else 'AiverseStudio')
+    name = Path('NemiStudioHTML5.app/Contents/MacOS/NemiStudioHTML5') if sys.platform == 'darwin' else Path('NemiStudio.exe' if os.name == 'nt' else 'NemiStudio')
     directory = build / 'apps/studio-native'
     candidates = [directory / name] + [directory / config / name for config in ('Release', 'Debug', 'RelWithDebInfo')]
     editor = next((p for p in candidates if p.is_file()), None)
     if editor is None:
-        parser.error(f'Build aiverse_studio first in {build}')
-    mcp_binary = editor.with_name('aiversemcp.exe' if os.name == 'nt' else 'aiversemcp')
-    with tempfile.TemporaryDirectory(prefix='aiverse-modeling-mcp-', dir=output) as tmp:
+        parser.error(f'Build nemi_studio first in {build}')
+    mcp_binary = editor.with_name('nemimcp.exe' if os.name == 'nt' else 'nemimcp')
+    with tempfile.TemporaryDirectory(prefix='nemi-modeling-mcp-', dir=output) as tmp:
         project = Path(tmp) / 'game'
         shutil.copytree(templates_dir() / 'showcase', project)
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             port = probe.getsockname()[1]
-        env = dict(os.environ, AIVERSE_AUDIO='off', AIVERSE_LANG='ru', AIVERSE_ENGINE_DIR=str(root),
-                   AIVERSE_AGENT_LINK_DIR=str(Path(tmp) / 'agent-link'))
+        env = dict(os.environ, NEMI_AUDIO='off', NEMI_LANG='ru', NEMI_ENGINE_DIR=str(root),
+                   NEMI_AGENT_LINK_DIR=str(Path(tmp) / 'agent-link'))
         if sys.platform == 'darwin':
             env['CFFIXED_USER_HOME'] = tmp
         with (output / 'editor.log').open('w') as log:

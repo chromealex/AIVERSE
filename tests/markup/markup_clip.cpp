@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <limits>
 
-using namespace aiverse::markup;
+using namespace nemi::markup;
 static void check(bool ok,const char* why) {
     if(!ok){std::fprintf(stderr,"MARKUP clip: %s\n",why);std::abort();}
 }

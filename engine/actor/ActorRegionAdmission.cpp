@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::actor {
+namespace nemi::actor {
 namespace {
 bool reject(std::string* error,const char* message) {
     if(error)*error=message;
@@ -211,4 +211,4 @@ void ActorHost::applyRegionMoves(Simulation& sim) {
             mutableQueue->destinations.erase(it);
     }
 }
-} // namespace aiverse::actor
+} // namespace nemi::actor

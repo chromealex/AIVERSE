@@ -3,7 +3,7 @@
 #include "MortonMeasuredRoute.h"
 #include <span>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Cost classification only. Never use these counts as a visibility mask
 // or a parity certificate. Count exact candidates and screen-size bands
@@ -92,4 +92,4 @@ private:
     std::array<Entry,kCapacity> entries_{};
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

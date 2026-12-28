@@ -17,8 +17,8 @@
 #include <numeric>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 namespace {
 constexpr int W=960,H=540,frames=96,warm=64,snapshots=16;
 using Clock=std::chrono::steady_clock;
@@ -294,7 +294,7 @@ void leg(gfx::Device& d,int run,Film& baseline,const std::string& out,int segmen
     check(changes>W*H,"no meaningful motion");check(diff==0,"pixel parity failed");
 }
 }
-int aiverseMain(int argc,char** argv){
+int nemiMain(int argc,char** argv){
     @autoreleasepool {
         try {
             check(argc==4,"output dir, tessellation and leg required");

@@ -14,7 +14,7 @@
 #include <array>
 #include <cstring>
 
-namespace aiverse::world::terrain_brush {
+namespace nemi::world::terrain_brush {
 
 struct alignas(16) GpuTerrainBrushParams {
     std::array<uint32_t, 4> info{};   // op | layer, sw, sh, seed
@@ -237,4 +237,4 @@ public:
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
 };
 
-} // namespace aiverse::world::terrain_brush
+} // namespace nemi::world::terrain_brush

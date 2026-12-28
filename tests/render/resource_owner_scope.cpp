@@ -8,7 +8,7 @@
 #include <thread>
 #include <type_traits>
 
-using namespace aiverse;
+using namespace nemi;
 class DeviceStub final: public gfx::Device {
 public:
     gfx::DeviceInfo details{};
@@ -51,48 +51,48 @@ int main() {
     {
         auto sceneLease=group.registerScoped(first,scene);
         auto portraitLease=group.registerScoped(first,portrait);
-        AIVERSE_TEST_CHECK(group.size()==2);
-        AIVERSE_TEST_CHECK(scene.boundToResourceDevice(first));
-        AIVERSE_TEST_CHECK(group.snapshot(first).uniqueOwners==2);
+        NEMI_TEST_CHECK(group.size()==2);
+        NEMI_TEST_CHECK(scene.boundToResourceDevice(first));
+        NEMI_TEST_CHECK(group.snapshot(first).uniqueOwners==2);
         bool rejected=false;
         try {group.registerScoped(second,scene);}catch(const std::logic_error&) {
             rejected=true;
         }
-        AIVERSE_TEST_CHECK(rejected);
+        NEMI_TEST_CHECK(rejected);
         rejected=false;
         try {scene.bindResourceDevice(second);}catch(const std::logic_error&) {
             rejected=true;
         }
-        AIVERSE_TEST_CHECK(rejected);
+        NEMI_TEST_CHECK(rejected);
         std::thread other([&] {
             bool failed=false;
             try {(void)group.snapshotOwners();}
             catch(const std::logic_error&) {failed=true;}
-            AIVERSE_TEST_CHECK(failed);
+            NEMI_TEST_CHECK(failed);
         });
         other.join();
     }
-    AIVERSE_TEST_CHECK(group.size()==0);
-    AIVERSE_TEST_CHECK(group.snapshotOwners().uniqueOwners==0);
+    NEMI_TEST_CHECK(group.size()==0);
+    NEMI_TEST_CHECK(group.snapshotOwners().uniqueOwners==0);
     auto lease=group.registerScoped(first,scene);
-    AIVERSE_TEST_CHECK(lease.valid());
+    NEMI_TEST_CHECK(lease.valid());
     lease.reset();
-    AIVERSE_TEST_CHECK(!lease.valid());
-    AIVERSE_TEST_CHECK(group.size()==0);
+    NEMI_TEST_CHECK(!lease.valid());
+    NEMI_TEST_CHECK(group.size()==0);
     auto active=group.registerScoped(first,scene);
     scene.shutdown(first); // proven empty stub, clears cache/device binding
     bool stale=false;
     try {(void)group.snapshot(first);}
     catch(const std::logic_error&) {stale=true;}
-    AIVERSE_TEST_CHECK(stale); // live scope must not survive host device rebind
+    NEMI_TEST_CHECK(stale); // live scope must not survive host device rebind
     active.reset();
-    AIVERSE_TEST_CHECK(group.size()==0);
+    NEMI_TEST_CHECK(group.size()==0);
 
     render::RenderResourceOwnerGroup::ScopedRegistration surviving;
     {
         render::RenderResourceOwnerGroup temporary;
         surviving=temporary.registerScoped(first,scene);
-        AIVERSE_TEST_CHECK(surviving.valid());
+        NEMI_TEST_CHECK(surviving.valid());
     }
     surviving.reset(); // safe after group destruction
 }

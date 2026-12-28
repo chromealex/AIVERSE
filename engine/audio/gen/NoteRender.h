@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::audio::gen {
+namespace nemi::audio::gen {
 
 inline constexpr uint32_t kNoteBlockFrames = 256;
 inline constexpr uint32_t kMaxInstruments = 32;
@@ -78,4 +78,4 @@ std::vector<int16_t> toPcm16(const std::vector<float>& stereo, float peak);
 // 16-bit PCM WAV bytes (what the music streamer decodes; also what editor tools write to the project).
 std::string encodeWav(const std::vector<int16_t>& pcm, int channels, int sampleRate);
 
-} // namespace aiverse::audio::gen
+} // namespace nemi::audio::gen

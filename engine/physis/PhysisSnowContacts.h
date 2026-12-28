@@ -10,7 +10,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 enum class SnowContactTopology : uint8_t { Plane,Planet };
 struct SnowContactSite {
     Entity column=kNullEntity;
@@ -208,4 +208,4 @@ inline uint32_t snowTrackDepthRaw(const SnowContactState& s,SnowContactSite site
         [](const SnowContactTrack& t,const SnowContactSite& k){return t.site<k;});
     return it!=s.tracks.end()&&it->site==site?it->indent.depthRaw:0;
 }
-} // namespace aiverse::physis
+} // namespace nemi::physis

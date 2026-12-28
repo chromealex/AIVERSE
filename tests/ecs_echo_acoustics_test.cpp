@@ -1,13 +1,13 @@
 // ECHO: native ECS propagation, two independent module types, rollback and save proof.
 #include "tests/ecs_library_access_check.h"
-#include "aiverselib/world/EchoEcs.h"
+#include "nemilib/world/EchoEcs.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdint>
 #include <iostream>
 #include <memory>
 #include <string>
-using namespace aiverse;
-namespace ea=aiverse::echo;
+using namespace nemi;
+namespace ea=nemi::echo;
 
 template<int HostId>
 struct EchoHost final {
@@ -51,13 +51,13 @@ template<int N>
 const ea::AcousticHearing& hearing(const Simulation& sim){
     const auto& host=sim.module().as<EchoHost<N>>();
     const auto* output=sim.world().tryGetConst<ea::AcousticHearing>(host.receiver);
-    AIVERSE_TEST_CHECK(output);
+    NEMI_TEST_CHECK(output);
     return *output;
 }
 // Compare the new shared graph solver against the unchanged single-source
 // reference kernel. Fixed integer generator, not simulation RNG state.
 static void checkMultiSourceParity(){
-    namespace wp=aiverse::lib::worldprocess;
+    namespace wp=nemi::lib::worldprocess;
     uint64_t rng=0x1234abcd5678ef90ULL;
     auto next=[&](){rng=rng*6364136223846793005ULL+1;return rng>>32;};
     for(unsigned trial=0;trial<64;++trial){
@@ -88,15 +88,15 @@ static void checkMultiSourceParity(){
             }
         }
         const auto actual=lib::multiSourceDijkstra(graph,seeds,ea::kMaxIntensity-1);
-        AIVERSE_TEST_CHECK(actual);
+        NEMI_TEST_CHECK(actual);
         std::reverse(seeds.begin(),seeds.end());
         const auto reversed=lib::multiSourceDijkstra(graph,seeds,ea::kMaxIntensity-1);
-        AIVERSE_TEST_CHECK(reversed&&actual->distance==reversed->distance&&actual->sourceId==reversed->sourceId);
+        NEMI_TEST_CHECK(reversed&&actual->distance==reversed->distance&&actual->sourceId==reversed->sourceId);
         for(size_t v=0;v<n;++v){
-            if(best[v]<0)AIVERSE_TEST_CHECK(actual->distance[v]==lib::kInfiniteCost);
+            if(best[v]<0)NEMI_TEST_CHECK(actual->distance[v]==lib::kInfiniteCost);
             else{
-                AIVERSE_TEST_CHECK(actual->distance[v]==uint64_t(ea::kMaxIntensity-best[v]));
-                AIVERSE_TEST_CHECK(actual->sourceId[v]==owners[v]);
+                NEMI_TEST_CHECK(actual->distance[v]==uint64_t(ea::kMaxIntensity-best[v]));
+                NEMI_TEST_CHECK(actual->sourceId[v]==owners[v]);
             }
         }
     }
@@ -105,17 +105,17 @@ static void checkMultiSourceParity(){
     graph[0]={{1,0},{2,7},{3,8}};graph[1]={{0,0}};
     const std::vector<lib::WeightedSeed> seeds{{0,0,20},{1,0,10}};
     const auto result=lib::multiSourceDijkstra(graph,seeds,7);
-    AIVERSE_TEST_CHECK(result&&result->sourceId[0]==10&&result->sourceId[1]==10);
-    AIVERSE_TEST_CHECK(result->distance[2]==7&&result->sourceId[2]==10);
-    AIVERSE_TEST_CHECK(result->distance[3]==lib::kInfiniteCost);
+    NEMI_TEST_CHECK(result&&result->sourceId[0]==10&&result->sourceId[1]==10);
+    NEMI_TEST_CHECK(result->distance[2]==7&&result->sourceId[2]==10);
+    NEMI_TEST_CHECK(result->distance[3]==lib::kInfiniteCost);
     graph[0].push_back({4,0});
-    AIVERSE_TEST_CHECK(!lib::multiSourceDijkstra(graph,seeds,7));
+    NEMI_TEST_CHECK(!lib::multiSourceDijkstra(graph,seeds,7));
     graph[0].pop_back();
-    AIVERSE_TEST_CHECK(!lib::multiSourceDijkstra(graph,{{4,0,1}},7));
-    AIVERSE_TEST_CHECK(!lib::multiSourceDijkstra(graph,{{0,8,1}},7));
+    NEMI_TEST_CHECK(!lib::multiSourceDijkstra(graph,{{4,0,1}},7));
+    NEMI_TEST_CHECK(!lib::multiSourceDijkstra(graph,{{0,8,1}},7));
     graph[0]={{1,lib::kInfiniteCost-1}};graph[1].clear();
     const auto huge=lib::multiSourceDijkstra(graph,{{0,2,1}});
-    AIVERSE_TEST_CHECK(huge&&huge->distance[1]==lib::kInfiniteCost);
+    NEMI_TEST_CHECK(huge&&huge->distance[1]==lib::kInfiniteCost);
 }
 static void checkDirectedCutoff(){
     World ecs;
@@ -133,68 +133,68 @@ static void checkDirectedCutoff(){
         ecs.add<ea::AcousticReceiver>(e,ea::AcousticReceiver{zone,0,true});
         ecs.add<ea::AcousticHearing>(e);
     }
-    AIVERSE_TEST_CHECK(ea::propagate(ecs,1));
-    AIVERSE_TEST_CHECK(ecs.get<ea::AcousticHearing>(receivers[0]).intensity==15);
-    AIVERSE_TEST_CHECK(ecs.get<ea::AcousticHearing>(receivers[1]).intensity==5);
-    AIVERSE_TEST_CHECK(ecs.get<ea::AcousticHearing>(receivers[2]).valid);
-    AIVERSE_TEST_CHECK(!ecs.get<ea::AcousticHearing>(receivers[2]).audible);
+    NEMI_TEST_CHECK(ea::propagate(ecs,1));
+    NEMI_TEST_CHECK(ecs.get<ea::AcousticHearing>(receivers[0]).intensity==15);
+    NEMI_TEST_CHECK(ecs.get<ea::AcousticHearing>(receivers[1]).intensity==5);
+    NEMI_TEST_CHECK(ecs.get<ea::AcousticHearing>(receivers[2]).valid);
+    NEMI_TEST_CHECK(!ecs.get<ea::AcousticHearing>(receivers[2]).audible);
     ecs.get<ea::AcousticEmitter>(em).zone=c;
-    AIVERSE_TEST_CHECK(ea::propagate(ecs,2));
-    AIVERSE_TEST_CHECK(!ecs.get<ea::AcousticHearing>(receivers[0]).audible);
-    AIVERSE_TEST_CHECK(!ecs.get<ea::AcousticHearing>(receivers[1]).audible);
-    AIVERSE_TEST_CHECK(ecs.get<ea::AcousticHearing>(receivers[2]).source==em);
+    NEMI_TEST_CHECK(ea::propagate(ecs,2));
+    NEMI_TEST_CHECK(!ecs.get<ea::AcousticHearing>(receivers[0]).audible);
+    NEMI_TEST_CHECK(!ecs.get<ea::AcousticHearing>(receivers[1]).audible);
+    NEMI_TEST_CHECK(ecs.get<ea::AcousticHearing>(receivers[2]).source==em);
 }
 int main(){
     checkMultiSourceParity();
     checkDirectedCutoff();
     auto a=make<1>();
     auto b=make<2>(true);
-    for(int i=0;i<4;++i){aiverse::test::auditedLibraryStep(*a);aiverse::test::auditedLibraryStep(*b);}
-    AIVERSE_TEST_CHECK(hearing<1>(*a).valid && hearing<1>(*a).audible);
-    AIVERSE_TEST_CHECK(hearing<1>(*a).intensity==55);
-    AIVERSE_TEST_CHECK(hearing<1>(*a).source==a->module().as<EchoHost<1>>().emitter);
-    AIVERSE_TEST_CHECK(hearing<2>(*b).intensity==55);
-    AIVERSE_TEST_CHECK(a->checksum()==b->checksum());
+    for(int i=0;i<4;++i){nemi::test::auditedLibraryStep(*a);nemi::test::auditedLibraryStep(*b);}
+    NEMI_TEST_CHECK(hearing<1>(*a).valid && hearing<1>(*a).audible);
+    NEMI_TEST_CHECK(hearing<1>(*a).intensity==55);
+    NEMI_TEST_CHECK(hearing<1>(*a).source==a->module().as<EchoHost<1>>().emitter);
+    NEMI_TEST_CHECK(hearing<2>(*b).intensity==55);
+    NEMI_TEST_CHECK(a->checksum()==b->checksum());
 
     const std::string saved=a->serialize();
     auto loaded=make<1>();
     std::string error;
-    AIVERSE_TEST_CHECK(loaded->deserialize(saved,&error));
-    AIVERSE_TEST_CHECK(loaded->checksum()==a->checksum());
-    AIVERSE_TEST_CHECK(hearing<1>(*loaded).intensity==55);
+    NEMI_TEST_CHECK(loaded->deserialize(saved,&error));
+    NEMI_TEST_CHECK(loaded->checksum()==a->checksum());
+    NEMI_TEST_CHECK(hearing<1>(*loaded).intensity==55);
     SimSnapshot snapshot;
     b->saveState(snapshot);
     const auto previous=b->checksum();
     auto& h=b->module().as<EchoHost<2>>();
     b->world().get<ea::AcousticPortal>(h.secondPortal).enabled=false;
-    aiverse::test::auditedLibraryStep(*b);
-    AIVERSE_TEST_CHECK(hearing<2>(*b).valid&&!hearing<2>(*b).audible);
+    nemi::test::auditedLibraryStep(*b);
+    NEMI_TEST_CHECK(hearing<2>(*b).valid&&!hearing<2>(*b).audible);
     b->loadState(snapshot);
-    AIVERSE_TEST_CHECK(b->checksum()==previous);
-    aiverse::test::auditedLibraryStep(*b);
-    aiverse::test::auditedLibraryStep(*a);
-    AIVERSE_TEST_CHECK(a->checksum()==b->checksum());
+    NEMI_TEST_CHECK(b->checksum()==previous);
+    nemi::test::auditedLibraryStep(*b);
+    nemi::test::auditedLibraryStep(*a);
+    NEMI_TEST_CHECK(a->checksum()==b->checksum());
 
     auto& h1=a->module().as<EchoHost<1>>();
     // A newer generation at the same index must not reconnect an old portal.
     Entity stale=h1.room;
     a->world().destroy(stale);
     Entity reused=a->world().create();
-    AIVERSE_TEST_CHECK(reused.index==stale.index&&reused.gen!=stale.gen);
+    NEMI_TEST_CHECK(reused.index==stale.index&&reused.gen!=stale.gen);
     a->world().add<ea::AcousticZone>(reused);
-    aiverse::test::auditedLibraryStep(*a);
-    AIVERSE_TEST_CHECK(!hearing<1>(*a).audible&&hearing<1>(*a).valid);
+    nemi::test::auditedLibraryStep(*a);
+    NEMI_TEST_CHECK(!hearing<1>(*a).audible&&hearing<1>(*a).valid);
 
     auto tie=make<1>();
     auto& th=tie->module().as<EchoHost<1>>();
     Entity second=tie->world().create();
     tie->world().add<ea::AcousticEmitter>(second,ea::AcousticEmitter{th.exit,55,true});
-    aiverse::test::auditedLibraryStep(*tie);
-    AIVERSE_TEST_CHECK(hearing<1>(*tie).source==th.emitter);
-    AIVERSE_TEST_CHECK(hearing<1>(*tie).intensity==55);
+    nemi::test::auditedLibraryStep(*tie);
+    NEMI_TEST_CHECK(hearing<1>(*tie).source==th.emitter);
+    NEMI_TEST_CHECK(hearing<1>(*tie).intensity==55);
     tie->world().get<ea::AcousticReceiver>(th.receiver).threshold=56;
-    aiverse::test::auditedLibraryStep(*tie);
-    AIVERSE_TEST_CHECK(!hearing<1>(*tie).audible);
+    nemi::test::auditedLibraryStep(*tie);
+    NEMI_TEST_CHECK(!hearing<1>(*tie).audible);
 
     // Fail closed if the graph would exceed a bounded planning budget.
     auto huge=make<1>();
@@ -202,8 +202,8 @@ int main(){
     for(std::size_t i=0;i<ea::kMaxZones;++i){
         auto e=huge->world().create();huge->world().add<ea::AcousticZone>(e);
     }
-    AIVERSE_TEST_CHECK(!ea::propagate(huge->world(),123));
-    AIVERSE_TEST_CHECK(!hearing<1>(*huge).valid &&
+    NEMI_TEST_CHECK(!ea::propagate(huge->world(),123));
+    NEMI_TEST_CHECK(!hearing<1>(*huge).valid &&
                       hearing<1>(*huge).sampledTick==123);
     (void)hh;
     std::cout<<"PASS ECHO native ECS, 2 hosts, thresholds, generation, stable ties, budgets, save and COW rollback\n";

@@ -11,7 +11,7 @@
 #include "Datagram.h"
 #include "../core/Random.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 // Applies to every datagram leaving or entering an endpoint (the phone's radio link). A packet
 // between two endpoints goes through both profiles; give the server a clean profile.
@@ -78,5 +78,5 @@ private:
     SimNetStats stats_;
 };
 
-} // namespace aiverse::net
+} // namespace nemi::net
 #endif

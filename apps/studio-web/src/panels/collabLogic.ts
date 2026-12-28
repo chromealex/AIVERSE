@@ -9,7 +9,7 @@ const PALETTE = ['#4f8cff', '#ff6b5b', '#34c47c', '#f5b83d', '#b06bff', '#20c5d6
 export function parseInvite(text: string): { ok: true; address: string } | { ok: false; error: string } {
   const t = text.trim();
   if (!t) return { ok: false, error: 'Paste the invite you were given.' };
-  if (!t.startsWith(INVITE_PREFIX)) return { ok: false, error: 'This is not an AIVERSE session invite.' };
+  if (!t.startsWith(INVITE_PREFIX)) return { ok: false, error: 'This is not a Nemi session invite.' };
   const rest = t.slice(INVITE_PREFIX.length);
   const hash = rest.lastIndexOf('#');
   if (hash <= 0) return { ok: false, error: 'The invite has no address.' };

@@ -14,7 +14,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 namespace {
 
@@ -429,4 +429,4 @@ bool parseDdsTexture(const std::string& bytes, CompressedImage& out, std::string
     return true;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

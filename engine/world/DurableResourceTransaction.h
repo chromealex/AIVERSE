@@ -3,7 +3,7 @@
 #include "RegionWalFrame.h"
 #include "engine/mechanics/world/RegionEntityLedger.h"
 
-namespace aiverse::world {
+namespace nemi::world {
 // Opt-in durable resource snapshots. Native codecs encode presence as well as
 // value, so deleting a resource needs no second operation or parallel store.
 class DurableResourceTransaction {

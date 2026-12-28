@@ -4,9 +4,9 @@
 #include <iostream>
 #include <limits>
 
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::studio;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::studio;
 
 static Model oneTriangle() {
     Model model;
@@ -29,38 +29,38 @@ int main() {
     const float3 origin{.25f,.25f,5}, direction{0,0,-1};
     auto model=oneTriangle();
     const auto first=studioPickModelSurface(model,mat4::identity(),origin,direction);
-    AIVERSE_TEST_CHECK(first);
-    AIVERSE_TEST_CHECK(std::abs(first.distance-5)<1e-4f);
-    AIVERSE_TEST_CHECK(first.node==0 && first.mesh==0 && first.primitive==0 && first.triangle==0);
+    NEMI_TEST_CHECK(first);
+    NEMI_TEST_CHECK(std::abs(first.distance-5)<1e-4f);
+    NEMI_TEST_CHECK(first.node==0 && first.mesh==0 && first.primitive==0 && first.triangle==0);
     // Within a triangle's AABB but outside actual face.
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),{1.8f,1.8f,5},direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),{1.8f,1.8f,5},direction));
     // Double sided triangle winding still hits.
-    AIVERSE_TEST_CHECK(studioPickModelSurface(model,mat4::identity(),{.25f,.25f,-5},{0,0,1}));
+    NEMI_TEST_CHECK(studioPickModelSurface(model,mat4::identity(),{.25f,.25f,-5},{0,0,1}));
     // Both world and node transforms must be included.
     model.bindWorld[0]=mat4::translate({1,0,0});
     const auto shifted=studioPickModelSurface(model,mat4::translate({0,0,-3}),
                                              {1.25f,.25f,5},direction);
-    AIVERSE_TEST_CHECK(shifted && std::abs(shifted.distance-8)<1e-4f);
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,direction));
+    NEMI_TEST_CHECK(shifted && std::abs(shifted.distance-8)<1e-4f);
+    NEMI_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,direction));
     // Missing CPU geometry must NOT fall back to a false-positive AABB.
     model.vertices.clear();
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),{1.25f,.25f,5},direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),{1.25f,.25f,5},direction));
     // Non-rigid/skinned or morphed meshes are not safe for bind-pose picking.
     model=oneTriangle();
     model.nodes[0].skin=0;
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,direction));
     model.nodes[0].skin=-1;
     model.meshes[0].primitives[0].morphTargets=1;
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,direction));
     // Corrupt indices must be ignored without out-of-bounds access.
     model=oneTriangle();
     model.indices[2]=UINT32_MAX;
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,direction));
     model=oneTriangle();
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,{0,0,0}));
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,direction,0));
+    NEMI_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,{0,0,0}));
+    NEMI_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),origin,direction,0));
     const float inf=std::numeric_limits<float>::infinity();
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),{inf,0,0},direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(model,mat4::identity(),{inf,0,0},direction));
     // The closer model wins, even when instance ordering is reversed.
     model=oneTriangle();
     auto front=oneTriangle(), back=oneTriangle();
@@ -68,9 +68,9 @@ int main() {
         {"back",&back,mat4::translate({0,0,-5})},
         {"front",&front,mat4::translate({0,0,-1})}
     },origin,direction);
-    AIVERSE_TEST_CHECK(nearest.id=="front");
-    AIVERSE_TEST_CHECK(std::abs(nearest.surface.distance-6)<1e-4f);
-    AIVERSE_TEST_CHECK(studioPickModelInstances({
+    NEMI_TEST_CHECK(nearest.id=="front");
+    NEMI_TEST_CHECK(std::abs(nearest.surface.distance-6)<1e-4f);
+    NEMI_TEST_CHECK(studioPickModelInstances({
         {"hidden",nullptr,mat4::identity()}
     },origin,direction).id.empty());
     StudioDocumentProxy fallback;
@@ -86,9 +86,9 @@ int main() {
         {"front",&front,mat4::translate({0,0,-1})}
     };
     // The frontmost visible fallback cube wins over a farther model triangle.
-    AIVERSE_TEST_CHECK(studioPickSceneSurfaces(instances,{fallback,hiddenProxy},origin,direction)=="cube");
+    NEMI_TEST_CHECK(studioPickSceneSurfaces(instances,{fallback,hiddenProxy},origin,direction)=="cube");
     // A proxy replaced by a real rendered model must NOT steal the selection.
-    AIVERSE_TEST_CHECK(studioPickSceneSurfaces(instances,{hiddenProxy},origin,direction)=="front");
+    NEMI_TEST_CHECK(studioPickSceneSurfaces(instances,{hiddenProxy},origin,direction)=="front");
     // Transparent card pixels must not intercept a visual mesh click.
     auto masked=oneTriangle();masked.materials.resize(1);auto& material=masked.materials[0];
     masked.meshes[0].primitives[0].material=0;
@@ -96,16 +96,16 @@ int main() {
     masked.vertices[0].uv={0,0};masked.vertices[1].uv={1,0};masked.vertices[2].uv={0,1};
     Image image;image.width=image.height=2;image.repeat=false;image.nearest=true;
     image.rgba={255,255,255,0,255,255,255,255,255,255,255,0,255,255,255,255};masked.images.push_back(image);
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
-    AIVERSE_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{1.5f,.25f,5},direction));
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{1.5f,.25f,-5},{0,0,1}));
+    NEMI_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
+    NEMI_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{1.5f,.25f,5},direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{1.5f,.25f,-5},{0,0,1}));
     material.doubleSided=true;
-    AIVERSE_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{1.5f,.25f,-5},{0,0,1}));
+    NEMI_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{1.5f,.25f,-5},{0,0,1}));
     masked.images[0].nearest=false;
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.9f,.25f,5},direction));
-    AIVERSE_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{1.1f,.25f,5},direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.9f,.25f,5},direction));
+    NEMI_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{1.1f,.25f,5},direction));
     material.uvOffset.x=.5f;
-    AIVERSE_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
+    NEMI_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
     // Procedural CPU alpha must belong to the same material generation.
     // The recycled numerical slot can contain fully opaque replacement data;
     // neither a stale pin nor a naked index may select that new surface.
@@ -113,23 +113,23 @@ int main() {
     procedural.proceduralGraphImage=true;
     procedural.proceduralGraphPin=std::make_shared<const ProceduralImagePin>();
     material.proceduralGraphPins=withGraphMaterialPin({},0,procedural.proceduralGraphPin);
-    AIVERSE_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
+    NEMI_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
     const auto previous=material;
     procedural.proceduralGraphPin=std::make_shared<const ProceduralImagePin>();
     procedural.rgba.assign(16,255);
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
-    AIVERSE_TEST_CHECK(modelPickAlpha(masked,previous,{.25f,.25f})==0);
+    NEMI_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
+    NEMI_TEST_CHECK(modelPickAlpha(masked,previous,{.25f,.25f})==0);
     material.proceduralGraphPins.reset();
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
     material.proceduralGraphPins=withGraphMaterialPin({},0,procedural.proceduralGraphPin);
-    AIVERSE_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
+    NEMI_TEST_CHECK(studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
     procedural.proceduralGraphRetired=true;
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
     procedural.proceduralGraphRetired=false;
     procedural.rgba.resize(3);
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
     procedural.rgba.clear();
-    AIVERSE_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
+    NEMI_TEST_CHECK(!studioPickModelSurface(masked,mat4::identity(),{.25f,.25f,5},direction));
     // The terrain used for occlusion must be the rendered mesh, not MapDoc.
     StudioPlanetPreview planet;
     const auto plane=[](MeshBuilder& mesh,float z){
@@ -143,19 +143,19 @@ int main() {
     MeshBuilder raised;plane(raised,1.f);
     auto surfaceModel=oneTriangle();
     const std::vector<StudioModelPickInstance> planetModels{{"surface", &surfaceModel, mat4::identity()}};
-    AIVERSE_TEST_CHECK(std::abs(planet.terrainHit(origin,direction)-6.f)<1e-4f);
-    AIVERSE_TEST_CHECK(std::abs(planet.terrainHit(origin,direction,&raised)-4.f)<1e-4f);
-    AIVERSE_TEST_CHECK(planet.pick(origin,direction,{},{},planetModels)=="surface");
-    AIVERSE_TEST_CHECK(planet.pick(origin,direction,{},{},planetModels,&raised).empty());
+    NEMI_TEST_CHECK(std::abs(planet.terrainHit(origin,direction)-6.f)<1e-4f);
+    NEMI_TEST_CHECK(std::abs(planet.terrainHit(origin,direction,&raised)-4.f)<1e-4f);
+    NEMI_TEST_CHECK(planet.pick(origin,direction,{},{},planetModels)=="surface");
+    NEMI_TEST_CHECK(planet.pick(origin,direction,{},{},planetModels,&raised).empty());
     // Erosion exposes geometry occluded by the authored surface.
     StudioPlanetPreview erodedPlanet;plane(erodedPlanet.mesh,1.f);
     MeshBuilder eroded;plane(eroded,-1.f);
-    AIVERSE_TEST_CHECK(erodedPlanet.pick(origin,direction,{},{},planetModels).empty());
-    AIVERSE_TEST_CHECK(erodedPlanet.pick(origin,direction,{},{},planetModels,&eroded)=="surface");
-    AIVERSE_TEST_CHECK(erodedPlanet.pick(origin,direction,{"surface"},{},planetModels,&eroded).empty());
-    AIVERSE_TEST_CHECK(erodedPlanet.pick(origin,direction,{},{"surface"},planetModels,&eroded).empty());
-    AIVERSE_TEST_CHECK(!std::isfinite(planet.terrainHit({3,3,5},direction,&raised)));
+    NEMI_TEST_CHECK(erodedPlanet.pick(origin,direction,{},{},planetModels).empty());
+    NEMI_TEST_CHECK(erodedPlanet.pick(origin,direction,{},{},planetModels,&eroded)=="surface");
+    NEMI_TEST_CHECK(erodedPlanet.pick(origin,direction,{"surface"},{},planetModels,&eroded).empty());
+    NEMI_TEST_CHECK(erodedPlanet.pick(origin,direction,{},{"surface"},planetModels,&eroded).empty());
+    NEMI_TEST_CHECK(!std::isfinite(planet.terrainHit({3,3,5},direction,&raised)));
     // Reverting to authored geometry restores the old visibility contract.
-    AIVERSE_TEST_CHECK(erodedPlanet.pick(origin,direction,{},{},planetModels).empty());
+    NEMI_TEST_CHECK(erodedPlanet.pick(origin,direction,{},{},planetModels).empty());
     std::cout<<"PASS studio CPU model and rendered planetary terrain picking\n";
 }

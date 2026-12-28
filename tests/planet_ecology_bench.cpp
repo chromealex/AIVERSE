@@ -1,6 +1,6 @@
 // Standalone macOS measurement of the production ECS ecology adapter.
 // One workload per process so the peak RSS includes only that fixture.
-#include "aiverselib/world/EvolvePlanetForestEcology.h"
+#include "nemilib/world/EvolvePlanetForestEcology.h"
 #include <chrono>
 #include <ctime>
 #ifndef __APPLE__
@@ -9,8 +9,8 @@
 #include <cstdio>
 #include <sys/resource.h>
 
-using namespace aiverse;
-using namespace aiverse::terraweave;
+using namespace nemi;
+using namespace nemi::terraweave;
 
 int main(int argc, char** argv) {
     if (argc != 2) return 2;

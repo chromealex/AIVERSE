@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <map>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct RegionMoveRequests {
     static constexpr uint32_t kSchema=2;
@@ -87,4 +87,4 @@ void registerRegionMoveRequests(SimulationT& sim) {
     sim.addPersistentLoadValidator("aiverse.world.region_move_requests",validateRegionMoveRequests);
 }
 
-} // namespace aiverse::world
+} // namespace nemi::world

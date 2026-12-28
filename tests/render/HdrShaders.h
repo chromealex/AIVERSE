@@ -7,7 +7,7 @@
 #include "engine/view/game/GameGroundFxShaders.h"
 #include "engine/view/game/GameOverlayShaders.h"
 #include <cstdio>
-namespace aiverse::test {
+namespace nemi::test {
 inline bool checkHdrShaders(gfx::Device& device) {
     struct Source {const char* name;const char* vs;const char* fs;const char* msl;const char* defs;};
     using namespace render::shaders;

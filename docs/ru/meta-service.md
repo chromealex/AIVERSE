@@ -1,6 +1,6 @@
 # Полный мета-сервис (C++20)
 
-Повторно используемый `aiverse::meta::Service` добавляет к существующим политикам экономики, таблиц лидеров и чата
+Повторно используемый `nemi::meta::Service` добавляет к существующим политикам экономики, таблиц лидеров и чата
 друзей/кланы, предметы-экземпляры, права доступа (entitlements) и рейтинговые турнирные группы.
 `engine/meta/Service.h` публичен и для движка, и для внешних нативных хостов на C++.
 Не нужны ни Lua, ни GPU, ни сетевая библиотека, ни запущенный RTS-матч.
@@ -13,11 +13,11 @@ cmake --build build/.temp/meta -j 4
 ctest --test-dir build/.temp/meta --output-on-failure
 
 python3 tools/meta/scaffold.py --preset full --with-ui --out /path/to/game
-python3 tools/meta/compose.py --project /path/to/game --validator build/.temp/meta/aiverse_meta_validate
+python3 tools/meta/compose.py --project /path/to/game --validator build/.temp/meta/nemi_meta_validate
 python3 tools/meta/server.py --db /path/to/game/meta.sqlite user player1
 # Copy the printed player token into the browser sign-in form.
 python3 tools/meta/server.py --db /path/to/game/meta.sqlite serve \
-  --binary build/.temp/meta/aiverse_meta_service \
+  --binary build/.temp/meta/nemi_meta_service \
   --config /path/to/game/meta/service.generated.json --ui /path/to/game/ui/meta
 # Open http://127.0.0.1:8765
 ```
@@ -41,7 +41,7 @@ python3 tools/meta/server.py --db /path/to/game/meta.sqlite serve \
 
 ```cpp
 #include "engine/meta/Service.h"
-using namespace aiverse::meta;
+using namespace nemi::meta;
 auto definitions = ServiceConfig::parse(json);
 Service service(definitions, savedSnapshot, atomicCompareAndSwap);
 ServiceRequest request{"friends", "request", "stable-request-id", args};
@@ -49,7 +49,7 @@ auto reply = service.execute(authenticatedPrincipal, request, trustedUtcSeconds)
 auto presentation = service.view(authenticatedPrincipal.player, trustedUtcSeconds);
 ```
 
-Линкуйте `aiverse::meta`; зарегистрированные игровые модули используют `aiverse_native_use_meta(aiverse_native_ID)`.
+Линкуйте `nemi::meta`; зарегистрированные игровые модули используют `nemi_native_use_meta(nemi_native_ID)`.
 Держите сервис в нативном хосте UI/сервисов, никогда в колбэках `tick` симуляции.
 Используйте команды движка для любого проверенного мета-снимка, влияющего на матч.
 `RemoteBackend` принимает функцию транспорта хоста и доставляет колбэки во время `pump`.
@@ -199,7 +199,7 @@ UI игрока. Провайдер аутентификации игры дол
 
 - macOS / AppleClang 17: девять отдельных проверок CTest прошли под ASan + UBSan.
 - Внешний нативный потребитель и реальный тест линковки нативного модуля прошли; корневые цели CMake
-  aiverse_meta_service/aiverse_meta_service_tests/aiverse_meta_validate собрались.
+  nemi_meta_service/nemi_meta_service_tests/nemi_meta_validate собрались.
 - Проверки библиотек foundation/gameplay/application и перенесённый нативный потребитель прошли.
 - Аутентификация HTTP, проверки origin, сохранность при перезапуске SQLite и нативная обработка
   проверены через сокеты в памяти. Слушающие сокеты были запрещены окружением.

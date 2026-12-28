@@ -16,7 +16,7 @@
 #include <algorithm>
 #include <limits>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 namespace {
 Real dist(Vec3 a, Vec3 b) { return Surface::onSphere(a) ? (a - b).length() : (a - b).xz().length(); }
@@ -926,4 +926,4 @@ void ComputerPlayerSystem::tactics(Simulation& sim, GameCore& m, std::vector<Ent
     //  walking back would not count as ready for the next wave)
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

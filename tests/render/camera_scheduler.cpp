@@ -3,7 +3,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool result,const char* message) {
     if (!result) throw std::runtime_error(message);
 }
@@ -80,5 +80,5 @@ int main() {
     check(scheduler.buildPlan(dirtyWorld,11,1.1).jobs.empty(),"clean capture skip");
     scheduler.markDirty(d);
     check(scheduler.buildPlan(dirtyWorld,11,1.1).jobs.size()==1,"dirty capture");
-    std::cout<<"AIVERSE LENS scheduler CPU contract passed\\n";
+    std::cout<<"Nemi LENS scheduler CPU contract passed\\n";
 }

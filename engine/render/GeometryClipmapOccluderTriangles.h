@@ -4,7 +4,7 @@
 #include "engine/render/GeometryClipmapMaskedCoverage.h"
 #include "engine/render/GeometryClipmapBakedMorph.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 inline constexpr size_t kGeometryClipmapOccluderTriangleLimit=8192;
 inline constexpr size_t kGeometryClipmapOccluderExpandedLimit=65536;
 struct GeometryClipmapOccluderTriangle {
@@ -149,4 +149,4 @@ extractGeometryClipmapMaskedOccluders(GeometryClipmapHeightPages& pages,
         return out;
     } catch(const std::logic_error&) {return {};}
 }
-} // namespace aiverse::render
+} // namespace nemi::render

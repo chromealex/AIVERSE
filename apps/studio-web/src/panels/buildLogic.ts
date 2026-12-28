@@ -8,7 +8,7 @@ export function formatBytes(bytes: unknown): string {
   if (n >= 1024) return Math.round(n / 1024) + ' KB';
   return Math.round(n) + ' B';
 }
-/** aiversebuild prints `==> step` for every stage: the latest one is the current stage. */
+/** nemibuild prints `==> step` for every stage: the latest one is the current stage. */
 export function buildSteps(log: string): string[] {
   const out: string[] = [];
   for (const line of log.split('\n')) if (line.startsWith('==> ')) out.push(line.slice(4).trim());
@@ -25,9 +25,9 @@ export function nativeBuildProgress(log: string) {
   return latest;
 }
 
-/** `AIVERSE_MISSING_TOOLCHAIN <target>: id, id` (exit code 3): the tools a build stopped on. */
+/** `NEMI_MISSING_TOOLCHAIN <target>: id, id` (exit code 3): the tools a build stopped on. */
 export function missingToolchain(log: string): { target: string; ids: string[] } | null {
-  const m = /AIVERSE_MISSING_TOOLCHAIN ([a-z0-9-]+):\s*([^\n]*)/.exec(log);
+  const m = /NEMI_MISSING_TOOLCHAIN ([a-z0-9-]+):\s*([^\n]*)/.exec(log);
   if (!m) return null;
   return { target: m[1], ids: m[2].split(/[,\s]+/).map(s => s.trim()).filter(Boolean) };
 }
@@ -39,7 +39,7 @@ export function buildPhase(running: boolean, runs: number, exitCode: number, log
   if (missingToolchain(log)) return 'missing-toolchain';
   return /=== (OK|FAILED) ===/.test(log) || runs ? (exitCode === 0 ? 'ok' : 'failed') : 'idle';
 }
-/** Error lines worth showing above the log (aiversebuild prints them in Russian: "ОШИБКА:"). */
+/** Error lines worth showing above the log (nemibuild prints them in Russian: "ОШИБКА:"). */
 export function buildErrors(log: string, limit = 6): string[] {
   const out: string[] = [];
   for (const line of log.split('\n')) {

@@ -7,7 +7,7 @@
 #include <cmath>
 #include "engine/world/nereid/NereidRasterImport.h"
 
-namespace aiverse::game::water {
+namespace nemi::game::water {
 
 // Use EXACTLY the same legacy rasterizer as the editor's water bake.
 // The caller provides NEREID's Fixed cellMeters explicitly; it must match
@@ -46,4 +46,4 @@ inline std::vector<lib::nereid::WaterBodyComponent> importWaterNetworkToNereid(
     return lib::nereid::waterBodiesFromRaster(wet,width,height,config);
 }
 
-} // namespace aiverse::game::water
+} // namespace nemi::game::water

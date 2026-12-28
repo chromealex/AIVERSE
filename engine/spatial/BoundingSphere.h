@@ -8,7 +8,7 @@
 #include <span>
 #include <vector>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // Bounding spheres for float points.
 //   minimalBoundingSphere: smallest enclosing sphere, Welzl's algorithm in
@@ -220,4 +220,4 @@ inline BoundingSphere boundingSphereOfSpheres(std::span<const BoundingSphere> sp
     return out;
 }
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

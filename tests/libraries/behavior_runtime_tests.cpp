@@ -1,9 +1,9 @@
-#include <aiverselib/BehaviorRuntime.h>
+#include <nemilib/BehaviorRuntime.h>
 #include <array>
 #include <cstdlib>
 #include <iostream>
 
-using namespace aiverse::lib;
+using namespace nemi::lib;
 static void check(bool value){if(!value)std::abort();}
 int main(){
     const std::vector<AiAction> actions{{1,1,{},1,0},{2,2,{1,0},2,0}};

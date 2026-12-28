@@ -44,35 +44,35 @@ jobs:
           set -euo pipefail
           cmake -S . -B build/place-perf -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
-            -DAIVERSE_BUILD_TESTS=ON \
-            -DAIVERSE_ENABLE_PHYSICS=ON \
-            -DAIVERSE_BUILD_PHYSICS_DEMO=OFF \
-            -DAIVERSE_BUILD_CLIENT=OFF \
-            -DAIVERSE_BUILD_EDITOR=OFF \
-            -DAIVERSE_BUILD_HEADLESS=OFF \
-            -DAIVERSE_BUILD_TOOLS=OFF \
-            -DAIVERSE_FBX=OFF \
-            -DAIVERSE_PLACE_FAST_DEBUG=ON \
+            -DNEMI_BUILD_TESTS=ON \
+            -DNEMI_ENABLE_PHYSICS=ON \
+            -DNEMI_BUILD_PHYSICS_DEMO=OFF \
+            -DNEMI_BUILD_CLIENT=OFF \
+            -DNEMI_BUILD_EDITOR=OFF \
+            -DNEMI_BUILD_HEADLESS=OFF \
+            -DNEMI_BUILD_TOOLS=OFF \
+            -DNEMI_FBX=OFF \
+            -DNEMI_PLACE_FAST_DEBUG=ON \
             2>&1 | tee place-perf-configure.log
       - name: Build Place and replica parity tests
         shell: bash
         run: |
           set -euo pipefail
           cmake --build build/place-perf --parallel 4 --target \
-            aiverse_place_tests aiverse_replica_tests \
+            nemi_place_tests nemi_replica_tests \
             2>&1 | tee place-perf-build.log
       - name: Replica wire/value parity
         shell: bash
         run: |
           set -euo pipefail
-          ctest --test-dir build/place-perf -R '^aiverse_replica_tests$' \
+          ctest --test-dir build/place-perf -R '^nemi_replica_tests$' \
             --output-on-failure --parallel 1 \
             2>&1 | tee place-perf-replica.log
       - name: Strict 16 clients / 4G / 523 bodies / late join benchmark
         shell: bash
         run: |
           set -euo pipefail
-          ./build/place-perf/aiverse_place_tests \
+          ./build/place-perf/nemi_place_tests \
             examples/place/scene.json \
             sixteen_clients_over_4g_converge_predict_and_late_join \
             2>&1 | tee place-perf-place.log

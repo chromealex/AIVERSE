@@ -11,34 +11,34 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 inline constexpr uint32_t maxSurfaceRayPlanarCharts=32;
 inline constexpr uint32_t maxSurfaceRayPlanarPrimitiveVisits=256;
 inline constexpr uint32_t maxSurfaceRayTrianglePatchFaces=16,maxSurfaceRayTriangleCatalogFaces=128;
 inline constexpr uint32_t maxSurfaceRayTriangleVirtualPatchFaces=128,maxSurfaceRayTriangleVirtualCatalogFaces=512;
 inline bool surfaceRayStrataReplayOptIn()noexcept{
-    const char* flag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_STRATA_REPLAY");
+    const char* flag=std::getenv("NEMI_MACRO_SURFACE_RAY_STRATA_REPLAY");
     return flag&&std::strcmp(flag,"1")==0;
 }
 inline bool surfaceRayTriangleVirtualOptIn()noexcept{
-    const char* flag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE");
+    const char* flag=std::getenv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_VIRTUAL_CAPTURE");
     return flag&&std::strcmp(flag,"1")==0;
 }
 inline bool surfaceRayTriangleReplayOptIn()noexcept{
-    const char* flag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_REPLAY");
+    const char* flag=std::getenv("NEMI_MACRO_SURFACE_RAY_TRIANGLE_REPLAY");
     return flag&&std::strcmp(flag,"1")==0;
 }
 inline bool surfaceRayPlanarOptIn()noexcept{
-    const char* flag=std::getenv("AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION");
+    const char* flag=std::getenv("NEMI_MACRO_SURFACE_RAY_REINTERSECTION");
     return flag&&std::strcmp(flag,"1")==0;
 }
 // Separate runtime permission; capture/staging alone cannot enable temporal
 // reuse. Require the exact point->paired triangle route at both ends.
 inline bool surfaceRayStrataTemporalOptIn()noexcept{
     if(!surfaceRayStrataReplayOptIn()||!surfaceRayPlanarOptIn()||!surfaceRayTriangleReplayOptIn())return false;
-    for(const auto* name:{"AIVERSE_MACRO_SURFACE_RAY_STRATA_TEMPORAL",
-            "AIVERSE_MACRO_SURFACE_RAY_POINT_HISTORY","AIVERSE_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE",
-            "AIVERSE_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE"}){
+    for(const auto* name:{"NEMI_MACRO_SURFACE_RAY_STRATA_TEMPORAL",
+            "NEMI_MACRO_SURFACE_RAY_POINT_HISTORY","NEMI_MACRO_SURFACE_RAY_REINTERSECTION_RESOLVE",
+            "NEMI_MACRO_SURFACE_RAY_TRIANGLE_RESOLVE"}){
         const auto* flag=std::getenv(name);
         if(!flag||std::strcmp(flag,"1")!=0)return false;
     }
@@ -297,4 +297,4 @@ inline std::shared_ptr<const SurfaceRayTrianglePatch> selectedSurfaceRayTriangle
     }
     return {};
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

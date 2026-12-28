@@ -45,11 +45,11 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse {
+namespace nemi {
 class Json;
 }
 
-namespace aiverse::audio {
+namespace nemi::audio {
 
 struct SpeechVoiceDef {
     std::string name;
@@ -72,7 +72,7 @@ struct NeuralLineRequest {
     int speaker = 0;
     std::string style;            // Kokoro style pack (content path), "" for Piper
 };
-// Renders neural voices (implemented by aiverse_speech_neural, engine/audio/NeuralSpeechBackend.h, so the audio
+// Renders neural voices (implemented by nemi_speech_neural, engine/audio/NeuralSpeechBackend.h, so the audio
 // library does not link SYNAPSE). submit / take run lines off the calling thread; render() blocks (Studio, tools).
 class SpeechNeuralBackend {
 public:
@@ -235,4 +235,4 @@ private:
 // Parses one voice object (keys above) on top of `out`. Empty string when valid, else the error.
 std::string parseSpeechVoice(const Json& j, SpeechVoiceDef& out);
 
-} // namespace aiverse::audio
+} // namespace nemi::audio

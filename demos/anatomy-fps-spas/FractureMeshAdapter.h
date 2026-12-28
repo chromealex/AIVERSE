@@ -1,5 +1,5 @@
 #pragma once
-// Thin demo presentation adapter converting engine-agnostic aiverse::geometry::fracture
+// Thin demo presentation adapter converting engine-agnostic nemi::geometry::fracture
 // SplitMesh / ShardOutput into packed multi-node immutable render::Model assets (Vulkan /
 // Metal / GL33 / GLES3 parity) with borrowed PBR textures and GPU-fenced retirement.
 // This is a render-side view helper only (pending SHATTER D6); structural destruction state
@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct PackedFractureModel final {
     std::unique_ptr<render::Model> model;
@@ -351,4 +351,4 @@ struct FractureMeshAdapter final {
     }
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

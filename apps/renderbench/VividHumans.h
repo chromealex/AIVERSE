@@ -17,7 +17,7 @@
 // Streaming: with "cell": "<streaming cell id>" the humans follow that cell of BenchStreaming.h:
 // CPU assets are built on a worker when the cell starts loading, uploaded on the owner thread, drawn
 // while it is resident and released after the GPU fence of the last frame that drew them once it is
-// unloaded. Without streaming (or AIVERSE_STREAMING=off) they are built at load.
+// unloaded. Without streaming (or NEMI_STREAMING=off) they are built at load.
 // Recipe:
 //   "vivid": {"groomQuality": "low|medium|high", "cardHalfWidthMeters": 0.006, "cell": "hall-range", "humans": [{
 //      "id": "...", "kind": "imported" | "bust" | "figure", "seed": 1, "expressions": true, "expressionPeriod": 24,
@@ -31,7 +31,7 @@
 //      "yawDegrees": a (model +Z turned to a)
 //      "speech": {"text", "voice" (VOCE preset), "seed", "start", "period", "wav"}: lips follow a synthesized line
 #pragma once
-#ifdef AIVERSE_BENCH_VIVID
+#ifdef NEMI_BENCH_VIVID
 #include "engine/audio/speech/Speech.h"
 #include "engine/character/vivid/CpuActorStream.h"
 #include "engine/character/vivid/HumanCreatorWorkbench.h"
@@ -66,14 +66,14 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 struct VividHumans {
-#ifndef AIVERSE_BENCH_VIVID
+#ifndef NEMI_BENCH_VIVID
     Json audit=Json::array();
     std::string cell;
     int publications=0,releases=0;
     uint64_t streamDraws=0,plainDraws=0;
-    void load(gfx::Device&,const Json& config,bool=false,const std::string& ={}){if(config.has("vivid"))throw std::runtime_error("recipe \"vivid\" needs renderbench built with AIVERSE::vivid_human");}
+    void load(gfx::Device&,const Json& config,bool=false,const std::string& ={}){if(config.has("vivid"))throw std::runtime_error("recipe \"vivid\" needs renderbench built with NEMI::vivid_human");}
     void sync(gfx::Device&,bool,bool){}
     double prepareMs=0;
     bool ready() const {return true;}
@@ -153,8 +153,8 @@ struct VividHumans {
     uint64_t streamDraws=0,plainDraws=0;
     // Procedural heads' CpuActorStream vertex override: OFF by default. On Linux GL (llvmpipe) a head drawn
     // with the override renders nothing (with it off the same head renders); Metal is unverified here.
-    // AIVERSE_VIVID_FACE_STREAM=1 turns it on (blink/smile/brow morphs of the procedural heads).
-    static bool faceStreamEnabled(){const char* e=std::getenv("AIVERSE_VIVID_FACE_STREAM");return e&&std::string(e)=="1";}
+    // NEMI_VIVID_FACE_STREAM=1 turns it on (blink/smile/brow morphs of the procedural heads).
+    static bool faceStreamEnabled(){const char* e=std::getenv("NEMI_VIVID_FACE_STREAM");return e&&std::string(e)=="1";}
     bool faceStream=faceStreamEnabled();
     // Streamed publication (sync): humans prepared on the worker wait here and are published one per
     // frame; an imported package's textures go up in slices of uploadBudgetBytes first.
@@ -516,7 +516,7 @@ struct VividHumans {
             } else {
                 auto& m=*h->asset.head;
                 if(!render::uploadModel(d,m,true))throw std::runtime_error("vivid "+h->id+": head upload failed: "+d.lastError());
-                // The CPU facial stream is optional (off unless AIVERSE_VIVID_FACE_STREAM=1) and needs a dedicated
+                // The CPU facial stream is optional (off unless NEMI_VIVID_FACE_STREAM=1) and needs a dedicated
                 // vertex buffer; a backend that pools geometry (Vulkan) refuses the override. Never fail the scene
                 // for it: the head is drawn without facial morphs and the reason is logged.
                 if(faceStream) {

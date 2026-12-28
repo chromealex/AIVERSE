@@ -4,7 +4,7 @@
 // replace terrain/colliders or imply a smooth mesh across snow cell edges.
 #include "PhysisPlanetSnowBridge.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct PlanetSnowTerrainSample {
     physis::PlanetSnowSurfaceSample snow{};
     Vec3 substrate{},up{},snowTop{};
@@ -33,4 +33,4 @@ inline bool samplePlanetSnowTerrain(const World& world,const game::Surface& surf
     next.snowTop=next.substrate+next.up*next.snow.snow.depth;
     out=std::move(next);return true;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

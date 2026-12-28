@@ -25,14 +25,14 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string& out) {
     out.clear();
     return false;
 }
 }
 
-using namespace aiverse::gfx;
+using namespace nemi::gfx;
 namespace {
 constexpr int kPageSize=8, kGutter=1, kInterior=kPageSize-2*kGutter;
 constexpr int kTiles=2, kLogicalWidth=kInterior*kTiles, kLogicalHeight=kInterior;
@@ -122,7 +122,7 @@ struct FixtureFiles {
         std::error_code ec;
         const auto parent=std::filesystem::temp_directory_path(ec);
         if(ec)return;
-        root=parent/("aiverse-metal-vt-bilinear-"+
+        root=parent/("nemi-metal-vt-bilinear-"+
              std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         ready=std::filesystem::create_directories(root,ec) && !ec;
     }
@@ -240,17 +240,17 @@ fragment float4 fs_main(BilinearOut in [[stage_in]],
     constant float4& wrapModes [[buffer(2)]],
     constant float4& derivatives [[buffer(3)]]) {
     if (wrapModes.z == 1.0f)
-        return aiverse_sample_virtual_trilinear(atlas,table,atlasSampler,
+        return nemi_sample_virtual_trilinear(atlas,table,atlasSampler,
             uvLayerGutter.xy,uint(uvLayerGutter.z),uvLayerGutter.w,
             float4(0.02f,0.03f,0.04f,1.0f),derivatives.xy,derivatives.zw,
             wrapModes.y,2u,uint(wrapModes.x),0u);
     if (wrapModes.z == 2.0f)
-        return aiverse_sample_virtual_anisotropic(atlas,table,atlasSampler,
+        return nemi_sample_virtual_anisotropic(atlas,table,atlasSampler,
             uvLayerGutter.xy,uint(uvLayerGutter.z),uvLayerGutter.w,
             float4(0.02f,0.03f,0.04f,1.0f),derivatives.xy,derivatives.zw,
             float2(12.0f,6.0f),wrapModes.y,2u,uint(wrapModes.w),
             uint(wrapModes.x),0u);
-    return aiverse_sample_virtual(atlas,table,atlasSampler,
+    return nemi_sample_virtual(atlas,table,atlasSampler,
         uvLayerGutter.xy,uint(uvLayerGutter.z),uvLayerGutter.w,
         float4(0.02f,0.03f,0.04f,1.0f),
         uint(wrapModes.x),uint(wrapModes.y));

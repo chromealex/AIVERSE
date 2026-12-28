@@ -1,13 +1,13 @@
-# AIVERSE MotionWeave — программируемые анимации
+# Nemi MotionWeave — программируемые анимации
 
 **MotionWeave** — новое общее имя модульной системы анимации.
 В 5.0 скомпилированный AnimationGraph можно разделять между сущностями.
 Состояние AnimationGraphPlayback принадлежит каждой сущности отдельно.
 Копия мира получает независимые часы и состояния вложенных графов.
 Для отдельного предпросмотра сохранён AnimationGraphInstance.
-Формат JSON и пространство имён aiverse::lib::animation сохранены.
+Формат JSON и пространство имён nemi::lib::animation сохранены.
 Публичная точка входа: `"engine/animation/MotionWeave.h"`,
-`AIVERSE::MotionWeave`. [Архитектура](motionweave.md).
+`NEMI::MotionWeave`. [Архитектура](motionweave.md).
 
 `engine/render/AnimationGraph.h` предоставляет граф поз и машину состояний поверх
 существующих glTF/FBX/процедурных моделей, семплера клипов и двухкостного IK.
@@ -71,8 +71,8 @@ inertialization и не одновременное воспроизведени�
 ## C++
 
 ```cpp
-auto graph = aiverse::render::AnimationGraph::compile(model, definition);
-aiverse::render::AnimationGraphInstance instance;
+auto graph = nemi::render::AnimationGraph::compile(model, definition);
+nemi::render::AnimationGraphInstance instance;
 instance.reset(graph);
 instance.parameters().set("moving", 1.0f);
 instance.update(dt);
@@ -110,11 +110,11 @@ Lua может также создавать графы и реализовыв�
 
 ## Границы реализации
 
-Это собственная система AIVERSE, ориентированная на принципы AnimGraph. В неё не входят
+Это собственная система Nemi, ориентированная на принципы AnimGraph. В неё не входят
 визуальный редактор Blueprint, совместимость с Unreal Control Rig VM,
 полная автоматическая интеграция Humanoid/Avatar, Unreal Control Rig VM
 или root-motion motor в RTS/FPS. Новый самостоятельный модуль
-`aiverselib/animation` предоставляет семантический Humanoid Retargeter,
+`nemilib/animation` предоставляет семантический Humanoid Retargeter,
 Montage, extract-only Motion Warping, фиксированный ECS Root Motion motor
 с явной регистрацией и Ragdoll/Box3D bridge. Эти модули подключаются
 проектом, а не включаются автоматически для каждого жанра.
@@ -126,18 +126,18 @@ Montage, extract-only Motion Warping, фиксированный ECS Root Motion
 модификаторы применяются после графа и должны учитывать порядок IK.
 LOD и construction stage используют старый mapping костей.
 
-Проверки: `aiverse_animation_tests` (CPU pose, blending, transitions, IK, validation),
-основной `aiverse_tests` и сборка клиента. Визуальная проверка должна использовать
+Проверки: `nemi_animation_tests` (CPU pose, blending, transitions, IK, validation),
+основной `nemi_tests` и сборка клиента. Визуальная проверка должна использовать
 реальный GameView и скелет с подходящими именами, а не только JSON-пример.
 
 ## Запускаемый пример
 
 ```sh
-python3 examples/animation/showcase.py /tmp/aiverse-animation-demo
-AIVERSE_CONTENT=/tmp/aiverse-animation-demo AIVERSE_SPLASH=off AIVERSE_AUDIO=off \
-  build/<config>/AiverseGame --map 0 --spectate
+python3 examples/animation/showcase.py /tmp/nemi-animation-demo
+NEMI_CONTENT=/tmp/nemi-animation-demo NEMI_SPLASH=off NEMI_AUDIO=off \
+  build/<config>/NemiGame --map 0 --spectate
 # Крупный план через существующий просмотрщик моделей:
-build/<config>/aiverse_modelview --game /tmp/aiverse-animation-demo --types footman
+build/<config>/nemi_modelview --game /tmp/nemi-animation-demo --types footman
 ```
 
 Скрипт создаёт новый проект, копируя оригинальные ассеты `templates/showcase`.
@@ -179,16 +179,16 @@ Mirroring и Control Rig; появился UAF AnimGen.
 
 - [FTrait](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/UAFAnimGraph/FTrait):
   реализация поведения без внутреннего изменяемого состояния; общие read-only данные
-  отделены от данных экземпляра. В AIVERSE это immutable graph/operation + instance storage.
+  отделены от данных экземпляра. В Nemi это immutable graph/operation + instance storage.
 - [IUpdate](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/UAFAnimGraph/IUpdate)
   и [IEvaluate](https://dev.epicgames.com/documentation/unreal-engine/API/Plugins/UAFAnimGraph/IEvaluate):
-  отдельные обходы обновления и подготовки вычисления. AIVERSE отделяет update от evaluate,
+  отдельные обходы обновления и подготовки вычисления. Nemi отделяет update от evaluate,
   а stack-узлы имеют собственные Pre/Post hooks с отдельной памятью traits.
 - [FEvaluationProgram](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/UAFAnimGraph/FEvaluationProgram):
-  неизменяемая последовательность задач для evaluation VM. У AIVERSE компактная программа
+  неизменяемая последовательность задач для evaluation VM. У Nemi компактная программа
   индексов операций на состояние; отдельной универсальной VM нет.
 - [FAnimNextGraphInstance](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/UAFAnimGraph/FAnimNextGraphInstance)
-  отделяет граф от экземпляра и связывает его с модулем; AIVERSE пока имеет только граф/instance
+  отделяет граф от экземпляра и связывает его с модулем; Nemi пока имеет только граф/instance
   и хост GameView; вложенные графы и назначение Lua-графа реализованы,
   полного аналога UAF System/Module нет.
 
@@ -204,7 +204,7 @@ Native callbacks должны не бросать исключений; `false` 
 `healthy()` / `error()` сообщают сбой, остальной граф продолжает выдавать позу.
 
 ```cpp
-using namespace aiverse::render;
+using namespace nemi::render;
 auto t = std::make_shared<AnimationTrait>();
 t->stateFloats = 1;
 t->postUpdate = [](const Json&, AnimationParameters&, float dt, std::span<float> s) {
@@ -339,16 +339,16 @@ VM; экземпляры с ними безопасно сообщают оши�
 ## Запускаемый UAF-пример
 
 ```sh
-python3 examples/animation/uaf_showcase.py /tmp/aiverse-uaf-demo
-AIVERSE_CONTENT=/tmp/aiverse-uaf-demo AIVERSE_AUDIO=off AIVERSE_SPLASH=off \
-  build/<config>/AiverseGame --map 0 --spectate
+python3 examples/animation/uaf_showcase.py /tmp/nemi-uaf-demo
+NEMI_CONTENT=/tmp/nemi-uaf-demo NEMI_AUDIO=off NEMI_SPLASH=off \
+  build/<config>/NemiGame --map 0 --spectate
 ```
 
 `examples/animation/uaf.lua` создаёт весь граф: вложенные alive/dead states,
 Motion Matching Idle/Walk/Run, rig для головы и Lua-trait дыхания. Скорость желаемой
 траектории меняется каждые 2 секунды. Генератор копирует showcase и добавляет root tracks
 к исходным in-place клипам; исходный проект не меняется. Для macOS executable находится
-в `AiverseGame.app/Contents/MacOS/AiverseGame`.
+в `NemiGame.app/Contents/MacOS/NemiGame`.
 
 Остаются отдельными задачами: blend spaces, типизированные handles
 вместо map-поисков, события с обработкой loops, retargeting, warping, inertialization,
@@ -391,7 +391,7 @@ vector относительно входной позы — полезен дл�
 могут быть выполнены лишь частично.
 
 ```cpp
-using namespace aiverse::render;
+using namespace nemi::render;
 auto solver = FullBodyIK::compile(model, unitJson, parameters);
 auto result = solver->solve(model, parameters, pose, 1.0f);
 // result.iterations / result.error / result.converged
@@ -402,7 +402,7 @@ auto result = solver->solve(model, parameters, pose, 1.0f);
 костей и бесконечного цикла. Сходимость к глобальному минимуму не гарантируется;
 несовместимые цели, singular straight limbs, масштаб модели и веса требуют настройки.
 Nonuniform/negative bone scale is unsupported. Optional contacts add collision and quasi-static balance.
-This is an independent AIVERSE solver, not the Unreal PBIK binary. Reduce iterations and samples on mobile.
+This is an independent Nemi solver, not the Unreal PBIK binary. Reduce iterations and samples on mobile.
 итераций/эффекторов и используйте animation LOD; бюджет задаётся данными, потоков нет.
 
 Lua создаёт этот unit через `view.animation_define` и изменяет цели через
@@ -899,7 +899,7 @@ The already-compiled source/visual skeleton mapping continues
 to consume ONE MotionWeave source graph pose per frame.
 `retargetCompiledModelPose` now writes the target-local
 Pose and world matrices into reusable caller-owned vectors;
-`aiverse::View::submitOne` retains scratch capacity per View.
+`nemi::View::submitOne` retains scratch capacity per View.
 A nested synchronous model submission uses isolated scratch,
 preserving the outer draw's currently borrowed pose pointers.
 Renderer3D copies draw-item matrices/morph weights during
@@ -1142,7 +1142,7 @@ This guard is NOT a concurrent map, GPU fence, or any change to MotionWeave's
 presentation-only graph clock / deterministic simulation authority. No
 whole-trim rollback is promised after an exception on a later entry.
 
-**NOT RUN:** AIVERSE compiler/build/CTest/CI on this head, graphics
+**NOT RUN:** Nemi compiler/build/CTest/CI on this head, graphics
 parity, sanitizer or performance checks. [Stage 133 details](agent-handoffs/animation-stage133-model-cache-callback-reentrancy-2026-11-19.md).
 
 

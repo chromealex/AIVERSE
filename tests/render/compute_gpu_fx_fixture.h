@@ -7,12 +7,12 @@
 // engine/fx/SpectraFxComputeShaders.h) against its C++ twin spectraFxEvolveParticle. Presentation-only float
 // work, so the check is a tolerance (no fixed point): GPU compilers may contract a*b+c into one FMA, which moves
 // the last bits; ground bounces and expiry flags may flip only for particles that sit exactly on a boundary.
-namespace aiverse::computegpu::test {
+namespace nemi::computegpu::test {
 namespace fxevo {
 inline float unit(Rng& r){return float(r.next()%1000003u)/1000003.0f;}
 }
 inline void runFxEvolution(gfx::Device& d){
-    using namespace aiverse::fx;
+    using namespace nemi::fx;
     const bool vulkan=d.info().backend==gfx::Backend::Vulkan;
     if(vulkan&&!d.supportsStorageTexture(gfx::PixelFormat::RGBA32F,gfx::TextureDimension::Texture2D)){
         std::cout<<"fx particle evolution: SKIP (no writable RGBA32F on this Vulkan device)\n";return;
@@ -84,4 +84,4 @@ inline void runFxEvolution(gfx::Device& d){
              <<", components over tolerance "<<over<<(impacts?", impact flag differences "+std::to_string(flagDiff):std::string())
              <<(gles?", render output max error "+std::to_string(maxRemaining):std::string())<<" OK\n";
 }
-} // namespace aiverse::computegpu::test
+} // namespace nemi::computegpu::test

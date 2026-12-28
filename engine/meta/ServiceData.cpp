@@ -1,6 +1,6 @@
 #include "LiveOps.h"
 #include "ServiceInternal.h"
-namespace aiverse::meta {
+namespace nemi::meta {
 using namespace detail;
 ServiceConfig ServiceConfig::parse(const Json &j) {
     keys(j, {"version", "economy", "boards", "chats", "extensions"});
@@ -103,4 +103,4 @@ ServiceConfig ServiceConfig::parse(const Json &j) {
         validateLiveOps(x["liveops"], c.economy);
     return c;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

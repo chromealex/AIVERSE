@@ -44,9 +44,9 @@ jobs:
 
       - name: Build and run real Vulkan and GLES3 forest acceptance
         env:
-          AIVERSE_TERRA_LINUX_JOBS: "4"
+          NEMI_TERRA_LINUX_JOBS: "4"
         run: |
-          AIVERSE_TERRA_LINUX_REQUIRED_SHA="$(git rev-parse HEAD)" \
+          NEMI_TERRA_LINUX_REQUIRED_SHA="$(git rev-parse HEAD)" \
             bash tools/terraweave-linux-gpu-acceptance.sh
 
       - name: Preserve exact real backend evidence

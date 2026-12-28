@@ -3,7 +3,7 @@
 #include "RegionWalCommit.h"
 #include <filesystem>
 #include <fstream>
-namespace aiverse::world {
+namespace nemi::world {
 enum class RegionCheckpointLoadStatus { Ok, IoError, InvalidManifest, WrongWorld, InvalidCheckpoint, InvalidWal };
 struct RegionCheckpointLoadResult {
     RegionCheckpointLoadStatus status=RegionCheckpointLoadStatus::IoError;

@@ -7,7 +7,7 @@
 #include <limits>
 #include <utility>
 
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 namespace {
 
 bool finite(float v) { return std::isfinite(v); }
@@ -268,4 +268,4 @@ bool planScene(std::span<const ScenePatch> patches,const ViewConfig& view,
     out=std::move(next);if(error)error->clear();return true;
 }
 
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

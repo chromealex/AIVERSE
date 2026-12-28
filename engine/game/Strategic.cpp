@@ -6,7 +6,7 @@
 #include "engine/sim/Simulation.h"
 #include "engine/game/GameCore.h"
 
-namespace aiverse::strategic {
+namespace nemi::strategic {
 
 namespace {
 [[noreturn]] void fail(const std::string& where, const std::string& what) { throw std::runtime_error("strategic " + where + ": " + what); }
@@ -858,4 +858,4 @@ void campaignBotTurn(StrategicGame& g, int player) {
     campaignEndTurn(g, player);
 }
 
-} // namespace aiverse::strategic
+} // namespace nemi::strategic

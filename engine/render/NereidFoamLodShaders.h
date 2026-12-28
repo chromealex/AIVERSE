@@ -1,7 +1,7 @@
 // Production GLSL for experimental mobile optics and GPU fixture.
 #pragma once
-#define AIVERSE_GLSL_NEREID_FOAM_LOD \
-    "#if defined(AIVERSE_MOBILE_SINGLE_COMPARE) && defined(AIVERSE_NEREID_OPTICS_LOD) && !defined(AIVERSE_NEREID_FOAM_LOD_DISABLED)\n" \
+#define NEMI_GLSL_NEREID_FOAM_LOD \
+    "#if defined(NEMI_MOBILE_SINGLE_COMPARE) && defined(NEMI_NEREID_OPTICS_LOD) && !defined(NEMI_NEREID_FOAM_LOD_DISABLED)\n" \
     "// One noise lattice cell per unit q; authored scale is in the footprint.\n" \
     "float nereidRapidBandWeight(float cellsPerPixel){\n" \
     "    return 1.0-smoothstep(0.35,1.1,cellsPerPixel);\n" \

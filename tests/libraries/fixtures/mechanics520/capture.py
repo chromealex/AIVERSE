@@ -21,6 +21,6 @@ emit=r"""
             std::ofstream out(file, std::ios::binary);
             out.write(bytes.data(), std::streamsize(bytes.size()));
             out.close();
-            AIVERSE_TEST_CHECK(out);
+            NEMI_TEST_CHECK(out);
         }"""
 output.write_text("#include <fstream>\n"+source.replace(point,point+emit),encoding="utf-8")

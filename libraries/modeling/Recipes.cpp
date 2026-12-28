@@ -1,7 +1,7 @@
-#include <aiverselib/modeling/Modeling.h>
+#include <nemilib/modeling/Modeling.h>
 #include <algorithm>
 #include <cmath>
-namespace aiverse::modeling {
+namespace nemi::modeling {
 namespace {
 Json arr(std::initializer_list<float> v) {
     auto a = Json::array();
@@ -138,4 +138,4 @@ Json duplicateParts(const Json &doc, const Json &request) {
         }
     return next;
 }
-} // namespace aiverse::modeling
+} // namespace nemi::modeling

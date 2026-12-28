@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Example process provider for AIVERSE sound generation: ElevenLabs text-to-sound-effects.
+"""Example process provider for Nemi sound generation: ElevenLabs text-to-sound-effects.
 
 Wire it in the game's audio/providers.json:
   {"providers": [{"id": "elevenlabs.sfx", "name": "ElevenLabs sound effects",
                   "command": ["python3", "<engine>/tools/audio/providers/elevenlabs_sfx.py"],
                   "kinds": ["effect", "ambient"], "timeoutSeconds": 120}]}
-and set ELEVENLABS_API_KEY in the environment that starts Studio / aiversemcp. Then
+and set ELEVENLABS_API_KEY in the environment that starts Studio / nemimcp. Then
   audio_generate_sound {"name": "door", "text": "old wooden door creaks open", "provider": "elevenlabs.sfx"}
 bakes the takes into sounds/gen/door_N.* and audio.json. The game build never calls the network.
 

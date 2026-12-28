@@ -8,9 +8,9 @@
 #include <chrono>
 #include <cstdio>
 
-namespace aiverse::grpc::test {
+namespace nemi::grpc::test {
 
-using namespace aiverse::grpc::detail;
+using namespace nemi::grpc::detail;
 
 namespace {
 // Test-only self-signed certificate for localhost / 127.0.0.1 (valid until 2126). Not a secret.
@@ -478,4 +478,4 @@ void MockServer::poll() {
                        impl_->conns.end());
 }
 
-} // namespace aiverse::grpc::test
+} // namespace nemi::grpc::test

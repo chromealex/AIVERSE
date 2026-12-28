@@ -21,7 +21,7 @@
 #include "Math3D.h"
 #include "TextureCache.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D; // optional reactive coverage integration
 
 
@@ -169,4 +169,4 @@ private:
     bool drawUploadValid_ = false, casterUploadValid_ = false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

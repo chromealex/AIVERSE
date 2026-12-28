@@ -1,4 +1,4 @@
-// AIVERSE XR stage X8: conversions shared by the native ARCore / ARKit backends — raw and column-major poses, the
+// Nemi XR stage X8: conversions shared by the native ARCore / ARKit backends — raw and column-major poses, the
 // display-oriented ARKit camera, plane outline winding and centring, the ARCore / ARKit light estimates, and the
 // desktop stub of makeNativeArBackend. X8f: the camera frustum from SDK projections, real-world depth (DEPTH16,
 // confidence filter, view sampling) and its window depth for occlusion, the recorded fov.
@@ -11,8 +11,8 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace ax = aiverse::xr;
-namespace en = aiverse::lib::gameplay::enhanced;
+namespace ax = nemi::xr;
+namespace en = nemi::lib::gameplay::enhanced;
 #define CHECK(x) do { if (!(x)) { std::cerr << "AR native mapping failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool near(double a, double b, double eps = 1e-4) { return std::abs(a - b) <= eps; }
 static bool nearV(en::XrVec3 a, en::XrVec3 b, double eps = 1e-4) { return near(a.x, b.x, eps) && near(a.y, b.y, eps) && near(a.z, b.z, eps); }
@@ -208,13 +208,13 @@ int main() {
     {
         std::string why;
         CHECK(ax::makeNativeArBackend(&why) == nullptr);
-        CHECK(why.find("AIVERSE_ARCORE") != std::string::npos);
+        CHECK(why.find("NEMI_ARCORE") != std::string::npos);
         CHECK(ax::makeNativeArBackend() == nullptr);
     }
 
     // ---- X8f: frustum from an SDK projection (column-major, the layout render::mat4 uses) ----
     {
-        namespace rn = aiverse::render;
+        namespace rn = nemi::render;
         const float l = -0.42f, r = 0.55f, d = -0.71f, u = 0.66f, n = 0.1f;
         for (bool zo : {false, true}) {
             const rn::mat4 p = rn::mat4::frustum(l * n, r * n, d * n, u * n, n, 100.0f, zo);
@@ -232,7 +232,7 @@ int main() {
 
     // ---- X8f: window depth of a real distance = depth of a scene point at that distance, both conventions ----
     {
-        namespace rn = aiverse::render;
+        namespace rn = nemi::render;
         const float n = 0.05f, fr = 100.0f;
         for (bool zo : {false, true}) {
             const rn::mat4 p = rn::mat4::perspective(1.1f, 1.6f, n, fr, zo);
@@ -288,9 +288,9 @@ int main() {
         f.fov = {-0.5f, 0.6f, -0.7f, 0.8f, true};
         const ax::ArFrame back = ax::arFrameFromJson(ax::arFrameToJson(f));
         CHECK(back.fov.valid && near(back.fov.left, -0.5) && near(back.fov.up, 0.8));
-        aiverse::Json j = ax::arFrameToJson(f);
-        aiverse::Json bad = aiverse::Json::array();
-        for (double v : {0.5, 0.6, -0.7, 0.8}) bad.push(aiverse::Json::number(v, 3));
+        nemi::Json j = ax::arFrameToJson(f);
+        nemi::Json bad = nemi::Json::array();
+        for (double v : {0.5, 0.6, -0.7, 0.8}) bad.push(nemi::Json::number(v, 3));
         j.set("fov", std::move(bad));
         CHECK(!ax::arFrameFromJson(j).fov.valid);
         CHECK(!ax::arFrameFromJson(ax::arFrameToJson(ax::ArFrame{})).fov.valid);

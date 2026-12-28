@@ -10,7 +10,7 @@
 #include <map>
 #include <string>
 #include <vector>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 inline constexpr std::size_t kDeckMaxSlots=64,kDeckMaxPerks=64,kDeckMaxRules=32;
 inline constexpr int64_t kDeckMaxLevel=1000,kDeckMaxCost=1000000000;
 

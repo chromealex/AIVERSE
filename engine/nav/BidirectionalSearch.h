@@ -5,7 +5,7 @@
 #include <tuple>
 #include <vector>
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // Bidirectional A* (SPATIUM stage 46): one A* from the start over forward
 // edges and one from the goal over reverse edges, both on SearchFrontier.
@@ -126,4 +126,4 @@ inline BidirectionalPath gridBidirectionalAStar(const NavGrid& g,uint32_t start,
         [&](uint32_t v){return gridOctile(g,start,v);},maxExpanded);
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

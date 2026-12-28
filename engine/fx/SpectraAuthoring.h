@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::spectra::authoring {
+namespace nemi::spectra::authoring {
 
 struct NodeInfo {
     const char* type;
@@ -311,4 +311,4 @@ inline Json newGraphV2() {
     })GRAPH");
 }
 
-} // namespace aiverse::spectra::authoring
+} // namespace nemi::spectra::authoring

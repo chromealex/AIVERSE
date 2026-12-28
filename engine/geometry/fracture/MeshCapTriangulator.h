@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE mesh-fracture: deterministic closed-loop assembly (supporting multiple
+// Nemi mesh-fracture: deterministic closed-loop assembly (supporting multiple
 // disjoint contours and interior holes) and exact-predicate 2D cap triangulation.
 // Delegates 2D polygon geometry, hole bridging, and ear clipping to MeshPolygon2D.h.
 // Zero dependency on engine/render.
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::geometry::fracture {
+namespace nemi::geometry::fracture {
 
 struct CapTriangulationReport {
     uint32_t loopCount = 0;
@@ -559,4 +559,4 @@ inline CapTriangulationReport capOpenPlaneBoundary(SplitMesh& mesh,
     return report;
 }
 
-} // namespace aiverse::geometry::fracture
+} // namespace nemi::geometry::fracture

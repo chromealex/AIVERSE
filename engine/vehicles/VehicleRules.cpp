@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace aiverse::vehicles {
+namespace nemi::vehicles {
 
 namespace {
 const Real kUnit = Real::fromInt(1);
@@ -69,4 +69,4 @@ DriveRules parseDriving(const Json& j, const std::vector<std::string>& ids) {
     return r;
 }
 
-} // namespace aiverse::vehicles
+} // namespace nemi::vehicles

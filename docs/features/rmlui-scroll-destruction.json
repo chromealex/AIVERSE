@@ -30,7 +30,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "No AIVERSE or RmlUi API change; only the order of two statements inside ~Element.",
+      "note": "No Nemi or RmlUi API change; only the order of two statements inside ~Element.",
       "evidence": [
         "docs/agent-handoffs/rmlui-scroll-destruction-initial.md"
       ]
@@ -98,7 +98,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Existing aiverse_ui_viewport_tests fails under gcc ASan+UBSan on main (vptr in WidgetScroll.cpp:75 at shutdown) and is the reproducer; see the handoff for the runs. No test report file is recorded.",
+      "note": "Existing nemi_ui_viewport_tests fails under gcc ASan+UBSan on main (vptr in WidgetScroll.cpp:75 at shutdown) and is the reproducer; see the handoff for the runs. No test report file is recorded.",
       "evidence": [
         "docs/agent-handoffs/rmlui-scroll-destruction-initial.md"
       ]

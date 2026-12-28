@@ -5,7 +5,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace aiverse::roomsdemo {
+namespace nemi::roomsdemo {
 namespace {
 constexpr float kLeft = -6, kRight = 6, kBack = -4.6f, kFront = 4.6f, kHallBack = -.9f, kHallFront = .9f, kSplit = 1;
 constexpr float kBody = .3f;
@@ -151,4 +151,4 @@ void House::update(double seconds) {
     sources_[2].beat = std::max(sources_[2].beat, .5f);
 }
 
-} // namespace aiverse::roomsdemo
+} // namespace nemi::roomsdemo

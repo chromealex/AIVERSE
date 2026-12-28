@@ -1,6 +1,6 @@
 #pragma once
 #include "LumaWeaveHybridSdfBvhController.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Null means certified empty geometry, not an unavailable source.
 inline std::optional<double> nearestComposedSdf(const SdfBvh* a,const SdfBvh* b,
  SdfVec3 p,uint32_t visits,double radius){

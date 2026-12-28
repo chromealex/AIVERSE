@@ -7,7 +7,7 @@
 #include "Internal.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -867,4 +867,4 @@ bool GameCore::payloadAccepts(Simulation& sim, int payload, Entity e, uint8_t ow
     return sim.world().has<Owner>(e) && hostile(sim, owner, sim.world().get<Owner>(e).player);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

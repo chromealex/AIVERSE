@@ -18,9 +18,9 @@
 | Hosted-бои | `engine/net/server/ServerHosted.cpp`, `BattleProtocol.*` | выделение, рассадка по билету, стартовые данные, консенсус результата, отчёты |
 | Плоскость управления | `engine/net/server/BattleControl.*` | подписанный JSON по TCP: allocate / release / status / reports |
 | Жизненный цикл клиента | `NetClient::suspend / resume / matchPayload / setResultReporter` | фон / передний план, стартовые данные, блоб результата |
-| Инструменты | `apps/battle` (`aiverse_battle`), `aiverse_server --battle-port ...` | ключи, билеты, клиент управления, пинг, headless нагрузочный тест |
+| Инструменты | `apps/battle` (`nemi_battle`), `nemi_server --battle-port ...` | ключи, билеты, клиент управления, пинг, headless нагрузочный тест |
 | RTS-бои | `apps/battle/UnitBattle.*` | top-down проект на RtsModule (topdown_arena, extraction, Drone Fall) в нагрузочном стенде |
-| Тесты | `tests/net_mobile/battle_tests.cpp` (`aiverse_battle_tests`) | всё перечисленное |
+| Тесты | `tests/net_mobile/battle_tests.cpp` (`nemi_battle_tests`) | всё перечисленное |
 
 ## Ход одного боя
 
@@ -31,7 +31,7 @@
    порту управления: `allocate` с id матча, id игры, ключом совместимости, картой, seed, игроками (id игрока,
    слот, команда, имя, байты снаряжения), игровыми данными, таймаутом входа и лимитом времени.
 3. Матчмейкинг выпускает по одному билету на игрока с серверным ключом, общим с серверами боёв
-   (`issueTicket` или `aiverse_battle ticket`), и отправляет его игроку по своему TLS-каналу.
+   (`issueTicket` или `nemi_battle ticket`), и отправляет его игроку по своему TLS-каналу.
 4. Клиент подключается: `connectSecure(ClientTicket)` и передаёт соединение в `NetClient`.
    Сервер сажает игрока по id игрока и слоту из билета. Он никогда не доверяет именам, слотам или
    id, которые присылает клиент.
@@ -69,7 +69,7 @@
 - Полуоткрытые рукопожатия ограничены числом 256, истекают через 5 с, первым отбрасывается самое старое.
   Число сессий ограничено `maxSessions`.
 - Ключи не передаются в командной строке: серверы читают их из файлов (`--server-key-file`,
-  `--control-key-file`, создаются командой `aiverse_battle keygen`, режим 0600). Билеты —
+  `--control-key-file`, создаются командой `nemi_battle keygen`, режим 0600). Билеты —
   секреты клиента. Игра никогда не видит сессионные ключи: в `SecureAccepted::claims` они стёрты.
 
 В веб-сборках нет UDP. Браузерному клиенту боёв нужен шлюз WebSocket-over-TLS. Такого
@@ -169,7 +169,7 @@ JSON-объектом, становятся ключом карты `"battle"` �
 подключение (отклонённые билеты не получают ответа: 10-секундный таймаут подключения), бой, потерянный после окна
 переподключения, или стартовые данные для другой сборки завершают бой, возвращают в меню и порождают `battleFailed {reason, text}`.
 Веб-сборки возвращают `"unsupported"` (нет UDP). Тест: `battle_join_by_ticket_payload_and_compat`
-(`aiverse_battle_tests`).
+(`nemi_battle_tests`).
 
 
 
@@ -196,13 +196,13 @@ for (;;) srv.update(net::nowMs());
 ### Выделенный процесс и оркестрация
 
 ```sh
-aiverse_battle keygen > server.key; aiverse_battle keygen > control.key; chmod 600 *.key
-aiverse_server --udp-port 0 --ws-port 0 --hosted-only --battle-port 27017 --server-key-file server.key \
+nemi_battle keygen > server.key; nemi_battle keygen > control.key; chmod 600 *.key
+nemi_server --udp-port 0 --ws-port 0 --hosted-only --battle-port 27017 --server-key-file server.key \
   --control-port 27018 --control-key-file control.key --max-matches 64 --public-address play-eu1.example.com:27017
-aiverse_battle control --key-file control.key --address 10.0.0.5:27018 allocate match.json   # see BattleControl.h
-aiverse_battle control --key-file control.key --address 10.0.0.5:27018 status | reports | release 42
-aiverse_battle ticket --key-file server.key --match 42 --player u1 --slot 1 --compat "1.2.3|protocol:14|map:square"
-aiverse_battle ping play-eu1.example.com:27017
+nemi_battle control --key-file control.key --address 10.0.0.5:27018 allocate match.json   # see BattleControl.h
+nemi_battle control --key-file control.key --address 10.0.0.5:27018 status | reports | release 42
+nemi_battle ticket --key-file server.key --match 42 --player u1 --slot 1 --compat "1.2.3|protocol:14|map:square"
+nemi_battle ping play-eu1.example.com:27017
 ```
 
 Каждая строка управления имеет вид `<hex BLAKE2b-mac> <json>`. Запрос содержит `ts` (в пределах 30 с от
@@ -216,7 +216,7 @@ aiverse_battle ping play-eu1.example.com:27017
 ## Нагрузочный тест
 
 ```sh
-aiverse_battle load --matches 50 --players 2 --seconds 30 --profile bad [--suspend] [--rebind] [--json]
+nemi_battle load --matches 50 --players 2 --seconds 30 --profile bad [--suspend] [--rebind] [--json]
 ```
 
 Он запускает один hosted-сервер боёв с N матчами HeroDuel (`apps/battle/HeroDuel.h`, временный

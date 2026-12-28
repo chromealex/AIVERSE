@@ -5,7 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 class Renderer3D;
 
 class ModelMaterialGroups {
@@ -42,4 +42,4 @@ private:
     std::vector<uint32_t> materialItemIds_; // UINT32_MAX = unclassified
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

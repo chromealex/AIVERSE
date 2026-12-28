@@ -17,7 +17,7 @@
 
 #include "SpectraFxCommandQueue.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 
 // A cue is a transient presentation record, never authoritative gameplay state.
 // Stable instance keys must incorporate entity generation (and cue slot), not
@@ -128,4 +128,4 @@ private:
     Stats stats_{};
 };
 
-} // namespace aiverse::fx
+} // namespace nemi::fx

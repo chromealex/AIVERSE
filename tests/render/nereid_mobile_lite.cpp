@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <limits>
 
-using namespace aiverse::render;
+using namespace nemi::render;
 namespace {
 int failures = 0;
 void check(bool ok, const char* what) { if (!ok) { std::fprintf(stderr, "FAIL: %s\n", what); ++failures; } }

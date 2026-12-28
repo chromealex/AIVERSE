@@ -3,8 +3,8 @@
 #include <memory>
 #include <stdexcept>
 #include <iostream>
-using namespace aiverse;
-namespace nw=aiverse::lib::nereid;
+using namespace nemi;
+namespace nw=nemi::lib::nereid;
 static void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 struct Host final {
     Entity river{};

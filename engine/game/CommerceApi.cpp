@@ -4,7 +4,7 @@
 #include "Internal.h"
 #include "Commerce.h"
 
-namespace aiverse::game::script {
+namespace nemi::game::script {
 
 namespace {
 
@@ -240,4 +240,4 @@ void openCommerceApi(Vm& vm) {
     lua_setglobal(L, "commerce");
 }
 
-} // namespace aiverse::game::script
+} // namespace nemi::game::script

@@ -1,11 +1,11 @@
-// AIVERSE LENS: authoring components for cinematic and procedural cameras.
+// Nemi LENS: authoring components for cinematic and procedural cameras.
 // Fixed-point ECS data; no graphics handles or presentation clocks stored here.
 #pragma once
 #include "CommonComponents.h"
 #include <array>
 #include <cstdint>
 
-namespace aiverse {
+namespace nemi {
 // Chase / FirstPerson (appended) run the same math as the view cameras (render/CameraBehavior.h):
 //   Chase       - behind the target's heading: distance, pitch, offset.y = height, offset.z = lead ahead,
 //                 yaw = turn around the heading (radians);
@@ -99,4 +99,4 @@ struct CameraLensComponent {
     Real circleOfConfusionMm=0_fx;
     constexpr bool operator==(const CameraLensComponent&) const = default;
 };
-} // namespace aiverse
+} // namespace nemi

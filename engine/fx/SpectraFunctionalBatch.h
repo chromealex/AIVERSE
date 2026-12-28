@@ -3,7 +3,7 @@
 #include "SpectraFunctionalGpuData.h"
 #include <cstring>
 #include <limits>
-namespace aiverse::spectra::functional {
+namespace nemi::spectra::functional {
 inline constexpr unsigned kBatchEffects=8,kBatchParts=128,kBatchMasks=64;
 inline constexpr unsigned kBatchRows=2+3*kBatchEffects+5*kBatchEffects+8*kBatchParts;
 inline constexpr unsigned kBatchMaskRows=3*kBatchMasks;
@@ -93,4 +93,4 @@ private:
     struct Entry {Field field;float time=0,level=0;bool filtered=false;};
     std::array<Entry,kBatchEffects> entries_{};size_t count_=0;bool ready_=false;
 };
-} // namespace aiverse::spectra::functional
+} // namespace nemi::spectra::functional

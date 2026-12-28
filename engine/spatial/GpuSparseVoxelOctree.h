@@ -3,7 +3,7 @@
 #include "SparseVoxelOctree.h"
 #include <cstring>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twin of SparseVoxelOctree::raycast (SPATIUM stage 45): one thread per
 // ray runs the same empty-subtree-skipping walk over the uploaded node and
@@ -109,4 +109,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

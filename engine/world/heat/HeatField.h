@@ -19,7 +19,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::heat {
+namespace nemi::heat {
 
 struct HeatMaterial {
     const char* name;
@@ -129,4 +129,4 @@ void heatTemperatures(std::span<const uint8_t> matter, std::span<const int32_t> 
 void heatExchange(std::span<const uint8_t> matter, std::array<int, 3> size, std::span<const int32_t> temperature, std::span<const int32_t> flow,
                   std::span<int32_t> energy, simd::SimdBackend backend = simd::SimdBackend::Auto);
 
-} // namespace aiverse::heat
+} // namespace nemi::heat

@@ -10,13 +10,13 @@ wall time remains approximately 10 ms, so no FPS improvement is established.
 
 Asset and material adaptation match [the surface-proxy experiment](bistro-surface-proxies-2026-11-12.md): Amazon Lumberyard Bistro Exterior v5.2, CC BY 4.0, 2,832,120 triangles, 1296 source parts, medium shadows, 1280x720. Assets remain outside Git. This is a resident outdoor city scene, not a world-streaming/simulation benchmark.
 
-Machine: Apple M3 Ultra, native ARM64 Release, Metal. Base commit `1607f3a9`; candidate binary SHA-256 `fee56df8a089e04f9771238aaec91b711e7d2c8086b317e246303e2c02ffa063`. Raw reports/captures are retained locally under `/private/tmp/aiverse-bistro/arm-final-throughput`; the adjacent JSON preserves run medians, p95 and representative pass counters.
+Machine: Apple M3 Ultra, native ARM64 Release, Metal. Base commit `1607f3a9`; candidate binary SHA-256 `fee56df8a089e04f9771238aaec91b711e7d2c8086b317e246303e2c02ffa063`. Raw reports/captures are retained locally under `/private/tmp/nemi-bistro/arm-final-throughput`; the adjacent JSON preserves run medians, p95 and representative pass counters.
 
 ## Method and limits
 
 Final profiles each run in a fresh process: three paired repeats at three cameras, 180 warmup + 600 measured frames per phase, pair order reversed in repeat 2. The table uses median of run medians. GPU values are completed Metal command-buffer timestamps; CPU values measure submission/encoding. Captures occur after measurement. No concurrent compiler was observed at launch or spot checks; the shared desktop is not an isolated performance lab.
 
-`AIVERSE_BENCH_UNCAPPED=1` disables presentation sync and requests a 1 ms timer. macOS scheduling, acquisition and presentation still affect wall intervals; these are not a perfectly uncapped loop. Normal application pacing is unchanged. Do not derive an FPS promise from these CPU/GPU medians.
+`NEMI_BENCH_UNCAPPED=1` disables presentation sync and requests a 1 ms timer. macOS scheduling, acquisition and presentation still affect wall intervals; these are not a perfectly uncapped loop. Normal application pacing is unchanged. Do not derive an FPS promise from these CPU/GPU medians.
 
 Each off/on pair uses the same prepared data and source-node partition. All-mode off disables optional runtime selections; on enables LOD, HLOD, surfaces, clusters, shadow clusters, occlusion, static cache, 256-instance capacity and Metal binding cache. Always-on implementation improvements (such as rigid shadow-frustum tests) exist on both sides. This is not a direct old-engine/new-engine total-speedup measurement. Memory for both alternatives remains resident.
 

@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::examples::world_processes_native {
+namespace nemi::examples::world_processes_native {
 
 struct GranularResidentTile {
     Entity field=kNullEntity;
@@ -106,4 +106,4 @@ inline bool publishGranularRenderFrame(
     return publisher.retireAbsent(device,frame.keys);
 }
 
-} // namespace aiverse::examples::world_processes_native
+} // namespace nemi::examples::world_processes_native

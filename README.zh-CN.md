@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/aiverse-engine-dark.svg">
-    <img src="docs/images/aiverse-engine-light.svg" alt="AIVERSE ENGINE" width="480">
+    <img src="docs/images/aiverse-engine-light.svg" alt="Nemi ENGINE" width="480">
   </picture>
 </p>
 
@@ -45,14 +45,14 @@
   <a href="docs/zh-CN/overview.md">完整概览</a>
 </p>
 
-> **在其他项目中使用 AIVERSE？** 从空项目开始的智能体和开发者，请先阅读 [docs/agents/using-aiverse.md](docs/agents/using-aiverse.md)：第一条命令、适用的规则，以及如何按意图找到引擎现成的功能。
+> **在其他项目中使用 Nemi？** 从空项目开始的智能体和开发者，请先阅读 [docs/agents/using-nemi.md](docs/agents/using-nemi.md)：第一条命令、适用的规则，以及如何按意图找到引擎现成的功能。
 
 ---
 
 ## 📸 截图
 
 <p align="center">
-  <img src="docs/images/readme/museum-atrium.jpg" alt="AIVERSE museum atrium: GI, reflections, volumetric light and a tree" width="860">
+  <img src="docs/images/readme/museum-atrium.jpg" alt="Nemi museum atrium: GI, reflections, volumetric light and a tree" width="860">
 </p>
 
 <p align="center">
@@ -66,14 +66,14 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the aiverse-roads and aiverse-city-blocks skills" width="860">
+  <img src="docs/images/readme/city-roads.jpg" alt="City built by an agent with the nemi-roads and nemi-city-blocks skills" width="860">
 </p>
 
 ---
 
 ## ✨ 简介
 
-**AIVERSE** 是一款从零编写的 C++20 引擎，只为一个目标：**任何类型**的游戏都应该可以通过**描述**来制作，
+**Nemi** 是一款从零编写的 C++20 引擎，只为一个目标：**任何类型**的游戏都应该可以通过**描述**来制作，
 而不是从头编程。
 
 游戏就是一个数据文件夹：对象、规则、关卡、界面、音频、特效。引擎是一套现成的确定性玩法机制库，
@@ -89,17 +89,17 @@
 ## 💡 为什么需要它
 
 让游戏变难的不是画面，而是底层：移动、战斗、AI、网络、平衡、成长系统。通用引擎只给你渲染器，
-其余全部留给你自己。AIVERSE 直接提供这些机制本身，并让游戏可以由智能体来开发。
+其余全部留给你自己。Nemi 直接提供这些机制本身，并让游戏可以由智能体来开发。
 
-| 问题 | AIVERSE 的解决方式 |
+| 问题 | Nemi 的解决方式 |
 |---|---|
 | **通用引擎不提供玩法。** Unity、Unreal 和 Godot 提供渲染和物理；而大规模寻路、带连招和格挡的战斗、敌方 AI、回合顺序、卡牌规则、经济系统——每个工作室都要花几个月自己写。 | 机制就是引擎的积木：完整的 RTS 和 FPS 模块，外加面向其他类型的 166 个确定性库。用数据配置；数据不够时，用项目自己的 C++ 模块扩展；Lua 用于界面逻辑。 |
 | **传统引擎不适合 AI 智能体。** 二进制场景、一切都要通过 GUI、没有快速反馈——智能体只能盲目工作。 | 项目是可读的文本文件。约 190 个 MCP 工具覆盖地图、规则、地形、UI、特效、光照和构建。智能体能自行验证结果：机器人对战、带通过/失败检查的场景、平衡矩阵、会提示 “did you mean…” 的规则检查器、截图。 |
 | **多人游戏意味着无尽的不同步。** 一个 `float` 就足以让 iPhone 和 Android 上的对局分道扬镳。 | 模拟在所有平台上逐位一致：用定点数代替浮点、自有随机数生成器、校验和。CI 在每次推送时比对 Linux x64/ARM64、Windows 和 macOS 上的对局。网络上只传输指令；支持带回滚的锁步，以及带匹配和录像裁决的服务器。 |
 | **移动端 GPU 很弱，但游戏必须好看。** | 每个高开销功能——阴影、粒子、地形、后处理——都有画质等级并自动适配 GPU，从老旧的 Mali、Adreno 到 Apple Silicon。 |
-| **多平台发布本身就是一个项目。** 签名、图标、商店和广告 SDK。 | `aiversebuild` 一条命令生成 .app、Xcode 项目、Gradle/APK、Web 和 .exe。图标和启动画面自动生成。提供 App Store、Google Play、RuStore、Yandex Games、Steam、AdMob、AppLovin 等插件——构建中只包含游戏选用的那些。 |
+| **多平台发布本身就是一个项目。** 签名、图标、商店和广告 SDK。 | `nemibuild` 一条命令生成 .app、Xcode 项目、Gradle/APK、Web 和 .exe。图标和启动画面自动生成。提供 App Store、Google Play、RuStore、Yandex Games、Steam、AdMob、AppLovin 等插件——构建中只包含游戏选用的那些。 |
 | **每款新游戏都从零开始。** | 30+ 个可玩模板、带验收清单的类型套件、354 个智能体技能。新游戏从一个能运行的游戏开始。 |
-| **元游戏和 LiveOps 在每个项目里都要重写。** | `aiverse::meta`：商店、货币、任务、通行证、每日奖励、体力、公会、锦标赛、带保底的宝箱——用 JSON 配置。 |
+| **元游戏和 LiveOps 在每个项目里都要重写。** | `nemi::meta`：商店、货币、任务、通行证、每日奖励、体力、公会、锦标赛、带保底的宝箱——用 JSON 配置。 |
 
 ---
 
@@ -122,7 +122,7 @@
 | **放置、工厂、殖民地** | `big-numbers`、`offline-production`（精确的离线收益）、`production-networks`、`logistics`、`tasks` |
 | **节奏游戏** | `rhythm-timing`：节拍图和与帧率无关的判定 |
 | **竞速、载具** | `vehicle-controllers`：汽车（扭矩、挡位、牵引力、漂移）、坦克、气垫船、飞机、座位、损伤区域；比赛会话：发车格、倒计时、按顺序通过的检查点、圈数、名次、逆行、竞速机器人；任何项目都可用的地图 `race` 块、通用 HUD 和追尾镜头，2 个模板 |
-| **任何手机游戏** | `aiverse::meta` 和 LiveOps、新手教程、界面、商店和广告插件 |
+| **任何手机游戏** | `nemi::meta` 和 LiveOps、新手教程、界面、商店和广告插件 |
 
 船只和进站仍在[路线图](docs/genre-mechanics-roadmap.md)中。体育规则已由 `sports-rules` 提供。完整的库列表：
 [`libraries/catalog.json`](libraries/catalog.json) 和[类型包](docs/mechanics-packages.md)。
@@ -135,10 +135,10 @@
 flowchart LR
     A["想法、美术、音乐"] --> B["“制作游戏”向导<br/>或通过 MCP 的 AI 智能体"]
     B --> C["项目 = 数据<br/>game.json · rules.json<br/>关卡 · ui · fx · audio"]
-    C --> D["AIVERSE 引擎<br/>类型模块 · 玩法库<br/>渲染 · 网络 · 音频"]
+    C --> D["Nemi 引擎<br/>类型模块 · 玩法库<br/>渲染 · 网络 · 音频"]
     D --> E["验证<br/>机器人 · 场景 · 平衡<br/>截图 · 录像"]
     E -- "修改" --> C
-    D --> F["aiversebuild<br/>iOS · Android · Web<br/>Windows · macOS"]
+    D --> F["nemibuild<br/>iOS · Android · Web<br/>Windows · macOS"]
 ```
 
 对象只是一段描述。这是 RTS 模板 `skirmish` 中的农民：采集金子和木材，能建造五种建筑，还能用镐子战斗。
@@ -164,13 +164,13 @@ flowchart LR
 
 ## 🔁 从 Unity 迁移
 
-把导入器指向一个 Unity 项目，即可得到 AIVERSE 项目。资源、场景和参数自动迁移；其余内容写入报告，由智能体通过 MCP 完成迁移。也可在编辑器中通过 **项目 → 导入引擎项目**，或使用 MCP `port_scan` / `port_import` / `port_report` / `port_resolve`。
+把导入器指向一个 Unity 项目，即可得到 Nemi 项目。资源、场景和参数自动迁移；其余内容写入报告，由智能体通过 MCP 完成迁移。也可在编辑器中通过 **项目 → 导入引擎项目**，或使用 MCP `port_scan` / `port_import` / `port_report` / `port_resolve`。
 
 ```bash
-python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/to/MyGame --mode auto
+python3 tools/importers/port/nemi_port.py /path/to/UnityProject --out /path/to/MyGame --mode auto
 ```
 
-| 在 Unity 中 | 在 AIVERSE 中 |
+| 在 Unity 中 | 在 Nemi 中 |
 |---|---|
 | 场景 | 地图 `maps/*.json`：对象摆放、相机、2D 或 3D 模式 |
 | 预制体、嵌套预制体和变体 | `rules.json` 中的对象类型；序列化字段（`hp`、`speed`、`damage`、`fireRate`……）变为数据块 |
@@ -179,8 +179,8 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 | 模型、纹理、材质、音频 | 原样复制；PBR 材质，glTF/FBX/OBJ 直接加载 |
 | 精灵和 Tilemap | 图集精灵和瓦片地图 |
 | ParticleSystem | `fx/*.json`，几乎支持全部模块 |
-| Inspector、Hierarchy、Scene、Game | AIVERSE 编辑器中的同名窗口 |
-| Build Settings、Unity IAP、Unity Ads | `aiversebuild`、商店和广告插件 |
+| Inspector、Hierarchy、Scene、Game | Nemi 编辑器中的同名窗口 |
+| Build Settings、Unity IAP、Unity Ads | `nemibuild`、商店和广告插件 |
 | Addressables / Asset Bundles | `.rpak` 资源包、分包和内容下载 |
 
 报告会把每一项标记为精确迁移、近似迁移或未迁移。重复导入会保留你的修改。项目需要使用 **Force Text** 资源序列化。Godot 项目也以同样方式导入。详情：[引擎项目导入](docs/zh-CN/engine-import.md)。
@@ -237,7 +237,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 **工具**
 - Unity 风格的可停靠编辑器：场景、检视器、地形、特效、光照、UI、试玩和设备模拟器
-- `aiversemcp`——面向智能体的 MCP 服务器——地图 PHYSIS 配置、验证与 Undo/Redo
+- `nemimcp`——面向智能体的 MCP 服务器——地图 PHYSIS 配置、验证与 Undo/Redo
 - [PULSE](docs/pulse.md) — 按位置、相机朝向和事件查找慢帧
 - **“制作游戏”**向导
 - 354 个智能体技能和带验收清单的类型套件
@@ -247,7 +247,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 <td valign="top">
 
 **发布**
-- `aiversebuild`：.app、Xcode、Gradle/APK、Web、.exe
+- `nemibuild`：.app、Xcode、Gradle/APK、Web、.exe
 - `.rpak` 资源包（zstd）、分包与内容下载
 - 商店和广告插件
 - HTML/CSS 游戏界面（RmlUi）、本地化
@@ -265,11 +265,11 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 **1. 构建引擎**（macOS；需要 Xcode、Python 3 和 CMake）：
 
 ```bash
-./studio_mac.command                    # AIVERSE Studio 编辑器（需要 Xcode、CMake、Python 3、Node.js）
-./studio_mac.command ~/.aiverse/packages/templates/mushrooms   # ……打开其他项目
+./studio_mac.command                    # Nemi Studio 编辑器（需要 Xcode、CMake、Python 3、Node.js）
+./studio_mac.command ~/.nemi/packages/templates/mushrooms   # ……打开其他项目
 ```
 
-Windows：`studio_windows.cmd [project]` 构建并打开 `AiverseStudio.exe`（需要 Visual Studio 2022、
+Windows：`studio_windows.cmd [project]` 构建并打开 `NemiStudio.exe`（需要 Visual Studio 2022、
 CMake、Python 3、Node.js；运行于 WebView2 Runtime 和 Vulkan）。
 
 `studio_mac.command` 会构建 Web 界面和原生 Studio 并打开它。只构建引擎：
@@ -279,19 +279,19 @@ CMake、Python 3、Node.js；运行于 WebView2 Runtime 和 Vulkan）。
 
 ```bash
 (cd apps/studio-web && npm install && npm run build)
-cmake --preset linux-release -DAIVERSE_BUILD_STUDIO_HTML5=ON
-cmake --build --preset linux-release --target aiverse_studio
-./build/linux-release/apps/studio-native/AiverseStudio
+cmake --preset linux-release -DNEMI_BUILD_STUDIO_HTML5=ON
+cmake --build --preset linux-release --target nemi_studio
+./build/linux-release/apps/studio-native/NemiStudio
 ```
 
-只构建 Linux 引擎：`cmake --preset linux-release -DAIVERSE_BUILD_STUDIO_HTML5=OFF`，然后 `cmake --build --preset linux-release`。`builds` 分支也提供预构建的工具。 [预构建的引擎和工具](docs/zh-CN/overview.md#预构建引擎builds-分支与无需编译器的-aiversemcp)
+只构建 Linux 引擎：`cmake --preset linux-release -DNEMI_BUILD_STUDIO_HTML5=OFF`，然后 `cmake --build --preset linux-release`。`builds` 分支也提供预构建的工具。 [预构建的引擎和工具](docs/zh-CN/overview.md#预构建引擎builds-分支与无需编译器的-nemimcp)
 
 **2. 制作游戏。** 在项目中心点击**“制作游戏”**，或从模板创建项目。可以立即在 Game 窗口中与机器人对战。
 
-**3. 连接 AI 智能体。** Studio 的 **Agent** 面板直接在打开的项目上运行 Claude Code（每次修改都可以撤销）。要连接自己的客户端，请注册 `aiversemcp`。以 Claude Code 为例：
+**3. 连接 AI 智能体。** Studio 的 **Agent** 面板直接在打开的项目上运行 Claude Code（每次修改都可以撤销）。要连接自己的客户端，请注册 `nemimcp`。以 Claude Code 为例：
 
 ```bash
-claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
+claude mcp add nemi -- /path/to/nemimcp --engine /path/to/Nemi
 ```
 
 然后就可以对智能体说，例如：*“做一款 Northgard 风格、冬季地图的策略游戏，用机器人检查三个阵营的平衡，
@@ -300,7 +300,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 **4. 发布：**
 
 ```bash
-./build/mac/aiversebuild --project "My Game.aiverse" --target all   # macOS、iOS、Android、Web、Windows
+./build/mac/nemibuild --project "My Game.nemi" --target all   # macOS、iOS、Android、Web、Windows
 ```
 
 ---
@@ -310,7 +310,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 引擎正在积极开发中。已验证：
 
 - ✅ **Linux**：客户端、编辑器、测试、机器人对战；x64 和 ARM64 上校验和一致；客户端也可在 Vulkan（Mesa lavapipe）上运行
-- ✅ **macOS / Metal**：构建、测试、游戏；`aiversebuild` → .app 和可在模拟器构建的 iOS 项目
+- ✅ **macOS / Metal**：构建、测试、游戏；`nemibuild` → .app 和可在模拟器构建的 iOS 项目
 - ✅ **Web**：对局可在无头 Chromium（WebGL2）中运行
 - ✅ **Windows**：通过 MinGW 交叉编译的 .exe，在 Wine 下运行
 - 🛠 RTS 和 FPS 以外类型的现成模板正在制作中
@@ -337,7 +337,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [FPS](docs/fps.md) · [大世界](docs/large-worlds.md) · [多台服务器上的同一个世界](docs/distributed-world.md) | FPS 模块 |
 | [俯视角英雄](docs/direct-control.md) · [驾驶](docs/driving.md) · [城市交通](docs/traffic.md) | 城市游戏：汽车、红绿灯、行人、公共服务、有工作的居民 |
 | [AGENTS.md](AGENTS.md) | 修改引擎本身的智能体须遵守的规则 |
-| [Using AIVERSE](docs/agents/using-aiverse.md) | 在其他项目中使用引擎：第一步、规则、按意图搜索 |
+| [Using Nemi](docs/agents/using-nemi.md) | 在其他项目中使用引擎：第一步、规则、按意图搜索 |
 | [从 Unity 迁移](docs/zh-CN/engine-import.md) | 导入场景、预制体和资源，再由智能体迁移逻辑 |
 
 ## 📄 许可证
@@ -351,4 +351,4 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 
 **Terra 优先：**[原生树木、茂密草地及工作流](docs/terrain/vegetation-authoring.md)；仅为 TerraWeave 尚未提供的能力编写自定义生成逻辑。
 
-LENS 摄像机：[编辑与 MCP](skills/visuals/aiverse-lens/SKILL.md)、[原生集成与捕获](skills/visuals/aiverse-lens-native/SKILL.md)。
+LENS 摄像机：[编辑与 MCP](skills/visuals/nemi-lens/SKILL.md)、[原生集成与捕获](skills/visuals/nemi-lens-native/SKILL.md)。

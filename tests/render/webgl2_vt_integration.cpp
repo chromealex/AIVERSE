@@ -1,4 +1,4 @@
-// Opt-in Emscripten/WebGL2 acceptance using the real AIVERSE Device and VT streamer.
+// Opt-in Emscripten/WebGL2 acceptance using the real Nemi Device and VT streamer.
 // The browser test separately validates actual WebGL2 framebuffer pixels.
 #include "engine/platform/Platform.h"
 #include "engine/gfx/VirtualTextureStreamer.h"
@@ -15,10 +15,10 @@
 #include <vector>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::gfx;
+using namespace nemi;
+using namespace nemi::gfx;
 std::unique_ptr<VirtualTextureStreamer> stream;
-std::unique_ptr<aiverse::test::WebGL2VtSeamOracle> seamOracle;
+std::unique_ptr<nemi::test::WebGL2VtSeamOracle> seamOracle;
 unsigned generations=0, stages=0, completed=0, failures=0, shutdowns=0;
 unsigned gpuReads=0;
 unsigned outstandingReads=0;
@@ -61,7 +61,7 @@ void main() {
     vec2 uv=column==0 ? vec2(0.125) : vec2(0.875);
     float lod=column==2 ? 0.5 : 0.0;
     int layer=column==3 ? 1 : 0;
-    outColor=aiverseSampleVirtualTrilinear(
+    outColor=nemiSampleVirtualTrilinear(
         tex0,tex1,uv,layer,0.0,vec4(9.0/255.0,12.0/255.0,18.0/255.0,1.0),
         vec2(0.0),vec2(0.0),lod,3,0,0);
 }
@@ -150,7 +150,7 @@ void init(Device& device) {
     samplerQueued=false;samplerVerified=false;
     samplerShader={};samplerPipeline={};samplerTarget={};
     samplerFragment.clear();
-    seamOracle=std::make_unique<aiverse::test::WebGL2VtSeamOracle>(device);
+    seamOracle=std::make_unique<nemi::test::WebGL2VtSeamOracle>(device);
     check(seamOracle->initialize(),"initialize independent nonuniform WebGL2 seam GPU fixture");
     setupShader(device);
     TextureStreamConfig limits;
@@ -270,21 +270,21 @@ void shutdown() {
 }
 }
 extern "C" {
-EMSCRIPTEN_KEEPALIVE unsigned aiverse_web_vt_generation() { return generations; }
-EMSCRIPTEN_KEEPALIVE unsigned aiverse_web_vt_stage() { return stages; }
-EMSCRIPTEN_KEEPALIVE unsigned aiverse_web_vt_gpu_reads() { return gpuReads; }
-EMSCRIPTEN_KEEPALIVE unsigned aiverse_web_vt_shader_verified() { return samplerVerified ? 1u : 0u; }
-EMSCRIPTEN_KEEPALIVE unsigned aiverse_web_vt_seam_verified() { return seamOracle && seamOracle->complete() ? 1u : 0u; }
-EMSCRIPTEN_KEEPALIVE unsigned aiverse_web_vt_completed() { return completed; }
-EMSCRIPTEN_KEEPALIVE unsigned aiverse_web_vt_shutdowns() { return shutdowns; }
-EMSCRIPTEN_KEEPALIVE unsigned aiverse_web_vt_failures() { return failures; }
+EMSCRIPTEN_KEEPALIVE unsigned nemi_web_vt_generation() { return generations; }
+EMSCRIPTEN_KEEPALIVE unsigned nemi_web_vt_stage() { return stages; }
+EMSCRIPTEN_KEEPALIVE unsigned nemi_web_vt_gpu_reads() { return gpuReads; }
+EMSCRIPTEN_KEEPALIVE unsigned nemi_web_vt_shader_verified() { return samplerVerified ? 1u : 0u; }
+EMSCRIPTEN_KEEPALIVE unsigned nemi_web_vt_seam_verified() { return seamOracle && seamOracle->complete() ? 1u : 0u; }
+EMSCRIPTEN_KEEPALIVE unsigned nemi_web_vt_completed() { return completed; }
+EMSCRIPTEN_KEEPALIVE unsigned nemi_web_vt_shutdowns() { return shutdowns; }
+EMSCRIPTEN_KEEPALIVE unsigned nemi_web_vt_failures() { return failures; }
 }
-int aiverseMain(int,char**) {
-    aiverse::platform::AppConfig cfg;
+int nemiMain(int,char**) {
+    nemi::platform::AppConfig cfg;
     cfg.width=16;cfg.height=16;
-    aiverse::platform::AppCallbacks callbacks;
+    nemi::platform::AppCallbacks callbacks;
     callbacks.init=init;
     callbacks.frame=frame;
     callbacks.shutdown=shutdown;
-    return aiverse::platform::run(cfg,std::move(callbacks));
+    return nemi::platform::run(cfg,std::move(callbacks));
 }

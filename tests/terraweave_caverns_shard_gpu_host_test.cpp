@@ -5,8 +5,8 @@
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse::terraweave::caverns;
-static_assert(sizeof(::aiverse::nav::GraphEdge)>0);
+using namespace nemi::terraweave::caverns;
+static_assert(sizeof(::nemi::nav::GraphEdge)>0);
 static CaveBatchChunk entry(ChunkKey3 k,uint64_t revision,bool populated) {
     CaveBatchChunk chunk;
     chunk.mesh.key=k;chunk.revision=revision;

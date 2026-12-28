@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# AIVERSE MotionWeave final validation runner.
+# Nemi MotionWeave final validation runner.
 # Stage 137: authored only. Run AFTER the feature-freeze checklist is complete.
 # Usage: bash tools/animation/validate-final.sh
-# Optional: AIVERSE_ANIMATION_JOBS=8 AIVERSE_ANIMATION_SANITIZERS=1 bash ...
+# Optional: NEMI_ANIMATION_JOBS=8 NEMI_ANIMATION_SANITIZERS=1 bash ...
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -10,23 +10,23 @@ cd "$ROOT"
 
 EXPECTED_BRANCH="feature/universal-ecs-animation-pipeline"
 ACTUAL_BRANCH="$(git branch --show-current)"
-if [[ "$ACTUAL_BRANCH" != "$EXPECTED_BRANCH" && "${AIVERSE_ANIMATION_ALLOW_OTHER_BRANCH:-0}" != "1" ]]; then
+if [[ "$ACTUAL_BRANCH" != "$EXPECTED_BRANCH" && "${NEMI_ANIMATION_ALLOW_OTHER_BRANCH:-0}" != "1" ]]; then
     echo "Refusing validation on '$ACTUAL_BRANCH': expected '$EXPECTED_BRANCH'." >&2
-    echo "Set AIVERSE_ANIMATION_ALLOW_OTHER_BRANCH=1 only for an explicitly reviewed integration branch." >&2
+    echo "Set NEMI_ANIMATION_ALLOW_OTHER_BRANCH=1 only for an explicitly reviewed integration branch." >&2
     exit 2
 fi
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "This native validation also needs a separate macOS/Metal run; current OS: $(uname -s)." >&2
 fi
 
-JOBS="${AIVERSE_ANIMATION_JOBS:-8}"
+JOBS="${NEMI_ANIMATION_JOBS:-8}"
 if ! [[ "$JOBS" =~ ^[0-9]+$ ]] || (( JOBS < 1 )); then
-    echo "AIVERSE_ANIMATION_JOBS must be a positive integer" >&2
+    echo "NEMI_ANIMATION_JOBS must be a positive integer" >&2
     exit 2
 fi
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
-OUT="${AIVERSE_ANIMATION_VALIDATION_OUT:-$ROOT/build/animation-final-$STAMP}"
+OUT="${NEMI_ANIMATION_VALIDATION_OUT:-$ROOT/build/animation-final-$STAMP}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 LOG="$OUT/logs"
@@ -34,7 +34,7 @@ mkdir -p "$LOG"
 FAILED=0
 
 {
-    echo "AIVERSE MotionWeave final validation"
+    echo "Nemi MotionWeave final validation"
     echo "Timestamp: $STAMP"
     echo "Branch: $ACTUAL_BRANCH"
     echo "HEAD: $(git rev-parse HEAD)"
@@ -80,11 +80,11 @@ bash "$ROOT/tools/studio/build-validation-web.sh"
 
 BASE="$OUT/native"
 COMMON=(
-    -DAIVERSE_BUILD_TESTS=ON
-    -DAIVERSE_BUILD_TOOLS=ON
-    -DAIVERSE_BUILD_CLIENT=ON
-    -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=ON
-    -DAIVERSE_ENABLE_PHYSICS=ON
+    -DNEMI_BUILD_TESTS=ON
+    -DNEMI_BUILD_TOOLS=ON
+    -DNEMI_BUILD_CLIENT=ON
+    -DNEMI_BUILD_EDITOR=OFF -DNEMI_BUILD_STUDIO_HTML5=ON
+    -DNEMI_ENABLE_PHYSICS=ON
 )
 
 if step "01-configure" cmake -S "$ROOT" -B "$BASE" \
@@ -92,10 +92,10 @@ if step "01-configure" cmake -S "$ROOT" -B "$BASE" \
     if step "02-build-all" cmake --build "$BASE" --parallel "$JOBS"; then
         step "03-ctest-all" ctest --test-dir "$BASE" \
             --output-on-failure --parallel "$JOBS" || true
-        if [[ -x "$BASE/aiverse_motionweave_bench" ]]; then
-            step "04-bench-1000" "$BASE/aiverse_motionweave_bench" \
+        if [[ -x "$BASE/nemi_motionweave_bench" ]]; then
+            step "04-bench-1000" "$BASE/nemi_motionweave_bench" \
                 --actors 1000 --frames 120 || true
-            step "05-bench-5000-ik" "$BASE/aiverse_motionweave_bench" \
+            step "05-bench-5000-ik" "$BASE/nemi_motionweave_bench" \
                 --actors 5000 --frames 120 --ik || true
         else
             echo "FAIL  04/05-bench (target missing)" >> "$OUT/summary.txt"
@@ -110,7 +110,7 @@ fi
 
 # A second CTest configuration is necessary for sanitizer instrumentation.
 # These still run from ONE invocation of this script, and only after feature freeze.
-if [[ "${AIVERSE_ANIMATION_SANITIZERS:-1}" == "1" ]]; then
+if [[ "${NEMI_ANIMATION_SANITIZERS:-1}" == "1" ]]; then
     for kind in asan tsan; do
         case "$kind" in
             asan) flags="-fsanitize=address,undefined -fno-omit-frame-pointer" ;;
@@ -134,7 +134,7 @@ if [[ "${AIVERSE_ANIMATION_SANITIZERS:-1}" == "1" ]]; then
         fi
     done
 else
-    echo "SKIP  ASan/UBSan and TSan (AIVERSE_ANIMATION_SANITIZERS=0)" >> "$OUT/summary.txt"
+    echo "SKIP  ASan/UBSan and TSan (NEMI_ANIMATION_SANITIZERS=0)" >> "$OUT/summary.txt"
 fi
 
 {

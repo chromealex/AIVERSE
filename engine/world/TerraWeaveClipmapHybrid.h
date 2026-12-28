@@ -7,7 +7,7 @@
 #include "engine/render/GeometryClipmapLumaPublication.h"
 #include "engine/world/TerraWeaveTerrainRuntime.h"
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct TerraWeaveClipmapDiagnosticScope {
     // False by default. Existing code cannot silently enable diagnostic
@@ -413,4 +413,4 @@ inline TerraWeaveClipmapDiagnosticResult drawTerraWeaveImportedClipmapDiagnostic
     return TerraWeaveClipmapDiagnosticResult::Fallback;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

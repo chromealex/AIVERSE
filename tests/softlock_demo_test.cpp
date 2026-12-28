@@ -3,8 +3,8 @@
 #include "demos/softlock/Vault.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
-#define CHECK AIVERSE_TEST_CHECK
-using namespace aiverse::softlockdemo;
+#define CHECK NEMI_TEST_CHECK
+using namespace nemi::softlockdemo;
 
 static void play(Vault& v) {
     v.walk();

@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::systems::buildingSignage {
+namespace nemi::lib::systems::buildingSignage {
 
 using buildingStyleDetail::Mesher;
 using buildingStyleDetail::addBeam3D;
@@ -155,4 +155,4 @@ inline void mountOnStructure(Mesher& m, int signMat, int frameMat,
         m, signMat, frameMat, W, padH, Hh, effBillboard, effDiagrid, body, isLod2);
 }
 
-} // namespace aiverse::lib::systems::buildingSignage
+} // namespace nemi::lib::systems::buildingSignage

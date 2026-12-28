@@ -22,7 +22,7 @@
 #include "engine/spatial/SparseVoxelOctree.h"
 #include "VolumeNavigation.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 using NavVoxel = std::array<int32_t, 3>;
 inline constexpr int32_t kNavBrickLog2 = 3;
@@ -213,4 +213,4 @@ inline SparseNavVolume sparseNavFromGrid(const VolumeGrid& g) {
     return v;
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

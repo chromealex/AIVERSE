@@ -15,7 +15,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Build stage: python3 and ca-certificates added; tools/pkg/fetch_templates.py --out /opt/aiverse-templates --only skirmish,mushrooms, then chmod -R a+rX; CMake gets -DAIVERSE_TEMPLATES_DIR=/opt/aiverse-templates so configure does not fetch again. Final stage: COPY --from=build /opt/aiverse-templates /srv/aiverse/templates. server.json is unchanged: its relative templates/skirmish and templates/mushrooms resolve from WORKDIR /srv/aiverse.",
+      "note": "Build stage: python3 and ca-certificates added; tools/pkg/fetch_templates.py --out /opt/nemi-templates --only skirmish,mushrooms, then chmod -R a+rX; CMake gets -DNEMI_TEMPLATES_DIR=/opt/nemi-templates so configure does not fetch again. Final stage: COPY --from=build /opt/nemi-templates /srv/nemi/templates. server.json is unchanged: its relative templates/skirmish and templates/mushrooms resolve from WORKDIR /srv/nemi.",
       "evidence": [
         "docs/agent-handoffs/server-dockerfile-templates-initial.md"
       ]
@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "docker build on main fails with \"/templates\": not found; with the fix the image builds and the container starts (log line, WebSocket upgrade answered with 101); both games are present and readable by the aiverse user. Local Docker Desktop (Linux containers); details in the handoff.",
+      "note": "docker build on main fails with \"/templates\": not found; with the fix the image builds and the container starts (log line, WebSocket upgrade answered with 101); both games are present and readable by the nemi user. Local Docker Desktop (Linux containers); details in the handoff.",
       "evidence": [
         "docs/agent-handoffs/server-dockerfile-templates-initial.md"
       ]

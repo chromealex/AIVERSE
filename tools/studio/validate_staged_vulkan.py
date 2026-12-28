@@ -22,7 +22,7 @@ HASHES = {
 
 def clean_package(package):
     blocked = {*HASHES, 'opengl32.dll', 'libgallium_wgl.dll'}
-    if not (package / 'AiverseStudio.exe').is_file():
+    if not (package / 'NemiStudio.exe').is_file():
         raise ValueError('Missing staged Studio executable')
     if any(entry.name.lower() in blocked for entry in package.rglob('*')):
         raise ValueError('Test driver found in packaged Studio')

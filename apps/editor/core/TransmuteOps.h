@@ -2,7 +2,7 @@
 #include "SceneEntityOps.h"
 #include "engine/mechanics/TransmuteDocument.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline void registerTransmuteOps(Workspace& ws) {
     namespace tx = lib::mechanics::transmute;
     auto read = [&ws](const Json& p) {
@@ -83,4 +83,4 @@ inline void registerTransmuteOps(Workspace& ws) {
             return read(p);
         },false});
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

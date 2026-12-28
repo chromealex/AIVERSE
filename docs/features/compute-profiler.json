@@ -94,7 +94,7 @@
     "engine/nav/OrcaGpuBatch.h",
     "examples/compute/README.md",
     "skills/catalog.json",
-    "skills/core/aiverse-compute-profiler/SKILL.md",
+    "skills/core/nemi-compute-profiler/SKILL.md",
     "tests/compute/GameOrcaGpuCheck.h",
     "tests/compute/compute_policy_test.cpp",
     "tests/compute/compute_profile_test.cpp",
@@ -151,9 +151,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "skills/core/aiverse-compute-profiler registered; skill catalog check, routing test and audit --strict pass.",
+      "note": "skills/core/nemi-compute-profiler registered; skill catalog check, routing test and audit --strict pass.",
       "evidence": [
-        "skills/core/aiverse-compute-profiler/SKILL.md"
+        "skills/core/nemi-compute-profiler/SKILL.md"
       ]
     },
     "mcp": {
@@ -302,7 +302,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-compute-profiler"
+      "nemi-compute-profiler"
     ],
     "mcp_tools": [
       "studio_compute_profile"

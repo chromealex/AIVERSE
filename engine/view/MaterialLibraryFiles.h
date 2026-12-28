@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace aiverse::view {
+namespace nemi::view {
 // Legacy entries are inline objects. File-backed entries are project-relative
 // content paths, so the same index works in a workspace and a packed game.
 inline bool materialAssetPath(const std::string& path) {

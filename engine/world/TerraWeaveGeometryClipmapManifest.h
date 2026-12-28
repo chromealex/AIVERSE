@@ -3,7 +3,7 @@
 #include "engine/render/GeometryClipmapCoverage.h"
 #include <optional>
 
-namespace aiverse::world {
+namespace nemi::world {
 inline constexpr char geometryClipmapKey[] = "terraweaveGeometryClipmap";
 struct GeometryClipmapManifest {
     render::GeometryClipmapSettings topology;
@@ -35,4 +35,4 @@ inline std::optional<GeometryClipmapManifest> geometryClipmapFromManifest(const 
     }
     return result;
 }
-} // namespace aiverse::world
+} // namespace nemi::world

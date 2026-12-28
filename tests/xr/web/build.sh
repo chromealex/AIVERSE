@@ -4,7 +4,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 out="${1:?output directory}"
 mkdir -p "$out"
-em++ -std=c++20 -O1 -Wall -Wextra -Werror -DAIVERSE_WEB_XR=1 -I "$root" -I "$root/libraries/include" \
+em++ -std=c++20 -O1 -Wall -Wextra -Werror -DNEMI_WEB_XR=1 -I "$root" -I "$root/libraries/include" \
   "$root/tests/xr/web/webxr_host_test.cpp" "$root/engine/xr/WebXrHost.cpp" \
   "$root/engine/core/Fixed.cpp" "$root/engine/data/Json.cpp" \
   --pre-js "$root/engine/platform/web/webxr.js" \

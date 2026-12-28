@@ -2,7 +2,7 @@
 #include "AsyncChunkStream.h"
 #include "engine/data/Json.h"
 
-namespace aiverse::world {
+namespace nemi::world {
 using AssetReader=std::function<bool(const std::string&,std::string&)>;
 struct ChunkAsset { Cell cell;std::string file;size_t bytes=0;uint32_t idBase=0; };
 struct WorldAssets {

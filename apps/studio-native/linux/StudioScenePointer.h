@@ -6,7 +6,7 @@
 #include <set>
 #include <map>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 class StudioScenePointer {
 public:
     StudioScenePointer(GtkWidget* area, StudioHost& host, std::function<void(double,double)> menu)

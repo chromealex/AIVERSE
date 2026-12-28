@@ -29,7 +29,7 @@
 #include "engine/platform/Gamepad.h"
 #include "engine/platform/Platform.h"
 
-namespace aiverse::client {
+namespace nemi::client {
 
 class ClientGamepad {
 public:
@@ -84,4 +84,4 @@ private:
     bool active_ = false, flicked_ = false;
 };
 
-} // namespace aiverse::client
+} // namespace nemi::client

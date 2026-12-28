@@ -1,6 +1,6 @@
 #include "LiveOpsInternal.h"
 #include "Modules.h"
-namespace aiverse::meta::live {
+namespace nemi::meta::live {
 Json albums(Call &c) {
     const auto &a = c.args();
     auto action = c.req.action;
@@ -58,10 +58,10 @@ Json albums(Call &c) {
     c.shared.set(c.id, trades);
     return trades[trade];
 }
-} // namespace aiverse::meta::live
-namespace aiverse::meta {
+} // namespace nemi::meta::live
+namespace nemi::meta {
 void modules::albums(Modules &m) {
     m.features.insert("albums");
     m.live["albums"] = live::albums;
 }
-} // namespace aiverse::meta
+} // namespace nemi::meta

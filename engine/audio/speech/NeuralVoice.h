@@ -39,10 +39,10 @@
 #include <unordered_map>
 #include <vector>
 
-namespace aiverse { class WorkerPool; }
-namespace aiverse::neural { class NeuralSession; struct NeuralModel; }
+namespace nemi { class WorkerPool; }
+namespace nemi::neural { class NeuralSession; struct NeuralModel; }
 
-namespace aiverse::audio::speech {
+namespace nemi::audio::speech {
 
 struct PiperConfig {
     bool kokoro = false;           // Kokoro config ("vocab"), else Piper ("phoneme_id_map")
@@ -123,4 +123,4 @@ private:
                    std::vector<float>& widths, std::string& error);
 };
 
-} // namespace aiverse::audio::speech
+} // namespace nemi::audio::speech

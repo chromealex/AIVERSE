@@ -1,7 +1,7 @@
 #pragma once
 #include "LumaWeaveHybridNativeQuery.h"
 #include <cmath>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class HybridNativeMaterialDecision {Unknown,Opaque,AlphaAccepted,AlphaRejected,Transmissive};
 struct HybridNativeCertificate {
  bool snapshotMatches=false;

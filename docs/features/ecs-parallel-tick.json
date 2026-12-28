@@ -113,7 +113,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "aiverse_headless --workers N; 36 template games equal the base with 0 and 11 workers.",
+      "note": "nemi_headless --workers N; 36 template games equal the base with 0 and 11 workers.",
       "evidence": [
         "docs/agent-handoffs/ecs-parallel-tick-initial.md"
       ]

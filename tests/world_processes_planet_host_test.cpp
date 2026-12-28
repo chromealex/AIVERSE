@@ -1,13 +1,13 @@
 // Real CPU/Box3D composition fixture. No GPU or automatic GameCore wiring.
 #include "examples/world/world_processes_native/PlanetProcessHost.h"
-#include "aiverselib/world/EvolvePlanetForestRetirement.h"
-#include "aiverselib/world/EvolvePlanetNaturalFalls.h"
-#include "aiverselib/world/PlanetForestStaticSources.h"
+#include "nemilib/world/EvolvePlanetForestRetirement.h"
+#include "nemilib/world/EvolvePlanetNaturalFalls.h"
+#include "nemilib/world/PlanetForestStaticSources.h"
 #include <stdexcept>
 #include <cstdio>
 
-using namespace aiverse;
-using namespace aiverse::examples::world_processes_native;
+using namespace nemi;
+using namespace nemi::examples::world_processes_native;
 static void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 static void checkTerrainCollision(){
     auto base=std::make_shared<game::Surface>();

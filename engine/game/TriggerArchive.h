@@ -3,7 +3,7 @@
 #include "../core/Archive.h"
 #include <algorithm>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // AVS5 stores four columns in definition order, including two byte rows per
 // handler. Expand packed flags only at the archive boundary, one byte at a time.
@@ -48,4 +48,4 @@ inline void hashTriggerEnabled(Hasher& h, const TriggerState& x) {
     for (size_t i = 0; i < x.handlers.size(); ++i) h.u32(x.handlers.dataAt(i).enabled);
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

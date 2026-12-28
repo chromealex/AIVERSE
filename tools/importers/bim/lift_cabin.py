@@ -31,7 +31,7 @@ def _bounds(lo,hi):
 
 def assemble_cabin(doc,shaft,kernel):
     """Offline shell at the reference floor; not a certified travel/door system."""
-    if doc.get('schema')!=1 or doc.get('format')!='aiverse-lift-cabin-fixture' or doc.get('synthetic') is not True:
+    if doc.get('schema')!=1 or doc.get('format')!='nemi-lift-cabin-fixture' or doc.get('synthetic') is not True:
         raise ValueError('expected explicitly synthetic cabin fixture')
     source,cabin=doc['shaft'],doc['cabin']
     out=shaft.assemble_shaft(source,kernel)

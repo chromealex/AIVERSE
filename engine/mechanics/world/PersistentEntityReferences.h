@@ -2,7 +2,7 @@
 #include "RegionEcsBridge.h"
 #include "engine/core/ECS.h"
 #include <map>
-namespace aiverse::world {
+namespace nemi::world {
 // Derived mapping scoped to one materialized World. Never serialize runtime
 // handles as durable identities. Rebuild after restore or allocator changes.
 class PersistentEntityReferences {

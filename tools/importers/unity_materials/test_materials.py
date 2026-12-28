@@ -1,6 +1,6 @@
 """Unity materials import on the synthetic fixture tests/data/unity_materials (original test data).
 
-With AIVERSE_GRAPHCHECK (path of aiverse_graphcheck) the converted graphs also go through the engine compiler.
+With NEMI_GRAPHCHECK (path of nemi_graphcheck) the converted graphs also go through the engine compiler.
 """
 import json
 import os
@@ -173,9 +173,9 @@ class Fixture(unittest.TestCase):
         self.assertEqual(s['families']['urp-lit'], 2)
         self.assertEqual(s['shaderGraphs']['converted'], 1)
         self.assertEqual(s['shaderGraphs']['nodeTypes']['SceneDepthNode']['status'], 'replaced')
-        exe = os.environ.get('AIVERSE_GRAPHCHECK')
+        exe = os.environ.get('NEMI_GRAPHCHECK')
         if not exe:
-            self.skipTest('AIVERSE_GRAPHCHECK not set')
+            self.skipTest('NEMI_GRAPHCHECK not set')
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / 'g.json'
             data = all_graphs(DATA)

@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::morph {
+namespace nemi::morph {
 using I=std::int64_t;
 inline constexpr I kPositionLimit=1000000,kForceLimit=1000000;
 inline constexpr std::size_t kMaxNodes=4096,kMaxSprings=16384,kMaxForces=8192;
@@ -277,4 +277,4 @@ inline void install(Simulation& sim,std::string name="morph.constraints"){
         .read<Spring, Force>()
         .write<Node, Impact>().stage("morph"),[](Simulation& s){(void)advance(s.world(),s.tick());});
 }
-} // namespace aiverse::morph
+} // namespace nemi::morph

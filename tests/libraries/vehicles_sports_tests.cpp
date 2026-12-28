@@ -4,13 +4,13 @@
 #include "engine/mechanics/VehicleData.h"
 #include "engine/mechanics/VehiclePersistence.h"
 #include "engine/mechanics/RaceSessionData.h"
-#include <aiverselib/mechanics/SportsConfigured.h>
-#include <aiverselib/mechanics/SportsData.h>
-#include <aiverselib/mechanics/SportsPersistence.h>
+#include <nemilib/mechanics/SportsConfigured.h>
+#include <nemilib/mechanics/SportsData.h>
+#include <nemilib/mechanics/SportsPersistence.h>
 #include <iostream>
 #include <stdexcept>
 #include <string>
-using namespace aiverse;using namespace aiverse::lib;using namespace aiverse::lib::mechanics;
+using namespace nemi;using namespace nemi::lib;using namespace nemi::lib::mechanics;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
 const Real dt=Real::fromRatio(1,60);

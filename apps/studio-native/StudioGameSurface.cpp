@@ -1,12 +1,12 @@
 #include "engine/compute/ComputeReport.h"
-#include "aiverselib/world/EvolveVisualization.h"
+#include "nemilib/world/EvolveVisualization.h"
 #include "engine/world/TerraWeaveEcsAuthority.h"
 #include "engine/world/TerraWeaveForestEcology.h"
 #include "engine/world/TerraWeaveForestDeadwood.h"
 #include "engine/physis/Physis.h"
 #include "apps/studio-native/StudioGameSurface.h"
-#include <aiverselib/BehaviorCaptureEcs.h>
-#include <aiverselib/BehaviorEcs.h>
+#include <nemilib/BehaviorCaptureEcs.h>
+#include <nemilib/BehaviorEcs.h>
 #include "apps/studio-native/StudioPlanetWorldProcesses.h"
 #include "apps/studio-native/StudioPlanetLiveSnapshot.h"
 #include "apps/studio-native/StudioPlanetForestSnapshot.h"
@@ -48,7 +48,7 @@
 #include <cstdio>
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 #if !defined(NDEBUG)
 struct StudioGameSurface::MarkupObjectRun {
     livepatch::Scope scope;

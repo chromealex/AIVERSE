@@ -2,7 +2,7 @@
 #include "SpectraCheckpointFile.h"
 #include <filesystem>
 #include <fstream>
-namespace aiverse::spectra {
+namespace nemi::spectra {
 // Trusted native caller selects path; never expose unrestricted paths via IPC.
 inline bool readRestoreCheckpointFile(const std::filesystem::path& path,std::vector<uint8_t>& out){
     std::ifstream file(path,std::ios::binary|std::ios::ate);

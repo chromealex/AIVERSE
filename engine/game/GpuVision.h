@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct alignas(16) GpuVisionParams {
     std::array<uint32_t, 4> info{};   // box cells in total, viewers, W, H
@@ -129,4 +129,4 @@ public:
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
 };
 
-} // namespace aiverse::game
+} // namespace nemi::game

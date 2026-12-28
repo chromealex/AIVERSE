@@ -55,7 +55,7 @@ The older `extras.rtsLods` key remains accepted as a compatibility fallback when
 Every morph channel stores two RGBA32F texels per vertex (position and normal). Large faces with 64 channels can use substantial VRAM. The existing texture address path stores integer texel offsets in float uniforms, so the global morph atlas is restricted to at most 2^24 texels (256 MiB RGBA32F). A more restrictive per-model budget can be specified before running the app:
 
 ```sh
-AIVERSE_MORPH_TEXTURE_MIB=64 ./aiverse_modelview ...
+NEMI_MORPH_TEXTURE_MIB=64 ./nemi_modelview ...
 ```
 
 The value must be an integer from 1 to 256 MiB. A model over budget is rejected rather than truncated. The graphics backend may impose an even smaller texture dimension or storage budget and reject resource creation. Per-device capability discovery and texture paging are **not** implemented.

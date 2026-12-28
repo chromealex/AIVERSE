@@ -3,7 +3,7 @@
 #include "engine/character/vivid/HumanWalkPreview.h"
 #include "engine/character/vivid/HumanStudioLighting.h"
 // VIVID Creator: standalone non-destructive digital-human authoring and
-// actual Renderer3D preview. Uses AIVERSE's existing ImGui/RHI/Model and
+// actual Renderer3D preview. Uses Nemi's existing ImGui/RHI/Model and
 // MotionWeave animation systems; no duplicate game simulation.
 #include "engine/character/vivid/HumanCreatorSession.h"
 #include "engine/character/vivid/HumanPreview.h"
@@ -56,7 +56,7 @@
 #include <utility>
 #include <vector>
 
-using namespace aiverse;
+using namespace nemi;
 
 namespace {
 using namespace render;
@@ -115,7 +115,7 @@ struct CreatorApp {
     float3 studioFoot{};float studioHeight=3.8f;
     bool forceCpuMorph=false; // explicit fallback acceptance on compute hosts
     int smokeFrames=0, smokeReady=0;
-    std::string smokePath="/tmp/aiverse-vivid-creator.ppm";
+    std::string smokePath="/tmp/nemi-vivid-creator.ppm";
     VividPresentationSettings presentation{};
     bool groomSelfCollision=true,groomSegmentCollision=true;
     float groomSelfSeparation=0.014f,groomSelfResponse=0.6f;
@@ -124,9 +124,9 @@ struct CreatorApp {
     float wind=0.15f;
     int draftGuides=512,draftSegments=8;
     std::array<char,128> rootBone{},headBone{},jawBone{},leftEyeBone{},rightEyeBone{};
-    char recipeFile[512]="/tmp/aiverse-vivid-human.json";
-    char presentationFile[512]="/tmp/aiverse-vivid-presentation.json";
-    char manifestFile[512]="/tmp/aiverse-human-package.json";
+    char recipeFile[512]="/tmp/nemi-vivid-human.json";
+    char presentationFile[512]="/tmp/nemi-vivid-presentation.json";
+    char manifestFile[512]="/tmp/nemi-human-package.json";
     std::string importedManifest;
     HumanImportManifest importedPackage;
     std::optional<HumanAppearance> appearance, appearanceOverride;
@@ -205,7 +205,7 @@ struct CreatorApp {
         aa.effects.push_back(defaultPostFxEffect(PostFxType::Fxaa));
         antialiasing.setSettings(std::move(aa));antialiasing.setQuality(PostFxQuality::Medium);
         applyVividMaterialQuality(renderer,presentation);
-        if(!ui.init(dev,AIVERSE_SOURCE_DIR "/engine/assets/fonts/ui.ttf",16.0f))
+        if(!ui.init(dev,NEMI_SOURCE_DIR "/engine/assets/fonts/ui.ttf",16.0f))
             throw std::runtime_error("VIVID Creator: ImGui init failed");
         uiReady=true;
         renderer.setShadowQuality(captureShadowQuality);
@@ -2398,14 +2398,14 @@ struct CreatorApp {
     }
 };
 }
-int aiverseMain(int argc,char** argv) {
+int nemiMain(int argc,char** argv) {
     auto application=std::make_shared<CreatorApp>();
     std::string opticalCase;
     bool presetSupplied=false;
     for(int i=1;i<argc;++i) {
         if(std::strcmp(argv[i],"--smoke")==0) {
             application->smoke=true;
-            if(const char* path=std::getenv("AIVERSE_VIVID_CREATOR_CAPTURE"))
+            if(const char* path=std::getenv("NEMI_VIVID_CREATOR_CAPTURE"))
                 application->smokePath=path;
         }else if(std::strcmp(argv[i],"--appearance")==0 && i+1<argc) {
             try {
@@ -2545,7 +2545,7 @@ int aiverseMain(int argc,char** argv) {
                     opticalCase.c_str());
     }
     platform::AppConfig config;
-    config.title="AIVERSE VIVID Creator - Digital Human";
+    config.title="Nemi VIVID Creator - Digital Human";
     config.width=1500;
     config.height=920;
     config.highDpi=false;

@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 void registerStudioPlayTools(Workspace& workspace, const StudioPlayHandler& handler) {
     auto add = [&](const char* name, const char* method, const char* description, const char* inputSchema) {
@@ -62,4 +62,4 @@ void registerStudioPlayTools(Workspace& workspace, const StudioPlayHandler& hand
         R"({"type":"object","properties":{"expectedProject":{"type":"string"},"token":{"type":"string"}},"required":["expectedProject","token"],"additionalProperties":false})");
 }
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

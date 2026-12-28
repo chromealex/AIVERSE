@@ -1,7 +1,7 @@
 #include "engine/render/StrataMetalIcbInstanceRows.h"
 #include <cstdlib>
 #include <limits>
-using namespace aiverse::render::strata;
+using namespace nemi::render::strata;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     const float world[16]={1,0,0,0,0,1,0,0,0,0,1,0,.25f,-.5f,2,1};

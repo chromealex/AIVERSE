@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::links {
+namespace nemi::links {
 
 struct Link {
     std::string url;
@@ -38,4 +38,4 @@ std::string query(const Parsed& p, const std::string& key, const std::string& de
 
 void reset();   // tests
 
-} // namespace aiverse::links
+} // namespace nemi::links

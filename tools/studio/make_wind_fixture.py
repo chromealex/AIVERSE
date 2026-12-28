@@ -72,7 +72,7 @@ def main(out: Path):
             nodes[bi]["children"].append(len(nodes)); nodes.append(leaf)
     for n in nodes:
         if "children" in n and not n["children"]: del n["children"]
-    gltf = {"asset": {"version": "2.0", "generator": "AIVERSE make_wind_fixture"},
+    gltf = {"asset": {"version": "2.0", "generator": "Nemi make_wind_fixture"},
             "scene": 0, "scenes": [{"nodes": [0]}], "nodes": nodes, "meshes": meshes,
             "materials": [{"name": "Bark", "pbrMetallicRoughness": {"baseColorFactor": [0.36, 0.22, 0.12, 1], "metallicFactor": 0, "roughnessFactor": 0.9}},
                           {"name": "Leaves", "doubleSided": True, "pbrMetallicRoughness": {"baseColorFactor": [0.25, 0.55, 0.18, 1], "metallicFactor": 0, "roughnessFactor": 0.8}}],

@@ -9,7 +9,7 @@
     "tests/place/place_tests.cpp",
     "docs/agents/feature-policy.json",
     "docs/multiplayer-wave-one.md",
-    "skills/network/aiverse-replica/SKILL.md",
+    "skills/network/nemi-replica/SKILL.md",
     "examples/place/arena.json",
     "apps/studio-web/src/panels/ReplicationInspector.tsx",
     "apps/studio-web/src/panels/replicaFields.ts",
@@ -52,7 +52,7 @@
       "note": "Replica authoring skill includes visual shapes.",
       "evidence": [
         "docs/agent-handoffs/replica-visuals.md",
-        "skills/network/aiverse-replica/SKILL.md"
+        "skills/network/nemi-replica/SKILL.md"
       ]
     },
     "mcp": {
@@ -166,7 +166,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-replica"
+      "nemi-replica"
     ],
     "mcp_tools": [
       "game_file_read",

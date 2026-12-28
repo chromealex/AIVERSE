@@ -17,7 +17,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct PlanetSnowGiRegion {
     std::string bodyId;
     PlanetSnowRegionRect rect;
@@ -185,4 +185,4 @@ private:
     uint64_t attemptEpoch_=0,attemptFrame_=0,epoch_=0,frame_=0;
     bool ready_=false;
 };
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

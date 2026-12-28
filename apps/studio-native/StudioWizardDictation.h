@@ -3,7 +3,7 @@
 #include "engine/data/Json.h"
 #include <stdexcept>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioWizardDictation {
 public:

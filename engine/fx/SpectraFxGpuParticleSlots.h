@@ -7,7 +7,7 @@
 #include <vector>
 #include "SpectraFxGpuEvolution.h"
 
-namespace aiverse::fx {
+namespace nemi::fx {
 struct SpectraFxGpuParticleHandle {
     uint32_t index=0, generation=0;
     bool valid() const { return generation!=0; }
@@ -120,4 +120,4 @@ private:
     uint32_t nextGeneration_=0;
     Stats stats_{};
 };
-} // namespace aiverse::fx
+} // namespace nemi::fx

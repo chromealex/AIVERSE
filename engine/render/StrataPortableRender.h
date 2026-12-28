@@ -13,7 +13,7 @@
 
 // Feature test for hosts that build against several engine pins:
 // PortableSource::setVertexStreaming and mesh-page archives exist.
-#define AIVERSE_STRATA_MESH_PAGES 1
+#define NEMI_STRATA_MESH_PAGES 1
 
 #include <memory>
 #include <map>
@@ -24,8 +24,8 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render { class GeometryScene; }
-namespace aiverse::render::strata {
+namespace nemi::render { class GeometryScene; }
+namespace nemi::render::strata {
 
 // The owning Renderer3D draws the same prepared alias Model in main,
 // sun-shadow and reflection passes. We therefore resolve ONE conservative
@@ -374,7 +374,7 @@ public:
     const std::vector<uint8_t>& legacyMaterialMask() const { return legacyMaterialMask_; }
     bool partial() const { return !legacyMaterialMask_.empty(); }
 private:
-    friend class aiverse::render::GeometryScene;
+    friend class nemi::render::GeometryScene;
     bool prepareModelImpl(const mat4&,const std::vector<PortablePassView>&,
                           bool,Model&,std::string*,PortableLodHistory*,float,
                           PortableCompactBuffer*,PortableCpuIndexCapture*,bool isolated);
@@ -427,4 +427,4 @@ private:
     std::shared_ptr<const uint8_t> macroClusterEpoch_; // revoke all published aliases before a residency update
 };
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

@@ -4,7 +4,7 @@
 #include <array>
 #include <stdexcept>
 
-namespace aiverse::bench {
+namespace nemi::bench {
 using namespace render;
 
 // Opt-in paired static ribbon streams. Keep the uploaded buffers and lower

@@ -12,8 +12,8 @@
 #include <random>
 #include <thread>
 
-using namespace aiverse;
-using namespace aiverse::grpc;
+using namespace nemi;
+using namespace nemi::grpc;
 using test::MockServer;
 using test::ServerCall;
 
@@ -51,7 +51,7 @@ template <class Pred> static bool spin(Channel &ch, MockServer &srv, Pred pred, 
 
 // ---------------------------------------------------------------------------------------------
 static void testCodec() {
-    using namespace aiverse_test;
+    using namespace nemi_test;
     Scalars s;
     s.d = -1.5;
     s.f = 3.25f;
@@ -144,7 +144,7 @@ static void testCodec() {
 }
 
 static void testHpack() {
-    using namespace aiverse::grpc::hpack;
+    using namespace nemi::grpc::hpack;
     // RFC 7541 C.4.1: first request with Huffman coding.
     Decoder dec;
     HeaderList h;
@@ -156,7 +156,7 @@ static void testHpack() {
     CHECK(h.size() == 5 && h[3].second == "www.example.com" && h[4].first == "cache-control" && h[4].second == "no-cache");
     // Round trip through our encoder (static indexing + Huffman literals).
     Encoder enc;
-    HeaderList in{{":method", "POST"}, {":path", "/aiverse_test.identity.TokenService/Token"},
+    HeaderList in{{":method", "POST"}, {":path", "/nemi_test.identity.TokenService/Token"},
                   {"content-type", "application/grpc"}, {"authorization", "Bearer abc.def"}, {"x-bin", std::string("\x00\x01", 2)}};
     std::string block;
     enc.encode(in, block);
@@ -180,10 +180,10 @@ static void testHpack() {
 // ---------------------------------------------------------------------------------------------
 // Echo service on the mock server.
 static void installEcho(MockServer &srv, int *unavailableLeft = nullptr) {
-    srv.handle("/aiverse_test.Echo/Say", [unavailableLeft](ServerCall &c, ServerCall::Event e) {
+    srv.handle("/nemi_test.Echo/Say", [unavailableLeft](ServerCall &c, ServerCall::Event e) {
         if (e != ServerCall::Event::HalfClose)
             return;
-        aiverse_test::EchoRequest req;
+        nemi_test::EchoRequest req;
         if (c.received.size() != 1 || !req.parse(c.received[0])) {
             c.finish(StatusCode::InvalidArgument, "bad request");
             return;
@@ -199,7 +199,7 @@ static void installEcho(MockServer &srv, int *unavailableLeft = nullptr) {
             c.finish(StatusCode::InvalidArgument, "bad \xe2\x9c\x93 input: 100%", {{"x-reason", "test"}});
             return;
         }
-        aiverse_test::EchoReply rep;
+        nemi_test::EchoReply rep;
         rep.text = req.text;
         rep.payload = req.payload;
         if (req.text == "auth") {
@@ -215,17 +215,17 @@ static void installEcho(MockServer &srv, int *unavailableLeft = nullptr) {
         c.send(rep.serialize());
         c.finish(StatusCode::Ok, {}, {{"x-trailer-bin", std::string("\x01\x02", 2)}});
     });
-    srv.handle("/aiverse_test.Echo/Chat", [](ServerCall &c, ServerCall::Event e) {
+    srv.handle("/nemi_test.Echo/Chat", [](ServerCall &c, ServerCall::Event e) {
         if (e == ServerCall::Event::Start) {
             c.sendHeaders({{"x-chat", "1"}});
         } else if (e == ServerCall::Event::Message) {
-            aiverse_test::EchoRequest req;
+            nemi_test::EchoRequest req;
             req.parse(c.received.back());
             if (req.text == "boom") {
                 c.finish(StatusCode::Aborted, "boom");
                 return;
             }
-            aiverse_test::EchoReply rep;
+            nemi_test::EchoReply rep;
             rep.text = req.text + "!";
             rep.payload = req.payload;
             c.send(rep.serialize());
@@ -233,11 +233,11 @@ static void installEcho(MockServer &srv, int *unavailableLeft = nullptr) {
             c.finish(StatusCode::Ok);
         }
     });
-    srv.handle("/aiverse_test.Echo/Fan", [](ServerCall &c, ServerCall::Event e) {
+    srv.handle("/nemi_test.Echo/Fan", [](ServerCall &c, ServerCall::Event e) {
         if (e != ServerCall::Event::HalfClose)
             return;
         for (int i = 0; i < 3; ++i) {
-            aiverse_test::EchoReply rep;
+            nemi_test::EchoReply rep;
             rep.text = std::to_string(i);
             c.send(rep.serialize());
         }
@@ -274,16 +274,16 @@ static void testTransport(const TransportMode &m) {
     std::string token = "tok-1";
     cfg.authToken = [&] { return token; };
     Channel ch(cfg);
-    aiverse_test::Echo::Client echo(ch);
+    nemi_test::Echo::Client echo(ch);
 
     // Unary success with payload, trailers, auth metadata.
     {
         bool done = false;
         Status st;
-        aiverse_test::EchoReply rep;
-        aiverse_test::EchoRequest req;
+        nemi_test::EchoReply rep;
+        nemi_test::EchoRequest req;
         req.text = "auth";
-        echo.Say(req, [&](const Status &s, aiverse_test::EchoReply &&r) { done = true; st = s; rep = std::move(r); });
+        echo.Say(req, [&](const Status &s, nemi_test::EchoReply &&r) { done = true; st = s; rep = std::move(r); });
         CHECK(spin(ch, srv, [&] { return done; }));
         CHECK(st.ok());
         CHECK(rep.text == "Bearer tok-1");
@@ -294,15 +294,15 @@ static void testTransport(const TransportMode &m) {
     {
         bool done = false;
         Status st;
-        aiverse_test::EchoReply rep;
-        aiverse_test::EchoRequest req;
+        nemi_test::EchoReply rep;
+        nemi_test::EchoRequest req;
         req.text = "meta";
         req.payload.assign(1 << 20, 'x');
         req.payload[12345] = '\0';
         CallOptions o;
         o.timeoutMs = 5000;
         o.metadata = {{"X-Blob-Bin", std::string("\xff\x00z", 3)}};
-        echo.Say(req, [&](const Status &s, aiverse_test::EchoReply &&r) { done = true; st = s; rep = std::move(r); }, o);
+        echo.Say(req, [&](const Status &s, nemi_test::EchoReply &&r) { done = true; st = s; rep = std::move(r); }, o);
         CHECK(spin(ch, srv, [&] { return done; }, 8000));
         CHECK(st.ok());
         CHECK(rep.text == std::string("\xff\x00z", 3) + "|timeout");
@@ -312,9 +312,9 @@ static void testTransport(const TransportMode &m) {
     {
         bool done = false;
         Status st;
-        aiverse_test::EchoRequest req;
+        nemi_test::EchoRequest req;
         req.text = "fail";
-        echo.Say(req, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; });
+        echo.Say(req, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; });
         CHECK(spin(ch, srv, [&] { return done; }));
         CHECK(st.code == StatusCode::InvalidArgument);
         CHECK(st.message == "bad \xe2\x9c\x93 input: 100%");
@@ -325,7 +325,7 @@ static void testTransport(const TransportMode &m) {
     {
         bool done = false;
         Status st;
-        static constexpr MethodInfo kMissing{"/aiverse_test.Echo/Missing", MethodKind::Unary};
+        static constexpr MethodInfo kMissing{"/nemi_test.Echo/Missing", MethodKind::Unary};
         ch.unary(kMissing, "", {}, [&](const Status &s, std::string) { done = true; st = s; });
         CHECK(spin(ch, srv, [&] { return done; }));
         CHECK(st.code == StatusCode::Unimplemented);
@@ -334,12 +334,12 @@ static void testTransport(const TransportMode &m) {
     {
         bool done = false;
         Status st;
-        aiverse_test::EchoRequest req;
+        nemi_test::EchoRequest req;
         req.text = "never";
         CallOptions o;
         o.timeoutMs = 150;
         const auto t0 = std::chrono::steady_clock::now();
-        echo.Say(req, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; }, o);
+        echo.Say(req, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; }, o);
         CHECK(spin(ch, srv, [&] { return done; }));
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
         CHECK(st.code == StatusCode::DeadlineExceeded);
@@ -349,10 +349,10 @@ static void testTransport(const TransportMode &m) {
     {
         bool done = false;
         Status st;
-        aiverse_test::EchoRequest req;
+        nemi_test::EchoRequest req;
         req.text = "never";
         const size_t before = srv.callsStarted();
-        Call call = echo.Say(req, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; });
+        Call call = echo.Say(req, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; });
         CHECK(spin(ch, srv, [&] { return srv.callsStarted() > before; }));
         call.cancel();
         CHECK(!call.active());
@@ -364,19 +364,19 @@ static void testTransport(const TransportMode &m) {
         std::vector<std::string> got;
         bool headers = false, finished = false;
         Status st;
-        StreamHandlers<aiverse_test::EchoReply> h;
+        StreamHandlers<nemi_test::EchoReply> h;
         h.onHeaders = [&](const Metadata &md) { headers = findMetadata(md, "x-chat") != nullptr; };
-        h.onMessage = [&](aiverse_test::EchoReply &&r) { got.push_back(r.text); };
+        h.onMessage = [&](nemi_test::EchoReply &&r) { got.push_back(r.text); };
         h.onFinish = [&](const Status &s) { finished = true; st = s; };
         auto stream = echo.Chat(h);
         for (const char *t : {"a", "b", "c"}) {
-            aiverse_test::EchoRequest r;
+            nemi_test::EchoRequest r;
             r.text = t;
             CHECK(stream->write(r));
         }
         CHECK(spin(ch, srv, [&] { return got.size() == 3; }));
         CHECK(headers);
-        aiverse_test::EchoRequest big;
+        nemi_test::EchoRequest big;
         big.text = "big";
         big.payload.assign(300000, 'q');
         stream->write(big);
@@ -391,10 +391,10 @@ static void testTransport(const TransportMode &m) {
     {
         bool finished = false;
         Status st;
-        StreamHandlers<aiverse_test::EchoReply> h;
+        StreamHandlers<nemi_test::EchoReply> h;
         h.onFinish = [&](const Status &s) { finished = true; st = s; };
         auto stream = echo.Chat(h);
-        aiverse_test::EchoRequest r;
+        nemi_test::EchoRequest r;
         r.text = "boom";
         stream->write(r);
         CHECK(spin(ch, srv, [&] { return finished; }));
@@ -416,11 +416,11 @@ static void testTransport(const TransportMode &m) {
         std::vector<std::string> got;
         bool finished = false;
         Status st;
-        StreamHandlers<aiverse_test::EchoReply> h;
-        h.onMessage = [&](aiverse_test::EchoReply &&r) { got.push_back(r.text); };
+        StreamHandlers<nemi_test::EchoReply> h;
+        h.onMessage = [&](nemi_test::EchoReply &&r) { got.push_back(r.text); };
         h.onFinish = [&](const Status &s) { finished = true; st = s; };
         auto s = echo.Fan(h);
-        aiverse_test::EchoRequest r;
+        nemi_test::EchoRequest r;
         s->write(r);
         s->writesDone();
         CHECK(spin(ch, srv, [&] { return finished; }));
@@ -432,18 +432,18 @@ static void testTransport(const TransportMode &m) {
     {
         bool done = false;
         Status st;
-        aiverse_test::EchoRequest req;
+        nemi_test::EchoRequest req;
         req.text = "never";
         const size_t before = srv.callsStarted();
-        echo.Say(req, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; });
+        echo.Say(req, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; });
         CHECK(spin(ch, srv, [&] { return srv.callsStarted() > before; }));
         srv.dropConnections();
         CHECK(spin(ch, srv, [&] { return done; }));
         CHECK(st.code == StatusCode::Unavailable);
         done = false;
         req.text = "again";
-        aiverse_test::EchoReply rep;
-        echo.Say(req, [&](const Status &s, aiverse_test::EchoReply &&r) { done = true; st = s; rep = std::move(r); });
+        nemi_test::EchoReply rep;
+        echo.Say(req, [&](const Status &s, nemi_test::EchoReply &&r) { done = true; st = s; rep = std::move(r); });
         CHECK(spin(ch, srv, [&] { return done; }));
         CHECK(st.ok() && rep.text == "again");
     }
@@ -461,7 +461,7 @@ static void testThrottleAndRetry() {
     cfg.target = srv.url();
     cfg.gate = gate;
     Channel a(cfg), b(cfg);
-    aiverse_test::Echo::Client ea(a), eb(b);
+    nemi_test::Echo::Client ea(a), eb(b);
     auto both = [&] {
         a.poll();
         b.poll();
@@ -476,7 +476,7 @@ static void testThrottleAndRetry() {
     };
     std::vector<std::string> order;
     Status cancelled;
-    aiverse_test::EchoRequest slow, r1, r2, r3;
+    nemi_test::EchoRequest slow, r1, r2, r3;
     slow.text = "never";
     r1.text = "one";
     r2.text = "two";
@@ -484,10 +484,10 @@ static void testThrottleAndRetry() {
     CallOptions slowOpt;
     slowOpt.timeoutMs = 200;
     bool slowDone = false;
-    ea.Say(slow, [&](const Status &s, aiverse_test::EchoReply &&) { slowDone = true; order.push_back(statusName(s.code)); }, slowOpt);
-    auto rec = [&](const Status &s, aiverse_test::EchoReply &&r) { order.push_back(s.ok() ? r.text : s.str()); };
+    ea.Say(slow, [&](const Status &s, nemi_test::EchoReply &&) { slowDone = true; order.push_back(statusName(s.code)); }, slowOpt);
+    auto rec = [&](const Status &s, nemi_test::EchoReply &&r) { order.push_back(s.ok() ? r.text : s.str()); };
     eb.Say(r1, rec);
-    Call c2 = ea.Say(r2, [&](const Status &s, aiverse_test::EchoReply &&) { cancelled = s; });
+    Call c2 = ea.Say(r2, [&](const Status &s, nemi_test::EchoReply &&) { cancelled = s; });
     eb.Say(r3, rec);
     both();
     srv.poll();
@@ -500,7 +500,7 @@ static void testThrottleAndRetry() {
     CHECK(cancelled.code == StatusCode::Cancelled && cancelled.message == "RPC cancelled before completion");
     size_t sawTwo = 0;
     for (auto &c : srv.calls()) {
-        aiverse_test::EchoRequest q;
+        nemi_test::EchoRequest q;
         q.parse(c->received.empty() ? "" : c->received[0]);
         sawTwo += q.text == "two";
     }
@@ -514,14 +514,14 @@ static void testThrottleAndRetry() {
     rc.retry.maxAttempts = 3;
     rc.retry.initialBackoffMs = 5;
     Channel r(rc);
-    aiverse_test::Echo::Client er(r);
-    aiverse_test::EchoRequest u;
+    nemi_test::Echo::Client er(r);
+    nemi_test::EchoRequest u;
     u.text = "unavailable";
     Status st;
-    aiverse_test::EchoReply rep;
+    nemi_test::EchoReply rep;
     bool done = false;
     const size_t before = srv.callsStarted();
-    er.Say(u, [&](const Status &s, aiverse_test::EchoReply &&x) { done = true; st = s; rep = std::move(x); });
+    er.Say(u, [&](const Status &s, nemi_test::EchoReply &&x) { done = true; st = s; rep = std::move(x); });
     CHECK(spin(r, srv, [&] { return done; }));
     CHECK(st.ok() && rep.text == "unavailable" && srv.callsStarted() - before == 3);
     // Not retried: retry disabled per call, or a non-retryable code.
@@ -529,7 +529,7 @@ static void testThrottleAndRetry() {
     done = false;
     CallOptions noRetry;
     noRetry.retry = false;
-    er.Say(u, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; }, noRetry);
+    er.Say(u, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; }, noRetry);
     CHECK(spin(r, srv, [&] { return done; }));
     CHECK(st.code == StatusCode::Unavailable);
     // Connection refused is retried too, then reported.
@@ -538,18 +538,18 @@ static void testThrottleAndRetry() {
     dead.retry.maxAttempts = 2;
     dead.retry.initialBackoffMs = 1;
     Channel d(dead);
-    aiverse_test::Echo::Client ed(d);
+    nemi_test::Echo::Client ed(d);
     done = false;
-    ed.Say(u, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; });
+    ed.Say(u, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; });
     CHECK(spin(d, srv, [&] { return done; }));
     CHECK(st.code == StatusCode::Unavailable);
     // Invalid target.
     ChannelConfig bad;
     bad.target = "ftp://x";
     Channel bc(bad);
-    aiverse_test::Echo::Client eb2(bc);
+    nemi_test::Echo::Client eb2(bc);
     done = false;
-    eb2.Say(u, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; });
+    eb2.Say(u, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; });
     bc.poll();
     CHECK(done && st.code == StatusCode::InvalidArgument);
     // No callbacks after the channel is destroyed.
@@ -557,10 +557,10 @@ static void testThrottleAndRetry() {
         bool fired = false;
         {
             Channel tmp(rc);
-            aiverse_test::Echo::Client et(tmp);
-            aiverse_test::EchoRequest q;
+            nemi_test::Echo::Client et(tmp);
+            nemi_test::EchoRequest q;
             q.text = "never";
-            et.Say(q, [&](const Status &, aiverse_test::EchoReply &&) { fired = true; });
+            et.Say(q, [&](const Status &, nemi_test::EchoReply &&) { fired = true; });
             tmp.poll();
         }
         CHECK(!fired);
@@ -580,21 +580,21 @@ static void testTlsFailures() {
         cfg.target = srv.url();
         cfg.protocol = mode == MockServer::Mode::Http2 ? Protocol::Http2 : Protocol::GrpcWeb;
         Channel ch(cfg);
-        aiverse_test::Echo::Client echo(ch);
+        nemi_test::Echo::Client echo(ch);
         bool done = false;
         Status st;
-        aiverse_test::EchoRequest r;
+        nemi_test::EchoRequest r;
         r.text = "x";
-        echo.Say(r, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; });
+        echo.Say(r, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; });
         CHECK(spin(ch, srv, [&] { return done; }));
         CHECK(st.code == StatusCode::Unavailable && st.message.find("certificate") != std::string::npos);
         // Wrong host name with the right CA is rejected as well.
         cfg.tls.caPem = MockServer::testCaPem();
         cfg.tls.serverName = "example.com";
         Channel ch2(cfg);
-        aiverse_test::Echo::Client echo2(ch2);
+        nemi_test::Echo::Client echo2(ch2);
         done = false;
-        echo2.Say(r, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; });
+        echo2.Say(r, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; });
         CHECK(spin(ch2, srv, [&] { return done; }));
         CHECK(st.code == StatusCode::Unavailable);
     }
@@ -604,10 +604,10 @@ static void testTlsFailures() {
     cfg.target = web.url();
     cfg.tls.caPem = MockServer::testCaPem();
     Channel ch(cfg);
-    aiverse_test::Echo::Client echo(ch);
+    nemi_test::Echo::Client echo(ch);
     bool done = false;
     Status st;
-    echo.Say({}, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; });
+    echo.Say({}, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; });
     CHECK(spin(ch, web, [&] { return done; }));
     CHECK(st.code == StatusCode::Unavailable && st.message.find("ALPN") != std::string::npos);
 }
@@ -650,7 +650,7 @@ static int remote(const std::string &mode, const std::string &url) {
     cfg.tls.caPem = MockServer::testCaPem();
     cfg.authToken = [] { return std::string("remote"); };
     Channel ch(cfg);
-    aiverse_test::Echo::Client echo(ch);
+    nemi_test::Echo::Client echo(ch);
     auto run = [&](auto pred) {
         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (!pred() && std::chrono::steady_clock::now() < end) {
@@ -661,23 +661,23 @@ static int remote(const std::string &mode, const std::string &url) {
     };
     bool done = false;
     Status st;
-    aiverse_test::EchoReply rep;
-    aiverse_test::EchoRequest req;
+    nemi_test::EchoReply rep;
+    nemi_test::EchoRequest req;
     req.text = "auth";
     req.payload.assign(200000, 'z');
-    echo.Say(req, [&](const Status &s, aiverse_test::EchoReply &&r) { done = true; st = s; rep = std::move(r); });
+    echo.Say(req, [&](const Status &s, nemi_test::EchoReply &&r) { done = true; st = s; rep = std::move(r); });
     CHECK(run([&] { return done; }));
     CHECK(st.ok() && rep.text == "Bearer remote" && rep.payload == req.payload);
     if (!st.ok())
         std::printf("  remote unary: %s (%s)\n", st.str().c_str(), ch.lastTransportError().c_str());
     std::vector<std::string> got;
     bool fin = false;
-    StreamHandlers<aiverse_test::EchoReply> h;
-    h.onMessage = [&](aiverse_test::EchoReply &&r) { got.push_back(r.text); };
+    StreamHandlers<nemi_test::EchoReply> h;
+    h.onMessage = [&](nemi_test::EchoReply &&r) { got.push_back(r.text); };
     h.onFinish = [&](const Status &s) { fin = true; st = s; };
     auto stream = echo.Chat(h);
     for (const char *t : {"x", "y"}) {
-        aiverse_test::EchoRequest r;
+        nemi_test::EchoRequest r;
         r.text = t;
         stream->write(r);
     }
@@ -687,9 +687,9 @@ static int remote(const std::string &mode, const std::string &url) {
     // Wrong host name must fail certificate verification.
     cfg.tls.serverName = "example.com";
     Channel bad(cfg);
-    aiverse_test::Echo::Client eb(bad);
+    nemi_test::Echo::Client eb(bad);
     done = false;
-    eb.Say(req, [&](const Status &s, aiverse_test::EchoReply &&) { done = true; st = s; });
+    eb.Say(req, [&](const Status &s, nemi_test::EchoReply &&) { done = true; st = s; });
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!done && std::chrono::steady_clock::now() < end) {
         bad.poll();
@@ -701,7 +701,7 @@ static int remote(const std::string &mode, const std::string &url) {
     return g_failed ? 1 : 0;
 }
 
-#ifdef AIVERSE_GRPC_JNI_TLS
+#ifdef NEMI_GRPC_JNI_TLS
 #include <jni.h>
 // Desktop JVM for the JNI SSLEngine backend (the Android TLS path) in --remote mode.
 static bool startJvm() {
@@ -717,7 +717,7 @@ static bool startJvm() {
 #endif
 
 int main(int argc, char **argv) {
-#ifdef AIVERSE_GRPC_JNI_TLS
+#ifdef NEMI_GRPC_JNI_TLS
     if (!startJvm()) {
         std::printf("cannot start a JVM\n");
         return 1;
@@ -727,7 +727,7 @@ int main(int argc, char **argv) {
         return serve(argv[2], std::atoi(argv[3]));
     if (argc == 4 && std::string(argv[1]) == "--remote")
         return remote(argv[2], argv[3]);
-    std::printf("aiverse_grpc_tests (TLS backend: %s, %s)\n", grpc::detail::tlsBackendName(),
+    std::printf("nemi_grpc_tests (TLS backend: %s, %s)\n", grpc::detail::tlsBackendName(),
                 grpc::detail::tlsAvailable() ? "available" : "unavailable");
     testHelpers();
     testCodec();
@@ -744,6 +744,6 @@ int main(int argc, char **argv) {
         testTransport(m);
     testThrottleAndRetry();
     testTlsFailures();
-    std::printf("aiverse_grpc_tests: %d checks, %d failed\n", g_checks, g_failed);
+    std::printf("nemi_grpc_tests: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
 }

@@ -4,7 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <vector>
-using namespace aiverse::spectra::functional;
+using namespace nemi::spectra::functional;
 static unsigned countBits(uint64_t bits){unsigned n=0;while(bits){bits&=bits-1;++n;}return n;}
 static unsigned lowestBit(uint64_t bits){unsigned n=0;if(!(bits&0xffffffffull)){n+=32;bits>>=32;}if(!(bits&65535u)){n+=16;bits>>=16;}if(!(bits&255u)){n+=8;bits>>=8;}if(!(bits&15u)){n+=4;bits>>=4;}if(!(bits&3u)){n+=2;bits>>=2;}if(!(bits&1u))++n;return n;}
 static bool inside(const GpuPart& a,float3 q){

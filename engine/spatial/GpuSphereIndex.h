@@ -3,7 +3,7 @@
 #include "GpuFixedPoint.h"
 #include "SphereIndex.h"
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // GPU twins of SphereIndex (SPATIUM stage 48), one thread per query, exact 64-bit squared chords:
 //  - cap:     every point within the query chord, rows [count, ascending ids...] (the maxResults smallest ids,
@@ -140,4 +140,4 @@ public:
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
 
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

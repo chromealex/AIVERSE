@@ -8,8 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
-namespace aiverse::studio {
-namespace scene_input = aiverse::lib::gameplay::inputflow;
+namespace nemi::studio {
+namespace scene_input = nemi::lib::gameplay::inputflow;
 
 // Resolve physical camera navigation only. Authored tool capture, picking,
 // undo and gizmo operations remain with StudioHost. Camera math stays in StudioScene.

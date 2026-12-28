@@ -1,4 +1,4 @@
-// AIVERSE XR · OpenXR suggested bindings (roadmap xr-ar, stage X2).
+// Nemi XR · OpenXR suggested bindings (roadmap xr-ar, stage X2).
 //
 // One table maps every supported OpenXR interaction profile onto the canonical InputFlow XR controls
 // (engine/platform/input/XrInput.h). The OpenXR host creates one action per OpenXrAction with /user/hand/left
@@ -14,7 +14,7 @@
 #include <span>
 #include <string_view>
 
-namespace aiverse::xr {
+namespace nemi::xr {
 
 enum class OpenXrActionKind : std::uint8_t { Float, Boolean, Vector2, Pose, Haptic };
 
@@ -143,4 +143,4 @@ inline constexpr std::array<OpenXrProfile, 7> kOpenXrProfiles{{
 inline constexpr std::array<std::string_view, 3> kOpenXrInputExtensions{{
     "XR_EXT_hand_tracking", "XR_EXT_hand_interaction", "XR_BD_controller_interaction"}};
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

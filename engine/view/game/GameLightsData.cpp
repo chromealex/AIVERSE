@@ -1,5 +1,5 @@
 // Pure part of GameLights (no GPU, no view): data parsing, day/night sky, weather, lightning.
-// Linked into aiverse_tests.
+// Linked into nemi_tests.
 #include "GameLights.h"
 #include "../../render/SunDirection.h"
 #include "../../game/AbilityData.h"
@@ -9,7 +9,7 @@
 #include <cstdlib>
 #include <string>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 using namespace render;
 
@@ -329,10 +329,10 @@ void GameLights::configure(const Json& game, const Json& map, const Json& lights
     }
     shadowSoftness_ = pick("shadowSoftness", -1, -1.0f);
     if (shadowSoftness_ >= 0) shadowSoftness_ = std::clamp(shadowSoftness_, 0.02f, 1.0f);
-    if (const char* c = std::getenv("AIVERSE_CLOUDS")) { clouds_ = std::clamp(float(std::atof(c)), 0.0f, 1.0f); cycle_ = true; }
-    if (const char* st = std::getenv("AIVERSE_STORM")) { storm_ = std::clamp(float(std::atof(st)), 0.0f, 1.0f); cycle_ = true; }
-    if (const char* t = std::getenv("AIVERSE_TIME_OF_DAY")) { startTime_ = float(std::atof(t)); cycle_ = true; }
-    if (const char* n = std::getenv("AIVERSE_NIGHT")) { forcedNight_ = std::clamp(float(std::atof(n)), 0.0f, 1.0f); cycle_ = true; }
+    if (const char* c = std::getenv("NEMI_CLOUDS")) { clouds_ = std::clamp(float(std::atof(c)), 0.0f, 1.0f); cycle_ = true; }
+    if (const char* st = std::getenv("NEMI_STORM")) { storm_ = std::clamp(float(std::atof(st)), 0.0f, 1.0f); cycle_ = true; }
+    if (const char* t = std::getenv("NEMI_TIME_OF_DAY")) { startTime_ = float(std::atof(t)); cycle_ = true; }
+    if (const char* n = std::getenv("NEMI_NIGHT")) { forcedNight_ = std::clamp(float(std::atof(n)), 0.0f, 1.0f); cycle_ = true; }
 }
 
 float GameLights::lightningAt(double seconds, float storm) {
@@ -425,4 +425,4 @@ void GameLights::updateSky(Lighting& l, double seconds, float cycle) {
 }
 
 
-} // namespace aiverse::game
+} // namespace nemi::game

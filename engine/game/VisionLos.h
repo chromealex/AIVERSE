@@ -7,7 +7,7 @@
 #include <cstdlib>
 #include <vector>
 
-namespace aiverse::game {
+namespace nemi::game {
 
 // March the cells between the eye cell (cx, cy) and the target cell (x, y): hidden if a sample's occlusion height
 // rises above the straight sight line from eye to tgt. Sample cells are rounded half away from zero.
@@ -48,4 +48,4 @@ inline void visionFlatViewerCells(const int64_t* occ, const int64_t* base, const
         }
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

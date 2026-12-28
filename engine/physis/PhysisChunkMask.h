@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 struct ActiveChunks {
     std::int32_t chunkCells = 32;   // chunk edge in grid cells
@@ -27,4 +27,4 @@ inline bool cellSimulated(const ActiveChunks* mask, std::int32_t width, std::siz
     return c < mask->active.size() && mask->active[c] != 0;
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

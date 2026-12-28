@@ -4,7 +4,7 @@
 #include "ModelCpuPosePrimitive.h"
 #include <stdexcept>
 #include "StaticPointShadows.h"
-namespace aiverse::render {
+namespace nemi::render {
 // Presentation-only opaque caster snapshot. Retain CPU vertex/index/morph data
 // (uploadModel keepCpu=true) for live poses. Skin palettes share Animation APIs.
 // Output is independent immutable geometry; no renderer/GPU handles or ECS writes.

@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <optional>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct AtlasLevel {
     uint32_t width{}, height{}, offsetY{}, groupsX{}, groupsY{};
 };

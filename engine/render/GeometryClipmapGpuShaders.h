@@ -3,7 +3,7 @@
 // integration work. Colour and depth pipelines share exact vertex geometry.
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
-namespace aiverse::render::shaders {
+namespace nemi::render::shaders {
 
 inline constexpr const char* kGeometryClipmapVS=R"GLSL(
 layout(location=0) in vec2 a_grid;
@@ -71,7 +71,7 @@ void main() {
 
 inline constexpr const char* kGeometryClipmapDepthFS="void main() {}\n";
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kGeometryClipmapMSL="";
 #else
 inline constexpr const char* kGeometryClipmapMSL=R"MSL(
@@ -122,7 +122,7 @@ vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]],
     o.position=u.vp*float4(o.world,1.0);
     return o;
 }
-#ifndef AIVERSE_CLIPMAP_DEPTH_ONLY
+#ifndef NEMI_CLIPMAP_DEPTH_ONLY
 fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]) {
     float3 n=normalize(cross(dfdx(in.world),dfdy(in.world)));
     if(n.y<0.0)n=-n;
@@ -156,7 +156,7 @@ void main() {
 }
 )GLSL";
 
-#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline constexpr const char* kGeometryClipmapTransitionMSL="";
 #else
 inline constexpr const char* kGeometryClipmapTransitionMSL=R"MSL(
@@ -180,7 +180,7 @@ vertex VOut vs_main(VIn in [[stage_in]],constant U0& u [[buffer(1)]]) {
     o.position=u.vp*float4(o.world,1.0);
     return o;
 }
-#ifndef AIVERSE_CLIPMAP_DEPTH_ONLY
+#ifndef NEMI_CLIPMAP_DEPTH_ONLY
 fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]) {
     float3 n=normalize(cross(dfdx(in.world),dfdy(in.world)));
     if(n.y<0.0)n=-n;
@@ -191,4 +191,4 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]) {
 )MSL";
 #endif
 
-} // namespace aiverse::render::shaders
+} // namespace nemi::render::shaders

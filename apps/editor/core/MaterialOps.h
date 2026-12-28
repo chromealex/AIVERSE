@@ -11,7 +11,7 @@
 #include "engine/render/graph/TextureGraph.h"
 #include <span>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 void registerMaterialOps(Workspace& ws);
 render::texture_graph::ImageResolver textureGraphImageResolver(const Workspace& ws);
@@ -40,4 +40,4 @@ std::vector<std::string> checkMaterial(const Json& m);
 // Subsurface parameter catalog and presets (engine/render/Subsurface.h) for MCP and Studio panels.
 Json subsurfaceCatalogJson();
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

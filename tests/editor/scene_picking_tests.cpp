@@ -4,8 +4,8 @@
 #include <limits>
 #include <vector>
 
-using namespace aiverse::editor;
-using namespace aiverse::render;
+using namespace nemi::editor;
+using namespace nemi::render;
 
 static void require(bool condition) {
     // Active in Release builds too; assertions are compiled out by NDEBUG.

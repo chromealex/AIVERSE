@@ -5,7 +5,7 @@
 #include "engine/render/TerrainControlMapRhi.h"
 #include <cmath>
 
-namespace aiverse::render {
+namespace nemi::render {
 struct TerrainControlMaterialLayers {
     uint32_t baseAo=0,normalRoughness=0,height=0;
     bool operator==(const TerrainControlMaterialLayers&)const=default;
@@ -133,4 +133,4 @@ inline uint32_t terrainControlDetileHash(int32_t x,int32_t z,uint32_t slot) {
     uint32_t v=uint32_t(x)*0x9e3779b9u^uint32_t(z)*0x85ebca6bu^slot*0xc2b2ae35u;
     v^=v>>16;v*=0x7feb352du;v^=v>>15;v*=0x846ca68bu;return v^(v>>16);
 }
-} // namespace aiverse::render
+} // namespace nemi::render

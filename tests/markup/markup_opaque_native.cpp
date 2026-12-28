@@ -8,7 +8,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/render/Prisma.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
-#if defined(AIVERSE_MARKUP_TEST_VULKAN)
+#if defined(NEMI_MARKUP_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
 #include <array>
@@ -25,12 +25,12 @@
 #include <thread>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::render;
+using namespace nemi;
+using namespace nemi::render;
 
 #if defined(NDEBUG)
 // The producer is Debug-only by design (compiled out of Release).
-int aiverseMain(int,char**){
+int nemiMain(int,char**){
     std::puts("[markup-native] SKIP: MARKUP opaque replay is compiled out with NDEBUG");
     return 77;
 }
@@ -317,12 +317,12 @@ void verifyOwnership(const Frame& f,const markup::PixelOwnership& map,std::uint6
 
 } // namespace
 
-int aiverseMain(int,char**){
+int nemiMain(int,char**){
     std::puts("CTEST_FULL_OUTPUT");
-    require(!std::getenv("AIVERSE_MACRO_LOCAL_TILES")||
-            std::strcmp(std::getenv("AIVERSE_MACRO_LOCAL_TILES"),"1")!=0,
+    require(!std::getenv("NEMI_MACRO_LOCAL_TILES")||
+            std::strcmp(std::getenv("NEMI_MACRO_LOCAL_TILES"),"1")!=0,
             "disable global MACRO local tile opt-in for this fixture");
-#if defined(AIVERSE_MARKUP_TEST_VULKAN)
+#if defined(NEMI_MARKUP_TEST_VULKAN)
     std::string error;auto device=gfx::createVulkanDevice({},&error);
     if(!device){std::fprintf(stderr,"[markup-native] Vulkan unavailable: %s\n",error.c_str());return 77;}
     require(device->info().backend==gfx::Backend::Vulkan,"native Vulkan device");

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::meltdemo {
+namespace nemi::meltdemo {
 namespace {
 heat::HeatConfig config(float speed) {
     heat::HeatConfig c;
@@ -97,4 +97,4 @@ void Bench::count() {
     }
 }
 
-} // namespace aiverse::meltdemo
+} // namespace nemi::meltdemo

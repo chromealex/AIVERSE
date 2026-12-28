@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace aiverse::spectra {
+namespace nemi::spectra {
 namespace {
 bool finite(fx::float3 p) {
     return program::number(p.x) && program::number(p.y) && program::number(p.z);
@@ -103,4 +103,4 @@ bool GpuCueBridge::resetForRollback() {
     reason_.clear();
     return true;
 }
-} // namespace aiverse::spectra
+} // namespace nemi::spectra

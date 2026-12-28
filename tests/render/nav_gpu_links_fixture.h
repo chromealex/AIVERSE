@@ -8,7 +8,7 @@
 // planners (with cell changes and link switches), integration fields, flow
 // directions and HPA* tables must equal the CPU searches with the same
 // GridLinks bit for bit: costs, expansions, paths and the via-link flags.
-namespace aiverse::nav::test {
+namespace nemi::nav::test {
 
 inline GridLinks gpuRandomLinks(Rng& r,const NavGrid& g,uint32_t count){
     std::vector<GridLink> links;
@@ -271,4 +271,4 @@ inline void runLinks(gfx::Device& d){
     }else std::cout<<"NAV GPU off-mesh link queries SKIP\n";
     runLinkedFields(d);
 }
-} // namespace aiverse::nav::test
+} // namespace nemi::nav::test

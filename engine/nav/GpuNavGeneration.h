@@ -2,7 +2,7 @@
 #include "engine/nav/GpuGridNavigation.h"
 #include "engine/nav/NavMeshGeneration.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 // GPU twin of NavMeshGeneration.h (NAV stage 2b). Every stage of GenField runs as a kernel over the same
 // word layout (GenLayout) and window (GenWindows), so the buffer equals the CPU vector bit for bit:
@@ -502,4 +502,4 @@ inline bool gpuNavGenerate(gfx::Device& d, GpuNavGeneration& g, const GpuNavGenB
     return submit([&] { return g.encodeContours(d, b, c, in, ws.tiles); });
 }
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

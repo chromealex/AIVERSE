@@ -11,7 +11,7 @@
 #include "engine/render/ModelAssetProvider.h"
 #include "engine/render/Animation.h"
 #include "engine/render/Renderer3D.h"
-#include <aiverselib/animation/FacialPreviewSession.h>
+#include <nemilib/animation/FacialPreviewSession.h>
 #include <cstdint>
 #include <filesystem>
 #include <future>
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioFacialGpuPreview final {
 public:
@@ -112,4 +112,4 @@ private:
     std::string rejectedGuid_,rejectedProject_,rejectedError_;
 };
 
-} // namespace aiverse::studio
+} // namespace nemi::studio

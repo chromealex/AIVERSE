@@ -9,7 +9,7 @@
 #include "HybridAoReactiveHistory.h"
 #include <algorithm>
 #include <cmath>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Borrow an immutable existing SdfGpuBvhPacket (SdfBvhUpload or equivalent).
 // Host certifies the exact current AO occluder set, two-sided opaque material
 // semantics, tree topology/conservative bounds, coordinates and arithmetic
@@ -271,7 +271,7 @@ inline std::string hybridAoSoftwareTraceMetal(bool instanced=false,bool alpha=fa
  const auto body=hybridAoSoftwareTraceBodyFor(alpha);if(body.empty())return {};
  return std::string(instanced?"#define AO_INSTANCED 1\n":"")+
   (alpha?"#define AO_ALPHA_CUTOUT 1\n":"")+(transmission?"#define AO_TRANSMISSION 1\n":"")+
-  (nativePrefix?"#define AO_NATIVE_PREFIX 1\n":"")+AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+  (nativePrefix?"#define AO_NATIVE_PREFIX 1\n":"")+NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define vec2 float2
 #define vec3 float3
@@ -286,7 +286,7 @@ struct Instance{float4 i0,i1,i2,metrics;};
 #ifdef AO_ALPHA_CUTOUT
 struct AlphaTriangle{float4 uv01,uv2Alpha01,alpha2CutoffError;uint4 page;};
 #endif
-)S")+(alpha?hybridAoAlphaTraceMath:"")+AIVERSE_MSL_SOURCE(R"S(
+)S")+(alpha?hybridAoAlphaTraceMath:"")+NEMI_MSL_SOURCE(R"S(
 kernel void cs_main(const device Triangle* triangles [[buffer(0)]],const device Node* nodes [[buffer(1)]],
  const device Ray* rays [[buffer(2)]],device Evidence* outputs [[buffer(3)]],
 #ifdef AO_INSTANCED

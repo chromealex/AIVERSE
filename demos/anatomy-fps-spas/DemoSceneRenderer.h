@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 class DemoSceneRenderer final {
 public:
@@ -389,4 +389,4 @@ private:
     std::vector<double> postWarmupMs_;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

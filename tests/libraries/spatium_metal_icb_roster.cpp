@@ -2,7 +2,7 @@
 #include <array>
 #include <cstdlib>
 #include <limits>
-using namespace aiverse::render::strata;
+using namespace nemi::render::strata;
 static void check(bool ok){if(!ok)std::abort();}
 int main(){
     int source=0,other=0;

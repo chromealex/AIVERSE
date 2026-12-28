@@ -2,7 +2,7 @@
 #include "engine/mechanics/Namespace.h"
 #include "engine/core/FixedMath.h"
 #include <optional>
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 struct MotionConfig {
     Real groundSpeed=6_fx,airSpeed=6_fx,acceleration=30_fx,braking=40_fx,gravity=20_fx,jumpSpeed=7_fx;
     uint32_t coyoteTicks=6,bufferTicks=6,maxJumps=1;

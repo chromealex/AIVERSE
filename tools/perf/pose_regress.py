@@ -2,17 +2,17 @@
 """Performance and image regression for named walk poses (native renderbench).
 
 For every renderbench recipe with ``walk.poses`` (or the --scene files given) this runs
-``aiverse_renderbench --scene <recipe> --walk --start <pose> --capture <ppm> --freeze-time <t>
+``nemi_renderbench --scene <recipe> --walk --start <pose> --capture <ppm> --freeze-time <t>
 --output <report>`` once per pose, then compares each still and the frame pacing with a stored
 baseline of the same machine:
 
   image: PSNR and the share of pixels whose worst channel differs by more than 8;
-  time:  GPU frame span p50 / p95 (renderbench gpuPasses, AIVERSE_GPU_PASSES=1, Metal) where the device
+  time:  GPU frame span p50 / p95 (renderbench gpuPasses, NEMI_GPU_PASSES=1, Metal) where the device
          has a GPU timeline, otherwise walk.framePacing p50 / p95. Wall-clock pacing is locked to the
          display refresh (8.33 ms at 120 Hz, 10.00 ms at 100 Hz), so it only serves devices without GPU
          timing; a baseline recorded with the other source is not compared (re-record it).
 
-  python3 tools/perf/pose_regress.py --renderbench build/perf/aiverse_renderbench --out perf/current \
+  python3 tools/perf/pose_regress.py --renderbench build/perf/nemi_renderbench --out perf/current \
       --baseline perf/baseline [--update-baseline] [--scene examples/web-walk-project/scene/scene.json]
 
 Exit codes: 0 no regression (or no baseline yet), 1 regression or a pose failed, 2 usage.
@@ -145,7 +145,7 @@ def run_pose(args, recipe: Path, pose: str, out_dir: Path) -> dict:
     started = time.monotonic()
     entry: dict = {"errors": []}
     try:
-        env = dict(os.environ, AIVERSE_GPU_PASSES="1")   # per-encoder GPU timeline where the device has one
+        env = dict(os.environ, NEMI_GPU_PASSES="1")   # per-encoder GPU timeline where the device has one
         proc = subprocess.run(cmd, cwd=recipe.parent, capture_output=True, text=True, timeout=args.timeout, env=env)
         (out_dir / f"{pose}.log").write_text(proc.stdout + proc.stderr, encoding="utf-8")
         if proc.returncode != 0:

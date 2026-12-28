@@ -16,7 +16,7 @@
          geometry=static_cast<fps::Module&>(sim.module()).collision();
 @@ -52,5 +53,5 @@
 
-         if(const char* wav=std::getenv("AIVERSE_AUDIO_CAPTURE"))ac.capturePath=wav;
+         if(const char* wav=std::getenv("NEMI_AUDIO_CAPTURE"))ac.capturePath=wav;
          audio.init(ac);std::string bank,error;
 -        if(platform::readContentFile(projectRoot+"/audio.json",bank)||platform::readContentFile("engine/assets/fps_audio.json",bank))if(!audio.loadBank(Json::parse(bank),[](const auto& file,auto& out){return platform::readContentFile(file,out);},&error))std::fprintf(stderr,"FPS audio: %s\n",error.c_str());
 +        if(platform::readContentFile(projectRoot.empty()?"audio.json":projectRoot+"/audio.json",bank)||(platform::readContentFile("engine/fps_audio.json",bank)||platform::readContentFile("engine/assets/fps_audio.json",bank)))if(!audio.loadBank(Json::parse(bank),[](const auto& file,auto& out){return platform::readContentFile(file,out);},&error))std::fprintf(stderr,"FPS audio: %s\n",error.c_str());
@@ -33,21 +33,21 @@
 @@ -232,10 +233,18 @@
 
      try {
-         App app;auto engineRoot=platform::resolveEngineDir(AIVERSE_SOURCE_DIR,argv[0]);
+         App app;auto engineRoot=platform::resolveEngineDir(NEMI_SOURCE_DIR,argv[0]);
 -        std::string project=engineRoot+"/templates/fps_training",connect;
 +        std::string project,connect;
-+#ifndef AIVERSE_PACKAGED_CLIENT
++#ifndef NEMI_PACKAGED_CLIENT
 +        project=engineRoot+"/templates/fps_training";
 +#endif
-         for(int i=1;i<argc;++i){std::string arg=argv[i];if(arg=="--project"&&i+1<argc)project=argv[++i];else if(arg=="--connect"&&i+1<argc)connect=argv[++i];else if(arg=="--listen")app.listen=true;else throw std::runtime_error("usage: aiverse_fps_client --project DIR [--connect udp://host:27100 | --listen]");}
+         for(int i=1;i<argc;++i){std::string arg=argv[i];if(arg=="--project"&&i+1<argc)project=argv[++i];else if(arg=="--connect"&&i+1<argc)connect=argv[++i];else if(arg=="--listen")app.listen=true;else throw std::runtime_error("usage: nemi_fps_client --project DIR [--connect udp://host:27100 | --listen]");}
 -        project=std::filesystem::absolute(project).string();
 +        if(!project.empty())project=std::filesystem::absolute(project).string();
-+        #ifndef AIVERSE_PACKAGED_CLIENT
++        #ifndef NEMI_PACKAGED_CLIENT
          std::filesystem::current_path(engineRoot);
 +#endif
          if(app.listen&&!connect.empty())throw std::runtime_error("choose --listen or --connect");
 -        auto data=fps::readProject([&](const auto& file,auto& text){return platform::readContentFile(project+"/"+file,text);});
-+        platform::AppConfig cfg;cfg.title="AIVERSE FPS";cfg.width=1280;cfg.height=720;
++        platform::AppConfig cfg;cfg.title="Nemi FPS";cfg.width=1280;cfg.height=720;
 +        gfx::Device* device=nullptr;platform::AppCallbacks cb;
 +        cb.init=[&](auto& d){device=&d;
 +        auto data=fps::readProject([&](const auto& file,auto& text){return platform::readContentFile(project.empty()?file:project+"/"+file,text);});
@@ -57,7 +57,7 @@
 
  #endif
          } else {auto conn=net::connectTo(connect);if(!conn)throw std::runtime_error("invalid server address");app.client=std::make_unique<net::authority::Client>(app.rules,app.map,std::move(conn));}
--        platform::AppConfig cfg;cfg.title="AIVERSE FPS";cfg.width=1280;cfg.height=720;
+-        platform::AppConfig cfg;cfg.title="Nemi FPS";cfg.width=1280;cfg.height=720;
 -        gfx::Device* device=nullptr;platform::AppCallbacks cb;
 -        cb.init=[&](auto& d){device=&d;app.init(d);};cb.frame=[&](auto& d,double dt){app.frame(d,dt);};cb.event=[&](const auto& e){app.event(e);};cb.shutdown=[&]{app.shutdown(*device);};
 +app.init(d);};cb.frame=[&](auto& d,double dt){app.frame(d,dt);};cb.event=[&](const auto& e){app.event(e);};cb.shutdown=[&]{app.shutdown(*device);};

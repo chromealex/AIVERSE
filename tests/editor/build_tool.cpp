@@ -8,20 +8,20 @@ int main(int argc, char** argv) {
     namespace fs = std::filesystem;
     const fs::path root = argv[1];
     const fs::path engine = root / "engine";
-    const fs::path editor = root / "custom/Release/AiverseEditor.app/Contents/MacOS";
+    const fs::path editor = root / "custom/Release/NemiEditor.app/Contents/MacOS";
 #if defined(_WIN32)
-    const char* name = "aiversebuild.exe";
+    const char* name = "nemibuild.exe";
 #else
-    const char* name = "aiversebuild";
+    const char* name = "nemibuild";
 #endif
     auto put = [](const fs::path& file) { fs::create_directories(file.parent_path()); std::ofstream(file).put('\n'); };
     auto check = [&](const fs::path& expected) {
-        auto actual = aiverse::editor::findBuildTool(editor.string(), engine.string());
+        auto actual = nemi::editor::findBuildTool(editor.string(), engine.string());
         if (actual != fs::canonical(expected).string()) throw std::runtime_error("Wrong tool: " + actual);
     };
     fs::remove_all(root);
     fs::create_directories(editor);
-    if (aiverse::editor::findBuildTool(editor.string(), engine.string()) != name) return 1;
+    if (nemi::editor::findBuildTool(editor.string(), engine.string()) != name) return 1;
     const auto fallback = engine / "build/macos/Release" / name;
     put(fallback); check(fallback);
     // A directory with the tool's name is not a usable executable.
@@ -33,6 +33,6 @@ int main(int argc, char** argv) {
     put(bundled); check(bundled);
     const auto explicitTool = root / "tools" / name;
     put(explicitTool);
-    if (aiverse::editor::findBuildTool((root / "tools").string(), engine.string()) != fs::canonical(explicitTool).string()) return 1;
+    if (nemi::editor::findBuildTool((root / "tools").string(), engine.string()) != fs::canonical(explicitTool).string()) return 1;
     std::cout << "Build tool discovery passed\n";
 }

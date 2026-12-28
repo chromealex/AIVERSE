@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <algorithm>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 struct StudioTextResourceSlot{
     std::string key,value;
     size_t begin=0,end=0;
@@ -137,4 +137,4 @@ inline std::string studioXmlResourceEscape(const std::string& value){
     }
     return result;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

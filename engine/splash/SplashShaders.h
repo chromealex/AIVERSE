@@ -7,7 +7,7 @@
 #pragma once
 #include "engine/gfx/MetalShaderSource.h"
 
-namespace aiverse::splash::shaders {
+namespace nemi::splash::shaders {
 
 inline const char* kSplashVS = R"(
 layout(std140) uniform U0 { vec4 u_target; };
@@ -30,7 +30,7 @@ out vec4 o_color;
 void main() { o_color = texture(tex0, v_uv) * v_col; }
 )";
 
-inline const char* kSplashMSL = AIVERSE_MSL_SOURCE(R"(
+inline const char* kSplashMSL = NEMI_MSL_SOURCE(R"(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 { float4 target; };
@@ -46,4 +46,4 @@ fragment float4 fs_main(VOut in [[stage_in]], texture2d<float> tex0 [[texture(0)
 }
 )");
 
-} // namespace aiverse::splash::shaders
+} // namespace nemi::splash::shaders

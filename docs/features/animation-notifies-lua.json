@@ -9,7 +9,7 @@
     "engine/view/game/GameViewScript.cpp",
     "tests/animation/view.inc",
     "docs/animation-graphs.md",
-    "skills/gameplay/aiverse-animation-ecs/SKILL.md"
+    "skills/gameplay/nemi-animation-ecs/SKILL.md"
   ],
   "traits": {
     "editable": false,
@@ -19,7 +19,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-animation-ecs"
+      "nemi-animation-ecs"
     ],
     "mcp_tools": [],
     "studio_panels": [],
@@ -52,9 +52,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-animation-ecs documents the notifies route.",
+      "note": "nemi-animation-ecs documents the notifies route.",
       "evidence": [
-        "skills/gameplay/aiverse-animation-ecs/SKILL.md"
+        "skills/gameplay/nemi-animation-ecs/SKILL.md"
       ]
     },
     "mcp": {

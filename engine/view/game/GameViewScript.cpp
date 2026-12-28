@@ -12,7 +12,7 @@
 #include "../../game/ScriptInternal.h"
 #include "../../game/Progression.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace script;
 
 namespace {
@@ -1260,4 +1260,4 @@ bool ViewScripts::send(Simulation& sim, const std::string& id, const Json& args)
     return true;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game

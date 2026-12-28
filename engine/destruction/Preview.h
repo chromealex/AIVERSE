@@ -9,7 +9,7 @@
 #include "engine/sim/Simulation.h"
 #include <memory>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 struct PreviewShot {
     std::string chunk;            // chunk id: direct hit on it, or
@@ -120,4 +120,4 @@ inline Json previewAsset(const Asset& asset, const std::vector<PreviewShot>& sho
     return out;
 }
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

@@ -1,6 +1,6 @@
 ---
 name: meta-clans
-description: Configure persistent friends, invitations, clan roles, donations and shared goals using AIVERSE C++ meta Service.
+description: Configure persistent friends, invitations, clan roles, donations and shared goals using Nemi C++ meta Service.
 ---
 
 1. Read `engine/meta/Service.h` and the friends/clans rows in `docs/meta-service.md`.
@@ -11,8 +11,8 @@ description: Configure persistent friends, invitations, clan roles, donations an
 6. Compose and validate project definitions, then exercise denied invites/kicks, full clan/friend lists, duplicate donations, failed commits and save/reload.
 7. Bind `view` friends/requests/clan/invites to the project's UI. Global reference chat does not become a clan chat just by renaming it; private scope requires Chat authorization in the host.
 
-Server library: `AIVERSE::meta_clans`. Select `clans` in
-`aiverse_add_meta_server(game_meta MODULES ...)`, include `game_meta.h`, and construct
+Server library: `NEMI::meta_clans`. Select `clans` in
+`nemi_add_meta_server(game_meta MODULES ...)`, include `game_meta.h`, and construct
 `Service(kits::game_meta(), config, state, commit, draw)`. Native OBJECT modules use
-`aiverse_native_use_meta(target game_meta)`. Client callers link only `AIVERSE::meta_client`;
+`nemi_native_use_meta(target game_meta)`. Client callers link only `NEMI::meta_client`;
 SQL and private definitions remain server-side. Dependencies: social.

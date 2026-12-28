@@ -30,7 +30,7 @@
 #include <TargetConditionals.h>
 #endif
 
-namespace aiverse::platform {
+namespace nemi::platform {
 #if defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
 bool setPointerLock(bool) { return false; }
 bool pointerLocked() { return false; }
@@ -59,11 +59,11 @@ CaptureRequest captureRequestFromEnv() {
         }
         return s;
     };
-    c.path = get(L"AIVERSE_SCREENSHOT");
-    c.frames = std::atol(get(L"AIVERSE_EXIT_AFTER_FRAMES").c_str());
+    c.path = get(L"NEMI_SCREENSHOT");
+    c.frames = std::atol(get(L"NEMI_EXIT_AFTER_FRAMES").c_str());
 #else
-    if (const char* p = std::getenv("AIVERSE_SCREENSHOT")) c.path = p;
-    if (const char* n = std::getenv("AIVERSE_EXIT_AFTER_FRAMES")) c.frames = std::atol(n);
+    if (const char* p = std::getenv("NEMI_SCREENSHOT")) c.path = p;
+    if (const char* n = std::getenv("NEMI_EXIT_AFTER_FRAMES")) c.frames = std::atol(n);
 #endif
     return c;
 }
@@ -245,7 +245,7 @@ ProtectionStatus& protectState() { static ProtectionStatus s; return s; }
 void reportProtectionError(const std::string& message) {
     std::fprintf(stderr, "[protect] %s\n", message.c_str());
 #if defined(__EMSCRIPTEN__)
-    EM_ASM({ Module.aiverseFatal = UTF8ToString($0); }, message.c_str());
+    EM_ASM({ Module.nemiFatal = UTF8ToString($0); }, message.c_str());
 #endif
 }
 
@@ -292,7 +292,7 @@ bool protectedContentKey(pack::Key& out) {
         tried = true;
         std::string error;
         pack::Key key{};
-        // The activated key is kept only masked, inside aiverse_pack (also serves ContentReader).
+        // The activated key is kept only masked, inside nemi_pack (also serves ContentReader).
         if (activateServerKey(*cfg, key, error)) pack::setActivatedContentKey(key);
         pack::wipeBytes(key.data(), key.size());
         auto& st = protectState();
@@ -352,13 +352,13 @@ bool mountSource(std::unique_ptr<pack::Source> src, const std::string& path) {
     return true;
 }
 
-// Sources: $AIVERSE_CONTENT_SOURCES first (testing, self-hosted mirrors), then game.json
+// Sources: $NEMI_CONTENT_SOURCES first (testing, self-hosted mirrors), then game.json
 // `packaging.sources`, unless the game set its own with setContentSources().
 void initSources() {
     auto& S = state();
     if (S.sourcesSet) return;
     std::vector<std::string> urls;
-    if (const char* env = std::getenv("AIVERSE_CONTENT_SOURCES")) {
+    if (const char* env = std::getenv("NEMI_CONTENT_SOURCES")) {
         std::string e = env;
         for (size_t a = 0; a <= e.size();) {
             size_t b = e.find(';', a);
@@ -575,4 +575,4 @@ bool urlAllowed(const std::string& url) {
 }
 } // namespace detail
 
-} // namespace aiverse::platform
+} // namespace nemi::platform

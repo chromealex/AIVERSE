@@ -7,7 +7,7 @@
 #include <vector>
 
 // Shared helpers for the SPATIUM stage 45 GPU twin fixtures.
-namespace aiverse::spatial::test45 {
+namespace nemi::spatial::test45 {
 inline void require(bool ok,const std::string& why,const gfx::Device& d){
     if(!ok)throw std::runtime_error(why+": "+d.lastError());
 }
@@ -46,4 +46,4 @@ template<class F> void submit(gfx::Device& d,F&& encode){
     require(ok,"encode",d);
     require(d.waitForSubmittedGpuWork()&&d.gpuHealthy(),"GPU completion",d);
 }
-} // namespace aiverse::spatial::test45
+} // namespace nemi::spatial::test45

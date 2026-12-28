@@ -5,7 +5,7 @@
 #include <RmlUi/Core/PropertyDefinition.h>
 #include <RmlUi/Core/Spritesheet.h>
 
-namespace aiverse::ui {
+namespace nemi::ui {
 namespace {
 using namespace patch;
 
@@ -120,4 +120,4 @@ void registerUiPatch() {
     instancer=std::make_unique<PatchInstancer>();
     Rml::Factory::RegisterDecoratorInstancer("patch",instancer.get());
 }
-} // namespace aiverse::ui
+} // namespace nemi::ui

@@ -17,7 +17,7 @@
 #include <iostream>
 #include <string>
 
-namespace aiverse::demo::anatomy_fps {
+namespace nemi::demo::anatomy_fps {
 
 struct SmokeHostHooks {
     gfx::Device& device;
@@ -348,4 +348,4 @@ private:
     bool spiderLimpObserved_ = false;
 };
 
-} // namespace aiverse::demo::anatomy_fps
+} // namespace nemi::demo::anatomy_fps

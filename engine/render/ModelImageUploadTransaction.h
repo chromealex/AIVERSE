@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // A persistent owner, declared on the native render host (not on the
 // temporary staging transaction). It must be drained while gfx::Device
@@ -331,4 +331,4 @@ private:
     bool recycleGraphSlots_=false;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

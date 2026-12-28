@@ -12,7 +12,7 @@
 #include <vector>
 #include <utility>
 
-namespace aiverse::world {
+namespace nemi::world {
 
 struct NereidSpectraFxCue {
     std::string graph; // empty: ignore this event, no hard-coded effect assets
@@ -74,4 +74,4 @@ private:
     std::vector<spectra::Handle> handles_;
 };
 
-} // namespace aiverse::world
+} // namespace nemi::world

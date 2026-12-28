@@ -7,7 +7,7 @@ import sys
 
 def main(build):
     fixture = Path(__file__).with_name('graphical_recovery.py')
-    env = dict(os.environ, AIVERSE_BACKGROUND='1', AIVERSE_AUDIO='off', AIVERSE_SHADOWS='off')
+    env = dict(os.environ, NEMI_BACKGROUND='1', NEMI_AUDIO='off', NEMI_SHADOWS='off')
     failed = []
     for trial in (1, 2):
         for profile in ('direct', 'bad'):

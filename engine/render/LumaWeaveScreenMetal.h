@@ -38,7 +38,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct LumaScreenSettings {
     uint32_t maxPixels=16384;
@@ -115,26 +115,26 @@ public:
         if((backend!=gfx::Backend::Metal && backend!=gfx::Backend::Vulkan) || !dev.supportsCompute() ||
            !dev.supports(gfx::PixelFormat::RGBA16F) || !validate(settings))
             return false;
-        auto direct=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_FULLSCREEN,luma_vk::kDirect,
+        auto direct=dev.createCompute({NEMI_MSL_LUMAWEAVE_FULLSCREEN,luma_vk::kDirect,
                                        "LumaWeave screen direct"});
         if(!direct.valid())return false;
-        auto denoise=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_DENOISE,luma_vk::kDenoise,
+        auto denoise=dev.createCompute({NEMI_MSL_LUMAWEAVE_DENOISE,luma_vk::kDenoise,
                                         "LumaWeave screen denoiser"});
         if(!denoise.valid()){dev.destroyCompute(direct);return false;}
         // Optional PBR shader: failure does not disable existing diffuse path.
-        auto pbr=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR,luma_vk::kDirectPbr,
+        auto pbr=dev.createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR,luma_vk::kDirectPbr,
                                      "LumaWeave screen direct GGX"});
         gfx::ComputeHandle pbrDenoise{};
         if(pbr.valid()) {
-            pbrDenoise=dev.createCompute({AIVERSE_MSL_LUMAWEAVE_DENOISE_PBR,
+            pbrDenoise=dev.createCompute({NEMI_MSL_LUMAWEAVE_DENOISE_PBR,
                 luma_vk::kDenoisePbr,"LumaWeave GGX surface-normal temporal resolve"});
             if(!pbrDenoise.valid()){dev.destroyCompute(pbr);pbr={};}
         }
         dev_=&dev;vulkan_=backend==gfx::Backend::Vulkan;
         // Metal: one queue, tracked resources, command buffers retain what they bind. GPU work therefore
         // runs in submission order and a later frame's dispatch may read the slot an earlier, still
-        // running dispatch writes: the CPU need not wait for it (AIVERSE_LUMA_QUEUE_ORDERED=0: the old wait).
-        {const char* q=std::getenv("AIVERSE_LUMA_QUEUE_ORDERED");queueOrdered_=backend==gfx::Backend::Metal&&!(q&&*q=='0');}direct_=direct;denoise_=denoise;
+        // running dispatch writes: the CPU need not wait for it (NEMI_LUMA_QUEUE_ORDERED=0: the old wait).
+        {const char* q=std::getenv("NEMI_LUMA_QUEUE_ORDERED");queueOrdered_=backend==gfx::Backend::Metal&&!(q&&*q=='0');}direct_=direct;denoise_=denoise;
         pbr_=pbr;pbrDenoise_=pbrDenoise;settings_=settings;
         const uint32_t marker=kMarker;
         marker_=allocate(sizeof marker,&marker);
@@ -517,7 +517,7 @@ public:
         try{
             auto packet=LumaGpuAlphaPacket::build(snapshot);
             if(!packet)return false;
-            if(!pbrAlpha_.valid())pbrAlpha_=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA,
+            if(!pbrAlpha_.valid())pbrAlpha_=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA,
                 luma_vk::kDirectPbrAlpha,"Luma UV-aware checked direct GGX"});
             const auto nodes=uint32_t(packet->logicalNodes());
             if(!pbrAlpha_.valid()||!pagedGeometry_.publishAlpha(*dev_,std::move(*packet)))return false;
@@ -539,7 +539,7 @@ public:
         const GiGpuCasterFrameStamp stamp{dev_->frameSerial(),dev_->gpuSubmissionFence(),sceneToken,revision};
         if(!stamp.valid())return false;
         try{
-            if(!pbrRelief_.valid())pbrRelief_=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF,
+            if(!pbrRelief_.valid())pbrRelief_=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF,
                 luma_vk::kDirectPbrRelief,"Luma ALR2 checked direct GGX"});
             if(!pbrRelief_.valid())return false;
             auto packet=LumaGpuReliefPacket::build(*dev_,snapshot,bindings);
@@ -911,7 +911,7 @@ private:
         if(handle.valid())return true;
         if(!pbrAvailable()||(status&&!gpuCasterGeometrySupported()))return false;
         handle=dev_->createCompute({
-            status?AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS:AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF,
+            status?NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS:NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF,
             status?luma_vk::kDirectPbrTerrainReliefStatus:luma_vk::kDirectPbrTerrainRelief,
             status?"Luma ALR3 status-gated direct GGX":"Luma ALR3 checked direct GGX"});
         return handle.valid();
@@ -919,14 +919,14 @@ private:
     bool ensureReliefCasterPipeline(){
         if(pbrReliefCaster_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
-        pbrReliefCaster_=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS,
+        pbrReliefCaster_=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS,
             luma_vk::kDirectPbrReliefStatus,"Luma ALR2 status-gated direct GGX"});
         return pbrReliefCaster_.valid();
     }
     bool ensureAlphaCasterPipeline(){
         if(pbrAlphaCaster_.valid())return true;
         if(!gpuCasterGeometrySupported())return false;
-        pbrAlphaCaster_=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS,
+        pbrAlphaCaster_=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS,
             luma_vk::kDirectPbrAlphaStatus,"Luma UV-aware status-gated direct GGX"});
         return pbrAlphaCaster_.valid();
     }
@@ -937,7 +937,7 @@ private:
                                       "Luma GPU caster expansion",gfx::VulkanComputeLayout::BufferPushConstants});
         const auto refit=dev_->createCompute({kGiGpuCasterRefitMsl,kGiGpuCasterRefitGlsl,
                                             "Luma GPU caster refit",gfx::VulkanComputeLayout::BufferPushConstants});
-        const auto pbr=dev_->createCompute({AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS,luma_vk::kDirectPbrStatus,
+        const auto pbr=dev_->createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_STATUS,luma_vk::kDirectPbrStatus,
                                             "Luma GPU status-gated direct GGX"});
         if(!expand.valid()||!refit.valid()||!pbr.valid()){
             for(auto h:{expand,refit,pbr})if(h.valid())dev_->destroyCompute(h);
@@ -1071,4 +1071,4 @@ private:
     mutable LumaWeaveGraphicsUseGate graphicsReaders_;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

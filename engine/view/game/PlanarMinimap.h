@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::game::minimap {
+namespace nemi::game::minimap {
 
 constexpr int kTargetSide = 192;  // image pixels on the longer map side
 
@@ -27,7 +27,7 @@ inline uint32_t darken(uint32_t c, int num, int den) {
 // Map "minimap" over game.json "minimap": "bounds" (camera | [left, top, right, bottom]) and
 // "cameraFrame" (frustum | rectangle). Throws with an author-facing message on invalid data.
 struct Layout {
-    ::aiverse::view::MapProjection bounds;
+    ::nemi::view::MapProjection bounds;
     bool rectangle = false;
 };
 inline Layout resolveLayout(const Json& map, const Json& manifest, int gridW, int gridH) {
@@ -65,7 +65,7 @@ inline Layout resolveLayout(const Json& map, const Json& manifest, int gridW, in
 struct Raster {
     int width = 0, height = 0, gridW = 0, gridH = 0;
     float cellsPerPixel = 1;
-    ::aiverse::view::MapProjection bounds;
+    ::nemi::view::MapProjection bounds;
     bool rectangle = false;
     std::vector<uint32_t> base;
 };
@@ -174,7 +174,7 @@ inline void rasterize(const Raster& raster, const MapGrid& grid, const Rules& ru
         }
     if (viewQuad) { // camera footprint in the same projection as pointer input
         const auto& q = *viewQuad;
-        const auto rectangle = ::aiverse::view::MapProjection::rectangularFrame(q);
+        const auto rectangle = ::nemi::view::MapProjection::rectangularFrame(q);
         for (int k = 0; k < 4; ++k) {
             const render::float3 a = raster.rectangle ? rectangle[size_t(k)] : q[k];
             const render::float3 b = raster.rectangle ? rectangle[size_t((k + 1) % 4)] : q[(k + 1) % 4];
@@ -193,4 +193,4 @@ inline void rasterize(const Raster& raster, const MapGrid& grid, const Rules& ru
     }
 }
 
-} // namespace aiverse::game::minimap
+} // namespace nemi::game::minimap

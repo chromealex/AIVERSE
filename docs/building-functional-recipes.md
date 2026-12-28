@@ -36,12 +36,12 @@ File: engine/assets/building-recipes/multiuse-open.json
 Change only the --style input (scifi vs modern): the structure functionality
 and actual aperture/collision geometry remain identical. The appearance changes.
 
-    ./build/buildings-qa/aiverse_building_export \
+    ./build/buildings-qa/nemi_building_export \
       --style engine/assets/building-styles/scifi.json \
       --recipe engine/assets/building-recipes/multiuse-open.json \
       --out build/buildings-qa/scifi-multiuse.glb
 
-    ./build/buildings-qa/aiverse_building_export \
+    ./build/buildings-qa/nemi_building_export \
       --style engine/assets/building-styles/modern.json \
       --recipe engine/assets/building-recipes/multiuse-open.json \
       --out build/buildings-qa/modern-multiuse.glb
@@ -137,7 +137,7 @@ Run in the isolated Mac worktree after fetch/switch:
       -o build/buildings-qa/building_feature_tests
     ./build/buildings-qa/building_feature_tests .
     python3 tools/buildings/qa_batch_20.py --compile --allow-failures
-    ./build/buildings-qa/aiverse_building_export \
+    ./build/buildings-qa/nemi_building_export \
       --style engine/assets/building-styles/scifi.json \
       --recipe engine/assets/building-recipes/two-floor-workshop.json \
       --out build/buildings-qa/two-floor-workshop.glb
@@ -189,7 +189,7 @@ all graph connections/sockets without depending on Studio/renderer/genre.
 
 ### On the Mac
 
-    cd ~/Projects/AIVERSE-buildings-qa
+    cd ~/Projects/Nemi-buildings-qa
     git fetch origin feature/aiv20261123_building-grammar
     git status --short
     git switch --detach origin/feature/aiv20261123_building-grammar
@@ -199,7 +199,7 @@ all graph connections/sockets without depending on Studio/renderer/genre.
       -o build/buildings-qa/building_structure_graph_tests
     ./build/buildings-qa/building_structure_graph_tests
     python3 tools/buildings/qa_batch_20.py --compile --allow-failures
-    ./build/buildings-qa/aiverse_building_export \
+    ./build/buildings-qa/nemi_building_export \
       --style engine/assets/building-styles/scifi.json \
       --recipe engine/assets/building-recipes/vertical-circulation.json \
       --out build/buildings-qa/vertical-circulation.glb
@@ -438,7 +438,7 @@ Doors, small and large gates, the sliding roof and windows marked
 `"operable": true` are runtime modules of `BuildingWorldRuntime`. The
 recipe `open` value is only their pose at spawn. Example recipe:
 `engine/assets/building-recipes/functional-modules.json`. Skill:
-`skills/world/aiverse-building-modules/SKILL.md`.
+`skills/world/nemi-building-modules/SKILL.md`.
 
 State. The persistent ECS resource `BuildingEcsSceneCollection`
 (schema "building.scenes" v2) holds, per socket, the committed position
@@ -491,4 +491,4 @@ timeline, events, live view), and the "Operable sash" checkbox for windows.
 
 Tests: `building_functional_modules` (tests/building_modules_test.cpp),
 `tools/mcp/test_building_modules_stdio.py`; captures:
-`aiverse_building_modules_capture <engine> <out>` (headless Renderer3D, CPU device).
+`nemi_building_modules_capture <engine> <out>` (headless Renderer3D, CPU device).

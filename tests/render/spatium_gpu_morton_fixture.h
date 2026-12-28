@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::spatial::test {
+namespace nemi::spatial::test {
 inline void mortonRequire(bool ok,const char* why,const gfx::Device& d) {
     if(!ok)throw std::runtime_error(std::string(why)+": "+d.lastError());
 }
@@ -166,4 +166,4 @@ inline void runMorton(gfx::Device& d) {
     runMortonVariant(d,false);
     runMortonVariant(d,true);
 }
-} // namespace aiverse::spatial::test
+} // namespace nemi::spatial::test

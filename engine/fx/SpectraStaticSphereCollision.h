@@ -3,7 +3,7 @@
 #pragma once
 #include "engine/render/Math3D.h"
 #include <cmath>
-namespace aiverse::fx {
+namespace nemi::fx {
 inline bool resolveStaticSphere(render::float3 from,render::float3& to,
         render::float3& velocity,render::float3 center,float radius,
         float bounce,float dampen) {

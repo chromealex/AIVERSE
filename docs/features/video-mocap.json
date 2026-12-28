@@ -73,7 +73,7 @@
     "engine/animation/capture/PoseSolver.h",
     "engine/animation/capture/TrackCleanup.h",
     "engine/compute/ComputeTwinCatalog.h",
-    "skills/gameplay/aiverse-motionweave/SKILL.md",
+    "skills/gameplay/nemi-motionweave/SKILL.md",
     "tests/animation/video_mocap_core.cpp",
     "tests/animation/video_mocap_estimate.cpp",
     "tests/animation/video_mocap_face.cpp",
@@ -171,7 +171,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Section 'Video mocap' in skills/gameplay/aiverse-motionweave/SKILL.md: headers, mocap_* operations, workflow import/estimate -> process -> solve, rules (no invented joints, project's own models).",
+      "note": "Section 'Video mocap' in skills/gameplay/nemi-motionweave/SKILL.md: headers, mocap_* operations, workflow import/estimate -> process -> solve, rules (no invented joints, project's own models).",
       "evidence": [
         "docs/evidence/video-mocap-c12-file-mac.json",
         "docs/evidence/video-mocap-c8-merged-linux.json"
@@ -179,7 +179,7 @@
     },
     "mcp": {
       "status": "pass",
-      "note": "Windows x64 verified includeHands, automatic finger solving, body-only opt-out and revision handling over stdio. C8: mocap_estimators, mocap_list, mocap_import, mocap_estimate, mocap_get, mocap_process, mocap_solve registered in the Workspace (MCP + Studio) only with -DAIVERSE_VIDEO_MOCAP=ON; animation_video_mocap_ops runs them end to end through the aiverse_modeling CLI, animation_video_mocap_flag_off checks aiversemcp lists no mocap_* tool when OFF.",
+      "note": "Windows x64 verified includeHands, automatic finger solving, body-only opt-out and revision handling over stdio. C8: mocap_estimators, mocap_list, mocap_import, mocap_estimate, mocap_get, mocap_process, mocap_solve registered in the Workspace (MCP + Studio) only with -DNEMI_VIDEO_MOCAP=ON; animation_video_mocap_ops runs them end to end through the nemi_modeling CLI, animation_video_mocap_flag_off checks nemimcp lists no mocap_* tool when OFF.",
       "evidence": [
         "docs/evidence/mimic-fingers-windows-1219.json",
         "docs/evidence/video-mocap-c12-file-mac.json",
@@ -267,7 +267,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "All mocap_* operations run headless (aiverse_modeling CLI, no window, no GPU needed).",
+      "note": "All mocap_* operations run headless (nemi_modeling CLI, no window, no GPU needed).",
       "evidence": [
         "docs/evidence/video-mocap-c12-file-mac.json",
         "docs/evidence/video-mocap-c8-merged-linux.json"
@@ -353,7 +353,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "User guide docs/video-mocap.md (pipeline, Studio window, MCP operations, MediaPipe sidecar, footage advice, limits); area section in docs/agents/motionweave.md; skill section in aiverse-motionweave.",
+      "note": "User guide docs/video-mocap.md (pipeline, Studio window, MCP operations, MediaPipe sidecar, footage advice, limits); area section in docs/agents/motionweave.md; skill section in nemi-motionweave.",
       "evidence": [
         "docs/video-mocap.md",
         "docs/evidence/video-mocap-c10-merged-linux.json"
@@ -372,7 +372,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-motionweave"
+      "nemi-motionweave"
     ],
     "mcp_tools": [
       "mocap_estimate",

@@ -1,5 +1,5 @@
 #pragma once
-// AIVERSE mesh-fracture: deterministic 2D radial glass shatter (via SPATIUM Delaunay2)
+// Nemi mesh-fracture: deterministic 2D radial glass shatter (via SPATIUM Delaunay2)
 // and 3D volumetric Voronoi fracture (via SPATIUM DelaunayTetrahedralization + MeshPlaneSlicer).
 // Zero dependency on engine/render.
 // GPU-TWIN: exempt — sequential PCG32 site/Delaunay construction and CPU mesh shard assembly (single-shot/async prop fracture; per-cell Voronoi clipping tracked as future GPU-twin candidate after stage profiling).
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::geometry::fracture {
+namespace nemi::geometry::fracture {
 
 namespace voronoi_detail {
 
@@ -542,4 +542,4 @@ inline VoronoiFractureResult fractureMeshVoronoi(const SplitMesh& input,
     return result;
 }
 
-} // namespace aiverse::geometry::fracture
+} // namespace nemi::geometry::fracture

@@ -2,7 +2,7 @@
 #include "LumaWeaveSdfClipmap.h"
 #include <optional>
 #include <limits>
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 struct SdfJob { SdfBrickKey key; uint64_t ticket{},geometryRevision{}; };
 class SdfJobs {
  struct Entry {uint64_t ticket{},revision{};double priority{};bool running{},ready{};};

@@ -2,7 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::game {
+namespace nemi::game {
 // Independent extensions of the archive checksum. Live state uses every bit.
 inline constexpr uint32_t kHashCadence = 1u;
 inline constexpr uint32_t kHashRegionsAndZones = 2u;

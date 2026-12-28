@@ -5,11 +5,11 @@
 #include <memory>
 #include <stdexcept>
 
-using namespace aiverse;
-namespace m=aiverse::lib::mechanics;
+using namespace nemi;
+namespace m=nemi::lib::mechanics;
 
 // Fixture-owned field layouts. No built-in game schema is changed.
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 void io(Archive& a,HitPointsComponent& hp){a(hp.current,hp.maximum);}
 void io(Archive& a,LocomotionParametersComponent& p) {
     auto& v=p.value;

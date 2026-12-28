@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::terraweave::caverns {
+namespace nemi::terraweave::caverns {
 
 enum class CaveStampMode : uint8_t { Carve=0, Fill=1 };
 struct CaveSphereStamp {
@@ -83,4 +83,4 @@ inline CaveMesh generateCaveSnapshotMesh(const CaveVolumeSnapshot& snapshot,
     return generateCaveMeshSampled(snapshot.settings,key,resolution,spacingCm,
         [&snapshot](PointCm p){return caveSnapshotFieldCm(snapshot,p);});
 }
-} // namespace aiverse::terraweave::caverns
+} // namespace nemi::terraweave::caverns

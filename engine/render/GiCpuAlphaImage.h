@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum class GiCpuAlphaFilter : uint8_t {Nearest,Linear,Trilinear};
 struct GiCpuAlphaLevel {
     uint32_t width=0,height=0;
@@ -14,4 +14,4 @@ struct GiCpuAlphaImage {
     bool repeatU=false,repeatV=false;
     std::vector<GiCpuAlphaLevel> levels;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

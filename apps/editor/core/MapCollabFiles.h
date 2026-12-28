@@ -16,7 +16,7 @@
 #include <utility>
 #include "engine/data/Json.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 
 class CollabProjectFiles {
 public:
@@ -78,4 +78,4 @@ private:
     uint64_t revision_ = 0;
 };
 
-} // namespace aiverse::editor
+} // namespace nemi::editor

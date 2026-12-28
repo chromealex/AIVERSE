@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 inline constexpr size_t incrementalKeyBudget=1024u*1024u;
 struct IncrementalNodeKey {
     std::string source;
@@ -47,4 +47,4 @@ inline std::vector<bool> incrementalDirty(const std::vector<IncrementalNodeKey>&
     }
     return dirty;
 }
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

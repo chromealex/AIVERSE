@@ -1,4 +1,4 @@
-// AIVerse InputFlow · voice. Spoken commands become ordinary InputFlow controls.
+// Nemi InputFlow · voice. Spoken commands become ordinary InputFlow controls.
 //
 // A platform speech recognizer (OS service, browser, phone) delivers text; this header never records audio. A
 // VoiceGrammar matches the final transcript against registered commands with slots ("use {qty:number} {item:text}")
@@ -18,7 +18,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::lib::gameplay::enhanced {
+namespace nemi::lib::gameplay::enhanced {
 
 // Lower-case ASCII and Cyrillic (UTF-8), ё → е, every non-letter/digit becomes a single space.
 inline std::string normalizeSpeech(std::string_view in) {
@@ -227,4 +227,4 @@ private:
     std::map<int, VoiceMatch> last_;
 };
 
-} // namespace aiverse::lib::gameplay::enhanced
+} // namespace nemi::lib::gameplay::enhanced

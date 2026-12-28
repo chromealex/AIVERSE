@@ -1,6 +1,6 @@
 #include "engine/view/ActorAnimationEvents.h"
 #include <cassert>
-using namespace aiverse::actor::view;
+using namespace nemi::actor::view;
 int main() {
     ReplicatedAnimationActions actions;
     auto t=actions.observe({50,1,8,0,100});

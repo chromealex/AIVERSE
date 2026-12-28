@@ -4,7 +4,7 @@
 
 #include <algorithm>
 
-namespace aiverse::voice {
+namespace nemi::voice {
 
 VoiceEncoder::VoiceEncoder(EncoderSettings s) {
     int err = 0;
@@ -65,4 +65,4 @@ void VoiceDecoder::conceal(std::span<float> out) {
         std::fill(out.begin(), out.end(), 0.f);
 }
 
-} // namespace aiverse::voice
+} // namespace nemi::voice

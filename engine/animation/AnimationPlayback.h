@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 
 struct AnimationNotifyKey {
     float time = 0; // seconds in clip
@@ -142,4 +142,4 @@ inline std::optional<RootMotionTransform> extractClipRootDelta(
     if (!a || !b) return std::nullopt;
     return composeRoot(inverseRoot(*a),*b);
 }
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

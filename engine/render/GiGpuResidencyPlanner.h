@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GiGpuResidencyPlan {
     std::shared_ptr<const GiChunkedGeometrySnapshot> selected;
@@ -93,4 +93,4 @@ public:
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

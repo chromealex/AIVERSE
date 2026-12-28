@@ -14,7 +14,7 @@
 #include "../../engine/core/Fixed.h"
 #include "../../engine/data/Json.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct Rules;
 
@@ -117,4 +117,4 @@ void loadRaidRules(Rules& r, const Json& j);
 // Throws readable errors (the editor validates maps with it).
 RaidRules raidRulesForMap(const Rules& r, const Json& map);
 
-} // namespace aiverse::game
+} // namespace nemi::game

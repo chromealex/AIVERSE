@@ -5,12 +5,12 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool readContentFile(const std::string&,std::string&){return false;}
 }
 
 int main() {
-    using namespace aiverse;
+    using namespace nemi;
     render::Model model;
     model.path="models/unit.glb";
     model.materials.resize(2);
@@ -38,16 +38,16 @@ int main() {
     std::vector<std::string> warnings;
     auto warn=[&](const std::string& msg){warnings.push_back(msg);};
     auto choice=view::AppearanceChoiceAuthoring::resolve(model,rules,warn);
-    AIVERSE_TEST_CHECK(choice.materialLayers.size()==2);
-    AIVERSE_TEST_CHECK(choice.materialLayers[0].size()==1);
-    AIVERSE_TEST_CHECK(choice.materialLayers[1].size()==2);
-    AIVERSE_TEST_CHECK(choice.extraMaterials.size()==1);
-    AIVERSE_TEST_CHECK(choice.extraMaterials[0].name=="glow");
-    AIVERSE_TEST_CHECK(choice.nodeMaterial.size()==3);
-    AIVERSE_TEST_CHECK(choice.nodeMaterial[0]==-1);
-    AIVERSE_TEST_CHECK(choice.nodeMaterial[1]==2 && choice.nodeMaterial[2]==2);
-    AIVERSE_TEST_CHECK(choice.variant==-1);
-    AIVERSE_TEST_CHECK(warnings.size()==1); // unmatched authored node pattern
+    NEMI_TEST_CHECK(choice.materialLayers.size()==2);
+    NEMI_TEST_CHECK(choice.materialLayers[0].size()==1);
+    NEMI_TEST_CHECK(choice.materialLayers[1].size()==2);
+    NEMI_TEST_CHECK(choice.extraMaterials.size()==1);
+    NEMI_TEST_CHECK(choice.extraMaterials[0].name=="glow");
+    NEMI_TEST_CHECK(choice.nodeMaterial.size()==3);
+    NEMI_TEST_CHECK(choice.nodeMaterial[0]==-1);
+    NEMI_TEST_CHECK(choice.nodeMaterial[1]==2 && choice.nodeMaterial[2]==2);
+    NEMI_TEST_CHECK(choice.variant==-1);
+    NEMI_TEST_CHECK(warnings.size()==1); // unmatched authored node pattern
 
     view::AppearanceAssetRegistry assets;
     view::AppearanceAssetRegistry::Request request;
@@ -56,20 +56,20 @@ int main() {
     request.materialLibrary=library;
     request.sources={"assets/looks.json"};
     std::string error;
-    AIVERSE_TEST_CHECK(assets.publish("unit",request,{},warn,&error));
+    NEMI_TEST_CHECK(assets.publish("unit",request,{},warn,&error));
     const auto first=assets.find("unit");
-    AIVERSE_TEST_CHECK(first && first->materials.size()==3);
-    AIVERSE_TEST_CHECK(first->materials[0].roughness==0.8f);
-    AIVERSE_TEST_CHECK(first->materials[1].roughness==0.3f);
-    AIVERSE_TEST_CHECK(first->materials[1].metallic==0.5f);
-    AIVERSE_TEST_CHECK(first->materials[2].emissiveStrength==3.f);
-    AIVERSE_TEST_CHECK(first->nodeMaterial[1]==2 && first->nodeMaterial[2]==2);
-    AIVERSE_TEST_CHECK(first->generation==0);
+    NEMI_TEST_CHECK(first && first->materials.size()==3);
+    NEMI_TEST_CHECK(first->materials[0].roughness==0.8f);
+    NEMI_TEST_CHECK(first->materials[1].roughness==0.3f);
+    NEMI_TEST_CHECK(first->materials[1].metallic==0.5f);
+    NEMI_TEST_CHECK(first->materials[2].emissiveStrength==3.f);
+    NEMI_TEST_CHECK(first->nodeMaterial[1]==2 && first->nodeMaterial[2]==2);
+    NEMI_TEST_CHECK(first->generation==0);
 
     view::Object packet;
-    AIVERSE_TEST_CHECK(first->packet(render::mat4{},packet));
-    AIVERSE_TEST_CHECK(packet.draw.materials==&first->materials);
-    AIVERSE_TEST_CHECK(packet.draw.nodeMaterial==&first->nodeMaterial);
+    NEMI_TEST_CHECK(first->packet(render::mat4{},packet));
+    NEMI_TEST_CHECK(packet.draw.materials==&first->materials);
+    NEMI_TEST_CHECK(packet.draw.nodeMaterial==&first->nodeMaterial);
 
     // Unchanged graph inputs are allowed to keep playback generation across
     // a material-only update; Model reimports invalidate source identity.
@@ -78,19 +78,19 @@ int main() {
         "output":"bind"
     })");
     request.sourceId=17;
-    AIVERSE_TEST_CHECK(assets.publish("unit",request,{},warn,&error));
+    NEMI_TEST_CHECK(assets.publish("unit",request,{},warn,&error));
     const auto animated=assets.find("unit");
-    AIVERSE_TEST_CHECK(animated && animated->graph && animated->generation>0);
+    NEMI_TEST_CHECK(animated && animated->graph && animated->generation>0);
     const auto originalGeneration=animated->generation;
-    AIVERSE_TEST_CHECK(assets.invalidateSources({"assets/looks.json"})==1);
-    AIVERSE_TEST_CHECK(assets.publish("unit",request,{},warn,&error));
-    AIVERSE_TEST_CHECK(assets.find("unit")->generation==originalGeneration);
+    NEMI_TEST_CHECK(assets.invalidateSources({"assets/looks.json"})==1);
+    NEMI_TEST_CHECK(assets.publish("unit",request,{},warn,&error));
+    NEMI_TEST_CHECK(assets.find("unit")->generation==originalGeneration);
     request.modelRevision=1; // same Model address, changed underlying import
-    AIVERSE_TEST_CHECK(assets.publish("unit",request,{},warn,&error));
-    AIVERSE_TEST_CHECK(assets.find("unit")->generation>originalGeneration);
+    NEMI_TEST_CHECK(assets.publish("unit",request,{},warn,&error));
+    NEMI_TEST_CHECK(assets.find("unit")->generation>originalGeneration);
     const auto gen=assets.find("unit")->generation;
-    AIVERSE_TEST_CHECK(assets.invalidateSources({"models/unit.glb"})==1);
-    AIVERSE_TEST_CHECK(assets.publish("unit",request,{},warn,&error));
-    AIVERSE_TEST_CHECK(assets.find("unit")->generation>gen);
-    AIVERSE_TEST_CHECK(assets.find("unit")->model==&model);
+    NEMI_TEST_CHECK(assets.invalidateSources({"models/unit.glb"})==1);
+    NEMI_TEST_CHECK(assets.publish("unit",request,{},warn,&error));
+    NEMI_TEST_CHECK(assets.find("unit")->generation>gen);
+    NEMI_TEST_CHECK(assets.find("unit")->model==&model);
 }

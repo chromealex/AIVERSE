@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 
 struct BuildingFeatureAnchor {
     BuildingFeatureKind kind = BuildingFeatureKind::PersonnelDoor;
@@ -344,4 +344,4 @@ inline void generateFunctionalBuildingVisualLods(
     }
 }
 
-} // namespace aiverse::lib::systems
+} // namespace nemi::lib::systems

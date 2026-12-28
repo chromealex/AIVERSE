@@ -6,7 +6,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
-namespace aiverse::lib::animation {
+namespace nemi::lib::animation {
 struct AnimationActionFrame {
     uint64_t revision=0,generation=0;
     std::map<std::string,uint64_t> counters;
@@ -54,4 +54,4 @@ private:
     AnimationActionFrame last_;
     bool ready_=false;
 };
-} // namespace aiverse::lib::animation
+} // namespace nemi::lib::animation

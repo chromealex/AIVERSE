@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct HumanSkin {
     std::array<float,3> melaninColor{0.52f,0.34f,0.25f}; // linear RGB
@@ -70,4 +70,4 @@ struct HumanDNA {
     static HumanDNA fromJson(const Json& source);
     static HumanDNA preset(std::string_view id); // neutral, warm, cool, stylized
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

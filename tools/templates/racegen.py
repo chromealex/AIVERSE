@@ -15,7 +15,7 @@ half circles; racers drive up the right straight (+Z) first; the finish line lie
 import argparse, json, math, os
 import os
 # Sample games live in the package catalog: these generators edit the installed copies
-# (tools/pkg/fetch_templates.py, AIVERSE_TEMPLATES_DIR); republish the package afterwards.
+# (tools/pkg/fetch_templates.py, NEMI_TEMPLATES_DIR); republish the package afterwards.
 import sys as _sys
 _sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'pkg'))
 from fetch_templates import default_dir as _templates_dir  # noqa: E402

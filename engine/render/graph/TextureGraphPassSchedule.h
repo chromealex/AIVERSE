@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace aiverse::render::texture_graph::gpu {
+namespace nemi::render::texture_graph::gpu {
 struct ScheduledPass {
     size_t pipeline=0, output=0;
     std::vector<size_t> inputs;
@@ -55,4 +55,4 @@ PassEncodeResult encodePassSchedule(const PassSchedule& schedule,size_t budget,E
     result.complete=true;
     return result;
 }
-} // namespace aiverse::render::texture_graph::gpu
+} // namespace nemi::render::texture_graph::gpu

@@ -12,7 +12,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GiGpuPatchRange { size_t first=0, count=0; };
 struct GiGpuPatchPlan {
@@ -80,4 +80,4 @@ GiGpuPatchPlan giGpuPlanSparsePatch(const std::vector<T>& previous,
     return plan;
 }
 
-} // namespace aiverse::render
+} // namespace nemi::render

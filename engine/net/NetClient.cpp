@@ -4,7 +4,7 @@
 #include "../data/Json.h"
 #include "../sim/Replay.h"
 
-namespace aiverse::net {
+namespace nemi::net {
 
 static constexpr uint64_t kPingIntervalMs = 2000;
 
@@ -446,4 +446,4 @@ void NetClient::leaveMatch() {
     leaveRoom();
 }
 
-} // namespace aiverse::net
+} // namespace nemi::net

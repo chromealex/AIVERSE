@@ -7,8 +7,8 @@
 #include <iostream>
 #include <stdexcept>
 #include <vector>
-using namespace aiverse;
-namespace nw=aiverse::lib::nereid;
+using namespace nemi;
+namespace nw=nemi::lib::nereid;
 
 static uint64_t sampleSignature(const nw::WaterSample& s) {
     return (s.found ? s.body.packed() : uint64_t(0)) ^

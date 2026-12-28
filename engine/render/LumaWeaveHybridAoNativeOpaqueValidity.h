@@ -2,7 +2,7 @@
 #include "LumaWeaveHybridAoGpuBuild.h"
 #include <array>
 
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // Global conjunction over EVERY staged triangle. No atomics, no CPU
 // readback, no uninitialized flags. Each invocation reduces up to 128
 // words; distinct fenced buffers ping-pong until exactly one word remains.

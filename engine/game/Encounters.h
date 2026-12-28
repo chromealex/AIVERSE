@@ -1,6 +1,6 @@
 // Boss encounters in the unit simulation: rules "encounters" (docs/encounters.md, docs/game-format.md § Boss encounters).
 //
-// Glue between the `boss-encounters` library package (libraries/include/aiverselib/mechanics: Telegraphs, StatusEffects,
+// Glue between the `boss-encounters` library package (libraries/include/nemilib/mechanics: Telegraphs, StatusEffects,
 // BossEncounter, BossSchedule, MobBehaviour) and real units: the library makes the decisions (which attack, which
 // phase, when adds come, where a mob goes, who a telegraph strikes on which tick), this file owns the bodies.
 //  - attacks: telegraphed ground areas (circle / cone / line / ring, windup -> active -> recovery). Bosses, mobs, unit
@@ -29,13 +29,13 @@
 #include "../core/Fixed.h"
 #include "../data/Json.h"
 
-namespace aiverse { class Simulation; class Hasher; class Archive; }
+namespace nemi { class Simulation; class Hasher; class Archive; }
 
-namespace aiverse::game {
+namespace nemi::game {
 
 class GameCore;
 struct Rules;
-namespace lg = aiverse::lib::mechanics;
+namespace lg = nemi::lib::mechanics;
 
 // What an encounter status looks like (status markers); derived from the rules status: stun / root flags, a speed
 // multiplier below 1, positive tick damage.
@@ -176,4 +176,4 @@ bool encWavesAllowed(Simulation& sim, uint8_t player);   // schedule and pacing 
 bool encRequestWaveRest(Simulation& sim, uint8_t player, uint32_t duration);
 bool encWaveChallengeAllowed(Simulation& sim, uint8_t player);
 
-} // namespace aiverse::game
+} // namespace nemi::game

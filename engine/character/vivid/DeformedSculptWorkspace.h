@@ -6,7 +6,7 @@
 #include "SculptSkinningPlan.h"
 #include "SculptGpuPickContract.h"
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 class DeformedSculptWorkspace final {
     const render::Model* model_ = nullptr; // identity only; never dereferenced
@@ -113,4 +113,4 @@ public:
                          sourceVertexCount,sourceVertexIds);
     }
 };
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

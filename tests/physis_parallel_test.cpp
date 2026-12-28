@@ -13,8 +13,8 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse;
-using namespace aiverse::physis;
+using namespace nemi;
+using namespace nemi::physis;
 namespace {
 int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("PHYSIS PARALLEL FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++failures; } } while (0)

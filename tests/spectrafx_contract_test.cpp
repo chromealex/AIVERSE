@@ -18,8 +18,8 @@
 #include "engine/fx/SpectraFxGpuEmitterLibrary.h"
 #include "engine/fx/SpectraGpuCueBridge.h"
 
-using namespace aiverse;
-using namespace aiverse::fx;
+using namespace nemi;
+using namespace nemi::fx;
 
 namespace {
 int failures=0;
@@ -403,9 +403,9 @@ int main() {
     {
         // GpuCueBridge keeps cues the pool rejected (per-frame burst budget)
         // for the next flush instead of losing them; bounded retries.
-        aiverse::spectra::PoolWorldBudgets poolBudgets;
+        nemi::spectra::PoolWorldBudgets poolBudgets;
         poolBudgets.maxBurstsPerFrame=2;
-        aiverse::spectra::GpuPoolWorld pool;
+        nemi::spectra::GpuPoolWorld pool;
         expect(pool.init(nullptr,poolBudgets),"headless CPU pool world");
         const Json graph=Json::parse(R"JSON({"version":1,"nodes":[
             {"id":"spawn","type":"Spawn","properties":{"burst":1}},
@@ -415,9 +415,9 @@ int main() {
             "links":[{"from":"spawn","to":"initialize"},{"from":"initialize","to":"update"},
                      {"from":"update","to":"sprite"}],"outputs":["sprite"]})JSON");
         expect(pool.defineGraph("spark",graph),"pooled CPU effect defined");
-        aiverse::spectra::GpuCueBridge bridge(pool);
+        nemi::spectra::GpuCueBridge bridge(pool);
         expect(bridge.bind(1,"spark"),"cue kind bound");
-        std::vector<aiverse::spectra::GpuCueEvent> events(5);
+        std::vector<nemi::spectra::GpuCueEvent> events(5);
         for(auto& e:events) e.kind=1;
         expect(bridge.accept(1,events) && bridge.stats().queued==5,"five cues queued");
         SpectraFxView poolView;
@@ -437,9 +437,9 @@ int main() {
         expect(bridge.stats().deferredByWorld>0,"deferrals are reported");
         // A cue rejected every frame is dropped after bounded attempts.
         expect(bridge.bind(2,"missing_effect"),"bind unknown pooled effect");
-        std::vector<aiverse::spectra::GpuCueEvent> bad(1);bad[0].kind=2;
+        std::vector<nemi::spectra::GpuCueEvent> bad(1);bad[0].kind=2;
         expect(bridge.accept(2,bad),"bad cue queued");
-        for(int frame=0;frame<aiverse::spectra::GpuCueBridge::kMaxFlushAttempts;++frame) {
+        for(int frame=0;frame<nemi::spectra::GpuCueBridge::kMaxFlushAttempts;++frame) {
             expect(pool.beginPresentationFrame(poolView),"pool frame begins");
             bridge.flush();
             pool.step(1.0f/60);pool.endPresentationFrame();

@@ -1,4 +1,4 @@
-// VIVID opt-in GPU sparse morph execution using the existing AIVERSE gfx::Device.
+// VIVID opt-in GPU sparse morph execution using the existing Nemi gfx::Device.
 // Platform-neutral owner of RHI compute resources; no direct Metal/Vulkan calls.
 #pragma once
 #include "SparseMorph.h"
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::vivid {
+namespace nemi::vivid {
 
 struct alignas(16) GpuMorphVertex {
     float position[4] = {};
@@ -78,4 +78,4 @@ private:
     std::string error_;
 };
 
-} // namespace aiverse::vivid
+} // namespace nemi::vivid

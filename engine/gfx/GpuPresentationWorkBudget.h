@@ -1,7 +1,7 @@
 #pragma once
 #include <cstdint>
 
-namespace aiverse::gfx {
+namespace nemi::gfx {
 
 // Owner-thread, per-Device admission for optional presentation work.
 // Logical units only: not a GPU time, memory or in-flight allocation limit.
@@ -40,4 +40,4 @@ private:
     Work used_{};
 };
 
-} // namespace aiverse::gfx
+} // namespace nemi::gfx

@@ -2,7 +2,7 @@
 #include "engine/render/CameraCompositor.h"
 #include "engine/render/CameraRenderScheduler.h"
 #include <stdexcept>
-using namespace aiverse;
+using namespace nemi;
 static void check(bool b){if(!b)throw std::runtime_error("camera compositor layout");}
 int main(){
  CameraViewportComponent p{};

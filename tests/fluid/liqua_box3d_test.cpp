@@ -2,8 +2,8 @@
 #include "engine/fluid/LiquaBox3D.h"
 #include <cstdio>
 
-using namespace aiverse;
-using namespace aiverse::fluid;
+using namespace nemi;
+using namespace nemi::fluid;
 using S = FloatReal;
 
 static float dropBox(float density) {

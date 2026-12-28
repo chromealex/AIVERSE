@@ -33,7 +33,7 @@ separate from gameplay residency.
 ```cpp
 #include "engine/render/GeometryClipmap.h"
 
-using namespace aiverse::render;
+using namespace nemi::render;
 const GeometryClipmapSettings settings{16, 8, 100};
 const GeometryClipmapTemplates templates(settings.quarterCells);
 const auto cameraA = planGeometryClipmap(settings, 0, 0);
@@ -89,7 +89,7 @@ https://github.com/TokisanGames/Terrain3D.
 
 ## Verification
 
-`aiverse_geometry_clipmap_test` / CTest `geometry_clipmap` checks winding,
+`nemi_geometry_clipmap_test` / CTest `geometry_clipmap` checks winding,
 area, index ranges, manifold edges, exact world-space seam intervals, all
 ring offsets, signed coordinates, invalid inputs and independent camera plans.
 
@@ -151,7 +151,7 @@ allocation-budget/retirement owner must manage resource creation and lifetime.
 There is not yet a production atlas owner, lease/ping-pong rotation, upload
 scheduler or actual vertex shader draw. Unsupported backends retain fallback.
 
-`aiverse_geometry_clipmap_height_test` / CTest `geometry_clipmap_height`:
+`nemi_geometry_clipmap_height_test` / CTest `geometry_clipmap_height`:
 source coverage of shared pages, scrolling, negative coordinates, dirty edits,
 budget deferral, failure recovery, epoch reset, Earthworks interpolation and
 RHI descriptor validation. No compiled native or hardware GPU test yet.
@@ -1061,7 +1061,7 @@ asset import, large-world/submicron precision and performance.
 Verification: eight actual shader splice-anchor variants, canonical
 appearance function retained and no injected fragment depth, and 945
 independent viewport/tier/budget arithmetic cases. Extended native
-geometry_clipmap_gpu_contract source to link aiverse_macro and test
+geometry_clipmap_gpu_contract source to link nemi_macro and test
 canonical bake, grid, mixed material candidates, shader composition,
 U5 binding and unchanged depth. Native C++/CTest, shader compilation,
 catalog and real GPU acceptance NOT RUN (container GitHub DNS failure).
@@ -1251,7 +1251,7 @@ adapts to canonical automatic FP32 scratch; explicit FP16 remains,
 actual sample format retained in frame lease and verified against
 replay context. Native centre FP32, main HDR FP16. Checked native
 pipeline and draw encoding before recording. Earlier opt-in registration
-uses the same AIVERSE_MACRO_LOCAL_TILES environment flag; no separate
+uses the same NEMI_MACRO_LOCAL_TILES environment flag; no separate
 scratch owner or default activation. Complete-scene blockers retained.
 
 Composite Macro3 slots reuse the canonical anchored-grain union over

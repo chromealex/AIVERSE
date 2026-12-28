@@ -1,5 +1,5 @@
-// AIVERSE LENS: SDK-independent bridge for runtime-provided XR eye views.
-// All poses and FOV tangents use AIVERSE's right-handed +Y-up, -Z-forward space.
+// Nemi LENS: SDK-independent bridge for runtime-provided XR eye views.
+// All poses and FOV tangents use Nemi's right-handed +Y-up, -Z-forward space.
 // An OpenXR host must convert its coordinate conventions before calling this API.
 // This builds ordinary per-eye CameraCaptureView descriptions; swapchain image
 // import, late-latching, reprojection and frame submission belong to the host.
@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct CameraXrEye {
     float3 position{};             // predicted world-space eye position
@@ -67,4 +67,4 @@ inline bool makeXrCameraViews(const CameraXrFrame& frame,
     output=result;
     return true;
 }
-} // namespace aiverse::render
+} // namespace nemi::render

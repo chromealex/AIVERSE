@@ -2,7 +2,7 @@
 #include "LumaWeaveSdfGpuDispatch.h"
 #include <memory>
 #include "LumaWeaveHybridFallbackTraceDispatch.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 // One stable grid per runtime. Owner thread; all uploads and dispatches
 // occur inside the same ordered device frame.
 class SparseSdfRuntime {

@@ -4,7 +4,7 @@
 #include "engine/buildings/BuildingVisualGroups.h"
 #include <set>
 #include <map>
-namespace aiverse::building {
+namespace nemi::building {
 using namespace lib::systems;
 // Each triangle belongs wholly to the shell or to one authored interior
 // item. Split index streams, share the original vertices and materials.
@@ -107,4 +107,4 @@ inline std::vector<uint8_t> buildingRoomNodeMask(const render::Model& model,cons
     }
     return mask;
 }
-} // namespace aiverse::building
+} // namespace nemi::building

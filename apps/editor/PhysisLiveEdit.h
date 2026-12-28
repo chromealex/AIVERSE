@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::editor::physis_live {
+namespace nemi::editor::physis_live {
 
 // Implement alongside a project's GameModule to expose exactly one permitted
 // editor command route. This is NOT network authentication. Network ingress
@@ -199,4 +199,4 @@ struct FieldEditSession {
     }
 };
 
-} // namespace aiverse::editor::physis_live
+} // namespace nemi::editor::physis_live

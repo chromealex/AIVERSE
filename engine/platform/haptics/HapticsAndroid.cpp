@@ -1,6 +1,6 @@
 // Android: the phone's Vibrator (VibrationEffect.createWaveform, API 26 = the template's minSdk) and the
 // vibrators of gamepads (InputDevice.getVibrator, one motor: low/high become one level) through
-// AiverseActivity (platform/android/template, JNI on the game thread). Needs android.permission.VIBRATE
+// NemiActivity (platform/android/template, JNI on the game thread). Needs android.permission.VIBRATE
 // (a normal permission in the template manifest). Java exceptions are cleared: haptics never stop a game.
 #include "engine/platform/Haptics.h"
 #include "engine/platform/Gamepad.h"
@@ -11,15 +11,15 @@
 #include <cmath>
 #include <vector>
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 JNIEnv* androidGameThreadEnv();          // PlatformAndroid.cpp
 jobject androidActivity();
 int32_t androidGamepadDeviceId(int slot);   // GamepadAndroid.cpp
-} // namespace aiverse::platform::detail
+} // namespace nemi::platform::detail
 
-namespace aiverse::platform::haptics::detail {
+namespace nemi::platform::haptics::detail {
 namespace {
-int g_phone = -1;                 // AiverseActivity.hapticPhone(): 0 none, 1 on/off, 2 amplitude
+int g_phone = -1;                 // NemiActivity.hapticPhone(): 0 none, 1 on/off, 2 amplitude
 int32_t g_padId[kMaxGamepadDevices] = {-1, -1, -1, -1};
 bool g_padVib[kMaxGamepadDevices] = {};
 
@@ -92,4 +92,4 @@ const Backend& platformBackend() {
     static const Backend b{"android", devices, motors, pattern, stop};
     return b;
 }
-} // namespace aiverse::platform::haptics::detail
+} // namespace nemi::platform::haptics::detail

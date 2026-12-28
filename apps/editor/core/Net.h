@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::editor::net {
+namespace nemi::editor::net {
 
 constexpr int kDefaultPort = 47321;
 inline int parseListenPort(std::string_view value) {
@@ -22,8 +22,8 @@ inline int parseListenPort(std::string_view value) {
 constexpr size_t kMaxLineBytes = size_t(4) << 20;   // a longer line (or unterminated buffer) drops the client
 
 // Agent-link session token (protocol 2, docs/mcp-agent-link.md): the editor writes a random
-// token to <home>/.aiverse/agent-link/<port>.token (owner-only), a client proves it can read
-// that file by sending {"method":"hello","token":...} first. AIVERSE_AGENT_LINK_DIR overrides
+// token to <home>/.nemi/agent-link/<port>.token (owner-only), a client proves it can read
+// that file by sending {"method":"hello","token":...} first. NEMI_AGENT_LINK_DIR overrides
 // the folder (tests).
 std::filesystem::path agentTokenPath(int port);
 bool readAgentToken(int port, std::string& token);
@@ -82,4 +82,4 @@ private:
     std::string buf_;
 };
 
-} // namespace aiverse::editor::net
+} // namespace nemi::editor::net

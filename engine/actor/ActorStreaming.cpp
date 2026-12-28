@@ -1,6 +1,6 @@
 #include "ActorModule.h"
 
-namespace aiverse::actor {
+namespace nemi::actor {
 void ActorHost::setContentReader(world::AssetReader reader) {
     streamedCollision_.reset();
     residencyWarm_=false;

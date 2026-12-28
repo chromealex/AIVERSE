@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace aiverse::render {
+namespace nemi::render {
 enum class LumaCasterDrawRoute : uint8_t { Skip, RetainedCpu, VertexOverride, DeformedGpu, Refuse };
 // Availability never certifies actual geometry. The chosen adapter must
 // succeed; a refusal never retries using bind pose.
@@ -31,4 +31,4 @@ public:
 private:
     size_t limit_=0,used_=0;
 };
-} // namespace aiverse::render
+} // namespace nemi::render

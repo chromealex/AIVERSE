@@ -33,7 +33,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct LumaLightChoreography {
     enum class Kind : uint8_t { Lane, Orbit, Pulse, Tube };
@@ -191,4 +191,4 @@ struct LumaLightChoreography {
     }
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

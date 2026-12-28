@@ -9,7 +9,7 @@
 #include <array>
 #include <string>
 
-namespace aiverse::destruction {
+namespace nemi::destruction {
 
 struct alignas(16) GpuSplitParams {
     std::array<std::uint32_t, 4> info{};   // grid, site count, 0, 0
@@ -58,7 +58,7 @@ inline constexpr char kStatsBody[] = R"S(
 inline std::string source(bool stats, bool metal) {
     std::string s;
     if (metal) {
-        s = AIVERSE_MSL_SOURCE(R"S(#include <metal_stdlib>
+        s = NEMI_MSL_SOURCE(R"S(#include <metal_stdlib>
 using namespace metal;
 #define ivec4 int4
 struct Params { uint4 info; int4 weight; };
@@ -156,4 +156,4 @@ public:
     }
 };
 
-}  // namespace aiverse::destruction
+}  // namespace nemi::destruction

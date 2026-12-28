@@ -28,7 +28,7 @@
 #include "GridLinks.h"
 #include "GridPathfinding.h"
 
-namespace aiverse::nav {
+namespace nemi::nav {
 
 enum class PathCacheMode : uint8_t { Off, Exact, Cost };
 
@@ -250,4 +250,4 @@ public:
     }
 };
 
-} // namespace aiverse::nav
+} // namespace nemi::nav

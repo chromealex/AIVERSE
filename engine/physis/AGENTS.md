@@ -2,8 +2,8 @@
 
 Scope: `engine/physis/`, `tests/physis_*.cpp`, `docs/agent-handoffs/physis-*.md`.
 
-1. **Game independence is non-negotiable.** PHYSIS engine files must not include anything from `modules/fps`, `modules/rts`, `libraries/include/aiverselib/game`, or any game-specific types. Native projects use the common C++ API and ECS components, not forks per game.
-2. Long-lived state lives in `aiverse::World` components/resources, authoritative math uses `Fixed`. Renderer/FX/audio may consume snapshots and emit presentation events but must not own climate state.
+1. **Game independence is non-negotiable.** PHYSIS engine files must not include anything from `modules/fps`, `modules/rts`, `libraries/include/nemilib/game`, or any game-specific types. Native projects use the common C++ API and ECS components, not forks per game.
+2. Long-lived state lives in `nemi::World` components/resources, authoritative math uses `Fixed`. Renderer/FX/audio may consume snapshots and emit presentation events but must not own climate state.
 3. Preserve deterministic ordering, fixed step scheduling, seed/replay, rollback/COW. No wall clock, platform distributions or float/double in simulation.
 4. Integrate Terra, Water, Foliage, Physics, VFX via clean interfaces and opt-in adapters. No hard link to a rendering backend or platform.
 5. After **EVERY** implementation stage write an explicit handoff in `docs/agent-handoffs/` with branch, implementation SHA, changed paths, architecture/API, tests ACTUALLY RUN and their results, known gaps, and next concrete task; commit it separately from implementation. Never mark unexecuted tests as passed.
@@ -36,14 +36,14 @@ Read `docs/physis-nereid-terraweave-integration.md` (root `AGENTS.md` ownership 
 ## Stage 17 — editor debug view integration
 
 - `engine/physis/PhysisDebugPalette.h` supplies only read-only display colour helpers. The editor PHYSIS view is the HTML5 Studio PHYSIS panel (the ImGui `PhysisWindow.cpp` was removed in 5.0); **do not** put ImGui or editor includes into `engine/physis`.
-- Editor live PHYSIS is strictly read-only. Demo simulation is a fresh private `aiverse::World`, stepped only with explicit controls; never use it as a surrogate for actual game integration. The 2D heatmap outlines storm/wind/gravity volumes but is not a 3D Scene overlay or editable Inspector.
+- Editor live PHYSIS is strictly read-only. Demo simulation is a fresh private `nemi::World`, stepped only with explicit controls; never use it as a surrogate for actual game integration. The 2D heatmap outlines storm/wind/gravity volumes but is not a 3D Scene overlay or editable Inspector.
 - Stage 17 test `physis_editor_view` / CMake / CI: authored, **NOT RUN**. Full editor build and macOS visual QA still mandatory. Handoff: `docs/agent-handoffs/physis-editor-debug-view-2026-11-18.md`.
 
 ## Stage 18 — Scene/Inspector and generic map config handoff
 
 - `PhysisSceneGeometry.h` outputs reusable Fixed-position diagnostics only. The graphical projection and controls live in HTML5 Studio (PHYSIS panel, Scene and Inspector); the ImGui `PhysisSceneOverlay.h`, `PhysisWindow.cpp` and `InspectorWindow.cpp` were removed in 5.0. Keep all ImGui/RHI/Box3D/editor includes OUT of PHYSIS core.
 - `PhysisProjectConfig.h` may parse a map-level `physis` JSON block and call `installFromMap` explicitly from any native `GameModule::setup`. No per-game automatic registration or direct renderer state. Inspector authoring uses `MapDoc` snapshots and validations and must not mutate live `Simulation::world()`.
-- `physis_scene_geometry`, `physis_project_config`, and (when `aiverse_editor_core` exists) `physis_authoring` CTests are authored and registered, **NOT RUN**. The Scene GUI still requires native compilation and macOS visual/click tests before calling it functional.
+- `physis_scene_geometry`, `physis_project_config`, and (when `nemi_editor_core` exists) `physis_authoring` CTests are authored and registered, **NOT RUN**. The Scene GUI still requires native compilation and macOS visual/click tests before calling it functional.
 - Merge prerequisite from main: `810feba70f01cdc35003ac80ea8486f39dc16049`, handoff `docs/agent-handoffs/physis-main-merge-2026-11-18.md`. Stage 18 handoff: `docs/agent-handoffs/physis-editor-scene-inspector-2026-11-18.md`. Continue to document every implementation stage in a separate commit with real test results.
 
 ## Stage 19 — field asset importer and editor owned gizmos
@@ -275,7 +275,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   provide cross-host distributed fencing or joint World/journal commit.
 - An isolated Linux GCC 14.2 C++20 header smoke was compiled with
   -Wall -Wextra -Werror -pedantic and PASSED the process-kill/reacquire
-  scenario. This is NOT a full AIVERSE CMake/CTest PASS; native repository
+  scenario. This is NOT a full Nemi CMake/CTest PASS; native repository
   build, macOS/Windows QA and the new integrated test are NOT RUN.
 - Stage handoff: `docs/agent-handoffs/physis-stage40-cross-process-journal-2026-11-19.md`.
 
@@ -372,7 +372,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   fetched PHYSIS header with Git blob SHA
   `835cfb9630e66d7918ed91ef06f97f590c2007b5`, and checked
   FIFO refusal, mode/hardlink denial, inter-process exclusion and
-  SIGKILL lock release. Full AIVERSE CMake/CTest was NOT RUN.
+  SIGKILL lock release. Full Nemi CMake/CTest was NOT RUN.
 - Handoff: `docs/agent-handoffs/physis-stage45-fifo-lock-hardening-2026-11-19.md`.
 
 ### Stage 46 — trusted POSIX journal lock parent and inode identity (2026-11-19)
@@ -398,7 +398,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   built the exact new header blob `3fcd9f029bc7cc71f939c4471828acfbc358b843`
   with `-Wall -Wextra -Werror -pedantic`, and PASSED directory
   permission/symlink, FIFO, inode mode/hardlink, competing lock and
-  SIGKILL reacquisition checks. Full native AIVERSE/CTest NOT RUN.
+  SIGKILL reacquisition checks. Full native Nemi/CTest NOT RUN.
 - Handoff: `docs/agent-handoffs/physis-stage46-lock-parent-integrity-2026-11-19.md`.
 
 ### Stage 47 — monitor live journal lock ownership (2026-11-19)
@@ -460,7 +460,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   `2512aefb07f612c808041b92a21da897df4f195b`) and PASSED
   the old lock security suite plus pinned directory identity and
   path-rename redirection smoke. This test does NOT compile the full
-  `FileJournal` or AIVERSE integration.
+  `FileJournal` or Nemi integration.
 - New `pinnedJournalSaveDoesNotFollowMovedParent` and
   `pinnedJournalLoadRejectsUnsafeInodes` fixtures are authored in
   `tests/physis_admin_journal_test.cpp`; native CMake/CTest have
@@ -491,7 +491,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   `834a651f38b2d9c3ce75bc261b3ec731d3572e8a`,
   `physis_journal_posix_io_test.cpp` =
   `d45e0dd9e5ab5d8d55b806e0b847fe49ced22775`.
-- This is NOT a successful full AIVERSE configure/CTest. The entire
+- This is NOT a successful full Nemi configure/CTest. The entire
   repository cannot be cloned in the local environment (GitHub DNS
   unavailable); GitHub Actions jobs for the feature branch were
   queued or superseded/cancelled, not confirmed green.
@@ -525,7 +525,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   `fc1b07631c5191e8681992fb3743482029c7d2ea`,
   `tests/physis_journal_posix_io_test.cpp` =
   `f3500d80dc7c99c389b12e0d8a40721e202d8048`.
-- Full AIVERSE compilation and `physis_admin_journal` plus complete
+- Full Nemi compilation and `physis_admin_journal` plus complete
   PHYSIS CTest are STILL NOT RUN; GitHub feature CI is queued/cancelled,
   not confirmed green. No cross-file journal+World atomic guarantee
   or Windows ACL parity. See
@@ -553,7 +553,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   `3e00b8ec1508c438f401c240eaa3aa38ab90bbd1`,
   I/O test `a2393a8d09a75429d9e291a537682c72dff09e3f`.
   This is NOT a PASS of `physis_admin_journal`.
-- Full native AIVERSE build is still blocked by GitHub DNS from the
+- Full native Nemi build is still blocked by GitHub DNS from the
   current container and PHYSIS GitHub Actions remain queued/cancelled.
   Keep PR #25 DRAFT, preserve the separate FileJournal + ECS
   checkpoint authority and exact per-stage handoff:
@@ -576,7 +576,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   CTest 1/1 on GCC 14.2; Clang 17 C++20 strict-warning run and
   GCC ASan/UBSan also passed. Test source GitHub blob
   `c9c7063481b15d9e3d96fc3c8b022e86a32f30ff`.
-  Full AIVERSE CMake, `physis_admin_journal` integration and
+  Full Nemi CMake, `physis_admin_journal` integration and
   macOS/Windows QA remain NOT RUN.
 - Changes are independent of game-module, Box3D, NEREID and TerraWeave.
   Handoff:
@@ -607,7 +607,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   `2dd114731b498c4156da305915201f97c4848647`;
   `physis_journal_posix_io_test.cpp` =
   `7c6cd0ef9e330be5b61bf7935bb8d8b0f025a907`.
-- Full AIVERSE native CMake, `physis_admin_journal`,
+- Full Nemi native CMake, `physis_admin_journal`,
   `physis_remote_edit`, `physis_field_runtime`, macOS and
   Windows are **NOT RUN/NOT VERIFIED**. See
   `docs/agent-handoffs/physis-stage53-published-inode-2026-11-19.md`.
@@ -618,7 +618,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   compiles the **real** `PhysisJournalProcessLock.h` and
   `PhysisJournalPosixIO.h` together and is registered as CTest
   `physis_journal_locked_io` under
-  `AIVERSE_BUILD_TESTS AND UNIX AND NOT EMSCRIPTEN`.
+  `NEMI_BUILD_TESTS AND UNIX AND NOT EMSCRIPTEN`.
 - It acquires a valid journal lock, saves/loads through the borrowed
   pinned directory fd, rejects a concurrent owner, renames the live
   lock inode, checks `valid()==false` and `directoryFd()==-1`,
@@ -637,7 +637,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   `2dd114731b498c4156da305915201f97c4848647`,
   `physis_journal_locked_io_test.cpp` =
   `db075dd14dd47f77a719fa47a86cce4adbac71ae`.
-- Full AIVERSE CMake, `physis_admin_journal`, complete PHYSIS CTest,
+- Full Nemi CMake, `physis_admin_journal`, complete PHYSIS CTest,
   macOS, Windows, editor and production WebSocket remain NOT RUN.
   Source test proves two standalone headers coexist, NOT full
   authenticated endpoint behavior. See
@@ -678,7 +678,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   GitHub blobs: low-level header
   `ab24c98afebc3dbe45a05244b1a94e6eec977ccf`, test
   `d3ef56264ab8da3324375e7b8d76bf1a1ea64851`.
-- **NOT RUN**: full AIVERSE CMake and `FileJournal` static_assert
+- **NOT RUN**: full Nemi CMake and `FileJournal` static_assert
   compile, `physis_admin_journal`, `physis_remote_edit`,
   `physis_field_runtime`, macOS/Windows and complete CI.
   Handoff:
@@ -689,7 +689,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
 - Added a second, **independent** POSIX CMake entry point at
   `tests/physis_journal_standalone/CMakeLists.txt`. It builds both
   real production-header regressions without configuring the full
-  AIVERSE engine, ECS, net, editor, terrain, water or Box3D.
+  Nemi engine, ECS, net, editor, terrain, water or Box3D.
 - `.github/workflows/physis.yml` now has a separate Ubuntu/macOS
   `physis-journal-standalone` job (configure, compile with strict
   warnings, CTest, upload logs), alongside the unchanged
@@ -700,7 +700,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   `f4e60d18a2db0e8b40fb3d0f996a1cb31145d629`), GCC 14.2,
   C++20 and -Wall -Wextra -Werror -pedantic: 2/2 CTests pass.
   All four test/header blob SHAs match repository copies.
-- **NOT RUN**: complete root AIVERSE CMake/CTest, Mac runner,
+- **NOT RUN**: complete root Nemi CMake/CTest, Mac runner,
   integrated `physis_admin_journal` and `physis_remote_edit`.
   GitHub Actions on PHYSIS were queued/cancelled when inspected;
   no completed full-engine PASS. The repo also has an existing
@@ -734,7 +734,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   native CMake/CTest 3/3; Clang 17 strict C++20 PASS; GCC
   ASan+UBSan PASS. Exact new CTest source blob:
   644671c632d0a2cc33372263681754cc6843bcb1.
-- NOT RUN: full AIVERSE root CMake, high-level FileJournal V1
+- NOT RUN: full Nemi root CMake, high-level FileJournal V1
   codec, PHYSIS admin WebSocket/ECS, Ubuntu/macOS CI completion,
   Windows, Box3D or editor. This test protects the low-level
   process/IO boundary, not exactly-once gameplay effects.
@@ -767,7 +767,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
 
 - New executable `tools/physis-validate-native.sh` provides a
   macOS Bash 3.2-compatible one-command validation path. Default
-  `--full` configures root AIVERSE with tests and physics ON, builds
+  `--full` configures root Nemi with tests and physics ON, builds
   all headless PHYSIS targets explicitly, and runs CTest
   `-R '^physis_'`. It excludes editor-core authoring fixtures by
   design; these need a separate editor-enabled run.
@@ -783,7 +783,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   the repo. GCC 14.2 native CMake/CTest **3/3 Passed**, exit 0.
   The script blob SHA `9880c7aefc0ddf4791e69d729abf289729a3a96b`
   matches the GitHub commit.
-- **NOT RUN**: `--full`, AIVERSE engine CMake, integrated admin
+- **NOT RUN**: `--full`, Nemi engine CMake, integrated admin
   gateway, macOS, Box3D and full PHYSIS CTests: the current container
   cannot resolve github.com for full checkout and GitHub Actions
   native jobs remain queued. Do not interpret standalone PASS as
@@ -794,10 +794,10 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
 ### Stage 62 — targeted integration-mode PHYSIS validation (2026-11-19)
 
 - `tools/physis-validate-native.sh` gained `--integration`, a
-  focused root AIVERSE CMake mode that builds ONLY
-  `aiverse_physis_admin_journal_test`,
-  `aiverse_physis_remote_edit_test`,
-  `aiverse_physis_field_runtime_test`, and the three standalone
+  focused root Nemi CMake mode that builds ONLY
+  `nemi_physis_admin_journal_test`,
+  `nemi_physis_remote_edit_test`,
+  `nemi_physis_field_runtime_test`, and the three standalone
   POSIX journal targets, then executes the six matching
   `^physis_(...)$` CTests. This avoids building all PHYSIS
   environmental/disaster/Box3D targets during debugging.
@@ -811,7 +811,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   Integration-mode flow was executed in a temporary separate fake
   CMake fixture with six stub target names: simulated 6/6 PASS;
   injected failure returned exit 8 and wrote FAIL ctest log.
-  This checks script orchestration ONLY, NOT AIVERSE integration!
+  This checks script orchestration ONLY, NOT Nemi integration!
 - Checked each actual integration target and six test names exists
   in repository root `CMakeLists.txt`. Full engine CMake/CTest
   including `physis_admin_journal` remains NOT RUN because the
@@ -838,7 +838,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   `tests/physis_remote_edit_test.cpp`. It exercises a REAL
   ServerGateway with `suspendJournal()`, a real RemoteClient,
   the loopback `net::Conn`, and a fresh recovered gateway.
-  Registered in its existing main; native AIVERSE CTest is
+  Registered in its existing main; native Nemi CTest is
   **AUTHORED BUT NOT RUN**.
 - Code commits `67cc79cf73dcd79e46720eaf2be695d5a7abc4fc`,
   `607202a833a8af95e27668ebe27ba0cd3fddf9c1`,
@@ -849,7 +849,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   test `0c9eaaa6c95f2e37a15ee7180cacacbd283cfc9f`.
 - **ACTUAL PASS**: the unaffected standalone POSIX journal suite was
   rerun on Linux (CMake/CTest **3/3**). It does NOT compile or test
-  RemoteClient. Full AIVERSE CMake, `physis_remote_edit`,
+  RemoteClient. Full Nemi CMake, `physis_remote_edit`,
   `physis_admin_journal`, macOS/Windows are NOT RUN; CI runner
   jobs were queued/cancelled, and local git clone fails DNS.
 - Handoff:
@@ -876,7 +876,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   `1e5d9e282f0b0720d7ba570ba2866efba1afd76e`.
   Docs/test follow-up: see the commit containing this handoff.
 - **Verification:** connected GitHub source/readback checked. Native
-  full AIVERSE build, `physis_remote_edit` CTest and editor/UI QA
+  full Nemi build, `physis_remote_edit` CTest and editor/UI QA
   **NOT RUN** (no full checkout: container DNS fails on github.com);
   PR workflow lookup for implementation HEAD returned no runs/checks,
   NOT a PASS. Keep PR #25 Draft. The wire V1 protocol has no Query
@@ -904,7 +904,7 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
   headless C++ build succeeded, then all six native CTests PASS
   (`0 failed out of 6`, total 2.99 seconds). Runner summary:
   `PHYSIS validation PASS`, report
-  `$HOME/Projects/AIVERSE/build/physis-validation-integration/physis-reports/20261119-102507-474`.
+  `$HOME/Projects/Nemi/build/physis-validation-integration/physis-reports/20261119-102507-474`.
 - This is verified test output supplied by the user, not a local
   test executed by this agent. Full PHYSIS/Box3D/Editor/Windows/CI
   suites are still **NOT RUN/NOT CONFIRMED**. PR #25 stays Draft.
@@ -952,12 +952,12 @@ Tests `physis_field_assets`, `physis_field_authoring` and extended `physis_proje
 
 - After Stage 66's Q47.16 gravity force test correction (`2dda8ccfa242b14b327a01a0cd7ea7ca16ea4d90`), the user reran the native `tools/physis-validate-native.sh --full --jobs 4` on macOS.
 - **ACTUAL USER-REPORTED PASS:** CTest **24/24 passed, 0 failed**, 10.51 seconds; PHYSIS validation PASS. The previous sole failure `physis_forces` is therefore resolved. PHYSIS/Box3D, integration, networking, persistence, security and headless editor-tagged tests passed in this runner.
-- Report: `$HOME/Projects/AIVERSE/build/physis-validation-full/physis-reports/20261119-105206-10283`.
-- This result does **not** include the separate `physis_authoring` and `physis_field_authoring` CTests: in CMake both require `aiverse_editor_core`, which is enabled by `AIVERSE_BUILD_EDITOR` or `AIVERSE_BUILD_TOOLS`.
+- Report: `$HOME/Projects/Nemi/build/physis-validation-full/physis-reports/20261119-105206-10283`.
+- This result does **not** include the separate `physis_authoring` and `physis_field_authoring` CTests: in CMake both require `nemi_editor_core`, which is enabled by `NEMI_BUILD_EDITOR` or `NEMI_BUILD_TOOLS`.
 - Next validation on macOS, using a separate build directory with editor-core enabled (tools ON, GUI editor OFF):
 ```sh
-cmake -S . -B build/physis-editor-validation -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_BUILD_EDITOR=OFF
-cmake --build build/physis-editor-validation --target aiverse_physis_authoring_test aiverse_physis_field_authoring_test --parallel 4
+cmake -S . -B build/physis-editor-validation -DNEMI_BUILD_TESTS=ON -DNEMI_BUILD_TOOLS=ON -DNEMI_BUILD_EDITOR=OFF
+cmake --build build/physis-editor-validation --target nemi_physis_authoring_test nemi_physis_field_authoring_test --parallel 4
 ctest --test-dir build/physis-editor-validation --output-on-failure -R '^physis_(authoring|field_authoring)$'
 ```
 - The authoring suite, GUI interaction, full repository-wide CTest and completed cross-platform CI remain unverified. PR #25 stays Draft until remaining integration and review.
@@ -969,7 +969,7 @@ ctest --test-dir build/physis-editor-validation --output-on-failure -R '^physis_
   - `physis_authoring` (#119), 3.28s.
   - `physis_field_authoring` (#128), 2.70s.
   - **2/2 Passed; 0 failed**; CTest label summaries EDITOR and PHYSIS both 5.99 sec*proc.
-  - The `aiverse_physis_field_authoring_test` target explicitly compiled and linked successfully.
+  - The `nemi_physis_field_authoring_test` target explicitly compiled and linked successfully.
 - Together with the previous actual macOS `--full` run (24/24 PASS), **26 PHYSIS test executions passed across two distinct CMake builds**. Do not misrepresent this as one 26-test CTest run.
 - No runtime or editor C++ code was changed this stage; this is test evidence/documentation only. GUI mouse interaction, Scene Gizmo visual behavior, Inspector Undo/Redo clicks, full repository-wide CTest, completed platform CI, native external admin TLS remain NOT VERIFIED.
 - Next: build/launch the actual macOS editor with PHYSIS enabled and manually validate authoring Scene Gizmos, MapProps/Inspector Undo/Redo, and read-only overlays. Then collect complete CI/check results; keep PR #25 Draft until validation and review.
@@ -977,35 +977,35 @@ ctest --test-dir build/physis-editor-validation --output-on-failure -R '^physis_
 
 ### Stage 69 — PHYSIS GUI editor transport namespace collision (2026-11-19)
 
-- First real macOS GUI-editor build failed at `apps/editor/windows/PhysisWindow.cpp` with **12 errors and one cascading unused-field warning**. `aiverse::editor::net` shadows `aiverse::net` inside `aiverse::editor::physis_remote` / `aiverse::editor`.
-- Production fix: in `apps/editor/PhysisRemoteEdit.h`, explicitly qualify every `::aiverse::net::Key`, `Conn`, `Bytes`, `ConnState`, and `wipe`; in `apps/editor/windows/PhysisWindow.cpp`, qualify `::aiverse::net::nowMs()`. Do not change the separate `editor::net` namespace, network security, or ECS behavior.
-- Compile-regression fixture: `tests/physis_remote_edit_test.cpp` declares a synthetic `aiverse::editor::net` namespace **before** including EditorLink. Its existing native CTest target now detects future accidental unqualified transport symbols in the bridge.
+- First real macOS GUI-editor build failed at `apps/editor/windows/PhysisWindow.cpp` with **12 errors and one cascading unused-field warning**. `nemi::editor::net` shadows `nemi::net` inside `nemi::editor::physis_remote` / `nemi::editor`.
+- Production fix: in `apps/editor/PhysisRemoteEdit.h`, explicitly qualify every `::nemi::net::Key`, `Conn`, `Bytes`, `ConnState`, and `wipe`; in `apps/editor/windows/PhysisWindow.cpp`, qualify `::nemi::net::nowMs()`. Do not change the separate `editor::net` namespace, network security, or ECS behavior.
+- Compile-regression fixture: `tests/physis_remote_edit_test.cpp` declares a synthetic `nemi::editor::net` namespace **before** including EditorLink. Its existing native CTest target now detects future accidental unqualified transport symbols in the bridge.
 - Real native PHYSIS headless 24/24 and editor authoring 2/2 passed **before this code fix**. **GUI rebuild and new collision fixture have NOT RUN after the fix**. The new source was inspected, not compiled by this agent. The Stage68 user GUI build is the precise failure evidence.
-- Next: pull PHYSIS branch, rebuild `aiverse_physis_remote_edit_test` and run CTest `physis_remote_edit` in `build/physis-editor-validation`, then rebuild `aiverse_editor` from `build/physis-gui-validation`; preserve real compiler output and report any further failures.
+- Next: pull PHYSIS branch, rebuild `nemi_physis_remote_edit_test` and run CTest `physis_remote_edit` in `build/physis-editor-validation`, then rebuild `nemi_editor` from `build/physis-gui-validation`; preserve real compiler output and report any further failures.
 - Handoff: `docs/agent-handoffs/physis-stage69-editor-net-shadow-2026-11-19.md`.
 
 ### Stage 70 — repair ternary separator after qualified network namespace (2026-11-19)
 
-- Real user macOS native build of `aiverse_physis_remote_edit_test` after Stage69 failed at `apps/editor/PhysisRemoteEdit.h:169` with two parser errors: `expected ':'`, `expected unqualified-id`. Source had `return client_?client_->exportOutstanding():::aiverse::net::Bytes{};`. Bulk qualification had concatenated the ternary's `:` with the absolute namespace `::`.
-- Fix commit `4817aaadebe20dd9f77e2d057d3ff275848e1416`: `return client_ ? client_->exportOutstanding() : ::aiverse::net::Bytes{};`. This retains the Stage69 correct explicit transport namespace and changes only one return statement.
+- Real user macOS native build of `nemi_physis_remote_edit_test` after Stage69 failed at `apps/editor/PhysisRemoteEdit.h:169` with two parser errors: `expected ':'`, `expected unqualified-id`. Source had `return client_?client_->exportOutstanding():::nemi::net::Bytes{};`. Bulk qualification had concatenated the ternary's `:` with the absolute namespace `::`.
+- Fix commit `4817aaadebe20dd9f77e2d057d3ff275848e1416`: `return client_ ? client_->exportOutstanding() : ::nemi::net::Bytes{};`. This retains the Stage69 correct explicit transport namespace and changes only one return statement.
 - Re-fetched bridge header and checked that no `:::` remains in `PhysisRemoteEdit.h`, `PhysisWindow.cpp` or `tests/physis_remote_edit_test.cpp`. **Actual post-fix native compilation/CTest/GUI build NOT RUN**. Previously reported PHYSIS 24/24 and editor authoring 2/2 were obtained before these Stage69/70 source edits.
-- Existing `physis_remote_edit` translation unit has a deliberate `aiverse::editor::net` namespace shadow fixture to cover the bridge's qualified symbols, but must actually be compiled on macOS to confirm.
+- Existing `physis_remote_edit` translation unit has a deliberate `nemi::editor::net` namespace shadow fixture to cover the bridge's qualified symbols, but must actually be compiled on macOS to confirm.
 - Handoff: `docs/agent-handoffs/physis-stage70-ternary-net-qualification-2026-11-19.md`.
 
 ### Stage 71 — native macOS editor GUI build succeeds (2026-11-19)
 
-- **ACTUAL user-reported native results after Stage70:** `physis_remote_edit` CTest **1/1 PASS** (0.08 sec), then `aiverse_editor` built successfully to **100%**. The build includes `aiverse_editor_core`, `aiverse_net`, runtime, rendering and FPS dependencies. This confirms the Stage69 net namespace shadow and Stage70 ternary parser errors no longer block compilation/linking.
+- **ACTUAL user-reported native results after Stage70:** `physis_remote_edit` CTest **1/1 PASS** (0.08 sec), then `nemi_editor` built successfully to **100%**. The build includes `nemi_editor_core`, `nemi_net`, runtime, rendering and FPS dependencies. This confirms the Stage69 net namespace shadow and Stage70 ternary parser errors no longer block compilation/linking.
 - Earlier native runs passed PHYSIS headless 24/24 (with Box3D) and editor MapDoc authoring 2/2. They were run before Stage69/70 changes; current native compile/regression evidence is the fresh 1/1 plus GUI editor build.
 - **No new C++ source code changed** in this stage; this is the mandatory documentation/handoff stage.
 - The PHYSIS editor window is registered under `world`, titled `PHYSIS · Природа`, **closed by default**. Its demo runs in a private World. Real PHYSIS nature sampling requires a GameModule that installs PHYSIS. A 3D scene overlay only reads a live PHYSIS world. Remote editing requires explicit authenticated host attachment.
 - **NOT verified:** launching the GUI, visual layout, mouse selection/marquee, field gizmos/snap/group transform, Undo/Redo, remote admin login, full repository-wide CTest, completed CI, Windows and TLS/WSS. Keep PR #25 DRAFT.
 - Next: launch app from `build/physis-gui-validation` and perform manual visual checks; do not claim GUI QA success without evidence. Use:
 ```sh
-cd ~/Projects/AIVERSE &&
+cd ~/Projects/Nemi &&
 git fetch origin &&
 git switch feature/physis-nature-simulation &&
 git pull --ff-only origin feature/physis-nature-simulation &&
-APP="$(find build/physis-gui-validation -name AiverseEditor.app -type d -prune -print -quit)" &&
+APP="$(find build/physis-gui-validation -name NemiEditor.app -type d -prune -print -quit)" &&
 test -n "$APP" &&
 open "$APP"
 ```
@@ -1024,7 +1024,7 @@ open "$APP"
   PHYSIS SpectraFX files and selected the main VFX ECS regression
   preventing unsigned particle-count underflow.
 - Canonical NEREID water APIs are now in the branch at
-  `libraries/include/aiverselib/water/`; renderer/scene integration
+  `libraries/include/nemilib/water/`; renderer/scene integration
   is at `engine/world/Nereid*.h`, `engine/render/Nereid*.h`.
   `engine/world/NereidPhysisWindBridge.h` is visual only.
   **No duplicate PHYSIS water authority**: use
@@ -1071,16 +1071,16 @@ Keep PR #25 Draft. Record later actual Place timing and
 actual CPU/build config instead of raising its threshold.
 Handoff: `docs/agent-handoffs/physis-stage74-full-ctest-skill-place-2026-11-19.md`.
 
-### Stage 75 — AIVERSE progress monitor, isolated Place still above budget
+### Stage 75 — Nemi progress monitor, isolated Place still above budget
 
-New general `tools/aiverse-progress.py` monitors long CMake/CTest
+New general `tools/nemi-progress.py` monitors long CMake/CTest
 jobs, printing active tests and elapsed wall time in an interactive
 terminal and a periodic heartbeat in non-TTY output. Uses only Python
 stdlib; full output/JSON reports are preserved. Source:
 `d83716dcd835df40c7861828a92064e961a63bc6`.
 Local Linux toy CMake smoke passed with real success/failure/
 no-test exit code propagation and a 15s heartbeat; **native macOS
-AIVERSE use and TTY visuals NOT YET RUN**.
+Nemi use and TTY visuals NOT YET RUN**.
 
 User-rerun of `place` after Stage74 `RUN_SERIAL`: FAIL
 `tickAvg=8.110ms`, target `<5.0`, worst 19.245ms, duration
@@ -1088,28 +1088,28 @@ User-rerun of `place` after Stage74 `RUN_SERIAL`: FAIL
 8.204ms, so scheduling isolation is insufficient. Do NOT
 raise the threshold; first test Release performance separately,
 inspect CPU architecture and profile bottlenecks if needed.
-Docs: `docs/aiverse-build-monitor.md`; handoff:
+Docs: `docs/nemi-build-monitor.md`; handoff:
 `docs/agent-handoffs/physis-stage75-progress-monitor-place-2026-11-19.md`.
 
-### Stage 76 — live warning/error panel in AIVERSE monitor (2026-11-19)
+### Stage 76 — live warning/error panel in Nemi monitor (2026-11-19)
 
-- Implemented in universal `tools/aiverse-progress.py`: pinned
+- Implemented in universal `tools/nemi-progress.py`: pinned
   **Warnings / Errors** panel colored red/yellow in TTY,
   separate recent error/warning queues, compressed source location
   labels, stage-spanning counts and an unabridged
   `diagnostics.log`. `summary.json` records stage/total counts.
 - Source+regression commit
   `47a320624a118d3f5dd23a7e9d4c81d58e095676`;
-  `tools/tests/test_aiverse_progress.py` registered as native
-  CTest `tool_aiverse_progress` when Python tests are enabled.
+  `tools/tests/test_nemi_progress.py` registered as native
+  CTest `tool_nemi_progress` when Python tests are enabled.
 - ACTUAL LOCAL TESTS: Python unittest 3/3; synthetic CMake
-  `tool_aiverse_progress` CTest 1/1; synthetic configure/build/
+  `tool_nemi_progress` CTest 1/1; synthetic configure/build/
   CTest 2/2 PASS with warning log and **0 false errors**. All
-  run on local Linux fixtures (NOT full AIVERSE macOS). Native
+  run on local Linux fixtures (NOT full Nemi macOS). Native
   Terminal/iTerm GUI acceptance is still NOT RUN.
 - User provided a real macOS `Release` Place benchmark
-  `AIVERSE: PASS` in **1:41**, report
-  `build/place-release-validation/aiverse-reports/20261119-172509-59587`;
+  `Nemi: PASS` in **1:41**, report
+  `build/place-release-validation/nemi-reports/20261119-172509-59587`;
   exact Release `tickAvg` not in summary. Prior **Debug**
   standalone Place 8.110ms FAIL is not evidence Release fails.
   Do not change the original 5ms threshold.
@@ -1138,7 +1138,7 @@ NEREID bodies. Host must register both samplers; choose
 `a286022cb733c524f30b795501c957ee1ae3f9ec`.
 **Verification:** source and test registered in CMake; combined native
 `physis_nereid_contacts` test is WRITTEN, **NOT RUN** on macOS
-or other full AIVERSE checkout. The earlier 40/40 focused
+or other full Nemi checkout. The earlier 40/40 focused
 PHYSIS/NEREID/SpectraFX PASS predates these commits and must NOT
 be cited as testing Nature Contacts. Review possible compile or
 runtime errors in the new test rather than claiming readiness.
@@ -1172,7 +1172,7 @@ Handoff: `docs/agent-handoffs/physis-stage78-ecs-nature-contacts-2026-11-19.md`.
   constraints, actual collapse/spawn/destruction and idempotent
   event consumption. Use one stress proxy per foliage cluster
   where necessary, NOT one per grass blade.
-- CMake test: `aiverse_physis_nature_stress_test` /
+- CMake test: `nemi_physis_nature_stress_test` /
   `physis_nature_stress` with deterministic overload, fire,
   one-time fracture, COW and save/rollback checks.
 - **Verification:** code/registration inspected from GitHub;
@@ -1191,21 +1191,21 @@ in `tests/physis_nature_stress_test.cpp` to explicit
 the actual generic variadic `World::add<T,Args...>` API
 before a native build; it is NOT proof of a compiling/running
 test suite. PHYSIS stress system code is unchanged.
-Prioritize macOS build of `aiverse_physis_nereid_contacts_test`
-and `aiverse_physis_nature_stress_test` and actual CTest output.
+Prioritize macOS build of `nemi_physis_nereid_contacts_test`
+and `nemi_physis_nature_stress_test` and actual CTest output.
 See `docs/agent-handoffs/physis-stage79-nature-stress-2026-11-19.md`.
 
 ### PHYSIS Stage 80 — native macOS recovery after const World fix (2026-11-19)
 
 - Initial user-native AppleClang compile FAILED in `tests/physis_nereid_nature_contacts_test.cpp:103–104` with two `no matching member function for call to 'get'` errors. Test bound `const auto& world=sim->world()`, while `World::get<T>(Entity)` in `engine/core/ECS.h` is non-const.
 - Implementation commit `4d9c1adb94f88c7aefef58e3320afda9297e0b48`: replace two reads with `world.tryGetConst<T>(entity)`, check both pointers, copy their component values. Existing mutable test setup continues using `get<T>`. No runtime ECS, PHYSIS, NEREID, Box3D, save schema or renderer changes.
-- **Post-fix user-reported macOS native monitor: `AIVERSE: PASS`, 00:00:20, 0 warnings, 0 errors**. Report: `build/physis-nereid-validation/aiverse-reports/20261119-181448-67558`. The pasted output contains no CTest per-test lines: exact number of tests completed must be retrieved from this report's `ctest.log`/`summary.json`.
+- **Post-fix user-reported macOS native monitor: `Nemi: PASS`, 00:00:20, 0 warnings, 0 errors**. Report: `build/physis-nereid-validation/nemi-reports/20261119-181448-67558`. The pasted output contains no CTest per-test lines: exact number of tests completed must be retrieved from this report's `ctest.log`/`summary.json`.
 - Prior combined PHYSIS/NEREID/SpectraFX 40/40 was on older source. Full current-branch repository-wide tests, interactive editor, Box3D/TerraWeave fracture handoff and CI are not verified. PR #25 stays Draft.
 - Standalone handoff: `docs/agent-handoffs/physis-stage80-const-world-native-2026-11-19.md`.
 
 ### Stage 81 — Stage78/79 confirmed native macOS CTest 2/2 PASS (2026-11-19)
 
-The user supplied the complete AIVERSE Build Monitor JSON and native
+The user supplied the complete Nemi Build Monitor JSON and native
 `ctest.log` from `build/physis-nereid-validation`,
 report `20261119-181448-67558`, on source commit
 `4d9c1adb94f88c7aefef58e3320afda9297e0b48`:
@@ -1217,7 +1217,7 @@ Native CTest:
 - `physis_nature_stress` (#124) PASS 1.01s.
 - 100% PASS 2/2, 0 failed; CTest wall time 1.02s.
 This supersedes Stage80's note that the named test results were
-not yet available. **It does not establish full AIVERSE suite or
+not yet available. **It does not establish full Nemi suite or
 TerraWeave/Box3D physical falling integration.**
 No code change; documentation checkpoint only.
 Handoff: `docs/agent-handoffs/physis-stage81-nature-tests-green-2026-11-19.md`.

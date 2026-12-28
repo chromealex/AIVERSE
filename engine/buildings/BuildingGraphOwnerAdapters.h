@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 // MapGrid's existing cellChanged() already invalidates clearance,
 // NavMesh, HPA* clusters and flow-field stamps. The actual grid's
@@ -231,4 +231,4 @@ private:
     std::vector<std::string> changedRoomIds_;
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

@@ -1,4 +1,4 @@
-// AIVERSE NEREID -- opt-in ECS sampling; no game-module or rendering coupling.
+// Nemi NEREID -- opt-in ECS sampling; no game-module or rendering coupling.
 #pragma once
 #include "NereidCascadeFlow.h"
 #include "NereidRiverGrade.h"
@@ -10,7 +10,7 @@
 #include <string>
 #include <utility>
 
-namespace aiverse::lib::nereid {
+namespace nemi::lib::nereid {
 
 // Selection is independent of ECS pool insertion order. Higher priority wins,
 // then higher surface, then smallest generation-safe Entity ID. No RNG / floats.
@@ -136,4 +136,4 @@ inline void registerNereidGeometryPersistence(Simulation& sim) {
     sim.registerPersistentComponent<WaterGeometryComponent>("nereid.geometry",1);
 }
 
-} // namespace aiverse::lib::nereid
+} // namespace nemi::lib::nereid

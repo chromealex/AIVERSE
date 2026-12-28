@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 
 struct ClusterBounds {
     float min[3] = {};
@@ -79,4 +79,4 @@ struct Asset {
 // later. Only rigid, opaque triangles should enter this pipeline.
 bool build(const BuildInput& input, const BuildOptions& options,
            Asset& out, std::string* error = nullptr);
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

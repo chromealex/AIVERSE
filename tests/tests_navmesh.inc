@@ -81,7 +81,7 @@ TEST(navmesh_core_paths_rectangles_and_refresh) {
 
 TEST(navmesh_spatium_origin_and_dirty_tiles) {
     using namespace navtest;
-    using aiverse::spatial::boundedOriginCell;
+    using nemi::spatial::boundedOriginCell;
     int32_t cell=77;
     CHECK(boundedOriginCell(-100,-100,4,3,cell)&&cell==0);
     CHECK(boundedOriginCell(-89,-100,4,3,cell)&&cell==2);
@@ -179,7 +179,7 @@ TEST(navmesh_rts_grid_paths) {
 
 TEST(navmesh_rts_matches_deterministic) {
     // whole bot matches with navmesh paths: deterministic, and the navmesh answers the searches
-    for (auto [game, map] : {std::pair{kSkirmish, std::string("maps/valley.json")}, std::pair{std::string(AIVERSE_TEMPLATES_DIR) + "/frostcrown", std::string("maps/frozen_pass.json")}}) {
+    for (auto [game, map] : {std::pair{kSkirmish, std::string("maps/valley.json")}, std::pair{std::string(NEMI_TEMPLATES_DIR) + "/frostcrown", std::string("maps/frozen_pass.json")}}) {
       for (const char* mode : {"navmesh", "hybrid"}) {
         auto run = [&](int* answered) {
             SimConfig cfg; cfg.seed = 4;

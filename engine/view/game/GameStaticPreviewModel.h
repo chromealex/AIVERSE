@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace aiverse::game::view_adapter {
+namespace nemi::game::view_adapter {
 
 struct StaticPreviewModel {
     const render::Model* model=nullptr;
@@ -74,4 +74,4 @@ inline void submitStaticPreview(render::Renderer3D& renderer,
     view::submitPrecomputedAppearance(renderer,packet);
 }
 
-} // namespace aiverse::game::view_adapter
+} // namespace nemi::game::view_adapter

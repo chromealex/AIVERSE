@@ -1,17 +1,17 @@
 // Baked lighting (lightmaps + light probes) GPU acceptance on the real backend.
-// AIVERSE_BAKED_LIGHTING_TEST=1. A flat static slab is drawn with the sun off:
+// NEMI_BAKED_LIGHTING_TEST=1. A flat static slab is drawn with the sun off:
 //   phase 0  baked quality Off             (reference, sky ambient only)
 //   phase 1  at its baked placement        LIGHTMAP variant: a 2x1 page, red | blue
 //   phase 2  moved off the baked placement PROBES variant: green probe grid
 // Phase 1 must show one half red-dominant and the other blue-dominant (the page
 // is sampled through uv2 across the slab); phase 2 must be green-dominant and
-// greener than phase 0. Each phase frame is written as <AIVERSE_HDR_CAPTURE>.baked<phase>.ppm.
+// greener than phase 0. Each phase frame is written as <NEMI_HDR_CAPTURE>.baked<phase>.ppm.
 #pragma once
 #include "engine/render/BakedLighting.h"
 #include "engine/render/LightmapUv.h"
 #include <algorithm>
 #include <cstring>
-namespace aiverse::test {
+namespace nemi::test {
 struct BakedLightingState {
     int phase=0;
     std::unique_ptr<Model> slab;

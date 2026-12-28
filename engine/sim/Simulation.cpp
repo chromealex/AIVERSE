@@ -10,11 +10,11 @@
 #include <cxxabi.h>
 #endif
 #include <algorithm>
-#if AIVERSE_SIM_PHYSIS
+#if NEMI_SIM_PHYSIS
 #include "engine/physis/PhysisAutoInstall.h"
 #endif
 
-namespace aiverse {
+namespace nemi {
 
 namespace {
 thread_local double* stepMilliseconds = nullptr;
@@ -86,7 +86,7 @@ void Simulation::setup(const Json& rules, const Json& map) {
     }
     setPlayerSeats(seats);
     module_.setup(*this, rules, map);
-#if AIVERSE_SIM_PHYSIS
+#if NEMI_SIM_PHYSIS
     // Shared nature simulation from data (map "physis" block), for any module.
     physis::autoInstallFromMap(*this, map);
 #endif
@@ -429,7 +429,7 @@ void Simulation::present(std::vector<SimEvent> events) {
 }
 
 Simulation::AccessDiscoveryLog::AccessDiscoveryLog() {
-    if (const char* f = std::getenv("AIVERSE_ECS_ACCESS_DISCOVERY"); f && *f) { on = true; file = f; }   // tools/ecs/declare_access.py
+    if (const char* f = std::getenv("NEMI_ECS_ACCESS_DISCOVERY"); f && *f) { on = true; file = f; }   // tools/ecs/declare_access.py
 }
 
 void Simulation::AccessDiscoveryLog::flush() {
@@ -924,4 +924,4 @@ uint64_t Simulation::stateChecksum() {
     return h.value();
 }
 
-} // namespace aiverse
+} // namespace nemi

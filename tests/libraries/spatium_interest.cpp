@@ -6,7 +6,7 @@
 #include <random>
 #include <set>
 
-using namespace aiverse::lib::algorithms;
+using namespace nemi::lib::algorithms;
 static void check(bool ok,const char* what){if(!ok){std::cerr<<"SPATIUM interest failure: "<<what<<"\n";std::exit(1);}}
 using IM=InterestManager<2,uint32_t>;
 int main(){

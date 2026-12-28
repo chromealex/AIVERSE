@@ -8,8 +8,8 @@
 #include <initializer_list>
 #include <string_view>
 
-namespace aiverse::strategic {
-namespace dip = aiverse::lib::mechanics;
+namespace nemi::strategic {
+namespace dip = nemi::lib::mechanics;
 
 // Canonical campaign-owned diplomacy. Requests are intent records, not another
 // relationship store. At most one ready diplomatic command per round; older
@@ -415,7 +415,7 @@ struct CampaignDiplomacy {
     // Ready manual requests precede AI negotiation; unaccepted human offers
     // do not block other pairs. Oldest request, then stable faction IDs.
     bool advance(uint32_t round,const Facts& facts,const std::set<Pair>& routes,const std::vector<std::string>& resources,TreatyWallet& money){
-        using namespace aiverse::lib;
+        using namespace nemi::lib;
         const dip::DiplomacyConfig config;
         if(round>UINT32_MAX-50||!ai_treaty_detail::validSnapshot(state,config,facts)||round<=state.turn)return false;
         auto work=pending;
@@ -572,4 +572,4 @@ struct CampaignDiplomacy {
         money=std::move(balances);return true;
     }
 };
-} // namespace aiverse::strategic
+} // namespace nemi::strategic

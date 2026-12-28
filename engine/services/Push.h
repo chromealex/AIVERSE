@@ -13,7 +13,7 @@
 #include <functional>
 #include <string>
 
-namespace aiverse::push {
+namespace nemi::push {
 
 struct Local {
     std::string id;          // unique: scheduling the same id again replaces it
@@ -46,4 +46,4 @@ int onEvent(std::function<void(const std::string& event, const std::string& data
 void removeListener(int id);
 void reset();   // tests
 
-} // namespace aiverse::push
+} // namespace nemi::push

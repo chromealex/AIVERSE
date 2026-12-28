@@ -39,7 +39,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "walk.poses + ?start=name, window.aiverseReport, walk_regress.mjs, whole-content light-cache geometry key with changed-input diff, troubleshooting table.",
+      "note": "walk.poses + ?start=name, window.nemiReport, walk_regress.mjs, whole-content light-cache geometry key with changed-input diff, troubleshooting table.",
       "evidence": [
         "docs/agent-handoffs/walk-regression-poses-initial.md"
       ]
@@ -60,7 +60,7 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Intent visual-regression in tools/skills/intents.json points to aiverse-qa-pass.",
+      "note": "Intent visual-regression in tools/skills/intents.json points to nemi-qa-pass.",
       "evidence": [
         "docs/agent-handoffs/walk-regression-poses-initial.md"
       ]
@@ -154,7 +154,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-qa-pass"
+      "nemi-qa-pass"
     ],
     "mcp_tools": [],
     "studio_panels": [],

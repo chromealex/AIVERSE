@@ -2,7 +2,7 @@
 """Assemble the walkable museum (demos/museum) as a Windows x64 folder: renderbench, the generated scene,
 launchers and a README. Used by .github/workflows/museum-windows.yml; a test build, not a release.
 
-    museum_package.py --exe <aiverse_renderbench.exe> --scene <generated scene folder> --out <AIVERSE-Museum-win64>
+    museum_package.py --exe <nemi_renderbench.exe> --scene <generated scene folder> --out <Nemi-Museum-win64>
                       [--dll <file>]... [--source <repo root>]
 
 The scene folder is produced by museum_assets.py + museum_mocap.py + museum_showcase.py + TerraWeave export +
@@ -17,7 +17,7 @@ import os
 import shutil
 from pathlib import Path
 
-ENV = ["set AIVERSE_PRISMA_TEMPORAL=1", "set AIVERSE_PRISMA_AUTO_EXPOSURE=1", "set AIVERSE_BENCH_QUICK=1"]
+ENV = ["set NEMI_PRISMA_TEMPORAL=1", "set NEMI_PRISMA_AUTO_EXPOSURE=1", "set NEMI_BENCH_QUICK=1"]
 
 
 def bat(lines):
@@ -26,12 +26,12 @@ def bat(lines):
 
 def launcher(title, args, log):
     return bat([
-        f"title AIVERSE museum - {title}",
+        f"title Nemi museum - {title}",
         *ENV,
-        "rem Vulkan is the default on Windows; set AIVERSE_GFX=gl to force OpenGL.",
+        "rem Vulkan is the default on Windows; set NEMI_GFX=gl to force OpenGL.",
         'if not exist logs mkdir logs',
         f"echo Starting the museum ({title}). Log: logs\\{log}.txt",
-        f"aiverse_renderbench.exe --scene scene\\scene.json --profile full {args} --output logs\\{log}.json > logs\\{log}.txt 2>&1",
+        f"nemi_renderbench.exe --scene scene\\scene.json --profile full {args} --output logs\\{log}.json > logs\\{log}.txt 2>&1",
         "set CODE=%ERRORLEVEL%",
         "if not \"%CODE%\"==\"0\" (",
         f"  echo The museum exited with code %CODE%. Last lines of logs\\{log}.txt:",
@@ -42,7 +42,7 @@ def launcher(title, args, log):
     ])
 
 
-README = """AIVERSE museum - Windows x64 test build
+README = """Nemi museum - Windows x64 test build
 =======================================
 
 A walkable engine demo: a round concrete atrium with a TerraWeave oak, a spiral ramp and themed
@@ -67,7 +67,7 @@ Start
 - Video Tour.bat  - the scripted camera tour through all halls, in a window.
 Logs and the run report go to the logs folder (logs\\walk.txt, logs\\walk.json).
 Graphics backend: the log line "[renderbench] graphics backend: Vulkan <GPU>" confirms Vulkan;
-set AIVERSE_GFX=gl before starting to force OpenGL for a comparison.
+set NEMI_GFX=gl before starting to force OpenGL for a comparison.
 
 Controls (walk)
 ---------------
@@ -132,7 +132,7 @@ def third_party_readme(scene: Path) -> str:
 
 def notices(src: Path, scene: Path = None) -> str:
     data = json.loads((src / "third_party" / "notices.json").read_text(encoding="utf-8"))
-    out = ["Third-party notices for the AIVERSE museum build", ""]
+    out = ["Third-party notices for the Nemi museum build", ""]
     for e in data.get("entries", []):
         p = src / e["path"]
         if p.is_file():
@@ -196,7 +196,7 @@ def main():
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    shutil.copy2(args.exe, out / "aiverse_renderbench.exe")
+    shutil.copy2(args.exe, out / "nemi_renderbench.exe")
     for dll in args.dll:
         if Path(dll).name.lower() == "vulkan-1.dll":
             continue   # the driver's loader, never shipped

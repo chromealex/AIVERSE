@@ -3,7 +3,7 @@
 #include "engine/game/GameCore.h"
 #include <cmath>
 
-namespace aiverse::editor {
+namespace nemi::editor {
 inline void fillPreviewTerritory(const MapData& d, const game::Rules& rules, game::MapGrid& grid) {
     // starting territory (rules territory.startRadius around owned structures), so the scene shows the claimed floor
     std::fill(grid.territory.begin(), grid.territory.end(), uint8_t(0));
@@ -21,4 +21,4 @@ inline void fillPreviewTerritory(const MapData& d, const game::Rules& rules, gam
                 }
         }
 }
-} // namespace aiverse::editor
+} // namespace nemi::editor

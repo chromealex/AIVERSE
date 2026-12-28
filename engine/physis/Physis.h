@@ -1,5 +1,5 @@
 // PHYSIS: game-independent, authoritative environmental simulation (stage 1).
-// Uses only the common AIVERSE ECS and deterministic Q47.16 Fixed arithmetic.
+// Uses only the common Nemi ECS and deterministic Q47.16 Fixed arithmetic.
 // A game or server drives advance() exactly once per committed fixed simulation tick.
 #pragma once
 #include "../core/ECS.h"
@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::physis {
+namespace nemi::physis {
 
 // Grid cell coordinates are independent of any game, map renderer or camera.
 struct Cell {
@@ -48,7 +48,7 @@ struct Settings {
     Real baseHumidity = Real::fromRatio(1, 2);
 };
 
-// Both state and cell components live in aiverse::World and participate in
+// Both state and cell components live in nemi::World and participate in
 // World copying/COW snapshots. No hidden clocks, globals, random engines or
 // persistent raw pointers. Persistent Simulation save is NOT wired up yet.
 struct State {
@@ -476,4 +476,4 @@ inline void advance(World& world) {
     advanceWith(world, [](const Cell&, std::uint64_t) { return Forcing{}; });
 }
 
-} // namespace aiverse::physis
+} // namespace nemi::physis

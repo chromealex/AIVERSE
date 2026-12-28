@@ -9,10 +9,10 @@ the real C++ meta service, plus the existing FPS authority and Conn transports.
 Build `tests/meta` and run:
 
 ```sh
-python3 tests/meta/local_listener.py --binary build/.temp/genre-meta/aiverse_meta_service \
+python3 tests/meta/local_listener.py --binary build/.temp/genre-meta/nemi_meta_service \
   --work-dir build/.temp/meta-local-20261112 --requests 100
 python3 tools/meta/server.py --db build/.temp/meta-local-20261112/meta.sqlite serve \
-  --binary build/.temp/genre-meta/aiverse_meta_service \
+  --binary build/.temp/genre-meta/nemi_meta_service \
   --config build/.temp/meta-local-20261112/service.json --port 18765
 ```
 
@@ -38,7 +38,7 @@ locally without credentials. All 11 existing meta CTest checks also passed.
 
 ## Admission before a native game session
 
-`aiverselib/net/Admission.h` decorates existing Conn objects. The gate validates a
+`nemilib/net/Admission.h` decorates existing Conn objects. The gate validates a
 bearer using a host verifier, checks match audience/slot/expiry and returns an
 AuthorizedConnection. The peer never supplies its trusted player or slot. Revocation
 uses a retained Access handle; expiry is applied when polled. Gate admission is bounded
@@ -46,14 +46,14 @@ by 64 pending connections and a 10-second timeout. Keep this state on the host t
 not in deterministic simulation or saved NativeState.
 
 ```cmake
-aiverse_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp Host.cpp)
-aiverse_native_use_session(aiverse_native_my_game)
+nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp Host.cpp)
+nemi_native_use_session(nemi_native_my_game)
 ```
 
 The helper propagates actual networking dependencies from OBJECT modules to the final
 engine owner. `examples/native/strategy` compiles a host consumer into the game module
 and invokes it from the acceptance host, outside simulation callbacks. The additional
-`aiverse_session_native_probe` exercises the real FPS authority with admitted connections.
+`nemi_session_native_probe` exercises the real FPS authority with admitted connections.
 `tests/libraries/strategy_native.py` repeats both consumers from relocated source exports.
 
 Run the built session probe with `--udp` for a real local socket test. The observed UDP
@@ -89,7 +89,7 @@ python3 tools/meta/local_match.py --db build/.temp/meta-local-20261112/meta.sqli
   --player-token-file build/.temp/meta-local-20261112/player-token.txt \
   --client-token-file build/.temp/meta-local-20261112/match-token.txt \
   --audience local-arena --slots 2 --ttl 900
-build/.temp/genre-checks-make/engine/actor/aiverse_actor_server \
+build/.temp/genre-checks-make/engine/actor/nemi_actor_server \
   --project examples/actor/arena --port 27100 --loopback \
   --admission-file build/.temp/meta-local-20261112/match-tickets.json --audience local-arena
 ```
@@ -108,7 +108,7 @@ This local trusted-files adapter is not distributed matchmaking or a public auth
 
 Verified with the real dedicated executable: profile ticket admission, acknowledged inputs,
 reconnection to the same slot and live revocation of an active connection. Reproduce with
-`tests/meta/local_match_listener.py --server <aiverse_actor_server> --probe <aiverse_session_native_probe>`.
+`tests/meta/local_match_listener.py --server <nemi_actor_server> --probe <nemi_session_native_probe>`.
 The issuer boundary tests are `python3 tests/meta/local_match.py`. Socket inspection
 confirmed both dedicated endpoints bind only 127.0.0.1 with `--loopback`.
 

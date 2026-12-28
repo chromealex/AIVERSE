@@ -16,9 +16,9 @@
 #include <cstdio>
 #include <memory>
 
-using namespace aiverse;
-using namespace aiverse::platform;
-using aiverse::platform::detail::state;
+using namespace nemi;
+using namespace nemi::platform;
+using nemi::platform::detail::state;
 
 static std::unique_ptr<gfx::Device> g_device;
 static NSWindow* g_window = nil;
@@ -30,11 +30,11 @@ static id g_delegate = nil;
 static std::chrono::steady_clock::time_point g_last;
 
 // Window presence (engine/platform/WindowPresence.h), for runs that must not disturb the person at the Mac:
-// AIVERSE_NO_FOCUS=1 (agents, tests): the window opens on screen in front of other windows, but the app never
+// NEMI_NO_FOCUS=1 (agents, tests): the window opens on screen in front of other windows, but the app never
 // activates itself or becomes key; no Dock icon, keyboard focus stays where the person types. A click on the window
 // activates it as usual. Window modes (maximized / fullscreen) are not applied: they would take the screen or a Space.
-// AIVERSE_BACKGROUND=1 (scripted captures, CI): no Dock icon, no activation, no key window; the window is ordered in
-// behind every other window and placed beyond all screens, so it renders (and AIVERSE_SCREENSHOT works) without
+// NEMI_BACKGROUND=1 (scripted captures, CI): no Dock icon, no activation, no key window; the window is ordered in
+// behind every other window and placed beyond all screens, so it renders (and NEMI_SCREENSHOT works) without
 // ever being seen. It gets no mouse or keyboard input. Unset, "0" or empty: the normal foreground window.
 static WindowPresence presence() {
     static const WindowPresence p = windowPresenceFromEnv();
@@ -44,9 +44,9 @@ static bool backgroundRun() { return presence() == WindowPresence::Background; }
 static bool takesFocus() { return windowTakesFocus(presence()); }
 
 // AppKit keeps titled windows on a screen (constrainFrameRect); a background run needs the frame it asked for.
-@interface AiverseBackgroundWindow : NSWindow
+@interface NemiBackgroundWindow : NSWindow
 @end
-@implementation AiverseBackgroundWindow
+@implementation NemiBackgroundWindow
 - (NSRect)constrainFrameRect:(NSRect)frame toScreen:(NSScreen*)screen { return frame; }
 - (BOOL)canBecomeKeyWindow { return NO; }
 - (BOOL)canBecomeMainWindow { return NO; }
@@ -106,10 +106,10 @@ static void updateSizes(NSView* view) {
     ((CAMetalLayer*)view.layer).contentsScale = scale;
 }
 
-@interface AiverseView : NSView
+@interface NemiView : NSView
 @end
 
-@implementation AiverseView
+@implementation NemiView
 - (void)resetCursorRects {
     [super resetCursorRects];
     if (g_gameCursor) [self addCursorRect:self.bounds cursor:g_gameCursor];
@@ -195,13 +195,13 @@ static void updateSizes(NSView* view) {
 }
 @end
 
-@interface AiverseAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
-@property(strong) AiverseView* view;
+@interface NemiAppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
+@property(strong) NemiView* view;
 @property(strong) NSTimer* timer;
 @property(strong) id benchmarkActivity;
 @end
 
-@implementation AiverseAppDelegate
+@implementation NemiAppDelegate
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
     auto& S = state();
     if (S.cb.configure) S.cb.configure(S.cfg);   // game data: window size and mode (content root is known: run() set it)
@@ -209,7 +209,7 @@ static void updateSizes(NSView* view) {
     NSRect frame = NSMakeRect(0, 0, cfg.width, cfg.height);
     NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable;
     if (cfg.resizable || cfg.windowMode == AppConfig::WindowMode::Fullscreen) style |= NSWindowStyleMaskResizable;   // AppKit fullscreen needs a resizable window
-    Class windowClass = backgroundRun() ? [AiverseBackgroundWindow class] : [NSWindow class];
+    Class windowClass = backgroundRun() ? [NemiBackgroundWindow class] : [NSWindow class];
     g_window = [[windowClass alloc] initWithContentRect:frame styleMask:style backing:NSBackingStoreBuffered defer:NO];
     // game.json "window": minimum size, aspect lock, whether the green button / Ctrl+Cmd+F go fullscreen
     if (cfg.minWidth > 0 || cfg.minHeight > 0) g_window.contentMinSize = NSMakeSize(MAX(cfg.minWidth, 1), MAX(cfg.minHeight, 1));
@@ -222,7 +222,7 @@ static void updateSizes(NSView* view) {
     g_window.acceptsMouseMovedEvents = YES;
     // shown until the first frame is presented (games: the splash background, see AppConfig::clearColor)
     g_window.backgroundColor = [NSColor colorWithSRGBRed:S.cfg.clearColor[0] green:S.cfg.clearColor[1] blue:S.cfg.clearColor[2] alpha:1];
-    self.view = [[AiverseView alloc] initWithFrame:frame];
+    self.view = [[NemiView alloc] initWithFrame:frame];
     g_window.contentView = self.view;
     if (backgroundRun()) [g_window setFrameOrigin:offscreenOrigin(g_window.frame.size)];
     else [g_window center];
@@ -249,22 +249,22 @@ static void updateSizes(NSView* view) {
     }
     updateSizes(self.view);
     g_last = std::chrono::steady_clock::now();
-    const char* benchmark=std::getenv("AIVERSE_BENCH_UNCAPPED");
+    const char* benchmark=std::getenv("NEMI_BENCH_UNCAPPED");
     const bool uncapped=benchmark&&std::strcmp(benchmark,"1")==0;
     if(uncapped){
         ((CAMetalLayer*)self.view.layer).displaySyncEnabled=NO;
-        self.benchmarkActivity=[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiated|NSActivityLatencyCritical reason:@"AIVERSE render benchmark"];
+        self.benchmarkActivity=[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiated|NSActivityLatencyCritical reason:@"Nemi render benchmark"];
     }
     // NSTimer schedules opportunities to render; the display/GPU can still limit FPS.
     // A configurable cadence makes frame pacing regressions reproducible.
     double timerHz = 120.0;
-    if (const char* rate = std::getenv("AIVERSE_MAC_FRAME_HZ"); rate && *rate) {
+    if (const char* rate = std::getenv("NEMI_MAC_FRAME_HZ"); rate && *rate) {
         char* end = nullptr;
         const double requested = std::strtod(rate, &end);
         if (end != rate && *end == '\0' && std::isfinite(requested) && requested >= 15.0 && requested <= 240.0)
             timerHz = requested;
     }
-    if (std::getenv("AIVERSE_FRAME_TRACE"))
+    if (std::getenv("NEMI_FRAME_TRACE"))
         std::fprintf(stderr, "[mac-frame] timer=%.1f Hz, uncapped=%d, displaySync=%d (not an FPS guarantee)\n",
                      uncapped ? 1000.0 : timerHz, int(uncapped), int(!uncapped));
     self.timer = [NSTimer timerWithTimeInterval:uncapped?0.001:1.0/timerHz target:self selector:@selector(tick) userInfo:nil repeats:YES];
@@ -275,18 +275,18 @@ static void updateSizes(NSView* view) {
     if (S.quit || !g_window) { [self.timer invalidate]; [NSApp terminate:nil]; return; }
     if (S.fbW <= 0 || S.fbH <= 0 || g_window.isMiniaturized || !g_window.visible) return;
     @autoreleasepool {
-        // AIVERSE_SCREENSHOT / AIVERSE_EXIT_AFTER_FRAMES (same hooks as Linux/Win32): fixed 1/60 s steps,
+        // NEMI_SCREENSHOT / NEMI_EXIT_AFTER_FRAMES (same hooks as Linux/Win32): fixed 1/60 s steps,
         // capture frame N through the device, write it and quit once the GPU delivered it.
         static const platform::detail::CaptureRequest capture = platform::detail::captureRequestFromEnv();
         static long frameNo = 0;
         static bool armed = false;
         auto now = std::chrono::steady_clock::now();
         double dt = std::chrono::duration<double>(now - g_last).count();
-        if (dt > aiverse::platform::detail::FrameClock::kMaxDt) dt = aiverse::platform::detail::FrameClock::kMaxDt; // after sleep/background
-        const bool traceFrame = std::getenv("AIVERSE_FRAME_TRACE") != nullptr;
+        if (dt > nemi::platform::detail::FrameClock::kMaxDt) dt = nemi::platform::detail::FrameClock::kMaxDt; // after sleep/background
+        const bool traceFrame = std::getenv("NEMI_FRAME_TRACE") != nullptr;
         const auto frameStart = std::chrono::steady_clock::now();
-        aiverse::pulse::timed(aiverse::pulse::Phase::Content, [&] { aiverse::platform::pollContent(); }); // pack chunk downloads
-        aiverse::pulse::timed(aiverse::pulse::Phase::Plugins, [&] { aiverse::platform::detail::pluginFrame(); }); // plugin replies and events
+        nemi::pulse::timed(nemi::pulse::Phase::Content, [&] { nemi::platform::pollContent(); }); // pack chunk downloads
+        nemi::pulse::timed(nemi::pulse::Phase::Plugins, [&] { nemi::platform::detail::pluginFrame(); }); // plugin replies and events
         const auto afterEvents = std::chrono::steady_clock::now();
         if (capture.active()) dt = 1.0 / 60.0;
         g_last = now;
@@ -304,11 +304,11 @@ static void updateSizes(NSView* view) {
             });
         }
         const auto beforeBegin = std::chrono::steady_clock::now();
-        aiverse::pulse::timed(aiverse::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
+        nemi::pulse::timed(nemi::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
         const auto afterBegin = std::chrono::steady_clock::now();
         if (S.cb.frame) S.cb.frame(*g_device, dt);
         const auto afterCallback = std::chrono::steady_clock::now();
-        aiverse::pulse::timed(aiverse::pulse::Phase::End, [&] { g_device->endFrame(); });
+        nemi::pulse::timed(nemi::pulse::Phase::End, [&] { g_device->endFrame(); });
         if (S.cb.afterFrame) S.cb.afterFrame(*g_device);
         const auto afterEnd = std::chrono::steady_clock::now();
         if (traceFrame) {
@@ -372,7 +372,7 @@ static void updateMacSafeArea() {
 }
 @end
 
-namespace aiverse::platform {
+namespace nemi::platform {
 bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
     if (!g_window) return false;
     NSCursor* next = nil;
@@ -426,7 +426,7 @@ void setClipboardText(const std::string& s) {
     [pb setString:[NSString stringWithUTF8String:s.c_str()] forType:NSPasteboardTypeString];
 }
 
-#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 bool setClipboardPng(const std::vector<uint8_t>& png) {
     if (png.empty() || png.size()>32u*1024u*1024u) return false;
     NSData* data=[NSData dataWithBytes:png.data() length:png.size()];
@@ -442,7 +442,7 @@ void resolveContentRoot() {
         // content: env override -> app bundle Resources/content -> ./content
         NSString* res = [[NSBundle mainBundle] resourcePath];
         NSString* bundled = [res stringByAppendingPathComponent:@"content"];
-        if (const char* env = getenv("AIVERSE_CONTENT")) S.contentRoot = env;
+        if (const char* env = getenv("NEMI_CONTENT")) S.contentRoot = env;
         else if ([[NSFileManager defaultManager] fileExistsAtPath:bundled]) S.contentRoot = bundled.UTF8String;
         else S.contentRoot = "content";
     }
@@ -456,7 +456,7 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         NSArray* dirs = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
         if (dirs.count) S.userDir = std::string([dirs[0] UTF8String]) + "/" + cfg.title;
 
-        // argv is the app's own business (aiverseMain parses it): AppKit must not turn bare arguments into
+        // argv is the app's own business (nemiMain parses it): AppKit must not turn bare arguments into
         // openURLs requests as well
         [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen": @"NO"}];
         [NSApplication sharedApplication];
@@ -470,7 +470,7 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"Quit" action:@selector(terminate:) keyEquivalent:@"q"]];
         appItem.submenu = appMenu;
         NSApp.mainMenu = bar;
-        AiverseAppDelegate* del = [AiverseAppDelegate new];
+        NemiAppDelegate* del = [NemiAppDelegate new];
         g_delegate = del;
         NSApp.delegate = del;
         [NSApp run];
@@ -478,6 +478,6 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     return 0;
 }
 
-} // namespace aiverse::platform
+} // namespace nemi::platform
 
-int main(int argc, char** argv) { return aiverseMain(argc, argv); }
+int main(int argc, char** argv) { return nemiMain(argc, argv); }

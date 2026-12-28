@@ -1,4 +1,4 @@
-// AIVERSE XR · ARCore backend for Android (roadmap xr-ar, stage X8). Built only with CMake AIVERSE_ARCORE=ON
+// Nemi XR · ARCore backend for Android (roadmap xr-ar, stage X8). Built only with CMake NEMI_ARCORE=ON
 // (Android), which needs ARCORE_SDK_DIR: include/arcore_c_api.h and jni/<abi>/libarcore_sdk_c.so (the native part of
 // the com.google.ar:core AAR). The APK also needs that AAR as a Gradle dependency and the manifest entries listed in
 // docs/agents/xr.md (camera permission, com.google.ar.core "optional"), so phones without ARCore still install.
@@ -21,15 +21,15 @@
 #include <map>
 #include <vector>
 
-namespace aiverse::platform::detail {
+namespace nemi::platform::detail {
 JNIEnv* androidGameThreadEnv();   // engine/platform/android/PlatformAndroid.cpp
 jobject androidActivity();
-} // namespace aiverse::platform::detail
+} // namespace nemi::platform::detail
 
-namespace aiverse::xr {
+namespace nemi::xr {
 namespace {
 
-#define AIVERSE_ARCORE_LOG(...) __android_log_print(ANDROID_LOG_INFO, "aiverse-ar", __VA_ARGS__)
+#define NEMI_ARCORE_LOG(...) __android_log_print(ANDROID_LOG_INFO, "nemi-ar", __VA_ARGS__)
 
 ArTracking trackingOf(ArTrackingState s) {
     switch (s) {
@@ -269,12 +269,12 @@ public:
 private:
     bool fail(const char* why) {
         error = why;
-        AIVERSE_ARCORE_LOG("ARCore not started: %s", why);
+        NEMI_ARCORE_LOG("ARCore not started: %s", why);
         stop();
         return false;
     }
 
-    // AiverseActivity.cameraPermission(): 0 never asked, 1 asking, 2 granted, 3 denied (platform/android/template).
+    // NemiActivity.cameraPermission(): 0 never asked, 1 asking, 2 granted, 3 denied (platform/android/template).
     static int cameraPermission(JNIEnv* env, jobject activity) {
         jclass cls = env->GetObjectClass(activity);
         jmethodID m = env->GetMethodID(cls, "cameraPermission", "()I");
@@ -397,7 +397,7 @@ std::unique_ptr<ArBackend> makeNativeArBackend(std::string* why) {
                        ? "Google Play Services for AR is not installed or too old"
                        : "this device does not support ARCore";
         }
-        AIVERSE_ARCORE_LOG("ARCore unavailable (%d)", int(availability));
+        NEMI_ARCORE_LOG("ARCore unavailable (%d)", int(availability));
         return nullptr;
     }
     auto source = std::make_unique<ArBackend>();
@@ -410,4 +410,4 @@ void nativeArSetDisplay(ArBackend& backend, int rotation, int width, int height)
     if (backend.native) backend.native->setDisplay(rotation, width, height);
 }
 
-} // namespace aiverse::xr
+} // namespace nemi::xr

@@ -1,4 +1,4 @@
-// TerraWeave Horizon presentation: a SINGLE standard AIVERSE Model with
+// TerraWeave Horizon presentation: a SINGLE standard Nemi Model with
 // one coarse terrain primitive and one forest-cluster primitive. The latter
 // shares ONE packed RGBA8 atlas for thousands of crowns, not per-tree draws.
 // Rendering, shadows and buffer upload remain owned by Renderer3D/gfx::Device.
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 
 struct HorizonModelBuildStats {
     size_t clippedQuads=0;
@@ -531,4 +531,4 @@ inline std::unique_ptr<render::Model> makeHorizonModel(
     return model;
 }
 
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

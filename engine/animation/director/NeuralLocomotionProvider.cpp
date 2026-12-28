@@ -11,7 +11,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace aiverse::neural {
+namespace nemi::neural {
 namespace ad = animation::director;
 
 static constexpr float kTwoPi = 6.28318530717958647692f;
@@ -206,4 +206,4 @@ void registerNeuralMotionProviders(ad::MotionProviderRegistry& registry,
     });
 }
 
-} // namespace aiverse::neural
+} // namespace nemi::neural

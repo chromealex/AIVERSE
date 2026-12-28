@@ -19,7 +19,7 @@
 
 typedef struct lua_State lua_State;
 
-namespace aiverse::voice {
+namespace nemi::voice {
 class VoiceChat;
 void openVoiceLua(lua_State* L, std::function<VoiceChat*()> session);
-} // namespace aiverse::voice
+} // namespace nemi::voice

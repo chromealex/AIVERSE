@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-using namespace aiverse::render::strata;
+using namespace nemi::render::strata;
 
 template <class T> T read(const std::vector<uint8_t>& v, size_t offset) {
     assert(offset <= v.size() && sizeof(T) <= v.size() - offset);
@@ -47,9 +47,9 @@ static ModelPrimitiveAsset primitive(uint32_t mesh, uint32_t material) {
 }
 // A recording RHI validates the shared-pool gate and GPU metadata lifetime
 // without Metal hardware. This is NOT a raster/pixel parity test.
-class RecordingDevice final : public aiverse::gfx::Device {
+class RecordingDevice final : public nemi::gfx::Device {
 public:
-    aiverse::gfx::DeviceInfo deviceInfo{aiverse::gfx::Backend::Metal, true, false, "Strata mock"};
+    nemi::gfx::DeviceInfo deviceInfo{nemi::gfx::Backend::Metal, true, false, "Strata mock"};
     std::map<uint32_t, std::vector<uint8_t>> buffers;
     std::string error;
     uint32_t next = 1;
@@ -57,8 +57,8 @@ public:
     uint64_t currentSerial = 10, completedSerial = 8;
     uint64_t frameSerial() const override { return currentSerial; }
     uint64_t completedFrameSerial() const override { return completedSerial; }
-    const aiverse::gfx::DeviceInfo& info() const override { return deviceInfo; }
-    aiverse::gfx::BufferHandle createBuffer(const aiverse::gfx::BufferDesc& d) override {
+    const nemi::gfx::DeviceInfo& info() const override { return deviceInfo; }
+    nemi::gfx::BufferHandle createBuffer(const nemi::gfx::BufferDesc& d) override {
         if (!d.size || d.size > 8 * 1024 * 1024) return {};
         auto id = next++;
         auto& bytes = buffers[id];
@@ -66,13 +66,13 @@ public:
         if (d.data) std::memcpy(bytes.data(), d.data, d.size);
         return {id};
     }
-    void updateBuffer(aiverse::gfx::BufferHandle h, const void* data, size_t len,
+    void updateBuffer(nemi::gfx::BufferHandle h, const void* data, size_t len,
                       size_t offset = 0) override {
         auto& bytes = buffers.at(h.id);
         assert(offset <= bytes.size() && len <= bytes.size() - offset);
         std::memcpy(bytes.data() + offset, data, len);
     }
-    bool updateSharedBufferChecked(aiverse::gfx::BufferHandle h,
+    bool updateSharedBufferChecked(nemi::gfx::BufferHandle h,
                                    const void* data, size_t len,
                                    size_t offset = 0) override {
         if (rejectSharedWrites) return false;
@@ -82,27 +82,27 @@ public:
         updateBuffer(h, data, len, offset);
         return true;
     }
-    void destroyBuffer(aiverse::gfx::BufferHandle h) override { buffers.erase(h.id); }
-    aiverse::gfx::TextureHandle createTexture(const aiverse::gfx::TextureDesc&) override { return {}; }
-    void updateTexture(aiverse::gfx::TextureHandle,int,int,int,int,const void*,int) override {}
-    void destroyTexture(aiverse::gfx::TextureHandle) override {}
-    aiverse::gfx::ShaderHandle createShader(const aiverse::gfx::ShaderDesc&) override { return {}; }
-    void destroyShader(aiverse::gfx::ShaderHandle) override {}
-    aiverse::gfx::PipelineHandle createPipeline(const aiverse::gfx::PipelineDesc&) override { return {}; }
-    void destroyPipeline(aiverse::gfx::PipelineHandle) override {}
+    void destroyBuffer(nemi::gfx::BufferHandle h) override { buffers.erase(h.id); }
+    nemi::gfx::TextureHandle createTexture(const nemi::gfx::TextureDesc&) override { return {}; }
+    void updateTexture(nemi::gfx::TextureHandle,int,int,int,int,const void*,int) override {}
+    void destroyTexture(nemi::gfx::TextureHandle) override {}
+    nemi::gfx::ShaderHandle createShader(const nemi::gfx::ShaderDesc&) override { return {}; }
+    void destroyShader(nemi::gfx::ShaderHandle) override {}
+    nemi::gfx::PipelineHandle createPipeline(const nemi::gfx::PipelineDesc&) override { return {}; }
+    void destroyPipeline(nemi::gfx::PipelineHandle) override {}
     const std::string& lastError() const override { return error; }
     bool supportsCompute() const override { return true; }
     bool supportsMultiDrawIndirect() const override { return true; }
     void beginFrame(int,int) override {}
     void endFrame() override {}
-    void beginPass(const aiverse::gfx::PassDesc&) override {}
+    void beginPass(const nemi::gfx::PassDesc&) override {}
     void endPass() override {}
-    void setViewport(const aiverse::gfx::Rect&) override {}
-    void setScissor(const aiverse::gfx::Rect&) override {}
-    void setPipeline(aiverse::gfx::PipelineHandle) override {}
-    void setVertexBuffer(aiverse::gfx::BufferHandle,size_t = 0) override {}
-    void setIndexBuffer(aiverse::gfx::BufferHandle,size_t = 0) override {}
-    void setTexture(int,aiverse::gfx::TextureHandle) override {}
+    void setViewport(const nemi::gfx::Rect&) override {}
+    void setScissor(const nemi::gfx::Rect&) override {}
+    void setPipeline(nemi::gfx::PipelineHandle) override {}
+    void setVertexBuffer(nemi::gfx::BufferHandle,size_t = 0) override {}
+    void setIndexBuffer(nemi::gfx::BufferHandle,size_t = 0) override {}
+    void setTexture(int,nemi::gfx::TextureHandle) override {}
     void setUniforms(int,const void*,size_t) override {}
     void draw(uint32_t,uint32_t = 0) override {}
     void drawIndexed(uint32_t,uint32_t = 0,int32_t = 0,uint32_t = 1) override {}
@@ -111,9 +111,9 @@ int main() {
     // The existing pool's optional recycler must be enabled before its
     // first use, so we can exercise actual serial-gated sidecar reuse.
 #ifdef _WIN32
-    assert(_putenv_s("AIVERSE_GEOMETRY_POOL_RECYCLE", "1") == 0);
+    assert(_putenv_s("NEMI_GEOMETRY_POOL_RECYCLE", "1") == 0);
 #else
-    assert(setenv("AIVERSE_GEOMETRY_POOL_RECYCLE", "1", 1) == 0);
+    assert(setenv("NEMI_GEOMETRY_POOL_RECYCLE", "1", 1) == 0);
 #endif
     ModelAsset asset;
     asset.primitives.push_back(primitive(2, 7));
@@ -172,7 +172,7 @@ int main() {
 
     RecordingDevice dev;
     GpuMetadataScene staging;
-    aiverse::render::Model sourceModel;
+    nemi::render::Model sourceModel;
     sourceModel.vertices.resize(4);
     sourceModel.indices = {0, 1, 2, 0, 1, 2, 2, 3, 0};
 
@@ -181,7 +181,7 @@ int main() {
     assert(!staging.stage(dev, "shared", sourceModel, asset));
     assert(staging.stats().declined == 1 && dev.buffers.empty());
     // Upload through the existing engine pool, not a Strata allocator.
-    assert(aiverse::render::uploadModelToGeometryPool(dev, sourceModel));
+    assert(nemi::render::uploadModelToGeometryPool(dev, sourceModel));
     assert(sourceModel.geometryPoolPage && sourceModel.vb == sourceModel.ib);
     assert(dev.buffers.size() == 1);
     assert(staging.stage(dev, "shared", sourceModel, asset));
@@ -212,7 +212,7 @@ int main() {
     assert(indexedFirst.gpuFirstIndex == binding.firstIndex);
     assert(indexedSecond.gpuFirstIndex == binding.firstIndex + 9);
     assert(read<GpuNode>(metadata, v2Header.nodesByteOffset).sourceFirstIndex == 0);
-    auto poolStats = aiverse::render::geometryPoolStats(dev);
+    auto poolStats = nemi::render::geometryPoolStats(dev);
     assert(poolStats.pages == 1);
     assert(poolStats.liveModels == 1);
     assert(poolStats.auxiliaryIndexSpans == 1);
@@ -222,30 +222,30 @@ int main() {
 
     // Inject a checked RHI copy failure. Neither an output span nor the
     // occupied page frontier may be published after a failed upload.
-    aiverse::render::GeometryPoolIndexSpan failedSpan;
-    const auto priorBytes = aiverse::render::geometryPoolStats(dev).occupiedBytes;
+    nemi::render::GeometryPoolIndexSpan failedSpan;
+    const auto priorBytes = nemi::render::geometryPoolStats(dev).occupiedBytes;
     dev.rejectSharedWrites = true;
-    assert(!aiverse::render::uploadAuxiliaryGeometryIndices(
+    assert(!nemi::render::uploadAuxiliaryGeometryIndices(
         dev, sourceModel, asset.primitives[0].geometry.indices.data(),
         asset.primitives[0].geometry.indices.size(), failedSpan));
     assert(!failedSpan.valid());
-    assert(aiverse::render::geometryPoolStats(dev).occupiedBytes == priorBytes);
+    assert(nemi::render::geometryPoolStats(dev).occupiedBytes == priorBytes);
     dev.rejectSharedWrites = false;
 
     // Capacity pressure must not allocate a second shared GPU page for the
     // sidecar or overwrite a neighboring rigid Model allocation.
     std::vector<uint32_t> tooLarge(2 * 1024 * 1024 / sizeof(uint32_t), 0u);
-    aiverse::render::GeometryPoolIndexSpan rejected;
-    assert(!aiverse::render::uploadAuxiliaryGeometryIndices(
+    nemi::render::GeometryPoolIndexSpan rejected;
+    assert(!nemi::render::uploadAuxiliaryGeometryIndices(
         dev, sourceModel, tooLarge.data(), tooLarge.size(), rejected));
     assert(!rejected.valid());
-    assert(aiverse::render::geometryPoolStats(dev).pages == 1);
-    assert(aiverse::render::geometryPoolStats(dev).occupiedBytes == priorBytes);
+    assert(nemi::render::geometryPoolStats(dev).pages == 1);
+    assert(nemi::render::geometryPoolStats(dev).occupiedBytes == priorBytes);
 
-    aiverse::render::Model neighboringModel;
+    nemi::render::Model neighboringModel;
     neighboringModel.vertices.resize(3);
     neighboringModel.indices = {0, 1, 2};
-    assert(aiverse::render::uploadModelToGeometryPool(dev, neighboringModel));
+    assert(nemi::render::uploadModelToGeometryPool(dev, neighboringModel));
     assert(neighboringModel.vb == sourceModel.vb);
     assert(neighboringModel.gpuFirstIndex != sourceModel.gpuFirstIndex);
     const auto& neighborBuffer = dev.buffers[neighboringModel.ib.id];
@@ -258,7 +258,7 @@ int main() {
         assert(read<uint32_t>(neighborBuffer,
                (size_t(binding.firstIndex) + i) * 4) ==
                asset.primitives[i / 9].geometry.indices[i % 9]);
-    aiverse::render::releaseModelGeometryPool(dev, neighboringModel);
+    nemi::render::releaseModelGeometryPool(dev, neighboringModel);
 
     // Ownership and revision invalidation are separate from metadata
     // allocation. A source revision change must not preserve stale bindings.
@@ -273,52 +273,52 @@ int main() {
     staging.shutdown(dev);
     assert(staging.stats().sources == 0);
     assert(dev.buffers.size() == 1);
-    assert(aiverse::render::geometryPoolStats(dev).auxiliaryIndexSpans == 0);
+    assert(nemi::render::geometryPoolStats(dev).auxiliaryIndexSpans == 0);
 
     // Direct pool spans can outlive their original Model lease. They still
     // hold the SAME page alive, and release is the only destructor path.
-    aiverse::render::GeometryPoolIndexSpan pending;
-    assert(aiverse::render::uploadAuxiliaryGeometryIndices(
+    nemi::render::GeometryPoolIndexSpan pending;
+    assert(nemi::render::uploadAuxiliaryGeometryIndices(
         dev, sourceModel, asset.primitives[0].geometry.indices.data(),
         asset.primitives[0].geometry.indices.size(), pending));
-    assert(aiverse::render::auxiliaryGeometryIndicesValidFor(pending, sourceModel));
-    assert(aiverse::render::geometryPoolStats(dev).auxiliaryIndexSpans == 1);
-    aiverse::render::releaseModelGeometryPool(dev, sourceModel);
+    assert(nemi::render::auxiliaryGeometryIndicesValidFor(pending, sourceModel));
+    assert(nemi::render::geometryPoolStats(dev).auxiliaryIndexSpans == 1);
+    nemi::render::releaseModelGeometryPool(dev, sourceModel);
     assert(dev.buffers.size() == 1); // pending span retains original page
-    assert(aiverse::render::geometryPoolStats(dev).liveModels == 0);
-    assert(aiverse::render::geometryPoolStats(dev).auxiliaryIndexSpans == 1);
-    aiverse::render::releaseAuxiliaryGeometryIndices(dev, pending);
+    assert(nemi::render::geometryPoolStats(dev).liveModels == 0);
+    assert(nemi::render::geometryPoolStats(dev).auxiliaryIndexSpans == 1);
+    nemi::render::releaseAuxiliaryGeometryIndices(dev, pending);
     assert(dev.buffers.empty());
     assert(!pending.valid());
 
     // A released span is quarantined until the GPU completion serial passes
     // its release frame. Before then a new allocation must use distinct bytes.
     RecordingDevice fencedDev;
-    aiverse::render::Model fencedModel;
+    nemi::render::Model fencedModel;
     fencedModel.vertices.resize(4);
     fencedModel.indices = {0, 1, 2};
-    assert(aiverse::render::uploadModelToGeometryPool(fencedDev, fencedModel));
+    assert(nemi::render::uploadModelToGeometryPool(fencedDev, fencedModel));
     const uint32_t triangle[] = {0, 1, 2};
-    aiverse::render::GeometryPoolIndexSpan firstLease, secondLease, thirdLease;
-    assert(aiverse::render::uploadAuxiliaryGeometryIndices(
+    nemi::render::GeometryPoolIndexSpan firstLease, secondLease, thirdLease;
+    assert(nemi::render::uploadAuxiliaryGeometryIndices(
         fencedDev, fencedModel, triangle, 3, firstLease));
     const auto firstOffset = firstLease.firstIndex;
-    aiverse::render::releaseAuxiliaryGeometryIndices(fencedDev, firstLease);
-    assert(aiverse::render::geometryPoolStats(fencedDev).retiredAuxiliarySpans == 1);
-    assert(aiverse::render::geometryPoolStats(fencedDev).reusableAuxiliarySpans == 0);
-    assert(aiverse::render::uploadAuxiliaryGeometryIndices(
+    nemi::render::releaseAuxiliaryGeometryIndices(fencedDev, firstLease);
+    assert(nemi::render::geometryPoolStats(fencedDev).retiredAuxiliarySpans == 1);
+    assert(nemi::render::geometryPoolStats(fencedDev).reusableAuxiliarySpans == 0);
+    assert(nemi::render::uploadAuxiliaryGeometryIndices(
         fencedDev, fencedModel, triangle, 3, secondLease));
     assert(secondLease.firstIndex != firstOffset); // completedSerial 8 < retireFrame 10
     fencedDev.currentSerial = 11;
-    aiverse::render::releaseAuxiliaryGeometryIndices(fencedDev, secondLease);
+    nemi::render::releaseAuxiliaryGeometryIndices(fencedDev, secondLease);
     fencedDev.completedSerial = 10;
-    assert(aiverse::render::geometryPoolStats(fencedDev).reusableAuxiliarySpans == 1);
-    assert(aiverse::render::uploadAuxiliaryGeometryIndices(
+    assert(nemi::render::geometryPoolStats(fencedDev).reusableAuxiliarySpans == 1);
+    assert(nemi::render::uploadAuxiliaryGeometryIndices(
         fencedDev, fencedModel, triangle, 3, thirdLease));
     assert(thirdLease.firstIndex == firstOffset); // only retired frame 10 is safe
-    assert(aiverse::render::geometryPoolStats(fencedDev).recycledAuxiliaryUploads == 1);
-    aiverse::render::releaseAuxiliaryGeometryIndices(fencedDev, thirdLease);
-    aiverse::render::releaseModelGeometryPool(fencedDev, fencedModel);
+    assert(nemi::render::geometryPoolStats(fencedDev).recycledAuxiliaryUploads == 1);
+    nemi::render::releaseAuxiliaryGeometryIndices(fencedDev, thirdLease);
+    nemi::render::releaseModelGeometryPool(fencedDev, fencedModel);
     assert(fencedDev.buffers.empty());
     return 0;
 }

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace aiverse::render::strata {
+namespace nemi::render::strata {
 namespace {
 
 float clamp01(float v) { return std::isfinite(v) ? std::min(1.f, std::max(0.f, v)) : 0.f; }
@@ -241,4 +241,4 @@ SelectionDepthSummary summarizeSelectionDepth(const ModelAsset& asset,
     return out;
 }
 
-} // namespace aiverse::render::strata
+} // namespace nemi::render::strata

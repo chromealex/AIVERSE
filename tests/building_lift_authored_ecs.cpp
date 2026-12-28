@@ -1,8 +1,8 @@
 #include "engine/buildings/BuildingCirculationEcsScene.h"
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::building;
+using namespace nemi;
+using namespace nemi::building;
 struct TestBody{Vec3 pos{};};
 void check(bool v,const char* why){if(!v)throw std::runtime_error(why);}
 int main(int argc,char** argv){

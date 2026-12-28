@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace aiverse::building {
+namespace nemi::building {
 
 struct BuildingApertureVisualAsset {
     std::string socketId;
@@ -343,4 +343,4 @@ private:
     uint64_t lastTick_=0,lastRevision_=0;
 };
 
-} // namespace aiverse::building
+} // namespace nemi::building

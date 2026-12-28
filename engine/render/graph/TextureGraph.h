@@ -14,7 +14,7 @@
 #include <sstream>
 #include <memory>
 
-namespace aiverse::render::texture_graph {
+namespace nemi::render::texture_graph {
 enum class Kind { Scalar, Color, Normal, Packed, Radiance };
 using Pixel=std::array<float,4>; // fourth lane is meaningful only for linear radiance
 inline const char* kindName(Kind k){switch(k){case Kind::Scalar:return "scalar";case Kind::Color:return "color";case Kind::Normal:return "normal";case Kind::Radiance:return "radiance";default:return "packed";}}
@@ -791,4 +791,4 @@ inline Json describeCatalog(){
     for(const auto& o:catalog()){Json n=Json::object(),inputs=Json::array();n.set("id",Json::string(o.id));n.set("output",Json::string(kindName(o.output)));for(auto k:o.inputs)inputs.push(Json::string(kindName(k)));n.set("inputs",inputs);n.set("properties",properties(o.id));nodes.push(n);}
     r.set("ok",Json::fromBool(true));r.set("nodes",nodes);r.set("outputs",Json::parse(R"(["color","normal","height","roughness","metallic","metallicRoughness","ao","emissive","mask","radiance"])"));Json outputTypes=Json::object();for(const auto& v:r["outputs"].items())outputTypes.set(v.str(),Json::string(kindName(outputKind(v.str()))));r.set("outputTypes",outputTypes);return r;
 }
-} // namespace aiverse::render::texture_graph
+} // namespace nemi::render::texture_graph

@@ -15,7 +15,7 @@
 #include <limits>
 #include "engine/view/MaterialLibraryFiles.h"
 
-namespace aiverse::studio {
+namespace nemi::studio {
 inline constexpr size_t StudioResourceEditBudget=8u*1024u*1024u;
 inline bool studioRepairModelExtension(const std::filesystem::path& path){
     return view::materialAssetPath(path.generic_string())||path.extension()==".gltf"||path.extension()==".glb"||path.extension()==".obj"||path.extension()==".mtl"||path.extension()==".dae";
@@ -240,4 +240,4 @@ inline editor::ProjectFileEdit studioDecodeResourceEdit(const Json& row,bool all
     }
     studioValidateModelRepairBytes(edit);return edit;
 }
-} // namespace aiverse::studio
+} // namespace nemi::studio

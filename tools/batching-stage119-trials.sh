@@ -3,8 +3,8 @@
 # This is a diagnostic workload comparison, not a per-pass timestamp profiler.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-BIN="${AIVERSE_BATCH_BENCH_BIN:-build/batching-stage119/aiverse_material_batches}"
-BASE="${AIVERSE_BATCH_CAPTURE_ROOT:-build/batching-stage119/captures}"
+BIN="${NEMI_BATCH_BENCH_BIN:-build/batching-stage119/nemi_material_batches}"
+BASE="${NEMI_BATCH_CAPTURE_ROOT:-build/batching-stage119/captures}"
 if [[ ! -x "$BIN" ]]; then echo "Benchmark executable not found: $BIN" >&2; exit 2; fi
 mkdir -p "$BASE"
 OUT="$BASE/capture-$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -38,19 +38,19 @@ for phase in full shadow opaque; do
   name="$OUT/2048-$phase-$mode"
   CURRENT_LOG="$name.log"
   echo "Stage 119: 2048 $phase $mode"
-  env -u AIVERSE_BATCH_AUTO -u AIVERSE_BATCH_AUTO_COST_TRACE \
-      -u AIVERSE_BATCH_AUTO_TRACE -u AIVERSE_ICB_PROFILE \
-      -u AIVERSE_ICB_SLOW_TRACE -u AIVERSE_BATCH_MODEL_GPU_COUNTERS \
-      -u AIVERSE_EXPERIMENTAL_METAL_ICB -u AIVERSE_GPU_ENCODED_ICB \
-      -u AIVERSE_GPU_AUTHORED_DRAWS -u AIVERSE_GPU_ICB_RIGID \
-      -u AIVERSE_METAL_TRACE_FRAME -u AIVERSE_METAL_TRACE_PATH \
-      AIVERSE_PALETTE_TEST_CASE=auto_stress \
-      AIVERSE_BATCH_STRESS_ITEMS=2048 \
-      AIVERSE_BATCH_STRESS_POLICY="$mode" \
-      AIVERSE_BATCH_DIAGNOSTIC_MODEL_PASS="$phase" \
-      AIVERSE_METAL_CPU_MDI=1 AIVERSE_BATCH_CPU_TIMING=1 \
-      AIVERSE_BATCH_FRAME_TIMELINE=1 AIVERSE_BATCH_GPU_TIMELINE=1 \
-      AIVERSE_CAPTURE_SUCCESSFUL_MDI="$([[ "$mode" == mdi ]] && echo 1 || echo 0)" \
+  env -u NEMI_BATCH_AUTO -u NEMI_BATCH_AUTO_COST_TRACE \
+      -u NEMI_BATCH_AUTO_TRACE -u NEMI_ICB_PROFILE \
+      -u NEMI_ICB_SLOW_TRACE -u NEMI_BATCH_MODEL_GPU_COUNTERS \
+      -u NEMI_EXPERIMENTAL_METAL_ICB -u NEMI_GPU_ENCODED_ICB \
+      -u NEMI_GPU_AUTHORED_DRAWS -u NEMI_GPU_ICB_RIGID \
+      -u NEMI_METAL_TRACE_FRAME -u NEMI_METAL_TRACE_PATH \
+      NEMI_PALETTE_TEST_CASE=auto_stress \
+      NEMI_BATCH_STRESS_ITEMS=2048 \
+      NEMI_BATCH_STRESS_POLICY="$mode" \
+      NEMI_BATCH_DIAGNOSTIC_MODEL_PASS="$phase" \
+      NEMI_METAL_CPU_MDI=1 NEMI_BATCH_CPU_TIMING=1 \
+      NEMI_BATCH_FRAME_TIMELINE=1 NEMI_BATCH_GPU_TIMELINE=1 \
+      NEMI_CAPTURE_SUCCESSFUL_MDI="$([[ "$mode" == mdi ]] && echo 1 || echo 0)" \
       "$BIN" unused.obj "$name" > "$name.log" 2>&1
   grep -Eq '^material palette CPU checks=[0-9]+ result=passed$' "$name.log"
   grep -Fq "stress diagnostic model pass=$phase" "$name.log"

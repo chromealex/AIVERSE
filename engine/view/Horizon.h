@@ -4,7 +4,7 @@
 #include "engine/render/Math3D.h"
 #include <algorithm>
 #include <cmath>
-namespace aiverse::view {
+namespace nemi::view {
 struct SphericalHorizon {
     render::float3 eyeDirection{};
     float occluderRadius=0.f, baseAngle=0.f;
@@ -43,4 +43,4 @@ inline bool sphericalCapHiddenByHorizon(
     return SphericalHorizon::fromLocalCamera(cameraLocal,occluderRadius)
         .hidden(capDirection,cosCapHalfAngle,maxSurfaceRadius);
 }
-} // namespace aiverse::view
+} // namespace nemi::view

@@ -8,10 +8,10 @@
 #include "engine/collab/Link.h"
 #include "tests/TestCheck.h"
 
-using namespace aiverse;
-using namespace aiverse::collab;
+using namespace nemi;
+using namespace nemi::collab;
 
-#define CHECK AIVERSE_TEST_CHECK
+#define CHECK NEMI_TEST_CHECK
 
 namespace {
 Path P(const char* t) { Path p; CHECK(parsePath(t, p)); return p; }

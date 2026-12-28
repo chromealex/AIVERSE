@@ -1,10 +1,10 @@
 #include "engine/render/TerraWeaveCavernsResident.h"
 #include <cassert>
 #include <iostream>
-using namespace aiverse;
-using namespace aiverse::terraweave::caverns;
+using namespace nemi;
+using namespace nemi::terraweave::caverns;
 int main(){
-    aiverse::terraweave::TerrainPatch patch;
+    nemi::terraweave::TerrainPatch patch;
     patch.cell={0,0,0};patch.resolution=2;patch.cellSizeMetres=20;
     const auto p=[](int x,int z){
         return Vec3{Real::fromInt(x),Real::fromInt(0),Real::fromInt(z)};

@@ -8,7 +8,7 @@
 #include <memory>
 #include <set>
 
-namespace aiverse::terraweave {
+namespace nemi::terraweave {
 struct PlanetSnowSurfaceSnapshot {
     std::shared_ptr<const game::Surface> substrate,geometry;
     uint64_t climateTick=0;
@@ -91,4 +91,4 @@ inline std::shared_ptr<const PlanetSnowSurfaceSnapshot> freezePlanetSnowSurface(
     }
     return next;
 }
-} // namespace aiverse::terraweave
+} // namespace nemi::terraweave

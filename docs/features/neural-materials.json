@@ -46,7 +46,7 @@
     "engine/render/neural/NeuralSurfaceKernels.inl",
     "engine/view/AppearanceAuthoringService.h",
     "engine/view/game/GameModelSourceDependencies.h",
-    "skills/visuals/aiverse-neural-materials/SKILL.md",
+    "skills/visuals/nemi-neural-materials/SKILL.md",
     "tests/neural/neural_material_mcp.py",
     "tests/neural/neural_surface.cpp",
     "tests/render/neural_surface_vulkan.cpp",
@@ -86,7 +86,7 @@
       "status": "pass",
       "note": "Routing, steps and traps.",
       "evidence": [
-        "skills/visuals/aiverse-neural-materials/SKILL.md"
+        "skills/visuals/nemi-neural-materials/SKILL.md"
       ]
     },
     "mcp": {
@@ -155,7 +155,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "demos/neural-materials and aiverse_neural_bake.",
+      "note": "demos/neural-materials and nemi_neural_bake.",
       "evidence": [
         "demos/neural-materials/README.md"
       ]
@@ -196,7 +196,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-neural-materials"
+      "nemi-neural-materials"
     ],
     "mcp_tools": [
       "neural_material_compress",

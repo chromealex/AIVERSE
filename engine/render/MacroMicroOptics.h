@@ -3,7 +3,7 @@
 // The two-medium interface/absorption utilities do not themselves render
 // transparent objects or volume transport.
 #include "MacroMicrofacet.h"
-namespace aiverse::render::macro {
+namespace nemi::render::macro {
 struct DielectricInterface {bool valid=false,totalInternalReflection=false;float reflectance=0.f,transmittedCosine=0.f;};
 inline DielectricInterface dielectricInterface(float etaI,float etaT,float cosine) noexcept {
     if(!std::isfinite(etaI)||!std::isfinite(etaT)||!std::isfinite(cosine)||
@@ -102,4 +102,4 @@ inline bool packTransmissionGpu(const MaterialProfile& p,bool orthographic,Trans
     q.absorption[0]=t.absorptionR;q.absorption[1]=t.absorptionG;q.absorption[2]=t.absorptionB;
     out=q;return true;
 }
-} // namespace aiverse::render::macro
+} // namespace nemi::render::macro

@@ -6,7 +6,7 @@
 #include <filesystem>
 #include <fstream>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 
 class StudioGpuEmitterPlayback {
     gfx::Device& device_;

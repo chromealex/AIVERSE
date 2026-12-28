@@ -1,4 +1,4 @@
-// AIVERSE XR stage X3: XR rig — validated, quantised rig commands in the ECS tick; presentation driver
+// Nemi XR stage X3: XR rig — validated, quantised rig commands in the ECS tick; presentation driver
 // (head-relative move, snap/smooth turn with hysteresis, recentering, world poses, comfort vignette).
 #include "engine/xr/XrRig.h"
 #include "engine/xr/XrRigPersistence.h"
@@ -8,10 +8,10 @@
 #include <cstdlib>
 #include <iostream>
 
-namespace ax = aiverse::xr;
-namespace ei = aiverse::lib::gameplay::inputflow;
-namespace conf = aiverse::platform::inputflow_config;
-using aiverse::Real;
+namespace ax = nemi::xr;
+namespace ei = nemi::lib::gameplay::inputflow;
+namespace conf = nemi::platform::inputflow_config;
+using nemi::Real;
 #define CHECK(x) do { if (!(x)) { std::cerr << "XR rig failed line " << __LINE__ << ": " #x "\n"; std::abort(); } } while (false)
 static bool near(double a, double b, double eps = 1e-3) { return std::abs(a - b) <= eps; }
 static constexpr float kHalfPi = 1.57079632679489662f;   // no M_PI: MSVC needs _USE_MATH_DEFINES
@@ -19,14 +19,14 @@ static ei::XrQuat yawQ(float a) { return {0, std::sin(a / 2), 0, std::cos(a / 2)
 
 int main() {
     // ---- Simulation: commands -----------------------------------------------------------------------
-    aiverse::World world;
-    const aiverse::Entity rig = world.create();
-    world.add<aiverse::Transform>(rig);
+    nemi::World world;
+    const nemi::Entity rig = world.create();
+    world.add<nemi::Transform>(rig);
     world.add<ax::XrRig>(rig);
     const Real tick = Real::fromRatio(1, 50);
     ax::XrRigCommand c{rig, {ax::xrReal(0.02f), Real{}, ax::xrReal(-0.03f)}, Real{}};
     ax::applyXrRigCommands(world, std::span(&c, 1), tick);
-    auto &t = world.get<aiverse::Transform>(rig);
+    auto &t = world.get<nemi::Transform>(rig);
     CHECK(near(t.pos.x.toDouble(), 0.02) && near(t.pos.z.toDouble(), -0.03) && t.pos.y == Real{});
     // Speed limit: 2 m/s × 0.02 s × 1.05 = 0.042 m.
     c.move = {ax::xrReal(1.0f), Real{}, Real{}};
@@ -55,16 +55,16 @@ int main() {
         saved.turnMode = ax::XrTurnMode::Smooth;
         saved.localUser = 2;
         std::string bytes;
-        { aiverse::Archive w(&bytes); ax::io(w, saved); }
+        { nemi::Archive w(&bytes); ax::io(w, saved); }
         ax::XrRig loaded;
-        { aiverse::Archive r(bytes); ax::io(r, loaded); }
+        { nemi::Archive r(bytes); ax::io(r, loaded); }
         CHECK(loaded == saved);
     }
 
     // ---- Presentation: driver --------------------------------------------------------------------------
     ei::InputFlow input;
     std::string err;
-    CHECK(conf::installAsset(input, aiverse::platform::inputflow_presets::xrReference(), &err));
+    CHECK(conf::installAsset(input, nemi::platform::inputflow_presets::xrReference(), &err));
     ei::XrInput xr(input);
     ax::XrRig tuning;
     ax::XrRigDriver driver(rig);

@@ -27,11 +27,11 @@
 #include "../../sim/Replay.h"
 #include "../../sim/ReplayKeyframes.h"
 
-namespace aiverse {
+namespace nemi {
 class Simulation;
 }
 
-namespace aiverse::net::lockstep {
+namespace nemi::net::lockstep {
 
 class ReplaySession {
 public:
@@ -125,4 +125,4 @@ struct RestoreCheck {
 RestoreCheck checkRestore(const Replay& rep, const SimFactory& make, RestoreKind kind, uint32_t every = 100,
                           uint32_t window = 20, uint32_t to = kToEnd, int detail = 2);
 
-} // namespace aiverse::net::lockstep
+} // namespace nemi::net::lockstep

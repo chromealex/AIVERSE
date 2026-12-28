@@ -11,7 +11,7 @@
 #include <functional>
 #include <string>
 
-namespace aiverse::render {
+namespace nemi::render {
 namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactBuffer; class SceneStaging; class GpuMetadataScene; struct ViewConfig; struct ViewPlan;
     struct GpuSceneInstance; struct GpuPassConfig; struct GpuSelectionSubmission;
     struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; class StrataSpatialBatchMask; class StrataSpatialBatchCalibration; class StrataSceneMetalProbes; struct MetalFrameCostKey; class MetalFrameCostPolicy; struct SpatialParityReport;
@@ -713,7 +713,7 @@ private:
     std::string strataCookedDir_; // geometry scene strata.cooked (content-relative)
     std::string strataCookWriteDir_; // host: rewrite stale/missing cooks here
     std::shared_ptr<strata::SceneStaging> strataPrestaged_; // loadPrepared: staged on a worker
-    // strata.triangleBudget / AIVERSE_STRATA_TRI_BUDGET: automatic quality.
+    // strata.triangleBudget / NEMI_STRATA_TRI_BUDGET: automatic quality.
     strata::TriangleBudget strataBudget_;
     bool strataDropArchivedCpuIndicesEnabled_=false;
     strata::DebugViewOptions strataDebugView_{};

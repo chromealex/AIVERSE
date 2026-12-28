@@ -35,7 +35,7 @@
     "engine/world/GpuTerrainBrush.h",
     "engine/world/TerrainBrush.h",
     "engine/world/TerrainScatter.h",
-    "skills/world/aiverse-terrain/SKILL.md",
+    "skills/world/nemi-terrain/SKILL.md",
     "tests/livepatch/terrain_patch.cpp",
     "tests/render/compute_gpu_fixture.h",
     "tests/render/compute_gpu_terrain_brush_fixture.h",
@@ -65,21 +65,21 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverse::world::terrain_brush (applyDab, paintSplat, builtinStamp), terrain_scatter::scatter, livepatch::TerrainPatchAdapter.",
+      "note": "nemi::world::terrain_brush (applyDab, paintSplat, builtinStamp), terrain_scatter::scatter, livepatch::TerrainPatchAdapter.",
       "evidence": [
         "docs/evidence/terrain-editor-bf063964.json"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "skills/world/aiverse-terrain/SKILL.md: Studio terrain editor, terrain_scatter, LivePatch target terrain.",
+      "note": "skills/world/nemi-terrain/SKILL.md: Studio terrain editor, terrain_scatter, LivePatch target terrain.",
       "evidence": [
-        "skills/world/aiverse-terrain/SKILL.md"
+        "skills/world/nemi-terrain/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "terrain_scatter registered in aiversemcp (560 tools listed); driven over stdio MCP: sculpt, paint, scatter add/erase, map_save; result rendered in AiverseGame.",
+      "note": "terrain_scatter registered in nemimcp (560 tools listed); driven over stdio MCP: sculpt, paint, scatter add/erase, map_save; result rendered in NemiGame.",
       "evidence": [
         "docs/evidence/terrain-editor-scatter-in-game.png"
       ]
@@ -98,7 +98,7 @@
     },
     "persistence": {
       "status": "pass",
-      "note": "Scattered objects save as map entities with components.Transform; sculpt/paint save in terrain.detail files; saved map loaded by AiverseGame.",
+      "note": "Scattered objects save as map entities with components.Transform; sculpt/paint save in terrain.detail files; saved map loaded by NemiGame.",
       "evidence": [
         "docs/evidence/terrain-editor-scatter-in-game.png"
       ]
@@ -127,7 +127,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Editor ops run in aiversemcp --no-editor (headless workspace).",
+      "note": "Editor ops run in nemimcp --no-editor (headless workspace).",
       "evidence": [
         "docs/evidence/terrain-editor-scatter-in-game.png"
       ]
@@ -141,7 +141,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "terrain_brush (520 dabs bit-identical to frozen editor kernel, scatter rules, payloads), livepatch_terrain (Session preview/rollback/accept), compute_gpu_vulkan + compute_gpu_gles terrain fixtures (0 differing samples). aiverse_tests does not compile on main (tests/geometry/runtime.inc includes old tools/modeling path); compute_twin_catalog fails on main for AssetPack (not this feature).",
+      "note": "terrain_brush (520 dabs bit-identical to frozen editor kernel, scatter rules, payloads), livepatch_terrain (Session preview/rollback/accept), compute_gpu_vulkan + compute_gpu_gles terrain fixtures (0 differing samples). nemi_tests does not compile on main (tests/geometry/runtime.inc includes old tools/modeling path); compute_twin_catalog fails on main for AssetPack (not this feature).",
       "evidence": [
         "docs/evidence/terrain-editor-bf063964.json"
       ]
@@ -168,7 +168,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-terrain"
+      "nemi-terrain"
     ],
     "mcp_tools": [
       "terrain_scatter",

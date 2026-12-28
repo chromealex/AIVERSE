@@ -2,7 +2,7 @@
 #include "demos/shared/ShapeView.h"
 #include "engine/render/SpriteDeformation.h"
 
-using namespace aiverse;
+using namespace nemi;
 using render::float2;
 using render::float3;
 using render::float4;
@@ -194,4 +194,4 @@ void frame(gfx::Device&, double) {
 }
 DEMO_API void control(int device, int widget, float value) { command(device, widget, value); }
 DEMO_API void cancelInput() { stage.cancelInput(); }
-int aiverseMain(int argc, char** argv) { return demo::run(stage, "AIVERSE · Sprite grid", {init, frame, command}, argc, argv); }
+int nemiMain(int argc, char** argv) { return demo::run(stage, "Nemi · Sprite grid", {init, frame, command}, argc, argv); }

@@ -34,7 +34,7 @@
     "engine/render/NereidRangeBatch.h",
     "docs/agent-handoffs/nereid-range-batching-2026-12-04.md",
     "docs/agent-handoffs/nereid-wave-lod-2026-12-04.md",
-    "skills/gameplay/aiverse-nereid-water/SKILL.md",
+    "skills/gameplay/nemi-nereid-water/SKILL.md",
     "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md",
     "engine/render/NereidWaveLodPolicy.h",
     "docs/agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md",
@@ -198,7 +198,7 @@
       "status": "pass",
       "note": "Canonical NEREID skill records automatic wave/optics/capture selection, separate device evidence, diagnostic-only controls and the mandatory full-size primary color/depth contract.",
       "evidence": [
-        "skills/gameplay/aiverse-nereid-water/SKILL.md",
+        "skills/gameplay/nemi-nereid-water/SKILL.md",
         "docs/agent-handoffs/nereid-auto-wave-lod-policy-2026-12-04.md",
         "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md"
       ]
@@ -311,7 +311,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-nereid-water"
+      "nemi-nereid-water"
     ],
     "mcp_tools": [],
     "studio_panels": [],

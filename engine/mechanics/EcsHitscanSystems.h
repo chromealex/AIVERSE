@@ -8,7 +8,7 @@
 #include <iterator>
 #include <type_traits>
 
-namespace aiverse::lib::mechanics {
+namespace nemi::lib::mechanics {
 
 template<class Candidate>
 struct HitscanCandidate {
@@ -47,4 +47,4 @@ auto selectClosestHitscanCandidate(
     return best;
 }
 
-} // namespace aiverse::lib::mechanics
+} // namespace nemi::lib::mechanics

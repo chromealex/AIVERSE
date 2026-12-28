@@ -4,7 +4,7 @@
 #include "apps/place/PlaceServer.h"
 #include "engine/physics/Character.h"
 
-namespace aiverse::place {
+namespace nemi::place {
 namespace {
 using physics::BodyHandle;
 using physics::kNoBody;

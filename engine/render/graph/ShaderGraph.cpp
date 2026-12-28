@@ -9,7 +9,7 @@
 #include <set>
 #include <functional>
 
-namespace aiverse::render::graph {
+namespace nemi::render::graph {
 bool supports(const Op& op, const std::string& domain) {
     return (op.domains & (domain=="material"?1u:domain=="postfx"?2u:4u)) != 0;
 }

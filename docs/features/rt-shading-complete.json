@@ -37,7 +37,7 @@
     "engine/render/RtReflections.cpp",
     "engine/render/RtReflections.h",
     "engine/render/RtScene.cpp",
-    "skills/visuals/aiverse-prisma/SKILL.md",
+    "skills/visuals/nemi-prisma/SKILL.md",
     "tests/render/rt_quality_governor.cpp",
     "tests/render/rt_shading_complete_vulkan.cpp",
     "tools/renderbench/museum_showcase.py",
@@ -80,9 +80,9 @@
     },
     "skill": {
       "status": "pass",
-      "note": "aiverse-prisma skill documents glass, hit lighting, tiers and presets.",
+      "note": "nemi-prisma skill documents glass, hit lighting, tiers and presets.",
       "evidence": [
-        "skills/visuals/aiverse-prisma/SKILL.md"
+        "skills/visuals/nemi-prisma/SKILL.md"
       ]
     },
     "mcp": {
@@ -180,7 +180,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-prisma"
+      "nemi-prisma"
     ],
     "mcp_tools": [],
     "studio_panels": [],

@@ -5,7 +5,7 @@
 #include "engine/toolkit/voxel/VoxelTypes.h"
 #include <algorithm>
 #include <map>
-namespace aiverse::lib::systems {
+namespace nemi::lib::systems {
 struct VoxelBytes{
     std::vector<std::uint8_t> data;
     void byte(std::uint8_t b){data.push_back(b);}

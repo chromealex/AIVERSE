@@ -4,7 +4,7 @@
     python3 tools/renderbench/rt_debug_identify.py <capture.ppm> <report.json> x,y [x,y ...]
 
 <capture.ppm> / <report.json> come from tools/renderbench/rt_debug.command (views instance or reflection) or
-aiverse_renderbench --rt-debug instance|reflection --capture ... --output .... Every TLAS row r is drawn in
+nemi_renderbench --rt-debug instance|reflection --capture ... --output .... Every TLAS row r is drawn in
 rtDebugInstanceColor(r) (report rayTracing.instanceList[].debugColor). The instance view shows that colour exactly;
 the reflection view passes through PRISMA tone mapping, so the colours are compared by hue (normalised RGB) and
 the three nearest rows are printed with origin, model, node, mesh, material and world bounds. Pick the one whose

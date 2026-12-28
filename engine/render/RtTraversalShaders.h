@@ -1,5 +1,5 @@
 #pragma once
-namespace aiverse::render::rtrefl {
+namespace nemi::render::rtrefl {
 #if defined(__EMSCRIPTEN__)
 inline constexpr char kRtTraversalGlsl[] = "";
 #else

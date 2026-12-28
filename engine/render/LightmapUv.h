@@ -11,7 +11,7 @@
 #include <vector>
 #include "Model.h"
 
-namespace aiverse::render {
+namespace nemi::render {
 
 // Keep the six cube faces separate even where adjacent chunks share a seam.
 // Input UVs use the planet renderer's continuous 3 by 2 vision atlas.
@@ -61,4 +61,4 @@ bool applyLightmapUvs(Model& m, const std::string& bytes, std::string* error = n
 // Rewrites the given meshes of `m` (CPU vertices required) with the unwrap; morph targets are dropped there.
 void applyLightmapUvMeshes(Model& m, const std::vector<LightmapUvMesh>& meshes);
 
-} // namespace aiverse::render
+} // namespace nemi::render

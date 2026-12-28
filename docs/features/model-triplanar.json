@@ -65,7 +65,7 @@
     "docs/features/model-triplanar.json",
     "docs/shader-graph.md",
     "engine/render/graph/TriplanarMaterial.h",
-    "skills/visuals/aiverse-shader-graph/SKILL.md",
+    "skills/visuals/nemi-shader-graph/SKILL.md",
     "tests/render/model_triplanar_frame.cpp",
     "tests/shader_graph/compiler.cpp"
   ],
@@ -106,7 +106,7 @@
       "status": "pass",
       "note": "Existing shader authoring skill describes the material workflow.",
       "evidence": [
-        "skills/visuals/aiverse-shader-graph/SKILL.md"
+        "skills/visuals/nemi-shader-graph/SKILL.md"
       ]
     },
     "mcp": {
@@ -233,7 +233,7 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-shader-graph"
+      "nemi-shader-graph"
     ],
     "mcp_tools": [
       "material_triplanar",

@@ -3,7 +3,7 @@
 #include <string>
 #include "Workspace.h"
 
-namespace aiverse::editor {
+namespace nemi::editor {
 void registerWizardOps(Workspace& ws);
 std::string wizardStagingDir();   // Parent directory for individual artwork downloads
 }

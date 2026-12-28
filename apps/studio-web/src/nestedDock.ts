@@ -32,7 +32,7 @@ export function rememberPluginPanelTitle(panel: string, title: string): void {
 export function isStudioPanel(value: unknown): value is StudioPanel {
   return typeof value === 'string' && ((STUDIO_PANELS as readonly string[]).includes(value) || isPluginPanel(value));
 }
-/** Built-in panels whose native operations depend on a build option (Motion Director: AIVERSE_MOTION_DIRECTOR).
+/** Built-in panels whose native operations depend on a build option (Motion Director: NEMI_MOTION_DIRECTOR).
  *  They stay registered (saved layouts keep working) but menus, the palette and the panel inventory list them only
  *  after the host reported their operations through studio.ops. */
 const GATED_PANELS = new Map<BuiltinStudioPanel, boolean>([['motion_director', false], ['video_mocap', false]]);
@@ -434,7 +434,7 @@ export function migrateDockV2(input: unknown): DockTree {
   const withRight=update(withLeft,'split-body-right',n=>n.kind==='split'?{...n,ratio:size(1-right/1000,.77,.12,.88)}:n);
   return normalizeDockTree({version:3,root:withRight});
 }
-export const DOCK_PRESET_EVENT='aiverse:dock-preset';
+export const DOCK_PRESET_EVENT='nemi:dock-preset';
 export function characterDockTree(): DockTree {
   return {version:3, root:split('root','horizontal',.15,
     stack('dock-left',['hierarchy','project'],'hierarchy'),

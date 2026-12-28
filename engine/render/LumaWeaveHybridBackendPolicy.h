@@ -1,6 +1,6 @@
 #pragma once
 #include "../gfx/Gfx.h"
-namespace aiverse::render::hybrid {
+namespace nemi::render::hybrid {
 enum class HybridTraceBackend {Disabled,ScreenOnly,SoftwareCompute,NativeRayQuery};
 struct HybridBackendRequest {
  bool enabled=true,allowNative=true,allowSoftware=true,allowScreen=true;

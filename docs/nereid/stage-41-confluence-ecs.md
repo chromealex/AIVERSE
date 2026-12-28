@@ -7,7 +7,7 @@
 
 ## Architecture
 
-New header `libraries/include/aiverselib/water/NereidConfluences.h` defines optional `WaterConfluenceComponent` on a distinct junction Entity: up to four explicit generation-safe inlet water Entity IDs (minimum two), an outlet Entity, Fixed-point X/Z mouth position, influence radius, blend, final speedLimit and enable flag. All configurations are verified by `validWaterConfluence`. Persistence is an opt-in, separate v1 ECS schema `nereid.confluence`, registered via `registerNereidConfluencePersistence(sim)`. Existing water/cascade archives unchanged.
+New header `libraries/include/nemilib/water/NereidConfluences.h` defines optional `WaterConfluenceComponent` on a distinct junction Entity: up to four explicit generation-safe inlet water Entity IDs (minimum two), an outlet Entity, Fixed-point X/Z mouth position, influence radius, blend, final speedLimit and enable flag. All configurations are verified by `validWaterConfluence`. Persistence is an opt-in, separate v1 ECS schema `nereid.confluence`, registered via `registerNereidConfluencePersistence(sim)`. Existing water/cascade archives unchanged.
 
 New `NereidConfluenceFlow.h` provides `waterConfluenceMouthContribution` and `blendWaterConfluenceContributions`, pure Fixed-point kernels, plus `applyWaterConfluenceFlow(world,probe,sample)`. Each junction is eligible only for a submerged water contact selected on its outlet; the authored mouth must lie on both outlet and all active input footprints. Missing/dead/incompatible inputs suppress the entire junction (no partial mixing). Input IDs are sorted before summation. Upstream current uses existing unified `waterCurrentWithVortices`, with bounded input velocities. At most 32 lowest generation-safe junction IDs are considered, with deterministic sorted reduction; the mixture is smoothly weighted by mouth proximity. The result is a local `WaterSample.flow` override, never a mutation of `WaterBodyComponent.flow` or physical mass transfer.
 
@@ -17,7 +17,7 @@ New `NereidConfluenceFlow.h` provides `waterConfluenceMouthContribution` and `bl
 
 Example C++:
 ```cpp
-namespace nw = aiverse::lib::nereid;
+namespace nw = nemi::lib::nereid;
 nw::NativeWaterPipelineConfig cfg;
 cfg.enableConfluences = true;
 nw::registerNativeWaterPipeline(sim, "water", cfg);
@@ -36,12 +36,12 @@ sim.world().add<nw::WaterConfluenceComponent>(junction,join);
 
 ## Changed files
 
-- NEW `libraries/include/aiverselib/water/NereidConfluences.h`.
-- NEW `libraries/include/aiverselib/water/NereidConfluenceFlow.h`.
-- `libraries/include/aiverselib/water/NereidWaterSystems.h`
-- `libraries/include/aiverselib/water/NereidQueryIndex.h`
-- `libraries/include/aiverselib/water/NereidNativeWater.h`
-- `docs/nereid/HANDOFF.md`, `docs/nereid/ARCHITECTURE.md`, `skills/gameplay/aiverse-nereid-water/SKILL.md`, this handoff.
+- NEW `libraries/include/nemilib/water/NereidConfluences.h`.
+- NEW `libraries/include/nemilib/water/NereidConfluenceFlow.h`.
+- `libraries/include/nemilib/water/NereidWaterSystems.h`
+- `libraries/include/nemilib/water/NereidQueryIndex.h`
+- `libraries/include/nemilib/water/NereidNativeWater.h`
+- `docs/nereid/HANDOFF.md`, `docs/nereid/ARCHITECTURE.md`, `skills/gameplay/nemi-nereid-water/SKILL.md`, this handoff.
 
 ## Known limitations and verification
 

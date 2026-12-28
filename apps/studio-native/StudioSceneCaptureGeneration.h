@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace aiverse::studio {
+namespace nemi::studio {
 // UI-thread admission only: the native shell supplies the owner identity.
 // The generation never wraps or restarts when a WebView is retired.
 class StudioSceneCaptureGeneration {

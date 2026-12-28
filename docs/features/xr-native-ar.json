@@ -28,12 +28,12 @@
     "engine/xr/ArSession.h",
     "platform/android/template/app/build.gradle",
     "platform/android/template/app/src/main/AndroidManifest.xml",
-    "platform/android/template/app/src/main/java/com/aiverse/platform/AiverseActivity.java",
+    "platform/android/template/app/src/main/java/software/nemi/platform/NemiActivity.java",
     "platform/ios/Info.plist.in",
-    "skills/ui/aiverse-xr/SKILL.md",
+    "skills/ui/nemi-xr/SKILL.md",
     "tests/xr/ar_native_mapping_tests.cpp",
     "tests/xr/ar_probe_tests.cpp",
-    "tools/aiversebuild/main.cpp",
+    "tools/nemibuild/main.cpp",
     "docs/agent-handoffs/xr-5-native.md",
     "docs/evidence/xr-5-native.json",
     "docs/evidence/xr-5-native.log.txt"
@@ -47,7 +47,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage X8: ARCore (AIVERSE_ARCORE) and ARKit (AIVERSE_ARKIT) backends for ArSession behind OFF-by-default options; shared conversions in ArNativeMapping.h; stub elsewhere.",
+      "note": "Stage X8: ARCore (NEMI_ARCORE) and ARKit (NEMI_ARKIT) backends for ArSession behind OFF-by-default options; shared conversions in ArNativeMapping.h; stub elsewhere.",
       "evidence": [
         "engine/xr/ArNativeBackend.h",
         "engine/xr/ArCoreBackend.cpp",
@@ -63,7 +63,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "makeNativeArBackend(&why), nativeArSetDisplay(); ArNativeMapping conversions. ArProbe device check; aiversebuild --ar / --ar-probe, game.json xr.ar. Android: aiversebuild --ar wires ARCore (Gradle, manifest, camera permission); ArBackend::lastError(). Camera picture: ArSession::cameraImage, ArCameraBackground. Depth occlusion (X8f): ArSession::depthImage/fov, ArCameraBackground::uploadDepth/setOcclusion, arCameraView.",
+      "note": "makeNativeArBackend(&why), nativeArSetDisplay(); ArNativeMapping conversions. ArProbe device check; nemibuild --ar / --ar-probe, game.json xr.ar. Android: nemibuild --ar wires ARCore (Gradle, manifest, camera permission); ArBackend::lastError(). Camera picture: ArSession::cameraImage, ArCameraBackground. Depth occlusion (X8f): ArSession::depthImage/fov, ArCameraBackground::uploadDepth/setOcclusion, arCameraView.",
       "evidence": [
         "engine/xr/ArNativeBackend.h",
         "engine/xr/ArNativeMapping.h",
@@ -74,7 +74,7 @@
       "status": "pass",
       "note": "XR skill lists makeNativeArBackend.",
       "evidence": [
-        "skills/ui/aiverse-xr/SKILL.md"
+        "skills/ui/nemi-xr/SKILL.md"
       ]
     },
     "mcp": {
@@ -174,8 +174,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input",
-      "aiverse-xr"
+      "nemi-input",
+      "nemi-xr"
     ],
     "mcp_tools": [],
     "studio_panels": [],

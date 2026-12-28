@@ -3,7 +3,7 @@
 #include "SpatialSimd.h"
 #include <bit>
 
-namespace aiverse::spatial {
+namespace nemi::spatial {
 
 // One 32-byte record per node or root directory entry. In the directory,
 // words 0..5 are the exact float32 root endpoints, 6..7 the tree interval.
@@ -167,4 +167,4 @@ inline QuantizedCpuStats queryQuantizedBvhCpu(const GpuQuantizedPacket& packet,
     out.swap(result);
     return stats;
 }
-} // namespace aiverse::spatial
+} // namespace nemi::spatial

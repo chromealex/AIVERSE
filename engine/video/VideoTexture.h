@@ -5,7 +5,7 @@
 #include "VideoPlayer.h"
 #include "engine/gfx/Gfx.h"
 
-namespace aiverse::video {
+namespace nemi::video {
 
 class VideoTexture {
     gfx::Device* device_ = nullptr;
@@ -53,4 +53,4 @@ public:
     }
 };
 
-} // namespace aiverse::video
+} // namespace nemi::video

@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace aiverse::render {
+namespace nemi::render {
 
 struct GiWorldChange {
     GiDirtyReason reason = GiDirtyReason::Geometry;
@@ -128,4 +128,4 @@ private:
     uint8_t fullBits_=0;
 };
 
-} // namespace aiverse::render
+} // namespace nemi::render

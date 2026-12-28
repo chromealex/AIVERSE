@@ -34,7 +34,7 @@ struct Context {
 int main(int argc, char** argv) {
     Context context;
     if (!context.init()) { std::printf("SKIP no EGL GLES 3 context\n"); return 77; }
-    auto d = aiverse::gfx::createGLDevice(aiverse::gfx::Backend::GLES3);
+    auto d = nemi::gfx::createGLDevice(nemi::gfx::Backend::GLES3);
     if (!d) return 1;
-    return aiverse::fluid::test::runLiquaRender(*d, argc > 1 ? argv[1] : ".", "gles");
+    return nemi::fluid::test::runLiquaRender(*d, argc > 1 ? argv[1] : ".", "gles");
 }

@@ -8,7 +8,7 @@
 #pragma once
 #include "SoftGround.h"
 
-namespace aiverse::ground {
+namespace nemi::ground {
 
 struct SoftMaterial {
     const char* name;
@@ -85,4 +85,4 @@ private:
     uint32_t version_ = 1;
 };
 
-} // namespace aiverse::ground
+} // namespace nemi::ground

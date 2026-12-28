@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace aiverse::livepatch {
+namespace nemi::livepatch {
 
 inline std::vector<ParityProbe> nativeStateProbes(Simulation& sim, const std::string& moduleId = {}) {
     std::vector<ParityProbe> out;
@@ -41,4 +41,4 @@ inline std::vector<ParityProbe> nativeStateProbes(Simulation& sim, const std::st
     return out;
 }
 
-} // namespace aiverse::livepatch
+} // namespace nemi::livepatch

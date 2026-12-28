@@ -3,11 +3,11 @@
 #include "apps/twinbench/GlesHeadless.h"
 #include "engine/gfx/Gfx.h"
 int main() {
-    aiverse::twinbench::Context context;
-    if (!aiverse::twinbench::gles31Ready(context)) return 77;
-    auto d = aiverse::gfx::createGLDevice(aiverse::gfx::Backend::GLES3);
+    nemi::twinbench::Context context;
+    if (!nemi::twinbench::gles31Ready(context)) return 77;
+    auto d = nemi::gfx::createGLDevice(nemi::gfx::Backend::GLES3);
     if (!d) return 1;
-    return aiverse::compute_check::runGameOrcaGpuCheck(*d, "GLES", [] {   // a second device on the same context
-        return aiverse::gfx::createGLDevice(aiverse::gfx::Backend::GLES3);
+    return nemi::compute_check::runGameOrcaGpuCheck(*d, "GLES", [] {   // a second device on the same context
+        return nemi::gfx::createGLDevice(nemi::gfx::Backend::GLES3);
     });
 }

@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-using namespace aiverse;
+using namespace nemi;
 
 static void check(bool ok,const char* why) {
     if(!ok) throw std::runtime_error(why);

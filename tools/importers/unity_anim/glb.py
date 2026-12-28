@@ -58,7 +58,7 @@ class Glb:
             self.animations.append({'name': name, 'samplers': samplers, 'channels': out})
 
     def bytes(self):
-        doc = {'asset': {'version': '2.0', 'generator': 'AIVERSE unity_anim importer'},
+        doc = {'asset': {'version': '2.0', 'generator': 'Nemi unity_anim importer'},
                'scene': 0, 'scenes': [{'nodes': self.roots}], 'nodes': self.nodes,
                'animations': self.animations, 'accessors': self.accessors, 'bufferViews': self.views,
                'buffers': [{'byteLength': len(self.bin)}]}

@@ -1,5 +1,5 @@
 // In-match progression on real units (rules "progression", docs/progression.md): the match-progression library
-// package (libraries/include/aiverselib/mechanics/{Perks,XpPickups,Summons,BattleDeck}.h) connected to the unit
+// package (libraries/include/nemilib/mechanics/{Perks,XpPickups,Summons,BattleDeck}.h) connected to the unit
 // simulation. Hero xp from kills and xp orbs (ground pickups with a magnet), a level curve, seeded level-up offers
 // chosen by a player command or by the bot, perk stat effects on the unit pipelines (damage, incoming damage, move
 // speed, fire interval, range, max health, splash, crits, regen), bullet modifiers (split / ricochet / fly-through
@@ -23,7 +23,7 @@
 #include "engine/mechanics/XpPickups.h"
 #include "engine/mechanics/Summons.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 
 struct Rules;
 struct EffectParser;
@@ -91,4 +91,4 @@ struct ProgressionRules {
 // rules "progression" (called by loadRules after the effect engine is set up: on-hit payloads use it).
 void loadProgressionRules(Rules& r, const Json& j, EffectParser& ep);
 
-} // namespace aiverse::game
+} // namespace nemi::game

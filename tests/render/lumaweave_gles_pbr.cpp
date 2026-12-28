@@ -8,9 +8,9 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
-using namespace aiverse;
-using namespace aiverse::render;
-using namespace aiverse::render::hybrid;
+using namespace nemi;
+using namespace nemi::render;
+using namespace nemi::render::hybrid;
 namespace {
 constexpr int W=8,H=2,N=W*H;
 void require(bool ok,const char* why,const gfx::Device* d=nullptr){

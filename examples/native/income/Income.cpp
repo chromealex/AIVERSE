@@ -5,8 +5,8 @@
 #include <utility>
 
 namespace {
-using namespace aiverse;
-using namespace aiverse::game;
+using namespace nemi;
+using namespace nemi::game;
 
 struct Income {
     struct State { int64_t amount = 0, resource = 0; };
@@ -58,18 +58,18 @@ struct IncomeLivePatch {
 };
 }
 
-std::unique_ptr<aiverse::game::NativeModule> createIncomeModule() {
-    return aiverse::game::NativeModule::bind<IncomeLivePatch>();
+std::unique_ptr<nemi::game::NativeModule> createIncomeModule() {
+    return nemi::game::NativeModule::bind<IncomeLivePatch>();
 }
 
-#if !defined(AIVERSE_NATIVE_HOT)
+#if !defined(NEMI_NATIVE_HOT)
 // Optional static ENTRY. Code or setting changes require a rebuild or match restart.
-std::unique_ptr<aiverse::game::NativeModule> createTypedIncomeModule() {
-    return aiverse::game::NativeSystem::ported<Income>();
+std::unique_ptr<nemi::game::NativeModule> createTypedIncomeModule() {
+    return nemi::game::NativeSystem::ported<Income>();
 }
 #endif
 
-#if defined(AIVERSE_NATIVE_HOT)   // Debug hot-reload library / web side module (docs/livepatch.md Stage 35, livepatch-web-code)
+#if defined(NEMI_NATIVE_HOT)   // Debug hot-reload library / web side module (docs/livepatch.md Stage 35, livepatch-web-code)
 #include "engine/game/NativeAbi.h"
-AIVERSE_NATIVE_MODULE_EXPORT(income, 1, createIncomeModule)
+NEMI_NATIVE_MODULE_EXPORT(income, 1, createIncomeModule)
 #endif

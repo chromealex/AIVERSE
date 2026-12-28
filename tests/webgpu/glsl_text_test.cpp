@@ -4,8 +4,8 @@
 #include <cstdio>
 #include <string>
 
-using aiverse::gfx::vk::scaleUByte4Inputs;
-using aiverse::gfx::vk::translateGlsl;
+using nemi::gfx::vk::scaleUByte4Inputs;
+using nemi::gfx::vk::translateGlsl;
 
 static int g_fail = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++g_fail; } } while (0)
@@ -32,9 +32,9 @@ int main() {
     // One main() per preprocessor branch: all are renamed and one new main() calls the branch that is compiled.
     const char* two = "#ifdef A\nvoid main() { gl_Position=vec4(0); }\n#else\nvoid main ( ) { gl_Position=vec4(1); }\n#endif\nint mainly;\n";
     const std::string vert = translateGlsl(two, true, false);
-    CHECK(count(vert, "void aiverse_user_main") == 2 && count(vert, "void main") == 1 && has(vert, "int mainly;"));
+    CHECK(count(vert, "void nemi_user_main") == 2 && count(vert, "void main") == 1 && has(vert, "int mainly;"));
     const std::string scaled = scaleUByte4Inputs(std::string("layout(location = 1) in vec4 aBone;\n") + two, 1u << 1);
-    CHECK(count(scaled, "void aiverse_ub4_main") == 2 && count(scaled, "void main") == 1);
+    CHECK(count(scaled, "void nemi_ub4_main") == 2 && count(scaled, "void main") == 1);
     if (!g_fail) std::puts("glsl_text_test: ok");
     return g_fail ? 1 : 0;
 }

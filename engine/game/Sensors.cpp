@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include "Systems.h"
 
-namespace aiverse::game {
+namespace nemi::game {
 using namespace detail;
 
 namespace {
@@ -140,4 +140,4 @@ bool anyWeaponHitsTarget(const World& w, uint16_t firer, uint16_t target) {
     return firer < sr->types.size() && sr->types[firer].underwaterWeapons != 0;
 }
 
-} // namespace aiverse::game
+} // namespace nemi::game
