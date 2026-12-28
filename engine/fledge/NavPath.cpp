@@ -1,53 +1,11 @@
 #include "NavPath.h"
 #include "Call.h"
 #include <algorithm>
-#include <bit>
-#include <type_traits>
 
 namespace nemi::fledge {
 using namespace detail;
 
-namespace {
-
-// Memory of the caller as the array type that a function takes. The generated header numbers the types of the Fix and of
-// the Float functions, so they are not named here.
-struct Items {
-    void* data;
-    size_t count, size;
-    template <class Array> operator Array() const {
-        using Item = std::remove_pointer_t<decltype(Array::ptr)>;
-        if (sizeof(Item) != size) return {};
-        return {static_cast<Item*>(data), int64_t(count)};
-    }
-};
-
-template <class T, size_t N> Items items(std::span<T, N> list) {
-    return {const_cast<std::remove_const_t<T>*>(list.data()), list.size(), sizeof(T)};
-}
-
-struct Value {
-    const void* data;
-    size_t size;
-    template <class T> operator T() const {
-        T out{};
-        if (sizeof(T) == size) std::memcpy(&out, data, size);
-        return out;
-    }
-};
-
-template <class T> Value value(const T& from) {
-    return {&from, sizeof(T)};
-}
-
-// Runs the function of the two that is for S.
-template <class S, class A, class B> auto pick(A fixed, B floating) {
-    if constexpr (std::is_same_v<S, Fixed>) return fixed;
-    else return floating;
-}
-
-constexpr int32_t kLastTurn = 1 << 30;
-
-} // namespace
+static constexpr int32_t kLastTurn = 1 << 30;
 
 template <class S>
 NavAnswer<S> findNavPath(const NavNet<S>& net, const BasicVec3<S>& from, const BasicVec3<S>& to, uint32_t start, uint32_t end,

@@ -6,7 +6,12 @@
 #include <cstring>
 #include <limits>
 #include <span>
+#include <type_traits>
 #include <vector>
+
+namespace nemi {
+struct Fixed; // engine/core/Fixed.h brings a Vec3 that would hide the one of the generated header
+}
 
 namespace nemi::fledge::detail {
 
@@ -31,6 +36,42 @@ inline std::vector<uint32_t> copied(const fl_arr_int& list) {
     std::vector<uint32_t> out(static_cast<size_t>(list.len));
     if (!out.empty()) std::memcpy(out.data(), list.ptr, out.size() * sizeof(uint32_t));
     return out;
+}
+
+// Memory of the caller as the array type that a function takes. The generated header numbers the types of functions that
+// exist for both numbers of the simulation (real.fdg), so code does not name them.
+struct Items {
+    void* data;
+    size_t count, size;
+    template <class Array> operator Array() const {
+        using Item = std::remove_pointer_t<decltype(Array::ptr)>;
+        if (sizeof(Item) != size) return {};
+        return {static_cast<Item*>(data), int64_t(count)};
+    }
+};
+
+template <class T, size_t N> inline Items items(std::span<T, N> list) {
+    return {const_cast<std::remove_const_t<T>*>(list.data()), list.size(), sizeof(T)};
+}
+
+struct Value {
+    const void* data;
+    size_t size;
+    template <class T> operator T() const {
+        T out{};
+        if (sizeof(T) == size) std::memcpy(&out, data, size);
+        return out;
+    }
+};
+
+template <class T> Value value(const T& from) {
+    return {&from, sizeof(T)};
+}
+
+// The one of two functions that is for S: `fixed` for Fixed, `floating` for FloatReal.
+template <class S, class A, class B> auto pick(A fixed, B floating) {
+    if constexpr (std::is_same_v<S, Fixed>) return fixed;
+    else return floating;
 }
 
 // Adds `width` numbers of each of `count` vertices, which are `stride` bytes apart.

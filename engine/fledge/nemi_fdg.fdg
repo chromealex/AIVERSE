@@ -11,6 +11,7 @@ use glyphs
 use mesh_edit
 use nav_field
 use nav_path
+use nav_rooms
 use outlines
 use real
 use silhouettes
@@ -116,6 +117,24 @@ fn _net[T: real.Real](rooms: [nav_path.Room], doors: [nav_path.Door[T]], spot, p
 	let out: [nav_path.Stop[real.Float]] = []
 	nav_path.pull(_net(rooms, doors, spot, [], 0), from, to, ways, row, out)
 	return out
+}
+
+// The rooms of a tile of a navigation mesh: nav_rooms.rooms. `owner` gets the room of each span.
+@export(nemi_fdg_nav_rooms) fn nav_rooms_of(w, d: int, first: [int], y: [real.Fix], area: [int], flat: bool, owner: [int], link: fn(int, int, int, int, int, int) -> bool) -> [nav_rooms.Rect] {
+	return nav_rooms.rooms(nav_rooms.Columns { w: w, d: d, first: first, y: y, owner: owner, link: link }, area, flat)
+}
+
+@export(nemi_fdg_nav_rooms_float) fn nav_rooms_float(w, d: int, first: [int], y: [real.Float], area: [int], flat: bool, owner: [int], link: fn(int, int, int, int, int, int) -> bool) -> [nav_rooms.Rect] {
+	return nav_rooms.rooms(nav_rooms.Columns { w: w, d: d, first: first, y: y, owner: owner, link: link }, area, flat)
+}
+
+// The doors of `rooms`, which `owner` counts from `own`.
+@export(nemi_fdg_nav_ways) fn nav_ways(w, d: int, first: [int], y: [real.Fix], owner: [int], link: fn(int, int, int, int, int, int) -> bool, rooms: [nav_rooms.Rect], own: int) -> [nav_rooms.Way[real.Fix]] {
+	return nav_rooms.ways(nav_rooms.Columns { w: w, d: d, first: first, y: y, owner: owner, link: link }, rooms, own)
+}
+
+@export(nemi_fdg_nav_ways_float) fn nav_ways_float(w, d: int, first: [int], y: [real.Float], owner: [int], link: fn(int, int, int, int, int, int) -> bool, rooms: [nav_rooms.Rect], own: int) -> [nav_rooms.Way[real.Float]] {
+	return nav_rooms.ways(nav_rooms.Columns { w: w, d: d, first: first, y: y, owner: owner, link: link }, rooms, own)
 }
 
 @export(nemi_fdg_nav_bends) fn nav_bends(gates: [nav_path.Gate[real.Fix]]) -> [int] {

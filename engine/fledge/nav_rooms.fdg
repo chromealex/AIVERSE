@@ -1,0 +1,194 @@
+// Turns the columns of a navigation mesh (engine/nav/NavMesh.h) into rooms, rectangles over which an agent walks freely,
+// and finds the doors between them. A column has spans, places to stand at different heights. `link` tells whether an agent
+// can cross from a span of a column to one of the next: x, z and the place of the span in the column, for both.
+use real
+
+// Columns x and z, and the spans of each. Those of column z*w+x begin at first[z*w+x].
+struct Columns[T] {
+	w, d: int
+	first: [int]
+	y: [T]
+	owner: [int] // the room of each span, or -1
+	link: fn(int, int, int, int, int, int) -> bool
+}
+
+value struct Rect {
+	x0, z0, x1, z1: int // columns, both ends included
+	span: int // its first one
+}
+
+const _NO = -1
+let _DX: [int] = [-1, 1, 0, 0] // to the columns next to each side
+let _DZ: [int] = [0, 0, -1, 1]
+
+struct _Kind {
+	area: [int] // of each span
+	flat: bool // a room has one height
+}
+
+// The span of column (x, z) that can join a room: free, like span `from`, and linked to the spans `left` and `above`, if any.
+fn _join[T: real.Real](c: Columns[T], kind: _Kind, from, x, z, left, above: int) -> int {
+	let here = z*c.w+x
+	for s in c.first[here]..c.first[here+1] {
+		if c.owner[s]!=_NO||kind.area[s]!=kind.area[from]||(kind.flat&&c.y[s]!=c.y[from]) { continue }
+		let i = s-c.first[here]
+		if above!=_NO&&!c.link(x, z-1, above-c.first[here-c.w], x, z, i) { continue }
+		if left!=_NO&&!c.link(x-1, z, left-c.first[here-1], x, z, i) { continue }
+		return s
+	}
+	return _NO
+}
+
+// The rooms of a tile. Each begins at the first free span, grows along x as far as it can and then along z.
+fn rooms[T: real.Real](c: Columns[T], area: [int], flat: bool) -> [Rect] {
+	let kind = _Kind { area: area, flat: flat }
+	let out: [Rect] = []
+	for i in 0..len(c.owner) { c.owner[i] = _NO }
+	var row = array(c.w, 0)
+	var below = array(c.w, 0)
+	for z in 0..c.d {
+		for x in 0..c.w {
+			for s in c.first[z*c.w+x]..c.first[z*c.w+x+1] {
+				if c.owner[s]!=_NO { continue }
+				let id = len(out)
+				row[0] = s
+				var count = 1
+				while x+count<c.w {
+					let next = _join(c, kind, s, x+count, z, row[count-1], _NO)
+					if next==_NO { break }
+					row[count] = next
+					count++
+				}
+				for k in 0..count { c.owner[row[k]] = id }
+				var last = z
+				while last+1<c.d {
+					var k = 0
+					while k<count {
+						let next = _join(c, kind, s, x+k, last+1, k==0 ? _NO : below[k-1], row[k])
+						if next==_NO { break }
+						below[k] = next
+						k++
+					}
+					if k<count { break }
+					for i in 0..count { c.owner[below[i]] = id }
+					let old = row
+					row = below
+					below = old
+					last++
+				}
+				push(out, Rect { x0: x, z0: z, x1: x+count-1, z1: last, span: s })
+			}
+		}
+	}
+	return out
+}
+
+// A stretch of the border of a room that leads into another one.
+struct Way[T] {
+	y: T // of the other room there
+	room: int // the place of this room among those given
+	owner: int // of the other one
+	low, high: int // the columns that it takes along the border
+	marks: int // the side, 4 and 8: a wall touches the low, the high end
+	push_low, push_high: int // how to leave a wall that goes on beyond an end: 1 to the far side, -1 to the near one, 0 neither
+}
+
+struct _Hit[T] {
+	owner, near, far: int
+	y: T
+}
+
+fn _count[T](c: Columns[T], x, z: int) -> int = x<0||z<0||x>=c.w||z>=c.d ? 0 : c.first[z*c.w+x+1]-c.first[z*c.w+x]
+
+// What lies at the end of a door, one step (dx, dz) along the border: 2 if an agent walks around it freely, and else 1 if
+// only the far side goes on there, -1 if only the near side does, 0 if both do or neither.
+fn _corner[T](c: Columns[T], nx, nz, ni, fx, fz, fi, dx, dz: int) -> int {
+	var near = false
+	var far = false
+	let beyond = _count(c, fx+dx, fz+dz)
+	for i in 0.._count(c, nx+dx, nz+dz) {
+		if !c.link(nx, nz, ni, nx+dx, nz+dz, i) { continue }
+		near = true
+		for j in 0..beyond {
+			if c.link(fx, fz, fi, fx+dx, fz+dz, j)&&c.link(nx+dx, nz+dz, i, fx+dx, fz+dz, j) { return 2 }
+		}
+	}
+	for j in 0..beyond {
+		if c.link(fx, fz, fi, fx+dx, fz+dz, j) {
+			far = true
+			break
+		}
+	}
+	return near==far ? 0 : far ? 1 : -1
+}
+
+// The door of room `room` from column `low` to `high` of side `side`.
+fn _way[T: real.Real](c: Columns[T], room, side, line, low, high: int, first, last: _Hit[T]) -> Way[T] {
+	let dx = _DX[side]
+	let dz = _DZ[side]
+	let upright = side<2
+	let ax = upright ? 0 : 1
+	let az = 1-ax
+	let x0 = upright ? line : low
+	let z0 = upright ? low : line
+	let x1 = upright ? line : high
+	let z1 = upright ? high : line
+	let before = _corner(c, x0, z0, first.near, x0+dx, z0+dz, first.far, -ax, -az)
+	let after = _corner(c, x1, z1, last.near, x1+dx, z1+dz, last.far, ax, az)
+	return Way { y: first.y, room: room, owner: first.owner, low: low, high: high, marks: side|(before==2 ? 0 : 4)|(after==2 ? 0 : 8), push_low: before==2 ? 0 : before, push_high: after==2 ? 0 : after }
+}
+
+// The doors of each room, side after side and from low to high columns. A door leads to one room only.
+fn ways[T: real.Real](c: Columns[T], rooms: [Rect], own: int) -> [Way[T]] {
+	let out: [Way[T]] = []
+	for n in 0..len(rooms) {
+		let r = rooms[n]
+		for side in 0..4 {
+			let upright = side<2
+			let line = side==0 ? r.x0 : side==1 ? r.x1 : side==2 ? r.z0 : r.z1
+			let start = upright ? r.z0 : r.x0
+			let end = upright ? r.z1 : r.x1
+			if line+_DX[side]+_DZ[side]<0||line+_DX[side]+_DZ[side]>=(upright ? c.w : c.d) { continue }
+			var low = start
+			var first = _across(c, own+n, upright ? line : low, upright ? low : line, _DX[side], _DZ[side])
+			var last = first
+			for k in start+1..end+1 {
+				let hit = _across(c, own+n, upright ? line : k, upright ? k : line, _DX[side], _DZ[side])
+				if hit.owner!=first.owner {
+					if first.owner!=_NO { push(out, _way(c, n, side, line, low, k-1, first, last)) }
+					low = k
+					first = hit
+				}
+				last = hit
+			}
+			if first.owner!=_NO { push(out, _way(c, n, side, line, low, end, first, last)) }
+		}
+	}
+	return out
+}
+
+// Where an agent gets from the span of room `own` in column (x, z) to the column next to it at (dx, dz) from there: to the
+// linked span whose height is nearest.
+fn _across[T: real.Real](c: Columns[T], own, x, z, dx, dz: int) -> _Hit[T] {
+	let here = z*c.w+x
+	let there = here+dz*c.w+dx
+	let start = c.first[here]
+	let from = c.first[there]
+	var near = 0
+	while c.owner[start+near]!=own { near++ }
+	let y = c.y[start+near]
+	var owner = _NO
+	var far = _NO
+	var height = y
+	for s in from..c.first[there+1] {
+		let o = c.owner[s]
+		if o==_NO||(owner!=_NO&&!(_apart(c.y[s], y)<_apart(height, y))) { continue }
+		if !c.link(x, z, near, x+dx, z+dz, s-from) { continue }
+		owner = o
+		far = s-from
+		height = c.y[s]
+	}
+	return _Hit { owner: owner, near: near, far: far, y: height }
+}
+
+fn _apart[T: real.Real](a, b: T) -> T = a<b ? b-a : a-b

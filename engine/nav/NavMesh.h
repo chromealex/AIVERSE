@@ -1,5 +1,6 @@
 // Navigation mesh of the NAV library (docs/nav.md): walkability source -> rectangles + portals, A* + funnel,
-// tile refresh, off-mesh links. The searches and the funnel are written in Fledge (engine/fledge/nav_path.fdg).
+// tile refresh, off-mesh links. Written in Fledge: rectangles and portals (engine/fledge/nav_rooms.fdg), the searches and
+// the funnel (nav_path.fdg).
 //
 // A module describes walkability as a raster of columns on the XZ plane; every column holds zero or more walkable
 // spans (surfaces at a height) and the module answers whether an agent can cross between spans of orthogonal
@@ -23,6 +24,7 @@
 #include "engine/core/Fixed.h"
 #include "engine/core/Hash.h"
 #include "engine/fledge/NavPath.h"
+#include "engine/fledge/NavRooms.h"
 #include "engine/spatial/IntegerCellRange.h"
 
 namespace nemi::nav {
@@ -191,18 +193,18 @@ public:
                     if (tx + dx >= 0 && tz + dz >= 0 && tx + dx < tw_ && tz + dz < td_) edges[size_t((tz + dz) * tw_ + tx + dx)] = 1;
         }
         size_t spans = 0;
-        for (auto& t : tiles_) spans += t.spans.size();
+        for (auto& t : tiles_) spans += t.y.size();
         if (spans > cfg_.maxSpans) {
             if (err) *err = "navmesh: span budget exceeded; use a smaller region or larger cells";
             for (auto& t : tiles_) t.dirty = true;
             return false;
         }
+        base_.assign(tiles_.size() + 1, 0);
+        for (size_t i = 0; i < tiles_.size(); ++i) base_[i + 1] = base_[i] + uint32_t(tiles_[i].rects.size());
         for (size_t i = 0; i < tiles_.size(); ++i) {
             tiles_[i].dirty = false;
             if (edges[i]) {rebuildPortals(src, uint32_t(i));if(telemetryEnabled_)++measured.portalTiles;}
         }
-        base_.assign(tiles_.size() + 1, 0);
-        for (size_t i = 0; i < tiles_.size(); ++i) base_[i + 1] = base_[i] + uint32_t(tiles_[i].rects.size());
         // what the searches read: rectangles and portals one after the other
         rooms_.clear(); doors_.clear();
         for (const Tile& t : tiles_)
@@ -237,7 +239,7 @@ public:
     int32_t tileSize() const { return cfg_.tile; }
     TileInfo tileInfo(size_t i) const {
         const Tile& t = tiles_[i];
-        return {t.x0, t.z0, t.w, t.d, uint32_t(t.spans.size()), t.merged, t.coarse};
+        return {t.x0, t.z0, t.w, t.d, uint32_t(t.y.size()), t.merged, t.coarse};
     }
     // Column (x, z) lies in a coarse tile (or outside the mesh).
     bool coarseAt(int32_t x, int32_t z) const { return !inside(x, z) || tiles_[tileIndex(x, z)].coarse; }
@@ -270,7 +272,7 @@ public:
         uint32_t best = kNone;
         Real bestD = yTolerance;
         for (uint32_t s = t.colFirst[col]; s < t.colFirst[col + 1]; ++s) {
-            const Real d = fxAbs(t.spans[s].y - p.y);
+            const Real d = fxAbs(t.y[s] - p.y);
             if (d <= bestD && (best == kNone || d < bestD)) { best = s; bestD = d; }
         }
         if (best == kNone || t.spanRect[best] == kNone) return {};
@@ -380,7 +382,7 @@ public:
         cx = std::clamp(cx, r.x0, r.x1); cz = std::clamp(cz, r.z0, r.z1);
         const uint32_t col = uint32_t((cz - t.z0) * t.w + (cx - t.x0));
         for (uint32_t sp = t.colFirst[col]; sp < t.colFirst[col + 1]; ++sp)
-            if (t.spanRect[sp] == local) return t.spans[sp].y;
+            if (t.spanRect[sp] == local) return t.y[sp];
         return r.y;
     }
     // Straight walk over the surface from `from` (inside rectangle `start`) toward `to`, crossing portals.
@@ -473,12 +475,11 @@ private:
         bool dirty = true, coarse = false;
         uint32_t merged = 0;
         std::vector<uint32_t> colFirst;    // w * d + 1, local columns row-major
-        std::vector<Span> spans;
+        std::vector<Real> y;               // per span: its height
         std::vector<uint32_t> spanRect;    // per span: rectangle index in the tile (kNone: none)
         std::vector<Rect> rects;
         std::vector<std::vector<Portal>> portals;
     };
-    struct ColRef { const Tile* t = nullptr; uint32_t first = 0, count = 0, tile = 0; };
 
     Config cfg_;
     int32_t tw_ = 0, td_ = 0;
@@ -515,161 +516,77 @@ private:
     }
     uint32_t tileIndex(int32_t x, int32_t z) const { return uint32_t((z / cfg_.tile) * tw_ + x / cfg_.tile); }
     bool inside(int32_t x, int32_t z) const { return x >= 0 && z >= 0 && x < cfg_.width && z < cfg_.depth; }
-    ColRef column(int32_t x, int32_t z) const {
-        ColRef c;
-        if (!inside(x, z)) return c;
-        c.tile = tileIndex(x, z);
-        c.t = &tiles_[c.tile];
-        const uint32_t col = uint32_t((z - c.t->z0) * c.t->w + (x - c.t->x0));
-        c.first = c.t->colFirst[col];
-        c.count = c.t->colFirst[col + 1] - c.first;
-        return c;
-    }
-    bool mergeable(const Span& a, const Span& b) const { return a.area == b.area && (!cfg_.flat || a.y == b.y); }
+    // The link test of the source for Fledge, whose columns begin at (x0, z0).
+    template<class T> struct LinkOf {
+        const T& src;
+        int32_t x0, z0;
+        fledge::NavLink ask() {
+            return {[](void* self, int32_t ax, int32_t az, int32_t i, int32_t bx, int32_t bz, int32_t j) {
+                        const auto& l = *static_cast<const LinkOf*>(self);
+                        return l.src.link(l.x0 + ax, l.z0 + az, uint32_t(i), l.x0 + bx, l.z0 + bz, uint32_t(j));
+                    }, this};
+        }
+    };
 
     void rebuildTile(const Source auto& src, Tile& t, std::vector<Span>& tmp) {
         t.colFirst.assign(size_t(t.w) * size_t(t.d) + 1, 0);
-        t.spans.clear();
+        t.y.clear();
+        std::vector<uint32_t> areas;
         for (int32_t lz = 0; lz < t.d; ++lz)
             for (int32_t lx = 0; lx < t.w; ++lx) {
                 tmp.clear();
                 src.spans(t.x0 + lx, t.z0 + lz, tmp);
-                t.colFirst[size_t(lz * t.w + lx)] = uint32_t(t.spans.size());
-                t.spans.insert(t.spans.end(), tmp.begin(), tmp.end());
+                t.colFirst[size_t(lz * t.w + lx)] = uint32_t(t.y.size());
+                for (const Span& s : tmp) { t.y.push_back(s.y); areas.push_back(s.area); }
             }
-        t.colFirst.back() = uint32_t(t.spans.size());
-        t.spanRect.assign(t.spans.size(), kNone);
+        t.colFirst.back() = uint32_t(t.y.size());
+        t.spanRect.assign(t.y.size(), kNone);
+        LinkOf link{src, t.x0, t.z0};
+        const auto found = fledge::findNavRooms<Real>({t.w, t.d, t.colFirst, t.y, t.spanRect, link.ask()}, areas, cfg_.flat);
+        t.merged = uint32_t(found.size());
         t.rects.clear();
-        auto col = [&](int32_t lx, int32_t lz) { return uint32_t(lz * t.w + lx); };
-        auto local = [&](uint32_t span, uint32_t c) { return span - t.colFirst[c]; };
-        std::vector<uint32_t> row, next;
-        for (int32_t lz = 0; lz < t.d; ++lz)
-            for (int32_t lx = 0; lx < t.w; ++lx) {
-                const uint32_t c0 = col(lx, lz);
-                for (uint32_t s = t.colFirst[c0]; s < t.colFirst[c0 + 1]; ++s) {
-                    if (t.spanRect[s] != kNone) continue;
-                    // grow along +x
-                    row.assign(1, s);
-                    for (int32_t cx = lx + 1; cx < t.w; ++cx) {
-                        const uint32_t pc = col(cx - 1, lz), cc = col(cx, lz);
-                        uint32_t pick = kNone;
-                        for (uint32_t u = t.colFirst[cc]; u < t.colFirst[cc + 1] && pick == kNone; ++u)
-                            if (t.spanRect[u] == kNone && mergeable(t.spans[s], t.spans[u]) &&
-                                src.link(t.x0 + cx - 1, t.z0 + lz, local(row.back(), pc), t.x0 + cx, t.z0 + lz, local(u, cc))) pick = u;
-                        if (pick == kNone) break;
-                        row.push_back(pick);
-                    }
-                    const uint32_t id = uint32_t(t.rects.size());
-                    for (uint32_t u : row) t.spanRect[u] = id;
-                    int32_t lz1 = lz;
-                    // grow along +z while a whole linked row exists
-                    for (int32_t nz = lz + 1; nz < t.d; ++nz) {
-                        next.clear();
-                        bool ok = true;
-                        for (size_t k = 0; k < row.size() && ok; ++k) {
-                            const int32_t cx = lx + int32_t(k);
-                            const uint32_t above = col(cx, nz - 1), cc = col(cx, nz);
-                            uint32_t pick = kNone;
-                            for (uint32_t u = t.colFirst[cc]; u < t.colFirst[cc + 1] && pick == kNone; ++u) {
-                                if (t.spanRect[u] != kNone || !mergeable(t.spans[s], t.spans[u])) continue;
-                                if (!src.link(t.x0 + cx, t.z0 + nz - 1, local(row[k], above), t.x0 + cx, t.z0 + nz, local(u, cc))) continue;
-                                if (k > 0 && !src.link(t.x0 + cx - 1, t.z0 + nz, local(next.back(), col(cx - 1, nz)), t.x0 + cx, t.z0 + nz, local(u, cc))) continue;
-                                pick = u;
-                            }
-                            if (pick == kNone) ok = false;
-                            else next.push_back(pick);
-                        }
-                        if (!ok) break;
-                        for (uint32_t u : next) t.spanRect[u] = id;
-                        row.swap(next);
-                        lz1 = nz;
-                    }
-                    t.rects.push_back({t.x0 + lx, t.z0 + lz, t.x0 + lx + int32_t(row.size()) - 1, t.z0 + lz1, t.spans[s].y, t.spans[s].area});
-                }
-            }
-        t.merged = uint32_t(t.rects.size());
-        t.coarse = cfg_.maxRectRatio > Real{} && !t.spans.empty() &&
-                   int64_t(t.rects.size()) * kQ16One > q16(cfg_.maxRectRatio) * int64_t(t.spans.size());
-        if (t.coarse) { t.rects.clear(); std::fill(t.spanRect.begin(), t.spanRect.end(), kNone); }
+        t.coarse = cfg_.maxRectRatio > Real{} && !t.y.empty() &&
+                   int64_t(found.size()) * kQ16One > q16(cfg_.maxRectRatio) * int64_t(t.y.size());
+        if (t.coarse) std::fill(t.spanRect.begin(), t.spanRect.end(), kNone);
+        else for (const auto& r : found)
+            t.rects.push_back({t.x0 + r.x0, t.z0 + r.z0, t.x0 + r.x1, t.z0 + r.z1, t.y[size_t(r.span)], uint16_t(areas[size_t(r.span)])});
         t.portals.assign(t.rects.size(), {});
-    }
-
-    // Span of rectangle `rect` (tile-local index) in column (x, z) of that tile, as a column-local index.
-    uint32_t spanOf(const ColRef& c, uint32_t rect) const {
-        for (uint32_t i = 0; i < c.count; ++i) if (c.t->spanRect[c.first + i] == rect) return i;
-        return kNone;
-    }
-    // The corner between (near, far) and their neighbours one step along (dx, dz): open (no wall touches it), or
-    // solid with the side(s) that continue: push +1 = only the far side continues, -1 = only the near side.
-    bool openCorner(const Source auto& src, int32_t nx, int32_t nz, uint32_t ni, int32_t fx, int32_t fz, uint32_t fi, int32_t dx, int32_t dz, int8_t& push) const {
-        push = 0;
-        const ColRef a = column(nx + dx, nz + dz), b = column(fx + dx, fz + dz);
-        bool nearOpen = false, farOpen = false;
-        for (uint32_t i = 0; a.t && i < a.count; ++i) {
-            if (!src.link(nx, nz, ni, nx + dx, nz + dz, i)) continue;
-            nearOpen = true;
-            for (uint32_t j = 0; b.t && j < b.count; ++j)
-                if (src.link(fx, fz, fi, fx + dx, fz + dz, j) && src.link(nx + dx, nz + dz, i, fx + dx, fz + dz, j)) return true;
-        }
-        for (uint32_t j = 0; b.t && j < b.count && !farOpen; ++j) farOpen = src.link(fx, fz, fi, fx + dx, fz + dz, j);
-        push = int8_t(nearOpen == farOpen ? 0 : farOpen ? 1 : -1);
-        return false;
     }
 
     void rebuildPortals(const Source auto& src, uint32_t ti) {
         Tile& t = tiles_[ti];
-        for (uint32_t ri = 0; ri < t.rects.size(); ++ri) {
-            const Rect r = t.rects[ri];
-            auto& out = t.portals[ri];
-            out.clear();
-            for (uint8_t side = 0; side < 4; ++side) {
-                const bool alongZ = side < 2;
-                const int32_t k0 = alongZ ? r.z0 : r.x0, k1 = alongZ ? r.z1 : r.x1;
-                const int32_t ax = alongZ ? 0 : 1, az = alongZ ? 1 : 0;   // step along the side
-                auto nearXZ = [&](int32_t k, int32_t& x, int32_t& z) {
-                    x = alongZ ? (side == 0 ? r.x0 : r.x1) : k;
-                    z = alongZ ? k : (side == 2 ? r.z0 : r.z1);
-                };
-                const int32_t ox = side == 0 ? -1 : side == 1 ? 1 : 0, oz = side == 2 ? -1 : side == 3 ? 1 : 0;
-                struct Hit { uint32_t tile = kNone, rect = kNone, ni = kNone, fi = kNone; Real y; };
-                std::vector<Hit> hits(size_t(k1 - k0 + 1));
-                for (int32_t k = k0; k <= k1; ++k) {
-                    int32_t x, z;
-                    nearXZ(k, x, z);
-                    const ColRef nc = column(x, z), fc = column(x + ox, z + oz);
-                    if (!fc.t) continue;
-                    const uint32_t ni = spanOf(nc, ri);
-                    if (ni == kNone) continue;
-                    const Real ny = nc.t->spans[nc.first + ni].y;
-                    Hit best;
-                    Real bestD;
-                    for (uint32_t j = 0; j < fc.count; ++j) {
-                        const uint32_t fr = fc.t->spanRect[fc.first + j];
-                        if (fr == kNone || !src.link(x, z, ni, x + ox, z + oz, j)) continue;
-                        const Real d = fxAbs(fc.t->spans[fc.first + j].y - ny);
-                        if (best.rect == kNone || d < bestD) { best = {fc.tile, fr, ni, j, fc.t->spans[fc.first + j].y}; bestD = d; }
-                    }
-                    hits[size_t(k - k0)] = best;
-                }
-                for (int32_t k = k0; k <= k1;) {
-                    const Hit h = hits[size_t(k - k0)];
-                    if (h.rect == kNone) { ++k; continue; }
-                    int32_t e = k;
-                    while (e + 1 <= k1 && hits[size_t(e + 1 - k0)].tile == h.tile && hits[size_t(e + 1 - k0)].rect == h.rect) ++e;
-                    Portal p;
-                    p.tile = h.tile; p.rect = h.rect; p.side = side; p.y = h.y;
-                    if (alongZ) { p.fixed = worldX(side == 0 ? r.x0 : r.x1 + 1); p.lo = worldZ(k); p.hi = worldZ(e + 1); }
-                    else { p.fixed = worldZ(side == 2 ? r.z0 : r.z1 + 1); p.lo = worldX(k); p.hi = worldX(e + 1); }
-                    int32_t x, z;
-                    nearXZ(k, x, z);
-                    if (!openCorner(src, x, z, h.ni, x + ox, z + oz, h.fi, -ax, -az, p.pushLo)) p.solid |= 1;
-                    const Hit he = hits[size_t(e - k0)];
-                    nearXZ(e, x, z);
-                    if (!openCorner(src, x, z, he.ni, x + ox, z + oz, he.fi, ax, az, p.pushHi)) p.solid |= 2;
-                    out.push_back(p);
-                    k = e + 1;
-                }
+        for (auto& ps : t.portals) ps.clear();
+        if (t.rects.empty()) return;
+        // the columns of the tile and one more around it
+        const int32_t x0 = std::max(0, t.x0 - 1), z0 = std::max(0, t.z0 - 1);
+        const int32_t x1 = std::min(cfg_.width, t.x0 + t.w + 1), z1 = std::min(cfg_.depth, t.z0 + t.d + 1);
+        std::vector<uint32_t> first, owner;
+        std::vector<Real> y;
+        first.reserve(size_t(x1 - x0) * size_t(z1 - z0) + 1);
+        for (int32_t z = z0; z < z1; ++z)
+            for (int32_t x = x0; x < x1;) {
+                const uint32_t n = tileIndex(x, z);
+                const Tile& of = tiles_[n];
+                const int32_t end = std::min(x1, of.x0 + of.w);   // the columns of this row in one tile
+                const uint32_t* from = &of.colFirst[size_t((z - of.z0) * of.w + (x - of.x0))];
+                const uint32_t shift = uint32_t(y.size()) - from[0], last = from[end - x];
+                for (uint32_t i = from[0]; i < last; ++i) owner.push_back(of.spanRect[i] == kNone ? kNone : base_[n] + of.spanRect[i]);
+                y.insert(y.end(), of.y.begin() + from[0], of.y.begin() + last);
+                for (; x < end; ++x) first.push_back(*from++ + shift);
             }
+        first.push_back(uint32_t(y.size()));
+        std::vector<fledge::NavRect> rects;
+        for (const Rect& r : t.rects) rects.push_back({r.x0 - x0, r.z0 - z0, r.x1 - x0, r.z1 - z0, 0});
+        LinkOf link{src, x0, z0};
+        for (const auto& way : fledge::findNavWays<Real>({x1 - x0, z1 - z0, first, y, owner, link.ask()}, rects, base_[ti])) {
+            const Rect& r = t.rects[size_t(way.room)];
+            const auto [tile, rect] = split(uint32_t(way.owner));
+            Portal p;
+            p.tile = tile; p.rect = rect; p.side = uint8_t(way.marks & 3); p.solid = uint8_t(way.marks >> 2); p.y = way.y;
+            p.pushLo = int8_t(way.pushLow); p.pushHi = int8_t(way.pushHigh);
+            if (p.side < 2) { p.fixed = worldX(p.side == 0 ? r.x0 : r.x1 + 1); p.lo = worldZ(z0 + way.low); p.hi = worldZ(z0 + way.high + 1); }
+            else { p.fixed = worldZ(p.side == 2 ? r.z0 : r.z1 + 1); p.lo = worldX(x0 + way.low); p.hi = worldX(x0 + way.high + 1); }
+            t.portals[size_t(way.room)].push_back(p);
         }
     }
 };
