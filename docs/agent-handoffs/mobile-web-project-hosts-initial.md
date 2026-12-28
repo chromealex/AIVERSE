@@ -39,6 +39,7 @@ menu: their clients were compiled into `aiverse_client` on desktops only. They a
 - iOS: not compiled; asked for a check on a Mac.
 - Real phones, frame time on them, the changed CI job, the full test suite, the Mac quick gate.
 - Windows and macOS builds of the changed files.
+- Mac quick NOT RUN: no Mac here, the project owner allows this check after landing.
 
 ## Known limits
 
