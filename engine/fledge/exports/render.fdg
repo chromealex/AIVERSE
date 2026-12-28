@@ -6,6 +6,7 @@ use macro_relief
 use model_draft
 use model_files
 use strata
+use strata_seams
 use texture_blocks as blocks
 use texture_blp
 use texture_files
@@ -355,4 +356,20 @@ fn _bytes(all: [int]) -> str {
 	counts[0] = long(a.parents)
 	counts[1] = long(a.nodes)
 	counts[2] = a.edges
+}
+
+// `parts` has the first index, the indices, the first matrix and the matrices of each; `counts` gets the six of the audit.
+@export(nemi_fdg_strata_seams) fn seams_audit(points: [f32], indices, parts: [int], moves: [f32], tolerant: bool, counts: [long]) -> ! {
+	let list: [strata_seams.Part] = []
+	for i in 0..len(parts)/4 {
+		let k = i*4
+		push(list, strata_seams.Part { first: parts[k], count: parts[k+1], move: parts[k+2], moves: parts[k+3] })
+	}
+	let a = strata_seams.audit(points, indices, list, moves, tolerant)?
+	counts[0] = long(a.partitions)
+	counts[1] = a.segments
+	counts[2] = a.matched
+	counts[3] = a.near
+	counts[4] = a.tangled
+	counts[5] = a.crowded
 }

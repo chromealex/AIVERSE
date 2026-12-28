@@ -14,6 +14,7 @@ Code: `render`, `gfx`, `fx`, `view`, `ui`, `compute` and what is left of the sha
 | Pictures drawn from a description, their noise and cells | `texture_gen.fdg` | the code in `engine/render/TextureGen.cpp` |
 | The relief of a surface from its map of normals | `macro_relief.fdg` | the code in `engine/render/MacroNormal.cpp` |
 | Clusters and levels of detail of STRATA and the check of their edges | `strata.fdg` | the code in `engine/render/StrataBuilder.cpp`, `StrataSeamTopology.cpp` |
+| Borders between the parts of a model, for STRATA | `strata_seams.fdg` | the code in `engine/render/StrataSourceSeams.cpp` |
 
 ## Textures
 
@@ -52,6 +53,10 @@ relief: 65 / 120 ns. `GPU-TWIN: exempt`: each round needs sums over the whole ti
 `strata.fdg` builds the whole tree in one call; `engine/render/StrataBuilder.h` and `StrataSeamTopology.h` declare it. A mesh with both a triangle
 that names a point twice and an edge that is there twice may be refused for the other of the two. 500000 triangles: 5.6 / 6.3 seconds.
 What works on a group gives back a number, so that its memory is free at once: with arrays as results the same took 15.8 seconds.
+
+`strata_seams.fdg` checks the borders between parts. Its tree has the segments in the order of a curve through space, where the C++ sorted at
+every level. A model of 1.26 million triangles in four parts, milliseconds before and now: 595 / 325.
+
 `GPU-TWIN: exempt`: work at import, whose steps depend on each other. `SIMD: exempt`: tables of points and edges.
 
 ## Models

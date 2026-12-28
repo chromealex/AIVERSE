@@ -83,7 +83,7 @@ fn _size(b: Box) -> f32 {
 }
 
 // The order of places along a curve that keeps neighbours close (Morton): the 21 bits of x with two free ones after each.
-fn _spread(v: int) -> long {
+fn spread(v: int) -> long {
 	var x = long(v)&0x1fffff
 	x = (x|x<<32)&0x1f00000000ffff
 	x = (x|x<<16)&0x1f0000ff0000ff
@@ -93,7 +93,7 @@ fn _spread(v: int) -> long {
 	return x
 }
 
-fn _curve(x, y, z: int) -> long { return _spread(x)|_spread(y)<<1|_spread(z)<<2 }
+fn _curve(x, y, z: int) -> long { return spread(x)|spread(y)<<1|spread(z)<<2 }
 
 fn _part(x, low, high: f32) -> int {
 	let size = high-low
