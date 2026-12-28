@@ -1,4 +1,6 @@
 // C functions of the parts that belong to sound, voice, video, network and platforms.
+use contact_modes
+use contact_sound
 use movie_file
 use music
 use net_link
@@ -369,4 +371,86 @@ use voice_sound
 
 @export(nemi_fdg_message_write) fn message_write(kind: int, row: [long], texts: [u8]) -> [u8] {
 	return net_message.write(kind, row, texts)
+}
+
+// Vibrations of solid objects (engine/audio/contact/ModalShape.h).
+@export(nemi_fdg_contact_extents) fn contact_extents(shape: contact_modes.ContactShape, points: [f32]) -> [f32] {
+	return contact_modes.extents(shape, points)
+}
+
+@export(nemi_fdg_contact_centre) fn contact_centre(shape: contact_modes.ContactShape, points: [f32]) -> [f32] {
+	return contact_modes.centre(shape, points)
+}
+
+@export(nemi_fdg_contact_area) fn contact_area(shape: contact_modes.ContactShape, points: [f32], corners: [u32]) -> f32 {
+	return contact_modes.area(shape, points, corners)
+}
+
+@export(nemi_fdg_contact_volume) fn contact_volume(shape: contact_modes.ContactShape, points: [f32], corners: [u32]) -> f32 {
+	return contact_modes.volume(shape, points, corners)
+}
+
+@export(nemi_fdg_contact_analyse) fn contact_analyse(shape: contact_modes.ContactShape, points: [f32], corners: [u32], poisson: f32, model: [contact_modes.ContactModel], omega, radiate: [f32], node: [int]) -> [f32] {
+	return contact_modes.analyse(shape, points, corners, poisson, model, omega, radiate, node)
+}
+
+@export(nemi_fdg_contact_motion) fn contact_motion(model: [contact_modes.ContactModel], node: [int], motion: [f32], k: int, x, y, z, dx, dy, dz: f32) -> f32 {
+	return contact_modes.motion_at(model[0], node, motion, k, x, y, z, dx, dy, dz)
+}
+
+// Blows, scraping and rolling (engine/audio/contact/ContactSound.h).
+@export(nemi_fdg_contact_names) fn contact_names() -> [str] {
+	return contact_sound.names()
+}
+
+@export(nemi_fdg_contact_materials) fn contact_materials() -> [contact_sound.ContactStuff] {
+	return contact_sound.materials()
+}
+
+@export(nemi_fdg_contact_body) fn contact_body(m: contact_sound.ContactStuff, shape: contact_modes.ContactShape, points: [f32], corners: [u32], modes: int, own_omega, radiate: [f32], index: [int], omega, decay, pressure: [f32]) -> contact_sound.ContactBody {
+	return contact_sound.body(m, shape, points, corners, modes, own_omega, radiate, index, omega, decay, pressure)
+}
+
+@export(nemi_fdg_contact_drive) fn contact_drive(b: contact_sound.ContactBody, m: contact_sound.ContactStuff, shape: contact_modes.ContactShape, points: [f32], model: [contact_modes.ContactModel], own_omega: [f32], node: [int], motion: [f32], index: [int], at, along, out: [f32]) {
+	contact_sound.drive(b, m, shape, points, model[0], own_omega, node, motion, index, at, along, out)
+}
+
+@export(nemi_fdg_contact_inertia) fn contact_inertia(b: contact_sound.ContactBody, shape: contact_modes.ContactShape, points, at, along: [f32]) -> f32 {
+	return contact_sound.inertia(b, shape, points, at, along)
+}
+
+@export(nemi_fdg_contact_curvature) fn contact_curvature(b: contact_sound.ContactBody, shape: contact_modes.ContactShape, points, at: [f32]) -> f32 {
+	return contact_sound.curvature(b, shape, points, at)
+}
+
+@export(nemi_fdg_contact_pulse) fn contact_pulse(a, b: contact_sound.ContactStuff, inertia_a, inertia_b, radius_a, radius_b, speed: f32) -> contact_sound.ContactPulse {
+	return contact_sound.pulse(a, b, inertia_a, inertia_b, radius_a, radius_b, speed)
+}
+
+@export(nemi_fdg_contact_impact) fn contact_impact(bodies: [contact_sound.ContactBody], p: contact_sound.ContactPulse, held: f32, gain, omega, decay, pressure: [f32], rate: int, most_seconds: f32) -> [f32] {
+	return contact_sound.impact(bodies, p, held, gain, omega, decay, pressure, rate, most_seconds)
+}
+
+@export(nemi_fdg_contact_peak) fn contact_peak(wave: [f32]) -> f32 {
+	return contact_sound.peak(wave)
+}
+
+@export(nemi_fdg_contact_decibels) fn contact_decibels(peak: f32) -> f32 {
+	return contact_sound.decibels(peak)
+}
+
+@export(nemi_fdg_contact_clip) fn contact_clip(wave: [f32], peak: f32, level: [f32]) -> [i16] {
+	return contact_sound.clip(wave, peak, level)
+}
+
+@export(nemi_fdg_contact_rub) fn contact_rub(bodies: [contact_sound.ContactBody], a, b: contact_sound.ContactStuff, held: f32, seed: long, rate: int, gain, omega, decay, pressure, bank_a, bank_b: [f32]) -> contact_sound.ContactRub {
+	return contact_sound.rub(bodies, a, b, held, seed, rate, gain, omega, decay, pressure, bank_a, bank_b)
+}
+
+@export(nemi_fdg_contact_rub_on) fn contact_rub_on(r: [contact_sound.ContactRub], bank_a, bank_b, out: [f32]) {
+	contact_sound.rub_on(r, bank_a, bank_b, out)
+}
+
+@export(nemi_fdg_contact_seamless) fn contact_seamless(run: [f32], lead, count: int) -> [f32] {
+	return contact_sound.seamless(run, lead, count)
 }

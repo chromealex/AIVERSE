@@ -62,8 +62,8 @@ Write new small fixed-size nests on members the same way, or use the explicit SI
 | Sphere A* step masks (planet maps, neighbour table) | `engine/nav/GridStepMasks.h` `sphereStepMasks` (neighbour planes gathered per direction, 64-cell blocks), cached by `MapGrid::stepMasksFor` and read by `MapGrid::astarSphere` | `sphereStepMaskRef` (`MapGrid::canMoveDir`) | `simd_nav_step_mask` | exempt: rebuilt around reported cells |
 | Slopes of soft ground, load carried by a patch | `engine/fledge/soft_ground.fdg` `_move`, `_push`: plain loops that the C compiler turns into SIMD of the target | the recorded digests | `fledge_soft_ground` | `engine/world/ground/GpuGround.h` (slopes) |
 | Heat conduction between cells (integer enthalpy) | `engine/fledge/heat.fdg` `_exchange`: plain loops that the C compiler turns into SIMD of the target | the recorded digests | `fledge_heat` | `engine/world/heat/GpuHeat.h` |
-| Contact sound: bank of resonators | `engine/audio/contact/ContactSound.cpp` `resonatorBank` | `bankScalar` | `contact_sound` | exempt: every sample needs the one before it |
-| Contact sound: products of the shape analysis (double) | `engine/audio/contact/ModalShape.cpp` `dot`, `add` | the loops without a vector | `contact_sound` | exempt: a sequential direct solve |
+| Contact sound: bank of resonators | `engine/fledge/contact_sound.fdg` `_bank` | the same loop, made into vectors by the C compiler | `fledge_contact` | exempt: every sample needs the one before it |
+| Contact sound: steps of the shape analysis (double) | `engine/fledge/contact_modes.fdg` `_add`, `_scale` | the same loops, made into vectors by the C compiler | `fledge_contact` | exempt: a sequential direct solve |
 
 Callers: the full refresh of `TemporalVisibilityCpu` (engine/spatial/TemporalVisibilityTypes.h) uses the batch query.
 
