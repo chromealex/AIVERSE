@@ -13,7 +13,7 @@ enable_language(C)   # engine/meta and other parts also build in projects of C++
 find_package(Threads REQUIRED)
 set(_parts MeshReduce MeshUnwrap Font Solids NavField Bevel MeshEdit Curves Outlines Contours Generators Silhouettes
     NavPath NavRooms Shapes Delaunay Geodesic Grid Noise BigNumber Graphs Zstd
-    Convex)
+    Convex Redact)
 list(TRANSFORM _parts REPLACE "(.+)" "${NEMI_FLEDGE_ROOT}/engine/fledge/\\1.cpp")
 add_library(nemi_fledge STATIC EXCLUDE_FROM_ALL ${_parts})   # built for what links it
 target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
@@ -129,6 +129,9 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_fledge_convex_tests tests/fledge/convex.cpp)
     target_link_libraries(nemi_fledge_convex_tests PRIVATE nemi_fledge)
     add_test(NAME fledge_convex COMMAND nemi_fledge_convex_tests)
+    add_executable(nemi_fledge_redact_tests tests/fledge/redact.cpp)
+    target_link_libraries(nemi_fledge_redact_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_redact COMMAND nemi_fledge_redact_tests)
 endif()
 
 # Puts nemi_fdg.dll next to every program of the build. Call it after the last target.

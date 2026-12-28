@@ -27,6 +27,7 @@ use nav_rooms
 use noise
 use outlines
 use real
+use redact
 use rounding
 use shapes
 use silhouettes
@@ -819,4 +820,19 @@ fn _corners(flat: [f64]) -> [space.Vec] {
 		return [3.0]
 	}
 	return [0.0]
+}
+
+// What MARKUP takes out of a text and a picture before they leave the device (engine/markup/MarkupRedact.h).
+@export(nemi_fdg_redact_text) fn redact_text(text: str, terms: [str]) -> str {
+	return redact.text(text, terms)
+}
+
+// The words of a list; one empty word if the list is not valid.
+@export(nemi_fdg_redact_terms) fn redact_terms(list: str) -> [str] {
+	return redact.terms(list)??[""]
+}
+
+// Writes to the pixels.
+@export(nemi_fdg_redact_cover) fn redact_cover(rgba: [u8], width, height: int, rects: [f32]) {
+	redact.cover(rgba, width, height, rects)
 }
