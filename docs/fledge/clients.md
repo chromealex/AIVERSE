@@ -6,7 +6,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fl
 | --- | --- | --- |
 | View scripts of games | `engine/fledge/scripts/{view,ui,game,sound}.fdg` (what a script can ask), host `engine/view/game/GameViewScriptFledge.inl` | Lua of view scripts, script by script |
 | Scripts of `order-upgrade`, `client-command-controls`, `material-techniques`, `model-triplanar`, `voce-speech` and the test game `lua_lab` | `scripts/view/*.fdg` of each | `scripts/view/*.lua` |
-| The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
+| The computer players of Bunker Wars: AI6, Bishop, Ashley, the state of the map, losses at towers, where and when skills are cast, openings, triggers, giving up | `games/bunker-wars/fledge/{battle,ranks,bishop,ashley,skills,script}.fdg`, called through `native/bw-ai/BwAIFledge.h` | Their decisions in `BwAI.cpp`, `BwAIBots.cpp`, `BwAIScript.cpp`, `BwAISkills.cpp` and `BwAIWorld.cpp` |
 
 ## View scripts
 
@@ -46,7 +46,8 @@ answers with orders, and `BwAI.cpp` and `BwAIBots.cpp` turn them into commands a
 
 - 48 matches (four sets of rules, six pairs of players, two seeds) gave the same commands, the same saved states of the players every 20
   ticks and the same final checksum as the C++ before. So did 160 matches of Bishop and Ashley with random points, profiles and triggers,
-  and 301 matches with random skills, effects and points, in which every skill that can fire did.
+  and 301 matches with random skills, effects and points, in which every skill that can fire did,
+  and 300 matches with random triggers, openings, conditions for giving up and the test attack of map 11001.
 - Kept as they were: Panic and IgnoreDefence never fire (they wait for an ally among the attackers, of whom only enemies are noted),
   IncreaseUnitsSpeed neither. BreakAllMagic looks for `buff` and `debuff` among the tags of types and not of statuses, so it fires
   only when a type has them too.
@@ -60,5 +61,7 @@ answers with orders, and `BwAI.cpp` and `BwAIBots.cpp` turn them into commands a
 | Orders of AI6 | 179 | 10.8 | 6.1 |
 | Matches of Bishop and Ashley, both players, one tick | 404 | 48 | 39 |
 | Skills of one player, one tick (two sets of matches) | 1.5, 2.1 | | 1.6, 1.9 |
+| Triggers of one player, one tick, on a map that has them | 0.50 | | 0.66 |
 
-Still C++: what a skill does as read from the rules (`BwAISkills.cpp`), openings, triggers and the data of the module.
+Still C++: the state of the players and how it is saved, what a skill does as read from the rules (`BwAISkills.cpp`) and the reader of the
+settings (`BwAIData.cpp`).

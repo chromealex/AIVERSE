@@ -3,12 +3,12 @@
 // fixed-size Storage/index RHI buffer. No per-primitive IB change is needed.
 // This path is Metal/Vulkan-only; ES3 retains immutable generation swaps.
 #include "StrataIndexResidency.h"
+#include "engine/fledge/Call.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <span>
-#include <unordered_map>
 #include <utility>
 
 namespace nemi::render::strata {
@@ -36,15 +36,9 @@ namespace {
 // exactly that relabelling: same triangles, same corner order, same count
 // of unique vertices. Vertex payload integrity is the archive checksum.
 bool matchesFirstUse(std::span<const uint32_t> source, const MeshPage& page) {
-    if (source.size() != page.indices.size()) return false;
-    std::unordered_map<uint32_t, uint32_t> local;
-    local.reserve(page.vertices.size());
-    for (size_t i = 0; i < source.size(); ++i) {
-        const auto [it, added] = local.emplace(source[i], uint32_t(local.size()));
-        (void)added;
-        if (it->second != page.indices[i]) return false;
-    }
-    return local.size() == page.vertices.size();
+    using fledge::detail::view;
+    const fledge::detail::ThreadMemory memory;
+    return nemi_fdg_page_first_used(view(source), view(page.indices), int32_t(page.vertices.size()));
 }
 // Release fenced ranges and merge adjacent completed holes; never coalesce
 // across live or un-fenced retired spans.

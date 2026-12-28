@@ -301,10 +301,10 @@ void debuts(const Json& j, const std::string& w, BwAIConfig& cfg, const Rules& R
             const Json& s = d["states"][k];
             const std::string sw = dw + ".states[" + std::to_string(k) + "]";
             allow(s, sw, {"tick", "point", "type"});
-            BwDebut::State st; st.tick = uint32_t(s.getInt("tick", 0)); st.point = pointIndex(sw + ".point", s["point"]);
+            BwDebut::State st; st.tick = int32_t(s.getInt("tick", 0)); st.point = pointIndex(sw + ".point", s["point"]);
             const int t = R.findType(s.getStr("type"));
             if (t < 0) fail(sw + ".type", "unknown type '" + s.getStr("type") + "'");
-            st.type = uint16_t(t);
+            st.type = t;
             db.states.push_back(st);
         }
         cfg.debuts.push_back(db);
@@ -383,6 +383,7 @@ void triggers(const Json& j, const std::string& w, BwAIConfig& cfg) {
         }
         cfg.triggers.groups.push_back(grp);
     }
+    cfg.triggers.flatten();
 }
 } // namespace
 
@@ -411,18 +412,6 @@ const BwProfile& BwAIConfig::profileFor(int slot) const {
     auto s = slotProfile.find(slot);
     auto it = profiles.find(s != slotProfile.end() ? s->second : defaultProfile);
     return it != profiles.end() ? it->second : profiles.begin()->second;
-}
-
-bool bwCompare(BwCmp c, Real a, Real b) {
-    switch (c) {
-    case BwCmp::Less: return a < b;
-    case BwCmp::LessOrEqual: return a <= b;
-    case BwCmp::Equal: return a == b;
-    case BwCmp::GreaterOrEqual: return a >= b;
-    case BwCmp::Greater: return a > b;
-    case BwCmp::NotEqual: return a != b;
-    }
-    return false;
 }
 
 // Role of a garrison type: explicit tags first, else what it does (shoots: tower, player mods: smithy, breeds: house).
