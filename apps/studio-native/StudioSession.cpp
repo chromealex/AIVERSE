@@ -3479,7 +3479,7 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
             } else if (key=="androidEmulatorAbi") {
                 Json targets=next["targets"].isObject()?next["targets"]:Json::object();
                 Json android=targets["android"].isObject()?targets["android"]:Json::object();
-                if (value.boolean(false)) { Json a=Json::array(); a.push(str("arm64-v8a")); a.push(str("x86_64")); android.set("abis",a); }
+                if (value.boolean(false)) { Json a=Json::array(); a.push(str("arm64-v8a")); a.push(str("armeabi-v7a")); a.push(str("x86_64")); android.set("abis",a); }
                 else android.erase("abis");
                 if (android.size()) targets.set("android",android); else targets.erase("android");
                 if (targets.size()) next.set("targets",targets); else next.erase("targets");

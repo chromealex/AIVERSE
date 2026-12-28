@@ -26,14 +26,14 @@ inline std::string releaseSizeCmakeVar(const Json& game, const std::string& targ
     return std::string(" -DAIVERSE_RELEASE_SIZE=") + (releaseSizeOn(game, target, config) ? "ON" : "OFF");
 }
 
-// Android ABIs of the APK. Release ships arm64-v8a only (every 64-bit phone and tablet since 2017; Google
-// Play requires 64-bit): the x86_64 copy of libmain.so exists for emulators and doubles the native code in
-// the APK. Debug keeps both so the emulator works. "packaging.targets.android.abis" lists them explicitly,
-// for example ["arm64-v8a", "x86_64"].
+// Android ABIs of the APK. Release ships arm64-v8a and armeabi-v7a: budget phones with a 64-bit processor often
+// run a 32-bit Android (Samsung Galaxy A13 and others) and refuse an APK without armeabi-v7a
+// (INSTALL_FAILED_NO_MATCHING_ABIS). The x86_64 copy of libmain.so exists for emulators, so only Debug adds it.
+// "packaging.targets.android.abis" lists them explicitly, for example ["arm64-v8a"] for the smallest APK.
 inline std::vector<std::string> androidAbis(const Json& game, const std::string& config) {
     static const char* const kKnown[] = {"arm64-v8a", "armeabi-v7a", "x86_64", "x86"};
     const Json& abis = game["packaging"]["targets"]["android"]["abis"];
-    if (abis.isNull()) return config == "Debug" ? std::vector<std::string>{"arm64-v8a", "x86_64"} : std::vector<std::string>{"arm64-v8a"};
+    if (abis.isNull()) return config == "Debug" ? std::vector<std::string>{"arm64-v8a", "x86_64"} : std::vector<std::string>{"arm64-v8a", "armeabi-v7a"};
     if (!abis.isArray() || abis.size() == 0) throw std::runtime_error("packaging.targets.android.abis: expected a non-empty array of ABI names");
     std::vector<std::string> list;
     for (const auto& item : abis.items()) {
@@ -44,7 +44,7 @@ inline std::vector<std::string> androidAbis(const Json& game, const std::string&
     }
     return list;
 }
-// The Gradle abiFilters list: 'arm64-v8a', 'x86_64'
+// The Gradle abiFilters list: 'arm64-v8a', 'armeabi-v7a'
 inline std::string androidAbiFilters(const Json& game, const std::string& config) {
     std::string out;
     for (const auto& a : androidAbis(game, config)) out += (out.empty() ? "'" : ", '") + a + "'";

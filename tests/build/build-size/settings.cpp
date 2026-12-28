@@ -32,8 +32,8 @@ int main(){
                          R"({"packaging":{"targets":{"linux":{"optimizeSize":[]}}}})"}){
         if(!rejectsSize(bad,"linux"))return 8;
     }
-    // Android: arm64-v8a only in Release, emulator ABI in Debug, explicit list wins and keeps its order.
-    if(androidAbiFilters(none,"Release")!="'arm64-v8a'")return 9;
+    // Android: 64-bit and 32-bit phones in Release, emulator ABI in Debug, explicit list wins and keeps its order.
+    if(androidAbiFilters(none,"Release")!="'arm64-v8a', 'armeabi-v7a'")return 9;
     if(androidAbiFilters(none,"Debug")!="'arm64-v8a', 'x86_64'")return 10;
     const Json both=Json::parse(R"({"packaging":{"targets":{"android":{"abis":["x86_64","arm64-v8a","x86_64"]}}}})");
     if(androidAbiFilters(both,"Release")!="'x86_64', 'arm64-v8a'"||androidAbiFilters(both,"Debug")!="'x86_64', 'arm64-v8a'")return 11;

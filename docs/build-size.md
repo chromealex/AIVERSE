@@ -38,8 +38,11 @@ Bridge and debuggers need the symbols). It adds:
   Web always replaced it with an empty literal; with `AIVERSE_RELEASE_SIZE` Android, Windows and Linux clients do
   the same (`AIVERSE_STRIP_FOREIGN_SHADERS`, `engine/gfx/MetalShaderSource.h`). Wrap new Metal source in
   `AIVERSE_MSL_SOURCE(...)`, or gate a block with `#if !AIVERSE_MSL_SOURCE_KEPT`; never with a platform macro.
-- **Android: one ABI in Release.** The APK carries `arm64-v8a` only; Debug adds `x86_64` for the emulator.
-  `packaging.targets.android.abis` lists them explicitly, for example `["arm64-v8a", "x86_64"]`.
+- **Android: phone ABIs only in Release.** The APK carries `arm64-v8a` and, since 5.2.1, `armeabi-v7a`: phones
+  with a 32-bit Android (many Samsung Galaxy A13, although the processor is 64-bit) refuse an APK without it
+  (`INSTALL_FAILED_NO_MATCHING_ABIS`). Debug carries `arm64-v8a` and `x86_64` for the emulator.
+  `packaging.targets.android.abis` lists them explicitly: `["arm64-v8a"]` leaves out the 32-bit copy and about half
+  of the APK's native code. Google Play splits an AAB by ABI, so a player downloads one copy either way.
 
 Editor, tools and test builds are unchanged.
 
