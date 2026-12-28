@@ -840,7 +840,7 @@ fn _corners(flat: [f64]) -> [space.Vec] {
 	return game_data.scan(text, rows, plain)
 }
 
-@export(nemi_fdg_data_dump) fn data_dump(rows: [game_data.Row], texts: [u8], step: int, to: [u8]) -> int {
+@export(nemi_fdg_data_dump) fn data_dump(rows: [game_data.ShortRow], texts: [u8], step: int, to: [u8]) -> int {
 	return game_data.dump(rows, texts, step, to)
 }
 

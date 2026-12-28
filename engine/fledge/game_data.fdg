@@ -436,13 +436,13 @@ fn _write(out: _Out, at: Node) {
 fn write(at: Node) -> str = _written(out => _write(out, at))
 
 // One value of a document for `dump`, in the order of `scan`; an item of an object has its name in a row of its own before it.
-value struct Row {
+value struct ShortRow {
 	kind: int
 	size: int // of its text, which follows that of the row before; items of a LIST or an OBJECT; 1 for a TRUTH that is true
 }
 
 // `at`: the next row, `from`: its text.
-struct _Writer { out: _Out, rows: [Row], texts: [u8], step, at, from: int }
+struct _Writer { out: _Out, rows: [ShortRow], texts: [u8], step, at, from: int }
 
 fn _line(w: _Writer, deep: int) {
 	let to = w.out.to
@@ -490,7 +490,7 @@ fn _one_line_object(w: _Writer, at, count: int) -> bool {
 }
 
 // The next value, which is not a list or an object.
-fn _dump_simple(w: _Writer, r: Row) {
+fn _dump_simple(w: _Writer, r: ShortRow) {
 	w.at++
 	if r.kind==NUMBER||r.kind==TEXT {
 		let from = w.from
@@ -538,31 +538,31 @@ fn _dump(w: _Writer, deep: int, lines: bool) {
 
 // Writes into `to` and gives the size of the whole text: if it is more than there is room, `to` is of no use. `step`: spaces for one level,
 // less than 0: everything in one line without spaces.
-fn dump(rows: [Row], texts: [u8], step: int, to: [u8]) -> int {
+fn dump(rows: [ShortRow], texts: [u8], step: int, to: [u8]) -> int {
 	let w = _Writer { out: _Out { to: to, size: 0 }, rows: rows, texts: texts, step: max(0, step), at: 0, from: 0 }
 	if len(rows)>0 { _dump(w, 0, step>=0) }
 	return w.out.size
 }
 
-fn _rows(at: Node, rows: [Row], texts: [u8]) {
+fn _rows(at: Node, rows: [ShortRow], texts: [u8]) {
 	if at.kind>=LIST {
-		push(rows, Row { kind: at.kind, size: len(at.items) })
+		push(rows, ShortRow { kind: at.kind, size: len(at.items) })
 		for i in 0..len(at.items) {
 			if at.kind==OBJECT {
-				push(rows, Row { kind: NAME, size: len(at.names[i]) })
+				push(rows, ShortRow { kind: NAME, size: len(at.names[i]) })
 				for c in at.names[i] { push(texts, c) }
 			}
 			_rows(at.items[i], rows, texts)
 		}
 		return
 	}
-	push(rows, Row { kind: at.kind, size: at.kind==TRUTH ? (at.text=="true" ? 1 : 0) : len(at.text) })
+	push(rows, ShortRow { kind: at.kind, size: at.kind==TRUTH ? (at.text=="true" ? 1 : 0) : len(at.text) })
 	if at.kind==NUMBER||at.kind==TEXT { for c in at.text { push(texts, c) } }
 }
 
 // Over several lines, as the files of a game are saved: what `dump` gives for the rows of a document.
 fn indented(at: Node, step: int) -> str {
-	let rows: [Row] = []
+	let rows: [ShortRow] = []
 	let texts: [u8] = []
 	_rows(at, rows, texts)
 	return _written(out => _dump(_Writer { out: out, rows: rows, texts: texts, step: step, at: 0, from: 0 }, 0, true))
