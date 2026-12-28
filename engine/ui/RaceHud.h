@@ -10,7 +10,7 @@
 #include <string>
 namespace aiverse::ui {
 inline void drawRaceHud(const i18n::Localization& lang,const lib::mechanics::RaceView& v,uint32_t tick,uint32_t tickRate,
-                        const platform::Insets& safe={}){
+                        const platform::Insets& safe={},float listBottom=0){
     if(!v.enabled)return;
     auto* draw=ImGui::GetForegroundDrawList();auto size=ImGui::GetIO().DisplaySize;float w=size.x,h=size.y;
     const float right=w-safe.right,top=safe.top;
@@ -28,11 +28,16 @@ inline void drawRaceHud(const i18n::Localization& lang,const lib::mechanics::Rac
         draw->AddText(font,px,{right-e1.x-27,top+20},IM_COL32(255,214,90,255),place.c_str());
         draw->AddText(font,px*0.55f,{right-e1.x-27,top+24+px},IM_COL32(220,228,236,255),lap.c_str());
     }
-    // Standings (left, under the status window).
-    float y=h*0.32f;
-    for(size_t i=0;i<v.order.size()&&i<8;++i){
+    // Standings (left, under the status window; listBottom: they end above it, for on-screen controls).
+    const size_t rows=std::min<size_t>(v.order.size(),8);
+    float y=h*0.32f,px=ImGui::GetFontSize();
+    if(listBottom>0&&rows){
+        px=std::clamp((listBottom-top-16)/float(rows)-3,8.f,px);
+        y=std::max(top+16,std::min(y,listBottom-float(rows)*(px+3)));
+    }
+    for(size_t i=0;i<rows;++i){
         auto line=lang.tr("race.row",i18n::Args().num("place",int(i+1)).num("slot",int(v.order[i])));
-        bool own=v.order[i]==v.racer;draw->AddText({18+safe.left,y},own?IM_COL32(255,214,90,255):IM_COL32(200,208,216,255),line.c_str());y+=ImGui::GetFontSize()+3;
+        bool own=v.order[i]==v.racer;draw->AddText(ImGui::GetFont(),px,{18+safe.left,y},own?IM_COL32(255,214,90,255):IM_COL32(200,208,216,255),line.c_str());y+=px+3;
     }
     // Centre messages: countdown, go, wrong way, results.
     auto rate=std::max(1u,tickRate);
