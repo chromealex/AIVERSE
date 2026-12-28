@@ -44,7 +44,7 @@ function SizeForm({info, project, target, disabled, saved, failed, savedSettings
         <small className="build__note">{MODULES_INFO}</small>
       </>}
     {target === 'android' && <>
-      <StudioCheckbox label="Include x86_64 (Android emulator)" checked={draft.androidEmulatorAbi}
+      <StudioCheckbox label="Include x86_64 (Chromebooks and emulators)" checked={draft.androidEmulatorAbi}
         onChange={e => set({androidEmulatorAbi: e.currentTarget.checked})}/>
       <small className="build__note">{ABI_INFO}</small>
     </>}
