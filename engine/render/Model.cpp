@@ -14,6 +14,7 @@
 #include "MaterialTechniqueData.h"
 #include "../data/Json.h"
 #include "ModelClips.h"
+#include "Animation.h"
 #include "ModelMerge.h"
 #include "GlobalGeometryPool.h"
 #include "Renderer3D.h"
@@ -222,6 +223,7 @@ void Model::finalize() {
         }
     }
     if (boundsMin.x > boundsMax.x) boundsMin = boundsMax = {0, 0, 0};
+    packClips(*this);
     markGeometryChanged(); // regenerated hierarchy, node transforms and bounds
     markMaterialChanged(); // default/imported material table may have changed
 }

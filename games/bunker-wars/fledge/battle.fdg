@@ -30,7 +30,7 @@ struct BwPlan {
 
 // Its place and its tower
 struct BwGun[T] {
-	x, z: T
+	x, height, z: T
 	range, cooldown: T
 	shoots, spare: int
 }

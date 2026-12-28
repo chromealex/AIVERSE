@@ -7,6 +7,7 @@
 use json
 use json_values as js
 use math
+use noise/picture
 
 enum Kind { Solid, Noise, Stripes, Checker, Brick, Tiles, Panels, Metal, Wood, Camo, Gradient, Dots, Hex, Scales }
 
@@ -145,75 +146,12 @@ fn _far(x, y: f32) -> f32 {
 	return f32(sqrt(a*a+b*b))
 }
 
-fn _hash(x, y: int, seed: u32) -> u32 {
-	var h = unchecked(u32(x)*374761393+u32(y)*668265263+seed*2246822519)
-	h = unchecked((h^h>>13)*1274126177)
-	return h^h>>16
-}
-
-fn _random(x, y: int, seed: u32) -> f32 {
-	return f32(_hash(x, y, seed)&0xffffff)/f32(0xffffff)
-}
-
-fn _wrap(i, period: int) -> int {
-	return (i%period+period)%period
-}
-
-fn _noise(u, v: f32, period: int, seed: u32) -> f32 {
-	let x = u*f32(period)
-	let y = v*f32(period)
-	let x0 = int(floor(x))
-	let y0 = int(floor(y))
-	let fx = x-f32(x0)
-	let fy = y-f32(y0)
-	let sx = fx*fx*(3.0-2.0*fx)
-	let sy = fy*fy*(3.0-2.0*fy)
-	let left = _wrap(x0, period)
-	let right = _wrap(x0+1, period)
-	let top = _wrap(y0, period)
-	let low = _wrap(y0+1, period)
-	let a = _random(left, top, seed)
-	let b = _random(right, top, seed)
-	let c = _random(left, low, seed)
-	let d = _random(right, low, seed)
-	return a+(b-a)*sx+(c-a)*sy+(a-b-c+d)*sx*sy
-}
-
-fn _fractal(u, v: f32, period, octaves: int, seed: u32) -> f32 {
-	var sum: f32 = 0.0
-	var amount: f32 = 0.5
-	var all: f32 = 0.0
-	for o in 0..octaves {
-		sum += _noise(u, v, period<<o, unchecked(seed+u32(o)*101))*amount
-		all += amount
-		amount *= 0.5
-	}
-	return sum/all
-}
-
 fn noise(u, v: f32, period, octaves: int, seed: u32) -> f32 {
-	return _fractal(u, v, clamp(period, 1, 256), clamp(octaves, 1, 6), seed)
+	return picture.fractal(u, v, clamp(period, 1, 256), clamp(octaves, 1, 6), seed)
 }
 
 // The distance to the nearest of the points, one in each cell.
-fn cells(u, v: f32, period: int, seed: u32) -> f32 {
-	let n = clamp(period, 1, 256)
-	let x = u*f32(n)
-	let y = v*f32(n)
-	let ix = int(floor(x))
-	let iy = int(floor(y))
-	var best: f32 = 2.0
-	for cy in iy-1..iy+2 {
-		for cx in ix-1..ix+2 {
-			let wx = _wrap(cx, n)
-			let wy = _wrap(cy, n)
-			let px = f32(cx)+_random(wx, wy, seed)
-			let py = f32(cy)+_random(wx, wy, unchecked(seed+971))
-			best = min(best, (px-x)*(px-x)+(py-y)*(py-y))
-		}
-	}
-	return _limited(sqrt(best))
-}
+fn cells(u, v: f32, period: int, seed: u32) -> f32 { return _limited(picture.cells(u, v, clamp(period, 1, 256), long(seed))) }
 
 // One place of a pattern: how far from the first colour to the second or which colour, the relief from 0 to 1, how light.
 struct Spot {
@@ -227,11 +165,11 @@ fn _count(s: Spec) -> int { return max(1, int(s.scale)) }
 
 // How much lighter or darker one stone, plate or plank is.
 fn _varied(s: Spec, x, y: int, seed: u32) -> f32 {
-	return (_random(x, y, seed)-0.5)*s.variation
+	return (picture.chance(x, y, seed)-0.5)*s.variation
 }
 
 fn _cloudy(s: Spec, u, v: f32) -> Spot {
-	let n = _fractal(u, v, _count(s), s.octaves, s.seed)
+	let n = picture.fractal(u, v, _count(s), s.octaves, s.seed)
 	return Spot { colour: -1, t: _ramp(0.5-s.width*0.5, 0.5+s.width*0.5, n), height: n, shade: 1.0 }
 }
 
@@ -265,12 +203,12 @@ fn _stones(s: Spec, u, v: f32, bricks: bool) -> Spot {
 	let fy = _part(y)
 	let mortar = max(0.02, s.width*0.15)
 	let d = min(min(fx, 1.0-fx)*f32(rows)/f32(columns), min(fy, 1.0-fy))
-	let grain = (_fractal(u, v, rows*4, 3, unchecked(s.seed+7))-0.5)*0.12
+	let grain = (picture.fractal(u, v, rows*4, 3, s.seed+7)-0.5)*0.12
 	return Spot {
 		colour: -1,
 		t: 1.0-_ramp(mortar*0.6, mortar, d),
 		height: _ramp(mortar, mortar*2.5, d)*0.85+grain,
-		shade: 1.0+_varied(s, _wrap(column, columns), row, s.seed)*2.0+grain
+		shade: 1.0+_varied(s, picture.wrap(column, columns), row, s.seed)*2.0+grain
 	}
 }
 
@@ -283,8 +221,8 @@ fn _panels(s: Spec, u, v: f32) -> Spot {
 	let iy = int(floor(y))
 	var fx = _part(x)
 	var fy = _part(y)
-	let wide = _random(ix/2, iy, unchecked(s.seed+3))>0.5
-	let tall = !wide&&_random(ix, iy/2, unchecked(s.seed+5))>0.6
+	let wide = picture.chance(ix/2, iy, s.seed+3)>0.5
+	let tall = !wide&&picture.chance(ix, iy/2, s.seed+5)>0.6
 	if wide { fx = (fx+f32(ix&1))*0.5 }
 	if tall { fy = (fy+f32(iy&1))*0.5 }
 	let sx: f32 = wide ? 0.5 : 1.0
@@ -300,7 +238,7 @@ fn _panels(s: Spec, u, v: f32) -> Spot {
 			rivet = max(rivet, 1.0-_ramp(0.02, 0.035, _far((fx-cx)/sx, (fy-cy)/sy)))
 		}
 	}
-	let scratches = (_fractal(u, v, n*8, 2, unchecked(s.seed+11))-0.5)*0.08
+	let scratches = (picture.fractal(u, v, n*8, 2, s.seed+11)-0.5)*0.08
 	return Spot {
 		colour: -1,
 		t: t,
@@ -311,7 +249,7 @@ fn _panels(s: Spec, u, v: f32) -> Spot {
 
 fn _metal(s: Spec, u, v: f32) -> Spot {
 	let n = _count(s)
-	let streak = _fractal(u*0.0625, v, n*16, 3, s.seed)*0.7+_fractal(u, v, n*2, 2, unchecked(s.seed+9))*0.3
+	let streak = picture.fractal(u*0.0625, v, n*16, 3, s.seed)*0.7+picture.fractal(u, v, n*2, 2, s.seed+9)*0.3
 	return Spot { colour: -1, t: 0.0, height: streak*0.3, shade: 1.0+(streak-0.5)*s.variation*2.0 }
 }
 
@@ -320,16 +258,16 @@ fn _wood(s: Spec, u, v: f32) -> Spot {
 	let y = v*f32(planks)
 	let plank = int(floor(y))
 	let fy = _part(y)
-	let warp = _fractal(u, v, 4, 3, unchecked(s.seed+u32(plank)))*3.0
-	let rings = _part((fy+warp)*6.0+_random(plank, 0, s.seed)*4.0)
-	let grain = _fractal(u*0.125, v, 64, 2, unchecked(s.seed+21))
+	let warp = picture.fractal(u, v, 4, 3, s.seed+u32(plank))*3.0
+	let rings = _part((fy+warp)*6.0+picture.chance(plank, 0, s.seed)*4.0)
+	let grain = picture.fractal(u*0.125, v, 64, 2, s.seed+21)
 	let t = _limited(_ramp(0.6, 1.0, rings)*0.7+(grain-0.5)*0.6)
 	let gap = _ramp(0.0, 0.04, min(fy, 1.0-fy))
 	return Spot { colour: -1, t: t, height: gap*(0.8-t*0.2), shade: (0.75+0.25*gap)*(1.0+_varied(s, plank, 1, s.seed)*2.0) }
 }
 
 fn _camouflage(s: Spec, u, v: f32) -> Spot {
-	let n = _fractal(u, v, max(1, int(s.scale)/2), 3, s.seed)
+	let n = picture.fractal(u, v, max(1, int(s.scale)/2), 3, s.seed)
 	let k = max(2, len(s.colours))
 	let low: f32 = 0.3
 	let high: f32 = 0.7
@@ -377,7 +315,7 @@ fn _hexagons(s: Spec, u, v: f32) -> Spot {
 		colour: -1,
 		t: 1.0-_ramp(line*0.5, line, edge),
 		height: _ramp(line, line*3.0, edge)*0.8,
-		shade: 1.0+_varied(s, _wrap(column, n), _wrap(row, rows), s.seed)
+		shade: 1.0+_varied(s, picture.wrap(column, n), picture.wrap(row, rows), s.seed)
 	}
 }
 
@@ -408,7 +346,7 @@ fn _scales(s: Spec, u, v: f32) -> Spot {
 		colour: -1,
 		t: _ramp(radius*0.82, radius, near),
 		height: 1.0-near/radius,
-		shade: 1.0+_varied(s, _wrap(column, n), _wrap(row, rows), s.seed)*2.0
+		shade: 1.0+_varied(s, picture.wrap(column, n), picture.wrap(row, rows), s.seed)*2.0
 	}
 }
 

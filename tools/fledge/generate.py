@@ -30,6 +30,7 @@ LIBRARIES = {
 }
 ONLY_64_BITS = {"nemi_gfx_fdg"}  # Vulkan of Fledge's std: its handles are pointers, which are too small on 32 bits
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
+VALUES = re.compile(r"^static (S_\w+ f_\w+\()", re.M)
 QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
 
@@ -69,6 +70,12 @@ def with_likely_loops(code):
     if not count:
         sys.exit("no loops without checks found in the generated C: has the compiler changed?")
     return code
+
+
+def with_inlined_values(code):
+    """GCC inlines a function that is not marked only if it is tiny, and a vector or a matrix that a call gives back goes through
+    memory. Marked as in C++, code with vectors takes about two thirds of the time. Clang does this without the mark."""
+    return VALUES.sub(r"static inline \1", code)
 
 
 def stub_tools(folder):
@@ -132,11 +139,13 @@ def make(name, compiler, folder, made_by=""):
            "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
     if name in ONLY_64_BITS:
-        code = wide_only(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8")), made_by)
+        code = wide_only(with_inlined_values(without_local_paths((folder / f"{name}.c").read_text(encoding="utf-8"))), made_by)
     else:
-        wide, narrow = (with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
+        wide, narrow = (with_inlined_values(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8"))))
                         for file in (f"{name}.c", f"{name}32.c"))
         code = portable(name, wide, narrow, made_by)
+    if name == "nemi_fdg" and "static inline S_" not in code:
+        sys.exit("no functions with struct results found in the generated C: has the compiler changed?")
     if name != "nemi_fdg":
         code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that all libraries would have
     return {
