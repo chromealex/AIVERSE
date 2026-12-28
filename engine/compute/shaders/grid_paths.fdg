@@ -380,8 +380,8 @@ fn leap(@builtin(global_invocation_id) id: uvec3, cost: [u32], queries: [uvec4],
 		var dy = 0
 		if (scratch[before+u]&links.flag())==0 {
 			let from = parent(scratch[before+u])
-			dx = sign(x-int(from%width))
-			dy = sign(y-int(from/width))
+			dx = clamp(x-int(from%width), -1, 1)
+			dy = clamp(y-int(from/width), -1, 1)
 		}
 		var list = headings(cost, params, x, y, dx, dy)
 		while list!=0 {

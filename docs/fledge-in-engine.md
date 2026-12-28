@@ -50,6 +50,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Velocity and reactive coverage of moving models | `object_motion` (5 programs), `object_cover` (4); libraries `model_pose` (skin, morph targets, clips) and `model_cover` (LOD pattern, dissolve, aperture, cutoff) | `Renderer3DMotionShaders.h`, `Renderer3DReactiveShaders.h` |
 | Lit surfaces and NEREID water | `lit` (one program, its variants by defines); libraries `screen_rays`, `nereid_lod`, `page_lamps` | `kLit*` in `Shaders.h`, `NereidWaveShaders.h`, `NereidFoamLodShaders.h`, `NereidRippleLodShaders.h`, `NereidWakeBudgetShaders.h`, `MacroTileMeshShaders.h`, the mesh part of the sun page and page lamp injectors |
 | Shadows and page feedback of models | `model_shadow`, `model_feedback`; libraries `model_shape`, `model_graph`, `page_feedback` | `kModelShadow*` in `ModelShaders.h`, the text in `VirtualTextureDeformedFeedback.h` |
+| The colour of models: PBR and unlit, skin, eyes, hair, cloth, snow, light that goes in, environment, probes, light maps, virtual textures, shader graphs, G-buffer, page shadows, debug views | `model_draw`; libraries `model_people`, `model_inner`, `room_probes`, `probe_grid`, `sky_picture`, `virtual_pages` | `kModelVS`, `kModelFS`, `kModelMSL` with their injectors: MACRO surfaces still use them |
 | The interface, the canvas, the splash, Spine, overlays of the game, the video overlay | `engine/render/shaders/ui_draw.fdg`, `canvas_draw.fdg`, `engine/compute/shaders/flat_quads.fdg`, `overlay_draw.fdg` | `SplashShaders.h`, `SpineShaders.h`, `GameOverlayShaders.h`, the texts in `UiRender.cpp`, `UiLinear.cpp`, `RenderTexture.cpp`, `VideoOverlay.h` |
 | Cameras: panorama, photo, layers, the picture of a phone behind AR | `engine/render/shaders/camera_draw.fdg` | the texts in `Camera*.h`, `ArCameraBackground.h` |
 | The light of the sky in all roughness bands; rings on the water that a view sees | `engine/compute/shaders/sky_light.fdg`, `ripples.fdg` | the texts in `EnvironmentIblGpu.h`, `NereidRippleGpu*.h` |
@@ -114,12 +115,17 @@ A file can have several programs. Each has a line `// shaders.py: program name =
 where the program needs features, and its texts are in `nemi::render::file::name`.
 Shaders of the scene give each parameter its slot with `@slot(n)`. The top of `tools/fledge/shaders.py` tells what else a line there can say.
 
-Three things to know when a shader moves:
+Four things to know when a shader moves:
 
 - After a `discard()` or in a loop that depends on the pixel, `sample` is an error. For textures without mip levels
   `sample_level(..., 0.0)` reads the same.
 - A depth texture that is only read is a `texture2d` (its `.x`): GLSL ES cannot read a `depth2d` without comparing.
 - The samplers are `highp`. Shaders with `mediump` ones gave slightly coarser colours (plane mirrors: up to 0.0005).
+  A line `// shaders.py: medium 1 2` keeps `mediump` for the textures of these slots, as the colour of models does for its own textures.
+- A local may not have the name of a texture that the function samples: Metal takes the local.
+
+`tools/fledge/metal_check.py` (test `fledge_metal_texts`) reads all Metal texts with clang and a stand-in for `<metal_stdlib>`, so names, types
+and branches that do not fit show without a Mac. Run it after every change of a shader. It does not replace a run on a Mac.
 
 Some shaders are made at run time, from the graphs that a person draws. The compiler of the graphs is C++ and writes GLSL and MSL;
 what does not depend on the graph is Fledge, in one of two ways:

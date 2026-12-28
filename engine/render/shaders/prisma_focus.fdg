@@ -51,8 +51,8 @@ fn depth_of_field(
 	let uv = post.turned(s, u.px.z)
 	if u.focus_info.w<0.5 {
 		let original = sample_level(picture, picture_sampler, uv, 0.0).rgb
-		let depth = sample_level(depth, depth_sampler, uv, 0.0).r
-		let coc = clamp((abs(depth-u.p0.x)-u.p0.y*0.5)/max(u.p0.y, 0.0001), 0.0, 1.0)*u.p0.w
+		let here = sample_level(depth, depth_sampler, uv, 0.0).r
+		let coc = clamp((abs(here-u.p0.x)-u.p0.y*0.5)/max(u.p0.y, 0.0001), 0.0, 1.0)*u.p0.w
 		let radius = u.px.xy*u.p0.z*coc
 		var sum = original*2.0
 		sum += sample_level(picture, picture_sampler, uv+vec2(radius.x, 0.0), 0.0).rgb
@@ -253,10 +253,10 @@ fn macro_far(
 	var raw_distance = u.lens.x
 	var cap = u.focus.x
 	if u.source.z>0.5 {
-		let state = sample_level(state, state_sampler, vec2(0.5), 0.0)
-		focus_distance = state.x
-		raw_distance = state.y
-		cap = min(u.focus.x, state.z)
+		let old = sample_level(state, state_sampler, vec2(0.5), 0.0)
+		focus_distance = old.x
+		raw_distance = old.y
+		cap = min(u.focus.x, old.z)
 	} else if u.focus.z>0.5 {
 		let central_depth = sample_level(depth, depth_sampler, post.turned(clamp(vec2(0.5)+u.source.xy, lo, hi), u.px.z), 0.0).r
 		// Sky/background does not become an artificial infinite focal plane.

@@ -5852,6 +5852,13 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_shader_graph_tests tests/shader_graph/compiler.cpp)
     target_link_libraries(nemi_shader_graph_tests PRIVATE nemi_shader_graph nemi_postfx_data nemi_fx)
     add_test(NAME shader_graph COMMAND nemi_shader_graph_tests)
+    # The Metal texts from Fledge are read by clang, so that a mistake in them shows without a Mac.
+    if(Python3_Interpreter_FOUND AND NOT WIN32)
+        add_executable(nemi_fledge_metal_texts tests/render/fledge_metal_texts.cpp)
+        target_link_libraries(nemi_fledge_metal_texts PRIVATE nemi_shader_graph)
+        add_test(NAME fledge_metal_texts COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/fledge/metal_check.py --texts $<TARGET_FILE:nemi_fledge_metal_texts>)
+        set_tests_properties(fledge_metal_texts PROPERTIES SKIP_RETURN_CODE 77 LABELS "Compute;Render" TIMEOUT 300)
+    endif()
 endif()
 
 # Asset-free HDR visual regression fixture (opt-in, uses the actual backends).

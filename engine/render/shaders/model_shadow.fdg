@@ -6,6 +6,7 @@ use model_cover
 use model_shape
 use model_graph
 
+// shaders.py: goes on
 // shaders.py: program whole = shadow_vertex shadow_fragment
 // shaders.py: size U0 = NEMI_INST
 // shaders.py: size U3 = NEMI_BONES

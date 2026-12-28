@@ -36,12 +36,18 @@ inline void place(std::string& text, bool metal, bool fragment, const graph::Pro
     const auto at = text.find(mark);
     if (at == std::string::npos) throw std::logic_error("the model shader has no place for a graph");
     text.replace(at, mark.size(), "\n" + macros(graph, metal, first, fragment) + code);
-    std::string declared, taken, fixed;
+    std::string declared, taken, fixed, held, given;
     for (size_t i = 0; i < graph.textures.size(); ++i) {
         const int slot = first + int(i);
         const auto n = std::to_string(slot);
         declared += "uniform sampler2D tex" + n + ";\n";
         taken += ", texture2d<float> tex" + n + " [[texture(" + n + ")]]" + samplerParameter(slot);
+        held += "    texture2d<float> tex" + n + " [[id(" + std::to_string(2 * slot) + ")]];\n";
+        given += "    texture2d<float> tex" + n + " = table.tex" + n + ";\n";
+        if (slot < 16) {
+            held += "    sampler s" + n + " [[id(" + std::to_string(2 * slot + 1) + ")]];\n";
+            given += "    sampler s" + n + " = table.s" + n + ";\n";
+        }
         const auto s = "constexpr sampler s" + n + "(coord::normalized, address::repeat, filter::linear, mip_filter::linear);\n";
         if (slot >= 16 && text.find(s) == std::string::npos) fixed += s;
     }
@@ -52,7 +58,14 @@ inline void place(std::string& text, bool metal, bool fragment, const graph::Pro
     const auto entry = text.find(fragment ? "\nfragment " : "\nvertex ");
     const auto end = entry == std::string::npos ? entry : text.find(") {", entry);
     if (end == std::string::npos) throw std::logic_error("the model shader has no entry point");
-    text.insert(end, taken);
+    // Draws that the GPU makes itself take the textures from one table (tools/fledge/shaders.py, `table`).
+    const std::string tableMark = "/*table*/\n", takenMark = "/*taken*/\n";
+    const bool table = fragment && !taken.empty() && text.find(tableMark) != std::string::npos;
+    text.insert(end, table ? "\n#if !defined(NEMI_ICB_PBR)\n    " + taken + "\n#endif\n" : taken);
+    if (table) {
+        text.insert(text.find(takenMark) + takenMark.size(), given);
+        text.insert(text.find(tableMark) + tableMark.size(), held);
+    }
     text = fixed + text;
 }
 

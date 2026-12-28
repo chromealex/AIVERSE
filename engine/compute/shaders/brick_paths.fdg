@@ -565,7 +565,7 @@ fn search(@builtin(global_invocation_id) id: uvec3, volume, costs: [u32], querie
 		if number>=0 { walls = volume[p.kinds+u32(number)]!=1 }
 		if !walls {
 			while !brick_volume.same(cell, to) {
-				cell = cell+sign(to-cell)
+				cell += clamp(to-cell, ivec3(-1), ivec3(1))
 				if length<room { path[at+length] = words(cell, u32(0)) }
 				length += 1
 			}

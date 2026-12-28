@@ -1302,7 +1302,20 @@
     "engine/render/shaders/model_graph.fdg",
     "engine/render/shaders/model_shadow.fdg",
     "engine/render/shaders/model_shape.fdg",
-    "engine/render/shaders/page_feedback.fdg"
+    "engine/render/shaders/page_feedback.fdg",
+    "docs/agent-handoffs/fledge-engine-kernels-26.md",
+    "engine/render/ModelDrawText.h",
+    "engine/render/shaders/generated/model_draw.h",
+    "engine/render/shaders/model_draw.fdg",
+    "engine/render/shaders/model_inner.fdg",
+    "engine/render/shaders/model_people.fdg",
+    "engine/render/shaders/probe_grid.fdg",
+    "engine/render/shaders/room_probes.fdg",
+    "engine/render/shaders/sky_picture.fdg",
+    "engine/render/shaders/virtual_pages.fdg",
+    "tests/render/fledge_metal_texts.cpp",
+    "tools/fledge/metal_check.py",
+    "tools/fledge/metal_stand_in.h"
   ],
   "traits": {
     "editable": false,
