@@ -67,7 +67,7 @@ inline void recoverSnowContactIndent(SnowContactIndent& track,const SnowContactB
 // reducing/clearing it later never restores or destroys water volume.
 inline uint64_t compactSnowContact(SnowContactBulk& b,SnowContactIndent& track,
         uint64_t binArea,uint64_t loadMilliN,uint64_t coveredArea,
-        const SnowContactConfig& c)noexcept{
+        const SnowContactConfig& c){
     if(!validSnowContactConfig(c)||!validSnowContactIndent(track,c)||
        !b.area||b.area>snowMaxAreaCm2||b.minimum>b.bulk||
        b.bulk>b.area*uint64_t(200)*kQ16One||

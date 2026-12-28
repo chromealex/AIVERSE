@@ -52,7 +52,7 @@ FRAME_RATE = re.compile(r"frame|timing|wall time|CPU/FPS|target FPS|FPS or memor
 FORMAT_READERS = {
     "engine/render/Model.h", "engine/render/Model.cpp",
    
-    "engine/fledge/TextureFiles.cpp", "engine/render/ModelBsp.cpp", "engine/render/BspShaderImages.h",
+    "engine/fledge/TextureFiles.cpp",
     "engine/render/BspVisibility.h", "engine/render/TextureBcGpu.h",
 }
 

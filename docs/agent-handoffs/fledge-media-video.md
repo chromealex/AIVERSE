@@ -23,4 +23,4 @@ Results (Linux container, x64):
 
 NOT RUN: `video_clip_ops` and `video_demo_frames` (skipped here), MSVC, macOS, iOS, Android, the system codecs there, the whole suite.
 
-Next: `engine/net` — reliable delivery, WebSocket frames, then messages and rollback.
+Next: `engine/net` — done in fledge-media-net-link.md.

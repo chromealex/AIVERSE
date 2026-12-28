@@ -1049,10 +1049,8 @@ add_library(nemi_net STATIC
     engine/net/Socket.cpp
     engine/net/LanDiscovery.cpp
     engine/net/PlainHttp.cpp
-    engine/net/Reliable.cpp
     engine/net/Udp.cpp
     engine/net/WebSocket.cpp
-    engine/net/Protocol.cpp
     engine/net/Rollback.cpp
     engine/net/lockstep/Desync.cpp
     engine/net/lockstep/MatchRecord.cpp
@@ -1061,7 +1059,6 @@ add_library(nemi_net STATIC
     # secure battle transport + hosted battles (agent-net-mobile, docs/battle-net.md)
     engine/net/Crypto.cpp
     engine/net/MatchTicket.cpp
-    engine/net/BattleProtocol.cpp
     engine/net/SimNet.cpp
     engine/net/SecureUdp.cpp
     engine/net/BattleJoin.cpp)
@@ -1675,10 +1672,7 @@ if(NOT NEMI_OBJ)
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_OBJ=1)
 endif()
 option(NEMI_LEGACY_MODELS "Runtime BSP, VOX/VXL, PLY/STL, 3DS, DAE, MDX/MDL, 3DO and W3D import" ON)
-if(NEMI_LEGACY_MODELS)
-    target_sources(nemi_models PRIVATE
-        engine/render/ModelBsp.cpp engine/render/ModelDae.cpp)
-else()
+if(NOT NEMI_LEGACY_MODELS)
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_LEGACY_MODELS=1)
 endif()
 # baked lighting, CPU side (agent-lightbake): lightmap UVs of models (+ .lmuv sidecars), bake folder reader
@@ -8286,10 +8280,12 @@ if(NEMI_BUILD_TESTS)
     set_tests_properties(physis_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
     add_executable(nemi_physis_snowpack_model_test tests/physis_snowpack_model_test.cpp)
     target_include_directories(nemi_physis_snowpack_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_snowpack_model_test PRIVATE nemi_fledge)
     add_test(NAME physis_snowpack_model COMMAND nemi_physis_snowpack_model_test)
     set_tests_properties(physis_snowpack_model PROPERTIES LABELS "PHYSIS;MACRO")
     add_executable(nemi_physis_area_snowpack_test tests/physis_area_snowpack_test.cpp)
     target_include_directories(nemi_physis_area_snowpack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_area_snowpack_test PRIVATE nemi_fledge)
     add_test(NAME physis_area_snowpack COMMAND nemi_physis_area_snowpack_test)
     set_tests_properties(physis_area_snowpack PROPERTIES LABELS "PHYSIS;MACRO")
     # Link the actual shared canonical sphere topology without a genre host.
@@ -8304,6 +8300,7 @@ if(NEMI_BUILD_TESTS)
     set_tests_properties(terraweave_snow_lattice PROPERTIES LABELS "TerraWeave;MACRO")
     add_executable(nemi_physis_snow_contact_model_test tests/physis_snow_contact_model_test.cpp)
     target_include_directories(nemi_physis_snow_contact_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_snow_contact_model_test PRIVATE nemi_fledge)
     add_test(NAME physis_snow_contact_model COMMAND nemi_physis_snow_contact_model_test)
     set_tests_properties(physis_snow_contact_model PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO")
     add_executable(nemi_physis_snow_contacts_test tests/physis_snow_contacts_test.cpp
@@ -8313,6 +8310,7 @@ if(NEMI_BUILD_TESTS)
     set_tests_properties(physis_snow_contacts PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
     add_executable(nemi_physis_snow_native_policy_test tests/physis_snow_native_policy_test.cpp)
     target_include_directories(nemi_physis_snow_native_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_snow_native_policy_test PRIVATE nemi_fledge)
     add_test(NAME physis_snow_native_policy COMMAND nemi_physis_snow_native_policy_test)
     set_tests_properties(physis_snow_native_policy PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO")
     add_executable(nemi_terraweave_snow_refinement_test tests/terraweave_snow_refinement_test.cpp)
