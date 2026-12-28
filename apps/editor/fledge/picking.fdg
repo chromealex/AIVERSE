@@ -102,3 +102,51 @@ test "the corner of a turned box is empty" {
 	assert box(down, turned)==NOTHING
 	assert box(Ray { x: 0.0, y: 3.0, z: 0.0, to_x: 0.0, to_y: -1.0, to_z: 0.0 }, turned)==2.0
 }
+
+// ---- what a planet hides
+
+// The radius of a ball around the middle that lies inside of a closed surface; 0 without one. Corners as in `triangles`.
+fn shell_inside(at: [f32], size: int, order: [u32]) -> f32 {
+	if len(order)==0||len(order)%3!=0 { return 0.0 }
+	var inner = NOTHING
+	for i in 0..len(order)/3 {
+		if int(order[3*i])*size>=len(at)||int(order[3*i+1])*size>=len(at)||int(order[3*i+2])*size>=len(at) { return 0.0 }
+		let a = _corner(at, int(order[3*i])*size)
+		let b = _corner(at, int(order[3*i+1])*size)
+		let c = _corner(at, int(order[3*i+2])*size)
+		let n = cross(b-a, c-a)
+		let l = sqrt(dot(n, n))
+		if !_finite(l)||l<=1e-8 { return 0.0 }
+		let far = abs(dot(n, a))/l
+		if !_finite(far) { return 0.0 }
+		inner = min(inner, far)
+	}
+	return max(0.0, inner*0.995-0.01)
+}
+
+fn _corner(at: [f32], i: int) -> vec3 = vec3(at[i], at[i+1], at[i+2])
+
+// Does a ball of radius `inner` around the middle hide a ball at `center`? `ahead`: where the eye looks, `flat`: without perspective.
+fn shell_hides(eye, ahead: vec3, flat: bool, center: vec3, bound, inner: f32) -> bool {
+	if !(inner>0.0&&bound>=0.0) { return false }
+	if flat {
+		let back = -ahead
+		let along: f32 = dot(center, back)
+		let beside = center-back*along
+		return along+bound<0.0&&sqrt(dot(beside, beside))+bound<inner
+	}
+	let way = center-eye
+	let e = sqrt(dot(eye, eye))
+	let d = sqrt(dot(way, way))
+	if !(e>inner&&d>bound&&d-bound>sqrt(e*e-inner*inner)) { return false }
+	let angle = math.acosf(math.clamp(dot(way, -eye)/(d*e), -1.0, 1.0))
+	return angle+math.asinf(math.clamp(bound/d, 0.0, 1.0))<math.asinf(math.clamp(inner/e, 0.0, 1.0))
+}
+
+test "a ball behind a planet is hidden, beside it is not" {
+	let eye = vec3(0.0, 0.0, 10.0)
+	let ahead = vec3(0.0, 0.0, -1.0)
+	assert shell_hides(eye, ahead, false, vec3(0.0, 0.0, -10.0), 1.0, 5.0)
+	assert !shell_hides(eye, ahead, false, vec3(0.0, 0.0, 6.0), 1.0, 5.0)
+	assert !shell_hides(eye, ahead, true, vec3(5.0, 0.0, -10.0), 1.0, 5.0)
+}

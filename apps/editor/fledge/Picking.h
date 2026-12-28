@@ -1,5 +1,6 @@
 #pragma once
 // What a ray from the pointer meets first. Infinity: nothing. Written in Fledge (picking.fdg).
+#include "engine/spatial/FloatVector.h"
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -15,6 +16,11 @@ struct PickHit { int32_t number = -1; float distance; };
 float rayTriangles(const Ray& ray, std::span<const float> corners, int size, std::span<const uint32_t> order, float edge, float flat);
 float rayBox(const Ray& ray, const PickBox& box); // from inside: where the ray leaves it
 PickHit rayBoxes(const Ray& ray, std::span<const PickBox> boxes);
+
+// The radius of a ball around the middle inside of a closed surface, 0 without one; corners as in rayTriangles.
+float shellInside(std::span<const float> corners, int size, std::span<const uint32_t> order);
+// Does a ball of radius `inner` around the middle hide a ball at `center`? `ahead`: where the eye looks; `flat`: without perspective.
+bool shellHides(const render::float3& eye, const render::float3& ahead, bool flat, const render::float3& center, float bound, float inner);
 
 // Three numbers for the place at the start of each item.
 template <class Item>

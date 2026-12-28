@@ -47,6 +47,21 @@ std::vector<FlatTriangle> handleDrawing(const HandleView& view, const HandleSet&
                                                                turnStep));
 }
 
+PullDrag pullDragBegin(const HandleView& view, std::span<const Pull> places, bool sizes, float x, float y) {
+    const EditorMemory memory;
+    return std::bit_cast<PullDrag>(nemi_editor_fdg_pull_begin(items(std::span(view.m)), value(view.eye), items(places), sizes, x, y));
+}
+
+PullDrag pullDragged(const HandleView& view, const PullDrag& drag, float x, float y, bool snap) {
+    const EditorMemory memory;
+    return std::bit_cast<PullDrag>(nemi_editor_fdg_pull_drag(items(std::span(view.m)), value(view.eye), value(drag), x, y, snap));
+}
+
+std::vector<FlatTriangle> pullDrawing(const HandleView& view, std::span<const Pull> places, bool sizes, int hot) {
+    const EditorMemory memory;
+    return copiedAs<FlatTriangle>(nemi_editor_fdg_pull_draw(items(std::span(view.m)), value(view.eye), items(places), sizes, hot));
+}
+
 int cornerAxesHit(float w, float h, float yaw, float pitch, float x, float y) {
     const EditorMemory memory;
     return nemi_editor_fdg_corner_hit(w, h, yaw, pitch, x, y);

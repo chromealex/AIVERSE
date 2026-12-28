@@ -357,11 +357,6 @@ struct Overlay2D {
         tri(x0+nx,y0+ny,x1+nx,y1+ny,x1-nx,y1-ny,col);tri(x0+nx,y0+ny,x1-nx,y1-ny,x0-nx,y0-ny,col);
     }
 };
-bool rayPlane(float3 o,float3 d,float3 p,float3 n,float3& hit){
-    const float den=dot(d,n);if(std::fabs(den)<1e-5f)return false;
-    const float t=dot(p-o,n)/den;if(!(t>0)||!std::isfinite(t))return false;
-    hit=o+d*t;return true;
-}
 }
 struct StudioScene::NatureView : StudioPreviewParticles {
     render::Camera renderedCamera;
@@ -1547,34 +1542,12 @@ bool StudioScene::serviceTextureGraph(const std::string& project) {
 // The preview terrain is a closed cube-sphere shell. A sphere contained
 // inside all its triangle planes is a conservative occluder even with relief.
 static float studioPlanetInnerRadius(const render::MeshBuilder& mesh){
-    const auto& vertices=mesh.vertices();const auto& indices=mesh.indices();
-    if(indices.empty()||indices.size()%3)return 0.f;
-    float inner=std::numeric_limits<float>::infinity();
-    for(size_t i=0;i<indices.size();i+=3){
-        if(indices[i]>=vertices.size()||indices[i+1]>=vertices.size()||indices[i+2]>=vertices.size())return 0.f;
-        const auto a=vertices[indices[i]].pos,b=vertices[indices[i+1]].pos,c=vertices[indices[i+2]].pos;
-        const auto n=render::cross(b-a,c-a);const float len=std::sqrt(render::dot(n,n));
-        if(!std::isfinite(len)||len<=1e-8f)return 0.f;
-        const float distance=std::abs(render::dot(n,a))/len;
-        if(!std::isfinite(distance))return 0.f;
-        inner=std::min(inner,distance);
-    }
-    return std::isfinite(inner)?std::max(0.f,inner*.995f-.01f):0.f;
+    constexpr int size=sizeof(mesh.vertices()[0])/sizeof(float);
+    return fledge::shellInside({reinterpret_cast<const float*>(mesh.vertices().data()),mesh.vertices().size()*size},size,mesh.indices());
 }
 static bool studioPlanetOccludesSphere(const render::Camera& view,render::float3 center,float bound,float inner){
-    if(!(inner>0.f&&bound>=0.f))return false;
     const auto eye=view.eye();
-    if(view.ortho){
-        const auto axis=render::normalize(eye-view.target);
-        const float along=render::dot(center,axis);
-        const auto perpendicular=center-axis*along;
-        return along+bound<0.f&&std::sqrt(render::dot(perpendicular,perpendicular))+bound<inner;
-    }
-    const auto toCenter=center-eye;
-    const float e=std::sqrt(render::dot(eye,eye)),d=std::sqrt(render::dot(toCenter,toCenter));
-    if(!(e>inner&&d>bound&&d-bound>std::sqrt(e*e-inner*inner)))return false;
-    const float angle=std::acos(std::clamp(render::dot(toCenter,eye*(-1.f))/(d*e),-1.f,1.f));
-    return angle+std::asin(std::clamp(bound/d,0.f,1.f))<std::asin(std::clamp(inner/e,0.f,1.f));
+    return fledge::shellHides(eye,render::normalize(view.target-eye),view.ortho,center,bound,inner);
 }
 void StudioScene::clearLivePlanetTerrain(){
     for(auto& face:planetLiveTerrainFaces_){
@@ -5151,6 +5124,11 @@ void StudioScene::drawPlanetRegionHandles(const render::Camera& view,int width,i
     }
 }
 
+static std::vector<fledge::Pull> pullsOf(const std::vector<PlanetGravityHandle>& handles){
+    std::vector<fledge::Pull> out;
+    for(const auto& handle:handles)out.push_back({handle.center,handle.radius});
+    return out;
+}
 // With no entity selected, Move/Scale exposes authored local gravity
 // field centers/radii in x-ray overlay mode (centers may be underground).
 bool StudioScene::beginPlanetGravityDrag(const editor::MapDoc& doc,float x,float y,float width,float height){
@@ -5158,23 +5136,11 @@ bool StudioScene::beginPlanetGravityDrag(const editor::MapDoc& doc,float x,float
     if(!planetMode_||!planetPreview_||!gizmosVisible_||!selectedId_.empty()||
        !selection_.empty()||planetMapPath_!=doc.path||planetRevision_!=doc.revision||
        (tool_!=TransformTool::Move&&tool_!=TransformTool::Scale))return false;
-    const auto view=viewCamera();
-    const auto normal=normalize(view.target-view.eye());
-    auto right=normalize(cross(normal,float3{0,1,0}));
-    if(dot(right,right)<.5f)right={1,0,0};
-    float best=12.f;
-    const bool resize=tool_==TransformTool::Scale;
-    for(const auto& field:planetGravityHandles_){
-        const auto handle=resize?field.center+right*field.radius:field.center;
-        float2 screen;if(!view.worldToScreen(handle,width,height,screen))continue;
-        const float error=std::hypot(x-screen.x,y-screen.y);
-        if(error>=best)continue;
-        float3 o,d,hit;
-        if(!view.screenRay(x,y,width,height,o,d)||!rayPlane(o,d,field.center,normal,hit))continue;
-        if(resize&&dot(hit-field.center,hit-field.center)<1e-6f)continue;
-        best=error;planetGravityDrag_=PlanetGravityDrag{field,field,normal,hit,resize,false,planetRevision_};
-    }
-    return bool(planetGravityDrag_);
+    const auto drag=fledge::pullDragBegin({viewCamera(),width,height},pullsOf(planetGravityHandles_),tool_==TransformTool::Scale,x,y);
+    if(drag.number<0)return false;
+    const auto& field=planetGravityHandles_[size_t(drag.number)];
+    planetGravityDrag_=PlanetGravityDrag{field,field,drag,false,planetRevision_};
+    return true;
 }
 std::optional<Json> StudioScene::updatePlanetGravityDrag(const editor::MapDoc& doc,float x,float y,float width,float height,bool snap,bool finish){
     if(!planetGravityDrag_)return {};
@@ -5182,22 +5148,9 @@ std::optional<Json> StudioScene::updatePlanetGravityDrag(const editor::MapDoc& d
     if(planetMode_&&planetPreview_&&selectedId_.empty()&&selection_.empty()&&
        planetMapPath_==doc.path&&planetRevision_==drag.revision&&doc.revision==drag.revision&&
        planetPreview_->bodyId==drag.original.body){
-        float3 o,d,hit;
-        if(viewCamera().screenRay(x,y,width,height,o,d)&&rayPlane(o,d,drag.original.center,drag.normal,hit)){
-            if(drag.resize){
-                const auto before=drag.startHit-drag.original.center,after=hit-drag.original.center;
-                const float delta=std::sqrt(dot(after,after))-std::sqrt(dot(before,before));
-                float r=drag.original.radius+delta;
-                if(snap)r=std::round(r);
-                drag.candidate.radius=std::clamp(r,1.f,100000.f);
-                drag.valid=std::isfinite(r);
-            }else{
-                auto p=drag.original.center+(hit-drag.startHit);
-                if(snap)p={std::round(p.x),std::round(p.y),std::round(p.z)};
-                drag.candidate.center=p;
-                drag.valid=validPlanetGravityCenter(p);
-            }
-        }
+        drag.at=fledge::pullDragged({viewCamera(),width,height},drag.at,x,y,snap);
+        drag.candidate.center=drag.at.now.at;drag.candidate.radius=drag.at.now.radius;
+        drag.valid=drag.at.good&&(drag.at.sizes||validPlanetGravityCenter(drag.candidate.center));
     }
     std::optional<Json> result;
     if(finish){
@@ -5209,30 +5162,15 @@ std::optional<Json> StudioScene::updatePlanetGravityDrag(const editor::MapDoc& d
 void StudioScene::drawPlanetGravityHandles(const render::Camera& view,int width,int height){
     if(!planetPreview_||!gizmosVisible_||!selectedId_.empty()||!selection_.empty()||
        (tool_!=TransformTool::Move&&tool_!=TransformTool::Scale))return;
-    Overlay2D overlay{renderer_,view,float(width),float(height),view.ortho?.5f:view.zNear*1.6f};
-    const auto normal=normalize(view.target-view.eye());
-    auto right=normalize(cross(normal,float3{0,1,0}));
-    if(dot(right,right)<.5f)right={1,0,0};
-    const auto up=normalize(cross(right,normal));
-    for(const auto& original:planetGravityHandles_){
-        const bool hot=planetGravityDrag_&&planetGravityDrag_->original.id==original.id;
-        const auto& field=hot&&planetGravityDrag_->valid?planetGravityDrag_->candidate:original;
-        const uint32_t color=hot?rgba(255,210,90):rgba(100,180,255);
-        float2 center;if(!view.worldToScreen(field.center,float(width),float(height),center))continue;
-        std::optional<float2> prev;
-        for(int i=0;i<=32;++i){
-            const float angle=6.28318530718f*float(i)/32.f;
-            const auto p=field.center+(right*std::cos(angle)+up*std::sin(angle))*field.radius;
-            float2 screen;if(!view.worldToScreen(p,float(width),float(height),screen)){prev.reset();continue;}
-            if(prev)overlay.segment(prev->x,prev->y,screen.x,screen.y,1.2f,color);
-            prev=screen;
-        }
-        float2 p;
-        const auto handle=tool_==TransformTool::Scale?field.center+right*field.radius:field.center;
-        if(!view.worldToScreen(handle,float(width),float(height),p))continue;
-        overlay.segment(p.x-6,p.y,p.x+6,p.y,3.f,color);
-        overlay.segment(p.x,p.y-6,p.x,p.y+6,3.f,color);
+    auto pulls=pullsOf(planetGravityHandles_);
+    int hot=-1;
+    for(size_t i=0;planetGravityDrag_&&i<pulls.size();++i){
+        if(planetGravityHandles_[i].id!=planetGravityDrag_->original.id)continue;
+        hot=int(i);
+        if(planetGravityDrag_->valid)pulls[i]={planetGravityDrag_->candidate.center,planetGravityDrag_->candidate.radius};
     }
+    const Overlay2D overlay{renderer_,view,float(width),float(height),view.ortho?.5f:view.zNear*1.6f};
+    overlay.triangles(fledge::pullDrawing({view,float(width),float(height)},pulls,tool_==TransformTool::Scale,hot));
 }
 
 bool StudioScene::preparePlanetPreview(const editor::MapDoc& doc,const std::string& selectedId,

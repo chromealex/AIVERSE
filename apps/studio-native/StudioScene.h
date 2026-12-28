@@ -701,8 +701,8 @@ private:
     std::optional<PlanetRegionDrag> planetRegionDrag_;
     struct PlanetGravityDrag {
         PlanetGravityHandle original,candidate;
-        render::float3 normal{},startHit{};
-        bool resize=false,valid=false;
+        fledge::PullDrag at;
+        bool valid=false;
         uint64_t revision=0;
     };
     std::optional<PlanetGravityDrag> planetGravityDrag_;

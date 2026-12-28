@@ -890,6 +890,99 @@ fn walk(from: OrbitView, right, up, ahead: f32) -> OrbitView {
 	return v
 }
 
+// ---- places on a planet that pull: a ring for how far, a cross at the centre or, to change the size, at the right of the ring
+
+value struct Pull {
+	at: vec3
+	radius: f32
+}
+
+value struct PullDrag {
+	from, now: Pull
+	normal, start: vec3 // of the plane, and where the drag began on it
+	number: int // of the place, -1: no drag
+	sizes: int // changes the radius
+	good: int
+}
+
+fn _pull_right(eye: HandleEye) -> vec3 = _unit(cross(eye.ahead, vec3(0.0, 1.0, 0.0)))
+
+fn pull_begin(m: [f32], eye: HandleEye, all: [Pull], sizes: bool, x, y: f32) -> PullDrag {
+	let zero = vec3(0.0)
+	let nowhere = Pull { at: zero, radius: 0.0 }
+	var drag = PullDrag { from: nowhere, now: nowhere, normal: eye.ahead, start: zero, number: -1, sizes: sizes ? 1 : 0, good: 0 }
+	let right = _pull_right(eye)
+	let ray = _ray(m, eye, x, y)
+	var best: f32 = 12.0
+	for i in 0..len(all) {
+		let p = all[i]
+		var handle = p.at
+		if sizes { handle = p.at+right*p.radius }
+		let s = _spot(m, eye, handle)
+		if !s.seen { continue }
+		let off = math.hypotf(x-s.x, y-s.y)
+		if off>=best { continue }
+		let hit = _plane(ray, p.at, eye.ahead)
+		if !hit.found { continue }
+		let way = hit.at-p.at
+		if sizes&&dot(way, way)<1e-6 { continue }
+		best = off
+		drag.from = p
+		drag.now = p
+		drag.start = hit.at
+		drag.number = i
+	}
+	return drag
+}
+
+fn pull_drag(m: [f32], eye: HandleEye, drag: PullDrag, x, y: f32, snap: bool) -> PullDrag {
+	var d = drag
+	d.now = d.from
+	d.good = 0
+	let hit = _plane(_ray(m, eye, x, y), d.from.at, d.normal)
+	if !hit.found { return d }
+	if d.sizes!=0 {
+		let before = d.start-d.from.at
+		let after = hit.at-d.from.at
+		var r = d.from.radius+(sqrt(dot(after, after))-sqrt(dot(before, before)))
+		if snap { r = math.roundf(r) }
+		d.now.radius = math.clamp(r, 1.0, 100000.0)
+		d.good = _finite(r) ? 1 : 0
+		return d
+	}
+	var p = d.from.at+(hit.at-d.start)
+	if snap { p = vec3(math.roundf(p.x), math.roundf(p.y), math.roundf(p.z)) }
+	d.now.at = p
+	d.good = 1
+	return d
+}
+
+// `hot`: the one that is dragged.
+fn pull_draw(m: [f32], eye: HandleEye, all: [Pull], sizes: bool, hot: int) -> [FlatTriangle] {
+	let out: [FlatTriangle] = []
+	let right = _pull_right(eye)
+	let up = _unit(cross(right, eye.ahead))
+	for n in 0..len(all) {
+		let p = all[n]
+		let color = n==hot ? _color(255, 210, 90, 255) : _color(100, 180, 255, 255)
+		if !_spot(m, eye, p.at).seen { continue }
+		var last = _Spot { x: 0.0, y: 0.0, seen: false }
+		for i in 0..33 {
+			let angle = TURN*f32(i)/32.0
+			let s = _spot(m, eye, p.at+(right*math.cosf(angle)+up*math.sinf(angle))*p.radius)
+			if s.seen&&last.seen { _line(out, last.x, last.y, s.x, s.y, 1.2, color) }
+			last = s
+		}
+		var handle = p.at
+		if sizes { handle = p.at+right*p.radius }
+		let c = _spot(m, eye, handle)
+		if !c.seen { continue }
+		_line(out, c.x-6.0, c.y, c.x+6.0, c.y, 3.0, color)
+		_line(out, c.x, c.y-6.0, c.x, c.y+6.0, 3.0, color)
+	}
+	return out
+}
+
 fn _said(s: [int]) -> str {
 	let bytes: [u8] = []
 	for c in s { push(bytes, c) }

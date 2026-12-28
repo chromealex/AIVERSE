@@ -296,6 +296,21 @@ FL_STATIC_ASSERT(offsetof(FlatTriangle, by) == 12);
 FL_STATIC_ASSERT(offsetof(FlatTriangle, cx) == 16);
 FL_STATIC_ASSERT(offsetof(FlatTriangle, cy) == 20);
 FL_STATIC_ASSERT(offsetof(FlatTriangle, color) == 24);
+typedef struct Pull { vec3 at; float radius; } Pull; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Pull) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Pull) == 4);
+FL_STATIC_ASSERT(offsetof(Pull, at) == 0);
+FL_STATIC_ASSERT(offsetof(Pull, radius) == 12);
+typedef struct PullDrag { Pull from; Pull now; vec3 normal; vec3 start; int32_t number; int32_t sizes; int32_t good; } PullDrag; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PullDrag) == 68);
+FL_STATIC_ASSERT(FL_ALIGNOF(PullDrag) == 4);
+FL_STATIC_ASSERT(offsetof(PullDrag, from) == 0);
+FL_STATIC_ASSERT(offsetof(PullDrag, now) == 16);
+FL_STATIC_ASSERT(offsetof(PullDrag, normal) == 32);
+FL_STATIC_ASSERT(offsetof(PullDrag, start) == 44);
+FL_STATIC_ASSERT(offsetof(PullDrag, number) == 56);
+FL_STATIC_ASSERT(offsetof(PullDrag, sizes) == 60);
+FL_STATIC_ASSERT(offsetof(PullDrag, good) == 64);
 typedef struct OrbitView { vec3 target; float distance; float yaw; float pitch; } OrbitView; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(OrbitView) == 24);
 FL_STATIC_ASSERT(FL_ALIGNOF(OrbitView) == 4);
@@ -372,6 +387,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_PickBox) == FL_ALIGNOF(int64_t));
 #define FL_TYPE_fl_arr_FlatTriangle
 typedef struct { FlatTriangle *ptr; int64_t len; } fl_arr_FlatTriangle;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_FlatTriangle) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_Pull
+#define FL_TYPE_fl_arr_Pull
+typedef struct { Pull *ptr; int64_t len; } fl_arr_Pull;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Pull) == FL_ALIGNOF(int64_t));
 #endif
 #ifndef FL_TYPE_fl_arr_long
 #define FL_TYPE_fl_arr_long
@@ -525,6 +545,12 @@ fl_arr_FlatTriangle nemi_editor_fdg_handles_draw(fl_arr_f32 m, HandleEye eye, Ha
 int32_t nemi_editor_fdg_corner_hit(float w, float h, float yaw, float pitch, float x, float y);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_FlatTriangle nemi_editor_fdg_corner_draw(float w, float h, float yaw, float pitch, bool flat);
+PullDrag nemi_editor_fdg_pull_begin(fl_arr_f32 m, HandleEye eye, fl_arr_Pull all, bool sizes, float x, float y);
+PullDrag nemi_editor_fdg_pull_drag(fl_arr_f32 m, HandleEye eye, PullDrag drag, float x, float y, bool snap);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_FlatTriangle nemi_editor_fdg_pull_draw(fl_arr_f32 m, HandleEye eye, fl_arr_Pull all, bool sizes, int32_t hot);
+float nemi_editor_fdg_shell_inside(fl_arr_f32 corners, int32_t size, fl_arr_u32 order);
+bool nemi_editor_fdg_shell_hides(vec3 eye, vec3 ahead, bool flat, vec3 center, float bound, float inner);
 OrbitView nemi_editor_fdg_view_orbit(OrbitView v, float dx, float dy);
 OrbitView nemi_editor_fdg_view_look(OrbitView v, float eye_x, float eye_y, float eye_z, float dx, float dy);
 OrbitView nemi_editor_fdg_view_zoom(OrbitView v, float wheel, float least, float most, bool pushes);

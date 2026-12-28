@@ -20,4 +20,14 @@ PickHit rayBoxes(const Ray& ray, std::span<const PickBox> boxes) {
     return {hit.number, hit.distance};
 }
 
+float shellInside(std::span<const float> corners, int size, std::span<const uint32_t> order) {
+    const EditorMemory memory;
+    return nemi_editor_fdg_shell_inside(items(corners), size, items(order));
+}
+
+bool shellHides(const render::float3& eye, const render::float3& ahead, bool flat, const render::float3& center, float bound, float inner) {
+    const EditorMemory memory;
+    return nemi_editor_fdg_shell_hides(value(eye), value(ahead), flat, value(center), bound, inner);
+}
+
 } // namespace nemi::fledge

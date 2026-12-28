@@ -109,9 +109,39 @@ void camera() {
     NEMI_TEST_CHECK(fledge::zoomed(view, 1000, 2, 100, true).target.y < 2); // goes on ahead, down
     NEMI_TEST_CHECK(fledge::panned(view, 0, 5).target.y > 2 && near(fledge::walked(view, 0, 1, 0).target.y, 2.45f));
 }
+void pulls() {
+    render::Camera camera;
+    camera.distance = 50;
+    const fledge::HandleView view{camera, W, H};
+    const fledge::Pull places[] = {{{0, 0, 0}, 5}, {{10, 0, 0}, 3}};
+    const auto middle = spot(camera, places[1].at);
+    auto drag = fledge::pullDragBegin(view, places, false, middle.x + 3, middle.y);
+    NEMI_TEST_CHECK(drag.number == 1);
+    drag = fledge::pullDragged(view, drag, middle.x + 60, middle.y, true);
+    NEMI_TEST_CHECK(drag.good && drag.now.radius == 3 && drag.now.at.x == std::round(drag.now.at.x) && drag.now.at.x != 10);
+    NEMI_TEST_CHECK(fledge::pullDragBegin(view, places, true, middle.x, middle.y).number == -1); // the size is at the ring
+    NEMI_TEST_CHECK(fledge::pullDrawing(view, places, false, 1).size() == 2 * (32 + 2) * 2);
+}
+
+void behindPlanet() {
+    // an octahedron: its faces are 1/sqrt(3) from the middle
+    const float at[] = {1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1};
+    const uint32_t order[] = {0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4, 2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5};
+    const float inner = fledge::shellInside(at, 3, order);
+    NEMI_TEST_CHECK(near(inner, .57735f * .995f - .01f));
+    const uint32_t broken[] = {0, 2, 6};
+    NEMI_TEST_CHECK(fledge::shellInside(at, 3, broken) == 0 && fledge::shellInside(at, 3, {}) == 0);
+    for (const bool flat : {false, true}) {
+        NEMI_TEST_CHECK(fledge::shellHides({0, 0, 5}, {0, 0, -1}, flat, {0, 0, -3}, .1f, inner));
+        NEMI_TEST_CHECK(!fledge::shellHides({0, 0, 5}, {0, 0, -1}, flat, {0, 0, 3}, .1f, inner));
+        NEMI_TEST_CHECK(!fledge::shellHides({0, 0, 5}, {0, 0, -1}, flat, {2, 0, -3}, .1f, inner));
+    }
+}
 } // namespace
 
 int main() {
+    pulls();
+    behindPlanet();
     picking();
     dragging(false);
     dragging(true);

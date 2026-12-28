@@ -56,6 +56,21 @@ HandleDrag handleDragged(const HandleView& view, const HandleDrag& drag, float x
 render::mat4 handlePreview(const HandleDrag& drag); // comes before the matrix of the object
 std::vector<FlatTriangle> handleDrawing(const HandleView& view, const HandleSet& handles, const HandleDrag& drag, float turnStep);
 
+// A place of a planet that pulls: a ring for how far, and a cross to move it or, with `sizes`, to change the radius.
+struct Pull {
+    render::float3 at;
+    float radius;
+};
+struct PullDrag {
+    Pull from, now;
+    render::float3 normal, start;
+    int32_t number = -1; // of the place, -1: no drag
+    int32_t sizes = 0, good = 0;
+};
+PullDrag pullDragBegin(const HandleView& view, std::span<const Pull> places, bool sizes, float x, float y);
+PullDrag pullDragged(const HandleView& view, const PullDrag& drag, float x, float y, bool snap);
+std::vector<FlatTriangle> pullDrawing(const HandleView& view, std::span<const Pull> places, bool sizes, int hot); // hot: -1 or the dragged one
+
 int cornerAxesHit(float w, float h, float yaw, float pitch, float x, float y); // plus and minus of each axis, 6: the middle, -1: none
 std::vector<FlatTriangle> cornerAxesDrawing(float w, float h, float yaw, float pitch, bool flat);
 

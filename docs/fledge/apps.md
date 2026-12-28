@@ -17,8 +17,8 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | Flat pictures of a model that stand for it far away | `apps/editor/fledge/surface_proxy.fdg` | C++ of `tools/modeling/SurfaceProxy.cpp` |
 | Edits of map layers: discs, rectangles, hills, ramps, mirror, another size, the map as letters | `apps/editor/fledge/cells.fdg` | C++ of `apps/editor/core/{MapDoc,TerrainOps}.cpp` |
 | Old names in projects: members of JSON, words and the engine in code, targets in CMake | `apps/editor/fledge/old_names.fdg` | C++ of `tools/migrate/ProjectMigrate.cpp` |
-| What the pointer meets in Studio: ground, turned boxes, the globe of a planet | `apps/editor/fledge/picking.fdg` | C++ of `apps/studio-native/{StudioVisualPicking,StudioPlanetGlobe}.h` |
-| Handles that move, turn and scale, axes in the corner, ways of the camera in Studio | `apps/editor/fledge/handles.fdg` | C++ of `apps/studio-native/StudioScene.cpp` |
+| What the pointer meets in Studio: ground, turned boxes, the globe of a planet; what a planet hides | `apps/editor/fledge/picking.fdg` | C++ of `apps/studio-native/{StudioVisualPicking,StudioPlanetGlobe}.h`, `StudioScene.cpp` |
+| Handles that move, turn and scale, handles of places that pull on a planet, axes in the corner, ways of the camera in Studio | `apps/editor/fledge/handles.fdg` | C++ of `apps/studio-native/StudioScene.cpp` |
 | Sounds and textures of a built game: IMA ADPCM, TGA and ASTC files, smaller levels, KTX 2.0 | `apps/editor/fledge/game_files.fdg`; WAV from `engine/fledge/sound.fdg` | C++ of `tools/audiopack/AudioPack.cpp` and `tools/nemibuild/TextureCompress.cpp` |
 | Base64 and PNG of the editor and Studio | `engine/fledge/digests.fdg` of the engine | Seven copies in `apps/editor/core` and `apps/studio-native` |
 | The small map of a planet and of a star system: ground, fog, units, orbits, clicks | `engine/fledge/planet_map.fdg` | C++ of `apps/client/MinimapPlanet.cpp` |
