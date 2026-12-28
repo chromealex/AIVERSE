@@ -11,7 +11,17 @@ it for 64-bit targets only. What is different and the measurements are in `docs/
   (pairs and bounds of scopes, reads around 64 KB); that one gives the same with the old C++ device.
 - Lost with the second: injected failures of `vkAllocateMemory` and `vkMapMemory` for cached memory. The code falls back to ordinary
   memory as before, but no test runs that path.
-RESULTS
+
+Run on Linux x86-64 with Mesa lavapipe:
+
+- 41 Vulkan tests pass, among them `vulkan_backend`, `rt_renderer`, `rt_gbuffer`, `rt_reflections`, `sun_virtual_shadows`,
+  `terraweave_vulkan_forest`, `vulkan_texture_table`, `subsurface_frame_vulkan` and `weather_frame_vulkan`.
+  `sun_vsm_renderer_casters_vulkan` needs more than its limit of 180 s on this machine: run alone it passes in 276 s, with the old C++
+  device too, and prints the same.
+- All tests of the `fledge_` group pass, the GLES ones included: `EGL_PLATFORM=surfaceless` gives OpenGL ES 3.2 of Mesa without a display.
+- Not run: `liqua_render_vulkan`, `studio_vulkan_panel`; skipped by itself: `markup_opaque_vulkan`. No run on a real GPU, on Android or
+  on Windows, and none with a window.
+
 Failures on the way: validation messages for a missing `sType` of nested stages and for placeholder images that were destroyed too early,
 both fixed; ray tracing crashed on an instance of version 1.1, which has no `vkGetBufferDeviceAddress`; now the instance is 1.2.
 
