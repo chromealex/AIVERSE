@@ -13,11 +13,9 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 |---|---|---|
 | best-first search loop (shared open set, settle/expand) | `BestFirstSearch.h` | - |
 | graph A* / Dijkstra / flow, hierarchy, region cache | `GraphSearch.h`, `GraphHierarchy.h`, `GraphRegionCache.h` | `GpuGraphSearch.h` |
-| grid integer Dijkstra, flow fields, A*, HPA*, sliced A* | `GridPathfinding.h` | `GpuGridNavigation.h` |
-| JPS | `GridJumpPoint.h` | `GpuGridPathQueries.h` |
-| Theta*, grid line of sight, string pulling | `GridAnyAngle.h`, `GridLineOfSight.h` | `GpuGridPathQueries.h` |
-| bidirectional A* | `BidirectionalSearch.h` | `GpuGridPathQueries.h` |
-| LPA* / D* Lite | `IncrementalPath.h` | `GpuGridPathQueries.h` |
+| flow fields, A*, search over regions, sliced A* (in the Fledge package `navigation`) | `GridPathfinding.h`, `engine/fledge/GridWays.h`; `PathScheduler.h` for the sliced one | `GpuGridNavigation.h`, `GpuGridPathQueries.h` |
+| JPS, Theta*, string pulling, LPA* / D* Lite (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` | `GpuGridPathQueries.h` (and a bidirectional A* only there) |
+| grid line of sight with the caller's step rules | `GridLineOfSight.h` | `GpuGridPathQueries.h` |
 | ORCA avoidance | `Orca.h` | `GpuOrca.h` |
 | navigation mesh + funnel (in `engine/fledge/nav_rooms.fdg` and `nav_path.fdg`) | `NavMesh.h` | `GpuNavFunnel.h` |
 | navigation-mesh generation from triangles | `NavMeshGeneration.h` | `GpuNavGeneration.h` |
@@ -27,7 +25,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
 | composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
 | formations (slot offsets, march frame, 3D slots), flocking | `Formations.h`, `Flocking.h` | `GpuNavGroups.h` |
-| multi-agent paths: cooperative A*, conflict-based search (CBS) | `MultiAgentPaths.h` | `GpuNavGroups.h` (pair conflicts), `GpuGridNavigation.h` (heuristic fields) |
+| ways of agents that never meet: in turn, or the cheapest together (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` (`gridTogether`) | `GpuNavGroups.h` (meetings of pairs) |
 | path request scheduling: priorities, aging, search budget per tick, path cache | `PathScheduler.h`, `PathRequestQueue.h` (whole searches of any caller, e.g. the map grid) | `GpuGridPathQueries.h` kernel AStar as the batch backend |
 | volume navigation: 3D occupancy grid, 26-neighbour A* with links, line of sight, smoothing | `VolumeNavigation.h` | `GpuVolumeNavigation.h` |
 | sparse volumes: brick walkability source from SPATIUM brick volumes / SVO | `SparseNavVolume.h` | buffer layout `gpuWords()` read by every sparse twin |
@@ -48,13 +46,11 @@ cell is blocked, is never used.
 
 | search | how links enter | header |
 |---|---|---|
-| grid A* (whole or sliced) | `gridAStar(g, s, t, allowed, &links)`, `GridAStarQuery` | `GridPathfinding.h` |
-| flow fields | `gridIntegrationField(g, goals, &links)`, `gridFlowDirectionsLinked` (codes: k, 8 + edge, none) | `GridPathfinding.h` |
-| HPA* | `GridHpa::build(g, K, intra, &links)`: link ends become abstract nodes, the link an abstract edge | `GridPathfinding.h` |
-| Theta* | `gridThetaStar(g, s, t, max, &links)`: a vertex reached over a link is never shortcut across it | `GridAnyAngle.h` |
-| JPS | `gridJumpPointSearch(g, s, t, max, &links)`: link starts are jump points, link targets expand all 8 directions | `GridJumpPoint.h` |
-| bidirectional A* | `gridBidirectionalAStar(g, s, t, max, &links)`: forward uses links leaving a cell, backward links entering it | `BidirectionalSearch.h` |
-| LPA* / D* Lite | `reset(grid, s, t, &links)`, `setLinkEnabled(link, on)` repairs like a cell change | `IncrementalPath.h` |
+| grid A* (whole or sliced) | `gridAStar(g, s, t, &links)`, `GridAStarQuery` | `GridPathfinding.h`, `PathScheduler.h` |
+| flow fields | `gridFlow(g, goals, &links)`: costs and directions (codes: k, 8 + edge, none) | `GridPathfinding.h` |
+| over regions | `GridSearch::Regions` has no links of its own: with links it searches the cheapest way | `GridPathfinding.h` |
+| Theta* and JPS | `gridFind(g, search, s, t, &links)`: a turn reached over a link is never shortcut across it | `GridPathfinding.h` |
+| LPA* / D* Lite | `fledge::gridReplan(costs, ends, fromStart, changes)`: a change opens or closes a link | `engine/fledge/GridWays.h` |
 | graphs (A*, Dijkstra, flow, hierarchy, region cache) | `withLinks(graph, links)` adds the enabled links to `neighbors()` | `GridLinks.h` |
 | navigation mesh | `Mesh::setLinks({MeshLink...})`, `Mesh::findRoute(from, to, query, route)`: walk legs + link legs | `NavMesh.h` |
 | point-to-point over any owner mesh, tick-by-tick traversal | `planWithLinks`, `beginLink`, `stepLinkTraversal` (moved from nav-links) | `OffMeshLinks.h` |
@@ -173,17 +169,15 @@ NAV stage 2d. All three take off-mesh links where they search and are determinis
 - **Flocking** (`Flocking.h`, moved bit-identically from the bots library): `flockSteer(config, self, others, goal,
   obstaclePush)` returns a bounded acceleration from separation, alignment, cohesion, goal seek and an owner obstacle
   push; `flockSteerAll` steers a whole flock.
-- **Multi-agent paths** (`MultiAgentPaths.h`, new): collision-free paths for several agents on a `NavGrid` with
-  `GridLinks`. One tick per step or wait; a link takes `GridLink::ticks` ticks in transit. Conflicts are vertex (same
-  cell, same tick) and swap (two agents exchanging cells). `cooperativeAStar` plans agents in order against a
-  reservation table (fast, may fail); `conflictBasedSearch` (CBS) is optimal for the sum of costs within
-  `MapfConfig::maxNodes`, with space-time A* guided by the exact link-aware distance field to each goal. Agents stay on
-  their goals after arriving.
+- **Agents that never meet** (`fledge::gridTogether`): ways for several agents on a grid with links. One tick per step or
+  wait; a link takes its ticks. Two agents meet in one cell at one tick or when they change places (`fledge::gridMeeting`).
+  Agents plan one after the other (fast, may fail), or with `best` for the least cost together within `GridLimits`. They
+  stay on their goals after arriving.
 - **GPU** (`GpuNavGroups.h`): kernels Flock (one thread per agent), Slots (one thread per member, sin / cos from the
-  same table as `fxSinTurns`) and Conflicts (every agent pair in parallel). The CBS tree and space-time A* are
-  sequential best-first searches and stay on the CPU; their heuristic fields are `GpuGridNavigation`'s.
-- Verify: `nemi_nav_groups_tests` (moved code equals the former code; CBS conflict-free, valid and never costlier
-  than cooperative A*; links), GPU parity in `nemi_nav_gpu_vulkan` / `_gles` / `_metal`.
+  same table as `fxSinTurns`) and Conflicts (every agent pair in parallel). The ways of agents
+  are searched one after the other on the CPU.
+- Verify: `nemi_nav_groups_tests` (moved code equals the former code; nobody meets, ways are valid, the best is never
+  costlier than one after the other; links), GPU parity in `nemi_nav_gpu_vulkan` / `_gles` / `_metal`.
 
 ## Large sparse 3D volumes
 

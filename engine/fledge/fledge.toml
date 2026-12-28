@@ -13,3 +13,4 @@ noise = { git = "https://github.com/chromealex/fledge", path = "packages/noise",
 bignum = { git = "https://github.com/chromealex/fledge", path = "packages/bignum", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 graphs = { git = "https://github.com/chromealex/fledge", path = "packages/graphs", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 zstd = { git = "https://github.com/chromealex/fledge", path = "packages/zstd", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
+navigation = { git = "https://github.com/chromealex/fledge", path = "packages/navigation", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
