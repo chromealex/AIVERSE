@@ -1,0 +1,242 @@
+// Painted pictures of a UI kit: cut out of their sheets, dyed in the colours of a kit, and the round plates of its bars (UiKit.h).
+use pictures
+use ui_tiles as ui
+
+const SOLID = 190 // alpha from which a pixel belongs to a painted picture
+const SMALLEST = 1500 // pixels of one; less is dust
+
+// The painted pictures of a sheet, each of its connected pixels, because they reach over the borders of their cells. For each cell its
+// width and height (two bytes each, the low one first), then its pixels.
+fn cut(sheet: pictures.Picture, rows, columns: int) -> [u8]! {
+	let seen: [u8] = array(sheet.w*sheet.h, 0)
+	let cells = array(rows*columns, pictures.Picture { w: 0, h: 0, px: [] })
+	for i in 0..sheet.w*sheet.h {
+		if seen[i]==1||sheet.px[4*i+3]<SOLID { continue }
+		let part = _connected(sheet, i, seen)
+		if len(part)<SMALLEST { continue }
+		var left = sheet.w
+		var right = 0
+		var top = sheet.h
+		var bottom = 0
+		for at in part {
+			left = min(left, at%sheet.w)
+			right = max(right, at%sheet.w)
+			top = min(top, at/sheet.w)
+			bottom = max(bottom, at/sheet.w)
+		}
+		let cell = (top+bottom)/2*rows/sheet.h*columns+(left+right)/2*columns/sheet.w
+		if cells[cell].w>0 { fail("Ambiguous UI artwork cell") }
+		let w = right-left+1
+		let px: [u8] = array(w*(bottom-top+1)*4, 0)
+		for at in part {
+			let to = (at/sheet.w-top)*w+at%sheet.w-left
+			for c in 0..4 { px[4*to+c] = sheet.px[4*at+c] }
+		}
+		cells[cell] = pictures.Picture { w: w, h: bottom-top+1, px: px }
+	}
+	let out: [u8] = []
+	for cell in cells {
+		if cell.w==0 { fail("Incomplete UI artwork") }
+		for size in [cell.w, cell.h] {
+			push(out, size&255)
+			push(out, size>>8)
+		}
+		for b in cell.px { push(out, b) }
+	}
+	return out
+}
+
+fn _connected(sheet: pictures.Picture, first: int, seen: [u8]) -> [int] {
+	let part = [first]
+	seen[first] = 1
+	var next = 0
+	while next<len(part) {
+		let x = part[next]%sheet.w
+		let y = part[next]/sheet.w
+		next++
+		for v in max(0, y-1)..min(sheet.h-1, y+1)+1 {
+			for u in max(0, x-1)..min(sheet.w-1, x+1)+1 {
+				let at = v*sheet.w+u
+				if seen[at]==1||sheet.px[4*at+3]<SOLID { continue }
+				seen[at] = 1
+				push(part, at)
+			}
+		}
+	}
+	return part
+}
+
+fn _clamped(x: f32) -> f32 = min(max(x, 0.0), 1.0)
+
+fn _channel(c: pictures.Color, i: int) -> f32 = i==0 ? c.r : i==1 ? c.g : c.b
+
+// Colours the enamel, glass and light of a painted control; its brass, wood and steel stay as they are painted. `cool`: the light on a
+// resource is blue, else red.
+fn shade(p: pictures.Picture, name: str, cool, resource: bool, accent: pictures.Color) {
+	let framed = name=="slot"||name=="panel"||name=="selected"
+	let bar = name=="fill"||name=="track"
+	let gain: f32 = match name {
+		"hover" => 1.32
+		"pressed" => 0.68
+		"selected" => 1.45
+		_ => 1.0
+	}
+	for i in 0..p.w*p.h {
+		if p.px[4*i+3]==0 { continue }
+		let r = f32(p.px[4*i])
+		let g = f32(p.px[4*i+1])
+		let b = f32(p.px[4*i+2])
+		let value = max(r, max(g, b))
+		let gray = 0.30*r+0.59*g+0.11*b
+		let x = f32(i%p.w)/f32(p.w)
+		let y = f32(i/p.w)/f32(p.h)
+		let chroma = value-min(r, min(g, b))
+		let reach: f32 = bar ? 0.41 : 0.31
+		let center = _clamped(min((reach-abs(x-0.5))*11.0, (0.33-abs(y-0.5))*12.0))
+		let mask = framed ? 0.4*_clamped(chroma/78.0) : max(center*0.94, 0.26*_clamped(chroma/72.0))
+		let shine = max(0.0, gray-160.0)
+		for c in 0..3 {
+			let tint = _channel(accent, c)
+			var v = f32(p.px[4*i+c])
+			if resource {
+				v = v*(0.93+0.10*tint)+(cool ? (c==2 ? 8.0 : 0.0) : c==0 ? 6.0 : 0.0)
+			} else {
+				v = ui.between(v, value*(0.14+1.10*tint)+shine, mask)
+				if name=="selected" { v += tint*36.0 }
+				if name=="disabled" { v = gray*0.68+16.0 }
+				if name=="track" { v = 0.55*gray+0.12*v }
+			}
+			p.px[4*i+c] = int(min(max(v*gain, 0.0), 255.0))
+		}
+	}
+}
+
+// ---- dyes
+
+fn _black() -> pictures.Color = pictures.Color { r: 0.018, g: 0.024, b: 0.052, a: 1.0 }
+
+fn _mixed(a, b: pictures.Color, t: f32) -> pictures.Color {
+	return pictures.Color { r: ui.between(a.r, b.r, t), g: ui.between(a.g, b.g, t), b: ui.between(a.b, b.b, t), a: 1.0 }
+}
+
+// The colour with the light and shadow of a painted one, whose brightest channel is v.
+fn _lit(c: pictures.Color, v: f32) -> pictures.Color {
+	return v<0.64 ? _mixed(_black(), c, v/0.64) : _mixed(c, ui.white(), (v-0.64)/0.36)
+}
+
+fn _of(px: [u8], at: int) -> pictures.Color {
+	return pictures.Color { r: f32(px[at])/255.0, g: f32(px[at+1])/255.0, b: f32(px[at+2])/255.0, a: 1.0 }
+}
+
+fn _put(px: [u8], at: int, c: pictures.Color) {
+	px[at] = pictures.byte(c.r)
+	px[at+1] = pictures.byte(c.g)
+	px[at+2] = pictures.byte(c.b)
+}
+
+// How a control looks under the pointer, pressed or disabled. Any other state changes nothing.
+fn state(px: [u8], name: str) {
+	if name=="normal" { return }
+	for i in 0..len(px)/4 {
+		if px[4*i+3]==0 { continue }
+		var c = _of(px, 4*i)
+		if name=="hover" { c = _mixed(c, ui.white(), 0.18) }
+		if name=="pressed" { c = _mixed(c, _black(), 0.28) }
+		if name=="disabled" {
+			let y = c.r*0.3+c.g*0.59+c.b*0.11
+			c = _mixed(pictures.Color { r: y, g: y, b: y, a: 1.0 }, _black(), 0.24)
+			px[4*i+3] = int(f32(px[4*i+3])*0.68)
+		}
+		_put(px, 4*i, c)
+	}
+}
+
+value struct Dyes {
+	border, surface, ornament: pictures.Color
+	has_border, has_surface, has_ornament: int // 1 or 0
+	panel, painted, flat: int // 1 or 0; not a panel: a button
+}
+
+fn _weight(d: f32) -> f32 = _clamped(0.5+d)
+
+value struct _Shares {
+	face, sign: f32
+}
+
+// How much of the pixel is of the surface and, of the rest, how much of the ornament. The borders between them are soft, so that
+// what is engraved there goes on.
+fn _shares(d: Dyes, dx, dy: f32) -> _Shares {
+	let near = min(dx, dy)
+	let far = max(dx, dy)
+	let panel = d.panel==1
+	if d.painted==0 {
+		let sign = panel ? 41.0-far : 39.0-dx
+		return _Shares { face: _weight((near-(d.flat==1 ? 9.0 : 12.0))/4.0), sign: _weight(sign/12.0) }
+	}
+	if panel { return _Shares { face: _weight((near-55.0)/15.0), sign: max(_weight((far-92.0)/16.0), _weight((63.0-far)/16.0)) } }
+	return _Shares { face: _weight(min((dx-112.0)/18.0, (dy-25.0)/13.0)), sign: _weight((103.0-dx)/27.0) }
+}
+
+fn _dyed(d: Dyes, now, to: pictures.Color, wanted: bool) -> pictures.Color {
+	if !wanted { return now }
+	if d.flat==1 { return to }
+	let v = max(now.r, max(now.g, now.b))
+	if d.painted==1 { return _lit(to, v) }
+	return _mixed(to, v>0.92 ? ui.white() : _black(), min(0.28, abs(v-0.92)*0.38))
+}
+
+// A panel or a button with another colour of its border, surface and ornament.
+fn dye(p: pictures.Picture, d: Dyes) {
+	if d.has_border+d.has_surface+d.has_ornament==0 { return }
+	let own = d.has_border==1
+	let line = own ? d.border : d.surface
+	let lined = own||d.painted==0&&d.has_surface==1
+	for y in 0..p.h {
+		for x in 0..p.w {
+			let at = (y*p.w+x)*4
+			if p.px[at+3]==0 { continue }
+			let s = _shares(d, f32(min(x, p.w-1-x)), f32(min(y, p.h-1-y)))
+			let now = _of(p.px, at)
+			let border = _dyed(d, now, line, lined)
+			let sign = d.has_ornament==1 ? _dyed(d, now, d.ornament, true) : border
+			_put(p.px, at, _mixed(_mixed(border, sign, s.sign), _dyed(d, now, d.surface, d.has_surface==1), s.face))
+		}
+	}
+}
+
+// A plate with round ends. Its edge is one pixel of the picture soft, for any radius.
+fn plate(w, h, scale: int, flat: bool, color, rim: pictures.Color) -> [u8] {
+	let px: [u8] = array(w*h*4, 0)
+	let radius = 0.5*f32(min(w, h))
+	let edge = min(3.0*f32(scale), radius*0.14)
+	for y in 0..h {
+		var face = color
+		let t = (f32(y)+0.5)/f32(h)
+		if !flat { face = t<0.5 ? _mixed(color, ui.white(), (0.5-t)*0.45) : _mixed(color, _black(), (t-0.5)*0.45) }
+		for x in 0..w {
+			let dx = max(0.0, abs(f32(x)+0.5-f32(w)*0.5)-f32(w)*0.5+radius)
+			let dy = max(0.0, abs(f32(y)+0.5-f32(h)*0.5)-f32(h)*0.5+radius)
+			let d = radius-sqrt(dx*dx+dy*dy)
+			if d<-0.5 { continue }
+			_put(px, (y*w+x)*4, d<edge ? rim : face)
+			px[(y*w+x)*4+3] = pictures.byte(_clamped(d+0.5))
+		}
+	}
+	return px
+}
+
+test "pictures are found by their pixels, not by their cells" {
+	let sheet = pictures.Picture { w: 100, h: 50, px: array(100*50*4, 0) }
+	pictures.fill(sheet, 2, 2, 52, 40, ui.white())
+	pictures.fill(sheet, 56, 2, 40, 40, ui.white())
+	let out = cut(sheet, 1, 2)?
+	assert out[0]==52&&out[2]==40
+	assert out[4+52*40*4]==40
+	assert len(cut(sheet, 2, 2)??[])==0
+}
+
+test "the ends of a plate are round" {
+	let px = plate(40, 10, 1, true, ui.white(), ui.ink())
+	assert px[3]==0
+	assert px[(5*40+20)*4]==255&&px[(5*40+20)*4+3]==255
+}

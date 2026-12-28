@@ -11,7 +11,7 @@ value struct Color {
 	r, g, b, a: f32
 }
 
-fn _byte(v: f32) -> int = int(math.roundf(min(max(v, 0.0), 1.0)*255.0))
+fn byte(v: f32) -> int = int(math.roundf(min(max(v, 0.0), 1.0)*255.0))
 fn _part(v: int) -> f32 = f32(v)/255.0
 
 // ---- size
@@ -70,8 +70,8 @@ fn resized(p: Picture, w, h: int) -> [u8] {
 	let out: [u8] = array(w*h*4, 0)
 	for i in 0..w*h {
 		let a = all[4*i+3]
-		for c in 0..3 { out[4*i+c] = _byte(a>0.000001 ? all[4*i+c]/a : 0.0) }
-		out[4*i+3] = _byte(a)
+		for c in 0..3 { out[4*i+c] = byte(a>0.000001 ? all[4*i+c]/a : 0.0) }
+		out[4*i+3] = byte(a)
 	}
 	return out
 }
@@ -105,9 +105,9 @@ fn _seen(p: Picture, x, y: int, sum: [int]) -> int {
 fn flatten(px: [u8], on: Color) {
 	for i in 0..len(px)/4 {
 		let a = _part(px[4*i+3])
-		px[4*i] = _byte(_part(px[4*i])*a+on.r*(1.0-a))
-		px[4*i+1] = _byte(_part(px[4*i+1])*a+on.g*(1.0-a))
-		px[4*i+2] = _byte(_part(px[4*i+2])*a+on.b*(1.0-a))
+		px[4*i] = byte(_part(px[4*i])*a+on.r*(1.0-a))
+		px[4*i+1] = byte(_part(px[4*i+1])*a+on.g*(1.0-a))
+		px[4*i+2] = byte(_part(px[4*i+2])*a+on.b*(1.0-a))
 		px[4*i+3] = 255
 	}
 }
@@ -116,10 +116,10 @@ fn flatten(px: [u8], on: Color) {
 fn _over(px: [u8], at: int, r, g, b, a: f32) {
 	let under = _part(px[at+3])
 	let all = a+under*(1.0-a)
-	px[at] = all>0.0 ? _byte((r*a+_part(px[at])*under*(1.0-a))/all) : 0
-	px[at+1] = all>0.0 ? _byte((g*a+_part(px[at+1])*under*(1.0-a))/all) : 0
-	px[at+2] = all>0.0 ? _byte((b*a+_part(px[at+2])*under*(1.0-a))/all) : 0
-	px[at+3] = _byte(all)
+	px[at] = all>0.0 ? byte((r*a+_part(px[at])*under*(1.0-a))/all) : 0
+	px[at+1] = all>0.0 ? byte((g*a+_part(px[at+1])*under*(1.0-a))/all) : 0
+	px[at+2] = all>0.0 ? byte((b*a+_part(px[at+2])*under*(1.0-a))/all) : 0
+	px[at+3] = byte(all)
 }
 
 fn blit(to, from: Picture, x0, y0: int, opacity: f32) {
@@ -132,10 +132,10 @@ fn blit(to, from: Picture, x0, y0: int, opacity: f32) {
 }
 
 fn fill(to: Picture, x0, y0, w, h: int, c: Color) {
-	let r = _part(_byte(c.r))
-	let g = _part(_byte(c.g))
-	let b = _part(_byte(c.b))
-	let a = _part(_byte(c.a))
+	let r = _part(byte(c.r))
+	let g = _part(byte(c.g))
+	let b = _part(byte(c.b))
+	let a = _part(byte(c.a))
 	for y in max(0, y0)..min(to.h, y0+h) {
 		for x in max(0, x0)..min(to.w, x0+w) { _over(to.px, (y*to.w+x)*4, r, g, b, a) }
 	}

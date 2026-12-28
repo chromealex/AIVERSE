@@ -1,0 +1,544 @@
+// The pictures of a UI kit: fifty resources in the look of a palette, and the signs on buttons (UiKit.h).
+use math
+use pictures
+use ui_tiles as ui
+
+fn names() -> [str] = [
+	"coin", "gem", "energy", "heart", "star", "wood", "stone", "potion", "shield", "leaf",
+	"coal", "iron-ore", "copper-ore", "gold-ore", "crystal", "salt", "clay", "sand", "oil", "water",
+	"wheat", "apple", "carrot", "berries", "mushroom", "fish", "bread", "meat", "cheese", "honey",
+	"planks", "brick", "ingot", "cloth", "leather", "rope", "gear", "battery", "chip", "fuel",
+	"key", "crown", "scroll", "book", "pouch", "ticket", "pearl", "rune", "feather", "orb"
+]
+
+fn _hues() -> [int] = [
+	0xffad16, 0x28c8ff, 0xffce22, 0xff345a, 0xff9734, 0xc37538, 0x859ec1, 0xd45aff, 0x388fff, 0x59d957,
+	0x465269, 0xabc8e0, 0xf58344, 0xffc326, 0xb041ff, 0xdaefff, 0xc36241, 0xf5c969, 0x394659, 0x16bfff,
+	0xffbc22, 0xf33236, 0xff7c18, 0x793ce4, 0xee3937, 0x2babb8, 0xd8862d, 0xec4e58, 0xffbb1b, 0xfcae17,
+	0xc47a38, 0xc6472f, 0x85add6, 0x9d67d2, 0x9a532e, 0xca9043, 0x99a8bf, 0x62d738, 0x159e86, 0xe45929,
+	0xffbc26, 0xffce29, 0xe7b975, 0x596ad1, 0xd19045, 0xee487e, 0xffb5e3, 0x35d7ba, 0x73cdf5, 0x804ae7
+]
+
+fn count() -> int = len(names())
+fn name(resource: int) -> str = names()[resource]
+
+// What the parts of a picture share: the colour of the resource made darker and lighter as the look wants it.
+struct _Look {
+	hue, edge, light, dark, high, low: pictures.Color
+	white, ink: pictures.Color
+	generated, modern, solid, neon, relic: bool
+}
+
+value struct _Point {
+	x, y: f32
+}
+
+fn _pairs(list: [f32]) -> [_Point] {
+	let out: [_Point] = []
+	for i in 0..len(list)/2 { push(out, _Point { x: list[2*i], y: list[2*i+1] }) }
+	return out
+}
+
+fn _at(list: [f32]) -> [f32] = list
+
+fn _look(p: ui.Palette, resource: int) -> _Look {
+	let generated = p.finish==ui.GENERATED
+	let modern = p.finish==ui.MODERN
+	let solid = p.finish==ui.FLAT
+	let neon = p.finish==ui.NEON||generated&&p.surface==ui.OUTLINE
+	let relic = p.finish==ui.RELIC||generated&&p.surface==ui.METAL
+	var hue = ui.rgb(_hues()[resource])
+	if modern||solid { hue = ui.mix(hue, p.accent, modern ? 0.12 : 0.06) }
+	if generated {
+		hue = ui.mix(hue, p.accent, f32(p.relief)*0.0035)
+		if p.surface==ui.PLAIN { hue = ui.mix(hue, p.trim, 0.36) }
+	}
+	let light = ui.mix(hue, ui.white(), solid ? 0.26 : modern ? 0.40 : relic ? 0.42 : 0.65)
+	return _Look {
+		hue: hue
+		edge: neon ? ui.mix(hue, ui.white(), 0.5) : relic ? p.trim : p.rim
+		light: light
+		dark: ui.mix(hue, ui.ink(), solid ? 0.24 : modern ? 0.39 : neon ? 0.82 : 0.54)
+		high: neon ? ui.mix(hue, ui.ink(), 0.5) : light
+		low: neon ? p.rim : ui.mix(hue, ui.ink(), relic ? 0.48 : 0.18)
+		white: ui.white()
+		ink: ui.ink()
+		generated: generated
+		modern: modern
+		solid: solid
+		neon: neon
+		relic: relic
+	}
+}
+
+// The outline of a picture and the shape within, which give the look its border.
+fn _body(t: ui.Tile, s: _Look, path: [f32]) {
+	if s.solid {
+		_layer(t, path, 1.03, 0.0, s.hue, s.hue)
+		return
+	}
+	if s.modern {
+		_layer(t, path, 1.10, 0.0, s.light, s.dark)
+		_layer(t, path, 1.02, 0.0, ui.mix(s.hue, s.white, 0.23), s.low)
+		return
+	}
+	if s.generated {
+		let stroke = f32(t.p.stroke)
+		_layer(t, path, 1.08+stroke*0.027, f32(t.p.lift)*0.25, t.p.rim, t.p.rim)
+		_layer(t, path, 1.06+stroke*0.022, 0.0, s.neon ? s.light : t.p.trim, s.relic ? t.p.trim : s.edge)
+		_layer(t, path, 1.0, 0.0, s.high, s.low)
+		return
+	}
+	_layer(t, path, 1.18, 1.0, t.p.rim, t.p.rim)
+	_layer(t, path, s.neon ? 1.16 : 1.12, 0.0, s.edge, s.neon ? s.hue : s.edge)
+	_layer(t, path, s.neon ? 0.98 : 1.0, 0.0, s.high, s.low)
+}
+
+// The path larger or smaller around the middle, and lower by `down`.
+fn _layer(t: ui.Tile, path: [f32], size, down: f32, top, bottom: pictures.Color) {
+	let shape: [f32] = []
+	for i in 0..len(path)/2 {
+		push(shape, 32.0+(path[2*i]-32.0)*size)
+		push(shape, 32.0+(path[2*i+1]-32.0)*size+down)
+	}
+	ui.paint(t, shape, top, bottom)
+}
+
+// A resource on a tile of 64 by 64. Its outline is the same in each look; colours, corners and light are not.
+fn draw(t: ui.Tile, resource: int) {
+	let s = _look(t.p, resource)
+	let name = name(resource)
+	match resource/10 {
+		0 => _common(t, s, name)
+		1 => _raw(t, s, name)
+		2 => _food(t, s, name)
+		3 => _made(t, s, name)
+		_ => _rare(t, s, name)
+	}
+	if s.generated&&!s.neon&&!s.relic { ui.ornament(t, 51.0, 13.0, -1.0, t.p.trim, s.hue) }
+	if t.p.finish==ui.CANDY&&name!="heart" {
+		ui.diamond(t, 49.0, 12.0, 5.0, s.white, s.light)
+		ui.diamond(t, 55.0, 18.0, 2.0, s.white, s.light)
+	}
+	if s.relic&&(name=="shield"||name=="gem"||name=="heart") { ui.diamond(t, 32.0, 52.0, 4.0, s.white, t.p.trim) }
+	if s.neon {
+		ui.diamond(t, 52.0, 12.0, 3.0, s.white, s.hue)
+		ui.diamond(t, 10.0, 48.0, 2.0, s.hue, s.white)
+	}
+}
+
+fn _common(t: ui.Tile, s: _Look, name: str) {
+	if name=="coin"&&(s.modern||s.solid) {
+		ui.oval(t, 32.0, 32.0, 24.0, 24.0, s.light, s.solid ? s.light : s.dark)
+		ui.oval(t, 32.0, 32.0, 21.0, 21.0, s.hue, s.solid ? s.hue : s.low)
+		ui.diamond(t, 32.0, 32.0, 13.0, s.white, s.solid ? s.white : s.light)
+		ui.diamond(t, 32.0, 32.0, 6.0, s.hue, s.hue)
+	} else if name=="coin" {
+		ui.oval(t, 32.0, 33.0, 25.0, 26.0, t.p.rim, t.p.rim)
+		ui.oval(t, 32.0, 33.0, 22.0, 23.0, s.edge, s.dark)
+		ui.oval(t, 32.0, 30.0, 22.0, 21.0, s.light, s.hue)
+		ui.oval(t, 32.0, 30.0, 17.0, 16.0, s.dark, s.white)
+		ui.oval(t, 32.0, 30.0, 15.0, 14.0, s.low, s.high)
+		if s.generated&&t.p.ornament!=ui.NO_ORNAMENT {
+			ui.oval(t, 32.0, 30.0, 11.0, 11.0, s.dark, s.hue)
+			ui.ornament(t, 32.0, 30.0, 1.0, s.light, t.p.accent)
+		} else {
+			ui.diamond(t, 32.0, 30.0, 11.0, s.white, s.hue)
+			ui.diamond(t, 32.0, 30.0, 6.0, s.dark, s.hue)
+		}
+	} else if name=="gem" {
+		let crown = f32(t.p.crown)
+		_body(t, s, [8.0, crown, 19.0, 12.0, 45.0, 12.0, 56.0, crown, 32.0, 54.0])
+		ui.flat(t, [8.0, crown, 22.0, crown, 32.0, 54.0], s.dark)
+		ui.flat(t, [22.0, crown, 42.0, crown, 32.0, 54.0], s.neon ? s.dark : s.hue)
+		ui.flat(t, [42.0, crown, 56.0, crown, 32.0, 54.0], ui.mix(s.hue, s.ink, 0.35))
+		ui.flat(t, [19.0, 12.0, 22.0, crown, 32.0, 12.0], s.solid ? s.light : s.white)
+		ui.flat(t, [32.0, 12.0, 42.0, crown, 45.0, 12.0], s.hue)
+		ui.flat(t, [22.0, crown, 32.0, 12.0, 42.0, crown], s.light)
+	} else if name=="energy" {
+		_body(t, s, [31.0, 9.0, 49.0, 9.0, 37.0, 26.0, 51.0, 26.0, 20.0, 56.0, 27.0, 36.0, 13.0, 36.0])
+		if !s.solid { ui.flat(t, [13.0, 36.0, 34.0, 14.0, 49.0, 9.0, 31.0, 9.0], s.light) }
+		ui.flat(t, [20.0, 56.0, 37.0, 31.0, 51.0, 26.0], s.hue)
+	} else if name=="heart" {
+		_body(t, s, [32.0, 54.0, 12.0, 35.0, 9.0, 28.0, 9.0, 21.0, 14.0, 14.0, 20.0, 12.0, 26.0, 13.0, 32.0, 19.0, 38.0, 13.0,
+			44.0, 12.0, 50.0, 14.0, 55.0, 21.0, 55.0, 28.0, 52.0, 35.0])
+		if !s.solid {
+			ui.paint(t, [12.0, 35.0, 27.0, 41.0, 40.0, 37.0, 53.0, 32.0, 32.0, 54.0], s.hue, s.dark)
+			if !s.modern { ui.oval(t, 20.0, 21.0, 5.0, 3.0, s.white, s.light) }
+		}
+	} else if name=="star" {
+		let star: [f32] = []
+		let count = 2*t.p.rays
+		for i in 0..count {
+			let a = f32(i)*ui.PI/f32(t.p.rays)
+			let radius: f32 = i%2==1 ? 13.0 : s.generated||s.modern ? 23.0 : 25.0
+			push(star, 32.0+radius*math.sinf(a))
+			push(star, 33.0-radius*math.cosf(a))
+		}
+		_body(t, s, star)
+		if !s.solid {
+			for i in 0..count {
+				if i%2==0 { ui.paint(t, [star[2*i], star[2*i+1], star[2*i+2], star[2*i+3], 32.0, 33.0], s.hue, s.dark) }
+			}
+		}
+	} else if name=="wood" {
+		_body(t, s, [9.0, 36.0, 32.0, 11.0, 41.0, 10.0, 52.0, 18.0, 55.0, 28.0, 31.0, 53.0, 19.0, 53.0, 11.0, 47.0])
+		ui.flat(t, [23.0, 40.0, 51.0, 17.0, 54.0, 28.0, 30.0, 52.0], s.dark)
+		ui.flat(t, [19.0, 33.0, 40.0, 12.0, 44.0, 15.0, 23.0, 35.0], s.light)
+		ui.oval(t, 21.0, 41.0, 13.0, 13.0, s.edge, s.dark)
+		ui.oval(t, 21.0, 41.0, 10.0, 10.0, s.light, s.hue)
+		ui.oval(t, 21.0, 41.0, 7.0, 7.0, s.dark, s.low)
+		ui.oval(t, 21.0, 41.0, 5.0, 5.0, s.light, s.hue)
+		ui.oval(t, 21.0, 41.0, 2.0, 2.0, s.dark, s.dark)
+	} else if name=="stone" {
+		_body(t, s, [8.0, 39.0, 16.0, 21.0, 35.0, 12.0, 48.0, 18.0, 56.0, 40.0, 46.0, 50.0, 19.0, 50.0])
+		ui.flat(t, [8.0, 39.0, 16.0, 21.0, 35.0, 12.0, 26.0, 31.0], s.light)
+		ui.flat(t, [26.0, 31.0, 48.0, 18.0, 56.0, 40.0, 46.0, 50.0], s.dark)
+		ui.flat(t, [8.0, 39.0, 26.0, 31.0, 46.0, 50.0, 19.0, 50.0], s.low)
+		ui.flat(t, [34.0, 26.0, 42.0, 22.0, 37.0, 28.0, 43.0, 31.0, 32.0, 42.0, 37.0, 32.0, 30.0, 30.0], t.p.trim)
+	} else if name=="potion" {
+		_body(t, s, [23.0, 10.0, 41.0, 10.0, 41.0, 23.0, 49.0, 31.0, 52.0, 42.0, 46.0, 51.0, 38.0, 55.0, 26.0, 55.0, 18.0,
+			51.0, 12.0, 42.0, 15.0, 31.0, 23.0, 23.0])
+		ui.paint(t, [16.0, 35.0, 26.0, 33.0, 40.0, 36.0, 48.0, 34.0, 49.0, 42.0, 42.0, 50.0, 24.0, 50.0, 15.0, 42.0], s.hue, s.dark)
+		ui.box(t, 20.0, 13.0, 44.0, 20.0, 3.0, s.white, s.hue)
+		ui.box(t, 24.0, 7.0, 40.0, 14.0, 2.0, t.p.trim, ui.rgb(0x995137))
+		if !s.solid {
+			ui.oval(t, 24.0, 39.0, 3.0, 4.0, s.white, s.light)
+			ui.oval(t, 36.0, 43.0, 2.0, 2.0, s.white, s.hue)
+		}
+	} else if name=="shield" {
+		_body(t, s, [32.0, 9.0, 53.0, 17.0, 51.0, 36.0, 45.0, 46.0, 32.0, 55.0, 19.0, 46.0, 13.0, 36.0, 11.0, 17.0])
+		ui.paint(t, [32.0, 15.0, 47.0, 21.0, 45.0, 36.0, 40.0, 43.0, 32.0, 49.0, 24.0, 43.0, 19.0, 36.0, 17.0, 21.0], s.dark, s.hue)
+		ui.paint(t, [32.0, 15.0, 47.0, 21.0, 45.0, 36.0, 40.0, 43.0, 32.0, 49.0], s.hue, s.low)
+		ui.diamond(t, 32.0, 31.0, 10.0, s.white, t.p.trim)
+	} else if name=="leaf" {
+		_body(t, s, [11.0, 51.0, 16.0, 42.0, 15.0, 31.0, 21.0, 20.0, 34.0, 15.0, 53.0, 9.0, 51.0, 30.0, 45.0, 43.0, 33.0, 48.0,
+			21.0, 47.0, 16.0, 54.0])
+		ui.paint(t, [15.0, 51.0, 26.0, 32.0, 47.0, 16.0, 33.0, 34.0, 43.0, 33.0, 27.0, 41.0], s.high, s.dark)
+	}
+}
+
+// Raw materials and liquids.
+fn _raw(t: ui.Tile, s: _Look, name: str) {
+	if name=="coal"||ends_with(name, "-ore") {
+		_body(t, s, [9.0, 39.0, 15.0, 23.0, 29.0, 12.0, 44.0, 15.0, 54.0, 28.0, 51.0, 45.0, 35.0, 53.0, 17.0, 49.0])
+		let rock = ui.mix(t.p.rim, ui.rgb(0x67718b), 0.68)
+		ui.flat(t, [9.0, 39.0, 15.0, 23.0, 31.0, 27.0, 35.0, 53.0, 17.0, 49.0], rock)
+		ui.flat(t, [31.0, 27.0, 44.0, 15.0, 54.0, 28.0, 51.0, 45.0, 35.0, 53.0], t.p.rim)
+		ui.flat(t, [15.0, 23.0, 29.0, 12.0, 44.0, 15.0, 31.0, 27.0], ui.mix(rock, s.white, 0.28))
+		if name=="coal" {
+			ui.paint(t, [11.0, 38.0, 19.0, 26.0, 24.0, 37.0, 19.0, 47.0], s.high, s.low)
+			ui.flat(t, [35.0, 32.0, 46.0, 22.0, 42.0, 36.0], s.hue)
+		} else {
+			let dx: f32 = name=="iron-ore" ? 4.0 : name=="gold-ore" ? -3.0 : 0.0
+			ui.paint(t, [15.0, 31.0, 23.0, 19.0, 32.0+dx, 25.0, 29.0+dx, 39.0, 20.0, 42.0], s.light, s.hue)
+			ui.flat(t, [15.0, 31.0, 23.0, 19.0, 22.0, 32.0], s.white)
+			ui.diamond(t, 42.0+dx, 32.0, 8.0, s.light, s.hue)
+			ui.diamond(t, 34.0+dx, 44.0, 5.0, s.white, s.hue)
+		}
+	} else if name=="crystal"||name=="salt" {
+		let peak: f32 = name=="crystal" ? 9.0 : 18.0
+		_body(t, s, [12.0, 48.0, 9.0, 23.0, 20.0, 29.0, 22.0, 19.0, 33.0, peak, 41.0, 22.0, 40.0, 31.0, 54.0, 19.0, 51.0, 42.0,
+			34.0, 54.0])
+		ui.flat(t, [33.0, peak, 41.0, 22.0, 34.0, 54.0, 29.0, 22.0], s.hue)
+		ui.flat(t, [22.0, 19.0, 33.0, peak, 29.0, 22.0], s.white)
+		ui.paint(t, [9.0, 23.0, 20.0, 29.0, 34.0, 54.0, 17.0, 41.0], s.light, s.dark)
+		ui.paint(t, [34.0, 54.0, 40.0, 31.0, 54.0, 19.0, 44.0, 41.0], s.white, s.hue)
+		ui.flat(t, [54.0, 19.0, 51.0, 42.0, 34.0, 54.0, 44.0, 41.0], s.dark)
+	} else if name=="clay" {
+		_body(t, s, [10.0, 43.0, 13.0, 31.0, 19.0, 28.0, 23.0, 15.0, 41.0, 13.0, 49.0, 22.0, 46.0, 31.0, 55.0, 39.0, 50.0,
+			48.0, 25.0, 51.0])
+		ui.flat(t, [14.0, 31.0, 31.0, 35.0, 46.0, 31.0, 35.0, 40.0], s.dark)
+		ui.flat(t, [19.0, 28.0, 23.0, 15.0, 28.0, 25.0, 46.0, 31.0, 30.0, 32.0], s.hue)
+		ui.flat(t, [29.0, 19.0, 41.0, 16.0, 44.0, 22.0], s.light)
+		ui.oval(t, 23.0, 42.0, 6.0, 2.0, s.light, s.hue)
+	} else if name=="sand" {
+		_body(t, s, [8.0, 45.0, 17.0, 36.0, 26.0, 20.0, 34.0, 15.0, 44.0, 30.0, 54.0, 39.0, 56.0, 46.0, 31.0, 50.0])
+		ui.flat(t, [34.0, 15.0, 44.0, 30.0, 54.0, 39.0, 56.0, 46.0, 41.0, 44.0], s.dark)
+		ui.flat(t, [17.0, 36.0, 26.0, 20.0, 34.0, 15.0, 27.0, 32.0], s.light)
+		for c in _pairs([28.0, 41.0, 35.0, 33.0, 21.0, 38.0, 39.0, 44.0, 30.0, 28.0]) {
+			ui.oval(t, c.x, c.y, 2.0, 2.0, s.hue, s.dark)
+		}
+	} else if name=="oil"||name=="water" {
+		_body(t, s, [32.0, 9.0, 44.0, 24.0, 51.0, 36.0, 49.0, 45.0, 41.0, 52.0, 30.0, 55.0, 19.0, 51.0, 13.0, 44.0, 13.0, 34.0,
+			21.0, 23.0])
+		ui.oval(t, 32.0, 38.0, 16.0, 14.0, s.hue, s.dark)
+		if !s.solid {
+			ui.oval(t, 24.0, 33.0, 5.0, 7.0, s.white, s.light)
+			ui.oval(t, 29.0, 25.0, 2.0, 2.0, s.white, s.light)
+		}
+		if name=="oil" {
+			ui.flat(t, [20.0, 43.0, 32.0, 46.0, 46.0, 37.0, 40.0, 47.0, 30.0, 50.0], t.p.trim)
+		} else if !s.solid {
+			ui.oval(t, 39.0, 44.0, 6.0, 3.0, s.light, s.hue)
+		}
+	}
+}
+
+// Food and crops.
+fn _food(t: ui.Tile, s: _Look, name: str) {
+	if name=="wheat" {
+		_body(t, s, [18.0, 51.0, 26.0, 40.0, 13.0, 32.0, 11.0, 20.0, 24.0, 26.0, 24.0, 15.0, 33.0, 22.0, 42.0, 10.0, 52.0, 9.0,
+			51.0, 23.0, 43.0, 29.0, 53.0, 33.0, 43.0, 40.0, 35.0, 40.0, 37.0, 49.0, 24.0, 46.0, 22.0, 54.0])
+		for i in 0..3 {
+			let x = 22.0+8.0*f32(i)
+			let y = 39.0-8.0*f32(i)
+			ui.paint(t, [x, y, x-8.0, y-6.0, x-9.0, y-16.0, x, y-9.0], s.light, s.hue)
+			ui.paint(t, [x, y, x+12.0, y-2.0, x+15.0, y+4.0, x+6.0, y+5.0], s.white, s.hue)
+		}
+		ui.flat(t, [18.0, 51.0, 43.0, 20.0, 23.0, 52.0], s.dark)
+	} else if name=="apple" {
+		_body(t, s, [32.0, 20.0, 43.0, 16.0, 52.0, 21.0, 55.0, 33.0, 48.0, 49.0, 40.0, 54.0, 32.0, 51.0, 23.0, 54.0, 15.0,
+			47.0, 10.0, 32.0, 14.0, 21.0, 23.0, 16.0])
+		if !s.solid {
+			ui.oval(t, 24.0, 33.0, 11.0, 14.0, s.light, s.hue)
+			ui.oval(t, 21.0, 27.0, 5.0, 4.0, s.white, s.light)
+		}
+		ui.flat(t, [30.0, 24.0, 27.0, 10.0, 32.0, 9.0, 35.0, 23.0], ui.rgb(0x713925))
+		ui.paint(t, [32.0, 18.0, 39.0, 9.0, 51.0, 9.0, 44.0, 16.0], ui.rgb(0xc3fa4c), ui.rgb(0x32822e))
+	} else if name=="carrot" {
+		_body(t, s, [11.0, 53.0, 17.0, 35.0, 27.0, 19.0, 37.0, 16.0, 48.0, 27.0, 46.0, 36.0, 26.0, 49.0])
+		ui.flat(t, [11.0, 53.0, 31.0, 29.0, 27.0, 19.0, 17.0, 35.0], s.light)
+		ui.flat(t, [22.0, 27.0, 34.0, 33.0, 20.0, 31.0], s.dark)
+		ui.flat(t, [27.0, 41.0, 39.0, 39.0, 33.0, 44.0], s.dark)
+		ui.paint(t, [36.0, 21.0, 34.0, 9.0, 42.0, 8.0, 42.0, 16.0, 51.0, 8.0, 55.0, 13.0, 48.0, 21.0, 56.0, 20.0, 54.0, 28.0,
+			44.0, 28.0], ui.rgb(0xbafb61), ui.rgb(0x39833a))
+	} else if name=="berries" {
+		_body(t, s, [11.0, 33.0, 15.0, 22.0, 31.0, 18.0, 46.0, 19.0, 53.0, 30.0, 50.0, 41.0, 41.0, 43.0, 34.0, 54.0, 22.0,
+			50.0, 19.0, 42.0])
+		ui.paint(t, [32.0, 25.0, 16.0, 15.0, 14.0, 9.0, 27.0, 11.0, 33.0, 18.0, 43.0, 10.0, 51.0, 12.0, 44.0, 21.0],
+			ui.rgb(0xacff67), ui.rgb(0x397633))
+		for c in _pairs([22.0, 30.0, 42.0, 30.0, 31.0, 42.0]) {
+			ui.oval(t, c.x, c.y, 11.0, 11.0, s.hue, s.dark)
+			if !s.solid { ui.oval(t, c.x-3.0, c.y-4.0, 4.0, 3.0, s.white, s.light) }
+		}
+	} else if name=="mushroom" {
+		_body(t, s, [9.0, 33.0, 12.0, 22.0, 20.0, 14.0, 32.0, 10.0, 43.0, 13.0, 52.0, 22.0, 55.0, 32.0, 42.0, 37.0, 44.0, 48.0,
+			36.0, 54.0, 25.0, 53.0, 19.0, 48.0, 23.0, 37.0])
+		ui.oval(t, 32.0, 33.0, 22.0, 6.0, s.hue, s.dark)
+		ui.paint(t, [25.0, 33.0, 39.0, 33.0, 43.0, 48.0, 35.0, 53.0, 25.0, 51.0, 21.0, 47.0], ui.rgb(0xffdda0), s.white)
+		for c in _pairs([19.0, 26.0, 31.0, 17.0, 44.0, 25.0]) { ui.oval(t, c.x, c.y, 5.0, 4.0, s.white, s.light) }
+	} else if name=="fish" {
+		_body(t, s, [8.0, 32.0, 18.0, 22.0, 25.0, 20.0, 34.0, 13.0, 38.0, 22.0, 44.0, 28.0, 55.0, 19.0, 52.0, 32.0, 55.0, 45.0,
+			43.0, 38.0, 35.0, 44.0, 24.0, 49.0, 24.0, 44.0, 15.0, 41.0])
+		ui.paint(t, [8.0, 32.0, 22.0, 37.0, 42.0, 34.0, 35.0, 43.0, 22.0, 44.0], s.white, s.light)
+		ui.flat(t, [26.0, 31.0, 40.0, 25.0, 35.0, 37.0], s.dark)
+		ui.oval(t, 19.0, 29.0, 4.0, 4.0, s.white, s.white)
+		ui.oval(t, 18.0, 29.0, 2.5, 2.5, s.ink, s.ink)
+	} else if name=="bread" {
+		_body(t, s, [10.0, 39.0, 16.0, 26.0, 33.0, 15.0, 44.0, 12.0, 53.0, 18.0, 55.0, 28.0, 48.0, 39.0, 29.0, 50.0, 17.0,
+			51.0, 10.0, 46.0])
+		ui.flat(t, [10.0, 39.0, 16.0, 45.0, 32.0, 43.0, 51.0, 33.0, 44.0, 41.0, 26.0, 50.0, 14.0, 49.0], s.hue)
+		for x in _at([18.0, 27.0, 36.0]) {
+			let y = 40.0-x*0.6
+			ui.paint(t, [x, y, x+6.0, y-3.0, x+12.0, y+7.0, x+10.0, y+11.0], s.dark, s.light)
+		}
+	} else if name=="meat" {
+		_body(t, s, [10.0, 38.0, 14.0, 27.0, 26.0, 16.0, 42.0, 11.0, 51.0, 15.0, 54.0, 27.0, 47.0, 40.0, 30.0, 51.0, 18.0,
+			50.0, 11.0, 46.0])
+		ui.oval(t, 32.0, 31.0, 20.0, 16.0, s.light, s.white)
+		ui.oval(t, 32.0, 31.0, 17.0, 13.0, s.hue, s.dark)
+		ui.oval(t, 38.0, 27.0, 7.0, 6.0, s.white, s.light)
+		ui.oval(t, 38.0, 27.0, 3.0, 3.0, s.low, s.hue)
+		ui.flat(t, [14.0, 33.0, 27.0, 31.0, 33.0, 43.0, 26.0, 36.0], s.light)
+	} else if name=="cheese" {
+		_body(t, s, [10.0, 33.0, 39.0, 14.0, 51.0, 20.0, 54.0, 30.0, 54.0, 45.0, 10.0, 50.0])
+		ui.flat(t, [10.0, 33.0, 54.0, 30.0, 54.0, 45.0, 10.0, 50.0], s.hue)
+		ui.oval(t, 37.0, 24.0, 6.0, 3.0, s.dark, s.hue)
+		ui.oval(t, 24.0, 41.0, 4.0, 4.0, s.dark, s.low)
+		ui.oval(t, 43.0, 38.0, 6.0, 5.0, s.dark, s.low)
+	} else if name=="honey" {
+		_body(t, s, [17.0, 12.0, 47.0, 12.0, 44.0, 21.0, 52.0, 28.0, 51.0, 46.0, 44.0, 53.0, 20.0, 53.0, 13.0, 45.0, 12.0,
+			28.0, 20.0, 21.0])
+		ui.box(t, 16.0, 26.0, 48.0, 50.0, 6.0, s.hue, s.dark)
+		ui.box(t, 16.0, 11.0, 48.0, 18.0, 3.0, ui.rgb(0xffdc9e), ui.rgb(0x985732))
+		ui.flat(t, [17.0, 19.0, 47.0, 19.0, 51.0, 28.0, 42.0, 25.0, 36.0, 28.0, 23.0, 25.0, 13.0, 28.0], s.light)
+		ui.paint(t, [22.0, 38.0, 27.0, 30.0, 37.0, 30.0, 42.0, 38.0, 37.0, 46.0, 27.0, 46.0], s.white, s.hue)
+		ui.diamond(t, 32.0, 38.0, 5.0, s.hue, s.dark)
+	}
+}
+
+// Crafting and technology.
+fn _made(t: ui.Tile, s: _Look, name: str) {
+	if name=="planks" {
+		for dy in _at([10.0, 0.0]) {
+			ui.paint(t, [9.0, 31.0+dy, 41.0, 11.0+dy, 55.0, 17.0+dy, 55.0, 26.0+dy, 23.0, 45.0+dy, 9.0, 40.0+dy], s.edge, s.dark)
+			ui.flat(t, [11.0, 31.0+dy, 41.0, 13.0+dy, 53.0, 17.0+dy, 23.0, 36.0+dy], s.high)
+			ui.flat(t, [23.0, 36.0+dy, 53.0, 17.0+dy, 53.0, 24.0+dy, 23.0, 42.0+dy], s.low)
+			ui.flat(t, [19.0, 30.0+dy, 38.0, 17.0+dy, 29.0, 25.0+dy], s.hue)
+		}
+	} else if name=="brick"||name=="ingot" {
+		let d: f32 = name=="brick" ? 0.0 : 6.0
+		_body(t, s, [9.0, 35.0, 13.0+d, 25.0, 37.0, 12.0, 51.0-d, 16.0, 55.0, 35.0, 27.0, 52.0, 9.0, 46.0])
+		ui.flat(t, [13.0+d, 25.0, 37.0, 12.0, 51.0-d, 16.0, 27.0, 32.0], s.high)
+		ui.flat(t, [27.0, 32.0, 51.0-d, 16.0, 55.0, 35.0, 27.0, 52.0], s.dark)
+		ui.flat(t, [9.0, 35.0, 13.0+d, 25.0, 27.0, 32.0, 27.0, 52.0, 9.0, 46.0], s.hue)
+		if d>0.0 {
+			ui.flat(t, [18.0, 26.0, 37.0, 13.0, 30.0, 24.0], s.white)
+		} else {
+			ui.flat(t, [31.0, 31.0, 48.0, 21.0, 44.0, 32.0, 31.0, 41.0], s.low)
+		}
+	} else if name=="cloth" {
+		_body(t, s, [11.0, 31.0, 40.0, 11.0, 50.0, 13.0, 54.0, 23.0, 49.0, 30.0, 55.0, 36.0, 37.0, 53.0, 14.0, 48.0])
+		ui.flat(t, [18.0, 42.0, 51.0, 23.0, 49.0, 30.0, 27.0, 46.0], s.dark)
+		ui.flat(t, [25.0, 46.0, 54.0, 31.0, 54.0, 36.0, 36.0, 49.0], t.p.trim)
+		ui.oval(t, 20.0, 37.0, 11.0, 12.0, s.light, s.hue)
+		ui.oval(t, 20.0, 38.0, 8.0, 8.0, s.dark, s.low)
+		ui.oval(t, 19.0, 40.0, 5.0, 4.0, s.light, s.hue)
+	} else if name=="leather" {
+		_body(t, s, [23.0, 10.0, 32.0, 14.0, 41.0, 10.0, 53.0, 21.0, 46.0, 30.0, 53.0, 44.0, 43.0, 53.0, 32.0, 47.0, 21.0,
+			53.0, 11.0, 44.0, 18.0, 30.0, 11.0, 21.0])
+		ui.paint(t, [23.0, 16.0, 32.0, 20.0, 41.0, 16.0, 46.0, 22.0, 39.0, 31.0, 45.0, 44.0, 32.0, 40.0, 20.0, 45.0, 24.0, 30.0,
+			18.0, 23.0], s.hue, s.dark)
+		ui.flat(t, [23.0, 23.0, 32.0, 25.0, 27.0, 36.0], s.low)
+	} else if name=="rope" {
+		for y in _at([39.0, 32.0, 25.0]) {
+			ui.oval(t, 32.0, y, 23.0, 14.0, s.edge, s.dark)
+			ui.oval(t, 32.0, y, 21.0, 12.0, s.light, s.hue)
+			ui.oval(t, 32.0, y, 13.0, 6.0, s.dark, s.low)
+			for x in _at([18.0, 26.0, 34.0, 42.0]) { ui.flat(t, [x, y+5.0, x+5.0, y+10.0, x+2.0, y+11.0], s.dark) }
+		}
+		ui.paint(t, [18.0, 34.0, 24.0, 38.0, 15.0, 54.0, 9.0, 50.0], s.light, s.hue)
+	} else if name=="gear" {
+		let path: [f32] = []
+		for i in 0..32 {
+			let a = (f32(i)+0.5)*ui.PI/16.0
+			let r: f32 = i%4==0||i%4==3 ? 23.0 : 17.0
+			push(path, 32.0+r*math.cosf(a))
+			push(path, 32.0+r*math.sinf(a))
+		}
+		_body(t, s, path)
+		ui.oval(t, 32.0, 32.0, 12.0, 12.0, s.dark, s.white)
+		ui.oval(t, 32.0, 32.0, 9.0, 9.0, t.p.rim, s.dark)
+	} else if name=="battery" {
+		_body(t, s, [18.0, 15.0, 26.0, 15.0, 26.0, 9.0, 38.0, 9.0, 38.0, 15.0, 46.0, 15.0, 46.0, 54.0, 18.0, 54.0])
+		ui.box(t, 18.0, 16.0, 46.0, 22.0, 2.0, s.white, s.dark)
+		ui.box(t, 18.0, 48.0, 46.0, 54.0, 2.0, s.white, s.dark)
+		ui.flat(t, [32.0, 24.0, 40.0, 24.0, 34.0, 33.0, 40.0, 33.0, 27.0, 46.0, 30.0, 36.0, 24.0, 36.0], s.white)
+	} else if name=="chip" {
+		for i in _at([19.0, 27.0, 35.0, 43.0]) {
+			ui.box(t, i, 8.0, i+4.0, 56.0, 1.0, s.light, t.p.trim)
+			ui.box(t, 8.0, i, 56.0, i+4.0, 1.0, s.light, t.p.trim)
+		}
+		_body(t, s, [16.0, 16.0, 48.0, 16.0, 48.0, 48.0, 16.0, 48.0])
+		ui.box(t, 21.0, 21.0, 43.0, 43.0, 2.0, s.dark, s.light)
+		ui.box(t, 23.0, 23.0, 41.0, 41.0, 2.0, s.low, t.p.rim)
+		ui.oval(t, 27.0, 27.0, 2.0, 2.0, s.white, s.light)
+	} else if name=="fuel" {
+		_body(t, s, [12.0, 23.0, 18.0, 14.0, 26.0, 17.0, 31.0, 10.0, 48.0, 10.0, 52.0, 16.0, 52.0, 50.0, 16.0, 54.0])
+		ui.box(t, 31.0, 13.0, 48.0, 20.0, 3.0, s.dark, t.p.rim)
+		ui.flat(t, [11.0, 18.0, 17.0, 11.0, 26.0, 17.0, 19.0, 24.0], s.ink)
+		ui.flat(t, [22.0, 28.0, 28.0, 28.0, 46.0, 45.0, 40.0, 45.0], s.dark)
+		ui.flat(t, [22.0, 45.0, 40.0, 27.0, 46.0, 27.0, 28.0, 45.0], s.dark)
+	}
+}
+
+// Valuables and collectibles.
+fn _rare(t: ui.Tile, s: _Look, name: str) {
+	if name=="key" {
+		_body(t, s, [9.0, 47.0, 32.0, 25.0, 29.0, 18.0, 35.0, 11.0, 45.0, 10.0, 54.0, 20.0, 52.0, 30.0, 43.0, 35.0, 37.0, 32.0,
+			28.0, 41.0, 33.0, 46.0, 28.0, 51.0, 24.0, 46.0, 17.0, 54.0])
+		ui.oval(t, 42.0, 22.0, 11.0, 11.0, s.light, s.hue)
+		ui.oval(t, 42.0, 22.0, 7.0, 7.0, s.dark, s.low)
+		ui.diamond(t, 42.0, 22.0, 5.0, s.white, t.p.accent)
+		ui.flat(t, [10.0, 47.0, 33.0, 25.0, 35.0, 27.0, 13.0, 50.0], s.light)
+	} else if name=="crown" {
+		_body(t, s, [9.0, 17.0, 23.0, 28.0, 32.0, 11.0, 41.0, 28.0, 55.0, 17.0, 48.0, 49.0, 16.0, 49.0])
+		ui.box(t, 15.0, 41.0, 49.0, 49.0, 3.0, s.light, s.hue)
+		ui.diamond(t, 32.0, 31.0, 9.0, s.dark, s.light)
+		ui.diamond(t, 32.0, 31.0, 6.0, s.white, ui.rgb(0xe0163a))
+		for x in _at([18.0, 46.0]) { ui.diamond(t, x, 33.0, 3.0, s.white, t.p.accent) }
+	} else if name=="scroll" {
+		_body(t, s, [10.0, 39.0, 38.0, 11.0, 47.0, 11.0, 54.0, 21.0, 52.0, 29.0, 24.0, 54.0, 14.0, 52.0])
+		ui.oval(t, 20.0, 44.0, 10.0, 10.0, s.hue, s.light)
+		ui.oval(t, 20.0, 44.0, 7.0, 7.0, s.dark, s.hue)
+		ui.oval(t, 21.0, 46.0, 4.0, 4.0, s.light, s.hue)
+		ui.flat(t, [23.0, 26.0, 29.0, 20.0, 43.0, 36.0, 45.0, 53.0, 37.0, 47.0, 32.0, 54.0, 33.0, 36.0], ui.rgb(0xb61d36))
+		ui.oval(t, 35.0, 33.0, 7.0, 7.0, ui.rgb(0xff5448), ui.rgb(0x951233))
+	} else if name=="book" {
+		_body(t, s, [10.0, 44.0, 18.0, 12.0, 51.0, 12.0, 54.0, 20.0, 47.0, 53.0, 12.0, 52.0])
+		ui.flat(t, [12.0, 44.0, 45.0, 44.0, 52.0, 16.0, 46.0, 50.0, 12.0, 50.0], s.white)
+		ui.flat(t, [12.0, 44.0, 20.0, 13.0, 51.0, 13.0, 44.0, 44.0], s.hue)
+		ui.flat(t, [22.0, 46.0, 27.0, 46.0, 25.0, 56.0, 20.0, 55.0], ui.rgb(0xdc2931))
+		ui.diamond(t, 33.0, 28.0, 10.0, t.p.trim, s.light)
+		ui.diamond(t, 33.0, 28.0, 6.0, s.dark, s.hue)
+	} else if name=="pouch" {
+		_body(t, s, [19.0, 11.0, 31.0, 15.0, 45.0, 10.0, 40.0, 23.0, 49.0, 31.0, 54.0, 46.0, 44.0, 53.0, 19.0, 53.0, 10.0,
+			44.0, 15.0, 32.0, 24.0, 23.0])
+		ui.box(t, 19.0, 20.0, 45.0, 26.0, 3.0, t.p.trim, s.dark)
+		ui.flat(t, [20.0, 29.0, 26.0, 25.0, 21.0, 44.0, 16.0, 41.0], s.light)
+		ui.oval(t, 34.0, 39.0, 9.0, 9.0, ui.rgb(0xffea95), ui.rgb(0xf99522))
+		ui.diamond(t, 34.0, 39.0, 5.0, s.white, s.hue)
+	} else if name=="ticket" {
+		_body(t, s, [9.0, 26.0, 43.0, 11.0, 47.0, 19.0, 44.0, 23.0, 48.0, 28.0, 52.0, 26.0, 55.0, 36.0, 20.0, 52.0, 16.0, 44.0,
+			20.0, 39.0, 16.0, 34.0, 12.0, 35.0])
+		ui.flat(t, [16.0, 28.0, 40.0, 17.0, 47.0, 34.0, 23.0, 45.0], s.dark)
+		ui.flat(t, [19.0, 29.0, 39.0, 20.0, 44.0, 33.0, 24.0, 42.0], s.hue)
+		ui.diamond(t, 31.0, 31.0, 7.0, s.white, t.p.trim)
+	} else if name=="pearl" {
+		_body(t, s, [11.0, 38.0, 9.0, 23.0, 16.0, 16.0, 24.0, 15.0, 32.0, 10.0, 41.0, 15.0, 49.0, 16.0, 55.0, 26.0, 50.0, 38.0,
+			54.0, 44.0, 33.0, 54.0, 12.0, 46.0])
+		for x in _at([15.0, 24.0, 34.0, 44.0]) {
+			ui.flat(t, [x, 18.0, x+4.0, 17.0, 32.0, 42.0], s.hue)
+		}
+		ui.oval(t, 32.0, 42.0, 19.0, 6.0, s.low, s.dark)
+		ui.oval(t, 32.0, 35.0, 12.0, 12.0, s.white, s.hue)
+		if !s.solid { ui.oval(t, 28.0, 30.0, 4.0, 4.0, s.white, s.light) }
+	} else if name=="rune" {
+		_body(t, s, [10.0, 32.0, 16.0, 17.0, 32.0, 10.0, 48.0, 17.0, 54.0, 33.0, 45.0, 49.0, 29.0, 54.0, 14.0, 46.0])
+		ui.paint(t, [15.0, 32.0, 23.0, 18.0, 41.0, 18.0, 49.0, 32.0, 39.0, 46.0, 24.0, 46.0], s.low, t.p.rim)
+		ui.flat(t, [19.0, 32.0, 32.0, 20.0, 44.0, 32.0, 32.0, 44.0, 27.0, 39.0, 33.0, 39.0, 39.0, 32.0, 32.0, 26.0, 24.0, 34.0],
+			s.light)
+	} else if name=="feather" {
+		_body(t, s, [11.0, 53.0, 18.0, 41.0, 16.0, 28.0, 27.0, 17.0, 32.0, 21.0, 33.0, 14.0, 53.0, 9.0, 50.0, 26.0, 41.0, 29.0,
+			47.0, 32.0, 33.0, 42.0, 22.0, 43.0, 14.0, 55.0])
+		ui.flat(t, [18.0, 42.0, 44.0, 20.0, 34.0, 37.0, 43.0, 33.0, 31.0, 41.0], s.dark)
+		ui.flat(t, [11.0, 53.0, 27.0, 31.0, 48.0, 14.0, 26.0, 38.0], s.white)
+	} else if name=="orb" {
+		ui.oval(t, 32.0, 32.0, 24.0, 24.0, s.edge, t.p.rim)
+		ui.oval(t, 32.0, 32.0, 21.0, 21.0, s.hue, s.dark)
+		ui.oval(t, 32.0, 32.0, 16.0, 16.0, s.low, s.light)
+		ui.oval(t, 34.0, 30.0, 12.0, 12.0, s.dark, s.hue)
+		ui.diamond(t, 31.0, 32.0, 9.0, s.light, s.white)
+		if !s.solid { ui.oval(t, 22.0, 20.0, 6.0, 4.0, s.white, s.light) }
+	}
+}
+
+// tick, close, plus, minus, back, next, play, pause, menu; a dot for any other. 128 by 128 pixels.
+fn sign(name: str, c: pictures.Color) -> [u8]! {
+	let t = ui.tile(ui.named("modern")?, 64, 64, 2)
+	match name {
+		"tick" => ui.flat(t, [5.0, 34.0, 13.0, 26.0, 26.0, 39.0, 51.0, 12.0, 59.0, 20.0, 26.0, 54.0], c)
+		"close" => {
+			ui.flat(t, [12.0, 18.0, 18.0, 12.0, 52.0, 46.0, 46.0, 52.0], c)
+			ui.flat(t, [12.0, 46.0, 46.0, 12.0, 52.0, 18.0, 18.0, 52.0], c)
+		}
+		"minus" => ui.box(t, 9.0, 28.0, 55.0, 36.0, 3.0, c, c)
+		"plus" => {
+			ui.box(t, 9.0, 28.0, 55.0, 36.0, 3.0, c, c)
+			ui.box(t, 28.0, 9.0, 36.0, 55.0, 3.0, c, c)
+		}
+		"back" => ui.flat(t, [39.0, 8.0, 46.0, 15.0, 29.0, 32.0, 46.0, 49.0, 39.0, 56.0, 15.0, 32.0], c)
+		"next" => ui.flat(t, [25.0, 8.0, 18.0, 15.0, 35.0, 32.0, 18.0, 49.0, 25.0, 56.0, 49.0, 32.0], c)
+		"play" => ui.flat(t, [16.0, 8.0, 55.0, 32.0, 16.0, 56.0], c)
+		"pause" => {
+			ui.box(t, 14.0, 11.0, 26.0, 53.0, 3.0, c, c)
+			ui.box(t, 38.0, 11.0, 50.0, 53.0, 3.0, c, c)
+		}
+		"menu" => {
+			for y in _at([13.0, 28.0, 43.0]) { ui.box(t, 9.0, y, 55.0, y+8.0, 3.0, c, c) }
+		}
+		_ => ui.oval(t, 32.0, 32.0, 28.0, 28.0, c, c)
+	}
+	return ui.finished(t, 2)
+}
+
+test "each resource has a picture in each look" {
+	for look in ["modern", "flat", "candy", "pixel", "relic", "neon"] {
+		for resource in 0..count() {
+			let t = ui.tile(ui.named(look)?, 64, 64, 1)
+			draw(t, resource)
+			assert ui.finished(t, 1)[(34*64+32)*4+3]==255
+		}
+	}
+}
