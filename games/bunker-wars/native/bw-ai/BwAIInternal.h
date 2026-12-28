@@ -36,7 +36,9 @@ struct BwAI::Ctx {
     bool built = false;
     BwWorld& world();
     std::unique_ptr<BwRows> rows_;   // what of it goes to the Fledge code (BwAIFledge.h)
-    const BwRows& rows();                    // as it is now
+    bool rowsNow_ = false;                   // false: the player's own commands have changed points since
+    const BwRows& rows() { return rowsToFill(); }   // as it is now
+    BwRows& rowsToFill();
     uint8_t me() const { return ai.player_; }
     // ---- relations and routes (AIBase / AI6Shared)
     bool neutral(uint8_t p) const { return p == 0; }
@@ -79,7 +81,7 @@ struct BwImpl {
     // BwAISkills.cpp
     static void initCasters(Ctx& c);
     static void skills(Ctx& c);
-    static void prepareToSend(Ctx& c, int from, int to, int count);
+    static void prepareToSend(Ctx& c, int from, int to);
     // BwAIScript.cpp
     static void initDebut(Ctx& c);
     static bool debut(Ctx& c);                                     // true: the debut played this tick

@@ -89,15 +89,16 @@ FL_STATIC_ASSERT(offsetof(BwPlan, house_cost) == 32);
 FL_STATIC_ASSERT(offsetof(BwPlan, tower_cost) == 36);
 FL_STATIC_ASSERT(offsetof(BwPlan, smithy_cost) == 40);
 FL_STATIC_ASSERT(offsetof(BwPlan, smithies) == 44);
-typedef struct BwGun__10 { Fix x; Fix z; Fix range; Fix cooldown; int32_t shoots; int32_t spare; } BwGun__10; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(BwGun__10) == 40);
+typedef struct BwGun__10 { Fix x; Fix height; Fix z; Fix range; Fix cooldown; int32_t shoots; int32_t spare; } BwGun__10; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BwGun__10) == 48);
 FL_STATIC_ASSERT(FL_ALIGNOF(BwGun__10) == 8);
 FL_STATIC_ASSERT(offsetof(BwGun__10, x) == 0);
-FL_STATIC_ASSERT(offsetof(BwGun__10, z) == 8);
-FL_STATIC_ASSERT(offsetof(BwGun__10, range) == 16);
-FL_STATIC_ASSERT(offsetof(BwGun__10, cooldown) == 24);
-FL_STATIC_ASSERT(offsetof(BwGun__10, shoots) == 32);
-FL_STATIC_ASSERT(offsetof(BwGun__10, spare) == 36);
+FL_STATIC_ASSERT(offsetof(BwGun__10, height) == 8);
+FL_STATIC_ASSERT(offsetof(BwGun__10, z) == 16);
+FL_STATIC_ASSERT(offsetof(BwGun__10, range) == 24);
+FL_STATIC_ASSERT(offsetof(BwGun__10, cooldown) == 32);
+FL_STATIC_ASSERT(offsetof(BwGun__10, shoots) == 40);
+FL_STATIC_ASSERT(offsetof(BwGun__10, spare) == 44);
 typedef struct BwSide__11 { Fix damage; Fix speed; Fix morale; int32_t alive; int32_t neutral; int32_t team; int32_t units; int32_t room; int32_t smithies; int32_t morale_level; int32_t unit; } BwSide__11; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(BwSide__11) == 56);
 FL_STATIC_ASSERT(FL_ALIGNOF(BwSide__11) == 8);
@@ -218,15 +219,16 @@ FL_STATIC_ASSERT(offsetof(BwSpot__19, units) == 48);
 FL_STATIC_ASSERT(offsetof(BwSpot__19, room) == 52);
 FL_STATIC_ASSERT(offsetof(BwSpot__19, leaving) == 56);
 FL_STATIC_ASSERT(offsetof(BwSpot__19, on_screen) == 60);
-typedef struct BwGun__20 { Float x; Float z; Float range; Float cooldown; int32_t shoots; int32_t spare; } BwGun__20; /* fields: largest first, as Fledge keeps them */
-FL_STATIC_ASSERT(sizeof(BwGun__20) == 40);
+typedef struct BwGun__20 { Float x; Float height; Float z; Float range; Float cooldown; int32_t shoots; int32_t spare; } BwGun__20; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BwGun__20) == 48);
 FL_STATIC_ASSERT(FL_ALIGNOF(BwGun__20) == 8);
 FL_STATIC_ASSERT(offsetof(BwGun__20, x) == 0);
-FL_STATIC_ASSERT(offsetof(BwGun__20, z) == 8);
-FL_STATIC_ASSERT(offsetof(BwGun__20, range) == 16);
-FL_STATIC_ASSERT(offsetof(BwGun__20, cooldown) == 24);
-FL_STATIC_ASSERT(offsetof(BwGun__20, shoots) == 32);
-FL_STATIC_ASSERT(offsetof(BwGun__20, spare) == 36);
+FL_STATIC_ASSERT(offsetof(BwGun__20, height) == 8);
+FL_STATIC_ASSERT(offsetof(BwGun__20, z) == 16);
+FL_STATIC_ASSERT(offsetof(BwGun__20, range) == 24);
+FL_STATIC_ASSERT(offsetof(BwGun__20, cooldown) == 32);
+FL_STATIC_ASSERT(offsetof(BwGun__20, shoots) == 40);
+FL_STATIC_ASSERT(offsetof(BwGun__20, spare) == 44);
 typedef struct BwSide__21 { Float damage; Float speed; Float morale; int32_t alive; int32_t neutral; int32_t team; int32_t units; int32_t room; int32_t smithies; int32_t morale_level; int32_t unit; } BwSide__21; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(BwSide__21) == 56);
 FL_STATIC_ASSERT(FL_ALIGNOF(BwSide__21) == 8);
@@ -426,6 +428,66 @@ FL_STATIC_ASSERT(offsetof(BwPlanner__34, picked) == 96);
 FL_STATIC_ASSERT(offsetof(BwPlanner__34, helps) == 100);
 FL_STATIC_ASSERT(offsetof(BwPlanner__34, converts) == 104);
 FL_STATIC_ASSERT(offsetof(BwPlanner__34, denied) == 108);
+typedef struct BwAim__35 { Fix x; Fix height; Fix z; int32_t point; int32_t other; } BwAim__35; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BwAim__35) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(BwAim__35) == 8);
+FL_STATIC_ASSERT(offsetof(BwAim__35, x) == 0);
+FL_STATIC_ASSERT(offsetof(BwAim__35, height) == 8);
+FL_STATIC_ASSERT(offsetof(BwAim__35, z) == 16);
+FL_STATIC_ASSERT(offsetof(BwAim__35, point) == 24);
+FL_STATIC_ASSERT(offsetof(BwAim__35, other) == 28);
+typedef struct BwSpell__36 { Fix range; Fix duration; Fix percent; Fix amount; Fix cast_time; Fix tower_range; Fix map_width; Fix map_height; Fix view_x; Fix view_z; Fix view_width; Fix view_height; Fix luck_x; Fix luck_z; int32_t skill; int32_t levels; int32_t role; int32_t level; int32_t most_morale; } BwSpell__36; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BwSpell__36) == 136);
+FL_STATIC_ASSERT(FL_ALIGNOF(BwSpell__36) == 8);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, range) == 0);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, duration) == 8);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, percent) == 16);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, amount) == 24);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, cast_time) == 32);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, tower_range) == 40);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, map_width) == 48);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, map_height) == 56);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, view_x) == 64);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, view_z) == 72);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, view_width) == 80);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, view_height) == 88);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, luck_x) == 96);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, luck_z) == 104);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, skill) == 112);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, levels) == 116);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, role) == 120);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, level) == 124);
+FL_STATIC_ASSERT(offsetof(BwSpell__36, most_morale) == 128);
+typedef struct BwAim__37 { Float x; Float height; Float z; int32_t point; int32_t other; } BwAim__37; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BwAim__37) == 32);
+FL_STATIC_ASSERT(FL_ALIGNOF(BwAim__37) == 8);
+FL_STATIC_ASSERT(offsetof(BwAim__37, x) == 0);
+FL_STATIC_ASSERT(offsetof(BwAim__37, height) == 8);
+FL_STATIC_ASSERT(offsetof(BwAim__37, z) == 16);
+FL_STATIC_ASSERT(offsetof(BwAim__37, point) == 24);
+FL_STATIC_ASSERT(offsetof(BwAim__37, other) == 28);
+typedef struct BwSpell__38 { Float range; Float duration; Float percent; Float amount; Float cast_time; Float tower_range; Float map_width; Float map_height; Float view_x; Float view_z; Float view_width; Float view_height; Float luck_x; Float luck_z; int32_t skill; int32_t levels; int32_t role; int32_t level; int32_t most_morale; } BwSpell__38; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(BwSpell__38) == 136);
+FL_STATIC_ASSERT(FL_ALIGNOF(BwSpell__38) == 8);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, range) == 0);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, duration) == 8);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, percent) == 16);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, amount) == 24);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, cast_time) == 32);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, tower_range) == 40);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, map_width) == 48);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, map_height) == 56);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, view_x) == 64);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, view_z) == 72);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, view_width) == 80);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, view_height) == 88);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, luck_x) == 96);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, luck_z) == 104);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, skill) == 112);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, levels) == 116);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, role) == 120);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, level) == 124);
+FL_STATIC_ASSERT(offsetof(BwSpell__38, most_morale) == 128);
 #ifndef FL_TYPE_fl_arr_BwState__7
 #define FL_TYPE_fl_arr_BwState__7
 typedef struct { BwState__7 *ptr; int64_t len; } fl_arr_BwState__7;
@@ -566,6 +628,16 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BwOutlook__32) == FL_ALIGNOF(int64_t));
 typedef struct { BwErrand__33 *ptr; int64_t len; } fl_arr_BwErrand__33;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BwErrand__33) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_BwAim__35
+#define FL_TYPE_fl_arr_BwAim__35
+typedef struct { BwAim__35 *ptr; int64_t len; } fl_arr_BwAim__35;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BwAim__35) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_BwAim__37
+#define FL_TYPE_fl_arr_BwAim__37
+typedef struct { BwAim__37 *ptr; int64_t len; } fl_arr_BwAim__37;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_BwAim__37) == FL_ALIGNOF(int64_t));
+#endif
 
 /* the library: nemi_bunker_wars_fdg_init is optional (the first call does it); see spec/export.md */
 #define FLEDGE_NEMI_BUNKER_WARS_FDG_ABI_VERSION 1u
@@ -609,6 +681,18 @@ fl_arr_int nemi_bw_clusters_float(BwScene__18 s, fl_arr_BwSpot__19 spots, fl_arr
 fl_arr_BwErrand__33 nemi_bw_plan_float(BwScene__18 s, fl_arr_BwSpot__19 spots, fl_arr_BwPlan plans, fl_arr_BwGun__20 guns, fl_arr_BwSide__21 sides, fl_arr_BwMarch__22 marches, fl_arr_u8 allied, fl_arr_Float length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__23 corners, fl_arr_int cover, fl_arr_int beside, BwPlanner__34 m, int32_t job, fl_arr_BwScan__31 scans, fl_arr_BwOutlook__32 outlook, fl_arr_int clusters, fl_arr_int reserved, fl_arr_int tasked, fl_arr_int sources, fl_arr_int targets, fl_arr_int ignore, fl_arr_int tally);
 /* the result lives until the call after next on this thread: copy it, or call nemi_bunker_wars_fdg_keep() to keep it until nemi_bunker_wars_fdg_thread_end() */
 fl_arr_int nemi_bw_build_float(BwScene__18 s, fl_arr_BwSpot__19 spots, fl_arr_BwPlan plans, fl_arr_BwGun__20 guns, fl_arr_BwSide__21 sides, fl_arr_BwMarch__22 marches, fl_arr_u8 allied, fl_arr_Float length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__23 corners, fl_arr_int cover, fl_arr_int beside, BwPlanner__34 m, fl_arr_BwScan__31 scans, fl_arr_BwOutlook__32 outlook, fl_arr_int reserved);
+/* the result lives until the call after next on this thread: copy it, or call nemi_bunker_wars_fdg_keep() to keep it until nemi_bunker_wars_fdg_thread_end() */
+fl_arr_BwAim__35 nemi_bw_aim(BwScene__8 s, fl_arr_BwSpot__9 spots, fl_arr_BwPlan plans, fl_arr_BwGun__10 guns, fl_arr_BwSide__11 sides, fl_arr_BwMarch__12 marches, fl_arr_u8 allied, fl_arr_Fix length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__13 corners, fl_arr_int cover, fl_arr_int beside, BwSpell__36 spell, fl_arr_BwState__7 states, fl_arr_BwTimes__14 times, fl_arr_Flat__13 units, fl_arr_int first, fl_arr_int charms, fl_arr_int marks, fl_arr_Fix memory, fl_arr_int drawn);
+int32_t nemi_bw_clicked(BwScene__8 s, fl_arr_BwSpot__9 spots, fl_arr_BwPlan plans, fl_arr_BwGun__10 guns, fl_arr_BwSide__11 sides, fl_arr_BwMarch__12 marches, fl_arr_u8 allied, fl_arr_Fix length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__13 corners, fl_arr_int cover, fl_arr_int beside, Fix x, Fix z);
+void nemi_bw_started(BwScene__8 s, fl_arr_BwSpot__9 spots, fl_arr_BwPlan plans, fl_arr_BwGun__10 guns, fl_arr_BwSide__11 sides, fl_arr_BwMarch__12 marches, fl_arr_u8 allied, fl_arr_Fix length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__13 corners, fl_arr_int cover, fl_arr_int beside, int32_t skill, int32_t last, fl_arr_int best);
+bool nemi_bw_worth_a_gun(BwScene__8 s, fl_arr_BwSpot__9 spots, fl_arr_BwPlan plans, fl_arr_BwGun__10 guns, fl_arr_BwSide__11 sides, fl_arr_BwMarch__12 marches, fl_arr_u8 allied, fl_arr_Fix length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__13 corners, fl_arr_int cover, fl_arr_int beside, int32_t from, int32_t to);
+int32_t nemi_bw_lead_away(BwScene__8 s, fl_arr_BwSpot__9 spots, fl_arr_BwPlan plans, fl_arr_BwGun__10 guns, fl_arr_BwSide__11 sides, fl_arr_BwMarch__12 marches, fl_arr_u8 allied, fl_arr_Fix length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__13 corners, fl_arr_int cover, fl_arr_int beside, fl_arr_Fix geometry, int32_t from, int32_t owner, int32_t count, Fix far);
+/* the result lives until the call after next on this thread: copy it, or call nemi_bunker_wars_fdg_keep() to keep it until nemi_bunker_wars_fdg_thread_end() */
+fl_arr_BwAim__37 nemi_bw_aim_float(BwScene__18 s, fl_arr_BwSpot__19 spots, fl_arr_BwPlan plans, fl_arr_BwGun__20 guns, fl_arr_BwSide__21 sides, fl_arr_BwMarch__22 marches, fl_arr_u8 allied, fl_arr_Float length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__23 corners, fl_arr_int cover, fl_arr_int beside, BwSpell__38 spell, fl_arr_BwState__17 states, fl_arr_BwTimes__24 times, fl_arr_Flat__23 units, fl_arr_int first, fl_arr_int charms, fl_arr_int marks, fl_arr_Float memory, fl_arr_int drawn);
+int32_t nemi_bw_clicked_float(BwScene__18 s, fl_arr_BwSpot__19 spots, fl_arr_BwPlan plans, fl_arr_BwGun__20 guns, fl_arr_BwSide__21 sides, fl_arr_BwMarch__22 marches, fl_arr_u8 allied, fl_arr_Float length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__23 corners, fl_arr_int cover, fl_arr_int beside, Float x, Float z);
+void nemi_bw_started_float(BwScene__18 s, fl_arr_BwSpot__19 spots, fl_arr_BwPlan plans, fl_arr_BwGun__20 guns, fl_arr_BwSide__21 sides, fl_arr_BwMarch__22 marches, fl_arr_u8 allied, fl_arr_Float length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__23 corners, fl_arr_int cover, fl_arr_int beside, int32_t skill, int32_t last, fl_arr_int best);
+bool nemi_bw_worth_a_gun_float(BwScene__18 s, fl_arr_BwSpot__19 spots, fl_arr_BwPlan plans, fl_arr_BwGun__20 guns, fl_arr_BwSide__21 sides, fl_arr_BwMarch__22 marches, fl_arr_u8 allied, fl_arr_Float length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__23 corners, fl_arr_int cover, fl_arr_int beside, int32_t from, int32_t to);
+int32_t nemi_bw_lead_away_float(BwScene__18 s, fl_arr_BwSpot__19 spots, fl_arr_BwPlan plans, fl_arr_BwGun__20 guns, fl_arr_BwSide__21 sides, fl_arr_BwMarch__22 marches, fl_arr_u8 allied, fl_arr_Float length, fl_arr_u8 open, fl_arr_int at, fl_arr_Flat__23 corners, fl_arr_int cover, fl_arr_int beside, fl_arr_Float geometry, int32_t from, int32_t owner, int32_t count, Float far);
 
 #ifdef __cplusplus
 }
