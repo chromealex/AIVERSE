@@ -14,6 +14,8 @@ namespace nemi::spectra::gpu_program {
 inline constexpr uint32_t kMaxStatements = 64;
 inline constexpr uint32_t kMaxInstructions = 512;
 inline constexpr uint32_t kAbiVersion = 1;
+// Of particle_program.fdg: the operation that reads a field, and the first of the eight own and the eight given fields.
+inline constexpr uint32_t kRead = 1, kAttribute0 = 16, kParam0 = 24;
 
 // Four-byte enum values make the payload independent of C++ enum layout.
 // The consumer MUST validate abiVersion before binding any GPU buffer.
@@ -64,7 +66,6 @@ inline bool prepareForMetal(const Json& json,Payload& output,std::string& reason
         const size_t s=6+4*size_t(i);
         output.statements[i]={i>=at(1)?1u:0u,at(s),at(s+1),at(s+2),at(s+3)};
     }
-    constexpr uint32_t kRead=1,kParam0=24;
     for(uint32_t i=0;i<output.instructionCount;++i) {
         const size_t s=code+3*size_t(i);
         output.instructions[i]={at(s),at(s+1),packed[s+2]};
