@@ -3,7 +3,7 @@
 
   voxel_tank.vox   MagicaVoxel scene: "Hull" + "Turret" (group: "TurretBody", "Barrel"), own RGBA
                    palette, team-colour stripes in the team slots (colour indices 248..255, see
-                   engine/render/ModelVox.cpp), emissive headlights (MATL _emit). Faces +Z in the
+                   engine/fledge/model_vox.fdg), emissive headlights (MATL _emit). Faces +Z in the
                    engine (MagicaVoxel front = -Y).
   --vxl DIR        also writes voxel_tank.vxl + voxel_tank.hva (Westwood format: sections Body,
                    Turret, Barrel; remap colours 16..31 as team stripes; 8 HVA frames turning the

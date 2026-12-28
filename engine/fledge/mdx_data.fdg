@@ -1,0 +1,138 @@
+// What the readers of .mdx (mdx_file) and .mdl (mdx_text) find in models of Warcraft III, with the axes of that game. model_mdx makes
+// a model of it.
+use math
+
+struct Track {
+	join: int // 0 steps, 1 straight, 2 Hermite, 3 Bezier
+	global: int // the sequence that it follows, or -1
+	parts: int // numbers of a key
+	frames: [int]
+	values: [f32]
+	before: [f32] // tangents or controls
+	after: [f32]
+}
+
+struct Sequence {
+	name: str
+	from: int // milliseconds
+	to: int
+	once: bool
+}
+
+struct Texture {
+	file: str
+	replaceable: long
+	flags: int // 1, 2: repeats across, along
+}
+
+struct Layer {
+	filter: int
+	shading: int
+	texture: int
+	alpha: f32
+	textures: [int] // version 1100: colour, normals, ORM, glow, team, mirror
+}
+
+struct Mat {
+	shader: str
+	layers: [Layer]
+}
+
+struct Geoset {
+	places: [vec3]
+	normals: [vec3]
+	uvs: [vec2]
+	tangents: [vec4]
+	corners: [int]
+	group: [int] // of each vertex
+	sizes: [long] // of the groups
+	bones: [int] // of all groups, by number of the object
+	skin: str // 4 bones and 4 weights of each vertex
+	material: int
+	level: int
+}
+
+struct Visibility {
+	alpha: f32
+	geoset: int
+	track: Track
+}
+
+struct Object {
+	name: str
+	id: int
+	parent: int
+	flags: int
+	places: Track
+	turns: Track
+	sizes: Track
+}
+
+struct Source {
+	version: long
+	sequences: [Sequence]
+	globals: [int]
+	textures: [Texture]
+	materials: [Mat]
+	geosets: [Geoset]
+	visibility: [Visibility]
+	objects: [Object]
+	pivots: [vec3]
+	emitters: bool
+	other_faces: bool
+}
+
+fn source() -> Source {
+	return Source { version: 800, sequences: [], globals: [], textures: [], materials: [], geosets: [], visibility: [], objects: [], pivots: [],
+		emitters: false, other_faces: false }
+}
+
+fn track(parts: int) -> Track {
+	return Track { join: 1, global: -1, parts: parts, frames: [], values: [], before: [], after: [] }
+}
+
+fn layer() -> Layer {
+	return Layer { filter: 0, shading: 0, texture: -1, alpha: 1.0, textures: [] }
+}
+
+fn geoset() -> Geoset {
+	return Geoset { places: [], normals: [], uvs: [], tangents: [], corners: [], group: [], sizes: [], bones: [], skin: "", material: 0, level: 0 }
+}
+
+fn object(name: str) -> Object {
+	return Object { name: name, id: -1, parent: -1, flags: 0, places: track(3), turns: track(4), sizes: track(3) }
+}
+
+// Adds faces of the corners `from` to `to` as triangles: 4 triangles, 5 a strip, 6 a fan. The game uses no others.
+fn add_faces(s: Source, g: Geoset, kind: int, corners: [int], from, to: int) {
+	if kind==4 {
+		for i in from..from+max(0, to-from)/3*3 { push(g.corners, corners[i]) }
+	} else if kind==5 {
+		for i in from..to-2 {
+			let odd = (i-from)&1
+			push(g.corners, corners[i+odd])
+			push(g.corners, corners[i+1-odd])
+			push(g.corners, corners[i+2])
+		}
+	} else if kind==6 {
+		for i in from+1..to-1 {
+			push(g.corners, corners[from])
+			push(g.corners, corners[i])
+			push(g.corners, corners[i+1])
+		}
+	} else {
+		s.other_faces = true
+	}
+}
+
+// Whole numbers that files keep as floats.
+fn whole(v: f32) -> int {
+	let d = f64(v)
+	return d>=-2147483648.0&&d<2147483648.0 ? int(d) : -2147483647-1
+}
+
+fn nearest(v: f32) -> int {
+	if abs(v)>=9000000000000000000.0 { return 0 }
+	let r = long(math.round(f64(v)))
+	return unchecked(int(r))
+}

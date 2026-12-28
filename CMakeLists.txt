@@ -1681,9 +1681,8 @@ endif()
 option(NEMI_LEGACY_MODELS "Runtime BSP, VOX/VXL, PLY/STL, 3DS, DAE, MDX/MDL, 3DO and W3D import" ON)
 if(NEMI_LEGACY_MODELS)
     target_sources(nemi_models PRIVATE
-        engine/render/ModelVox.cpp engine/render/ModelBsp.cpp engine/render/ModelDae.cpp
-        engine/render/ModelMdx.cpp engine/render/ModelMdl.cpp
-        engine/render/Model3do.cpp engine/render/ModelW3d.cpp)
+        engine/render/ModelBsp.cpp engine/render/ModelDae.cpp
+        engine/render/ModelW3d.cpp)
 else()
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_LEGACY_MODELS=1)
 endif()

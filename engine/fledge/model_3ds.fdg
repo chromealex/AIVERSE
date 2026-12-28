@@ -456,7 +456,7 @@ fn _mesh(r: _Reader, o: _Object, m: mat4) -> int {
 	}
 	let order = range(0, count)
 	sort_by(order, f => materials[f])
-	let mesh = model_draft.Mesh { name: o.name, parts: [] }
+	let mesh = model_draft.Mesh { name: o.name, parts: [], joints: [] }
 	let heads: [int] = array(len(o.places), -1) // vertices already made for a place, the last first
 	let others: [int] = []
 	let groups: [int] = [] // for each vertex the groups of its face
@@ -596,7 +596,7 @@ fn _clip(r: _Reader, start: f32) {
 			let k = part==0 ? n.places : part==1 ? n.turns : n.sizes
 			if len(k.frames)<2 { continue }
 			let path = part==0 ? model_draft.Path.Place : part==1 ? model_draft.Path.Turn : model_draft.Path.Size
-			let c = model_draft.Channel { node: i+1, path: path, times: [], values: k.values }
+			let c = model_draft.Channel { node: i+1, path: path, join: model_draft.Join.Lines, times: [], values: k.values }
 			var time: f32 = 0.0
 			for f in k.frames {
 				time = max(max(0.0, (f-start)/30.0), time)

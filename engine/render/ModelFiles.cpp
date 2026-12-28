@@ -3,6 +3,7 @@
 #include "Model.h"
 #include "ModelInterchange.h"
 #include "engine/fledge/Call.h"
+#include <cstring>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -23,7 +24,7 @@ struct Taker {
     Model& m;
     interchange::TextureLoader near{path, interchange::dirOf(path), read, warnings, m, {}};
     std::map<std::string, int> exact{};
-    std::string file{};
+    std::string file{}; // the last one that was read, or pixels
     std::exception_ptr error{};
 
     void warn(std::string_view text) {
@@ -48,6 +49,32 @@ struct Taker {
         return number;
     }
 
+    int keep(Image image) {
+        m.images.push_back(std::move(image));
+        return int(m.images.size()) - 1;
+    }
+    // The last file that was read, as a picture.
+    int decode(std::string name, bool repeat) {
+        Image image;
+        image.name = std::move(name);
+        if (!decodeImage(file, image)) return -1;
+        image.repeat = repeat;
+        return keep(std::move(image));
+    }
+    const std::string& pixels(int of) {
+        const auto& from = m.images.at(size_t(of)).rgba;
+        return file.assign(from.begin(), from.end());
+    }
+    int draw(std::string name, int width, bool repeat, std::string_view pixels) {
+        Image image;
+        image.name = std::move(name);
+        image.width = width;
+        image.height = width > 0 ? int(pixels.size() / 4 / size_t(width)) : 0;
+        image.repeat = repeat;
+        image.rgba.assign(pixels.begin(), pixels.end());
+        return keep(std::move(image));
+    }
+
     void part(const DraftPart& p) {
         Primitive out;
         out.firstIndex = uint32_t(p.first_index);
@@ -63,6 +90,7 @@ struct Taker {
         out.name = text(name);
         out.parent = n.parent;
         out.mesh = n.mesh;
+        out.skin = n.skin;
         out.t = {n.x, n.y, n.z};
         out.r = {n.qx, n.qy, n.qz, n.qw};
         out.s = {n.sx, n.sy, n.sz};
@@ -76,20 +104,37 @@ struct Taker {
         out.metallic = from.metal;
         out.roughness = from.rough;
         out.emissive = {from.glow_red, from.glow_green, from.glow_blue};
+        out.emissiveStrength = from.glow_strength;
+        out.team = TeamMode(from.team);
         out.alpha = AlphaMode(from.blend);
+        out.alphaCutoff = from.cutoff;
         out.doubleSided = from.both_sides;
+        if (from.unlit) out.shading = ShadingModel::Unlit;
+        out.castShadow = from.shadow;
+        out.vertexColors = from.vertex_colours;
         out.baseTex = from.picture;
         out.normalTex = from.normals;
         out.emissiveTex = from.glow_picture;
+        out.mrTex = from.metal_picture;
+        out.occlusionTex = from.occlusion_picture;
+        out.teamTex = from.team_picture;
         out.uvOffset = {from.u, from.v};
         out.uvScale = {from.u_size, from.v_size};
         m.materials.push_back(std::move(out));
+    }
+
+    void joint(const DraftJoint& j) {
+        static_assert(sizeof j == 4 + sizeof(mat4));
+        Skin& skin = m.skins.back();
+        skin.joints.push_back(j.node);
+        std::memcpy(skin.inverseBind.emplace_back().m, &j.ax, sizeof(mat4));
     }
 
     void channel(const DraftChannel& c) {
         AnimChannel out;
         out.node = c.node;
         out.path = AnimChannel::Path(c.path);
+        out.interp = AnimChannel::Interp(c.join);
         out.comps = out.path == AnimChannel::Rotation ? 4 : 3;
         times = size_t(c.times);
         out.times.reserve(times);
@@ -134,10 +179,25 @@ std::unique_ptr<Model> load(Reader reader, const std::string& path, const std::s
             given(bytes), given(path), function<[](Taker& t, fl_str s) { t.warn(text(s)); }>(taker),
             function<[](Taker& t, fl_str s, bool only) { return int32_t(t.picture(text(s), only)); }>(taker),
             function<[](Taker& t, fl_str s) { return bool(t.read(text(s), t.file)); }>(taker),
-            function<[](Taker& t) { return given(t.file); }>(taker), function<[](Taker& t, int32_t i) { t.m.indices.push_back(uint32_t(i)); }>(taker),
+            function<[](Taker& t) { return given(t.file); }>(taker),
+            function<[](Taker& t, fl_str s, bool repeat) { return int32_t(t.decode(text(s), repeat)); }>(taker),
+            function<[](Taker& t, int32_t of) { return int32_t(t.m.images.at(size_t(of)).width); }>(taker),
+            function<[](Taker& t, int32_t of) { return given(t.pixels(of)); }>(taker),
+            function<[](Taker& t, int32_t of, fl_str pixels) {
+                const std::string to = text(pixels);
+                t.m.images.at(size_t(of)).rgba.assign(to.begin(), to.end());
+            }>(taker),
+            function<[](Taker& t, fl_str s, int32_t width, bool repeat, fl_str pixels) {
+                return int32_t(t.draw(text(s), width, repeat, text(pixels)));
+            }>(taker),
+            function<[](Taker& t, int32_t i) { t.m.indices.push_back(uint32_t(i)); }>(taker),
             function<[](Taker& t, fl_str s) { t.m.meshes.emplace_back().name = text(s); }>(taker),
-            function<[](Taker& t, DraftPart p) { t.part(p); }>(taker), function<[](Taker& t, DraftNode n, fl_str s) { t.node(n, s); }>(taker),
+            function<[](Taker& t, DraftPart p) { t.part(p); }>(taker),
+            function<[](Taker& t, int32_t j) { t.m.meshes.back().primitives.back().jointPalette.push_back(uint16_t(j)); }>(taker),
+            function<[](Taker& t, DraftNode n, fl_str s) { t.node(n, s); }>(taker),
             function<[](Taker& t, DraftMaterial m, fl_str s) { t.material(m, s); }>(taker),
+            function<[](Taker& t, fl_str s) { t.m.skins.emplace_back().name = text(s); }>(taker),
+            function<[](Taker& t, DraftJoint j) { t.joint(j); }>(taker),
             function<[](Taker& t, float length, fl_str s) {
                 auto& clip = t.m.clips.emplace_back();
                 clip.name = text(s);
@@ -164,6 +224,15 @@ std::unique_ptr<Model> loadObj(const std::string& path, const std::string& bytes
 #endif
 
 #if !defined(NEMI_NO_LEGACY_MODELS)
+std::unique_ptr<Model> load3do(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(nemi_fdg_model_3do, path, bytes, read, warnings);
+}
+std::unique_ptr<Model> loadMdl(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(nemi_fdg_model_mdl, path, bytes, read, warnings);
+}
+std::unique_ptr<Model> loadMdx(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(nemi_fdg_model_mdx, path, bytes, read, warnings);
+}
 std::unique_ptr<Model> loadPly(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
     return load(nemi_fdg_model_ply, path, bytes, read, warnings);
 }
@@ -172,6 +241,12 @@ std::unique_ptr<Model> loadStl(const std::string& path, const std::string& bytes
 }
 std::unique_ptr<Model> load3ds(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
     return load(nemi_fdg_model_3ds, path, bytes, read, warnings);
+}
+std::unique_ptr<Model> loadVox(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(nemi_fdg_model_vox, path, bytes, read, warnings);
+}
+std::unique_ptr<Model> loadVxl(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(nemi_fdg_model_vxl, path, bytes, read, warnings);
 }
 #endif
 

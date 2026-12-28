@@ -7,6 +7,7 @@ Code: `render`, `gfx`, `fx`, `view`, `ui`, `compute` and what is left of the sha
 | Textures in blocks (ETC2, EAC, BC1 to BC5, BC7) and their files: KTX2, DDS, BLP with its JPEG | `texture_blocks.fdg`, `texture_files.fdg`, `texture_blp.fdg` | `engine/render/TextureCodec.cpp`, `ImageDds.cpp`, `ImageBlp.cpp` |
 | Pictures packed in BC1, BC3, BC4 and BC5, smaller levels, DDS files of them | `texture_pack.fdg` | the code in `engine/render/TextureBcEncode.h` |
 | Files of models: OBJ with its materials, PLY, STL, 3DS; tangents | `model_draft.fdg` (what a reader makes, shared calculations), `model_obj.fdg`, `model_ply.fdg`, `model_stl.fdg`, `model_3ds.fdg` | `engine/render/ModelObj.cpp`, `ModelPly.cpp`, `Model3ds.cpp`, `generateTangents` in `Model.cpp` |
+| Files of models of games: VOX and VXL (cubes), MDX and MDL (Warcraft III), 3DO with GAF pictures (Total Annihilation) | `voxel_shape.fdg`, `model_vox.fdg`, `model_vxl.fdg`; `mdx_data.fdg`, `mdx_file.fdg`, `mdx_text.fdg`, `model_mdx.fdg`; `gaf.fdg`, `model_3do.fdg` | `engine/render/ModelVox.cpp`, `ModelMdx.cpp`, `ModelMdl.cpp`, `ModelMdxData.h`, `Model3do.cpp` |
 
 ## Textures
 
@@ -40,8 +41,10 @@ files next to the model through calls (`Host`). A new format needs a file `model
 `ModelFiles.cpp`.
 
 Different from the C++ before: numbers in text are decimal, so `0x10` is 0 (PLY and STL took it through `strtod`); a file larger than 2 GB is
-refused; an element of a PLY without properties takes no time, whatever its count.
+refused; an element of a PLY without properties takes no time, whatever its count; a byte 0 in the text of an
+MDL is refused (the C++ never came to an end); a VOX whose scene names a shape without models has nothing there (the C++ read outside its memory).
 
 A square of 700 x 700 places as OBJ, 49 MB, milliseconds before and now: 3740 / 532. An STL of 500000 triangles: 78 / 126.
+A VOX with a ball of 200 cubes across: 392 / 314.
 
 `GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.

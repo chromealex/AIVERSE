@@ -89,12 +89,14 @@ inline void add(const Model& m) {
         for (const int v : {int(t.alpha), int(t.doubleSided), int(t.shading), int(t.team), int(t.vertexColors), int(t.transparent), t.baseTex,
                             t.mrTex, t.normalTex, t.occlusionTex, t.emissiveTex, t.teamTex})
             add(int64_t(v));
+        if (!t.castShadow) add(int64_t(1));
     }
     for (const auto& i : m.images) {
         add(i.name);
         add(int64_t(i.width));
         add(int64_t(i.height));
         add(i.rgba.data(), i.rgba.size());
+        if (!i.repeat) add(int64_t(1));
     }
     for (const auto& s : m.skins) {
         add(s.name);
@@ -127,6 +129,16 @@ inline void load(Loader loader, const std::string& path, const std::string& byte
         ++counts.refused;
     }
     for (const auto& w : warnings) add(w);
+}
+
+inline std::string picture() { // TGA, 2 x 1
+    std::string t(18, '\0');
+    t[2] = 2;
+    t[12] = 2;
+    t[14] = 1;
+    t[16] = 32;
+    t[17] = 0x28;
+    return t + std::string("\x10\x20\x30\xff\x40\x50\x60\x80", 8);
 }
 
 inline void spoil(std::string& file) {

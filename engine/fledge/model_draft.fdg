@@ -27,18 +27,22 @@ value struct DraftPart {
 struct Mesh {
 	name: str
 	parts: [DraftPart]
+	joints: [[int]] // for each part the joints that its vertices count from 0; empty if nothing bends
 }
 
 struct Node {
 	name: str
 	parent: int
 	mesh: int // or -1
+	skin: int
 	at: vec3
 	turn: vec4 // quaternion
 	size: vec3
 }
 
-enum Alpha { Opaque, Mask, Blend } // render::AlphaMode
+enum Alpha { Opaque, Mask, Blend, Add, AddPlain } // render::AlphaMode
+
+enum Team { None, Tint, Mask, BaseAlpha, VertexAlpha } // render::TeamMode
 
 struct Material {
 	name: str
@@ -46,20 +50,33 @@ struct Material {
 	metal: f32
 	rough: f32
 	glow: vec3
+	glow_strength: f32
+	team: Team
 	alpha: Alpha
+	cutoff: f32
 	both_sides: bool
+	unlit: bool
+	shadow: bool
+	vertex_colours: bool
 	picture: int // number of the picture, or -1
 	normals: int
 	glow_picture: int
+	metal_picture: int
+	occlusion_picture: int
+	team_picture: int
 	uv_at: vec2
 	uv_size: vec2
 }
 
 enum Path { Place, Turn, Size } // render::AnimChannel::Path
 
+// Each value stays until the next, straight lines, or curves: then a key is the tangent before it, the value and the tangent after it.
+enum Join { Steps, Lines, Curves }
+
 struct Channel {
 	node: int
 	path: Path
+	join: Join
 	times: [f32]
 	values: [f32]
 }
@@ -70,12 +87,19 @@ struct Clip {
 	channels: [Channel]
 }
 
+struct Skin {
+	name: str
+	nodes: [int]
+	back: [mat4] // from the model to the space of each joint
+}
+
 struct Draft {
 	vertices: [DraftVertex]
 	indices: [int]
 	meshes: [Mesh]
 	nodes: [Node]
 	materials: [Material]
+	skins: [Skin]
 	clips: [Clip]
 }
 
@@ -86,10 +110,15 @@ struct Host {
 	picture: fn(str, bool) -> int // true: only this file, false: also by other names next to the model
 	has: fn(str) -> bool // reads a file next to the model, for `text`
 	text: fn() -> str
+	decode: fn(str, bool) -> int // the number of the picture in that file, with a name; true: it repeats
+	width: fn(int) -> int // of a picture
+	pixels: fn(int) -> str // its RGBA
+	paint: fn(int, str) // changes them
+	draw: fn(str, int, bool, str) -> int // a new picture: its name, its width, whether it repeats, its pixels
 }
 
 fn draft() -> Draft {
-	return Draft { vertices: [], indices: [], meshes: [], nodes: [], materials: [], clips: [] }
+	return Draft { vertices: [], indices: [], meshes: [], nodes: [], materials: [], skins: [], clips: [] }
 }
 
 fn vertex(at, normal: vec3) -> DraftVertex {
@@ -98,12 +127,12 @@ fn vertex(at, normal: vec3) -> DraftVertex {
 }
 
 fn node(name: str, parent, mesh: int) -> Node {
-	return Node { name: name, parent: parent, mesh: mesh, at: vec3(0.0), turn: no_turn(), size: vec3(1.0) }
+	return Node { name: name, parent: parent, mesh: mesh, skin: -1, at: vec3(0.0), turn: no_turn(), size: vec3(1.0) }
 }
 
 fn material(name: str) -> Material {
-	return Material { name: name, colour: vec4(1.0), metal: 0.0, rough: 0.8, glow: vec3(0.0), alpha: Alpha.Opaque, both_sides: false,
-		picture: -1, normals: -1, glow_picture: -1, uv_at: vec2(0.0), uv_size: vec2(1.0) }
+	return Material { name: name, colour: vec4(1.0), metal: 0.0, rough: 0.8, glow: vec3(0.0), glow_strength: 1.0, team: Team.None, alpha: Alpha.Opaque, cutoff: 0.5, both_sides: false, unlit: false, shadow: true, vertex_colours: true,
+		picture: -1, normals: -1, glow_picture: -1, metal_picture: -1, occlusion_picture: -1, team_picture: -1, uv_at: vec2(0.0), uv_size: vec2(1.0) }
 }
 
 // The part of what came after `first_index` and `first_vertex`.
@@ -219,6 +248,12 @@ fn colour(r, g, b, a: f32) -> int {
 	unchecked { return int(_byte(r)|_byte(g)<<8|_byte(b)<<16|_byte(a)<<24) }
 }
 
+// Four numbers of 8 bits.
+fn four(v: ivec4) -> int {
+	let long_one = long(v.x)|long(v.y)<<8|long(v.z)<<16|long(v.w)<<24
+	return unchecked(int(long_one))
+}
+
 fn light(v: f32) -> f32 {
 	return texture_pack.to_light(v)
 }
@@ -286,6 +321,49 @@ fn point(m: mat4, p: vec3) -> vec3 {
 
 fn direction(m: mat4, v: vec3) -> vec3 {
 	return (m*vec4(v, 0.0)).xyz
+}
+
+fn _turn_of(x, y, z: vec3) -> vec4 {
+	let sum = x.x+y.y+z.z
+	if sum>0.0 {
+		let s = sqrt(sum+1.0)*2.0
+		return unit_turn(vec4((y.z-z.y)/s, (z.x-x.z)/s, (x.y-y.x)/s, 0.25*s))
+	}
+	if x.x>y.y&&x.x>z.z {
+		let s = sqrt(1.0+x.x-y.y-z.z)*2.0
+		return unit_turn(vec4(0.25*s, (y.x+x.y)/s, (z.x+x.z)/s, (y.z-z.y)/s))
+	}
+	if y.y>z.z {
+		let s = sqrt(1.0+y.y-x.x-z.z)*2.0
+		return unit_turn(vec4((y.x+x.y)/s, 0.25*s, (z.y+y.z)/s, (z.x-x.z)/s))
+	}
+	let s = sqrt(1.0+z.z-x.x-y.y)*2.0
+	return unit_turn(vec4((z.x+x.z)/s, (z.y+y.z)/s, 0.25*s, (x.y-y.x)/s))
+}
+
+// Puts a node where `m` puts its things. What mirrors gets a size below 0 along X.
+fn put(n: Node, m: mat4) {
+	let x = m[0].xyz
+	let y = m[1].xyz
+	let z = m[2].xyz
+	n.at = m[3].xyz
+	n.size = vec3(sqrt(dot(x, x)), sqrt(dot(y, y)), sqrt(dot(z, z)))
+	if dot(cross(x, y), z)<0.0 { n.size.x = -n.size.x }
+	n.turn = _turn_of(abs(n.size.x)>0.000000000001 ? x/n.size.x : vec3(1.0, 0.0, 0.0), abs(n.size.y)>0.000000000001 ? y/n.size.y : vec3(0.0, 1.0, 0.0),
+		abs(n.size.z)>0.000000000001 ? z/n.size.z : vec3(0.0, 0.0, 1.0))
+}
+
+// Channels that put a node where a matrix for each time puts it.
+fn follow(clip: Clip, number: int, times: [f32], places: [mat4]) {
+	let channels = map([Path.Place, Path.Turn, Path.Size], p => Channel { node: number, path: p, join: Join.Steps, times: copy(times), values: [] })
+	let n = node("", -1, -1)
+	for m in places {
+		put(n, m)
+		for v in [n.at.x, n.at.y, n.at.z] { push(channels[0].values, v) }
+		for v in [n.turn.x, n.turn.y, n.turn.z, n.turn.w] { push(channels[1].values, v) }
+		for v in [n.size.x, n.size.y, n.size.z] { push(channels[2].values, v) }
+	}
+	for c in channels { push(clip.channels, c) }
 }
 
 // The determinant of the first three rows and columns: below 0 if it mirrors.
@@ -400,7 +478,11 @@ fn u32_of(b: Bytes) -> long! {
 }
 
 fn f32_of(b: Bytes) -> f32! {
-	return f32(encoding.f32_from_bits(u64(u32_of(b)?)))
+	return f32_from(u32_of(b)?)
+}
+
+fn f32_from(bits: long) -> f32 {
+	return f32(encoding.f32_from_bits(u64(bits)))
 }
 
 fn vec3_of(b: Bytes) -> vec3! {
@@ -522,7 +604,8 @@ fn number(t: Text) -> bool {
 }
 
 fn no_host(path: str) -> Host {
-	return Host { path: path, warn: s => _nothing(s), picture: (s, only) => -1, has: s => false, text: () => "" }
+	return Host { path: path, warn: s => _nothing(s), picture: (s, only) => -1, has: s => false, text: () => "", decode: (name, repeats) => -1, width: i => 0,
+		pixels: i => "", paint: (i, pixels) => _nothing(pixels), draw: (name, width, repeats, pixels) => -1 }
 }
 
 fn _nothing(s: str) {}

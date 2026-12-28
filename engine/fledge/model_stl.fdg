@@ -30,7 +30,7 @@ fn _node(b: _Builder, name: str) {
 	let part = model_draft.part_from(d, b.first_index, b.first_vertex, 0)
 	let shown = name!="" ? name : "solid"+str(len(d.nodes))
 	push(d.nodes, model_draft.node(shown, -1, len(d.meshes)))
-	push(d.meshes, model_draft.Mesh { name: name, parts: [part] })
+	push(d.meshes, model_draft.Mesh { name: name, parts: [part], joints: [] })
 	b.first_index = len(d.indices)
 	b.first_vertex = len(d.vertices)
 }
