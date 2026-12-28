@@ -63,7 +63,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.temporal_visibility", "spatial", "engine/spatial/TemporalVisibilityTypes.h", "engine/spatial/GpuTemporalVisibility.h", BitExact) \
     X("spatial.wide_bvh_query", "spatial", "engine/spatial/CompressedWideBvh.h", "engine/spatial/GpuWideBvhQuery.h", Tolerance) \
     X("nav.static_mesh_scene", "nav", "engine/nav/StaticMeshScene.h", "", Exempt) \
-    X("nav.cell_search", "nav", "engine/nav/CellGridSearch.h", "engine/nav/GpuCellSearch.h", BitExact) \
+    X("nav.cell_search", "nav", "engine/fledge/MapWays.h", "engine/nav/GpuCellSearch.h", BitExact) \
     X("nav.circle_navigation", "nav", "engine/nav/CircleNavigation.h", "engine/nav/GpuCircleNavigation.h", BitExact) \
     X("nav.graph_search", "nav", "engine/nav/GraphSearch.h", "engine/nav/GpuGraphSearch.h", BitExact) \
     X("nav.grid_pathfinding", "nav", "engine/nav/GridPathfinding.h", "engine/nav/GpuGridNavigation.h", BitExact) \
@@ -282,7 +282,6 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.lanes", "game", "engine/game/Lanes.cpp", "", Exempt) \
     X("game.routes", "game", "engine/game/Routes.cpp", "", Exempt) \
     X("game.script_api", "game", "engine/game/ScriptApi.cpp", "", Exempt) \
-    X("nav.grid_step_masks", "nav", "engine/nav/GridStepMasks.h", "", Exempt) \
     X("render.mobile_glsl_policy", "render", "engine/render/MobileGlslPolicy.h", "", Exempt) \
     X("render.splat_convert", "render", "engine/render/splat/SplatConvert.h", "", Exempt) \
     X("render.splat_gltf", "render", "engine/render/splat/SplatGltf.cpp", "", Exempt) \

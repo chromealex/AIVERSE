@@ -21,7 +21,7 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | navigation-mesh generation from triangles | `NavMeshGeneration.h` | `GpuNavGeneration.h` |
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
 | corridor following, steering, smoothing | Fledge packages `navigation/corridor`, `navigation/crowd` | none |
-| cell-grid A*, HPA* (flat clusters and any rect clusters with caller neighbours), flow fields, all with caller step rules (the map grid's own searches) | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h` | `GpuCellSearch.h` (the caller's step rules are baked into a step table: cell A*, intra-cluster costs, abstract routes, flow values, entrance distances, descent) |
+| ways over the cells of a map, long ways over tiles, flow fields (the map grid's own searches) | `engine/fledge/MapWays.h` (`map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`) | `GpuCellSearch.h` over the tables of `map_tables.fdg` |
 | circles (paths among circular obstacles) | `CircleNavigation.h` | `GpuCircleNavigation.h` |
 | composite planner (an algorithm per map region) | `CompositePlanner.h`, `CompositeRegions.h` | `GpuGraphSearch.h` (abstract graph) |
 | formations (slot offsets, march frame, 3D slots), flocking | `engine/fledge/Crowd.h` | `GpuNavGroups.h` |
@@ -232,7 +232,7 @@ Asynchronous requests for any caller use `PathRequestQueue<Key, Result, Job>` (`
 cache valid for the world version it was filled at. `tick(tick, version, search)` runs whole searches within a budget
 of caller work units; `tickJobs(tick, version, begin, step, finish)` runs resumable jobs (at most `maxActive` in
 flight, `budgetPerTick` work units per tick spent on the most urgent job first, jobs restart when the version
-changes). The resumable cell A* is `CellAStarQuery` (`CellGridSearch.h`; `cellAStar` is begin + one unbounded step).
+changes). The resumable search over cells is `fledge::MapSearch` (`engine/fledge/MapWays.h`).
 
 The map grid uses it: `MapGrid::requestPath(from, to, layer, priority, tick, maxNodes, clearance, soft)` queues a
 `findPath`, `servePathRequests(tick)` runs the queue (default budget 4096 settled A* cells per tick, 4 searches in
@@ -362,24 +362,20 @@ larger than half a cell pay a clearance penalty in tight cells (A* only). Flat m
 stacked in one grid, `Surface.h`) share the same rules: on planets the 8 neighbours come from the surface's neighbour
 table, so face seams and cube corners (7 neighbours) are ordinary steps.
 
-Every search loop runs on NAV's shared `engine/nav/BestFirstSearch.h`: the grid keeps its cost model, heuristics and
-labels; the open set and the settle/expand loop are NAV's, with the exact pop order of the former priority queues, so
-paths and replays are unchanged (golden test `nav_path_search_migration_golden`).
+The grid asks its own rules (`passable`, levels, ramps) once per changed cell and keeps one byte of possible steps per cell
+and path layer; everything after that is Fledge (`engine/fledge/map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`) and the same
+for flat maps and planets. Paths and replays are those of the C++ before (`fledge_map_grid`).
 
 | what | where | used for |
 |---|---|---|
-| A* | NAV `CellGridSearch.h` `cellAStar`, bound by `MapGrid::astarCells` (flat) and `astarSphere` (planets) | every short path; long paths on small maps; refinement of HPA* routes |
-| HPA* | NAV `CellHpa.h` (flat, maps >= 256x256; bound in `MapHpa.cpp`), NAV `CellClusterHpa.h` (any rect clusters with caller neighbours: planet bodies >= 65,536 cells, bound in `MapHpaSphere.cpp`) | one entity's long trip: entrance graph of 16x16 clusters, then A* between consecutive waypoints |
-| flow fields | NAV `CellFlowField.h` (full and hierarchical fields, descent), bound in `FlowField.cpp` | many entities to one goal: group moves >= `movement.flowField.minGroup`, waves with `waves: true` |
+| A* | `map_ways.fdg` (`mapWay`, `MapSearch`) | every short path; long paths on small maps; refinement of HPA* routes |
+| HPA* | `map_ways.fdg` (`MapDoors`, `mapRoute`), bound in `MapHpa.cpp` for flat maps >= 256x256 and planet bodies >= 65,536 cells | one entity's long trip: the doors of 16x16 tiles, then A* between consecutive waypoints |
+| flow fields | `map_flow.fdg` (whole maps and by tiles, the way down), bound in `FlowField.cpp` | many entities to one goal: group moves >= `movement.flowField.minGroup`, waves with `waves: true` |
 | navigation mesh | `engine/nav/NavMesh.h`, `MapGrid::navPath` | opt-in `movement.pathfinding: "navmesh"`: one entity's path on flat maps, any angle ("Navigation mesh" above) |
 | composite | `MapGrid::hybridPath` -> `CompositePlanner.h` (a region per HPA* cluster: navmesh or grid A*) | opt-in `movement.pathfinding: "composite"` (deprecated name `"hybrid"`): big or mixed flat maps; flow fields on the same cluster graph |
 
 `MapGrid::findPath` picks A* or HPA* (string pulling on top). Flow fields are opt-in per game or map
 (docs/game-format.md "Movement and bodies"); without `movement.flowField` nothing changes.
-
-The grid's own A*, HPA* and flow-field code in `engine/game` predates NAV and is specialised to the grid's step rules
-(cliff levels, ramps, clearance, planet seams). It is scheduled to move into NAV behind a grid-source interface, as the
-navigation mesh already did.
 
 ### Navigation mesh mode (`movement.pathfinding: "navmesh"`)
 

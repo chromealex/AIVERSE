@@ -67,17 +67,18 @@ game rules (`movement.pathfinding`).
 - Scheduling: `PathScheduler.h` (`GridPathScheduler` submit / cancel / setPriority / tick, budget per tick, aging,
   `GridPathCache` Exact / Cost / Off, `gridChanged`, `linkChanged`, `takeBatch` / `finishBatch` for the GPU AStar
   batch backend). Asynchronous requests of any caller: `PathRequestQueue.h` (`tick` for whole searches,
-  `tickJobs` for resumable ones, `status` / `cancel` / `setPriority`, versioned cache); resumable cell A*
-  `CellAStarQuery`. The map grid's `requestPath` / `servePathRequests` split `findPath` (`beginPath` / `stepPath`)
+  `tickJobs` for resumable ones, `status` / `cancel` / `setPriority`, versioned cache); resumable ways over
+  cells `fledge::MapSearch`. The map grid's `requestPath` / `servePathRequests` split `findPath` (`beginPath` / `stepPath`)
   over ticks; GPU batch via `pathStepTable` + `GpuCellSearch` + `finishPathCells`.
 - Game unit paths on the scheduler: rules `movement.pathRequests: "async"` (`pathBudget` searches per tick, `pathAging`).
 - ORCA on the GPU in the web game: rules `movement.avoidanceTiming: "pipelined"` (velocities one tick later, solved between ticks by the async GPU twin; CPU when it is late; docs/webgpu.md W6d).
   Waiting requests live on the unit (`Mobile::pathWait`), `GameCore::servePathWaits` runs them through a fresh
   `PathRequestQueue` each tick, so saves / replays stay exact; default `"sync"` is unchanged. Test `async_unit_paths`.
-- Map grid searches with caller step rules: `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`
-  (moved from `engine/game`). GPU twin `GpuCellSearch.h`: bake the rules once (`bakeCellSteps`, `bakeCellMask`,
-  `bakeClusterSteps`, `bakeFlowSteps`, `bakeFlowEntrances`, `bakeFlowDescent`, `bakeCellHpaRoute`,
-  `bakeClusterHpaRoute`, in `CellRouteGraph.h`), then one `Search` thread per query.
+- Ways over the cells of a map, flat or on bodies in space: `engine/fledge/MapWays.h` (`map_steps.fdg`, `map_ways.fdg`,
+  `map_flow.fdg`). The caller's rules become one byte of possible steps per cell (`mapSteps`, `mapRoundSteps`), then
+  `mapWay` / `MapSearch`, `MapDoors` + `mapRoute` over tiles, `mapCosts` / `MapField` / `mapDown` for fields. GPU twin
+  `GpuCellSearch.h` over the tables of `map_tables.fdg` (`mapCellTable`, `mapTileTable`, `mapBackTable`, `mapDoorTable`,
+  `mapRouteTable`), one `Search` thread per query.
 - Sliced A*: `GridAStarQuery::step(budget)` (same pops and path as `gridAStar`).
 - GPU path queries: `GpuGridPathQueries.h` (Theta*, JPS, bidirectional A*, string pulls and LPA*/D* Lite planners,
   one thread per query, bit-identical expansions).

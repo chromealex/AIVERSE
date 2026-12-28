@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "third_party/monocypher/monocypher.h"
+#include "engine/fledge/Secrets.h"
 #include "engine/core/Obfuscate.h"
 #include "engine/fledge/Zstd.h"
 
@@ -153,7 +153,7 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, st
     p->entries_.reserve(rows.size());
     for (const auto& r : rows) {
         p->entries_.push_back({std::string_view(p->toc_).substr(size_t(r.path_at), size_t(r.path_size)), uint64_t(r.offset),
-                               uint64_t(r.stored), uint64_t(r.raw), uint64_t(r.content), Codec(r.codec), uint8_t(r.chunk)});
+                               uint64_t(r.stored), uint64_t(r.size), uint64_t(r.content), Codec(r.codec), uint8_t(r.chunk)});
     }
     for (const auto& r : chunks) {
         ChunkInfo& c = p->chunks_.emplace_back();
@@ -165,13 +165,10 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, st
     p->contentHash_ = uint64_t(head.content);
     p->flags_ = flags;
     if (flags & kFlagEncrypted) {
-        crypto_blake2b_ctx ctx;
-        crypto_blake2b_init(&ctx, 32);
-        const std::string domain = NEMI_OBF("aiverse-protect-toc-v1");
-        crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(domain.data()), domain.size());
-        crypto_blake2b_update(&ctx, h, kHeaderSize);
-        crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(p->toc_.data()), p->toc_.size());
-        crypto_blake2b_final(&ctx, p->tocDigest_.data());
+        std::string all = NEMI_OBF("aiverse-protect-toc-v1");
+        all.append(reinterpret_cast<const char*>(h), kHeaderSize).append(p->toc_);
+        fledge::blake2b(p->tocDigest_, fledge::bytesOf(all));
+        wipeString(all);
     }
     if (key) {
         p->keyMask_ = randomKey();

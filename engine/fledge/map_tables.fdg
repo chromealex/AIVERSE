@@ -1,0 +1,77 @@
+// The steps of a search as a table for the kernels of cell_search.fdg (engine/compute/shaders): the number of nodes n,
+// n+1 places where the steps of each node begin, then for each step where it goes and its cost.
+
+use map_flow
+use map_steps
+use map_ways
+
+fn _table(nodes: [[map_ways.Step]]) -> [int] {
+	let out = [len(nodes), 0]
+	for steps in nodes { push(out, out[len(out)-1]+len(steps)) }
+	for steps in nodes {
+		for s in steps { push(out, s.to); push(out, int(s.cost)) }
+	}
+	return out
+}
+
+// All cells of a map, for the cheapest way of a body.
+fn cells(l: map_steps.Land, b: map_steps.Body) -> [int] {
+	let nodes: [[map_ways.Step]] = []
+	for cell in 0..len(l.steps) {
+		let steps: [map_ways.Step] = []
+		for way in 0..8 {
+			if !map_steps.can(l, cell, way) { continue }
+			let to = map_steps.after(l, cell, way)
+			push(steps, map_ways.Step { to: to, cost: map_steps.length(way)+map_steps.trouble(b, to) })
+		}
+		push(nodes, steps)
+	}
+	return _table(nodes)
+}
+
+// The cells of a tile, for the costs between its doors.
+fn tile(t: map_ways.Tiles, number: int) -> [int] {
+	let p = map_ways.part(t, number)
+	let w = t.land.width
+	let nodes: [[map_ways.Step]] = []
+	for i in 0..p.width*p.height {
+		let steps: [map_ways.Step] = []
+		let cell = (p.y+i/p.width)*w+p.x+i%p.width
+		for way in 0..8 {
+			if !map_steps.can(t.land, cell, way) { continue }
+			let to = map_steps.after(t.land, cell, way)
+			if map_ways.tile_of(t, to)!=number { continue }
+			push(steps, map_ways.Step { to: map_ways.inside(p, w, to), cost: map_steps.length(way) })
+		}
+		push(nodes, steps)
+	}
+	return _table(nodes)
+}
+
+// The way back over the cells of a tile, or of the whole map for -1, for costs to goals.
+fn back(t: map_ways.Tiles, number, size: int, room: [u8]) -> [int] {
+	let p = map_flow.part(t, number)
+	let nodes: [[map_ways.Step]] = []
+	for i in 0..p.width*p.height { push(nodes, map_flow.into(t, p, i, size, room)) }
+	return _table(nodes)
+}
+
+// The way back over the doors.
+fn doors(t: map_ways.Tiles, d: map_ways.Doors) -> [int] {
+	let base = map_ways.numbers(d, 0, map_ways.count(t))
+	let nodes: [[map_ways.Step]] = []
+	for id in 0..base[len(base)-1] { push(nodes, map_flow.before(t, d, base, id)) }
+	return _table(nodes)
+}
+
+// Start, doors and goal for the way over tiles.
+fn route(t: map_ways.Tiles, d: map_ways.Doors, r: map_ways.Route) -> [int] {
+	let nodes: [[map_ways.Step]] = []
+	for id in 0..r.base[len(r.base)-1]+2 { push(nodes, map_ways.steps(t, d, r, id)) }
+	return _table(nodes)
+}
+
+// The steps down from each cell; the cost is that of the step.
+fn down(l: map_steps.Land, size: int, room: [u8]) -> [int] = cells(
+	l, map_steps.Body { size: size, room: room, taken: [], start: -1, goal: -1 }
+)

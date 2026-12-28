@@ -11,3 +11,7 @@
 
 Checks on Linux x64: old C++ against Fledge, 3.1 million random cases of ORCA (0 to 16 others, 59 % without an allowed velocity), flocks with equal
 places and ids, all formations up to 59 members, both numeric modes: all the same. Time of one unit with 8 others at -O3: 0.66 us, before 0.75.
+
+Later on the same day, Linux x64, tree with packs and baked light: `ctest -R '^(fledge_|nav_|spatium_)' -E gpu` 127 of 127 that were built pass;
+`nemi_library_policy_mechanics_tests` passes, `nemi_game_orca_gpu_vulkan` (lavapipe) passes, `nemi_nav_gpu_vulkan` and
+`nemi_spatium_gpu_vulkan` pass. NOT RUN: `nemi_nav_gpu_gles`, WebAssembly, Metal, MSVC, macOS, iOS, Android, the whole CTest.

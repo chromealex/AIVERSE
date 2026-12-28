@@ -13,3 +13,7 @@ one percentage of a report was rounded the other way (exactly in the middle). 63
 The digest in `tests/fledge/pack_file.cpp` was taken from the old C++.
 
 NOT RUN: Windows, macOS, phones, web; protected builds end to end.
+
+Later on the same day, Linux x64, tree with packs and baked light: `ctest -R '^(fledge_|nav_|spatium_)' -E gpu` 127 of 127 that were built pass;
+`nemi_library_policy_mechanics_tests` passes, `nemi_game_orca_gpu_vulkan` (lavapipe) passes, `nemi_nav_gpu_vulkan` and
+`nemi_spatium_gpu_vulkan` pass. NOT RUN: `nemi_nav_gpu_gles`, WebAssembly, Metal, MSVC, macOS, iOS, Android, the whole CTest.

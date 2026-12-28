@@ -12,3 +12,6 @@ nemi_fledge_test(sphere_ways engine/spatial/CubeSphere.cpp engine/core/Fixed.cpp
 nemi_fledge_test(pack_file)
 target_link_libraries(nemi_fledge_pack_file_tests PRIVATE nemi_pack_writer)
 nemi_fledge_test(ray_tree)
+nemi_fledge_test(map_grid)
+target_link_libraries(nemi_fledge_map_grid_tests PRIVATE nemi_game)
+nemi_fledge_test(secrets)

@@ -1,4 +1,4 @@
-// The cheapest way over a table of steps, as cellAStar and the others of engine/nav/CellGridSearch.h find it, and the way down
+// The cheapest way over a table of steps, as the searches of engine/fledge/map_ways.fdg and map_flow.fdg find it, and the way down
 // a field of values (engine/nav/GpuCellSearch.h). One invocation does one search.
 use heap
 

@@ -63,7 +63,7 @@ struct BuildingGridGraphAdapter {
             for(int id:t.recentCellIds)if(id>=0&&int64_t(id)<int64_t(grid.w)*grid.h&&seen.insert(id).second&&cellSamples<48){
                 add("grid-cells",id,id%grid.w,id/grid.w,1,1);++cellSamples;
             }
-            const int k=game::HpaGraph::kC,cw=(grid.w-1)/k+1,ch=(grid.h-1)/k+1;
+            const int k=fledge::kMapTile,cw=(grid.w-1)/k+1,ch=(grid.h-1)/k+1;
             for(int id:t.lastHpaClusterIds)if(id>=0&&int64_t(id)<int64_t(cw)*ch){
                 const int x=(id%cw)*k,z=(id/cw)*k;
                 add("hpa-clusters",id,x,z,std::min(k,grid.w-x),std::min(k,grid.h-z));

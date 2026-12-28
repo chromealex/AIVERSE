@@ -626,7 +626,6 @@ add_library(nemi_game STATIC
     engine/game/MapGrid.cpp
     engine/game/MapHpa.cpp
     engine/game/MapGridSphere.cpp
-    engine/game/MapHpaSphere.cpp
     engine/game/FlowField.cpp
     engine/game/Surface.cpp
     engine/game/GameCore.cpp
@@ -950,13 +949,6 @@ elseif(UNIX)
 else()
     set(NEMI_PACK_HTTP engine/pack/http/HttpNone.cpp)
 endif()
-# Shared crypto primitives (Monocypher, compiled once): XChaCha20-Poly1305 AEAD and BLAKE2b, used
-# by the battle transport (nemi_net) and by protected-build pack encryption (nemi_pack).
-# One library so the single monocypher.c translation unit is never linked twice into one binary.
-add_library(nemi_crypto STATIC third_party/monocypher/monocypher.c)
-set_source_files_properties(third_party/monocypher/monocypher.c PROPERTIES COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/w,-w>")
-target_include_directories(nemi_crypto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-
 add_library(nemi_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engine/pack/PackCrypto.cpp engine/pack/ProtectedKey.cpp engine/pack/Chunks.cpp ${NEMI_PACK_HTTP})
 if(WIN32)
     target_link_libraries(nemi_pack PRIVATE bcrypt)   # PackCrypto: BCryptGenRandom
@@ -1026,12 +1018,12 @@ elseif(NEMI_PLATFORM STREQUAL "web")
 elseif(UNIX AND NOT ANDROID)
     target_link_libraries(nemi_pack PUBLIC ${CMAKE_DL_LIBS})
 endif()
-target_link_libraries(nemi_pack PRIVATE nemi_fledge nemi_crypto)
+target_link_libraries(nemi_pack PRIVATE nemi_fledge)
 target_include_directories(nemi_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # Player mods (docs/mods.md): mod.json format, Ed25519 trust like Studio plugins, load order, conflicts and the
 # content overlay. Runtime library of the client; Workspace uses it for the mods_* MCP operations.
 add_library(nemi_mods STATIC engine/mods/Mods.cpp engine/mods/Ed25519.cpp)
-target_link_libraries(nemi_mods PUBLIC nemi_engine nemi_pack PRIVATE nemi_crypto)
+target_link_libraries(nemi_mods PUBLIC nemi_engine nemi_pack PRIVATE nemi_fledge)
 target_include_directories(nemi_mods PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_mods PUBLIC cxx_std_20)
 add_library(NEMI::mods ALIAS nemi_mods)
@@ -1062,7 +1054,7 @@ add_library(nemi_net STATIC
     engine/net/SimNet.cpp
     engine/net/SecureUdp.cpp
     engine/net/BattleJoin.cpp)
-target_link_libraries(nemi_net PUBLIC nemi_engine PRIVATE nemi_crypto)
+target_link_libraries(nemi_net PUBLIC nemi_engine PRIVATE nemi_fledge)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_mp_execution_tests tests/mp_execution.cpp)
     target_link_libraries(nemi_mp_execution_tests PRIVATE nemi_engine)
@@ -9530,10 +9522,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(nemi_simd_spatial_query_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_simd_spatial_query_tests PRIVATE cxx_std_20)
     add_test(NAME simd_spatial_query COMMAND nemi_simd_spatial_query_tests)
-    add_executable(nemi_simd_nav_step_mask_tests tests/simd/nav_step_mask_tests.cpp)
-    target_include_directories(nemi_simd_nav_step_mask_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_simd_nav_step_mask_tests PRIVATE cxx_std_20)
-    add_test(NAME simd_nav_step_mask COMMAND nemi_simd_nav_step_mask_tests)
     add_executable(nemi_math3d_alignment_tests tests/render/math3d_alignment_test.cpp)
     target_include_directories(nemi_math3d_alignment_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_math3d_alignment_tests PRIVATE cxx_std_20)
@@ -9543,7 +9531,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(nemi_simd_neighbor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_simd_neighbor_tests PRIVATE cxx_std_20)
     add_test(NAME simd_neighbor COMMAND nemi_simd_neighbor_tests)
-    set_tests_properties(simd_spatial_query simd_nav_step_mask simd_neighbor PROPERTIES LABELS "SIMD" TIMEOUT 120)
+    set_tests_properties(simd_spatial_query simd_neighbor PROPERTIES LABELS "SIMD" TIMEOUT 120)
     # Before/after timings of the SIMD kernels (diagnostic, not thresholds; still fails on a parity mismatch).
     add_executable(nemi_simd_bench tests/simd/simd_bench.cpp)
     target_include_directories(nemi_simd_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -10757,7 +10745,7 @@ endif()
 # Player mods: signatures, manifest rules, trust, order, conflicts and overlay (docs/mods.md).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_mods_tests tests/mods/mods_test.cpp)
-    target_link_libraries(nemi_mods_tests PRIVATE nemi_mods nemi_crypto)
+    target_link_libraries(nemi_mods_tests PRIVATE nemi_mods nemi_fledge)
     add_test(NAME mods COMMAND nemi_mods_tests)
     set_tests_properties(mods PROPERTIES LABELS "MODS")
 endif()

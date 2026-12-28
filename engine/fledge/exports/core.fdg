@@ -1,8 +1,14 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
+use blake
+use collections
 use crowd_rules
 use grid_ways
 use light_bake
+use map_flow
+use map_steps
+use map_tables
+use map_ways
 use pack_file
 use ray_tree
 use real
@@ -11,6 +17,8 @@ use road_net
 use road_paint
 use road_rows
 use road_shapes
+use sealing
+use signing
 use space_rows
 use space_ways
 use spatial
@@ -408,3 +416,150 @@ fn _silent(issue: str) {}
 @export(nemi_fdg_bake_hidden) fn bake_hidden(nodes: [ray_tree.RayNode], corners: [ray_tree.RayTri], tris: [light_bake.BakeTri], matters: [light_bake.BakeMatter], pixels: [u32], from, way: vectors.Vec, most: f32) -> bool {
 	return light_bake.hidden(nodes, corners, tris, matters, pixels, from, way, most)
 }
+
+// Ways over the cells of a map. `n` has: columns and rows of the map; what a body wants (map_steps.Body): size, start,
+// goal; the goal of the search as column and row; first row and size of a face of a body in space.
+fn _land(n: [int], steps: [u8], beside: [int]) -> map_steps.Land = map_steps.land(n[0], steps, beside)
+fn _walker(n: [int], room, taken: [u8]) -> map_steps.Body =
+	map_steps.Body { size: n[2], room: room, taken: taken, start: n[3], goal: n[4] }
+fn _tiles(n: [int], steps: [u8], beside, of, parts: [int]) -> map_ways.Tiles =
+	map_ways.Tiles { land: _land(n, steps, beside), height: n[1], of: of, parts: parts }
+
+fn _ground(size, beside: [int], open: [u8], level: [i8], ramp: [u8], by_level: bool) -> map_steps.Ground = map_steps.Ground {
+	width: size[0], height: size[1], beside: beside, open: open, level: level, ramp: ramp, by_level: by_level
+}
+
+@export(nemi_fdg_map_steps) fn map_find_steps(size: [int], open: [u8], level: [i8], ramp: [u8], by_level: bool, area: [int], steps: [u8]) {
+	map_steps.find_steps(_ground(size, [], open, level, ramp, by_level), steps, area[0], area[1], area[2], area[3])
+}
+
+@export(nemi_fdg_map_round_steps) fn map_round_steps(beside: [int], open: [u8], level: [i8], ramp: [u8], by_level: bool, changed: [int], steps: [u8]) {
+	map_steps.find_round_steps(_ground([len(steps), 1], beside, open, level, ramp, by_level), steps, changed)
+}
+
+// `area`: corners included; nothing for the whole map
+@export(nemi_fdg_map_room) fn map_room(width: int, beside: [int], closed: [u8], area: [int], room: [u8]) {
+	if len(area)==4 { map_steps.find_room_in(width, closed, room, area[0], area[1], area[2], area[3]) } else { map_steps.find_room(width, beside, closed, room) }
+}
+
+fn _ball[T: real.Real](n: [int], steps, open, room, taken: [u8], beside: [int], edges, middles: [T]) -> map_steps.Ball[T] =
+	map_steps.Ball { land: _land(n, steps, beside), body: _walker(n, room, taken), open: open, row: n[7], size: n[8], edges: edges, middles: middles }
+
+fn _plane(n: [int], steps, open, room, taken: [u8]) -> map_steps.Plane =
+	map_steps.Plane { land: _land(n, steps, []), body: _walker(n, room, taken), open: open }
+
+@export(nemi_fdg_map_sees) fn map_sees(n: [int], steps, open, room, taken: [u8], beside: [int], edges, middles: [real.Fix], from, to: int) -> bool =
+	len(beside)==0 ? map_steps.sees(_plane(n, steps, open, room, taken), from, to) : map_steps.sees(_ball(n, steps, open, room, taken, beside, edges, middles), from, to)
+
+@export(nemi_fdg_map_sees_float) fn map_sees_float(n: [int], steps, open, room, taken: [u8], beside: [int], edges, middles: [real.Float], from, to: int) -> bool =
+	len(beside)==0 ? map_steps.sees(_plane(n, steps, open, room, taken), from, to) : map_steps.sees(_ball(n, steps, open, room, taken, beside, edges, middles), from, to)
+
+@export(nemi_fdg_map_pull) fn map_pull(n: [int], steps, open, room, taken: [u8], beside: [int], edges, middles: [real.Fix], cells: [int], window: int) -> [int] =
+	len(beside)==0 ? map_steps.pull(_plane(n, steps, open, room, taken), cells, window) : map_steps.pull(_ball(n, steps, open, room, taken, beside, edges, middles), cells, window)
+
+@export(nemi_fdg_map_pull_float) fn map_pull_float(n: [int], steps, open, room, taken: [u8], beside: [int], edges, middles: [real.Float], cells: [int], window: int) -> [int] =
+	len(beside)==0 ? map_steps.pull(_plane(n, steps, open, room, taken), cells, window) : map_steps.pull(_ball(n, steps, open, room, taken, beside, edges, middles), cells, window)
+
+fn _straight(n: [int]) -> map_ways.Straight = map_ways.Straight { width: n[0], x: n[5], y: n[6] }
+
+// `aim`: the direction of the goal, then the cost for each unit of the distance through the body
+fn _through[T: real.Real](middles, aim: [T]) -> map_ways.Through[T] =
+	map_ways.Through { middles: middles, goal: map_steps.middle(aim, 0), scale: aim[3] }
+
+fn _search[G: map_ways.Guess](n: [int], steps, room, taken: [u8], beside: [int], guess: G, cost, round: [u32], before: [int], state: [long], work: int) -> [long] {
+	let s = len(state)==4 ? map_ways.search(cost, round, before, state[0], int(state[1]), int(state[2]), int(state[3]), guess) : map_ways.resume(cost, round, before, state)
+	let used = map_ways.go_on(s, _land(n, steps, beside), _walker(n, room, taken), guess, work)
+	return map_ways.pause(s, used)
+}
+
+// `state`: number of the search, start, goal, most cells for a new one, else the last result
+@export(nemi_fdg_map_search) fn map_search(n: [int], steps, room, taken: [u8], beside: [int], middles, aim: [real.Fix], cost, round: [u32], before: [int], state: [long], work: int) -> [long] =
+	len(beside)==0 ? _search(n, steps, room, taken, beside, _straight(n), cost, round, before, state, work) : _search(n, steps, room, taken, beside, _through(middles, aim), cost, round, before, state, work)
+
+@export(nemi_fdg_map_search_float) fn map_search_float(n: [int], steps, room, taken: [u8], beside: [int], middles, aim: [real.Float], cost, round: [u32], before: [int], state: [long], work: int) -> [long] =
+	len(beside)==0 ? _search(n, steps, room, taken, beside, _straight(n), cost, round, before, state, work) : _search(n, steps, room, taken, beside, _through(middles, aim), cost, round, before, state, work)
+
+@export(nemi_fdg_map_doors) fn map_doors(n: [int], steps: [u8], beside, of, parts: [int], changed: [u8]) -> [int] = map_ways.rebuild(_tiles(n, steps, beside, of, parts), changed)
+
+// `ask`: first tile and the one after the last, start, goal
+@export(nemi_fdg_map_route) fn map_route(n: [int], steps: [u8], beside, of, parts, at, data: [int], middles, aim: [real.Fix], ask: [int]) -> [int] {
+	let t = _tiles(n, steps, beside, of, parts)
+	let d = map_ways.Doors { at: at, data: data }
+	return len(middles)==0 ? map_ways.over_tiles(t, d, ask[0], ask[1], ask[2], ask[3], _straight(n)) : map_ways.over_tiles(t, d, ask[0], ask[1], ask[2], ask[3], _through(middles, aim))
+}
+
+@export(nemi_fdg_map_route_float) fn map_route_float(n: [int], steps: [u8], beside, of, parts, at, data: [int], middles, aim: [real.Float], ask: [int]) -> [int] {
+	let t = _tiles(n, steps, beside, of, parts)
+	let d = map_ways.Doors { at: at, data: data }
+	return len(middles)==0 ? map_ways.over_tiles(t, d, ask[0], ask[1], ask[2], ask[3], _straight(n)) : map_ways.over_tiles(t, d, ask[0], ask[1], ask[2], ask[3], _through(middles, aim))
+}
+
+// `seeds`: cell<<32 | cost
+@export(nemi_fdg_map_costs) fn map_costs(n: [int], steps: [u8], beside, of, parts: [int], tile: int, seeds: [long], room: [u8]) -> [u32] =
+	map_flow.costs(_tiles(n, steps, beside, of, parts), tile, seeds, n[2], room)
+
+@export(nemi_fdg_map_numbers) fn map_numbers(at, data: [int]) -> [int] = map_ways.numbers(map_ways.Doors { at: at, data: data }, 0, len(at))
+
+fn _field(t: map_ways.Tiles, at, data, base, goals: [int], cost: [u32], done: [u8], open: [long]) -> map_flow.Field = map_flow.Field {
+	tiles: t, doors: map_ways.Doors { at: at, data: data }, base: base, goals: goals, cost: cost, done: done, open: collections.heap_of(open)
+}
+
+// The open doors after the start.
+@export(nemi_fdg_map_flow_start) fn map_flow_start(n: [int], steps: [u8], beside, of, parts, at, data, base, goals: [int], cost: [u32], done: [u8]) -> [long] {
+	let f = _field(_tiles(n, steps, beside, of, parts), at, data, base, goals, cost, done, [])
+	map_flow.start(f)
+	return f.open.a
+}
+
+// How many doors are open, those, then the seeds of the tile.
+@export(nemi_fdg_map_flow_seeds) fn map_flow_seeds(n: [int], steps: [u8], beside, of, parts, at, data, base, goals: [int], cost: [u32], done: [u8], open: [long], tile: int) -> [long] {
+	let f = _field(_tiles(n, steps, beside, of, parts), at, data, base, goals, cost, done, open)
+	let seeds = map_flow.seeds(f, tile)
+	let out = [long(len(f.open.a))]
+	for x in f.open.a { push(out, x) }
+	for x in seeds { push(out, x) }
+	return out
+}
+
+@export(nemi_fdg_map_down) fn map_down(n: [int], steps: [u8], beside: [int], cell: int, cost: long, around: [u32], room: [u8]) -> int =
+	map_flow.down(_land(n, steps, beside), cell, cost, around, n[2], room)
+
+// Tables for the kernels: 0 all cells for a body, 1 the cells of a tile, 2 the way back over a tile, 3 the way back over the doors
+@export(nemi_fdg_map_table) fn map_table(kind: int, n: [int], steps, room, taken: [u8], beside, of, parts, at, data: [int], tile: int) -> [int] {
+	let t = _tiles(n, steps, beside, of, parts)
+	if kind==0 { return map_tables.cells(t.land, _walker(n, room, taken)) }
+	if kind==1 { return map_tables.tile(t, tile) }
+	if kind==2 { return map_tables.back(t, tile, n[2], room) }
+	return map_tables.doors(t, map_ways.Doors { at: at, data: data })
+}
+
+fn _route_table[T: real.Real](kind: int, t: map_ways.Tiles, d: map_ways.Doors, n: [int], middles, aim: [T], ask: [int]) -> [int] {
+	let r = map_ways.route(t, d, ask[0], ask[1], ask[2], ask[3])
+	if kind==4 { return map_tables.route(t, d, r) }
+	let out: [int] = []
+	for id in 0..r.base[len(r.base)-1]+2 {
+		let cell = map_ways.cell_of(d, r, id, ask[2], ask[3])
+		push(out, cell)
+		push(out, int(len(middles)==0 ? map_ways.from(_straight(n), cell) : map_ways.through(_through(middles, aim), cell)))
+	}
+	return out
+}
+
+// 4 the way over tiles, 5 its cells with the guesses for each
+@export(nemi_fdg_map_route_table) fn map_route_table(kind: int, n: [int], steps: [u8], beside, of, parts, at, data: [int], middles, aim: [real.Fix], ask: [int]) -> [int] =
+	_route_table(kind, _tiles(n, steps, beside, of, parts), map_ways.Doors { at: at, data: data }, n, middles, aim, ask)
+
+@export(nemi_fdg_map_route_table_float) fn map_route_table_float(kind: int, n: [int], steps: [u8], beside, of, parts, at, data: [int], middles, aim: [real.Float], ask: [int]) -> [int] =
+	_route_table(kind, _tiles(n, steps, beside, of, parts), map_ways.Doors { at: at, data: data }, n, middles, aim, ask)
+
+// BLAKE2b into `out`, with a key if there is one.
+@export(nemi_fdg_blake_hash) fn blake_hash(out, key, data: [u8]) { blake.hash(out, key, data) }
+
+@export(nemi_fdg_sealed_bytes) fn sealed_bytes(out, key, once, extra, plain: [u8]) { sealing.seal(out, key, once, extra, plain) }
+
+@export(nemi_fdg_opened_bytes) fn opened_bytes(out, key, once, extra, sealed: [u8]) -> bool = sealing.unseal(out, key, once, extra, sealed)
+
+@export(nemi_fdg_sha512) fn sha512(data: [u8]) -> [u8] = signing.sha512(data)
+@export(nemi_fdg_is_signed) fn is_signed(key, message, mark: [u8]) -> bool = signing.signed(key, message, mark)
+@export(nemi_fdg_sign) fn sign(secret, message: [u8]) -> [u8] = signing.sign(secret, message)
+@export(nemi_fdg_public_key) fn public_key(secret: [u8]) -> [u8] = signing.public_key(secret)

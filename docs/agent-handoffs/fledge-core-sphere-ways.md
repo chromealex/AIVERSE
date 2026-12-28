@@ -15,3 +15,7 @@ The searches over the cells of a planet come from the package `navigation` of Fl
 Checks on Linux x64: old C++ against Fledge on random spheres of frequency 2 to 45 with links, 5.3 million values (ways, costs, cells looked at,
 fields, next cells, walks, straightened ways, bounds, tables of steps): all the same. Costs and cells of coarser spheres: the same. Round routes, 318:
 two differ in the cells they touch, lengths by at most 0.0014 of the radius (the old code calculated with 1/65536, the package with doubles).
+
+Later on the same day, Linux x64, tree with packs and baked light: `ctest -R '^(fledge_|nav_|spatium_)' -E gpu` 127 of 127 that were built pass;
+`nemi_library_policy_mechanics_tests` passes, `nemi_game_orca_gpu_vulkan` (lavapipe) passes, `nemi_nav_gpu_vulkan` and
+`nemi_spatium_gpu_vulkan` pass. NOT RUN: `nemi_nav_gpu_gles`, WebAssembly, Metal, MSVC, macOS, iOS, Android, the whole CTest.

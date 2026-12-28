@@ -9,7 +9,7 @@
 #include "engine/mods/Ed25519.h"
 #include "engine/mods/Mods.h"
 #include "engine/pack/Sha256.h"
-#include "third_party/monocypher/monocypher.h"
+#include "engine/fledge/Secrets.h"
 
 using namespace nemi;
 using namespace nemi::mods;
@@ -38,33 +38,9 @@ static std::string b64(const uint8_t* p, size_t n) {
 // RFC 8032 Ed25519 signing for the tests (the engine only verifies; authors sign with tools/mods/nemi_mod.py).
 struct TestKey { std::array<uint8_t, 32> seed, pub; };
 static TestKey makeKey(const std::array<uint8_t, 32>& seed) {
-    TestKey k{seed, {}};
-    auto h = sha512(seed.data(), 32);
-    uint8_t a[32];
-    crypto_eddsa_trim_scalar(a, h.data());
-    crypto_eddsa_scalarbase(k.pub.data(), a);
-    return k;
+    return {seed, fledge::publicKeyOf(seed)};
 }
-static Signature sign(const TestKey& k, const std::string& msg) {
-    auto h = sha512(k.seed.data(), 32);
-    uint8_t a[32];
-    crypto_eddsa_trim_scalar(a, h.data());
-    std::string rin(reinterpret_cast<const char*>(h.data() + 32), 32);
-    rin += msg;
-    auto rh = sha512(rin.data(), rin.size());
-    uint8_t r[32];
-    crypto_eddsa_reduce(r, rh.data());
-    Signature sig{};
-    crypto_eddsa_scalarbase(sig.data(), r);
-    std::string kin(reinterpret_cast<const char*>(sig.data()), 32);
-    kin.append(reinterpret_cast<const char*>(k.pub.data()), 32);
-    kin += msg;
-    auto kh = sha512(kin.data(), kin.size());
-    uint8_t kk[32];
-    crypto_eddsa_reduce(kk, kh.data());
-    crypto_eddsa_mul_add(sig.data() + 32, kk, a, r);
-    return sig;
-}
+static Signature sign(const TestKey& k, const std::string& msg) { return fledge::sign(k.seed, fledge::bytesOf(msg)); }
 
 static std::string sha(const std::string& s) { auto d = pack::sha256(s.data(), s.size()); return hex(d.data(), d.size()); }
 static void put(const fs::path& p, const std::string& s) { fs::create_directories(p.parent_path()); std::ofstream(p, std::ios::binary) << s; }
@@ -107,10 +83,10 @@ int main(int argc, char** argv) {
         return ok ? 0 : 1;
     }
     // SHA-512 (FIPS 180-4 "abc") and RFC 8032 Ed25519 test vectors 1 and 2.
-    auto d = sha512("abc", 3);
+    auto d = fledge::sha512(fledge::bytesOf("abc"));
     CHECK(hex(d.data(), 64) == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f");
     auto big = std::string(1000, 'a');
-    d = sha512(big.data(), big.size());
+    d = fledge::sha512(fledge::bytesOf(big));
     CHECK(hex(d.data(), 64).substr(0, 16) == "67ba5535a46e3f86");
     {
         auto k1 = makeKey(unhex32("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"));
