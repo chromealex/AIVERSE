@@ -527,6 +527,7 @@ public:   // native access for vendor libraries (Gfx.h NativeVulkanContext)
         out.queueFamily = queueFamily_;
         return true;
     }
+#if VK_USE_64_BIT_PTR_DEFINES
     bool nativeVulkanImage(TextureHandle h, NativeVulkanImage& out) const override {
         const VTexture* t = textures_.get(h.id);
         if (!t || !t->image) return false;
@@ -537,6 +538,10 @@ public:   // native access for vendor libraries (Gfx.h NativeVulkanContext)
         out.depth = t->depth; out.storage = t->storage;
         return true;
     }
+#else
+    // 32-bit builds (Android armeabi-v7a): image handles are 64-bit integers there and do not fit the pointers of
+    // NativeVulkanImage. Its only users are 64-bit vendor libraries (DLSS), so the images stay unavailable.
+#endif
     bool nativeVulkanImageBarrier(TextureHandle h, uint32_t fromLayout, uint32_t toLayout) override {
         const VTexture* t = textures_.get(h.id);
         if (!t || !t->image || !recording_ || inPass_) return false;
