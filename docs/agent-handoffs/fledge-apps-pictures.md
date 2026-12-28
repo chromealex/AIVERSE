@@ -15,4 +15,10 @@ Results (Linux container, GCC, -O3 for the Fledge code):
 - `tests/fledge/pictures.cpp` gives the digest that the C++ gives. Circles and squircles are not in it, because their curves come from
   the C library of the platform.
 
-RESULTS_AFTER_BUILD
+After the merge of the port branch (33e4a92816), Release, deterministic mode: every `fledge_*` test passes (`fledge_shaders_gles` was
+not built). `nemi_headless` gives the checksums of the build before stage 2 in 96 baseline matches and in 55 more with the rules of
+stage 2. `nemibuild` builds.
+
+NOT RUN: `nemi_tests`, `nemi_ui_sprite_tests`, a build in float mode, WebAssembly, MSVC, macOS, iOS, Android.
+
+Next: `tools/art2d` (pictures of UI kits).
