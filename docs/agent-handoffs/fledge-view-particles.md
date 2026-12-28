@@ -12,6 +12,9 @@ Differences and measurements: docs/fledge/view.md. Slower than before: random ef
 1.14, the fire with smoke 1.12 and worlds with fewer than 30 particles, 0.1 to 0.2 us for
 a step.
 
-Results are in the commit after this one.
+Results on Linux x86_64 (Release): `nemi_tests` 280964 checks, 0 failed; 24 tests named vfx, spectra, effect and
+`fledge_particles` pass, `spectrafx_vulkan_allocator` builds and is skipped (no Vulkan device there), so the program on a card was not run;
+the other `fledge_` tests pass except
+`fledge_shaders_gles`, which cannot run without EGL. Not run: macOS, Windows, Android, iOS, WebAssembly.
 
 Next: `FxRender.cpp`.
