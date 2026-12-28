@@ -24,6 +24,8 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | PHYSIS: tornadoes, fire whirls, waterspouts, debris, embers, scoured ground | `tornado.fdg` | the rules in `PhysisTornado.h`, `PhysisTornadoNature.h` |
 | PHYSIS: tracks in the snow, loads of bodies on it, on planets and on flat ground | `snow_tracks.fdg` | the rules in `PhysisSnowContacts.h`, `PhysisSnowContactKernel.h`, `PhysisSnowContactFootprint.h`, `PhysisSnowNativeLoad.h`, `PhysisPlanarSnowContacts.h` |
 | Characters: ground, air, ledges, ladders, walls, water, dashes, ropes, gliding | `locomotion.fdg` | the steps in `mechanics/Locomotion.h`, `LocomotionModes.h` |
+| Close combat: blows, shapes that hit and are hit, dodging, guard, poise, the lock on a target | `combat.fdg` | the steps in `mechanics/Melee.h`, `CombatActions.h` |
+| Attacks on an area that are shown before they strike | `telegraph.fdg` | the steps in `mechanics/Telegraphs.h` |
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
@@ -58,6 +60,10 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | PHYSIS, 2500 ticks of tornadoes in random worlds | Fixed 84 to 521 ms, Float 194 to 369 ms | 81 to 332 ms, 107 to 237 ms |
 | PHYSIS, 80 random worlds with tracks in the snow | 164 to 203 ms | 70 to 92 ms |
 | One step of a character, all ways of moving mixed, called from C++ | 0.23 us | 0.26 us (0.24 us with https://github.com/chromealex/fledge/pull/83) |
+| Two shapes that hit or miss | Fixed 0.37 us, Float 0.45 us | 0.32 us, 0.27 us |
+| Whom a blow hits among 1 to 60 bodies, called from C++ | Fixed 0.58 us, Float 0.90 us | 0.98 us, 0.99 us: the shapes of the bodies are copied on the way to Fledge |
+| One tick of the lock on a target, of an attack on an area | Fixed 0.24 us, 0.17 us, Float 0.20 us, 0.21 us | 0.33 us, 0.22 us, 0.26 us, 0.21 us |
+| One tick of a blow, of a dodge, guard or poise, called from C++ | 0.07 us, 0.03 us | 0.13 us, 0.06 us: the call itself costs 0.03 to 0.05 us, which ends with the C++ |
 | One step of a vehicle, all kinds mixed, called from C++ | 0.3 us | 0.5 us: the step itself takes as long as before, the rest is the way from C++ to Fledge and ends with the C++ |
 | One decision of a driver in traffic | 0.2 us | 0.28 us |
 | Longest ways on foot in a city | 4.8 ms | 3.4 ms |

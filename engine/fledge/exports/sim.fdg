@@ -2,6 +2,7 @@
 use bearing
 use climate
 use cloth
+use combat
 use disasters
 use heat
 use lightning
@@ -23,6 +24,7 @@ use soft_body
 use soft_ground
 use space
 use splinters
+use telegraph
 use tornado
 use traffic
 use vehicle
@@ -769,3 +771,62 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 
 @export(nemi_fdg_locomotion_step) fn locomotion_step(mn, n: [real.Fix], rmt, rt: [u32], rf: [u8], rl: [long], v, s: [real.Fix], mt, t: [u32], mf, f: [u8], l: [long], p, g: [real.Fix], flags: int, wall, tick: long, dt: real.Fix, owner: int) -> long = locomotion.step(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl }, v, s, locomotion.Body { mt, t, mf, f, l }, p, g, flags, wall, tick, dt, owner)
 @export(nemi_fdg_locomotion_step_float) fn locomotion_step_float(mn, n: [real.Float], rmt, rt: [u32], rf: [u8], rl: [long], v, s: [real.Float], mt, t: [u32], mf, f: [u8], l: [long], p, g: [real.Float], flags: int, wall, tick: long, dt: real.Float, owner: int) -> long = locomotion.step(mn, n, locomotion.Rules { mt: rmt, t: rt, f: rf, l: rl }, v, s, locomotion.Body { mt, t, mf, f, l }, p, g, flags, wall, tick, dt, owner)
+
+// Close combat: combat.fdg for engine/mechanics/Melee.h and CombatActions.h.
+@export(nemi_fdg_combat_sound_blows) fn combat_sound_blows(b: [long]) -> bool = combat.sound_blows(b)
+@export(nemi_fdg_combat_strike) fn combat_strike(b: [long], known: bool, state: [long], now: [u32], begun: [u8], tick, wanted: long, asked: int, who: [long]) -> int = combat.strike(b, known, state, now, begun, tick, wanted, asked, who)
+@export(nemi_fdg_combat_slot) fn combat_slot(list: [long], id: long) -> int = combat.slot(list, id)
+@export(nemi_fdg_combat_dodge) fn combat_dodge(c, t: [u32], marks: [u8], tick: long, wanted: bool, asked: int) -> int = combat.dodge(c, t, marks, tick, wanted, asked)
+@export(nemi_fdg_combat_steady) fn combat_steady(c: [long], w: [u32], poise: [long], t: [u32], marks: [u8], tick: long) -> bool = combat.steady(c, w, poise, t, marks, tick)
+@export(nemi_fdg_combat_shake) fn combat_shake(c: [long], w: [u32], poise: [long], t: [u32], marks: [u8], tick, harm: long, contact: int) -> long = combat.shake(c, w, poise, t, marks, tick, harm, contact)
+@export(nemi_fdg_combat_parried) fn combat_parried(c: [long], w, t: [u32], marks: [u8], tick: long) -> bool = combat.parried(c, w, t, marks, tick)
+
+@export(nemi_fdg_combat_sound_shape) fn combat_sound_shape(shape: [real.Fix], kind: int) -> bool = combat.sound_shape(shape, 0, kind)
+@export(nemi_fdg_combat_sound_shape_float) fn combat_sound_shape_float(shape: [real.Float], kind: int) -> bool = combat.sound_shape(shape, 0, kind)
+
+@export(nemi_fdg_combat_place) fn combat_place(shape, pose, out: [real.Fix]) = combat.place(shape, pose, out)
+@export(nemi_fdg_combat_place_float) fn combat_place_float(shape, pose, out: [real.Float]) = combat.place(shape, pose, out)
+
+@export(nemi_fdg_combat_overlap) fn combat_overlap(a: [real.Fix], a_kind: int, b: [real.Fix], b_kind: int) -> bool = combat.overlap(a, a_kind, b, b_kind)
+@export(nemi_fdg_combat_overlap_float) fn combat_overlap_float(a: [real.Float], a_kind: int, b: [real.Float], b_kind: int) -> bool = combat.overlap(a, a_kind, b, b_kind)
+
+@export(nemi_fdg_combat_sound_strikes) fn combat_sound_strikes(b, blows: [long], starts: [int], ids: [long], numbers: [real.Fix], bytes: [u8], spans: [u32]) -> bool = combat.sound_strikes(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans)
+@export(nemi_fdg_combat_sound_strikes_float) fn combat_sound_strikes_float(b, blows: [long], starts: [int], ids: [long], numbers: [real.Float], bytes: [u8], spans: [u32]) -> bool = combat.sound_strikes(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans)
+
+@export(nemi_fdg_combat_hits) fn combat_hits(b, blows: [long], starts: [int], ids: [long], numbers: [real.Fix], bytes: [u8], spans: [u32], blow, age: long, me: [long], my_numbers: [real.Fix], own: [long], own_numbers: [real.Fix], own_bytes: [u8], own_many: int, them: [long], their_numbers: [real.Fix], step, many: int, hurt_starts: [int], hurt: [long], hurt_numbers: [real.Fix], hurt_bytes: [u8], hit: [long], friends: bool) -> [int] = combat.hits(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans, blow, age, combat.Bodies { ids: me, numbers: my_numbers, step, many: 1 }, combat.Shapes { starts: hurt_starts, ids: own, numbers: own_numbers, bytes: own_bytes, step: combat.STRUCK_SHAPE, head: 1 }, own_many, combat.Bodies { ids: them, numbers: their_numbers, step, many }, combat.Shapes { starts: hurt_starts, ids: hurt, numbers: hurt_numbers, bytes: hurt_bytes, step: combat.STRUCK_SHAPE, head: 1 }, hit, friends)
+@export(nemi_fdg_combat_hits_float) fn combat_hits_float(b, blows: [long], starts: [int], ids: [long], numbers: [real.Float], bytes: [u8], spans: [u32], blow, age: long, me: [long], my_numbers: [real.Float], own: [long], own_numbers: [real.Float], own_bytes: [u8], own_many: int, them: [long], their_numbers: [real.Float], step, many: int, hurt_starts: [int], hurt: [long], hurt_numbers: [real.Float], hurt_bytes: [u8], hit: [long], friends: bool) -> [int] = combat.hits(b, blows, combat.Shapes { starts, ids, numbers, bytes, step: combat.STRIKING_SHAPE, head: 2 }, spans, blow, age, combat.Bodies { ids: me, numbers: my_numbers, step, many: 1 }, combat.Shapes { starts: hurt_starts, ids: own, numbers: own_numbers, bytes: own_bytes, step: combat.STRUCK_SHAPE, head: 1 }, own_many, combat.Bodies { ids: them, numbers: their_numbers, step, many }, combat.Shapes { starts: hurt_starts, ids: hurt, numbers: hurt_numbers, bytes: hurt_bytes, step: combat.STRUCK_SHAPE, head: 1 }, hit, friends)
+
+@export(nemi_fdg_combat_guard) fn combat_guard(arc: real.Fix, c, t: [u32], marks: [u8], tick: long, held: bool) -> bool = combat.guard(arc, c, t, marks, tick, held)
+@export(nemi_fdg_combat_guard_float) fn combat_guard_float(arc: real.Float, c, t: [u32], marks: [u8], tick: long, held: bool) -> bool = combat.guard(arc, c, t, marks, tick, held)
+
+@export(nemi_fdg_combat_covers) fn combat_covers(arc, dx, dz, yaw: real.Fix) -> bool = combat.covers(arc, dx, dz, yaw)
+@export(nemi_fdg_combat_covers_float) fn combat_covers_float(arc, dx, dz, yaw: real.Float) -> bool = combat.covers(arc, dx, dz, yaw)
+
+@export(nemi_fdg_combat_best) fn combat_best(c: [real.Fix], weights: [long], eye: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], many: int) -> long = combat.best(c, weights, eye, combat.Crowd { ids, places, marks, many })
+@export(nemi_fdg_combat_best_float) fn combat_best_float(c: [real.Float], weights: [long], eye: [real.Float], ids: [long], places: [real.Float], marks: [u8], many: int) -> long = combat.best(c, weights, eye, combat.Crowd { ids, places, marks, many })
+
+@export(nemi_fdg_combat_score) fn combat_score(c: [real.Fix], weights: [long], eye: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], many: int) -> real.Fix = combat.score(c, weights, eye, combat.Crowd { ids, places, marks, many }, 0)
+@export(nemi_fdg_combat_score_float) fn combat_score_float(c: [real.Float], weights: [long], eye: [real.Float], ids: [long], places: [real.Float], marks: [u8], many: int) -> real.Float = combat.score(c, weights, eye, combat.Crowd { ids, places, marks, many }, 0)
+
+@export(nemi_fdg_combat_hold) fn combat_hold(c: [real.Fix], weights, target: [long], last: [u32], begun: [u8], tick: long, eye: [real.Fix], ids: [long], places: [real.Fix], marks: [u8], many: int, toggle: bool, way: int) -> int = combat.hold(c, weights, target, last, begun, tick, eye, combat.Crowd { ids, places, marks, many }, toggle, way)
+@export(nemi_fdg_combat_hold_float) fn combat_hold_float(c: [real.Float], weights, target: [long], last: [u32], begun: [u8], tick: long, eye: [real.Float], ids: [long], places: [real.Float], marks: [u8], many: int, toggle: bool, way: int) -> int = combat.hold(c, weights, target, last, begun, tick, eye, combat.Crowd { ids, places, marks, many }, toggle, way)
+
+// Blows on an area: telegraph.fdg for engine/mechanics/Telegraphs.h.
+@export(nemi_fdg_telegraph_shown) fn telegraph_shown(wind, acts, recovers, age: long, out: [long]) -> int = telegraph.shown(wind, acts, recovers, age, out, 0)
+@export(nemi_fdg_telegraph_sound_area) fn telegraph_sound_area(kind: int, a: [real.Fix]) -> bool = telegraph.sound_area(kind, a)
+@export(nemi_fdg_telegraph_sound_area_float) fn telegraph_sound_area_float(kind: int, a: [real.Float]) -> bool = telegraph.sound_area(kind, a)
+
+@export(nemi_fdg_telegraph_touches) fn telegraph_touches(kind: int, a, place: [real.Fix], x, z, r, reach: real.Fix) -> bool = telegraph.touches(kind, a, place, x, z, r, reach)
+@export(nemi_fdg_telegraph_touches_float) fn telegraph_touches_float(kind: int, a, place: [real.Float], x, z, r, reach: real.Float) -> bool = telegraph.touches(kind, a, place, x, z, r, reach)
+
+@export(nemi_fdg_telegraph_edge) fn telegraph_edge(kind: int, a, place: [real.Fix], x, z: real.Fix) -> long = telegraph.edge(kind, a, place, x, z)
+@export(nemi_fdg_telegraph_edge_float) fn telegraph_edge_float(kind: int, a, place: [real.Float], x, z: real.Float) -> long = telegraph.edge(kind, a, place, x, z)
+
+@export(nemi_fdg_telegraph_sound) fn telegraph_sound(kind: int, numbers: [real.Fix], words, statuses: [long]) -> bool = telegraph.sound_attack(telegraph.Attack { kind, numbers, words, statuses })
+@export(nemi_fdg_telegraph_sound_float) fn telegraph_sound_float(kind: int, numbers: [real.Float], words, statuses: [long]) -> bool = telegraph.sound_attack(telegraph.Attack { kind, numbers, words, statuses })
+
+@export(nemi_fdg_telegraph_begin) fn telegraph_begin(kind: int, numbers: [real.Fix], words, statuses: [long], tick: long, who, aim, place: [real.Fix]) -> bool = telegraph.begin(telegraph.Attack { kind, numbers, words, statuses }, tick, who, aim, place)
+@export(nemi_fdg_telegraph_begin_float) fn telegraph_begin_float(kind: int, numbers: [real.Float], words, statuses: [long], tick: long, who, aim, place: [real.Float]) -> bool = telegraph.begin(telegraph.Attack { kind, numbers, words, statuses }, tick, who, aim, place)
+
+@export(nemi_fdg_telegraph_step) fn telegraph_step(kind: int, numbers: [real.Fix], words, statuses: [long], place: [real.Fix], state: [long], source, team, tick: long, who: [real.Fix], alive, aims: bool, ids: [long], targets: [real.Fix], target_marks: [u8], many: int, hit, out, view: [long]) -> int = telegraph.step(telegraph.Attack { kind, numbers, words, statuses }, telegraph.Run { place, state, source, team }, tick, who, alive, aims, telegraph.Targets { ids, numbers: targets, marks: target_marks, many }, hit, out, view)
+@export(nemi_fdg_telegraph_step_float) fn telegraph_step_float(kind: int, numbers: [real.Float], words, statuses: [long], place: [real.Float], state: [long], source, team, tick: long, who: [real.Float], alive, aims: bool, ids: [long], targets: [real.Float], target_marks: [u8], many: int, hit, out, view: [long]) -> int = telegraph.step(telegraph.Attack { kind, numbers, words, statuses }, telegraph.Run { place, state, source, team }, tick, who, alive, aims, telegraph.Targets { ids, numbers: targets, marks: target_marks, many }, hit, out, view)
