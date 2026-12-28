@@ -353,7 +353,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_TERRAIN_STATS` | engine/view | `engine/view/game/GamePlanetRender.cpp`, `engine/view/game/GameTerrainDetailMesh.cpp`, `engine/view/game/GameTerrainRender.cpp` |  |
 | `NEMI_TEXTURE_GRAPH_REQUIRE_GPU_TIMINGS` | engine/gfx | `engine/gfx/metal/GfxMetal.mm` |  |
 | `NEMI_TIME_OF_DAY` | engine/view | `engine/view/game/GameLightsData.cpp` |  |
-| `NEMI_TOUCH_CONTROLS` | apps/client | `apps/client/ClientDirectControl.cpp` | testing: desktop screenshots |
+| `NEMI_TOUCH_CONTROLS` | apps/client | `apps/client/ClientDirectControl.cpp`, `engine/ui/TouchControls.h` | testing: desktop screenshots |
 | `NEMI_TOUCH_EMULATE` | engine/platform | `engine/platform/linux/PlatformLinux.cpp` |  |
 | `NEMI_TRACE` | engine/render | `engine/render/Renderer3DTrace.cpp` |  |
 | `NEMI_UI_SAFE_AREA` | apps/client | `apps/client/ClientScript.cpp`, `apps/editor/core/UiOps.cpp` |  |
