@@ -9,17 +9,20 @@
 #include "engine/compute/shaders/generated/cell_fields.h"
 #include "engine/compute/shaders/generated/cell_search.h"
 #include "engine/compute/shaders/generated/circles.h"
+#include "engine/compute/shaders/generated/cloth.h"
 #include "engine/compute/shaders/generated/convex_hull.h"
 #include "engine/compute/shaders/generated/convex_pairs.h"
 #include "engine/compute/shaders/generated/corridor.h"
 #include "engine/compute/shaders/generated/cube_sphere.h"
 #include "engine/compute/shaders/generated/debris.h"
 #include "engine/compute/shaders/generated/delaunay_fan.h"
+#include "engine/compute/shaders/generated/dents.h"
 #include "engine/compute/shaders/generated/depth_pyramid.h"
 #include "engine/compute/shaders/generated/flat_query.h"
 #include "engine/compute/shaders/generated/flat_vision.h"
 #include "engine/compute/shaders/generated/fracture_cells.h"
 #include "engine/compute/shaders/generated/fur.h"
+#include "engine/compute/shaders/generated/gas.h"
 #include "engine/compute/shaders/generated/geodesic_sphere.h"
 #include "engine/compute/shaders/generated/graph_field.h"
 #include "engine/compute/shaders/generated/grid_field.h"
@@ -67,6 +70,7 @@
 #include "engine/compute/shaders/generated/polaris.h"
 #include "engine/compute/shaders/generated/portals.h"
 #include "engine/compute/shaders/generated/pose_image.h"
+#include "engine/compute/shaders/generated/puff_order.h"
 #include "engine/compute/shaders/generated/radix_sort.h"
 #include "engine/compute/shaders/generated/ray_boxes.h"
 #include "engine/compute/shaders/generated/resonance.h"
@@ -87,11 +91,13 @@
 #include "engine/compute/shaders/generated/swept_boxes.h"
 #include "engine/compute/shaders/generated/terrain_brush.h"
 #include "engine/compute/shaders/generated/texture_baker.h"
+#include "engine/compute/shaders/generated/triangle_pairs.h"
 #include "engine/compute/shaders/generated/umbra.h"
 #include "engine/compute/shaders/generated/video_colors.h"
 #include "engine/compute/shaders/generated/voice_noise.h"
 #include "engine/compute/shaders/generated/volume_mesh.h"
 #include "engine/compute/shaders/generated/volume_paths.h"
+#include "engine/compute/shaders/generated/volume_view.h"
 #include "engine/compute/shaders/generated/voxel_tree.h"
 #include "engine/compute/shaders/generated/wide_query.h"
 #include <vector>
@@ -134,6 +140,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"circles lines", circles::lines()},
         {"circles crossings", circles::crossings()},
         {"circles arcs", circles::arcs()},
+        {"cloth cloth", cloth::cloth()},
         {"convex_hull sides", convex_hull::sides()},
         {"convex_pairs pairs", convex_pairs::pairs()},
         {"corridor rays", corridor::rays()},
@@ -144,6 +151,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"debris meet", debris::meet()},
         {"debris settle", debris::settle()},
         {"delaunay_fan fans", delaunay_fan::fans()},
+        {"dents pushPoints", dents::pushPoints()},
         {"depth_pyramid build", depth_pyramid::build()},
         {"depth_pyramid query", depth_pyramid::query()},
         {"flat_query query", flat_query::query()},
@@ -152,6 +160,9 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"fracture_cells label", fracture_cells::label()},
         {"fracture_cells measure", fracture_cells::measure()},
         {"fur undercoat", fur::undercoat()},
+        {"gas flow", gas::flow()},
+        {"gas fromParticles", gas::fromParticles()},
+        {"gas toParticles", gas::toParticles()},
         {"geodesic_sphere cells", geodesic_sphere::cells()},
         {"graph_field clear", graph_field::clear()},
         {"graph_field plant", graph_field::plant()},
@@ -317,6 +328,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"pose_image crop", pose_image::crop()},
         {"pose_image peaks", pose_image::peaks()},
         {"pose_image lines", pose_image::lines()},
+        {"puff_order sortPuffs", puff_order::sortPuffs()},
         {"radix_sort count", radix_sort::count()},
         {"radix_sort scan", radix_sort::scan()},
         {"radix_sort add", radix_sort::add()},
@@ -353,6 +365,9 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"terrain_brush paint", terrain_brush::paint()},
         {"texture_baker look", texture_baker::look()},
         {"texture_baker wear", texture_baker::wear()},
+        {"triangle_pairs separate", triangle_pairs::separate()},
+        {"triangle_pairs meet", triangle_pairs::meet()},
+        {"triangle_pairs bounce", triangle_pairs::bounce()},
         {"umbra shadows", umbra::shadows(exact)},
         {"video_colors toRgba", video_colors::toRgba()},
         {"video_colors toBrightness", video_colors::toBrightness()},
@@ -363,6 +378,10 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"volume_mesh vertices", volume_mesh::vertices()},
         {"volume_paths search", volume_paths::search()},
         {"volume_paths line", volume_paths::line()},
+        {"volume_view gas", volume_view::gas()},
+        {"volume_view shapes", volume_view::shapes()},
+        {"volume_view manyShapes", volume_view::manyShapes()},
+        {"volume_view shapesInGas", volume_view::shapesInGas()},
         {"voxel_tree rays", voxel_tree::rays()},
         {"wide_query query", wide_query::query()},
     };

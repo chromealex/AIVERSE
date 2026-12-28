@@ -1,9 +1,10 @@
 #pragma once
 #include "Model.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/dents.h"
 #include "engine/gfx/Gfx.h"
 #include <algorithm>
 #include <cmath>
-#include <string>
 #include <vector>
 
 namespace nemi::render {
@@ -44,53 +45,10 @@ inline void deformVertex(ModelVertex& v,const std::vector<PointPush>& pushes){
     }
 }
 
-// Storage buffers contain position, tangent, bitangent triples and pairs of
-// center/radius, delta/padding. One shared kernel for Metal and GLSL backends.
-inline std::string pointDeformationShader(bool metal,bool es=false){
-    const char* body=R"SHADER(
-    if(i>=counts.x)return;
-    uint start=3u*i;
-    vec3 position=src[start].xyz,t=src[start+1u].xyz,b=src[start+2u].xyz;
-    vec3 p=position,dt=t,db=b;
-    for(uint j=0u;j<counts.y;j++){
-        vec4 control=points[j*2u];
-        vec3 delta=points[j*2u+1u].xyz;
-        vec3 d=position-control.xyz;
-        float inv=1.0/(control.w*control.w);
-        float w=max(0.0,1.0-dot(d,d)*inv);
-        p+=delta*(w*w);
-        vec3 gradient=d*(-4.0*w*inv);
-        dt+=delta*dot(gradient,t);
-        db+=delta*dot(gradient,b);
-    }
-    dst[start]=vec4(p,1.0);
-    dst[start+1u]=vec4(dt,0.0);
-    dst[start+2u]=vec4(db,0.0);
-}
-)SHADER";
-    if(metal)return std::string(R"MSL(#include <metal_stdlib>
-using namespace metal;
-#define vec3 float3
-#define vec4 float4
-kernel void cs_main(const device float4* src [[buffer(0)]],
-    const device float4* points [[buffer(1)]],device float4* dst [[buffer(2)]],
-    constant uint4& counts [[buffer(8)]],uint i [[thread_position_in_grid]]){
-)MSL")+body;
-    return std::string(es?"#version 310 es\nprecision highp float;\nprecision highp int;\n":"#version 450\n")+R"GLSL(
-layout(local_size_x=64) in;
-layout(std430,binding=0) readonly buffer Source {vec4 src[];};
-layout(std430,binding=1) readonly buffer Pushes {vec4 points[];};
-layout(std430,binding=2) writeonly buffer OutputVertices {vec4 dst[];};
-layout(std140,binding=8) uniform Params {uvec4 counts;};
-void main(){uint i=gl_GlobalInvocationID.x;
-)GLSL"+body;
-}
+// The twin on the GPU, engine/compute/shaders/dents.fdg: storage buffers contain position, tangent, bitangent triples and pairs of
+// center/radius, delta/padding.
 inline gfx::ComputeHandle createPointDeformation(gfx::Device& dev){
-    const auto metal=pointDeformationShader(true),glsl=pointDeformationShader(false);
-    gfx::ComputeDesc desc{metal.c_str(),glsl.c_str(),"Object deformation"};
-    desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;
-    desc.storageUniformSlots=9;desc.glesPortable=true;desc.glesBufferMask=7;
-    return dev.createCompute(desc);
+    return compute::createPipeline(dev,compute::dents::pushPoints(),"Object deformation");
 }
 inline bool dispatchPointDeformation(gfx::Device& dev,gfx::ComputeHandle pipeline,
         gfx::BufferHandle source,gfx::BufferHandle points,gfx::BufferHandle output,

@@ -2,8 +2,8 @@
 // No gameplay state, no implicit CPU fallback, no normal-frame readback.
 #pragma once
 #include "SpectraVolumeAsset.h"
-#include "SpectraVolumeGpuShaders.h"
-#include "SpectraParticleDepositShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/gas.h"
 #include "engine/gfx/Gfx.h"
 #include <array>
 #include <memory>
@@ -73,8 +73,7 @@ public:
         next.solid_=allocate(size_t(next.count_)*sizeof(uint32_t),"SpectraFX volume solid mask");
         for(auto& h:next.pressure_)h=allocate(size_t(next.count_)*sizeof(float),"SpectraFX volume pressure");
         next.divergence_=allocate(size_t(next.count_)*sizeof(float),"SpectraFX volume divergence");
-        next.compute_=device.createCompute({shaders::kMetal,shaders::kGLSL,"SpectraFX dense volume gas",
-            gfx::VulkanComputeLayout::StorageUniforms,9});
+        next.compute_=compute::createPipeline(device,compute::gas::flow(),"SpectraFX dense volume gas");
         if(!next.compute_.valid()||!next.solid_.valid()||!next.divergence_.valid()||
            !next.cells_[0].valid()||!next.cells_[1].valid()||!next.cells_[2].valid()||
            !next.pressure_[0].valid()||!next.pressure_[1].valid()){
@@ -198,8 +197,7 @@ public:
            !between(seconds,0,.1f))return fail("Invalid particle deposition request");
         if(seconds==0||(rates.x==0&&rates.y==0&&rates.z==0))return true;
         if(!depositCompute_.valid()){
-            depositCompute_=device_->createCompute({deposition::metal,deposition::glsl,
-                "SpectraFX particle deposition",gfx::VulkanComputeLayout::StorageUniforms,9});
+            depositCompute_=compute::createPipeline(*device_,compute::gas::fromParticles(),"SpectraFX particle deposition");
             if(!depositCompute_.valid())return fail("Particle deposition shader unavailable");
         }
         if(!depositCounts_.valid()){

@@ -307,11 +307,12 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
 }
 }
 #if defined(__APPLE__)
-static void axesMetal(bool sweep=false,bool impact=false){
+static void axesMetal(physics::MeshPairKernel kernel){
+    const bool sweep=kernel==physics::MeshPairKernel::Meet,impact=kernel==physics::MeshPairKernel::Bounce;
     auto device=gfx::createMetalDevice(nullptr);
     require(device&&device->supportsCompute(),"Metal device");
     auto& dev=*device;
-    auto pipeline=physics::createMeshPairAxes(dev,sweep);
+    auto pipeline=physics::createMeshPairAxes(dev,kernel);
     if(!pipeline.valid())throw std::runtime_error(dev.lastError());
     std::vector<render::float4> input,expected;
     for(int i=-40;i<=40;++i){
@@ -352,7 +353,7 @@ static void axesMetal(bool sweep=false,bool impact=false){
     desc.size=input.size()*16;desc.data=input.data();auto src=dev.createBuffer(desc);
     desc.size=expected.size()*16;desc.data=nullptr;auto dst=dev.createBuffer(desc);
     dev.beginFrame(16,16);
-    bool ok=physics::dispatchMeshPairAxes(dev,pipeline,src,dst,uint32_t(expected.size()),sweep,impact);
+    bool ok=physics::dispatchMeshPairAxes(dev,pipeline,kernel,src,dst,uint32_t(expected.size()));
     dev.endFrame();
     std::vector<render::float4> out(expected.size());
     require(ok&&dev.waitForResourceIdle()&&dev.readBuffer(dst,out.data(),desc.size),"axis dispatch");
@@ -360,7 +361,7 @@ static void axesMetal(bool sweep=false,bool impact=false){
     for(size_t i=0;i<out.size();++i){
         auto a=expected[i],b=out[i];
         require(std::isfinite(b.x+b.y+b.z+b.w),"finite axis");
-        if(sweep&&!impact){error=std::max(error,std::abs(a.w-b.w));continue;}
+        if(sweep){error=std::max(error,std::abs(a.w-b.w));continue;}
         error=std::max({error,std::abs(a.x-b.x),std::abs(a.y-b.y),std::abs(a.z-b.z),std::abs(a.w-b.w)});
     }
     dev.destroyBuffer(src);dev.destroyBuffer(dst);dev.destroyCompute(pipeline);
@@ -371,7 +372,7 @@ static void axesMetal(bool sweep=false,bool impact=false){
 int nemiMain(int argc,char** argv){
     try{
 #if defined(__APPLE__)
-        if(argc>1&&std::string(argv[1])=="--metal"){axesMetal();axesMetal(true);axesMetal(true,true);return 0;}
+        if(argc>1&&std::string(argv[1])=="--metal"){for(auto k:{physics::MeshPairKernel::Separate,physics::MeshPairKernel::Meet,physics::MeshPairKernel::Bounce})axesMetal(k);return 0;}
 #else
         (void)argc;(void)argv;
 #endif

@@ -1,6 +1,5 @@
 #include "examples/spectrafx/functional_fire.h"
 #include "engine/fx/SpectraFunctionalGpuData.h"
-#include "engine/fx/SpectraVolumeRenderShaders.h"
 #include "tests/spectrafx_functional_ray_plan_test.h"
 #include "tests/spectrafx_functional_ray_bins_test.h"
 #include "tests/spectrafx_functional_screen_quality_test.h"
@@ -16,7 +15,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <regex>
 using namespace nemi::spectra::functional;
 #if defined(NEMI_FUNCTIONAL_REPRO_TRACE_ASSERT)
 static const char* activeContract="main";
@@ -39,25 +37,6 @@ static void check(bool b){if(!b)failAt(0,"suite callback");}
 #else
 static void check(bool b){if(!b)std::abort();}
 #endif
-// Metal rejects a kernel local that redeclares a kernel parameter (GLSL
-// silently shadows the global buffer instead). Regression for the Mac capture
-// where the functional + gas hybrid pipeline never compiled on Metal because
-// the ray-bin local was named like the hybrid masks buffer.
-static bool kernelLocalsAvoidParameters(const std::string& source,const char* label){
-    const auto define=source.find("#define KERNEL_BEGIN ");
-    const auto open=source.find('(',define),close=source.find(") {",define);
-    const auto body=source.find("\nKERNEL_BEGIN");
-    if(define==std::string::npos||open==std::string::npos||close==std::string::npos||body==std::string::npos)return false;
-    const std::string params=source.substr(open+1,close-open-1),kernel=source.substr(body);
-    static const std::regex name(R"(([A-Za-z_][A-Za-z0-9_]*)\s*\[\[)");
-    bool ok=true;
-    for(std::sregex_iterator it(params.begin(),params.end(),name),end;it!=end;++it){
-        const std::string param=(*it)[1];
-        const std::regex local("\\b(?:const\\s+)?(?:u?int[234]?|float[234]?|bool|MediumField)\\s+(?:[A-Za-z_][A-Za-z0-9_]*\\s*(?:=[^,;]*)?,\\s*)*"+param+"\\s*[=;,]");
-        if(std::regex_search(kernel,local)){std::fprintf(stderr,"%s kernel local redeclares parameter '%s'\n",label,param.c_str());ok=false;}
-    }
-    return ok;
-}
 int main(){
 #if defined(NEMI_FUNCTIONAL_REPRO_TRACE_ASSERT)
     NEMI_FUNCTIONAL_CONTRACT(rayPlanContracts);
@@ -212,30 +191,12 @@ int main(){
                 check(std::abs(xx)<bounds.y&&std::abs(zz)<bounds.z);
         }
     }
-    using namespace nemi::spectra::volume::render_shaders;
-    check(kFunctionalMetalSource.find("device const float4* cells [[buffer(0)]]")!=std::string::npos);
-    check(kFunctionalGLSLSource.find("float4 cells[];")!=std::string::npos);
-    check(kFunctionalGLSLSource.find("MediumField functionalAt(float3 p,float3 maskPos FIELD_ARG){")!=std::string::npos);
-    check(kGLSLSource.find("Cell cells[];")!=std::string::npos);
-    check(kFunctionalGLSLSource.find("volumeUpper(u.domain,n FIELD_PASS)")!=std::string::npos);
-    check(kFunctionalMetalSource.find("abs(n.x)>=flags.y")!=std::string::npos);
     HybridSettings hybrid;
     check(hybrid.valid());
     hybrid.heatCoupling=1.1f;check(!hybrid.valid());hybrid.heatCoupling=1;
     hybrid.flowSeconds=-.1f;check(!hybrid.valid());hybrid.flowSeconds=.07f;
     hybrid.maxFlowOffset=2.1f;check(!hybrid.valid());hybrid.maxFlowOffset=.16f;
     hybrid.gasDensity=0;hybrid.gasEmission=0;check(hybrid.valid());
-    check(kHybridMetalSource.find("device const float4* parts [[buffer(2)]]")!=std::string::npos);
-    check(kHybridMetalSource.find("device const float4* masks [[buffer(3)]]")!=std::string::npos);
-    check(kernelLocalsAvoidParameters(kHybridMetalSource,"hybrid Metal")&&
-          kernelLocalsAvoidParameters(kFunctionalMetalSource,"functional Metal")&&
-          kernelLocalsAvoidParameters(kBatchMetalSource,"batch Metal")&&
-          kernelLocalsAvoidParameters(kMetalSource,"gas Metal"));
-    check(kHybridGLSLSource.find("binding=14) readonly buffer Parts")!=std::string::npos);
-    check(kHybridGLSLSource.find("binding=15) readonly buffer Masks")!=std::string::npos);
-    check(kHybridGLSLSource.find("#define PART_BASE 10u")!=std::string::npos);
-    check(kHybridGLSLSource.find("functionalAt(p-offset,p FIELD_PASS)")!=std::string::npos);
-    check(kHybridGLSLSource.find("maskWeight(maskPos")!=std::string::npos);
     check(reactionHeat(.8f,0,0)==.8f);
     check(std::abs(reactionHeat(.8f,1,.6f)-.8f)<1e-6f);
     check(reactionHeat(.8f,.1f,.6f)<reactionHeat(.8f,.9f,.6f));
@@ -251,9 +212,6 @@ int main(){
     optical.parts[optical.count++]=hotOptical;
     check(compileGpuProgram(optical,.25f,3,program)&&program.count==1&&program.parts[0].flags.w==.6f);
     optical.parts[0].reactionContrast=1.01f;check(!f.compile(optical));
-    check(kHybridGLSLSource.find("billowSupport(n,time,seed,m.z,detail)")!=std::string::npos);
-    check(kFunctionalMetalSource.find("flags.w*(1.0f-smooth01(support))")!=std::string::npos);
-    check(kFunctionalMetalSource.find("sheetBand(n,time,seed,m.x,s,v.x,m.y,detail,m.z)")!=std::string::npos);
     Definition twisted;
     Part curled;curled.shape=PartShape::Sheet;curled.duration=4;curled.strength={1,1,1,.5f};
     curled.radius={.3f,.6f,.2f};curled.sheet={.73f,.8f,.8f,1.f,4.f};
@@ -313,8 +271,6 @@ int main(){
             if(value>0)check(std::abs(xx)<=bounds.y&&std::abs(zz)<=bounds.z);
         }
     }
-    check(kFunctionalMetalSource.find("plumeSupport(n,time,seed,m.x,m.y,m.z,v.x,detail,s.x,s.z)")!=std::string::npos);
-    check(kHybridGLSLSource.find("float root=1.0f-o.y")!=std::string::npos);
     for(float roll:{-2.5f,-1.f,0.f,1.f,2.5f}){
         plume.parts[0].sheet.twist=roll;plume.parts[0].warp=1;plume.parts[0].bend=1;
         for(unsigned tier=0;tier<=3;++tier){
@@ -350,7 +306,6 @@ int main(){
     const auto filled=scatteringSource(sun,{0,0,0},{0,0,1},1,2,[](float3){return 1.f;});
     check(filled.x>direct.x&&direct.x>0);
     sun.scatterFill=1.1f;check(!sun.valid());
-    check(kFunctionalGLSLSource.find("volumeLightVisibility(atten,u.camera.w)")!=std::string::npos);
     size_t extended=0;
     for(float edge:{0.f,.5f,1.f})for(float bend:{0.f,1.f,2.f}){
         plume.parts[0].plumeEdge=edge;plume.parts[0].bend=bend;plume.parts[0].warp=1;
@@ -384,9 +339,6 @@ int main(){
     check(program.transportFlow.x==.5f&&program.transportFlow.w==1);
     check(compileGpuProgram(linked,1,0,program)&&program.lo.x==-1);
     linked.transport.coupling=1.1f;check(!f.compile(linked));
-    check(kFunctionalGLSLSource.find("#define TRANSPORT_BASE 2u")!=std::string::npos);
-    check(kHybridGLSLSource.find("#define TRANSPORT_BASE 7u")!=std::string::npos);
-    check(kFunctionalGLSLSource.find("#define PART_BASE 5u")!=std::string::npos);
     Definition soot=examples::fire();Field legacyOptics,absorbOptics;
     soot.transport.sootAbsorption=0;check(legacyOptics.compile(soot));
     soot.transport.sootAbsorption=1;check(absorbOptics.compile(soot));
@@ -413,8 +365,6 @@ int main(){
     check(legacyOptics.march({0,0,-2},{0,0,1},0,4,1,0,64,2,scattered,ambientOnly));
     check(scattered.alpha==absorbed.alpha&&scattered.radiance.x>0);
     absorber.transport.sootAbsorption=1.1f;check(!absorbOptics.compile(absorber));
-    check(kHybridGLSLSource.find("result.scatter=gas.x*weights.y+fn.scatter*weights.w*gate")!=std::string::npos);
-    check(kFunctionalMetalSource.find("opacity*scatterRatio")!=std::string::npos);
     Definition forked;
     Part fork;fork.shape=PartShape::BranchSheet;fork.duration=4;fork.strength={1,1,1,.5f};
     fork.sheet={.73f,.25f,.8f,1.f,4.f};fork.sheet.twist=1.5f;fork.warp=.8f;
@@ -435,8 +385,6 @@ int main(){
     const auto branchFire=examples::fire();size_t forkCount=0;
     for(size_t j=0;j<branchFire.count;++j)if(branchFire.parts[j].shape==PartShape::BranchSheet)++forkCount;
     check(branchFire.valid()&&branchFire.count==20&&forkCount==8);
-    check(kFunctionalMetalSource.find("return max(primary,secondary*split*gate*detailFade(detail,0.0f))")!=std::string::npos);
-    check(kHybridGLSLSource.find("branchSupport(n,time,seed,m.x,s,v.x,m.y,detail,m.z)")!=std::string::npos);
     Definition iso;Part isoPart;isoPart.shape=PartShape::IsoFront;isoPart.duration=5;
     isoPart.strength={1,1,1,.5f};isoPart.sheet.thickness=.18f;isoPart.sheet.folds=.68f;
     isoPart.sheet.breakup=.78f;isoPart.sheet.rise=3.5f;
@@ -459,8 +407,6 @@ int main(){
     for(size_t j=0;j<isoFire.count;++j)if(isoFire.parts[j].shape==PartShape::IsoFront)++isoCount;
     check(isoFire.valid()&&isoFire.count==13&&isoCount==5&&f.compile(isoFire));
     check(f.sample({0,-.05f,0},2.1f,3,s)&&s.density==0);
-    check(kFunctionalMetalSource.find("isoFrontSupport(n,time,seed,m.x,m.y,m.z,s,v.x,detail,s.x)")!=std::string::npos);
-    check(kHybridGLSLSource.find("isoFrontSupport(n,time,seed,m.x,m.y,m.z,s,v.x,detail,s.x)")!=std::string::npos);
     auto networkFire=examples::fireNetwork();
     check(networkFire.valid()&&networkFire.count==isoFire.count);
     iso.parts[0].isoNetwork=.65f;
@@ -477,17 +423,4 @@ int main(){
         networkChanged+=old!=now;
     }
     check(networkChanged>0);
-    check(kFunctionalMetalSource.find("functionalTierAt(p,maskPos,float(lower+1u),partOffset,maskOffset FIELD_PASS)")!=std::string::npos);
-    check(kHybridGLSLSource.find("partFlags&65535u")!=std::string::npos);
-    check(kFunctionalGLSLSource.find("if(activation<=0.0f)continue;")!=std::string::npos);
-    check(kFunctionalMetalSource.find("if((uint(PART_DATA[partOffset].z)&65536u)!=0u)return functionalTierAt(p,maskPos,level,partOffset,maskOffset FIELD_PASS);")!=std::string::npos);
-    check(kHybridGLSLSource.find("uint(header.z)&65535u")!=std::string::npos);
-    check(kFunctionalMetalSource.find("if(indexed)candidates=spatialCandidates(p,count,partOffset FIELD_PASS)")!=std::string::npos);
-    check(kHybridGLSLSource.find("PART_BASE+count*8u")!=std::string::npos);
-    check(kHybridMetalSource.find("uint(header.z)&131072u")!=std::string::npos);
-    check(kBatchMetalSource.find("#define BATCH_VOLUME 1")!=std::string::npos);
-    check(kBatchGLSLSource.find("functionalAtOffset(p,maskPos,uint(lo.w),uint(hi.w) FIELD_PASS)")!=std::string::npos);
-    check(kBatchMetalSource.find("functionalBatchMasked(p,p,candidates FIELD_PASS)")!=std::string::npos);
-    check(kBatchGLSLSource.find("functionalBatchMasked(p,maskPos,255u FIELD_PASS)")!=std::string::npos);
-    check(kBatchGLSLSource.find("PART_DATA[tileBase+tile/4u][tile%4u]")!=std::string::npos);
 }

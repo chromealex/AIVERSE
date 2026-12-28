@@ -5,6 +5,7 @@
 #include "engine/fx/SpectraGpuShaders.h"
 #include "engine/fx/SpectraGpuParticles.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
+#include "engine/fx/SpectraFunctionalPresets.h"
 #include <cstring>
 #include <algorithm>
 #include <chrono>
@@ -395,6 +396,67 @@ void volumeHdr(gfx::Device& d){
     require(budget->stats().charged()==baseline,"HDR volume allocation released");
     std::puts("PASS dense volume HDR emission, depth clipping and empty field");
 }
+// The shapes of engine/compute/shaders/flames.fdg against their CPU reference: the light and the darkness of each column of the picture.
+void functionalVolumeParity(gfx::Device& d){
+    namespace vol=nemi::spectra::volume;
+    namespace shapes=nemi::spectra::functional;
+    if(!vol::supportsVolumeRender(d)){std::puts("SKIP functional volume HDR capability");return;}
+    gfx::TextureDesc desc;desc.width=desc.height=side;desc.format=gfx::PixelFormat::RGBA16F;
+    desc.renderTarget=true;desc.filter=gfx::Filter::Nearest;
+    const auto color=d.createTexture(desc);desc.format=gfx::PixelFormat::Depth;
+    const auto depth=d.createTexture(desc);
+    require(color.valid()&&depth.valid(),"functional volume input targets");
+    const auto half=[](uint16_t h){
+        const int e=(h>>10)&31;const float m=float(h&1023);
+        return e?std::ldexp(1024.f+m,e-25):std::ldexp(m,-24); // no negative or infinite light here
+    };
+    const std::pair<const char*,shapes::Definition> effects[]={{"fire",shapes::presets::fire()},
+        {"fire of fronts",shapes::presets::fireIso()},{"smoke",shapes::presets::smoke()},{"magic",shapes::presets::magic()}};
+    for(const auto& [name,definition]:effects)for(float level:{1.f,3.f}){
+        shapes::Field field;shapes::GpuProgram program;
+        require(field.compile(definition)&&shapes::compileGpuProgramContinuous(definition,1.3f,level,program)&&program.count,"functional effect");
+        // The box of the effect fills most of the picture and lies between the planes at 0 and 1.
+        const auto size=program.hi-program.lo,middle=(program.lo+program.hi)*.5f;
+        const float scale=1.8f/std::max(size.x,size.y),deep=.9f/size.z;
+        render::PostFrame f{};f.width=f.height=side;f.viewProj=render::mat4::identity();
+        f.viewProj.m[0]=f.viewProj.m[5]=scale;f.viewProj.m[10]=deep;
+        f.viewProj.m[12]=-middle.x*scale;f.viewProj.m[13]=-middle.y*scale;f.viewProj.m[14]=.5f-middle.z*deep;
+        f.lighting.sunIntensity=0;
+        vol::Material material;material.extinction=2;material.smokeColor={.5f,.5f,.5f};
+        vol::RenderSettings settings;settings.steps=128;settings.shadowSteps=0;settings.ambient=0;
+        vol::GpuVolumeRenderer renderer;
+        std::vector<uint8_t> pixels;
+        {
+            Frame frame(d);
+            gfx::PassDesc pass;pass.colorTarget=color;pass.depthTarget=depth;pass.clearDepth=1;
+            for(float& c:pass.clearColor)c=1; // so that the darkness of the smoke is seen
+            d.beginPass(pass);d.endPass();
+            const auto output=renderer.drawFunctional(d,definition,1.3f,uint32_t(level),f,color,depth,material,settings);
+            require(output.valid(),"functional volume output");
+            require(d.readTextureAsync(output,{},[&](gfx::TextureReadbackResult value){if(value.success())pixels=std::move(value.pixels);}),"functional volume readback");
+        }
+        require(d.waitIdle()&&d.waitForSubmittedGpuWork(),"functional volume completion");
+        for(int i=0;i<4&&pixels.empty();++i){Frame frame(d);}
+        require(pixels.size()==size_t(side)*side*8,"functional volume pixels");
+        double error=0,sum=0;
+        for(int x=0;x<side;x+=4){
+            double gpu[2]{},cpu[2]{};
+            for(int y=0;y<side;++y){
+                uint16_t texel[2];std::memcpy(texel,pixels.data()+(size_t(y)*side+size_t(x))*8,4);
+                const render::float3 eye{((float(x)+.5f)/side*2-1)/scale+middle.x,((float(y)+.5f)/side*2-1)/scale+middle.y,middle.z-.5f/deep};
+                vol::RayResult ray;
+                require(field.march(eye,{0,0,1},0,1/deep,1.3f,uint32_t(level),160,material.extinction,ray),"CPU functional march");
+                const float want[2]={ray.radiance.x+1-ray.alpha,ray.radiance.y+1-ray.alpha};
+                for(int c=0;c<2;++c){gpu[c]+=half(texel[c]);cpu[c]+=want[c];}
+            }
+            for(int c=0;c<2;++c){error+=std::abs(gpu[c]-cpu[c]);sum+=std::abs(cpu[c]-side);}
+        }
+        std::printf("functional %s detail %.0f: light and shade %.1f, difference %.2f%%\n",name,double(level),sum/side,100*error/sum);
+        require(sum>side*.2&&error<.03*sum,"functional volume CPU/GPU parity");
+        renderer.shutdown();
+    }
+    d.destroyTexture(color);d.destroyTexture(depth);
+}
 void sceneVolumeLifecycle(gfx::Device& d){
     namespace vol=nemi::spectra::volume;
     if(!vol::supportsVolumeRender(d)){std::puts("SKIP scene volume HDR capability");return;}
@@ -463,13 +525,10 @@ int main(){
     using namespace nemi::spectra;
     std::string owned=shaders::kGLSL;
     owned.insert(owned.find('\n')+1,"#define SPECTRA_GPU_OWNED_ALLOCATION 1\n");
-    for(const char* shader:{shaders::kGLSL,owned.c_str(),shaders::kCompactAllocationGLSL,nemi::spectra::volume::shaders::kGLSL}){
+    for(const char* shader:{shaders::kGLSL,owned.c_str(),shaders::kCompactAllocationGLSL}){
         if(!gfx::vk::compileComputeProgram(shader,spv,&error)){
             std::fprintf(stderr,"FAIL Vulkan shader compilation: %s\n",error.c_str());return 1;
         }
-    }
-    if(!gfx::vk::compileComputeProgram(nemi::spectra::volume::render_shaders::kGLSL,spv,error)){
-        std::fprintf(stderr,"FAIL Vulkan volume HDR shader: %s\n",error.c_str());return 1;
     }
     gfx::vk::SpirvProgram raster;
     if(!gfx::vk::compileProgram(shaders::kProceduralBillboardGLSLVertex,shaders::kProceduralBillboardGLSLFragment,false,raster)){
@@ -488,6 +547,7 @@ int main(){
         packedSdfAtlas(*d);
         denseVolume(*d);
         volumeHdr(*d);
+        functionalVolumeParity(*d);
         sceneVolumeLifecycle(*d);
         memory(*d);
         std::puts("PASS Vulkan allocator acceptance");return 0;

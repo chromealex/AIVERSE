@@ -20,12 +20,6 @@
 #include "engine/fx/SpectraFxCrystalParticleShaders.h"
 #include "engine/compute/shaders/generated/particles.h"
 #include "engine/fx/SpectraGpuShaders.h"
-#include "engine/fx/SpectraParticleDepositShaders.h"
-#include "engine/fx/SpectraParticleVolumeShaders.h"
-#include "engine/fx/SpectraVolumeParticleSortShaders.h"
-#include "engine/fx/SpectraVolumeGpuShaders.h"
-#include "engine/fx/SpectraVolumeRenderShaders.h"
-#include "engine/fx/SpectraFunctionalRenderShaders.h"
 #include "engine/fx/SpectraFxGpuAlphaSort.h"
 #include "engine/fx/SpectraFxGpuCompaction.h"
 #include "engine/fx/SpectraVolumetricParticleShaders.h"
@@ -80,13 +74,7 @@ static_assert(raySourceContract());
 constexpr const char* kSpectraNativeComputeSources[]={
     nemi::compute::particles::kGlsl[1],nemi::compute::particles::kMetal[1],
     nemi::spectra::shaders::kGLSL,nemi::spectra::shaders::kMetal,
-    nemi::spectra::shaders::kCompactAllocationGLSL,nemi::spectra::shaders::kCompactAllocationMetal,
-    nemi::spectra::volume::deposition::glsl,nemi::spectra::volume::deposition::metal,
-    nemi::spectra::volume_coupling::glsl,nemi::spectra::volume_coupling::metal,
-    nemi::spectra::volume_sort::glsl,nemi::spectra::volume_sort::metal,
-    nemi::spectra::volume::shaders::kBody,
-    nemi::spectra::volume::render_shaders::kBody,
-    nemi::spectra::volume::render_shaders::kFunctionalSampler
+    nemi::spectra::shaders::kCompactAllocationGLSL,nemi::spectra::shaders::kCompactAllocationMetal
 };
 constexpr bool spectraComputeStorageContract(){
     for(const auto* source:kSpectraNativeComputeSources){

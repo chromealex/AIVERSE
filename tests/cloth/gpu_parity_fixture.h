@@ -1,4 +1,4 @@
-// GPU cloth (ClothGpu.h / ClothComputeShaders.h) against the CPU XPBD solver (Cloth.cpp) on a real device.
+// GPU cloth (ClothGpu.h) against the CPU XPBD solver (Cloth.cpp) on a real device.
 // Cloth is presentation-only float simulation (no lockstep dependency), so the check is a stated tolerance
 // (docs/cloth.md "GPU parity"). The GPU solves the constraints in graph-colour order (no two edges of one colour
 // share a particle). The CPU reference runs the unchanged CPU solver on a grid whose edge list is put in that

@@ -327,7 +327,7 @@ CLI: `--auto-lod 0|1`, `--lod 0|1`, оба включены по умолчан�
 вершин в обычном цикле нет.
 
 Compute-команды добавлены в RHI, без вызовов backend'ов из модуля ткани. С 4.1.0 одно тело
-ядра (`ClothComputeShaders.h`, `clothComputeSource`) исполняется на **Metal, Vulkan и OpenGL ES 3.1**:
+ядра (`engine/compute/shaders/cloth.fdg`) исполняется на **Metal, Vulkan и OpenGL ES 3.1**:
 7 storage-буферов (частицы, рёбра, лямбды, задания+источники, входы+капсулы, сон+флаги движения,
 позиции для рендера) и uniform-блок в слоте 8 (Vulkan `StorageUniforms` на 9 слотов, GLES portable
 compute с маской `0x7f`). Позиции для рендера ядро пишет в буфер, затем `GpuSolver` копирует его на

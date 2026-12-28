@@ -554,7 +554,7 @@ GLES stay opt-in in `chooseSpectraFxBackend` (explicit GPU preference); Auto kee
 
 ## Cloth
 
-`engine/cloth/ClothGpu.h` (`GpuSolver`) runs one kernel body (`engine/cloth/ClothComputeShaders.h`) on Metal, Vulkan
+`engine/cloth/ClothGpu.h` (`GpuSolver`) runs one kernel body (`engine/compute/shaders/cloth.fdg`) on Metal, Vulkan
 and GLES 3.1: 7 storage buffers + uniform slot 8; render positions are copied from a buffer into the RGBA32F texture
 (`copyStorageBufferToTexture2D`, added to the GLES backend). Tests `cloth_gpu_parity_vulkan`, `cloth_gpu_parity_gles`,
 `cloth_gpu_parity_metal` compare it with the CPU solver run in the same colour order (tolerance: max 5 mm, RMS 0.5 mm

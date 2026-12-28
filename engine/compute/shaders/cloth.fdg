@@ -1,0 +1,216 @@
+// Cloth on the GPU: position based dynamics with compliant edges (engine/cloth/ClothGpu.cpp). An edge changes two points; the edges are
+// sorted by color, so that those of one color share no point and can move at the same time.
+// points: the places (w: 1/mass, 0 for a point that is held), then the last places, then the speeds, of all cloths.
+
+struct Edge {
+	a: u32
+	b: u32
+	rest: float
+	compliance: float
+}
+
+// What the CPU tells about one cloth: engine/cloth/ClothGpu.h. The capsules follow those of all cloths, {place, radius} for both ends.
+struct Cloth {
+	force: vec4 // w: length of a step
+	pin: vec4 // where its corner is; w: the floor
+	solver: vec4 // 1/step^2, how much speed stays, 1/step, thickness
+	counts: vec4 // the bits of: steps, rounds in a step, first capsule, capsules
+	sleep: vec4 // square of the speed at rest or negative, square of the distance, seconds it must rest, seconds of this tick
+	epoch: vec4 // the bits of a number that changes when the cloth has to wake up
+}
+
+struct Params {
+	mode: u32
+	side: u32 // points
+	edges: u32
+	jobs: u32
+	first_edge: u32 // of the color
+	color_edges: u32
+	substep: u32
+	round: u32
+	cloths: u32
+	columns: u32 // of cloths in the picture
+	total: u32 // points of all cloths
+	pitch: u32 // of the picture
+	size: vec4
+}
+
+fn bits(v: vec4) -> uvec4 { return uvec4(bitcast_u32(v.x), bitcast_u32(v.y), bitcast_u32(v.z), bitcast_u32(v.w)) }
+
+fn cloth_at(inputs: [vec4], k: u32) -> Cloth {
+	let i = 6*k
+	return Cloth { force: inputs[i], pin: inputs[i+1], solver: inputs[i+2], counts: inputs[i+3], sleep: inputs[i+4], epoch: inputs[i+5] }
+}
+
+// Words of a cloth in `state`: how long it rests, whether it may sleep, whether it sleeps, the epoch. Then for all cloths: whether it
+// moves, and whether one of those that hang together must stay awake.
+const RESTS = 0
+const MAY_SLEEP = 1
+const SLEEPS = 2
+const EPOCH = 3
+
+fn begin(inputs: [vec4], state: [u32], params: Params, k: u32) {
+	let epoch = bits(cloth_at(inputs, k).epoch)
+	let at = 8*k
+	if atomic_get(state[at+EPOCH])!=epoch.x||atomic_get(state[at+EPOCH+1])!=epoch.y {
+		atomic_set(state[at+RESTS], 0)
+		atomic_set(state[at+MAY_SLEEP], 0)
+		atomic_set(state[at+SLEEPS], 0)
+		atomic_set(state[at+EPOCH], epoch.x)
+		atomic_set(state[at+EPOCH+1], epoch.y)
+	}
+	let moves = 8*params.cloths+k
+	atomic_set(state[moves], 0)
+	atomic_set(state[moves+params.cloths], 0)
+}
+
+fn rest(inputs: [vec4], state: [u32], params: Params, k: u32, source: u32) {
+	let sleep = cloth_at(inputs, k).sleep
+	let at = 8*k
+	if sleep.w<=0.0||atomic_get(state[at+SLEEPS])!=0 { return }
+	let quiet = sleep.x>=0.0&&atomic_get(state[8*params.cloths+source])==0
+	var time = 0.0
+	if quiet { time = bitcast_float(atomic_get(state[at+RESTS]))+sleep.w }
+	atomic_set(state[at+RESTS], bitcast_u32(time))
+	if quiet&&time>=sleep.z {
+		atomic_set(state[at+MAY_SLEEP], 1)
+	} else {
+		atomic_set(state[at+MAY_SLEEP], 0)
+		atomic_or(state[9*params.cloths+source], 1)
+	}
+}
+
+fn fall_asleep(inputs: [vec4], state: [u32], params: Params, k: u32, source: u32) {
+	if cloth_at(inputs, k).sleep.w<=0.0 { return }
+	var sleeps = u32(0)
+	if atomic_get(state[9*params.cloths+source])==0 { sleeps = 1 }
+	atomic_set(state[8*k+SLEEPS], sleeps)
+}
+
+// Out of the capsules and above the floor.
+fn outside(inputs: [vec4], params: Params, cloth: Cloth, from: vec3) -> vec3 {
+	var p = from
+	p.y = max(p.y, cloth.pin.w+cloth.solver.w)
+	let counts = bits(cloth.counts)
+	let first = 6*params.cloths+2*counts.z
+	for n in 0..int(counts.w) {
+		let at = first+2*u32(n)
+		let a = inputs[at]
+		let b = inputs[at+1].xyz
+		let radius = a.w+cloth.solver.w
+		let low = min(a.xyz, b)-vec3(radius)
+		let high = max(a.xyz, b)+vec3(radius)
+		if p.x<low.x||p.y<low.y||p.z<low.z||p.x>high.x||p.y>high.y||p.z>high.z { continue }
+		let along = b-a.xyz
+		let length2 = dot(along, along)
+		var part = 0.0
+		if length2>1e-12 { part = 1.0/length2 }
+		let center = a.xyz+along*clamp(dot(p-a.xyz, along)*part, 0.0, 1.0)
+		let away = p-center
+		let distance2 = dot(away, away)
+		if distance2<radius*radius {
+			if distance2>1e-16 { p = center+away*(radius/sqrt(distance2)) } else { p = center+vec3(0.0, 0.0, radius) }
+		}
+	}
+	return p
+}
+
+const FALL = 0
+const EDGES = 1
+const COLLIDE = 2
+const SPEED = 3
+const PICTURE = 4
+const BEGIN = 5
+const REST = 6
+const SLEEP = 7
+
+// Each y is a cloth, x its point or edge. Between two modes the points are written.
+@compute(64)
+fn cloth(@builtin(global_invocation_id) id: uvec3, points: [vec4], edges: [Edge], pulls: [float], indices: [u32], inputs: [vec4], state: [u32], picture: [vec4], params: Params) {
+	let mode = params.mode
+	let count = params.side*params.side // of the points of a cloth
+	if mode>=PICTURE {
+		let k = id.y
+		if k>=params.cloths { return }
+		let source = indices[params.cloths+k] // the cloth that this one is a copy of, or itself
+		if mode==PICTURE {
+			if id.x>=count { return }
+			let to = k*count+id.x
+			let from = source*count+id.x
+			if source!=k {
+				if inputs[6*source].w>0.0&&atomic_get(state[8*source+SLEEPS])==0 {
+					points[to] = points[from]
+					points[2*params.total+to] = points[2*params.total+from]
+				}
+				return
+			}
+			let x = (k%params.columns)*params.side+id.x%params.side
+			let y = (k/params.columns)*params.side+id.x/params.side
+			picture[y*params.pitch+x] = points[from]
+			return
+		}
+		if id.x!=0 { return }
+		if mode==BEGIN { begin(inputs, state, params, k) }
+		if mode==REST { rest(inputs, state, params, k, source) }
+		if mode==SLEEP { fall_asleep(inputs, state, params, k, source) }
+		return
+	}
+	if id.y>=params.jobs { return }
+	let k = indices[id.y]
+	if atomic_get(state[8*k+SLEEPS])!=0 { return }
+	let cloth = cloth_at(inputs, k)
+	let counts = bits(cloth.counts)
+	if params.substep>=counts.x { return }
+	if mode==EDGES {
+		if id.x>=params.color_edges||params.round>=counts.y { return }
+		let n = params.first_edge+id.x
+		let edge = edges[n]
+		let a = points[k*count+edge.a]
+		let b = points[k*count+edge.b]
+		if a.w+b.w==0.0 { return }
+		let at = k*params.edges+n
+		var pull = 0.0
+		if params.round!=0 { pull = pulls[at] }
+		let d = a.xyz-b.xyz
+		let length2 = dot(d, d)
+		if length2<1e-16 {
+			pulls[at] = pull
+			return
+		}
+		let long = sqrt(length2)
+		let soft = edge.compliance*cloth.solver.x
+		let more = (-(long-edge.rest)-soft*pull)/(a.w+b.w+soft)
+		pulls[at] = pull+more
+		let step_ = d*(more/long)
+		points[k*count+edge.a] = vec4(a.xyz+step_*a.w, a.w)
+		points[k*count+edge.b] = vec4(b.xyz-step_*b.w, b.w)
+		return
+	}
+	if id.x>=count { return }
+	let at = k*count+id.x
+	let p = points[at]
+	if mode==SPEED {
+		var v = vec3(0.0)
+		if p.w>0.0 { v = (p.xyz-points[params.total+at].xyz)*cloth.solver.z }
+		points[2*params.total+at] = vec4(v, 0.0)
+		let speed2 = dot(v, v)
+		let moves = !(speed2<=3.4028234e38)||speed2>cloth.sleep.x||speed2*cloth.sleep.w*cloth.sleep.w>cloth.sleep.y
+		let flag = 8*params.cloths+k
+		if cloth.sleep.x>=0.0&&moves {
+			if atomic_get(state[flag])==0 { atomic_or(state[flag], 1) }
+		}
+	} else if mode==FALL {
+		points[params.total+at] = p
+		if p.w==0.0 {
+			let last = float(params.side-1)
+			let place = vec3(params.size.x*float(id.x%params.side)/last, -params.size.y*float(id.x/params.side)/last, 0.0)+cloth.pin.xyz
+			points[at] = vec4(place, p.w)
+		} else {
+			let v = points[2*params.total+at].xyz*cloth.solver.y+cloth.force.xyz*cloth.force.w
+			points[2*params.total+at] = vec4(v, 0.0)
+			points[at] = vec4(p.xyz+v*cloth.force.w, p.w)
+		}
+	} else if mode==COLLIDE {
+		if p.w!=0.0&&params.round<counts.y { points[at] = vec4(outside(inputs, params, cloth, p.xyz), p.w) }
+	}
+}

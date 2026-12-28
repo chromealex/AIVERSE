@@ -1,0 +1,36 @@
+// Points that push the surface of a mesh: render::pointDisplacement of engine/render/PointDeformation.h is the same on the CPU.
+
+struct Params {
+	vertices: u32
+	pushes: u32
+	unused0: u32
+	unused1: u32
+}
+
+// vertices and moved: {place, tangent, bitangent} of each vertex. pushes: {place, radius}, {how far, 0}.
+@compute(64)
+fn push_points(@builtin(global_invocation_id) id: uvec3, vertices, pushes, moved: [vec4], params: Params) {
+	if id.x>=params.vertices { return }
+	let at = 3*id.x
+	let place = vertices[at].xyz
+	let tangent = vertices[at+1].xyz
+	let bitangent = vertices[at+2].xyz
+	var p = place
+	var t = tangent
+	var b = bitangent
+	for n in 0..int(params.pushes) {
+		let center = pushes[2*n]
+		let push = pushes[2*n+1].xyz
+		let d = place-center.xyz
+		let inverse = 1.0/(center.w*center.w)
+		let weight = max(0.0, 1.0-dot(d, d)*inverse)
+		p += push*(weight*weight)
+		// The tangents turn with the surface, so that the highlights follow the dent.
+		let slope = d*(-4.0*weight*inverse)
+		t += push*dot(slope, tangent)
+		b += push*dot(slope, bitangent)
+	}
+	moved[at] = vec4(p, 1.0)
+	moved[at+1] = vec4(t, 0.0)
+	moved[at+2] = vec4(b, 0.0)
+}

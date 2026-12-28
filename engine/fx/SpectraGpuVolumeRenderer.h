@@ -3,7 +3,8 @@
 #pragma once
 #include "SpectraGpuVolumeGrid.h"
 #include "FxLiveAppearance.h"
-#include "SpectraVolumeRenderShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/volume_view.h"
 #include "SpectraFunctionalGpuData.h"
 #include "SpectraFunctionalBatch.h"
 #include "SpectraFunctionalBatchTiles.h"
@@ -386,13 +387,11 @@ private:
         if(!budget_)return fail("Volume render ledger unavailable");
         auto& pipeline=batch?batchCompute_:(gas?hybridCompute_:(analytic?functionalCompute_:compute_));
         if(!pipeline.valid()){
-            if(batch)pipeline=d.createCompute({render_shaders::kBatchMetalSource.c_str(),
-                render_shaders::kBatchGLSLSource.c_str(),"SpectraFX batch volume HDR"});
-            else if(gas)pipeline=d.createCompute({render_shaders::kHybridMetalSource.c_str(),
-                render_shaders::kHybridGLSLSource.c_str(),"SpectraFX hybrid volume HDR"});
-            else if(analytic)pipeline=d.createCompute({render_shaders::kFunctionalMetalSource.c_str(),
-                render_shaders::kFunctionalGLSLSource.c_str(),"SpectraFX functional volume HDR"});
-            else pipeline=d.createCompute({render_shaders::kMetal,render_shaders::kGLSL,"SpectraFX world volume HDR"});
+            namespace kernels=compute::volume_view;
+            pipeline=batch?compute::createPipeline(d,kernels::manyShapes(),"SpectraFX batch volume HDR"):
+                gas?compute::createPipeline(d,kernels::shapesInGas(),"SpectraFX hybrid volume HDR"):
+                analytic?compute::createPipeline(d,kernels::shapes(),"SpectraFX functional volume HDR"):
+                compute::createPipeline(d,kernels::gas(),"SpectraFX world volume HDR");
         }
         if(!pipeline.valid()){
             // Never silent: carry the backend compiler/pipeline diagnostic to the host.
@@ -410,11 +409,14 @@ private:
         }
         lastFence_=std::max(lastFence_,d.gpuSubmissionFence());
         if(gas){
-            d.setComputeBuffer(0,gas->cells);d.setComputeBuffer(1,gas->solid);
-            d.setComputeBuffer(2,view.cells);d.setComputeBuffer(3,view.solid);
-        }else{d.setComputeBuffer(0,view.cells);d.setComputeBuffer(1,view.solid);}
+            d.setComputeBuffer(0,gas->cells);d.setComputeBuffer(1,view.cells);d.setComputeBuffer(2,view.solid);
+        }else{
+            d.setComputeBuffer(0,view.cells);
+            if(analytic||batch)d.setComputeBuffer(1,view.solid); // the masks; cells of a gas in a wall are empty
+        }
         const bool bound=d.bindComputeStorageTexture(0,target_);
-        d.setComputeTexture(1,scene);d.setComputeTexture(2,depth);
+        const int first=d.info().backend==gfx::Backend::Metal?1:0; // textures follow the image on Metal
+        d.setComputeTexture(first,scene);d.setComputeTexture(first+1,depth);
         d.setComputeUniforms(&u,sizeof(u));
         const bool ok=bound&&d.dispatchChecked(uint32_t(f.width),uint32_t(f.height));
         d.endCompute();

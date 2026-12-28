@@ -100,8 +100,7 @@ game.set_deformation(plate, nil)
 Scene projection shares immutable controls across frames. Sprite packets retain the selected
 mesh for secondary cameras. For 3D the view retains the source geometry and builds a separate
 vertex stream per changed instance. The CPU path updates positions and tangent frames and reuses
-the stream until inputs change. The compute twin in `engine/render/PointDeformation.h` uses one
-kernel body for Metal and GLSL. The Metal test checks positions, tangents and bitangents against
+the stream until inputs change. The compute twin is `engine/compute/shaders/dents.fdg`. The Metal test checks positions, tangents and bitangents against
 CPU with maximum vector error below 0.0001. The runtime draw path currently uses CPU-baked streams.
 The dedicated stream requires Metal or a compatible Vulkan backend. Only Metal has been tested.
 Baked animation, combinations with authored morph targets, independently transformed mesh spaces
@@ -453,8 +452,8 @@ Compare fractions within 0.0001. GPU-TWIN: exempt — native tree queries,
 motion segment setup, filter checks and body updates coordinate Box3D state.
 
 
-The axis test in `third_party/box3d/src/mesh_pair_axes.h` shares its implementation
-with `engine/physics/MeshPairCompute.h` through `mesh_pair_axes.inl`. The float
+The axis test in `third_party/box3d/src/mesh_pair_axes.h` has its twin in
+`engine/compute/shaders/triangle_pairs.fdg` (`engine/physics/MeshPairCompute.h`). The float
 parity test compares the oriented axis and signed separation to tolerance 0.0001.
 GPU-TWIN: exempt — Box3D BVH callbacks, GJK witness lookup and manifold handoff
 reuse the native solver APIs on its owner thread. Run CTest `physics_scene`,

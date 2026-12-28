@@ -1,8 +1,9 @@
 #include "SpectraGpuParticles.h"
-#include "SpectraVolumeParticleSortShaders.h"
 #include "SpectraVolumetricParticleShaders.h"
 #include "SpectraGpuVolumeGrid.h"
-#include "SpectraParticleVolumeShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/gas.h"
+#include "engine/compute/shaders/generated/puff_order.h"
 #include "SpectraGpuShaders.h"
 #include "SpectraGpuFramePlan.h"
 #include "SpectraGpuProgram.h"
@@ -921,14 +922,13 @@ bool ComputeParticles::stepWithVolume(float dt,volume::GpuGasGrid& gas,float dra
     const auto field=gas.view();
     if(!field.valid()||field.device!=device_){reason_="Volume coupling requires published same-device field";return false;}
     if(!volumeDragCompute_.valid()){
-        volumeDragCompute_=device_->createCompute({volume_coupling::metal,volume_coupling::glsl,
-            "SpectraFX particle gas drag",gfx::VulkanComputeLayout::StorageUniforms,9});
+        volumeDragCompute_=compute::createPipeline(*device_,compute::gas::toParticles(),"SpectraFX particle gas drag");
         if(!volumeDragCompute_.valid()){reason_="Volume coupling shader unavailable";return false;}
     }
     struct Params {render::float4 originCell,control;std::array<uint32_t,4> meta;};
     static_assert(sizeof(Params)==48);
     const Params u{{field.origin.x,field.origin.y,field.origin.z,field.cellSize},
-        {1.f-std::exp(-dragPerSecond*std::min(dt,.1f)),0,0,0},{allocatedCapacity(),field.dimension,0,0}};
+        {1.f-std::exp(-dragPerSecond*std::min(dt,.1f)),0,0,0},{0,field.dimension,allocatedCapacity(),0}};
     if(!device_->beginCompute(volumeDragCompute_)){reason_="Volume coupling encoder unavailable";return false;}
     markGpuAllocationUsed();
     device_->setComputeBuffer(0,states_);
@@ -1599,8 +1599,7 @@ bool ComputeParticles::prepareVolumeSort(){
     const uint32_t count=gpuIndirectActive_?cap:std::min(cap,drawCount_);
     uint32_t n=1;while(n<count)n*=2;
     if(!volumeSortCompute_.valid()){
-        volumeSortCompute_=device_->createCompute({volume_sort::metal,volume_sort::glsl,
-            "SpectraFX volume centre depth sort",gfx::VulkanComputeLayout::StorageUniforms,9});
+        volumeSortCompute_=compute::createPipeline(*device_,compute::puff_order::sortPuffs(),"SpectraFX volume centre depth sort");
         if(!volumeSortCompute_.valid()){reason_="Volume sort shader unavailable";return false;}
     }
     if(volumeSortCapacity_<n){

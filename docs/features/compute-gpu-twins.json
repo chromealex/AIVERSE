@@ -27,7 +27,7 @@
     "docs/evidence/workshop-510-verified.json",
     "docs/evidence/workshop-510-verified.log.txt",
     "engine/cloth/CMakeLists.txt",
-    "engine/cloth/ClothComputeShaders.h",
+    "engine/compute/shaders/cloth.fdg",
     "engine/cloth/ClothGpu.cpp",
     "engine/cloth/ClothGpu.h",
     "engine/gfx/gl/GfxGL.cpp",
