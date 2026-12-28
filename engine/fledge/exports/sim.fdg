@@ -1,1 +1,108 @@
 // C functions of the parts that belong to the simulation, the world and physics.
+use heat
+use soft_body
+use soft_ground
+
+// Heat in matter: heat.fdg for engine/world/heat/HeatField.cpp. The names of the materials, and their numbers.
+@export(nemi_fdg_heat_names) fn heat_names() -> [str] = map(heat.materials(), m => m.name)
+@export(nemi_fdg_heat_traits) fn heat_traits() -> [heat.Traits] = map(heat.materials(), m => m.numbers)
+@export(nemi_fdg_heat_problem) fn heat_problem(c: heat.Config) -> str = heat.problem(c)
+@export(nemi_fdg_heat_sound) fn heat_sound(matter: [u8], energy: [int]) -> bool = heat.sound(matter, energy)
+@export(nemi_fdg_heat_checksum) fn heat_checksum(matter: [u8], energy: [int]) -> u64 = heat.checksum(matter, energy)
+
+// `info` gets the number of passes and the conductance of still air.
+@export(nemi_fdg_heat_rates) fn heat_rates(c: heat.Config, used: int, info: [int]) -> [heat.Law] {
+	let r = heat.rates(c, used)
+	info[0] = r.passes
+	info[1] = r.still
+	return r.laws
+}
+
+@export(nemi_fdg_heat_fill) fn heat_fill(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], from, to: [int], material: int, kelvin: f32) {
+	heat.fill(heat.Field { c, laws, matter, was, energy, air, flow }, from[0], from[1], from[2], to[0], to[1], to[2], material, kelvin)
+}
+
+@export(nemi_fdg_heat_blow) fn heat_blow(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], still: int, x, y, z, radius, kelvin, wind: f32) {
+	heat.blow(heat.Field { c, laws, matter, was, energy, air, flow }, still, x, y, z, radius, kelvin, wind)
+}
+
+@export(nemi_fdg_heat_temperature) fn heat_temperature(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], i: int) -> int {
+	return heat.temperature(heat.Field { c, laws, matter, was, energy, air, flow }, i)
+}
+
+// Of all cells.
+@export(nemi_fdg_heat_temperatures) fn heat_temperatures(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow, out: [int]) {
+	let f = heat.Field { c, laws, matter, was, energy, air, flow }
+	for i in 0..len(out) { out[i] = heat.temperature(f, i) }
+}
+
+@export(nemi_fdg_heat_conduct) fn heat_conduct(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], passes, still: int) {
+	heat.conduct(heat.Field { c, laws, matter, was, energy, air, flow }, passes, still)
+}
+
+@export(nemi_fdg_heat_settle) fn heat_settle(c: heat.Config, laws: [heat.Law], matter, was: [u8], energy, air, flow: [int], tick: long, report: [int]) {
+	let r = heat.settle(heat.Field { c, laws, matter, was, energy, air, flow }, tick)
+	report[0] = r.melted
+	report[1] = r.frozen
+	report[2] = r.boiled
+	report[3] = r.moved
+	report[4] = r.fell
+	report[5] = r.drained
+}
+
+// Soft ground: soft_ground.fdg for engine/world/ground/SoftGround.cpp. `size` has the cells along x and z.
+@export(nemi_fdg_ground_names) fn ground_names() -> [str] = map(soft_ground.materials(), m => m.name)
+@export(nemi_fdg_ground_traits) fn ground_traits() -> [soft_ground.Traits] = map(soft_ground.materials(), m => m.numbers)
+@export(nemi_fdg_ground_fixed) fn ground_fixed(metres: f64) -> int = soft_ground.fixed(metres)
+@export(nemi_fdg_ground_limits) fn ground_limits(m: soft_ground.Traits, cell: f32) -> [int] = soft_ground.limits(m, cell)
+
+fn _ground(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long]) -> soft_ground.Field {
+	return soft_ground.Field { nx: size[0], nz: size[1], cell, m, height, top, tiles, state }
+}
+
+@export(nemi_fdg_ground_sound) fn ground_sound(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long]) -> bool {
+	return soft_ground.sound(_ground(size, cell, m, height, top, tiles, state))
+}
+
+@export(nemi_fdg_ground_checksum) fn ground_checksum(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long]) -> u64 {
+	return soft_ground.checksum(_ground(size, cell, m, height, top, tiles, state))
+}
+
+@export(nemi_fdg_ground_heap) fn ground_heap(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long], x, z, radius, up: f32) {
+	soft_ground.heap(_ground(size, cell, m, height, top, tiles, state), x, z, radius, up)
+}
+
+@export(nemi_fdg_ground_fall) fn ground_fall(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long], up: f32) {
+	soft_ground.fall(_ground(size, cell, m, height, top, tiles, state), up)
+}
+
+@export(nemi_fdg_ground_height) fn ground_height(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long], x, z: f32) -> f32 {
+	return soft_ground.height_at(_ground(size, cell, m, height, top, tiles, state), x, z)
+}
+
+@export(nemi_fdg_ground_press) fn ground_press(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long], t: soft_ground.Tool) -> soft_ground.Track {
+	return soft_ground.press(_ground(size, cell, m, height, top, tiles, state), t)
+}
+
+@export(nemi_fdg_ground_step) fn ground_step(size: [int], cell: f32, m: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long]) -> bool {
+	return soft_ground.step(_ground(size, cell, m, height, top, tiles, state))
+}
+
+// Soft bodies: soft_body.fdg for engine/world/ground/SoftBody.cpp.
+@export(nemi_fdg_soft_names) fn soft_names() -> [str] = map(soft_body.materials(), m => m.name)
+@export(nemi_fdg_soft_traits) fn soft_traits() -> [soft_body.Traits] = map(soft_body.materials(), m => m.numbers)
+@export(nemi_fdg_soft_possible) fn soft_possible(c: soft_body.Config) -> bool = soft_body.possible(c)
+@export(nemi_fdg_soft_build) fn soft_build(c: soft_body.Config, points, speed: [soft_body.Point]) -> [soft_body.Link] = soft_body.build(c, points, speed)
+@export(nemi_fdg_soft_sound) fn soft_sound(links: [soft_body.Link]) -> bool = soft_body.sound(links)
+@export(nemi_fdg_soft_dent) fn soft_dent(links: [soft_body.Link]) -> f32 = soft_body.dent(links)
+@export(nemi_fdg_soft_checksum) fn soft_checksum(points, speed: [soft_body.Point], links: [soft_body.Link]) -> u64 = soft_body.checksum(points, speed, links)
+
+// On the floor y = 0 if the ground has no cells.
+@export(nemi_fdg_soft_step) fn soft_step(
+	c: soft_body.Config, m: soft_body.Traits, points, speed: [soft_body.Point], links: [soft_body.Link], carried: [long], seconds: f32, presses: [soft_body.Press], weight: [long],
+	size: [int], cell: f32, ground: soft_ground.Traits, height, top: [int], tiles: [u32], state: [long]
+) -> f32 {
+	let body = soft_body.Body { c, m, points, speed, links, carried }
+	let under: soft_ground.Field? = len(height)==0 ? none : _ground(size, cell, ground, height, top, tiles, state)
+	return soft_body.step(body, seconds, under, presses, weight)
+}

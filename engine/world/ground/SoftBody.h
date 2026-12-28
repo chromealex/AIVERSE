@@ -5,6 +5,7 @@
 //
 // A lattice of points joined by links. A link pulls back in proportion to its stretch; past `yield` its rest length follows, which
 // is the lasting dent. Integers only (1/2^20 m), points in one fixed order: the same shape on every machine.
+// The rules are in engine/fledge/soft_body.fdg; this class holds the memory and calls them.
 #pragma once
 #include "SoftGround.h"
 
@@ -74,11 +75,9 @@ public:
 private:
     struct Link { uint32_t a, b; int32_t first, rest; };
     bool restore();
-    void build();
-    void solve();
     SoftBodyConfig config_;
     const SoftMaterial* material_ = nullptr;
-    std::vector<Point> point_, speed_, old_;                  // speed_: 1/2^20 m per substep
+    std::vector<Point> point_, speed_;                        // speed_: 1/2^20 m per substep
     std::vector<Link> link_;
     std::vector<int64_t> carried_;                            // millinewtons on the ground below every point, smoothed
     int64_t onGround_ = 0;                                    // millinewtons
