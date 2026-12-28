@@ -25,7 +25,9 @@ Times as shares of the C++ (Linux, x64, compiler of `generated/VERSION`):
 | 3 000 objects in a crowd, 16 clients | 0.95 | 0.3 | 0.6 |
 | 20 000 objects, 64 clients | 0.7 | 0.7 | 0.65 |
 
-CTest: see the end of the next handoff.
+CTest with the shared branch merged: 89 of 91 passed at first. `nemi_replica_tests` found that a box with more cells than hold
+objects measured the distance to every object; fixed, it passes. `nemi_net_tests` fails one check that needs IPv6, which the container
+does not have.
 
 NOT RUN: MSVC, macOS, iOS, Android, WebAssembly for this stage, the whole suite.
 

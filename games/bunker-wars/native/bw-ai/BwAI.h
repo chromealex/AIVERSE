@@ -178,9 +178,12 @@ struct BwRoutes {
     std::vector<Real> geo;                                     // n*n line 0 length (Route.GetLength)
     std::vector<std::vector<Real>> laneCum;                    // per GameState lane: cumulative length along its points
     size_t lanesCount = 0;
-    std::vector<std::vector<Vec3>> poly;                        // n*n (built on demand)
-    std::vector<int32_t> cover;                                 // n*n*n coverage of tower k on route i-j (raw/64, -1 unknown)
-    std::vector<int> roadsInRange;                              // per tower point, -1 unknown
+    std::vector<int32_t> at;                                    // n*n+1: where the corners of the route i-j (i < j) begin
+    struct Corner { Real x{}, z{}; };
+    std::vector<Corner> corners;
+    std::vector<Real> ranges;                                   // of each tower, for which the next two hold
+    std::vector<int32_t> cover;                                 // n*n*n coverage of tower k on route i-j in 1/65536, -1: not known yet
+    std::vector<int32_t> roadsInRange;                          // per tower point, -1: not known yet
 };
 
 // Registered as the computer controller "bw" (rules ai.controller "bw", settings ai.bw + map "ai").
@@ -216,15 +219,16 @@ struct BwAI {
     std::vector<MoveTask> moveTasks_;
     uint32_t lastGroupId_ = 0;                                     // OnGroupStarted: groups above this id are new
     // AI6MapState (refreshed when the bot thinks; skills read it in between)
-    struct PS {
-        int total = 0, attackers = 0, defenders = 0, firstEnemy = -1;
-        std::vector<int> byPlayer, byTeam;
+    struct PS {   // BwState of fledge/ranks.fdg
         Real available{}, attackOnWay{}, defenseOnWay{}, attack{}, defense{};
-        Real minTimeAttack{}, minTimeDefense{}, lastTimeAttack{}, lastTimeDefense{};
+        int32_t total = 0, attackers = 0, defenders = 0, firstEnemy = -1;
         Real protection() const { return defense + defenseOnWay; }
         Real fullDefense() const { return protection() - attackOnWay; }
     };
+    struct PSTimes { Real minTimeAttack{}, minTimeDefense{}, lastTimeAttack{}, lastTimeDefense{}; };   // BwTimes there
     std::vector<PS> ms_;
+    std::vector<PSTimes> msTimes_;
+    std::vector<int32_t> msUnits_;                                // units on their way, by point and slot
     int ownPoints_ = 0;
     // debut / triggers
     int debut_ = -1; bool debutPlaying_ = false; uint32_t debutCursor_ = 0;

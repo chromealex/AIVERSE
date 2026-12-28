@@ -183,89 +183,125 @@ fn blow(f: Field, still: int, x, y, z, radius, kelvin, wind: f32) {
 	}
 }
 
-fn _temperature(l: Law, h: int) -> int {
+// Temperature of matter with the energy h.
+fn temperature_at(l: Law, h: int) -> int {
 	let most = l.boils!=0 ? l.boils-l.melts : 1048576
 	return unchecked(min(((h>>6)*l.solid_rate)>>11, l.melts)+min(((max(h-l.melt_to, 0)>>6)*l.liquid_rate)>>11, most))
 }
 
-fn temperature(f: Field, i: int) -> int = f.matter[i]==0 ? f.air[i] : _temperature(f.laws[f.matter[i]], f.energy[i])
+fn temperature(f: Field, i: int) -> int = f.matter[i]==0 ? f.air[i] : temperature_at(f.laws[f.matter[i]], f.energy[i])
 
-// Temperature and conductance of one row of cells. `to` is its place in the arrays with a border.
-fn _states(f: Field, from, to: int, t, g: [int]) {
-	let n = f.c.nx
+// Temperature and conductance of the matter in the cells from..to of one row; `row` and `wide` are the places of its first cell in the
+// arrays of the field and in those with a border.
+fn _states(f: Field, row, wide, from, to: int, t, g: [int]) {
 	let matter = f.matter
-	var x = 0
-	while x<n {
-		let m = matter[from+x]
+	let energy = f.energy
+	var x = from
+	while x<to {
+		let m = matter[row+x]
 		var end = x+1
-		while end<n&&matter[from+end]==m { end += 1 }
-		if m==0 {
-			for k in x..end {
-				t[to+k] = f.air[from+k]
-				g[to+k] = f.flow[from+k]
-			}
-		} else {
-			let l = f.laws[m]
-			let half = _middle(l)-1
-			for k in x..end {
-				let h = f.energy[from+k]
-				t[to+k] = _temperature(l, h)
-				g[to+k] = h>half ? l.liquid_flow : l.solid_flow
-			}
-		}
+		while end<to&&matter[row+end]==m { end += 1 }
+		if m!=0 { _matter(f.laws[m], energy, row, wide, x, end, t, g) }
 		x = end
+	}
+}
+
+// The same for cells of one material.
+fn _matter(l: Law, energy: [int], row, wide, from, to: int, t, g: [int]) {
+	let half = _middle(l)-1
+	let cold = l.solid_flow
+	let other = l.solid_flow^l.liquid_flow
+	for x in from..to {
+		let h = energy[row+x]
+		t[wide+x] = temperature_at(l, h)
+		g[wide+x] = cold^(other&unchecked(half-h)>>31)
 	}
 }
 
 // What a cell gets from a neighbour. Towards zero, so both see the same number.
 fn _gain(own, flow, other, others_flow: int) -> int = unchecked((other-own)*min(others_flow, flow)/256)
 
-// What the cells of one row gain from their six neighbours. The compiler checks places once for a loop, and uses vectors, only
-// if the loop is short, each place is its variable plus a number that stays the same, and arrays are read outside of `unchecked`.
-fn _exchange(f: Field, from, to, wx, wxy: int, t, g: [int]) {
-	let n = f.c.nx
-	let matter = f.matter
+// What the cells from..to of one row gain from their six neighbours, two at a time: the C compiler makes SIMD of a loop only if it has
+// few arrays, each place is its variable plus a number that stays the same, and arrays are read outside of `unchecked`.
+fn _exchange(f: Field, row, wide, wx, wxy, from, to: int, whole: bool, t, g, sums: [int]) {
+	_pair(t, g, sums, wide, wide-1, wide+1, from, to)
+	_pair_more(t, g, sums, wide, wide-wx, wide+wx, from, to)
+	_pair_more(t, g, sums, wide, wide-wxy, wide+wxy, from, to)
 	let energy = f.energy
-	let left = to-1
-	let right = to+1
-	let below = to-wx
-	let above = to+wx
-	let behind = to-wxy
-	let front = to+wxy
-	var x = 0
-	while x<n {
-		if matter[from+x]==0 {
-			x += 1
-			continue
+	if whole {
+		for x in from..to {
+			let old = energy[row+x]
+			let sum = sums[x]
+			energy[row+x] = unchecked(old+sum)
 		}
-		var end = x+1
-		while end<n&&matter[from+end]!=0 { end += 1 }
-		for k in x..end {
-			let own = t[to+k]
-			let flow = g[to+k]
-			let a = _gain(own, flow, t[left+k], g[left+k])
-			let b = _gain(own, flow, t[right+k], g[right+k])
-			let c = _gain(own, flow, t[below+k], g[below+k])
-			let d = _gain(own, flow, t[above+k], g[above+k])
-			let e = _gain(own, flow, t[behind+k], g[behind+k])
-			let h = _gain(own, flow, t[front+k], g[front+k])
-			let old = energy[from+k]
-			energy[from+k] = unchecked(old+a+b+c+d+e+h)
+	} else {
+		let matter = f.matter
+		for x in from..to {
+			let old = energy[row+x]
+			let sum = sums[x]
+			let m = int(matter[row+x])
+			energy[row+x] = unchecked(old+(sum&-m>>31)) // nothing for air
 		}
-		x = end
 	}
 }
 
-// Heat of one step between all cells.
-fn conduct(f: Field, passes, still: int) {
+fn _pair(t, g, sums: [int], own, a, b, from, to: int) {
+	for x in from..to {
+		let warm = t[own+x]
+		let flow = g[own+x]
+		let p = _gain(warm, flow, t[a+x], g[a+x])
+		let q = _gain(warm, flow, t[b+x], g[b+x])
+		sums[x] = unchecked(p+q)
+	}
+}
+
+fn _pair_more(t, g, sums: [int], own, a, b, from, to: int) {
+	for x in from..to {
+		let warm = t[own+x]
+		let flow = g[own+x]
+		let p = _gain(warm, flow, t[a+x], g[a+x])
+		let q = _gain(warm, flow, t[b+x], g[b+x])
+		let two = unchecked(p+q)
+		sums[x] = unchecked(sums[x]+two)
+	}
+}
+
+// Of a row of cells: where its matter begins and ends, and its material, or -1 if there are several or gaps.
+value struct _Row {
+	from, to, material: int
+}
+
+fn _row(matter: [u8], row, n: int) -> _Row {
+	let first = int(matter[row])
+	var other = 0
+	for x in 0..n { other = other|(int(matter[row+x])^first) }
+	if other==0 { return _Row { from: 0, to: first==0 ? 0 : n, material: first } }
+	var from = 0
+	while matter[row+from]==0 { from += 1 }
+	var to = n
+	while matter[row+to-1]==0 { to -= 1 }
+	return _Row { from, to, material: -1 }
+}
+
+// Heat of one step between all cells. `t` and `g` get the temperature and conductance of all cells with a border around them,
+// (nx+2)(ny+2)(nz+2) numbers; what was in them does not matter.
+fn conduct(f: Field, passes, still: int, t, g: [int]) {
 	let c = f.c
 	let wx = c.nx+2
 	let wxy = wx*(c.ny+2)
-	let t = array(wxy*(c.nz+2), outside(c))
-	let g = array(len(t), still)
-	if !c.warm_ground {
-		for z in 0..c.nz+2 {
-			for x in 0..wx { g[z*wxy+x] = 0 }
+	let around = outside(c)
+	let ground = c.warm_ground ? still : 0
+	let rows: [_Row] = []
+	for z in 0..c.nz {
+		let below = wxy*(z+1)+1
+		for x in 0..c.nx {
+			t[below+x] = around
+			g[below+x] = ground
+		}
+		for y in 0..c.ny {
+			let row = index(c, 0, y, z)
+			_air(f, row, below+wx*(y+1), c.nx, t, g)
+			push(rows, _row(f.matter, row, c.nx))
 		}
 	}
 	// behind the other sides is the air next to them, so a source also warms matter that fills its volume to the edge
@@ -274,24 +310,35 @@ fn conduct(f: Field, passes, still: int) {
 			_side(f, t, g, 0, y, z, -1)
 			_side(f, t, g, c.nx-1, y, z, 1)
 		}
-		for x in 0..c.nx { _side(f, t, g, x, c.ny-1, z, wx) }
+		_air(f, index(c, 0, c.ny-1, z), 1+wx*(c.ny+1)+wxy*(z+1), c.nx, t, g)
 	}
 	for y in 0..c.ny {
-		for x in 0..c.nx {
-			_side(f, t, g, x, y, 0, -wxy)
-			_side(f, t, g, x, y, c.nz-1, wxy)
-		}
+		_air(f, index(c, 0, y, 0), 1+wx*(y+1), c.nx, t, g)
+		_air(f, index(c, 0, y, c.nz-1), 1+wx*(y+1)+wxy*(c.nz+1), c.nx, t, g)
 	}
+	let sums = array(c.nx, 0)
 	for _ in 0..passes {
-		for z in 0..c.nz {
-			for y in 0..c.ny { _states(f, index(c, 0, y, z), 1+wx*(y+1)+wxy*(z+1), t, g) }
+		for k in 0..len(rows) {
+			let r = rows[k]
+			if r.from==r.to { continue }
+			let row = c.nx*k
+			let wide = 1+wx*(k%c.ny+1)+wxy*(k/c.ny+1)
+			if r.material>0 { _matter(f.laws[r.material], f.energy, row, wide, 0, c.nx, t, g) } else { _states(f, row, wide, r.from, r.to, t, g) }
 		}
-		for z in 0..c.nz {
-			for y in 0..c.ny {
-				_exchange(f, index(c, 0, y, z), 1+wx*(y+1)+wxy*(z+1), wx, wxy, t, g)
-			}
+		for k in 0..len(rows) {
+			let r = rows[k]
+			if r.from==r.to { continue }
+			_exchange(f, c.nx*k, 1+wx*(k%c.ny+1)+wxy*(k/c.ny+1), wx, wxy, r.from, r.to, r.material>0, t, g, sums)
 		}
 	}
+}
+
+// The air of n cells of a row.
+fn _air(f: Field, row, wide, n: int, t, g: [int]) {
+	let air = f.air
+	let flow = f.flow
+	for x in 0..n { t[wide+x] = air[row+x] }
+	for x in 0..n { g[wide+x] = flow[row+x] }
 }
 
 fn _side(f: Field, t, g: [int], x, y, z, step: int) {
@@ -319,11 +366,13 @@ fn _empty(f: Field, i: int) {
 	f.was[i] = 0
 }
 
-// `loose` has 1 for each solid cell that nothing holds so far.
-fn _hold(loose: [u8], open: [int], i: int) {
-	if loose[i]!=0 {
-		loose[i] = 0
-		push(open, i)
+// Puts the first cell of each run of loose cells in from..to on the list.
+fn _runs(loose: [u8], open: [int], from, to: int) {
+	var before = 0
+	for i in from..to {
+		let now = int(loose[i])
+		if now>before { push(open, i) }
+		before = now
 	}
 }
 
@@ -337,29 +386,32 @@ fn _fall(f: Field, r: Report) {
 		let solid = matter[i]!=0&&was[i]==0
 		loose[i] = int(solid)
 	}
+	// `loose` keeps 1 for each solid cell that nothing holds. What is held spreads along whole rows of cells.
+	let layer = c.nx*c.ny
 	let open: [int] = []
 	for z in 0..c.nz {
-		for y in 0..c.ny {
-			for i in index(c, 0, y, z)..index(c, c.nx, y, z) {
-				if loose[i]!=0&&(y==0||was[i-c.nx]!=0) { _hold(loose, open, i) }
-			}
+		_runs(loose, open, index(c, 0, 0, z), index(c, c.nx, 0, z))
+		for i in index(c, 0, 1, z)..index(c, 0, c.ny, z) {
+			if loose[i]&was[i-c.nx]!=0 { push(open, i) }
 		}
 	}
-	let layer = c.nx*c.ny
-	var next = 0
-	while next<len(open) {
-		let i = open[next]
-		next += 1
-		let x = i%c.nx
+	while len(open)>0 {
+		let i = pop(open)
+		if loose[i]==0 { continue }
+		let row = i-i%c.nx
+		var from = i
+		while from>row&&loose[from-1]!=0 { from -= 1 }
+		var to = i+1
+		while to<row+c.nx&&loose[to]!=0 { to += 1 }
+		for k in from..to { loose[k] = 0 }
 		let y = i/c.nx%c.ny
 		let z = i/layer
-		if x>0 { _hold(loose, open, i-1) }
-		if x+1<c.nx { _hold(loose, open, i+1) }
-		if y>0 { _hold(loose, open, i-c.nx) }
-		if y+1<c.ny { _hold(loose, open, i+c.nx) }
-		if z>0 { _hold(loose, open, i-layer) }
-		if z+1<c.nz { _hold(loose, open, i+layer) }
+		if y>0 { _runs(loose, open, from-c.nx, to-c.nx) }
+		if y+1<c.ny { _runs(loose, open, from+c.nx, to+c.nx) }
+		if z>0 { _runs(loose, open, from-layer, to-layer) }
+		if z+1<c.nz { _runs(loose, open, from+layer, to+layer) }
 	}
+	if !any(loose, v => v!=0) { return }
 	for y in 1..c.ny {
 		for z in 0..c.nz {
 			for i in index(c, 0, y, z)..index(c, c.nx, y, z) {
@@ -384,6 +436,9 @@ fn _run(f: Field, tick: long, r: Report) {
 	for y in 0..c.ny {
 		for z in 0..c.nz {
 			let row = index(c, 0, y, z)
+			var liquid = 0
+			for x in 0..c.nx { liquid = liquid|int(was[row+x]) }
+			if liquid==0 { continue }
 			for x in 0..c.nx {
 				let i = row+x
 				if was[i]==0||matter[i]==0||done[i]!=0||tick%stiff[f.matter[i]-1]!=0 { continue }
@@ -492,7 +547,9 @@ test "heat between two metals stays" {
 	fill(f, 0, 0, 0, 4, 3, 3, 8, 1200.0)
 	fill(f, 4, 0, 0, 8, 3, 3, 6, 300.0)
 	let before = sum(f.energy)
-	for _ in 0..200 { conduct(f, 4, 0) }
+	let t = array((f.c.nx+2)*(f.c.ny+2)*(f.c.nz+2), 0)
+	let g = copy(t)
+	for _ in 0..200 { conduct(f, 4, 0, t, g) }
 	assert sum(f.energy)==before
 	assert temperature(f, 0)<1200*KELVIN&&temperature(f, 7)>300*KELVIN
 }

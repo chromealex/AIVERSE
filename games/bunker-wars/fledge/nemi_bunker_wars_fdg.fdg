@@ -1,0 +1,47 @@
+// The code of Bunker Wars that is written in Fledge. Every @export is a C function; native/bw-ai/BwAIFledge.h calls them
+// (docs/fledge/clients.md). Each comes for both numbers of the simulation (real.fdg).
+use battle
+use ranks
+use real
+
+// What is known of each point. coming, by point and slot, gets the units on their way, times when they come.
+@export(nemi_bw_look) fn look(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], reserved: [int], near: real.Fix, coming: [int], times: [ranks.BwTimes[real.Fix]]) -> [ranks.BwState[real.Fix]] {
+	return ranks.look(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), reserved, near, coming, times)
+}
+
+// What the player AI6 orders now
+@export(nemi_bw_think) fn think(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], m: ranks.BwMind[real.Fix], states: [ranks.BwState[real.Fix]], coming: [int], attack_after, factor: [real.Fix], slots: [int], hill: [real.Fix], side: [int]) -> [ranks.BwOrder[real.Fix]] {
+	let b = battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside })
+	return ranks.think(ranks.Think { b: b, m: m, states: states, coming: coming, attack_after: attack_after, factor: factor, slots: slots, hill: hill, side: side })
+}
+
+// Units that towers kill on a way, then each tower that does and its number
+@export(nemi_bw_losses) fn losses(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], from, to, count, owner: int) -> [int] {
+	return battle.losses_by_tower(battle.battle_of(s, spots, [], guns, sides, [], allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), from, to, count, owner)
+}
+
+// Ways that a tower reaches
+@export(nemi_bw_ways_beside) fn ways_beside(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], tower: int) -> int {
+	return battle.ways_beside(battle.battle_of(s, spots, [], guns, sides, [], allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), tower)
+}
+
+// What is known of each point. coming, by point and slot, gets the units on their way, times when they come.
+@export(nemi_bw_look_float) fn look_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], reserved: [int], near: real.Float, coming: [int], times: [ranks.BwTimes[real.Float]]) -> [ranks.BwState[real.Float]] {
+	return ranks.look(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), reserved, near, coming, times)
+}
+
+// What the player AI6 orders now
+@export(nemi_bw_think_float) fn think_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], m: ranks.BwMind[real.Float], states: [ranks.BwState[real.Float]], coming: [int], attack_after, factor: [real.Float], slots: [int], hill: [real.Float], side: [int]) -> [ranks.BwOrder[real.Float]] {
+	let b = battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside })
+	return ranks.think(ranks.Think { b: b, m: m, states: states, coming: coming, attack_after: attack_after, factor: factor, slots: slots, hill: hill, side: side })
+}
+
+// Units that towers kill on a way, then each tower that does and its number
+@export(nemi_bw_losses_float) fn losses_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], from, to, count, owner: int) -> [int] {
+	return battle.losses_by_tower(battle.battle_of(s, spots, [], guns, sides, [], allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), from, to, count, owner)
+}
+
+// Ways that a tower reaches
+@export(nemi_bw_ways_beside_float) fn ways_beside_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], tower: int) -> int {
+	return battle.ways_beside(battle.battle_of(s, spots, [], guns, sides, [], allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), tower)
+}

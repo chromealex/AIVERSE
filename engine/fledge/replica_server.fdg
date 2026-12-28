@@ -262,6 +262,10 @@ fn _look(things: [ReplicaThing], sights: [ReplicaSight], tracks: [ReplicaTrack],
 	return count
 }
 
+fn _in(s: ReplicaSpot, x0, x1, y0, y1, z0, z1: int) -> bool {
+	return s.column>=x0&&s.column<=x1&&s.level>=y0&&s.level<=y1&&s.row>=z0&&s.row<=z1
+}
+
 // The objects near the viewers (three numbers each) of a client, and those that it sees from anywhere. `found[0]` becomes their count
 // and `found[1]` the memory that new tracks need, then their numbers follow. The result is the number of distances measured.
 fn look(things: [ReplicaThing], sights: [ReplicaSight], classes: [wire.ReplicaClass], tracks: [ReplicaTrack], peer: [ReplicaPeer], c: ReplicaCells, size: f32, deep: bool, start: [int], spots: [ReplicaSpot], lists, owned: [int], viewers: [f32], found: [int]) -> long {
@@ -294,8 +298,19 @@ fn look(things: [ReplicaThing], sights: [ReplicaSight], classes: [wire.ReplicaCl
 		let y1 = min(deep ? _cell(y+reach, size) : 0, c.highest)
 		if y0>y1||c.spots==0 { continue }
 		if f64(x1-x0+1)*f64(y1-y0+1)*f64(z1-z0+1)>=f64(c.kinds) {
-			count = _look(things, sights, tracks, spots, 0, c.spots, slot, stamp, x, y, z, found, count)
-			checks += c.spots
+			// fewer cells hold objects than the box has: all of them in turn
+			var i = 0
+			while i<c.spots {
+				if !_in(spots[i], x0, x1, y0, y1, z0, z1) {
+					i++
+					continue
+				}
+				var to = i+1
+				while to<c.spots&&_in(spots[to], x0, x1, y0, y1, z0, z1) { to++ }
+				count = _look(things, sights, tracks, spots, i, to, slot, stamp, x, y, z, found, count)
+				checks += to-i
+				i = to
+			}
 			continue
 		}
 		for column in x0..x1+1 {

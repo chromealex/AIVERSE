@@ -16,7 +16,7 @@ Results (Linux container, x64, GCC, Release):
 - 400000 frames of `distance` and of `speech` add 4 MB each, freed at the end of the match.
 - `nemi_tests`: 900 of 900 pass.
 - `tests/agent_bridge/test_carry_over.py` passes; `scripts.py --check` and `generate.py --check` are up to date.
-- The client is still being built at the commit of this file.
+- `nemi_client` did not build in the shared branch: two structs named `MapBody` met in `MinimapPlanet.cpp`. Fixed in stage 2 (`SkyBody`).
 
 NOT RUN: a demo on a screen, `nemibuild` on a project with scripts of its own, WebAssembly, MSVC and MinGW (the table in `Host.c` is for
 them), macOS, iOS, Android, the whole CTest suite.

@@ -65,15 +65,15 @@ operators and reads back only the outputs.
 
 | Group (catalog id) | Operators | CPU reference | GPU twin | Check |
 |---|---|---|---|---|
-| `neural.gemm` | Gemm, MatMul (batched), STFT (real signal, window, onesided: a strided frame copy and a constant windowed DFT matrix) | `engine/neural/NeuralOps.h` | `engine/neural/GpuNeural.h` | Tolerance |
-| `neural.conv` | Conv 1D/2D (groups, dilation, pads, strides), ConvTranspose 1D/2D | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
-| `neural.pointwise` | Add, Sub, Mul, Div, Pow, Max, Min (broadcast), Relu, LeakyRelu, PRelu, Sigmoid, HardSwish, Tanh, Gelu, Silu, Elu, HardSigmoid, Clip, Sqrt, Exp, Neg, Abs, Sin, Cos, Atan | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
-| `neural.reduce` | Softmax, LogSoftmax, LayerNormalization, BatchNormalization, MaxPool, AveragePool, GlobalAveragePool, ReduceMean/Sum/Max, ArgMax, CumSum | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
-| `neural.layout` | Reshape, Flatten, Squeeze, Unsqueeze, Transpose, Concat, Split, Slice, Gather, GatherElements, GatherND, ScatterND, NonZero, Resize (nearest / linear), DepthToSpace, Pad | `NeuralOps.h` | `GpuNeural.h` | Tolerance (exact for pure data movement) |
-| `neural.pointwise` (random) | RandomNormal(Like), RandomUniform(Like): counter-based (integer hash of seed and element, bit-identical; Box-Muller in float) | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
-| `neural.recurrent` | LSTM, GRU (one thread per hidden unit per step; steps are sequential) | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
-| `neural.int_gemm` | QLinearMatMul, QLinearConv (int8/uint8 x int8/uint8 -> int32, fixed-point requantize, per-tensor or per-channel) | `engine/neural/NeuralQuant.h` | `engine/neural/GpuNeural.h` | BitExact |
-| `neural.quantize` | QuantizeLinear, DequantizeLinear (round half to even, saturate) | `engine/neural/NeuralQuant.h` | `engine/neural/GpuNeural.h` | BitExact |
+| `neural.gemm` | Gemm, MatMul (batched), STFT (real signal, window, onesided: a strided frame copy and a constant windowed DFT matrix) | `engine/fledge/neural.fdg` | `engine/neural/GpuNeural.h` | Tolerance |
+| `neural.conv` | Conv 1D/2D (groups, dilation, pads, strides), ConvTranspose 1D/2D | `engine/fledge/neural.fdg` | `GpuNeural.h` | Tolerance |
+| `neural.pointwise` | Add, Sub, Mul, Div, Pow, Max, Min (broadcast), Relu, LeakyRelu, PRelu, Sigmoid, HardSwish, Tanh, Gelu, Silu, Elu, HardSigmoid, Clip, Sqrt, Exp, Neg, Abs, Sin, Cos, Atan | `engine/fledge/neural.fdg` | `GpuNeural.h` | Tolerance |
+| `neural.reduce` | Softmax, LogSoftmax, LayerNormalization, BatchNormalization, MaxPool, AveragePool, GlobalAveragePool, ReduceMean/Sum/Max, ArgMax, CumSum | `engine/fledge/neural.fdg` | `GpuNeural.h` | Tolerance |
+| `neural.layout` | Reshape, Flatten, Squeeze, Unsqueeze, Transpose, Concat, Split, Slice, Gather, GatherElements, GatherND, ScatterND, NonZero, Resize (nearest / linear), DepthToSpace, Pad | `engine/fledge/neural.fdg` | `GpuNeural.h` | Tolerance (exact for pure data movement) |
+| `neural.pointwise` (random) | RandomNormal(Like), RandomUniform(Like): counter-based (integer hash of seed and element, bit-identical; Box-Muller in float) | `engine/fledge/neural.fdg` | `GpuNeural.h` | Tolerance |
+| `neural.recurrent` | LSTM, GRU (one thread per hidden unit per step; steps are sequential) | `engine/fledge/neural.fdg` | `GpuNeural.h` | Tolerance |
+| `neural.int_gemm` | QLinearMatMul, QLinearConv (int8/uint8 x int8/uint8 -> int32, fixed-point requantize, per-tensor or per-channel) | `engine/fledge/neural.fdg` | `engine/neural/GpuNeural.h` | BitExact |
+| `neural.quantize` | QuantizeLinear, DequantizeLinear (round half to even, saturate) | `engine/fledge/neural.fdg` | `engine/neural/GpuNeural.h` | BitExact |
 
 Shape-only operators (Shape, Constant, ConstantOfShape, Identity, Cast of constants) are folded at load time.
 
