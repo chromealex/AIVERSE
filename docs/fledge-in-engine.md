@@ -97,13 +97,20 @@ limit, write down what exactly it lacks.
 Several sessions move code at the same time. Each works on its own branch in the code of its area and brings every
 finished stage to the shared branch of the port. The first table above has the parts from before the split.
 
+`python3 tools/fledge/progress.py` counts how much of each area has moved. Every report to the owner names the whole
+percentage.
+
 | Area | Code |
 | --- | --- |
-| [core](fledge/core.md) | navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads` |
-| [render](fledge/render.md) | `render`, `gfx`, `fx`, `view`, `ui`, `compute` and what is left of the shaders |
-| [sim](fledge/sim.md) | `sim`, `world`, `game`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `destruction`, `buildings`, `actor`, `neural`, `toolkit`, `libraries/include`, `animation`, `character` |
-| [apps](fledge/apps.md) | `apps`, Studio, MCP, Lua and `services` |
-| [media](fledge/media.md) | `audio`, `voice`, `video`, `net`, `platform`, `xr` |
+| [core](fledge/core.md) | navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads`, `mods`, `atlas`, `assets`, `pulse`, `livepatch`, `collab` |
+| [render](fledge/render.md) | `render`, `compute` and what is left of the shaders |
+| [gfx](fledge/gfx.md) | `gfx` |
+| [view](fledge/view.md) | `view`, `fx`, `ui`, `splash`, `spine` |
+| [sim](fledge/sim.md) | `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `destruction`, `vehicles`, `neural`, `toolkit`, `animation`, `scene`, `libraries`, `plugins` |
+| [world](fledge/world.md) | `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots` |
+| [media](fledge/media.md) | `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr` |
+| [apps](fledge/apps.md) | Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps` |
+| [clients](fledge/clients.md) | `apps/client`, `apps/actor`, `games`, `examples` and their Lua |
 
 So that the work of two areas does not meet in one file, each area has its own:
 

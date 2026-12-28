@@ -1,5 +1,6 @@
 // Sounds made from numbers: short effects of a few layers, and notes played by instruments. engine/audio/Synth.h and
 // engine/audio/gen/NoteRender.h say what the numbers mean.
+use encoding
 use math
 
 const TURN: f32 = 6.2831855
@@ -314,24 +315,20 @@ fn fold(samples, out: [f32]) {
 	}
 }
 
-fn _put(out: [u8], at: int, x: long, bytes: int) {
-	for i in 0..bytes { out[at+i] = int(x>>(8*i)&255) }
-}
-
 // Writes a WAV file: 44 bytes of its head, then the samples.
 fn wav(samples: [i16], channels, rate: int, out: [u8]) {
 	let head = "RIFF    WAVEfmt                     data    "
 	for i in 0..len(head) { out[i] = int(head[i]) }
 	let bytes = long(len(samples))*2
-	_put(out, 4, 36+bytes, 4)
-	_put(out, 16, 16, 4)
-	_put(out, 20, 1, 2)
-	_put(out, 22, channels, 2)
-	_put(out, 24, rate, 4)
-	_put(out, 28, long(rate)*channels*2, 4)
-	_put(out, 32, channels*2, 2)
-	_put(out, 34, 16, 2)
-	_put(out, 40, bytes, 4)
+	encoding.put_le(out, 4, u64(36+bytes), 4)
+	encoding.put_le(out, 16, u64(16), 4)
+	encoding.put_le(out, 20, u64(1), 2)
+	encoding.put_le(out, 22, u64(channels), 2)
+	encoding.put_le(out, 24, u64(rate), 4)
+	encoding.put_le(out, 28, u64(long(rate)*channels*2), 4)
+	encoding.put_le(out, 32, u64(channels*2), 2)
+	encoding.put_le(out, 34, u64(16), 2)
+	encoding.put_le(out, 40, u64(bytes), 4)
 	for i in 0..len(samples) {
 		let x = int(samples[i])
 		out[44+i*2] = x&255

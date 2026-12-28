@@ -1,6 +1,6 @@
 # Fledge in the engine: core
 
-Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads`. Rules: [Fledge in the engine](../fledge-in-engine.md).
+Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads`, `mods`, `atlas`, `assets`, `pulse`, `livepatch`, `collab`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |

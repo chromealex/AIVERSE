@@ -1,9 +1,11 @@
 // What client and server of a match say to each other (engine/net/Protocol.h, BattleProtocol.h): a byte for the kind and then the
 // values, the lowest byte first. Here a message is a row of numbers in the order of its layout; a text and other bytes are two of
 // them, their place in the packet and their size. Nothing that comes in is trusted: a message that does not fit is refused.
+use encoding
 use math
 
 const VERSION = 3
+const SPARE = 64
 const HELLO = 1
 const VOICE = 25
 const OF_MAP = "ttq(b)"
@@ -70,9 +72,15 @@ fn _layout(kind: int) -> str {
 
 struct Mail {
 	d: [u8]
+	row: [long] // of the host, with room for a number for each byte and SPARE more
 	at: int
+	n: int      // numbers in the row
 	good: bool
-	row: [long]
+}
+
+fn _add(m: Mail, x: long) {
+	m.row[m.n] = x
+	m.n++
 }
 
 fn _number(m: Mail, bytes: int) -> long {
@@ -80,18 +88,17 @@ fn _number(m: Mail, bytes: int) -> long {
 		m.good = false
 		return 0
 	}
-	var x: long = 0
-	for i in 0..bytes { x = x|long(m.d[m.at+i])<<(8*i) }
+	let x = encoding.get_le(m.d, m.at, bytes)
 	m.at += bytes
-	return x
+	return long(x)
 }
 
 fn _bytes(m: Mail, most: long) {
 	let size = _number(m, 4)
 	if size>most||size>len(m.d)-m.at { m.good = false }
 	if !m.good { return }
-	push(m.row, m.at)
-	push(m.row, size)
+	_add(m, m.at)
+	_add(m, size)
 	m.at += int(size)
 }
 
@@ -102,14 +109,14 @@ fn _signed(x: long) -> long {
 fn _player_text(m: Mail) {
 	_bytes(m, MOST_KEY)
 	let n = min(_number(m, 1), MOST_ARGS)
-	push(m.row, n)
+	_add(m, n)
 	for _ in 0..n {
 		_bytes(m, LOW)
 		let number = _number(m, 1)!=0
-		push(m.row, number ? 1 : 0)
+		_add(m, number ? 1 : 0)
 		if number {
-			push(m.row, _number(m, 8))
-			push(m.row, 0)
+			_add(m, _number(m, 8))
+			_add(m, 0)
 		} else { _bytes(m, LOW) }
 		if !m.good { return }
 	}
@@ -121,29 +128,29 @@ fn _numbers(m: Mail, most: int) {
 	let n = sent>most ? 0 : sent
 	if n*8>len(m.d)-m.at { m.good = false }
 	if !m.good { return }
-	push(m.row, n)
-	for _ in 0..n { push(m.row, _number(m, 8)) }
+	_add(m, n)
+	for _ in 0..n { _add(m, _number(m, 8)) }
 }
 
 fn _command(m: Mail, live: bool) {
-	push(m.row, _number(m, 4))
+	_add(m, _number(m, 4))
 	let player = _number(m, 1)
 	let flags = int(_number(m, 1))
 	let what = _number(m, 2)
 	if live&&(player!=0||what!=LIVE_EDIT) { m.good = false }
-	push(m.row, player)
-	push(m.row, flags&(255-HAS_ARGS))
-	push(m.row, what)
-	push(m.row, _number(m, 4))
+	_add(m, player)
+	_add(m, flags&(255-HAS_ARGS))
+	_add(m, what)
+	_add(m, _number(m, 4))
 	_numbers(m, MOST_UNITS)
-	for _ in 0..5 { push(m.row, _number(m, 8)) }
-	if (flags&HAS_ARGS)!=0 { _numbers(m, MOST_NUMBERS) } else { push(m.row, 0) }
+	for _ in 0..5 { _add(m, _number(m, 8)) }
+	if (flags&HAS_ARGS)!=0 { _numbers(m, MOST_NUMBERS) } else { _add(m, 0) }
 }
 
 fn _commands(m: Mail, live: bool) {
 	let n = _number(m, 4)
 	if n>(live ? MOST_EDITS : MOST_LIST)||live&&n==0 { m.good = false }
-	push(m.row, n)
+	_add(m, n)
 	for _ in 0..n {
 		if !m.good { return }
 		_command(m, live)
@@ -152,7 +159,7 @@ fn _commands(m: Mail, live: bool) {
 
 // What comes from other players stays in sane ranges.
 fn _settings(m: Mail) {
-	let at = len(m.row)
+	let at = m.n
 	_values(m, OF_SETTINGS, 0, len(OF_SETTINGS))
 	if !m.good { return }
 	let r = m.row
@@ -180,7 +187,7 @@ fn _value(m: Mail, c: int) {
 	else if c=='M' { _values(m, OF_MAP, 0, len(OF_MAP)) }
 	else {
 		let x = _number(m, _size(c))
-		push(m.row, c=='i' ? _signed(x)
+		_add(m, c=='i' ? _signed(x)
 			: c=='?' ? (x!=0 ? 1 : 0)
 			: c=='p' ? x%3
 			: c=='k' ? x&3
@@ -210,7 +217,7 @@ fn _values(m: Mail, layout: str, from, to: int) {
 			let end = _close(layout, i)
 			let n = _number(m, 4)
 			if n>(c=='(' ? MOST_PLAYERS : MOST_LIST) { m.good = false }
-			push(m.row, n)
+			_add(m, n)
 			for _ in 0..n {
 				if !m.good { return }
 				_values(m, layout, i+1, end)
@@ -228,10 +235,10 @@ fn _length(kind: int, first: long) -> int {
 	return len(_layout(kind))
 }
 
-// The row of a message whose bytes after the kind are `d`; what a message leaves out is 0. `used` is the number of bytes read, or
+// The row of a message whose bytes after the kind are `d`; what a message leaves out is 0. Gives the number of bytes read, or
 // -1 for one that is refused.
-fn read(kind: int, d: [u8], used: [int]) -> [long] {
-	let m = Mail { d: d, at: 0, good: true, row: [] }
+fn read(kind: int, d: [u8], row: [long]) -> int {
+	let m = Mail { d: d, row: row, at: 0, n: 0, good: true }
 	let layout = _layout(kind)
 	if layout=="" { m.good = false }
 	let tells = kind==HELLO||kind==VOICE
@@ -239,18 +246,18 @@ fn read(kind: int, d: [u8], used: [int]) -> [long] {
 	if m.good {
 		let end = tells ? _length(kind, m.row[0]) : len(layout)
 		_values(m, layout, tells ? 1 : 0, end)
-		for _ in end..len(layout) { push(m.row, 0) }
+		for _ in end..len(layout) { _add(m, 0) }
 	}
 	if kind==VOICE&&m.at<len(d) { m.good = false }
-	used[0] = m.good ? m.at : -1
-	return m.good ? m.row : []
+	return m.good ? m.at : -1
 }
 
 struct Letter {
 	row: [long]
 	at: int
 	texts: [u8] // where the places in the row point to
-	out: [u8]
+	out: [u8]   // of the host, with room for 8 bytes for each number of the row and all texts
+	size: int
 }
 
 fn _next(l: Letter) -> long {
@@ -259,14 +266,16 @@ fn _next(l: Letter) -> long {
 }
 
 fn _put(l: Letter, x: long, bytes: int) {
-	for i in 0..bytes { push(l.out, int((x>>(8*i))&255)) }
+	encoding.put_le(l.out, l.size, u64(x), bytes)
+	l.size += bytes
 }
 
 fn _put_bytes(l: Letter) {
 	let start = int(_next(l))
 	let size = int(_next(l))
 	_put(l, size, 4)
-	for i in start..start+size { push(l.out, l.texts[i]) }
+	for i in 0..size { l.out[l.size+i] = l.texts[start+i] }
+	l.size += size
 }
 
 fn _put_player_text(l: Letter) {
@@ -297,7 +306,7 @@ fn _put_numbers(l: Letter) {
 fn _put_command(l: Letter) {
 	_put(l, _next(l), 4)
 	_put(l, _next(l), 1)
-	let flags = len(l.out)
+	let flags = l.size
 	_put(l, _next(l), 1)
 	_put(l, _next(l), 2)
 	_put(l, _next(l), 4)
@@ -335,10 +344,10 @@ fn _put_values(l: Letter, layout: str, from, to: int) {
 	}
 }
 
-// The bytes of a message from its row, without the kind.
-fn write(kind: int, row: [long], texts: [u8]) -> [u8] {
+// The bytes of a message from its row, without the kind; gives how many there are.
+fn write(kind: int, row: [long], texts, out: [u8]) -> int {
 	let layout = _layout(kind)
-	let l = Letter { row: row, at: 0, texts: texts, out: [] }
+	let l = Letter { row: row, at: 0, texts: texts, out: out, size: 0 }
 	_put_values(l, layout, 0, kind==VOICE ? _length(kind, row[0]) : len(layout))
-	return l.out
+	return l.size
 }
