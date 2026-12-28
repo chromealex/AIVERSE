@@ -311,6 +311,63 @@ FL_STATIC_ASSERT(offsetof(PullDrag, start) == 44);
 FL_STATIC_ASSERT(offsetof(PullDrag, number) == 56);
 FL_STATIC_ASSERT(offsetof(PullDrag, sizes) == 60);
 FL_STATIC_ASSERT(offsetof(PullDrag, good) == 64);
+typedef struct PreviewHand { double travel; double touch_travel; int32_t held; int32_t armed; int32_t touched; int32_t several; int32_t touch_armed; } PreviewHand; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PreviewHand) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(PreviewHand) == 8);
+FL_STATIC_ASSERT(offsetof(PreviewHand, travel) == 0);
+FL_STATIC_ASSERT(offsetof(PreviewHand, touch_travel) == 8);
+FL_STATIC_ASSERT(offsetof(PreviewHand, held) == 16);
+FL_STATIC_ASSERT(offsetof(PreviewHand, armed) == 20);
+FL_STATIC_ASSERT(offsetof(PreviewHand, touched) == 24);
+FL_STATIC_ASSERT(offsetof(PreviewHand, several) == 28);
+FL_STATIC_ASSERT(offsetof(PreviewHand, touch_armed) == 32);
+typedef struct PreviewAct { PreviewHand hand; int32_t picks; int32_t drags; int32_t touch_drags; } PreviewAct; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PreviewAct) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(PreviewAct) == 8);
+FL_STATIC_ASSERT(offsetof(PreviewAct, hand) == 0);
+FL_STATIC_ASSERT(offsetof(PreviewAct, picks) == 40);
+FL_STATIC_ASSERT(offsetof(PreviewAct, drags) == 44);
+FL_STATIC_ASSERT(offsetof(PreviewAct, touch_drags) == 48);
+typedef struct vec2 { float x; float y; } vec2; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(vec2) == 8);
+FL_STATIC_ASSERT(FL_ALIGNOF(vec2) == 4);
+FL_STATIC_ASSERT(offsetof(vec2, x) == 0);
+FL_STATIC_ASSERT(offsetof(vec2, y) == 4);
+typedef struct PreviewPress { vec2 motion; vec2 touch_motion; int32_t left; int32_t middle; int32_t right; int32_t shift; int32_t starts; int32_t ends; int32_t finger0; int32_t finger1; int32_t touch_starts; int32_t touch_ends; } PreviewPress; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PreviewPress) == 56);
+FL_STATIC_ASSERT(FL_ALIGNOF(PreviewPress) == 4);
+FL_STATIC_ASSERT(offsetof(PreviewPress, motion) == 0);
+FL_STATIC_ASSERT(offsetof(PreviewPress, touch_motion) == 8);
+FL_STATIC_ASSERT(offsetof(PreviewPress, left) == 16);
+FL_STATIC_ASSERT(offsetof(PreviewPress, middle) == 20);
+FL_STATIC_ASSERT(offsetof(PreviewPress, right) == 24);
+FL_STATIC_ASSERT(offsetof(PreviewPress, shift) == 28);
+FL_STATIC_ASSERT(offsetof(PreviewPress, starts) == 32);
+FL_STATIC_ASSERT(offsetof(PreviewPress, ends) == 36);
+FL_STATIC_ASSERT(offsetof(PreviewPress, finger0) == 40);
+FL_STATIC_ASSERT(offsetof(PreviewPress, finger1) == 44);
+FL_STATIC_ASSERT(offsetof(PreviewPress, touch_starts) == 48);
+FL_STATIC_ASSERT(offsetof(PreviewPress, touch_ends) == 52);
+typedef struct PreviewView { double x; double y; double z; double distance; double yaw; double pitch; } PreviewView; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PreviewView) == 48);
+FL_STATIC_ASSERT(FL_ALIGNOF(PreviewView) == 8);
+FL_STATIC_ASSERT(offsetof(PreviewView, x) == 0);
+FL_STATIC_ASSERT(offsetof(PreviewView, y) == 8);
+FL_STATIC_ASSERT(offsetof(PreviewView, z) == 16);
+FL_STATIC_ASSERT(offsetof(PreviewView, distance) == 24);
+FL_STATIC_ASSERT(offsetof(PreviewView, yaw) == 32);
+FL_STATIC_ASSERT(offsetof(PreviewView, pitch) == 40);
+typedef struct PreviewWay { double seconds; double height; vec2 look; vec2 orbit; vec2 pan; vec3 move; float zoom; int32_t quick; } PreviewWay; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(PreviewWay) == 64);
+FL_STATIC_ASSERT(FL_ALIGNOF(PreviewWay) == 8);
+FL_STATIC_ASSERT(offsetof(PreviewWay, seconds) == 0);
+FL_STATIC_ASSERT(offsetof(PreviewWay, height) == 8);
+FL_STATIC_ASSERT(offsetof(PreviewWay, look) == 16);
+FL_STATIC_ASSERT(offsetof(PreviewWay, orbit) == 24);
+FL_STATIC_ASSERT(offsetof(PreviewWay, pan) == 32);
+FL_STATIC_ASSERT(offsetof(PreviewWay, move) == 40);
+FL_STATIC_ASSERT(offsetof(PreviewWay, zoom) == 52);
+FL_STATIC_ASSERT(offsetof(PreviewWay, quick) == 56);
 typedef struct OrbitView { vec3 target; float distance; float yaw; float pitch; } OrbitView; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(OrbitView) == 24);
 FL_STATIC_ASSERT(FL_ALIGNOF(OrbitView) == 4);
@@ -551,6 +608,8 @@ PullDrag nemi_editor_fdg_pull_drag(fl_arr_f32 m, HandleEye eye, PullDrag drag, f
 fl_arr_FlatTriangle nemi_editor_fdg_pull_draw(fl_arr_f32 m, HandleEye eye, fl_arr_Pull all, bool sizes, int32_t hot);
 float nemi_editor_fdg_shell_inside(fl_arr_f32 corners, int32_t size, fl_arr_u32 order);
 bool nemi_editor_fdg_shell_hides(vec3 eye, vec3 ahead, bool flat, vec3 center, float bound, float inner);
+PreviewAct nemi_editor_fdg_preview_press(PreviewHand before, PreviewPress p);
+PreviewView nemi_editor_fdg_preview_go(PreviewView view, PreviewWay way);
 OrbitView nemi_editor_fdg_view_orbit(OrbitView v, float dx, float dy);
 OrbitView nemi_editor_fdg_view_look(OrbitView v, float eye_x, float eye_y, float eye_z, float dx, float dy);
 OrbitView nemi_editor_fdg_view_zoom(OrbitView v, float wheel, float least, float most, bool pushes);

@@ -9,6 +9,7 @@ use handles
 use icon_art
 use picking
 use pictures
+use preview_view
 use plant
 use old_names
 use relief
@@ -442,6 +443,14 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_shell_hides) fn shell_hides(eye, ahead: vec3, flat: bool, center: vec3, bound, inner: f32) -> bool {
 	return picking.shell_hides(eye, ahead, flat, center, bound, inner)
+}
+
+@export(nemi_editor_fdg_preview_press) fn preview_press(before: preview_view.PreviewHand, p: preview_view.PreviewPress) -> preview_view.PreviewAct {
+	return preview_view.press(before, p)
+}
+
+@export(nemi_editor_fdg_preview_go) fn preview_go(view: preview_view.PreviewView, way: preview_view.PreviewWay) -> preview_view.PreviewView {
+	return preview_view.go(view, way)
 }
 
 @export(nemi_editor_fdg_view_orbit) fn view_orbit(v: handles.OrbitView, dx, dy: f32) -> handles.OrbitView {
