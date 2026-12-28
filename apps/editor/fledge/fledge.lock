@@ -2,3 +2,12 @@
 version = "1"
 
 [root]
+geometry = { spec = "git+https://github.com/chromealex/fledge dir:packages/geometry@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "geometry" }
+
+[[package]]
+id = "geometry"
+name = "geometry"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/geometry"
+rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
+hash = "sha256-93dee40cbaee9457e7008f496291ba9145759335fa1f46fe7ca837750c4d3d95"

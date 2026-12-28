@@ -75,7 +75,7 @@ fn put(at: Node, name: str, value: Node) {
 	}
 }
 
-fn _without(at: Node, name: str) -> Node {
+fn without(at: Node, name: str) -> Node {
 	let gone = _place(at, name)
 	if gone<0 { return at }
 	let out = new_object()
@@ -712,9 +712,9 @@ fn _whole(f: _Family, name: str) -> Node! {
 	for base in list.kind==TEXT ? [list] : list.items {
 		let from = base.kind==TEXT ? base.text : ""
 		if !has(f.entries, from) { fail(f.section+" '"+name+"': extends unknown '"+from+"'") }
-		out = _over(out, _without(_whole(f, from)?, "abstract"))
+		out = _over(out, without(_whole(f, from)?, "abstract"))
 	}
-	out = _without(_over(out, entry), "extends")
+	out = without(_over(out, entry), "extends")
 	pop(f.open)
 	f.done[name] = out
 	return out
@@ -741,7 +741,7 @@ fn _section(name: str, all: Node) -> Node! {
 		if known {
 			x = _whole(f, all.kind==OBJECT ? all.names[i] : member(x, "id").text)?
 			if member(x, "abstract").text=="true"&&member(x, "abstract").kind==TRUTH { continue }
-			x = _without(x, "abstract")
+			x = without(x, "abstract")
 		} else if _is_entry(x) {
 			fail(name+": an entry with extends / abstract needs an \"id\"")
 		}

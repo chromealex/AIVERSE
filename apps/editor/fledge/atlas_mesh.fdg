@@ -1,12 +1,9 @@
 // The outline of a picture for a texture atlas: a convex polygon around every pixel that can be seen, with few corners.
 
+use geometry
+
 value struct Point {
 	x, y: f64
-}
-
-// In steps of a grid.
-value struct Corner {
-	x, y: long
 }
 
 fn +(a: Point, b: Point) -> Point = Point { x: a.x+b.x, y: a.y+b.y }
@@ -14,7 +11,7 @@ fn -(a: Point, b: Point) -> Point = Point { x: a.x-b.x, y: a.y-b.y }
 fn *(a: Point, k: f64) -> Point = Point { x: a.x*k, y: a.y*k }
 
 fn _across(a, b: Point) -> f64 = a.x*b.y-a.y*b.x
-fn _side(o, a, b: Corner) -> long = (a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x)
+fn _side(o, a, b: geometry.Point) -> long = (a.x-o.x)*(b.y-o.y)-(a.y-o.y)*(b.x-o.x)
 
 // Of a polygon as x and y of each corner.
 fn area(poly: [f32]) -> f64 {
@@ -31,28 +28,6 @@ fn _area(v: [Point]) -> f64 {
 	var s = 0.0
 	for i in 0..len(v) { s += _across(v[i], v[i+1<len(v) ? i+1 : 0]) }
 	return abs(s*0.5)
-}
-
-// The convex hull without corners on straight lines. x and y are not negative.
-fn _hull(points: [Corner]) -> [Corner] {
-	let places = map(points, p => p.x*4294967296+p.y)
-	sort(places)
-	let p = map(unique(places), k => Corner { x: k/4294967296, y: k%4294967296 })
-	if len(p)<3 { return p }
-	let h: [Corner] = []
-	for i in 0..len(p) {
-		while len(h)>=2&&_side(h[len(h)-2], h[len(h)-1], p[i])<=0 { let _ = pop(h) }
-		push(h, p[i])
-	}
-	let base = len(h)+1
-	var i = len(p)-2
-	while i>=0 {
-		while len(h)>=base&&_side(h[len(h)-2], h[len(h)-1], p[i])<=0 { let _ = pop(h) }
-		push(h, p[i])
-		i--
-	}
-	let _ = pop(h)
-	return h
 }
 
 // The part of a polygon in the picture.
@@ -155,7 +130,7 @@ fn _rounded(x: f64) -> long {
 fn outline(alpha: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
 	if w<=0||h<=0 { return [] }
 	let most = min(max(corners, 4), 32)
-	let pts: [Corner] = []
+	let pts: [geometry.Point] = []
 	for y in 0..h {
 		var first = -1
 		var last = -1
@@ -167,11 +142,11 @@ fn outline(alpha: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
 		}
 		if first<0 { continue }
 		for x in [first, last+1] {
-			push(pts, Corner { x: x, y: y })
-			push(pts, Corner { x: x, y: y+1 })
+			push(pts, geometry.Point { x: x, y: y })
+			push(pts, geometry.Point { x: x, y: y+1 })
 		}
 	}
-	let covered = _hull(pts)
+	let covered = geometry.convex_hull(pts)??[]
 	if len(covered)<3 { return [] }
 	let fw = f64(w)
 	let fh = f64(h)
@@ -197,13 +172,13 @@ fn outline(alpha: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
 	let r = _simple(_clipped(v, fw, fh))
 	if len(r)<3||_area(r)>(1.0-saving)*fw*fh { return [] }
 	let grid = f64(units)
-	let q = _hull(map(_clipped(_wider(r, 1.0/grid), fw, fh), p => Corner {
+	let q = geometry.convex_hull(map(_clipped(_wider(r, 1.0/grid), fw, fh), p => geometry.Point {
 		x: min(max(_rounded(p.x*grid), 0), long(w)*units)
 		y: min(max(_rounded(p.y*grid), 0), long(h)*units)
-	})) // rounding must not leave a dent
+	}))??[] // rounding must not leave a dent
 	if len(q)<3 { return [] }
 	for p in covered {
-		let s = Corner { x: p.x*units, y: p.y*units }
+		let s = geometry.Point { x: p.x*units, y: p.y*units }
 		for i in 0..len(q) {
 			if _side(q[i], q[(i+1)%len(q)], s)<0 { return [] }
 		}

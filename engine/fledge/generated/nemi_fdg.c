@@ -21307,7 +21307,7 @@ static uint8_t f_has_name(S_17_Node * v0, tn_str * v1);
 static S_17_Node * f_member(S_17_Node * v0, tn_str * v1);
 static tn_str * f_text_in(S_17_Node * v0, tn_str * v1, tn_str * v2);
 static void f_put_game_data(S_17_Node * v0, tn_str * v1, S_17_Node * v2);
-static S_17_Node * f__without(S_17_Node * v0, tn_str * v1);
+static S_17_Node * f_without(S_17_Node * v0, tn_str * v1);
 static uint8_t f__wrong_game_data(S_17__Reader * v0, tn_str * v1);
 static uint8_t f__at_game_data(S_17__Reader * v0, int32_t v1);
 static void f__skip_game_data(S_17__Reader * v0);
@@ -56432,7 +56432,7 @@ if (__builtin_expect(t9528->len == t9528->cap, 0)) tn_grow(t9528, 4);
 ((S_17_Node * *)t9528->p)[t9528->len++] = v2;
 }
 }
-static S_17_Node * f__without(S_17_Node * v0, tn_str * v1) {
+static S_17_Node * f_without(S_17_Node * v0, tn_str * v1) {
 int32_t v2;
 S_17_Node * v3;
 int32_t v4;
@@ -61888,7 +61888,7 @@ break;
 default: __builtin_unreachable();
 }
 static const struct { int32_t len; char d[9]; } s11368 = { 8, { 97,98,115,116,114,97,99,116,0 } };
-S_17_Node * t11369 = f__without(t11364, ((tn_str *)&s11368));
+S_17_Node * t11369 = f_without(t11364, ((tn_str *)&s11368));
 S_17_Node * t11370 = f__over_game_data(v5, t11369);
 v5 = t11370;
 }
@@ -61896,7 +61896,7 @@ v5 = t11370;
 
 S_17_Node * t11371 = f__over_game_data(v5, v3);
 static const struct { int32_t len; char d[8]; } s11372 = { 7, { 101,120,116,101,110,100,115,0 } };
-S_17_Node * t11373 = f__without(t11371, ((tn_str *)&s11372));
+S_17_Node * t11373 = f_without(t11371, ((tn_str *)&s11372));
 v5 = t11373;
 tn_arr * t11374 = v0->f3;
 if (__builtin_expect(t11374->len == 0, 0)) tn_panic(4, 301990606, 0, 0);
@@ -62146,7 +62146,7 @@ if (t11474) {
 continue;
 }
 static const struct { int32_t len; char d[9]; } s11478 = { 8, { 97,98,115,116,114,97,99,116,0 } };
-S_17_Node * t11479 = f__without(v10, ((tn_str *)&s11478));
+S_17_Node * t11479 = f_without(v10, ((tn_str *)&s11478));
 v10 = t11479;
 } else {
 uint8_t t11480 = f__is_entry(v10);

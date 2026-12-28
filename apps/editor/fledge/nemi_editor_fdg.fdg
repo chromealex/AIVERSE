@@ -18,6 +18,11 @@ use surface_proxy as proxy
 use ui_art
 use ui_icons
 use ui_tiles
+use wizard_content
+use wizard_kit
+use wizard_meta
+use wizard_plan
+use wizard_tutorial
 
 // Links in files of models (ResourceRepair.h).
 @export(nemi_editor_fdg_glb_json) fn glb_json(bytes: str) -> int! {
@@ -33,11 +38,11 @@ use ui_tiles
 	return repair.prefix(json, tail)??[]
 }
 
-@export(nemi_editor_fdg_hex) fn hex(bytes: str) -> [u8]! {
+@export(nemi_editor_fdg_hex) fn hex(bytes: str) -> str! {
 	return repair.hex(bytes)
 }
 
-@export(nemi_editor_fdg_unhex) fn unhex(text: str) -> [u8]! {
+@export(nemi_editor_fdg_unhex) fn unhex(text: str) -> str! {
 	return repair.unhex(text)
 }
 
@@ -53,7 +58,7 @@ use ui_tiles
 	return repair.utf16_order(text)
 }
 
-@export(nemi_editor_fdg_utf16) fn utf16(text: str, order: int) -> [u8]! {
+@export(nemi_editor_fdg_utf16) fn utf16(text: str, order: int) -> str! {
 	return repair.utf16(text, order)
 }
 
@@ -529,4 +534,32 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_picture_green_down) fn picture_green_down(px: [u8], w, h: int) {
 	pictures.green_down(pictures.Picture { w: w, h: h, px: px })
+}
+
+// One part of the work of the game wizard (Wizard.h). Both texts are documents.
+@export(nemi_editor_fdg_wizard) fn wizard(part, game: str) -> str! {
+	let g = wizard_kit.open(game)?
+	match part {
+		"pick" => wizard_plan.pick(g)?
+		"plan" => wizard_plan.plan(g)
+		"catalog" => wizard_plan.catalog(g)?
+		"look" => wizard_content.look(g)
+		"import" => wizard_content.import(g)?
+		"branding" => wizard_content.branding(g)?
+		"names" => wizard_meta.ai_names(g)
+		"tutorial" => wizard_tutorial.tutorial(g)?
+		"hints" => wizard_tutorial.hints(g)?
+		"levels" => wizard_meta.levels(g)?
+		"meta" => wizard_meta.meta(g)?
+		"texts" => wizard_meta.ai_texts(g)
+		"money" => wizard_meta.money(g)?
+		"languages" => wizard_meta.languages(g)
+		"report" => wizard_meta.report(g)
+		_ => fail("no such part of the wizard: "+part)
+	}
+	return wizard_kit.close(g)
+}
+
+@export(nemi_editor_fdg_wizard_skin) fn wizard_skin(px: [u8], key_art, menu: str) -> str {
+	return wizard_content.skin(px, key_art, menu)
 }

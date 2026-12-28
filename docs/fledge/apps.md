@@ -25,6 +25,7 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | The small map of a planet and of a star system: ground, fog, units, orbits, clicks | `engine/fledge/planet_map.fdg` | C++ of `apps/client/MinimapPlanet.cpp` |
 | What a client of the multiplayer place foresees: bodies, steps of others, fading of wrong guesses, pushes, lifts | `engine/fledge/foresight.fdg` | C++ of `apps/place/{PlacePredict,PlaceServer,PlaceProtocol}.cpp` |
 | Reading and writing of JSON | `engine/fledge/game_data.fdg` | parser and writer in C++ of `engine/data/Json.cpp`; the tree `nemi::Json` stays while C++ uses it |
+| The game wizard: choice of a template, tutorial, levels, meta game, texts, the look, sounds, branding, skin | `apps/editor/fledge/wizard_{kit,plan,tutorial,meta,content}.fdg` | C++ of `apps/editor/core/GameWizard*.cpp`; files, copies and the check with bots stay there |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor
@@ -34,6 +35,16 @@ Studio, the editor and their tools have a library of their own, so that games do
 [the engine's](../fledge-in-engine.md#files): the same `tools/fledge/generate.py` makes the C of both (`generate.py nemi_editor_fdg`
 of this one), and `nemi_editor_fledge_test(name)` in `platform/cmake/fledge/apps.cmake` adds a test.
 
+## Taken from Fledge itself
+
+Before a part moves, look at `std` and `packages/` of Fledge (`origin/main`) and take from there what is ready. In use here:
+
+- `unicode`: small letters of the wizard's words, code points for UTF-16. `encoding`: hex of snapshots, UTF-8 checks, UTF-16.
+- `geometry`: the convex hull of outlines in atlases.
+
+Not used, with the reason: `image.resize`, because its colours are not weighted by alpha as here;
+`json`, because game data has comments and keeps numbers as text.
+
 ## Differences from the code before
 
 - A GLB with both broken JSON and a broken table of chunks: the message names the table, before it named the JSON. Both refuse the
@@ -42,3 +53,6 @@ of this one), and `nemi_editor_fledge_test(name)` in `platform/cmake/fledge/apps
   there only when the game brings `scripts/std/<name>.lua`.
 - Base64 that the editor and Studio read: letters of both alphabets count everywhere, a picture for the capture and a tile of a shared
   map may lack the `=` at the end, and the text of a picture or package ends at the first `=`. Right base64 reads as before.
+- The wizard writes the sounds from the user's folder into `audio.json`; the C++ lost them (it kept a reference into a list that had
+  moved) although events named them. Its words are compared in small letters of every alphabet, before only of Latin and Russian ones.
+- A failure to write the files of a menu stops the wizard.
