@@ -8,9 +8,11 @@
     "docs/agent-handoffs/fledge-media-contact.md",
     "docs/agent-handoffs/fledge-media-net-link.md",
     "docs/agent-handoffs/fledge-media-net-message.md",
-    "docs/agent-handoffs/fledge-media-net-secure.md, fledge-media-speed.md",
+    "docs/agent-handoffs/fledge-media-net-secure.md",
+    "docs/agent-handoffs/fledge-media-replica.md",
     "docs/agent-handoffs/fledge-media-sound.md",
     "docs/agent-handoffs/fledge-media-speech.md",
+    "docs/agent-handoffs/fledge-media-speed.md",
     "docs/agent-handoffs/fledge-media-video.md",
     "docs/agent-handoffs/fledge-media-voice-net.md",
     "docs/agents/feature-policy.json",
@@ -22,6 +24,7 @@
     "docs/features/speech-synthesis.json",
     "docs/features/voice-chat.json",
     "docs/fledge/media.md",
+    "docs/replica.md",
     "docs/simd.md",
     "docs/video.md",
     "docs/voice-chat.md",
@@ -75,6 +78,9 @@
     "engine/fledge/net_message.fdg",
     "engine/fledge/net_secure.fdg",
     "engine/fledge/net_web.fdg",
+    "engine/fledge/replica_client.fdg",
+    "engine/fledge/replica_layout.fdg",
+    "engine/fledge/replica_server.fdg",
     "engine/fledge/sound.fdg",
     "engine/fledge/sound_words.fdg",
     "engine/fledge/speech_ipa.fdg",
@@ -103,6 +109,10 @@
     "engine/net/Udp.cpp",
     "engine/net/WebSocket.cpp",
     "engine/net/WebSocket.h",
+    "engine/net/replica/ReplicaClient.cpp",
+    "engine/net/replica/ReplicaSchema.cpp",
+    "engine/net/replica/ReplicaServer.cpp",
+    "engine/net/replica/ReplicaWire.h",
     "engine/sim/Command.h",
     "engine/video/CodecConfig.cpp",
     "engine/video/CodecConfig.h",
@@ -125,11 +135,13 @@
     "tests/fledge/net.cpp",
     "tests/fledge/net_message.cpp",
     "tests/fledge/net_secure.cpp",
+    "tests/fledge/replica.cpp",
     "tests/fledge/sound.cpp",
     "tests/fledge/speech.cpp",
     "tests/fledge/video_file.cpp",
     "tests/fledge/voice_net.cpp",
     "tests/render/compute_gpu_voice_fixture.h",
+    "tests/replica/replica_wire_tests.cpp",
     "tests/video/video_codec_interop.py",
     "tests/video/web/camera_probe.sh",
     "tests/video/web/decode_probe.sh",
@@ -145,7 +157,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Generated effects and notes (engine/fledge/sound.fdg), words to effects and music (sound_words.fdg, music.fdg) and the steps of the microphone (voice_sound.fdg) in Fledge behind engine/audio/Synth.h, gen/NoteRender.h, gen/SoundDescribe.h, gen/MusicCompose.h and engine/voice/VoiceDsp.h. Packets of voice, the buffer against jitter and the relay (voice_net.fdg) behind engine/voice/VoiceFormat.h, JitterBuffer.h, VoiceRelay.h. Movies (movie_file.fdg) and codec records (video_codec.fdg) behind engine/video/Mp4.h and CodecConfig.h. Messages over UDP (net_link.fdg), WebSocket and HTTP/1.1 (net_web.fdg), the messages of a match (net_message.fdg) behind engine/net/Protocol.h, BattleProtocol.h, Reliable.h, LatestChannel.h, WebSocket.h and PlainHttp.h. Sounds of blows and friction (contact_modes.fdg, contact_sound.fdg) behind engine/audio/contact/ModalShape.h and ContactSound.h. Speech from text (speech_words.fdg, speech_plan.fdg, speech_ipa.fdg, speech_voice.fdg) behind engine/audio/speech/Speech.h. Packets and tickets of the encrypted way to a battle server (net_secure.fdg), the bad network for tests (net_air.fdg) and hosts in the local network (net_lan.fdg) behind engine/net/SecureUdp.h, MatchTicket.h, SimNet.h, Conn.h and LanDiscovery.h; the locks are those of the area core, random keys come from the system. The rest of audio, voice, video, net, platform and xr is still C++.",
+      "note": "Generated effects and notes (engine/fledge/sound.fdg), words to effects and music (sound_words.fdg, music.fdg) and the steps of the microphone (voice_sound.fdg) in Fledge behind engine/audio/Synth.h, gen/NoteRender.h, gen/SoundDescribe.h, gen/MusicCompose.h and engine/voice/VoiceDsp.h. Packets of voice, the buffer against jitter and the relay (voice_net.fdg) behind engine/voice/VoiceFormat.h, JitterBuffer.h, VoiceRelay.h. Movies (movie_file.fdg) and codec records (video_codec.fdg) behind engine/video/Mp4.h and CodecConfig.h. Messages over UDP (net_link.fdg), WebSocket and HTTP/1.1 (net_web.fdg), the messages of a match (net_message.fdg) behind engine/net/Protocol.h, BattleProtocol.h, Reliable.h, LatestChannel.h, WebSocket.h and PlainHttp.h. Sounds of blows and friction (contact_modes.fdg, contact_sound.fdg) behind engine/audio/contact/ModalShape.h and ContactSound.h. Speech from text (speech_words.fdg, speech_plan.fdg, speech_ipa.fdg, speech_voice.fdg) behind engine/audio/speech/Speech.h. Packets and tickets of the encrypted way to a battle server (net_secure.fdg), the bad network for tests (net_air.fdg) and hosts in the local network (net_lan.fdg) behind engine/net/SecureUdp.h, MatchTicket.h, SimNet.h, Conn.h and LanDiscovery.h; the locks are those of the area core, random keys come from the system. Replication of objects (replica_layout.fdg, replica_server.fdg, replica_client.fdg) behind engine/net/replica/Replica.h; its messages, input frames and callbacks are still C++. The rest of audio, voice, video, net, platform and xr is still C++.",
       "evidence": []
     },
     "architecture": {
@@ -155,7 +167,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "engine/audio/gen/NoteRender.h: noteSpans, renderFrames and packInstruments instead of noteSpan, renderFrame and packInstrument. engine/voice/VoiceDsp.h: denoiseHops instead of denoiseBinUpdate, fftInPlace with two spans; HighPass, VoiceActivity and AutoGain are steps of CaptureChain only. SynthLayer keeps its wave last. MusicPlan::summary is a field; scale and progression follow from the names. engine/video/Mp4.h: the members of Sample are in another order. engine/net/Reliable.h and LatestChannel.h: readPacketHeader, onData and receive take the bytes of a packet instead of a ByteReader; packetBody gives what follows the header. engine/net/WebSocket.h: sha1 and base64 are gone. engine/net/Protocol.h: readCommands, writeCommands and the read and write of NetText are gone. ByteReader has rest and skip. engine/audio/contact/ContactSound.h: resonatorBank, Body::omega, decay and pressure are gone, rubbing gives a loop of friction. ModalShape.h: dot and add are gone. engine/audio/speech/Speech.h: the members of Phone and VisemeKey are in another order. engine/net/Crypto.h: aeadSealHere and aeadOpenHere are new.",
+      "note": "engine/audio/gen/NoteRender.h: noteSpans, renderFrames and packInstruments instead of noteSpan, renderFrame and packInstrument. engine/voice/VoiceDsp.h: denoiseHops instead of denoiseBinUpdate, fftInPlace with two spans; HighPass, VoiceActivity and AutoGain are steps of CaptureChain only. SynthLayer keeps its wave last. MusicPlan::summary is a field; scale and progression follow from the names. engine/video/Mp4.h: the members of Sample are in another order. engine/net/Reliable.h and LatestChannel.h: readPacketHeader, onData and receive take the bytes of a packet instead of a ByteReader; packetBody gives what follows the header. engine/net/WebSocket.h: sha1 and base64 are gone. engine/net/Protocol.h: readCommands, writeCommands and the read and write of NetText are gone. ByteReader has rest and skip. engine/audio/contact/ContactSound.h: resonatorBank, Body::omega, decay and pressure are gone, rubbing gives a loop of friction. ModalShape.h: dot and add are gone. engine/audio/speech/Speech.h: the members of Phone and VisemeKey are in another order. engine/net/Crypto.h: aeadSealHere and aeadOpenHere are new. engine/net/replica/ReplicaWire.h: BitWriter, BitReader, zigzag and their constants are gone; FieldLayout has other members (low, high, snap, delta) and Layout cannot be copied.",
       "evidence": []
     },
     "skill": {
