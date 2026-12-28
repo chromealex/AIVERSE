@@ -13,7 +13,6 @@
 #include "engine/compute/shaders/generated/caves.h"
 #include "engine/compute/shaders/generated/cell_fields.h"
 #include "engine/compute/shaders/generated/cell_search.h"
-#include "engine/compute/shaders/generated/circles.h"
 #include "engine/compute/shaders/generated/cloth.h"
 #include "engine/compute/shaders/generated/convex_hull.h"
 #include "engine/compute/shaders/generated/convex_pairs.h"
@@ -196,10 +195,6 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"cell_fields volumeStep", cell_fields::volumeStep()},
         {"cell_search search", cell_search::search()},
         {"cell_search descend", cell_search::descend()},
-        {"circles points", circles::points()},
-        {"circles lines", circles::lines()},
-        {"circles crossings", circles::crossings()},
-        {"circles arcs", circles::arcs()},
         {"cloth cloth", cloth::cloth()},
         {"convex_hull sides", convex_hull::sides()},
         {"convex_pairs pairs", convex_pairs::pairs()},

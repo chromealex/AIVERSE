@@ -43,11 +43,9 @@ game rules (`movement.pathfinding`).
 - Mesh from triangles: `nav::buildGroundMesh` (`NavGround.h`) over the Fledge package `navigation/ground`; `GroundSettings`, `GroundBox`.
   Code in Fledge uses the package itself, which also changes a mesh in place.
 - Following and steering: Fledge packages `navigation/corridor` and `navigation/crowd`; the engine has no copy.
-- Circles (`CircleNavigation.h`): `CircleNavigation::build(circles, {agentRadius}, links)`, `findPath(start, goal)` ->
-  straight / arc (`circle`, `ccw`) / link steps, `setLinkEnabled`, `route(tables)`. GPU twin `GpuCircleNavigation.h`
-  (tables bit-identical; search on read-back tables or `GpuGraphSearch` over `withLinks`).
+- Circles: Fledge package `navigation/circles`; the engine has no copy.
 - Composite planner (`CompositePlanner.h`, ready regions in `tests/libraries/nav_composite_regions.h`): regions with their own algorithm (grid A* / JPS /
-  Theta*, navmesh, circles, any callback), `compositeGridTransitions`, links, `markDirty(region)`, `findPath`; GPU via
+  Theta*, navmesh, any callback), `compositeGridTransitions`, links, `markDirty(region)`, `findPath`; GPU via
   `prepare()` + `GpuGraphSearch`.
 - Groups: `engine/fledge/Crowd.h` (`formation` line / box / wedge / loose, `formationSlots`, `formationSlot3D`, `flock`); ways of agents
   that never meet: `fledge::gridTogether`. GPU twin `GpuNavGroups.h` (flock, slots, meetings of pairs).
@@ -81,8 +79,7 @@ game rules (`movement.pathfinding`).
   one thread per query, bit-identical expansions).
 
 ## Verify
-- `nemi_nav_circles_tests` (circles: analytic cases, A* = Dijkstra, feasibility, links).
-- `nemi_nav_composite_tests` (composite planner: four algorithms, circles, links, dirty regions).
+- `nemi_nav_composite_tests` (composite planner: four algorithms, links, dirty regions).
 - `nemi_nav_generation_tests` (navmesh generation, tiled rebuild == fresh build).
 - `nemi_nav_links_tests` (links in every search vs brute-force Dijkstra; moved nav-links planner vs legacy copy).
 - `nemi_nav_search_tests` (CPU algorithms vs legacy and A*), `nemi_nav_path_migration_tests` (header searches

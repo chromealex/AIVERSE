@@ -1,10 +1,9 @@
 // Ready-made regions for the composite planner (CompositePlanner.h): grid A* / JPS / Theta* on a NavGrid, the
-// navigation mesh, circles; and the transitions between regions of a cell grid.
+// navigation mesh; and the transitions between regions of a cell grid.
 #pragma once
 #include <functional>
 #include <numeric>
 #include <variant>
-#include "tests/libraries/nav_circle_graph.h"
 #include "engine/core/FixedMath.h"
 #include "engine/nav/CompositePlanner.h"
 #include "engine/nav/GridPathfinding.h"
@@ -39,8 +38,7 @@ struct CompositeGridRegion {
     uint32_t x0, y0, x1, y1;
 };
 struct CompositeMeshRegion { const Mesh& mesh; Query query{}; };
-struct CompositeCircleRegion { const CircleNavigation& nav; uint32_t arcSegments = 16; };
-using CompositeRegion = std::variant<CompositeGridRegion, CompositeMeshRegion, CompositeCircleRegion>;
+using CompositeRegion = std::variant<CompositeGridRegion, CompositeMeshRegion>;
 
 inline bool compositeLeg(const CompositeGridRegion& region, Vec2 a, Vec2 b, uint32_t, CompositeLeg& out) {
     const auto& [grid, frame, algorithm, x0, y0, x1, y1] = region;
@@ -83,34 +81,7 @@ inline bool compositeLeg(const CompositeMeshRegion& region, Vec2 a, Vec2 b, uint
     return true;
 }
 
-// Arcs become points every 1/arcSegments turn.
-inline bool compositeLeg(const CompositeCircleRegion& region, Vec2 a, Vec2 b, uint32_t budget, CompositeLeg& out) {
-    const auto& nav = region.nav;
-    const uint32_t segments = region.arcSegments ? region.arcSegments : 16;
-    const CircleRoute r = nav.findPath(a, b, budget);
-    if (!r.reached) return false;
-    out.points.assign(1, a);
-    for (const auto& st : r.steps) {
-        if (st.circle != kCircleNone) {
-            const NavCircle& c = nav.circles()[st.circle];
-            const Real a0 = fxAtan2Turns(st.from.y - c.c.y, st.from.x - c.c.x), a1 = fxAtan2Turns(st.to.y - c.c.y, st.to.x - c.c.x);
-            Real d = st.ccw ? a1 - a0 : a0 - a1;
-            if (d < Real{}) d = d + Real::fromInt(1);
-            const int64_t n = (d * int64_t(segments)).floorInt();
-            for (int64_t k = 1; k <= n; ++k) {
-                const Real t = Real::fromRatio(k, int64_t(segments));
-                if (t >= d) break;
-                const Real ang = st.ccw ? a0 + t : a0 - t;
-                out.points.push_back({c.c.x + c.r * fxCosTurns(ang), c.c.y + c.r * fxSinTurns(ang)});
-            }
-        }
-        out.points.push_back(st.to);
-    }
-    out.cost = r.cost;
-    return true;
-}
-
-// The records borrow grid, mesh and circle data for the lifetime of the queries.
+// The records borrow grid and mesh data for the lifetime of the queries.
 inline void buildComposite(CompositePlanner& planner, std::vector<CompositeRegion> regions,
                            CompositePlanner::RegionOf regionOf, std::vector<CompositeTransition> transitions = {},
                            std::vector<CompositeLink> links = {}) {

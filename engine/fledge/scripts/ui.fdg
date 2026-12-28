@@ -1,0 +1,51 @@
+// Documents of a match (ui/hud/NAME.rml) and the values that they show: {{key}} of the data model "script".
+// The host is engine/view/game/GameViewScriptFledge.inl. docs/fledge/clients.md
+extern fn nemi_ui_open(name: str, params: str)
+extern fn nemi_ui_close(name: str)
+extern fn nemi_ui_text(key: str, value: str)
+extern fn nemi_ui_number(key: str, value: f64)
+extern fn nemi_ui_flag(key: str, value: bool)
+extern fn nemi_ui_data(key: str, json: str)
+extern fn nemi_ui_arg_number(at: int) -> f64
+extern fn nemi_ui_arg_text(at: int) -> str
+
+fn open(name: str) {
+	nemi_ui_open(name, "")
+}
+
+// params: JSON of an object, {{params.x}} in the document
+fn open_with(name: str, params: str) {
+	nemi_ui_open(name, params)
+}
+
+fn close(name: str) {
+	nemi_ui_close(name)
+}
+
+// Set each value that a document shows before the document opens. A value that did not change costs little.
+fn text(key: str, value: str) {
+	nemi_ui_text(key, value)
+}
+
+// Four decimals reach the document
+fn number(key: str, value: f64) {
+	nemi_ui_number(key, value)
+}
+
+fn flag(key: str, value: bool) {
+	nemi_ui_flag(key, value)
+}
+
+// Lists and objects as JSON: `use json`, then ui.data("rows", json.write(rows))
+fn data(key: str, json: str) {
+	nemi_ui_data(key, json)
+}
+
+// Value `at`, from 0, that a document gave with event('name', a, b)
+fn arg_number(at: int) -> f64 {
+	return nemi_ui_arg_number(at)
+}
+
+fn arg_text(at: int) -> str {
+	return nemi_ui_arg_text(at)
+}

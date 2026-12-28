@@ -1,0 +1,335 @@
+// GLSL of the engine (bodies of GLSL ES 3.00, uniform blocks "U<slot>", samplers "tex<slot>") as GLSL 4.50 for Vulkan. The WebGPU
+// backend finds its translated shaders by the hash of the same text (docs/webgpu.md): a change of one byte here makes its packs old.
+
+const BLOCKS = 8 // set 0: uniform block U<slot> at binding <slot>
+const FIRST_TEXTURE = 8 // and sampler tex<slot> from here on
+const TEXTURES = 32
+
+fn _name(c: int) -> bool {
+	return c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'
+}
+
+fn _blank(c: int) -> bool {
+	return c==' '||c>=9&&c<=13
+}
+
+fn _skip(s: str, from: int) -> int {
+	var i = from
+	while i<len(s)&&_blank(s[i]) { i++ }
+	return i
+}
+
+// Before the blanks that end at `end`.
+fn _back(s: str, end: int) -> int {
+	var i = end
+	while i>0&&_blank(s[i-1]) { i-- }
+	return i
+}
+
+fn _name_end(s: str, from: int) -> int {
+	var i = from
+	while i<len(s)&&_name(s[i]) { i++ }
+	return i
+}
+
+fn _is(s: str, i: int, word: str) -> bool {
+	if i<0||i+len(word)>len(s) { return false }
+	for k in 0..len(word) {
+		if s[i+k]!=word[k] { return false }
+	}
+	return true
+}
+
+// Where `word` begins, but not as a part of a longer name.
+fn _places(s, word: str) -> [int] {
+	let places: [int] = []
+	var end = 0
+	for piece in split(s, word) {
+		end += len(piece)
+		let after = end+len(word)
+		if after<=len(s)&&!(end>0&&_name(s[end-1])||after<len(s)&&_name(s[after])) { push(places, end) }
+		end = after
+	}
+	return places
+}
+
+fn _byte(s: str, from, c: int) -> int {
+	for i in from..len(s) {
+		if s[i]==c { return i }
+	}
+	return -1
+}
+
+const _LINE = "                                                                                                                        "
+
+fn _blanks(count: int) -> str {
+	return count<=len(_LINE) ? _LINE[..count] : join(array(count+1, ""), " ")
+}
+
+// Comments become blanks, so messages of a compiler keep their lines.
+fn _plain(s: str) -> str {
+	var out = ""
+	var kept = 0
+	var i = -1
+	for piece in split(s, "/") {
+		i += len(piece)+1
+		if i<kept||i+1>=len(s)||s[i+1]!='/'&&s[i+1]!='*' { continue }
+		out += s[kept..i]
+		kept = i+2
+		if s[i+1]=='/' {
+			while kept<len(s)&&s[kept]!='\n' { kept++ }
+			out += _blanks(kept-i)
+			continue
+		}
+		var line = i
+		while kept+1<len(s)&&!(s[kept]=='*'&&s[kept+1]=='/') {
+			if s[kept]=='\n' {
+				out += _blanks(kept-line)
+				out += "\n"
+				line = kept+1
+			}
+			kept++
+		}
+		if kept+1<len(s) { kept += 2 }
+		out += _blanks(kept-line)
+	}
+	out += s[kept..]
+	return out
+}
+
+fn _renamed(s: str, from, to: str) -> str {
+	if !contains(s, from) { return s }
+	var out = ""
+	var kept = 0
+	for i in _places(s, from) {
+		out += s[kept..i]
+		out += to
+		kept = i+len(from)
+	}
+	if kept==0 { return s }
+	out += s[kept..]
+	return out
+}
+
+// "tex7" is 7. -1 for other names, which GL never gave a unit.
+fn _slot(s: str, from, end: int, prefix: str) -> int {
+	if end-from<=len(prefix)||!_is(s, from, prefix) { return -1 }
+	var n = 0
+	for i in from+len(prefix)..end {
+		if s[i]<'0'||s[i]>'9' { return -1 }
+		n = min(n*10+s[i]-'0', 1000000)
+	}
+	return n
+}
+
+// What layout(...) holds, without its set and binding.
+fn _qualifiers(inside: str) -> str {
+	let kept: [str] = []
+	for item in split(inside, ",") {
+		let first = _skip(item, 0)
+		let end = _back(item, len(item))
+		if first>=end||_is(item, first, "binding")||_is(item, first, "set") { continue }
+		push(kept, item[first..end])
+	}
+	return join(kept, ", ")
+}
+
+struct _Declared {
+	kind: int // where its type begins and ends
+	end: int
+}
+
+// The type in "uniform highp sampler2D ..." at i.
+fn _declared(s: str, i: int) -> _Declared {
+	let kind = _skip(s, i+7)
+	let end = _name_end(s, kind)
+	if end-kind==4&&_is(s, kind, "lowp")||end-kind==7&&_is(s, kind, "mediump")||end-kind==5&&_is(s, kind, "highp") {
+		let next = _skip(s, end)
+		return _Declared { kind: next, end: _name_end(s, next) }
+	}
+	return _Declared { kind, end }
+}
+
+// "uniform sampler2D tex1, tex2;" becomes a declaration for each name: every slot has its own binding, and layout(binding)
+// before a list would give the first one to all. The rest stays byte for byte.
+fn _one_by_one(s: str) -> str {
+	var out = ""
+	var kept = 0
+	var end = 0
+	for i in _places(s, "uniform") {
+		let d = _declared(s, i)
+		if i<end||!contains(s[d.kind..d.end], "sampler") { continue }
+		end = _byte(s, d.end, ';')
+		if end<0 { break }
+		for k in d.end..end {
+			if s[k]!=',' { continue }
+			out += s[kept..k]
+			out += "; "
+			out += s[i..d.end]
+			out += " "
+			kept = k+1
+		}
+	}
+	if kept==0 { return s }
+	out += s[kept..]
+	return out
+}
+
+// Where a layout(...) right before i begins, or -1. inside[0] and [1] get the place of what is in the brackets.
+fn _layout_before(s: str, i: int, inside: [int]) -> int {
+	let end = _back(s, i)
+	if end==0||s[end-1]!=')' { return -1 }
+	var open = end-1
+	while open>=0&&s[open]!='(' { open-- }
+	if open<0 { return -1 }
+	let word = _back(s, open)
+	if word<6||!_is(s, word-6, "layout")||word>6&&_name(s[word-7]) { return -1 }
+	inside[0] = open+1
+	inside[1] = end-1
+	return word-6
+}
+
+// Gives every uniform block and sampler its binding in set 0. A bit of shadow[0] says that the texture of a slot is read with a comparison.
+fn _bound(s: str, shadow: [long]) -> str {
+	var out = ""
+	var kept = 0
+	let inside = [0, 0]
+	for here in _places(s, "uniform") {
+		let d = _declared(s, here)
+		if d.kind==d.end { continue }
+		let after = _skip(s, d.end)
+		let sampler = contains(s[d.kind..d.end], "sampler")
+		let block = !sampler&&after<len(s)&&s[after]=='{'
+		var binding = 0
+		if sampler {
+			let slot = _slot(s, after, _name_end(s, after), "tex")
+			let own = slot>=0&&slot<TEXTURES ? slot : 0
+			binding = FIRST_TEXTURE+own
+			if contains(s[d.kind..d.end], "Shadow") { shadow[0] |= long(1)<<own }
+		} else if block {
+			let slot = _slot(s, d.kind, d.end, "U")
+			binding = slot>=0&&slot<BLOCKS ? slot : BLOCKS-1 // GL never bound other names
+		} else { continue } // plain uniforms and images: the compiler says what it thinks of them
+		let at = _layout_before(s, here, inside)
+		let before = at<kept ? -1 : at // a "uniform" inside the brackets of a layout is no declaration
+		var extra = before<0 ? "" : _qualifiers(s[inside[0]..inside[1]])
+		if block&&!contains(extra, "std140")&&!contains(extra, "std430") {
+			extra = extra=="" ? "std140" : "std140, "+extra
+		}
+		out += s[kept..before<0 ? here : before]
+		out += "layout("
+		if extra!="" { out += extra+", " }
+		out += $"set = 0, binding = {binding}) "
+		kept = here
+	}
+	out += s[kept..]
+	return out
+}
+
+// Another name for every main(): a body may have one for each branch of the preprocessor. Without any the text stays the same.
+fn _without_main(s: str, name: str) -> str {
+	var out = ""
+	var kept = 0
+	for i in _places(s, "main") {
+		if _is(s, _back(s, i)-4, "void") {
+			let open = _skip(s, i+4)
+			if open<len(s)&&s[open]=='(' {
+				out += s[kept..i]
+				out += name
+				kept = i+4
+			}
+		}
+	}
+	if kept==0 { return s }
+	out += s[kept..]
+	return out
+}
+
+// `head` comes after the version. The depth of vertices goes from [-1, 1] of GL to [0, 1], so the depth in a map is that of GL.
+fn translated(body, head: str, vertex: bool, shadow: [long]) -> str {
+	let names = _renamed(_renamed(_plain(body), "gl_VertexID", "gl_VertexIndex"), "gl_InstanceID", "gl_InstanceIndex")
+	let bound = _bound(_one_by_one(names), shadow)
+	var out = "#version 450\n#define NEMI_VULKAN 1\n"
+	out += head
+	if !vertex {
+		out += bound
+		return out
+	}
+	let moved = _without_main(bound, "nemi_user_main")
+	out += moved
+	if len(moved)!=len(bound) {
+		out += "\nvoid main() {\n    nemi_user_main();\n    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n}\n"
+	}
+	return out
+}
+
+// The number in "location=3" without blanks, or -1.
+fn _location(inside: str) -> int {
+	var tight = ""
+	for c in inside {
+		if !_blank(c) { tight += chr(c) }
+	}
+	if !starts_with(tight, "location=") { return -1 }
+	var n = 0
+	for i in 9..len(tight) {
+		if tight[i]<'0'||tight[i]>'9' { break }
+		n = min(n*10+tight[i]-'0', 1000)
+	}
+	return n
+}
+
+// "layout(location = L) in vec4 NAME;" of the locations in the bits of `places` reads bytes as 0..1 where the device cannot give them as
+// 0..255. So an input of that kind gets another name, and main() begins by filling NAME.
+fn scaled_bytes(body: str, places: long) -> str {
+	if places==0 { return body }
+	let s = _plain(body)
+	var out = ""
+	var fill = ""
+	var kept = 0
+	var filled = long(0)
+	for here in _places(s, "layout") {
+		if here<kept { continue }
+		let open = _skip(s, here+6)
+		if open>=len(s)||s[open]!='(' { continue }
+		let close = _byte(s, open, ')')
+		if close<0 { continue }
+		let at = _location(s[open+1..close])
+		if at<0||at>31||places&(long(1)<<at)==0 { continue }
+		let way = _skip(s, close+1)
+		if _name_end(s, way)-way!=2||!_is(s, way, "in") { continue }
+		let kind = _skip(s, way+2)
+		if _name_end(s, kind)-kind!=4||!_is(s, kind, "vec4") { continue }
+		let name = _skip(s, kind+4)
+		let after = _name_end(s, name)
+		let end = _skip(s, after)
+		if name==after||end>=len(s)||s[end]!=';' { continue }
+		let own = s[name..after]
+		let tag = $"NEMI_UB4_SCALE_{at}"
+		out += s[kept..here]
+		out += $"layout(location = {at}) in vec4 {own}_nemi_unorm;\nvec4 {own};\n#define {tag} {own} = {own}_nemi_unorm * 255.0;\n"
+		kept = end+1
+		if filled&(long(1)<<at)==0 { fill += $"#ifdef {tag}\n    {tag}\n#endif\n" }
+		filled |= long(1)<<at
+	}
+	if fill=="" { return s }
+	out += s[kept..]
+	let moved = _without_main(out, "nemi_ub4_main")
+	if len(moved)==len(out) { return out }
+	return moved+"\nvoid main() {\n"+fill+"    nemi_ub4_main();\n}\n"
+}
+
+// FNV-1a of 64 bits: the name of a text among the recorded shaders and its key in the pack for WebGPU.
+fn hash_of(s: [u8]) -> u64 {
+	var h: u64 = 1469598103934665603
+	for c in s { h = (h^u64(c))*1099511628211 }
+	return h
+}
+
+test "a list of samplers, a block and main" {
+	let shadow = [long(0)]
+	let s = translated("uniform highp sampler2D tex2, tex4;\nlayout(std140) uniform U3 { vec4 a; };\nvoid main() {}\n", "", true, shadow)
+	assert contains(s, "layout(set = 0, binding = 10) uniform highp sampler2D tex2; layout(set = 0, binding = 12) uniform highp sampler2D  tex4;")
+	assert contains(s, "layout(std140, set = 0, binding = 3) uniform U3 {")
+	assert contains(s, "void nemi_user_main() {}")&&shadow[0]==0
+	assert contains(scaled_bytes("layout(location=1) in vec4 b;\nvoid main(){}", 2), "    NEMI_UB4_SCALE_1\n")
+}

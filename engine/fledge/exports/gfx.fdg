@@ -1,1 +1,15 @@
 // C functions of the parts that belong to the graphics interfaces Vulkan, GLES, Metal and WebGPU.
+use glsl_text
+
+// Shaders as text for Vulkan and WebGPU (engine/gfx/vulkan/VkGlslText.h). `shadow` has one place.
+@export(nemi_fdg_glsl_translated) fn glsl_translated(body, head: str, vertex: bool, shadow: [long]) -> str {
+	return glsl_text.translated(body, head, vertex, shadow)
+}
+
+@export(nemi_fdg_glsl_scaled_bytes) fn glsl_scaled_bytes(body: str, places: long) -> str {
+	return glsl_text.scaled_bytes(body, places)
+}
+
+@export(nemi_fdg_glsl_hash) fn glsl_hash(text: [u8]) -> u64 {
+	return glsl_text.hash_of(text)
+}

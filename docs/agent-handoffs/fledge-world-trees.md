@@ -11,7 +11,10 @@ Results (Linux container, x64, GCC):
 
 - Old against new side by side, equal to the bit: skeletons of random forms and recipes and all species; meshes of 16 grown species at four levels; the ten
   older species with 400 random settings of a mesh, ages and capsules; shoots, copies of sprigs, cones, plans and 3200 views of a life.
-RESULTS
+- CTest `fledge_*`, `terraweave*`, `*terraweave*`, `wind_rig`: 154 tests, all that can run here pass. Not run: `terraweave_photo_mcp` and
+  `terraweave_meadow_mcp` (they need the `nemimcp` program, not built), `terraweave_vulkan_forest`, `terraweave_gles3_forest` and
+  `terraweave_mixed_luma_scene_vulkan` (no GPU in the container).
+
 NOT RUN: the whole suite, Metal, WebAssembly, MSVC, macOS, iOS, Android.
 
 Next: leaves, sprigs, pictures of them, grass and rocks (`TerraWeaveLeafForm.h`, `TerraWeaveLeafSprig.h`, `TerraWeaveSprigAtlas.h`, `TerraWeaveGrassTuft.h`,

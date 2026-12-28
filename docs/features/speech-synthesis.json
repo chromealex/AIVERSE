@@ -69,7 +69,7 @@
     "demos/voce-speech/rules.json",
     "demos/voce-speech/maps/stage.json",
     "demos/voce-speech/ui/hud/speech.rml",
-    "demos/voce-speech/scripts/view/speech.lua",
+    "demos/voce-speech/scripts/view/speech.fdg",
     "demos/voce-speech/README.md",
     "engine/audio/speech/NeuralVoice.h",
     "engine/audio/speech/NeuralVoice.cpp",

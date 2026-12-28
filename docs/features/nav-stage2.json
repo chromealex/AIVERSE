@@ -81,12 +81,11 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage 2a: off-mesh links in every NAV search, nav-links planner moved into NAV. Stage 2b: navigation-mesh generation from triangles (raster, filters, erosion, regions, contours) with tiled rebuild and a GPU twin. Stage 2c: path corridor following with links, steering, smoothing, GPU twins. Circles algorithm: shortest paths among circular obstacles (tangent graph) with links and a GPU twin of the graph tables. Composite planner (an algorithm per map region, stitched by transitions and links); the map grid's hybrid mode runs on it as \"composite\". Later stages (crowds, scheduler) extend this manifest.",
+      "note": "Stage 2a: off-mesh links in every NAV search, nav-links planner moved into NAV. Stage 2b: navigation-mesh generation from triangles (raster, filters, erosion, regions, contours) with tiled rebuild and a GPU twin. Stage 2c: path corridor following with links, steering, smoothing, GPU twins. Circles: now the Fledge package navigation/circles. Composite planner (an algorithm per map region, stitched by transitions and links); the map grid's hybrid mode runs on it as \"composite\". Later stages (crowds, scheduler) extend this manifest.",
       "evidence": [
         "engine/nav/GridLinks.h",
         "engine/nav/OffMeshLinks.h",
         "engine/nav/NavGround.h",
-        "engine/nav/CircleNavigation.h",
         "engine/nav/CompositePlanner.h"
       ]
     },

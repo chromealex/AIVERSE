@@ -1,0 +1,165 @@
+{
+  "schema": 1,
+  "id": "fledge-clients",
+  "owner": "engine",
+  "changed_paths": [
+    ".gitattributes",
+    "CMakeLists.txt",
+    "demos/client-command-controls/rules.json",
+    "demos/client-command-controls/scripts/view/controls.fdg",
+    "demos/client-command-controls/scripts/view/controls.lua",
+    "demos/material-techniques/rules.json",
+    "demos/material-techniques/scripts/view/distance.fdg",
+    "demos/material-techniques/scripts/view/distance.lua",
+    "demos/model-triplanar/rules.json",
+    "demos/model-triplanar/scripts/view/gallery.fdg",
+    "demos/model-triplanar/scripts/view/gallery.lua",
+    "demos/order-upgrade/README.md",
+    "demos/order-upgrade/rules.json",
+    "demos/order-upgrade/scripts/view/orders.fdg",
+    "demos/order-upgrade/scripts/view/orders.lua",
+    "demos/voce-speech/README.md",
+    "demos/voce-speech/rules.json",
+    "demos/voce-speech/scripts/view/speech.fdg",
+    "demos/voce-speech/scripts/view/speech.lua",
+    "docs/agent-handoffs/fledge-clients-view-scripts.md",
+    "docs/agents/feature-policy.json",
+    "docs/features/client-command-controls.json",
+    "docs/features/fledge-clients.json",
+    "docs/features/local-order-feedback.json",
+    "docs/features/material-techniques.json",
+    "docs/features/model-triplanar.json",
+    "docs/features/speech-synthesis.json",
+    "docs/features/structure-upgrade-appearance.json",
+    "docs/features/view-selection-requests.json",
+    "docs/fledge/clients.md",
+    "docs/scripting.md",
+    "engine/fledge/scripts/Host.c",
+    "engine/fledge/scripts/Host.h",
+    "engine/fledge/scripts/game.fdg",
+    "engine/fledge/scripts/generated/VERSION",
+    "engine/fledge/scripts/generated/nemi_scripts.c",
+    "engine/fledge/scripts/generated/nemi_scripts.h",
+    "engine/fledge/scripts/generated/scripts.inc",
+    "engine/fledge/scripts/sound.fdg",
+    "engine/fledge/scripts/ui.fdg",
+    "engine/fledge/scripts/view.fdg",
+    "engine/view/game/GameViewScript.cpp",
+    "engine/view/game/GameViewScriptFledge.inc",
+    "platform/cmake/Fledge.cmake",
+    "tests/checksums/games/lua_lab/rules.json",
+    "tests/checksums/games/lua_lab/scripts/view/lab.fdg",
+    "tests/checksums/games/lua_lab/scripts/view/lab.lua",
+    "tests/fledge/view_scripts.cpp",
+    "tools/agent_bridge/lua_policy.py",
+    "tools/fledge/generate.py",
+    "tools/fledge/scripts.py",
+    "tools/markup-prepare-acceptance.py",
+    "tools/nemibuild/main.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "View scripts of games in Fledge: modules view, ui, game and sound (engine/fledge/scripts), their host in engine/view/game/GameViewScript.cpp, five demos and the test game lua_lab. The clients, the UI Lua and the other scripts are still C++ and Lua.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Scripts are presentation: they read the match and leave requests, as the Lua ones do. Nothing to compute on a GPU.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "ViewScripts is the same. nemi_script_host (engine/fledge/scripts/Host.h) is new.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "docs/scripting.md has the interface; a skill comes with the rest of view.*.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Not applicable: what a player or an author sees in the demos is the same.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Studio lists and runs such scripts as before; a changed script needs a build, its log says so.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Not applicable: what a player or an author sees in the demos is the same.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Not applicable: what a player or an author sees in the demos is the same.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Not applicable: what a player or an author sees in the demos is the same.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Linux x64: no slower than Lua in any of the five demos, up to 11 times faster (docs/fledge/clients.md).",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux x64. The others are listed in the handoff.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "None new.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "The test has no window or GPU.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "demos/order-upgrade, client-command-controls, material-techniques, model-triplanar, voce-speech.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "tests/fledge/view_scripts.cpp",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "docs/agent-handoffs/fledge-clients-view-scripts.md",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/fledge/clients.md, docs/scripting.md",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not applicable: what a player or an author sees in the demos is the same.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
