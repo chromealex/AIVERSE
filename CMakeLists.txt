@@ -1175,7 +1175,7 @@ add_library(nemi_net_server STATIC
     engine/net/server/BattleControl.cpp
     engine/net/server/ServerReserved.cpp
     engine/net/server/ServerExtension.cpp)
-target_link_libraries(nemi_net_server PUBLIC nemi_net nemi_voice_relay)
+target_link_libraries(nemi_net_server PUBLIC nemi_net nemi_fledge)
 target_link_libraries(nemi_lockstep INTERFACE nemi_net_server)   # lockstep module: the room server too
 
 # Online backend client (engine/net/online/Online.h, docs/online-backend.md): accounts, cloud saves, leaderboards and
@@ -1268,10 +1268,7 @@ add_library(nemi_audio STATIC
     engine/audio/propagation/SoundSpace.cpp
     engine/audio/propagation/SoundPropagation.cpp
     engine/audio/contact/ContactSound.cpp
-    engine/audio/gen/NoteRender.cpp
     engine/audio/gen/SoundDescribe.cpp
-    engine/audio/gen/DescribeWords.cpp
-    engine/audio/gen/MusicCompose.cpp
     engine/audio/gen/ProceduralSound.cpp
     engine/audio/SpeechPlayer.cpp
     ${NEMI_MINIAUDIO_IMPL})
@@ -1442,16 +1439,12 @@ target_compile_options(nemi_opus PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
 if(NOT MSVC AND NOT APPLE)
     target_link_libraries(nemi_opus PUBLIC m)
 endif()
-# Header routing only (no codec): the match server links this part.
-add_library(nemi_voice_relay STATIC engine/voice/VoiceFormat.cpp engine/voice/VoiceRelay.cpp)
-target_include_directories(nemi_voice_relay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 add_library(nemi_voice STATIC
-    engine/voice/VoiceDsp.cpp
-    engine/voice/VoiceCodec.cpp
     engine/voice/JitterBuffer.cpp
+    engine/voice/VoiceCodec.cpp
     engine/voice/VoiceTransmitter.cpp)
 target_include_directories(nemi_voice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
-target_link_libraries(nemi_voice PUBLIC nemi_voice_relay PRIVATE nemi_opus)
+target_link_libraries(nemi_voice PUBLIC nemi_fledge PRIVATE nemi_opus)
 add_library(NEMI::voice ALIAS nemi_voice)
 # Client session: microphone, playback through the engine mixer, InputFlow actions (VoiceChat.h, VoiceChatInput.h).
 add_library(nemi_voice_chat STATIC engine/voice/VoiceChat.cpp engine/voice/VoiceChatLua.cpp)
@@ -1461,7 +1454,8 @@ add_library(NEMI::voice_chat ALIAS nemi_voice_chat)
 # Standalone relay (party / lobby voice outside a match) and its client: secure UDP + match tickets as voice tokens.
 if(NOT EMSCRIPTEN)
     add_library(nemi_voice_relay_server STATIC engine/voice/VoiceRelayServer.cpp)
-    target_link_libraries(nemi_voice_relay_server PUBLIC nemi_voice_relay nemi_net)
+    target_link_libraries(nemi_voice_relay_server PUBLIC nemi_fledge nemi_net)
+    target_include_directories(nemi_voice_relay_server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
     add_library(NEMI::voice_relay_server ALIAS nemi_voice_relay_server)
     # apps/voicerelay is not part of a game's exported sources (nemibuild exportSources).
     if(NOT ANDROID AND NOT IOS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/voicerelay/main.cpp")
@@ -1476,7 +1470,8 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(nemi_voice_tests PRIVATE nemi_voice)
     add_test(NAME voice_core COMMAND nemi_voice_tests)
     add_executable(nemi_voice_net_tests tests/voice/voice_net_test.cpp)
-    target_link_libraries(nemi_voice_net_tests PRIVATE nemi_net_server nemi_voice_relay)
+    target_link_libraries(nemi_voice_net_tests PRIVATE nemi_net_server)
+    target_include_directories(nemi_voice_net_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/engine)
     add_test(NAME voice_net COMMAND nemi_voice_net_tests)
     add_executable(nemi_voice_chat_tests tests/voice/voice_chat_test.cpp engine/platform/microphone/MicrophoneNone.cpp)
     target_link_libraries(nemi_voice_chat_tests PRIVATE nemi_voice_chat nemi_net_server nemi_voice_relay_server nemi_lua)
@@ -3102,7 +3097,7 @@ target_include_directories(nemi_view_visibility PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(nemi_view_visibility PUBLIC nemi_models)
 
 # Spline roads, shared by every project and client (docs/roads.md): data + geometry (Fixed, no GPU) and the view.
-add_library(nemi_roads STATIC engine/roads/RoadNet.cpp engine/roads/RoadNetworkData.cpp engine/roads/RoadTypes.cpp)
+add_library(nemi_roads STATIC engine/roads/RoadModel.cpp engine/roads/RoadNet.cpp engine/roads/RoadNetworkData.cpp engine/roads/RoadTypes.cpp)
 add_library(NEMI::roads ALIAS nemi_roads)
 target_include_directories(nemi_roads PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(nemi_roads PUBLIC nemi_engine PRIVATE nemi_fledge)
@@ -3448,6 +3443,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/CampaignOps.cpp apps/editor/core/StrategicOps.cpp
     apps/editor/core/ToolchainOps.cpp apps/editor/core/CloudBuildOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(nemi_editor_core PUBLIC nemi_game nemi_pack) # Studio history uses shared SHA-256
+    target_link_libraries(nemi_editor_core PUBLIC nemi_editor_fledge)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/ProjectFileEdits.cpp apps/editor/core/ProjectHistoryPersistence.cpp apps/editor/core/MapHistoryPersistence.cpp)
     target_link_libraries(nemi_editor_core PUBLIC NEMI::lib_nereid_water)   # erosion zone ops (NereidErosion soils)
     target_link_libraries(nemi_editor_core PUBLIC nemi_i18n)   # editor messages (editorText)
@@ -4112,7 +4108,7 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS)
     add_library(nemi_atlas_builder STATIC tools/atlas/AtlasPacker.cpp tools/atlas/AtlasMesh.cpp tools/atlas/AtlasBuild.cpp)
     target_include_directories(nemi_atlas_builder PRIVATE third_party/stb_image_write)
-    target_link_libraries(nemi_atlas_builder PUBLIC nemi_atlas nemi_pack_writer)
+    target_link_libraries(nemi_atlas_builder PUBLIC nemi_atlas nemi_pack_writer PRIVATE nemi_editor_fledge)
     foreach(t nemibuild assetpipe nemi_tests)
         if(TARGET ${t})
             target_link_libraries(${t} PRIVATE nemi_atlas_builder)
@@ -4212,7 +4208,7 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
     add_library(nemi_branding STATIC tools/branding/BrandImage.cpp tools/branding/Icons.cpp tools/branding/Splash.cpp)
     target_include_directories(nemi_branding PRIVATE third_party/stb_image_write)
-    target_link_libraries(nemi_branding PUBLIC nemi_splash)
+    target_link_libraries(nemi_branding PUBLIC nemi_splash PRIVATE nemi_editor_fledge)
     set(ui_art_data "${CMAKE_CURRENT_BINARY_DIR}/UiArtData.cpp")
     add_custom_command(OUTPUT "${ui_art_data}"
         COMMAND "${CMAKE_COMMAND}" "-DOUT=${ui_art_data}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/art2d/EmbedArt.cmake"
@@ -4294,7 +4290,7 @@ target_sources(nemi_game PRIVATE engine/game/ScriptTerritory.cpp)
 target_sources(nemi_game PRIVATE engine/game/ScriptGrid.cpp)
 target_sources(nemi_game PRIVATE engine/game/Script.cpp engine/game/ScriptEngine.cpp engine/game/ScriptApi.cpp engine/game/ScriptCommands.cpp
     engine/game/GameplayActions.cpp engine/game/NativeLua.cpp
-    engine/game/ScriptStd.cpp engine/game/ScriptIeee.cpp)
+    engine/game/ScriptStd.cpp engine/game/StdRules.cpp engine/game/ScriptIeee.cpp)
 if(NOT MSVC)
     # one IEEE operation per binding: never contract into FMA (ScriptIeee.cpp)
     set_source_files_properties(engine/game/ScriptIeee.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
@@ -7302,8 +7298,7 @@ if(NEMI_PLATFORM STREQUAL "web")   # without NEMI_WEBGPU it exercises the WebGL2
     # The page fetches shaders.wgslpack next to it (tools/webgpu/compute_web.mjs records and packs it).
     if(NEMI_WEBGPU)
         add_executable(nemi_compute_gpu_web EXCLUDE_FROM_ALL tests/webgpu/compute_gpu_web.cpp engine/game/gen/GenNoise.cpp
-            engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp
-            engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)
+            engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)
         target_include_directories(nemi_compute_gpu_web PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_definitions(nemi_compute_gpu_web PRIVATE NEMI_WITH_WEBGPU=1)
         target_compile_features(nemi_compute_gpu_web PRIVATE cxx_std_20)
@@ -8982,7 +8977,7 @@ if(TARGET nemi_modeling)
         target_link_libraries(nemi_photo_foliage PRIVATE nemi_atlas_builder)
     else()
         target_sources(nemi_photo_foliage PRIVATE tools/atlas/AtlasMesh.cpp)
-        target_link_libraries(nemi_photo_foliage PRIVATE nemi_atlas)
+        target_link_libraries(nemi_photo_foliage PRIVATE nemi_atlas nemi_editor_fledge)
     endif()
     if(TARGET nemi_editor_core)
         target_sources(nemi_editor_core PRIVATE apps/editor/core/PhotoFoliageOps.cpp)
@@ -9657,7 +9652,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             add_test(NAME game_orca_gpu_metal COMMAND nemi_game_orca_gpu_metal)
             set_tests_properties(game_orca_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             # GPU twins of library/engine compute algorithms outside SPATIUM and NAV (integer noise, ...)
-            add_executable(nemi_compute_gpu_metal tests/render/compute_gpu_metal.mm engine/gfx/metal/GfxMetal.mm engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+            add_executable(nemi_compute_gpu_metal tests/render/compute_gpu_metal.mm engine/gfx/metal/GfxMetal.mm engine/game/gen/GenNoise.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
             target_include_directories(nemi_compute_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_compute_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/compute_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -9708,7 +9703,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_neural_surface_vulkan PRIVATE nemi_gfx_vulkan nemi_models nemi_shader_graph)
         add_test(NAME neural_surface_vulkan COMMAND nemi_neural_surface_vulkan)
         set_tests_properties(neural_surface_vulkan PROPERTIES LABELS "GPU;Vulkan" SKIP_RETURN_CODE 77)
-        add_executable(nemi_compute_gpu_vulkan tests/render/compute_gpu_vulkan.cpp engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+        add_executable(nemi_compute_gpu_vulkan tests/render/compute_gpu_vulkan.cpp engine/game/gen/GenNoise.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
         target_include_directories(nemi_compute_gpu_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_compute_gpu_vulkan PRIVATE cxx_std_20)
         target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan)
@@ -9794,7 +9789,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_compile_features(nemi_nav_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME nav_gpu_gles COMMAND nemi_nav_gpu_gles)
         set_tests_properties(nav_gpu_gles PROPERTIES LABELS "NAV;GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_compute_gpu_gles tests/render/compute_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+        add_executable(nemi_compute_gpu_gles tests/render/compute_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp engine/game/gen/GenNoise.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
         target_include_directories(nemi_compute_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(nemi_compute_gpu_gles PRIVATE EGL GLESv2)
         target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_speech nemi_fledge)

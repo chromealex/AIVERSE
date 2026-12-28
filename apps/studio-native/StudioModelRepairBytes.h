@@ -3,6 +3,7 @@
 #pragma once
 #include "engine/data/Json.h"
 #include "engine/pack/Sha256.h"
+#include "apps/editor/fledge/ResourceRepair.h"
 #include <fstream>
 #include <functional>
 #include <algorithm>
@@ -31,9 +32,6 @@ inline uint32_t studioGlbU32(const std::string& bytes,size_t at){
     const auto* p=reinterpret_cast<const unsigned char*>(bytes.data()+at);
     return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);
 }
-inline void studioGlbAppendU32(std::string& bytes,uint32_t value){
-    for(unsigned shift=0;shift<32;shift+=8)bytes.push_back(static_cast<char>((value>>shift)&255u));
-}
 struct StudioModelRepairDocument {
     Json json;
     std::string tail;
@@ -47,21 +45,10 @@ inline StudioModelRepairDocument studioDecodeModelRepair(const std::filesystem::
     if(!result.binary){
         result.json=Json::parse(bytes);
     }else{
-        if(path.extension()!=".glb"||bytes.size()<20||studioGlbU32(bytes,4)!=2||
-           studioGlbU32(bytes,8)!=bytes.size()||studioGlbU32(bytes,16)!=0x4e4f534a)
-            throw std::runtime_error("Invalid GLB repair header");
-        const size_t length=studioGlbU32(bytes,12);
-        if(!length||length%4||length>bytes.size()-20)throw std::runtime_error("Invalid GLB repair JSON chunk");
+        if(path.extension()!=".glb")throw std::runtime_error("Invalid GLB repair header");
+        const size_t length=fledge::glbJsonLength(bytes);
         result.json=Json::parse(bytes.substr(20,length));
-        size_t offset=20+length,chunks=0;
-        result.tail=bytes.substr(offset);
-        while(offset<bytes.size()){
-            if(++chunks>4096||bytes.size()-offset<8)throw std::runtime_error("Invalid GLB repair chunk table");
-            const size_t next=studioGlbU32(bytes,offset);
-            if(studioGlbU32(bytes,offset+4)==0x4e4f534a||next%4||next>bytes.size()-offset-8)
-                throw std::runtime_error("Invalid or duplicate GLB repair chunk");
-            offset+=8+next;
-        }
+        result.tail=bytes.substr(20+length);
     }
     if(!result.json.isObject())throw std::runtime_error("Invalid model repair JSON");
     return result;
@@ -69,38 +56,24 @@ inline StudioModelRepairDocument studioDecodeModelRepair(const std::filesystem::
 inline std::string studioEncodeModelRepair(const StudioModelRepairDocument& doc){
     auto text=doc.json.dump(2)+"\n";
     if(!doc.binary)return text;
-    while(text.size()%4)text.push_back(' ');
-    if(text.size()>StudioResourceEditBudget||doc.tail.size()>StudioResourceEditBudget-text.size()||
-       text.size()+doc.tail.size()>StudioResourceEditBudget-20)
+    auto result=fledge::glbPrefix(text,doc.tail.size());
+    if(result.empty()||doc.tail.size()>StudioResourceEditBudget-result.size())
         throw std::runtime_error("GLB repair history budget exceeded");
-    std::string result="glTF";
-    studioGlbAppendU32(result,2);
-    studioGlbAppendU32(result,static_cast<uint32_t>(20+text.size()+doc.tail.size()));
-    studioGlbAppendU32(result,static_cast<uint32_t>(text.size()));
-    studioGlbAppendU32(result,0x4e4f534a);
-    result+=text;result+=doc.tail;return result;
+    return result+doc.tail;
 }
 // Compact prefix snapshots: exact 20-byte header + padded JSON; the
 // unchanged suffix is identified by SHA-256 and length, never retained in RAM.
 inline bool studioStreamingResource(const editor::ProjectFileEdit& edit){return !edit.tailDigest.empty();}
 inline Json studioDecodeGlbPrefix(const std::string& prefix,uint64_t tailBytes){
-    if(prefix.size()<20||prefix.size()>StudioResourceEditBudget||!studioIsBinaryGlb(prefix)||
-       studioGlbU32(prefix,4)!=2||studioGlbU32(prefix,16)!=0x4e4f534a||
-       studioGlbU32(prefix,12)!=prefix.size()-20||prefix.size()==20||(prefix.size()-20)%4||
-       tailBytes>0xffffffffull-prefix.size()||studioGlbU32(prefix,8)!=prefix.size()+tailBytes)
-        throw std::runtime_error("Invalid compact GLB prefix");
+    if(!fledge::glbPrefixFits(prefix,tailBytes))throw std::runtime_error("Invalid compact GLB prefix");
     const auto doc=Json::parse(prefix.substr(20));
     if(!doc.isObject())throw std::runtime_error("Invalid compact GLB JSON");
     return doc;
 }
 inline std::string studioEncodeGlbPrefix(const Json& doc,uint64_t tailBytes){
-    auto json=doc.dump(2)+"\n";while(json.size()%4)json+=' ';
-    if(json.size()>StudioResourceEditBudget-20||tailBytes>0xffffffffull-20-json.size())
-        throw std::runtime_error("GLB prefix exceeds format or history budget");
-    std::string out="glTF";studioGlbAppendU32(out,2);
-    studioGlbAppendU32(out,static_cast<uint32_t>(20+json.size()+tailBytes));
-    studioGlbAppendU32(out,static_cast<uint32_t>(json.size()));studioGlbAppendU32(out,0x4e4f534a);
-    out+=json;return out;
+    auto out=fledge::glbPrefix(doc.dump(2)+"\n",tailBytes);
+    if(out.empty())throw std::runtime_error("GLB prefix exceeds format or history budget");
+    return out;
 }
 struct StudioGlbPrefixSnapshot{std::string prefix,digest;uint64_t tailBytes=0;};
 inline StudioGlbPrefixSnapshot studioReadGlbPrefix(const std::filesystem::path& path,
@@ -185,24 +158,6 @@ inline void studioValidateModelRepairBytes(const editor::ProjectFileEdit& edit){
 }
 // Hex encoding avoids embedding arbitrary NUL/invalid UTF-8 bytes in JSON.
 // Legacy plain textual snapshots remain readable.
-inline std::string studioResourceHex(const std::string& bytes){
-    if(bytes.size()>StudioResourceEditBudget)throw std::runtime_error("Resource snapshot exceeds budget");
-    static constexpr char digits[]="0123456789abcdef";
-    std::string result;result.reserve(bytes.size()*2);
-    for(unsigned char c:bytes){result.push_back(digits[c>>4]);result.push_back(digits[c&15]);}
-    return result;
-}
-inline std::string studioResourceUnhex(const std::string& text){
-    if(text.size()%2||text.size()>StudioResourceEditBudget*2)throw std::runtime_error("Invalid resource snapshot length");
-    const auto nibble=[](char c)->unsigned{
-        if(c>='0'&&c<='9')return unsigned(c-'0');
-        if(c>='a'&&c<='f')return unsigned(c-'a'+10);
-        throw std::runtime_error("Invalid resource snapshot hex");
-    };
-    std::string result;result.reserve(text.size()/2);
-    for(size_t i=0;i<text.size();i+=2)result.push_back(static_cast<char>((nibble(text[i])<<4)|nibble(text[i+1])));
-    return result;
-}
 inline Json studioEncodeResourceEdit(const editor::ProjectFileEdit& edit){
     Json row=Json::object();row.set("path",Json::string(edit.path.generic_string()));
     if(studioStreamingResource(edit)){
@@ -210,8 +165,8 @@ inline Json studioEncodeResourceEdit(const editor::ProjectFileEdit& edit){
     }
     if(!studioRepairGltfExtension(edit.path)||studioIsBinaryGlb(edit.before)||studioIsBinaryGlb(edit.after)){
         row.set("encoding",Json::string("hex"));
-        row.set("before",Json::string(studioResourceHex(edit.before)));
-        row.set("after",Json::string(studioResourceHex(edit.after)));
+        row.set("before",Json::string(fledge::toHex(edit.before)));
+        row.set("after",Json::string(fledge::toHex(edit.after)));
     }else{
         row.set("before",Json::string(edit.before));row.set("after",Json::string(edit.after));
     }
@@ -223,7 +178,7 @@ inline editor::ProjectFileEdit studioDecodeResourceEdit(const Json& row,bool all
     auto before=row.getStr("before"),after=row.getStr("after");
     if(row.has("encoding")){
         if(!allowBinary||row.getStr("encoding")!="hex")throw std::runtime_error("Invalid resource snapshot encoding");
-        before=studioResourceUnhex(before);after=studioResourceUnhex(after);
+        before=fledge::fromHex(before);after=fledge::fromHex(after);
     }else if(studioIsBinaryGlb(before)||studioIsBinaryGlb(after)){
         throw std::runtime_error("Binary resource snapshot requires encoding");
     }

@@ -1,0 +1,177 @@
+{
+  "schema": 1,
+  "id": "fledge-apps",
+  "owner": "engine",
+  "changed_paths": [
+    ".gitattributes",
+    "CMakeLists.txt",
+    "apps/editor/fledge/Atlas.cpp",
+    "apps/editor/fledge/Atlas.h",
+    "apps/editor/fledge/Call.h",
+    "apps/editor/fledge/Pictures.cpp",
+    "apps/editor/fledge/Pictures.h",
+    "apps/editor/fledge/ResourceRepair.cpp",
+    "apps/editor/fledge/ResourceRepair.h",
+    "apps/editor/fledge/atlas_mesh.fdg",
+    "apps/editor/fledge/atlas_pack.fdg",
+    "apps/editor/fledge/fledge.lock",
+    "apps/editor/fledge/fledge.toml",
+    "apps/editor/fledge/generated/VERSION",
+    "apps/editor/fledge/generated/nemi_editor_fdg.c",
+    "apps/editor/fledge/generated/nemi_editor_fdg.h",
+    "apps/editor/fledge/nemi_editor_fdg.fdg",
+    "apps/editor/fledge/pictures.fdg",
+    "apps/editor/fledge/resource_repair.fdg",
+    "apps/studio-native/CMakeLists.txt",
+    "apps/studio-native/StudioAssetReferences.h",
+    "apps/studio-native/StudioModelRepairBytes.h",
+    "apps/studio-native/StudioTextResourceRepair.h",
+    "apps/studio-native/tests/GlbWords.h",
+    "apps/studio-native/tests/StudioAssetTransferTests.cpp",
+    "apps/studio-native/tests/StudioMoveJournalTests.cpp",
+    "docs/agent-handoffs/fledge-apps-atlas.md",
+    "docs/agent-handoffs/fledge-apps-match-rules.md",
+    "docs/agent-handoffs/fledge-apps-pictures.md",
+    "docs/agent-handoffs/fledge-apps-resource-repair.md",
+    "docs/features/fledge-apps.json",
+    "docs/fledge-in-engine.md",
+    "docs/fledge/apps.md",
+    "docs/raid.md",
+    "docs/ru/scripting.md",
+    "docs/scripting.md",
+    "engine/fledge/MatchRules.cpp",
+    "engine/fledge/MatchRules.h",
+    "engine/fledge/exports/apps.fdg",
+    "engine/fledge/generated/nemi_fdg.c",
+    "engine/fledge/generated/nemi_fdg.h",
+    "engine/fledge/match_rules.fdg",
+    "engine/game/GameCore.cpp",
+    "engine/game/Script.h",
+    "engine/game/ScriptEngine.cpp",
+    "engine/game/ScriptStd.cpp",
+    "engine/game/StdRules.cpp",
+    "engine/game/StdRules.h",
+    "engine/game/World.cpp",
+    "engine/game/lua/commands.lua",
+    "engine/game/lua/victory.lua",
+    "engine/game/lua/waves.lua",
+    "platform/cmake/Fledge.cmake",
+    "platform/cmake/fledge/apps.cmake",
+    "tests/fledge/atlas.cpp",
+    "tests/fledge/match_rules.cpp",
+    "tests/fledge/pictures.cpp",
+    "tests/fledge/resource_repair.cpp",
+    "tests/tests_world.cpp",
+    "tools/atlas/AtlasMesh.cpp",
+    "tools/atlas/AtlasPacker.cpp",
+    "tools/atlas/AtlasPacker.h",
+    "tools/branding/BrandImage.cpp",
+    "tools/fledge/generate.py",
+    "tools/release/package_engine.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Links in files of models (apps/editor/fledge) behind StudioModelRepairBytes.h, StudioTextResourceRepair.h and StudioAssetReferences.h; pages and outlines of texture atlases behind tools/atlas; pictures of icons and launch screens behind tools/branding; victory, waves, automatic buildings and selling (engine/fledge/match_rules.fdg) behind engine/game/StdRules.cpp, their Lua deleted. The rest of apps and the Lua of triggers and UI are still to move.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "engine/fledge and apps/editor/fledge do not know the world; StdRules.cpp reads components and applies the results. GPU twins and SIMD: exempt, rules of a match over a handful of sides and waves, and editing of files.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "nemi::fledge::glbJsonLength, glbPrefix, wavefrontSlots, patchedSlots and others (apps/editor/fledge/ResourceRepair.h); packAtlas, atlasShape, atlasOutline, polygonArea (apps/editor/fledge/Atlas.h); resizedPicture, drawPicture, icoFile, icnsFile and others (apps/editor/fledge/Pictures.h); lostSides, wonBy, dueWaves, waveOffset, pickBuilding, grownCost, sellShare (engine/fledge/MatchRules.h).",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before, now in Fledge; nothing new to edit, call or show.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before, now in Fledge; nothing new to edit, call or show.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before, now in Fledge; nothing new to edit, call or show.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before, now in Fledge; nothing new to edit, call or show.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "No change of saved data: waves and victory keep their fields in GameState.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before, now in Fledge; nothing new to edit, call or show.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Atlases: 0.8 of the time of the C++ on small pages, 1.2 on pages of 4096 with 600 pictures. Pictures of icons: a new size takes up to twice the time of the C++ (300 pictures of up to 700 pixels a side: 0.34 s, before 0.19 s). The rest is not measured on its own.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux only so far. WebAssembly, MSVC, macOS, iOS, Android: NOT RUN.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "None new.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "No window or GPU.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before, now in Fledge; nothing new to edit, call or show.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "tests/fledge/atlas.cpp, tests/fledge/pictures.cpp, tests/fledge/resource_repair.cpp, tests/fledge/match_rules.cpp; Studio tests asset_transfer, move_journal, asset_catalog.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "docs/agent-handoffs/fledge-apps-resource-repair.md, docs/agent-handoffs/fledge-apps-match-rules.md, docs/agent-handoffs/fledge-apps-atlas.md, docs/agent-handoffs/fledge-apps-pictures.md",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/fledge/apps.md, docs/scripting.md, docs/ru/scripting.md",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before, now in Fledge; nothing new to edit, call or show.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

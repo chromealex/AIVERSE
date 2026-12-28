@@ -163,8 +163,8 @@ std::string checkScriptSyntax(const std::string& name, const std::string& text, 
 // The API reference for agents and the editor (functions, events, rules) as JSON.
 Json scriptApiReference();
 
-// Systems implemented by the engine's standard Lua library (engine/game/lua/<name>.lua defines
-// std.<name>(tick)); a game overrides one with scripts/std/<name>.lua.
+// Rules that every match has: StdRules.cpp, triggers in engine/game/lua/triggers.lua. A game replaces them with its own
+// scripts/std/<name>.lua (victory, waves, triggers, commands), which defines std.<name>(tick).
 enum class StdFn : uint8_t { Victory, Waves, Triggers, AutoBuild, Sell, Count };
 
 // The simulation VM of one match (owned by GameCore). It always runs the standard library;

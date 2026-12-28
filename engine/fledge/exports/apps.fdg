@@ -1,1 +1,56 @@
 // C functions of the parts that belong to Studio, the programs and scripts.
+use match_rules as rules
+use real
+
+// Rules of a match (StdRules of engine/game, MatchRules.h), for both numbers of the simulation.
+@export(nemi_fdg_match_lost) fn match_lost(r: rules.MatchRules, sides: [rules.MatchSide], tickets: [real.Fix]) -> [int] {
+	return rules.lost(r, sides, tickets)
+}
+
+@export(nemi_fdg_match_lost_float) fn match_lost_float(r: rules.MatchRules, sides: [rules.MatchSide], tickets: [real.Float]) -> [int] {
+	return rules.lost(r, sides, tickets)
+}
+
+@export(nemi_fdg_match_won) fn match_won(r: rules.MatchRules, sides: [rules.MatchSide], points: [real.Fix], tick: long, share: real.Fix, total: long) -> int {
+	return rules.won(r, sides, points, tick, share, total)
+}
+
+@export(nemi_fdg_match_won_float) fn match_won_float(r: rules.MatchRules, sides: [rules.MatchSide], points: [real.Float], tick: long, share: real.Float, total: long) -> int {
+	return rules.won(r, sides, points, tick, share, total)
+}
+
+@export(nemi_fdg_match_waves) fn match_waves(list: [rules.MatchWave], growth: [real.Fix], groups: [rules.WaveGroup], tick: long) -> [rules.WaveStep] {
+	return rules.waves(list, growth, groups, tick, real.Fix { raw: 65536 })
+}
+
+@export(nemi_fdg_match_offset) fn match_offset(chance, spread: real.Fix) -> real.Fix {
+	return rules.offset(chance, spread)
+}
+
+@export(nemi_fdg_match_waves_float) fn match_waves_float(list: [rules.MatchWave], growth: [real.Float], groups: [rules.WaveGroup], tick: long) -> [rules.WaveStep] {
+	return rules.waves(list, growth, groups, tick, real.Float { v: 1.0 })
+}
+
+@export(nemi_fdg_match_offset_float) fn match_offset_float(chance, spread: real.Float) -> real.Float {
+	return rules.offset(chance, spread)
+}
+
+@export(nemi_fdg_match_pick) fn match_pick(pool, can_build: [int], wanted, kinds: int, below: fn(int) -> int) -> int {
+	return rules.pick(pool, can_build, wanted, kinds, below)
+}
+
+@export(nemi_fdg_match_grown) fn match_grown(cost, growth: real.Fix, built: long) -> real.Fix {
+	return rules.grown(cost, growth, built)
+}
+
+@export(nemi_fdg_match_grown_float) fn match_grown_float(cost, growth: real.Float, built: long) -> real.Float {
+	return rules.grown(cost, growth, built)
+}
+
+@export(nemi_fdg_match_returned) fn match_returned(refund, health, full: real.Fix) -> real.Fix {
+	return rules.returned(refund, health, full)
+}
+
+@export(nemi_fdg_match_returned_float) fn match_returned_float(refund, health, full: real.Float) -> real.Float {
+	return rules.returned(refund, health, full)
+}

@@ -1,0 +1,128 @@
+// The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
+// this file call them (docs/fledge-in-engine.md). A game does not contain this library.
+use atlas_mesh
+use atlas_pack
+use pictures
+use resource_repair as repair
+
+// Links in files of models (ResourceRepair.h).
+@export(nemi_editor_fdg_glb_json) fn glb_json(bytes: str) -> int! {
+	return repair.glb_json(bytes)
+}
+
+@export(nemi_editor_fdg_glb_prefix_fits) fn glb_prefix_fits(prefix: str, tail: long) -> bool {
+	return repair.prefix_fits(prefix, tail)
+}
+
+// Nothing if the file would be too long.
+@export(nemi_editor_fdg_glb_prefix) fn glb_prefix(json: str, tail: long) -> [u8] {
+	return repair.prefix(json, tail)??[]
+}
+
+@export(nemi_editor_fdg_hex) fn hex(bytes: str) -> [u8]! {
+	return repair.hex(bytes)
+}
+
+@export(nemi_editor_fdg_unhex) fn unhex(text: str) -> [u8]! {
+	return repair.unhex(text)
+}
+
+@export(nemi_editor_fdg_wavefront) fn wavefront(text: str, obj: bool) -> [repair.Slot] {
+	return repair.wavefront(text, obj)
+}
+
+@export(nemi_editor_fdg_patched) fn patched(text: str, names: [str], from, to: [int], keys, values: [str]) -> str! {
+	return repair.patched(text, names, from, to, keys, values)
+}
+
+@export(nemi_editor_fdg_utf16_order) fn utf16_order(text: str) -> int {
+	return repair.utf16_order(text)
+}
+
+@export(nemi_editor_fdg_utf16) fn utf16(text: str, order: int) -> [u8]! {
+	return repair.utf16(text, order)
+}
+
+@export(nemi_editor_fdg_xml_escaped) fn xml_escaped(text: str) -> str {
+	return repair.escaped(text)
+}
+
+// Atlases of textures (Atlas.h).
+// The number of pages, width and height of each, then for each item its page, x, y and 1 if it is turned.
+@export(nemi_editor_fdg_atlas_pack) fn pack_atlas(items: [atlas_pack.Item], rows: [int], clusters, keys: [str], s: atlas_pack.Settings) -> [int]! {
+	let p = atlas_pack.pack(atlas_pack.Job { items: items, rows: rows, clusters: clusters, keys: keys, set: s, shapes: [] })?
+	let out = [len(p.sizes)/2]
+	for x in p.sizes { push(out, x) }
+	for at in p.places {
+		push(out, at.page)
+		push(out, at.x)
+		push(out, at.y)
+		push(out, at.turned)
+	}
+	return out
+}
+
+// The first row, then the first and the last column of each, the last one not included.
+@export(nemi_editor_fdg_atlas_shape) fn atlas_shape(w, h: int, rows: [int], extrude: int, turned: bool) -> [int] {
+	let m = atlas_pack.written(w, h, rows, extrude, turned)
+	let out = copy(m.rows)
+	insert(out, 0, m.y0)
+	return out
+}
+
+@export(nemi_editor_fdg_atlas_outline) fn atlas_outline(alpha: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
+	return atlas_mesh.outline(alpha, w, h, corners, saving, units)
+}
+
+@export(nemi_editor_fdg_atlas_area) fn atlas_area(polygon: [f32]) -> f64 {
+	return atlas_mesh.area(polygon)
+}
+
+// Pictures for icons and launch screens (Pictures.h).
+@export(nemi_editor_fdg_picture_resized) fn picture_resized(px: [u8], w, h, to_w, to_h: int) -> [u8] {
+	return pictures.resized(pictures.Picture { w: w, h: h, px: px }, to_w, to_h)
+}
+
+@export(nemi_editor_fdg_picture_edge) fn picture_edge(px: [u8], w, h: int) -> pictures.Color {
+	return pictures.edge(pictures.Picture { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_picture_flatten) fn picture_flatten(px: [u8], on: pictures.Color) {
+	pictures.flatten(px, on)
+}
+
+@export(nemi_editor_fdg_picture_blit) fn picture_blit(to: [u8], w, h: int, from: [u8], from_w, from_h, x, y: int, opacity: f32) {
+	pictures.blit(pictures.Picture { w: w, h: h, px: to }, pictures.Picture { w: from_w, h: from_h, px: from }, x, y, opacity)
+}
+
+@export(nemi_editor_fdg_picture_fill) fn picture_fill(px: [u8], w, h, x, y, fill_w, fill_h: int, c: pictures.Color) {
+	pictures.fill(pictures.Picture { w: w, h: h, px: px }, x, y, fill_w, fill_h, c)
+}
+
+@export(nemi_editor_fdg_picture_mask) fn picture_mask(px: [u8], w, h, shape: int, radius: f32) {
+	pictures.mask(pictures.Picture { w: w, h: h, px: px }, shape, radius)
+}
+
+@export(nemi_editor_fdg_picture_quad) fn picture_quad(to: [u8], w, h: int, from: [u8], from_w, from_h: int, q: pictures.Quad) {
+	pictures.quad(pictures.Picture { w: w, h: h, px: to }, pictures.Picture { w: from_w, h: from_h, px: from }, q)
+}
+
+@export(nemi_editor_fdg_picture_letters) fn picture_letters(px: [u8], w, h, x, y: int, text: str, c: pictures.Color, scale: int) {
+	pictures.letters(pictures.Picture { w: w, h: h, px: px }, x, y, text, c, scale)
+}
+
+@export(nemi_editor_fdg_icon_bitmap) fn icon_bitmap(px: [u8], w, h: int) -> [u8] {
+	return pictures.bitmap(pictures.Picture { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_icon_runs) fn icon_runs(px: [u8]) -> [u8] {
+	return pictures.runs(px)
+}
+
+@export(nemi_editor_fdg_ico) fn ico(sizes, lengths: [int], bytes: [u8]) -> [u8] {
+	return pictures.ico(sizes, lengths, bytes)
+}
+
+@export(nemi_editor_fdg_icns) fn icns(names: str, lengths: [int], bytes: [u8]) -> [u8] {
+	return pictures.icns(names, lengths, bytes)
+}

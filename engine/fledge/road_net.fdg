@@ -239,7 +239,7 @@ fn _lanes_middle[T: real.Real](k: Kind[T], dir, first, last: int) -> T {
 	return real.part(_lane_middle(k, dir, first)+_lane_middle(k, dir, last), 2)
 }
 
-fn _node_index[T: real.Real](n: Net[T], id: int) -> int {
+fn node_index[T: real.Real](n: Net[T], id: int) -> int {
 	for i in 0..len(n.nodes) {
 		if n.nodes[i].id==id { return i }
 	}
@@ -326,8 +326,8 @@ fn _low[T: real.Real](y: T) -> bool {
 }
 
 fn _line[T: real.Real](n: Net[T], e: Edge[T]) -> Line[T] {
-	let a = n.nodes[_node_index(n, e.a)]
-	let b = n.nodes[_node_index(n, e.b)]
+	let a = n.nodes[node_index(n, e.a)]
+	let b = n.nodes[node_index(n, e.b)]
 	let zero = real.whole(a.y, 0)
 	let one = _one(zero)
 	let third = real.ratio(zero, 1, 3)
@@ -475,7 +475,7 @@ fn _arms[T: real.Real](n: Net[T], shape: Shape[T]) -> [[_Arm[T]]] {
 				edge: i, end: end, d: d, angle: real.bearing(d.y, d.x), left: reach(kind, -right), right: reach(kind, right),
 				far_left: far(kind, -right), far_right: far(kind, right), driven: len(kind.forward)+len(kind.backward)>0
 			}
-			push(out[_node_index(n, end==0 ? e.a : e.b)], arm)
+			push(out[node_index(n, end==0 ? e.a : e.b)], arm)
 		}
 	}
 	return out
@@ -607,7 +607,7 @@ fn _trim[T: real.Real](n: Net[T], shape: Shape[T], node: Node[T], all: [[_Arm[T]
 		if !a.driven { out[i] = widest+real.part(real.most(a.far_left, a.far_right), 4) } // a path stops at the edge of the road
 		out[i] = real.most(out[i], widest*real.ratio(zero, 3, 4))
 		let e = n.edges[a.edge]
-		let other = len(all[_node_index(n, a.end==0 ? e.b : e.a)])>=3
+		let other = len(all[node_index(n, a.end==0 ? e.b : e.a)])>=3
 		let most = line.long*(other ? real.ratio(zero, 9, 20) : real.ratio(zero, 9, 10))
 		if most<out[i] {
 			let tell = n.issue

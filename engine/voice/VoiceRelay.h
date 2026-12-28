@@ -13,13 +13,12 @@
 // Spectators hear players unless spectatorsHearPlayers is false; players never hear spectators unless
 // spectatorsTalkToPlayers is true.
 //
+// The routing is Fledge (engine/fledge/voice_net.fdg).
 // Control code (no GPU twin): a few hundred members per group, one header per packet.
 #pragma once
 #include "VoiceFormat.h"
 #include <cstdint>
 #include <functional>
-#include <map>
-#include <set>
 #include <span>
 #include <vector>
 
@@ -46,7 +45,7 @@ public:
     // Members. Adding an existing id updates group/team/spectator and keeps mutes, blocks and pose.
     void addMember(uint32_t id, uint32_t group, uint8_t team, bool spectator = false);
     void removeMember(uint32_t id);
-    bool hasMember(uint32_t id) const { return members_.count(id) != 0; }
+    bool hasMember(uint32_t id) const { return const_cast<VoiceRelay*>(this)->find(id) != nullptr; }
     void setPose(uint32_t id, float x, float y, float z);
     void clearPose(uint32_t id);
     void setServerMuted(uint32_t id, bool muted);     // moderation: this member's voice is dropped
@@ -63,27 +62,24 @@ public:
     std::vector<uint32_t> listeners(uint32_t speaker, uint8_t channel) const;
     const RelayStats& stats() const { return stats_; }
     size_t members() const { return members_.size(); }
-    std::vector<uint32_t> memberIds() const { std::vector<uint32_t> v; for (const auto& [id, _] : members_) v.push_back(id); return v; }
+    std::vector<uint32_t> memberIds() const { std::vector<uint32_t> v; for (const auto& m : members_) v.push_back(m.id); return v; }
 
 private:
+    // Laid out as in engine/fledge/voice_net.fdg, which reads and changes them in place.
     struct Member {
-        uint32_t group = 0;
-        uint8_t team = 0;
-        bool spectator = false, serverMuted = false, hasPose = false;
-        float x = 0, y = 0, z = 0;
-        uint32_t whisper = 0;
-        std::set<uint32_t> muted;     // speakers this listener muted
-        std::set<uint8_t> channels;   // custom channel subscriptions
         double tokens = 0;
-        uint64_t lastRefill = 0;
-        bool primed = false;
+        int64_t refilled = 0;
+        uint32_t id = 0, group = 0, whisper = 0;
+        float x = 0, y = 0, z = 0;
+        uint8_t team = 0;
+        bool spectator = false, serverMuted = false, hasPose = false, primed = false;
     };
-    bool hears(const Member& sp, uint32_t speakerId, const Member& li, uint32_t listenerId, uint8_t channel) const;
-    bool blocked(uint32_t a, uint32_t b) const;
+    Member* find(uint32_t id);
 
     RelaySettings settings_;
-    std::map<uint32_t, Member> members_;
-    std::set<std::pair<uint32_t, uint32_t>> blocks_;   // (min, max)
+    std::vector<Member> members_;      // in the order of their ids
+    // Pairs in one number each, in order: (listener, speaker), (smaller, larger id), (member, custom channel).
+    std::vector<int64_t> muted_, blocks_, channels_;
     RelayStats stats_;
     std::vector<uint8_t> scratch_;
 };

@@ -1,4 +1,4 @@
-// Sound generation: GPU twin of the note renderer (NoteRender.h / NoteRenderMath.h), Vulkan / GLES 3.1 / Metal from
+// Sound generation: GPU twin of the note renderer (NoteRender.h, engine/fledge/sound.fdg), Vulkan / GLES 3.1 / Metal from
 // one kernel body. One thread per output frame: it walks the notes of its 256-frame block in the CPU's CSR order and
 // evaluates the same closed-form voice (phase, pitch drop, vibrato, ADSR, additive partials, hashed noise).
 //
@@ -8,7 +8,7 @@
 // tests/render/compute_gpu_audio_fixture.h; measured values are printed by the fixture and recorded in the handoff).
 // Large scores are dispatched in chunks of at most kMaxGpuQueryEntries frames (`first`).
 #pragma once
-#include "NoteRenderMath.h"
+#include "NoteRender.h"
 #include "engine/compute/shaders/generated/note_voices.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
@@ -28,7 +28,7 @@ struct alignas(16) GpuNoteRenderParams {
     std::array<float, 4> values{};    // sample rate
 };
 
-// Everything the kernel reads, packed from a Score (identical integers to the CPU: noteSpan, bucketNotes).
+// Everything the kernel reads, packed from a Score (identical integers to the CPU: noteSpans, bucketNotes).
 struct GpuScorePack {
     std::vector<GpuNote> notes;
     std::vector<uint32_t> spans;
@@ -38,16 +38,15 @@ struct GpuScorePack {
 inline GpuScorePack gpuPackScore(const Score& s) {
     GpuScorePack p;
     p.notes.reserve(s.notes.size());
-    p.spans.reserve(s.notes.size());
     for (const auto& n : s.notes) {
         GpuNote g;
         g.a = {n.start, n.gate, n.instrument, n.seed};
         g.b = {n.freq, n.velocity, n.pan};
-        g.increment = math::phaseIncrement(n.freq, s.sampleRate);
+        g.increment = phaseIncrement(n.freq, s.sampleRate);
         p.notes.push_back(g);
-        p.spans.push_back(noteSpan(s, n));
     }
-    for (const auto& in : s.instruments) p.instruments.push_back(packInstrument(in));
+    p.spans = noteSpans(s);
+    p.instruments = packInstruments(s.instruments);
     NoteBlocks b = bucketNotes(s);
     p.offsets = std::move(b.offsets);
     p.blockNotes = std::move(b.notes);

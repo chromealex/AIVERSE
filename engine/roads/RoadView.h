@@ -176,6 +176,7 @@ private:
     }
     int propModel(gfx::Device& dev, const std::string& path);
     int paintedMaterial(gfx::Device& dev, int type, int variant);   // carriageway texture with its lines, made on demand
+    std::vector<int> paintedMaterials(gfx::Device& dev, const std::vector<std::pair<int, int>>& paints);   // kAsphalt where there is none
     std::map<std::pair<int, int>, int> painted_;
 
     gfx::Device* dev_ = nullptr;
@@ -205,7 +206,6 @@ private:
     static constexpr int kSurfTile = 8, kSurfRes = 8, kSurfSide = kSurfTile * kSurfRes;
     struct SurfTile { int16_t h[kSurfSide * kSurfSide]; };
     std::map<int64_t, SurfTile> surface_;
-    void rasterSurface(const std::vector<render::float3>& tris, const std::function<float(float, float)>& heightAt);
     float surfaceSample(int sx, int sz, bool& ok) const;
     std::vector<PropModel> propModels_;
     // Candidate only, during prepareRebuild(): the published owner's props.

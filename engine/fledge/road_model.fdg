@@ -1,0 +1,398 @@
+// All that a network of roads is drawn from, put together: the roads and junctions, the things beside them, the pieces of the
+// map with smooth normals, and the heights that wheels and feet stand on. engine/roads/RoadModel.cpp writes and reads the rows.
+
+use math
+use real
+use road_boxes
+use road_marks
+use road_mesh
+use road_net
+use road_rows
+use road_shapes
+use road_strips
+use road_wear
+
+struct _Row {
+	items: [f32]
+	names: [str]
+	at, name: int
+}
+
+fn _next(r: _Row) -> f32 {
+	r.at += 1
+	return r.items[r.at-1]
+}
+
+fn _count(r: _Row) -> int = int(_next(r))
+
+fn _yes(r: _Row) -> bool = _next(r)!=0.0
+
+fn _name(r: _Row) -> str {
+	r.name += 1
+	return r.names[r.name-1]
+}
+
+fn _f[T: real.Real](x: T) -> f32 = f32(real.float(x))
+
+// A height in metres as a number of the simulation.
+fn _metres[T: real.Real](some: T, x: f32) -> T = real.from_steps(some, long(math.round(f64(x)*65536.0)))
+
+// Writing.
+
+fn _put_all(row, list: [f32]) {
+	for x in list { push(row, x) }
+}
+
+// A colour takes two numbers, as one of 32 bits does not fit into an f32.
+fn _put_colors(row: [f32], list: [u32]) {
+	for c in list {
+		push(row, f32(int(c>>16)))
+		push(row, f32(int(c&65535)))
+	}
+}
+
+// How many corners, five numbers for each, then their colours.
+fn _put_paper(row: [f32], p: road_mesh.Paper) {
+	push(row, f32(len(p.colors)))
+	_put_all(row, p.numbers)
+	_put_colors(row, p.colors)
+}
+
+// Reading.
+
+fn _side(r: _Row, median, reach, shoulder, walk: f32) -> road_mesh.Side {
+	let curb = _count(r)
+	let barrier = _count(r)
+	let shoulder_mat = _count(r)
+	let walk_mat = _count(r)
+	let stone = _next(r)
+	// 1 low, 2 high, 3 sloped
+	let high: f32 = curb==2 ? stone*1.35 : curb==1||curb==3 ? stone : 0.0
+	return road_mesh.Side {
+		curb: curb, barrier: barrier, shoulder_mat: shoulder_mat, walk_mat: walk_mat, high: high, shoulder: shoulder, walk: walk,
+		barrier_high: _next(r), steps: [0.0, median*0.5, reach, reach+shoulder+walk]
+	}
+}
+
+fn _thing(r: _Row) -> road_mesh.Thing {
+	let shape = _name(r)
+	let model = _name(r)
+	let side = _count(r)
+	let spacing = _next(r)
+	let phase = _next(r)
+	let offset = _next(r)
+	let scale = _next(r)
+	return road_mesh.Thing { shape: shape, model: model, side: side, spacing: spacing, phase: phase, offset: offset, scale: scale, on_bridges: _yes(r) }
+}
+
+fn _lanes[T: real.Real](list: [road_net.Lane[T]]) -> [road_net.Lane[f32]] {
+	return map(list, l => road_net.Lane { use_of: l.use_of, width: _f(l.width) })
+}
+
+fn _kind[T: real.Real](r: _Row, k: road_net.Kind[T]) -> road_mesh.Kind {
+	let median = _f(k.median)
+	let surface = _count(r)
+	let median_mat = _count(r)
+	let median_barrier = _count(r)
+	let lines = _yes(r)
+	let crossings = _yes(r)
+	let median_curb = _yes(r)
+	let wear = _next(r)
+	let left = _side(r, median, _f(road_net.reach(k, -1)), _f(k.sides[0]), _f(k.sides[1]))
+	let right = _side(r, median, _f(road_net.reach(k, 1)), _f(k.sides[2]), _f(k.sides[3]))
+	let things: [road_mesh.Thing] = []
+	for _ in 0.._count(r) { push(things, _thing(r)) }
+	let forward = _lanes(k.forward)
+	let backward = _lanes(k.backward)
+	let main = len(forward)==0 ? backward : forward
+	let driven = road_net.driven(k)
+	return road_mesh.Kind {
+		forward: forward, backward: backward, sides: [left, right], median: median, wear: wear,
+		margin: len(main)==0 ? 0.5 : main[len(main)-1].width, surface: surface, median_mat: median_mat, median_barrier: median_barrier,
+		lines: lines, crossings: crossings, painted: driven&&contains([road_mesh.ASPHALT, road_mesh.CONCRETE, road_mesh.GRAVEL, road_mesh.DIRT], surface), driven: driven, median_curb: median_curb, things: things
+	}
+}
+
+fn _gaps[T: real.Real](list: [road_net.Gap[T]]) -> [road_net.Gap[f32]] {
+	return map(list, g => road_net.Gap { from: _f(g.from), to: _f(g.to) })
+}
+
+fn _flat[T: real.Real](p: real.Flat[T]) -> real.Flat[f32] = real.Flat { x: _f(p.x), y: _f(p.y) }
+
+fn _flats[T: real.Real](list: [real.Flat[T]]) -> [real.Flat[f32]] = map(list, p => _flat(p))
+
+fn _bay[T: real.Real](b: road_net.PlacedBay[T]) -> road_net.PlacedBay[f32] {
+	return road_net.PlacedBay {
+		s0: _f(b.s0), s1: _f(b.s1), s2: _f(b.s2), s3: _f(b.s3), width: _f(b.width), lane: _f(b.lane), stall: _f(b.stall), side: b.side,
+		shelter: b.shelter, parking: b.parking, in_lane: b.in_lane
+	}
+}
+
+fn _road[T: real.Real](n: road_net.Net[T], i: int, l: road_net.Line[T], bridge: bool) -> road_mesh.Road {
+	let e = n.edges[i]
+	return road_mesh.Road {
+		id: e.id, kind: e.kind, dir: e.reversed ? -1 : 1, a: road_net.node_index(n, e.a), b: road_net.node_index(n, e.b),
+		points: map(l.points, p => road_net.Sample { p: _flat(p.p), t: _flat(p.t), s: _f(p.s), y: _f(p.y), e: _f(p.e) }), long: _f(l.long),
+		trims: map(l.trims, x => _f(x)), gaps: [_gaps(l.left), _gaps(l.right)],
+		spans: map(l.spans, s => road_net.Span { s0: _f(s.s0), s1: _f(s.s1), tunnel: s.tunnel }), bays: map(l.bays, b => _bay(b)),
+		entrances: map(l.entrances, d => road_net.PlacedEntrance { s: _f(d.s), half: _f(d.half), flare: _f(d.flare), depth: _f(d.depth), side: d.side }),
+		wear: map(l.wear, x => _f(x)), into: l.into, worn: l.worn, bridge: bridge
+	}
+}
+
+fn _box[T: real.Real](j: road_net.Junction[T]) -> road_net.Junction[f32] {
+	return road_net.Junction {
+		node: j.node, centre: _flat(j.centre), y: _f(j.y), arms: j.arms, ends: j.ends, outline: _flats(j.outline),
+		corners: map(j.corners, c => road_net.Corner { strip: _flats(c.strip), arm: c.arm, next: c.next }), signal: j.signal, split: j.split
+	}
+}
+
+fn _paper() -> road_mesh.Paper = road_mesh.Paper { numbers: [], colors: [] }
+
+fn _along(w: road_strips.Way, a, b: road_mesh.Point) {
+	road_marks.tracks(w, a, b)
+	road_marks.lead_in(w, a, b)
+}
+
+fn _build(m: road_mesh.Mesh) {
+	for i in 0..len(m.roads) {
+		let w = road_strips.way(m, i)
+		if len(m.roads[i].points)<2||w.to-w.from<0.05 { continue }
+		road_strips.pieces(w, (a, b) => _along(w, a, b))
+		road_marks.markings(w)
+		road_strips.pillars(w)
+		road_strips.portals(w)
+		road_marks.things(w)
+		road_marks.mouths(w)
+		road_wear.puddles(w)
+		road_wear.wear(w)
+	}
+	for j in m.boxes {
+		if !j.split { road_boxes.junction(m, j) }
+	}
+	road_boxes.bends(m)
+}
+
+// The shapes beside the roads, in the piece of the map that each one stands in.
+fn _add_shapes(m: road_mesh.Mesh) {
+	let known: {str: [f32]} = {}
+	for p in m.placed {
+		if p.model!="" { continue }
+		if !has(known, p.shape) { known[p.shape] = road_shapes.shape(p.shape, m.metre) }
+		let list = known[p.shape]
+		let key = m.single ? 0 : road_mesh.chunk_key(p.at.x, p.at.z)
+		var i = 0
+		while i+10<=len(list) {
+			let a = _placed(p, list, i+1)
+			let b = _placed(p, list, i+4)
+			let c = _placed(p, list, i+7)
+			let normal = road_mesh.unit(road_mesh.cross(b-a, c-a))
+			let part = road_mesh.part_of(m, key, int(list[i]))
+			for v in [a, b, c] { road_mesh.corner(part, v, normal, road_mesh.uv(v.x+v.z, v.y)) }
+			i += 10
+		}
+	}
+}
+
+fn _placed(p: road_mesh.Placed, list: [f32], i: int) -> road_mesh.Vec {
+	return p.at+p.x*list[i]+road_mesh.up(p.tall*list[i+1])+p.z*list[i+2]
+}
+
+// Small maps with few roads are drawn in fewer, larger parts. More would be drawn outside the picture on large ones.
+fn _group(m: road_mesh.Mesh, wanted: int) -> int {
+	if wanted>0 { return wanted }
+	let count = len(m.chunks)
+	if count<2||count>12 { return 1 }
+	var corners = 0
+	for key in keys(m.chunks) {
+		for p in m.chunks[key].parts { corners += len(p.numbers)/8 }
+	}
+	return corners>128000 ? 1 : 2
+}
+
+fn _floor_part(a, b: int) -> int = a>=0 ? a/b : -((-a+b-1)/b)
+
+fn _sorted_keys(m: road_mesh.Mesh) -> [long] {
+	let out = keys(m.chunks)
+	sort(out)
+	return out
+}
+
+fn _merge(m: road_mesh.Mesh, group: int) {
+	let old = m.chunks
+	let order = _sorted_keys(m)
+	m.chunks = {}
+	for key in order {
+		let x = _floor_part(int(key>>32), group)
+		let z = _floor_part(int(key<<32>>32), group)
+		for p in old[key].parts {
+			let to = road_mesh.part_of(m, long(x)<<32|long(z)&0xffffffff, p.mat)
+			for x in p.numbers { push(to.numbers, x) }
+			for x in p.tints { push(to.tints, x) }
+		}
+	}
+}
+
+fn _spot(n: [f32], i: int) -> long {
+	let x = long(math.round(n[i]*512.0))&0xffffff
+	let y = long(math.round(n[i+1]*512.0))&0xffff
+	let z = long(math.round(n[i+2]*512.0))&0xffffff
+	return x<<40|y<<24|z
+}
+
+// Surfaces that look up share the normal of a corner where they meet, so bent decks and roads over hills look smooth.
+fn _smooth(n: [f32]) {
+	let sums: {long: road_mesh.Vec} = {}
+	var i = 0
+	while i<len(n) {
+		if n[i+4]>0.6 {
+			let key = _spot(n, i)
+			let more = road_mesh.vec(n[i+3], n[i+4], n[i+5])
+			sums[key] = has(sums, key) ? sums[key]+more : more
+		}
+		i += 8
+	}
+	i = 0
+	while i<len(n) {
+		if n[i+4]>0.6 {
+			let v = road_mesh.unit(sums[_spot(n, i)])
+			n[i+3] = v.x
+			n[i+4] = v.y
+			n[i+5] = v.z
+		}
+		i += 8
+	}
+}
+
+// What is drawn at once, one material in one part of the map: the number of the part, the material, how many corners, whether
+// they have colours, eight numbers for each corner as in road_mesh.Part, colours. Three corners are a triangle.
+fn _put_pieces(row: [f32], m: road_mesh.Mesh) {
+	let order = _sorted_keys(m)
+	push(row, f32(sum(order, key => len(m.chunks[key].parts))))
+	for i in 0..len(order) {
+		let parts = m.chunks[order[i]].parts
+		sort_by(parts, (a, b) => a.mat<b.mat)
+		for p in parts {
+			_smooth(p.numbers)
+			for x in [i, p.mat, len(p.numbers)/8, len(p.tints)==0 ? 0 : 1] { push(row, f32(x)) }
+			_put_all(row, p.numbers)
+			_put_colors(row, p.tints)
+		}
+	}
+}
+
+const _TILE = 64
+const _NONE = -32768
+
+// The highest surface at each place of a grid, eight for each cell. Decks above the height of a bridge are left out: driving has
+// its own. A tile of 8 x 8 cells is where it is, then heights in steps of 1/2048, -32768 where there is no road.
+fn _put_heights(row: [f32], m: road_mesh.Mesh) {
+	let tiles: {long: [i16]} = {}
+	let limit = 2.0*m.metre
+	let s = m.surface
+	var i = 0
+	while i+9<=len(s) {
+		let ax = s[i]
+		let ay = s[i+1]
+		let az = s[i+2]
+		let bx = s[i+3]
+		let by = s[i+4]
+		let bz = s[i+5]
+		let cx = s[i+6]
+		let cy = s[i+7]
+		let cz = s[i+8]
+		i += 9
+		let det = (bx-ax)*(cz-az)-(cx-ax)*(bz-az)
+		if abs(det)<1e-9 { continue }
+		let x0 = int(math.floor(min(ax, min(bx, cx))*8.0-0.5))
+		let x1 = int(math.ceil(max(ax, max(bx, cx))*8.0-0.5))
+		let z0 = int(math.floor(min(az, min(bz, cz))*8.0-0.5))
+		let z1 = int(math.ceil(max(az, max(bz, cz))*8.0-0.5))
+		if x1-x0>4096||z1-z0>4096 { continue }
+		for z in z0..z1+1 {
+			for x in x0..x1+1 {
+				let px = (f32(x)+0.5)*0.125
+				let pz = (f32(z)+0.5)*0.125
+				let u = ((bx-px)*(cz-pz)-(cx-px)*(bz-pz))/det
+				let v = ((cx-px)*(az-pz)-(ax-px)*(cz-pz))/det
+				let w = 1.0-u-v
+				if u<-0.0001||v<-0.0001||w<-0.0001 { continue }
+				let h = ay*u+by*v+cy*w
+				if m.has_ground&&h-road_mesh.ground(m, px, pz)>limit { continue }
+				let tx = x>>6
+				let tz = z>>6
+				let key = long(tx)<<32^long(tz)&0xffffffff
+				if !has(tiles, key) { tiles[key] = array(_TILE*_TILE, _NONE) }
+				let list = tiles[key]
+				let at = (z&63)*_TILE+(x&63)
+				list[at] = max(list[at], int(math.clamp(math.round(h*2048.0), -32767.0, 32767.0)))
+			}
+		}
+	}
+	push(row, f32(len(tiles)))
+	for key in keys(tiles) {
+		push(row, f32(int(key>>32)))
+		push(row, f32(int(key<<32>>32)))
+		for h in tiles[key] { push(row, f32(h)) }
+	}
+}
+
+// Which name, three axes and the place of each model of the game.
+fn _put_models(row: [f32], m: road_mesh.Mesh, names: [str]) {
+	let list = filter(m.placed, p => p.model!="")
+	push(row, f32(len(list)))
+	for p in list {
+		push(row, f32(find(names, p.model)))
+		for v in [p.x, road_mesh.up(p.tall), p.z, p.at] {
+			push(row, v.x)
+			push(row, v.y)
+			push(row, v.z)
+		}
+	}
+}
+
+fn _listed(count: int, number: fn(int) -> f32) -> [f32] {
+	let out: [f32] = []
+	for i in 0..count { push(out, number(i)) }
+	return out
+}
+
+// `net` and `words` are for road_rows.read_net. `looks` and `names` say how the kinds of roads look and which roads have bridges
+// from the generator: `bridge` makes one and gives how many numbers it has, `number` gives one of them. `cell` is how many metres
+// a cell of the map has. `group`: how many parts of the map become one, 0 to decide here. `tell` gets the shape as
+// road_rows.write_shape makes it. The result is a row with, one after the other:
+// how many parts of the map there were and how many became one, along each side; the kinds and variants of painted carriageways,
+// their materials count from road_mesh.PAINTED; the pieces; marks, verges and the film of water; puddles, nine numbers each;
+// heights; models. Each list begins with its length.
+fn make[T: real.Real](
+	net: [T], words: [str], looks: [f32], names: [str], cell: f32, ground: fn(f32, f32) -> f32, has_ground: bool,
+	bridge: fn(int, f32, f32, f32) -> int, number: fn(int) -> f32, signals, single: bool, group: int, issue: fn(str), tell: fn(T)
+) -> [f32] {
+	let n = road_rows.read_net(net, words, (x, z) => _metres(x, ground(_f(x), _f(z))*cell), has_ground, issue)
+	let shape = road_net.build(n)
+	for x in road_rows.write_shape(shape, n.step) { tell(x) }
+	let r = _Row { items: looks, names: names, at: 0, name: 0 }
+	let kinds: [road_mesh.Kind] = []
+	for k in n.kinds { push(kinds, _kind(r, k)) }
+	let roads: [road_mesh.Road] = []
+	for i in 0..len(n.edges) { push(roads, _road(n, i, shape.lines[i], _yes(r))) }
+	let m = road_mesh.Mesh {
+		kinds: kinds, roads: roads, boxes: map(shape.junctions, j => _box(j)), at_node: shape.at_node,
+		cuts: map(shape.cuts, c => road_net.Cut { outline: _flats(c.outline), edge: c.edge }), cell: cell, metre: 1.0/cell, tile: cell/4.0,
+		ground: ground, bridge: (i, long, wide, high) => _listed(bridge(i, long, wide, high), number), has_ground: has_ground, signals: signals,
+		single: single, bare: false, chunks: {}, marks: _paper(), verges: _paper(), film: _paper(), puddles: [], surface: [], placed: [], paints: []
+	}
+	_build(m)
+	_add_shapes(m)
+	let size = _group(m, group)
+	let row = [f32(len(m.chunks)), f32(size), f32(len(m.paints)/2)]
+	if size>1 { _merge(m, size) }
+	for x in m.paints { push(row, f32(x)) }
+	_put_pieces(row, m)
+	for p in [m.marks, m.verges, m.film] { _put_paper(row, p) }
+	push(row, f32(len(m.puddles)/9))
+	_put_all(row, m.puddles)
+	_put_heights(row, m)
+	_put_models(row, m, names)
+	return row
+}

@@ -4,7 +4,7 @@
 #include <chrono>
 #include <cmath>
 
-// voice.denoise (Tolerance): the GPU twin of denoiseBinUpdate() against the CPU over a batch of streams and hops.
+// voice.denoise (Tolerance): the GPU twin of denoiseHops() against the CPU over a batch of streams and hops.
 namespace nemi::computegpu::test {
 inline void runVoiceDenoise(gfx::Device& d){
     using namespace nemi::voice;
