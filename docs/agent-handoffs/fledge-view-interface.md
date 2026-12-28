@@ -12,7 +12,9 @@ Owner: view, fx, ui. Branch `claude/project-thread-fwc56w`, into the port branch
 Old C++ against Fledge on random input: no difference in a bit. `tests/fledge/interface.cpp`, `map_picture.cpp` and `effect_file.cpp` hold digests of the
 C++.
 
-@RESULTS@
+Run on Linux x86-64, GCC, Release: `nemi_tests` 280964 checks, 0 failed; the tests of `ctest -R fledge_` that were built, the vfx and
+spectrafx tests (`spectrafx_vulkan_allocator` skipped itself), `camera_sprite_vfx_prepared_api`, `ui_sprites_mcp`: passed.
+NOT RUN: `fledge_shaders_gles` (no EGL there), macOS, MSVC, WebAssembly, Android, iOS.
 
 Traps: `reflect.decode` of a struct with `vec3` does not compile in Fledge bfaf6c4b, so `fx_effect.fdg` has its own `Triple` and `Paint`. A library
 may not give a global list to a function, so lists of words are texts with spaces.
