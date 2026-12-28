@@ -1,7 +1,6 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
 use blake
-use circle_ways
 use collections
 use crowd_rules
 use grid_ways
@@ -579,31 +578,6 @@ fn _route_table[T: real.Real](kind: int, t: map_ways.Tiles, d: map_ways.Doors, n
 
 @export(nemi_fdg_msgpack_trouble) fn msgpack_trouble(what: int, at: long) -> str {
 	return msgpack.trouble(what, at)
-}
-
-// Ways between round obstacles (circle_ways.fdg). The host gives the tables:
-@export(nemi_fdg_circles_fill) fn circles_fill(circles: [circle_ways.Round[real.Fix]], points, place: [real.Flat[real.Fix]], turn, cross: [real.Fix], owner, straight, next, arc: [int], valid, crossed: [u8], skin: real.Fix) {
-	circle_ways.fill(circle_ways.Tables { place, turn, owner, valid, straight, next, arc, cross, crossed }, circles, points, skin)
-}
-
-// The steps, then one with the cost as `from`, or -1 there.
-@export(nemi_fdg_circles_way) fn circles_way(circles, points: int, place: [real.Flat[real.Fix]], owner, straight, next, arc: [int], valid: [u8], links: [circle_ways.RoundLink], most: long) -> [circle_ways.RoundStep] {
-	let t = circle_ways.Tables { place, turn: [], owner, valid, straight, next, arc, cross: [], crossed: [] }
-	let w = circle_ways.way(t, circle_ways.counts(circles, points), links, most)
-	push(w.steps, circle_ways.RoundStep { from: int(min(w.cost, 2147483647)), to: -1, circle: -1, left: false, link: -1 })
-	return w.steps
-}
-
-@export(nemi_fdg_circles_fill_float) fn circles_fill_float(circles: [circle_ways.Round[real.Float]], points, place: [real.Flat[real.Float]], turn, cross: [real.Float], owner, straight, next, arc: [int], valid, crossed: [u8], skin: real.Float) {
-	circle_ways.fill(circle_ways.Tables { place, turn, owner, valid, straight, next, arc, cross, crossed }, circles, points, skin)
-}
-
-// The steps, then one with the cost as `from`, or -1 there.
-@export(nemi_fdg_circles_way_float) fn circles_way_float(circles, points: int, place: [real.Flat[real.Float]], owner, straight, next, arc: [int], valid: [u8], links: [circle_ways.RoundLink], most: long) -> [circle_ways.RoundStep] {
-	let t = circle_ways.Tables { place, turn: [], owner, valid, straight, next, arc, cross: [], crossed: [] }
-	let w = circle_ways.way(t, circle_ways.counts(circles, points), links, most)
-	push(w.steps, circle_ways.RoundStep { from: int(min(w.cost, 2147483647)), to: -1, circle: -1, left: false, link: -1 })
-	return w.steps
 }
 
 // The floors of a world of triangles: nav_ground.floors says how the rows look.
