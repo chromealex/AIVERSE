@@ -338,7 +338,9 @@ fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
 	}
 	push(d.materials, m)
 	let name = model_draft.stem(host.path)
-	push(d.meshes, model_draft.Mesh { name: name, parts: [model_draft.part_from(d, 0, 0, 0)], joints: [] })
+	let mesh = model_draft.mesh(name)
+	mesh.parts = [model_draft.part_from(d, 0, 0, 0)]
+	push(d.meshes, mesh)
 	push(d.nodes, model_draft.node(name, -1, 0))
 	return d
 }

@@ -127,14 +127,9 @@ fn _pages(r: _Reader, count: int) -> int {
 
 // Surfaces
 
-fn _of_16_bits(x: f32) -> long {
-	return x<=0.0 ? 0 : x>=1.0 ? 65535 : long(x*65535.0+0.5)
-}
-
 fn _with_light(v: model_draft.DraftVertex, uv: vec2) -> model_draft.DraftVertex {
 	var out = v
-	let both = _of_16_bits(uv.x)|_of_16_bits(uv.y)<<16
-	out.joints = unchecked(int(both))
+	out.joints = model_draft.place_in_light(uv.x, uv.y)
 	return out
 }
 
@@ -368,7 +363,9 @@ fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
 	let parts = _surfaces(r, _Counts { vertices, indices, surfaces, materials, pages, first_page })?
 	_missing(r)
 	if len(r.parts)==0 { fail("no supported BSP surfaces") }
-	push(r.d.meshes, model_draft.Mesh { name: "", parts: r.parts, joints: [] })
+	let mesh = model_draft.mesh("")
+	mesh.parts = r.parts
+	push(r.d.meshes, mesh)
 	push(r.d.nodes, model_draft.node(host.path[len(model_draft.folder(host.path))..], -1, 0))
 	if r.lumps[16].size>0 { _sight(r, parts)? }
 	r.d.sight = r.sight

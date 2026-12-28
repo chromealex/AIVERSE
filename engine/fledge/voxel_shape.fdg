@@ -62,7 +62,7 @@ fn add(d: model_draft.Draft, name: str, c: Cells, look: fn(int) -> Look, corner:
 	if count==0 { return -1 }
 	let order = range(0, count)
 	sort_by(order, i => faces.looks[i].material)
-	let mesh = model_draft.Mesh { name: name, parts: [], joints: [] }
+	let mesh = model_draft.mesh(name)
 	var i = 0
 	while i<count {
 		let material = faces.looks[order[i]].material

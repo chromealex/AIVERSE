@@ -276,7 +276,7 @@ fn _mesh(m: _Made, s: w3d.Shape, bone: int) -> ! {
 		if !has(by_material, material) { by_material[material] = [] }
 		for k in 0..3 { push(by_material[material], int(s.corners[t*3+k])) }
 	}
-	let mesh = model_draft.Mesh { name: s.name, parts: [], joints: [] }
+	let mesh = model_draft.mesh(s.name)
 	for material in _sorted(keys(by_material)) {
 		if bends { _bent(m, mesh, material, v, by_material[material]) } else { _part(m, mesh, material, v, by_material[material]) }
 	}
