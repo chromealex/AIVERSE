@@ -3526,7 +3526,7 @@
       "source": "engine/geometry/fracture/MeshFracture.h",
       "skill": "skills/core/nemi-mesh-fracture/SKILL.md",
       "summary": "Engine-agnostic runtime mesh plane slicing, closed-loop cap triangulation with holes, connected island splitting, 2D radial glass shatter and 3D Voronoi fracture backed by SPATIUM",
-      "notes": "Zero engine/render dependency; reuses SPATIUM FloatBoxHierarchy, Tetrahedralization, Delaunay2, OrientedBox, ConvexHull3 and ConvexDecomposition. Presentation/geometry cooking driven by deterministic simulation seeds and cut planes. Tests: tests/libraries/mesh_fracture_tests.cpp.",
+      "notes": "No dependency on the engine or the renderer; links the Fledge parts (nemi_fledge) for exact Delaunay cells; reuses SPATIUM FloatBoxHierarchy, Tetrahedralization, Delaunay2, OrientedBox, ConvexHull3 and ConvexDecomposition. Presentation/geometry cooking driven by deterministic simulation seeds and cut planes. Tests: tests/libraries/mesh_fracture_tests.cpp.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_mesh_fracture",
       "runtime": "header",
@@ -3539,7 +3539,9 @@
         "engine/geometry/fracture/VoronoiFracture.h",
         "tests/libraries/mesh_fracture_tests.cpp"
       ],
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": [
         "spatial"
       ]

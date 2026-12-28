@@ -8,12 +8,6 @@ namespace nemi::fledge::detail {
 
 static_assert(sizeof(SurfaceVertex) == sizeof(Vertex));
 
-template<class Out, class List> std::vector<Out> copiedAs(const List& list) {
-    std::vector<Out> out(static_cast<size_t>(list.len));
-    if (!out.empty()) std::memcpy(out.data(), list.ptr, out.size() * sizeof(Out));
-    return out;
-}
-
 // `call` gets room for `most` corners, or for as many as Fledge allows, and a place for their number and the vertices.
 template<class Call> SurfaceMesh surfaceOf(size_t most, Call call) {
     SurfaceMesh result;

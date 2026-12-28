@@ -38,6 +38,12 @@ inline std::vector<uint32_t> copied(const fl_arr_int& list) {
     return out;
 }
 
+template<class Out, class List> std::vector<Out> copiedAs(const List& list) {
+    std::vector<Out> out(static_cast<size_t>(list.len));
+    if (!out.empty()) std::memcpy(out.data(), list.ptr, out.size() * sizeof(Out));
+    return out;
+}
+
 // Memory of the caller as the array type that a function takes. The generated header numbers the types of functions that
 // exist for both numbers of the simulation (real.fdg), so code does not name them.
 struct Items {

@@ -5408,7 +5408,9 @@
       "dependencies": [
         "nemi-spatial-queries"
       ],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/geometry/fracture/MeshFracture.h",
       "keywords": [
