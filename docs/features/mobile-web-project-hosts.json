@@ -143,9 +143,11 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Filled after the recorded run.",
-      "evidence": []
+      "status": "pass",
+      "note": "Linux gcc: input adapter, hosted view with on-screen controls, touch library, voxel game. The full suite was not run.",
+      "evidence": [
+        "docs/evidence/mobile-web-project-hosts-linux.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -176,5 +178,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/mobile-web-project-hosts-linux.json"
+  ]
 }
