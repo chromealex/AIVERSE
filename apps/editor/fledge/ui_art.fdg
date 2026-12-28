@@ -1,5 +1,4 @@
 // Painted pictures of a UI kit: cut out of their sheets, dyed in the colours of a kit, and the round plates of its bars (UiKit.h).
-use math
 use pictures
 use ui_tiles as ui
 
@@ -218,7 +217,7 @@ fn plate(w, h, scale: int, flat: bool, color, rim: pictures.Color) -> [u8] {
 			let dx = max(0.0, abs(f32(x)+0.5-f32(w)*0.5)-f32(w)*0.5+radius)
 			let dy = max(0.0, abs(f32(y)+0.5-f32(h)*0.5)-f32(h)*0.5+radius)
 			let d = radius-sqrt(dx*dx+dy*dy)
-			if d< -0.5 { continue }
+			if d<-0.5 { continue }
 			_put(px, (y*w+x)*4, d<edge ? rim : face)
 			px[(y*w+x)*4+3] = pictures.byte(_clamped(d+0.5))
 		}

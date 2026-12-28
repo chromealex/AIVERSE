@@ -139,7 +139,7 @@ fn _common(t: ui.Tile, s: _Look, name: str) {
 		ui.oval(t, 32.0, 30.0, 22.0, 21.0, s.light, s.hue)
 		ui.oval(t, 32.0, 30.0, 17.0, 16.0, s.dark, s.white)
 		ui.oval(t, 32.0, 30.0, 15.0, 14.0, s.low, s.high)
-		if s.generated&&t.p.ornament != ui.NO_ORNAMENT {
+		if s.generated&&t.p.ornament!=ui.NO_ORNAMENT {
 			ui.oval(t, 32.0, 30.0, 11.0, 11.0, s.dark, s.hue)
 			ui.ornament(t, 32.0, 30.0, 1.0, s.light, t.p.accent)
 		} else {
