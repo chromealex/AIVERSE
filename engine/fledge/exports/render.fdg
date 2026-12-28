@@ -28,7 +28,10 @@ use splat_picture
 use splat_scan
 use splat_view
 use strata
+use strata_cook
+use strata_pages
 use strata_seams
+use strata_tree
 use subsurface
 use subsurface_presets
 use texture_blocks as blocks
@@ -1221,4 +1224,111 @@ fn _splat_show(n, room: [f32], first: fn()) {
 
 @export(nemi_fdg_splat_light_on) fn splat_light_on(numbers: [f32], side: vec3) -> vec3 {
 	return splat_ground.on(numbers, side)
+}
+
+// The tree of a STRATA model: `numbers` is the same memory as `nodes` (engine/render/StrataGeometry.h).
+@export(nemi_fdg_strata_valid) fn strata_valid(nodes: [int], numbers: [f32], roots: [int]) -> bool {
+	return strata_tree.valid(nodes, numbers, roots)
+}
+
+@export(nemi_fdg_strata_complete) fn strata_complete(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], indices: int) -> bool {
+	return strata_tree.complete(nodes, numbers, roots, boxes, indices)
+}
+
+@export(nemi_fdg_strata_cut) fn strata_cut(nodes: [int], numbers: [f32], roots: [int], errors: [f32], ask: strata_tree.StrataAsk, before: [u8], shown: [int], replaced: [u8]) -> strata_tree.StrataCut {
+	return strata_tree.cut(nodes, numbers, roots, errors, ask, before, shown, replaced)
+}
+
+// Files of STRATA models that are ready to use (engine/render/StrataCooked.h).
+@export(nemi_fdg_cook_key) fn cook_key(options, layout, looks: [long], indices, vertices: [u32]) -> strata_cook.StrataKey {
+	return strata_cook.key(options, layout, looks, indices, vertices)
+}
+
+@export(nemi_fdg_cook_difference) fn cook_difference(wanted, file: strata_cook.StrataKey) -> str {
+	return strata_cook.difference(wanted, file)
+}
+
+// The name of a file that belongs to the model `name`.
+@export(nemi_fdg_strata_file) fn strata_file(name, ending: str) -> str {
+	return strata_cook.file_name(name, ending)
+}
+
+@export(nemi_fdg_cook_head) fn cook_head(key: strata_cook.StrataKey, milliseconds: f32, certified: bool, shared: long, left: [int], reasons: [str], parts: int) -> [u8] {
+	return strata_cook.head(key, milliseconds, certified, shared, left, reasons, parts)
+}
+
+@export(nemi_fdg_cook_part) fn cook_part(about: [long], nodes: [int], boxes, roots, indices, leaves, points, corners: [u8]) -> [u8] {
+	return strata_cook.part(about, nodes, boxes, roots, indices, leaves, points, corners)
+}
+
+@export(nemi_fdg_cook_groups) fn cook_groups(nodes: [int], numbers: [f32], roots, indices: [int]) -> [u8]! {
+	return strata_cook.groups(nodes, numbers, roots, indices)
+}
+
+@export(nemi_fdg_cook_tail) fn cook_tail(tables: long) -> [u8] {
+	return strata_cook.tail(tables)
+}
+
+@export(nemi_fdg_cook_open) fn cook_open(file: [u8], about: [long]) -> ! {
+	strata_cook.open(file, about)?
+}
+
+@export(nemi_fdg_cook_read) fn cook_read(file: [u8], wanted: strata_cook.StrataKey, about: [long]) -> [long]! {
+	return strata_cook.read(file, wanted, about)
+}
+
+@export(nemi_fdg_cook_grouped) fn cook_grouped(nodes, roots, indices, spans, words: [int], points: long) -> bool {
+	return strata_cook.grouped(nodes, roots, indices, spans, words, points)
+}
+
+// Archives of STRATA pages (engine/render/StrataDiskPages.h).
+@export(nemi_fdg_page_model) fn page_model(parts: int) -> u64 {
+	return strata_pages.signature_of(parts)
+}
+
+@export(nemi_fdg_page_signature) fn page_signature(from: u64, about, nodes, roots, indices: [u32]) -> u64 {
+	return strata_pages.signature(from, about, nodes, roots, indices)
+}
+
+@export(nemi_fdg_page_sum) fn page_sum(vertices, indices: [u32]) -> u64 {
+	return strata_pages.checksum(vertices, indices)
+}
+
+@export(nemi_fdg_page_gather) fn page_gather(indices, vertices, marks: [int], mark: int, own, places: [int]) -> int {
+	return strata_pages.gather(indices, vertices, marks, mark, own, places)
+}
+
+@export(nemi_fdg_page_first_used) fn page_first_used(indices, places: [int], count: int) -> bool {
+	return strata_pages.first_used(indices, places, count)
+}
+
+@export(nemi_fdg_page_grid) fn page_grid(vertices: [f32]) -> strata_pages.StrataGrid! {
+	return strata_pages.grid(vertices)
+}
+
+// `words` and `all` are the same memory as `vertices`, `corners` as `indices`; those of `back` get the page as it comes back.
+@export(nemi_fdg_page_pack) fn page_pack(vertices: [f32], words, indices: [int], back: [f32], back_words, back_indices: [int], back_all, back_corners: [u32], grid: strata_pages.StrataGrid, sum: [u64]) -> [u8]! {
+	let page = strata_pages.Page { vertices: vertices, words: words, indices: indices, all: [], corners: [] }
+	let other = strata_pages.Page { vertices: back, words: back_words, indices: back_indices, all: back_all, corners: back_corners }
+	return strata_pages.pack(page, other, grid, sum)
+}
+
+@export(nemi_fdg_page_unpack) fn page_unpack(stored: [u8], grid: strata_pages.StrataGrid, sum: u64, vertices: [f32], words, indices: [int], all, corners: [u32]) -> bool {
+	return strata_pages.unpack(stored, grid, sum, strata_pages.Page { vertices: vertices, words: words, indices: indices, all: all, corners: corners })
+}
+
+@export(nemi_fdg_page_good) fn page_good(vertices, indices: [u32], sum: u64) -> bool {
+	return strata_pages.good(vertices, indices, sum)
+}
+
+@export(nemi_fdg_pages_start) fn pages_start(version: int, sign: u64, grid: strata_pages.StrataGrid, pages: [long]) -> [u8]! {
+	return strata_pages.start(version, sign, grid, pages)
+}
+
+@export(nemi_fdg_pages_start_size) fn pages_start_size(file: [u8], size: long, sign: u64) -> long! {
+	return strata_pages.start_size(file, size, sign)
+}
+
+@export(nemi_fdg_pages_open) fn pages_open(file: [u8], size: long, counts, nodes: [int], room: long, found: [f64]) -> [long]! {
+	return strata_pages.open(file, size, counts, nodes, room, found)
 }
