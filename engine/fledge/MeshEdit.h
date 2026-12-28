@@ -19,6 +19,8 @@ struct WeldResult {
 
 // Joins the vertices in one cell of a grid with this step.
 WeldResult weldMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices, float step);
+// The same for fewer triangles: the cells begin at whole numbers of steps.
+WeldResult coarsenMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices, float step);
 
 // Vertices nearer than about a hundredth of a millimetre are one point.
 struct MeshNet {

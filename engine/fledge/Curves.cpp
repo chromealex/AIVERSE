@@ -1,16 +1,15 @@
 #include "Curves.h"
-#include "Call.h"
-#include <algorithm>
+#include "SurfaceCall.h"
 #include <bit>
 
 namespace nemi::fledge {
 using namespace detail;
 
 static_assert(sizeof(EditPlace) == sizeof(Vec3) && sizeof(FlatPoint) == sizeof(Flat));
-static_assert(sizeof(SurfaceVertex) == sizeof(Vertex) && sizeof(LoftSection) == sizeof(Section));
+static_assert(sizeof(LoftSection) == sizeof(Section));
 
-// Fledge refuses a result with more than this.
-static constexpr size_t kMostSamples = 4096, kMostCorners = 1500000;
+// Fledge refuses a curve with more points than this.
+static constexpr size_t kMostSamples = 4096;
 
 static fl_arr_Vec3 view(std::span<const EditPlace> list) {
     return {reinterpret_cast<Vec3*>(const_cast<EditPlace*>(list.data())), int64_t(list.size())};
@@ -20,38 +19,20 @@ static fl_arr_Flat view(std::span<const FlatPoint> list) {
     return {reinterpret_cast<Flat*>(const_cast<FlatPoint*>(list.data())), int64_t(list.size())};
 }
 
-template<class Out, class List> static std::vector<Out> copied(const List& list) {
-    std::vector<Out> out(static_cast<size_t>(list.len));
-    if (!out.empty()) std::memcpy(out.data(), list.ptr, out.size() * sizeof(Out));
-    return out;
-}
-
 CurveResult drawCurve(std::span<const EditPlace> points, const CurveStyle& style) {
     CurveResult result;
     result.lengths.resize(kMostSamples + 1);
     const ThreadMemory memory;
     fl_arr_Vec3 made{};
     if (nemi_fdg_curve(view(points), std::bit_cast<::CurveStyle>(style), detail::view(result.lengths), &made)) return {{}, {}, nemi_fdg_error()};
-    result.points = copied<EditPlace>(made);
+    result.points = copiedAs<EditPlace>(made);
     result.lengths.resize(result.points.size() + (style.closed ? 1 : 0));
     return result;
 }
 
 // A grid of `rings` times `across` points with two ends has at most this many corners.
 template<class Call> static SurfaceMesh surface(size_t rings, size_t across, Call call) {
-    SurfaceMesh result;
-    std::vector<uint32_t> made(std::min(rings * across * 6 + across * 6 + 12, kMostCorners));
-    int32_t count = 0;
-    const ThreadMemory memory;
-    fl_arr_Vertex vertices{};
-    if (call(detail::view(made), fl_arr_int{&count, 1}, &vertices)) {
-        result.failure = nemi_fdg_error();
-        return result;
-    }
-    made.resize(size_t(count));
-    result.indices = std::move(made);
-    result.vertices = copied<SurfaceVertex>(vertices);
-    return result;
+    return surfaceOf(rings * across * 6 + across * 6 + 12, call);
 }
 
 SurfaceMesh sweepOutline(std::span<const FlatPoint> outline, std::span<const EditPlace> path, std::span<const float> lengths, const SweepStyle& style) {

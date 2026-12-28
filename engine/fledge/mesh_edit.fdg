@@ -109,7 +109,16 @@ fn _points(places: [solids.Vec3], firsts: [int]) -> [int] {
 fn weld(places: [solids.Vec3], corners: [int], step: f32, kept: [int]) -> [int] {
 	let size = f64(step)
 	let cells = map(places, p => Cell { x: long(math.round(f64(p.x)/size)), y: long(math.round(f64(p.y)/size)), z: long(math.round(f64(p.z)/size)) })
-	let id = number(cells, kept)
+	return _joined(number(cells, kept), corners)
+}
+
+// The same, but a cell starts at a whole number of steps and so may part two near points. For fewer triangles.
+fn coarsen(places: [solids.Vec3], corners: [int], step: f32, kept: [int]) -> [int] {
+	let cells = map(places, p => Cell { x: long(math.floor(f64(p.x/step))), y: long(math.floor(f64(p.y/step))), z: long(math.floor(f64(p.z/step))) })
+	return _joined(number(cells, kept), corners)
+}
+
+fn _joined(id, corners: [int]) -> [int] {
 	let out: [int] = []
 	for t in 0..len(corners)/3 {
 		let a = id[corners[t*3]]

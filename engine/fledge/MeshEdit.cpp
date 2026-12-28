@@ -32,14 +32,22 @@ template<class Call> static EditedMesh edited(size_t most, Call call) {
     return result;
 }
 
-WeldResult weldMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices, float step) {
+template<class Join> static WeldResult joined(std::span<const EditPlace> places, std::span<const uint32_t> indices, float step, Join join) {
     WeldResult result{std::vector<uint32_t>(places.size()), std::vector<uint32_t>(indices.size())};
     int32_t counts[2]{};
     const ThreadMemory memory;
-    nemi_fdg_mesh_weld(view(places), detail::view(indices), step, detail::view(result.indices), detail::view(result.kept), {counts, 2});
+    join(view(places), detail::view(indices), step, detail::view(result.indices), detail::view(result.kept), {counts, 2});
     result.indices.resize(size_t(counts[0]));
     result.kept.resize(size_t(counts[1]));
     return result;
+}
+
+WeldResult weldMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices, float step) {
+    return joined(places, indices, step, nemi_fdg_mesh_weld);
+}
+
+WeldResult coarsenMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices, float step) {
+    return joined(places, indices, step, nemi_fdg_mesh_coarsen);
 }
 
 MeshNet connectMesh(std::span<const EditPlace> places, std::span<const uint32_t> indices) {

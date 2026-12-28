@@ -8,8 +8,7 @@
 // GPU-TWIN: exempt — authoring-time construction from a bounded description (at most 4096 path and 512 profile
 // samples, evaluated once per document build and cached by GeometryCache); the frame transport along a path is
 // sequential. Bulk work on the result goes through the twinned mesh operations (GpuMeshOps.h).
-#include <nemilib/modeling/Modeling.h>
-#include "engine/fledge/Curves.h"
+#include "FledgeMesh.h"
 #include <algorithm>
 #include <cmath>
 namespace nemi::modeling {
@@ -47,21 +46,6 @@ float signedArea(const std::vector<fledge::FlatPoint> &p) {
         a += u.x * v.y - u.y * v.x;
     }
     return a * .5f;
-}
-fledge::EditPlace place(float3 v) { return {v.x, v.y, v.z}; }
-Mesh taken(fledge::SurfaceMesh made) {
-    require(made.failure.empty(), made.failure);
-    Mesh m;
-    m.vertices.reserve(made.vertices.size());
-    for (const auto &p : made.vertices) {
-        ModelVertex v{};
-        v.pos = {p.position.x, p.position.y, p.position.z};
-        v.nrm = {p.normal.x, p.normal.y, p.normal.z};
-        v.uv = {p.u, p.v};
-        m.vertices.push_back(v);
-    }
-    m.indices = std::move(made.indices);
-    return m;
 }
 bool smoothType(const Json &spec) {
     if (!spec.isObject()) return false;
@@ -232,7 +216,7 @@ Mesh sweepGeometry(const Json &s, const std::vector<float3> *fixedPath) {
     for (auto q : path.points) places.push_back(place(q));
     const bool smooth = flag(s, "smooth", smoothType(s["profile"]) || smoothType(s["path"]));
     const bool caps = closedProfile && !closedPath && flag(s, "caps", true);
-    return taken(fledge::sweepOutline(p, places, path.length, {twist, s0, s1, place(up), fixedUp, !closedProfile, closedPath, smooth, caps}));
+    return meshOf(fledge::sweepOutline(p, places, path.length, {twist, s0, s1, place(up), fixedUp, !closedProfile, closedPath, smooth, caps}));
 }
 
 Mesh loftGeometry(const Json &s) {
@@ -261,7 +245,7 @@ Mesh loftGeometry(const Json &s) {
     const int steps = smooth && secs.size() > 2 ? int(s.getInt("steps", 8)) : 1;
     require(steps >= 1 && steps <= 64, "loft steps outside 1..64");
     const bool smoothNormals = flag(s, "smoothNormals", smooth), caps = closed && flag(s, "caps", true);
-    return taken(fledge::loftOutlines(outlines, secs, {int32_t(count), steps, !closed, smoothNormals, caps}));
+    return meshOf(fledge::loftOutlines(outlines, secs, {int32_t(count), steps, !closed, smoothNormals, caps}));
 }
 
 Mesh latheGeometry(const Json &s) {
@@ -277,6 +261,6 @@ Mesh latheGeometry(const Json &s) {
     require(angle > 0 && angle <= 360, "angle outside (0, 360]");
     const bool full = angle >= 360;
     const bool smooth = flag(s, "smooth", smoothType(s["profile"])), caps = !full && flag(s, "caps", true);
-    return taken(fledge::turnOutline(p, {int32_t(seg), angle * pi / 180, full, !closed, smooth, caps}));
+    return meshOf(fledge::turnOutline(p, {int32_t(seg), angle * pi / 180, full, !closed, smooth, caps}));
 }
 } // namespace nemi::modeling

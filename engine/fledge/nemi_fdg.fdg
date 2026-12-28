@@ -14,6 +14,7 @@ use nav_path
 use nav_rooms
 use outlines
 use real
+use shapes
 use silhouettes
 use solids
 use svg
@@ -160,7 +161,15 @@ fn _net[T: real.Real](rooms: [nav_path.Room], doors: [nav_path.Door[T]], spot, p
 // `made` gets the corners of the triangles, `kept` the vertices that stay, and `counts` how many there are of each.
 @export(nemi_fdg_mesh_weld) fn mesh_weld(places: [solids.Vec3], corners: [int], step: f32, made, kept, counts: [int]) {
 	let first: [int] = []
-	let out = mesh_edit.weld(places, corners, step, first)
+	_give_joined(mesh_edit.weld(places, corners, step, first), first, made, kept, counts)
+}
+
+@export(nemi_fdg_mesh_coarsen) fn mesh_coarsen(places: [solids.Vec3], corners: [int], step: f32, made, kept, counts: [int]) {
+	let first: [int] = []
+	_give_joined(mesh_edit.coarsen(places, corners, step, first), first, made, kept, counts)
+}
+
+fn _give_joined(out, first, made, kept, counts: [int]) {
 	for i in 0..len(out) { made[i] = out[i] }
 	for i in 0..len(first) { kept[i] = first[i] }
 	counts[0] = len(out)
@@ -225,6 +234,51 @@ fn _give_surface(m: mesh_edit.Surface, made, counts: [int]) -> [mesh_edit.Vertex
 
 @export(nemi_fdg_lathe) fn lathe(outline: [curves.Flat], style: curves.Lathe, made, counts: [int]) -> [mesh_edit.Vertex]! {
 	return _give_surface(curves.lathe(outline, style)?, made, counts)
+}
+
+@export(nemi_fdg_box) fn box(size: solids.Vec3, width: f32, steps: int, made, counts: [int]) -> [mesh_edit.Vertex] {
+	return _give_surface(shapes.box(size, width, steps), made, counts)
+}
+
+@export(nemi_fdg_ball) fn ball(radius: f32, rings, segments: int, made, counts: [int]) -> [mesh_edit.Vertex] {
+	return _give_surface(shapes.ball(radius, rings, segments), made, counts)
+}
+
+@export(nemi_fdg_drum) fn drum(bottom, top, height: f32, segments: int, made, counts: [int]) -> [mesh_edit.Vertex] {
+	return _give_surface(shapes.drum(bottom, top, height, segments), made, counts)
+}
+
+@export(nemi_fdg_mesh_divide) fn mesh_divide(places: [solids.Vec3], corners: [int], levels: int, made, counts: [int]) -> [mesh_edit.Vertex]! {
+	return _give_surface(shapes.divide(places, corners, levels)?, made, counts)
+}
+
+@export(nemi_fdg_mesh_move) fn mesh_move(vertices: [shapes.Full], by, angles, scale: solids.Vec3) {
+	shapes.move(vertices, by, angles, scale)
+}
+
+@export(nemi_fdg_mesh_repeat) fn mesh_repeat(vertices: [shapes.Full], corners: [int], points, used: int, by: shapes.Copies) {
+	shapes.repeat(vertices, corners, points, used, by)
+}
+
+@export(nemi_fdg_mesh_shade) fn mesh_shade(vertices: [shapes.Full], corners: [int]) {
+	shapes.shade(vertices, corners)
+}
+
+@export(nemi_fdg_mesh_atlas) fn mesh_atlas(vertices: [shapes.Full], corners: [int], gap: f32, out: [shapes.Full]) {
+	shapes.atlas(vertices, corners, gap, out)
+}
+
+@export(nemi_fdg_mesh_project) fn mesh_project(vertices: [shapes.Full], way: int, scale: f32) {
+	shapes.project(vertices, way, scale)
+}
+
+@export(nemi_fdg_fit) fn fit(points, axes: [solids.Vec3]) -> shapes.Fit {
+	return shapes.fit(points, axes)
+}
+
+// Three points make a triangle.
+@export(nemi_fdg_volume) fn volume(points: [solids.Vec3]) -> f64 {
+	return shapes.volume(points)
 }
 
 // Prepares outlines that end at `ends` in `points` to become solid. The lists get what the fields of outlines.Plan have,

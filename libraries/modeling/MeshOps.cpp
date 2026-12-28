@@ -12,7 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
-#include "engine/fledge/MeshEdit.h"
+#include "FledgeMesh.h"
 #include "engine/fledge/MeshReduce.h"
 #include "engine/fledge/MeshUnwrap.h"
 
@@ -23,7 +23,7 @@ int integerIn(const Json& v, int fallback, int lo, int hi, const std::string& me
     require(v.isNumber() && v.toDouble() == std::floor(v.toDouble()) && v.toDouble() >= lo && v.toDouble() <= hi, message);
     return int(v.toDouble());
 }
-void recomputeNormals(Mesh& m) { modifier(m, Json::parse(R"({"kind":"normals"})")); }
+void recomputeNormals(Mesh& m) { fledge::shadeMesh(full(m.vertices), m.indices); }
 
 DisplaceOptions displaceOptions(const Json& op) {
     DisplaceOptions o;
@@ -36,13 +36,6 @@ DisplaceOptions displaceOptions(const Json& op) {
     return o;
 }
 
-fledge::EditPlace place(float3 v) { return {v.x, v.y, v.z}; }
-std::vector<fledge::EditPlace> places(const Mesh& m) {
-    std::vector<fledge::EditPlace> out;
-    out.reserve(m.vertices.size());
-    for (const auto& v : m.vertices) out.push_back(place(v.pos));
-    return out;
-}
 std::vector<fledge::EditPlace> normals(const Mesh& m) {
     std::vector<fledge::EditPlace> out;
     out.reserve(m.vertices.size());
