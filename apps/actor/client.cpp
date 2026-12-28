@@ -14,6 +14,7 @@
 #include "engine/platform/Platform.h"
 #include "apps/client/HostBoot.h"
 #include "apps/client/HostQuality.h"
+#include "apps/client/HostShaderDefines.h"
 #include "engine/platform/InputFlow.h"
 #include "engine/world/ChunkScene.h"
 #include "engine/world/WorldScene.h"
@@ -433,6 +434,7 @@ struct App {
         look.settings=render::cameraLookFrom(cameraBlock("firstPerson"));
         chase=render::cameraChaseFrom(cameraBlock("chase"));
         shoulder=render::CameraShoulder::from(cameraBlock("shoulder"));
+        client::applyHostShaderDefines(renderer,device);
         renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);quality.start(renderer,device);
         if(!fxScene.init(device,
              [this](const std::string& p,std::string& out) {

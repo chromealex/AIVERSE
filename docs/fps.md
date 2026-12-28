@@ -490,3 +490,6 @@ Renderer3D's existing material/mesh batching logic.
 On a phone or tablet the actor and voxel hosts start with the shadow, light and material tiers of the GPU and hand them to
 `render::QualityGovernor` (`apps/client/HostQuality.h`), as the game client does; on Android the render resolution is its last step. Steps are
 logged as `[quality]`. `NEMI_ADAPTIVE=off` keeps the starting tiers, `NEMI_RESOLUTION_GOVERNOR=0` keeps the resolution. Desktop is unchanged.
+
+The hosts also take the shader defines of the game client (`apps/client/HostShaderDefines.h`): on mobile GPUs without the static light grid, and
+on phones with the hardware filter of the sun shadow map (not in the browser). `NEMI_LIGHT_GRID=1` and `NEMI_HW_SHADOW=0` turn them off.
