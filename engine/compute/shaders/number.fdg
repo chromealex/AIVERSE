@@ -134,6 +134,14 @@ if feature("exact") {
 
 	fn whole(n: int) -> Number { return _number(u32(n)<<16, u32(n>>16)) }
 
+	// a/b to the nearest, half up.
+	fn part(a, b: u32) -> Number {
+		let up = a<<16
+		let low = up+b/2
+		let q = wide.ratio(wide.Wide { low: low, high: (a>>16)+_carry(low, up) }, b)
+		return _number(q.low, q.high)
+	}
+
 	// 0 of a negative number.
 	fn root(a: Number) -> Number {
 		if _negative(a)||_zero(a) { return _number(u32(0), u32(0)) }
@@ -174,6 +182,7 @@ if feature("exact") {
 	fn <(a, b: Number) -> bool { return a.v<b.v }
 
 	fn whole(n: int) -> Number { return Number { v: float(n) } }
+	fn part(a, b: u32) -> Number { return Number { v: float(a)/float(b) } }
 	fn root(a: Number) -> Number {
 		if a.v<=0.0 { return Number { v: 0.0 } }
 		return Number { v: sqrt(a.v) }

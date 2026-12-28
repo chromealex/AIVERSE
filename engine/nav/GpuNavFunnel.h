@@ -8,7 +8,6 @@
 
 namespace nemi::nav {
 
-using spatial::GpuKernelBinding;
 using spatial::GpuKernelSet;
 using spatial::gpuBuffersDistinct;
 using spatial::gpuKernelSupported;

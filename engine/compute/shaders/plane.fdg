@@ -18,3 +18,4 @@ fn *(a: Two, n: number.Number) -> Two { return two(a.x*n, a.y*n) }
 fn /(a: Two, n: number.Number) -> Two { return two(a.x/n, a.y/n) }
 fn dot2(a, b: Two) -> number.Number { return a.x*b.x+a.y*b.y }
 fn cross(a, b: Two) -> number.Number { return a.x*b.y-a.y*b.x }
+fn length2(a: Two) -> number.Number { return number.root(dot2(a, a)) }

@@ -1,15 +1,25 @@
 // Made by tools/fledge/shaders.py. Do not edit. All kernels, for tests.
 #pragma once
 #include "engine/compute/shaders/generated/box_rotations.h"
+#include "engine/compute/shaders/generated/brick_field.h"
+#include "engine/compute/shaders/generated/brick_paths.h"
 #include "engine/compute/shaders/generated/candidate_mask.h"
+#include "engine/compute/shaders/generated/cell_search.h"
+#include "engine/compute/shaders/generated/circles.h"
 #include "engine/compute/shaders/generated/convex_hull.h"
 #include "engine/compute/shaders/generated/convex_pairs.h"
+#include "engine/compute/shaders/generated/corridor.h"
 #include "engine/compute/shaders/generated/cube_sphere.h"
 #include "engine/compute/shaders/generated/delaunay_fan.h"
 #include "engine/compute/shaders/generated/depth_pyramid.h"
 #include "engine/compute/shaders/generated/flat_query.h"
 #include "engine/compute/shaders/generated/geodesic_sphere.h"
+#include "engine/compute/shaders/generated/graph_field.h"
+#include "engine/compute/shaders/generated/grid_field.h"
+#include "engine/compute/shaders/generated/grid_paths.h"
+#include "engine/compute/shaders/generated/grid_planner.h"
 #include "engine/compute/shaders/generated/grid_query.h"
+#include "engine/compute/shaders/generated/groups.h"
 #include "engine/compute/shaders/generated/heat.h"
 #include "engine/compute/shaders/generated/jump_flood.h"
 #include "engine/compute/shaders/generated/kept_query.h"
@@ -24,6 +34,7 @@
 #include "engine/compute/shaders/generated/mesh_voxels.h"
 #include "engine/compute/shaders/generated/morton_tree.h"
 #include "engine/compute/shaders/generated/nav_funnel.h"
+#include "engine/compute/shaders/generated/nav_layers.h"
 #include "engine/compute/shaders/generated/near_points.h"
 #include "engine/compute/shaders/generated/neighbour_grid.h"
 #include "engine/compute/shaders/generated/occluders.h"
@@ -39,6 +50,7 @@
 #include "engine/compute/shaders/generated/shadow_casters.h"
 #include "engine/compute/shaders/generated/shape_cast.h"
 #include "engine/compute/shaders/generated/soft_ground.h"
+#include "engine/compute/shaders/generated/sparse_paths.h"
 #include "engine/compute/shaders/generated/sphere_index.h"
 #include "engine/compute/shaders/generated/sphere_levels.h"
 #include "engine/compute/shaders/generated/sphere_lines.h"
@@ -46,6 +58,7 @@
 #include "engine/compute/shaders/generated/splats.h"
 #include "engine/compute/shaders/generated/swept_boxes.h"
 #include "engine/compute/shaders/generated/umbra.h"
+#include "engine/compute/shaders/generated/volume_paths.h"
 #include "engine/compute/shaders/generated/voxel_tree.h"
 #include "engine/compute/shaders/generated/wide_query.h"
 #include <vector>
@@ -61,9 +74,22 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
     return {
         {"box_rotations depths", box_rotations::depths()},
         {"box_rotations turns", box_rotations::turns()},
+        {"brick_field sweep", brick_field::sweep()},
+        {"brick_field directions", brick_field::directions()},
+        {"brick_paths costsWithin", brick_paths::costsWithin()},
+        {"brick_paths search", brick_paths::search()},
         {"candidate_mask mark", candidate_mask::mark()},
+        {"cell_search search", cell_search::search()},
+        {"cell_search descend", cell_search::descend()},
+        {"circles points", circles::points()},
+        {"circles lines", circles::lines()},
+        {"circles crossings", circles::crossings()},
+        {"circles arcs", circles::arcs()},
         {"convex_hull sides", convex_hull::sides()},
         {"convex_pairs pairs", convex_pairs::pairs()},
+        {"corridor rays", corridor::rays()},
+        {"corridor cutCorners", corridor::cutCorners()},
+        {"corridor steer", corridor::steer()},
         {"cube_sphere cells", cube_sphere::cells()},
         {"delaunay_fan fans", delaunay_fan::fans()},
         {"depth_pyramid build", depth_pyramid::build()},
@@ -71,7 +97,29 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"flat_query query", flat_query::query()},
         {"flat_query reset", flat_query::reset()},
         {"geodesic_sphere cells", geodesic_sphere::cells()},
+        {"graph_field clear", graph_field::clear()},
+        {"graph_field plant", graph_field::plant()},
+        {"graph_field sweep", graph_field::sweep()},
+        {"graph_field follow", graph_field::follow()},
+        {"grid_field clear", grid_field::clear()},
+        {"grid_field plant", grid_field::plant()},
+        {"grid_field sweep", grid_field::sweep()},
+        {"grid_field directions", grid_field::directions()},
+        {"grid_field clusterClear", grid_field::clusterClear()},
+        {"grid_field clusterSweep", grid_field::clusterSweep()},
+        {"grid_paths aStar", grid_paths::aStar()},
+        {"grid_paths anyAngle", grid_paths::anyAngle()},
+        {"grid_paths leap", grid_paths::leap()},
+        {"grid_paths bothEnds", grid_paths::bothEnds()},
+        {"grid_paths pull", grid_paths::pull()},
+        {"grid_planner begin", grid_planner::begin()},
+        {"grid_planner change", grid_planner::change()},
+        {"grid_planner search", grid_planner::search()},
+        {"grid_planner follow", grid_planner::follow()},
         {"grid_query query", grid_query::query()},
+        {"groups flock", groups::flock()},
+        {"groups slots", groups::slots()},
+        {"groups conflicts", groups::conflicts()},
         {"heat temperatures", heat::temperatures()},
         {"heat exchange", heat::exchange()},
         {"jump_flood clear", jump_flood::clear()},
@@ -114,6 +162,18 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"morton_tree updateTrees", morton_tree::updateTrees()},
         {"morton_tree packNodes", morton_tree::packNodes()},
         {"nav_funnel corners", nav_funnel::corners()},
+        {"nav_layers solids", nav_layers::solids()},
+        {"nav_layers filterFloors", nav_layers::filterFloors()},
+        {"nav_layers floors", nav_layers::floors()},
+        {"nav_layers connect", nav_layers::connect()},
+        {"nav_layers erodeBegin", nav_layers::erodeBegin()},
+        {"nav_layers erode", nav_layers::erode()},
+        {"nav_layers erodeEnd", nav_layers::erodeEnd()},
+        {"nav_layers regionsBegin", nav_layers::regionsBegin()},
+        {"nav_layers regions", nav_layers::regions()},
+        {"nav_layers sidesBegin", nav_layers::sidesBegin()},
+        {"nav_layers sidesJump", nav_layers::sidesJump()},
+        {"nav_layers simplify", nav_layers::simplify()},
         {"near_points nearest", near_points::nearest()},
         {"neighbour_grid keys", neighbour_grid::keys()},
         {"neighbour_grid clear", neighbour_grid::clear()},
@@ -147,6 +207,8 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"shadow_casters casters", shadow_casters::casters()},
         {"shape_cast firstHits", shape_cast::firstHits()},
         {"soft_ground slide", soft_ground::slide()},
+        {"sparse_paths search", sparse_paths::search()},
+        {"sparse_paths line", sparse_paths::line()},
         {"sphere_index within", sphere_index::within()},
         {"sphere_index nearest", sphere_index::nearest()},
         {"sphere_levels aggregate", sphere_levels::aggregate()},
@@ -161,6 +223,8 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"splats cells", splats::cells()},
         {"swept_boxes contacts", swept_boxes::contacts()},
         {"umbra shadows", umbra::shadows(exact)},
+        {"volume_paths search", volume_paths::search()},
+        {"volume_paths line", volume_paths::line()},
         {"voxel_tree rays", voxel_tree::rays()},
         {"wide_query query", wide_query::query()},
     };

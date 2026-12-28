@@ -259,7 +259,7 @@ R"(void main() {
     memoryBarrierShared();
     barrier();
     if ((local.x == 0u)) {
-        uint count = atomicOr(query_group_count[0], 0u);
+        uint count = query_group_count[0];
         if ((count > 0u)) {
             uint _e171 = atomicAdd(b_counters[0], count);
             first = ((_e171 + count) - count);

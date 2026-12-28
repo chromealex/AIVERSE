@@ -21,11 +21,10 @@ fn line(lines: [uvec4], k: u32) -> Line { return Line { point: plane.from(lines[
 
 fn small() -> number.Number { return plane.of(u32(16), u32(0)) }
 fn half() -> number.Number { return plane.of(u32(32768), u32(0)) }
-fn length2(a: plane.Two) -> number.Number { return number.root(plane.dot2(a, a)) }
 
 // Of length 1, or 0.
 fn unit(a: plane.Two) -> plane.Two {
-	let l = length2(a)
+	let l = plane.length2(a)
 	if number.whole(0)<l { return a/l }
 	return plane.two(number.whole(0), number.whole(0))
 }
@@ -167,7 +166,7 @@ fn between(a, b: Agent, horizon, step, share: number.Number) -> Line {
 	} else {
 		// They touch: apart within this step.
 		let w = v-apart*step
-		let l = length2(w)
+		let l = plane.length2(w)
 		let n = unit_or_x(w, l)
 		way = plane.two(n.y, -n.x)
 		change = n*(r*step-l)

@@ -9,7 +9,6 @@
 namespace nemi::nav {
 
 // GPU kernel scaffolding shared with SPATIUM (engine/spatial/GpuComputeKernel.h).
-using spatial::GpuKernelBinding;
 using spatial::GpuKernelSet;
 using spatial::gpuBuffersDistinct;
 using spatial::gpuKernelSupported;

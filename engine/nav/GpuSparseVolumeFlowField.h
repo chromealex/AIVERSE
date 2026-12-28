@@ -1,4 +1,8 @@
 #pragma once
+#include "engine/compute/shaders/generated/brick_field.h"
+#include "engine/compute/shaders/generated/flat_query.h"
+#include "engine/compute/shaders/generated/graph_field.h"
+#include "engine/spatial/GpuComputeKernel.h"
 #include "GpuGridNavigation.h"
 #include "SparseVolumeFlowField.h"
 #include <array>
@@ -80,124 +84,6 @@ inline GpuSparseFlowParams gpuSparseFlowParams(const std::vector<uint32_t>& word
     return p;
 }
 
-namespace gpu_sparse_flow_detail {
-inline constexpr char kGlslArgs[] = "#define WB\n#define WA\n#define VLOAD(at) ATOMIC_LOAD(values,at)\n";
-inline constexpr char kMetalArgs[] = "#define WB device const uint* words,\n#define WA words,\n#define VLOAD(at) ATOMIC_LOAD(values,at)\n";
-inline constexpr char kFunctions[] = R"S(
-#define INF 0xffffffffu
-// Plain ifs instead of nested selects: Adreno (Galaxy A05s) evaluated k < a ? x : (k < b ? x : y) as y.
-int brickStep(int v){int r=0;if(v<0)r=-1;if(v>7)r=1;return r;}   // -1, 0, 1: the neighbour brick along one axis
-uint stepCost(int axes){uint c=17u;if(axes==1)c=10u;if(axes==2)c=14u;return c;}
-// global index of local voxel (x, y, z) in -1..8 of slot s, INF when solid or not in a slot
-uint fAt(WB uint s,int x,int y,int z){
-    int bx=brickStep(x),by=brickStep(y),bz=brickStep(z);
-    uint ns=words[words[2]+27u*s+uint((bx+1)+3*((by+1)+3*(bz+1)))];
-    if(ns==INF)return INF;
-    uint l=uint(x-8*bx)+8u*(uint(y-8*by)+8u*uint(z-8*bz));
-    if(((words[8u+16u*ns+(l>>5u)]>>(l&31u))&1u)!=0u)return INF;
-    return ns*512u+l;
-}
-// no corner cutting: every axis neighbour of a diagonal step is free (computed directly, no private neighbour array:
-// the kernel with a dynamically indexed array of 27 lost the device on Adreno, Galaxy A05s)
-bool stepClear(WB uint s,int x,int y,int z,int dx,int dy,int dz){
-    return !((dx!=0&&fAt(WA s,x+dx,y,z)==INF)||(dy!=0&&fAt(WA s,x,y+dy,z)==INF)||(dz!=0&&fAt(WA s,x,y,z+dz)==INF));
-}
-uint outFirst(WB uint v){
-    uint ob=words[4],n=words[5],lo=0u,hi=n;
-    while(lo<hi){uint m=(lo+hi)/2u;if(words[ob+4u*m]<v)lo=m+1u;else hi=m;}
-    return lo;
-}
-)S";
-inline constexpr char kClear[] = R"S(
-    if(i<4u)counter[i]=0u;
-    if(i>=p.info.x)return;
-    values[i]=0xffffffffu;
-)S";
-inline constexpr char kSeed[] = R"S(
-    if(i>=p.info.z)return;
-    uint g=goals[i];
-    if(g<p.info.x)values[g]=0u;
-)S";
-inline constexpr char kCounterReset[] = R"S(
-    if(i<4u)counter[i]=0u;
-)S";
-inline constexpr char kSweep[] = R"S(
-    uint VT=p.info.x;
-    if(i>=VT+p.info.y)return;
-    if(i>=VT){
-        uint b=words[3]+4u*(i-VT);
-        uint f=words[b],t=words[b+1u];
-        if((words[b+3u]&0x80000000u)!=0u||f==INF||t==INF)return;
-        uint vt=VLOAD(t);
-        if(vt==INF)return;
-        uint c=vt+words[b+2u];
-        if(c<VLOAD(f)){ATOMIC_MIN(values,f,c);ATOMIC_ADD(counter,0u,1u);}
-        return;
-    }
-    uint s=i>>9u,l=i&511u;
-    if(((words[8u+16u*s+(l>>5u)]>>(l&31u))&1u)!=0u)return;
-    int x=int(l&7u),y=int((l>>3u)&7u),z=int(l>>6u);
-    uint old=VLOAD(i),best=old;
-    for(int dz=-1;dz<=1;++dz)for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
-        if(dx==0&&dy==0&&dz==0)continue;
-        uint n=fAt(WA s,x+dx,y+dy,z+dz);
-        if(n==INF)continue;
-        int axes=abs(dx)+abs(dy)+abs(dz);
-        if(axes>1&&!stepClear(WA s,x,y,z,dx,dy,dz))continue;
-        uint vn=VLOAD(n);
-        if(vn==INF)continue;
-        uint t=vn+stepCost(axes);
-        if(t<best)best=t;
-    }
-    if(best<old){ATOMIC_MIN(values,i,best);ATOMIC_ADD(counter,0u,1u);}
-)S";
-inline constexpr char kDirs[] = R"S(
-    if(i>=p.info.x)return;
-    uint s=i>>9u,l=i&511u;
-    uint d=INF,vx=values[i];
-    if(((words[8u+16u*s+(l>>5u)]>>(l&31u))&1u)==0u&&vx!=0u&&vx!=INF){
-        int x=int(l&7u),y=int((l>>3u)&7u),z=int(l>>6u);
-        uint best=INF,code=0u;
-        for(int dz=-1;dz<=1;++dz)for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
-            if(dx==0&&dy==0&&dz==0)continue;
-            uint k=code;code=code+1u;
-            uint n=fAt(WA s,x+dx,y+dy,z+dz);
-            if(n==INF)continue;
-            int axes=abs(dx)+abs(dy)+abs(dz);
-            if(axes>1&&!stepClear(WA s,x,y,z,dx,dy,dz))continue;
-            uint vn=values[n];
-            if(vn==INF)continue;
-            uint t=vn+stepCost(axes);
-            if(t<best){best=t;d=k;}
-        }
-        uint ob=words[4],n=words[5];
-        for(uint j=outFirst(WA i);j<n;++j){
-            uint b=ob+4u*j;
-            if(words[b]!=i)break;
-            if((words[b+3u]&0x80000000u)!=0u)continue;
-            uint vt=values[words[b+1u]];
-            if(vt==INF)continue;
-            uint t=vt+words[b+2u];
-            if(t<best){best=t;d=26u+(words[b+3u]&0x7fffffffu);}
-        }
-    }
-    dirs[i]=d;
-)S";
-inline std::vector<GpuKernelSet::Source> sources() {
-    const std::string params = "uvec4 info;";
-    auto both = [&](std::initializer_list<GpuKernelBinding> b, const char* body, uint32_t n, bool fns) {
-        auto fn = [&](bool metal) { return fns ? std::string(metal ? kMetalArgs : kGlslArgs) + "// @functions\n" + kFunctions : std::string(); };
-        return GpuKernelSet::Source{gpuKernelSource(true, b, params, fn(true), body), gpuKernelSource(false, b, params, fn(false), body), n};
-    };
-    return {
-        both({{"uint", "values", false}, {"uint", "counter", false}}, kClear, 2, false),
-        both({{"uint", "goals"}, {"uint", "values", false}}, kSeed, 2, false),
-        both({{"uint", "words"}, {"uint", "values", false, true}, {"uint", "counter", false, true}}, kSweep, 3, true),
-        both({{"uint", "words"}, {"uint", "values"}, {"uint", "dirs", false}}, kDirs, 3, true),
-        both({{"uint", "counter", false}}, kCounterReset, 1, false)};
-}
-} // namespace gpu_sparse_flow_detail
-
 class GpuSparseVolumeFlowField {
     GpuKernelSet set_;
     enum K : uint32_t { Clear, Seed, Sweep, Dirs, CounterReset };
@@ -206,7 +92,7 @@ class GpuSparseVolumeFlowField {
     }
 public:
     static bool supported(const gfx::Device& d) { return gpuKernelSupported(d, 3); }
-    bool initialize(gfx::Device& d) { return supported(d) && set_.initialize(d, gpu_sparse_flow_detail::sources(), "NAV GPU sparse flow field"); }
+    bool initialize(gfx::Device& d) { return supported(d) && set_.initialize(d, {compute::graph_field::clear(), compute::graph_field::plant(), compute::brick_field::sweep(), compute::brick_field::directions(), compute::flat_query::reset()}, "NAV GPU sparse flow field"); }
     void shutdown(gfx::Device& d) { set_.shutdown(d); }
     // values = INF, counter = 0, goals seeded with 0 (p.info[2] goal indices; none is allowed).
     bool encodeInit(gfx::Device& d, gfx::BufferHandle goals, gfx::BufferHandle values, gfx::BufferHandle counter, const GpuSparseFlowParams& p) {
@@ -217,7 +103,7 @@ public:
     // Resets the counter, then `sweeps` relaxation sweeps (voxels and link edges); counter[0] = improvements.
     bool encodeSweeps(gfx::Device& d, gfx::BufferHandle words, gfx::BufferHandle values, gfx::BufferHandle counter, const GpuSparseFlowParams& p,
                       uint32_t sweeps) {
-        if (!valid(p) || !sweeps || !gpuBuffersDistinct({words, values, counter}) || !set_.encode(d, CounterReset, {counter}, &p, sizeof p, 4)) return false;
+        if (!valid(p) || !sweeps || !gpuBuffersDistinct({words, values, counter}) || !set_.encodeReset(d, CounterReset, counter, 4)) return false;
         for (uint32_t s = 0; s < sweeps; ++s)
             if (!set_.encode(d, Sweep, {words, values, counter}, &p, sizeof p, p.info[0] + p.info[1])) return false;
         return true;

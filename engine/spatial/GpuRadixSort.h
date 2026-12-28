@@ -38,10 +38,6 @@ inline size_t gpuRadixScratchBytes(uint32_t count){return size_t(planGpuRadixSor
 namespace gpu_radix_detail {
 enum class Pass:uint32_t{Count,Scan,Add,Scatter,Total};
 struct alignas(16) Params {std::array<uint32_t,4> a{},b{};};
-inline std::string replaceAll(std::string s,const std::string& from,const std::string& to){
-    for(size_t at=s.find(from);at!=std::string::npos;at=s.find(from,at+to.size()))s.replace(at,from.size(),to);
-    return s;
-}
 } // namespace gpu_radix_detail
 
 class GpuRadixSort {

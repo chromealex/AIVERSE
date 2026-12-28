@@ -44,3 +44,42 @@ fn sign_of(a: Wide) -> int {
 fn below(a, b: Wide) -> bool {
 	return a.high<b.high||a.high==b.high&&a.low<b.low
 }
+
+fn _half(a: Wide) -> Wide { return Wide { low: (a.low>>1)|(a.high<<31), high: a.high>>1 } }
+
+// The largest r with r*r <= a, a number without a sign below 2^63.
+fn root(a: Wide) -> u32 {
+	var left = a
+	var r = Wide { low: u32(0), high: u32(0) }
+	var bit = Wide { low: u32(0), high: u32(1073741824) }
+	if a.high==0 { bit = Wide { low: u32(1073741824), high: u32(0) } }
+	while below(left, bit)&&(bit.low|bit.high)!=0 { bit = _half(_half(bit)) }
+	while (bit.low|bit.high)!=0 {
+		let next = r+bit
+		r = _half(r)
+		if !below(left, next) {
+			left = left-next
+			r = r+bit
+		}
+		bit = _half(_half(bit))
+	}
+	return r.low
+}
+
+// The whole part of a/b, both without a sign; b is not 0.
+fn ratio(a: Wide, b: u32) -> Wide {
+	if a.high==0 { return Wide { low: a.low/b, high: u32(0) } }
+	let high = a.high/b
+	var r = a.high%b
+	var low = u32(0)
+	for i in 0..32 {
+		let k = u32(31-i)
+		let carry = r>>31
+		r = (r<<1)|((a.low>>k)&1)
+		if carry!=0||r>=b {
+			r -= b
+			low = low|(u32(1)<<k)
+		}
+	}
+	return Wide { low: low, high: high }
+}

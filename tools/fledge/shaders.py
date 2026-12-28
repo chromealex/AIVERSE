@@ -170,6 +170,9 @@ def kernel(compiler, file, entry, exact):
         text = re.sub(rf"\b{line[3]}\b", f"b_{name}", re.sub(rf"\b{block}\b", f"Block{slots[name]}", text))
     if len(uniforms) != 1 or len(slots) > 9 or "_group_0_binding" in text or re.search(r"^(// texture|.*\buniform (?!Block8\b))", text, re.M):
         sys.exit(f"{entry}: a kernel has up to 8 storage buffers and one uniform block")
+    # GLSL has no atomic read, so Fledge writes atomicOr(x, 0u): that takes the item for itself, and loops over it get twice as
+    # slow. A plain read of a 32-bit word is what the engine always used there.
+    text = re.sub(r"\batomicOr\((b_\w+\[[^;]*\]|\w+\[\d+\]), 0u\);", r"\1;", text)
     glsl_text = "#version 450\nlayout(local_size_x = 64) in;\n" + text.split(size[0], 1)[1]
 
     text = compiled(compiler, file, "msl", *options).split("using namespace metal;\n", 1)[1]

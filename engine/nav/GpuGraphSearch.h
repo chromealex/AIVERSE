@@ -1,14 +1,14 @@
 #pragma once
+#include "engine/compute/shaders/generated/flat_query.h"
+#include "engine/compute/shaders/generated/graph_field.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include "GraphSearch.h"
 
 namespace nemi::nav {
 
 // GPU kernel scaffolding shared with SPATIUM (engine/spatial/GpuComputeKernel.h).
-using spatial::GpuKernelBinding;
 using spatial::GpuKernelSet;
 using spatial::gpuBuffersDistinct;
-using spatial::gpuKernelSource;
 using spatial::gpuKernelSupported;
 using spatial::kMaxGpuQueryEntries;
 namespace gpu_query_detail = spatial::gpu_query_detail;
@@ -64,59 +64,6 @@ struct GpuGraphBuffers {
     gfx::BufferHandle counter;  // uint[4]
 };
 
-namespace gpu_graph_detail {
-inline constexpr char kClear[]=R"S(
-    if(i<4u)counter[i]=0u;
-    if(i>=p.info.x)return;
-    values[i]=0xffffffffu;
-)S";
-inline constexpr char kSeed[]=R"S(
-    if(i>=p.info.z)return;
-    uint g=goals[i];
-    if(g<p.info.x)values[g]=0u;
-)S";
-inline constexpr char kCounterReset[]=R"S(
-    if(i<4u)counter[i]=0u;
-)S";
-inline constexpr char kSweep[]=R"S(
-    if(i>=p.info.x)return;
-    uint old=ATOMIC_LOAD(values,i),best=old;
-    for(uint e=first[i];e<first[i+1u];++e){
-        uvec2 ed=edges[e];
-        uint vu=ATOMIC_LOAD(values,ed.x);
-        if(vu==0xffffffffu||ed.y>=0xffffffffu-vu)continue;
-        uint t=vu+ed.y;
-        if(t<best)best=t;
-    }
-    if(best<old){ATOMIC_MIN(values,i,best);ATOMIC_ADD(counter,0u,1u);}
-)S";
-inline constexpr char kNext[]=R"S(
-    if(i>=p.info.x)return;
-    uint v=values[i],nx=0xffffffffu;
-    if(v!=0xffffffffu){
-        for(uint e=first[i];e<first[i+1u];++e){
-            uvec2 ed=edges[e];
-            uint vu=values[ed.x];
-            if(vu==0xffffffffu||ed.y>=0xffffffffu-vu)continue;
-            if(vu+ed.y==v&&ed.x<nx)nx=ed.x;
-        }
-    }
-    next[i]=nx;
-)S";
-inline std::vector<GpuKernelSet::Source> sources(){
-    const std::string params="uvec4 info;";
-    auto both=[&](std::initializer_list<GpuKernelBinding> b,const char* text,uint32_t n){
-        return GpuKernelSet::Source{gpuKernelSource(true,b,params,"",text),gpuKernelSource(false,b,params,"",text),n};
-    };
-    return {
-        both({{"uint","values",false},{"uint","counter",false}},kClear,2),
-        both({{"uint","goals"},{"uint","values",false}},kSeed,2),
-        both({{"uint","first"},{"uvec2","edges"},{"uint","values",false,true},{"uint","counter",false,true}},kSweep,4),
-        both({{"uint","first"},{"uvec2","edges"},{"uint","values"},{"uint","next",false}},kNext,4),
-        both({{"uint","counter",false}},kCounterReset,1)};
-}
-} // namespace gpu_graph_detail
-
 class GpuGraphSearch {
     GpuKernelSet set_;
     enum K {Clear,Seed,Sweep,Next,CounterReset};
@@ -125,7 +72,7 @@ public:
     static bool supported(const gfx::Device& d){return gpuKernelSupported(d,4);}
     bool initialize(gfx::Device& d){
         if(!supported(d))return false;
-        return set_.initialize(d,gpu_graph_detail::sources(),"SPATIUM GPU graph search");
+        return set_.initialize(d,{compute::graph_field::clear(), compute::graph_field::plant(), compute::graph_field::sweep(), compute::graph_field::follow(), compute::flat_query::reset()},"SPATIUM GPU graph search");
     }
     // Clears values and the counter, seeds p.info[2] goals.
     bool encodeInit(gfx::Device& d,const GpuGraphBuffers& b,const GpuGraphParams& p){
@@ -140,7 +87,7 @@ public:
         if(!valid(p)||!sweeps||!gpuBuffersDistinct({b.first,b.edges,b.values,b.counter}))return false;
         using gpu_query_detail::bufferFits;
         if(!bufferFits(d,b.first,(size_t(p.info[0])+1)*4)||(p.info[1]&&!bufferFits(d,b.edges,size_t(p.info[1])*8)))return false;
-        if(!set_.encode(d,CounterReset,{b.counter},&p,sizeof p,4))return false;
+        if(!set_.encodeReset(d,CounterReset,b.counter,4))return false;
         for(uint32_t s=0;s<sweeps;++s)if(!set_.encode(d,Sweep,{b.first,b.edges,b.values,b.counter},&p,sizeof p,p.info[0]))return false;
         return true;
     }

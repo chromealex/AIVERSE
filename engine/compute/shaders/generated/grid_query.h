@@ -418,7 +418,7 @@ R"(void main() {
     memoryBarrierShared();
     barrier();
     if ((i == 0u)) {
-        uint count = atomicOr(query_group_count[0], 0u);
+        uint count = query_group_count[0];
         if ((count > 0u)) {
             uint _e328 = atomicAdd(b_counters[0], count);
             first = ((_e328 + count) - count);

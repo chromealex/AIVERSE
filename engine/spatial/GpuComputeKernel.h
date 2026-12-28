@@ -156,6 +156,11 @@ public:
         d.setComputeUniforms(params,paramBytes);
         const bool ok=d.dispatchChecked(threads);d.endCompute();return ok;
     }
+    // Zeroes the first words of a buffer with the kernel flat_query::reset.
+    bool encodeReset(gfx::Device& d,size_t kernel,gfx::BufferHandle words,uint32_t count){
+        const uint32_t params[4]={count,0,0,0};
+        return encode(d,kernel,{words},params,sizeof params,count);
+    }
     void shutdown(gfx::Device& d){
         if(owner_!=&d)return;
         for(auto& k:kernels_){if(k.valid())d.destroyCompute(k);k={};}
