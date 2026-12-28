@@ -559,30 +559,6 @@ std::unique_ptr<Model> modelFromParts(const std::string& name, const std::vector
     return m;
 }
 
-void generateTangents(std::vector<ModelVertex>& v, const std::vector<uint32_t>& idx, uint32_t first, uint32_t count) {
-    std::vector<float3> tan(v.size()), bit(v.size());
-    for (uint32_t i = first; i + 2 < first + count; i += 3) {
-        const uint32_t a = idx[i], b = idx[i + 1], c = idx[i + 2];
-        const float3 e1 = v[b].pos - v[a].pos, e2 = v[c].pos - v[a].pos;
-        const float du1 = v[b].uv.x - v[a].uv.x, dv1 = v[b].uv.y - v[a].uv.y;
-        const float du2 = v[c].uv.x - v[a].uv.x, dv2 = v[c].uv.y - v[a].uv.y;
-        float d = du1 * dv2 - du2 * dv1;
-        if (std::fabs(d) < 1e-12f) continue;
-        d = 1.0f / d;
-        const float3 t = (e1 * dv2 - e2 * dv1) * d, bt = (e2 * du1 - e1 * du2) * d;
-        for (uint32_t k : {a, b, c}) { tan[k] += t; bit[k] += bt; }
-    }
-    for (uint32_t i = first; i < first + count; ++i) {
-        const uint32_t k = idx[i];
-        const float3 n = v[k].nrm;
-        float3 t = tan[k] - n * dot(n, tan[k]);
-        if (dot(t, t) < 1e-12f) t = std::fabs(n.x) < 0.9f ? cross(n, {1, 0, 0}) : cross(n, {0, 1, 0});
-        t = normalize(t);
-        const float w = dot(cross(n, t), bit[k]) < 0 ? -1.0f : 1.0f;
-        v[k].tangent = {t.x, t.y, t.z, w};
-    }
-}
-
 namespace {
 gfx::PixelFormat gpuFormat(const CompressedImage& c) {
     switch (c.format) {

@@ -1,0 +1,553 @@
+// What the readers of model files make: vertices, triangles, meshes, nodes, materials and movements. exports/render.fdg gives it
+// to the engine, which keeps it as render::Model. Here are also the calculations that several readers share.
+use encoding
+use math
+use texture_pack
+
+// The 60 bytes of render::ModelVertex.
+value struct DraftVertex {
+	x, y, z: f32
+	nx, ny, nz: f32
+	u, v: f32
+	tx, ty, tz, tw: f32
+	colour: int // RGBA, light, red lowest
+	joints: int // four of 8 bits
+	weights: int
+}
+
+// Triangles of one material. The vertices of a part follow one another.
+value struct DraftPart {
+	first_index: int
+	indices: int
+	first_vertex: int
+	vertices: int
+	material: int
+}
+
+struct Mesh {
+	name: str
+	parts: [DraftPart]
+}
+
+struct Node {
+	name: str
+	parent: int
+	mesh: int // or -1
+	at: vec3
+	turn: vec4 // quaternion
+	size: vec3
+}
+
+enum Alpha { Opaque, Mask, Blend } // render::AlphaMode
+
+struct Material {
+	name: str
+	colour: vec4
+	metal: f32
+	rough: f32
+	glow: vec3
+	alpha: Alpha
+	both_sides: bool
+	picture: int // number of the picture, or -1
+	normals: int
+	glow_picture: int
+	uv_at: vec2
+	uv_size: vec2
+}
+
+enum Path { Place, Turn, Size } // render::AnimChannel::Path
+
+struct Channel {
+	node: int
+	path: Path
+	times: [f32]
+	values: [f32]
+}
+
+struct Clip {
+	name: str
+	length: f32
+	channels: [Channel]
+}
+
+struct Draft {
+	vertices: [DraftVertex]
+	indices: [int]
+	meshes: [Mesh]
+	nodes: [Node]
+	materials: [Material]
+	clips: [Clip]
+}
+
+// The engine around a reader. `picture` gives the number of a picture in the model, or -1.
+struct Host {
+	path: str
+	warn: fn(str)
+	picture: fn(str, bool) -> int // true: only this file, false: also by other names next to the model
+	has: fn(str) -> bool // reads a file next to the model, for `text`
+	text: fn() -> str
+}
+
+fn draft() -> Draft {
+	return Draft { vertices: [], indices: [], meshes: [], nodes: [], materials: [], clips: [] }
+}
+
+fn vertex(at, normal: vec3) -> DraftVertex {
+	return DraftVertex { x: at.x, y: at.y, z: at.z, nx: normal.x, ny: normal.y, nz: normal.z, u: 0.0, v: 0.0, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0,
+		colour: -1, joints: 0, weights: 0 }
+}
+
+fn node(name: str, parent, mesh: int) -> Node {
+	return Node { name: name, parent: parent, mesh: mesh, at: vec3(0.0), turn: no_turn(), size: vec3(1.0) }
+}
+
+fn material(name: str) -> Material {
+	return Material { name: name, colour: vec4(1.0), metal: 0.0, rough: 0.8, glow: vec3(0.0), alpha: Alpha.Opaque, both_sides: false,
+		picture: -1, normals: -1, glow_picture: -1, uv_at: vec2(0.0), uv_size: vec2(1.0) }
+}
+
+// The part of what came after `first_index` and `first_vertex`.
+fn part_from(d: Draft, first_index, first_vertex, material: int) -> DraftPart {
+	return DraftPart { first_index: first_index, indices: len(d.indices)-first_index, first_vertex: first_vertex, vertices: len(d.vertices)-first_vertex,
+		material: material }
+}
+
+fn place(v: DraftVertex) -> vec3 {
+	return vec3(v.x, v.y, v.z)
+}
+
+fn normal(v: DraftVertex) -> vec3 {
+	return vec3(v.nx, v.ny, v.nz)
+}
+
+fn set_place(vs: [DraftVertex], i: int, p: vec3) {
+	vs[i].x = p.x
+	vs[i].y = p.y
+	vs[i].z = p.z
+}
+
+fn set_normal(vs: [DraftVertex], i: int, n: vec3) {
+	vs[i].nx = n.x
+	vs[i].ny = n.y
+	vs[i].nz = n.z
+}
+
+// Length 1; upwards if there is no direction.
+fn unit(v: vec3) -> vec3 {
+	let l = sqrt(dot(v, v))
+	return l>0.00000001 ? v*(1.0/l) : vec3(0.0, 1.0, 0.0)
+}
+
+fn face(a, b, c: vec3) -> vec3 {
+	return unit(cross(b-a, c-a))
+}
+
+// From formats whose third axis goes up.
+fn upright(p: vec3) -> vec3 {
+	return vec3(p.x, p.z, -p.y)
+}
+
+fn finite(x: f32) -> bool {
+	return x-x==0.0
+}
+
+// Normals of the vertices of the indices `from` to `to`, larger triangles count more.
+fn smooth(vs: [DraftVertex], indices: [int], from, to: int) {
+	for i in from..to { set_normal(vs, indices[i], vec3(0.0)) }
+	var i = from
+	while i+2<to {
+		let a = indices[i]
+		let b = indices[i+1]
+		let c = indices[i+2]
+		let p = place(vs[a])
+		let n = cross(place(vs[b])-p, place(vs[c])-p)
+		set_normal(vs, a, normal(vs[a])+n)
+		set_normal(vs, b, normal(vs[b])+n)
+		set_normal(vs, c, normal(vs[c])+n)
+		i += 3
+	}
+	for i in from..to { set_normal(vs, indices[i], unit(normal(vs[indices[i]]))) }
+}
+
+// Tangents from the texture coordinates, for pictures with normals.
+fn tangents(vs: [DraftVertex], indices: [int], from, count: int) {
+	let along: [vec3] = array(len(vs), vec3(0.0))
+	let across: [vec3] = array(len(vs), vec3(0.0))
+	var i = from
+	while i+2<from+count {
+		let a = vs[indices[i]]
+		let b = vs[indices[i+1]]
+		let c = vs[indices[i+2]]
+		let e1 = place(b)-place(a)
+		let e2 = place(c)-place(a)
+		let u1 = b.u-a.u
+		let v1 = b.v-a.v
+		let u2 = c.u-a.u
+		let v2 = c.v-a.v
+		let d = u1*v2-u2*v1
+		if !(abs(d)<0.000000000001) {
+			let k = f32(1.0)/d
+			let t = (e1*v2-e2*v1)*k
+			let s = (e2*u1-e1*u2)*k
+			for j in 0..3 {
+				along[indices[i+j]] += t
+				across[indices[i+j]] += s
+			}
+		}
+		i += 3
+	}
+	for j in from..from+count {
+		let k = indices[j]
+		let n = normal(vs[k])
+		var t = along[k]-n*dot(n, along[k])
+		if dot(t, t)<0.000000000001 { t = abs(n.x)<0.9 ? cross(n, vec3(1.0, 0.0, 0.0)) : cross(n, vec3(0.0, 1.0, 0.0)) }
+		t = unit(t)
+		vs[k].tx = t.x
+		vs[k].ty = t.y
+		vs[k].tz = t.z
+		vs[k].tw = dot(cross(n, t), across[k])<0.0 ? -1.0 : 1.0
+	}
+}
+
+// Colours
+
+fn _byte(x: f32) -> long {
+	return long(math.round(min(max(finite(x) ? x : 0.0, 0.0), 1.0)*255.0))
+}
+
+fn colour(r, g, b, a: f32) -> int {
+	unchecked { return int(_byte(r)|_byte(g)<<8|_byte(b)<<16|_byte(a)<<24) }
+}
+
+fn light(v: f32) -> f32 {
+	return texture_pack.to_light(v)
+}
+
+// From the exponent of a highlight.
+fn roughness(shine: f32) -> f32 {
+	return min(max(sqrt(2.0/(max(shine, 0.0)+2.0)), 0.04), 1.0)
+}
+
+// Quaternions and matrices as in engine/render/Math3D.h: the same results to the last bit.
+
+fn no_turn() -> vec4 {
+	return vec4(0.0, 0.0, 0.0, 1.0)
+}
+
+fn turned_by(a, b: vec4) -> vec4 {
+	return vec4(a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y, a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x, a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w,
+		a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z)
+}
+
+fn turn(axis: vec3, angle: f32) -> vec4 {
+	let n = unit(axis)
+	let s: f32 = math.sin(angle*0.5)
+	let c: f32 = math.cos(angle*0.5)
+	return vec4(n.x*s, n.y*s, n.z*s, c)
+}
+
+fn unit_turn(q: vec4) -> vec4 {
+	let l = sqrt(dot(q, q))
+	return l>0.00000001 ? q/l : no_turn()
+}
+
+fn between(a, b: vec4, t: f32) -> vec4 {
+	var to = b
+	var d = dot(a, b)
+	if d<0.0 {
+		to = -b
+		d = -d
+	}
+	if d>0.9995 { return unit_turn(a+(to-a)*t) }
+	let angle = math.acos(d)
+	let s: f32 = math.sin(angle)
+	let wa: f32 = math.sin((1.0-t)*angle)/s
+	let wb: f32 = math.sin(t*angle)/s
+	return a*wa+to*wb
+}
+
+fn same() -> mat4 {
+	return mat4(1.0)
+}
+
+fn moved(by: vec3) -> mat4 {
+	var m = mat4(1.0)
+	m[3] = vec4(by, 1.0)
+	return m
+}
+
+fn sized(by: vec3) -> mat4 {
+	return mat4(vec4(by.x, 0.0, 0.0, 0.0), vec4(0.0, by.y, 0.0, 0.0), vec4(0.0, 0.0, by.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+}
+
+fn point(m: mat4, p: vec3) -> vec3 {
+	return (m*vec4(p, 1.0)).xyz
+}
+
+fn direction(m: mat4, v: vec3) -> vec3 {
+	return (m*vec4(v, 0.0)).xyz
+}
+
+// The determinant of the first three rows and columns: below 0 if it mirrors.
+fn volume(m: mat4) -> f32 {
+	return m[0].x*(m[1].y*m[2].z-m[2].y*m[1].z)-m[1].x*(m[0].y*m[2].z-m[2].y*m[0].z)+m[2].x*(m[0].y*m[1].z-m[1].y*m[0].z)
+}
+
+// `same()` if there is none.
+fn inverse(m: mat4) -> mat4 {
+	let a = m[0]
+	let b = m[1]
+	let c = m[2]
+	let d = m[3]
+	let i0 = b.y*c.z*d.w-b.y*c.w*d.z-c.y*b.z*d.w+c.y*b.w*d.z+d.y*b.z*c.w-d.y*b.w*c.z
+	let i4 = -b.x*c.z*d.w+b.x*c.w*d.z+c.x*b.z*d.w-c.x*b.w*d.z-d.x*b.z*c.w+d.x*b.w*c.z
+	let i8 = b.x*c.y*d.w-b.x*c.w*d.y-c.x*b.y*d.w+c.x*b.w*d.y+d.x*b.y*c.w-d.x*b.w*c.y
+	let i12 = -b.x*c.y*d.z+b.x*c.z*d.y+c.x*b.y*d.z-c.x*b.z*d.y-d.x*b.y*c.z+d.x*b.z*c.y
+	let i1 = -a.y*c.z*d.w+a.y*c.w*d.z+c.y*a.z*d.w-c.y*a.w*d.z-d.y*a.z*c.w+d.y*a.w*c.z
+	let i5 = a.x*c.z*d.w-a.x*c.w*d.z-c.x*a.z*d.w+c.x*a.w*d.z+d.x*a.z*c.w-d.x*a.w*c.z
+	let i9 = -a.x*c.y*d.w+a.x*c.w*d.y+c.x*a.y*d.w-c.x*a.w*d.y-d.x*a.y*c.w+d.x*a.w*c.y
+	let i13 = a.x*c.y*d.z-a.x*c.z*d.y-c.x*a.y*d.z+c.x*a.z*d.y+d.x*a.y*c.z-d.x*a.z*c.y
+	let i2 = a.y*b.z*d.w-a.y*b.w*d.z-b.y*a.z*d.w+b.y*a.w*d.z+d.y*a.z*b.w-d.y*a.w*b.z
+	let i6 = -a.x*b.z*d.w+a.x*b.w*d.z+b.x*a.z*d.w-b.x*a.w*d.z-d.x*a.z*b.w+d.x*a.w*b.z
+	let i10 = a.x*b.y*d.w-a.x*b.w*d.y-b.x*a.y*d.w+b.x*a.w*d.y+d.x*a.y*b.w-d.x*a.w*b.y
+	let i14 = -a.x*b.y*d.z+a.x*b.z*d.y+b.x*a.y*d.z-b.x*a.z*d.y-d.x*a.y*b.z+d.x*a.z*b.y
+	let i3 = -a.y*b.z*c.w+a.y*b.w*c.z+b.y*a.z*c.w-b.y*a.w*c.z-c.y*a.z*b.w+c.y*a.w*b.z
+	let i7 = a.x*b.z*c.w-a.x*b.w*c.z-b.x*a.z*c.w+b.x*a.w*c.z+c.x*a.z*b.w-c.x*a.w*b.z
+	let i11 = -a.x*b.y*c.w+a.x*b.w*c.y+b.x*a.y*c.w-b.x*a.w*c.y-c.x*a.y*b.w+c.x*a.w*b.y
+	let i15 = a.x*b.y*c.z-a.x*b.z*c.y-b.x*a.y*c.z+b.x*a.z*c.y+c.x*a.y*b.z-c.x*a.z*b.y
+	let d0 = a.x*i0+a.y*i4+a.z*i8+a.w*i12
+	if abs(d0)<0.000000000001 { return same() }
+	let k = f32(1.0)/d0
+	return mat4(vec4(i0, i1, i2, i3)*k, vec4(i4, i5, i6, i7)*k, vec4(i8, i9, i10, i11)*k, vec4(i12, i13, i14, i15)*k)
+}
+
+// For normals of what `m` moves.
+fn for_normals(m: mat4) -> mat4 {
+	let i = inverse(m)
+	return mat4(vec4(i[0].x, i[1].x, i[2].x, 0.0), vec4(i[0].y, i[1].y, i[2].y, 0.0), vec4(i[0].z, i[1].z, i[2].z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+}
+
+// Names
+
+// The place of the last / or \, or -1.
+fn _slash(path: str) -> int {
+	var i = len(path)-1
+	while i>=0&&path[i]!='/'&&path[i]!='\\' { i-- }
+	return i
+}
+
+fn folder(path: str) -> str {
+	return path[..(_slash(path)+1)]
+}
+
+// The name of a file without its folder and what is behind the last dot.
+fn stem(path: str) -> str {
+	let name = path[(_slash(path)+1)..]
+	var i = len(name)-1
+	while i>=0&&name[i]!='.' { i-- }
+	return i<0 ? name : name[..i]
+}
+
+// Reads numbers and text of a file with bytes. Every reader checks its end.
+struct Bytes {
+	data: str
+	at: int
+	end: int
+}
+
+fn bytes(data: str, from, to: int) -> Bytes {
+	return Bytes { data: data, at: from, end: min(to, len(data)) }
+}
+
+const _SHORT = "unexpected end of file"
+
+fn left(b: Bytes) -> int {
+	return max(0, b.end-b.at)
+}
+
+fn need(b: Bytes, n: long) -> ! {
+	if n>left(b) { fail(_SHORT) }
+}
+
+fn skip(b: Bytes, n: int) -> ! {
+	need(b, n)?
+	b.at += n
+}
+
+fn u8_of(b: Bytes) -> int! {
+	if b.at>=b.end { fail(_SHORT) }
+	b.at++
+	return b.data[b.at-1]
+}
+
+fn u16_of(b: Bytes) -> int! {
+	need(b, 2)?
+	let i = b.at
+	b.at += 2
+	return b.data[i]|b.data[i+1]<<8
+}
+
+fn i16_of(b: Bytes) -> int! {
+	let v = u16_of(b)?
+	return v>=32768 ? v-65536 : v
+}
+
+fn u32_of(b: Bytes) -> long! {
+	need(b, 4)?
+	let i = b.at
+	b.at += 4
+	return long(b.data[i]|b.data[i+1]<<8|b.data[i+2]<<16)|long(b.data[i+3])<<24
+}
+
+fn f32_of(b: Bytes) -> f32! {
+	return f32(encoding.f32_from_bits(u64(u32_of(b)?)))
+}
+
+fn vec3_of(b: Bytes) -> vec3! {
+	let x: f32 = f32_of(b)?
+	let y: f32 = f32_of(b)?
+	let z: f32 = f32_of(b)?
+	return vec3(x, y, z)
+}
+
+// Text up to a zero byte.
+fn text_of(b: Bytes) -> str! {
+	var i = b.at
+	while i<b.end&&b.data[i]!=0 { i++ }
+	if i>=b.end { fail("unterminated string") }
+	let s = b.data[b.at..i]
+	b.at = i+1
+	return s
+}
+
+// Numbers in text
+
+// The words of a line.
+fn words(s: str) -> [str] {
+	let out: [str] = []
+	var i = 0
+	while i<len(s) {
+		while i<len(s)&&is_space(s[i]) { i++ }
+		let from = i
+		while i<len(s)&&!is_space(s[i]) { i++ }
+		if i>from { push(out, s[from..i]) }
+	}
+	return out
+}
+
+// What strtod reads besides numbers.
+fn special(word: str) -> f64? {
+	let small = lower(word)
+	let down = starts_with(small, "-")
+	let rest = down||starts_with(small, "+") ? small[1..] : small
+	if starts_with(rest, "nan") { return 0.0/0.0 }
+	if starts_with(rest, "inf") { return down ? -math.INF : math.INF }
+	return none
+}
+
+fn is_space(c: int) -> bool {
+	return c==' '||c>=9&&c<=13
+}
+
+struct Text {
+	data: str
+	at: int
+	value: f64
+}
+
+fn text(data: str, at: int) -> Text {
+	return Text { data: data, at: at, value: 0.0 }
+}
+
+let _TENS: [f64] = [1.0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22]
+
+// Reads a decimal number at t.at to t.value, as strtod does; false if there is none, and then t.at stays.
+fn number(t: Text) -> bool {
+	let s = t.data
+	let n = len(s)
+	let from = t.at
+	var i = from
+	let negative = i<n&&s[i]=='-'
+	if i<n&&(s[i]=='-'||s[i]=='+') { i++ }
+	var digits = 0 // without zeros in front
+	var seen = false
+	var mantissa = long(0)
+	var power = 0
+	var dot = false
+	while i<n {
+		let c = s[i]
+		if c>='0'&&c<='9' {
+			seen = true
+			if digits>0||c!='0' { digits++ }
+			if digits<=18 {
+				mantissa = mantissa*10+(c-'0')
+				if dot { power-- }
+			} else if !dot {
+				power++
+			}
+		} else if c=='.'&&!dot {
+			dot = true
+		} else {
+			break
+		}
+		i++
+	}
+	if !seen { return false }
+	if i<n&&(s[i]=='e'||s[i]=='E') {
+		var j = i+1
+		let down = j<n&&s[j]=='-'
+		if j<n&&(s[j]=='-'||s[j]=='+') { j++ }
+		if j<n&&s[j]>='0'&&s[j]<='9' {
+			var e = 0
+			while j<n&&s[j]>='0'&&s[j]<='9' {
+				e = min(e*10+s[j]-'0', 100000)
+				j++
+			}
+			power += down ? -e : e
+			i = j
+		}
+	}
+	t.at = i
+	var v = f64(0.0)
+	if mantissa==0 {
+	} else if digits<=15&&power>=-22&&power<=22 {
+		v = power<0 ? f64(mantissa)/_TENS[-power] : f64(mantissa)*_TENS[power]
+	} else {
+		let part = s[from..i]
+		if is_f64(part) { v = f64(part) } else { v = power>0 ? math.INF : 0.0 }
+		v = abs(v)
+	}
+	t.value = negative ? -v : v
+	return true
+}
+
+fn no_host(path: str) -> Host {
+	return Host { path: path, warn: s => _nothing(s), picture: (s, only) => -1, has: s => false, text: () => "" }
+}
+
+fn _nothing(s: str) {}
+
+test "numbers in text" {
+	let t = text("12.5 -3e2x .5 1e999 -", 0)
+	assert number(t)&&t.value==12.5&&t.at==4
+	t.at = 5
+	assert number(t)&&t.value==-300.0&&t.at==9
+	t.at = 11
+	assert number(t)&&t.value==0.5
+	t.at = 14
+	assert number(t)&&t.value==math.INF
+	t.at = 20
+	assert !number(t)&&t.at==20
+	let long_one = text("0.1234567890123456789", 0)
+	assert number(long_one)&&long_one.value==0.1234567890123456789
+}
+
+test "names and turns" {
+	assert folder("a/b\\c.x")=="a/b\\"&&stem("a/b.c/d.e.f")=="d.e"&&stem("x")=="x"&&folder("x")==""
+	let q = turn(vec3(0.0, 0.0, 2.0), 1.0)
+	assert abs(dot(q, q)-1.0)<0.00001
+	let m = inverse(moved(vec3(1.0, 2.0, 3.0)))
+	assert point(m, vec3(1.0, 2.0, 3.0)).x==0.0
+	assert volume(sized(vec3(-1.0, 2.0, 1.0)))==-2.0
+	assert colour(1.0, 0.0, 0.0, 1.0)==unchecked(int(long(0xff0000ff)))
+}

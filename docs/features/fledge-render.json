@@ -4,6 +4,7 @@
   "owner": "render",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agent-handoffs/fledge-render-models.md",
     "docs/agent-handoffs/fledge-render-textures.md",
     "docs/features/fledge-engine.json",
     "docs/features/fledge-render.json",
@@ -14,6 +15,11 @@
     "engine/fledge/generated/VERSION",
     "engine/fledge/generated/nemi_fdg.c",
     "engine/fledge/generated/nemi_fdg.h",
+    "engine/fledge/model_3ds.fdg",
+    "engine/fledge/model_draft.fdg",
+    "engine/fledge/model_obj.fdg",
+    "engine/fledge/model_ply.fdg",
+    "engine/fledge/model_stl.fdg",
     "engine/fledge/texture_blocks.fdg",
     "engine/fledge/texture_blp.fdg",
     "engine/fledge/texture_files.fdg",
@@ -22,6 +28,11 @@
     "engine/render/ImageDds.cpp",
     "engine/render/Model.cpp",
     "engine/render/Model.h",
+    "engine/render/Model3ds.cpp",
+    "engine/render/ModelFiles.cpp",
+    "engine/render/ModelInterchange.h",
+    "engine/render/ModelObj.cpp",
+    "engine/render/ModelPly.cpp",
     "engine/render/TextureBcEncode.h",
     "engine/render/TextureBcGpu.h",
     "engine/render/TextureCodec.cpp",
@@ -29,7 +40,10 @@
     "engine/render/neural/NeuralSurface.cpp",
     "examples/world/building-caverns-web/CMakeLists.txt",
     "platform/cmake/fledge/render.cmake",
+    "skills/visuals/nemi-splats/SKILL.md",
     "skills/workflow/nemi-warcraft3-import/SKILL.md",
+    "tests/fledge/model_digest.h",
+    "tests/fledge/model_files.cpp",
     "tests/fledge/texture_files.cpp",
     "tests/fledge/texture_pack.cpp",
     "tests/render/dds_layers.cpp",
@@ -45,7 +59,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Textures in blocks, KTX2, DDS and BLP files and the BC packer in Fledge (engine/fledge/texture_*.fdg) behind TextureCodec.h, DdsTexture.h and TextureBcEncode.h.",
+      "note": "Textures in blocks, KTX2, DDS and BLP files and the BC packer in Fledge (engine/fledge/texture_*.fdg) behind TextureCodec.h, DdsTexture.h and TextureBcEncode.h. Readers of OBJ, PLY, STL and 3DS (engine/fledge/model_*.fdg) behind the functions of Model.h.",
       "evidence": []
     },
     "architecture": {
@@ -115,12 +129,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/texture_files.cpp and texture_pack.cpp hold results of the C++ before; tests/render/ktx2_layers.cpp, dds_layers.cpp and texture_asset.cpp.",
+      "note": "tests/fledge/texture_files.cpp and texture_pack.cpp hold results of the C++ before; tests/render/ktx2_layers.cpp, dds_layers.cpp and texture_asset.cpp. tests/fledge/model_files.cpp holds the result of the C++ readers for 12000 files.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/fledge-render-textures.md",
+      "note": "docs/agent-handoffs/fledge-render-textures.md, fledge-render-models.md",
       "evidence": []
     },
     "documentation": {
