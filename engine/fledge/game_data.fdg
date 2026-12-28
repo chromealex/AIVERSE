@@ -568,7 +568,7 @@ fn indented(at: Node, step: int) -> str {
 // ---- one document of several files
 
 // "a/./b//../c" -> "a/c". The empty path is the folder that the program reads from.
-fn _clean(path: str) -> str {
+fn clean(path: str) -> str {
 	if path=="" { return "" }
 	let rooted = path[0]=='/'
 	let kept: [str] = []
@@ -589,7 +589,7 @@ fn _clean(path: str) -> str {
 }
 
 // Of "a/b" it is "a/", and nothing of "b".
-fn _folder(path: str) -> str {
+fn folder_of(path: str) -> str {
 	var end = len(path)
 	while end>0&&path[end-1]!='/' { end-- }
 	return path[0..end]
@@ -609,7 +609,7 @@ fn _inside(path, root: str) -> bool {
 fn _joined(from, included, root: str) -> str! {
 	let drive = len(included)>1&&included[1]==':'
 	if included==""||included[0]=='/'||drive { fail(from+": include '"+included+"' must be a relative path") }
-	let path = _clean(_folder(from)+included)
+	let path = clean(folder_of(from)+included)
 	if !_inside(path, root) { fail(from+": include '"+included+"' points outside the game folder") }
 	return path
 }
@@ -630,11 +630,11 @@ fn _included(path: str, doc: Node) -> [str]! {
 // The other files that this one asks for, without those that `compose` will refuse. Without a path: `first` as `compose`
 // asks for it.
 fn wanted(path, text, first: str) -> [str] {
-	if path=="" { return [_clean(first)] }
+	if path=="" { return [clean(first)] }
 	let out: [str] = []
 	if let doc = parse(text) {
 		for file in _included(path, doc)??[] {
-			if let full = _joined(path, file, _clean(_folder(first))) { push(out, full) }
+			if let full = _joined(path, file, clean(folder_of(first))) { push(out, full) }
 		}
 	}
 	return out
@@ -720,9 +720,9 @@ fn _add(c: Composed, path: str) -> ! {
 
 // The first file with its includes. `texts` are those of `paths`; a file that is not there was not found.
 fn compose(first: str, paths, texts: [str]) -> Composed! {
-	let c = Composed { doc: new_object(), files: [], places: {}, includes: {}, texts: {}, root: _clean(_folder(first)), open: [] }
+	let c = Composed { doc: new_object(), files: [], places: {}, includes: {}, texts: {}, root: clean(folder_of(first)), open: [] }
 	for i in 0..len(paths) { c.texts[paths[i]] = texts[i] }
-	_add(c, _clean(first))?
+	_add(c, clean(first))?
 	return c
 }
 
@@ -876,5 +876,5 @@ test "includes come together and go back" {
 	assert write(resolve(c.doc)?)=="{\"types\":{\"y\":{\"hp\":1,\"speed\":2}}}"
 	let parts = split_up(c.doc, origin_of(c), 2)?
 	assert write(parts[0])==first&&write(parts[1])==second
-	assert _clean("a/./b//../c")=="a/c"&&_clean("../x/..")==".."&&!_inside("../x", "")
+	assert clean("a/./b//../c")=="a/c"&&clean("../x/..")==".."&&!_inside("../x", "")
 }

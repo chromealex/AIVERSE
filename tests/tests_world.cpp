@@ -2378,9 +2378,9 @@ TEST(atlas_build_resize_fixes_preserve_rules_and_fit) {
     CHECK(after.stats.excluded.size() == 1);
 }
 
-#include "tools/nemibuild/UiSpriteSheets.h"
+#include "apps/editor/fledge/BuildFiles.h"
 TEST(ui_spritesheet_build_protection) {
-    const auto paths = build::uiSpriteSheetImages(R"css(
+    const auto paths = fledge::spriteSheetImages(R"css(
         /* @spritesheet ignored { src: bad.png; } */
         @spritesheet cards { src: art/cards.png; blue: 0px 0px 520px 756px; }
         @spritesheet buttons { src: url('../shared/buttons.png'); normal: 0 0 10 20; }

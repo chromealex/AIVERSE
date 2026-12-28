@@ -2,6 +2,8 @@
 // engine/pack/Pack.h describes the bytes. The host reads and writes files, compresses and encrypts; nothing here trusts what
 // was read: what does not fit is refused with a reason.
 
+use globs
+
 const HEAD = 64
 const ENTRY = 40
 const CHUNK_HEAD = 32
@@ -77,36 +79,9 @@ fn plain_path(path: str) -> str {
 	return join(filter(split(replace(path, "\\", "/"), "/"), p => p!=""&&p!="."), "/")
 }
 
-// `*` is any text, `?` any byte.
-fn matches(pattern, text: str) -> bool {
-	var p = 0
-	var t = 0
-	var star = -1
-	var mark = 0
-	while t<len(text) {
-		let c = p<len(pattern) ? pattern[p] : -1
-		if c=='?'||c==text[t]&&c!='*' {
-			p++
-			t++
-		} else if c=='*' {
-			star = p
-			p++
-			mark = t
-		} else if star>=0 {
-			p = star+1
-			mark++
-			t = mark
-		} else {
-			return false
-		}
-	}
-	while p<len(pattern)&&pattern[p]=='*' { p++ }
-	return p==len(pattern)
-}
-
 fn _first_match(patterns: [str], path: str) -> int {
 	for i in 0..len(patterns) {
-		if matches(patterns[i], path) { return i }
+		if globs.matches(patterns[i], path) { return i }
 	}
 	return -1
 }
@@ -147,7 +122,7 @@ fn ignored(patterns: [str], path: str, folder: bool) -> bool {
 		let only_folders = ends_with(p, "/")
 		if only_folders&&!folder { continue }
 		let q = only_folders ? p[..len(p)-1] : p
-		if matches(q, contains(q, "/") ? path : name) { return true }
+		if globs.matches(q, contains(q, "/") ? path : name) { return true }
 	}
 	return false
 }

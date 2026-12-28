@@ -39,8 +39,9 @@ def build(out):
         shutil.copyfile(textures[thickness], out/"thickness.png")
         shutil.copyfile(textures[leaf["normalTexture"]["index"]], out/"normal.png")
         (tmp/"leaf.json").write_text(json.dumps(sss))
+        subprocess.run(["bash",ROOT/"tools/fledge/object.sh",tmp/"nemi_fdg.o"],check=True)
         subprocess.run(["c++","-std=c++20","-I",ROOT,HERE/"export.cpp",
-                        ROOT/"engine/data/Json.cpp",ROOT/"engine/core/Fixed.cpp",
+                        ROOT/"engine/data/Json.cpp",ROOT/"engine/core/Fixed.cpp",tmp/"nemi_fdg.o",
                         "-o",tmp/"export"],check=True)
         subprocess.run([tmp/"export", tmp/"leaf.json", out/"leaf.frag"], check=True)
     for name in ("index.html","viewer.js"):

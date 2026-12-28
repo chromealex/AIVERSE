@@ -82,9 +82,12 @@ class Notices(unittest.TestCase):
 
     def test_native_plugin_and_asset_collection(self):
         exe = self.work / 'notices-test'
+        fledge = self.work / 'nemi_editor_fdg.o'
+        run('bash', str(ROOT / 'tools/fledge/object.sh'), str(fledge), 'editor')
         run(os.environ.get('CXX', 'c++'), '-std=c++20', '-Wall', '-Wextra', '-I', str(ROOT),
             str(ROOT / 'tests/notices/plugin_test.cpp'), str(ROOT / 'tools/nemibuild/Plugins.cpp'),
-            str(ROOT / 'engine/platform/PluginJson.cpp'), str(ROOT / 'engine/platform/Plugins.cpp'), '-o', str(exe))
+            str(ROOT / 'engine/platform/PluginJson.cpp'), str(ROOT / 'engine/platform/Plugins.cpp'),
+            str(ROOT / 'apps/editor/fledge/BuildPlugins.cpp'), str(ROOT / 'apps/editor/fledge/BuildFiles.cpp'), str(fledge), '-o', str(exe))
         run(str(exe), str(ROOT), str(self.work / 'project'))
 
     def test_desktop_and_apple_bundle_rebuild(self):
