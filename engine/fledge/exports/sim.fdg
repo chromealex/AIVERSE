@@ -21,6 +21,7 @@ use soft_body
 use soft_ground
 use space
 use splinters
+use tornado
 use traffic
 use vehicle
 use volume
@@ -522,8 +523,77 @@ fn _liquid[T: real.Real](setup: [T], counts: [int], numbers, place, speed: [T], 
 	for i in 0..len(bodies)/winds.BODY { winds.load(out, 9*i, bodies, winds.BODY*i, winds.point(air, 3*i), winds.point(pulls, 3*i)) }
 }
 
-@export(nemi_fdg_wind_carry) fn wind_carry(things, bodies, air, pulls: [real.Fix], seconds: real.Fix) { winds.carry(things, bodies, air, pulls, seconds) }
-@export(nemi_fdg_wind_carry_float) fn wind_carry_float(things, bodies, air, pulls: [real.Float], seconds: real.Float) { winds.carry(things, bodies, air, pulls, seconds) }
+// Tornadoes: tornado.fdg for PhysisTornado.h and PhysisTornadoNature.h.
+@export(nemi_fdg_tornado_envelope) fn tornado_envelope(age, lasts, ramp: long, zero: real.Fix) -> real.Fix = tornado.envelope(age, lasts, ramp, zero)
+@export(nemi_fdg_tornado_envelope_float) fn tornado_envelope_float(age, lasts, ramp: long, zero: real.Float) -> real.Float = tornado.envelope(age, lasts, ramp, zero)
+
+@export(nemi_fdg_tornado_probes) fn tornado_probes(storm, out: [real.Fix]) { tornado.probes(storm, out) }
+@export(nemi_fdg_tornado_probes_float) fn tornado_probes_float(storm, out: [real.Float]) { tornado.probes(storm, out) }
+
+@export(nemi_fdg_tornado_blow) fn tornado_blow(storm, track, nature: [real.Fix], ticks: [u32], marks: [u8], deep: [real.Fix], envelope: real.Fix) { tornado.blow(storm, track, nature, ticks, marks, deep, envelope) }
+@export(nemi_fdg_tornado_blow_float) fn tornado_blow_float(storm, track, nature: [real.Float], ticks: [u32], marks: [u8], deep: [real.Float], envelope: real.Float) { tornado.blow(storm, track, nature, ticks, marks, deep, envelope) }
+
+@export(nemi_fdg_tornado_window) fn tornado_window(storm: [real.Fix], radius: real.Fix, grid, out: [int]) { tornado.window(storm, radius, grid, out) }
+@export(nemi_fdg_tornado_window_float) fn tornado_window_float(storm: [real.Float], radius: real.Float, grid, out: [int]) { tornado.window(storm, radius, grid, out) }
+
+@export(nemi_fdg_tornado_circle) fn tornado_circle(place: [real.Fix], radius: real.Fix, side: int, box: [int], live: [u8]) { tornado.circle(place, radius, side, box, live) }
+@export(nemi_fdg_tornado_circle_float) fn tornado_circle_float(place: [real.Float], radius: real.Float, side: int, box: [int], live: [u8]) { tornado.circle(place, radius, side, box, live) }
+
+@export(nemi_fdg_tornado_fire) fn tornado_fire(storm, track, nature: [real.Fix], marks: [u8], dice: [u64], side: int, box: [int], cells: [real.Fix], live: [u8]) -> int = tornado.fire(storm, track, nature, marks, dice, side, box, cells, live)
+@export(nemi_fdg_tornado_fire_float) fn tornado_fire_float(storm, track, nature: [real.Float], marks: [u8], dice: [u64], side: int, box: [int], cells: [real.Float], live: [u8]) -> int = tornado.fire(storm, track, nature, marks, dice, side, box, cells, live)
+
+@export(nemi_fdg_tornado_room) fn tornado_room(storm: [real.Fix], side: int) -> int = tornado.room(storm, side)
+@export(nemi_fdg_tornado_room_float) fn tornado_room_float(storm: [real.Float], side: int) -> int = tornado.room(storm, side)
+
+@export(nemi_fdg_tornado_scour) fn tornado_scour(storm, track, nature: [real.Fix], marks: [u8], side: int, at: [int], deep: [real.Fix], counts, grid, box: [int], water: [real.Fix], live: [u8]) -> int = tornado.scour(storm, track, nature, marks, side, tornado.Ground { at, deep, many: counts }, grid, box, water, live)
+@export(nemi_fdg_tornado_scour_float) fn tornado_scour_float(storm, track, nature: [real.Float], marks: [u8], side: int, at: [int], deep: [real.Float], counts, grid, box: [int], water: [real.Float], live: [u8]) -> int = tornado.scour(storm, track, nature, marks, side, tornado.Ground { at, deep, many: counts }, grid, box, water, live)
+
+@export(nemi_fdg_tornado_ground) fn tornado_ground(at: [int], x, z: int) -> int = tornado.find(at, x, z)
+
+@export(nemi_fdg_tornado_embers) fn tornado_embers(storm, track, nature: [real.Fix], dice: [u64], most, lasts, owner, age: long, names: [u32], list: [real.Fix], words: [u32], many, mine: int) -> int = tornado.embers(storm, track, nature, dice, most, lasts, owner, age, names, list, words, many, mine)
+@export(nemi_fdg_tornado_embers_float) fn tornado_embers_float(storm, track, nature: [real.Float], dice: [u64], most, lasts, owner, age: long, names: [u32], list: [real.Float], words: [u32], many, mine: int) -> int = tornado.embers(storm, track, nature, dice, most, lasts, owner, age, names, list, words, many, mine)
+
+@export(nemi_fdg_tornado_debris) fn tornado_debris(storm, track: [real.Fix], dice: [u64], most, lasts, owner, age: long, names: [u32], list: [real.Fix], words: [u32], many, mine: int) -> int = tornado.debris(storm, track, dice, most, lasts, owner, age, names, list, words, many, mine)
+@export(nemi_fdg_tornado_debris_float) fn tornado_debris_float(storm, track: [real.Float], dice: [u64], most, lasts, owner, age: long, names: [u32], list: [real.Float], words: [u32], many, mine: int) -> int = tornado.debris(storm, track, dice, most, lasts, owner, age, names, list, words, many, mine)
+
+@export(nemi_fdg_tornado_raise) fn tornado_raise(list: [real.Fix], step, from: int, ground: [real.Fix], up: real.Fix) { tornado.raise(list, step, from, ground, up) }
+@export(nemi_fdg_tornado_raise_float) fn tornado_raise_float(list: [real.Float], step, from: int, ground: [real.Float], up: real.Float) { tornado.raise(list, step, from, ground, up) }
+
+@export(nemi_fdg_tornado_launch) fn tornado_launch(list: [real.Fix], step, from: int, wind: [real.Fix], up: real.Fix) { tornado.launch(list, step, from, wind, up) }
+@export(nemi_fdg_tornado_launch_float) fn tornado_launch_float(list: [real.Float], step, from: int, wind: [real.Float], up: real.Float) { tornado.launch(list, step, from, wind, up) }
+
+@export(nemi_fdg_tornado_fly) fn tornado_fly(list: [real.Fix], words: [u32], wind, pull: [real.Fix], dt: real.Fix) { tornado.fly(list, words, wind, pull, dt) }
+@export(nemi_fdg_tornado_fly_float) fn tornado_fly_float(list: [real.Float], words: [u32], wind, pull: [real.Float], dt: real.Float) { tornado.fly(list, words, wind, pull, dt) }
+
+@export(nemi_fdg_tornado_fly_embers) fn tornado_fly_embers(list, wind, pull: [real.Fix], dt: real.Fix) { tornado.fly_embers(list, wind, pull, dt) }
+@export(nemi_fdg_tornado_fly_embers_float) fn tornado_fly_embers_float(list, wind, pull: [real.Float], dt: real.Float) { tornado.fly_embers(list, wind, pull, dt) }
+
+@export(nemi_fdg_tornado_settle) fn tornado_settle(list: [real.Fix], words: [u32], wind, ground: [real.Fix]) -> int = tornado.settle(list, words, wind, ground)
+@export(nemi_fdg_tornado_settle_float) fn tornado_settle_float(list: [real.Float], words: [u32], wind, ground: [real.Float]) -> int = tornado.settle(list, words, wind, ground)
+
+@export(nemi_fdg_tornado_glow) fn tornado_glow(list: [real.Fix], words: [u32], ground: [real.Fix]) -> int = tornado.glow(list, words, ground)
+@export(nemi_fdg_tornado_glow_float) fn tornado_glow_float(list: [real.Float], words: [u32], ground: [real.Float]) -> int = tornado.glow(list, words, ground)
+
+@export(nemi_fdg_tornado_catches) fn tornado_catches(nature: [real.Fix], dice: [u64], cell: [real.Fix], deep: real.Fix) -> bool = tornado.catches(nature, dice, cell, deep)
+@export(nemi_fdg_tornado_catches_float) fn tornado_catches_float(nature: [real.Float], dice: [u64], cell: [real.Float], deep: real.Float) -> bool = tornado.catches(nature, dice, cell, deep)
+
+@export(nemi_fdg_tornado_harm_far) fn tornado_harm_far(storm, track, nature: [real.Fix]) -> real.Fix = tornado.harm_far(storm, track, nature)
+@export(nemi_fdg_tornado_harm_far_float) fn tornado_harm_far_float(storm, track, nature: [real.Float]) -> real.Float = tornado.harm_far(storm, track, nature)
+
+@export(nemi_fdg_tornado_harm) fn tornado_harm(storm, track, nature, places, out: [real.Fix]) { tornado.harm(storm, track, nature, places, out) }
+@export(nemi_fdg_tornado_harm_float) fn tornado_harm_float(storm, track, nature, places, out: [real.Float]) { tornado.harm(storm, track, nature, places, out) }
+
+@export(nemi_fdg_tornado_move) fn tornado_move(storm, track: [real.Fix], dice: [u64], mode: int, loops: bool, next: [u32], way: [real.Fix], grid: [int]) { tornado.move(storm, track, dice, mode, loops, next, way, grid) }
+@export(nemi_fdg_tornado_move_float) fn tornado_move_float(storm, track: [real.Float], dice: [u64], mode: int, loops: bool, next: [u32], way: [real.Float], grid: [int]) { tornado.move(storm, track, dice, mode, loops, next, way, grid) }
+
+@export(nemi_fdg_tornado_lift) fn tornado_lift(things: [real.Fix], words: [u32], places, wind: [real.Fix]) { tornado.lift(things, words, places, wind) }
+@export(nemi_fdg_tornado_lift_float) fn tornado_lift_float(things: [real.Float], words: [u32], places, wind: [real.Float]) { tornado.lift(things, words, places, wind) }
+
+@export(nemi_fdg_tornado_carry) fn tornado_carry(things, places, wind, pull: [real.Fix], dt: real.Fix) { tornado.carry(things, places, wind, pull, dt) }
+@export(nemi_fdg_tornado_carry_float) fn tornado_carry_float(things, places, wind, pull: [real.Float], dt: real.Float) { tornado.carry(things, places, wind, pull, dt) }
+
+@export(nemi_fdg_tornado_drop) fn tornado_drop(things: [real.Fix], words: [u32], places, ground: [real.Fix]) -> int = tornado.drop(things, words, places, ground)
+@export(nemi_fdg_tornado_drop_float) fn tornado_drop_float(things: [real.Float], words: [u32], places, ground: [real.Float]) -> int = tornado.drop(things, words, places, ground)
 
 // Weather and lightning: weather.fdg and lightning.fdg for PhysisWeather.h and PhysisLightning.h.
 @export(nemi_fdg_air_power) fn air_power(x, p: real.Fix) -> real.Fix = weather.power(x, p)

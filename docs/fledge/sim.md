@@ -21,6 +21,7 @@ Code: `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `dest
 | PHYSIS: fire, floods, quakes | `disasters.fdg` | the tick in `PhysisDisasters.h` |
 | PHYSIS: wind, storms, gravity, loads on bodies | `winds.fdg` | `PhysisWind.h`, `PhysisStorm.h`, `PhysisGravity.h`, `PhysisForces.h` |
 | PHYSIS: airs, banks of rain, fog and dust, lightning | `weather.fdg`, `lightning.fdg` | `PhysisWeather.h`, `PhysisLightning.h` |
+| PHYSIS: tornadoes, fire whirls, waterspouts, debris, embers, scoured ground | `tornado.fdg` | the rules in `PhysisTornado.h`, `PhysisTornadoNature.h` |
 | Vehicles: wheels with gears, tyres and springs, tracks, hovercraft, aircraft | `vehicle.fdg` | the steps in `VehicleControllers.h` |
 | SYNAPSE: the kernels of neural networks | `neural.fdg` | `NeuralOps.h`, `NeuralQuant.h` |
 | SYNAPSE: ONNX files and plans | `neural_model.fdg`, `neural_onnx.fdg`, `neural_plan.fdg` | `OnnxReader.cpp`, the planner of `NeuralSession.cpp` |
@@ -52,6 +53,7 @@ Linux, x64, Release, GCC. New code is built for the plain x64 (SSE2); the old co
 | Loads of a building of 4000 chunks | 1.46 ms | 1.01 ms |
 | Split of 32x32x32 cells between 32 sites | 2.6 ms | 1.6 ms |
 | PHYSIS, worlds of a random test with all parts | 197 to 236 ms | 213 to 246 ms |
+| PHYSIS, 2500 ticks of tornadoes in random worlds | Fixed 84 to 521 ms, Float 194 to 369 ms | 81 to 332 ms, 107 to 237 ms |
 | One step of a vehicle, all kinds mixed, called from C++ | 0.3 us | 0.5 us: the step itself takes as long as before, the rest is the way from C++ to Fledge and ends with the C++ |
 | One decision of a driver in traffic | 0.2 us | 0.28 us |
 | Longest ways on foot in a city | 4.8 ms | 3.4 ms |
@@ -77,6 +79,10 @@ scene data and components, as they stand on the ECS and on NEREID.
 - Wind, storms and gravity are gathered from the world once (`windRows`, `gravityRows`) and then asked for many places, instead of a walk
   through the world for each place. `advanceWith` gives the forcing of up to 256 cells in one call; `forcingAt` and `stormForcingAt` are gone.
 - `planSnowTransfer` and `applySnowTransfer` are gone: the drift between columns is a part of the tick of the snow.
+
+- `StormEvent`, `TornadoTrack`, `TornadoNature` and `NatureCarriable` begin with their numbers, in the order of `tornado.fdg`, so the rules
+  work on them in place. Saves keep their order.
+- A burning spot of a map (`applyIgnition`) with a radius of more than 512 cells lights the grid; before it lit nothing.
 
 ## Loops that become SIMD
 
