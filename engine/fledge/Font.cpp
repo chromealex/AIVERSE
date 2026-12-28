@@ -64,7 +64,7 @@ std::string Font::family() const {
 
 bool Font::box(int glyph, FontBox& out) const {
     detail::ThreadMemory memory;
-    Box b{};
+    outline_Box b{};
     if (nemi_fdg_font_box(bytes(file_), tables(tables_), glyph, &b) != 0) return false;
     out = {b.left, b.bottom, b.right, b.top};
     return true;

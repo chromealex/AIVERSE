@@ -2,6 +2,7 @@
 
 use crowd_rules
 use grid_ways
+use pack_file
 use real
 use road_model
 use road_net
@@ -239,4 +240,99 @@ fn _silent(issue: str) {}
 		return found
 	}
 	return []
+}
+
+// Content packs, .rpak (engine/pack/Pack.h): pack_file.fdg.
+@export(nemi_fdg_pack_plain_path) fn pack_plain_path(path: str) -> str {
+	return pack_file.plain_path(path)
+}
+
+@export(nemi_fdg_pack_matches) fn pack_matches(pattern, text: str) -> bool {
+	return pack_file.matches(pattern, text)
+}
+
+@export(nemi_fdg_pack_is_tight) fn pack_is_tight(path: str) -> bool {
+	return pack_file.is_tight(path)
+}
+
+@export(nemi_fdg_pack_ignore_pattern) fn pack_ignore_pattern(line: str) -> str {
+	return pack_file.ignore_pattern(line)
+}
+
+@export(nemi_fdg_pack_ignored) fn pack_ignored(patterns: [str], path: str, folder: bool) -> bool {
+	return pack_file.ignored(patterns, path, folder)
+}
+
+@export(nemi_fdg_pack_read_head) fn pack_read_head(b: [u8], total: long, out: [pack_file.PackHead]) -> str {
+	return pack_file.read_head(b, total, out)
+}
+
+// `head` has one.
+@export(nemi_fdg_pack_read_entries) fn pack_read_entries(t: [u8], head: [pack_file.PackHead], total: long, entries: [pack_file.PackEntry]) -> str {
+	return pack_file.read_entries(t, head[0], total, entries)
+}
+
+@export(nemi_fdg_pack_read_chunks) fn pack_read_chunks(t: [u8], table: long) -> [pack_file.PackChunk] {
+	return pack_file.read_chunks(t, table)
+}
+
+@export(nemi_fdg_pack_check_chunk) fn pack_check_chunk(b: [u8], size, wanted: long, index: int, content: long, name: str) -> str {
+	return pack_file.check_chunk(b, size, wanted, index, content, name)
+}
+
+@export(nemi_fdg_pack_order) fn pack_order(paths: [str]) -> [int] {
+	return pack_file.order(paths)
+}
+
+@export(nemi_fdg_pack_alike) fn pack_alike(paths: [str]) -> [str] {
+	return pack_file.alike(paths)
+}
+
+@export(nemi_fdg_pack_same) fn pack_same(contents: [str], sizes, hashes: [long]) -> [int] {
+	return pack_file.same(contents, sizes, hashes)
+}
+
+@export(nemi_fdg_pack_levels) fn pack_levels(paths: [str], sizes: [long], usual: int, rules: [str], rule_levels: [int]) -> [int] {
+	return pack_file.levels(paths, sizes, usual, rules, rule_levels)
+}
+
+@export(nemi_fdg_pack_place) fn pack_place(paths: [str], blobs: [pack_file.PackBlob], must, wishes: [str], chunk_size, most_base: long, fill: bool) -> [str] {
+	return pack_file.place(paths, blobs, must, wishes, chunk_size, most_base, fill)
+}
+
+@export(nemi_fdg_pack_offsets) fn pack_offsets(blobs: [pack_file.PackBlob]) -> [long] {
+	return pack_file.offsets(blobs)
+}
+
+@export(nemi_fdg_pack_table) fn pack_table(paths: [str], entries: [pack_file.PackEntry]) -> [u8] {
+	return pack_file.table(paths, entries)
+}
+
+@export(nemi_fdg_pack_content_hash) fn pack_content_hash(paths: [str], hashes: [long]) -> long {
+	return pack_file.content_hash(paths, hashes)
+}
+
+@export(nemi_fdg_pack_chunk_name) fn pack_chunk_name(prefix: str, index: int) -> str {
+	return pack_file.chunk_name(prefix, index)
+}
+
+@export(nemi_fdg_pack_chunk_head) fn pack_chunk_head(index: int, content: long) -> [u8] {
+	return pack_file.chunk_head(index, content)
+}
+
+@export(nemi_fdg_pack_chunk_table) fn pack_chunk_table(names: [str], sizes: [long], shas: [u8]) -> [u8] {
+	return pack_file.chunk_table(names, sizes, shas)
+}
+
+// `head` has one.
+@export(nemi_fdg_pack_head) fn pack_head(head: [pack_file.PackHead]) -> [u8] {
+	return pack_file.head(head[0])
+}
+
+@export(nemi_fdg_pack_bytes_text) fn pack_bytes_text(n: long) -> str {
+	return pack_file.bytes_text(n)
+}
+
+@export(nemi_fdg_pack_report) fn pack_report(paths: [str], entries: [pack_file.PackEntry], copies: [u8], packed: long, top: int) -> str {
+	return pack_file.report(paths, entries, copies, packed, top)
 }

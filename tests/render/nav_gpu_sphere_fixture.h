@@ -104,7 +104,7 @@ struct Scene {
             submit(d, [&] { return k.search.encodeDescent(d, tb, vb, ob, p); });
             const Words next = b.read<uint32_t>(ob, size());
             for (uint32_t c = 0; c < size(); ++c)
-                expect((next[c] == UINT32_MAX ? -1 : int32_t(steps[next[c]])) == want.next[c], "next of cell " + std::to_string(c));
+                expect((next[c] == UINT32_MAX ? -1 : int32_t(steps[steps[0] + 2 * next[c]])) == want.next[c], "next of cell " + std::to_string(c));
             ++n.fields;
         }
     }
