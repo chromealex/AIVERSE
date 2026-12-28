@@ -9,7 +9,7 @@ static bool rejectsSize(const char* json, const char* target){
     return false;
 }
 static bool rejectsAbis(const char* json){
-    try{(void)androidAbis(Json::parse(json),"Release");}
+    try{(void)androidAbis(Json::parse(json));}
     catch(const std::runtime_error&){return true;}
     return false;
 }
@@ -32,11 +32,10 @@ int main(){
                          R"({"packaging":{"targets":{"linux":{"optimizeSize":[]}}}})"}){
         if(!rejectsSize(bad,"linux"))return 8;
     }
-    // Android: arm64-v8a only in Release, emulator ABI in Debug, explicit list wins and keeps its order.
-    if(androidAbiFilters(none,"Release")!="'arm64-v8a'")return 9;
-    if(androidAbiFilters(none,"Debug")!="'arm64-v8a', 'x86_64'")return 10;
+    // Android: one APK for 64-bit and 32-bit phones and emulators, explicit list wins and keeps its order.
+    if(androidAbiFilters(none)!="'arm64-v8a', 'armeabi-v7a', 'x86_64'")return 9;
     const Json both=Json::parse(R"({"packaging":{"targets":{"android":{"abis":["x86_64","arm64-v8a","x86_64"]}}}})");
-    if(androidAbiFilters(both,"Release")!="'x86_64', 'arm64-v8a'"||androidAbiFilters(both,"Debug")!="'x86_64', 'arm64-v8a'")return 11;
+    if(androidAbiFilters(both)!="'x86_64', 'arm64-v8a'")return 11;
     for(const char* bad:{R"({"packaging":{"targets":{"android":{"abis":[]}}}})",R"({"packaging":{"targets":{"android":{"abis":"arm64-v8a"}}}})",
                          R"({"packaging":{"targets":{"android":{"abis":["arm64"]}}}})",R"({"packaging":{"targets":{"android":{"abis":[64]}}}})"}){
         if(!rejectsAbis(bad))return 12;

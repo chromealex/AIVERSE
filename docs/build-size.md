@@ -38,13 +38,19 @@ Bridge and debuggers need the symbols). It adds:
   Web always replaced it with an empty literal; with `AIVERSE_RELEASE_SIZE` Android, Windows and Linux clients do
   the same (`AIVERSE_STRIP_FOREIGN_SHADERS`, `engine/gfx/MetalShaderSource.h`). Wrap new Metal source in
   `AIVERSE_MSL_SOURCE(...)`, or gate a block with `#if !AIVERSE_MSL_SOURCE_KEPT`; never with a platform macro.
-- **Android: one ABI in Release.** The APK carries `arm64-v8a` only; Debug adds `x86_64` for the emulator.
-  `packaging.targets.android.abis` lists them explicitly, for example `["arm64-v8a", "x86_64"]`.
+
+**Android ABIs.** Since 5.2.1 one APK installs everywhere: it carries `arm64-v8a` (64-bit phones), `armeabi-v7a`
+(phones with a 32-bit Android, such as many Samsung Galaxy A13, which otherwise answer
+`INSTALL_FAILED_NO_MATCHING_ABIS`) and `x86_64` (Chromebooks and emulators), in Release and Debug. Every ABI adds its
+copy of the native code to the APK and to the build time. A project with a list written before 5.2.1, for example
+by Studio's old emulator switch (`["arm64-v8a", "x86_64"]`), keeps it: remove the list to reach 32-bit phones. `packaging.targets.android.abis` lists them explicitly:
+`["arm64-v8a"]` gives the smallest APK and the fastest build. An AAB (`./gradlew bundleRelease` in the exported
+project) carries the same list, and Google Play sends each phone only its own copy.
 
 Editor, tools and test builds are unchanged.
 
 Studio: Build panel → **Size** card (optimise Release size, select engine modules automatically — off writes
-`["all"]` — and Android `x86_64` for the emulator).
+`["all"]` — and Android `x86_64` for Chromebooks and emulators).
 
 ## What a project can do
 
