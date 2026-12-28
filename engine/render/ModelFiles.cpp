@@ -167,16 +167,15 @@ template <auto Do> struct Function {
 };
 template <auto Do> Function<Do> function(Taker& t) { return {t}; }
 
-template <class Reader>
-std::unique_ptr<Model> load(Reader reader, const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+std::unique_ptr<Model> load(ModelFormat format, const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
     if (bytes.size() > kMost) throw std::runtime_error(path + ": the file is larger than 2 GB");
     auto model = std::make_unique<Model>();
     Taker taker{path, read, warnings, *model};
     {
         const ThreadMemory memory;
         fl_arr_DraftVertex vertices{};
-        const int status = reader(
-            given(bytes), given(path), function<[](Taker& t, fl_str s) { t.warn(text(s)); }>(taker),
+        const int status = nemi_fdg_model_file(
+            format, given(bytes), given(path), function<[](Taker& t, fl_str s) { t.warn(text(s)); }>(taker),
             function<[](Taker& t, fl_str s, bool only) { return int32_t(t.picture(text(s), only)); }>(taker),
             function<[](Taker& t, fl_str s) { return bool(t.read(text(s), t.file)); }>(taker),
             function<[](Taker& t) { return given(t.file); }>(taker),
@@ -219,34 +218,37 @@ std::unique_ptr<Model> load(Reader reader, const std::string& path, const std::s
 
 #if !defined(NEMI_NO_OBJ)
 std::unique_ptr<Model> loadObj(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
-    return load(nemi_fdg_model_obj, path, bytes, read, warnings);
+    return load(ModelFormat_Obj, path, bytes, read, warnings);
 }
 #endif
 
 #if !defined(NEMI_NO_LEGACY_MODELS)
 std::unique_ptr<Model> load3do(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
-    return load(nemi_fdg_model_3do, path, bytes, read, warnings);
+    return load(ModelFormat_Ta3do, path, bytes, read, warnings);
 }
 std::unique_ptr<Model> loadMdl(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
-    return load(nemi_fdg_model_mdl, path, bytes, read, warnings);
+    return load(ModelFormat_Mdl, path, bytes, read, warnings);
 }
 std::unique_ptr<Model> loadMdx(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
-    return load(nemi_fdg_model_mdx, path, bytes, read, warnings);
+    return load(ModelFormat_Mdx, path, bytes, read, warnings);
 }
 std::unique_ptr<Model> loadPly(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
-    return load(nemi_fdg_model_ply, path, bytes, read, warnings);
+    return load(ModelFormat_Ply, path, bytes, read, warnings);
 }
 std::unique_ptr<Model> loadStl(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
-    return load(nemi_fdg_model_stl, path, bytes, read, warnings);
+    return load(ModelFormat_Stl, path, bytes, read, warnings);
 }
 std::unique_ptr<Model> load3ds(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
-    return load(nemi_fdg_model_3ds, path, bytes, read, warnings);
+    return load(ModelFormat_Max3ds, path, bytes, read, warnings);
 }
 std::unique_ptr<Model> loadVox(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
-    return load(nemi_fdg_model_vox, path, bytes, read, warnings);
+    return load(ModelFormat_Vox, path, bytes, read, warnings);
+}
+std::unique_ptr<Model> loadW3d(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
+    return load(ModelFormat_W3d, path, bytes, read, warnings);
 }
 std::unique_ptr<Model> loadVxl(const std::string& path, const std::string& bytes, const FileReader& read, std::vector<std::string>* warnings) {
-    return load(nemi_fdg_model_vxl, path, bytes, read, warnings);
+    return load(ModelFormat_Vxl, path, bytes, read, warnings);
 }
 #endif
 

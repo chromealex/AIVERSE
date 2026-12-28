@@ -4,21 +4,11 @@
 #include <map>
 using namespace modeldigest;
 
-static std::string picture() { // TGA, 2 x 1
-    std::string t(18, '\0');
-    t[2] = 2;
-    t[12] = 2;
-    t[14] = 1;
-    t[16] = 32;
-    t[17] = 0x28;
-    return t + std::string("\x10\x20\x30\xff\x40\x50\x60\xff", 8);
-}
-
 static bool beside(const std::string& path, std::string& out) {
     if (path == "m/a.mtl")
         out = "# two\nnewmtl red one\nKd 1 0.5 .25\nNs 30\nd 0.5\nmap_Kd -s 1 1 1 T.tga\nnewmtl b\r\n  Ke 0 0 0\nmap_Ke t.TGA\nPm 1\nPr 0.3\nbump none.png\n"
               "newmtl c\nmap_Bump T.tga\nmap_Ks x\nTr 0.0005\nKd 1 2\n";
-    else if (path == "m/T.tga") out = picture();
+    else if (path == "m/T.tga") out = picture('\xff');
     else return false;
     return true;
 }

@@ -301,6 +301,26 @@ fn between(a, b: vec4, t: f32) -> vec4 {
 	return a*wa+to*wb
 }
 
+fn turned(q: vec4, v: vec3) -> vec3 {
+	let t = cross(q.xyz, v)*2.0
+	return v+t*q.w+cross(q.xyz, t)
+}
+
+// Puts what has length 1 at `at`, turned.
+fn placed(at: vec3, q: vec4) -> mat4 {
+	let xx = q.x*q.x
+	let yy = q.y*q.y
+	let zz = q.z*q.z
+	let xy = q.x*q.y
+	let xz = q.x*q.z
+	let yz = q.y*q.z
+	let wx = q.w*q.x
+	let wy = q.w*q.y
+	let wz = q.w*q.z
+	return mat4(vec4(1.0-2.0*(yy+zz), 2.0*(xy+wz), 2.0*(xz-wy), 0.0), vec4(2.0*(xy-wz), 1.0-2.0*(xx+zz), 2.0*(yz+wx), 0.0),
+		vec4(2.0*(xz+wy), 2.0*(yz-wx), 1.0-2.0*(xx+yy), 0.0), vec4(at, 1.0))
+}
+
 fn same() -> mat4 {
 	return mat4(1.0)
 }
@@ -424,6 +444,33 @@ fn stem(path: str) -> str {
 	var i = len(name)-1
 	while i>=0&&name[i]!='.' { i-- }
 	return i<0 ? name : name[..i]
+}
+
+// A path without what is behind the last dot of its name.
+fn bare(path: str) -> str {
+	return folder(path)+stem(path)
+}
+
+// The number of a clip as render::Model::findClip gives it, or -1: "Attack" also finds "Attack - 1" and "Attack_01".
+fn find_clip(d: Draft, name: str) -> int {
+	let small = lower(name)
+	var close = -1
+	var numbered = -1
+	for i in 0..len(d.clips) {
+		if d.clips[i].name==name { return i }
+		let other = lower(d.clips[i].name)
+		if close<0&&other==small { close = i }
+		if numbered<0&&len(other)>len(small)&&starts_with(other, small)&&_only_number(other, len(small)) { numbered = i }
+	}
+	return close>=0 ? close : numbered
+}
+
+fn _only_number(s: str, from: int) -> bool {
+	for i in from..len(s) {
+		let c = s[i]
+		if !(c>='0'&&c<='9'||c==' '||c=='-'||c=='_') { return false }
+	}
+	return true
 }
 
 // Reads numbers and text of a file with bytes. Every reader checks its end.

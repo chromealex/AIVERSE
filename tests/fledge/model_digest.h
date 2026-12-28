@@ -131,14 +131,14 @@ inline void load(Loader loader, const std::string& path, const std::string& byte
     for (const auto& w : warnings) add(w);
 }
 
-inline std::string picture() { // TGA, 2 x 1
+inline std::string picture(char last = '\x80') { // TGA, 2 x 1; last: alpha of the second
     std::string t(18, '\0');
     t[2] = 2;
     t[12] = 2;
     t[14] = 1;
     t[16] = 32;
     t[17] = 0x28;
-    return t + std::string("\x10\x20\x30\xff\x40\x50\x60\x80", 8);
+    return t + std::string("\x10\x20\x30\xff\x40\x50\x60", 7) + last;
 }
 
 inline void spoil(std::string& file) {

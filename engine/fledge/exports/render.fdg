@@ -1,14 +1,7 @@
 // C functions of the parts that belong to rendering, effects and views.
 
-use model_3do
-use model_3ds
 use model_draft
-use model_mdx
-use model_obj
-use model_ply
-use model_stl
-use model_vox
-use model_vxl
+use model_files
 use texture_blocks as blocks
 use texture_blp
 use texture_files
@@ -206,75 +199,12 @@ fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
 	return d.vertices
 }
 
-@export(nemi_fdg_model_3do) fn model_from_3do(file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool, text: fn() -> str,
-	decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str), material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint),
-	clip: fn(f32, str), channel: fn(DraftChannel), number: fn(f32)) -> [model_draft.DraftVertex]! {
-	let d = model_3do.read(file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
-}
-
-@export(nemi_fdg_model_3ds) fn model_from_3ds(file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool, text: fn() -> str,
-	decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str), material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint),
-	clip: fn(f32, str), channel: fn(DraftChannel), number: fn(f32)) -> [model_draft.DraftVertex]! {
-	let d = model_3ds.read(file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
-}
-
-@export(nemi_fdg_model_mdl) fn model_from_mdl(file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool, text: fn() -> str,
-	decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str), material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint),
-	clip: fn(f32, str), channel: fn(DraftChannel), number: fn(f32)) -> [model_draft.DraftVertex]! {
-	let d = model_mdx.read_text(file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
-}
-
-@export(nemi_fdg_model_mdx) fn model_from_mdx(file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool, text: fn() -> str,
-	decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str), material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint),
-	clip: fn(f32, str), channel: fn(DraftChannel), number: fn(f32)) -> [model_draft.DraftVertex]! {
-	let d = model_mdx.read(file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
-}
-
-@export(nemi_fdg_model_obj) fn model_from_obj(file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool, text: fn() -> str,
-	decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str), material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint),
-	clip: fn(f32, str), channel: fn(DraftChannel), number: fn(f32)) -> [model_draft.DraftVertex]! {
-	let d = model_obj.read(file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
-}
-
-@export(nemi_fdg_model_ply) fn model_from_ply(file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool, text: fn() -> str,
-	decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str), material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint),
-	clip: fn(f32, str), channel: fn(DraftChannel), number: fn(f32)) -> [model_draft.DraftVertex]! {
-	let d = model_ply.read(file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
-}
-
-@export(nemi_fdg_model_stl) fn model_from_stl(file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool, text: fn() -> str,
-	decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str), material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint),
-	clip: fn(f32, str), channel: fn(DraftChannel), number: fn(f32)) -> [model_draft.DraftVertex]! {
-	let d = model_stl.read(file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
-}
-
-@export(nemi_fdg_model_vox) fn model_from_vox(file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool, text: fn() -> str,
-	decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str), material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint),
-	clip: fn(f32, str), channel: fn(DraftChannel), number: fn(f32)) -> [model_draft.DraftVertex]! {
-	let d = model_vox.read(file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
-}
-
-@export(nemi_fdg_model_vxl) fn model_from_vxl(file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool, text: fn() -> str,
-	decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str), material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint),
-	clip: fn(f32, str), channel: fn(DraftChannel), number: fn(f32)) -> [model_draft.DraftVertex]! {
-	let d = model_vxl.read(file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
+@export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file, path: str, warn: fn(str), picture: fn(str, bool) -> int, has: fn(str) -> bool,
+	text: fn() -> str, decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
+	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
+	material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint), clip: fn(f32, str), channel: fn(DraftChannel),
+	number: fn(f32)) -> [model_draft.DraftVertex]! {
+	let d = model_files.read(format, file, model_draft.Host { path, warn, picture, has, text, decode, width, pixels, paint, draw })?
 	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
 }
 
