@@ -1,0 +1,7 @@
+[package]
+name = "nemi_kernel_tests"
+version = "6.0.0"
+capabilities = ""
+
+[dependencies]
+navigation = { git = "https://github.com/chromealex/fledge", path = "packages/navigation", rev = "ab4be56e2207a4454c6c96ebbeabf8b6317f4585" }

@@ -20,9 +20,9 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | navigation mesh + funnel (in `engine/fledge/nav_rooms.fdg` and `nav_path.fdg`) | `NavMesh.h` | `GpuNavFunnel.h` |
 | navigation-mesh generation from triangles (in the Fledge package `navigation`) | `NavGround.h`, `engine/fledge/NavGround.h` | none |
 | off-mesh links in every search | `GridLinks.h`, `OffMeshLinks.h` | in every twin |
-| corridor following, steering, smoothing | Fledge packages `navigation/corridor`, `navigation/crowd` | none |
+| corridor following, steering, smoothing | Fledge packages `navigation/corridor`, `navigation/crowd` | `engine/compute/shaders/corridor.fdg` |
 | ways over the cells of a map, long ways over tiles, flow fields (the map grid's own searches) | `engine/fledge/MapWays.h` (`map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`) | `GpuCellSearch.h` over the tables of `map_tables.fdg` |
-| circles (paths among circular obstacles) | Fledge package `navigation/circles` | none |
+| circles (paths among circular obstacles) | Fledge package `navigation/circles` | `engine/compute/shaders/circles.fdg` |
 | composite planner (an algorithm per map region) | `CompositePlanner.h` | `GpuGraphSearch.h` (abstract graph) |
 | formations (slot offsets, march frame, 3D slots), flocking | `engine/fledge/Crowd.h` | `GpuNavGroups.h` |
 | ways of agents that never meet: in turn, or the cheapest together (in the Fledge package `navigation`) | `engine/fledge/GridWays.h` (`gridTogether`) | `GpuNavGroups.h` (meetings of pairs) |

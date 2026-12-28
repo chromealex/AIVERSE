@@ -1552,7 +1552,19 @@
     "tests/vivid/human_hair_fringe.cpp",
     "tools/vivid-creator/check_texture_rhi_overlap.py",
     "engine/render/GeometryClipmapMacroGrainShaders.h",
-    "engine/render/ShaderText.h"
+    "engine/render/ShaderText.h",
+    "docs/agent-handoffs/fledge-core-kernel-tests.md",
+    "engine/compute/shaders/circles.fdg",
+    "engine/compute/shaders/corridor.fdg",
+    "tests/fledge/kernels/circles.fdg",
+    "tests/fledge/kernels/corridor.fdg",
+    "tests/fledge/kernels/fledge.toml",
+    "tests/fledge/kernels/record.fdg",
+    "tests/fledge/kernels/recorded/circles.txt",
+    "tests/fledge/kernels/recorded/corridor.txt",
+    "tests/fledge/kernels/words.fdg",
+    "tests/render/recorded_kernels.h",
+    "tools/fledge/kernel_tests.py"
   ],
   "traits": {
     "editable": false,
