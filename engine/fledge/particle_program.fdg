@@ -1,0 +1,402 @@
+// Small programs of an emitter that change its particles (engine/fx/SpectraParticleProgram.h): at birth, in every step, at death, when they hit
+// something and when they enter a volume. A program is a list of calculations on a stack; it can only reach the numbers of one particle.
+//
+// SIMD: exempt: every particle runs its own few instructions; the graphics card runs the same programs for many.
+use json
+use json_values as js
+use math
+
+// What a program can reach, by number: age, share of the life, time of the step, number of the particle, place, speed, size, turn, colour, eight
+// numbers of its own, eight numbers of the effect, a random number of its birth.
+const FIELDS = " age ageNormalized dt uid position.x position.y position.z velocity.x velocity.y velocity.z size rotation tint.r tint.g tint.b tint.a attribute0 attribute1 attribute2 attribute3 attribute4 attribute5 attribute6 attribute7 param0 param1 param2 param3 param4 param5 param6 param7 birthRandom "
+const _UID = 3
+const _SIZE = 10
+const _TINT = 12
+const _FIRST_WRITABLE = 4
+const _LAST_WRITABLE = 23
+const _PARAM = 24
+const BIRTH_RANDOM = 32
+const _NO_FIELD = 33
+
+const _CONSTANT = 0
+const _READ = 1
+const _CURVE = 23
+const _OPS = "constant read add subtract multiply divide min max pow sin cos abs negate sqrt floor ceil saturate clamp lerp select greater less equal"
+const _ACTIONS = "set add addRate multiply"
+const _STAGES = "spawn update death collision trigger"
+
+const _MOST_STEPS = 128 // of one expression
+const _MOST_IN_STAGE = 256
+const _MOST_DEPTH = 16
+
+value struct Step {
+	op, field: int
+	scalar: f32
+}
+
+value struct Statement { action, field, first, count: int }
+
+struct Program {
+	starts: [int] // the first statement of each stage and one more
+	statements: [Statement]
+	steps: [Step]
+}
+
+fn sound(x: f32) -> bool = abs(x)<=10000000.0
+
+// The number of a field, or _NO_FIELD.
+fn field(name: str) -> int {
+	let at = find(FIELDS, " "+name+" ")
+	return at<0||name==""||contains(name, " ") ? _NO_FIELD : len(split(FIELDS[0..at], " "))-1
+}
+
+fn known(name: str) -> bool = field(name)!=_NO_FIELD
+
+fn writable(field: int) -> bool = field>=_FIRST_WRITABLE&&field<=_LAST_WRITABLE
+
+fn _fault(errors: [str], what: str) -> bool {
+	push(errors, "particleProgram: "+what)
+	return false
+}
+
+fn _step(steps: [Step], op, field: int, scalar: f32) { push(steps, Step { op, field, scalar }) }
+
+// A curve [[t, value], ...] becomes one calculation for each part; its input is repeated for each.
+fn _curve(v: json.Value, steps: [Step], errors: [str], depth: int) -> bool {
+	let keys = json.items(v["curve"])
+	let own = js.has_key(v, "t")
+	if js.count(v)!=(own ? 2 : 1)||len(keys)<2||len(keys)>8 { return _fault(errors, "curve needs 2..8 [time,value] keys and optional t expression") }
+	let times: [f32] = []
+	let values: [f32] = []
+	for k in keys {
+		if !js.is_array(k)||js.count(k)!=2||!js.is_number(json.at(k, 0))||!js.is_number(json.at(k, 1)) {
+			return _fault(errors, "curve key must be [normalized time, scalar value]")
+		}
+		let t = json.number_of(json.at(k, 0))
+		let y = json.number_of(json.at(k, 1))
+		if !(t>=0.0&&t<=1.0&&abs(y)<=1e7)||len(times)>0&&f32(t)<=times[len(times)-1] {
+			return _fault(errors, "curve keys must be finite, ordered and bounded")
+		}
+		push(times, f32(t))
+		push(values, f32(y))
+	}
+	let input: [Step] = []
+	if own {
+		if !_expression(v["t"], input, errors, depth+1) { return false }
+	} else {
+		_step(input, _READ, 1, 0.0)
+	}
+	if 1+(len(times)-1)*(len(input)+4)>_MOST_STEPS-len(steps) { return _fault(errors, "curve expression exceeds 128 instructions") }
+	_step(steps, _CONSTANT, _NO_FIELD, values[0])
+	for i in 1..len(times) {
+		for s in input { push(steps, s) }
+		_step(steps, _CONSTANT, _NO_FIELD, times[i-1])
+		_step(steps, _CONSTANT, _NO_FIELD, times[i])
+		_step(steps, _CONSTANT, _NO_FIELD, values[i])
+		_step(steps, _CURVE, _NO_FIELD, 0.0)
+	}
+	return true
+}
+
+fn _inputs(op: int) -> int = op>=9&&op<=16 ? 1 : op>=17&&op<=19 ? 3 : 2
+
+fn _expression(v: json.Value, steps: [Step], errors: [str], depth: int) -> bool {
+	if depth>=_MOST_DEPTH||len(steps)>=_MOST_STEPS { return _fault(errors, "expression budget exceeded (depth 16, 128 instructions)") }
+	if js.is_number(v) {
+		let x = f32(json.number_of(v))
+		if !sound(x) { return _fault(errors, "nonfinite/out-of-range scalar") }
+		_step(steps, _CONSTANT, _NO_FIELD, x)
+		return true
+	}
+	if !js.is_object(v) { return _fault(errors, "expression must be number or typed operation object") }
+	if js.has_key(v, "curve") { return _curve(v, steps, errors, depth) }
+	if js.has_key(v, "var") {
+		let name = js.text(v["var"], "")
+		if js.count(v)!=1||name==""&&js.is_null(v["var"]) { return _fault(errors, "var must be one field-name string") }
+		let f = field(name)
+		if f==_NO_FIELD { return _fault(errors, $"unknown field '{name}'") }
+		_step(steps, _READ, f, 0.0)
+		return true
+	}
+	let name = js.text(v["op"], "")
+	let op = find(split(_OPS, " "), name)
+	if op<=_READ { return _fault(errors, $"unknown expression op '{name}'") }
+	let inputs = _inputs(op)
+	if !js.has_key(v, "a")||inputs>1&&!js.has_key(v, "b")||inputs>2&&!js.has_key(v, "t") {
+		return _fault(errors, $"expression op '{name}' missing inputs a/b/t")
+	}
+	for k in _keys(v) {
+		if !contains(["op", "a", "b", "t"], k) { return _fault(errors, $"unexpected expression key '{k}'") }
+	}
+	if !_expression(v["a"], steps, errors, depth+1) { return false }
+	if inputs>1&&!_expression(v["b"], steps, errors, depth+1) { return false }
+	if inputs>2&&!_expression(v["t"], steps, errors, depth+1) { return false }
+	if len(steps)>=_MOST_STEPS { return _fault(errors, "expression instruction limit 128 exceeded") }
+	_step(steps, op, _NO_FIELD, 0.0)
+	return true
+}
+
+fn _keys(v: json.Value) -> [str] {
+	return match v {
+		Obj(m) => keys(m)
+		_ => []
+	}
+}
+
+// The statements of one stage; `first` of each counts from the first step of the program.
+fn _stage(name: str, v: json.Value, p: Program, errors: [str]) -> bool {
+	let list = json.items(v)
+	if !js.is_array(v)||len(list)>32 { return _fault(errors, name+" needs 0..32 statements") }
+	var total = 0
+	for s in list {
+		let target = js.text(s["target"], "")
+		if !js.is_object(s)||!js.has_key(s, "value")||!js.has_key(s, "target")||js.text(s["target"], " ")==" " {
+			return _fault(errors, name+" statement requires target and value")
+		}
+		let f = field(target)
+		if !writable(f) { return _fault(errors, "cannot write "+target) }
+		let word = js.text(s["op"], "set")
+		let action = find(split(_ACTIONS, " "), word)
+		if action<0 { return _fault(errors, "unknown statement op "+word) }
+		for k in _keys(s) {
+			if !contains(["target", "value", "op"], k) { return _fault(errors, $"unknown statement key '{k}'") }
+		}
+		let steps: [Step] = []
+		if !_expression(s["value"], steps, errors, 0) { return false }
+		total += len(steps)
+		if total>_MOST_IN_STAGE { return _fault(errors, "stage instruction budget 256 exceeded") }
+		push(p.statements, Statement { action, field: f, first: len(p.steps), count: len(steps) })
+		for x in steps { push(p.steps, x) }
+	}
+	return true
+}
+
+fn empty() -> Program = Program { starts: array(6, 0), statements: [], steps: [] }
+
+// The program in a text, an empty one if there is a fault.
+fn compile(v: json.Value, errors: [str]) -> Program {
+	if !js.is_object(v)||js.whole(v["version"], 0)!=1 {
+		let _no = _fault(errors, "expected {version:1,spawn:[...],update:[...]}")
+		return empty()
+	}
+	let words = split(_STAGES, " ")
+	let checked = empty()
+	for k in _keys(v) {
+		if k=="version" { continue }
+		if !contains(words, k) {
+			let _no = _fault(errors, $"unknown stage '{k}'")
+			return empty()
+		}
+		if !_stage(k, v[k], checked, errors) { return empty() }
+	}
+	let p = empty()
+	for i in 0..len(words) {
+		p.starts[i] = len(p.statements)
+		if js.has_key(v, words[i]) {
+			let _yes = _stage(words[i], v[words[i]], p, errors)
+		}
+	}
+	p.starts[len(words)] = len(p.statements)
+	return p
+}
+
+// ---- the packed form: the starts of the stages, then action, field, first step and count of each statement, then the steps with their
+// operation, field and number
+
+const _HEAD = 6
+const _PER_STATEMENT = 4
+const _PER_STEP = 3
+
+fn packed(p: Program) -> [f32] {
+	let out: [f32] = []
+	for x in p.starts { push(out, f32(x)) }
+	for s in p.statements {
+		for x in [s.action, s.field, s.first, s.count] { push(out, f32(x)) }
+	}
+	for s in p.steps {
+		push(out, f32(s.op))
+		push(out, f32(s.field))
+		push(out, s.scalar)
+	}
+	return out
+}
+
+// Whether a packed program at `at` has something to do in a stage.
+fn has(t: [f32], at, stage: int) -> bool = t[at+stage]<t[at+stage+1]
+
+// The numbers of one particle stand in the order of FIELDS; birthRandom is the last of them.
+const FIELD_COUNT = 33
+const STACK = 128
+
+fn _birth(uid: f32) -> f32 {
+	var x = u64(long(min(max(f64(uid), 0.0), 4294967295.0)))^u64(0x85ebca6b)
+	let low = u64(0xFFFFFFFF)
+	x = x^(x>>16)
+	x = x*u64(0x7feb352d)&low
+	x = x^(x>>15)
+	x = x*u64(0x846ca68b)&low
+	x = x^(x>>16)
+	return f32(int(x>>8))*(1.0/16777216.0)
+}
+
+const _BAD: f32 = 1e30
+
+fn _part_of_curve(y0, t, x0, x1, y1: f32) -> f32 {
+	if x1<=x0 { return _BAD }
+	if t>=x1 { return y1 }
+	if t<=x0 { return y0 }
+	let a = (t-x0)/(x1-x0)
+	return y0*(1.0-a)+y1*a
+}
+
+fn _with_one(op: int, a: f32) -> f32 {
+	return match op {
+		9 => math.sin(a)
+		10 => math.cos(a)
+		11 => abs(a)
+		12 => -a
+		13 => a<0.0 ? _BAD : sqrt(a)
+		14 => floor(a)
+		15 => -floor(-a)
+		_ => min(max(a, 0.0), 1.0)
+	}
+}
+
+fn _with_two(op: int, a, b: f32) -> f32 {
+	return match op {
+		2 => a+b
+		3 => a-b
+		4 => a*b
+		5 => abs(b)<0.0000000001 ? _BAD : a/b
+		6 => min(a, b)
+		7 => max(a, b)
+		8 => math.pow(a, b)
+		20 => a>b ? 1.0 : 0.0
+		21 => a<b ? 1.0 : 0.0
+		_ => a==b ? 1.0 : 0.0
+	}
+}
+
+fn _with_three(op: int, a, b, t: f32) -> f32 {
+	return match op {
+		17 => b>t ? _BAD : min(max(a, b), t)
+		18 => a+(b-a)*min(max(t, 0.0), 1.0)
+		_ => a!=0.0 ? b : t
+	}
+}
+
+// The result of `count` steps from the place `at`, or _BAD where a number leaves its limits.
+fn _value(t: [f32], at, count: int, row: [f32], base: int, stack: [f32]) -> f32 {
+	var top = 0 // the first free place
+	var i = at
+	for _ in 0..count {
+		let op = int(t[i])
+		if op<=_READ {
+			stack[top] = op==_CONSTANT ? t[i+2] : row[base+int(t[i+1])]
+			top += 1
+			i += _PER_STEP
+			continue
+		}
+		var x: f32 = 0.0
+		if op==_CURVE {
+			top -= 5
+			x = _part_of_curve(stack[top], stack[top+1], stack[top+2], stack[top+3], stack[top+4])
+		} else if op>=9&&op<=16 {
+			top -= 1
+			x = _with_one(op, stack[top])
+		} else if op>=17&&op<=19 {
+			top -= 3
+			x = _with_three(op, stack[top], stack[top+1], stack[top+2])
+		} else {
+			top -= 2
+			x = _with_two(op, stack[top], stack[top+1])
+		}
+		if !sound(x) { return _BAD }
+		stack[top] = x
+		top += 1
+		i += _PER_STEP
+	}
+	return stack[0]
+}
+
+fn from_text(text: str, errors: [str]) -> Program = compile(json.parse(text)??json.Null, errors)
+
+// Runs a stage of the packed program at `at` on the numbers of the particle that start at `base`. False if a number left its limits; the field
+// then keeps what it had. `stack` has STACK places.
+fn run(t: [f32], at, stage: int, row: [f32], base: int, stack: [f32]) -> bool {
+	var good = true
+	row[base+BIRTH_RANDOM] = _birth(row[base+_UID])
+	let steps = at+_HEAD+_PER_STATEMENT*int(t[at+5])
+	for i in int(t[at+stage])..int(t[at+stage+1]) {
+		let s = at+_HEAD+_PER_STATEMENT*i
+		let x = _value(t, steps+_PER_STEP*int(t[s+2]), int(t[s+3]), row, base, stack)
+		if !sound(x) {
+			good = false
+			continue
+		}
+		let field = int(t[s+1])
+		let now = row[base+field]
+		let next = match int(t[s]) {
+			0 => x
+			1 => now+x
+			2 => now+x*row[base+2]
+			_ => now*x
+		}
+		if !sound(next) {
+			good = false
+			continue
+		}
+		row[base+field] = field==_SIZE ? max(0.0, next) : field>=_TINT&&field<_TINT+4 ? min(max(next, 0.0), 1.0) : next
+	}
+	return good
+}
+
+// ---- the same programs on the graphics card, which can do less
+
+fn _card_field(f: int, target, birth_random: bool) -> bool {
+	if f==BIRTH_RANDOM { return !target&&birth_random }
+	return f!=_UID&&f!=11&&f<=31&&(!target||writable(f))
+}
+
+fn _card_op(op: int) -> bool = op<=4||op==6||op==7||op==11||op==12||op>=16&&op<=18||op==_CURVE
+
+// Why the card cannot run a program, or an empty text. `bounded`: also the limits of the interpreter on the card.
+fn card_fault(p: Program, birth_random, bounded: bool) -> str {
+	if p.starts[5]>p.starts[2] { return "GPU VM payload does not support collision, trigger or death stages" }
+	for s in p.statements {
+		if !_card_field(s.field, true, birth_random) { return "GPU VM unsupported output field" }
+		for i in s.first..s.first+s.count {
+			let x = p.steps[i]
+			if !_card_op(x.op) { return "GPU VM unsupported arithmetic instruction" }
+			if x.op==_READ&&!_card_field(x.field, false, birth_random) { return "GPU VM unsupported input field" }
+		}
+	}
+	if bounded&&(len(p.statements)>24||len(p.steps)>192) { return "GPU VM executable budget: at most 24 statements and 192 instructions" }
+	if bounded&&any(p.statements, s => s.count>48) { return "GPU VM executable statement exceeds 48 instructions" }
+	return ""
+}
+
+// The numbers of the effect that a program reads, a bit for each.
+fn params(p: Program) -> int {
+	var bits = 0
+	for s in p.steps {
+		if s.op==_READ&&s.field>=_PARAM&&s.field<_PARAM+8 { bits = bits|(1<<(s.field-_PARAM)) }
+	}
+	return bits
+}
+
+test "a program changes a particle" {
+	let errors: [str] = []
+	let p = compile(json.parse("{\"version\": 1, \"update\": [{\"target\": \"size\", \"op\": \"addRate\", \"value\": {\"op\": \"multiply\", \"a\": 2, \"b\": {\"var\": \"age\"}}}, {\"target\": \"tint.r\", \"value\": {\"curve\": [[0, 0], [0.5, 1], [1, 4]]}}], \"spawn\": [{\"target\": \"attribute7\", \"value\": {\"op\": \"divide\", \"a\": 1, \"b\": 0}}]}")??json.Null, errors)
+	assert len(errors)==0&&len(p.statements)==3&&p.starts[1]==1&&p.starts[2]==3
+	let t = packed(p)
+	let stack = array(STACK, f32(0.0))
+	let row = array(FIELD_COUNT, f32(0.0))
+	row[0] = 3.0
+	row[1] = 0.25
+	row[2] = 0.5
+	assert !run(t, 0, 0, row, 0, stack)&&run(t, 0, 1, row, 0, stack)&&!has(t, 0, 2)
+	assert row[10]==3.0&&row[12]==0.5&&row[23]==0.0
+	assert card_fault(p, false, true)=="GPU VM unsupported arithmetic instruction"&&params(p)==0
+	assert field("param7")==31&&field("birthRandom")==32&&field("x")==33&&field("age ageNormalized")==33
+}

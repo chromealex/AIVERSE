@@ -1,0 +1,670 @@
+// Textures, views of a part of them, samplers. Between operations an image is always in SHADER_READ_ONLY_OPTIMAL: passes and
+// copies return it there.
+use c
+use vk
+use vulkan/buffers
+use vulkan/memory
+use vulkan/state as s
+
+const COPY_PITCH = 256 // rgba8CopyAlignment
+
+fn _view_type(dimension: int) -> int {
+	return match dimension {
+		0 => vk.IMAGE_VIEW_TYPE_1D
+		2 => vk.IMAGE_VIEW_TYPE_3D
+		3 => vk.IMAGE_VIEW_TYPE_2D_ARRAY
+		4 => vk.IMAGE_VIEW_TYPE_CUBE
+		5 => vk.IMAGE_VIEW_TYPE_CUBE_ARRAY
+		_ => vk.IMAGE_VIEW_TYPE_2D
+	}
+}
+
+// Fills a VkImageViewCreateInfo for levels and layers of the texture.
+fn _view(d: s.Device, t: s.Texture, dimension: int, level, levels, layer, layers: int) -> ptr {
+	let v = vk.new_ImageViewCreateInfo(s.scratch(d))
+	vk.ImageViewCreateInfo_image(v, t.image)
+	vk.ImageViewCreateInfo_viewType(v, _view_type(dimension))
+	vk.ImageViewCreateInfo_format(v, t.native)
+	let r = vk.ImageViewCreateInfo_subresourceRange(v)
+	vk.ImageSubresourceRange_aspectMask(r, t.depth ? vk.IMAGE_ASPECT_DEPTH_BIT : vk.IMAGE_ASPECT_COLOR_BIT)
+	vk.ImageSubresourceRange_baseMipLevel(r, long(level))
+	vk.ImageSubresourceRange_levelCount(r, long(levels))
+	vk.ImageSubresourceRange_baseArrayLayer(r, long(layer))
+	vk.ImageSubresourceRange_layerCount(r, long(layers))
+	let swizzle = vk.ImageViewCreateInfo_components(v)
+	if t.format==s.R8 {
+		vk.ComponentMapping_r(swizzle, vk.COMPONENT_SWIZZLE_R)
+		vk.ComponentMapping_g(swizzle, vk.COMPONENT_SWIZZLE_ZERO)
+		vk.ComponentMapping_b(swizzle, vk.COMPONENT_SWIZZLE_ZERO)
+	}
+	if t.format==s.R8||t.format==s.ETC2_RGB8||t.format==s.BC1 { vk.ComponentMapping_a(swizzle, vk.COMPONENT_SWIZZLE_ONE) }
+	return v
+}
+
+// The image of the texture with its memory and view.
+fn make_image(d: s.Device, t: s.Texture, usage: long) -> bool {
+	let i = vk.new_ImageCreateInfo(s.scratch(d))
+	vk.ImageCreateInfo_imageType(i, t.dimension==s.D1 ? vk.IMAGE_TYPE_1D : t.dimension==s.D3 ? vk.IMAGE_TYPE_3D : vk.IMAGE_TYPE_2D)
+	if t.dimension==s.CUBE||t.dimension==s.CUBE_ARRAY { vk.ImageCreateInfo_flags(i, vk.IMAGE_CREATE_CUBE_COMPATIBLE_BIT) }
+	vk.ImageCreateInfo_format(i, t.native)
+	let e = vk.ImageCreateInfo_extent(i)
+	vk.Extent3D_width(e, long(max(1, t.width)))
+	vk.Extent3D_height(e, long(max(1, t.height)))
+	vk.Extent3D_depth(e, long(max(1, t.volume)))
+	vk.ImageCreateInfo_mipLevels(i, long(t.levels))
+	vk.ImageCreateInfo_arrayLayers(i, long(t.layers))
+	vk.ImageCreateInfo_samples(i, long(t.samples))
+	vk.ImageCreateInfo_tiling(i, vk.IMAGE_TILING_OPTIMAL)
+	vk.ImageCreateInfo_usage(i, usage)
+	vk.ImageCreateInfo_sharingMode(i, vk.SHARING_MODE_EXCLUSIVE)
+	vk.ImageCreateInfo_initialLayout(i, vk.IMAGE_LAYOUT_UNDEFINED)
+	if vk.CreateImage(d.dev, i, vk.null(), d.w.out)!=vk.SUCCESS {
+		s.fault(d, "vkCreateImage failed")
+		return false
+	}
+	t.image = vk.ptr_at(d.w.out, 0)
+	vk.GetImageMemoryRequirements(d.dev, t.image, d.w.needs)
+	if !memory.allocate(d, d.w.needs, vk.MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, false, t.mem) {
+		vk.DestroyImage(d.dev, t.image, vk.null())
+		t.image = vk.null()
+		s.fault(d, "out of GPU memory")
+		return false
+	}
+	vk.BindImageMemory(d.dev, t.image, t.mem.memory, t.mem.offset)
+	if vk.CreateImageView(d.dev, _view(d, t, t.dimension, 0, t.levels, 0, t.layers), vk.null(), d.w.out)!=vk.SUCCESS {
+		vk.DestroyImage(d.dev, t.image, vk.null())
+		memory.release(d, t.mem)
+		t.image = vk.null()
+		s.fault(d, "vkCreateImageView failed")
+		return false
+	}
+	t.view = vk.ptr_at(d.w.out, 0)
+	return true
+}
+
+fn free_image(d: s.Device, t: s.Texture) {
+	memory.destroy(d, s.T_VIEW, t.view)
+	memory.destroy(d, s.T_IMAGE, t.image)
+	memory.release(d, t.mem)
+	t.view = vk.null()
+	t.image = vk.null()
+}
+
+fn _all(d: s.Device, cb: ptr, t: s.Texture, from, to: int) {
+	memory.image_barrier(d, cb, t.image, t.depth, from, to, vk.REMAINING_MIP_LEVELS, 0, t.layers)
+}
+
+fn _level(d: s.Device, cb: ptr, t: s.Texture, from, to, level: int) {
+	memory.image_barrier(d, cb, t.image, t.depth, from, to, 1, long(level), t.layers)
+}
+
+// A new image, cleared: colours 0, depth 1.
+fn first_layout(d: s.Device, t: s.Texture, cb: ptr, clear: bool) {
+	if !clear||t.compressed {
+		_all(d, cb, t, vk.IMAGE_LAYOUT_UNDEFINED, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+		return
+	}
+	_all(d, cb, t, vk.IMAGE_LAYOUT_UNDEFINED, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+	let m = s.scratch(d)
+	let r = vk.new_ImageSubresourceRange(m)
+	vk.ImageSubresourceRange_aspectMask(r, t.depth ? vk.IMAGE_ASPECT_DEPTH_BIT : vk.IMAGE_ASPECT_COLOR_BIT)
+	vk.ImageSubresourceRange_levelCount(r, vk.REMAINING_MIP_LEVELS)
+	vk.ImageSubresourceRange_layerCount(r, long(t.layers))
+	let v = vk.alloc(m, 16) // a VkClearColorValue or VkClearDepthStencilValue
+	if t.depth {
+		vk.set_f32_at(v, 0, 1.0)
+		vk.CmdClearDepthStencilImage(cb, t.image, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, v, 1, r)
+	} else {
+		vk.CmdClearColorImage(cb, t.image, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, v, 1, r)
+	}
+	_all(d, cb, t, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+}
+
+// Float textures and formats that the GPU does not filter take the nearest texel, as GL ES does.
+fn _shared_sampler(d: s.Device, t: s.Texture, filter, repeats: bool) -> ptr {
+	let smooth = image_filter(d, t.native)&&filter&&t.format!=s.RGBA32F
+	let mips = t.levels>1
+	let key = long((smooth ? 1 : 0)|(repeats ? 2 : 0)|(t.compare ? 4 : 0)|(mips ? 8 : 0)|t.levels<<8)
+	for k in d.shared_samplers {
+		if k.key==key { return k.sampler }
+	}
+	let i = vk.new_SamplerCreateInfo(s.scratch(d))
+	let f = smooth ? vk.FILTER_LINEAR : vk.FILTER_NEAREST
+	vk.SamplerCreateInfo_magFilter(i, f)
+	vk.SamplerCreateInfo_minFilter(i, f)
+	vk.SamplerCreateInfo_mipmapMode(i, smooth ? vk.SAMPLER_MIPMAP_MODE_LINEAR : vk.SAMPLER_MIPMAP_MODE_NEAREST)
+	let a = repeats ? vk.SAMPLER_ADDRESS_MODE_REPEAT : vk.SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
+	vk.SamplerCreateInfo_addressModeU(i, a)
+	vk.SamplerCreateInfo_addressModeV(i, a)
+	vk.SamplerCreateInfo_addressModeW(i, a)
+	vk.SamplerCreateInfo_compareEnable(i, t.compare)
+	vk.SamplerCreateInfo_compareOp(i, vk.COMPARE_OP_LESS_OR_EQUAL)
+	vk.SamplerCreateInfo_maxLod(i, mips ? f32(t.levels-1) : f32(0))
+	vk.SamplerCreateInfo_borderColor(i, vk.BORDER_COLOR_FLOAT_OPAQUE_WHITE)
+	vk.set_ptr_at(d.w.out, 0, vk.null())
+	vk.CreateSampler(d.dev, i, vk.null(), d.w.out)
+	let sampler = vk.ptr_at(d.w.out, 0)
+	push(d.shared_samplers, s.SamplerKey { key, sampler })
+	return sampler
+}
+
+fn image_filter(d: s.Device, native: int) -> bool {
+	return s.image_features(d, native)&vk.FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT!=0
+}
+
+fn _upload(d: s.Device, t: s.Texture, cb: ptr, level: int, data: ptr, size: long) -> bool {
+	let i = memory.stage(d, size)
+	if i<0 {
+		s.fault(d, "Vulkan texture staging allocation failed")
+		return false
+	}
+	let k = d.chunks[i]
+	let at = k.used-memory.round(size)
+	vk.copy_mem(c.offset(k.mem.mapped, at), data, size)
+	let w = max(1, t.width>>level)
+	let h = max(1, t.height>>level)
+	let r = memory.image_copy(d, at, false, level, 0, t.layers, 0, 0, w, h, max(1, t.volume>>level))
+	vk.CmdCopyBufferToImage(cb, k.buffer, t.image, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, r)
+	return true
+}
+
+fn _corner(p: ptr, x, y, z: int) {
+	let far = vk.at_Offset3D(p, 1)
+	vk.Offset3D_x(far, x)
+	vk.Offset3D_y(far, y)
+	vk.Offset3D_z(far, z)
+}
+
+// Level 0 is TRANSFER_DST; each level ends readable by shaders.
+fn _make_mips(d: s.Device, t: s.Texture, cb: ptr) {
+	var w = t.width
+	var h = t.height
+	var z = t.volume
+	let to = vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+	let from = vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+	let done = vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+	let b = vk.new_ImageBlit(s.scratch(d))
+	for l in 1..t.levels {
+		_level(d, cb, t, to, from, l-1)
+		memory.layers_of(vk.ImageBlit_srcSubresource(b), false, l-1, 0, t.layers)
+		_corner(vk.ImageBlit_srcOffsets(b), w, h, z)
+		w = max(1, w/2)
+		h = max(1, h/2)
+		z = max(1, z/2)
+		memory.layers_of(vk.ImageBlit_dstSubresource(b), false, l, 0, t.layers)
+		_corner(vk.ImageBlit_dstOffsets(b), w, h, z)
+		vk.CmdBlitImage(cb, t.image, from, t.image, to, 1, b, vk.FILTER_LINEAR)
+		_level(d, cb, t, from, done, l-1)
+	}
+	_level(d, cb, t, to, done, t.levels-1)
+}
+
+fn max_levels(w, h, z: int) -> int {
+	var most = max(w, max(h, z))
+	var n = 1
+	while most>1 {
+		most /= 2
+		n++
+	}
+	return n
+}
+
+// VkImageFormatProperties of a 2D image with this usage, or null.
+fn _limits(d: s.Device, native: int, usage: long) -> ptr {
+	let p = vk.new_ImageFormatProperties(s.scratch(d))
+	let r = vk.GetPhysicalDeviceImageFormatProperties(d.gpu, native, vk.IMAGE_TYPE_2D, vk.IMAGE_TILING_OPTIMAL, usage, 0, p)
+	return r==vk.SUCCESS ? p : vk.null()
+}
+
+fn _fits(p: ptr, w, h: int) -> bool {
+	let e = vk.ImageFormatProperties_maxExtent(p)
+	return long(w)<=vk.get_Extent3D_width(e)&&long(h)<=vk.get_Extent3D_height(e)&&vk.get_ImageFormatProperties_sampleCounts(p)&
+		vk.SAMPLE_COUNT_1_BIT!=0
+}
+
+// Row of create.
+const WIDTH = 0
+const HEIGHT = 1
+const FORMAT = 2
+const LINEAR = 3
+const REPEAT = 4
+const TARGET = 5
+const COMPARE = 6
+const MIPMAPS = 7
+const DATA = 8
+const LEVELS_GIVEN = 9
+const LEVEL_DATA = 10
+const LEVEL_SIZE = 11
+const STORAGE = 12
+const DIMENSION = 13
+const DEPTH = 14
+const LAYERS = 15
+const LEVELS = 16
+const SAMPLES = 17
+const BLOCK = 18 // side and bytes of a compressed block, or 0
+const BLOCK_BYTES = 19
+
+// Bytes of a level of all layers.
+fn _bytes(row: ptr, t: s.Texture, level: int) -> long {
+	let w = long(max(1, t.width>>level))
+	let h = long(max(1, t.height>>level))
+	let all = long(max(1, t.volume>>level))*long(t.layers)
+	if !t.compressed { return w*h*all*s.texel_bytes(t.format) }
+	let side = s.at(row, BLOCK)
+	return (w+side-1)/side*((h+side-1)/side)*s.at(row, BLOCK_BYTES)*all
+}
+
+// What is wrong with the request, or "".
+fn _wrong(d: s.Device, row: ptr, t: s.Texture) -> str {
+	let flat = t.dimension==s.D1||t.dimension==s.D3
+	let data_format = t.format>=s.RG8&&t.format<=s.RG32F
+	let given = s.int_at(row, LEVELS_GIVEN)
+	if t.dimension==s.CUBE_ARRAY&&!d.cube_array { return "Vulkan: requested texture dimension unsupported by the physical device" }
+	if t.target&&data_format { return "Vulkan: R/RG render targets require matching pipeline color formats" }
+	if t.storage {
+		// an HDR scene image of one level may be both a colour target and storage
+		let both = t.target&&!(t.format==s.RGBA16F&&t.dimension==s.D2)
+		let several = s.int_at(row, LEVELS)>1||given>1||s.flag_at(row, MIPMAPS)
+		if !s.supports_storage(d, t.format, t.dimension)||t.samples!=1||both||several||t.compare {
+			return "Vulkan: unsupported storage image format, dimensions or usage"
+		}
+	}
+	if flat&&(t.target||t.depth) { return "Vulkan: 1D/3D render attachments unsupported" }
+	if !t.depth&&!s.supports(d, t.format) { return "texture format unsupported" }
+	if t.compressed&&flat { return "Vulkan: compressed 1D/3D textures are not supported by this upload path" }
+	if t.depth&&(!vk.is_null(vk.ptr_at(row, DATA))||!vk.is_null(vk.ptr_at(row, LEVEL_DATA))) {
+		return "Vulkan: depth images cannot be initialized by the color upload path"
+	}
+	if t.samples>1&&(t.dimension!=s.D2||!t.target||!t.depth&&t.format!=s.RGBA8&&t.format!=s.RGBA8_SRGB&&t.format!=s.RGBA16F) {
+		return "Vulkan: multisample images require supported 2D render-target formats"
+	}
+	if given>0 {
+		let data = vk.ptr_at(row, LEVEL_DATA)
+		let sizes = vk.ptr_at(row, LEVEL_SIZE)
+		if vk.is_null(data)||vk.is_null(sizes) { return "Vulkan: levelCount requires data and byte sizes for every mip" }
+		for l in 0..given {
+			if vk.is_null(vk.ptr_at(data, l))||vk.u64_at(sizes, l)<_bytes(row, t, l) { return "Vulkan: truncated texture mip/array payload" }
+		}
+	}
+	return ""
+}
+
+// The usage of the image, or -1 with the fault told.
+fn _image_usage(d: s.Device, t: s.Texture) -> long {
+	let bit = long(t.samples)
+	if t.samples>1 {
+		// only a target: what is sampled later is the image of one sample that it is resolved into
+		let usage = t.depth ? vk.IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : vk.IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+		let limit = t.depth ? vk.get_PhysicalDeviceLimits_framebufferDepthSampleCounts(d.limits) :
+			vk.get_PhysicalDeviceLimits_framebufferColorSampleCounts(d.limits)
+		let p = _limits(d, t.native, usage)
+		if limit&bit==0||vk.is_null(p)||vk.get_ImageFormatProperties_sampleCounts(p)&bit==0 {
+			s.fault(d, "Vulkan: multisample format/count unsupported by physical device")
+			return -1
+		}
+		return usage
+	}
+	var usage = vk.IMAGE_USAGE_SAMPLED_BIT|vk.IMAGE_USAGE_TRANSFER_DST_BIT
+	if t.depth {
+		usage |= vk.IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+	} else {
+		usage |= vk.IMAGE_USAGE_TRANSFER_SRC_BIT|(t.target ? vk.IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0)
+	}
+	// Depth is copied out only where the GPU can do that without another format.
+	if t.native==vk.FORMAT_D32_SFLOAT&&t.depth&&t.dimension==s.D2&&t.target&&t.levels==1&&t.layers==1 {
+		let p = _limits(d, t.native, usage|vk.IMAGE_USAGE_TRANSFER_SRC_BIT)
+		if !vk.is_null(p)&&_fits(p, t.width, t.height) {
+			usage |= vk.IMAGE_USAGE_TRANSFER_SRC_BIT
+			t.depth_read = true
+		}
+	}
+	if t.storage { usage |= vk.IMAGE_USAGE_STORAGE_BIT }
+	if t.target&&(t.storage||t.format==s.RGBA32F) {
+		let p = _limits(d, t.native, usage)
+		let fits = !vk.is_null(p)&&_fits(p, t.width, t.height)&&long(t.levels)<=vk.get_ImageFormatProperties_maxMipLevels(p)
+		if !fits||t.dimension!=s.D2 {
+			s.fault(d, "Vulkan: unsupported exact float colour/storage target usage")
+			return -1
+		}
+	}
+	return usage
+}
+
+fn _fill(d: s.Device, row: ptr, t: s.Texture) -> bool {
+	let cb = memory.transfer(d)
+	let given = s.int_at(row, LEVELS_GIVEN)
+	let one = vk.ptr_at(row, DATA)
+	if given<=0&&(vk.is_null(one)||t.depth) {
+		first_layout(d, t, cb, true)
+		return true
+	}
+	_all(d, cb, t, vk.IMAGE_LAYOUT_UNDEFINED, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+	if given>0 {
+		let data = vk.ptr_at(row, LEVEL_DATA)
+		let sizes = vk.ptr_at(row, LEVEL_SIZE)
+		for l in 0..t.levels {
+			let size = t.compressed ? vk.u64_at(sizes, l) : _bytes(row, t, l)
+			if !_upload(d, t, cb, l, vk.ptr_at(data, l), size) { return false }
+		}
+	} else {
+		if !_upload(d, t, cb, 0, one, _bytes(row, t, 0)) { return false }
+		if t.make_mips {
+			_make_mips(d, t, cb)
+			return true
+		}
+	}
+	_all(d, cb, t, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	return true
+}
+
+fn fill(d: s.Device, row: ptr, t: s.Texture) -> bool {
+	s.clear_texture(t)
+	t.format = s.int_at(row, FORMAT)
+	t.samples = s.int_at(row, SAMPLES)
+	t.native = s.native_format(d, t.format)
+	t.dimension = s.int_at(row, DIMENSION)
+	t.width = s.int_at(row, WIDTH)
+	t.height = s.int_at(row, HEIGHT)
+	t.volume = t.dimension==s.D3 ? s.int_at(row, DEPTH) : 1
+	t.layers = t.dimension>=s.D2_ARRAY ? s.int_at(row, LAYERS) : 1
+	t.compare = s.flag_at(row, COMPARE)
+	t.depth = t.format==s.DEPTH
+	t.target = s.flag_at(row, TARGET)
+	t.storage = s.flag_at(row, STORAGE)
+	t.compressed = s.at(row, BLOCK)>0
+	let wrong = _wrong(d, row, t)
+	if wrong!="" {
+		s.fault(d, wrong)
+		return false
+	}
+	let given = s.int_at(row, LEVELS_GIVEN)
+	let asked = s.int_at(row, LEVELS)
+	if t.compressed||given>0 {
+		t.levels = given
+	} else if asked>0 {
+		t.levels = asked
+	} else if s.flag_at(row, MIPMAPS)&&!t.depth&&!t.target&&t.format!=s.RGBA32F&&(t.format!=s.RGBA16F||s.supports_hdr_mips(d, t.format)) {
+		if s.supports_mips(d, t.native) {
+			t.make_mips = true
+			t.levels = max_levels(t.width, t.height, t.volume)
+		}
+	}
+	let usage = _image_usage(d, t)
+	if usage<0||!make_image(d, t, usage) { return false }
+	if t.samples>1 { return true }
+	t.sampler = _shared_sampler(d, t, s.flag_at(row, LINEAR), s.flag_at(row, REPEAT))
+	if _fill(d, row, t) { return true }
+	// recorded commands may name the image already
+	memory.later_texture(d, t)
+	return false
+}
+
+// The id, or 0.
+fn create(d: s.Device, row: ptr) -> long {
+	let n = buffers.place(d.free_textures, len(d.textures))
+	if n==len(d.textures) { push(d.textures, s.no_texture()) }
+	if !fill(d, row, d.textures[n]) {
+		push(d.free_textures, n)
+		return 0
+	}
+	d.textures[n].live = true
+	return long(n+1)
+}
+
+fn destroy(d: s.Device, id: int) {
+	let t = s.texture(d, id)
+	if !t.live { return }
+	for i in 0..len(d.views) {
+		if d.views[i].live&&d.views[i].parent==id { destroy_view(d, i+1) }
+	}
+	memory.later_texture(d, t)
+	drop_frames(d, long(id))
+	_unbind(d, d.bound_textures, id)
+	t.live = false
+	push(d.free_textures, id-1)
+}
+
+fn _unbind(d: s.Device, list: [int], id: int) {
+	for i in 0..len(list) {
+		if list[i]==id { list[i] = 0 }
+	}
+	d.dirty = true
+}
+
+// Framebuffers with this image, -1 for all.
+fn drop_frames(d: s.Device, image: long) {
+	var kept = 0
+	for i in 0..d.frame_count {
+		let f = d.frames[i]
+		if image<0||f.color==image||f.depth==image {
+			memory.later(d, s.T_FRAMEBUFFER, f.frame)
+			continue
+		}
+		if kept!=i {
+			d.frames[i] = d.frames[kept]
+			d.frames[kept] = f
+		}
+		kept++
+	}
+	d.frame_count = kept
+}
+
+// Row: mip level, layer, x, y, z, width, height, depth, bytes of a row, bytes of a slice, data. `early`: it may go before the
+// commands of the frame, although a pass is open.
+fn update(d: s.Device, id: int, row: ptr, early: bool) -> bool {
+	if d.in_pass&&!early {
+		// The commands before the frame run first even if the caller overwrites a slice that earlier draws read: refuse, never reorder.
+		s.fault(d, "Vulkan texture region upload requires no active render pass")
+		return false
+	}
+	let t = s.texture(d, id)
+	let level = s.int_at(row, 0)
+	let layer = s.int_at(row, 1)
+	let x = s.int_at(row, 2)
+	let y = s.int_at(row, 3)
+	let z = s.int_at(row, 4)
+	let w = s.int_at(row, 5)
+	let h = s.int_at(row, 6)
+	let slices = s.int_at(row, 7)
+	let pitch = s.at(row, 8)
+	let data = vk.ptr_at(row, 10)
+	if !t.live||t.samples>1||t.compressed||t.depth||vk.is_null(data)||w<=0||h<=0||slices<=0 { return false }
+	if level<0||level>=t.levels||x<0||y<0||z<0||layer<0||layer>=t.layers { return false }
+	if x>max(1, t.width>>level)-w||y>max(1, t.height>>level)-h||z>max(1, t.volume>>level)-slices { return false }
+	if t.dimension!=s.D3&&(z!=0||slices!=1) { return false }
+	let line = long(w)*s.texel_bytes(t.format)
+	if pitch<line { return false }
+	let slice = s.at(row, 9)>0 ? s.at(row, 9) : pitch*long(h)
+	if slice<pitch*long(h) { return false }
+	let size = line*long(h)*long(slices)
+	let i = memory.stage(d, size)
+	if i<0 {
+		// a page streamer takes true as "the page is there"
+		s.fault(d, "Vulkan texture region staging allocation failed")
+		return false
+	}
+	let k = d.chunks[i]
+	let at = k.used-memory.round(size)
+	if pitch==line&&slice==pitch*long(h) {
+		vk.copy_mem(c.offset(k.mem.mapped, at), data, size)
+	} else {
+		var to = at
+		for n in 0..slices {
+			for r in 0..h {
+				vk.copy_mem(c.offset(k.mem.mapped, to), c.offset(data, long(n)*slice+long(r)*pitch), line)
+				to += line
+			}
+		}
+	}
+	let cb = memory.transfer(d)
+	let again = t.make_mips&&level==0
+	let reads = vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+	let gets = vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+	if again { _all(d, cb, t, reads, gets) } else { _level(d, cb, t, reads, gets, level) }
+	let r = memory.image_copy(d, at, false, level, layer, 1, x, y, w, h, slices)
+	vk.Offset3D_z(vk.BufferImageCopy_imageOffset(r), z)
+	vk.CmdCopyBufferToImage(cb, k.buffer, t.image, gets, 1, r)
+	if again { _make_mips(d, t, cb) } else { _level(d, cb, t, gets, reads, level) }
+	return true
+}
+
+fn _copy_fits(d: s.Device, row: ptr, from: int, t: s.Texture) -> bool {
+	if !d.recording||d.in_pass||d.computing!=0||!s.supports_compute(d)||!s.has_buffer(d, from) { return false }
+	let b = d.buffers[from-1]
+	let plain = t.live&&!t.depth&&!t.compressed&&!t.target&&!t.storage&&t.dimension==s.D2&&t.samples==1
+	if b.type_!=s.STORAGE||!plain { return false }
+	if t.format!=s.RGBA8&&t.format!=s.RGBA8_SRGB&&t.format!=s.RGBA16F&&t.format!=s.RGBA32F { return false }
+	let w = s.int_at(row, 0)
+	let h = s.int_at(row, 1)
+	let at = s.at(row, 2)
+	let pitch = s.at(row, 3)
+	let texel = s.texel_bytes(t.format)
+	if w!=t.width||h!=t.height||w>16384||h>16384||s.at(row, 5)!=texel { return false }
+	if s.flag_at(row, 4) {
+		if !t.make_mips||t.levels!=max_levels(w, h, 1)||texel!=4&&!s.supports_hdr_mips(d, t.format) { return false }
+	} else if t.levels!=1 { return false }
+	// the whole source with the padding of its last row
+	let line = (long(w)*texel+COPY_PITCH-1)/COPY_PITCH*COPY_PITCH
+	return pitch==line&&at>=0&&at%COPY_PITCH==0&&at<=b.size&&line*long(h)<=b.size-at
+}
+
+// Row: width, height, start in the buffer, bytes of a row, make levels, bytes of a texel.
+fn copy_from(d: s.Device, from, to: int, row: ptr) -> bool {
+	let t = s.texture(d, to)
+	if !_copy_fits(d, row, from, t) {
+		s.fault(d, "Vulkan: rejected storage buffer to RGBA texture copy")
+		return false
+	}
+	let source = buffers.resolve(d, from)
+	let cb = s.main_commands(d)
+	let stages = vk.PIPELINE_STAGE_COMPUTE_SHADER_BIT|vk.PIPELINE_STAGE_TRANSFER_BIT|vk.PIPELINE_STAGE_HOST_BIT
+	let writes = vk.ACCESS_SHADER_WRITE_BIT|vk.ACCESS_TRANSFER_WRITE_BIT|vk.ACCESS_HOST_WRITE_BIT
+	memory.barrier(d, cb, stages, writes, vk.PIPELINE_STAGE_TRANSFER_BIT, vk.ACCESS_TRANSFER_READ_BIT)
+	_all(d, cb, t, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+	let r = memory.image_copy(d, s.at(row, 2), false, 0, 0, 1, 0, 0, t.width, t.height, 1)
+	vk.BufferImageCopy_bufferRowLength(r, s.at(row, 3)/s.texel_bytes(t.format))
+	vk.BufferImageCopy_bufferImageHeight(r, long(t.height))
+	vk.CmdCopyBufferToImage(cb, source, t.image, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, r)
+	if s.flag_at(row, 4) {
+		_make_mips(d, t, cb)
+	} else {
+		_all(d, cb, t, vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	}
+	return true
+}
+
+// Row: width, height, format, samples, whether shaders can sample its depth.
+fn info(d: s.Device, id: int, row: ptr) -> bool {
+	let t = s.texture(d, id)
+	if !t.live { return false }
+	s.put(row, 0, long(t.width))
+	s.put(row, 1, long(t.height))
+	s.put(row, 2, long(t.format))
+	s.put(row, 3, long(t.samples))
+	s.put(row, 4, !t.compare&&t.depth&&t.samples==1 ? 1 : 0)
+	s.put(row, 5, long(t.dimension))
+	s.put(row, 6, long(t.volume))
+	s.put(row, 7, long(t.layers))
+	s.put(row, 8, long(t.levels))
+	s.put(row, 9, t.target||t.depth ? 1 : 0)
+	s.put(row, 10, t.storage ? 1 : 0)
+	return true
+}
+
+// ---- views and samplers
+
+// Row: dimension, first level, levels, first layer, layers. C++ has checked them against the texture.
+fn create_view(d: s.Device, id: int, row: ptr) -> long {
+	let t = s.texture(d, id)
+	if !t.live||t.samples>1 {
+		s.fault(d, "Vulkan texture view: invalid or multisampled render-only parent")
+		return 0
+	}
+	let i = _view(d, t, s.int_at(row, 0), s.int_at(row, 1), s.int_at(row, 2), s.int_at(row, 3), s.int_at(row, 4))
+	if vk.CreateImageView(d.dev, i, vk.null(), d.w.out)!=vk.SUCCESS {
+		s.fault(d, "Vulkan: vkCreateImageView for subresource failed")
+		return 0
+	}
+	let n = buffers.place(d.free_views, len(d.views))
+	if n==len(d.views) { push(d.views, s.View { live: false, native: vk.null(), parent: 0 }) }
+	let v = d.views[n]
+	v.native = vk.ptr_at(d.w.out, 0)
+	v.parent = id
+	v.live = true
+	return long(n+1)
+}
+
+fn destroy_view(d: s.Device, id: int) {
+	if !s.has_view(d, id) { return }
+	let v = d.views[id-1]
+	memory.later(d, s.T_VIEW, v.native)
+	v.live = false
+	push(d.free_views, id-1)
+	_unbind(d, d.bound_views, id)
+}
+
+fn _address(mode: int) -> int {
+	return match mode {
+		1 => vk.SAMPLER_ADDRESS_MODE_REPEAT
+		2 => vk.SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT
+		3 => vk.SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER
+		_ => vk.SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE
+	}
+}
+
+fn _compare(f: int) -> int {
+	return match f {
+		0 => vk.COMPARE_OP_NEVER
+		1 => vk.COMPARE_OP_LESS
+		3 => vk.COMPARE_OP_EQUAL
+		4 => vk.COMPARE_OP_GREATER
+		5 => vk.COMPARE_OP_GREATER_OR_EQUAL
+		6 => vk.COMPARE_OP_NOT_EQUAL
+		7 => vk.COMPARE_OP_ALWAYS
+		_ => vk.COMPARE_OP_LESS_OR_EQUAL
+	}
+}
+
+// Row: linear min and mag filter, mip filter, three address modes, min and max level, bias, anisotropy, compare, comparison.
+fn create_sampler(d: s.Device, row: ptr) -> long {
+	let bias = s.float_at(row, 8)
+	let ratio = s.float_at(row, 9)
+	if ratio>f32(1)&&!d.anisotropy||abs(bias)>vk.get_PhysicalDeviceLimits_maxSamplerLodBias(d.limits) {
+		s.fault(d, "Vulkan sampler: unsupported LOD bias or anisotropy")
+		return 0
+	}
+	let i = vk.new_SamplerCreateInfo(s.scratch(d))
+	vk.SamplerCreateInfo_minFilter(i, s.flag_at(row, 0) ? vk.FILTER_LINEAR : vk.FILTER_NEAREST)
+	vk.SamplerCreateInfo_magFilter(i, s.flag_at(row, 1) ? vk.FILTER_LINEAR : vk.FILTER_NEAREST)
+	let mips = s.int_at(row, 2)
+	vk.SamplerCreateInfo_mipmapMode(i, mips==2 ? vk.SAMPLER_MIPMAP_MODE_LINEAR : vk.SAMPLER_MIPMAP_MODE_NEAREST)
+	vk.SamplerCreateInfo_addressModeU(i, _address(s.int_at(row, 3)))
+	vk.SamplerCreateInfo_addressModeV(i, _address(s.int_at(row, 4)))
+	vk.SamplerCreateInfo_addressModeW(i, _address(s.int_at(row, 5)))
+	vk.SamplerCreateInfo_mipLodBias(i, bias)
+	vk.SamplerCreateInfo_anisotropyEnable(i, ratio>f32(1))
+	vk.SamplerCreateInfo_maxAnisotropy(i, max(f32(1), min(ratio, vk.get_PhysicalDeviceLimits_maxSamplerAnisotropy(d.limits))))
+	vk.SamplerCreateInfo_compareEnable(i, s.flag_at(row, 10))
+	vk.SamplerCreateInfo_compareOp(i, _compare(s.int_at(row, 11)))
+	// without a mip filter only level 0, as GL and Metal: both ends 0, as the maximum may not be below the minimum
+	vk.SamplerCreateInfo_minLod(i, mips==0 ? f32(0) : s.float_at(row, 6))
+	vk.SamplerCreateInfo_maxLod(i, mips==0 ? f32(0) : s.float_at(row, 7))
+	vk.SamplerCreateInfo_borderColor(i, vk.BORDER_COLOR_FLOAT_OPAQUE_WHITE)
+	if vk.CreateSampler(d.dev, i, vk.null(), d.w.out)!=vk.SUCCESS {
+		s.fault(d, "Vulkan sampler: allocation failed")
+		return 0
+	}
+	let n = buffers.place(d.free_samplers, len(d.samplers))
+	if n==len(d.samplers) { push(d.samplers, s.Sampler { live: false, native: vk.null() }) }
+	d.samplers[n].native = vk.ptr_at(d.w.out, 0)
+	d.samplers[n].live = true
+	return long(n+1)
+}
+
+fn destroy_sampler(d: s.Device, id: int) {
+	if !s.has_sampler(d, id) { return }
+	memory.later(d, s.T_SAMPLER, d.samplers[id-1].native)
+	d.samplers[id-1].live = false
+	push(d.free_samplers, id-1)
+	_unbind(d, d.bound_samplers, id)
+}

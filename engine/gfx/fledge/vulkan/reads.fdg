@@ -1,0 +1,201 @@
+// Bytes from the GPU: a copy into memory that the CPU sees, given to C++ when the fence of its frame is done. A lost device answers
+// each request once, without bytes; its memory stays until the device closes, as nothing proves that the GPU is done with it.
+use c
+use vk
+use vulkan/buffers
+use vulkan/memory
+use vulkan/state as s
+
+const MOST = 32 // of a kind on the way
+const LARGEST_BUFFER: long = 65536
+const LARGEST: long = 268435456 // 256 MB
+
+fn _count(d: s.Device, kind: int) -> int {
+	var n = 0
+	for i in 0..d.read_count {
+		if d.reads[i].kind==kind { n++ }
+	}
+	return n
+}
+
+// A new request with its memory, not counted yet: d.reads[d.read_count]. False if there is no memory.
+fn _start(d: s.Device, kind: int, ticket, bytes: long, w, h: int, flip: bool) -> bool {
+	if d.read_count==len(d.reads) {
+		let r = s.Read {
+			kind: 0, ticket: 0, buffer: vk.null(), mem: s.no_memory(), bytes: 0, width: 0, height: 0, serial: 0, flip: false, told: false
+		}
+		push(d.reads, r)
+	}
+	let r = d.reads[d.read_count]
+	r.buffer = memory.make_read(d, bytes, r.mem)
+	if vk.is_null(r.buffer) { return false }
+	r.kind = kind
+	r.ticket = ticket
+	r.bytes = bytes
+	r.width = w
+	r.height = h
+	r.serial = d.serial
+	r.flip = flip
+	r.told = false
+	return true
+}
+
+fn _copy_image(d: s.Device, t: s.Texture, region: ptr, level: int) {
+	let r = d.reads[d.read_count]
+	let cb = s.main_commands(d)
+	let reads = vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+	let gives = vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+	memory.image_barrier(d, cb, t.image, t.depth, reads, gives, 1, long(level), t.layers)
+	vk.CmdCopyImageToBuffer(cb, t.image, gives, r.buffer, 1, region)
+	memory.barrier(d, cb, vk.PIPELINE_STAGE_TRANSFER_BIT, vk.ACCESS_TRANSFER_WRITE_BIT, vk.PIPELINE_STAGE_HOST_BIT, vk.ACCESS_HOST_READ_BIT)
+	memory.image_barrier(d, cb, t.image, t.depth, gives, reads, 1, long(level), t.layers)
+	d.read_count++
+}
+
+fn _ready(d: s.Device, t: s.Texture) -> bool {
+	return d.healthy&&d.recording&&!d.in_pass&&t.live
+}
+
+// Any texture of one sample that is not compressed: one layer, or slice of a volume, of a level.
+fn texture(d: s.Device, id, level, layer: int, ticket: long) -> bool {
+	let t = s.texture(d, id)
+	if !_ready(d, t)||t.samples!=1||t.compressed||t.depth||t.dimension==s.D1||_count(d, s.R_TEXTURE)>=MOST { return false }
+	if level<0||level>=t.levels||layer<0||layer>=(t.dimension==s.D3 ? max(1, t.volume>>level) : t.layers) { return false }
+	let w = max(1, t.width>>level)
+	let h = max(1, t.height>>level)
+	let bytes = long(w)*long(h)*s.texel_bytes(t.format)
+	if bytes<=0||bytes>LARGEST||!_start(d, s.R_TEXTURE, ticket, bytes, w, h, t.target) { return false }
+	let r = memory.image_copy(d, 0, false, level, t.dimension==s.D3 ? 0 : layer, 1, 0, 0, w, h, 1)
+	if t.dimension==s.D3 { vk.Offset3D_z(vk.BufferImageCopy_imageOffset(r), layer) }
+	_copy_image(d, t, r, level)
+	return true
+}
+
+// The exact D32 depth of a target, not a colour or a depth made again from one.
+fn depth(d: s.Device, id: int, ticket: long) -> bool {
+	let t = s.texture(d, id)
+	if !_ready(d, t)||!t.depth_read||_count(d, s.R_TEXTURE)>=MOST { return false }
+	let bytes = long(t.width)*long(t.height)*4
+	if bytes<=0||bytes>LARGEST||!_start(d, s.R_TEXTURE, ticket, bytes, t.width, t.height, true) { return false }
+	_copy_image(d, t, memory.image_copy(d, 0, true, 0, 0, 1, 0, 0, t.width, t.height, 1), 0)
+	return true
+}
+
+// x and y from the top left.
+fn pixel(d: s.Device, id, x, y: int, ticket: long) -> bool {
+	let t = s.texture(d, id)
+	if !_ready(d, t)||!t.target||t.format!=s.RGBA8||t.levels!=1||t.samples!=1||_count(d, s.R_PIXEL)>=MOST { return false }
+	if x<0||y<0||x>=t.width||y>=t.height||!_start(d, s.R_PIXEL, ticket, 4, 1, 1, false) { return false }
+	_copy_image(d, t, memory.image_copy(d, 0, false, 0, 0, 1, x, t.height-1-y, 1, 1, 1), 0)
+	return true
+}
+
+fn capture(d: s.Device, id: int, ticket: long) -> bool {
+	let t = s.texture(d, id)
+	if !_ready(d, t)||!t.target||t.samples!=1||t.format!=s.RGBA8&&t.format!=s.RGBA8_SRGB { return false }
+	if t.width<=0||t.height<=0||t.width>8192||t.height>8192 { return false }
+	let bytes = long(t.width)*long(t.height)*4
+	if !_start(d, s.R_CAPTURE, ticket, bytes, t.width, t.height, true) { return false }
+	_copy_image(d, t, memory.image_copy(d, 0, false, 0, 0, 1, 0, 0, t.width, t.height, 1), 0)
+	return true
+}
+
+// Bytes of a buffer. All shader writes before are in it.
+fn buffer(d: s.Device, id: int, at, bytes, ticket: long) -> bool {
+	if !d.healthy||!d.recording||d.in_pass||d.computing!=0||!s.has_buffer(d, id) { return false }
+	if bytes<=0||(at|bytes)&3!=0||bytes>LARGEST_BUFFER||_count(d, s.R_BUFFER)>=64 { return false }
+	let size = d.buffers[id-1].size
+	if at<0||at>size||bytes>size-at { return false }
+	if !_start(d, s.R_BUFFER, ticket, bytes, 0, 0, false) { return false }
+	let r = d.reads[d.read_count]
+	let cb = s.main_commands(d)
+	let all = vk.ACCESS_MEMORY_READ_BIT|vk.ACCESS_MEMORY_WRITE_BIT
+	memory.barrier(d, cb, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT, all, vk.PIPELINE_STAGE_TRANSFER_BIT, vk.ACCESS_TRANSFER_READ_BIT)
+	memory.copy_buffer(d, cb, buffers.resolve(d, id), r.buffer, at, 0, bytes)
+	memory.barrier(d, cb, vk.PIPELINE_STAGE_TRANSFER_BIT, vk.ACCESS_TRANSFER_WRITE_BIT, vk.PIPELINE_STAGE_HOST_BIT, vk.ACCESS_HOST_READ_BIT)
+	d.read_count++
+	return true
+}
+
+fn _copy_now(d: s.Device, from, to: ptr, bytes: long) -> bool {
+	let m = s.scratch(d)
+	let f = s.slot(d)
+	let a = vk.new_CommandBufferAllocateInfo(m)
+	vk.CommandBufferAllocateInfo_commandPool(a, f.pool)
+	vk.CommandBufferAllocateInfo_level(a, vk.COMMAND_BUFFER_LEVEL_PRIMARY)
+	vk.CommandBufferAllocateInfo_commandBufferCount(a, 1)
+	let list = vk.alloc(m, 8)
+	if vk.AllocateCommandBuffers(d.dev, a, list)!=vk.SUCCESS { return false }
+	let cb = vk.ptr_at(list, 0)
+	var done = vk.BeginCommandBuffer(cb, d.w.begin)==vk.SUCCESS
+	if done {
+		memory.barrier(d, cb, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT, vk.ACCESS_MEMORY_WRITE_BIT, vk.PIPELINE_STAGE_TRANSFER_BIT, vk.ACCESS_TRANSFER_READ_BIT)
+		memory.copy_buffer(d, cb, from, to, 0, 0, bytes)
+		memory.barrier(d, cb, vk.PIPELINE_STAGE_TRANSFER_BIT, vk.ACCESS_TRANSFER_WRITE_BIT, vk.PIPELINE_STAGE_HOST_BIT, vk.ACCESS_HOST_READ_BIT)
+		let i = vk.new_SubmitInfo(m)
+		vk.SubmitInfo_commandBufferCount(i, 1)
+		vk.SubmitInfo_pCommandBuffers(i, list)
+		done = vk.EndCommandBuffer(cb)==vk.SUCCESS&&vk.QueueSubmit(d.queue, 1, i, vk.null())==vk.SUCCESS&&vk.QueueWaitIdle(d.queue)==vk.SUCCESS
+	}
+	vk.FreeCommandBuffers(d.dev, f.pool, 1, list)
+	return done
+}
+
+// Between frames, for tools and tests: waits for the GPU and copies the first bytes of a buffer.
+fn now(d: s.Device, id: int, to: ptr, bytes: long) -> bool {
+	if !d.healthy||d.recording||d.in_pass||d.computing!=0||s.slot(d).pre_open||!s.has_buffer(d, id) { return false }
+	if vk.is_null(to)||bytes<=0||bytes&3!=0||bytes>d.buffers[id-1].size { return false }
+	let mem = s.no_memory()
+	let buffer = memory.make_read(d, bytes, mem)
+	if vk.is_null(buffer) { return false }
+	let b = d.buffers[id-1]
+	let done = _copy_now(d, b.versions[b.current].buffer, buffer, bytes)
+	if done { vk.copy_mem(to, mem.mapped, bytes) } else { s.lose(d) }
+	memory.free_buffer(d, buffer, mem)
+	return done
+}
+
+// Copies the bytes to C++, rows from the top.
+fn hand_over(d: s.Device, from: ptr, ticket, bytes: long, w, h: int, flip: bool) {
+	let to = d.host.room(ticket, long(w), long(h), bytes)
+	if vk.is_null(to) { return }
+	if !flip {
+		vk.copy_mem(to, from, bytes)
+		return
+	}
+	let row = bytes/long(h)
+	for y in 0..h { vk.copy_mem(c.offset(to, long(y)*row), c.offset(from, long(h-1-y)*row), row) }
+}
+
+fn _give(d: s.Device, r: s.Read) {
+	hand_over(d, r.mem.mapped, r.ticket, r.bytes, r.width, r.height, r.flip)
+	memory.free_buffer(d, r.buffer, r.mem)
+}
+
+// The bytes that have come. Images and pixels are given at the start of a frame, buffers and captures when a frame is done.
+fn deliver(d: s.Device, images: bool) {
+	var kept = 0
+	for i in 0..d.read_count {
+		let r = d.reads[i]
+		if (r.kind==s.R_TEXTURE||r.kind==s.R_PIXEL)==images&&!r.told {
+			if !d.healthy {
+				if r.kind!=s.R_CAPTURE { d.host.room(r.ticket, 0, 0, 0) }
+				r.told = true
+			} else if r.serial<=d.completed {
+				_give(d, r)
+				continue
+			}
+		}
+		if kept!=i {
+			d.reads[i] = d.reads[kept]
+			d.reads[kept] = r
+		}
+		kept++
+	}
+	d.read_count = kept
+}
+
+fn close(d: s.Device) {
+	for i in 0..d.read_count { memory.free_buffer(d, d.reads[i].buffer, d.reads[i].mem) }
+	d.read_count = 0
+}
