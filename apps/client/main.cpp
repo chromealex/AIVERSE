@@ -66,9 +66,7 @@ int nemiMain(int argc, char** argv) {
     argc = int(hostArgs.size());
     hostArgs.push_back(nullptr);
     argv = hostArgs.data();
-#if defined(NEMI_CLIENT_ACTOR) || defined(NEMI_CLIENT_VOXEL)
     platform::resolveContentRoot();   // an exported game: its game.json is there, before run() looks for it
-#endif
     if (module.empty()) module = projectModule(project);
 #if defined(NEMI_CLIENT_ACTOR)
     if (module == "actor") return actorClientMain(argc, argv);

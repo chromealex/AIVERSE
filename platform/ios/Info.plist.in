@@ -17,6 +17,21 @@
     <!-- mouse/trackpad clicks arrive as pointer touches with real buttons (right-click) -->
     <key>UIApplicationSupportsIndirectInputEvents</key><true/>
     <key>UIStatusBarHidden</key><true/>
+    <!-- scene life cycle: required for apps built with the iOS 27 SDK; the class is in engine/platform/ios/PlatformIOS.mm -->
+    <key>UIApplicationSceneManifest</key>
+    <dict>
+        <key>UIApplicationSupportsMultipleScenes</key><false/>
+        <key>UISceneConfigurations</key>
+        <dict>
+            <key>UIWindowSceneSessionRoleApplication</key>
+            <array>
+                <dict>
+                    <key>UISceneConfigurationName</key><string>Default</string>
+                    <key>UISceneDelegateClassName</key><string>NemiSceneDelegate</string>
+                </dict>
+            </array>
+        </dict>
+    </dict>
     <key>UILaunchScreen</key><dict/>
     <!-- nemibuild: LaunchScreen.storyboard from game.json "splash" (wins over UILaunchScreen) -->
     ${NEMI_IOS_LAUNCH_STORYBOARD}

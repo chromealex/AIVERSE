@@ -2612,6 +2612,7 @@ if(NEMI_BUILD_TOOLS AND NOT EMSCRIPTEN)
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/web/stage_static_test.py ${CMAKE_CURRENT_SOURCE_DIR})
             add_test(NAME renderbench_scene_check COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/renderbench/scene_check_test.py $<TARGET_FILE:nemi_scene_check> ${CMAKE_CURRENT_SOURCE_DIR})
+            add_test(NAME ios_scene_lifecycle COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/tools/ios_scene_lifecycle_test.py)
             # Pose performance regression tool (tools/perf/pose_regress.py) against a fake renderbench.
             add_test(NAME perf_pose_regress COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/pose_regress_test.py)
             set_tests_properties(perf_pose_regress PROPERTIES SKIP_RETURN_CODE 77)

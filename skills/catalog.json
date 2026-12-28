@@ -9302,7 +9302,7 @@
         "nemi_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/nemilib/gameplay/TouchAccessibility.h",
+      "source": "engine/gameplay/TouchAccessibility.h",
       "keywords": [
         "touch",
         "mobile",

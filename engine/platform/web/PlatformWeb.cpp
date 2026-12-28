@@ -593,6 +593,8 @@ bool createWebGLContext() {
 }
 } // namespace
 
+void resolveContentRoot() { state().contentRoot = "/content"; }
+
 int run(const AppConfig& cfg, AppCallbacks cb) {
     auto& S = state();
     // Never dispatch input into a client between shutdown and re-init.
@@ -602,7 +604,7 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         };
     }
     S.cfg = cfg; S.cb = std::move(cb);
-    S.contentRoot = "/content";
+    resolveContentRoot();
     S.userDir = "/user";
     // Phones and tablets are known before init, so the first quality defaults already use the mobile
     // tiers. A touch laptop has a fine primary pointer: it stays a desktop until its first touch event.
