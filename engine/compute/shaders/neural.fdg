@@ -1,0 +1,838 @@
+// The steps of a neural network (engine/neural/NeuralOps.h): one invocation gives one number of the result. The numbers of a step mean
+// what each kernel says; n0 has numbers 0 to 3, n1 numbers 4 to 7 and so on.
+use pcg
+use wide
+
+struct Params {
+	step: uvec4 // results, kernel, the first one of this dispatch
+	from: uvec4 // where the operands are: with the highest bit in `kept`, else in `work`
+	to: uvec4 // more of them; w: the result
+	n0, n1, n2, n3, n4, n5, n6, n7, n8, n9: ivec4
+	more0, more1, more2, more3, more4, more5: ivec4
+	f0, f1: vec4
+}
+
+const BIG = 3.4028234663852886e38
+
+fn load(kept, work: [float], slot, k: u32) -> float {
+	if (slot&2147483648)!=0 { return kept[(slot&2147483647)+k] }
+	return work[slot+k]
+}
+
+fn eighth(low, high: ivec4, d: int) -> int {
+	if d<4 { return low[d] }
+	return high[d-4]
+}
+
+// -- Functions of one to three numbers, enum PwOp --
+
+fn remainder(a, b: float) -> float { return a-b*trunc(a/b) }
+
+fn power(a, b: float) -> float {
+	if a>=0.0 { return pow(a, b) }
+	if floor(b)!=b { return bitcast_float(u32(2143289344)) } // not a number
+	let m = pow(-a, b)
+	if remainder(abs(b), 2.0)==1.0 { return -m }
+	return m
+}
+
+// To the nearest whole number, a half to the even one.
+fn even(x: float) -> float {
+	let low = floor(x)
+	let d = x-low
+	if d>0.5||d==0.5&&remainder(low, 2.0)!=0.0 { return low+1.0 }
+	return low
+}
+
+fn sigmoid(x: float) -> float { return 1.0/(1.0+exp(-x)) }
+
+fn soft_plus(x: float) -> float {
+	if x>20.0 { return x }
+	return log(1.0+exp(x))
+}
+
+fn error_function(x: float) -> float {
+	let a = abs(x)
+	let t = 1.0/(1.0+0.3275911*a)
+	let y = 1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-a*a)
+	if x<0.0 { return -y }
+	return y
+}
+
+fn yes(a: bool) -> float { return select(0.0, 1.0, a) }
+
+fn of_two(op: int, a, b, p: float) -> float {
+	if op==1 { return a+b }
+	if op==2 { return a-b }
+	if op==3 { return a*b }
+	if op==4 { return a/b }
+	if op==5 {
+		if b==0.0 { return 0.0 }
+		return trunc(a/b)
+	}
+	if op==6 { return power(a, b) }
+	if op==7 { return select(b, a, a>b) }
+	if op==8 { return select(b, a, a<b) }
+	if op==9 { return select(a, a*b, a<0.0) }
+	if op==10 { return yes(a==b) }
+	if op==11 { return yes(a<b) }
+	if op==12 { return yes(a>b) }
+	if op==13 { return yes(a<=b) }
+	if op==14 { return yes(a>=b) }
+	if op==15 { return yes(a!=0.0&&b!=0.0) }
+	if op==16 { return yes(a!=0.0||b!=0.0) }
+	if b==0.0 { return 0.0 } // 17
+	let m = remainder(a, b)
+	if p==0.0&&m!=0.0&&(m<0.0)!=(b<0.0) { return m+b }
+	return m
+}
+
+fn bent(op: int, a, p, q: float) -> float {
+	if op==20 { return select(0.0, a, a>0.0) }
+	if op==21 { return select(a, a*p, a<0.0) }
+	if op==22 { return sigmoid(a) }
+	if op==23 { return tanh(a) }
+	if op==24 { return 0.5*a*(1.0+error_function(a*0.70710678118654752)) }
+	if op==25 { return 0.5*a*(1.0+tanh(0.79788456080286536*(a+0.044715*a*a*a))) }
+	if op==26 { return select(a, p*(exp(a)-1.0), a<0.0) }
+	if op==27 { return select(q*a, q*(p*exp(a)-p), a<=0.0) }
+	if op==28 { return max(0.0, min(1.0, p*a+q)) }
+	if op==29 { return a*max(0.0, min(1.0, a/6.0+0.5)) }
+	return max(p, min(q, a)) // 30
+}
+
+fn of_one(op: int, a: float) -> float {
+	if op==31 { return sqrt(a) }
+	if op==32 { return exp(a) }
+	if op==33 { return log(a) }
+	if op==34 { return -a }
+	if op==35 { return abs(a) }
+	if op==36 { return 1.0/a }
+	if op==37 { return error_function(a) }
+	if op==38 { return soft_plus(a) }
+	if op==39 { return yes(a==0.0) }
+	if op==40 { return floor(a) }
+	if op==41 { return ceil(a) }
+	if op==42 { return even(a) }
+	if op==43 { return trunc(a) }
+	if op==44 { return sin(a) }
+	if op==45 { return cos(a) }
+	if op==46 { return yes(a>0.0)-yes(a<0.0) }
+	if op==47 { return a*tanh(soft_plus(a)) }
+	if op==48 { return a/(1.0+abs(a)) }
+	if op==49 { return atan(a) }
+	return a
+}
+
+fn apply(op: int, a, b, c, p, q: float) -> float {
+	if op==0 { return a }
+	if op<18 { return of_two(op, a, b, p) }
+	if op==18 { return select(c, b, a!=0.0) }
+	if op==19 { return a*b+c }
+	if op<31 { return bent(op, a, p, q) }
+	return of_one(op, a)
+}
+
+// Numbers: function, dimensions, operands; 8 sizes; 8 steps for each operand.
+@compute(64)
+fn pointwise(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	var rest = e
+	var a = u32(0)
+	var b = u32(0)
+	var c = u32(0)
+	var d = params.n0.y-1
+	while d>=0 {
+		let n = u32(eighth(params.n2, params.n3, d))
+		let k = rest%n
+		rest = rest/n
+		a += k*u32(eighth(params.n4, params.n5, d))
+		b += k*u32(eighth(params.n6, params.n7, d))
+		c += k*u32(eighth(params.n8, params.n9, d))
+		d -= 1
+	}
+	let x = load(kept, work, params.from.x, a)
+	var y = 0.0
+	if params.n0.z>1 { y = load(kept, work, params.from.y, b) }
+	var z = 0.0
+	if params.n0.z>2 { z = load(kept, work, params.from.z, c) }
+	work[params.to.w+e] = apply(params.n0.x, x, y, z, params.f0.x, params.f0.y)
+}
+
+// Where the matrices of a result start.
+fn batch(params: Params, index: u32) -> uvec2 {
+	var rest = index
+	var at = uvec2(u32(0))
+	var d = params.n0.w-1
+	while d>=0 {
+		let n = u32(eighth(params.n2, params.n3, d))
+		let k = rest%n
+		rest = rest/n
+		at += uvec2(k*u32(eighth(params.n4, params.n5, d)), k*u32(eighth(params.n6, params.n7, d)))
+		d -= 1
+	}
+	return at
+}
+
+// Numbers: rows, columns, the size between, dimensions of the batch; 1 if A, B are on their side, 1 to add C, function after; 8 sizes,
+// steps of A, steps of B; the last two of those are the steps of C.
+@compute(64)
+fn matrices(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let rows = u32(params.n0.x)
+	let columns = u32(params.n0.y)
+	let inner = u32(params.n0.z)
+	let column = e%columns
+	let row = (e/columns)%rows
+	let at = batch(params, e/(columns*rows))
+	var a = uvec2(at.x+row*inner, u32(1)) // the first number and the step
+	if params.n1.x!=0 { a = uvec2(at.x+row, rows) }
+	var b = uvec2(at.y+column, columns)
+	if params.n1.y!=0 { b = uvec2(at.y+column*inner, u32(1)) }
+	var sum = 0.0
+	for k in 0..int(inner) { sum += load(kept, work, params.from.x, a.x+u32(k)*a.y)*load(kept, work, params.from.y, b.x+u32(k)*b.y) }
+	sum = sum*params.f0.x
+	if params.n1.z!=0 { sum += params.f0.y*load(kept, work, params.from.z, row*u32(params.n7.z)+column*u32(params.n7.w)) }
+	work[params.to.w+e] = apply(params.n1.w, sum, 0.0, 0.0, params.f0.z, params.f0.w)
+}
+
+// A number of the result of a convolution.
+value struct Cell {
+	x: int
+	y: int
+	channel: int
+	image: int
+	group: int
+	first: int // channel of the group in the source
+	count: int
+}
+
+fn cell(params: Params, e: u32) -> Cell {
+	let height = u32(params.n1.y)
+	let width = u32(params.n1.z)
+	let channels = u32(params.n1.x)
+	let channel = int((e/(width*height))%channels)
+	let count = params.n0.y/params.n3.w
+	let group = channel/(params.n1.x/params.n3.w)
+	return Cell { x: int(e%width), y: int((e/width)%height), channel: channel, image: int(e/(width*height*channels)), group: group, first: group*count, count: count }
+}
+
+// Numbers of the convolutions: 1 channels, height and width of the source, 4 channels, height and width of the result, 7 height and
+// width of the window, 9 its steps, 11 the edges before, 13 how far apart its places are, 15 groups, 16 add a number for each channel.
+// Here 17 is the function after.
+@compute(64)
+fn convolution(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let to = cell(params, e)
+	let height = params.n0.z
+	let width = params.n0.w
+	var sum = 0.0
+	for c in 0..to.count {
+		let source = (to.image*params.n0.y+to.first+c)*height
+		let window = (to.channel*to.count+c)*params.n1.w
+		for j in 0..params.n1.w {
+			let y = to.y*params.n2.y-params.n2.w+j*params.n3.y
+			if y<0||y>=height { continue }
+			for i in 0..params.n2.x {
+				let x = to.x*params.n2.z-params.n3.x+i*params.n3.z
+				if x<0||x>=width { continue }
+				sum += load(kept, work, params.from.x, u32((source+y)*width+x))*load(kept, work, params.from.y, u32((window+j)*params.n2.x+i))
+			}
+		}
+	}
+	if params.n4.x!=0 { sum += load(kept, work, params.from.z, u32(to.channel)) }
+	work[params.to.w+e] = apply(params.n4.y, sum, 0.0, 0.0, params.f0.z, params.f0.w)
+}
+
+// The way back: each number of the source goes to a window of the result.
+@compute(64)
+fn convolution_back(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let to = cell(params, e)
+	let height = params.n0.z
+	let width = params.n0.w
+	let each = params.n1.x/params.n3.w
+	var sum = 0.0
+	for c in 0..to.count {
+		let channel = to.first+c
+		let source = (to.image*params.n0.y+channel)*height
+		let window = (channel*each+to.channel-to.group*each)*params.n1.w
+		for j in 0..params.n1.w {
+			let y = to.y+params.n2.w-j*params.n3.y
+			if y<0 { continue }
+			if y%params.n2.y!=0||y/params.n2.y>=height { continue }
+			for i in 0..params.n2.x {
+				let x = to.x+params.n3.x-i*params.n3.z
+				if x<0 { continue }
+				if x%params.n2.z!=0||x/params.n2.z>=width { continue }
+				sum += load(kept, work, params.from.x, u32((source+y/params.n2.y)*width+x/params.n2.z))*load(kept, work, params.from.y, u32((window+j)*params.n2.x+i))
+			}
+		}
+	}
+	if params.n4.x!=0 { sum += load(kept, work, params.from.z, u32(to.channel)) }
+	work[params.to.w+e] = apply(params.n4.y, sum, 0.0, 0.0, params.f0.z, params.f0.w)
+}
+
+// Numbers as for a convolution, but 15 is what to take (0 the largest, 1 the mean, 2 the mean with the edges, 3 a norm) and 16 the edges
+// after.
+@compute(64)
+fn pool(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let height = params.n0.z
+	let width = params.n0.w
+	let out_height = u32(params.n1.y)
+	let out_width = u32(params.n1.z)
+	let to_x = int(e%out_width)
+	let to_y = int((e/out_width)%out_height)
+	let source = int(e/(out_width*out_height))*height
+	let mode = params.n3.w
+	var sum = 0.0
+	if mode==0 { sum = -BIG }
+	var count = 0
+	var with_edges = 0
+	for j in 0..params.n1.w {
+		let y = to_y*params.n2.y-params.n2.w+j*params.n3.y
+		for i in 0..params.n2.x {
+			let x = to_x*params.n2.z-params.n3.x+i*params.n3.z
+			if y>=-params.n2.w&&y<height+params.n4.x&&x>=-params.n3.x&&x<width+params.n4.y { with_edges += 1 }
+			if y<0||y>=height||x<0||x>=width { continue }
+			let v = load(kept, work, params.from.x, u32((source+y)*width+x))
+			if mode==0 { sum = max(sum, v) } else if mode==3 { sum += power(abs(v), params.f0.x) } else { sum += v }
+			count += 1
+		}
+	}
+	if mode==2 { count = with_edges }
+	if mode==1||mode==2 {
+		if count>0 { sum = sum/float(count) } else { sum = 0.0 }
+	} else if mode==3 {
+		sum = power(sum, 1.0/params.f0.x)
+	}
+	work[params.to.w+e] = sum
+}
+
+// Two numbers of each row. Numbers: 0 for the largest and the sum of the powers of e, else the mean and one by the deviation; the length
+// of a row, the step in it.
+@compute(64)
+fn measure_rows(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let count = params.n0.y
+	let inner = u32(params.n0.z)
+	let base = (e/inner)*u32(count)*inner+e%inner
+	let out = params.to.w+e*2
+	if params.n0.x==0 {
+		var top = -BIG
+		for j in 0..count { top = max(top, load(kept, work, params.from.x, base+u32(j)*inner)) }
+		var sum = 0.0
+		for j in 0..count { sum += exp(load(kept, work, params.from.x, base+u32(j)*inner)-top) }
+		work[out] = top
+		work[out+1] = sum
+		return
+	}
+	var sum = 0.0
+	for j in 0..count { sum += load(kept, work, params.from.x, base+u32(j)*inner) }
+	let mean = sum/float(count)
+	var squares = 0.0
+	for j in 0..count {
+		let d = load(kept, work, params.from.x, base+u32(j)*inner)-mean
+		squares += d*d
+	}
+	work[out] = mean
+	work[out+1] = 1.0/sqrt(squares/float(count)+params.f0.x)
+}
+
+// Numbers: 0 softmax, 1 its logarithm, 2 and 3 scale by the numbers of the place in the row or of the channel; length, step, 1 to add
+// too; channels.
+@compute(64)
+fn scale_rows(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let count = u32(params.n0.y)
+	let inner = u32(params.n0.z)
+	let row = (e/(count*inner))*inner+e%inner
+	let x = load(kept, work, params.from.x, e)-load(kept, work, params.from.y, row*2)
+	let by = load(kept, work, params.from.y, row*2+1)
+	var y = 0.0
+	if params.n0.x==0 {
+		y = exp(x)/by
+	} else if params.n0.x==1 {
+		y = x-log(by)
+	} else {
+		var k = (e/inner)%count
+		if params.n0.x!=2 { k = row%u32(params.n1.x) }
+		y = x*by*load(kept, work, params.from.z, k)
+		if params.n0.w!=0 { y += load(kept, work, params.from.w, k) }
+	}
+	work[params.to.w+e] = y
+}
+
+// Where the number `index` is along the dimensions that go away, or along those that stay.
+fn place(params: Params, index: u32, away: bool) -> u32 {
+	var rest = index
+	var step = u32(1)
+	var at = u32(0)
+	var d = params.n0.y-1
+	while d>=0 {
+		let n = u32(eighth(params.n2, params.n3, d))
+		if (eighth(params.n4, params.n5, d)!=0)==away {
+			at += (rest%n)*step
+			rest = rest/n
+		}
+		step = step*n
+		d -= 1
+	}
+	return at
+}
+
+// Many numbers to one. Numbers: how (0 sum, 1 mean, 2 largest, 3 least, 4 product, 5 squares, 6 sizes, 7 root of the squares, 8 logarithm
+// of the sum of powers of e, 9 place of the largest, 10 of the least), dimensions, how many go into one, 1 for the last of equal ones; 8
+// sizes; 8 marks of the dimensions that go away.
+@compute(64)
+fn reduce(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let mode = params.n0.x
+	let total = params.n0.z
+	let last = params.n0.w!=0
+	let base = place(params, e, false)
+	var sum = 0.0
+	if mode==2||mode==9 { sum = -BIG } else if mode==3||mode==10 { sum = BIG } else if mode==4 { sum = 1.0 }
+	var top = -BIG
+	if mode==8 {
+		for r in 0..total { top = max(top, load(kept, work, params.from.x, base+place(params, u32(r), true))) }
+	}
+	var best = 0
+	for r in 0..total {
+		let v = load(kept, work, params.from.x, base+place(params, u32(r), true))
+		if mode<=1 { sum += v } else if mode==2 { sum = max(sum, v) } else if mode==3 { sum = min(sum, v) } else if mode==4 { sum = sum*v } else if mode==5||mode==7 { sum += v*v } else if mode==6 { sum += abs(v) } else if mode==8 { sum += exp(v-top) } else if mode==9&&v>sum||mode==10&&v<sum||last&&v==sum {
+			sum = v
+			best = r
+		}
+	}
+	if mode==1 { sum = sum/float(total) } else if mode==7 { sum = sqrt(sum) } else if mode==8 { sum = top+log(sum) } else if mode>=9 { sum = float(best) }
+	work[params.to.w+e] = sum
+}
+
+// Numbers: dimensions, the first place in the source and in the result; 8 sizes, 8 steps in the source, 8 in the result.
+@compute(64)
+fn copy(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	var rest = e
+	var from = params.n0.y
+	var to = params.n0.z
+	var d = params.n0.x-1
+	while d>=0 {
+		let n = u32(eighth(params.n2, params.n3, d))
+		let k = int(rest%n)
+		rest = rest/n
+		from += k*eighth(params.n4, params.n5, d)
+		to += k*eighth(params.n6, params.n7, d)
+		d -= 1
+	}
+	work[params.to.w+u32(to)] = load(kept, work, params.from.x, u32(from))
+}
+
+// An index, one from the end if it is negative.
+fn index(value: float, count: int) -> int {
+	var k = int(value)
+	if k<0 { k += count }
+	return max(0, min(count-1, k))
+}
+
+// Numbers: the size of the dimension, the step in it, how many indices.
+@compute(64)
+fn gather(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let inner = u32(params.n0.y)
+	let indices = u32(params.n0.z)
+	let k = index(load(kept, work, params.from.y, (e/inner)%indices), params.n0.x)
+	work[params.to.w+e] = load(kept, work, params.from.x, (e/(inner*indices)*u32(params.n0.x)+u32(k))*inner+e%inner)
+}
+
+fn around(a, count: int) -> int { return ((a%count)+count)%count }
+
+// Numbers: dimensions, what is outside (0 the number f0.x, 1 a mirror, 2 the edge, else the same again); 8 sizes of the result, 8 of the
+// source, 8 widths of the edge before.
+@compute(64)
+fn pad(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let mode = params.n0.y
+	var rest = e
+	var from = 0
+	var step = 1
+	var d = params.n0.x-1
+	while d>=0 {
+		let n = u32(eighth(params.n2, params.n3, d))
+		let count = eighth(params.n4, params.n5, d)
+		var k = int(rest%n)-eighth(params.n6, params.n7, d)
+		rest = rest/n
+		if k<0||k>=count {
+			if mode==0 {
+				work[params.to.w+e] = params.f0.x
+				return
+			}
+			if mode==1 {
+				let period = max(1, 2*(count-1))
+				k = around(k, period)
+				if k>=count { k = period-k }
+			} else if mode==2 {
+				k = clamp(k, 0, count-1)
+			} else {
+				k = around(k, count)
+			}
+		}
+		from += k*step
+		step = step*count
+		d -= 1
+	}
+	work[params.to.w+e] = load(kept, work, params.from.x, u32(from))
+}
+
+fn source_place(mode, to: int, scale: float, count, out_count: int) -> float {
+	if mode==1 { return float(to)/scale }
+	if mode==2 {
+		if out_count>1 { return float(to)*float(count-1)/float(out_count-1) }
+		return 0.0
+	}
+	if mode==3&&out_count<=1 { return 0.0 }
+	let at = (float(to)+0.5)/scale
+	if mode==4 { return at }
+	return at-0.5
+}
+
+fn nearest(mode: int, x: float, count: int) -> int {
+	var k = ceil(x-0.5)
+	if mode==1 { k = floor(x+0.5) } else if mode==2 { k = floor(x) } else if mode==3 { k = ceil(x) }
+	return max(0, min(count-1, int(k)))
+}
+
+// Numbers: 0 the nearest number, else between four; how to count places, how to round; 4 height and width of the source, of the result.
+@compute(64)
+fn resize(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let height = params.n1.x
+	let width = params.n1.y
+	let out_height = params.n1.z
+	let out_width = params.n1.w
+	let base = int(e/u32(out_width*out_height))*height
+	let y = source_place(params.n0.y, int((e/u32(out_width))%u32(out_height)), params.f0.x, height, out_height)
+	let x = source_place(params.n0.y, int(e%u32(out_width)), params.f0.y, width, out_width)
+	if params.n0.x==0 {
+		work[params.to.w+e] = load(kept, work, params.from.x, u32((base+nearest(params.n0.z, y, height))*width+nearest(params.n0.z, x, width)))
+		return
+	}
+	let yc = max(0.0, min(float(height-1), y))
+	let xc = max(0.0, min(float(width-1), x))
+	let x0 = int(floor(xc))
+	let x1 = min(x0+1, width-1)
+	let above = (base+int(floor(yc)))*width
+	let below = (base+min(int(floor(yc))+1, height-1))*width
+	let fy = yc-floor(yc)
+	let fx = xc-floor(xc)
+	let a = load(kept, work, params.from.x, u32(above+x0))
+	let b = load(kept, work, params.from.x, u32(above+x1))
+	let c = load(kept, work, params.from.x, u32(below+x0))
+	let d = load(kept, work, params.from.x, u32(below+x1))
+	work[params.to.w+e] = (a*(1.0-fx)+b*fx)*(1.0-fy)+(c*(1.0-fx)+d*fx)*fy
+}
+
+fn limited(v, limit: float) -> float {
+	if limit>0.0 { return max(-limit, min(limit, v)) }
+	return v
+}
+
+// A number and a row of a matrix by a vector.
+fn by_row(kept, work: [float], sum: float, at, slot, row: u32, count: int) -> float {
+	var s = sum
+	for k in 0..count { s += load(kept, work, at, u32(k))*load(kept, work, slot, row*u32(count)+u32(k)) }
+	return s
+}
+
+// A step of an LSTM. Numbers: the step, batch, inputs, size; the direction and how many, 1 to add numbers, 1 if the forget gate is what
+// the input gate leaves.
+@compute(64)
+fn long_memory(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let count = u32(params.n0.y)
+	let inputs = u32(params.n0.z)
+	let size = u32(params.n0.w)
+	let direction = u32(params.n1.x)
+	let b = e/size
+	let h = e%size
+	let source = params.from.x+(u32(params.n0.x)*count+b)*inputs
+	var gates = array(4, 0.0)
+	for k in 0..4 {
+		let row = (direction*4+u32(k))*size+h
+		var sum = by_row(kept, work, 0.0, source, params.from.y, row, int(inputs))
+		sum = by_row(kept, work, sum, params.to.x+b*size, params.from.z, row, int(size))
+		if params.n1.z!=0 {
+			let at = (direction*8+u32(k))*size+h
+			sum += load(kept, work, params.from.w, at)+load(kept, work, params.from.w, at+4*size)
+		}
+		gates[k] = limited(sum, params.f0.x)
+	}
+	let enter = sigmoid(gates[0])
+	var keep = 1.0-enter
+	if params.n1.w==0 { keep = sigmoid(gates[2]) }
+	let memory = keep*load(kept, work, params.to.y, b*size+h)+enter*tanh(gates[3])
+	let out = sigmoid(gates[1])*tanh(memory)
+	work[params.to.z+b*size+h] = out
+	work[params.to.z+(count+b)*size+h] = memory
+	work[params.to.w+((u32(params.n0.x)*u32(params.n1.y)+direction)*count+b)*size+h] = out
+}
+
+// A step of a GRU, in two passes. Numbers as for the LSTM, but 7: 1 to reset after the matrix; 8: the pass.
+@compute(64)
+fn gated(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let count = u32(params.n0.y)
+	let inputs = u32(params.n0.z)
+	let size = u32(params.n0.w)
+	let direction = u32(params.n1.x)
+	let b = e/size
+	let h = e%size
+	let adds = params.n1.z!=0
+	let source = params.from.x+(u32(params.n0.x)*count+b)*inputs
+	let old = params.to.x+b*size
+	var gates = array(3, 0.0) // update, reset, new
+	for k in 0..3 {
+		let row = (direction*3+u32(k))*size+h
+		let at = (direction*6+u32(k))*size+h
+		var sum = by_row(kept, work, 0.0, source, params.from.y, row, int(inputs))
+		if adds { sum += load(kept, work, params.from.w, at) }
+		if k<2 {
+			sum = by_row(kept, work, sum, old, params.from.z, row, int(size))
+			if adds { sum += load(kept, work, params.from.w, at+3*size) }
+		}
+		gates[k] = sum
+	}
+	let reset = sigmoid(limited(gates[1], params.f0.x))
+	if params.n2.x==0 {
+		work[params.to.y+b*size+h] = reset*load(kept, work, old, h)
+		return
+	}
+	let after_matrix = params.n1.w!=0
+	var by = params.to.y+b*size
+	if after_matrix { by = old }
+	var again = by_row(kept, work, 0.0, by, params.from.z, (direction*3+2)*size+h, int(size))
+	if adds { again += load(kept, work, params.from.w, (direction*6+5)*size+h) }
+	if after_matrix { again = again*reset }
+	let update = sigmoid(limited(gates[0], params.f0.x))
+	let out = (1.0-update)*tanh(limited(gates[2]+again, params.f0.x))+update*load(kept, work, old, h)
+	work[params.to.z+b*size+h] = out
+	work[params.to.w+((u32(params.n0.x)*u32(params.n1.y)+direction)*count+b)*size+h] = out
+}
+
+// -- Whole numbers of 8 bits, kept as floats; the same on every machine --
+
+fn to_byte(v: int, unsigned: bool) -> float {
+	if unsigned { return float(clamp(v, 0, 255)) }
+	return float(clamp(v, -128, 127))
+}
+
+// a*scale/2^down to the nearest, a half up; `scale` and `down` keep their bits in floats.
+fn requantized(a: int, scale, down: float) -> int {
+	let n = bitcast_int(down)
+	let p = wide.product(a, bitcast_int(scale))
+	if n>32 { return int((p+wide.Wide { low: u32(0), high: u32(1)<<u32(n-33) }).high)>>(n-32) }
+	return int(wide.down(p+wide.whole(u32(1)<<u32(n-1)), u32(n)).low)
+}
+
+// Numbers: 0 to whole numbers, else back; channels, the step from one to the next, 1 if there are no negative ones.
+@compute(64)
+fn quantize(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	var c = u32(0)
+	if params.n0.y>1 { c = (e/u32(params.n0.z))%u32(params.n0.y) }
+	let x = load(kept, work, params.from.x, e)
+	let scale = load(kept, work, params.from.y, c)
+	let zero = int(load(kept, work, params.from.z, c))
+	if params.n0.x==0 { work[params.to.w+e] = to_byte(int(even(x*scale))+zero, params.n0.w!=0) } else { work[params.to.w+e] = float(int(x)-zero)*scale }
+}
+
+// Numbers: rows, columns, the size between, dimensions of the batch; zero of A and of the result, 1 if the result has no negative
+// numbers, 1 if each column has its own scale; sizes and steps as for `matrices`.
+@compute(64)
+fn matrices_of_bytes(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let rows = u32(params.n0.x)
+	let columns = u32(params.n0.y)
+	let inner = u32(params.n0.z)
+	let column = e%columns
+	let at = batch(params, e/(columns*rows))
+	let a = at.x+((e/columns)%rows)*inner
+	let b = at.y+column
+	var own = u32(0)
+	if params.n1.w!=0 { own = column }
+	let zero_b = int(load(kept, work, params.from.z, own))
+	var sum = 0
+	for k in 0..int(inner) { sum += (int(load(kept, work, params.from.x, a+u32(k)))-params.n1.x)*(int(load(kept, work, params.from.y, b+u32(k)*columns))-zero_b) }
+	let y = requantized(sum, load(kept, work, params.from.w, own), load(kept, work, params.to.x, own))+params.n1.y
+	work[params.to.w+e] = to_byte(y, params.n1.z!=0)
+}
+
+// Numbers as for `convolution`; 17 zero of the source and of the result, 19: 1 if the result has no negative numbers, 20: 1 if each
+// channel has its own scale.
+@compute(64)
+fn convolution_of_bytes(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let to = cell(params, e)
+	let height = params.n0.z
+	let width = params.n0.w
+	var own = u32(0)
+	if params.n5.x!=0 { own = u32(to.channel) }
+	let zero = int(load(kept, work, params.to.y, own))
+	var sum = 0
+	if params.n4.x!=0 { sum = bitcast_int(load(kept, work, params.from.z, u32(to.channel))) }
+	for c in 0..to.count {
+		let source = (to.image*params.n0.y+to.first+c)*height
+		let window = (to.channel*to.count+c)*params.n1.w
+		for j in 0..params.n1.w {
+			let y = to.y*params.n2.y-params.n2.w+j*params.n3.y
+			if y<0||y>=height { continue }
+			for i in 0..params.n2.x {
+				let x = to.x*params.n2.z-params.n3.x+i*params.n3.z
+				if x<0||x>=width { continue }
+				let a = int(load(kept, work, params.from.x, u32((source+y)*width+x)))-params.n4.y
+				sum += a*(int(load(kept, work, params.from.y, u32((window+j)*params.n2.x+i)))-zero)
+			}
+		}
+	}
+	let y = requantized(sum, load(kept, work, params.from.w, own), load(kept, work, params.to.x, own))+params.n4.z
+	work[params.to.w+e] = to_byte(y, params.n4.w!=0)
+}
+
+// -- By indices --
+
+// Numbers: dimensions, the one with the index, its size; 8 sizes of the result, 8 steps in the source.
+@compute(64)
+fn gather_each(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	var rest = e
+	var from = u32(0)
+	var d = params.n0.x-1
+	while d>=0 {
+		let n = u32(eighth(params.n2, params.n3, d))
+		var k = rest%n
+		rest = rest/n
+		if d==params.n0.y { k = u32(index(load(kept, work, params.from.y, e), params.n0.z)) }
+		from += k*u32(eighth(params.n4, params.n5, d))
+		d -= 1
+	}
+	work[params.to.w+e] = load(kept, work, params.from.x, from)
+}
+
+// Where a row of indices points to.
+fn row_place(kept, work: [float], params: Params, row: u32) -> u32 {
+	var at = u32(0)
+	for t in 0..params.n0.x {
+		let k = index(load(kept, work, params.from.y, row*u32(params.n0.x)+u32(t)), eighth(params.n2, params.n3, t))
+		at += u32(k)*u32(eighth(params.n4, params.n5, t))
+	}
+	return at
+}
+
+// Numbers: indices in a row, numbers for each, rows of a batch, its size; 8 sizes, 8 steps.
+@compute(64)
+fn gather_rows(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let inner = u32(params.n0.y)
+	let row = e/inner
+	work[params.to.w+e] = load(kept, work, params.from.x, row/u32(params.n0.z)*u32(params.n0.w)+e%inner+row_place(kept, work, params, row))
+}
+
+// Numbers: indices in a row, numbers for each, rows, how (0 put, 1 add, 2 multiply, 3 the larger, 4 the smaller); sizes, steps.
+@compute(64)
+fn scatter_rows(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let inner = u32(params.n0.y)
+	let mode = params.n0.w
+	var v = load(kept, work, params.from.x, e)
+	for r in 0..params.n0.z {
+		if row_place(kept, work, params, u32(r))!=e/inner { continue }
+		let u = load(kept, work, params.from.z, u32(r)*inner+e%inner)
+		if mode==0 { v = u } else if mode==1 { v += u } else if mode==2 { v = v*u } else if mode==3 { v = max(v, u) } else { v = min(v, u) }
+	}
+	work[params.to.w+e] = v
+}
+
+// Numbers: the size of the dimension, the step in it, 1 without the number itself, 1 from the end.
+@compute(64)
+fn running_sum(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let count = params.n0.x
+	let inner = u32(params.n0.y)
+	let own = int((e/inner)%u32(count))
+	let base = e/(inner*u32(count))*u32(count)*inner+e%inner
+	var sum = 0.0
+	if params.n0.w==0 {
+		for j in 0..own+1-params.n0.z { sum += load(kept, work, params.from.x, base+u32(j)*inner) }
+	} else {
+		var j = count-1
+		while j>=own+params.n0.z {
+			sum += load(kept, work, params.from.x, base+u32(j)*inner)
+			j -= 1
+		}
+	}
+	work[params.to.w+e] = sum
+}
+
+// The place of each number that is not 0, a row for each dimension. Numbers: dimensions, numbers, places; 8 sizes.
+@compute(64)
+fn places_not_zero(@builtin(global_invocation_id) id: uvec3, kept, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let count = params.n0.y
+	let places = u32(max(1, params.n0.z))
+	let wanted = e%places
+	var seen = u32(0)
+	var at = u32(max(count-1, 0))
+	for q in 0..count {
+		if load(kept, work, params.from.x, u32(q))==0.0 { continue }
+		if seen==wanted {
+			at = u32(q)
+			break
+		}
+		seen += 1
+	}
+	var out = u32(0)
+	var t = params.n0.x-1
+	while t>=0 {
+		let n = u32(eighth(params.n2, params.n3, t))
+		if t==int(e/places) { out = at%n }
+		at = at/n
+		t -= 1
+	}
+	work[params.to.w+e] = float(out)
+}
+
+// Numbers: 0 for a normal distribution with a mean and a deviation, else from the first float to the second; the seed.
+@compute(64)
+fn noise(@builtin(global_invocation_id) id: uvec3, work: [float], params: Params) {
+	let e = id.x+params.step.z
+	if e>=params.step.x { return }
+	let seed = u32(params.n0.y)
+	let u1 = float((pcg.mixed(seed^pcg.mixed(e*2+1))>>8)+1)*(1.0/16777216.0)
+	let u2 = float(pcg.mixed(seed^pcg.mixed(e*2+2))>>8)*(1.0/16777216.0)
+	var v = params.f0.x+(params.f0.y-params.f0.x)*u2
+	if params.n0.x==0 { v = params.f0.x+params.f0.y*sqrt(-2.0*log(u1))*cos(6.283185307179586*u2) }
+	work[params.to.w+e] = v
+}

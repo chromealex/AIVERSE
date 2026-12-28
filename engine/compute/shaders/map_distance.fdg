@@ -1,0 +1,27 @@
+// How many steps to the 8 neighbours it is to the nearest source, up to a limit (engine/game/gen/GenDistance.h).
+
+struct Params {
+	info: uvec4 // width, height, limit
+}
+
+@compute(64)
+fn begin(@builtin(global_invocation_id) id: uvec3, source: [u32], out: [int], params: Params) {
+	let i = id.x
+	if i>=params.info.x*params.info.y { return }
+	out[i] = select(int(params.info.z), 0, source[i]!=0)
+}
+
+@compute(64)
+fn relax(@builtin(global_invocation_id) id: uvec3, now, next: [int], params: Params) {
+	let i = id.x
+	let width = int(params.info.x)
+	let height = int(params.info.y)
+	if i>=params.info.x*params.info.y { return }
+	let x = int(i)%width
+	let y = int(i)/width
+	var best = now[i]
+	for ny in max(y-1, 0)..min(y+2, height) {
+		for nx in max(x-1, 0)..min(x+2, width) { best = min(best, now[ny*width+nx]+1) }
+	}
+	next[i] = best
+}

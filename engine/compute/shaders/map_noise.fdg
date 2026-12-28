@@ -1,0 +1,199 @@
+// The noise of the map generator in whole numbers, 16 bits after the point, the same as engine/game/gen/GenNoise.h to the bit.
+use wide as w
+
+struct Params {
+	info: uvec4 // points, kind, octaves, 1 for value noise
+	seed: uvec4
+	shape: ivec4 // how much weaker each octave is, how much of a ridge, how far points move
+}
+
+fn mix_bits(a: u32) -> u32 {
+	var x = (a^(a>>16))*2146121005
+	x = (x^(x>>15))*2221713035
+	return x^(x>>16)
+}
+
+fn hash(cell: ivec3, seed: u32) -> u32 {
+	var h = mix_bits(seed^2654435769)
+	h = mix_bits(h^(u32(cell.x)*668265261))
+	h = mix_bits(h^(u32(cell.y)*374761393))
+	return mix_bits(h^(u32(cell.z)*3550635116))
+}
+
+// a*b, 16 bits after the point, rounded down.
+fn times(a, b: w.Wide) -> w.Wide { return w.down(a*b, u32(16)) }
+
+fn fade(t: w.Wide) -> w.Wide {
+	let inner = times(t, w.wide(6)*t-w.wide(983040))+w.wide(655360)
+	return times(times(times(t, t), t), inner)
+}
+
+fn between(a, b, t: w.Wide) -> w.Wide { return a+times(b-a, t) }
+
+fn clamped(a: w.Wide) -> int {
+	if a<w.wide(-65536) { return -65536 }
+	if w.wide(65536)<a { return 65536 }
+	return int(a.low)
+}
+
+// b if `use_b` is 1, a if it is 0. Bits and no `select`: Adreno got some corners wrong with it.
+fn blend(a, b: w.Wide, use_b: u32) -> w.Wide {
+	let m = u32(0)-use_b
+	return w.Wide { low: (a.low&~m)|(b.low&m), high: (a.high&~m)|(b.high&m) }
+}
+
+// By a number below 1 or a bit over it, on the size of a: Adreno got the high word of a negative product wrong.
+fn scaled(a: w.Wide, by: u32) -> w.Wide {
+	let n = a.high>>31
+	let p = blend(a, -a, n)*w.whole(by)
+	return blend(w.bits_down(p, u32(16)), -w.bits_down(p+w.whole(u32(65535)), u32(16)), n)
+}
+
+fn gradient2(h: u32, x, y: w.Wide) -> w.Wide {
+	let k = h&7
+	if k==0 { return x }
+	if k==1 { return -x }
+	if k==2 { return y }
+	if k==3 { return -y }
+	let a = blend(x, -x, k&1)
+	let b = blend(y, -y, (k>>1)&1)
+	return times(a+b, w.wide(46341))
+}
+
+fn gradient3(h: u32, x, y, z: w.Wide) -> w.Wide {
+	let k = h-(w.product_u32(h, u32(2863311531)).high>>3)*12
+	let a = blend(x, y, u32(k>=8))
+	let b = blend(z, y, u32(k<4))
+	return times(blend(a, -a, k&1)+blend(b, -b, (k>>1)&1), w.wide(46341))
+}
+
+fn cell_of(a: w.Wide) -> int { return int(w.down(a, u32(16)).low) }
+fn fraction(a: w.Wide) -> w.Wide { return w.whole(a.low&65535) }
+
+fn value_noise(x, y: w.Wide, seed: u32) -> int {
+	let cx = cell_of(x)
+	let cy = cell_of(y)
+	let a = w.wide(int(hash(ivec3(cx, cy, 0), seed)>>15)-65536)
+	let b = w.wide(int(hash(ivec3(cx+1, cy, 0), seed)>>15)-65536)
+	let c = w.wide(int(hash(ivec3(cx, cy+1, 0), seed)>>15)-65536)
+	let d = w.wide(int(hash(ivec3(cx+1, cy+1, 0), seed)>>15)-65536)
+	let u = fade(fraction(x))
+	return clamped(between(between(a, b, u), between(c, d, u), fade(fraction(y))))
+}
+
+fn gradient_noise(x, y: w.Wide, seed: u32) -> int {
+	let cx = cell_of(x)
+	let cy = cell_of(y)
+	let fx = fraction(x)
+	let fy = fraction(y)
+	let one = w.wide(65536)
+	let a = gradient2(hash(ivec3(cx, cy, 0), seed), fx, fy)
+	let b = gradient2(hash(ivec3(cx+1, cy, 0), seed), fx-one, fy)
+	let c = gradient2(hash(ivec3(cx, cy+1, 0), seed), fx, fy-one)
+	let d = gradient2(hash(ivec3(cx+1, cy+1, 0), seed), fx-one, fy-one)
+	let u = fade(fx)
+	return clamped(times(between(between(a, b, u), between(c, d, u), fade(fy)), w.wide(92682)))
+}
+
+fn space_noise(x, y, z: w.Wide, seed: u32) -> int {
+	let cell = ivec3(cell_of(x), cell_of(y), cell_of(z))
+	let fx = fraction(x)
+	let u = fade(fx)
+	let v = fade(fraction(y))
+	var line = u
+	var plane = u
+	var all = u
+	for k in 0..4 {
+		let at = ivec3(0, k&1, k>>1)
+		let fy = fraction(y)-w.wide(at.y*65536)
+		let fz = fraction(z)-w.wide(at.z*65536)
+		let a = gradient3(hash(cell+at, seed), fx, fy, fz)
+		let b = gradient3(hash(cell+at+ivec3(1, 0, 0), seed), fx-w.wide(65536), fy, fz)
+		let e = between(a, b, u)
+		if at.y==0 {
+			line = e
+			continue
+		}
+		let face = between(line, e, v)
+		if at.z==0 { plane = face } else { all = between(plane, face, fade(fraction(z))) }
+	}
+	return clamped(scaled(all, u32(80000)))
+}
+
+value struct Point {
+	x: w.Wide
+	y: w.Wide
+	z: w.Wide
+}
+
+fn plain(p: Point, seed: u32, dims: int, values: bool) -> int {
+	if dims==3 { return space_noise(p.x, p.y, p.z, seed) }
+	if values { return value_noise(p.x, p.y, seed) }
+	return gradient_noise(p.x, p.y, seed)
+}
+
+fn ridge(n: w.Wide, part: int) -> w.Wide {
+	if part<=0 { return n }
+	let a = w.wide(65536)-w.size(n)
+	let square = times(a, a)
+	return n+times(square+square-w.wide(65536)-n, w.wide(part))
+}
+
+fn is_positive(a: w.Wide) -> bool { return !w.is_negative(a)&&!w.is_zero(a) }
+
+fn octaves(at: Point, seed: u32, count, gain, ridged, dims: int, values: bool) -> int {
+	var p = at
+	var sum = w.wide(0)
+	var norm = w.wide(0)
+	var weight = w.wide(65536)
+	for o in 0..count {
+		let n = ridge(w.wide(plain(p, seed+u32(o)*2654435769, dims, values)), ridged)
+		sum = sum+times(n, weight)
+		norm = norm+weight
+		weight = times(weight, w.wide(gain))
+		p = Point { x: p.x+p.x, y: p.y+p.y, z: p.z+p.z }
+		if !is_positive(weight) { break }
+	}
+	if !is_positive(norm) { return 0 }
+	return clamped(w.quotient(sum*w.wide(65536), norm.low))
+}
+
+// How far a point moves: three octaves, each half as strong. A function of its own: when it shared the one above, Metal took the
+// strength of the outer octaves for these.
+fn shift(at: Point, by: ivec3, seed: u32, dims: int, values: bool) -> w.Wide {
+	var p = Point { x: at.x+w.wide(by.x), y: at.y+w.wide(by.y), z: at.z+w.wide(by.z) }
+	var sum = w.wide(0)
+	for o in 0..3 {
+		sum = sum+times(w.wide(plain(p, seed+u32(o)*2654435769, dims, values)), w.whole(u32(65536)>>u32(o)))
+		p = Point { x: p.x+p.x, y: p.y+p.y, z: p.z+p.z }
+	}
+	return w.wide(clamped(w.quotient(sum*w.wide(65536), u32(114688))))
+}
+
+// A point has 3 numbers of 64 bits. Kinds: value noise, gradient noise, gradient noise in space, octaves, octaves in space.
+@compute(64)
+fn noise(@builtin(global_invocation_id) id: uvec3, points: [uvec2], out: [int], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let a = points[3*i]
+	let b = points[3*i+1]
+	let c = points[3*i+2]
+	var p = Point { x: w.Wide { low: a.x, high: a.y }, y: w.Wide { low: b.x, high: b.y }, z: w.Wide { low: c.x, high: c.y } }
+	let kind = params.info.y
+	let seed = params.seed.x
+	let dims = select(2, 3, kind==2||kind==4)
+	if kind<3 {
+		out[i] = plain(p, seed, dims, kind==0)
+		return
+	}
+	let values = params.info.w!=0
+	if params.shape.z>0 {
+		let far = w.wide(params.shape.z)
+		let x = shift(p, ivec3(340787, 85197, 22113), seed^5369127, dims, values)
+		let y = shift(p, ivec3(128451, 612399, 90001), seed^2890556, dims, values)
+		var z = w.wide(0)
+		if dims==3 { z = shift(p, ivec3(777013, 31337, 450071), seed^31249, dims, values) }
+		p = Point { x: p.x+times(x, far), y: p.y+times(y, far), z: p.z+times(z, far) }
+	}
+	out[i] = octaves(p, seed, int(params.info.z), params.shape.x, params.shape.y, dims, values)
+}

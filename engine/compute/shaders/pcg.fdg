@@ -1,0 +1,25 @@
+// Numbers that look random, the same on every machine: PCG32. A state gives one number, `after` the state for the next one.
+use wide
+
+fn after(state: wide.Wide) -> wide.Wide {
+	return state*wide.Wide { low: u32(1284865837), high: u32(1481765933) }+wide.Wide { low: u32(4150755663), high: u32(335903614) }
+}
+
+fn started(key: wide.Wide) -> wide.Wide { return after(after(after(key))) }
+
+fn bits(state: wide.Wide) -> u32 {
+	let x = wide.bits_down(wide.differing(wide.bits_down(state, u32(18)), state), u32(27)).low
+	let turn = state.high>>27
+	return (x>>turn)|(x<<((32-turn)&31))
+}
+
+// From 0 up to but not 1.
+fn part(state: wide.Wide) -> float { return float(bits(state)>>8)*(1.0/16777216.0) }
+
+// Another number for each number, with no pattern to see.
+fn mixed(a: u32) -> u32 {
+	var x = a
+	x = (x^(x>>16))*2146121005
+	x = (x^(x>>15))*2221713035
+	return x^(x>>16)
+}

@@ -1,0 +1,488 @@
+// From points of a body in a video to the motion of a character (engine/animation/capture): smooth points, bones of one length, turns
+// of the nodes, fingers, the face, feet that stay. The numbers of the points, roles and channels are those of CaptureSkeleton.h,
+// PoseSolver.h and FaceCapture.h; GpuCapture.h checks them.
+use turn
+
+struct Params {
+	info: uvec4 // first item, items, frames or nodes, how the root moves (0 all ways, 1 up and down only, 2 not)
+	values: vec4 // by the kernel; y: how sure a point must be at least
+	extra: vec4
+}
+
+const joints = 26
+
+value struct Frame {
+	turn: vec4
+	ok: bool
+}
+
+// The turn to axes along a, along what is left of b at a right angle to it, and across both.
+fn frame(a, b: vec3) -> Frame {
+	let la = length(a)
+	if la<1e-6 { return Frame { turn: turn.still(), ok: false } }
+	let x = a*(1.0/la)
+	let rest = b-x*dot(x, b)
+	let lb = length(rest)
+	if lb<1e-6 { return Frame { turn: turn.still(), ok: false } }
+	let y = rest*(1.0/lb)
+	return Frame { turn: turn.from_axes(x, y, cross(x, y)), ok: true }
+}
+
+fn volume(a, b, c: vec3) -> float { return a.x*(b.y*c.z-b.z*c.y)-a.y*(b.x*c.z-b.z*c.x)+a.z*(b.x*c.y-b.y*c.x) }
+
+// A point becomes the value of the parabola that fits the points around it in time best; values.x is half the time. The sums count
+// time in halves of it.
+@compute(64)
+fn smooth_points(@builtin(global_invocation_id) id: uvec3, points: [vec4], times: [float], out: [vec4], params: Params) {
+	if id.x>=params.info.y { return }
+	let i = int(params.info.x+id.x)
+	let frames = int(params.info.z)
+	let now = i/joints
+	if now>=frames { return }
+	let own = points[i]
+	let half = params.values.x
+	if own.w<params.values.y {
+		out[i] = own
+		return
+	}
+	let j = i-now*joints
+	let t = times[now]
+	var first = now
+	var last = now
+	while first>0 {
+		if t-times[first-1]>half { break }
+		first -= 1
+	}
+	while last+1<frames {
+		if times[last+1]-t>half { break }
+		last += 1
+	}
+	var s0 = 0.0
+	var s1 = 0.0
+	var s2 = 0.0
+	var s3 = 0.0
+	var s4 = 0.0
+	var b0 = vec3(0.0)
+	var b1 = vec3(0.0)
+	var b2 = vec3(0.0)
+	var used = 0
+	for k in first..last+1 {
+		let p = points[k*joints+j]
+		if p.w<params.values.y { continue }
+		let d = times[k]-t
+		let u = min(1.0, abs(d)/half*(1.0/1.0001))
+		let near = 1.0-u*u*u
+		let w = near*near*near*p.w
+		if w<=0.0 { continue }
+		let s = d/half
+		let ws = w*s
+		let wss = ws*s
+		s0 += w
+		s1 += ws
+		s2 += wss
+		s3 += wss*s
+		s4 += wss*s*s
+		b0 += p.xyz*w
+		b1 += p.xyz*ws
+		b2 += p.xyz*wss
+		used += 1
+	}
+	if used==0||s0<=0.0 {
+		out[i] = own
+		return
+	}
+	if used>=4 {
+		let d = volume(vec3(s0, s1, s2), vec3(s1, s2, s3), vec3(s2, s3, s4))
+		let scale = s0*s2*s4
+		if abs(d)>max(1e-12*max(1.0/(half*half*half*half*half*half), scale), 1e-5*scale) {
+			let x = volume(vec3(b0.x, s1, s2), vec3(b1.x, s2, s3), vec3(b2.x, s3, s4))
+			let y = volume(vec3(b0.y, s1, s2), vec3(b1.y, s2, s3), vec3(b2.y, s3, s4))
+			let z = volume(vec3(b0.z, s1, s2), vec3(b1.z, s2, s3), vec3(b2.z, s3, s4))
+			out[i] = vec4(x/d, y/d, z/d, own.w)
+			return
+		}
+	}
+	out[i] = vec4(b0/s0, own.w)
+}
+
+// bones: {length, the point before or -1} of each point; a point comes after the one before it.
+@compute(64)
+fn even_bones(@builtin(global_invocation_id) id: uvec3, points, bones, out: [vec4], params: Params) {
+	if id.x>=params.info.y { return }
+	let f = int(params.info.x+id.x)
+	if f>=int(params.info.z) { return }
+	let base = f*joints
+	for j in 0..joints { out[base+j] = points[base+j] }
+	for j in 0..joints {
+		let bone = bones[j]
+		let before = int(bone.y)
+		if before<0||bone.x<=0.0 { continue }
+		let a = points[base+j]
+		let b = points[base+before]
+		if a.w<params.values.y||b.w<params.values.y { continue }
+		let d = a.xyz-b.xyz
+		let l = length(d)
+		if l<1e-6 { continue }
+		out[base+j] = vec4(out[base+before].xyz+d*(bone.x/l), a.w)
+	}
+}
+
+fn seen_scale(points, bones: [vec4], base, j: int, sure: float) -> float {
+	let bone = bones[j]
+	let before = int(bone.y)
+	if before<0 { return 0.0 }
+	let a = points[base+j]
+	let b = points[base+before]
+	if a.w<sure||b.w<sure||bone.x<=0.0 { return 0.0 }
+	let d = a.xyz-b.xyz
+	return sqrt(d.x*d.x+d.y*d.y)/bone.x
+}
+
+// Pixels in a metre: a bone looks as long as it is at most. values.z: how much longer the limbs may look than the body.
+@compute(64)
+fn picture_scale(@builtin(global_invocation_id) id: uvec3, points, bones: [vec4], out: [float], params: Params) {
+	if id.x>=params.info.y { return }
+	let f = int(params.info.x+id.x)
+	if f>=int(params.info.z) { return }
+	let base = f*joints
+	let sure = params.values.y
+	var limbs = 0.0
+	for side in 0..2 {
+		limbs = max(limbs, seen_scale(points, bones, base, 4+5*side, sure)) // knee
+		limbs = max(limbs, seen_scale(points, bones, base, 5+5*side, sure)) // ankle
+		limbs = max(limbs, seen_scale(points, bones, base, 14+4*side, sure)) // elbow
+	}
+	let body = seen_scale(points, bones, base, 1, sure)
+	var scale = limbs
+	if body>0.0 { scale = max(body, limbs/params.values.z) }
+	out[f] = scale
+}
+
+fn seen(points: [vec4], at: int, sure: float) -> bool { return points[at].w>=sure }
+
+// The turn of a node by the world, from its turn in the rest pose. Marks the node in `out`.
+fn turn_node(rig, rest, world, out: [vec4], role: int, by: vec4, world_at, out_at: int) {
+	let node = int(rig[role].w)
+	if node<0 { return }
+	world[world_at+node] = turn.unit(turn.after(by, rest[node*2+1]))
+	out[out_at+node] = vec4(1.0)
+}
+
+// Turns a bone from its direction `was` to `now`, with its side from `was_side` to `now_side`.
+fn align(rig, rest, world, out: [vec4], role: int, now, was, now_side, was_side: vec3, world_at, out_at: int) {
+	let a = frame(now, now_side)
+	let b = frame(was, was_side)
+	if a.ok&&b.ok { turn_node(rig, rest, world, out, role, turn.after(a.turn, turn.back(b.turn)), world_at, out_at) }
+}
+
+// rig: place and node (or -1) of each of 22 roles in the rest pose; 22 and 23 the frames of the hips and the chest; 24 to 26 place (w: 1
+// if there is one), turn and scale of the node above the hips; 28 to 31 the roles of each limb {upper, lower, end, tip}; 32 to 35 its
+// points. nodes: {node, 1+the node above}, those above first. rest: the own turn of a node, its turn in the world. world: the turns of
+// the nodes of each frame in the world. out: the own turns of the nodes, then the place of the hips.
+@compute(64)
+fn solve(@builtin(global_invocation_id) id: uvec3, points, rig: [vec4], nodes: [uvec4], rest, world, out: [vec4], params: Params) {
+	if id.x>=params.info.y { return }
+	let f = int(params.info.x+id.x)
+	let count = int(params.info.z)
+	let p = f*joints
+	let w = f*count
+	let o = f*(count+1)
+	let sure = params.values.y
+	for n in 0..count { out[o+n] = vec4(0.0) }
+	var hips = turn.still()
+	var chest = turn.still()
+	var head = turn.still()
+	var has_hips = false
+	var has_chest = false
+	var has_head = false
+	if seen(points, p+1, sure)&&seen(points, p, sure) {
+		let up = points[p+1].xyz-points[p].xyz
+		if seen(points, p+3, sure)&&seen(points, p+8, sure) {
+			let a = frame(points[p+3].xyz-points[p+8].xyz, up)
+			has_hips = a.ok
+			if a.ok { hips = turn.after(a.turn, turn.back(rig[22])) }
+		}
+		if seen(points, p+13, sure)&&seen(points, p+17, sure) {
+			let a = frame(points[p+13].xyz-points[p+17].xyz, up)
+			has_chest = a.ok
+			if a.ok { chest = turn.after(a.turn, turn.back(rig[23])) }
+		}
+	}
+	if seen(points, p+24, sure)&&seen(points, p+25, sure)&&seen(points, p+21, sure)&&seen(points, p+2, sure) {
+		let left = points[p+24].xyz-points[p+25].xyz // from ear to ear
+		let a = frame(left, cross(points[p+21].xyz-points[p+2].xyz, left))
+		has_head = a.ok
+		if a.ok { head = turn.after(a.turn, turn.back(rig[23])) }
+	}
+	if !has_chest { chest = hips }
+	if !has_head { head = chest }
+	if has_hips {
+		turn_node(rig, rest, world, out, 0, hips, w, o)
+		turn_node(rig, rest, world, out, 1, turn.between(hips, chest, 0.5), w, o)
+		var lower = chest
+		if rig[3].w>=0.0 { lower = turn.between(hips, chest, 0.8) }
+		turn_node(rig, rest, world, out, 2, lower, w, o)
+		turn_node(rig, rest, world, out, 3, chest, w, o)
+		turn_node(rig, rest, world, out, 4, turn.between(chest, head, 0.5), w, o)
+		turn_node(rig, rest, world, out, 5, head, w, o)
+	}
+	for limb in 0..4 {
+		let roles = rig[28+limb]
+		let at = rig[32+limb]
+		let upper = int(roles.x)
+		let lower = int(roles.y)
+		let end = int(roles.z)
+		let tip = int(roles.w)
+		let is_arm = limb<2
+		if rig[upper].w<0.0||rig[lower].w<0.0||rig[end].w<0.0 { continue }
+		if !seen(points, p+int(at.x), sure)||!seen(points, p+int(at.y), sure)||!seen(points, p+int(at.z), sure) { continue }
+		var body_rest = rig[22]
+		var by = hips
+		var way = -1.0 // knees bend to the front, elbows to the back
+		if is_arm {
+			body_rest = rig[23]
+			by = chest
+			way = 1.0
+		}
+		let front_rest = turn.turned(body_rest, vec3(0.0, 0.0, 1.0))*way
+		let front = turn.turned(turn.after(by, body_rest), vec3(0.0, 0.0, 1.0))*way
+		let upper_rest = rig[lower].xyz-rig[upper].xyz
+		let lower_rest = rig[end].xyz-rig[lower].xyz
+		let c = points[p+int(at.z)].xyz
+		let upper_now = points[p+int(at.y)].xyz-points[p+int(at.x)].xyz
+		let lower_now = c-points[p+int(at.y)].xyz
+		// The axis of the joint: from the bend if there is one, else from the front of the body.
+		var side_rest = cross(upper_rest, lower_rest)
+		if length(side_rest)/max(1e-6, length(upper_rest)*length(lower_rest))<=0.25 { side_rest = cross(upper_rest, front_rest) }
+		side_rest = turn.direction(side_rest)
+		let usual = cross(upper_now, front)
+		let trust = clamp((length(usual)/max(1e-6, length(upper_now))-0.2)/0.3, 0.0, 1.0)
+		let fallback = turn.direction(turn.direction(usual)*trust+turn.turned(by, side_rest)*(1.0-trust))
+		let bent = cross(upper_now, lower_now)
+		let bend = length(bent)/max(1e-6, length(upper_now)*length(lower_now))
+		let part = clamp((bend-0.05)/0.2, 0.0, 1.0)
+		let side = turn.direction(fallback*(1.0-part)+turn.direction(bent)*part)
+		align(rig, rest, world, out, upper, upper_now, upper_rest, side, side_rest, w, o)
+		align(rig, rest, world, out, lower, lower_now, lower_rest, side, side_rest, w, o)
+		if !seen(points, p+int(at.w), sure) { continue }
+		var end_rest = vec3(0.0)
+		if is_arm {
+			end_rest = lower_rest
+		} else if tip>=0 {
+			if rig[tip].w>=0.0 { end_rest = rig[tip].xyz-rig[end].xyz }
+		}
+		if length(end_rest)>1e-6 { align(rig, rest, world, out, end, points[p+int(at.w)].xyz-c, end_rest, side, side_rest, w, o) }
+	}
+	for k in 0..count {
+		let node = int(nodes[k].x)
+		var above = turn.still()
+		if nodes[k].y>0 { above = world[w+int(nodes[k].y)-1] }
+		var own = rest[node*2]
+		if out[o+node].x!=0.0 { own = turn.unit(turn.after(turn.back(above), world[w+node])) } else { world[w+node] = turn.unit(turn.after(above, own)) }
+		out[o+node] = own
+	}
+	var place = vec4(0.0)
+	if params.info.w!=2&&seen(points, p, sure) {
+		var d = (points[p].xyz-params.extra.xyz)*params.values.x
+		if params.info.w==1 { d = vec3(0.0, d.y, 0.0) }
+		let to = rig[0].xyz+d
+		place = vec4(to, 1.0)
+		if rig[24].w>=0.5 {
+			let local = turn.turned(turn.back(rig[25]), to-rig[24].xyz)
+			place = vec4(local.x/rig[26].x, local.y/rig[26].y, local.z/rig[26].z, 1.0)
+		}
+	}
+	out[o+count] = place
+}
+
+// After `solve`, one invocation for a hand of 21 points. rig has 64 places for each hand: its frame and its turn in the rest pose, {node,
+// 1 if there is one}, then 4 for each bone of the 5 fingers: {node, the node above, 1 if there is one}, its direction, its turn, the
+// turn of the node above.
+@compute(64)
+fn fingers(@builtin(global_invocation_id) id: uvec3, hands, rig, world, out: [vec4], params: Params) {
+	if id.x>=params.info.y { return }
+	let t = int(params.info.x+id.x)
+	let count = int(params.info.z)
+	let h = t*21
+	let r = (t%2)*64
+	let w = (t/2)*count
+	let o = (t/2)*(count+1)
+	if rig[r+2].y<0.5 { return }
+	for k in 0..21 {
+		if hands[h+k].w<params.values.y { return }
+	}
+	let palm = frame(hands[h+9].xyz-hands[h].xyz, hands[h+5].xyz-hands[h+17].xyz)
+	if !palm.ok { return }
+	let hand = int(rig[r+2].x)
+	let to_world = turn.after(turn.after(turn.after(world[w+hand], turn.back(rig[r+1])), rig[r]), turn.back(palm.turn))
+	for finger in 0..5 {
+		let base = 1+4*finger
+		for k in 0..3 {
+			let e = r+3+(finger*3+k)*4
+			let bone = rig[e]
+			if bone.z<0.5 { break }
+			let node = int(bone.x)
+			var above = turn.still()
+			if bone.y>=0.0 { above = world[w+int(bone.y)] }
+			let straight = turn.after(turn.after(above, turn.back(rig[e+3])), rig[e+2]) // the finger as in the rest pose
+			let a = turn.direction(turn.turned(turn.after(straight, turn.back(rig[e+2])), rig[e+1].xyz))
+			let b = turn.direction(turn.turned(to_world, hands[h+base+k+1].xyz-hands[h+base+k].xyz))
+			let d = dot(a, b)
+			var swing = turn.still()
+			if d<0.99999 {
+				let c = cross(a, b)
+				if length(c)<1e-6 {
+					let axis = select(vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), abs(a.x)<0.9)
+					swing = turn.about(cross(a, axis), 3.14159265)
+				} else {
+					swing = turn.unit(vec4(c, 1.0+d))
+				}
+			}
+			let now = turn.unit(turn.after(swing, straight))
+			out[o+node] = turn.unit(turn.after(turn.back(above), now))
+			world[w+node] = now
+		}
+	}
+}
+
+fn apart(points: [vec4], base, a, b: int) -> float {
+	let d = points[base+a].xy-points[base+b].xy
+	return sqrt(d.x*d.x+d.y*d.y)
+}
+
+// How open an eye is: its height by its width.
+fn eye_open(points: [vec4], base, a: int) -> float {
+	let width = apart(points, base, a, a+3)
+	if width<=1e-6 { return 0.0 }
+	return (apart(points, base, a+1, a+5)+apart(points, base, a+2, a+4))/(2.0*width)
+}
+
+fn part(a: float) -> float { return clamp(a, 0.0, 1.0) }
+
+// 68 points of a face to 52 channels, 4 in each of 13 places, and {1 if there is a face}. values and extra: a calm face: how open the
+// eyes and the mouth are, the width of the mouth, the height of the left and of the right brow.
+@compute(64)
+fn face(@builtin(global_invocation_id) id: uvec3, points, out: [vec4], params: Params) {
+	if id.x>=params.info.y { return }
+	let f = int(params.info.x+id.x)
+	if f>=int(params.info.z) { return }
+	let p = f*68
+	let o = f*14
+	for k in 0..14 { out[o+k] = vec4(0.0) }
+	if points[p].w<=0.5 { return }
+	var right = vec3(0.0)
+	var left = vec3(0.0)
+	for k in 0..6 {
+		right += points[p+36+k].xyz
+		left += points[p+42+k].xyz
+	}
+	let eyes = left*(1.0/6.0)-right*(1.0/6.0)
+	let size = sqrt(eyes.x*eyes.x+eyes.y*eyes.y)
+	if size<1e-6 { return }
+	let eye_right = eye_open(points, p, 36)
+	let eye_left = eye_open(points, p, 42)
+	let gap = (apart(points, p, 61, 67)+apart(points, p, 62, 66)+apart(points, p, 63, 65))/(3.0*size)
+	let mouth = apart(points, p, 48, 54)/size/max(1e-4, params.values.z)
+	let brow_right = apart(points, p, 21, 39)/size/max(1e-4, params.extra.x)
+	let brow_left = apart(points, p, 22, 42)/size/max(1e-4, params.values.w)
+	let calm = params.values.x
+	let blink = max(1e-4, calm*0.75)
+	let smile = part((mouth-1.0)/0.25)
+	out[o] = vec4(part((1.0-brow_left)/0.2), part((1.0-brow_right)/0.2), part((0.5*(brow_left+brow_right)-1.0)/0.25), 0.0)
+	out[o+2] = vec4(part((calm-eye_left)/blink), part((calm-eye_right)/blink), 0.0, 0.0)
+	out[o+5] = vec4(part((eye_left/max(1e-4, calm)-1.0)/0.3), part((eye_right/max(1e-4, calm)-1.0)/0.3), 0.0, 0.0)
+	out[o+6] = vec4(part((gap-params.values.y)/0.5), 0.0, 0.0, 0.0) // the jaw
+	out[o+9] = vec4(0.0, part((1.0-mouth)/0.2), 0.0, 0.0) // lips forward
+	out[o+10] = vec4(0.0, 0.0, 0.0, smile)
+	out[o+11] = vec4(smile, 0.0, 0.0, 0.0)
+	out[o+13] = vec4(1.0, 0.0, 0.0, 0.0)
+}
+
+// The mean of the frames around, near ones count more; values.x is half the time.
+@compute(64)
+fn smooth_face(@builtin(global_invocation_id) id: uvec3, faces: [vec4], times: [float], out: [vec4], params: Params) {
+	if id.x>=params.info.y { return }
+	let t = int(params.info.x+id.x)
+	let frames = int(params.info.z)
+	let f = t/13
+	let group = t%13
+	if f>=frames { return }
+	let half = params.values.x
+	let now = times[f]
+	var sum = vec4(0.0)
+	var weights = 0.0
+	var k = f
+	while k>=0 {
+		if now-times[k]>half { break }
+		let w = (1.0-(now-times[k])/(half*1.0001))*faces[k*14+13].x
+		if w>0.0 {
+			sum += faces[k*14+group]*w
+			weights += w
+		}
+		k -= 1
+	}
+	k = f+1
+	while k<frames {
+		if times[k]-now>half { break }
+		let w = (1.0-(times[k]-now)/(half*1.0001))*faces[k*14+13].x
+		if w>0.0 {
+			sum += faces[k*14+group]*w
+			weights += w
+		}
+		k += 1
+	}
+	var sure = faces[f*14+13]
+	var mean = faces[f*14+group]
+	if weights>0.0 {
+		mean = sum*(1.0/weights)
+		sure.x = max(sure.x, 0.5)
+	}
+	out[f*14+group] = mean
+	if group==0 { out[f*14+13] = sure }
+}
+
+// Keeps a foot where `targets` {place, how much} has it and above the ground, by the knee. values.z: the height of the ankle.
+@compute(64)
+fn keep_feet(@builtin(global_invocation_id) id: uvec3, points, targets: [vec4], params: Params) {
+	if id.x>=params.info.y { return }
+	let t = int(params.info.x+id.x)
+	if t/2>=int(params.info.z) { return }
+	let hip_at = (t/2)*joints+3+5*(t%2) // hip, knee, ankle, heel, toe
+	let sure = params.values.y
+	let hip = points[hip_at]
+	let knee = points[hip_at+1]
+	let ankle = points[hip_at+2]
+	let heel = points[hip_at+3]
+	let toe = points[hip_at+4]
+	if hip.w<sure||knee.w<sure||ankle.w<sure { return }
+	var goal = ankle.xyz
+	let target = targets[t]
+	if target.w>0.0 { goal = ankle.xyz+(target.xyz-ankle.xyz)*target.w }
+	var low = ankle.y-params.values.z
+	if heel.w>=sure {
+		low = heel.y
+		if toe.w>=sure { low = min(low, toe.y) }
+	} else if toe.w>=sure {
+		low = toe.y
+	}
+	low = low+(goal.y-ankle.y)
+	if low<0.0 { goal = vec3(goal.x, goal.y-low, goal.z) }
+	if length(goal-ankle.xyz)<1e-7 { return }
+	let upper = length(knee.xyz-hip.xyz)
+	let lower = length(ankle.xyz-knee.xyz)
+	let to = goal-hip.xyz
+	if length(to)<1e-6||upper<1e-6||lower<1e-6 { return }
+	let d = clamp(length(to), abs(upper-lower)*1.0001, (upper+lower)*0.9999)
+	let way = turn.direction(to)
+	var side = (knee.xyz-hip.xyz)-way*dot(knee.xyz-hip.xyz, way)
+	if length(side)<1e-6 { side = cross(way, vec3(1.0, 0.0, 0.0)) }
+	side = turn.direction(side)
+	let along = (upper*upper-lower*lower+d*d)/(2.0*d)
+	let height = sqrt(max(0.0, upper*upper-along*along))
+	let end = hip.xyz+way*d
+	let shift = end-ankle.xyz
+	points[hip_at+1] = vec4(hip.xyz+way*along+side*height, knee.w)
+	points[hip_at+2] = vec4(end, ankle.w)
+	if heel.w>=sure { points[hip_at+3] = vec4(heel.xyz+shift, heel.w) }
+	if toe.w>=sure { points[hip_at+4] = vec4(toe.xyz+shift, toe.w) }
+}

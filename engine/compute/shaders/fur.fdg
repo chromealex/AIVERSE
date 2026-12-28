@@ -1,0 +1,146 @@
+// The short fur under long hair, as a texture that repeats (libraries/include/nemilib/modeling/Fur.h).
+use pcg
+
+struct Params {
+	tile: uvec4 // pixels of a side, columns and rows of hair, seed
+	style: vec4 // how much hair, how much it leans, how the color differs, coat: 0 plain, 1 long, 2 spots, 3 waves
+	depth: vec4 // x: how dark the gaps are
+}
+
+fn value(i, j: int, columns, rows, seed: u32) -> float {
+	let key = (u32(j+int(rows))%rows)*columns+u32(i+int(columns))%columns
+	return float(pcg.mixed(key^seed)>>8)/8388608.0-1.0
+}
+
+// From -1 to 1, the same again after 1 along each side.
+fn noise(at: vec2, columns, rows, seed: u32) -> float {
+	let p = vec2(at.x*float(columns), at.y*float(rows))
+	let i = int(floor(p.x))
+	let j = int(floor(p.y))
+	let f = p-vec2(float(i), float(j))
+	let x = f.x*(f.x*(3.0-2.0*f.x))
+	let y = f.y*(f.y*(3.0-2.0*f.y))
+	let low = (1.0-x)*value(i, j, columns, rows, seed)+x*value(i+1, j, columns, rows, seed)
+	let high = (1.0-x)*value(i, j+1, columns, rows, seed)+x*value(i+1, j+1, columns, rows, seed)
+	return (1.0-y)*low+y*high
+}
+
+// How much the tufts on one side hide a place.
+fn hidden_by(at, step: vec2, height: float, seed: u32) -> float {
+	let near = noise(at+step, u32(22), u32(6), seed)-height
+	let far = noise(at+step*3.0, u32(22), u32(6), seed)-height
+	let slope = max(0.0, max(3.6*near, 1.2*far))
+	return slope*slope/(1.0+slope*slope)
+}
+
+value struct Coat {
+	at: vec2 // where the hair is taken from
+	hidden: float
+	bend: vec2
+	shade: float
+	tufts: float
+	fine: float
+}
+
+fn coat(params: Params, place, at: vec2) -> Coat {
+	let seed = params.tile.w
+	let kind = params.style.w
+	let drift = noise(at, u32(5), u32(4), seed+7)+0.28*noise(at, u32(14), u32(9), seed+12)
+	var bend = 0.024*drift
+	if kind==3.0 { bend = 0.058*drift }
+	let moved = vec2(at.x+bend, at.y)
+	let tuft = noise(moved, u32(22), u32(6), seed+23)
+	let strength = params.depth.x*params.style.x
+	var hidden = 0.0
+	var lean = vec2(0.0)
+	if strength>0.0 {
+		let west = hidden_by(moved, vec2(-0.014, 0.0), tuft, seed+23)
+		let east = hidden_by(moved, vec2(0.014, 0.0), tuft, seed+23)
+		let south = hidden_by(moved, vec2(0.0, -0.038), tuft, seed+23)
+		let north = hidden_by(moved, vec2(0.0, 0.038), tuft, seed+23)
+		hidden = strength*(0.34*(west+east)+0.16*(south+north))
+		lean = vec2(strength*(west-east), 0.55*strength*(south-north))
+	}
+	let strands = noise(vec2(moved.x+0.005*tuft, at.y), u32(73), u32(11), seed+47)
+	let tufts = 0.56*tuft+0.44*strands
+	let fine = noise(vec2(moved.x+0.004*strands, at.y), u32(196), u32(19), seed+92)
+	var shade = 1.0
+	if kind==2.0 {
+		let spot = noise(vec2(at.x+0.4*bend, at.y), u32(7), u32(5), seed+61)+0.21*tufts+0.13*fine
+		shade = 0.028+0.972*clamp(0.85-3.2*spot, 0.0, 1.0)
+	}
+	return Coat { at: vec2((moved.x+0.0045*tuft)*float(params.tile.y), place.y+0.55*strands), hidden: hidden, bend: lean, shade: shade, tufts: tufts, fine: fine }
+}
+
+fn byte(h, shift: u32) -> float { return float((h>>shift)&255) }
+
+// All hairs that cross a place: {how much, color, slope across, slope along}.
+fn hairs(params: Params, at: vec2) -> vec4 {
+	let columns = params.tile.y
+	let rows = params.tile.z
+	let long = params.style.w>0.0
+	let ix = int(floor(at.x))
+	let iy = int(floor(at.y))
+	var sum = vec4(0.0)
+	for j in iy-1..iy+2 {
+		let row = u32(j+2*int(rows))%rows
+		for i in ix-1..ix+2 {
+			let column = u32(i+2*int(columns))%columns
+			for lane in 0..3 {
+				let h = pcg.mixed(params.tile.w^((row*columns+column)*3+u32(lane)))
+				var shorter = 1.25+0.5*float(h>>24)/255.0
+				var spread = 0.52
+				var thick = 0.16+0.14*params.style.x
+				if long {
+					shorter = 0.9+0.54*float(h>>24)/255.0
+					spread = 1.34
+					thick = 0.13+0.13*params.style.x
+				}
+				let v = (at.y-float(j)-0.1-0.8*float(h&255)/255.0)*shorter
+				if abs(v)>=1.0 { continue }
+				let lean = params.style.y*0.45+(byte(h, u32(16))/255.0-0.5)*spread
+				var curve = 0.0
+				if long { curve = 0.24*float(lane-1)*(1.0-v*v) }
+				let u = at.x-float(i)-0.1-0.8*byte(h, u32(8))/255.0-lean*v-curve
+				let width = thick*(1.0-v*v)
+				if abs(u)>=width { continue }
+				let r = u/width
+				let w = (1.0-r*r)*(1.0-v*v)*params.style.x*3.0
+				var color = clamp(0.75+0.22*v+params.style.z*(float(h>>24)/255.0-0.5)*0.5, 0.2, 1.0)
+				if long {
+					let shine = byte(h, u32(3))/255.0
+					color = 0.38+0.24*v+params.style.z*(shine*shine-0.33)
+				}
+				sum += vec4(w, w*color, w*r, w*(v*0.25-r*lean))
+			}
+		}
+	}
+	return sum
+}
+
+// A pixel is the mean of 4 places: {brightness, how much is covered, slope across, slope along}.
+@compute(64)
+fn undercoat(@builtin(global_invocation_id) id: uvec3, pixels: [vec4], params: Params) {
+	let i = id.x
+	let size = params.tile.x
+	if i>=size*size { return }
+	let count = vec2(float(params.tile.y), float(params.tile.z))
+	var mean = vec4(0.0)
+	for k in 0..4 {
+		let part = vec2(float(i%size)+0.25+0.5*float(k&1), float(i/size)+0.25+0.5*float(k>>1))/float(size)
+		let place = part*count
+		var c = Coat { at: place, hidden: 0.0, bend: vec2(0.0), shade: 1.0, tufts: 0.0, fine: 0.0 }
+		if params.style.w>0.0 { c = coat(params, place, place/count) }
+		let hair = hairs(params, c.at)
+		let covered = 1.0-exp(-hair.x)
+		let factor = covered/max(hair.x, 0.000001)
+		var tone = 0.32*(1.0-covered)+hair.y*factor
+		if params.style.w>0.0 {
+			let color = 0.075*(1.0-covered)+hair.y*factor
+			let light = 0.66+params.style.z*(0.5*c.tufts+0.25*c.fine)
+			tone = c.shade*(0.038+1.82*max(0.02, color)*light*light)
+		}
+		mean += vec4(clamp(tone, 0.0, 1.0)*(1.0-c.hidden), covered, hair.z*factor+c.bend.x, hair.w*factor+c.bend.y)*0.25
+	}
+	pixels[i] = mean
+}

@@ -1,0 +1,56 @@
+// One touch of a brush on a mesh (libraries/include/nemilib/modeling/Sculpt.h).
+
+struct Params {
+	info: uvec4 // vertices, brush: 0 raise, 1 smooth, 2 flatten, 3 protect, 4 protect the others, 5 protect none; 2 bits for each axis: 1
+	// only where it is not negative, 2 only where it is
+	center: vec4 // w: radius
+	normal: vec4 // w: strength
+	extra: vec4 // x: 1 or -1
+}
+
+fn on_side(sides: u32, axis: int, a: float) -> bool {
+	let side = (sides>>(2*u32(axis)))&3
+	return !(side==1&&!(a>=0.0)||side==2&&!(a<0.0))
+}
+
+// A vertex is {place, how much it is protected}; `neighbours` has those of vertex i from starts[i] to starts[i+1].
+@compute(64)
+fn touch(@builtin(global_invocation_id) id: uvec3, before: [vec4], starts, neighbours: [u32], after: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let v = before[i]
+	let brush = params.info.y
+	after[i] = v
+	if brush>=4 {
+		var kept = 0.0
+		if brush==4 { kept = 1.0-v.w }
+		after[i] = vec4(v.xyz, kept)
+		return
+	}
+	if !on_side(params.info.z, 0, v.x)||!on_side(params.info.z, 1, v.y)||!on_side(params.info.z, 2, v.z) { return }
+	let radius = params.center.w
+	let d = v.xyz-params.center.xyz
+	let d2 = dot(d, d)
+	if !(d2<radius*radius) { return }
+	let q = 1.0-d2/(radius*radius)
+	let force = params.normal.w*q*q
+	let way = params.extra.x
+	let normal = params.normal.xyz
+	if brush==3 {
+		after[i] = vec4(v.xyz, clamp(v.w+way*force, 0.0, 1.0))
+		return
+	}
+	let w = force*(1.0-v.w)
+	if brush==0 {
+		after[i] = vec4(v.xyz+normal*(way*w*radius*0.1), v.w)
+	} else if brush==2 {
+		after[i] = vec4(v.xyz-normal*(dot(d, normal)*w), v.w)
+	} else {
+		let first = starts[i]
+		let end = starts[i+1]
+		if first==end { return }
+		var sum = vec3(0.0)
+		for k in int(first)..int(end) { sum += before[neighbours[k]].xyz }
+		after[i] = vec4(v.xyz+(sum*(1.0/float(end-first))-v.xyz)*w, v.w)
+	}
+}

@@ -9,9 +9,9 @@
 // Large images are dispatched in slices of at most spatial::kMaxGpuQueryEntries threads (4K frames included).
 #pragma once
 #include "VideoColor.h"
+#include "engine/compute/shaders/generated/video_colors.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
-#include <string>
 
 namespace nemi::video {
 
@@ -21,93 +21,6 @@ struct alignas(16) GpuVideoColorParams {
     std::array<int32_t, 4> b{};      // to RGB: rv, gu, gv, bu | to YUV: ur, ug, ub, 0
     std::array<int32_t, 4> c{};      // to RGB: first thread, 0.. | to YUV: vr, vg, vb, first thread
 };
-
-namespace gpu_video_color_detail {
-inline constexpr char kToRgb[] = R"S(
-    uint t=i+uint(p.c.x);
-    int w=p.dims.x,h=p.dims.y;
-    if(t>=uint(w*h))return;
-    int px=int(t%uint(w)),py=int(t/uint(w));
-    uint yi=uint(py*p.dims.z+px);
-    int Y=int((ylum[yi>>2u]>>((yi&3u)*8u))&255u);
-    uint crow=uint((py/2)*p.dims.w);
-    uint ui,vi;
-    if(p.a.x==0){ui=crow+uint(px/2)*2u;vi=ui+1u;}
-    else{ui=crow+uint(px/2);vi=ui+uint(p.a.y);}
-    int U=int((chroma[ui>>2u]>>((ui&3u)*8u))&255u)-128;
-    int V=int((chroma[vi>>2u]>>((vi&3u)*8u))&255u)-128;
-    int yy=(Y-p.a.z)*p.a.w;
-    int r=clamp((yy+p.b.x*V+8192)>>14,0,255);
-    int g=clamp((yy-p.b.y*U-p.b.z*V+8192)>>14,0,255);
-    int b=clamp((yy+p.b.w*U+8192)>>14,0,255);
-    rgba[t]=uint(r)|(uint(g)<<8u)|(uint(b)<<16u)|0xff000000u;
-)S";
-// One thread per output word of the Y plane (4 luma samples).
-inline constexpr char kToY[] = R"S(
-    uint t=i+uint(p.c.w);
-    int w=p.dims.x,h=p.dims.y,sw=p.dims.z/4;
-    if(t>=uint(sw*h))return;
-    int row=int(t/uint(sw)),x0=int(t%uint(sw))*4;
-    uint word=0u;
-    for(int k=0;k<4;++k){
-        uint q=rgba[uint(min(row,h-1)*w+min(x0+k,w-1))];
-        int r=int(q&255u),g=int((q>>8u)&255u),b=int((q>>16u)&255u);
-        int Y=clamp(((p.a.x*r+p.a.y*g+p.a.z*b+8192)>>14)+p.a.w,0,255);
-        word|=uint(Y)<<uint(8*k);
-    }
-    ylum[t]=word;
-)S";
-// One thread per output word of the UV plane (2 interleaved U,V pairs).
-inline constexpr char kToUv[] = R"S(
-    uint t=i+uint(p.c.w);
-    int w=p.dims.x,h=p.dims.y,sw=p.dims.w/4,ch=(h+1)/2;
-    if(t>=uint(sw*ch))return;
-    int row=int(t/uint(sw)),b0=int(t%uint(sw))*4;
-    uint word=0u;
-    for(int k=0;k<4;++k){
-        int cx=(b0+k)/2;
-        int su=0,sv=0;
-        for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){
-            uint q=rgba[uint(min(row*2+dy,h-1)*w+min(cx*2+dx,w-1))];
-            int r=int(q&255u),g=int((q>>8u)&255u),b=int((q>>16u)&255u);
-            su+=p.b.x*r+p.b.y*g+p.b.z*b;
-            sv+=p.c.x*r+p.c.y*g+p.c.z*b;
-        }
-        int s=((b0+k)&1)!=0?sv:su;
-        int v=clamp(((s+32768)>>16)+128,0,255);
-        word|=uint(v)<<uint(8*k);
-    }
-    chroma[t]=word;
-)S";
-// One thread per output pixel of the halved picture.
-inline constexpr char kHalve[] = R"S(
-    uint t=i+uint(p.c.x);
-    int w=p.dims.x,h=p.dims.y,ow=(w+1)/2,oh=(h+1)/2;
-    if(t>=uint(ow*oh))return;
-    int x=int(t%uint(ow))*2,y=int(t/uint(ow))*2;
-    int x1=min(x+1,w-1),y1=min(y+1,h-1);
-    uint q0=src[uint(y*w+x)],q1=src[uint(y*w+x1)],q2=src[uint(y1*w+x)],q3=src[uint(y1*w+x1)];
-    uint o=0u;
-    for(uint s=0u;s<32u;s+=8u){
-        uint sum=((q0>>s)&255u)+((q1>>s)&255u)+((q2>>s)&255u)+((q3>>s)&255u);
-        o|=((sum+2u)>>2u)<<s;
-    }
-    dst[t]=o;
-)S";
-inline constexpr char kParams[] = "ivec4 dims; ivec4 a; ivec4 b; ivec4 c;";
-inline std::string toRgb(bool metal) {
-    return spatial::gpuKernelSource(metal, {{"uint", "ylum"}, {"uint", "chroma"}, {"uint", "rgba", false}}, kParams, "", kToRgb);
-}
-inline std::string toY(bool metal) {
-    return spatial::gpuKernelSource(metal, {{"uint", "rgba"}, {"uint", "ylum", false}}, kParams, "", kToY);
-}
-inline std::string toUv(bool metal) {
-    return spatial::gpuKernelSource(metal, {{"uint", "rgba"}, {"uint", "chroma", false}}, kParams, "", kToUv);
-}
-inline std::string halve(bool metal) {
-    return spatial::gpuKernelSource(metal, {{"uint", "src"}, {"uint", "dst", false}}, kParams, "", kHalve);
-}
-} // namespace gpu_video_color_detail
 
 class GpuVideoColor {
     spatial::GpuKernelSet set_;
@@ -120,10 +33,8 @@ public:
     static bool supported(const gfx::Device& d) { return spatial::gpuKernelSupported(d, 3); }
     bool initialize(gfx::Device& d) {
         if (!supported(d)) return false;
-        using namespace gpu_video_color_detail;
-        return set_.initialize(d, {{toRgb(true), toRgb(false), 3}, {toY(true), toY(false), 2}, {toUv(true), toUv(false), 2},
-                                   {halve(true), halve(false), 2}},
-                               "REEL video color");
+        return set_.initialize(d, {compute::video_colors::toRgba(), compute::video_colors::toBrightness(), compute::video_colors::toColours(),
+             compute::video_colors::halve()}, "REEL video color");
     }
     bool ready(const gfx::Device& d) const { return set_.ready(d); }
 

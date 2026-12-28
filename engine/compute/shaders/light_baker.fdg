@@ -1,0 +1,331 @@
+// The light that falls on each texel of a lightmap: many paths over the half sphere above it (engine/bake/Baker.cpp).
+use boxes
+use pcg
+use triangle
+use turn
+use wide
+
+struct Triangle {
+	corner: vec4
+	edge1: vec4
+	edge2: vec4
+	normal0: vec4
+	normal1: vec4
+	normal2: vec4
+	face: vec4
+	uv01: vec4
+	uv2: vec4
+	colors: uvec4 // of the corners; the material
+}
+
+struct Material {
+	albedo: vec4 // w: less alpha than this is a hole
+	emissive: vec4
+	texture: uvec4 // first texel, width, height, flags: 1 colors of the corners, 2 two sides, 4 a texture, 8 may have holes
+}
+
+struct Lamp {
+	place: vec4 // w: how far it reaches
+	color: vec4 // w: 1 if it is only in the lightmap
+	way: vec4 // w: cosine of the outer angle, less than -1.5 if it shines all around
+	extra: vec4 // cosine of the inner angle
+}
+
+struct Texel {
+	place: vec4
+	normal: vec4
+	face: vec4
+	key: uvec4
+}
+
+struct Out {
+	indirect: vec4 // w: 1 if the texel is not inside a body
+	direct: vec4 // w: how much of the sun it sees
+	moment: vec4
+}
+
+struct Params {
+	info: uvec4 // texels, the first one, lamps, flags: 1 the sun, 2 directions too, 4 the sun goes into the lightmap
+	counts: uvec4 // paths, bounces, rays to the sun, nodes
+	sun: vec4 // to it; cosine of its size
+	sun_color: vec4 // w: a small step off the surface
+	sky_top: vec4 // w: how bright
+	sky_ground: vec4 // w: size of a texel
+	other: vec4 // strength of the light, distance and strength of the shade in corners
+}
+
+value struct Hit {
+	t: float
+	u: float
+	v: float
+	item: u32 // the triangle
+	ok: bool
+}
+
+fn brightness(c: vec3) -> float { return 0.2126*c.x+0.7152*c.y+0.0722*c.z }
+
+// A direction r and z off the axis n, turned by a part of a whole turn.
+fn around(n: vec3, r, z, part: float) -> vec3 {
+	let s = select(-1.0, 1.0, n.z>=0.0)
+	let a = -1.0/(s+n.z)
+	let b = n.x*n.y*a
+	let angle = 6.2831853*part
+	return turn.direction(vec3(1.0+s*n.x*n.x*a, s*b, -s*n.x)*(r*cos(angle))+vec3(b, s+n.y*n.y*a, -n.y)*(r*sin(angle))+n*z)
+}
+
+fn half_sphere(n: vec3, u1, u2: float) -> vec3 { return around(n, sqrt(u1), sqrt(max(0.0, 1.0-u1)), u2) }
+
+// To a point of the sun.
+fn to_sun(params: Params, u1, u2: float) -> vec3 {
+	let c = 1.0-u1*(1.0-params.sun.w)
+	return around(params.sun.xyz, sqrt(max(0.0, 1.0-c*c)), c, u2)
+}
+
+fn linear(c: u32) -> float {
+	let s = float(c&255)/255.0
+	return s*(s*(s*0.305306011+0.682171111)+0.012522878)
+}
+
+fn color(c: u32) -> vec3 { return vec3(float(c&255), float((c>>8)&255), float((c>>16)&255))*(1.0/255.0) }
+
+fn texel(texels: [u32], texture: uvec4, uv: vec2) -> u32 {
+	let w = int(texture.y)
+	let h = int(texture.z)
+	let x = min(w-1, int((uv.x-floor(uv.x))*float(w)))
+	let y = min(h-1, int((uv.y-floor(uv.y))*float(h)))
+	return texels[texture.x+u32(y*w+x)]
+}
+
+fn uv_at(triangles: [Triangle], i: u32, u, v: float) -> vec2 {
+	let a = triangles[i].uv01
+	return a.xy*(1.0-u-v)+a.zw*u+triangles[i].uv2.xy*v
+}
+
+fn is_hole(triangles: [Triangle], materials: [Material], texels: [u32], i: u32, u, v: float) -> bool {
+	let m = triangles[i].colors.w
+	let texture = materials[m].texture
+	if (texture.w&8)==0 { return false }
+	return float(texel(texels, texture, uv_at(triangles, i, u, v))>>24)/255.0<materials[m].albedo.w
+}
+
+// The first triangle on a ray nearer than `far`; or any, if `any` is set.
+fn trace(nodes: [boxes.Node], triangles: [Triangle], materials: [Material], texels: [u32], count: u32, from, way: vec3, far: float, any: bool) -> Hit {
+	var hit = Hit { t: far, u: 0.0, v: 0.0, item: u32(0), ok: false }
+	if count==0 { return hit }
+	let inverse = boxes.inverse(way)
+	var stack = array(64, u32(0))
+	var depth = 1
+	while depth>0 {
+		depth -= 1
+		let node = stack[depth]
+		if !boxes.crossed(nodes[node].low.xyz, nodes[node].high.xyz, from, inverse, hit.t) { continue }
+		let info = nodes[node].info
+		if info.z!=boxes.none() {
+			if depth<=62 {
+				stack[depth] = info.w
+				stack[depth+1] = info.z
+				depth += 2
+			}
+			continue
+		}
+		for k in 0..int(info.y) {
+			let i = info.x+u32(k)
+			let m = triangle.meet(from, way, triangles[i].corner.xyz, triangles[i].edge1.xyz, triangles[i].edge2.xyz)
+			if m.t<=0.0||m.t>=hit.t { continue }
+			if is_hole(triangles, materials, texels, i, m.u, m.v) { continue }
+			hit = Hit { t: m.t, u: m.u, v: m.v, item: i, ok: true }
+			if any { return hit }
+		}
+	}
+	return hit
+}
+
+fn albedo_at(triangles: [Triangle], materials: [Material], texels: [u32], hit: Hit) -> vec3 {
+	let colors = triangles[hit.item].colors
+	let texture = materials[colors.w].texture
+	var a = materials[colors.w].albedo.xyz
+	if (texture.w&1)!=0&&(colors.x&colors.y&colors.z&16777215)!=16777215 {
+		a = a*(color(colors.x)*(1.0-hit.u-hit.v)+color(colors.y)*hit.u+color(colors.z)*hit.v)
+	}
+	if (texture.w&4)!=0 {
+		let c = texel(texels, texture, uv_at(triangles, hit.item, hit.u, hit.v))
+		a = a*vec3(linear(c), linear(c>>8), linear(c>>16))
+	}
+	return min(a, vec3(0.98))
+}
+
+fn sky(params: Params, way: vec3) -> vec3 {
+	return max(params.sky_ground.xyz+(params.sky_top.xyz-params.sky_ground.xyz)*(0.5+0.75*way.y), vec3(0.0))*params.sky_top.w
+}
+
+value struct Light {
+	sum: vec3
+	moment: vec3
+}
+
+// The light of the lamps on a surface; of those that are only in the lightmap, if `baked` is set.
+fn lamps_at(nodes: [boxes.Node], triangles: [Triangle], materials: [Material], lamps: [Lamp], texels: [u32], params: Params, at, n: vec3, baked: bool) -> Light {
+	var sum = vec3(0.0)
+	var moment = vec3(0.0)
+	for i in 0..int(params.info.z) {
+		let lamp_color = lamps[i].color
+		if baked&&lamp_color.w==0.0 { continue }
+		let place = lamps[i].place
+		let to = place.xyz-at
+		let d2 = dot(to, to)
+		if d2>=place.w*place.w||d2<1e-8 { continue }
+		var a = 1.0-d2/(place.w*place.w)
+		a = a*a
+		let far = sqrt(d2)
+		let way = to*(1.0/far)
+		let axis = lamps[i].way
+		if axis.w>-1.5 {
+			let c = dot(-way, turn.direction(axis.xyz))
+			let s = clamp((c-axis.w)/max(lamps[i].extra.x-axis.w, 1e-4), 0.0, 1.0)
+			let soft = s*s*(3.0-2.0*s)
+			a = a*(soft*soft)
+		}
+		let facing = dot(n, way)
+		if facing<=0.0||a<=0.0 { continue }
+		let small = params.sun_color.w
+		if trace(nodes, triangles, materials, texels, params.counts.w, at+n*small, way, far-small*2.0, true).ok { continue }
+		let light = lamp_color.xyz*(a*facing)
+		sum += light
+		moment += way*brightness(light)
+	}
+	return Light { sum: sum, moment: moment }
+}
+
+value struct Path {
+	light: vec3
+	t: float // of the first hit
+	back: bool // the first hit is the back of a surface
+	random: wide.Wide
+}
+
+fn path(nodes: [boxes.Node], triangles: [Triangle], materials: [Material], lamps: [Lamp], texels: [u32], params: Params, start, first: vec3, state: wide.Wide) -> Path {
+	var out = Path { light: vec3(0.0), t: 1e30, back: false, random: state }
+	var from = start
+	var way = first
+	var through = vec3(1.0)
+	let bounces = int(params.counts.y)
+	let small = params.sun_color.w
+	var bounce = 0
+	while true {
+		let hit = trace(nodes, triangles, materials, texels, params.counts.w, from, way, 1e30, false)
+		if !hit.ok {
+			out.light += through*sky(params, way)
+			break
+		}
+		let i = hit.item
+		let at = from+way*hit.t
+		let face = triangles[i].face.xyz
+		var n = turn.direction(triangles[i].normal0.xyz*(1.0-hit.u-hit.v)+triangles[i].normal1.xyz*hit.u+triangles[i].normal2.xyz*hit.v)
+		let m = triangles[i].colors.w
+		let behind = dot(face, way)>0.0
+		let two_sides = (materials[m].texture.w&2)!=0
+		if behind&&two_sides { n = -n } else if dot(n, face)<0.0 { n = face }
+		if bounce==0 {
+			out.t = hit.t
+			out.back = behind&&!two_sides
+		}
+		if behind&&!two_sides { break }
+		out.light += through*materials[m].emissive.xyz
+		if bounce>=bounces { break }
+		let albedo = albedo_at(triangles, materials, texels, hit)
+		var direct = vec3(0.0)
+		if (params.info.w&1)!=0 {
+			let next = pcg.after(out.random)
+			let to = to_sun(params, pcg.part(out.random), pcg.part(next))
+			out.random = pcg.after(next)
+			let facing = dot(n, to)
+			if facing>0.0 {
+				if !trace(nodes, triangles, materials, texels, params.counts.w, at+n*small, to, 1e30, true).ok { direct = params.sun_color.xyz*facing }
+			}
+		}
+		direct += lamps_at(nodes, triangles, materials, lamps, texels, params, at, n, false).sum
+		out.light += (through*albedo)*direct
+		bounce += 1
+		if bounce>=bounces { break }
+		through = through*albedo
+		if max(through.x, max(through.y, through.z))<0.01 { break }
+		let next = pcg.after(out.random)
+		way = half_sphere(n, pcg.part(out.random), pcg.part(next))
+		out.random = pcg.after(next)
+		from = at+n*small
+	}
+	return out
+}
+
+@compute(64)
+fn bake(@builtin(global_invocation_id) id: uvec3, nodes: [boxes.Node], triangles: [Triangle], materials: [Material], lamps: [Lamp], texels: [u32], points: [Texel], out: [Out], params: Params) {
+	if id.x>=params.info.x { return }
+	let point = params.info.y+id.x
+	let has_sun = (params.info.w&1)!=0
+	let has_ways = (params.info.w&2)!=0
+	let samples = int(params.counts.x)
+	let sun_rays = int(params.counts.z)
+	let n = points[point].normal.xyz
+	let face = points[point].face.xyz
+	let from = points[point].place.xyz+face*params.sun_color.w
+	let start = pcg.started(wide.Wide { low: points[point].key.x, high: points[point].key.y })
+	let start2 = pcg.after(start)
+	let shift = vec2(pcg.part(start), pcg.part(start2))
+	var state = pcg.after(start2)
+	var sum = vec3(0.0)
+	var moment = vec3(0.0)
+	var backs = 0
+	var near = 0
+	for s in 0..samples {
+		let u1 = shift.x+0.7548776662*float(s+1)
+		let u2 = shift.y+0.5698402910*float(s+1)
+		let way = half_sphere(n, u1-floor(u1), u2-floor(u2))
+		if dot(way, face)<=0.0 { continue }
+		let p = path(nodes, triangles, materials, lamps, texels, params, from, way, state)
+		state = p.random
+		sum += p.light
+		moment += way*brightness(p.light)
+		if p.back&&p.t<params.sky_ground.w*2.0 { backs += 1 }
+		if params.other.y>0.0&&p.t<params.other.y { near += 1 }
+	}
+	if backs*10>samples {
+		out[id.x].indirect = vec4(0.0)
+		out[id.x].direct = vec4(0.0)
+		out[id.x].moment = vec4(0.0)
+		return
+	}
+	var indirect = sum*(params.other.x/float(samples))
+	if params.other.y>0.0&&params.other.z!=0.0 {
+		let open = max(0.0, 1.0-float(near)/float(samples))
+		var shade = 0.0
+		if open>0.0 { shade = pow(open, params.other.z) }
+		indirect = indirect*shade
+	}
+	var seen = 0.0
+	if has_sun {
+		for s in 0..sun_rays {
+			let next = pcg.after(state)
+			let to = to_sun(params, pcg.part(state), pcg.part(next))
+			state = pcg.after(next)
+			if !trace(nodes, triangles, materials, texels, params.counts.w, from, to, 1e30, true).ok { seen += 1.0 }
+		}
+		seen = seen/float(sun_rays)
+	}
+	if has_ways {
+		let mean = moment*(1.0/max(brightness(sum), 1e-6))
+		let l = length(mean)
+		moment = mean*(clamp(3.0*l-2.0, 0.0, 1.0)*brightness(indirect)/max(l, 1e-6))
+	}
+	let lit = lamps_at(nodes, triangles, materials, lamps, texels, params, from, n, true)
+	var direct = lit.sum
+	moment += lit.moment
+	if (params.info.w&4)!=0&&has_sun {
+		let sun = params.sun_color.xyz*(max(0.0, dot(n, params.sun.xyz))*seen)
+		direct += sun
+		moment += params.sun.xyz*brightness(sun)
+	}
+	if has_ways { moment = moment*(1.0/max(brightness(indirect+direct), 1e-6)) } else { moment = vec3(0.0) }
+	out[id.x].indirect = vec4(indirect, 1.0)
+	out[id.x].direct = vec4(direct, seen)
+	out[id.x].moment = vec4(moment, 0.0)
+}

@@ -1,0 +1,29 @@
+// The sides of letters and signs: rings around an outline, each moved in and up (libraries/include/nemilib/modeling/Outline.h).
+
+struct Params {
+	info: uvec4 // vertices, rings, both multiplied
+}
+
+// vertices: {place, where it goes}, {normal before, normal after}. rings: {how far to go, z, slope of the normal in the plane, along z}.
+@compute(64)
+fn rings(@builtin(global_invocation_id) id: uvec3, vertices: [vec4], is_smooth: [u32], profile: [vec4], places, normals_before, normals_after: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let v = i%params.info.x
+	let ring = profile[i/params.info.x]
+	let place = vertices[v*2]
+	let normals = vertices[v*2+1]
+	var before = normals.xy
+	var after = normals.zw
+	if is_smooth[v]!=0 {
+		let sum = before+after
+		let l = sqrt(sum.x*sum.x+sum.y*sum.y)
+		var scale = 0.0
+		if l>1e-12 { scale = 1.0/l }
+		before = sum*scale
+		after = before
+	}
+	places[i] = vec4(place.xy*(1.0-ring.x)+place.zw*ring.x, ring.y, 0.0)
+	normals_before[i] = vec4(before*ring.z, ring.w, 0.0)
+	normals_after[i] = vec4(after*ring.z, ring.w, 0.0)
+}

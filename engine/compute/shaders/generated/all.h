@@ -4,6 +4,7 @@
 #include "engine/compute/shaders/generated/brick_field.h"
 #include "engine/compute/shaders/generated/brick_paths.h"
 #include "engine/compute/shaders/generated/candidate_mask.h"
+#include "engine/compute/shaders/generated/cell_fields.h"
 #include "engine/compute/shaders/generated/cell_search.h"
 #include "engine/compute/shaders/generated/circles.h"
 #include "engine/compute/shaders/generated/convex_hull.h"
@@ -13,6 +14,8 @@
 #include "engine/compute/shaders/generated/delaunay_fan.h"
 #include "engine/compute/shaders/generated/depth_pyramid.h"
 #include "engine/compute/shaders/generated/flat_query.h"
+#include "engine/compute/shaders/generated/flat_vision.h"
+#include "engine/compute/shaders/generated/fur.h"
 #include "engine/compute/shaders/generated/geodesic_sphere.h"
 #include "engine/compute/shaders/generated/graph_field.h"
 #include "engine/compute/shaders/generated/grid_field.h"
@@ -21,43 +24,65 @@
 #include "engine/compute/shaders/generated/grid_query.h"
 #include "engine/compute/shaders/generated/groups.h"
 #include "engine/compute/shaders/generated/heat.h"
+#include "engine/compute/shaders/generated/joint_sweep.h"
 #include "engine/compute/shaders/generated/jump_flood.h"
 #include "engine/compute/shaders/generated/kept_query.h"
 #include "engine/compute/shaders/generated/level_grid.h"
+#include "engine/compute/shaders/generated/light_baker.h"
 #include "engine/compute/shaders/generated/light_clusters.h"
 #include "engine/compute/shaders/generated/liqua.h"
 #include "engine/compute/shaders/generated/liqua_flip.h"
 #include "engine/compute/shaders/generated/liqua_flood.h"
 #include "engine/compute/shaders/generated/liqua_lattice.h"
+#include "engine/compute/shaders/generated/liqua_surface.h"
 #include "engine/compute/shaders/generated/loose_tree.h"
+#include "engine/compute/shaders/generated/map_distance.h"
+#include "engine/compute/shaders/generated/map_noise.h"
 #include "engine/compute/shaders/generated/mesh_distance.h"
+#include "engine/compute/shaders/generated/mesh_points.h"
 #include "engine/compute/shaders/generated/mesh_voxels.h"
 #include "engine/compute/shaders/generated/morton_tree.h"
+#include "engine/compute/shaders/generated/motion.h"
+#include "engine/compute/shaders/generated/motion_capture.h"
 #include "engine/compute/shaders/generated/nav_funnel.h"
 #include "engine/compute/shaders/generated/nav_layers.h"
 #include "engine/compute/shaders/generated/near_points.h"
 #include "engine/compute/shaders/generated/neighbour_grid.h"
+#include "engine/compute/shaders/generated/neural.h"
+#include "engine/compute/shaders/generated/noise.h"
+#include "engine/compute/shaders/generated/note_voices.h"
 #include "engine/compute/shaders/generated/occluders.h"
 #include "engine/compute/shaders/generated/orca.h"
+#include "engine/compute/shaders/generated/outline.h"
 #include "engine/compute/shaders/generated/packed_bvh.h"
+#include "engine/compute/shaders/generated/parts.h"
+#include "engine/compute/shaders/generated/picture_match.h"
 #include "engine/compute/shaders/generated/ploc_tree.h"
 #include "engine/compute/shaders/generated/polaris.h"
 #include "engine/compute/shaders/generated/portals.h"
+#include "engine/compute/shaders/generated/pose_image.h"
 #include "engine/compute/shaders/generated/radix_sort.h"
 #include "engine/compute/shaders/generated/ray_boxes.h"
 #include "engine/compute/shaders/generated/resonance.h"
+#include "engine/compute/shaders/generated/sculpt.h"
 #include "engine/compute/shaders/generated/sdf_bvh.h"
 #include "engine/compute/shaders/generated/shadow_casters.h"
 #include "engine/compute/shaders/generated/shape_cast.h"
+#include "engine/compute/shaders/generated/shape_field.h"
 #include "engine/compute/shaders/generated/soft_ground.h"
 #include "engine/compute/shaders/generated/sparse_paths.h"
+#include "engine/compute/shaders/generated/speech.h"
 #include "engine/compute/shaders/generated/sphere_index.h"
 #include "engine/compute/shaders/generated/sphere_levels.h"
 #include "engine/compute/shaders/generated/sphere_lines.h"
 #include "engine/compute/shaders/generated/sphere_route.h"
 #include "engine/compute/shaders/generated/splats.h"
 #include "engine/compute/shaders/generated/swept_boxes.h"
+#include "engine/compute/shaders/generated/terrain_brush.h"
+#include "engine/compute/shaders/generated/texture_baker.h"
 #include "engine/compute/shaders/generated/umbra.h"
+#include "engine/compute/shaders/generated/video_colors.h"
+#include "engine/compute/shaders/generated/voice_noise.h"
 #include "engine/compute/shaders/generated/volume_paths.h"
 #include "engine/compute/shaders/generated/voxel_tree.h"
 #include "engine/compute/shaders/generated/wide_query.h"
@@ -79,6 +104,14 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"brick_paths costsWithin", brick_paths::costsWithin()},
         {"brick_paths search", brick_paths::search()},
         {"candidate_mask mark", candidate_mask::mark()},
+        {"cell_fields rowDistances", cell_fields::rowDistances()},
+        {"cell_fields columnDistances", cell_fields::columnDistances()},
+        {"cell_fields joinSides", cell_fields::joinSides()},
+        {"cell_fields spreadBegin", cell_fields::spreadBegin()},
+        {"cell_fields spread", cell_fields::spread()},
+        {"cell_fields volumeBegin", cell_fields::volumeBegin()},
+        {"cell_fields volumePlant", cell_fields::volumePlant()},
+        {"cell_fields volumeStep", cell_fields::volumeStep()},
         {"cell_search search", cell_search::search()},
         {"cell_search descend", cell_search::descend()},
         {"circles points", circles::points()},
@@ -96,6 +129,8 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"depth_pyramid query", depth_pyramid::query()},
         {"flat_query query", flat_query::query()},
         {"flat_query reset", flat_query::reset()},
+        {"flat_vision see", flat_vision::see()},
+        {"fur undercoat", fur::undercoat()},
         {"geodesic_sphere cells", geodesic_sphere::cells()},
         {"graph_field clear", graph_field::clear()},
         {"graph_field plant", graph_field::plant()},
@@ -122,6 +157,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"groups conflicts", groups::conflicts()},
         {"heat temperatures", heat::temperatures()},
         {"heat exchange", heat::exchange()},
+        {"joint_sweep sweep", joint_sweep::sweep()},
         {"jump_flood clear", jump_flood::clear()},
         {"jump_flood plant", jump_flood::plant()},
         {"jump_flood jump", jump_flood::jump()},
@@ -129,6 +165,7 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"kept_query update", kept_query::update()},
         {"kept_query compact", kept_query::compact()},
         {"level_grid query", level_grid::query()},
+        {"light_baker bake", light_baker::bake()},
         {"light_clusters assign", light_clusters::assign()},
         {"liqua predict", liqua::predict(exact)},
         {"liqua pressure", liqua::pressure(exact)},
@@ -146,9 +183,17 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"liqua_flood inside", liqua_flood::inside(exact)},
         {"liqua_lattice flow", liqua_lattice::flow(exact)},
         {"liqua_lattice smoke", liqua_lattice::smoke(exact)},
+        {"liqua_surface amount", liqua_surface::amount()},
+        {"liqua_surface triangles", liqua_surface::triangles()},
+        {"liqua_surface toDraw", liqua_surface::toDraw()},
         {"loose_tree query", loose_tree::query()},
+        {"map_distance begin", map_distance::begin()},
+        {"map_distance relax", map_distance::relax()},
+        {"map_noise noise", map_noise::noise()},
         {"mesh_distance bake", mesh_distance::bake()},
         {"mesh_distance sampleAt", mesh_distance::sampleAt()},
+        {"mesh_points smoothPoints", mesh_points::smoothPoints()},
+        {"mesh_points movePoints", mesh_points::movePoints()},
         {"mesh_voxels voxels", mesh_voxels::voxels()},
         {"morton_tree keys", morton_tree::keys()},
         {"morton_tree mergeRuns", morton_tree::mergeRuns()},
@@ -161,6 +206,15 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"morton_tree updateLeaves", morton_tree::updateLeaves()},
         {"morton_tree updateTrees", morton_tree::updateTrees()},
         {"morton_tree packNodes", morton_tree::packNodes()},
+        {"motion evaluate", motion::evaluate()},
+        {"motion_capture smoothPoints", motion_capture::smoothPoints()},
+        {"motion_capture evenBones", motion_capture::evenBones()},
+        {"motion_capture pictureScale", motion_capture::pictureScale()},
+        {"motion_capture solve", motion_capture::solve()},
+        {"motion_capture fingers", motion_capture::fingers()},
+        {"motion_capture face", motion_capture::face()},
+        {"motion_capture smoothFace", motion_capture::smoothFace()},
+        {"motion_capture keepFeet", motion_capture::keepFeet()},
         {"nav_funnel corners", nav_funnel::corners()},
         {"nav_layers solids", nav_layers::solids()},
         {"nav_layers filterFloors", nav_layers::filterFloors()},
@@ -180,11 +234,42 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"neighbour_grid findRanges", neighbour_grid::findRanges()},
         {"neighbour_grid neighbours", neighbour_grid::neighbours()},
         {"neighbour_grid nearest", neighbour_grid::nearest()},
+        {"neural pointwise", neural::pointwise()},
+        {"neural matrices", neural::matrices()},
+        {"neural convolution", neural::convolution()},
+        {"neural convolutionBack", neural::convolutionBack()},
+        {"neural pool", neural::pool()},
+        {"neural measureRows", neural::measureRows()},
+        {"neural scaleRows", neural::scaleRows()},
+        {"neural reduce", neural::reduce()},
+        {"neural copy", neural::copy()},
+        {"neural gather", neural::gather()},
+        {"neural pad", neural::pad()},
+        {"neural resize", neural::resize()},
+        {"neural longMemory", neural::longMemory()},
+        {"neural gated", neural::gated()},
+        {"neural quantize", neural::quantize()},
+        {"neural matricesOfBytes", neural::matricesOfBytes()},
+        {"neural convolutionOfBytes", neural::convolutionOfBytes()},
+        {"neural gatherEach", neural::gatherEach()},
+        {"neural gatherRows", neural::gatherRows()},
+        {"neural scatterRows", neural::scatterRows()},
+        {"neural runningSum", neural::runningSum()},
+        {"neural placesNotZero", neural::placesNotZero()},
+        {"neural noise", neural::noise()},
+        {"noise onPlane", noise::onPlane()},
+        {"noise inSpace", noise::inSpace()},
+        {"note_voices render", note_voices::render()},
         {"occluders project", occluders::project()},
         {"occluders corners", occluders::corners()},
         {"occluders resolve", occluders::resolve()},
         {"orca velocities", orca::velocities()},
+        {"outline rings", outline::rings()},
         {"packed_bvh firstHits", packed_bvh::firstHits()},
+        {"parts make", parts::make()},
+        {"picture_match draw", picture_match::draw()},
+        {"picture_match mask", picture_match::mask()},
+        {"picture_match compare", picture_match::compare()},
         {"ploc_tree keys", ploc_tree::keys()},
         {"ploc_tree begin", ploc_tree::begin()},
         {"ploc_tree findNearest", ploc_tree::findNearest()},
@@ -197,18 +282,24 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"ploc_tree updateRound", ploc_tree::updateRound()},
         {"polaris pairForces", polaris::pairForces(exact)},
         {"portals seen", portals::seen()},
+        {"pose_image crop", pose_image::crop()},
+        {"pose_image peaks", pose_image::peaks()},
+        {"pose_image lines", pose_image::lines()},
         {"radix_sort count", radix_sort::count()},
         {"radix_sort scan", radix_sort::scan()},
         {"radix_sort add", radix_sort::add()},
         {"radix_sort scatter", radix_sort::scatter()},
         {"ray_boxes firstHits", ray_boxes::firstHits()},
         {"resonance levels", resonance::levels(exact)},
+        {"sculpt touch", sculpt::touch()},
         {"sdf_bvh query", sdf_bvh::query()},
         {"shadow_casters casters", shadow_casters::casters()},
         {"shape_cast firstHits", shape_cast::firstHits()},
+        {"shape_field valuesAt", shape_field::valuesAt()},
         {"soft_ground slide", soft_ground::slide()},
         {"sparse_paths search", sparse_paths::search()},
         {"sparse_paths line", sparse_paths::line()},
+        {"speech render", speech::render()},
         {"sphere_index within", sphere_index::within()},
         {"sphere_index nearest", sphere_index::nearest()},
         {"sphere_levels aggregate", sphere_levels::aggregate()},
@@ -222,7 +313,18 @@ inline std::vector<NamedKernel> allKernels([[maybe_unused]] bool exact) {
         {"splats light", splats::light()},
         {"splats cells", splats::cells()},
         {"swept_boxes contacts", swept_boxes::contacts()},
+        {"terrain_brush measure", terrain_brush::measure()},
+        {"terrain_brush sculpt", terrain_brush::sculpt()},
+        {"terrain_brush keep", terrain_brush::keep()},
+        {"terrain_brush paint", terrain_brush::paint()},
+        {"texture_baker look", texture_baker::look()},
+        {"texture_baker wear", texture_baker::wear()},
         {"umbra shadows", umbra::shadows(exact)},
+        {"video_colors toRgba", video_colors::toRgba()},
+        {"video_colors toBrightness", video_colors::toBrightness()},
+        {"video_colors toColours", video_colors::toColours()},
+        {"video_colors halve", video_colors::halve()},
+        {"voice_noise gains", voice_noise::gains()},
         {"volume_paths search", volume_paths::search()},
         {"volume_paths line", volume_paths::line()},
         {"voxel_tree rays", voxel_tree::rays()},

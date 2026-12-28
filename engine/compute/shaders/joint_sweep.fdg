@@ -1,0 +1,43 @@
+// How far the parts of a joint are from each other as it moves (libraries/include/nemilib/modeling/JointSweep.h).
+use mesh_distance
+use triangle
+
+struct Params {
+	counts: uvec4 // points that move and that do not, triangles that move and that do not
+	info: uvec4 // positions of the joint, results
+	ray: vec4 // the way to count crossings
+}
+
+// Points that move against the triangles that do not, the others against those that move. rows: for each position 3 rows of a matrix for
+// the points that move and 3 for the others.
+@compute(64)
+fn sweep(@builtin(global_invocation_id) id: uvec3, points, corners, rows: [vec4], distances: [float], inside: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.y { return }
+	let count = params.counts.x+params.counts.y
+	let j = i%count
+	let moves = j<params.counts.x
+	var row = i/count*6+3
+	var first = 0
+	var end = int(params.counts.z)
+	if moves {
+		row -= 3
+		first = end
+		end = first+int(params.counts.w)
+	}
+	let q = vec4(points[j].xyz, 1.0)
+	let at = vec3(dot(rows[row], q), dot(rows[row+1], q), dot(rows[row+2], q))
+	let way = params.ray.xyz
+	var best = 3.0e38
+	var crossings = u32(0)
+	for t in first..end {
+		let a = corners[t*3].xyz
+		let b = corners[t*3+1].xyz
+		let c = corners[t*3+2].xyz
+		let d = at-mesh_distance.nearest(at, a, b, c).at
+		best = min(best, dot(d, d))
+		if triangle.meet(at, way, a, b-a, c-a).t>0.0 { crossings += 1 }
+	}
+	distances[i] = sqrt(best)
+	inside[i] = crossings&1
+}

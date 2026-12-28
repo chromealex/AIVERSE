@@ -6,6 +6,7 @@
 // Catalog: modeling.outline_extrude.
 #pragma once
 #include "Outline.h"
+#include "engine/compute/shaders/generated/outline.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
 #include <vector>
@@ -15,33 +16,6 @@ namespace nemi::modeling {
 struct alignas(16) GpuOutlineParams {
     std::array<uint32_t, 4> info{};   // vertex count, ring count, total threads, 0
 };
-
-namespace gpu_outline_detail {
-inline constexpr char kRings[] = R"S(
-    uint n=p.info.x;
-    if(i>=p.info.z)return;
-    uint k=i/n;uint v=i-k*n;
-    vec4 pm=verts[v*2u];vec4 nn=verts[v*2u+1u];
-    vec4 r=rings[k];
-    vec2 ni=vec2(nn.x,nn.y);vec2 no=vec2(nn.z,nn.w);
-    if(smoothFlags[v]!=0u){
-        float sx=ni.x+no.x;float sy=ni.y+no.y;
-        float len=sqrt(sx*sx+sy*sy);
-        float inv=len>1e-12?1.0/len:0.0;
-        ni=vec2(sx*inv,sy*inv);no=ni;
-    }
-    float keep=1.0-r.x;
-    positions[i]=vec4(pm.x*keep+pm.z*r.x,pm.y*keep+pm.w*r.x,r.y,0.0);
-    normalsIn[i]=vec4(ni.x*r.z,ni.y*r.z,r.w,0.0);
-    normalsOut[i]=vec4(no.x*r.z,no.y*r.z,r.w,0.0);
-)S";
-inline std::string rings(bool metal) {
-    return spatial::gpuKernelSource(metal,
-                                    {{"vec4", "verts"}, {"uint", "smoothFlags"}, {"vec4", "rings"}, {"vec4", "positions", false},
-                                     {"vec4", "normalsIn", false}, {"vec4", "normalsOut", false}},
-                                    "uvec4 info;", "", kRings);
-}
-} // namespace gpu_outline_detail
 
 // Buffer layouts: verts 2 x vec4 per contour vertex (point.xy, target.xy; normalIn.xy, normalOut.xy), smooth one uint per
 // vertex, rings one vec4 (inset, z, a, b) per ring; outputs one vec4 per (ring, vertex), ring-major.
@@ -70,7 +44,7 @@ public:
     static bool supported(const gfx::Device& d) { return spatial::gpuKernelSupported(d, 6); }
     bool initialize(gfx::Device& d) {
         if (!supported(d)) return false;
-        return set_.initialize(d, {{gpu_outline_detail::rings(true), gpu_outline_detail::rings(false), 6}}, "GPU modeling outline rings");
+        return set_.initialize(d, {compute::outline::rings()}, "GPU modeling outline rings");
     }
     bool rings(gfx::Device& d, gfx::BufferHandle verts, gfx::BufferHandle smooth, gfx::BufferHandle ringTable, gfx::BufferHandle positions,
                gfx::BufferHandle normalsIn, gfx::BufferHandle normalsOut, uint32_t vertexCount, uint32_t ringCount) {

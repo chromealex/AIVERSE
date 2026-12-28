@@ -9,6 +9,7 @@
 // Large scores are dispatched in chunks of at most kMaxGpuQueryEntries frames (`first`).
 #pragma once
 #include "NoteRenderMath.h"
+#include "engine/compute/shaders/generated/note_voices.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
 #include <vector>
@@ -58,88 +59,6 @@ inline GpuScorePack gpuPackScore(const Score& s) {
 // Four contiguous vectors follow the three instrument parameter vectors.
 static_assert(kMaxHarmonics == 16 && sizeof(PackedInstrument) == 7 * 16);
 
-namespace gpu_note_render_detail {
-inline constexpr char kDecl[] = R"S(
-struct GNote { uvec4 a; float freq; float velocity; float pan; uint increment; };
-struct GInst { vec4 adsr; vec4 motion; vec4 mix; vec4 amp0; vec4 amp1; vec4 amp2; vec4 amp3; };
-float gnHash(uint seed,uint local){
-    uint h=seed^(local*0x9E3779B9u);
-    h^=h>>16u;h*=0x7FEB352Du;
-    h^=h>>15u;h*=0x846CA68Bu;
-    h^=h>>16u;
-    return float(h>>8u)*(1.0/8388608.0)-1.0;
-}
-float gnEnv(GInst g,float t){
-    float a=g.adsr.x;float d=g.adsr.y;float s=g.adsr.z;
-    if(t<a)return t/a;
-    if(t<a+d)return 1.0-(1.0-s)*((t-a)/d);
-    return s;
-}
-float gnVoice(GInst g,uint local,uint gate,uint seed,float freq,float velocity,float sr,uint increment){
-    float t=float(local)/sr;
-    float gateT=float(gate)/sr;
-    float env;
-    if(t<gateT){
-        env=gnEnv(g,t);
-    }else{
-        float rel=g.adsr.w>0.0?(t-gateT)/g.adsr.w:1.0;
-        float k=max(0.0,1.0-rel);
-        env=gnEnv(g,gateT)*k*k;
-    }
-    float cycles=float(local*increment)*(1.0/4294967296.0);
-    if(g.motion.x>0.0)cycles+=freq*g.motion.x*g.motion.y*(1.0-exp(-t/g.motion.y));
-    if(g.motion.z>0.0){
-        float w=6.28318530718*g.motion.z;
-        cycles+=freq*g.motion.w*(1.0-cos(w*t))/w;
-    }
-    float ph=cycles-floor(cycles);
-    float tone=0.0;
-    float step=g.mix.z;
-    int count=int(g.mix.w);
-    float nyquist=0.45*sr;
-    for(int i=0;i<count;++i){
-        float k=1.0+float(i)*step;
-        if(k*freq>=nyquist)break;
-        float q=k*ph;
-        // Some GLES drivers read zero for dynamically indexed arrays inside a struct parameter.
-        vec4 amps=i<4?g.amp0:(i<8?g.amp1:(i<12?g.amp2:g.amp3));
-        tone+=amps[i%4]*sin(6.28318530718*(q-floor(q)));
-    }
-    float n=g.mix.x;
-    float raw=n>0.0?(1.0-n)*tone+n*gnHash(seed,local):tone;
-    return raw*env*velocity*g.mix.y;
-}
-)S";
-inline constexpr char kBody[] = R"S(
-    if(i>=p.info.w)return;
-    uint f=p.info.x+i;
-    if(f>=p.info.y)return;
-    uint blk=f/256u;
-    if(blk>=p.info.z){outp[f]=vec2(0.0,0.0);return;}
-    float sr=p.values.x;
-    float l=0.0;float r=0.0;
-    uint b1=offsets[blk+1u];
-    for(uint k=offsets[blk];k<b1;++k){
-        uint idx=blockNotes[k];
-        GNote n=notes[idx];
-        if(f<n.a.x)continue;
-        uint local=f-n.a.x;
-        if(local>=spans[idx])continue;
-        GInst ins=instruments[n.a.z];
-        float v=gnVoice(ins,local,n.a.y,n.a.w,n.freq,n.velocity,sr,n.increment);
-        l+=v*min(1.0,1.0-n.pan);
-        r+=v*min(1.0,1.0+n.pan);
-    }
-    outp[f]=vec2(l,r);
-)S";
-inline std::string source(bool metal) {
-    return spatial::gpuKernelSource(metal,
-                                    {{"GNote", "notes"}, {"uint", "spans"}, {"GInst", "instruments"}, {"uint", "offsets"},
-                                     {"uint", "blockNotes"}, {"vec2", "outp", false}},
-                                    "uvec4 info; vec4 values;", kDecl, kBody);
-}
-} // namespace gpu_note_render_detail
-
 static_assert(kNoteBlockFrames == 256, "the kernel divides by 256");
 
 class GpuNoteRender {
@@ -149,7 +68,7 @@ public:
     static bool supported(const gfx::Device& d) { return spatial::gpuKernelSupported(d, kBuffers); }
     bool initialize(gfx::Device& d) {
         if (!supported(d)) return false;
-        return set_.initialize(d, {{gpu_note_render_detail::source(true), gpu_note_render_detail::source(false), kBuffers}}, "GPU note render");
+        return set_.initialize(d, {compute::note_voices::render()}, "GPU note render");
     }
     // Renders frames [first, first + count) of a score with `frames` frames into `out` (vec2 per frame, frames long).
     bool render(gfx::Device& d, gfx::BufferHandle notes, gfx::BufferHandle spans, gfx::BufferHandle instruments, gfx::BufferHandle offsets,

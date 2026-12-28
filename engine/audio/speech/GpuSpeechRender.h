@@ -8,6 +8,7 @@
 // (a new utterance is the safe point), never inside one.
 #pragma once
 #include "Speech.h"
+#include "engine/compute/shaders/generated/speech.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
 #include <vector>
@@ -32,59 +33,13 @@ inline std::vector<float> gpuPackFrames(const ControlTrack& t) {
     return out;
 }
 
-namespace gpu_speech_detail {
-inline constexpr char kParams[] = "uvec4 info; uvec4 range; vec4 time;";
-inline constexpr char kDecl[] = R"S(
-uint spHash(uint x){
-    x=x^(x>>16u);x=x*0x7feb352du;x=x^(x>>15u);x=x*0x846ca68bu;x=x^(x>>16u);
-    return x;
-}
-float spUnit(uint x){return float(spHash(x)>>8u)*(1.0/8388608.0)-1.0;}
-)S";
-inline constexpr char kBody[] = R"S(
-    if(i>=p.range.y)return;
-    uint s=p.range.x+i;
-    if(s>=p.range.w){outv[i]=0.0;return;}
-    uint FS=p.info.x;uint K=p.info.y;uint TAPS=p.info.z;uint frames=p.range.z;
-    uint f=min(s/FS,frames-1u);uint g=min(f+1u,frames-1u);
-    float tau=float(s-f*FS)*p.time.x;float Tf=p.time.y;float w=tau/Tf;
-    vec4 A=fr[f];vec4 B=fr[g];
-    // fundamental phase in cycles (exact integral of the linear F0 inside the frame)
-    float cyc=A.x+A.y*tau+(A.z-A.y)*tau*tau/(2.0*Tf);
-    float voiced=0.0;
-    for(uint k=0u;k<K;++k){
-        float ha=harm[f*K+k];float hb=harm[g*K+k];
-        float a=ha+(hb-ha)*w;
-        if(a!=0.0){
-            float c=float(k+1u)*cyc;
-            c=c-floor(c);
-            voiced=voiced+a*sin(6.283185307179586*c);
-        }
-    }
-    float n=0.0;
-    for(uint j=0u;j<TAPS;++j){
-        float na=noise[f*TAPS+j];float nb=noise[g*TAPS+j];
-        float h=na+(nb-na)*w;
-        if(h!=0.0)n=n+h*spUnit(((s-j)*0x9E3779B1u)^p.info.w);
-    }
-    float m=A.w+(B.w-A.w)*w;
-    float c1=cyc-floor(cyc);
-    n=n*(1.0-m+m*(0.5+0.5*sin(6.283185307179586*c1)));
-    outv[i]=voiced+n;
-)S";
-inline std::string source(bool metal) {
-    return spatial::gpuKernelSource(metal, {{"vec4", "fr"}, {"float", "harm"}, {"float", "noise"}, {"float", "outv", false}}, kParams, kDecl,
-                                    kBody);
-}
-} // namespace gpu_speech_detail
-
 class GpuSpeechRender {
     spatial::GpuKernelSet set_;
 public:
     static bool supported(const gfx::Device& d) { return spatial::gpuKernelSupported(d, 4); }
     bool initialize(gfx::Device& d) {
         if (!supported(d)) return false;
-        return set_.initialize(d, {{gpu_speech_detail::source(true), gpu_speech_detail::source(false), 4}}, "GPU speech render");
+        return set_.initialize(d, {compute::speech::render()}, "GPU speech render");
     }
     // Renders samples [first, first + count) of `t` into `out` (count floats). frames: gpuPackFrames(t) (frames*4 floats),
     // harm: t.harm, noise: t.noise. False = nothing encoded (use render() on the CPU).

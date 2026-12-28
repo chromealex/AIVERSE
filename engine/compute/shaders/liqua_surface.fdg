@@ -1,0 +1,108 @@
+// The surface of water made of particles (engine/fluid/LiquaMesh.h): how much water is around each point of a grid, then triangles
+// where that is `level`.
+
+struct Params {
+	size: uvec4 // points along x, y, z and in all
+	origin: vec4 // w: between points
+	level: float
+	particles: u32
+	unused: uvec2
+}
+
+// particles: {place, radius}, {way, 1 by its speed limit}. A result is {slope, value}; a fast particle is longer along its way.
+@compute(64)
+fn amount(@builtin(global_invocation_id) id: uvec3, particles, field: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.size.w { return }
+	let nx = params.size.x
+	let ny = params.size.y
+	let at = params.origin.xyz+vec3(float(i%nx), float(i/nx%ny), float(i/(nx*ny)))*params.origin.w
+	var sum = vec4(0.0)
+	for k in 0..int(params.particles) {
+		let particle = particles[2*k]
+		let speed = particles[2*k+1]
+		let v = speed.xyz*speed.w
+		let v2 = dot(v, v)
+		let longer = 1.0+min(3.0, v2)
+		let axis = v*inversesqrt(max(1.0, v2/3.0))
+		let d = at-particle.xyz
+		let slope = (d-axis*(dot(axis, d)/longer))*(1.0/(particle.w*particle.w))
+		let w = max(0.0, 1.0-dot(d, slope))
+		let scale = w*w*inversesqrt(longer)
+		sum += vec4(slope*(6.0*scale), scale*w)
+	}
+	field[i] = sum
+}
+
+// From a point to corner k of its cell.
+fn corner(k, nx, ny: u32) -> u32 { return (k&1)+((k>>1)&1)*nx+(k>>2)*nx*ny }
+
+// A point has the vertices {place, 1 if there is one}, {normal} of the edges from it along x, y, z and the triangles of its cell: how
+// many, then three edges for each. `cases` has them for each set of corners in the water: how many, then the edges of a triangle in 4
+// bits each.
+@compute(64)
+fn triangles(@builtin(global_invocation_id) id: uvec3, field: [vec4], cases: [u32], vertices: [vec4], out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.size.w { return }
+	let nx = params.size.x
+	let ny = params.size.y
+	let level = params.level
+	let cell = uvec3(i%nx, i/nx%ny, i/(nx*ny))
+	let start = params.origin.xyz+vec3(cell)*params.origin.w
+	let a = field[i]
+	var inner = true
+	for axis in 0..3 {
+		let to = (i*3+u32(axis))*2
+		vertices[to] = vec4(0.0)
+		vertices[to+1] = vec4(0.0)
+		if cell[axis]+1>=params.size[axis] {
+			inner = false
+			continue
+		}
+		let b = field[i+corner(u32(1)<<u32(axis), nx, ny)]
+		if (a.w>=level)==(b.w>=level) { continue }
+		let t = (level-a.w)/(b.w-a.w)
+		let next = uvec3(cell.x+select(u32(0), u32(1), axis==0), cell.y+select(u32(0), u32(1), axis==1), cell.z+select(u32(0), u32(1), axis==2))
+		let end = params.origin.xyz+vec3(next)*params.origin.w
+		let slope = a.xyz+(b.xyz-a.xyz)*t
+		let l = length(slope)
+		var normal = vec3(0.0, 1.0, 0.0)
+		if l>1e-8 { normal = slope/l }
+		vertices[to] = vec4(start+(end-start)*t, 1.0)
+		vertices[to+1] = vec4(normal, 0.0)
+	}
+	let at = i*31
+	for j in 0..31 { out[at+u32(j)] = 0 }
+	if !inner { return }
+	var code = u32(0)
+	for k in 0..8 {
+		if field[i+corner(u32(k), nx, ny)].w>=level { code = code|(u32(1)<<u32(k)) }
+	}
+	let row = code*11
+	let count = min(cases[row], u32(10))
+	out[at] = count
+	for k in 0..int(count)*3 {
+		let edge = (cases[row+1+u32(k/3)]>>(4*(u32(k)%3)))&15
+		let q = edge&3
+		var low = q // the corner the edge starts from
+		if edge<4 { low = 2*q } else if edge<8 { low = (q&1)+4*(q>>1) }
+		out[at+u32(k)+1] = (i+corner(low, nx, ny))*3+edge/4
+	}
+}
+
+// To the vertices the renderer draws, 7 words each: place, normal, color; and to its indices. Those not used are 0, triangles of no
+// size. size: {points, color}.
+@compute(64)
+fn to_draw(@builtin(global_invocation_id) id: uvec3, edges: [vec4], cells, vertices, indices: [u32], params: uvec4) {
+	let i = id.x
+	if i>=params.x { return }
+	for k in 0..3 {
+		let v = i*3+u32(k)
+		for j in 0..3 {
+			vertices[7*v+u32(j)] = bitcast_u32(edges[v*2][j])
+			vertices[7*v+3+u32(j)] = bitcast_u32(edges[v*2+1][j])
+		}
+		vertices[7*v+6] = params.y
+	}
+	for j in 0..30 { indices[30*i+u32(j)] = cells[31*i+1+u32(j)] }
+}

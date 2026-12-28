@@ -5,12 +5,21 @@ value struct Wide {
 	high: u32 // with the sign
 }
 
+fn whole(low: u32) -> Wide { return Wide { low: low, high: u32(0) } }
 fn wide(a: int) -> Wide { return Wide { low: u32(a), high: u32(a>>31) } }
 fn +(a, b: Wide) -> Wide {
 	let low = a.low+b.low
 	return Wide { low: low, high: a.high+b.high+select(u32(0), u32(1), low<a.low) }
 }
 fn -(a, b: Wide) -> Wide { return Wide { low: a.low-b.low, high: a.high-b.high-select(u32(0), u32(1), a.low<b.low) } }
+fn -(a: Wide) -> Wide { return whole(u32(0))-a }
+
+// The low 64 bits. The cross terms go through product_u32 too: Adreno got a plain product of a negative number wrong here.
+fn *(a, b: Wide) -> Wide {
+	let p = product_u32(a.low, b.low)
+	return Wide { low: p.low, high: p.high+product_u32(a.low, b.high).low+product_u32(a.high, b.low).low }
+}
+
 fn <(a, b: Wide) -> bool {
 	if a.high!=b.high { return int(a.high)<int(b.high) }
 	return a.low<b.low
@@ -82,4 +91,40 @@ fn ratio(a: Wide, b: u32) -> Wide {
 		}
 	}
 	return Wide { low: low, high: high }
+}
+
+fn is_zero(a: Wide) -> bool { return (a.low|a.high)==0 }
+fn is_negative(a: Wide) -> bool { return int(a.high)<0 }
+fn equal(a, b: Wide) -> bool { return a.low==b.low&&a.high==b.high }
+fn differing(a, b: Wide) -> Wide { return Wide { low: a.low^b.low, high: a.high^b.high } }
+
+fn size(a: Wide) -> Wide {
+	if is_negative(a) { return -a }
+	return a
+}
+
+// The bits k places down, for k from 1 to 63.
+fn bits_down(a: Wide, k: u32) -> Wide {
+	if k>=32 { return whole(a.high>>(k-32)) }
+	return Wide { low: (a.low>>k)|(a.high<<(32-k)), high: a.high>>k }
+}
+
+// a/2^k rounded down, for k from 1 to 32.
+fn down(a: Wide, k: u32) -> Wide {
+	let sign = u32(int(a.high)>>31)
+	if k==32 { return Wide { low: a.high, high: sign } }
+	return Wide { low: (a.low>>k)|(a.high<<(32-k)), high: (a.high>>k)|(sign<<(32-k)) }
+}
+
+// a/2^k rounded towards zero, for k from 1 to 32.
+fn over(a: Wide, k: u32) -> Wide {
+	if !is_negative(a) { return down(a, k) }
+	return down(a+whole(u32(4294967295)>>(32-k)), k)
+}
+
+// a/b rounded towards zero, for b > 0.
+fn quotient(a: Wide, b: u32) -> Wide {
+	let q = ratio(size(a), b)
+	if is_negative(a) { return -q }
+	return q
 }

@@ -98,9 +98,8 @@ template <class T> inline T powOf(T a, T b) {
 }
 
 template <class T> inline T roundEven(T x) {
-    const T r = std::floor(x + T(0.5));
-    if (r - x == T(0.5) && std::fmod(r, T(2)) != T(0)) return r - T(1);   // tie at .5: pick even
-    return r;
+    const T low = std::floor(x), d = x - low;
+    return d > T(0.5) || (d == T(0.5) && std::fmod(low, T(2)) != T(0)) ? low + T(1) : low;
 }
 
 template <class T> inline T pwApply(PwOp op, T a, T b, T c, T alpha, T beta) {

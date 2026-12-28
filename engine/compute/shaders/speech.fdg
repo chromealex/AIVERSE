@@ -1,0 +1,51 @@
+// Speech as sound: partials of the voice and filtered noise, both between two frames (engine/audio/speech/SpeechRender.h).
+
+struct Params {
+	info: uvec4 // samples in a frame, partials, taps of the filter, the seed of the noise
+	range: uvec4 // first sample, samples to write, frames, samples in all
+	time: vec4 // seconds of a sample and of a frame
+}
+
+fn noise(number: u32) -> float {
+	var x = (number^(number>>16))*2146121005
+	x = (x^(x>>15))*2221713035
+	x = x^(x>>16)
+	return float(x>>8)*(1.0/8388608.0)-1.0
+}
+
+// frames: {cycles until its start, pitch at its start and end, how much the voice moves the noise}.
+@compute(64)
+fn render(@builtin(global_invocation_id) id: uvec3, frames: [vec4], partials, taps, out: [float], params: Params) {
+	let i = id.x
+	if i>=params.range.y { return }
+	let s = params.range.x+i
+	if s>=params.range.w {
+		out[i] = 0.0
+		return
+	}
+	let tau = 6.283185307179586
+	let f = min(s/params.info.x, params.range.z-1)
+	let g = min(f+1, params.range.z-1)
+	let t = float(s-f*params.info.x)*params.time.x
+	let part = t/params.time.y
+	let a = frames[f]
+	let b = frames[g]
+	let cycles = a.x+a.y*t+(a.z-a.y)*t*t/(2.0*params.time.y) // the pitch changes evenly within a frame
+	var voiced = 0.0
+	for k in 0..int(params.info.y) {
+		let from = partials[f*params.info.y+u32(k)]
+		let loud = from+(partials[g*params.info.y+u32(k)]-from)*part
+		if loud==0.0 { continue }
+		let c = float(k+1)*cycles
+		voiced = voiced+loud*sin(tau*(c-floor(c)))
+	}
+	var breath = 0.0
+	for j in 0..int(params.info.z) {
+		let from = taps[f*params.info.z+u32(j)]
+		let h = from+(taps[g*params.info.z+u32(j)]-from)*part
+		if h!=0.0 { breath = breath+h*noise(((s-u32(j))*2654435761)^params.info.w) }
+	}
+	let moved = a.w+(b.w-a.w)*part
+	breath = breath*(1.0-moved+moved*(0.5+0.5*sin(tau*(cycles-floor(cycles)))))
+	out[i] = voiced+breath
+}
