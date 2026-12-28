@@ -1,5 +1,5 @@
 // Internal state of ParticleSystem (engine/fx only): shared by ParticleSystem.cpp (API, simulation),
-// FxEmit.cpp (spawning, shapes), FxRender.cpp (quads, trails, ribbons, meshes) and FxMeshes.cpp.
+// FxEmit.cpp (spawning, shapes), FxRender.cpp (quads, trails, ribbons, meshes).
 #pragma once
 #include <algorithm>
 #include <array>
@@ -133,9 +133,6 @@ inline float3 rotateAxis(float3 v, float3 axis, float a) {
     const float c = std::cos(a), s = std::sin(a);
     return v * c + render::cross(axis, v) * s + axis * (render::dot(axis, v) * (1 - c));
 }
-
-// Built-in meshes (FxMeshes.cpp); false for unknown names.
-bool builtinMesh(const std::string& name, FxMesh& out);
 
 } // namespace detail
 
