@@ -2,3 +2,4 @@
 nemi_fledge_test(trees)
 nemi_fledge_test(tree_foliage)
 nemi_fledge_test(tree_mesh)
+nemi_fledge_test(plants)

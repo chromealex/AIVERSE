@@ -143,10 +143,6 @@ template <class S> void windLoads(std::span<S> out, std::span<const S> bodies, s
     const ThreadMemory memory;
     CALL(wind_load)(items(out), items(bodies), flat(winds), flat(pulls));
 }
-template <class S> void carryThings(std::span<S> things, std::span<const S> bodies, std::span<const BasicVec3<S>> winds, std::span<const BasicVec3<S>> pulls, S seconds) {
-    const ThreadMemory memory;
-    CALL(wind_carry)(items(things), items(bodies), flat(winds), flat(pulls), value(seconds));
-}
 
 template <class S, size_t N, class List> std::array<S, N> numbers(const List& list) {
     std::array<S, N> out{};
@@ -250,7 +246,6 @@ template <class S> int32_t lightningBolt(std::span<S, 211> out, BasicVec3<S> fro
     template S gravityShare(const GravityFields<S>&, BasicVec3<S>); \
     template BasicVec3<S> gravityOf(const GravityFields<S>&, BasicVec3<S>, S); \
     template void windLoads(std::span<S>, std::span<const S>, VECS(S), VECS(S)); \
-    template void carryThings(std::span<S>, std::span<const S>, VECS(S), VECS(S), S); \
     template S powerOf(S, S); \
     template AirNumbers<S> airPreset<S>(int32_t); \
     template bool prepareAir(AirNumbers<S>&, int32_t); \

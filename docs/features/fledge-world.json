@@ -4,11 +4,16 @@
   "owner": "engine",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agent-handoffs/fledge-world-plants.md",
     "docs/agent-handoffs/fledge-world-trees.md",
     "docs/agents/feature-policy.json",
     "docs/features/fledge-world.json",
     "docs/fledge/world.md",
     "docs/terrain/terra-plants.md",
+    "engine/fledge/Plants.cpp",
+    "engine/fledge/Plants.h",
+    "engine/fledge/Rocks.cpp",
+    "engine/fledge/Rocks.h",
     "engine/fledge/TreeFoliage.cpp",
     "engine/fledge/TreeFoliage.h",
     "engine/fledge/TreeLife.cpp",
@@ -23,6 +28,15 @@
     "engine/fledge/exports/world.fdg",
     "engine/fledge/generated/nemi_fdg.c",
     "engine/fledge/generated/nemi_fdg.h",
+    "engine/fledge/grass_picture.fdg",
+    "engine/fledge/grass_strip.fdg",
+    "engine/fledge/grass_tuft.fdg",
+    "engine/fledge/leaf.fdg",
+    "engine/fledge/plant_far.fdg",
+    "engine/fledge/plant_macro.fdg",
+    "engine/fledge/rocks.fdg",
+    "engine/fledge/sprig.fdg",
+    "engine/fledge/sprig_picture.fdg",
     "engine/fledge/tree_curves.fdg",
     "engine/fledge/tree_foliage.fdg",
     "engine/fledge/tree_life.fdg",
@@ -40,8 +54,16 @@
     "engine/world/TerraWeaveArborLife.h",
     "engine/world/TerraWeaveArborMesh.h",
     "engine/world/TerraWeaveArborShoots.h",
+    "engine/world/TerraWeaveGrassTuft.h",
+    "engine/world/TerraWeaveLeafForm.h",
+    "engine/world/TerraWeaveLeafSprig.h",
+    "engine/world/TerraWeavePlantImpostor.h",
+    "engine/world/TerraWeavePlantMacro.h",
+    "engine/world/TerraWeaveRocks.h",
+    "engine/world/TerraWeaveSprigAtlas.h",
     "engine/world/TerraWeaveTreeLimbColliders.h",
     "platform/cmake/fledge/world.cmake",
+    "tests/fledge/plants.cpp",
     "tests/fledge/tree_foliage.cpp",
     "tests/fledge/tree_mesh.cpp",
     "tests/fledge/trees.cpp",
@@ -56,7 +78,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Trees: skeletons, meshes, colliders of limbs, shoots, cones and life (engine/fledge/tree*.fdg) behind the functions of engine/world/TerraWeaveArbor*.h; their C++ is removed.",
+      "note": "Trees, leaves, sprigs, grass, close and far plants, rocks: skeletons, meshes, colliders of limbs, shoots, cones and life (engine/fledge/tree*.fdg, leaf, sprig, grass, plant and rocks.fdg) behind the functions of engine/world/TerraWeaveArbor*.h; their C++ is removed.",
       "evidence": []
     },
     "architecture": {
@@ -66,7 +88,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "arborSpecies() gives a vector instead of an array; buildGrownWood takes the place of appendGrownWood; ArborVertex::material and ArborGrowthNode::load are 32 bits.",
+      "note": "arborSpecies() gives a vector instead of an array; buildGrownWood takes the place of appendGrownWood; ArborVertex::material and ArborGrowthNode::load are 32 bits. grassTufts() takes the place of kGrassTufts; LeafSprig holds no leaves.",
       "evidence": []
     },
     "skill": {

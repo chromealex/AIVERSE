@@ -1,4 +1,12 @@
 // C functions of the parts that belong to game logic and the world.
+use grass_picture
+use grass_tuft
+use leaf
+use plant_far
+use plant_macro
+use rocks
+use sprig
+use sprig_picture
 use trees
 use vectors
 use tree_curves
@@ -75,7 +83,7 @@ use tree_species
 }
 
 // Pictures of grown trees (engine/fledge/TreeFoliage.h); a growth is the list of trees.row.
-@export(nemi_fdg_tree_detail) fn tree_detail(level: int, sprig: f32, shoots: int) -> tree_foliage.Detail = tree_foliage.detail(level, sprig, shoots)
+@export(nemi_fdg_tree_detail) fn tree_detail(level: int, size: f32, shoots: int) -> tree_foliage.Detail = tree_foliage.detail(level, size, shoots)
 
 @export(nemi_fdg_tree_bare) fn tree_bare(level: int, trunk: f32) -> tree_foliage.Detail = tree_foliage.bare(level, trunk)
 
@@ -176,13 +184,13 @@ fn _living(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, height: f32
 
 @export(nemi_fdg_tree_curve_at) fn tree_curve_at(points: [f32], spacing: int, t: f32) -> vectors.Vec = tree_curves.of_points(points, spacing, t)
 
-// Shoots, leaves and cones of a crown (engine/fledge/TreeShoots.h). Gives the shoots and calls `leaf` for each leaf.
-@export(nemi_fdg_tree_shoots) fn tree_shoots_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, look: tree_curves.Look, name: str, most: int, leaf: fn(tree_shoots.ShootLeaf), problem: [int]) -> [tree_shoots.TreeShoot] {
+// Shoots, leaves and cones of a crown (engine/fledge/TreeShoots.h). Gives the shoots and calls `give` for each leaf.
+@export(nemi_fdg_tree_shoots) fn tree_shoots_of(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64, look: tree_curves.Look, name: str, most: int, give: fn(tree_shoots.ShootLeaf), problem: [int]) -> [tree_shoots.TreeShoot] {
 	problem[0] = _BAD_ORDER
 	if let tree = _living(branches, leaves, seed, 0.0, look.dead) {
 		if let crown = tree_shoots.layout(tree, tree_shoots.kind_of(name), look, most) {
 			problem[0] = 0
-			for l in crown.leaves { leaf(l) }
+			for l in crown.leaves { give(l) }
 			return crown.shoots
 		}
 	}
@@ -236,4 +244,85 @@ value struct TreeMoss {
 
 @export(nemi_fdg_tree_life_ages) fn tree_life_ages(mature, lifespan: u64, last: f32, count: int) -> [f32] {
 	return tree_life.key_ages(mature, lifespan, last, count)
+}
+
+// Leaves, sprigs, grass and their pictures (engine/fledge/Plants.h). A sprig is made again from its species and seed where it is needed;
+// with `sides` above 0 it is a bough. Pictures are written to lists of C++, four bytes a pixel.
+@export(nemi_fdg_leaf_form) fn leaf_form(species: str) -> leaf.LeafForm = leaf.form_of(species)
+
+@export(nemi_fdg_leaf_look) fn leaf_look(form: leaf.LeafForm, t, x: f32, seed: u64) -> leaf.LeafPoint = leaf.look(leaf.leaf(form), t, x, seed)
+
+@export(nemi_fdg_leaf_half_width) fn leaf_half_width(form: leaf.LeafForm, t: f32) -> f32 = leaf.half_width(leaf.leaf(form), t)
+
+@export(nemi_fdg_sprig_size) fn sprig_size(species: str, seed: u64, sides: int, length: f32) -> f32 = sprig.card(species, seed, sides, length).size
+
+@export(nemi_fdg_sprig_paint) fn sprig_paint(species: str, seed: u64, sides: int, length: f32, size: int, colour, normal, surface: [u8], left, top, wide, high: int, width: f32, samples: int) {
+	sprig_picture.paint(sprig_picture.Atlas { size, colour, normal, surface }, sprig.card(species, seed, sides, length), left, top, wide, high, width, samples)
+}
+
+@export(nemi_fdg_sprig_bleed) fn sprig_bleed(size: int, colour, normal, surface: [u8]) {
+	sprig_picture.bleed(sprig_picture.Atlas { size, colour, normal, surface })
+}
+
+@export(nemi_fdg_sprig_macro) fn sprig_macro(species: str, seed: u64, sides: int, length: f32, face: fn(TreeFace)) -> [tree_foliage.Skin] {
+	let m = plant_macro.mesh(sprig.card(species, seed, sides, length))
+	_give_corners(m.corners, face)
+	return m.points
+}
+
+@export(nemi_fdg_leaf_sheet) fn leaf_sheet(species: str, seed: u64, sides: int, length: f32, size: int, colour, normal, surface: [u8], first, last: int) {
+	plant_macro.paint_sheet(sprig_picture.Atlas { size, colour, normal, surface }, sprig.card(species, seed, sides, length), first, last)
+}
+
+@export(nemi_fdg_leaf_micro) fn leaf_micro(size: int, colour, normal: [u8], blade: bool) {
+	plant_macro.paint_leaf(sprig_picture.Atlas { size, colour, normal, surface: [] }, blade)
+}
+
+@export(nemi_fdg_bark_micro) fn bark_micro(size: int, colour, normal: [u8], rough: f32, seed: u64) {
+	plant_macro.paint_bark(sprig_picture.Atlas { size, colour, normal, surface: [] }, rough, seed)
+}
+
+@export(nemi_fdg_palm_bark) fn palm_bark(size: int, colour, normal: [u8], width: f32, rings: int, seed: u64) {
+	plant_macro.paint_palm(sprig_picture.Atlas { size, colour, normal, surface: [] }, width, rings, seed)
+}
+
+@export(nemi_fdg_bark_colour) fn bark_colour(tile: [u8], red, green, blue: f32, colour, surface: [u8]) {
+	plant_macro.colour_bark(tile, vectors.vec(red, green, blue), colour, surface)
+}
+
+@export(nemi_fdg_plant_photograph) fn plant_photograph(points: [tree_foliage.Skin], corners: [int], sprig_size: int, sprig_colour, sprig_surface: [u8], size: int, colour, normal, surface: [u8], frames: int, bark, cutoff: f32, samples, first, last: int) -> [f32] {
+	let sprigs = sprig_picture.Atlas { size: sprig_size, colour: sprig_colour, normal: [], surface: sprig_surface }
+	let f = plant_far.photograph(points, corners, sprigs, sprig_picture.Atlas { size, colour, normal, surface }, frames, bark, cutoff, samples, first, last)
+	return [f.centre, f.radius, f.crown, f.height, f.bright, f.light, f.cover, f.mean_height]
+}
+
+@export(nemi_fdg_plant_direction) fn plant_direction(i, j, n: int) -> vectors.Vec = plant_far.direction(i, j, n)
+@export(nemi_fdg_plant_right) fn plant_right(d: vectors.Vec) -> vectors.Vec = plant_far.right_of(d)
+
+// Of each kind of tuft its name and the species of its broad leaves.
+@export(nemi_fdg_tuft_names) fn tuft_names() -> [str] {
+	let out: [str] = []
+	for k in grass_tuft.all() {
+		push(out, k.name)
+		push(out, k.broad)
+	}
+	return out
+}
+@export(nemi_fdg_tuft_forms) fn tuft_forms() -> [grass_tuft.TuftForm] = map(grass_tuft.all(), k => k.form)
+@export(nemi_fdg_tuft_tier) fn tuft_tier(level: int) -> grass_tuft.TuftTier = grass_tuft.tier(level)
+
+@export(nemi_fdg_tuft) fn tuft_of(form: grass_tuft.TuftForm, broad: str, seed: u64, tier: grass_tuft.TuftTier, face: fn(TreeFace)) -> [tree_foliage.Skin] {
+	let m = grass_tuft.tuft(form, broad, seed, tier)
+	_give_corners(m.corners, face)
+	return m.points
+}
+
+@export(nemi_fdg_grass_paint) fn grass_paint(size: int, colour, normal, surface: [u8], broad: str, seed: u64, samples, first, last: int) {
+	grass_picture.paint(sprig_picture.Atlas { size, colour, normal, surface }, broad, seed, samples, first, last)
+}
+
+// Rocks (engine/fledge/Rocks.h). `height` gives rocks.NOWHERE where there is no ground.
+@export(nemi_fdg_rock_kind) fn rock_kind(cx, cz: long, seed: u64, kinds: int) -> int = rocks.kind(cx, cz, seed, kinds)
+@export(nemi_fdg_rocks) fn rocks_of(x0, z0, x1, z1: long, rules: rocks.RockRules, height: fn(long, long) -> int, found: fn(rocks.RockSpot)) {
+	rocks.scatter(x0, z0, x1, z1, rules, height, found)
 }

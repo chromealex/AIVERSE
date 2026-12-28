@@ -178,6 +178,9 @@ fn stream_units(d: [u8]) -> [int] {
 	var start = -1
 	var i = 0
 	while i+3<=len(d) {
+		// what is above 1 is in no start code
+		while i+12<=len(d)&&d[i+2]>1&&d[i+5]>1&&d[i+8]>1&&d[i+11]>1 { i += 12 }
+		if i+3>len(d) { break }
 		let last = d[i+2]
 		if last>1 {
 			i += 3
@@ -227,14 +230,10 @@ fn to_stream(d: [u8], parts: [int]) -> [u8] {
 	return out
 }
 
-// A stream of H.264 as a picture of MP4. The marks between pictures go; parameter sets too, if `bare`.
-fn to_picture(d: [u8], bare: bool) -> [u8] {
+// A stream of H.264 as a picture of MP4. The marks between pictures go; parameter sets too, if `bare`. `out` has a third
+// more bytes than the stream, and 4. Gives the size.
+fn to_picture(d: [u8], bare: bool, out: [u8]) -> int {
 	let all = stream_units(d)
-	var whole = 0
-	for i in 0..len(all)/2 {
-		if _in_picture(d[all[i*2]], bare) { whole += 4+all[i*2+1] }
-	}
-	let out: [u8] = array(whole, 0)
 	var to = 0
 	for i in 0..len(all)/2 {
 		let size = all[i*2+1]
@@ -242,7 +241,7 @@ fn to_picture(d: [u8], bare: bool) -> [u8] {
 		for k in 0..4 { out[to+k] = (size>>(24-8*k))&255 }
 		to = _put(d, all[i*2], size, out, to+4)
 	}
-	return out
+	return to
 }
 
 fn _in_picture(first: int, bare: bool) -> bool {
@@ -531,7 +530,7 @@ test "units" {
 	assert join(map(units(d, 4), x => str(x)), " ")=="1 4 2 10 1"&&key_picture(d, 4, false)
 	let s = to_stream(d, units(d, 4)[1..])
 	assert join(map(stream_units(s), x => str(x)), " ")=="4 2 10 1"
-	assert len(to_picture(s, false))==len(d)&&units(d[1..], 4)[0]==0
+	assert to_picture(s, false, array(len(s)*2, 0))==len(d)&&units(d[1..], 4)[0]==0
 }
 
 test "sound" {

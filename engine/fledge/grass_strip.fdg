@@ -1,0 +1,16 @@
+// The picture of grass has sixteen columns: eight blades, a stem, a glume, a petal, a disc, and one broad leaf that is four columns wide.
+const UNITS = 16
+const BLADES = 8
+const STEM = 8
+const GLUME = 9
+const PETAL = 10
+const DISC = 11
+const BROAD = 12
+
+fn wide(strip: int) -> f32 = strip==BROAD ? 4.0 : 1.0
+
+// `side` is -1 to 1 in the strip; two pixels of a picture of 1024 stay outside.
+fn u(strip: int, side: f32) -> f32 {
+	let w = wide(strip)
+	return (f32(strip)+w*0.5+side*(w*0.5-0.035))/f32(UNITS)
+}

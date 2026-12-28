@@ -6,7 +6,7 @@ Owner: engine. Branch `claude/project-thread-gwrynk`, goes into `claude/project-
   storms, gravity and loads (`winds.fdg`), airs and weather banks (`weather.fdg`), lightning (`lightning.fdg`). The C++ of these is deleted; the
   headers of `engine/physis` gather rows from the world and call `engine/fledge/Weather.h`.
 - Still C++: tornadoes (path, fire, scour, embers), tracks in snow, stress of trees, the spatial index, saving, configuration and the systems.
-- Deleted as nothing called it: `engine/cloth/Volume.{h,cpp}` with its `.inc` files and the Metal header.
+- `engine/cloth/Volume.{h,cpp}` was deleted here and came back in Fledge: docs/agent-handoffs/fledge-sim-volume.md.
 
 Results (Linux container, x64, GCC):
 

@@ -8,7 +8,7 @@
     "docs/agent-handoffs/fledge-media-contact.md",
     "docs/agent-handoffs/fledge-media-net-link.md",
     "docs/agent-handoffs/fledge-media-net-message.md",
-    "docs/agent-handoffs/fledge-media-net-secure.md",
+    "docs/agent-handoffs/fledge-media-net-secure.md, fledge-media-speed.md",
     "docs/agent-handoffs/fledge-media-sound.md",
     "docs/agent-handoffs/fledge-media-speech.md",
     "docs/agent-handoffs/fledge-media-video.md",
@@ -190,7 +190,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Linux x64: effects 1.2 times the C++, notes 1.1, a frame of the microphone 0.9. Tables of movies 1.8 times. Blows and friction 1.5 times, the analysis of a shape 1.1 times. Speech as fast as the C++. The encrypted way takes the same time with the same locks.",
+      "note": "Linux x64: effects 0.92 times the C++, notes 1.02, a frame of the microphone 0.8. Tables of movies 0.75 times. Blows and friction 1.5 times, the analysis of a shape 1.1 times. Speech 0.8 to 1.01. Sealing 1.7 times Monocypher, 0.9 with pull requests 78 and 79 of chromealex/fledge.",
       "evidence": []
     },
     "platforms": {

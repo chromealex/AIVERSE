@@ -146,7 +146,7 @@ void model() {
 }
 
 void grass() {
-    for (const auto& s : kGrassTufts) for (int level = 0; level < 3; ++level) {
+    for (const auto& s : grassTufts()) for (int level = 0; level < 3; ++level) {
         const auto a = buildGrassTuft(s, 9, grassTuftTier(level)), b = buildGrassTuft(s, 9, grassTuftTier(level));
         assert(!a.indices.empty() && a.indices == b.indices && a.vertices.size() == b.vertices.size());
         for (const auto& v : a.vertices) assert(std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z));

@@ -13,7 +13,7 @@ namespace nemi::physis {
 enum class StormKind : std::uint8_t { Hurricane = 0, Tornado = 1, MeasuredHurricane = 2 };
 
 struct StormEvent {
-    StormKind kind = StormKind::Hurricane;
+    // The numbers come first, in the order of tornado.fdg.
     Vec3 center{};                   // Fixed world metres
     Vec3 driftPerTick{};             // Fixed metres per committed climate tick
     Real eyeRadiusMeters = Real::fromInt(200);
@@ -26,6 +26,7 @@ struct StormEvent {
     Real pressureDrop = Real::fromInt(30);  // positive hPa decrease
     std::uint64_t startTick = 0;
     std::uint32_t durationTicks = 0;         // zero = indefinite
+    StormKind kind = StormKind::Hurricane;
     bool clockwise = false;
     bool enabled = true;
 };

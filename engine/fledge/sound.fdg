@@ -4,6 +4,8 @@ use encoding
 use math
 
 const TURN: f32 = 6.2831855
+// 1.5*2^23: a number of 32 bits added to it loses the part after the point, half to even.
+const HALVES: f32 = 12582912.0
 const MOST_PARTS = 16 // partials of an instrument
 const PACKED = 28     // numbers of a packed instrument: 12 of its own, then the strength of each partial
 const BLOCK = 256     // frames that share a list of notes
@@ -54,14 +56,16 @@ value struct Note {
 
 // The nearest whole number, halves to the even one. As text of 16 bits needs it: x is from -32767 to 32767.
 fn _even(x: f32) -> int {
-	let low = floor(x)
-	let rest = x-low
-	let n = int(low)
-	return rest>0.5||rest==0.5&&n&1!=0 ? n+1 : n
+	return int((x+HALVES)-HALVES)
 }
 
 fn _sample(x: f32) -> int {
 	return _even(math.clamp(x, -1.0, 1.0)*32767.0)
+}
+
+// x without its whole turns, for x that is not below 0. Beyond 2^23 a number of 32 bits has no part after the point.
+fn _part(x: f32) -> f32 {
+	return x<8388608.0 ? x-f32(int(x)) : x-floor(x)
 }
 
 // The next number of an xorshift of 32 bits.
@@ -92,7 +96,7 @@ fn effect(layers: [Layer], rate: int, seed: long) -> [i16] {
 		for i in 0..count {
 			let t = f32(i)/hz
 			let along: f32 = count>1 ? f32(i)/f32(count-1) : 0.0
-			var freq = l.from*math.pow(ratio, along)
+			var freq = ratio==1.0 ? l.from : l.from*math.pow(ratio, along)
 			if l.shake_rate>0.0 { freq *= 1.0+l.shake_depth*math.sin(TURN*l.shake_rate*t) }
 			phase += freq/hz
 			phase -= floor(phase)
@@ -127,8 +131,12 @@ fn effect(layers: [Layer], rate: int, seed: long) -> [i16] {
 		if l.crush>0 { bits = min(bits, l.crush) }
 	}
 	let step = 1<<(16-bits)
-	let out: [i16] = []
-	for x in mixed { push(out, (_sample(x)+32768)/step*step-32768) }
+	let out: [i16] = array(n, 0)
+	if step==1 {
+		for i in 0..n { out[i] = _sample(mixed[i]) }
+	} else {
+		for i in 0..n { out[i] = (_sample(mixed[i])+32768)/step*step-32768 }
+	}
 	return out
 }
 
@@ -261,8 +269,7 @@ fn _voice(p: [f32], at: int, n: Note, frame: long, hz: f32, turn: long) -> f32 {
 	for i in 0..int(p[at+11]) {
 		let k = 1.0+f32(i)*step
 		if k*n.freq>=highest { break }
-		let q = k*phase
-		tone += p[at+12+i]*math.sin(TURN*(q-floor(q)))
+		tone += p[at+12+i]*math.sin(TURN*_part(k*phase))
 	}
 	let noise = p[at+8]
 	let raw = noise>0.0 ? (1.0-noise)*tone+noise*_hiss(n.seed, frame) : tone
