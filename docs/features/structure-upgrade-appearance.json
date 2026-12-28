@@ -13,7 +13,7 @@
     "demos/order-upgrade/maps/courtyard.json",
     "demos/order-upgrade/rules.json",
     "demos/order-upgrade/scripts/courtyard.lua",
-    "demos/order-upgrade/scripts/view/orders.lua",
+    "demos/order-upgrade/scripts/view/orders.fdg",
     "demos/order-upgrade/ui/hud/courtyard.rml",
     "docs/agent-handoffs/issues-197-202-integration.md",
     "docs/agent-handoffs/order-upgrade-implementation.md",
