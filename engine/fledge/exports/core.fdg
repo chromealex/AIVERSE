@@ -1,6 +1,7 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
 use real
+use road_model
 use road_net
 use road_paint
 use road_rows
@@ -69,6 +70,15 @@ fn _turns[T: real.Real](which: int, a, b: [T]) -> [T] {
 }
 
 fn _silent(issue: str) {}
+
+// All that a network of roads is drawn from, as a row of numbers: road_model.make.
+@export(nemi_fdg_road_model) fn road_model_of(net: [real.Fix], kinds: [str], looks: [f32], names: [str], cell: f32, ground: fn(f32, f32) -> f32, has_ground: bool, bridge: fn(int, f32, f32, f32) -> int, number: fn(int) -> f32, signals, single: bool, group: int, issue: fn(str), tell: fn(real.Fix)) -> [f32] {
+	return road_model.make(net, kinds, looks, names, cell, ground, has_ground, bridge, number, signals, single, group, issue, tell)
+}
+
+@export(nemi_fdg_road_model_float) fn road_model_of_float(net: [real.Float], kinds: [str], looks: [f32], names: [str], cell: f32, ground: fn(f32, f32) -> f32, has_ground: bool, bridge: fn(int, f32, f32, f32) -> int, number: fn(int) -> f32, signals, single: bool, group: int, issue: fn(str), tell: fn(real.Float)) -> [f32] {
+	return road_model.make(net, kinds, looks, names, cell, ground, has_ground, bridge, number, signals, single, group, issue, tell)
+}
 
 // The cells of a map that a network covers on flat ground: road_rows.cover.
 @export(nemi_fdg_road_cells) fn road_cells(net: [real.Fix], kinds: [str], wide, high: int) -> [u8] {

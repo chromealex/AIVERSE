@@ -3109,7 +3109,7 @@ target_include_directories(nemi_view_visibility PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(nemi_view_visibility PUBLIC nemi_models)
 
 # Spline roads, shared by every project and client (docs/roads.md): data + geometry (Fixed, no GPU) and the view.
-add_library(nemi_roads STATIC engine/roads/RoadNet.cpp engine/roads/RoadNetworkData.cpp engine/roads/RoadTypes.cpp)
+add_library(nemi_roads STATIC engine/roads/RoadModel.cpp engine/roads/RoadNet.cpp engine/roads/RoadNetworkData.cpp engine/roads/RoadTypes.cpp)
 add_library(NEMI::roads ALIAS nemi_roads)
 target_include_directories(nemi_roads PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(nemi_roads PUBLIC nemi_engine PRIVATE nemi_fledge)
