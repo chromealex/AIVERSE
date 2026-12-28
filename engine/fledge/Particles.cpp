@@ -43,6 +43,7 @@ template <> struct RowsOf<Words> { using type = fl_arr_Words; };
 template <> struct RowsOf<PlayState> { using type = fl_arr_PlayState; };
 template <> struct RowsOf<Drawn> { using type = fl_arr_Drawn; };
 template <> struct RowsOf<Play> { using type = fl_arr_Play; };
+template <> struct RowsOf<Shaped> { using type = fl_arr_Shaped; };
 template <class Row> typename RowsOf<Row>::type rows(const void* first, size_t count) {
     return {static_cast<Row*>(const_cast<void*>(first)), int64_t(count)};
 }
