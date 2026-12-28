@@ -23,8 +23,7 @@ WebAssembly, MSVC, macOS, iOS, Android.
 
 Slower than before: conduction of heat (1.6 to 2 times), a step of the ground (1.4 to 3), FLIP and APIC (1.2 to 1.7).
 
-Seen: `engine/cloth/Volume.{h,cpp}` with its two `.inc` files and the Metal header has no caller, test or document here. Not touched;
-the owner decides whether it is moved or deleted.
+Deleted afterwards: `engine/cloth/Volume.{h,cpp}`, `VolumeStep.inc`, `VolumeTypes.inc` and `VolumeMetal.h.in`. Nothing called them and they had no test.
 
 Next: destruction (`Split.h`, `Load.h`, `Debris.h`, `Shards.h`), then mechanics and PHYSIS. What stands on the ECS (`LiquaZone.h`,
 `LiquaFlood.h`, `LiquaNereid.h`, batches and far cloths) waits for the core of the simulation.
