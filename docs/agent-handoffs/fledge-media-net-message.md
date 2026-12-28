@@ -13,7 +13,9 @@ Results (Linux container, x64):
 - Old and new code in one program: 300 000 messages of 24 kinds, whole, damaged and random bytes: 0 differ.
 - `tests/fledge/net_message.cpp` records a digest that the old C++ gives too, with gcc and clang. Address and undefined sanitizers: clean.
 - Times are in docs/fledge/media.md.
-@CTEST@
+- CTest: all 46 `fledge_` tests, `nemi_battle_tests`, `nemi_remote_tests`, `nemi_replica_tests`, `nemi_grpc_tests`, `actor`, `actor_transport`,
+  `collab_tests`, `collab_link_tests`, `collab_relay_tests`, `voice_core` and `voice_net` pass. `nemi_net_tests`: 1 of 1199 checks fails, the
+  echo over IPv6 (`tests/net_tests.cpp:169`), as before this stage: the container has no IPv6.
 
 NOT RUN: MSVC, macOS, iOS, Android, WebAssembly for this stage, the whole suite.
 

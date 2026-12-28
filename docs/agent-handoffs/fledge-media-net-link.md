@@ -15,7 +15,9 @@ Results (Linux container, x64):
   addresses, 0 differ, without broken numbers (differences in docs/fledge/media.md).
 - `tests/fledge/net.cpp` records a digest that the old C++ gives too, with gcc and clang.
 - Time for a tick with one message of 60 bytes: 1.2 µs, the C++ took 0.28. With 20 000 bytes: 13.8 µs, the C++ took 16.
-@CTEST@
+- CTest: all 46 `fledge_` tests, `nemi_battle_tests`, `nemi_remote_tests`, `nemi_replica_tests`, `nemi_grpc_tests`, `actor`, `actor_transport`,
+  `collab_tests`, `collab_link_tests`, `collab_relay_tests`, `voice_core` and `voice_net` pass. `nemi_net_tests`: 1 of 1199 checks fails, the
+  echo over IPv6 (`tests/net_tests.cpp:169`), as before this stage: the container has no IPv6.
 
 NOT RUN: MSVC, macOS, iOS, Android, WebAssembly for this stage, the whole suite.
 
