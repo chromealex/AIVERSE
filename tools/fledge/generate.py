@@ -77,14 +77,16 @@ def with_inlined_values(code):
     return code
 
 
-def stub_sdk(folder):
-    """What the compiler looks for before it writes C for 32-bit pointers. Only that C is wanted: nothing is built."""
+def stub_tools(folder):
+    """What the compiler starts after it has written the C: tools that make empty files. Only the C is wanted, and to compile it
+    takes minutes. The folder is the WASI SDK, its `bin` the tools for this computer."""
     clang = folder / "sdk/bin/clang"
     clang.parent.mkdir(parents=True)
     (folder / "sdk/share/wasi-sysroot").mkdir(parents=True)
-    clang.write_text('#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done\n')
+    clang.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "clang version 0"\n'
+                     'while [ $# -gt 0 ]; do [ "$1" = -o ] && : >"$2"; shift; done\n')
     clang.chmod(0o755)
-    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld"):
+    for tool in ("clang++", "llvm-ar", "llvm-ranlib", "wasm-ld", "ar", "ranlib", "ld", "objcopy", "strip"):
         shutil.copy(clang, clang.parent / tool)
     return clang.parent.parent
 
@@ -122,10 +124,11 @@ def portable(name, wide, narrow):
 def make(name, compiler, folder):
     source = LIBRARIES[name]
     fledge(source, compiler, "fetch", "--locked")
+    tools = stub_tools(folder)
     fledge(source, compiler, "build", "--target", "wasm32-browser", "--lib", "static", f"{name}.fdg",
-           "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=stub_sdk(folder))
+           "-o", folder / f"lib{name}32.a", "--emit-c", folder / f"{name}32.c", WASI_SDK_PATH=tools)
     fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
-           "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c")
+           "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c", PATH=f"{tools / 'bin'}{os.pathsep}{os.environ['PATH']}")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
     wide, narrow = (with_inlined_values(with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8"))))
                     for file in (f"{name}.c", f"{name}32.c"))
