@@ -10,6 +10,7 @@ use build_files as game_parts
 use build_modules as optional
 use build_plugins as native
 use build_settings as asks
+use cell_rows
 use cells as layers
 use game_data as data
 use game_files
@@ -373,6 +374,34 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_cells_letters) fn cells_letters(w, h: int, at: [u8], levels, fields: [i8], amounts: [u8], step: int, things: [int], names: [u8]) -> [u8] {
 	return layers.letters(_layer(w, h, at), levels, fields, amounts, step, things, names)
+}
+
+@export(nemi_editor_fdg_rows_read) fn rows_read(letters: [u8], ends: [int], w, h: int, at: [u8], kind: int) {
+	cell_rows.read(cell_rows.Rows { letters: letters, ends: ends }, _layer(w, h, at), kind)
+}
+
+@export(nemi_editor_fdg_rows_read_field) fn rows_read_field(letters: [u8], ends: [int], w, h: int, kinds: [i8], amounts: [u8], number: int) {
+	cell_rows.read_field(cell_rows.Rows { letters: letters, ends: ends }, w, h, kinds, amounts, number)
+}
+
+@export(nemi_editor_fdg_rows_round_field) fn rows_round_field(w, h: int, kinds: [i8], amounts: [u8], number, cx, cy, radius: int) {
+	cell_rows.round_field(w, h, kinds, amounts, number, cx, cy, radius)
+}
+
+@export(nemi_editor_fdg_rows_old_rect) fn rows_old_rect(w, h: int, at: [u8], kind: str, x, y, wide, high: int) {
+	cell_rows.old_rect(_layer(w, h, at), kind, x, y, wide, high)
+}
+
+@export(nemi_editor_fdg_rows_matter) fn rows_matter(at: [u8], usual: int) -> bool {
+	return cell_rows.matters(at, usual)
+}
+
+@export(nemi_editor_fdg_rows_digits) fn rows_digits(levels: [i8]) -> [u8] {
+	return cell_rows.digits(levels)
+}
+
+@export(nemi_editor_fdg_rows_field) fn rows_field(kinds: [i8], amounts: [u8], number: int) -> [u8] {
+	return cell_rows.field(kinds, amounts, number)
 }
 
 @export(nemi_editor_fdg_json_next) fn json_next(s: str, at: int) -> int {

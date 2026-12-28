@@ -14,7 +14,8 @@ namespace nemi::fledge {
 struct Cells {
     int w, h;
     std::span<uint8_t> at;
-    template <class Item> Cells(int width, int height, std::vector<Item>& items)
+    template <class Item> Cells(int width, int height, std::vector<Item>& items) : Cells(width, height, std::span<Item>(items)) {}
+    template <class Item> Cells(int width, int height, std::span<Item> items)
         : w(width), h(height), at(reinterpret_cast<uint8_t*>(items.data()), items.size()) {
         static_assert(sizeof(Item) == 1);
     }

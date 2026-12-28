@@ -673,6 +673,15 @@ void nemi_editor_fdg_cells_resized_8(fl_arr_u8 at, int32_t old_w, int32_t old_h,
 void nemi_editor_fdg_cells_resized_16(fl_arr_i16 at, int32_t old_w, int32_t old_h, fl_arr_i16 a3, int32_t w, int32_t h, bool edge);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_cells_letters(int32_t w, int32_t h, fl_arr_u8 at, fl_arr_i8 levels, fl_arr_i8 fields, fl_arr_u8 amounts, int32_t step, fl_arr_int things, fl_arr_u8 names);
+void nemi_editor_fdg_rows_read(fl_arr_u8 letters, fl_arr_int ends, int32_t w, int32_t h, fl_arr_u8 at, int32_t kind);
+void nemi_editor_fdg_rows_read_field(fl_arr_u8 letters, fl_arr_int ends, int32_t w, int32_t h, fl_arr_i8 kinds, fl_arr_u8 amounts, int32_t number);
+void nemi_editor_fdg_rows_round_field(int32_t w, int32_t h, fl_arr_i8 kinds, fl_arr_u8 amounts, int32_t number, int32_t cx, int32_t cy, int32_t radius);
+void nemi_editor_fdg_rows_old_rect(int32_t w, int32_t h, fl_arr_u8 at, fl_str kind, int32_t x, int32_t y, int32_t wide, int32_t high);
+bool nemi_editor_fdg_rows_matter(fl_arr_u8 at, int32_t usual);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_rows_digits(fl_arr_i8 levels);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_rows_field(fl_arr_i8 kinds, fl_arr_u8 amounts, int32_t number);
 int32_t nemi_editor_fdg_json_next(fl_str s, int32_t at);
 int32_t nemi_editor_fdg_json_text_end(fl_str s, int32_t at);
 int32_t nemi_editor_fdg_json_member(fl_str s, fl_str name);

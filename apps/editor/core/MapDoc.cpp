@@ -1,6 +1,6 @@
 #include "apps/editor/core/DocumentLightIdentity.h"
 #include "MapDoc.h"
-#include "apps/editor/fledge/Cells.h"
+#include "MapRowsJson.h"
 #include "PreviewMapReadScope.h"
 #include "ProjectFileEdits.h"
 #include "engine/pack/Sha256.h"
@@ -228,20 +228,12 @@ bool MapDoc::parseJson(const Json& j, MapData& out, std::string* err) {
         d.cells.assign(n, '.'); d.levels.assign(n, 0); d.heights.assign(n, 0);
         d.fieldRes.assign(n, -1); d.fieldAmt.assign(n, 0); d.regions.assign(n, '.');
         const Json& t = j["terrain"];
-        for (size_t y = 0; y < t["rows"].size() && int(y) < d.h; ++y) {
-            std::string r = t["rows"][y].str();
-            for (size_t x = 0; x < r.size() && int(x) < d.w; ++x) d.cells[d.idx(int(x), int(y))] = r[x];
-        }
+        fledge::readRows(rowsOf(t["rows"]), {d.w, d.h, d.cells}, fledge::CellKind::Cells);
         for (auto& r : t["rects"].items()) { // legacy rectangles are baked into the rows
-            std::string ty = r.getStr("type", ".");
-            char c = ty == "water" ? '~' : ty == "blocked" ? '#' : ty == "nobuild" ? ',' : ty == "rock" ? 'R' : ty == "ramp" ? '/' : ty.size() == 1 ? ty[0] : '.';
-            int x0 = int(r["rect"][0].integer()), y0 = int(r["rect"][1].integer()), rw = int(r["rect"][2].integer()), rh = int(r["rect"][3].integer());
-            for (int y = y0; y < y0 + rh; ++y) for (int x = x0; x < x0 + rw; ++x) if (d.inside(x, y)) d.cells[d.idx(x, y)] = c;
+            const Json& at = r["rect"];
+            fledge::oldRect({d.w, d.h, d.cells}, r.getStr("type", "."), int(at[0].integer()), int(at[1].integer()), int(at[2].integer()), int(at[3].integer()));
         }
-        for (size_t y = 0; y < t["levels"].size() && int(y) < d.h; ++y) {
-            std::string r = t["levels"][y].str();
-            for (size_t x = 0; x < r.size() && int(x) < d.w; ++x) if (r[x] >= '0' && r[x] <= '9') d.levels[d.idx(int(x), int(y))] = int8_t(r[x] - '0');
-        }
+        fledge::readRows(rowsOf(t["levels"]), {d.w, d.h, d.levels}, fledge::CellKind::Levels);
         for (size_t i = 0; i < t["heights"].size() && i < n; ++i) d.heights[i] = int16_t(t["heights"][i].integer());
         if (t["corners"].size() > 0) {
             d.corners.assign(size_t((d.w + 1) * (d.h + 1)), 0);
@@ -258,28 +250,12 @@ bool MapDoc::parseJson(const Json& j, MapData& out, std::string* err) {
             auto it = std::find(d.fieldResources.begin(), d.fieldResources.end(), res);
             int ri = int(it - d.fieldResources.begin());
             if (it == d.fieldResources.end()) d.fieldResources.push_back(res);
-            if (f.has("rows")) {
-                for (size_t y = 0; y < f["rows"].size() && int(y) < d.h; ++y) {
-                    std::string r = f["rows"][y].str();
-                    for (size_t x = 0; x < r.size() && int(x) < d.w; ++x)
-                        if (r[x] >= '1' && r[x] <= '9') { d.fieldRes[d.idx(int(x), int(y))] = int8_t(ri); d.fieldAmt[d.idx(int(x), int(y))] = uint8_t(r[x] - '0'); }
-                }
-            } else {
-                int cx = int(jf(f["center"][0])), cy = int(jf(f["center"][f["center"].size() >= 3 ? 2 : 1])), rad = int(f.getInt("radius", 3));
-                for (int y = cy - rad; y <= cy + rad; ++y)
-                    for (int x = cx - rad; x <= cx + rad; ++x) {
-                        int d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-                        if (!d.inside(x, y) || d2 > rad * rad) continue;
-                        d.fieldRes[d.idx(x, y)] = int8_t(ri);
-                        d.fieldAmt[d.idx(x, y)] = uint8_t(std::clamp(9 - d2 * 6 / std::max(1, rad * rad), 3, 9));
-                    }
-            }
+            if (f.has("rows")) fledge::readFieldRows(rowsOf(f["rows"]), d.w, d.h, d.fieldRes, d.fieldAmt, ri);
+            else fledge::roundField(d.w, d.h, d.fieldRes, d.fieldAmt, ri, int(jf(f["center"][0])),
+                                    int(jf(f["center"][f["center"].size() >= 3 ? 2 : 1])), int(f.getInt("radius", 3)));
         }
         if (const Json& rg = j["regions"]; rg.isObject()) {
-            for (size_t y = 0; y < rg["rows"].size() && int(y) < d.h; ++y) {
-                std::string r = rg["rows"][y].str();
-                for (size_t x = 0; x < r.size() && int(x) < d.w; ++x) d.regions[d.idx(int(x), int(y))] = r[x] == ' ' ? '.' : r[x];
-            }
+            fledge::readRows(rowsOf(rg["rows"]), {d.w, d.h, d.regions}, fledge::CellKind::Regions);
             for (auto& [k, v] : rg["names"].members()) if (!k.empty()) d.regionNames[k[0]] = v.str();
         }
         d.players.clear();
@@ -360,19 +336,9 @@ Json MapDoc::toJson(bool withGrids) const {
     }
     j.set("players", players);
     Json terrain = Json::object();
-    Json rows = Json::array();
-    bool flat = std::all_of(d.cells.begin(), d.cells.end(), [](char c) { return c == '.'; });
-    if (withGrids && !flat) for (int y = 0; y < d.h; ++y) rows.push(Json::string(std::string(d.cells.begin() + y * d.w, d.cells.begin() + (y + 1) * d.w)));
-    if (withGrids) terrain.set("rows", rows);
-    if (withGrids && std::any_of(d.levels.begin(), d.levels.end(), [](int8_t v) { return v != 0; })) {
-        Json lv = Json::array();
-        for (int y = 0; y < d.h; ++y) {
-            std::string r(size_t(d.w), '0');
-            for (int x = 0; x < d.w; ++x) r[size_t(x)] = char('0' + std::clamp<int>(d.levels[d.idx(x, y)], 0, 9));
-            lv.push(Json::string(r));
-        }
-        terrain.set("levels", lv);
-    }
+    if (withGrids) terrain.set("rows", fledge::layerMatters(d.cells, '.') ? rowsJson({d.cells.data(), d.cells.size()}, d.w) : Json::array());
+    if (withGrids && std::any_of(d.levels.begin(), d.levels.end(), [](int8_t v) { return v != 0; }))
+        terrain.set("levels", rowsJson(fledge::levelRows(d.levels), d.w));
     if (withGrids && std::any_of(d.heights.begin(), d.heights.end(), [](int16_t v) { return v != 0; })) {
         Json hs = Json::array();
         for (auto v : d.heights) hs.push(Json::number(int64_t(v)));
@@ -406,25 +372,17 @@ Json MapDoc::toJson(bool withGrids) const {
     else j.set("terrain", terrain);
     Json fields = Json::array();
     for (size_t ri = 0; ri < d.fieldResources.size(); ++ri) {
-        bool any = false;
-        Json fr = Json::array();
-        for (int y = 0; y < d.h; ++y) {
-            std::string r(size_t(d.w), '0');
-            for (int x = 0; x < d.w; ++x)
-                if (d.fieldRes[d.idx(x, y)] == int8_t(ri) && d.fieldAmt[d.idx(x, y)] > 0) { r[size_t(x)] = char('0' + d.fieldAmt[d.idx(x, y)]); any = true; }
-            fr.push(Json::string(r));
-        }
-        if (!any) continue;
+        const std::string rows = fledge::fieldRows(d.fieldRes, d.fieldAmt, int(ri));
+        if (rows.empty()) continue;
         Json f = Json::object();
         f.set("resource", Json::string(d.fieldResources[ri]));
-        f.set("rows", fr);
+        f.set("rows", rowsJson(rows, d.w));
         fields.push(f);
     }
     if (withGrids && fields.size() && !d.planet()) j.set("fields", fields);
-    if (!d.regionNames.empty() || std::any_of(d.regions.begin(), d.regions.end(), [](char c) { return c != '.'; })) {
-        Json rg = Json::object(), rr = Json::array();
-        for (int y = 0; y < d.h; ++y) rr.push(Json::string(std::string(d.regions.begin() + y * d.w, d.regions.begin() + (y + 1) * d.w)));
-        if (withGrids) rg.set("rows", rr);
+    if (!d.regionNames.empty() || fledge::layerMatters(d.regions, '.')) {
+        Json rg = Json::object();
+        if (withGrids) rg.set("rows", rowsJson({d.regions.data(), d.regions.size()}, d.w));
         Json names = Json::object();
         for (auto& [c, nm] : d.regionNames) names.set(std::string(1, c), Json::string(nm));
         rg.set("names", names);
