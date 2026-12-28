@@ -1,0 +1,347 @@
+// Which optional parts of the engine a game is built with: what its data shows that it needs, what packaging.engineModules of game.json
+// asks for, and the options of CMake for both. A part is left out only where the data proves that nothing uses it; what cannot be read
+// proves nothing, and the game says itself what is wrong with it.
+use game_data as data
+
+// Parts of the simulation and what is shown of it. A set of them has bit i for part i.
+const _PARTS = "traffic encounters commerce careers arsenal progression direct-control raid driving user-scripts computer-player actor-systems voxel-systems mapgen roads 2d-view"
+const TRAFFIC = 1
+const ENCOUNTERS = 2
+const COMMERCE = 4
+const CAREERS = 8
+const ARSENAL = 16
+const PROGRESSION = 32
+const DIRECT_CONTROL = 64
+const RAID = 128
+const DRIVING = 256
+const USER_SCRIPTS = 512
+const COMPUTER_PLAYER = 1024
+const ACTOR_SYSTEMS = 2048
+const VOXEL_SYSTEMS = 4096
+const MAPGEN = 8192
+const ROADS = 16384
+const VIEW_2D = 32768
+
+// Those that are kept where data is missing or cannot be read. The other ones came earlier and have to be there in full.
+const UNKNOWN = PROGRESSION|DIRECT_CONTROL|RAID|DRIVING|USER_SCRIPTS|COMPUTER_PLAYER|ACTOR_SYSTEMS|VOXEL_SYSTEMS|ROADS|VIEW_2D
+
+// ---- a document without a tree: maps are large, and only a few of their values count
+
+struct _Doc {
+	text, plain: [u8]
+	rows: [data.TextSpot]
+}
+
+// The first row of a value.
+value struct _At { row: int } // -1: there is none
+
+fn _open(text: [u8]) -> _Doc? {
+	let d = _Doc { text: text, plain: array(len(text), 0), rows: array(data.most_rows(len(text)), data.TextSpot { kind: 0, from: 0, to: 0, count: 0 }) }
+	return data.scan(text, d.rows, d.plain)=="" ? d : none
+}
+
+fn _kind(d: _Doc, at: _At) -> int = at.row<0 ? data.NOTHING : d.rows[at.row].kind
+
+fn _is(d: _Doc, row: int, what: str) -> bool {
+	let x = d.rows[row]
+	if x.to-x.from!=len(what) { return false }
+	let from = x.count>0 ? d.plain : d.text
+	for i in 0..len(what) { if from[x.from+i]!=what[i] { return false } }
+	return true
+}
+
+// The row after a value.
+fn _after(d: _Doc, row: int) -> int {
+	let rows = d.rows
+	var at = row
+	var left = 1
+	while left>0 {
+		let x = rows[at]
+		at++
+		if x.kind==data.NAME { continue }
+		left--
+		if x.kind>=data.LIST { left += x.count }
+	}
+	return at
+}
+
+// The items of a list or the values of an object; `names` gets the row of each name.
+fn _items(d: _Doc, at: _At, kind: int, names: [int]) -> [_At] {
+	let out: [_At] = []
+	if _kind(d, at)!=kind { return out }
+	var row = at.row+1
+	for _ in 0..d.rows[at.row].count {
+		if kind==data.OBJECT {
+			push(names, row)
+			row++
+		}
+		push(out, _At { row: row })
+		row = _after(d, row)
+	}
+	return out
+}
+
+fn _list(d: _Doc, at: _At) -> [_At] = _items(d, at, data.LIST, [])
+
+// An object with the places of its values.
+struct _Object { doc: _Doc, names: [int], values: [_At] }
+
+fn _object(d: _Doc, at: _At) -> _Object {
+	let names: [int] = []
+	let values = _items(d, at, data.OBJECT, names)
+	return _Object { doc: d, names: names, values: values }
+}
+
+fn _get(o: _Object, name: str) -> _At {
+	for i in 0..len(o.names) {
+		if _is(o.doc, o.names[i], name) { return o.values[i] }
+	}
+	return _At { row: -1 }
+}
+
+// Something else than null.
+fn _any(o: _Object, name: str) -> bool = _kind(o.doc, _get(o, name))!=data.NOTHING
+
+fn _below(o: _Object, name: str) -> _Object = _object(o.doc, _get(o, name))
+
+// ---- what the data needs
+
+fn _scripts(d: _Doc, at: _At) -> bool {
+	if _kind(d, at)!=data.OBJECT { return true }
+	let keys = ["scripts", "viewScripts", "$"+"scriptSources", "commands", "nativeModules", "fn", "scriptFn"]
+	let end = _after(d, at.row)
+	for row in at.row+1..end {
+		let x = d.rows[row]
+		if x.kind==data.TEXT&&_is(d, row, "script") { return true }
+		if x.kind==data.NAME {
+			let v = d.rows[row+1]
+			if v.kind!=data.NOTHING&&(v.kind<data.LIST||v.count>0)&&any(keys, k => _is(d, row, k)) { return true }
+		}
+	}
+	return false
+}
+
+fn _of_rules(d: _Doc, at: _At) -> int {
+	if _kind(d, at)!=data.OBJECT { return UNKNOWN }
+	let r = _object(d, at)
+	var out = 0
+	let traffic = _below(r, "traffic")
+	let enabled = _get(traffic, "enabled")
+	if _kind(d, _get(r, "traffic"))==data.OBJECT&&!(_kind(d, enabled)==data.TRUTH&&_is(d, enabled.row, "false")) { out |= TRAFFIC }
+	if _kind(d, _get(r, "encounters"))==data.OBJECT { out |= ENCOUNTERS }
+	if _kind(d, _get(r, "commerce"))==data.OBJECT { out |= COMMERCE }
+	if _kind(d, _get(r, "careers"))==data.OBJECT { out |= CAREERS }
+	if _kind(d, _get(r, "arsenal"))==data.OBJECT { out |= ARSENAL }
+	if _any(r, "progression") { out |= PROGRESSION }
+	if _any(r, "directControl")||_any(r, "topDown") { out |= DIRECT_CONTROL }
+	if _any(r, "raid") { out |= RAID }
+	if _any(r, "driving")||_any(r, "traffic")||_any(r, "race") { out |= DRIVING }
+	if _any(r, "voxelGame") { out |= VOXEL_SYSTEMS }
+	if _scripts(d, at) { out |= USER_SCRIPTS }
+	let types = _get(r, "types")
+	if _kind(d, types)!=data.NOTHING&&_kind(d, types)!=data.OBJECT { out |= VIEW_2D }
+	for x in _object(d, types).values {
+		let t = _object(d, x)
+		if _any(t, "sprite")||_any(_below(t, "view"), "sprite") { out |= VIEW_2D }
+	}
+	return out
+}
+
+fn rules_need(text: [u8]) -> int {
+	if let d = _open(text) { return _of_rules(d, _At { row: 0 }) }
+	return UNKNOWN
+}
+
+// A map and the rules that it changes.
+fn map_needs(text: [u8]) -> int {
+	let d = _open(text)
+	if let d = d {
+		let at = _At { row: 0 }
+		let every = RAID|DRIVING|USER_SCRIPTS|COMPUTER_PLAYER|ACTOR_SYSTEMS|ROADS|VIEW_2D
+		if _kind(d, at)!=data.OBJECT { return UNKNOWN|every }
+		let m = _object(d, at)
+		let rules = _get(m, "rules")
+		var out = _kind(d, rules)==data.NOTHING ? 0 : _of_rules(d, rules)
+		// What a generator makes can need any of these.
+		let bodies = map(_list(d, _get(_below(m, "world"), "bodies")), x => _get(_object(d, x), "generate"))
+		if _any(m, "generate")||any(bodies, x => _kind(d, x)!=data.NOTHING) { out |= every&~USER_SCRIPTS }
+		if _kind(d, _get(m, "generate"))==data.OBJECT||any(bodies, x => _kind(d, x)==data.OBJECT) { out |= MAPGEN }
+		if _any(m, "raid") { out |= RAID }
+		if _any(m, "driving")||_any(m, "traffic")||_get(m, "race").row>=0 { out |= DRIVING }
+		if _any(m, "colliders")||_any(m, "spawns") { out |= ACTOR_SYSTEMS }
+		if _any(m, "roadNetwork") { out |= ROADS }
+		if _any(m, "tiles") { out |= VIEW_2D }
+		if _scripts(d, at) { out |= USER_SCRIPTS }
+		// Only a list of players that names none of the computer proves that there is none.
+		let players = _list(d, _get(m, "players"))
+		if len(players)==0 { out |= COMPUTER_PLAYER }
+		for p in players {
+			let who = _get(_object(d, p), "controller")
+			if _kind(d, who)!=data.TEXT||!_is(d, who.row, "human")&&!_is(d, who.row, "empty") { out |= COMPUTER_PLAYER }
+		}
+		return out
+	}
+	return UNKNOWN
+}
+
+// Whether a document has an "fx" with something in it.
+fn names_fx(text: [u8]) -> bool {
+	if let d = _open(text) {
+		for row in 0.._after(d, 0) {
+			if d.rows[row].kind==data.NAME&&_is(d, row, "fx") {
+				let v = d.rows[row+1]
+				if v.kind==data.TEXT||v.kind>=data.LIST&&v.count>0 { return true }
+			}
+		}
+	}
+	return false
+}
+
+// ---- what game.json asks for
+
+// Other parts, with their options.
+const _MODULES = "strata runtime-autolod vulkan spine gamepad fx fbx legacy-models obj blp city-client"
+const _OPTIONS = "NEMI_BUILD_STRATA NEMI_RUNTIME_AUTOLOD NEMI_VULKAN NEMI_CLIENT_WITH_SPINE NEMI_CLIENT_WITH_GAMEPAD NEMI_CLIENT_WITH_FX NEMI_FBX NEMI_LEGACY_MODELS NEMI_OBJ NEMI_BLP NEMI_CLIENT_WITH_CITY"
+
+fn _place(list: [str], name: str) -> int {
+	for i in 0..len(list) { if list[i]==name { return i } }
+	return -1
+}
+
+fn _option(name: str, on: bool) -> str = " -D"+name+(on ? "=ON" : "=OFF")
+
+fn _part_option(part: str) -> str {
+	let out: [u8] = []
+	for c in part { push(out, c=='-' ? int('_') : c>='a'&&c<='z' ? c-32 : int(c)) }
+	return "NEMI_GAME_WITH_"+str(out)
+}
+
+fn _wants(game: data.Node, name: str) -> bool {
+	let x = data.member(game, name)
+	return x.kind>=data.LIST&&len(x.items)>0
+}
+
+fn wants_vulkan(game: data.Node, target: str) -> bool {
+	if target!="windows"&&target!="linux"&&target!="android" { return false }
+	let g = data.member(game, "graphics")
+	let x = g.kind==data.OBJECT ? data.member(g, target) : g
+	return x.kind==data.TEXT&&x.text=="vulkan"
+}
+
+struct Choice {
+	all, automatic: bool
+	asked: bool // game.json has a list
+	modules: [bool] // of _MODULES
+	parts: int
+}
+
+const _WHERE = "packaging.engineModules: "
+
+// A game without a list has ["auto"].
+fn asked(game: data.Node, target: str) -> Choice! {
+	let packaging = data.member(game, "packaging")
+	let own = data.member(data.member(packaging, "targets"), target)
+	let list = data.member(data.has_name(own, "engineModules") ? own : packaging, "engineModules")
+	let modules = split(_MODULES, " ")
+	let parts = split(_PARTS, " ")
+	let out = Choice { all: false, automatic: list.kind==data.NOTHING, asked: list.kind!=data.NOTHING, modules: array(len(modules), false), parts: 0 }
+	if list.kind==data.NOTHING { return out }
+	if list.kind!=data.LIST { fail(_WHERE+"ожидается массив имён модулей") }
+	if len(list.items)==1&&list.items[0].kind==data.TEXT&&list.items[0].text=="all" {
+		out.all = true
+		return out
+	}
+	for x in list.items {
+		if x.kind!=data.TEXT { fail(_WHERE+"каждое имя должно быть строкой") }
+		if x.text=="all" { fail(_WHERE+"\"all\" пишется один, без других имён") }
+		let module = _place(modules, x.text)
+		let part = _place(parts, x.text)
+		if x.text=="auto" {
+			out.automatic = true
+		} else if module>=0 {
+			out.modules[module] = true
+		} else if part>=0 {
+			out.parts |= 1<<part
+		} else {
+			fail(_WHERE+"неизвестный модуль "+x.text)
+		}
+	}
+	return out
+}
+
+// What the files of the game show.
+value struct Shown {
+	parts: int
+	fx, fbx, legacy, obj, blp: int // 1 or 0
+	fx_files: int // the folder fx has something that the engine loads
+}
+
+struct Options {
+	flags: str
+	notes: [str]
+}
+
+fn _voice(game: data.Node) -> bool {
+	let v = data.member(game, "voice")
+	let x = v.kind==data.OBJECT ? data.member(v, "enabled") : v
+	return x.kind==data.TRUTH ? x.text=="true" : v.kind==data.OBJECT
+}
+
+// Without a module of rules nothing optional can be used.
+fn scene_options() -> Options {
+	let off = join(map(split(_OPTIONS, " "), x => _option(x, false)), "")
+	let parts = join(map(split(_PARTS, " "), x => _option(_part_option(x), false)), "")
+	return Options { flags: _option("NEMI_SCENE_CLIENT", true)+off+_option("NEMI_CLIENT_WITH_VOICE", false)+parts, notes: ["модули движка: клиент сцены (без игрового модуля)"] }
+}
+
+// The options are always all there: a folder of CMake that is used again would keep those of the build before.
+fn options(game: data.Node, target: str, shown: Shown) -> Options! {
+	let c = asked(game, target)?
+	let modules = split(_MODULES, " ")
+	let parts = split(_PARTS, " ")
+	let notes: [str] = []
+	if c.all {
+		let on = join(map(parts, x => _option(_part_option(x), true)), "")
+		return Options { flags: _option("NEMI_SCENE_CLIENT", false)+on, notes: ["модули движка: все (packaging.engineModules: [\"all\"])"] }
+	}
+	if !c.asked { push(notes, "модули движка: автоотбор (в game.json нет packaging.engineModules; [\"all\"] собирает все)") }
+	let on = c.modules
+	let vulkan = _place(modules, "vulkan")
+	let spine = _place(modules, "spine")
+	let gamepad = _place(modules, "gamepad")
+	let fx = _place(modules, "fx")
+	if c.automatic {
+		on[spine] = on[spine]||_wants(game, "spine")
+		on[gamepad] = on[gamepad]||_wants(game, "gamepad")
+		on[vulkan] = on[vulkan]||wants_vulkan(game, target)
+		let found = [shown.fx, shown.fbx, shown.legacy, shown.obj, shown.blp] // in the order of _MODULES
+		for i in 0..len(found) { on[fx+i] = on[fx+i]||found[i]==1 }
+	}
+	if !on[vulkan]&&wants_vulkan(game, target) {
+		push(notes, "предупреждение: game.json graphics просит Vulkan, но модуль vulkan не выбран — игра запустится на OpenGL; добавьте \"vulkan\" в packaging.engineModules")
+	}
+	// Lists that are older than some parts do not name them.
+	let used = c.parts|shown.parts&(c.automatic ? -1 : UNKNOWN)
+	for i in 0..len(parts) {
+		if shown.parts>>i&1==1&&used>>i&1==0 { fail(_WHERE+"данные игры используют "+parts[i]+"; добавьте модуль "+parts[i]) }
+	}
+	if on[vulkan]&&target!="windows"&&target!="linux"&&target!="android" { fail(_WHERE+"vulkan недоступен для "+target) }
+	if !on[spine]&&_wants(game, "spine") { fail(_WHERE+"game.json использует spine; добавьте модуль spine") }
+	if !on[gamepad]&&_wants(game, "gamepad") { fail(_WHERE+"game.json использует gamepad; добавьте модуль gamepad") }
+	if !on[fx]&&shown.fx_files==1 { fail(_WHERE+"проект содержит FX-ресурсы; добавьте модуль fx") }
+	let names: [str] = []
+	let flags = [_option("NEMI_SCENE_CLIENT", false)]
+	let all = split(_OPTIONS, " ")
+	for i in 0..len(modules) {
+		if on[i] { push(names, modules[i]) }
+		push(flags, _option(all[i], on[i]))
+	}
+	push(flags, _option("NEMI_CLIENT_WITH_VOICE", _voice(game)))
+	for i in 0..len(parts) {
+		let has_it = used>>i&1==1
+		if has_it { push(names, parts[i]) }
+		push(flags, _option(_part_option(parts[i]), has_it))
+	}
+	push(notes, "модули движка: "+(len(names)>0 ? join(names, " ") : "нет дополнительных"))
+	return Options { flags: join(flags, ""), notes: notes }
+}

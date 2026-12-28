@@ -56,7 +56,6 @@
 #include "engine/core/ApiVersion.h"
 #include "tools/migrate/ProjectMigrate.h"
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -92,7 +91,8 @@
 #include "tools/nemibuild/Plugins.h"
 #include "tools/nemibuild/Toolchains.h"
 #include "tools/nemibuild/ToolchainUtil.h"
-#include "tools/nemibuild/SimModuleEvidence.h"
+#include "apps/editor/fledge/BuildModules.h"
+#include "engine/game/UserScriptEvidence.h"
 #include "tools/nemibuild/WebExceptions.h"
 #include "tools/nemibuild/WebShaderWarmup.h"
 #include "tools/models/ModelConvert.h"
@@ -904,10 +904,6 @@ std::string protectVar(const Options& o) {
 // target folder, so it is not uploaded with the game. Holds the wrapped key, not the key itself.
 void writeKeyServerGrant(const Game& g, const Options& o);
 
-struct AutoModuleEvidence {
-    bool fx = false, fbx = false, legacyModels = false, obj = false, blp = false;
-};
-
 bool hasGlbSidecar(const fs::path& source) {
     const fs::path sidecar = source.string() + ".glb";
     std::error_code ec;
@@ -921,20 +917,12 @@ bool hasGlbSidecar(const fs::path& source) {
     return word(0) == 0x46546c67 && word(4) == 2 && word(8) == size;
 }
 
-bool hasFxKey(const Json& value) {
-    if (value.isArray()) {
-        for (const auto& item : value.items()) if (hasFxKey(item)) return true;
-    } else if (value.isObject()) {
-        for (const auto& [key, item] : value.members()) {
-            if (key == "fx" && !item.isNull() && (item.isString() || item.size() != 0)) return true;
-            if (hasFxKey(item)) return true;
-        }
-    }
-    return false;
+bool hasFxFiles(const Options& o) {
+    return fs::exists(o.project / "fx" / "fx.json") || fs::exists(o.project / "fx" / "gpu" / "routes.json") || fs::exists(o.project / "fx" / "graphs");
 }
 
-AutoModuleEvidence detectAutoModules(const Options& o) {
-    AutoModuleEvidence found;
+// What the files of the project show by their kind; the parts of the simulation come from projectModules().
+void showModules(const Options& o, nemi::fledge::ShownModules& found) {
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(o.project, fs::directory_options::skip_permission_denied, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
@@ -952,103 +940,35 @@ AutoModuleEvidence detectAutoModules(const Options& o) {
                             ext == ".3ds" || ext == ".dae" || ext == ".mdx" || ext == ".mdl" ||
                             ext == ".3do" || ext == ".w3d";
         if ((ext == ".fbx" || ext == ".obj" || legacy) && !hasGlbSidecar(path)) {
-            if (ext == ".fbx") found.fbx = true;
-            else if (ext == ".obj") found.obj = true;
-            else found.legacyModels = true;
+            if (ext == ".fbx") found.fbx = 1;
+            else if (ext == ".obj") found.obj = 1;
+            else found.legacy = 1;
         }
-        if (ext == ".blp") found.blp = true;
-        if (ext == ".json") {
-            try { if (hasFxKey(Json::parseFile(path.string()))) found.fx = true; }
-            catch (const std::exception&) {} // unrelated or generated JSON need not be valid game data
-        }
+        if (ext == ".blp") found.blp = 1;
+        if (ext == ".json" && !found.fx) found.fx = nemi::fledge::namesFx(readText(path));
     }
-    if (fs::exists(o.project / "fx" / "fx.json") || fs::exists(o.project / "fx" / "gpu" / "routes.json") ||
-        fs::exists(o.project / "fx" / "graphs")) found.fx = true;
-    return found;
+    if (hasFxFiles(o)) found.fx = 1;
 }
 
-// Optional simulation and presentation systems (CMake nemi_game_module): each runs only when its rules
-// or map block is present, so its use is decided by the composed rules, per-map "rules" overrides and map blocks.
-struct SimModule {
-    const char* name;      // packaging.engineModules name
-    const char* var;       // CMake option
-    bool (*inRules)(const Json& rules);
-    bool (*inMap)(const Json& map);
-};
-bool objectBlock(const Json& r, const char* key) { return r[key].isObject() && r[key].getBool("enabled", true); }
-const SimModule kSimModules[] = {
-    {"traffic", "NEMI_GAME_WITH_TRAFFIC", [](const Json& r) { return objectBlock(r, "traffic"); }, nullptr},
-    {"encounters", "NEMI_GAME_WITH_ENCOUNTERS", [](const Json& r) { return r["encounters"].isObject(); }, nullptr},
-    {"commerce", "NEMI_GAME_WITH_COMMERCE", [](const Json& r) { return r["commerce"].isObject(); }, nullptr},
-    {"careers", "NEMI_GAME_WITH_CAREERS", [](const Json& r) { return r["careers"].isObject(); }, nullptr},
-    {"arsenal", "NEMI_GAME_WITH_ARSENAL", [](const Json& r) { return r["arsenal"].isObject(); }, nullptr},
-    {"progression", "NEMI_GAME_WITH_PROGRESSION", nemi::build::progressionModuleUsed, nullptr},
-    {"direct-control", "NEMI_GAME_WITH_DIRECT_CONTROL", nemi::build::directControlModuleUsed, nullptr},
-    {"raid", "NEMI_GAME_WITH_RAID", nemi::build::raidModuleUsed, nemi::build::raidMapModuleUsed},
-    {"driving", "NEMI_GAME_WITH_DRIVING", nemi::build::drivingModuleUsed, nemi::build::drivingMapModuleUsed},
-    {"user-scripts", "NEMI_GAME_WITH_USER_SCRIPTS", nemi::game::userScriptsModuleUsed, nemi::game::userScriptsModuleUsed},
-    {"computer-player", "NEMI_GAME_WITH_COMPUTER_PLAYER", nullptr, nemi::build::builtinComputerModuleUsed},
-    {"actor-systems", "NEMI_GAME_WITH_ACTOR_SYSTEMS", nullptr, nemi::build::actorSystemsModuleUsed},
-    {"voxel-systems", "NEMI_GAME_WITH_VOXEL_SYSTEMS", nemi::build::voxelSystemsModuleUsed, nullptr},
-    {"mapgen", "NEMI_GAME_WITH_MAPGEN", nullptr, [](const Json& m) {
-        if (m["generate"].isObject()) return true;
-        for (const auto& b : m["world"]["bodies"].items()) if (b["generate"].isObject()) return true;
-        return false;
-    }},
-    {"roads", "NEMI_GAME_WITH_ROADS", nullptr, nemi::build::roadsMapModuleUsed},
-    {"2d-view", "NEMI_GAME_WITH_2D_VIEW", nemi::build::view2DModuleUsed, nemi::build::view2DMapModuleUsed},
-};
-constexpr size_t kSimModuleCount = sizeof(kSimModules) / sizeof(kSimModules[0]);
-
-// Which optional simulation systems the project's data needs: the composed rules, every map JSON under
-// maps/ and the maps game.json lists (their "rules" overrides and map-level blocks). Unreadable files
-// are skipped: they fail later with their own error.
-std::array<bool, kSimModuleCount> simModulesUsed(const Options& o) {
-    std::array<bool, kSimModuleCount> used{};
-    auto keep = [&](const char* name) {
-        for(size_t i=0;i<kSimModuleCount;++i)
-            if(std::string(kSimModules[i].name)==name)used[i]=true;
-    };
-    // Incomplete data and native code cannot prove newly gated hosts or
-    // policies unused. Never prune those modules on missing evidence.
-    auto keepUnknown = [&] {
-        keep("computer-player");keep("actor-systems");
-        keep("voxel-systems");keep("progression");keep("direct-control");keep("user-scripts");keep("raid");keep("driving");
-        keep("roads");keep("2d-view");
-    };
-    auto checkRules = [&](const Json& r) {
-        if(!r.isObject()){keepUnknown();return;}
-        for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inRules && kSimModules[i].inRules(r)) used[i] = true;
-    };
+// The parts of the simulation and its presentation that the project's data needs: the composed rules, every map JSON under
+// maps/ and the maps game.json lists (their "rules" overrides and map-level blocks). Incomplete data and native code cannot
+// prove a part unused.
+int32_t projectModules(const Options& o) {
+    int32_t used = 0;
     try {
-        checkRules(nemi::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader()));
-    } catch (const std::exception&) {keepUnknown();}
-    std::vector<fs::path> maps;
-    for (const auto& m : o.gameJson["maps"].items()) if (!m.getStr("file").empty()) maps.push_back(o.project / m.getStr("file"));
+        used |= nemi::fledge::modulesOfRules(nemi::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader()).dump(-1));
+    } catch (const std::exception&) { used |= nemi::fledge::kUnknownModules; }
+    std::set<fs::path> maps;
+    for (const auto& m : o.gameJson["maps"].items()) if (!m.getStr("file").empty()) maps.insert((o.project / m.getStr("file")).lexically_normal());
     std::error_code ec;
     for (auto it = fs::recursive_directory_iterator(o.project / "maps", ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
-        if (it->is_regular_file(ec) && it->path().extension() == ".json") maps.push_back(it->path());
-    if(maps.empty()|| (ec&&fs::exists(o.project / "maps")))keepUnknown();
-    if(o.gameJson.getStr("module")=="actor")keep("actor-systems");
-    if(o.gameJson.getStr("module")=="voxel")keep("voxel-systems");
-    if(fs::exists(o.project / "native" / "CMakeLists.txt"))keepUnknown();
-    if(nemi::game::userScriptsModuleUsed(o.gameJson)||fs::exists(o.project / "scripts"))keep("user-scripts");
-    for (const auto& path : maps) {
-        try {
-            const Json m = Json::parseFile(path.string());
-            if(!m.isObject())keepUnknown();
-            if (m["rules"].isObject()) checkRules(m["rules"]);
-            else if (!m["rules"].isNull()) keepUnknown();
-            for (size_t i = 0; i < kSimModuleCount; ++i) if (kSimModules[i].inMap && kSimModules[i].inMap(m)) used[i] = true;
-        } catch (const std::exception&) {keepUnknown();}
-    }
+        if (it->is_regular_file(ec) && it->path().extension() == ".json") maps.insert(it->path().lexically_normal());
+    if (maps.empty() || (ec && fs::exists(o.project / "maps")) || fs::exists(o.project / "native" / "CMakeLists.txt")) used |= nemi::fledge::kUnknownModules;
+    if (o.gameJson.getStr("module") == "actor") used |= nemi::fledge::kActorSystems;
+    if (o.gameJson.getStr("module") == "voxel") used |= nemi::fledge::kVoxelSystems;
+    if (nemi::game::userScriptsModuleUsed(o.gameJson) || fs::exists(o.project / "scripts")) used |= nemi::fledge::kUserScripts;
+    for (const auto& path : maps) used |= nemi::fledge::modulesOfMap(readText(path)); // no text needs all that is unknown
     return used;
-}
-
-// game.json "voice": true or {"enabled": true, ...} (same reading as Plugins.cpp and the client).
-static bool voiceEnabled(const Json& game) {
-    const Json& v = game["voice"];
-    return v.isObject() ? v["enabled"].boolean(true) : v.boolean(false);
 }
 
 // Explicit optional engine modules for packaged clients. Without a declaration
@@ -1062,115 +982,26 @@ std::string engineModuleVars(const Options& o) {
            engineModuleSelection(o) + (meshPhysics?" -DNEMI_ENABLE_PHYSICS=ON":" -DNEMI_ENABLE_PHYSICS=OFF");
 }
 
+// Since 4.1.0 (user decision 2026-12-12, docs/build-size.md) a project without packaging.engineModules is built as ["auto"]:
+// only the optional modules its data needs. ["all"] keeps the earlier default, every module.
 static std::string engineModuleSelection(const Options& o) {
-    if (sceneClient(o)) {   // no game module: nothing optional can be used
-        info("модули движка: клиент сцены (без игрового модуля)");
-        std::string flags = " -DNEMI_SCENE_CLIENT=ON -DNEMI_BUILD_STRATA=OFF -DNEMI_RUNTIME_AUTOLOD=OFF -DNEMI_VULKAN=OFF"
-               " -DNEMI_CLIENT_WITH_SPINE=OFF -DNEMI_CLIENT_WITH_GAMEPAD=OFF -DNEMI_CLIENT_WITH_FX=OFF -DNEMI_FBX=OFF"
-               " -DNEMI_LEGACY_MODELS=OFF -DNEMI_OBJ=OFF -DNEMI_BLP=OFF -DNEMI_CLIENT_WITH_CITY=OFF -DNEMI_CLIENT_WITH_VOICE=OFF";
-        for (const auto& m : kSimModules) flags += std::string(" -D") + m.var + "=OFF";
-        return flags;
-    }
-    const Json& packaging = o.gameJson["packaging"];
-    const Json& perTarget = packaging["targets"][o.profile];
-    const Json& modules = perTarget.has("engineModules") ? perTarget["engineModules"] : packaging["engineModules"];
-    // A build folder reused after "module" changed must not keep the scene client.
-    // Since 4.1.0 (user decision 2026-12-12, docs/build-size.md) a project without packaging.engineModules is
-    // built as ["auto"]: only the optional modules its data needs. ["all"] keeps the earlier default, every
-    // optional module the CMake defaults link.
-    const bool everyModule = modules.isArray() && modules.size() == 1 && modules[size_t(0)].isString() && modules[size_t(0)].str() == "all";
-    if (everyModule) {
-        info("модули движка: все (packaging.engineModules: [\"all\"])");
-        // A reused CMake cache must not retain an explicit previous module selection.
-        std::string flags = " -DNEMI_SCENE_CLIENT=OFF";
-        for (const auto& m : kSimModules) flags += std::string(" -D") + m.var + "=ON";
-        return flags;
-    }
-    static const Json kAutoModules = Json::parse("[\"auto\"]");
-    if (modules.isNull()) info("модули движка: автоотбор (в game.json нет packaging.engineModules; [\"all\"] собирает все)");
-    const Json& list = modules.isNull() ? kAutoModules : modules;
-    if (!list.isArray()) die("packaging.engineModules: ожидается массив имён модулей");
-    bool strata = false, autolod = false, vulkan = false, spine = false, gamepad = false, fx = false, fbx = false, legacyModels = false, obj = false, blp = false, city = false;
-    std::array<bool, kSimModuleCount> sim{};
-    bool automatic = false;
-    for (const auto& item : list.items()) {
-        if (!item.isString()) die("packaging.engineModules: каждое имя должно быть строкой");
-        const std::string name = item.str();
-        if (name == "auto") automatic = true;
-        else if (name == "all") die("packaging.engineModules: \"all\" пишется один, без других имён");
-        else if (name == "strata") strata = true;
-        else if (name == "runtime-autolod") autolod = true;
-        else if (name == "vulkan") vulkan = true;
-        else if (name == "spine") spine = true;
-        else if (name == "gamepad") gamepad = true;
-        else if (name == "fx") fx = true;
-        else if (name == "fbx") fbx = true;
-        else if (name == "legacy-models") legacyModels = true;
-        else if (name == "obj") obj = true;
-        else if (name == "blp") blp = true;
-        else if (name == "city-client") city = true;
+    try {
+        nemi::fledge::ModuleOptions made;
+        if (sceneClient(o)) made = nemi::fledge::sceneModuleOptions();
         else {
-            size_t i = 0;
-            while (i < kSimModuleCount && name != kSimModules[i].name) ++i;
-            if (i == kSimModuleCount) die("packaging.engineModules: неизвестный модуль " + name);
-            sim[i] = true;
+            const std::string game = o.gameJson.dump(-1);
+            const auto asked = nemi::fledge::modulesAsked(game, o.profile);
+            nemi::fledge::ShownModules shown;
+            if (asked == nemi::fledge::ModuleList::Automatic) showModules(o, shown);
+            if (asked != nemi::fledge::ModuleList::All) shown.parts = projectModules(o);
+            shown.fxFiles = hasFxFiles(o);
+            made = nemi::fledge::moduleOptions(game, o.profile, shown);
         }
+        for (const auto& note : made.notes) info(note);
+        return made.flags;
+    } catch (const std::runtime_error& e) {
+        die(e.what());
     }
-    if (automatic) {
-        const AutoModuleEvidence found = detectAutoModules(o);
-        spine |= o.gameJson["spine"].size() != 0;
-        gamepad |= o.gameJson["gamepad"].size() != 0;
-        fx |= found.fx;
-        fbx |= found.fbx;
-        legacyModels |= found.legacyModels;
-        obj |= found.obj;
-        blp |= found.blp;
-        vulkan |= nemi::build::projectRequestsVulkan(o.gameJson, o.profile);   // game.json "graphics"
-    }
-    if (!vulkan && nemi::build::projectRequestsVulkan(o.gameJson, o.profile))
-        info("предупреждение: game.json graphics просит Vulkan, но модуль vulkan не выбран — игра запустится на OpenGL; добавьте \"vulkan\" в packaging.engineModules");
-    const std::array<bool, kSimModuleCount> simUsed = simModulesUsed(o);
-    for (size_t i = 0; i < kSimModuleCount; ++i) {
-        if (automatic) sim[i] = sim[i] || simUsed[i];
-        // Preserve older explicit module lists: maps that may require
-        // newly selectable host/AI policies keep those policies.
-        const std::string name=kSimModules[i].name;
-        if((name=="computer-player"||name=="actor-systems"||name=="progression"||name=="voxel-systems"||name=="direct-control"||name=="user-scripts"||name=="raid"||name=="driving"||name=="roads"||name=="2d-view")&&simUsed[i])sim[i]=true;
-        if (!sim[i] && simUsed[i])
-            die(std::string("packaging.engineModules: данные игры используют ") + kSimModules[i].name + "; добавьте модуль " + kSimModules[i].name);
-    }
-    if (vulkan && o.profile != "windows" && o.profile != "linux" && o.profile != "android")
-        die("packaging.engineModules: vulkan недоступен для " + o.profile);
-    if (!spine && o.gameJson["spine"].size() != 0)
-        die("packaging.engineModules: game.json использует spine; добавьте модуль spine");
-    if (!gamepad && o.gameJson["gamepad"].size() != 0)
-        die("packaging.engineModules: game.json использует gamepad; добавьте модуль gamepad");
-    if (!fx && (fs::exists(o.project / "fx" / "fx.json") || fs::exists(o.project / "fx" / "gpu" / "routes.json") ||
-                fs::exists(o.project / "fx" / "graphs")))
-        die("packaging.engineModules: проект содержит FX-ресурсы; добавьте модуль fx");
-    std::string selected = std::string(strata ? "strata " : "") + (autolod ? "runtime-autolod " : "") +
-         (vulkan ? "vulkan " : "") + (spine ? "spine " : "") + (gamepad ? "gamepad " : "") + (fx ? "fx " : "") + (fbx ? "fbx " : "") + (legacyModels ? "legacy-models " : "") + (obj ? "obj " : "") + (blp ? "blp " : "") + (city ? "city-client " : "");
-    for (size_t i = 0; i < kSimModuleCount; ++i) if (sim[i]) selected += std::string(kSimModules[i].name) + " ";
-    if (selected.empty()) selected = "нет дополнительных";
-    if (!selected.empty() && selected.back() == ' ') selected.pop_back();
-    info("модули движка: " + selected);
-    return std::string(" -DNEMI_SCENE_CLIENT=OFF -DNEMI_BUILD_STRATA=") + (strata ? "ON" : "OFF") +
-           " -DNEMI_RUNTIME_AUTOLOD=" + (autolod ? "ON" : "OFF") +
-           " -DNEMI_VULKAN=" + (vulkan ? "ON" : "OFF") +
-           " -DNEMI_CLIENT_WITH_SPINE=" + (spine ? "ON" : "OFF") +
-           " -DNEMI_CLIENT_WITH_GAMEPAD=" + (gamepad ? "ON" : "OFF") +
-           " -DNEMI_CLIENT_WITH_FX=" + (fx ? "ON" : "OFF") +
-           " -DNEMI_FBX=" + (fbx ? "ON" : "OFF") +
-           " -DNEMI_LEGACY_MODELS=" + (legacyModels ? "ON" : "OFF") +
-           " -DNEMI_OBJ=" + (obj ? "ON" : "OFF") +
-           " -DNEMI_BLP=" + (blp ? "ON" : "OFF") +
-           " -DNEMI_CLIENT_WITH_CITY=" + (city ? "ON" : "OFF") +
-           // Voice chat (Opus + microphone) only for games that declare game.json "voice" (docs/voice-chat.md).
-           " -DNEMI_CLIENT_WITH_VOICE=" + (voiceEnabled(o.gameJson) ? "ON" : "OFF") + [&] {
-               std::string f;
-               for (size_t i = 0; i < kSimModuleCount; ++i) f += std::string(" -D") + kSimModules[i].var + (sim[i] ? "=ON" : "=OFF");
-               return f;
-           }();
 }
 
 // Shipped build size (docs/build-size.md, tools/nemibuild/BuildSize.h).

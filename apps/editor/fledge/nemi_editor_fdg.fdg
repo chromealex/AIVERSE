@@ -5,6 +5,7 @@ use asset_links as links
 use atlas
 use audio_bank as sounds
 use geometry/outline as outlines
+use build_modules as optional
 use build_plugins as native
 use cells as layers
 use game_data as data
@@ -821,4 +822,38 @@ fn _told(values, warnings: [str]) -> [str] {
 
 @export(nemi_editor_fdg_plugins_page) fn plugins_page(page, tags: str) -> str? {
 	return native.with_tags(page, tags)
+}
+
+// ---- the parts of the engine in a build, see BuildModules.h
+
+@export(nemi_editor_fdg_modules_of_rules) fn modules_of_rules(text: [u8]) -> int {
+	return optional.rules_need(text)
+}
+
+@export(nemi_editor_fdg_modules_of_map) fn modules_of_map(text: [u8]) -> int {
+	return optional.map_needs(text)
+}
+
+@export(nemi_editor_fdg_modules_fx) fn modules_fx(text: [u8]) -> bool {
+	return optional.names_fx(text)
+}
+
+// 0: all of them, 1: those of a list, 2: also those that the data needs.
+@export(nemi_editor_fdg_modules_asked) fn modules_asked(game, target: str) -> int! {
+	let c = optional.asked(data.parse(game)?, target)?
+	return c.all ? 0 : c.automatic ? 2 : 1
+}
+
+// The options of CMake, then lines for the log.
+fn _options(o: optional.Options) -> [str] {
+	insert(o.notes, 0, o.flags)
+	return o.notes
+}
+
+@export(nemi_editor_fdg_modules_options) fn modules_options(game, target: str, shown: optional.Shown) -> [str]! {
+	return _options(optional.options(data.parse(game)?, target, shown)?)
+}
+
+@export(nemi_editor_fdg_modules_of_scene) fn modules_of_scene() -> [str] {
+	return _options(optional.scene_options())
 }

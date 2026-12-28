@@ -5,6 +5,7 @@ set -euo pipefail
 out="${TMPDIR:-/tmp}"
 c++ -std=c++20 -Wall -Wextra -Werror -I. tests/webgpu/wgsl_pack_test.cpp -o "$out/nemi_wgsl_pack_test"
 "$out/nemi_wgsl_pack_test"
-c++ -std=c++20 -Wall -Wextra -Werror -I. tests/webgpu/web_graphics_settings.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o "$out/nemi_web_graphics_settings"
+bash tools/fledge/object.sh "$out/nemi_fdg.o"
+c++ -std=c++20 -Wall -Wextra -Werror -I. tests/webgpu/web_graphics_settings.cpp engine/data/Json.cpp engine/core/Fixed.cpp "$out/nemi_fdg.o" -o "$out/nemi_web_graphics_settings"
 "$out/nemi_web_graphics_settings"
 (cd apps/studio-web && node --experimental-strip-types --test tests/buildWebGraphics.test.mjs)
