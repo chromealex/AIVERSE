@@ -4,3 +4,19 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |
+| Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
+
+## The library of the editor
+
+Studio, the editor and their tools have a library of their own, so that games do not carry it: `apps/editor/fledge` with the root
+`nemi_editor_fdg.fdg`, the CMake target `nemi_editor_fledge` and the namespace `nemi::fledge` of the engine's parts. It works as
+[the engine's](../fledge-in-engine.md#files): the same `tools/fledge/generate.py` makes the C of both (`generate.py nemi_editor_fdg`
+of this one), and `nemi_editor_fledge_test(name)` in `platform/cmake/fledge/apps.cmake` adds a test.
+
+## Differences from the code before
+
+- A GLB with both broken JSON and a broken table of chunks: the message names the table, before it named the JSON. Both refuse the
+  file.
+- A game script reads the module `std` before its own files run: `std.victory`, `std.waves`, `std.auto_build` and `std.sell` are
+  there only when the game brings `scripts/std/<name>.lua`.
