@@ -85,6 +85,42 @@ With `AIVERSE_RENDER_SCALE=0.25` (600x270, a quarter of the pixels):
 There is no per-pass GPU time in these hosts, so the split between the main pass, shadows, effects and interface is not known. Both hosts set shadow
 quality Low and do not use the adaptive quality of `apps/client` (`GameClient.cpp`).
 
+## After: quality defaults and governor (HostQuality)
+
+Source 37e05407aa (`apps/client/HostQuality.h`). The same phone, method, touches and projects as in the table above; battery 35-38 C, thermal status 0.
+
+| Game | Seconds | fps before | fps after | Median | p95 | p99 |
+|---|---|---|---|---|---|---|
+| fps_arena | 83 | 23.9 | 35.5 | 33.4 | 33.4 | 33.5 |
+| racing, driving, two races | 76 | 10.3 | 21.8 | 50.1 | 50.2 | 50.2 |
+| voxel_sandbox, walking and turning | 63 | 25.4 | 34.3 | 33.4 | 33.4 | 33.5 |
+| voxel_sandbox, digging and placing | 63 | 18.6 | 37.3 | 33.4 | 33.4 | 33.6 |
+
+Every run starts at `shadows 1 lights 1 materials 0 resolution 1.000`; only the resolution changes after that. Seconds are from the "start" line:
+
+| Game | Steps | Rendered at |
+|---|---|---|
+| fps_arena | 0.800 after 11 s (window 40.7 ms), 0.667 after 98 s (30.8 ms); a cut-off run: 0.800 after 9 s | 960x432, then 800x360 |
+| racing | 0.667 at once after 15 s (90.7 ms) and 12 s (86.8 ms) | 800x360 |
+| voxel_sandbox, walking | 0.800 after 11 s (34.6 ms) | 960x432 |
+| voxel_sandbox, digging | 0.800 after 10 s (46.3 ms), 0.667 after 16 s (34.8 ms) | 800x360 |
+
+The two causes in racing (24-58 s after launch, two races each):
+
+| Racing | fps | Mean frame |
+|---|---|---|
+| before | 10.3 | 97.5 ms |
+| starting tiers only (`AIVERSE_ADAPTIVE=off`) | 10.7 | 93.7 ms |
+| tiers and governor | 21.8 | 45.9 ms |
+
+So nearly all of the gain is the lower resolution, the starting tiers give about 4 %. The GPU stays 99-100 % busy. Racing is at the lowest resolution
+step and still at 22 fps: 94 ms for 0.65 Mpx, 46 ms for 0.29 Mpx, about 0.13 ms per thousand pixels even at the lowest material tier.
+
+Picture and controls, looked at on screenshots at 960x432 and 800x360: no black or missing surfaces, text readable, edges softer. Pressed buttons
+light up where the finger is, so touches follow the resolution. All three games go on in the same process after the background and take touches.
+In fps_arena and voxel_sandbox the step to 0.667 came about 6 s after the return, at a window of only 24.8 ms, while the measured runs stayed at
+0.800 with 26-30 ms for much longer. Whether the pause counts in the governor was not looked into.
+
 ## Next step
 
-Play the games on a real iPhone. Find which shading makes a pixel this expensive on a weak GPU, racing first.
+Play the games on a real iPhone. Find what makes a pixel of racing this expensive at the lowest tiers.

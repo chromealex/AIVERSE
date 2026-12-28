@@ -118,7 +118,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Measured on one Android phone (Galaxy A05s, 2026-12-28), no target was set: fps_arena 24 fps, racing 10 fps, voxel_sandbox 19-25 fps, limited by GPU pixel work (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). Not measured on an iPhone.",
+      "note": "Measured on one Android phone (Galaxy A05s, 2026-12-28), no target was set: fps_arena 24 to 36 fps, racing 10 to 22 fps, voxel_sandbox 19-25 to 34-37 fps before and after the quality governor, limited by GPU pixel work (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). Not measured on an iPhone.",
       "evidence": []
     },
     "platforms": {
