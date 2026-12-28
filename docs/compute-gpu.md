@@ -267,8 +267,8 @@ maps and worlds; each gets its own twin.
 
 ## Grid fields
 
-`libraries/include/nemilib/algorithms/GpuGridFields.h`, twin of `GridFields.h`, `GridVolume.h` and
-`gridComponents` in `Grid.h` (package `grid`).
+`libraries/include/nemilib/algorithms/GpuGridFields.h`, twin of `engine/fledge/Grid.h` (Fledge package
+`grid`).
 
 | GPU call | CPU reference | How it stays bit-identical |
 |---|---|---|
@@ -278,10 +278,6 @@ maps and worlds; each gets its own twin.
 
 Each `volumeStep(pass)` reads buffer `pass % 2`, writes the other and sets `flags[pass]` when a cell changed; the
 caller stops after a pass that changed nothing.
-
-`gridWatershed` has no GPU twin (`GPU-TWIN: exempt`): its key (bottleneck, hops, label) is not monotone under
-extension, because a path with a lower bottleneck can carry more hops. Only the priority order of the CPU flood
-defines the result, and an exact parallel version needs one round per distinct key.
 
 ## BC texture encoding
 
@@ -340,14 +336,6 @@ the SpectraFX static SDF baker and the `bakeSdf` graph action).
   watchdog on Adreno 610 (Galaxy A05s: KGSL timestamp timeout, device lost); with passes the bake passes there.
   `GpuSdfParams::range` holds the pass window (0 = whole lattice, the previous behaviour). Values per node are the
   same either way.
-
-## Planar Voronoi and Delaunay
-
-`libraries/include/nemilib/algorithms/Voronoi.h` (`voronoiCells`, `delaunay`) stays CPU only:
-`GPU-TWIN: exempt`. It is a double-precision API with no engine callers, and GPUs have no portable double.
-For GPU work use SPATIUM's exact integer `Delaunay2` (`engine/spatial/Delaunay2.h`, GPU twin `GpuDelaunay2.h`) or
-`JumpFlood.h` for float sites on a grid. Moving `Voronoi.h` onto `Delaunay2` would quantize the sites and change its
-results, so it was not done.
 
 ## Flat vision
 

@@ -59,7 +59,6 @@ at zero. Engine entity references are not these indices: convert them explicitly
 |---|---|---|
 | Collections.h | Queue, topIndices | FIFO; top returns indices, equal scores keep input order |
 | Graphs.h | bfs, topological | Unreachable = kUnreachable; an invalid graph/cycle = nullopt |
-| Grid.h | gridDistance | Four neighbours, uint8_t mask, -1 unreachable; at most 262144 cells |
 | Behavior.h | transition, choose | FSM: first transition by (from,event); utility tie-break by the smaller ID |
 | Tasks.h | claim, releaseWorker, finish | Unique task IDs; priority, then ID; a repeated claim by the same worker is idempotent |
 | Rules.h | all, any | Pure predicates, short-circuit; empty all=true and any=false |

@@ -101,22 +101,20 @@
     },
     {
       "id": "grid",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "layer": "simulation",
       "status": "cpp-foundation",
-      "source": "libraries/include/nemilib/Grid.h",
+      "source": "libraries/include/nemilib/algorithms/GpuGridFields.h",
       "skill": "skills/core/nemi-grid/SKILL.md",
-      "summary": "2D/3D grid traversal, components, morphology, distance fields and seeded watershed",
-      "notes": "Use row-major IDs. Zero cells are blocked. Bound work and cache under NativeState. Test borders and unreachable cells. algorithms/GpuGridFields.h is a bit-identical GPU twin of the distance fields, propagation, volume distance/flood/components and gridComponents (includes engine/spatial/GpuComputeKernel.h, see docs/compute-gpu.md); gridWatershed stays CPU-only.",
+      "summary": "Distance fields, parts and spreading values on 2D and 3D grids, on the CPU and the GPU",
+      "notes": "The CPU functions are the Fledge package grid, called through engine/fledge/Grid.h (link nemi_fledge). GpuGridFields.h is their bit-identical GPU twin (docs/compute-gpu.md). Row-major cells; every value of a mask but 0 counts. Bound work and cache under NativeState.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_grid",
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [],
       "dependencies": [
-        "libraries/include/nemilib/algorithms/GridFields.h",
-        "libraries/include/nemilib/algorithms/GridVolume.h",
-        "libraries/include/nemilib/algorithms/GridWatershed.h"
+        "engine/fledge/Grid.h"
       ]
     },
     {
@@ -3378,50 +3376,39 @@
     },
     {
       "id": "geometry-algorithms",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "layer": "simulation",
       "status": "cpp-foundation",
-      "source": "libraries/include/nemilib/algorithms/Geometry2D.h",
+      "source": "libraries/include/nemilib/algorithms/Geometry3D.h",
       "skill": "skills/core/nemi-geometry-algorithms/SKILL.md",
-      "summary": "Planar geometry, triangulation, Voronoi, 3D ray and primitive distance/overlap queries",
-      "notes": "Coordinate bound ±1e9; no render dependencies.",
+      "summary": "3D rays, distances and overlaps of simple shapes, GJK and EPA",
+      "notes": "Coordinate bound ±1e9; no render dependencies. Planar geometry, contacts and sweeps: Fledge package geometry.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_geometry_algorithms",
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [],
       "dependencies": [
-        "libraries/include/nemilib/algorithms/GeometryClip.h",
-        "libraries/include/nemilib/algorithms/Voronoi.h",
-        "libraries/include/nemilib/algorithms/Geometry3D.h",
         "libraries/include/nemilib/algorithms/GeometryDistance.h",
         "libraries/include/nemilib/algorithms/GeometryConvex.h",
-        "libraries/include/nemilib/algorithms/GeometryEPA.h",
-        "libraries/include/nemilib/algorithms/GeometryManifold.h",
-        "libraries/include/nemilib/algorithms/GeometryContactCache.h",
-        "libraries/include/nemilib/algorithms/GeometrySweep.h"
+        "libraries/include/nemilib/algorithms/GeometryEPA.h"
       ]
     },
     {
       "id": "random",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "libraries/include/nemilib/algorithms/Random.h",
       "skill": "skills/core/nemi-random/SKILL.md",
-      "summary": "Portable RNG, weighted sampling, distributions, low discrepancy and spatial sampling",
-      "notes": "Explicit state; no replacement of simulation RNG.",
+      "summary": "Portable RNG, shuffles and weighted choice",
+      "notes": "Explicit state; no replacement of simulation RNG. Distributions and even points: random and package sampling of Fledge.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_random",
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [],
-      "dependencies": [
-        "libraries/include/nemilib/algorithms/RandomSampling.h",
-        "libraries/include/nemilib/algorithms/RandomSequences.h",
-        "libraries/include/nemilib/algorithms/SpatialSampling.h",
-        "libraries/include/nemilib/algorithms/BlueNoise.h"
-      ]
+      "dependencies": []
     },
     {
       "id": "noise",

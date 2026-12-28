@@ -63,7 +63,6 @@ Namespace: `nemi::lib`; визуальные функции: `nemi::lib::present
 |---|---|---|
 | Collections.h | Queue, topIndices | FIFO; top возвращает индексы, равные оценки сохраняют порядок входа |
 | Graphs.h | bfs, topological | Недостижимое = kUnreachable; неверный граф/цикл = nullopt |
-| Grid.h | gridDistance | Четыре соседа, маска uint8_t, -1 недостижимо; не более 262144 клеток |
 | Behavior.h | transition, choose | FSM: первый переход по (from,event); utility tie-break по меньшему ID |
 | Tasks.h | claim, releaseWorker, finish | Уникальные task IDs; приоритет, затем ID; повторный claim того же worker идемпотентен |
 | Rules.h | all, any | Чистые предикаты, короткое замыкание; пустые all=true и any=false |

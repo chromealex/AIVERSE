@@ -147,7 +147,7 @@ public:
         s_ = make(d, cells * 4); t_ = make(d, cells * 4); mid_ = make(d, cells * 4); out_ = make(d, cells * 8);
         return allValid();
     }
-    void runCpu() override { cpu_ = lib::gridSquaredDistance(w_, w_, mask_).value_or(std::vector<int64_t>{}); }
+    void runCpu() override { cpu_ = fledge::gridSquaredDistance(w_, w_, mask_).value_or(std::vector<int64_t>{}); }
     bool encodeGpu(gfx::Device& d) override {
         return gpu_.squaredDistance(d, uint32_t(w_), uint32_t(w_), mask4_, s_, t_, mid_, out_);
     }

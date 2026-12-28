@@ -11,6 +11,8 @@ use fonts
 use generators
 use geodesic
 use glyphs
+use grid as plane_grid
+use grid/volume as box_grid
 use locale_text
 use mesh_edit
 use nav_field
@@ -508,4 +510,35 @@ fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
 
 @export(nemi_fdg_markup_keys) fn markup_keys(markup: str) -> [str] {
 	return locale_text.markup_keys(markup)
+}
+
+// Grids of cells. The callers check sizes and cells first, so there is always a result.
+fn _around(eight: bool) -> plane_grid.Connectivity {
+	return eight ? plane_grid.Connectivity.Eight : plane_grid.Connectivity.Four
+}
+
+fn _sides(mode: int) -> box_grid.Around {
+	if mode==0 { return box_grid.Around.Six }
+	return mode==1 ? box_grid.Around.Eighteen : box_grid.Around.TwentySix
+}
+
+@export(nemi_fdg_grid_squared) fn grid_squared(width, height: int, mask: [bool], both_sides: bool) -> [long] {
+	if both_sides { return plane_grid.signed_squared_distance(width, height, mask)??[] }
+	return plane_grid.squared_distance(width, height, mask)??[]
+}
+
+@export(nemi_fdg_grid_spread) fn grid_spread(width, height: int, passable: [bool], source: [u32], loss: long, steps: int, eight: bool) -> [u32] {
+	return plane_grid.propagate(width, height, passable, source, loss, steps, _around(eight))??[]
+}
+
+@export(nemi_fdg_grid_parts) fn grid_parts(width, height: int, mask: [bool], eight: bool) -> [int] {
+	return plane_grid.components(width, height, mask, _around(eight))??[]
+}
+
+@export(nemi_fdg_volume_parts) fn volume_parts(width, height, depth: int, mask: [bool], mode: int) -> [int] {
+	return box_grid.components(box_grid.Box { width: width, height: height, depth: depth }, mask, _sides(mode))??[]
+}
+
+@export(nemi_fdg_volume_distance) fn volume_distance(width, height, depth: int, mask: [bool], seeds: [int], mode: int) -> [int] {
+	return box_grid.distance(box_grid.Box { width: width, height: height, depth: depth }, mask, seeds, _sides(mode))??[]
 }

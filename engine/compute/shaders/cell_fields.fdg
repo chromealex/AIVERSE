@@ -1,5 +1,5 @@
 // Fields over the cells of a grid: distances, a value that gets weaker on its way, steps through a volume and its parts
-// (libraries/include/nemilib/algorithms/GridFields.h and GridVolume.h).
+// (package grid, engine/fledge/Grid.h).
 
 struct Params {
 	info: uvec4 // width, height, then by the kernel

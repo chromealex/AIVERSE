@@ -82,9 +82,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("nav.sphere_route", "nav", "engine/nav/SphereRoute.h", "engine/nav/GpuSphereRoute.h", BitExact) \
     X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/nav/GpuVolumeNavigation.h", BitExact) \
     X("noise.integer_noise", "noise", "libraries/include/nemilib/algorithms/Noise.h", "libraries/include/nemilib/algorithms/GpuNoise.h", BitExact) \
-    X("grid.fields", "grid", "libraries/include/nemilib/algorithms/GridFields.h", "libraries/include/nemilib/algorithms/GpuGridFields.h", BitExact) \
-    X("grid.watershed", "grid", "libraries/include/nemilib/algorithms/GridWatershed.h", "", Exempt) \
-    X("geometry.voronoi", "geometry", "libraries/include/nemilib/algorithms/Voronoi.h", "", Exempt) \
+    X("grid.fields", "grid", "engine/fledge/Grid.h", "libraries/include/nemilib/algorithms/GpuGridFields.h", BitExact) \
     X("texture.bc_encode", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", BitExact) \
     X("texture.mip_downsample", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", Tolerance) \
     X("gen.map_noise", "gen", "engine/game/gen/GenNoise.h", "engine/game/gen/GpuGen.h", BitExact) \
