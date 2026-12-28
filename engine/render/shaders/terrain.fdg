@@ -6,7 +6,6 @@
 // `detail`: the slope of each pixel comes from a texture. `bounce`: light from boxes of probes. `compact`: without what needs more than 16
 // textures. `atlas`: the relief of the four materials is in one texture. With `shared_units` the detail takes slots that it leaves free.
 // shaders.py: program plain = ground_vertex ground_fragment
-// shaders.py: program single = ground_vertex ground_fragment: single_compare
 // shaders.py: program compact = ground_vertex ground_fragment: bounce compact
 // shaders.py: program textured = ground_vertex ground_fragment: textures
 // shaders.py: program fine = ground_vertex ground_fragment: textures fine
@@ -490,7 +489,7 @@ fn paged_fragment(corner: Corner, @slot(0) terrain: Terrain, @slot(1) whole: sun
 	var lit = float(1.0)
 	if dot(g.n, whole.frame.sun.xyz)>0.0 {
 		lit = sun_shadow.sun_light(whole.frame, sun_map, sun_sampler, at, corner.position.xy, 0.0, false)
-		lit = sun_pages.page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, moving_map, moving_table)
+		lit = sun_pages.page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table)
 	}
 	return shaded(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes, probes)
 }

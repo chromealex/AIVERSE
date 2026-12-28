@@ -18,18 +18,17 @@ namespace gpu_query_detail = spatial::gpu_query_detail;
 //    takes min(value, value[n] + step(x->n)) with an atomic min and counts the
 //    cells that improved. Values only decrease and always are lengths of real
 //    paths, so the fixpoint is the unique shortest-distance field: equal bit
-//    for bit to gridIntegrationField. The host encodes sweeps in batches and
-//    stops when a batch improved nothing (readback of one counter).
-//  - Flow directions: gridFlowDirections, one thread per cell (0xff = none).
-//  - HPA* intra-cluster tables: the same relaxation restricted to one cluster
-//    per source entrance (forward costs, cells outside the cluster are walls);
-//    gpuHpaTables() reads the node-to-node tables that GridHpa::setIntraTable
-//    accepts, equal to the CPU GridHpa::intraTable.
+//    for bit to gridFlow().cost. The host encodes sweeps in batches and stops
+//    when a batch improved nothing (readback of one counter).
+//  - Flow directions: gridFlow().direction, one thread per cell (0xff = none).
+//  - Fields inside clusters (tables of a hierarchical search): the same
+//    relaxation restricted to one cluster of K x K cells per source (forward
+//    costs, cells outside the cluster are walls).
 //  - Off-mesh links (GridLinks.h, NAV stage 2): GridLinks::gpuSection()
 //    appended to the cost buffer at extra.y with extra.z = 1. Sweeps also
 //    take value[to] + cost over the enabled links leaving a cell; directions
-//    are then the codes of gridFlowDirectionsLinked (k, 8 + edge, 0xffffffff).
-//    HPA* tables need no change: link ends are ordinary sources.
+//    are then the codes of gridFlow (k, 8 + edge, 0xffffffff). Cluster fields
+//    need no change: link ends are ordinary sources.
 // Cost grid: one uint per cell (0 blocked, 1..255).
 struct alignas(16) GpuNavParams {
     std::array<uint32_t,4> info{};  // width, height, cells, goals | sources
@@ -83,31 +82,12 @@ public:
     }
     void shutdown(gfx::Device& d){set_.shutdown(d);}
 };
-// One uvec4 per HPA node (cluster order, then node order): the sources of the GPU table build.
-inline std::vector<std::array<uint32_t,4>> gpuHpaSources(const GridHpa& hpa,const NavGrid& g){
+// One uvec4 per source cell: the cell and its cluster of K x K cells.
+inline std::vector<std::array<uint32_t,4>> gpuHpaSources(const NavGrid& g,uint32_t K,const std::vector<uint32_t>& cells){
     std::vector<std::array<uint32_t,4>> out;
-    const uint32_t K=hpa.clusterSize();
-    for(uint32_t c=0;c<hpa.clusterNodes().size();++c){
-        const uint32_t x0=(c%hpa.clustersX())*K,y0=(c/hpa.clustersX())*K;
-        const uint32_t w=std::min(K,g.width-x0),h=std::min(K,g.height-y0);
-        for(uint32_t n:hpa.clusterNodes()[c])out.push_back({hpa.nodes()[n].cell,x0,y0,w|(h<<16)});
-    }
-    return out;
-}
-// Node-to-node tables per cluster from the GPU fields (row-major, as GridHpa::intraTable).
-inline std::vector<std::vector<uint32_t>> gpuHpaTables(const GridHpa& hpa,const NavGrid& g,const std::vector<uint32_t>& fields){
-    std::vector<std::vector<uint32_t>> out;
-    const uint32_t K=hpa.clusterSize();
-    size_t source=0;
-    for(uint32_t c=0;c<hpa.clusterNodes().size();++c){
-        const auto& list=hpa.clusterNodes()[c];
-        const uint32_t x0=(c%hpa.clustersX())*K,y0=(c/hpa.clustersX())*K;
-        std::vector<uint32_t> t(list.size()*list.size());
-        for(size_t a=0;a<list.size();++a,++source)for(size_t b=0;b<list.size();++b){
-            const uint32_t cell=hpa.nodes()[list[b]].cell,lx=cell%g.width-x0,ly=cell/g.width-y0;
-            t[a*list.size()+b]=fields[source*K*K+ly*K+lx];
-        }
-        out.push_back(std::move(t));
+    for(uint32_t cell:cells){
+        const uint32_t x0=cell%g.width/K*K,y0=cell/g.width/K*K;
+        out.push_back({cell,x0,y0,std::min(K,g.width-x0)|(std::min(K,g.height-y0)<<16)});
     }
     return out;
 }

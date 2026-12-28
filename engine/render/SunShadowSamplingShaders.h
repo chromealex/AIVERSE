@@ -289,18 +289,16 @@ inline bool onceModelShadowCall(std::string& s,bool metal){
     }
     return count==1&&once(s,found,to);
 }
-inline bool extendFrame(std::string& s,bool model,bool metal){
+inline bool extendFrame(std::string& s,bool metal){
     if(metal&&s.empty())return true;
     const std::string far=metal?"float4 sunFar; };":"vec4 u_sunFar; };";
     const std::string base=metal?"float4 sunFar; float4 vsmProbePadding[25]; SunVsmSampleU vsm; };":
         "vec4 u_sunFar; vec4 u_vsmProbePadding[25]; SunVsmSampleU u_vsm; };";
     if(!once(s,far,base))return false;
-    if(model){
-        const std::string probes=metal?"float4 reflectionProbe[25]; };":"vec4 u_reflectionProbe[25]; };";
-        const std::string tail=metal?"float4 reflectionProbe[25]; SunVsmSampleU vsm; };":
-            "vec4 u_reflectionProbe[25]; SunVsmSampleU u_vsm; };";
-        if(!once(s,probes,tail))return false;
-    }
+    const std::string probes=metal?"float4 reflectionProbe[25]; };":"vec4 u_reflectionProbe[25]; };";
+    const std::string tail=metal?"float4 reflectionProbe[25]; SunVsmSampleU vsm; };":
+        "vec4 u_reflectionProbe[25]; SunVsmSampleU u_vsm; };";
+    if(!once(s,probes,tail))return false;
     s.insert(0,metal?std::string("#include <metal_stdlib>\nusing namespace metal;\n")+metalStruct:glslStruct);
     return true;
 }
@@ -313,9 +311,9 @@ inline constexpr char metalCascadeAnchor[]=
 // variants: do not introduce a nonuniform branch around its derivatives.
 // Optimizing that fallback is a later measured production task. Displaced
 // and thin-sheet receivers retain the conventional path for now.
-inline bool injectReceiverVariant(std::string& vs,std::string& fs,std::string& msl,bool model,bool dualCap=false){
+inline bool injectReceiverVariant(std::string& vs,std::string& fs,std::string& msl,bool dualCap=false){
     std::string v=vs,g=fs,m=msl;
-    if(!extendFrame(v,model,false)||!extendFrame(g,model,false)||!extendFrame(m,model,true))return false;
+    if(!extendFrame(v,false)||!extendFrame(g,false)||!extendFrame(m,true))return false;
     std::string gw=std::string(glslCascadeAnchor)+glslHelpers(dualCap)+R"(
 uniform highp sampler2D tex25;
 uniform highp sampler2DArray tex26;
@@ -356,39 +354,16 @@ static float sunVsmCascadeAt(constant U1& f,float3 wpos,float3 n,float2 fragCoor
         "                        depth2d<float> tex25 [[texture(25)]],\n"
         "                        texture2d_array<float,access::read> tex26 [[texture(26)]]";
     if(!onceMsl(m,"depth2d<float> tex24 [[texture(24)]]",nativeArgs))return false;
-    if(model){
-        // MACRO appearance/relief variants move the receiver to the refined
-        // hit (macroHit.position) and analytic grains mark a displaced plane;
-        // sunVsmCascadeAt keeps the conventional result for displaced planes.
-        if(!onceModelShadowCall(g,false)||!onceModelShadowCall(m,true))return false;
-    }else{
-        // Two branches of the lit mesh (mobile single-compare is never
-        // admitted by the host, but keep the injected source complete).
-        const std::string from="shadowCascadeAt(v_wpos, n, 0.0)";
-        const std::string to="sunVsmCascadeAt(v_wpos, n, 0.0)";
-        const auto first=g.find(from),second=first==std::string::npos?first:g.find(from,first+from.size());
-        if(second==std::string::npos||g.find(from,second+from.size())!=std::string::npos)return false;
-        g.replace(second,from.size(),to);g.replace(first,from.size(),to);
-        if(!onceMsl(m,"texture2d<float> hf, sampler hs, depth2d<float> fm) {\n    return u.params.z",
-            "texture2d<float> hf, sampler hs, depth2d<float> fm, depth2d<float> atlas, texture2d_array<float,access::read> table) {\n    return u.params.z")||
-           !onceMsl(m,"shadowCascadeAt(f, wpos, n, fragCoord, sm, ss, 0.0, fm)",
-            "sunVsmCascadeAt(f, wpos, n, fragCoord, sm, ss, 0.0, fm, false, false, atlas, table)")||
-           !onceMsl(m,"shadowFactor(u, f, in.wpos, n, in.pos.xy, tex0, s0, tex3, s3, tex24)",
-            "shadowFactor(u, f, in.wpos, n, in.pos.xy, tex0, s0, tex3, s3, tex24, tex25, tex26)"))return false;
-    }
+    // MACRO appearance/relief variants move the receiver to the refined
+    // hit (macroHit.position) and analytic grains mark a displaced plane;
+    // sunVsmCascadeAt keeps the conventional result for displaced planes.
+    if(!onceModelShadowCall(g,false)||!onceModelShadowCall(m,true))return false;
     if(dualCap){
         if(!onceMsl(m,"texture2d_array<float,access::read> tex26 [[texture(26)]]",
                    "texture2d_array<float,access::read> tex26 [[texture(26)]],\n"
                    "depth2d<float> tex27 [[texture(27)]],\n"
                    "texture2d_array<float,access::read> tex28 [[texture(28)]]"))return false;
-        if(model){
-            if(!onceMsl(m,"thin > 0.0f, tex25, tex26)","thin > 0.0f, tex25, tex26, tex27, tex28)"))return false;
-        }else{
-            if(!onceMsl(m,"texture2d_array<float,access::read> table) {\n    return u.params.z",
-                       "texture2d_array<float,access::read> table, depth2d<float> dynamicAtlas, texture2d_array<float,access::read> dynamicTable) {\n    return u.params.z")||
-               !onceMsl(m,"false, false, atlas, table)","false, false, atlas, table, dynamicAtlas, dynamicTable)")||
-               !onceMsl(m,"tex3, s3, tex24, tex25, tex26)","tex3, s3, tex24, tex25, tex26, tex27, tex28)"))return false;
-        }
+        if(!onceMsl(m,"thin > 0.0f, tex25, tex26)","thin > 0.0f, tex25, tex26, tex27, tex28)"))return false;
     }
     vs.swap(v);fs.swap(g);msl.swap(m);return true;
 }

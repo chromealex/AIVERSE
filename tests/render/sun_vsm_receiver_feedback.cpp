@@ -1,3 +1,4 @@
+#include "engine/render/shaders/generated/lit.h"
 #include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/VirtualShadowLocalFeedback.h"
 #include "engine/render/VirtualShadowLightRegistry.h"
@@ -266,12 +267,8 @@ void localSurfacePacket(){
     lights[0]=spot;lights[1]=point;
     lights.resize(9,off);
     NEMI_TEST_CHECK(!pack()&&!packet.valid()); // never silently truncate a ninth light
-    std::string fs=shaders::kLitFS,msl=shaders::kLitMSL;
-    NEMI_TEST_CHECK(local_vsm_surface_shader::injectMesh(fs,msl));
-    NEMI_TEST_CHECK(fs.find("localSurfaceDirect(v_wpos,n,V")!=std::string::npos&&
-        msl.find("localSurfaceDirect(in.wpos,n,V")!=std::string::npos&&
-        fs.find("float ambientVisibility;vec3 local=dynamicLightAmbient(v_wpos")==std::string::npos&&
-        msl.find("constant LocalSurfaceU& localU [[buffer(4)]]")!=std::string::npos);
+    for(const std::string text:{lit::whole::kFragment,lit::whole::kMetal})
+        NEMI_TEST_CHECK(text.find("#if defined(NEMI_PAGE_LAMPS)")!=std::string::npos&&text.find("simple_light")!=std::string::npos);
 }
 void localSurfaceModelShader(){
     std::string fs=shaders::kModelFS,msl=shaders::kModelMSL;
@@ -295,11 +292,9 @@ void localSurfaceModelShader(){
 void combinedSurfaceShaders(){
     NEMI_TEST_CHECK(localVsmSurfaceSlotsFit(28,false)&&!localVsmSurfaceSlotsFit(27,false)&&
         !localVsmSurfaceSlotsFit(31,true)&&localVsmSurfaceSlotsFit(32,true));
-    for(bool model:{false,true})for(bool split:{false,true}){
-        std::string vs=model?shaders::kModelVS:shaders::kLitVS;
-        std::string fs=model?shaders::kModelFS:shaders::kLitFS;
-        std::string msl=model?shaders::kModelMSL:shaders::kLitMSL;
-        NEMI_TEST_CHECK(local_vsm_surface_shader::injectCombined(vs,fs,msl,model,split));
+    for(bool split:{false,true}){
+        std::string vs=shaders::kModelVS,fs=shaders::kModelFS,msl=shaders::kModelMSL;
+        NEMI_TEST_CHECK(local_vsm_surface_shader::injectCombined(vs,fs,msl,split));
         NEMI_TEST_CHECK(fs.find("sampler2D tex25;")!=std::string::npos&&
             fs.find("sampler2DArray tex26;")!=std::string::npos&&
             fs.find("sampler2D tex29;")!=std::string::npos&&
@@ -309,10 +304,10 @@ void combinedSurfaceShaders(){
             msl.find("constexpr sampler localSurfaceSpotCompare")!=std::string::npos&&
             msl.find("[[sampler(31)]]")==std::string::npos&&msl.find("[[sampler(27)]]")==std::string::npos&&
             (fs.find("sampler2DArray tex28;")!=std::string::npos)==split);
-        if(model)NEMI_TEST_CHECK(fs.find("uniform U7 {")!=std::string::npos&&
+        NEMI_TEST_CHECK(fs.find("uniform U7 {")!=std::string::npos&&
             msl.find("constant LocalSurfaceU& localU [[buffer(8)]]")!=std::string::npos);
         const auto v=vs,g=fs,m=msl;
-        NEMI_TEST_CHECK(!local_vsm_surface_shader::injectCombined(vs,fs,msl,model,split)&&vs==v&&fs==g&&msl==m);
+        NEMI_TEST_CHECK(!local_vsm_surface_shader::injectCombined(vs,fs,msl,split)&&vs==v&&fs==g&&msl==m);
     }
 }
 void legacyGroundFeedback(){
