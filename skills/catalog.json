@@ -6107,16 +6107,14 @@
       "package": "noise",
       "path": "skills/core/nemi-noise/SKILL.md",
       "domain": "gameplay",
-      "summary": "Deterministic scalar, simplex, cellular, fractal, vector, warp, curl and SIMD batch noise",
+      "summary": "Deterministic value, gradient, simplex, cellular, fractal, vector, warp and curl noise, on the CPU and the GPU",
       "side": "simulation",
       "runtime": "header",
       "target": "NEMI::lib_noise",
-      "dependencies": [
-        "nemi-random"
-      ],
+      "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/nemilib/algorithms/Noise.h",
+      "source": "libraries/include/nemilib/algorithms/GpuNoise.h",
       "keywords": [
         "noise",
         "worley",

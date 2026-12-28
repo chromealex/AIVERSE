@@ -8,3 +8,4 @@ decimate = { git = "https://github.com/chromealex/fledge", path = "packages/deci
 unwrap = { git = "https://github.com/chromealex/fledge", path = "packages/unwrap", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 glyphs = { git = "https://github.com/chromealex/fledge", path = "packages/glyphs", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
 grid = { git = "https://github.com/chromealex/fledge", path = "packages/grid", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }
+noise = { git = "https://github.com/chromealex/fledge", path = "packages/noise", rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f" }

@@ -12,7 +12,7 @@ find_package(Threads REQUIRED)
 add_library(nemi_fledge STATIC engine/fledge/MeshReduce.cpp engine/fledge/MeshUnwrap.cpp engine/fledge/Font.cpp
     engine/fledge/Solids.cpp engine/fledge/NavField.cpp engine/fledge/Bevel.cpp
     engine/fledge/MeshEdit.cpp engine/fledge/Curves.cpp engine/fledge/Outlines.cpp engine/fledge/Contours.cpp
-    engine/fledge/Generators.cpp engine/fledge/Silhouettes.cpp engine/fledge/NavPath.cpp engine/fledge/NavRooms.cpp engine/fledge/Shapes.cpp engine/fledge/Delaunay.cpp engine/fledge/Geodesic.cpp engine/fledge/Grid.cpp)
+    engine/fledge/Generators.cpp engine/fledge/Silhouettes.cpp engine/fledge/NavPath.cpp engine/fledge/NavRooms.cpp engine/fledge/Shapes.cpp engine/fledge/Delaunay.cpp engine/fledge/Geodesic.cpp engine/fledge/Grid.cpp engine/fledge/Noise.cpp)
 target_include_directories(nemi_fledge PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
@@ -110,6 +110,9 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_fledge_grid_tests tests/fledge/grid.cpp)
     target_link_libraries(nemi_fledge_grid_tests PRIVATE nemi_fledge)
     add_test(NAME fledge_grid COMMAND nemi_fledge_grid_tests)
+    add_executable(nemi_fledge_noise_tests tests/fledge/noise.cpp)
+    target_link_libraries(nemi_fledge_noise_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_noise COMMAND nemi_fledge_noise_tests)
 endif()
 
 # Puts nemi_fdg.dll next to every program of the build. Call it after the last target.

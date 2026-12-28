@@ -28,7 +28,7 @@ UnwrapResult unwrapMeshes(std::span<const UnwrapInput> meshes, const UnwrapOptio
         sizes.insert(sizes.end(), {uint32_t(mesh.vertexCount), uint32_t(mesh.indices.size()), mesh.normals ? 1u : 0u});
     }
     static_assert(sizeof(UnwrapVertex) == sizeof(unwrap_Point));
-    const auto vectors = [](std::vector<float>& list) { return fl_arr_Vec{reinterpret_cast<Vec*>(list.data()), int64_t(list.size() / 3)}; };
+    const auto vectors = [](std::vector<float>& list) { return fl_arr_unwrap_Vec{reinterpret_cast<unwrap_Vec*>(list.data()), int64_t(list.size() / 3)}; };
     const ThreadMemory memory;
     int32_t sheet[2] = {};
     // Writes the new indices and the new numbers of vertices over the old ones.

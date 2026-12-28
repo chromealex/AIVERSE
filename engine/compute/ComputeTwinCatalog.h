@@ -81,7 +81,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("nav.sphere_navigation_lod", "nav", "engine/nav/SphereNavigationLod.h", "engine/nav/GpuSphereNavigationLod.h", BitExact) \
     X("nav.sphere_route", "nav", "engine/nav/SphereRoute.h", "engine/nav/GpuSphereRoute.h", BitExact) \
     X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/nav/GpuVolumeNavigation.h", BitExact) \
-    X("noise.integer_noise", "noise", "libraries/include/nemilib/algorithms/Noise.h", "libraries/include/nemilib/algorithms/GpuNoise.h", BitExact) \
+    X("noise.integer_noise", "noise", "engine/fledge/Noise.h", "libraries/include/nemilib/algorithms/GpuNoise.h", BitExact) \
     X("grid.fields", "grid", "engine/fledge/Grid.h", "libraries/include/nemilib/algorithms/GpuGridFields.h", BitExact) \
     X("texture.bc_encode", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", BitExact) \
     X("texture.mip_downsample", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", Tolerance) \

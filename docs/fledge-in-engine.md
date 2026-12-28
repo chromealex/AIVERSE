@@ -43,6 +43,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Planar geometry, Voronoi, contact faces and their cache, sweeps | package `geometry` (no caller in the engine) | `Geometry2D.h`, `GeometryClip.h`, `Voronoi.h`, `GeometryManifold.h`, `GeometryContactCache.h`, `GeometrySweep.h` of `libraries` |
 | Distributions, sequences and even points | `random`, package `sampling` (no caller in the engine) | `RandomSampling.h`, `RandomSequences.h`, `SpatialSampling.h`, `BlueNoise.h` of `libraries` |
 | Grids: distances, connected parts, spreading values, masks, watershed; the same in space | package `grid` | `Grid.h`, `GridFields.h`, `GridSimd.h`, `GridVolume.h`, `GridWatershed.h` of `libraries` |
+| Noise: value, gradient, simplex, cellular, octaves, warp, curl | package `noise` | `Noise.h`, `NoiseBatch.h`, `NoiseSimd.h` of `libraries` |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
 ## Files

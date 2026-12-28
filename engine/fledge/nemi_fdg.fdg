@@ -18,6 +18,7 @@ use mesh_edit
 use nav_field
 use nav_path
 use nav_rooms
+use noise
 use outlines
 use real
 use rounding
@@ -541,4 +542,63 @@ fn _sides(mode: int) -> box_grid.Around {
 
 @export(nemi_fdg_volume_distance) fn volume_distance(width, height, depth: int, mask: [bool], seeds: [int], mode: int) -> [int] {
 	return box_grid.distance(box_grid.Box { width: width, height: height, depth: depth }, mask, seeds, _sides(mode))??[]
+}
+
+fn _noise_octaves(o: [long], from: int) -> noise.Fractal? {
+	if o[from+3]<0||o[from+3]>2||o[from+4]<0||o[from+4]>3||o[from]>16||o[from+1]>8 { return none }
+	let bases = [noise.Basis.Value, noise.Basis.Gradient, noise.Basis.Simplex]
+	let modes = [noise.Mode.Fbm, noise.Mode.Turbulence, noise.Mode.Ridged, noise.Mode.Billow]
+	return noise.Fractal { octaves: int(o[from]), lacunarity: int(o[from+1]), gain: o[from+2], basis: bases[int(o[from+3])], mode: modes[int(o[from+4])] }
+}
+
+fn _noise_sample(s: noise.Sample?) -> [long]? {
+	let v = s?
+	return [1, v.value, v.slope.x, v.slope.y, v.slope.z]
+}
+
+fn _noise_at(p: noise.Vec, seed: u64, d: noise.Domain, kind: int, f: noise.Fractal?, w: noise.Warp?) -> [long]? {
+	if kind==0 { return _noise_sample(noise.value(p, seed, d)) }
+	if kind==1 { return _noise_sample(noise.gradient(p, seed, d)) }
+	if kind==2 { return _noise_sample(noise.simplex(p, seed, d)) }
+	if kind==3 { return _noise_sample(noise.simplex_skewed(p, seed, d)) }
+	if kind==4 { return _noise_sample(noise.fractal(p, seed, d, f?)) }
+	if kind==5 { return _noise_sample(noise.warp(p, seed, d, w?)) }
+	if kind==6 {
+		let c = noise.cellular(p, seed, d)?
+		return [1, c.first, c.second, 0, 0]
+	}
+	if kind==7 {
+		let c = noise.curl(p, seed, d, f?)?
+		return [1, 0, c.x, c.y, c.z]
+	}
+	let v = noise.vector(p, seed, d, f?)?
+	return [1, 0, v.x.value, v.y.value, v.z.value]
+}
+
+// Five numbers for each point: 1 if there is a result, the value, and its slope or the vector. The options: the kind
+// (engine/fledge/Noise.h), three periods, the strength of the warp, and five numbers each for two fractal sums.
+@export(nemi_fdg_noise) fn noise_of(points: [noise.Vec], seed: u64, flat: bool, options: [long]) -> [long] {
+	let out: [long] = array(len(points)*5, 0)
+	let period = noise.Vec { x: options[1], y: options[2], z: flat ? 0 : options[3] }
+	let d = noise.Domain { flat: flat, period: period }
+	let f = _noise_octaves(options, 5)
+	var w: noise.Warp? = none
+	if let carrier = f {
+		// without strength the options of the displacement do not count
+		let still = options[4]==0
+		if let by = still ? f : _noise_octaves(options, 10) {
+			w = noise.Warp { carrier: carrier, displacement: by, strength: options[4] }
+		}
+	}
+	for i in 0..len(points) {
+		let r = _noise_at(points[i], seed, d, int(options[0]), f, w)??[]
+		for j in 0..len(r) { out[i*5+j] = r[j] }
+	}
+	return out
+}
+
+// Value noise in space, or -2^40 outside of the limits.
+@export(nemi_fdg_value_noise) fn value_noise(x, y, z: long, seed: u64) -> long {
+	if let s = noise.value(noise.Vec { x: x, y: y, z: z }, seed, noise.space(0, 0, 0)) { return s.value }
+	return -1099511627776
 }

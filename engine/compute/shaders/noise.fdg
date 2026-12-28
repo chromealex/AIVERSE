@@ -1,4 +1,4 @@
-// Noise in whole numbers of 64 bits, 16 after the point, the same as libraries/include/nemilib/algorithms/Noise.h to the bit. A
+// Noise in whole numbers of 64 bits, 16 after the point, the same as engine/fledge/Noise.h to the bit. A
 // kernel is for 2 or 3 dimensions; with 2 the third part of every vector is 0.
 use wide as w
 

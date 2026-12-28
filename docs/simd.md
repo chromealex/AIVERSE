@@ -64,7 +64,6 @@ Write new small fixed-size nests on members the same way, or use the explicit SI
 | Heat conduction between cells (integer enthalpy) | `engine/world/heat/HeatKernels.inl`, used by `heatTemperatures`, `heatExchange` | the scalar loop in `HeatField.cpp` | `heat_field` | `engine/world/heat/GpuHeat.h` |
 | Contact sound: bank of resonators | `engine/audio/contact/ContactSound.cpp` `resonatorBank` | `bankScalar` | `contact_sound` | exempt: every sample needs the one before it |
 | Contact sound: products of the shape analysis (double) | `engine/audio/contact/ModalShape.cpp` `dot`, `add` | the loops without a vector | `contact_sound` | exempt: a sequential direct solve |
-| Noise interpolation (Q16 value noise) | `libraries/include/nemilib/algorithms/NoiseSimd.h` (before this rule: SSE2/AVX2/NEON, no WASM yet) | `Noise.h` | `library_noise` | `GpuNoise.h` |
 
 Callers: the full refresh of `TemporalVisibilityCpu` (engine/spatial/TemporalVisibilityTypes.h) uses the batch query.
 

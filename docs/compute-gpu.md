@@ -233,16 +233,8 @@ same RPC. Modes and captures need a controllable local match. Skill: `skills/cor
 
 ## Integer noise
 
-`libraries/include/nemilib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
-
-| Kind (`GpuNoiseKind`) | CPU reference |
-|---|---|
-| `Value`, `Gradient` | `periodicValueNoiseSample`, `periodicGradientNoiseSample` |
-| `Simplex`, `SimplexSkew` | `simplexNoiseSample`, `simplexSkewNoiseSample` |
-| `Fractal` | `fractalNoiseSample` (all bases and modes) |
-| `DomainWarp` | `domainWarpNoiseSample` |
-| `Cellular` | `cellularNoise` (F1, F2 squared) |
-| `Curl`, `Vector` | `curlNoise`, `vectorNoise` |
+`libraries/include/nemilib/algorithms/GpuNoise.h`, twin of `engine/fledge/Noise.h` (Fledge package `noise`), with all of its
+kinds: `Value`, `Gradient`, `Simplex`, `SimplexSkew`, `Fractal` (all bases and modes), `DomainWarp`, `Cellular`, `Curl`, `Vector`.
 
 ```cpp
 #include <nemilib/algorithms/GpuNoise.h>
@@ -258,11 +250,11 @@ noise.dispatch(device, 2, pointsBuffer, outBuffer, *params);   // inside a GPU f
 auto results = gpuNoiseDecode(readBack);            // GpuNoiseResult: ok, value, v[3]
 ```
 
-`gpuNoiseReference<N>(req, point)` is the CPU result in the same layout. One thread per point; up to
+`gpuNoiseReference<N>(req, points)` gives the CPU results in the same layout. One thread per point; up to
 `spatial::kMaxGpuQueryEntries` points per dispatch.
 
 The map generator noise (`engine/game/gen/GenNoise`) and the voxel generator noise (`engine/toolkit/voxelgen`) are
-separate algorithms with different hashes. They are not merged into `Noise.h`, because that would change generated
+separate algorithms with different hashes. They are not merged with it, because that would change generated
 maps and worlds; each gets its own twin.
 
 ## Grid fields

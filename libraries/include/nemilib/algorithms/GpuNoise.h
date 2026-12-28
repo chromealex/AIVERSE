@@ -1,49 +1,21 @@
 #pragma once
-#include "Noise.h"
-#include "NoiseBatch.h"
 #include "engine/compute/shaders/generated/noise.h"
+#include "engine/fledge/Noise.h"
 #include "engine/spatial/GpuComputeKernel.h"
+#include <algorithm>
 #include <cstring>
 #include <optional>
 #include <span>
 
 namespace nemi::lib::algorithms {
 
-// GPU twin of the integer noise in Noise.h (Vulkan, GLES 3.1, Metal). One
-// thread per point. Every int64 of the CPU code is a uvec2 (low, high, two's
-// complement) built from 32-bit integer operations only: wrapping 64-bit
-// multiply, C++ truncating division (exact long division, or shifts for
-// powers of two), arithmetic shifts for noiseFloor. The CPU code has no float,
-// so the GPU result is bit-identical to the CPU reference for every point,
-// including the "invalid" answer (std::nullopt) of out-of-range coordinates.
-// The kernel follows the CPU operation order line by line; see the matching
-// function names in Noise.h.
-//
-// Kinds: the six NoiseScalarKind values of NoiseBatch.h plus cellular F1/F2,
-// curl and vector noise. Options are validated on the CPU with the same rules
-// as NoiseBatch (gpuNoiseParams returns nullopt for options the CPU rejects).
-enum class GpuNoiseKind : uint32_t { Value, Gradient, Simplex, SimplexSkew, Fractal, DomainWarp, Cellular, Curl, Vector };
-
-struct GpuNoiseRequest {
-    GpuNoiseKind kind=GpuNoiseKind::Fractal;
-    uint32_t dimensions=2;              // 2 or 3
-    uint64_t seed=0;
-    std::array<int32_t,3> period{};     // first `dimensions` used
-    NoiseFractalOptions fractal{};      // Fractal, Curl, Vector
-    NoiseWarpOptions warp{};            // DomainWarp
-};
-
-// One result per point, the GPU output layout (5 x int64):
-//   ok      - the CPU function returned a value;
-//   value   - sample value (Cellular: F1 squared, Curl/Vector: 0);
-//   v[0..2] - derivative (Cellular: v[0] = F2 squared; Curl: curl vector;
-//             Vector: the component values).
-struct GpuNoiseResult {
-    bool ok=false;
-    int64_t value=0;
-    std::array<int64_t,3> v{};
-    bool operator==(const GpuNoiseResult&) const=default;
-};
+// GPU twin of the noise in engine/fledge/Noise.h (Vulkan, GLES 3.1, Metal), one thread per point. Whole numbers only: every
+// int64 is a uvec2 there, so the result is the same to the bit for every point, also where the CPU gives none.
+using fledge::NoiseBasis, fledge::NoiseFractalMode, fledge::NoiseFractalOptions, fledge::NoiseWarpOptions;
+using GpuNoiseKind=fledge::NoiseKind;
+using GpuNoiseRequest=fledge::NoiseRequest;
+using GpuNoiseResult=fledge::NoiseResult; // the GPU writes it as 5 x int64
+inline constexpr int64_t noiseOne=fledge::kNoiseOne;
 
 struct alignas(16) GpuNoiseParams {
     std::array<uint32_t,4> info{};      // count, kind, -, -
@@ -57,9 +29,11 @@ struct alignas(16) GpuNoiseParams {
 };
 
 namespace gpu_noise_detail {
-inline bool validFractal(uint32_t n,std::array<int32_t,3> period,NoiseFractalOptions o){
-    return n==2?noise_batch_detail::validFractal<2>({period[0],period[1]},o)
-               :noise_batch_detail::validFractal<3>(period,o);
+// The rules of the CPU: a sum of octaves that has a value at the origin has valid options.
+inline bool validFractal(uint32_t n,std::array<int32_t,3> period,const NoiseFractalOptions& o){
+    GpuNoiseRequest r;r.dimensions=n;r.period=period;r.fractal=o;
+    const std::array<int64_t,3> origin{};
+    return fledge::noise(r,{&origin,1})[0].ok;
 }
 inline void packFractal(const NoiseFractalOptions& o,std::array<uint32_t,4>& opts,std::array<uint32_t,4>& limit){
     opts={o.octaves,o.lacunarity,uint32_t(o.gainQ16),uint32_t(o.basis)|(uint32_t(o.mode)<<8)};
@@ -69,7 +43,7 @@ inline void packFractal(const NoiseFractalOptions& o,std::array<uint32_t,4>& opt
 } // namespace gpu_noise_detail
 
 // Dispatch parameters, or nullopt when the CPU rejects the options for every
-// point (NoiseBatch InvalidOptions).
+// point.
 inline std::optional<GpuNoiseParams> gpuNoiseParams(const GpuNoiseRequest& r,uint32_t count){
     using namespace gpu_noise_detail;
     if(r.dimensions!=2&&r.dimensions!=3)return {};
@@ -102,34 +76,13 @@ inline std::optional<GpuNoiseParams> gpuNoiseParams(const GpuNoiseRequest& r,uin
     return p;
 }
 
-// CPU reference in the GPU result layout (Noise.h functions, unchanged).
-template<std::size_t N> inline GpuNoiseResult gpuNoiseReference(const GpuNoiseRequest& r,std::array<int64_t,N> p){
+// The results of the CPU.
+template<std::size_t N> inline std::vector<GpuNoiseResult> gpuNoiseReference(GpuNoiseRequest r,std::span<const std::array<int64_t,N>> points){
     static_assert(N==2||N==3);
-    std::array<int32_t,N> period{};for(std::size_t j=0;j<N;++j)period[j]=r.period[j];
-    GpuNoiseResult out{};
-    auto sample=[&](const std::optional<NoiseSample<N>>& s){
-        if(!s)return;
-        out.ok=true;out.value=s->value;
-        for(std::size_t j=0;j<N;++j)out.v[j]=s->derivative[j];
-    };
-    switch(r.kind){
-        case GpuNoiseKind::Value: sample(periodicValueNoiseSample(p,r.seed,period));break;
-        case GpuNoiseKind::Gradient: sample(periodicGradientNoiseSample(p,r.seed,period));break;
-        case GpuNoiseKind::Simplex: sample(simplexNoiseSample(p,r.seed));break;
-        case GpuNoiseKind::SimplexSkew: sample(simplexSkewNoiseSample(p,r.seed,period));break;
-        case GpuNoiseKind::Fractal: sample(fractalNoiseSample(p,r.seed,period,r.fractal));break;
-        case GpuNoiseKind::DomainWarp: sample(domainWarpNoiseSample(p,r.seed,period,r.warp));break;
-        case GpuNoiseKind::Cellular:
-            if(auto c=cellularNoise(p,r.seed,period)){out.ok=true;out.value=c->firstSquared;out.v[0]=c->secondSquared;}
-            break;
-        case GpuNoiseKind::Curl:
-            if(auto c=curlNoise(p,r.seed,period,r.fractal)){out.ok=true;for(std::size_t j=0;j<N;++j)out.v[j]=(*c)[j];}
-            break;
-        case GpuNoiseKind::Vector:
-            if(auto c=vectorNoise(p,r.seed,period,r.fractal)){out.ok=true;for(std::size_t j=0;j<N;++j)out.v[j]=(*c)[j];}
-            break;
-    }
-    return out;
+    r.dimensions=uint32_t(N);
+    std::vector<std::array<int64_t,3>> at(points.size());
+    for(std::size_t i=0;i<at.size();++i)std::copy(points[i].begin(),points[i].end(),at[i].begin());
+    return fledge::noise(r,at);
 }
 
 // Points are uploaded as 3 x int64 per point (unused axes zero); results are

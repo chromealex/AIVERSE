@@ -3412,19 +3412,20 @@
     },
     {
       "id": "noise",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "layer": "simulation",
       "status": "cpp-foundation",
-      "source": "libraries/include/nemilib/algorithms/Noise.h",
+      "source": "libraries/include/nemilib/algorithms/GpuNoise.h",
       "skill": "skills/core/nemi-noise/SKILL.md",
-      "summary": "Deterministic scalar, simplex, cellular, fractal, vector, warp, curl and SIMD batch noise",
-      "notes": "Fixed-point scalar kernels and allocation-free AoS/SoA batch sampling; NoiseSimd.h adds SSE2/AVX2/NEON interpolation for Value batch values, scalar fallback. Other kernels remain scalar. GpuNoise.h is a bit-identical GPU twin of every kernel (Vulkan, GLES 3.1, Metal; includes engine/spatial/GpuComputeKernel.h, see docs/compute-gpu.md). Legacy GenNoise unchanged.",
+      "summary": "Deterministic value, gradient, simplex, cellular, fractal, vector, warp and curl noise, on the CPU and the GPU",
+      "notes": "The CPU functions are the Fledge package noise, called through engine/fledge/Noise.h (link nemi_fledge). GpuNoise.h is their bit-identical GPU twin (docs/compute-gpu.md). Legacy GenNoise unchanged.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_noise",
       "runtime": "header",
       "linkDependencies": [],
-      "packageDependencies": [
-        "random"
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/fledge/Noise.h"
       ]
     },
     {

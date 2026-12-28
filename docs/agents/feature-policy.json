@@ -2014,7 +2014,7 @@
       },
       "api_paths": [
         "engine/core/FixedQuaternion.h",
-        "libraries/include/nemilib/algorithms/NoiseBatch.h"
+        "engine/fledge/Noise.h"
       ]
     },
     "studio-model-folder-history": {

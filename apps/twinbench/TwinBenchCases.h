@@ -103,7 +103,7 @@ public:
     }
     void runCpu() override {
         cpu_.resize(points_.size());
-        for (size_t i = 0; i < points_.size(); ++i) cpu_[i] = lib::algorithms::gpuNoiseReference<2>(req_, points_[i]);
+        cpu_ = lib::algorithms::gpuNoiseReference<2>(req_, points_);
     }
     bool encodeGpu(gfx::Device& d) override { return gpu_.dispatch(d, 2, in_, out_, *params_); }
     bool readGpu(gfx::Device& d) override {

@@ -32,8 +32,9 @@ template<std::size_t N> void runCase(gfx::Device& d,GpuNoise& gpu,const GpuNoise
     submit(d,[&]{return gpu.dispatch(d,N,pb,ob,*params);});
     const auto got=gpuNoiseDecode(b.read<int64_t>(ob,count*5));
     size_t valid=0;
+    const auto wanted=gpuNoiseReference<N>(req,pts);
     for(size_t i=0;i<count;++i){
-        const auto want=gpuNoiseReference<N>(req,pts[i]);
+        const auto& want=wanted[i];
         if(!(got[i]==want)){
             std::string msg=std::string("GPU noise ")+name+" N="+std::to_string(N)+" point "+std::to_string(i)+
                 " gpu ok="+std::to_string(got[i].ok)+" v="+std::to_string(got[i].value)+" d0="+std::to_string(got[i].v[0])+

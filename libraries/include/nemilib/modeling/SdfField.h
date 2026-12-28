@@ -4,8 +4,8 @@
 // Values are positive inside the solid. Exact signed-distance primitives store -distance; the legacy box and
 // cylinder keep their original slab formulas so existing documents build the same mesh.
 #pragma once
+#include "engine/fledge/Noise.h"
 #include "engine/render/Model.h"
-#include "../algorithms/Noise.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -178,12 +178,11 @@ inline float evaluateSdf(const SdfProgram& program, render::float3 p) {
             break;
         }
         case SdfKind::Noise: {
-            using namespace lib::algorithms;
             const auto q = p - f.center;
-            auto coord = [&](float c) { return std::llround(double(c) * f.frequency * noiseOne); };
-            const auto n = periodicValueNoise<3>({coord(q.x), coord(q.y), coord(q.z)}, uint64_t(f.seed));
+            const auto coord = [&](float c) { return int64_t(std::llround(double(c) * f.frequency * fledge::kNoiseOne)); };
+            const auto n = fledge::valueNoise({coord(q.x), coord(q.y), coord(q.z)}, uint64_t(f.seed));
             if (!n) throw std::runtime_error("modeling: noise sample outside coordinate range");
-            v = (f.left >= 0 ? values[f.left] : 0.f) + f.amplitude * float(*n) / float(noiseOne);
+            v = (f.left >= 0 ? values[f.left] : 0.f) + f.amplitude * float(*n) / float(fledge::kNoiseOne);
             break;
         }
         case SdfKind::RoundedBox: case SdfKind::Capsule: case SdfKind::Torus: case SdfKind::Cone:
