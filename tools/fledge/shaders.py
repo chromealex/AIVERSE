@@ -341,6 +341,12 @@ def literal(text):
     return "\n".join(f'R"({part})"' for part in parts)
 
 
+def element(text):
+    """The same in an array, where Clang asks whether a comma is missing between two parts."""
+    whole = literal(text)
+    return f"({whole})" if ')"\nR"(' in whole else whole
+
+
 def both(plain, hdr):
     return plain if plain == hdr else f"#if NEMI_HDR\n{hdr}#else\n{plain}#endif\n"
 
@@ -856,8 +862,8 @@ def header(compiler, file):
                 pieces = [f"{piece}\n\n" for piece in text.strip("\n").split("\n\n")]
                 places.append("{" + ", ".join(str(table.setdefault(piece, (len(table), name in native))[0]) for piece in pieces) + "}")
             bodies += f"\ninline Program {name}() {{\n    return {{compute::joined(kGlsl, {places[0]}),\n            compute::joined(kGlsl, {places[1]}),\n            compute::joined(kMetal, {places[2]})}};\n}}\n"
-        glsl_parts = ",\n".join(f"NEMI_COMPUTE_GLSL({literal(part)})" if only else literal(part) for part, (_, only) in parts[0].items())
-        metal = ",\n".join(f"NEMI_MSL_SOURCE({literal(part)})" for part in parts[1]["metal"])
+        glsl_parts = ",\n".join(f"NEMI_COMPUTE_GLSL({element(part)})" if only else element(part) for part, (_, only) in parts[0].items())
+        metal = ",\n".join(f"NEMI_MSL_SOURCE({element(part)})" for part in parts[1]["metal"])
         text = f"inline constexpr const char* kGlsl[] = {{\n{glsl_parts}}};\n\ninline constexpr const char* kMetal[] = {{\n{metal}}};\n{bodies}"
     else:
         text = "\n".join(f"namespace {name} {{\n\n{constants(*program(compiler, file, (vertex, fragment), features.split(), switches, bool(switches)))}\n}} // namespace {name}\n"
@@ -1056,8 +1062,8 @@ def kernels(compiler, file):
             text = f"{{joined(kMetal, {places(metal, m)}),\n            joined(kGlsl, {places(glsl_parts, g)}), {count}}}"
             name = re.sub(r"_(\w)", lambda m: m[1].upper(), name)
             functions += f"\ninline Kernel {name}() {{\n    return {text};\n}}\n"
-    metal = ",\n".join(f"NEMI_MSL_SOURCE({literal(part)})" for part in metal)
-    glsl_parts = ",\n".join(f"NEMI_COMPUTE_GLSL({literal(part)})" for part in glsl_parts)
+    metal = ",\n".join(f"NEMI_MSL_SOURCE({element(part)})" for part in metal)
+    glsl_parts = ",\n".join(f"NEMI_COMPUTE_GLSL({element(part)})" for part in glsl_parts)
     functions = f"\ninline constexpr const char* kMetal[] = {{\n{metal}}};\n\ninline constexpr const char* kGlsl[] = {{\n{glsl_parts}}};\n{functions}"
     return f"""// Made by tools/fledge/shaders.py from {file.name}. Do not edit.
 #pragma once

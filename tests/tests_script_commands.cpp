@@ -3829,7 +3829,7 @@ TEST(terrain_staged_compile_rejection_with_log_is_not_rebuilt_each_frame) {
         gfx::ShaderHandle createShader(const gfx::ShaderDesc& d) override {
             const std::string label=d.label?d.label:"";
             if(label=="terrain staged pipeline" &&
-               std::string(d.glslFragment).find("#define TERRAIN_TIER 0\n")==std::string::npos) {
+               std::string(d.glslFragment).find(" tiles(")!=std::string::npos) { // materials: from tier 1 on
                 ++rejected;
                 return {};
             }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RtsLibraryTests LANGUAGES CXX)
+project(RtsLibraryTests LANGUAGES C CXX)
 enable_testing()
 # The compact one-line style of the genre headers trips GCC's -Wmisleading-indentation (clang/MSVC do not warn);
 # every target here builds with -Werror, so silence that one diagnostic for GCC only.
@@ -83,6 +83,8 @@ else()
     target_compile_options(nemi_anatomy_example PRIVATE -Wall -Wextra -Werror -pedantic)
 endif()
 add_test(NAME library_anatomy_example COMMAND nemi_anatomy_example "${CMAKE_CURRENT_LIST_DIR}/../../examples/libraries/mechanics/anatomy")
+# The libraries that cut and join meshes use the Fledge part of the engine.
+include(../../platform/cmake/Fledge.cmake)
 add_subdirectory(../../libraries libraries)
 add_executable(nemi_library_tests tests.cpp)
 target_link_libraries(nemi_library_tests PRIVATE NEMI::libraries)

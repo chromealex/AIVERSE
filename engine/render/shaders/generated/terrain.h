@@ -4492,7 +4492,7 @@ R"(void main() {
 }
 
 )",
-R"(Ground ground(Corner corner_1, Terrain terrain_1, highp sampler2D layer_1, highp sampler2D layer_2, highp sampler2D layer_3, highp sampler2D layer_4, highp sampler2D relief_1, highp sampler2D relief_2, highp sampler2D relief_3, highp sampler2D relief_4, highp sampler2D cliff_1, highp sampler2D cliff_relief_1, highp sampler2D detail_normals_1, highp sampler2D detail_weights_1) {
+(R"(Ground ground(Corner corner_1, Terrain terrain_1, highp sampler2D layer_1, highp sampler2D layer_2, highp sampler2D layer_3, highp sampler2D layer_4, highp sampler2D relief_1, highp sampler2D relief_2, highp sampler2D relief_3, highp sampler2D relief_4, highp sampler2D cliff_1, highp sampler2D cliff_relief_1, highp sampler2D detail_normals_1, highp sampler2D detail_weights_1) {
     Ground g_1 = Ground(vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
     vec3 slope_n_1 = vec3(0.0);
     float patches_1 = 1.0;
@@ -4772,7 +4772,7 @@ R"(            float _e823 = dFdx(_e797);
     return _e989;
 }
 
-)",
+)"),
 R"(void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4);
     float lit_1 = 1.0;

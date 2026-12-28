@@ -3,17 +3,18 @@
 # The generated C is GNU C. GCC and Clang compile it as part of nemi_fledge.
 # MSVC cannot, so there a GCC or Clang of MinGW-w64 makes nemi_fdg.dll from it; NEMI_FLEDGE_DLL asks for the same in
 # a MinGW build, to test it.
+get_filename_component(NEMI_FLEDGE_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE) # tests/libraries is a project of its own
 option(NEMI_FLEDGE_DLL "Windows: the Fledge code is nemi_fdg.dll made by a MinGW-w64 compiler" ${MSVC})
-set(NEMI_FLEDGE_C ${PROJECT_SOURCE_DIR}/engine/fledge/generated/nemi_fdg.c)
+set(NEMI_FLEDGE_C ${NEMI_FLEDGE_ROOT}/engine/fledge/generated/nemi_fdg.c)
 # What `fledge build --release` gives to the C compiler: numbers must not depend on it.
 set(NEMI_FLEDGE_FLAGS -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w)
 
 find_package(Threads REQUIRED)
-add_library(nemi_fledge STATIC engine/fledge/MeshReduce.cpp engine/fledge/MeshUnwrap.cpp engine/fledge/Font.cpp
-    engine/fledge/Solids.cpp engine/fledge/NavField.cpp engine/fledge/Bevel.cpp
-    engine/fledge/MeshEdit.cpp engine/fledge/Curves.cpp engine/fledge/Outlines.cpp engine/fledge/Contours.cpp
-    engine/fledge/Generators.cpp engine/fledge/Silhouettes.cpp engine/fledge/NavPath.cpp engine/fledge/NavRooms.cpp engine/fledge/Shapes.cpp engine/fledge/Delaunay.cpp engine/fledge/Geodesic.cpp)
-target_include_directories(nemi_fledge PUBLIC ${PROJECT_SOURCE_DIR})
+set(_sources MeshReduce MeshUnwrap Font Solids NavField Bevel MeshEdit Curves Outlines Contours Generators Silhouettes NavPath NavRooms Shapes Delaunay Geodesic)
+list(TRANSFORM _sources REPLACE "(.+)" "${NEMI_FLEDGE_ROOT}/engine/fledge/\\1.cpp")
+add_library(nemi_fledge STATIC ${_sources})
+target_compile_features(nemi_fledge PUBLIC cxx_std_20)
+target_include_directories(nemi_fledge PUBLIC ${NEMI_FLEDGE_ROOT})
 target_link_libraries(nemi_fledge PUBLIC Threads::Threads)
 
 if(NEMI_FLEDGE_DLL)
