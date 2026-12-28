@@ -4215,7 +4215,7 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
     add_library(nemi_branding STATIC tools/branding/BrandImage.cpp tools/branding/Icons.cpp tools/branding/Splash.cpp)
     target_include_directories(nemi_branding PRIVATE third_party/stb_image_write)
-    target_link_libraries(nemi_branding PUBLIC nemi_splash)
+    target_link_libraries(nemi_branding PUBLIC nemi_splash PRIVATE nemi_editor_fledge)
     set(ui_art_data "${CMAKE_CURRENT_BINARY_DIR}/UiArtData.cpp")
     add_custom_command(OUTPUT "${ui_art_data}"
         COMMAND "${CMAKE_COMMAND}" "-DOUT=${ui_art_data}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/art2d/EmbedArt.cmake"

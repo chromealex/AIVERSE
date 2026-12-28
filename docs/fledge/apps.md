@@ -6,6 +6,7 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | --- | --- | --- |
 | Links in files of models that move or are replaced: GLB, OBJ, MTL, XML; the order of names | `apps/editor/fledge/resource_repair.fdg` | C++ of `apps/studio-native/{StudioModelRepairBytes,StudioTextResourceRepair,StudioAssetReferences}.h` |
 | Pages and outlines of texture atlases, for `tools/atlas` | `apps/editor/fledge/atlas_pack.fdg`, `atlas_mesh.fdg` | C++ of `tools/atlas/{AtlasPacker,AtlasMesh}.cpp` |
+| Pictures of icons and launch screens: size, masks, turned pictures, letters, `.ico` and `.icns` | `apps/editor/fledge/pictures.fdg` | C++ of `tools/branding/BrandImage.cpp` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 
 ## The library of the editor

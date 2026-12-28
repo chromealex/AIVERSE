@@ -2,6 +2,7 @@
 // this file call them (docs/fledge-in-engine.md). A game does not contain this library.
 use atlas_mesh
 use atlas_pack
+use pictures
 use resource_repair as repair
 
 // Links in files of models (ResourceRepair.h).
@@ -75,4 +76,53 @@ use resource_repair as repair
 
 @export(nemi_editor_fdg_atlas_area) fn atlas_area(polygon: [f32]) -> f64 {
 	return atlas_mesh.area(polygon)
+}
+
+// Pictures for icons and launch screens (Pictures.h).
+@export(nemi_editor_fdg_picture_resized) fn picture_resized(px: [u8], w, h, to_w, to_h: int) -> [u8] {
+	return pictures.resized(pictures.Picture { w: w, h: h, px: px }, to_w, to_h)
+}
+
+@export(nemi_editor_fdg_picture_edge) fn picture_edge(px: [u8], w, h: int) -> pictures.Color {
+	return pictures.edge(pictures.Picture { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_picture_flatten) fn picture_flatten(px: [u8], on: pictures.Color) {
+	pictures.flatten(px, on)
+}
+
+@export(nemi_editor_fdg_picture_blit) fn picture_blit(to: [u8], w, h: int, from: [u8], from_w, from_h, x, y: int, opacity: f32) {
+	pictures.blit(pictures.Picture { w: w, h: h, px: to }, pictures.Picture { w: from_w, h: from_h, px: from }, x, y, opacity)
+}
+
+@export(nemi_editor_fdg_picture_fill) fn picture_fill(px: [u8], w, h, x, y, fill_w, fill_h: int, c: pictures.Color) {
+	pictures.fill(pictures.Picture { w: w, h: h, px: px }, x, y, fill_w, fill_h, c)
+}
+
+@export(nemi_editor_fdg_picture_mask) fn picture_mask(px: [u8], w, h, shape: int, radius: f32) {
+	pictures.mask(pictures.Picture { w: w, h: h, px: px }, shape, radius)
+}
+
+@export(nemi_editor_fdg_picture_quad) fn picture_quad(to: [u8], w, h: int, from: [u8], from_w, from_h: int, q: pictures.Quad) {
+	pictures.quad(pictures.Picture { w: w, h: h, px: to }, pictures.Picture { w: from_w, h: from_h, px: from }, q)
+}
+
+@export(nemi_editor_fdg_picture_letters) fn picture_letters(px: [u8], w, h, x, y: int, text: str, c: pictures.Color, scale: int) {
+	pictures.letters(pictures.Picture { w: w, h: h, px: px }, x, y, text, c, scale)
+}
+
+@export(nemi_editor_fdg_icon_bitmap) fn icon_bitmap(px: [u8], w, h: int) -> [u8] {
+	return pictures.bitmap(pictures.Picture { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_icon_runs) fn icon_runs(px: [u8]) -> [u8] {
+	return pictures.runs(px)
+}
+
+@export(nemi_editor_fdg_ico) fn ico(sizes, lengths: [int], bytes: [u8]) -> [u8] {
+	return pictures.ico(sizes, lengths, bytes)
+}
+
+@export(nemi_editor_fdg_icns) fn icns(names: str, lengths: [int], bytes: [u8]) -> [u8] {
+	return pictures.icns(names, lengths, bytes)
 }

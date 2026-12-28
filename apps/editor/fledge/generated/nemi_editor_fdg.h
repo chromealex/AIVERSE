@@ -60,6 +60,26 @@ FL_STATIC_ASSERT(offsetof(Settings, align) == 12);
 FL_STATIC_ASSERT(offsetof(Settings, least_page) == 16);
 FL_STATIC_ASSERT(offsetof(Settings, pow2) == 20);
 FL_STATIC_ASSERT(offsetof(Settings, tight) == 24);
+typedef struct Color { float r; float g; float b; float a; } Color; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Color) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Color) == 4);
+FL_STATIC_ASSERT(offsetof(Color, r) == 0);
+FL_STATIC_ASSERT(offsetof(Color, g) == 4);
+FL_STATIC_ASSERT(offsetof(Color, b) == 8);
+FL_STATIC_ASSERT(offsetof(Color, a) == 12);
+typedef struct Quad { float cx; float cy; float w; float h; float turn; float opacity; float u0; float v0; float u1; float v1; } Quad; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Quad) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(Quad) == 4);
+FL_STATIC_ASSERT(offsetof(Quad, cx) == 0);
+FL_STATIC_ASSERT(offsetof(Quad, cy) == 4);
+FL_STATIC_ASSERT(offsetof(Quad, w) == 8);
+FL_STATIC_ASSERT(offsetof(Quad, h) == 12);
+FL_STATIC_ASSERT(offsetof(Quad, turn) == 16);
+FL_STATIC_ASSERT(offsetof(Quad, opacity) == 20);
+FL_STATIC_ASSERT(offsetof(Quad, u0) == 24);
+FL_STATIC_ASSERT(offsetof(Quad, v0) == 28);
+FL_STATIC_ASSERT(offsetof(Quad, u1) == 32);
+FL_STATIC_ASSERT(offsetof(Quad, v1) == 36);
 #ifndef FL_TYPE_fl_arr_u8
 #define FL_TYPE_fl_arr_u8
 typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
@@ -125,6 +145,23 @@ fl_arr_int nemi_editor_fdg_atlas_shape(int32_t w, int32_t h, fl_arr_int rows, in
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_f32 nemi_editor_fdg_atlas_outline(fl_arr_u8 alpha, int32_t w, int32_t h, int32_t corners, double saving, int32_t units);
 double nemi_editor_fdg_atlas_area(fl_arr_f32 polygon);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_picture_resized(fl_arr_u8 px, int32_t w, int32_t h, int32_t to_w, int32_t to_h);
+Color nemi_editor_fdg_picture_edge(fl_arr_u8 px, int32_t w, int32_t h);
+void nemi_editor_fdg_picture_flatten(fl_arr_u8 px, Color on);
+void nemi_editor_fdg_picture_blit(fl_arr_u8 to, int32_t w, int32_t h, fl_arr_u8 from, int32_t from_w, int32_t from_h, int32_t x, int32_t y, float opacity);
+void nemi_editor_fdg_picture_fill(fl_arr_u8 px, int32_t w, int32_t h, int32_t x, int32_t y, int32_t fill_w, int32_t fill_h, Color c);
+void nemi_editor_fdg_picture_mask(fl_arr_u8 px, int32_t w, int32_t h, int32_t shape, float radius);
+void nemi_editor_fdg_picture_quad(fl_arr_u8 to, int32_t w, int32_t h, fl_arr_u8 from, int32_t from_w, int32_t from_h, Quad q);
+void nemi_editor_fdg_picture_letters(fl_arr_u8 px, int32_t w, int32_t h, int32_t x, int32_t y, fl_str text, Color c, int32_t scale);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_icon_bitmap(fl_arr_u8 px, int32_t w, int32_t h);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_icon_runs(fl_arr_u8 px);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_ico(fl_arr_int sizes, fl_arr_int lengths, fl_arr_u8 bytes);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_icns(fl_str names, fl_arr_int lengths, fl_arr_u8 bytes);
 
 #ifdef __cplusplus
 }
