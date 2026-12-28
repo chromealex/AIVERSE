@@ -1,4 +1,4 @@
-// Asynchronous path request queue (NAV): the scheduling rules of GridPathScheduler (PathScheduler.h) over any key and
+// Asynchronous path request queue (NAV): priorities with aging and a budget per tick over any key and
 // any search the caller runs, e.g. the map grid's findPath (flat, HPA*, composite, planets). Requests are submitted
 // now and complete on a later tick; status(id) tells where a request is, tick() returns the completions.
 //

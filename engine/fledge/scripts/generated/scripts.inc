@@ -1,0 +1,7 @@
+// Made by tools/fledge/scripts.py. Do not edit.
+NEMI_SCRIPT(0x5aef2557b7defc21, nemi_scripts_start0) // controls.fdg
+NEMI_SCRIPT(0x83b0877c647f124f, nemi_scripts_start1) // distance.fdg
+NEMI_SCRIPT(0xa2bdb1fed3f18621, nemi_scripts_start2) // gallery.fdg
+NEMI_SCRIPT(0xab7882f682feff31, nemi_scripts_start3) // orders.fdg
+NEMI_SCRIPT(0xc381f758407255df, nemi_scripts_start4) // speech.fdg
+NEMI_SCRIPT(0x5e62300b8d277790, nemi_scripts_start5) // lab.fdg
