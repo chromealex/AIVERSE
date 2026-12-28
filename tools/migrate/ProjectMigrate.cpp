@@ -1,5 +1,6 @@
 #include "engine/data/ProjectKeys.h"
 #include "ProjectMigrate.h"
+#include "apps/editor/fledge/OldNames.h"
 
 #include "engine/core/ApiVersion.h"
 #include "engine/data/Json.h"
@@ -106,34 +107,6 @@ fs::path resolveDir(const fs::path& in) {
     return p;
 }
 
-// Skips whitespace and // or /* */ comments from i; returns the next significant index.
-size_t skipBlank(const std::string& t, size_t i) {
-    while (i < t.size()) {
-        const char c = t[i];
-        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') { ++i; continue; }
-        if (c == '/' && i + 1 < t.size() && t[i + 1] == '/') {
-            while (i < t.size() && t[i] != '\n') ++i;
-            continue;
-        }
-        if (c == '/' && i + 1 < t.size() && t[i + 1] == '*') {
-            const size_t e = t.find("*/", i + 2);
-            i = e == std::string::npos ? t.size() : e + 2;
-            continue;
-        }
-        break;
-    }
-    return i;
-}
-
-// End (one past the closing quote) of the string literal starting at t[i] == '"'.
-size_t stringEnd(const std::string& t, size_t i) {
-    for (++i; i < t.size(); ++i) {
-        if (t[i] == '\\') { ++i; continue; }
-        if (t[i] == '"') return i + 1;
-    }
-    return t.size();
-}
-
 } // namespace
 
 int currentProjectFormat() { return kApiVersionMajor; }
@@ -150,231 +123,30 @@ int projectFormat(const fs::path& in) {
 }
 
 bool renameTopLevelKey(std::string& text, const std::string& from, const std::string& to, std::string* err) {
-    int depth = 0;
-    size_t fromAt = std::string::npos;
-    bool hasTo = false;
-    for (size_t i = skipBlank(text, 0); i < text.size(); i = skipBlank(text, i)) {
-        const char c = text[i];
-        if (c == '"') {
-            const size_t end = stringEnd(text, i);
-            if (depth == 1) {
-                const size_t after = skipBlank(text, end);
-                if (after < text.size() && text[after] == ':') {
-                    const std::string key = text.substr(i + 1, end - i - 2);
-                    if (key == from && fromAt != std::string::npos) {
-                        if (err) *err = "duplicate legacy key " + from;
-                        return false;
-                    }
-                    if (key == from) fromAt = i;
-                    if (key == to) hasTo = true;
-                }
-            }
-            i = end;
-            continue;
-        }
-        if (c == '{' || c == '[') {
-            if (depth == 0 && c != '{') return false;   // not an object document
-            ++depth;
-        } else if (c == '}' || c == ']') {
-            --depth;
-        }
-        ++i;
-    }
-    if (fromAt == std::string::npos) return false;
-    if (hasTo) {
-        if (err) *err = "\"" + from + "\" and \"" + to + "\" are both present: keep one of them";
+    try {
+        return fledge::renameJsonKey(text, from, to) > 0;
+    } catch (const std::runtime_error& problem) {
+        if (err) *err = problem.what();
         return false;
     }
-    text.replace(fromAt, from.size() + 2, "\"" + to + "\"");
-    return true;
 }
 
-int replaceIdentifier(std::string& text, const std::string& from, const std::string& to) {
-    auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
-    int n = 0;
-    for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at)) {
-        const bool left = at == 0 || !ident(text[at - 1]);
-        const size_t end = at + from.size();
-        const bool right = end >= text.size() || !ident(text[end]);
-        if (left && right) {
-            text.replace(at, from.size(), to);
-            at += to.size();
-            ++n;
-        } else {
-            at = end;
-        }
-    }
-    return n;
-}
+int replaceIdentifier(std::string& text, const std::string& from, const std::string& to) { return fledge::renameWord(text, from, to); }
 
-int renameEngine(std::string& text) {
-    // Keys and entry points that keep the name because project files or installed plugins hold it.
-    static constexpr std::string_view kept[] = {
-        "aiverseMacro", "aiverseLods", "aiverseSubsurface", "aiverseSurfaceProxy", "aiverseRelay", "aiverseGrant",
-        "aiverseGrantError", "aiverseMacroParticleMix", "aiverseShadowDiffusion", "aiverseThinTransmission", "aiverseBlend",
-        "aiverseEye", "aiverseStudioV1", "aiverseStudioPluginV1", "aiverseMedicalV1", "aiverseBindV1",
-        "aiverse_native_module_abi_v1"};
-    static constexpr struct { std::string_view from, to; } packages[] = {
-        {"com.aiverse.platform", "software.nemi.platform"}, {"com/aiverse/platform", "software/nemi/platform"},
-        {"com.aiverse.plugins", "software.nemi.plugins"}, {"com/aiverse/plugins", "software/nemi/plugins"},
-        {"com_aiverse_platform", "software_nemi_platform"}, {"com_aiverse_plugins", "software_nemi_plugins"}};
-    static constexpr struct { std::string_view from, to; } names[] = {{"AIVERSE", "NEMI"}, {"Aiverse", "Nemi"}, {"aiverse", "nemi"}};
-    auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
-    int n = 0;
-    std::string out;
-    out.reserve(text.size());
-    for (size_t i = 0; i < text.size();) {
-        const std::string_view rest = std::string_view(text).substr(i);
-        bool done = false;
-        for (const auto& p : packages) {
-            if (!rest.starts_with(p.from)) continue;
-            out += p.to; i += p.from.size(); ++n; done = true;
-            break;
-        }
-        if (done) continue;
-        for (const auto& name : names) {
-            if (!rest.starts_with(name.from)) continue;
-            size_t begin = i, end = i + name.from.size();
-            while (begin > 0 && ident(text[begin - 1])) --begin;
-            while (end < text.size() && ident(text[end])) ++end;
-            const std::string_view word = std::string_view(text).substr(begin, end - begin);
-            // The bare word is code only as a namespace: aiverse::, namespace aiverse, AIVERSE::target.
-            bool code = word != name.from;
-            if (!code) {
-                code = text.compare(end, 2, "::") == 0;
-                size_t before = begin;
-                while (before > 0 && (text[before - 1] == ' ' || text[before - 1] == '\t')) --before;
-                constexpr std::string_view keyword = "namespace";
-                code |= before < begin && before >= keyword.size() &&
-                        text.compare(before - keyword.size(), keyword.size(), keyword) == 0;
-            }
-            if (!code || std::find(std::begin(kept), std::end(kept), word) != std::end(kept)) break;
-            out += name.to; i += name.from.size(); ++n; done = true;
-            break;
-        }
-        if (!done) out += text[i++];
-    }
-    if (n) text = std::move(out);
-    return n;
-}
+int renameEngine(std::string& text) { return fledge::renameEngineInCode(text); }
 
 namespace {
-struct LinkName { const char* oldName; const char* current; };
-constexpr LinkName links[] = {
-    {"nemi_fps", "nemi_actor"},
-    {"NEMI::fps", "NEMI::actor"},
-    {"nemi_fps_bots", "nemi_combatant_bots"},
-    {"NEMI::fps_bots", "NEMI::combatant_bots"},
-    {"NEMI::lib_battle_royale", "NEMI::lib_last_standing"},
-    {"battle-royale", "last-standing"}
-};
-
-// CMake bracket comments and bracket literals can contain quotes, parentheses
-// and several lines. Never treat their examples or prose as build commands.
-size_t bracketEnd(const std::string& text, size_t at) {
-    if (at >= text.size() || text[at] != '[') return at;
-    size_t i = at + 1;
-    while (i < text.size() && text[i] == '=') ++i;
-    if (i == text.size() || text[i] != '[') return at;
-    const auto end = text.find("]" + std::string(i-at-1, '=') + "]", i+1);
-    return end == std::string::npos ? text.size() : end + i - at + 1;
-}
+// Names of CMake targets and what they are now.
+constexpr std::string_view oldLinks[] = {"nemi_fps", "NEMI::fps", "nemi_fps_bots", "NEMI::fps_bots", "NEMI::lib_battle_royale",
+                                         "battle-royale"};
+constexpr std::string_view links[] = {"nemi_actor", "NEMI::actor", "nemi_combatant_bots", "NEMI::combatant_bots",
+                                      "NEMI::lib_last_standing", "last-standing"};
 
 void migrateLinks(std::string& text, const std::string& file, MigrationReport& rep) {
-    int count[std::size(links)]{};
-    std::string command;
-    size_t depth = 0;
-    bool quoted = false;
-    for (size_t i = 0; i < text.size();) {
-        const char ch = text[i];
-        if (ch == '\\') { i += 2; continue; }
-        if (ch == '"') { quoted = !quoted; ++i; continue; }
-        if (!quoted && ch == '#') {
-            const size_t end = bracketEnd(text, i+1);
-            i = end == i+1 ? text.find('\n', i) : end;
-            continue;
-        }
-        if (!quoted && ch == '[') {
-            const size_t end = bracketEnd(text, i);
-            if (end != i) { i = end; continue; }
-        }
-        if (!quoted && ch == '(') { ++depth; ++i; continue; }
-        if (!quoted && ch == ')') { if (depth && !--depth) command.clear(); ++i; continue; }
-        if (!depth) {
-            if (!(std::isalpha(static_cast<unsigned char>(ch)) || ch == '_')) { ++i; continue; }
-            const auto begin = i++;
-            while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_')) ++i;
-            command = text.substr(begin, i-begin);
-            std::transform(command.begin(), command.end(), command.begin(), [](unsigned char c){ return char(std::tolower(c)); });
-            continue;
-        }
-        if (command != "target_link_libraries" && command != "nemi_native_module" &&
-            command != "nemi_native_use_libraries" && command != "link_libraries" &&
-            command != "set" && command != "list" && command != "if" && command != "elseif") {
-            ++i;
-            continue;
-        }
-        auto delimiter = [](char c) {
-            return std::isspace(static_cast<unsigned char>(c)) || c == '(' || c == ')' || c == '"' ||
-                   c == ';' || c == ',' || c == '>';
-        };
-        // Include generator-expression payloads, but never suffixes of other namespaces.
-        if (i && !delimiter(text[i-1]) && !(text[i-1] == ':' && i > 1 && text[i-2] != ':')) { ++i; continue; }
-        bool replaced = false;
-        for (size_t k = 0; k < std::size(links); ++k) {
-            const auto [oldName, current] = links[k];
-            if (std::string_view(oldName) == "battle-royale" && command != "nemi_native_use_libraries") continue;
-            const size_t n = std::char_traits<char>::length(oldName);
-            if (text.compare(i, n, oldName) || (i+n < text.size() && !delimiter(text[i+n]))) continue;
-            text.replace(i, n, current);
-            i += std::char_traits<char>::length(current);
-            ++count[k];
-            replaced = true;
-            break;
-        }
-        if (!replaced) ++i;
-    }
-    for (size_t k = 0; k < std::size(links); ++k)
-        if (count[k]) rep.changes.push_back({"native-target", file,
-            std::string("CMake: ") + links[k].oldName + " -> " + links[k].current + " (" + std::to_string(count[k]) + "x)"});
-}
-
-// Find a direct member without rewriting unrelated object levels, strings or comments.
-size_t memberValue(const std::string& text, const std::string& name) {
-    int depth = 0;
-    for (size_t i = skipBlank(text, 0); i < text.size(); i = skipBlank(text, i)) {
-        const char c = text[i];
-        if (c == '"') {
-            const size_t end = stringEnd(text, i);
-            if (depth == 1 && text.compare(i, end-i, "\"" + name + "\"") == 0) {
-                const size_t colon = skipBlank(text, end);
-                if (colon < text.size() && text[colon] == ':') return skipBlank(text, colon+1);
-            }
-            i = end;
-            continue;
-        }
-        if (c == '[' || c == '{') ++depth;
-        if (c == ']' || c == '}') --depth;
-        ++i;
-    }
-    return std::string::npos;
-}
-
-size_t objectEnd(const std::string& text, size_t at) {
-    if (at >= text.size() || text[at] != '{') return std::string::npos;
-    size_t end = at;
-    int depth = 0;
-    do {
-        if (text[end] == '"') end = stringEnd(text, end);
-        else {
-            if (text[end] == '{') ++depth;
-            if (text[end] == '}') --depth;
-            ++end;
-        }
-        if (!depth) break;
-        end = skipBlank(text, end);
-    } while (end < text.size());
-    return depth ? std::string::npos : end;
+    const auto count = fledge::renameTargets(text, oldLinks, links);
+    for (size_t k = 0; k < count.size(); ++k)
+        if (count[k]) rep.changes.push_back({"native-target", file, "CMake: " + std::string(oldLinks[k]) + " -> " +
+                                             std::string(links[k]) + " (" + std::to_string(count[k]) + "x)"});
 }
 
 // Share InputFlow's version checks, canonical names and conflict detection.
@@ -409,25 +181,25 @@ void migrateInput(std::string& text, const std::string& file, MigrationReport& r
             [&](const auto& member) { return member.first == field; }) == 1;
     };
     auto ambiguous = [&]() { rep.errors.push_back(file + ": ambiguous input field in " + array); };
-    size_t at = memberValue(text, array);
+    size_t at = fledge::jsonMember(text, array);
     if (!unique(doc, array) || at >= text.size() || text[at] != '[') return ambiguous();
     size_t cursor = 0, count = 0;
     std::string updated;
     for (size_t i = 0; i < entries.size(); ++i) {
         if (at >= text.size() || text[at] != (i ? ',' : '[')) return ambiguous();
-        at = skipBlank(text, at+1);
-        const auto end = objectEnd(text, at);
+        at = fledge::jsonNext(text, at+1);
+        const auto end = fledge::jsonObjectEnd(text, at);
         if (end == std::string::npos || !unique(entries[i], key)) return ambiguous();
         const auto& canonical = asset ? actions.contexts[i].context.name : profile.rebindings[i].context;
         if (canonical != entries[i].getStr(key)) {
-            const auto offset = memberValue(text.substr(at, end-at), key);
+            const auto offset = fledge::jsonMember(text.substr(at, end-at), key);
             if (offset >= end-at || text[at+offset] != '"') return ambiguous();
             updated.append(text, cursor, at+offset-cursor);
             updated += Json::string(canonical).dump();
-            cursor = stringEnd(text, at+offset);
+            cursor = fledge::jsonTextEnd(text, at+offset);
             ++count;
         }
-        at = skipBlank(text, end);
+        at = fledge::jsonNext(text, end);
     }
     updated.append(text, cursor);
     text.swap(updated);
@@ -445,9 +217,9 @@ void migrateControl(std::string& text, const std::string& file, bool map, Migrat
         else if (!error.empty()) rep.errors.push_back(file + ": " + prefix + error);
     };
     if (!map) { upgrade(text, ""); return; }
-    const auto at = memberValue(text, "rules");
+    const auto at = fledge::jsonMember(text, "rules");
     if (at >= text.size() || text[at] != '{') return;
-    const auto end = objectEnd(text, at);
+    const auto end = fledge::jsonObjectEnd(text, at);
     if (end == std::string::npos) { rep.errors.push_back(file + ": unterminated rules block"); return; }
     auto patch = text.substr(at, end-at);
     upgrade(patch, "rules.");
@@ -455,14 +227,14 @@ void migrateControl(std::string& text, const std::string& file, bool map, Migrat
 }
 
 void migrateActor(std::string& text, const std::string& file, MigrationReport& rep) {
-    const auto at = memberValue(text, "actor");
+    const auto at = fledge::jsonMember(text, "actor");
     if (at >= text.size() || text[at] != '{') return;
-    const auto end = objectEnd(text, at);
+    const auto end = fledge::jsonObjectEnd(text, at);
     if (end == std::string::npos) { rep.errors.push_back(file + ": unterminated actor block"); return; }
     std::string actor = text.substr(at, end-at);
-    const bool old = memberValue(actor, "royale") != std::string::npos;
-    const bool current = memberValue(actor, "lastStanding") != std::string::npos;
-    if ((old || current) && memberValue(text, "lastStanding") != std::string::npos) {
+    const bool old = fledge::jsonMember(actor, "royale") != std::string::npos;
+    const bool current = fledge::jsonMember(actor, "lastStanding") != std::string::npos;
+    if ((old || current) && fledge::jsonMember(text, "lastStanding") != std::string::npos) {
         rep.errors.push_back(file + ": keep lastStanding at the top level or inside actor, not both");
         return;
     }
@@ -470,7 +242,7 @@ void migrateActor(std::string& text, const std::string& file, MigrationReport& r
     if (renameTopLevelKey(actor, "royale", "lastStanding", &error))
         rep.changes.push_back({"actor-royale", file, "actor.royale -> actor.lastStanding"});
     else if (!error.empty()) rep.errors.push_back(file + ": actor: " + error);
-    const auto mode = memberValue(actor, "mode");
+    const auto mode = fledge::jsonMember(actor, "mode");
     constexpr std::string_view legacy = "\"battleRoyale\"";
     if (mode != std::string::npos && actor.compare(mode, legacy.size(), legacy) == 0) {
         actor.replace(mode, legacy.size(), "\"lastStanding\"");
@@ -604,14 +376,8 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
         if (source) {
             bool hit = false;
             if (lua) {
-                for (const char* f : kRetiredLua) {
-                    const std::string fn = std::string("function ") + f;
-                    for (size_t at = text.find(fn); at != std::string::npos && !hit; at = text.find(fn, at + 1)) {
-                        const size_t end = at + fn.size();
-                        hit = end < text.size() && (text[end] == '(' || text[end] == ' ');
-                    }
-                    if (hit) break;
-                }
+                hit = std::any_of(std::begin(kRetiredLua), std::end(kRetiredLua),
+                                  [&](const char* name) { return fledge::definesLuaFunction(text, name); });
             } else {
                 for (const char* h : kRetiredNative) {
                     std::string probe = text;
@@ -647,8 +413,8 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
                 continue;
             }
         }
-        if (!json && std::none_of(std::begin(links), std::end(links), [&](const LinkName& link){
-                return text.find(link.oldName) != std::string::npos;
+        if (!json && std::none_of(std::begin(oldLinks), std::end(oldLinks), [&](std::string_view link) {
+                return text.find(link) != std::string::npos;
             })) continue;
         originals.emplace(p, text);
         auto& next = edits.emplace(p, std::move(text)).first->second;
@@ -704,14 +470,14 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
             // Preserve project comments, line endings and unrelated literals.
             auto& text = edits[target] = originals.at(pf);
             for (const char* key : {"format", "engine"}) {
-                const auto at = memberValue(text, key);
+                const auto at = fledge::jsonMember(text, key);
                 const auto value = doc[key].dump();
                 if (at == std::string::npos) {
-                    const auto begin = skipBlank(text, 0) + 1;
-                    const bool empty = text[skipBlank(text, begin)] == '}';
+                    const auto begin = fledge::jsonNext(text, 0) + 1;
+                    const bool empty = text[fledge::jsonNext(text, begin)] == '}';
                     text.insert(begin, Json::string(key).dump() + ": " + value + (empty ? "" : ", "));
                 } else {
-                    const auto end = text[at] == '"' ? stringEnd(text, at) : text.find_first_not_of("-0123456789", at);
+                    const auto end = text[at] == '"' ? fledge::jsonTextEnd(text, at) : text.find_first_not_of("-0123456789", at);
                     text.replace(at, end - at, value);
                 }
             }

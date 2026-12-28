@@ -369,6 +369,23 @@ void nemi_editor_fdg_cells_mirror(int32_t w, int32_t h, fl_arr_u8 at, int32_t si
 fl_arr_u8 nemi_editor_fdg_cells_resized(int32_t w, int32_t h, fl_arr_u8 at, int32_t size, int32_t to_w, int32_t to_h, int32_t fill);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_cells_letters(int32_t w, int32_t h, fl_arr_u8 at, fl_arr_i8 levels, fl_arr_u8 riches, int32_t step, fl_arr_int things, fl_arr_u8 names);
+int32_t nemi_editor_fdg_json_next(fl_str s, int32_t at);
+int32_t nemi_editor_fdg_json_text_end(fl_str s, int32_t at);
+int32_t nemi_editor_fdg_json_member(fl_str s, fl_str name);
+int32_t nemi_editor_fdg_json_object_end(fl_str s, int32_t at);
+/* *out lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+int32_t nemi_editor_fdg_names_key(fl_str s, fl_str old, fl_str now, fl_arr_int *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_editor_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_names_words(fl_str s, fl_str name);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_names_engine(fl_str s);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_names_engine_edited(fl_str s, fl_arr_int edits);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_names_targets(fl_str s, fl_arr_str old);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_names_edited(fl_str s, fl_arr_int edits, fl_arr_str names);
+bool nemi_editor_fdg_lua_defines(fl_str s, fl_str name);
 
 #ifdef __cplusplus
 }

@@ -6,6 +6,7 @@ use cells as layers
 use ground
 use pictures
 use plant
+use old_names
 use relief
 use resource_repair as repair
 use surface_proxy as proxy
@@ -321,4 +322,48 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 
 @export(nemi_editor_fdg_cells_letters) fn cells_letters(w, h: int, at: [u8], levels: [i8], riches: [u8], step: int, things: [int], names: [u8]) -> [u8] {
 	return layers.letters(_layer(w, h, at), levels, riches, step, things, names)
+}
+
+@export(nemi_editor_fdg_json_next) fn json_next(s: str, at: int) -> int {
+	return old_names.next(s, at)
+}
+
+@export(nemi_editor_fdg_json_text_end) fn json_text_end(s: str, at: int) -> int {
+	return old_names.text_end(s, at)
+}
+
+@export(nemi_editor_fdg_json_member) fn json_member(s, name: str) -> int {
+	return old_names.member(s, name)
+}
+
+@export(nemi_editor_fdg_json_object_end) fn json_object_end(s: str, at: int) -> int {
+	return old_names.object_end(s, at)
+}
+
+@export(nemi_editor_fdg_names_key) fn names_key(s, old, now: str) -> [int]! {
+	return old_names.key(s, old, now)
+}
+
+@export(nemi_editor_fdg_names_words) fn names_words(s, name: str) -> [int] {
+	return old_names.words(s, name)
+}
+
+@export(nemi_editor_fdg_names_engine) fn names_engine(s: str) -> [int] {
+	return old_names.engine(s)
+}
+
+@export(nemi_editor_fdg_names_engine_edited) fn names_engine_edited(s: str, edits: [int]) -> [u8] {
+	return old_names.edited(s, edits, old_names.engine_names())
+}
+
+@export(nemi_editor_fdg_names_targets) fn names_targets(s: str, old: [str]) -> [int] {
+	return old_names.targets(s, old)
+}
+
+@export(nemi_editor_fdg_names_edited) fn names_edited(s: str, edits: [int], names: [str]) -> [u8] {
+	return old_names.edited(s, edits, names)
+}
+
+@export(nemi_editor_fdg_lua_defines) fn lua_defines(s, name: str) -> bool {
+	return old_names.defines(s, name)
 }

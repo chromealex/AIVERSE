@@ -13,6 +13,7 @@ Code: `apps`, Studio, MCP, Lua and `services`. Rules: [Fledge in the engine](../
 | Brushes for heights of maps and planets, 16-bit height pictures | `apps/editor/fledge/relief.fdg` | C++ of `apps/editor/core/{TerrainOps,PlanetDetailOps}.cpp` |
 | Flat pictures of a model that stand for it far away | `apps/editor/fledge/surface_proxy.fdg` | C++ of `tools/modeling/SurfaceProxy.cpp` |
 | Edits of map layers: discs, rectangles, hills, ramps, mirror, another size, the map as letters | `apps/editor/fledge/cells.fdg` | C++ of `apps/editor/core/{MapDoc,TerrainOps}.cpp` |
+| Old names in projects: members of JSON, words and the engine in code, targets in CMake | `apps/editor/fledge/old_names.fdg` | C++ of `tools/migrate/ProjectMigrate.cpp` |
 | Base64 and PNG of the editor and Studio | `engine/fledge/digests.fdg` of the engine | Seven copies in `apps/editor/core` and `apps/studio-native` |
 | Who is out, who won, waves, automatic buildings, selling | `engine/fledge/match_rules.fdg` | `engine/game/lua/{victory,waves,commands}.lua` |
 

@@ -3537,7 +3537,7 @@ endif()
 # Game-only source exports omit host tools, including tools/migrate.
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
     add_library(nemi_project_migrate STATIC tools/migrate/ProjectMigrate.cpp)
-    target_link_libraries(nemi_project_migrate PUBLIC nemi_engine)
+    target_link_libraries(nemi_project_migrate PUBLIC nemi_engine PRIVATE nemi_editor_fledge)
     target_compile_features(nemi_project_migrate PUBLIC cxx_std_20)
 endif()
 
