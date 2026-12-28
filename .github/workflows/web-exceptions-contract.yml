@@ -7,7 +7,8 @@ on:
       - 'third_party/lua/**'
       - 'engine/data/Json.cpp'
       - 'engine/data/Json.h'
-      - 'tools/nemibuild/WebExceptions.h'
+      - 'apps/editor/fledge/build_settings.fdg'
+      - 'apps/editor/fledge/BuildSettings.*'
       - 'tools/nemibuild/main.cpp'
       - 'CMakeLists.txt'
       - 'apps/client/GameClientMatch.cpp'
@@ -31,7 +32,8 @@ jobs:
       - name: Validate real project JSON setting
         run: |
           bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_fdg.o"
-          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/settings.cpp engine/data/Json.cpp engine/core/Fixed.cpp "$RUNNER_TEMP/nemi_fdg.o" -o "$RUNNER_TEMP/settings"
+          bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_editor_fdg.o" editor
+          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/settings.cpp apps/editor/fledge/BuildSettings.cpp "$RUNNER_TEMP/nemi_editor_fdg.o" -o "$RUNNER_TEMP/settings"
           "$RUNNER_TEMP/settings"
           c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/prepare_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp "$RUNNER_TEMP/nemi_fdg.o" -o "$RUNNER_TEMP/exception-fixture-tool"
           python3 tests/build/web-exceptions/fixture_test.py "$RUNNER_TEMP/exception-fixture-tool"

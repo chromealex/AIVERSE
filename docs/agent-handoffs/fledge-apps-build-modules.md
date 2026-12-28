@@ -15,7 +15,9 @@ errors. A map of 9 KB takes 0.07 ms, before 0.16 ms.
 Run here, all pass: the native steps of build-size, web-shader-warmup, web-exceptions, gamecore-progression-module (evidence, fixture,
 hosts) and building-style-focused (exporter, tests), tests/build/build-size/run.sh, tests/webgpu/run.sh,
 tests/studio_plugins/run_standalone.sh.
-@LIB@
+The project tests/libraries built and ran: all 86 tests pass, four of them only with `-Wno-dangling-reference`, because the GCC of this
+container warns about headers that this stage did not touch.
+
 Known red, and not from the port: "Compile native Studio asset generation contract" of building-style-focused does not link, it lacks
 `applyProjectFileEdits` and `resolveMaterialLibraryIndex` that StudioAssetCatalog.cpp calls.
 Not run: anything that needs Emscripten or a Mac (tests/xr/web, demos/engine-splash, examples/ui-sprites, tools/gamecore-parity-mac.sh),

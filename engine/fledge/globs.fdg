@@ -1,0 +1,28 @@
+// Patterns of file names: rules of packs, of builds and of plugins.
+
+// `*` is any text, `?` any byte.
+fn matches(pattern, text: str) -> bool {
+	var p = 0
+	var t = 0
+	var star = -1
+	var mark = 0
+	while t<len(text) {
+		let c = p<len(pattern) ? pattern[p] : -1
+		if c=='?'||c==text[t]&&c!='*' {
+			p++
+			t++
+		} else if c=='*' {
+			star = p
+			p++
+			mark = t
+		} else if star>=0 {
+			p = star+1
+			mark++
+			t = mark
+		} else {
+			return false
+		}
+	}
+	while p<len(pattern)&&pattern[p]=='*' { p++ }
+	return p==len(pattern)
+}

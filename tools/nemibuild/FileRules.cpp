@@ -1,4 +1,5 @@
 #include "FileRules.h"
+#include "apps/editor/fledge/BuildFiles.h"
 #include "TextureCompress.h"
 #include "apps/editor/fledge/Pictures.h"
 #include <algorithm>
@@ -29,42 +30,6 @@
 namespace nemi::build {
 
 namespace {
-bool isImage(const std::string& p) {
-    std::string e = p.substr(p.find_last_of('.') == std::string::npos ? p.size() : p.find_last_of('.'));
-    for (auto& c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".tga" || e == ".bmp";
-}
-
-void appendRules(const Json& list, std::vector<FileRule>& out, const std::string& where, std::string* error) {
-    for (auto& r : list.items()) {
-        FileRule f;
-        f.match = r.getStr("match");
-        if (f.match.empty()) { if (error && error->empty()) *error = where + ": each rule needs \"match\" (a glob like sprites/*.png)"; continue; }
-        f.exclude = r.getBool("exclude", false);
-        if (r.has("level")) f.level = std::clamp(int(r["level"].integer()), 0, 22);
-        f.maxSize = int(std::max<int64_t>(0, r["maxSize"].integer(0)));
-        if (r.has("scale")) f.scale = std::clamp(r["scale"].toDouble(1), 0.05, 1.0);
-        if (r.has("compress")) {
-            const std::string c = r.getStr("compress");
-            f.compress = c == "astc6x6" ? 6 : c == "astc4x4" ? 4 : c == "none" ? 0 : -2;
-            if (f.compress == -2) {
-                if (error && error->empty()) *error = where + ": \"compress\" is astc4x4, astc6x6 or none (" + f.match + ")";
-                f.compress = -1;
-            }
-        }
-        if (r.has("colorSpace")) {
-            const std::string cs = r.getStr("colorSpace");
-            if (cs != "srgb" && cs != "linear" && error && error->empty()) *error = where + ": \"colorSpace\" is srgb or linear (" + f.match + ")";
-            f.srgb = cs != "linear";
-        }
-        f.mipmaps = r.getBool("mipmaps", true);
-        f.alpha = r.getBool("alpha", true);
-        f.normalMap = r.getBool("normalMap", false);
-        if (f.normalMap) f.srgb = false;
-        out.push_back(f);
-    }
-}
-
 void appendBytes(void* ctx, void* data, int size) { static_cast<std::string*>(ctx)->append(static_cast<const char*>(data), size_t(size)); }
 
 bool readAll(const std::filesystem::path& p, std::string& out) {
@@ -77,11 +42,11 @@ bool readAll(const std::filesystem::path& p, std::string& out) {
 }
 
 // ASTC KTX2 of an image (cached by content + settings + encoder); false with a warning when it can't be made.
-bool compressImage(const std::string& path, const std::string& bytes, const FileRule& r, const TextureCompressContext& tc,
+bool compressImage(const std::string& path, const std::string& bytes, const fledge::FileOrder& r, const TextureCompressContext& tc,
                    std::string& ktx2, FileRulesReport& report) {
     namespace fs = std::filesystem;
     AstcOptions opt;
-    opt.block = r.compress; opt.srgb = r.srgb && !r.normalMap; opt.mipmaps = r.mipmaps; opt.alpha = r.alpha; opt.quality = tc.quality;
+    opt.block = r.block; opt.srgb = r.srgb; opt.mipmaps = r.mipmaps; opt.alpha = r.alpha; opt.quality = tc.quality;
     const std::string settings = std::to_string(opt.block) + (opt.srgb ? "s" : "l") + (opt.mipmaps ? "m" : "-") + (opt.alpha ? "a" : "-") + opt.quality + "|" + tc.encoder;
     std::error_code ec;
     const uint64_t key = pack::hashBytes(bytes.data(), bytes.size()) ^ (pack::hashBytes(settings.data(), settings.size()) * 0x9E3779B97F4A7C15ull);
@@ -105,54 +70,41 @@ bool compressImage(const std::string& path, const std::string& bytes, const File
 }
 } // namespace
 
-std::vector<FileRule> readFileRules(const Json& gameJson, const std::string& target, std::string* error) {
-    std::vector<FileRule> rules;
-    const Json& p = gameJson["packaging"];
-    appendRules(p["targets"][target]["files"], rules, "packaging.targets." + target + ".files", error);
-    appendRules(p["files"], rules, "packaging.files", error);
-    return rules;
-}
-
-bool applyFileRules(pack::PackWriter& w, const std::vector<FileRule>& rules, std::vector<std::pair<std::string, int>>& levelRules,
+bool applyFileRules(pack::PackWriter& w, const std::string& game, const std::string& target, std::vector<std::pair<std::string, int>>& levelRules,
                     FileRulesReport& report, std::string* error, const std::vector<std::string>& fixedImages,
                     const TextureCompressContext* compress) {
-    if (rules.empty()) return true;
+    const auto paths = w.paths();
+    std::vector<fledge::FileOrder> orders;
+    try {
+        orders = fledge::fileOrders(game, target, paths, fixedImages);
+    } catch (const std::runtime_error& e) {
+        if (error) *error = e.what();
+        return false;
+    }
     std::vector<std::string> drop;
     bool warnedEncoder = false;
-    for (const std::string& path : w.paths()) {
-        const FileRule* ex = nullptr; const FileRule* size = nullptr; const FileRule* level = nullptr; const FileRule* gpu = nullptr;
-        for (auto& r : rules) {
-            if (!pack::globMatch(r.match.c_str(), path.c_str())) continue;
-            if (!ex && r.exclude) ex = &r;
-            if (!size && (r.maxSize > 0 || r.scale > 0)) size = &r;
-            if (!level && r.level >= 0) level = &r;
-            if (!gpu && r.compress >= 0) gpu = &r;
-        }
-        if (gpu && gpu->compress == 0) gpu = nullptr;
-        if (ex) {
+    for (size_t i = 0; i < orders.size(); ++i) {
+        const auto& path = paths[i];
+        const auto& order = orders[i];
+        if (order.excluded) {
             std::string bytes;
             w.readInput(path, bytes);
             report.items.push_back({path, "исключён", bytes.size(), 0});
             drop.push_back(path);
             continue;
         }
-        if (level) levelRules.push_back({path, level->level});
-        if ((!size && !gpu) || !isImage(path)) continue;
-        if (std::find(fixedImages.begin(), fixedImages.end(), path) != fixedImages.end()) {
-            report.warnings.push_back(path + ": спрайт-лист или атлас тайлов (кадры в пикселях) — размер и формат не меняются");
-            continue;
-        }
+        if (order.level >= 0) levelRules.push_back({path, order.level});
+        if (order.fixed) report.warnings.push_back(path + ": спрайт-лист или атлас тайлов (кадры в пикселях) — размер и формат не меняются");
+        if (!order.resize && !order.block) continue;
         std::string bytes;
         if (!w.readInput(path, bytes)) continue;
         const uint64_t original = bytes.size();
         std::string what;
-        if (size) {
+        if (order.resize) {
             int iw = 0, ih = 0, comp = 0;
             unsigned char* px = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), int(bytes.size()), &iw, &ih, &comp, 4);
             if (!px) { report.warnings.push_back(path + ": не удалось прочитать картинку, оставлена как есть"); continue; }
-            double f = size->scale > 0 ? size->scale : 1.0;
-            if (size->maxSize > 0 && std::max(iw, ih) * f > size->maxSize) f = double(size->maxSize) / std::max(iw, ih);
-            const int nw = std::max(1, int(std::lround(iw * f))), nh = std::max(1, int(std::lround(ih * f)));
+            const auto [nw, nh] = fledge::orderedSize(iw, ih, order);
             if (nw < iw || nh < ih) {
                 const auto out = fledge::shrunkPicture({{px, size_t(iw) * size_t(ih) * 4}, iw, ih}, nw, nh);
                 std::string png;
@@ -167,16 +119,16 @@ bool applyFileRules(pack::PackWriter& w, const std::vector<FileRule>& rules, std
             }
             stbi_image_free(px);
         }
-        if (gpu) {
+        if (order.block) {
             if (!compress || compress->encoder.empty()) {
                 if (!warnedEncoder) report.warnings.push_back("ASTC: astcenc не найден (NEMI_ASTCENC, ~/.nemi/toolchains/astcenc, PATH) — текстуры остаются PNG");
                 warnedEncoder = true;
             } else {
                 std::string ktx2;
-                if (compressImage(path, bytes, *gpu, *compress, ktx2, report)) {
+                if (compressImage(path, bytes, order, *compress, ktx2, report)) {
                     bytes = std::move(ktx2);
-                    what += std::string(what.empty() ? "" : ", ") + "ASTC " + (gpu->compress == 6 ? "6x6" : "4x4") + (gpu->srgb && !gpu->normalMap ? " sRGB" : " linear") +
-                            (gpu->mipmaps ? " + mips" : "");
+                    what += std::string(what.empty() ? "" : ", ") + "ASTC " + (order.block == 6 ? "6x6" : "4x4") + (order.srgb ? " sRGB" : " linear") +
+                            (order.mipmaps ? " + mips" : "");
                 }
             }
         }

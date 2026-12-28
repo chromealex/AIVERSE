@@ -5,11 +5,14 @@ use asset_links as links
 use atlas
 use audio_bank as sounds
 use geometry/outline as outlines
+use build_files as game_parts
 use build_modules as optional
 use build_plugins as native
+use build_settings as asks
 use cells as layers
 use game_data as data
 use game_files
+use globs
 use ground
 use handles
 use icon_art
@@ -797,7 +800,7 @@ fn _told(values, warnings: [str]) -> [str] {
 }
 
 @export(nemi_editor_fdg_plugins_fits) fn plugins_fits(name, pattern: str) -> bool {
-	return native.fits(name, pattern)
+	return globs.matches(pattern, name)
 }
 
 @export(nemi_editor_fdg_plugins_cmake) fn plugins_cmake(platform: str, plugins, env: [str], w: native.Asked, voice_reason, camera_reason: str, sources, includes, libraries, runtime: [str]) -> [str]! {
@@ -856,4 +859,79 @@ fn _options(o: optional.Options) -> [str] {
 
 @export(nemi_editor_fdg_modules_of_scene) fn modules_of_scene() -> [str] {
 	return _options(optional.scene_options())
+}
+
+// ---- settings of a build, see BuildSettings.h
+
+@export(nemi_editor_fdg_build_small) fn build_small(game, target, config: str) -> bool! {
+	return asks.small(data.parse(game)?, target, config)?
+}
+
+@export(nemi_editor_fdg_build_abis) fn build_abis(game, config: str) -> str! {
+	return asks.abi_filters(data.parse(game)?, config)?
+}
+
+@export(nemi_editor_fdg_build_exceptions) fn build_exceptions(game: str) -> str! {
+	return asks.web_exceptions(data.parse(game)?)?
+}
+
+@export(nemi_editor_fdg_build_warmup) fn build_warmup(game, asked: str) -> str! {
+	return asks.shader_warmup(data.parse(game)?, asked)?
+}
+
+@export(nemi_editor_fdg_build_web_graphics) fn build_web_graphics(game: str) -> str! {
+	return asks.web_graphics(data.parse(game)?)
+}
+
+@export(nemi_editor_fdg_build_with_web_graphics) fn build_with_web_graphics(game, mode: str) -> str! {
+	return data.write(asks.with_web_graphics(data.parse(game)?, mode))
+}
+
+@export(nemi_editor_fdg_build_uses_webgpu) fn build_uses_webgpu(mode: str, pack: bool) -> bool {
+	return asks.uses_webgpu(mode, pack)
+}
+
+@export(nemi_editor_fdg_build_web_graphics_note) fn build_web_graphics_note(mode: str, pack: bool, path: str) -> str {
+	return asks.web_graphics_note(mode, pack, path)
+}
+
+@export(nemi_editor_fdg_build_bridge_network) fn build_bridge_network(release: bool) -> str {
+	return asks.bridge_network(release)
+}
+
+@export(nemi_editor_fdg_build_splits) fn build_splits(game, target: str, asked: int) -> bool! {
+	return asks.splits(data.parse(game)?, target, asked)
+}
+
+// The key, the sizes in bytes, 1 or 0 for filling the base; then the three lists, each after its length.
+@export(nemi_editor_fdg_build_split) fn build_split(game, target, chunk, base, total: str, fill: int, splash, needed: [str]) -> [str]! {
+	let s = asks.split_of(data.parse(game)?, target, asks.SplitWords { chunk: chunk, base: base, total: total, fill: fill }, splash, needed)?
+	let out = [asks.split_key(s), str(s.chunk), str(s.base), str(s.total), s.fill ? "1" : "0"]
+	for list in [s.first, s.order, s.sources] {
+		push(out, str(len(list)))
+		for x in list { push(out, x) }
+	}
+	return out
+}
+
+// ---- files of a build, see BuildFiles.h
+
+@export(nemi_editor_fdg_build_orders) fn build_orders(game, target: str, paths, fixed: [str]) -> [game_parts.Order]! {
+	return game_parts.orders(data.parse(game)?, target, paths, fixed)?
+}
+
+@export(nemi_editor_fdg_build_shrunk) fn build_shrunk(w, h: int, o: game_parts.Order) -> game_parts.Extent {
+	return game_parts.shrunk(w, h, o)
+}
+
+@export(nemi_editor_fdg_build_named) fn build_named(text: [u8], what: int) -> [str] {
+	return game_parts.named(text, what)
+}
+
+@export(nemi_editor_fdg_build_style_sheets) fn build_style_sheets(css, path: str) -> [str] {
+	return game_parts.sheets_of_style(css, path)
+}
+
+@export(nemi_editor_fdg_build_notice) fn build_notice(name: str) -> bool {
+	return game_parts.is_notice(name)
 }

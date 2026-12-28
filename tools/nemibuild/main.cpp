@@ -46,11 +46,9 @@
 #include <unistd.h>       // sysconf: Android compile job limit
 #endif
 #include "engine/core/UserData.h"
-#include "UiSpriteSheets.h"
 #include "engine/data/JsonCompose.h"
 #include "engine/net/lockstep/ProjectMultiplayer.h"
 #include "Notices.h"
-#include "BridgeNetwork.h"
 #include "engine/platform/EngineDir.h"
 #include "engine/platform/GpuSettings.h"
 #include "engine/core/ApiVersion.h"
@@ -86,15 +84,13 @@
 #include "ShellPath.h"
 #include "tools/nemibuild/FileRules.h"
 #include "tools/nemibuild/TextureCompress.h"
-#include "tools/nemibuild/BuildSize.h"
-#include "tools/nemibuild/WebGraphics.h"
 #include "tools/nemibuild/Plugins.h"
 #include "tools/nemibuild/Toolchains.h"
 #include "tools/nemibuild/ToolchainUtil.h"
+#include "apps/editor/fledge/BuildFiles.h"
 #include "apps/editor/fledge/BuildModules.h"
+#include "apps/editor/fledge/BuildSettings.h"
 #include "engine/game/UserScriptEvidence.h"
-#include "tools/nemibuild/WebExceptions.h"
-#include "tools/nemibuild/WebShaderWarmup.h"
 #include "tools/models/ModelConvert.h"
 
 #ifndef NEMI_SOURCE_DIR
@@ -451,81 +447,54 @@ Json packReportJson(const nemi::pack::WriteStats& st, const nemi::atlas::AtlasSt
 //    "sources": ["https://cdn.example.com/mygame/{hash}/"],
 //    "targets": {"web": {"split": true, "baseSize": "15MB"}, "windows": {"split": false}}}
 // Per-target blocks override the common settings; command-line flags override both.
-uint64_t parseSize(const Json& j, const std::string& where) {
-    if (j.isNumber()) return uint64_t(std::max<int64_t>(0, j.integer()));
-    std::string s = j.str();
-    if (s.empty()) return 0;
-    size_t i = 0;
-    while (i < s.size() && (std::isdigit(static_cast<unsigned char>(s[i])) || s[i] == '.')) ++i;
-    if (i == 0) die(where + ": размер \"" + s + "\" — ожидается число с KB/MB/GB");
-    double v = std::atof(s.substr(0, i).c_str());
-    std::string unit;
-    for (char c : s.substr(i)) if (!std::isspace(static_cast<unsigned char>(c))) unit += char(std::toupper(static_cast<unsigned char>(c)));
-    double mul = unit.empty() || unit == "B" ? 1 : unit == "K" || unit == "KB" ? 1024.0 : unit == "M" || unit == "MB" ? 1048576.0
-               : unit == "G" || unit == "GB" ? 1073741824.0 : -1;
-    if (mul < 0) die(where + ": неизвестная единица \"" + unit + "\" (B, KB, MB, GB)");
-    return uint64_t(v * mul);
-}
-
 struct SplitConfig {
     bool enabled = false;
     nemi::pack::SplitOptions opt;
     std::vector<std::string> sources;
+    std::string settings; // the same for packs that can be shared
     std::string key() const {
         if (!enabled) return "";
-        std::string k = std::to_string(opt.chunkSize) + "/" + std::to_string(opt.baseSize) + "/" + std::to_string(opt.totalBudget) + "/" + (opt.fillBase ? "f" : "-");
-        for (auto& g : opt.base) k += "|b:" + g;
-        for (auto& g : opt.priority) k += "|o:" + g;
         char buf[24];
-        std::snprintf(buf, sizeof buf, "split-%08llx", static_cast<unsigned long long>(nemi::pack::hashBytes(k.data(), k.size()) & 0xffffffffu));
+        std::snprintf(buf, sizeof buf, "split-%08llx", static_cast<unsigned long long>(nemi::pack::hashBytes(settings.data(), settings.size()) & 0xffffffffu));
         return buf;
     }
 };
 
-SplitConfig splitConfig(const Options& o) {
-    SplitConfig c;
-    const Json& p = o.gameJson["packaging"];
-    const Json& t = p["targets"][o.profile];
-    auto pick = [&](const char* key) -> const Json& { return t.has(key) ? t[key] : p[key]; };
-    c.enabled = pick("split").boolean(false);
-    if (o.split >= 0) c.enabled = o.split == 1;
-    if (!c.enabled) return c;
-    if (pick("chunkSize").isNull() && o.chunkSize.empty()) c.opt.chunkSize = 8u << 20;
-    else c.opt.chunkSize = o.chunkSize.empty() ? parseSize(pick("chunkSize"), "packaging.chunkSize") : parseSize(Json::string(o.chunkSize), "--chunk-size");
-    c.opt.baseSize = o.baseSize.empty() ? parseSize(pick("baseSize"), "packaging.baseSize") : parseSize(Json::string(o.baseSize), "--base-size");
-    c.opt.totalBudget = o.totalSize.empty() ? parseSize(pick("totalSize"), "packaging.totalSize") : parseSize(Json::string(o.totalSize), "--total-size");
-    c.opt.fillBase = o.fillBase >= 0 ? o.fillBase == 1 : pick("fillBase").boolean(false);
-    // What a game needs to start always ships: manifest, rules, languages, UI, engine assets,
-    // sounds table, atlas manifest, the first map with its tileset and the icon.
-    c.opt.base = {"game.json", "audio.json", "lang/*", "ui/*", "engine/*", "_atlas/*"};   // atlas pages hold the sprites
-    c.opt.base.push_back(o.gameJson.getStr("rules", "rules.json"));
-    if (std::string icon = o.gameJson.getStr("icon"); !icon.empty()) c.opt.base.push_back(icon);
-    for (auto& f : nemi::build::splashBaseFiles(o.gameJson)) c.opt.base.push_back(f);   // the loading screen draws before any download
-    const Json& maps = o.gameJson["maps"];
-    if (maps.size() > 0) {
-        std::string first = maps[size_t(0)].getStr("file");
-        c.opt.base.push_back(first);
-        try {   // its tileset and atlas image
-            Json m = Json::parseFile((o.project / first).string());
-            if (std::string ts = m["tiles"].getStr("tileset"); !ts.empty()) {
-                c.opt.base.push_back(ts);
-                Json tj = Json::parseFile((o.project / ts).string());
-                if (std::string at = tj.getStr("atlas"); !at.empty()) c.opt.base.push_back(at);
-            }
-        } catch (const std::exception&) {}
-    }
-    // Sprite sheets of all types: any unit may appear on screen at any time.
+std::vector<std::string> spriteSheets(const Options& o) {
     try {
-        Json rules = nemi::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader());
-        for (auto& [id, t] : rules["types"].members())
-            if (std::string sheet = t["sprite"].getStr("sheet"); !sheet.empty()) c.opt.base.push_back(sheet);
-    } catch (const std::exception&) {}
-    for (auto& g : p["base"].items()) c.opt.base.push_back(g.str());
-    for (auto& g : t["base"].items()) c.opt.base.push_back(g.str());
-    // Download order: user's order first, then small data files, then the rest.
-    for (auto& g : pick("order").items()) c.opt.priority.push_back(g.str());
-    c.opt.priority.push_back("*.json");
-    for (auto& s : pick("sources").items()) c.sources.push_back(s.str());
+        const Json rules = nemi::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader());
+        return nemi::fledge::namedFiles(rules.dump(-1), nemi::fledge::Names::SheetsOfRules);
+    } catch (const std::exception&) { return {}; }
+}
+
+SplitConfig splitConfig(const Options& o) {
+    using nemi::fledge::Names;
+    SplitConfig c;
+    const std::string game = o.gameJson.dump(-1);
+    const nemi::fledge::SplitWords words{o.chunkSize, o.baseSize, o.totalSize, o.split, o.fillBase};
+    try {
+        c.enabled = nemi::fledge::splitsPack(game, o.profile, words);
+        if (!c.enabled) return c;
+        std::vector<std::string> needed;
+        if (const Json& maps = o.gameJson["maps"]; maps.size() > 0) {
+            needed.push_back(maps[size_t(0)].getStr("file"));
+            for (const Names what : {Names::TilesetOfMap, Names::AtlasOfTileset}) { // the map, then its tileset
+                const auto named = nemi::fledge::namedFiles(readText(o.project / needed.back()), what);
+                if (named.empty()) break;
+                needed.push_back(named[0]);
+            }
+        }
+        for (auto& sheet : spriteSheets(o)) needed.push_back(sheet);
+        auto s = nemi::fledge::packSplit(game, o.profile, words, nemi::build::splashBaseFiles(o.gameJson), needed);
+        c.settings = s.key;
+        c.sources = std::move(s.sources);
+        c.opt.chunkSize = s.chunk;
+        c.opt.baseSize = s.base;
+        c.opt.totalBudget = s.total;
+        c.opt.fillBase = s.fill;
+        c.opt.base = std::move(s.first);
+        c.opt.priority = std::move(s.order);
+    } catch (const std::runtime_error& e) { die(e.what()); }
     return c;
 }
 
@@ -591,7 +560,7 @@ fs::path contentPack(Options& o) {
     rules.add("models/source/*"); // editor authoring source/history; games consume exported GLB
     rules.add("native/*"); // compiled game modules are source code, not runtime data (root only: "native/" would match any folder named native, e.g. models/native)
     rules.add("unpackers/"); // the game's own unpacker plugins are build tools, not content
-    rules.add(nemi::build::kWebGpuPackPath); // WGSL pack: web builds ship it next to index.html, fetched only on WebGPU (root only)
+    rules.add(nemi::fledge::kWebGpuPackPath); // WGSL pack: web builds ship it next to index.html, fetched only on WebGPU (root only)
     rules.add("mods/*"); // player mods the author tests with (docs/mods.md): installed by players into their user data folder, never shipped
     for (const char* d : {"Builds/", "Logs/", "logs/", "dist/", ".nemi/", ".aiverse/"}) rules.add(d);   // project outputs and editor state
     rules.add("asset-licenses.json");
@@ -628,25 +597,17 @@ fs::path contentPack(Options& o) {
         for (auto& m : mr.warnings) info("предупреждение: " + m);
     }
     // per-file settings from the Build window (exclude, zstd level, image size) before atlases
-    std::string ruleErr;
-    std::vector<nemi::build::FileRule> fileRules = nemi::build::readFileRules(o.gameJson, o.profile, &ruleErr);
-    if (!ruleErr.empty()) die(ruleErr);
     nemi::build::FileRulesReport fr;
     std::vector<std::pair<std::string, int>> levelRules;
-    std::vector<std::string> fixedImages;   // frames addressed in pixels: sprite sheets, tile atlases
-    try {
-        Json rules = nemi::readComposedJson((o.project / o.gameJson.getStr("rules", "rules.json")).string(), nemi::fileReader());
-        for (auto& [id, t] : rules["types"].members())
-            if (std::string sheet = t["sprite"].getStr("sheet"); !sheet.empty()) fixedImages.push_back(sheet);
-        std::error_code e3;
-        for (auto it = fs::directory_iterator(o.project / "tilesets", e3); !e3 && it != fs::directory_iterator(); it.increment(e3))
-            if (std::string at = Json::parseFile(it->path().string()).getStr("atlas"); !at.empty()) fixedImages.push_back(at);
-    } catch (const std::exception&) {}
+    std::vector<std::string> fixedImages = spriteSheets(o);   // frames addressed in pixels: sprite sheets, tile atlases
+    std::error_code e3;
+    for (auto it = fs::directory_iterator(o.project / "tilesets", e3); !e3 && it != fs::directory_iterator(); it.increment(e3))
+        for (auto& atlas : nemi::fledge::namedFiles(readText(it->path()), nemi::fledge::Names::AtlasOfTileset)) fixedImages.push_back(atlas);
     for (const auto& path : w.paths()) {
         if (fs::path(path).extension() != ".rcss") continue;
         std::string css;
         if (!w.readInput(path, css)) continue;
-        for (const auto& image : nemi::build::uiSpriteSheetImages(css, path)) {
+        for (const auto& image : nemi::fledge::spriteSheetImages(css, path)) {
             fixedImages.push_back(image);
             // Engine styles can resolve a game override via the UI file interface.
             if (image.rfind("engine/ui/", 0) == 0) fixedImages.push_back("ui/" + image.substr(10));
@@ -656,7 +617,7 @@ fs::path contentPack(Options& o) {
     tcx.encoder = nemi::build::findAstcenc();
     tcx.cacheDir = (tempDir(o) / "astc-cache").string();
     tcx.tmpDir = (tempDir(o) / "astc-tmp").string();
-    if (!nemi::build::applyFileRules(w, fileRules, levelRules, fr, &err, fixedImages, &tcx)) die(err);
+    if (!nemi::build::applyFileRules(w, o.gameJson.dump(-1), o.profile, levelRules, fr, &err, fixedImages, &tcx)) die(err);
     for (auto& m : fr.warnings) info("предупреждение: " + m);
     for (auto& it : fr.items) info("файл " + it.path + ": " + it.what + (it.after ? " (" + nemi::pack::formatBytes(it.before) + " → " + nemi::pack::formatBytes(it.after) + ")" : ""));
     nemi::atlas::AtlasStats as;
@@ -759,7 +720,7 @@ void placeContent(Options& o, const fs::path& contentDir) {
     } else {
         copyDir(gameContent(o), contentDir);
         std::error_code ec;
-        fs::remove(contentDir / nemi::build::kWebGpuPackPath, ec);   // as in the pack
+        fs::remove(contentDir / nemi::fledge::kWebGpuPackPath, ec);   // as in the pack
         if (!sceneClient(o)) {
             copyDir(o.engine / "engine" / "assets", contentDir / "engine");
             if (!projectUsesEngineMaterials(o)) fs::remove_all(contentDir / "engine" / "materials", ec);   // as in the pack
@@ -1004,14 +965,14 @@ static std::string engineModuleSelection(const Options& o) {
     }
 }
 
-// Shipped build size (docs/build-size.md, tools/nemibuild/BuildSize.h).
+// Shipped build size (docs/build-size.md, apps/editor/fledge/BuildSettings.h).
 bool releaseSizeOn(const Options& o) {
-    try { return nemi::build::releaseSizeOn(o.gameJson, o.profile, o.config); }
+    try { return nemi::fledge::smallBuild(o.gameJson.dump(-1), o.profile, o.config); }
     catch (const std::exception& e) { die(e.what()); }
 }
 std::string releaseSizeVar(const Options& o) { return std::string(" -DNEMI_RELEASE_SIZE=") + (releaseSizeOn(o) ? "ON" : "OFF"); }
 std::string androidAbiFilters(const Options& o) {
-    try { return nemi::build::androidAbiFilters(o.gameJson, o.config); }
+    try { return nemi::fledge::androidAbiFilters(o.gameJson.dump(-1), o.config); }
     catch (const std::exception& e) { die(e.what()); }
 }
 // ARCore Maven version for --ar on Android (google-ar/arcore-android-sdk hello_ar_c uses the same one).
@@ -1452,7 +1413,7 @@ void buildAndroid(const Game& g, Options& o) {
         // not debug-overrides: a release APK is not debuggable). This is the risk the Studio warning names.
         const fs::path rel = proj / "app" / "src" / "release";
         copyFile(o.bridgeCa, rel / "res" / "raw" / "nemi_bridge_ca.pem");
-        writeText(rel / "res" / "xml" / "nemi_bridge_network.xml", nemi::build::bridgeNetworkSecurityXml(true));
+        writeText(rel / "res" / "xml" / "nemi_bridge_network.xml", nemi::fledge::bridgeNetworkSecurityXml(true));
         writeText(rel / "AndroidManifest.xml",
                   "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
                   "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
@@ -1464,7 +1425,7 @@ void buildAndroid(const Game& g, Options& o) {
         // part of release). debug-overrides apply only to debuggable builds; system CAs stay trusted.
         const fs::path dbg = proj / "app" / "src" / "debug";
         copyFile(o.bridgeCa, dbg / "res" / "raw" / "nemi_bridge_ca.pem");
-        writeText(dbg / "res" / "xml" / "nemi_bridge_network.xml", nemi::build::bridgeNetworkSecurityXml(false));
+        writeText(dbg / "res" / "xml" / "nemi_bridge_network.xml", nemi::fledge::bridgeNetworkSecurityXml(false));
         const fs::path manifest = dbg / "AndroidManifest.xml";
         std::string m = readText(manifest);
         const std::string tag = "<application>";
@@ -1574,16 +1535,15 @@ std::string webProtectVar(const Game& g, const Options& o, const fs::path& bdir)
 
 void buildWeb(const Game& g, Options& o) {
     // Resolve before touching generated output; always reset the cached mode.
-    std::string exceptionVars;
-    try { exceptionVars=nemi::build::webExceptionCmakeVars(o.gameJson); }
-    catch (const std::exception& e) { die(e.what()); }
-    info("Web C++ exceptions: "+exceptionVars.substr(exceptionVars.find('=')+1));
-    std::string warmupVars;
-    try { warmupVars=nemi::build::webShaderWarmupCmakeVars(o.gameJson,o.shaderWarmup); }
-    catch (const std::exception& e) { die(e.what()); }
-    info("Web shader warmup: "+warmupVars.substr(warmupVars.find('=')+1));
-    // WebGPU with WebGL2 fallback when the project ships a WGSL pack (tools/nemibuild/WebGraphics.h).
-    const nemi::build::WebGraphicsPlan webGraphics = nemi::build::webGraphicsPlan(o.gameJson, o.project);
+    const std::string game = o.gameJson.dump(-1);
+    std::string exceptions, warmup;
+    try {
+        exceptions = nemi::fledge::webExceptions(game);
+        warmup = nemi::fledge::webShaderWarmup(game, o.shaderWarmup);
+    } catch (const std::exception& e) { die(e.what()); }
+    info("Web C++ exceptions: " + exceptions);
+    info("Web shader warmup: " + warmup);
+    const auto webGraphics = nemi::fledge::webGraphicsPlan(game, o.project);
     info("Web graphics: " + webGraphics.note);
     fs::path emcmake = findEmcmake();
     fs::path out = o.out / "web", bdir = tempDir(o) / "build" / "web";
@@ -1594,7 +1554,7 @@ void buildWeb(const Game& g, Options& o) {
     std::string gen_ = findTool("ninja").empty() ? "" : " -G Ninja";
     nemi::build::PluginSet plugins = pluginsFor(o, "web");
     std::string pvar = " -DNEMI_PLUGINS_FILE=" + quote(nemi::build::writePluginsCMake(plugins, bdir / "gen"));
-    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + exceptionVars + warmupVars + packVar(o) + pvar + webProtectVar(g, o, bdir) + webGraphics.cmakeVars());
+    mustRun(quote(emcmake) + " cmake -S " + quote(o.engine) + " -B " + quote(bdir) + gen_ + cmakeVars(g, o, gameContent(o), {}) + " -DNEMI_WEB_EXCEPTIONS=" + exceptions + " -DNEMI_WEB_SHADER_WARMUP=" + warmup + packVar(o) + pvar + webProtectVar(g, o, bdir) + webGraphics.cmakeVars());
     step("Web: сборка");
     mustRun("cmake --build " + quote(bdir) + " --target nemi_client -j " + std::to_string(o.jobs));
     fs::create_directories(out);

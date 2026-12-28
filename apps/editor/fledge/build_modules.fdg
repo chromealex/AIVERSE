@@ -2,6 +2,7 @@
 // asks for, and the options of CMake for both. A part is left out only where the data proves that nothing uses it; what cannot be read
 // proves nothing, and the game says itself what is wrong with it.
 use game_data as data
+use game_rows as rows
 
 // Parts of the simulation and what is shown of it. A set of them has bit i for part i.
 const _PARTS = "traffic encounters commerce careers arsenal progression direct-control raid driving user-scripts computer-player actor-systems voxel-systems mapgen roads 2d-view"
@@ -25,159 +26,80 @@ const VIEW_2D = 32768
 // Those that are kept where data is missing or cannot be read. The other ones came earlier and have to be there in full.
 const UNKNOWN = PROGRESSION|DIRECT_CONTROL|RAID|DRIVING|USER_SCRIPTS|COMPUTER_PLAYER|ACTOR_SYSTEMS|VOXEL_SYSTEMS|ROADS|VIEW_2D
 
-// ---- a document without a tree: maps are large, and only a few of their values count
-
-struct _Doc {
-	text, plain: [u8]
-	rows: [data.TextSpot]
-}
-
-// The first row of a value.
-value struct _At { row: int } // -1: there is none
-
-fn _open(text: [u8]) -> _Doc? {
-	let d = _Doc { text: text, plain: array(len(text), 0), rows: array(data.most_rows(len(text)), data.TextSpot { kind: 0, from: 0, to: 0, count: 0 }) }
-	return data.scan(text, d.rows, d.plain)=="" ? d : none
-}
-
-fn _kind(d: _Doc, at: _At) -> int = at.row<0 ? data.NOTHING : d.rows[at.row].kind
-
-fn _is(d: _Doc, row: int, what: str) -> bool {
-	let x = d.rows[row]
-	if x.to-x.from!=len(what) { return false }
-	let from = x.count>0 ? d.plain : d.text
-	for i in 0..len(what) { if from[x.from+i]!=what[i] { return false } }
-	return true
-}
-
-// The row after a value.
-fn _after(d: _Doc, row: int) -> int {
-	let rows = d.rows
-	var at = row
-	var left = 1
-	while left>0 {
-		let x = rows[at]
-		at++
-		if x.kind==data.NAME { continue }
-		left--
-		if x.kind>=data.LIST { left += x.count }
-	}
-	return at
-}
-
-// The items of a list or the values of an object; `names` gets the row of each name.
-fn _items(d: _Doc, at: _At, kind: int, names: [int]) -> [_At] {
-	let out: [_At] = []
-	if _kind(d, at)!=kind { return out }
-	var row = at.row+1
-	for _ in 0..d.rows[at.row].count {
-		if kind==data.OBJECT {
-			push(names, row)
-			row++
-		}
-		push(out, _At { row: row })
-		row = _after(d, row)
-	}
-	return out
-}
-
-fn _list(d: _Doc, at: _At) -> [_At] = _items(d, at, data.LIST, [])
-
-// An object with the places of its values.
-struct _Object { doc: _Doc, names: [int], values: [_At] }
-
-fn _object(d: _Doc, at: _At) -> _Object {
-	let names: [int] = []
-	let values = _items(d, at, data.OBJECT, names)
-	return _Object { doc: d, names: names, values: values }
-}
-
-fn _get(o: _Object, name: str) -> _At {
-	for i in 0..len(o.names) {
-		if _is(o.doc, o.names[i], name) { return o.values[i] }
-	}
-	return _At { row: -1 }
-}
-
-// Something else than null.
-fn _any(o: _Object, name: str) -> bool = _kind(o.doc, _get(o, name))!=data.NOTHING
-
-fn _below(o: _Object, name: str) -> _Object = _object(o.doc, _get(o, name))
-
 // ---- what the data needs
 
-fn _scripts(d: _Doc, at: _At) -> bool {
-	if _kind(d, at)!=data.OBJECT { return true }
+fn _scripts(d: rows.Doc, at: rows.At) -> bool {
+	if rows.kind_of(d, at)!=data.OBJECT { return true }
 	let keys = ["scripts", "viewScripts", "$"+"scriptSources", "commands", "nativeModules", "fn", "scriptFn"]
-	let end = _after(d, at.row)
+	let end = rows.after(d, at.row)
 	for row in at.row+1..end {
 		let x = d.rows[row]
-		if x.kind==data.TEXT&&_is(d, row, "script") { return true }
+		if x.kind==data.TEXT&&rows.says(d, row, "script") { return true }
 		if x.kind==data.NAME {
 			let v = d.rows[row+1]
-			if v.kind!=data.NOTHING&&(v.kind<data.LIST||v.count>0)&&any(keys, k => _is(d, row, k)) { return true }
+			if v.kind!=data.NOTHING&&(v.kind<data.LIST||v.count>0)&&any(keys, k => rows.says(d, row, k)) { return true }
 		}
 	}
 	return false
 }
 
-fn _of_rules(d: _Doc, at: _At) -> int {
-	if _kind(d, at)!=data.OBJECT { return UNKNOWN }
-	let r = _object(d, at)
+fn _of_rules(d: rows.Doc, at: rows.At) -> int {
+	if rows.kind_of(d, at)!=data.OBJECT { return UNKNOWN }
+	let r = rows.object_of(d, at)
 	var out = 0
-	let traffic = _below(r, "traffic")
-	let enabled = _get(traffic, "enabled")
-	if _kind(d, _get(r, "traffic"))==data.OBJECT&&!(_kind(d, enabled)==data.TRUTH&&_is(d, enabled.row, "false")) { out |= TRAFFIC }
-	if _kind(d, _get(r, "encounters"))==data.OBJECT { out |= ENCOUNTERS }
-	if _kind(d, _get(r, "commerce"))==data.OBJECT { out |= COMMERCE }
-	if _kind(d, _get(r, "careers"))==data.OBJECT { out |= CAREERS }
-	if _kind(d, _get(r, "arsenal"))==data.OBJECT { out |= ARSENAL }
-	if _any(r, "progression") { out |= PROGRESSION }
-	if _any(r, "directControl")||_any(r, "topDown") { out |= DIRECT_CONTROL }
-	if _any(r, "raid") { out |= RAID }
-	if _any(r, "driving")||_any(r, "traffic")||_any(r, "race") { out |= DRIVING }
-	if _any(r, "voxelGame") { out |= VOXEL_SYSTEMS }
+	let traffic = rows.below(r, "traffic")
+	let enabled = rows.get(traffic, "enabled")
+	if rows.kind_of(d, rows.get(r, "traffic"))==data.OBJECT&&!(rows.kind_of(d, enabled)==data.TRUTH&&rows.says(d, enabled.row, "false")) { out |= TRAFFIC }
+	if rows.kind_of(d, rows.get(r, "encounters"))==data.OBJECT { out |= ENCOUNTERS }
+	if rows.kind_of(d, rows.get(r, "commerce"))==data.OBJECT { out |= COMMERCE }
+	if rows.kind_of(d, rows.get(r, "careers"))==data.OBJECT { out |= CAREERS }
+	if rows.kind_of(d, rows.get(r, "arsenal"))==data.OBJECT { out |= ARSENAL }
+	if rows.any_of(r, "progression") { out |= PROGRESSION }
+	if rows.any_of(r, "directControl")||rows.any_of(r, "topDown") { out |= DIRECT_CONTROL }
+	if rows.any_of(r, "raid") { out |= RAID }
+	if rows.any_of(r, "driving")||rows.any_of(r, "traffic")||rows.any_of(r, "race") { out |= DRIVING }
+	if rows.any_of(r, "voxelGame") { out |= VOXEL_SYSTEMS }
 	if _scripts(d, at) { out |= USER_SCRIPTS }
-	let types = _get(r, "types")
-	if _kind(d, types)!=data.NOTHING&&_kind(d, types)!=data.OBJECT { out |= VIEW_2D }
-	for x in _object(d, types).values {
-		let t = _object(d, x)
-		if _any(t, "sprite")||_any(_below(t, "view"), "sprite") { out |= VIEW_2D }
+	let types = rows.get(r, "types")
+	if rows.kind_of(d, types)!=data.NOTHING&&rows.kind_of(d, types)!=data.OBJECT { out |= VIEW_2D }
+	for x in rows.object_of(d, types).values {
+		let t = rows.object_of(d, x)
+		if rows.any_of(t, "sprite")||rows.any_of(rows.below(t, "view"), "sprite") { out |= VIEW_2D }
 	}
 	return out
 }
 
 fn rules_need(text: [u8]) -> int {
-	if let d = _open(text) { return _of_rules(d, _At { row: 0 }) }
+	if let d = rows.open(text) { return _of_rules(d, rows.At { row: 0 }) }
 	return UNKNOWN
 }
 
 // A map and the rules that it changes.
 fn map_needs(text: [u8]) -> int {
-	let d = _open(text)
+	let d = rows.open(text)
 	if let d = d {
-		let at = _At { row: 0 }
+		let at = rows.At { row: 0 }
 		let every = RAID|DRIVING|USER_SCRIPTS|COMPUTER_PLAYER|ACTOR_SYSTEMS|ROADS|VIEW_2D
-		if _kind(d, at)!=data.OBJECT { return UNKNOWN|every }
-		let m = _object(d, at)
-		let rules = _get(m, "rules")
-		var out = _kind(d, rules)==data.NOTHING ? 0 : _of_rules(d, rules)
+		if rows.kind_of(d, at)!=data.OBJECT { return UNKNOWN|every }
+		let m = rows.object_of(d, at)
+		let rules = rows.get(m, "rules")
+		var out = rows.kind_of(d, rules)==data.NOTHING ? 0 : _of_rules(d, rules)
 		// What a generator makes can need any of these.
-		let bodies = map(_list(d, _get(_below(m, "world"), "bodies")), x => _get(_object(d, x), "generate"))
-		if _any(m, "generate")||any(bodies, x => _kind(d, x)!=data.NOTHING) { out |= every&~USER_SCRIPTS }
-		if _kind(d, _get(m, "generate"))==data.OBJECT||any(bodies, x => _kind(d, x)==data.OBJECT) { out |= MAPGEN }
-		if _any(m, "raid") { out |= RAID }
-		if _any(m, "driving")||_any(m, "traffic")||_get(m, "race").row>=0 { out |= DRIVING }
-		if _any(m, "colliders")||_any(m, "spawns") { out |= ACTOR_SYSTEMS }
-		if _any(m, "roadNetwork") { out |= ROADS }
-		if _any(m, "tiles") { out |= VIEW_2D }
+		let bodies = map(rows.list_of(d, rows.get(rows.below(m, "world"), "bodies")), x => rows.get(rows.object_of(d, x), "generate"))
+		if rows.any_of(m, "generate")||any(bodies, x => rows.kind_of(d, x)!=data.NOTHING) { out |= every&~USER_SCRIPTS }
+		if rows.kind_of(d, rows.get(m, "generate"))==data.OBJECT||any(bodies, x => rows.kind_of(d, x)==data.OBJECT) { out |= MAPGEN }
+		if rows.any_of(m, "raid") { out |= RAID }
+		if rows.any_of(m, "driving")||rows.any_of(m, "traffic")||rows.get(m, "race").row>=0 { out |= DRIVING }
+		if rows.any_of(m, "colliders")||rows.any_of(m, "spawns") { out |= ACTOR_SYSTEMS }
+		if rows.any_of(m, "roadNetwork") { out |= ROADS }
+		if rows.any_of(m, "tiles") { out |= VIEW_2D }
 		if _scripts(d, at) { out |= USER_SCRIPTS }
 		// Only a list of players that names none of the computer proves that there is none.
-		let players = _list(d, _get(m, "players"))
+		let players = rows.list_of(d, rows.get(m, "players"))
 		if len(players)==0 { out |= COMPUTER_PLAYER }
 		for p in players {
-			let who = _get(_object(d, p), "controller")
-			if _kind(d, who)!=data.TEXT||!_is(d, who.row, "human")&&!_is(d, who.row, "empty") { out |= COMPUTER_PLAYER }
+			let who = rows.get(rows.object_of(d, p), "controller")
+			if rows.kind_of(d, who)!=data.TEXT||!rows.says(d, who.row, "human")&&!rows.says(d, who.row, "empty") { out |= COMPUTER_PLAYER }
 		}
 		return out
 	}
@@ -186,9 +108,9 @@ fn map_needs(text: [u8]) -> int {
 
 // Whether a document has an "fx" with something in it.
 fn names_fx(text: [u8]) -> bool {
-	if let d = _open(text) {
-		for row in 0.._after(d, 0) {
-			if d.rows[row].kind==data.NAME&&_is(d, row, "fx") {
+	if let d = rows.open(text) {
+		for row in 0..rows.after(d, 0) {
+			if d.rows[row].kind==data.NAME&&rows.says(d, row, "fx") {
 				let v = d.rows[row+1]
 				if v.kind==data.TEXT||v.kind>=data.LIST&&v.count>0 { return true }
 			}

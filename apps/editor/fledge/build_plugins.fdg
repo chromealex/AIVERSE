@@ -2,6 +2,7 @@
 // tools/nemibuild finds and copies the files. A plugin with an entry for the platform is a `Plugin`; the texts of its entries may
 // have ${key}, a value of its settings.
 use game_data as data
+use globs
 
 struct Plugin {
 	name: str
@@ -228,32 +229,6 @@ fn notices(b: Build) -> Notices! {
 	return out
 }
 
-// Whether the name of a file is as a pattern with any number of `*`.
-fn fits(name, pattern: str) -> bool {
-	var i = 0
-	var k = 0
-	var star = -1
-	var again = 0
-	while i<len(name) {
-		if k<len(pattern)&&pattern[k]=='*' {
-			star = k
-			again = i
-			k++
-		} else if k<len(pattern)&&pattern[k]==name[i] {
-			i++
-			k++
-		} else if star>=0 {
-			again++
-			i = again
-			k = star+1
-		} else {
-			return false
-		}
-	}
-	while k<len(pattern)&&pattern[k]=='*' { k++ }
-	return k==len(pattern)
-}
-
 // ---- CMake and Info.plist
 
 // `marks`: the letters that get a backslash.
@@ -447,7 +422,7 @@ test "keys in texts" {
 }
 
 test "names, keys and pages" {
-	assert fits("Ads.mm", "*.m*")&&!fits("Ads.h", "*.m*")&&fits("a.b.cpp", "a*.cpp")&&!fits("a", "")&&fits("", "*")
+	assert globs.matches("*.m*", "Ads.mm")&&!globs.matches("*.m*", "Ads.h")&&globs.matches("a*.cpp", "a.b.cpp")&&!globs.matches("", "a")&&globs.matches("*", "")
 	assert _first_key(" <key>A</key><true/>")=="A"&&_first_key("<true/>")==""&&_first_key("<key></key>")==""
 	assert (with_tags("<meta a><meta name=\"aiverse-plugin-scripts\"><b>", "X")??"")=="<meta a><meta name=\"aiverse-plugin-scripts\">X<b>"
 	if let _ = with_tags("<meta a>", "X") { assert false }
