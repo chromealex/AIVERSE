@@ -1290,7 +1290,7 @@ inline Kernel damage() {
 }
 
 inline Kernel begin() {
-    return {joined(kMetal, {0, 1, 6}),
+    return {joined(kMetal, {0, 1, 4, 6}),
             joined(kGlsl, {0, 9, 10, 11, 12, 4, 7, 13}), 4};
 }
 

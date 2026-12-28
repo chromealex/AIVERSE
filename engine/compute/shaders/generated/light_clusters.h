@@ -29,6 +29,37 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool reaches(float3 low, float3 high, Light l) {
+    float radius = l.ball.w;
+    float scale = radius;
+    float far = 0.0f;
+    for (int k = 0, k_end1 = 3; k < k_end1; k++) {
+        float c = l.ball[k];
+        float d = min(max(c, low[k]), high[k]) - c;
+        far += d * d;
+        scale += abs(c);
+    }
+    float r = radius + 1e-5f * scale;
+    if (far > r * r) {
+        return false;
+    }
+    if (l.cone.y == 0.0f) {
+        return true;
+    }
+    float3 v = (low + high) * 0.5f - l.apex.xyz;
+    float3 e = (high - low) * 0.5f;
+    float size_ = sqrt(e.x * e.x + e.y * e.y + e.z * e.z);
+    float3 a = l.axis.xyz;
+    float along = v.x * a.x + v.y * a.y + v.z * a.z;
+    float cx = v.y * a.z - v.z * a.y;
+    float cy = v.z * a.x - v.x * a.z;
+    float cz = v.x * a.y - v.y * a.x;
+    float across = sqrt(cx * cx + cy * cy + cz * cz);
+    float margin = 1e-5f * (abs(v.x) + abs(v.y) + abs(v.z) + size_ + l.apex.w);
+    return ((!(along > l.apex.w + size_ + margin)) && (!(along < (-(size_ + margin))))) && (!(l.axis.w * across - along * l.cone.x > size_ + margin));
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Box* boxes [[buffer(0)]], const device Light* lights [[buffer(1)]], device uint* counts [[buffer(2)]], device uint* lists [[buffer(3)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -230,7 +261,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel assign() {
-    return {joined(kMetal, {0, 1, 2, 3, 4}),
+    return {joined(kMetal, {0, 1, 2, 3, 4, 5}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7}), 4};
 }
 

@@ -31,6 +31,11 @@ NEMI_MSL_SOURCE(R"(struct Frame {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint bit(uint room) {
+    return uint(1) << (room & 31u);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Eye* eyes [[buffer(0)]], const device uint2* ranges [[buffer(1)]], const device uint4* links [[buffer(2)]], const device float4* corners [[buffer(3)]], device uint* rows [[buffer(4)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -650,7 +655,7 @@ R"(                    middle = (_e556 + (_e559 / vec3(float(_e560))));
 )")};
 
 inline Kernel seen() {
-    return {joined(kMetal, {0, 1, 2, 3, 4}),
+    return {joined(kMetal, {0, 1, 2, 3, 4, 5}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8}), 5};
 }
 

@@ -4,8 +4,8 @@
 #include "engine/render/PrismaGraphResourcePool.h"
 #include "engine/render/PrismaRhiExecutor.h"
 #include "engine/render/PrismaCompositeTextureLayout.h"
-#include "engine/render/Renderer3DMotionShaders.h"
-#include "engine/render/Renderer3DReactiveShaders.h"
+#include "engine/render/shaders/generated/object_cover.h"
+#include "engine/render/shaders/generated/object_motion.h"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -440,45 +440,16 @@ void bloomChainGraphContract() {
 }
 }
 
-// Stage 66 compiler-backed GPU-free contract: the four reactive-only vertex
-// permutations must be constructible from current motion shader sources.
-// This is NOT a GLSL/MSL compiler or actual GPU visual test.
-void reactiveShaderVariantContract() {
+// The joints of a vertex are whole numbers, and Metal reads such a vertex format as them only. ssr_shader_compile compiles the programs.
+void posedMotionContract() {
     using namespace nemi::render;
-    for (const bool baked : {false, true}) {
-        const char* glslSource = baked ? motion_shaders::kBakedVS :
-                                        motion_shaders::kDeformedVS;
-        const char* mslSource = baked ? motion_shaders::kBakedMSL :
-                                       motion_shaders::kDeformedMSL;
-        const std::string glsl = reactive_shaders::animatedVertexGlsl(glslSource,baked);
-        const std::string msl = reactive_shaders::animatedMsl(mslSource,baked);
-        check(!glsl.empty(), baked ? "baked reactive GLSL source generated" :
-                                     "skinned reactive GLSL source generated");
-        check(!msl.empty(), baked ? "baked reactive MSL source generated" :
-                                   "skinned reactive MSL source generated");
-        check(glsl.find("v_reactiveObjectPos=reactivePose.xyz;") != std::string::npos &&
-              glsl.find("v_reactiveUv=a_uv;") != std::string::npos &&
-              glsl.find("v_reactiveAlpha=a_col.a;") != std::string::npos,
-              "reactive GLSL carries current-deformed position, UV and alpha");
-        check(msl.find("o.objectPos=reactivePose.xyz;") != std::string::npos &&
-              msl.find("o.uv=in.uv;o.alpha=in.col.a;") != std::string::npos,
-              "reactive MSL carries current-deformed position, UV and alpha");
-        check(glsl.find("v_prevClip=previousMvp*") != std::string::npos &&
-              msl.find("o.previous=u.previousMvp*") != std::string::npos,
-              "reactive-only generators retain motion source ABI");
+    for (const std::string metal : {object_motion::posed::kMetal, object_motion::clip::kMetal,
+                                    object_cover::posed::kMetal, object_cover::clip::kMetal}) {
+        check(metal.find("uchar4 joints [[attribute(5)]]") != std::string::npos,
+              "joints are bytes in the Metal text");
+        check(metal.find("float4(in_.joints)") != std::string::npos,
+              "joints become numbers of the shader");
     }
-    const std::string fs = reactive_shaders::kAnimatedFS;
-    check(fs.find("reactiveAnimNoise3(v_reactiveObjectPos*7.0)") != std::string::npos,
-          "animated reactive shader includes deformed-space dissolve");
-    check(fs.find("reactiveReveal.w>0.0") != std::string::npos,
-          "animated reactive shader contains Actor Reveal aperture");
-    check(fs.find("alpha<reactiveMaskInfo.z") != std::string::npos,
-          "animated reactive shader honors material alpha cutoff");
-
-    check(reactive_shaders::animatedVertexGlsl("void main() {}",false).empty(),
-          "unknown GLSL source anchor rejected safely");
-    check(reactive_shaders::animatedMsl("invalid shader",true).empty(),
-          "unknown Metal source anchor rejected safely");
 }
 
 void compositeTextureLayoutContract() {
@@ -508,7 +479,7 @@ int main() {
     fxaaGraphContract();
     bloomPrefilterGraphContract();
     bloomChainGraphContract();
-    reactiveShaderVariantContract();
+    posedMotionContract();
     compositeTextureLayoutContract();
     std::printf("PRISMA RenderGraph: %d failures\n",errors);
     return errors ? 1 : 0;

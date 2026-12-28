@@ -31,6 +31,12 @@ NEMI_MSL_SOURCE(R"(struct MorphParams {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float3 direction(float3 v, bool wanted) {
+    float square = dot(v, v);
+    return select(v, v / sqrt(max(square, 1e-30f)), wanted && (square > 1e-30f));
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Point* base [[buffer(0)]], const device Change* changes [[buffer(1)]], const device uint* offsets [[buffer(2)]], const device uint2* links [[buffer(3)]], const device float* weights [[buffer(4)]], device Point* moved [[buffer(5)]], constant MorphParams& params [[buffer(8)]]) {
     uint v = id.x;
@@ -62,6 +68,13 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Point* ba
 NEMI_MSL_SOURCE(R"(struct PackParams {
     uint4 count;
 };
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) void put_buf0(device uint* packed, uint at, float4 v) {
+    packed[at] = as_type<uint>(v.x);
+    packed[at + 1u] = as_type<uint>(v.y);
+    packed[at + 2u] = as_type<uint>(v.z);
+}
 
 )"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
@@ -103,13 +116,6 @@ NEMI_MSL_SOURCE(R"(struct SculptParams {
     uint4 count;
     float4x4 world;
 };
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) void put_buf0(device uint* packed, uint at, float4 v) {
-    packed[at] = as_type<uint>(v.x);
-    packed[at + 1u] = as_type<uint>(v.y);
-    packed[at + 2u] = as_type<uint>(v.z);
-}
 
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Placed placed_buf1(const device uint* source, const device Skin* skins, const device Rows* joints, uint vertex_, uint4 count, float4x4 world) {
@@ -569,22 +575,22 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel morph() {
-    return {joined(kMetal, {0, 1, 2, 3, 4}),
+    return {joined(kMetal, {0, 1, 2, 3, 4, 5}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}), 6};
 }
 
 inline Kernel packVertices() {
-    return {joined(kMetal, {0, 1, 5, 6}),
+    return {joined(kMetal, {0, 1, 6, 7, 8}),
             joined(kGlsl, {0, 10, 11, 12, 13, 14, 15}), 3};
 }
 
 inline Kernel sculptCorners() {
-    return {joined(kMetal, {0, 7, 8, 9, 10, 11, 12, 13}),
+    return {joined(kMetal, {0, 9, 10, 11, 12, 7, 13, 14}),
             joined(kGlsl, {0, 16, 17, 18, 19, 20, 21, 22, 23, 24}), 5};
 }
 
 inline Kernel sculptMaskedCorners() {
-    return {joined(kMetal, {0, 7, 8, 9, 10, 11, 12, 14}),
+    return {joined(kMetal, {0, 9, 10, 11, 12, 7, 13, 15}),
             joined(kGlsl, {0, 16, 17, 18, 19, 20, 25, 21, 26, 27, 28}), 6};
 }
 

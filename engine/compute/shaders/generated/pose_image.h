@@ -19,6 +19,14 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float channel_buf0(const device uint* picture, uint4 size_, int x, int y, int c) {
+    if ((((x < 0) || (y < 0)) || (x >= int(size_.z))) || (y >= int(size_.w))) {
+        return 0.0f;
+    }
+    return float((picture[(uint(y) * size_.z) + uint(x)] >> (8u * uint(c))) & 255u);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* picture [[buffer(0)]], device float* out [[buffer(1)]], constant Params& params [[buffer(8)]]) {
     if (id.x >= params.info.w) {
@@ -65,6 +73,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* pic
         }
         out[((uint(c) * size_.x) * size_.y) + t] = (high + (low - high) * ay - mean) / deviation;
     }
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float nudge(float d) {
+    return 0.25f * sign(d);
 }
 
 )"),
@@ -453,17 +466,17 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel crop() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5}), 2};
 }
 
 inline Kernel peaks() {
-    return {joined(kMetal, {0, 1, 3}),
+    return {joined(kMetal, {0, 1, 4, 5}),
             joined(kGlsl, {0, 6, 7, 3, 8, 9}), 2};
 }
 
 inline Kernel lines() {
-    return {joined(kMetal, {0, 1, 4, 5, 6}),
+    return {joined(kMetal, {0, 1, 6, 7, 8}),
             joined(kGlsl, {0, 10, 11, 12, 3, 13, 14, 15}), 3};
 }
 

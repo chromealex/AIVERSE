@@ -153,31 +153,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Motion& u [[
     return float4(velocity, 0.0f, 1.0f);
 }
 
-inline __attribute__((always_inline)) float metric(float d, float4 info) {
-    if (info.w < 0.5f) {
-        return d;
-    }
-    float near_plane = info.x;
-    float far_plane = info.y;
-    if (info.z > 0.5f) {
-        return mix(near_plane, far_plane, d);
-    }
-    float denominator = max(far_plane - d * (far_plane - near_plane), 0.0001f);
-    return near_plane * far_plane / denominator;
-}
-
-inline __attribute__((always_inline)) float luma(float3 c) {
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
-inline __attribute__((always_inline)) float3 compressed(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    return c / (1.0f + luma(c));
-}
-
-inline __attribute__((always_inline)) float3 expanded(float3 c) {
-    return c / max(1.0f - luma(c), 0.0001f);
-}
 )");
 
 } // namespace motion_vectors
@@ -458,18 +433,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Shutter& u [
     return float4(mix(sharp, blurred, strength), center_color.w);
 }
 
-inline __attribute__((always_inline)) float luma(float3 c) {
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
-inline __attribute__((always_inline)) float3 compressed(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    return c / (1.0f + luma(c));
-}
-
-inline __attribute__((always_inline)) float3 expanded(float3 c) {
-    return c / max(1.0f - luma(c), 0.0001f);
-}
 )");
 
 } // namespace motion_blur
@@ -806,19 +769,6 @@ vertex S1_Corner vs_main(screen_vertex_in in_ [[stage_in]]) {
 
 inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
     return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
-}
-
-inline __attribute__((always_inline)) float metric(float d, float4 info) {
-    if (info.w < 0.5f) {
-        return d;
-    }
-    float near_plane = info.x;
-    float far_plane = info.y;
-    if (info.z > 0.5f) {
-        return mix(near_plane, far_plane, d);
-    }
-    float denominator = max(far_plane - d * (far_plane - near_plane), 0.0001f);
-    return near_plane * far_plane / denominator;
 }
 
 inline __attribute__((always_inline)) float luma(float3 c) {

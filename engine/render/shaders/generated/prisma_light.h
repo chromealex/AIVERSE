@@ -254,41 +254,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant View& u [[bu
     return float4(center.xyz + indirect * tint * (2.0f / 16.0f), center.w);
 }
 
-inline __attribute__((always_inline)) float luma(float3 c) {
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
-inline __attribute__((always_inline)) float3 compressed(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    return c / (1.0f + luma(c));
-}
-
-inline __attribute__((always_inline)) float kernel_(float way) {
-    float x = abs(way);
-    return select((((-0.5f) * x + 2.5f) * x - 4.0f) * x + 2.0f, (1.5f * x - 2.5f) * x * x + 1.0f, x < 1.0f);
-}
-
-inline __attribute__((always_inline)) float3 expanded(float3 c) {
-    return c / max(1.0f - luma(c), 0.0001f);
-}
-
-inline __attribute__((always_inline)) float sun_depth(texture2d<float> sun_map, float2 uv) {
-    int2 all_ = int2(int(sun_map.get_width()), int(sun_map.get_height()));
-    return sun_map.read(uint2(clamp(int2(int2(floor(uv * float2(float2(all_))))), int2(0), all_ - 1))).x;
-}
-
-inline __attribute__((always_inline)) float compared(texture2d<float> sun_map, float2 uv, float depth) {
-    float2 all_ = float2(float2(int2(int(sun_map.get_width()), int(sun_map.get_height()))));
-    float2 p = uv * all_ - 0.5f;
-    float2 f = fract(p);
-    float2 base = (floor(p) + 0.5f) / all_;
-    float2 t = 1.0f / all_;
-    return mix(mix(step(depth, sun_depth(sun_map, base)), step(depth, sun_depth(sun_map, base + float2(t.x, 0.0f))), f.x), mix(step(depth, sun_depth(sun_map, base + float2(0.0f, t.y))), step(depth, sun_depth(sun_map, base + t)), f.x), f.y);
-}
-
-inline __attribute__((always_inline)) float sun_compare(texture2d<float> sun_map, float2 uv, float depth) {
-    return compared(sun_map, uv, depth);
-}
 )");
 
 } // namespace bounce
@@ -686,23 +651,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant View& u [[bu
     return float4(expanded(mix(now, old, weight)), distance_);
 }
 
-inline __attribute__((always_inline)) float sun_depth(texture2d<float> sun_map, float2 uv) {
-    int2 all_ = int2(int(sun_map.get_width()), int(sun_map.get_height()));
-    return sun_map.read(uint2(clamp(int2(int2(floor(uv * float2(float2(all_))))), int2(0), all_ - 1))).x;
-}
-
-inline __attribute__((always_inline)) float compared(texture2d<float> sun_map, float2 uv, float depth) {
-    float2 all_ = float2(float2(int2(int(sun_map.get_width()), int(sun_map.get_height()))));
-    float2 p = uv * all_ - 0.5f;
-    float2 f = fract(p);
-    float2 base = (floor(p) + 0.5f) / all_;
-    float2 t = 1.0f / all_;
-    return mix(mix(step(depth, sun_depth(sun_map, base)), step(depth, sun_depth(sun_map, base + float2(t.x, 0.0f))), f.x), mix(step(depth, sun_depth(sun_map, base + float2(0.0f, t.y))), step(depth, sun_depth(sun_map, base + t)), f.x), f.y);
-}
-
-inline __attribute__((always_inline)) float sun_compare(texture2d<float> sun_map, float2 uv, float depth) {
-    return compared(sun_map, uv, depth);
-}
 )");
 
 } // namespace temporal
@@ -903,24 +851,6 @@ inline __attribute__((always_inline)) float4 place(float2 at, float d, View u) {
     return u.from_clip * float4(at * 2.0f - 1.0f, d * u.px.w + (1.0f - u.px.w), 1.0f);
 }
 
-inline __attribute__((always_inline)) float luma(float3 c) {
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
-inline __attribute__((always_inline)) float3 compressed(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    return c / (1.0f + luma(c));
-}
-
-inline __attribute__((always_inline)) float kernel_(float way) {
-    float x = abs(way);
-    return select((((-0.5f) * x + 2.5f) * x - 4.0f) * x + 2.0f, (1.5f * x - 2.5f) * x * x + 1.0f, x < 1.0f);
-}
-
-inline __attribute__((always_inline)) float3 expanded(float3 c) {
-    return c / max(1.0f - luma(c), 0.0001f);
-}
-
 inline __attribute__((always_inline)) float sun_depth(texture2d<float> sun_map, float2 uv) {
     int2 all_ = int2(int(sun_map.get_width()), int(sun_map.get_height()));
     return sun_map.read(uint2(clamp(int2(int2(floor(uv * float2(float2(all_))))), int2(0), all_ - 1))).x;
@@ -1080,49 +1010,10 @@ inline __attribute__((always_inline)) float4 seen(texture2d<float> picture, samp
     return picture.sample(picture_sampler, turned(at, flip), level(0.0f));
 }
 
-inline __attribute__((always_inline)) float4 place(float2 at, float d, View u) {
-    return u.from_clip * float4(at * 2.0f - 1.0f, d * u.px.w + (1.0f - u.px.w), 1.0f);
-}
-
-inline __attribute__((always_inline)) float luma(float3 c) {
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
-inline __attribute__((always_inline)) float3 compressed(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    return c / (1.0f + luma(c));
-}
-
-inline __attribute__((always_inline)) float kernel_(float way) {
-    float x = abs(way);
-    return select((((-0.5f) * x + 2.5f) * x - 4.0f) * x + 2.0f, (1.5f * x - 2.5f) * x * x + 1.0f, x < 1.0f);
-}
-
-inline __attribute__((always_inline)) float3 expanded(float3 c) {
-    return c / max(1.0f - luma(c), 0.0001f);
-}
-
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant View& u [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler picture_sampler [[sampler(0)]]) {
     return float4(seen(picture, picture_sampler, corner_var.at, u.px.z).xyz, 1.0f);
 }
 
-inline __attribute__((always_inline)) float sun_depth(texture2d<float> sun_map, float2 uv) {
-    int2 all_ = int2(int(sun_map.get_width()), int(sun_map.get_height()));
-    return sun_map.read(uint2(clamp(int2(int2(floor(uv * float2(float2(all_))))), int2(0), all_ - 1))).x;
-}
-
-inline __attribute__((always_inline)) float compared(texture2d<float> sun_map, float2 uv, float depth) {
-    float2 all_ = float2(float2(int2(int(sun_map.get_width()), int(sun_map.get_height()))));
-    float2 p = uv * all_ - 0.5f;
-    float2 f = fract(p);
-    float2 base = (floor(p) + 0.5f) / all_;
-    float2 t = 1.0f / all_;
-    return mix(mix(step(depth, sun_depth(sun_map, base)), step(depth, sun_depth(sun_map, base + float2(t.x, 0.0f))), f.x), mix(step(depth, sun_depth(sun_map, base + float2(0.0f, t.y))), step(depth, sun_depth(sun_map, base + t)), f.x), f.y);
-}
-
-inline __attribute__((always_inline)) float sun_compare(texture2d<float> sun_map, float2 uv, float depth) {
-    return compared(sun_map, uv, depth);
-}
 )");
 
 } // namespace history_copy
@@ -1228,49 +1119,10 @@ inline __attribute__((always_inline)) float4 seen(texture2d<float> picture, samp
     return picture.sample(picture_sampler, turned(at, flip), level(0.0f));
 }
 
-inline __attribute__((always_inline)) float4 place(float2 at, float d, View u) {
-    return u.from_clip * float4(at * 2.0f - 1.0f, d * u.px.w + (1.0f - u.px.w), 1.0f);
-}
-
-inline __attribute__((always_inline)) float luma(float3 c) {
-    return dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-}
-
-inline __attribute__((always_inline)) float3 compressed(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    return c / (1.0f + luma(c));
-}
-
-inline __attribute__((always_inline)) float kernel_(float way) {
-    float x = abs(way);
-    return select((((-0.5f) * x + 2.5f) * x - 4.0f) * x + 2.0f, (1.5f * x - 2.5f) * x * x + 1.0f, x < 1.0f);
-}
-
-inline __attribute__((always_inline)) float3 expanded(float3 c) {
-    return c / max(1.0f - luma(c), 0.0001f);
-}
-
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant View& u [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler picture_sampler [[sampler(0)]]) {
     return seen(picture, picture_sampler, corner_var.at, u.px.z);
 }
 
-inline __attribute__((always_inline)) float sun_depth(texture2d<float> sun_map, float2 uv) {
-    int2 all_ = int2(int(sun_map.get_width()), int(sun_map.get_height()));
-    return sun_map.read(uint2(clamp(int2(int2(floor(uv * float2(float2(all_))))), int2(0), all_ - 1))).x;
-}
-
-inline __attribute__((always_inline)) float compared(texture2d<float> sun_map, float2 uv, float depth) {
-    float2 all_ = float2(float2(int2(int(sun_map.get_width()), int(sun_map.get_height()))));
-    float2 p = uv * all_ - 0.5f;
-    float2 f = fract(p);
-    float2 base = (floor(p) + 0.5f) / all_;
-    float2 t = 1.0f / all_;
-    return mix(mix(step(depth, sun_depth(sun_map, base)), step(depth, sun_depth(sun_map, base + float2(t.x, 0.0f))), f.x), mix(step(depth, sun_depth(sun_map, base + float2(0.0f, t.y))), step(depth, sun_depth(sun_map, base + t)), f.x), f.y);
-}
-
-inline __attribute__((always_inline)) float sun_compare(texture2d<float> sun_map, float2 uv, float depth) {
-    return compared(sun_map, uv, depth);
-}
 )");
 
 } // namespace picture_copy

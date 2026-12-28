@@ -10,6 +10,8 @@
 #include "engine/render/Shaders.h"
 #include "engine/render/shaders/generated/prisma_composite.h"
 #include "engine/render/shaders/generated/prisma_motion.h"
+#include "engine/render/shaders/generated/object_cover.h"
+#include "engine/render/shaders/generated/object_motion.h"
 #include "engine/render/shaders/generated/prisma_rays.h"
 #include "engine/render/shaders/generated/probe_filter.h"
 #include <glslang/Public/ResourceLimits.h>
@@ -122,6 +124,16 @@ int main() {
     check("PRISMA screenSpaceReflections", prisma_rays::reflections::kVertex, prisma_rays::reflections::kFragment);
     // PRISMA temporal resolve: jitter-aware history confidence.
     check("PRISMA temporalResolve", prisma_motion::temporal::kVertex, prisma_motion::temporal::kFragment);
+    // Velocity and reactive coverage of moving models.
+    check("motion rigid", object_motion::rigid::kVertex, object_motion::rigid::kFragment);
+    check("motion group", object_motion::group::kVertex, object_motion::group::kFragment);
+    check("motion posed", object_motion::posed::kVertex, object_motion::posed::kFragment);
+    check("motion clip", object_motion::clip::kVertex, object_motion::clip::kFragment);
+    check("motion masked", object_motion::masked::kVertex, object_motion::masked::kFragment);
+    check("cover plain", object_cover::plain::kVertex, object_cover::plain::kFragment);
+    check("cover cutout", object_cover::cutout::kVertex, object_cover::cutout::kFragment);
+    check("cover posed", object_cover::posed::kVertex, object_cover::posed::kFragment);
+    check("cover clip", object_cover::clip::kVertex, object_cover::clip::kFragment);
     // PRISMA composite: every switch alone, all of them together, and a shader graph in its place.
     std::string all;
     const auto composite = [](std::string text, const std::string& graph) {

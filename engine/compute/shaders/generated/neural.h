@@ -1226,6 +1226,14 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float* ke
 }
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint mixed(uint a) {
+    uint x = a;
+    x = (x ^ (x >> 16)) * 2146121005u;
+    x = (x ^ (x >> 15)) * 2221713035u;
+    return x ^ (x >> 16);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], device float* work [[buffer(0)]], constant Params& params [[buffer(8)]]) {
     uint e = id.x + params.step_.z;
@@ -3867,12 +3875,12 @@ inline Kernel pool() {
 }
 
 inline Kernel measureRows() {
-    return {joined(kMetal, {0, 1, 23}),
+    return {joined(kMetal, {0, 1, 14, 23}),
             joined(kGlsl, {0, 1, 2, 3, 29, 30}), 2};
 }
 
 inline Kernel scaleRows() {
-    return {joined(kMetal, {0, 1, 24}),
+    return {joined(kMetal, {0, 1, 14, 24}),
             joined(kGlsl, {0, 1, 2, 3, 31, 32}), 2};
 }
 
@@ -3942,7 +3950,7 @@ inline Kernel scatterRows() {
 }
 
 inline Kernel runningSum() {
-    return {joined(kMetal, {0, 1, 54}),
+    return {joined(kMetal, {0, 1, 14, 54}),
             joined(kGlsl, {0, 1, 2, 3, 75, 76}), 2};
 }
 
@@ -3952,7 +3960,7 @@ inline Kernel placesNotZero() {
 }
 
 inline Kernel noise() {
-    return {joined(kMetal, {0, 1, 56}),
+    return {joined(kMetal, {0, 1, 56, 57}),
             joined(kGlsl, {0, 79, 3, 80, 81}), 1};
 }
 

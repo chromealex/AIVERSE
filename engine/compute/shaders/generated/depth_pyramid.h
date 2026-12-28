@@ -21,6 +21,20 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint lane(uint4 v, uint i) {
+    if (i == 0u) {
+        return v.x;
+    }
+    if (i == 1u) {
+        return v.y;
+    }
+    if (i == 2u) {
+        return v.z;
+    }
+    return v.w;
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float* depth [[buffer(0)]], device float* pyramid [[buffer(1)]], constant Params& params [[buffer(8)]]) {
     uint l = params.level_.x;
@@ -142,20 +156,6 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S2_Cover cover(float4x4
         l = l + 1u;
     }
     return S2_Cover{uint2(x0, y0), uint2(x1, y1), l, nearest, ((x1 - x0) <= steps.most) && ((y1 - y0) <= steps.most)};
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint lane(uint4 v, uint i) {
-    if (i == 0u) {
-        return v.x;
-    }
-    if (i == 1u) {
-        return v.y;
-    }
-    if (i == 2u) {
-        return v.z;
-    }
-    return v.w;
 }
 
 )"),
@@ -643,12 +643,12 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel build() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5}), 2};
 }
 
 inline Kernel query() {
-    return {joined(kMetal, {0, 3, 4, 5, 1, 6, 7, 8, 9, 10}),
+    return {joined(kMetal, {0, 4, 5, 6, 1, 7, 8, 9, 2, 10}),
             joined(kGlsl, {0, 6, 7, 8, 3, 4, 9, 10, 11, 12}), 3};
 }
 

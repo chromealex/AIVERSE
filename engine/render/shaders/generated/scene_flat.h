@@ -52,7 +52,6 @@ void main() {
 )";
 
 inline constexpr const char* kMetal = NEMI_MSL_SOURCE(R"(
-#if NEMI_HDR
 struct S2_Frame {
     float4x4 view_projection;
     float4x4 sun_projection;
@@ -89,56 +88,6 @@ vertex Place vs_main(shade_vertex_in in_ [[stage_in]], constant float4x4& model 
 fragment void fs_main() {
 }
 
-inline __attribute__((always_inline)) float3 from_srgb(float3 display) {
-    float3 c = max(display, float3(0.0f));
-    float3 low = c / 12.92f;
-    float3 high = powr((c + 0.055f) / 1.055f, float3(2.4f));
-    return float3(select(high.x, low.x, c.x <= 0.04045f), select(high.y, low.y, c.y <= 0.04045f), select(high.z, low.z, c.z <= 0.04045f));
-}
-
-inline __attribute__((always_inline)) float4 shown(float4 c) {
-    {
-        return float4(from_srgb(c.xyz), c.w);
-    }
-}
-#else
-struct S2_Frame {
-    float4x4 view_projection;
-    float4x4 sun_projection;
-    float4x4 from_clip;
-    float4 sun;
-    float4 sun_colour;
-    float4 sky;
-    float4 ground;
-    float4 fog;
-    float4 eye;
-    float4 shadow;
-    float4 quality;
-    float4 field;
-    float4 field_height;
-    float4 view;
-    float4 screen_rays;
-    float4x4 far_sun_projection;
-    float4 far_sun;
-};
-
-struct Place {
-    float4 position [[position]];
-};
-
-struct shade_vertex_in {
-    float3 at [[attribute(0)]];
-};
-
-vertex Place vs_main(shade_vertex_in in_ [[stage_in]], constant float4x4& model [[buffer(1)]], constant S2_Frame& frame [[buffer(2)]]) {
-    float3 at = in_.at;
-    return Place{frame.sun_projection * (model * float4(at, 1.0f))};
-}
-
-fragment void fs_main() {
-}
-
-#endif
 )");
 
 } // namespace shade
@@ -321,6 +270,10 @@ vertex Corner vs_main(line_vertex_in in_ [[stage_in]], constant S2_Frame& frame 
     float3 at = in_.at;
     float4 tint = in_.tint;
     return Corner{frame.view_projection * float4(at, 1.0f), tint};
+}
+
+inline __attribute__((always_inline)) float4 shown(float4 c) {
+    return c;
 }
 
 fragment float4 fs_main(Corner corner [[stage_in]]) {
