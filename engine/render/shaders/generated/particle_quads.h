@@ -221,13 +221,6 @@ vertex S1_Corner vs_main(vs_main_in in_ [[stage_in]], constant S1_View& view [[b
     return corner(at, uv, tint, view.projection, view.fog, view.camera, view.look);
 }
 
-inline __attribute__((always_inline)) float3 from_srgb(float3 display) {
-    float3 c = max(display, float3(0.0f));
-    float3 low = c / 12.92f;
-    float3 high = powr((c + 0.055f) / 1.055f, float3(2.4f));
-    return float3(select(high.x, low.x, c.x <= 0.04045f), select(high.y, low.y, c.y <= 0.04045f), select(high.z, low.z, c.z <= 0.04045f));
-}
-
 inline __attribute__((always_inline)) float4 shown(float4 c, float4 look) {
     {
         return c;

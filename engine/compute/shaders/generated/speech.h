@@ -17,6 +17,14 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float noise(uint number) {
+    uint x = (number ^ (number >> 16)) * 2146121005u;
+    x = (x ^ (x >> 15)) * 2221713035u;
+    x = x ^ (x >> 16);
+    return float(x >> 8) * (1.0f / 8388608.0f) - 1.0f;
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* frames [[buffer(0)]], const device float* partials [[buffer(1)]], const device float* taps [[buffer(2)]], device float* out [[buffer(3)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -190,7 +198,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel render() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7}), 4};
 }
 

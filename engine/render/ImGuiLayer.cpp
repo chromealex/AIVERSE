@@ -1,5 +1,5 @@
 #include "ImGuiLayer.h"
-#include "Shaders.h"
+#include "shaders/generated/imgui_draw.h"
 #include "Math3D.h"
 #include "imgui.h"
 #include "imgui_internal.h"   // GetIO(ctx): a layer reads its own context
@@ -79,7 +79,7 @@ bool ImGuiLayer::init(gfx::Device& dev, const char* fontPath, float fontSize) {
     if (platform::isTouchDevice()) { st.ScaleAllSizes(1.6f); st.FontScaleMain = 1.4f; st.TouchExtraPadding = ImVec2(6, 6); }
 
     gfx::ShaderDesc sd;
-    sd.glslVertex = shaders::kImGuiVS; sd.glslFragment = shaders::kImGuiFS; sd.msl = shaders::kImGuiMSL;
+    sd.glslVertex = imgui_draw::kVertex; sd.glslFragment = imgui_draw::kFragment; sd.msl = imgui_draw::kMetal;
     sd.textureSlots = 1; sd.label = "imgui";
     shader_ = dev.createShader(sd);
     if (!shader_.valid()) return false;

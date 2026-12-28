@@ -148,6 +148,10 @@ vertex Corner vs_main(vs_main_in in_ [[stage_in]], constant float4x4& view_proje
     return Corner{view_projection * float4(at, 1.0f), uv, tint};
 }
 
+inline __attribute__((always_inline)) float4 shown(float4 c) {
+    return c;
+}
+
 fragment float4 fs_main(Corner corner [[stage_in]], texture2d<float> picture [[texture(0)]], sampler pixels [[sampler(0)]]) {
     return shown(picture.sample(pixels, corner.uv) * corner.tint);
 }

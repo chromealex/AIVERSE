@@ -87,107 +87,6 @@ fragment float4 fs_main(MeshCorner corner [[stage_in]]) {
     return float4(corner.depth, 20.0f, 0.0f, 1.0f);
 }
 
-inline __attribute__((always_inline)) float3 turned_back(float4x4 view, float3 v) {
-    return float3(dot(view[0].xyz, v), dot(view[1].xyz, v), dot(view[2].xyz, v));
-}
-
-inline __attribute__((always_inline)) float3 inverse_of(float3 v) {
-    return sign(v + float3(1e-12f)) / (abs(v) + float3(1e-9f));
-}
-
-inline __attribute__((always_inline)) float3 through_box(float3 before, float3 low, float3 high, float3 eye, float3 inverse, float back) {
-    float3 a = (low - eye) * inverse;
-    float3 b = (high - eye) * inverse;
-    float3 near = min(a, b);
-    float3 far = max(a, b);
-    float enter = max(max(max(near.x, near.y), near.z), 1.0f);
-    float leave = min(min(min(far.x, far.y), far.z), back);
-    return select(before, float3(enter, leave, 1.0f), (enter <= leave) && (enter < before.x));
-}
-
-inline __attribute__((always_inline)) float clip_depth(float4 position, float zero_to_one) {
-    float z = position.z / position.w;
-    return select(z * 0.5f + 0.5f, z, zero_to_one > 0.5f);
-}
-
-inline __attribute__((always_inline)) float belongs(float4 s, float4 nearest, float limit) {
-    return select(0.0f, 1.0f, (s.x > 0.0f) && (abs(s.x - nearest.x) < limit));
-}
-
-inline __attribute__((always_inline)) float4 surface_at(texture2d<float> surface, float2 q, float limit) {
-    int2 last = int2(int(surface.get_width()), int(surface.get_height())) - int2(1);
-    float2 t = q - float2(0.5f);
-    int2 b = int2(int2(floor(t)));
-    float2 f = t - float2(float2(b));
-    float4 s00 = surface.read(uint2(clamp(b, int2(0), last)));
-    float4 s10 = surface.read(uint2(clamp(b + int2(1, 0), int2(0), last)));
-    float4 s01 = surface.read(uint2(clamp(b + int2(0, 1), int2(0), last)));
-    float4 s11 = surface.read(uint2(clamp(b + int2(1, 1), int2(0), last)));
-    float4 nearest = select(select(s11, s10, f.y < 0.5f), select(s01, s00, f.y < 0.5f), f.x < 0.5f);
-    float cover = mix(mix(s00.w, s10.w, f.x), mix(s01.w, s11.w, f.x), f.y);
-    if ((nearest.x <= 0.0f) || (cover < 0.5f)) {
-        return float4(0.0f);
-    }
-    float w00 = (1.0f - f.x) * (1.0f - f.y) * belongs(s00, nearest, limit);
-    float w10 = f.x * (1.0f - f.y) * belongs(s10, nearest, limit);
-    float w01 = (1.0f - f.x) * f.y * belongs(s01, nearest, limit);
-    float w11 = f.x * f.y * belongs(s11, nearest, limit);
-    float4 v = (s00 * w00 + s10 * w10 + s01 * w01 + s11 * w11) / max(w00 + w10 + w01 + w11, 1e-6f);
-    return float4(v.xy, nearest.z, cover);
-}
-
-inline __attribute__((always_inline)) float3 seen_at(float2 ndc, float depth, float4 fluid_camera, float origin) {
-    float d = depth + origin;
-    return float3(ndc.x * fluid_camera.x * d, ndc.y * fluid_camera.y * d, -d);
-}
-
-inline __attribute__((always_inline)) float3 random(float3 at) {
-    float3 p = fract(at * float3(0.1031f, 0.103f, 0.0973f));
-    p = p + dot(p, p.yxz + 33.33f);
-    return fract((p.xxy + p.yxx) * p.zyx);
-}
-
-inline __attribute__((always_inline)) float cells(float3 p) {
-    float3 i = floor(p);
-    float3 f = fract(p);
-    float first = float(8.0f);
-    float second = float(8.0f);
-    for (int k = 0, k_end5 = 27; k < k_end5; k++) {
-        float3 g = float3(float((k % 3) - 1), float(((k / 3) % 3) - 1), float(k / 9 - 1));
-        float3 r = g + random(i + g) - f;
-        float d = dot(r, r);
-        if (d < first) {
-            second = first;
-            first = d;
-        } else if (d < second) {
-            second = d;
-        }
-    }
-    return sqrt(second) - sqrt(first);
-}
-
-inline __attribute__((always_inline)) float noise(float3 p) {
-    float3 i = floor(p);
-    float3 u = fract(p);
-    float3 f = u * u * (3.0f - 2.0f * u);
-    float a = random(i).x;
-    float b = random(i + float3(1.0f, 0.0f, 0.0f)).x;
-    float c = random(i + float3(0.0f, 1.0f, 0.0f)).x;
-    float d = random(i + float3(1.0f, 1.0f, 0.0f)).x;
-    float e = random(i + float3(0.0f, 0.0f, 1.0f)).x;
-    float g = random(i + float3(1.0f, 0.0f, 1.0f)).x;
-    float h = random(i + float3(0.0f, 1.0f, 1.0f)).x;
-    float k = random(i + float3(1.0f, 1.0f, 1.0f)).x;
-    return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
-}
-
-inline __attribute__((always_inline)) float clouds(float3 p) {
-    return noise(p) * 0.55f + noise(p * 2.03f + 3.1f) * 0.3f + noise(p * 4.1f + 7.7f) * 0.15f;
-}
-
-inline __attribute__((always_inline)) float3 lava(float t) {
-    return mix(mix(float3(0.45f, 0.03f, 0.0f), float3(1.0f, 0.3f, 0.03f), smoothstep(0.0f, 0.55f, t)), float3(1.0f, 0.75f, 0.32f), smoothstep(0.55f, 1.0f, t));
-}
 )");
 
 } // namespace mesh
@@ -468,84 +367,6 @@ fragment Surface fs_main(SplatCorner corner [[stage_in]], constant Fluid& fluid 
     return Surface{float4((-place.z) - fluid.origin.x, corner.heat, 1.0f), depth};
 }
 
-inline __attribute__((always_inline)) float belongs(float4 s, float4 nearest, float limit) {
-    return select(0.0f, 1.0f, (s.x > 0.0f) && (abs(s.x - nearest.x) < limit));
-}
-
-inline __attribute__((always_inline)) float4 surface_at(texture2d<float> surface, float2 q, float limit) {
-    int2 last = int2(int(surface.get_width()), int(surface.get_height())) - int2(1);
-    float2 t = q - float2(0.5f);
-    int2 b = int2(int2(floor(t)));
-    float2 f = t - float2(float2(b));
-    float4 s00 = surface.read(uint2(clamp(b, int2(0), last)));
-    float4 s10 = surface.read(uint2(clamp(b + int2(1, 0), int2(0), last)));
-    float4 s01 = surface.read(uint2(clamp(b + int2(0, 1), int2(0), last)));
-    float4 s11 = surface.read(uint2(clamp(b + int2(1, 1), int2(0), last)));
-    float4 nearest = select(select(s11, s10, f.y < 0.5f), select(s01, s00, f.y < 0.5f), f.x < 0.5f);
-    float cover = mix(mix(s00.w, s10.w, f.x), mix(s01.w, s11.w, f.x), f.y);
-    if ((nearest.x <= 0.0f) || (cover < 0.5f)) {
-        return float4(0.0f);
-    }
-    float w00 = (1.0f - f.x) * (1.0f - f.y) * belongs(s00, nearest, limit);
-    float w10 = f.x * (1.0f - f.y) * belongs(s10, nearest, limit);
-    float w01 = (1.0f - f.x) * f.y * belongs(s01, nearest, limit);
-    float w11 = f.x * f.y * belongs(s11, nearest, limit);
-    float4 v = (s00 * w00 + s10 * w10 + s01 * w01 + s11 * w11) / max(w00 + w10 + w01 + w11, 1e-6f);
-    return float4(v.xy, nearest.z, cover);
-}
-
-inline __attribute__((always_inline)) float3 seen_at(float2 ndc, float depth, float4 fluid_camera, float origin) {
-    float d = depth + origin;
-    return float3(ndc.x * fluid_camera.x * d, ndc.y * fluid_camera.y * d, -d);
-}
-
-inline __attribute__((always_inline)) float3 random(float3 at) {
-    float3 p = fract(at * float3(0.1031f, 0.103f, 0.0973f));
-    p = p + dot(p, p.yxz + 33.33f);
-    return fract((p.xxy + p.yxx) * p.zyx);
-}
-
-inline __attribute__((always_inline)) float cells(float3 p) {
-    float3 i = floor(p);
-    float3 f = fract(p);
-    float first = float(8.0f);
-    float second = float(8.0f);
-    for (int k = 0, k_end5 = 27; k < k_end5; k++) {
-        float3 g = float3(float((k % 3) - 1), float(((k / 3) % 3) - 1), float(k / 9 - 1));
-        float3 r = g + random(i + g) - f;
-        float d = dot(r, r);
-        if (d < first) {
-            second = first;
-            first = d;
-        } else if (d < second) {
-            second = d;
-        }
-    }
-    return sqrt(second) - sqrt(first);
-}
-
-inline __attribute__((always_inline)) float noise(float3 p) {
-    float3 i = floor(p);
-    float3 u = fract(p);
-    float3 f = u * u * (3.0f - 2.0f * u);
-    float a = random(i).x;
-    float b = random(i + float3(1.0f, 0.0f, 0.0f)).x;
-    float c = random(i + float3(0.0f, 1.0f, 0.0f)).x;
-    float d = random(i + float3(1.0f, 1.0f, 0.0f)).x;
-    float e = random(i + float3(0.0f, 0.0f, 1.0f)).x;
-    float g = random(i + float3(1.0f, 0.0f, 1.0f)).x;
-    float h = random(i + float3(0.0f, 1.0f, 1.0f)).x;
-    float k = random(i + float3(1.0f, 1.0f, 1.0f)).x;
-    return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
-}
-
-inline __attribute__((always_inline)) float clouds(float3 p) {
-    return noise(p) * 0.55f + noise(p * 2.03f + 3.1f) * 0.3f + noise(p * 4.1f + 7.7f) * 0.15f;
-}
-
-inline __attribute__((always_inline)) float3 lava(float t) {
-    return mix(mix(float3(0.45f, 0.03f, 0.0f), float3(1.0f, 0.3f, 0.03f), smoothstep(0.0f, 0.55f, t)), float3(1.0f, 0.75f, 0.32f), smoothstep(0.55f, 1.0f, t));
-}
 )");
 
 } // namespace depth
@@ -768,11 +589,6 @@ inline __attribute__((always_inline)) float3 through_box(float3 before, float3 l
     return select(before, float3(enter, leave, 1.0f), (enter <= leave) && (enter < before.x));
 }
 
-inline __attribute__((always_inline)) float clip_depth(float4 position, float zero_to_one) {
-    float z = position.z / position.w;
-    return select(z * 0.5f + 0.5f, z, zero_to_one > 0.5f);
-}
-
 fragment float4 fs_main(SplatCorner corner [[stage_in]], constant Fluid& fluid [[buffer(1)]]) {
     float square = dot(corner.offset, corner.offset);
     if (square > 1.0f) {
@@ -804,84 +620,6 @@ fragment float4 fs_main(SplatCorner corner [[stage_in]], constant Fluid& fluid [
     return float4(fluid.materials[int(corner.heat.y + 0.5f) * 2].xyz * long_, long_);
 }
 
-inline __attribute__((always_inline)) float belongs(float4 s, float4 nearest, float limit) {
-    return select(0.0f, 1.0f, (s.x > 0.0f) && (abs(s.x - nearest.x) < limit));
-}
-
-inline __attribute__((always_inline)) float4 surface_at(texture2d<float> surface, float2 q, float limit) {
-    int2 last = int2(int(surface.get_width()), int(surface.get_height())) - int2(1);
-    float2 t = q - float2(0.5f);
-    int2 b = int2(int2(floor(t)));
-    float2 f = t - float2(float2(b));
-    float4 s00 = surface.read(uint2(clamp(b, int2(0), last)));
-    float4 s10 = surface.read(uint2(clamp(b + int2(1, 0), int2(0), last)));
-    float4 s01 = surface.read(uint2(clamp(b + int2(0, 1), int2(0), last)));
-    float4 s11 = surface.read(uint2(clamp(b + int2(1, 1), int2(0), last)));
-    float4 nearest = select(select(s11, s10, f.y < 0.5f), select(s01, s00, f.y < 0.5f), f.x < 0.5f);
-    float cover = mix(mix(s00.w, s10.w, f.x), mix(s01.w, s11.w, f.x), f.y);
-    if ((nearest.x <= 0.0f) || (cover < 0.5f)) {
-        return float4(0.0f);
-    }
-    float w00 = (1.0f - f.x) * (1.0f - f.y) * belongs(s00, nearest, limit);
-    float w10 = f.x * (1.0f - f.y) * belongs(s10, nearest, limit);
-    float w01 = (1.0f - f.x) * f.y * belongs(s01, nearest, limit);
-    float w11 = f.x * f.y * belongs(s11, nearest, limit);
-    float4 v = (s00 * w00 + s10 * w10 + s01 * w01 + s11 * w11) / max(w00 + w10 + w01 + w11, 1e-6f);
-    return float4(v.xy, nearest.z, cover);
-}
-
-inline __attribute__((always_inline)) float3 seen_at(float2 ndc, float depth, float4 fluid_camera, float origin) {
-    float d = depth + origin;
-    return float3(ndc.x * fluid_camera.x * d, ndc.y * fluid_camera.y * d, -d);
-}
-
-inline __attribute__((always_inline)) float3 random(float3 at) {
-    float3 p = fract(at * float3(0.1031f, 0.103f, 0.0973f));
-    p = p + dot(p, p.yxz + 33.33f);
-    return fract((p.xxy + p.yxx) * p.zyx);
-}
-
-inline __attribute__((always_inline)) float cells(float3 p) {
-    float3 i = floor(p);
-    float3 f = fract(p);
-    float first = float(8.0f);
-    float second = float(8.0f);
-    for (int k = 0, k_end5 = 27; k < k_end5; k++) {
-        float3 g = float3(float((k % 3) - 1), float(((k / 3) % 3) - 1), float(k / 9 - 1));
-        float3 r = g + random(i + g) - f;
-        float d = dot(r, r);
-        if (d < first) {
-            second = first;
-            first = d;
-        } else if (d < second) {
-            second = d;
-        }
-    }
-    return sqrt(second) - sqrt(first);
-}
-
-inline __attribute__((always_inline)) float noise(float3 p) {
-    float3 i = floor(p);
-    float3 u = fract(p);
-    float3 f = u * u * (3.0f - 2.0f * u);
-    float a = random(i).x;
-    float b = random(i + float3(1.0f, 0.0f, 0.0f)).x;
-    float c = random(i + float3(0.0f, 1.0f, 0.0f)).x;
-    float d = random(i + float3(1.0f, 1.0f, 0.0f)).x;
-    float e = random(i + float3(0.0f, 0.0f, 1.0f)).x;
-    float g = random(i + float3(1.0f, 0.0f, 1.0f)).x;
-    float h = random(i + float3(0.0f, 1.0f, 1.0f)).x;
-    float k = random(i + float3(1.0f, 1.0f, 1.0f)).x;
-    return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
-}
-
-inline __attribute__((always_inline)) float clouds(float3 p) {
-    return noise(p) * 0.55f + noise(p * 2.03f + 3.1f) * 0.3f + noise(p * 4.1f + 7.7f) * 0.15f;
-}
-
-inline __attribute__((always_inline)) float3 lava(float t) {
-    return mix(mix(float3(0.45f, 0.03f, 0.0f), float3(1.0f, 0.3f, 0.03f), smoothstep(0.0f, 0.55f, t)), float3(1.0f, 0.75f, 0.32f), smoothstep(0.55f, 1.0f, t));
-}
 )");
 
 } // namespace thickness
@@ -1076,29 +814,6 @@ struct ScreenCorner {
     float2 ndc [[user(locn0)]];
 };
 
-inline __attribute__((always_inline)) float3 turned_back(float4x4 view, float3 v) {
-    return float3(dot(view[0].xyz, v), dot(view[1].xyz, v), dot(view[2].xyz, v));
-}
-
-inline __attribute__((always_inline)) float3 inverse_of(float3 v) {
-    return sign(v + float3(1e-12f)) / (abs(v) + float3(1e-9f));
-}
-
-inline __attribute__((always_inline)) float3 through_box(float3 before, float3 low, float3 high, float3 eye, float3 inverse, float back) {
-    float3 a = (low - eye) * inverse;
-    float3 b = (high - eye) * inverse;
-    float3 near = min(a, b);
-    float3 far = max(a, b);
-    float enter = max(max(max(near.x, near.y), near.z), 1.0f);
-    float leave = min(min(min(far.x, far.y), far.z), back);
-    return select(before, float3(enter, leave, 1.0f), (enter <= leave) && (enter < before.x));
-}
-
-inline __attribute__((always_inline)) float clip_depth(float4 position, float zero_to_one) {
-    float z = position.z / position.w;
-    return select(z * 0.5f + 0.5f, z, zero_to_one > 0.5f);
-}
-
 struct screen_vertex_in {
     float2 corner [[attribute(0)]];
 };
@@ -1165,84 +880,6 @@ fragment float4 fs_main(ScreenCorner corner [[stage_in]], constant Fluid& fluid 
     return float4(sum / weight, select(found.x, heat / weight, valid), found.y, cover);
 }
 
-inline __attribute__((always_inline)) float belongs(float4 s, float4 nearest, float limit) {
-    return select(0.0f, 1.0f, (s.x > 0.0f) && (abs(s.x - nearest.x) < limit));
-}
-
-inline __attribute__((always_inline)) float4 surface_at(texture2d<float> surface, float2 q, float limit) {
-    int2 last = int2(int(surface.get_width()), int(surface.get_height())) - int2(1);
-    float2 t = q - float2(0.5f);
-    int2 b = int2(int2(floor(t)));
-    float2 f = t - float2(float2(b));
-    float4 s00 = surface.read(uint2(clamp(b, int2(0), last)));
-    float4 s10 = surface.read(uint2(clamp(b + int2(1, 0), int2(0), last)));
-    float4 s01 = surface.read(uint2(clamp(b + int2(0, 1), int2(0), last)));
-    float4 s11 = surface.read(uint2(clamp(b + int2(1, 1), int2(0), last)));
-    float4 nearest = select(select(s11, s10, f.y < 0.5f), select(s01, s00, f.y < 0.5f), f.x < 0.5f);
-    float cover = mix(mix(s00.w, s10.w, f.x), mix(s01.w, s11.w, f.x), f.y);
-    if ((nearest.x <= 0.0f) || (cover < 0.5f)) {
-        return float4(0.0f);
-    }
-    float w00 = (1.0f - f.x) * (1.0f - f.y) * belongs(s00, nearest, limit);
-    float w10 = f.x * (1.0f - f.y) * belongs(s10, nearest, limit);
-    float w01 = (1.0f - f.x) * f.y * belongs(s01, nearest, limit);
-    float w11 = f.x * f.y * belongs(s11, nearest, limit);
-    float4 v = (s00 * w00 + s10 * w10 + s01 * w01 + s11 * w11) / max(w00 + w10 + w01 + w11, 1e-6f);
-    return float4(v.xy, nearest.z, cover);
-}
-
-inline __attribute__((always_inline)) float3 seen_at(float2 ndc, float depth, float4 fluid_camera, float origin) {
-    float d = depth + origin;
-    return float3(ndc.x * fluid_camera.x * d, ndc.y * fluid_camera.y * d, -d);
-}
-
-inline __attribute__((always_inline)) float3 random(float3 at) {
-    float3 p = fract(at * float3(0.1031f, 0.103f, 0.0973f));
-    p = p + dot(p, p.yxz + 33.33f);
-    return fract((p.xxy + p.yxx) * p.zyx);
-}
-
-inline __attribute__((always_inline)) float cells(float3 p) {
-    float3 i = floor(p);
-    float3 f = fract(p);
-    float first = float(8.0f);
-    float second = float(8.0f);
-    for (int k = 0, k_end5 = 27; k < k_end5; k++) {
-        float3 g = float3(float((k % 3) - 1), float(((k / 3) % 3) - 1), float(k / 9 - 1));
-        float3 r = g + random(i + g) - f;
-        float d = dot(r, r);
-        if (d < first) {
-            second = first;
-            first = d;
-        } else if (d < second) {
-            second = d;
-        }
-    }
-    return sqrt(second) - sqrt(first);
-}
-
-inline __attribute__((always_inline)) float noise(float3 p) {
-    float3 i = floor(p);
-    float3 u = fract(p);
-    float3 f = u * u * (3.0f - 2.0f * u);
-    float a = random(i).x;
-    float b = random(i + float3(1.0f, 0.0f, 0.0f)).x;
-    float c = random(i + float3(0.0f, 1.0f, 0.0f)).x;
-    float d = random(i + float3(1.0f, 1.0f, 0.0f)).x;
-    float e = random(i + float3(0.0f, 0.0f, 1.0f)).x;
-    float g = random(i + float3(1.0f, 0.0f, 1.0f)).x;
-    float h = random(i + float3(0.0f, 1.0f, 1.0f)).x;
-    float k = random(i + float3(1.0f, 1.0f, 1.0f)).x;
-    return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
-}
-
-inline __attribute__((always_inline)) float clouds(float3 p) {
-    return noise(p) * 0.55f + noise(p * 2.03f + 3.1f) * 0.3f + noise(p * 4.1f + 7.7f) * 0.15f;
-}
-
-inline __attribute__((always_inline)) float3 lava(float t) {
-    return mix(mix(float3(0.45f, 0.03f, 0.0f), float3(1.0f, 0.3f, 0.03f), smoothstep(0.0f, 0.55f, t)), float3(1.0f, 0.75f, 0.32f), smoothstep(0.55f, 1.0f, t));
-}
 )");
 
 } // namespace smooth_depth
@@ -1689,20 +1326,6 @@ struct ScreenCorner {
 
 inline __attribute__((always_inline)) float3 turned_back(float4x4 view, float3 v) {
     return float3(dot(view[0].xyz, v), dot(view[1].xyz, v), dot(view[2].xyz, v));
-}
-
-inline __attribute__((always_inline)) float3 inverse_of(float3 v) {
-    return sign(v + float3(1e-12f)) / (abs(v) + float3(1e-9f));
-}
-
-inline __attribute__((always_inline)) float3 through_box(float3 before, float3 low, float3 high, float3 eye, float3 inverse, float back) {
-    float3 a = (low - eye) * inverse;
-    float3 b = (high - eye) * inverse;
-    float3 near = min(a, b);
-    float3 far = max(a, b);
-    float enter = max(max(max(near.x, near.y), near.z), 1.0f);
-    float leave = min(min(min(far.x, far.y), far.z), back);
-    return select(before, float3(enter, leave, 1.0f), (enter <= leave) && (enter < before.x));
 }
 
 inline __attribute__((always_inline)) float clip_depth(float4 position, float zero_to_one) {

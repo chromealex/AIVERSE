@@ -16,6 +16,11 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint none() {
+    return uint(4294967295u);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], device uint* nearest [[buffer(0)]], constant Params& params [[buffer(8)]]) {
     if (id.x < params.size_.w) {
@@ -40,11 +45,6 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint4* se
 )"),
 NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int3 cell(uint i, uint4 size_) {
     return int3(int(i % size_.x), int((i / size_.x) % size_.y), int(i / (size_.x * size_.y)));
-}
-
-)"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint none() {
-    return uint(4294967295u);
 }
 
 )"),
@@ -326,22 +326,22 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel clear() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4}), 1};
 }
 
 inline Kernel plant() {
-    return {joined(kMetal, {0, 1, 3}),
+    return {joined(kMetal, {0, 1, 4}),
             joined(kGlsl, {0, 5, 6, 2, 7}), 2};
 }
 
 inline Kernel jump() {
-    return {joined(kMetal, {0, 1, 4, 5, 6, 7}),
+    return {joined(kMetal, {0, 1, 5, 2, 6, 7}),
             joined(kGlsl, {0, 5, 8, 9, 2, 3, 10, 11, 12}), 3};
 }
 
 inline Kernel distances() {
-    return {joined(kMetal, {0, 1, 5, 6, 4, 8}),
+    return {joined(kMetal, {0, 1, 2, 6, 5, 8}),
             joined(kGlsl, {0, 5, 13, 14, 2, 3, 10, 11, 15}), 3};
 }
 

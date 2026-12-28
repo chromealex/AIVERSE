@@ -5,6 +5,7 @@
 #include "engine/render/VirtualShadowLightMapShader.h"
 #include "engine/render/VirtualShadowSurfaceShaders.h"
 #include "engine/render/Shaders.h"
+#include "engine/render/shaders/generated/lamp_draw.h"
 #include "engine/render/ModelShaders.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
@@ -336,12 +337,10 @@ void legacyGroundFeedback(){
     lights[0].pos.x+=1;lights[1].virtualShadowLifetime++;
     NEMI_TEST_CHECK(legacyLocalShadowGroundRequests(lights,set,-8,-8,16,256,requests)&&requests.empty());
     NEMI_TEST_CHECK(!legacyLocalShadowGroundRequests(lights,set,0,0,0,256,requests)&&requests.empty());
-    const auto glsl=local_vsm_light_map_shader::glsl(),msl=local_vsm_light_map_shader::metal();
-    NEMI_TEST_CHECK(!glsl.empty()&&!msl.empty()&&
-        glsl.find("sampler2DArray tex2")!=std::string::npos&&
-        msl.find("texture2d_array<float,access::read> tex2")!=std::string::npos&&
-        glsl.find("visibility < 0.0 && v_src.w")!=std::string::npos&&
-        msl.find("visibility < 0.0 && in.src.w")!=std::string::npos);
+    const std::string glsl=lamp_draw::ground_pages::kFragment,msl=lamp_draw::ground_pages::kMetal;
+    NEMI_TEST_CHECK(glsl.find("sampler2DArray tex2")!=std::string::npos&&
+        msl.find("texture2d_array<float> table [[texture(2)]]")!=std::string::npos&&
+        msl.find("(open < 0.0f) && (corner.from.w > 0.5f)")!=std::string::npos);
 }
 void localLightRegistry(){
     auto spot=[](uint32_t key,float power,float3 p){

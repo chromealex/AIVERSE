@@ -268,45 +268,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Field& u [[b
     return float4(sum / max(weight, 0.0001f), center.w);
 }
 
-inline __attribute__((always_inline)) float close_depth(float d, float4 depth_info) {
-    if (depth_info.z > 0.5f) {
-        return mix(depth_info.x, depth_info.y, d);
-    }
-    float den = 1.0f - d + d * (depth_info.x / depth_info.y);
-    return min(depth_info.y, depth_info.x / max(den, 1e-12f));
-}
-
-inline __attribute__((always_inline)) float2 way(float2 d, float flip) {
-    return float2(d.x, select(d.y, -d.y, flip > 0.5f));
-}
-
-inline __attribute__((always_inline)) float far_circle(float distance_, float focus_distance, float sharp_range, float gradual_range) {
-    float gap = max(0.0f, distance_ - focus_distance - 0.5f * sharp_range);
-    float t = select(clamp(gap / sharp_range, 0.0f, 1.0f), gap / (gap + gradual_range), gradual_range > 0.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
-inline __attribute__((always_inline)) float2 disk(int i) {
-    int part = i / 8;
-    float4x4 pairs = float4x4(float4(0.14433756f, 0.0f, -0.18434222f, 0.16887258f), float4(0.028216532f, -0.32151282f, 0.23235142f, 0.3030613f), float4(-0.42639345f, -0.075422995f, 0.4039171f, -0.256939f), float4(-0.13510236f, 0.5025741f, -0.25765485f, -0.49609876f));
-    if (part == 1) {
-        pairs = float4x4(float4(0.559008f, 0.20414881f, -0.58155465f, 0.2400573f), float4(0.28034776f, -0.5990869f, 0.20716988f, 0.6604902f), float4(-0.6244124f, -0.36185977f, 0.7325068f, -0.16103958f), float4(-0.44703752f, 0.63586485f, -0.103276014f, -0.7969739f));
-    }
-    if (part == 2) {
-        pairs = float4x4(float4(0.6340135f, 0.53434724f, -0.8531834f, 0.035281807f), float4(0.6223318f, -0.6193032f, -0.04163641f, 0.9004257f), float4(-0.5921507f, -0.7095944f, 0.93803203f, 0.1262109f), float4(-0.79479265f, 0.55299604f, 0.21718308f, -0.9654005f));
-    }
-    if (part == 3) {
-        pairs = float4x4(float4(0.05230431f, 0.1345273f, -0.2241957f, -0.11061774f), float4(0.30988532f, -0.090209454f, -0.19826463f, 0.32638088f), float4(-0.0842176f, -0.42474392f, 0.3858449f, 0.2833556f), float4(-0.517373f, 0.056200434f, 0.36901248f, -0.41991642f));
-    }
-    if (part == 4) {
-        pairs = float4x4(float4(0.012297137f, 0.594992f, -0.434482f, -0.45503706f), float4(0.65995944f, 0.044199165f, -0.54052514f, 0.4324341f), float4(0.110993646f, -0.7131015f, 0.4155362f, 0.6243634f), float4(-0.75464183f, -0.186232f, 0.70538086f, -0.38505992f));
-    }
-    if (part == 5) {
-        pairs = float4x4(float4(-0.26827836f, 0.7845551f, -0.342056f, -0.7824093f), float4(0.8027281f, 0.35561344f, -0.8543139f, 0.28748518f), float4(0.44678447f, -0.8090428f, 0.22228663f, 0.92001194f), float4(-0.80342317f, -0.54038066f, 0.9784863f, -0.14741524f));
-    }
-    float4 pair = pairs[(i % 8) / 2];
-    return select(pair.zw, pair.xy, (i % 2) == 0);
-}
 )");
 
 } // namespace depth_of_field
@@ -485,23 +446,6 @@ inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
     return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
 }
 
-inline __attribute__((always_inline)) float view_depth(float d, float4 info) {
-    if (info.z > 0.5f) {
-        return mix(info.x, info.y, d);
-    }
-    float denominator = max(info.y - d * (info.y - info.x), 0.0001f);
-    return info.x * info.y / denominator;
-}
-
-inline __attribute__((always_inline)) float circle(float dist, float4 focus, float intensity) {
-    float range = max(focus.y, 0.01f);
-    return clamp((abs(dist - focus.x) - range * 0.5f) / range, 0.0f, 1.0f) * intensity;
-}
-
-inline __attribute__((always_inline)) float reach(float coc_px, float offset_px) {
-    return clamp(coc_px - offset_px + 1.0f, 0.0f, 1.0f);
-}
-
 inline __attribute__((always_inline)) float close_depth(float d, float4 depth_info) {
     if (depth_info.z > 0.5f) {
         return mix(depth_info.x, depth_info.y, d);
@@ -553,37 +497,6 @@ fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Close& u [[b
     return float4(filtered, raw, cap, 1.0f);
 }
 
-inline __attribute__((always_inline)) float2 way(float2 d, float flip) {
-    return float2(d.x, select(d.y, -d.y, flip > 0.5f));
-}
-
-inline __attribute__((always_inline)) float far_circle(float distance_, float focus_distance, float sharp_range, float gradual_range) {
-    float gap = max(0.0f, distance_ - focus_distance - 0.5f * sharp_range);
-    float t = select(clamp(gap / sharp_range, 0.0f, 1.0f), gap / (gap + gradual_range), gradual_range > 0.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
-inline __attribute__((always_inline)) float2 disk(int i) {
-    int part = i / 8;
-    float4x4 pairs = float4x4(float4(0.14433756f, 0.0f, -0.18434222f, 0.16887258f), float4(0.028216532f, -0.32151282f, 0.23235142f, 0.3030613f), float4(-0.42639345f, -0.075422995f, 0.4039171f, -0.256939f), float4(-0.13510236f, 0.5025741f, -0.25765485f, -0.49609876f));
-    if (part == 1) {
-        pairs = float4x4(float4(0.559008f, 0.20414881f, -0.58155465f, 0.2400573f), float4(0.28034776f, -0.5990869f, 0.20716988f, 0.6604902f), float4(-0.6244124f, -0.36185977f, 0.7325068f, -0.16103958f), float4(-0.44703752f, 0.63586485f, -0.103276014f, -0.7969739f));
-    }
-    if (part == 2) {
-        pairs = float4x4(float4(0.6340135f, 0.53434724f, -0.8531834f, 0.035281807f), float4(0.6223318f, -0.6193032f, -0.04163641f, 0.9004257f), float4(-0.5921507f, -0.7095944f, 0.93803203f, 0.1262109f), float4(-0.79479265f, 0.55299604f, 0.21718308f, -0.9654005f));
-    }
-    if (part == 3) {
-        pairs = float4x4(float4(0.05230431f, 0.1345273f, -0.2241957f, -0.11061774f), float4(0.30988532f, -0.090209454f, -0.19826463f, 0.32638088f), float4(-0.0842176f, -0.42474392f, 0.3858449f, 0.2833556f), float4(-0.517373f, 0.056200434f, 0.36901248f, -0.41991642f));
-    }
-    if (part == 4) {
-        pairs = float4x4(float4(0.012297137f, 0.594992f, -0.434482f, -0.45503706f), float4(0.65995944f, 0.044199165f, -0.54052514f, 0.4324341f), float4(0.110993646f, -0.7131015f, 0.4155362f, 0.6243634f), float4(-0.75464183f, -0.186232f, 0.70538086f, -0.38505992f));
-    }
-    if (part == 5) {
-        pairs = float4x4(float4(-0.26827836f, 0.7845551f, -0.342056f, -0.7824093f), float4(0.8027281f, 0.35561344f, -0.8543139f, 0.28748518f), float4(0.44678447f, -0.8090428f, 0.22228663f, 0.92001194f), float4(-0.80342317f, -0.54038066f, 0.9784863f, -0.14741524f));
-    }
-    float4 pair = pairs[(i % 8) / 2];
-    return select(pair.zw, pair.xy, (i % 2) == 0);
-}
 )");
 
 } // namespace macro_meter
@@ -895,23 +808,6 @@ vertex S1_Corner vs_main(screen_vertex_in in_ [[stage_in]]) {
 
 inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
     return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
-}
-
-inline __attribute__((always_inline)) float view_depth(float d, float4 info) {
-    if (info.z > 0.5f) {
-        return mix(info.x, info.y, d);
-    }
-    float denominator = max(info.y - d * (info.y - info.x), 0.0001f);
-    return info.x * info.y / denominator;
-}
-
-inline __attribute__((always_inline)) float circle(float dist, float4 focus, float intensity) {
-    float range = max(focus.y, 0.01f);
-    return clamp((abs(dist - focus.x) - range * 0.5f) / range, 0.0f, 1.0f) * intensity;
-}
-
-inline __attribute__((always_inline)) float reach(float coc_px, float offset_px) {
-    return clamp(coc_px - offset_px + 1.0f, 0.0f, 1.0f);
 }
 
 inline __attribute__((always_inline)) float close_depth(float d, float4 depth_info) {

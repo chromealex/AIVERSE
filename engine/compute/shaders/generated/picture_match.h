@@ -77,6 +77,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* c
 }
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) int channel(uint c, uint shift) {
+    return int((c >> shift) & 255u);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device uint* pixels [[buffer(0)]], device uint* out [[buffer(1)]], constant Params& params [[buffer(8)]]) {
     if (id.x >= params.info.x) {
@@ -400,12 +405,12 @@ inline Kernel draw() {
 }
 
 inline Kernel mask() {
-    return {joined(kMetal, {0, 1, 5}),
+    return {joined(kMetal, {0, 1, 5, 6}),
             joined(kGlsl, {0, 8, 9, 4, 10, 11}), 2};
 }
 
 inline Kernel compare() {
-    return {joined(kMetal, {0, 1, 2, 6, 7, 8}),
+    return {joined(kMetal, {0, 1, 2, 7, 8, 9}),
             joined(kGlsl, {0, 12, 13, 14, 15, 16, 17, 18, 19, 4, 5, 20, 21, 22}), 8};
 }
 

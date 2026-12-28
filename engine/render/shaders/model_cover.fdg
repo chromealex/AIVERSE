@@ -1,0 +1,72 @@
+// Which pixels of a model are left out: while it changes its level of detail, where it dissolves, and where it would hide the actor.
+
+struct Cover {
+	lod: vec4 // share of the pixels, 1: the others, 1: on
+	uv0: vec4 // offset and scale of the texture
+	uv1: vec4 // its turn
+	mask: vec4 // alpha of the material, 1: times that of the vertex, cutoff or below 0: none, how far it is dissolved
+	reveal: vec4 // the actor and the radius around it
+	axis: vec4 // from the actor to the camera, how the radius shrinks on the way
+}
+
+// A pattern of 4x4 pixels: a value from 0 to 1 for each.
+fn pattern(pixel: vec2) -> float {
+	let x = int(floor(pixel.x))
+	let y = int(floor(pixel.y))
+	return (float(((x^y)&1)*8+(y&1)*4+((x^y)&2)+((y>>1)&1))+0.5)/16.0
+}
+
+fn faded(pixel: vec2, lod: vec4) -> bool {
+	if lod.z<=0.5 { return false }
+	if lod.y>0.5 { return pattern(pixel)<lod.x }
+	return pattern(pixel)>=lod.x
+}
+
+// The hole around the actor.
+fn aperture(pixel: vec2, place: vec3, reveal, axis: vec4) -> bool {
+	if reveal.w<=0.0 { return false }
+	let delta = place-reveal.xyz
+	let z = dot(delta, axis.xyz)
+	let radius = reveal.w*max(0.01, 1.0-z*axis.w)
+	let radial = length(delta-axis.xyz*z)
+	return (1.0-smoothstep(radius*0.48, radius, radial))*smoothstep(0.04, 0.24, z)>pattern(pixel)
+}
+
+fn hash(at: vec3) -> float {
+	let p = fract(at*0.3183099+0.1)*17.0
+	return fract(p.x*p.y*p.z*(p.x+p.y+p.z))
+}
+
+fn noise(x: vec3) -> float {
+	let i = floor(x)
+	let g = fract(x)
+	let f = g*g*(3.0-2.0*g)
+	return mix(
+		mix(mix(hash(i), hash(i+vec3(1.0, 0.0, 0.0)), f.x), mix(hash(i+vec3(0.0, 1.0, 0.0)), hash(i+vec3(1.0, 1.0, 0.0)), f.x), f.y),
+		mix(mix(hash(i+vec3(0.0, 0.0, 1.0)), hash(i+vec3(1.0, 0.0, 1.0)), f.x), mix(hash(i+vec3(0.0, 1.0, 1.0)), hash(i+vec3(1.0, 1.0, 1.0)), f.x), f.y),
+		f.z
+	)
+}
+
+// The order in which the points of a model go when it dissolves, 0 to 1.
+fn dust(place: vec3) -> float {
+	return noise(place*7.0)*0.7+noise(place*19.0)*0.3
+}
+
+// A place in the texture, moved, turned and scaled as the material says.
+fn turned(uv: vec2, uv0, uv1: vec4) -> vec2 {
+	let q = uv*uv0.zw
+	let c = cos(uv1.x)
+	let s = sin(uv1.x)
+	return vec2(c*q.x+s*q.y, -s*q.x+c*q.y)+uv0.xy
+}
+
+// If the model has nothing at this pixel. own: the point in the model, place: in the world, alpha: of the vertex, base: of the texture.
+fn left_out(pixel: vec2, own, place: vec3, alpha, base: float, c: Cover) -> bool {
+	if faded(pixel, c.lod)||aperture(pixel, place, c.reveal, c.axis) { return true }
+	if c.mask.w>0.0 {
+		if dust(own)<c.mask.w { return true }
+	}
+	if c.mask.z<0.0 { return false }
+	return base*c.mask.x*select(1.0, alpha, c.mask.y>0.5)<c.mask.z
+}
