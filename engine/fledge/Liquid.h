@@ -61,4 +61,29 @@ template <class S> struct LiquidStep {
 template <class S> void predictLiquid(const LiquidStep<S>& step, std::span<std::array<int32_t, 4>> points);
 template <class S> void solveLiquid(const LiquidStep<S>& step, std::span<BasicVec3<S>> bodyPush); // two of each body: push, moment
 
+// FLIP and APIC water on a grid with cells of one kernel unit. The cells along each axis; 0 if this liquid cannot run on one.
+template <class S> bool flipWater(const LiquidSetup<S>& setup, uint32_t material);
+template <class S> std::array<uint32_t, 3> flipCells(const LiquidSetup<S>& setup, std::span<const S, kLiquidNumbers> numbers, std::span<const BasicVec3<S>> place, std::span<const uint32_t> material);
+template <class S> struct FlipWater {
+    std::array<uint32_t, 3> size;
+    std::span<BasicVec3<S>> place, speed;
+    std::span<std::array<S, 9>> twist;  // APIC; empty: FLIP
+    BasicVec3<S> pull, low, high;
+    S dt;
+    std::span<std::array<S, 3>> faces;  // of each cell: speeds before the pressure
+    std::span<uint32_t> wet;
+    std::span<S> pressure;
+};
+template <class S> bool stepFlip(const FlipWater<S>& water, uint32_t rounds);
+
+// The surface of a liquid for pictures. `size` counts samples; a particle and a vertex are 8 numbers, a cell is 31.
+struct LiquidMeshGrid {
+    std::array<uint32_t, 3> size;
+    std::array<float, 3> origin;
+    float step, iso;
+};
+uint32_t liquidMeshNodes(const LiquidMeshGrid& grid, size_t particles);
+std::array<std::array<uint32_t, 11>, 256> liquidMeshCases();
+bool buildLiquidMesh(const LiquidMeshGrid& grid, std::span<const float> particles, std::span<const std::array<uint32_t, 11>, 256> cases, std::span<float> vertices, std::span<uint32_t> cells);
+
 } // namespace nemi::fledge

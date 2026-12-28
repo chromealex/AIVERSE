@@ -80,6 +80,19 @@ template <class S> void solveLiquid(const LiquidStep<S>& s, std::span<BasicVec3<
     const ThreadMemory memory;
     CALL(liquid_solve)(STEP, flat(bodyPush));
 }
+template <class S> bool flipWater(const LiquidSetup<S>& s, uint32_t material) { const ThreadMemory memory; return CALL(flip_water)(SETUP(s), int32_t(material)); }
+template <class S> std::array<uint32_t, 3> flipCells(const LiquidSetup<S>& s, std::span<const S, kLiquidNumbers> numbers, std::span<const BasicVec3<S>> place, std::span<const uint32_t> material) {
+    const ThreadMemory memory;
+    const auto cells = CALL(flip_cells)(SETUP(s), items(numbers), flat(place), items(material));
+    std::array<uint32_t, 3> out{};
+    if (cells.len == 3) std::memcpy(out.data(), cells.ptr, sizeof out);
+    return out;
+}
+template <class S> bool stepFlip(const FlipWater<S>& w, uint32_t rounds) {
+    const ThreadMemory memory;
+    return CALL(flip_step)(items(std::span(w.size)), flat(w.place), flat(w.speed), detail::Items{w.twist.data(), w.twist.size() * 9, sizeof(S)}, flat(std::span(&w.pull, 1)),
+        flat(std::span(&w.low, 1)), flat(std::span(&w.high, 1)), value(w.dt), detail::Items{w.faces.data(), w.faces.size() * 3, sizeof(S)}, items(w.wet), items(w.pressure), int32_t(rounds));
+}
 
 #define BOTH(S) \
     template bool liquidPossible(const LiquidSetup<S>&); \
@@ -92,10 +105,28 @@ template <class S> void solveLiquid(const LiquidStep<S>& s, std::span<BasicVec3<
     template bool liquidGround(const LiquidSolid<S>&, BasicVec3<S>, S&, BasicVec3<S>&); \
     template void predictLiquid(const LiquidStep<S>&, std::span<std::array<int32_t, 4>>); \
     template void solveLiquid(const LiquidStep<S>&, std::span<BasicVec3<S>>); \
+    template bool flipWater(const LiquidSetup<S>&, uint32_t); \
+    template std::array<uint32_t, 3> flipCells(const LiquidSetup<S>&, std::span<const S, kLiquidNumbers>, std::span<const BasicVec3<S>>, std::span<const uint32_t>); \
+    template bool stepFlip(const FlipWater<S>&, uint32_t); \
     template void stepLattice(const LiquidLattice<S>&, std::span<S>); \
     template void blowLattice(const LiquidLattice<S>&, std::span<S>); \
     template void restLattice(S, BasicVec3<S>, std::span<S, 19>);
 BOTH(Fixed)
 BOTH(FloatReal)
+
+uint32_t liquidMeshNodes(const LiquidMeshGrid& grid, size_t particles) {
+    const ThreadMemory memory;
+    return uint32_t(nemi_fdg_liquid_mesh_nodes(value(grid), int64_t(particles)));
+}
+std::array<std::array<uint32_t, 11>, 256> liquidMeshCases() {
+    const ThreadMemory memory;
+    std::array<std::array<uint32_t, 11>, 256> out;
+    std::memcpy(out.data(), nemi_fdg_liquid_mesh_cases().ptr, sizeof out);
+    return out;
+}
+bool buildLiquidMesh(const LiquidMeshGrid& grid, std::span<const float> particles, std::span<const std::array<uint32_t, 11>, 256> cases, std::span<float> vertices, std::span<uint32_t> cells) {
+    const ThreadMemory memory;
+    return nemi_fdg_liquid_mesh_build(value(grid), items(particles), items(std::span(cases[0].data(), 256 * 11)), items(vertices), items(cells));
+}
 
 } // namespace nemi::fledge

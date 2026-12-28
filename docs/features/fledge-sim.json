@@ -12,13 +12,31 @@
     "docs/fledge/sim.md",
     "docs/simd.md",
     "docs/soft-ground.md",
+    "engine/cloth/CMakeLists.txt",
+    "engine/cloth/Cloth.cpp",
     "engine/core/simd/Float32Kernels.inl",
+    "engine/fledge/ClothRules.cpp",
+    "engine/fledge/ClothRules.h",
+    "engine/fledge/Liquid.cpp",
+    "engine/fledge/Liquid.h",
+    "engine/fledge/cloth.fdg",
     "engine/fledge/exports/sim.fdg",
     "engine/fledge/generated/nemi_fdg.c",
     "engine/fledge/generated/nemi_fdg.h",
     "engine/fledge/heat.fdg",
+    "engine/fledge/liquid.fdg",
+    "engine/fledge/liquid_flip.fdg",
+    "engine/fledge/liquid_lattice.fdg",
+    "engine/fledge/liquid_mesh.fdg",
+    "engine/fledge/real.fdg",
     "engine/fledge/soft_body.fdg",
     "engine/fledge/soft_ground.fdg",
+    "engine/fledge/space.fdg",
+    "engine/fluid/CMakeLists.txt",
+    "engine/fluid/Liqua.h",
+    "engine/fluid/LiquaFlip.h",
+    "engine/fluid/LiquaLattice.h",
+    "engine/fluid/LiquaMesh.h",
     "engine/render/HeatSurface.h",
     "engine/world/ground/GpuGround.h",
     "engine/world/ground/SoftBody.cpp",
@@ -28,12 +46,18 @@
     "engine/world/heat/HeatField.cpp",
     "engine/world/heat/HeatField.h",
     "platform/cmake/fledge/sim.cmake",
+    "tests/fledge/cloth.cpp",
     "tests/fledge/heat.cpp",
+    "tests/fledge/liquid.cpp",
     "tests/fledge/soft_ground.cpp",
+    "tests/fluid/liqua_flip_test.cpp",
+    "tests/fluid/liqua_mesh_test.cpp",
+    "tests/fluid/liqua_test.cpp",
     "tests/ground/soft_ground.cpp",
     "tests/heat/heat_field.cpp",
     "tests/render/compute_gpu_ground_fixture.h",
-    "tests/render/compute_gpu_heat_fixture.h"
+    "tests/render/compute_gpu_heat_fixture.h",
+    "tools/fledge/generate.py"
   ],
   "traits": {
     "editable": false,
@@ -44,17 +68,17 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Heat with phases, soft ground and soft bodies in Fledge (engine/fledge/heat.fdg, soft_ground.fdg, soft_body.fdg) behind the same classes; the C++ and its SIMD kernels are removed.",
+      "note": "Heat with phases, soft ground, soft bodies and the LIQUA liquids (particles, lattice, FLIP and APIC, surface for pictures) and cloth in Fledge behind the same classes; the C++ and its SIMD kernels are removed.",
       "evidence": []
     },
     "architecture": {
       "status": "not_run",
-      "note": "Components and systems are unchanged. The GPU twins of heat and of the slopes of the ground stay and are compared with the Fledge code. Exemptions: soft_body.fdg, with reasons there. docs/fledge/sim.md.",
+      "note": "Components and systems are unchanged. The GPU twins of heat, of the slopes of the ground and of LIQUA stay and are compared with the Fledge code. Exemptions: soft_body.fdg, with reasons there. docs/fledge/sim.md.",
       "evidence": []
     },
     "native_api": {
       "status": "not_run",
-      "note": "HeatField without SimdBackend, with temperatures(); GroundField without SimdBackend and groundSlide.",
+      "note": "HeatField without SimdBackend, with temperatures(); GroundField without SimdBackend and groundSlide; FlipWork with faces, wet and pressure instead of cells; the kernels liquaPoly6, liquaSpikyOverR and mesh_detail are gone.",
       "evidence": []
     },
     "skill": {
@@ -89,7 +113,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "docs/fledge/sim.md: against the SSE2 code 0.9 to 1.3 of the time, against AVX2 up to 2.4.",
+      "note": "docs/fledge/sim.md: heat, ground, FLIP and APIC take 1.1 to 3 times as long, particles and cloth the same, the lattice a half to a third, the surface 1/23.",
       "evidence": []
     },
     "platforms": {
@@ -114,7 +138,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/fledge/heat.cpp and soft_ground.cpp hold digests of the C++; heat_field, soft_ground, soft_body, heat_map, ground_map stay.",
+      "note": "tests/fledge/heat.cpp, soft_ground.cpp and liquid.cpp and cloth.cpp hold digests of the C++; heat_field, soft_ground, soft_body, heat_map, ground_map and liqua_* stay.",
       "evidence": []
     },
     "handoff": {
