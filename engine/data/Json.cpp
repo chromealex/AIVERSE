@@ -3,6 +3,8 @@
 #include <charconv>
 #include <system_error>
 #include <fstream>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <algorithm>
 #include <cstdio>
@@ -15,94 +17,115 @@ namespace { const Json kNullJson{}; }
 
 // The kinds of values in engine/fledge/game_data.fdg are those of Json::Type; it reads and writes the text.
 namespace {
-constexpr int32_t kName = 6, kEnd = 7, kPart = 8, kEscape = 9;
+constexpr int32_t kName = 6;
+constexpr size_t kSmall = 32768;
+struct Spot {
+    int32_t kind, from, to, count;
+};
 struct Row {
-    int32_t kind, start, size, count, after;
+    int32_t kind, size;
+};
+
+Items bytes(const std::string& text) { return fledge::detail::items(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())); }
+
+// The rows and texts of the last document: most are small, and the next one needs no new memory. A large one gives it back.
+template <class T> struct Kept {
+    T& list;
+    explicit Kept(T& from) : list(from) { list.clear(); }
+    ~Kept() {
+        if (list.capacity() > (size_t(1) << 20) / sizeof(typename T::value_type)) T().swap(list);
+    }
 };
 } // namespace
 
 struct JsonText {
-    const char* source;
-    Json root;
-    std::vector<Json*> open; // lists and objects around the next value
-    std::string name, parts; // of the next value; the parts of its text before the last escape
+    // Places in the text of a document that is read, see Spot in game_data.fdg.
+    struct Reading {
+        const char *source, *plain; // the second has the texts that had escapes
+        const Spot* at;
 
-    static void give(void* context, int32_t kind, int32_t from, int32_t to) {
-        auto& self = *static_cast<JsonText*>(context);
-        const auto put = [&](std::string& out) {
-            if (self.parts.empty()) {
-                out.assign(self.source + from, size_t(to - from));
+        void text(std::string& out) {
+            const auto& x = *at++;
+            out.assign((x.count ? plain : source) + x.from, size_t(x.to - x.from));
+        }
+
+        void value(Json& to) {
+            const auto& x = *at;
+            to.type_ = Json::Type(x.kind);
+            switch (to.type_) {
+            case Json::Type::Null: ++at; return;
+            case Json::Type::Bool: to.bool_ = source[x.from] == 't'; ++at; return;
+            case Json::Type::Number:
+            case Json::Type::String: text(to.text_); return;
+            case Json::Type::Array:
+                ++at;
+                to.array_.resize(size_t(x.count));
+                for (auto& item : to.array_) value(item);
+                return;
+            case Json::Type::Object:
+                ++at;
+                to.object_.resize(size_t(x.count));
+                for (auto& [name, item] : to.object_) {
+                    text(name);
+                    value(item);
+                }
                 return;
             }
-            out = std::move(self.parts.append(self.source + from, size_t(to - from)));
-            self.parts.clear();
-        };
-        switch (kind) {
-        case kName: put(self.name); return;
-        case kEnd: self.open.pop_back(); return;
-        case kPart: self.parts.append(self.source + from, size_t(to - from)); return;
-        case kEscape:
-            for (int i = 0; i < to; ++i) self.parts += char(uint32_t(from) >> 8 * i & 0xFF);
-            return;
-        default: break;
-        }
-        Json* at = &self.root;
-        if (!self.open.empty()) {
-            Json& into = *self.open.back();
-            at = into.isObject() ? &into.object_.emplace_back(std::move(self.name), Json()).second : &into.array_.emplace_back();
-        }
-        at->type_ = Json::Type(kind);
-        if (at->type_ == Json::Type::Bool) at->bool_ = self.source[from] == 't';
-        else if (at->type_ < Json::Type::Array) put(at->text_);
-        else self.open.push_back(at);
-    }
-
-    struct Output {
-        std::string out;
-        const std::string& texts;
-        static void give(void* to, fl_str piece) { static_cast<Output*>(to)->out.append(piece.ptr, size_t(piece.len)); }
-        static void part(void* to, int32_t from, int32_t end) {
-            auto& self = *static_cast<Output*>(to);
-            self.out.append(self.texts, size_t(from), size_t(end - from));
         }
     };
 
-    static int32_t keep(const std::string& text, std::string& texts) {
-        const size_t start = texts.size();
-        texts += text;
-        if (texts.size() > kMost) throw JsonError("JSON text is too large");
-        return int32_t(start);
+    static int32_t size(size_t of) {
+        if (of > kMost) throw JsonError("JSON text is too large");
+        return int32_t(of);
     }
 
     static void list(const Json& j, std::vector<Row>& rows, std::string& texts) {
-        const size_t at = rows.size();
-        rows.push_back({int32_t(j.type_), 0, 0, 0, 0});
-        if (j.type_ == Json::Type::Bool) rows[at].start = j.bool_;
-        else if (j.type_ == Json::Type::Number || j.type_ == Json::Type::String) {
-            rows[at].start = keep(j.text_, texts);
-            rows[at].size = int32_t(j.text_.size());
-        } else if (j.type_ == Json::Type::Array) {
-            rows[at].count = int32_t(j.array_.size());
-            for (const auto& v : j.array_) list(v, rows, texts);
-        } else if (j.type_ == Json::Type::Object) {
-            rows[at].count = int32_t(j.object_.size());
-            for (const auto& [name, v] : j.object_) {
-                const int32_t start = keep(name, texts);
-                rows.push_back({kName, start, int32_t(name.size()), 0, int32_t(rows.size() + 1)});
-                list(v, rows, texts);
+        const auto kind = int32_t(j.type_);
+        switch (j.type_) {
+        case Json::Type::Null: rows.push_back({kind, 0}); return;
+        case Json::Type::Bool: rows.push_back({kind, j.bool_}); return;
+        case Json::Type::Number:
+        case Json::Type::String:
+            rows.push_back({kind, size(j.text_.size())});
+            texts += j.text_;
+            return;
+        case Json::Type::Array:
+            rows.push_back({kind, size(j.array_.size())});
+            for (const auto& item : j.array_) list(item, rows, texts);
+            return;
+        case Json::Type::Object:
+            rows.push_back({kind, size(j.object_.size())});
+            for (const auto& [name, item] : j.object_) {
+                rows.push_back({kName, size(name.size())});
+                texts += name;
+                list(item, rows, texts);
             }
+            return;
         }
-        rows[at].after = int32_t(rows.size());
     }
 };
 
 Json Json::parse(const std::string& text) {
     if (text.size() > kMost) throw JsonError("JSON text is too large");
-    const ThreadMemory memory;
-    JsonText made{text.data(), {}, {}, {}, {}};
-    const fl_str error = nemi_fdg_data_scan(given(text), {JsonText::give, &made});
+    const BriefMemory memory;
+    const auto most = size_t(nemi_fdg_data_most_rows(int32_t(text.size())));
+    // Memory that is not filled first: a document uses a small part of it.
+    struct Room {
+        std::unique_ptr<Spot[]> rows;
+        std::unique_ptr<uint8_t[]> plain;
+        explicit Room(size_t count) : rows(new Spot[count]), plain(new uint8_t[count * 2]) {}
+    };
+    static thread_local std::optional<Room> small;
+    std::optional<Room> large;
+    if (most > kSmall) large.emplace(most);
+    else if (!small) small.emplace(kSmall);
+    const Room& room = large ? *large : *small;
+    const fl_str error = nemi_fdg_data_scan(bytes(text), fledge::detail::items(std::span(room.rows.get(), most)),
+                                            fledge::detail::items(std::span(room.plain.get(), text.size())));
     if (error.len) throw JsonError(fledge::detail::text(error));
-    return std::move(made.root);
+    Json made;
+    JsonText::Reading{text.data(), reinterpret_cast<const char*>(room.plain.get()), room.rows.get()}.value(made);
+    return made;
 }
 
 Json Json::parseFile(const std::string& path) {
@@ -214,14 +237,28 @@ bool Json::operator==(const Json& o) const {
 }
 
 std::string Json::dump(int indent) const {
-    std::vector<Row> rows;
-    std::string texts;
+    static thread_local std::vector<Row> keptRows;
+    static thread_local std::string keptTexts;
+    const Kept rowsKept(keptRows);
+    const Kept textsKept(keptTexts);
+    auto& rows = rowsKept.list;
+    auto& texts = textsKept.list;
     JsonText::list(*this, rows, texts);
-    const ThreadMemory memory;
-    JsonText::Output made{{}, texts};
-    nemi_fdg_data_dump(fledge::detail::items(std::span(rows)), given(texts), indent, {JsonText::Output::give, &made},
-                       {JsonText::Output::part, &made});
-    return std::move(made.out);
+    JsonText::size(texts.size());
+    const BriefMemory memory;
+    // Room for most documents; one with deep lines or many escapes is written again with the size that Fledge asks for.
+    size_t most = texts.size() + texts.size() / 8 + rows.size() * size_t(indent < 0 ? 4 : 8 + 3 * std::min(indent, 64)) + 16;
+    static thread_local std::unique_ptr<uint8_t[]> small;
+    std::unique_ptr<uint8_t[]> large;
+    for (;;) {
+        most = std::min(std::max(most, kSmall), kMost);
+        if (most > kSmall) large.reset(new uint8_t[most]); // not filled
+        else if (!small) small.reset(new uint8_t[kSmall]);
+        uint8_t* out = large ? large.get() : small.get();
+        const auto size = size_t(nemi_fdg_data_dump(fledge::detail::items(std::span(rows)), bytes(texts), indent, fledge::detail::items(std::span(out, most))));
+        if (size <= most) return std::string(reinterpret_cast<const char*>(out), size);
+        most = size;
+    }
 }
 
 } // namespace nemi
