@@ -285,7 +285,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `NEMI_RENDER_SAFE` | engine/render | `engine/render/GlobalGeometryPool.cpp`, `engine/render/Renderer3DModelPass.cpp` |  |
 | `NEMI_RENDER_SCALE` | engine/platform | `apps/renderbench/main.cpp`, `engine/platform/android/PlatformAndroid.cpp`, `engine/platform/ios/PlatformIOS.mm` (+1) | absolute render scale (0.25..1); overrides the adaptive scale |
 | `NEMI_RENDER_SLOW_MS` | engine/render | `engine/render/Renderer3DDevice.cpp` |  |
-| `NEMI_RESOLUTION_GOVERNOR` | apps/client | `apps/client/GameClientMatch.cpp` |  |
+| `NEMI_RESOLUTION_GOVERNOR` | apps/client | `apps/client/GameClientMatch.cpp`, `apps/client/HostQuality.h` |  |
 | `NEMI_RTS_GROUND_CACHE` | engine/view | `engine/view/game/GameView.cpp` |  |
 | `NEMI_RTS_PLACEMENT_CACHE` | engine/view | `engine/view/game/GameViewDraw.cpp` |  |
 | `NEMI_RTS_ROAD_CHUNK_MERGE` | engine/roads | `engine/roads/RoadView.cpp` |  |

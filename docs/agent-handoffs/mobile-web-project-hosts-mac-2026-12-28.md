@@ -31,7 +31,7 @@ f41d688234 with the same numbers (bay 0.20, pond 0.17, 304 questions), so it is 
 
 ## Not run
 
-A real iPhone, universal links and the appsflyer plugin, fps_arena on Android, frame time on phones, x86_64 Mac, the extra suites of `run-tests.sh`.
+A real iPhone, universal links and the appsflyer plugin, x86_64 Mac, the extra suites of `run-tests.sh`.
 
 ## Follow-up: panels and on-screen controls
 
@@ -42,6 +42,85 @@ panel text now fits before the first button of the top row, and the list ends ab
 
 `nereid_sea_renderer` was fixed separately in 44a109f84d.
 
+## Android phone: controls and frame times
+
+Source 7d4716ccbf (the tree of main 5d7e130bd5). Release APKs, arm64, `aiversebuild --target android`: fps_arena 416 s, racing 310 s,
+voxel_sandbox 402 s. Galaxy A05s (SM-A057F, Adreno 610, 4 GB), Android 15.
+
+Controls:
+
+- fps_arena: `project host: actor` in the log. Move, look, fire, reload and weapon buttons 1-4 work. The status panel ends before button 1.
+  After the background the same process goes on and takes touches.
+- racing: the list of racers ends above the stick.
+
+Frame times, at least 60 s of play per game after 15 s, time around screenshots left out. Screen 2400x1080 at 60 Hz, rendered at 1200x540 (the
+default for a weak GPU), GLES. Percentiles in ms:
+
+| Game | Seconds | fps | Median | p95 | p99 |
+|---|---|---|---|---|---|
+| fps_arena | 64 | 23.9 | 50.0 | 50.2 | 50.2 |
+| racing, driving, two races | 61 | 10.3 | 100.2 | 117.0 | 117.0 |
+| voxel_sandbox, walking and turning | 65 | 25.4 | 33.4 | 50.1 | 50.2 |
+| voxel_sandbox, digging and placing, ground close | 63 | 18.6 | 50.1 | 66.8 | 66.9 |
+
+Thermal status 0 before and after every run, battery 36-37 C.
+
+Method: present times of the game's layer from `dumpsys SurfaceFlinger --latency`, read about once a second. They are multiples of the 16.7 ms refresh,
+so the average says more than the median. The engine's own `AIVERSE_PERF_LOG` windows (`debug.aiverse.env0`) agree: 23-25, 10.1-10.4, 24-28 and 18.5-18.7 fps.
+Touches came from a virtual two-finger touch screen (the `uinput` shell command).
+
+The fps_arena player dies within the first 5 to 45 seconds and the match has no respawn. The run in the table used the same project with all weapon
+damage set to 1, and the player still died before second 45. After that the game goes on drawing and the bots go on, but the player cannot walk. The normal
+APK gave 22-24 fps after the player's death.
+
+Where the time goes: the GPU, and there the pixels. `kgsl` shows it 99-100 % busy in all three, the game thread uses 7-27 % of one core.
+With `AIVERSE_RENDER_SCALE=0.25` (600x270, a quarter of the pixels):
+
+| Game | fps at 1200x540 | fps at 600x270 |
+|---|---|---|
+| fps_arena | 23.9 | 60 (the display limit) |
+| racing | 10.3 | 31-34 |
+| voxel_sandbox | 18.6-25.4 | 56-60 |
+
+There is no per-pass GPU time in these hosts, so the split between the main pass, shadows, effects and interface is not known. Both hosts set shadow
+quality Low and do not use the adaptive quality of `apps/client` (`GameClient.cpp`).
+
+## After: quality defaults and governor (HostQuality)
+
+Source 37e05407aa (`apps/client/HostQuality.h`). The same phone, method, touches and projects as in the table above; battery 35-38 C, thermal status 0.
+
+| Game | Seconds | fps before | fps after | Median | p95 | p99 |
+|---|---|---|---|---|---|---|
+| fps_arena | 83 | 23.9 | 35.5 | 33.4 | 33.4 | 33.5 |
+| racing, driving, two races | 76 | 10.3 | 21.8 | 50.1 | 50.2 | 50.2 |
+| voxel_sandbox, walking and turning | 63 | 25.4 | 34.3 | 33.4 | 33.4 | 33.5 |
+| voxel_sandbox, digging and placing | 63 | 18.6 | 37.3 | 33.4 | 33.4 | 33.6 |
+
+Every run starts at `shadows 1 lights 1 materials 0 resolution 1.000`; only the resolution changes after that. Seconds are from the "start" line:
+
+| Game | Steps | Rendered at |
+|---|---|---|
+| fps_arena | 0.800 after 11 s (window 40.7 ms), 0.667 after 98 s (30.8 ms); a cut-off run: 0.800 after 9 s | 960x432, then 800x360 |
+| racing | 0.667 at once after 15 s (90.7 ms) and 12 s (86.8 ms) | 800x360 |
+| voxel_sandbox, walking | 0.800 after 11 s (34.6 ms) | 960x432 |
+| voxel_sandbox, digging | 0.800 after 10 s (46.3 ms), 0.667 after 16 s (34.8 ms) | 800x360 |
+
+The two causes in racing (24-58 s after launch, two races each):
+
+| Racing | fps | Mean frame |
+|---|---|---|
+| before | 10.3 | 97.5 ms |
+| starting tiers only (`AIVERSE_ADAPTIVE=off`) | 10.7 | 93.7 ms |
+| tiers and governor | 21.8 | 45.9 ms |
+
+So nearly all of the gain is the lower resolution, the starting tiers give about 4 %. The GPU stays 99-100 % busy. Racing is at the lowest resolution
+step and still at 22 fps: 94 ms for 0.65 Mpx, 46 ms for 0.29 Mpx, about 0.13 ms per thousand pixels even at the lowest material tier.
+
+Picture and controls, looked at on screenshots at 960x432 and 800x360: no black or missing surfaces, text readable, edges softer. Pressed buttons
+light up where the finger is, so touches follow the resolution. All three games go on in the same process after the background and take touches.
+In fps_arena and voxel_sandbox the step to 0.667 came about 6 s after the return, at a window of only 24.8 ms, while the measured runs stayed at
+0.800 with 26-30 ms for much longer. Whether the pause counts in the governor was not looked into.
+
 ## Next step
 
-Play the games on a real iPhone and fps_arena on an Android phone, measure frame time.
+Play the games on a real iPhone. Find what makes a pixel of racing this expensive at the lowest tiers.
