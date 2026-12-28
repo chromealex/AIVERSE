@@ -1,5 +1,6 @@
 // Native GLES probe of the exact shared production ripple LOD helper.
-#include "engine/render/NereidRippleLodShaders.h"
+#include "engine/render/shaders/generated/lit.h"
+#include "tests/render/metal_functions.h"
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <array>
@@ -26,9 +27,10 @@ int main(){
     auto surface=eglCreatePbufferSurface(display,config,size);auto context=eglCreateContext(display,config,EGL_NO_CONTEXT,version);
     require(surface!=EGL_NO_SURFACE&&context!=EGL_NO_CONTEXT&&eglMakeCurrent(display,surface,surface,context),"EGL context");
     const auto vs=compile(GL_VERTEX_SHADER,"#version 300 es\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0,1);}");
+    const std::string metal=nemi::render::lit::whole::kMetal;
     const std::string fs=std::string("#version 300 es\nprecision highp float;precision highp int;\n#define NEMI_MOBILE_SINGLE_COMPARE 1\n#define NEMI_NEREID_OPTICS_LOD 1\n")+
-        NEMI_GLSL_NEREID_RIPPLE_LOD+
-        "uniform float footprint;uniform float radius;uniform float radial;out vec4 color;void main(){float v=nereidRippleVisibility(footprint,radius);color=vec4(nereidRippleFilter(radial,footprint,v),v,1);}";
+        metalFunction(metal,"float ring_seen")+metalFunction(metal,"float2 wide_ring")+
+        "uniform float footprint;uniform float radius;uniform float radial;out vec4 color;void main(){float v=ring_seen(footprint,radius);color=vec4(wide_ring(radial,footprint,v),v,1);}";
     const auto frag=compile(GL_FRAGMENT_SHADER,fs);GLuint p=glCreateProgram();glAttachShader(p,vs);glAttachShader(p,frag);glLinkProgram(p);
     GLint linked=0;glGetProgramiv(p,GL_LINK_STATUS,&linked);require(linked,"link helper probe");
     glUseProgram(p);glDisable(GL_DITHER);glViewport(0,0,1,1);

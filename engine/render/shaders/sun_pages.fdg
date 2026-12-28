@@ -1,6 +1,6 @@
 // The shadow of the sun from pages: 8 levels of 128x128 pages around the camera, each page with 128x128 texels somewhere in a large
-// picture of depths, and a table that says where (engine/render/SunShadowSampling.h has this in C++). With the feature `split_pages` what
-// moves has its own pages, and the nearer of both casts the shadow.
+// picture of depths, and a table that says where (engine/render/SunShadowSampling.h has this in C++). With the feature `split_pages` and
+// `split` what moves has its own pages, and the nearer of both casts the shadow.
 
 use scene
 
@@ -74,8 +74,8 @@ fn surface_slope(pages: Pages, n: vec3) -> vec2 {
 }
 
 // How much of 4x4 texels of a level is lit, -1 if one of their pages is not there.
-fn filtered(pages: Pages, q: vec2, depth: float, slope: vec2, level: int, picture: texture2d, table: texture2d_array, moving: texture2d, moving_table: texture2d_array) -> float {
-	if (pages.source.w==1.0)!=SPLIT||pages.source.w!=floor(pages.source.w) { return -1.0 }
+fn filtered(pages: Pages, q: vec2, depth: float, slope: vec2, level: int, picture: texture2d, table: texture2d_array, split: bool, moving: texture2d, moving_table: texture2d_array) -> float {
+	if (pages.source.w==1.0)!=(SPLIT&&split)||pages.source.w!=floor(pages.source.w) { return -1.0 }
 	let l = level_of(pages, level)
 	if !is_inside(floor(q/l.z)-l.xy, 1.0)||!(depth>=0.0&&depth<=1.0) { return -1.0 }
 	let middle = q/l.w-0.5
@@ -104,7 +104,7 @@ fn filtered(pages: Pages, q: vec2, depth: float, slope: vec2, level: int, pictur
 		}
 		var z = stored(pages, at-next*128, places[key], picture)
 		if z<0.0 { return -1.0 }
-		if SPLIT {
+		if SPLIT&&split {
 			if moving_places[key]==-2 {
 				moving_places[key] = page_place(pages, page+next, level, moving_table)
 				if moving_places[key]<0 { return -1.0 }
@@ -143,7 +143,7 @@ fn choose_level(pages: Pages, q: vec2, distance: float, footprint: float) -> int
 }
 
 // 1: the sun reaches the surface, -1: no pages for it. `footprint` is the size of a pixel across the light.
-fn visible(pages: Pages, place: vec3, n: vec3, distance: float, footprint: float, picture: texture2d, table: texture2d_array, moving: texture2d, moving_table: texture2d_array) -> float {
+fn visible(pages: Pages, place: vec3, n: vec3, distance: float, footprint: float, picture: texture2d, table: texture2d_array, split: bool, moving: texture2d, moving_table: texture2d_array) -> float {
 	let long = length(n)
 	let range = pages.range.y-pages.range.x
 	if pages.range.w<0.5||!are_finite(vec4(place, footprint))||!is_finite(long)||!(long>0.0000001&&range>0.0) { return -1.0 }
@@ -157,7 +157,7 @@ fn visible(pages: Pages, place: vec3, n: vec3, distance: float, footprint: float
 	for i in level..min(level+3, 8) { // the next two if a page is not there
 		let texel = level_of(pages, i).w
 		let p = as_light(pages, place+normal*(texel*pages.range.z*(0.35+back)))
-		let lit = filtered(pages, p.xy, (pages.range.y-p.z)/range-0.25*texel/range, slope, i, picture, table, moving, moving_table)
+		let lit = filtered(pages, p.xy, (pages.range.y-p.z)/range-0.25*texel/range, slope, i, picture, table, split, moving, moving_table)
 		if lit>=0.0 { return lit }
 	}
 	return -1.0
@@ -185,8 +185,8 @@ fn pixel_size(pages: Pages, frame: scene.Frame, place: vec3) -> float {
 }
 
 // The shadow from pages, or `other` where there are none.
-fn page_light(pages: Pages, frame: scene.Frame, place: vec3, n: vec3, other: float, picture: texture2d, table: texture2d_array, moving: texture2d, moving_table: texture2d_array) -> float {
+fn page_light(pages: Pages, frame: scene.Frame, place: vec3, n: vec3, other: float, picture: texture2d, table: texture2d_array, split: bool, moving: texture2d, moving_table: texture2d_array) -> float {
 	if frame.quality.y<0.5||pages.range.w<0.5 { return other }
-	let lit = visible(pages, place, n, length(place-frame.eye.xyz), pixel_size(pages, frame, place), picture, table, moving, moving_table)
+	let lit = visible(pages, place, n, length(place-frame.eye.xyz), pixel_size(pages, frame, place), picture, table, split, moving, moving_table)
 	return select(other, lit, lit>=0.0)
 }

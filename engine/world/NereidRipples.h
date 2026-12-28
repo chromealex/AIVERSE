@@ -323,7 +323,7 @@ public:
         }
     }
 private:
-    // Must match the SurfaceWake ellipse in engine/render/Shaders.h (GLSL
+    // Must match the SurfaceWake ellipse in engine/render/shaders/lit.fdg (GLSL
     // and MSL: `along*0.75`, `across*max(shape.z,1.0)`) and shapes[i].z.
     static constexpr double kWakeAlong=0.75;
     static constexpr double kWakeTransverse=1.35;

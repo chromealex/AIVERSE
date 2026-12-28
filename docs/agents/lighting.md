@@ -342,7 +342,7 @@ Native regression fixture `tests/render/sun_vsm_depth_atlas_gpu.cpp` exercises t
 
 ### Virtual sun shadow maps — stage 07 (2026-12-06)
 
-`SunShadowSampling.h` / `SunShadowSamplingShaders.h` define frame-qualified receiver ABI and common GLSL/MSL per-texel 4x4 tent PCF, same shared level selection as feedback, bounded physical slope, complete-filter coarse retry and explicit conventional cascade miss. `injectReceiverVariant` prepares optional direct native lit/model sources; default shader constants and runtime bindings are unchanged. Existing cascade evaluated first in the reference variant; not production performance. Native sampling probe and compile/CPU fixtures registered, NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md`.
+`SunShadowSampling.h` / `SunShadowSamplingShaders.h` define frame-qualified receiver ABI and common GLSL/MSL per-texel 4x4 tent PCF, same shared level selection as feedback, bounded physical slope, complete-filter coarse retry and explicit conventional cascade miss. `injectReceiverVariant` prepares optional direct native model sources (`lit.fdg` has `NEMI_SUN_PAGES`); default shader constants and runtime bindings are unchanged. Existing cascade evaluated first in the reference variant; not production performance. Native sampling probe and compile/CPU fixtures registered, NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md`.
 
 ### Virtual sun shadow maps — stage 08 (2026-12-06)
 

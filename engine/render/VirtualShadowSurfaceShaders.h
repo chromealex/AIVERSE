@@ -31,31 +31,6 @@ LSS_FN float localSurfaceVisibility(LSS_LIGHT src,vec3 world,LSS_U LSS_MAP_ARGS)
     if(mapped>=0.0)return mapped;
     return src.control.x>.5?LSS_FALLBACK(world):1.0;
 }
-LSS_FN vec3 localSurfaceDirect(vec3 world,vec3 n,vec3 V,float specK,LSS_U LSS_MAP_ARGS){
-    vec3 sum=vec3(0.0);
-    for(int i=0;i<8;++i){
-        if(i>=int(LSS_INFO.x))break;
-        LSS_LIGHT src=LSS_LIGHT_AT(i);
-        vec3 delta=src.positionRadius.xyz-world;
-        float d2=dot(delta,delta),r=src.positionRadius.w;
-        if(!(d2>1e-8&&d2<r*r))continue;
-        vec3 L=delta*LSS_RSQRT(d2);
-        float ndl=max(dot(n,L),0.0);
-        if(ndl<=0.0)continue;
-        float a=1.0-d2/(r*r);a*=a;
-        if(src.directionOuter.w>-1.5){
-            float cone=smoothstep(src.directionOuter.w,src.energyInner.w,dot(-L,src.directionOuter.xyz));
-            a*=cone*cone;
-        }
-        if(a<=0.0)continue;
-        float visibility=localSurfaceVisibility(src,world+n*.02,LSS_CALL_ARGS);
-        vec3 H=L+V;
-        float h2=dot(H,H);
-        float spec=h2>1e-8?pow(max(dot(n,H*LSS_RSQRT(h2)),0.0),40.0)*max(specK,0.0):0.0;
-        sum+=src.energyInner.rgb*(a*visibility*(ndl+spec));
-    }
-    return max(sum,vec3(0.0));
-}
 // Separate incident diffuse and specular terms; the existing material
 // pipeline applies base color, metallic and F0 exactly once.
 struct LocalSurfaceLobes { vec3 diffuse,specular; };
@@ -166,18 +141,6 @@ constexpr sampler localSurfaceSpotCompare(coord::normalized,address::clamp_to_ed
 #undef vec4
 )";
 }
-inline bool injectMesh(std::string& fs,std::string& msl){
-    auto g=fs,m=msl;
-    const std::string anchor="float ambientVisibility;vec3 local=dynamicLightAmbient(v_wpos,n,V,u_params.y,ambientVisibility);";
-    const std::string native="float ambientVisibility;float3 local=dynamicLightAmbient(l,tex1,s1,in.wpos,n,V,u.params.y,ambientVisibility);";
-    if(!replace(g,"void main() {",glslHelpers()+"\nvoid main() {")||
-       !replace(g,anchor,"float ambientVisibility=interiorSky(v_wpos,n);vec3 local=localSurfaceDirect(v_wpos,n,V,u_params.y,tex27,tex25,tex26);")||
-       !replace(m,"fragment float4 fs_main(VOut in [[stage_in]],",metalHelpers()+"\nfragment float4 fs_main(VOut in [[stage_in]],")||
-       !replace(m,"depth2d<float> tex24 [[texture(24)]]) {",
-          "depth2d<float> tex24 [[texture(24)]], constant LocalSurfaceU& localU [[buffer(4)]], depth2d<float> tex25 [[texture(25)]], texture2d_array<float,access::read> tex26 [[texture(26)]], depth2d<float> tex27 [[texture(27)]]) {")||
-       !replace(m,native,"float ambientVisibility=interiorSky(l,in.wpos,n);float3 local=localSurfaceDirect(in.wpos,n,V,u.params.y,localU,tex27,tex25,tex26);"))return false;
-    fs.swap(g);msl.swap(m);return true;
-}
 // Plain PBR and independent indirect GI/HDR environment: reserve U7
 // (Metal buffer8) for local direct lighting, retaining U6 for indirect
 // resources. VT+GI, MACRO, ICB, mesh-stage and auxiliary variants refuse.
@@ -198,7 +161,7 @@ inline bool injectModel(std::string& fs,std::string& msl){
 }
 // Inject local first, relocate only its newly introduced resource names,
 // then append the directional receiver. Both injectors are transactional.
-inline bool injectCombined(std::string& vs,std::string& fs,std::string& msl,bool model,bool split){
+inline bool injectCombined(std::string& vs,std::string& fs,std::string& msl,bool split){
     static_assert(kSunVsmDynamicTableSlot<kCombinedVsmLocalAtlasSlot);
     auto v=vs,g=fs,m=msl;
     // Refuse an unknown source rather than rename unrelated material resources.
@@ -206,7 +169,7 @@ inline bool injectCombined(std::string& vs,std::string& fs,std::string& msl,bool
                           "texture(25)","texture(26)","texture(27)","texture(28)",
                           "texture(29)","texture(30)","texture(31)","sampler(27)","sampler(31)"})
         if(g.find(token)!=std::string::npos||m.find(token)!=std::string::npos)return false;
-    if(!(model?injectModel(g,m):injectMesh(g,m)))return false;
+    if(!injectModel(g,m))return false;
     const auto relocate=[](std::string& source,std::string_view from,std::string_view to){
         size_t count=0,pos=0;
         while((pos=source.find(from,pos))!=std::string::npos){
@@ -221,7 +184,7 @@ inline bool injectCombined(std::string& vs,std::string& fs,std::string& msl,bool
        relocate(m,"texture(25)","texture(29)")!=1||
        relocate(m,"texture(26)","texture(30)")!=1||
        relocate(m,"texture(27)","texture(31)")!=1)return false;
-    if(!sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,model,split))return false;
+    if(!sun_vsm_sampling_shader::injectReceiverVariant(v,g,m,split))return false;
     vs.swap(v);fs.swap(g);msl.swap(m);return true;
 }
 } // namespace nemi::render::local_vsm_surface_shader
