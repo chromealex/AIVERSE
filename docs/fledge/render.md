@@ -10,6 +10,7 @@ Code: `render`, `gfx`, `fx`, `view`, `ui`, `compute` and what is left of the sha
 | Files of models of games: VOX and VXL (cubes), MDX and MDL (Warcraft III), 3DO with GAF pictures (Total Annihilation), W3D (Generals) | `voxel_shape.fdg`, `model_vox.fdg`, `model_vxl.fdg`; `mdx_data.fdg`, `mdx_file.fdg`, `mdx_text.fdg`, `model_mdx.fdg`; `gaf.fdg`, `model_3do.fdg`; `w3d_file.fdg`, `model_w3d.fdg` | `engine/render/ModelVox.cpp`, `ModelMdx.cpp`, `ModelMdl.cpp`, `ModelMdxData.h`, `Model3do.cpp`, `ModelW3d.cpp` |
 | Maps of Quake III, BSP, with their scripts | `model_bsp.fdg`, `bsp_scripts.fdg` | `engine/render/ModelBsp.cpp`, `BspShaderImages.h` |
 | Collada, DAE | `model_dae.fdg`, `dae_data.fdg` (sources, materials), `dae_shape.fdg`, `dae_nodes.fdg`, `dae_motion.fdg`; `xml.fdg` | `engine/render/ModelDae.cpp` |
+| glTF 2.0, .gltf and .glb | `model_gltf.fdg`, `gltf_data.fdg` (buffers, accessors), `gltf_looks.fdg` (pictures, materials), `gltf_shape.fdg`, `gltf_scene.fdg` | `engine/render/ModelGltf.cpp` |
 
 ## Textures
 
@@ -37,7 +38,8 @@ the loops where it can; blocks go through tables and bits.
 
 ## Models
 
-`engine/render/Xml.h` stays until the headers of Studio that read XML use `xml.fdg`.
+`engine/render/GltfDress.cpp` keeps what materials of glTF say about light inside of things and about MACRO, until `Subsurface.h` and
+`MacroMaterial.h` are in Fledge. `engine/render/Xml.h` stays until the headers of Studio that read XML use `xml.fdg`.
 
 A reader makes a `Draft` of vertices, triangles, meshes, nodes, materials and movements. `exports/render.fdg` gives it to
 `engine/render/ModelFiles.cpp` piece by piece, which makes a `Model` of it until `Model` itself is in Fledge. A reader asks for pictures and
@@ -49,7 +51,11 @@ refused; an element of a PLY without properties takes no time, whatever its coun
 MDL is refused (the C++ never came to an end); a VOX whose scene names a shape without models has nothing there (the C++ read outside its memory);
 a W3D object on bone 4294967295 is on the first (likewise), and a fault in the file of its tree or of movements names that file.
 
+In glTF a skinned mesh without normals keeps the joints of its vertices (the C++ read them outside of its memory). JSON is read by the standard:
+no `//` comments and no comma before a closing bracket; the message about a fault in it is another one. An accessor of 2^30 numbers is refused.
+
 A square of 700 x 700 places as OBJ, 49 MB, milliseconds before and now: 3740 / 532. An STL of 500000 triangles: 78 / 126.
 A VOX with a ball of 200 cubes across: 392 / 314. A DAE of 400 x 400 places, 9 MB: 236 / 96.
+A GLB of 700 x 700 places, 29 MB: 78 / 139, with a skin 1590 / 436.
 
 `GPU-TWIN: exempt`: work at load time on files. `SIMD: exempt`: text and small pieces of bytes.

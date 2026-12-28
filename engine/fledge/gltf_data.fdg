@@ -1,0 +1,418 @@
+// What the parts of the reader of glTF share: the text of the file, its buffers and the numbers in them ("accessors").
+use digests
+use encoding
+use json
+use math
+use model_draft
+
+const _HEAD = 12 // bytes before the pieces of a GLB
+const _JSON = 0x4E4F534A
+const _BIN = 0x004E4942
+
+struct File {
+	host: model_draft.Host
+	d: model_draft.Draft
+	folder: str
+	text: str
+	doc: json.Value
+	inside: str // the buffer of a GLB
+	buffers: [str]
+	pictures: [int] // for each texture the picture, or -1
+	plain: int // the material of what has none, or -1
+	warned: {str: bool}
+}
+
+fn warn(f: File, s: str) {
+	if has(f.warned, s) { return }
+	f.warned[s] = true
+	f.host.warn(s)
+}
+
+// Values
+
+fn is_number(v: json.Value) -> bool {
+	return match v {
+		Num(n) => true
+		_ => false
+	}
+}
+
+fn is_object(v: json.Value) -> bool {
+	return match v {
+		Obj(m) => true
+		_ => false
+	}
+}
+
+fn is_null(v: json.Value) -> bool {
+	return match v {
+		Null => true
+		_ => false
+	}
+}
+
+fn has_key(v: json.Value, key: str) -> bool {
+	return match v {
+		Obj(m) => has(m, key)
+		_ => false
+	}
+}
+
+fn number(v: json.Value, other: f64) -> f64 {
+	return match v {
+		Num(n) => n
+		_ => other
+	}
+}
+
+fn small(v: json.Value, other: f32) -> f32 {
+	return f32(number(v, f64(other)))
+}
+
+fn _whole(x: f64) -> int {
+	return int(min(max(x, -2147483648.0), 2147483647.0))
+}
+
+fn whole(v: json.Value, other: int) -> int {
+	return _whole(number(v, f64(other)))
+}
+
+// A count or a place in a buffer.
+fn _size(v: json.Value) -> long {
+	return long(min(max(number(v, 0.0), 0.0), 1e15))
+}
+
+fn text(v: json.Value, other: str) -> str {
+	return match v {
+		Str(s) => s
+		_ => other
+	}
+}
+
+fn truth(v: json.Value) -> bool {
+	return match v {
+		Bool(b) => b
+		_ => false
+	}
+}
+
+fn count(v: json.Value) -> int {
+	return match v {
+		Arr(a) => len(a)
+		Obj(m) => len(m)
+		_ => 0
+	}
+}
+
+fn vec3_of(v: json.Value, other: f32) -> vec3 {
+	let x = small(json.at(v, 0), other)
+	let y = small(json.at(v, 1), other)
+	let z = small(json.at(v, 2), other)
+	return vec3(x, y, z)
+}
+
+fn vec4_of(v: json.Value, other: f32) -> vec4 {
+	return vec4(vec3_of(v, other), small(json.at(v, 3), other))
+}
+
+// The bytes behind the comma of a "data:" URI, or none.
+fn from_uri(uri: str) -> str? {
+	let comma = find(uri, ",")
+	if comma<0 { return none }
+	let part = uri[comma+1..]
+	if let s = encoding.from_base64(part) { return s }
+	let data: [u8] = array(len(part), 0)
+	for i in 0..len(part) { data[i] = part[i] }
+	let ok = [0]
+	let out = digests.from_base64(data, false, true, ok)
+	return ok[0]==1 ? str(out) : none
+}
+
+// Opening
+
+fn open(file: str, host: model_draft.Host) -> File! {
+	let f = File { host: host, d: model_draft.draft(), folder: model_draft.folder(host.path), text: file, doc: json.Value.Null, inside: "", buffers: [], pictures: [],
+		plain: -1, warned: {} }
+	if len(file)>=_HEAD&&starts_with(file, "glTF") { _pieces(f, file)? }
+	if let doc = json.parse(f.text) { f.doc = doc } else e { fail($"invalid JSON: {e}") }
+	let version = text(f.doc["asset"]["version"], "2.0")
+	if !starts_with(version, "2") { fail($"only glTF 2.x is supported (asset.version {version})") }
+	_extensions(f)?
+	_buffers(f)?
+	return f
+}
+
+fn _pieces(f: File, file: str) -> ! {
+	let version = encoding.from_u32_le(file, 4)
+	if version!=2 { fail($"unsupported GLB version {version}") }
+	let end = min(encoding.from_u32_le(file, 8), long(len(file)))
+	f.text = ""
+	var at = long(_HEAD)
+	while at+8<=end {
+		let i = int(at)
+		let size = encoding.from_u32_le(file, i)
+		let kind = encoding.from_u32_le(file, i+4)
+		if at+8+size>end { fail("truncated GLB chunk") }
+		if kind==_JSON { f.text = file[i+8..i+8+int(size)] }
+		if kind==_BIN&&f.inside=="" { f.inside = file[i+8..i+8+int(size)] }
+		at += 8+((size+3)&~long(3))
+	}
+	if f.text=="" { fail("GLB has no JSON chunk") }
+}
+
+let _KNOWN = ["KHR_mesh_quantization", "KHR_texture_transform", "KHR_materials_unlit", "KHR_materials_emissive_strength", "KHR_materials_pbrSpecularGlossiness",
+	"KHR_materials_variants", "KHR_lights_punctual"]
+
+// They change little of what a model looks like: no warning.
+let _QUIET = ["KHR_materials_specular", "KHR_materials_ior", "FB_ngon_encoding", "KHR_materials_volume", "KHR_materials_sheen", "KHR_materials_clearcoat"]
+
+fn _extensions(f: File) -> ! {
+	for e in json.items(f.doc["extensionsRequired"]) {
+		let name = json.str_of(e)
+		if contains(_KNOWN, name) { continue }
+		let help = name=="KHR_draco_mesh_compression" ? " or decode it offline: tools/vivid-dna-import/decompress_draco.cjs" : ""
+		fail($"required extension {name} is not supported (re-export without it{help})")
+	}
+	for e in json.items(f.doc["extensionsUsed"]) {
+		let name = json.str_of(e)
+		if !contains(_KNOWN, name)&&!contains(_QUIET, name) { warn(f, $"extension {name} is ignored") }
+	}
+}
+
+fn _buffers(f: File) -> ! {
+	let all = json.items(f.doc["buffers"])
+	for i in 0..len(all) {
+		let uri = text(all[i]["uri"], "")
+		if uri=="" {
+			if f.inside=="" { fail($"buffer {i} has no uri and there is no GLB binary chunk") }
+			push(f.buffers, f.inside)
+		} else if starts_with(uri, "data:") {
+			let comma = find(uri, ",")
+			let mark = find(uri, ";base64")
+			if comma<0||mark<0||mark>comma { fail($"buffer {i}: unsupported data URI") }
+			if let data = from_uri(uri) { push(f.buffers, data) } else { fail($"buffer {i}: unsupported data URI") }
+		} else {
+			let path = f.folder+model_draft.decoded(uri)
+			if !f.host.has(path) { fail($"buffer file '{path}' not found") }
+			push(f.buffers, f.host.text())
+		}
+		if len(f.buffers[i])<_size(all[i]["byteLength"]) { fail($"buffer {i} is shorter than its byteLength") }
+	}
+}
+
+// Numbers
+
+struct View {
+	data: str
+	from: int
+	size, stride: long // the stride is 0 if things follow one another
+}
+
+fn view(f: File, i: int) -> View! {
+	let v = json.at(f.doc["bufferViews"], i)
+	if !is_object(v) { fail($"bufferView {i} out of range") }
+	let b = whole(v["buffer"], -1)
+	if b<0||b>=len(f.buffers) { fail($"bufferView {i}: bad buffer") }
+	let from = _size(v["byteOffset"])
+	let size = _size(v["byteLength"])
+	if from+size>len(f.buffers[b]) { fail($"bufferView {i} out of range") }
+	return View { data: f.buffers[b], from: int(from), size: size, stride: _size(v["byteStride"]) }
+}
+
+fn bytes_of(v: View) -> str {
+	return v.data[v.from..v.from+int(v.size)]
+}
+
+enum _Form { I8, U8, I16, U16, None, U32, F32 } // 5120 to 5126
+
+fn _form(kind: int) -> _Form {
+	return match kind {
+		5120 => _Form.I8
+		5121 => _Form.U8
+		5122 => _Form.I16
+		5123 => _Form.U16
+		5125 => _Form.U32
+		5126 => _Form.F32
+		_ => _Form.None
+	}
+}
+
+fn _bytes(form: _Form) -> int {
+	return match form {
+		I8 => 1
+		U8 => 1
+		I16 => 2
+		U16 => 2
+		_ => 4
+	}
+}
+
+fn _one(s: str, at: int, form: _Form, parts: bool) -> f64 {
+	match form {
+		F32 => return encoding.from_f32_le(s, at)
+		U16 => {
+			let v = f64(s[at]|s[at+1]<<8)
+			return parts ? v/65535.0 : v
+		}
+		U8 => return parts ? f64(s[at])/255.0 : f64(s[at])
+		U32 => return f64(encoding.from_u32_le(s, at))
+		I8 => {
+			let v = f64(s[at]>=128 ? s[at]-256 : s[at])
+			return parts ? max(v/127.0, -1.0) : v
+		}
+		I16 => {
+			let v = f64(encoding.from_i16_le(s, at))
+			return parts ? max(v/32767.0, -1.0) : v
+		}
+		None => return 0.0
+	}
+}
+
+fn _width(kind: str) -> int {
+	return match kind {
+		"SCALAR" => 1
+		"VEC2" => 2
+		"VEC3" => 3
+		"VEC4" => 4
+		"MAT2" => 4
+		"MAT3" => 9
+		"MAT4" => 16
+		_ => 0
+	}
+}
+
+// How an accessor lies in its buffer. Nothing is there if `data` is none: all is 0.
+struct Rows {
+	number: int
+	width, count: int // numbers in a row, rows
+	form: _Form
+	parts: bool // whole numbers mean parts of 1
+	data: View?
+	at, stride: int
+	columns: bool // each three small numbers of a matrix take 4 places
+	some: json.Value // rows that differ
+}
+
+fn rows(f: File, i: int) -> Rows! {
+	let a = json.at(f.doc["accessors"], i)
+	if !is_object(a) { fail($"accessor {i} out of range") }
+	let kind = text(a["type"], "")
+	let code = whole(a["componentType"], 0)
+	let width = _width(kind)
+	let count = _size(a["count"])
+	if width==0||code<5120||code>5126 { fail($"accessor {i}: bad type") }
+	if count*width>=1073741824 { fail($"accessor {i} has too many numbers") }
+	let r = Rows { number: i, width: width, count: int(count), form: _form(code), parts: truth(a["normalized"]), data: none, at: 0, stride: 0, columns: false, some: a["sparse"] }
+	if has_key(a, "bufferView") {
+		let v = view(f, whole(a["bufferView"], -1))?
+		let from = _size(a["byteOffset"])
+		let one = _bytes(r.form)
+		r.columns = width==9&&one<=2
+		let row = r.columns ? one*12 : kind=="MAT2"&&one==1 ? 8 : width*one
+		let stride = v.stride>0 ? v.stride : long(row)
+		if count>0&&from+stride*(count-1)+row>v.size { fail($"accessor {i} out of range of its bufferView") }
+		r.data = v
+		if count>0 {
+			r.at = v.from+int(from)
+			r.stride = count>1 ? int(stride) : 0
+		}
+	}
+	return r
+}
+
+fn _place(r: Rows, c: int) -> int {
+	let one = _bytes(r.form)
+	return r.columns ? (c/3*4+c%3)*one : c*one
+}
+
+// Calls `put` with the place among all numbers and the number, for the rows that differ.
+fn _others(f: File, r: Rows, put: fn(int, f64)) -> ! {
+	if !is_object(r.some) { return }
+	let count = _size(r.some["count"])
+	let which = r.some["indices"]
+	let what = r.some["values"]
+	let a = view(f, whole(which["bufferView"], -1))?
+	let b = view(f, whole(what["bufferView"], -1))?
+	let form = _form(whole(which["componentType"], 5125))
+	let from = _size(which["byteOffset"])
+	let values = _size(what["byteOffset"])
+	let one = _bytes(r.form)
+	if from+count*_bytes(form)>a.size||values+count*r.width*one>b.size { fail($"accessor {r.number}: sparse data out of range") }
+	for k in 0..int(count) {
+		let row = _one(a.data, a.from+int(from)+k*_bytes(form), form, false)
+		if !(row>=0.0&&row<f64(r.count)) { continue }
+		for c in 0..r.width { put(int(row)*r.width+c, _one(b.data, b.from+int(values)+(k*r.width+c)*one, r.form, r.parts)) }
+	}
+}
+
+fn numbers(f: File, r: Rows) -> [f32]! {
+	let out: [f32] = array(r.count*r.width, 0.0)
+	if let v = r.data {
+		let s = v.data
+		if r.form==_Form.F32 {
+			for i in 0..r.count { for c in 0..r.width { out[i*r.width+c] = f32(encoding.from_f32_le(s, r.at+i*r.stride+c*4)) } }
+		} else {
+			for i in 0..r.count { for c in 0..r.width { out[i*r.width+c] = f32(_one(s, r.at+i*r.stride+_place(r, c), r.form, r.parts)) } }
+		}
+	}
+	_others(f, r, (i, x) => _set(out, i, x))?
+	return out
+}
+
+fn _set(to: [f32], i: int, x: f64) {
+	to[i] = f32(x)
+}
+
+fn _set_whole(to: [int], i: int, x: f64) {
+	to[i] = _whole(x)
+}
+
+fn _check(r: Rows, width: int, what: str) -> ! {
+	if r.width!=width { fail($"{what}: accessor {r.number} has {r.width} components, expected {width}") }
+}
+
+// Rows of `width` numbers.
+fn table(f: File, i, width: int, what: str) -> [f32]! {
+	let r = rows(f, i)?
+	let out = numbers(f, r)?
+	_check(r, width, what)?
+	return out
+}
+
+fn wholes(f: File, i, width: int, what: str) -> [int]! {
+	let r = rows(f, i)?
+	let out: [int] = array(r.count*r.width, 0)
+	if let v = r.data {
+		let s = v.data
+		if r.form==_Form.U16&&!r.parts&&!r.columns {
+			for k in 0..r.count {
+				for c in 0..r.width {
+					let at = r.at+k*r.stride+c*2
+					out[k*r.width+c] = s[at]|s[at+1]<<8
+				}
+			}
+		} else if r.form==_Form.U32 {
+			for k in 0..r.count {
+				for c in 0..r.width {
+					let at = r.at+k*r.stride+c*4
+					let low = s[at]|s[at+1]<<8|s[at+2]<<16
+					out[k*r.width+c] = s[at+3]<128 ? low|s[at+3]<<24 : 2147483647
+				}
+			}
+		} else {
+			for k in 0..r.count { for c in 0..r.width { out[k*r.width+c] = _whole(_one(s, r.at+k*r.stride+_place(r, c), r.form, r.parts)) } }
+		}
+	}
+	_others(f, r, (i, x) => _set_whole(out, i, x))?
+	_check(r, width, what)?
+	return out
+}
+
+test "numbers of a buffer" {
+	let doc = "{\"buffers\":[{\"uri\":\"data:x;base64,AAABAAIAAAAAgD8=\"}],\"bufferViews\":[{\"buffer\":0,\"byteLength\":11}],\"accessors\":["+
+		"{\"bufferView\":0,\"componentType\":5123,\"type\":\"SCALAR\",\"count\":3},{\"bufferView\":0,\"componentType\":5121,\"type\":\"VEC3\",\"count\":4}]}"
+	let f = open(doc, model_draft.no_host("a"))?
+	let v = wholes(f, 0, 1, "x")?
+	assert len(v)==3&&v[1]==1&&v[2]==2
+	if let w = table(f, 1, 3, "x") { assert false } else e { assert contains(e, "accessor 1 out of range") }
+}

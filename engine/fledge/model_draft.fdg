@@ -25,10 +25,39 @@ value struct DraftPart {
 	baked: bool // its vertices have the place in a page of baked light in `joints`
 }
 
+// The shapes a part can be bent to: for each of them and each vertex how far the place and the normal move, 6 numbers.
+struct Bends {
+	count: int
+	moves: [f32]
+}
+
+// A simpler mesh for when this one is small.
+struct Simpler {
+	mesh: int
+	pixels: f32 // at most as large
+	bends: [int] // for each of its shapes the number of the same one here
+}
+
 struct Mesh {
 	name: str
 	parts: [DraftPart]
 	joints: [[int]] // for each part the joints that its vertices count from 0; empty if nothing bends
+	looks: [[int]] // for each part the material of each variant, or -1; may be shorter than `parts`
+	bends: [Bends] // for each part; may be shorter than `parts`
+	bend_names: [str]
+	bent: [f32] // how far each shape is used
+	simpler: [Simpler]
+}
+
+enum Shine { Point, Cone, Sun }
+
+struct Light {
+	name: str
+	kind: Shine
+	colour: vec3
+	strength: f32
+	reach: f32 // 0: without end
+	inner, outer: f32 // angles of a cone
 }
 
 struct Node {
@@ -39,6 +68,22 @@ struct Node {
 	at: vec3
 	turn: vec4 // quaternion
 	size: vec3
+	light: int
+	bent: [f32] // how far each shape of its mesh is used
+}
+
+// Grains of another material among those of this one.
+struct Mix {
+	material: int
+	seed: long
+	part: f32
+	cell: f32 // metres
+	by_alpha: bool
+}
+
+struct Eye {
+	cornea: vec4
+	bends_light, tears: f32
 }
 
 enum Alpha { Opaque, Mask, Blend, Add, AddPlain } // render::AlphaMode
@@ -67,9 +112,16 @@ struct Material {
 	team_picture: int
 	uv_at: vec2
 	uv_size: vec2
+	uv_turn: f32
+	bumps: f32 // the strength of `normals`
+	occlusion: f32
+	shadow_spread: f32
+	through: f32 // the part of the light that goes through
+	eye: Eye?
+	mix: Mix?
 }
 
-enum Path { Place, Turn, Size } // render::AnimChannel::Path
+enum Path { Place, Turn, Size, Bend } // render::AnimChannel::Path
 
 // Each value stays until the next, straight lines, or curves: then a key is the tangent before it, the value and the tangent after it.
 enum Join { Steps, Lines, Curves }
@@ -114,6 +166,18 @@ struct Draft {
 	skins: [Skin]
 	clips: [Clip]
 	sight: Sight?
+	lights: [Light]
+	variants: [str]
+}
+
+// A picture and how it is used. It comes from what `embedded` got for `source`, or from the file at `path`.
+struct Texture {
+	source: int
+	inside: bool
+	path: str
+	name, suffix: str
+	near, repeats: bool // no steps between pixels; beyond the edges
+	last: bool // nothing else uses `source`
 }
 
 // The engine around a reader. `picture` gives the number of a picture in the model, or -1.
@@ -128,11 +192,15 @@ struct Host {
 	width: fn(int) -> int // of a picture
 	pixels: fn(int) -> str // its RGBA
 	paint: fn(int, str) // changes them
+	embedded: fn(int, str, str) // a file of a picture in the model, for `texture`: a number, its name and its bytes
+	texture: fn(Texture) -> int // the number of the picture, or -1
+	alias: fn(str, int) // another name of a picture
+	dress: fn(int, Material, bool, str, [int]) -> int // see model_gltf.fdg
 	draw: fn(str, int, bool, str) -> int // a new picture: its name, its width, whether it repeats, its pixels
 }
 
 fn draft() -> Draft {
-	return Draft { vertices: [], indices: [], meshes: [], nodes: [], materials: [], skins: [], clips: [], sight: none }
+	return Draft { vertices: [], indices: [], meshes: [], nodes: [], materials: [], skins: [], clips: [], sight: none, lights: [], variants: [] }
 }
 
 fn sight() -> Sight {
@@ -145,12 +213,17 @@ fn vertex(at, normal: vec3) -> DraftVertex {
 }
 
 fn node(name: str, parent, mesh: int) -> Node {
-	return Node { name: name, parent: parent, mesh: mesh, skin: -1, at: vec3(0.0), turn: no_turn(), size: vec3(1.0) }
+	return Node { name: name, parent: parent, mesh: mesh, skin: -1, at: vec3(0.0), turn: no_turn(), size: vec3(1.0), light: -1, bent: [] }
+}
+
+fn mesh(name: str) -> Mesh {
+	return Mesh { name: name, parts: [], joints: [], looks: [], bends: [], bend_names: [], bent: [], simpler: [] }
 }
 
 fn material(name: str) -> Material {
 	return Material { name: name, colour: vec4(1.0), metal: 0.0, rough: 0.8, glow: vec3(0.0), glow_strength: 1.0, team: Team.None, alpha: Alpha.Opaque, cutoff: 0.5, both_sides: false, unlit: false, shadow: true, vertex_colours: true,
-		picture: -1, normals: -1, glow_picture: -1, metal_picture: -1, occlusion_picture: -1, team_picture: -1, uv_at: vec2(0.0), uv_size: vec2(1.0) }
+		picture: -1, normals: -1, glow_picture: -1, metal_picture: -1, occlusion_picture: -1, team_picture: -1, uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, bumps: 1.0, occlusion: 1.0, shadow_spread: 0.0, through: 0.0,
+		eye: none, mix: none }
 }
 
 // The part of what came after `first_index` and `first_vertex`.
@@ -264,6 +337,16 @@ fn _byte(x: f32) -> long {
 
 fn colour(r, g, b, a: f32) -> int {
 	unchecked { return int(_byte(r)|_byte(g)<<8|_byte(b)<<16|_byte(a)<<24) }
+}
+
+fn _of_16_bits(x: f32) -> long {
+	return x<=0.0 ? 0 : x>=1.0 ? 65535 : long(x*65535.0+0.5)
+}
+
+// The place of a vertex in a page of baked light, for its `joints` (setLightmapUv in engine/render/LightmapUv.h).
+fn place_in_light(u, v: f32) -> int {
+	let both = _of_16_bits(u)|_of_16_bits(v)<<16
+	return unchecked(int(both))
 }
 
 // Four numbers of 8 bits.
@@ -470,6 +553,27 @@ fn bare(path: str) -> str {
 	return folder(path)+stem(path)
 }
 
+fn _hex(c: int) -> int {
+	return c>='0'&&c<='9' ? c-'0' : c>='a'&&c<='f' ? c-'a'+10 : c>='A'&&c<='F' ? c-'A'+10 : -1
+}
+
+// The name in a URL.
+fn decoded(s: str) -> str {
+	if !contains(s, "%") { return s }
+	var out = ""
+	var i = 0
+	while i<len(s) {
+		if s[i]=='%'&&i+2<len(s)&&_hex(s[i+1])>=0&&_hex(s[i+2])>=0 {
+			out += chr(_hex(s[i+1])*16+_hex(s[i+2]))
+			i += 3
+		} else {
+			out += chr(s[i])
+			i++
+		}
+	}
+	return out
+}
+
 // The number of a clip as render::Model::findClip gives it, or -1: "Attack" also finds "Attack - 1" and "Attack_01".
 fn find_clip(d: Draft, name: str) -> int {
 	let small = lower(name)
@@ -671,7 +775,8 @@ fn number(t: Text) -> bool {
 
 fn no_host(path: str) -> Host {
 	return Host { path: path, warn: s => _nothing(s), picture: (s, only) => -1, exact: (path, name) => -1, has: s => false, text: () => "", decode: (name, repeats) => -1, width: i => 0,
-		pixels: i => "", paint: (i, pixels) => _nothing(pixels), draw: (name, width, repeats, pixels) => -1 }
+		pixels: i => "", paint: (i, pixels) => _nothing(pixels), embedded: (i, name, bytes) => _nothing(bytes), texture: t => -1, alias: (name, i) => _nothing(name),
+		dress: (i, m, last, document, pictures) => m.normals, draw: (name, width, repeats, pixels) => -1 }
 }
 
 fn _nothing(s: str) {}

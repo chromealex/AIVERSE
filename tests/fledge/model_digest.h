@@ -71,6 +71,16 @@ inline void add(const Model& m) {
             for (const uint32_t v : {p.firstIndex, p.indexCount, p.firstVertex, p.vertexCount, uint32_t(p.material)}) add(int64_t(v));
             add(p.jointPalette.data(), p.jointPalette.size() * 2);
             if (p.lightmapUv) add(int64_t(1));
+            for (const int v : p.variantMaterial) add(int64_t(v));
+            if (p.morphTargets) add(int64_t(p.morphTargets));
+            for (const float v : p.morphDeltas) add(v);
+        }
+        for (const float v : mesh.weights) add(v);
+        for (const auto& name : mesh.morphTargetNames) add(name);
+        for (const auto& l : mesh.lods) {
+            add(int64_t(l.mesh));
+            add(l.maxPixels);
+            for (const int v : l.morphSourceForTarget) add(int64_t(v));
         }
     }
     for (const auto& n : m.nodes) {
@@ -81,6 +91,8 @@ inline void add(const Model& m) {
         add(n.t, *moving);
         add(n.r);
         add(n.s, *moving);
+        if (n.light >= 0) add(int64_t(n.light));
+        for (const float v : n.weights) if (v != 0) add(v);
     }
     for (const auto& t : m.materials) {
         add(t.name);
@@ -92,6 +104,20 @@ inline void add(const Model& m) {
                             t.mrTex, t.normalTex, t.occlusionTex, t.emissiveTex, t.teamTex})
             add(int64_t(v));
         if (!t.castShadow) add(int64_t(1));
+        if (t.shadowDiffusion != 0) add(t.shadowDiffusion);
+        if (t.thinTransmission != 0) add(t.thinTransmission);
+        if (t.shading == ShadingModel::Eye) for (const float v : {t.eyeOptics.x, t.eyeOptics.y, t.eyeOptics.z, t.eyeOptics.w, t.humanProfile.x, t.humanProfile.y}) add(v);
+        if (const auto& x = t.macroParticleMix; x.material >= 0) {
+            for (const int64_t v : {int64_t(x.material), int64_t(x.seed), int64_t(x.vertexAlpha)}) add(v);
+            add(x.fraction);
+            add(x.cellMetres);
+        }
+        if (const auto& s = t.subsurface; s.mode != SubsurfaceMode::None) {
+            for (const float v : {s.color.x, s.color.y, s.color.z, s.mfp.x, s.mfp.y, s.mfp.z}) add(v, loose);
+            for (const float v : {float(s.mode), s.strength, s.wrap, s.backlight, s.thinTransmission, s.thickness, float(s.thicknessTex), float(s.thicknessChannel)}) add(v);
+            add(s.transmissionTint);
+        }
+        if (t.macro.mode != macro::MaterialMode::Off) for (const float v : {float(t.macro.mode), t.macro.tileMetresU, float(t.macro.heightTex), float(t.macroDerivedHeightTex)}) add(v);
     }
     for (const auto& i : m.images) {
         add(i.name);
@@ -99,12 +125,22 @@ inline void add(const Model& m) {
         add(int64_t(i.height));
         add(i.rgba.data(), i.rgba.size());
         if (!i.repeat) add(int64_t(1));
+        if (i.nearest) add(int64_t(2));
     }
     for (const auto& s : m.skins) {
         add(s.name);
         add(s.joints.data(), s.joints.size() * 4);
         for (const auto& b : s.inverseBind)
             for (const float f : b.m) add(f, loose);
+    }
+    for (const auto& [name, image] : m.imageAliases) {
+        add(name);
+        add(int64_t(image));
+    }
+    for (const auto& name : m.variants) add(name);
+    for (const auto& l : m.lights) {
+        add(l.name);
+        for (const float v : {float(l.type), l.color.x, l.color.y, l.color.z, l.intensity, l.range, l.innerCone, l.outerCone}) add(v);
     }
     for (const auto& c : m.clips) {
         add(c.name);

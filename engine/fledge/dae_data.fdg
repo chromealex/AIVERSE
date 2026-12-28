@@ -252,26 +252,6 @@ fn _parameters(e: xml.Element, depth: int, to: {str: xml.Element}) {
 	}
 }
 
-fn _hex(c: int) -> int {
-	return c>='0'&&c<='9' ? c-'0' : c>='a'&&c<='f' ? c-'a'+10 : c>='A'&&c<='F' ? c-'A'+10 : -1
-}
-
-fn _decoded(s: str) -> str {
-	if !contains(s, "%") { return s }
-	var out = ""
-	var i = 0
-	while i<len(s) {
-		if s[i]=='%'&&i+2<len(s)&&_hex(s[i+1])>=0&&_hex(s[i+2])>=0 {
-			out += chr(_hex(s[i+1])*16+_hex(s[i+2]))
-			i += 3
-		} else {
-			out += chr(s[i])
-			i++
-		}
-	}
-	return out
-}
-
 // The id of the picture behind a name: a sampler names a surface, that names the picture. Or it is the id already.
 fn _image_id(effect: xml.Element, name: str) -> str {
 	let known: {str: xml.Element} = {}
@@ -299,7 +279,7 @@ fn _picture(f: File, effect: xml.Element, name: str) -> int {
 		if let init = xml.child(image, "init_from") {
 			var file = init.text
 			if let inner = xml.child(init, "ref") { file = inner.text }
-			file = _decoded(trimmed(file))
+			file = model_draft.decoded(trimmed(file))
 			if starts_with(file, "file:///") { file = file[8..] } else if starts_with(file, "file://") { file = file[7..] }
 			if starts_with(file, "./") { file = file[2..] }
 			return file=="" ? -1 : f.host.picture(file, false)
@@ -414,5 +394,5 @@ test "numbers" {
 	let w: [int] = []
 	wholes("1 -2 +3 4x 9999999999 -2147483648 +", w)
 	assert len(w)==7&&w[1]==-2&&w[2]==3&&w[3]==0&&w[4]==0&&w[5]==-2147483648&&w[6]==0
-	assert whole(" 12px")==12&&whole("-3")==-3&&whole("x")==0&&_decoded("a%20b%2")=="a b%2"
+	assert whole(" 12px")==12&&whole("-3")==-3&&whole("x")==0&&model_draft.decoded("a%20b%2")=="a b%2"
 }

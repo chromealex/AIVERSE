@@ -94,7 +94,7 @@ fn _kind(colour, normal: bool) -> texture_pack.Kind {
 // vertices; before that the engine gets the rest through calls: a mesh and then its parts, a clip and then its channels, a channel
 // and then its numbers.
 value struct DraftNode {
-	parent, mesh, skin: int
+	parent, mesh, skin, light: int
 	x, y, z: f32
 	qx, qy, qz, qw: f32
 	sx, sy, sz: f32
@@ -104,11 +104,21 @@ value struct DraftMaterial {
 	red, green, blue, alpha: f32
 	metal, rough, cutoff: f32
 	glow_red, glow_green, glow_blue, glow_strength: f32
-	u, v, u_size, v_size: f32
+	u, v, u_size, v_size, uv_turn: f32
+	bumps, occlusion, shadow_spread, through: f32
+	cornea_x, cornea_y, cornea_z, cornea_w, bends_light, tears: f32 // of an eye
+	mix_part, mix_cell: f32
+	mix_material: int // or -1
+	mix_seed: int
 	picture, normals, glow_picture, metal_picture, occlusion_picture, team_picture: int
 	blend: int // render::AlphaMode
 	team: int // render::TeamMode
-	both_sides, unlit, shadow, vertex_colours: bool
+	both_sides, unlit, eye, shadow, vertex_colours, mix_by_alpha: bool
+}
+
+value struct DraftTexture {
+	source: int
+	inside, near, repeats, last: bool
 }
 
 value struct DraftChannel {
@@ -125,6 +135,9 @@ value struct DraftJoint {
 	dx, dy, dz, dw: f32
 }
 
+// What comes as bytes: lists of i32 and f32, or a name. Those of a mesh, a part or a node come after it.
+enum More { Planes, Branches, Leaves, Clusters, Rows, RowBytes, Baked, Variant, LightName, Light, NodeBends, MeshBends, BendName, Simpler, Looks, Moves }
+
 // The engine keeps what it gets.
 struct _Taker {
 	index: fn(int)
@@ -138,6 +151,7 @@ struct _Taker {
 	clip: fn(f32, str)
 	channel: fn(DraftChannel)
 	number: fn(f32)
+	more: fn(More, str)
 }
 
 fn _blend(a: model_draft.Alpha) -> int {
@@ -160,6 +174,19 @@ fn _team(t: model_draft.Team) -> int {
 	}
 }
 
+fn _material(m: model_draft.Material) -> DraftMaterial {
+	let eye = m.eye??model_draft.Eye { cornea: vec4(0.0), bends_light: 0.0, tears: 0.0 }
+	let mix = m.mix??model_draft.Mix { material: -1, seed: 0, part: 0.0, cell: 0.0, by_alpha: false }
+	let seed = mix.seed
+	return DraftMaterial { red: m.colour.x, green: m.colour.y, blue: m.colour.z, alpha: m.colour.w, metal: m.metal, rough: m.rough, cutoff: m.cutoff,
+		glow_red: m.glow.x, glow_green: m.glow.y, glow_blue: m.glow.z, glow_strength: m.glow_strength, u: m.uv_at.x, v: m.uv_at.y, u_size: m.uv_size.x, v_size: m.uv_size.y,
+		uv_turn: m.uv_turn, bumps: m.bumps, occlusion: m.occlusion, shadow_spread: m.shadow_spread, through: m.through, cornea_x: eye.cornea.x, cornea_y: eye.cornea.y,
+		cornea_z: eye.cornea.z, cornea_w: eye.cornea.w, bends_light: eye.bends_light, tears: eye.tears, mix_part: mix.part, mix_cell: mix.cell, mix_material: mix.material,
+		mix_seed: unchecked(int(seed)), picture: m.picture, normals: m.normals, glow_picture: m.glow_picture, metal_picture: m.metal_picture,
+		occlusion_picture: m.occlusion_picture, team_picture: m.team_picture, blend: _blend(m.alpha), team: _team(m.team), both_sides: m.both_sides, unlit: m.unlit,
+		eye: m.eye!=none, shadow: m.shadow, vertex_colours: m.vertex_colours, mix_by_alpha: mix.by_alpha }
+}
+
 fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
 	for i in d.indices { to.index(i) }
 	for m in d.meshes {
@@ -167,19 +194,25 @@ fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
 		for i in 0..len(m.parts) {
 			to.part(m.parts[i])
 			if i<len(m.joints) { for j in m.joints[i] { to.slot(j) } }
+			if i<len(m.looks)&&len(m.looks[i])>0 { to.more(More.Looks, _bytes(m.looks[i])) }
+			if i<len(m.bends)&&m.bends[i].count>0 { to.more(More.Moves, _bytes([m.bends[i].count])+_floats(m.bends[i].moves)) }
 		}
+		if len(m.bent)>0 { to.more(More.MeshBends, _floats(m.bent)) }
+		for name in m.bend_names { to.more(More.BendName, name) }
+		for s in m.simpler { to.more(More.Simpler, _bytes([s.mesh, _bits(s.pixels)])+_bytes(s.bends)) }
 	}
 	for n in d.nodes {
 		to.node(DraftNode { parent: n.parent, mesh: n.mesh, skin: n.skin, x: n.at.x, y: n.at.y, z: n.at.z, qx: n.turn.x, qy: n.turn.y, qz: n.turn.z, qw: n.turn.w,
-			sx: n.size.x, sy: n.size.y, sz: n.size.z }, n.name)
+			sx: n.size.x, sy: n.size.y, sz: n.size.z, light: n.light }, n.name)
+		if len(n.bent)>0 { to.more(More.NodeBends, _floats(n.bent)) }
 	}
-	for m in d.materials {
-		to.material(DraftMaterial { red: m.colour.x, green: m.colour.y, blue: m.colour.z, alpha: m.colour.w, metal: m.metal, rough: m.rough, cutoff: m.cutoff,
-			glow_red: m.glow.x, glow_green: m.glow.y, glow_blue: m.glow.z, glow_strength: m.glow_strength, u: m.uv_at.x, v: m.uv_at.y, u_size: m.uv_size.x, v_size: m.uv_size.y,
-			picture: m.picture, normals: m.normals, glow_picture: m.glow_picture, metal_picture: m.metal_picture,
-			occlusion_picture: m.occlusion_picture, team_picture: m.team_picture,
-			blend: _blend(m.alpha), team: _team(m.team), both_sides: m.both_sides, unlit: m.unlit, shadow: m.shadow, vertex_colours: m.vertex_colours }, m.name)
+	for v in d.variants { to.more(More.Variant, v) }
+	for l in d.lights {
+		to.more(More.LightName, l.name)
+		let kind = l.kind==model_draft.Shine.Sun ? 0 : l.kind==model_draft.Shine.Point ? 1 : 2
+		to.more(More.Light, _bytes([kind])+_floats([l.colour.x, l.colour.y, l.colour.z, l.strength, l.reach, l.inner, l.outer]))
 	}
+	for m in d.materials { to.material(_material(m), m.name) }
 	for k in d.skins {
 		to.skin(k.name)
 		for i in 0..len(k.nodes) {
@@ -191,7 +224,7 @@ fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
 	for c in d.clips {
 		to.clip(c.length, c.name)
 		for h in c.channels {
-			let path = h.path==model_draft.Path.Place ? 0 : h.path==model_draft.Path.Turn ? 1 : 2
+			let path = h.path==model_draft.Path.Place ? 0 : h.path==model_draft.Path.Turn ? 1 : h.path==model_draft.Path.Size ? 2 : 3
 			to.channel(DraftChannel { node: h.node, path: path, times: len(h.times), values: len(h.values), join: h.join==model_draft.Join.Steps ? 0 : h.join==model_draft.Join.Lines ? 1 : 2 })
 			for t in h.times { to.number(t) }
 			for v in h.values { to.number(v) }
@@ -200,16 +233,25 @@ fn _give(d: model_draft.Draft, to: _Taker) -> [model_draft.DraftVertex] {
 	return d.vertices
 }
 
-// Each list as bytes with its number: engine/render/ModelFiles.cpp. The clusters of a part are a list of their own.
-fn _give_sight(s: model_draft.Sight, to: fn(int, str)) {
-	to(0, _bytes(map(s.planes, v => _bits(v))))
-	to(1, _bytes(s.branches))
-	to(2, _bytes(s.leaves))
-	for c in s.clusters { to(3, _bytes(c)) }
-	to(4, s.rows)
+// The clusters of a part are a list of their own.
+fn _give_sight(s: model_draft.Sight, to: fn(More, str)) {
+	to(More.Planes, _floats(s.planes))
+	to(More.Branches, _bytes(s.branches))
+	to(More.Leaves, _bytes(s.leaves))
+	for c in s.clusters { to(More.Clusters, _bytes(c)) }
+	to(More.Rows, s.rows)
 	let size = s.row_bytes
-	to(5, _bytes([unchecked(int(size))]))
-	to(6, _bytes(s.light))
+	to(More.RowBytes, _bytes([unchecked(int(size))]))
+	to(More.Baked, _bytes(s.light))
+}
+
+fn _floats(all: [f32]) -> str {
+	let out: [u8] = array(len(all)*4, 0)
+	for i in 0..len(all) {
+		let v = _bits(all[i])
+		for k in 0..4 { out[i*4+k] = v>>(k*8)&255 }
+	}
+	return str(out)
 }
 
 fn _bits(v: f32) -> int {
@@ -224,12 +266,15 @@ fn _bytes(all: [int]) -> str {
 
 @export(nemi_fdg_model_file) fn model_file(format: model_files.ModelFormat, file, path: str, warn: fn(str), picture: fn(str, bool) -> int, exact: fn(str, str) -> int,
 	has: fn(str) -> bool, text: fn() -> str, decode: fn(str, bool) -> int, width: fn(int) -> int, pixels: fn(int) -> str, paint: fn(int, str),
-	draw: fn(str, int, bool, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
+	draw: fn(str, int, bool, str) -> int, embedded: fn(int, str, str), texture: fn(DraftTexture, str, str, str) -> int, alias: fn(str, int),
+	dress: fn(int, DraftMaterial, str, bool, str, str) -> int, index: fn(int), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(DraftNode, str),
 	material: fn(DraftMaterial, str), skin: fn(str), joint: fn(DraftJoint), clip: fn(f32, str), channel: fn(DraftChannel),
-	number: fn(f32), sight: fn(int, str)) -> [model_draft.DraftVertex]! {
-	let d = model_files.read(format, file, model_draft.Host { path, warn, picture, exact, has, text, decode, width, pixels, paint, draw })?
-	if let s = d.sight { _give_sight(s, sight) }
-	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number })
+	number: fn(f32), more: fn(More, str)) -> [model_draft.DraftVertex]! {
+	let d = model_files.read(format, file, model_draft.Host { path, warn, picture, exact, has, text, decode, width, pixels, paint, draw, embedded, alias,
+		texture: t => texture(DraftTexture { source: t.source, inside: t.inside, near: t.near, repeats: t.repeats, last: t.last }, t.path, t.name, t.suffix),
+		dress: (i, m, last, document, pictures) => dress(i, _material(m), m.name, last, document, _bytes(pictures)) })?
+	if let s = d.sight { _give_sight(s, more) }
+	return _give(d, _Taker { index, mesh, part, slot, node, material, skin, joint, clip, channel, number, more })
 }
 
 @export(nemi_fdg_model_tangents) fn model_tangents(vertices: [model_draft.DraftVertex], indices: [int], first, count: int) {

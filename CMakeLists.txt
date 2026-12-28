@@ -1657,14 +1657,14 @@ add_library(nemi_models STATIC
     engine/render/GlobalGeometryPool.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
     engine/render/ModelFiles.cpp   # readers in Fledge: OBJ, PLY, STL, 3DS
-    engine/render/ModelGltf.cpp
+    engine/render/GltfDress.cpp
     engine/render/Animation.cpp
     engine/render/neural/NeuralSurface.cpp
     engine/render/TextureGen.cpp)
 # STRATA hashes the imported normal bits. Fused dot products on ARM used
 # to invalidate an otherwise identical glTF archive cooked on x86 or Wasm.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
-    set_property(SOURCE engine/render/ModelGltf.cpp APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
+    set_property(SOURCE engine/render/GltfDress.cpp APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 option(NEMI_BLP "Runtime BLP1/BLP2 image decoding" ON)
 if(NOT NEMI_BLP)
