@@ -1,1 +1,58 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
+
+use real
+use road_paint
+use road_shapes
+
+// RGBA of the tile of a material of the roads.
+@export(nemi_fdg_road_tile) fn road_tile(mat, size: int) -> [u8] {
+	return road_paint.tile(mat, size)
+}
+
+@export(nemi_fdg_road_marks) fn road_marks(cell: int) -> [u32] {
+	return road_paint.marks(cell)
+}
+
+@export(nemi_fdg_road_verges) fn road_verges(cell: int) -> [u32] {
+	return road_paint.verges(cell)
+}
+
+// `sizes`: the width of the median, then from the centre line to the left and to the right edge. `look`: the surface, the
+// centre line, 1 for lines between lanes, 1 for a curb at the median.
+@export(nemi_fdg_road_strip) fn road_strip(forward, backward: [f32], forward_use, backward_use: [int], sizes: [f32], look: [int], variant: int) -> [u8] {
+	let r = road_paint.Road {
+		forward, backward, forward_use, backward_use, median: sizes[0], left: sizes[1], right: sizes[2],
+		surface: look[0], centre: look[1], lane_lines: look[2]!=0, median_curb: look[3]!=0
+	}
+	return road_paint.strip(r, variant)
+}
+
+// Ten numbers for each triangle: its material and three corners.
+@export(nemi_fdg_road_shape) fn road_shape(name: str, metre: f32) -> [f32] {
+	return road_shapes.shape(name, metre)
+}
+
+// Many angles at once: which 0 sine, 1 cosine, 2 tangent, 3 bearing of (b, a), 4 arc sine, 5 arc cosine.
+fn _turns[T: real.Real](which: int, a, b: [T]) -> [T] {
+	let out: [T] = []
+	for i in 0..len(a) {
+		let angle = match which {
+			0 => real.sine(a[i])
+			1 => real.cosine(a[i])
+			2 => real.tangent(a[i])
+			3 => real.bearing(a[i], b[i])
+			4 => real.arc_sine(a[i])
+			_ => real.arc_cosine(a[i])
+		}
+		push(out, angle)
+	}
+	return out
+}
+
+@export(nemi_fdg_turns) fn turns(which: int, a, b: [real.Fix]) -> [real.Fix] {
+	return _turns(which, a, b)
+}
+
+@export(nemi_fdg_turns_float) fn turns_float(which: int, a, b: [real.Float]) -> [real.Float] {
+	return _turns(which, a, b)
+}

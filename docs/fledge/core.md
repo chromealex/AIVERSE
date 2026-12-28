@@ -4,3 +4,17 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
+| Pictures of roads: tiles of the materials, painted marks, strips over edges and seams, carriageways with their lines | `engine/fledge/road_paint.fdg` | C++ of `engine/roads/RoadKit.cpp` |
+| Lamps, trees, signs, shelters and other simple shapes along roads | `engine/fledge/road_shapes.fdg` | C++ of `engine/roads/RoadKit.cpp` |
+| Angles of the simulation: sine, cosine, tangent, bearing, arc sine and cosine in turns | `engine/fledge/real.fdg` | nothing yet: `engine/core/FixedMath.cpp` stays until no C++ calls it |
+
+## For code of all areas
+
+- `real.Real` has the numbers and the angles of `engine/core/Fixed.h` and `FixedMath.h` for both numeric modes, to the bit. The
+  CTest `fledge_turns` compares them with the C++.
+- `engine/core/Random.h` is `random.pcg(seed, stream)` of the standard library, with the same numbers.
+
+## Measurements
+
+Linux x64, one core, old C++ / Fledge in milliseconds: the atlas of marks 107 / 82, the strips over edges 291 / 202, a tile 11 / 9, a
+carriageway 45 / 28.
