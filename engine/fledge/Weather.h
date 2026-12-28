@@ -86,7 +86,6 @@ template <class S> BasicVec3<S> gravityOf(const GravityFields<S>& field, BasicVe
 
 // Nine numbers for each body: the force of the wind, of gravity, and both.
 template <class S> void windLoads(std::span<S> out, std::span<const S> bodies, std::span<const BasicVec3<S>> winds, std::span<const BasicVec3<S>> pulls);
-template <class S> void carryThings(std::span<S> things, std::span<const S> bodies, std::span<const BasicVec3<S>> winds, std::span<const BasicVec3<S>> pulls, S seconds);
 
 // The numbers of an air, and of banks with their words.
 template <class S> using AirNumbers = std::array<S, 12>;
