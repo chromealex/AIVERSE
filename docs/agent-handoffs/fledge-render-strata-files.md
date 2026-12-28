@@ -10,3 +10,7 @@ Owner: render. Branch `claude/project-thread-nbcijd`, target `6.0.0`. After docs
   files, results and messages, apart from which of two messages comes for a cluster of 2^31 indices.
 
 Speed: docs/fledge/render.md, "STRATA".
+
+Checked in a Linux container (x64, GCC): `ctest -R strata`, 22 of 23 pass (the 23rd was not built), with the parts for GLES and Vulkan on the software drivers of Mesa.
+NOT RUN: `strata_editor` (not built), frames, Studio, the client, MSVC, macOS, iOS, Android, WebAssembly. Next: residency of pages and the
+coordinator of streaming.

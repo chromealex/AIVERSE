@@ -6566,6 +6566,7 @@ if(NEMI_BUILD_STRATA)
             tests/render/strata_lod_benchmark.cpp)
         target_include_directories(nemi_strata_lod_benchmark PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(nemi_strata_lod_benchmark PRIVATE nemi_strata_builder)
         add_test(NAME strata_lod_benchmark COMMAND nemi_strata_lod_benchmark)
         add_executable(nemi_strata_gpu_scene_tests tests/render/strata_gpu_scene.cpp)
         target_link_libraries(nemi_strata_gpu_scene_tests PRIVATE

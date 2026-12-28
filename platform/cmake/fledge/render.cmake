@@ -17,7 +17,7 @@ nemi_fledge_test(rig)
 target_link_libraries(nemi_fledge_rig_tests PRIVATE nemi_models)
 nemi_fledge_test(macro_relief engine/render/MacroNormal.cpp)
 nemi_fledge_test(strata engine/render/StrataBuilder.cpp engine/render/StrataTree.cpp)
-if(TARGET nemi_strata_disk)
+if(NOT DEFINED NEMI_BUILD_STRATA OR NEMI_BUILD_STRATA) # the option comes later in CMakeLists.txt
     nemi_fledge_test(strata_files)
     target_link_libraries(nemi_fledge_strata_files_tests PRIVATE nemi_strata_disk)
 endif()
