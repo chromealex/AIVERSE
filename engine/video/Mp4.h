@@ -186,14 +186,16 @@ private:
         Codec codec = Codec::Unknown;
         bool anyCts = false, allSync = true;
     };
+    struct Written {   // the same
+        uint64_t place = 0;
+        uint32_t size = 0, duration = 0;        // PCM: the frames of a chunk
+        int32_t shift = 0;                      // pts - dts
+        bool key = false;
+    };
     struct Out {
         Info info;
         std::vector<uint8_t> config;
-        std::vector<uint32_t> sizes, durations;
-        std::vector<int32_t> cts;
-        std::vector<uint32_t> syncs;            // 1-based sample numbers
-        std::vector<uint64_t> chunkOffsets;
-        std::vector<uint32_t> chunkSamples;
+        std::vector<Written> samples;
     };
     bool fail(std::string why);
     uint32_t add(Info info, const std::vector<uint8_t>& config);
