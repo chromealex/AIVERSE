@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/compute/shaders/generated/near_points.h"
 #include "GpuComputeKernel.h"
 #include "KdTree.h"
 
@@ -68,68 +69,13 @@ inline std::vector<std::array<uint32_t,2>> gpuKnnReference(const KdTree<3>& tree
     return rows;
 }
 
-namespace gpu_knn_detail {
-inline constexpr char kDecl[]=R"S(
-struct KdNode { vec4 lo,hi; uvec4 info; };
-uint boxDist(KdNode n,ivec4 q){
-    uint s=0u;
-    for(int a=0;a<3;++a){
-        int c=clamp(q[a],int(n.lo[a]),int(n.hi[a]));
-        uint d=uint(abs(q[a]-c));s+=d*d;
-    }
-    return s;
-}
-)S";
-inline constexpr char kBody[]=R"S(
-    if(i>=p.info.x)return;
-    uint k=p.info.y;
-    ivec4 q=queries[i];
-    uint ids[32];uint ds[32];
-    uint cnt=0u;
-    uint stackN[64];uint stackD[64];
-    uint top=0u;
-    if(p.info.z>0u){stackN[0]=0u;stackD[0]=boxDist(nodes[0],q);top=1u;}
-    while(top>0u){
-        --top;
-        uint at=stackN[top],dn=stackD[top];
-        if(cnt==k&&dn>ds[k-1u])continue;
-        KdNode n=nodes[at];
-        if(n.info.z==0xffffffffu){
-            for(uint j=n.info.x;j<n.info.x+n.info.y;++j){
-                uint id=order[j];
-                ivec4 pt=points[id];
-                uint d=0u;
-                for(int a=0;a<3;++a){uint e=uint(abs(pt[a]-q[a]));d+=e*e;}
-                if(cnt==k&&!(d<ds[k-1u]||(d==ds[k-1u]&&id<ids[k-1u])))continue;
-                uint pos=cnt<k?cnt:k-1u;
-                if(cnt<k)++cnt;
-                while(pos>0u&&(d<ds[pos-1u]||(d==ds[pos-1u]&&id<ids[pos-1u]))){ids[pos]=ids[pos-1u];ds[pos]=ds[pos-1u];--pos;}
-                ids[pos]=id;ds[pos]=d;
-            }
-            continue;
-        }
-        uint l=n.info.z,r=n.info.w;
-        uint dl=boxDist(nodes[l],q),dr=boxDist(nodes[r],q);
-        if(top+2u>64u)break;
-        if(dl<=dr){stackN[top]=r;stackD[top]=dr;stackN[top+1u]=l;stackD[top+1u]=dl;}
-        else{stackN[top]=l;stackD[top]=dl;stackN[top+1u]=r;stackD[top+1u]=dr;}
-        top+=2u;
-    }
-    for(uint j=0u;j<k;++j)rows[i*k+j]=j<cnt?uvec2(ids[j],ds[j]):uvec2(0xffffffffu,0xffffffffu);
-)S";
-inline std::string source(bool metal){
-    return gpuKernelSource(metal,{{"KdNode","nodes"},{"uint","order"},{"ivec4","points"},{"ivec4","queries"},{"uvec2","rows",false}},
-                           "uvec4 info;",kDecl,kBody);
-}
-} // namespace gpu_knn_detail
-
 class GpuKdTreeKnn {
     GpuKernelSet set_;
 public:
     static bool supported(const gfx::Device& d){return gpuKernelSupported(d,5);}
     bool initialize(gfx::Device& d){
         if(!supported(d))return false;
-        return set_.initialize(d,{{gpu_knn_detail::source(true),gpu_knn_detail::source(false),5}},"SPATIUM GPU kd-tree kNN");
+        return set_.initialize(d,{compute::near_points::nearest()},"SPATIUM GPU kd-tree kNN");
     }
     bool dispatch(gfx::Device& d,const GpuKnnBuffers& b,const GpuKnnParams& p){
         const uint32_t q=p.info[0],k=p.info[1],nodes=p.info[2],pts=p.info[3];

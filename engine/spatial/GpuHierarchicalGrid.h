@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/compute/shaders/generated/level_grid.h"
 #include "GpuComputeKernel.h"
 #include "HierarchicalSpatial.h"
 #include <map>
@@ -18,7 +19,7 @@ namespace nemi::spatial {
 // uint32 ids (packing fails otherwise); rows hold the maxResults smallest
 // ids (count is the full count).
 inline constexpr uint32_t kGpuHGridMaxEntryCells=64;
-inline constexpr uint32_t kGpuHGridMaxQueryCells=256;
+inline constexpr uint32_t kGpuHGridMaxQueryCells=256; // FEW in level_grid.fdg
 struct alignas(16) GpuHGridLevel {
     std::array<int32_t,4> cmin{},cmax{};   // occupied cell bounds
     std::array<uint32_t,4> info{};          // cell size, first cell, cell count, 0
@@ -92,101 +93,13 @@ bool packGpuHierarchicalGrid(const lib::algorithms::HierarchicalSpatial<3,Id>& g
     return ok;
 }
 
-namespace gpu_hgrid_detail {
-inline constexpr char kDecl[]=R"S(
-struct HLevel { ivec4 cmin,cmax; uvec4 info; };
-struct HCell { ivec4 key; uvec4 info; };
-struct HEntry { ivec4 lo,hi; uvec4 info; };
-struct QBox { ivec4 lo,hi; };
-int hFloor(int v,int s){return v>=0?v/s:(v+1)/s-1;}
-bool hOverlap(ivec4 alo,ivec4 ahi,ivec4 blo,ivec4 bhi){
-    return !(ahi.x<blo.x||bhi.x<alo.x||ahi.y<blo.y||bhi.y<alo.y||ahi.z<blo.z||bhi.z<alo.z);
-}
-bool hKeyLess(ivec4 a,ivec4 b){
-    if(a.z!=b.z)return a.z<b.z;
-    if(a.y!=b.y)return a.y<b.y;
-    return a.x<b.x;
-}
-)S";
-// The cell walk is a macro body so GLSL and MSL share it without passing
-// buffers as parameters.
-inline constexpr char kBody[]=R"S(
-    if(i>=p.info.x)return;
-    QBox q=queries[i];
-    uint cap=p.info.y,stride=cap+1u,row=i*stride;
-    uint count=0u;
-    for(uint l=0u;l<p.info.z;++l){
-        HLevel L=levels[l];
-        int s=int(L.info.x);
-        ivec4 lo=ivec4(max(hFloor(q.lo.x,s),L.cmin.x),max(hFloor(q.lo.y,s),L.cmin.y),max(hFloor(q.lo.z,s),L.cmin.z),0);
-        ivec4 hi=ivec4(min(hFloor(q.hi.x,s),L.cmax.x),min(hFloor(q.hi.y,s),L.cmax.y),min(hFloor(q.hi.z,s),L.cmax.z),0);
-        if(lo.x>hi.x||lo.y>hi.y||lo.z>hi.z)continue;
-        uint nx=uint(hi.x-lo.x)+1u,ny=uint(hi.y-lo.y)+1u,nz=uint(hi.z-lo.z)+1u;
-        bool wide=nx>kMaxQueryCells||ny>kMaxQueryCells||nz>kMaxQueryCells||nx*ny*nz>kMaxQueryCells;
-        uint total=wide?L.info.z:nx*ny*nz;
-        for(uint t=0u;t<total;++t){
-            uint ci=0xffffffffu;
-            if(wide){
-                ci=L.info.y+t;
-                ivec4 k=cells[ci].key;
-                if(k.x<lo.x||k.x>hi.x||k.y<lo.y||k.y>hi.y||k.z<lo.z||k.z>hi.z)continue;
-            }else{
-                ivec4 want=ivec4(lo.x+int(t%nx),lo.y+int((t/nx)%ny),lo.z+int(t/(nx*ny)),0);
-                uint a=L.info.y,b=L.info.y+L.info.z;
-                while(a<b){uint m=(a+b)/2u;if(hKeyLess(cells[m].key,want))a=m+1u;else b=m;}
-                if(a>=L.info.y+L.info.z)continue;
-                ivec4 k=cells[a].key;
-                if(k.x!=want.x||k.y!=want.y||k.z!=want.z)continue;
-                ci=a;
-            }
-            HCell c=cells[ci];
-            for(uint j=c.info.x;j<c.info.x+c.info.y;++j){
-                HEntry e=entries[cellEntries[j]];
-                if(!hOverlap(e.lo,e.hi,q.lo,q.hi))continue;
-                if(hFloor(max(q.lo.x,e.lo.x),s)!=c.key.x||hFloor(max(q.lo.y,e.lo.y),s)!=c.key.y||
-                   hFloor(max(q.lo.z,e.lo.z),s)!=c.key.z)continue;
-                {   // keep the cap smallest ids, ascending
-                    uint id=e.info.x;uint kept=min(count,cap);
-                    if(kept<cap||rows[row+kept]>id){
-                        uint pos=row+(kept<cap?kept+1u:kept);
-                        while(pos>row+1u&&rows[pos-1u]>id){rows[pos]=rows[pos-1u];--pos;}
-                        rows[pos]=id;
-                    }
-                }
-                ++count;
-            }
-        }
-    }
-    for(uint j=0u;j<p.info.w;++j){
-        HEntry e=entries[scan[j]];
-        if(!hOverlap(e.lo,e.hi,q.lo,q.hi))continue;
-        {
-            uint id=e.info.x;uint kept=min(count,cap);
-            if(kept<cap||rows[row+kept]>id){
-                uint pos=row+(kept<cap?kept+1u:kept);
-                while(pos>row+1u&&rows[pos-1u]>id){rows[pos]=rows[pos-1u];--pos;}
-                rows[pos]=id;
-            }
-        }
-        ++count;
-    }
-    rows[row]=count;
-)S";
-inline std::string source(bool metal){
-    const std::string decl=std::string("#define kMaxQueryCells ")+std::to_string(kGpuHGridMaxQueryCells)+"u\n"+kDecl;
-    return gpuKernelSource(metal,{{"HLevel","levels"},{"HCell","cells"},{"uint","cellEntries"},{"HEntry","entries"},
-                                  {"uint","scan"},{"QBox","queries"},{"uint","rows",false}},
-                           "uvec4 info;",decl.c_str(),kBody);
-}
-} // namespace gpu_hgrid_detail
-
 class GpuHierarchicalGrid {
     GpuKernelSet set_;
 public:
     static bool supported(const gfx::Device& d){return gpuKernelSupported(d,7);}
     bool initialize(gfx::Device& d){
         if(!supported(d))return false;
-        return set_.initialize(d,{{gpu_hgrid_detail::source(true),gpu_hgrid_detail::source(false),7}},"SPATIUM GPU multi-level grid");
+        return set_.initialize(d,{compute::level_grid::query()},"SPATIUM GPU multi-level grid");
     }
     // queries: int4 lo, int4 hi per box; rows: queries*(maxResults+1) uints.
     bool query(gfx::Device& d,const GpuHGridBuffers& b,const GpuHGridParams& p){

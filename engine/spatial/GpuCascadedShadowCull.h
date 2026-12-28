@@ -1,5 +1,6 @@
 #pragma once
 #include "CascadedShadowCulling.h"
+#include "engine/compute/shaders/generated/shadow_casters.h"
 #include "GpuComputeKernel.h"
 
 namespace nemi::spatial {
@@ -38,62 +39,13 @@ inline std::vector<GpuCascade> packGpuCascades(const CascadedShadowCull& csm){
     return out;
 }
 
-namespace gpu_csm_detail {
-inline constexpr char kDecl[]=R"S(
-struct Box { vec4 lo,hi; };
-struct Cascade { vec4 light,u,v; vec4 hull[4]; };
-vec2 hullPoint(Cascade c,uint k){vec4 h=c.hull[k>>1u];return (k&1u)!=0u?h.zw:h.xy;}
-)S";
-inline constexpr char kBody[]=R"S(
-    if(i>=p.info.x)return;
-    Box b=casters[i];
-    uint mask=0u;
-    for(uint c=0u;c<p.info.y;++c){
-        Cascade cs=cascades[c];
-        float eps=cs.u.w;
-        vec2 pts[8];float nearest=3.4e38;
-        for(uint k=0u;k<8u;++k){
-            vec3 q=vec3((k&1u)!=0u?b.hi.x:b.lo.x,(k&2u)!=0u?b.hi.y:b.lo.y,(k&4u)!=0u?b.hi.z:b.lo.z);
-            pts[k]=vec2(dot(q,cs.u.xyz),dot(q,cs.v.xyz));
-            nearest=min(nearest,dot(q,cs.light.xyz));
-        }
-        if(nearest>cs.light.w+eps)continue;
-        uint hn=uint(cs.v.w);
-        bool separated=false;
-        for(uint e=0u;e<hn&&!separated;++e){
-            vec2 pa=hullPoint(cs,e),pb=hullPoint(cs,(e+1u)%hn);
-            vec2 axis=vec2(pb.y-pa.y,pa.x-pb.x);
-            float aMax=-3.4e38,bMin=3.4e38;
-            for(uint k=0u;k<hn;++k)aMax=max(aMax,dot(axis,hullPoint(cs,k)));
-            for(uint k=0u;k<8u;++k)bMin=min(bMin,dot(axis,pts[k]));
-            if(bMin>aMax+eps*length(axis))separated=true;
-        }
-        for(uint a=0u;a<3u&&!separated;++a){
-            vec2 dir=vec2(cs.u[a],cs.v[a]);
-            vec2 axis=vec2(dir.y,-dir.x);
-            float len=length(axis);
-            if(len<1e-6)continue;
-            float aMin=3.4e38,aMax=-3.4e38,bMin=3.4e38,bMax=-3.4e38;
-            for(uint k=0u;k<hn;++k){float s=dot(axis,hullPoint(cs,k));aMin=min(aMin,s);aMax=max(aMax,s);}
-            for(uint k=0u;k<8u;++k){float s=dot(axis,pts[k]);bMin=min(bMin,s);bMax=max(bMax,s);}
-            if(bMin>aMax+eps*len||aMin>bMax+eps*len)separated=true;
-        }
-        if(!separated)mask|=1u<<c;
-    }
-    masks[i]=mask;
-)S";
-inline std::string source(bool metal){
-    return gpuKernelSource(metal,{{"Box","casters"},{"Cascade","cascades"},{"uint","masks",false}},"uvec4 info;",kDecl,kBody);
-}
-} // namespace gpu_csm_detail
-
 class GpuCascadedShadowCull {
     GpuKernelSet set_;
 public:
     static bool supported(const gfx::Device& d){return gpuKernelSupported(d,3);}
     bool initialize(gfx::Device& d){
         if(!supported(d))return false;
-        return set_.initialize(d,{{gpu_csm_detail::source(true),gpu_csm_detail::source(false),3}},"SPATIUM GPU cascaded shadow cull");
+        return set_.initialize(d,{compute::shadow_casters::casters()},"SPATIUM GPU cascaded shadow cull");
     }
     // casters: GpuBounds per caster; cascades: packGpuCascades; masks: uint per caster.
     bool dispatch(gfx::Device& d,gfx::BufferHandle casters,gfx::BufferHandle cascades,gfx::BufferHandle masks,const GpuCascadeParams& p){

@@ -63,6 +63,23 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) S1_Wide chord2(int4 a, 
 }
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint keep_buf0(device uint* rows, uint row, uint most, uint count, uint id) {
+    uint kept = min(count, most);
+    uint at = row + min(kept + 1u, most);
+    if ((kept == most) && (rows[at] <= id)) {
+        return count + 1u;
+    }
+    uint below_var = rows[at - 1u];
+    while ((at > (row + 1u)) && (below_var > id)) {
+        rows[at] = below_var;
+        at = at - 1u;
+        below_var = rows[at - 1u];
+    }
+    rows[at] = id;
+    return count + 1u;
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int4* cells [[buffer(0)]], const device uint* first [[buffer(1)]], const device int4* points [[buffer(2)]], const device int4* queries [[buffer(3)]], device uint* results [[buffer(4)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -87,20 +104,7 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device int4* cel
                 if (below(near, chord2(p, q))) {
                     continue;
                 }
-                uint point = uint(p.w);
-                uint kept = min(count, most);
-                count = count + 1u;
-                uint at = row + min(kept + 1u, most);
-                if ((kept == most) && (results[at] <= point)) {
-                    continue;
-                }
-                uint below_var = results[at - 1u];
-                while ((at > (row + 1u)) && (below_var > point)) {
-                    results[at] = below_var;
-                    at = at - 1u;
-                    below_var = results[at - 1u];
-                }
-                results[at] = point;
+                count = keep_buf0(results, row, most, count, uint(p.w));
             }
         }
     }
@@ -245,14 +249,55 @@ R"(S1_Wide chord2_(ivec4 a_4, ivec4 b_3) {
 }
 
 )",
+R"(uint keep_buf0_(uint row, uint most, uint count_2, uint id_2) {
+    uint at_1 = 0u;
+    bool local = false;
+    uint below_var = 0u;
+    uint kept = min(count_2, most);
+    at_1 = (row + min((kept + 1u), most));
+    if ((kept == most)) {
+        uint _e14 = at_1;
+        uint _e16 = b_results[_e14];
+        local = (_e16 <= id_2);
+    } else {
+        local = false;
+    }
+    bool _e19 = local;
+    if (_e19) {
+        return (count_2 + 1u);
+    }
+    uint _e23 = at_1;
+    uint _e27 = b_results[(_e23 - 1u)];
+    below_var = _e27;
+    while(true) {
+        uint _e29 = at_1;
+        uint _e33 = below_var;
+        if (((_e29 > (row + 1u)) && (_e33 > id_2))) {
+        } else {
+            break;
+        }
+        {
+            uint _e37 = at_1;
+            uint _e39 = below_var;
+            b_results[_e37] = _e39;
+            uint _e40 = at_1;
+            at_1 = (_e40 - 1u);
+            uint _e44 = at_1;
+            uint _e48 = b_results[(_e44 - 1u)];
+            below_var = _e48;
+        }
+    }
+    uint _e50 = at_1;
+    b_results[_e50] = id_2;
+    return (count_2 + 1u);
+}
+
+)",
 R"(void main() {
     uvec3 id = gl_GlobalInvocationID;
     uint count = 0u;
     int n = 0;
     int j = 0;
-    uint at = 0u;
-    bool local = false;
-    uint below_var = 0u;
     Params params = b_params;
     uint i = id.x;
     if ((i >= params.info.x)) {
@@ -261,15 +306,15 @@ R"(void main() {
     ivec4 q = b_queries[i];
     uint chord = uint(q.w);
     S1_Wide _e12 = square(chord);
-    uint most = params.info.y;
-    uint row = (i * (most + 1u));
+    uint most_1 = params.info.y;
+    uint row_1 = (i * (most_1 + 1u));
     if ((((q.x != 0) || (q.y != 0)) || (q.z != 0))) {
         int n_end11_ = int(params.info.z);
         bool loop_init = true;
         while(true) {
             if (!loop_init) {
-                int _e124 = n;
-                n = (_e124 + 1);
+                int _e76 = n;
+                n = (_e76 + 1);
             }
             loop_init = false;
             int _e36 = n;
@@ -294,8 +339,8 @@ R"(void main() {
                 bool loop_init_1 = true;
                 while(true) {
                     if (!loop_init_1) {
-                        int _e121 = j;
-                        j = (_e121 + 1);
+                        int _e73 = j;
+                        j = (_e73 + 1);
                     }
                     loop_init_1 = false;
                     int _e60 = j;
@@ -311,53 +356,16 @@ R"(void main() {
                         if (_e67) {
                             continue;
                         }
-                        uint point_1 = uint(p.w);
-                        uint _e70 = count;
-                        uint kept = min(_e70, most);
-                        uint _e72 = count;
-                        count = (_e72 + 1u);
-                        at = (row + min((kept + 1u), most));
-                        if ((kept == most)) {
-                            uint _e84 = at;
-                            uint _e86 = b_results[_e84];
-                            local = (_e86 <= point_1);
-                        } else {
-                            local = false;
-                        }
-                        bool _e89 = local;
-                        if (_e89) {
-                            continue;
-                        }
-                        uint _e91 = at;
-                        uint _e95 = b_results[(_e91 - 1u)];
-                        below_var = _e95;
-                        while(true) {
-                            uint _e97 = at;
-                            uint _e101 = below_var;
-                            if (((_e97 > (row + 1u)) && (_e101 > point_1))) {
-                            } else {
-                                break;
-                            }
-                            {
-                                uint _e105 = at;
-                                uint _e107 = below_var;
-                                b_results[_e105] = _e107;
-                                uint _e108 = at;
-                                at = (_e108 - 1u);
-                                uint _e112 = at;
-                                uint _e116 = b_results[(_e112 - 1u)];
-                                below_var = _e116;
-                            }
-                        }
-                        uint _e118 = at;
-                        b_results[_e118] = point_1;
+                        uint _e68 = count;
+                        uint _e71 = keep_buf0_(row_1, most_1, _e68, uint(p.w));
+                        count = _e71;
                     }
                 }
             }
         }
     }
-    uint _e128 = count;
-    b_results[row] = _e128;
+    uint _e80 = count;
+    b_results[row_1] = _e80;
     return;
 }
 
@@ -385,7 +393,7 @@ R"(void main() {
     int s = 0;
     int n_1 = 0;
     int j_1 = 0;
-    uint at_1 = 0u;
+    uint at = 0u;
     int t = 0;
     Params params = b_params;
     uint i = id_1.x;
@@ -393,9 +401,9 @@ R"(void main() {
         return;
     }
     ivec4 q = b_queries[i];
-    uint most = params.info.y;
-    uint row = (i * most);
-    int s_end13_ = int(most);
+    uint most_1 = params.info.y;
+    uint row_1 = (i * most_1);
+    int s_end13_ = int(most_1);
     bool loop_init = true;
     while(true) {
         if (!loop_init) {
@@ -410,7 +418,7 @@ R"(void main() {
         }
         {
             int _e21 = s;
-            b_results[(row + uint(_e21))] = uvec4(4294967295u, 0u, 0u, 0u);
+            b_results[(row_1 + uint(_e21))] = uvec4(4294967295u, 0u, 0u, 0u);
         }
     }
     if ((((q.x == 0) && (q.y == 0)) && (q.z == 0))) {
@@ -433,8 +441,8 @@ R"(void main() {
             int _e51 = n_1;
             uint c = uint(_e51);
             uint _e53 = count_1;
-            if ((_e53 == most)) {
-                uvec4 last = b_results[((row + most) - 1u)];
+            if ((_e53 == most_1)) {
+                uvec4 last = b_results[((row_1 + most_1) - 1u)];
                 uint far = (uint(sqrt(((float(last.z) * 4294967300.0) + float(last.y)))) + 2u);
                 ivec4 cell = b_cells[c];
                 S1_Wide _e78 = square((uint(cell.w) + far));
@@ -465,22 +473,22 @@ R"(void main() {
                     ivec4 p = b_points[_e95];
                     S1_Wide _e98 = chord2_(p, q);
                     uint point_1 = uint(p.w);
-                    at_1 = (most - 1u);
+                    at = (most_1 - 1u);
                     uint _e104 = count_1;
-                    if ((_e104 == most)) {
-                        uint _e107 = at_1;
-                        uvec4 _e110 = b_results[(row + _e107)];
+                    if ((_e104 == most_1)) {
+                        uint _e107 = at;
+                        uvec4 _e110 = b_results[(row_1 + _e107)];
                         bool _e111 = before(_e98, point_1, _e110);
                         if (!(_e111)) {
                             continue;
                         }
                     } else {
                         uint _e113 = count_1;
-                        at_1 = _e113;
+                        at = _e113;
                         uint _e114 = count_1;
                         count_1 = (_e114 + 1u);
                     }
-                    int t_end16_ = int(most);
+                    int t_end16_ = int(most_1);
                     t = 0;
                     bool loop_init_3 = true;
                     while(true) {
@@ -495,24 +503,24 @@ R"(void main() {
                             break;
                         }
                         {
-                            uint _e122 = at_1;
+                            uint _e122 = at;
                             if ((_e122 == 0u)) {
                                 break;
                             }
-                            uint _e126 = at_1;
-                            uvec4 other_1 = b_results[((row + _e126) - 1u)];
+                            uint _e126 = at;
+                            uvec4 other_1 = b_results[((row_1 + _e126) - 1u)];
                             bool _e132 = before(_e98, point_1, other_1);
                             if (!(_e132)) {
                                 break;
                             }
-                            uint _e135 = at_1;
-                            b_results[(row + _e135)] = other_1;
-                            uint _e138 = at_1;
-                            at_1 = (_e138 - 1u);
+                            uint _e135 = at;
+                            b_results[(row_1 + _e135)] = other_1;
+                            uint _e138 = at;
+                            at = (_e138 - 1u);
                         }
                     }
-                    uint _e145 = at_1;
-                    b_results[(row + _e145)] = uvec4(point_1, _e98.low, _e98.high, 0u);
+                    uint _e145 = at;
+                    b_results[(row_1 + _e145)] = uvec4(point_1, _e98.low, _e98.high, 0u);
                 }
             }
         }
@@ -523,13 +531,13 @@ R"(void main() {
 )"};
 
 inline Kernel within() {
-    return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}),
-            joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}), 5};
+    return {joined(kMetal, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}),
+            joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}), 5};
 }
 
 inline Kernel nearest() {
-    return {joined(kMetal, {0, 1, 2, 5, 3, 4, 6, 7, 8, 10, 11}),
-            joined(kGlsl, {0, 1, 2, 3, 4, 13, 6, 7, 8, 9, 10, 11, 14, 15}), 5};
+    return {joined(kMetal, {0, 1, 2, 5, 3, 4, 6, 7, 8, 11, 12}),
+            joined(kGlsl, {0, 1, 2, 3, 4, 14, 6, 7, 8, 9, 10, 11, 15, 16}), 5};
 }
 
 } // namespace nemi::compute::sphere_index

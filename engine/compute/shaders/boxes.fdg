@@ -1,0 +1,15 @@
+// The nodes of a tree of boxes, engine/spatial/FloatBoxHierarchy.h.
+
+struct Node {
+	low: vec4
+	high: vec4
+	info: uvec4 // a leaf: its first item, how many, none(); otherwise z and w are the nodes below
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+// The square of the distance to the box, 0 inside.
+fn to_box(n: Node, p: vec3) -> float {
+	let d = p-clamp(p, n.low.xyz, n.high.xyz)
+	return d.x*d.x+d.y*d.y+d.z*d.z
+}

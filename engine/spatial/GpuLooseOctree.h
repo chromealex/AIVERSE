@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/compute/shaders/generated/loose_tree.h"
 #include "GpuComputeKernel.h"
 #include "SpatialTree.h"
 #include <unordered_map>
@@ -56,55 +57,13 @@ bool packGpuLooseOctree(const lib::algorithms::SpatialTree<3,Id,true>& tree,GpuL
     return ok;
 }
 
-namespace gpu_loose_detail {
-inline constexpr char kDecl[]=R"S(
-struct LNode { ivec4 lo,hi; uvec4 info; };
-struct LEntry { ivec4 lo,hi; uvec4 info; };
-struct QBox { ivec4 lo,hi; };
-bool overlapsI(ivec4 alo,ivec4 ahi,ivec4 blo,ivec4 bhi){
-    return !(ahi.x<blo.x||bhi.x<alo.x||ahi.y<blo.y||bhi.y<alo.y||ahi.z<blo.z||bhi.z<alo.z);
-}
-)S";
-inline constexpr char kBody[]=R"S(
-    if(i>=p.info.x)return;
-    QBox q=queries[i];
-    uint cap=p.info.y,stride=cap+1u,row=i*stride;
-    uint count=0u;
-    uint stack[160];uint top=0u;
-    if(p.info.z>0u){stack[0]=0u;top=1u;}
-    while(top>0u){
-        --top;LNode n=nodes[stack[top]];
-        if(!overlapsI(n.lo,n.hi,q.lo,q.hi))continue;
-        for(uint j=n.info.x;j<n.info.x+n.info.y;++j){
-            LEntry e=entries[j];
-            if(!overlapsI(e.lo,e.hi,q.lo,q.hi))continue;
-            {   // keep the cap smallest ids, ascending
-                uint id=e.info.x;uint kept=min(count,cap);
-                if(kept<cap||rows[row+kept]>id){
-                    uint pos=row+(kept<cap?kept+1u:kept);
-                    while(pos>row+1u&&rows[pos-1u]>id){rows[pos]=rows[pos-1u];--pos;}
-                    rows[pos]=id;
-                }
-            }
-            ++count;
-        }
-        for(uint c=n.info.w;c>0u;--c){if(top<160u){stack[top]=children[n.info.z+c-1u];++top;}}
-    }
-    rows[row]=count;
-)S";
-inline std::string source(bool metal){
-    return gpuKernelSource(metal,{{"LNode","nodes"},{"uint","children"},{"LEntry","entries"},{"QBox","queries"},{"uint","rows",false}},
-                           "uvec4 info;",kDecl,kBody);
-}
-} // namespace gpu_loose_detail
-
 class GpuLooseOctree {
     GpuKernelSet set_;
 public:
     static bool supported(const gfx::Device& d){return gpuKernelSupported(d,5);}
     bool initialize(gfx::Device& d){
         if(!supported(d))return false;
-        return set_.initialize(d,{{gpu_loose_detail::source(true),gpu_loose_detail::source(false),5}},"SPATIUM GPU loose octree");
+        return set_.initialize(d,{compute::loose_tree::query()},"SPATIUM GPU loose octree");
     }
     // queries: int4 lo, int4 hi per box; rows: queries*(maxResults+1) uints [count, ids ascending...].
     bool query(gfx::Device& d,gfx::BufferHandle nodes,gfx::BufferHandle children,gfx::BufferHandle entries,gfx::BufferHandle queries,

@@ -1,6 +1,7 @@
 // Points on a sphere near a place (engine/spatial/SphereIndex.h, GpuSphereIndex.h), by the exact square of the chord. The points
 // lie in cells, each with a ball around it: xyz and radius.
 use wide
+use rows
 
 struct Params {
 	info: uvec4 // queries, how many results at most, cells
@@ -32,19 +33,7 @@ fn within(@builtin(global_invocation_id) id: uvec3, cells: [ivec4], first: [u32]
 			for j in int(first[c])..int(first[c+1]) {
 				let p = points[j]
 				if wide.below(near, chord2(p, q)) { continue }
-				let point = u32(p.w)
-				let kept = min(count, most)
-				count += 1
-				// Larger numbers move up; the last one falls out when the row is full.
-				var at = row+min(kept+1, most)
-				if kept==most&&results[at]<=point { continue }
-				var below = results[at-1]
-				while at>row+1&&below>point {
-					results[at] = below
-					at -= 1
-					below = results[at-1]
-				}
-				results[at] = point
+				count = rows.keep(results, row, most, count, u32(p.w))
 			}
 		}
 	}

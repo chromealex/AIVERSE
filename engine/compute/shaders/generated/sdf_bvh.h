@@ -10,7 +10,7 @@ NEMI_MSL_SOURCE(R"(#include <metal_stdlib>
 using namespace metal;
 
 )"),
-NEMI_MSL_SOURCE(R"(struct Node {
+NEMI_MSL_SOURCE(R"(struct S1_Node {
     float4 low;
     float4 high;
     uint4 info;
@@ -41,7 +41,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint none() {
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float to_node(Node n, float3 p) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float to_box(S1_Node n, float3 p) {
     float3 d = p - clamp(p, n.low.xyz, n.high.xyz);
     return d.x * d.x + d.y * d.y + d.z * d.z;
 }
@@ -80,7 +80,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) float to_body(Body s, f
 }
 
 )"),
-NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Found nearest_buf0(const device Node* nodes, const device uint* order, const device Body* bodies, uint count, float3 p) {
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Found nearest_buf0(const device S1_Node* nodes, const device uint* order, const device Body* bodies, uint count, float3 p) {
     float best = 3.4e38f;
     uint body = none();
     uint stack[64];
@@ -91,8 +91,8 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Found nearest_buf0(cons
     }
     while (top > 0) {
         top -= 1;
-        Node n = nodes[stack[top]];
-        if (sqrt(to_node(n, p)) > best) {
+        S1_Node n = nodes[stack[top]];
+        if (sqrt(to_box(n, p)) > best) {
             continue;
         }
         if (n.info.z == none()) {
@@ -109,7 +109,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Found nearest_buf0(cons
         if (top + 2 > 64) {
             break;
         }
-        bool z_first = to_node(nodes[n.info.z], p) <= to_node(nodes[n.info.w], p);
+        bool z_first = to_box(nodes[n.info.z], p) <= to_box(nodes[n.info.w], p);
         stack[top] = select(n.info.z, n.info.w, z_first);
         stack[top + 1] = select(n.info.w, n.info.z, z_first);
         top += 2;
@@ -119,7 +119,7 @@ NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) Found nearest_buf0(cons
 
 )"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
-kernel void cs_main(uint3 id [[thread_position_in_grid]], const device Node* nodes [[buffer(0)]], const device uint* order [[buffer(1)]], const device Body* bodies [[buffer(2)]], const device float4* queries [[buffer(3)]], device float4* results [[buffer(4)]], constant Params& params [[buffer(8)]]) {
+kernel void cs_main(uint3 id [[thread_position_in_grid]], const device S1_Node* nodes [[buffer(0)]], const device uint* order [[buffer(1)]], const device Body* bodies [[buffer(2)]], const device float4* queries [[buffer(3)]], device float4* results [[buffer(4)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
     if (i >= params.info.x) {
         return;
@@ -153,7 +153,7 @@ R"(#version 450
 layout(local_size_x = 64) in;
 
 )",
-R"(struct Node {
+R"(struct S1_Node {
     vec4 low;
     vec4 high;
     uvec4 info;
@@ -171,7 +171,7 @@ struct Params {
     uvec4 info;
     vec4 trace;
 };
-layout(std430, binding = 0) readonly buffer Block0 { Node b_nodes[]; };
+layout(std430, binding = 0) readonly buffer Block0 { S1_Node b_nodes[]; };
 
 )",
 R"(layout(std430, binding = 1) readonly buffer Block1 { uint b_order[]; };
@@ -194,7 +194,7 @@ R"(uint none() {
 }
 
 )",
-R"(float to_node(Node n, vec3 p) {
+R"(float to_box(S1_Node n, vec3 p) {
     vec3 d_1 = (p - clamp(p, n.low.xyz, n.high.xyz));
     return (((d_1.x * d_1.x) + (d_1.y * d_1.y)) + (d_1.z * d_1.z));
 }
@@ -279,8 +279,8 @@ R"(Found nearest_buf0_(uint count, vec3 p_2) {
             top = (_e80 - 1);
             int _e84 = top;
             uint _e86 = stack[_e84];
-            Node n_1 = b_nodes[_e86];
-            float _e89 = to_node(n_1, p_2);
+            S1_Node n_1 = b_nodes[_e86];
+            float _e89 = to_box(n_1, p_2);
             float _e91 = best;
             if ((sqrt(_e89) > _e91)) {
                 continue;
@@ -321,10 +321,10 @@ R"(Found nearest_buf0_(uint count, vec3 p_2) {
             if (((_e127 + 2) > 64)) {
                 break;
             }
-            Node _e136 = b_nodes[n_1.info.z];
-            float _e137 = to_node(_e136, p_2);
-            Node _e142 = b_nodes[n_1.info.w];
-            float _e143 = to_node(_e142, p_2);
+            S1_Node _e136 = b_nodes[n_1.info.z];
+            float _e137 = to_box(_e136, p_2);
+            S1_Node _e142 = b_nodes[n_1.info.w];
+            float _e143 = to_box(_e142, p_2);
             bool z_first = (_e137 <= _e143);
             int _e145 = top;
             stack[_e145] = (z_first ? n_1.info.w : n_1.info.z);

@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/compute/shaders/generated/mesh_distance.h"
 #include "GpuComputeKernel.h"
 #include "MeshSdf.h"
 
@@ -24,102 +25,13 @@ struct GpuMeshSdfBuffers {
     gfx::BufferHandle values;     // float per grid point
 };
 
-namespace gpu_sdf_detail {
-inline constexpr char kDecl[]=R"S(
-struct BoxNode { vec4 lo,hi; uvec4 info; };
-struct Tri { vec4 a,b,c,nFace,nAB,nBC,nCA,nA,nB,nC; };
-float nodeD2(BoxNode n,vec3 p){vec3 c=clamp(p,n.lo.xyz,n.hi.xyz);vec3 d=p-c;return d.x*d.x+d.y*d.y+d.z*d.z;}
-vec3 closestTri(vec3 p,vec3 a,vec3 b,vec3 c,OUT(uint) feature){
-    vec3 ab=b-a,ac=c-a,ap=p-a;
-    float d1=dot(ab,ap),d2=dot(ac,ap);
-    if(d1<=0.0&&d2<=0.0){feature=4u;return a;}
-    vec3 bp=p-b;float d3=dot(ab,bp),d4=dot(ac,bp);
-    if(d3>=0.0&&d4<=d3){feature=5u;return b;}
-    float vc=d1*d4-d3*d2;
-    if(vc<=0.0&&d1>=0.0&&d3<=0.0){float v=d1/(d1-d3);feature=1u;return a+ab*v;}
-    vec3 cp=p-c;float d5=dot(ab,cp),d6=dot(ac,cp);
-    if(d6>=0.0&&d5<=d6){feature=6u;return c;}
-    float vb=d5*d2-d1*d6;
-    if(vb<=0.0&&d2>=0.0&&d6<=0.0){float w=d2/(d2-d6);feature=3u;return a+ac*w;}
-    float va=d3*d6-d5*d4;
-    if(va<=0.0&&(d4-d3)>=0.0&&(d5-d6)>=0.0){float w=(d4-d3)/((d4-d3)+(d5-d6));feature=2u;return b+(c-b)*w;}
-    float den=1.0/(va+vb+vc),v=vb*den,w=vc*den;
-    feature=0u;return a+ab*v+ac*w;
-}
-)S";
-inline constexpr char kBake[]=R"S(
-    uint total=p.dims.x*p.dims.y*p.dims.z;
-    uint g=i+p.range.x,end=p.range.y>0u?min(p.range.y,total):total;
-    if(g>=end)return;
-    uint ix=g%p.dims.x,iy=(g/p.dims.x)%p.dims.y,iz=g/(p.dims.x*p.dims.y);
-    vec3 q=p.origin.xyz+vec3(p.origin.w*float(ix),p.origin.w*float(iy),p.origin.w*float(iz));
-    float best=3.4e38;uint bestT=0xffffffffu,bestF=0u;vec3 bestQ=vec3(0.0);
-    // Keep the near node in a register. Pushing both children after a pop can
-    // revisit a stale parent on lavapipe. Only deferred siblings need the stack.
-    uint stack[64];uint top=0u,current=0u;
-    while(p.dims.w>0u){
-        BoxNode n=nodes[current];
-        if(nodeD2(n,q)<=best){
-            if(n.info.z==0xffffffffu){
-                for(uint j=n.info.x;j<n.info.x+n.info.y;++j){
-                    uint t=order[j];Tri T=tris[t];
-                    uint f;vec3 c=closestTri(q,T.a.xyz,T.b.xyz,T.c.xyz,f);
-                    vec3 d=q-c;float d2=d.x*d.x+d.y*d.y+d.z*d.z;
-                    if(d2<best||(d2==best&&t<bestT)){best=d2;bestT=t;bestF=f;bestQ=c;}
-                }
-            }else{
-                if(top+2u>64u)break;
-                float dl=nodeD2(nodes[n.info.z],q),dr=nodeD2(nodes[n.info.w],q);
-                stack[top]=dl<=dr?n.info.w:n.info.z;
-                current=dl<=dr?n.info.z:n.info.w;
-                ++top;
-                continue;
-            }
-        }
-        if(top==0u)break;
-        --top;current=stack[top];
-    }
-    if(bestT==0xffffffffu){values[g]=3.4e38;return;}
-    Tri T=tris[bestT];
-    vec4 nrm=bestF==0u?T.nFace:bestF==1u?T.nAB:bestF==2u?T.nBC:bestF==3u?T.nCA:bestF==4u?T.nA:bestF==5u?T.nB:T.nC;
-    float s=dot(q-bestQ,nrm.xyz);
-    values[g]=s<0.0?-sqrt(best):sqrt(best);
-)S";
-inline constexpr char kSample[]=R"S(
-    if(i>=p.dims.w)return;
-    vec3 q=pts[i].xyz;
-    uvec3 n=p.dims.xyz;
-    float f[3];uint i0[3];
-    for(int a=0;a<3;++a){
-        float g=clamp((q[a]-p.origin[a])/p.origin.w,0.0,float(n[a]-1u));
-        i0[a]=min(uint(g),n[a]>1u?n[a]-2u:0u);f[a]=n[a]>1u?g-float(i0[a]):0.0;
-    }
-    float c[8];
-    for(uint k=0u;k<8u;++k){
-        uint x=min(i0[0]+(k&1u),n.x-1u),y=min(i0[1]+((k>>1u)&1u),n.y-1u),z=min(i0[2]+(k>>2u),n.z-1u);
-        c[k]=vol[(z*n.y+y)*n.x+x];
-    }
-    float x00=c[0]+(c[1]-c[0])*f[0],x10=c[2]+(c[3]-c[2])*f[0],x01=c[4]+(c[5]-c[4])*f[0],x11=c[6]+(c[7]-c[6])*f[0];
-    float y0=x00+(x10-x00)*f[1],y1=x01+(x11-x01)*f[1];
-    outv[i]=y0+(y1-y0)*f[2];
-)S";
-inline std::vector<GpuKernelSet::Source> sources(){
-    const std::string params="uvec4 dims; vec4 origin; uvec4 range;";
-    auto both=[&](std::initializer_list<GpuKernelBinding> b,const char* d,const char* body,uint32_t n){
-        return GpuKernelSet::Source{gpuKernelSource(true,b,params,d,body),gpuKernelSource(false,b,params,d,body),n};
-    };
-    return {both({{"BoxNode","nodes"},{"uint","order"},{"Tri","tris"},{"float","values",false}},kDecl,kBake,4),
-            both({{"float","vol"},{"vec4","pts"},{"float","outv",false}},"",kSample,3)};
-}
-} // namespace gpu_sdf_detail
-
 class GpuMeshSdf {
     GpuKernelSet set_;
 public:
     static bool supported(const gfx::Device& d){return gpuKernelSupported(d,4);}
     bool initialize(gfx::Device& d){
         if(!supported(d))return false;
-        return set_.initialize(d,gpu_sdf_detail::sources(),"SPATIUM GPU mesh SDF");
+        return set_.initialize(d,{compute::mesh_distance::bake(), compute::mesh_distance::sampleAt()},"SPATIUM GPU mesh SDF");
     }
     // Bakes the volume described by p (dims.w = node count, origin.w = spacing).
     bool bake(gfx::Device& d,const GpuMeshSdfBuffers& b,const GpuSdfParams& p,uint32_t triangles){

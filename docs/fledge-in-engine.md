@@ -26,7 +26,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Paths over a navigation mesh: search, off-mesh links, funnel | `engine/fledge/nav_path.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Shader of the gradient sky | `engine/render/shaders/sky_dome.fdg`, `colour.fdg` | GLSL and MSL of `SkyDomeShaders.h` |
 | Shaders of the selection outline, plane mirrors and the reactive mask of water sprites | `engine/render/shaders/selection_outline.fdg`, `planar_mirror.fdg`, `sprite_reactive.fdg` | GLSL and MSL of `engine/render` |
-| Compute shaders of magnets, resonance, shadows that carry, the LIQUA fluids, voxels of a mesh, convex hulls, sliding ground, heat and splats; cells, lines and ways on a planet, ORCA, ways through gates, points on a sphere, distances to simple bodies | `engine/compute/shaders/*.fdg` | GLSL and MSL text in the headers of their twins (`Gpu*.h`) |
+| Compute shaders of magnets, resonance, shadows that carry, the LIQUA fluids, voxels of a mesh, convex hulls, sliding ground, heat and splats; cells, lines and ways on a planet, ORCA, ways through gates, points on a sphere, distances to simple bodies and meshes; trees of boxes and voxels, grids, casts and swept boxes, pairs of convex bodies, Delaunay fans, portals, occluders, casters of shadows | `engine/compute/shaders/*.fdg` | GLSL and MSL text in the headers of their twins (`Gpu*.h`) |
 | Triangle order for the vertex cache | `engine/fledge/triangle_order.fdg` | meshoptimizer 1.3, vertex cache |
 
 ## Files
