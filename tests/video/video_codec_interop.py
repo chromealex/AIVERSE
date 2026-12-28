@@ -52,7 +52,7 @@ def check(ok, why):
 
 
 def nal_units(data):
-    """Annex B -> list of NAL payloads (same splitting rule as CodecConfig.cpp)."""
+    """Annex B -> list of NAL payloads (same splitting rule as video_codec.fdg)."""
     out, i, start = [], 0, None
     while i + 3 <= len(data):
         if data[i] == 0 and data[i + 1] == 0 and data[i + 2] == 1:

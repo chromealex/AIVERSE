@@ -1,7 +1,9 @@
 // C functions of the parts that belong to sound, voice, video, network and platforms.
+use movie_file
 use music
 use sound
 use sound_words
+use video_codec
 use voice_net
 use voice_sound
 
@@ -139,4 +141,126 @@ use voice_sound
 
 @export(nemi_fdg_voice_route) fn voice_route(rules: [voice_net.RelayRules], members: [voice_net.RelayMember], muted, blocked, channels: [long], traffic: [voice_net.RelayTraffic], sender: long, packet: [u8], now: long) -> [u32] {
 	return voice_net.route(rules[0], members, muted, blocked, channels, traffic, sender, packet, now)
+}
+
+// Records of video and sound (engine/video/CodecConfig.h).
+@export(nemi_fdg_codec_plain) fn codec_plain(unit: [u8]) -> [u8] {
+	return video_codec.plain(unit)
+}
+
+@export(nemi_fdg_codec_sets) fn codec_sets(record: [u8], hevc: bool) -> [int] {
+	return video_codec.sets(record, hevc)
+}
+
+@export(nemi_fdg_codec_refusal) fn codec_refusal(code: int, hevc: bool) -> str {
+	return video_codec.refusal(code, hevc)
+}
+
+@export(nemi_fdg_codec_units) fn codec_units(picture: [u8], size: int) -> [int] {
+	return video_codec.units(picture, size)
+}
+
+@export(nemi_fdg_codec_stream_units) fn codec_stream_units(stream: [u8]) -> [int] {
+	return video_codec.stream_units(stream)
+}
+
+@export(nemi_fdg_codec_to_stream) fn codec_to_stream(d: [u8], parts: [int]) -> [u8] {
+	return video_codec.to_stream(d, parts)
+}
+
+@export(nemi_fdg_codec_to_picture) fn codec_to_picture(stream: [u8], bare: bool) -> [u8] {
+	return video_codec.to_picture(stream, bare)
+}
+
+@export(nemi_fdg_codec_key) fn codec_key(picture: [u8], size: int, hevc: bool) -> bool {
+	return video_codec.key_picture(picture, size, hevc)
+}
+
+@export(nemi_fdg_codec_avc_record) fn codec_avc_record(sets: [u8], sizes: [int], first: int) -> [u8] {
+	return video_codec.avc_record(sets, sizes, first)
+}
+
+@export(nemi_fdg_codec_picture) fn codec_picture(unit: [u8], hevc: bool, out: [video_codec.CodedPicture]) -> bool {
+	if let p = hevc ? video_codec.hevc_picture(unit) : video_codec.avc_picture(unit) {
+		out[0] = p
+		return true
+	}
+	return false
+}
+
+@export(nemi_fdg_codec_is_709) fn codec_is_709(matrix, height: int) -> bool {
+	return video_codec.is_709(matrix, height)
+}
+
+@export(nemi_fdg_codec_aac) fn codec_aac(record: [u8], out: [video_codec.AacSound]) -> bool {
+	if let a = video_codec.aac(record) {
+		out[0] = a
+		return true
+	}
+	return false
+}
+
+@export(nemi_fdg_codec_aac_record) fn codec_aac_record(kind, rate, channels: int) -> [u8] {
+	return video_codec.aac_record(kind, rate, channels)
+}
+
+@export(nemi_fdg_codec_esds) fn codec_esds(record: [u8]) -> [u8] {
+	return video_codec.esds(record)
+}
+
+@export(nemi_fdg_codec_name) fn codec_name(record: [u8], hevc: bool) -> str {
+	return video_codec.name(record, hevc)
+}
+
+// Files of MP4 and MOV (engine/video/Mp4.h).
+@export(nemi_fdg_movie_part) fn movie_part(head: [u8], left: long, out: [long]) -> int {
+	return movie_file.part(head, left, out)
+}
+
+@export(nemi_fdg_movie_most_tracks) fn movie_most_tracks(moov: [u8]) -> int {
+	return movie_file.most_tracks(moov)
+}
+
+@export(nemi_fdg_movie_read) fn movie_read(moov: [u8], total: long, head: [movie_file.MovieHead], tracks: [movie_file.MovieTrack]) -> [movie_file.MovieSample] {
+	return movie_file.read_flat(moov, total, head, tracks)
+}
+
+@export(nemi_fdg_movie_refusal) fn movie_refusal(moov: [u8], total: long) -> str {
+	return movie_file.refusal(moov, total)
+}
+
+@export(nemi_fdg_movie_four) fn movie_four(name: long) -> str {
+	return movie_file.four(name)
+}
+
+@export(nemi_fdg_movie_scaled) fn movie_scaled(a, by, of: long) -> long {
+	return movie_file.scaled(a, by, of)
+}
+
+@export(nemi_fdg_movie_key_before) fn movie_key_before(samples: [movie_file.MovieSample], time: long) -> int {
+	return movie_file.key_before(samples, time)
+}
+
+@export(nemi_fdg_movie_opening) fn movie_opening(quicktime: bool) -> [u8] {
+	return movie_file.opening(quicktime)
+}
+
+@export(nemi_fdg_movie_track_refused) fn movie_track_refused(t: [movie_file.MovieOut], config: int) -> str {
+	return movie_file.track_refused(t[0], config)
+}
+
+@export(nemi_fdg_movie_sample_refused) fn movie_sample_refused(t: [movie_file.MovieOut], first: bool, size, dts, duration: long) -> str {
+	return movie_file.sample_refused(t[0], first, size, dts, duration)
+}
+
+@export(nemi_fdg_movie_shown) fn movie_shown(t: [movie_file.MovieOut], durations, frames: [u32]) -> long {
+	return movie_file.shown(t[0], durations, frames)
+}
+
+@export(nemi_fdg_movie_track) fn movie_track(t: [movie_file.MovieOut], id: int, config: [u8], sizes, durations: [u32], shifts: [int], keys: [u32], chunks: [long], frames: [u32], quicktime, wide: bool) -> [u8] {
+	return movie_file.track(t[0], id, config, sizes, durations, shifts, keys, chunks, frames, quicktime, wide)
+}
+
+@export(nemi_fdg_movie_contents) fn movie_contents(tracks: [u8], count: int, time: long) -> [u8] {
+	return movie_file.contents(tracks, count, time)
 }

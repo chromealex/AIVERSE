@@ -8,7 +8,7 @@
 //                                        (H.264) the VUI colour description, used to pick the YUV colour space
 //   AAC AudioSpecificConfig           -> object type, sample rate, channels
 //
-// Pure C++ with bounds checks (fuzz-safe); no platform code. The platform backends live next to the platform
+// The code is Fledge (engine/fledge/video_codec.fdg), without platform code. The platform backends live next to the platform
 // code (engine/video/apple, engine/video/android, engine/video/windows, engine/video/web).
 //
 // GPU-TWIN: exempt — header/bitstream parsing of a few hundred bytes per stream (control and I/O), no bulk work.
