@@ -104,11 +104,6 @@ std::vector<std::string> placeholders(std::string_view p) {
     return texts(nemi_fdg_pattern_names(given(p)));
 }
 
-static bool bracesBalanced(std::string_view p) {
-    const ThreadMemory memory;
-    return nemi_fdg_pattern_balanced(given(p));
-}
-
 std::string pseudoLocalize(std::string_view s) {
     const ThreadMemory memory;
     return text(nemi_fdg_pseudo_text(given(s)));
@@ -116,43 +111,34 @@ std::string pseudoLocalize(std::string_view s) {
 
 // ------------------------------------------------------------------ catalog
 
-static bool isPluralObject(const Json& j) {
-    if (!j.isObject() || j.size() == 0) return false;
-    bool other = false;
-    for (auto& [k, v] : j.members()) {
-        Plural p;
-        if (!parsePlural(k, p) || !v.isString()) return false;
-        if (p == Plural::Other) other = true;
-    }
-    return other;
-}
-
 void Catalog::merge(const Json& table) {
-    if (!table.isObject()) throw std::runtime_error("string table must be a JSON object");
-    mergeObject(table, "");
+    const std::string all = table.dump(-1);
+    const ThreadMemory memory;
+    const auto read = texts(nemi_fdg_table_read(given(all)));
+    if (read.size() < 2) throw std::runtime_error(read.at(0));
+    const size_t entries = std::stoul(read[1]), kEach = 2 + kPluralCount;
+    for (size_t i = 0; i < entries; ++i) {
+        const std::string* x = &read[2 + i * kEach];
+        Entry& e = entries_[x[0]] = {};
+        e.plural = !x[1].empty();
+        e.text = x[1 + kPluralCount];
+        if (e.plural) std::copy_n(x + 2, kPluralCount, e.forms);
+    }
+    for (size_t i = 2 + entries * kEach; i + 1 < read.size(); i += 2) meta_[read[i]] = read[i + 1];
 }
 
-void Catalog::mergeObject(const Json& obj, const std::string& prefix) {
-    for (auto& [k, v] : obj.members()) {
-        if (!k.empty() && k[0] == '@') {
-            if (prefix.empty()) meta_[k] = v.str();
-            continue;
-        }
-        std::string key = prefix.empty() ? k : prefix + "." + k;
-        if (v.isString()) {
-            Entry e; e.text = v.str();
-            entries_[key] = std::move(e);
-        } else if (isPluralObject(v)) {
-            Entry e; e.plural = true;
-            for (auto& [pk, pv] : v.members()) { Plural p = Plural::Other; if (!parsePlural(pk, p)) continue; e.forms[int(p)] = pv.str(); }
-            e.text = e.forms[int(Plural::Other)];
-            entries_[key] = std::move(e);
-        } else if (v.isObject()) {
-            mergeObject(v, key);
-        } else {
-            throw std::runtime_error("key '" + key + "': expected a string, plural forms or a nested object");
-        }
+std::string Catalog::json() const {
+    Json out = Json::object();
+    auto& members = out.membersMut();
+    members.reserve(entries_.size());
+    for (auto& [key, e] : entries_) {
+        if (!e.plural) { members.emplace_back(key, Json::string(e.text)); continue; }
+        Json forms = Json::object();
+        for (int i = 0; i < kPluralCount; ++i)
+            if (!e.forms[i].empty() || Plural(i) == Plural::Other) forms.set(kPluralNames[i], Json::string(e.forms[i]));
+        members.emplace_back(key, std::move(forms));
     }
+    return out.dump(-1);
 }
 
 const Entry* Catalog::find(std::string_view key) const {
@@ -280,50 +266,15 @@ std::string visibleText(std::string_view p) {
 // ------------------------------------------------------------------ validation
 
 std::vector<Issue> check(const Catalog& base, const std::string& baseLang, const Catalog& lang, const std::string& language) {
+    const std::string from = base.json(), to = lang.json();
+    const ThreadMemory memory;
+    return issuesIn(texts(nemi_fdg_table_check(given(from), given(baseLang), given(to), given(language))), 0, language);
+}
+
+std::vector<Issue> issuesIn(const std::vector<std::string>& answer, size_t at, const std::string& language) {
     std::vector<Issue> out;
-    auto add = [&](Issue::Severity s, const std::string& key, std::string msg) {
-        out.push_back({s, language, key, std::move(msg)});
-    };
-    auto join = [](const std::vector<std::string>& v) {
-        std::string s;
-        for (auto& x : v) s += (s.empty() ? "{" : ", {") + x + "}";
-        return s.empty() ? std::string("none") : s;
-    };
-    auto patterns = [](const Entry& e) {
-        std::vector<std::string> p;
-        if (e.plural) { for (auto& f : e.forms) if (!f.empty()) p.push_back(f); }
-        else p.push_back(e.text);
-        return p;
-    };
-    for (auto& [key, be] : base.entries()) {
-        const Entry* le = lang.find(key);
-        if (!le) { add(Issue::Warning, key, "not translated"); continue; }
-        std::vector<std::string> want;
-        for (auto& p : patterns(be)) for (auto& n : placeholders(p)) want.push_back(n);
-        std::sort(want.begin(), want.end());
-        want.erase(std::unique(want.begin(), want.end()), want.end());
-        for (auto& p : patterns(*le)) {
-            auto got = placeholders(p);
-            for (auto& n : got)
-                if (!std::binary_search(want.begin(), want.end(), n))
-                    add(Issue::Error, key, "unknown placeholder {" + n + "} (" + baseLang + " has " + join(want) + ")");
-        }
-        // Only words count: "{name}: {text}" is legitimately the same in every language.
-        if (!le->plural && !be.plural && le->text == be.text && baseLanguage(language) != baseLanguage(baseLang) &&
-            visibleText(le->text).find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos)
-            add(Issue::Warning, key, "same text as in " + baseLang + " (not translated yet?)");
-        if (be.plural && !le->plural)
-            add(Issue::Warning, key, "is plural in " + baseLang + " but a plain string here");
-        if (le->plural) {
-            for (Plural p : requiredPlurals(language))
-                if (le->forms[int(p)].empty()) add(Issue::Error, key, std::string("missing plural form '") + pluralName(p) + "'");
-        }
-    }
-    for (auto& [key, le] : lang.entries()) {
-        if (!base.find(key)) add(Issue::Warning, key, "not present in " + baseLang + " (stale key?)");
-        for (auto& p : patterns(le))
-            if (!bracesBalanced(p)) add(Issue::Error, key, "unbalanced braces (use {{ and }} for literal braces)");
-    }
+    for (; at + 2 < answer.size(); at += 3)
+        out.push_back({answer[at].empty() ? Issue::Warning : Issue::Error, language, answer[at + 1], answer[at + 2]});
     return out;
 }
 

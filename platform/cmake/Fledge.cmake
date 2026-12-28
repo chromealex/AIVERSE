@@ -132,6 +132,10 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_fledge_redact_tests tests/fledge/redact.cpp)
     target_link_libraries(nemi_fledge_redact_tests PRIVATE nemi_fledge)
     add_test(NAME fledge_redact COMMAND nemi_fledge_redact_tests)
+    add_executable(nemi_fledge_game_data_tests tests/fledge/game_data.cpp engine/data/JsonCompose.cpp engine/data/Json.cpp
+        engine/core/Fixed.cpp)
+    target_link_libraries(nemi_fledge_game_data_tests PRIVATE nemi_fledge)
+    add_test(NAME fledge_game_data COMMAND nemi_fledge_game_data_tests)
 endif()
 
 # Puts nemi_fdg.dll next to every program of the build. Call it after the last target.

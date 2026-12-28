@@ -107,7 +107,7 @@ add_test(NAME library_nexus_damage COMMAND nemi_nexus_damage_tests)
 add_executable(nemi_nexus_channels_tests nexus_channels_tests.cpp
     ../../engine/sim/Simulation.cpp ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp
     ../../engine/data/Json.cpp ../../engine/data/JsonCompose.cpp)
-target_link_libraries(nemi_nexus_channels_tests PRIVATE NEMI::gameplay_native)
+target_link_libraries(nemi_nexus_channels_tests PRIVATE NEMI::gameplay_native nemi_fledge)
 if(MSVC)
     target_compile_options(nemi_nexus_channels_tests PRIVATE /W4 /WX)
 else()
@@ -117,7 +117,7 @@ add_test(NAME library_nexus_channels COMMAND nemi_nexus_channels_tests)
 add_executable(nemi_oath_inventory_tests oath_inventory_tests.cpp
     ../../engine/sim/Simulation.cpp ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp
     ../../engine/data/Json.cpp ../../engine/data/JsonCompose.cpp)
-target_link_libraries(nemi_oath_inventory_tests PRIVATE NEMI::gameplay_native)
+target_link_libraries(nemi_oath_inventory_tests PRIVATE NEMI::gameplay_native nemi_fledge)
 if(MSVC)
     target_compile_options(nemi_oath_inventory_tests PRIVATE /W4 /WX)
 else()

@@ -2,16 +2,18 @@
 #include "TextDirection.h"
 #include "../data/JsonCompose.h"
 #include "SourceStrings.h"
+#include "engine/fledge/Call.h"
 
 #include <algorithm>
 #include <fstream>
-#include <map>
 #include <sstream>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
 
 namespace nemi::i18n {
+
+using namespace fledge::detail;
 
 namespace {
 
@@ -36,19 +38,6 @@ void writeFile(const fs::path& p, const std::string& text) {
     std::ofstream f(p, std::ios::binary | std::ios::trunc);
     if (!f) throw std::runtime_error(p.generic_string() + ": cannot write");
     f << text;
-}
-
-std::string quote(const std::string& s) { return Json::string(s).dump(-1); }
-
-std::string pluralValue(const Entry& e) {
-    std::string line = "{ ";
-    bool first = true;
-    for (int p = 0; p < kPluralCount; ++p) {
-        if (e.forms[p].empty()) continue;
-        line += (first ? "" : ", ") + quote(pluralName(Plural(p))) + ": " + quote(e.forms[p]);
-        first = false;
-    }
-    return line + " }";
 }
 
 } // namespace
@@ -117,64 +106,16 @@ Table openTable(const ProjectTables& p, const std::string& languageIn, TableScop
 }
 
 std::string extractTable(const ProjectTables& p, const std::string& languageIn, int* todoCount) {
-    const std::string tag = normalizeTag(languageIn);
-    const fs::path f = p.dir / "lang" / (tag + ".json");
-    Catalog have;
-    std::set<std::string> todoNow;
-    {
-        std::string raw;
-        if (readFile(f, raw)) { have.merge(Json::parse(raw)); todoNow = todoKeys(raw); }
-    }
-    std::ostringstream o;
-    o << "// " << p.manifest.getStr("name") << " — " << tag << ". Keys: see engine/game/Localize.h.\n{\n";
-    std::vector<std::string> lines;
-    std::string self = have.meta().count("@language") ? have.meta().at("@language") : builtinSelfName(tag);
-    if (!self.empty()) lines.push_back("  \"@language\": " + quote(self));
-    for (auto& [k, v] : have.meta()) if (k != "@language") lines.push_back("  " + quote(k) + ": " + quote(v));
-    std::set<std::string> done;
-    int todo = 0;
-    std::string lastWhere;
-    auto emit = [&](const std::string& key, const Entry& source, const std::string& where) {
-        std::string line;
-        if (where != lastWhere) { line = std::string(lines.empty() ? "" : "\n") + "  // " + where + "\n"; lastWhere = where; }
-        const Entry* e = have.find(key);
-        const bool stillTodo = !e || todoNow.count(key);
-        line += "  " + quote(key) + ": ";
-        if (e && !stillTodo) line += e->plural ? pluralValue(*e) : quote(e->text);
-        else { line += source.plural ? pluralValue(source) : quote(source.text); line += "  // TODO"; ++todo; }
-        lines.push_back(line);
-        done.insert(key);
-    };
-    for (auto& s : p.strings) {
-        Entry e;
-        e.text = s.text;
-        if (const Entry* own = p.base.find(s.key)) e = *own;   // the source table may reword data text
-        emit(s.key, e, s.where);
-    }
-    // The game's own UI strings (lang/<source>.json keys that are not data names).
-    for (auto& [k, e] : p.base.entries())
-        if (!done.count(k)) emit(k, e, "UI and scripts (lang/" + p.langs.source + ".json)");
-    bool extraHeader = false;
-    for (auto& [k, e] : have.entries()) {
-        if (done.count(k)) continue;
-        std::string line;
-        if (!extraHeader) { line = "\n  // other strings\n"; extraHeader = true; }
-        line += "  " + quote(k) + ": " + (e.plural ? pluralValue(e) : quote(e.text));
-        lines.push_back(line);
-    }
-    // Commas go before a trailing "// TODO" so the file stays valid.
-    for (size_t i = 0; i < lines.size(); ++i) {
-        std::string& l = lines[i];
-        if (i + 1 < lines.size()) {
-            const size_t c = l.rfind("  // TODO");
-            if (c != std::string::npos && c + 9 == l.size()) l.insert(c, ",");
-            else l += ",";
-        }
-        o << l << "\n";
-    }
-    o << "}\n";
-    if (todoCount) *todoCount = todo;
-    return o.str();
+    const std::string tag = normalizeTag(languageIn), game = p.manifest.getStr("name"), base = p.base.json();
+    std::string old;
+    readFile(p.dir / "lang" / (tag + ".json"), old);
+    std::vector<fl_str> strings;
+    for (auto& s : p.strings) for (const std::string* x : {&s.key, &s.text, &s.where}) strings.push_back(given(*x));
+    const ThreadMemory memory;
+    const auto out = texts(nemi_fdg_table_extract(given(game), given(p.langs.source), given(tag), items(std::span(strings)), given(base), given(old)));
+    if (!out.at(0).empty()) throw std::runtime_error(out[0]);
+    if (todoCount) *todoCount = std::stoi(out.at(2));
+    return out.at(1);
 }
 
 std::vector<std::string> addLanguages(ProjectTables& p, const std::vector<std::string>& tagsIn) {

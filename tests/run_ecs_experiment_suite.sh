@@ -28,11 +28,14 @@ fi
 if [[ "$TSAN" == 1 ]]; then
     COMMON+=(-fsanitize=thread -fno-omit-frame-pointer)
 fi
+# The engine's Fledge code, with the flags of platform/cmake/Fledge.cmake. rules.json is composed by it.
+"${CC:-cc}" -std=gnu11 -O3 -fwrapv -fno-math-errno -ffp-contract=off -fno-strict-aliasing -w \
+    -c engine/fledge/generated/nemi_fdg.c -o "$BUILD_DIR/nemi_fdg.o"
 compile_run() {
     local name="$1"
     shift
     echo "=== $name ==="
-    "$CXX" "${COMMON[@]}" "$@" -o "$BUILD_DIR/$name"
+    "$CXX" "${COMMON[@]}" "$@" "$BUILD_DIR/nemi_fdg.o" -ldl -lm -o "$BUILD_DIR/$name"
     "$BUILD_DIR/$name"
 }
 compile_run ecs-experiments tests/ecs_experiments_test.cpp
