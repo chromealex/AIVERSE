@@ -1,0 +1,313 @@
+// The silhouette of what a picture shows, for models from pictures: cleans its mask and turns it into outlines or into the
+// profile of a turned body. A mask has one byte for each pixel, row after row: 1 inside, 0 outside.
+
+use curves
+use math
+
+const _SEEN = 2
+const _NONE = -1
+const _MOST_EDGES = 4000000
+const _MOST_OUTLINES = 4096
+const _MOST_POINTS = 200000
+
+struct Mask {
+	pixels: [u8]
+	wide, high: int
+}
+
+// The part of a mask that is not empty; the last column and row belong to it.
+value struct Bounds {
+	left, top, right, bottom: int
+	count: int // pixels inside
+}
+
+value struct Place {
+	x, y: int
+}
+
+value struct Turned {
+	radius, height: f64
+}
+
+// The median of each channel along the border of a picture with four bytes for each pixel.
+fn border_color(rgba: [u8], wide, high: int) -> [int] {
+	let out: [int] = []
+	for c in 0..3 {
+		let counts = array(256, 0)
+		for x in 0..wide {
+			counts[int(rgba[x*4+c])] += 1
+			counts[int(rgba[((high-1)*wide+x)*4+c])] += 1
+		}
+		for y in 1..high-1 {
+			counts[int(rgba[y*wide*4+c])] += 1
+			counts[int(rgba[(y*wide+wide-1)*4+c])] += 1
+		}
+		var left = sum(counts)/2
+		var value = 0
+		while left>=counts[value] {
+			left -= counts[value]
+			value++
+		}
+		push(out, value)
+	}
+	return out
+}
+
+// Marks what hangs together with the pixels from `next` on in `found` and has the value `from`, and adds it there.
+fn _flood(m: Mask, found: [int], next, from, mark: int) {
+	var i = next
+	while i<len(found) {
+		let k = found[i]
+		let x = k%m.wide
+		if x>0 { _visit(m, found, k-1, from, mark) }
+		if x<m.wide-1 { _visit(m, found, k+1, from, mark) }
+		if k>=m.wide { _visit(m, found, k-m.wide, from, mark) }
+		if k<len(m.pixels)-m.wide { _visit(m, found, k+m.wide, from, mark) }
+		i++
+	}
+}
+
+fn _visit(m: Mask, found: [int], k, from, mark: int) {
+	if int(m.pixels[k])!=from { return }
+	m.pixels[k] = mark
+	push(found, k)
+}
+
+// Takes away the pieces that are smaller than the part `least` of all, or all but the largest. Gives how many pixels.
+fn clean(m: Mask, least: f32, largest: bool) -> int {
+	let found: [int] = []
+	let starts = [0]
+	for i in 0..len(m.pixels) {
+		if m.pixels[i]!=1 { continue }
+		let start = len(found)
+		_visit(m, found, i, 1, _SEEN)
+		_flood(m, found, start, 1, _SEEN)
+		push(starts, len(found))
+	}
+	let small = max(16, long(f64(len(found))*f64(least)))
+	var best = 0
+	for k in 1..len(starts)-1 {
+		if starts[k+1]-starts[k]>starts[best+1]-starts[best] { best = k }
+	}
+	var dropped = 0
+	for k in 0..len(starts)-1 {
+		let size = starts[k+1]-starts[k]
+		let keep = size>=small&&(!largest||k==best)
+		for i in starts[k]..starts[k+1] { m.pixels[found[i]] = keep ? 1 : 0 }
+		if !keep { dropped += size }
+	}
+	return dropped
+}
+
+fn fill_holes(m: Mask) {
+	let outside: [int] = []
+	for x in 0..m.wide {
+		_visit(m, outside, x, 0, _SEEN)
+		_visit(m, outside, (m.high-1)*m.wide+x, 0, _SEEN)
+	}
+	for y in 0..m.high {
+		_visit(m, outside, y*m.wide, 0, _SEEN)
+		_visit(m, outside, y*m.wide+m.wide-1, 0, _SEEN)
+	}
+	_flood(m, outside, 0, 0, _SEEN)
+	for i in 0..len(m.pixels) { m.pixels[i] = m.pixels[i]==_SEEN ? 0 : 1 }
+}
+
+fn bounds(m: Mask) -> Bounds {
+	var b = Bounds { left: m.wide, top: m.high, right: -1, bottom: -1, count: 0 }
+	for y in 0..m.high {
+		for x in 0..m.wide {
+			if m.pixels[y*m.wide+x]==0 { continue }
+			b = Bounds { left: min(b.left, x), top: min(b.top, y), right: max(b.right, x), bottom: y, count: b.count+1 }
+		}
+	}
+	return b
+}
+
+fn _inside(m: Mask, x, y: int) -> bool {
+	return x>=0&&y>=0&&x<m.wide&&y<m.high&&m.pixels[y*m.wide+x]!=0
+}
+
+// The sides of pixels between inside and outside, from corner to corner of the pixels, with the inside on the right.
+struct _Border {
+	from, to: [int]
+	next: [int] // for each corner the two sides that leave it
+	wide: int // corners in a row
+}
+
+fn _side(b: _Border, from, to: int) {
+	b.next[b.next[from*2]==_NONE ? from*2 : from*2+1] = len(b.from)
+	push(b.from, from)
+	push(b.to, to)
+}
+
+fn _border(m: Mask) -> _Border {
+	let wide = m.wide+1
+	let b = _Border { from: [], to: [], next: array(wide*(m.high+1)*2, _NONE), wide: wide }
+	for y in 0..m.high {
+		for x in 0..m.wide {
+			if !_inside(m, x, y) { continue }
+			let k = y*wide+x
+			if !_inside(m, x, y-1) { _side(b, k, k+1) }
+			if !_inside(m, x+1, y) { _side(b, k+1, k+1+wide) }
+			if !_inside(m, x, y+1) { _side(b, k+1+wide, k+wide) }
+			if !_inside(m, x-1, y) { _side(b, k+wide, k) }
+		}
+	}
+	return b
+}
+
+fn _corner(b: _Border, k: int) -> Place {
+	return Place { x: k%b.wide, y: k/b.wide }
+}
+
+// Above 0 if the way a, b, c turns right on the screen, 0 if it goes straight on.
+fn _turn(a, b, c: Place) -> int {
+	return (b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x)
+}
+
+// The side after `side`. Where two pixels touch at a corner, two sides leave it: the one to the right keeps them apart.
+fn _after(b: _Border, side: int, used: [bool]) -> int {
+	let at = b.to[side]
+	let one = b.next[at*2]
+	let two = b.next[at*2+1]
+	if two==_NONE { return one }
+	for s in [two, one] {
+		if !used[s]&&_turn(_corner(b, b.from[side]), _corner(b, at), _corner(b, b.to[s]))>0 { return s }
+	}
+	return used[one] ? two : one
+}
+
+fn _loop(b: _Border, first: int, used: [bool]) -> [Place] {
+	let out: [Place] = []
+	var side = first
+	while !used[side] {
+		used[side] = true
+		push(out, _corner(b, b.from[side]))
+		side = _after(b, side, used)
+	}
+	return out
+}
+
+fn _bends(loop: [Place]) -> [Place] {
+	let n = len(loop)
+	return map(filter(range(0, n), k => _turn(loop[(k+n-1)%n], loop[k], loop[(k+1)%n])!=0), k => loop[k])
+}
+
+fn _squared(a, b: Place) -> long {
+	return long(a.x-b.x)*(a.x-b.x)+long(a.y-b.y)*(a.y-b.y)
+}
+
+// Marks the points from a to b that a line from a to b would miss by more than `tolerance`, and so on for each part.
+fn _simplify(p: [Place], from, to: int, tolerance: f32, keep: [bool]) {
+	let left = [from, to]
+	while len(left)>0 {
+		let b = pop(left)
+		let a = pop(left)
+		// Zero if the way comes back to the same corner; then the distance from there counts.
+		let long2 = _squared(p[a], p[b])
+		var worst: long = -1
+		var at = a
+		for k in a+1..b {
+			let far = long2>0 ? abs(long(p[k].x-p[a].x)*(p[b].y-p[a].y)-long(p[k].y-p[a].y)*(p[b].x-p[a].x)) : _squared(p[k], p[a])
+			if far>worst {
+				worst = far
+				at = k
+			}
+		}
+		if worst<0 { continue }
+		let missed = long2>0 ? f64(worst)/math.sqrt(f64(long2)) : math.sqrt(f64(worst))
+		if missed>f64(tolerance) {
+			keep[at] = true
+			for x in [a, at, at, b] { push(left, x) }
+		}
+	}
+}
+
+struct Outlines {
+	points: [curves.Flat]
+	ends: [int]
+}
+
+// Closed outlines of this height with x = 0 in the middle and the lowest point at y = 0, y up. `tolerance` in pixels.
+fn outlines_of(m: Mask, height, tolerance: f32) -> Outlines! {
+	let box = bounds(m)
+	let scale = height/f32(box.bottom-box.top+1)
+	let middle = f32(box.left+box.right+1)*0.5
+	let b = _border(m)
+	if len(b.from)>_MOST_EDGES { fail("silhouette boundary too long") }
+	let used = array(len(b.from), false)
+	let out = Outlines { points: [], ends: [] }
+	for first in 0..len(b.from) {
+		if used[first] { continue }
+		let loop = _bends(_loop(b, first, used))
+		if len(loop)<3 { continue }
+		// Two parts: to the point that is farthest from the first, and back.
+		var far = 0
+		for k in 1..len(loop) {
+			if _squared(loop[k], loop[0])>_squared(loop[far], loop[0]) { far = k }
+		}
+		push(loop, loop[0])
+		let keep = array(len(loop), false)
+		keep[0] = true
+		keep[far] = true
+		_simplify(loop, 0, far, tolerance, keep)
+		_simplify(loop, far, len(loop)-1, tolerance, keep)
+		let kept = filter(range(0, len(loop)-1), k => keep[k])
+		if len(kept)>=3 {
+			for k in kept { push(out.points, curves.Flat { x: (f32(loop[k].x)-middle)*scale, y: f32(box.bottom+1-loop[k].y)*scale }) }
+			push(out.ends, len(out.points))
+		}
+		if len(out.ends)>_MOST_OUTLINES||len(out.points)>_MOST_POINTS { fail("silhouette has too many contours; raise minArea or tolerance") }
+	}
+	return out
+}
+
+// The first and the last column of a row that is inside; both -1 if there is none.
+fn _row(m: Mask, y: int) -> Place {
+	let row = m.pixels[y*m.wide..(y+1)*m.wide]
+	var a = 0
+	var b = m.wide-1
+	while a<m.wide&&row[a]==0 { a++ }
+	if a==m.wide { return Place { x: -1, y: -1 } }
+	while row[b]==0 { b-- }
+	return Place { x: a, y: b }
+}
+
+// Of `count` rows from the bottom up, each in the middle of its band: how many columns there are from the first to the last.
+fn widths(m: Mask, count: int) -> [int] {
+	let box = bounds(m)
+	let high = box.bottom-box.top+1
+	return map(range(0, count), k => _wide(_row(m, box.bottom-min(high-1, int((f64(k)+0.5)/f64(count)*f64(high))))))
+}
+
+fn _wide(r: Place) -> int {
+	return r.x<0 ? 0 : r.y-r.x+1
+}
+
+// From the bottom to the top of a body that is turned around the middle of the silhouette, and closed at both ends.
+fn turned(m: Mask, height: f32, count: int) -> [Turned] {
+	let box = bounds(m)
+	let high = box.bottom-box.top+1
+	var axis: f64 = 0.0
+	var weight: f64 = 0.0
+	for y in box.top..box.bottom+1 {
+		let r = _row(m, y)
+		axis += f64(r.x+r.y+1)*0.5*f64(_wide(r))
+		weight += f64(_wide(r))
+	}
+	axis = axis/weight
+	let out = [Turned { radius: 0.0, height: 0.0 }, _rim(m, box.bottom, axis, height, high, 0.0)]
+	for k in 0..count {
+		let t = (f64(k)+0.5)/f64(count)
+		push(out, _rim(m, box.bottom-min(high-1, int(t*f64(high))), axis, height, high, t*f64(height)))
+	}
+	push(out, _rim(m, box.top, axis, height, high, f64(height)))
+	push(out, Turned { radius: 0.0, height: f64(height) })
+	return out
+}
+
+fn _rim(m: Mask, y: int, axis: f64, height: f32, high: int, at: f64) -> Turned {
+	let r = _row(m, y)
+	return Turned { radius: r.x<0 ? 0.0 : max(axis-f64(r.x), f64(r.y+1)-axis)*f64(height/f32(high)), height: at }
+}

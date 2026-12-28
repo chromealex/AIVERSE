@@ -281,6 +281,19 @@ FL_STATIC_ASSERT(offsetof(Layout, spacing) == 4);
 FL_STATIC_ASSERT(offsetof(Layout, leading) == 8);
 FL_STATIC_ASSERT(offsetof(Layout, side) == 12);
 FL_STATIC_ASSERT(offsetof(Layout, tolerance) == 16);
+typedef struct Bounds { int32_t left; int32_t top; int32_t right; int32_t bottom; int32_t count; } Bounds; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Bounds) == 20);
+FL_STATIC_ASSERT(FL_ALIGNOF(Bounds) == 4);
+FL_STATIC_ASSERT(offsetof(Bounds, left) == 0);
+FL_STATIC_ASSERT(offsetof(Bounds, top) == 4);
+FL_STATIC_ASSERT(offsetof(Bounds, right) == 8);
+FL_STATIC_ASSERT(offsetof(Bounds, bottom) == 12);
+FL_STATIC_ASSERT(offsetof(Bounds, count) == 16);
+typedef struct Turned { double radius; double height; } Turned; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(Turned) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(Turned) == 8);
+FL_STATIC_ASSERT(offsetof(Turned, radius) == 0);
+FL_STATIC_ASSERT(offsetof(Turned, height) == 8);
 typedef struct Space { int32_t advance; int32_t bearing; } Space; /* fields: largest first, as Fledge keeps them */
 FL_STATIC_ASSERT(sizeof(Space) == 8);
 FL_STATIC_ASSERT(FL_ALIGNOF(Space) == 4);
@@ -399,6 +412,11 @@ FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Section) == FL_ALIGNOF(int64_t));
 typedef struct { Rimmed *ptr; int64_t len; } fl_arr_Rimmed;
 FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Rimmed) == FL_ALIGNOF(int64_t));
 #endif
+#ifndef FL_TYPE_fl_arr_Turned
+#define FL_TYPE_fl_arr_Turned
+typedef struct { Turned *ptr; int64_t len; } fl_arr_Turned;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_Turned) == FL_ALIGNOF(int64_t));
+#endif
 #ifndef FL_TYPE_fl_arr_Step
 #define FL_TYPE_fl_arr_Step
 typedef struct { Step *ptr; int64_t len; } fl_arr_Step;
@@ -459,6 +477,15 @@ int32_t nemi_fdg_generator_settings(int32_t kind, uint64_t seed, bool vary, fl_a
 /* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
 fl_str nemi_fdg_generate(int32_t kind, uint64_t seed, fl_arr_f32 values, fl_arr_Flat way);
 uint64_t nemi_fdg_generator_variant(uint64_t seed, int32_t number);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_border_color(fl_arr_u8 rgba, int32_t wide, int32_t high);
+Bounds nemi_fdg_silhouette_clean(fl_arr_u8 mask, int32_t wide, int32_t high, float least, bool largest, bool filled, fl_arr_int dropped);
+/* *out lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+int32_t nemi_fdg_silhouette_outlines(fl_arr_u8 mask, int32_t wide, int32_t high, float height, float tolerance, fl_arr_int ends, fl_arr_int counts, fl_arr_Flat *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_Turned nemi_fdg_silhouette_profile(fl_arr_u8 mask, int32_t wide, int32_t high, float height, int32_t count);
+/* the result lives until the call after next on this thread: copy it, or call nemi_fdg_keep() to keep it until nemi_fdg_thread_end() */
+fl_arr_int nemi_fdg_silhouette_widths(fl_arr_u8 mask, int32_t wide, int32_t high, int32_t count);
 int32_t nemi_fdg_font_open(fl_arr_u8 data, int32_t index, Tables *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_fdg_error(); 101: a runtime error */
 int32_t nemi_fdg_font_glyph(fl_arr_u8 data, Tables tables, int32_t code);
 Space nemi_fdg_font_space(fl_arr_u8 data, Tables tables, int32_t glyph);

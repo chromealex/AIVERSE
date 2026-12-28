@@ -11,6 +11,7 @@ use glyphs
 use mesh_edit
 use nav_field
 use outlines
+use silhouettes
 use solids
 use svg
 use triangle_order
@@ -206,7 +207,7 @@ fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
 
 // counts[1..] get how many of each kind in svg.fdg are left out.
 @export(nemi_fdg_svg_contours) fn svg_contours(text: str, width, height, tolerance: f32, ends, counts: [int]) -> [curves.Flat]! {
-	let skipped = map(range(0, svg.KINDS), k => 0)
+	let skipped = array(svg.KINDS, 0)
 	let d = svg.outlines_of(text, width, height, tolerance, skipped)?
 	for i in 0..svg.KINDS { counts[1+i] = skipped[i] }
 	return _give_drawing(d, ends, counts)
@@ -227,4 +228,33 @@ fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
 
 @export(nemi_fdg_generator_variant) fn generator_variant(seed: u64, number: int) -> u64 {
 	return generators.variant(seed, number)
+}
+
+// Three numbers from 0 to 255.
+@export(nemi_fdg_border_color) fn border_color(rgba: [u8], wide, high: int) -> [int] {
+	return silhouettes.border_color(rgba, wide, high)
+}
+
+// Changes `mask`. `dropped` has one place, for the number of pixels in the pieces that are gone.
+@export(nemi_fdg_silhouette_clean) fn silhouette_clean(mask: [u8], wide, high: int, least: f32, largest, filled: bool, dropped: [int]) -> silhouettes.Bounds {
+	let m = silhouettes.Mask { pixels: mask, wide: wide, high: high }
+	dropped[0] = silhouettes.clean(m, least, largest)
+	if filled { silhouettes.fill_holes(m) }
+	return silhouettes.bounds(m)
+}
+
+// `ends` has room for 4097 outlines; counts[0] gets how many there are.
+@export(nemi_fdg_silhouette_outlines) fn silhouette_outlines(mask: [u8], wide, high: int, height, tolerance: f32, ends, counts: [int]) -> [curves.Flat]! {
+	let out = silhouettes.outlines_of(silhouettes.Mask { pixels: mask, wide: wide, high: high }, height, tolerance)?
+	for i in 0..len(out.ends) { ends[i] = out.ends[i] }
+	counts[0] = len(out.ends)
+	return out.points
+}
+
+@export(nemi_fdg_silhouette_profile) fn silhouette_profile(mask: [u8], wide, high: int, height: f32, count: int) -> [silhouettes.Turned] {
+	return silhouettes.turned(silhouettes.Mask { pixels: mask, wide: wide, high: high }, height, count)
+}
+
+@export(nemi_fdg_silhouette_widths) fn silhouette_widths(mask: [u8], wide, high, count: int) -> [int] {
+	return silhouettes.widths(silhouettes.Mask { pixels: mask, wide: wide, high: high }, count)
 }

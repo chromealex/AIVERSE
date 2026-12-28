@@ -2,15 +2,15 @@
 // and silhouette contours / lathe profiles. See <nemilib/modeling/ImageMatch.h> for the pipeline and GPU twin split.
 //
 // GPU-TWIN: exempt — shading, connected-component cleanup, boundary chaining and Douglas-Peucker simplification are
-// sequential or per-request control work run once per MCP call (catalog modeling.image_contour). Rasterization
+// sequential or per-request control work run once per MCP call (catalog modeling.image_contour); all but the shading is
+// engine/fledge/silhouettes.fdg. Rasterization
 // (modeling.view_raster) and silhouette classification / comparison (modeling.silhouette_match) are twinned in
 // GpuImageMatch.h.
 #include <nemilib/modeling/ImageMatch.h>
+#include "engine/fledge/Silhouettes.h"
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <map>
-#include <numeric>
 // PNG output: static stb_image_write copy (Export.cpp has its own static copy for GLB textures).
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -303,121 +303,36 @@ Silhouette extractSilhouette(const std::vector<uint8_t>& rgba, int width, int he
             for (int k = 0; k < 3; ++k) c |= uint32_t(std::clamp(int(o["background"][size_t(k)].integer(255)), 0, 255)) << (8 * k);
             s.classify.background = c;
         } else {
-            // median of the border pixels per channel
-            std::array<std::vector<uint8_t>, 3> ch;
-            auto take = [&](int x, int y) {
-                const size_t i = size_t(y) * size_t(width) + size_t(x);
-                for (int k = 0; k < 3; ++k) ch[size_t(k)].push_back(rgba[i * 4 + size_t(k)]);
-            };
-            for (int x = 0; x < width; ++x) take(x, 0), take(x, height - 1);
-            for (int y = 1; y + 1 < height; ++y) take(0, y), take(width - 1, y);
-            uint32_t c = 0xff000000u;
-            for (int k = 0; k < 3; ++k) {
-                auto& v = ch[size_t(k)];
-                std::nth_element(v.begin(), v.begin() + ptrdiff_t(v.size() / 2), v.end());
-                c |= uint32_t(v[v.size() / 2]) << (8 * k);
-            }
+            const auto border = fledge::borderColor(rgba, width, height);
+            const uint32_t c = 0xff000000u | uint32_t(border[0]) | uint32_t(border[1]) << 8 | uint32_t(border[2]) << 16;
             s.classify.background = c;
             size_t agree = 0;
-            // border agreement (recomputed from the image, the channels above were reordered by nth_element)
-            size_t border = 0;
+            size_t compared = 0;
             auto agreeAt = [&](int x, int y) {
-                ++border;
+                ++compared;
                 ClassifyParams p = s.classify;
                 p.alphaMode = 0;
                 agree += classifySilhouettePixel(packed(size_t(y) * size_t(width) + size_t(x)) | 0xff000000u, p) == 0;
             };
             for (int x = 0; x < width; ++x) agreeAt(x, 0), agreeAt(x, height - 1);
             for (int y = 1; y + 1 < height; ++y) agreeAt(0, y), agreeAt(width - 1, y);
-            if (agree * 10 < border * 7)
+            if (agree * 10 < compared * 7)
                 s.notes.push_back("background is not a plain colour; use a picture with a plain or transparent background, or set background");
         }
     }
     s.mask.assign(n, 0);
     for (size_t i = 0; i < n; ++i) s.mask[i] = uint8_t(classifySilhouettePixel(packed(i), s.classify));
-    // connected components (4-neighbour): drop specks, optionally keep the largest
-    std::vector<int32_t> label(n, -1);
-    std::vector<size_t> sizes;
-    std::vector<size_t> stack;
-    size_t foreground = 0;
-    for (size_t i = 0; i < n; ++i) {
-        if (!s.mask[i] || label[i] >= 0) continue;
-        const int32_t id = int32_t(sizes.size());
-        size_t count = 0;
-        stack.push_back(i);
-        label[i] = id;
-        while (!stack.empty()) {
-            const size_t k = stack.back();
-            stack.pop_back();
-            ++count;
-            const int x = int(k % size_t(width)), y = int(k / size_t(width));
-            const int nx[4] = {x - 1, x + 1, x, x}, ny[4] = {y, y, y - 1, y + 1};
-            for (int q = 0; q < 4; ++q) {
-                if (nx[q] < 0 || ny[q] < 0 || nx[q] >= width || ny[q] >= height) continue;
-                const size_t j = size_t(ny[q]) * size_t(width) + size_t(nx[q]);
-                if (s.mask[j] && label[j] < 0) {
-                    label[j] = id;
-                    stack.push_back(j);
-                }
-            }
-        }
-        sizes.push_back(count);
-        foreground += count;
-    }
     const float minArea = number(o["minArea"], .002f, "minArea");
     require(minArea >= 0 && minArea <= .5f, "minArea must be 0..0.5");
-    const size_t minimum = std::max<size_t>(16, size_t(double(foreground) * minArea));
-    size_t largest = 0;
-    for (size_t k = 1; k < sizes.size(); ++k)
-        if (sizes[k] > sizes[largest]) largest = k;
     const bool keepLargest = o.getBool("keepLargest", false);
-    size_t dropped = 0;
-    for (size_t i = 0; i < n; ++i)
-        if (s.mask[i]) {
-            const size_t c = size_t(label[i]);
-            if ((keepLargest && c != largest) || sizes[c] < minimum) {
-                s.mask[i] = 0;
-                ++dropped;
-            }
-        }
-    if (dropped) s.notes.push_back("removed " + std::to_string(dropped) + " pixels of small specks" + (keepLargest ? " and smaller parts" : ""));
-    if (o.getBool("fillHoles", false)) {
-        std::vector<uint8_t> outside(n, 0);
-        for (int x = 0; x < width; ++x)
-            for (int y : {0, height - 1})
-                if (!s.mask[size_t(y) * size_t(width) + size_t(x)]) stack.push_back(size_t(y) * size_t(width) + size_t(x));
-        for (int y = 0; y < height; ++y)
-            for (int x : {0, width - 1})
-                if (!s.mask[size_t(y) * size_t(width) + size_t(x)]) stack.push_back(size_t(y) * size_t(width) + size_t(x));
-        for (size_t k : stack) outside[k] = 1;
-        while (!stack.empty()) {
-            const size_t k = stack.back();
-            stack.pop_back();
-            const int x = int(k % size_t(width)), y = int(k / size_t(width));
-            const int nx[4] = {x - 1, x + 1, x, x}, ny[4] = {y, y, y - 1, y + 1};
-            for (int q = 0; q < 4; ++q) {
-                if (nx[q] < 0 || ny[q] < 0 || nx[q] >= width || ny[q] >= height) continue;
-                const size_t j = size_t(ny[q]) * size_t(width) + size_t(nx[q]);
-                if (!s.mask[j] && !outside[j]) {
-                    outside[j] = 1;
-                    stack.push_back(j);
-                }
-            }
-        }
-        for (size_t i = 0; i < n; ++i)
-            if (!s.mask[i] && !outside[i]) s.mask[i] = 1;
-    }
-    s.minX = width;
-    s.minY = height;
-    for (int y = 0; y < height; ++y)
-        for (int x = 0; x < width; ++x)
-            if (s.mask[size_t(y) * size_t(width) + size_t(x)]) {
-                ++s.pixels;
-                s.minX = std::min(s.minX, x);
-                s.maxX = std::max(s.maxX, x);
-                s.minY = std::min(s.minY, y);
-                s.maxY = std::max(s.maxY, y);
-            }
+    const auto cleaned = fledge::cleanMask(s.mask, width, height, minArea, keepLargest, o.getBool("fillHoles", false));
+    if (cleaned.dropped)
+        s.notes.push_back("removed " + std::to_string(cleaned.dropped) + " pixels of small specks" + (keepLargest ? " and smaller parts" : ""));
+    s.minX = cleaned.left;
+    s.minY = cleaned.top;
+    s.maxX = cleaned.right;
+    s.maxY = cleaned.bottom;
+    s.pixels = cleaned.pixels;
     if (!s.pixels) s.notes.push_back("no foreground found: lower threshold or set background / mode");
     s.notes.insert(s.notes.begin(), std::string("mode ") + (s.classify.alphaMode ? "alpha (transparent background)" : "background colour"));
     return s;
@@ -633,114 +548,26 @@ Json matchSilhouettes(const ViewRender& render, const Silhouette& picture, const
 
 // ---------------------------------------------------------------- contours
 namespace {
-using Pt = std::array<int, 2>;
-void simplify(const std::vector<Pt>& in, size_t a, size_t b, float tol, std::vector<char>& keep) {
-    if (b <= a + 1) return;
-    const double ax = in[a][0], ay = in[a][1], bx = in[b][0], by = in[b][1];
-    const double len = std::hypot(bx - ax, by - ay);
-    double worst = -1;
-    size_t at = a;
-    for (size_t k = a + 1; k < b; ++k) {
-        const double d = len > 0 ? std::abs((in[k][0] - ax) * (by - ay) - (in[k][1] - ay) * (bx - ax)) / len : std::hypot(in[k][0] - ax, in[k][1] - ay);
-        if (d > worst) worst = d, at = k;
-    }
-    if (worst > tol) {
-        keep[at] = 1;
-        simplify(in, a, at, tol, keep);
-        simplify(in, at, b, tol, keep);
-    }
-}
+fledge::MaskView view(const Silhouette& p) { return {p.mask, p.width, p.height}; }
 } // namespace
 
 Json silhouetteContours(const Silhouette& p, float height, float tolerance) {
     require(height > 0 && height <= 1000, "height must be 0..1000 m");
     require(tolerance >= .25f && tolerance <= 20, "tolerance must be 0.25..20 pixels");
     require(p.pixels > 0, "no silhouette");
-    const int W = p.width, H = p.height;
-    auto fg = [&](int x, int y) { return x >= 0 && y >= 0 && x < W && y < H && p.mask[size_t(y) * size_t(W) + size_t(x)]; };
-    // directed boundary edges between pixel corners (clockwise on screen around the foreground)
-    const size_t stride = size_t(W) + 1;
-    std::vector<std::array<uint32_t, 2>> out((size_t(W) + 1) * (size_t(H) + 1), {0xffffffffu, 0xffffffffu});
-    std::vector<uint32_t> edgeFrom, edgeTo;
-    auto corner = [&](int x, int y) { return uint32_t(size_t(y) * stride + size_t(x)); };
-    auto add = [&](uint32_t a, uint32_t b) {
-        auto& slot = out[a];
-        (slot[0] == 0xffffffffu ? slot[0] : slot[1]) = uint32_t(edgeFrom.size());
-        edgeFrom.push_back(a);
-        edgeTo.push_back(b);
-    };
-    for (int y = 0; y < H; ++y)
-        for (int x = 0; x < W; ++x) {
-            if (!fg(x, y)) continue;
-            if (!fg(x, y - 1)) add(corner(x, y), corner(x + 1, y));
-            if (!fg(x + 1, y)) add(corner(x + 1, y), corner(x + 1, y + 1));
-            if (!fg(x, y + 1)) add(corner(x + 1, y + 1), corner(x, y + 1));
-            if (!fg(x - 1, y)) add(corner(x, y + 1), corner(x, y));
-        }
-    require(edgeFrom.size() <= 4000000, "silhouette boundary too long");
-    std::vector<char> used(edgeFrom.size(), 0);
-    const float scale = height / float(p.maxY - p.minY + 1);
-    const float cx = (p.minX + p.maxX + 1) * .5f;
+    const auto drawn = fledge::outlineMask(view(p), height, tolerance);
+    require(drawn.failure.empty(), drawn.failure);
     auto contours = Json::array();
-    size_t points = 0;
-    for (size_t e0 = 0; e0 < edgeFrom.size(); ++e0) {
-        if (used[e0]) continue;
-        std::vector<Pt> loop;
-        size_t e = e0;
-        while (!used[e]) {
-            used[e] = 1;
-            const uint32_t a = edgeFrom[e], b = edgeTo[e];
-            loop.push_back({int(a % stride), int(a / stride)});
-            // next edge from b: when two leave a corner (diagonal touch), take the one turning right (keeps loops apart)
-            const auto& slot = out[b];
-            size_t next = slot[0];
-            if (slot[1] != 0xffffffffu) {
-                const int dx = int(b % stride) - int(a % stride), dy = int(b / stride) - int(a / stride);
-                for (uint32_t cand : {slot[0], slot[1]}) {
-                    if (used[cand]) continue;
-                    const int ex = int(edgeTo[cand] % stride) - int(b % stride), ey = int(edgeTo[cand] / stride) - int(b / stride);
-                    if (dx * ey - dy * ex > 0) next = cand;   // right turn on screen (y down)
-                }
-                if (used[next]) next = used[slot[0]] ? slot[1] : slot[0];
-            }
-            if (next == 0xffffffffu) break;
-            e = next;
-        }
-        if (loop.size() < 4) continue;
-        // drop collinear corners, then Douglas-Peucker on the closed loop split at its two farthest points
-        std::vector<Pt> corners;
-        for (size_t k = 0; k < loop.size(); ++k) {
-            const auto& pa = loop[(k + loop.size() - 1) % loop.size()];
-            const auto& pb = loop[k];
-            const auto& pc = loop[(k + 1) % loop.size()];
-            if ((pb[0] - pa[0]) * (pc[1] - pb[1]) - (pb[1] - pa[1]) * (pc[0] - pb[0]) != 0) corners.push_back(pb);
-        }
-        if (corners.size() < 3) continue;
-        size_t far = 0;
-        double best = -1;
-        for (size_t k = 0; k < corners.size(); ++k) {
-            const double d = std::hypot(corners[k][0] - corners[0][0], corners[k][1] - corners[0][1]);
-            if (d > best) best = d, far = k;
-        }
-        std::vector<Pt> closed(corners);
-        closed.push_back(corners[0]);
-        std::vector<char> keep(closed.size(), 0);
-        keep[0] = keep[far] = keep[closed.size() - 1] = 1;
-        simplify(closed, 0, far, tolerance, keep);
-        simplify(closed, far, closed.size() - 1, tolerance, keep);
+    size_t from = 0;
+    for (const size_t end : drawn.ends) {
         auto contour = Json::array();
-        for (size_t k = 0; k + 1 < closed.size(); ++k)
-            if (keep[k]) {
-                auto pt = Json::array();
-                pt.push(num((closed[k][0] - cx) * scale, 5));
-                pt.push(num((p.maxY + 1 - closed[k][1]) * scale, 5));
-                contour.push(pt);
-            }
-        if (contour.size() >= 3) {
-            points += contour.size();
-            contours.push(contour);
+        for (; from < end; ++from) {
+            auto pt = Json::array();
+            pt.push(num(drawn.points[from].x, 5));
+            pt.push(num(drawn.points[from].y, 5));
+            contour.push(pt);
         }
-        require(contours.size() <= 4096 && points <= 200000, "silhouette has too many contours; raise minArea or tolerance");
+        contours.push(contour);
     }
     return contours;
 }
@@ -749,45 +576,13 @@ Json latheProfile(const Silhouette& p, float height, int samples) {
     require(height > 0 && height <= 1000, "height must be 0..1000 m");
     require(samples >= 4 && samples <= 256, "samples must be 4..256");
     require(p.pixels > 0, "no silhouette");
-    const int hp = p.maxY - p.minY + 1;
-    const float scale = height / float(hp);
-    // vertical axis: mean centre of all rows weighted by width
-    double axisSum = 0, weight = 0;
-    for (int y = p.minY; y <= p.maxY; ++y) {
-        int lo = -1, hi = -1;
-        for (int x = p.minX; x <= p.maxX; ++x)
-            if (p.mask[size_t(y) * size_t(p.width) + size_t(x)]) {
-                if (lo < 0) lo = x;
-                hi = x;
-            }
-        if (lo >= 0) axisSum += (lo + hi + 1) * .5 * (hi - lo + 1), weight += hi - lo + 1;
-    }
-    const double axis = axisSum / std::max(1.0, weight);
     auto profile = Json::array();
-    auto point = [&](double r, double y) {
+    for (const auto& q : fledge::turnMask(view(p), height, samples)) {
         auto a = Json::array();
-        a.push(num(std::max(0.0, r), 5));
-        a.push(num(y, 5));
+        a.push(num(q.radius, 5));
+        a.push(num(q.height, 5));
         profile.push(a);
-    };
-    auto radius = [&](int y) {
-        int lo = -1, hi = -1;
-        for (int x = p.minX; x <= p.maxX; ++x)
-            if (p.mask[size_t(y) * size_t(p.width) + size_t(x)]) {
-                if (lo < 0) lo = x;
-                hi = x;
-            }
-        return lo < 0 ? 0.0 : std::max(axis - lo, hi + 1 - axis) * scale;
-    };
-    // flat bottom and top rims, then samples at band centres
-    point(0, 0);
-    point(radius(p.maxY), 0);
-    for (int k = 0; k < samples; ++k) {
-        const double t = (k + .5) / samples;
-        point(radius(p.maxY - std::min(hp - 1, int(t * hp))), t * height);
     }
-    point(radius(p.minY), height);
-    point(0, height);
     return profile;
 }
 
@@ -808,16 +603,7 @@ Json silhouetteSummary(const Silhouette& p, int bands) {
     s.set("fill", num(double(p.pixels) / (double(w) * h), 3));
     // width profile from the bottom, as a fraction of the silhouette height
     auto profile = Json::array();
-    for (int b = 0; b < bands; ++b) {
-        const int y = p.maxY - std::min(h - 1, int((b + .5) / bands * h));
-        int lo = -1, hi = -1;
-        for (int x = p.minX; x <= p.maxX; ++x)
-            if (p.mask[size_t(y) * size_t(p.width) + size_t(x)]) {
-                if (lo < 0) lo = x;
-                hi = x;
-            }
-        profile.push(num(lo < 0 ? 0.0 : double(hi - lo + 1) / h, 3));
-    }
+    for (const uint32_t wide : fledge::maskWidths(view(p), bands)) profile.push(num(double(wide) / h, 3));
     s.set("widthProfile", profile);
     return s;
 }

@@ -81,7 +81,7 @@ fn _grow(t: _Tree, start, way: solids.Vec3, long, wide, narrow: f32, level: int)
 	// The branches start on the upper pieces.
 	let first = trunk ? 2 : 1
 	let count = last ? 0 : trunk ? t.children+1 : t.children
-	let at = map(range(0, pieces), k => 0)
+	let at = array(pieces, 0)
 	for k in 0..count { at[min(pieces-1, first+int((f32(k)+model_text.between(d, 0.0, 0.9))*f32(pieces-first)/f32(count)))] += 1 }
 	for s in 0..pieces {
 		if model_text.count(t.m, model_text.TUBES, _BARK)>=_MOST_SEGMENTS { return }
