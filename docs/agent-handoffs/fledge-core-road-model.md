@@ -17,8 +17,10 @@ corners differ by less than 0.002 cells except for 1287 of 29 million, colours b
 code rounded places along a road to 1/65536, the new one does not. Time: 11.8 s before, 9.8 s now. `tests/fledge/road_model.cpp` compares three networks
 with numbers recorded from the old code.
 
-`nemi_roads_view` builds. CTest `fledge_road_paint`, `fledge_road_net`, `fledge_road_model`, `bridge_world_integration`: 4 of 4 pass.
+`nemi_roads_view` builds. CTest `fledge_road_paint`, `fledge_road_net`, `fledge_road_model`, `bridge_world_integration`: 4 of 4 pass. WebAssembly
+runs `tests/fledge/road_model.cpp` with PASS. After the merge of the media area: 30 of 30 built tests of Fledge, voice and sound pass (8 Fledge tests
+and `voice_chat` were not built here, `voice_mcp` needs an editor that was not built).
 
-NOT RUN: a client or Studio with roads, GPU backends, WebAssembly and the float mode of the mesh, MSVC, macOS, iOS, Android, the whole suite.
+NOT RUN: a client or Studio with roads, GPU backends, the float mode of the meshes, MSVC, macOS, iOS, Android, the whole suite.
 
 Next: fonts, the rest of `engine/markup`, `engine/pack`, spatial search and navigation.
