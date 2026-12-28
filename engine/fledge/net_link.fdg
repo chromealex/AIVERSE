@@ -159,27 +159,27 @@ fn _wait(net: [NetLink], waiting: [NetPart], number: long, d: [u8], from, size: 
 	net[0].waiting = n+1
 }
 
-// Reads the pieces of a data packet. Gives those whose turn it is, in order; `gone` gets how many of the sent ones have arrived.
-// `waiting` has room for 255 more pieces and `held` for the bytes of the packet.
-fn receive(net: [NetLink], sent: [NetPiece], d: [u8], now: long, waiting: [NetPart], held: [u8], gone: [int]) -> [NetPart] {
+// Reads the pieces of a data packet. Gives how many of the waiting ones have their turn now: they stay first in `waiting`, for the host to
+// take out, and link.waiting counts only those after them. `gone` gets how many of the sent ones have arrived. `waiting` has room for 255
+// more pieces and `held` for the bytes of the packet.
+fn receive(net: [NetLink], sent: [NetPiece], d: [u8], now: long, waiting: [NetPart], held: [u8], gone: [int]) -> int {
 	gone[0] = 0
 	net[0].damaged = true
-	if len(d)<DATA_HEAD { return [] }
+	if len(d)<DATA_HEAD { return 0 }
 	gone[0] = _confirmed(net, sent, long(encoding.get_le(d, 0, 4)), now)
 	_tidy(net, waiting, held)
 	var at = DATA_HEAD
 	for i in 0..d[4] {
-		if len(d)<at+PIECE_HEAD { return [] }
+		if len(d)<at+PIECE_HEAD { return 0 }
 		let number = long(encoding.get_le(d, at, 4))
 		let size = int(encoding.get_le(d, at+4, 2))
 		let plain = size&(GOES_ON-1)
 		at += PIECE_HEAD
-		if plain>PIECE||len(d)<at+plain { return [] }
+		if plain>PIECE||len(d)<at+plain { return 0 }
 		net[0].owes = true
 		if !_before(number, net[0].expect) { _wait(net, waiting, number, d, at, plain, size>=GOES_ON, held) }
 		at += plain
 	}
-	let ready: [NetPart] = []
 	let all = net[0].waiting
 	var n = 0
 	net[0].damaged = false
@@ -188,7 +188,6 @@ fn receive(net: [NetLink], sent: [NetPiece], d: [u8], now: long, waiting: [NetPa
 		n++
 		net[0].expect = (net[0].expect+1)&(TURN-1)
 		net[0].partial += p.size
-		push(ready, p)
 		if net[0].partial>MOST_MESSAGE {
 			net[0].failed = true
 			net[0].damaged = true
@@ -196,11 +195,8 @@ fn receive(net: [NetLink], sent: [NetPiece], d: [u8], now: long, waiting: [NetPa
 		}
 		if !p.more { net[0].partial = 0 }
 	}
-	if n>0 {
-		for i in n..all { waiting[i-n] = waiting[i] }
-		net[0].waiting = all-n
-	}
-	return ready
+	net[0].waiting = all-n
+	return n
 }
 
 // The time after which a piece without an answer goes again.
@@ -215,49 +211,43 @@ fn _due(l: NetLink, p: NetPiece, now, limit: long, packets: int) -> bool {
 	return l.repeat_ms!=0&&packets==0&&p.size<=SMALL&&_since(now, p.last_sent)>=l.repeat_ms*p.sends
 }
 
-// The next data packet of this round, or nothing. `bytes` starts at link.base of the stream.
-fn packet(net: [NetLink], sent: [NetPiece], bytes: [u8], now, token: long, turn: [NetRound]) -> [u8] {
-	if turn[0].done { return [] }
+// The next data packet of this round in `out`, which has room for MOST_BYTES; gives its size, 0 if there is none. `bytes` starts at
+// link.base of the stream.
+fn packet(net: [NetLink], sent: [NetPiece], bytes: [u8], now, token: long, turn: [NetRound], out: [u8]) -> int {
+	let round = turn[0]
+	if round.done { return 0 }
 	let l = net[0]
 	let limit = _limit(l)
-	let chosen: [int] = []
-	var size = HEAD+DATA_HEAD
-	var at = turn[0].at
-	var seen = 0
-	while at<len(sent)&&seen<IN_FLIGHT {
+	var count = 0
+	var to = HEAD+DATA_HEAD
+	var at = round.at
+	let end = min(len(sent), at+IN_FLIGHT)
+	while at<end {
 		let p = sent[at]
-		if _due(l, p, now, limit, turn[0].packets) {
-			if size+PIECE_HEAD+p.size>MOST_BYTES||len(chosen)==255 { break }
-			push(chosen, at)
-			size += PIECE_HEAD+p.size
+		if _due(l, p, now, limit, round.packets) {
+			let size = int(p.size)
+			if to+PIECE_HEAD+size>MOST_BYTES||count==255 { break }
+			encoding.put_le(out, to, u64(p.number), 4)
+			encoding.put_le(out, to+4, u64(size|(p.more ? GOES_ON : 0)), 2)
+			to += PIECE_HEAD
+			let from = int(p.start-l.base)
+			for k in 0..size { out[to+k] = bytes[from+k] }
+			to += size
+			if p.sends==0 { sent[at].first_sent = now }
+			sent[at].last_sent = now
+			sent[at].sends = p.sends+1
+			count++
 		}
 		at++
-		seen++
 	}
-	turn[0].at = at
-	turn[0].packets++
-	turn[0].done = len(chosen)==0||at>=len(sent)||turn[0].packets>=64
-	if len(chosen)==0&&!l.owes&&_since(now, l.last_sent)<STAY_MS { return [] }
-	let out: [u8] = array(size, 0)
+	turn[0] = NetRound { at: at, packets: round.packets+1, done: count==0||at>=len(sent)||round.packets+1>=64 }
+	if count==0&&!l.owes&&_since(now, l.last_sent)<STAY_MS { return 0 }
 	head(DATA, token, out)
 	encoding.put_le(out, HEAD, u64(l.expect), 4)
-	out[HEAD+4] = len(chosen)
-	var to = HEAD+DATA_HEAD
-	for i in chosen {
-		let p = sent[i]
-		encoding.put_le(out, to, u64(p.number), 4)
-		encoding.put_le(out, to+4, u64(p.size|(p.more ? GOES_ON : 0)), 2)
-		to += PIECE_HEAD
-		let from = int(p.start-l.base)
-		for k in 0..p.size { out[to+k] = bytes[from+k] }
-		to += p.size
-		if p.sends==0 { sent[i].first_sent = now }
-		sent[i].last_sent = now
-		sent[i].sends = p.sends+1
-	}
+	out[HEAD+4] = count
 	net[0].owes = false
 	net[0].last_sent = now
-	return out
+	return to
 }
 
 // Snapshots of which only the newest counts: a lost one never holds up the messages.
@@ -347,22 +337,24 @@ test "a message in pieces, one of them lost" {
 	let waiting = array(300, NetPart { number: 0, start: 0, size: 0, more: false })
 	let held: [u8] = array(9000, 0)
 	let gone = [0]
+	let d: [u8] = array(MOST_BYTES, 0)
 	for now in [1000, 2000] {
 		let turn = [NetRound { at: 0, packets: 0, done: false }]
 		var n = 0
 		while true {
-			let d = packet(a, sent, message, now, 5, turn)
-			if len(d)==0 { break }
+			let size = packet(a, sent, message, now, 5, turn, d)
+			if size==0 { break }
 			let who: [u32] = [0]
 			assert kind(d, who)==DATA&&who[0]==5
-			let ready = receive(b, [], d[HEAD..], now, waiting, held, gone)
-			if now==1000&&n==0 { assert len(ready)==1 }
+			let ready = receive(b, [], d[HEAD..size], now, waiting, held, gone)
+			if now==1000&&n==0 { assert ready==1 }
+			for i in 0..b[0].waiting { waiting[i] = waiting[ready+i] }
 			n++
 		}
 	}
 	assert b[0].expect==3&&b[0].owes&&!b[0].damaged&&!b[0].failed
-	let back = packet(b, [], [], 2010, 5, [NetRound { at: 0, packets: 0, done: false }])
-	receive(a, sent, back[HEAD..], 2020, waiting, held, gone)
+	let size = packet(b, [], [], 2010, 5, [NetRound { at: 0, packets: 0, done: false }], d)
+	receive(a, sent, d[HEAD..size], 2020, waiting, held, gone)
 	assert gone[0]==3&&!b[0].owes
 }
 

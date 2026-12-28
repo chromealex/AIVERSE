@@ -94,29 +94,35 @@ fn codes(text: str, at: [int]) -> [int] {
 	return out
 }
 
-fn put(out: [u8], code: int) {
+// Writes a character from `at` on; the bytes it took.
+fn put_at(out: [u8], at, code: int) -> int {
 	if code<0x80 {
-		push(out, code)
-		return
+		out[at] = code
+		return 1
 	}
 	if code<0x800 {
-		push(out, 0xC0|code>>6)
-	} else {
-		if code<0x10000 {
-			push(out, 0xE0|code>>12)
-		} else {
-			push(out, 0xF0|code>>18)
-			push(out, 0x80|code>>12&63)
-		}
-		push(out, 0x80|code>>6&63)
+		out[at] = 0xC0|code>>6
+		out[at+1] = 0x80|code&63
+		return 2
 	}
-	push(out, 0x80|code&63)
+	if code<0x10000 {
+		out[at] = 0xE0|code>>12
+		out[at+1] = 0x80|code>>6&63
+		out[at+2] = 0x80|code&63
+		return 3
+	}
+	out[at] = 0xF0|code>>18
+	out[at+1] = 0x80|code>>12&63
+	out[at+2] = 0x80|code>>6&63
+	out[at+3] = 0x80|code&63
+	return 4
 }
 
 fn text_of(list: [int]) -> str {
-	let out: [u8] = []
-	for c in list { put(out, c) }
-	return str(out)
+	let out: [u8] = array(len(list)*4, 0)
+	var n = 0
+	for c in list { n += put_at(out, n, c) }
+	return str(out[0..n])
 }
 
 fn _small(c: int) -> int {
@@ -194,11 +200,21 @@ fn _plural(n: int) -> int {
 	return last==1 ? 0 : 1
 }
 
-// Russian. All its letters take two bytes.
-const RU_VOWELS = "аеёиоуыэюя"
-const RU_SOFTENS = "еёюяиь"
-const RU_CONSONANTS = "бвгджзйклмнпрстфхцчшщ"
-let RU_SOUNDS = [B, V, G, D, ZH, Z, J, K, L, M, N, P, RR, S, T, F, X, TS, CH, SH, SH]
+// Russian. All its letters take two bytes. Here a letter is its place in this row, and NOTHING where there is none:
+// абвгдежзийклмнопрстуфхцчшщъыьэюяё
+const NOTHING = 33
+const SHCHA = 25
+const YO = 32
+// What a letter is, as bits.
+const CONSONANT = 1
+const VOWEL = 2
+const SOFTENS = 4  // the one before it
+const JOINED = 8   // a vowel that begins with the sound j
+const SIGN = 16
+const SOFT = 32    // always
+const HARD = 64
+let RU_KIND = [2, 1, 1, 1, 1, 14, 65, 1, 6, 33, 1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 65, 33, 65, 33, 16, 2, 20, 2, 14, 14, 14, 0]
+let RU_SOUNDS = [A, B, V, G, D, E, ZH, Z, I, J, K, L, M, N, O, P, RR, S, T, U, F, X, TS, CH, SH, SH, SIL, Y, SIL, E, U, A, O, SIL]
 // Written and spoken.
 let RU_SPOKEN = ["ться", "ца", "тся", "ца", "здравствуй", "здраствуй", "солнц", "сонц", "сердц", "серц", "чтобы", "штобы", "конечно", "конешно", "скучно", "скушно", "сегодня", "севодня"]
 
@@ -221,20 +237,30 @@ fn _ru_leans(w: str) -> bool {
 	}
 }
 
-fn _letter(w: str, at: int) -> str {
-	return at>=0&&at<len(w) ? slice(w, at, at+2) : " "
+// The words as they are spoken. Most have none of these parts.
+fn _spoken(letters: str) -> str {
+	var found = false
+	for at in 0..len(letters)/2 {
+		for i in 0..len(RU_SPOKEN)/2 {
+			if letters[at*2+1]==RU_SPOKEN[i*2][1]&&_has(letters, at*2, RU_SPOKEN[i*2]) { found = true }
+		}
+	}
+	if !found { return letters }
+	var s = letters
+	for i in 0..len(RU_SPOKEN)/2 { s = replace(s, RU_SPOKEN[i*2], RU_SPOKEN[i*2+1]) }
+	return s
 }
 
-fn _ru_vowel(stressed, before_stress, starts, after_soft: bool, c: str, hard_before: bool) -> int {
-	let sound = match c {
-		"а"|"я" => A
-		"о"|"ё" => O
-		"у"|"ю" => U
-		"ы" => Y
-		"и" => hard_before ? Y : I
-		"е" => hard_before&&!stressed ? Y : E
-		_ => E
-	}
+fn _ru_letter(code: int) -> int {
+	return code==0x451 ? YO : code-0x430
+}
+
+fn _letter_at(s: str, at: int) -> int {
+	return at+1<len(s) ? _ru_letter((s[at]&31)<<6|s[at+1]&63) : NOTHING
+}
+
+fn _ru_vowel(letter: int, stressed, before_stress, starts, after_soft, hard_before: bool) -> int {
+	let sound = hard_before&&(letter==8||letter==5&&!stressed) ? Y : RU_SOUNDS[letter] // и, е
 	if stressed { return sound }
 	if sound==O||sound==A&&!after_soft { return before_stress||starts ? A : AH }
 	return sound==E||sound==A ? IH : sound
@@ -255,7 +281,7 @@ fn russian(code: [int]) -> [Part] {
 		let c = _small(x)
 		push(small, c)
 		if c==0x451 { yo = vowels }
-		if contains(RU_VOWELS, text_of([c])) { vowels++ }
+		if RU_KIND[_ru_letter(c)]&VOWEL!=0 { vowels++ }
 	}
 	let letters = text_of(small)
 	let leans = _ru_leans(letters)
@@ -265,36 +291,38 @@ fn russian(code: [int]) -> [Part] {
 		if stress<0 { stress = max(vowels-2, 0) }
 	}
 	if leans { stress = -1 }
-	var s = letters
-	for i in 0..len(RU_SPOKEN)/2 { s = replace(s, RU_SPOKEN[i*2], RU_SPOKEN[i*2+1]) }
+	var s = _spoken(letters)
 	if s=="что" { s = "што" }
 	if (ends_with(s, "ого")||ends_with(s, "его"))&&s!="много"&&s!="дорого"&&s!="строго"&&s!="убого" { s = slice(s, 0, len(s)-4)+"во" }
 
 	let out: [Part] = []
 	var v = 0
+	var before = NOTHING
+	var c = NOTHING
+	var next = _letter_at(s, 0)
 	for q in 0..len(s)/2 {
-		let c = _letter(s, q*2)
-		let before = _letter(s, q*2-2)
-		let next = _letter(s, q*2+2)
-		let at = find(RU_CONSONANTS, c)
-		if at>=0 {
-			let sound = RU_SOUNDS[at/2]
-			let soft = contains("чщй", c)||!contains("жшц", c)&&contains(RU_SOFTENS, next)
+		before = c
+		c = next
+		next = _letter_at(s, q*2+2)
+		let kind = RU_KIND[c]
+		if kind&CONSONANT!=0 {
+			let sound = RU_SOUNDS[c]
+			let soft = kind&SOFT!=0||kind&HARD==0&&RU_KIND[next]&SOFTENS!=0
 			let last = len(out)-1
-			if last>=0&&int(out[last].sound)==sound&&before==c { // two of the same: a longer one
+			if last>=0&&before==c&&int(out[last].sound)==sound { // two of the same: a longer one
 				out[last].size += 0.5
 				out[last].soft = soft
 				continue
 			}
-			push(out, _part(sound, false, soft, c=="щ" ? 1.5 : 1.0))
+			push(out, _part(sound, false, soft, c==SHCHA ? 1.5 : 1.0))
 			continue
 		}
-		if !contains(RU_VOWELS, c) { continue }
+		if kind&VOWEL==0 { continue }
 		let stressed = v==stress
 		let starts = len(out)==0
-		if contains("еёюя", c)&&(q==0||contains("ьъ", before)||contains(RU_VOWELS, before)) { push(out, _part(J, false, true, 1.0)) }
+		if kind&JOINED!=0&&(q==0||RU_KIND[before]&(SIGN|VOWEL)!=0) { push(out, _part(J, false, true, 1.0)) }
 		let after_soft = len(out)>0&&out[len(out)-1].soft
-		push(out, _part(_ru_vowel(stressed, stress>=0&&v==stress-1, starts, after_soft, c, contains("жшц", before)), stressed, false, stressed ? 1.0 : 0.8))
+		push(out, _part(_ru_vowel(c, stressed, stress>=0&&v==stress-1, starts, after_soft, RU_KIND[before]&HARD!=0), stressed, false, stressed ? 1.0 : 0.8))
 		v++
 	}
 	_voicing(out)

@@ -6,6 +6,7 @@ Code: `apps/client`, `apps/actor`, `games`, `examples` and their Lua. Rules: [Fl
 | --- | --- | --- |
 | View scripts of games | `engine/fledge/scripts/{view,ui,game,sound}.fdg` (what a script can ask), host `engine/view/game/GameViewScriptFledge.inl` | Lua of view scripts, script by script |
 | Scripts of `order-upgrade`, `client-command-controls`, `material-techniques`, `model-triplanar`, `voce-speech` and the test game `lua_lab` | `scripts/view/*.fdg` of each | `scripts/view/*.lua` |
+| The computer player of Bunker Wars, algorithm AI6: what each point is worth, attack, defence, upgrades, moves between own points, the state of the map; losses at towers for every algorithm | `games/bunker-wars/fledge/{battle,ranks}.fdg`, called by `native/bw-ai/BwAIWorld.cpp` | `BwAI.cpp` (ranker, worker, map state), `BwAIWorld.cpp` (losses, ways, reducers) |
 
 ## View scripts
 
@@ -36,3 +37,22 @@ two and their time. Requests are the same. One frame, Linux x64, GCC, Release:
 - Numbers that `speech` shows with two decimals round a tie up; Lua rounded it to even.
 - A script has no budget of instructions: a loop without an end stops the game. Lua stopped the script.
 - The memory of a script grows by about 13 bytes a frame, 3 MB in an hour at 60 frames, and is freed at the end of the match.
+
+## Bunker Wars
+
+The game has a library of its own, `nemi_bunker_wars_fdg` (`games/bunker-wars/fledge`, target `nemi_bunker_wars_fledge`), as its player
+is a native module and not a part of the engine. `BwAIWorld.cpp` reads the battle from the simulation and gives it as rows; the Fledge code
+answers with orders, and `BwAI.cpp` turns them into commands.
+
+- 48 matches (four sets of rules, six pairs of players, two seeds) gave the same commands, the same saved states of the players every 20
+  ticks and the same final checksum as the C++ before.
+- The table of routes was made anew at every tick, because the module waited for `lanesDirty` to go, which nothing clears. Now it stays
+  until the lanes change, and what a tower reaches is measured again when its range changes.
+
+| Microseconds, x64, GCC, Release | C++ before | C++ with the table kept | Fledge |
+| --- | --- | --- | --- |
+| Both players, one tick | 475 | 54 | 51 |
+| State of the map | 2.4 | 2.0 | 3.1 |
+| Orders of AI6 | 179 | 10.8 | 6.1 |
+
+Still C++: Ashley, Bishop, the casters of skills, openings, triggers and the data of the module.
