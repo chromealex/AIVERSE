@@ -1286,7 +1286,7 @@
         "engine/render/GeometryClipmapHeightRhi.h",
         "engine/world/TerraWeaveClipmapHeightSource.h",
         "engine/render/GeometryClipmapDrawData.h",
-        "engine/render/GeometryClipmapGpuShaders.h",
+        "engine/render/shaders/land.fdg",
         "engine/render/GeometryClipmapGpuRenderer.h",
         "engine/render/GeometryClipmapRenderer3DBridge.h",
         "engine/render/GeometryClipmapCoverage.h",
@@ -1299,21 +1299,16 @@
         "engine/render/TerrainControlMapRhi.h",
         "engine/render/TerrainControlMaterial.h",
         "engine/render/TerrainControlAtlasPool.h",
-        "engine/render/TerrainControlSamplingShaders.h",
+        "engine/render/shaders/land_layers.fdg",
         "engine/render/TerrainControlPbrBinding.h",
-        "engine/render/GeometryClipmapPbrShaders.h",
         "engine/render/TerrainControlVirtualBinding.h",
-        "engine/render/GeometryClipmapVirtualShaders.h",
         "engine/render/TerrainControlVirtualFeedback.h",
         "engine/render/TerrainControlFarPages.h",
         "engine/render/TerrainControlFarPool.h",
-        "engine/render/GeometryClipmapFarControlShaders.h",
         "engine/render/TerrainControlDisplacement.h",
         "engine/render/GeometryClipmapSurfaceSource.h",
         "engine/render/TerrainControlMacroProfiles.h",
         "engine/render/TerrainControlMacroSampling.h",
-        "engine/render/GeometryClipmapMacroShaders.h",
-        "engine/render/GeometryClipmapMacroReplayShaders.h",
         "engine/render/GeometryClipmapMacroReplay.h"
       ]
     },
@@ -1334,9 +1329,9 @@
         "engine/render/MacroGpuScreen.h",
         "engine/render/MacroAppearance.h",
         "engine/render/MacroAppearanceShared.h",
-        "engine/render/MacroAppearanceShaders.h",
+        "engine/render/shaders/macro_look.fdg",
         "engine/render/MacroAnalytic.h",
-        "engine/render/MacroAnalyticShaders.h"
+        "engine/render/shaders/macro_grains.fdg"
       ]
     },
     "render-subsurface": {

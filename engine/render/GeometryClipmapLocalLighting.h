@@ -1,7 +1,7 @@
 // Borrowed current-submission LightSystem packet. No new map, light
 // list, texture owner or GPU allocation. Do not retain past the pass.
 #pragma once
-#include "engine/render/GeometryClipmapLocalLightingShaders.h"
+#include "engine/render/LandProgram.h"
 #include "engine/render/Lights.h"
 namespace nemi::render {
 static_assert(sizeof(LightUniforms)==1328,"canonical LightU ABI");
@@ -35,7 +35,7 @@ inline std::optional<GeometryClipmapLocalLighting> captureGeometryClipmapLocalLi
 }
 inline void bindGeometryClipmapLocalLighting(gfx::Device& d,
         const GeometryClipmapLocalLighting& l,bool vt,bool far) {
-    d.setUniforms(kGeometryClipmapLocalLightUniformSlot,&l.uniforms,sizeof l.uniforms);
-    d.setTexture(geometryClipmapLocalLightTextureSlot(vt,far),l.texture);
+    d.setUniforms(kLandLampsUniform,&l.uniforms,sizeof l.uniforms);
+    d.setTexture(landLampsSlot(vt,far),l.texture);
 }
 } // namespace nemi::render
