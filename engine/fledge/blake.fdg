@@ -5,57 +5,153 @@ fn _start() -> [u64] = [
 	0x1f83d9abfb41bd6b, 0x5be0cd19137e2179
 ]
 
-// Which words of the message come next, in the order of the hexadecimal digits from the last one, for 10 rounds.
-fn _orders() -> [u64] = [
-	0xfedcba9876543210, 0x357b20c16df984ae, 0x491763eadf250c8b, 0x8f04a562ebcd1397, 0xd386cb1efa427509,
-	0x91ef57d438b0a6c2, 0xb8293670a4def15c, 0xa2684f05931ce7bd, 0x5a417d2c803b9ef6, 0x0dc3e9bf5167482a
-]
-
 const _BLOCK = 128
 
 fn _turned(x: u64, n: int) -> u64 = x>>n|x<<(64-n)
 
-fn _mix(v: [u64], a, b, c, d: int, x, y: u64) {
-	v[a] = v[a]+v[b]+x
-	v[d] = _turned(v[d]^v[a], 32)
-	v[c] = v[c]+v[d]
-	v[b] = _turned(v[b]^v[c], 24)
-	v[a] = v[a]+v[b]+y
-	v[d] = _turned(v[d]^v[a], 16)
-	v[c] = v[c]+v[d]
-	v[b] = _turned(v[b]^v[c], 63)
+// Four words of the state that are mixed.
+value struct _Four {
+	a, b, c, d: u64
 }
 
-// Takes the block in m; `count`: how many bytes there were with this one.
-fn _take(h, m, v, start, orders: [u64], count: long, last: bool) {
-	for i in 0..8 {
-		v[i] = h[i]
-		v[i+8] = start[i]
-	}
-	v[12] = v[12]^u64(count)
-	if last { v[14] = ~v[14] }
-	for round in 0..12 {
-		let o = orders[round%10]
-		_mix(v, 0, 4, 8, 12, m[int(o&15)], m[int(o>>4&15)])
-		_mix(v, 1, 5, 9, 13, m[int(o>>8&15)], m[int(o>>12&15)])
-		_mix(v, 2, 6, 10, 14, m[int(o>>16&15)], m[int(o>>20&15)])
-		_mix(v, 3, 7, 11, 15, m[int(o>>24&15)], m[int(o>>28&15)])
-		_mix(v, 0, 5, 10, 15, m[int(o>>32&15)], m[int(o>>36&15)])
-		_mix(v, 1, 6, 11, 12, m[int(o>>40&15)], m[int(o>>44&15)])
-		_mix(v, 2, 7, 8, 13, m[int(o>>48&15)], m[int(o>>52&15)])
-		_mix(v, 3, 4, 9, 14, m[int(o>>56&15)], m[int(o>>60&15)])
-	}
-	for i in 0..8 { h[i] = h[i]^v[i]^v[i+8] }
+fn _mix(a, b, c, d, x, y: u64) -> _Four {
+	var p = a+b+x
+	var s = _turned(d^p, 32)
+	var r = c+s
+	var q = _turned(b^r, 24)
+	p = p+q+y
+	s = _turned(s^p, 16)
+	r = r+s
+	return _Four { a: p, b: _turned(q^r, 63), c: r, d: s }
 }
+
+// Takes the block in m; `count`: how many bytes there were with this one. The 12 rounds stand one after another, each with
+// its own order of the words of the message: columns k, l, n, t, then diagonals w, x, y, z.
+fn _take(h, m, start: [u64], count: long, last: bool) {
+	if len(m)!=16||len(h)!=8||len(start)!=8 { return } // never: so there are no checks below
+	var k = _Four { a: h[0], b: h[4], c: start[0], d: start[4]^u64(count) }
+	var l = _Four { a: h[1], b: h[5], c: start[1], d: start[5] }
+	var n = _Four { a: h[2], b: h[6], c: start[2], d: last ? ~start[6] : start[6] }
+	var t = _Four { a: h[3], b: h[7], c: start[3], d: start[7] }
+	k = _mix(k.a, k.b, k.c, k.d, m[0], m[1])
+	l = _mix(l.a, l.b, l.c, l.d, m[2], m[3])
+	n = _mix(n.a, n.b, n.c, n.d, m[4], m[5])
+	t = _mix(t.a, t.b, t.c, t.d, m[6], m[7])
+	var w = _mix(k.a, l.b, n.c, t.d, m[8], m[9])
+	var x = _mix(l.a, n.b, t.c, k.d, m[10], m[11])
+	var y = _mix(n.a, t.b, k.c, l.d, m[12], m[13])
+	var z = _mix(t.a, k.b, l.c, n.d, m[14], m[15])
+	k = _mix(w.a, z.b, y.c, x.d, m[14], m[10])
+	l = _mix(x.a, w.b, z.c, y.d, m[4], m[8])
+	n = _mix(y.a, x.b, w.c, z.d, m[9], m[15])
+	t = _mix(z.a, y.b, x.c, w.d, m[13], m[6])
+	w = _mix(k.a, l.b, n.c, t.d, m[1], m[12])
+	x = _mix(l.a, n.b, t.c, k.d, m[0], m[2])
+	y = _mix(n.a, t.b, k.c, l.d, m[11], m[7])
+	z = _mix(t.a, k.b, l.c, n.d, m[5], m[3])
+	k = _mix(w.a, z.b, y.c, x.d, m[11], m[8])
+	l = _mix(x.a, w.b, z.c, y.d, m[12], m[0])
+	n = _mix(y.a, x.b, w.c, z.d, m[5], m[2])
+	t = _mix(z.a, y.b, x.c, w.d, m[15], m[13])
+	w = _mix(k.a, l.b, n.c, t.d, m[10], m[14])
+	x = _mix(l.a, n.b, t.c, k.d, m[3], m[6])
+	y = _mix(n.a, t.b, k.c, l.d, m[7], m[1])
+	z = _mix(t.a, k.b, l.c, n.d, m[9], m[4])
+	k = _mix(w.a, z.b, y.c, x.d, m[7], m[9])
+	l = _mix(x.a, w.b, z.c, y.d, m[3], m[1])
+	n = _mix(y.a, x.b, w.c, z.d, m[13], m[12])
+	t = _mix(z.a, y.b, x.c, w.d, m[11], m[14])
+	w = _mix(k.a, l.b, n.c, t.d, m[2], m[6])
+	x = _mix(l.a, n.b, t.c, k.d, m[5], m[10])
+	y = _mix(n.a, t.b, k.c, l.d, m[4], m[0])
+	z = _mix(t.a, k.b, l.c, n.d, m[15], m[8])
+	k = _mix(w.a, z.b, y.c, x.d, m[9], m[0])
+	l = _mix(x.a, w.b, z.c, y.d, m[5], m[7])
+	n = _mix(y.a, x.b, w.c, z.d, m[2], m[4])
+	t = _mix(z.a, y.b, x.c, w.d, m[10], m[15])
+	w = _mix(k.a, l.b, n.c, t.d, m[14], m[1])
+	x = _mix(l.a, n.b, t.c, k.d, m[11], m[12])
+	y = _mix(n.a, t.b, k.c, l.d, m[6], m[8])
+	z = _mix(t.a, k.b, l.c, n.d, m[3], m[13])
+	k = _mix(w.a, z.b, y.c, x.d, m[2], m[12])
+	l = _mix(x.a, w.b, z.c, y.d, m[6], m[10])
+	n = _mix(y.a, x.b, w.c, z.d, m[0], m[11])
+	t = _mix(z.a, y.b, x.c, w.d, m[8], m[3])
+	w = _mix(k.a, l.b, n.c, t.d, m[4], m[13])
+	x = _mix(l.a, n.b, t.c, k.d, m[7], m[5])
+	y = _mix(n.a, t.b, k.c, l.d, m[15], m[14])
+	z = _mix(t.a, k.b, l.c, n.d, m[1], m[9])
+	k = _mix(w.a, z.b, y.c, x.d, m[12], m[5])
+	l = _mix(x.a, w.b, z.c, y.d, m[1], m[15])
+	n = _mix(y.a, x.b, w.c, z.d, m[14], m[13])
+	t = _mix(z.a, y.b, x.c, w.d, m[4], m[10])
+	w = _mix(k.a, l.b, n.c, t.d, m[0], m[7])
+	x = _mix(l.a, n.b, t.c, k.d, m[6], m[3])
+	y = _mix(n.a, t.b, k.c, l.d, m[9], m[2])
+	z = _mix(t.a, k.b, l.c, n.d, m[8], m[11])
+	k = _mix(w.a, z.b, y.c, x.d, m[13], m[11])
+	l = _mix(x.a, w.b, z.c, y.d, m[7], m[14])
+	n = _mix(y.a, x.b, w.c, z.d, m[12], m[1])
+	t = _mix(z.a, y.b, x.c, w.d, m[3], m[9])
+	w = _mix(k.a, l.b, n.c, t.d, m[5], m[0])
+	x = _mix(l.a, n.b, t.c, k.d, m[15], m[4])
+	y = _mix(n.a, t.b, k.c, l.d, m[8], m[6])
+	z = _mix(t.a, k.b, l.c, n.d, m[2], m[10])
+	k = _mix(w.a, z.b, y.c, x.d, m[6], m[15])
+	l = _mix(x.a, w.b, z.c, y.d, m[14], m[9])
+	n = _mix(y.a, x.b, w.c, z.d, m[11], m[3])
+	t = _mix(z.a, y.b, x.c, w.d, m[0], m[8])
+	w = _mix(k.a, l.b, n.c, t.d, m[12], m[2])
+	x = _mix(l.a, n.b, t.c, k.d, m[13], m[7])
+	y = _mix(n.a, t.b, k.c, l.d, m[1], m[4])
+	z = _mix(t.a, k.b, l.c, n.d, m[10], m[5])
+	k = _mix(w.a, z.b, y.c, x.d, m[10], m[2])
+	l = _mix(x.a, w.b, z.c, y.d, m[8], m[4])
+	n = _mix(y.a, x.b, w.c, z.d, m[7], m[6])
+	t = _mix(z.a, y.b, x.c, w.d, m[1], m[5])
+	w = _mix(k.a, l.b, n.c, t.d, m[15], m[11])
+	x = _mix(l.a, n.b, t.c, k.d, m[9], m[14])
+	y = _mix(n.a, t.b, k.c, l.d, m[3], m[12])
+	z = _mix(t.a, k.b, l.c, n.d, m[13], m[0])
+	k = _mix(w.a, z.b, y.c, x.d, m[0], m[1])
+	l = _mix(x.a, w.b, z.c, y.d, m[2], m[3])
+	n = _mix(y.a, x.b, w.c, z.d, m[4], m[5])
+	t = _mix(z.a, y.b, x.c, w.d, m[6], m[7])
+	w = _mix(k.a, l.b, n.c, t.d, m[8], m[9])
+	x = _mix(l.a, n.b, t.c, k.d, m[10], m[11])
+	y = _mix(n.a, t.b, k.c, l.d, m[12], m[13])
+	z = _mix(t.a, k.b, l.c, n.d, m[14], m[15])
+	k = _mix(w.a, z.b, y.c, x.d, m[14], m[10])
+	l = _mix(x.a, w.b, z.c, y.d, m[4], m[8])
+	n = _mix(y.a, x.b, w.c, z.d, m[9], m[15])
+	t = _mix(z.a, y.b, x.c, w.d, m[13], m[6])
+	w = _mix(k.a, l.b, n.c, t.d, m[1], m[12])
+	x = _mix(l.a, n.b, t.c, k.d, m[0], m[2])
+	y = _mix(n.a, t.b, k.c, l.d, m[11], m[7])
+	z = _mix(t.a, k.b, l.c, n.d, m[5], m[3])
+	h[0] = h[0]^w.a^y.c
+	h[1] = h[1]^x.a^z.c
+	h[2] = h[2]^y.a^w.c
+	h[3] = h[3]^z.a^x.c
+	h[4] = h[4]^z.b^x.d
+	h[5] = h[5]^w.b^y.d
+	h[6] = h[6]^x.b^z.d
+	h[7] = h[7]^y.b^w.d
+}
+
+fn _word(d: [u8], i: int) -> u64 =
+	u64(d[i])|u64(d[i+1])<<8|u64(d[i+2])<<16|u64(d[i+3])<<24|u64(d[i+4])<<32|u64(d[i+5])<<40|u64(d[i+6])<<48|u64(d[i+7])<<56
 
 // The words of a block that begins at some byte; bytes after the end are 0.
 fn _read(m: [u64], data: [u8], at: int) {
 	for i in 0..16 {
-		var word: u64 = 0
-		for k in 0..8 {
-			let p = at+i*8+k
-			if p<len(data) { word = word|u64(data[p])<<k*8 }
+		let p = at+i*8
+		if p<=len(data)-8 {
+			m[i] = _word(data, p)
+			continue
 		}
+		var word: u64 = 0
+		for k in p..len(data) { word = word|u64(data[k])<<(k-p)*8 }
 		m[i] = word
 	}
 }
@@ -64,15 +160,13 @@ fn _read(m: [u64], data: [u8], at: int) {
 fn hash(out, key, data: [u8]) {
 	let h = _start()
 	let start = _start()
-	let orders = _orders()
 	h[0] = h[0]^u64(0x01010000^len(key)<<8^len(out))
 	let m: [u64] = array(16, 0)
-	let v: [u64] = array(16, 0)
 	var count: long = 0
 	if len(key)>0 {
 		_read(m, key, 0)
 		count = _BLOCK
-		_take(h, m, v, start, orders, count, len(data)==0)
+		_take(h, m, start, count, len(data)==0)
 	}
 	if len(key)==0||len(data)>0 {
 		var at = 0
@@ -80,12 +174,12 @@ fn hash(out, key, data: [u8]) {
 			_read(m, data, at)
 			at += _BLOCK
 			count += _BLOCK
-			_take(h, m, v, start, orders, count, false)
+			_take(h, m, start, count, false)
 		}
 		_read(m, data, at)
-		_take(h, m, v, start, orders, count+len(data)-at, true)
+		_take(h, m, start, count+len(data)-at, true)
 	}
 	for i in 0..len(out) { out[i] = int(h[i/8]>>i%8*8&255) }
-	for i in 0..16 { m[i] = 0; v[i] = 0 }
+	for i in 0..16 { m[i] = 0 }
 	for i in 0..8 { h[i] = 0 }
 }
