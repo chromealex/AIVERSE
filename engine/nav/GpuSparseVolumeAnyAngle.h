@@ -1,18 +1,36 @@
 #pragma once
 #include "engine/compute/shaders/generated/sparse_paths.h"
 #include "engine/spatial/GpuComputeKernel.h"
-#include "SparseVolumeAnyAngle.h"
+#include "SparseNavVolume.h"
+#include <algorithm>
 #include <array>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace nemi::nav {
 
-// GPU twins of SparseVolumeAnyAngle.h, bit-identical, from one shader body (Vulkan, GLES 3.1, Metal):
-//  - Line:   sparseLineWalk, one thread per segment. Segments: 2 uvec4 per query, (a.xyz, skip bricks 0 / 1) and
+inline constexpr int32_t kSparseAnyAngleMaxSide = 1 << 20;   // per axis: keys fit 60 bits, 100 * d^2 fits 64 bits
+
+inline bool sparseAnyAngleBoundsOk(const SparseNavVolume& v) {
+    for (int a = 0; a < 3; ++a) {
+        const int64_t s = int64_t(v.hi[std::size_t(a)]) - v.lo[std::size_t(a)];
+        if (s < 1 || s > kSparseAnyAngleMaxSide) return false;
+    }
+    return true;
+}
+inline uint64_t sparseVoxelKey(const SparseNavVolume& v, NavVoxel p) {
+    return (uint64_t(uint32_t(p[0] - v.lo[0])) << 40) | (uint64_t(uint32_t(p[1] - v.lo[1])) << 20) | uint64_t(uint32_t(p[2] - v.lo[2]));
+}
+inline NavVoxel sparseVoxelOfKey(const SparseNavVolume& v, uint64_t k) {
+    return {v.lo[0] + int32_t(k >> 40), v.lo[1] + int32_t((k >> 20) & 0xfffffu), v.lo[2] + int32_t(k & 0xfffffu)};
+}
+
+// GPU twins of spaceSight and SpaceSearch::Free / Lazy (engine/fledge/SpaceWays.h), bit-identical, from one shader body (Vulkan, GLES 3.1, Metal):
+//  - Line:   spaceSight, one thread per segment. Segments: 2 uvec4 per query, (a.xyz, skip bricks 0 / 1) and
 //            (b.xyz, 0) as int bits. Out: uvec4 (clear, crossings, plain steps, brick jumps) per segment.
-//  - Search: sparseAnyAngleSearch (Theta* or Lazy Theta*, info.y), one thread per query. Queries: 2 uvec4,
+//  - Search: spaceWays (Theta* or Lazy Theta*, info.y), one thread per query. Queries: 2 uvec4,
 //            (start.xyz, max expansions) and (goal.xyz, 0). Results: uvec4 (status, expanded, vertex count, cost);
 //            path: 2 uint per vertex (key low, key high | kGpuSparseViaLink when entered over a link), keys as
 //            sparseVoxelKey. Status: 1 reached, 2 heap overflow, 4 path overflow, 8 node table full,
@@ -44,26 +62,29 @@ struct alignas(16) GpuSparseAnyParams {
 inline uint32_t gpuSparseAnyScratchStride(uint32_t tableCapacity, uint32_t edges) { return 4 * tableCapacity + 2 * edges + 16; }
 
 // Volume words (SparseNavVolume::gpuWords) plus the link block; linkOffset receives the block offset (extra.y).
-inline std::vector<uint32_t> gpuSparseAnyWords(const SparseNavVolume& v, const SparseVolumeLinks* links, uint32_t* linkOffset = nullptr) {
+inline std::vector<uint32_t> gpuSparseAnyWords(const SparseNavVolume& v, const SparseLinks& links, uint32_t* linkOffset = nullptr) {
     if (!sparseAnyAngleBoundsOk(v)) throw std::invalid_argument("NAV: sparse any-angle volume too large");
     std::vector<uint32_t> w = v.gpuWords();
     if (linkOffset) *linkOffset = uint32_t(w.size());
-    if (links && !links->empty()) {
-        const uint32_t K = uint32_t(links->endpoints.size());
-        w.push_back(K);
-        for (const auto& [k, id] : links->byKey) { w.push_back(uint32_t(k)); w.push_back(uint32_t(k >> 32)); w.push_back(id); }
-        for (const auto& e : links->endpoints) { const uint64_t k = sparseVoxelKey(v, e); w.push_back(uint32_t(k)); w.push_back(uint32_t(k >> 32)); }
-        const auto s = links->links.gpuSection();
-        w.insert(w.end(), s.begin(), s.end());
-    } else w.push_back(0);
+    if (!links.active()) { w.push_back(0); return w; }
+    std::vector<std::pair<uint64_t, uint32_t>> byKey;
+    for (uint32_t i = 0; i < links.voxels.size(); ++i) byKey.push_back({sparseVoxelKey(v, links.voxels[i]), i});
+    const auto keys = byKey;
+    std::sort(byKey.begin(), byKey.end());
+    w.push_back(uint32_t(byKey.size()));
+    for (const auto& [k, id] : byKey) { w.push_back(uint32_t(k)); w.push_back(uint32_t(k >> 32)); w.push_back(id); }
+    for (const auto& [k, id] : keys) { w.push_back(uint32_t(k)); w.push_back(uint32_t(k >> 32)); }
+    const auto s = links.links->gpuSection();
+    w.insert(w.end(), s.begin(), s.end());
     return w;
 }
-inline GpuSparseAnyParams gpuSparseAnyParams(uint32_t queries, SparseAnyAngleMode mode, uint32_t tableCapacity, uint32_t heapCapacity, uint32_t pathCapacity,
-                                             uint32_t linkOffset, const SparseVolumeLinks* links) {
-    const bool L = links && !links->empty();
+// `lazy`: SpaceSearch::Lazy, else SpaceSearch::Free.
+inline GpuSparseAnyParams gpuSparseAnyParams(uint32_t queries, bool lazy, uint32_t tableCapacity, uint32_t heapCapacity, uint32_t pathCapacity,
+                                             uint32_t linkOffset, const SparseLinks& links) {
+    const bool L = links.active();
     GpuSparseAnyParams p;
-    p.info = {queries, uint32_t(mode), tableCapacity, heapCapacity};
-    p.extra = {pathCapacity, linkOffset, L ? 1u : 0u, gpuSparseAnyScratchStride(tableCapacity, L ? uint32_t(links->links.edgeCount()) : 0u)};
+    p.info = {queries, lazy ? 1u : 0u, tableCapacity, heapCapacity};
+    p.extra = {pathCapacity, linkOffset, L ? 1u : 0u, gpuSparseAnyScratchStride(tableCapacity, L ? uint32_t(links.links->edgeCount()) : 0u)};
     p.step = {0, 1, 0, 0};
     return p;
 }

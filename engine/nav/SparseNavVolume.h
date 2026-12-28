@@ -1,5 +1,5 @@
 // Sparse navigation volume (NAV stage 3 foundation): the one walkability source every sparse 3D search reads
-// (hierarchical volume search, 3D flow fields, volume Theta*). Built from SPATIUM sparse volumes without copying
+// (engine/fledge/SpaceWays.h through navSpace, and the kernels of the GPU). Built from SPATIUM sparse volumes without copying
 // them densely: the space is cut into 8x8x8 bricks (the SparseBrickVolume brick size), each brick is all free,
 // all solid or mixed with a 512-bit solid mask. Bricks absent from the index read as the background (free for open
 // air, solid for rock around caves). Voxels outside the half-open bounds [lo, hi) are solid.
@@ -15,6 +15,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <vector>
 #include "engine/core/Fixed.h"
@@ -211,6 +212,64 @@ inline SparseNavVolume sparseNavFromGrid(const VolumeGrid& g) {
         sparse_nav_detail::appendBrick(v, {x, y, z}, m);
     }
     return v;
+}
+
+// Off-mesh links of a sparse volume: node i of `links` is voxels[i]; these are distinct and inside the bounds.
+struct SparseLinks {
+    std::vector<NavVoxel> voxels;
+    const GridLinks* links = nullptr;   // must outlive this
+    bool active() const { return links && !links->empty(); }
+};
+
+// The volume for the searches of engine/fledge/SpaceWays.h. Their cells start at `lo`: cell = voxel - lo.
+inline fledge::SpaceCell navCell(const SparseNavVolume& v, NavVoxel p) { return {p[0] - v.lo[0], p[1] - v.lo[1], p[2] - v.lo[2]}; }
+inline NavVoxel navVoxel(const SparseNavVolume& v, fledge::SpaceCell c) { return {c.x + v.lo[0], c.y + v.lo[1], c.z + v.lo[2]}; }
+// Whether the bricks of the searches are those of the volume.
+inline bool navBricksAligned(const SparseNavVolume& v) { return !((v.lo[0] | v.lo[1] | v.lo[2]) & (kNavBrick - 1)); }
+
+inline fledge::SpaceCells navSpace(const SparseNavVolume& v, const SparseLinks& links = {}) {
+    fledge::SpaceCells out;
+    out.width = v.hi[0] - v.lo[0]; out.height = v.hi[1] - v.lo[1]; out.depth = v.hi[2] - v.lo[2];
+    out.filled = v.backgroundSolid;
+    const auto maskOf = [&](std::size_t b) {
+        std::array<uint32_t, kNavBrickMaskWords> m{};
+        if (v.states[b] == NavBrickState::Solid) m.fill(~0u);
+        if (v.states[b] == NavBrickState::Mixed) std::copy_n(v.masks.begin() + std::ptrdiff_t(v.maskOffset[b]), m.size(), m.begin());
+        return m;
+    };
+    if (navBricksAligned(v)) {
+        const NavVoxel first = navBrickOf(v.lo);
+        for (std::size_t b = 0; b < v.keys.size(); ++b) {
+            const NavVoxel k = v.keys[b];
+            if (!v.inside(navVoxelOf(k, 0))) continue;
+            out.bricks.push_back({k[0] - first[0], k[1] - first[1], k[2] - first[2]});
+            out.blocked.push_back(maskOf(b));
+        }
+    } else {
+        std::map<NavVoxel, std::array<uint32_t, kNavBrickMaskWords>> made;
+        std::array<uint32_t, kNavBrickMaskWords> usual{};
+        if (v.backgroundSolid) usual.fill(~0u);
+        for (std::size_t b = 0; b < v.keys.size(); ++b) {
+            const auto m = maskOf(b);
+            for (uint32_t l = 0; l < kNavBrickVoxels; ++l) {
+                const bool blocks = (m[l >> 5] >> (l & 31u)) & 1u;
+                const NavVoxel p = navVoxelOf(v.keys[b], l);
+                if (blocks == v.backgroundSolid || !v.inside(p)) continue;
+                const NavVoxel c{p[0] - v.lo[0], p[1] - v.lo[1], p[2] - v.lo[2]};
+                const uint32_t to = navLocalIndex(c);
+                made.try_emplace(navBrickOf(c), usual).first->second[to >> 5] ^= 1u << (to & 31u);
+            }
+        }
+        for (const auto& [k, m] : made) {
+            out.bricks.push_back({k[0], k[1], k[2]});
+            out.blocked.push_back(m);
+        }
+    }
+    if (links.active()) for (const GridLink& l : links.links->links()) {
+        const auto a = navCell(v, links.voxels.at(l.from)), b = navCell(v, links.voxels.at(l.to));
+        out.joins.push_back({a.x, a.y, a.z, b.x, b.y, b.z, l.cost, l.bidirectional, l.enabled, 0});
+    }
+    return out;
 }
 
 } // namespace nemi::nav

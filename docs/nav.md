@@ -29,9 +29,9 @@ and Metal from one shader body) that is checked against the CPU bit for bit (`ne
 | path request scheduling: priorities, aging, search budget per tick, path cache | `PathScheduler.h`, `PathRequestQueue.h` (whole searches of any caller, e.g. the map grid) | `GpuGridPathQueries.h` kernel AStar as the batch backend |
 | volume navigation: 3D occupancy grid, 26-neighbour A* with links, line of sight, smoothing | `VolumeNavigation.h` | `GpuVolumeNavigation.h` |
 | sparse volumes: brick walkability source from SPATIUM brick volumes / SVO | `SparseNavVolume.h` | buffer layout `gpuWords()` read by every sparse twin |
-| sparse volumes: hierarchical search (bricks as clusters), incremental update | `SparseVolumeHierarchy.h` | `GpuSparseVolumeHierarchy.h` |
-| sparse volumes: 3D flow fields for groups | `SparseVolumeFlowField.h` | `GpuSparseVolumeFlowField.h` |
-| sparse volumes: Theta*, Lazy Theta*, brick-skipping line of sight, string pulling | `SparseVolumeAnyAngle.h` | `GpuSparseVolumeAnyAngle.h` |
+| sparse volumes: search over regions, bricks as clusters (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `GpuSparseVolumeHierarchy.h` |
+| sparse volumes: 3D flow fields for groups (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `GpuSparseVolumeFlowField.h` |
+| sparse volumes: Theta*, Lazy Theta*, brick-skipping line of sight, string pulling (in the Fledge package `navigation`) | `engine/fledge/SpaceWays.h` | `GpuSparseVolumeAnyAngle.h` |
 | planets: A*, HPA*, flow fields on cube-sphere and geodesic cells, great-circle smoothing | `SphereNavigation.h`, `CellRouteGraph.h` | `GpuSphereNavigation.h` (+ `GpuCellSearch.h` kernels) |
 | cave route following / steering (ECS) | `CaveEcsRouteFollow.h`, `CaveEcsSteering.h`, `CaveSimulationNavigation.h` | - |
 
@@ -181,38 +181,29 @@ NAV stage 2d. All three take off-mesh links where they search and are determinis
 
 ## Large sparse 3D volumes
 
-NAV stage 3. Paths through open air, caves or any space too big for a dense grid (`VolumeNavigation.h` stays the dense
-option). All searches read one source and use the same 26 steps as `VolumeNavigation.h` (costs 10 / 14 / 17, no corner
-cutting), off-mesh links included.
+Paths through open air, caves or any space too big for a dense grid (`VolumeNavigation.h` stays the dense option). The searches are
+those of the Fledge package `navigation`, called through `engine/fledge/SpaceWays.h`: 26 steps (costs 10 / 14 / 17, no corner
+cutting), off-mesh links, integers, the same result on every machine.
 
 - **Source** (`SparseNavVolume.h`): the space is cut into 8x8x8 bricks (the `spatial::SparseBrickVolume` brick), each
   free, solid or mixed with a 512-bit solid mask; bricks that are not stored read as the background (free for open air,
   solid for rock). Builders: `sparseNavFromBricks` (a SPATIUM brick volume, caller says which values block),
   `sparseNavFromOctree` (a SPATIUM sparse voxel octree, only occupied subtrees are visited), `sparseNavFromGrid` (a
-  dense `VolumeGrid`, for checks). `sparseNavChangedBricks(a, b)` lists the bricks that differ. Cost follows stored
-  data, never the bounds: a 4096^3 space with a few hundred bricks is cheap.
-- **Hierarchical search** (`SparseVolumeHierarchy.h`): every brick is a cluster. Free bricks are closed form (one
-  entrance per shared face / edge / corner, octile costs inside); mixed bricks get one entrance per connected group of
-  crossing steps. `build`, `update(next, changedBricks)` (only clusters within one brick of a change are recomputed,
-  result equals a full rebuild) and `findPath(start, goal, links, maxExpanded, inflateShift)`. Paths are always valid
-  and found whenever one exists within the budget; with `inflateShift = 0` the cost is the best path through the
-  entrances, the default 6 is within 1/64 of it and expands far fewer nodes in open space. Like any HPA* it is not the
-  voxel optimum (measured mean x1.11). Link ids are anchor ids (anchor i = `GridLinks` node i).
-- **3D flow fields** (`SparseVolumeFlowField.h`): one integer field toward one or many goals, stored only in reached
-  bricks, optionally limited by `SparseFlowRegion` (a corridor of bricks, a brick radius, `maxBricks`; overflow is an
-  error, never a silent cut). Directions are 26 step codes plus link codes; `sample(position)` gives the next voxel and
-  a unit direction for an agent. `update(newVolume, changedBricks, changedLinks)` equals a fresh build when every
-  change is reported, at a fraction of its cost.
-- **Any angle** (`SparseVolumeAnyAngle.h`): `sparseThetaStar`, `sparseLazyThetaStar` and `sparseStringPull`. The line
-  of sight walks voxel centres with exact integer crossings and the same no-corner-cutting rule, and jumps across a free
-  brick in one step; it visits exactly the voxels a plain walk visits. Edge costs are `floor(sqrt(100 d^2))`, so steps
-  still cost 10 / 14 / 17. A link edge is never replaced by a straight line.
-- **GPU**: hierarchy (one thread per cluster for entrance costs, one per query), flow fields (parallel relaxation to
-  the Dijkstra fixed point, then directions), any angle (one thread per segment / query). All bit-identical with the
-  CPU. Limits: a GPU flow field holds about 8191 bricks and needs a bounded region.
-- Verify: `nemi_nav_sparse_hierarchy_tests`, `nemi_nav_sparse_flow_tests`, `nemi_nav_sparse_anyangle_tests`
-  (against brute-force Dijkstra on the dense equivalent, update == rebuild, links, 4096^3 scenes); GPU parity in
-  `nemi_nav_gpu_vulkan` / `_gles` / `_metal`.
+  dense `VolumeGrid`, for checks). `navSpace(volume, links)` gives it to the searches, whose cells start at `lo`:
+  `navCell` and `navVoxel` turn one into the other. Cost follows stored data, never the bounds.
+- **Ways**: `spaceWays(space, search, ends, most)` with `SpaceSearch::Cheapest`, `Free` (Theta*, turns at any angle), `Lazy` (Lazy
+  Theta*), `Regions` (from brick to brick, for large spaces: found whenever there is one, about a tenth dearer than the cheapest) and
+  `RegionsExact`. `most` bounds the work; `reached` says whether the way leads to the goal. Each call prepares the space again, so
+  ask for many ways in one call.
+- **Fields**: `spaceField(space, goals, area, cells)` gives the cost to the nearest goal and the next cell for each cell asked. `SpaceArea`
+  limits it to bricks near a goal or beside a route; open air needs that. A field that would take more bricks than `most` is refused.
+- **Lines**: `spaceSight` (exact crossings, the same corner rule, jumps across free bricks) and `spacePull`, which leaves out cells that
+  are not needed and keeps links.
+- **GPU**: regions (`GpuSparseVolumeHierarchy.h`: one thread per cluster for costs, one per query; the bounds must start at a brick),
+  fields (`GpuSparseVolumeFlowField.h`: relaxation to the Dijkstra fixed point, then directions; about 8191 bricks, a bounded
+  region), any angle (`GpuSparseVolumeAnyAngle.h`: one thread per segment / query). All bit-identical with the CPU.
+- Verify: `nemi_nav_sparse_tests` (against a plain Dijkstra, links, bounds that start anywhere, 4096^3 scenes),
+  `nemi_fledge_space_ways_tests` (digests of the former C++); GPU parity in `nemi_nav_gpu_vulkan` / `_gles` / `_metal`.
 
 ## Planets
 
