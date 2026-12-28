@@ -1,5 +1,5 @@
 // GPU twin `voice.denoise` (Vulkan, GLES 3.1, Metal from one body) of the noise suppressor's per-bin update
-// denoiseBinUpdate() (VoiceDsp.h): minimum-statistics noise tracking plus the decision-directed Wiener gain.
+// denoiseHops() (VoiceDsp.h): minimum-statistics noise tracking plus the decision-directed Wiener gain.
 //
 // One thread owns one (stream, bin) pair and runs `hops` consecutive hops of it in order, so the recursive state
 // (noise floor, smoothed power, previous gain and a posteriori SNR) stays on the thread exactly as on the CPU. The
@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace nemi::voice {
@@ -54,13 +55,11 @@ inline DenoiseBin fromGpuState(const GpuDenoiseState& s) { return {s.noise, s.sm
 // CPU reference with the GPU layout: power[h*count+i], gains written the same way, state updated in place.
 inline void denoiseBatchReference(std::vector<GpuDenoiseState>& state, const std::vector<float>& power,
                                   std::vector<float>& gain, uint32_t hops, const DenoiseParams& p) {
-    const size_t n = state.size();
-    gain.assign(n * hops, 0.f);
-    for (size_t i = 0; i < n; ++i) {
-        DenoiseBin b = fromGpuState(state[i]);
-        for (uint32_t h = 0; h < hops; ++h) gain[h * n + i] = denoiseBinUpdate(b, power[h * n + i], p);
-        state[i] = toGpuState(b);
-    }
+    std::vector<DenoiseBin> bins;
+    for (const auto& one : state) bins.push_back(fromGpuState(one));
+    gain.assign(state.size() * hops, 0.f);
+    denoiseHops(bins, std::span(power).first(gain.size()), gain, p);
+    for (size_t i = 0; i < state.size(); ++i) state[i] = toGpuState(bins[i]);
 }
 
 // state: GpuDenoiseState per (stream, bin), read and written; power: count*hops floats; gain: count*hops floats.
