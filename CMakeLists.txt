@@ -2901,10 +2901,10 @@ add_library(nemi_plugins STATIC
     engine/services/ServicesLua.cpp
     engine/services/Social.cpp engine/services/Push.cpp engine/services/Links.cpp engine/services/Consent.cpp   # social / push / links / consent services
     # device telemetry (docs/device-telemetry.md): opt-in session/upload queue + platform vitals and crash capture
-    engine/services/Telemetry.cpp engine/platform/DeviceVitals.cpp engine/platform/CrashCapture.cpp)
+    engine/services/Telemetry.cpp engine/services/TelemetryReport.cpp engine/platform/DeviceVitals.cpp engine/platform/CrashCapture.cpp)
 set_property(SOURCE engine/services/Telemetry.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(nemi_plugins PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(nemi_plugins PUBLIC nemi_lua ${CMAKE_DL_LIBS})   # ServicesLua (analytics.* / privacy.* for the UI Lua); dladdr (CrashCapture)
+target_link_libraries(nemi_plugins PUBLIC nemi_lua ${CMAKE_DL_LIBS} PRIVATE nemi_fledge)   # ServicesLua (analytics.* / privacy.* for the UI Lua); dladdr (CrashCapture)
 if(APPLE)
     target_link_libraries(nemi_plugins PUBLIC objc)   # DeviceVitals: NSProcessInfo.thermalState through the ObjC runtime
 endif()
