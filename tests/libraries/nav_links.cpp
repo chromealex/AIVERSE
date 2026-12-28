@@ -7,7 +7,7 @@
 #include "engine/nav/GraphSearch.h"
 #include "engine/nav/NavMesh.h"
 #include "engine/nav/OffMeshLinks.h"
-#include "engine/nav/PathScheduler.h"
+#include "engine/nav/GridPathfinding.h"
 #include "tests/libraries/nav_grid_checks.h"
 #include "tests/libraries/nav_links_legacy.h"
 #include <cstdio>
@@ -91,17 +91,10 @@ static void gridSearches(){
             const auto truth=bruteFrom(g,L,s);
             const uint32_t want=truth[t];
             ++queries;
-            // A* (whole and sliced)
+            // A*
             const GridPath a=gridAStar(g,s,t,&L);
             CHECK(a.cost==want);
             if(a.found()){CHECK(legalCost(g,L,a.cells,a.viaLink)==want);for(uint32_t v:a.viaLink)viaLinks+=v!=0;}
-            GridAStarQuery sq;sq.begin(g,s,t,&L);
-            while(!sq.done()){uint32_t b=1+r.below(7);sq.step(b);}
-            CHECK(sq.result().cells==a.cells&&sq.result().viaLink==a.viaLink&&sq.result().cost==a.cost);
-            // no links: the query equals gridAStar exactly
-            GridAStarQuery plain;plain.begin(g,s,t);uint32_t big=~0u;plain.step(big);
-            const GridPath ref=gridAStar(g,s,t);
-            CHECK(plain.result().cells==ref.cells&&plain.result().cost==ref.cost&&plain.result().viaLink.empty());
             // JPS on uniform grids: same cost
             if(uniform){
                 const auto j=gridFind(g,fledge::GridSearch::Jump,s,t,&L);

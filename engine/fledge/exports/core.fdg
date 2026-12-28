@@ -1,6 +1,7 @@
 // C functions of the parts that belong to core: navigation, spatial search, data, packs, roads.
 
 use blake
+use circle_ways
 use collections
 use crowd_rules
 use grid_ways
@@ -9,6 +10,9 @@ use map_flow
 use map_steps
 use map_tables
 use map_ways
+use msgpack
+use nav_ground
+use navigation/ground as floor_finder
 use pack_file
 use ray_tree
 use real
@@ -563,3 +567,46 @@ fn _route_table[T: real.Real](kind: int, t: map_ways.Tiles, d: map_ways.Doors, n
 @export(nemi_fdg_is_signed) fn is_signed(key, message, mark: [u8]) -> bool = signing.signed(key, message, mark)
 @export(nemi_fdg_sign) fn sign(secret, message: [u8]) -> [u8] = signing.sign(secret, message)
 @export(nemi_fdg_public_key) fn public_key(secret: [u8]) -> [u8] = signing.public_key(secret)
+
+// MessagePack (engine/meta/MsgPack.h): msgpack.fdg.
+@export(nemi_fdg_msgpack_write) fn msgpack_write(items: [msgpack.Item], bytes: [u8], old: bool) -> [u8] {
+	return msgpack.write(items, bytes, old)
+}
+
+@export(nemi_fdg_msgpack_read) fn msgpack_read(b: [u8], most_deep, most_items: long) -> [msgpack.Item] {
+	return msgpack.read(b, most_deep, most_items)
+}
+
+@export(nemi_fdg_msgpack_trouble) fn msgpack_trouble(what: int, at: long) -> str {
+	return msgpack.trouble(what, at)
+}
+
+// Ways between round obstacles (circle_ways.fdg). The host gives the tables:
+@export(nemi_fdg_circles_fill) fn circles_fill(circles: [circle_ways.Round[real.Fix]], points, place: [real.Flat[real.Fix]], turn, cross: [real.Fix], owner, straight, next, arc: [int], valid, crossed: [u8], skin: real.Fix) {
+	circle_ways.fill(circle_ways.Tables { place, turn, owner, valid, straight, next, arc, cross, crossed }, circles, points, skin)
+}
+
+// The steps, then one with the cost as `from`, or -1 there.
+@export(nemi_fdg_circles_way) fn circles_way(circles, points: int, place: [real.Flat[real.Fix]], owner, straight, next, arc: [int], valid: [u8], links: [circle_ways.RoundLink], most: long) -> [circle_ways.RoundStep] {
+	let t = circle_ways.Tables { place, turn: [], owner, valid, straight, next, arc, cross: [], crossed: [] }
+	let w = circle_ways.way(t, circle_ways.counts(circles, points), links, most)
+	push(w.steps, circle_ways.RoundStep { from: int(min(w.cost, 2147483647)), to: -1, circle: -1, left: false, link: -1 })
+	return w.steps
+}
+
+@export(nemi_fdg_circles_fill_float) fn circles_fill_float(circles: [circle_ways.Round[real.Float]], points, place: [real.Flat[real.Float]], turn, cross: [real.Float], owner, straight, next, arc: [int], valid, crossed: [u8], skin: real.Float) {
+	circle_ways.fill(circle_ways.Tables { place, turn, owner, valid, straight, next, arc, cross, crossed }, circles, points, skin)
+}
+
+// The steps, then one with the cost as `from`, or -1 there.
+@export(nemi_fdg_circles_way_float) fn circles_way_float(circles, points: int, place: [real.Flat[real.Float]], owner, straight, next, arc: [int], valid: [u8], links: [circle_ways.RoundLink], most: long) -> [circle_ways.RoundStep] {
+	let t = circle_ways.Tables { place, turn: [], owner, valid, straight, next, arc, cross: [], crossed: [] }
+	let w = circle_ways.way(t, circle_ways.counts(circles, points), links, most)
+	push(w.steps, circle_ways.RoundStep { from: int(min(w.cost, 2147483647)), to: -1, circle: -1, left: false, link: -1 })
+	return w.steps
+}
+
+// The floors of a world of triangles: nav_ground.floors says how the rows look.
+@export(nemi_fdg_nav_ground) fn nav_ground_floors(settings: [f64], triangles: [floor_finder.Triangle], boxes: [floor_finder.Box], counts: [int]) -> [nav_ground.GroundFloor] {
+	return nav_ground.floors(settings, triangles, boxes, counts)
+}

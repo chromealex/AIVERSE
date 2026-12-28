@@ -1,7 +1,9 @@
 #ifndef __EMSCRIPTEN__
 #include "SimNet.h"
+#include "engine/fledge/NetSecure.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <queue>
 
 namespace nemi::net {
@@ -13,30 +15,14 @@ struct Packet {
     std::vector<uint8_t> data;
     bool operator<(const Packet& o) const { return at != o.at ? at > o.at : order > o.order; } // min-heap
 };
-bool linkLoss(const LinkProfile& profile, uint32_t& burstLeft, Random& rng) {
-    if (burstLeft) { --burstLeft; return true; }
-    if (profile.burstPercent && rng.below(1000) < profile.burstPercent * 10) {
-        burstLeft = profile.burstLength;
-        return true;
-    }
-    return profile.lossPercent && rng.below(100) < profile.lossPercent;
-}
-
-uint64_t linkDelay(const LinkProfile& p, Random& rng) {
-    return uint64_t(p.latencyMs) + (p.jitterMs ? rng.below(p.jitterMs + 1) : 0);
-}
-
-uint32_t duplicateDelay(uint32_t percent, Random& rng) {
-    return percent && rng.below(100) < percent ? 1 + rng.below(20) : 0;
-}
+fledge::net::Air air(const LinkProfile& profile) { return std::bit_cast<fledge::net::Air>(profile); }
 } // namespace
 
 struct SimNetwork::Endpoint {
     Address addr;
     std::priority_queue<Packet> queue;
-    LinkProfile profile;
-    uint32_t burstLeft = 0;
-    bool suspended = false, closed = false;
+    fledge::net::AirEnd air;
+    bool closed = false;
 };
 
 class SimPort final : public DatagramPort {
@@ -53,16 +39,9 @@ private:
 };
 
 LinkProfile linkPreset(const std::string& name, bool* found) {
-    LinkProfile p;
-    bool ok = true;
-    if (name == "lan") { p.latencyMs = 1; }
-    else if (name == "wifi") { p.latencyMs = 20; p.jitterMs = 10; p.lossPercent = 1; }
-    else if (name == "4g") { p.latencyMs = 40; p.jitterMs = 30; p.lossPercent = 3; p.burstPercent = 1; p.burstLength = 4; }
-    else if (name == "3g") { p.latencyMs = 75; p.jitterMs = 60; p.lossPercent = 10; p.burstPercent = 1; p.burstLength = 6; }
-    else if (name == "bad") { p.latencyMs = 75; p.jitterMs = 40; p.lossPercent = 20; p.burstPercent = 1; p.burstLength = 5; p.duplicatePercent = 1; }
-    else ok = false;
-    if (found) *found = ok;
-    return p;
+    const auto link = fledge::net::airNamed(name);
+    if (found) *found = link.has_value();
+    return link ? std::bit_cast<LinkProfile>(*link) : LinkProfile{};
 }
 
 Address SimNetwork::address(const std::string& ip, uint16_t port) {
@@ -74,7 +53,7 @@ Address SimNetwork::address(const std::string& ip, uint16_t port) {
 std::unique_ptr<DatagramPort> SimNetwork::open(const std::string& ip, uint16_t port, LinkProfile profile) {
     auto e = std::make_shared<Endpoint>();
     e->addr = address(ip, port);
-    e->profile = profile;
+    e->air.link = air(profile);
     endpoints_.push_back(e);
     auto p = std::make_unique<SimPort>(*this, e);
     p->port_ = port;
@@ -86,27 +65,24 @@ SimNetwork::Endpoint* SimNetwork::find(const Address& a) {
     return nullptr;
 }
 
-void SimNetwork::setProfile(const Address& endpoint, LinkProfile p) { if (auto* e = find(endpoint)) e->profile = p; }
+void SimNetwork::setProfile(const Address& endpoint, LinkProfile p) { if (auto* e = find(endpoint)) e->air.link = air(p); }
 void SimNetwork::rebind(const Address& endpoint, const std::string& ip, uint16_t port) {
     if (auto* e = find(endpoint)) { e->addr = address(ip, port); e->queue = {}; }
 }
-void SimNetwork::setSuspended(const Address& endpoint, bool s) { if (auto* e = find(endpoint)) e->suspended = s; }
-
-bool SimNetwork::lose(Endpoint& e) {
-    return e.suspended || linkLoss(e.profile, e.burstLeft, rng_);
-}
+void SimNetwork::setSuspended(const Address& endpoint, bool s) { if (auto* e = find(endpoint)) e->air.off = s; }
 
 void SimNetwork::send(Endpoint& from, const Address& to, const uint8_t* data, size_t n) {
     ++stats_.sent;
     stats_.bytes += n;
     Endpoint* dst = find(to);
-    if (lose(from) || !dst || lose(*dst)) { ++stats_.dropped; return; }
-    const uint64_t at = now_ + linkDelay(from.profile, rng_) + linkDelay(dst->profile, rng_);
+    fledge::net::AirEnd nowhere{{}, true};
+    const auto fate = fledge::net::airBetween(from.air, dst ? dst->air : nowhere, rng_);
+    if (fate.lost) { ++stats_.dropped; return; }
+    const uint64_t at = now_ + uint64_t(fate.delay);
     std::vector<uint8_t> bytes(data, data + n);
-    const uint32_t dup = from.profile.duplicatePercent + dst->profile.duplicatePercent;
-    if (const auto extra = duplicateDelay(dup, rng_)) {
+    if (fate.again) {
         ++stats_.duplicated;
-        dst->queue.push({at + extra, order_++, from.addr, bytes});
+        dst->queue.push({at + uint64_t(fate.again), order_++, from.addr, bytes});
     }
     dst->queue.push({at, order_++, from.addr, std::move(bytes)});
 }
@@ -115,7 +91,7 @@ int SimNetwork::recv(Endpoint& at, Address& from, uint8_t* buf, size_t cap) {
     while (!at.queue.empty() && at.queue.top().at <= now_) {
         Packet p = at.queue.top();
         at.queue.pop();
-        if (at.suspended) { ++stats_.dropped; continue; }
+        if (at.air.off) { ++stats_.dropped; continue; }
         ++stats_.delivered;
         from = p.address;
         const size_t n = std::min(cap, p.data.size());
@@ -176,16 +152,16 @@ struct SimulatedPort::Impl {
     bool route(bool outbound, const Address& address, const uint8_t* data, size_t n) {
         count(n);
         if (!enabled) return transmit(address, data, n);
-        if (linkLoss(profile, burstLeft, rng)) { ++stats.dropped; return true; }
-        const auto delay = linkDelay(profile, rng);
-        const auto extra = duplicateDelay(profile.duplicatePercent, rng);
+        const auto fate = fledge::net::airCross(air(profile), rng, burstLeft);
+        if (fate.lost) { ++stats.dropped; return true; }
+        const uint64_t delay = uint64_t(fate.delay);
         auto& q = outbound ? outgoing : incoming;
         if (outbound && !delay) {
             if (!transmit(address, data, n)) return false;
         } else enqueue(q, delay, address, data, n);
-        if (extra) {
+        if (fate.again) {
             ++stats.duplicated;
-            enqueue(q, delay + extra, address, data, n);
+            enqueue(q, delay + uint64_t(fate.again), address, data, n);
         }
         return true;
     }

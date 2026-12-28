@@ -2,6 +2,7 @@
 #include <chrono>
 #include <deque>
 #include "../core/Random.h"
+#include "engine/fledge/NetSecure.h"
 
 namespace nemi::net {
 
@@ -25,6 +26,11 @@ struct Shared {
     LoopbackOptions opt;
     Random rng;
     uint64_t now = 0;         // newest time seen from either side
+
+    fledge::net::AirFate fate(uint32_t loss) {
+        uint32_t burst = 0;
+        return fledge::net::airCross({loss, 0, 0, opt.latencyMs, opt.jitterMs, 0}, rng, burst);
+    }
 };
 
 class LoopbackConn final : public Conn {
@@ -34,7 +40,7 @@ public:
     void send(const Bytes& msg) override {
         if (s_->closed) return;
         Wire& w = a_ ? s_->ab : s_->ba;
-        uint64_t at = s_->now + s_->opt.latencyMs + (s_->opt.jitterMs ? s_->rng.below(s_->opt.jitterMs + 1) : 0);
+        uint64_t at = s_->now + uint64_t(s_->fate(0).delay);
         if (at < w.lastAt) at = w.lastAt;
         w.lastAt = at;
         w.q.push_back({at, msg});
@@ -48,9 +54,10 @@ public:
     }
     bool sendDatagram(const Bytes& d) override {
         if (s_->closed || !s_->opt.datagrams || d.empty() || d.size() > kMaxConnDatagram) return false;
-        if (s_->opt.datagramLossPercent && s_->rng.below(100) < s_->opt.datagramLossPercent) return true;
+        const auto fate = s_->fate(s_->opt.datagramLossPercent);
+        if (fate.lost) return true;
         Wire& w = a_ ? s_->dab : s_->dba;
-        const uint64_t at = s_->now + s_->opt.latencyMs + (s_->opt.jitterMs ? s_->rng.below(s_->opt.jitterMs + 1) : 0);
+        const uint64_t at = s_->now + uint64_t(fate.delay);
         auto pos = w.q.begin();
         while (pos != w.q.end() && pos->at <= at) ++pos;   // delivery order follows arrival time: reordering is real
         w.q.insert(pos, {at, d});

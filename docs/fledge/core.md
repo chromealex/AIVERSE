@@ -1,6 +1,6 @@
 # Fledge in the engine: core
 
-Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads`. Rules: [Fledge in the engine](../fledge-in-engine.md).
+Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads`, `mods`, `atlas`, `assets`, `pulse`, `livepatch`, `collab`. Rules: [Fledge in the engine](../fledge-in-engine.md).
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
@@ -9,6 +9,9 @@ Code: navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18
 | Shape of a road network: sampled lines, branches from lanes, junctions, side gaps, bridges and tunnels, bays, wear, checks, covered cells | `engine/fledge/road_net.fdg`, `road_rows.fdg` | `buildRoadGeometry` and `rasterizeRoads` of `engine/roads/RoadNet.cpp` |
 | Meshes of roads: carriageways, curbs, verges, bays, barriers, bridges, tunnels, junctions, paint, wear, puddles, props, heights for wheels, merging of small networks | `engine/fledge/road_model.fdg` with `road_mesh`, `road_strips`, `road_marks`, `road_wear`, `road_boxes` | `Mesher` and the helpers of `engine/roads/RoadView.cpp` |
 | Ways on grids: cheapest, by jump points, with free turns, over regions, fields of costs, straightening, searches that stay while the grid changes, agents that never meet | package `navigation` of Fledge, `engine/fledge/grid_ways.fdg`, `GridWays.h` | `BidirectionalSearch.h`, `GridJumpPoint.h`, `GridAnyAngle.h`, `IncrementalPath.h`, `MultiAgentPaths.h` and the searches of `GridPathfinding.h` in `engine/nav` |
+| Navigation mesh from triangles | package `navigation` of Fledge, `engine/fledge/nav_ground.fdg`, `NavGround.h` | `NavMeshGeneration.h`, `GpuNavGeneration.h`, `nav_field.fdg`; `PathScheduler.h` went with them, nothing used it |
+| Ways between circles: tangents, arcs, links (goes into the package by a pull request) | `engine/fledge/circle_ways.fdg`, `CircleWays.h` | the algorithms of `CircleNavigation.h` in `engine/nav` |
+| MessagePack | `engine/fledge/msgpack.fdg` | `engine/meta/MsgPack.cpp` |
 | Ways in three dimensions: cheapest, with free turns, over regions, fields of costs, lines, straightening | package `navigation` of Fledge, `engine/fledge/space_ways.fdg`, `SpaceWays.h` | `SparseVolumeHierarchy.h`, `SparseVolumeFlowField.h`, `SparseVolumeAnyAngle.h` and the search of `VolumeNavigation.h` in `engine/nav` |
 | Ways over a sphere: cheapest, with a coarse search first, fields of costs, straight walks, straightening, round routes, coarser spheres | package `navigation` of Fledge, `engine/fledge/sphere_ways.fdg`, `SphereWays.h` | `SphereNavigation.h`, `SphereNavigationLod.h`, `SphereRoute.h`, `GpuSphereNavigationLod.h`, `GpuSphereRoute.h` in `engine/nav` |
 | Ways over the cells of the map grid, flat or on bodies in space: possible steps, room, straight lines, cheapest ways in parts, long ways over tiles, fields of costs, tables for the GPU | `engine/fledge/map_steps.fdg`, `map_ways.fdg`, `map_flow.fdg`, `map_tables.fdg`, `MapWays.h` | `CellGridSearch.h`, `CellHpa.h`, `CellClusterHpa.h`, `CellFlowField.h`, `CellRouteGraph.h`, `GridStepMasks.h` in `engine/nav`, `engine/game/MapHpaSphere.cpp` |

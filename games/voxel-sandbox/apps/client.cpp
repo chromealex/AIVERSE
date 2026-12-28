@@ -13,6 +13,7 @@
 #include "engine/net/WebSocket.h"
 #include "engine/platform/Platform.h"
 #include "apps/client/HostBoot.h"
+#include "apps/client/HostQuality.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/ImGuiLayer.h"
 #include "engine/i18n/Localization.h"
@@ -37,9 +38,10 @@ struct App{
     render::Renderer3D renderer;render::ImGuiLayer gui;render::Mesh cube;voxelgame::view::ChunkRenderer chunks;
     i18n::Localization lang;voxelgame::view::Look look;std::string projectRoot;
     lib::gameplay::inputflow::InputFlow actions;platform::InputFlowAdapter inputAdapter{actions};ui::TouchControls touch;
+    client::HostQuality quality;   // picture quality by frame time on phones and tablets
     bool breakHeld=false,placeHeld=false,jumpQueued=false,debug=false;int selected=0;double accumulated=0,fpsTime=0;int frames=0,fps=0;
     void init(gfx::Device& device){
-        renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);renderer.lighting.tonemap=false;
+        renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);quality.start(renderer,device);renderer.lighting.tonemap=false;
         gui.init(device,"engine/fonts/ui.ttf",17);
         render::MeshBuilder b;b.color(render::rgba(255,255,255)).box({0,0.5f,0},{1,1,1});cube=b.upload(device);
         voxelgame::view::installInput(actions,[this](const auto& path,auto& out){return platform::readContentFile(projectRoot+"/"+path,out);});
@@ -107,6 +109,7 @@ struct App{
         if(listen){auto admit=[&](auto conns){for(auto& c:conns){uint8_t slot=0;for(uint8_t i=2;i<=content.config.maxPlayers;++i)if(!server->occupied(i)){slot=i;break;}if(slot)server->attach(slot,std::move(c));else c->close();}};admit(udp.poll(now));admit(ws.poll(now));}
 #endif
         if(server)server->poll(now);client->poll(now);
+        if(client->ready())quality.update(renderer,dt);
         readInput(float(std::min(dt,0.25)));
         accumulated+=std::min(dt,0.25);int budget=4;const double step=1.0/content.config.tickRate;
         while(accumulated>=step&&budget--){tick(now);accumulated-=step;}

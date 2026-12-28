@@ -16,17 +16,17 @@ template <size_t N> std::array<uint8_t, N> taken(const fl_arr_u8& row) {
 } // namespace
 
 void blake2b(std::span<uint8_t> out, Bytes data, Bytes key) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     nemi_fdg_blake_hash(items(out), bytes(key), bytes(data));
 }
 
 void seal(std::span<uint8_t> out, Bytes key, Bytes once, Bytes extra, Bytes plain) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     nemi_fdg_sealed_bytes(items(out), bytes(key), bytes(once), bytes(extra), bytes(plain));
 }
 
 bool unseal(std::span<uint8_t> out, Bytes key, Bytes once, Bytes extra, Bytes sealed) {
-    const ThreadMemory memory;
+    const SmallMemory memory;
     return nemi_fdg_opened_bytes(items(out), bytes(key), bytes(once), bytes(extra), bytes(sealed));
 }
 

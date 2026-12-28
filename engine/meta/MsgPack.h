@@ -8,6 +8,7 @@
 //
 // EncodeOptions::legacyRaw writes the pre-2013 spec ("raw" only: no str8, no bin, no ext), which is
 // what msgpack-java 0.6 and old MsgPack-CLI peers produce and expect. The decoder reads both specs.
+// The bytes are written and read by engine/fledge/msgpack.fdg; this file holds the values for C++.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -83,32 +84,7 @@ struct EncodeOptions {
     bool legacyRaw = false;   // old spec: strings and binary as raw (fixraw/raw16/raw32), no str8/bin/ext
 };
 
-// Low-level writer: explicit headers, smallest integer encoding (the same choice msgpack-java's
-// Packer and MsgPack-CLI make), so producers can match a peer byte for byte.
-class Writer {
-public:
-    explicit Writer(EncodeOptions o = {}) : opt_(o) {}
-    Writer& nil();
-    Writer& boolean(bool b);
-    Writer& integer(int64_t v);
-    Writer& uinteger(uint64_t v);
-    Writer& float32(float v);
-    Writer& float64(double v);
-    Writer& str(std::string_view s);
-    Writer& bin(const uint8_t* p, size_t n);
-    Writer& ext(int8_t type, const uint8_t* p, size_t n);
-    Writer& arrayHeader(uint32_t n);
-    Writer& mapHeader(uint32_t n);
-    Writer& value(const Value& v);
-    const Bytes& bytes() const { return out_; }
-    Bytes take() { return std::move(out_); }
-
-private:
-    void be(uint64_t v, int bytes);
-    EncodeOptions opt_;
-    Bytes out_;
-};
-
+// Always the smallest encoding of a number and a size (the choice of msgpack-java's Packer and MsgPack-CLI).
 Bytes encode(const Value& v, EncodeOptions o = {});
 
 struct DecodeLimits {

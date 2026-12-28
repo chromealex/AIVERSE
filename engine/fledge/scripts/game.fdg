@@ -1,0 +1,11 @@
+// What a view script reads from the match. Nothing here changes it.
+// The host is engine/view/game/GameViewScriptFledge.inl. docs/fledge/clients.md
+extern fn nemi_game_find_units(owner: int, kind: str) -> int
+extern fn nemi_game_found(out: [long], n: int)
+
+// Units that are alive and on the map. owner -1: of all players; kind "": of all types
+fn units(owner: int, kind: str) -> [long] {
+	let found = array(nemi_game_find_units(owner, kind), long(0))
+	nemi_game_found(found, len(found))
+	return found
+}

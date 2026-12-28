@@ -2,7 +2,25 @@
 
 From version 6.0.0 the engine moves from C++ to [Fledge](https://github.com/chromealex/fledge), one module at a time.
 A module is written in Fledge, compared with the C++ it takes the place of, and then the C++ is deleted. The engine
-works after every step. Code that Fledge already has as a package or in its standard library is used from there.
+works after every step.
+
+## First: what Fledge already has
+
+The engine keeps no copies of algorithms (owner, 2026-12-28). Before each part, and before you write a line:
+
+1. Fetch `main` of the Fledge repository and look into `packages/` and `std/` for what the part does.
+2. If a package has it, call the package and delete the C++ of the engine. Do not port that C++.
+3. If a package has most of it, or has it too slow, or lacks an option: extend the package with a pull request to
+   [chromealex/fledge](https://github.com/chromealex/fledge), then use it here.
+4. If nothing has it and it is an algorithm that others can use (search, geometry, packing, codecs), it goes into a package by a
+   pull request too. `engine/fledge` holds only what belongs to this engine: its formats, rules and glue. A module may
+   wait here until its pull request is merged; the page of its area says so.
+
+The result has to run as fast as the C++ or library it takes the place of, or faster (owner, 2026-12-28). Measure both on
+the same data. A part that is slower is not done: speed up the package or the module, and if the language or its compiler is the
+limit, write down what exactly it lacks.
+
+## What has moved
 
 | Part | In Fledge | It took the place of |
 | --- | --- | --- |
@@ -21,7 +39,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Silhouettes of pictures: clean masks, outlines, turned profiles | `engine/fledge/silhouettes.fdg` | C++ of `libraries/modeling` |
 | Text and SVG as flat outlines | `engine/fledge/contours.fdg`, `svg.fdg` | C++ of `libraries/modeling` |
 | Regions, caps and bevels of solid text, SVG and outlines | `engine/fledge/outlines.fdg` | C++ of `libraries/modeling` |
-| Field of a generated navigation mesh | `engine/fledge/nav_field.fdg` | C++ of `engine/nav/NavMeshGeneration.h` |
+| Navigation mesh from triangles | package `navigation/ground`, `engine/fledge/nav_ground.fdg` | `engine/nav/NavMeshGeneration.h`, `GpuNavGeneration.h` |
 | Rectangles and portals of a navigation mesh | `engine/fledge/nav_rooms.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Paths over a navigation mesh: search, off-mesh links, funnel | `engine/fledge/nav_path.fdg` | C++ of `engine/nav/NavMesh.h` |
 | Right-to-left text: UTF-8, joined Arabic letters, the order of a line | `engine/fledge/text_direction.fdg` | C++ of `engine/i18n/TextDirection.cpp` |
@@ -79,13 +97,20 @@ works after every step. Code that Fledge already has as a package or in its stan
 Several sessions move code at the same time. Each works on its own branch in the code of its area and brings every
 finished stage to the shared branch of the port. The first table above has the parts from before the split.
 
+`python3 tools/fledge/progress.py` counts how much of each area has moved. Every report to the owner names the whole
+percentage.
+
 | Area | Code |
 | --- | --- |
-| [core](fledge/core.md) | navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads` |
-| [render](fledge/render.md) | `render`, `gfx`, `fx`, `view`, `ui`, `compute` and what is left of the shaders |
-| [sim](fledge/sim.md) | `sim`, `world`, `game`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `destruction`, `buildings`, `actor`, `neural`, `toolkit`, `libraries/include`, `animation`, `character` |
-| [apps](fledge/apps.md) | `apps`, Studio, MCP, Lua and `services` |
-| [media](fledge/media.md) | `audio`, `voice`, `video`, `net`, `platform`, `xr` |
+| [core](fledge/core.md) | navigation, spatial search, geometry, `core`, `data`, `pack`, `bake`, `i18n`, `markup`, `meta`, `roads`, `mods`, `atlas`, `assets`, `pulse`, `livepatch`, `collab` |
+| [render](fledge/render.md) | `render`, `compute` and what is left of the shaders |
+| [gfx](fledge/gfx.md) | `gfx` |
+| [view](fledge/view.md) | `view`, `fx`, `ui`, `splash`, `spine` |
+| [sim](fledge/sim.md) | `sim`, `physics`, `physis`, `mechanics`, `fluid`, `cloth`, `cables`, `destruction`, `vehicles`, `neural`, `toolkit`, `animation`, `scene`, `libraries`, `plugins` |
+| [world](fledge/world.md) | `game`, `world`, `buildings`, `actor`, `character`, `gameplay`, `strategy`, `bots` |
+| [media](fledge/media.md) | `audio`, `voice`, `video`, `net`, `grpc`, `platform`, `xr` |
+| [apps](fledge/apps.md) | Studio, the editor, MCP, `services`, `agent_bridge`, `playtest`, `tools` and the other `apps` |
+| [clients](fledge/clients.md) | `apps/client`, `apps/actor`, `games`, `examples` and their Lua |
 
 So that the work of two areas does not meet in one file, each area has its own:
 
@@ -230,7 +255,7 @@ on 28 December 2026.
 - Record what the C++ gives before you delete it, and keep the numbers in a test (`tests/fledge`). For the simplifier
   these are 16 meshes with the result of meshoptimizer, for the unwrap 12 with that of xatlas,
   for the fonts 5 files with the answers of stb_truetype, for the booleans 7 pairs of bodies,
-  for the navigation field digests of 4 scenes, for bevels and halves 9 cases.
+  for bevels and halves 9 cases.
 - Where the C++ has an error, the port need not repeat it; say so here. xatlas takes 0.0 and -0.0 as different places and
   leaves a cut there, the port joins them. Where two corners of a
   Voronoi cell lie at one angle, the C++ kept the order that the `std::sort` of the platform gave; the port keeps that in
@@ -239,11 +264,9 @@ on 28 December 2026.
 - Measure both. The simplifier in Fledge takes about 1.3 to 1.5 times as long as the C++ on Linux; it runs at import, not
   in a frame. The unwrap takes about 0.6 of the time of xatlas. A picture of a glyph takes 1.4 to 1.8 times as long as
   with stb_truetype, about 10 microseconds, once for each glyph and size. A short call costs 0.1 to 0.2 microseconds, so
-  the UI keeps the distances of pairs of letters. A pattern with values takes 0.27 microseconds instead of 0.04, a line of Arabic as long as before. Booleans take about a ninth of the time of the C++ before,
-  the navigation field as long as before, bevels about half as long. Code of the frame has to be as fast as what it replaces.
+  the UI keeps the distances of pairs of letters. A pattern with values takes 0.27 microseconds instead of 0.04, a line of Arabic as long as before. Booleans take about a ninth of the time of the C++ before, bevels about half as long. Code of the frame has to be as fast as what it replaces.
 - Keep the licence of ported code in `engine/fledge/licenses` and in `third_party/notices.json`.
-- The rules for GPU twins and SIMD ([architecture](agents/contracts/architecture-common.md)) hold for Fledge as for C++. The navigation
-  field has a GPU twin (`GpuNavGeneration.h`); both give the same words.
+- The rules for GPU twins and SIMD ([architecture](agents/contracts/architecture-common.md)) hold for Fledge as for C++.
 
 `GPU-TWIN: exempt` and `SIMD: exempt` for the simplifier, the triangle order and the unwrap: import-time work whose
 results have to be the same to the bit on every platform; each step depends on the one before. For booleans, cells, bevels and halves: work

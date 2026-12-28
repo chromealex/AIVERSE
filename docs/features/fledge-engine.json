@@ -80,8 +80,6 @@
     "engine/fledge/MeshReduce.h",
     "engine/fledge/MeshUnwrap.cpp",
     "engine/fledge/MeshUnwrap.h",
-    "engine/fledge/NavField.cpp",
-    "engine/fledge/NavField.h",
     "engine/fledge/Contours.cpp",
     "engine/fledge/Contours.h",
     "engine/fledge/Generators.cpp",
@@ -116,7 +114,6 @@
     "engine/fledge/licenses/stb_truetype.txt",
     "engine/fledge/licenses/xatlas.txt",
     "engine/fledge/mesh_edit.fdg",
-    "engine/fledge/nav_field.fdg",
     "engine/fledge/nemi_fdg.fdg",
     "engine/fledge/buildings.fdg",
     "engine/fledge/contours.fdg",
@@ -134,9 +131,7 @@
     "engine/fledge/solids.fdg",
     "engine/fledge/triangle_order.fdg",
     "engine/i18n/FontSet.cpp",
-    "engine/nav/GpuNavGeneration.h",
     "engine/nav/NavMesh.h",
-    "engine/nav/NavMeshGeneration.h",
     "engine/render/AutoLodRuntime.cpp",
     "engine/render/LightmapUv.h",
     "engine/render/StrataBuilder.cpp",
@@ -433,7 +428,6 @@
     "engine/compute/shaders/generated/grid_paths.h",
     "engine/compute/shaders/generated/grid_planner.h",
     "engine/compute/shaders/generated/groups.h",
-    "engine/compute/shaders/generated/nav_layers.h",
     "engine/compute/shaders/generated/sparse_paths.h",
     "engine/compute/shaders/generated/volume_paths.h",
     "engine/compute/shaders/graph_field.fdg",
@@ -445,7 +439,6 @@
     "engine/compute/shaders/groups.fdg",
     "engine/compute/shaders/heap.fdg",
     "engine/compute/shaders/links.fdg",
-    "engine/compute/shaders/nav_layers.fdg",
     "engine/compute/shaders/sparse_paths.fdg",
     "engine/compute/shaders/volume_paths.fdg",
     "engine/compute/shaders/volume_steps.fdg",
@@ -1612,7 +1605,17 @@
     "engine/render/shaders/virtual_pages.fdg",
     "tests/render/fledge_metal_texts.cpp",
     "tools/fledge/metal_check.py",
-    "tools/fledge/metal_stand_in.h"
+    "tools/fledge/metal_stand_in.h",
+    "engine/fledge/CircleWays.cpp",
+    "engine/fledge/CircleWays.h",
+    "engine/fledge/NavGround.cpp",
+    "engine/fledge/NavGround.h",
+    "engine/fledge/circle_ways.fdg",
+    "docs/agent-handoffs/fledge-core-nav-ground.md",
+    "engine/fledge/msgpack.fdg",
+    "engine/fledge/nav_ground.fdg",
+    "engine/nav/NavGround.h",
+    "tests/libraries/nav_circle_graph.h"
   ],
   "traits": {
     "editable": false,
@@ -1623,7 +1626,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Simplifier, triangle order, unwrap, fonts, booleans and Voronoi cells in Fledge (engine/fledge) behind MeshReduce.h, MeshUnwrap.h, Font.h and Solids.h, and the field of a generated navigation mesh behind NavField.h, bevelled edges and symmetry behind Bevel.h and Solids.h, welding, neighbours, solidify, extrude and smooth subdivision behind MeshEdit.h, curves, sweep, loft and lathe behind Curves.h, the outlines of solid text and logos behind Outlines.h, text and SVG as flat outlines behind Contours.h, the generators of models behind Generators.h, silhouettes of pictures behind Silhouettes.h, plain shapes, modifiers and collision fits behind Shapes.h, Delaunay triangulations and exact signs behind Delaunay.h, and the searches, the funnel, the rectangles and the portals of nav::Mesh behind NavPath.h and NavRooms.h; AutoLOD, STRATA, modeling, VIVID, the light baker, the UI, localization and Studio labels use them; third_party/meshoptimizer, third_party/xatlas and stb_truetype.h are removed.",
+      "note": "Simplifier, triangle order, unwrap, fonts, booleans and Voronoi cells in Fledge (engine/fledge) behind MeshReduce.h, MeshUnwrap.h, Font.h and Solids.h, and the field of a generated navigation mesh behind NavGround.h, bevelled edges and symmetry behind Bevel.h and Solids.h, welding, neighbours, solidify, extrude and smooth subdivision behind MeshEdit.h, curves, sweep, loft and lathe behind Curves.h, the outlines of solid text and logos behind Outlines.h, text and SVG as flat outlines behind Contours.h, the generators of models behind Generators.h, silhouettes of pictures behind Silhouettes.h, plain shapes, modifiers and collision fits behind Shapes.h, Delaunay triangulations and exact signs behind Delaunay.h, and the searches, the funnel, the rectangles and the portals of nav::Mesh behind NavPath.h and NavRooms.h; AutoLOD, STRATA, modeling, VIVID, the light baker, the UI, localization and Studio labels use them; third_party/meshoptimizer, third_party/xatlas and stb_truetype.h are removed.",
       "evidence": []
     },
     "architecture": {
@@ -1633,7 +1636,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "nemi::fledge::reduceMesh, orderTriangles (engine/fledge/MeshReduce.h), unwrapMeshes (engine/fledge/MeshUnwrap.h), Font (engine/fledge/Font.h), combineSolids and breakBox (engine/fledge/Solids.h), updateNavField (engine/fledge/NavField.h), cutHalf (engine/fledge/Solids.h), bevelMesh (engine/fledge/Bevel.h), weldMesh, connectMesh, chooseFaces, solidifyMesh, extrudeFaces, coarsenMesh and subdivideMesh (engine/fledge/MeshEdit.h), drawCurve, sweepOutline, loftOutlines and turnOutline (engine/fledge/Curves.h), planOutlines (engine/fledge/Outlines.h), drawText and drawSvg (engine/fledge/Contours.h), generatorSettings and generateModel (engine/fledge/Generators.h), cleanMask, outlineMask and turnMask (engine/fledge/Silhouettes.h), findNavPath, pullNavString and navStringBends (engine/fledge/NavPath.h), findNavRooms and findNavWays (engine/fledge/NavRooms.h), makeBox, makeBall, makeDrum, divideMesh, chamferMesh, moveMesh, repeatMesh, shadeMesh, atlasMesh, projectMesh, fitShape and volumeOf (engine/fledge/Shapes.h), exactSide, exactSphere, exactTurn, triangulatePlane, triangulateSpace and findInSpace (engine/fledge/Delaunay.h).",
+      "note": "nemi::fledge::reduceMesh, orderTriangles (engine/fledge/MeshReduce.h), unwrapMeshes (engine/fledge/MeshUnwrap.h), Font (engine/fledge/Font.h), combineSolids and breakBox (engine/fledge/Solids.h), groundFloors (engine/fledge/NavGround.h), cutHalf (engine/fledge/Solids.h), bevelMesh (engine/fledge/Bevel.h), weldMesh, connectMesh, chooseFaces, solidifyMesh, extrudeFaces, coarsenMesh and subdivideMesh (engine/fledge/MeshEdit.h), drawCurve, sweepOutline, loftOutlines and turnOutline (engine/fledge/Curves.h), planOutlines (engine/fledge/Outlines.h), drawText and drawSvg (engine/fledge/Contours.h), generatorSettings and generateModel (engine/fledge/Generators.h), cleanMask, outlineMask and turnMask (engine/fledge/Silhouettes.h), findNavPath, pullNavString and navStringBends (engine/fledge/NavPath.h), findNavRooms and findNavWays (engine/fledge/NavRooms.h), makeBox, makeBall, makeDrum, divideMesh, chamferMesh, moveMesh, repeatMesh, shadeMesh, atlasMesh, projectMesh, fitShape and volumeOf (engine/fledge/Shapes.h), exactSide, exactSphere, exactTurn, triangulatePlane, triangulateSpace and findInSpace (engine/fledge/Delaunay.h).",
       "evidence": []
     },
     "skill": {
