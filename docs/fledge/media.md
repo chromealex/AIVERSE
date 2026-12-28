@@ -20,7 +20,10 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
 
 ## Measurements and differences
 
-- Effects take about 1.2 times as long as the C++, notes 1.1 times, a frame of the microphone 0.9 times (Linux, x64).
+- Effects take 0.92 times as long as the C++, notes 1.02 times, a frame of the microphone 0.8 times (Linux, x64).
+- Some loops need two changes of the compiler to become vector code: pull requests 78 and 79 of chromealex/fledge. Until the engine is
+  generated with them, sealing a packet of 1200 bytes takes 1.7 times as long as Monocypher; with them 0.9 times. Times of links and movies
+  below were taken with 79.
 - The samples are the same to the bit with the same C library. `sin`, `pow` and `exp` come from that of the platform, as before.
 - The random shapes of an effect take their numbers from left to right. In the C++ the order was that of the compiler: clang (Mac, web,
   Android, iOS) went from left to right, gcc and so Linux from right to left. On Linux some described effects have new details now.
@@ -30,8 +33,8 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
 - `SIMD: exempt` for effects and the steps of the microphone: each sample depends on the one before. The C++ had no vector code for the
   notes either; their loop over partials calls the `sin` of the C library, whose results a vector version would change.
 - Opus stays the C library of `third_party/opus`: other programs have to read the same bits.
-- Movies: a table of 500 000 samples is read in 1.8 times the time of the C++ (40 ms) and written in 1.8 times (50 ms); one sample more
-  costs 0.16 µs. A picture of 200 KB gets its lengths in about 0.13 ms.
+- Movies: a table of 500 000 samples is read in 0.75 times the time of the C++ (16 ms) and written in 0.75 times (17 ms); one sample more
+  costs 48 ns (C++ 40). A picture of 200 KB gets its lengths in 0.04 ms (C++ 0.08).
 - Damaged movies: a 64-bit number cut in half is 0 now; the C++ took its upper half. Settings of a picture with more than 16 bits, with
   colour codes from 2^31 on, or with a window beyond 32 bits are refused. A list that cannot be read is empty, not half full.
 - `GPU-TWIN: exempt` and `SIMD: exempt` for movies and codec records: tables read once for each file, one number after the other.
@@ -40,7 +43,7 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
   answers read differently.
 - Addresses: a port is a number from 1 to 65535. The C++ cut larger ones to 16 bits. An IPv6 address without brackets has no port.
 - `GPU-TWIN: exempt` and `SIMD: exempt` for the network: some hundred bytes for each packet, one after the other.
-- Reliable messages: a tick with a message of 60 bytes takes 1.2 µs (C++ 0.28), with 20 000 bytes 13.8 µs (C++ 16).
+- Reliable messages: a tick with a message of 60 bytes takes 0.35 µs (C++ 0.28), with 20 000 bytes 5.5 µs (C++ 16).
 - Messages of a match: ticks without commands are written in 0.07 µs (C++ 0.10) and read in 0.05 µs (0.01), 500 commands (60 KB) in 28 µs
   (56) and 46 µs (33). Writing and reading together take less time than in the C++. A refused message leaves the struct as it was; the C++
   left half of it there.
@@ -61,8 +64,8 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
   quieter (0 to 3 % for a blow on a ball, up to 80 % for the very quiet friction of a small capsule).
 - `GPU-TWIN: exempt` for contact: every sample of a resonator needs the one before; an analysis runs once for each shape when it is loaded.
 - Reading "contact" of audio.json stays C++ (`ContactSound.cpp`) until JSON is Fledge, and so does `PhysicsSound.cpp`, which asks the physics.
-- Speech: the same sounds, times and samples to the bit with the same C library. A line takes 1.1 times as long to plan as in the C++, the
-  table of the voice 0.96 times, the samples 1.02 times.
+- Speech: the same sounds, times and samples to the bit with the same C library. A line takes 0.8 times as long to plan as in the C++, the
+  table of the voice 0.96 times, the samples 1.01 times.
 - Speech: a value in brackets such as `[rate 1.2]` is a decimal number; `inf`, `nan` and hexadecimal numbers are passed over now.
 - `SIMD: exempt` for speech: the harmonics call the `sin` of the C library, whose results a vector version would change, as before. The GPU
   twin (`GpuSpeechRender.h`) is the fast way.

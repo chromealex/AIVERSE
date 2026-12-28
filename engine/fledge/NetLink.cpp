@@ -8,7 +8,7 @@ namespace nemi::net {
 using namespace nemi::fledge::detail;
 
 namespace {
-constexpr size_t kLargest = 131072, kSlice = 1000;   // SNAPSHOT and SLICE in net_link.fdg
+constexpr size_t kLargest = 131072, kSlice = 1000, kPiece = 1182;   // SNAPSHOT, SLICE and PIECE in net_link.fdg
 constexpr size_t kSpare = 65536;                     // memory that a quiet channel may keep
 
 template <class T> Items one(T& x) { return {&x, 1, sizeof(T)}; }
@@ -44,7 +44,7 @@ void ReliableChannel::queue(const Bytes& msg) {
     if (link_.failed || msg.size() > kMost) return;
     const SmallMemory memory;
     const size_t at = sent_.size(), start = bytes_.size();
-    sent_.resize(at + size_t(nemi_fdg_net_pieces(int32_t(msg.size()))));
+    sent_.resize(at + std::max<size_t>(1, (msg.size() + kPiece - 1) / kPiece));
     bytes_.insert(bytes_.end(), msg.begin(), msg.end());
     nemi_fdg_net_queue(one(link_), items(std::span(sent_).subspan(at)), link_.base + int64_t(start), int32_t(msg.size()), int32_t(unacked()));
 }
@@ -56,11 +56,12 @@ bool ReliableChannel::onData(std::span<const uint8_t> body, uint64_t now) {
     int32_t gone = 0;
     const SmallMemory memory;
     const auto ready = nemi_fdg_net_receive(one(link_), items(std::span(sent_).subspan(first_)), items(body), int64_t(now), all(waiting_), all(held_), one(gone));
-    for (int64_t i = 0; i < ready.len; ++i) {
-        const auto& part = ready.ptr[i];
+    for (int32_t i = 0; i < ready; ++i) {
+        const auto& part = waiting_[size_t(i)];
         partial_.insert(partial_.end(), held_.begin() + part.start, held_.begin() + part.start + part.size);
-        if (!part.more && !(link_.damaged && i + 1 == ready.len)) in_.push_back(std::exchange(partial_, {}));
+        if (!part.more && !(link_.damaged && i + 1 == ready)) in_.push_back(std::exchange(partial_, {}));
     }
+    if (ready && link_.waiting) std::copy_n(waiting_.begin() + ready, link_.waiting, waiting_.begin());
     if (!link_.waiting) clear(held_);
     first_ += size_t(gone);
     if (first_ == sent_.size()) {
@@ -87,15 +88,20 @@ bool ReliableChannel::recv(Bytes& msg) {
 
 void ReliableChannel::flush(uint64_t now, uint32_t token, const std::function<void(const Bytes&)>& out) {
     NetRound turn{};
-    for (;;) {
-        Bytes packet;
+    static thread_local Bytes spare;   // memory for the next flush, also for one inside `out`
+    Bytes packet = std::exchange(spare, {});
+    while (!turn.done) {
+        packet.resize(kMaxDatagram);
+        int32_t size = 0;
         {
             const SmallMemory memory;
-            packet = copiedAs<uint8_t>(nemi_fdg_net_packet(one(link_), items(std::span(sent_).subspan(first_)), all(bytes_), int64_t(now), token, one(turn)));
+            size = nemi_fdg_net_packet(one(link_), items(std::span(sent_).subspan(first_)), all(bytes_), int64_t(now), token, one(turn), all(packet));
         }
-        if (packet.empty()) return;
+        if (!size) break;
+        packet.resize(size_t(size));
         out(packet);
     }
+    spare = std::move(packet);
 }
 
 void LatestChannel::queue(const Bytes& message) {
