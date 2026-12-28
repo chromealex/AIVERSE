@@ -1,0 +1,82 @@
+# Temporary: proves the lost plugin report on Windows. Only on this branch, never merged.
+name: Temporary Studio plugin report check
+on:
+  push:
+    branches: [claude/tmp-studio-plugin-report-check]
+permissions: { contents: read }
+jobs:
+  check:
+    name: Windows ${{ matrix.variant }}
+    runs-on: windows-2022
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix: { variant: [before, after] }
+    env:
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+      NEMI_TEMPLATES_DIR: ${{ github.workspace }}/.nemi-templates
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 3 }
+      - name: Sources without the fix
+        if: matrix.variant == 'before'
+        shell: bash
+        run: git checkout 89cd80016e -- apps/studio-native apps/studio-web
+      - name: Optional delay of project opening
+        shell: python
+        run: |
+          p = 'apps/studio-native/StudioHost.cpp'
+          s = open(p, encoding='utf-8', newline='').read()
+          a = 'try { *snapshot = session->openProject(path); }'
+          assert s.count(a) == 1
+          s = s.replace(a, 'if (const char* ms = std::getenv("TEST_OPEN_DELAY_MS")) std::this_thread::sleep_for(std::chrono::milliseconds(std::atoi(ms)));\n            ' + a)
+          open(p, 'w', encoding='utf-8', newline='').write('#include <chrono>\n#include <cstdlib>\n#include <thread>\n' + s)
+      - name: Template packages
+        shell: bash
+        run: python tools/pkg/fetch_templates.py
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Studio frontend
+        working-directory: apps/studio-web
+        shell: bash
+        run: npm install --no-audit --no-fund && npm run build
+      - uses: hendrikmuhs/ccache-action@v1.2
+        with: { key: windows-msvc, max-size: 2G, save: false }
+      - name: Visual C++ environment
+        shell: pwsh
+        run: .github/scripts/msvc-env.ps1
+      - name: Build
+        shell: bash
+        run: |
+          set -e
+          cmake --preset windows-msvc-ninja -DNEMI_VULKAN=ON -DNEMI_BUILD_STUDIO_HTML5=ON -DNEMI_STUDIO_WEB_BUILD=OFF
+          cmake --build build/windows-msvc-ninja --config Release --target nemi_studio nemimcp
+      - name: Repeat plugin activation
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          PYTHONUTF8: '1'
+          ACTIVATION_ONLY: '1'
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --force-renderer-accessibility
+        run: |
+          set -uo pipefail
+          out=build/windows-msvc-ninja/apps/studio-native/Release
+          run="$RUNNER_TEMP/studio-launch"
+          mkdir -p "$run"
+          for f in NemiStudio.exe NemiGame.exe content nemimcp.exe nemibuild.exe WebView2Loader.dll studio-web engine tools; do cp -r "$out/$f" "$run/" || exit 1; done
+          python -B tests/studio_plugins/bundle_tools.py --resources "$run" || exit 1
+          mesa=$(mktemp -d)
+          curl -fsSL --retry 3 -o "$mesa/mesa.7z" https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z
+          (cd "$mesa" && echo '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z' | sha256sum -c - && 7z e mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll >/dev/null) || exit 1
+          cp "$mesa/opengl32.dll" "$mesa/libgallium_wgl.dll" "$run/"
+          one() {
+            local text
+            text=$(python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio "$run/NemiStudio.exe" --mcp "$run/nemimcp.exe" --template "$NEMI_TEMPLATES_DIR/road_race" --window-inventory --windows-physical 2>&1)
+            if grep -q 'PASS linked WebView plugin activation' <<<"$text"; then echo "RESULT $1 pass"
+            elif grep -q 'Timed out waiting for linked Studio activation' <<<"$text"; then echo "RESULT $1 activation-timeout"
+            else echo "RESULT $1 other"; grep -E '^(PASS|RuntimeError|AssertionError|Studio activation)' <<<"$text"; fi
+          }
+          for i in $(seq 12); do one plain; done
+          export TEST_OPEN_DELAY_MS=15000
+          for i in 1 2 3 4; do one delayed; done

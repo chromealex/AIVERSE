@@ -377,6 +377,8 @@ def run(args, work, stack):
         for name, api in [('reviewer', '5.0'), ('legacy', 1), ('sandbox', '5.0')]:
             assert call(name + '_version') == {'api': api, 'engine': '5.0'}, name
         print('PASS linked WebView plugin activation and negotiated APIs', flush=True)
+        if os.environ.get('ACTIVATION_ONLY'):
+            return
 
         def controls(action='inspect'):
             return call('reviewer_controls', action=action)
