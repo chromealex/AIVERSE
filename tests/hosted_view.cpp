@@ -62,6 +62,8 @@ static int g_failed = 0;
 // On-screen controls (engine/ui/TouchControls.h) on the hosted phone: stick, buttons, pedals, dragging to look.
 static void touchControls() {
     namespace in = lib::gameplay::inputflow;
+    // Only the touches count: a virtual machine can show its mouse as a joystick whose axes never rest at zero.
+    platform::detail::setGamepadBackend([](platform::GamepadState (&)[platform::kMaxGamepads]) {});
     in::InputFlow flow;
     for (const char* name : {"Fire", "Aim"}) flow.defineAction({name, in::ValueType::Boolean});
     for (const char* name : {"MoveX", "MoveY", "LookX"}) flow.defineAction({name, in::ValueType::Axis1D});
@@ -120,6 +122,7 @@ static void touchControls() {
     CHECK(flow.state("MoveX")->value.x > 0.95f);
     touch.cancel(input); step();
     CHECK(std::abs(flow.state("MoveX")->value.x) < 0.01f);
+    platform::detail::setGamepadBackend(nullptr);
 }
 
 int aiverseMain(int, char**) {
