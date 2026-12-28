@@ -34,7 +34,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("spatial.cascaded_shadow_cull", "spatial", "engine/spatial/CascadedShadowCulling.h", "engine/spatial/GpuCascadedShadowCull.h", Conservative) \
     X("spatial.clustered_lights", "spatial", "engine/spatial/ClusteredLightGrid.h", "engine/spatial/GpuClusteredLights.h", Conservative) \
     X("spatial.convex_hull", "spatial", "engine/spatial/ConvexHull3.h", "engine/spatial/GpuConvexHull.h", BitExact) \
-    X("spatial.convex_query", "spatial", "libraries/include/nemilib/algorithms/GpuConvexReference.h", "engine/spatial/GpuConvexQuery.h", Tolerance) \
+    X("spatial.convex_query", "spatial", "engine/fledge/Convex.h", "engine/spatial/GpuConvexQuery.h", Tolerance) \
     X("spatial.cube_sphere", "spatial", "engine/spatial/CubeSphere.h", "engine/spatial/GpuCubeSphere.h", BitExact) \
     X("spatial.delaunay2", "spatial", "engine/spatial/Delaunay2.h", "engine/spatial/GpuDelaunay2.h", BitExact) \
     X("spatial.geodesic_sphere", "spatial", "engine/spatial/SphereTopology.h", "engine/spatial/GpuGeodesicSphere.h", BitExact) \

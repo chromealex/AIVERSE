@@ -13,6 +13,8 @@ use exact
 use fonts
 use generators
 use geodesic
+use geometry/convex as bodies
+use geometry/space
 use glyphs
 use graphs
 use grid as plane_grid
@@ -794,4 +796,27 @@ fn _graph(starts, to: [int]) -> [[int]] {
 
 @export(nemi_fdg_zstd) fn to_zstd(data: str, effort: int) -> str {
 	return zstd.encode(data, effort)
+}
+
+fn _corners(flat: [f64]) -> [space.Vec] {
+	return map(range(0, len(flat)/3), i => space.vec(flat[i*3], flat[i*3+1], flat[i*3+2]))
+}
+
+// Two convex bodies given by their corners (engine/fledge/Convex.h): 0 not valid, 1 apart, 2 together, 3 not certain; the
+// distance or the depth; the nearest point of each, or the normal.
+@export(nemi_fdg_convex) fn convex_bodies(a, b: [f64], tolerance, depth_tolerance: f64, rounds: int) -> [f64] {
+	let p = _corners(a)
+	let q = _corners(b)
+	if let gap = bodies.distance(p, q, tolerance, rounds) {
+		if gap.relation==bodies.Relation.Apart {
+			return [1.0, gap.distance, gap.a.x, gap.a.y, gap.a.z, gap.b.x, gap.b.y, gap.b.z]
+		}
+		if gap.relation==bodies.Relation.Together {
+			if let c = bodies.contact(p, q, depth_tolerance, min(rounds*2, 1024)) {
+				if c.relation==bodies.Relation.Together { return [2.0, c.depth, c.normal.x, c.normal.y, c.normal.z] }
+			}
+		}
+		return [3.0]
+	}
+	return [0.0]
 }

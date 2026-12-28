@@ -200,6 +200,7 @@ WORKFLOWS=[
  ('nemi-shared-capability','Make a module-only feature usable by every project: move to engine/libraries, data blocks instead of genre modes, no compatibility headers, thin host adapters, checksum A/B','AGENTS.md'),
  ('nemi-capability-audit','Feasibility and gap estimates from the genre status file, catalogs and module docs, not from memory','docs/capability-status.json'),
  ('nemi-capability-request','Prepare and submit consented, minimal missing-capability requests to Nemi GitHub Issues','tools/feedback/capability_request.py'),
+ ('nemi-geometry-algorithms','Hulls, triangulation, clipping, Voronoi, rays, distances, overlaps, contacts and sweeps, with the package geometry of Fledge','skills/core/nemi-geometry-algorithms/SKILL.md'),
  ('nemi-turn-search','Search for a good move in any turn-based game of two sides, with the package gametree of Fledge: alpha-beta and random games','skills/ai/nemi-turn-search/SKILL.md'),
  ('nemi-terrain','Terrain levels, heightfield, sub-cell detail, materials and heightmaps through MCP','docs/terrain.md'),
  ('nemi-terra-first','TerraWeave-first world capability selection for every new game; custom only for verified gaps','skills/workflow/nemi-terra-first/SKILL.md'),

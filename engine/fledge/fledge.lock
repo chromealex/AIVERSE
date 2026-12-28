@@ -5,6 +5,7 @@ version = "1"
 decimate = { spec = "git+https://github.com/chromealex/fledge dir:packages/decimate@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "decimate" }
 unwrap = { spec = "git+https://github.com/chromealex/fledge dir:packages/unwrap@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "unwrap" }
 glyphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/glyphs@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "glyphs" }
+geometry = { spec = "git+https://github.com/chromealex/fledge dir:packages/geometry@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "geometry" }
 grid = { spec = "git+https://github.com/chromealex/fledge dir:packages/grid@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "grid" }
 noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "noise" }
 bignum = { spec = "git+https://github.com/chromealex/fledge dir:packages/bignum@ref:d86c05c260b4a1e49d2b217ecdc6358189af485f", id = "bignum" }
@@ -34,6 +35,14 @@ source = "git+https://github.com/chromealex/fledge"
 path = "packages/glyphs"
 rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
 hash = "sha256-c473c24efd87870ea22434c96de5212885557763ecf1f6d36bc8044c62f4f583"
+
+[[package]]
+id = "geometry"
+name = "geometry"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/geometry"
+rev = "d86c05c260b4a1e49d2b217ecdc6358189af485f"
+hash = "sha256-93dee40cbaee9457e7008f496291ba9145759335fa1f46fe7ca837750c4d3d95"
 
 [[package]]
 id = "grid"

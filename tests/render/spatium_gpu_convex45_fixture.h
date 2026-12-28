@@ -1,23 +1,32 @@
 #pragma once
 #include "spatium_gpu45_common.h"
 #include "engine/spatial/GpuConvexQuery.h"
-#include "libraries/include/nemilib/algorithms/GpuConvexReference.h"
+#include "engine/fledge/Convex.h"
 #include <cmath>
 
 namespace nemi::spatial::test45 {
+using ConvexBody=std::vector<std::array<double,3>>;
+// The answer in f64, in the layout of the kernel.
+inline GpuConvexResult convexReference(const ConvexBody& a,const ConvexBody& b){
+    const auto pair=fledge::convexPair(a,b);
+    const auto row=[](const std::array<double,3>& v,double w){return std::array<float,4>{float(v[0]),float(v[1]),float(v[2]),float(w)};};
+    GpuConvexResult r;r.info[0]=uint32_t(pair.state);
+    if(pair.state==fledge::Convex::Apart){r.a=row(pair.a,pair.distance);r.b=row(pair.b,0);}
+    if(pair.state==fledge::Convex::Together)r.a=row(pair.normal,pair.distance);
+    return r;
+}
 inline void runConvex(gfx::Device& d){
     if(!GpuConvexQuery::supported(d)){std::cout<<"SPATIUM GPU convex SKIP (unsupported)\n";return;}
-    using namespace lib::algorithms;
     GpuConvexQuery q;require(q.initialize(d),"compile convex kernel",d);
     Rng r(45);
     const uint32_t shapes=400,pairsN=3000;
     std::vector<std::array<float,4>> verts;std::vector<std::array<uint32_t,2>> ranges;
-    std::vector<std::vector<Point3d>> hulls;
+    std::vector<ConvexBody> hulls;
     for(uint32_t s=0;s<shapes;++s){
         const float cx=(r.unit()*2-1)*6,cy=(r.unit()*2-1)*6,cz=(r.unit()*2-1)*6;
         const float ex=0.5f+r.unit()*3,ey=0.5f+r.unit()*3,ez=0.5f+r.unit()*3;
         const uint32_t n=s%5==0?8:6+r.next()%40;
-        std::vector<Point3d> pts;
+        ConvexBody pts;
         ranges.push_back({uint32_t(verts.size()),n});
         for(uint32_t k=0;k<n;++k){
             std::array<float,4> v{};
@@ -44,7 +53,7 @@ inline void runConvex(gfx::Device& d){
     uint32_t sep=0,pen=0,fallback=0,touching=0;
     for(uint32_t k=0;k<pairsN;++k){
         const auto& A=hulls[shapeOf(pairs[k].info[0])];const auto& B=hulls[shapeOf(pairs[k].info[2])];
-        const auto want=gpuConvexReference(A,B);
+        const auto want=convexReference(A,B);
         const auto& g=got[k];
         if(g.info[0]==3){++fallback;continue;}   // host falls back to the double CPU path
         const std::string tag="pair "+std::to_string(k)+" gpu status "+std::to_string(g.info[0])+" cpu "+std::to_string(want.info[0]);
@@ -61,7 +70,8 @@ inline void runConvex(gfx::Device& d){
         }else if(g.info[0]==2){
             ++pen;
             require(std::fabs(g.a[3]-want.a[3])<=2e-3f*(1+want.a[3]),tag+" depth "+std::to_string(g.a[3])+" vs "+std::to_string(want.a[3]),d);
-            const float dn=g.a[0]*want.a[0]+g.a[1]*want.a[1]+g.a[2]*want.a[2];
+            float dn=g.a[0]*want.a[0]+g.a[1]*want.a[1]+g.a[2]*want.a[2];
+            if(pairs[k].info[0]==pairs[k].info[2])dn=std::fabs(dn);      // a body in itself: both ways out are as long
             require(dn>0.99f||want.a[3]<1e-2f,tag+" normal",d);
         }
     }

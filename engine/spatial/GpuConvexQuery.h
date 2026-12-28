@@ -33,8 +33,7 @@ struct alignas(16) GpuConvexParams {
     std::array<float,4> tolerance{}; // gjk tolerance, epa tolerance
 };
 
-// CPU reference in this result layout: gpuConvexReference in
-// nemilib/algorithms/GpuConvexReference.h (engine/ never includes libraries/).
+// The answer on the CPU, in f64: fledge::convexPair (engine/fledge/Convex.h).
 class GpuConvexQuery {
     GpuKernelSet set_;
 public:

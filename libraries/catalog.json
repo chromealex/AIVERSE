@@ -3357,26 +3357,6 @@
       "packageDependencies": []
     },
     {
-      "id": "geometry-algorithms",
-      "version": "0.5.0",
-      "layer": "simulation",
-      "status": "cpp-foundation",
-      "source": "libraries/include/nemilib/algorithms/Geometry3D.h",
-      "skill": "skills/core/nemi-geometry-algorithms/SKILL.md",
-      "summary": "3D rays, distances and overlaps of simple shapes, GJK and EPA",
-      "notes": "Coordinate bound ±1e9; no render dependencies. Planar geometry, contacts and sweeps: Fledge package geometry.",
-      "verifiedPlatforms": [],
-      "cmakeTarget": "NEMI::lib_geometry_algorithms",
-      "runtime": "header",
-      "linkDependencies": [],
-      "packageDependencies": [],
-      "dependencies": [
-        "libraries/include/nemilib/algorithms/GeometryDistance.h",
-        "libraries/include/nemilib/algorithms/GeometryConvex.h",
-        "libraries/include/nemilib/algorithms/GeometryEPA.h"
-      ]
-    },
-    {
       "id": "random",
       "version": "0.3.0",
       "layer": "simulation",
