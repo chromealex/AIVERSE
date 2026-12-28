@@ -1,0 +1,229 @@
+// The lattice liquid of LIQUA (engine/fluid/LiquaLattice.h): D3Q19 in a closed box, one lattice interval in a tick. A cell has 19
+// populations after the collision; streaming pulls them from the tick before. A solid cell and the edge of the box send them back.
+// The GPU twin is engine/compute/shaders/liqua_lattice.fdg, the same bits in the numbers of a deterministic build.
+use real
+use space
+
+// The way of each population, and the number of the opposite one.
+fn _ways() -> [int] {
+	return [
+		0, 0, 0, 0, 1, 0, 0, 2, -1, 0, 0, 1, 0, 1, 0, 4, 0, -1, 0, 3, 0, 0, 1, 6, 0, 0, -1, 5,
+		1, 1, 0, 8, -1, -1, 0, 7, 1, -1, 0, 10, -1, 1, 0, 9,
+		1, 0, 1, 12, -1, 0, -1, 11, 1, 0, -1, 14, -1, 0, 1, 13,
+		0, 1, 1, 16, 0, -1, -1, 15, 0, 1, -1, 18, 0, -1, 1, 17
+	]
+}
+
+const MANY = 19
+
+struct Moments[T] {
+	density: T
+	momentum: space.Three[T]
+}
+
+struct Grid[T] {
+	nx, ny, nz: int
+	omega: T // the BGK rate of relaxation, above 0 and at most 1
+	solid: [u32]
+	cells: [T] // 19 of each cell, x fastest
+	smoke: [T] // of each cell, or nothing
+}
+
+fn _zero[T: real.Real](like: T) -> space.Three[T] {
+	let o = real.whole(like, 0)
+	return space.Three { x: o, y: o, z: o }
+}
+
+// Written out: these sums are most of the work.
+fn moments[T: real.Real](f: [T], at: int) -> Moments[T] {
+	let f1 = f[at+1]
+	let f2 = f[at+2]
+	let f3 = f[at+3]
+	let f4 = f[at+4]
+	let f5 = f[at+5]
+	let f6 = f[at+6]
+	let f7 = f[at+7]
+	let f8 = f[at+8]
+	let f9 = f[at+9]
+	let f10 = f[at+10]
+	let f11 = f[at+11]
+	let f12 = f[at+12]
+	let f13 = f[at+13]
+	let f14 = f[at+14]
+	let f15 = f[at+15]
+	let f16 = f[at+16]
+	let f17 = f[at+17]
+	let f18 = f[at+18]
+	return Moments {
+		density: f[at]+f1+f2+f3+f4+f5+f6+f7+f8+f9+f10+f11+f12+f13+f14+f15+f16+f17+f18,
+		momentum: space.Three { x: f1-f2+f7-f8+f9-f10+f11-f12+f13-f14, y: f3-f4+f7-f8-f9+f10+f15-f16+f17-f18, z: f5-f6+f11-f12-f13+f14+f15-f16-f17+f18 }
+	}
+}
+
+fn speed[T: real.Real](m: Moments[T]) -> space.Three[T] {
+	return real.whole(m.density, 0)<m.density ? space.over(m.momentum, m.density) : _zero(m.density)
+}
+
+// What the collision makes of the 19 populations in `f`. Isothermal equilibrium with c_s^2 = 1/3. What the rounding lost goes to
+// the populations along the axes, and then the one at rest closes the balance of mass.
+fn collide[T: real.Real](f: [T], m: Moments[T], omega: T, out: [T], to: int) {
+	let u = speed(m)
+	let nothing = real.whole(omega, 0)
+	let base = real.whole(omega, 1)-real.ratio(omega, 3, 2)*space.dot(u, u)
+	let near = m.density*real.ratio(omega, 1, 18)
+	let far = m.density*real.ratio(omega, 1, 36)
+	_pair(f, 1, u.x, base, near, omega, out, to)
+	_pair(f, 3, u.y, base, near, omega, out, to)
+	_pair(f, 5, u.z, base, near, omega, out, to)
+	_pair(f, 7, u.x+u.y, base, far, omega, out, to)
+	_pair(f, 9, u.x-u.y, base, far, omega, out, to)
+	_pair(f, 11, u.x+u.z, base, far, omega, out, to)
+	_pair(f, 13, u.x-u.z, base, far, omega, out, to)
+	_pair(f, 15, u.y+u.z, base, far, omega, out, to)
+	_pair(f, 17, u.y-u.z, base, far, omega, out, to)
+	out[to] = nothing
+	let now = moments(out, to)
+	let lost = space.gap(m.momentum, now.momentum)
+	let x = real.size(lost.x)
+	let y = real.size(lost.y)
+	let z = real.size(lost.z)
+	let moving = now.density+x+y+z
+	var bad = m.density<moving
+	for q in 1..MANY {
+		if out[to+q]<nothing { bad = true }
+	}
+	if bad { // not stable here: keep what streamed in, nothing of it is negative
+		for k in 0..MANY { out[to+k] = f[k] }
+		return
+	}
+	let ax = to+1+(lost.x<nothing ? 1 : 0)
+	let ay = to+3+(lost.y<nothing ? 1 : 0)
+	let az = to+5+(lost.z<nothing ? 1 : 0)
+	out[ax] = out[ax]+x
+	out[ay] = out[ay]+y
+	out[az] = out[az]+z
+	out[to] = m.density-moving
+}
+
+// Population q and the opposite one after it; the liquid moves at `along` on the way of q.
+fn _pair[T: real.Real](f: [T], q: int, along, base, share, omega: T, out: [T], to: int) {
+	let three = real.times(along, 3)
+	let square = real.ratio(omega, 9, 2)*(along*along)
+	let a = f[q]
+	let b = f[q+1]
+	out[to+q] = a+omega*(share*(base+three+square)-a)
+	out[to+q+1] = b+omega*(share*(base-three+square)-b)
+}
+
+// A cell of the given density that moves at u.
+fn rest[T: real.Real](density: T, u: space.Three[T], out: [T]) {
+	collide(array(MANY, real.whole(density, 0)), Moments { density, momentum: space.scaled(u, density) }, real.whole(density, 1), out, 0)
+}
+
+fn _along[T: real.Real](speeds: [T], i: int, ways: [int], q: int) -> T {
+	return real.times(speeds[3*i], ways[4*q])+real.times(speeds[3*i+1], ways[4*q+1])+real.times(speeds[3*i+2], ways[4*q+2])
+}
+
+// Smoke that the flow carries; it does not push back. A cell sends at most 3/8 of its mass with the flow and 6/32 by diffusion, and the
+// cell at the other side works with the same number.
+fn blow[T: real.Real](g: Grid[T], next: [T]) {
+	if len(g.smoke)==0 { return }
+	let ways = _ways()
+	let like = g.omega
+	// the speed of each cell, once
+	let speeds = array(3*len(g.solid), real.whole(like, 0))
+	for i in 0..len(g.solid) {
+		if g.solid[i]!=0 { continue }
+		let v = speed(moments(g.cells, MANY*i))
+		speeds[3*i] = v.x
+		speeds[3*i+1] = v.y
+		speeds[3*i+2] = v.z
+	}
+	let still = real.whole(like, 0)
+	let fast = real.ratio(like, 1, 8)
+	let spread = real.ratio(like, 1, 32)
+	var i = 0
+	for z in 0..g.nz {
+		for y in 0..g.ny {
+			for x in 0..g.nx {
+				var value = g.smoke[i]
+				if g.solid[i]==0 {
+					for q in 1..7 {
+						let a = x+ways[4*q]
+						let b = y+ways[4*q+1]
+						let c = z+ways[4*q+2]
+						if a<0||b<0||c<0||a>=g.nx||b>=g.ny||c>=g.nz { continue }
+						let j = a+g.nx*(b+g.ny*c)
+						if g.solid[j]!=0 { continue }
+						let there = _along(speeds, j, ways, q)
+						let here = _along(speeds, i, ways, q)
+						value = value+(g.smoke[j]*(spread+real.within(real.minus(there), still, fast))-g.smoke[i]*(spread+real.within(here, still, fast)))
+					}
+				}
+				next[i] = value
+				i += 1
+			}
+		}
+	}
+}
+
+// One tick of the flow into `next`.
+fn step[T: real.Real](g: Grid[T], next: [T]) {
+	let ways = _ways()
+	let cells = g.cells
+	let solid = g.solid
+	let f = array(MANY, g.omega)
+	// from a cell to the one where population q comes from
+	let back = map(range(0, MANY), q => -(ways[4*q]+g.nx*(ways[4*q+1]+g.ny*ways[4*q+2])))
+	var i = 0
+	for z in 0..g.nz {
+		for y in 0..g.ny {
+			let middle = y>0&&z>0&&y+1<g.ny&&z+1<g.nz
+			for x in 0..g.nx {
+				let own = MANY*i
+				if solid[i]!=0 {
+					for q in 0..MANY { next[own+q] = cells[own+q] }
+					i += 1
+					continue
+				}
+				let inside = middle&&x>0&&x+1<g.nx
+				for q in 0..MANY {
+					var free = inside
+					if !inside {
+						let a = x-ways[4*q]
+						let b = y-ways[4*q+1]
+						let c = z-ways[4*q+2]
+						free = a>=0&&b>=0&&c>=0&&a<g.nx&&b<g.ny&&c<g.nz
+					}
+					let j = i+back[q]
+					f[q] = free&&solid[j]==0 ? cells[MANY*j+q] : cells[own+ways[4*q+3]]
+				}
+				collide(f, moments(f, 0), g.omega, next, own)
+				i += 1
+			}
+		}
+	}
+}
+
+test "a pulse spreads and no mass is lost" {
+	let one = real.Fix { raw: 65536 }
+	let cell = array(MANY, one)
+	rest(one, _zero(one), cell)
+	let n = 5*4*3
+	let cells: [real.Fix] = []
+	for i in 0..n*MANY { push(cells, cell[i%MANY]) }
+	rest(real.Fix { raw: 80000 }, _zero(one), cell)
+	for q in 0..MANY { cells[MANY*7+q] = cell[q] }
+	let solid: [u32] = map(range(0, n), i => 0)
+	let g = Grid { nx: 5, ny: 4, nz: 3, omega: one, solid, cells, smoke: [] }
+	let next = copy(cells)
+	step(g, next)
+	var before: long = 0
+	var after: long = 0
+	for i in 0..len(cells) {
+		before += cells[i].raw
+		after += next[i].raw
+	}
+	assert before==after
+	assert next[MANY*7].raw!=cells[MANY*7].raw
+}

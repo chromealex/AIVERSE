@@ -26,6 +26,7 @@ LIBRARIES = {
     "nemi_editor_fdg": ROOT / "apps/editor/fledge",
 }
 LAYOUT = re.compile(r'^_Static_assert\((.*), "layout"\);$', re.M)
+QUICK = re.compile(r"^(\s*)if \((.*\btn_fits\(.*)\) \{$", re.M)
 FILES = re.compile(r'(const char tn_prog_files\[\] = \{)([ 0-9,]*)(\};)')
 
 
@@ -49,6 +50,15 @@ def without_local_paths(code):
     code, count = FILES.subn(clean, code)
     if count != 1:
         sys.exit("no table of source files found in the generated C: has the compiler changed?")
+    return code
+
+
+def with_likely_loops(code):
+    """A loop has a copy without checks of indexes behind one long condition. GCC takes a chain of a dozen tests for one that
+    hardly ever holds, and then makes no SIMD of the loop behind it. So the condition says that it holds."""
+    code, count = QUICK.subn(r"\1if (__builtin_expect_with_probability(\2, 1, 1.0)) {", code)
+    if not count:
+        sys.exit("no loops without checks found in the generated C: has the compiler changed?")
     return code
 
 
@@ -102,7 +112,8 @@ def make(name, compiler, folder):
     fledge(source, compiler, "build", "--release", "--lib", "static", f"{name}.fdg",
            "-o", folder / f"lib{name}.a", "--emit-c", folder / f"{name}.c")
     version = subprocess.run([compiler, "--version"], capture_output=True, text=True, check=True).stdout
-    wide, narrow = (without_local_paths((folder / file).read_text(encoding="utf-8")) for file in (f"{name}.c", f"{name}32.c"))
+    wide, narrow = (with_likely_loops(without_local_paths((folder / file).read_text(encoding="utf-8")))
+                    for file in (f"{name}.c", f"{name}32.c"))
     code = portable(name, wide, narrow)
     if name != "nemi_fdg":
         code = code.replace("tn_prog_files", f"{name}_files")  # the one global name that both libraries would have
