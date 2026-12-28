@@ -118,12 +118,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Frame time on a real phone was not measured.",
+      "note": "Measured on one Android phone (Galaxy A05s, 2026-12-28), no target was set: fps_arena 24 fps, racing 10 fps, voxel_sandbox 19-25 fps, limited by GPU pixel work (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). Not measured on an iPhone.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Run: web in headless Chromium (desktop and phone emulation), Linux, Android arm64 APK builds. Also run on 2026-12-28: racing, fps_arena and voxel_sandbox in the iPhone simulator, racing and voxel_sandbox on an Android phone (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). Not run: a real iPhone.",
+      "note": "Run: web in headless Chromium (desktop and phone emulation), Linux, Android arm64 APK builds. Also run on 2026-12-28: racing, fps_arena and voxel_sandbox in the iPhone simulator and on an Android phone (docs/agent-handoffs/mobile-web-project-hosts-mac-2026-12-28.md). Not run: a real iPhone.",
       "evidence": []
     },
     "dependencies": {
