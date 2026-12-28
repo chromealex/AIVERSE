@@ -22,6 +22,11 @@ NEMI_MSL_SOURCE(R"(struct Counts {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool finite(float x) {
+    return (as_type<uint>(x) & 2147483647u) <= 2139095039u;
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device S1_Triangle* triangles [[buffer(0)]], device uint* indices [[buffer(1)]], device uint* right [[buffer(2)]], constant Counts& params [[buffer(8)]]) {
     uint i = id.x;
@@ -152,6 +157,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device S1_Ray* r
     } else if (comparable) {
         results[i] = S1_Evidence{float4(0.0f), uint4(0u, 0u, 0u, 1u)};
     }
+}
+
+)"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint4 four_buf0(const device uint* words, uint j) {
+    return uint4(words[j * 4u], words[(j * 4u) + 1u], words[(j * 4u) + 2u], words[(j * 4u) + 3u]);
 }
 
 )"),
@@ -668,32 +678,32 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel indexTriangles() {
-    return {joined(kMetal, {0, 1, 2, 3}),
+    return {joined(kMetal, {0, 1, 2, 3, 4}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5}), 3};
 }
 
 inline Kernel allRight() {
-    return {joined(kMetal, {0, 2, 4}),
+    return {joined(kMetal, {0, 2, 5}),
             joined(kGlsl, {0, 6, 7, 4, 8}), 2};
 }
 
 inline Kernel shorter() {
-    return {joined(kMetal, {0, 5, 6, 7, 8, 9, 10, 11}),
+    return {joined(kMetal, {0, 6, 7, 8, 9, 10, 11, 12}),
             joined(kGlsl, {0, 9, 10, 11, 12, 13, 14, 15}), 3};
 }
 
 inline Kernel compare() {
-    return {joined(kMetal, {0, 5, 6, 12, 7, 8, 9, 10, 13}),
+    return {joined(kMetal, {0, 6, 7, 13, 8, 9, 10, 11, 14}),
             joined(kGlsl, {0, 16, 10, 17, 18, 19, 12, 13, 14, 20}), 5};
 }
 
 inline Kernel decisions() {
-    return {joined(kMetal, {0, 2, 14}),
+    return {joined(kMetal, {0, 2, 15, 16}),
             joined(kGlsl, {0, 21, 22, 4, 23, 24}), 2};
 }
 
 inline Kernel answers() {
-    return {joined(kMetal, {0, 2, 15}),
+    return {joined(kMetal, {0, 2, 15, 17}),
             joined(kGlsl, {0, 21, 22, 25, 4, 26, 27}), 3};
 }
 

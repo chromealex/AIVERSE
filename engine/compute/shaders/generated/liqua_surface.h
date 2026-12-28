@@ -46,6 +46,11 @@ kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* p
 }
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) uint corner(uint k, uint nx, uint ny) {
+    return ((k & 1u) + (((k >> 1) & 1u) * nx)) + (((k >> 2) * nx) * ny);
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* field [[buffer(0)]], const device uint* cases [[buffer(1)]], device float4* vertices [[buffer(2)]], device uint* out [[buffer(3)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -482,12 +487,12 @@ inline Kernel amount() {
 }
 
 inline Kernel triangles() {
-    return {joined(kMetal, {0, 1, 3}),
+    return {joined(kMetal, {0, 1, 3, 4}),
             joined(kGlsl, {0, 5, 6, 7, 8, 3, 9, 10}), 4};
 }
 
 inline Kernel toDraw() {
-    return {joined(kMetal, {0, 4}),
+    return {joined(kMetal, {0, 5}),
             joined(kGlsl, {0, 11, 12, 13, 14, 15, 16}), 4};
 }
 

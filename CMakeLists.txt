@@ -3106,10 +3106,10 @@ target_link_libraries(nemi_view_visibility PUBLIC nemi_models)
 add_library(nemi_roads STATIC engine/roads/RoadNet.cpp engine/roads/RoadNetworkData.cpp engine/roads/RoadTypes.cpp)
 add_library(NEMI::roads ALIAS nemi_roads)
 target_include_directories(nemi_roads PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(nemi_roads PUBLIC nemi_engine)
+target_link_libraries(nemi_roads PUBLIC nemi_engine PRIVATE nemi_fledge)
 add_library(nemi_roads_view STATIC engine/roads/RoadKit.cpp)   # the road kit also builds water shores (GameShoreView)
 add_library(NEMI::roads_view ALIAS nemi_roads_view)
-target_link_libraries(nemi_roads_view PUBLIC nemi_roads nemi_models nemi_render2d)
+target_link_libraries(nemi_roads_view PUBLIC nemi_roads nemi_models nemi_render2d PRIVATE nemi_fledge)
 # The road view draws only a map "roadNetwork"; the simulation's road data (nemi_roads) stays linked.
 nemi_game_module(NEMI_GAME_WITH_ROADS "Include the spline road view (map \"roadNetwork\")"
     engine/game/disabled/RoadView.cpp TARGET nemi_roads_view engine/roads/RoadView.cpp)

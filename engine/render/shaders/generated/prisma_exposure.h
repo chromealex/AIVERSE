@@ -396,10 +396,6 @@ vertex S1_Corner vs_main(screen_vertex_in in_ [[stage_in]]) {
     return corner(at);
 }
 
-inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
-    return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
-}
-
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant Pass& u [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler picture_sampler [[sampler(0)]], texture2d<float> before [[texture(1)]], sampler before_sampler [[sampler(1)]]) {
     float2 s = corner_var.at;
     float2 weighted = picture.sample(picture_sampler, float2(0.5f), level(0.0f)).xy;
@@ -574,10 +570,6 @@ struct screen_vertex_in {
 vertex S1_Corner vs_main(screen_vertex_in in_ [[stage_in]]) {
     float2 at = in_.at;
     return corner(at);
-}
-
-inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
-    return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
 }
 
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler picture_sampler [[sampler(0)]]) {
@@ -780,10 +772,6 @@ struct screen_vertex_in {
 vertex S1_Corner vs_main(screen_vertex_in in_ [[stage_in]]) {
     float2 at = in_.at;
     return corner(at);
-}
-
-inline __attribute__((always_inline)) float2 turned(float2 at, float flip) {
-    return float2(at.x, select(at.y, 1.0f - at.y, flip > 0.5f));
 }
 
 fragment float4 fs_main(S1_Corner corner_var [[stage_in]], constant S1_Space& u [[buffer(1)]], texture2d<float> picture [[texture(0)]], sampler picture_sampler [[sampler(0)]]) {

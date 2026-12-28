@@ -7,7 +7,7 @@ This change extends the existing PCSS improvement in PR #6. It **does not** intr
 - With TAA, High/Medium PCF disks have 24/12 taps respectively (low stays at four). Both GLSL and Metal use the same sampling disk. Without TAA, both use a fixed golden-angle disk with 128/64 equal-contribution taps (High/Medium), importance-sampled from the radial density proportional to 1-r².
 - A fractional `quality.x` bit (0.5) enables a per-frame golden-angle rotation of the Poisson disk. The integer tap count is unchanged, so there is no U1 buffer-layout change.
 - `PostProcess::temporalShadowResolve()` defaults to false. `ScreenLighting` returns true only after its HDR/TAA target has been allocated and `running_` is true. The forward renderer enables sample rotation only in Medium/High and when the active postprocess reports temporal history support.
-- Existing `ScreenLightingShaders.h` history validation now tests previous-camera distance for the exact receiver on depth edges, reducing trails from foreground silhouettes and maintaining the weight of nearby soft shadows on continuous surfaces.
+- Existing `shaders/prisma_light.fdg` history validation now tests previous-camera distance for the exact receiver on depth edges, reducing trails from foreground silhouettes and maintaining the weight of nearby soft shadows on continuous surfaces.
 
 ## Quality / limitations
 

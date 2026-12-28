@@ -18,6 +18,12 @@ NEMI_MSL_SOURCE(R"(struct Params {
 };
 
 )"),
+NEMI_MSL_SOURCE(R"(inline __attribute__((always_inline)) bool on_side(uint sides, int axis, float a) {
+    uint side = (sides >> (2u * uint(axis))) & 3u;
+    return !(((side == 1u) && (!(a >= 0.0f))) || ((side == 2u) && (!(a < 0.0f))));
+}
+
+)"),
 NEMI_MSL_SOURCE(R"(// workgroup size 64 1 1
 kernel void cs_main(uint3 id [[thread_position_in_grid]], const device float4* before [[buffer(0)]], const device uint* starts [[buffer(1)]], const device uint* neighbours [[buffer(2)]], device float4* after [[buffer(3)]], constant Params& params [[buffer(8)]]) {
     uint i = id.x;
@@ -206,7 +212,7 @@ NEMI_COMPUTE_GLSL(R"(void main() {
 )")};
 
 inline Kernel touch() {
-    return {joined(kMetal, {0, 1, 2}),
+    return {joined(kMetal, {0, 1, 2, 3}),
             joined(kGlsl, {0, 1, 2, 3, 4, 5, 6, 7}), 4};
 }
 

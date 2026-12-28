@@ -1368,8 +1368,12 @@ struct App {
         const bool emptyStatus=touch.active()&&client->ready()&&client->connected()&&client->snapshot().race.enabled&&!client->snapshot().winner;   // buttons instead of the key list
         ImGui::SetNextWindowPos({16+safe.left,16+safe.top});ImGui::SetNextWindowBgAlpha(0.65f);
         ImGui::Begin("##fps",nullptr,(emptyStatus?ImGuiWindowFlags_NoBackground:0)|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoInputs);
-        if(touch.active())ImGui::SetWindowFontScale(0.7f);   // room for the weapon buttons
         auto text=lang.tr("actor.status",i18n::Args().num("health",actor.health).num("ammo",actor.ammo).num("reserve",actor.reserve).num("tick",client->snapshot().tick));
+        if(touch.active()){   // room for the weapon buttons: the widest line ends before the first one
+            ImGui::SetWindowFontScale(1);   // it persists between frames; measure unscaled
+            const float room=touch.topRowLeft()-8-(16+safe.left)-2*ImGui::GetStyle().WindowPadding.x;
+            ImGui::SetWindowFontScale(std::clamp(room/std::max(1.f,ImGui::CalcTextSize(text.c_str()).x),0.45f,0.7f));
+        }
         if(!client->snapshot().race.enabled)ImGui::TextUnformatted(text.c_str());   // a race shows its own HUD (engine/ui/RaceHud.h), no weapons
         if((streamedScene&&!streamedScene->status().complete())||(server&&server->module().streamingStatus()&&!server->module().streamingStatus()->complete()))ImGui::TextUnformatted(lang.tr("actor.worldLoading").c_str());
         if(!client->snapshot().race.enabled){
@@ -1432,7 +1436,7 @@ struct App {
         if(actor.blindUntil>client->snapshot().tick){auto remain=actor.blindUntil-client->snapshot().tick;auto alpha=int(std::min(1.0,double(remain)/std::max(1u,config.systems.flashTicks))*255);draw->AddRectFilled({0,0},{w,h},IM_COL32(255,255,255,alpha));}
         }   // !ride
         actor::view::drawLastStandingHud(lang,client->snapshot(),actor,config);
-        ui::drawRaceHud(lang,client->snapshot().race,client->snapshot().tick,config.tickRate,safe);
+        ui::drawRaceHud(lang,client->snapshot().race,client->snapshot().tick,config.tickRate,safe,touch.active()?touch.stickTop()-6:0.f);
         if(!settingsOpen)touch.draw();
         gui.render();device.endPass();device.endFrame();
         horizonFrameTiming.finish(streamedScene.get(),frameStarted);

@@ -131,6 +131,10 @@ vertex Corner vs_main(vs_main_in in_ [[stage_in]]) {
     return Corner{float4(at, 0.0f, 1.0f), at * 0.5f + 0.5f};
 }
 
+inline __attribute__((always_inline)) float strength(float3 c) {
+    return max(c.x, max(c.y, c.z));
+}
+
 fragment float4 fs_main(Corner corner [[stage_in]], constant Outline& outline [[buffer(1)]], texture2d<float> mask [[texture(0)]], sampler mask_sampler [[sampler(0)]]) {
     float2 uv = float2(corner.uv.x, select(corner.uv.y, 1.0f - corner.uv.y, outline.step_.z > 0.5f));
     if (strength(mask.sample(mask_sampler, uv, level(0.0f)).xyz) > 0.03f) {

@@ -1,0 +1,263 @@
+// The light that PRISMA finds in the picture itself (engine/render/PrismaScreenLighting.cpp): light that surfaces send to each other, the
+// haze that the sun shines through, and the history that calms both down.
+//
+// shaders.py: program bounce = screen_vertex bounce
+// shaders.py: program temporal = screen_vertex temporal
+// shaders.py: program scatter = screen_vertex scatter
+// shaders.py: program history_copy = screen_vertex history_copy
+// shaders.py: program picture_copy = screen_vertex picture_copy
+
+use post
+use sun_shadow
+
+struct View {
+	from_clip: mat4
+	previous: mat4
+	eye: vec4
+	prev_eye: vec4
+	px: vec4 // 1/width, 1/height, flip of drawn pictures; w: 1 where the depth of clip space goes from 0 to 1, 2 where from -1
+	params: vec4 // x: there is a history
+	jitter: vec4 // of this frame, of the frame before
+	light: mat4
+	sun: vec4 // to the sun; w: g of Henyey-Greenstein
+	sun_color: vec4 // w: how much light the air scatters
+	volume: vec4 // the longest way, steps, noise of the frame, where the ambient haze begins
+	ambient: vec4 // w: density
+}
+
+@vertex
+fn screen_vertex(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
+
+fn seen(picture: texture2d, picture_sampler: sampler, at: vec2, flip: float) -> vec4 {
+	return sample_level(picture, picture_sampler, post.turned(at, flip), 0.0)
+}
+
+fn place(at: vec2, d: float, u: View) -> vec4 { return u.from_clip*vec4(at*2.0-1.0, d*u.px.w+(1.0-u.px.w), 1.0) }
+
+// Light is added up in a bounded range, so that a few very hot pixels do not win.
+fn compressed(light: vec3) -> vec3 {
+	let c = max(light, vec3(0.0))
+	return c/(1.0+post.luma(c))
+}
+
+fn expanded(c: vec3) -> vec3 { return c/max(1.0-post.luma(c), 0.0001) }
+
+fn kernel(way: float) -> float {
+	let x = abs(way)
+	return select(((-0.5*x+2.5)*x-4.0)*x+2.0, (1.5*x-2.5)*x*x+1.0, x<1.0)
+}
+
+@fragment
+fn bounce(
+	corner: post.Corner,
+	@slot(0) u: View,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) depth: texture2d,
+	@slot(1) depth_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let center = seen(picture, picture_sampler, s, u.px.z)
+	let deep = seen(depth, depth_sampler, s, u.px.z).x
+	if deep>=0.99999 { return center }
+	let hp = place(s, deep, u)
+	let p = hp.xyz/hp.w
+	let dx = vec2(u.px.x, 0.0)
+	let dy = vec2(0.0, u.px.y)
+	let hx = place(s+dx, seen(depth, depth_sampler, s+dx, u.px.z).x, u)
+	let hy = place(s+dy, seen(depth, depth_sampler, s+dy, u.px.z).x, u)
+	var n = cross(hx.xyz/hx.w-p, hy.xyz/hy.w-p)
+	n *= 1.0/sqrt(max(dot(n, n), 0.000000000001))
+	if dot(n, u.eye.xyz-p)<0.0 { n = -n }
+	var indirect = vec3(0.0)
+	let footprint = min(96.0, 500.0/max(length(p-u.eye.xyz), 1.0))
+	for i in 0..16 {
+		let angle = float(i)*2.39996323
+		let radius = sqrt((float(i)+0.5)/16.0)*footprint
+		let q = s+vec2(cos(angle)*u.px.x, sin(angle)*u.px.y)*radius
+		if min(q.x, q.y)<0.0||max(q.x, q.y)>1.0 { continue }
+		let zd = seen(depth, depth_sampler, q, u.px.z).x
+		if zd>=0.99999 { continue }
+		let hq = place(q, zd, u)
+		let delta = hq.xyz/hq.w-p
+		let r2 = dot(delta, delta)
+		if r2<0.0025||r2>9.0 { continue }
+		let hqx = place(q+dx, seen(depth, depth_sampler, q+dx, u.px.z).x, u)
+		let hqy = place(q+dy, seen(depth, depth_sampler, q+dy, u.px.z).x, u)
+		var qn = cross(hqx.xyz/hqx.w-hq.xyz/hq.w, hqy.xyz/hqy.w-hq.xyz/hq.w)
+		qn *= 1.0/sqrt(max(dot(qn, qn), 0.000000000001))
+		if dot(qn, u.eye.xyz-hq.xyz/hq.w)<0.0 { qn = -qn }
+		let direction = delta/sqrt(r2)
+		let weight = max(dot(n, direction), 0.0)*max(dot(qn, -direction), 0.0)*(1.0-r2/9.0)/(1.0+r2)
+		indirect += min(seen(picture, picture_sampler, q, u.px.z).xyz, vec3(8.0))*weight
+	}
+	// No albedo G-buffer: bounded receiver tint is an approximation, never recursive feedback.
+	let tint = clamp(center.xyz, vec3(0.05), vec3(0.8))
+	return vec4(center.xyz+indirect*tint*(2.0/16.0), center.w)
+}
+
+@fragment
+fn temporal(
+	corner: post.Corner,
+	@slot(0) u: View,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) depth: texture2d,
+	@slot(1) depth_sampler: sampler,
+	@slot(2) history: texture2d,
+	@slot(2) history_sampler: sampler,
+) -> vec4 {
+	// Write history in stable, unjittered output coordinates.
+	let s = corner.at+u.jitter.xy
+	let now = compressed(seen(picture, picture_sampler, s, u.px.z).xyz)
+	let zd = seen(depth, depth_sampler, s, u.px.z).x
+	let hp = place(s, zd, u)
+	let p = hp.xyz/hp.w
+	let distance = select(0.0, min(length(p-u.eye.xyz), 65000.0), zd<0.99999)
+	var lo = now
+	var hi = now
+	var m1 = vec3(0.0)
+	var m2 = vec3(0.0)
+	var near_history = float(65000.0)
+	var far_history = float(0.0)
+	var sky_neighbor = false
+	for y in -1..2 {
+		for x in -1..2 {
+			let q = s+vec2(float(x)*u.px.x, float(y)*u.px.y)
+			let v = compressed(seen(picture, picture_sampler, q, u.px.z).xyz)
+			lo = min(lo, v)
+			hi = max(hi, v)
+			m1 += v
+			m2 += v*v
+			let z = seen(depth, depth_sampler, q, u.px.z).x
+			if z>=0.99999 {
+				sky_neighbor = true
+			} else {
+				let hq = place(q, z, u)
+				let expected = length(hq.xyz/hq.w-u.prev_eye.xyz)
+				near_history = min(near_history, expected)
+				far_history = max(far_history, expected)
+			}
+		}
+	}
+	// Collect a wide color neighborhood for stable subpixel reconstruction, but keep
+	// history depth tied to the current receiver at silhouette boundaries.
+	let previous_point = select(p-u.eye.xyz+u.prev_eye.xyz, p, distance>0.0)
+	let old_clip = u.previous*vec4(previous_point, 1.0)
+	let old_uv = old_clip.xy/max(old_clip.w, 0.00001)*0.5+0.5-u.jitter.zw
+	var weight = float(0.0)
+	var old = now
+	if u.params.x>0.5&&old_clip.w>0.0&&min(old_uv.x, old_uv.y)>0.0&&max(old_uv.x, old_uv.y)<1.0 {
+		// Depth must not be bilinearly averaged across a foreground/background edge.
+		// Validate taps independently. Cubic reconstruction avoids the progressive blur of bilinear history reads.
+		let pixel = old_uv/u.px.xy-vec2(0.5)
+		let base = floor(pixel)
+		let fraction = fract(pixel)
+		var sum = vec3(0.0)
+		var accepted = float(0.0)
+		// Stored alpha is distance to the previous camera, not the current one.
+		let expected_center = select(0.0, length(p-u.prev_eye.xyz), distance>0.0)
+		let tolerance = max(0.03, expected_center*0.003)
+		let depth_edge = sky_neighbor!=(distance==0.0)||far_history-near_history>max(0.06, distance*0.01)
+		for y in -1..3 {
+			for x in -1..3 {
+				let q = (base+vec2(float(x), float(y))+vec2(0.5))*u.px.xy
+				if min(q.x, q.y)<=0.0||max(q.x, q.y)>=1.0 { continue }
+				let prior = seen(history, history_sampler, q, u.px.z)
+				let w = kernel(float(x)-fraction.x)*kernel(float(y)-fraction.y)
+				let same_receiver = select(prior.w>0.0&&abs(prior.w-expected_center)<=tolerance, prior.w==0.0, distance==0.0)
+				// Sub-pixel geometry (grass blades, wires, leaf edges) changes receiver between jitter
+				// phases: a tap whose depth lies within this pixel's current 3x3 depth range is the same
+				// surface set, so it is accepted on depth edges too; the variance clip below rejects ghosts.
+				let compatible = prior.w>0.0&&prior.w>=near_history-tolerance&&prior.w<=far_history+tolerance
+				if same_receiver||compatible {
+					sum += compressed(prior.xyz)*w
+					accepted += w
+				}
+			}
+		}
+		if accepted>0.05 {
+			let mean = m1/9.0
+			let sigma = sqrt(max(m2/9.0-mean*mean, vec3(0.0)))
+			// Edges: clip to mean +- 1.25 sigma inside the min/max box (tighter, no silhouette ghosts).
+			let clip_lo = select(lo, max(lo, mean-sigma*1.25), depth_edge)
+			let clip_hi = select(hi, min(hi, mean+sigma*1.25), depth_edge)
+			old = clamp(sum/accepted, clip_lo, clip_hi)
+			// High contrast is precisely where subpixel coverage needs temporal accumulation.
+			// Depth validation and neighborhood clipping reject stale history instead.
+			// Preserve sharp contact edges and moving silhouettes while accumulating
+			// independent PCSS disk rotations on planar receivers.
+			// Depth edges keep enough history to average the 8 jitter phases (0.55 resolved only about
+			// two of them, so thin geometry shimmered); fast reprojection falls back to the old value.
+			let motion_pixels = length((old_uv-s)/u.px.xy)
+			weight = select(0.9, mix(0.82, 0.55, clamp(motion_pixels*0.25, 0.0, 1.0)), depth_edge)
+		}
+	}
+	return vec4(expanded(mix(now, old, weight)), distance)
+}
+
+// The history keeps the distance in alpha: it must not come into the picture.
+@fragment
+fn history_copy(
+	corner: post.Corner,
+	@slot(0) u: View,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	return vec4(seen(picture, picture_sampler, corner.at, u.px.z).xyz, 1.0)
+}
+
+@fragment
+fn picture_copy(
+	corner: post.Corner,
+	@slot(0) u: View,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	return seen(picture, picture_sampler, corner.at, u.px.z)
+}
+
+// Sun light that the air scatters along the way of the view, where the map of the sun lets it.
+@fragment
+fn scatter(
+	corner: post.Corner,
+	@slot(0) u: View,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) depth: texture2d,
+	@slot(1) depth_sampler: sampler,
+	@slot(3) sun_map: texture2d,
+	@slot(3) sun_map_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let center = seen(picture, picture_sampler, s, u.px.z)
+	let zd = seen(depth, depth_sampler, s, u.px.z).x
+	let hp = place(s, min(zd, 0.9999), u)
+	let p = hp.xyz/hp.w
+	let ray = p-u.eye.xyz
+	let len = length(ray)
+	let dir = ray/max(len, 0.0001)
+	let reach = select(u.volume.x, min(len, u.volume.x), zd<0.99999)
+	let steps = u.volume.y
+	let step_len = reach/steps
+	let pixel = s/u.px.xy
+	let noise = fract(52.9829189*fract(dot(pixel, vec2(0.06711056, 0.00583715)))+u.volume.z)
+	let g = u.sun.w
+	let mu = dot(dir, u.sun.xyz)
+	let phase = (1.0-g*g)/(12.5663706*pow(max(1.0+g*g-2.0*g*mu, 0.0001), 1.5))
+	var lit = float(0.0)
+	for i in 0..32 {
+		if float(i)>=steps { break }
+		let x = u.eye.xyz+dir*((float(i)+noise)*step_len)
+		let lp = u.light*vec4(x, 1.0)
+		let q = lp.xyz/lp.w
+		var uv = q.xy*0.5+0.5
+		if u.px.z>0.5 { uv.y = 1.0-uv.y }
+		let d = select(q.z, q.z*0.5+0.5, u.px.w>1.5)
+		lit += select(sun_shadow.sun_compare(sun_map, sun_map_sampler, uv, d), 1.0, uv.x<=0.0||uv.x>=1.0||uv.y<=0.0||uv.y>=1.0||d>=1.0)
+	}
+	// Sky-lit aerial perspective beyond ambient start (volume.w); sun in-scatter on top.
+	let transmit = exp(-u.ambient.w*max(reach-u.volume.w, 0.0))
+	let hazed = center.xyz*transmit+u.ambient.xyz*(1.0-transmit)
+	return vec4(hazed+u.sun_color.xyz*(u.sun_color.w*phase*lit*step_len), center.w)
+}

@@ -42,7 +42,7 @@ inline std::vector<uint32_t> copied(const fl_arr_int& list) {
 
 template<class Out, class List> std::vector<Out> copiedAs(const List& list) {
     std::vector<Out> out(static_cast<size_t>(list.len));
-    if (!out.empty()) std::memcpy(out.data(), list.ptr, out.size() * sizeof(Out));
+    if (!out.empty()) std::memcpy(static_cast<void*>(out.data()), list.ptr, out.size() * sizeof(Out));
     return out;
 }
 

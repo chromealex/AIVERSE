@@ -253,7 +253,7 @@ tl::TrafficNet buildTrafficNetFromRoads(int w, int h, const RoadNetwork& n, cons
         net.junctions.push_back(j);
     }
     // sidewalks for the pedestrians
-    const std::vector<uint8_t> cover = rasterizeRoads(n, types, G, w, h);
+    const std::vector<uint8_t> cover = rasterizeRoads(n, types, w, h);
     // the verge of a road without a sidewalk (country lanes, shoulders) is no place to walk along: the sidewalk
     // cells are those of roads that have one (with a cell of slack for their junction corners)
     std::vector<uint8_t> walked(N, 0);

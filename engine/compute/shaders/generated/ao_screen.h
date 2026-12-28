@@ -2171,7 +2171,7 @@ inline Kernel spread() {
 }
 
 inline Kernel sums() {
-    return {joined(kMetal, {0, 15, 10, 16, 11, 17}),
+    return {joined(kMetal, {0, 15, 10, 16, 11, 12, 17}),
             joined(kGlsl, {11, 19, 20, 21, 22, 15, 16, 23}), 4};
 }
 

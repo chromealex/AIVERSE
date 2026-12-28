@@ -142,37 +142,6 @@ struct Corner {
     float2 uv [[user(locn0)]];
 };
 
-struct Cells {
-    float4x4 view_projection;
-    float4 bounds;
-    float4 size_;
-    float4 line;
-    float4 style;
-    float4 around;
-    float4 grass;
-    float4 teams;
-    float4 coast;
-    float4 beach;
-    float4 shallow;
-    float4 earth_near;
-    float4 earth_far;
-    float4 foam;
-};
-
-struct Grass {
-    float2 at;
-    float broad;
-    float small;
-    float2 spots;
-    float spot;
-    float soft;
-};
-
-struct Found {
-    float4 cell;
-    float line;
-};
-
 struct brush_vertex_in {
     float3 at [[attribute(0)]];
 };
@@ -212,208 +181,6 @@ fragment float4 fs_main(Corner corner [[stage_in]], constant Brush& brush [[buff
     return shown(float4(mix(brush.colour.xyz, float3(1.0f), edge * 0.55f), smoothstep(0.5f - soft, 0.5f + soft, v) * brush.style.x));
 }
 
-inline __attribute__((always_inline)) float random(Cells cells, float2 p) {
-    if (cells.style.y < 0.5f) {
-        float3 q = fract(float3(p.x, p.y, p.x) * 0.1031f);
-        q = q + dot(q, q.yzx + 33.33f);
-        return fract((q.x + q.y) * q.z);
-    }
-    return fract(sin(dot(p, float2(127.1f, 311.7f))) * 43758.547f);
-}
-
-inline __attribute__((always_inline)) float noise(Cells cells, float2 p) {
-    float2 c = floor(p);
-    float2 d = p - c;
-    float2 f = d * d * (3.0f - 2.0f * d);
-    return mix(mix(random(cells, c), random(cells, c + float2(1.0f, 0.0f)), f.x), mix(random(cells, c + float2(0.0f, 1.0f)), random(cells, c + 1.0f), f.x), f.y);
-}
-
-inline __attribute__((always_inline)) Grass grass_at(Cells cells, float2 world) {
-    float2 p = world / max(cells.grass.x, 0.1f);
-    float broad = noise(cells, p + 17.2f);
-    float small = noise(cells, p * 2.3f + float2(7.1f, 31.6f));
-    float2 spots = p * 3.6f + float2(small, broad) * 0.65f;
-    float spot = noise(cells, spots + float2(43.7f, 9.2f));
-    return Grass{p, broad, small, spots, spot, max(0.025f, abs(dfdx(spot)) + abs(dfdy(spot)))};
-}
-
-inline __attribute__((always_inline)) float4 cell_at(Cells cells, texture2d<float> ids, float2 at) {
-    if (((min(at.x, at.y) < 0.0f) || (at.x >= cells.size_.x)) || (at.y >= cells.size_.y)) {
-        return cells.around;
-    }
-    return ids.read(uint2(int2(int2(at))));
-}
-
-inline __attribute__((always_inline)) float id_of(float4 cell) {
-    return floor(cell.w * 255.0f + 0.5f);
-}
-
-inline __attribute__((always_inline)) float same(float4 a, float4 b) {
-    return select(0.0f, 1.0f, abs(id_of(a) - id_of(b)) < 0.5f);
-}
-
-inline __attribute__((always_inline)) Found found_near(Cells cells, texture2d<float> ids, float2 at, float pixel) {
-    float2 corner = floor(at - 0.5f);
-    float2 f = at - 0.5f - corner;
-    float4 near[4];
-    for (int i_1 = 0; i_1 < 4; i_1++) { near[i_1] = float4(0.0f); }
-    near[0] = cell_at(cells, ids, corner);
-    near[1] = cell_at(cells, ids, corner + float2(1.0f, 0.0f));
-    near[2] = cell_at(cells, ids, corner + float2(0.0f, 1.0f));
-    near[3] = cell_at(cells, ids, corner + float2(1.0f, 1.0f));
-    float4 weights = float4((1.0f - f.x) * (1.0f - f.y), f.x * (1.0f - f.y), (1.0f - f.x) * f.y, f.x * f.y);
-    float4 along_x = float4(f.y - 1.0f, 1.0f - f.y, -f.y, f.y);
-    float4 along_y = float4(f.x - 1.0f, -f.x, 1.0f - f.x, f.x);
-    Found best = Found{near[0], 0.0f};
-    float most = -1.0f;
-    for (int i = 0, i_end2 = 4; i < i_end2; i++) {
-        float4 cell = near[i];
-        float4 own = float4(same(near[0], cell), same(near[1], cell), same(near[2], cell), same(near[3], cell));
-        float share = dot(weights, own);
-        float steep = length(float2(dot(along_x, own), dot(along_y, own)));
-        if (share > most) {
-            most = share;
-            best.cell = cell;
-        }
-        float far = 4.0f;
-        if (steep > 0.0001f) {
-            far = abs(share - 0.5f) / steep;
-        }
-        best.line = max(best.line, 1.0f - smoothstep(cells.size_.w - pixel, cells.size_.w + pixel, far));
-    }
-    return best;
-}
-
-inline __attribute__((always_inline)) float slope(float x, float h) {
-    float t = clamp((x + h) / (2.0f * h), 0.0f, 1.0f);
-    return 6.0f * t * (1.0f - t) / (2.0f * h);
-}
-
-inline __attribute__((always_inline)) Found found_wide(Cells cells, texture2d<float> ids, float2 at, float pixel) {
-    float2 middle = floor(at);
-    float h = cells.size_.z;
-    float part_x[5];
-    for (int i_3 = 0; i_3 < 5; i_3++) { part_x[i_3] = float(0.0f); }
-    float part_y[5];
-    for (int i_4 = 0; i_4 < 5; i_4++) { part_y[i_4] = float(0.0f); }
-    float slope_x[5];
-    for (int i_5 = 0; i_5 < 5; i_5++) { slope_x[i_5] = float(0.0f); }
-    float slope_y[5];
-    for (int i_6 = 0; i_6 < 5; i_6++) { slope_y[i_6] = float(0.0f); }
-    for (int i = 0, i_end7 = 5; i < i_end7; i++) {
-        float2 from = middle + float(i - 2) - at;
-        part_x[i] = smoothstep(-h, h, from.x + 1.0f) - smoothstep(-h, h, from.x);
-        part_y[i] = smoothstep(-h, h, from.y + 1.0f) - smoothstep(-h, h, from.y);
-        slope_x[i] = slope(from.x, h) - slope(from.x + 1.0f, h);
-        slope_y[i] = slope(from.y, h) - slope(from.y + 1.0f, h);
-    }
-    float4 near[25];
-    for (int i_8 = 0; i_8 < 25; i_8++) { near[i_8] = float4(0.0f); }
-    float3 parts[25];
-    for (int i_9 = 0; i_9 < 25; i_9++) { parts[i_9] = float3(0.0f); }
-    float3 all_ = float3(0.0f);
-    for (int y = 0, y_end10 = 5; y < y_end10; y++) {
-        for (int x = 0, x_end11 = 5; x < x_end11; x++) {
-            int i = y * 5 + x;
-            near[i] = cell_at(cells, ids, middle + float2(float(x - 2), float(y - 2)));
-            parts[i] = float3(part_x[x] * part_y[y], slope_x[x] * part_y[y], part_x[x] * slope_y[y]);
-            all_ = all_ + parts[i];
-        }
-    }
-    float inverse = 1.0f / max(all_.x, 1e-5f);
-    int2 corner = int2(int2(floor(at - 0.5f) - middle));
-    int first = (corner.y + 2) * 5 + corner.x + 2;
-    Found best = Found{near[12], 0.0f};
-    float most = -1.0f;
-    for (int i = 0, i_end12 = 4; i < i_end12; i++) {
-        float4 cell = near[first + (i % 2) + i / 2 * 5];
-        bool seen = false;
-        for (int before = 0, before_end13 = i; before < before_end13; before++) {
-            if (same(near[first + (before % 2) + before / 2 * 5], cell) > 0.5f) {
-                seen = true;
-            }
-        }
-        if (!seen) {
-            float3 own = float3(0.0f);
-            for (int n = 0, n_end14 = 25; n < n_end14; n++) {
-                own = own + parts[n] * same(near[n], cell);
-            }
-            float share = own.x * inverse;
-            float steep = length((own.yz - share * all_.yz) * inverse);
-            float far = select(0.0f, 4.0f, share > 0.5f);
-            if (steep > 0.0001f) {
-                far = abs(share - 0.5f) / steep;
-            }
-            if (share > most) {
-                most = share;
-                best.cell = cell;
-            }
-            best.line = max(best.line, 1.0f - smoothstep(cells.size_.w - pixel, cells.size_.w + pixel, far));
-        }
-    }
-    return best;
-}
-
-inline __attribute__((always_inline)) float3 to_light(float3 c) {
-    return mix(c / 12.92f, powr((c + 0.055f) / 1.055f, float3(2.4f)), step(float3(0.04045f), c));
-}
-
-inline __attribute__((always_inline)) float3 meadow(Cells cells, float3 c, float2 world, float id, Grass grass) {
-    if ((id >= cells.teams.z - 0.5f) && (id <= cells.teams.w + 0.5f)) {
-        return c * (0.96f + 0.08f * noise(cells, world / max(cells.grass.x * 1.6f, 0.1f)));
-    }
-    float2 p = grass.at;
-    if (cells.foam.w > 0.5f) {
-        float ripple = sin(p.x * select(12.0f, 8.0f, cells.foam.w < 1.5f) + p.y * 3.0f + grass.broad * 6.0f) * 0.5f + 0.5f;
-        return clamp(c * (0.94f + grass.broad * 0.09f + grass.small * 0.035f + (ripple - 0.5f) * 0.035f), float3(0.0f), float3(1.0f));
-    }
-    float patches = smoothstep(0.35f, 0.66f, grass.broad * 0.72f + grass.small * 0.28f);
-    float spot = smoothstep(0.54f - grass.soft, 0.59f + grass.soft, grass.spot);
-    float pale = smoothstep(0.69f - grass.soft, 0.74f + grass.soft, noise(cells, grass.spots * 0.83f + 63.4f));
-    float3 green = mix(c, float3(0.46f, 0.61f, 0.19f), patches * 0.62f);
-    green = mix(green, float3(0.68f, 0.65f, 0.33f), spot * 0.22f);
-    green = mix(green, float3(0.94f, 0.87f, 0.55f), pale * 0.26f);
-    float3 dyed = mix(c * (1.08f - patches * 0.22f - spot * 0.15f + pale * 0.12f), float3(0.72f, 0.88f, 1.0f), pale * 0.06f);
-    bool nobody = (id < cells.teams.x - 0.5f) || (id > cells.teams.y + 0.5f);
-    return clamp(select(dyed, green, nobody) * (1.0f + (grass.small - 0.5f) * cells.grass.y * 0.2f), float3(0.0f), float3(1.0f));
-}
-
-inline __attribute__((always_inline)) float to_coast(texture2d<float> coast, sampler coast_sampler, float2 uv) {
-    return (coast.sample(coast_sampler, uv, level(0.0f)).x - 0.5f) * 64.0f;
-}
-
-inline __attribute__((always_inline)) float3 ground(Cells cells, texture2d<float> coast, sampler coast_sampler, float2 uv, float2 world, float3 paint, float id, float pixel, Grass grass) {
-    bool land = abs(id - cells.coast.x) > 0.5f;
-    float3 c = paint;
-    if (land && (cells.grass.z > 0.5f)) {
-        c = meadow(cells, c, world, id, grass);
-    }
-    if (cells.coast.y < 0.5f) {
-        return c;
-    }
-    float here = to_coast(coast, coast_sampler, uv);
-    float far = abs(here);
-    float unit = max(1.0f, pixel * 1.3f);
-    float soft = max(0.3f, pixel * 0.65f);
-    if (land) {
-        return mix(c, cells.beach.xyz, (1.0f - smoothstep(unit, unit + soft, far)) * 0.8f);
-    }
-    float lower = to_coast(coast, coast_sampler, uv + float2(0.0f, cells.coast.w * 3.8f * unit) / cells.size_.xy);
-    float foot = min(here, lower);
-    c = mix(c, cells.shallow.xyz, (1.0f - smoothstep(unit, 8.0f * unit, foot)) * 0.65f);
-    c = c * (1.0f - (1.0f - smoothstep(0.0f, 2.2f * unit + soft, foot)) * 0.23f);
-    float3 side = mix(cells.earth_near.xyz, cells.earth_far.xyz, clamp(far / max(far - lower, 0.1f), 0.0f, 1.0f));
-    c = mix(c, side, 1.0f - smoothstep(-soft, soft, lower));
-    float wave = (2.7f + sin(world.x * 0.17f + world.y * 0.11f + cells.coast.z * 0.65f) * 0.35f) * unit;
-    float foam = 1.0f - smoothstep(0.12f * unit, 0.27f * unit + soft * 0.65f, abs(foot - wave));
-    float broken = 0.6f + 0.4f * noise(cells, world / max(cells.grass.x * 0.16f, 0.1f) + cells.coast.z * 0.025f);
-    return mix(c, cells.foam.xyz, foam * broken * 0.94f);
-}
-
-inline __attribute__((always_inline)) float3 to_display(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    return mix(c * 12.92f, 1.055f * powr(c, float3(1.0f / 2.4f)) - 0.055f, step(float3(0.0031308f), c));
-}
 #else
 struct Brush {
     float4x4 view_projection;
@@ -422,41 +189,9 @@ struct Brush {
     float4 style;
 };
 
-)"
-R"(struct Corner {
+struct Corner {
     float4 position [[position]];
     float2 uv [[user(locn0)]];
-};
-
-struct Cells {
-    float4x4 view_projection;
-    float4 bounds;
-    float4 size_;
-    float4 line;
-    float4 style;
-    float4 around;
-    float4 grass;
-    float4 teams;
-    float4 coast;
-    float4 beach;
-    float4 shallow;
-    float4 earth_near;
-    float4 earth_far;
-    float4 foam;
-};
-
-struct Grass {
-    float2 at;
-    float broad;
-    float small;
-    float2 spots;
-    float spot;
-    float soft;
-};
-
-struct Found {
-    float4 cell;
-    float line;
 };
 
 struct brush_vertex_in {
@@ -489,208 +224,6 @@ fragment float4 fs_main(Corner corner [[stage_in]], constant Brush& brush [[buff
     return shown(float4(mix(brush.colour.xyz, float3(1.0f), edge * 0.55f), smoothstep(0.5f - soft, 0.5f + soft, v) * brush.style.x));
 }
 
-inline __attribute__((always_inline)) float random(Cells cells, float2 p) {
-    if (cells.style.y < 0.5f) {
-        float3 q = fract(float3(p.x, p.y, p.x) * 0.1031f);
-        q = q + dot(q, q.yzx + 33.33f);
-        return fract((q.x + q.y) * q.z);
-    }
-    return fract(sin(dot(p, float2(127.1f, 311.7f))) * 43758.547f);
-}
-
-inline __attribute__((always_inline)) float noise(Cells cells, float2 p) {
-    float2 c = floor(p);
-    float2 d = p - c;
-    float2 f = d * d * (3.0f - 2.0f * d);
-    return mix(mix(random(cells, c), random(cells, c + float2(1.0f, 0.0f)), f.x), mix(random(cells, c + float2(0.0f, 1.0f)), random(cells, c + 1.0f), f.x), f.y);
-}
-
-inline __attribute__((always_inline)) Grass grass_at(Cells cells, float2 world) {
-    float2 p = world / max(cells.grass.x, 0.1f);
-    float broad = noise(cells, p + 17.2f);
-    float small = noise(cells, p * 2.3f + float2(7.1f, 31.6f));
-    float2 spots = p * 3.6f + float2(small, broad) * 0.65f;
-    float spot = noise(cells, spots + float2(43.7f, 9.2f));
-    return Grass{p, broad, small, spots, spot, max(0.025f, abs(dfdx(spot)) + abs(dfdy(spot)))};
-}
-
-inline __attribute__((always_inline)) float4 cell_at(Cells cells, texture2d<float> ids, float2 at) {
-    if (((min(at.x, at.y) < 0.0f) || (at.x >= cells.size_.x)) || (at.y >= cells.size_.y)) {
-        return cells.around;
-    }
-    return ids.read(uint2(int2(int2(at))));
-}
-
-inline __attribute__((always_inline)) float id_of(float4 cell) {
-    return floor(cell.w * 255.0f + 0.5f);
-}
-
-inline __attribute__((always_inline)) float same(float4 a, float4 b) {
-    return select(0.0f, 1.0f, abs(id_of(a) - id_of(b)) < 0.5f);
-}
-
-inline __attribute__((always_inline)) Found found_near(Cells cells, texture2d<float> ids, float2 at, float pixel) {
-    float2 corner = floor(at - 0.5f);
-    float2 f = at - 0.5f - corner;
-    float4 near[4];
-    for (int i_1 = 0; i_1 < 4; i_1++) { near[i_1] = float4(0.0f); }
-    near[0] = cell_at(cells, ids, corner);
-    near[1] = cell_at(cells, ids, corner + float2(1.0f, 0.0f));
-    near[2] = cell_at(cells, ids, corner + float2(0.0f, 1.0f));
-    near[3] = cell_at(cells, ids, corner + float2(1.0f, 1.0f));
-    float4 weights = float4((1.0f - f.x) * (1.0f - f.y), f.x * (1.0f - f.y), (1.0f - f.x) * f.y, f.x * f.y);
-    float4 along_x = float4(f.y - 1.0f, 1.0f - f.y, -f.y, f.y);
-    float4 along_y = float4(f.x - 1.0f, -f.x, 1.0f - f.x, f.x);
-    Found best = Found{near[0], 0.0f};
-    float most = -1.0f;
-    for (int i = 0, i_end2 = 4; i < i_end2; i++) {
-        float4 cell = near[i];
-        float4 own = float4(same(near[0], cell), same(near[1], cell), same(near[2], cell), same(near[3], cell));
-        float share = dot(weights, own);
-        float steep = length(float2(dot(along_x, own), dot(along_y, own)));
-        if (share > most) {
-            most = share;
-            best.cell = cell;
-        }
-        float far = 4.0f;
-        if (steep > 0.0001f) {
-            far = abs(share - 0.5f) / steep;
-        }
-        best.line = max(best.line, 1.0f - smoothstep(cells.size_.w - pixel, cells.size_.w + pixel, far));
-    }
-    return best;
-}
-
-inline __attribute__((always_inline)) float slope(float x, float h) {
-    float t = clamp((x + h) / (2.0f * h), 0.0f, 1.0f);
-    return 6.0f * t * (1.0f - t) / (2.0f * h);
-}
-
-inline __attribute__((always_inline)) Found found_wide(Cells cells, texture2d<float> ids, float2 at, float pixel) {
-    float2 middle = floor(at);
-    float h = cells.size_.z;
-    float part_x[5];
-    for (int i_3 = 0; i_3 < 5; i_3++) { part_x[i_3] = float(0.0f); }
-    float part_y[5];
-    for (int i_4 = 0; i_4 < 5; i_4++) { part_y[i_4] = float(0.0f); }
-    float slope_x[5];
-    for (int i_5 = 0; i_5 < 5; i_5++) { slope_x[i_5] = float(0.0f); }
-    float slope_y[5];
-    for (int i_6 = 0; i_6 < 5; i_6++) { slope_y[i_6] = float(0.0f); }
-    for (int i = 0, i_end7 = 5; i < i_end7; i++) {
-        float2 from = middle + float(i - 2) - at;
-        part_x[i] = smoothstep(-h, h, from.x + 1.0f) - smoothstep(-h, h, from.x);
-        part_y[i] = smoothstep(-h, h, from.y + 1.0f) - smoothstep(-h, h, from.y);
-        slope_x[i] = slope(from.x, h) - slope(from.x + 1.0f, h);
-        slope_y[i] = slope(from.y, h) - slope(from.y + 1.0f, h);
-    }
-    float4 near[25];
-    for (int i_8 = 0; i_8 < 25; i_8++) { near[i_8] = float4(0.0f); }
-    float3 parts[25];
-    for (int i_9 = 0; i_9 < 25; i_9++) { parts[i_9] = float3(0.0f); }
-    float3 all_ = float3(0.0f);
-    for (int y = 0, y_end10 = 5; y < y_end10; y++) {
-        for (int x = 0, x_end11 = 5; x < x_end11; x++) {
-            int i = y * 5 + x;
-            near[i] = cell_at(cells, ids, middle + float2(float(x - 2), float(y - 2)));
-            parts[i] = float3(part_x[x] * part_y[y], slope_x[x] * part_y[y], part_x[x] * slope_y[y]);
-            all_ = all_ + parts[i];
-        }
-    }
-    float inverse = 1.0f / max(all_.x, 1e-5f);
-    int2 corner = int2(int2(floor(at - 0.5f) - middle));
-    int first = (corner.y + 2) * 5 + corner.x + 2;
-    Found best = Found{near[12], 0.0f};
-    float most = -1.0f;
-    for (int i = 0, i_end12 = 4; i < i_end12; i++) {
-        float4 cell = near[first + (i % 2) + i / 2 * 5];
-        bool seen = false;
-        for (int before = 0, before_end13 = i; before < before_end13; before++) {
-            if (same(near[first + (before % 2) + before / 2 * 5], cell) > 0.5f) {
-                seen = true;
-            }
-        }
-        if (!seen) {
-            float3 own = float3(0.0f);
-            for (int n = 0, n_end14 = 25; n < n_end14; n++) {
-                own = own + parts[n] * same(near[n], cell);
-            }
-            float share = own.x * inverse;
-            float steep = length((own.yz - share * all_.yz) * inverse);
-            float far = select(0.0f, 4.0f, share > 0.5f);
-            if (steep > 0.0001f) {
-                far = abs(share - 0.5f) / steep;
-            }
-            if (share > most) {
-                most = share;
-                best.cell = cell;
-            }
-            best.line = max(best.line, 1.0f - smoothstep(cells.size_.w - pixel, cells.size_.w + pixel, far));
-        }
-    }
-    return best;
-}
-
-inline __attribute__((always_inline)) float3 to_light(float3 c) {
-    return mix(c / 12.92f, powr((c + 0.055f) / 1.055f, float3(2.4f)), step(float3(0.04045f), c));
-}
-
-inline __attribute__((always_inline)) float3 meadow(Cells cells, float3 c, float2 world, float id, Grass grass) {
-    if ((id >= cells.teams.z - 0.5f) && (id <= cells.teams.w + 0.5f)) {
-        return c * (0.96f + 0.08f * noise(cells, world / max(cells.grass.x * 1.6f, 0.1f)));
-    }
-    float2 p = grass.at;
-    if (cells.foam.w > 0.5f) {
-        float ripple = sin(p.x * select(12.0f, 8.0f, cells.foam.w < 1.5f) + p.y * 3.0f + grass.broad * 6.0f) * 0.5f + 0.5f;
-        return clamp(c * (0.94f + grass.broad * 0.09f + grass.small * 0.035f + (ripple - 0.5f) * 0.035f), float3(0.0f), float3(1.0f));
-    }
-    float patches = smoothstep(0.35f, 0.66f, grass.broad * 0.72f + grass.small * 0.28f);
-    float spot = smoothstep(0.54f - grass.soft, 0.59f + grass.soft, grass.spot);
-    float pale = smoothstep(0.69f - grass.soft, 0.74f + grass.soft, noise(cells, grass.spots * 0.83f + 63.4f));
-    float3 green = mix(c, float3(0.46f, 0.61f, 0.19f), patches * 0.62f);
-    green = mix(green, float3(0.68f, 0.65f, 0.33f), spot * 0.22f);
-    green = mix(green, float3(0.94f, 0.87f, 0.55f), pale * 0.26f);
-    float3 dyed = mix(c * (1.08f - patches * 0.22f - spot * 0.15f + pale * 0.12f), float3(0.72f, 0.88f, 1.0f), pale * 0.06f);
-    bool nobody = (id < cells.teams.x - 0.5f) || (id > cells.teams.y + 0.5f);
-    return clamp(select(dyed, green, nobody) * (1.0f + (grass.small - 0.5f) * cells.grass.y * 0.2f), float3(0.0f), float3(1.0f));
-}
-
-inline __attribute__((always_inline)) float to_coast(texture2d<float> coast, sampler coast_sampler, float2 uv) {
-    return (coast.sample(coast_sampler, uv, level(0.0f)).x - 0.5f) * 64.0f;
-}
-
-inline __attribute__((always_inline)) float3 ground(Cells cells, texture2d<float> coast, sampler coast_sampler, float2 uv, float2 world, float3 paint, float id, float pixel, Grass grass) {
-    bool land = abs(id - cells.coast.x) > 0.5f;
-    float3 c = paint;
-    if (land && (cells.grass.z > 0.5f)) {
-        c = meadow(cells, c, world, id, grass);
-    }
-    if (cells.coast.y < 0.5f) {
-        return c;
-    }
-    float here = to_coast(coast, coast_sampler, uv);
-    float far = abs(here);
-    float unit = max(1.0f, pixel * 1.3f);
-    float soft = max(0.3f, pixel * 0.65f);
-    if (land) {
-        return mix(c, cells.beach.xyz, (1.0f - smoothstep(unit, unit + soft, far)) * 0.8f);
-    }
-    float lower = to_coast(coast, coast_sampler, uv + float2(0.0f, cells.coast.w * 3.8f * unit) / cells.size_.xy);
-    float foot = min(here, lower);
-    c = mix(c, cells.shallow.xyz, (1.0f - smoothstep(unit, 8.0f * unit, foot)) * 0.65f);
-    c = c * (1.0f - (1.0f - smoothstep(0.0f, 2.2f * unit + soft, foot)) * 0.23f);
-    float3 side = mix(cells.earth_near.xyz, cells.earth_far.xyz, clamp(far / max(far - lower, 0.1f), 0.0f, 1.0f));
-    c = mix(c, side, 1.0f - smoothstep(-soft, soft, lower));
-    float wave = (2.7f + sin(world.x * 0.17f + world.y * 0.11f + cells.coast.z * 0.65f) * 0.35f) * unit;
-    float foam = 1.0f - smoothstep(0.12f * unit, 0.27f * unit + soft * 0.65f, abs(foot - wave));
-    float broken = 0.6f + 0.4f * noise(cells, world / max(cells.grass.x * 0.16f, 0.1f) + cells.coast.z * 0.025f);
-    return mix(c, cells.foam.xyz, foam * broken * 0.94f);
-}
-
-inline __attribute__((always_inline)) float3 to_display(float3 light) {
-    float3 c = max(light, float3(0.0f));
-    return mix(c * 12.92f, 1.055f * powr(c, float3(1.0f / 2.4f)) - 0.055f, step(float3(0.0031308f), c));
-}
 #endif
 )");
 
@@ -1771,10 +1304,6 @@ struct Found {
     float line;
 };
 
-inline __attribute__((always_inline)) bool outside(float2 uv) {
-    return (min(uv.x, uv.y) < 0.0f) || (max(uv.x, uv.y) > 1.0f);
-}
-
 inline __attribute__((always_inline)) float3 from_srgb(float3 display) {
     float3 c = max(display, float3(0.0f));
     float3 low = c / 12.92f;
@@ -2017,12 +1546,12 @@ fragment float4 fs_main(Corner corner [[stage_in]], constant Cells& cells [[buff
     if (cells.style.y < 0.5f) {
         found = found_near(cells, ids, at, pixel);
     } else {
-)"
-R"(        found = found_wide(cells, ids, at, pixel);
+        found = found_wide(cells, ids, at, pixel);
     }
     float id = id_of(found.cell);
     float3 c = found.cell.xyz;
-    if ((cells.grass.z > 0.5f) || (cells.coast.y > 0.5f)) {
+)"
+R"(    if ((cells.grass.z > 0.5f) || (cells.coast.y > 0.5f)) {
         if (cells.style.z > 0.5f) {
             c = to_light(c);
         }
@@ -2070,10 +1599,6 @@ struct Found {
     float4 cell;
     float line;
 };
-
-inline __attribute__((always_inline)) bool outside(float2 uv) {
-    return (min(uv.x, uv.y) < 0.0f) || (max(uv.x, uv.y) > 1.0f);
-}
 
 inline __attribute__((always_inline)) float4 shown(float4 c) {
     return c;
@@ -2302,8 +1827,7 @@ fragment float4 fs_main(Corner corner [[stage_in]], constant Cells& cells [[buff
     }
     Grass grass = Grass{float2(0.0f), 0.0f, 0.0f, float2(0.0f), 0.0f, 1.0f};
     if (cells.grass.z > 0.5f) {
-)"
-R"(        grass = grass_at(cells, world);
+        grass = grass_at(cells, world);
     }
     Found found = Found{float4(0.0f), 0.0f};
     if (cells.style.y < 0.5f) {
@@ -2312,7 +1836,8 @@ R"(        grass = grass_at(cells, world);
         found = found_wide(cells, ids, at, pixel);
     }
     float id = id_of(found.cell);
-    float3 c = found.cell.xyz;
+)"
+R"(    float3 c = found.cell.xyz;
     if ((cells.grass.z > 0.5f) || (cells.coast.y > 0.5f)) {
         if (cells.style.z > 0.5f) {
             c = to_light(c);
