@@ -3,6 +3,8 @@
   "id": "fledge-apps",
   "owner": "engine",
   "changed_paths": [
+    "apps/editor/core/PictureStoneOps.cpp",
+    "apps/editor/core/PlanetOps.cpp",
     "tools/nemibuild/TextureCompress.cpp",
     "tools/audiopack/AudioPack.h",
     "tools/audiopack/AudioPack.cpp",

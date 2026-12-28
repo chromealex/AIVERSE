@@ -1,5 +1,6 @@
 // Pictures of icons (apps/editor/fledge/Pictures.h). The recorded result is that of the C++ that the Fledge code took the place of:
 // it must not change with the platform.
+#include "apps/editor/fledge/Pictures.h"
 #include "tools/branding/BrandImage.h"
 #include "tools/branding/Icons.h"
 #include "tools/branding/ProjectIcon.h"
@@ -58,6 +59,12 @@ int main() {
     add(projectDocumentIcon(64, &logo).rgba);
     if (hash != 0x8095f3a9u) {
         std::printf("the icons differ: %08x\n", hash);
+        good = false;
+    }
+    // Another size: a mean, or the first pixel.
+    const std::vector<uint8_t> four = {10, 0, 0, 255, 20, 0, 0, 255, 30, 0, 0, 255, 41, 0, 0, 255};
+    if (nemi::fledge::averagedPicture({four, 2, 2}, 1, 1, true)[0] != 25 || nemi::fledge::averagedPicture({four, 2, 2}, 1, 1, false)[0] != 10) {
+        std::printf("another size is wrong\n");
         good = false;
     }
     // The curves of these come from the C library, so only what is far from their edge is the same everywhere.

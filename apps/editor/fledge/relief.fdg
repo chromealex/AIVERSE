@@ -285,6 +285,123 @@ fn globe_sculpt(g: Globe, points: Points, op: Brush, s: Spot) -> int {
 	return changed
 }
 
+// The same brush on a planet without fine heights: `at` in 1/16 metre, `points` as in globe_sculpt.
+fn coarse_sculpt(at: [i16], cells: int, points: Points, op: Brush, s: Spot) -> int {
+	let cell = 2.0*0.7853982/f32(cells)
+	let wide = max(s.radius, 0.5)*cell
+	let hits = _Hits { at: [], part: [] }
+	var target: f32 = 0.0
+	var sum: f32 = 0.0
+	for i in 0..len(points.first) {
+		if points.first[i]!=i { continue }
+		let far = _angle(points, i, s.x, s.y, s.z)
+		if far>wide { continue }
+		let t = 1.0-far/wide
+		push(hits.at, i)
+		push(hits.part, _soft(t))
+		target += f32(at[i])*t
+		sum += t
+	}
+	if len(hits.at)==0 { return -1 }
+	target = sum>0.0 ? target/sum : 0.0
+	let seed = (long(s.seed)&_LOW)*2246822519&_LOW
+	let part = min(max(s.strength, 0.0), 1.0)
+	let made: [int] = [] // apart, because smooth reads the neighbours as they were
+	for n in 0..len(hits.at) {
+		let i = hits.at[n]
+		let w = hits.part[n]
+		var h = f32(at[i])
+		match op {
+			Raise => h += s.strength*16.0*w
+			Lower => h -= s.strength*16.0*w
+			Noise => {
+				let a = long(int(points.way[3*i]*977.0))*73856093
+				let b = long(int(points.way[3*i+1]*977.0))*19349663
+				let c = long(int(points.way[3*i+2]*977.0))*83492791
+				let bits = (a^b^c)&_LOW^seed
+				h += s.strength*16.0*w*_signed(bits^bits>>13)
+			}
+			Level => h += (s.strength*16.0-h)*w
+			Flatten => h += (target-h)*w*part
+			Smooth => h += (_near(at, points, i, cell*1.5)-h)*w*part
+			Other => {}
+		}
+		push(made, _stored(h))
+	}
+	let fresh = array(len(at), _KEPT)
+	for n in 0..len(made) { fresh[hits.at[n]] = made[n] }
+	var changed = 0
+	for i in 0..len(at) {
+		let h = fresh[points.first[i]]
+		if h==_KEPT||h==int(at[i]) { continue }
+		at[i] = h
+		changed++
+	}
+	return changed
+}
+
+fn _angle(points: Points, i: int, x, y, z: f32) -> f32 {
+	let c = points.way[3*i]*x+points.way[3*i+1]*y+points.way[3*i+2]*z
+	return math.acosf(min(max(c, -1.0), 1.0))
+}
+
+// The mean of the heights no farther than an angle, over the edges of the faces too.
+fn _near(at: [i16], points: Points, of: int, wide: f32) -> f32 {
+	var sum: f32 = 0.0
+	var count: f32 = 0.0
+	for i in 0..len(points.first) {
+		if points.first[i]!=i { continue }
+		if _angle(points, i, points.way[3*of], points.way[3*of+1], points.way[3*of+2])>wide { continue }
+		sum += f32(at[i])
+		count += 1.0
+	}
+	return count>0.0 ? sum/count : f32(at[of])
+}
+
+// The direction of a place on a face, in cells from its corner. The faces look along +x, -x, +y, -y, +z and -z.
+fn face_way(face: int, a, b: f32, cells: int) -> vec3 {
+	return _face_way(face, _bent(a, cells), _bent(b, cells))
+}
+
+fn _bent(a: f32, cells: int) -> f32 = math.tanf((2.0*a/f32(cells)-1.0)*0.7853982)
+
+fn _face_way(face: int, s, t: f32) -> vec3 {
+	let v: vec3 = match face {
+		0 => vec3(1.0, -t, -s)
+		1 => vec3(-1.0, -t, s)
+		2 => vec3(s, 1.0, t)
+		3 => vec3(s, -1.0, -t)
+		4 => vec3(s, -t, 1.0)
+		_ => vec3(-s, -t, -1.0)
+	}
+	let by: f32 = 1.0/length(v)
+	return v*by
+}
+
+// The cells of a planet with their middle under the brush, face after face and row after row.
+fn covered(cells: int, x, y, z, radius: f32) -> [int] {
+	let wide = max(radius, 0.5)*2.0*0.7853982/f32(cells)
+	let bent = map(range(0, cells), i => _bent(f32(i)+0.5, cells))
+	let to = vec3(x, y, z)
+	let out: [int] = []
+	for face in 0..6 {
+		for j in 0..cells {
+			for i in 0..cells {
+				let c: f32 = dot(_face_way(face, bent[i], bent[j]), to)
+				if math.acosf(min(max(c, -1.0), 1.0))<=wide { push(out, (face*cells+j)*cells+i) }
+			}
+		}
+	}
+	return out
+}
+
+test "a brush covers cells over the edge of a face" {
+	let edge = face_way(2, 4.0, 2.0, 4)
+	let under = covered(4, edge.x, edge.y, edge.z, 1.0)
+	assert len(filter(under, c => c/16==0))==len(filter(under, c => c/16==2))
+	assert len(under)>0
+}
+
 test "a brush leaves what is outside of it" {
 	let c = Corners { w: 8, h: 8, at: array(81, 0) }
 	let r = sculpt(c, Raise, Dab { x: 4.0, z: 4.0, radius: 2.0, strength: 1.0, seed: 1 })

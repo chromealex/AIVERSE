@@ -41,6 +41,10 @@ void maskPicture(Canvas to, PictureMask shape, float radius);
 void drawPicture(Canvas to, Pixels from, const TurnedPicture& place);
 void drawLetters(Canvas to, int x, int y, std::string_view text, Paint paint, int scale);
 
+// Another size: the mean of the pixels under each new one, or with `mean` false only the first of them.
+std::vector<uint8_t> averagedPicture(Pixels from, int w, int h, bool mean);
+void turnGreenDown(Canvas normals); // a normal map with green up the rows becomes one with green down
+
 // Square pictures of size x size (icon_art.fdg).
 std::vector<uint8_t> markPicture(int size);       // the dark mark with the orange diamond on white
 std::vector<uint8_t> pagePicture(int size);       // paper with a folded corner and an orange band

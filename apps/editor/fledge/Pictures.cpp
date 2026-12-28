@@ -66,6 +66,16 @@ void drawLetters(Canvas to, int x, int y, std::string_view text, Paint paint, in
     nemi_editor_fdg_picture_letters(items(to.px), to.w, to.h, x, y, given(text), value(paint), scale);
 }
 
+std::vector<uint8_t> averagedPicture(Pixels from, int w, int h, bool mean) {
+    const EditorMemory memory;
+    return copiedAs<uint8_t>(nemi_editor_fdg_picture_averaged(items(from.px), from.w, from.h, w, h, mean));
+}
+
+void turnGreenDown(Canvas normals) {
+    const EditorMemory memory;
+    nemi_editor_fdg_picture_green_down(items(normals.px), normals.w, normals.h);
+}
+
 std::vector<uint8_t> markPicture(int size) {
     const EditorMemory memory;
     return copiedAs<uint8_t>(nemi_editor_fdg_icon_mark(size));

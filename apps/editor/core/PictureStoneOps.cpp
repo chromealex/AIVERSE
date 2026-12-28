@@ -1,5 +1,6 @@
 #include "PictureStoneOps.h"
 #include "ReplayProject.h"
+#include "apps/editor/fledge/Pictures.h"
 #include "engine/render/MacroNormal.h"
 #include "engine/render/Model.h"
 #include "engine/render/PictureStones.h"
@@ -26,39 +27,7 @@ render::Image picture(Workspace& ws, const std::string& path) {
     return image;
 }
 
-// Box average to w x h, never larger than the source in either direction.
-std::vector<uint8_t> resized(const render::Image& from, int w, int h) {
-    std::vector<uint8_t> out(size_t(w) * size_t(h) * 4);
-    for (int y = 0; y < h; ++y) {
-        const int y0 = int(int64_t(y) * from.height / h), y1 = std::max(y0 + 1, int(int64_t(y + 1) * from.height / h));
-        for (int x = 0; x < w; ++x) {
-            const int x0 = int(int64_t(x) * from.width / w), x1 = std::max(x0 + 1, int(int64_t(x + 1) * from.width / w));
-            uint32_t sum[4]{};
-            for (int j = y0; j < y1; ++j)
-                for (int i = x0; i < x1; ++i)
-                    for (size_t c = 0; c < 4; ++c) sum[c] += from.rgba[(size_t(j) * size_t(from.width) + size_t(i)) * 4 + c];
-            const uint32_t n = uint32_t((y1 - y0) * (x1 - x0));
-            for (size_t c = 0; c < 4; ++c) out[(size_t(y) * size_t(w) + size_t(x)) * 4 + c] = uint8_t((sum[c] + n / 2) / n);
-        }
-    }
-    return out;
-}
-
-// Normal maps come with green up or green down. Only one of the two is the slope of a surface: its curl is smaller.
-void greenAlongRows(std::vector<uint8_t>& normal, int w, int h) {
-    const auto slope = [&](int x, int y, size_t c) {
-        const size_t i = (size_t((y + h) % h) * size_t(w) + size_t((x + w) % w)) * 4;
-        return (double(normal[i + c]) - 127.5) / std::max(double(normal[i + 2]) - 127.5, 6.);
-    };
-    double same = 0, flipped = 0;
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const double a = (slope(x, y + 1, 0) - slope(x, y - 1, 0)) * h, b = (slope(x + 1, y, 1) - slope(x - 1, y, 1)) * w;
-            same += (a - b) * (a - b);
-            flipped += (a + b) * (a + b);
-        }
-    if (flipped < same) for (size_t i = 1; i < normal.size(); i += 4) normal[i] = uint8_t(255 - normal[i]);
-}
+fledge::Pixels pixelsOf(const render::Image& image) { return {image.rgba, image.width, image.height}; }
 
 } // namespace
 
@@ -91,15 +60,15 @@ Json pictureStones(Workspace& ws, const Json& terrain, const Json& p) {
     if (!high.empty()) {
         const render::Image map = picture(ws, high);
         w = std::min(map.width, 1024); h = std::min(map.height, 1024);
-        const auto px = resized(map, w, h);
+        const auto px = fledge::averagedPicture(pixelsOf(map), w, h, true);
         heights.resize(size_t(w) * size_t(h));
         for (size_t i = 0; i < heights.size(); ++i) heights[i] = float(px[i * 4]) / 255;
         search.depth = size("depth", search.depth, .0005f, 1.f);
     } else if (!normal.empty()) {
         const render::Image map = picture(ws, normal);
         w = std::min(map.width, int(render::macro::maxNormalTileSide)); h = std::min(map.height, int(render::macro::maxNormalTileSide));
-        auto px = resized(map, w, h);
-        greenAlongRows(px, w, h);
+        auto px = fledge::averagedPicture(pixelsOf(map), w, h, true);
+        fledge::turnGreenDown({px, w, h});
         render::macro::NormalTileInput in;
         in.width = uint32_t(w); in.height = uint32_t(h);
         in.normalRgba = px;
@@ -115,14 +84,8 @@ Json pictureStones(Workspace& ws, const Json& terrain, const Json& p) {
     // Fewer than five pixels across is no shape.
     search.minSize = std::max(search.minSize, 5.f / float(std::min(w, h)));
 
-    std::vector<uint8_t> small;
-    if (color.width >= w && color.height >= h) small = resized(color, w, h);
-    else {                                      // a colour map smaller than the heights: nearest
-        small.resize(size_t(w) * size_t(h) * 4);
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x)
-                std::copy_n(&color.rgba[(size_t(y * color.height / h) * size_t(color.width) + size_t(x * color.width / w)) * 4], 4, &small[(size_t(y) * size_t(w) + size_t(x)) * 4]);
-    }
+    // a colour map smaller than the heights: nearest
+    const auto small = fledge::averagedPicture(pixelsOf(color), w, h, color.width >= w && color.height >= h);
     const auto stones = render::findPictureStones(uint32_t(w), uint32_t(h), heights, small, search);
 
     Json r = Json::object();

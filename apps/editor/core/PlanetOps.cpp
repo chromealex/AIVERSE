@@ -1,7 +1,7 @@
 #include "PlanetOps.h"
 #include "PlanetForestDocument.h"
+#include "apps/editor/fledge/Relief.h"
 #include <algorithm>
-#include <cmath>
 #include <functional>
 #include <map>
 #include <stdexcept>
@@ -13,7 +13,6 @@ namespace nemi::editor {
 using render::float3;
 
 namespace {
-constexpr float kQuarterPi = 0.785398163f;
 Json okJson(const std::string& s) { Json r = Json::object(); r.set("ok", Json::fromBool(true)); r.set("summary", Json::string(s)); return r; }
 
 // Per face size: float corner directions (RtsSphere, duplicates identical) and duplicate lists.
@@ -42,8 +41,6 @@ const CornerCache& cornersOf(int N) {
     return cache.emplace(N, std::move(c)).first->second;
 }
 
-// rows of faces[f][key], padded to N x N with `fill`
-float angleOf(float3 a, float3 b) { return std::acos(std::clamp(dot(a, b), -1.0f, 1.0f)); }
 float3 readDir(const Json& p, int N) {
     if (p["dir"].isArray() && p["dir"].size() >= 3) return render::normalize({float(p["dir"][0].toDouble()), float(p["dir"][1].toDouble()), float(p["dir"][2].toDouble())});
     if (!p.has("face") || !p.has("x") || !p.has("y")) throw std::runtime_error("planet brush: give face + x + y (cells on that face) or dir [x, y, z]");
@@ -67,74 +64,21 @@ DocBody* planetBody(MapDoc& doc, const std::string& id, std::string* err) {
 }
 
 float3 planetDir(int face, float a, float b, int N) {
-    const spatial::SphereFace& F = spatial::kSphereFaces[std::clamp(face, 0, 5)];
-    const float s = std::tan((2.0f * a / float(N) - 1.0f) * kQuarterPi), t = std::tan((2.0f * b / float(N) - 1.0f) * kQuarterPi);
-    auto f3 = [](spatial::IVec3 v) { return float3{float(v.x), float(v.y), float(v.z)}; };
-    return render::normalize(f3(F.n) + f3(F.u) * s + f3(F.v) * t);
+    const auto way = fledge::faceWay(std::clamp(face, 0, 5), a, b, N);
+    return {way.x, way.y, way.z};
 }
 
 int planetSculpt(MapDoc& doc, const std::string& id, Sculpt op, float3 dir, float radius, float strength, uint32_t seed) {
     DocBody* body = planetBody(doc, id);
     if (!body) return 0;
-    const int N = body->faceSize;
-    const CornerCache& cc = cornersOf(N);
+    const CornerCache& cc = cornersOf(body->faceSize);
     std::vector<int16_t>& items = body->corners;
     items.resize(cc.dirs.size(), 0);
     const std::vector<int16_t> before = body->detailScale > 0 ? items : std::vector<int16_t>{};
-    const float cellAngle = 2.0f * kQuarterPi / float(N);   // ~ one cell at the face centre
-    const float ang = std::max(radius, 0.5f) * cellAngle;
     dir = render::normalize(dir);
-    std::vector<std::pair<int, float>> hit;   // affected canonical corners with weights
-    float target = 0, wsum = 0;
-    for (size_t k = 0; k < cc.dirs.size(); ++k) {
-        if (cc.canon[k] != int(k)) continue;
-        const float a = angleOf(cc.dirs[k], dir);
-        if (a > ang) continue;
-        const float t = 1 - a / ang;
-        hit.push_back({int(k), t * t * (3 - 2 * t)});
-        target += float(items[k]) * t; wsum += t;
-    }
-    if (hit.empty()) return 0;
-    target = wsum > 0 ? target / wsum : 0;
-    std::vector<float> smooth;   // smooth: mean of the corners within ~1.5 cells (3D, seam-free)
-    if (op == Sculpt::Smooth) {
-        smooth.resize(hit.size());
-        const float nb = cellAngle * 1.5f;
-        for (size_t h = 0; h < hit.size(); ++h) {
-            float sm = 0, n = 0;
-            const float3 d0 = cc.dirs[size_t(hit[h].first)];
-            for (size_t k = 0; k < cc.dirs.size(); ++k)
-                if (cc.canon[k] == int(k) && angleOf(cc.dirs[k], d0) <= nb) { sm += float(items[k]); n += 1; }
-            smooth[h] = n > 0 ? sm / n : float(items[size_t(hit[h].first)]);
-        }
-    }
-    std::map<int, int16_t> out;
-    for (size_t h = 0; h < hit.size(); ++h) {
-        const auto [k, w] = hit[h];
-        float v = float(items[size_t(k)]);
-        const float3 d = cc.dirs[size_t(k)];
-        switch (op) {
-            case Sculpt::Raise: v += strength * 16.0f * w; break;
-            case Sculpt::Lower: v -= strength * 16.0f * w; break;
-            case Sculpt::Noise: {
-                const uint32_t hsh = uint32_t(int(d.x * 977.0f) * 73856093 ^ int(d.y * 977.0f) * 19349663 ^ int(d.z * 977.0f) * 83492791) ^ (seed * 2246822519u);
-                v += strength * 16.0f * w * (float((hsh ^ (hsh >> 13)) & 0xffff) / 65535.0f * 2.0f - 1.0f);
-                break;
-            }
-            case Sculpt::Set: v += (strength * 16.0f - v) * w; break;
-            case Sculpt::Flatten: v += (target - v) * w * std::clamp(strength, 0.0f, 1.0f); break;
-            case Sculpt::Smooth: v += (smooth[h] - v) * w * std::clamp(strength, 0.0f, 1.0f); break;
-            default: break;   // erode / stamp: detail resolution only (TerrainDetailOps.cpp)
-        }
-        out[k] = int16_t(std::clamp(std::lround(v), -32768l, 32767l));
-    }
-    int changed = 0;
-    for (size_t k = 0; k < cc.dirs.size(); ++k) { // every duplicate of a changed canonical corner (seams equal)
-        auto it = out.find(cc.canon[k]);
-        if (it == out.end()) continue;
-        if (items[k] != it->second) ++changed;
-        items[k] = it->second;
-    }
+    const int changed = fledge::sculptPlanet(items, body->faceSize, {&cc.dirs[0].x, cc.dirs.size() * 3}, cc.canon, brushOf(op),
+                                             {dir.x, dir.y, dir.z, radius, strength, 0, seed});
+    if (changed < 0) return 0;
     if (!before.empty() && changed) planetDetailFollowCorners(*body, before);
     doc.touched();
     return changed;
@@ -144,13 +88,10 @@ static int paintCells(MapDoc& doc, const std::string& id, float3 dir, float radi
     DocBody* body = planetBody(doc, id);
     if (!body) return 0;
     const int N = body->faceSize;
-    const float ang = std::max(radius, 0.5f) * 2.0f * kQuarterPi / float(N);
     dir = render::normalize(dir);
     int changed = 0;
-    for (int f = 0; f < 6; ++f)
-        for (int y = 0; y < N; ++y)
-            for (int x = 0; x < N; ++x)
-                if (angleOf(planetDir(f, float(x) + 0.5f, float(y) + 0.5f, N), dir) <= ang && set(*body, f, x, y)) ++changed;
+    for (const int cell : fledge::cellsUnder(N, {dir.x, dir.y, dir.z}, radius))
+        if (set(*body, cell / (N * N), cell % N, cell / N % N)) ++changed;
     if (changed) doc.touched();
     return changed;
 }

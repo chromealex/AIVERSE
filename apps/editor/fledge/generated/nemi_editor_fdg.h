@@ -540,6 +540,13 @@ fl_arr_u8 nemi_editor_fdg_file_halved(fl_arr_u8 px, int32_t w, int32_t h);
 fl_arr_int nemi_editor_fdg_file_astc(fl_arr_u8 bytes);
 /* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
 fl_arr_u8 nemi_editor_fdg_file_astc_ktx2(int32_t block, bool srgb, int32_t w, int32_t h, fl_arr_long sizes);
+int32_t nemi_editor_fdg_planet_sculpt(fl_arr_i16 at, int32_t cells, fl_arr_f32 way, fl_arr_int first, int32_t brush, Spot spot);
+vec3 nemi_editor_fdg_planet_way(int32_t face, float a, float b, int32_t cells);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_int nemi_editor_fdg_planet_covered(int32_t cells, float x, float y, float z, float radius);
+/* the result lives until the call after next on this thread: copy it, or call nemi_editor_fdg_keep() to keep it until nemi_editor_fdg_thread_end() */
+fl_arr_u8 nemi_editor_fdg_picture_averaged(fl_arr_u8 px, int32_t w, int32_t h, int32_t to_w, int32_t to_h, bool mean);
+void nemi_editor_fdg_picture_green_down(fl_arr_u8 px, int32_t w, int32_t h);
 
 #ifdef __cplusplus
 }

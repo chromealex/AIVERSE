@@ -31,4 +31,21 @@ int sculptGlobe(const Globe& globe, std::span<const float> ways, std::span<const
                                         int32_t(brush), value(spot));
 }
 
+int sculptPlanet(std::span<int16_t> corners, int cells, std::span<const float> ways, std::span<const int32_t> first, Brush brush,
+                 const GlobeSpot& spot) {
+    const EditorMemory memory;
+    return nemi_editor_fdg_planet_sculpt(items(corners), cells, items(ways), items(first), int32_t(brush), value(spot));
+}
+
+Way faceWay(int face, float a, float b, int cells) {
+    const EditorMemory memory;
+    const auto way = nemi_editor_fdg_planet_way(face, a, b, cells);
+    return {way.x, way.y, way.z};
+}
+
+std::vector<int32_t> cellsUnder(int cells, const Way& to, float radius) {
+    const EditorMemory memory;
+    return copiedAs<int32_t>(nemi_editor_fdg_planet_covered(cells, to.x, to.y, to.z, radius));
+}
+
 } // namespace nemi::fledge

@@ -464,3 +464,24 @@ fn _layer(w, h: int, at: [u8]) -> layers.Layer {
 @export(nemi_editor_fdg_file_astc_ktx2) fn file_astc_ktx2(block: int, srgb: bool, w, h: int, sizes: [long]) -> [u8] {
 	return game_files.astc_ktx2(block, srgb, w, h, sizes)
 }
+
+// Brushes on a planet (Relief.h) and pictures of ground (Pictures.h).
+@export(nemi_editor_fdg_planet_sculpt) fn planet_sculpt(at: [i16], cells: int, way: [f32], first: [int], brush: int, spot: relief.Spot) -> int {
+	return relief.coarse_sculpt(at, cells, relief.Points { way: way, first: first }, relief.brush(brush), spot)
+}
+
+@export(nemi_editor_fdg_planet_way) fn planet_way(face: int, a, b: f32, cells: int) -> vec3 {
+	return relief.face_way(face, a, b, cells)
+}
+
+@export(nemi_editor_fdg_planet_covered) fn planet_covered(cells: int, x, y, z, radius: f32) -> [int] {
+	return relief.covered(cells, x, y, z, radius)
+}
+
+@export(nemi_editor_fdg_picture_averaged) fn picture_averaged(px: [u8], w, h, to_w, to_h: int, mean: bool) -> [u8] {
+	return pictures.averaged(pictures.Picture { w: w, h: h, px: px }, to_w, to_h, mean)
+}
+
+@export(nemi_editor_fdg_picture_green_down) fn picture_green_down(px: [u8], w, h: int) {
+	pictures.green_down(pictures.Picture { w: w, h: h, px: px })
+}

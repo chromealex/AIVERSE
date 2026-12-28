@@ -33,5 +33,19 @@ int main() {
     corners[0] = 16;
     fledge::followCorners({1, 2, fine, corners}, before);
     NEMI_TEST_CHECK(fine[0] == 256 && fine[1] == 128 && fine[4] == 64 && fine[8] == 0);
+
+    // A planet of one cell on each face: a brush at the corner shared by three faces moves its three copies alike.
+    const float ways[] = {1, 1, 1, 1, 1, 1, -1, 1, 1};
+    const int32_t first[] = {0, 0, 2};
+    int16_t heights[] = {0, 0, 5};
+    const fledge::GlobeSpot spot{.57735026f, .57735026f, .57735026f, 1, 2, 0, 1};
+    std::vector<float> unit;
+    for (const float x : ways) unit.push_back(x * .57735026f);
+    NEMI_TEST_CHECK(fledge::sculptPlanet(heights, 4, unit, first, fledge::Brush::Raise, spot) == 2);
+    NEMI_TEST_CHECK(heights[0] == 32 && heights[1] == 32 && heights[2] == 5);
+    const auto way = fledge::faceWay(3, 2, 2, 4);
+    NEMI_TEST_CHECK(way.x == 0 && way.y == -1 && way.z == 0);
+    const auto cells = fledge::cellsUnder(4, way, 1);
+    NEMI_TEST_CHECK(cells == (std::vector<int32_t>{53, 54, 57, 58}));   // the four in the middle of the lower face
     std::puts("relief: ok");
 }

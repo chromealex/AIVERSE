@@ -40,4 +40,16 @@ struct GlobeSpot {
 // many heights changed, -1 when none is under the brush; the corners follow.
 int sculptGlobe(const Globe& globe, std::span<const float> ways, std::span<const int32_t> first, Brush brush, const GlobeSpot& spot);
 
+// The same brush on a planet without fine heights: `corners` in 1/16 metre, with the directions of the corners.
+int sculptPlanet(std::span<int16_t> corners, int cells, std::span<const float> ways, std::span<const int32_t> first, Brush brush,
+                 const GlobeSpot& spot);
+
+struct Way {
+    float x, y, z;
+};
+// The direction of a place on a face (0 to 5), in cells from its corner.
+Way faceWay(int face, float a, float b, int cells);
+// The cells with their middle under a brush: (face * cells + y) * cells + x, rising. `to` has length 1, `radius` counts cells.
+std::vector<int32_t> cellsUnder(int cells, const Way& to, float radius);
+
 } // namespace nemi::fledge
