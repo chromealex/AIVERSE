@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "id": "fledge-sim",
+  "owner": "engine",
+  "changed_paths": [
+    "demos/melting/Bench.cpp",
+    "docs/agent-handoffs/fledge-sim-matter.md",
+    "docs/agents/feature-policy.json",
+    "docs/features/deformable-matter.json",
+    "docs/features/fledge-sim.json",
+    "docs/features/heat-phase-change.json",
+    "docs/fledge/sim.md",
+    "docs/simd.md",
+    "docs/soft-ground.md",
+    "engine/core/simd/Float32Kernels.inl",
+    "engine/fledge/exports/sim.fdg",
+    "engine/fledge/generated/nemi_fdg.c",
+    "engine/fledge/generated/nemi_fdg.h",
+    "engine/fledge/heat.fdg",
+    "engine/fledge/soft_body.fdg",
+    "engine/fledge/soft_ground.fdg",
+    "engine/render/HeatSurface.h",
+    "engine/world/ground/GpuGround.h",
+    "engine/world/ground/SoftBody.cpp",
+    "engine/world/ground/SoftBody.h",
+    "engine/world/ground/SoftGround.cpp",
+    "engine/world/ground/SoftGround.h",
+    "engine/world/heat/HeatField.cpp",
+    "engine/world/heat/HeatField.h",
+    "platform/cmake/fledge/sim.cmake",
+    "tests/fledge/heat.cpp",
+    "tests/fledge/soft_ground.cpp",
+    "tests/ground/soft_ground.cpp",
+    "tests/heat/heat_field.cpp",
+    "tests/render/compute_gpu_ground_fixture.h",
+    "tests/render/compute_gpu_heat_fixture.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Heat with phases, soft ground and soft bodies in Fledge (engine/fledge/heat.fdg, soft_ground.fdg, soft_body.fdg) behind the same classes; the C++ and its SIMD kernels are removed.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Components and systems are unchanged. The GPU twins of heat and of the slopes of the ground stay and are compared with the Fledge code. Exemptions: soft_body.fdg, with reasons there. docs/fledge/sim.md.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "HeatField without SimdBackend, with temperatures(); GroundField without SimdBackend and groundSlide.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "No new skill, the use is the same.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with other code behind them; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with other code behind them; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with other code behind them; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "The layouts of saved fields and bodies did not change; compared byte for byte.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with other code behind them; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "docs/fledge/sim.md: against the SSE2 code 0.9 to 1.3 of the time, against AVX2 up to 2.4.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux x64 with GCC. MSVC, macOS, iOS, Android and WebAssembly: NOT RUN.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "None new.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "No window or GPU.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with other code behind them; nothing to edit, call or show changes.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "tests/fledge/heat.cpp and soft_ground.cpp hold digests of the C++; heat_field, soft_ground, soft_body, heat_map, ground_map stay.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "docs/agent-handoffs/fledge-sim-matter.md",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "docs/fledge/sim.md, docs/simd.md, docs/soft-ground.md.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not applicable: the same functions as before with other code behind them; nothing to edit, call or show changes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
