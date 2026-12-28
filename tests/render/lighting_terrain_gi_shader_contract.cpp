@@ -1,22 +1,19 @@
-#include "engine/view/game/GameTerrainShaders.h"
+#include "engine/view/game/GameTerrainProgram.h"
 #include "tests/AlwaysCheck.h"
 #include <string>
 
-using namespace nemi::game::shaders;
 int main() {
-    // Textual shader ABI check; native GLSL/MSL compilation is a separate gate.
-    const std::string glsl=kTerrainFS, metal=kTerrainMSL;
-    NEMI_TEST_CHECK(glsl.find("uniform highp sampler2D tex21;")!=std::string::npos);
-    NEMI_TEST_CHECK(glsl.find("uniform highp sampler2D tex8;")!=std::string::npos);
-    NEMI_TEST_CHECK(glsl.find("DYNAMIC_GI_TERRAIN_COMPACT")!=std::string::npos);
-    NEMI_TEST_CHECK(glsl.find("dynamicGiAt(v_wpos,n)")!=std::string::npos);
-    NEMI_TEST_CHECK(glsl.find("layout(std140) uniform U6")!=std::string::npos);
-    NEMI_TEST_CHECK(metal.find("struct GiDynamicU")!=std::string::npos);
-    NEMI_TEST_CHECK(metal.find("constant GiDynamicU& dgi [[buffer(7)]]")!=std::string::npos);
-    NEMI_TEST_CHECK(metal.find("texture2d<float> tex21 [[texture(21)]]")!=std::string::npos);
-    NEMI_TEST_CHECK(metal.find("dynamicGiAt(tex21,dgi,in.wpos,n)")!=std::string::npos);
-    // Every existing terrain tier still contains normal, splat, baked and
-    // shadow code. Dynamic GI is gated by DYNAMIC_GI_TERRAIN only.
-    NEMI_TEST_CHECK(glsl.find("#if defined(DYNAMIC_GI_TERRAIN)")!=std::string::npos);
-    NEMI_TEST_CHECK(metal.find("#if defined(DYNAMIC_GI_TERRAIN)")!=std::string::npos);
+    // Where the engine binds the boxes of probes; the compilation of GLSL and MSL is a separate gate.
+    const auto has=[](const std::string& text,const char* what){return text.find(what)!=std::string::npos;};
+    for(int tier=0;tier<3;++tier)for(bool detail:{false,true}) {
+        const auto on=nemi::game::terrainProgram({.tier=tier,.detail=detail,.bounce=true}),off=nemi::game::terrainProgram({.tier=tier,.detail=detail});
+        NEMI_TEST_CHECK(has(on.fragment,"uniform highp sampler2D tex21;")&&has(on.fragment,"uniform U6"));
+        NEMI_TEST_CHECK(has(on.metal,"[[buffer(7)]]")&&has(on.metal,"[[texture(21)]]"));
+        NEMI_TEST_CHECK(!has(off.fragment,"tex21")&&!has(off.metal,"[[texture(21)]]"));
+        // Each has the light made before and the shadows of hills.
+        for(const auto* one:{&on,&off})NEMI_TEST_CHECK(has(one->fragment,"tex18")&&has(one->fragment,"tex19")&&has(one->fragment,"tex20"));
+    }
+    const auto compact=nemi::game::terrainProgram({.bounce=true,.compact=true});
+    NEMI_TEST_CHECK(has(compact.fragment,"uniform highp sampler2D tex8;")&&has(compact.fragment,"uniform U6"));
+    for(const char* unit:{"tex16","tex17","tex18","tex19","tex20","tex21"})NEMI_TEST_CHECK(!has(compact.fragment,unit)); // WebGL has 16
 }

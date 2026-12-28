@@ -1,0 +1,97 @@
+// Behind the planets: stars and the glow of the sun (`sky`), and the air around a planet, a sphere that adds light where the way of the
+// view is long in it (`air`).
+// shaders.py: program sky = sky_vertex sky_fragment
+// shaders.py: program air = air_vertex air_fragment
+
+use colour
+use scene
+
+struct Sky {
+	from_clip: mat4
+	eye: vec4 // w: how many stars
+	sun: vec4 // the way to it, how small its glow is
+	sun_colour: vec4 // w: how strong
+}
+
+struct SkyCorner {
+	@builtin(position) position: vec4
+	@location(0) at: vec2
+}
+
+@vertex
+fn sky_vertex(@builtin(vertex_index) index: u32) -> SkyCorner {
+	let at = vec2(float((index<<u32(1))&u32(2)), float(index&u32(2)))*2.0-1.0
+	return SkyCorner { position: vec4(at, 0.9999, 1.0), at: at }
+}
+
+fn random(p: vec3) -> float {
+	let q = fract(p*0.3183099+0.1)*17.0
+	return fract(q.x*q.y*q.z*(q.x+q.y+q.z))
+}
+
+fn stars(way: vec3, scale: float, share: float) -> vec3 {
+	let q = way*scale
+	let cell = floor(q)
+	if random(cell)>share { return vec3(0.0) }
+	let star = cell+0.5+(vec3(random(cell+1.7), random(cell+3.1), random(cell+5.3))-0.5)*0.7
+	let bright = (1.0-smoothstep(0.0, 0.12, length(q-star)))*(0.4+0.6*random(cell+9.0))
+	return mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.85, 0.7), random(cell+11.0))*bright
+}
+
+@fragment
+fn sky_fragment(corner: SkyCorner, sky: Sky) -> vec4 {
+	let near = sky.from_clip*vec4(corner.at, -1.0, 1.0)
+	let far = sky.from_clip*vec4(corner.at, 1.0, 1.0)
+	let way = normalize(far.xyz/far.w-near.xyz/near.w)
+	var c = vec3(0.004, 0.006, 0.014)+vec3(0.02, 0.018, 0.03)*pow(1.0-abs(way.y), 6.0)
+	c += stars(way, 90.0, 0.08*sky.eye.w)
+	c += stars(way, 180.0, 0.05*sky.eye.w)*0.7
+	let g = max(dot(way, normalize(sky.sun.xyz)), 0.0)
+	c += sky.sun_colour.rgb*sky.sun_colour.w*(pow(g, sky.sun.w)*0.6+pow(g, sky.sun.w*12.0)*2.0)
+	return vec4(colour.encode(colour.tone(c, false)), 1.0)
+}
+
+struct Air {
+	model: mat4 // a sphere of 1 metre to its place
+	body: vec4 // middle and radius of the planet
+	shell: vec4 // radius of the air, how strong
+	colour: vec4
+	sun: vec4 // the way to it
+}
+
+struct AirCorner {
+	@builtin(position) position: vec4
+	@location(0) place: vec3
+}
+
+@vertex
+fn air_vertex(@location(0) at: vec3, air: Air, frame: scene.Frame) -> AirCorner {
+	let place = air.model*vec4(at, 1.0)
+	return AirCorner { position: frame.view_projection*place, place: place.xyz }
+}
+
+@fragment
+fn air_fragment(corner: AirCorner, air: Air, frame: scene.Frame) -> vec4 {
+	let way = normalize(corner.place-frame.eye.xyz)
+	let from = frame.eye.xyz-air.body.xyz
+	let outer = air.shell.x
+	let inner = air.body.w
+	let b = dot(from, way)
+	let inside = b*b-(dot(from, from)-outer*outer)
+	if inside<=0.0 { discard() }
+	let half = sqrt(max(inside, 0.0))
+	let first = max(-b-half, 0.0)
+	var last = -b+half
+	let hits = b*b-(dot(from, from)-inner*inner)
+	if hits>0.0 { // the ground hides the other side
+		let ground = -b-sqrt(hits)
+		if ground>0.0 { last = min(last, ground) }
+	}
+	let long = max(last-first, 0.0)/(2.0*sqrt(max(outer*outer-inner*inner, 0.0001))) // up to about 1 along the edge
+	let up = normalize(from+way*(0.5*(first+last)))
+	let sun = normalize(air.sun.xyz)
+	let lit = smoothstep(-0.35, 0.25, dot(up, sun))
+	let toward = pow(max(dot(way, sun), 0.0), 6.0)
+	let k = clamp(long, 0.0, 1.0)
+	return vec4(air.colour.rgb*(k*k*1.4+k*0.25)*lit*air.shell.y+vec3(1.0, 0.75, 0.5)*toward*k*lit*0.5*air.shell.y, 1.0)
+}

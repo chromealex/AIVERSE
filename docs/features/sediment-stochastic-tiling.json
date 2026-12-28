@@ -16,7 +16,7 @@
     "engine/view/game/GameTerrainLook.cpp",
     "engine/view/game/GameTerrainRender.cpp",
     "engine/view/game/GameTerrainRender.h",
-    "engine/view/game/GameTerrainShaders.h",
+    "engine/render/shaders/terrain.fdg",
     "engine/world/TerrainControlMap.h",
     "skills/world/nemi-terrain/SKILL.md",
     "tests/render/TilePeriodMetric.h",

@@ -21,7 +21,7 @@
     "engine/render/NereidWaveShaders.h",
     "engine/view/game/GamePlanetRender.cpp",
     "engine/view/game/GamePlanetRender.h",
-    "engine/view/game/GamePlanetShaders.h",
+    "engine/render/shaders/planet.fdg",
     "engine/view/game/GamePlanetView.cpp",
     "engine/view/game/GameView.cpp",
     "engine/view/game/GameView.h",
@@ -46,7 +46,7 @@
       "evidence": [
         "engine/world/nereid/NereidSphereSwell.h",
         "engine/view/game/GamePlanetView.cpp",
-        "engine/view/game/GamePlanetShaders.h"
+        "engine/render/shaders/planet.fdg"
       ]
     },
     "architecture": {

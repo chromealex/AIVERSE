@@ -20,7 +20,8 @@
 #include "../../platform/Platform.h"
 #include "engine/nav/MapGrid.h"
 #include "engine/spatial/CubeSphere.h"
-#include "GamePlanetShaders.h"
+#include "engine/render/shaders/generated/planet.h"
+#include "engine/render/shaders/generated/planet_sky.h"
 #include "engine/render/BakedLighting.h"
 #include "engine/render/LightmapUv.h"
 #include "engine/render/RtScene.h"
@@ -965,11 +966,10 @@ gfx::PipelineHandle PlanetRenderer::terrainPipe(gfx::Device& dev, int tier, bool
         if (pipes_[tier][dt][ocean].valid()) return pipes_[tier][dt][ocean];
         if (shaderFailed_[tier][dt]) continue;
         if (!shaders_[tier][dt].valid()) {
-            std::string def = "#define PLANET_TIER " + std::to_string(tier) + "\n";
-            def += dt ? "#define PLANET_DETAIL 1\n" : "#define PLANET_DETAIL 0\n";
-            const std::string vs = def + shaders::kPlanetVS, fs = def + shaders::kPlanetFS, msl = def + shaders::kPlanetMSL;
+            namespace programs = render::planet;
+            const render::Program text = tier > 0 ? (dt ? programs::detail_textured() : programs::textured()) : dt ? programs::detail() : programs::plain();
             gfx::ShaderDesc sd;
-            sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
+            sd.glslVertex = text.vertex.c_str(); sd.glslFragment = text.fragment.c_str(); sd.msl = text.metal.c_str();
             sd.uniformSlots = 3; sd.textureSlots = 14; sd.label = dt ? "planet detail" : "planet";
             shaders_[tier][dt] = dev.createShader(sd);
             if (!shaders_[tier][dt].valid()) {
@@ -1003,10 +1003,9 @@ gfx::PipelineHandle PlanetRenderer::terrainAoReplayPipe(gfx::Device& dev,int tie
     const int dt=detail?1:0;
     auto& pipe=aoReplayPipes_[tier][dt];auto& shader=aoReplayShaders_[tier][dt];
     if(pipe.valid()||aoReplayFailed_[tier][dt])return pipe;
-    const std::string def="#define PLANET_AO_REPLAY 1\n#define PLANET_TIER "+std::to_string(tier)+
-        "\n#define PLANET_DETAIL "+std::to_string(dt)+"\n";
-    const auto vs=def+shaders::kPlanetVS,fs=def+shaders::kPlanetFS,msl=def+shaders::kPlanetMSL;
-    gfx::ShaderDesc sd{};sd.glslVertex=vs.c_str();sd.glslFragment=fs.c_str();sd.msl=msl.c_str();
+    namespace programs=render::planet;
+    const render::Program text=tier>0?(dt?programs::replay_detail_textured():programs::replay_textured()):dt?programs::replay_detail():programs::replay();
+    gfx::ShaderDesc sd{};sd.glslVertex=text.vertex.c_str();sd.glslFragment=text.fragment.c_str();sd.msl=text.metal.c_str();
     sd.uniformSlots=3;sd.textureSlots=14;sd.linearTarget=true;sd.label="planet exact AO diffuse";
     shader=dev.createShader(sd);
     if(shader.valid()){
@@ -1069,7 +1068,7 @@ bool PlanetRenderer::prepareHybridAoCoverage(uint32_t primitiveBudget,uint32_t t
 
 void PlanetRenderer::initSpace(gfx::Device& dev) {
     if (!skyShader_.valid()) {
-        gfx::ShaderDesc sd; sd.glslVertex = shaders::kSkyVS; sd.glslFragment = shaders::kSkyFS; sd.msl = shaders::kSkyMSL;
+        gfx::ShaderDesc sd; sd.glslVertex = render::planet_sky::sky::kVertex; sd.glslFragment = render::planet_sky::sky::kFragment; sd.msl = render::planet_sky::sky::kMetal;
         sd.uniformSlots = 1; sd.label = "planet sky";
         skyShader_ = dev.createShader(sd);
         if (skyShader_.valid()) {
@@ -1081,7 +1080,7 @@ void PlanetRenderer::initSpace(gfx::Device& dev) {
         } else std::fprintf(stderr, "[planet] sky shader: %s\n", dev.lastError().c_str());
     }
     if (!atmoShader_.valid()) {
-        gfx::ShaderDesc sd; sd.glslVertex = shaders::kAtmoVS; sd.glslFragment = shaders::kAtmoFS; sd.msl = shaders::kAtmoMSL;
+        gfx::ShaderDesc sd; sd.glslVertex = render::planet_sky::air::kVertex; sd.glslFragment = render::planet_sky::air::kFragment; sd.msl = render::planet_sky::air::kMetal;
         sd.uniformSlots = 2; sd.label = "planet atmosphere";
         atmoShader_ = dev.createShader(sd);
         if (atmoShader_.valid()) {

@@ -1,7 +1,7 @@
-#include "engine/gfx/MetalShaderSource.h"
 #include "GameFieldView.h"
 #include "GameView.h"
 #include "engine/nav/MapGrid.h"
+#include "engine/render/shaders/generated/value_field.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -14,115 +14,6 @@ using namespace render;
 namespace {
 // U0: viewProj; p0 (world w, world h, y offset, time); p1 (animate, speed, per player, cells); c[4] ramp colours
 // (rgb, alpha); stops (ramp positions 0..1); p2 (soft edge, brightness, additive, unused).
-const char* kFieldVS = R"(
-layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_p0; vec4 u_p1; vec4 u_c0; vec4 u_c1; vec4 u_c2; vec4 u_c3; vec4 u_stops; vec4 u_p2; };
-layout(location = 0) in vec3 a_pos;
-out vec3 v_wpos;
-void main() { vec3 p = a_pos + vec3(0.0, u_p0.z, 0.0); v_wpos = p; gl_Position = u_viewProj * vec4(p, 1.0); }
-)";
-const char* kFieldFS = R"(
-layout(std140) uniform U0 { mat4 u_viewProj; vec4 u_p0; vec4 u_p1; vec4 u_c0; vec4 u_c1; vec4 u_c2; vec4 u_c3; vec4 u_stops; vec4 u_p2; };
-uniform sampler2D tex0;
-in vec3 v_wpos;
-out vec4 o_color;
-highp float hash2(highp vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float vnoise(highp vec2 p) {
-    highp vec2 i = floor(p), f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x), u.y);
-}
-vec4 ramp(float n) {
-    if (n <= u_stops.x) return u_c0;
-    if (n <= u_stops.y) return mix(u_c0, u_c1, (n - u_stops.x) / max(u_stops.y - u_stops.x, 0.0001));
-    if (n <= u_stops.z) return mix(u_c1, u_c2, (n - u_stops.y) / max(u_stops.z - u_stops.y, 0.0001));
-    if (n <= u_stops.w) return mix(u_c2, u_c3, (n - u_stops.z) / max(u_stops.w - u_stops.z, 0.0001));
-    return u_c3;
-}
-void main() {
-    vec2 uv = v_wpos.xz / u_p0.xy;
-    if (u_p1.w > 0.5) uv = (floor(v_wpos.xz) + 0.5) / u_p0.xy;
-    vec4 t = texture(tex0, uv);
-    float v = t.a;
-    if (v < 0.004) discard;
-    float n = v;
-    float tm = u_p0.w * u_p1.y;
-    int anim = int(u_p1.x + 0.5);
-    float shimmer = 0.0;
-    if (anim == 1) {
-        float f = vnoise(v_wpos.xz * 1.7 + vec2(0.0, -tm * 1.3)) * 0.65 + vnoise(v_wpos.xz * 4.3 + vec2(tm * 0.7, -tm * 2.4)) * 0.35;
-        n = clamp(n * (0.6 + 0.8 * f), 0.0, 1.0);
-    } else if (anim == 2) {
-        float f = vnoise(v_wpos.xz * 1.3 + vec2(tm * 0.35, tm * 0.2)) + 0.5 * vnoise(v_wpos.xz * 2.9 - vec2(tm * 0.3, tm * 0.45));
-        shimmer = (f / 1.5 - 0.5) * 0.22;
-    } else if (anim == 3) {
-        n = n * (0.85 + 0.15 * sin(tm * 2.5 + v_wpos.x * 0.21 + v_wpos.z * 0.17));
-    } else if (anim == 4) {
-        n = clamp(n * (0.55 + 0.9 * vnoise(v_wpos.xz * 0.8 + vec2(tm * 0.25, tm * 0.1))), 0.0, 1.0);
-    }
-    vec4 c = ramp(n);
-    if (u_p1.z > 0.5) c.rgb = t.rgb * (0.55 + 0.6 * n);
-    c.rgb = max(c.rgb + vec3(shimmer), vec3(0.0)) * u_p2.y;
-    float a = c.a * smoothstep(0.0, u_p2.x, v);
-    if (a < 0.003) discard;
-    c = rtsDisplay(c);
-    if (u_p2.z > 0.5) o_color = vec4(c.rgb * a, a);
-    else o_color = vec4(c.rgb, a);
-}
-)";
-const char* kFieldMSL = NEMI_MSL_SOURCE(R"(
-#include <metal_stdlib>
-using namespace metal;
-struct U0 { float4x4 viewProj; float4 p0; float4 p1; float4 c0; float4 c1; float4 c2; float4 c3; float4 stops; float4 p2; };
-struct VIn { float3 pos [[attribute(0)]]; };
-struct VOut { float4 pos [[position]]; float3 wpos; };
-vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]]) {
-    VOut o; float3 p = in.pos + float3(0.0, u.p0.z, 0.0); o.wpos = p; o.pos = u.viewProj * float4(p, 1.0); return o;
-}
-static float hash2(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
-static float vnoise(float2 p) {
-    float2 i = floor(p), f = fract(p);
-    float2 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash2(i), hash2(i + float2(1.0, 0.0)), u.x), mix(hash2(i + float2(0.0, 1.0)), hash2(i + float2(1.0, 1.0)), u.x), u.y);
-}
-static float4 ramp(constant U0& u, float n) {
-    if (n <= u.stops.x) return u.c0;
-    if (n <= u.stops.y) return mix(u.c0, u.c1, (n - u.stops.x) / max(u.stops.y - u.stops.x, 0.0001));
-    if (n <= u.stops.z) return mix(u.c1, u.c2, (n - u.stops.y) / max(u.stops.z - u.stops.y, 0.0001));
-    if (n <= u.stops.w) return mix(u.c2, u.c3, (n - u.stops.z) / max(u.stops.w - u.stops.z, 0.0001));
-    return u.c3;
-}
-fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], texture2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]]) {
-    float2 uv = in.wpos.xz / u.p0.xy;
-    if (u.p1.w > 0.5) uv = (floor(in.wpos.xz) + 0.5) / u.p0.xy;
-    float4 t = tex0.sample(s0, uv);
-    float v = t.a;
-    if (v < 0.004) discard_fragment();
-    float n = v;
-    float tm = u.p0.w * u.p1.y;
-    int anim = int(u.p1.x + 0.5);
-    float shimmer = 0.0;
-    if (anim == 1) {
-        float f = vnoise(in.wpos.xz * 1.7 + float2(0.0, -tm * 1.3)) * 0.65 + vnoise(in.wpos.xz * 4.3 + float2(tm * 0.7, -tm * 2.4)) * 0.35;
-        n = clamp(n * (0.6 + 0.8 * f), 0.0, 1.0);
-    } else if (anim == 2) {
-        float f = vnoise(in.wpos.xz * 1.3 + float2(tm * 0.35, tm * 0.2)) + 0.5 * vnoise(in.wpos.xz * 2.9 - float2(tm * 0.3, tm * 0.45));
-        shimmer = (f / 1.5 - 0.5) * 0.22;
-    } else if (anim == 3) {
-        n = n * (0.85 + 0.15 * sin(tm * 2.5 + in.wpos.x * 0.21 + in.wpos.z * 0.17));
-    } else if (anim == 4) {
-        n = clamp(n * (0.55 + 0.9 * vnoise(in.wpos.xz * 0.8 + float2(tm * 0.25, tm * 0.1))), 0.0, 1.0);
-    }
-    float4 c = ramp(u, n);
-    if (u.p1.z > 0.5) c.rgb = t.rgb * (0.55 + 0.6 * n);
-    c.rgb = max(c.rgb + float3(shimmer), float3(0.0)) * u.p2.y;
-    float a = c.a * smoothstep(0.0, u.p2.x, v);
-    if (a < 0.003) discard_fragment();
-    c = rtsDisplay(c);
-    if (u.p2.z > 0.5) return float4(c.rgb * a, a);
-    return float4(c.rgb, a);
-}
-)");
-
 struct Uniforms { float viewProj[16]; float p0[4], p1[4], c[4][4], stops[4], p2[4]; };
 
 bool hexColor(const Json& j, float out[3]) {
@@ -218,7 +109,7 @@ GameFieldView::Look GameFieldView::parseLook(const GridFieldDef& d) {
 bool GameFieldView::init(gfx::Device& dev) {
     dev_ = &dev;
     gfx::ShaderDesc sd;
-    sd.glslVertex = kFieldVS; sd.glslFragment = kFieldFS; sd.msl = kFieldMSL;
+    sd.glslVertex = value_field::kVertex; sd.glslFragment = value_field::kFragment; sd.msl = value_field::kMetal;
     sd.textureSlots = 1; sd.uniformSlots = 1; sd.label = "grid field";
     shader_ = dev.createShader(sd);
     if (!shader_.valid()) return false;

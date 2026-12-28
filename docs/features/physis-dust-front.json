@@ -16,7 +16,7 @@
     "docs/physis.md",
     "engine/physis/PhysisWeather.h",
     "engine/physis/PhysisWeatherAssets.h",
-    "engine/render/WeatherVolumeShaders.h",
+    "engine/render/shaders/weather_volumes.fdg",
     "engine/render/WeatherVolumes.cpp",
     "engine/render/WeatherVolumes.h",
     "engine/world/PhysisWeatherPresentation.h",

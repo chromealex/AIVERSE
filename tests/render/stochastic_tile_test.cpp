@@ -8,7 +8,7 @@
 // confirm every consumer uses the same kernel text.
 #include "engine/render/StochasticTileSampling.h"
 #include "engine/render/GeometryClipmapVirtualShaders.h"
-#include "engine/view/game/GameTerrainShaders.h"
+#include "engine/view/game/GameTerrainProgram.h"
 #include "tests/render/TilePeriodMetric.h"
 #include <cstdio>
 #include <string>
@@ -153,10 +153,10 @@ int main(){
         check(f.fragment.find("terrainStochasticVirtualTap(")!=std::string::npos&&f.metal.find("terrainStochasticVirtualTap(")!=std::string::npos,
               "virtual-texture feedback requests the stochastic colour/normal pages");
     }
-    const std::string gameGl=game::shaders::kTerrainFS,gameMsl=game::shaders::kTerrainMSL;
-    check(gameGl.find("terrainSplatAlbedo(tex5,0,")!=std::string::npos&&gameGl.find("terrainSplatNormal(tex12,3,")!=std::string::npos&&
-          gameMsl.find("terrainSplatAlbedo(tex5,s5,0,u.pbr.z,")!=std::string::npos&&gameMsl.find("terrainSplatNormal(tex12,s12,3,u.pbr.z,")!=std::string::npos,
-          "game terrain splat layers use the shared kernel (GLSL and MSL)");
+    const auto game=game::terrainProgram({.tier=2}),coarse=game::terrainProgram({.tier=1});
+    for(const std::string* text:{&game.fragment,&game.metal})
+        check(text->find(" tiles(")!=std::string::npos&&text->find("turned_relief(")!=std::string::npos,"game terrain layers repeat loosely (GLSL and MSL)");
+    check(coarse.fragment.find("turned_relief(")==std::string::npos,"the relief of layers is for tier 2");
     // A slope drawn in a turned patch leans the same way in the world. The game terrain reads green against v
     // (n = T x - B y, B along v), so its normal takes the turn of the lookup and not the turn back.
     for(uint32_t turn=0;turn<4;++turn) {
@@ -165,8 +165,6 @@ int main(){
         const auto xy=render::stochasticTileTurn(-a,b,turn);           // the map stores (-a,+b), green up
         check(std::abs(xy[0]+slope[0])<1e-12&&std::abs(-xy[1]+slope[1])<1e-12,"turned normal of the game terrain");
     }
-    check(gameGl.find("tn.xy=avStochasticTurn(tn.xy,c.turn[i])")!=std::string::npos&&gameMsl.find("tn.xy=avStochasticTurn(tn.xy,c.turn[i])")!=std::string::npos&&
-          gameGl.find("return normalize(T * tn.x - B * tn.y + n * tn.z)")!=std::string::npos,"game terrain turns its normals for green against v");
     std::printf("%s (%d failed)\n",failures?"FAIL":"PASS",failures);
     return failures?1:0;
 }

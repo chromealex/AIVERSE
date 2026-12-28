@@ -25,7 +25,7 @@ namespace nemi::render {
 class Renderer3D; // optional reactive coverage integration
 
 
-// rpos: receive point for lighting (lit shader): xyz, w > 0 = upright sprite (see SpriteShaders.h)
+// rpos: receive point for lighting (lit shader): xyz, w > 0 = upright sprite (see shaders/sprite_draw.fdg)
 struct SpriteVertex { float3 pos; float2 uv; uint32_t color; uint32_t team; float4 rpos; };
 
 enum SpriteQuadFlags : uint32_t { kSpriteLit = 1, kSpriteDecal = 2 };
@@ -120,7 +120,7 @@ public:
     // decal: drawn with the decal pipelines (depth bias toward the camera: paint on a surface, e.g. road markings)
     void drawMesh(gfx::Device& dev, const SpriteMesh& m, gfx::TextureHandle tex, const mat4& viewProj, const SpriteLighting* lighting = nullptr, bool decal = false);
     // Standing water decals (puddles): the sheet's alpha is the pool, its colour the water's tint; sky, sun, lights
-    // and the planar reflection on top (SpriteShaders.h kSpriteWaterFS). Needs `lighting`; without the water
+    // and the planar reflection on top (water_fragment in shaders/sprite_draw.fdg). Needs `lighting`; without the water
     // pipeline (a failed shader) it draws as a lit decal.
     void drawWater(gfx::Device& dev, const SpriteMesh& m, gfx::TextureHandle tex, const mat4& viewProj, const SpriteLighting& lighting);
     // Stage 32: after drawWater, register all current-frame water decal

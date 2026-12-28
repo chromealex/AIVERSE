@@ -1,0 +1,20 @@
+// The noise of fog and weather. It comes back after 256 cells, and is the same as that of engine/render/LocalFogData.h.
+
+fn random(cell: vec3) -> float {
+	let x = u32(int(cell.x))&255
+	let y = u32(int(cell.y))&255
+	let z = u32(int(cell.z))&255
+	var h = x*1597334677+y*3812015801+z*2798796415
+	h = (h^(h>>16))*2246822519
+	h = h^(h>>13)
+	return float(h&65535)/65535.0
+}
+
+fn noise(p: vec3) -> float {
+	let i = floor(p)
+	let d = p-i
+	let f = d*d*(3.0-2.0*d)
+	let low = mix(mix(random(i), random(i+vec3(1.0, 0.0, 0.0)), f.x), mix(random(i+vec3(0.0, 1.0, 0.0)), random(i+vec3(1.0, 1.0, 0.0)), f.x), f.y)
+	let high = mix(mix(random(i+vec3(0.0, 0.0, 1.0)), random(i+vec3(1.0, 0.0, 1.0)), f.x), mix(random(i+vec3(0.0, 1.0, 1.0)), random(i+vec3(1.0)), f.x), f.y)
+	return mix(low, high, f.z)
+}

@@ -209,10 +209,6 @@ S4_SunPlace sun_place(S3_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) {
     vec2 slope_1 = vec2(0.0);
     float back_1 = (1.0 - clamp(dot(n_1, normalize(frame_1.sun.xyz)), 0.0, 1.0));
     off_1 = frame_1.quality.w;
-    if ((false && (frame_1.quality.y < 1.5))) {
-        float _e22 = off_1;
-        off_1 = (_e22 * clamp(((frame_1.quality.z / max(frame_1.shadow.w, 1e-7)) * 0.15), 1.0, 4.0));
-    }
     mat4x4 projection_1 = frame_1.sun_projection;
     vec4 shadow_1 = frame_1.shadow;
     float _e38 = off_1;
@@ -222,7 +218,7 @@ S4_SunPlace sun_place(S3_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) {
     vec2 uv_1 = ((p_1.xy * 0.5) + vec2(0.5));
     vec3 p_2 = vec3(uv_1.x, ((shadow_1.x > 0.5) ? (1.0 - uv_1.y) : uv_1.y), ((p_1.z * shadow_1.y) + shadow_1.z));
     bool outside_1 = (((((p_2.x <= 0.0) || (p_2.x >= 1.0)) || (p_2.y <= 0.0)) || (p_2.y >= 1.0)) || (p_2.z >= 1.0));
-    if (((false || (frame_1.quality.x < 2.0)) || (frame_1.quality.y < 0.5))) {
+    if ((((frame_1.quality.x < 2.0)) || (frame_1.quality.y < 0.5))) {
         return S4_SunPlace(p_2.xy, p_2.z, outside_1, vec2(0.0), 1.0);
     }
     vec2 dx_1 = dFdx(p_2.xy);
@@ -231,9 +227,6 @@ S4_SunPlace sun_place(S3_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) {
     float zy_1 = dFdy(p_2.z);
     float det_1 = ((dx_1.x * dy_1.y) - (dx_1.y * dy_1.x));
     slope_1 = ((abs(det_1) > 1e-10) ? (vec2(((dy_1.y * zx_1) - (dx_1.y * zy_1)), ((dx_1.x * zy_1) - (dy_1.x * zx_1))) / vec2(det_1)) : vec2(0.0));
-    if ((false && (frame_1.quality.y < 1.5))) {
-        slope_1 = vec2(0.0);
-    }
     if (flat_1) {
         vec2 _e151 = plane_slope(frame_1, n_1);
         slope_1 = _e151;
@@ -252,7 +245,7 @@ S4_SunPlace sun_place(S3_Frame frame_1, vec3 place_1, vec3 n_1, bool flat_1) {
 }
 
 #if defined(NEMI_HW_SHADOW)
-float sun_depth(highp sampler2DShadow sun_map_1, vec2 uv_1) {
+float sun_depth(vec2 uv_1) {
     {
         return 1.0;
     }
@@ -310,7 +303,7 @@ vec2 disk(int i_1) {
 }
 
 #if defined(NEMI_HW_SHADOW)
-vec2 before_surface(highp sampler2DShadow sun_map_1, vec2 uv_1, float depth_1, vec2 slope_1) {
+vec2 before_surface(vec2 uv_1, float depth_1, vec2 slope_1) {
     {
         return vec2(0.0);
     }
@@ -341,7 +334,7 @@ float sun_light(S3_Frame frame_1, highp sampler2DShadow sun_map_1, S4_SunPlace a
         return 1.0;
     }
     if ((frame_1.quality.x < 0.9)) {
-        float _e21 = sun_depth(sun_map_1, at_1.uv);
+        float _e21 = sun_depth(at_1.uv);
         return step(at_1.depth, _e21);
     }
     if ((frame_1.quality.x < 2.0)) {
@@ -404,7 +397,7 @@ float sun_light(S3_Frame frame_1, highp sampler2DShadow sun_map_1, S4_SunPlace a
                     vec2 _e103 = found_1;
                     vec2 _e105 = o_1;
                     vec2 _e109 = o_1;
-                    vec2 _e113 = before_surface(sun_map_1, (at_1.uv + _e105), (at_1.depth + dot(at_1.slope, _e109)), at_1.slope);
+                    vec2 _e113 = before_surface((at_1.uv + _e105), (at_1.depth + dot(at_1.slope, _e109)), at_1.slope);
                     found_1 = (_e103 + _e113);
                 } else {
                     vec2 _e116 = o_1;
@@ -415,7 +408,7 @@ float sun_light(S3_Frame frame_1, highp sampler2DShadow sun_map_1, S4_SunPlace a
                     }
                     vec2 _e138 = tap_1;
                     vec2 _e143 = tap_1;
-                    float _e144 = sun_depth(sun_map_1, _e143);
+                    float _e144 = sun_depth(_e143);
                     float gap_1 = ((at_1.depth + dot(at_1.slope, (_e138 - at_1.uv))) - _e144);
                     if ((gap_1 > 1e-6)) {
                         vec2 _e148 = found_1;
@@ -439,8 +432,7 @@ float sun_light(S3_Frame frame_1, highp sampler2DShadow sun_map_1, S4_SunPlace a
         float half_shade_1 = ((((_e168 / max(_e170, 1.0)) / max(_e174, 1e-6)) * 0.05) * _e180);
         float _e182 = r_1;
         float _e188 = r_1;
-)"
-R"(        r_1 = min(clamp(half_shade_1, min(_e182, (texel_1 * (large_1 ? 1.5 : 0.5))), _e188), search_1);
+        r_1 = min(clamp(half_shade_1, min(_e182, (texel_1 * (large_1 ? 1.5 : 0.5))), _e188), search_1);
         float _e196 = r_1;
         if ((((flat_1 && !(large_1)) && (soft_1 <= 0.0)) && (_e196 <= texel_1))) {
             float _e202 = plane_compare(sun_map_1, at_1.uv, at_1.depth, at_1.slope);
@@ -449,7 +441,8 @@ R"(        r_1 = min(clamp(half_shade_1, min(_e182, (texel_1 * (large_1 ? 1.5 : 
     }
     if ((soft_1 > 0.0)) {
         float _e208 = uv_in_metre(frame_1);
-        float inside_1 = (clamp(soft_1, 0.0, 1.0) * _e208);
+)"
+R"(        float inside_1 = (clamp(soft_1, 0.0, 1.0) * _e208);
         float _e210 = r_1;
         float _e211 = r_1;
         r_1 = sqrt(((_e210 * _e211) + (inside_1 * inside_1)));
@@ -762,8 +755,7 @@ float sun_light(S3_Frame frame_1, highp sampler2D sun_map_1, S4_SunPlace at_1, v
         return (_e297 / float(i_end_1));
     }
     float _e306 = r_1;
-)"
-R"(    if (((part_1 <= 0.6) && (_e306 >= (texel_1 * 3.2)))) {
+    if (((part_1 <= 0.6) && (_e306 >= (texel_1 * 3.2)))) {
         float angle_1 = (6.2831855 * fract(((52.982918 * fract(dot(pixel_1, vec2(0.06711056, 0.00583715)))) + (floor((frame_1.eye.w * 60.0)) * 0.618034))));
         turn_1 = vec2(cos(angle_1), sin(angle_1));
     }
@@ -772,7 +764,8 @@ R"(    if (((part_1 <= 0.6) && (_e306 >= (texel_1 * 3.2)))) {
     bool loop_init_4 = true;
     while(true) {
         if (!loop_init_4) {
-            int _e376 = i_4;
+)"
+R"(            int _e376 = i_4;
             i_4 = (_e376 + 1);
         }
         loop_init_4 = false;
@@ -1088,8 +1081,7 @@ float cube_shadow(highp sampler2D light_map_1, int width_1, int offset_1, vec3 f
                         ivec3 _e163 = cube_texel(resolution_1, s_1.side, (base_1 + ivec2(_e159, _e160)));
                         int _e164 = cube_place(s_1, _e163);
                         vec4 _e165 = number(light_map_1, width_1, _e164);
-)"
-R"(                        float d_1 = _e165.x;
+                        float d_1 = _e165.x;
                         if ((d_1 < (distance_1 - s_1.bias))) {
                             vec2 _e170 = before_1;
                             before_1 = (_e170 + vec2(d_1, 1.0));
@@ -1102,7 +1094,8 @@ R"(                        float d_1 = _e165.x;
         if ((_e181 > 0.0)) {
             float _e185 = before_1.x;
             float _e187 = before_1.y;
-            float caster_1 = (_e185 / _e187);
+)"
+R"(            float caster_1 = (_e185 / _e187);
             spread_1 = clamp((((source_1 * (distance_1 - caster_1)) / max(caster_1, 0.001)) / max((texel_1 * 1.5), 1e-6)), 1.0, 2.0);
         }
     }
@@ -1243,7 +1236,7 @@ vec2 map_uv_buf1_(vec2 place_1) {
 }
 
 #if defined(NEMI_NO_LIGHT_GRID)
-S2_Lit grid_light_buf4_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
+S2_Lit grid_light_buf4_(vec3 place_1, vec3 n_1, vec3 eye_1, float rough_1, float bounce_1) {
     {
         return S2_Lit(vec3(0.0), vec3(0.0), 1.0);
     }
@@ -1253,6 +1246,57 @@ bool has_grid_buf5_() {
     {
         return false;
     }
+}
+
+vec3 simple_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float shine_1) {
+    vec3 c_1 = vec3(0.0);
+    int i_1 = 0;
+    bool _e6 = has_grid_buf5_();
+    if (_e6) {
+        S2_Lit _e9 = grid_light_buf4_(place_1, n_1, eye_1, 0.5, 1.0);
+        return (_e9.diffuse + (_e9.shine * shine_1));
+    }
+    float _e20 = u2[0].w;
+    if ((_e20 > 0.5)) {
+        vec2 _e24 = map_uv_buf1_(place_1.xz);
+        vec2 edge_1 = min(_e24, (vec2(1.0) - _e24));
+        vec4 _e30 = textureLod(light_map_1, vec2(_e24), 0.0);
+        float _e35 = u2[1].y;
+        vec3 m_1 = (_e30.xyz * (_e35 * clamp((min(edge_1.x, edge_1.y) * 7.0), 0.0, 1.0)));
+        c_1 = (m_1 * (0.4 + (0.3 * max(n_1.y, 0.0))));
+        if ((shine_1 > 0.6)) {
+            vec4 clouds_1 = u2[2];
+            float wave_1 = ((sin(((place_1.x * 3.1) + (clouds_1.x * 9.0))) * sin(((place_1.z * 2.7) - (clouds_1.y * 7.0)))) + (0.6 * sin((((place_1.x + place_1.z) * 4.7) - (clouds_1.x * 13.0)))));
+            vec3 _e89 = c_1;
+            c_1 = (_e89 + (m_1 * (shine_1 * (0.25 + ((0.35 * wave_1) * wave_1)))));
+        }
+    }
+    float _e101 = u2[1].x;
+    int i_end_1 = min(int(_e101), 8);
+    bool loop_init_1 = true;
+    while(true) {
+        if (!loop_init_1) {
+            int _e142 = i_1;
+            i_1 = (_e142 + 1);
+        }
+        loop_init_1 = false;
+        int _e107 = i_1;
+        if ((_e107 < i_end_1)) {
+        } else {
+            break;
+        }
+        {
+            int _e109 = i_1;
+            S2_Near _e110 = near_lamp_buf0_(_e109, place_1);
+            float part_1 = ((max(dot(n_1, _e110.way), 0.0) - 0.5) * 0.6);
+            vec3 _e119 = c_1;
+            int _e121 = i_1;
+            vec4 _e125 = u2[(13 + _e121)];
+            c_1 = (_e119 + (_e125.xyz * (_e110.fade * (part_1 + (pow(max(dot(n_1, normalize((_e110.way + eye_1))), 0.0), 40.0) * shine_1)))));
+        }
+    }
+    vec3 _e144 = c_1;
+    return max(_e144, vec3(0.0));
 }
 
 #endif
@@ -1414,7 +1458,8 @@ vec4 bounced_buf3_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1) {
                 if ((_e179 == 7)) {
                     corner_1 = (_e94 + _e96);
                 }
-            }
+)"
+R"(            }
             vec3 _e184 = corner_1;
             vec3 cell_1 = (floor(at_1) + _e184);
             vec3 _e189 = corner_1;
@@ -1447,8 +1492,7 @@ vec4 bounced_buf3_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1) {
                 float reach_1 = length(off_1);
                 v_1 = 1.0;
                 if ((reach_1 > 1e-5)) {
-)"
-R"(                    float _e252 = probe_shadow(light_map_1, width_1, offset_1, off_1, reach_1, true);
+                    float _e252 = probe_shadow(light_map_1, width_1, offset_1, off_1, reach_1, true);
                     v_1 = max(_e252, 0.05);
                 }
                 float _e255 = v_1;
@@ -1629,7 +1673,6 @@ bool has_grid_buf5_() {
     return (_e4 > 0.0);
 }
 
-#endif
 vec3 simple_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec3 eye_1, float shine_1) {
     vec3 c_1 = vec3(0.0);
     int i_1 = 0;
@@ -1681,6 +1724,7 @@ vec3 simple_light_buf6_(highp sampler2D light_map_1, vec3 place_1, vec3 n_1, vec
     return max(_e144, vec3(0.0));
 }
 
+#endif
 void main() {
     Corner corner_1 = Corner(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2);
     vec4 painted_1 = vec4(0.0);
@@ -1724,7 +1768,8 @@ void main() {
     vec3 _e146 = decode(frame_1.fog.xyz);
     float density_1 = frame_1.fog.w;
     float distance_1 = length(to_eye_1);
-    vec3 c_1 = mix(colour_1, _e146, (1.0 - exp((-(distance_1) * density_1))));
+)"
+R"(    vec3 c_1 = mix(colour_1, _e146, (1.0 - exp((-(distance_1) * density_1))));
     vec3 _e160 = tone(c_1, (frame_1.sky.w > 0.5));
     vec3 _e161 = encode(_e160);
     float _e163 = painted_1.w;
@@ -1887,12 +1932,9 @@ inline __attribute__((always_inline)) float uv_in_metre(S3_Frame frame) {
 inline __attribute__((always_inline)) S4_SunPlace sun_place(S3_Frame frame, float3 place, float3 n, bool flat) {
     float back = 1.0f - clamp(dot(n, normalize(frame.sun.xyz)), 0.0f, 1.0f);
     float off = frame.quality.w;
-    if (false && (frame.quality.y < 1.5f)) {
-        off = off * clamp(frame.quality.z / max(frame.shadow.w, 1e-7f) * 0.15f, 1.0f, 4.0f);
-    }
     float3 p = map_place(frame.sun_projection, frame.shadow, place + n * off * (0.35f + back));
     bool outside = is_outside(p);
-    if ((false || (frame.quality.x < 2.0f)) || (frame.quality.y < 0.5f)) {
+    if (((frame.quality.x < 2.0f)) || (frame.quality.y < 0.5f)) {
         return S4_SunPlace{p.xy, p.z, outside, float2(0.0f), 1.0f};
     }
     float2 dx = dfdx(p.xy);
@@ -1901,9 +1943,6 @@ inline __attribute__((always_inline)) S4_SunPlace sun_place(S3_Frame frame, floa
     float zy = dfdy(p.z);
     float det = dx.x * dy.y - dx.y * dy.x;
     float2 slope = select(float2(0.0f), float2(dy.y * zx - dx.y * zy, dx.x * zy - dy.x * zx) / det, abs(det) > 1e-10f);
-    if (false && (frame.quality.y < 1.5f)) {
-        slope = float2(0.0f);
-    }
     if (flat) {
         slope = plane_slope(frame, n);
     }
@@ -1929,7 +1968,7 @@ inline __attribute__((always_inline)) float compared(texture2d<float> sun_map, f
     return mix(mix(step(depth, sun_depth(sun_map, base)), step(depth, sun_depth(sun_map, base + float2(t.x, 0.0f))), f.x), mix(step(depth, sun_depth(sun_map, base + float2(0.0f, t.y))), step(depth, sun_depth(sun_map, base + t)), f.x), f.y);
 }
 
-inline __attribute__((always_inline)) float sun_compare(texture2d<float> sun_map, sampler sun_sampler, float2 uv, float depth) {
+inline __attribute__((always_inline)) float sun_compare(texture2d<float> sun_map, float2 uv, float depth) {
     return compared(sun_map, uv, depth);
 }
 
@@ -1962,7 +2001,7 @@ inline __attribute__((always_inline)) float2 before_surface(texture2d<float> sun
     return sums;
 }
 
-inline __attribute__((always_inline)) float plane_compare(texture2d<float> sun_map, sampler sun_sampler, float2 uv, float depth, float2 slope) {
+inline __attribute__((always_inline)) float plane_compare(texture2d<float> sun_map, float2 uv, float depth, float2 slope) {
     float2 all_ = float2(float2(int2(int(sun_map.get_width()), int(sun_map.get_height()))));
     float2 p = uv * all_ - 0.5f;
     float2 f = fract(p);
@@ -1976,7 +2015,7 @@ inline __attribute__((always_inline)) float plane_compare(texture2d<float> sun_m
     return lit;
 }
 
-inline __attribute__((always_inline)) float sun_light(S3_Frame frame, texture2d<float> sun_map, sampler sun_sampler, S4_SunPlace at, float2 pixel, float soft, bool flat) {
+inline __attribute__((always_inline)) float sun_light(S3_Frame frame, texture2d<float> sun_map, S4_SunPlace at, float2 pixel, float soft, bool flat) {
     if ((frame.quality.y < 0.5f) || at.outside) {
         return 1.0f;
     }
@@ -1984,14 +2023,14 @@ inline __attribute__((always_inline)) float sun_light(S3_Frame frame, texture2d<
         return step(at.depth, sun_depth(sun_map, at.uv));
     }
     if (frame.quality.x < 2.0f) {
-        return sun_compare(sun_map, sun_sampler, at.uv, at.depth);
+        return sun_compare(sun_map, at.uv, at.depth);
     }
     float r = frame.quality.z;
     if (frame.quality.x < 5.0f) {
-        float few = 0.0f;
+        float few = float(0.0f);
         for (int i = 0, i_end3 = 4; i < i_end3; i++) {
             float2 o = (float2(float(i % 2), float(i / 2)) - 0.5f) * r;
-            few += sun_compare(sun_map, sun_sampler, at.uv + o, at.depth + dot(at.slope, o));
+            few += sun_compare(sun_map, at.uv + o, at.depth + dot(at.slope, o));
         }
         return few * 0.25f;
     }
@@ -2020,14 +2059,14 @@ inline __attribute__((always_inline)) float sun_light(S3_Frame frame, texture2d<
         }
         if ((found.y == 0.0f) && (soft <= 0.0f)) {
             if (flat) {
-                return plane_compare(sun_map, sun_sampler, at.uv, at.depth, at.slope);
+                return plane_compare(sun_map, at.uv, at.depth, at.slope);
             }
             return 1.0f;
         }
         float half_shade = found.x / max(found.y, 1.0f) / max(depth_in_metre(frame), 1e-6f) * 0.05f * uv_in_metre(frame);
         r = min(clamp(half_shade, min(r, texel * select(0.5f, 1.5f, large)), r), search);
         if (((flat && (!large)) && (soft <= 0.0f)) && (r <= texel)) {
-            return plane_compare(sun_map, sun_sampler, at.uv, at.depth, at.slope);
+            return plane_compare(sun_map, at.uv, at.depth, at.slope);
         }
     }
     if (soft > 0.0f) {
@@ -2039,11 +2078,11 @@ inline __attribute__((always_inline)) float sun_light(S3_Frame frame, texture2d<
         int count = select(64, 128, frame.quality.x > 16.0f);
         float2 way = float2(1.0f, 0.0f);
         float2 turn = select(float2(0.0874257f, -0.996171f), float2(-0.7373689f, 0.6754903f), count == 128);
-        float total = 0.0f;
+        float total = float(0.0f);
         for (int i = 0, i_end5 = count; i < i_end5; i++) {
             float square = 1.0f - sqrt(1.0f - (float(i * (128 / count)) + 0.5f) / 128.0f);
             float2 o = way * sqrt(square) * r;
-            total += sun_compare(sun_map, sun_sampler, at.uv + o, at.depth + dot(at.slope, o));
+            total += sun_compare(sun_map, at.uv + o, at.depth + dot(at.slope, o));
             way = float2(way.x * turn.x - way.y * turn.y, way.x * turn.y + way.y * turn.x);
         }
         return total / float(count);
@@ -2051,15 +2090,15 @@ inline __attribute__((always_inline)) float sun_light(S3_Frame frame, texture2d<
     float2 turn = float2(1.0f, 0.0f);
     if ((part <= 0.6f) && (r >= texel * 3.2f)) {
         float angle = 6.2831855f * fract(52.982918f * fract(dot(pixel, float2(0.06711056f, 0.00583715f))) + floor(frame.eye.w * 60.0f) * 0.618034f);
-)"
-R"(        turn = float2(cos(angle), sin(angle));
+        turn = float2(cos(angle), sin(angle));
     }
     int count = int(frame.quality.x);
     float lit = float(0.0f);
     for (int i = 0, i_end6 = min(count, 24); i < i_end6; i++) {
         float2 p = disk(i);
         float2 o = float2(p.x * turn.x - p.y * turn.y, p.x * turn.y + p.y * turn.x) * r;
-        lit += sun_compare(sun_map, sun_sampler, at.uv + o, at.depth + dot(at.slope, o));
+)"
+R"(        lit += sun_compare(sun_map, at.uv + o, at.depth + dot(at.slope, o));
     }
     return lit / float(count);
 }
@@ -2347,8 +2386,7 @@ inline __attribute__((always_inline)) S2_GridLamp grid_lamp_buf2(constant float4
         return lamp;
     }
     float seen = cube_shadow(light_map, width, int(energy.w), -delta, select(n, -n, facing < 0.0f), select(facing, max(abs(facing), 0.05f), inside), taps);
-)"
-R"(    lamp.light = energy.xyz * lamps[23].xyz * (fade * fade / (1.0f + square)) * seen * emits;
+    lamp.light = energy.xyz * lamps[23].xyz * (fade * fade / (1.0f + square)) * seen * emits;
     lamp.way = way;
     lamp.facing = facing;
     return lamp;
@@ -2356,7 +2394,8 @@ R"(    lamp.light = energy.xyz * lamps[23].xyz * (fade * fade / (1.0f + square))
 
 inline __attribute__((always_inline)) float4 bounced_buf3(constant float4* lamps, texture2d<float> light_map, float3 place, float3 n) {
     int width = int(lamps[22].w);
-    if ((lamps[23].w < 0.5f) || (number(light_map, width, 0).z <= 0.0f)) {
+)"
+R"(    if ((lamps[23].w < 0.5f) || (number(light_map, width, 0).z <= 0.0f)) {
         return float4(0.0f, 0.0f, 0.0f, 1.0f);
     }
     float4 grid = lamps[21];
@@ -2541,7 +2580,7 @@ inline __attribute__((always_inline)) float3 simple_light_buf6(constant float4* 
     return max(c, float3(0.0f));
 }
 
-fragment float4 fs_main(Corner corner [[stage_in]], constant Mark& mark [[buffer(1)]], constant S3_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], sampler sun_sampler [[sampler(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> picture [[texture(2)]], sampler picture_sampler [[sampler(2)]]) {
+fragment float4 fs_main(Corner corner [[stage_in]], constant Mark& mark [[buffer(1)]], constant S3_Frame& frame [[buffer(2)]], constant float4* lamps [[buffer(3)]], texture2d<float> sun_map [[texture(0)]], texture2d<float> light_map [[texture(1)]], sampler light_sampler [[sampler(1)]], texture2d<float> picture [[texture(2)]], sampler picture_sampler [[sampler(2)]]) {
     float3 n = normalize(corner.n);
     float3 place = corner.place;
     float4 painted = mark.colour * corner.colour;
@@ -2560,7 +2599,7 @@ fragment float4 fs_main(Corner corner [[stage_in]], constant Mark& mark [[buffer
     S4_SunPlace at = sun_place(frame, place, n, false);
     float lit = 1.0f;
     if ((facing > 0.0f) && (mark.light.w > 0.5f)) {
-        lit = sun_light(frame, sun_map, sun_sampler, at, corner.position.xy, 0.0f, false);
+        lit = sun_light(frame, sun_map, at, corner.position.xy, 0.0f, false);
     }
     float3 sun = decode(frame.sun_colour.xyz) * frame.sun.w;
     float3 around = mix(decode(frame.ground.xyz), decode(frame.sky.xyz), n.y * 0.5f + 0.5f);

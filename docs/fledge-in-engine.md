@@ -38,6 +38,12 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Light probes of LumaWeave (DDGI) with their lamps and shadows | `engine/compute/shaders/probe_light.fdg`, `probe_lamps.fdg` | the GLSL and MSL in 27 headers `LumaWeaveDdgi*.h` |
 | Cloth and the LIQUA fluids: their meshes, depth and thickness, smoothing, the picture | `engine/render/shaders/cloth_draw.fdg`, `liqua_draw.fdg` | `ClothShaders.h`, `LiquaShaders.h` |
 | Marks on the ground, and the modules of the scene: frame, fog, shadow of the sun, lamps, baked light, probes | `engine/render/shaders/ground_marks.fdg`, `scene.fdg`, `sun_shadow.fdg`, `lamp_light.fdg` | `GameGroundFxShaders.h` |
+| The terrain with its layers, wind, wetness and light, in 29 programs | `engine/render/shaders/terrain.fdg` with `loose_tiles.fdg`, `height_shadow.fdg`, `probe_boxes.fdg`, `sun_pages.fdg` | `GameTerrainShaders.h` and the change of its text at run time |
+| Planets: land, sea with waves, air | `engine/render/shaders/planet.fdg`, `planet_sky.fdg`, `nereid_waves.fdg` | `GamePlanetShaders.h` |
+| Paint on the ground, fields of values, the sheet of the fog of war | `engine/render/shaders/game_paint.fdg`, `value_field.fdg`, `fog_sheet.fdg` | the texts in `GamePaintLayers.cpp`, `GameFieldView.cpp`, `VisibilityField.cpp`, `FogStyle.h` |
+| Local fog, tornadoes, the hurricane, dust, rain and snow | `engine/render/shaders/local_fog.fdg`, `weather_volumes.fdg`, `volume_noise.fdg` | `LocalFogShaders.h`, `WeatherVolumeShaders.h` |
+| Sprites, their shadows and puddles | `engine/render/shaders/sprite_draw.fdg`, `water_mirror.fdg` | `SpriteShaders.h` |
+| The physical sky: air, clouds, rays, moon and stars | `engine/render/shaders/physical_sky.fdg`, `air.fdg`, `night_sky.fdg`, `night_view.fdg` | `PhysicalSkyShaders.h` |
 | The interface, the canvas, the splash, Spine, overlays of the game, the video overlay | `engine/render/shaders/ui_draw.fdg`, `canvas_draw.fdg`, `engine/compute/shaders/flat_quads.fdg`, `overlay_draw.fdg` | `SplashShaders.h`, `SpineShaders.h`, `GameOverlayShaders.h`, the texts in `UiRender.cpp`, `UiLinear.cpp`, `RenderTexture.cpp`, `VideoOverlay.h` |
 | Cameras: panorama, photo, layers, the picture of a phone behind AR | `engine/render/shaders/camera_draw.fdg` | the texts in `Camera*.h`, `ArCameraBackground.h` |
 | The light of the sky in all roughness bands; rings on the water that a view sees | `engine/compute/shaders/sky_light.fdg`, `ripples.fdg` | the texts in `EnvironmentIblGpu.h`, `NereidRippleGpu*.h` |

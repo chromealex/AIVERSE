@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -66,6 +67,16 @@ class Slots:
     def __init__(self):
         self.uniforms, self.textures, self.samplers = {}, {}, {}
         self.fixed = False # each parameter has its number
+
+
+def slots_of(source, features):
+    """The slots before the first program is read: those of a file with @slot, and what its lines `slot` move."""
+    slots = Slots()
+    slots.fixed = "@slot(" in source
+    for name, number, feature in re.findall(r"^// shaders\.py: slot (\w+) = (\d+) (\w+)$", source, re.M):
+        if feature in features:
+            slots.textures[name] = int(number)
+    return slots
 
 
 def glsl(text, slots, wanted=None):
@@ -107,6 +118,15 @@ def glsl(text, slots, wanted=None):
     return stages["vertex"], stages["fragment"]
 
 
+def written_samplers(body):
+    """An entry point of Metal whose samplers named linear_clamp, nearest_clamp, linear_repeat or nearest_repeat are written in it."""
+    for name, kind, at_edge in re.findall(r", sampler ((linear|nearest)_(clamp|repeat)) \[\[sampler\(\d+\)\]\]", body):
+        body = re.sub(rf", sampler {name} \[\[sampler\(\d+\)\]\]", "", body, count=1)
+        address = "clamp_to_edge" if at_edge == "clamp" else "repeat"
+        body = body.replace(") {\n", f") {{\n    constexpr sampler {name}(filter::{kind}, mip_filter::{kind}, address::{address});\n", 1)
+    return body
+
+
 def msl(text, slots, wanted=None):
     if wanted:
         for entry in re.findall(r"^(?:vertex|fragment) \w+ (\w+)\(", text, re.M):
@@ -122,6 +142,11 @@ def msl(text, slots, wanted=None):
 
     if slots.fixed:
         text = re.sub(r"\[\[buffer\((\d+)\)\]\]", lambda m: f"[[buffer({1 + int(m[1])})]]", text)
+        text = re.sub(r"(\w+) \[\[texture\((\d+)\)\]\]", lambda m: f"{m[1]} [[texture({slots.textures.get(m[1], m[2])})]]", text)
+        # Metal has 16 places for samplers, so a scene names there what the engine binds with other textures.
+        head, body = text.split("\nfragment ", 1)
+        body = written_samplers(body)
+        text = f"{head}\nfragment {body}"
         return text.split("using namespace metal;\n", 1)[1].strip("\n") + "\n"
     text = re.sub(r"(\w+) \[\[buffer\(\d+\)\]\]", lambda m: f"{m[1]} [[buffer({1 + slot(slots.uniforms, m[1])})]]", text)
     text = re.sub(r"(\w+) \[\[texture\(\d+\)\]\]", lambda m: f"{m[1]} [[texture({slot(slots.textures, m[1])})]]", text)
@@ -138,14 +163,94 @@ def tidy(text):
 def used(text):
     """Without the functions and structs that nothing uses: each stage has those of the whole file."""
     item = re.compile(r"^(?:struct (\w+) \{|(?!layout|vertex|fragment|kernel)\w[\w ()]*?\b(\w+)\([^;{]*\) \{)\n.*?^\};?\n\n?", re.M | re.S)
+    words = re.compile(r"\b[A-Za-z_]\w*\b")
+    there = Counter(words.findall(text))
+    items = [(found[1] or found[2], found.span(), Counter(words.findall(found[0]))) for found in item.finditer(text)]
+    gone = []
     while True:
-        for found in item.finditer(text):
-            name = found[1] or found[2]
-            if name != "main" and len(re.findall(rf"\b{name}\b", text)) == len(re.findall(rf"\b{name}\b", found[0])):
-                text = text[:found.start()] + text[found.end():]
-                break
-        else:
+        unused = [one for one in items if one[0] != "main" and there[one[0]] == one[2][one[0]]]
+        if not unused:
+            break
+        for _, span, count in unused:
+            gone.append(span)
+            there.subtract(count)
+        items = [one for one in items if one not in unused]
+    for start, end in sorted(gone, reverse=True):
+        text = text[:start] + text[end:]
+    return text
+
+
+def listed(text, start):
+    """The places of the items in the parentheses that open at `start`, and where they close."""
+    depth, at, items = 0, start + 1, []
+    for i in range(start, len(text)):
+        if text[i] in "([{":
+            depth += 1
+        elif text[i] in ")]}":
+            depth -= 1
+        if (text[i] == "," and depth == 1) or depth == 0:
+            items.append((at, i))
+            at = i + 1
+        if depth == 0:
+            return items, i
+    sys.exit("a parenthesis that does not close")
+
+
+def closing(text, start):
+    return listed(text, start)[1]
+
+
+def folded(text):
+    """Without the branches that the features of a program switch off, also where they are only a part of a condition."""
+    while True:
+        text = re.sub(r"\(\((false|true)\)\)", r"(\1)", text)
+        text = re.sub(r"(?<!if )(?<!while)(?<=[( ])\((false|true)\)(?= [&|]{2} )", r"\1", text)
+        text = re.sub(r"!(false|true)\b", lambda m: "true" if m[1] == "false" else "false", text)
+        found = re.search(r"\((false|true) (&&|\|\|) ", text)
+        if not found:
+            break
+        end = closing(text, found.start())
+        decided = (found[1] == "false") == (found[2] == "&&")
+        text = f"{text[:found.start()]}({found[1] if decided else text[found.end():end]}{text[end:]}"
+    while True:
+        found = re.search(r"^( *)if \((false|true)\) \{\n(.*?)^\1\}(?: else \{\n(.*?)^\1\})?\n", text, re.M | re.S)
+        if not found:
             return text
+        body = found[3] if found[2] == "true" else found[4] or ""
+        text = text[:found.start()] + (f"{found[1]}{{\n{body}{found[1]}}}\n" if body else "") + text[found.end():]
+
+
+def lean(text):
+    """Without the textures and samplers that a program takes and does not read: a device counts them, and two may have one slot."""
+    head = re.compile(r"^(?!layout|struct|uniform|vertex|fragment)(?:inline __attribute__\(\(always_inline\)\) )?\w+ (\w+)(?=\([^\n]*\) \{\n)|^(?:vertex|fragment) \w+ (\w+)(?=\([^\n]*\) \{\n)", re.M)
+    text = used(folded(text))
+    change = True
+    while change:
+        change = False
+        for found in list(head.finditer(text)):
+            name, entry = found[1] or found[2], bool(found[2])
+            here = re.search(rf"^{re.escape(found[0])}(?=\()", text, re.M)
+            items, close = listed(text, here.end())
+            body = text[close:text.index("\n}\n", close) + 2]
+            idle = []
+            for i, (a, b) in enumerate(items):
+                one = re.fullmatch(r" ?(?:highp )?(?:sampler2D\w*|usampler2D\w*|isampler2D\w*|texture2d\w*<\w+>|depth2d\w*<\w+>|sampler) (\w+)(?: \[\[\w+\(\d+\)\]\])?", text[a:b])
+                if one and not re.search(rf"\b{one[1]}\b", body):
+                    idle.append(i)
+            if not idle:
+                continue
+            change = True
+            starts = [here.end()] if entry else [m.end() for m in re.finditer(rf"\b{name}(?=\()", text)]
+            for start in reversed(starts): # inner calls stand after the outer ones
+                items, close = listed(text, start)
+                kept = ", ".join(text[a:b].strip() for i, (a, b) in enumerate(items) if i not in idle)
+                text = f"{text[:start]}({kept}{text[close:]}"
+    for line, name in set(re.findall(r"^(uniform highp \w+ (\w+);\n)", text, re.M)):
+        count = text.count(line)
+        read = len(re.findall(rf"\b{name}\b", text)) > count
+        if count > read:
+            text = re.sub(rf"^{line}\n?", "", text, count=count - read, flags=re.M)
+    return used(text)
 
 
 def literal(text):
@@ -202,7 +307,12 @@ def condition(where, defines):
 
 def joined(variants, defines):
     """One text of the texts for all variants: what is not in each of them stands behind an #if."""
+    def sorted_slots(text):
+        lines = sorted(re.findall(r"^uniform highp [^\n]* tex\d+;\n\n", text, re.M), key=lambda line: int(re.search(r"tex(\d+);", line)[1]))
+        return re.sub(r"^uniform highp [^\n]* tex\d+;\n\n", lambda _: lines.pop(0), text, flags=re.M)
+
     order = []
+    variants = {which: sorted_slots(text) for which, text in variants.items()}
     split = {which: re.sub(r"^\};\n(?=\w)", "};\n\n", text, flags=re.M).strip("\n").split("\n\n") for which, text in variants.items()}
     for parts in split.values():
         at = 0
@@ -246,37 +356,42 @@ def holes(text, source, names):
     return text
 
 
-def program(compiler, file, wanted, features):
-    """The three texts of one program, as C++ constants."""
-    variants, glsl_variants = [], ({}, {})
+def program(compiler, file, wanted, features, switches, merged):
+    """The three texts of one program. merged: what the variants share is there once."""
     source = file.read_text(encoding="utf-8")
-    switches = re.findall(r"^// shaders\.py: switch (\w+) (\w+)( metal)?$", source, re.M)
     names = re.findall(r"^// shaders\.py: hole (\w+)$", source, re.M)
     low = re.search(r"^// precision: medium$", source, re.M)
     holed = "".join(f.read_text(encoding="utf-8") for f in file.parent.glob("*_hole.fdg")) if names else ""
-    if switches:
+
+    def texts(target, more):
+        options = ["--feature", ",".join(features + more)] if features + more else []
+        return compiled(compiler, file, target, *options)
+
+    glsl_variants = ({}, {})
+    if merged:
         for which in itertools.product((False, True), repeat=1 + len(switches)):
             here = [name for name, on in zip(["hdr", *(name for name, _, _ in switches)], which) if on]
-            slots = Slots()
-            slots.fixed = "@slot(" in source
-            texts = glsl(compiled(compiler, file, "webgl2", *(["--feature", ",".join(features + here)] if features + here else [])), slots, wanted)
-            for text, found in zip(texts, glsl_variants):
-                text = comparing(text) if "hardware_shadow" in here else text
-                found[which] = numbered(used(tidy(text)))
+            for text, found in zip(glsl(texts("webgl2", here), slots_of(source, features), wanted), glsl_variants):
+                text = comparing(text) if "hardware_shadow" in here and "sun_map" in used(tidy(text)) else text
+                found[which] = numbered(lean(tidy(text)) if slots_of(source, []).fixed else used(tidy(text)))
+    variants = []
     for hdr in ([], ["hdr"]):
         hdr = hdr + [name for name, _, metal in switches if metal]
-        options = ["--feature", ",".join(features + hdr)] if features + hdr else []
-        slots = Slots()
-        slots.fixed = "@slot(" in source
-        vertex, fragment = glsl(compiled(compiler, file, "webgl2", *options), slots, wanted)
+        slots = slots_of(source, features)
+        vertex, fragment = glsl(texts("webgl2", hdr), slots, wanted)
         if low:
             fragment = medium(fragment)
-        metal = msl(compiled(compiler, file, "msl", *options), slots, wanted)
+        metal = msl(texts("msl", hdr), slots, wanted)
+        if slots.fixed:
+            vertex, fragment, metal = (lean(tidy(text)) for text in (vertex, fragment, metal))
         variants.append([used(tidy(vertex)), used(holes(tidy(fragment), holed, names)), used(holes(tidy(metal), holed, names))])
-    vertex, fragment, metal = (both(*pair) for pair in zip(*variants))
-    if switches:
-        metal = joined({(False,): variants[0][2], (True,): variants[1][2]}, ["NEMI_HDR"])
-        vertex, fragment = (joined(found, ["NEMI_HDR", *(define for _, define, _ in switches)]) for found in glsl_variants)
+    if not merged:
+        return tuple(both(*pair) for pair in zip(*variants))
+    metal = joined({(False,): variants[0][2], (True,): variants[1][2]}, ["NEMI_HDR"])
+    return *(joined(found, ["NEMI_HDR", *(define for _, define, _ in switches)]) for found in glsl_variants), metal
+
+
+def constants(vertex, fragment, metal):
     vertex, fragment, metal = (literal("\n" + text) for text in (vertex, fragment, metal))
     return f"""inline constexpr const char* kVertex = {vertex};
 
@@ -287,12 +402,33 @@ inline constexpr const char* kMetal = NEMI_MSL_SOURCE({metal});
 
 
 def header(compiler, file):
-    found = re.findall(r"^// shaders\.py: program (\w+) = (\w+) (\w+)(?:: (.+))?$", file.read_text(encoding="utf-8"), re.M)
-    text = "\n".join(f"namespace {name} {{\n\n{program(compiler, file, (vertex, fragment), features.split())}\n}} // namespace {name}\n"
-                     for name, vertex, fragment, features in found) or program(compiler, file, None, [])
+    source = file.read_text(encoding="utf-8")
+    line = r"^// shaders\.py: program (\w+) = (\w+) (\w+)(?:: (.+))?$"
+    switches = re.findall(r"^// shaders\.py: switch (\w+) (\w+)( metal)?$", source, re.M)
+    found = re.findall(line, source, re.M)
+    native = re.split(r"^// shaders\.py: native$", source, flags=re.M)
+    native = {name for name, *_ in re.findall(line, native[1], re.M)} if len(native) > 1 else set()
+    if native:
+        # The parts of the texts: those of the programs that only Metal and Vulkan have are not in a web page.
+        parts, bodies = ({}, {}), ""
+        for name, vertex, fragment, features in found:
+            texts = program(compiler, file, (vertex, fragment), features.split(), [one for one in switches if name not in native or one[0] != "hardware_shadow"], True)
+            metal = parts[1].setdefault("metal", {})
+            places = []
+            for text, table in zip(texts, (parts[0], parts[0], metal)):
+                pieces = [f"{piece}\n\n" for piece in text.strip("\n").split("\n\n")]
+                places.append("{" + ", ".join(str(table.setdefault(piece, (len(table), name in native))[0]) for piece in pieces) + "}")
+            bodies += f"\ninline Program {name}() {{\n    return {{compute::joined(kGlsl, {places[0]}),\n            compute::joined(kGlsl, {places[1]}),\n            compute::joined(kMetal, {places[2]})}};\n}}\n"
+        glsl_parts = ",\n".join(f"NEMI_COMPUTE_GLSL({literal(part)})" if only else literal(part) for part, (_, only) in parts[0].items())
+        metal = ",\n".join(f"NEMI_MSL_SOURCE({literal(part)})" for part in parts[1]["metal"])
+        text = f"inline constexpr const char* kGlsl[] = {{\n{glsl_parts}}};\n\ninline constexpr const char* kMetal[] = {{\n{metal}}};\n{bodies}"
+    else:
+        text = "\n".join(f"namespace {name} {{\n\n{constants(*program(compiler, file, (vertex, fragment), features.split(), switches, bool(switches)))}\n}} // namespace {name}\n"
+                         for name, vertex, fragment, features in found) or constants(*program(compiler, file, None, [], switches, bool(switches)))
+    include = '#include "engine/render/shaders/Program.h"' if native else '#include "engine/gfx/MetalShaderSource.h"'
     return f"""// Made by tools/fledge/shaders.py from {file.name}. Do not edit.
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+{include}
 
 namespace nemi::render::{file.stem} {{
 
@@ -415,13 +551,9 @@ def kernel(compiler, file, entry, features):
     places = images | {name: len(images) + place for name, place in textures.items()}
     text = re.sub(r"(\w+) \[\[texture\(\d+\)\]\]", lambda m: f"{m[1]} [[texture({slot(places, m[1])})]]", text)
     head, body = replace_once(text, f"kernel void {entry}(", "kernel void cs_main(").split("kernel void cs_main(", 1)
-    for name in re.findall(r", sampler (\w+) \[\[sampler\(\d+\)\]\]", body):
-        kind = re.fullmatch(r"(linear|nearest)_(clamp|repeat)", name)
-        if not kind:
-            sys.exit(f"{entry}: the name of the sampler {name} does not say what it is")
-        body = re.sub(rf", sampler {name} \[\[sampler\(\d+\)\]\]", "", body)
-        address = "clamp_to_edge" if kind[2] == "clamp" else "repeat"
-        body = body.replace(") {\n", f") {{\n    constexpr sampler {name}(filter::{kind[1]}, mip_filter::{kind[1]}, address::{address});\n", 1)
+    body = written_samplers(body)
+    if "[[sampler(" in body:
+        sys.exit(f"{entry}: the name of a sampler does not say what it is")
     text = f"#include <metal_stdlib>\nusing namespace metal;\n{head}kernel void cs_main({body}"
     rest = [str(len(slots) - 1)]
     if draws or group != "local_size_x = 64":

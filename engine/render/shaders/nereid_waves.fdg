@@ -1,0 +1,92 @@
+// The small waves of NEREID, for a flat sea and for the round one of a planet: six waves and noise give the slope of the water.
+
+const TURN = 6.2831855
+
+fn random(p: vec2) -> float { return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.547) }
+fn random_slope(p: vec2) -> float { return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5) } // engine/render/Nereid*.cpp has the same
+
+fn noise(p: vec2) -> float {
+	let i = floor(p)
+	let f = fract(p)
+	let s = f*f*(3.0-2.0*f)
+	return mix(mix(random(i), random(i+vec2(1.0, 0.0)), s.x), mix(random(i+vec2(0.0, 1.0)), random(i+vec2(1.0, 1.0)), s.x), s.y)
+}
+
+// One wave: its way, 2 pi/length and height.
+fn wave(p: vec2, seconds: float, bend: float, way: vec2, often: float, high: float) -> vec2 {
+	return way*(often*high*cos(dot(p, way)*often+seconds*sqrt(often)*1.3+bend))
+}
+
+fn bend(p: vec2) -> float { return 0.65*sin(p.x*0.37+sin(p.y*0.29))+0.4*sin(p.y*0.53-p.x*0.19) }
+
+// The slope of noise that goes with the waves.
+fn noise_slope(p: vec2, seconds: float, bent: bool) -> vec2 {
+	var q = p*0.9+vec2(seconds*0.11, -seconds*0.07)
+	if bent { q += vec2(sin(p.y*0.37+p.x*0.17), cos(p.x*0.43-p.y*0.23))*1.7 }
+	let i = floor(q)
+	let f = fract(q)
+	let s = f*f*(3.0-2.0*f)
+	let a = random_slope(i)
+	let b = random_slope(i+vec2(1.0, 0.0))
+	let c = random_slope(i+vec2(0.0, 1.0))
+	let d = random_slope(i+vec2(1.0, 1.0))
+	return vec2(mix(b-a, d-c, s.y), mix(c-a, d-b, s.x))*6.0*f*(1.0-f)
+}
+
+// `bent`: without straight lines of waves.
+fn slope(p: vec2, seconds: float, bent: bool) -> vec2 {
+	let by = select(0.0, bend(p), bent)
+	var sum = wave(p, seconds, by, vec2(0.951, 0.309), 0.61, 0.060)
+	sum += wave(p, seconds, by, vec2(-0.454, 0.891), 0.97, 0.045)
+	sum += wave(p, seconds, by, vec2(0.588, -0.809), 1.63, 0.036)
+	sum += wave(p, seconds, by, vec2(-0.978, -0.208), 2.71, 0.026)
+	sum += wave(p, seconds, by, vec2(0.139, 0.990), 4.37, 0.018)
+	sum += wave(p, seconds, by, vec2(0.743, 0.669), 6.91, 0.012)
+	return sum+noise_slope(p, seconds, bent)*0.09
+}
+
+// Large patches of brighter and darker water, 0 to 1.
+fn patches(p: vec2, seconds: float) -> float {
+	let m = p*0.021+vec2(seconds*0.004, 0.0)
+	return 0.5+0.5*sin(m.x*2.3+sin(m.y*1.7)*2.1)*sin(m.y*1.9+sin(m.x*1.3)*1.7)
+}
+
+fn shares(up: vec3) -> vec3 {
+	let w = up*up*up*up
+	return w/(w.x+w.y+w.z)
+}
+
+// On a planet, from three sides. `q`: from its middle, `up`: the way out of it.
+fn round_normal(q: vec3, up: vec3, seconds: float, strength: float) -> vec3 {
+	let w = shares(up)
+	let x = slope(q.zy, seconds, true)
+	let y = slope(q.xz, seconds, true)
+	let z = slope(q.xy, seconds, true)
+	let g = vec3(0.0, x.y, x.x)*w.x+vec3(y.x, 0.0, y.y)*w.y+vec3(z.x, z.y, 0.0)*w.z
+	return normalize(up-(g-up*dot(g, up))*strength)
+}
+
+fn round_patches(q: vec3, up: vec3, seconds: float) -> float {
+	let w = shares(up)
+	return patches(q.zy, seconds)*w.x+patches(q.xz, seconds)*w.y+patches(q.xy, seconds)*w.z
+}
+
+fn round_foam(q: vec3, up: vec3, seconds: float) -> float {
+	let a = abs(up)
+	let w = a/(a.x+a.y+a.z)
+	let drift = vec2(seconds*0.21, -seconds*0.17)
+	return noise(q.zy*2.3+drift)*w.x+noise(q.xz*2.3+drift)*w.y+noise(q.xy*2.3+drift)*w.z
+}
+
+// One long wave around the planet. `swell`: its way, w: turns so far.
+fn swell_height(up: vec3, swell: vec4, high: float) -> float {
+	if high==0.0 { return 0.0 }
+	return high*sin(TURN*(swell.w+dot(swell.xyz, up)))
+}
+
+fn swell_normal(n: vec3, up: vec3, swell: vec4, high: float, radius: float) -> vec3 {
+	if high==0.0 { return n }
+	let along = dot(swell.xyz, up)
+	let steep = TURN*high*cos(TURN*(swell.w+along))
+	return normalize(n-(swell.xyz-up*along)*(steep/max(radius, 0.001)))
+}

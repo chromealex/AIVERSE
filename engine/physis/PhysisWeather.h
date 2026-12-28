@@ -255,7 +255,7 @@ inline Real weatherBankAt(const WeatherBank& b, Vec3 p, std::uint64_t tick) {
         (Real::fromInt(1) - weather_detail::ramp(Real::fromRatio(1, 2), Real::fromInt(1), up));
 }
 
-// ---- the wall of a dust front (from GENESIS, planet/DustFront.h). WeatherVolumeShaders.h and
+// ---- the wall of a dust front (from GENESIS, planet/DustFront.h). engine/render/shaders/weather_volumes.fdg and
 // render::dustFrontInside() draw the same outline: change all three together; physis_weather_presentation compares them.
 
 // Unit way of the front along the ground: x and z.

@@ -151,7 +151,7 @@ fn sun_light(frame: scene.Frame, sun_map: texture2d, sun_sampler: sampler, at: S
 	if frame.quality.x<2.0 { return sun_compare(sun_map, sun_sampler, at.uv, at.depth) }
 	var r = frame.quality.z
 	if frame.quality.x<5.0 { // slow GPUs: 4 tests, no search
-		var few = 0.0
+		var few = float(0.0)
 		for i in 0..4 {
 			let o = (vec2(float(i%2), float(i/2))-0.5)*r
 			few += sun_compare(sun_map, sun_sampler, at.uv+o, at.depth+dot(at.slope, o))
@@ -198,7 +198,7 @@ fn sun_light(frame: scene.Frame, sun_map: texture2d, sun_sampler: sampler, at: S
 		let count = select(64, 128, frame.quality.x>16.0)
 		var way = vec2(1.0, 0.0)
 		let turn = select(vec2(0.0874257, -0.9961710), vec2(-0.7373689, 0.6754903), count==128)
-		var total = 0.0
+		var total = float(0.0)
 		for i in 0..count {
 			let square = 1.0-sqrt(1.0-(float(i*(128/count))+0.5)/128.0)
 			let o = way*sqrt(square)*r

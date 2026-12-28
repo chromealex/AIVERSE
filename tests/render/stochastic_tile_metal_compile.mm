@@ -5,7 +5,7 @@
 #import <Foundation/Foundation.h>
 #include "engine/gfx/ColorSpace.h"
 #include "engine/render/GeometryClipmapVirtualShaders.h"
-#include "engine/view/game/GameTerrainShaders.h"
+#include "engine/view/game/GameTerrainProgram.h"
 #include <cstdio>
 #include <string>
 
@@ -29,8 +29,7 @@ int main() { @autoreleasepool {
     }
     for(int tier=0;tier<3;++tier)for(int detail=0;detail<2;++detail)for(int hdr=0;hdr<2;++hdr)
         compile("game terrain tier="+std::to_string(tier)+" detail="+std::to_string(detail)+" hdr="+std::to_string(hdr),
-                nemi::gfx::colorShaderPrefix(true,hdr)+"#define TERRAIN_TIER "+std::to_string(tier)+"\n#define TERRAIN_DETAIL "+
-                std::to_string(detail)+"\n#define TERRAIN_GL_NORMAL_ATLAS 0\n"+nemi::game::shaders::kTerrainMSL);
+                nemi::gfx::colorShaderPrefix(true,hdr)+nemi::game::terrainProgram({.tier=tier,.detail=detail!=0}).metal);
     std::printf("%s: %d/%d Metal libraries\n",failures?"FAIL":"PASS",count-failures,count);
     return failures?1:0;
 }}
