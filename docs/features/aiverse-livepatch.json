@@ -120,7 +120,6 @@
     "tests/livepatch/component_patch.cpp",
     "docs/agent-handoffs/aiverse-livepatch-stage50-network-edits.md",
     "engine/net/NetClient.cpp",
-    "engine/net/Protocol.cpp",
     "tests/net_tests.cpp"
   ],
   "traits": {

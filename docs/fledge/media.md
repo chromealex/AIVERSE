@@ -10,6 +10,9 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
 | Voice through the network: packets, the buffer against uneven arrival, who hears whom | `engine/fledge/voice_net.fdg` | C++ of `engine/voice/VoiceFormat.cpp`, `JitterBuffer.cpp`, `VoiceRelay.cpp` |
 | Movies in MP4 and MOV files: tables of samples, reading and writing | `engine/fledge/movie_file.fdg` | C++ of `engine/video/Mp4.cpp`, but for files and memory |
 | Records of the codecs: H.264, HEVC and AAC settings, start codes and lengths | `engine/fledge/video_codec.fdg` | C++ of `engine/video/CodecConfig.cpp` |
+| Messages over UDP: numbers, answers, what goes again and when, the newest snapshot | `engine/fledge/net_link.fdg` | C++ of `engine/net/Reliable.cpp`, `LatestChannel.h` |
+| WebSocket and HTTP/1.1: handshake, frames, heads, bodies in chunks, addresses | `engine/fledge/net_web.fdg` | C++ of `engine/net/WebSocket.cpp`, `PlainHttp.cpp`, but for sockets and time limits |
+| Messages of a match: layouts, limits, what is refused | `engine/fledge/net_message.fdg` | `engine/net/Protocol.cpp`, `BattleProtocol.cpp` |
 
 ## Measurements and differences
 
@@ -29,3 +32,11 @@ Code: `audio`, `voice`, `video`, `net`, `platform`, `xr`. Rules: [Fledge in the 
   colour codes from 2^31 on, or with a window beyond 32 bits are refused. A list that cannot be read is empty, not half full.
 - `GPU-TWIN: exempt` and `SIMD: exempt` for movies and codec records: tables read once for each file, one number after the other.
 - Files, memory and the system codecs stay C++ (`Mp4.cpp`, `engine/video/apple`, `android`, `web`, `windows`): they call the platform.
+- HTTP: a status, a length or the size of a chunk is a number of digits. The C++ also took signs and line ends before it, so only broken
+  answers read differently.
+- Addresses: a port is a number from 1 to 65535. The C++ cut larger ones to 16 bits. An IPv6 address without brackets has no port.
+- `GPU-TWIN: exempt` and `SIMD: exempt` for the network: some hundred bytes for each packet, one after the other.
+- Reliable messages: a tick with a message of 60 bytes takes 1.2 µs (C++ 0.28), with 20 000 bytes 13.8 µs (C++ 16).
+- Messages of a match: ticks without commands are written in 0.45 µs (C++ 0.13) and read in 0.32 µs (0.01), 500 commands (60 KB) in 159 µs
+  (114) and 150 µs (78). A refused message leaves the struct as it was; the C++ left half of it there.
+- Sockets, the clock and random numbers of the system stay C++ (`Socket.cpp`, `Udp.cpp`, `Crypto.cpp`): they call the platform.
