@@ -1,8 +1,6 @@
 #pragma once
-// Small RHI pieces of the NEREID spectral sea: a place in metres, a full-screen program from one shader body, a pass over own
-// textures. Presentation only.
+// Small RHI pieces of the NEREID spectral sea: a place in metres, a full-screen program, a pass over own textures. Presentation only.
 #include "Math3D.h"
-#include "PortableShader.h"
 #include "engine/gfx/Gfx.h"
 #include <cmath>
 #include <initializer_list>
@@ -26,23 +24,22 @@ inline Vec normalize(Vec a){const double l=length(a);return l>0?a*(1/l):Vec{0,1,
 inline float4 pack(Vec v,double w=0){return {float(v.x),float(v.y),float(v.z),float(w)};}
 inline constexpr double kPi=3.14159265358979323846;
 
-inline constexpr const char* kFullScreen=
-    "out vec2 vUv; void main(){ vUv=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(vUv*2.-1.,0.,1.); }\n";
+/// The texts of one program of engine/render/shaders/sea_*.fdg.
+struct Text {const char *vertex=nullptr,*fragment=nullptr,*metal=nullptr;};
+#define NEMI_SEA_TEXT(program) ::nemi::render::nereidsea::Text{::nemi::render::program::kVertex,::nemi::render::program::kFragment,::nemi::render::program::kMetal}
 
 /// A full-screen shader with its pipeline.
 class Program {
 public:
     struct Desc {
-        std::string fragment;
+        Text text;
         int textures=0,uniforms=1;
         std::vector<gfx::PixelFormat> colors{gfx::PixelFormat::RGBA16F};
         gfx::BlendMode blend=gfx::BlendMode::Opaque;
-        bool intoTexture=true;                  // false: a pass over the picture the camera sees
     };
     bool init(gfx::Device& dev,const char* label,Desc d) {
-        const std::string glsl=portableGlsl(d.fragment),msl=portableMsl(kFullScreen,d.fragment,d.intoTexture);
         gfx::ShaderDesc s;
-        s.glslVertex=kFullScreen;s.glslFragment=glsl.c_str();s.msl=msl.c_str();s.textureSlots=d.textures;s.uniformSlots=d.uniforms;s.label=label;
+        s.glslVertex=d.text.vertex;s.glslFragment=d.text.fragment;s.msl=d.text.metal;s.textureSlots=d.textures;s.uniformSlots=d.uniforms;s.label=label;
         shader_=dev.createShader(s);
         if(!shader_.valid()){error_=std::string(label)+": "+dev.lastError();return false;}
         gfx::PipelineDesc p;

@@ -1,0 +1,63 @@
+// The ground around the eye that the NEREID sea has learnt (engine/render/NereidSea.h): six levels of 128 cells, 2 m to 2 km wide, side by side in a
+// picture. x: height over the still sea, y: share of an open sea's waves, zw: the way to it.
+// `levels` are rows of a uniform block, @uniform(6): place of the eye in its cell, number of that cell.
+
+fn cell(bed: texture2d, x, y, l: int) -> vec4 { return load(bed, ivec2((x&127)+l*128, y&127)) }
+
+fn level_at(levels: [vec4], bed: texture2d, q: vec2, l: int) -> vec4 {
+	let u = q/(2.0*exp2(float(2*l)))+levels[l].xy
+	let f = floor(u)
+	let i = ivec2(f)+ivec2(levels[l].zw)+128
+	let w = u-f
+	let near = mix(cell(bed, i.x, i.y, l), cell(bed, i.x+1, i.y, l), w.x)
+	let far = mix(cell(bed, i.x, i.y+1, l), cell(bed, i.x+1, i.y+1, l), w.x)
+	return mix(near, far, w.y)
+}
+
+// Which level holds a place; its fraction leads over to the next.
+fn level_of(q: vec2, step: float) -> float {
+	let d = max(abs(q.x), abs(q.y))
+	return clamp(max(log2(max(d, 1.0)/104.0)*0.5+1.0, log2(max(step, 2.0)/2.0)*0.5), 0.0, 5.0)
+}
+
+fn both(levels: [vec4], bed: texture2d, q: vec2, level: float) -> vec4 {
+	let l = int(floor(level))
+	let t = smoothstep(0.65, 1.0, level-float(l))
+	let h = level_at(levels, bed, q, l)
+	if t>0.0&&l<5 { return mix(h, level_at(levels, bed, q, l+1), t) }
+	return h
+}
+
+fn height(levels: [vec4], bed: texture2d, q: vec2, level: float) -> float { return both(levels, bed, q, level).x }
+
+// x: the share of an open sea's waves, y: of its surf. That breaks only where the bed rises away from the open sea: one front after another,
+// no rings round a hole.
+fn open(levels: [vec4], bed: texture2d, q: vec2, level: float, rise: vec2) -> vec2 {
+	let o = both(levels, bed, q, level)
+	return vec2(o.y, smoothstep(0.35, 0.8, o.y)*smoothstep(-0.7, 0.5, -dot(rise, o.zw)/(length(rise)+0.004)))
+}
+
+// Land has no run of the wind of its own: a beach of height h takes that of the water before it.
+// A mean of five places in a fan: from one place alone a beach that bends had wet sand end as if cut with a knife.
+fn beach_open(levels: [vec4], bed: texture2d, q: vec2, level: float, rise: vec2, h: float) -> vec2 {
+	let b = max(length(rise), 0.03)
+	let far = clamp(h, 0.0, 2.0)/b+6.0
+	let a = -rise/b
+	let s = vec2(-a.y, a.x)
+	var o = vec2(0.0)
+	for i in 0..5 {
+		let k = float(i)-2.0
+		o += open(levels, bed, q+(a*(1.0-0.09*k*k)+s*k*0.45)*far*(1.0+0.2*abs(k)), level, rise)
+	}
+	return o*0.2
+}
+
+// The bed without its small forms and without the corners of the cells: height, slope east and north.
+fn soft(levels: [vec4], bed: texture2d, q: vec2, level: float) -> vec3 {
+	let e = exp2(2.0*floor(level))
+	let a = height(levels, bed, q+vec2(-e, -e), level)
+	let b = height(levels, bed, q+vec2(e, -e), level)
+	let c = height(levels, bed, q+vec2(-e, e), level)
+	let d = height(levels, bed, q+vec2(e, e), level)
+	return vec3((a+b+c+d)*0.25, (b+d-a-c)/(4.0*e), (c+d-a-b)/(4.0*e))
+}

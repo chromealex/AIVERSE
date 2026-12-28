@@ -1,0 +1,58 @@
+// The picture of foam on the NEREID sea, a level at a time: walls between bubbles of three sizes; thin foam keeps only the walls.
+
+use sea_noise
+
+struct Corner {
+	@builtin(position) position: vec4
+}
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: int) -> Corner {
+	return Corner { position: vec4(float((i<<1)&2)*2.0-1.0, float(i&2)*2.0-1.0, 0.0, 1.0) }
+}
+
+fn wrapped(p: ivec2, many: int, seed: u32) -> u32 {
+	return sea_noise.hashed(ivec3((p.x%many+many)%many, (p.y%many+many)%many, many), seed)
+}
+
+// Distance to the middle of the nearest bubble, and how much farther the next one is.
+fn cells(u: vec2, many: int, seed: u32) -> vec2 {
+	let at = u*float(many)
+	let c = floor(at)
+	let f = at-c
+	var a = 9.0
+	var b = 9.0
+	for y in -1..2 {
+		for x in -1..2 {
+			let r = sea_noise.three(wrapped(ivec2(c)+ivec2(x, y), many, seed))
+			let d = length(vec2(float(x), float(y))+r.xy-f)
+			if d<a {
+				b = a
+				a = d
+			} else if d<b { b = d }
+		}
+	}
+	return vec2(a, b-a)
+}
+
+fn foam(v: vec2) -> vec2 {
+	let w = vec2(cells(v, 5, 1).x, cells(v+0.37, 5, 2).x)-0.4
+	let u = v+w*0.035
+	let l = 1.0-smoothstep(0.0, 0.30, cells(u, 9, 3).y)
+	let m = 1.0-smoothstep(0.0, 0.34, cells(u+w*0.02, 23, 4).y)
+	let n = 1.0-smoothstep(0.0, 0.45, cells(u, 61, 5).y)
+	let e = 1.0-smoothstep(0.0, 0.5, cells(u, 130, 6).y)
+	let big = 1.0-smoothstep(0.1, 0.8, cells(v, 4, 7).x)
+	return vec2(clamp(l*0.34+m*0.27+n*0.20+e*0.10+big*0.22, 0.0, 1.0), n*0.6+e*0.4)
+}
+
+// level: its side, points of it in one of its own.
+@fragment
+fn fs_main(@builtin(position) at: vec4, @slot(0) level: vec4) -> vec4 {
+	var s = vec2(0.0)
+	let k = int(level.y)
+	for j in 0..k {
+		for i in 0..k { s += foam((floor(at.xy)+(vec2(float(i), float(j))+0.5)/float(k))/level.x) }
+	}
+	return vec4(s/float(k*k), 0.0, 1.0)
+}

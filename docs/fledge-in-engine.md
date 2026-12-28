@@ -44,6 +44,7 @@ works after every step. Code that Fledge already has as a package or in its stan
 | Local fog, tornadoes, the hurricane, dust, rain and snow | `engine/render/shaders/local_fog.fdg`, `weather_volumes.fdg`, `volume_noise.fdg` | `LocalFogShaders.h`, `WeatherVolumeShaders.h` |
 | Sprites, their shadows and puddles | `engine/render/shaders/sprite_draw.fdg`, `water_mirror.fdg` | `SpriteShaders.h` |
 | The physical sky: air, clouds, rays, moon and stars | `engine/render/shaders/physical_sky.fdg`, `air.fdg`, `night_sky.fdg`, `night_view.fdg` | `PhysicalSkyShaders.h` |
+| The spectral sea of NEREID: waves, foam, surface, shore, light under water | `engine/render/shaders/sea_*.fdg` | the GLSL of `NereidSea.h` and `NereidSeaWaves.h`, `PortableShader.h` |
 | The interface, the canvas, the splash, Spine, overlays of the game, the video overlay | `engine/render/shaders/ui_draw.fdg`, `canvas_draw.fdg`, `engine/compute/shaders/flat_quads.fdg`, `overlay_draw.fdg` | `SplashShaders.h`, `SpineShaders.h`, `GameOverlayShaders.h`, the texts in `UiRender.cpp`, `UiLinear.cpp`, `RenderTexture.cpp`, `VideoOverlay.h` |
 | Cameras: panorama, photo, layers, the picture of a phone behind AR | `engine/render/shaders/camera_draw.fdg` | the texts in `Camera*.h`, `ArCameraBackground.h` |
 | The light of the sky in all roughness bands; rings on the water that a view sees | `engine/compute/shaders/sky_light.fdg`, `ripples.fdg` | the texts in `EnvironmentIblGpu.h`, `NereidRippleGpu*.h` |

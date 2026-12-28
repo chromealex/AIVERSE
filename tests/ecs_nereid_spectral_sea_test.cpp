@@ -1,7 +1,6 @@
-// NEREID spectral sea without a GPU: the shader rewriter, the wave sum on every SIMD path, the manifest, and that a scene which
+// NEREID spectral sea without a GPU: the wave sum on every SIMD path, the manifest, and that a scene which
 // does not ask for it is what it was.
 #include "engine/render/NereidSeaWaves.h"
-#include "engine/render/PortableShader.h"
 #include "engine/world/NereidUnderwaterView.h"
 #include "engine/world/NereidWaterManifest.h"
 #include <cmath>
@@ -12,26 +11,7 @@
 using namespace nemi;
 namespace sea=nemi::render::nereidsea;
 static void check(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
-static bool has(const std::string& s,const char* part){return s.find(part)!=std::string::npos;}
 
-static void shaders() {
-    const std::string vertex="layout(std140) uniform U0 { mat4 uM; vec4 uA,uB[2]; };\nout vec3 vP;\nvoid main(){ vP=uA.xyz; gl_Position=uM*vec4(vP,1.); }\n";
-    const std::string fragment=
-        "layout(std140) uniform U0 { mat4 uM; vec4 uA,uB[2]; };\nlayout(std140) uniform U2 { ivec4 uK; };\n"
-        "uniform highp sampler2D tex0,tex3; uniform highp samplerDepth tex1;\nuniform highp sampler2DArray tex2;\nin vec3 vP;\nlayout(location=0) out vec4 o; layout(location=1) out vec4 p;\n"
-        "#define TWO 2.\nvoid pair(vec2 u,out vec3 a,inout float b){ a=vec3(u,atan(u.y,u.x)); b+=mod(b,TWO); }\n"
-        "void main(){ vec3 a; float b=1.; pair(vP.xy,a,b); o=texture(tex0,a.xy)+texelFetch(tex1,ivec2(gl_FragCoord.xy),0)+textureLod(tex2,a,1.)+uB[1]*float(uK.x); p=texture(tex3,a.xy); if(b<0.) discard; }\n";
-    const std::string g=render::portableGlsl(fragment);
-    check(!has(g,"samplerDepth")&&has(g,"uniform highp sampler2D tex0;uniform highp sampler2D tex3;")&&has(g,"uniform highp sampler2D tex1;"),"GLSL: a texture a line");
-    check(render::portableGlsl("vec3 uniformly=vec3(1.,2.,3.); layout(std140) uniform U0 { vec4 a,b; };")=="vec3 uniformly=vec3(1.,2.,3.); layout(std140) uniform U0 { vec4 a,b; };","GLSL: the rest is left alone");
-    const std::string m=render::portableMsl(vertex,fragment),t=render::portableMsl(vertex,fragment,true);
-#if NEMI_MSL_SOURCE_KEPT
-    check(has(m,"[[buffer(1)]]")&&has(m,"[[buffer(3)]]")&&has(m,"depth2d<float> t1 [[texture(1)]]")&&has(m,"texture2d_array<float> t2")&&has(m,"[[color(1)]]"),"MSL: slots");
-    check(has(m,"s.vP=in.vP"),"MSL: what the vertex hands over reaches the fragment");
-    check(has(m,"thread float3& a")&&has(m,"thread float& b")&&has(m,"discard_fragment()")&&has(m,"nsAtan(u.y,u.x)")&&!has(m,"vec3 ")&&!has(m,"texelFetch"),"MSL: names");
-    check(!has(m,"o.pos.y=-o.pos.y")&&has(t,"o.pos.y=-o.pos.y"),"MSL: rows of a texture");
-#endif
-}
 static void waves() {
     sea::WaveList w;
     for(int i=0;i<1003;++i) {
@@ -150,5 +130,5 @@ static void manifest() {
     const auto a=world::sampleNereidUnderwater({old},eye),b=world::sampleNereidUnderwater({s},eye);
     check(a.submerged&&a.surfaceBlend==1&&b.submerged&&b.surfaceBlend==0&&b.absorption==0&&b.transmission==1,"one owner of the water before the eye");
 }
-int main() try {shaders();waves();spectrum();belts();manifest();std::puts("nereid spectral sea, CPU: PASS");return 0;}
+int main() try {waves();spectrum();belts();manifest();std::puts("nereid spectral sea, CPU: PASS");return 0;}
 catch(const std::exception& e){std::fprintf(stderr,"FAIL: %s\n",e.what());return 1;}
