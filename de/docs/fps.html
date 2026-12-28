@@ -123,6 +123,7 @@
 ]}}</code></pre>
 <p>This is an excerpt, not a complete rules file. Times are simulation ticks; these values assume 60 Hz. <code>spread</code> is a turn offset in the deterministic pellet grid; <code>damage</code> is per pellet, one shell is consumed for the entire shot. <code>nameKey</code> is a localization key. The legacy <code>actor.weapon</code> block remains supported when <code>weapons</code> is absent. The editor weapon panel edits each loadout entry. Existing projects can add the array in the FPS panel's advanced rules editor and Apply.</p>
 <p>The client displays a procedural placeholder weapon, flash, cosmetic shot streak, magazine/reserve, reload state and a hit marker. Flash and hit markers follow accepted server shot/hit counters (they may be delayed by network latency). They are not a complete animated weapon asset. Extended mode adds synthesized audio. Damage and ammo are server-owned.</p>
+<p>On a touch screen the client shows a stick and buttons (<code>docs/enhanced-input.md</code>, "On-screen controls").</p>
 <h2 id="runtime-and-verification">Runtime and verification<a class="anchor" href="#runtime-and-verification" aria-label="#">#</a></h2>
 <p>Build <code>aiverse_client</code> (AiverseGame), <code>aiverse_actor_server</code>, <code>aiverse_actor_tests</code>, <code>aiverse_headless</code> with CMake. The first three binaries are under <code>&lt;build&gt;/engine/actor/</code>.</p>
 <pre><code class="lang-sh">&lt;build&gt;/AiverseGame <span class="hl-opt">--project</span> templates/fps_training
